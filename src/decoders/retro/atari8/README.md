@@ -1384,3 +1384,32 @@ executed after INIT. First require byte-identical baseline replay PCM;
 then compare shifted schedule RMS. Only mono SAP-B frame-restart and
 D200--D208 writes supported. No production changes; local validation
 pending.
+
+
+### Timing replay outcome
+
+Local f19a177 strict C99 renderer build PASS. Original write replay is
+byte-identical to ordinary playback (SHA-256
+19f556b97dd4d101ec58f899f9b8834c33dd812f28359e525926bd4ba6d417a9).
+Both schedules replay all 147,976 events and produce 16,595,040 frames.
+
+| RMS correlation vs ASAP | Original | Reference timing replay |
+|---|---:|---:|
+| 0--345s | .963729 | .961225 |
+| 270--300s | .287572 | .328608 |
+| 300--330s | .517399 | .486260 |
+| 330--345s | .138423 | .138425 |
+| 335--345s | -.006920 | -.006968 |
+| 339--343s | -.229795 | -.229860 |
+
+Reject promotion of the timing change. The isolated timing shift does
+not resolve the final passage. This is not a hardware validation of
+either refresh implementation. Next compare individual audio channels
+and relative phase of the equal-frequency channel 2/4 pair, without
+fitting more global parameters to this single song. The new script
+uses audio-only replay with other channels' AUDC volume cleared,
+leaving their timer activity intact. ASAP user mute disables selected
+timers, so the comparison is restricted to the observed AUDCTL=0
+independent-channel profile, not linked/filter configurations.
+INIT volume in Sauti is not rewritten before the first playback
+writes; ignore initial second. No production changes.
