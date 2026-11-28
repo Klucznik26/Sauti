@@ -1246,3 +1246,43 @@ mismatches to POKEY. Reference tooling and generated traces stay local.
     build/trace_atari8_sapb INPUT.sap 0 frame-restart 700 50 --events > build/trace-events.tsv
 
 Observer regression and real reference comparison pending local execution.
+
+
+### Relative phase isolation (2026-11-28)
+
+Local 27bde1d: strict C99 trace renderer and machine observer test PASS.
+Face of the Galaxy, NTSC, song 0, explicit frame-restart: all 20,718
+boundary AUDF/AUDC/AUDCTL snapshots equal external ASAPSCAN -d rows.
+This does not establish equal within-frame writes. A local NTSC SAP-R
+derived from the same snapshots gives full-second RMS correlations
+SAP-B/ASAP .963729, SAP-R/ASAP .968888, SAP-B/SAP-R .966764.
+Last ten complete seconds: -.006920, -.640435, .174271 respectively.
+Largest discrepancies 339--342s coincide with repeated active tone AUDF
+in 41/60, 45/60, 47/60, 47/60 frames. AUDCTL is always zero.
+
+Independent isolated-channel fixtures changing channel 2 AUDF to 12
+after 60 calls yield relative phases (degrees):
+
+| Initial AUDF | Sauti | ASAP |
+|---|---:|---:|
+| 12 | 0 | 0 |
+| 13 | 55.38 | 27.69 |
+| 14 | -83.08 | 83.08 |
+| 19 | 69.23 | -96.92 |
+| 31 | -96.92 | -152.31 |
+
+Removing STIMER and explicitly holding/releasing SKCTL during INIT do
+not change these relative phases. Both renderers show old 32-tick
+half-period followed by new 13-tick half-period in the AUDF=31 test.
+Measured ASAP effective NTSC clock depends on output rate (32/96 kHz:
+1789760.614 Hz; 44.1 kHz: 1789835.950 Hz; 48 kHz: 1789633.338 Hz);
+Sauti at 48 kHz: 1789773 Hz. No change to Sauti clock. Absolute PCM
+phase comparisons must account for timing origin and reference rate
+error. No physical-hardware correctness claim.
+
+New diagnostic compare_atari8_phase_transition.py starts both channels
+at AUDF=12, changes the second to 31 after 30 player calls, then back
+after a controlled number of calls. Isolate each channel by zeroing
+volume only. Measure relative phase before and after each excursion.
+This removes unequal initial periods as a confounder; still not a
+hardware oracle. Execution pending. No production decoder changes.
