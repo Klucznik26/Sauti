@@ -125,12 +125,61 @@ static void print_profile(const Atari8PokeyProfile *p, unsigned chips)
     }
 }
 
+/* Playback-only event replay: use the exact state produced by normal
+ * SAP-B INIT, but do not execute any more guest instructions. */
+static bool replay_writes(Atari8Sapb *s, Output *out, const char *path)
+{
+    FILE *f=fopen(path,"r");
+    if (!f) { perror(path); return false; }
+    Atari8Machine *m=&s->machine;
+    uint64_t pos=0, events=0;
+    uint64_t end=(out->limit*m->pcm.clock_hz+47999u)/48000u;
+    bool ok=true;
+    for (;;) {
+        uint64_t cycle;
+        unsigned address,value;
+        int n=fscanf(f,"%" SCNu64 " %x %x",&cycle,&address,&value);
+        if (n==EOF) { if (ferror(f)) ok=false; break; }
+        if (n!=3 || cycle<pos || cycle>end+s->info.interval ||
+            address<0xd200u || address>0xd208u || value>255u ||
+            ++events>300000u) { ok=false; break; }
+        if (cycle>=end) break;
+        while (pos<cycle) {
+            uint64_t left=cycle-pos;
+            uint32_t step=(uint32_t)(left>1000000u?1000000u:left);
+            if (atari8_machine_idle(m,step)!=ATARI8_MACHINE_OK) {
+                ok=false; break;
+            }
+            pos+=step;
+        }
+        if (!ok || !atari8_core_write(&m->core,(uint16_t)address,(uint8_t)value)) {
+            ok=false; break;
+        }
+    }
+    if (fclose(f)) ok=false;
+    while (ok && pos<end) {
+        uint64_t left=end-pos;
+        uint32_t step=(uint32_t)(left>1000000u?1000000u:left);
+        if (atari8_machine_idle(m,step)!=ATARI8_MACHINE_OK) ok=false;
+        pos+=step;
+    }
+    if (!ok) fputs("Invalid or unsupported POKEY event replay\n",stderr);
+    else printf("Replayed %" PRIu64 " events (CPU bypassed)\n",events);
+    return ok;
+}
+
 int main(int argc,char **argv)
 {
     /* Diagnostic only: switch scheduler at a caller-specified successful
      * standard interval boundary, preserving RAM/CPU/PCM phase. */
     /* Diagnostic only: synchronize simple audio timers at playback open.
      * No change to library open/reset/seek or guest INIT execution. */
+    const char *replay_path=NULL;
+    static const char replay_prefix[]="--replay-writes=";
+    if (argc>1 && !strncmp(argv[argc-1],replay_prefix,sizeof(replay_prefix)-1u)) {
+        replay_path=argv[argc-1]+sizeof(replay_prefix)-1u;
+        --argc;
+    }
     bool sync_init=argc>1 && !strcmp(argv[argc-1],"--sync-init-timers");
     if (sync_init) --argc;
     long switch_after=-1;
@@ -165,7 +214,7 @@ int main(int argc,char **argv)
     if (argc<3 || argc>5 || (milliseconds && argc<4) ||
         (argc>=4 && !integer(argv[3],1,milliseconds?5999999L:300L,&duration))
         || (argc==5 && !integer(argv[4],-1,255,&song))) {
-        fprintf(stderr,"Usage: %s INPUT.sap OUTPUT.wav [duration 1..300 s] [song -1..255] [--milliseconds (1..5999999 ms)] [--no-wav] [--frame-restart] [--pokey-profile] [--nonlinear-mix|--linear-mix] [--switch-after=N] [--sync-init-timers]\n",argv[0]);
+        fprintf(stderr,"Usage: %s INPUT.sap OUTPUT.wav [duration 1..300 s] [song -1..255] [--milliseconds (1..5999999 ms)] [--no-wav] [--frame-restart] [--pokey-profile] [--nonlinear-mix|--linear-mix] [--switch-after=N] [--sync-init-timers] [--replay-writes=PATH]\n",argv[0]);
         return 2;
     }
     FILE *in=fopen(argv[1],"rb");
@@ -188,6 +237,11 @@ int main(int argc,char **argv)
     if (r!=ATARI8_SAPB_OK) { diagnostic(&s,"INIT/parse",r); return 1; }
     if (switch_after>=0 && s.info.type!='B') {
         fputs("--switch-after is supported only for SAP-B diagnostics\n",stderr);
+        return 2;
+    }
+    if (replay_path && (s.info.type!='B' || s.info.stereo || !restart ||
+                        profile || switch_after>=0 || sync_init)) {
+        fputs("Replay requires mono SAP-B, frame-restart and no other experiment\n",stderr);
         return 2;
     }
     if (sync_init) {
@@ -231,7 +285,8 @@ int main(int argc,char **argv)
         s.info.type,s.info.ntsc?"NTSC":"PAL",out.channels,
         song<0?s.info.default_song:(unsigned)song,s.info.songs,s.info.interval);
     bool switched=false;
-    while (ok && !out.failed && out.frames<out.limit) {
+    if (ok && replay_path) ok=replay_writes(&s,&out,replay_path);
+    while (!replay_path && ok && !out.failed && out.frames<out.limit) {
         if (!switched && switch_after>=0 && s.intervals==(uint64_t)switch_after) {
             /* This is a new explicit diagnostic policy, not equivalent
              * to restart-mode INIT. Anchor the restart grid at the

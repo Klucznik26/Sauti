@@ -12,6 +12,7 @@ def main():
     p.add_argument("sap", type=Path)
     p.add_argument("trace", type=Path)
     p.add_argument("--asap", type=Path, required=True)
+    p.add_argument("--replay-out", type=Path, help="write matched audio-only event timelines")
     args = p.parse_args()
     sw, aw = defaultdict(list), defaultdict(list)
     header = footer = None
@@ -108,6 +109,25 @@ def main():
     for row in mismatches:
         print(row)
     print("Reference timestamps are nominal instruction completion, not observed bus cycles; unsupported store forms appear as mismatches.")
+    if args.replay_out:
+        if mismatched_frames:
+            raise SystemExit("Refusing replay export: unequal write sequences")
+        timelines = {}
+        for name, rows in (("sauti", sw), ("asap", aw)):
+            events = [(frame * 29868 + cycle, address, value)
+                      for frame in range(count) for address, value, cycle in rows[frame]]
+            if any(c < 0 or not 0xd200 <= addr <= 0xd208 for c, addr, val in events):
+                raise SystemExit("Replay export supports only nonnegative audio register writes D200-D208")
+            if any(b[0] < a[0] for a, b in zip(events, events[1:])):
+                raise SystemExit("Nonmonotonic replay timeline")
+            timelines[name] = events
+        args.replay_out.mkdir(parents=True, exist_ok=True)
+        for name, events in timelines.items():
+            path = args.replay_out / f"{name}.txt"
+            with path.open("w") as f:
+                for cycle, address, value in events:
+                    f.write(f"{cycle} {address:04X} {value:02X}\n")
+            print(f"Replay: {path}, {len(events)} events")
 
 
 if __name__ == "__main__":

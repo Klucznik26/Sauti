@@ -1366,3 +1366,21 @@ Reference timestamps are nominal STA completion (entry +4), aligned
 to the nine-cycle host grid, not reference bus observations. Refresh
 stalls and other store forms can affect the comparison. Pending local
 execution. No production behavior changes.
+
+
+### Whole-song write comparison result and timing replay
+
+Local 6afe5c5 strict C99 trace build PASS. Face of the Galaxy: 20,718
+of 20,718 frames match direct STA address/value sequences; 147,976
+writes per renderer, zero unequal sequences. Changed values/strobes
+25,528; nominal Sauti-minus-ASAP timing differences 0--9 master cycles.
+Reference upstream ASAP handles nine refresh cycles as a scanline
+event; Sauti distributes them at cycles 25,29,...,57. The timing
+comparison is not a physical bus oracle. Test causality by exporting
+the two audio-only schedules with compare_atari8_writes.py --replay-out
+and replaying each from the same Sauti post-INIT state with the
+standalone renderer --replay-writes=PATH (last option). No CPU is
+executed after INIT. First require byte-identical baseline replay PCM;
+then compare shifted schedule RMS. Only mono SAP-B frame-restart and
+D200--D208 writes supported. No production changes; local validation
+pending.
