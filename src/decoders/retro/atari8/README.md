@@ -1350,3 +1350,19 @@ does not resolve the real-song discrepancy. Next isolate active
 equal-frequency pairs around 339--343s using actual within-frame
 frequency/control write timing and channel-relative phase, not another
 global reset. No production decoder changes.
+
+
+### Whole-song write comparison diagnostic
+
+Targeted frames 20341--20348 show the same direct STA register order and
+values, with small differences in instruction/bus timing; equal AUDF B6
+on channels 2/4 and nearby B5 on channel 3. New trace option `--writes`
+uses the existing 300,000-event cap but omits instruction records.
+`tests/compare_atari8_writes.py` compares full NTSC mono SAP-B traces
+with external ASAPSCAN CPU traces, recognizing direct absolute STA to
+D200--D20F only. It flags unequal sequences rather than silently
+aligning them, and separates repeated values from changed values.
+Reference timestamps are nominal STA completion (entry +4), aligned
+to the nine-cycle host grid, not reference bus observations. Refresh
+stalls and other store forms can affect the comparison. Pending local
+execution. No production behavior changes.

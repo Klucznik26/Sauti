@@ -83,10 +83,11 @@ int main(int argc, char **argv)
 {
     long song,first,count;
     bool events=argc==7 && !strcmp(argv[6],"--events");
-    if ((argc!=6 && !events) || !number(argv[2],-1,255,&song) ||
+    bool writes=argc==7 && !strcmp(argv[6],"--writes");
+    if ((argc!=6 && !events && !writes) || !number(argv[2],-1,255,&song) ||
         (strcmp(argv[3],"standard") && strcmp(argv[3],"frame-restart")) ||
         !number(argv[4],0,1000000,&first) || !number(argv[5],1,100000,&count)) {
-        fprintf(stderr,"Usage: %s INPUT.sap SONG standard|frame-restart FIRST_INTERVAL COUNT [--events]\n",argv[0]);
+        fprintf(stderr,"Usage: %s INPUT.sap SONG standard|frame-restart FIRST_INTERVAL COUNT [--events|--writes]\n",argv[0]);
         return 2;
     }
     FILE *f=fopen(argv[1],"rb");
@@ -124,8 +125,8 @@ int main(int argc, char **argv)
     while (s.intervals<end) {
         if (s.intervals==(uint64_t)first) {
             snapshot(&s,&o);
-            if (events) {
-                s.machine.observe_instruction=instruction;
+            if (events || writes) {
+                if (events) s.machine.observe_instruction=instruction;
                 s.machine.observe_pokey_write=write_pokey;
                 s.machine.observer_context=&o;
             }
