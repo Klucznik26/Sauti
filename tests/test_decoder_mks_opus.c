@@ -1,0 +1,216 @@
+/* Ogg Opus (RFC 6716 / 7845).  The references are the output of libopus (opusdec --float --rate 48000): tests/data/opus/<name>.f32 for <name>.opus; tools/opus_make_fixtures.sh
+ * shows how the files were made.  The tolerance is a few float epsilons: the decoder uses its own float code, not libopus. */
+#include "maktabasauti/maktabasauti_codec.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "sauti_opus_decoder.h"
+
+extern const maktabasauti_codec_t maktabasauti_opus_desc;
+
+static int g_failures;
+#define CHECK(cond) do { if (!(cond)) { g_failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
+
+
+typedef struct { const uint8_t *p; size_t n, pos; int seekable; long live; int bad; } Mem;
+static void *H_alloc(void *user, size_t n) { Mem *m = user; void *p = malloc(n ? n : 1); if (p) m->live++; return p; }
+static void H_free(void *user, void *p) { Mem *m = user; if (!p) { m->bad++; return; } free(p); m->live--; }
+static void *H_realloc(void *user, void *p, size_t n) { (void)user; return realloc(p, n ? n : 1); }
+static int64_t H_read(void *user, maktabasauti_reader_t *rd, void *buf, size_t n) {
+    Mem *m = user; size_t k; (void)rd;
+    if (m->pos >= m->n) return 0;
+    k = m->n - m->pos; if (k > n) k = n;
+    memcpy(buf, m->p + m->pos, k); m->pos += k; return (int64_t)k;
+}
+static int64_t H_seek(void *user, maktabasauti_reader_t *rd, int64_t off, int whence) {
+    Mem *m = user; (void)rd; (void)whence;
+    if (!m->seekable) return MAKTABASAUTI_E_NOT_SEEKABLE;
+    if (off < 0 || (size_t)off > m->n) return MAKTABASAUTI_E_OUT_OF_RANGE;
+    m->pos = (size_t)off; return off;
+}
+static void host_of(maktabasauti_host_t *h, Mem *m) {
+    memset(h, 0, sizeof *h);
+    h->struct_size = sizeof *h; h->user = m;
+    h->alloc = H_alloc; h->realloc = H_realloc; h->free = H_free; h->read = H_read; h->seek = H_seek;
+}
+
+static uint8_t *load(const char *path, size_t *n) {
+    FILE *f = fopen(path, "rb"); long sz; uint8_t *b;
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+    sz = ftell(f); if (sz < 0) { fclose(f); return NULL; }
+    if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); return NULL; }
+    b = (uint8_t *)malloc((size_t)sz ? (size_t)sz : 1u);
+    if (!b || fread(b, 1, (size_t)sz, f) != (size_t)sz) { free(b); fclose(f); return NULL; }
+    fclose(f); *n = (size_t)sz; return b;
+}
+
+static maktabasauti_result_t do_open(Mem *mem, maktabasauti_host_t *h, const uint8_t *p, size_t n, void **st, maktabasauti_stream_info_t *info) {
+    memset(mem, 0, sizeof *mem); mem->p = p; mem->n = n; mem->seekable = 1;
+    host_of(h, mem);
+    return maktabasauti_opus_desc.open(&maktabasauti_opus_desc, h, NULL, info, st);
+}
+
+static maktabasauti_result_t read_all(void *st, float *dst, size_t cap, size_t step, unsigned ch, size_t *got) {
+    size_t n = 0;
+    while (n < cap) {
+        size_t k = 0, ask = cap - n;
+        maktabasauti_result_t r;
+        if (ask > step) ask = step;
+        r = maktabasauti_opus_desc.read(st, dst + n * ch, ask, &k);
+        n += k;
+        if (r != MAKTABASAUTI_OK) { *got = n; return r; }
+    }
+    *got = n;
+    return MAKTABASAUTI_OK;
+}
+
+static double max_diff(const float *a, const float *b, size_t n) {
+    double m = 0; size_t i;
+    for (i = 0; i < n; i++) { double d = fabs((double)a[i] - (double)b[i]); if (d > m) m = d; }
+    return m;
+}
+
+static void check_file(const char *name, size_t step, double tol) {
+    double TOL_FILE = tol;
+    char path[256];
+    uint8_t *file = NULL, *refb = NULL;
+    size_t fn = 0, rn = 0, got = 0, ref_frames;
+    float *pcm = NULL, *ref;
+    void *st = NULL;
+    Mem mem;
+    maktabasauti_host_t h;
+    maktabasauti_stream_info_t info;
+    maktabasauti_result_t r;
+    unsigned ch;
+    uint64_t actual = 0;
+    double d;
+    snprintf(path, sizeof path, "tests/data/opus/%s.opus", name);
+    file = load(path, &fn);
+    snprintf(path, sizeof path, "tests/data/opus/%s.f32", name);
+    refb = load(path, &rn);
+    if (!file || !refb) { printf("FAIL cannot load %s\n", name); g_failures++; free(file); free(refb); return; }
+    ref = (float *)refb;
+    r = do_open(&mem, &h, file, fn, &st, &info);
+    CHECK(r == MAKTABASAUTI_OK);
+    if (r != MAKTABASAUTI_OK) { printf("  %s: open %d\n", name, (int)r); free(file); free(refb); return; }
+    ch = info.channels;
+    ref_frames = rn / (sizeof(float) * ch);
+    CHECK(info.sample_rate == 48000);
+    CHECK(info.total_frames == ref_frames);
+    pcm = (float *)malloc((ref_frames + 8) * ch * sizeof(float));
+    r = read_all(st, pcm, ref_frames + 8, step, ch, &got);
+    if (r != MAKTABASAUTI_EOF) printf("  %s: read ended with %d (got %zu of %zu)\n", name, (int)r, got, ref_frames);
+    CHECK(r == MAKTABASAUTI_EOF);
+    CHECK(got == ref_frames);
+    if (got == ref_frames) {
+        d = max_diff(pcm, ref, got * ch);
+        if (d > TOL_FILE) printf("  %s: max diff %.3g\n", name, d);
+        CHECK(d <= TOL_FILE);
+    }
+    /* seek to a few positions, read a block and compare with the reference */
+    {
+        static const unsigned pos_num[5] = {0, 1, 7, 13, 19};
+        unsigned k;
+        for (k = 0; k < 5; k++) {
+            uint64_t at = ref_frames * pos_num[k] / 20u;
+            size_t want = ref_frames - (size_t)at < 3000u ? ref_frames - (size_t)at : 3000u, g = 0;
+            r = maktabasauti_opus_desc.seek(st, at, 0, &actual);
+            CHECK(r == MAKTABASAUTI_OK && actual == at);
+            r = read_all(st, pcm, want, 700, ch, &g);
+            CHECK(g == want);
+            d = max_diff(pcm, ref + (size_t)at * ch, g * ch);
+            if (d > TOL_FILE) printf("  %s: seek %llu diff %.3g\n", name, (unsigned long long)at, d);
+            CHECK(d <= TOL_FILE);
+        }
+        CHECK(maktabasauti_opus_desc.seek(st, ref_frames + 1, 0, &actual) == MAKTABASAUTI_E_OUT_OF_RANGE);
+    }
+    CHECK(maktabasauti_opus_desc.reset(st) == MAKTABASAUTI_OK);
+    r = read_all(st, pcm, ref_frames, 4096, ch, &got);
+    CHECK(got == ref_frames);
+    CHECK(max_diff(pcm, ref, got * ch) <= TOL_FILE);
+    maktabasauti_opus_desc.close(st);
+    CHECK(mem.live == 0 && mem.bad == 0);
+    free(pcm); free(file); free(refb);
+}
+
+static void check_damage(void) {
+    size_t fn = 0, i;
+    uint8_t *file = load("tests/data/opus/celt_st_20.opus", &fn), *copy;
+    Mem mem; maktabasauti_host_t h; maktabasauti_stream_info_t info; void *st = NULL;
+    float *pcm; size_t got;
+    if (!file) { g_failures++; return; }
+    copy = (uint8_t *)malloc(fn);
+    pcm = (float *)malloc(200000 * 2 * sizeof(float));
+    /* every truncation opens or fails cleanly; nothing leaks */
+    for (i = 0; i < fn; i += 97) {
+        maktabasauti_result_t r;
+        memcpy(copy, file, fn);
+        r = do_open(&mem, &h, copy, i, &st, &info);
+        if (r == MAKTABASAUTI_OK) { read_all(st, pcm, 200000, 5000, info.channels, &got); maktabasauti_opus_desc.close(st); }
+        CHECK(mem.live == 0);
+    }
+    /* flipped bytes: decoding never crashes (the CRC of the page catches most of them) */
+    for (i = 0; i < fn; i += 31) {
+        maktabasauti_result_t r;
+        memcpy(copy, file, fn);
+        copy[i] ^= 0x5a;
+        r = do_open(&mem, &h, copy, fn, &st, &info);
+        if (r == MAKTABASAUTI_OK) { read_all(st, pcm, 200000, 5000, info.channels, &got); maktabasauti_opus_desc.close(st); }
+        CHECK(mem.live == 0);
+    }
+    free(pcm); free(copy); free(file);
+}
+
+
+/* The decoder core on garbage: random packets (any TOC, any payload) and real packets with flipped bits, decoded in sequence by one decoder (so the state carries over), mono and
+ * stereo output.  No crash, no sanitizer report, and the output stays finite. */
+static uint32_t g_rng = 12345;
+static uint32_t rnd(void) { g_rng = g_rng * 1664525u + 1013904223u; return g_rng >> 8; }
+
+static void check_core_fuzz(void) {
+    static float pcm[5760 * 2];
+    uint8_t pkt[1500];
+    unsigned ch, iter;
+    for (ch = 1; ch <= 2; ch++) {
+        SautiOpusDecoder *dec = sauti_opus_decoder_new(ch, NULL);
+        CHECK(dec != NULL);
+        if (!dec) return;
+        for (iter = 0; iter < 6000; iter++) {
+            SautiOpusPacket p;
+            size_t len = 1 + rnd() % 400, i;
+            int n;
+            for (i = 0; i < len; i++) pkt[i] = (uint8_t)rnd();
+            pkt[0] = (uint8_t)((rnd() % 3 == 0) ? (rnd() & 0xFF) : ((rnd() & 0xFC) | (rnd() % 2 ? 0 : 3 & (rnd()))));
+            if (rnd() % 7 == 0) len = 1 + rnd() % 3;             /* DTX-like: 0, 1, 2 byte frames */
+            if (!sauti_opus_packet_parse(pkt, len, 0, &p)) continue;
+            n = sauti_opus_decoder_decode(dec, &p, pcm);
+            if (n > 0) {
+                size_t k;
+                for (k = 0; k < (size_t)n * ch; k++) if (!(pcm[k] > -1e6f && pcm[k] < 1e6f)) { CHECK(0); break; }
+            }
+            if (rnd() % 50 == 0) sauti_opus_decoder_conceal(dec, 120 << (rnd() % 5), pcm);
+            if (rnd() % 400 == 0) sauti_opus_decoder_reset(dec);
+        }
+        sauti_opus_decoder_free(dec);
+    }
+}
+
+int main(void) {
+    /* tolerance: a few float epsilons; the files with mode changes conceal the previous CELT frame for the cross fade, and that concealment filter amplifies rounding differences */
+    static const struct { const char *name; double tol; } files[] = {
+        {"celt_st_20", 2e-6}, {"celt_mo_20", 2e-6}, {"celt_st_10", 2e-6}, {"celt_st_5", 2e-6}, {"celt_mo_2_5", 2e-6}, {"celt_st_20_lowrate", 2e-6}, {"celt_st_20_wb", 2e-6}, {"celt_st_20_nb", 2e-6},
+        {"silk_nb_mo_20", 1e-9}, {"silk_mb_st_20", 1e-9}, {"silk_wb_mo_60", 1e-9}, {"silk_wb_st_10", 1e-9}, {"hybrid_swb_mo_20", 2e-6}, {"hybrid_fb_st_10", 2e-6},
+        {"torture_21", 1e-4}, {"torture_22", 1e-4}, {"torture_23", 1e-4}, {"torture_mono", 1e-4}};
+    size_t i;
+    for (i = 0; i < sizeof files / sizeof files[0]; i++) {
+        check_file(files[i].name, 1000 + 777 * i, files[i].tol);
+        printf("%s done\n", files[i].name);
+    }
+    check_damage();
+    check_core_fuzz();
+    if (g_failures) { printf("%d FAILURES\n", g_failures); return 1; }
+    printf("ALL OK\n");
+    return 0;
+}

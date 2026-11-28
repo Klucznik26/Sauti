@@ -2185,7 +2185,8 @@ test-maktabasauti-headers:
 
 # ---- MaktabaSauti: rdzen (src/maktabasauti) + opakowania starszych dekoderow; docs/MAKTABASAUTI_API.md ----
 MKS_CORE_SRC := $(filter-out src/maktabasauti/mks_nolegacy.c,$(wildcard src/maktabasauti/*.c))
-MKS_LEGACY_SRC := src/decoders/retro/atari/maktabasauti_dvs.c src/decoders/retro/amiga/maktabasauti_svx.c src/decoders/retro/amiga/maktabasauti_16sv.c src/decoders/retro/amiga/maktabasauti_maud.c src/decoders/retro/amiga/maktabasauti_samp.c src/decoders/retro/amiga/maktabasauti_mod.c src/decoders/modern/aac/maktabasauti_aac_engine.c src/decoders/modern/aac/maktabasauti_aac_adts.c src/decoders/modern/aac/maktabasauti_aac_loas.c src/decoders/modern/aac/maktabasauti_aac_adif.c src/decoders/modern/aac/maktabasauti_aac_mp4.c src/decoders/modern/maktabasauti_alac.c src/decoders/modern/maktabasauti_tta.c src/decoders/modern/maktabasauti_adpcm.c src/decoders/modern/maktabasauti_pcm.c src/decoders/modern/maktabasauti_g726.c src/decoders/modern/maktabasauti_g7111.c src/decoders/modern/maktabasauti_g7111_tables.c src/decoders/modern/maktabasauti_flac.c src/decoders/retro/pc/maktabasauti_voc.c src/decoders/modern/sauti_decoder_wav.c src/decoders/retro/pc/sauti_decoder_voc.c src/decoders/modern/sauti_decoder_aiff.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/maktabasauti_vorbis.c \
+OPUS_MKS_SRC := src/decoders/modern/opus/maktabasauti_opus.c src/decoders/modern/opus/sauti_opus_decoder.c src/decoders/modern/opus/sauti_opus_celt.c src/decoders/modern/opus/sauti_opus_silk.c src/decoders/modern/opus/sauti_opus_range.c src/decoders/modern/opus/sauti_opus_tables.c    # Ogg Opus (RFC 6716, 7845): modul + dekoder
+MKS_LEGACY_SRC := src/decoders/retro/atari/maktabasauti_dvs.c src/decoders/retro/amiga/maktabasauti_svx.c src/decoders/retro/amiga/maktabasauti_16sv.c src/decoders/retro/amiga/maktabasauti_maud.c src/decoders/retro/amiga/maktabasauti_samp.c src/decoders/retro/amiga/maktabasauti_mod.c src/decoders/modern/aac/maktabasauti_aac_engine.c src/decoders/modern/aac/maktabasauti_aac_adts.c src/decoders/modern/aac/maktabasauti_aac_loas.c src/decoders/modern/aac/maktabasauti_aac_adif.c src/decoders/modern/aac/maktabasauti_aac_mp4.c src/decoders/modern/maktabasauti_alac.c src/decoders/modern/maktabasauti_tta.c src/decoders/modern/maktabasauti_adpcm.c src/decoders/modern/maktabasauti_pcm.c src/decoders/modern/maktabasauti_g726.c src/decoders/modern/maktabasauti_g7111.c src/decoders/modern/maktabasauti_g7111_tables.c src/decoders/modern/maktabasauti_flac.c src/decoders/retro/pc/maktabasauti_voc.c src/decoders/modern/sauti_decoder_wav.c src/decoders/retro/pc/sauti_decoder_voc.c src/decoders/modern/sauti_decoder_aiff.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/maktabasauti_vorbis.c $(OPUS_MKS_SRC) \
                   src/decoders/modern/sauti_decoder_midi.c src/decoders/modern/sauti_decoder_flac.c src/decoders/modern/sauti_decoder_mp3.c src/decoders/retro/atari/sauti_decoder_avr.c \
                   src/decoders/retro/atari/sauti_decoder_dvsm.c src/decoders/retro/atari/sauti_decoder_dtm.c src/decoders/retro/atari/sauti_decoder_ym.c src/sauti_decoder.c
 MOD_ASM := $(OBJDIR)/maktabasauti_mod_mix.o
@@ -2195,7 +2196,7 @@ AAC_CONTAINERS_SRC := src/decoders/modern/aac/maktabasauti_aac_mkv.c src/decoder
 MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM))
 # biblioteki zewnetrzne wlaczane do zrodel przez #include: zmiana ich pliku musi przebudowac testy (make nie widzi tego z samej listy zrodel)
 MKS_THIRD := $(wildcard third_party/minimp3/*.h third_party/stb/*.c third_party/dr_libs/*.h third_party/tml/*.h)
-MKS_INC := -Iinclude -Isrc/maktabasauti -Ithird_party -Ithird_party/dr_libs -Ithird_party/stb -Ithird_party/tml
+MKS_INC := -Iinclude -Isrc/maktabasauti -Isrc/decoders/modern/opus -Ithird_party -Ithird_party/dr_libs -Ithird_party/stb -Ithird_party/tml
 
 # rdzen musi byc C99 bez rozszerzen (poza mostem do starszych dekoderow, ktory wlacza ich naglowki)
 .PHONY: check-maktabasauti-c99
@@ -2519,6 +2520,11 @@ test-maud: $(OBJDIR)/test_decoder_maud
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_decoder_maud
 $(OBJDIR)/test_decoder_mks_vorbis: tests/test_decoder_mks_vorbis.c src/decoders/modern/maktabasauti_vorbis.c src/decoders/modern/maktabasauti_vorbis_floor1.inc | $(OBJDIR)
 	$(CC) $(CFLAGS) -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_decoder_mks_vorbis.c src/decoders/modern/maktabasauti_vorbis.c -lm
+$(OBJDIR)/test_decoder_mks_opus: tests/test_decoder_mks_opus.c $(OPUS_MKS_SRC) src/decoders/modern/opus/sauti_opus_decoder.h src/decoders/modern/opus/sauti_opus_celt.h src/decoders/modern/opus/sauti_opus_silk.h src/decoders/modern/opus/sauti_opus_range.h src/decoders/modern/opus/sauti_opus_tables.h | $(OBJDIR)
+	$(CC) $(CFLAGS) -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_decoder_mks_opus.c $(OPUS_MKS_SRC) -lm
+.PHONY: test-opus
+test-opus: $(OBJDIR)/test_decoder_mks_opus
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_decoder_mks_opus
 .PHONY: test-vorbis
 test-vorbis: $(OBJDIR)/test_decoder_mks_vorbis
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_decoder_mks_vorbis

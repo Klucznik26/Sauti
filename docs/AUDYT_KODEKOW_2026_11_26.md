@@ -5,7 +5,7 @@
 | Ogg Vorbis I | `maktabasauti_vorbis.c` (własny) | zgodny z libvorbisfile do 3e-7 na 37 plikach z libvorbis, 90 + 90 strumieniach syntetycznych | patrz `docs/VORBIS.md` |
 | MP3 | minimp3 (`sauti_decoder_mp3.c`) | 13 konfiguracji libmp3lame (8 – 48 kHz, mono / stereo, CBR / VBR / ABR, joint): różnica z FFmpeg `mp3float` ≤ 4,6e−5 (granica precyzji minimp3), długość równa | próbki powyżej pełnej skali, które FFmpeg zwraca bez obcięcia (do 1,28), Sauti obcina do ±1 (3 – 13 próbek na plik szumu): to jedyna różnica (`tools/mp3_sweep.py`) |
 | FLAC | dr_flac (`maktabasauti_flac.c`) | 70 / 70 plików bit w bit (1 – 8 kanałów, 8 – 192 kHz, 16 / 24 b, kompresja 0 – 12); **luka: >2 kanały były odrzucane, naprawione** | patrz niżej, `tools/flac_sweep.py` |
-| **Opus** | **brak** | plik libopus jest odrzucany („no codec recognised”) | plan: `docs/OPUS_PLAN.md` |
+| **Opus** | **własny dekoder** (2026-11-28): Ogg Opus rodzina 0, CELT + SILK + hybryda, przejścia, redundancja, PLC/DTX, seek, tagi | CELT 130–139 dB, SILK bit-dokładnie, hybryda ≥130 dB wobec libopus; brak: rodzina 1/255 (wielokanałowy), Ogg bez resetu przy dziurach, FEC (LBRR) wyłączone na poziomie modułu | `docs/OPUS_PLAN.md`, `make test-opus` |
 
 
 ## FLAC: wielokanałowość (2026-11-26, popołudnie)

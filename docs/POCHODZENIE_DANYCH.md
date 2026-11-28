@@ -28,6 +28,17 @@ Cel: wiedzieć, co w Sauti może wymagać zmiany lub izolacji, zanim biblioteka 
 | LC: `lc_frame`, `cpe`, `lc_sections`, `scalefactors`, `spectral`, `tns`, `pns`, `dequant`, `window`, `lc_synth` | kod własny; część cech zgodna z FFmpeg co do zaokrągleń float (TNS w float32), PNS własny skorelowany wg normy | przejrzeć komentarze „match FFmpeg" pod kątem pochodzenia |
 | `sauti_decoder_ffmpeg.c` | adapter do libavcodec (LGPL), opcjonalny zapasowy dekoder odtwarzacza | **nie wchodzi do wydawanej biblioteki** |
 
+## 2a. Opus (2026-11-28)
+
+Dekoder Opus (`src/decoders/modern/opus/`): kod **własny**, pisany wg RFC 6716/7845 i lektury libopus 1.5.2 (BSD-3-Clause; ciała funkcji nie są kopiowane). Za zgodą właściciela (AskUserQuestion 2026-11-28, „Dane z notą”) **tablice stałych** pochodzą z libopus i są generowane skryptem `tools/gen_opus_tables.py` do `sauti_opus_tables.c/.h`; licencja: `licenses/OPUS-BSD-3-Clause.txt`, nota w nagłówku wygenerowanego pliku.
+
+| tablica (nasza nazwa) | źródło w libopus | uwagi |
+|---|---|---|
+| `sauti_opus_emeans`, `e_prob_model`, `eband5ms`, `band_allocation`, `logn400`, `cache_index/bits/caps`, `log2_frac`, `tf_select`, `ordery`, `trim_icdf`, `spread_icdf` | `celt/quant_bands.c`, `modes.c`, `static_modes_float.h`, `rate.c`, `celt.c`, `bands.c`, `celt.h` | dane normatywne CELT; okno i trygonometria liczone w czasie działania |
+| `sauti_silk_*` (CDF/iCDF, kodowanie impulsów, książki NLSF NB/MB i WB, LTP, opóźnienia wysokości tonu, stereo, tablica cos LSF, FIR resamplera, opóźnienia resamplera) | `silk/tables_*.c`, `table_LSF_cos.c`, `pitch_est_tables.c`, `resampler_rom.c`, `resampler.c` | dane normatywne SILK; trzy 3-elementowe współczynniki up2 i stałe struktur NLSF wpisane ręcznie w `sauti_opus_silk.c` |
+
+Weryfikacja: libopus 1.5.2 zbudowany lokalnie (`--disable-float-approx`) i `opusdec` 1.6: CELT 130–139 dB, SILK bit-dokładnie, hybryda ≥130 dB, przejścia/redundancja/DTX (generator losowych trybów) ≤1e-4. Kod libopus nie jest w repozytorium.
+
 ## 3. Wzorce testowe (poza wydaniem)
 
 FFmpeg (LGPL; własny klon instrumentowany w `~/Sauti-tools`), FAAD2 (GPL, ładowany przez `dlopen` w `tools/sauti_faad_oracle.c`), libfdk-aac (licencja Fraunhofera; dekoder i enkoder `fdkaac` tylko do generowania strumieni testowych). **Żaden z nich nie może być częścią wydawanego pakietu ani linkowany do biblioteki**; używane są wyłącznie w narzędziach i skryptach testowych, które nie wchodzą do wydania. Wyniki porównań (liczby dB) nie przenoszą na Sauti żadnej licencji.

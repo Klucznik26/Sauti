@@ -23,3 +23,9 @@ Z RFC 6716 (kod referencyjny jest częścią normy; licencja BSD) potrzebne są 
 3. SILK-only (4 – 6 dni), potem hybryda i redundancja (2 dni).
 4. PLC, przewijanie, dokładność (2 dni), wektory RFC 8251.
 Razem rząd 2 – 3 tygodni pracy; pierwszy użyteczny etap (CELT-only) po tygodniu. Do decyzji użytkownika, czy zaczynać od razu po domknięciu AAC.
+
+## Stan 2026-11-28 (wykonanie)
+
+Zrobione: koder zakresu, CELT (mono/stereo, 2,5–20 ms, wszystkie pasma, PLC wysokościowe i szumowe, post-filtr, anty-kolaps), SILK (8/12/16 kHz, 10–60 ms, mid/side, LBRR, PLC, CNG, resampler do 48 kHz), hybryda, przejścia z kolejnością jak w libopus, redundancja, DTX, moduł Ogg Opus (łańcuchy, pre-skip, końcowe przycięcie z granule, wzmocnienie z nagłówka, tagi, seek: preroll 0,5 s dla CELT i 10 s gdy są pakiety SILK, bo zimny start SILK zbiega do bitowej równości nawet po ponad 1 s).
+Test: `make test-opus` (fixtury `tests/data/opus`, fuzz rdzenia, uszkodzenia). Narzędzia lokalne (poza repo): generator losowych trybów na libopus.
+Zostaje: rodzina odwzorowania 1/255 (multistream, samodzielnie ograniczane pakiety są już w parserze), FEC z LBRR przy dziurach w Ogg, dokładne FFT jak kiss (CELT jest dziś na poziomie szumu float).
