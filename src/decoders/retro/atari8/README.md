@@ -1311,3 +1311,18 @@ SAP specification mandates initial register values but does not by
 itself establish a unique timer phase. Do not copy reference code or
 treat its initialization policy as proof of physical hardware fidelity.
 Keep existing clock, reload and production scheduler unchanged.
+
+
+### Experimental post-INIT sync (renderer only)
+
+`--sync-init-timers` (last option) requires explicit SAP-B frame-restart,
+AUDCTL=0, enabled slow clock and IRQEN=0 at open. After successful INIT,
+force a common first 28-cycle timer tick one master cycle after playback
+origin and uniform output latch values. This is an original diagnostic
+approximation of simultaneous startup, not a physical hardware model or
+a port of reference code. Preserve CPU, RAM, register values and noise
+state. No changes to production decoder, API, seek or defaults.
+Run `tests/compare_atari8_init_sync.py --asap /path/to/asapconv` after
+rebuilding the renderer to compare nine unequal-initialization cases
+and six frequency excursions against baseline and ASAP. Pending local
+compilation and validation; do not promote on reference agreement alone.

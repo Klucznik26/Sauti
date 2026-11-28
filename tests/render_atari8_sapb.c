@@ -129,6 +129,10 @@ int main(int argc,char **argv)
 {
     /* Diagnostic only: switch scheduler at a caller-specified successful
      * standard interval boundary, preserving RAM/CPU/PCM phase. */
+    /* Diagnostic only: synchronize simple audio timers at playback open.
+     * No change to library open/reset/seek or guest INIT execution. */
+    bool sync_init=argc>1 && !strcmp(argv[argc-1],"--sync-init-timers");
+    if (sync_init) --argc;
     long switch_after=-1;
     static const char switch_prefix[]="--switch-after=";
     if (argc>1 && !strncmp(argv[argc-1],switch_prefix,sizeof(switch_prefix)-1u)) {
@@ -161,7 +165,7 @@ int main(int argc,char **argv)
     if (argc<3 || argc>5 || (milliseconds && argc<4) ||
         (argc>=4 && !integer(argv[3],1,milliseconds?5999999L:300L,&duration))
         || (argc==5 && !integer(argv[4],-1,255,&song))) {
-        fprintf(stderr,"Usage: %s INPUT.sap OUTPUT.wav [duration 1..300 s] [song -1..255] [--milliseconds (1..5999999 ms)] [--no-wav] [--frame-restart] [--pokey-profile] [--nonlinear-mix|--linear-mix] [--switch-after=N]\n",argv[0]);
+        fprintf(stderr,"Usage: %s INPUT.sap OUTPUT.wav [duration 1..300 s] [song -1..255] [--milliseconds (1..5999999 ms)] [--no-wav] [--frame-restart] [--pokey-profile] [--nonlinear-mix|--linear-mix] [--switch-after=N] [--sync-init-timers]\n",argv[0]);
         return 2;
     }
     FILE *in=fopen(argv[1],"rb");
@@ -185,6 +189,31 @@ int main(int argc,char **argv)
     if (switch_after>=0 && s.info.type!='B') {
         fputs("--switch-after is supported only for SAP-B diagnostics\n",stderr);
         return 2;
+    }
+    if (sync_init) {
+        if (s.info.type!='B' || !restart) {
+            fputs("--sync-init-timers requires SAP-B and --frame-restart\n",stderr);
+            return 2;
+        }
+        unsigned chips=s.info.stereo?2u:1u;
+        for (unsigned c=0;c<chips;++c) {
+            Atari8Pokey *p=&s.machine.core.pokey[c];
+            if (p->audctl!=0 || (p->skctl & 3u)==0 || p->irq_enable) {
+                fputs("INIT timer sync experiment requires AUDCTL=0, running slow clocks and IRQEN=0 at open\n",stderr);
+                return 2;
+            }
+        }
+        for (unsigned c=0;c<chips;++c) {
+            Atari8Pokey *p=&s.machine.core.pokey[c];
+            /* First common slow-clock tick one cycle after the origin.
+             * Leave register values, noise, CPU and RAM untouched. */
+            p->phase28=27;
+            for (unsigned ch=0;ch<4;++ch) {
+                p->counter[ch]=1;
+                p->output[ch]=1;
+            }
+        }
+        fputs("Experimental post-INIT timer sync enabled\n",stderr);
     }
     if (profile) s.machine.pokey_profile=&pokey_profile;
     /* B/C reset the PCM integrator after INIT; D/S have not run yet. */
