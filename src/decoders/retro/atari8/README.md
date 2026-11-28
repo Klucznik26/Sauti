@@ -1221,3 +1221,28 @@ reference traces rather than another unvalidated global scheduler change.
 Then native Atari8 formats (RMT first), with shared Atari8 backend and
 family-level integration deferred until appropriate. Keep reference tools
 and music external. No additional local test requested at this checkpoint.
+
+
+### Targeted CPU/POKEY trace diagnostic
+
+Added optional machine observers (disabled by default) and standalone
+`tests/trace_atari8_sapb.c`. It replays from open and records boundary
+snapshots in a selected zero-based interval range, including the initial
+boundary and each completed interval. Optional `--events` emits CPU
+instruction-boundary snapshots and raw POKEY write attempts in execution
+order, capped at 300,000 combined events per run. The final marker reports
+whether the cap was reached. B/C INIT is not traced; D/S INIT is part of
+playback. CPU cycles in the trace are master cycles relative to playback
+open, not the CPU-only counter. No scheduler policy or mixer changed.
+Register snapshots are per Sauti interval, not necessarily aligned with
+ASAPSCAN video-frame dumps; compare phase and cadence before attributing
+mismatches to POKEY. Reference tooling and generated traces stay local.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/*.c tests/trace_atari8_sapb.c \
+        -o build/trace_atari8_sapb
+
+    build/trace_atari8_sapb INPUT.sap 0 frame-restart 0 1000 > build/trace-boundary.tsv
+    build/trace_atari8_sapb INPUT.sap 0 frame-restart 700 50 --events > build/trace-events.tsv
+
+Observer regression and real reference comparison pending local execution.

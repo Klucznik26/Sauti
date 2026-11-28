@@ -171,11 +171,57 @@ static void test_trace(void)
     CHECK(m.trace_count==ATARI8_TRACE_SIZE);
     CHECK(m.trace[(m.trace_next+ATARI8_TRACE_SIZE-1)%ATARI8_TRACE_SIZE].pc==0);
 }
+typedef struct {
+    unsigned instructions, writes;
+    uint64_t last_cycle, write_cycle;
+    uint16_t address;
+    uint8_t value;
+} Observer;
+
+static void observe_instruction(void *context, const Atari8Trace *trace)
+{
+    Observer *o=context;
+    CHECK(trace->pc==0x2000u || trace->pc==0x2002u || trace->pc==0x2005u);
+    CHECK(trace->cycle>=o->last_cycle);
+    o->last_cycle=trace->cycle;
+    ++o->instructions;
+}
+
+static void observe_write(void *context, uint64_t cycle, uint16_t address, uint8_t value)
+{
+    Observer *o=context;
+    ++o->writes;
+    o->write_cycle=cycle;
+    o->address=address;
+    o->value=value;
+}
+
+static void test_observers(void)
+{
+    Atari8Machine m;
+    Observer o={0};
+    static const uint8_t code[]={0xa9,0xaf,0x8d,0x01,0xd2,0x60};
+    CHECK(atari8_machine_init(&m,false,false,48000,false,NULL,NULL));
+    CHECK(!m.observe_instruction && !m.observe_pokey_write);
+    CHECK(atari8_machine_load(&m,0x2000,code,sizeof(code)));
+    m.observe_instruction=observe_instruction;
+    m.observe_pokey_write=observe_write;
+    m.observer_context=&o;
+    CHECK(atari8_machine_call(&m,0x2000,100)==ATARI8_MACHINE_OK);
+    CHECK(o.instructions==3 && o.writes==1);
+    CHECK(o.address==0xd201 && o.value==0xaf && o.write_cycle==6);
+    CHECK(o.last_cycle==6 && m.master_cycles==12 && m.core.pokey[0].audc[0]==0xaf);
+    m.observe_instruction=NULL;
+    m.observe_pokey_write=NULL;
+    CHECK(atari8_machine_call(&m,0x2000,100)==ATARI8_MACHINE_OK);
+    CHECK(o.instructions==3 && o.writes==1 && m.master_cycles==24);
+}
+
 int main(void)
 {
     test_audio(false); test_audio(true); test_bus_cycle(); test_faults();
     test_indexed_pokey_store(); test_headless_video(); test_absent_expansion();
-    test_trace();
+    test_trace(); test_observers();
     puts("PASS: experimental Atari8 CPU/RAM/POKEY machine");
     return 0;
 }

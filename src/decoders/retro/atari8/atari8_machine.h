@@ -26,6 +26,12 @@ typedef struct {
     uint64_t cycle;
 } Atari8Trace;
 
+/* Optional synchronous diagnostics, NULL by default. Callbacks must not
+ * modify/reenter the machine. Write cycles are after the CPU bus tick,
+ * before POKEY masking or application; includes attempted I/O writes. */
+typedef void (*Atari8InstructionObserver)(void *, const Atari8Trace *);
+typedef void (*Atari8PokeyWriteObserver)(void *, uint64_t, uint16_t, uint8_t);
+
 /* Optional write histogram; caller owns storage, zero before use. */
 typedef struct {
     uint64_t audctl[2][256], audc[2][4][16], skctl[2][256], stimer[2];
@@ -42,6 +48,9 @@ typedef struct {
     bool limit_output;
     uint64_t output_limit; /* sink only; frames still counts generated PCM */
     Atari8PokeyProfile *pokey_profile;
+    Atari8InstructionObserver observe_instruction;
+    Atari8PokeyWriteObserver observe_pokey_write;
+    void *observer_context;
     Atari8MachineSink sink;
     void *sink_context;
     Atari8MachineResult status;

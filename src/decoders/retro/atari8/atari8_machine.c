@@ -224,6 +224,8 @@ static void bus_write(void *context, uint16_t a, uint8_t value)
     }
     if ((a & 0xff00u) == 0xd100u || a >= 0xd500u)
         return; /* no expansion device to receive the write */
+    if (m->observe_pokey_write && (a & 0xff00u)==0xd200u)
+        m->observe_pokey_write(m->observer_context,m->master_cycles,a,value);
     if (m->pokey_profile && (a & 0xff00u)==0xd200u) {
         Atari8PokeyProfile *p=m->pokey_profile;
         unsigned chip=m->core.stereo && (a & 0x10u) ? 1u : 0u;
@@ -329,6 +331,8 @@ Atari8MachineResult atari8_machine_step(Atari8Machine *m)
     };
     m->trace_next = (m->trace_next + 1u) % ATARI8_TRACE_SIZE;
     if (m->trace_count < ATARI8_TRACE_SIZE) ++m->trace_count;
+    if (m->observe_instruction)
+        m->observe_instruction(m->observer_context,t);
     unsigned cycles = atari8_cpu_step(&m->cpu);
     if (m->cpu.pc == 0 && t->pc != 0 && !m->entered_zero) {
         m->entered_zero = true;
