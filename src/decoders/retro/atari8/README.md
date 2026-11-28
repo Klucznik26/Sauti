@@ -1326,3 +1326,27 @@ Run `tests/compare_atari8_init_sync.py --asap /path/to/asapconv` after
 rebuilding the renderer to compare nine unequal-initialization cases
 and six frequency excursions against baseline and ASAP. Pending local
 compilation and validation; do not promote on reference agreement alone.
+
+
+### Post-INIT sync outcome: reject production promotion
+
+Local 1c81385: strict C99 renderer compilation PASS; all 15 synthetic
+relative-phase comparisons match ASAP to 0.01 degree with explicit
+sync, including all six previously matching excursions. Real Face of
+the Galaxy SAP-B NTSC song 0, 345.730 seconds: 16,595,040 PCM frames,
+20,718 calls, zero skipped deadlines, 2,221 abandoned calls unchanged.
+
+| One-second RMS correlation | Baseline restart | Init sync |
+|---|---:|---:|
+| 0--345s | .963729 | .954114 |
+| 300--330s | .517399 | .464727 |
+| 330--345s | .138423 | -.335876 |
+| 335--345s | -.006920 | -.431217 |
+| 339--343s | -.229795 | -.432250 |
+
+Reject production promotion. Keep the opt-in renderer experiment as a
+diagnostic, not a physical-hardware claim. Initial timer state alone
+does not resolve the real-song discrepancy. Next isolate active
+equal-frequency pairs around 339--343s using actual within-frame
+frequency/control write timing and channel-relative phase, not another
+global reset. No production decoder changes.
