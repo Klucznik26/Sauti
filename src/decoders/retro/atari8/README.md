@@ -1286,3 +1286,28 @@ after a controlled number of calls. Isolate each channel by zeroing
 volume only. Measure relative phase before and after each excursion.
 This removes unequal initial periods as a confounder; still not a
 hardware oracle. Execution pending. No production decoder changes.
+
+
+### INIT phase divergence: diagnostic results
+
+All six frequency excursions match ASAP relative phase (rounded to
+.01 degree): +55.38, +13.85, -27.69, -27.69, +83.08, +166.15.
+An additional seven excursions starting at PLAYER calls 1, 2, 3, 5,
+10, 20, 29 and returning at call 60 also match: -152.31, -110.77,
+-166.15, -83.08, -69.23, +55.38, +138.46. Initial equal tones have
+zero relative phase in both renderers.
+
+Absolute first PLAYER entry is master cycle 29883 in both traces.
+Adding 0/14/28/56/112 NOPs ahead of INIT POKEY configuration gives
+Sauti relative phase -96.92/-96.92/+166.15/+166.15/+166.15 degrees;
+ASAP remains -152.31 in all five variants. Sauti preserves timer state
+during INIT and alignment, while upstream ASAP explicitly mutes all
+channels during INIT and unmutes afterward; its mute operation disables
+channel tick scheduling, then restarts ticks on unmute. See upstream
+epi/asap asap.fu PlaySong and pokey.fu PokeyChannel.SetMute. This
+explains the observed difference; exact local ASAP revision and
+experimental startup-state comparison remain to be verified.
+SAP specification mandates initial register values but does not by
+itself establish a unique timer phase. Do not copy reference code or
+treat its initialization policy as proof of physical hardware fidelity.
+Keep existing clock, reload and production scheduler unchanged.
