@@ -98,8 +98,13 @@ static Atari8RmtResult tune8(const Atari8RmtVoice *voice, uint8_t note,
                   atari8_rmt_approx_bass_frequency(note,distortion,out);
 }
 
-static Atari8RmtResult tune16(const Atari8RmtVoice *voice, uint8_t note, uint16_t *out)
+static Atari8RmtResult tune16(const Atari8RmtVoice *voice, uint8_t note, unsigned index, uint16_t *out)
 {
+    if (voice->tuning && (voice->tuning->present&ATARI8_RMT_TUNING_PER_DISTORTION16) &&
+        (voice->tuning->per_distortion16_mask&(1u<<index))) {
+        *out=voice->tuning->per_distortion16[index][note];
+        return ATARI8_RMT_OK;
+    }
     if (voice->tuning && (voice->tuning->present&ATARI8_RMT_TUNING_BASS16)) {
         *out=voice->tuning->bass16[note];
         return ATARI8_RMT_OK;
@@ -264,7 +269,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                     next.porta_counter=next.porta_speed;
                     next.porta_depth=(uint8_t)(step.parameter&15u);
                 }
-                r=tune16(&next,note,&period16);
+                r=tune16(&next,note,step.distortion/2u,&period16);
                 if (r==ATARI8_RMT_OK) {
                     /* The linked-bass path bypasses frequency modulation;
                      * retain its state for a subsequent unlinked step. */

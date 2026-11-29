@@ -153,6 +153,19 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
             out->tuning.per_distortion_mask|=(uint8_t)(1u<<i);
         }
     }
+    const char *per16_keys[]={"rmt.tuning.dist16_0","rmt.tuning.dist16_2","rmt.tuning.dist16_4","rmt.tuning.dist16_6",
+                              "rmt.tuning.dist16_8","rmt.tuning.dist16_a","rmt.tuning.dist16_c","rmt.tuning.dist16_e"};
+    for (unsigned i=0;i<8;++i) {
+        s=host->option(host->user,per16_keys[i]);
+        if (s) {
+            uint8_t bytes[122];
+            if (!hex_table(s,bytes,sizeof(bytes))) return false;
+            for (unsigned n=0;n<61;++n)
+                out->tuning.per_distortion16[i][n]=(uint16_t)((unsigned)bytes[2u*n]|((unsigned)bytes[2u*n+1u]<<8));
+            out->tuning.present|=ATARI8_RMT_TUNING_PER_DISTORTION16;
+            out->tuning.per_distortion16_mask|=(uint8_t)(1u<<i);
+        }
+    }
     s=host->option(host->user,"rmt.tuning.silent8");
     if (s) {
         if (!hex_table(s,out->tuning.silent8,8)) return false;

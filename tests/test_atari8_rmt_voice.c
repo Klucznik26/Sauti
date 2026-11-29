@@ -314,6 +314,24 @@ static void test_custom_tuning(void)
     voice.channel=1; voice.tuning=&tuning;
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked &&
           out.audf_low==(uint8_t)tuning.bass16[24] && out.audc==0xaf);
+    tuning.present|=ATARI8_RMT_TUNING_PER_DISTORTION16;
+    for (unsigned i=0;i<8;++i) {
+        tuning.dispatch[i]=0x4a;
+        tuning.per_distortion16_mask=(uint8_t)(1u<<i);
+        tuning.per_distortion16[i][24]=(uint16_t)(0x3400u+i);
+        data[14]=data[17]=(uint8_t)(2u*i);
+        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+        voice.channel=1; voice.tuning=&tuning;
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked &&
+              out.audf==0x34 && out.audf_low==i);
+        tuning.per_distortion16_mask=0;
+        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+        voice.channel=1; voice.tuning=&tuning;
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked &&
+              out.audf==0x12 && out.audf_low==24);
+    }
+    memcpy(tuning.dispatch,defaults,sizeof(defaults));
+    data[14]=data[17]=6;
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
     voice.channel=1; voice.tuning=&tuning;
     CHECK(atari8_rmt_voice_tick(&voice,0,&out)==ATARI8_RMT_OK && !out.linked &&

@@ -8,7 +8,8 @@ enum {
     ATARI8_RMT_TUNING_BASS_E=4u, ATARI8_RMT_TUNING_BASS16=8u,
     ATARI8_RMT_TUNING_DISPATCH=16u, ATARI8_RMT_TUNING_PER_DISTORTION=32u,
     ATARI8_RMT_TUNING_SILENT8=64u, ATARI8_RMT_TUNING_SILENT16=128u,
-    ATARI8_RMT_TUNING_ALL=255u
+    ATARI8_RMT_TUNING_PER_DISTORTION16=256u,
+    ATARI8_RMT_TUNING_ALL=511u
 };
 /* Optional caller-supplied raw AUDF values for note numbers 0..60. Tables
  * are independent; missing tables retain the built-in approximation. These
@@ -27,6 +28,9 @@ typedef struct {
      * distortion. A set bit overrides the shared 8-bit table for that code. */
     uint8_t per_distortion_mask;
     uint8_t per_distortion[8][61];
+    /* Joined-channel tables override bass16 for the selected distortion. */
+    uint8_t per_distortion16_mask;
+    uint16_t per_distortion16[8][61];
     /* Optional out-of-range silent-note dividers. A set silent16_mask bit
      * keeps the linked pair active on that distortion for an invalid note. */
     uint8_t silent8[8], silent16_mask;

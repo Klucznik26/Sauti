@@ -2196,6 +2196,15 @@ byte followed by eight little-endian 16-bit silent dividers (34 characters);
 each mask bit retains the linked pair for the corresponding distortion on
 an out-of-range note. A zero effective volume disables linked mode.
 
+For drivers with different joined-channel tuning per distortion, the
+independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,
+`dist16_6`, `dist16_8`, `dist16_a`, `dist16_c`, and `dist16_e` each
+contain 61 little-endian AUDF16 values (244 hex characters). The full
+`rmt.tuning.` prefix applies to every name. A supplied per-distortion
+table overrides `bass16` only for that distortion; otherwise the shared
+table or built-in approximation is used. This allows describing such
+drivers but does not automatically identify or extract their tables.
+
 An optional behavioral diagnostic measures tables from a locally supplied
 SAP by replacing its RMT segment with generated fixtures, then compares the
 matching external RMT without retaining measured data in the repository.
