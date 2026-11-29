@@ -14,7 +14,8 @@ int main(int argc, char **argv)
     unsigned long ticks;
     char *end;
     int16_t frame[2];
-    if (argc!=3 || !*argv[2] || *argv[2]=='-') return 2;
+    bool debug=argc==4 && argv[3][0]=='d' && !argv[3][1];
+    if ((argc!=3 && !debug) || !*argv[2] || *argv[2]=='-') return 2;
     errno=0; ticks=strtoul(argv[2],&end,10);
     if (errno || *end || !ticks || ticks>15000) return 2;
     file=fopen(argv[1],"rb");
@@ -45,6 +46,14 @@ int main(int argc, char **argv)
             printf(" %02X",player->core.pokey[chip].audctl);
         }
         putchar('\n');
+        if (debug) {
+            const Atari8RmtVoice *voice=&player->voice[0];
+            fprintf(stderr,"tick=%lu pat=%zu row=%u trackvol=%u fp=%u active=%u envnext=%zu looped=%u inst=%04X\n",
+                    tick,player->song.sequence_line,player->song.pattern_row,
+                    player->track_volume[0],player->volume_fp[0],(unsigned)player->active[0],
+                    voice->envelope.offset,(unsigned)voice->envelope.looped,
+                    (unsigned)voice->envelope.instrument.address);
+        }
     }
     free(data); free(player);
     return ferror(stdout) ? 1 : 0;

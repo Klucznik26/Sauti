@@ -76,6 +76,17 @@ static void volume_test(void)
     for (unsigned i=0;i<4000;++i)
         CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
     CHECK(player.track_volume[0]==10 && player.core.pokey[0].audc[0]==0xa6);
+    /* The retained fractional slide phase must not round a newly selected
+     * track volume upward. 7 -> 5 with envelope 9 must produce volume 3. */
+    n=fixture(data,false);
+    data[6+0x1a]=0x10;
+    data[6+0x27]=0xc0; data[6+0x28]=1;
+    data[6+0x29]=0x7d; data[6+0x2a]=1;
+    data[6+0x21]=data[6+0x24]=0x99;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<4000;++i)
+        CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    CHECK(player.track_volume[0]==5 && player.core.pokey[0].audc[0]==0xa3);
 }
 
 static void note_test(void)

@@ -12,6 +12,7 @@ def main():
     p.add_argument("asapscan", type=Path)
     p.add_argument("sauti_dump", type=Path)
     p.add_argument("ticks", type=int)
+    p.add_argument("--examples", type=int, default=0)
     args = p.parse_args()
     if not 1 <= args.ticks <= 15000:
         p.error("ticks must be 1..15000")
@@ -24,6 +25,7 @@ def main():
     ref.stdout.close(); errors = ref.stderr.read(); ref.stderr.close(); ref.wait()
     totals = [0] * 9
     mismatches = [0] * 9
+    examples = [[] for _ in range(9)]
     for i, (left, right) in enumerate(zip(lines, reference)):
         a = left.split()
         match = re.match(r"\s*[0-9.]+:\s*(.*)", right)
@@ -35,9 +37,13 @@ def main():
         for j, (x, y) in enumerate(zip(a[1:], b)):
             totals[j] += 1
             mismatches[j] += int(x, 16) != int(y, 16)
+            if int(x, 16) != int(y, 16) and len(examples[j]) < args.examples:
+                examples[j].append((i, x, y))
     print(f"compared {len(lines)}/{args.ticks} rows; Sauti exit={ours.returncode}")
     for i, (count, different) in enumerate(zip(totals, mismatches)):
         print(f"reg {i}: {count-different}/{count} exact")
+        if examples[i]:
+            print(f"  tick, Sauti, ASAP: {examples[i]}")
     if ours.stderr:
         print("Sauti diagnostic:", ours.stderr.strip())
     if not lines or len(lines) != args.ticks or ours.returncode:

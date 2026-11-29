@@ -67,14 +67,16 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         Atari8RmtEnvelopeCursor probe;
         Atari8RmtEnvelopeStep step;
         Atari8RmtVoiceOutput output;
-        uint8_t volume;
+        uint8_t volume, track_level;
         uint16_t address;
         if (!next.active[ch]) continue;
         probe=next.voice[ch].envelope;
         r=atari8_rmt_envelope_next(&probe,&step);
         if (r!=ATARI8_RMT_OK) return r;
         volume=ch<4u ? step.volume_left : step.volume_right;
-        volume=(uint8_t)(((unsigned)volume*((next.volume_fp[ch]+127u)/256u)+7u)/15u);
+        track_level=(uint8_t)((next.volume_fp[ch]+127u)/256u);
+        if (track_level>next.track_volume[ch]) track_level=next.track_volume[ch];
+        volume=(uint8_t)(((unsigned)volume*track_level+7u)/15u);
         r=atari8_rmt_voice_tick(&next.voice[ch],volume,&output);
         if (r!=ATARI8_RMT_OK) return r;
         address=(uint16_t)(0xd200u+(ch/4u)*16u+(ch%4u)*2u);

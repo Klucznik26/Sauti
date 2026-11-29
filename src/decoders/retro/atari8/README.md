@@ -1484,6 +1484,16 @@ remain substantial differences, and the POKEY model itself is experimental.
 The diagnostic only supports mono PAL output and keeps reference music and
 executables outside the repository.
 
+Follow-up: fixed retained fractional slide phase causing a volume-only row
+to round above its newly selected track volume. A synthetic 7-to-5 volume
+change with envelope 9 now matches the external reference, and the previous
+2,400 synthetic slide comparisons still pass. Chicken Valley then matched
+all four AUDC registers through 1,070 complete video-frame rows (21.4s):
+AUDF/AUDC by channel 1070/1070, 1070/1070, 142/1070, 1062/1070; AUDCTL
+1070/1070. At the next row the experimental player returns UNSUPPORTED on a
+non-pure distortion. Bass and four high-note discrepancies remain; these
+figures are register comparisons, not a PCM or whole-song fidelity claim.
+
     cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
         src/decoders/retro/atari8/atari8_rmt.c \
         src/decoders/retro/atari8/atari8_rmt_voice.c \

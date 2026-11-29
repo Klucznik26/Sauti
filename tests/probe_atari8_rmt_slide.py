@@ -74,6 +74,25 @@ def main():
             if any(not line for line in lines):
                 raise RuntimeError(f"reference failed on volume change: {err}")
             print(f"slide {slide:02x}, track volume 15 -> 10:", " | ".join(x.strip() for x in lines))
+        data = bytearray(original)
+        data[6 + 0x1a] = 0x10
+        data[6 + 0x27] = 0xc0; data[6 + 0x28] = 1
+        data[6 + 0x29] = 0x7d; data[6 + 0x2a] = 1
+        data[6 + 0x21] = data[6 + 0x24] = 0x99
+        path.write_bytes(data)
+        proc = subprocess.Popen([str(args.asapscan), "-d", str(path)],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        lines = [proc.stdout.readline() for _ in range(8)]
+        proc.stdout.close(); err = proc.stderr.read(); proc.stderr.close(); proc.wait()
+        levels = []
+        for line in lines:
+            match = re.match(r"\s*[0-9.]+:\s+[0-9A-Fa-f]{2}\s+([0-9A-Fa-f]{2})", line)
+            if not match:
+                raise RuntimeError(f"reference failed on volume regression: {line!r} {err}")
+            levels.append(int(match.group(1), 16) & 15)
+        print("track 7 -> 5, envelope 9:", levels)
+        if levels != [4, 4, 4, 4, 3, 3, 3, 3]:
+            raise RuntimeError("unexpected reference output for volume regression")
     if args.sauti:
         print("PASS: 2400 volume values match the external reference")
 
