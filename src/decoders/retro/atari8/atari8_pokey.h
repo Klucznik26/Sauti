@@ -15,6 +15,7 @@ typedef struct {
     uint32_t stimer_reload[4];
     /* Experimental slow timer IRQ timing, in bridge-observed cycles.
      * Does not yet model the IRQEN enable/disable pipeline. */
+    bool experimental_slow_irq;
     uint8_t slow_irq_delay[4];
     uint8_t irq_enable, irq_pending; /* active-high internal masks */
     uint8_t output[4]; /* raw waveform flip-flops */

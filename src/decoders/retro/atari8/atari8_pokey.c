@@ -244,7 +244,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             ((p->skctl & 4u) || tick114))
             ++p->pot_count;
         bool slow_tick = (p->audctl & 1) ? tick114 : tick28;
-        if (p->experimental_stimer) {
+        if (p->experimental_slow_irq) {
             /* Separate effective slow counter tick from the polynomial
              * clock and its IRQ observation. Calibrated to bridge
              * measurements; not an assertion of internal silicon phase. */
@@ -278,7 +278,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                  * This milestone latches on the modeled timer event;
                  * actual IRQ propagation and STIMER latency are pending. */
                 static const uint8_t timer_irq[4] = {1, 2, 0, 4};
-                if (p->experimental_stimer && !fast_timer(p->audctl,ch)) {
+                if (p->experimental_slow_irq && !fast_timer(p->audctl,ch)) {
                     if (timer_irq[ch])
                         p->slow_irq_delay[ch]=(uint8_t)(((ch&1u) &&
                             linked(p->audctl,ch))?6u:3u);

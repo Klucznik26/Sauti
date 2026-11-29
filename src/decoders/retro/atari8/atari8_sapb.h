@@ -48,12 +48,16 @@ Atari8SapbResult atari8_sapb_open_mode(Atari8Sapb *s, const uint8_t *data,
                                   size_t size, int song, uint32_t rate,
                                   Atari8MachineSink sink, void *context,
                                   bool frame_restart);
+enum {
+    ATARI8_TIMING_STIMER=1u,
+    ATARI8_TIMING_SLOW_IRQ=2u
+};
 /* Diagnostic-only alternate POKEY timing selected before INIT.
  * Production callers retain atari8_sapb_open_mode (legacy timing). */
 Atari8SapbResult atari8_sapb_open_model(Atari8Sapb *s, const uint8_t *data,
                                   size_t size, int song, uint32_t rate,
                                   Atari8MachineSink sink, void *context,
-                                  bool frame_restart, bool experimental_timing);
+                                  bool frame_restart, unsigned timing_flags);
 /* B/C: call PLAYER; D: run INIT with optional periodic PLAYER.
  * S: run INIT with periodic SoftSynth RAM clock.
  * Advance to the next FASTPLAY grid boundary.

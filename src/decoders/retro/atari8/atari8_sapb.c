@@ -207,7 +207,7 @@ static void recognize_vbi_tails(Atari8Machine *m)
 Atari8SapbResult atari8_sapb_open_model(Atari8Sapb *s, const uint8_t *data,
                                   size_t size, int song, uint32_t rate,
                                   Atari8MachineSink sink, void *context,
-                                  bool frame_restart, bool experimental_timing)
+                                  bool frame_restart, unsigned timing_flags)
 {
     if (!s) return ATARI8_SAPB_BAD_FORMAT;
     Atari8SapbInfo info;
@@ -226,8 +226,10 @@ Atari8SapbResult atari8_sapb_open_model(Atari8Sapb *s, const uint8_t *data,
     if (!atari8_machine_init(&s->machine,info.ntsc,info.stereo,rate,true,NULL,NULL))
         return s->status = ATARI8_SAPB_UNSUPPORTED;
     s->machine.sap_host_scheduled = true;
-    for (unsigned ch=0;ch<(info.stereo?2u:1u);++ch)
-        s->machine.core.pokey[ch].experimental_stimer=experimental_timing;
+    for (unsigned ch=0;ch<(info.stereo?2u:1u);++ch) {
+        s->machine.core.pokey[ch].experimental_stimer=(timing_flags&ATARI8_TIMING_STIMER)!=0;
+        s->machine.core.pokey[ch].experimental_slow_irq=(timing_flags&ATARI8_TIMING_SLOW_IRQ)!=0;
+    }
     /* Hardware-inspired analog saturation is the SAP playback default.
      * Raw machine diagnostics retain linear PCM. */
     s->machine.nonlinear_mix = true;
@@ -292,7 +294,7 @@ Atari8SapbResult atari8_sapb_open_mode(Atari8Sapb *s, const uint8_t *data,
                                   Atari8MachineSink sink, void *context,
                                   bool frame_restart)
 {
-    return atari8_sapb_open_model(s,data,size,song,rate,sink,context,frame_restart,false);
+    return atari8_sapb_open_model(s,data,size,song,rate,sink,context,frame_restart,0);
 }
 
 Atari8SapbResult atari8_sapb_open(Atari8Sapb *s, const uint8_t *data,

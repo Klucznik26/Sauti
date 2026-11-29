@@ -41,6 +41,8 @@ def main():
     p.add_argument("--renderer", type=Path, default=Path("build/render_atari8_sapb"))
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--controls", type=int, default=0)
+    p.add_argument("--split", action="store_true", help="also test STIMER-only and slow-IRQ-only")
+    p.add_argument("--only", action="append", help="select path substring (repeatable, OR)")
     a = p.parse_args()
     if not 1 <= a.jobs <= 16 or not 0 <= a.controls <= 32:
         p.error("invalid jobs or controls")
@@ -74,6 +76,12 @@ def main():
     for key in sorted(controls.keys() - rows.keys())[:a.controls]:
         rows[key] = controls[key]
 
+    if a.only:
+        rows = {k: v for k, v in rows.items()
+                if any(part.casefold() in k[0].casefold() for part in a.only)}
+    if not rows:
+        p.error("no selected rows")
+
     def run(item):
         (name, song), (ms, mode) = item
         src = (root / name).resolve()
@@ -90,20 +98,23 @@ def main():
                 asap = [str(a.asap.resolve()), "-o", str(wav), "-t",
                         f"{ms//60000:02d}:{ms//1000%60:02d}.{ms%1000:03d}",
                         "-R", "48000", "-s", str(song), str(src)]
+                variants = [("legacy", []), ("combined", ["--experimental-timing"])]
+                if a.split:
+                    variants.extend([("STIMER only", ["--experimental-stimer"]),
+                                     ("slow IRQ only", ["--experimental-slow-irq"])])
                 result = []
-                for cmd in (common, common + ["--experimental-timing"], asap):
+                for cmd in [common + flags for _, flags in variants] + [asap]:
                     wav.unlink(missing_ok=True)
                     q = subprocess.run(cmd, capture_output=True, text=True,
                                        errors="replace", timeout=max(60, ms//1000*5+60))
                     if q.returncode:
                         raise ValueError((q.stderr + q.stdout).strip())
                     result.append(envelope(wav, ms*48))
-                old = metrics(result[0], result[2])
-                new = metrics(result[1], result[2])
-                return True, (f"PASS {label}\n"
-                              f"  full RMS r: {fmt(old[0])} -> {fmt(new[0])}\n"
-                              f"  tail RMS r: {fmt(old[1])} -> {fmt(new[1])}\n"
-                              f"  relative dB: {fmt(old[2])} -> {fmt(new[2])}")
+                lines = [f"PASS {label}"]
+                for (name, _), rendered in zip(variants, result[:-1]):
+                    full, tail, db = metrics(rendered, result[-1])
+                    lines.append(f"  {name:13} full={fmt(full)} tail={fmt(tail)} dB={fmt(db)}")
+                return True, "\n".join(lines)
         except (OSError, ValueError, EOFError, subprocess.TimeoutExpired,
                 statistics.StatisticsError) as e:
             return False, f"FAIL {label}: {e}"

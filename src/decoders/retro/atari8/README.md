@@ -1692,3 +1692,14 @@ agreement improvement, critical tail discrepancy unresolved. Not a
 waveform or hardware fidelity measurement. Retain experimental flag;
 no default promotion. Next gate: compatibility on remaining B/D
 restart rows and independent audio-phase evidence.
+
+Local 1c62f02: all 16 A/B rows rendered to exact expected shape.
+Full RMS correlation versus ASAP increased in eight and decreased in
+eight. Major regressions: Get Lucky .968244 -> .854955; Microx song 3
+.273549 -> -.261892. Lemmings tail .937084 -> .709034, Star Pawns tail
+.839705 -> .616016. Face full .963729 -> .968432. No default promotion.
+Separate the two experimental components into independent diagnostic
+flags; combined flag preserves previous behavior. Add --split and
+repeatable --only to comparison script for targeted ablation. This
+separates hypotheses, not a search for a song-specific workaround.
+Strict POKEY test and render comparison pending. No default change.

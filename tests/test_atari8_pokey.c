@@ -423,6 +423,7 @@ static void test_slow_irq_pipeline(void)
             Atari8Pokey p;
             atari8_pokey_reset(&p,false);
             p.experimental_stimer=true;
+            p.experimental_slow_irq=true;
             CHECK(atari8_pokey_write(&p,8,ctl));
             CHECK(atari8_pokey_write(&p,15,0));
             CHECK(atari8_pokey_write(&p,0,(uint8_t)freq));
@@ -440,6 +441,7 @@ static void test_slow_irq_pipeline(void)
             Atari8Pokey p;
             atari8_pokey_reset(&p,false);
             p.experimental_stimer=true;
+            p.experimental_slow_irq=true;
             CHECK(atari8_pokey_write(&p,8,ctl));
             CHECK(atari8_pokey_write(&p,15,0));
             CHECK(atari8_pokey_write(&p,0,3));
@@ -463,6 +465,7 @@ static void test_slow_irq_pipeline(void)
             Atari8Pokey p;
             atari8_pokey_reset(&p,false);
             p.experimental_stimer=true;
+            p.experimental_slow_irq=true;
             CHECK(atari8_pokey_write(&p,8,(uint8_t)(ctl|0x10)));
             CHECK(atari8_pokey_write(&p,15,0));
             CHECK(atari8_pokey_write(&p,0,(uint8_t)freq));
