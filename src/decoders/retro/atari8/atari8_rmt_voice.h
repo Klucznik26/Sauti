@@ -4,7 +4,7 @@
 #include "atari8_rmt.h"
 
 /* Experimental register-producing voice. The caller supplies the effective
- * 0..15 volume, including tracker/envelope volume scaling. This initial
+ * 0..15 volume, including tracker/envelope scaling and volume slide. This
  * implementation supports direct frequency, DAC and selected approximate
  * equal-tempered pure-tone commands; other effects remain unsupported. */
 typedef struct {

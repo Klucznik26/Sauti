@@ -32,7 +32,7 @@ Atari8RmtResult atari8_rmt_voice_init_note(Atari8RmtVoice *voice,
     if (r!=ATARI8_RMT_OK) return r;
     /* The frequency-table, modulation and global AUDCTL paths are not yet
      * modeled. An all-zero table has no pitch effect. */
-    if (instrument->audctl || instrument->volume_slide || instrument->delay ||
+    if (instrument->audctl || instrument->delay ||
         instrument->table_control)
         return ATARI8_RMT_UNSUPPORTED;
     for (size_t i=12u;i<=(size_t)instrument->table_end;++i)

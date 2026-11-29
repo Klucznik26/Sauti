@@ -30,6 +30,17 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
 {
     Atari8RmtPlayer next=*player;
     Atari8RmtResult r;
+    for (unsigned ch=0;ch<next.song.info.channels;++ch) {
+        uint16_t minimum,slide;
+        if (!next.active[ch] || !next.voice[ch].envelope.looped) continue;
+        minimum=(uint16_t)((next.voice[ch].envelope.instrument.volume_minimum>>4)*256u);
+        slide=next.voice[ch].envelope.instrument.volume_slide;
+        if (next.volume_fp[ch]>minimum) {
+            uint16_t remaining=(uint16_t)(next.volume_fp[ch]-minimum);
+            next.volume_fp[ch]=slide>=remaining ? minimum :
+                               (uint16_t)(next.volume_fp[ch]-slide);
+        }
+    }
     if (!next.remaining_ticks) {
         Atari8RmtSongRow row;
         r=atari8_rmt_song_next_row(&next.song,&row);
@@ -38,6 +49,8 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
             const Atari8RmtRow *event=&row.channel[ch];
             if (!event->has_event) continue;
             next.track_volume[ch]=event->event.volume;
+            next.volume_fp[ch]=(uint16_t)(event->event.volume*256u +
+                (event->event.type==ATARI8_RMT_VOLUME ? (next.volume_fp[ch]&255u) : 0u));
             if (event->event.type==ATARI8_RMT_NOTE) {
                 Atari8RmtInstrument instrument;
                 r=atari8_rmt_instrument(&next.song.info,event->event.instrument,&instrument);
@@ -61,7 +74,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         r=atari8_rmt_envelope_next(&probe,&step);
         if (r!=ATARI8_RMT_OK) return r;
         volume=ch<4u ? step.volume_left : step.volume_right;
-        volume=(uint8_t)(((unsigned)volume*next.track_volume[ch]+7u)/15u);
+        volume=(uint8_t)(((unsigned)volume*((next.volume_fp[ch]+127u)/256u)+7u)/15u);
         r=atari8_rmt_voice_tick(&next.voice[ch],volume,&output);
         if (r!=ATARI8_RMT_OK) return r;
         address=(uint16_t)(0xd200u+(ch/4u)*16u+(ch%4u)*2u);

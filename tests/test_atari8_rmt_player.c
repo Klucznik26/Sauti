@@ -92,6 +92,45 @@ static void note_test(void)
           player.core.pokey[0].audf[0]==60 && player.core.pokey[0].audc[0]==0xaf);
 }
 
+static void slide_test(void)
+{
+    static const uint8_t expected[]={7,7,6,6,5,5,4,4,4,4,4,4};
+    static const uint8_t changed[]={15,15,14,14,10,10,9,9};
+    uint8_t data[128];
+    size_t n=fixture(data,false);
+    Atari8RmtPlayer player;
+    int16_t frame[2];
+    data[6+0x1a]=0x80; data[6+0x1b]=0x40;
+    data[6+0x27]=0xc0; data[6+0x28]=1; /* volume 7 */
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    for (unsigned tick=0;tick<sizeof(expected);++tick) {
+        uint64_t target=(uint64_t)tick*player.interval_cycles*48000u/player.pcm.clock_hz+1u;
+        while (player.frames<target)
+            CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+        CHECK((player.core.pokey[0].audc[0]&15u)==expected[tick]);
+    }
+    /* A volume-only row resets the slide accumulator to the new volume. */
+    n=fixture(data,false);
+    data[6+0x1a]=0x80;
+    data[6+0x29]=0xbd; data[6+0x2a]=2;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    for (unsigned tick=0;tick<sizeof(changed);++tick) {
+        uint64_t target=(uint64_t)tick*player.interval_cycles*48000u/player.pcm.clock_hz+1u;
+        while (player.frames<target)
+            CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+        if ((player.core.pokey[0].audc[0]&15u)!=changed[tick])
+            fprintf(stderr,"slide change tick %u got %u expected %u\n",tick,
+                    player.core.pokey[0].audc[0]&15u,changed[tick]);
+        CHECK((player.core.pokey[0].audc[0]&15u)==changed[tick]);
+    }
+    n=fixture(data,false);
+    data[6+0x1a]=0xff; data[6+0x1b]=0xc0;
+    data[6+0x27]=0xc0; data[6+0x28]=1;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<7000;++i) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    CHECK((player.core.pokey[0].audc[0]&15u)==7);
+}
+
 static void double_speed_test(bool ntsc)
 {
     uint8_t data[128];
@@ -114,11 +153,36 @@ static void double_speed_test(bool ntsc)
     CHECK(player.song.pattern_row==2 && player.remaining_ticks==7);
 }
 
+static int dump_slide(unsigned slide, unsigned minimum, unsigned track, unsigned envelope)
+{
+    uint8_t data[128];
+    size_t n=fixture(data,false);
+    Atari8RmtPlayer player;
+    int16_t frame[2];
+    if (slide>255u || minimum>15u || track>15u || envelope>15u) return 2;
+    data[6+0x1a]=(uint8_t)slide; data[6+0x1b]=(uint8_t)(minimum<<4);
+    data[6+0x27]=(uint8_t)((track&3u)<<6); data[6+0x28]=(uint8_t)(track>>2);
+    data[6+0x21]=data[6+0x24]=(uint8_t)(envelope*17u);
+    if (atari8_rmt_player_open(&player,data,n,0,48000,false)!=ATARI8_RMT_OK) return 1;
+    for (unsigned tick=0;tick<40;++tick) {
+        uint64_t target=(uint64_t)tick*player.interval_cycles*48000u/player.pcm.clock_hz+1u;
+        while (player.frames<target)
+            if (atari8_rmt_player_next(&player,frame)!=ATARI8_RMT_OK) return 1;
+        printf("%u\n",player.core.pokey[0].audc[0]&15u);
+    }
+    return ferror(stdout) ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
     uint8_t data[128];
     size_t n=fixture(data,false);
     Atari8RmtPlayer player;
+    if (argc==6 && !strcmp(argv[1],"--slide"))
+        return dump_slide((unsigned)strtoul(argv[2],NULL,0),
+                          (unsigned)strtoul(argv[3],NULL,0),
+                          (unsigned)strtoul(argv[4],NULL,0),
+                          (unsigned)strtoul(argv[5],NULL,0));
     CHECK(argc<=2);
     if (argc==2) {
         FILE *f=fopen(argv[1],"wb");
@@ -129,6 +193,7 @@ int main(int argc, char **argv)
     playback(false); playback(true);
     volume_test();
     note_test();
+    slide_test();
     double_speed_test(false); double_speed_test(true);
     puts("PASS: experimental RMT PCM player subset");
     return 0;

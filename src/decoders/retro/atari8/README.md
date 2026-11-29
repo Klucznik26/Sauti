@@ -1310,7 +1310,7 @@ driver addresses are diagnostic inputs and not part of the playback API.
 An experimental independent voice now converts an envelope command 1
 (direct AUDF) into POKEY AUDF/AUDC values for supported distortions. The
 caller supplies the effective 4-bit volume; tables with pitch changes,
-AUDCTL, filtering, portamento, slides, modulation and some commands are
+AUDCTL, filtering, portamento, modulation and some commands are
 explicitly unsupported. A synthetic tone drives the existing core and PCM
 integrator, producing nonzero samples. On an original synthetic RMT fixture,
 the first register pair matches external ASAP: `3C AF`. The following DAC
@@ -1358,7 +1358,7 @@ bits. Independent synthetic probes cover all 256 track/envelope volume
 pairs against ASAP: rounded `(track * envelope + 7) / 15` matches all 256
 first-frame POKEY volume nibbles. The experimental player now applies this
 rule and retains track volume across rows, including volume-only track
-events. This does not validate volume slides, stereo interaction, or all
+events. This does not validate all stereo interactions or all
 driver variants. Probe sources are original and generated fixtures remain
 temporary; the reference executable is external.
 
@@ -1409,6 +1409,19 @@ fidelity validation, and the known tuning discrepancies still apply.
         tests/dump_atari8_rmt_command.c -o build/dump_atari8_rmt_command
     python3 tests/probe_atari8_rmt_commands.py /tmp/sauti-rmt-direct-player.rmt \
         /path/to/asapscan --sauti build/dump_atari8_rmt_command
+
+Volume slide now operates on an 8-bit fractional track-volume accumulator
+after the first envelope wrap, with the encoded minimum and track-volume
+changes respected. The voice API's caller remains responsible for scaling
+and slide; the experimental PCM player implements both. On original
+synthetic modules, 2,400 sampled volumes across 60 slide/minimum/track/
+envelope combinations match the external ASAP reference. A separate
+synthetic test covers a volume-only track event during the slide. This does
+not prove every combination, all driver variants, or exact timing in songs
+with other unimplemented effects.
+
+    python3 tests/probe_atari8_rmt_slide.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan --sauti build/test_atari8_rmt_player
 
 
 ### Targeted CPU/POKEY trace diagnostic
