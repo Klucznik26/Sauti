@@ -32,6 +32,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     Atari8RmtResult r;
     Atari8RmtVoiceOutput output[8]={{0}};
     bool produced[8]={false};
+    bool filter_active[2]={false,false};
     for (unsigned ch=0;ch<next.song.info.channels;++ch) {
         uint16_t minimum,slide;
         if (!next.active[ch] || !next.voice[ch].envelope.looped) continue;
@@ -77,6 +78,15 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     for (unsigned ch=0;ch<next.song.info.channels;++ch) {
         Atari8RmtEnvelopeCursor probe;
         Atari8RmtEnvelopeStep step;
+        if (!next.active[ch] || ch%4u>=2u) continue;
+        probe=next.voice[ch].envelope;
+        r=atari8_rmt_envelope_next(&probe,&step);
+        if (r!=ATARI8_RMT_OK) return r;
+        filter_active[ch/4u]|=step.filter;
+    }
+    for (unsigned ch=0;ch<next.song.info.channels;++ch) {
+        Atari8RmtEnvelopeCursor probe;
+        Atari8RmtEnvelopeStep step;
         uint8_t volume, track_level;
         if (!next.active[ch]) continue;
         probe=next.voice[ch].envelope;
@@ -86,6 +96,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         track_level=(uint8_t)((next.volume_fp[ch]+127u)/256u);
         if (track_level>next.track_volume[ch]) track_level=next.track_volume[ch];
         volume=(uint8_t)(((unsigned)volume*track_level+7u)/15u);
+        next.voice[ch].inhibit_linked=filter_active[ch/4u];
         r=atari8_rmt_voice_tick(&next.voice[ch],volume,&output[ch]);
         if (r!=ATARI8_RMT_OK) return r;
         produced[ch]=true;
@@ -109,8 +120,6 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         for (unsigned ch=0;ch<2;++ch) {
             unsigned index=chip*4u+ch;
             if (produced[index] && output[index].filter) {
-                /* Interaction with a linked timer needs separate validation. */
-                if (audctl&0x78u) return ATARI8_RMT_UNSUPPORTED;
                 audf[ch+2u]=(uint8_t)(audf[ch]+1u);
                 audc[ch+2u]=0;
                 audctl|=(uint8_t)(ch==0 ? 0x04u : 0x02u);

@@ -2191,8 +2191,12 @@ AUDC. The flag on voices 3 and 4 has no effect. The ordinary voice resumes
 when the filter is released. Stereo chips are handled independently.
 Four local synthetic PAL fixtures, one per source voice, matched an external
 ASAP reference for all nine registers across 20 video frames each, including
-alternating enabled and disabled steps. Linked-timer interactions remain
-explicitly unsupported, and POKEY filter timing remains approximate; this
+alternating enabled and disabled steps. A later synthetic comparison shows
+that an active envelope filter takes precedence over automatic linked bass
+on that POKEY: the latter falls back to approximate 8-bit bass, and the
+filter reserves its target channel. For a 12-frame combined fixture all
+registers matched except the deliberately approximate bass AUDF (0/12).
+POKEY filter timing remains approximate; this
 is not an audio-fidelity claim.
 
 ### Experimental RMT linked bass — 2026-11-29

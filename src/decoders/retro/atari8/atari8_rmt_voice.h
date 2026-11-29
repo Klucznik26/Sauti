@@ -14,7 +14,7 @@ typedef struct {
     uint8_t effect_delay, vibrato_phase;
     uint8_t porta_current, porta_target, porta_speed, porta_counter, porta_depth;
     uint8_t channel; /* physical POKEY channel, 0..3 */
-    bool effects_enabled;
+    bool effects_enabled, inhibit_linked;
 } Atari8RmtVoice;
 
 typedef struct {

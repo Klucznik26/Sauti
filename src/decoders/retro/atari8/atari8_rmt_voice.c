@@ -167,7 +167,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             next.vibrato_phase=(uint8_t)((phase+1u)%period);
         }
     }
-    if (step.command==1u && !(step.distortion==6u && (next.channel&1u))) {
+    if (step.command==1u && !(step.distortion==6u && (next.channel&1u) && !next.inhibit_linked)) {
         if (step.distortion==6u || step.distortion==14u)
             return ATARI8_RMT_UNSUPPORTED;
         next.frequency=step.parameter;
@@ -191,7 +191,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             result.audf=0;
             result.audc=0;
         } else {
-            bool joined=step.distortion==6u && (next.channel&1u)!=0u;
+            bool joined=step.distortion==6u && (next.channel&1u)!=0u && !next.inhibit_linked;
             uint16_t period16=0;
             if (joined && (step.command==5u || step.portamento))
                 return ATARI8_RMT_UNSUPPORTED;
