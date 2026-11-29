@@ -26,6 +26,37 @@ def crossing_rate(samples):
     return count*RATE/(len(samples)-1) if len(samples)>1 else None
 
 
+def best_lag(left,right,start,count=4800,limit=128):
+    """Compare a short fixed window, using reference index = Sauti index + lag.
+
+    A periodic signal has multiple equally valid lags; this is not an
+    absolute playback-latency measurement. Subsampling keeps this bounded.
+    """
+    if start<limit or start+count+limit>min(len(left),len(right)):
+        raise ValueError("lag window outside PCM")
+    fixed=left[start:start+count:4]
+    best=None
+    for lag in range(-limit,limit+1):
+        value=correlation(fixed,right[start+lag:start+lag+count:4])
+        if value is not None and (best is None or value>best[1]):
+            best=(lag,value)
+    return best
+
+
+def relative_tone_phase(left,right,start,frequency,count=4800):
+    """Reference minus Sauti phase in degrees at an assumed tone frequency."""
+    def phase(samples):
+        window=samples[start:start+count]
+        mean=sum(window)/len(window)
+        real=imag=0.0
+        for i,value in enumerate(window):
+            angle=2*math.pi*frequency*i/RATE
+            real+=(value-mean)*math.cos(angle)
+            imag-=(value-mean)*math.sin(angle)
+        return math.atan2(imag,real)
+    return (math.degrees(phase(right)-phase(left))+180)%360-180
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("module",type=Path)
@@ -33,9 +64,12 @@ def main():
     parser.add_argument("asapconv",type=Path)
     parser.add_argument("--seconds",type=int,default=10)
     parser.add_argument("--tone-diagnostics",action="store_true",help="show raw zero crossings for isolated tones")
+    parser.add_argument("--tone-divisor",type=int,help="AUDF for pure PAL tone phase diagnostic")
     args=parser.parse_args()
     if not 1<=args.seconds<=120:
         parser.error("seconds must be 1..120")
+    if args.tone_divisor is not None and not 0<=args.tone_divisor<=255:
+        parser.error("tone divisor must be 0..255")
     frames=args.seconds*RATE
     with tempfile.TemporaryDirectory(prefix="sauti-rmt-pcm-") as tmp:
         raw=Path(tmp)/"sauti.raw"; wav=Path(tmp)/"reference.wav"
@@ -64,6 +98,21 @@ def main():
                   f"sample correlation={correlation(a,b)}; 100ms envelope correlation={correlation(envelope_a,envelope_b)}")
             print(f"  one-second sample correlations: {per_second}")
             if args.tone_diagnostics:
+                offsets=[int((second+0.25)*RATE) for second in range(args.seconds)]
+                print("  best sample lag and correlation per 100ms window "
+                      "(periodic ambiguity): " + str([best_lag(a,b,start) for start in offsets]))
+                if args.tone_divisor is not None:
+                    frequency=1773447/(56*(args.tone_divisor+1))
+                    phases=[relative_tone_phase(a,b,start,frequency) for start in offsets]
+                    print("  reference minus Sauti phase per window, degrees: " + str([
+                        round(value,2) for value in phases]))
+                    if len(phases)>1:
+                        steps=[(y-x+180)%360-180 for x,y in zip(phases,phases[1:])]
+                        difference=sum(steps)/len(steps)/360
+                        clock_difference=difference*56*(args.tone_divisor+1)
+                        print(f"  inferred frequency difference={difference:+.6f} Hz; "
+                              f"equivalent clock difference={clock_difference:+.2f} Hz "
+                              "(assumes stationary pure tone)")
                 print(f"  positive crossings/sec (raw, not a general pitch estimate): "
                       f"Sauti={crossing_rate(a):.3f} ASAP={crossing_rate(b):.3f}")
                 print("  one-second positive crossings/sec: " + str([

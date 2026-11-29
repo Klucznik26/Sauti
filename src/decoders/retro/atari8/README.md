@@ -1322,6 +1322,17 @@ investigation but does not isolate startup phase, filtering and sub-frame
 register timing, or justify changing the POKEY clock. No player behavior
 was changed by this diagnostic.
 
+The tone diagnostic also estimates relative phase in 100 ms windows and
+the best integer sample lag (ambiguous modulo a tone period). During the
+first ten seconds, phase slopes imply reference-minus-Sauti frequency
+differences corresponding to approximately +43.06, +43.07, +43.08,
++43.15 and +43.34 Hz at the effective master-clock level for AUDF values
+6, 12, 31, 60 and 100, respectively. These are local ASAP-versus-Sauti
+measurements, not independent physical-clock measurements; the source
+could include timebase or resampling differences. No clock change is made
+without independent evidence. Synthetic tests check phase sign, lag,
+silence and window bounds.
+
 #### Command 7 driver variation (diagnostic)
 
 `tests/probe_atari8_rmt_command7.py` compares locally supplied SAP drivers

@@ -27,7 +27,8 @@ def main():
             path.write_bytes(module)
             print(f"AUDF={frequency}",flush=True)
             subprocess.run(["python3",str(compare),str(path),str(args.renderer.resolve()),
-                            str(args.asapconv.resolve()),"--seconds",str(args.seconds),"--tone-diagnostics"],check=True)
+                            str(args.asapconv.resolve()),"--seconds",str(args.seconds),"--tone-diagnostics",
+                            "--tone-divisor",str(frequency)],check=True)
 
 
 if __name__=="__main__":
