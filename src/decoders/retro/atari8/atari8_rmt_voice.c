@@ -168,11 +168,10 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         }
     }
     if (step.command==1u && !(step.distortion==6u && (next.channel&1u) && !next.inhibit_linked)) {
-        if (step.distortion==6u || step.distortion==14u)
-            return ATARI8_RMT_UNSUPPORTED;
         next.frequency=step.parameter;
         result.audf=next.frequency;
-        result.audc=(uint8_t)((step.distortion<<4)|effective_volume);
+        result.audc=(uint8_t)(((step.distortion==6u || step.distortion==14u ? 12u :
+                                (unsigned)step.distortion)<<4)|effective_volume);
     } else if (step.command==0u || step.command==1u || step.command==2u || step.command==3u ||
                step.command==4u || step.command==5u || step.command==6u || step.command==7u) {
         uint8_t note=next.note;

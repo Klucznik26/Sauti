@@ -166,6 +166,32 @@ static void test_linked_bass(void)
               out.audf==base.audf && out.audf_low==base.audf_low);
 }
 
+static void test_direct_bass(void)
+{
+    const uint8_t distortions[]={6,12,14}, parameters[]={0,1,60,255};
+    uint8_t data[19]={0};
+    Atari8RmtInstrument instrument={0};
+    Atari8RmtVoice voice;
+    Atari8RmtVoiceOutput out, first={0};
+    data[13]=data[16]=0xff;
+    instrument.data=data; instrument.size=sizeof(data);
+    instrument.table_end=instrument.table_loop=12;
+    instrument.envelope_end=16; instrument.envelope_loop=13;
+    for (unsigned ch=0;ch<4;++ch) for (unsigned d=0;d<3;++d)
+        for (unsigned p=0;p<4;++p) {
+            data[14]=data[17]=(uint8_t)(0x10u|distortions[d]);
+            data[15]=data[18]=parameters[p];
+            CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+            voice.channel=(uint8_t)ch;
+            CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audc==0xcf);
+            if (distortions[d]==6u && (ch&1u)) {
+                CHECK(out.linked);
+                if (!p) first=out;
+                else CHECK(out.audf==first.audf && out.audf_low==first.audf_low);
+            } else CHECK(!out.linked && out.audf==parameters[p]);
+        }
+}
+
 static void test_portamento(void)
 {
     uint8_t data[22]={0};
@@ -204,6 +230,7 @@ int main(int argc, char **argv)
     test_frequency_modulation();
     test_standard_distortions();
     test_linked_bass();
+    test_direct_bass();
     test_portamento();
     uint8_t frequency;
     CHECK(atari8_rmt_equal_pure_frequency(0,&frequency)==ATARI8_RMT_OK && frequency==243);
@@ -258,9 +285,10 @@ int main(int argc, char **argv)
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,12)==ATARI8_RMT_OK &&
           atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK &&
           output.audf==60 && voice.note==24);
-    data[17]=0x1e; saved=voice; before=output;
+    data[17]=0x07; voice.channel=1; saved=voice; before=output;
     CHECK(atari8_rmt_voice_tick(&voice,12,&output)==ATARI8_RMT_UNSUPPORTED &&
           memcmp(&voice,&saved,sizeof(saved))==0 && memcmp(&output,&before,sizeof(before))==0);
+    voice.channel=0;
     data[14]=0x4a; data[15]=1; data[17]=0x2a; data[18]=2;
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK &&
           atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK && output.audf==61 &&

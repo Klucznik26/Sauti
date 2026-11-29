@@ -2126,6 +2126,20 @@ sanitizer regression on current revision still pending. Do not
 claim cycle-exact POKEY or sample-exact audio. No MaktabaSauti
 integration or merge of the Atari8 family at this checkpoint.
 
+### Experimental RMT direct-frequency bass — 2026-11-29
+
+Direct-frequency commands now accept bass distortions 6, C and E in their
+8-bit paths: AUDF is the encoded parameter and AUDC uses waveform C. The
+already supported linked 16-bit path for distortion 6 instead ignores the
+parameter and retains approximate note-derived tuning. Forty generated
+8-bit cases (four parameter values across eligible channels and bass
+distortions) matched all ASAP registers over four frames each, 160/160
+rows. The linked path remains approximate and was excluded from that exact
+comparison; broader effect interactions still need validation.
+
+    python3 tests/probe_atari8_rmt_direct_bass.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan build/dump_atari8_rmt_registers
+
 ### Experimental RMT owned stream — 2026-11-29
 
 An internal pull stream now owns its input, reads arbitrary frame counts,

@@ -48,7 +48,9 @@ static void playback(bool stereo)
     }
     CHECK(player.frames==2100 && nonzero[0]>100 &&
           (stereo ? nonzero[1]>100 : nonzero[1]==0));
-    data[6+0x25]=0x1e; data[6+0x26]=0x80;
+    data[6+0x2b]=0xff; data[6+0x2c]=0;
+    if (stereo) { data[6+0x2f]=0xff; data[6+0x30]=0; }
+    data[6+0x25]=0x07; data[6+0x26]=0;
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
     for (unsigned i=0;i<960;++i)
         CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);

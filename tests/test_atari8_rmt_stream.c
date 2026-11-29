@@ -61,7 +61,8 @@ static void failures(void)
     size_t n=fixture(data,false), produced;
     int16_t frames[1200][2];
     Atari8RmtStream *a=NULL;
-    data[6+0x25]=0x1e; /* unsupported direct bass on the next step */
+    data[6+0x2b]=0xff; data[6+0x2c]=0;
+    data[6+0x25]=0x07; data[6+0x26]=0; /* linked bass with portamento */
     CHECK(atari8_rmt_stream_open(&a,data,n,0,48000,false)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_seek(a,1200)==ATARI8_RMT_UNSUPPORTED && atari8_rmt_stream_tell(a)==0);
     CHECK(atari8_rmt_stream_read(a,frames,1200,&produced)==ATARI8_RMT_UNSUPPORTED &&
