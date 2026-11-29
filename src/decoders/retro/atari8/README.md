@@ -1224,6 +1224,20 @@ and music external. No additional local test requested at this checkpoint.
 
 ### RMT v1 intake (2026-11-29)
 
+#### High-note default tuning
+
+When no caller tuning table overrides a pure-frequency distortion, the
+default voice now limits notes 42–60 to a descending one-divider-per-note
+progression. This models the high-note behavior observed in the standard
+driver while keeping the independent equal-temperament helper unchanged.
+On generated single-note fixtures, five pure-frequency distortions each
+match 57/61 sampled ASAP AUDF/AUDC pairs, up from 45/61; notes 5, 6, 36
+and 39 remain different. In the first 1,500 sampled video frames of the
+local Aurora stereo module, register 2 improved from 1,372 to 1,436 exact
+samples; the remaining 17 register counts were unchanged. These samples
+do not demonstrate full-song, waveform or PCM equivalence. Explicit tuning
+tables still override this approximation.
+
 #### Command 7 driver variation (diagnostic)
 
 `tests/probe_atari8_rmt_command7.py` compares locally supplied SAP drivers

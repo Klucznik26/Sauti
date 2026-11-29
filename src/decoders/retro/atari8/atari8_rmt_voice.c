@@ -94,8 +94,17 @@ static Atari8RmtResult tune8(const Atari8RmtVoice *voice, uint8_t note,
     if (t && pure && (t->present&ATARI8_RMT_TUNING_PURE)) { *out=t->pure[note]; return ATARI8_RMT_OK; }
     if (t && !pure && distortion==12u && (t->present&ATARI8_RMT_TUNING_BASS_C)) { *out=t->bass_c[note]; return ATARI8_RMT_OK; }
     if (t && !pure && distortion==14u && (t->present&ATARI8_RMT_TUNING_BASS_E)) { *out=t->bass_e[note]; return ATARI8_RMT_OK; }
-    return pure ? atari8_rmt_equal_pure_frequency(note,out) :
-                  atari8_rmt_approx_bass_frequency(note,distortion,out);
+    if (pure) {
+        Atari8RmtResult r=atari8_rmt_equal_pure_frequency(note,out);
+        /* At the top of the tracker range, rounded equal-tempered 8-bit
+         * dividers collapse adjacent pitches. Limit them to a descending
+         * one-divider-per-note progression, as observed in the standard
+         * driver. Explicit caller tables always take priority above. */
+        if (r==ATARI8_RMT_OK && note>=42u && *out>62u-note)
+            *out=(uint8_t)(62u-note);
+        return r;
+    }
+    return atari8_rmt_approx_bass_frequency(note,distortion,out);
 }
 
 static Atari8RmtResult tune16(const Atari8RmtVoice *voice, uint8_t note, unsigned index, uint16_t *out)
