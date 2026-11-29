@@ -70,7 +70,8 @@ def main():
         parser.error("SAP must contain exactly one segment at the fixture load address")
     _, start, end = matches[0]
     tables = [bytearray() for _ in range(8)]
-    linked = []
+    linked = [[0]*61 for _ in range(8)]
+    linked_mask = 0
     with tempfile.TemporaryDirectory(prefix="sauti-rmt-driver-tuning-") as tmp:
         tmpdir = Path(tmp)
         synthetic = tmpdir / "probe.sap"
@@ -97,6 +98,8 @@ def main():
             if high[8] not in (0,0x50) or (low[1]>>4)!=(high[3]>>4):
                 raise RuntimeError(f"cannot represent distortion {index*2}")
             dispatch.append((kind<<4)|(low[1]>>4))
+            if kind:
+                linked_mask |= 1<<index
             quiet_low=probe(60,index*2,0,1)
             quiet_high=probe(60,index*2,1,1)
             silent8.append(quiet_low[0])
@@ -109,14 +112,14 @@ def main():
                 raise RuntimeError(f"unsupported silent AUDCTL for distortion {index*2}")
             for note in range(61):
                 tables[index].append(probe(note,index*2,0)[0])
-        for note in range(61):
-            row=probe(note,6,1)
-            if row[8]!=0x50:
-                raise RuntimeError(f"no linked bass at note {note}")
-            linked.append(row[0] | (row[2]<<8))
-        raw = bytearray(b"RMTT2") + bytes((255,255))
+                if kind:
+                    row=probe(note,index*2,1)
+                    if row[8]!=0x50:
+                        raise RuntimeError(f"inconsistent linked mode at distortion {index*2}, note {note}")
+                    linked[index][note]=row[0] | (row[2]<<8)
+        raw = bytearray(b"RMTT3") + bytes((255 if linked_mask&8 else 247,255))
         raw += tables[5] + tables[6] + tables[7]
-        for value in linked:
+        for value in linked[3]:
             raw += value.to_bytes(2,"little")
         for table in tables:
             raw += table
@@ -124,6 +127,10 @@ def main():
         raw += silent8 + bytes((silent_mask,))
         for value in silent16:
             raw += value.to_bytes(2,"little")
+        raw += bytes((linked_mask,))
+        for table in linked:
+            for value in table:
+                raw += value.to_bytes(2,"little")
         tuning = tmpdir / "tuning.bin"
         tuning.write_bytes(raw)
         reference = read_reference(args.asapscan.resolve(),args.reference_sap,args.frames)

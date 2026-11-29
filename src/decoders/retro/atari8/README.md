@@ -2204,6 +2204,15 @@ contain 61 little-endian AUDF16 values (244 hex characters). The full
 table overrides `bass16` only for that distortion; otherwise the shared
 table or built-in approximation is used. This allows describing such
 drivers but does not automatically identify or extract their tables.
+The local behavioral probe now measures a separate 16-bit table for every
+distortion observed to use a linked pair, including drivers that do not
+link distortion 6. Its temporary RMTT3 diagnostic container carries those
+tables and is not a public or persistent file format. Synthetic tests cover
+linked-table precedence and truncated input. For the previously sampled
+5,800 video frames, the standard local SAP still matches 18/18 sampled
+registers throughout; the modified SAP still matches 15/18 throughout,
+with the other three divergent. These samples do not establish PCM or
+intermediate register timing equivalence.
 
 An optional behavioral diagnostic measures tables from a locally supplied
 SAP by replacing its RMT segment with generated fixtures, then compares the
