@@ -1,0 +1,98 @@
+#include "atari8_rmt_player.h"
+#include <string.h>
+
+Atari8RmtResult atari8_rmt_player_open(Atari8RmtPlayer *player,
+                                        const uint8_t *data, size_t size,
+                                        size_t start_line, uint32_t rate,
+                                        bool ntsc)
+{
+    Atari8RmtInfo info;
+    Atari8RmtPlayer next;
+    Atari8RmtResult r;
+    if (!player) return ATARI8_RMT_BAD_FORMAT;
+    r=atari8_rmt_parse(data,size,&info);
+    if (r!=ATARI8_RMT_OK) return r;
+    if (info.engine_speed!=1u) return ATARI8_RMT_UNSUPPORTED;
+    memset(&next,0,sizeof(next));
+    r=atari8_rmt_song_init(&next.song,&info,start_line);
+    if (r!=ATARI8_RMT_OK) return r;
+    atari8_core_reset(&next.core,ntsc,info.channels==8u);
+    if (!atari8_pcm_init(&next.pcm,next.core.pokey[0].clock_hz,rate,
+                         info.channels==8u ? 2u : 1u,true))
+        return ATARI8_RMT_UNSUPPORTED;
+    next.interval_cycles=(ntsc ? 262u : 312u)*114u;
+    *player=next;
+    return ATARI8_RMT_OK;
+}
+
+static Atari8RmtResult tick(Atari8RmtPlayer *player)
+{
+    Atari8RmtPlayer next=*player;
+    Atari8RmtResult r;
+    if (!next.remaining_ticks) {
+        Atari8RmtSongRow row;
+        r=atari8_rmt_song_next_row(&next.song,&row);
+        if (r!=ATARI8_RMT_OK) return r;
+        for (unsigned ch=0;ch<row.channels;++ch) {
+            const Atari8RmtRow *event=&row.channel[ch];
+            if (!event->has_event) continue;
+            if (event->event.volume!=15u) return ATARI8_RMT_UNSUPPORTED;
+            if (event->event.type==ATARI8_RMT_NOTE) {
+                Atari8RmtInstrument instrument;
+                r=atari8_rmt_instrument(&next.song.info,event->event.instrument,&instrument);
+                if (r!=ATARI8_RMT_OK) return r;
+                if (!instrument.data) return ATARI8_RMT_BAD_FORMAT;
+                r=atari8_rmt_voice_init(&next.voice[ch],&instrument);
+                if (r!=ATARI8_RMT_OK) return r;
+                next.active[ch]=true;
+            }
+        }
+        next.remaining_ticks=row.speed;
+    }
+    for (unsigned ch=0;ch<next.song.info.channels;++ch) {
+        Atari8RmtEnvelopeCursor probe;
+        Atari8RmtEnvelopeStep step;
+        Atari8RmtVoiceOutput output;
+        uint8_t volume;
+        uint16_t address;
+        if (!next.active[ch]) continue;
+        probe=next.voice[ch].envelope;
+        r=atari8_rmt_envelope_next(&probe,&step);
+        if (r!=ATARI8_RMT_OK) return r;
+        volume=ch<4u ? step.volume_left : step.volume_right;
+        if (volume!=15u) return ATARI8_RMT_UNSUPPORTED;
+        r=atari8_rmt_voice_tick(&next.voice[ch],volume,&output);
+        if (r!=ATARI8_RMT_OK) return r;
+        address=(uint16_t)(0xd200u+(ch/4u)*16u+(ch%4u)*2u);
+        if (!atari8_core_write(&next.core,address,output.audf) ||
+            !atari8_core_write(&next.core,(uint16_t)(address+1u),output.audc))
+            return ATARI8_RMT_UNSUPPORTED;
+    }
+    --next.remaining_ticks;
+    next.remaining_cycles=next.interval_cycles;
+    *player=next;
+    return ATARI8_RMT_OK;
+}
+
+Atari8RmtResult atari8_rmt_player_next(Atari8RmtPlayer *player,
+                                        int16_t frame[2])
+{
+    if (!player || !frame || !player->interval_cycles || !player->pcm.rate)
+        return ATARI8_RMT_BAD_FORMAT;
+    for (;;) {
+        uint8_t level[2];
+        uint16_t analog[2];
+        bool ready;
+        if (!player->remaining_cycles) {
+            Atari8RmtResult r=tick(player);
+            if (r!=ATARI8_RMT_OK) return r;
+        }
+        atari8_core_levels(&player->core,level);
+        analog[0]=atari8_pokey_curve[level[0]];
+        analog[1]=atari8_pokey_curve[level[1]];
+        ready=atari8_pcm_feed_u16(&player->pcm,analog,frame);
+        atari8_core_step(&player->core,1);
+        --player->remaining_cycles;
+        if (ready) { ++player->frames; return ATARI8_RMT_OK; }
+    }
+}

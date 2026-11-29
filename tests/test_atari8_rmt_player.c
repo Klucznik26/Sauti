@@ -1,0 +1,76 @@
+#include "../src/decoders/retro/atari8/atari8_rmt_player.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
+
+static size_t fixture(uint8_t *f, bool stereo)
+{
+    uint8_t *m=f+6;
+    size_t length=6u+(stereo ? 0x37u : 0x33u);
+    memset(f,0,length);
+    f[0]=f[1]=0xff; f[3]=0x40; f[4]=stereo ? 0x36 : 0x32; f[5]=0x40;
+    memcpy(m,stereo ? "RMT8" : "RMT4",4);
+    m[4]=64; m[5]=4; m[6]=m[7]=1;
+    m[8]=0x10; m[9]=0x40; m[10]=0x12; m[11]=0x40;
+    m[12]=0x13; m[13]=0x40; m[14]=0x2b; m[15]=0x40;
+    m[0x10]=0x14; m[0x11]=0x40; m[0x12]=0x27; m[0x13]=0x40;
+    m[0x14]=12; m[0x15]=12; m[0x16]=16; m[0x17]=13;
+    m[0x21]=0xff; m[0x22]=0x1a; m[0x23]=60;
+    m[0x24]=0xff; m[0x25]=0x1a; m[0x26]=100;
+    m[0x27]=0xc0; m[0x28]=3; m[0x29]=0x3e; m[0x2a]=63;
+    memset(m+0x2b,0xff,stereo ? 8u : 4u);
+    m[0x2b]=0;
+    if (stereo) m[0x2f]=0;
+    size_t jump=stereo ? 0x33u : 0x2fu;
+    m[jump]=0xfe; m[jump+1]=0; m[jump+2]=0x2b; m[jump+3]=0x40;
+    return length;
+}
+
+static void playback(bool stereo)
+{
+    uint8_t data[128];
+    size_t n=fixture(data,stereo);
+    Atari8RmtPlayer player;
+    int16_t frame[2];
+    unsigned nonzero[2]={0,0};
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<2100;++i) {
+        CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+        nonzero[0]+=frame[0]!=0; nonzero[1]+=frame[1]!=0;
+        if (i==0) CHECK(player.core.pokey[0].audf[0]==60 &&
+                        player.core.pokey[0].audc[0]==0xaf);
+        if (i==1000) CHECK(player.core.pokey[0].audf[0]==100 &&
+                           player.core.pokey[0].audc[0]==0xaf);
+        if (i==2000) CHECK(player.core.pokey[0].audf[0]==60 &&
+                           player.core.pokey[0].audc[0]==0xaf);
+    }
+    CHECK(player.frames==2100 && nonzero[0]>100 &&
+          (stereo ? nonzero[1]>100 : nonzero[1]==0));
+    data[6+0x25]=0x70; data[6+0x26]=0x80;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<960;++i)
+        CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    Atari8RmtResult r=ATARI8_RMT_OK;
+    for (unsigned i=0;i<40 && r==ATARI8_RMT_OK;++i)
+        r=atari8_rmt_player_next(&player,frame);
+    CHECK(r==ATARI8_RMT_UNSUPPORTED && player.frames<1000);
+}
+
+int main(int argc, char **argv)
+{
+    uint8_t data[128];
+    size_t n=fixture(data,false);
+    Atari8RmtPlayer player;
+    CHECK(argc<=2);
+    if (argc==2) {
+        FILE *f=fopen(argv[1],"wb");
+        CHECK(f && fwrite(data,1,n,f)==n && fclose(f)==0);
+    }
+    data[12]=2;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_UNSUPPORTED);
+    playback(false); playback(true);
+    puts("PASS: experimental RMT PCM player subset");
+    return 0;
+}

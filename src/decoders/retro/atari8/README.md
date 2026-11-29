@@ -1329,6 +1329,29 @@ not yet song playback, and no claim of waveform or volume fidelity follows.
     # Optional independent development reference, not distributed:
     asapscan -d /tmp/sauti-rmt-voice-fixture.rmt
 
+An experimental RMT PCM stream now connects song rows and envelope voices
+to the shared POKEY core and integrator. It currently accepts only engine
+speed 1, direct-frequency envelope commands, and full track/envelope
+volume, reporting UNSUPPORTED when other features occur. It has no seek,
+duration detection, repeat policy or public decoder registration. Synthetic
+mono/stereo tests produce audio and reject an unsupported DAC command at the
+tick where it is encountered. For the generated direct-frequency fixture,
+the alternating AUDF/AUDC pairs `3C AF`, `64 AF`, `3C AF` match external
+ASAP at the first three video frames. This is register-level evidence for
+one fixture, not a full PCM fidelity or format compatibility result.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_voice.c \
+        src/decoders/retro/atari8/atari8_rmt_player.c \
+        src/decoders/retro/atari8/atari8_pokey.c \
+        src/decoders/retro/atari8/atari8_core.c \
+        src/decoders/retro/atari8/atari8_pcm.c tests/test_atari8_rmt_player.c \
+        -o build/test_atari8_rmt_player
+    build/test_atari8_rmt_player /tmp/sauti-rmt-direct-player.rmt
+    # Optional external development reference:
+    asapscan -d /tmp/sauti-rmt-direct-player.rmt
+
 
 ### Targeted CPU/POKEY trace diagnostic
 

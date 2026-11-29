@@ -1,0 +1,30 @@
+#ifndef ATARI8_RMT_PLAYER_H
+#define ATARI8_RMT_PLAYER_H
+
+#include "atari8_core.h"
+#include "atari8_pcm.h"
+#include "atari8_rmt_voice.h"
+
+/* Experimental streaming subset, not a registered decoder. The module is
+ * borrowed for the player's lifetime. Only single-speed direct-frequency
+ * instruments at full volume are currently supported. Unsupported features
+ * fail explicitly when reached. A module can loop indefinitely. */
+typedef struct {
+    Atari8RmtSong song;
+    Atari8RmtVoice voice[8];
+    bool active[8];
+    Atari8Core core;
+    Atari8Pcm pcm;
+    uint32_t interval_cycles, remaining_cycles;
+    unsigned remaining_ticks;
+    uint64_t frames;
+} Atari8RmtPlayer;
+
+Atari8RmtResult atari8_rmt_player_open(Atari8RmtPlayer *player,
+                                        const uint8_t *data, size_t size,
+                                        size_t start_line, uint32_t rate,
+                                        bool ntsc);
+Atari8RmtResult atari8_rmt_player_next(Atari8RmtPlayer *player,
+                                        int16_t frame[2]);
+
+#endif
