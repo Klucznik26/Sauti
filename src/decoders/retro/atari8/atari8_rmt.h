@@ -59,4 +59,35 @@ Atari8RmtResult atari8_rmt_track(const Atari8RmtInfo *info, size_t number,
 Atari8RmtResult atari8_rmt_event(const Atari8RmtTrack *track, size_t *offset,
                                  Atari8RmtEvent *event);
 
+typedef struct {
+    bool is_jump;
+    uint8_t tracks[8]; /* 0xff denotes an empty track */
+    uint8_t declared_line; /* tracker metadata; player uses target_address */
+    uint16_t target_address;
+    size_t target_line;
+} Atari8RmtSequenceLine;
+
+/* Read a zero-based sequence line. A jump line has a four-byte minimum,
+ * including at the end of an RMT8 segment. The absolute jump address must
+ * identify a complete line inside this sequence; it need not agree with
+ * declared_line, which is ignored by the original replay convention. */
+Atari8RmtResult atari8_rmt_sequence_line(const Atari8RmtInfo *info,
+                                         size_t line,
+                                         Atari8RmtSequenceLine *result);
+
+typedef struct {
+    const uint8_t *data; /* NULL when the table entry is absent */
+    size_t size;
+    uint16_t address;
+    uint8_t table_end, table_loop, envelope_end, envelope_loop;
+    uint8_t table_control, audctl, volume_slide, volume_minimum;
+    uint8_t delay, vibrato, frequency_shift;
+} Atari8RmtInstrument;
+
+/* The returned slice is bounded by the next instrument or track address,
+ * or by the sequence. Offsets in the instrument are exposed as encoded;
+ * envelope and note-table semantics are interpreted by the replay engine. */
+Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
+                                      Atari8RmtInstrument *instrument);
+
 #endif

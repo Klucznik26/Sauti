@@ -1247,6 +1247,12 @@ render instruments. Duplicate and absent track pointers are supported;
 malformed offsets and truncated events fail without advancing the cursor.
 The test program accepts local RMT paths and walks their track events; the
 three local modules above yielded 6,865 decoded events in 161 tracks.
+Sequence-line access now handles 4/8 channels, empty tracks, absolute
+jump addresses and a four-byte final stereo jump. Instrument lookup exposes
+the encoded header and a bounded raw slice; it does not interpret envelopes
+or emulate a player. Synthetic boundary tests and the same three external
+files cover 72 sequence lines and 37 present instruments. Real-file
+acceptance is not evidence of playback or musical correctness.
 
 
 ### Targeted CPU/POKEY trace diagnostic

@@ -198,3 +198,105 @@ Atari8RmtResult atari8_rmt_event(const Atari8RmtTrack *track, size_t *offset,
     *offset = pos + result.size;
     return ATARI8_RMT_OK;
 }
+
+Atari8RmtResult atari8_rmt_sequence_line(const Atari8RmtInfo *info,
+                                         size_t line,
+                                         Atari8RmtSequenceLine *result)
+{
+    Atari8RmtSequenceLine x;
+    const uint8_t *sequence, *p;
+    size_t base, offset;
+    if (!info || !result || !info->segment ||
+        (info->channels != 4u && info->channels != 8u) ||
+        info->sequence_address < info->load_address || line > 255u)
+        return ATARI8_RMT_BAD_FORMAT;
+    base = (size_t)(info->sequence_address - info->load_address);
+    if (base > info->segment_size ||
+        info->sequence_size > info->segment_size - base)
+        return ATARI8_RMT_BAD_FORMAT;
+    offset = line * info->channels;
+    if (offset > info->sequence_size || info->sequence_size - offset < 4u)
+        return ATARI8_RMT_BAD_FORMAT;
+    sequence = info->segment + base;
+    p = sequence + offset;
+    memset(&x, 0, sizeof(x));
+    memset(x.tracks, 0xff, sizeof(x.tracks));
+    if (p[0] == 0xfeu) {
+        size_t target;
+        x.is_jump = true;
+        x.declared_line = p[1];
+        x.target_address = le16(p + 2u);
+        if (x.target_address < info->sequence_address)
+            return ATARI8_RMT_BAD_FORMAT;
+        target = (size_t)(x.target_address - info->sequence_address);
+        if (target % info->channels || target > info->sequence_size ||
+            info->sequence_size - target < 4u)
+            return ATARI8_RMT_BAD_FORMAT;
+        x.target_line = target / info->channels;
+        if (x.target_line > 255u)
+            return ATARI8_RMT_BAD_FORMAT;
+    } else {
+        if (info->sequence_size - offset < info->channels)
+            return ATARI8_RMT_BAD_FORMAT;
+        for (size_t i = 0; i < info->channels; ++i) {
+            if (p[i] != 0xffu && p[i] >= info->track_count)
+                return ATARI8_RMT_BAD_FORMAT;
+            x.tracks[i] = p[i];
+        }
+    }
+    *result = x;
+    return ATARI8_RMT_OK;
+}
+
+Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
+                                      Atari8RmtInstrument *instrument)
+{
+    Atari8RmtInstrument x = {0};
+    size_t table, limit, address, floor;
+    const uint8_t *p;
+    if (!info || !instrument || !info->segment ||
+        number >= info->instrument_count || info->instrument_count > 64u ||
+        info->track_count > 254u ||
+        !in_segment(info->load_address, info->segment_size,
+                    info->instruments_address, info->instrument_count * 2u) ||
+        !in_segment(info->load_address, info->segment_size,
+                    info->tracks_lo_address, info->track_count) ||
+        !in_segment(info->load_address, info->segment_size,
+                    info->tracks_hi_address, info->track_count))
+        return ATARI8_RMT_BAD_FORMAT;
+    table = (size_t)(info->instruments_address - info->load_address);
+    address = le16(info->segment + table + number * 2u);
+    if (!address) {
+        *instrument = x;
+        return ATARI8_RMT_OK;
+    }
+    floor = (size_t)info->tracks_hi_address + info->track_count;
+    if (address < floor || address < info->load_address ||
+        address >= info->sequence_address ||
+        !in_segment(info->load_address, info->segment_size, (uint16_t)address, 12u))
+        return ATARI8_RMT_BAD_FORMAT;
+    limit = info->sequence_address;
+    for (size_t n = 0; n < info->instrument_count; ++n) {
+        size_t next = le16(info->segment + table + n * 2u);
+        if (next > address && next < limit)
+            limit = next;
+    }
+    for (size_t n = 0; n < info->track_count; ++n) {
+        size_t next = track_address(info, n);
+        if (next > address && next < limit)
+            limit = next;
+    }
+    if (limit - address < 12u || limit - info->load_address > info->segment_size)
+        return ATARI8_RMT_BAD_FORMAT;
+    p = info->segment + address - info->load_address;
+    x.data = p;
+    x.size = limit - address;
+    x.address = (uint16_t)address;
+    x.table_end = p[0]; x.table_loop = p[1];
+    x.envelope_end = p[2]; x.envelope_loop = p[3];
+    x.table_control = p[4]; x.audctl = p[5];
+    x.volume_slide = p[6]; x.volume_minimum = p[7];
+    x.delay = p[8]; x.vibrato = p[9]; x.frequency_shift = p[10];
+    *instrument = x;
+    return ATARI8_RMT_OK;
+}
