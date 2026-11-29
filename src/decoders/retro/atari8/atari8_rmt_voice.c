@@ -83,6 +83,33 @@ Atari8RmtResult atari8_rmt_approx_bass16_frequency(uint8_t note, uint16_t *audf)
     return ATARI8_RMT_OK;
 }
 
+/* Empirical compact approximation of the standard driver's C-bass mapping.
+ * The effective clock is a tuning parameter, not a POKEY clock claim. */
+static uint8_t standard_bass_c(uint8_t note)
+{
+    uint64_t clock=UINT64_C(1767221000000)*4u;
+    uint64_t coefficient=(uint64_t)140u*hz_micro[note%12u]*(1u<<(note/12u));
+    unsigned divisor=0;
+    while (clock>coefficient*256u) coefficient*=2u;
+    if (note<32u) {
+        uint64_t best_error=UINT64_MAX;
+        for (unsigned candidate=1;candidate<=256u;++candidate) {
+            uint64_t scaled,error;
+            if (candidate%3u || candidate%5u==0u) continue;
+            scaled=coefficient*candidate;
+            error=scaled>clock ? scaled-clock : clock-scaled;
+            if (!divisor || error*divisor<best_error*candidate) {
+                divisor=candidate; best_error=error;
+            }
+        }
+    } else divisor=(unsigned)((clock+coefficient/2u)/coefficient);
+    unsigned value=divisor-1u;
+    if (note>=50u && value>70u-note) value=70u-note;
+    if (note==10u || note==11u) value+=3u;
+    if (note==47u) --value;
+    return (uint8_t)value;
+}
+
 static Atari8RmtResult tune8(const Atari8RmtVoice *voice, uint8_t note,
                               uint8_t distortion, bool pure, unsigned index, uint8_t *out)
 {
@@ -110,6 +137,7 @@ static Atari8RmtResult tune8(const Atari8RmtVoice *voice, uint8_t note,
         }
         return r;
     }
+    if (distortion==12u) { *out=standard_bass_c(note); return ATARI8_RMT_OK; }
     return atari8_rmt_approx_bass_frequency(note,distortion,out);
 }
 

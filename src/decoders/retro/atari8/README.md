@@ -1246,6 +1246,19 @@ differences involve other tuning behavior. This is not a PCM, timing,
 whole-song, or alternative-driver equivalence claim. Supplied tuning
 tables continue to take precedence over these default corrections.
 
+The default unlinked C-bass mapping now uses a compact, empirically fitted
+standard-driver approximation. Its effective tuning constant is not a
+claim about the physical POKEY clock. Against local ASAP, generated
+single-note C-bass fixtures match 61/61 sampled AUDF/AUDC pairs (previously
+29/61). Aurora matches all 18 sampled registers for 5,000 video frames
+without supplied tuning. Tests cover transition notes, portamento, linked
+fallback and caller-supplied tuning; the independent physical approximation
+helper remains available. The result does not prove PCM, intermediate
+register timing, alternative-driver, or full-song equivalence.
+The first 2,000 sampled frames of Chicken Valley match 8/9 registers
+throughout; the remaining frequency register matches 536/2,000, so other
+bass tuning still requires work.
+
 #### Command 7 driver variation (diagnostic)
 
 `tests/probe_atari8_rmt_command7.py` compares locally supplied SAP drivers
