@@ -2126,6 +2126,27 @@ sanitizer regression on current revision still pending. Do not
 claim cycle-exact POKEY or sample-exact audio. No MaktabaSauti
 integration or merge of the Atari8 family at this checkpoint.
 
+### Experimental RMT owned stream — 2026-11-29
+
+An internal pull stream now owns its input, reads arbitrary frame counts,
+and performs sample-exact seek by replay. Failed seek is transactional;
+read errors return the valid PCM prefix. Tests compare chunked and whole
+reads and forward/backward seeks in mono and stereo, verify independent
+source ownership, and exercise a late unsupported feature. Seeking is
+currently linear time; there is no duration, EOF or repeat policy, and the
+stream remains unregistered because RMT compatibility is incomplete.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_voice.c \
+        src/decoders/retro/atari8/atari8_rmt_player.c \
+        src/decoders/retro/atari8/atari8_rmt_stream.c \
+        src/decoders/retro/atari8/atari8_pokey.c \
+        src/decoders/retro/atari8/atari8_core.c \
+        src/decoders/retro/atari8/atari8_pcm.c tests/test_atari8_rmt_stream.c \
+        -o build/test_atari8_rmt_stream
+    build/test_atari8_rmt_stream
+
 ### Experimental RMT manual AUDCTL — 2026-11-29
 
 The player now combines the manual AUDCTL bytes of active instruments

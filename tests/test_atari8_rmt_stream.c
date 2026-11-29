@@ -1,0 +1,82 @@
+#include "../src/decoders/retro/atari8/atari8_rmt_stream.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
+
+static size_t fixture(uint8_t *f, bool stereo)
+{
+    uint8_t *m=f+6;
+    size_t length=6u+(stereo ? 0x37u : 0x33u), jump=stereo ? 0x33u : 0x2fu;
+    memset(f,0,length);
+    f[0]=f[1]=0xff; f[3]=0x40; f[4]=stereo ? 0x36 : 0x32; f[5]=0x40;
+    memcpy(m,stereo ? "RMT8" : "RMT4",4);
+    m[4]=64; m[5]=4; m[6]=m[7]=1;
+    m[8]=0x10; m[9]=0x40; m[10]=0x12; m[11]=0x40;
+    m[12]=0x13; m[13]=0x40; m[14]=0x2b; m[15]=0x40;
+    m[0x10]=0x14; m[0x11]=0x40; m[0x12]=0x27; m[0x13]=0x40;
+    m[0x14]=12; m[0x15]=12; m[0x16]=16; m[0x17]=13;
+    m[0x21]=m[0x24]=0xff; m[0x22]=m[0x25]=0x1a;
+    m[0x23]=60; m[0x26]=100; m[0x27]=0xc0; m[0x28]=3;
+    m[0x29]=0x3e; m[0x2a]=63;
+    memset(m+0x2b,0xff,stereo ? 8u : 4u); m[0x2b]=0;
+    if (stereo) m[0x2f]=0;
+    m[jump]=0xfe; m[jump+2]=0x2b; m[jump+3]=0x40;
+    return length;
+}
+
+static void exercise(bool stereo)
+{
+    uint8_t data[128];
+    size_t n=fixture(data,stereo), produced;
+    int16_t reference[3000][2], sample[3000][2];
+    Atari8RmtStream *a=NULL, *b=NULL;
+    CHECK(atari8_rmt_stream_open(&a,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_open(&b,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_info(a)->channels==(stereo ? 8u : 4u));
+    memset(data,0,n); /* both streams own independent source bytes */
+    CHECK(atari8_rmt_stream_read(a,reference,3000,&produced)==ATARI8_RMT_OK && produced==3000);
+    size_t pos=0;
+    while (pos<3000) {
+        size_t count=3000-pos<137 ? 3000-pos : 137;
+        CHECK(atari8_rmt_stream_read(b,sample+pos,count,&produced)==ATARI8_RMT_OK && produced==count);
+        pos+=count;
+    }
+    CHECK(memcmp(reference,sample,sizeof(reference))==0 && atari8_rmt_stream_tell(b)==3000);
+    CHECK(atari8_rmt_stream_seek(b,123)==ATARI8_RMT_OK && atari8_rmt_stream_tell(b)==123);
+    CHECK(atari8_rmt_stream_read(b,sample,500,&produced)==ATARI8_RMT_OK && produced==500 &&
+          memcmp(sample,reference+123,500*sizeof(sample[0]))==0);
+    CHECK(atari8_rmt_stream_seek(b,2700)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_read(b,sample,200,&produced)==ATARI8_RMT_OK &&
+          memcmp(sample,reference+2700,200*sizeof(sample[0]))==0);
+    CHECK(atari8_rmt_stream_read(b,NULL,0,&produced)==ATARI8_RMT_OK && produced==0);
+    CHECK(atari8_rmt_stream_read(b,NULL,1,&produced)==ATARI8_RMT_BAD_FORMAT && produced==0);
+    atari8_rmt_stream_close(a); atari8_rmt_stream_close(b);
+}
+
+static void failures(void)
+{
+    uint8_t data[128];
+    size_t n=fixture(data,false), produced;
+    int16_t frames[1200][2];
+    Atari8RmtStream *a=NULL;
+    data[6+0x25]=0x1e; /* unsupported direct bass on the next step */
+    CHECK(atari8_rmt_stream_open(&a,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_seek(a,1200)==ATARI8_RMT_UNSUPPORTED && atari8_rmt_stream_tell(a)==0);
+    CHECK(atari8_rmt_stream_read(a,frames,1200,&produced)==ATARI8_RMT_UNSUPPORTED &&
+          produced>0 && produced<1200 && atari8_rmt_stream_tell(a)==produced);
+    CHECK(atari8_rmt_stream_seek(a,0)==ATARI8_RMT_OK);
+    atari8_rmt_stream_close(a);
+    a=(Atari8RmtStream *)data;
+    CHECK(atari8_rmt_stream_open(&a,NULL,0,0,48000,false)==ATARI8_RMT_BAD_FORMAT && a==NULL);
+    CHECK(atari8_rmt_stream_open(NULL,data,n,0,48000,false)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_stream_seek(NULL,0)==ATARI8_RMT_BAD_FORMAT);
+}
+
+int main(void)
+{
+    exercise(false); exercise(true); failures();
+    puts("PASS: experimental RMT owned stream and transactional seek");
+    return 0;
+}

@@ -6,10 +6,9 @@
 #include "atari8_rmt_voice.h"
 
 /* Experimental streaming subset, not a registered decoder. The module is
- * borrowed for the player's lifetime. Only 1x..4x direct-frequency and
- * approximate equal-tempered pure-tone instruments are currently supported.
- * Unsupported features
- * fail explicitly when reached. A module can loop indefinitely. */
+ * borrowed for the player's lifetime. Instrument speeds 1x..4x and a
+ * subset of effects are supported; tuning remains approximate. Unsupported
+ * features fail explicitly when reached. A module can loop indefinitely. */
 typedef struct {
     Atari8RmtSong song;
     Atari8RmtVoice voice[8];
