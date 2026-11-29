@@ -46,8 +46,10 @@ static void external_file(const char *path)
         Atari8RmtInstrument instrument;
         CHECK(atari8_rmt_instrument(&info,k,&instrument)==ATARI8_RMT_OK);
         if (instrument.data) {
+            Atari8RmtText instrument_name;
             Atari8RmtEnvelopeCursor cursor;
             Atari8RmtEnvelopeStep step;
+            CHECK(atari8_rmt_instrument_name(&info,k,&instrument_name)==ATARI8_RMT_OK);
             CHECK(atari8_rmt_envelope_init(&cursor,&instrument)==ATARI8_RMT_OK);
             for (unsigned j=0;j<64;++j)
                 CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK);
@@ -88,6 +90,33 @@ static void external_file(const char *path)
     printf("PASS: %s (%u channels, %zu instruments, %zu tracks, %zu events, %zu rows, %zu lines, %zu jumps)\n",
            path,info.channels,instruments,present,events,cursor_rows,lines,jumps);
     free(data);
+}
+
+static void test_instrument_names(void)
+{
+    uint8_t p[128];
+    Atari8RmtInfo info;
+    Atari8RmtText text, before={(const uint8_t *)"unchanged",9};
+    module(p,false,false);
+    word(p+4,0x402f); word(p+20,0x4028);
+    word(p+6+0x10,0); word(p+6+0x12,0x401a); /* sparse: only instrument 1 */
+    size_t end=6+0x30;
+    word(p+end,0x4030); word(p+end+2,0x4039);
+    memcpy(p+end+4,"Song\0Bass\0",10);
+    CHECK(atari8_rmt_parse(p,end+14,&info)==ATARI8_RMT_OK && info.names_size==10);
+    CHECK(atari8_rmt_instrument_name(&info,0,&text)==ATARI8_RMT_OK && !text.data);
+    CHECK(atari8_rmt_instrument_name(&info,1,&text)==ATARI8_RMT_OK && text.size==4 && !memcmp(text.data,"Bass",4));
+    text=before;
+    CHECK(atari8_rmt_instrument_name(&info,2,&text)==ATARI8_RMT_BAD_FORMAT &&
+          text.data==before.data && text.size==before.size);
+    word(p+end+2,0x4038); /* names segment ends inside Bass */
+    CHECK(atari8_rmt_parse(p,end+13,&info)==ATARI8_RMT_OK);
+    text=before;
+    CHECK(atari8_rmt_instrument_name(&info,1,&text)==ATARI8_RMT_BAD_FORMAT &&
+          text.data==before.data && text.size==before.size);
+    word(p+end+2,0x4034); /* title only: names unavailable */
+    CHECK(atari8_rmt_parse(p,end+9,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_instrument_name(&info,1,&text)==ATARI8_RMT_OK && !text.data);
 }
 
 static void test_events(void)
@@ -354,6 +383,7 @@ int main(int argc, char **argv)
     test_tracks();
     test_sequence();
     test_instruments();
+    test_instrument_names();
     test_envelope();
     test_song();
     size_t n=module(p,false,false);

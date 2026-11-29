@@ -2211,6 +2211,13 @@ overrides `rmt.sample_rate`; `rmt.loops` overrides common `loop=on/off`.
 One loop is the default. Explicitly requested finite loop counts fail if
 bounded cycle analysis cannot establish a limit; the default may instead
 leave the length unknown. A scheduler cycle is not necessarily an audio loop.
+Optional names are exposed as case-insensitive `title` and `instrument.N`
+tags (zero-based instrument numbers). Only present instruments consume a
+name entry. Since v1 does not identify the names' encoding, the public UTF-8
+interface accepts ASCII/valid UTF-8 and reports unsupported for other byte
+sequences rather than guessing a code page. Missing names are out of range;
+a truncated instrument name is corrupt data. Parser tests cover sparse
+instrument tables and names missing at the end of the optional segment.
 The same host test opened three external RMT files, read approximately one
 second each, and compared the first 128 PCM frames after seeking back to
 zero. This is an integration check, not a comparison with reference audio.

@@ -96,6 +96,7 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
             return ATARI8_RMT_BAD_FORMAT;
         x.name = names;
         x.name_size = (size_t)(zero - names);
+        x.names_size = names_size;
     }
     *info = x;
     return ATARI8_RMT_OK;
@@ -359,6 +360,32 @@ Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
     x.volume_slide = p[6]; x.volume_minimum = p[7];
     x.delay = p[8]; x.vibrato = p[9]; x.frequency_shift = p[10];
     *instrument = x;
+    return ATARI8_RMT_OK;
+}
+
+Atari8RmtResult atari8_rmt_instrument_name(const Atari8RmtInfo *info, size_t number,
+                                            Atari8RmtText *name)
+{
+    Atari8RmtText text={0};
+    size_t offset;
+    if (!info || !name || number>=info->instrument_count) return ATARI8_RMT_BAD_FORMAT;
+    if (!info->name) { *name=text; return ATARI8_RMT_OK; }
+    if (info->name_size>=info->names_size) return ATARI8_RMT_BAD_FORMAT;
+    offset=info->name_size+1u;
+    for (size_t i=0;i<=number;++i) {
+        Atari8RmtInstrument instrument;
+        Atari8RmtResult r=atari8_rmt_instrument(info,i,&instrument);
+        if (r!=ATARI8_RMT_OK) return r;
+        if (!instrument.data) continue;
+        if (offset==info->names_size) { *name=text; return ATARI8_RMT_OK; }
+        if (offset>info->names_size) return ATARI8_RMT_BAD_FORMAT;
+        const uint8_t *begin=info->name+offset;
+        const uint8_t *end=memchr(begin,0,info->names_size-offset);
+        if (!end) return ATARI8_RMT_BAD_FORMAT;
+        if (i==number) { text.data=begin; text.size=(size_t)(end-begin); }
+        offset=(size_t)(end-info->name)+1u;
+    }
+    *name=text;
     return ATARI8_RMT_OK;
 }
 

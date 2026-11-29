@@ -29,6 +29,7 @@ typedef struct {
     size_t instrument_count, track_count, sequence_size;
     const uint8_t *name;          /* optional NUL-terminated song name */
     size_t name_size;              /* excludes NUL */
+    size_t names_size;             /* full optional names segment */
 } Atari8RmtInfo;
 
 /* Reads the documented RMT v1 binary-load layout. The input is borrowed.
@@ -115,6 +116,13 @@ typedef struct {
  * envelope and note-table semantics are interpreted by the replay engine. */
 Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
                                       Atari8RmtInstrument *instrument);
+
+typedef struct { const uint8_t *data; size_t size; } Atari8RmtText;
+/* Names are stored only for instruments present, in instrument-number order.
+ * Missing segment/instrument/name returns OK with NULL data. A truncated
+ * non-empty name returns BAD_FORMAT. Text is borrowed from the module. */
+Atari8RmtResult atari8_rmt_instrument_name(const Atari8RmtInfo *info, size_t number,
+                                            Atari8RmtText *name);
 
 typedef struct {
     uint8_t volume_left, volume_right;

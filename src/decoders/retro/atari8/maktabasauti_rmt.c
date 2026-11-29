@@ -43,6 +43,38 @@ static bool number(const char *text, uint32_t max, uint32_t *out)
     return true;
 }
 
+static bool utf8_valid(const uint8_t *text, size_t size)
+{
+    size_t i=0;
+    while (i<size) {
+        uint8_t first=text[i++];
+        unsigned count;
+        if (first<0x80u) continue;
+        if (first>=0xc2u && first<=0xdfu) count=1;
+        else if (first>=0xe0u && first<=0xefu) count=2;
+        else if (first>=0xf0u && first<=0xf4u) count=3;
+        else return false;
+        if (size-i<count) return false;
+        if ((first==0xe0u && text[i]<0xa0u) || (first==0xedu && text[i]>=0xa0u) ||
+            (first==0xf0u && text[i]<0x90u) || (first==0xf4u && text[i]>=0x90u)) return false;
+        for (unsigned j=0;j<count;++j)
+            if ((text[i+j]&0xc0u)!=0x80u) return false;
+        i+=count;
+    }
+    return true;
+}
+
+static bool prefix_equal(const char *text, const char *prefix)
+{
+    while (*prefix) {
+        unsigned char c=(unsigned char)*text++;
+        if (!c) return false;
+        if (c>='A' && c<='Z') c=(unsigned char)(c-'A'+'a');
+        if (c!=(unsigned char)*prefix++) return false;
+    }
+    return true;
+}
+
 static bool options(const maktabasauti_host_t *host, RmtOptions *out)
 {
     const char *s;
@@ -204,6 +236,35 @@ static const char *MAKTABASAUTI_CALL rmt_error(const void *state)
 {
     return state ? ((const RmtCodec *)state)->error : NULL;
 }
+
+static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
+    const char *key, char *buffer, size_t capacity, size_t *needed)
+{
+    const RmtCodec *codec=state;
+    const Atari8RmtInfo *info;
+    Atari8RmtText text={0};
+    if (!codec || !key) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    info=atari8_rmt_stream_info(codec->stream);
+    if (word_equal(key,"title")) {
+        text.data=info->name; text.size=info->name_size;
+    } else if (prefix_equal(key,"instrument.")) {
+        uint32_t index;
+        Atari8RmtResult r;
+        if (!number(key+11,63,&index) || index>=info->instrument_count)
+            return MAKTABASAUTI_E_OUT_OF_RANGE;
+        r=atari8_rmt_instrument_name(info,index,&text);
+        if (r!=ATARI8_RMT_OK) return map_result(r);
+    } else return MAKTABASAUTI_E_OUT_OF_RANGE;
+    if (!text.data) return MAKTABASAUTI_E_OUT_OF_RANGE;
+    /* v1 does not identify the encoding. Do not return invalid UTF-8 to the
+     * public API or guess a legacy code page. */
+    if (!utf8_valid(text.data,text.size)) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+    if (needed) *needed=text.size+1u;
+    if (!buffer || capacity<text.size+1u) return MAKTABASAUTI_E_BUFFER_TOO_SMALL;
+    memcpy(buffer,text.data,text.size);
+    buffer[text.size]='\0';
+    return MAKTABASAUTI_OK;
+}
 static void MAKTABASAUTI_CALL rmt_close(void *state)
 {
     RmtCodec *codec=state;
@@ -217,9 +278,9 @@ static void MAKTABASAUTI_CALL rmt_close(void *state)
 const maktabasauti_codec_t maktabasauti_rmt_desc={
     sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,"atari-rmt-experimental",
     "Raster Music Tracker RMT v1 (experimental)","maktabasauti_rmt",
-    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|
+    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_HAS_TAGS|
     MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL,0u,NULL,
-    rmt_probe,rmt_open,rmt_read,rmt_seek,rmt_reset,NULL,NULL,rmt_error,NULL,rmt_close,
+    rmt_probe,rmt_open,rmt_read,rmt_seek,rmt_reset,NULL,rmt_tag,rmt_error,NULL,rmt_close,
     {NULL},{NULL}
 };
 

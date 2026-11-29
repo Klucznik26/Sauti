@@ -177,6 +177,44 @@ static void options_test(const maktabasauti_registry_t *registry)
     io.close(io.user);
 }
 
+static void tags_test(const maktabasauti_registry_t *registry)
+{
+    uint8_t data[128];
+    size_t size=fixture(data,false), needed;
+    maktabasauti_io_t io;
+    maktabasauti_open_params_t params={0};
+    maktabasauti_decoder_t *decoder=NULL;
+    char text[16];
+    data[size]=0x33; data[size+1]=0x40; data[size+2]=0x3c; data[size+3]=0x40;
+    memcpy(data+size+4,"Song\0Bass\0",10); size+=14;
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK);
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.io=io; params.registry=registry;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_get_tag(decoder,"title",text,sizeof(text),&needed)==MAKTABASAUTI_OK &&
+          needed==5 && !strcmp(text,"Song"));
+    CHECK(maktabasauti_decoder_get_tag(decoder,"TITLE",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"Song"));
+    CHECK(maktabasauti_decoder_get_tag(decoder,"instrument.0",text,2,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL && needed==5);
+    CHECK(maktabasauti_decoder_get_tag(decoder,"instrument.0",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"Bass"));
+    CHECK(maktabasauti_decoder_get_tag(decoder,"INSTRUMENT.0",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"Bass"));
+    CHECK(maktabasauti_decoder_get_tag(decoder,"instrument.1",text,sizeof(text),&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
+    CHECK(maktabasauti_decoder_get_tag(decoder,"instrument.-1",text,sizeof(text),&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
+    maktabasauti_decoder_close(decoder);
+    data[size-10]=0xc4; data[size-9]=0x85; /* valid UTF-8 title */
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_get_tag(decoder,"title",text,sizeof(text),&needed)==MAKTABASAUTI_OK &&
+          needed==5 && (unsigned char)text[0]==0xc4 && (unsigned char)text[1]==0x85);
+    maktabasauti_decoder_close(decoder);
+    data[size-10]=0xff; /* unknown legacy encoding must not escape as invalid UTF-8 */
+    data[size-1]='x'; /* incomplete instrument name */
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_get_tag(decoder,"title",text,sizeof(text),&needed)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE);
+    CHECK(maktabasauti_decoder_get_tag(decoder,"instrument.0",text,sizeof(text),&needed)==MAKTABASAUTI_E_CORRUPT_DATA);
+    maktabasauti_decoder_close(decoder);
+}
+
 int main(int argc, char **argv)
 {
 #ifdef MKS_TEST_RMT_DEFAULT
@@ -200,6 +238,7 @@ int main(int argc, char **argv)
     exercise(registry,false); exercise(registry,true);
     late_error(registry);
     options_test(registry);
+    tags_test(registry);
     for (int i=1;i<argc;++i) real_module(registry,argv[i]);
 #ifndef MKS_TEST_RMT_DEFAULT
     maktabasauti_registry_destroy(registry);
