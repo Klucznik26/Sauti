@@ -1311,6 +1311,17 @@ waveform/phase differences despite the previously observed register
 agreement; they do not by themselves isolate scheduling from POKEY or
 mixer/resampler behavior. Reference music and executables remain local.
 
+`tests/probe_atari8_rmt_pcm_tones.py` uses a generated mono fixture to
+repeat the PCM comparison for direct pure dividers 6, 12, 31, 60 and 100.
+In a local five-second probe, whole-second positive zero-crossing counts
+after the first second agreed to within one crossing in each case. The
+reference has additional raw zero crossings concentrated near startup,
+especially the first millisecond; raw crossings can include low-amplitude
+ringing and are not a reliable general pitch estimator. This narrows the
+investigation but does not isolate startup phase, filtering and sub-frame
+register timing, or justify changing the POKEY clock. No player behavior
+was changed by this diagnostic.
+
 #### Command 7 driver variation (diagnostic)
 
 `tests/probe_atari8_rmt_command7.py` compares locally supplied SAP drivers

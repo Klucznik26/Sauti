@@ -20,12 +20,19 @@ def correlation(left, right):
     return cross/math.sqrt(power_l*power_r) if power_l and power_r else None
 
 
+def crossing_rate(samples):
+    """Positive-going zero crossings per second; useful for isolated tones only."""
+    count=sum(a<0<=b for a,b in zip(samples,samples[1:]))
+    return count*RATE/(len(samples)-1) if len(samples)>1 else None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("module",type=Path)
     parser.add_argument("renderer",type=Path)
     parser.add_argument("asapconv",type=Path)
     parser.add_argument("--seconds",type=int,default=10)
+    parser.add_argument("--tone-diagnostics",action="store_true",help="show raw zero crossings for isolated tones")
     args=parser.parse_args()
     if not 1<=args.seconds<=120:
         parser.error("seconds must be 1..120")
@@ -56,6 +63,18 @@ def main():
             print(f"channel {ch}: RMS Sauti={rms_a:.2f} ASAP={rms_b:.2f}; "
                   f"sample correlation={correlation(a,b)}; 100ms envelope correlation={correlation(envelope_a,envelope_b)}")
             print(f"  one-second sample correlations: {per_second}")
+            if args.tone_diagnostics:
+                print(f"  positive crossings/sec (raw, not a general pitch estimate): "
+                      f"Sauti={crossing_rate(a):.3f} ASAP={crossing_rate(b):.3f}")
+                print("  one-second positive crossings/sec: " + str([
+                    (round(crossing_rate(a[i:i+RATE]),3),round(crossing_rate(b[i:i+RATE]),3))
+                    for i in range(0,frames,RATE)]))
+                print("  first 100ms, positive crossings per 10ms: " + str([
+                    (round(crossing_rate(a[i:i+480])/100),round(crossing_rate(b[i:i+480])/100))
+                    for i in range(0,4800,480)]))
+                print("  first 10ms, positive crossings per 1ms: " + str([
+                    (round(crossing_rate(a[i:i+48])/1000),round(crossing_rate(b[i:i+48])/1000))
+                    for i in range(0,480,48)]))
 
 
 if __name__=="__main__":
