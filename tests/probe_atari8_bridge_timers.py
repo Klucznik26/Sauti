@@ -126,16 +126,95 @@ def pair_lag(a):
                   f"HIGH={high[:5]} LAG={lags[:5]}", flush=True)
 
 
+def audf_reload(a):
+    print("=== AUDF capture relative to first CH2 IRQ ===", flush=True)
+    mask = 2
+
+    def reset(ctl, freq):
+        write(a, 14, 0)
+        write(a, 15, 0)
+        write(a, 8, ctl)
+        for ch in range(4):
+            write(a, 2 * ch, freq)
+            write(a, 2 * ch + 1, 0xA3 if ch < 2 else 0xA0)
+        write(a, 9, 0)
+        step(a, 400)
+        ack(a, mask)
+        write(a, 15, 3)
+
+    def pending():
+        return not (a.peek(0xD20E, 1)[0] & mask)
+
+    for ctl, div, freq in [(0, 28, 3), (0, 28, 12),
+                           (1, 114, 3), (1, 114, 12)]:
+        period = (freq + 1) * div
+        reset(ctl, freq)
+        start = (25 if div == 28 else 84) + freq * div - 12
+        step(a, start)
+        if pending():
+            raise RuntimeError("Baseline IRQ arrived before search window")
+        first_ref = start + wait_irq(a, mask, 24)
+        print(f"DIV={div} AUDF={freq} baseline={first_ref} "
+              f"period={period}", flush=True)
+        for offset in range(-5, 6):
+            delay = first_ref + offset
+            reset(ctl, freq)
+            t = first_ref - 12
+            step(a, t)
+            if pending():
+                raise RuntimeError("IRQ arrived before search window")
+            first = None
+            while t <= first_ref + 8:
+                if pending() and first is None:
+                    first = t
+                    ack(a, mask)
+                if t == delay:
+                    write(a, 2, 2 * freq + 1)
+                if first is not None and t >= delay:
+                    break
+                step(a, 1)
+                t += 1
+            if first is None:
+                raise RuntimeError("First IRQ missing")
+            # The second IRQ should occur near either the old or new
+            # period. Skip only the quiet spans; verify the IRQ latch
+            # before each search window so an earlier event cannot hide.
+            second = None
+            for gap in (period, 2 * period):
+                target = first + gap - 8
+                if target < t:
+                    raise RuntimeError("Overlapping IRQ search windows")
+                step(a, target - t)
+                t = target
+                if pending():
+                    raise RuntimeError("Unexpected early second IRQ")
+                for _ in range(16):
+                    step(a, 1)
+                    t += 1
+                    if pending():
+                        second = t
+                        break
+                if second is not None:
+                    break
+            if second is None:
+                raise RuntimeError("Second IRQ missing")
+            print(f"  delay={delay:4} offset={offset:+3} "
+                  f"first={first:4} gap={second-first:4}", flush=True)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("token_file")
     p.add_argument("--phase", action="store_true",
                    help="probe SKCTL release and joined low/high IRQ lag")
+    p.add_argument("--audf-reload", action="store_true")
     args = p.parse_args()
     with AltirraBridge.from_token_file(args.token_file) as a:
         a.pause()
         a.boot_bare()
-        if args.phase:
+        if args.audf_reload:
+            audf_reload(a)
+        elif args.phase:
             absolute_phase(a)
             pair_lag(a)
         else:

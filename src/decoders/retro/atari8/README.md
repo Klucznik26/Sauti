@@ -1748,3 +1748,14 @@ period phase inversion or leave phase unchanged, depending on reload
 capture timing. Compare observed cancellation/addition, not absolute
 PCM RMS between models. NTSC SKCTL reset/STIMER setup, 16 delays
 350--365. Local comparison pending. No decoder changes.
+
+Local 6da4c92 NTSC PCM phase probe: temporary CH2 AUDF 12->25->12
+changes the final phase when written through cycle 361 inclusive,
+not from 362 onward. Native legacy/STIMER-only threshold is 355;
+slow IRQ/combined threshold is 358. Thus 7- or 4-cycle disagreement
+in effective capture boundary, not necessarily waveform edge delay.
+Do not shift all counter/IRQ timing to fit this single experiment.
+Add --audf-reload direct CH2 IRQ probe around independently measured
+first IRQ, both slow dividers and AUDF 3/12. First and next IRQ gap
+separate reload capture from waveform phase; no PCM or source import.
+Local run pending. Production behavior unchanged.
