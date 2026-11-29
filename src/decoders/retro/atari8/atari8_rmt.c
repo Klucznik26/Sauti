@@ -168,7 +168,7 @@ Atari8RmtResult atari8_rmt_event(const Atari8RmtTrack *track, size_t *offset,
         result.type = note == 0x3du ? ATARI8_RMT_VOLUME : ATARI8_RMT_NOTE;
         result.note = note;
         result.instrument = second >> 2;
-        result.volume = (uint8_t)((high << 2) | (second & 3u));
+        result.volume = (uint8_t)(high | ((second & 3u) << 2));
         result.size = 2u;
     } else if (note == 0x3eu) {
         result.type = ATARI8_RMT_PAUSE;

@@ -1331,8 +1331,8 @@ not yet song playback, and no claim of waveform or volume fidelity follows.
 
 An experimental RMT PCM stream now connects song rows and envelope voices
 to the shared POKEY core and integrator. It currently accepts only engine
-speed 1, direct-frequency envelope commands, and full track/envelope
-volume, reporting UNSUPPORTED when other features occur. It has no seek,
+speed 1 and direct-frequency envelope commands, reporting UNSUPPORTED when
+other features occur. It has no seek,
 duration detection, repeat policy or public decoder registration. Synthetic
 mono/stereo tests produce audio and reject an unsupported DAC command at the
 tick where it is encountered. For the generated direct-frequency fixture,
@@ -1351,6 +1351,18 @@ one fixture, not a full PCM fidelity or format compatibility result.
     build/test_atari8_rmt_player /tmp/sauti-rmt-direct-player.rmt
     # Optional external development reference:
     asapscan -d /tmp/sauti-rmt-direct-player.rmt
+
+Corrected track volume decoding: the two volume bits in the first event
+byte are the low bits and the two bits in the second byte are the high
+bits. Independent synthetic probes cover all 256 track/envelope volume
+pairs against ASAP: rounded `(track * envelope + 7) / 15` matches all 256
+first-frame POKEY volume nibbles. The experimental player now applies this
+rule and retains track volume across rows, including volume-only track
+events. This does not validate volume slides, stereo interaction, or all
+driver variants. Probe sources are original and generated fixtures remain
+temporary; the reference executable is external.
+
+    python3 tests/probe_atari8_rmt_volume.py /tmp/sauti-rmt-direct-player.rmt /path/to/asapscan
 
 
 ### Targeted CPU/POKEY trace diagnostic

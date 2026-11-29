@@ -58,6 +58,26 @@ static void playback(bool stereo)
     CHECK(r==ATARI8_RMT_UNSUPPORTED && player.frames<1000);
 }
 
+static void volume_test(void)
+{
+    uint8_t data[128];
+    size_t n=fixture(data,false);
+    Atari8RmtPlayer player;
+    int16_t frame[2];
+    /* Track volume 5 and envelope 9 -> rounded 45/15 = 3. */
+    data[6+0x27]=0x40; data[6+0x28]=1;
+    data[6+0x21]=0x99; data[6+0x24]=0x99;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK &&
+          player.track_volume[0]==5 && player.core.pokey[0].audc[0]==0xa3);
+    /* A later volume-only track event changes the existing voice. */
+    data[6+0x29]=0xbd; data[6+0x2a]=2; /* volume 10 */
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<4000;++i)
+        CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    CHECK(player.track_volume[0]==10 && player.core.pokey[0].audc[0]==0xa6);
+}
+
 int main(int argc, char **argv)
 {
     uint8_t data[128];
@@ -71,6 +91,7 @@ int main(int argc, char **argv)
     data[12]=2;
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_UNSUPPORTED);
     playback(false); playback(true);
+    volume_test();
     puts("PASS: experimental RMT PCM player subset");
     return 0;
 }

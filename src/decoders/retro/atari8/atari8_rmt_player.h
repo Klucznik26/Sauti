@@ -7,12 +7,13 @@
 
 /* Experimental streaming subset, not a registered decoder. The module is
  * borrowed for the player's lifetime. Only single-speed direct-frequency
- * instruments at full volume are currently supported. Unsupported features
+ * instruments are currently supported. Unsupported features
  * fail explicitly when reached. A module can loop indefinitely. */
 typedef struct {
     Atari8RmtSong song;
     Atari8RmtVoice voice[8];
     bool active[8];
+    uint8_t track_volume[8];
     Atari8Core core;
     Atari8Pcm pcm;
     uint32_t interval_cycles, remaining_cycles;

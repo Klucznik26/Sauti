@@ -102,7 +102,7 @@ static void test_events(void)
           e.type==ATARI8_RMT_NOTE && e.note==5 && e.instrument==38 &&
           e.volume==15 && pos==2);
     CHECK(atari8_rmt_event(&track,&pos,&e)==ATARI8_RMT_OK &&
-          e.type==ATARI8_RMT_VOLUME && e.volume==6 && pos==4);
+          e.type==ATARI8_RMT_VOLUME && e.volume==9 && pos==4);
     CHECK(atari8_rmt_event(&track,&pos,&e)==ATARI8_RMT_OK &&
           e.type==ATARI8_RMT_PAUSE && e.value==2 && pos==5);
     CHECK(atari8_rmt_event(&track,&pos,&e)==ATARI8_RMT_OK &&
@@ -130,6 +130,16 @@ static void test_events(void)
     { const uint8_t invalid[]={0xbf,2};
       Atari8RmtTrack t={invalid,sizeof(invalid),0}; pos=0;
       CHECK(atari8_rmt_event(&t,&pos,&e)==ATARI8_RMT_BAD_FORMAT && pos==0); }
+    for (unsigned volume=0;volume<16u;++volume) {
+        uint8_t encoded[]={ (uint8_t)(((volume&3u)<<6)|0x05u),
+                            (uint8_t)((17u<<2)|(volume>>2)) };
+        Atari8RmtTrack t={encoded,sizeof(encoded),0}; pos=0;
+        CHECK(atari8_rmt_event(&t,&pos,&e)==ATARI8_RMT_OK &&
+              e.type==ATARI8_RMT_NOTE && e.volume==volume && e.instrument==17);
+        encoded[0]=(uint8_t)(((volume&3u)<<6)|0x3du); pos=0;
+        CHECK(atari8_rmt_event(&t,&pos,&e)==ATARI8_RMT_OK &&
+              e.type==ATARI8_RMT_VOLUME && e.volume==volume);
+    }
 }
 
 static void test_track_cursor(void)
@@ -148,7 +158,7 @@ static void test_track_cursor(void)
     CHECK(atari8_rmt_track_next_row(&c,&row)==ATARI8_RMT_OK &&
           !row.has_event && !row.ended);
     CHECK(atari8_rmt_track_next_row(&c,&row)==ATARI8_RMT_OK &&
-          row.has_event && row.event.type==ATARI8_RMT_VOLUME && row.event.volume==6);
+          row.has_event && row.event.type==ATARI8_RMT_VOLUME && row.event.volume==9);
     CHECK(atari8_rmt_track_next_row(&c,&row)==ATARI8_RMT_OK &&
           row.has_event && row.event.type==ATARI8_RMT_NOTE && !row.has_speed);
     { static const uint8_t cycle[]={0xbf,0x00};

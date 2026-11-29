@@ -36,7 +36,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         for (unsigned ch=0;ch<row.channels;++ch) {
             const Atari8RmtRow *event=&row.channel[ch];
             if (!event->has_event) continue;
-            if (event->event.volume!=15u) return ATARI8_RMT_UNSUPPORTED;
+            next.track_volume[ch]=event->event.volume;
             if (event->event.type==ATARI8_RMT_NOTE) {
                 Atari8RmtInstrument instrument;
                 r=atari8_rmt_instrument(&next.song.info,event->event.instrument,&instrument);
@@ -60,7 +60,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         r=atari8_rmt_envelope_next(&probe,&step);
         if (r!=ATARI8_RMT_OK) return r;
         volume=ch<4u ? step.volume_left : step.volume_right;
-        if (volume!=15u) return ATARI8_RMT_UNSUPPORTED;
+        volume=(uint8_t)(((unsigned)volume*next.track_volume[ch]+7u)/15u);
         r=atari8_rmt_voice_tick(&next.voice[ch],volume,&output);
         if (r!=ATARI8_RMT_OK) return r;
         address=(uint16_t)(0xd200u+(ch/4u)*16u+(ch%4u)*2u);
