@@ -152,26 +152,26 @@ static void slide_test(void)
     CHECK((player.core.pokey[0].audc[0]&15u)==7);
 }
 
-static void double_speed_test(bool ntsc)
+static void instrument_speed_test(bool ntsc, unsigned speed)
 {
     uint8_t data[128];
     size_t n=fixture(data,false);
     Atari8RmtPlayer player;
     int16_t frame[2];
-    uint32_t expected=(ntsc ? 262u : 312u)*114u/2u;
-    data[12]=2;
+    uint32_t expected=(ntsc ? 262u : 312u)*114u/speed;
+    data[12]=(uint8_t)speed;
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,ntsc)==ATARI8_RMT_OK &&
           player.interval_cycles==expected);
     CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK &&
-          player.core.pokey[0].audf[0]==60 && player.remaining_ticks==7);
+          player.core.pokey[0].audf[0]==60 && player.remaining_ticks==4u*speed-1u);
     unsigned long initial=(unsigned long)expected*48000u/player.pcm.clock_hz;
     for (unsigned long i=1;i<initial;++i)
         CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK &&
-          player.core.pokey[0].audf[0]==100 && player.remaining_ticks==6);
+          player.core.pokey[0].audf[0]==100 && player.remaining_ticks==4u*speed-2u);
     for (unsigned i=0;i<5000 && player.song.pattern_row==1;++i)
         CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
-    CHECK(player.song.pattern_row==2 && player.remaining_ticks==7);
+    CHECK(player.song.pattern_row==2 && player.remaining_ticks==4u*speed-1u);
 }
 
 static int dump_slide(unsigned slide, unsigned minimum, unsigned track, unsigned envelope)
@@ -204,18 +204,23 @@ int main(int argc, char **argv)
                           (unsigned)strtoul(argv[3],NULL,0),
                           (unsigned)strtoul(argv[4],NULL,0),
                           (unsigned)strtoul(argv[5],NULL,0));
-    CHECK(argc<=2);
-    if (argc==2) {
+    CHECK(argc<=3 && (argc<3 || !strcmp(argv[2],"--stereo")));
+    if (argc>=2) {
+        if (argc==3) n=fixture(data,true);
         FILE *f=fopen(argv[1],"wb");
         CHECK(f && fwrite(data,1,n,f)==n && fclose(f)==0);
+        n=fixture(data,false);
     }
-    data[12]=3;
+    data[12]=5;
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_UNSUPPORTED);
     playback(false); playback(true);
     volume_test();
     note_test();
     slide_test();
-    double_speed_test(false); double_speed_test(true);
+    for (unsigned speed=2;speed<=4;++speed) {
+        instrument_speed_test(false,speed);
+        instrument_speed_test(true,speed);
+    }
     puts("PASS: experimental RMT PCM player subset");
     return 0;
 }

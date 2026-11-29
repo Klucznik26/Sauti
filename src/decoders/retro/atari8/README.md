@@ -1330,7 +1330,7 @@ is described below. No claim of complete waveform fidelity follows.
 
 An experimental RMT PCM stream now connects song rows and envelope voices
 to the shared POKEY core and integrator. It currently accepts engine
-speeds 1 and 2, direct-frequency, DAC and selected approximate pure-note commands,
+speeds 1 through 4, direct-frequency, DAC and selected approximate pure-note commands,
 reporting UNSUPPORTED when
 other features occur. It has no seek,
 duration detection, repeat policy or public decoder registration. Synthetic
@@ -1371,11 +1371,25 @@ ASAP reports `FASTPLAY 156`: its envelope advances on each player call and
 the first row lasts eight calls at song speed 4, agreeing with this model.
 This comparison uses the external player through the existing SAP machine;
 it does not establish cycle-exact PCM alignment. The local ASAP version
-rejects speed 3/4 modules, which remain unsupported pending a suitable
-independent reference and scheduling verification.
+rejects this particular short synthetic module at speeds 3 and 4; this is
+not a general limitation of ASAP or of the RMT format.
 
     python3 tests/probe_atari8_rmt_speed.py /tmp/sauti-rmt-direct-player.rmt \
         /path/to/asapconv /path/to/asapscan --trace build/trace_atari8_sap_memory
+
+The player now schedules instrument speeds 1..4. For PAL this corresponds
+to 312, 156, 104 and 78 scanlines per call; the same number of calls is
+used per video frame when counting song rows. Synthetic tests check PAL and
+NTSC cycle spacing and row progression. On a separate local stereo RMT,
+ASAP accepts all four speeds and its first video-frame snapshots agree with
+the corresponding 1x player-call positions; converted SAP headers specify
+FASTPLAY 156, 104 and 78 for 2x, 3x and 4x. This checks reference timing
+and first-frame phase, not the experimental player's full 3x/4x audio or
+NTSC reference timing. A separate 4x local module now opens and reaches
+its first unsupported 16-bit bass effect after 481 PCM frames.
+
+    python3 tests/probe_atari8_rmt_speed.py INPUT.rmt /path/to/asapconv \
+        /path/to/asapscan --any-module --check-phase
 
 Pure distortion A, envelope command 0, now renders notes with an original
 equal-tempered calculation (A4=440 Hz, C3 as note 0, 1,789,773 Hz POKEY,
