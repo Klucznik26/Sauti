@@ -321,6 +321,11 @@ static void test_linked_direct_reuses_resolved_note(void)
     voice.channel=1; voice.resolved_note=145;
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked &&
           out.audf_low==0 && out.audf==0 && out.audc==0xcf);
+    instrument.table_control=0x80;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    voice.channel=1; voice.resolved_note=145; voice.tuning=&tuning;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked &&
+          out.audf_low==24 && out.audf==0x12 && out.audc==0xcf);
 }
 
 static void test_linked_set_note_frequency_table(void)
@@ -428,6 +433,13 @@ static void test_portamento_overflow_frequency_table(void)
                   out.audf==((i>>4)*(i&15u)+7u)/15u);
         }
     }
+    /* An empty optional tuning is equivalent to no override. */
+    Atari8RmtTuning empty={0};
+    data[15]=94; data[17]=0x57;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,34)==ATARI8_RMT_OK);
+    voice.tuning=&empty;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audc==0);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==243);
 }
 
 static void test_custom_tuning(void)

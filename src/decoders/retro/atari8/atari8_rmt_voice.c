@@ -361,13 +361,18 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         else next.resolved_note=note;
         if (note>60u && step.command==1u && kind>=3u && (next.channel&1u) &&
             !next.inhibit_linked && effective_volume) {
-            /* The direct command does not repeat the normal invalid-note
-             * silence check. On the joined path the standard driver emits
-             * a zero divider and retains the selected waveform and volume. */
-            next.frequency=0;
+            /* Direct joined playback bypasses normal invalid-note muting.
+             * A frequency table still selects the original tracker note;
+             * in note-table mode the observed invalid divider is zero. */
+            uint16_t period=0;
+            if (next.envelope.instrument.table_control&0x80u) {
+                r=tune16(&next,next.track_note,step.distortion/2u,&period);
+                if (r!=ATARI8_RMT_OK) return r;
+            }
+            next.frequency=(uint8_t)(period>>8);
             result.linked=true;
-            result.audf_low=0;
-            result.audf=0;
+            result.audf_low=(uint8_t)period;
+            result.audf=next.frequency;
             result.audc=(uint8_t)(waveform|effective_volume);
         } else if (note>60u) {
             /* Out-of-range notes are silent, but still pass through the
@@ -380,7 +385,8 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                 next.tuning->silent8[index] : (uint8_t)((kind==1u || kind==3u) ? 7u : 0u);
             if (step.command==5u) {
                 uint8_t target=next.frequency;
-                if (!next.tuning && (next.envelope.instrument.table_control&0x80u)) {
+                if ((!next.tuning || !next.tuning->present) &&
+                    (next.envelope.instrument.table_control&0x80u)) {
                     r=overflow_porta(&next,note,kind,index,&target);
                     if (r!=ATARI8_RMT_OK) return r;
                 }
