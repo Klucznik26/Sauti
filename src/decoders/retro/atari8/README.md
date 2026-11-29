@@ -1439,3 +1439,17 @@ Keep oscillator phase independent of volume. Do not imitate the
 reference behavior. Next validate against a separate hardware-oriented
 emulator or physical POKEY, and add a native regression for phase
 continuity at zero volume. No production changes.
+
+
+### Native zero-volume regression
+
+Added `test_mute_phase` to the existing POKEY unit suite. It compares a
+continuously audible generator against an otherwise identical generator
+temporarily set to volume zero: 8,000 combinations across PAL/NTSC,
+28/114 divisors, four channels, five AUDF values, four waveform modes,
+and five initial offsets and mute durations each. Check counter, output
+latch, prescaler phase and restored level. This is a native invariant
+test, not a hardware measurement. Production implementation unchanged.
+Local strict C99 compilation and execution pending. Independent
+reference remains necessary for remaining hardware-timing questions;
+do not tune to ASAP's volume-zero phase inversion.

@@ -46,6 +46,60 @@ static void test_volume_and_rejection(void)
     CHECK(atari8_pokey_level(&p) == 0);
 }
 
+/* Volume-only writes must not reset the oscillator or its divider.
+ * Compare an uninterrupted channel against a temporarily silent one,
+ * including changes in the middle of a timer period. */
+static void test_mute_phase(void)
+{
+    static const unsigned frequencies[] = {0, 12, 31, 182, 255};
+    static const uint8_t modes[] = {0xa0, 0x80, 0x00, 0xc0};
+    for (unsigned ntsc=0; ntsc<2; ++ntsc) {
+        for (unsigned slow=0; slow<2; ++slow) {
+            unsigned div=slow?114u:28u;
+            for (unsigned ch=0; ch<4; ++ch) {
+                for (unsigned f=0; f<sizeof(frequencies)/sizeof(frequencies[0]); ++f) {
+                    unsigned half=div*(frequencies[f]+1u);
+                    const unsigned starts[]={0, 1, half-1, half, half+1};
+                    const unsigned lengths[]={1, half-1, half, half+1, 2*half+1};
+                    for (unsigned mode=0; mode<sizeof(modes)/sizeof(modes[0]); ++mode) {
+                        for (unsigned i=0; i<sizeof(starts)/sizeof(starts[0]); ++i) {
+                            for (unsigned j=0; j<sizeof(lengths)/sizeof(lengths[0]); ++j) {
+                                Atari8Pokey a,b;
+                                uint8_t reg=(uint8_t)(2u*ch+1u);
+                                uint8_t audible=(uint8_t)(modes[mode]|11u);
+                                atari8_pokey_reset(&a,ntsc!=0);
+                                CHECK(atari8_pokey_write(&a,8,(uint8_t)slow));
+                                CHECK(atari8_pokey_write(&a,(uint8_t)(reg-1u),
+                                                        (uint8_t)frequencies[f]));
+                                CHECK(atari8_pokey_write(&a,reg,audible));
+                                CHECK(atari8_pokey_write(&a,9,0));
+                                atari8_pokey_step(&a,starts[i]);
+                                b=a;
+                                CHECK(atari8_pokey_write(&b,reg,modes[mode]));
+                                CHECK(atari8_pokey_level(&b)==0);
+                                atari8_pokey_step(&a,lengths[j]);
+                                atari8_pokey_step(&b,lengths[j]);
+                                CHECK(a.counter[ch]==b.counter[ch]);
+                                CHECK(a.output[ch]==b.output[ch]);
+                                CHECK(a.phase28==b.phase28 && a.phase114==b.phase114);
+                                CHECK(atari8_pokey_level(&b)==0);
+                                CHECK(atari8_pokey_write(&b,reg,audible));
+                                for (unsigned k=0;k<4;++k) {
+                                    CHECK(a.counter[ch]==b.counter[ch]);
+                                    CHECK(a.output[ch]==b.output[ch]);
+                                    CHECK(atari8_pokey_level(&a)==atari8_pokey_level(&b));
+                                    atari8_pokey_step(&a,div+1);
+                                    atari8_pokey_step(&b,div+1);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 static void test_channels(void)
 {
     Atari8Pokey p;
@@ -605,6 +659,7 @@ int main(void)
     test_waveforms();
     test_mixed_clocks();
     test_volume_and_rejection();
+    test_mute_phase();
     test_channels();
     puts("PASS: experimental Atari8 POKEY");
     return 0;
