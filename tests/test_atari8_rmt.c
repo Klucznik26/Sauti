@@ -45,7 +45,14 @@ static void external_file(const char *path)
     for (size_t k=0;k<info.instrument_count;++k) {
         Atari8RmtInstrument instrument;
         CHECK(atari8_rmt_instrument(&info,k,&instrument)==ATARI8_RMT_OK);
-        instruments+=instrument.data!=NULL;
+        if (instrument.data) {
+            Atari8RmtEnvelopeCursor cursor;
+            Atari8RmtEnvelopeStep step;
+            CHECK(atari8_rmt_envelope_init(&cursor,&instrument)==ATARI8_RMT_OK);
+            for (unsigned j=0;j<64;++j)
+                CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK);
+            ++instruments;
+        }
     }
     for (size_t k=0;k<info.track_count;++k) {
         Atari8RmtTrack track;
@@ -251,6 +258,40 @@ static void test_instruments(void)
     CHECK(atari8_rmt_instrument(&info,0,&instrument)==ATARI8_RMT_BAD_FORMAT);
 }
 
+static void test_envelope(void)
+{
+    uint8_t bytes[22]={0};
+    Atari8RmtInstrument ins={0};
+    Atari8RmtEnvelopeCursor cursor,before;
+    Atari8RmtEnvelopeStep step,untouched;
+    ins.data=bytes; ins.size=sizeof(bytes);
+    ins.table_end=12; ins.envelope_end=19; ins.envelope_loop=16;
+    bytes[13]=0xa3; bytes[14]=0xd7; bytes[15]=0x52;
+    bytes[16]=0x41; bytes[17]=0x2a; bytes[18]=0x15;
+    bytes[19]=0x00; bytes[20]=0x70; bytes[21]=0x80;
+    CHECK(atari8_rmt_envelope_init(&cursor,&ins)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK &&
+          step.volume_left==3 && step.volume_right==10 && step.distortion==6 &&
+          step.command==5 && step.filter && step.portamento && step.parameter==0x52 &&
+          cursor.offset==16 && !cursor.looped);
+    CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK &&
+          step.volume_left==1 && step.volume_right==4 && step.command==2 &&
+          step.distortion==10 && !step.filter && !step.portamento && cursor.offset==19);
+    CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK &&
+          step.command==7 && step.parameter==0x80 && cursor.offset==16 && cursor.looped);
+    CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK &&
+          step.command==2 && cursor.offset==19 && cursor.looped);
+    before=cursor; memset(&untouched,0x5a,sizeof(untouched)); step=untouched;
+    cursor.offset=20; before=cursor;
+    CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_BAD_FORMAT &&
+          memcmp(&cursor,&before,sizeof(cursor))==0 &&
+          memcmp(&step,&untouched,sizeof(step))==0);
+    ins.envelope_loop=17;
+    CHECK(atari8_rmt_envelope_init(&cursor,&ins)==ATARI8_RMT_BAD_FORMAT);
+    ins.envelope_loop=16; ins.size=21;
+    CHECK(atari8_rmt_envelope_init(&cursor,&ins)==ATARI8_RMT_BAD_FORMAT);
+}
+
 static void test_song(void)
 {
     uint8_t p[128];
@@ -303,6 +344,7 @@ int main(int argc, char **argv)
     test_tracks();
     test_sequence();
     test_instruments();
+    test_envelope();
     test_song();
     size_t n=module(p,false,false);
     CHECK(atari8_rmt_parse(p,n,&i)==ATARI8_RMT_OK);

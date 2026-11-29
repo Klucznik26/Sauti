@@ -1293,6 +1293,20 @@ It does not compare note values, sound, inactive channels or subsongs.
         -o build/compare_atari8_rmt_song_ref
     build/compare_atari8_rmt_song_ref INPUT.rmt REFERENCE.sap 0x280 0x284 0x288 1300
 
+The instrument envelope cursor validates its encoded bounds and loop,
+unpacks the two volume nibbles, distortion, command, parameter, filter and
+portamento, and advances one step per call. It does not execute these
+effects or calculate output levels. Synthetic tests and 64 steps per each
+of the 37 present instruments in the three local modules pass. External
+reference comparison for Chicken Valley instrument 4 matches the first
+16 post-tick envelope positions, including its final-step loop. Reference
+driver addresses are diagnostic inputs and not part of the playback API.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/*.c tests/compare_atari8_rmt_envelope_ref.c \
+        -o build/compare_atari8_rmt_envelope_ref
+    build/compare_atari8_rmt_envelope_ref INPUT.rmt REFERENCE.sap 4 0x2bb 0x2bf 0x2c3 16
+
 
 ### Targeted CPU/POKEY trace diagnostic
 

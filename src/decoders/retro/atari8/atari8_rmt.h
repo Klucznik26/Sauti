@@ -113,6 +113,27 @@ typedef struct {
 Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
                                       Atari8RmtInstrument *instrument);
 
+typedef struct {
+    uint8_t volume_left, volume_right;
+    uint8_t distortion, command, parameter;
+    bool filter, portamento;
+} Atari8RmtEnvelopeStep;
+
+typedef struct {
+    Atari8RmtInstrument instrument;
+    size_t offset;
+    bool looped;
+} Atari8RmtEnvelopeCursor;
+
+/* Start an instrument envelope at its first three-byte step. The encoded
+ * end and loop offsets identify step starts relative to the instrument.
+ * Each next call returns one step and advances, looping at the end.
+ * No amplitude calculation or command effects are applied here. */
+Atari8RmtResult atari8_rmt_envelope_init(Atari8RmtEnvelopeCursor *cursor,
+                                          const Atari8RmtInstrument *instrument);
+Atari8RmtResult atari8_rmt_envelope_next(Atari8RmtEnvelopeCursor *cursor,
+                                          Atari8RmtEnvelopeStep *step);
+
 /* Experimental song-row interpreter. Input remains borrowed and must stay
  * immutable. A song may begin at any sequence line (subsong entry point).
  * Every successful call produces one row, with at most one note or volume

@@ -362,6 +362,66 @@ Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
     return ATARI8_RMT_OK;
 }
 
+Atari8RmtResult atari8_rmt_envelope_init(Atari8RmtEnvelopeCursor *cursor,
+                                          const Atari8RmtInstrument *instrument)
+{
+    Atari8RmtEnvelopeCursor next;
+    size_t start, end, loop;
+    if (!cursor || !instrument || !instrument->data || instrument->size<12u)
+        return ATARI8_RMT_BAD_FORMAT;
+    start=(size_t)instrument->table_end+1u;
+    end=instrument->envelope_end;
+    loop=instrument->envelope_loop;
+    if (start<12u || end<start || loop<start || loop>end ||
+        (end-start)%3u || (loop-start)%3u || end>instrument->size ||
+        instrument->size-end<3u)
+        return ATARI8_RMT_BAD_FORMAT;
+    memset(&next,0,sizeof(next));
+    next.instrument=*instrument;
+    next.offset=start;
+    *cursor=next;
+    return ATARI8_RMT_OK;
+}
+
+Atari8RmtResult atari8_rmt_envelope_next(Atari8RmtEnvelopeCursor *cursor,
+                                          Atari8RmtEnvelopeStep *step)
+{
+    Atari8RmtEnvelopeStep out;
+    Atari8RmtEnvelopeCursor next;
+    uint8_t volume, control;
+    size_t start;
+    if (!cursor || !step || !cursor->instrument.data)
+        return ATARI8_RMT_BAD_FORMAT;
+    start=(size_t)cursor->instrument.table_end+1u;
+    if (start<12u || cursor->offset<start ||
+        cursor->offset>cursor->instrument.envelope_end ||
+        (cursor->offset-start)%3u || cursor->offset>cursor->instrument.size ||
+        cursor->instrument.size-cursor->offset<3u ||
+        cursor->instrument.envelope_loop<start ||
+        cursor->instrument.envelope_loop>cursor->instrument.envelope_end ||
+        (cursor->instrument.envelope_loop-start)%3u)
+        return ATARI8_RMT_BAD_FORMAT;
+    next=*cursor;
+    volume=next.instrument.data[next.offset];
+    control=next.instrument.data[next.offset+1u];
+    out.volume_left=volume&15u;
+    out.volume_right=volume>>4;
+    out.portamento=(control&1u)!=0;
+    out.distortion=control&14u;
+    out.command=(control>>4)&7u;
+    out.filter=(control&0x80u)!=0;
+    out.parameter=next.instrument.data[next.offset+2u];
+    if (next.offset==next.instrument.envelope_end) {
+        next.offset=next.instrument.envelope_loop;
+        next.looped=true;
+    } else {
+        next.offset+=3u;
+    }
+    *cursor=next;
+    *step=out;
+    return ATARI8_RMT_OK;
+}
+
 Atari8RmtResult atari8_rmt_song_init(Atari8RmtSong *song,
                                       const Atari8RmtInfo *info,
                                       size_t start_line)
