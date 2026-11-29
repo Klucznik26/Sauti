@@ -12,11 +12,13 @@ typedef struct {
     uint8_t frequency, note, frequency_shift;
     uint8_t table_offset, table_value, table_ticks;
     uint8_t effect_delay, vibrato_phase;
+    uint8_t channel; /* physical POKEY channel, 0..3 */
     bool effects_enabled;
 } Atari8RmtVoice;
 
 typedef struct {
-    uint8_t audf, audc;
+    uint8_t audf, audc, audf_low;
+    bool linked;
 } Atari8RmtVoiceOutput;
 
 Atari8RmtResult atari8_rmt_voice_init(Atari8RmtVoice *voice,
@@ -32,6 +34,7 @@ Atari8RmtResult atari8_rmt_equal_pure_frequency(uint8_t note, uint8_t *audf);
 Atari8RmtResult atari8_rmt_approx_bass_frequency(uint8_t note,
                                                     uint8_t distortion,
                                                     uint8_t *audf);
+Atari8RmtResult atari8_rmt_approx_bass16_frequency(uint8_t note, uint16_t *audf);
 /* Each call consumes one envelope tick. Returns UNSUPPORTED without changing
  * the voice or output if a step needs an unimplemented effect or distortion. */
 Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,

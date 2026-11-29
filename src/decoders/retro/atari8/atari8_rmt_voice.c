@@ -52,6 +52,37 @@ Atari8RmtResult atari8_rmt_approx_bass_frequency(uint8_t note,
     return ATARI8_RMT_OK;
 }
 
+Atari8RmtResult atari8_rmt_approx_bass16_frequency(uint8_t note, uint16_t *audf)
+{
+    uint64_t numerator, denominator, ideal, best_error=UINT64_MAX;
+    unsigned best=0;
+    if (!audf || note>60u) return ATARI8_RMT_BAD_FORMAT;
+    /* Fast joined timer: period=(AUDF16+7) master clocks. Poly4 output
+     * has 15 steps. RMT bass notes start approximately at C1. */
+    numerator=UINT64_C(1789773000000)*4u;
+    denominator=(uint64_t)15u*hz_micro[note%12u]*(1u<<(note/12u));
+    ideal=numerator/denominator;
+    if (ideal<7u) ideal=7u;
+    if (ideal>65542u) ideal=65542u;
+    for (int delta=-9;delta<=9;++delta) {
+        int64_t candidate=(int64_t)ideal+delta;
+        uint64_t scaled,error;
+        unsigned divisor;
+        if (candidate<7 || candidate>65542) continue;
+        divisor=(unsigned)candidate;
+        if (divisor%3u==0u || divisor%5u==0u) continue;
+        scaled=denominator*divisor;
+        error=scaled>numerator ? scaled-numerator : numerator-scaled;
+        if (!best || error*best<best_error*divisor) {
+            best=divisor;
+            best_error=error;
+        }
+    }
+    if (!best) return ATARI8_RMT_UNSUPPORTED;
+    *audf=(uint16_t)(best-7u);
+    return ATARI8_RMT_OK;
+}
+
 Atari8RmtResult atari8_rmt_voice_init_note(Atari8RmtVoice *voice,
                                             const Atari8RmtInstrument *instrument,
                                             uint8_t note)
@@ -88,12 +119,13 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                                        Atari8RmtVoiceOutput *output)
 {
     Atari8RmtVoice next;
-    Atari8RmtVoiceOutput result;
+    Atari8RmtVoiceOutput result={0};
     Atari8RmtEnvelopeStep step;
     Atari8RmtResult r;
     int vibrato=0;
     if (!voice || !output || effective_volume>15u)
         return ATARI8_RMT_BAD_FORMAT;
+    if (voice->channel>3u) return ATARI8_RMT_BAD_FORMAT;
     next=*voice;
     r=atari8_rmt_envelope_next(&next.envelope,&step);
     if (r!=ATARI8_RMT_OK) return r;
@@ -153,22 +185,43 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             next.frequency_shift=(uint8_t)(next.frequency_shift+step.parameter);
         if (!(next.envelope.instrument.table_control&0x80u))
             note=(uint8_t)(note+next.table_value);
-        if (!dac && !standard && step.distortion!=12u && step.distortion!=14u)
+        if (!dac && !standard && step.distortion!=6u && step.distortion!=12u && step.distortion!=14u)
             return ATARI8_RMT_UNSUPPORTED;
         if (note>60u) {
             result.audf=0;
             result.audc=0;
         } else {
-            r=dac || standard ?
-                atari8_rmt_equal_pure_frequency(note,&next.frequency) :
-                atari8_rmt_approx_bass_frequency(note,step.distortion,&next.frequency);
+            bool joined=step.distortion==6u && (next.channel&1u)!=0u && !dac;
+            uint16_t period16=0;
+            if (joined && step.command!=0u && step.command!=3u)
+                return ATARI8_RMT_UNSUPPORTED;
+            if (joined) {
+                r=atari8_rmt_approx_bass16_frequency(note,&period16);
+                if (r==ATARI8_RMT_OK) {
+                    int shift=next.frequency_shift<128u ? next.frequency_shift :
+                              (int)next.frequency_shift-256;
+                    int table=next.table_value<128u ? next.table_value :
+                              (int)next.table_value-256;
+                    period16=(uint16_t)(period16+shift+vibrato+
+                        ((next.envelope.instrument.table_control&0x80u) ? table : 0));
+                    result.linked=true;
+                    result.audf_low=(uint8_t)period16;
+                    next.frequency=(uint8_t)(period16>>8);
+                }
+            } else {
+                r=dac || standard ?
+                    atari8_rmt_equal_pure_frequency(note,&next.frequency) :
+                    atari8_rmt_approx_bass_frequency(note,step.distortion==6u ? 12u : step.distortion,&next.frequency);
+            }
             if (r!=ATARI8_RMT_OK) return r;
-            next.frequency=(uint8_t)(next.frequency+next.frequency_shift);
-            next.frequency=(uint8_t)(next.frequency+vibrato);
-            if (next.envelope.instrument.table_control&0x80u)
-                next.frequency=(uint8_t)(next.frequency+next.table_value);
-            if (step.command==2u)
-                next.frequency=(uint8_t)(next.frequency+step.parameter);
+            if (!joined) {
+                next.frequency=(uint8_t)(next.frequency+next.frequency_shift);
+                next.frequency=(uint8_t)(next.frequency+vibrato);
+                if (next.envelope.instrument.table_control&0x80u)
+                    next.frequency=(uint8_t)(next.frequency+next.table_value);
+                if (step.command==2u)
+                    next.frequency=(uint8_t)(next.frequency+step.parameter);
+            }
             result.audf=next.frequency;
             result.audc=(uint8_t)((dac ? 0xf0u : standard ? ((unsigned)step.distortion<<4) : 0xc0u)|effective_volume);
         }

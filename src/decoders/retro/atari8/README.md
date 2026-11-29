@@ -2126,6 +2126,21 @@ sanitizer regression on current revision still pending. Do not
 claim cycle-exact POKEY or sample-exact audio. No MaktabaSauti
 integration or merge of the Atari8 family at this checkpoint.
 
+### Experimental RMT linked bass — 2026-11-29
+
+The internal RMT player can now approximate distortion 6 using a 16-bit
+POKEY channel pair, including stereo and returning to unlinked operation.
+The independently calculated tuning is approximate, not the original RMT
+frequency table. Linked-channel command and effect coverage remains partial;
+unsupported combinations must not be interpreted as complete RMT support.
+Synthetic tests cover all 61 note divisors, pair arbitration and stereo.
+An external 4x stereo module ran for 130 seconds without stopping. In the
+first 300 video frames, comparison with an external ASAP reference matched
+all control and AUDCTL bytes but neither low-frequency byte; high-frequency
+bytes matched 196/300 and 213/300. This does not establish audio fidelity,
+and custom tuning in the module may also affect the comparison. Reference
+tools and music are not distributed with Sauti.
+
 ### SAP functional completion — 2026-11-29
 
 Final local validation at 99b522f: seven strict C99 builds with

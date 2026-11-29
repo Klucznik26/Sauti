@@ -23,17 +23,21 @@ def main():
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     reference = [ref.stdout.readline() for _ in lines]
     ref.stdout.close(); errors = ref.stderr.read(); ref.stderr.close(); ref.wait()
-    totals = [0] * 9
-    mismatches = [0] * 9
-    examples = [[] for _ in range(9)]
+    totals = []
+    mismatches = []
+    examples = []
     for i, (left, right) in enumerate(zip(lines, reference)):
         a = left.split()
         match = re.match(r"\s*[0-9.]+:\s*(.*)", right)
         if not match or int(a[0]) != i:
             raise RuntimeError(f"invalid trace row {i}: {left!r} {right!r} {errors}")
-        b = match.group(1).split()
-        if len(a)-1 != len(b) or len(b) != 9:
-            raise RuntimeError("this diagnostic currently expects mono output")
+        b = match.group(1).replace("|", " ").split()
+        if len(a)-1 != len(b) or len(b) not in (9, 18):
+            raise RuntimeError(f"unexpected mono/stereo register count at row {i}")
+        if not totals:
+            totals = [0] * len(b)
+            mismatches = [0] * len(b)
+            examples = [[] for _ in b]
         for j, (x, y) in enumerate(zip(a[1:], b)):
             totals[j] += 1
             mismatches[j] += int(x, 16) != int(y, 16)

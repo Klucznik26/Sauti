@@ -30,6 +30,8 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
 {
     Atari8RmtPlayer next=*player;
     Atari8RmtResult r;
+    Atari8RmtVoiceOutput output[8]={{0}};
+    bool produced[8]={false};
     for (unsigned ch=0;ch<next.song.info.channels;++ch) {
         uint16_t minimum,slide;
         if (!next.active[ch] || !next.voice[ch].envelope.looped) continue;
@@ -58,6 +60,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                 if (!instrument.data) return ATARI8_RMT_BAD_FORMAT;
                 r=atari8_rmt_voice_init_note(&next.voice[ch],&instrument,event->event.note);
                 if (r!=ATARI8_RMT_OK) return r;
+                next.voice[ch].channel=(uint8_t)(ch%4u);
                 next.active[ch]=true;
             }
         }
@@ -66,9 +69,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     for (unsigned ch=0;ch<next.song.info.channels;++ch) {
         Atari8RmtEnvelopeCursor probe;
         Atari8RmtEnvelopeStep step;
-        Atari8RmtVoiceOutput output;
         uint8_t volume, track_level;
-        uint16_t address;
         if (!next.active[ch]) continue;
         probe=next.voice[ch].envelope;
         r=atari8_rmt_envelope_next(&probe,&step);
@@ -77,11 +78,31 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         track_level=(uint8_t)((next.volume_fp[ch]+127u)/256u);
         if (track_level>next.track_volume[ch]) track_level=next.track_volume[ch];
         volume=(uint8_t)(((unsigned)volume*track_level+7u)/15u);
-        r=atari8_rmt_voice_tick(&next.voice[ch],volume,&output);
+        r=atari8_rmt_voice_tick(&next.voice[ch],volume,&output[ch]);
         if (r!=ATARI8_RMT_OK) return r;
-        address=(uint16_t)(0xd200u+(ch/4u)*16u+(ch%4u)*2u);
-        if (!atari8_core_write(&next.core,address,output.audf) ||
-            !atari8_core_write(&next.core,(uint16_t)(address+1u),output.audc))
+        produced[ch]=true;
+    }
+    for (unsigned chip=0;chip<atari8_core_channels(&next.core);++chip) {
+        uint8_t audf[4],audc[4],audctl=0;
+        uint16_t base=(uint16_t)(0xd200u+chip*16u);
+        for (unsigned ch=0;ch<4;++ch) {
+            unsigned index=chip*4u+ch;
+            audf[ch]=produced[index] ? output[index].audf : next.core.pokey[chip].audf[ch];
+            audc[ch]=produced[index] ? output[index].audc : next.core.pokey[chip].audc[ch];
+        }
+        for (unsigned high=1;high<4;high+=2) {
+            unsigned index=chip*4u+high;
+            if (produced[index] && output[index].linked) {
+                audf[high-1u]=output[index].audf_low;
+                audc[high-1u]=0;
+                audctl|=(uint8_t)(high==1u ? 0x50u : 0x28u);
+            }
+        }
+        for (unsigned ch=0;ch<4;++ch)
+            if (!atari8_core_write(&next.core,(uint16_t)(base+ch*2u),audf[ch]) ||
+                !atari8_core_write(&next.core,(uint16_t)(base+ch*2u+1u),audc[ch]))
+                return ATARI8_RMT_UNSUPPORTED;
+        if (!atari8_core_write(&next.core,(uint16_t)(base+8u),audctl))
             return ATARI8_RMT_UNSUPPORTED;
     }
     --next.remaining_ticks;

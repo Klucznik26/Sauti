@@ -30,7 +30,10 @@ int main(int argc, char **argv)
         free(data); free(player); return 1;
     }
     for (unsigned long tick=0;tick<ticks;++tick) {
-        uint64_t cycles=(uint64_t)tick*312u*114u;
+        /* ASAP dumps at a video frame boundary, after the last instrument
+         * call within that frame for multi-speed modules. */
+        uint64_t cycles=(uint64_t)tick*312u*114u +
+                        (uint64_t)(player->song.info.engine_speed-1u)*player->interval_cycles;
         uint64_t target=cycles*48000u/player->pcm.clock_hz+1u;
         while (player->frames<target) {
             Atari8RmtResult r=atari8_rmt_player_next(player,frame);

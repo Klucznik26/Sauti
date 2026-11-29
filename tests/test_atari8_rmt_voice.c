@@ -108,6 +108,27 @@ static void test_standard_distortions(void)
     }
 }
 
+static void test_linked_bass(void)
+{
+    uint8_t data[19]={0};
+    Atari8RmtInstrument instrument={0};
+    Atari8RmtVoice voice;
+    Atari8RmtVoiceOutput out;
+    data[13]=data[16]=0xff; data[14]=data[17]=6;
+    instrument.data=data; instrument.size=sizeof(data);
+    instrument.table_end=instrument.table_loop=12;
+    instrument.envelope_end=16; instrument.envelope_loop=13;
+    for (unsigned note=0;note<=60;++note) {
+        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,(uint8_t)note)==ATARI8_RMT_OK);
+        voice.channel=1;
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked && out.audc==0xcf);
+        unsigned divisor=((unsigned)out.audf<<8 | out.audf_low)+7u;
+        CHECK(divisor%3u!=0u && divisor%5u!=0u);
+    }
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && !out.linked && out.audc==0xcf);
+}
+
 int main(int argc, char **argv)
 {
     uint8_t data[19]={0};
@@ -120,6 +141,7 @@ int main(int argc, char **argv)
     test_note_table();
     test_frequency_modulation();
     test_standard_distortions();
+    test_linked_bass();
     uint8_t frequency;
     CHECK(atari8_rmt_equal_pure_frequency(0,&frequency)==ATARI8_RMT_OK && frequency==243);
     CHECK(atari8_rmt_equal_pure_frequency(24,&frequency)==ATARI8_RMT_OK && frequency==60);
