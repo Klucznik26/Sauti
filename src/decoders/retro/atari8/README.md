@@ -1759,3 +1759,17 @@ Add --audf-reload direct CH2 IRQ probe around independently measured
 first IRQ, both slow dividers and AUDF 3/12. First and next IRQ gap
 separate reload capture from waveform phase; no PCM or source import.
 Local run pending. Production behavior unchanged.
+
+Local 2120a16 CH2 NTSC IRQ probe: all 44 offsets across div28/114,
+AUDF 3/12 have unchanged first IRQ (109/361/426/1452). Next gap
+is twice the original period through IRQ-2 inclusive, unchanged
+from IRQ-1 onward. Experimental slow event currently precedes IRQ
+by three cycles: capture AUDF two cycles after that event, with
+provisional reload safe before the next slow tick. Apply only to
+unlinked slow timers outside two-tone; cancel pending reload on
+timer restart, SKCTL initialization, async reset or STIMER apply.
+No change to default timing, IRQ event or waveform edge. Native
+regression tests cover the 44 measured combinations plus PAL model
+predictions (88 cases). Strict tests pending. Earlier IRQ-disabled
+PCM phase threshold 362 differs from IRQ-enabled reload threshold
+360; do not treat both observations as a single confirmed edge.

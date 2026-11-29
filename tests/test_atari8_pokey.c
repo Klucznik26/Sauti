@@ -491,6 +491,46 @@ static void test_slow_irq_pipeline(void)
     }
 }
 
+/* External CH2 IRQ probe: first period unchanged by AUDF writes
+ * around the event; the next period captures writes through IRQ-2. */
+static void test_slow_audf_capture(void)
+{
+    for (unsigned ntsc=0;ntsc<2;++ntsc) {
+        for (unsigned div=28;div<=114;div+=86) {
+            for (unsigned freq=3;freq<=12;freq+=9) {
+                const unsigned first=(div==28?25u:84u)+freq*div;
+                const unsigned period=(freq+1u)*div;
+                for (int offset=-5;offset<=5;++offset) {
+                    Atari8Pokey p;
+                    atari8_pokey_reset(&p,ntsc!=0);
+                    p.experimental_stimer=true;
+                    p.experimental_slow_irq=true;
+                    CHECK(atari8_pokey_write(&p,15,0));
+                    CHECK(atari8_pokey_write(&p,8,(uint8_t)(div==114)));
+                    CHECK(atari8_pokey_write(&p,2,(uint8_t)freq));
+                    CHECK(atari8_pokey_write(&p,3,0xa3));
+                    CHECK(atari8_pokey_write(&p,9,0));
+                    atari8_pokey_step(&p,400);
+                    CHECK(atari8_pokey_write(&p,14,2));
+                    CHECK(atari8_pokey_write(&p,15,3));
+                    unsigned delay=(unsigned)((int)first+offset);
+                    unsigned second=first+period*(offset<=-2?2u:1u);
+                    for (unsigned t=1;t<=second;++t) {
+                        atari8_pokey_step(&p,1);
+                        check_irq(&p,t==first || t==second?0xfd:0xff);
+                        if (t==first) {
+                            CHECK(atari8_pokey_write(&p,14,0));
+                            CHECK(atari8_pokey_write(&p,14,2));
+                        }
+                        if (t==delay)
+                            CHECK(atari8_pokey_write(&p,2,(uint8_t)(2u*freq+1u)));
+                    }
+                }
+            }
+        }
+    }
+}
+
 static void test_irq_fast_and_linked(void)
 {
     Atari8Pokey p;
@@ -779,6 +819,7 @@ int main(void)
     test_irq_fast_and_linked();
     test_stimer_pipeline();
     test_slow_irq_pipeline();
+    test_slow_audf_capture();
     test_filter(0);
     test_filter(1);
     test_polarity();

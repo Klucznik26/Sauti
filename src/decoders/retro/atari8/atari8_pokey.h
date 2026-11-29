@@ -17,6 +17,7 @@ typedef struct {
      * Does not yet model the IRQEN enable/disable pipeline. */
     bool experimental_slow_irq;
     uint8_t slow_irq_delay[4];
+    uint8_t slow_reload_delay[4]; /* unlinked slow AUDF capture */
     uint8_t irq_enable, irq_pending; /* active-high internal masks */
     uint8_t output[4]; /* raw waveform flip-flops */
     uint8_t filter_latch[2], filter_sample[2], filter_delay[2];

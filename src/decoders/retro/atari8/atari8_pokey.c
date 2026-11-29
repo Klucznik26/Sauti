@@ -42,6 +42,7 @@ static void restart_timers(Atari8Pokey *p)
 {
     for (unsigned ch = 0; ch < 4; ++ch) {
         p->counter[ch] = reload(p, ch);
+        p->slow_reload_delay[ch] = 0;
         p->output[ch] = 1;
     }
 }
@@ -172,7 +173,10 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             (value & 0x78u) != 0x10u && value != 0x20u)
             return false;
         p->skctl = value;
+        if (!(value & 3u))
+            memset(p->slow_reload_delay,0,sizeof(p->slow_reload_delay));
         if (value & 0x10u) {
+            p->slow_reload_delay[2]=p->slow_reload_delay[3]=0;
             p->counter[2] = reload(p, 2);
             p->counter[3] = reload(p, 3);
         }
@@ -252,6 +256,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 ((p->audctl & 1) ? p->phase114==3u : p->phase28==3u);
             static const uint8_t masks[4]={1,2,0,4};
             for (unsigned ch=0;ch<4;++ch) {
+                if (p->slow_reload_delay[ch] && --p->slow_reload_delay[ch]==0)
+                    p->counter[ch]=reload(p,ch);
                 if (p->slow_irq_delay[ch] && --p->slow_irq_delay[ch]==0)
                     p->irq_pending |= p->irq_enable & masks[ch];
             }
@@ -271,6 +277,15 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     p->counter[ch] = 256;
                 } else {
                     p->counter[ch] = reload(p, ch);
+                    /* For an unlinked slow timer the next clock tick
+                     * is >=28 cycles away. Refresh the provisional
+                     * reload at T+2, one cycle before observed IRQ.
+                     * Leave waveform/filter event timing unchanged.
+                     * Linked and two-tone reset cases are not validated. */
+                    if (p->experimental_slow_irq &&
+                        !fast_timer(p->audctl,ch) && !linked(p->audctl,ch) &&
+                        (p->skctl & 0x88u)!=0x88u)
+                        p->slow_reload_delay[ch]=2;
                     if ((ch & 1u) && linked(p->audctl, ch))
                         p->counter[ch - 1] = reload(p, ch - 1);
                 }
@@ -311,6 +326,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             } else if (!p->stimer_delay) {
                 for (unsigned ch=0;ch<4;++ch) {
                     p->counter[ch]=p->stimer_reload[ch];
+                    p->slow_reload_delay[ch]=0;
                     p->output[ch]=1;
                 }
             }
