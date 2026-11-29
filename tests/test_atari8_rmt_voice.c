@@ -164,6 +164,20 @@ static void test_linked_bass(void)
     for (unsigned tick=0;tick<5;++tick)
         CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked &&
               out.audf==base.audf && out.audf_low==base.audf_low);
+    instrument.delay=0; instrument.frequency_shift=0; instrument.vibrato=0;
+    data[14]=0x57; data[15]=0; data[17]=0x0b; data[18]=0;
+    uint8_t target;
+    CHECK(atari8_rmt_approx_bass_frequency(24,12,&target)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    voice.channel=1;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked &&
+          out.audf==base.audf && out.audf_low==base.audf_low);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && !out.linked && out.audf==target);
+    data[15]=0x12;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    voice.channel=1;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && !out.linked && out.audf==4);
 }
 
 static void test_direct_bass(void)
@@ -285,8 +299,8 @@ int main(int argc, char **argv)
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,12)==ATARI8_RMT_OK &&
           atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK &&
           output.audf==60 && voice.note==24);
-    data[17]=0x07; voice.channel=1; saved=voice; before=output;
-    CHECK(atari8_rmt_voice_tick(&voice,12,&output)==ATARI8_RMT_UNSUPPORTED &&
+    data[17]=0x07; voice.channel=4; saved=voice; before=output;
+    CHECK(atari8_rmt_voice_tick(&voice,12,&output)==ATARI8_RMT_BAD_FORMAT &&
           memcmp(&voice,&saved,sizeof(saved))==0 && memcmp(&output,&before,sizeof(before))==0);
     voice.channel=0;
     data[14]=0x4a; data[15]=1; data[17]=0x2a; data[18]=2;

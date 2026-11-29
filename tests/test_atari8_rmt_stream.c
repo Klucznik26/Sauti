@@ -59,14 +59,13 @@ static void failures(void)
 {
     uint8_t data[128];
     size_t n=fixture(data,false), produced;
-    int16_t frames[1200][2];
+    int16_t frames[5000][2];
     Atari8RmtStream *a=NULL;
-    data[6+0x2b]=0xff; data[6+0x2c]=0;
-    data[6+0x25]=0x07; data[6+0x26]=0; /* linked bass with portamento */
+    data[6+0x29]=0x3f; data[6+0x2a]=0; /* illegal zero speed at next row */
     CHECK(atari8_rmt_stream_open(&a,data,n,0,48000,false)==ATARI8_RMT_OK);
-    CHECK(atari8_rmt_stream_seek(a,1200)==ATARI8_RMT_UNSUPPORTED && atari8_rmt_stream_tell(a)==0);
-    CHECK(atari8_rmt_stream_read(a,frames,1200,&produced)==ATARI8_RMT_UNSUPPORTED &&
-          produced>0 && produced<1200 && atari8_rmt_stream_tell(a)==produced);
+    CHECK(atari8_rmt_stream_seek(a,5000)==ATARI8_RMT_BAD_FORMAT && atari8_rmt_stream_tell(a)==0);
+    CHECK(atari8_rmt_stream_read(a,frames,5000,&produced)==ATARI8_RMT_BAD_FORMAT &&
+          produced>0 && produced<5000 && atari8_rmt_stream_tell(a)==produced);
     CHECK(atari8_rmt_stream_seek(a,0)==ATARI8_RMT_OK);
     atari8_rmt_stream_close(a);
     a=(Atari8RmtStream *)data;

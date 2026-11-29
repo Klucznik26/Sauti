@@ -48,16 +48,14 @@ static void playback(bool stereo)
     }
     CHECK(player.frames==2100 && nonzero[0]>100 &&
           (stereo ? nonzero[1]>100 : nonzero[1]==0));
-    data[6+0x2b]=0xff; data[6+0x2c]=0;
-    if (stereo) { data[6+0x2f]=0xff; data[6+0x30]=0; }
-    data[6+0x25]=0x07; data[6+0x26]=0;
+    data[6+0x29]=0x3f; data[6+0x2a]=0; /* illegal zero speed */
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
-    for (unsigned i=0;i<960;++i)
+    for (unsigned i=0;i<3800;++i)
         CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
     Atari8RmtResult r=ATARI8_RMT_OK;
-    for (unsigned i=0;i<40 && r==ATARI8_RMT_OK;++i)
+    for (unsigned i=0;i<200 && r==ATARI8_RMT_OK;++i)
         r=atari8_rmt_player_next(&player,frame);
-    CHECK(r==ATARI8_RMT_UNSUPPORTED && player.frames<1000);
+    CHECK(r==ATARI8_RMT_BAD_FORMAT && player.frames<4000);
 }
 
 static void volume_test(void)

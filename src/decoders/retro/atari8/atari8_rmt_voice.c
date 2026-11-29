@@ -192,9 +192,17 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         } else {
             bool joined=step.distortion==6u && (next.channel&1u)!=0u && !next.inhibit_linked;
             uint16_t period16=0;
-            if (joined && (step.command==5u || step.portamento))
-                return ATARI8_RMT_UNSUPPORTED;
             if (joined) {
+                if (step.command==5u) {
+                    uint8_t target;
+                    r=atari8_rmt_approx_bass_frequency(note,12u,&target);
+                    if (r!=ATARI8_RMT_OK) return r;
+                    next.porta_target=target;
+                    if (!step.parameter) next.porta_current=target;
+                    next.porta_speed=(uint8_t)(step.parameter>>4);
+                    next.porta_counter=next.porta_speed;
+                    next.porta_depth=(uint8_t)(step.parameter&15u);
+                }
                 r=atari8_rmt_approx_bass16_frequency(note,&period16);
                 if (r==ATARI8_RMT_OK) {
                     /* The linked-bass path bypasses frequency modulation;
@@ -238,7 +246,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         else if (current>target) current=current-target<=depth ? target : current-depth;
         next.porta_current=(uint8_t)current;
     }
-    if (step.portamento)
+    if (step.portamento && !result.linked)
         result.audf=(uint8_t)(next.porta_current+next.frequency_shift);
     *voice=next;
     *output=result;

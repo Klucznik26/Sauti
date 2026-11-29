@@ -2146,7 +2146,7 @@ An internal pull stream now owns its input, reads arbitrary frame counts,
 and performs sample-exact seek by replay. Failed seek is transactional;
 read errors return the valid PCM prefix. Tests compare chunked and whole
 reads and forward/backward seeks in mono and stereo, verify independent
-source ownership, and exercise a late unsupported feature. Seeking is
+source ownership, and exercise a late malformed track. Seeking is
 currently linear time; there is no duration, EOF or repeat policy, and the
 stream remains unregistered because RMT compatibility is incomplete.
 
@@ -2183,9 +2183,15 @@ for output. An external ASAP comparison covered 72 generated register rows
 in both directions, including six speed/depth settings, and matched every
 register in those cases. The two test notes were chosen where the independent
 pure-frequency approximation matches the reference; tuning remains
-approximate generally. Linked 16-bit bass interactions are unsupported;
-other interactions, invalid notes and full-song
+approximate generally. Other interactions, invalid notes and full-song
 compatibility still require independent validation.
+
+Linked 16-bit bass now ignores the portamento output flag for valid notes,
+while command 5 still updates the ordinary 8-bit portamento state. A
+12-frame synthetic linked/unlinked switch matched all reference registers
+except the linked low-frequency byte, whose tuning remains approximate;
+both AUDCTL and the high-frequency byte matched 12/12. The command-5
+target also uses approximate bass tuning and may differ from the reference.
 
 Subsequent synthetic tests establish that a note retrigger retains the
 portamento state: all nine registers matched ASAP across eight frames of
