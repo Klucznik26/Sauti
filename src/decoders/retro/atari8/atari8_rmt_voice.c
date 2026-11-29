@@ -167,13 +167,13 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             next.vibrato_phase=(uint8_t)((phase+1u)%period);
         }
     }
-    if (step.command==1u) {
+    if (step.command==1u && !(step.distortion==6u && (next.channel&1u))) {
         if (step.distortion==6u || step.distortion==14u)
             return ATARI8_RMT_UNSUPPORTED;
         next.frequency=step.parameter;
         result.audf=next.frequency;
         result.audc=(uint8_t)((step.distortion<<4)|effective_volume);
-    } else if (step.command==0u || step.command==2u || step.command==3u ||
+    } else if (step.command==0u || step.command==1u || step.command==2u || step.command==3u ||
                step.command==4u || step.command==7u) {
         uint8_t note=next.note;
         bool dac=step.command==7u && step.parameter==0x80u;
@@ -191,19 +191,13 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             result.audf=0;
             result.audc=0;
         } else {
-            bool joined=step.distortion==6u && (next.channel&1u)!=0u && !dac;
+            bool joined=step.distortion==6u && (next.channel&1u)!=0u;
             uint16_t period16=0;
-            if (joined && step.command!=0u && step.command!=3u)
-                return ATARI8_RMT_UNSUPPORTED;
             if (joined) {
                 r=atari8_rmt_approx_bass16_frequency(note,&period16);
                 if (r==ATARI8_RMT_OK) {
-                    int shift=next.frequency_shift<128u ? next.frequency_shift :
-                              (int)next.frequency_shift-256;
-                    int table=next.table_value<128u ? next.table_value :
-                              (int)next.table_value-256;
-                    period16=(uint16_t)(period16+shift+vibrato+
-                        ((next.envelope.instrument.table_control&0x80u) ? table : 0));
+                    /* The linked-bass path bypasses frequency modulation;
+                     * retain its state for a subsequent unlinked step. */
                     result.linked=true;
                     result.audf_low=(uint8_t)period16;
                     next.frequency=(uint8_t)(period16>>8);

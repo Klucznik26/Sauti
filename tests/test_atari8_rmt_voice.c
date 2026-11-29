@@ -127,6 +127,38 @@ static void test_linked_bass(void)
     }
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && !out.linked && out.audc==0xcf);
+    Atari8RmtVoiceOutput base;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    voice.channel=1;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&base)==ATARI8_RMT_OK && base.linked);
+    for (unsigned command=1;command<=4;++command) {
+        if (command==3) continue;
+        data[14]=(uint8_t)((command<<4)|6u); data[15]=2;
+        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+        voice.channel=1;
+        for (unsigned tick=0;tick<5;++tick) {
+            CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked &&
+                  out.audf==base.audf && out.audf_low==base.audf_low && out.audc==0xcf);
+        }
+    }
+    data[14]=0x76; data[15]=0x80;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    voice.channel=1;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked &&
+          out.audf==base.audf && out.audf_low==base.audf_low && out.audc==0xff);
+    data[14]=0x46; data[15]=2; data[17]=0x0a;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    voice.channel=1;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked &&
+          out.audf==base.audf && out.audf_low==base.audf_low);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && !out.linked && out.audf==62);
+    data[14]=data[17]=6; data[15]=0;
+    instrument.delay=1; instrument.frequency_shift=2; instrument.vibrato=3;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    voice.channel=1;
+    for (unsigned tick=0;tick<5;++tick)
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked &&
+              out.audf==base.audf && out.audf_low==base.audf_low);
 }
 
 int main(int argc, char **argv)

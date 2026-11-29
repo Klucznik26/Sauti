@@ -2133,6 +2133,10 @@ POKEY channel pair, including stereo and returning to unlinked operation.
 The independently calculated tuning is approximate, not the original RMT
 frequency table. Linked-channel command and effect coverage remains partial;
 unsupported combinations must not be interpreted as complete RMT support.
+Synthetic ASAP probes also show that commands 1 and 2 leave linked-bass
+pitch unchanged, command 4 retains its accumulated shift for a later
+unlinked step, and frequency shift and vibrato do not affect linked pitch.
+Command 7 can select a note or enable DAC while retaining the linked pair.
 Synthetic tests cover all 61 note divisors, pair arbitration and stereo.
 An external 4x stereo module ran for 130 seconds without stopping. In the
 first 300 video frames, comparison with an external ASAP reference matched
