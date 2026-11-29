@@ -4,6 +4,35 @@
 
 #define R_CHECKPOINT_COUNT 32u
 #define R_CHECKPOINT_SECONDS 10u
+#define MODE_CACHE_SLOTS 16u
+#define MODE_CACHE_MAX_FILE (1024u*1024u)
+
+typedef struct {
+    uint8_t *data;
+    size_t size;
+    int song;
+    uint32_t rate,max_ms;
+    bool restart;
+} ModeEntry;
+
+struct Atari8SapModeCache {
+    ModeEntry entries[MODE_CACHE_SLOTS];
+    unsigned next;
+};
+
+Atari8SapModeCache *atari8_sap_mode_cache_create(void)
+{
+    return calloc(1,sizeof(Atari8SapModeCache));
+}
+
+void atari8_sap_mode_cache_close(Atari8SapModeCache *cache)
+{
+    if (cache) {
+        for (unsigned i=0;i<MODE_CACHE_SLOTS;++i)
+            free(cache->entries[i].data);
+        free(cache);
+    }
+}
 
 struct Atari8SapStream {
     Atari8SapStreamInfo info;
@@ -98,6 +127,48 @@ Atari8SapbResult atari8_sap_stream_open_auto(Atari8SapStream **out,
     }
     Atari8SapbResult r=atari8_sap_stream_open(out,data,size,song,rate,true,mode);
     if (r==ATARI8_SAPB_OK) *frame_restart=mode;
+    return r;
+}
+
+Atari8SapbResult atari8_sap_stream_open_cached(Atari8SapStream **out,
+    Atari8SapModeCache *cache,const uint8_t *data,size_t size,int song,
+    uint32_t rate,uint32_t max_ms,bool *frame_restart,bool *cache_hit)
+{
+    if (cache_hit) *cache_hit=false;
+    if (!out) return ATARI8_SAPB_BAD_FORMAT;
+    *out=NULL;
+    if (!frame_restart) return ATARI8_SAPB_BAD_FORMAT;
+    *frame_restart=false;
+    if (!data || !size || size>64u*1024u*1024u)
+        return ATARI8_SAPB_BAD_FORMAT;
+    Atari8SaprInfo ri;
+    if (!cache || size>MODE_CACHE_MAX_FILE ||
+        atari8_sapr_parse(data,size,&ri)==ATARI8_SAPR_OK)
+        return atari8_sap_stream_open_auto(out,data,size,song,rate,max_ms,frame_restart);
+    for (unsigned i=0;i<MODE_CACHE_SLOTS;++i) {
+        const ModeEntry *e=&cache->entries[i];
+        if (e->data && e->size==size && e->song==song &&
+            e->rate==rate && e->max_ms==max_ms && !memcmp(e->data,data,size)) {
+            Atari8SapbResult r=atari8_sap_stream_open(out,data,size,song,rate,true,e->restart);
+            if (r==ATARI8_SAPB_OK) {
+                *frame_restart=e->restart;
+                if (cache_hit) *cache_hit=true;
+            }
+            return r;
+        }
+    }
+    Atari8SapbResult r=atari8_sap_stream_open_auto(out,data,size,song,rate,max_ms,frame_restart);
+    if (r!=ATARI8_SAPB_OK) return r;
+    /* Copy exact source bytes: no path, timestamp or hash collisions.
+     * Cache allocation failure never makes successful playback fail. */
+    uint8_t *copy=malloc(size);
+    if (copy) {
+        memcpy(copy,data,size);
+        ModeEntry *e=&cache->entries[cache->next];
+        free(e->data);
+        *e=(ModeEntry){copy,size,song,rate,max_ms,*frame_restart};
+        cache->next=(cache->next+1u)%MODE_CACHE_SLOTS;
+    }
     return r;
 }
 

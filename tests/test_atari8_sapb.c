@@ -306,6 +306,56 @@ static void test_auto_mode(void)
     CHECK(atari8_sapb_select_mode(data,n,0,8000,200,&mode)==ATARI8_SAPB_RUNTIME && !mode);
 }
 
+static void test_mode_cache(void)
+{
+    uint8_t data[512];
+    size_t n=fixture(data,false,false);
+    Atari8SapbInfo info;
+    CHECK(atari8_sapb_parse(data,n,&info)==ATARI8_SAPB_OK);
+    static const char tag[]="TIME 00:00.200\r\nTIME 00:00.200\r\n";
+    size_t pos=info.binary_offset,len=sizeof(tag)-1;
+    memmove(data+pos+len,data+pos,n-pos);
+    memcpy(data+pos,tag,len); n+=len;
+    Atari8SapModeCache *cache=atari8_sap_mode_cache_create();
+    CHECK(cache);
+    Atari8SapStream *s=NULL;
+    bool mode,hit;
+    int16_t ref[1600][2],pcm[1600][2]; size_t got;
+    CHECK(atari8_sap_stream_open_cached(&s,cache,data,n,0,8000,200,&mode,&hit)==ATARI8_SAPB_OK && !mode && !hit);
+    CHECK(atari8_sap_stream_read(s,ref,1600,&got)==ATARI8_SAPB_OK && got==1600);
+    atari8_sap_stream_close(s);
+    CHECK(atari8_sap_stream_open_cached(&s,cache,data,n,0,8000,200,&mode,&hit)==ATARI8_SAPB_OK && !mode && hit);
+    CHECK(atari8_sap_stream_read(s,pcm,1600,&got)==ATARI8_SAPB_OK && got==1600);
+    CHECK(!memcmp(ref,pcm,sizeof(ref)));
+    atari8_sap_stream_close(s);
+    CHECK(atari8_sap_stream_open_cached(&s,cache,data,n,0,8000,199,&mode,&hit)==ATARI8_SAPB_LIMIT && !hit && !s);
+    CHECK(atari8_sap_stream_open_cached(&s,cache,data,n,1,8000,200,&mode,&hit)==ATARI8_SAPB_OK && !hit);
+    atari8_sap_stream_close(s);
+    CHECK(atari8_sap_stream_open_cached(&s,cache,data,n,0,44100,200,&mode,&hit)==ATARI8_SAPB_OK && !hit);
+    atari8_sap_stream_close(s);
+    /* Same size, changed code: never trust old content identity. */
+    uint8_t saved=data[n-8];
+    data[n-8]=0x02;
+    for (unsigned j=0;j<2;++j)
+        CHECK(atari8_sap_stream_open_cached(&s,cache,data,n,0,8000,200,&mode,&hit)==ATARI8_SAPB_RUNTIME && !hit && !s);
+    data[n-8]=saved;
+    CHECK(atari8_sap_stream_open_cached(&s,cache,data,n,0,8000,200,&mode,&hit)==ATARI8_SAPB_OK && hit);
+    atari8_sap_stream_close(s);
+    /* A second source that needs restart is independently cached. */
+    const uint8_t loop[]={0xe6,0x80,0xa5,0x80,0xc9,2,0xf0,0xfe};
+    data[n-8-2]=8;
+    memcpy(data+n-8,loop,sizeof(loop)); data[n++]=0x60;
+    for (unsigned j=0;j<2;++j) {
+        CHECK(atari8_sap_stream_open_cached(&s,cache,data,n,0,8000,200,&mode,&hit)==ATARI8_SAPB_OK && mode && hit==(j!=0));
+        if (!j) atari8_sap_stream_close(s);
+    }
+    /* Stream ownership is independent of cache and caller input. */
+    atari8_sap_mode_cache_close(cache);
+    memset(data,0,n);
+    CHECK(atari8_sap_stream_read(s,pcm,1600,&got)==ATARI8_SAPB_OK && got==1600);
+    atari8_sap_stream_close(s);
+}
+
 static void test_auto_d(void)
 {
     uint8_t data[512];
@@ -1122,6 +1172,7 @@ int main(void)
 {
     test_preflight_clock();
     test_auto_mode();
+    test_mode_cache();
     test_auto_d();
     test_stream_limits();
     test_common_stream();

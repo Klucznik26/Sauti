@@ -1583,3 +1583,20 @@ Explicit playback and diagnostic NULL-sink users keep normal mixing.
 Tests compare full and count-only execution for B mono/stereo PAL/NTSC,
 both schedulers and four rates, including RAM, core state and clocks.
 Local regression, compatibility rerun and performance measurement pending.
+
+Local 1869417 strict SAP suite PASS; real selector recheck 16/16
+PASS. Single ASUS measurement Face of the Galaxy: 10.983 s before,
+8.250 s after (24.9% wall-time reduction; approximately 1.33x).
+
+### Caller-owned scheduler decision cache
+
+Optional common open_cached uses a process-local FIFO of 16 exact
+source copies, each at most 1 MiB (16 MiB payload ceiling). Key also
+includes requested song, sample rate and max_ms. No filename, weak
+hash or stale persistent decisions. Only successful auto-opens are
+cached. Hits skip preflight but still perform normal playback open.
+SAP-R, oversized inputs, NULL cache bypass caching. No shared global
+state; caller synchronizes use of a shared cache. Cache lifetime is
+independent of open streams. Added standard/restart hit, PCM equality,
+changed content, rate/song/limit, JAM and ownership regressions.
+Strict and sanitizer validation pending. No production registration.

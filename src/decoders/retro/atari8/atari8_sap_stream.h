@@ -8,6 +8,7 @@
  * Results use the executable SAP status enum for both backends.
  * Each output frame contains two int16_t values, right=0 for mono. */
 typedef struct Atari8SapStream Atari8SapStream;
+typedef struct Atari8SapModeCache Atari8SapModeCache;
 #define ATARI8_SAP_STREAM_MAX_READ_FRAMES 65536u
 #define ATARI8_SAP_STREAM_MAX_RESTARTS 16u
 #define ATARI8_SAP_STREAM_DEFAULT_SEEK_SECONDS 600u
@@ -29,6 +30,18 @@ Atari8SapbResult atari8_sap_stream_open(Atari8SapStream **out,
 Atari8SapbResult atari8_sap_stream_open_auto(Atari8SapStream **out,
     const uint8_t *data,size_t size,int song,uint32_t rate,
     uint32_t max_ms,bool *frame_restart);
+/* Optional caller-owned, process-local FIFO cache of up to 16 exact
+ * source images, each <=1 MiB. No global state or disk persistence.
+ * Key includes source bytes, requested song, rate and max_ms.
+ * Successful auto-open only. NULL cache, larger input or SAP-R
+ * bypasses cache. Allocation failure only disables acceleration.
+ * Sharing a cache across threads requires external synchronization.
+ * Open streams never borrow memory from the cache. */
+Atari8SapModeCache *atari8_sap_mode_cache_create(void);
+void atari8_sap_mode_cache_close(Atari8SapModeCache *cache);
+Atari8SapbResult atari8_sap_stream_open_cached(Atari8SapStream **out,
+    Atari8SapModeCache *cache,const uint8_t *data,size_t size,int song,
+    uint32_t rate,uint32_t max_ms,bool *frame_restart,bool *cache_hit);
 void atari8_sap_stream_close(Atari8SapStream *s);
 const Atari8SapStreamInfo *atari8_sap_stream_info(const Atari8SapStream *s);
 bool atari8_sap_stream_length(const Atari8SapStream *s, uint64_t *frames);
