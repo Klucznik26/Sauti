@@ -55,6 +55,11 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
     "$PYTHON" tests/probe_atari8_rmt_multispeed.py "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_stereo_multispeed.py "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_stereo_multispeed.py "$out/registers" "$RMT_ASAPSCAN" --retrigger
+    if [ "${RMT_ASAP_EFFECTS:-0}" = 1 ]; then
+        "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 1000 --frames 6 --seed 42
+        "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 500 --frames 6 --seed 1
+        "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 500 --frames 6 --seed 999
+    fi
     if [ -n "${RMT_REFERENCE_SAP:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_stereo_filters.py "$out/registers" "$RMT_ASAPSCAN" --reference-sap "$RMT_REFERENCE_SAP"
     fi

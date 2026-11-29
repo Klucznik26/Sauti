@@ -2517,6 +2517,16 @@ sampled register rows. This checks video-frame snapshots, not intra-frame
 timing, PCM, stereo or every effect combination. Reference executables
 and generated music remain outside the repository.
 
+For the optional mixed-effect matrix, additionally set
+`RMT_ASAP_EFFECTS=1`; `asapconv` must be next to `asapscan`. This runs
+2,000 reproducible mono instruments across three seeds and compares six
+video-frame register snapshots per instrument. It includes combinations of
+table modes, distortion, portamento, vibrato, shifts and envelope commands;
+it does not prove longer playback, stereo or PCM equivalence. Longer runs
+remain useful diagnostics: some out-of-range-note/portamento combinations
+still differ, and the standard driver may read beyond its note tables, so
+their resulting values cannot safely be modeled as one constant.
+
 The same optional reference suite now also tests 192 generated stereo
 fixtures across speeds 1x–4x: independent left/right volumes, volume-only
 events, slides and, in half the fixtures, note retriggers on both sides.
