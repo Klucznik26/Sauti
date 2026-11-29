@@ -1,0 +1,79 @@
+#include "../src/decoders/retro/atari8/atari8_rmt_voice.h"
+#include "../src/decoders/retro/atari8/atari8_core.h"
+#include "../src/decoders/retro/atari8/atari8_pcm.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
+
+static bool write_fixture(const char *path)
+{
+    uint8_t f[6+0x33]={0};
+    uint8_t *m=f+6;
+    FILE *file;
+    bool ok;
+    f[0]=f[1]=0xff; f[3]=0x40; f[4]=0x32; f[5]=0x40;
+    memcpy(m,"RMT4",4); m[4]=64; m[5]=4; m[6]=m[7]=1;
+    m[8]=0x10; m[9]=0x40; m[10]=0x12; m[11]=0x40;
+    m[12]=0x13; m[13]=0x40; m[14]=0x2b; m[15]=0x40;
+    m[0x10]=0x14; m[0x11]=0x40; m[0x12]=0x27; m[0x13]=0x40;
+    m[0x14]=12; m[0x15]=12; m[0x16]=16; m[0x17]=13;
+    m[0x21]=0xff; m[0x22]=0x1a; m[0x23]=60;
+    m[0x24]=0xff; m[0x25]=0x70; m[0x26]=0x80;
+    m[0x27]=0xc0; m[0x28]=3; m[0x29]=0x3e; m[0x2a]=63;
+    m[0x2b]=0; m[0x2c]=m[0x2d]=m[0x2e]=0xff;
+    m[0x2f]=0xfe; m[0x30]=0; m[0x31]=0x2b; m[0x32]=0x40;
+    file=fopen(path,"wb");
+    if (!file) return false;
+    ok=fwrite(f,1,sizeof(f),file)==sizeof(f);
+    if (fclose(file)) ok=false;
+    return ok;
+}
+
+int main(int argc, char **argv)
+{
+    uint8_t data[19]={0};
+    Atari8RmtInstrument instrument={0};
+    Atari8RmtVoice voice, saved;
+    Atari8RmtVoiceOutput output, before;
+    Atari8Core core;
+    Atari8Pcm pcm;
+    unsigned nonzero=0, frames=0;
+    data[13]=0xff; data[14]=0x1a; data[15]=60; /* direct, pure */
+    data[16]=0xff; data[17]=0x70; data[18]=0x80; /* DAC */
+    instrument.data=data; instrument.size=sizeof(data);
+    instrument.table_end=12; instrument.envelope_end=16; instrument.envelope_loop=13;
+    CHECK(atari8_rmt_voice_init(&voice,&instrument)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK &&
+          output.audf==0x3c && output.audc==0xaf);
+    CHECK(atari8_rmt_voice_init(&voice,&instrument)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_voice_tick(&voice,12,&output)==ATARI8_RMT_OK &&
+          output.audf==60 && output.audc==0xac);
+    atari8_core_reset(&core,false,false);
+    CHECK(atari8_core_write(&core,0xd200,output.audf));
+    CHECK(atari8_core_write(&core,0xd201,output.audc));
+    CHECK(atari8_pcm_init(&pcm,core.pokey[0].clock_hz,48000,1,false));
+    for (unsigned cycle=0;cycle<35468u;++cycle) {
+        uint8_t levels[2]; int16_t frame[2];
+        atari8_core_levels(&core,levels);
+        if (atari8_pcm_feed(&pcm,levels,frame)) {
+            ++frames;
+            nonzero+=frame[0]!=0;
+        }
+        atari8_core_step(&core,1);
+    }
+    CHECK(frames>900 && nonzero>100);
+    saved=voice; before=output;
+    CHECK(atari8_rmt_voice_tick(&voice,7,&output)==ATARI8_RMT_UNSUPPORTED &&
+          memcmp(&voice,&saved,sizeof(saved))==0 &&
+          memcmp(&output,&before,sizeof(before))==0);
+    data[17]=0x8a;
+    CHECK(atari8_rmt_voice_tick(&voice,12,&output)==ATARI8_RMT_UNSUPPORTED);
+    data[12]=1;
+    CHECK(atari8_rmt_voice_init(&voice,&instrument)==ATARI8_RMT_UNSUPPORTED);
+    CHECK(atari8_rmt_voice_tick(&voice,16,&output)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(argc<=2 && (argc==1 || write_fixture(argv[1])));
+    puts("PASS: experimental RMT direct-frequency voice");
+    return 0;
+}

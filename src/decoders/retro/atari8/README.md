@@ -1307,6 +1307,28 @@ driver addresses are diagnostic inputs and not part of the playback API.
         -o build/compare_atari8_rmt_envelope_ref
     build/compare_atari8_rmt_envelope_ref INPUT.rmt REFERENCE.sap 4 0x2bb 0x2bf 0x2c3 16
 
+An experimental independent voice now converts an envelope command 1
+(direct AUDF) into POKEY AUDF/AUDC values for supported distortions. The
+caller supplies the effective 4-bit volume; tables with pitch changes,
+AUDCTL, filtering, portamento, slides, modulation and other commands are
+explicitly unsupported. A synthetic tone drives the existing core and PCM
+integrator, producing nonzero samples. On an original synthetic RMT fixture,
+the first register pair matches external ASAP: `3C AF`. The following DAC
+command yields `F3 FF` in the reference, so it remains unsupported rather
+than assuming that register values are simply `3C 1F`. This experiment is
+not yet song playback, and no claim of waveform or volume fidelity follows.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_voice.c \
+        src/decoders/retro/atari8/atari8_pokey.c \
+        src/decoders/retro/atari8/atari8_core.c \
+        src/decoders/retro/atari8/atari8_pcm.c tests/test_atari8_rmt_voice.c \
+        -o build/test_atari8_rmt_voice
+    build/test_atari8_rmt_voice /tmp/sauti-rmt-voice-fixture.rmt
+    # Optional independent development reference, not distributed:
+    asapscan -d /tmp/sauti-rmt-voice-fixture.rmt
+
 
 ### Targeted CPU/POKEY trace diagnostic
 
