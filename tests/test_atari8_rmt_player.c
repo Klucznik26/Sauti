@@ -90,6 +90,11 @@ static void note_test(void)
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK &&
           player.core.pokey[0].audf[0]==60 && player.core.pokey[0].audc[0]==0xaf);
+    data[6+0x1c]=2; data[6+0x1e]=1;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<1000;++i)
+        CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    CHECK(player.core.pokey[0].audf[0]==61 && player.core.pokey[0].audc[0]==0xaf);
 }
 
 static void slide_test(void)

@@ -61,6 +61,29 @@ static void test_note_table(void)
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_BAD_FORMAT);
 }
 
+static void test_frequency_modulation(void)
+{
+    uint8_t data[19]={0};
+    Atari8RmtInstrument instrument={0};
+    Atari8RmtVoice voice;
+    Atari8RmtVoiceOutput out;
+    data[13]=data[16]=0xff; data[14]=data[17]=0x0a;
+    instrument.data=data; instrument.size=sizeof(data);
+    instrument.table_end=instrument.table_loop=12;
+    instrument.envelope_end=16; instrument.envelope_loop=13;
+    instrument.delay=2; instrument.frequency_shift=1;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    const uint8_t expected[]={60,61,62,63,64};
+    for (unsigned i=0;i<sizeof(expected);++i)
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==expected[i]);
+    instrument.vibrato=1;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_UNSUPPORTED);
+    instrument.delay=0;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<5;++i)
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==60);
+}
+
 int main(int argc, char **argv)
 {
     uint8_t data[19]={0};
@@ -71,6 +94,7 @@ int main(int argc, char **argv)
     Atari8Pcm pcm;
     unsigned nonzero=0, frames=0;
     test_note_table();
+    test_frequency_modulation();
     uint8_t frequency;
     CHECK(atari8_rmt_equal_pure_frequency(0,&frequency)==ATARI8_RMT_OK && frequency==243);
     CHECK(atari8_rmt_equal_pure_frequency(24,&frequency)==ATARI8_RMT_OK && frequency==60);

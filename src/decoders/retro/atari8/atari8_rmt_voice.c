@@ -30,14 +30,17 @@ Atari8RmtResult atari8_rmt_voice_init_note(Atari8RmtVoice *voice,
     memset(&next,0,sizeof(next));
     r=atari8_rmt_envelope_init(&next.envelope,instrument);
     if (r!=ATARI8_RMT_OK) return r;
-    /* Modulation and global AUDCTL paths are not yet modeled. */
-    if (instrument->audctl || instrument->delay)
+    /* Vibrato and global AUDCTL paths are not yet modeled. Delay zero
+     * explicitly disables both modulation effects. */
+    if (instrument->audctl || (instrument->delay && instrument->vibrato))
         return ATARI8_RMT_UNSUPPORTED;
     if (instrument->table_end<12u || instrument->table_loop<12u ||
         instrument->table_loop>instrument->table_end)
         return ATARI8_RMT_BAD_FORMAT;
     next.table_offset=12u;
     next.note=note;
+    next.effect_delay=instrument->delay;
+    next.effects_enabled=instrument->delay!=0u;
     *voice=next;
     return ATARI8_RMT_OK;
 }
@@ -77,6 +80,12 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         next.table_ticks=(uint8_t)((instrument->table_control&0x3fu)+1u);
     }
     --next.table_ticks;
+    if (next.effects_enabled) {
+        if (next.effect_delay) --next.effect_delay;
+        if (!next.effect_delay)
+            next.frequency_shift=(uint8_t)(next.frequency_shift+
+                                           next.envelope.instrument.frequency_shift);
+    }
     if (step.command==1u) {
         if (step.distortion==6u || step.distortion==14u)
             return ATARI8_RMT_UNSUPPORTED;
