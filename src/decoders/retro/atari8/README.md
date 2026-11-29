@@ -2489,6 +2489,22 @@ interface accepts ASCII/valid UTF-8 and reports unsupported for other byte
 sequences rather than guessing a code page. Missing names are out of range;
 a truncated instrument name is corrupt data. Parser tests cover sparse
 instrument tables and names missing at the end of the optional segment.
+
+The bounded libFuzzer target `tests/fuzz_atari8_rmt.c` exercises parsing,
+instrument names and envelopes, track and song cursors, cycle analysis and
+the first eight player samples after a successful open. A local ASan/UBSan
+run completed 100,000 mutations with generated seeds and three locally
+available RMT modules, without sanitizer findings. An earlier parser/voice
+only run completed 1,000,000 mutations. This is bounded robustness testing,
+not proof of full playback or complete format compatibility; external music
+and generated corpus files are not included in the repository.
+
+    clang -std=c11 -O1 -g -fsanitize=fuzzer,address,undefined \
+        -fno-sanitize-recover=undefined tests/fuzz_atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_{rmt,rmt_voice,rmt_cycle,rmt_player,core,pokey,pcm}.c \
+        -o build/fuzz_atari8_rmt
+    ASAN_OPTIONS=detect_leaks=0 build/fuzz_atari8_rmt -runs=100000 /path/to/local/seed-corpus
+
 Callers may explicitly set `rmt.text_encoding=latin1` to convert ISO-8859-1
 title and instrument-name bytes to UTF-8, or `utf8` to select the default
 validation behavior. This is a caller-selected interpretation, not automatic

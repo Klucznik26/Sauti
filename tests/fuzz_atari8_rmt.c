@@ -1,0 +1,49 @@
+/* Bounded libFuzzer target for the native RMT parser and voice scheduler. */
+#include "../src/decoders/retro/atari8/atari8_rmt_player.h"
+#include "../src/decoders/retro/atari8/atari8_rmt_cycle.h"
+#include <stddef.h>
+#include <stdint.h>
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+{
+    Atari8RmtInfo info;
+    Atari8RmtSong song;
+    if (size>131072u || atari8_rmt_parse(data,size,&info)!=ATARI8_RMT_OK) return 0;
+    for (size_t i=0;i<info.instrument_count;++i) {
+        Atari8RmtInstrument instrument;
+        Atari8RmtText name;
+        (void)atari8_rmt_instrument_name(&info,i,&name);
+        if (atari8_rmt_instrument(&info,i,&instrument)==ATARI8_RMT_OK && instrument.data) {
+            Atari8RmtVoice voice;
+            if (atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK) {
+                Atari8RmtVoiceOutput output;
+                for (unsigned n=0;n<16;++n)
+                    if (atari8_rmt_voice_tick(&voice,15,&output)!=ATARI8_RMT_OK) break;
+            }
+        }
+    }
+    for (size_t i=0;i<info.track_count;++i) {
+        Atari8RmtTrack track;
+        if (atari8_rmt_track(&info,i,&track)==ATARI8_RMT_OK && track.data) {
+            Atari8RmtTrackCursor cursor;
+            Atari8RmtRow row;
+            atari8_rmt_track_cursor_init(&cursor,&track);
+            for (unsigned n=0;n<32;++n)
+                if (atari8_rmt_track_next_row(&cursor,&row)!=ATARI8_RMT_OK || row.ended) break;
+        }
+    }
+    if (atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK) {
+        Atari8RmtSongRow row;
+        for (unsigned n=0;n<32;++n)
+            if (atari8_rmt_song_next_row(&song,&row)!=ATARI8_RMT_OK) break;
+    }
+    Atari8RmtCycle cycle;
+    (void)atari8_rmt_analyze_cycle(&info,0,128,&cycle);
+    Atari8RmtPlayer player;
+    if (atari8_rmt_player_open(&player,data,size,0,48000,false)==ATARI8_RMT_OK) {
+        int16_t frame[2];
+        for (unsigned n=0;n<8;++n)
+            if (atari8_rmt_player_next(&player,frame)!=ATARI8_RMT_OK) break;
+    }
+    return 0;
+}
