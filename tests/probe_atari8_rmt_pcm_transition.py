@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Compare RMT tone-excursion phase against an unchanged synthetic control."""
+import argparse
+import struct
+import subprocess
+import tempfile
+import wave
+from pathlib import Path
+
+from compare_atari8_rmt_pcm import RATE, relative_tone_phase
+from probe_atari8_rmt_driver_tuning import read_reference
+
+
+def fixture(first, middle, hold, start):
+    # Hold the initial direct frequency for the requested frames, briefly change
+    # it, then loop the initial frequency indefinitely. Each three-byte
+    # envelope step is generated, not taken from a music file.
+    steps=[first]*start+[middle]*hold+[first]
+    instrument=bytearray(13)
+    instrument[0]=instrument[1]=12
+    instrument[2]=instrument[3]=13+3*(len(steps)-1)
+    for value in steps:
+        instrument.extend((0xff,0x1a,value))
+    track_offset=0x14+len(instrument)
+    sequence_offset=track_offset+4
+    length=sequence_offset+8
+    module=bytearray(length)
+    module[:8]=b"RMT4"+bytes((64,4,1,1))
+    for offset,address in ((8,0x4010),(10,0x4012),(12,0x4013),(14,0x4000+sequence_offset)):
+        module[offset:offset+2]=struct.pack("<H",address)
+    module[0x10:0x12]=struct.pack("<H",0x4014)
+    module[0x12]=(0x4000+track_offset)&255
+    module[0x13]=(0x4000+track_offset)>>8
+    module[0x14:track_offset]=instrument
+    module[track_offset:sequence_offset]=bytes((0xc0,3,0x3e,63))
+    module[sequence_offset:]=bytes((0,255,255,255,0xfe,0,sequence_offset&255,0x40))
+    return b"\xff\xff"+struct.pack("<HH",0x4000,0x4000+length-1)+module
+
+
+def render(module, renderer, asapconv, directory, label):
+    source=directory/(label+".rmt")
+    raw=directory/(label+".raw")
+    wav=directory/(label+".wav")
+    source.write_bytes(module)
+    subprocess.run([str(renderer),str(source),str(raw),"2"],check=True,capture_output=True)
+    subprocess.run([str(asapconv),"-o",str(wav),"-t","00:02","-R",str(RATE),str(source)],
+                   check=True,capture_output=True)
+    actual=raw.read_bytes()
+    with wave.open(str(wav),"rb") as ref:
+        if (ref.getnchannels(),ref.getsampwidth(),ref.getframerate(),ref.getnframes())!=(1,2,RATE,2*RATE):
+            raise ValueError("unexpected reference WAV shape")
+        reference=ref.readframes(2*RATE)
+    if len(actual)!=4*RATE or len(reference)!=4*RATE:
+        raise ValueError("unexpected PCM length")
+    return (struct.unpack(f"<{2*RATE}h",actual),struct.unpack(f"<{2*RATE}h",reference))
+
+
+def wrap(angle):
+    return (angle+180)%360-180
+
+
+def check_registers(module,directory,dump,asapscan,start,hold,first,middle):
+    path=directory/"trace.rmt"
+    path.write_bytes(module)
+    frames=start+hold+2
+    reference=read_reference(asapscan,path,frames)
+    output=subprocess.run([str(dump),str(path),str(frames)],check=True,capture_output=True,text=True)
+    actual=[[int(x,16) for x in line.split()[1:]] for line in output.stdout.splitlines()]
+    if actual!=reference:
+        raise ValueError("register trace differs from reference")
+    expected=[first]*start+[middle]*hold+[first]*2
+    if [row[0] for row in reference]!=expected:
+        raise ValueError("fixture did not produce intended frequency transition")
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("renderer",type=Path)
+    p.add_argument("asapconv",type=Path)
+    p.add_argument("--start",type=int,default=25,help="initial video frames, 1..47")
+    p.add_argument("--dump",type=Path,help="Sauti register dump executable")
+    p.add_argument("--asapscan",type=Path,help="ASAP register dump executable")
+    a=p.parse_args()
+    if not 1<=a.start<=47:
+        p.error("start must be 1..47")
+    if (a.dump is None)!=(a.asapscan is None):
+        p.error("--dump and --asapscan must be supplied together")
+    with tempfile.TemporaryDirectory(prefix="sauti-rmt-pcm-transition-") as tmp:
+        directory=Path(tmp)
+        for first in (6,12,31,60):
+            for middle in (25,100):
+                for hold in (1,2,4):
+                    module=fixture(first,middle,hold,a.start)
+                    if a.dump:
+                        check_registers(module,directory,a.dump.resolve(),a.asapscan.resolve(),a.start,hold,first,middle)
+                    baseline=render(fixture(first,first,hold,a.start),a.renderer.resolve(),a.asapconv.resolve(),directory,"base")
+                    changed=render(module,a.renderer.resolve(),a.asapconv.resolve(),directory,"changed")
+                    frequency=1773447/(56*(first+1))
+                    deltas=[]
+                    for original,excursion in zip(baseline,changed):
+                        before=relative_tone_phase(original,excursion,int(0.002*RATE),frequency,count=480)
+                        after=relative_tone_phase(original,excursion,int(1.50*RATE),frequency)
+                        deltas.append(wrap(after-before))
+                    print(f"start={a.start}, AUDF {first}->{middle}->{first}, hold={hold}: Sauti={deltas[0]:+.2f}°, "
+                          f"ASAP={deltas[1]:+.2f}°, difference={wrap(deltas[0]-deltas[1]):+.2f}°",flush=True)
+
+
+if __name__=="__main__":
+    main()

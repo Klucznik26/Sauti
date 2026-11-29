@@ -1347,6 +1347,20 @@ This rules out a universal fixed polarity/latency correction and motivates
 isolating phase transitions after register changes. These are emulator
 comparisons, not measurements of physical hardware.
 
+`tests/probe_atari8_rmt_pcm_transition.py` now generates independent mono
+RMT fixtures that briefly change AUDF and then return to the initial tone;
+the phase change is measured relative to an unchanged control separately
+for each renderer. Optional `--dump` and `--asapscan` also verify that the
+entire sampled register sequence and intended transition agree. For four
+initial dividers, two excursion dividers, three hold lengths and four
+starting positions (96 cases), measured phase-change differences were at
+most 0.24° in this local ASAP comparison. All 24 traces at start position
+25 were additionally checked register by register. This does not establish
+absolute phase or cover note retriggers, multiple channels, distortions,
+linked timers or within-frame register-write timing. The diagnostic's
+generated fixture layout has independent synthetic tests; no player change
+was made based on these cases.
+
 #### Command 7 driver variation (diagnostic)
 
 `tests/probe_atari8_rmt_command7.py` compares locally supplied SAP drivers
