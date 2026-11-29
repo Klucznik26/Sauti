@@ -85,15 +85,62 @@ def joined_timers(a):
                       f"STEADY={'MATCH' if steady else 'DIFF'}", flush=True)
 
 
+def absolute_phase(a):
+    print("=== SKCTL release: first slow IRQ ===", flush=True)
+    for ctl, div in [(0, 28), (1, 114)]:
+        for freq in [0, 1, 3]:
+            setup(a, ctl, 0, freq)
+            write(a, 15, 0)
+            write(a, 9, 0)
+            step(a, 400)
+            ack(a, 1)
+            write(a, 15, 3)
+            first = wait_irq(a, 1, (freq + 2) * div + 16)
+            print(f"DIV={div:3} AUDF={freq} FIRST={first}", flush=True)
+
+
+def pair_lag(a):
+    print("=== Joined 1+2: low/high IRQ lag ===", flush=True)
+    for div in [1, 28, 114]:
+        ctl = 0x10 | (0x40 if div == 1 else int(div == 114))
+        for freq in [0, 1, 3, 64]:
+            setup(a, ctl, 0, freq, joined=True)
+            period = freq + 7 if div == 1 else (freq + 1) * div
+            step(a, 3 * period + 16)
+            ack(a, 3)
+            low, high = [], []
+            for cycle in range(1, 5 * period + 16):
+                step(a, 1)
+                bits = ~a.peek(0xD20E, 1)[0] & 3
+                if bits & 1:
+                    low.append(cycle)
+                if bits & 2:
+                    high.append(cycle)
+                if bits:
+                    # Acknowledge only the sources that fired.
+                    write(a, 14, 3 & ~bits)
+                    write(a, 14, 3)
+            lags = [t - max(x for x in low if x <= t)
+                    for t in high if any(x <= t for x in low)]
+            print(f"DIV={div:3} N={freq:3} LOW={low[:5]} "
+                  f"HIGH={high[:5]} LAG={lags[:5]}", flush=True)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("token_file")
+    p.add_argument("--phase", action="store_true",
+                   help="probe SKCTL release and joined low/high IRQ lag")
     args = p.parse_args()
     with AltirraBridge.from_token_file(args.token_file) as a:
         a.pause()
         a.boot_bare()
-        slow_boundary(a)
-        joined_timers(a)
+        if args.phase:
+            absolute_phase(a)
+            pair_lag(a)
+        else:
+            slow_boundary(a)
+            joined_timers(a)
 
 
 if __name__ == "__main__":

@@ -1644,3 +1644,15 @@ relative to observed IRQ, but does not establish the precise edge
 ordering or propagation delay. Added external probe to narrow the
 boundary and measure joined high-timer intervals for both pairs.
 Run with external SDK; no production changes. Probe execution pending.
+
+Local 3c677f3 external PAL probe: 16/16 joined high-timer steady
+periods match, both pairs, fast N=0/1/64/255/256/320 and slow N=3.
+N=0 fast has a transient first sequence 3/8/7/7; no claim that
+initial pipeline is exact. Slow STIMER sweep: last delay giving
+4*divider-delay is divider-8 (20/106); at divider-7 first IRQ jumps
+by one full divider. This is consistent with separate slow-clock
+pulse and IRQ timing rather than an immediate IRQ. Reference manual
+chapter 5 describes slow clock initialization and low/high timer
+underflow offset. Existing experimental STIMER model has not been
+shown to reproduce these boundaries. Add external --phase probe
+for SKCTL release and paired IRQ lag. No production changes.
