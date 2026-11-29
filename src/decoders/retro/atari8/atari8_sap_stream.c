@@ -75,6 +75,27 @@ Atari8SapbResult atari8_sap_stream_open(Atari8SapStream **out,
     return ATARI8_SAPB_OK;
 }
 
+Atari8SapbResult atari8_sap_stream_open_auto(Atari8SapStream **out,
+    const uint8_t *data,size_t size,int song,uint32_t rate,
+    uint32_t max_ms,bool *frame_restart)
+{
+    if (!out) return ATARI8_SAPB_BAD_FORMAT;
+    *out=NULL;
+    if (!frame_restart) return ATARI8_SAPB_BAD_FORMAT;
+    *frame_restart=false;
+    if (!data || !size || size>64u*1024u*1024u)
+        return ATARI8_SAPB_BAD_FORMAT;
+    Atari8SaprInfo ri;
+    bool mode=false;
+    if (atari8_sapr_parse(data,size,&ri)!=ATARI8_SAPR_OK) {
+        Atari8SapbResult r=atari8_sapb_select_mode(data,size,song,rate,max_ms,&mode);
+        if (r!=ATARI8_SAPB_OK) return r;
+    }
+    Atari8SapbResult r=atari8_sap_stream_open(out,data,size,song,rate,true,mode);
+    if (r==ATARI8_SAPB_OK) *frame_restart=mode;
+    return r;
+}
+
 void atari8_sap_stream_close(Atari8SapStream *s)
 {
     if (s) {

@@ -1,5 +1,6 @@
 #include "atari8_sapb.h"
 #include <string.h>
+#include <stdlib.h>
 
 static bool eq(const uint8_t *p, size_t n, const char *s)
 {
@@ -492,5 +493,48 @@ Atari8SapbResult atari8_sapb_interval(Atari8Sapb *s)
     Atari8SapbResult r = run_interval(s);
     if (r == ATARI8_SAPB_OK && m->limit_output && m->frames >= m->output_limit)
         return s->status = ATARI8_SAPB_EOF;
+    return r;
+}
+
+
+/* Offline selection: never change the scheduler of an active stream.
+ * A full finite execution pass catches failures late in the song. */
+Atari8SapbResult atari8_sapb_select_mode(const uint8_t *data,size_t size,
+    int song,uint32_t rate,uint32_t max_ms,bool *frame_restart)
+{
+    if (!frame_restart) return ATARI8_SAPB_BAD_FORMAT;
+    *frame_restart=false;
+    Atari8SapbInfo info;
+    Atari8SapbResult r=atari8_sapb_parse(data,size,&info);
+    if (r!=ATARI8_SAPB_OK) return r;
+    if (song < -1 || (song>=0 && (unsigned)song>=info.songs))
+        return ATARI8_SAPB_BAD_FORMAT;
+    if (rate<8000u || rate>192000u) return ATARI8_SAPB_UNSUPPORTED;
+    unsigned selected=song<0?info.default_song:(unsigned)song;
+    const Atari8SapTime *t=&info.time[selected];
+    if (t->status!=ATARI8_SAP_TIME_VALID || t->duration_ms>max_ms)
+        return ATARI8_SAPB_LIMIT;
+    Atari8Sapb *s=malloc(sizeof(*s));
+    if (!s) return ATARI8_SAPB_RUNTIME;
+    bool eligible=info.type=='B' || (info.type=='D' && info.has_player);
+    for (unsigned mode=0;mode<2;++mode) {
+        r=atari8_sapb_open_mode(s,data,size,song,rate,NULL,NULL,mode!=0);
+        if (r!=ATARI8_SAPB_OK) break; /* INIT failures never trigger retry */
+        if (!atari8_sapb_enable_declared_eof(s)) {
+            r=ATARI8_SAPB_RUNTIME;
+            break;
+        }
+        do {
+            r=atari8_sapb_interval(s);
+        } while (r==ATARI8_SAPB_OK);
+        if (r==ATARI8_SAPB_EOF) {
+            *frame_restart=mode!=0;
+            r=ATARI8_SAPB_OK;
+            break;
+        }
+        if (mode || !eligible || r!=ATARI8_SAPB_RUNTIME ||
+            s->machine.status!=ATARI8_MACHINE_BUDGET) break;
+    }
+    free(s);
     return r;
 }

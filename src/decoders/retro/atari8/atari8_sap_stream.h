@@ -22,6 +22,13 @@ typedef struct {
 Atari8SapbResult atari8_sap_stream_open(Atari8SapStream **out,
     const uint8_t *data, size_t size, int song, uint32_t rate,
     bool declared_eof, bool frame_restart);
+/* Optional offline auto selection for finite executable SAP. See
+ * atari8_sapb_select_mode. Always uses declared EOF; SAP-R bypasses
+ * scheduler preflight because it has no executable player.
+ * frame_restart reports the selected fixed mode. */
+Atari8SapbResult atari8_sap_stream_open_auto(Atari8SapStream **out,
+    const uint8_t *data,size_t size,int song,uint32_t rate,
+    uint32_t max_ms,bool *frame_restart);
 void atari8_sap_stream_close(Atari8SapStream *s);
 const Atari8SapStreamInfo *atari8_sap_stream_info(const Atari8SapStream *s);
 bool atari8_sap_stream_length(const Atari8SapStream *s, uint64_t *frames);

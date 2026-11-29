@@ -63,4 +63,13 @@ Atari8SapbResult atari8_sapb_interval(Atari8Sapb *s);
 bool atari8_sapb_enable_declared_eof(Atari8Sapb *s);
 /* Delivered timeline length, also usable with a NULL sink. */
 uint64_t atari8_sapb_output_frames(const Atari8Sapb *s);
+/* Optional offline full-duration scheduler selection. Requires valid
+ * TIME and a caller-supplied per-pass duration ceiling in milliseconds.
+ * Try standard first; retry B/D with PLAYER only on playback budget
+ * exhaustion, not INIT, JAM, or I/O faults. No PCM is published.
+ * On success mode is fixed for subsequent playback. May cost up to two
+ * full execution passes plus INIT/watchdog/interval overhead.
+ * Unknown/over-budget duration returns LIMIT, not a partial success. */
+Atari8SapbResult atari8_sapb_select_mode(const uint8_t *data,size_t size,
+    int song,uint32_t rate,uint32_t max_ms,bool *frame_restart);
 #endif

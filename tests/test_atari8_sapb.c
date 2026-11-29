@@ -238,6 +238,42 @@ static void test_frame_restart(void)
     CHECK(atari8_sapb_interval(&s)==ATARI8_SAPB_RUNTIME);
     CHECK(s.machine.status==ATARI8_MACHINE_CPU_STOP);
 }
+static void test_auto_mode(void)
+{
+    uint8_t data[512];
+    size_t n=fixture(data,false,false);
+    Atari8SapbInfo info;
+    bool mode=true;
+    CHECK(atari8_sapb_select_mode(data,n,0,8000,1000,&mode)==ATARI8_SAPB_LIMIT && !mode);
+    CHECK(atari8_sapb_parse(data,n,&info)==ATARI8_SAPB_OK);
+    static const char tag[]="TIME 00:00.200\r\n";
+    size_t pos=info.binary_offset,len=sizeof(tag)-1;
+    memmove(data+pos+len,data+pos,n-pos);
+    memcpy(data+pos,tag,len); n+=len;
+    CHECK(atari8_sapb_select_mode(data,n,0,8000,199,&mode)==ATARI8_SAPB_LIMIT && !mode);
+    CHECK(atari8_sapb_select_mode(data,n,0,8000,200,&mode)==ATARI8_SAPB_OK && !mode);
+    /* A later PLAYER call hangs when the incremented counter is 2.
+     * Earlier calls return normally. */
+    const uint8_t loop[]={0xe6,0x80,0xa5,0x80,0xc9,2,0xf0,0xfe};
+    /* Add RTS on the non-taken path, extending the final segment. */
+    data[n-8-2]=8;
+    memcpy(data+n-8,loop,sizeof(loop)); data[n++]=0x60;
+    CHECK(atari8_sapb_select_mode(data,n,0,8000,200,&mode)==ATARI8_SAPB_OK && mode);
+    Atari8SapStream *s=NULL,*explicit_mode=NULL;
+    CHECK(atari8_sap_stream_open_auto(&s,data,n,0,8000,200,&mode)==ATARI8_SAPB_OK && mode);
+    CHECK(atari8_sap_stream_open(&explicit_mode,data,n,0,8000,true,true)==ATARI8_SAPB_OK);
+    int16_t a[1600][2],b[1600][2]; size_t ga,gb;
+    CHECK(atari8_sap_stream_read(s,a,1600,&ga)==ATARI8_SAPB_OK && ga==1600);
+    CHECK(atari8_sap_stream_read(explicit_mode,b,1600,&gb)==ATARI8_SAPB_OK && gb==1600);
+    CHECK(!memcmp(a,b,sizeof(a)));
+    CHECK(atari8_sap_stream_reset(s)==ATARI8_SAPB_OK);
+    CHECK(atari8_sap_stream_read(s,a,1600,&ga)==ATARI8_SAPB_OK && ga==1600);
+    CHECK(!memcmp(a,b,sizeof(a)));
+    atari8_sap_stream_close(s); atari8_sap_stream_close(explicit_mode);
+    data[n-9]=0x02;
+    CHECK(atari8_sapb_select_mode(data,n,0,8000,200,&mode)==ATARI8_SAPB_RUNTIME && !mode);
+}
+
 static void test_sapc(void)
 {
     uint8_t data[512];
@@ -955,6 +991,7 @@ static void test_stream_limits(void)
 
 int main(void)
 {
+    test_auto_mode();
     test_stream_limits();
     test_common_stream();
     test_stream();

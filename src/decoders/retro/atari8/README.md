@@ -1494,3 +1494,21 @@ Added sample-exact backward/forward/reset tests for PAL mono standard
 and NTSC stereo restart, asserting actual discarded-frame counts.
 No change to SAP-R, scheduler policies or seek budget. Build,
 regression and sanitizer validation pending.
+
+
+### Optional offline automatic scheduler selection
+
+Local b473ecd: all seven strict C99 ASan/UBSan/leak-check test suites
+PASS, including the new checkpoint regressions. Add an opt-in
+`atari8_sapb_select_mode` and common `atari8_sap_stream_open_auto`.
+Execute the entire declared duration without publishing PCM; retry
+from INIT in restart mode only after standard playback B/D PLAYER
+budget exhaustion. Never retry INIT, JAM or I/O faults. Mode remains
+fixed for read/seek/reset/repeat. Absent/invalid TIME or a duration
+above the supplied per-pass ceiling returns LIMIT. SAP-R does not
+need scheduler selection. This intentionally trades startup cost
+for deterministic PCM and compatibility; callers can use explicit
+mode or cache a separately validated decision. No default change.
+This validates execution, not music fidelity. Added synthetic late
+failure, mode stability, missing TIME, duration ceiling and JAM tests.
+Local build and real corpus validation pending.
