@@ -873,6 +873,61 @@ static void test_seek_checkpoints(void)
     free(ref);
 }
 
+static void test_r_seek_checkpoints(void)
+{
+    enum { RATE=8000, TOTAL=21*RATE, REG_FRAMES=1400 };
+    uint8_t *data=malloc(256u+18u*REG_FRAMES);
+    int16_t (*ref)[2]=malloc(TOTAL*sizeof(*ref));
+    CHECK(data && ref);
+    for (unsigned stereo=0;stereo<2;++stereo) {
+        const char *h=stereo?"SAP\r\nTYPE R\r\nSTEREO\r\nNTSC\r\n\r\n":
+                             "SAP\r\nTYPE R\r\n\r\n";
+        size_t n=strlen(h);
+        memcpy(data,h,n);
+        for (unsigned i=0;i<REG_FRAMES;++i) {
+            size_t stride=stereo?18u:9u;
+            memset(data+n,0,stride);
+            data[n]=(uint8_t)(i%97u+3u);
+            data[n+1]=(uint8_t)(0xa0u+(i%15u)+1u);
+            if (stereo) {
+                data[n+9]=(uint8_t)(i%83u+7u);
+                data[n+10]=0xa9;
+            }
+            n+=stride;
+        }
+        Atari8SapStream *s=NULL;
+        CHECK(atari8_sap_stream_open(&s,data,n,0,RATE,true,false)==ATARI8_SAPB_OK);
+        size_t pos=0,got;
+        while (pos<TOTAL) {
+            size_t count=TOTAL-pos;
+            if (count>8192u) count=8192u;
+            CHECK(atari8_sap_stream_read(s,ref+pos,count,&got)==ATARI8_SAPB_OK && got==count);
+            pos+=got;
+        }
+        const uint64_t targets[]={10u*RATE+333u,20u*RATE+19u,0,10u*RATE+11u};
+        const uint64_t replay[]={333,19,0,11};
+        int16_t pcm[257][2];
+        for (unsigned i=0;i<sizeof(targets)/sizeof(targets[0]);++i) {
+            CHECK(atari8_sap_stream_seek(s,targets[i])==ATARI8_SAPB_OK);
+            CHECK(atari8_sap_stream_tell(s)==targets[i]);
+            CHECK(atari8_sap_stream_last_seek_replayed(s)==replay[i]);
+            CHECK(atari8_sap_stream_read(s,pcm,257,&got)==ATARI8_SAPB_OK && got==257);
+            CHECK(!memcmp(pcm,ref+targets[i],sizeof(pcm)));
+        }
+        uint64_t length;
+        CHECK(atari8_sap_stream_length(s,&length) && length>TOTAL);
+        CHECK(atari8_sap_stream_seek(s,length)==ATARI8_SAPB_OK);
+        CHECK(atari8_sap_stream_read(s,pcm,1,&got)==ATARI8_SAPB_EOF && !got);
+        CHECK(atari8_sap_stream_seek(s,length+1)==ATARI8_SAPB_BAD_FORMAT);
+        CHECK(atari8_sap_stream_tell(s)==length);
+        CHECK(atari8_sap_stream_reset(s)==ATARI8_SAPB_OK);
+        CHECK(atari8_sap_stream_read(s,pcm,257,&got)==ATARI8_SAPB_OK && got==257);
+        CHECK(!memcmp(pcm,ref,sizeof(pcm)));
+        atari8_sap_stream_close(s);
+    }
+    free(ref); free(data);
+}
+
 static void check_common_stream(uint8_t *data,size_t size,char type,bool stereo)
 {
     Atari8SapStream *s=NULL;
@@ -1039,6 +1094,7 @@ int main(void)
     test_common_stream();
     test_stream();
     test_seek_checkpoints();
+    test_r_seek_checkpoints();
     test_declared_eof();
     test_text_metadata();
     test_time_metadata();

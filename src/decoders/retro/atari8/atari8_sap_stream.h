@@ -39,6 +39,9 @@ uint64_t atari8_sap_stream_tell(const Atari8SapStream *s);
  * exceeding the budget is LIMIT, with the old state unchanged. */
 void atari8_sap_stream_set_seek_limit(Atari8SapStream *s,uint64_t max_frames);
 Atari8SapbResult atari8_sap_stream_seek(Atari8SapStream *s,uint64_t position);
+/* Diagnostic: PCM frames discarded by the last successful seek.
+ * All SAP types may use up to 32 cached ten-second states. */
+uint64_t atari8_sap_stream_last_seek_replayed(const Atari8SapStream *s);
 Atari8SapbResult atari8_sap_stream_reset(Atari8SapStream *s);
 /* Repeat means restart the entire selected song, not a native loop
  * point. Enabled only for finite, nonempty streams. TIME LOOP alone

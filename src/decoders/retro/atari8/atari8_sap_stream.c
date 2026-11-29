@@ -2,6 +2,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define R_CHECKPOINT_COUNT 32u
+#define R_CHECKPOINT_SECONDS 10u
+
 struct Atari8SapStream {
     Atari8SapStreamInfo info;
     Atari8SapbStream *exec;
@@ -9,6 +12,8 @@ struct Atari8SapStream {
     uint8_t *source; /* R only; executable backend owns its input */
     bool repeat;
     uint64_t seek_limit;
+    Atari8Sapr *r_checkpoints[R_CHECKPOINT_COUNT];
+    uint64_t r_last_seek_replayed;
 };
 
 static Atari8SapbResult map_r(Atari8SaprResult r)
@@ -100,6 +105,8 @@ void atari8_sap_stream_close(Atari8SapStream *s)
 {
     if (s) {
         atari8_sapb_stream_close(s->exec);
+        for (unsigned i=0;i<R_CHECKPOINT_COUNT;++i)
+            free(s->r_checkpoints[i]);
         free(s->source);
         free(s);
     }
@@ -129,6 +136,68 @@ void atari8_sap_stream_set_seek_limit(Atari8SapStream *s,uint64_t max_frames)
     if (s) s->seek_limit=max_frames;
 }
 
+/* The register-stream core and PCM integrator are value types.
+ * The payload pointer borrows the immutable input owned by this stream.
+ * Cache entries never outlive that input. */
+static void remember_r(Atari8SapStream *s,const Atari8Sapr *state)
+{
+    uint64_t spacing=(uint64_t)s->info.rate*R_CHECKPOINT_SECONDS;
+    if (!state->position || state->position%spacing ||
+        state->terminal!=ATARI8_SAPR_OK) return;
+    size_t slot=(size_t)((state->position/spacing-1u)%R_CHECKPOINT_COUNT);
+    Atari8Sapr *c=s->r_checkpoints[slot];
+    if (c && c->position==state->position) return;
+    if (!c) {
+        c=malloc(sizeof(*c));
+        if (!c) return; /* optional acceleration */
+        s->r_checkpoints[slot]=c;
+    }
+    *c=*state;
+}
+
+static Atari8SapbResult seek_r(Atari8SapStream *s,uint64_t position)
+{
+    Atari8Sapr next=s->reg;
+    const Atari8Sapr *best=NULL;
+    if (position>0) {
+        if (next.position<=position && next.terminal==ATARI8_SAPR_OK)
+            best=&s->reg;
+        for (unsigned i=0;i<R_CHECKPOINT_COUNT;++i) {
+            const Atari8Sapr *c=s->r_checkpoints[i];
+            if (c && c->position<=position && (!best || c->position>best->position))
+                best=c;
+        }
+    }
+    if (best) next=*best;
+    else {
+        Atari8SaprResult r=atari8_sapr_seek(&next,0);
+        if (r!=ATARI8_SAPR_OK) return map_r(r);
+    }
+    uint64_t replayed=position-next.position;
+    uint64_t spacing=(uint64_t)s->info.rate*R_CHECKPOINT_SECONDS;
+    while (next.position<position) {
+        uint64_t step=spacing-next.position%spacing;
+        uint64_t remaining=position-next.position;
+        uint64_t target=next.position+(step<remaining?step:remaining);
+        Atari8SaprResult r=atari8_sapr_seek(&next,target);
+        if (r!=ATARI8_SAPR_OK) return map_r(r);
+        remember_r(s,&next);
+    }
+    /* Preserve the low-level EOF validation even at an exact target. */
+    Atari8SaprResult r=atari8_sapr_seek(&next,position);
+    if (r!=ATARI8_SAPR_OK) return map_r(r);
+    s->reg=next;
+    s->r_last_seek_replayed=replayed;
+    return ATARI8_SAPB_OK;
+}
+
+uint64_t atari8_sap_stream_last_seek_replayed(const Atari8SapStream *s)
+{
+    if (!s) return 0;
+    return s->exec ? atari8_sapb_stream_last_seek_replayed(s->exec)
+                   : s->r_last_seek_replayed;
+}
+
 Atari8SapbResult atari8_sap_stream_seek(Atari8SapStream *s,uint64_t position)
 {
     if (!s) return ATARI8_SAPB_BAD_FORMAT;
@@ -137,7 +206,7 @@ Atari8SapbResult atari8_sap_stream_seek(Atari8SapStream *s,uint64_t position)
         return ATARI8_SAPB_BAD_FORMAT;
     if (position>s->seek_limit) return ATARI8_SAPB_LIMIT;
     return s->exec ? atari8_sapb_stream_seek(s->exec,position)
-        : map_r(atari8_sapr_seek(&s->reg,position));
+        : seek_r(s,position);
 }
 
 Atari8SapbResult atari8_sap_stream_reset(Atari8SapStream *s)
@@ -164,6 +233,7 @@ static Atari8SapbResult read_once(Atari8SapStream *s,
         Atari8SaprResult r=atari8_sapr_next(&s->reg,out[*produced]);
         if (r!=ATARI8_SAPR_OK) return map_r(r);
         ++*produced;
+        remember_r(s,&s->reg);
     }
     return ATARI8_SAPB_OK;
 }

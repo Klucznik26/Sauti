@@ -1555,3 +1555,16 @@ adapter/provenance review after the Atari8 family is complete.
 The 32-entry checkpoint cache accelerates executable SAP seeking only
 when a suitable cached state exists; reset remains deterministic.
 No change to production registration or default scheduler.
+
+### Register SAP-R seek checkpoints
+
+The owning common stream now caches up to 32 ten-second SAP-R states
+while reading or seeking. Each state contains the POKEY generators,
+PCM integrator, register frame cursor and immutable owned-input
+reference. Forward/backward seeks select the nearest valid earlier
+state, then use sample-exact low-level replay; final EOF validation
+is preserved. Allocation failure only disables cache acceleration.
+Reset preserves cached states. Low-level SAP-R API and scheduler
+policies are unchanged. Common last-seek replay diagnostic covers
+all five types. Added PAL mono/NTSC stereo PCM equality, replay count,
+EOF and reset tests. Strict build and sanitizer validation pending.
