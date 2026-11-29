@@ -397,6 +397,25 @@ static void test_standard_bass_c(void)
     }
 }
 
+static void test_standard_bass_e(void)
+{
+    uint8_t data[19]={0};
+    Atari8RmtInstrument instrument={0};
+    Atari8RmtVoice voice;
+    Atari8RmtVoiceOutput out;
+    const uint8_t notes[]={0,13,15,17,20,21,27,39,40,43,47,48,60};
+    const uint8_t dividers[]={255,121,112,97,82,75,55,27,25,21,16,15,3};
+    data[13]=data[16]=0xff; data[14]=data[17]=14;
+    instrument.data=data; instrument.size=sizeof(data);
+    instrument.table_end=instrument.table_loop=12;
+    instrument.envelope_end=16; instrument.envelope_loop=13;
+    for (unsigned i=0;i<sizeof(notes);++i) {
+        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,notes[i])==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK &&
+              out.audf==dividers[i] && out.audc==0xcf);
+    }
+}
+
 static void test_custom_dispatch(void)
 {
     static const uint8_t defaults[]={0x00,0x02,0x04,0x3c,0x08,0x0a,0x1c,0x2c};
@@ -449,6 +468,7 @@ int main(int argc, char **argv)
     test_custom_tuning();
     test_high_pure_fallback();
     test_standard_bass_c();
+    test_standard_bass_e();
     test_custom_dispatch();
     uint8_t frequency;
     CHECK(atari8_rmt_equal_pure_frequency(0,&frequency)==ATARI8_RMT_OK && frequency==243);

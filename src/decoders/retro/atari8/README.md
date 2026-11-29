@@ -1259,6 +1259,14 @@ The first 2,000 sampled frames of Chicken Valley match 8/9 registers
 throughout; the remaining frequency register matches 536/2,000, so other
 bass tuning still requires work.
 
+The unlinked E-bass fallback now also uses a compact empirical model of
+the standard driver's tuning; the separate physical approximation helper
+and caller table overrides are unchanged. The local synthetic note probe
+matches 61/61 AUDF/AUDC pairs instead of 32/61. Chicken Valley now matches
+all nine sampled registers for 8,500 video frames. Voice and adapter tests
+pass with ASan/UBSan. These observations do not establish PCM equivalence,
+intra-frame timing or compatibility with every RMT driver.
+
 #### Command 7 driver variation (diagnostic)
 
 `tests/probe_atari8_rmt_command7.py` compares locally supplied SAP drivers

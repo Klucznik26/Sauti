@@ -110,6 +110,34 @@ static uint8_t standard_bass_c(uint8_t note)
     return (uint8_t)value;
 }
 
+/* Like the C-bass fallback, this is a measured standard-driver model;
+ * the effective clock is a fitting parameter rather than hardware timing. */
+static uint8_t standard_bass_e(uint8_t note)
+{
+    uint64_t clock=UINT64_C(1767221000000)*8u;
+    uint64_t coefficient=(uint64_t)420u*hz_micro[note%12u]*(1u<<(note/12u));
+    unsigned divisor=0;
+    if (note<40u) {
+        uint64_t best_error=UINT64_MAX;
+        for (unsigned candidate=1;candidate<=256u;++candidate) {
+            uint64_t scaled,error;
+            if (candidate%3u==0u || candidate%5u==0u) continue;
+            scaled=coefficient*candidate;
+            error=scaled>clock ? scaled-clock : clock-scaled;
+            if (!divisor || error*divisor<best_error*candidate) {
+                divisor=candidate; best_error=error;
+            }
+        }
+    } else divisor=(unsigned)((clock+coefficient/2u)/coefficient);
+    unsigned value=divisor-1u;
+    if (note>=48u && value>63u-note) value=63u-note;
+    if (note==13u || note==17u || note==20u || note==43u) ++value;
+    else if (note==15u) value+=4u;
+    else if (note==27u) value+=3u;
+    else if (note==21u) --value;
+    return (uint8_t)value;
+}
+
 static Atari8RmtResult tune8(const Atari8RmtVoice *voice, uint8_t note,
                               uint8_t distortion, bool pure, unsigned index, uint8_t *out)
 {
@@ -138,6 +166,7 @@ static Atari8RmtResult tune8(const Atari8RmtVoice *voice, uint8_t note,
         return r;
     }
     if (distortion==12u) { *out=standard_bass_c(note); return ATARI8_RMT_OK; }
+    if (distortion==14u) { *out=standard_bass_e(note); return ATARI8_RMT_OK; }
     return atari8_rmt_approx_bass_frequency(note,distortion,out);
 }
 
