@@ -6,7 +6,7 @@
 enum {
     ATARI8_RMT_TUNING_PURE=1u, ATARI8_RMT_TUNING_BASS_C=2u,
     ATARI8_RMT_TUNING_BASS_E=4u, ATARI8_RMT_TUNING_BASS16=8u,
-    ATARI8_RMT_TUNING_ALL=15u
+    ATARI8_RMT_TUNING_DISPATCH=16u, ATARI8_RMT_TUNING_ALL=31u
 };
 /* Optional caller-supplied raw AUDF values for note numbers 0..60. Tables
  * are independent; missing tables retain the built-in approximation. These
@@ -15,7 +15,13 @@ typedef struct {
     unsigned present;
     uint8_t pure[61], bass_c[61], bass_e[61];
     uint16_t bass16[61];
+    /* One byte per even tracker distortion 0..14. High nibble selects
+     * frequency (0 pure, 1 bass C, 2 bass E, 3 linked bass); low nibble
+     * supplies the AUDC high nibble. Linked bass falls back to C on a low
+     * channel or when an envelope filter takes priority. */
+    uint8_t dispatch[8];
 } Atari8RmtTuning;
+bool atari8_rmt_tuning_valid(const Atari8RmtTuning *tuning);
 
 /* Experimental register-producing voice. The caller supplies the effective
  * 0..15 volume, including tracker/envelope scaling and volume slide. This

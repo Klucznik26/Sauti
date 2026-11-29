@@ -2152,15 +2152,26 @@ provided independently; missing tables use the existing approximation.
 The stream copies the data at frame zero and invalidates seek checkpoints
 when tuning changes. Tests exercise every note, portamento interaction,
 copy ownership and sample-exact seeks. No original player or frequency
-table is distributed. Custom dispatch rules and other differences between
-tracker drivers are not covered, so supplying tuning alone does not prove
-full fidelity. MaktabaSauti options `rmt.tuning.pure`, `rmt.tuning.bass_c`
+table is distributed. Other differences between tracker drivers are not
+covered, so supplying tuning alone does not prove full fidelity.
+MaktabaSauti options `rmt.tuning.pure`, `rmt.tuning.bass_c`
 and `rmt.tuning.bass_e` each accept exactly 122 hexadecimal characters:
 61 AUDF bytes in ascending note order, no separators. `rmt.tuning.bass16`
 accepts exactly 244 hex characters, 61 little-endian AUDF16 pairs (for
 example `3412` encodes 0x1234). Any subset may be supplied; malformed
 options are rejected. Tests cover every table, byte order, PCM effects,
 ownership and seek through the adapter.
+
+The optional `rmt.tuning.dispatch` supplies eight hexadecimal bytes (16
+characters), ordered by tracker distortion 0, 2, 4, 6, 8, A, C, E. Each
+byte's high nibble selects frequency: 0 = pure, 1 = bass C, 2 = bass E,
+3 = linked bass with C fallback. The low nibble selects the POKEY AUDC
+high nibble. For example `0002043c080a0a2c` changes distortion C to
+pure frequency and AUDC A while preserving the default mappings elsewhere.
+This is an explicit caller choice, not automatic extraction of a driver.
+Tests compare all 8×8 mappings across channels, commands and portamento,
+and verify the C-to-A example through the host; default register comparisons
+for direct bass and out-of-range notes remain unchanged.
 
 ### Experimental RMT out-of-range notes — 2026-11-29
 

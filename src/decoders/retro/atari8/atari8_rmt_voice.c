@@ -103,6 +103,15 @@ static Atari8RmtResult tune16(const Atari8RmtVoice *voice, uint8_t note, uint16_
     return atari8_rmt_approx_bass16_frequency(note,out);
 }
 
+bool atari8_rmt_tuning_valid(const Atari8RmtTuning *tuning)
+{
+    if (!tuning) return true;
+    if (tuning->present&~ATARI8_RMT_TUNING_ALL) return false;
+    if (tuning->present&ATARI8_RMT_TUNING_DISPATCH)
+        for (unsigned i=0;i<8;++i) if (tuning->dispatch[i]>>4>3u) return false;
+    return true;
+}
+
 Atari8RmtResult atari8_rmt_voice_init_note(Atari8RmtVoice *voice,
                                             const Atari8RmtInstrument *instrument,
                                             uint8_t note)
@@ -142,13 +151,18 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     Atari8RmtVoiceOutput result={0};
     Atari8RmtEnvelopeStep step;
     Atari8RmtResult r;
+    static const uint8_t default_dispatch[]={0x00,0x02,0x04,0x3c,0x08,0x0a,0x1c,0x2c};
+    uint8_t dispatch, kind, waveform;
     int vibrato=0;
     if (!voice || !output || effective_volume>15u)
         return ATARI8_RMT_BAD_FORMAT;
-    if (voice->channel>3u) return ATARI8_RMT_BAD_FORMAT;
+    if (voice->channel>3u || !atari8_rmt_tuning_valid(voice->tuning)) return ATARI8_RMT_BAD_FORMAT;
     next=*voice;
     r=atari8_rmt_envelope_next(&next.envelope,&step);
     if (r!=ATARI8_RMT_OK) return r;
+    dispatch=next.tuning && (next.tuning->present&ATARI8_RMT_TUNING_DISPATCH) ?
+             next.tuning->dispatch[step.distortion/2u] : default_dispatch[step.distortion/2u];
+    kind=(uint8_t)(dispatch>>4); waveform=(uint8_t)((dispatch&15u)<<4);
     result.filter=step.filter && voice->channel<2u;
     if (!next.table_ticks) {
         const Atari8RmtInstrument *instrument=&next.envelope.instrument;
@@ -187,16 +201,15 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             next.vibrato_phase=(uint8_t)((phase+1u)%period);
         }
     }
-    if (step.command==1u && !(step.distortion==6u && (next.channel&1u) && !next.inhibit_linked)) {
+    if (step.command==1u && !(kind==3u && (next.channel&1u) && !next.inhibit_linked)) {
         next.frequency=step.parameter;
         result.audf=next.frequency;
-        result.audc=(uint8_t)(((step.distortion==6u || step.distortion==14u ? 12u :
-                                (unsigned)step.distortion)<<4)|effective_volume);
+        result.audc=(uint8_t)(waveform|effective_volume);
     } else if (step.command==0u || step.command==1u || step.command==2u || step.command==3u ||
                step.command==4u || step.command==5u || step.command==6u || step.command==7u) {
         uint8_t note=next.note;
         bool dac=step.command==7u && step.parameter==0x80u;
-        bool standard=step.distortion<=10u && step.distortion!=6u;
+        bool standard=kind==0u;
         if (step.command==7u && !dac) next.note=note=step.parameter;
         if (step.command==3u) next.note=note=(uint8_t)(note+step.parameter);
         if (step.command==0u) note=(uint8_t)(note+step.parameter);
@@ -204,12 +217,10 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             next.frequency_shift=(uint8_t)(next.frequency_shift+step.parameter);
         if (!(next.envelope.instrument.table_control&0x80u))
             note=(uint8_t)(note+next.table_value);
-        if (!dac && !standard && step.distortion!=6u && step.distortion!=12u && step.distortion!=14u)
-            return ATARI8_RMT_UNSUPPORTED;
         if (note>60u) {
             /* Out-of-range notes are silent, but still pass through the
              * ordinary 8-bit divider/modulation path. */
-            next.frequency=(uint8_t)((step.distortion==6u || step.distortion==12u) ? 7u : 0u);
+            next.frequency=(uint8_t)((kind==1u || kind==3u) ? 7u : 0u);
             if (step.command==5u) {
                 next.porta_target=next.frequency;
                 if (!step.parameter) next.porta_current=next.porta_target;
@@ -225,7 +236,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             result.audf=next.frequency;
             result.audc=0;
         } else {
-            bool joined=step.distortion==6u && (next.channel&1u)!=0u && !next.inhibit_linked;
+            bool joined=kind==3u && (next.channel&1u)!=0u && !next.inhibit_linked;
             uint16_t period16=0;
             if (joined) {
                 if (step.command==5u) {
@@ -247,7 +258,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                     next.frequency=(uint8_t)(period16>>8);
                 }
             } else {
-                r=tune8(&next,note,step.distortion==6u ? 12u : step.distortion,
+                r=tune8(&next,note,kind==2u ? 14u : 12u,
                         dac || standard,&next.frequency);
             }
             if (r!=ATARI8_RMT_OK) return r;
@@ -267,7 +278,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                     next.frequency=(uint8_t)(next.frequency+step.parameter);
             }
             result.audf=next.frequency;
-            result.audc=(uint8_t)((dac ? 0xf0u : standard ? ((unsigned)step.distortion<<4) : 0xc0u)|effective_volume);
+            result.audc=(uint8_t)((dac ? 0xf0u : waveform)|effective_volume);
         }
     } else {
         return ATARI8_RMT_UNSUPPORTED;

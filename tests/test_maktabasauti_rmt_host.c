@@ -248,6 +248,13 @@ static void tuning_test(const maktabasauti_registry_t *registry)
     CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_E_INVALID_ARGUMENT && !decoder);
     io.close(io.user);
+    option.key="rmt.tuning.dispatch"; option.value="0002043c080a0a2c";
+    data[6+0x22]=data[6+0x25]=0x0c;
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,custom,1024,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK &&
+          got==1024 && memcmp(custom,baseline,sizeof(custom))==0);
+    maktabasauti_decoder_close(decoder);
 }
 
 int main(int argc, char **argv)

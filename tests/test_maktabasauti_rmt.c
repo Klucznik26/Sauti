@@ -203,9 +203,40 @@ static void tuning_options_test(void)
     CHECK(h.allocs==h.frees);
 }
 
+static void dispatch_options_test(void)
+{
+    uint8_t data[128];
+    char dispatch[]="0002043c080a0a2c"; /* distortion C uses pure/A */
+    int16_t baseline[1024], remapped[1024];
+    size_t got;
+    Host h={0};
+    maktabasauti_host_t host={0};
+    maktabasauti_stream_info_t info;
+    maktabasauti_option_t option={"rmt.tuning.dispatch",dispatch};
+    void *state=NULL;
+    h.data=data; h.size=fixture(data,false);
+    data[6+0x27]=0xd8; data[6+0x22]=data[6+0x25]=0x0a;
+    data[6+0x23]=data[6+0x26]=0;
+    host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host;
+    host.map=map_host; host.option=option_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,baseline,1024,&got)==MAKTABASAUTI_OK && got==1024);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    data[6+0x22]=data[6+0x25]=0x0c; h.options=&option; h.count=1;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,remapped,1024,&got)==MAKTABASAUTI_OK && got==1024 &&
+          memcmp(baseline,remapped,sizeof(baseline))==0);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    dispatch[0]='4'; /* unsupported frequency kind */
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    dispatch[0]='0'; dispatch[15]=0; /* wrong length */
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    CHECK(h.allocs==h.frees);
+}
+
 int main(void)
 {
-    exercise(false); exercise(true); late_error(); options_test(); tuning_options_test();
+    exercise(false); exercise(true); late_error(); options_test(); tuning_options_test(); dispatch_options_test();
     puts("PASS: experimental native MaktabaSauti RMT adapter");
     return 0;
 }

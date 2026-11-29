@@ -30,7 +30,7 @@ Atari8RmtResult atari8_rmt_player_set_tuning(Atari8RmtPlayer *player,
                                               const Atari8RmtTuning *tuning)
 {
     if (!player || !player->interval_cycles || player->frames ||
-        (tuning && (tuning->present&~ATARI8_RMT_TUNING_ALL))) return ATARI8_RMT_BAD_FORMAT;
+        !atari8_rmt_tuning_valid(tuning)) return ATARI8_RMT_BAD_FORMAT;
     player->tuning=tuning;
     return ATARI8_RMT_OK;
 }

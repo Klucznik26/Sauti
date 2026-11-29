@@ -138,7 +138,12 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
             out->tuning.bass16[i]=(uint16_t)((unsigned)bytes[2u*i]|((unsigned)bytes[2u*i+1u]<<8));
         out->tuning.present|=ATARI8_RMT_TUNING_BASS16;
     }
-    return true;
+    s=host->option(host->user,"rmt.tuning.dispatch");
+    if (s) {
+        if (!hex_table(s,out->tuning.dispatch,8)) return false;
+        out->tuning.present|=ATARI8_RMT_TUNING_DISPATCH;
+    }
+    return atari8_rmt_tuning_valid(&out->tuning);
 }
 
 static maktabasauti_result_t map_result(Atari8RmtResult r)

@@ -262,7 +262,8 @@ static void test_custom_tuning(void)
     Atari8RmtInstrument instrument={0};
     Atari8RmtVoice voice;
     Atari8RmtVoiceOutput out;
-    tuning.present=ATARI8_RMT_TUNING_ALL;
+    tuning.present=ATARI8_RMT_TUNING_PURE|ATARI8_RMT_TUNING_BASS_C|
+                   ATARI8_RMT_TUNING_BASS_E|ATARI8_RMT_TUNING_BASS16;
     for (unsigned note=0;note<=60;++note) {
         tuning.pure[note]=(uint8_t)(note+1u);
         tuning.bass_c[note]=(uint8_t)(note+64u);
@@ -291,6 +292,39 @@ static void test_custom_tuning(void)
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==tuning.bass_c[24]);
 }
 
+static void test_custom_dispatch(void)
+{
+    static const uint8_t defaults[]={0x00,0x02,0x04,0x3c,0x08,0x0a,0x1c,0x2c};
+    uint8_t left[19]={0}, right[19]={0};
+    Atari8RmtInstrument a={0}, b={0};
+    Atari8RmtTuning tuning={0};
+    Atari8RmtVoice first,second;
+    Atari8RmtVoiceOutput x,y;
+    left[13]=left[16]=right[13]=right[16]=0xff;
+    a.data=left; a.size=sizeof(left); a.table_end=a.table_loop=12;
+    a.envelope_end=16; a.envelope_loop=13; b=a; b.data=right;
+    tuning.present=ATARI8_RMT_TUNING_DISPATCH;
+    for (unsigned source=0;source<8;++source) for (unsigned target=0;target<8;++target)
+        for (unsigned channel=0;channel<4;++channel) for (unsigned porta=0;porta<2;++porta)
+            for (unsigned command=0;command<8;++command) {
+                memcpy(tuning.dispatch,defaults,sizeof(defaults)); tuning.dispatch[source]=defaults[target];
+                left[14]=left[17]=(uint8_t)((command<<4)|(source<<1)|porta);
+                right[14]=right[17]=(uint8_t)((command<<4)|(target<<1)|porta);
+                left[15]=left[18]=right[15]=right[18]=(uint8_t)(command==7 ? 0x80 : 2);
+                CHECK(atari8_rmt_voice_init_note(&first,&a,24)==ATARI8_RMT_OK);
+                CHECK(atari8_rmt_voice_init_note(&second,&b,24)==ATARI8_RMT_OK);
+                first.channel=second.channel=(uint8_t)channel; first.tuning=&tuning;
+                for (unsigned tick=0;tick<3;++tick) {
+                    CHECK(atari8_rmt_voice_tick(&first,15,&x)==ATARI8_RMT_OK);
+                    CHECK(atari8_rmt_voice_tick(&second,15,&y)==ATARI8_RMT_OK);
+                    CHECK(x.audf==y.audf && x.audc==y.audc && x.audf_low==y.audf_low &&
+                          x.linked==y.linked && x.filter==y.filter);
+                }
+            }
+    tuning.dispatch[0]=0x40;
+    CHECK(!atari8_rmt_tuning_valid(&tuning));
+}
+
 int main(int argc, char **argv)
 {
     uint8_t data[19]={0};
@@ -308,6 +342,7 @@ int main(int argc, char **argv)
     test_portamento();
     test_out_of_range_notes();
     test_custom_tuning();
+    test_custom_dispatch();
     uint8_t frequency;
     CHECK(atari8_rmt_equal_pure_frequency(0,&frequency)==ATARI8_RMT_OK && frequency==243);
     CHECK(atari8_rmt_equal_pure_frequency(24,&frequency)==ATARI8_RMT_OK && frequency==60);

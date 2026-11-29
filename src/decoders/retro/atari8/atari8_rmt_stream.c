@@ -112,7 +112,7 @@ Atari8RmtResult atari8_rmt_stream_set_tuning(Atari8RmtStream *stream,
                                                const Atari8RmtTuning *tuning)
 {
     if (!stream || stream->player.frames ||
-        (tuning && (tuning->present&~ATARI8_RMT_TUNING_ALL))) return ATARI8_RMT_BAD_FORMAT;
+        !atari8_rmt_tuning_valid(tuning)) return ATARI8_RMT_BAD_FORMAT;
     for (unsigned i=0;i<RMT_CHECKPOINT_COUNT;++i) {
         if (stream->checkpoints[i]) {
             stream->allocator.free(stream->allocator.user,stream->checkpoints[i]);
