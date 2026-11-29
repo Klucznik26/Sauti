@@ -61,3 +61,17 @@ Local ee6dcce: seven strict C99 regression executables PASS after adding
 common-stream resource limits. The new limits have not yet been rerun
 under sanitizers or validated in the public API. Prior sanitizer and
 thread results are recorded in README.md.
+
+## 2026-11-29 incremental review and final SAP test checkpoint
+
+At 99b522f, local strict ASan/UBSan/leak regression 7/7 passed and
+TSan passed 200 independent sessions in ten threads. Reviewed the
+production diff from be80f83 to 99b522f and current common-stream
+ownership/cache interface. Default timing flags remain zero. The
+18-commit comparison contains 13 changed paths, only C/header,
+Python diagnostics and Markdown, with no added reference binaries
+or music in those paths. No new default-path blocker found in this
+limited review. Existing provenance/release gates above remain open;
+this is not an exhaustive source/history audit or legal clearance.
+SAP functional completion does not authorize redistribution of
+external fixtures or establish licensing for the entire library.
