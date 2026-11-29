@@ -1531,3 +1531,27 @@ Local 119f358 sanitizer run stopped at the common auto-open assertion:
 the ownership test intentionally zeroed the input before auto-open.
 Reorder tests, preserve ownership check and print type/status on failure.
 No decoder changes. Rerun sanitizer test to confirm.
+
+
+### SAP engineering checkpoint
+
+Local 706e5fc strict C99 ASan/UBSan/leak-check SAP suite PASS
+after correcting the destructive fixture ordering. Common auto-open
+covers all five SAP types; synthetic B/D restart PCM matches explicit
+mode, including reset/seek cases. The previous full seven-suite
+sanitizer run at b473ecd passed; no scheduler/POKEY changes since then
+other than the opt-in preflight API.
+
+Coverage: 8,349 ASMA executable SAP subsongs executed, 8,339 at
+positive declared TIME and ten at a bounded 60 seconds. All 12
+previously identified compatibility rows selected restart, four
+standard controls remained standard. SAP-R has separate fixture
+coverage. This is an internal implementation milestone, not a
+release certification or a claim of bit-exact physical POKEY.
+Remaining: independent hardware/phase validation, unresolved
+reference envelope differences, optional synchronous preflight cost
+and unknown-duration policy, backward SAP-R replay cost, production
+adapter/provenance review after the Atari8 family is complete.
+The 32-entry checkpoint cache accelerates executable SAP seeking only
+when a suitable cached state exists; reset remains deterministic.
+No change to production registration or default scheduler.
