@@ -1494,6 +1494,18 @@ AUDF/AUDC by channel 1070/1070, 1070/1070, 142/1070, 1062/1070; AUDCTL
 non-pure distortion. Bass and four high-note discrepancies remain; these
 figures are register comparisons, not a PCM or whole-song fidelity claim.
 
+Subsequently enabled note-based POKEY distortions 0, 2, 4 and 8, using the
+same independent approximate note mapping as distortion A and the requested
+AUDC waveform bits. Synthetic reference probes show that ASAP uses the
+same AUDF mapping for all five distortions across the 61 measured notes;
+Sauti retains the previously documented 45/61 exact matches per distortion.
+Local Chicken Valley now renders 180 seconds including a loop (8,640,000
+frames; 8,391,233 nonzero) without UNSUPPORTED. In 8,500 PAL video-frame
+register comparisons, each AUDC and AUDCTL matches 8,500/8,500; AUDF by
+channel matches 8,380, 8,428, 3,716 and 8,132 respectively. This is not
+proof of waveform, full-format or general-song fidelity; the bass and tuning
+differences remain significant.
+
     cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
         src/decoders/retro/atari8/atari8_rmt.c \
         src/decoders/retro/atari8/atari8_rmt_voice.c \

@@ -53,13 +53,13 @@ def main():
                 matches += 0 <= expected <= 255 and expected == audf
             print(f"C{octave} clock={clock}: {matches}/61 equal-temperament matches")
     if args.sauti:
-        output = subprocess.run([str(args.sauti.resolve())], check=True,
+        output = subprocess.run([str(args.sauti.resolve()), str(args.distortion)], check=True,
                                 capture_output=True, text=True).stdout
-        actual = [int(line.split()[1]) for line in output.splitlines()]
+        actual = [tuple(map(int,line.split()[1:])) for line in output.splitlines()]
         if len(actual) != len(values):
             raise RuntimeError("Sauti did not report all notes")
-        mismatches = [(i, actual[i], values[i][0]) for i in range(len(values))
-                      if actual[i] != values[i][0]]
+        mismatches = [(i, actual[i], values[i]) for i in range(len(values))
+                      if actual[i] != values[i]]
         print(f"Sauti vs ASAP: {len(values)-len(mismatches)}/61 exact")
         print("mismatches (note, Sauti, ASAP):", mismatches)
 

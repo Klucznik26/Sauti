@@ -89,6 +89,25 @@ static void test_frequency_modulation(void)
         CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==vib[i]);
 }
 
+static void test_standard_distortions(void)
+{
+    static const uint8_t distortions[]={0,2,4,8,10};
+    uint8_t data[19]={0};
+    Atari8RmtInstrument instrument={0};
+    Atari8RmtVoice voice;
+    Atari8RmtVoiceOutput out;
+    data[13]=data[16]=0xff;
+    instrument.data=data; instrument.size=sizeof(data);
+    instrument.table_end=instrument.table_loop=12;
+    instrument.envelope_end=16; instrument.envelope_loop=13;
+    for (unsigned i=0;i<sizeof(distortions);++i) {
+        data[14]=data[17]=distortions[i];
+        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK &&
+              atari8_rmt_voice_tick(&voice,12,&out)==ATARI8_RMT_OK &&
+              out.audf==60 && out.audc==(uint8_t)((distortions[i]<<4)|12));
+    }
+}
+
 int main(int argc, char **argv)
 {
     uint8_t data[19]={0};
@@ -100,6 +119,7 @@ int main(int argc, char **argv)
     unsigned nonzero=0, frames=0;
     test_note_table();
     test_frequency_modulation();
+    test_standard_distortions();
     uint8_t frequency;
     CHECK(atari8_rmt_equal_pure_frequency(0,&frequency)==ATARI8_RMT_OK && frequency==243);
     CHECK(atari8_rmt_equal_pure_frequency(24,&frequency)==ATARI8_RMT_OK && frequency==60);
