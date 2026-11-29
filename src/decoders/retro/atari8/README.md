@@ -2526,6 +2526,11 @@ it does not prove longer playback, stereo or PCM equivalence. Longer runs
 remain useful diagnostics: some out-of-range-note/portamento combinations
 still differ, and the standard driver may read beyond its note tables, so
 their resulting values cannot safely be modeled as one constant.
+For standard built-in tuning, frequency-table portamento now models the
+observed overflow through indices 61–124 using the adjacent tuning tables;
+it does not infer that memory layout for custom tunings or higher indices.
+An independent seed of 500 mixed-effect cases also matched 16 frame
+snapshots each. Other long sequences still expose unresolved differences.
 
 The same optional reference suite now also tests 192 generated stereo
 fixtures across speeds 1x–4x: independent left/right volumes, volume-only
