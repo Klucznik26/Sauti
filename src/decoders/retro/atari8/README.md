@@ -1309,8 +1309,8 @@ driver addresses are diagnostic inputs and not part of the playback API.
 
 An experimental independent voice now converts an envelope command 1
 (direct AUDF) into POKEY AUDF/AUDC values for supported distortions. The
-caller supplies the effective 4-bit volume; tables with pitch changes,
-AUDCTL, filtering, portamento, modulation and some commands are
+caller supplies the effective 4-bit volume; AUDCTL, filtering, portamento,
+modulation and some commands are
 explicitly unsupported. A synthetic tone drives the existing core and PCM
 integrator, producing nonzero samples. On an original synthetic RMT fixture,
 the first register pair matches external ASAP: `3C AF`. The following DAC
@@ -1425,6 +1425,23 @@ with other unimplemented effects.
 
     python3 tests/probe_atari8_rmt_slide.py /tmp/sauti-rmt-direct-player.rmt \
         /path/to/asapscan --sauti build/test_atari8_rmt_player
+
+Instrument note/frequency tables now support fixed and cumulative modes,
+loop offsets and a step period of 1..64 calls. They are applied to the
+approximate pure-note path; direct-frequency envelope commands bypass the
+table while its cursor continues to advance. Synthetic comparison with
+external ASAP covers six table configurations, six envelope commands and
+12 ticks: 429/432 register pairs match. The three differences are the
+already documented approximate tuning at notes 5 and 6. More combinations,
+nonzero command parameters, unusual loop layouts and real-file output still
+need independent validation.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_voice.c \
+        tests/dump_atari8_rmt_table.c -o build/dump_atari8_rmt_table
+    python3 tests/probe_atari8_rmt_table.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan --first 0 --second 1 --sauti build/dump_atari8_rmt_table
 
 
 ### Targeted CPU/POKEY trace diagnostic

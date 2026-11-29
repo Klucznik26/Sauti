@@ -31,7 +31,8 @@ int main(int argc, char **argv)
     data[17]=(uint8_t)((second_command<<4)|0x0a);
     data[15]=(uint8_t)param; data[18]=(uint8_t)second_param;
     instrument.data=data; instrument.size=sizeof(data);
-    instrument.table_end=12; instrument.envelope_end=16; instrument.envelope_loop=13;
+    instrument.table_end=instrument.table_loop=12;
+    instrument.envelope_end=16; instrument.envelope_loop=13;
     if (atari8_rmt_voice_init_note(&voice,&instrument,24)!=ATARI8_RMT_OK) return 1;
     for (unsigned i=0;i<4;++i) {
         Atari8RmtVoiceOutput out;

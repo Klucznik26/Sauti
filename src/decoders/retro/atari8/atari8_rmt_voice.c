@@ -30,13 +30,13 @@ Atari8RmtResult atari8_rmt_voice_init_note(Atari8RmtVoice *voice,
     memset(&next,0,sizeof(next));
     r=atari8_rmt_envelope_init(&next.envelope,instrument);
     if (r!=ATARI8_RMT_OK) return r;
-    /* The frequency-table, modulation and global AUDCTL paths are not yet
-     * modeled. An all-zero table has no pitch effect. */
-    if (instrument->audctl || instrument->delay ||
-        instrument->table_control)
+    /* Modulation and global AUDCTL paths are not yet modeled. */
+    if (instrument->audctl || instrument->delay)
         return ATARI8_RMT_UNSUPPORTED;
-    for (size_t i=12u;i<=(size_t)instrument->table_end;++i)
-        if (instrument->data[i]) return ATARI8_RMT_UNSUPPORTED;
+    if (instrument->table_end<12u || instrument->table_loop<12u ||
+        instrument->table_loop>instrument->table_end)
+        return ATARI8_RMT_BAD_FORMAT;
+    next.table_offset=12u;
     next.note=note;
     *voice=next;
     return ATARI8_RMT_OK;
@@ -62,6 +62,21 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     r=atari8_rmt_envelope_next(&next.envelope,&step);
     if (r!=ATARI8_RMT_OK) return r;
     if (step.filter || step.portamento) return ATARI8_RMT_UNSUPPORTED;
+    if (!next.table_ticks) {
+        const Atari8RmtInstrument *instrument=&next.envelope.instrument;
+        uint8_t value;
+        if (next.table_offset<12u || next.table_offset>instrument->table_end ||
+            next.table_offset>=instrument->size || instrument->table_loop<12u ||
+            instrument->table_loop>instrument->table_end)
+            return ATARI8_RMT_BAD_FORMAT;
+        value=instrument->data[next.table_offset];
+        next.table_value=(instrument->table_control&0x40u) ?
+            (uint8_t)(next.table_value+value) : value;
+        next.table_offset=next.table_offset==instrument->table_end ?
+            instrument->table_loop : (uint8_t)(next.table_offset+1u);
+        next.table_ticks=(uint8_t)((instrument->table_control&0x3fu)+1u);
+    }
+    --next.table_ticks;
     if (step.command==1u) {
         if (step.distortion==6u || step.distortion==14u)
             return ATARI8_RMT_UNSUPPORTED;
@@ -77,6 +92,8 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         if (step.command==0u) note=(uint8_t)(note+step.parameter);
         if (step.command==4u)
             next.frequency_shift=(uint8_t)(next.frequency_shift+step.parameter);
+        if (!(next.envelope.instrument.table_control&0x80u))
+            note=(uint8_t)(note+next.table_value);
         if (!dac && step.distortion!=10u) return ATARI8_RMT_UNSUPPORTED;
         if (note>60u) {
             result.audf=0;
@@ -85,6 +102,8 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             r=atari8_rmt_equal_pure_frequency(note,&next.frequency);
             if (r!=ATARI8_RMT_OK) return r;
             next.frequency=(uint8_t)(next.frequency+next.frequency_shift);
+            if (next.envelope.instrument.table_control&0x80u)
+                next.frequency=(uint8_t)(next.frequency+next.table_value);
             if (step.command==2u)
                 next.frequency=(uint8_t)(next.frequency+step.parameter);
             result.audf=next.frequency;

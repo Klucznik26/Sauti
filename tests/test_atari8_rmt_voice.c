@@ -31,6 +31,36 @@ static bool write_fixture(const char *path)
     return ok;
 }
 
+static void test_note_table(void)
+{
+    uint8_t data[20]={0};
+    Atari8RmtInstrument instrument={0};
+    Atari8RmtVoice voice;
+    Atari8RmtVoiceOutput out;
+    data[12]=0; data[13]=1;
+    data[14]=data[17]=0xff; data[15]=data[18]=0x0a;
+    instrument.data=data; instrument.size=sizeof(data);
+    instrument.table_end=13; instrument.table_loop=12;
+    instrument.envelope_end=17; instrument.envelope_loop=14;
+    instrument.table_control=1; /* each table value lasts two ticks */
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    const uint8_t relative[]={60,60,57,57,60,60};
+    for (unsigned i=0;i<sizeof(relative);++i)
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==relative[i]);
+    instrument.table_control=0x40; /* accumulate note offsets */
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    const uint8_t cumulative[]={60,57,57,53,53,50};
+    for (unsigned i=0;i<sizeof(cumulative);++i)
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==cumulative[i]);
+    instrument.table_control=0xc0; /* accumulate frequency offsets */
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    const uint8_t frequencies[]={60,61,61,62,62,63};
+    for (unsigned i=0;i<sizeof(frequencies);++i)
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==frequencies[i]);
+    instrument.table_loop=14;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_BAD_FORMAT);
+}
+
 int main(int argc, char **argv)
 {
     uint8_t data[19]={0};
@@ -40,6 +70,7 @@ int main(int argc, char **argv)
     Atari8Core core;
     Atari8Pcm pcm;
     unsigned nonzero=0, frames=0;
+    test_note_table();
     uint8_t frequency;
     CHECK(atari8_rmt_equal_pure_frequency(0,&frequency)==ATARI8_RMT_OK && frequency==243);
     CHECK(atari8_rmt_equal_pure_frequency(24,&frequency)==ATARI8_RMT_OK && frequency==60);
@@ -49,7 +80,8 @@ int main(int argc, char **argv)
     data[13]=0xff; data[14]=0x1a; data[15]=60; /* direct, pure */
     data[16]=0xff; data[17]=0x70; data[18]=0x80; /* DAC */
     instrument.data=data; instrument.size=sizeof(data);
-    instrument.table_end=12; instrument.envelope_end=16; instrument.envelope_loop=13;
+    instrument.table_end=instrument.table_loop=12;
+    instrument.envelope_end=16; instrument.envelope_loop=13;
     CHECK(atari8_rmt_voice_init(&voice,&instrument)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK &&
           output.audf==0x3c && output.audc==0xaf);
@@ -103,7 +135,7 @@ int main(int argc, char **argv)
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,0)==ATARI8_RMT_OK &&
           atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK && output.audc==0);
     data[12]=1;
-    CHECK(atari8_rmt_voice_init(&voice,&instrument)==ATARI8_RMT_UNSUPPORTED);
+    CHECK(atari8_rmt_voice_init(&voice,&instrument)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_voice_tick(&voice,16,&output)==ATARI8_RMT_BAD_FORMAT);
     CHECK(argc<=2 && (argc==1 || write_fixture(argv[1])));
     puts("PASS: experimental RMT direct-frequency voice");
