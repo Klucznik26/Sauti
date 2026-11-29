@@ -1287,6 +1287,30 @@ video frames. This is not evidence of intra-frame timing, PCM or modified
 driver equivalence. The corrections apply only to the built-in fallback;
 caller tables and the physical approximation helper remain unchanged.
 
+#### RMT PCM comparison diagnostic
+
+`tests/render_atari8_rmt_pcm.c` renders bounded 48 kHz PAL signed 16-bit
+PCM, and `tests/compare_atari8_rmt_pcm.py` compares it with WAV rendered
+by a locally supplied ASAP executable. It reports sample correlation,
+one-second sample correlations, level and 100 ms RMS-envelope correlation;
+temporary reference audio is not kept. The renderer was checked with mono
+and stereo generated fixtures under ASan/UBSan.
+
+    cc -std=c99 -O2 -Wall -Wextra -Werror tests/render_atari8_rmt_pcm.c \
+        src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/atari8_rmt_voice.c \
+        src/decoders/retro/atari8/atari8_rmt_player.c src/decoders/retro/atari8/atari8_core.c \
+        src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_pcm.c \
+        -o build/render_atari8_rmt_pcm
+    python3 tests/compare_atari8_rmt_pcm.py INPUT.rmt build/render_atari8_rmt_pcm /path/to/asapconv --seconds 10
+
+In the first 10 seconds of local Chicken Valley, sample correlation was
+0.516 and 100 ms envelope correlation 0.990. In local stereo Aurora,
+sample correlations were -0.110 and 0.353, while envelope correlations
+were 1.000 and 0.997 (rounded). These results demonstrate substantial
+waveform/phase differences despite the previously observed register
+agreement; they do not by themselves isolate scheduling from POKEY or
+mixer/resampler behavior. Reference music and executables remain local.
+
 #### Command 7 driver variation (diagnostic)
 
 `tests/probe_atari8_rmt_command7.py` compares locally supplied SAP drivers

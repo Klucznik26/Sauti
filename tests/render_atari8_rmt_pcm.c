@@ -1,0 +1,45 @@
+/* Bounded raw PCM diagnostic for local RMT comparison. */
+#include "../src/decoders/retro/atari8/atari8_rmt_player.h"
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(int argc, char **argv)
+{
+    FILE *input, *output;
+    uint8_t *data;
+    Atari8RmtPlayer *player;
+    long size;
+    unsigned long seconds;
+    char *end;
+    int16_t frame[2];
+    if (argc!=4 || !*argv[3] || *argv[3]=='-') return 2;
+    errno=0; seconds=strtoul(argv[3],&end,10);
+    if (errno || *end || !seconds || seconds>120) return 2;
+    input=fopen(argv[1],"rb");
+    if (!input) return 2;
+    if (fseek(input,0,SEEK_END) || (size=ftell(input))<=0 || size>8L*1024*1024 ||
+        fseek(input,0,SEEK_SET)) { fclose(input); return 2; }
+    data=malloc((size_t)size); player=malloc(sizeof(*player));
+    if (!data || !player) { fclose(input); free(data); free(player); return 2; }
+    bool ok=fread(data,1,(size_t)size,input)==(size_t)size;
+    if (fclose(input)) ok=false;
+    if (!ok || atari8_rmt_player_open(player,data,(size_t)size,0,48000,false)!=ATARI8_RMT_OK) {
+        free(data); free(player); return 1;
+    }
+    output=fopen(argv[2],"wb");
+    if (!output) { free(data); free(player); return 2; }
+    unsigned channels=player->song.info.channels==8u ? 2u : 1u;
+    for (unsigned long n=0;n<seconds*48000u;++n) {
+        if (atari8_rmt_player_next(player,frame)!=ATARI8_RMT_OK) { ok=false; break; }
+        for (unsigned ch=0;ch<channels;++ch) {
+            uint16_t sample=(uint16_t)frame[ch];
+            uint8_t bytes[2]={(uint8_t)sample,(uint8_t)(sample>>8)};
+            if (fwrite(bytes,1,2,output)!=2) { ok=false; break; }
+        }
+        if (!ok) break;
+    }
+    if (fclose(output)) ok=false;
+    free(data); free(player);
+    return ok ? 0 : 1;
+}
