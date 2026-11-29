@@ -12,6 +12,9 @@ def main():
     parser.add_argument("renderer",type=Path)
     parser.add_argument("asapconv",type=Path)
     parser.add_argument("--seconds",type=int,default=3)
+    parser.add_argument("--diagnostic-clock",type=int)
+    parser.add_argument("--diagnostic-delay",type=int,default=0)
+    parser.add_argument("--diagnostic-invert",action="store_true")
     args=parser.parse_args()
     original=args.fixture.read_bytes()
     if len(original)!=6+0x33 or original[6:10]!=b"RMT4":
@@ -26,9 +29,16 @@ def main():
             module[6+0x23]=module[6+0x26]=frequency
             path.write_bytes(module)
             print(f"AUDF={frequency}",flush=True)
-            subprocess.run(["python3",str(compare),str(path),str(args.renderer.resolve()),
+            cmd=["python3",str(compare),str(path),str(args.renderer.resolve()),
                             str(args.asapconv.resolve()),"--seconds",str(args.seconds),"--tone-diagnostics",
-                            "--tone-divisor",str(frequency)],check=True)
+                            "--tone-divisor",str(frequency)]
+            if args.diagnostic_clock is not None:
+                cmd.extend(("--diagnostic-clock",str(args.diagnostic_clock)))
+            if args.diagnostic_delay:
+                cmd.extend(("--diagnostic-delay",str(args.diagnostic_delay)))
+            if args.diagnostic_invert:
+                cmd.append("--diagnostic-invert")
+            subprocess.run(cmd,check=True)
 
 
 if __name__=="__main__":

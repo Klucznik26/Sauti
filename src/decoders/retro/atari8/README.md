@@ -1333,6 +1333,20 @@ could include timebase or resampling differences. No clock change is made
 without independent evidence. Synthetic tests check phase sign, lag,
 silence and window bounds.
 
+The PCM tools accept diagnostic-only clock, sample delay and polarity
+experiments; they do not change production playback. At 1,773,490 Hz the
+measured relative phase drift of five synthetic pure tones dropped to
+approximately 0.05–0.09 equivalent clock Hz over ten seconds. Inverting
+those tones and delaying Sauti by 18 samples also yielded correlations of
+0.95–1.00 over five seconds. The same polarity inversion was wrong for the
+two tested music modules. Without inversion but with that experimental
+clock and delay, ten-second correlations were 0.697 for Chicken Valley
+and 0.443/0.549 for stereo Aurora. Aurora's per-second correlations still
+changed sign, despite the first two seconds exceeding 0.95 per channel.
+This rules out a universal fixed polarity/latency correction and motivates
+isolating phase transitions after register changes. These are emulator
+comparisons, not measurements of physical hardware.
+
 #### Command 7 driver variation (diagnostic)
 
 `tests/probe_atari8_rmt_command7.py` compares locally supplied SAP drivers

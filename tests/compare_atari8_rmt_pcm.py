@@ -65,15 +65,23 @@ def main():
     parser.add_argument("--seconds",type=int,default=10)
     parser.add_argument("--tone-diagnostics",action="store_true",help="show raw zero crossings for isolated tones")
     parser.add_argument("--tone-divisor",type=int,help="AUDF for pure PAL tone phase diagnostic")
+    parser.add_argument("--diagnostic-clock",type=int,help="experimental renderer timebase in Hz")
+    parser.add_argument("--diagnostic-delay",type=int,default=0,help="delay Sauti PCM by this many samples (diagnostic)")
+    parser.add_argument("--diagnostic-invert",action="store_true",help="invert Sauti PCM polarity (diagnostic)")
     args=parser.parse_args()
     if not 1<=args.seconds<=120:
         parser.error("seconds must be 1..120")
     if args.tone_divisor is not None and not 0<=args.tone_divisor<=255:
         parser.error("tone divisor must be 0..255")
+    if not 0<=args.diagnostic_delay<=4800:
+        parser.error("diagnostic delay must be 0..4800 samples")
     frames=args.seconds*RATE
     with tempfile.TemporaryDirectory(prefix="sauti-rmt-pcm-") as tmp:
         raw=Path(tmp)/"sauti.raw"; wav=Path(tmp)/"reference.wav"
-        subprocess.run([str(args.renderer.resolve()),str(args.module.resolve()),str(raw),str(args.seconds)],check=True)
+        cmd=[str(args.renderer.resolve()),str(args.module.resolve()),str(raw),str(args.seconds)]
+        if args.diagnostic_clock is not None:
+            cmd.append(str(args.diagnostic_clock))
+        subprocess.run(cmd,check=True)
         subprocess.run([str(args.asapconv.resolve()),"-o",str(wav),"-t",
                         f"{args.seconds//60:02}:{args.seconds%60:02}","-R",str(RATE),
                         str(args.module.resolve())],check=True)
@@ -89,6 +97,10 @@ def main():
         right=struct.unpack(f"<{frames*channels}h",reference)
         for ch in range(channels):
             a=left[ch::channels]; b=right[ch::channels]
+            if args.diagnostic_delay:
+                a=(0,)*args.diagnostic_delay+a[:-args.diagnostic_delay]
+            if args.diagnostic_invert:
+                a=tuple(-x for x in a)
             rms_a=math.sqrt(sum(x*x for x in a)/frames)
             rms_b=math.sqrt(sum(x*x for x in b)/frames)
             envelope_a=[math.sqrt(sum(x*x for x in a[i:i+4800])/4800) for i in range(0,frames,4800)]

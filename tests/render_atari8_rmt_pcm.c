@@ -10,12 +10,17 @@ int main(int argc, char **argv)
     uint8_t *data;
     Atari8RmtPlayer *player;
     long size;
-    unsigned long seconds;
+    unsigned long seconds, diagnostic_clock=0;
     char *end;
     int16_t frame[2];
-    if (argc!=4 || !*argv[3] || *argv[3]=='-') return 2;
+    if ((argc!=4 && argc!=5) || !*argv[3] || *argv[3]=='-') return 2;
     errno=0; seconds=strtoul(argv[3],&end,10);
     if (errno || *end || !seconds || seconds>120) return 2;
+    if (argc==5) {
+        if (!*argv[4] || *argv[4]=='-') return 2;
+        errno=0; diagnostic_clock=strtoul(argv[4],&end,10);
+        if (errno || *end || diagnostic_clock<1700000u || diagnostic_clock>1850000u) return 2;
+    }
     input=fopen(argv[1],"rb");
     if (!input) return 2;
     if (fseek(input,0,SEEK_END) || (size=ftell(input))<=0 || size>8L*1024*1024 ||
@@ -27,6 +32,8 @@ int main(int argc, char **argv)
     if (!ok || atari8_rmt_player_open(player,data,(size_t)size,0,48000,false)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
     }
+    /* Diagnostic-only timebase experiment; no production player change. */
+    if (diagnostic_clock) player->pcm.clock_hz=(uint32_t)diagnostic_clock;
     output=fopen(argv[2],"wb");
     if (!output) { free(data); free(player); return 2; }
     unsigned channels=player->song.info.channels==8u ? 2u : 1u;
