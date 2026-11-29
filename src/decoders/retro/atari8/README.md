@@ -1795,3 +1795,24 @@ possible. Do not introduce IRQEN-dependent audio timing solely to
 match Altirra. Retain both timing flags as opt-in. Re-run the
 full-duration 16-row comparison after the delayed AUDF capture
 change, before considering further changes. Default decoder unchanged.
+
+### SAP timing research checkpoint
+
+Local d020834 full-duration comparison: 16/16 successful renders
+with exact PCM shape (12 compatibility subsongs, four standard
+controls). Combined timing versus legacy: seven full-track RMS
+correlations improved and nine decreased relative to ASAP. Major
+unresolved differences include Get Lucky (.968244 -> .854955),
+Microx song 3 (.273549 -> -.303391), and Face of the Galaxy
+(.963729 -> .954244; tail -.006920 -> .083959). ASAP correlation
+is not hardware fidelity; independent Altirra PCM probes support
+relative channel polarity and mute-phase preservation in Sauti,
+but AUDF timing differs depending on IRQEN in Altirra. No physical
+POKEY verification. Keep legacy production default; retain optional
+STIMER and slow timing experiments and all diagnostic probes.
+Stop the current timing investigation at this checkpoint rather
+than tuning to individual tracks. Functional SAP B/C/D/S/R scope
+remains complete within documented limits; full final strict and
+sanitizer regression on current revision still pending. Do not
+claim cycle-exact POKEY or sample-exact audio. No MaktabaSauti
+integration or merge of the Atari8 family at this checkpoint.
