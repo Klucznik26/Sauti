@@ -233,7 +233,7 @@ static void test_portamento(void)
     data[18]=(uint8_t)-12; /* descend in pitch, so divider increases */
     data[21]=0x23; /* three every other tick */
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,36)==ATARI8_RMT_OK);
-    const uint8_t up[]={30,30,30,33,33,36};
+    const uint8_t up[]={29,29,29,32,32,35};
     for (unsigned i=0;i<sizeof(up);++i)
         CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==up[i]);
 }
@@ -367,6 +367,15 @@ static void test_high_pure_fallback(void)
     for (unsigned note=42;note<=60;++note) {
         CHECK(atari8_rmt_voice_init_note(&voice,&instrument,(uint8_t)note)==ATARI8_RMT_OK);
         CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==62u-note);
+    }
+    const uint8_t notes[]={5,6,36,39};
+    const int correction[]={-1,1,-1,-1};
+    for (unsigned i=0;i<4;++i) {
+        uint8_t equal;
+        CHECK(atari8_rmt_equal_pure_frequency(notes[i],&equal)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,notes[i])==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK &&
+              out.audf==(uint8_t)((int)equal+correction[i]));
     }
 }
 

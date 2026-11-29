@@ -102,6 +102,12 @@ static Atari8RmtResult tune8(const Atari8RmtVoice *voice, uint8_t note,
          * driver. Explicit caller tables always take priority above. */
         if (r==ATARI8_RMT_OK && note>=42u && *out>62u-note)
             *out=(uint8_t)(62u-note);
+        /* Four lower pitches differ by one divider from the mathematical
+         * rounding in the standard-driver tuning measured independently. */
+        if (r==ATARI8_RMT_OK) {
+            if (note==5u || note==36u || note==39u) --*out;
+            else if (note==6u) ++*out;
+        }
         return r;
     }
     return atari8_rmt_approx_bass_frequency(note,distortion,out);

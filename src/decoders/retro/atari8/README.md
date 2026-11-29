@@ -1238,6 +1238,14 @@ samples; the remaining 17 register counts were unchanged. These samples
 do not demonstrate full-song, waveform or PCM equivalence. Explicit tuning
 tables still override this approximation.
 
+Subsequently, four one-divider corrections for notes 5, 6, 36 and 39
+raised the same five-distortion synthetic comparison to 61/61 each.
+In the same 1,500-frame Aurora sample, 17 of 18 registers matched on
+every sampled frame, and register 9 matched 1,110/1,500; its remaining
+differences involve other tuning behavior. This is not a PCM, timing,
+whole-song, or alternative-driver equivalence claim. Supplied tuning
+tables continue to take precedence over these default corrections.
+
 #### Command 7 driver variation (diagnostic)
 
 `tests/probe_atari8_rmt_command7.py` compares locally supplied SAP drivers
