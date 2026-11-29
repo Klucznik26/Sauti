@@ -1278,6 +1278,15 @@ remaining frequency registers matched 4,761, 5,598 and 4,559 frames.
 These are sample-boundary register comparisons, not PCM or general-driver
 equivalence. Voice and adapter tests pass with ASan/UBSan.
 
+Subsequently, empirical corrections to the calculated linked dividers
+raised the standard-driver single-note comparison to 61/61. The locally
+supplied standard SAP and ASAP's native RMT player agreed for all 61
+synthetic linked notes. Without a supplied tuning profile, the local Why
+Do You Dance With Me RMT now matches all 18 registers over 5,800 sampled
+video frames. This is not evidence of intra-frame timing, PCM or modified
+driver equivalence. The corrections apply only to the built-in fallback;
+caller tables and the physical approximation helper remain unchanged.
+
 #### Command 7 driver variation (diagnostic)
 
 `tests/probe_atari8_rmt_command7.py` compares locally supplied SAP drivers

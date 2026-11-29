@@ -130,6 +130,14 @@ static void test_linked_bass(void)
         unsigned divisor=((unsigned)out.audf<<8 | out.audf_low)+7u;
         CHECK(divisor%3u!=0u && divisor%5u!=0u);
     }
+    const uint8_t check_notes[]={0,1,5,13,27,28,41,44,60};
+    const uint16_t check_dividers[]={0x0df2,0x0d33,0x0a8c,0x06ae,0x02f4,0x02c8,0x014e,0x0115,0x006a};
+    for (unsigned i=0;i<sizeof(check_notes);++i) {
+        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,check_notes[i])==ATARI8_RMT_OK);
+        voice.channel=1;
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked &&
+              (((unsigned)out.audf<<8)|out.audf_low)==check_dividers[i]);
+    }
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && !out.linked && out.audc==0xcf);
     uint8_t bass8;

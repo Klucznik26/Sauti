@@ -177,6 +177,13 @@ static Atari8RmtResult tune8(const Atari8RmtVoice *voice, uint8_t note,
 
 static Atari8RmtResult tune16(const Atari8RmtVoice *voice, uint8_t note, unsigned index, uint16_t *out)
 {
+    Atari8RmtResult result;
+    /* Corrections to the independently calculated divider, measured on
+     * synthetic notes against the standard driver. They are not used for
+     * caller-supplied tuning or the physical approximation helper. */
+    static const int8_t correction[]={
+        -46,-33,0,2,3,-7,4,-2,5,8,5,8,-4,8,0,-6,-2,-5,-5,-1,0,1,5,3,0,3,1,2
+    };
     if (voice->tuning && (voice->tuning->present&ATARI8_RMT_TUNING_PER_DISTORTION16) &&
         (voice->tuning->per_distortion16_mask&(1u<<index))) {
         *out=voice->tuning->per_distortion16[index][note];
@@ -188,7 +195,12 @@ static Atari8RmtResult tune16(const Atari8RmtVoice *voice, uint8_t note, unsigne
     }
     /* Empirical tuning constant for the standard driver; this does not
      * change the emulated POKEY clock or the physical approximation API. */
-    return bass16_frequency(note,out,1777423u);
+    result=bass16_frequency(note,out,1777423u);
+    if (result!=ATARI8_RMT_OK) return result;
+    if (note<sizeof(correction)) *out=(uint16_t)((int)*out+correction[note]);
+    else if (note==41u) *out=(uint16_t)(*out+3u);
+    else if (note==44u) *out=(uint16_t)(*out-2u);
+    return ATARI8_RMT_OK;
 }
 
 bool atari8_rmt_tuning_valid(const Atari8RmtTuning *tuning)
