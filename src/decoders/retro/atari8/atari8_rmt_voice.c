@@ -95,7 +95,7 @@ Atari8RmtResult atari8_rmt_voice_init_note(Atari8RmtVoice *voice,
     r=atari8_rmt_envelope_init(&next.envelope,instrument);
     if (r!=ATARI8_RMT_OK) return r;
     /* Delay zero explicitly disables modulation effects. */
-    if (instrument->audctl || (instrument->delay && instrument->vibrato>3u))
+    if (instrument->delay && instrument->vibrato>3u)
         return ATARI8_RMT_UNSUPPORTED;
     if (instrument->table_end<12u || instrument->table_loop<12u ||
         instrument->table_loop>instrument->table_end)

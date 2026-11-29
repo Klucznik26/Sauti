@@ -2126,6 +2126,20 @@ sanitizer regression on current revision still pending. Do not
 claim cycle-exact POKEY or sample-exact audio. No MaktabaSauti
 integration or merge of the Atari8 family at this checkpoint.
 
+### Experimental RMT manual AUDCTL — 2026-11-29
+
+The player now combines the manual AUDCTL bytes of active instruments
+per POKEY, together with automatically selected modes. In synthetic mono
+tests, every individual AUDCTL bit and FF on each of four channels matched
+all nine ASAP registers over four frames (144/144 rows). A separate
+two-instrument fixture with different masks matched all registers for ten
+frames. Local tests cover the individual bits on both stereo chips and
+combining masks. This verifies register selection, not every audible mode,
+mode transition, filter interaction or POKEY cycle-level behaviour.
+
+    python3 tests/probe_atari8_rmt_audctl.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan build/dump_atari8_rmt_registers
+
 ### Experimental RMT portamento — 2026-11-29
 
 Command 5 maintains a target and an independently advancing divider, with

@@ -116,6 +116,10 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                 audctl|=(uint8_t)(ch==0 ? 0x04u : 0x02u);
             }
         }
+        for (unsigned ch=0;ch<4;++ch) {
+            unsigned index=chip*4u+ch;
+            if (produced[index]) audctl|=next.voice[index].envelope.instrument.audctl;
+        }
         for (unsigned ch=0;ch<4;++ch)
             if (!atari8_core_write(&next.core,(uint16_t)(base+ch*2u),audf[ch]) ||
                 !atari8_core_write(&next.core,(uint16_t)(base+ch*2u+1u),audc[ch]))
