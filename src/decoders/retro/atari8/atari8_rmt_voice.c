@@ -129,7 +129,6 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     next=*voice;
     r=atari8_rmt_envelope_next(&next.envelope,&step);
     if (r!=ATARI8_RMT_OK) return r;
-    if (step.portamento) return ATARI8_RMT_UNSUPPORTED;
     result.filter=step.filter && voice->channel<2u;
     if (!next.table_ticks) {
         const Atari8RmtInstrument *instrument=&next.envelope.instrument;
@@ -175,7 +174,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         result.audf=next.frequency;
         result.audc=(uint8_t)((step.distortion<<4)|effective_volume);
     } else if (step.command==0u || step.command==1u || step.command==2u || step.command==3u ||
-               step.command==4u || step.command==7u) {
+               step.command==4u || step.command==5u || step.command==7u) {
         uint8_t note=next.note;
         bool dac=step.command==7u && step.parameter==0x80u;
         bool standard=step.distortion<=10u && step.distortion!=6u;
@@ -194,6 +193,8 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         } else {
             bool joined=step.distortion==6u && (next.channel&1u)!=0u;
             uint16_t period16=0;
+            if (joined && (step.command==5u || step.portamento))
+                return ATARI8_RMT_UNSUPPORTED;
             if (joined) {
                 r=atari8_rmt_approx_bass16_frequency(note,&period16);
                 if (r==ATARI8_RMT_OK) {
@@ -210,6 +211,13 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             }
             if (r!=ATARI8_RMT_OK) return r;
             if (!joined) {
+                if (step.command==5u) {
+                    next.porta_target=next.frequency;
+                    if (!step.parameter) next.porta_current=next.porta_target;
+                    next.porta_speed=(uint8_t)(step.parameter>>4);
+                    next.porta_counter=next.porta_speed;
+                    next.porta_depth=(uint8_t)(step.parameter&15u);
+                }
                 next.frequency=(uint8_t)(next.frequency+next.frequency_shift);
                 next.frequency=(uint8_t)(next.frequency+vibrato);
                 if (next.envelope.instrument.table_control&0x80u)
@@ -223,6 +231,16 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     } else {
         return ATARI8_RMT_UNSUPPORTED;
     }
+    if (next.porta_counter && !--next.porta_counter) {
+        unsigned current=next.porta_current, target=next.porta_target;
+        unsigned depth=next.porta_depth;
+        next.porta_counter=next.porta_speed;
+        if (current<target) current=target-current<=depth ? target : current+depth;
+        else if (current>target) current=current-target<=depth ? target : current-depth;
+        next.porta_current=(uint8_t)current;
+    }
+    if (step.portamento)
+        result.audf=(uint8_t)(next.porta_current+next.frequency_shift);
     *voice=next;
     *output=result;
     return ATARI8_RMT_OK;

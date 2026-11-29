@@ -2126,6 +2126,21 @@ sanitizer regression on current revision still pending. Do not
 claim cycle-exact POKEY or sample-exact audio. No MaktabaSauti
 integration or merge of the Atari8 family at this checkpoint.
 
+### Experimental RMT portamento — 2026-11-29
+
+Command 5 maintains a target and an independently advancing divider, with
+speed/depth encoded in its parameter; the envelope flag selects this divider
+for output. An external ASAP comparison covered 72 generated register rows
+in both directions, including six speed/depth settings, and matched every
+register in those cases. The two test notes were chosen where the independent
+pure-frequency approximation matches the reference; tuning remains
+approximate generally. Linked 16-bit bass interactions are unsupported;
+other interactions, retrigger behaviour, invalid notes and full-song
+compatibility still require independent validation.
+
+    python3 tests/probe_atari8_rmt_portamento.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan build/dump_atari8_rmt_registers
+
 ### Experimental RMT envelope filter — 2026-11-29
 
 An envelope filter flag now uses POKEY high-pass mode on voices 1 and 2,
