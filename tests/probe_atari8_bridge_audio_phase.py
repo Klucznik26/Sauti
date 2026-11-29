@@ -47,11 +47,11 @@ def exact_step(a, n):
         raise RuntimeError(f"Incomplete cycle step: {clock}")
 
 
-def frequency_boundary(a, wav):
+def frequency_boundary(a, wav, irq_mask=0, delays=range(350, 366)):
     # One longer half-period (26 instead of 13 slow ticks) in CH2
     # inverts the eventual relative phase. Restoring AUDF before the
     # next reload distinguishes capture of the temporary value.
-    for delay in range(350, 366):
+    for delay in delays:
         a.hwpoke(0xD20E, 0)
         a.hwpoke(0xD20F, 0)
         a.hwpoke(0xD208, 0)
@@ -60,6 +60,7 @@ def frequency_boundary(a, wav):
             volume(a, ch, 3 if ch < 2 else 0)
         a.hwpoke(0xD209, 0)
         exact_step(a, 400)
+        a.hwpoke(0xD20E, irq_mask)
         a.hwpoke(0xD20F, 3)
         exact_step(a, delay)
         a.hwpoke(0xD202, 25)
@@ -71,19 +72,28 @@ def frequency_boundary(a, wav):
         single = capture(a, wav)
         if single < 1:
             raise RuntimeError("Single-channel reference is silent")
-        print(f"AUDF delay={delay} ratio={both/(2*single):.6f}", flush=True)
+        print(f"IRQEN={irq_mask:02X} AUDF delay={delay} "
+              f"ratio={both/(2*single):.6f}", flush=True)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("token_file")
-    p.add_argument("--frequency-boundary", action="store_true")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--frequency-boundary", action="store_true")
+    mode.add_argument("--irq-compare", action="store_true",
+                      help="repeat identical PCM boundary sweep with IRQEN 0 and 2")
     args = p.parse_args()
     with tempfile.TemporaryDirectory(prefix="sauti-pokey-phase-") as tmp:
         wav = Path(tmp) / "probe.wav"
         with AltirraBridge.from_token_file(args.token_file) as a:
             a.pause()
             a.boot_bare()
+            if args.irq_compare:
+                for irq_mask in (0, 2):
+                    a.boot_bare()
+                    frequency_boundary(a, wav, irq_mask, range(356, 365))
+                return
             if args.frequency_boundary:
                 frequency_boundary(a, wav)
                 return

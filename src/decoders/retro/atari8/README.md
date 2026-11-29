@@ -1773,3 +1773,12 @@ regression tests cover the 44 measured combinations plus PAL model
 predictions (88 cases). Strict tests pending. Earlier IRQ-disabled
 PCM phase threshold 362 differs from IRQ-enabled reload threshold
 360; do not treat both observations as a single confirmed edge.
+
+Local 6b75e5c strict POKEY suite PASS, including all 88 slow
+AUDF capture regressions. Native phase threshold now 360 for
+slow/combined, legacy/STIMER-only 355. Matches IRQ-enabled Altirra
+reload threshold but not earlier IRQ-disabled PCM threshold 362.
+Add --irq-compare: identical PCM procedure with IRQEN=0 and IRQEN=2,
+delays 356--364, same register setup and cycle-step chunk sizes.
+This tests whether IRQ configuration explains the discrepancy; no
+assumption that it does. No production changes. Local run pending.
