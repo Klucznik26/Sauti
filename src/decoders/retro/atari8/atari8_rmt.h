@@ -12,7 +12,8 @@ typedef enum {
     ATARI8_RMT_OK = 0,
     ATARI8_RMT_BAD_FORMAT,
     ATARI8_RMT_UNSUPPORTED,
-    ATARI8_RMT_RUNTIME
+    ATARI8_RMT_RUNTIME,
+    ATARI8_RMT_LIMIT
 } Atari8RmtResult;
 
 typedef struct {

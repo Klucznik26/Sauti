@@ -2126,6 +2126,24 @@ sanitizer regression on current revision still pending. Do not
 claim cycle-exact POKEY or sample-exact audio. No MaktabaSauti
 integration or merge of the Atari8 family at this checkpoint.
 
+### Experimental RMT sequence-cycle analysis — 2026-11-29
+
+The bounded cycle analyzer detects repeats of the row-scheduler state,
+including canonicalized sequence jumps, per-track cursors and song tempo.
+It reports intro/loop rows and instrument ticks, with a caller-supplied row
+limit; malformed non-advancing jumps are errors. No audio is rendered and
+no PCM, envelope-state, tail, or audible-loop equivalence is claimed. The
+reported cycle is a valid scheduler repeat and is not necessarily the
+earliest musically equivalent repeat. Three local reference modules yielded
+loops of 8,704, 24,320 and 12,672 instrument ticks respectively. This is
+internal analysis and is not yet a stream EOF/repeat policy.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_cycle.c \
+        tests/test_atari8_rmt_cycle.c -o build/test_atari8_rmt_cycle
+    build/test_atari8_rmt_cycle
+
 ### Experimental RMT out-of-range notes — 2026-11-29
 
 Notes beyond the playable range remain silent but now follow the 8-bit
