@@ -1526,3 +1526,8 @@ Added synthetic D auto-vs-explicit PCM/seek and common auto-open
 checks for B/C/D/S/R (R bypasses the duration ceiling). Local strict
 and ASan/UBSan validation pending. Automatic preflight is synchronous
 and optional; unknown TIME cannot be certified by this selector.
+
+Local 119f358 sanitizer run stopped at the common auto-open assertion:
+the ownership test intentionally zeroed the input before auto-open.
+Reorder tests, preserve ownership check and print type/status on failure.
+No decoder changes. Rerun sanitizer test to confirm.

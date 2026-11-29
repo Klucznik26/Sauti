@@ -931,13 +931,18 @@ static void test_common_stream(void)
         const uint8_t *payload=i<2?calls:(i<4?loop:regs);
         size_t len=i<2?sizeof(calls):(i<4?sizeof(loop):sizeof(regs));
         memcpy(data+n,payload,len); n+=len;
-        check_common_stream(data,n,"BCDSR"[i],i==4);
         Atari8SapStream *auto_stream=NULL;
         bool mode=true;
-        CHECK(atari8_sap_stream_open_auto(&auto_stream,data,n,0,8000,
-              i==4?0u:23u,&mode)==ATARI8_SAPB_OK && !mode);
+        Atari8SapbResult r=atari8_sap_stream_open_auto(&auto_stream,data,n,0,8000,
+              i==4?0u:23u,&mode);
+        if (r!=ATARI8_SAPB_OK || mode)
+            fprintf(stderr,"Auto-open fixture SAP-%c: status=%d mode=%u\n",
+                    "BCDSR"[i],(int)r,(unsigned)mode);
+        CHECK(r==ATARI8_SAPB_OK && !mode);
         CHECK(atari8_sap_stream_info(auto_stream)->type=="BCDSR"[i]);
         atari8_sap_stream_close(auto_stream);
+        /* This ownership test deliberately zeroes the input buffer. */
+        check_common_stream(data,n,"BCDSR"[i],i==4);
     }
     Atari8SapStream *s=NULL;
     size_t n=fixture(data,false,false);
