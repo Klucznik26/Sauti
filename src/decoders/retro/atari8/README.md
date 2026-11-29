@@ -1222,6 +1222,25 @@ Then native Atari8 formats (RMT first), with shared Atari8 backend and
 family-level integration deferred until appropriate. Keep reference tools
 and music external. No additional local test requested at this checkpoint.
 
+### RMT v1 intake (2026-11-29)
+
+RMT work now starts with a dependency-free, non-playing v1 module reader.
+It accepts the documented `RMT4` and `RMT8` binary-load layout, validates
+the first load segment and its absolute table addresses, and exposes module
+geometry plus the optional song name segment. Legacy pre-release layout
+(`version 0`) and the draft RMT v2 layout are deliberately reported as
+unsupported. This is not a player and is not registered in MaktabaSauti:
+the RMT replay routine must be independently implemented from the public
+format semantics, rather than copied from a GPL tracker/player.
+
+    make test-atari8-rmt
+
+Format reference: RASTER Music Tracker, "RMT Module File Format", v1,
+https://github.com/peterdell/RASTER-Music-Tracker/blob/dev/doc/rmt_format.md
+Synthetic tests and three local external RMT modules (one mono and two
+stereo) pass; external files remain outside the repository. This checks
+the header and table layout, not individual instrument or track events.
+
 
 ### Targeted CPU/POKEY trace diagnostic
 
