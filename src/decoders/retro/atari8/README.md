@@ -1261,6 +1261,22 @@ were traversed without errors. Exact event timing, cross-channel ordering,
 pattern end semantics and fidelity against the original player remain to be
 established; this cursor is not yet connected to audio output.
 
+The local external ASAP converter can wrap an RMT module and its reference
+player as SAP, then the Sauti SAP machine executes that external input.
+The diagnostics `tests/trace_atari8_sap_memory.c` and
+`tests/compare_atari8_rmt_track_ref.c` inspect explicitly supplied guest
+RAM addresses; no reference player or music is bundled. For local
+Chicken Valley, song 0, mono, track slots 0, 2 and 3, the byte offset after
+each of the first 64 rows matches for all 192 comparisons. This probes
+position progression, not note, volume, speed, sound or whole-song
+behavior; it relies on the chosen driver's RAM layout and 8-frame speed.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/*.c tests/compare_atari8_rmt_track_ref.c \
+        -o build/compare_atari8_rmt_track_ref
+    # Generate REFERENCE.sap externally using asapconv -o REFERENCE.sap INPUT.rmt.
+    build/compare_atari8_rmt_track_ref INPUT.rmt REFERENCE.sap 0 0x280 0x284 0x288 8 64
+
 
 ### Targeted CPU/POKEY trace diagnostic
 
