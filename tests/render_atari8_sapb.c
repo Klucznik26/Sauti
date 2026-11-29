@@ -174,6 +174,8 @@ int main(int argc,char **argv)
      * standard interval boundary, preserving RAM/CPU/PCM phase. */
     /* Diagnostic only: synchronize simple audio timers at playback open.
      * No change to library open/reset/seek or guest INIT execution. */
+    bool experimental_timing=argc>1 && !strcmp(argv[argc-1],"--experimental-timing");
+    if (experimental_timing) --argc;
     const char *replay_path=NULL;
     static const char replay_prefix[]="--replay-writes=";
     if (argc>1 && !strncmp(argv[argc-1],replay_prefix,sizeof(replay_prefix)-1u)) {
@@ -214,7 +216,11 @@ int main(int argc,char **argv)
     if (argc<3 || argc>5 || (milliseconds && argc<4) ||
         (argc>=4 && !integer(argv[3],1,milliseconds?5999999L:300L,&duration))
         || (argc==5 && !integer(argv[4],-1,255,&song))) {
-        fprintf(stderr,"Usage: %s INPUT.sap OUTPUT.wav [duration 1..300 s] [song -1..255] [--milliseconds (1..5999999 ms)] [--no-wav] [--frame-restart] [--pokey-profile] [--nonlinear-mix|--linear-mix] [--switch-after=N] [--sync-init-timers] [--replay-writes=PATH]\n",argv[0]);
+        fprintf(stderr,"Usage: %s INPUT.sap OUTPUT.wav [duration 1..300 s] [song -1..255] [--milliseconds (1..5999999 ms)] [--no-wav] [--frame-restart] [--pokey-profile] [--nonlinear-mix|--linear-mix] [--switch-after=N] [--sync-init-timers] [--replay-writes=PATH] [--experimental-timing]\n",argv[0]);
+        return 2;
+    }
+    if (experimental_timing && (replay_path || sync_init || switch_after>=0)) {
+        fputs("Use experimental timing alone, with a fixed scheduler\n",stderr);
         return 2;
     }
     FILE *in=fopen(argv[1],"rb");
@@ -232,7 +238,7 @@ int main(int argc,char **argv)
     Atari8Sapb s={0};
     Output out={0};
     Atari8PokeyProfile pokey_profile={0};
-    Atari8SapbResult r=atari8_sapb_open_mode(&s,data,(size_t)n,(int)song,48000,sink,&out,restart);
+    Atari8SapbResult r=atari8_sapb_open_model(&s,data,(size_t)n,(int)song,48000,sink,&out,restart,experimental_timing);
     free(data);
     if (r!=ATARI8_SAPB_OK) { diagnostic(&s,"INIT/parse",r); return 1; }
     if (switch_after>=0 && s.info.type!='B') {
@@ -274,6 +280,7 @@ int main(int argc,char **argv)
     s.machine.nonlinear_mix=nonlinear;
     puts(nonlinear ? "POKEY mixer: nonlinear" : "POKEY mixer: legacy linear");
     if (restart) fputs("Experimental frame-restart policy enabled\n",stderr);
+    if (experimental_timing) fputs("Experimental POKEY timing enabled before INIT\n",stderr);
     out.channels=s.info.stereo?2u:1u;
     out.limit=(uint64_t)duration*(milliseconds?48u:48000u);
     if (!no_wav) {

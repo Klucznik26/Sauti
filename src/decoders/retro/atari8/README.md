@@ -1671,3 +1671,13 @@ observed boundary; test all offsets for both divisors. Audio waveform
 edge timing, pending borrow cancellation, IRQEN propagation and mode
 transitions remain unverified. Default playback remains unchanged.
 Local strict regression pending.
+
+Local e26303b strict POKEY suite PASS, including experimental STIMER
+and slow IRQ phase regressions. Add renderer-only --experimental-timing
+option (last argument) and internal open_model to enable the prototype
+before INIT on every active chip. All existing open_mode callers still
+use legacy timing. Reject combinations with write replay, post-INIT
+sync or midstream scheduler switch. First real-song A/B validation
+pending; no change to public adapter, preflight or default playback.
+Comparison against ASAP is a diagnostic, not an independent audio
+oracle. AltirraBridge IRQ agreement does not certify waveform phase.
