@@ -286,6 +286,13 @@ static void test_portamento_frequency_table(void)
     data[14]=0x0b; data[15]=0;
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==0);
+    /* Joined command 5 initializes the target for the following unjoined
+     * portamento step, including the frequency-table offset. */
+    data[14]=0x56; data[15]=0; data[17]=0x0b; data[18]=0;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    voice.channel=1;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && !out.linked && out.audf==97);
 }
 
 static void test_linked_direct_reuses_resolved_note(void)
@@ -307,6 +314,13 @@ static void test_linked_direct_reuses_resolved_note(void)
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked && out.audf_low==24);
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked && out.audf_low==26);
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked && out.audf_low==26);
+    /* The joined direct command bypasses invalid-note muting and writes
+     * zero to both dividers while keeping the waveform and volume. */
+    data[14]=0x16;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    voice.channel=1; voice.resolved_note=145;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked &&
+          out.audf_low==0 && out.audf==0 && out.audc==0xcf);
 }
 
 static void test_linked_set_note_frequency_table(void)

@@ -325,7 +325,17 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             note=(uint8_t)(note+next.table_value);
         if (step.command==1u) note=next.resolved_note;
         else next.resolved_note=note;
-        if (note>60u) {
+        if (note>60u && step.command==1u && kind>=3u && (next.channel&1u) &&
+            !next.inhibit_linked && effective_volume) {
+            /* The direct command does not repeat the normal invalid-note
+             * silence check. On the joined path the standard driver emits
+             * a zero divider and retains the selected waveform and volume. */
+            next.frequency=0;
+            result.linked=true;
+            result.audf_low=0;
+            result.audf=0;
+            result.audc=(uint8_t)(waveform|effective_volume);
+        } else if (note>60u) {
             /* Out-of-range notes are silent, but still pass through the
              * ordinary 8-bit divider/modulation path. */
             unsigned index=step.distortion/2u;
@@ -362,8 +372,9 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                     uint8_t target;
                     r=tune8(&next,note,12u,kind==4u,step.distortion/2u,&target);
                     if (r!=ATARI8_RMT_OK) return r;
-                    next.porta_target=target;
-                    if (!step.parameter) next.porta_current=target;
+                    next.porta_target=(uint8_t)(target+
+                        ((next.envelope.instrument.table_control&0x80u) ? next.table_value : 0u));
+                    if (!step.parameter) next.porta_current=next.porta_target;
                     next.porta_speed=(uint8_t)(step.parameter>>4);
                     next.porta_counter=next.porta_speed;
                     next.porta_depth=(uint8_t)(step.parameter&15u);
