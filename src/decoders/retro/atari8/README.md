@@ -1453,3 +1453,27 @@ test, not a hardware measurement. Production implementation unchanged.
 Local strict C99 compilation and execution pending. Independent
 reference remains necessary for remaining hardware-timing questions;
 do not tune to ASAP's volume-zero phase inversion.
+
+
+### Standard-scheduler failure recheck and forward seek
+
+Local strict POKEY regression at 4db721f passed all 8,000 new
+mute-phase combinations. All 12 legacy full-duration compatibility
+rows still fail the standard PLAYER budget (machine status 4).
+B: Chromatics 0 completed calls, Face 729, Get Lucky 6771,
+Graphic Demo 8 6912. Face/Graphic Demo reach zero/BRK loops.
+D: five self-loop waits (Lemmings, Microx 4, Cygnus Lyrae,
+Star Pawns, Vaxeen 4U); three other long-running sample-related
+loops (Microx 3, Photographic, Poison). No blanket watchdog increase,
+no name-based hacks, and no forced standard-policy promotion.
+The explicit frame-restart mode remains available; fidelity and
+independent reference checks are not complete. Altirra GUI testing
+was inconclusive (program error), not a hardware oracle.
+
+Forward executable SAP seeks now clone the private decoder state
+and unread PCM, rebind CPU bus and capture sink contexts, discard
+only the remaining distance, and commit on success. Backward/reset
+seeks still replay from the beginning. No change to scheduling,
+resource limits, public adapter registration or SAP-R. Extended
+PCM equality targets exercise within-buffer and forward interval
+crossings. Strict regression/sanitizer execution pending.

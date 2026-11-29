@@ -700,7 +700,7 @@ static void check_stream(const uint8_t *data,size_t n,int song,bool restart)
         CHECK(atari8_sapb_stream_tell(s)==pos);
     } while(r==ATARI8_SAPB_OK);
     CHECK(r==ATARI8_SAPB_EOF && pos==ref.n);
-    const uint64_t targets[]={0,17,1000,31,1102,1101,0};
+    const uint64_t targets[]={0,17,114,211,500,1000,1097,31,1102,1101,0};
     for(unsigned k=0;k<sizeof(targets)/sizeof(targets[0]);++k) {
         uint64_t target=targets[k];
         CHECK(atari8_sapb_stream_seek(s,target)==ATARI8_SAPB_OK);

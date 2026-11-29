@@ -58,6 +58,34 @@ static void free_state(StreamState *s)
     }
 }
 
+/* Private checkpoint of the owned machine, including PCM integrator
+ * and unread frames. The only self-pointers in this decoder are the
+ * CPU bus context and our capture sink context. Rebind both before
+ * the copy is used. No external observers are installed by this API. */
+static Atari8SapbResult clone_state(const StreamState *src, StreamState **out)
+{
+    *out=NULL;
+    StreamState *s=malloc(sizeof(*s));
+    if (!s) return ATARI8_SAPB_RUNTIME;
+    *s=*src;
+    s->buffer=NULL;
+    s->capacity=s->begin=s->end=0;
+    s->decoder.machine.cpu.bus=&s->decoder.machine;
+    s->decoder.machine.sink_context=s;
+    size_t unread=src->end-src->begin;
+    if (unread) {
+        s->buffer=malloc(unread*sizeof(*s->buffer));
+        if (!s->buffer) {
+            free_state(s);
+            return ATARI8_SAPB_RUNTIME;
+        }
+        memcpy(s->buffer,src->buffer+src->begin,unread*sizeof(*s->buffer));
+        s->capacity=s->end=unread;
+    }
+    *out=s;
+    return ATARI8_SAPB_OK;
+}
+
 static Atari8SapbResult new_state(const Atari8SapbStream *owner, StreamState **out)
 {
     *out=NULL;
@@ -186,7 +214,12 @@ Atari8SapbResult atari8_sapb_stream_seek(Atari8SapbStream *s, uint64_t position)
     if (atari8_sapb_stream_length(s,&length) && position>length)
         return ATARI8_SAPB_BAD_FORMAT;
     StreamState *next;
-    Atari8SapbResult r=new_state(s,&next);
+    /* A forward seek only needs to replay the distance from the
+     * current position. Keep reset/backward seeks and fault recovery
+     * on a fresh instance. Commit only after successful discard. */
+    bool forward=position>0 && position>=s->state->position &&
+        (s->state->terminal==ATARI8_SAPB_OK || s->state->terminal==ATARI8_SAPB_EOF);
+    Atari8SapbResult r=forward ? clone_state(s->state,&next) : new_state(s,&next);
     if (r!=ATARI8_SAPB_OK) return r;
     while (next->position<position) {
         uint64_t remaining=position-next->position;
