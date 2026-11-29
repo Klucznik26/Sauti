@@ -1241,6 +1241,13 @@ Synthetic tests and three local external RMT modules (one mono and two
 stereo) pass; external files remain outside the repository. This checks
 the header and table layout, not individual instrument or track events.
 
+The standalone reader also exposes bounded track slices and decodes note,
+volume, pause, speed, jump and end events. It does not execute jumps or
+render instruments. Duplicate and absent track pointers are supported;
+malformed offsets and truncated events fail without advancing the cursor.
+The test program accepts local RMT paths and walks their track events; the
+three local modules above yielded 6,865 decoded events in 161 tracks.
+
 
 ### Targeted CPU/POKEY trace diagnostic
 

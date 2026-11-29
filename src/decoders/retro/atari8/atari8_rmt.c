@@ -100,3 +100,101 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
     *info = x;
     return ATARI8_RMT_OK;
 }
+
+static uint16_t track_address(const Atari8RmtInfo *info, size_t number)
+{
+    size_t lo = (size_t)(info->tracks_lo_address - info->load_address);
+    size_t hi = (size_t)(info->tracks_hi_address - info->load_address);
+    return (uint16_t)info->segment[lo + number] |
+           ((uint16_t)info->segment[hi + number] << 8);
+}
+
+Atari8RmtResult atari8_rmt_track(const Atari8RmtInfo *info, size_t number,
+                                 Atari8RmtTrack *track)
+{
+    Atari8RmtTrack result = {0};
+    uint16_t address;
+    size_t limit;
+    if (!info || !track || !info->segment || number >= info->track_count ||
+        info->tracks_lo_address < info->load_address ||
+        info->tracks_hi_address < info->load_address ||
+        !in_segment(info->load_address, info->segment_size,
+                    info->tracks_lo_address, info->track_count) ||
+        !in_segment(info->load_address, info->segment_size,
+                    info->tracks_hi_address, info->track_count))
+        return ATARI8_RMT_BAD_FORMAT;
+    address = track_address(info, number);
+    if (!address) {
+        *track = result;
+        return ATARI8_RMT_OK;
+    }
+    if (address < info->load_address || address >= info->sequence_address ||
+        (size_t)(address - info->load_address) >= info->segment_size ||
+        (size_t)address < (size_t)info->tracks_hi_address + info->track_count)
+        return ATARI8_RMT_BAD_FORMAT;
+    limit = info->sequence_address;
+    for (size_t n = 0; n < info->track_count; ++n) {
+        uint16_t next = track_address(info, n);
+        if (next > address && next < limit)
+            limit = next;
+    }
+    result.data = info->segment + (address - info->load_address);
+    result.size = limit - address;
+    if (result.size > 256u)
+        result.size = 256u;
+    result.address = address;
+    *track = result;
+    return ATARI8_RMT_OK;
+}
+
+Atari8RmtResult atari8_rmt_event(const Atari8RmtTrack *track, size_t *offset,
+                                 Atari8RmtEvent *event)
+{
+    Atari8RmtEvent result = {0};
+    uint8_t first, note, high;
+    size_t pos;
+    if (!track || !offset || !event || !track->data || *offset >= track->size)
+        return ATARI8_RMT_BAD_FORMAT;
+    pos = *offset;
+    first = track->data[pos];
+    note = first & 0x3fu;
+    high = first >> 6;
+    result.size = 1u;
+    if (note <= 0x3du) {
+        uint8_t second;
+        if (track->size - pos < 2u)
+            return ATARI8_RMT_BAD_FORMAT;
+        second = track->data[pos + 1u];
+        result.type = note == 0x3du ? ATARI8_RMT_VOLUME : ATARI8_RMT_NOTE;
+        result.note = note;
+        result.instrument = second >> 2;
+        result.volume = (uint8_t)((high << 2) | (second & 3u));
+        result.size = 2u;
+    } else if (note == 0x3eu) {
+        result.type = ATARI8_RMT_PAUSE;
+        result.value = high;
+        if (!high) {
+            if (track->size - pos < 2u)
+                return ATARI8_RMT_BAD_FORMAT;
+            result.value = track->data[pos + 1u];
+            result.size = 2u;
+            if (!result.value)
+                result.type = ATARI8_RMT_TRACK_END;
+        }
+    } else if (high == 3u) {
+        result.type = ATARI8_RMT_TRACK_END;
+    } else if (high == 1u) {
+        return ATARI8_RMT_BAD_FORMAT;
+    } else {
+        if (track->size - pos < 2u)
+            return ATARI8_RMT_BAD_FORMAT;
+        result.type = high == 0u ? ATARI8_RMT_SPEED : ATARI8_RMT_JUMP;
+        result.value = track->data[pos + 1u];
+        result.size = 2u;
+        if (result.type == ATARI8_RMT_JUMP && result.value >= track->size)
+            return ATARI8_RMT_BAD_FORMAT;
+    }
+    *event = result;
+    *offset = pos + result.size;
+    return ATARI8_RMT_OK;
+}

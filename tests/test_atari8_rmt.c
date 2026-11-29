@@ -41,14 +41,99 @@ static void external_file(const char *path)
     CHECK(data && fread(data,1,(size_t)n,f)==(size_t)n);
     CHECK(fclose(f)==0);
     CHECK(atari8_rmt_parse(data,(size_t)n,&info)==ATARI8_RMT_OK);
-    printf("PASS: %s (%u channels, %zu tracks)\n",path,info.channels,info.track_count);
+    size_t events=0, present=0;
+    for (size_t k=0;k<info.track_count;++k) {
+        Atari8RmtTrack track;
+        size_t pos=0, rows=0;
+        CHECK(atari8_rmt_track(&info,k,&track)==ATARI8_RMT_OK);
+        if (!track.data) continue;
+        ++present;
+        while (pos<track.size && rows<info.track_length) {
+            Atari8RmtEvent event;
+            CHECK(atari8_rmt_event(&track,&pos,&event)==ATARI8_RMT_OK);
+            ++events;
+            if (event.type==ATARI8_RMT_TRACK_END || event.type==ATARI8_RMT_JUMP)
+                break;
+            if (event.type==ATARI8_RMT_PAUSE) rows+=event.value;
+            else if (event.type!=ATARI8_RMT_SPEED) ++rows;
+        }
+    }
+    printf("PASS: %s (%u channels, %zu present tracks, %zu events)\n",
+           path,info.channels,present,events);
     free(data);
+}
+
+static void test_events(void)
+{
+    static const uint8_t bytes[]={0xc5,0x9b, 0x7d,0x02, 0xbe,
+                                  0x3e,0x09, 0x3f,0x06, 0xbf,0x00,
+                                  0x3e,0x00, 0xff};
+    Atari8RmtTrack track={bytes,sizeof(bytes),0x4000};
+    Atari8RmtEvent e;
+    size_t pos=0;
+    CHECK(atari8_rmt_event(&track,&pos,&e)==ATARI8_RMT_OK &&
+          e.type==ATARI8_RMT_NOTE && e.note==5 && e.instrument==38 &&
+          e.volume==15 && pos==2);
+    CHECK(atari8_rmt_event(&track,&pos,&e)==ATARI8_RMT_OK &&
+          e.type==ATARI8_RMT_VOLUME && e.volume==6 && pos==4);
+    CHECK(atari8_rmt_event(&track,&pos,&e)==ATARI8_RMT_OK &&
+          e.type==ATARI8_RMT_PAUSE && e.value==2 && pos==5);
+    CHECK(atari8_rmt_event(&track,&pos,&e)==ATARI8_RMT_OK &&
+          e.type==ATARI8_RMT_PAUSE && e.value==9 && pos==7);
+    CHECK(atari8_rmt_event(&track,&pos,&e)==ATARI8_RMT_OK &&
+          e.type==ATARI8_RMT_SPEED && e.value==6 && pos==9);
+    CHECK(atari8_rmt_event(&track,&pos,&e)==ATARI8_RMT_OK &&
+          e.type==ATARI8_RMT_JUMP && e.value==0 && pos==11);
+    CHECK(atari8_rmt_event(&track,&pos,&e)==ATARI8_RMT_OK &&
+          e.type==ATARI8_RMT_TRACK_END && pos==13);
+    CHECK(atari8_rmt_event(&track,&pos,&e)==ATARI8_RMT_OK &&
+          e.type==ATARI8_RMT_TRACK_END && pos==14);
+    CHECK(atari8_rmt_event(&track,&pos,&e)==ATARI8_RMT_BAD_FORMAT && pos==14);
+    for (unsigned first=0;first<256u;++first) {
+        uint8_t truncated=(uint8_t)first;
+        Atari8RmtTrack short_track={&truncated,1,0};
+        Atari8RmtEvent untouched;
+        memset(&untouched,0x5a,sizeof(untouched));
+        e=untouched; pos=0;
+        Atari8RmtResult r=atari8_rmt_event(&short_track,&pos,&e);
+        if (r==ATARI8_RMT_BAD_FORMAT)
+            CHECK(pos==0 && memcmp(&e,&untouched,sizeof(e))==0);
+        else CHECK(r==ATARI8_RMT_OK && pos==1);
+    }
+    { const uint8_t invalid[]={0xbf,2};
+      Atari8RmtTrack t={invalid,sizeof(invalid),0}; pos=0;
+      CHECK(atari8_rmt_event(&t,&pos,&e)==ATARI8_RMT_BAD_FORMAT && pos==0); }
+}
+
+static void test_tracks(void)
+{
+    uint8_t p[128];
+    Atari8RmtInfo info;
+    Atari8RmtTrack t;
+    size_t n=module(p,false,false);
+    /* Track 0 and 2 share one address; track 1 begins four bytes later. */
+    p[6+0x14]=0x1a; p[6+0x15]=0x1e; p[6+0x16]=0x1a;
+    p[6+0x17]=p[6+0x18]=p[6+0x19]=0x40;
+    CHECK(atari8_rmt_parse(p,n,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_track(&info,0,&t)==ATARI8_RMT_OK &&
+          t.data==p+6+0x1a && t.address==0x401a && t.size==4);
+    CHECK(atari8_rmt_track(&info,1,&t)==ATARI8_RMT_OK && t.size==2);
+    CHECK(atari8_rmt_track(&info,2,&t)==ATARI8_RMT_OK && t.size==4);
+    p[6+0x16]=p[6+0x19]=0;
+    CHECK(atari8_rmt_track(&info,2,&t)==ATARI8_RMT_OK && !t.data && !t.size);
+    CHECK(atari8_rmt_track(&info,3,&t)==ATARI8_RMT_BAD_FORMAT);
+    p[6+0x14]=0x17;
+    CHECK(atari8_rmt_track(&info,0,&t)==ATARI8_RMT_BAD_FORMAT);
+    p[6+0x14]=0x20;
+    CHECK(atari8_rmt_track(&info,0,&t)==ATARI8_RMT_BAD_FORMAT);
 }
 
 int main(int argc, char **argv)
 {
     uint8_t p[128];
     Atari8RmtInfo i;
+    test_events();
+    test_tracks();
     size_t n=module(p,false,false);
     CHECK(atari8_rmt_parse(p,n,&i)==ATARI8_RMT_OK);
     CHECK(i.channels==4 && i.track_length==256 && i.song_speed==6 &&
