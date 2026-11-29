@@ -1375,6 +1375,18 @@ replace the POKEY model solely to fit this discrepancy. These results
 suggest one possible source of PCM phase differences that register
 snapshots cannot reveal; other distortions and channels remain untested.
 
+An independent full AltirraSDL PAL probe now covers the same five AUDF
+values and four mute durations. Two synchronized pure channels were
+recorded before and after muting one, normalized against a single-channel
+recording. All 20 cases preserved relative phase; normalized two-channel
+amplitude stayed near 1 (approximately 0.9998–1.0009 before and after).
+This agrees with Sauti's behavior and differs from the above ASAP RMT PCM
+observation. The Altirra test synchronizes channels with STIMER and uses
+volume 3, so it is not an identical RMT-driver execution or real-hardware
+measurement. `tests/probe_atari8_bridge_rmt_mute.py` requires a locally
+running AltirraSDL Bridge and its separately installed SDK; no emulator or
+reference audio is bundled. No production POKEY change was made.
+
 #### Command 7 driver variation (diagnostic)
 
 `tests/probe_atari8_rmt_command7.py` compares locally supplied SAP drivers

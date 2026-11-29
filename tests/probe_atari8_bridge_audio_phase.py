@@ -13,11 +13,11 @@ from pathlib import Path
 from altirra_bridge import AltirraBridge
 
 
-def capture(a, path):
+def capture(a, path, expected_pal=False):
     info = a._cmd_ok(f"AUDIO_RECORD start path={path}")
     try:
-        if info.get("pal") is not False:
-            raise RuntimeError("This probe requires NTSC")
+        if info.get("pal") is not expected_pal:
+            raise RuntimeError("Unexpected video standard")
         a.frame(60)
         a.clock()
     finally:
