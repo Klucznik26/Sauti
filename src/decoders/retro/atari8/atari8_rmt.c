@@ -361,3 +361,91 @@ Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
     *instrument = x;
     return ATARI8_RMT_OK;
 }
+
+Atari8RmtResult atari8_rmt_song_init(Atari8RmtSong *song,
+                                      const Atari8RmtInfo *info,
+                                      size_t start_line)
+{
+    Atari8RmtSong next;
+    Atari8RmtSequenceLine line;
+    if (!song || !info || !info->song_speed || !info->track_length ||
+        atari8_rmt_sequence_line(info,start_line,&line)!=ATARI8_RMT_OK)
+        return ATARI8_RMT_BAD_FORMAT;
+    memset(&next,0,sizeof(next));
+    next.info=*info;
+    next.sequence_line=start_line;
+    next.speed=info->song_speed;
+    next.need_pattern=true;
+    *song=next;
+    return ATARI8_RMT_OK;
+}
+
+static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
+{
+    Atari8RmtSequenceLine line;
+    for (unsigned jumps=0;jumps<256u;++jumps) {
+        Atari8RmtResult r=atari8_rmt_sequence_line(&song->info,song->sequence_line,&line);
+        if (r!=ATARI8_RMT_OK) return r;
+        if (!line.is_jump) {
+            for (unsigned ch=0;ch<song->info.channels;++ch) {
+                Atari8RmtTrack track={0};
+                if (line.tracks[ch]!=0xffu) {
+                    r=atari8_rmt_track(&song->info,line.tracks[ch],&track);
+                    if (r!=ATARI8_RMT_OK) return r;
+                }
+                atari8_rmt_track_cursor_init(&song->channel[ch],&track);
+            }
+            song->pattern_row=0;
+            song->need_pattern=false;
+            return ATARI8_RMT_OK;
+        }
+        song->sequence_line=line.target_line;
+    }
+    return ATARI8_RMT_BAD_FORMAT;
+}
+
+Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,
+                                         Atari8RmtSongRow *row)
+{
+    Atari8RmtSong next;
+    if (!song || !row || !song->info.segment ||
+        (song->info.channels!=4u && song->info.channels!=8u))
+        return ATARI8_RMT_BAD_FORMAT;
+    next=*song;
+    for (unsigned transitions=0;transitions<256u;++transitions) {
+        Atari8RmtSong before;
+        Atari8RmtSongRow output={0};
+        bool end=false;
+        if (next.need_pattern) {
+            Atari8RmtResult r=song_load_pattern(&next);
+            if (r!=ATARI8_RMT_OK) return r;
+        }
+        before=next;
+        output.sequence_line=next.sequence_line;
+        output.pattern_row=next.pattern_row;
+        output.channels=next.info.channels;
+        for (unsigned ch=0;ch<next.info.channels;++ch) {
+            Atari8RmtResult r;
+            if (!next.channel[ch].track.data) continue;
+            r=atari8_rmt_track_next_row(&next.channel[ch],&output.channel[ch]);
+            if (r!=ATARI8_RMT_OK) return r;
+            if (output.channel[ch].ended) { end=true; break; }
+            if (output.channel[ch].has_speed) next.speed=output.channel[ch].speed;
+        }
+        if (end) {
+            next=before;
+            ++next.sequence_line;
+            next.need_pattern=true;
+            continue;
+        }
+        output.speed=next.speed;
+        if (++next.pattern_row>=next.info.track_length) {
+            ++next.sequence_line;
+            next.need_pattern=true;
+        }
+        *row=output;
+        *song=next;
+        return ATARI8_RMT_OK;
+    }
+    return ATARI8_RMT_BAD_FORMAT;
+}

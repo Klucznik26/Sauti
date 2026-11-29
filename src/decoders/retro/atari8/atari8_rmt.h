@@ -113,4 +113,32 @@ typedef struct {
 Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
                                       Atari8RmtInstrument *instrument);
 
+/* Experimental song-row interpreter. Input remains borrowed and must stay
+ * immutable. A song may begin at any sequence line (subsong entry point).
+ * Every successful call produces one row, with at most one note or volume
+ * event per channel. Tempo changes are surfaced in channel order. */
+typedef struct {
+    Atari8RmtInfo info;
+    Atari8RmtTrackCursor channel[8];
+    size_t sequence_line;
+    unsigned pattern_row;
+    uint8_t speed;
+    bool need_pattern;
+} Atari8RmtSong;
+
+typedef struct {
+    size_t sequence_line;
+    unsigned pattern_row, channels;
+    uint8_t speed;
+    Atari8RmtRow channel[8];
+} Atari8RmtSongRow;
+
+Atari8RmtResult atari8_rmt_song_init(Atari8RmtSong *song,
+                                      const Atari8RmtInfo *info,
+                                      size_t start_line);
+/* Errors are transactional: song and output remain unchanged. A bounded
+ * transition budget detects jumps or empty patterns that cannot advance. */
+Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,
+                                         Atari8RmtSongRow *row);
+
 #endif

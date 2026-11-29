@@ -1277,6 +1277,22 @@ behavior; it relies on the chosen driver's RAM layout and 8-frame speed.
     # Generate REFERENCE.sap externally using asapconv -o REFERENCE.sap INPUT.rmt.
     build/compare_atari8_rmt_track_ref INPUT.rmt REFERENCE.sap 0 0x280 0x284 0x288 8 64
 
+An experimental song-row interpreter now loads all channel tracks, follows
+sequence jumps, expands track rows and handles early track end or the module
+track length. It accepts a starting sequence line and reports per-channel
+events and speed. This is a work in progress, not an audio player: ordering
+of simultaneous speed changes and early end still needs focused reference
+tests, and instruments are not executed. `tests/compare_atari8_rmt_song_ref.c`
+compares active channel track addresses and offsets with a local external
+player wrapped as SAP. For Chicken Valley song 0, 1,300 successive rows
+(4,880 active channel positions, including the sequence loop) matched.
+It does not compare note values, sound, inactive channels or subsongs.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/*.c tests/compare_atari8_rmt_song_ref.c \
+        -o build/compare_atari8_rmt_song_ref
+    build/compare_atari8_rmt_song_ref INPUT.rmt REFERENCE.sap 0x280 0x284 0x288 1300
+
 
 ### Targeted CPU/POKEY trace diagnostic
 

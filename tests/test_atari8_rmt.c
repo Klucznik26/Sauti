@@ -251,6 +251,49 @@ static void test_instruments(void)
     CHECK(atari8_rmt_instrument(&info,0,&instrument)==ATARI8_RMT_BAD_FORMAT);
 }
 
+static void test_song(void)
+{
+    uint8_t p[128];
+    Atari8RmtInfo info;
+    Atari8RmtSong song, before;
+    Atari8RmtSongRow row, untouched;
+    size_t n=module(p,false,false);
+    uint8_t *m=p+6;
+    m[4]=4;
+    m[0x14]=0x1a; m[0x15]=0x1d; m[0x16]=0;
+    m[0x17]=m[0x18]=0x40; m[0x19]=0;
+    m[0x1a]=0xc5; m[0x1b]=4; m[0x1c]=0xff;
+    m[0x1d]=0xc6; m[0x1e]=4; m[0x1f]=0xff;
+    m[0x20]=0; m[0x21]=1; m[0x22]=m[0x23]=0xff;
+    m[0x24]=0xfe; m[0x25]=0; word(m+0x26,0x4020);
+    CHECK(atari8_rmt_parse(p,n,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<3;++i) {
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK);
+        CHECK(row.sequence_line==0 && row.pattern_row==0 && row.speed==6 &&
+              row.channels==4 && row.channel[0].has_event &&
+              row.channel[0].event.note==5 && row.channel[1].has_event &&
+              row.channel[1].event.note==6 && !row.channel[2].has_event);
+    }
+    /* An empty pattern consumes its full declared length before the jump. */
+    memset(m+0x20,0xff,4);
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<9;++i) {
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+              row.sequence_line==0 && row.pattern_row==i%4 &&
+              !row.channel[0].has_event);
+    }
+    /* A goto-only sequence is bounded and does not modify state on error. */
+    m[0x20]=0xfe; m[0x21]=0; word(m+0x22,0x4020);
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+    before=song; memset(&untouched,0x5a,sizeof(untouched)); row=untouched;
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_BAD_FORMAT &&
+          memcmp(&before,&song,sizeof(song))==0 &&
+          memcmp(&untouched,&row,sizeof(row))==0);
+    info.song_speed=0;
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_BAD_FORMAT);
+}
+
 int main(int argc, char **argv)
 {
     uint8_t p[128];
@@ -260,6 +303,7 @@ int main(int argc, char **argv)
     test_tracks();
     test_sequence();
     test_instruments();
+    test_song();
     size_t n=module(p,false,false);
     CHECK(atari8_rmt_parse(p,n,&i)==ATARI8_RMT_OK);
     CHECK(i.channels==4 && i.track_length==256 && i.song_speed==6 &&
