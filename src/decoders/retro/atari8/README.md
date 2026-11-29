@@ -2509,6 +2509,14 @@ the default registry using the full project build. The consolidated run
 also corrected stale expectations after the standard bass-C and extended
 tuning-flag changes.
 
+Optionally set `RMT_ASAPSCAN=/path/to/asapscan` to run the additional
+local reference comparison `tests/probe_atari8_rmt_multispeed.py`. In 96
+generated mono fixtures, speeds 1x–4x, four envelope transition positions,
+three slide settings and optional volume/note events matched all 7,680
+sampled register rows. This checks video-frame snapshots, not intra-frame
+timing, PCM, stereo or every effect combination. Reference executables
+and generated music remain outside the repository.
+
     clang -std=c11 -O1 -g -fsanitize=fuzzer,address,undefined \
         -fno-sanitize-recover=undefined tests/fuzz_atari8_rmt.c \
         src/decoders/retro/atari8/atari8_{rmt,rmt_voice,rmt_cycle,rmt_player,core,pokey,pcm}.c \
