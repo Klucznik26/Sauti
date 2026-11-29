@@ -52,14 +52,14 @@ Atari8RmtResult atari8_rmt_approx_bass_frequency(uint8_t note,
     return ATARI8_RMT_OK;
 }
 
-Atari8RmtResult atari8_rmt_approx_bass16_frequency(uint8_t note, uint16_t *audf)
+static Atari8RmtResult bass16_frequency(uint8_t note, uint16_t *audf, uint32_t tuning_clock)
 {
     uint64_t numerator, denominator, ideal, best_error=UINT64_MAX;
     unsigned best=0;
     if (!audf || note>60u) return ATARI8_RMT_BAD_FORMAT;
     /* Fast joined timer: period=(AUDF16+7) master clocks. Poly4 output
      * has 15 steps. RMT bass notes start approximately at C1. */
-    numerator=UINT64_C(1789773000000)*4u;
+    numerator=(uint64_t)tuning_clock*UINT64_C(1000000)*4u;
     denominator=(uint64_t)15u*hz_micro[note%12u]*(1u<<(note/12u));
     ideal=numerator/denominator;
     if (ideal<7u) ideal=7u;
@@ -81,6 +81,11 @@ Atari8RmtResult atari8_rmt_approx_bass16_frequency(uint8_t note, uint16_t *audf)
     if (!best) return ATARI8_RMT_UNSUPPORTED;
     *audf=(uint16_t)(best-7u);
     return ATARI8_RMT_OK;
+}
+
+Atari8RmtResult atari8_rmt_approx_bass16_frequency(uint8_t note, uint16_t *audf)
+{
+    return bass16_frequency(note,audf,1789773u);
 }
 
 /* Empirical compact approximation of the standard driver's C-bass mapping.
@@ -181,7 +186,9 @@ static Atari8RmtResult tune16(const Atari8RmtVoice *voice, uint8_t note, unsigne
         *out=voice->tuning->bass16[note];
         return ATARI8_RMT_OK;
     }
-    return atari8_rmt_approx_bass16_frequency(note,out);
+    /* Empirical tuning constant for the standard driver; this does not
+     * change the emulated POKEY clock or the physical approximation API. */
+    return bass16_frequency(note,out,1777423u);
 }
 
 bool atari8_rmt_tuning_valid(const Atari8RmtTuning *tuning)

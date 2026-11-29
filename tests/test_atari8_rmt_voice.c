@@ -143,6 +143,9 @@ static void test_linked_bass(void)
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
     voice.channel=1;
     CHECK(atari8_rmt_voice_tick(&voice,15,&base)==ATARI8_RMT_OK && base.linked);
+    CHECK(base.audf==0x03 && base.audf_low==0x84);
+    uint16_t physical;
+    CHECK(atari8_rmt_approx_bass16_frequency(24,&physical)==ATARI8_RMT_OK && physical==0x038a);
     for (unsigned command=1;command<=4;++command) {
         if (command==3) continue;
         data[14]=(uint8_t)((command<<4)|6u); data[15]=2;

@@ -1267,6 +1267,17 @@ all nine sampled registers for 8,500 video frames. Voice and adapter tests
 pass with ASan/UBSan. These observations do not establish PCM equivalence,
 intra-frame timing or compatibility with every RMT driver.
 
+The default linked 16-bit bass approximation now uses a separately fitted
+tuning constant, without changing the physical approximation helper or
+POKEY clock. On synthetic single-note fixtures compared with the local
+ASAP RMT player, exact linked periods improved from 6/61 to 35/61; remaining
+errors are largest at the lowest notes. Explicit shared or per-distortion
+16-bit tables still take precedence. In 5,800 sampled frames of the local
+Why Do You Dance With Me RMT, 15/18 registers matched throughout; the
+remaining frequency registers matched 4,761, 5,598 and 4,559 frames.
+These are sample-boundary register comparisons, not PCM or general-driver
+equivalence. Voice and adapter tests pass with ASan/UBSan.
+
 #### Command 7 driver variation (diagnostic)
 
 `tests/probe_atari8_rmt_command7.py` compares locally supplied SAP drivers
