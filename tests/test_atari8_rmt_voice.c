@@ -332,6 +332,15 @@ static void test_linked_set_note_frequency_table(void)
                   out.audf_low==(frequency_table ? 28 : 18));
         CHECK(voice.note==18);
     }
+    instrument.table_control=0x80u;
+    for (unsigned command=0;command<8;++command) {
+        data[14]=data[17]=(uint8_t)((command<<4)|6u);
+        data[15]=data[18]=2;
+        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,28)==ATARI8_RMT_OK);
+        voice.channel=1; voice.tuning=&tuning;
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK &&
+              out.linked && out.audf_low==28);
+    }
 }
 
 static void test_out_of_range_notes(void)
