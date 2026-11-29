@@ -2195,6 +2195,8 @@ MKS_CORE_SRC := $(filter-out src/maktabasauti/mks_nolegacy.c,$(wildcard src/makt
 MKS_LEGACY_SRC := src/decoders/retro/atari/maktabasauti_dvs.c src/decoders/retro/amiga/maktabasauti_svx.c src/decoders/retro/amiga/maktabasauti_16sv.c src/decoders/retro/amiga/maktabasauti_maud.c src/decoders/retro/amiga/maktabasauti_samp.c src/decoders/retro/amiga/maktabasauti_mod.c src/decoders/modern/aac/maktabasauti_aac_engine.c src/decoders/modern/aac/maktabasauti_aac_adts.c src/decoders/modern/aac/maktabasauti_aac_loas.c src/decoders/modern/aac/maktabasauti_aac_adif.c src/decoders/modern/aac/maktabasauti_aac_mp4.c src/decoders/modern/maktabasauti_alac.c src/decoders/modern/maktabasauti_tta.c src/decoders/modern/maktabasauti_adpcm.c src/decoders/modern/maktabasauti_pcm.c src/decoders/modern/maktabasauti_g726.c src/decoders/modern/maktabasauti_g7111.c src/decoders/modern/maktabasauti_g7111_tables.c src/decoders/modern/maktabasauti_flac.c src/decoders/retro/pc/maktabasauti_voc.c src/decoders/modern/sauti_decoder_wav.c src/decoders/retro/pc/sauti_decoder_voc.c src/decoders/modern/sauti_decoder_aiff.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/maktabasauti_vorbis.c \
                   src/decoders/modern/sauti_decoder_midi.c src/decoders/modern/sauti_decoder_flac.c src/decoders/modern/sauti_decoder_mp3.c src/decoders/retro/atari/sauti_decoder_avr.c \
                   src/decoders/retro/atari/sauti_decoder_dvsm.c src/decoders/retro/atari/sauti_decoder_dtm.c src/decoders/retro/atari/sauti_decoder_ym.c src/sauti_decoder.c
+MKS_RMT_SRC := src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/atari8_rmt_voice.c src/decoders/retro/atari8/atari8_rmt_player.c src/decoders/retro/atari8/atari8_rmt_stream.c src/decoders/retro/atari8/atari8_rmt_cycle.c src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_core.c src/decoders/retro/atari8/atari8_pcm.c src/decoders/retro/atari8/maktabasauti_rmt.c
+MKS_LEGACY_SRC += $(MKS_RMT_SRC)
 MOD_ASM := $(OBJDIR)/maktabasauti_mod_mix.o
 $(MOD_ASM): src/decoders/retro/amiga/maktabasauti_mod_mix.asm | $(OBJDIR)
 	$(call ASM_OBJ,$<)
@@ -2203,6 +2205,12 @@ MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_
 # biblioteki zewnetrzne wlaczane do zrodel przez #include: zmiana ich pliku musi przebudowac testy (make nie widzi tego z samej listy zrodel)
 MKS_THIRD := $(wildcard third_party/minimp3/*.h third_party/stb/*.c third_party/dr_libs/*.h third_party/tml/*.h)
 MKS_INC := -Iinclude -Isrc/maktabasauti -Ithird_party -Ithird_party/dr_libs -Ithird_party/stb -Ithird_party/tml
+
+.PHONY: test-maktabasauti-rmt
+test-maktabasauti-rmt: $(OBJDIR)/test_maktabasauti_rmt_default
+	ASAN_OPTIONS=detect_leaks=0 ./$(OBJDIR)/test_maktabasauti_rmt_default
+$(OBJDIR)/test_maktabasauti_rmt_default: tests/test_maktabasauti_rmt_host.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -DMKS_TEST_RMT_DEFAULT -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_rmt_host.c $(MKS_DEPS) -lm -lpthread -no-pie
 
 # rdzen musi byc C99 bez rozszerzen (poza mostem do starszych dekoderow, ktory wlacza ich naglowki)
 .PHONY: check-maktabasauti-c99

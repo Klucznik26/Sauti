@@ -2187,8 +2187,9 @@ intro plus a chosen number of scheduler loops and EOF at the corresponding
 sample boundary; the default remains unbounded. This does not reset the
 synthesizer between loops or include an audio tail, and does not establish
 waveform repetition. Tests cover PAL/NTSC, mono/stereo, engine speeds 1–4,
-EOF, seek and removing the limit. The stream remains unregistered because
-RMT compatibility is incomplete.
+EOF, seek and removing the limit. The stream is now exposed through the
+experimental MaktabaSauti codec described below; RMT compatibility remains
+incomplete.
 The stream also accepts caller-supplied allocation callbacks for its input,
 state and optional checkpoints; tests cover allocation failure and matching
 deallocation. This prepares it for the MaktabaSauti host allocator contract.
@@ -2201,8 +2202,9 @@ establish a cycle. Standalone tests exercise mono/stereo, ownership, seek,
 EOF and a late unsupported instrument. A separate test now registers this
 descriptor in a custom registry and exercises the real MaktabaSauti host,
 including mono/stereo S16-to-float conversion, position, EOF, sticky errors,
-reset and a counted custom allocator. The default registry still does not
-include it; fidelity, configuration options and RMT coverage remain incomplete.
+reset and a counted custom allocator. The descriptor is now included in the
+default MaktabaSauti registry with the EXPERIMENTAL flag; fidelity,
+configuration options and RMT feature coverage remain incomplete.
 The same host test opened three external RMT files, read approximately one
 second each, and compared the first 128 PCM frames after seeking back to
 zero. This is an integration check, not a comparison with reference audio.
@@ -2213,6 +2215,9 @@ zero. This is an integration check, not a comparison with reference audio.
         src/decoders/retro/atari8/maktabasauti_rmt.c \
         tests/test_maktabasauti_rmt_host.c -lm -o build/test_maktabasauti_rmt_host
     build/test_maktabasauti_rmt_host [optional-external-files...]
+
+The full default-registry build and integration test is also available as
+`make test-maktabasauti-rmt`.
 
     cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
         src/decoders/retro/atari8/atari8_rmt.c \

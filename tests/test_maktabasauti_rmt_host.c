@@ -137,13 +137,30 @@ static void real_module(const maktabasauti_registry_t *registry, const char *pat
 
 int main(int argc, char **argv)
 {
+#ifdef MKS_TEST_RMT_DEFAULT
+    const maktabasauti_registry_t *registry=maktabasauti_default_registry();
+    bool found=false;
+    for (size_t i=0;i<maktabasauti_registry_codec_count(registry);++i) {
+        maktabasauti_codec_info_t info={0};
+        info.struct_size=sizeof(info);
+        CHECK(maktabasauti_registry_codec_info(registry,i,&info)==MAKTABASAUTI_OK);
+        if (!strcmp(info.name,"atari-rmt-experimental")) {
+            CHECK(info.flags&MAKTABASAUTI_CODEC_EXPERIMENTAL);
+            found=true;
+        }
+    }
+    CHECK(found);
+#else
     maktabasauti_registry_t *registry=NULL;
     CHECK(maktabasauti_registry_create(NULL,&registry)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_registry_add(registry,&maktabasauti_rmt_desc)==MAKTABASAUTI_OK);
+#endif
     exercise(registry,false); exercise(registry,true);
     late_error(registry);
     for (int i=1;i<argc;++i) real_module(registry,argv[i]);
+#ifndef MKS_TEST_RMT_DEFAULT
     maktabasauti_registry_destroy(registry);
+#endif
     puts("PASS: RMT adapter through MaktabaSauti host");
     return 0;
 }
