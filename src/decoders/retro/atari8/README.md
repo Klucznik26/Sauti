@@ -1703,3 +1703,13 @@ flags; combined flag preserves previous behavior. Add --split and
 repeatable --only to comparison script for targeted ablation. This
 separates hypotheses, not a search for a song-specific workaround.
 Strict POKEY test and render comparison pending. No default change.
+
+Local 97c1b0d split test 4/4 rendered. STIMER-only metrics identical
+(to reported precision) to legacy for Face, Get Lucky, Microx 3/4;
+slow-IRQ-only metrics identical to combined. Regressions therefore
+isolated to the slow-timing experiment in this sample, not proof of
+sample-exact STIMER equivalence. Add bounded trace comparison of
+legacy vs slow-timing for Get Lucky and Microx 3: CPU/clock boundaries,
+register snapshots, pending IRQ, waveform latches, write sequence and
+timestamps. Capped trace explicitly reported. No decoder changes.
+Local trace run pending.

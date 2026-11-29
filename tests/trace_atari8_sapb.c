@@ -82,12 +82,17 @@ static void snapshot(const Atari8Sapb *s, const TraceOutput *o)
 int main(int argc, char **argv)
 {
     long song,first,count;
+    unsigned timing_flags=0;
+    if (argc>1 && !strcmp(argv[argc-1],"--experimental-slow-irq")) {
+        timing_flags=ATARI8_TIMING_SLOW_IRQ;
+        --argc;
+    }
     bool events=argc==7 && !strcmp(argv[6],"--events");
     bool writes=argc==7 && !strcmp(argv[6],"--writes");
     if ((argc!=6 && !events && !writes) || !number(argv[2],-1,255,&song) ||
         (strcmp(argv[3],"standard") && strcmp(argv[3],"frame-restart")) ||
         !number(argv[4],0,1000000,&first) || !number(argv[5],1,100000,&count)) {
-        fprintf(stderr,"Usage: %s INPUT.sap SONG standard|frame-restart FIRST_INTERVAL COUNT [--events|--writes]\n",argv[0]);
+        fprintf(stderr,"Usage: %s INPUT.sap SONG standard|frame-restart FIRST_INTERVAL COUNT [--events|--writes] [--experimental-slow-irq]\n",argv[0]);
         return 2;
     }
     FILE *f=fopen(argv[1],"rb");
@@ -104,9 +109,9 @@ int main(int argc, char **argv)
     if (!ok) { free(data); return 2; }
 
     Atari8Sapb s={0};
-    Atari8SapbResult result=atari8_sapb_open_mode(
+    Atari8SapbResult result=atari8_sapb_open_model(
         &s,data,(size_t)size,(int)song,48000,NULL,NULL,
-        !strcmp(argv[3],"frame-restart"));
+        !strcmp(argv[3],"frame-restart"),timing_flags);
     free(data);
     if (result!=ATARI8_SAPB_OK) {
         fprintf(stderr,"Open failed: %d\n",(int)result); return 1;
