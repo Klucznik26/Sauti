@@ -48,7 +48,7 @@ def main():
                                             capture_output=True, text=True).stdout.splitlines()
                     if output != [v.upper() for v in values]:
                         raise RuntimeError(f"mismatch {delay=} {shift=}: {output} != {values}")
-        for command in (0, 1, 2, 4, 7):
+        for command in (0, 1, 2, 4, 6, 7):
             data = bytearray(original)
             data[6+0x27] = 0xc0 | 24
             data[6+0x1c] = 2; data[6+0x1d] = 0; data[6+0x1e] = 1
@@ -102,7 +102,7 @@ def main():
                         raise RuntimeError(f"vibrato mismatch {delay=} {vibrato=}: {output} != {values}")
         for vibrato in (1, 2, 3):
             for shift in (1, 0xff):
-                for command in (0, 1, 2, 4, 7):
+                for command in (0, 1, 2, 4, 6, 7):
                     data = bytearray(original)
                     data[6+0x27] = 0xc0 | 24
                     data[6+0x1c] = 2; data[6+0x1d] = vibrato; data[6+0x1e] = shift
@@ -127,7 +127,7 @@ def main():
                         if actual != reference:
                             raise RuntimeError(f"mixed vibrato mismatch {vibrato=} {shift=} {command=}: {actual} != {reference}")
     if args.sauti:
-        print("PASS: 654 delayed-modulation and vibrato register pairs match")
+        print("PASS: 708 delayed-modulation and vibrato register pairs match")
 
 
 if __name__ == "__main__":

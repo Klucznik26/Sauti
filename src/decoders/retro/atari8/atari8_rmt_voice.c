@@ -174,7 +174,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         result.audf=next.frequency;
         result.audc=(uint8_t)((step.distortion<<4)|effective_volume);
     } else if (step.command==0u || step.command==1u || step.command==2u || step.command==3u ||
-               step.command==4u || step.command==5u || step.command==7u) {
+               step.command==4u || step.command==5u || step.command==6u || step.command==7u) {
         uint8_t note=next.note;
         bool dac=step.command==7u && step.parameter==0x80u;
         bool standard=step.distortion<=10u && step.distortion!=6u;

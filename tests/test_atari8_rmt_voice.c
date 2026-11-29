@@ -106,6 +106,11 @@ static void test_standard_distortions(void)
               atari8_rmt_voice_tick(&voice,12,&out)==ATARI8_RMT_OK &&
               out.audf==60 && out.audc==(uint8_t)((distortions[i]<<4)|12));
     }
+    data[14]=data[17]=0x6a; data[15]=0; data[18]=255;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<4;++i)
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK &&
+              out.audf==60 && out.audc==0xaf);
 }
 
 static void test_linked_bass(void)
@@ -253,7 +258,7 @@ int main(int argc, char **argv)
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,12)==ATARI8_RMT_OK &&
           atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK &&
           output.audf==60 && voice.note==24);
-    data[17]=0x6a; saved=voice; before=output;
+    data[17]=0x1e; saved=voice; before=output;
     CHECK(atari8_rmt_voice_tick(&voice,12,&output)==ATARI8_RMT_UNSUPPORTED &&
           memcmp(&voice,&saved,sizeof(saved))==0 && memcmp(&output,&before,sizeof(before))==0);
     data[14]=0x4a; data[15]=1; data[17]=0x2a; data[18]=2;

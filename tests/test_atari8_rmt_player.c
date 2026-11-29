@@ -48,7 +48,7 @@ static void playback(bool stereo)
     }
     CHECK(player.frames==2100 && nonzero[0]>100 &&
           (stereo ? nonzero[1]>100 : nonzero[1]==0));
-    data[6+0x25]=0x6a; data[6+0x26]=0x80;
+    data[6+0x25]=0x1e; data[6+0x26]=0x80;
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
     for (unsigned i=0;i<960;++i)
         CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
@@ -156,6 +156,23 @@ static void filter_collision_test(void)
     for (unsigned i=1;i<=1000;++i) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
     CHECK(player.core.pokey[0].audctl==0 && player.core.pokey[0].audf[2]==60 &&
           player.core.pokey[0].audc[2]==0xaf);
+}
+
+static void portamento_retrigger_test(void)
+{
+    uint8_t data[128];
+    size_t n=fixture(data,false);
+    Atari8RmtPlayer player;
+    int16_t frame[2];
+    data[6+0x27]=0xd8; data[6+0x29]=0xe3; data[6+0x2a]=3;
+    data[6+0x22]=0x5b; data[6+0x23]=0x12;
+    data[6+0x25]=0x0b; data[6+0x26]=0;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    for (unsigned tick=0;tick<8;++tick) {
+        uint64_t target=(uint64_t)tick*player.interval_cycles*48000u/player.pcm.clock_hz+1u;
+        while (player.frames<target) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+        CHECK(player.core.pokey[0].audf[0]==2u*(tick+1u));
+    }
 }
 
 static void note_test(void)
@@ -286,6 +303,7 @@ int main(int argc, char **argv)
     linked_bass_test(false); linked_bass_test(true);
     for (unsigned ch=0;ch<4;++ch) { filter_test(false,ch); filter_test(true,ch); }
     filter_collision_test();
+    portamento_retrigger_test();
     volume_test();
     note_test();
     slide_test();

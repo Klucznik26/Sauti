@@ -55,11 +55,19 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                 (event->event.type==ATARI8_RMT_VOLUME ? (next.volume_fp[ch]&255u) : 0u));
             if (event->event.type==ATARI8_RMT_NOTE) {
                 Atari8RmtInstrument instrument;
+                Atari8RmtVoice previous=next.voice[ch];
                 r=atari8_rmt_instrument(&next.song.info,event->event.instrument,&instrument);
                 if (r!=ATARI8_RMT_OK) return r;
                 if (!instrument.data) return ATARI8_RMT_BAD_FORMAT;
                 r=atari8_rmt_voice_init_note(&next.voice[ch],&instrument,event->event.note);
                 if (r!=ATARI8_RMT_OK) return r;
+                if (next.active[ch]) {
+                    next.voice[ch].porta_current=previous.porta_current;
+                    next.voice[ch].porta_target=previous.porta_target;
+                    next.voice[ch].porta_speed=previous.porta_speed;
+                    next.voice[ch].porta_counter=previous.porta_counter;
+                    next.voice[ch].porta_depth=previous.porta_depth;
+                }
                 next.voice[ch].channel=(uint8_t)(ch%4u);
                 next.active[ch]=true;
             }

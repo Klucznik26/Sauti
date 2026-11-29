@@ -2135,8 +2135,15 @@ in both directions, including six speed/depth settings, and matched every
 register in those cases. The two test notes were chosen where the independent
 pure-frequency approximation matches the reference; tuning remains
 approximate generally. Linked 16-bit bass interactions are unsupported;
-other interactions, retrigger behaviour, invalid notes and full-song
+other interactions, invalid notes and full-song
 compatibility still require independent validation.
+
+Subsequent synthetic tests establish that a note retrigger retains the
+portamento state: all nine registers matched ASAP across eight frames of
+one two-note fixture. Command 6 is also accepted as a normal note step
+whose parameter is ignored. Delayed frequency shift and vibrato probes
+including command 6 match 708/708 selected AUDF/AUDC pairs in total. These
+are targeted tests, not exhaustive effect-interaction validation.
 
     python3 tests/probe_atari8_rmt_portamento.py /tmp/sauti-rmt-direct-player.rmt \
         /path/to/asapscan build/dump_atari8_rmt_registers
