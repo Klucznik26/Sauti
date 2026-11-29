@@ -3,6 +3,20 @@
 
 #include "atari8_rmt.h"
 
+enum {
+    ATARI8_RMT_TUNING_PURE=1u, ATARI8_RMT_TUNING_BASS_C=2u,
+    ATARI8_RMT_TUNING_BASS_E=4u, ATARI8_RMT_TUNING_BASS16=8u,
+    ATARI8_RMT_TUNING_ALL=15u
+};
+/* Optional caller-supplied raw AUDF values for note numbers 0..60. Tables
+ * are independent; missing tables retain the built-in approximation. These
+ * are data, not executable tracker code. */
+typedef struct {
+    unsigned present;
+    uint8_t pure[61], bass_c[61], bass_e[61];
+    uint16_t bass16[61];
+} Atari8RmtTuning;
+
 /* Experimental register-producing voice. The caller supplies the effective
  * 0..15 volume, including tracker/envelope scaling and volume slide. This
  * implementation supports direct frequency, DAC, standard distortions and
@@ -15,6 +29,7 @@ typedef struct {
     uint8_t porta_current, porta_target, porta_speed, porta_counter, porta_depth;
     uint8_t channel; /* physical POKEY channel, 0..3 */
     bool effects_enabled, inhibit_linked;
+    const Atari8RmtTuning *tuning; /* borrowed immutable data */
 } Atari8RmtVoice;
 
 typedef struct {

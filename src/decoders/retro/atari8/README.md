@@ -2144,6 +2144,18 @@ internal analysis and also supplies the opt-in stream boundary below.
         tests/test_atari8_rmt_cycle.c -o build/test_atari8_rmt_cycle
     build/test_atari8_rmt_cycle
 
+### Caller-provided RMT tuning
+
+The internal player accepts optional, caller-supplied raw AUDF tables for
+notes 0–60: pure, bass C, bass E and linked bass 16-bit. Each table can be
+provided independently; missing tables use the existing approximation.
+The stream copies the data at frame zero and invalidates seek checkpoints
+when tuning changes. Tests exercise every note, portamento interaction,
+copy ownership and sample-exact seeks. No original player or frequency
+table is distributed. Custom dispatch rules and other differences between
+tracker drivers are not covered, so supplying tuning alone does not prove
+full fidelity. The public codec interface does not yet expose these tables.
+
 ### Experimental RMT out-of-range notes — 2026-11-29
 
 Notes beyond the playable range remain silent but now follow the 8-bit

@@ -255,6 +255,42 @@ static void test_out_of_range_notes(void)
             }
 }
 
+static void test_custom_tuning(void)
+{
+    Atari8RmtTuning tuning={0};
+    uint8_t data[19]={0};
+    Atari8RmtInstrument instrument={0};
+    Atari8RmtVoice voice;
+    Atari8RmtVoiceOutput out;
+    tuning.present=ATARI8_RMT_TUNING_ALL;
+    for (unsigned note=0;note<=60;++note) {
+        tuning.pure[note]=(uint8_t)(note+1u);
+        tuning.bass_c[note]=(uint8_t)(note+64u);
+        tuning.bass_e[note]=(uint8_t)(note+128u);
+        tuning.bass16[note]=(uint16_t)(0x1200u+note);
+    }
+    data[13]=data[16]=0xff;
+    instrument.data=data; instrument.size=sizeof(data);
+    instrument.table_end=instrument.table_loop=12;
+    instrument.envelope_end=16; instrument.envelope_loop=13;
+    for (unsigned note=0;note<=60;++note) {
+        const uint8_t distortions[]={10,12,14,6};
+        const uint8_t expected[]={tuning.pure[note],tuning.bass_c[note],tuning.bass_e[note],(uint8_t)(tuning.bass16[note]>>8)};
+        for (unsigned i=0;i<4;++i) {
+            data[14]=data[17]=distortions[i];
+            CHECK(atari8_rmt_voice_init_note(&voice,&instrument,(uint8_t)note)==ATARI8_RMT_OK);
+            voice.channel=1; voice.tuning=&tuning;
+            CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==expected[i]);
+            CHECK(i!=3 || (out.linked && out.audf_low==(uint8_t)tuning.bass16[note]));
+        }
+    }
+    data[14]=0x57; data[15]=0; data[17]=0x0b;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    voice.channel=1; voice.tuning=&tuning;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==tuning.bass_c[24]);
+}
+
 int main(int argc, char **argv)
 {
     uint8_t data[19]={0};
@@ -271,6 +307,7 @@ int main(int argc, char **argv)
     test_direct_bass();
     test_portamento();
     test_out_of_range_notes();
+    test_custom_tuning();
     uint8_t frequency;
     CHECK(atari8_rmt_equal_pure_frequency(0,&frequency)==ATARI8_RMT_OK && frequency==243);
     CHECK(atari8_rmt_equal_pure_frequency(24,&frequency)==ATARI8_RMT_OK && frequency==60);

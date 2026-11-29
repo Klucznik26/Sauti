@@ -82,8 +82,13 @@ static void checkpoints(bool stereo)
     int16_t (*reference)[2]=malloc(total*sizeof(*reference));
     int16_t out[64][2];
     Atari8RmtStream *stream=NULL;
+    Atari8RmtTuning tuning={0};
     CHECK(reference!=NULL);
+    data[6+0x22]=data[6+0x25]=0x0a;
+    data[6+0x23]=data[6+0x26]=0;
+    tuning.present=ATARI8_RMT_TUNING_PURE; tuning.pure[0]=42;
     CHECK(atari8_rmt_stream_open(&stream,data,n,0,8000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_tuning(stream,&tuning)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_read(stream,reference,total,&produced)==ATARI8_RMT_OK && produced==total);
     CHECK(atari8_rmt_stream_seek(stream,80017)==ATARI8_RMT_OK &&
           atari8_rmt_stream_last_seek_replayed(stream)==17);
@@ -97,6 +102,10 @@ static void checkpoints(bool stereo)
           atari8_rmt_stream_last_seek_replayed(stream)==123);
     CHECK(atari8_rmt_stream_read(stream,out,64,&produced)==ATARI8_RMT_OK &&
           memcmp(out,reference+123,sizeof(out))==0);
+    CHECK(atari8_rmt_stream_seek(stream,0)==ATARI8_RMT_OK &&
+          atari8_rmt_stream_set_tuning(stream,NULL)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_seek(stream,80017)==ATARI8_RMT_OK &&
+          atari8_rmt_stream_last_seek_replayed(stream)==80017);
     atari8_rmt_stream_close(stream);
     free(reference);
 }
@@ -187,6 +196,36 @@ static void allocator_test(void)
     CHECK(context.frees==3);
 }
 
+static void custom_tuning_test(void)
+{
+    uint8_t data[128];
+    size_t n=fixture(data,false), got;
+    int16_t custom[2048][2], repeated[2048][2], normal[2048][2];
+    Atari8RmtTuning tuning={0};
+    Atari8RmtStream *a=NULL, *b=NULL;
+    data[6+0x27]=0xd8; data[6+0x22]=data[6+0x25]=0x0a;
+    data[6+0x23]=data[6+0x26]=0;
+    tuning.present=ATARI8_RMT_TUNING_PURE; tuning.pure[24]=4;
+    CHECK(atari8_rmt_stream_open(&a,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_open(&b,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_tuning(a,&tuning)==ATARI8_RMT_OK);
+    tuning.pure[24]=90; /* stream owns its table */
+    CHECK(atari8_rmt_stream_read(a,custom,2048,&got)==ATARI8_RMT_OK && got==2048);
+    CHECK(atari8_rmt_stream_set_tuning(a,&tuning)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_stream_read(b,normal,2048,&got)==ATARI8_RMT_OK &&
+          memcmp(custom,normal,sizeof(custom))!=0);
+    CHECK(atari8_rmt_stream_seek(a,0)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_read(a,repeated,2048,&got)==ATARI8_RMT_OK &&
+          memcmp(custom,repeated,sizeof(custom))==0);
+    CHECK(atari8_rmt_stream_seek(a,0)==ATARI8_RMT_OK && atari8_rmt_stream_set_tuning(a,NULL)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_read(a,repeated,2048,&got)==ATARI8_RMT_OK &&
+          memcmp(normal,repeated,sizeof(normal))==0);
+    CHECK(atari8_rmt_stream_seek(a,0)==ATARI8_RMT_OK);
+    tuning.present=16;
+    CHECK(atari8_rmt_stream_set_tuning(a,&tuning)==ATARI8_RMT_BAD_FORMAT);
+    atari8_rmt_stream_close(a); atari8_rmt_stream_close(b);
+}
+
 int main(void)
 {
     exercise(false); exercise(true); failures(); checkpoints(false); checkpoints(true);
@@ -194,6 +233,7 @@ int main(void)
         cycle_limit(false,false,speed); cycle_limit(true,true,speed);
     }
     allocator_test();
+    custom_tuning_test();
     puts("PASS: experimental RMT owned stream and transactional seek");
     return 0;
 }

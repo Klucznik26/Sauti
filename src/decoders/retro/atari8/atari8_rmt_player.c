@@ -26,6 +26,15 @@ Atari8RmtResult atari8_rmt_player_open(Atari8RmtPlayer *player,
     return ATARI8_RMT_OK;
 }
 
+Atari8RmtResult atari8_rmt_player_set_tuning(Atari8RmtPlayer *player,
+                                              const Atari8RmtTuning *tuning)
+{
+    if (!player || !player->interval_cycles || player->frames ||
+        (tuning && (tuning->present&~ATARI8_RMT_TUNING_ALL))) return ATARI8_RMT_BAD_FORMAT;
+    player->tuning=tuning;
+    return ATARI8_RMT_OK;
+}
+
 static Atari8RmtResult tick(Atari8RmtPlayer *player)
 {
     Atari8RmtPlayer next=*player;
@@ -70,6 +79,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                     next.voice[ch].porta_depth=previous.porta_depth;
                 }
                 next.voice[ch].channel=(uint8_t)(ch%4u);
+                next.voice[ch].tuning=next.tuning;
                 next.active[ch]=true;
             }
         }

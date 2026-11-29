@@ -83,6 +83,26 @@ Atari8RmtResult atari8_rmt_approx_bass16_frequency(uint8_t note, uint16_t *audf)
     return ATARI8_RMT_OK;
 }
 
+static Atari8RmtResult tune8(const Atari8RmtVoice *voice, uint8_t note,
+                              uint8_t distortion, bool pure, uint8_t *out)
+{
+    const Atari8RmtTuning *t=voice->tuning;
+    if (t && pure && (t->present&ATARI8_RMT_TUNING_PURE)) { *out=t->pure[note]; return ATARI8_RMT_OK; }
+    if (t && !pure && distortion==12u && (t->present&ATARI8_RMT_TUNING_BASS_C)) { *out=t->bass_c[note]; return ATARI8_RMT_OK; }
+    if (t && !pure && distortion==14u && (t->present&ATARI8_RMT_TUNING_BASS_E)) { *out=t->bass_e[note]; return ATARI8_RMT_OK; }
+    return pure ? atari8_rmt_equal_pure_frequency(note,out) :
+                  atari8_rmt_approx_bass_frequency(note,distortion,out);
+}
+
+static Atari8RmtResult tune16(const Atari8RmtVoice *voice, uint8_t note, uint16_t *out)
+{
+    if (voice->tuning && (voice->tuning->present&ATARI8_RMT_TUNING_BASS16)) {
+        *out=voice->tuning->bass16[note];
+        return ATARI8_RMT_OK;
+    }
+    return atari8_rmt_approx_bass16_frequency(note,out);
+}
+
 Atari8RmtResult atari8_rmt_voice_init_note(Atari8RmtVoice *voice,
                                             const Atari8RmtInstrument *instrument,
                                             uint8_t note)
@@ -210,7 +230,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             if (joined) {
                 if (step.command==5u) {
                     uint8_t target;
-                    r=atari8_rmt_approx_bass_frequency(note,12u,&target);
+                    r=tune8(&next,note,12u,false,&target);
                     if (r!=ATARI8_RMT_OK) return r;
                     next.porta_target=target;
                     if (!step.parameter) next.porta_current=target;
@@ -218,7 +238,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                     next.porta_counter=next.porta_speed;
                     next.porta_depth=(uint8_t)(step.parameter&15u);
                 }
-                r=atari8_rmt_approx_bass16_frequency(note,&period16);
+                r=tune16(&next,note,&period16);
                 if (r==ATARI8_RMT_OK) {
                     /* The linked-bass path bypasses frequency modulation;
                      * retain its state for a subsequent unlinked step. */
@@ -227,9 +247,8 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                     next.frequency=(uint8_t)(period16>>8);
                 }
             } else {
-                r=dac || standard ?
-                    atari8_rmt_equal_pure_frequency(note,&next.frequency) :
-                    atari8_rmt_approx_bass_frequency(note,step.distortion==6u ? 12u : step.distortion,&next.frequency);
+                r=tune8(&next,note,step.distortion==6u ? 12u : step.distortion,
+                        dac || standard,&next.frequency);
             }
             if (r!=ATARI8_RMT_OK) return r;
             if (!joined) {

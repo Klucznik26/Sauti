@@ -20,6 +20,7 @@ typedef struct {
     uint32_t interval_cycles, remaining_cycles;
     unsigned remaining_ticks;
     uint64_t frames;
+    const Atari8RmtTuning *tuning;
 } Atari8RmtPlayer;
 
 Atari8RmtResult atari8_rmt_player_open(Atari8RmtPlayer *player,
@@ -28,5 +29,8 @@ Atari8RmtResult atari8_rmt_player_open(Atari8RmtPlayer *player,
                                         bool ntsc);
 Atari8RmtResult atari8_rmt_player_next(Atari8RmtPlayer *player,
                                         int16_t frame[2]);
+/* Only before rendering; the optional tuning must outlive the player. */
+Atari8RmtResult atari8_rmt_player_set_tuning(Atari8RmtPlayer *player,
+                                              const Atari8RmtTuning *tuning);
 
 #endif

@@ -29,6 +29,10 @@ Atari8RmtResult atari8_rmt_stream_read(Atari8RmtStream *stream,
     int16_t (*output)[2], size_t capacity, size_t *produced);
 uint64_t atari8_rmt_stream_tell(const Atari8RmtStream *stream);
 const Atari8RmtInfo *atari8_rmt_stream_info(const Atari8RmtStream *stream);
+/* Copies caller tables. Only at frame zero; invalidates cached checkpoints.
+ * NULL restores built-in tuning. No module or player code is imported. */
+Atari8RmtResult atari8_rmt_stream_set_tuning(Atari8RmtStream *stream,
+                                               const Atari8RmtTuning *tuning);
 /* Opt in to a finite scheduler-based boundary: intro plus loop_count loops.
  * This cuts the stream at a tick boundary; it does not render an audio tail
  * or reset the synthesizer between loops. LIMIT means analysis or integer
