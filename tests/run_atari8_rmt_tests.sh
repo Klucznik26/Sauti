@@ -48,11 +48,15 @@ test "$(wc -c < "$out/mono.raw")" -eq 96000
 test "$(wc -c < "$out/stereo.raw")" -eq 192000
 "$PYTHON" tests/test_atari8_rmt_pcm_transition.py
 "$PYTHON" tests/test_atari8_rmt_stereo_multispeed.py
+"$PYTHON" tests/test_atari8_rmt_stereo_filters.py
 "$PYTHON" tests/test_compare_atari8_rmt_pcm.py
 "$PYTHON" tests/test_atari8_bridge_audio_phase.py
 if [ -n "${RMT_ASAPSCAN:-}" ]; then
     "$PYTHON" tests/probe_atari8_rmt_multispeed.py "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_stereo_multispeed.py "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_stereo_multispeed.py "$out/registers" "$RMT_ASAPSCAN" --retrigger
+    if [ -n "${RMT_REFERENCE_SAP:-}" ]; then
+        "$PYTHON" tests/probe_atari8_rmt_stereo_filters.py "$out/registers" "$RMT_ASAPSCAN" --reference-sap "$RMT_REFERENCE_SAP"
+    fi
 fi
 printf '%s\n' 'PASS: self-contained RMT regression suite'

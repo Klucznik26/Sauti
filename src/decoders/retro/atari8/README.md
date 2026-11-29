@@ -2525,6 +2525,17 @@ local run, including a rerun with the Sauti register dumper built under
 ASan/UBSan. This covers selected pure direct-frequency instruments, not
 all stereo effects, intermediate writes or PCM equivalence.
 
+With `RMT_ASAPSCAN` and `RMT_REFERENCE_SAP` set, the optional suite also
+replaces the RMT segment of a caller-supplied standard-driver stereo SAP
+with generated filter/linked-bass fixtures. For independent channel
+placements on each POKEY, steady or alternating filter, and speeds 1x–4x,
+72 cases matched all 18 sampled bytes for 1,728 frame rows. The local ASAP
+native RMT loader rejected these particular generated files at 3x and 4x,
+while the equivalent local SAP wrapper played them; this is a limitation of
+the reference path, not evidence that all such modules work elsewhere.
+The diagnostic requires a matching local SAP driver, and says nothing
+about PCM or register writes between sampled frame boundaries.
+
     clang -std=c11 -O1 -g -fsanitize=fuzzer,address,undefined \
         -fno-sanitize-recover=undefined tests/fuzz_atari8_rmt.c \
         src/decoders/retro/atari8/atari8_{rmt,rmt_voice,rmt_cycle,rmt_player,core,pokey,pcm}.c \
