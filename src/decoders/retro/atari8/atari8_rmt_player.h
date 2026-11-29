@@ -14,7 +14,7 @@ typedef struct {
     Atari8RmtVoice voice[8];
     bool active[8];
     uint8_t track_volume[8];
-    uint16_t volume_fp[8]; /* 8 fractional bits, per active track */
+    uint8_t volume_phase[8]; /* fractional slide phase; retained by volume-only events */
     Atari8Core core;
     Atari8Pcm pcm;
     uint32_t interval_cycles, remaining_cycles;

@@ -56,6 +56,7 @@ def main():
     parser.add_argument("sauti_dump", type=Path)
     parser.add_argument("--frames", type=int, default=300)
     parser.add_argument("--examples", type=int, default=0)
+    parser.add_argument("--inspect", type=int, help="show Sauti voice state near a video frame")
     args = parser.parse_args()
     if not 1 <= args.frames <= 15000:
         parser.error("frames must be 1..15000")
@@ -127,7 +128,8 @@ def main():
         tuning.write_bytes(raw)
         reference = read_reference(args.asapscan.resolve(),args.reference_sap,args.frames)
         for label, extra in (("default",[]),("measured",["--tuning",str(tuning)])):
-            proc = subprocess.run([str(args.sauti_dump.resolve()),str(args.target_rmt),str(args.frames)]+extra,
+            debug = ["d"] if label=="measured" and args.inspect is not None else []
+            proc = subprocess.run([str(args.sauti_dump.resolve()),str(args.target_rmt),str(args.frames)]+extra+debug,
                                   capture_output=True,text=True)
             lines = proc.stdout.splitlines()
             if proc.returncode or len(lines)!=args.frames:
@@ -146,6 +148,11 @@ def main():
             for i,items in enumerate(examples):
                 if items:
                     print(f"  r{i} (tick, Sauti, reference): {items}")
+            if debug:
+                for line in proc.stderr.splitlines():
+                    match=re.match(r"(?:event )?tick=(\d+) ",line)
+                    if match and abs(int(match.group(1))-args.inspect)<=1:
+                        print("  "+line)
 
 
 if __name__ == "__main__":

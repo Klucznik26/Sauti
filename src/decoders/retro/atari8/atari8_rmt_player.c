@@ -43,14 +43,14 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     bool produced[8]={false};
     bool filter_active[2]={false,false};
     for (unsigned ch=0;ch<next.song.info.channels;++ch) {
-        uint16_t minimum,slide;
+        unsigned minimum,slide,phase;
         if (!next.active[ch] || !next.voice[ch].envelope.looped) continue;
-        minimum=(uint16_t)((next.voice[ch].envelope.instrument.volume_minimum>>4)*256u);
+        minimum=next.voice[ch].envelope.instrument.volume_minimum>>4;
         slide=next.voice[ch].envelope.instrument.volume_slide;
-        if (next.volume_fp[ch]>minimum) {
-            uint16_t remaining=(uint16_t)(next.volume_fp[ch]-minimum);
-            next.volume_fp[ch]=slide>=remaining ? minimum :
-                               (uint16_t)(next.volume_fp[ch]-slide);
+        if (next.track_volume[ch]>minimum) {
+            phase=(unsigned)next.volume_phase[ch]+slide;
+            next.volume_phase[ch]=(uint8_t)phase;
+            if (phase>=256u) --next.track_volume[ch];
         }
     }
     if (!next.remaining_ticks) {
@@ -61,8 +61,6 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
             const Atari8RmtRow *event=&row.channel[ch];
             if (!event->has_event) continue;
             next.track_volume[ch]=event->event.volume;
-            next.volume_fp[ch]=(uint16_t)(event->event.volume*256u +
-                (event->event.type==ATARI8_RMT_VOLUME ? (next.volume_fp[ch]&255u) : 0u));
             if (event->event.type==ATARI8_RMT_NOTE) {
                 Atari8RmtInstrument instrument;
                 Atari8RmtVoice previous=next.voice[ch];
@@ -71,6 +69,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                 if (!instrument.data) return ATARI8_RMT_BAD_FORMAT;
                 r=atari8_rmt_voice_init_note(&next.voice[ch],&instrument,event->event.note);
                 if (r!=ATARI8_RMT_OK) return r;
+                next.volume_phase[ch]=128;
                 if (next.active[ch]) {
                     next.voice[ch].porta_current=previous.porta_current;
                     next.voice[ch].porta_target=previous.porta_target;
@@ -103,8 +102,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         r=atari8_rmt_envelope_next(&probe,&step);
         if (r!=ATARI8_RMT_OK) return r;
         volume=ch<4u ? step.volume_left : step.volume_right;
-        track_level=(uint8_t)((next.volume_fp[ch]+127u)/256u);
-        if (track_level>next.track_volume[ch]) track_level=next.track_volume[ch];
+        track_level=next.track_volume[ch];
         volume=(uint8_t)(((unsigned)volume*track_level+7u)/15u);
         next.voice[ch].inhibit_linked=filter_active[ch/4u];
         r=atari8_rmt_voice_tick(&next.voice[ch],volume,&output[ch]);

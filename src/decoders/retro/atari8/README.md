@@ -2197,6 +2197,29 @@ executes it on the host, and stores its temporary artifacts outside the repo.
         REFERENCE.sap TARGET.rmt /path/to/asapscan build/dump_atari8_rmt_registers \
         --frames 5800 --examples 1
 
+### RMT volume-slide phase correction
+
+Volume-only track events now retain a separate fractional slide phase;
+the phase stops advancing when the slide reaches its minimum. A new note
+resets it. Synthetic comparisons against two local 4x SAP drivers matched
+6,000/6,000 instrument-tick volumes in the phase model and 1,152/1,152
+stereo values around volume-only events; 2,400 existing standard-driver
+slide values also remain exact. On the measured custom-driver example above,
+15 of 18 POKEY bytes now match all 5,800 compared video frames, versus 12
+before this correction; three bytes still differ, so this is not full-song
+or PCM fidelity. All reference songs, players and measured tables remain
+external.
+
+For the same RMT paired with its standard-driver SAP instead of the patched
+`-132` variant, behaviorally measured tables yield 5,800/5,800 exact values
+for each of the 18 POKEY bytes sampled at video-frame boundaries. This is
+one module and one sampled boundary per four player calls; it does not prove
+intermediate register timing, PCM equivalence or general RMT compatibility.
+
+    python3 tests/probe_atari8_rmt_volume_rebase.py REFERENCE_4X.sap /path/to/asapscan
+    python3 tests/probe_atari8_rmt_stereo_slide_change.py REFERENCE_4X.sap \
+        /path/to/asapscan build/dump_atari8_rmt_registers
+
 ### Experimental RMT out-of-range notes — 2026-11-29
 
 Notes beyond the playable range remain silent but now follow the 8-bit

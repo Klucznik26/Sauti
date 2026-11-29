@@ -199,7 +199,7 @@ static void manual_audctl_test(bool stereo)
     second.audctl=0x80;
     CHECK(atari8_rmt_voice_init_note(&player.voice[1],&second,24)==ATARI8_RMT_OK);
     player.voice[1].channel=1; player.active[1]=true;
-    player.track_volume[1]=15; player.volume_fp[1]=15u*256u;
+    player.track_volume[1]=15; player.volume_phase[1]=128;
     CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK && player.core.pokey[0].audctl==0x81);
 }
 
@@ -313,6 +313,38 @@ static void slide_test(void)
     CHECK((player.core.pokey[0].audc[0]&15u)==7);
 }
 
+static void slide_rebase_test(void)
+{
+    static const struct {
+        uint8_t initial, changed, slide, expected[10];
+    } cases[]={
+        {10,4,24,{10,9,9,9,3,3,3,2,2,1}},
+        {1,1,16,{1,1,0,0,1,1,1,1,0,0}},
+        {7,10,128,{6,4,2,0,9,7,5,3,1,0}}
+    };
+    for (unsigned k=0;k<sizeof(cases)/sizeof(cases[0]);++k) {
+        uint8_t data[128];
+        size_t n=fixture(data,false);
+        Atari8RmtPlayer player;
+        int16_t frame[2];
+        memmove(data+6+0x2d,data+6+0x2b,8);
+        n+=2; data[4]+=2; data[6+14]=0x2d; data[6+0x33]=0x2d;
+        data[6+6]=4; data[6+0x1a]=cases[k].slide;
+        data[6+0x27]=(uint8_t)(((cases[k].initial&3u)<<6)|24u);
+        data[6+0x28]=(uint8_t)(cases[k].initial>>2);
+        data[6+0x29]=(uint8_t)(((cases[k].changed&3u)<<6)|0x3du);
+        data[6+0x2a]=(uint8_t)(cases[k].changed>>2);
+        data[6+0x2b]=0x3e; data[6+0x2c]=62;
+        CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+        for (unsigned tick=0;tick<10;++tick) {
+            uint64_t cycles=(uint64_t)tick*312u*114u+3u*player.interval_cycles;
+            uint64_t target=cycles*48000u/player.pcm.clock_hz+1u;
+            while (player.frames<target) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+            CHECK((player.core.pokey[0].audc[0]&15u)==cases[k].expected[tick]);
+        }
+    }
+}
+
 static void instrument_speed_test(bool ntsc, unsigned speed)
 {
     uint8_t data[128];
@@ -385,6 +417,7 @@ int main(int argc, char **argv)
     volume_test();
     note_test();
     slide_test();
+    slide_rebase_test();
     for (unsigned speed=2;speed<=4;++speed) {
         instrument_speed_test(false,speed);
         instrument_speed_test(true,speed);

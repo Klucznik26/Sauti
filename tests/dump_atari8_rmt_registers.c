@@ -75,7 +75,20 @@ int main(int argc, char **argv)
                         (uint64_t)(player->song.info.engine_speed-1u)*player->interval_cycles;
         uint64_t target=cycles*48000u/player->pcm.clock_hz+1u;
         while (player->frames<target) {
+            Atari8RmtSong before;
+            if (debug) before=player->song;
             Atari8RmtResult r=atari8_rmt_player_next(player,frame);
+            if (debug && (before.pattern_row!=player->song.pattern_row ||
+                          before.sequence_line!=player->song.sequence_line ||
+                          before.need_pattern!=player->song.need_pattern)) {
+                Atari8RmtSongRow row;
+                if (atari8_rmt_song_next_row(&before,&row)==ATARI8_RMT_OK)
+                    for (unsigned ch=0;ch<row.channels;++ch)
+                        if (row.channel[ch].has_event)
+                            fprintf(stderr,"event tick=%lu ch=%u pat=%zu row=%u type=%d note=%u inst=%u volume=%u\n",
+                                    tick,ch,row.sequence_line,row.pattern_row,(int)row.channel[ch].event.type,
+                                    row.channel[ch].event.note,row.channel[ch].event.instrument,row.channel[ch].event.volume);
+            }
             if (r!=ATARI8_RMT_OK) {
                 fprintf(stderr,"tick %lu status %d\n",tick,(int)r);
                 free(data); free(player); return 1;
@@ -92,10 +105,16 @@ int main(int argc, char **argv)
             for (unsigned ch=0;ch<player->song.info.channels;++ch) {
                 const Atari8RmtVoice *voice=&player->voice[ch];
                 if (!player->active[ch]) continue;
-                fprintf(stderr,"tick=%lu ch=%u pat=%zu row=%u note=%u trackvol=%u fp=%u envnext=%zu looped=%u inst=%04X\n",
+                const Atari8RmtInstrument *instrument=&voice->envelope.instrument;
+                size_t last=voice->envelope.offset==instrument->envelope_loop && voice->envelope.looped ?
+                            instrument->envelope_end : voice->envelope.offset-3u;
+                unsigned volume=last<instrument->size ? instrument->data[last] : 0;
+                unsigned control=last+1u<instrument->size ? instrument->data[last+1u] : 0;
+                fprintf(stderr,"tick=%lu ch=%u pat=%zu row=%u note=%u trackvol=%u phase=%u envnext=%zu envvol=%02X control=%02X slide=%02X min=%02X looped=%u inst=%04X\n",
                         tick,ch,player->song.sequence_line,player->song.pattern_row,voice->note,
-                        player->track_volume[ch],player->volume_fp[ch],voice->envelope.offset,
-                        (unsigned)voice->envelope.looped,(unsigned)voice->envelope.instrument.address);
+                        player->track_volume[ch],player->volume_phase[ch],voice->envelope.offset,
+                        volume,control,instrument->volume_slide,instrument->volume_minimum,
+                        (unsigned)voice->envelope.looped,(unsigned)instrument->address);
             }
         }
     }
