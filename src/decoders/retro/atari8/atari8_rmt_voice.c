@@ -1,12 +1,31 @@
 #include "atari8_rmt_voice.h"
 #include <string.h>
 
-Atari8RmtResult atari8_rmt_voice_init(Atari8RmtVoice *voice,
-                                       const Atari8RmtInstrument *instrument)
+Atari8RmtResult atari8_rmt_equal_pure_frequency(uint8_t note, uint8_t *audf)
+{
+    /* C3..B3 in microhertz, rounded from A4=440 Hz and the equal-tempered
+     * semitone ratio. Integer arithmetic avoids a runtime math dependency. */
+    static const uint32_t hz_micro[12]={
+        130812783u,138591315u,146832384u,155563492u,
+        164813778u,174614116u,184997211u,195997718u,
+        207652349u,220000000u,233081881u,246941651u
+    };
+    uint64_t denominator, divisor;
+    if (!audf || note>60u) return ATARI8_RMT_BAD_FORMAT;
+    denominator=(uint64_t)56u*hz_micro[note%12u]*(1u<<(note/12u));
+    divisor=(UINT64_C(1789773000000)+denominator/2u)/denominator;
+    if (!divisor || divisor>256u) return ATARI8_RMT_UNSUPPORTED;
+    *audf=(uint8_t)(divisor-1u);
+    return ATARI8_RMT_OK;
+}
+
+Atari8RmtResult atari8_rmt_voice_init_note(Atari8RmtVoice *voice,
+                                            const Atari8RmtInstrument *instrument,
+                                            uint8_t note)
 {
     Atari8RmtVoice next;
     Atari8RmtResult r;
-    if (!voice || !instrument || !instrument->data)
+    if (!voice || !instrument || !instrument->data || note>60u)
         return ATARI8_RMT_BAD_FORMAT;
     memset(&next,0,sizeof(next));
     r=atari8_rmt_envelope_init(&next.envelope,instrument);
@@ -18,8 +37,15 @@ Atari8RmtResult atari8_rmt_voice_init(Atari8RmtVoice *voice,
         return ATARI8_RMT_UNSUPPORTED;
     for (size_t i=12u;i<=(size_t)instrument->table_end;++i)
         if (instrument->data[i]) return ATARI8_RMT_UNSUPPORTED;
+    next.note=note;
     *voice=next;
     return ATARI8_RMT_OK;
+}
+
+Atari8RmtResult atari8_rmt_voice_init(Atari8RmtVoice *voice,
+                                       const Atari8RmtInstrument *instrument)
+{
+    return atari8_rmt_voice_init_note(voice,instrument,0);
 }
 
 Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
@@ -36,7 +62,15 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     r=atari8_rmt_envelope_next(&next.envelope,&step);
     if (r!=ATARI8_RMT_OK) return r;
     if (step.filter || step.portamento) return ATARI8_RMT_UNSUPPORTED;
-    if (step.command==1u) {
+    if (step.command==0u) {
+        unsigned note=(unsigned)((next.note+step.parameter)&255u);
+        if (step.distortion!=10u || note>60u)
+            return ATARI8_RMT_UNSUPPORTED;
+        r=atari8_rmt_equal_pure_frequency((uint8_t)note,&next.frequency);
+        if (r!=ATARI8_RMT_OK) return r;
+        result.audf=next.frequency;
+        result.audc=(uint8_t)(0xa0u|effective_volume);
+    } else if (step.command==1u) {
         if (step.distortion==6u || step.distortion==14u)
             return ATARI8_RMT_UNSUPPORTED;
         next.frequency=step.parameter;

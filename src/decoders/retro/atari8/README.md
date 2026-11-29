@@ -1331,7 +1331,8 @@ not yet song playback, and no claim of waveform or volume fidelity follows.
 
 An experimental RMT PCM stream now connects song rows and envelope voices
 to the shared POKEY core and integrator. It currently accepts engine
-speeds 1 and 2 and direct-frequency envelope commands, reporting UNSUPPORTED when
+speeds 1 and 2, direct-frequency and approximate pure-note envelope commands,
+reporting UNSUPPORTED when
 other features occur. It has no seek,
 duration detection, repeat policy or public decoder registration. Synthetic
 mono/stereo tests produce audio and reject an unsupported DAC command at the
@@ -1376,6 +1377,24 @@ independent reference and scheduling verification.
 
     python3 tests/probe_atari8_rmt_speed.py /tmp/sauti-rmt-direct-player.rmt \
         /path/to/asapconv /path/to/asapscan --trace build/trace_atari8_sap_memory
+
+Pure distortion A, envelope command 0, now renders notes with an original
+equal-tempered calculation (A4=440 Hz, C3 as note 0, 1,789,773 Hz POKEY,
+28-cycle divisor). The generated 12-note base frequencies are calculated
+from the standard semitone ratio and do not reproduce a third-party table.
+Signed-byte envelope note offsets are supported when the result lies in
+0..60; out-of-range notes are explicitly unsupported for now. This is an
+approximate tuning mode, not faithful classic RMT tuning: against local ASAP
+on original synthetic fixtures, 45/61 AUDF values match, and notes 50..60
+in particular differ. Other distortions, tuning tables and pitch effects
+remain unimplemented. The player is experimental and not registered publicly.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_voice.c \
+        tests/dump_atari8_rmt_notes.c -o build/dump_atari8_rmt_notes
+    python3 tests/probe_atari8_rmt_notes.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan --sauti build/dump_atari8_rmt_notes
 
 
 ### Targeted CPU/POKEY trace diagnostic

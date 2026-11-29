@@ -40,6 +40,12 @@ int main(int argc, char **argv)
     Atari8Core core;
     Atari8Pcm pcm;
     unsigned nonzero=0, frames=0;
+    uint8_t frequency;
+    CHECK(atari8_rmt_equal_pure_frequency(0,&frequency)==ATARI8_RMT_OK && frequency==243);
+    CHECK(atari8_rmt_equal_pure_frequency(24,&frequency)==ATARI8_RMT_OK && frequency==60);
+    CHECK(atari8_rmt_equal_pure_frequency(48,&frequency)==ATARI8_RMT_OK && frequency==14);
+    CHECK(atari8_rmt_equal_pure_frequency(60,&frequency)==ATARI8_RMT_OK && frequency==7);
+    CHECK(atari8_rmt_equal_pure_frequency(61,&frequency)==ATARI8_RMT_BAD_FORMAT);
     data[13]=0xff; data[14]=0x1a; data[15]=60; /* direct, pure */
     data[16]=0xff; data[17]=0x70; data[18]=0x80; /* DAC */
     instrument.data=data; instrument.size=sizeof(data);
@@ -70,6 +76,15 @@ int main(int argc, char **argv)
           memcmp(&output,&before,sizeof(before))==0);
     data[17]=0x8a;
     CHECK(atari8_rmt_voice_tick(&voice,12,&output)==ATARI8_RMT_UNSUPPORTED);
+    data[14]=0x0a; data[15]=12;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,12)==ATARI8_RMT_OK &&
+          atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK &&
+          output.audf==60 && output.audc==0xaf);
+    data[15]=0xff;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,1)==ATARI8_RMT_OK &&
+          atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK && output.audf==243);
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,0)==ATARI8_RMT_OK &&
+          atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_UNSUPPORTED);
     data[12]=1;
     CHECK(atari8_rmt_voice_init(&voice,&instrument)==ATARI8_RMT_UNSUPPORTED);
     CHECK(atari8_rmt_voice_tick(&voice,16,&output)==ATARI8_RMT_BAD_FORMAT);

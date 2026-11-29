@@ -43,7 +43,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                 r=atari8_rmt_instrument(&next.song.info,event->event.instrument,&instrument);
                 if (r!=ATARI8_RMT_OK) return r;
                 if (!instrument.data) return ATARI8_RMT_BAD_FORMAT;
-                r=atari8_rmt_voice_init(&next.voice[ch],&instrument);
+                r=atari8_rmt_voice_init_note(&next.voice[ch],&instrument,event->event.note);
                 if (r!=ATARI8_RMT_OK) return r;
                 next.active[ch]=true;
             }

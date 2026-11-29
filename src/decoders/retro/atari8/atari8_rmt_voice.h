@@ -5,11 +5,11 @@
 
 /* Experimental register-producing voice. The caller supplies the effective
  * 0..15 volume, including tracker/envelope volume scaling. This initial
- * implementation supports direct-frequency commands and rejects effects
- * it cannot reproduce rather than approximating them. */
+ * implementation supports direct frequency and approximate equal-tempered
+ * pure tones, and rejects other unimplemented commands or effects. */
 typedef struct {
     Atari8RmtEnvelopeCursor envelope;
-    uint8_t frequency;
+    uint8_t frequency, note;
 } Atari8RmtVoice;
 
 typedef struct {
@@ -18,6 +18,12 @@ typedef struct {
 
 Atari8RmtResult atari8_rmt_voice_init(Atari8RmtVoice *voice,
                                        const Atari8RmtInstrument *instrument);
+Atari8RmtResult atari8_rmt_voice_init_note(Atari8RmtVoice *voice,
+                                            const Atari8RmtInstrument *instrument,
+                                            uint8_t note);
+/* Approximate C3-based equal-temperament pure-tone tuning. This is derived
+ * from the NTSC POKEY clock and may differ from classic RMT tuning tables. */
+Atari8RmtResult atari8_rmt_equal_pure_frequency(uint8_t note, uint8_t *audf);
 /* Each call consumes one envelope tick. Returns UNSUPPORTED without changing
  * the voice or output if a step needs an unimplemented effect or distortion. */
 Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
