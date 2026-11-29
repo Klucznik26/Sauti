@@ -74,9 +74,36 @@ static void failures(void)
     CHECK(atari8_rmt_stream_seek(NULL,0)==ATARI8_RMT_BAD_FORMAT);
 }
 
+static void checkpoints(bool stereo)
+{
+    const size_t total=160128;
+    uint8_t data[128];
+    size_t n=fixture(data,stereo), produced;
+    int16_t (*reference)[2]=malloc(total*sizeof(*reference));
+    int16_t out[64][2];
+    Atari8RmtStream *stream=NULL;
+    CHECK(reference!=NULL);
+    CHECK(atari8_rmt_stream_open(&stream,data,n,0,8000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_read(stream,reference,total,&produced)==ATARI8_RMT_OK && produced==total);
+    CHECK(atari8_rmt_stream_seek(stream,80017)==ATARI8_RMT_OK &&
+          atari8_rmt_stream_last_seek_replayed(stream)==17);
+    CHECK(atari8_rmt_stream_read(stream,out,64,&produced)==ATARI8_RMT_OK &&
+          memcmp(out,reference+80017,sizeof(out))==0);
+    CHECK(atari8_rmt_stream_seek(stream,160005)==ATARI8_RMT_OK &&
+          atari8_rmt_stream_last_seek_replayed(stream)==5);
+    CHECK(atari8_rmt_stream_read(stream,out,64,&produced)==ATARI8_RMT_OK &&
+          memcmp(out,reference+160005,sizeof(out))==0);
+    CHECK(atari8_rmt_stream_seek(stream,123)==ATARI8_RMT_OK &&
+          atari8_rmt_stream_last_seek_replayed(stream)==123);
+    CHECK(atari8_rmt_stream_read(stream,out,64,&produced)==ATARI8_RMT_OK &&
+          memcmp(out,reference+123,sizeof(out))==0);
+    atari8_rmt_stream_close(stream);
+    free(reference);
+}
+
 int main(void)
 {
-    exercise(false); exercise(true); failures();
+    exercise(false); exercise(true); failures(); checkpoints(false); checkpoints(true);
     puts("PASS: experimental RMT owned stream and transactional seek");
     return 0;
 }

@@ -2159,9 +2159,14 @@ An internal pull stream now owns its input, reads arbitrary frame counts,
 and performs sample-exact seek by replay. Failed seek is transactional;
 read errors return the valid PCM prefix. Tests compare chunked and whole
 reads and forward/backward seeks in mono and stereo, verify independent
-source ownership, and exercise a late malformed track. Seeking is
-currently linear time; there is no duration, EOF or repeat policy, and the
-stream remains unregistered because RMT compatibility is incomplete.
+source ownership, and exercise a late malformed track. The stream retains
+up to 16 optional checkpoints at ten-second intervals; seeking replays from
+the closest earlier checkpoint or state and remains transactional on error.
+Synthetic 20-second mono/stereo tests verify exact samples after seeks and
+that seeking to ten seconds plus 17 frames discards only 17 frames. Cache
+allocation failure falls back to replay. There is no duration, EOF or repeat
+policy, and the stream remains unregistered because RMT compatibility is
+incomplete.
 
     cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
         src/decoders/retro/atari8/atari8_rmt.c \
