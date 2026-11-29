@@ -1600,3 +1600,18 @@ state; caller synchronizes use of a shared cache. Cache lifetime is
 independent of open streams. Added standard/restart hit, PCM equality,
 changed content, rate/song/limit, JAM and ownership regressions.
 Strict and sanitizer validation pending. No production registration.
+
+### Functional SAP freeze checkpoint
+
+Local be80f83 strict C99 regression PASS and ASan/UBSan/leak-check
+SAP suite PASS. Scheduler cache tests cover standard/restart hits,
+exact content identity, song/rate/ceiling isolation, failure handling
+and independent stream ownership. All five SAP types have common
+pull playback and bounded seek checkpoints. The 16-entry cache is
+optional and process-local. No claim of full hardware fidelity or
+production readiness. Stop adding auxiliary SAP features for now;
+focus on independent POKEY timing/phase validation, including the
+known Face of the Galaxy tail discrepancy. Do not tune blindly to
+ASAP or alter the default scheduler. Keep Atari8 integration deferred
+until the family is ready. Real hardware or independent emulator
+validation remains outstanding.
