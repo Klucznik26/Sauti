@@ -135,6 +135,48 @@ static void real_module(const maktabasauti_registry_t *registry, const char *pat
     free(data);
 }
 
+static void options_test(const maktabasauti_registry_t *registry)
+{
+    uint8_t data[128];
+    size_t size=fixture(data,false);
+    maktabasauti_option_t options[]={{"sample_rate","8000"},{"rmt.sample_rate","44100"},
+                                    {"rmt.clock","NTSC"},{"loop","on"},{"rmt.loops","2"}};
+    maktabasauti_open_params_t params={0};
+    maktabasauti_stream_info_t info={0};
+    maktabasauti_io_t io;
+    maktabasauti_decoder_t *decoder=NULL;
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.registry=registry; params.options=options; params.option_count=5;
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    info.struct_size=sizeof(info);
+    CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.sample_rate==8000 &&
+          info.total_frames==(uint64_t)8u*262u*114u*8000u/1789773u);
+    maktabasauti_decoder_close(decoder); decoder=NULL;
+    params.option_count=4; /* common loop=on without the RMT override */
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH);
+    maktabasauti_decoder_close(decoder); decoder=NULL; params.option_count=5;
+    options[4].value="infinite";
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH);
+    maktabasauti_decoder_close(decoder); decoder=NULL;
+    options[4].value="0";
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.total_frames==0);
+    int16_t sample;
+    size_t got;
+    CHECK(maktabasauti_decoder_read(decoder,&sample,1,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_EOF && got==0);
+    maktabasauti_decoder_close(decoder); decoder=NULL;
+    options[4].value="bogus";
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_E_INVALID_ARGUMENT && !decoder);
+    io.close(io.user);
+}
+
 int main(int argc, char **argv)
 {
 #ifdef MKS_TEST_RMT_DEFAULT
@@ -157,6 +199,7 @@ int main(int argc, char **argv)
 #endif
     exercise(registry,false); exercise(registry,true);
     late_error(registry);
+    options_test(registry);
     for (int i=1;i<argc;++i) real_module(registry,argv[i]);
 #ifndef MKS_TEST_RMT_DEFAULT
     maktabasauti_registry_destroy(registry);

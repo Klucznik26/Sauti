@@ -2196,15 +2196,21 @@ deallocation. This prepares it for the MaktabaSauti host allocator contract.
 
 An experimental native MaktabaSauti codec descriptor now wraps this stream,
 using the host allocator and propagating playback errors rather than turning
-them into EOF. It opens RMT4/RMT8 v1 at 48 kHz PAL, defaults to one detected
+them into EOF. It opens RMT4/RMT8 v1 at 48 kHz PAL by default, defaults to one detected
 sequencer cycle, and leaves length unknown when the bounded analysis cannot
 establish a cycle. Standalone tests exercise mono/stereo, ownership, seek,
 EOF and a late unsupported instrument. A separate test now registers this
 descriptor in a custom registry and exercises the real MaktabaSauti host,
 including mono/stereo S16-to-float conversion, position, EOF, sticky errors,
 reset and a counted custom allocator. The descriptor is now included in the
-default MaktabaSauti registry with the EXPERIMENTAL flag; fidelity,
-configuration options and RMT feature coverage remain incomplete.
+default MaktabaSauti registry with the EXPERIMENTAL flag; fidelity and RMT
+feature coverage remain incomplete. Options include `sample_rate` (or
+`rmt.sample_rate`) 8000–192000, `rmt.clock` = `pal`/`ntsc`, `rmt.start_line`
+0–255, and `rmt.loops` 0–1000000 or `infinite`. The common `sample_rate`
+overrides `rmt.sample_rate`; `rmt.loops` overrides common `loop=on/off`.
+One loop is the default. Explicitly requested finite loop counts fail if
+bounded cycle analysis cannot establish a limit; the default may instead
+leave the length unknown. A scheduler cycle is not necessarily an audio loop.
 The same host test opened three external RMT files, read approximately one
 second each, and compared the first 128 PCM frames after seeking back to
 zero. This is an integration check, not a comparison with reference audio.

@@ -13,6 +13,64 @@ typedef struct {
     const char *error;
 } RmtCodec;
 
+typedef struct {
+    uint32_t rate, loops, start_line;
+    bool ntsc, infinite, explicit_loops;
+} RmtOptions;
+
+static bool word_equal(const char *a, const char *b)
+{
+    while (*a && *b) {
+        unsigned char c=(unsigned char)*a++;
+        if (c>='A' && c<='Z') c=(unsigned char)(c-'A'+'a');
+        if (c!=(unsigned char)*b++) return false;
+    }
+    return !*a && !*b;
+}
+
+static bool number(const char *text, uint32_t max, uint32_t *out)
+{
+    uint32_t value=0;
+    if (!text || !*text) return false;
+    for (;*text;++text) {
+        unsigned digit;
+        if (*text<'0' || *text>'9') return false;
+        digit=(unsigned)(*text-'0');
+        if (digit>max || value>(max-digit)/10u) return false;
+        value=value*10u+digit;
+    }
+    *out=value;
+    return true;
+}
+
+static bool options(const maktabasauti_host_t *host, RmtOptions *out)
+{
+    const char *s;
+    *out=(RmtOptions){48000,1,0,false,false,false};
+    if (!host->option) return true;
+    s=host->option(host->user,"sample_rate");
+    if (!s) s=host->option(host->user,"rmt.sample_rate");
+    if (s && (!number(s,192000,&out->rate) || out->rate<8000u)) return false;
+    s=host->option(host->user,"rmt.clock");
+    if (s && !word_equal(s,"pal") && !word_equal(s,"ntsc")) return false;
+    if (s) out->ntsc=word_equal(s,"ntsc");
+    s=host->option(host->user,"rmt.start_line");
+    if (s && !number(s,255,&out->start_line)) return false;
+    s=host->option(host->user,"loop");
+    if (s) {
+        if (!word_equal(s,"on") && !word_equal(s,"off")) return false;
+        out->infinite=word_equal(s,"on");
+        out->explicit_loops=true;
+    }
+    s=host->option(host->user,"rmt.loops");
+    if (s) {
+        out->explicit_loops=true;
+        out->infinite=word_equal(s,"infinite");
+        if (!out->infinite && !number(s,1000000,&out->loops)) return false;
+    }
+    return true;
+}
+
 static maktabasauti_result_t map_result(Atari8RmtResult r)
 {
     switch (r) {
@@ -56,6 +114,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     Atari8RmtResult result;
     maktabasauti_result_t mapped;
     Atari8RmtAllocator allocator;
+    RmtOptions config;
     (void)self;
     if (!host || !host->alloc || !host->free || !host->map || !info || !state)
         return MAKTABASAUTI_E_INVALID_ARGUMENT;
@@ -63,22 +122,24 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     mapped=host->map(host->user,reader,&data,&size);
     if (mapped!=MAKTABASAUTI_OK) return mapped;
     if (!rmt_probe(NULL,data,size,NULL)) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+    if (!options(host,&config)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     codec=host->alloc(host->user,sizeof(*codec));
     if (!codec) return MAKTABASAUTI_E_NO_MEMORY;
     memset(codec,0,sizeof(*codec)); codec->host=host;
     allocator=(Atari8RmtAllocator){(void *)host,host_alloc,host_free};
-    result=atari8_rmt_stream_open_alloc(&codec->stream,data,size,0,48000,false,&allocator);
+    result=atari8_rmt_stream_open_alloc(&codec->stream,data,size,config.start_line,config.rate,config.ntsc,&allocator);
     if (result!=ATARI8_RMT_OK) { host->free(host->user,codec); return map_result(result); }
     /* One scheduler cycle is a practical default, not an audio-tail claim.
      * If bounded analysis is inconclusive, leave length unknown/unbounded. */
-    result=atari8_rmt_stream_set_cycle_limit(codec->stream,1,100000);
-    if (result!=ATARI8_RMT_OK && result!=ATARI8_RMT_LIMIT) {
+    result=config.infinite ? ATARI8_RMT_OK :
+        atari8_rmt_stream_set_cycle_limit(codec->stream,config.loops,100000);
+    if (result!=ATARI8_RMT_OK && (result!=ATARI8_RMT_LIMIT || config.explicit_loops)) {
         atari8_rmt_stream_close(codec->stream); host->free(host->user,codec);
         return map_result(result);
     }
     codec->channels=atari8_rmt_stream_info(codec->stream)->channels==8u ? 2u : 1u;
     memset(info,0,sizeof(*info)); info->struct_size=sizeof(*info);
-    info->sample_rate=48000; info->channels=codec->channels;
+    info->sample_rate=config.rate; info->channels=codec->channels;
     info->channel_mask=codec->channels==1u ? MAKTABASAUTI_LAYOUT_MONO : MAKTABASAUTI_LAYOUT_STEREO;
     info->native_format=MAKTABASAUTI_FORMAT_S16; info->bits_per_sample=16;
     info->total_frames=atari8_rmt_stream_length(codec->stream,&length) ? length : MAKTABASAUTI_UNKNOWN_LENGTH;
