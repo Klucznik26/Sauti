@@ -274,6 +274,37 @@ static void test_auto_mode(void)
     CHECK(atari8_sapb_select_mode(data,n,0,8000,200,&mode)==ATARI8_SAPB_RUNTIME && !mode);
 }
 
+static void test_auto_d(void)
+{
+    uint8_t data[512];
+    static const char header[]="SAP\r\nTYPE D\r\nINIT 2000\r\nPLAYER 2100\r\nTIME 00:00.200\r\n";
+    static const uint8_t code[]={
+        0xff,0xff,0,0x20,2,0x20,0x4c,0,0x20,
+        0,0x21,9,0x21,0xe6,0x80,0xa5,0x80,0x09,0x10,
+        0x8d,1,0xd2,0x60
+    };
+    size_t n=sizeof(header)-1;
+    memcpy(data,header,n);
+    memcpy(data+n,code,sizeof(code)); n+=sizeof(code);
+    bool mode=true;
+    CHECK(atari8_sapb_select_mode(data,n,0,8000,200,&mode)==ATARI8_SAPB_OK && !mode);
+    /* Replace the return with a self-loop after the audio write. */
+    data[n-1]=0x4c; data[n++]=9; data[n++]=0x21;
+    data[sizeof(header)-1+11]=11;
+    CHECK(atari8_sapb_select_mode(data,n,0,8000,200,&mode)==ATARI8_SAPB_OK && mode);
+    Atari8SapStream *s=NULL,*ref=NULL;
+    CHECK(atari8_sap_stream_open_auto(&s,data,n,0,8000,200,&mode)==ATARI8_SAPB_OK && mode);
+    CHECK(atari8_sap_stream_open(&ref,data,n,0,8000,true,true)==ATARI8_SAPB_OK);
+    int16_t a[1600][2],b[1600][2]; size_t ga,gb;
+    CHECK(atari8_sap_stream_read(s,a,1600,&ga)==ATARI8_SAPB_OK && ga==1600);
+    CHECK(atari8_sap_stream_read(ref,b,1600,&gb)==ATARI8_SAPB_OK && gb==1600);
+    CHECK(!memcmp(a,b,sizeof(a)));
+    CHECK(atari8_sap_stream_seek(s,321)==ATARI8_SAPB_OK);
+    CHECK(atari8_sap_stream_read(s,a,100,&ga)==ATARI8_SAPB_OK && ga==100);
+    CHECK(!memcmp(a,b+321,100*sizeof(*a)));
+    atari8_sap_stream_close(s); atari8_sap_stream_close(ref);
+}
+
 static void test_sapc(void)
 {
     uint8_t data[512];
@@ -901,6 +932,12 @@ static void test_common_stream(void)
         size_t len=i<2?sizeof(calls):(i<4?sizeof(loop):sizeof(regs));
         memcpy(data+n,payload,len); n+=len;
         check_common_stream(data,n,"BCDSR"[i],i==4);
+        Atari8SapStream *auto_stream=NULL;
+        bool mode=true;
+        CHECK(atari8_sap_stream_open_auto(&auto_stream,data,n,0,8000,
+              i==4?0u:23u,&mode)==ATARI8_SAPB_OK && !mode);
+        CHECK(atari8_sap_stream_info(auto_stream)->type=="BCDSR"[i]);
+        atari8_sap_stream_close(auto_stream);
     }
     Atari8SapStream *s=NULL;
     size_t n=fixture(data,false,false);
@@ -992,6 +1029,7 @@ static void test_stream_limits(void)
 int main(void)
 {
     test_auto_mode();
+    test_auto_d();
     test_stream_limits();
     test_common_stream();
     test_stream();

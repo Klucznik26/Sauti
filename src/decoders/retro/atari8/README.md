@@ -1517,3 +1517,12 @@ Local 9212ffe strict synthetic SAP regression PASS. Added standalone
 selector and targeted report-driven real-file check (all compatibility
 rows plus four standard controls by default). No decoder changes.
 Real-file results pending.
+
+Local 626a791: targeted real-file selector test 16/16 PASS at 48 kHz,
+all 12 B/D compatibility rows selected restart, four Aki controls
+selected standard. No WAV files generated. This is execution-policy
+validation, not independent hardware or PCM fidelity certification.
+Added synthetic D auto-vs-explicit PCM/seek and common auto-open
+checks for B/C/D/S/R (R bypasses the duration ceiling). Local strict
+and ASan/UBSan validation pending. Automatic preflight is synchronous
+and optional; unknown TIME cannot be certified by this selector.
