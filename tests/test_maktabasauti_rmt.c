@@ -1,0 +1,100 @@
+#include "maktabasauti/maktabasauti_codec.h"
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
+extern const maktabasauti_codec_t maktabasauti_rmt_desc;
+
+typedef struct { const uint8_t *data; size_t size; unsigned allocs, frees; } Host;
+static void *MAKTABASAUTI_CALL alloc_host(void *u,size_t n) { Host *h=u; void *p=malloc(n); if (p) ++h->allocs; return p; }
+static void MAKTABASAUTI_CALL free_host(void *u,void *p) { Host *h=u; CHECK(p); ++h->frees; free(p); }
+static maktabasauti_result_t MAKTABASAUTI_CALL map_host(void *u,maktabasauti_reader_t *r,const uint8_t **data,size_t *size)
+{ Host *h=u; (void)r; *data=h->data; *size=h->size; return MAKTABASAUTI_OK; }
+
+static size_t fixture(uint8_t *f,bool stereo)
+{
+    uint8_t *m=f+6;
+    size_t size=6u+(stereo ? 0x37u : 0x33u), jump=stereo ? 0x33u : 0x2fu;
+    memset(f,0,size); f[0]=f[1]=0xff; f[3]=f[5]=0x40; f[4]=stereo ? 0x36 : 0x32;
+    memcpy(m,stereo ? "RMT8" : "RMT4",4); m[4]=1; m[5]=4; m[6]=m[7]=1;
+    m[8]=0x10; m[9]=0x40; m[10]=0x12; m[11]=0x40; m[12]=0x13; m[13]=0x40; m[14]=0x2b; m[15]=0x40;
+    m[0x10]=0x14; m[0x11]=0x40; m[0x12]=0x27; m[0x13]=0x40;
+    m[0x14]=m[0x15]=12; m[0x16]=16; m[0x17]=13;
+    m[0x21]=m[0x24]=0xff; m[0x22]=m[0x25]=0x1a; m[0x23]=60; m[0x26]=100;
+    m[0x27]=0xc0; m[0x28]=3; m[0x29]=0x3e; m[0x2a]=63;
+    memset(m+0x2b,0xff,stereo ? 8u : 4u); m[0x2b]=0; if (stereo) m[0x2f]=0;
+    m[jump]=0xfe; m[jump+2]=0x2b; m[jump+3]=0x40;
+    return size;
+}
+
+static void exercise(bool stereo)
+{
+    uint8_t data[128];
+    Host h={0};
+    maktabasauti_host_t host={0};
+    maktabasauti_stream_info_t info;
+    void *state=NULL;
+    size_t got;
+    uint64_t actual;
+    int16_t first[256], after[256];
+    h.size=fixture(data,stereo); h.data=data;
+    host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host; host.map=map_host;
+    CHECK(maktabasauti_rmt_desc.probe(&maktabasauti_rmt_desc,data,h.size,NULL)>0);
+    CHECK(maktabasauti_rmt_desc.probe(&maktabasauti_rmt_desc,data,9,NULL)==0);
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && state);
+    CHECK(info.sample_rate==48000 && info.channels==(stereo ? 2u : 1u) &&
+          info.native_format==MAKTABASAUTI_FORMAT_S16 && info.total_frames>100 &&
+          info.total_frames!=MAKTABASAUTI_UNKNOWN_LENGTH);
+    memset(data,0,h.size); /* stream owns its bytes */
+    CHECK(maktabasauti_rmt_desc.read(state,first,128,&got)==MAKTABASAUTI_OK && got==128);
+    CHECK(maktabasauti_rmt_desc.seek(state,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==0);
+    CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&
+          memcmp(first,after,128u*info.channels*sizeof(int16_t))==0);
+    CHECK(maktabasauti_rmt_desc.seek(state,info.total_frames+1,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_E_OUT_OF_RANGE);
+    CHECK(maktabasauti_rmt_desc.seek(state,info.total_frames,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,after,1,&got)==MAKTABASAUTI_EOF && got==0);
+    CHECK(maktabasauti_rmt_desc.reset(state)==MAKTABASAUTI_OK);
+    maktabasauti_rmt_desc.close(state);
+    CHECK(h.allocs==h.frees);
+}
+
+static void late_error(void)
+{
+    uint8_t original[128], data[128]={0}, *m=data+6;
+    Host h={0};
+    maktabasauti_host_t host={0};
+    maktabasauti_stream_info_t info;
+    void *state=NULL;
+    size_t got;
+    int16_t output[5000];
+    fixture(original,false);
+    memcpy(m,original+6,16);
+    data[0]=data[1]=0xff; data[3]=data[5]=0x40; data[4]=0x4d;
+    m[4]=2; m[8]=0x10; m[10]=0x14; m[12]=0x16; m[14]=0x46;
+    const uint8_t pointers[]={0x18,0x40,0x2b,0x40,0x3e,0x42,0x40,0x40};
+    memcpy(m+0x10,pointers,sizeof(pointers));
+    memcpy(m+0x18,original+6+0x14,19); memcpy(m+0x2b,m+0x18,19);
+    m[0x33]=1; m[0x34]=4; /* unsupported vibrato on second instrument */
+    const uint8_t track[]={0xd8,3,0xe3,7};
+    memcpy(m+0x3e,track,4); memcpy(m+0x42,track,4);
+    m[0x46]=0; m[0x47]=m[0x48]=m[0x49]=0xff;
+    m[0x4a]=0xfe; m[0x4c]=0x46; m[0x4d]=0x40;
+    h.data=data; h.size=6+0x4e;
+    host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host; host.map=map_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,output,5000,&got)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && got>0 && got<5000);
+    CHECK(maktabasauti_rmt_desc.read(state,output,1,&got)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && got==0);
+    CHECK(maktabasauti_rmt_desc.last_error(state)!=NULL);
+    CHECK(maktabasauti_rmt_desc.reset(state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,output,1,&got)==MAKTABASAUTI_OK && got==1);
+    maktabasauti_rmt_desc.close(state);
+    CHECK(h.allocs==h.frees);
+}
+
+int main(void)
+{
+    exercise(false); exercise(true); late_error();
+    puts("PASS: experimental native MaktabaSauti RMT adapter");
+    return 0;
+}

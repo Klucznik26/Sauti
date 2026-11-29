@@ -2193,6 +2193,15 @@ The stream also accepts caller-supplied allocation callbacks for its input,
 state and optional checkpoints; tests cover allocation failure and matching
 deallocation. This prepares it for the MaktabaSauti host allocator contract.
 
+An experimental native MaktabaSauti codec descriptor now wraps this stream,
+using the host allocator and propagating playback errors rather than turning
+them into EOF. It opens RMT4/RMT8 v1 at 48 kHz PAL, defaults to one detected
+sequencer cycle, and leaves length unknown when the bounded analysis cannot
+establish a cycle. Standalone tests exercise mono/stereo, ownership, seek,
+EOF and a late unsupported instrument. This descriptor is not yet in the
+default registry: fidelity, options, real-host integration and RMT feature
+coverage remain incomplete.
+
     cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
         src/decoders/retro/atari8/atari8_rmt.c \
         src/decoders/retro/atari8/atari8_rmt_voice.c \

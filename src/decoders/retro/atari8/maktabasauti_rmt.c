@@ -1,0 +1,165 @@
+/* Experimental RMT adapter for the native MaktabaSauti codec interface.
+ * No registration is performed here. Playback fidelity and feature support
+ * remain limited by the internal RMT player. */
+#include "maktabasauti/maktabasauti_codec.h"
+#include "atari8_rmt_stream.h"
+#include <string.h>
+
+typedef struct {
+    const maktabasauti_host_t *host;
+    Atari8RmtStream *stream;
+    unsigned channels;
+    maktabasauti_result_t terminal;
+    const char *error;
+} RmtCodec;
+
+static maktabasauti_result_t map_result(Atari8RmtResult r)
+{
+    switch (r) {
+    case ATARI8_RMT_OK: return MAKTABASAUTI_OK;
+    case ATARI8_RMT_EOF: return MAKTABASAUTI_EOF;
+    case ATARI8_RMT_BAD_FORMAT: return MAKTABASAUTI_E_CORRUPT_DATA;
+    case ATARI8_RMT_UNSUPPORTED: return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+    case ATARI8_RMT_RUNTIME: return MAKTABASAUTI_E_NO_MEMORY;
+    case ATARI8_RMT_LIMIT: return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+    }
+    return MAKTABASAUTI_E_INTERNAL;
+}
+
+static void *host_alloc(void *user, size_t size)
+{
+    const maktabasauti_host_t *host=user;
+    return host->alloc(host->user,size);
+}
+static void host_free(void *user, void *ptr)
+{
+    const maktabasauti_host_t *host=user;
+    host->free(host->user,ptr);
+}
+
+static int32_t MAKTABASAUTI_CALL rmt_probe(const maktabasauti_codec_t *self,
+    const uint8_t *p, size_t n, const char *hint)
+{
+    (void)self; (void)hint;
+    return p && n>=10u && p[0]==0xff && p[1]==0xff &&
+           (!memcmp(p+6,"RMT4",4) || !memcmp(p+6,"RMT8",4)) ? 95 : 0;
+}
+
+static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec_t *self,
+    const maktabasauti_host_t *host, maktabasauti_reader_t *reader,
+    maktabasauti_stream_info_t *info, void **state)
+{
+    const uint8_t *data=NULL;
+    size_t size=0;
+    uint64_t length;
+    RmtCodec *codec;
+    Atari8RmtResult result;
+    maktabasauti_result_t mapped;
+    Atari8RmtAllocator allocator;
+    (void)self;
+    if (!host || !host->alloc || !host->free || !host->map || !info || !state)
+        return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    *state=NULL;
+    mapped=host->map(host->user,reader,&data,&size);
+    if (mapped!=MAKTABASAUTI_OK) return mapped;
+    if (!rmt_probe(NULL,data,size,NULL)) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+    codec=host->alloc(host->user,sizeof(*codec));
+    if (!codec) return MAKTABASAUTI_E_NO_MEMORY;
+    memset(codec,0,sizeof(*codec)); codec->host=host;
+    allocator=(Atari8RmtAllocator){(void *)host,host_alloc,host_free};
+    result=atari8_rmt_stream_open_alloc(&codec->stream,data,size,0,48000,false,&allocator);
+    if (result!=ATARI8_RMT_OK) { host->free(host->user,codec); return map_result(result); }
+    /* One scheduler cycle is a practical default, not an audio-tail claim.
+     * If bounded analysis is inconclusive, leave length unknown/unbounded. */
+    result=atari8_rmt_stream_set_cycle_limit(codec->stream,1,100000);
+    if (result!=ATARI8_RMT_OK && result!=ATARI8_RMT_LIMIT) {
+        atari8_rmt_stream_close(codec->stream); host->free(host->user,codec);
+        return map_result(result);
+    }
+    codec->channels=atari8_rmt_stream_info(codec->stream)->channels==8u ? 2u : 1u;
+    memset(info,0,sizeof(*info)); info->struct_size=sizeof(*info);
+    info->sample_rate=48000; info->channels=codec->channels;
+    info->channel_mask=codec->channels==1u ? MAKTABASAUTI_LAYOUT_MONO : MAKTABASAUTI_LAYOUT_STEREO;
+    info->native_format=MAKTABASAUTI_FORMAT_S16; info->bits_per_sample=16;
+    info->total_frames=atari8_rmt_stream_length(codec->stream,&length) ? length : MAKTABASAUTI_UNKNOWN_LENGTH;
+    info->flags=MAKTABASAUTI_STREAM_SEEKABLE;
+    memcpy(info->codec_name,"rmt-experimental",17);
+    memcpy(info->container_name,"rmt",4);
+    *state=codec;
+    return MAKTABASAUTI_OK;
+}
+
+static maktabasauti_result_t MAKTABASAUTI_CALL rmt_read(void *state, void *dst,
+    size_t capacity, size_t *frames)
+{
+    RmtCodec *codec=state;
+    int16_t *out=dst;
+    int16_t block[128][2];
+    if (!codec || !frames || (capacity && !dst)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    *frames=0;
+    if (capacity>SIZE_MAX/(codec->channels*sizeof(*out))) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    if (!capacity) return MAKTABASAUTI_OK;
+    if (codec->terminal!=MAKTABASAUTI_OK) return codec->terminal;
+    while (*frames<capacity) {
+        size_t got=0, request=capacity-*frames;
+        if (request>128u) request=128u;
+        Atari8RmtResult r=atari8_rmt_stream_read(codec->stream,block,request,&got);
+        for (size_t i=0;i<got;++i) {
+            out[(*frames+i)*codec->channels]=block[i][0];
+            if (codec->channels==2u) out[(*frames+i)*2u+1u]=block[i][1];
+        }
+        *frames+=got;
+        if (r!=ATARI8_RMT_OK) {
+            codec->terminal=map_result(r);
+            codec->error=r==ATARI8_RMT_EOF ? NULL : "RMT playback failed";
+            if (r==ATARI8_RMT_EOF && *frames) return MAKTABASAUTI_OK;
+            return codec->terminal;
+        }
+    }
+    return MAKTABASAUTI_OK;
+}
+
+static maktabasauti_result_t MAKTABASAUTI_CALL rmt_seek(void *state,
+    uint64_t frame, uint32_t flags, uint64_t *actual)
+{
+    RmtCodec *codec=state;
+    uint64_t length;
+    Atari8RmtResult result;
+    if (!codec || !actual || (flags!=MAKTABASAUTI_SEEK_EXACT && flags!=MAKTABASAUTI_SEEK_APPROX))
+        return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    if (atari8_rmt_stream_length(codec->stream,&length) && frame>length)
+        return MAKTABASAUTI_E_OUT_OF_RANGE;
+    result=atari8_rmt_stream_seek(codec->stream,frame);
+    if (result!=ATARI8_RMT_OK) { codec->terminal=map_result(result); codec->error="RMT seek failed"; return codec->terminal; }
+    codec->terminal=MAKTABASAUTI_OK; codec->error=NULL; *actual=frame;
+    return MAKTABASAUTI_OK;
+}
+static maktabasauti_result_t MAKTABASAUTI_CALL rmt_reset(void *state)
+{
+    uint64_t actual;
+    return rmt_seek(state,0,MAKTABASAUTI_SEEK_EXACT,&actual);
+}
+static const char *MAKTABASAUTI_CALL rmt_error(const void *state)
+{
+    return state ? ((const RmtCodec *)state)->error : NULL;
+}
+static void MAKTABASAUTI_CALL rmt_close(void *state)
+{
+    RmtCodec *codec=state;
+    if (codec) {
+        const maktabasauti_host_t *host=codec->host;
+        atari8_rmt_stream_close(codec->stream);
+        host->free(host->user,codec);
+    }
+}
+
+const maktabasauti_codec_t maktabasauti_rmt_desc={
+    sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,"atari-rmt-experimental",
+    "Raster Music Tracker RMT v1 (experimental)","maktabasauti_rmt",
+    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|
+    MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL,0u,NULL,
+    rmt_probe,rmt_open,rmt_read,rmt_seek,rmt_reset,NULL,NULL,rmt_error,NULL,rmt_close,
+    {NULL},{NULL}
+};
+
+const maktabasauti_codec_t *maktabasauti_rmt_codec(void) { return &maktabasauti_rmt_desc; }
