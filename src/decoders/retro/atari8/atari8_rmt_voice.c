@@ -203,8 +203,8 @@ static Atari8RmtResult tune16(const Atari8RmtVoice *voice, uint8_t note, unsigne
     return ATARI8_RMT_OK;
 }
 
-/* Follow only the known adjacent standard-driver tuning tables. Other
- * offsets may point into state or unrelated driver data. */
+/* Follow the known adjacent standard-driver tuning and volume tables.
+ * Other offsets may point into state or unrelated driver data. */
 static Atari8RmtResult overflow_porta(const Atari8RmtVoice *voice, uint8_t note,
                                       uint8_t kind, unsigned index, uint8_t *target)
 {
@@ -213,6 +213,11 @@ static Atari8RmtResult overflow_porta(const Atari8RmtVoice *voice, uint8_t note,
     unsigned block=note/64u, offset=note%64u;
     /* Tables are laid out bass C, bass E, pure and 16-bit high bytes. */
     unsigned current=(table==1u ? 0u : (table==2u ? 1u : 2u))+block;
+    if (current==4u || (current==5u && table==0u)) {
+        unsigned volume_index=(note%64u)+(block==3u && table==0u ? 64u : 0u);
+        *target=(uint8_t)(((volume_index>>4)*(volume_index&15u)+7u)/15u);
+        return ATARI8_RMT_OK;
+    }
     if (current>3u) return ATARI8_RMT_OK;
     if (offset>=61u) {
         static const uint8_t order[]={1,2,0,3};

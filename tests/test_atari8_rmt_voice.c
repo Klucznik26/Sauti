@@ -415,6 +415,19 @@ static void test_portamento_overflow_frequency_table(void)
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,34)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audc==0);
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==13);
+    /* Overflow beyond the last divider table reaches the 16x16 volume
+     * multiplication table, with different offsets by distortion. */
+    for (unsigned d=0;d<2;++d) {
+        unsigned base=d ? 192u : 128u, count=d ? 64u : 128u;
+        data[17]=(uint8_t)(d ? 0x5f : 0x51);
+        for (unsigned i=0;i<count;++i) {
+            data[15]=(uint8_t)(base+i-34u);
+            CHECK(atari8_rmt_voice_init_note(&voice,&instrument,34)==ATARI8_RMT_OK);
+            CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audc==0);
+            CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audc==0 &&
+                  out.audf==((i>>4)*(i&15u)+7u)/15u);
+        }
+    }
 }
 
 static void test_custom_tuning(void)

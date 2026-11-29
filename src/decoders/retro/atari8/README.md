@@ -2528,10 +2528,11 @@ still differ, and the standard driver may read beyond its note tables, so
 their resulting values cannot safely be modeled as one constant.
 For standard built-in tuning, frequency-table portamento models observed
 overflow into adjacent tuning tables, including their three-byte tails;
-the extent depends on distortion, and it does not infer the memory layout
-for custom tunings or offsets beyond the known tables.
-An independent seed of 500 mixed-effect cases also matched 16 frame
-snapshots each. Other long sequences still expose unresolved differences.
+for some distortions it then reaches the driver's volume multiplication
+table, reproduced arithmetically for all 192 reachable entries. It does
+not infer the memory layout for custom tunings. Independent runs of 500
+and 1,000 mixed-effect cases each matched 16 frame snapshots per case;
+these are not an exhaustive compatibility or PCM test.
 
 The same optional reference suite now also tests 192 generated stereo
 fixtures across speeds 1x–4x: independent left/right volumes, volume-only
