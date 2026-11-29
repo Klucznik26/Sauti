@@ -1736,3 +1736,15 @@ for same-polarity and opposite-polarity pairs (1/2, 2/4), exact NTSC
 mute intervals 1/2/3/5/10/30/60 frames. Separate recordings, middle
 half RMS, normalized to single-channel control. Local probe pending.
 No production changes.
+
+Local 7d8c05f independent mute phase probe: all 14 cases preserve
+relative phase after volume zero and restoration; same-polarity ratio
+.999745--.999808, opposite-polarity ratio zero. No 180-degree flip
+at 10 frames (unlike earlier ASAP experiment). This agrees with
+Sauti for the tested modes, not a certification of general fidelity.
+Add AUDF reload boundary PCM probe and matching native digital phase
+probe. Temporary AUDF 12->25->12 should either introduce a half-
+period phase inversion or leave phase unchanged, depending on reload
+capture timing. Compare observed cancellation/addition, not absolute
+PCM RMS between models. NTSC SKCTL reset/STIMER setup, 16 delays
+350--365. Local comparison pending. No decoder changes.
