@@ -1310,13 +1310,12 @@ driver addresses are diagnostic inputs and not part of the playback API.
 An experimental independent voice now converts an envelope command 1
 (direct AUDF) into POKEY AUDF/AUDC values for supported distortions. The
 caller supplies the effective 4-bit volume; tables with pitch changes,
-AUDCTL, filtering, portamento, slides, modulation and other commands are
+AUDCTL, filtering, portamento, slides, modulation and some commands are
 explicitly unsupported. A synthetic tone drives the existing core and PCM
 integrator, producing nonzero samples. On an original synthetic RMT fixture,
 the first register pair matches external ASAP: `3C AF`. The following DAC
-command yields `F3 FF` in the reference, so it remains unsupported rather
-than assuming that register values are simply `3C 1F`. This experiment is
-not yet song playback, and no claim of waveform or volume fidelity follows.
+command yields `F3 FF` in the reference. Later support for this command
+is described below. No claim of complete waveform fidelity follows.
 
     cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
         src/decoders/retro/atari8/atari8_rmt.c \
@@ -1331,11 +1330,11 @@ not yet song playback, and no claim of waveform or volume fidelity follows.
 
 An experimental RMT PCM stream now connects song rows and envelope voices
 to the shared POKEY core and integrator. It currently accepts engine
-speeds 1 and 2, direct-frequency and approximate pure-note envelope commands,
+speeds 1 and 2, direct-frequency, DAC and selected approximate pure-note commands,
 reporting UNSUPPORTED when
 other features occur. It has no seek,
 duration detection, repeat policy or public decoder registration. Synthetic
-mono/stereo tests produce audio and reject an unsupported DAC command at the
+mono/stereo tests produce audio and reject an unsupported modulation command at the
 tick where it is encountered. For the generated direct-frequency fixture,
 the alternating AUDF/AUDC pairs `3C AF`, `64 AF`, `3C AF` match external
 ASAP at the first three video frames. This is register-level evidence for
@@ -1382,11 +1381,11 @@ Pure distortion A, envelope command 0, now renders notes with an original
 equal-tempered calculation (A4=440 Hz, C3 as note 0, 1,789,773 Hz POKEY,
 28-cycle divisor). The generated 12-note base frequencies are calculated
 from the standard semitone ratio and do not reproduce a third-party table.
-Signed-byte envelope note offsets are supported when the result lies in
-0..60; out-of-range notes are explicitly unsupported for now. This is an
+Signed-byte envelope note offsets are supported; results outside 0..60
+produce silence. This is an
 approximate tuning mode, not faithful classic RMT tuning: against local ASAP
 on original synthetic fixtures, 45/61 AUDF values match, and notes 50..60
-in particular differ. Other distortions, tuning tables and pitch effects
+in particular differ. Other distortions, tuning tables and many pitch effects
 remain unimplemented. The player is experimental and not registered publicly.
 
     cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
@@ -1395,6 +1394,21 @@ remain unimplemented. The player is experimental and not registered publicly.
         tests/dump_atari8_rmt_notes.c -o build/dump_atari8_rmt_notes
     python3 tests/probe_atari8_rmt_notes.py /tmp/sauti-rmt-direct-player.rmt \
         /path/to/asapscan --sauti build/dump_atari8_rmt_notes
+
+Commands 2 (add frequency), 3 (add to base note) and 7 (set base note or
+volume-only DAC) are implemented for the approximate pure-tone model.
+Arithmetic follows 8-bit wrap; invalid note values silence the output. A
+synthetic external-player comparison covers commands 0, 1, 2, 3 and 7,
+parameters 00, 01, FF and 80, over four ticks each: 80/80 AUDF/AUDC pairs
+match ASAP for the chosen notes. This is not comprehensive effect or audio
+fidelity validation, and the known tuning discrepancies still apply.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_voice.c \
+        tests/dump_atari8_rmt_command.c -o build/dump_atari8_rmt_command
+    python3 tests/probe_atari8_rmt_commands.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan --sauti build/dump_atari8_rmt_command
 
 
 ### Targeted CPU/POKEY trace diagnostic

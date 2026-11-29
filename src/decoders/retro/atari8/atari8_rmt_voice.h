@@ -5,8 +5,8 @@
 
 /* Experimental register-producing voice. The caller supplies the effective
  * 0..15 volume, including tracker/envelope volume scaling. This initial
- * implementation supports direct frequency and approximate equal-tempered
- * pure tones, and rejects other unimplemented commands or effects. */
+ * implementation supports direct frequency, DAC and selected approximate
+ * equal-tempered pure-tone commands; other effects remain unsupported. */
 typedef struct {
     Atari8RmtEnvelopeCursor envelope;
     uint8_t frequency, note;

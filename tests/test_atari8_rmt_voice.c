@@ -70,12 +70,23 @@ int main(int argc, char **argv)
         atari8_core_step(&core,1);
     }
     CHECK(frames>900 && nonzero>100);
-    saved=voice; before=output;
-    CHECK(atari8_rmt_voice_tick(&voice,7,&output)==ATARI8_RMT_UNSUPPORTED &&
-          memcmp(&voice,&saved,sizeof(saved))==0 &&
-          memcmp(&output,&before,sizeof(before))==0);
-    data[17]=0x8a;
-    CHECK(atari8_rmt_voice_tick(&voice,12,&output)==ATARI8_RMT_UNSUPPORTED);
+    CHECK(atari8_rmt_voice_tick(&voice,7,&output)==ATARI8_RMT_OK &&
+          output.audf==243 && output.audc==0xf7);
+    data[14]=0x2a; data[15]=0xff;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK &&
+          atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK &&
+          output.audf==59 && output.audc==0xaf);
+    data[14]=0x3a; data[15]=1; data[17]=0x3a; data[18]=1;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK &&
+          atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK && output.audf==57 &&
+          atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK && output.audf==53);
+    data[14]=0x7a; data[15]=24;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,12)==ATARI8_RMT_OK &&
+          atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK &&
+          output.audf==60 && voice.note==24);
+    data[17]=0x4a; saved=voice; before=output;
+    CHECK(atari8_rmt_voice_tick(&voice,12,&output)==ATARI8_RMT_UNSUPPORTED &&
+          memcmp(&voice,&saved,sizeof(saved))==0 && memcmp(&output,&before,sizeof(before))==0);
     data[14]=0x0a; data[15]=12;
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,12)==ATARI8_RMT_OK &&
           atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK &&
@@ -84,7 +95,7 @@ int main(int argc, char **argv)
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,1)==ATARI8_RMT_OK &&
           atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK && output.audf==243);
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,0)==ATARI8_RMT_OK &&
-          atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_UNSUPPORTED);
+          atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK && output.audc==0);
     data[12]=1;
     CHECK(atari8_rmt_voice_init(&voice,&instrument)==ATARI8_RMT_UNSUPPORTED);
     CHECK(atari8_rmt_voice_tick(&voice,16,&output)==ATARI8_RMT_BAD_FORMAT);
