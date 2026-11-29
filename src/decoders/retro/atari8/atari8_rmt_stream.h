@@ -2,6 +2,7 @@
 #define ATARI8_RMT_STREAM_H
 
 #include "atari8_rmt_player.h"
+#include "atari8_rmt_cycle.h"
 
 /* Internal experimental interface. Owns an immutable copy of the input.
  * It is not a registered decoder; supported effects and tuning remain
@@ -12,11 +13,20 @@ Atari8RmtResult atari8_rmt_stream_open(Atari8RmtStream **out,
     const uint8_t *data, size_t size, size_t start_line, uint32_t rate, bool ntsc);
 void atari8_rmt_stream_close(Atari8RmtStream *stream);
 /* Reports the valid prefix when playback encounters an error. A zero-length
- * read succeeds without touching output; no inferred EOF or repeat policy. */
+ * read succeeds without touching output. An optional configured cycle limit
+ * returns EOF with the valid prefix; exact-length reads return OK. */
 Atari8RmtResult atari8_rmt_stream_read(Atari8RmtStream *stream,
     int16_t (*output)[2], size_t capacity, size_t *produced);
 uint64_t atari8_rmt_stream_tell(const Atari8RmtStream *stream);
 const Atari8RmtInfo *atari8_rmt_stream_info(const Atari8RmtStream *stream);
+/* Opt in to a finite scheduler-based boundary: intro plus loop_count loops.
+ * This cuts the stream at a tick boundary; it does not render an audio tail
+ * or reset the synthesizer between loops. LIMIT means analysis or integer
+ * range was exhausted. A failure leaves the previous limit unchanged. */
+Atari8RmtResult atari8_rmt_stream_set_cycle_limit(Atari8RmtStream *stream,
+    uint32_t loop_count, uint64_t max_rows);
+void atari8_rmt_stream_clear_limit(Atari8RmtStream *stream);
+bool atari8_rmt_stream_length(const Atari8RmtStream *stream, uint64_t *frames);
 /* Replays privately from the nearest current/cached/initial state. Keeps up
  * to 16 optional checkpoints, 10 seconds apart. Failed seek leaves playback
  * position and state unchanged; cache allocation failures only affect speed. */

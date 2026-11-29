@@ -2136,7 +2136,7 @@ no PCM, envelope-state, tail, or audible-loop equivalence is claimed. The
 reported cycle is a valid scheduler repeat and is not necessarily the
 earliest musically equivalent repeat. Three local reference modules yielded
 loops of 8,704, 24,320 and 12,672 instrument ticks respectively. This is
-internal analysis and is not yet a stream EOF/repeat policy.
+internal analysis and also supplies the opt-in stream boundary below.
 
     cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
         src/decoders/retro/atari8/atari8_rmt.c \
@@ -2182,15 +2182,20 @@ up to 16 optional checkpoints at ten-second intervals; seeking replays from
 the closest earlier checkpoint or state and remains transactional on error.
 Synthetic 20-second mono/stereo tests verify exact samples after seeks and
 that seeking to ten seconds plus 17 frames discards only 17 frames. Cache
-allocation failure falls back to replay. There is no duration, EOF or repeat
-policy, and the stream remains unregistered because RMT compatibility is
-incomplete.
+allocation failure falls back to replay. An optional cycle limit supports
+intro plus a chosen number of scheduler loops and EOF at the corresponding
+sample boundary; the default remains unbounded. This does not reset the
+synthesizer between loops or include an audio tail, and does not establish
+waveform repetition. Tests cover PAL/NTSC, mono/stereo, engine speeds 1–4,
+EOF, seek and removing the limit. The stream remains unregistered because
+RMT compatibility is incomplete.
 
     cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
         src/decoders/retro/atari8/atari8_rmt.c \
         src/decoders/retro/atari8/atari8_rmt_voice.c \
         src/decoders/retro/atari8/atari8_rmt_player.c \
         src/decoders/retro/atari8/atari8_rmt_stream.c \
+        src/decoders/retro/atari8/atari8_rmt_cycle.c \
         src/decoders/retro/atari8/atari8_pokey.c \
         src/decoders/retro/atari8/atari8_core.c \
         src/decoders/retro/atari8/atari8_pcm.c tests/test_atari8_rmt_stream.c \

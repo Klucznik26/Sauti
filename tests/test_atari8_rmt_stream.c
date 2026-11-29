@@ -101,9 +101,52 @@ static void checkpoints(bool stereo)
     free(reference);
 }
 
+static void cycle_limit(bool stereo, bool ntsc, unsigned speed)
+{
+    uint8_t data[128];
+    size_t size=fixture(data,stereo), produced;
+    uint64_t length=999, expected;
+    uint32_t interval=(ntsc ? 262u : 312u)*114u/speed;
+    uint32_t clock=ntsc ? 1789773u : 1773447u;
+    int16_t full[2000][2], finite[2000][2];
+    Atari8RmtStream *a=NULL, *b=NULL;
+    data[6+4]=1; data[6+6]=(uint8_t)speed;
+    CHECK(atari8_rmt_stream_open(&a,data,size,0,8000,ntsc)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_open(&b,data,size,0,8000,ntsc)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_cycle_limit(b,0,8)==ATARI8_RMT_OK &&
+          atari8_rmt_stream_length(b,&length) && length==0);
+    CHECK(atari8_rmt_stream_read(b,full,1,&produced)==ATARI8_RMT_EOF && produced==0);
+    atari8_rmt_stream_clear_limit(b); length=999;
+    CHECK(!atari8_rmt_stream_length(a,&length) && length==999);
+    CHECK(atari8_rmt_stream_set_cycle_limit(a,2,8)==ATARI8_RMT_OK);
+    expected=(uint64_t)2u*4u*speed*interval*8000u/clock;
+    CHECK(atari8_rmt_stream_length(a,&length) && length==expected && length<2000);
+    CHECK(atari8_rmt_stream_set_cycle_limit(a,1,0)==ATARI8_RMT_BAD_FORMAT &&
+          atari8_rmt_stream_length(a,&length) && length==expected);
+    CHECK(atari8_rmt_stream_read(b,full,(size_t)length,&produced)==ATARI8_RMT_OK && produced==length);
+    CHECK(atari8_rmt_stream_read(a,finite,(size_t)length+1u,&produced)==ATARI8_RMT_EOF &&
+          produced==length && memcmp(full,finite,(size_t)length*sizeof(full[0]))==0);
+    CHECK(atari8_rmt_stream_tell(a)==length);
+    CHECK(atari8_rmt_stream_read(a,finite,1,&produced)==ATARI8_RMT_EOF && produced==0);
+    CHECK(atari8_rmt_stream_seek(a,length+1)==ATARI8_RMT_BAD_FORMAT && atari8_rmt_stream_tell(a)==length);
+    CHECK(atari8_rmt_stream_seek(a,0)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_read(a,finite,(size_t)length,&produced)==ATARI8_RMT_OK && produced==length);
+    CHECK(atari8_rmt_stream_seek(a,0)==ATARI8_RMT_OK && atari8_rmt_stream_seek(a,length)==ATARI8_RMT_OK &&
+          atari8_rmt_stream_read(a,finite,1,&produced)==ATARI8_RMT_EOF && produced==0);
+    CHECK(atari8_rmt_stream_set_cycle_limit(a,0,8)==ATARI8_RMT_BAD_FORMAT &&
+          atari8_rmt_stream_length(a,&length) && length==expected);
+    atari8_rmt_stream_clear_limit(a);
+    CHECK(!atari8_rmt_stream_length(a,&length));
+    CHECK(atari8_rmt_stream_read(a,finite,1,&produced)==ATARI8_RMT_OK && produced==1);
+    atari8_rmt_stream_close(a); atari8_rmt_stream_close(b);
+}
+
 int main(void)
 {
     exercise(false); exercise(true); failures(); checkpoints(false); checkpoints(true);
+    for (unsigned speed=1;speed<=4;++speed) {
+        cycle_limit(false,false,speed); cycle_limit(true,true,speed);
+    }
     puts("PASS: experimental RMT owned stream and transactional seek");
     return 0;
 }

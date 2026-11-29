@@ -13,6 +13,8 @@ struct Atari8RmtStream {
     Atari8RmtPlayer player;
     Atari8RmtPlayer *checkpoints[RMT_CHECKPOINT_COUNT];
     uint64_t last_seek_replayed;
+    uint64_t length;
+    bool limited;
 };
 
 /* Player snapshots contain only value state and pointers into source, which
@@ -66,6 +68,7 @@ Atari8RmtResult atari8_rmt_stream_read(Atari8RmtStream *stream,
     if (!stream || (capacity && !output)) return ATARI8_RMT_BAD_FORMAT;
     while (*produced<capacity) {
         Atari8RmtResult result;
+        if (stream->limited && stream->player.frames>=stream->length) return ATARI8_RMT_EOF;
         if (stream->player.frames==UINT64_MAX) return ATARI8_RMT_RUNTIME;
         result=atari8_rmt_player_next(&stream->player,output[*produced]);
         if (result!=ATARI8_RMT_OK) return result;
@@ -85,6 +88,45 @@ const Atari8RmtInfo *atari8_rmt_stream_info(const Atari8RmtStream *stream)
     return stream ? &stream->player.song.info : NULL;
 }
 
+Atari8RmtResult atari8_rmt_stream_set_cycle_limit(Atari8RmtStream *stream,
+    uint32_t loop_count, uint64_t max_rows)
+{
+    Atari8RmtCycle cycle;
+    uint64_t ticks,cycles,whole,remainder,frames;
+    Atari8RmtResult result;
+    if (!stream) return ATARI8_RMT_BAD_FORMAT;
+    result=atari8_rmt_analyze_cycle(&stream->player.song.info,stream->start_line,max_rows,&cycle);
+    if (result!=ATARI8_RMT_OK) return result;
+    if (loop_count && cycle.loop_ticks>(UINT64_MAX-cycle.intro_ticks)/loop_count)
+        return ATARI8_RMT_LIMIT;
+    ticks=cycle.intro_ticks+cycle.loop_ticks*loop_count;
+    if (ticks>UINT64_MAX/stream->player.interval_cycles) return ATARI8_RMT_LIMIT;
+    cycles=ticks*stream->player.interval_cycles;
+    whole=cycles/stream->player.pcm.clock_hz;
+    remainder=cycles%stream->player.pcm.clock_hz;
+    if (whole>UINT64_MAX/stream->rate) return ATARI8_RMT_LIMIT;
+    frames=whole*stream->rate;
+    remainder=(remainder*stream->rate)/stream->player.pcm.clock_hz;
+    if (frames>UINT64_MAX-remainder) return ATARI8_RMT_LIMIT;
+    frames+=remainder;
+    if (stream->player.frames>frames) return ATARI8_RMT_BAD_FORMAT;
+    stream->length=frames;
+    stream->limited=true;
+    return ATARI8_RMT_OK;
+}
+
+void atari8_rmt_stream_clear_limit(Atari8RmtStream *stream)
+{
+    if (stream) stream->limited=false;
+}
+
+bool atari8_rmt_stream_length(const Atari8RmtStream *stream, uint64_t *frames)
+{
+    if (!stream || !frames || !stream->limited) return false;
+    *frames=stream->length;
+    return true;
+}
+
 uint64_t atari8_rmt_stream_last_seek_replayed(const Atari8RmtStream *stream)
 {
     return stream ? stream->last_seek_replayed : 0;
@@ -98,6 +140,7 @@ Atari8RmtResult atari8_rmt_stream_seek(Atari8RmtStream *stream, uint64_t positio
     const Atari8RmtPlayer *best=NULL;
     uint64_t start;
     if (!stream) return ATARI8_RMT_BAD_FORMAT;
+    if (stream->limited && position>stream->length) return ATARI8_RMT_BAD_FORMAT;
     if (position>=stream->player.frames) best=&stream->player;
     for (unsigned i=0;i<RMT_CHECKPOINT_COUNT;++i) {
         const Atari8RmtPlayer *candidate=stream->checkpoints[i];
