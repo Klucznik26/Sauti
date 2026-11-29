@@ -7,6 +7,9 @@
  * exceed even two maximum-length FASTPLAY intervals. Keep a hard
  * memory ceiling independently of guest behaviour. */
 #define MAX_BUFFER_FRAMES 1000000u
+#define CHECKPOINT_SECONDS 10u
+#define CHECKPOINT_COUNT 32u
+#define CHECKPOINT_MAX_UNREAD 65536u
 
 typedef struct {
     Atari8Sapb decoder;
@@ -24,6 +27,8 @@ struct Atari8SapbStream {
     uint32_t rate;
     bool declared_eof, frame_restart;
     StreamState *state;
+    StreamState *checkpoints[CHECKPOINT_COUNT];
+    uint64_t last_seek_replayed;
 };
 
 static void capture(void *context, const int16_t frame[2])
@@ -86,6 +91,24 @@ static Atari8SapbResult clone_state(const StreamState *src, StreamState **out)
     return ATARI8_SAPB_OK;
 }
 
+/* Cache only healthy states at exact ten-second PCM boundaries.
+ * Each slot is a bounded, optional acceleration; allocation failure
+ * must not affect playback or invalidate a previous checkpoint. */
+static void remember(Atari8SapbStream *owner,const StreamState *s)
+{
+    uint64_t spacing=(uint64_t)owner->rate*CHECKPOINT_SECONDS;
+    if (!s->position || s->position%spacing ||
+        s->terminal!=ATARI8_SAPB_OK || s->buffer_failed ||
+        s->end-s->begin>CHECKPOINT_MAX_UNREAD) return;
+    size_t slot=(size_t)((s->position/spacing-1u)%CHECKPOINT_COUNT);
+    StreamState *old=owner->checkpoints[slot];
+    if (old && old->position==s->position) return;
+    StreamState *copy;
+    if (clone_state(s,&copy)!=ATARI8_SAPB_OK) return;
+    free_state(old);
+    owner->checkpoints[slot]=copy;
+}
+
 static Atari8SapbResult new_state(const Atari8SapbStream *owner, StreamState **out)
 {
     *out=NULL;
@@ -137,13 +160,16 @@ void atari8_sapb_stream_close(Atari8SapbStream *s)
 {
     if (s) {
         free_state(s->state);
+        for (unsigned i=0;i<CHECKPOINT_COUNT;++i)
+            free_state(s->checkpoints[i]);
         free(s->source);
         free(s);
     }
 }
 
 /* NULL output here means discard, used only by private seek replay. */
-static Atari8SapbResult consume(StreamState *s, int16_t (*out)[2],
+static Atari8SapbResult consume(Atari8SapbStream *owner,StreamState *s,
+    int16_t (*out)[2],
     size_t capacity, size_t *produced)
 {
     *produced=0;
@@ -168,6 +194,9 @@ static Atari8SapbResult consume(StreamState *s, int16_t (*out)[2],
         }
         size_t n=s->end-s->begin;
         if (n>capacity-*produced) n=capacity-*produced;
+        uint64_t spacing=(uint64_t)owner->rate*CHECKPOINT_SECONDS;
+        uint64_t until=spacing-s->position%spacing;
+        if (n>until) n=(size_t)until;
         if ((uint64_t)n>UINT64_MAX-s->position) {
             s->terminal=ATARI8_SAPB_RUNTIME;
             return s->terminal;
@@ -176,6 +205,7 @@ static Atari8SapbResult consume(StreamState *s, int16_t (*out)[2],
         s->begin+=n;
         s->position+=n;
         *produced+=n;
+        if (s->position%spacing==0) remember(owner,s);
     }
     return ATARI8_SAPB_OK;
 }
@@ -187,7 +217,7 @@ Atari8SapbResult atari8_sapb_stream_read(Atari8SapbStream *s,
     *produced=0;
     if (!s || (!out && capacity) || capacity>SIZE_MAX/sizeof(*out))
         return ATARI8_SAPB_BAD_FORMAT;
-    return consume(s->state,out,capacity,produced);
+    return consume(s,s->state,out,capacity,produced);
 }
 
 uint64_t atari8_sapb_stream_tell(const Atari8SapbStream *s)
@@ -214,18 +244,27 @@ Atari8SapbResult atari8_sapb_stream_seek(Atari8SapbStream *s, uint64_t position)
     if (atari8_sapb_stream_length(s,&length) && position>length)
         return ATARI8_SAPB_BAD_FORMAT;
     StreamState *next;
-    /* A forward seek only needs to replay the distance from the
-     * current position. Keep reset/backward seeks and fault recovery
-     * on a fresh instance. Commit only after successful discard. */
-    bool forward=position>0 && position>=s->state->position &&
-        (s->state->terminal==ATARI8_SAPB_OK || s->state->terminal==ATARI8_SAPB_EOF);
-    Atari8SapbResult r=forward ? clone_state(s->state,&next) : new_state(s,&next);
+    /* Choose the newest healthy state not beyond the target.
+     * Reset always opens a fresh machine. Cached states are immutable. */
+    const StreamState *best=NULL;
+    if (position>0) {
+        if (s->state->position<=position &&
+            (s->state->terminal==ATARI8_SAPB_OK || s->state->terminal==ATARI8_SAPB_EOF))
+            best=s->state;
+        for (unsigned i=0;i<CHECKPOINT_COUNT;++i) {
+            const StreamState *c=s->checkpoints[i];
+            if (c && c->position<=position && (!best || c->position>best->position))
+                best=c;
+        }
+    }
+    Atari8SapbResult r=best ? clone_state(best,&next) : new_state(s,&next);
     if (r!=ATARI8_SAPB_OK) return r;
+    uint64_t replayed=position-next->position;
     while (next->position<position) {
         uint64_t remaining=position-next->position;
         size_t n=remaining>65536u ? 65536u : (size_t)remaining;
         size_t got;
-        r=consume(next,NULL,n,&got);
+        r=consume(s,next,NULL,n,&got);
         if (r!=ATARI8_SAPB_OK) {
             free_state(next);
             return r;
@@ -240,5 +279,11 @@ Atari8SapbResult atari8_sapb_stream_seek(Atari8SapbStream *s, uint64_t position)
     }
     free_state(s->state);
     s->state=next;
+    s->last_seek_replayed=replayed;
     return ATARI8_SAPB_OK;
+}
+
+uint64_t atari8_sapb_stream_last_seek_replayed(const Atari8SapbStream *s)
+{
+    return s ? s->last_seek_replayed : 0;
 }

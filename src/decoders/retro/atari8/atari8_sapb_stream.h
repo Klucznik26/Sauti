@@ -27,10 +27,12 @@ uint64_t atari8_sapb_stream_tell(const Atari8SapbStream *s);
 bool atari8_sapb_stream_length(const Atari8SapbStream *s, uint64_t *frames);
 const Atari8SapbInfo *atari8_sapb_stream_info(const Atari8SapbStream *s);
 
-/* Replay privately from the current state on forward seeks, or from
- * the start on backward/reset seeks. Preserve unread PCM and commit
- * only on success. Forward work is proportional to the distance;
- * backward work is proportional to the target position. */
+/* Replay privately from the closest earlier state (current, cached,
+ * or fresh INIT). Cache up to 32 ten-second checkpoints during read
+ * and seek; optional cache allocations may fail without affecting PCM.
+ * Commit playback position/state only on successful seek. */
 Atari8SapbResult atari8_sapb_stream_seek(Atari8SapbStream *s, uint64_t position);
+/* Diagnostic: discarded frames in the last successful seek. */
+uint64_t atari8_sapb_stream_last_seek_replayed(const Atari8SapbStream *s);
 
 #endif

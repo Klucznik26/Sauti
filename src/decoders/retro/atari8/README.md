@@ -1477,3 +1477,20 @@ seeks still replay from the beginning. No change to scheduling,
 resource limits, public adapter registration or SAP-R. Extended
 PCM equality targets exercise within-buffer and forward interval
 crossings. Strict regression/sanitizer execution pending.
+
+
+### Bounded seek checkpoints
+
+Local e9eb71c strict SAP-B/C/D/S regression PASS. Executable SAP
+streams now cache at exact ten-second output positions reached during
+read or seek. Up to 32 immutable states in a bounded circular index;
+each checkpoint holds at most 65,536 unread frames. Checkpoint
+allocation failure leaves playback unaffected. Choose the nearest
+state at or before the target (including the current state), clone
+it and replay the remaining distance. Failed seek retains the old
+playback state; valid intermediate cache entries may remain. Reset
+starts fresh, with the cache still available for later seeks.
+Added sample-exact backward/forward/reset tests for PAL mono standard
+and NTSC stereo restart, asserting actual discarded-frame counts.
+No change to SAP-R, scheduler policies or seek budget. Build,
+regression and sanitizer validation pending.
