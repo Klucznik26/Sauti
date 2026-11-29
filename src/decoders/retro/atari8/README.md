@@ -1634,3 +1634,13 @@ Old pending IRQ/borrow cancellation, slow clocks, joined timers,
 ordinary reload deadlines and repeated STIMER writes remain unverified.
 Do not enable by default until independent regression evidence exists.
 Local strict test pending.
+
+Local 0443673 strict POKEY suite PASS. AltirraBridge PAL slow timer 1
+steady periods match (AUDF+1)*divider for both 28 and 114 divisors,
+AUDF 0/1/3/12. Relative to a preceding IRQ, with AUDF=3, STIMER at
+D=0..5 yields first IRQ 4*divider-D; at D=divider-5..divider it
+yields 5*divider-D. This demonstrates preserved slow divider phase
+relative to observed IRQ, but does not establish the precise edge
+ordering or propagation delay. Added external probe to narrow the
+boundary and measure joined high-timer intervals for both pairs.
+Run with external SDK; no production changes. Probe execution pending.
