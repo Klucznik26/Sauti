@@ -187,7 +187,22 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         if (!dac && !standard && step.distortion!=6u && step.distortion!=12u && step.distortion!=14u)
             return ATARI8_RMT_UNSUPPORTED;
         if (note>60u) {
-            result.audf=0;
+            /* Out-of-range notes are silent, but still pass through the
+             * ordinary 8-bit divider/modulation path. */
+            next.frequency=(uint8_t)((step.distortion==6u || step.distortion==12u) ? 7u : 0u);
+            if (step.command==5u) {
+                next.porta_target=next.frequency;
+                if (!step.parameter) next.porta_current=next.porta_target;
+                next.porta_speed=(uint8_t)(step.parameter>>4);
+                next.porta_counter=next.porta_speed;
+                next.porta_depth=(uint8_t)(step.parameter&15u);
+            }
+            next.frequency=(uint8_t)(next.frequency+next.frequency_shift+vibrato);
+            if (next.envelope.instrument.table_control&0x80u)
+                next.frequency=(uint8_t)(next.frequency+next.table_value);
+            if (step.command==2u)
+                next.frequency=(uint8_t)(next.frequency+step.parameter);
+            result.audf=next.frequency;
             result.audc=0;
         } else {
             bool joined=step.distortion==6u && (next.channel&1u)!=0u && !next.inhibit_linked;
@@ -247,7 +262,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         next.porta_current=(uint8_t)current;
     }
     if (step.portamento && !result.linked)
-        result.audf=(uint8_t)(next.porta_current+next.frequency_shift);
+        result.audf=(uint8_t)(next.porta_current+next.frequency_shift+vibrato);
     *voice=next;
     *output=result;
     return ATARI8_RMT_OK;

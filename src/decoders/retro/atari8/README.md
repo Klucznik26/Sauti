@@ -2126,6 +2126,19 @@ sanitizer regression on current revision still pending. Do not
 claim cycle-exact POKEY or sample-exact audio. No MaktabaSauti
 integration or merge of the Atari8 family at this checkpoint.
 
+### Experimental RMT out-of-range notes — 2026-11-29
+
+Notes beyond the playable range remain silent but now follow the 8-bit
+divider/modulation path, including the distinct bass 6/C silent divider,
+frequency shifts, vibrato and portamento. Vibrato is also applied when
+portamento supplies the divider for ordinary valid notes. Generated
+fixtures covering four channels, five distortions, portamento on/off and
+three modulation configurations matched all nine ASAP registers in
+480/480 rows. This does not establish every table or effect interaction.
+
+    python3 tests/probe_atari8_rmt_outnote.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan build/dump_atari8_rmt_registers
+
 ### Experimental RMT direct-frequency bass — 2026-11-29
 
 Direct-frequency commands now accept bass distortions 6, C and E in their
