@@ -2517,6 +2517,14 @@ sampled register rows. This checks video-frame snapshots, not intra-frame
 timing, PCM, stereo or every effect combination. Reference executables
 and generated music remain outside the repository.
 
+The same optional reference suite now also tests 192 generated stereo
+fixtures across speeds 1x–4x: independent left/right volumes, volume-only
+events, slides and, in half the fixtures, note retriggers on both sides.
+All 11,520 video-frame snapshots matched all 18 ASAP register bytes in the
+local run, including a rerun with the Sauti register dumper built under
+ASan/UBSan. This covers selected pure direct-frequency instruments, not
+all stereo effects, intermediate writes or PCM equivalence.
+
     clang -std=c11 -O1 -g -fsanitize=fuzzer,address,undefined \
         -fno-sanitize-recover=undefined tests/fuzz_atari8_rmt.c \
         src/decoders/retro/atari8/atari8_{rmt,rmt_voice,rmt_cycle,rmt_player,core,pokey,pcm}.c \
