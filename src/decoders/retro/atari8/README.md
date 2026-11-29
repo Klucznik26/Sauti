@@ -1713,3 +1713,14 @@ legacy vs slow-timing for Get Lucky and Microx 3: CPU/clock boundaries,
 register snapshots, pending IRQ, waveform latches, write sequence and
 timestamps. Capped trace explicitly reported. No decoder changes.
 Local trace run pending.
+
+Local 5c7b119 trace comparison, first 500 intervals (501 boundaries):
+Get Lucky 9,229 and Microx song 3 73,836 playback POKEY writes,
+all address/value/timestamp sequences identical, neither trace capped.
+CPU/clock, register and pending IRQ boundary snapshots identical.
+Waveform latch divergence first at boundary 1 and 162 respectively.
+This localizes the observed early divergence to audio generator state,
+not proof of identical CPU execution over the entire songs. IRQ
+measurements alone cannot determine the waveform phase. Keep both
+experimental timing flags opt-in; obtain independent recorded PCM
+or direct waveform state before further changing the phase model.
