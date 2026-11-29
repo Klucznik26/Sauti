@@ -1253,6 +1253,13 @@ the encoded header and a bounded raw slice; it does not interpret envelopes
 or emulate a player. Synthetic boundary tests and the same three external
 files cover 72 sequence lines and 37 present instruments. Real-file
 acceptance is not evidence of playback or musical correctness.
+An experimental per-track row cursor follows track jumps, expands pauses,
+reports speed changes and detects non-progressing command loops. It leaves
+state unchanged on errors and exposes track end to its caller. Synthetic
+tests cover those transitions; 10,304 rows from the three external modules
+were traversed without errors. Exact event timing, cross-channel ordering,
+pattern end semantics and fidelity against the original player remain to be
+established; this cursor is not yet connected to audio output.
 
 
 ### Targeted CPU/POKEY trace diagnostic

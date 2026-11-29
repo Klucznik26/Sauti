@@ -199,6 +199,67 @@ Atari8RmtResult atari8_rmt_event(const Atari8RmtTrack *track, size_t *offset,
     return ATARI8_RMT_OK;
 }
 
+void atari8_rmt_track_cursor_init(Atari8RmtTrackCursor *cursor,
+                                  const Atari8RmtTrack *track)
+{
+    if (!cursor)
+        return;
+    memset(cursor, 0, sizeof(*cursor));
+    if (track)
+        cursor->track = *track;
+    if (!cursor->track.data)
+        cursor->ended = true;
+}
+
+Atari8RmtResult atari8_rmt_track_next_row(Atari8RmtTrackCursor *cursor,
+                                          Atari8RmtRow *row)
+{
+    Atari8RmtTrackCursor next;
+    Atari8RmtRow output = {0};
+    if (!cursor || !row)
+        return ATARI8_RMT_BAD_FORMAT;
+    next = *cursor;
+    if (next.ended) {
+        output.ended = true;
+    } else if (next.pause_remaining) {
+        --next.pause_remaining;
+    } else {
+        unsigned commands;
+        for (commands = 0; commands < 256u; ++commands) {
+            Atari8RmtEvent event;
+            Atari8RmtResult r = atari8_rmt_event(&next.track, &next.offset, &event);
+            if (r != ATARI8_RMT_OK)
+                return r;
+            if (event.type == ATARI8_RMT_SPEED) {
+                if (!event.value)
+                    return ATARI8_RMT_BAD_FORMAT;
+                output.has_speed = true;
+                output.speed = event.value;
+                continue;
+            }
+            if (event.type == ATARI8_RMT_JUMP) {
+                next.offset = event.value;
+                continue;
+            }
+            if (event.type == ATARI8_RMT_TRACK_END) {
+                output.ended = true;
+                next.ended = true;
+            } else if (event.type == ATARI8_RMT_PAUSE) {
+                next.pause_remaining = event.value - 1u;
+            } else {
+                output.has_event = true;
+                output.event = event;
+            }
+            break;
+        }
+        if (commands == 256u)
+            return ATARI8_RMT_BAD_FORMAT;
+    }
+    *cursor = next;
+    *row = output;
+    return ATARI8_RMT_OK;
+}
+
 Atari8RmtResult atari8_rmt_sequence_line(const Atari8RmtInfo *info,
                                          size_t line,
                                          Atari8RmtSequenceLine *result)

@@ -60,6 +60,29 @@ Atari8RmtResult atari8_rmt_event(const Atari8RmtTrack *track, size_t *offset,
                                  Atari8RmtEvent *event);
 
 typedef struct {
+    Atari8RmtTrack track;
+    size_t offset;
+    unsigned pause_remaining;
+    bool ended;
+} Atari8RmtTrackCursor;
+
+typedef struct {
+    bool has_event, has_speed, ended;
+    uint8_t speed;
+    Atari8RmtEvent event; /* NOTE or VOLUME when has_event is true */
+} Atari8RmtRow;
+
+/* A cursor consumes one track row per call. Speed commands and track jumps
+ * are processed before the next note/volume/pause row; end is persistent.
+ * A bounded command budget detects non-progressing malformed jump cycles.
+ * State and output remain unchanged when the call fails. The caller owns
+ * the row count and transitions to the next song line. */
+void atari8_rmt_track_cursor_init(Atari8RmtTrackCursor *cursor,
+                                  const Atari8RmtTrack *track);
+Atari8RmtResult atari8_rmt_track_next_row(Atari8RmtTrackCursor *cursor,
+                                          Atari8RmtRow *row);
+
+typedef struct {
     bool is_jump;
     uint8_t tracks[8]; /* 0xff denotes an empty track */
     uint8_t declared_line; /* tracker metadata; player uses target_address */
