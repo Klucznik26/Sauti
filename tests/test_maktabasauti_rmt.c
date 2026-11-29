@@ -200,6 +200,28 @@ static void tuning_options_test(void)
     CHECK(atari8_rmt_stream_read(stream,internal,1024,&got)==ATARI8_RMT_OK && got==1024);
     for (unsigned i=0;i<1024;++i) CHECK(tuned[i]==internal[i][0]);
     atari8_rmt_stream_close(stream); maktabasauti_rmt_desc.close(state);
+    state=NULL; stream=NULL;
+    option.key="rmt.tuning.dist2"; option.value=pure;
+    data[6+0x2b]=0; data[6+0x2c]=0xff;
+    data[6+0x22]=data[6+0x25]=2;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,tuned,1024,&got)==MAKTABASAUTI_OK && got==1024);
+    CHECK(atari8_rmt_stream_open(&stream,data,h.size,0,48000,false)==ATARI8_RMT_OK);
+    memset(&tuning,0,sizeof(tuning));
+    tuning.present=ATARI8_RMT_TUNING_PER_DISTORTION; tuning.per_distortion_mask=1u<<1;
+    tuning.per_distortion[1][24]=4;
+    CHECK(atari8_rmt_stream_set_tuning(stream,&tuning)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_read(stream,internal,1024,&got)==ATARI8_RMT_OK && got==1024);
+    for (unsigned i=0;i<1024;++i) CHECK(tuned[i]==internal[i][0]);
+    atari8_rmt_stream_close(stream); maktabasauti_rmt_desc.close(state); state=NULL;
+    option.key="rmt.tuning.silent8"; option.value="0001020304050607";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    option.key="rmt.tuning.silent16"; option.value="08000000000000c0020000000000000000";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    option.value="080000";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
     CHECK(h.allocs==h.frees);
 }
 
@@ -227,7 +249,13 @@ static void dispatch_options_test(void)
     CHECK(maktabasauti_rmt_desc.read(state,remapped,1024,&got)==MAKTABASAUTI_OK && got==1024 &&
           memcmp(baseline,remapped,sizeof(baseline))==0);
     maktabasauti_rmt_desc.close(state); state=NULL;
-    dispatch[0]='4'; /* unsupported frequency kind */
+    memcpy(dispatch,"0002044a080a1c2c",16);
+    data[6+0x22]=data[6+0x25]=0x06;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,remapped,1024,&got)==MAKTABASAUTI_OK && got==1024 &&
+          memcmp(baseline,remapped,sizeof(baseline))==0);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    dispatch[0]='5'; /* unsupported frequency kind */
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
     dispatch[0]='0'; dispatch[15]=0; /* wrong length */
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);

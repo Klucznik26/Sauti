@@ -2165,13 +2165,37 @@ ownership and seek through the adapter.
 The optional `rmt.tuning.dispatch` supplies eight hexadecimal bytes (16
 characters), ordered by tracker distortion 0, 2, 4, 6, 8, A, C, E. Each
 byte's high nibble selects frequency: 0 = pure, 1 = bass C, 2 = bass E,
-3 = linked bass with C fallback. The low nibble selects the POKEY AUDC
+3 = linked bass with C fallback, 4 = linked bass with pure fallback. The low nibble selects the POKEY AUDC
 high nibble. For example `0002043c080a0a2c` changes distortion C to
 pure frequency and AUDC A while preserving the default mappings elsewhere.
 This is an explicit caller choice, not automatic extraction of a driver.
 Tests compare all 8×8 mappings across channels, commands and portamento,
 and verify the C-to-A example through the host; default register comparisons
 for direct bass and out-of-range notes remain unchanged.
+
+Additional independently optional `rmt.tuning.dist0`, `dist2`, `dist4`,
+`dist6`, `dist8`, `dista`, `distc`, `diste` options each contain 61 raw
+AUDF bytes (122 hex characters) and override the shared 8-bit table for
+that tracker distortion. `rmt.tuning.silent8` supplies eight raw silent
+note dividers (16 hex characters). `rmt.tuning.silent16` contains a mask
+byte followed by eight little-endian 16-bit silent dividers (34 characters);
+each mask bit retains the linked pair for the corresponding distortion on
+an out-of-range note. A zero effective volume disables linked mode.
+
+An optional behavioral diagnostic measures tables from a locally supplied
+SAP by replacing its RMT segment with generated fixtures, then compares the
+matching external RMT without retaining measured data in the repository.
+For one local 4x stereo `Why Do You Dance With Me-132` pair, all 18 register
+bytes matched for 300/300 video frames after applying the measured tables;
+over 5,800 video frames, 12 of 18 bytes matched on every frame. The remaining
+differences include volume and one low-frequency channel. This is not a PCM
+or hardware-fidelity claim, and these measured values may be unsuitable for
+other drivers. The diagnostic runs the supplied SAP in an emulator, never
+executes it on the host, and stores its temporary artifacts outside the repo.
+
+    python3 tests/probe_atari8_rmt_driver_tuning.py STEREO_FIXTURE.rmt \
+        REFERENCE.sap TARGET.rmt /path/to/asapscan build/dump_atari8_rmt_registers \
+        --frames 5800 --examples 1
 
 ### Experimental RMT out-of-range notes — 2026-11-29
 

@@ -4,6 +4,38 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+
+/* Diagnostic-only portable data container: RMTT2, flags, per-distortion
+ * mask, 3x61 byte tables, 61 little-endian words, 8x61 tables, 8 dispatch
+ * bytes, 8 silent bytes, silent linked mask and 8 little-endian silent words.
+ * Generated reference data stays outside the repository. */
+static bool load_tuning(const char *path, Atari8RmtTuning *tuning)
+{
+    uint8_t raw[833];
+    FILE *file=fopen(path,"rb");
+    if (!file) return false;
+    bool ok=fread(raw,1,sizeof(raw),file)==sizeof(raw) && fgetc(file)==EOF && !ferror(file);
+    if (fclose(file)) ok=false;
+    if (!ok || memcmp(raw,"RMTT2",5)) return false;
+    memset(tuning,0,sizeof(*tuning));
+    tuning->present=raw[5]; tuning->per_distortion_mask=raw[6];
+    size_t offset=7;
+    memcpy(tuning->pure,raw+offset,61); offset+=61;
+    memcpy(tuning->bass_c,raw+offset,61); offset+=61;
+    memcpy(tuning->bass_e,raw+offset,61); offset+=61;
+    for (unsigned i=0;i<61;++i) {
+        tuning->bass16[i]=(uint16_t)((unsigned)raw[offset]|((unsigned)raw[offset+1u]<<8)); offset+=2;
+    }
+    memcpy(tuning->per_distortion,raw+offset,8u*61u); offset+=8u*61u;
+    memcpy(tuning->dispatch,raw+offset,8); offset+=8;
+    memcpy(tuning->silent8,raw+offset,8); offset+=8;
+    tuning->silent16_mask=raw[offset++];
+    for (unsigned i=0;i<8;++i) {
+        tuning->silent16[i]=(uint16_t)((unsigned)raw[offset]|((unsigned)raw[offset+1u]<<8)); offset+=2;
+    }
+    return atari8_rmt_tuning_valid(tuning);
+}
 
 int main(int argc, char **argv)
 {
@@ -14,8 +46,12 @@ int main(int argc, char **argv)
     unsigned long ticks;
     char *end;
     int16_t frame[2];
-    bool debug=argc==4 && argv[3][0]=='d' && !argv[3][1];
-    if ((argc!=3 && !debug) || !*argv[2] || *argv[2]=='-') return 2;
+    Atari8RmtTuning tuning;
+    bool custom=(argc==5 || argc==6) && !strcmp(argv[3],"--tuning");
+    bool debug=(argc==4 && !strcmp(argv[3],"d")) ||
+               (custom && argc==6 && !strcmp(argv[5],"d"));
+    if (argc==6 && !debug) return 2;
+    if ((argc!=3 && !debug && !custom) || !*argv[2] || *argv[2]=='-') return 2;
     errno=0; ticks=strtoul(argv[2],&end,10);
     if (errno || *end || !ticks || ticks>15000) return 2;
     file=fopen(argv[1],"rb");
@@ -27,6 +63,9 @@ int main(int argc, char **argv)
     bool ok=fread(data,1,(size_t)size,file)==(size_t)size;
     if (fclose(file)) ok=false;
     if (!ok || atari8_rmt_player_open(player,data,(size_t)size,0,48000,false)!=ATARI8_RMT_OK) {
+        free(data); free(player); return 1;
+    }
+    if (custom && (!load_tuning(argv[4],&tuning) || atari8_rmt_player_set_tuning(player,&tuning)!=ATARI8_RMT_OK)) {
         free(data); free(player); return 1;
     }
     for (unsigned long tick=0;tick<ticks;++tick) {
@@ -50,12 +89,14 @@ int main(int argc, char **argv)
         }
         putchar('\n');
         if (debug) {
-            const Atari8RmtVoice *voice=&player->voice[0];
-            fprintf(stderr,"tick=%lu pat=%zu row=%u trackvol=%u fp=%u active=%u envnext=%zu looped=%u inst=%04X\n",
-                    tick,player->song.sequence_line,player->song.pattern_row,
-                    player->track_volume[0],player->volume_fp[0],(unsigned)player->active[0],
-                    voice->envelope.offset,(unsigned)voice->envelope.looped,
-                    (unsigned)voice->envelope.instrument.address);
+            for (unsigned ch=0;ch<player->song.info.channels;++ch) {
+                const Atari8RmtVoice *voice=&player->voice[ch];
+                if (!player->active[ch]) continue;
+                fprintf(stderr,"tick=%lu ch=%u pat=%zu row=%u note=%u trackvol=%u fp=%u envnext=%zu looped=%u inst=%04X\n",
+                        tick,ch,player->song.sequence_line,player->song.pattern_row,voice->note,
+                        player->track_volume[ch],player->volume_fp[ch],voice->envelope.offset,
+                        (unsigned)voice->envelope.looped,(unsigned)voice->envelope.instrument.address);
+            }
         }
     }
     free(data); free(player);

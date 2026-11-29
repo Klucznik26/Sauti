@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Locally measure a supplied SAP driver's tuning and compare its RMT.
+
+No reference binaries, music, generated tables or output are stored in the
+repository. This is a behavioral probe, not a driver extractor or proof
+that arbitrary RMT players can be represented by these tables.
+"""
+import argparse
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+def segments(data):
+    pos = data.index(b"\xff\xff")
+    found = []
+    while pos < len(data):
+        if data[pos:pos+2] == b"\xff\xff":
+            pos += 2
+        if pos + 4 > len(data):
+            raise ValueError("truncated segment header")
+        start = int.from_bytes(data[pos:pos+2], "little")
+        end = int.from_bytes(data[pos+2:pos+4], "little")
+        finish = pos + 4 + end - start + 1
+        if end < start or finish > len(data):
+            raise ValueError("invalid segment")
+        found.append((start, pos, finish))
+        pos = finish
+    return found
+
+
+def read_reference(executable, path, count):
+    proc = subprocess.Popen([str(executable), "-d", str(path)], stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True)
+    rows = [proc.stdout.readline() for _ in range(count)]
+    proc.stdout.close()
+    error = proc.stderr.read()
+    proc.stderr.close()
+    proc.wait()
+    result = []
+    for row in rows:
+        match = re.match(r"\s*[0-9.]+:\s*(.*)", row)
+        if not match:
+            raise RuntimeError(f"reference trace ended: {row!r} {error}")
+        result.append([int(x, 16) for x in match.group(1).replace("|", " ").split()])
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("fixture", type=Path, help="stereo fixture from test_atari8_rmt_player")
+    parser.add_argument("reference_sap", type=Path, help="local SAP using the driver being measured")
+    parser.add_argument("target_rmt", type=Path, help="local RMT corresponding to reference SAP")
+    parser.add_argument("asapscan", type=Path)
+    parser.add_argument("sauti_dump", type=Path)
+    parser.add_argument("--frames", type=int, default=300)
+    parser.add_argument("--examples", type=int, default=0)
+    args = parser.parse_args()
+    if not 1 <= args.frames <= 15000:
+        parser.error("frames must be 1..15000")
+    fixture = args.fixture.read_bytes()
+    if len(fixture) != 6+0x37 or fixture[6:10] != b"RMT8":
+        parser.error("expected stereo fixture from test_atari8_rmt_player")
+    sap = args.reference_sap.read_bytes()
+    load = int.from_bytes(fixture[2:4], "little")
+    matches = [segment for segment in segments(sap) if segment[0] == load]
+    if len(matches) != 1:
+        parser.error("SAP must contain exactly one segment at the fixture load address")
+    _, start, end = matches[0]
+    tables = [bytearray() for _ in range(8)]
+    linked = []
+    with tempfile.TemporaryDirectory(prefix="sauti-rmt-driver-tuning-") as tmp:
+        tmpdir = Path(tmp)
+        synthetic = tmpdir / "probe.sap"
+        def probe(note, distortion, channel, offset=0):
+            module = bytearray(fixture)
+            module[6+0x27] = 0xc0 | note
+            module[6+0x22] = module[6+0x25] = distortion
+            module[6+0x23] = module[6+0x26] = offset
+            module[6+0x2b:6+0x33] = bytes([255]*8)
+            module[6+0x2b+channel] = 0
+            synthetic.write_bytes(sap[:start]+module[2:]+sap[end:])
+            row = read_reference(args.asapscan.resolve(), synthetic, 1)[0]
+            if len(row) != 18:
+                raise RuntimeError("expected stereo POKEY reference")
+            return row
+        dispatch = bytearray()
+        silent8 = bytearray()
+        silent16 = []
+        silent_mask = 0
+        for index in range(8):
+            low = probe(24,index*2,0)
+            high = probe(24,index*2,1)
+            kind = 3 if high[8]&0x10 else 0
+            if high[8] not in (0,0x50) or (low[1]>>4)!=(high[3]>>4):
+                raise RuntimeError(f"cannot represent distortion {index*2}")
+            dispatch.append((kind<<4)|(low[1]>>4))
+            quiet_low=probe(60,index*2,0,1)
+            quiet_high=probe(60,index*2,1,1)
+            silent8.append(quiet_low[0])
+            if quiet_high[8]==0x50:
+                silent_mask |= 1<<index
+                silent16.append(quiet_high[0] | (quiet_high[2]<<8))
+            elif quiet_high[8]==0:
+                silent16.append(0)
+            else:
+                raise RuntimeError(f"unsupported silent AUDCTL for distortion {index*2}")
+            for note in range(61):
+                tables[index].append(probe(note,index*2,0)[0])
+        for note in range(61):
+            row=probe(note,6,1)
+            if row[8]!=0x50:
+                raise RuntimeError(f"no linked bass at note {note}")
+            linked.append(row[0] | (row[2]<<8))
+        raw = bytearray(b"RMTT2") + bytes((255,255))
+        raw += tables[5] + tables[6] + tables[7]
+        for value in linked:
+            raw += value.to_bytes(2,"little")
+        for table in tables:
+            raw += table
+        raw += dispatch
+        raw += silent8 + bytes((silent_mask,))
+        for value in silent16:
+            raw += value.to_bytes(2,"little")
+        tuning = tmpdir / "tuning.bin"
+        tuning.write_bytes(raw)
+        reference = read_reference(args.asapscan.resolve(),args.reference_sap,args.frames)
+        for label, extra in (("default",[]),("measured",["--tuning",str(tuning)])):
+            proc = subprocess.run([str(args.sauti_dump.resolve()),str(args.target_rmt),str(args.frames)]+extra,
+                                  capture_output=True,text=True)
+            lines = proc.stdout.splitlines()
+            if proc.returncode or len(lines)!=args.frames:
+                raise RuntimeError(f"Sauti failed: {proc.stderr}")
+            counts = [0]*18
+            examples = [[] for _ in range(18)]
+            for tick, (row, ref) in enumerate(zip(lines,reference)):
+                values=[int(x,16) for x in row.split()[1:]]
+                if len(values)!=18 or len(ref)!=18:
+                    raise RuntimeError("expected stereo rows")
+                counts=[count+(a==b) for count,a,b in zip(counts,values,ref)]
+                for i,(a,b) in enumerate(zip(values,ref)):
+                    if a!=b and len(examples[i])<args.examples:
+                        examples[i].append((tick,f"{a:02X}",f"{b:02X}"))
+            print(f"{label}: " + " ".join(f"r{i}={count}/{args.frames}" for i,count in enumerate(counts)))
+            for i,items in enumerate(examples):
+                if items:
+                    print(f"  r{i} (tick, Sauti, reference): {items}")
+
+
+if __name__ == "__main__":
+    main()

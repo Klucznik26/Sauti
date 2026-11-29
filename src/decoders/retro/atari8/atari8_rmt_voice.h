@@ -6,7 +6,9 @@
 enum {
     ATARI8_RMT_TUNING_PURE=1u, ATARI8_RMT_TUNING_BASS_C=2u,
     ATARI8_RMT_TUNING_BASS_E=4u, ATARI8_RMT_TUNING_BASS16=8u,
-    ATARI8_RMT_TUNING_DISPATCH=16u, ATARI8_RMT_TUNING_ALL=31u
+    ATARI8_RMT_TUNING_DISPATCH=16u, ATARI8_RMT_TUNING_PER_DISTORTION=32u,
+    ATARI8_RMT_TUNING_SILENT8=64u, ATARI8_RMT_TUNING_SILENT16=128u,
+    ATARI8_RMT_TUNING_ALL=255u
 };
 /* Optional caller-supplied raw AUDF values for note numbers 0..60. Tables
  * are independent; missing tables retain the built-in approximation. These
@@ -16,10 +18,19 @@ typedef struct {
     uint8_t pure[61], bass_c[61], bass_e[61];
     uint16_t bass16[61];
     /* One byte per even tracker distortion 0..14. High nibble selects
-     * frequency (0 pure, 1 bass C, 2 bass E, 3 linked bass); low nibble
+     * frequency (0 pure, 1 bass C, 2 bass E, 3 linked bass/C fallback,
+     * 4 linked bass/pure fallback); low nibble
      * supplies the AUDC high nibble. Linked bass falls back to C on a low
      * channel or when an envelope filter takes priority. */
     uint8_t dispatch[8];
+    /* Optional individual 8-bit AUDF tables, keyed by original tracker
+     * distortion. A set bit overrides the shared 8-bit table for that code. */
+    uint8_t per_distortion_mask;
+    uint8_t per_distortion[8][61];
+    /* Optional out-of-range silent-note dividers. A set silent16_mask bit
+     * keeps the linked pair active on that distortion for an invalid note. */
+    uint8_t silent8[8], silent16_mask;
+    uint16_t silent16[8];
 } Atari8RmtTuning;
 bool atari8_rmt_tuning_valid(const Atari8RmtTuning *tuning);
 

@@ -143,6 +143,30 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
         if (!hex_table(s,out->tuning.dispatch,8)) return false;
         out->tuning.present|=ATARI8_RMT_TUNING_DISPATCH;
     }
+    const char *per_keys[]={"rmt.tuning.dist0","rmt.tuning.dist2","rmt.tuning.dist4","rmt.tuning.dist6",
+                            "rmt.tuning.dist8","rmt.tuning.dista","rmt.tuning.distc","rmt.tuning.diste"};
+    for (unsigned i=0;i<8;++i) {
+        s=host->option(host->user,per_keys[i]);
+        if (s) {
+            if (!hex_table(s,out->tuning.per_distortion[i],61)) return false;
+            out->tuning.present|=ATARI8_RMT_TUNING_PER_DISTORTION;
+            out->tuning.per_distortion_mask|=(uint8_t)(1u<<i);
+        }
+    }
+    s=host->option(host->user,"rmt.tuning.silent8");
+    if (s) {
+        if (!hex_table(s,out->tuning.silent8,8)) return false;
+        out->tuning.present|=ATARI8_RMT_TUNING_SILENT8;
+    }
+    s=host->option(host->user,"rmt.tuning.silent16");
+    if (s) {
+        uint8_t bytes[17];
+        if (!hex_table(s,bytes,sizeof(bytes))) return false;
+        out->tuning.silent16_mask=bytes[0];
+        for (unsigned i=0;i<8;++i)
+            out->tuning.silent16[i]=(uint16_t)((unsigned)bytes[1u+2u*i]|((unsigned)bytes[2u+2u*i]<<8));
+        out->tuning.present|=ATARI8_RMT_TUNING_SILENT16;
+    }
     return atari8_rmt_tuning_valid(&out->tuning);
 }
 
