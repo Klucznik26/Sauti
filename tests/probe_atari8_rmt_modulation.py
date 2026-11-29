@@ -75,8 +75,59 @@ def main():
                                         text=True).stdout.splitlines()
                 if output != reference:
                     raise RuntimeError(f"mixed mismatch: {command=} {output} != {reference}")
+        for delay in (0, 1, 2, 4):
+            for vibrato in (1, 2, 3):
+                data = bytearray(original)
+                data[6+0x27] = 0xc0 | 24
+                data[6+0x1c] = delay; data[6+0x1d] = vibrato; data[6+0x1e] = 0
+                data[6+0x22] = data[6+0x25] = 0x0a
+                data[6+0x23] = data[6+0x26] = 0
+                path.write_bytes(data)
+                proc = subprocess.Popen([str(args.asapscan), "-d", str(path)],
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                lines = [proc.stdout.readline() for _ in range(20)]
+                proc.stdout.close(); err = proc.stderr.read(); proc.stderr.close(); proc.wait()
+                values = []
+                for line in lines:
+                    match = re.match(r"\s*[0-9.]+:\s+([0-9A-Fa-f]{2})\s+([0-9A-Fa-f]{2})", line)
+                    if not match:
+                        raise RuntimeError(f"reference failed: {line!r} {err}")
+                    values.append("/".join(match.groups()))
+                print(f"vibrato={vibrato} delay={delay}: {' '.join(values)}")
+                if args.sauti:
+                    output = subprocess.run([str(args.sauti.resolve()), str(delay), "0", "0", "0",
+                                             "20", str(vibrato)], check=True,
+                                            capture_output=True, text=True).stdout.splitlines()
+                    if output != [v.upper() for v in values]:
+                        raise RuntimeError(f"vibrato mismatch {delay=} {vibrato=}: {output} != {values}")
+        for vibrato in (1, 2, 3):
+            for shift in (1, 0xff):
+                for command in (0, 1, 2, 4, 7):
+                    data = bytearray(original)
+                    data[6+0x27] = 0xc0 | 24
+                    data[6+0x1c] = 2; data[6+0x1d] = vibrato; data[6+0x1e] = shift
+                    data[6+0x22] = data[6+0x25] = (command << 4) | 0x0a
+                    param = 0x80 if command == 7 else 2
+                    data[6+0x23] = data[6+0x26] = param
+                    path.write_bytes(data)
+                    proc = subprocess.Popen([str(args.asapscan), "-d", str(path)],
+                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                    lines = [proc.stdout.readline() for _ in range(8)]
+                    proc.stdout.close(); err = proc.stderr.read(); proc.stderr.close(); proc.wait()
+                    reference = []
+                    for line in lines:
+                        m = re.match(r"\s*[0-9.]+:\s+([0-9A-Fa-f]{2})\s+([0-9A-Fa-f]{2})", line)
+                        if not m:
+                            raise RuntimeError(f"reference failed: {line!r} {err}")
+                        reference.append("/".join(m.groups()).upper())
+                    if args.sauti:
+                        actual = subprocess.run([str(args.sauti.resolve()), "2", str(shift),
+                                                 str(command), str(param), "8", str(vibrato)],
+                                                check=True, capture_output=True, text=True).stdout.splitlines()
+                        if actual != reference:
+                            raise RuntimeError(f"mixed vibrato mismatch {vibrato=} {shift=} {command=}: {actual} != {reference}")
     if args.sauti:
-        print("PASS: 174 delayed-modulation register pairs match")
+        print("PASS: 654 delayed-modulation and vibrato register pairs match")
 
 
 if __name__ == "__main__":

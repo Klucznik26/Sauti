@@ -1310,7 +1310,7 @@ driver addresses are diagnostic inputs and not part of the playback API.
 An experimental independent voice now converts an envelope command 1
 (direct AUDF) into POKEY AUDF/AUDC values for supported distortions. The
 caller supplies the effective 4-bit volume; AUDCTL, filtering, portamento,
-vibrato and some commands are
+and some commands are
 explicitly unsupported. A synthetic tone drives the existing core and PCM
 integrator, producing nonzero samples. On an original synthetic RMT fixture,
 the first register pair matches external ASAP: `3C AF`. The following DAC
@@ -1449,7 +1449,7 @@ It combines with command 4 and other supported note commands, while direct
 frequency remains unaffected. Synthetic comparisons against external ASAP
 cover delays 0, 1, 2 and 4, shifts 0, +1 and -1, and five mixed commands:
 174/174 AUDF/AUDC pairs match for the selected note. This does not validate
-vibrato, other distortions, every delay value, or complete PCM playback.
+other distortions, every delay value, or complete PCM playback.
 
     cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
         src/decoders/retro/atari8/atari8_rmt.c \
@@ -1457,6 +1457,14 @@ vibrato, other distortions, every delay value, or complete PCM playback.
         tests/dump_atari8_rmt_modulation.c -o build/dump_atari8_rmt_modulation
     python3 tests/probe_atari8_rmt_modulation.py /tmp/sauti-rmt-direct-player.rmt \
         /path/to/asapscan --sauti build/dump_atari8_rmt_modulation
+
+The three documented vibrato levels now follow periodic triangular patterns
+after the same effect delay, and combine with automatic frequency shift and
+the supported envelope commands. The external synthetic modulation probe
+now covers 654/654 matching register pairs across delays, levels, shifts and
+selected command interactions. This establishes those cases only; other
+distortions, instrument speeds, full-song timing and PCM fidelity need more
+testing. The tuning approximation remains unchanged.
 
 
 ### Targeted CPU/POKEY trace diagnostic

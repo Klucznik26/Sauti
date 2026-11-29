@@ -30,9 +30,8 @@ Atari8RmtResult atari8_rmt_voice_init_note(Atari8RmtVoice *voice,
     memset(&next,0,sizeof(next));
     r=atari8_rmt_envelope_init(&next.envelope,instrument);
     if (r!=ATARI8_RMT_OK) return r;
-    /* Vibrato and global AUDCTL paths are not yet modeled. Delay zero
-     * explicitly disables both modulation effects. */
-    if (instrument->audctl || (instrument->delay && instrument->vibrato))
+    /* Delay zero explicitly disables modulation effects. */
+    if (instrument->audctl || (instrument->delay && instrument->vibrato>3u))
         return ATARI8_RMT_UNSUPPORTED;
     if (instrument->table_end<12u || instrument->table_loop<12u ||
         instrument->table_loop>instrument->table_end)
@@ -59,6 +58,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     Atari8RmtVoiceOutput result;
     Atari8RmtEnvelopeStep step;
     Atari8RmtResult r;
+    int vibrato=0;
     if (!voice || !output || effective_volume>15u)
         return ATARI8_RMT_BAD_FORMAT;
     next=*voice;
@@ -85,6 +85,22 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         if (!next.effect_delay)
             next.frequency_shift=(uint8_t)(next.frequency_shift+
                                            next.envelope.instrument.frequency_shift);
+        if (!next.effect_delay && next.envelope.instrument.vibrato) {
+            unsigned level=next.envelope.instrument.vibrato;
+            int amplitude=level==3u ? 2 : 1;
+            unsigned plateau=level==1u ? 0u : 1u;
+            unsigned phase=next.vibrato_phase;
+            unsigned a=(unsigned)amplitude;
+            unsigned period=4u*a+2u*plateau;
+            if (level>3u || phase>=period) return ATARI8_RMT_BAD_FORMAT;
+            if (phase<a) vibrato=(int)phase+1;
+            else if (phase<a+plateau) vibrato=amplitude;
+            else if (phase<3u*a+plateau)
+                vibrato=amplitude-(int)(phase-a-plateau+1u);
+            else if (phase<3u*a+2u*plateau) vibrato=-amplitude;
+            else vibrato=-amplitude+(int)(phase-3u*a-2u*plateau+1u);
+            next.vibrato_phase=(uint8_t)((phase+1u)%period);
+        }
     }
     if (step.command==1u) {
         if (step.distortion==6u || step.distortion==14u)
@@ -111,6 +127,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             r=atari8_rmt_equal_pure_frequency(note,&next.frequency);
             if (r!=ATARI8_RMT_OK) return r;
             next.frequency=(uint8_t)(next.frequency+next.frequency_shift);
+            next.frequency=(uint8_t)(next.frequency+vibrato);
             if (next.envelope.instrument.table_control&0x80u)
                 next.frequency=(uint8_t)(next.frequency+next.table_value);
             if (step.command==2u)

@@ -11,7 +11,7 @@ typedef struct {
     Atari8RmtEnvelopeCursor envelope;
     uint8_t frequency, note, frequency_shift;
     uint8_t table_offset, table_value, table_ticks;
-    uint8_t effect_delay;
+    uint8_t effect_delay, vibrato_phase;
     bool effects_enabled;
 } Atari8RmtVoice;
 

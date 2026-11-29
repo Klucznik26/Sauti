@@ -76,12 +76,17 @@ static void test_frequency_modulation(void)
     const uint8_t expected[]={60,61,62,63,64};
     for (unsigned i=0;i<sizeof(expected);++i)
         CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==expected[i]);
-    instrument.vibrato=1;
+    instrument.vibrato=4;
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_UNSUPPORTED);
     instrument.delay=0;
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
     for (unsigned i=0;i<5;++i)
         CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==60);
+    instrument.delay=2; instrument.frequency_shift=0; instrument.vibrato=3;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    const uint8_t vib[]={60,61,62,62,61,60,59,58,58,59,60,61};
+    for (unsigned i=0;i<sizeof(vib);++i)
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==vib[i]);
 }
 
 int main(int argc, char **argv)
