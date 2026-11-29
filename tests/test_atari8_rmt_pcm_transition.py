@@ -27,6 +27,17 @@ class TestTransitionFixture(unittest.TestCase):
         self.assertEqual(wrap(181),-179)
         self.assertEqual(wrap(-181),179)
 
+    def test_mute_and_retrigger_layout(self):
+        track=bytes((0xc0,3,0x3e,5,0xc0,3,0x3e,57))
+        module=fixture(12,12,4,25,track=track,mute=True)[6:]
+        offset=module[0x12]+256*module[0x13]-0x4000
+        self.assertEqual(module[offset:offset+len(track)],track)
+        end=module[0x14+2]
+        env=module[0x14+13:0x14+end+3]
+        self.assertEqual([env[i] for i in range(0,len(env),3)],
+                         [255]*25+[0]*4+[255])
+        self.assertTrue(all(env[i+2]==12 for i in range(0,len(env),3)))
+
 
 if __name__=="__main__":
     unittest.main()

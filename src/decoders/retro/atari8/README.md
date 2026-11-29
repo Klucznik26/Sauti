@@ -1361,6 +1361,20 @@ linked timers or within-frame register-write timing. The diagnostic's
 generated fixture layout has independent synthetic tests; no player change
 was made based on these cases.
 
+`tests/probe_atari8_rmt_pcm_gates.py` compares a held tone against the
+same tone with a transient zero-volume envelope, or with a same-note
+retrigger, measuring post-event phase against the independent control.
+For five pure dividers and mute durations 1, 2, 4 and 8 video frames,
+Sauti preserved relative phase in all 20 cases; ASAP showed a 180-degree
+post-mute difference in 10/20. All five same-note retriggers preserved
+phase in both. In every case, the sampled frequency and volume register
+traces matched and the expected mute pattern was verified. This is an
+ASAP PCM observation, not proof of physical behavior: earlier Altirra
+mute-phase experiments used different setups and preserved phase. Do not
+replace the POKEY model solely to fit this discrepancy. These results
+suggest one possible source of PCM phase differences that register
+snapshots cannot reveal; other distortions and channels remain untested.
+
 #### Command 7 driver variation (diagnostic)
 
 `tests/probe_atari8_rmt_command7.py` compares locally supplied SAP drivers

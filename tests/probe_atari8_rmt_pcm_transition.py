@@ -11,7 +11,7 @@ from compare_atari8_rmt_pcm import RATE, relative_tone_phase
 from probe_atari8_rmt_driver_tuning import read_reference
 
 
-def fixture(first, middle, hold, start):
+def fixture(first, middle, hold, start, track=None, mute=False):
     # Hold the initial direct frequency for the requested frames, briefly change
     # it, then loop the initial frequency indefinitely. Each three-byte
     # envelope step is generated, not taken from a music file.
@@ -19,10 +19,13 @@ def fixture(first, middle, hold, start):
     instrument=bytearray(13)
     instrument[0]=instrument[1]=12
     instrument[2]=instrument[3]=13+3*(len(steps)-1)
-    for value in steps:
-        instrument.extend((0xff,0x1a,value))
+    for index,value in enumerate(steps):
+        volume=0 if mute and start<=index<start+hold else 0xff
+        instrument.extend((volume,0x1a,first if mute else value))
+    if track is None:
+        track=bytes((0xc0,3,0x3e,63))
     track_offset=0x14+len(instrument)
-    sequence_offset=track_offset+4
+    sequence_offset=track_offset+len(track)
     length=sequence_offset+8
     module=bytearray(length)
     module[:8]=b"RMT4"+bytes((64,4,1,1))
@@ -32,7 +35,7 @@ def fixture(first, middle, hold, start):
     module[0x12]=(0x4000+track_offset)&255
     module[0x13]=(0x4000+track_offset)>>8
     module[0x14:track_offset]=instrument
-    module[track_offset:sequence_offset]=bytes((0xc0,3,0x3e,63))
+    module[track_offset:sequence_offset]=track
     module[sequence_offset:]=bytes((0,255,255,255,0xfe,0,sequence_offset&255,0x40))
     return b"\xff\xff"+struct.pack("<HH",0x4000,0x4000+length-1)+module
 
