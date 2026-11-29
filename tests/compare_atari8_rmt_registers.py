@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Compare bounded experimental RMT registers with external ASAP output."""
+import argparse
+import re
+import subprocess
+from pathlib import Path
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("module", type=Path)
+    p.add_argument("asapscan", type=Path)
+    p.add_argument("sauti_dump", type=Path)
+    p.add_argument("ticks", type=int)
+    args = p.parse_args()
+    if not 1 <= args.ticks <= 15000:
+        p.error("ticks must be 1..15000")
+    ours = subprocess.run([str(args.sauti_dump.resolve()), str(args.module), str(args.ticks)],
+                          capture_output=True, text=True)
+    lines = ours.stdout.splitlines()
+    ref = subprocess.Popen([str(args.asapscan.resolve()), "-d", str(args.module)],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    reference = [ref.stdout.readline() for _ in lines]
+    ref.stdout.close(); errors = ref.stderr.read(); ref.stderr.close(); ref.wait()
+    totals = [0] * 9
+    mismatches = [0] * 9
+    for i, (left, right) in enumerate(zip(lines, reference)):
+        a = left.split()
+        match = re.match(r"\s*[0-9.]+:\s*(.*)", right)
+        if not match or int(a[0]) != i:
+            raise RuntimeError(f"invalid trace row {i}: {left!r} {right!r} {errors}")
+        b = match.group(1).split()
+        if len(a)-1 != len(b) or len(b) != 9:
+            raise RuntimeError("this diagnostic currently expects mono output")
+        for j, (x, y) in enumerate(zip(a[1:], b)):
+            totals[j] += 1
+            mismatches[j] += int(x, 16) != int(y, 16)
+    print(f"compared {len(lines)}/{args.ticks} rows; Sauti exit={ours.returncode}")
+    for i, (count, different) in enumerate(zip(totals, mismatches)):
+        print(f"reg {i}: {count-different}/{count} exact")
+    if ours.stderr:
+        print("Sauti diagnostic:", ours.stderr.strip())
+    if not lines or len(lines) != args.ticks or ours.returncode:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

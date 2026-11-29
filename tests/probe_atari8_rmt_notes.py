@@ -14,6 +14,8 @@ def main():
     parser.add_argument("asapscan", type=Path)
     parser.add_argument("--sauti", type=Path,
                         help="compiled dump_atari8_rmt_notes binary")
+    parser.add_argument("--distortion", type=lambda s: int(s, 0), default=10,
+                        choices=range(0, 16, 2))
     args = parser.parse_args()
     original = args.fixture.read_bytes()
     if len(original) != 6 + 0x33 or original[6:10] != b"RMT4":
@@ -24,7 +26,7 @@ def main():
         for note in range(61):
             data = bytearray(original)
             data[6 + 0x27] = 0xc0 | note
-            data[6 + 0x22] = data[6 + 0x25] = 0x0a
+            data[6 + 0x22] = data[6 + 0x25] = args.distortion
             data[6 + 0x23] = data[6 + 0x26] = 0
             path.write_bytes(data)
             proc = subprocess.Popen([str(args.asapscan), "-d", str(path)],

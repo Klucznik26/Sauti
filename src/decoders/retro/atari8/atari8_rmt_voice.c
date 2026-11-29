@@ -1,21 +1,54 @@
 #include "atari8_rmt_voice.h"
 #include <string.h>
 
-Atari8RmtResult atari8_rmt_equal_pure_frequency(uint8_t note, uint8_t *audf)
-{
-    /* C3..B3 in microhertz, rounded from A4=440 Hz and the equal-tempered
-     * semitone ratio. Integer arithmetic avoids a runtime math dependency. */
-    static const uint32_t hz_micro[12]={
+/* C3..B3 in microhertz, rounded from A4=440 Hz and equal temperament. */
+static const uint32_t hz_micro[12]={
         130812783u,138591315u,146832384u,155563492u,
         164813778u,174614116u,184997211u,195997718u,
         207652349u,220000000u,233081881u,246941651u
-    };
+};
+
+Atari8RmtResult atari8_rmt_equal_pure_frequency(uint8_t note, uint8_t *audf)
+{
     uint64_t denominator, divisor;
     if (!audf || note>60u) return ATARI8_RMT_BAD_FORMAT;
     denominator=(uint64_t)56u*hz_micro[note%12u]*(1u<<(note/12u));
     divisor=(UINT64_C(1789773000000)+denominator/2u)/denominator;
     if (!divisor || divisor>256u) return ATARI8_RMT_UNSUPPORTED;
     *audf=(uint8_t)(divisor-1u);
+    return ATARI8_RMT_OK;
+}
+
+Atari8RmtResult atari8_rmt_approx_bass_frequency(uint8_t note,
+                                                    uint8_t distortion,
+                                                    uint8_t *audf)
+{
+    uint64_t clock, coefficient, best_error=UINT64_MAX;
+    unsigned best=0, factor, period;
+    if (!audf || note>60u || (distortion!=12u && distortion!=14u))
+        return ATARI8_RMT_BAD_FORMAT;
+    factor=distortion==12u ? 4u : 8u;
+    period=distortion==12u ? 5u : 15u;
+    /* Bass C cannot reach its lowest octave on an 8-bit divider; fold it
+     * upwards until the ideal period fits. Bass E uses the nearest edge. */
+    clock=UINT64_C(1789773000000)*factor;
+    coefficient=(uint64_t)28u*period*hz_micro[note%12u]*(1u<<(note/12u));
+    while (distortion==12u && clock>coefficient*256u) coefficient*=2u;
+    for (unsigned divisor=1;divisor<=256u;++divisor) {
+        uint64_t scaled,error;
+        bool good=distortion==12u ? (divisor%3u==0u && divisor%5u!=0u) :
+                                    (divisor%3u!=0u && divisor%5u!=0u);
+        if (!good) continue;
+        scaled=coefficient*divisor;
+        error=scaled>clock ? scaled-clock : clock-scaled;
+        /* Compare absolute frequency errors, each proportional to error/d. */
+        if (!best || error*best<best_error*divisor) {
+            best=divisor;
+            best_error=error;
+        }
+    }
+    if (!best) return ATARI8_RMT_UNSUPPORTED;
+    *audf=(uint8_t)(best-1u);
     return ATARI8_RMT_OK;
 }
 
@@ -119,12 +152,15 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             next.frequency_shift=(uint8_t)(next.frequency_shift+step.parameter);
         if (!(next.envelope.instrument.table_control&0x80u))
             note=(uint8_t)(note+next.table_value);
-        if (!dac && step.distortion!=10u) return ATARI8_RMT_UNSUPPORTED;
+        if (!dac && step.distortion!=10u && step.distortion!=12u && step.distortion!=14u)
+            return ATARI8_RMT_UNSUPPORTED;
         if (note>60u) {
             result.audf=0;
             result.audc=0;
         } else {
-            r=atari8_rmt_equal_pure_frequency(note,&next.frequency);
+            r=dac || step.distortion==10u ?
+                atari8_rmt_equal_pure_frequency(note,&next.frequency) :
+                atari8_rmt_approx_bass_frequency(note,step.distortion,&next.frequency);
             if (r!=ATARI8_RMT_OK) return r;
             next.frequency=(uint8_t)(next.frequency+next.frequency_shift);
             next.frequency=(uint8_t)(next.frequency+vibrato);
@@ -133,7 +169,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             if (step.command==2u)
                 next.frequency=(uint8_t)(next.frequency+step.parameter);
             result.audf=next.frequency;
-            result.audc=(uint8_t)((dac ? 0xf0u : 0xa0u)|effective_volume);
+            result.audc=(uint8_t)((dac ? 0xf0u : step.distortion==10u ? 0xa0u : 0xc0u)|effective_volume);
         }
     } else {
         return ATARI8_RMT_UNSUPPORTED;

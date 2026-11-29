@@ -1466,6 +1466,35 @@ selected command interactions. This establishes those cases only; other
 distortions, instrument speeds, full-song timing and PCM fidelity need more
 testing. The tuning approximation remains unchanged.
 
+Bass distortions C and E now have experimental independent tuning derived
+from POKEY's documented poly4 periods and divider residue constraints.
+They both write AUDC distortion C; their allowed divider classes and target
+octaves differ. The nearest allowed frequency is calculated from equal
+temperament, without copying a tracker tuning table. Bass C can be unstable
+depending on POKEY phase, and the resulting tuning is not classic-RMT exact.
+Hardware behavior reference: https://www.atari.org.pl/artykul/znieksztalcenie-c-w-generatorze-dzwiekowym-pokey/46
+
+Local Chicken Valley now renders a 10-second prefix without an unsupported
+feature (480,000 output frames, 479,866 nonzero); previously it stopped at
+15,402 frames on bass E. A 500-video-frame register comparison against
+external ASAP gives AUDF/AUDC exact matches by channel: 500/444, 500/500,
+80/500, 496/500; AUDCTL 500/500. These are counts out of 500, not a claim
+of audio fidelity: channel 3's approximate bass tuning and channel 1 volume
+remain substantial differences, and the POKEY model itself is experimental.
+The diagnostic only supports mono PAL output and keeps reference music and
+executables outside the repository.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_voice.c \
+        src/decoders/retro/atari8/atari8_rmt_player.c \
+        src/decoders/retro/atari8/atari8_pokey.c \
+        src/decoders/retro/atari8/atari8_core.c \
+        src/decoders/retro/atari8/atari8_pcm.c tests/dump_atari8_rmt_registers.c \
+        -o build/dump_atari8_rmt_registers
+    python3 tests/compare_atari8_rmt_registers.py INPUT.rmt /path/to/asapscan \
+        build/dump_atari8_rmt_registers 500
+
 
 ### Targeted CPU/POKEY trace diagnostic
 

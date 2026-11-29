@@ -27,6 +27,11 @@ Atari8RmtResult atari8_rmt_voice_init_note(Atari8RmtVoice *voice,
 /* Approximate C3-based equal-temperament pure-tone tuning. This is derived
  * from the NTSC POKEY clock and may differ from classic RMT tuning tables. */
 Atari8RmtResult atari8_rmt_equal_pure_frequency(uint8_t note, uint8_t *audf);
+/* Approximate bass C/E tuning from POKEY divider constraints; this is not
+ * a reproduction of a classic driver's tuning table. */
+Atari8RmtResult atari8_rmt_approx_bass_frequency(uint8_t note,
+                                                    uint8_t distortion,
+                                                    uint8_t *audf);
 /* Each call consumes one envelope tick. Returns UNSUPPORTED without changing
  * the voice or output if a step needs an unimplemented effect or distortion. */
 Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,

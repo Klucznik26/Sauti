@@ -106,6 +106,14 @@ int main(int argc, char **argv)
     CHECK(atari8_rmt_equal_pure_frequency(48,&frequency)==ATARI8_RMT_OK && frequency==14);
     CHECK(atari8_rmt_equal_pure_frequency(60,&frequency)==ATARI8_RMT_OK && frequency==7);
     CHECK(atari8_rmt_equal_pure_frequency(61,&frequency)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_approx_bass_frequency(32,14,&frequency)==ATARI8_RMT_OK && frequency==40);
+    for (unsigned note=0;note<=60u;++note) {
+        CHECK(atari8_rmt_approx_bass_frequency((uint8_t)note,12,&frequency)==ATARI8_RMT_OK &&
+              (frequency+1u)%3u==0u && (frequency+1u)%5u!=0u);
+        CHECK(atari8_rmt_approx_bass_frequency((uint8_t)note,14,&frequency)==ATARI8_RMT_OK &&
+              (frequency+1u)%3u!=0u && (frequency+1u)%5u!=0u);
+    }
+    CHECK(atari8_rmt_approx_bass_frequency(0,10,&frequency)==ATARI8_RMT_BAD_FORMAT);
     data[13]=0xff; data[14]=0x1a; data[15]=60; /* direct, pure */
     data[16]=0xff; data[17]=0x70; data[18]=0x80; /* DAC */
     instrument.data=data; instrument.size=sizeof(data);
@@ -158,6 +166,11 @@ int main(int argc, char **argv)
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,12)==ATARI8_RMT_OK &&
           atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK &&
           output.audf==60 && output.audc==0xaf);
+    data[14]=0x0e; data[15]=0;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,32)==ATARI8_RMT_OK &&
+          atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK &&
+          output.audf==40 && output.audc==0xcf);
+    data[14]=0x0a;
     data[15]=0xff;
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,1)==ATARI8_RMT_OK &&
           atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK && output.audf==243);
