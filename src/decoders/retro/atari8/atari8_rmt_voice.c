@@ -203,6 +203,35 @@ static Atari8RmtResult tune16(const Atari8RmtVoice *voice, uint8_t note, unsigne
     return ATARI8_RMT_OK;
 }
 
+/* Follow only the known adjacent standard-driver tuning tables. Other
+ * offsets may point into state or unrelated driver data. */
+static Atari8RmtResult overflow_porta(const Atari8RmtVoice *voice, uint8_t note,
+                                      uint8_t kind, unsigned index, uint8_t *target)
+{
+    static const uint8_t tail[4][3]={{1,0,0},{9,8,7},{2,1,0},{0,0,0}};
+    unsigned table=(kind==1u || kind==3u) ? 1u : (kind==2u ? 2u : 0u);
+    unsigned block=note/64u, offset=note%64u;
+    /* Tables are laid out bass C, bass E, pure and 16-bit high bytes. */
+    unsigned current=(table==1u ? 0u : (table==2u ? 1u : 2u))+block;
+    if (current>3u) return ATARI8_RMT_OK;
+    if (offset>=61u) {
+        static const uint8_t order[]={1,2,0,3};
+        *target=tail[order[current]][offset-61u];
+    } else if (current==0u) {
+        return tune8(voice,(uint8_t)offset,12u,false,index,target);
+    } else if (current==1u) {
+        return tune8(voice,(uint8_t)offset,14u,false,index,target);
+    } else if (current==2u) {
+        return tune8(voice,(uint8_t)offset,12u,true,index,target);
+    } else {
+        uint16_t period;
+        Atari8RmtResult r=tune16(voice,(uint8_t)offset,index,&period);
+        if (r!=ATARI8_RMT_OK) return r;
+        *target=(uint8_t)(period>>8);
+    }
+    return ATARI8_RMT_OK;
+}
+
 bool atari8_rmt_tuning_valid(const Atari8RmtTuning *tuning)
 {
     if (!tuning) return true;
@@ -346,27 +375,9 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                 next.tuning->silent8[index] : (uint8_t)((kind==1u || kind==3u) ? 7u : 0u);
             if (step.command==5u) {
                 uint8_t target=next.frequency;
-                /* In frequency-table mode the standard driver reads past
-                 * its 64-byte divider table for portamento. For indices
-                 * 64..124 the next table is still a defined tuning table;
-                 * do not guess the subsequent, driver-dependent memory. */
-                if (!next.tuning && (next.envelope.instrument.table_control&0x80u) && note<=124u) {
-                    if (note<64u) {
-                        static const uint8_t tail[3][3]={{1,0,0},{9,8,7},{2,1,0}};
-                        unsigned table=(kind==1u || kind==3u) ? 1u : (kind==2u ? 2u : 0u);
-                        target=tail[table][note-61u];
-                    } else if (kind==1u || kind==3u) {
-                        r=tune8(&next,(uint8_t)(note-64u),14u,false,index,&target);
-                        if (r!=ATARI8_RMT_OK) return r;
-                    } else if (kind==2u) {
-                        r=tune8(&next,(uint8_t)(note-64u),12u,true,index,&target);
-                        if (r!=ATARI8_RMT_OK) return r;
-                    } else {
-                        uint16_t period;
-                        r=tune16(&next,(uint8_t)(note-64u),index,&period);
-                        if (r!=ATARI8_RMT_OK) return r;
-                        target=(uint8_t)(period>>8);
-                    }
+                if (!next.tuning && (next.envelope.instrument.table_control&0x80u)) {
+                    r=overflow_porta(&next,note,kind,index,&target);
+                    if (r!=ATARI8_RMT_OK) return r;
                 }
                 next.porta_target=(uint8_t)(target+
                     ((next.envelope.instrument.table_control&0x80u) ? next.table_value : 0u));
