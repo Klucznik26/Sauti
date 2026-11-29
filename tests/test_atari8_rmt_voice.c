@@ -57,7 +57,20 @@ static void test_note_table(void)
     const uint8_t frequencies[]={60,61,61,62,62,63};
     for (unsigned i=0;i<sizeof(frequencies);++i)
         CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==frequencies[i]);
+    instrument.table_end=instrument.table_loop=12;
+    data[12]=1;
+    data[13]=data[16]=0xff; data[14]=data[17]=0x0a; data[15]=data[18]=0;
+    instrument.envelope_end=16; instrument.envelope_loop=13;
+    /* For a single table entry, cumulative mode stays constant. */
+    for (unsigned mode=0;mode<2;++mode) {
+        instrument.table_control=(uint8_t)(mode ? 0xc0 : 0x40);
+        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+        for (unsigned i=0;i<8;++i)
+            CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==(mode ? 61 : 57));
+    }
+    instrument.table_end=13;
     instrument.table_loop=14;
+    instrument.envelope_end=17; instrument.envelope_loop=14;
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_BAD_FORMAT);
 }
 
@@ -248,6 +261,33 @@ static void test_portamento(void)
         CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==up[i]);
 }
 
+static void test_portamento_frequency_table(void)
+{
+    uint8_t data[19]={0};
+    Atari8RmtInstrument instrument={0};
+    Atari8RmtVoice voice;
+    Atari8RmtVoiceOutput out;
+    data[12]=2; data[13]=data[16]=0xff;
+    data[14]=0x5a; data[15]=0;
+    instrument.data=data; instrument.size=sizeof(data);
+    instrument.table_end=instrument.table_loop=12;
+    instrument.envelope_end=16; instrument.envelope_loop=13;
+    instrument.table_control=0x80;
+    for (unsigned command=0;command<8;++command) {
+        data[17]=(uint8_t)((command<<4)|0x0b);
+        data[18]=(uint8_t)(command==7 ? 0x80 : 2);
+        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==62);
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK &&
+              out.audf==(command==4 ? 64 : 62));
+    }
+    /* A portamento flag before its first target has been established does
+     * not itself apply the frequency table to the initial zero value. */
+    data[14]=0x0b; data[15]=0;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==0);
+}
+
 static void test_out_of_range_notes(void)
 {
     const uint8_t distortions[]={0,6,10,12,14};
@@ -427,6 +467,26 @@ static void test_standard_bass_e(void)
     }
 }
 
+static void test_dac_distortion_tuning(void)
+{
+    uint8_t data[19]={0};
+    const uint8_t expected[]={60,60,60,95,60,60,95,63};
+    Atari8RmtInstrument instrument={0};
+    Atari8RmtVoice voice;
+    Atari8RmtVoiceOutput out;
+    data[13]=data[16]=0xff;
+    data[15]=data[18]=0x80;
+    instrument.data=data; instrument.size=sizeof(data);
+    instrument.table_end=instrument.table_loop=12;
+    instrument.envelope_end=16; instrument.envelope_loop=13;
+    for (unsigned i=0;i<8;++i) {
+        data[14]=data[17]=(uint8_t)(0x70u+2u*i);
+        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK &&
+              !out.linked && out.audf==expected[i] && out.audc==0xff);
+    }
+}
+
 static void test_custom_dispatch(void)
 {
     static const uint8_t defaults[]={0x00,0x02,0x04,0x3c,0x08,0x0a,0x1c,0x2c};
@@ -475,11 +535,13 @@ int main(int argc, char **argv)
     test_linked_bass();
     test_direct_bass();
     test_portamento();
+    test_portamento_frequency_table();
     test_out_of_range_notes();
     test_custom_tuning();
     test_high_pure_fallback();
     test_standard_bass_c();
     test_standard_bass_e();
+    test_dac_distortion_tuning();
     test_custom_dispatch();
     uint8_t frequency;
     CHECK(atari8_rmt_equal_pure_frequency(0,&frequency)==ATARI8_RMT_OK && frequency==243);

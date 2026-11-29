@@ -273,7 +273,10 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             instrument->table_loop>instrument->table_end)
             return ATARI8_RMT_BAD_FORMAT;
         value=instrument->data[next.table_offset];
-        next.table_value=(instrument->table_control&0x40u) ?
+        /* A one-entry table is a constant in the standard RMT driver,
+         * even when the cumulative bit is set. Multi-entry tables still
+         * accumulate when looping on their last entry. */
+        next.table_value=(instrument->table_end>12u && (instrument->table_control&0x40u)) ?
             (uint8_t)(next.table_value+value) : value;
         next.table_offset=next.table_offset==instrument->table_end ?
             instrument->table_loop : (uint8_t)(next.table_offset+1u);
@@ -328,7 +331,8 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             next.frequency=next.tuning && (next.tuning->present&ATARI8_RMT_TUNING_SILENT8) ?
                 next.tuning->silent8[index] : (uint8_t)((kind==1u || kind==3u) ? 7u : 0u);
             if (step.command==5u) {
-                next.porta_target=next.frequency;
+                next.porta_target=(uint8_t)(next.frequency+
+                    ((next.envelope.instrument.table_control&0x80u) ? next.table_value : 0u));
                 if (!step.parameter) next.porta_current=next.porta_target;
                 next.porta_speed=(uint8_t)(step.parameter>>4);
                 next.porta_counter=next.porta_speed;
@@ -370,12 +374,13 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                 }
             } else {
                 r=tune8(&next,note,kind==2u ? 14u : 12u,
-                        dac || standard,step.distortion/2u,&next.frequency);
+                        standard,step.distortion/2u,&next.frequency);
             }
             if (r!=ATARI8_RMT_OK) return r;
             if (!joined) {
                 if (step.command==5u) {
-                    next.porta_target=next.frequency;
+                    next.porta_target=(uint8_t)(next.frequency+
+                        ((next.envelope.instrument.table_control&0x80u) ? next.table_value : 0u));
                     if (!step.parameter) next.porta_current=next.porta_target;
                     next.porta_speed=(uint8_t)(step.parameter>>4);
                     next.porta_counter=next.porta_speed;
