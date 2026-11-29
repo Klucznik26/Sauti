@@ -1413,3 +1413,29 @@ timers, so the comparison is restricted to the observed AUDCTL=0
 independent-channel profile, not linked/filter configurations.
 INIT volume in Sauti is not rewritten before the first playback
 writes; ignore initial second. No production changes.
+
+
+### Channel isolation and volume-zero phase
+
+Local ed2f19b: independent channel RMS correlations (seconds 1--344)
+are .995560, .999046, .996633, .997540 for channels 1--4. Tail
+335--344: undefined, .762013, .998283, .979337. Channel 4 minus
+channel 2 phase near frame 20343 is -160.33 degrees in both engines.
+Summing isolated PCM does not fix tail correlation (.011960 versus
+mixed -.006920). The largest pairwise cross-energy discrepancy is
+channels 2/4 (2457734.10 in PCM squared units), then 2/3 (1249353.43)
+and 3/4 (765736.44). Reference-clock rescaling changes tail
+correlation to .071567; insufficient to resolve the discrepancy.
+
+Upstream ASAP pokey.fu PokeyChannel.SetAudc/Slope uses a signed
+amplitude that loses its sign at volume zero. Original two-channel
+NTSC fixtures with equal AUDF=12 and one channel set to AUDC=A0
+temporarily show Sauti relative phase 0 degrees for all seven
+mute durations (1,2,3,5,10,30,60 frames); ASAP shows 180 degrees
+for 10 frames and 0 otherwise. This confirms a specific reference
+phase divergence on volume-only writes, not a proof that it explains
+all real-song differences or that Sauti is universally hardware-exact.
+Keep oscillator phase independent of volume. Do not imitate the
+reference behavior. Next validate against a separate hardware-oriented
+emulator or physical POKEY, and add a native regression for phase
+continuity at zero volume. No production changes.
