@@ -141,12 +141,59 @@ static void cycle_limit(bool stereo, bool ntsc, unsigned speed)
     atari8_rmt_stream_close(a); atari8_rmt_stream_close(b);
 }
 
+typedef struct { unsigned calls, frees, fail_at; } AllocatorTest;
+static void *test_alloc(void *user, size_t size)
+{
+    AllocatorTest *a=user;
+    ++a->calls;
+    return a->calls==a->fail_at ? NULL : malloc(size);
+}
+static void test_free(void *user, void *ptr)
+{
+    AllocatorTest *a=user;
+    CHECK(ptr!=NULL);
+    ++a->frees;
+    free(ptr);
+}
+
+static void allocator_test(void)
+{
+    uint8_t data[128];
+    size_t n=fixture(data,false), produced;
+    int16_t output[512][2];
+    Atari8RmtStream *stream=NULL;
+    AllocatorTest context={0,0,1};
+    Atari8RmtAllocator allocator={&context,test_alloc,test_free};
+    CHECK(atari8_rmt_stream_open_alloc(&stream,data,n,0,8000,false,&allocator)==ATARI8_RMT_RUNTIME &&
+          stream==NULL && context.frees==0);
+    context=(AllocatorTest){0,0,2};
+    CHECK(atari8_rmt_stream_open_alloc(&stream,data,n,0,8000,false,&allocator)==ATARI8_RMT_RUNTIME &&
+          stream==NULL && context.frees==1);
+    context=(AllocatorTest){0,0,3}; /* optional first checkpoint allocation fails */
+    CHECK(atari8_rmt_stream_open_alloc(&stream,data,n,0,8000,false,&allocator)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<157;++i)
+        CHECK(atari8_rmt_stream_read(stream,output,512,&produced)==ATARI8_RMT_OK && produced==512);
+    CHECK(context.calls==3 && atari8_rmt_stream_seek(stream,80001)==ATARI8_RMT_OK &&
+          atari8_rmt_stream_last_seek_replayed(stream)==80001);
+    atari8_rmt_stream_close(stream);
+    CHECK(context.frees==2);
+    context=(AllocatorTest){0,0,0};
+    CHECK(atari8_rmt_stream_open_alloc(&stream,data,n,0,8000,false,&allocator)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<157;++i)
+        CHECK(atari8_rmt_stream_read(stream,output,512,&produced)==ATARI8_RMT_OK);
+    CHECK(context.calls==3 && atari8_rmt_stream_seek(stream,80001)==ATARI8_RMT_OK &&
+          atari8_rmt_stream_last_seek_replayed(stream)==1);
+    atari8_rmt_stream_close(stream);
+    CHECK(context.frees==3);
+}
+
 int main(void)
 {
     exercise(false); exercise(true); failures(); checkpoints(false); checkpoints(true);
     for (unsigned speed=1;speed<=4;++speed) {
         cycle_limit(false,false,speed); cycle_limit(true,true,speed);
     }
+    allocator_test();
     puts("PASS: experimental RMT owned stream and transactional seek");
     return 0;
 }

@@ -8,9 +8,19 @@
  * It is not a registered decoder; supported effects and tuning remain
  * limited by the player. Two values per frame; mono zeroes the second. */
 typedef struct Atari8RmtStream Atari8RmtStream;
+typedef struct {
+    void *user;
+    void *(*alloc)(void *user, size_t size);
+    void (*free)(void *user, void *ptr);
+} Atari8RmtAllocator;
 
 Atari8RmtResult atari8_rmt_stream_open(Atari8RmtStream **out,
     const uint8_t *data, size_t size, size_t start_line, uint32_t rate, bool ntsc);
+/* Allocator and its user context must remain valid until close. Every stream
+ * allocation, including optional seek checkpoints, uses these callbacks. */
+Atari8RmtResult atari8_rmt_stream_open_alloc(Atari8RmtStream **out,
+    const uint8_t *data, size_t size, size_t start_line, uint32_t rate, bool ntsc,
+    const Atari8RmtAllocator *allocator);
 void atari8_rmt_stream_close(Atari8RmtStream *stream);
 /* Reports the valid prefix when playback encounters an error. A zero-length
  * read succeeds without touching output. An optional configured cycle limit

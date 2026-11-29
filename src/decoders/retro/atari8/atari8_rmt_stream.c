@@ -6,6 +6,7 @@
 #define RMT_CHECKPOINT_SECONDS 10u
 
 struct Atari8RmtStream {
+    Atari8RmtAllocator allocator;
     uint8_t *source;
     size_t size, start_line;
     uint32_t rate;
@@ -17,6 +18,9 @@ struct Atari8RmtStream {
     bool limited;
 };
 
+static void *default_alloc(void *user, size_t size) { (void)user; return malloc(size); }
+static void default_free(void *user, void *ptr) { (void)user; free(ptr); }
+
 /* Player snapshots contain only value state and pointers into source, which
  * remains immutable and owned by this stream for their entire lifetime. */
 static void remember(Atari8RmtStream *stream)
@@ -26,7 +30,7 @@ static void remember(Atari8RmtStream *stream)
     if (!position || position%spacing) return;
     size_t slot=(size_t)((position/spacing-1u)%RMT_CHECKPOINT_COUNT);
     if (!stream->checkpoints[slot]) {
-        stream->checkpoints[slot]=malloc(sizeof(*stream->checkpoints[slot]));
+        stream->checkpoints[slot]=stream->allocator.alloc(stream->allocator.user,sizeof(*stream->checkpoints[slot]));
         if (!stream->checkpoints[slot]) return;
     }
     *stream->checkpoints[slot]=stream->player;
@@ -35,15 +39,26 @@ static void remember(Atari8RmtStream *stream)
 Atari8RmtResult atari8_rmt_stream_open(Atari8RmtStream **out,
     const uint8_t *data, size_t size, size_t start_line, uint32_t rate, bool ntsc)
 {
+    const Atari8RmtAllocator allocator={NULL,default_alloc,default_free};
+    return atari8_rmt_stream_open_alloc(out,data,size,start_line,rate,ntsc,&allocator);
+}
+
+Atari8RmtResult atari8_rmt_stream_open_alloc(Atari8RmtStream **out,
+    const uint8_t *data, size_t size, size_t start_line, uint32_t rate, bool ntsc,
+    const Atari8RmtAllocator *allocator)
+{
     Atari8RmtResult result;
     Atari8RmtStream *stream;
     if (!out) return ATARI8_RMT_BAD_FORMAT;
     *out=NULL;
-    if (!data || !size || size>8u*1024u*1024u) return ATARI8_RMT_BAD_FORMAT;
-    stream=calloc(1,sizeof(*stream));
+    if (!data || !size || size>8u*1024u*1024u || !allocator || !allocator->alloc || !allocator->free)
+        return ATARI8_RMT_BAD_FORMAT;
+    stream=allocator->alloc(allocator->user,sizeof(*stream));
     if (!stream) return ATARI8_RMT_RUNTIME;
-    stream->source=malloc(size);
-    if (!stream->source) { free(stream); return ATARI8_RMT_RUNTIME; }
+    memset(stream,0,sizeof(*stream));
+    stream->allocator=*allocator;
+    stream->source=allocator->alloc(allocator->user,size);
+    if (!stream->source) { allocator->free(allocator->user,stream); return ATARI8_RMT_RUNTIME; }
     memcpy(stream->source,data,size);
     stream->size=size; stream->start_line=start_line; stream->rate=rate; stream->ntsc=ntsc;
     result=atari8_rmt_player_open(&stream->player,stream->source,size,start_line,rate,ntsc);
@@ -55,8 +70,11 @@ Atari8RmtResult atari8_rmt_stream_open(Atari8RmtStream **out,
 void atari8_rmt_stream_close(Atari8RmtStream *stream)
 {
     if (stream) {
-        for (unsigned i=0;i<RMT_CHECKPOINT_COUNT;++i) free(stream->checkpoints[i]);
-        free(stream->source); free(stream);
+        Atari8RmtAllocator allocator=stream->allocator;
+        for (unsigned i=0;i<RMT_CHECKPOINT_COUNT;++i)
+            if (stream->checkpoints[i]) allocator.free(allocator.user,stream->checkpoints[i]);
+        allocator.free(allocator.user,stream->source);
+        allocator.free(allocator.user,stream);
     }
 }
 

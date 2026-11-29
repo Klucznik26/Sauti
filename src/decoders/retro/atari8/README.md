@@ -2189,6 +2189,9 @@ synthesizer between loops or include an audio tail, and does not establish
 waveform repetition. Tests cover PAL/NTSC, mono/stereo, engine speeds 1–4,
 EOF, seek and removing the limit. The stream remains unregistered because
 RMT compatibility is incomplete.
+The stream also accepts caller-supplied allocation callbacks for its input,
+state and optional checkpoints; tests cover allocation failure and matching
+deallocation. This prepares it for the MaktabaSauti host allocator contract.
 
     cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
         src/decoders/retro/atari8/atari8_rmt.c \
