@@ -1782,3 +1782,16 @@ Add --irq-compare: identical PCM procedure with IRQEN=0 and IRQEN=2,
 delays 356--364, same register setup and cycle-step chunk sizes.
 This tests whether IRQ configuration explains the discrepancy; no
 assumption that it does. No production changes. Local run pending.
+
+Local 5b8ab06 NTSC PCM IRQEN A/B: all 18 observations agree with
+threshold 362 when IRQEN=0 and 360 when IRQEN=2. The only changed
+configuration is enabling CH2 IRQ. Ratios below the threshold are
+zero and at/above it approximately one. The current experimental
+native threshold 360 matches the IRQ-enabled reference and its
+period probe. The IRQ-disabled reference differs by two cycles.
+No evidence from physical POKEY establishes that this dependence
+is a silicon property; an emulator implementation difference remains
+possible. Do not introduce IRQEN-dependent audio timing solely to
+match Altirra. Retain both timing flags as opt-in. Re-run the
+full-duration 16-row comparison after the delayed AUDF capture
+change, before considering further changes. Default decoder unchanged.
