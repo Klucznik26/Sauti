@@ -231,6 +231,7 @@ Atari8RmtResult atari8_rmt_voice_init_note(Atari8RmtVoice *voice,
         return ATARI8_RMT_BAD_FORMAT;
     next.table_offset=12u;
     next.note=note;
+    next.resolved_note=note;
     next.effect_delay=instrument->delay;
     next.effects_enabled=instrument->delay!=0u;
     *voice=next;
@@ -321,6 +322,8 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             next.frequency_shift=(uint8_t)(next.frequency_shift+step.parameter);
         if (!(next.envelope.instrument.table_control&0x80u))
             note=(uint8_t)(note+next.table_value);
+        if (step.command==1u) note=next.resolved_note;
+        else next.resolved_note=note;
         if (note>60u) {
             /* Out-of-range notes are silent, but still pass through the
              * ordinary 8-bit divider/modulation path. */

@@ -288,6 +288,27 @@ static void test_portamento_frequency_table(void)
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==0);
 }
 
+static void test_linked_direct_reuses_resolved_note(void)
+{
+    uint8_t data[19]={0};
+    Atari8RmtInstrument instrument={0};
+    Atari8RmtTuning tuning={0};
+    Atari8RmtVoice voice;
+    Atari8RmtVoiceOutput out;
+    data[12]=2; data[13]=data[16]=0xff;
+    data[14]=0x16; data[17]=0x06;
+    instrument.data=data; instrument.size=sizeof(data);
+    instrument.table_end=instrument.table_loop=12;
+    instrument.envelope_end=16; instrument.envelope_loop=13;
+    tuning.present=ATARI8_RMT_TUNING_BASS16;
+    for (unsigned i=0;i<61;++i) tuning.bass16[i]=(uint16_t)(0x1200u+i);
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    voice.channel=1; voice.tuning=&tuning;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked && out.audf_low==24);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked && out.audf_low==26);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.linked && out.audf_low==26);
+}
+
 static void test_out_of_range_notes(void)
 {
     const uint8_t distortions[]={0,6,10,12,14};
@@ -536,6 +557,7 @@ int main(int argc, char **argv)
     test_direct_bass();
     test_portamento();
     test_portamento_frequency_table();
+    test_linked_direct_reuses_resolved_note();
     test_out_of_range_notes();
     test_custom_tuning();
     test_high_pure_fallback();
