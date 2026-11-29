@@ -1330,8 +1330,8 @@ not yet song playback, and no claim of waveform or volume fidelity follows.
     asapscan -d /tmp/sauti-rmt-voice-fixture.rmt
 
 An experimental RMT PCM stream now connects song rows and envelope voices
-to the shared POKEY core and integrator. It currently accepts only engine
-speed 1 and direct-frequency envelope commands, reporting UNSUPPORTED when
+to the shared POKEY core and integrator. It currently accepts engine
+speeds 1 and 2 and direct-frequency envelope commands, reporting UNSUPPORTED when
 other features occur. It has no seek,
 duration detection, repeat policy or public decoder registration. Synthetic
 mono/stereo tests produce audio and reject an unsupported DAC command at the
@@ -1363,6 +1363,19 @@ driver variants. Probe sources are original and generated fixtures remain
 temporary; the reference executable is external.
 
     python3 tests/probe_atari8_rmt_volume.py /tmp/sauti-rmt-direct-player.rmt /path/to/asapscan
+
+Instrument speed 2 is scheduled twice per video frame while row duration
+remains in video frames. Synthetic PAL and NTSC tests check interval size,
+envelope stepping and row progression. On a synthetic PAL module, external
+ASAP reports `FASTPLAY 156`: its envelope advances on each player call and
+the first row lasts eight calls at song speed 4, agreeing with this model.
+This comparison uses the external player through the existing SAP machine;
+it does not establish cycle-exact PCM alignment. The local ASAP version
+rejects speed 3/4 modules, which remain unsupported pending a suitable
+independent reference and scheduling verification.
+
+    python3 tests/probe_atari8_rmt_speed.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapconv /path/to/asapscan --trace build/trace_atari8_sap_memory
 
 
 ### Targeted CPU/POKEY trace diagnostic

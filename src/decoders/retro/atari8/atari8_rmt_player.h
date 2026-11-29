@@ -6,7 +6,7 @@
 #include "atari8_rmt_voice.h"
 
 /* Experimental streaming subset, not a registered decoder. The module is
- * borrowed for the player's lifetime. Only single-speed direct-frequency
+ * borrowed for the player's lifetime. Only 1x/2x direct-frequency
  * instruments are currently supported. Unsupported features
  * fail explicitly when reached. A module can loop indefinitely. */
 typedef struct {

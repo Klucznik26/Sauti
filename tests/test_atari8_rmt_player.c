@@ -78,6 +78,28 @@ static void volume_test(void)
     CHECK(player.track_volume[0]==10 && player.core.pokey[0].audc[0]==0xa6);
 }
 
+static void double_speed_test(bool ntsc)
+{
+    uint8_t data[128];
+    size_t n=fixture(data,false);
+    Atari8RmtPlayer player;
+    int16_t frame[2];
+    uint32_t expected=(ntsc ? 262u : 312u)*114u/2u;
+    data[12]=2;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,ntsc)==ATARI8_RMT_OK &&
+          player.interval_cycles==expected);
+    CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK &&
+          player.core.pokey[0].audf[0]==60 && player.remaining_ticks==7);
+    unsigned long initial=(unsigned long)expected*48000u/player.pcm.clock_hz;
+    for (unsigned long i=1;i<initial;++i)
+        CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK &&
+          player.core.pokey[0].audf[0]==100 && player.remaining_ticks==6);
+    for (unsigned i=0;i<5000 && player.song.pattern_row==1;++i)
+        CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    CHECK(player.song.pattern_row==2 && player.remaining_ticks==7);
+}
+
 int main(int argc, char **argv)
 {
     uint8_t data[128];
@@ -88,10 +110,11 @@ int main(int argc, char **argv)
         FILE *f=fopen(argv[1],"wb");
         CHECK(f && fwrite(data,1,n,f)==n && fclose(f)==0);
     }
-    data[12]=2;
+    data[12]=3;
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_UNSUPPORTED);
     playback(false); playback(true);
     volume_test();
+    double_speed_test(false); double_speed_test(true);
     puts("PASS: experimental RMT PCM player subset");
     return 0;
 }

@@ -12,7 +12,8 @@ Atari8RmtResult atari8_rmt_player_open(Atari8RmtPlayer *player,
     if (!player) return ATARI8_RMT_BAD_FORMAT;
     r=atari8_rmt_parse(data,size,&info);
     if (r!=ATARI8_RMT_OK) return r;
-    if (info.engine_speed!=1u) return ATARI8_RMT_UNSUPPORTED;
+    if (info.engine_speed!=1u && info.engine_speed!=2u)
+        return ATARI8_RMT_UNSUPPORTED;
     memset(&next,0,sizeof(next));
     r=atari8_rmt_song_init(&next.song,&info,start_line);
     if (r!=ATARI8_RMT_OK) return r;
@@ -20,7 +21,7 @@ Atari8RmtResult atari8_rmt_player_open(Atari8RmtPlayer *player,
     if (!atari8_pcm_init(&next.pcm,next.core.pokey[0].clock_hz,rate,
                          info.channels==8u ? 2u : 1u,true))
         return ATARI8_RMT_UNSUPPORTED;
-    next.interval_cycles=(ntsc ? 262u : 312u)*114u;
+    next.interval_cycles=(ntsc ? 262u : 312u)*114u/info.engine_speed;
     *player=next;
     return ATARI8_RMT_OK;
 }
@@ -47,7 +48,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                 next.active[ch]=true;
             }
         }
-        next.remaining_ticks=row.speed;
+        next.remaining_ticks=(unsigned)row.speed*next.song.info.engine_speed;
     }
     for (unsigned ch=0;ch<next.song.info.channels;++ch) {
         Atari8RmtEnvelopeCursor probe;
