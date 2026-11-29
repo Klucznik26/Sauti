@@ -1724,3 +1724,15 @@ not proof of identical CPU execution over the entire songs. IRQ
 measurements alone cannot determine the waveform phase. Keep both
 experimental timing flags opt-in; obtain independent recorded PCM
 or direct waveform state before further changing the phase model.
+
+Independent full AltirraSDL headless AUDIO_RECORD (NTSC, 44.1 kHz,
+16-bit mono) succeeded. Equal AUDF=12, pure tone, volume=3, common
+STIMER, then volume-only channel isolation: mixed RMS divided by
+sum of individual RMS values CH1+2 .999769, CH1+3 0, CH2+4 0,
+CH3+4 .999771. Confirms modeled relative channel polarity under this
+configuration, not absolute phase or waveform fidelity in all modes.
+Add external probe of phase preservation through temporary volume zero
+for same-polarity and opposite-polarity pairs (1/2, 2/4), exact NTSC
+mute intervals 1/2/3/5/10/30/60 frames. Separate recordings, middle
+half RMS, normalized to single-channel control. Local probe pending.
+No production changes.
