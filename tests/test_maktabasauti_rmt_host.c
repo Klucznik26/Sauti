@@ -215,6 +215,41 @@ static void tags_test(const maktabasauti_registry_t *registry)
     maktabasauti_decoder_close(decoder);
 }
 
+static void tuning_test(const maktabasauti_registry_t *registry)
+{
+    uint8_t data[128];
+    size_t size=fixture(data,false), got;
+    char table[123];
+    maktabasauti_option_t option={"rmt.tuning.pure",table};
+    maktabasauti_open_params_t params={0};
+    maktabasauti_io_t io;
+    maktabasauti_decoder_t *decoder=NULL;
+    int16_t baseline[1024], custom[1024], repeat[1024];
+    uint64_t actual;
+    data[6+0x27]=0xd8; data[6+0x22]=data[6+0x25]=0x0a;
+    data[6+0x23]=data[6+0x26]=0;
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION; params.registry=registry;
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,baseline,1024,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1024);
+    maktabasauti_decoder_close(decoder); decoder=NULL;
+    memset(table,'0',122); table[122]=0; table[2*24+1]='4';
+    params.options=&option; params.option_count=1;
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    table[2*24+1]='9';
+    CHECK(maktabasauti_decoder_read(decoder,custom,1024,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK &&
+          got==1024 && memcmp(custom,baseline,sizeof(custom))!=0);
+    CHECK(maktabasauti_decoder_seek(decoder,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,repeat,1024,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK &&
+          got==1024 && memcmp(custom,repeat,sizeof(custom))==0);
+    maktabasauti_decoder_close(decoder); decoder=NULL;
+    table[0]='z';
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_E_INVALID_ARGUMENT && !decoder);
+    io.close(io.user);
+}
+
 int main(int argc, char **argv)
 {
 #ifdef MKS_TEST_RMT_DEFAULT
@@ -239,6 +274,7 @@ int main(int argc, char **argv)
     late_error(registry);
     options_test(registry);
     tags_test(registry);
+    tuning_test(registry);
     for (int i=1;i<argc;++i) real_module(registry,argv[i]);
 #ifndef MKS_TEST_RMT_DEFAULT
     maktabasauti_registry_destroy(registry);

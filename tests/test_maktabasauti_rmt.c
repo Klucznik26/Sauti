@@ -1,4 +1,5 @@
 #include "maktabasauti/maktabasauti_codec.h"
+#include "../src/decoders/retro/atari8/atari8_rmt_stream.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -133,9 +134,78 @@ static void options_test(void)
     CHECK(h.allocs==h.frees);
 }
 
+static void tuning_options_test(void)
+{
+    uint8_t data[128];
+    char pure[123], bass16[245];
+    int16_t baseline[1024], tuned[1024], repeated[1024], internal[1024][2];
+    size_t got;
+    uint64_t actual;
+    Host h={0};
+    maktabasauti_host_t host={0};
+    maktabasauti_stream_info_t info;
+    maktabasauti_option_t option={"rmt.tuning.pure",pure};
+    void *state=NULL;
+    Atari8RmtStream *stream=NULL;
+    Atari8RmtTuning tuning={0};
+    h.data=data; h.size=fixture(data,false);
+    data[6+0x27]=0xd8; data[6+0x22]=data[6+0x25]=0x0a;
+    data[6+0x23]=data[6+0x26]=0;
+    host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host;
+    host.map=map_host; host.option=option_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,baseline,1024,&got)==MAKTABASAUTI_OK && got==1024);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    memset(pure,'0',122); pure[122]=0; pure[2*24+1]='4';
+    h.options=&option; h.count=1;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    pure[2*24+1]='9'; /* option data has been copied */
+    CHECK(maktabasauti_rmt_desc.read(state,tuned,1024,&got)==MAKTABASAUTI_OK && got==1024 &&
+          memcmp(tuned,baseline,sizeof(tuned))!=0);
+    CHECK(maktabasauti_rmt_desc.seek(state,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,repeated,1024,&got)==MAKTABASAUTI_OK &&
+          memcmp(tuned,repeated,sizeof(tuned))==0);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    pure[0]='z';
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    pure[0]='0'; pure[121]=0;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    memset(pure,'0',122); pure[122]=0; pure[2*24+1]='4';
+    for (unsigned kind=0;kind<2;++kind) {
+        option.key=kind ? "rmt.tuning.bass_e" : "rmt.tuning.bass_c";
+        data[6+0x22]=data[6+0x25]=(uint8_t)(kind ? 14 : 12);
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        CHECK(maktabasauti_rmt_desc.read(state,tuned,1024,&got)==MAKTABASAUTI_OK);
+        CHECK(atari8_rmt_stream_open(&stream,data,h.size,0,48000,false)==ATARI8_RMT_OK);
+        memset(&tuning,0,sizeof(tuning));
+        tuning.present=kind ? ATARI8_RMT_TUNING_BASS_E : ATARI8_RMT_TUNING_BASS_C;
+        if (kind) tuning.bass_e[24]=4; else tuning.bass_c[24]=4;
+        CHECK(atari8_rmt_stream_set_tuning(stream,&tuning)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_stream_read(stream,internal,1024,&got)==ATARI8_RMT_OK);
+        for (unsigned i=0;i<1024;++i) CHECK(tuned[i]==internal[i][0]);
+        atari8_rmt_stream_close(stream); stream=NULL;
+        maktabasauti_rmt_desc.close(state); state=NULL;
+    }
+    option.key="rmt.tuning.bass16"; option.value=bass16;
+    memset(bass16,'0',244); bass16[244]=0;
+    memcpy(bass16+4*24,"3412",4); /* AUDF16=0x1234, little endian */
+    data[6+0x2b]=0xff; data[6+0x2c]=0;
+    data[6+0x22]=data[6+0x25]=0x06;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,tuned,1024,&got)==MAKTABASAUTI_OK && got==1024);
+    CHECK(atari8_rmt_stream_open(&stream,data,h.size,0,48000,false)==ATARI8_RMT_OK);
+    memset(&tuning,0,sizeof(tuning));
+    tuning.present=ATARI8_RMT_TUNING_BASS16; tuning.bass16[24]=0x1234;
+    CHECK(atari8_rmt_stream_set_tuning(stream,&tuning)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_read(stream,internal,1024,&got)==ATARI8_RMT_OK && got==1024);
+    for (unsigned i=0;i<1024;++i) CHECK(tuned[i]==internal[i][0]);
+    atari8_rmt_stream_close(stream); maktabasauti_rmt_desc.close(state);
+    CHECK(h.allocs==h.frees);
+}
+
 int main(void)
 {
-    exercise(false); exercise(true); late_error(); options_test();
+    exercise(false); exercise(true); late_error(); options_test(); tuning_options_test();
     puts("PASS: experimental native MaktabaSauti RMT adapter");
     return 0;
 }

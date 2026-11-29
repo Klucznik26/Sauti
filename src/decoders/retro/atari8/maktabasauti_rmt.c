@@ -16,6 +16,7 @@ typedef struct {
 typedef struct {
     uint32_t rate, loops, start_line;
     bool ntsc, infinite, explicit_loops;
+    Atari8RmtTuning tuning;
 } RmtOptions;
 
 static bool word_equal(const char *a, const char *b)
@@ -64,6 +65,25 @@ static bool utf8_valid(const uint8_t *text, size_t size)
     return true;
 }
 
+static int hex_digit(char c)
+{
+    if (c>='0' && c<='9') return c-'0';
+    if (c>='a' && c<='f') return c-'a'+10;
+    if (c>='A' && c<='F') return c-'A'+10;
+    return -1;
+}
+
+static bool hex_table(const char *text, uint8_t *out, size_t bytes)
+{
+    if (strlen(text)!=bytes*2u) return false;
+    for (size_t i=0;i<bytes;++i) {
+        int hi=hex_digit(text[i*2u]), lo=hex_digit(text[i*2u+1u]);
+        if (hi<0 || lo<0) return false;
+        out[i]=(uint8_t)((unsigned)hi*16u+(unsigned)lo);
+    }
+    return true;
+}
+
 static bool prefix_equal(const char *text, const char *prefix)
 {
     while (*prefix) {
@@ -78,7 +98,7 @@ static bool prefix_equal(const char *text, const char *prefix)
 static bool options(const maktabasauti_host_t *host, RmtOptions *out)
 {
     const char *s;
-    *out=(RmtOptions){48000,1,0,false,false,false};
+    memset(out,0,sizeof(*out)); out->rate=48000; out->loops=1;
     if (!host->option) return true;
     s=host->option(host->user,"sample_rate");
     if (!s) s=host->option(host->user,"rmt.sample_rate");
@@ -99,6 +119,24 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
         out->explicit_loops=true;
         out->infinite=word_equal(s,"infinite");
         if (!out->infinite && !number(s,1000000,&out->loops)) return false;
+    }
+    const char *keys[]={"rmt.tuning.pure","rmt.tuning.bass_c","rmt.tuning.bass_e"};
+    uint8_t *tables[]={out->tuning.pure,out->tuning.bass_c,out->tuning.bass_e};
+    const unsigned flags[]={ATARI8_RMT_TUNING_PURE,ATARI8_RMT_TUNING_BASS_C,ATARI8_RMT_TUNING_BASS_E};
+    for (unsigned i=0;i<3;++i) {
+        s=host->option(host->user,keys[i]);
+        if (s) {
+            if (!hex_table(s,tables[i],61)) return false;
+            out->tuning.present|=flags[i];
+        }
+    }
+    s=host->option(host->user,"rmt.tuning.bass16");
+    if (s) {
+        uint8_t bytes[122];
+        if (!hex_table(s,bytes,sizeof(bytes))) return false;
+        for (unsigned i=0;i<61;++i)
+            out->tuning.bass16[i]=(uint16_t)((unsigned)bytes[2u*i]|((unsigned)bytes[2u*i+1u]<<8));
+        out->tuning.present|=ATARI8_RMT_TUNING_BASS16;
     }
     return true;
 }
@@ -161,6 +199,13 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     allocator=(Atari8RmtAllocator){(void *)host,host_alloc,host_free};
     result=atari8_rmt_stream_open_alloc(&codec->stream,data,size,config.start_line,config.rate,config.ntsc,&allocator);
     if (result!=ATARI8_RMT_OK) { host->free(host->user,codec); return map_result(result); }
+    if (config.tuning.present) {
+        result=atari8_rmt_stream_set_tuning(codec->stream,&config.tuning);
+        if (result!=ATARI8_RMT_OK) {
+            atari8_rmt_stream_close(codec->stream); host->free(host->user,codec);
+            return map_result(result);
+        }
+    }
     /* One scheduler cycle is a practical default, not an audio-tail claim.
      * If bounded analysis is inconclusive, leave length unknown/unbounded. */
     result=config.infinite ? ATARI8_RMT_OK :

@@ -2154,7 +2154,13 @@ when tuning changes. Tests exercise every note, portamento interaction,
 copy ownership and sample-exact seeks. No original player or frequency
 table is distributed. Custom dispatch rules and other differences between
 tracker drivers are not covered, so supplying tuning alone does not prove
-full fidelity. The public codec interface does not yet expose these tables.
+full fidelity. MaktabaSauti options `rmt.tuning.pure`, `rmt.tuning.bass_c`
+and `rmt.tuning.bass_e` each accept exactly 122 hexadecimal characters:
+61 AUDF bytes in ascending note order, no separators. `rmt.tuning.bass16`
+accepts exactly 244 hex characters, 61 little-endian AUDF16 pairs (for
+example `3412` encodes 0x1234). Any subset may be supplied; malformed
+options are rejected. Tests cover every table, byte order, PCM effects,
+ownership and seek through the adapter.
 
 ### Experimental RMT out-of-range notes — 2026-11-29
 
