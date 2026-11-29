@@ -1681,3 +1681,14 @@ sync or midstream scheduler switch. First real-song A/B validation
 pending; no change to public adapter, preflight or default playback.
 Comparison against ASAP is a diagnostic, not an independent audio
 oracle. AltirraBridge IRQ agreement does not certify waveform phase.
+
+Local b6a4150 experimental timing render Face of the Galaxy: full
+16,595,040 PCM frames, 20,718 calls, 2,221 abandoned, zero skipped,
+same execution counts as legacy. One-second RMS correlations versus
+ASAP (legacy -> experimental): full .963729 -> .968432; 300--329
+.517399 -> .527828; 330--344 .138423 -> .176863; 335--344
+-.006920 -> .083959; 339--342 -.229795 -> -.229797. Modest envelope
+agreement improvement, critical tail discrepancy unresolved. Not a
+waveform or hardware fidelity measurement. Retain experimental flag;
+no default promotion. Next gate: compatibility on remaining B/D
+restart rows and independent audio-phase evidence.
