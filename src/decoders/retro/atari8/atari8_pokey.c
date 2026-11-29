@@ -125,8 +125,10 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         return true;
     }
     if (reg == 9) {
-        /* Approximation: actual STIMER latency is not modeled yet. */
-        restart_timers(p);
+        if (p->experimental_stimer)
+            p->stimer_delay=4;
+        else
+            restart_timers(p);
         return true;
     }
     if (reg == 10) {
@@ -280,6 +282,22 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
          * reset propagation pipeline. */
         if (timer2_pulse && (p->skctl & 0x88u) == 0x88u)
             p->counter[0] = reload(p, 0);
+        /* Experimental pipeline for isolated STIMER writes. Existing
+         * timers run until the reset; retain the AUDF values at T+3.
+         * This still approximates pending borrow/IRQ cancellation,
+         * linked reloads, slow-clock edge ordering and two-tone. */
+        if (p->stimer_delay) {
+            --p->stimer_delay;
+            if (p->stimer_delay==1) {
+                for (unsigned ch=0;ch<4;++ch)
+                    p->stimer_reload[ch]=reload(p,ch);
+            } else if (!p->stimer_delay) {
+                for (unsigned ch=0;ch<4;++ch) {
+                    p->counter[ch]=p->stimer_reload[ch];
+                    p->output[ch]=1;
+                }
+            }
+        }
     }
 }
 

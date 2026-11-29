@@ -356,6 +356,63 @@ static void test_irq_latches(unsigned divider)
     CHECK(p.irq_enable == 0);
 }
 
+/* AltirraBridge observation: isolated fast timer 1, STIMER at T=0,
+ * first IRQ at AUDF+8, AUDF capture deadline T+2. Settle the old
+ * timer with IRQ disabled to avoid ambiguous earlier events. */
+static void test_stimer_pipeline(void)
+{
+    for (unsigned ntsc=0;ntsc<2;++ntsc) {
+        for (unsigned freq=0;freq<256;++freq) {
+            Atari8Pokey p;
+            atari8_pokey_reset(&p,ntsc!=0);
+            CHECK(atari8_pokey_write(&p,8,0x40));
+            CHECK(atari8_pokey_write(&p,0,255));
+            CHECK(atari8_pokey_write(&p,9,0));
+            atari8_pokey_step(&p,20);
+            p.experimental_stimer=true;
+            CHECK(atari8_pokey_write(&p,0,(uint8_t)freq));
+            CHECK(atari8_pokey_write(&p,14,1));
+            CHECK(atari8_pokey_write(&p,9,0));
+            atari8_pokey_step(&p,freq+7);
+            check_irq(&p,0xff);
+            atari8_pokey_step(&p,1);
+            check_irq(&p,0xfe);
+            for (unsigned j=0;j<3;++j) {
+                CHECK(atari8_pokey_write(&p,14,0));
+                CHECK(atari8_pokey_write(&p,14,1));
+                atari8_pokey_step(&p,freq+3);
+                check_irq(&p,0xff);
+                atari8_pokey_step(&p,1);
+                check_irq(&p,0xfe);
+            }
+        }
+        for (unsigned delay=0;delay<=6;++delay) {
+            Atari8Pokey p;
+            atari8_pokey_reset(&p,ntsc!=0);
+            CHECK(atari8_pokey_write(&p,8,0x40));
+            CHECK(atari8_pokey_write(&p,0,63));
+            CHECK(atari8_pokey_write(&p,9,0));
+            atari8_pokey_step(&p,20);
+            p.experimental_stimer=true;
+            CHECK(atari8_pokey_write(&p,14,1));
+            CHECK(atari8_pokey_write(&p,9,0));
+            atari8_pokey_step(&p,delay);
+            CHECK(atari8_pokey_write(&p,0,12));
+            unsigned first=delay<=2?20u:71u;
+            atari8_pokey_step(&p,first-delay-1);
+            check_irq(&p,0xff);
+            atari8_pokey_step(&p,1);
+            check_irq(&p,0xfe);
+            CHECK(atari8_pokey_write(&p,14,0));
+            CHECK(atari8_pokey_write(&p,14,1));
+            atari8_pokey_step(&p,15);
+            check_irq(&p,0xff);
+            atari8_pokey_step(&p,1);
+            check_irq(&p,0xfe);
+        }
+    }
+}
+
 static void test_irq_fast_and_linked(void)
 {
     Atari8Pokey p;
@@ -642,6 +699,7 @@ int main(void)
     test_irq_latches(28);
     test_irq_latches(114);
     test_irq_fast_and_linked();
+    test_stimer_pipeline();
     test_filter(0);
     test_filter(1);
     test_polarity();

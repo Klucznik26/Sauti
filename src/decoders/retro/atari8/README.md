@@ -1615,3 +1615,22 @@ known Face of the Galaxy tail discrepancy. Do not tune blindly to
 ASAP or alter the default scheduler. Keep Atari8 integration deferred
 until the family is ready. Real hardware or independent emulator
 validation remains outstanding.
+
+### Independent AltirraBridge STIMER experiment
+
+Local AltirraBridge headless test (PAL): fast independent timer 1
+AUDF 0/1/3/12/31/63/127/255 steady IRQ intervals 4/5/7/16/35/67/131/259
+cycles; initial IRQ at period+4 (extra T+1 events for AUDF 1 and 31
+in a reused timer, not explained). Changing AUDF 63 to 12 after STIMER
+at delays 0/1/2 produces IRQ 20/36/52; delays 3/4/5/6 produce 71/87.
+These are emulator observations, not measurements on physical POKEY.
+Consistent with Avery Lee, Altirra Hardware Reference Manual,
+chapter 5 timer reload timing (2024-09-21 revision, p.108).
+Implement original opt-in two-stage STIMER prototype: latch reload at
+T+3, apply at T+4. Default reset and playback behavior unchanged.
+Tests cover all 256 fast timer 1 periods and the observed AUDF boundary
+in both standards; only PAL measured against the reference so far.
+Old pending IRQ/borrow cancellation, slow clocks, joined timers,
+ordinary reload deadlines and repeated STIMER writes remain unverified.
+Do not enable by default until independent regression evidence exists.
+Local strict test pending.
