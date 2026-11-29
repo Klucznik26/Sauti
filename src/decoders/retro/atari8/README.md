@@ -1568,3 +1568,18 @@ Reset preserves cached states. Low-level SAP-R API and scheduler
 policies are unchanged. Common last-seek replay diagnostic covers
 all five types. Added PAL mono/NTSC stereo PCM equality, replay count,
 EOF and reset tests. Strict build and sanitizer validation pending.
+
+Local c022ba6 strict C99 and ASan/UBSan/leak-check SAP regression
+PASS, including PAL/NTSC SAP-R checkpoint tests.
+
+### Execution-only preflight acceleration
+
+During optional automatic scheduler selection only, advance the exact
+PCM sample clock and frame counter without mixing or integrating audio.
+CPU, POKEY, IRQ, master cycles and watchdogs still execute normally.
+INIT remains unchanged. The disposable preflight state is never used
+for listening; actual playback always opens a fresh full PCM state.
+Explicit playback and diagnostic NULL-sink users keep normal mixing.
+Tests compare full and count-only execution for B mono/stereo PAL/NTSC,
+both schedulers and four rates, including RAM, core state and clocks.
+Local regression, compatibility rerun and performance measurement pending.

@@ -13,13 +13,20 @@ static void sync_irq(Atari8Machine *m)
 
 static void tick(Atari8Machine *m)
 {
+    int16_t frame[2]={0,0};
+    bool ready;
+    if (m->count_only && !m->sink) {
+        /* Execution-only preflight: retain the exact sample clock
+         * without calculating a waveform that will be discarded. */
+        m->pcm.phase+=m->pcm.rate;
+        ready=m->pcm.phase>=m->pcm.clock_hz;
+        if (ready) m->pcm.phase-=m->pcm.clock_hz;
+    } else {
     uint8_t levels[2];
-    int16_t frame[2];
     atari8_core_levels(&m->core, levels);
     /* CONSOL bit 3 drives the one-bit speaker (active low). D-only
      * experimental mix; relative analog gain needs reference testing.
      * Keep the PCM input within its documented 0..60 range. */
-    bool ready;
     if (m->nonlinear_mix) {
         uint16_t analog[2]={0,0};
         for (unsigned ch=0; ch<(m->core.stereo ? 2u : 1u); ++ch) {
@@ -39,6 +46,7 @@ static void tick(Atari8Machine *m)
         }
     }
     ready = atari8_pcm_feed(&m->pcm, levels, frame);
+    }
     }
     atari8_core_step(&m->core, 1);
     ++m->master_cycles;

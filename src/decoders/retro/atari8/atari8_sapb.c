@@ -524,6 +524,7 @@ Atari8SapbResult atari8_sapb_select_mode(const uint8_t *data,size_t size,
             r=ATARI8_SAPB_RUNTIME;
             break;
         }
+        s->machine.count_only=true; /* disposable execution state */
         do {
             r=atari8_sapb_interval(s);
         } while (r==ATARI8_SAPB_OK);

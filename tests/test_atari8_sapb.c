@@ -238,6 +238,38 @@ static void test_frame_restart(void)
     CHECK(atari8_sapb_interval(&s)==ATARI8_SAPB_RUNTIME);
     CHECK(s.machine.status==ATARI8_MACHINE_CPU_STOP);
 }
+static void test_preflight_clock(void)
+{
+    uint8_t data[512];
+    for (unsigned stereo=0;stereo<2;++stereo) {
+        size_t n=fixture(data,stereo!=0,stereo!=0);
+        for (unsigned mode=0;mode<2;++mode) {
+            static const uint32_t rates[]={8000,44100,48000,192000};
+            for (unsigned k=0;k<sizeof(rates)/sizeof(rates[0]);++k) {
+                Atari8Sapb a,b;
+                CHECK(atari8_sapb_open_mode(&a,data,n,0,rates[k],NULL,NULL,mode!=0)==ATARI8_SAPB_OK);
+                CHECK(atari8_sapb_open_mode(&b,data,n,0,rates[k],NULL,NULL,mode!=0)==ATARI8_SAPB_OK);
+                b.machine.count_only=true;
+                for (unsigned j=0;j<8;++j) {
+                    CHECK(atari8_sapb_interval(&a)==ATARI8_SAPB_OK);
+                    CHECK(atari8_sapb_interval(&b)==ATARI8_SAPB_OK);
+                    CHECK(a.machine.frames==b.machine.frames &&
+                          a.machine.pcm.phase==b.machine.pcm.phase &&
+                          a.machine.master_cycles==b.machine.master_cycles);
+                    CHECK(a.machine.cpu.pc==b.machine.cpu.pc &&
+                          a.machine.cpu.cycles==b.machine.cpu.cycles &&
+                          a.machine.cpu.sp==b.machine.cpu.sp);
+                    CHECK(!memcmp(a.machine.ram,b.machine.ram,sizeof(a.machine.ram)));
+                    CHECK(!memcmp(&a.machine.core,&b.machine.core,sizeof(a.machine.core)));
+                    CHECK(a.intervals==b.intervals &&
+                          a.abandoned_calls==b.abandoned_calls &&
+                          a.missed_intervals==b.missed_intervals);
+                }
+            }
+        }
+    }
+}
+
 static void test_auto_mode(void)
 {
     uint8_t data[512];
@@ -1088,6 +1120,7 @@ static void test_stream_limits(void)
 
 int main(void)
 {
+    test_preflight_clock();
     test_auto_mode();
     test_auto_d();
     test_stream_limits();
