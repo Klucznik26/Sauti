@@ -1656,3 +1656,18 @@ chapter 5 describes slow clock initialization and low/high timer
 underflow offset. Existing experimental STIMER model has not been
 shown to reproduce these boundaries. Add external --phase probe
 for SKCTL release and paired IRQ lag. No production changes.
+
+Local 6b63417 external PAL phase probe: SKCTL release unlinked
+IRQST first values 25/53/109 (div28), 84/198/426 (div114), AUDF
+0/1/3. Published hardware manual gives 24/83 for AUDF0, one cycle
+less than bridge observations. Linked low/high IRQ separation is
+3 cycles across all 12 measured configurations (both slow divisors
+and fast, N=0/1/3/64). Experimental model only: shift effective slow
+counter tick by three cycles relative to polynomial clock, delay low
+or unlinked IRQ observation three additional cycles and linked high
+IRQ six. These are phenomenological offsets, not a validated silicon
+pipeline. STIMER sweep should preserve divider phase and reproduce
+observed boundary; test all offsets for both divisors. Audio waveform
+edge timing, pending borrow cancellation, IRQEN propagation and mode
+transitions remain unverified. Default playback remains unchanged.
+Local strict regression pending.

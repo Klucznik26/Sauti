@@ -413,6 +413,81 @@ static void test_stimer_pipeline(void)
     }
 }
 
+/* Experimental relative-cycle model: bridge SKCTL release, STIMER
+ * sweep and steady linked IRQ lag. Audio edge timing not certified. */
+static void test_slow_irq_pipeline(void)
+{
+    for (unsigned divider=28;divider<=114;divider+=86) {
+        uint8_t ctl=(uint8_t)(divider==114);
+        for (unsigned freq=0;freq<=3;++freq) {
+            Atari8Pokey p;
+            atari8_pokey_reset(&p,false);
+            p.experimental_stimer=true;
+            CHECK(atari8_pokey_write(&p,8,ctl));
+            CHECK(atari8_pokey_write(&p,15,0));
+            CHECK(atari8_pokey_write(&p,0,(uint8_t)freq));
+            CHECK(atari8_pokey_write(&p,9,0));
+            atari8_pokey_step(&p,400);
+            CHECK(atari8_pokey_write(&p,14,1));
+            CHECK(atari8_pokey_write(&p,15,3));
+            unsigned first=(divider==28?25u:84u)+freq*divider;
+            atari8_pokey_step(&p,first-1);
+            check_irq(&p,0xff);
+            atari8_pokey_step(&p,1);
+            check_irq(&p,0xfe);
+        }
+        for (unsigned delay=0;delay<=divider;++delay) {
+            Atari8Pokey p;
+            atari8_pokey_reset(&p,false);
+            p.experimental_stimer=true;
+            CHECK(atari8_pokey_write(&p,8,ctl));
+            CHECK(atari8_pokey_write(&p,15,0));
+            CHECK(atari8_pokey_write(&p,0,3));
+            CHECK(atari8_pokey_write(&p,9,0));
+            atari8_pokey_step(&p,400);
+            CHECK(atari8_pokey_write(&p,14,1));
+            CHECK(atari8_pokey_write(&p,15,3));
+            atari8_pokey_step(&p,(divider==28?25u:84u)+3u*divider);
+            check_irq(&p,0xfe);
+            CHECK(atari8_pokey_write(&p,14,0));
+            CHECK(atari8_pokey_write(&p,14,1));
+            atari8_pokey_step(&p,delay);
+            CHECK(atari8_pokey_write(&p,9,0));
+            unsigned first=(delay<=divider-8u?4u:5u)*divider-delay;
+            atari8_pokey_step(&p,first-1);
+            check_irq(&p,0xff);
+            atari8_pokey_step(&p,1);
+            check_irq(&p,0xfe);
+        }
+        for (unsigned freq=0;freq<=64;freq=freq==0?1:freq==1?3:freq==3?64:65) {
+            Atari8Pokey p;
+            atari8_pokey_reset(&p,false);
+            p.experimental_stimer=true;
+            CHECK(atari8_pokey_write(&p,8,(uint8_t)(ctl|0x10)));
+            CHECK(atari8_pokey_write(&p,15,0));
+            CHECK(atari8_pokey_write(&p,0,(uint8_t)freq));
+            CHECK(atari8_pokey_write(&p,9,0));
+            atari8_pokey_step(&p,400);
+            CHECK(atari8_pokey_write(&p,14,3));
+            CHECK(atari8_pokey_write(&p,15,3));
+            unsigned first=(divider==28?25u:84u)+freq*divider;
+            for (unsigned j=0;j<3;++j) {
+                atari8_pokey_step(&p,first-1);
+                check_irq(&p,0xff);
+                atari8_pokey_step(&p,1);
+                check_irq(&p,0xfe);
+                atari8_pokey_step(&p,2);
+                check_irq(&p,0xfe);
+                atari8_pokey_step(&p,1);
+                check_irq(&p,0xfc);
+                CHECK(atari8_pokey_write(&p,14,0));
+                CHECK(atari8_pokey_write(&p,14,3));
+                first=(freq+1u)*divider-3u;
+            }
+        }
+    }
+}
+
 static void test_irq_fast_and_linked(void)
 {
     Atari8Pokey p;
@@ -700,6 +775,7 @@ int main(void)
     test_irq_latches(114);
     test_irq_fast_and_linked();
     test_stimer_pipeline();
+    test_slow_irq_pipeline();
     test_filter(0);
     test_filter(1);
     test_polarity();
