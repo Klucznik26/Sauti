@@ -221,7 +221,7 @@ static void custom_tuning_test(void)
     CHECK(atari8_rmt_stream_read(a,repeated,2048,&got)==ATARI8_RMT_OK &&
           memcmp(normal,repeated,sizeof(normal))==0);
     CHECK(atari8_rmt_stream_seek(a,0)==ATARI8_RMT_OK);
-    tuning.present=256;
+    tuning.present=ATARI8_RMT_TUNING_ALL+1u;
     CHECK(atari8_rmt_stream_set_tuning(a,&tuning)==ATARI8_RMT_BAD_FORMAT);
     tuning.present=ATARI8_RMT_TUNING_DISPATCH; tuning.dispatch[0]=0x50;
     CHECK(atari8_rmt_stream_set_tuning(a,&tuning)==ATARI8_RMT_BAD_FORMAT);

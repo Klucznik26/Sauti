@@ -2499,6 +2499,16 @@ only run completed 1,000,000 mutations. This is bounded robustness testing,
 not proof of full playback or complete format compatibility; external music
 and generated corpus files are not included in the repository.
 
+For a self-contained regression run, use `sh tests/run_atari8_rmt_tests.sh`.
+It builds with C99, ASan and UBSan and runs parser, voice, cycle, player,
+owned-stream, codec-adapter and custom-registry host tests, plus synthetic
+diagnostic and mono/stereo PCM-size checks. Build artifacts go under
+`build/rmt-regression`; the suite does not require external music or an
+emulator. This is separate from `make test-maktabasauti-rmt`, which tests
+the default registry using the full project build. The consolidated run
+also corrected stale expectations after the standard bass-C and extended
+tuning-flag changes.
+
     clang -std=c11 -O1 -g -fsanitize=fuzzer,address,undefined \
         -fno-sanitize-recover=undefined tests/fuzz_atari8_rmt.c \
         src/decoders/retro/atari8/atari8_{rmt,rmt_voice,rmt_cycle,rmt_player,core,pokey,pcm}.c \

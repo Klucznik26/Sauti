@@ -228,7 +228,7 @@ static void filter_linked_test(unsigned source, unsigned bass)
     CHECK(player.core.pokey[0].audf[source]==60 && player.core.pokey[0].audc[source]==0xaf);
     CHECK(player.core.pokey[0].audf[source+2]==61 && player.core.pokey[0].audc[source+2]==0);
     if (bass!=source+2) {
-        CHECK(atari8_rmt_approx_bass_frequency(24,12,&expected)==ATARI8_RMT_OK);
+        expected=95; /* standard-driver C-bass tuning at note 24 */
         CHECK(player.core.pokey[0].audf[bass]==expected && player.core.pokey[0].audc[bass]==0xcf);
     }
 }
@@ -242,7 +242,7 @@ static void filter_and_bass_same_voice_test(void)
     data[6+0x2b]=0xff; data[6+0x2c]=0; data[6+0x27]=0xd8;
     data[6+0x22]=data[6+0x25]=0x86;
     data[6+0x23]=data[6+0x26]=0;
-    CHECK(atari8_rmt_approx_bass_frequency(24,12,&expected)==ATARI8_RMT_OK);
+    expected=95; /* standard-driver C-bass tuning at note 24 */
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
     CHECK(player.core.pokey[0].audctl==2 && player.core.pokey[0].audf[1]==expected &&

@@ -1,0 +1,52 @@
+#!/bin/sh
+# Self-contained native RMT regression suite; no external music or emulators.
+set -eu
+cd "$(dirname "$0")/.."
+
+CC=${CC:-cc}
+PYTHON=${PYTHON:-python3}
+ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0}
+export ASAN_OPTIONS
+out=build/rmt-regression
+mkdir -p "$out"
+
+common="src/decoders/retro/atari8/atari8_rmt.c
+src/decoders/retro/atari8/atari8_rmt_voice.c
+src/decoders/retro/atari8/atari8_rmt_cycle.c
+src/decoders/retro/atari8/atari8_rmt_player.c
+src/decoders/retro/atari8/atari8_rmt_stream.c
+src/decoders/retro/atari8/atari8_core.c
+src/decoders/retro/atari8/atari8_pokey.c
+src/decoders/retro/atari8/atari8_pcm.c"
+flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
+
+# Deliberate word splitting supplies the fixed source and compiler flag lists.
+for test in atari8_rmt atari8_rmt_voice atari8_rmt_cycle atari8_rmt_player atari8_rmt_stream; do
+    "$CC" $flags -Iinclude -Isrc/maktabasauti "tests/test_$test.c" $common -o "$out/$test"
+    "$out/$test"
+done
+
+"$CC" $flags -Iinclude -Isrc/maktabasauti tests/test_maktabasauti_rmt.c \
+    src/decoders/retro/atari8/maktabasauti_rmt.c $common -o "$out/adapter"
+"$out/adapter"
+
+"$CC" $flags -Iinclude -Isrc/maktabasauti tests/test_maktabasauti_rmt_host.c \
+    src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c \
+    src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c \
+    src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
+    src/decoders/retro/atari8/maktabasauti_rmt.c $common -lm -o "$out/host"
+"$out/host"
+
+"$CC" $flags -Iinclude -Isrc/maktabasauti tests/dump_atari8_rmt_registers.c $common -o "$out/registers"
+"$out/atari8_rmt_player" "$out/stereo.rmt" --stereo
+"$out/atari8_rmt_player" "$out/mono.rmt"
+"$PYTHON" tests/test_atari8_rmt_diagnostic_tuning.py "$out/stereo.rmt" "$out/registers"
+"$CC" $flags -Iinclude -Isrc/maktabasauti tests/render_atari8_rmt_pcm.c $common -o "$out/render"
+"$out/render" "$out/mono.rmt" "$out/mono.raw" 1
+"$out/render" "$out/stereo.rmt" "$out/stereo.raw" 1
+test "$(wc -c < "$out/mono.raw")" -eq 96000
+test "$(wc -c < "$out/stereo.raw")" -eq 192000
+"$PYTHON" tests/test_atari8_rmt_pcm_transition.py
+"$PYTHON" tests/test_compare_atari8_rmt_pcm.py
+"$PYTHON" tests/test_atari8_bridge_audio_phase.py
+printf '%s\n' 'PASS: self-contained RMT regression suite'
