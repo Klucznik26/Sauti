@@ -1,0 +1,149 @@
+#include "maktabasauti/maktabasauti_codec.h"
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
+extern const maktabasauti_codec_t maktabasauti_rmt_desc;
+
+typedef struct { size_t live; } Memory;
+typedef union { long double align; size_t size; } Header;
+static void *MAKTABASAUTI_CALL mem_alloc(void *u,size_t n)
+{
+    Memory *m=u; Header *h=malloc(sizeof(*h)+n);
+    if (!h) return NULL;
+    h->size=n; m->live+=n; return h+1;
+}
+static void MAKTABASAUTI_CALL mem_free(void *u,void *p)
+{
+    Memory *m=u; Header *h=(Header *)p-1;
+    CHECK(p && m->live>=h->size); m->live-=h->size; free(h);
+}
+
+static size_t fixture(uint8_t *f,bool stereo)
+{
+    uint8_t *m=f+6;
+    size_t size=6u+(stereo ? 0x37u : 0x33u), jump=stereo ? 0x33u : 0x2fu;
+    memset(f,0,size); f[0]=f[1]=0xff; f[3]=f[5]=0x40; f[4]=stereo ? 0x36 : 0x32;
+    memcpy(m,stereo ? "RMT8" : "RMT4",4); m[4]=1; m[5]=4; m[6]=m[7]=1;
+    m[8]=0x10; m[9]=0x40; m[10]=0x12; m[11]=0x40; m[12]=0x13; m[13]=0x40; m[14]=0x2b; m[15]=0x40;
+    m[0x10]=0x14; m[0x11]=0x40; m[0x12]=0x27; m[0x13]=0x40;
+    m[0x14]=m[0x15]=12; m[0x16]=16; m[0x17]=13;
+    m[0x21]=m[0x24]=0xff; m[0x22]=m[0x25]=0x1a; m[0x23]=60; m[0x26]=100;
+    m[0x27]=0xc0; m[0x28]=3; m[0x29]=0x3e; m[0x2a]=63;
+    memset(m+0x2b,0xff,stereo ? 8u : 4u); m[0x2b]=0; if (stereo) m[0x2f]=0;
+    m[jump]=0xfe; m[jump+2]=0x2b; m[jump+3]=0x40;
+    return size;
+}
+
+static void exercise(const maktabasauti_registry_t *registry,bool stereo)
+{
+    uint8_t data[128];
+    size_t n=fixture(data,stereo), got;
+    Memory memory={0};
+    maktabasauti_allocator_t allocator={sizeof(allocator),&memory,mem_alloc,NULL,mem_free};
+    maktabasauti_io_t io;
+    maktabasauti_open_params_t params={0};
+    maktabasauti_decoder_t *decoder=NULL;
+    maktabasauti_stream_info_t info={0};
+    uint64_t actual,pos;
+    int16_t native[256]; float converted[256];
+    CHECK(maktabasauti_io_from_memory(data,n,NULL,&io)==MAKTABASAUTI_OK);
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.io=io; params.registry=registry; params.allocator=&allocator;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK && decoder);
+    info.struct_size=sizeof(info);
+    CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK &&
+          info.sample_rate==48000 && info.channels==(stereo ? 2u : 1u) &&
+          info.total_frames>128 && info.total_frames!=MAKTABASAUTI_UNKNOWN_LENGTH);
+    CHECK(maktabasauti_decoder_read(decoder,native,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
+    CHECK(maktabasauti_decoder_tell(decoder,&pos)==MAKTABASAUTI_OK && pos==128);
+    CHECK(maktabasauti_decoder_seek(decoder,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==0);
+    CHECK(maktabasauti_decoder_read(decoder,converted,128,MAKTABASAUTI_FORMAT_F32,&got)==MAKTABASAUTI_OK && got==128);
+    for (size_t i=0;i<128u*info.channels;++i) CHECK(converted[i]==native[i]*(1.0f/32768.0f));
+    CHECK(maktabasauti_decoder_seek(decoder,info.total_frames,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,native,1,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_EOF && got==0);
+    CHECK(maktabasauti_decoder_seek(decoder,info.total_frames+1,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_E_OUT_OF_RANGE);
+    CHECK(maktabasauti_decoder_reset(decoder)==MAKTABASAUTI_OK);
+    maktabasauti_decoder_close(decoder);
+    CHECK(memory.live==0);
+}
+
+static void late_error(const maktabasauti_registry_t *registry)
+{
+    uint8_t original[128], data[128]={0}, *m=data+6;
+    maktabasauti_io_t io;
+    maktabasauti_open_params_t params={0};
+    maktabasauti_decoder_t *decoder=NULL;
+    int16_t output[5000];
+    size_t got;
+    uint64_t pos;
+    fixture(original,false);
+    memcpy(m,original+6,16);
+    data[0]=data[1]=0xff; data[3]=data[5]=0x40; data[4]=0x4d;
+    m[4]=2; m[8]=0x10; m[10]=0x14; m[12]=0x16; m[14]=0x46;
+    const uint8_t pointers[]={0x18,0x40,0x2b,0x40,0x3e,0x42,0x40,0x40};
+    memcpy(m+0x10,pointers,sizeof(pointers));
+    memcpy(m+0x18,original+6+0x14,19); memcpy(m+0x2b,m+0x18,19);
+    m[0x33]=1; m[0x34]=4;
+    const uint8_t track[]={0xd8,3,0xe3,7};
+    memcpy(m+0x3e,track,4); memcpy(m+0x42,track,4);
+    m[0x46]=0; m[0x47]=m[0x48]=m[0x49]=0xff;
+    m[0x4a]=0xfe; m[0x4c]=0x46; m[0x4d]=0x40;
+    CHECK(maktabasauti_io_from_memory(data,6+0x4e,NULL,&io)==MAKTABASAUTI_OK);
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.io=io; params.registry=registry;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,output,5000,MAKTABASAUTI_FORMAT_S16,&got)==
+          MAKTABASAUTI_E_UNSUPPORTED_FEATURE && got>0 && got<5000);
+    CHECK(maktabasauti_decoder_tell(decoder,&pos)==MAKTABASAUTI_OK && pos==got);
+    CHECK(maktabasauti_decoder_read(decoder,output,1,MAKTABASAUTI_FORMAT_S16,&got)==
+          MAKTABASAUTI_E_UNSUPPORTED_FEATURE && got==0);
+    CHECK(maktabasauti_decoder_reset(decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,output,1,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1);
+    maktabasauti_decoder_close(decoder);
+}
+
+static void real_module(const maktabasauti_registry_t *registry, const char *path)
+{
+    FILE *file=fopen(path,"rb");
+    maktabasauti_io_t io;
+    maktabasauti_open_params_t params={0};
+    maktabasauti_decoder_t *decoder=NULL;
+    maktabasauti_stream_info_t info={0};
+    int16_t first[256], again[256], block[2048];
+    uint64_t actual;
+    size_t got;
+    CHECK(file && fseek(file,0,SEEK_END)==0);
+    long size=ftell(file);
+    CHECK(size>0 && size<8*1024*1024 && fseek(file,0,SEEK_SET)==0);
+    uint8_t *data=malloc((size_t)size);
+    CHECK(data && fread(data,1,(size_t)size,file)==(size_t)size && fclose(file)==0);
+    CHECK(maktabasauti_io_from_memory(data,(size_t)size,NULL,&io)==MAKTABASAUTI_OK);
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.io=io; params.registry=registry;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    info.struct_size=sizeof(info);
+    CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.channels<=2);
+    CHECK(maktabasauti_decoder_read(decoder,first,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
+    for (unsigned i=0;i<46;++i)
+        CHECK(maktabasauti_decoder_read(decoder,block,1024,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1024);
+    CHECK(maktabasauti_decoder_seek(decoder,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,again,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK &&
+          got==128 && memcmp(first,again,128u*info.channels*sizeof(int16_t))==0);
+    maktabasauti_decoder_close(decoder);
+    free(data);
+}
+
+int main(int argc, char **argv)
+{
+    maktabasauti_registry_t *registry=NULL;
+    CHECK(maktabasauti_registry_create(NULL,&registry)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_registry_add(registry,&maktabasauti_rmt_desc)==MAKTABASAUTI_OK);
+    exercise(registry,false); exercise(registry,true);
+    late_error(registry);
+    for (int i=1;i<argc;++i) real_module(registry,argv[i]);
+    maktabasauti_registry_destroy(registry);
+    puts("PASS: RMT adapter through MaktabaSauti host");
+    return 0;
+}

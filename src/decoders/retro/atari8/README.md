@@ -2198,9 +2198,21 @@ using the host allocator and propagating playback errors rather than turning
 them into EOF. It opens RMT4/RMT8 v1 at 48 kHz PAL, defaults to one detected
 sequencer cycle, and leaves length unknown when the bounded analysis cannot
 establish a cycle. Standalone tests exercise mono/stereo, ownership, seek,
-EOF and a late unsupported instrument. This descriptor is not yet in the
-default registry: fidelity, options, real-host integration and RMT feature
-coverage remain incomplete.
+EOF and a late unsupported instrument. A separate test now registers this
+descriptor in a custom registry and exercises the real MaktabaSauti host,
+including mono/stereo S16-to-float conversion, position, EOF, sticky errors,
+reset and a counted custom allocator. The default registry still does not
+include it; fidelity, configuration options and RMT coverage remain incomplete.
+The same host test opened three external RMT files, read approximately one
+second each, and compared the first 128 PCM frames after seeking back to
+zero. This is an integration check, not a comparison with reference audio.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 -Iinclude -Isrc/maktabasauti \
+        src/maktabasauti/mks_{alloc,pcm,reader,io,core,nolegacy,registry,decoder}.c \
+        src/decoders/retro/atari8/atari8_{rmt,rmt_voice,rmt_player,rmt_stream,rmt_cycle,pokey,core,pcm}.c \
+        src/decoders/retro/atari8/maktabasauti_rmt.c \
+        tests/test_maktabasauti_rmt_host.c -lm -o build/test_maktabasauti_rmt_host
+    build/test_maktabasauti_rmt_host [optional-external-files...]
 
     cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
         src/decoders/retro/atari8/atari8_rmt.c \
