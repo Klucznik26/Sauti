@@ -18,7 +18,7 @@ typedef struct {
 
 typedef struct {
     uint8_t audf, audc, audf_low;
-    bool linked;
+    bool linked, filter;
 } Atari8RmtVoiceOutput;
 
 Atari8RmtResult atari8_rmt_voice_init(Atari8RmtVoice *voice,

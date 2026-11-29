@@ -2126,6 +2126,18 @@ sanitizer regression on current revision still pending. Do not
 claim cycle-exact POKEY or sample-exact audio. No MaktabaSauti
 integration or merge of the Atari8 family at this checkpoint.
 
+### Experimental RMT envelope filter — 2026-11-29
+
+An envelope filter flag now uses POKEY high-pass mode on voices 1 and 2,
+reserving respectively voice 3 or 4 at the source AUDF plus one, with muted
+AUDC. The flag on voices 3 and 4 has no effect. The ordinary voice resumes
+when the filter is released. Stereo chips are handled independently.
+Four local synthetic PAL fixtures, one per source voice, matched an external
+ASAP reference for all nine registers across 20 video frames each, including
+alternating enabled and disabled steps. Linked-timer interactions remain
+explicitly unsupported, and POKEY filter timing remains approximate; this
+is not an audio-fidelity claim.
+
 ### Experimental RMT linked bass — 2026-11-29
 
 The internal RMT player can now approximate distortion 6 using a 16-bit

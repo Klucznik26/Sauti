@@ -98,6 +98,16 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                 audctl|=(uint8_t)(high==1u ? 0x50u : 0x28u);
             }
         }
+        for (unsigned ch=0;ch<2;++ch) {
+            unsigned index=chip*4u+ch;
+            if (produced[index] && output[index].filter) {
+                /* Interaction with a linked timer needs separate validation. */
+                if (audctl&0x78u) return ATARI8_RMT_UNSUPPORTED;
+                audf[ch+2u]=(uint8_t)(audf[ch]+1u);
+                audc[ch+2u]=0;
+                audctl|=(uint8_t)(ch==0 ? 0x04u : 0x02u);
+            }
+        }
         for (unsigned ch=0;ch<4;++ch)
             if (!atari8_core_write(&next.core,(uint16_t)(base+ch*2u),audf[ch]) ||
                 !atari8_core_write(&next.core,(uint16_t)(base+ch*2u+1u),audc[ch]))

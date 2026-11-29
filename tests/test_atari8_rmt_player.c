@@ -112,6 +112,52 @@ static void linked_bass_test(bool stereo)
               player.core.pokey[chip].audc[1]==0xaf);
 }
 
+static void filter_test(bool stereo, unsigned channel)
+{
+    uint8_t data[128];
+    size_t n=fixture(data,stereo);
+    Atari8RmtPlayer player;
+    int16_t frame[2];
+    memset(data+6+0x2b,0xff,stereo ? 8u : 4u);
+    data[6+0x2b+channel]=0;
+    if (stereo) data[6+0x2f+channel]=0;
+    data[6+0x27]=0xd8;
+    data[6+0x22]=0x8a; data[6+0x23]=0;
+    data[6+0x25]=0x0a; data[6+0x26]=0;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    for (unsigned chip=0;chip<(stereo ? 2u : 1u);++chip) {
+        CHECK(player.core.pokey[chip].audf[channel]==60 && player.core.pokey[chip].audc[channel]==0xaf);
+        if (channel<2u)
+            CHECK(player.core.pokey[chip].audctl==(channel==0u ? 4u : 2u) &&
+                  player.core.pokey[chip].audf[channel+2u]==61 &&
+                  player.core.pokey[chip].audc[channel+2u]==0);
+        else CHECK(player.core.pokey[chip].audctl==0);
+    }
+    for (unsigned i=1;i<=1000;++i) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    for (unsigned chip=0;chip<(stereo ? 2u : 1u);++chip)
+        CHECK(player.core.pokey[chip].audctl==0);
+}
+
+static void filter_collision_test(void)
+{
+    uint8_t data[128];
+    size_t n=fixture(data,false);
+    Atari8RmtPlayer player;
+    int16_t frame[2];
+    data[6+0x2d]=0;
+    data[6+0x27]=0xd8;
+    data[6+0x22]=0x8a; data[6+0x23]=0;
+    data[6+0x25]=0x0a; data[6+0x26]=0;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK &&
+          player.core.pokey[0].audctl==4 && player.core.pokey[0].audf[2]==61 &&
+          player.core.pokey[0].audc[2]==0);
+    for (unsigned i=1;i<=1000;++i) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    CHECK(player.core.pokey[0].audctl==0 && player.core.pokey[0].audf[2]==60 &&
+          player.core.pokey[0].audc[2]==0xaf);
+}
+
 static void note_test(void)
 {
     uint8_t data[128];
@@ -238,6 +284,8 @@ int main(int argc, char **argv)
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_UNSUPPORTED);
     playback(false); playback(true);
     linked_bass_test(false); linked_bass_test(true);
+    for (unsigned ch=0;ch<4;++ch) { filter_test(false,ch); filter_test(true,ch); }
+    filter_collision_test();
     volume_test();
     note_test();
     slide_test();

@@ -129,7 +129,8 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     next=*voice;
     r=atari8_rmt_envelope_next(&next.envelope,&step);
     if (r!=ATARI8_RMT_OK) return r;
-    if (step.filter || step.portamento) return ATARI8_RMT_UNSUPPORTED;
+    if (step.portamento) return ATARI8_RMT_UNSUPPORTED;
+    result.filter=step.filter && voice->channel<2u;
     if (!next.table_ticks) {
         const Atari8RmtInstrument *instrument=&next.envelope.instrument;
         uint8_t value;
