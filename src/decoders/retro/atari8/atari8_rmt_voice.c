@@ -231,6 +231,7 @@ Atari8RmtResult atari8_rmt_voice_init_note(Atari8RmtVoice *voice,
         return ATARI8_RMT_BAD_FORMAT;
     next.table_offset=12u;
     next.note=note;
+    next.track_note=note;
     next.resolved_note=note;
     next.effect_delay=instrument->delay;
     next.effects_enabled=instrument->delay!=0u;
@@ -367,7 +368,12 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                     next.porta_counter=next.porta_speed;
                     next.porta_depth=(uint8_t)(step.parameter&15u);
                 }
-                r=tune16(&next,note,step.distortion/2u,&period16);
+                /* In frequency-table mode command 7 changes the note used
+                 * by subsequent unlinked steps, while joined bass keeps
+                 * the tracker note for its 16-bit divider. */
+                r=tune16(&next,step.command==7u &&
+                         (next.envelope.instrument.table_control&0x80u) ? next.track_note : note,
+                         step.distortion/2u,&period16);
                 if (r==ATARI8_RMT_OK) {
                     /* The linked-bass path bypasses frequency modulation;
                      * retain its state for a subsequent unlinked step. */
