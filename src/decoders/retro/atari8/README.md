@@ -1512,3 +1512,8 @@ mode or cache a separately validated decision. No default change.
 This validates execution, not music fidelity. Added synthetic late
 failure, mode stability, missing TIME, duration ceiling and JAM tests.
 Local build and real corpus validation pending.
+
+Local 9212ffe strict synthetic SAP regression PASS. Added standalone
+selector and targeted report-driven real-file check (all compatibility
+rows plus four standard controls by default). No decoder changes.
+Real-file results pending.
