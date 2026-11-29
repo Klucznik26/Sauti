@@ -17,15 +17,19 @@ static bool number(const char *s, unsigned long max, unsigned long *out)
 
 int main(int argc, char **argv)
 {
-    unsigned long command,param;
+    unsigned long command,param,second_command,second_param;
     uint8_t data[19]={0};
     Atari8RmtInstrument instrument={0};
     Atari8RmtVoice voice;
-    if (argc!=3 || !number(argv[1],7,&command) || !number(argv[2],255,&param))
+    if ((argc!=3 && argc!=5) || !number(argv[1],7,&command) || !number(argv[2],255,&param))
         return 2;
+    second_command=command; second_param=param;
+    if (argc==5 && (!number(argv[3],7,&second_command) ||
+                    !number(argv[4],255,&second_param))) return 2;
     data[13]=data[16]=0xff;
-    data[14]=data[17]=(uint8_t)((command<<4)|0x0a);
-    data[15]=data[18]=(uint8_t)param;
+    data[14]=(uint8_t)((command<<4)|0x0a);
+    data[17]=(uint8_t)((second_command<<4)|0x0a);
+    data[15]=(uint8_t)param; data[18]=(uint8_t)second_param;
     instrument.data=data; instrument.size=sizeof(data);
     instrument.table_end=12; instrument.envelope_end=16; instrument.envelope_loop=13;
     if (atari8_rmt_voice_init_note(&voice,&instrument,24)!=ATARI8_RMT_OK) return 1;

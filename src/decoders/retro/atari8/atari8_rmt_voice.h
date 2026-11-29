@@ -9,7 +9,7 @@
  * equal-tempered pure-tone commands; other effects remain unsupported. */
 typedef struct {
     Atari8RmtEnvelopeCursor envelope;
-    uint8_t frequency, note;
+    uint8_t frequency, note, frequency_shift;
 } Atari8RmtVoice;
 
 typedef struct {

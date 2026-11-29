@@ -1395,12 +1395,15 @@ remain unimplemented. The player is experimental and not registered publicly.
     python3 tests/probe_atari8_rmt_notes.py /tmp/sauti-rmt-direct-player.rmt \
         /path/to/asapscan --sauti build/dump_atari8_rmt_notes
 
-Commands 2 (add frequency), 3 (add to base note) and 7 (set base note or
-volume-only DAC) are implemented for the approximate pure-tone model.
+Commands 2 (add frequency), 3 (add to base note), 4 (accumulate frequency
+shift), and 7 (set base note or volume-only DAC) are implemented for the
+approximate pure-tone model. Shift affects subsequent note and DAC commands;
+the direct-frequency command is unaffected.
 Arithmetic follows 8-bit wrap; invalid note values silence the output. A
-synthetic external-player comparison covers commands 0, 1, 2, 3 and 7,
-parameters 00, 01, FF and 80, over four ticks each: 80/80 AUDF/AUDC pairs
-match ASAP for the chosen notes. This is not comprehensive effect or audio
+synthetic external-player comparison covers commands 0, 1, 2, 3, 4 and 7,
+parameters 00, 01, FF and 80, over four ticks each, and four mixed-command
+sequences: 112/112 AUDF/AUDC pairs match ASAP for the chosen notes. This is
+not comprehensive effect or audio
 fidelity validation, and the known tuning discrepancies still apply.
 
     cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \

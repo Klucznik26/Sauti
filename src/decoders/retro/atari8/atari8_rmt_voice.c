@@ -69,12 +69,14 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         result.audf=next.frequency;
         result.audc=(uint8_t)((step.distortion<<4)|effective_volume);
     } else if (step.command==0u || step.command==2u || step.command==3u ||
-               step.command==7u) {
+               step.command==4u || step.command==7u) {
         uint8_t note=next.note;
         bool dac=step.command==7u && step.parameter==0x80u;
         if (step.command==7u && !dac) next.note=note=step.parameter;
         if (step.command==3u) next.note=note=(uint8_t)(note+step.parameter);
         if (step.command==0u) note=(uint8_t)(note+step.parameter);
+        if (step.command==4u)
+            next.frequency_shift=(uint8_t)(next.frequency_shift+step.parameter);
         if (!dac && step.distortion!=10u) return ATARI8_RMT_UNSUPPORTED;
         if (note>60u) {
             result.audf=0;
@@ -82,6 +84,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         } else {
             r=atari8_rmt_equal_pure_frequency(note,&next.frequency);
             if (r!=ATARI8_RMT_OK) return r;
+            next.frequency=(uint8_t)(next.frequency+next.frequency_shift);
             if (step.command==2u)
                 next.frequency=(uint8_t)(next.frequency+step.parameter);
             result.audf=next.frequency;
