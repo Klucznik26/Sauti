@@ -1816,3 +1816,29 @@ remains complete within documented limits; full final strict and
 sanitizer regression on current revision still pending. Do not
 claim cycle-exact POKEY or sample-exact audio. No MaktabaSauti
 integration or merge of the Atari8 family at this checkpoint.
+
+### SAP functional completion — 2026-11-29
+
+Final local validation at 99b522f: seven strict C99 builds with
+ASan/UBSan and leak detection passed (core, CPU, machine, PCM,
+POKEY, SAP-B/C/D/S, SAP-R). ThreadSanitizer: 200 independent
+playback/seek/repeat sessions across ten threads passed. Shared
+streams and shared mode caches still require caller synchronization.
+Targeted final review of all production source/header changes since
+be80f83 (18 commits, 13 changed paths overall) confirms that timing
+experiments remain opt-in; atari8_sapb_open_mode passes zero flags.
+New files in that comparison are diagnostics only; no new vendored
+source, ROM, audio or executable binaries. Pending slow IRQ/STIMER
+interactions with mode changes remain research limitations, not a
+validated hardware pipeline. No new default-path blocker identified
+in this incremental review. This is not an exhaustive security audit.
+
+Status: SAP B/C/D/S/R internal functional implementation complete
+within its documented profile, frozen at legacy default timing.
+Historical corpus evidence: 8,349 executable SAP subsongs, including
+12 requiring explicit compatibility scheduling; 8,339 positive TIME
+runs plus 10 unknown/zero TIME bounded runs. SAP-R independently
+tested. Not a fresh full-corpus run at this revision. No cycle-exact
+or bit-exact hardware fidelity claim. No integration in MaktabaSauti
+or merge to main yet: retain feature/atari8 until Atari8 family work
+is ready. Next planned format: RMT, in a separate work session.
