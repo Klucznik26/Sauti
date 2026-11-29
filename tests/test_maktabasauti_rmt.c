@@ -238,6 +238,43 @@ static void tuning_options_test(void)
     CHECK(h.allocs==h.frees);
 }
 
+static void text_encoding_test(void)
+{
+    uint8_t data[128];
+    const uint8_t names[]={0xff,'A',0,0x80,0xe9,0};
+    Host h={0};
+    maktabasauti_host_t host={0};
+    maktabasauti_stream_info_t info;
+    maktabasauti_option_t option={"rmt.text_encoding","latin1"};
+    void *state=NULL;
+    char text[16];
+    size_t needed=0;
+    h.data=data; h.size=fixture(data,false);
+    data[h.size]=0x33; data[h.size+1]=0x40; data[h.size+2]=0x38; data[h.size+3]=0x40;
+    memcpy(data+h.size+4,names,sizeof(names)); h.size+=4+sizeof(names);
+    host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host;
+    host.map=map_host; host.option=option_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,sizeof(text),&needed)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    h.options=&option; h.count=1;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    memset(text,'X',sizeof(text));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,3,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL && needed==4 && text[0]=='X');
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,sizeof(text),&needed)==MAKTABASAUTI_OK &&
+          needed==4 && !memcmp(text,"\xc3\xbf" "A",4));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"instrument.0",text,sizeof(text),&needed)==MAKTABASAUTI_OK &&
+          needed==5 && !memcmp(text,"\xc2\x80\xc3\xa9",5));
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    option.value="utf8";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,sizeof(text),&needed)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    option.value="unknown";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    CHECK(h.allocs==h.frees);
+}
+
 static void dispatch_options_test(void)
 {
     uint8_t data[128];
@@ -277,7 +314,7 @@ static void dispatch_options_test(void)
 
 int main(void)
 {
-    exercise(false); exercise(true); late_error(); options_test(); tuning_options_test(); dispatch_options_test();
+    exercise(false); exercise(true); late_error(); options_test(); tuning_options_test(); dispatch_options_test(); text_encoding_test();
     puts("PASS: experimental native MaktabaSauti RMT adapter");
     return 0;
 }

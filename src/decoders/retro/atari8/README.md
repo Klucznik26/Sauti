@@ -2489,6 +2489,12 @@ interface accepts ASCII/valid UTF-8 and reports unsupported for other byte
 sequences rather than guessing a code page. Missing names are out of range;
 a truncated instrument name is corrupt data. Parser tests cover sparse
 instrument tables and names missing at the end of the optional segment.
+Callers may explicitly set `rmt.text_encoding=latin1` to convert ISO-8859-1
+title and instrument-name bytes to UTF-8, or `utf8` to select the default
+validation behavior. This is a caller-selected interpretation, not automatic
+encoding detection or an assertion that all RMT metadata uses Latin-1.
+Buffer lengths include UTF-8 expansion and the terminating NUL; unknown
+encoding options are rejected.
 The same host test opened three external RMT files, read approximately one
 second each, and compared the first 128 PCM frames after seeking back to
 zero. This is an integration check, not a comparison with reference audio.

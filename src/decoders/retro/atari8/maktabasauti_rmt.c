@@ -9,13 +9,14 @@ typedef struct {
     const maktabasauti_host_t *host;
     Atari8RmtStream *stream;
     unsigned channels;
+    bool text_latin1;
     maktabasauti_result_t terminal;
     const char *error;
 } RmtCodec;
 
 typedef struct {
     uint32_t rate, loops, start_line;
-    bool ntsc, infinite, explicit_loops;
+    bool ntsc, infinite, explicit_loops, text_latin1;
     Atari8RmtTuning tuning;
 } RmtOptions;
 
@@ -108,6 +109,9 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     if (s) out->ntsc=word_equal(s,"ntsc");
     s=host->option(host->user,"rmt.start_line");
     if (s && !number(s,255,&out->start_line)) return false;
+    s=host->option(host->user,"rmt.text_encoding");
+    if (s && !word_equal(s,"utf8") && !word_equal(s,"latin1")) return false;
+    if (s) out->text_latin1=word_equal(s,"latin1");
     s=host->option(host->user,"loop");
     if (s) {
         if (!word_equal(s,"on") && !word_equal(s,"off")) return false;
@@ -237,7 +241,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     if (!options(host,&config)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     codec=host->alloc(host->user,sizeof(*codec));
     if (!codec) return MAKTABASAUTI_E_NO_MEMORY;
-    memset(codec,0,sizeof(*codec)); codec->host=host;
+    memset(codec,0,sizeof(*codec)); codec->host=host; codec->text_latin1=config.text_latin1;
     allocator=(Atari8RmtAllocator){(void *)host,host_alloc,host_free};
     result=atari8_rmt_stream_open_alloc(&codec->stream,data,size,config.start_line,config.rate,config.ntsc,&allocator);
     if (result!=ATARI8_RMT_OK) { host->free(host->user,codec); return map_result(result); }
@@ -343,13 +347,23 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
         if (r!=ATARI8_RMT_OK) return map_result(r);
     } else return MAKTABASAUTI_E_OUT_OF_RANGE;
     if (!text.data) return MAKTABASAUTI_E_OUT_OF_RANGE;
-    /* v1 does not identify the encoding. Do not return invalid UTF-8 to the
-     * public API or guess a legacy code page. */
-    if (!utf8_valid(text.data,text.size)) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
-    if (needed) *needed=text.size+1u;
-    if (!buffer || capacity<text.size+1u) return MAKTABASAUTI_E_BUFFER_TOO_SMALL;
-    memcpy(buffer,text.data,text.size);
-    buffer[text.size]='\0';
+    /* RMT does not declare an encoding: UTF-8 validation is the default;
+     * Latin-1 is an explicit caller choice, never automatic detection. */
+    size_t bytes=text.size;
+    if (codec->text_latin1) {
+        for (size_t i=0;i<text.size;++i) if (text.data[i]>=0x80u) ++bytes;
+    } else if (!utf8_valid(text.data,text.size)) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+    if (needed) *needed=bytes+1u;
+    if (!buffer || capacity<bytes+1u) return MAKTABASAUTI_E_BUFFER_TOO_SMALL;
+    if (codec->text_latin1) {
+        size_t j=0;
+        for (size_t i=0;i<text.size;++i) {
+            uint8_t c=text.data[i];
+            if (c<0x80u) buffer[j++]=(char)c;
+            else { buffer[j++]=(char)(0xc0u|(c>>6)); buffer[j++]=(char)(0x80u|(c&0x3fu)); }
+        }
+    } else memcpy(buffer,text.data,text.size);
+    buffer[bytes]='\0';
     return MAKTABASAUTI_OK;
 }
 static void MAKTABASAUTI_CALL rmt_close(void *state)

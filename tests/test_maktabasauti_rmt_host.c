@@ -213,6 +213,15 @@ static void tags_test(const maktabasauti_registry_t *registry)
     CHECK(maktabasauti_decoder_get_tag(decoder,"title",text,sizeof(text),&needed)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE);
     CHECK(maktabasauti_decoder_get_tag(decoder,"instrument.0",text,sizeof(text),&needed)==MAKTABASAUTI_E_CORRUPT_DATA);
     maktabasauti_decoder_close(decoder);
+    decoder=NULL;
+    data[size-1]=0;
+    maktabasauti_option_t option={"rmt.text_encoding","latin1"};
+    params.options=&option; params.option_count=1;
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_get_tag(decoder,"title",text,sizeof(text),&needed)==MAKTABASAUTI_OK &&
+          needed==7 && !memcmp(text,"\xc3\xbf\xc2\x85" "ng",7));
+    maktabasauti_decoder_close(decoder);
 }
 
 static void tuning_test(const maktabasauti_registry_t *registry)
