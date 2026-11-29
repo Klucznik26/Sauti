@@ -1224,6 +1224,20 @@ and music external. No additional local test requested at this checkpoint.
 
 ### RMT v1 intake (2026-11-29)
 
+#### Command 7 driver variation (diagnostic)
+
+`tests/probe_atari8_rmt_command7.py` compares locally supplied SAP drivers
+using a transient stereo fixture and one sampled video frame per parameter.
+With note 24 and distortion A, the standard local driver produced AUDF1/AUDC1
+`00/00`, `3C/FF`, `00/00`, `00/00`, `00/00` for parameters
+`7F`, `80`, `81`, `FE`, `FF`, respectively. The modified `-132` driver
+produced `00/00`, `3B/AF`, `3A/AF`, `3B/AF`, `3B/FF` for the same inputs.
+These observations do not establish the modified driver's general command
+semantics or intermediate register timing. In particular, interpreting every
+high-bit parameter as DAC would be incorrect; the player remains unchanged
+until the variation is characterized more thoroughly. No reference driver or
+music is included in the repository.
+
 RMT work now starts with a dependency-free, non-playing v1 module reader.
 It accepts the documented `RMT4` and `RMT8` binary-load layout, validates
 the first load segment and its absolute table addresses, and exposes module
