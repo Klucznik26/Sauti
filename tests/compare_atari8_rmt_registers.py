@@ -13,6 +13,7 @@ def main():
     p.add_argument("sauti_dump", type=Path)
     p.add_argument("ticks", type=int)
     p.add_argument("--examples", type=int, default=0)
+    p.add_argument("--strict", action="store_true", help="fail if any register differs")
     args = p.parse_args()
     if not 1 <= args.ticks <= 15000:
         p.error("ticks must be 1..15000")
@@ -50,7 +51,7 @@ def main():
             print(f"  tick, Sauti, ASAP: {examples[i]}")
     if ours.stderr:
         print("Sauti diagnostic:", ours.stderr.strip())
-    if not lines or len(lines) != args.ticks or ours.returncode:
+    if not lines or len(lines) != args.ticks or ours.returncode or (args.strict and any(mismatches)):
         raise SystemExit(1)
 
 

@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Exercise register-comparison exit behavior without external players."""
+import contextlib
+import io
+import sys
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import compare_atari8_rmt_registers as compare
+
+
+class TestComparison(unittest.TestCase):
+    def run_compare(self, actual, reference, strict=False, ticks=1):
+        process=SimpleNamespace(stdout=io.StringIO(reference), stderr=io.StringIO(), wait=lambda: 0)
+        result=SimpleNamespace(stdout=actual, stderr="", returncode=0)
+        argv=["compare", "song.rmt", "asapscan", "dump", str(ticks)]
+        if strict:
+            argv.append("--strict")
+        with patch.object(sys, "argv", argv), patch.object(compare.subprocess, "run", return_value=result), \
+             patch.object(compare.subprocess, "Popen", return_value=process), contextlib.redirect_stdout(io.StringIO()):
+            compare.main()
+
+    def test_exact_strict(self):
+        self.run_compare("0 00 01 02 03 04 05 06 07 08\n",
+                         "0.000: 00 01 02 03 04 05 06 07 08\n", strict=True)
+
+    def test_mismatch_is_diagnostic_unless_strict(self):
+        actual="0 00 01 02 03 04 05 06 07 08\n"
+        reference="0.000: 00 01 02 03 04 05 06 07 FF\n"
+        self.run_compare(actual, reference)
+        with self.assertRaises(SystemExit) as failure:
+            self.run_compare(actual, reference, strict=True)
+        self.assertEqual(failure.exception.code, 1)
+
+    def test_short_trace_always_fails(self):
+        with self.assertRaises(SystemExit) as failure:
+            self.run_compare("0 00 00 00 00 00 00 00 00 00\n",
+                             "0.000: 00 00 00 00 00 00 00 00 00\n", ticks=2)
+        self.assertEqual(failure.exception.code, 1)
+
+
+if __name__=="__main__":
+    unittest.main()

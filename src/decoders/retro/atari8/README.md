@@ -2534,6 +2534,15 @@ not infer the memory layout for custom tunings. Independent runs of 500
 and 1,000 mixed-effect cases each matched 16 frame snapshots per case;
 these are not an exhaustive compatibility or PCM test.
 
+On one subsequent local run, `Chicken Valley` (mono), `Why Do You Dance
+With Me` and `Aurora` (stereo) each matched all register bytes for 12,000
+sampled video-frame boundaries against the local ASAP RMT player. Use
+`tests/compare_atari8_rmt_registers.py MODULE ASAPSCAN DUMPER 12000 --strict`
+to make any register mismatch fail the command; without `--strict` the
+tool retains its diagnostic-only reporting behavior. These external songs
+are not included, and frame-boundary agreement does not prove identical
+intermediate writes, audio phase or PCM.
+
 The same optional reference suite now also tests 192 generated stereo
 fixtures across speeds 1x–4x: independent left/right volumes, volume-only
 events, slides and, in half the fixtures, note retriggers on both sides.
