@@ -7,6 +7,27 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* A reported scheduler cycle must reproduce subsequent rows, not just
+ * revisit a similar sequence position. Compare field-wise, avoiding C
+ * struct padding and ignoring event fields that are not present. */
+static int same_row(const Atari8RmtSongRow *a, const Atari8RmtSongRow *b)
+{
+    if (a->sequence_line!=b->sequence_line || a->pattern_row!=b->pattern_row ||
+        a->channels!=b->channels || a->speed!=b->speed) return 0;
+    for (unsigned i=0;i<a->channels;++i) {
+        const Atari8RmtRow *x=&a->channel[i], *y=&b->channel[i];
+        if (x->has_event!=y->has_event || x->has_speed!=y->has_speed ||
+            x->ended!=y->ended || x->has_pending_note!=y->has_pending_note ||
+            (x->has_pending_note && x->pending_note!=y->pending_note) ||
+            (x->has_speed && x->speed!=y->speed)) return 0;
+        if (x->has_event && (x->stale_event!=y->stale_event ||
+            x->event.type!=y->event.type || x->event.note!=y->event.note ||
+            x->event.instrument!=y->event.instrument || x->event.volume!=y->event.volume ||
+            x->event.value!=y->event.value || x->event.size!=y->event.size)) return 0;
+    }
+    return 1;
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     Atari8RmtInfo info;
@@ -65,7 +86,23 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             if (atari8_rmt_song_next_row(&song,&row)!=ATARI8_RMT_OK) break;
     }
     Atari8RmtCycle cycle;
-    (void)atari8_rmt_analyze_cycle(&info,0,128,&cycle);
+    if (atari8_rmt_analyze_cycle(&info,0,128,&cycle)==ATARI8_RMT_OK &&
+        size && !(data[size-1u]&15u)) {
+        Atari8RmtSong a,b;
+        Atari8RmtSongRow x,y;
+        if (atari8_rmt_song_init(&a,&info,0)!=ATARI8_RMT_OK) abort();
+        for (uint64_t n=0;n<cycle.intro_rows;++n)
+            if (atari8_rmt_song_next_row(&a,&x)!=ATARI8_RMT_OK) abort();
+        b=a;
+        for (uint64_t n=0;n<cycle.loop_rows;++n)
+            if (atari8_rmt_song_next_row(&b,&y)!=ATARI8_RMT_OK) abort();
+        for (unsigned n=0;n<256u;++n) {
+            Atari8RmtResult ra=atari8_rmt_song_next_row(&a,&x);
+            Atari8RmtResult rb=atari8_rmt_song_next_row(&b,&y);
+            if (ra!=rb || (ra==ATARI8_RMT_OK && !same_row(&x,&y))) abort();
+            if (ra!=ATARI8_RMT_OK) break;
+        }
+    }
     Atari8RmtPlayer player;
     if (atari8_rmt_player_open(&player,data,size,0,48000,false)==ATARI8_RMT_OK) {
         int16_t frame[2];

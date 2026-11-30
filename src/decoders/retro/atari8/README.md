@@ -2765,6 +2765,11 @@ not proof of full playback or complete format compatibility; external music
 and generated corpus files are not included in the repository.
 The extended stream/seek target also completed 1,000,000 runs under
 ASan/UBSan with a locally generated seed corpus, without findings.
+It also checks, for a subset of successfully analyzed bounded cycles, that
+the following 256 scheduler rows agree after one reported loop, including
+tempo and channel events. A separate 1,000,000-run ASan/UBSan campaign of
+this property found no divergence. It tests scheduler cycles, not whether
+instrument envelopes or PCM repeat at the same point.
 
 For a self-contained regression run, use `sh tests/run_atari8_rmt_tests.sh`.
 It builds with C99, ASan and UBSan and runs parser, voice, cycle, player,
