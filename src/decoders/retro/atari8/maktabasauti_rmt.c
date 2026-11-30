@@ -247,11 +247,16 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     if (mapped!=MAKTABASAUTI_OK) return mapped;
     if (!rmt_probe(NULL,data,size,NULL)) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     if (!options(host,&config)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    if (!config.explicit_clock || config.explicit_subsong) {
+    if (!config.explicit_clock || config.explicit_subsong || config.explicit_start_line) {
         Atari8RmtInfo module;
         result=atari8_rmt_parse(data,size,&module);
         if (result!=ATARI8_RMT_OK) return map_result(result);
         if (!config.explicit_clock) config.ntsc=module.metadata_ntsc;
+        if (config.explicit_start_line) {
+            size_t offset=(size_t)config.start_line*module.channels;
+            if (offset>module.sequence_size || module.sequence_size-offset<4u)
+                return MAKTABASAUTI_E_OUT_OF_RANGE;
+        }
         if (config.explicit_subsong) {
             Atari8RmtSubsongs songs;
             result=atari8_rmt_subsongs(&module,&songs);

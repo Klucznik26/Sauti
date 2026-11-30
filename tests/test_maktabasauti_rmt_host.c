@@ -210,6 +210,10 @@ static void subsong_test(const maktabasauti_registry_t *registry)
     CHECK(maktabasauti_io_from_memory(data,6u+0x3bu,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_E_OUT_OF_RANGE && !decoder);
     io.close(io.user);
+    option.key="rmt.start_line"; option.value="255";
+    CHECK(maktabasauti_io_from_memory(data,6u+0x3bu,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_E_OUT_OF_RANGE && !decoder);
+    io.close(io.user);
 }
 
 static void tags_test(const maktabasauti_registry_t *registry)
