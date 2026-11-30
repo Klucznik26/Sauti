@@ -43,6 +43,7 @@ done
 "$PYTHON" tests/test_atari8_rmt_empty_resume.py "$out/mono.rmt" "$out/atari8_rmt_cycle" "$out/registers"
 "$PYTHON" tests/test_atari8_rmt_tables.py "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_effect_matrix.py "$out/mono.rmt"
+"$PYTHON" tests/test_atari8_rmt_two_tone_fixture.py
 "$PYTHON" tests/test_atari8_rmt_early_end.py "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_patterns.py
 "$PYTHON" tests/test_atari8_rmt_diagnostic_tuning.py "$out/stereo.rmt" "$out/registers"

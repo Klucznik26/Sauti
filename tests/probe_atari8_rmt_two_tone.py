@@ -35,6 +35,19 @@ def reference_states(executable,path,frames,speed):
     return [(writes[0xd20f][(i+1)*speed],writes[0xd21f][(i+1)*speed]) for i in range(frames)]
 
 
+def random_fixture(rng,switch):
+    m=bytearray(retrigger_fixture(1,switch=True) if switch else fixture(1,0,1,0,1,False))
+    for offset in (0x26,0x29,0x39,0x3c):
+        mode=rng.randrange(5)
+        m[6+offset]=0x7a if mode else 0x0a
+        m[6+offset+1]=rng.choice((0xfc,0xfd,0xfe,0xff,0x00,0x80)) if mode else 0
+    sequence=int.from_bytes(m[20:22],'little')-0x4000
+    m[6+sequence:6+sequence+8]=bytes(rng.choice((0,1,0xff)) for _ in range(8))
+    if all(track==0xff for track in m[6+sequence:6+sequence+8]):
+        m[6+sequence]=0
+    return m
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('fixture',type=Path)
@@ -52,6 +65,8 @@ def main():
         parser.error('random must be 0..10000')
     if args.random_only and not args.random:
         parser.error('--random-only requires --random')
+    if args.switch and not args.random:
+        parser.error('--switch requires --random')
     if args.frames is not None and not 1<=args.frames<=1000:
         parser.error('frames must be 1..1000')
     base=args.fixture.read_bytes(); sap=args.reference_sap.read_bytes()
@@ -74,7 +89,7 @@ def main():
                 m[6+0x2b:6+0x33]=bytes([255]*8); m[6+0x2b+ch]=0
                 cases.append((f'channel={ch} volume={volume} second={second:02x}',m))
     for left,right in ((0xfe,0xfd),(0xfd,0xfe)):
-        m=bytearray(retrigger_fixture(1,switch=True) if args.switch else fixture(1,0,1,0,1,False))
+        m=bytearray(fixture(1,0,1,0,1,False))
         for offset in (0x26,0x29): m[6+offset]=0x7a; m[6+offset+1]=left
         for offset in (0x39,0x3c): m[6+offset]=0x7a; m[6+offset+1]=right
         cases.append((f'priority={left:02x}/{right:02x}',m))
@@ -82,14 +97,7 @@ def main():
         cases.clear()
     rng=random.Random(args.seed)
     for number in range(args.random):
-        m=bytearray(fixture(1,0,1,0,1,False))
-        for offset in (0x26,0x29,0x39,0x3c):
-            mode=rng.randrange(5)
-            m[6+offset]=0x7a if mode else 0x0a
-            m[6+offset+1]=rng.choice((0xfc,0xfd,0xfe,0xff,0x00,0x80)) if mode else 0
-        sequence=int.from_bytes(m[20:22],'little')-0x4000
-        m[6+sequence:6+sequence+8]=bytes(rng.choice((0,1,0xff)) for _ in range(8))
-        cases.append((f'seed={args.seed} random={number}',m))
+        cases.append((f'seed={args.seed} random={number}',random_fixture(rng,args.switch)))
     frames=args.frames if args.frames is not None else (32 if args.switch else 6)
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-two-tone-') as tmp:
         path=Path(tmp)/'fixture.rmt'; ref=Path(tmp)/'reference.sap'

@@ -1485,6 +1485,10 @@ or PCM equivalence.
 Use `tests/probe_atari8_rmt_two_tone.py` with the local driver and ASAP;
 the optional regression runs fixed and seeded instrument-switch cases at
 all four speeds when `RMT_MODERN_REFERENCE_SAP` is set.
+The switch generator was corrected after an earlier run accidentally used
+stationary tracks. The 100-fixture, 300-frame and four-speed results above
+were rerun after the fix; a self-contained fixture test now checks the
+encoded volume and instrument changes.
 Tracker command reference: https://github.com/raster-atari-org/RASTER-Music-Tracker/blob/1.36/doc/rmt_en.md
 
 The 1,000-case randomized stereo run with switched instruments, note tables
