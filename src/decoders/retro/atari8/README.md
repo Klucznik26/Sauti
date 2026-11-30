@@ -2683,6 +2683,11 @@ differences disappeared. This is one local module and one sampled boundary
 per video frame, not PCM or general-driver equivalence. Generated reference
 fixtures and external players remain outside the repository. The optional
 `RMT_MODERN_REFERENCE_SAP` regression includes linked-voice matrices.
+At 2510bbc, repeating the modified-player comparison with measured tuning,
+`--command7-audctl` and `--hold-linked-voice` matched all 18 registers for
+15,000 sampled video frames. `--strict` makes a measured-profile mismatch
+fail the comparison command; this result remains specific to that driver
+and module, and does not establish intermediate timing or PCM equivalence.
 
 For that modified driver, an independent generated probe also measured all
 256 track/envelope volume pairs on each of the eight channels, with the

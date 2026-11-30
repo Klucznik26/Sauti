@@ -60,6 +60,7 @@ def main():
     parser.add_argument("sauti_dump", type=Path)
     parser.add_argument("--frames", type=int, default=300)
     parser.add_argument("--examples", type=int, default=0)
+    parser.add_argument("--strict", action="store_true", help="fail if the measured profile differs from the reference")
     parser.add_argument("--inspect", type=int, help="show Sauti voice state near a video frame")
     parser.add_argument("--command7-audctl",action="store_true",help="use the alternate command-7 interpretation")
     parser.add_argument("--hold-linked-voice",action="store_true",help="hold the borrowed voice's instrument state")
@@ -168,6 +169,8 @@ def main():
                     if a!=b and len(examples[i])<args.examples:
                         examples[i].append((tick,f"{a:02X}",f"{b:02X}"))
             print(f"{label}: " + " ".join(f"r{i}={count}/{args.frames}" for i,count in enumerate(counts)))
+            if label=="measured" and args.strict and any(count!=args.frames for count in counts):
+                raise RuntimeError("measured tuning profile differs from reference")
             for i,items in enumerate(examples):
                 if items:
                     print(f"  r{i} (tick, Sauti, reference): {items}")
