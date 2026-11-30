@@ -80,6 +80,22 @@ def long_table_case(original, rng, crossing=False, wide=False):
     return data
 
 
+def zero_speed_command(data):
+    """Insert a zero-valued speed command before the first track event."""
+    data=bytearray(data)
+    module=memoryview(data)[6:]
+    track=module[0x12]+256*module[0x13]-0x4000
+    sequence=int.from_bytes(module[14:16],"little")-0x4000
+    module.release()
+    data[6+track:6+track]=b'\x3f\x00'
+    sequence+=2
+    module=memoryview(data)[6:]
+    module[14:16]=struct.pack('<H',0x4000+sequence)
+    module[sequence+6:sequence+8]=struct.pack('<H',0x4000+sequence)
+    data[4:6]=struct.pack('<H',0x4000+len(module)-1)
+    return data
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("fixture",type=Path)
@@ -94,6 +110,7 @@ def main():
     p.add_argument("--crossing",action="store_true",help="probe envelope steps crossing the 8-bit index boundary")
     p.add_argument("--wide",action="store_true",help="vary all effect and envelope byte values in long instruments")
     p.add_argument("--zero-speed",action="store_true",help="test a zero initial song speed")
+    p.add_argument("--zero-command",action="store_true",help="test a zero speed-change command")
     a=p.parse_args()
     if sum((a.long,a.crossing,a.retrigger))>1:
         p.error("--long, --crossing and --retrigger cannot be combined")
@@ -119,6 +136,8 @@ def main():
             data=long_table_case(original,rng,a.crossing,a.wide) if a.long or a.crossing else table_case(original,rng,a.retrigger)
             if a.zero_speed:
                 data[11]=0
+            if a.zero_command:
+                data=zero_speed_command(data)
             path.write_bytes(data)
             header,count=re.subn(rb"(?m)^TIME [^\r\n]*",b"TIME 05:00",sap[:start])
             if count!=1 or header.count(b"TYPE B\r\n")!=1 or b"FASTPLAY " in header:

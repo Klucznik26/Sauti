@@ -279,6 +279,11 @@ static void test_track_cursor(void)
     Atari8RmtTrack t={bytes,sizeof(bytes),0x4000};
     Atari8RmtTrackCursor c, old;
     Atari8RmtRow row, untouched;
+    { static const uint8_t zero_speed[]={0x3f,0,0xc5,3,0xff};
+      Atari8RmtTrack t={zero_speed,sizeof(zero_speed),0};
+      atari8_rmt_track_cursor_init(&c,&t);
+      CHECK(atari8_rmt_track_next_row(&c,&row)==ATARI8_RMT_OK &&
+            row.has_speed && row.speed==0 && row.has_event && row.event.note==5); }
     atari8_rmt_track_cursor_init(&c,&t);
     CHECK(atari8_rmt_track_next_row(&c,&row)==ATARI8_RMT_OK &&
           row.has_speed && row.speed==6 && row.has_event &&

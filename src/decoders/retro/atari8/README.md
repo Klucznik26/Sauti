@@ -2787,8 +2787,10 @@ An initial song-speed byte of zero is treated as 256 video-frame intervals,
 matching the standard driver's wrapping countdown. A 20-case comparison,
 including note retriggers and all four instrument speeds, matched 20,000
 sampled register rows against local ASAP. Cycle-duration analysis uses the
-same interpretation. A zero-valued speed-change command remains rejected;
-the v1 specification defines those command values as 1–255.
+same interpretation. Although the v1 specification defines speed-change
+command values as 1–255, the reference driver also interprets zero as 256;
+20 generated retrigger cases matched 20,000 sampled rows, and the scheduler
+and duration analysis preserve that behavior.
 The generator's `--tempo` mode adds simultaneous conflicting speed changes
 and track jumps on both tracks. In 300 stereo cases, 30,000 sampled rows
 matched ASAP; 100 cases were repeated under ASan/UBSan and added to the

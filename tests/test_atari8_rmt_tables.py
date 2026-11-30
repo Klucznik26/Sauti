@@ -5,12 +5,27 @@ import sys
 import unittest
 from pathlib import Path
 
-from probe_atari8_rmt_tables import long_table_case, table_case
+from probe_atari8_rmt_tables import long_table_case, table_case, zero_speed_command
 
 FIXTURE=None
 
 
 class TestTableFixture(unittest.TestCase):
+    def test_zero_speed_command_layout(self):
+        if FIXTURE is None:
+            self.skipTest("generated mono fixture not supplied")
+        original=FIXTURE.read_bytes()
+        for seed in range(100):
+            old=table_case(original,random.Random(seed),True)
+            data=zero_speed_command(old)
+            module=data[6:]
+            track=module[0x12]+256*module[0x13]-0x4000
+            sequence=int.from_bytes(module[14:16],"little")-0x4000
+            self.assertEqual(module[track:track+2],b'\x3f\x00')
+            self.assertEqual(module[track+2:sequence],old[6+track:6+sequence-2])
+            self.assertEqual(module[sequence+4:sequence+8],bytes((0xfe,0,sequence&255,(0x4000+sequence)>>8)))
+            self.assertEqual(int.from_bytes(data[4:6],"little"),0x4000+len(module)-1)
+
     def test_crossing_layout(self):
         if FIXTURE is None:
             self.skipTest("generated mono fixture not supplied")

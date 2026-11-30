@@ -73,6 +73,7 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_tables.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --crossing --cases 100 --frames 200 --seed 20261207
         "$PYTHON" tests/probe_atari8_rmt_tables.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --long --wide --cases 100 --frames 150 --seed 20261208
         "$PYTHON" tests/probe_atari8_rmt_tables.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --zero-speed --retrigger --cases 10 --frames 1000 --seed 20261209
+        "$PYTHON" tests/probe_atari8_rmt_tables.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --zero-command --retrigger --cases 10 --frames 1000 --seed 20261210
         "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --cases 100 --frames 50 --switch --tables
     fi
     if [ -n "${RMT_REFERENCE_SAP:-}" ]; then

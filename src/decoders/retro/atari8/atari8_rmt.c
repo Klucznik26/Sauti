@@ -397,8 +397,6 @@ Atari8RmtResult atari8_rmt_track_next_row(Atari8RmtTrackCursor *cursor,
             if (r != ATARI8_RMT_OK)
                 return r;
             if (event.type == ATARI8_RMT_SPEED) {
-                if (!event.value)
-                    return ATARI8_RMT_BAD_FORMAT;
                 output.has_speed = true;
                 output.speed = event.value;
                 continue;
