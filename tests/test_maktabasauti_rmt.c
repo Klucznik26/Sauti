@@ -108,6 +108,46 @@ static void v2_metadata_only(bool stereo)
     CHECK(h.allocs==h.frees);
 }
 
+static void v2_ntsc(bool stereo)
+{
+    static const uint8_t mono_meta[]="RMX1\x9b" "NTSC\x9b" "\0\x60";
+    static const uint8_t stereo_meta[]="RMX1\x9b" "NTSC\x9b" "STEREO\x9b" "\0\x60";
+    const uint8_t *meta=stereo ? stereo_meta : mono_meta;
+    size_t meta_size=stereo ? sizeof(stereo_meta)-1u : sizeof(mono_meta)-1u;
+    uint8_t v1[256],v2[256]; size_t n=fixture(v1,stereo),pos=n,got;
+    uint16_t end=(uint16_t)(0x2000u+meta_size-1u);
+    int16_t reference[8192],actual[8192],pal[8192];
+    Host h={0}; maktabasauti_host_t host={0}; maktabasauti_stream_info_t info;
+    maktabasauti_option_t clock={"rmt.clock","ntsc"}; void *state=NULL;
+    memcpy(v2,v1,n); v2[13]=2;
+    v2[pos]=0; v2[pos+1]=0x20; v2[pos+2]=(uint8_t)end; v2[pos+3]=(uint8_t)(end>>8); pos+=4;
+    memcpy(v2+pos,meta,meta_size); pos+=meta_size;
+    v2[pos]=0xe0; v2[pos+1]=0x02; v2[pos+2]=0xe1; v2[pos+3]=0x02;
+    v2[pos+4]=(uint8_t)end; v2[pos+5]=(uint8_t)(end>>8); pos+=6;
+    h.data=v1; h.size=n; h.options=&clock; h.count=1;
+    host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host;
+    host.map=map_host; host.option=option_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,reference,3000,&got)==MAKTABASAUTI_OK && got==3000);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    h.data=v2; h.size=pos; h.options=NULL; h.count=0;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,actual,3000,&got)==MAKTABASAUTI_OK && got==3000 &&
+          !memcmp(actual,reference,3000u*info.channels*sizeof(int16_t)));
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    clock.value="pal"; h.options=&clock; h.count=1;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,pal,3000,&got)==MAKTABASAUTI_OK && got==3000 &&
+          memcmp(pal,reference,3000u*info.channels*sizeof(int16_t))!=0);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    if (stereo) {
+        v2[9]='4'; h.options=NULL; h.count=0;
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==
+              MAKTABASAUTI_E_CORRUPT_DATA && !state);
+    }
+    CHECK(h.allocs==h.frees);
+}
+
 static void late_error(void)
 {
     uint8_t original[128], data[128]={0}, *m=data+6;
@@ -362,6 +402,7 @@ int main(void)
 {
     exercise(false,1); exercise(true,1); exercise(false,2); exercise(true,2);
     v2_metadata_only(false); v2_metadata_only(true);
+    v2_ntsc(false); v2_ntsc(true);
     late_error(); options_test(); tuning_options_test(); dispatch_options_test(); text_encoding_test();
     puts("PASS: experimental native MaktabaSauti RMT adapter");
     return 0;

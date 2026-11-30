@@ -16,7 +16,7 @@ typedef struct {
 
 typedef struct {
     uint32_t rate, loops, start_line;
-    bool ntsc, infinite, explicit_loops, text_latin1;
+    bool ntsc, explicit_clock, infinite, explicit_loops, text_latin1;
     Atari8RmtTuning tuning;
 } RmtOptions;
 
@@ -106,7 +106,7 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     if (s && (!number(s,192000,&out->rate) || out->rate<8000u)) return false;
     s=host->option(host->user,"rmt.clock");
     if (s && !word_equal(s,"pal") && !word_equal(s,"ntsc")) return false;
-    if (s) out->ntsc=word_equal(s,"ntsc");
+    if (s) { out->ntsc=word_equal(s,"ntsc"); out->explicit_clock=true; }
     s=host->option(host->user,"rmt.start_line");
     if (s && !number(s,255,&out->start_line)) return false;
     s=host->option(host->user,"rmt.text_encoding");
@@ -239,6 +239,12 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     if (mapped!=MAKTABASAUTI_OK) return mapped;
     if (!rmt_probe(NULL,data,size,NULL)) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     if (!options(host,&config)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    if (!config.explicit_clock) {
+        Atari8RmtInfo module;
+        result=atari8_rmt_parse(data,size,&module);
+        if (result!=ATARI8_RMT_OK) return map_result(result);
+        config.ntsc=module.metadata_ntsc;
+    }
     codec=host->alloc(host->user,sizeof(*codec));
     if (!codec) return MAKTABASAUTI_E_NO_MEMORY;
     memset(codec,0,sizeof(*codec)); codec->host=host; codec->text_latin1=config.text_latin1;

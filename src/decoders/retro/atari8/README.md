@@ -1463,7 +1463,9 @@ Later update: the parser and player also accept draft v2 with only the
 first segment, which the draft specifies to replay as v1. They additionally
 accept RMX1 plus its required run-address segment when the metadata contains
 only unique ASCII quoted NAME, AUTHOR and DATE fields, optional SONGS 1,
-DEFSONG 0 and one valid TIME. The text fields are exposed as title,
+DEFSONG 0, NTSC, STEREO and one valid TIME. NTSC selects the NTSC clock
+unless the caller explicitly supplies `rmt.clock`; STEREO is checked
+against the module header. The text fields are exposed as title,
 artist/author and date tags; no embedded display code is executed. By
 default, TIME bounds output at the declared duration when starting at line
 zero; explicit loop options or a nonzero start line retain cycle-based

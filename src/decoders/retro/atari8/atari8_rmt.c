@@ -56,9 +56,17 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
             else if (field.key_size==5u && !memcmp(field.key,"SONGS",5u)) bit=8u;
             else if (field.key_size==7u && !memcmp(field.key,"DEFSONG",7u)) bit=16u;
             else if (field.key_size==4u && !memcmp(field.key,"TIME",4u)) bit=32u;
+            else if (field.key_size==4u && !memcmp(field.key,"NTSC",4u)) bit=64u;
+            else if (field.key_size==6u && !memcmp(field.key,"STEREO",6u)) bit=128u;
             else return ATARI8_RMT_UNSUPPORTED;
             if (seen&bit) return ATARI8_RMT_BAD_FORMAT;
             seen|=bit;
+            if (bit==64u || bit==128u) {
+                if (field.value_size) return ATARI8_RMT_BAD_FORMAT;
+                if (bit==128u && x.channels!=8u) return ATARI8_RMT_BAD_FORMAT;
+                if (bit==64u) x.metadata_ntsc=true;
+                continue;
+            }
             if (bit==8u || bit==16u) {
                 unsigned value=0;
                 if (!field.value_size || field.value_size>3u) return ATARI8_RMT_BAD_FORMAT;
