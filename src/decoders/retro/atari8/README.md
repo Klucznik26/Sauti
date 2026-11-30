@@ -1456,6 +1456,25 @@ high-bit parameter as DAC would be incorrect; the player remains unchanged
 until the variation is characterized more thoroughly. No reference driver or
 music is included in the repository.
 
+The public option `rmt.command7=audctl` now selects the newer command-7
+interpretation explicitly; `classic` is the default. Values `$00..$fb` set
+the voice's AUDCTL while keeping its current note, and `$ff` requests
+volume-only output. `$fc..$fe` return unsupported: the latter two control
+two-tone mode in the newer tracker, which this RMT path does not implement.
+The chosen AUDCTL persists until another change or a new note. On generated
+fixtures, all 252 ordinary values on each mono and stereo channel matched
+the standard reference with equivalent fixed AUDCTL over four sampled
+frames; the volume-only exception, eight distortions and 81 multi-voice
+combinations with and without filtering also matched. For a
+modified local 4x driver, command and fixed AUDCTL matched independently
+for 2,016 single-channel cases and 81 multi-voice settings. This does not
+establish every newer-driver effect or its custom tuning and PCM fidelity.
+Tracker command reference: https://github.com/raster-atari-org/RASTER-Music-Tracker/blob/1.36/doc/rmt_en.md
+
+The 1,000-case randomized stereo run with switched instruments, note tables
+and wide effect values matched ASAP over 200,000 sampled register rows at
+the pre-change revision. It tests the classic mode, not the new option.
+
 RMT work now starts with a dependency-free, non-playing v1 module reader.
 It accepts the documented `RMT4` and `RMT8` binary-load layout, validates
 the first load segment and its absolute table addresses, and exposes module

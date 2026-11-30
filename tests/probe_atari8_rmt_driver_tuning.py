@@ -61,7 +61,10 @@ def main():
     parser.add_argument("--frames", type=int, default=300)
     parser.add_argument("--examples", type=int, default=0)
     parser.add_argument("--inspect", type=int, help="show Sauti voice state near a video frame")
+    parser.add_argument("--command7-audctl",action="store_true",help="use the alternate command-7 interpretation")
     args = parser.parse_args()
+    if args.command7_audctl and args.inspect is not None:
+        parser.error("--inspect cannot be combined with --command7-audctl")
     if not 1 <= args.frames <= 15000:
         parser.error("frames must be 1..15000")
     fixture = args.fixture.read_bytes()
@@ -139,6 +142,8 @@ def main():
         tuning.write_bytes(raw)
         reference = read_reference(args.asapscan.resolve(),args.reference_sap,args.frames)
         for label, extra in (("default",[]),("measured",["--tuning",str(tuning)])):
+            if args.command7_audctl:
+                extra=extra+["--command7-audctl"]
             debug = ["d"] if label=="measured" and args.inspect is not None else []
             proc = subprocess.run([str(args.sauti_dump.resolve()),str(args.target_rmt),str(args.frames)]+extra+debug,
                                   capture_output=True,text=True)

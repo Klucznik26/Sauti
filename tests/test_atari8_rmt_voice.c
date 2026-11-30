@@ -74,6 +74,33 @@ static void test_note_table(void)
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_BAD_FORMAT);
 }
 
+static void test_command7_audctl(void)
+{
+    uint8_t bytes[19]={0};
+    Atari8RmtInstrument instrument={0};
+    Atari8RmtVoice voice,before;
+    Atari8RmtVoiceOutput out;
+    Atari8RmtTuning tuning={0};
+    instrument.data=bytes; instrument.size=sizeof(bytes);
+    instrument.table_end=instrument.table_loop=12;
+    instrument.envelope_end=16; instrument.envelope_loop=13;
+    instrument.audctl=4;
+    bytes[13]=bytes[16]=0xff; bytes[14]=bytes[17]=0x7a;
+    bytes[15]=0x80; bytes[18]=0xff;
+    tuning.present=ATARI8_RMT_COMMAND7_AUDCTL;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    voice.tuning=&tuning;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK &&
+          voice.audctl==0x80 && voice.note==24 && out.audc==0xaf);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK &&
+          voice.audctl==0x80 && voice.note==24 && out.audc==0xff);
+    bytes[15]=0xfe; before=voice;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_UNSUPPORTED &&
+          !memcmp(&voice,&before,sizeof(voice)));
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && voice.note==0xfe);
+}
+
 static void test_frequency_modulation(void)
 {
     uint8_t data[19]={0};
@@ -660,6 +687,7 @@ int main(int argc, char **argv)
     Atari8Pcm pcm;
     unsigned nonzero=0, frames=0;
     test_note_table();
+    test_command7_audctl();
     test_frequency_modulation();
     test_standard_distortions();
     test_linked_bass();

@@ -9,6 +9,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     Atari8RmtInfo info;
     Atari8RmtSong song;
     Atari8RmtV2Inspection inspection;
+    Atari8RmtTuning modern={0};
+    modern.present=ATARI8_RMT_COMMAND7_AUDCTL;
     if (size>131072u) return 0;
     if (atari8_rmt_v2_inspect(data,size,&inspection)==ATARI8_RMT_OK) {
         size_t offset=0;
@@ -34,6 +36,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
                 Atari8RmtVoiceOutput output;
                 for (unsigned n=0;n<16;++n)
                     if (atari8_rmt_voice_tick(&voice,15,&output)!=ATARI8_RMT_OK) break;
+                if (atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK) {
+                    voice.tuning=&modern;
+                    for (unsigned n=0;n<16;++n)
+                        if (atari8_rmt_voice_tick(&voice,15,&output)!=ATARI8_RMT_OK) break;
+                }
             }
         }
     }
@@ -58,6 +65,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     Atari8RmtPlayer player;
     if (atari8_rmt_player_open(&player,data,size,0,48000,false)==ATARI8_RMT_OK) {
         int16_t frame[2];
+        if (size && (data[size-1u]&1u)) (void)atari8_rmt_player_set_tuning(&player,&modern);
         for (unsigned n=0;n<8;++n)
             if (atari8_rmt_player_next(&player,frame)!=ATARI8_RMT_OK) break;
     }

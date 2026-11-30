@@ -58,11 +58,13 @@ int main(int argc, char **argv)
     Atari8RmtTuning tuning;
     Atari8RmtInfo info;
     bool custom=(argc==5 || argc==6) && !strcmp(argv[3],"--tuning");
+    bool command7=(argc==4 && !strcmp(argv[3],"--command7-audctl")) ||
+                  (custom && argc==6 && !strcmp(argv[5],"--command7-audctl"));
     bool start_option=argc==5 && !strcmp(argv[3],"--start-line");
     bool debug=(argc==4 && !strcmp(argv[3],"d")) ||
                (custom && argc==6 && !strcmp(argv[5],"d"));
-    if (argc==6 && !debug) return 2;
-    if ((argc!=3 && !debug && !custom && !start_option) || !*argv[2] || *argv[2]=='-') return 2;
+    if (argc==6 && !debug && !command7) return 2;
+    if ((argc!=3 && !debug && !custom && !start_option && !command7) || !*argv[2] || *argv[2]=='-') return 2;
     errno=0; ticks=strtoul(argv[2],&end,10);
     if (errno || *end || !ticks || ticks>15000) return 2;
     if (start_option) {
@@ -82,8 +84,14 @@ int main(int argc, char **argv)
         atari8_rmt_player_open(player,data,(size_t)size,start_line,48000,info.metadata_ntsc)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
     }
-    if (custom && (!load_tuning(argv[4],&tuning) || atari8_rmt_player_set_tuning(player,&tuning)!=ATARI8_RMT_OK)) {
-        free(data); free(player); return 1;
+    if (custom || command7) {
+        if (custom) {
+            if (!load_tuning(argv[4],&tuning)) { free(data); free(player); return 1; }
+        } else memset(&tuning,0,sizeof(tuning));
+        if (command7) tuning.present|=ATARI8_RMT_COMMAND7_AUDCTL;
+        if (atari8_rmt_player_set_tuning(player,&tuning)!=ATARI8_RMT_OK) {
+            free(data); free(player); return 1;
+        }
     }
     for (unsigned long tick=0;tick<ticks;++tick) {
         /* ASAP dumps at a video frame boundary, after the last instrument

@@ -9,11 +9,13 @@ enum {
     ATARI8_RMT_TUNING_DISPATCH=16u, ATARI8_RMT_TUNING_PER_DISTORTION=32u,
     ATARI8_RMT_TUNING_SILENT8=64u, ATARI8_RMT_TUNING_SILENT16=128u,
     ATARI8_RMT_TUNING_PER_DISTORTION16=256u,
-    ATARI8_RMT_TUNING_ALL=511u
+    ATARI8_RMT_COMMAND7_AUDCTL=512u,
+    ATARI8_RMT_TUNING_ALL=1023u
 };
-/* Optional caller-supplied raw AUDF values for note numbers 0..60. Tables
- * are independent; missing tables retain the built-in approximation. These
- * are data, not executable tracker code. */
+/* Optional caller-supplied AUDF tables and replay convention. Tables are
+ * independent; missing tables retain the built-in approximation. These are
+ * data, not executable tracker code. The command-7 flag selects a distinct
+ * player convention; RMT v1 itself does not identify that convention. */
 typedef struct {
     unsigned present;
     uint8_t pure[61], bass_c[61], bass_e[61];
@@ -44,7 +46,7 @@ bool atari8_rmt_tuning_valid(const Atari8RmtTuning *tuning);
  * approximate pure/bass tuning; other effects remain unsupported. */
 typedef struct {
     Atari8RmtEnvelopeCursor envelope;
-    uint8_t frequency, note, track_note, resolved_note, frequency_shift, filter_shift;
+    uint8_t frequency, note, track_note, resolved_note, frequency_shift, filter_shift, audctl;
     uint8_t table_offset, table_value, table_ticks;
     uint8_t effect_delay, vibrato_phase;
     uint8_t porta_current, porta_target, porta_speed, porta_counter, porta_depth;

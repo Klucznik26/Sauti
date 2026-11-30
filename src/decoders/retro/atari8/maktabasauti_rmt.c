@@ -109,6 +109,9 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     s=host->option(host->user,"rmt.clock");
     if (s && !word_equal(s,"pal") && !word_equal(s,"ntsc")) return false;
     if (s) { out->ntsc=word_equal(s,"ntsc"); out->explicit_clock=true; }
+    s=host->option(host->user,"rmt.command7");
+    if (s && !word_equal(s,"classic") && !word_equal(s,"audctl")) return false;
+    if (s && word_equal(s,"audctl")) out->tuning.present|=ATARI8_RMT_COMMAND7_AUDCTL;
     s=host->option(host->user,"rmt.start_line");
     if (s && !number(s,255,&out->start_line)) return false;
     out->explicit_start_line=s!=NULL;

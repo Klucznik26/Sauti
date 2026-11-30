@@ -286,6 +286,42 @@ static void subsong_test(const maktabasauti_registry_t *registry)
     io.close(io.user);
 }
 
+static void command7_option_test(const maktabasauti_registry_t *registry)
+{
+    uint8_t data[128]; size_t size=fixture(data,false),got;
+    maktabasauti_io_t io; maktabasauti_decoder_t *decoder=NULL;
+    maktabasauti_open_params_t params={0};
+    maktabasauti_option_t option={"rmt.command7","audctl"};
+    int16_t modern[512],replayed[512],classic[512]; uint64_t actual;
+    data[6+0x22]=0x7a; data[6+0x23]=0x80;
+    data[6+0x25]=0x0a; data[6+0x26]=0;
+    data[6+0x27]=0xd8;
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.registry=registry; params.options=&option; params.option_count=1;
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,modern,512,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==512);
+    CHECK(maktabasauti_decoder_seek(decoder,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==0);
+    CHECK(maktabasauti_decoder_read(decoder,replayed,512,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==512 &&
+          !memcmp(modern,replayed,sizeof(modern)));
+    maktabasauti_decoder_close(decoder); decoder=NULL;
+    option.value="classic";
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,classic,512,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==512 &&
+          memcmp(modern,classic,sizeof(modern)));
+    maktabasauti_decoder_close(decoder); decoder=NULL;
+    option.value="audctl"; data[6+0x23]=0xfe;
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,modern,512,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && got==0);
+    maktabasauti_decoder_close(decoder); decoder=NULL;
+    option.value="invalid";
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_E_INVALID_ARGUMENT && !decoder);
+    io.close(io.user);
+}
+
 static void tags_test(const maktabasauti_registry_t *registry)
 {
     uint8_t data[128];
@@ -401,6 +437,7 @@ int main(int argc, char **argv)
     late_error(registry);
     options_test(registry);
     subsong_test(registry);
+    command7_option_test(registry);
     tags_test(registry);
     tuning_test(registry);
     for (int i=1;i<argc;++i) real_module(registry,argv[i]);

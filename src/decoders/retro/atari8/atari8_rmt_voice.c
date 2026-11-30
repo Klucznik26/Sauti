@@ -264,6 +264,7 @@ Atari8RmtResult atari8_rmt_voice_init_note(Atari8RmtVoice *voice,
         instrument->table_loop>instrument->table_end)
         return ATARI8_RMT_BAD_FORMAT;
     next.table_offset=12u;
+    next.audctl=instrument->audctl;
     next.note=note;
     next.track_note=note;
     next.resolved_note=note;
@@ -352,9 +353,14 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     } else if (step.command==0u || step.command==1u || step.command==2u || step.command==3u ||
                step.command==4u || step.command==5u || step.command==6u || step.command==7u) {
         uint8_t note=next.note;
-        bool dac=step.command==7u && step.parameter==0x80u;
+        bool modern7=next.tuning && (next.tuning->present&ATARI8_RMT_COMMAND7_AUDCTL);
+        bool dac=step.command==7u && step.parameter==(modern7 ? 0xffu : 0x80u);
+        if (modern7 && step.command==7u) {
+            if (step.parameter>=0xfcu && !dac) return ATARI8_RMT_UNSUPPORTED;
+            if (!dac) next.audctl=step.parameter;
+        }
         bool standard=kind==0u || kind==4u;
-        if (step.command==7u && !dac) next.note=note=step.parameter;
+        if (step.command==7u && !dac && !modern7) next.note=note=step.parameter;
         if (step.command==3u) next.note=note=(uint8_t)(note+step.parameter);
         if (step.command==0u) note=(uint8_t)(note+step.parameter);
         if (step.command==4u)
@@ -389,7 +395,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                 next.tuning->silent8[index] : (uint8_t)((kind==1u || kind==3u) ? 7u : 0u);
             if (step.command==5u) {
                 uint8_t target=next.frequency;
-                if ((!next.tuning || !next.tuning->present) &&
+                if ((!next.tuning || !(next.tuning->present&~ATARI8_RMT_COMMAND7_AUDCTL)) &&
                     (next.envelope.instrument.table_control&0x80u)) {
                     r=overflow_porta(&next,note,kind,index,&target);
                     if (r!=ATARI8_RMT_OK) return r;

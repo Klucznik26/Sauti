@@ -110,8 +110,18 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         }
         next.remaining_ticks=(row.speed ? (unsigned)row.speed : 256u)*next.song.info.engine_speed;
     }
-    for (unsigned ch=0;ch<next.song.info.channels;++ch)
-        if (next.active[ch]) manual_audctl[ch/4u]|=next.voice[ch].envelope.instrument.audctl;
+    for (unsigned ch=0;ch<next.song.info.channels;++ch) {
+        if (!next.active[ch]) continue;
+        if (next.tuning && (next.tuning->present&ATARI8_RMT_COMMAND7_AUDCTL)) {
+            Atari8RmtEnvelopeCursor probe=next.voice[ch].envelope;
+            Atari8RmtEnvelopeStep step;
+            r=atari8_rmt_envelope_next(&probe,&step);
+            if (r!=ATARI8_RMT_OK) return r;
+            if (step.command==7u && step.parameter<0xfcu)
+                next.voice[ch].audctl=step.parameter;
+        }
+        manual_audctl[ch/4u]|=next.voice[ch].audctl;
+    }
     for (unsigned ch=0;ch<next.song.info.channels;++ch) {
         Atari8RmtEnvelopeCursor probe;
         Atari8RmtEnvelopeStep step;
@@ -201,7 +211,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         }
         for (unsigned ch=0;ch<4;++ch) {
             unsigned index=chip*4u+ch;
-            if (produced[index]) audctl|=next.voice[index].envelope.instrument.audctl;
+            if (produced[index]) audctl|=next.voice[index].audctl;
         }
         for (unsigned ch=0;ch<4;++ch) {
             next.pending_registers[chip*9u+ch*2u]=audf[ch];

@@ -299,6 +299,23 @@ static void manual_audctl_test(bool stereo)
     CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK && player.core.pokey[0].audctl==0x81);
 }
 
+static void command7_audctl_test(bool stereo)
+{
+    uint8_t data[128]; int16_t frame[2];
+    Atari8RmtPlayer player;
+    Atari8RmtTuning tuning={0};
+    size_t n=fixture(data,stereo);
+    data[6+0x22]=0x7a; data[6+0x23]=0x80;
+    data[6+0x25]=0x0a; data[6+0x26]=0;
+    data[6+0x27]=0xd8;
+    tuning.present=ATARI8_RMT_COMMAND7_AUDCTL;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_set_tuning(&player,&tuning)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<1100;++i) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    CHECK(player.core.pokey[0].audctl==0x80 && player.voice[0].note==24);
+    if (stereo) CHECK(player.core.pokey[1].audctl==0x80 && player.voice[4].note==24);
+}
+
 static void manual_filter_self_link_test(void)
 {
     static const uint8_t instrument[]={
@@ -656,6 +673,7 @@ int main(int argc, char **argv)
     filter_polyphonic_edges();
     portamento_retrigger_test();
     manual_audctl_test(false); manual_audctl_test(true);
+    command7_audctl_test(false); command7_audctl_test(true);
     manual_filter_self_link_test();
     manual_filter_multivoice_test(0); manual_filter_multivoice_test(1);
     manual_filter_multivoice_test(2); manual_filter_multivoice_test(3); manual_filter_multivoice_test(4);

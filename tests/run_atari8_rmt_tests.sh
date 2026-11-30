@@ -66,6 +66,13 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
     "$PYTHON" tests/probe_atari8_rmt_shared_tracks.py "$out/registers" "$RMT_ASAPSCAN" --jump
     "$PYTHON" tests/probe_atari8_rmt_shared_tracks.py "$out/registers" "$RMT_ASAPSCAN" --sequence
     "$PYTHON" tests/probe_atari8_rmt_shared_tracks.py "$out/registers" "$RMT_ASAPSCAN" --start-in-sequence
+    "$PYTHON" tests/probe_atari8_rmt_command7_audctl.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN"
+    "$PYTHON" tests/probe_atari8_rmt_command7_audctl.py "$out/stereo.rmt" "$out/registers" "$RMT_ASAPSCAN"
+    "$PYTHON" tests/probe_atari8_rmt_command7_audctl.py "$out/stereo.rmt" "$out/registers" "$RMT_ASAPSCAN" --polyphonic
+    "$PYTHON" tests/probe_atari8_rmt_command7_audctl.py "$out/stereo.rmt" "$out/registers" "$RMT_ASAPSCAN" --polyphonic --filter
+    for distortion in 0 2 4 6 8 12 14; do
+        "$PYTHON" tests/probe_atari8_rmt_command7_audctl.py "$out/stereo.rmt" "$out/registers" "$RMT_ASAPSCAN" --distortion "$distortion"
+    done
     "$PYTHON" tests/probe_atari8_rmt_track_wrap.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_track_wrap.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cross-byte
     "$PYTHON" tests/probe_atari8_rmt_track_wrap.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --stereo
