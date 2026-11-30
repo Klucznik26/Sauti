@@ -25,18 +25,20 @@ static void default_free(void *user, void *ptr) { (void)user; free(ptr); }
 
 /* Player snapshots contain only value state and pointers into source, which
  * remains immutable and owned by this stream for their entire lifetime. */
-static void remember(Atari8RmtStream *stream)
+static void remember_player(Atari8RmtStream *stream, const Atari8RmtPlayer *player)
 {
     uint64_t spacing=(uint64_t)stream->rate*RMT_CHECKPOINT_SECONDS;
-    uint64_t position=stream->player.frames;
+    uint64_t position=player->frames;
     if (!position || position%spacing) return;
     size_t slot=(size_t)((position/spacing-1u)%RMT_CHECKPOINT_COUNT);
     if (!stream->checkpoints[slot]) {
         stream->checkpoints[slot]=stream->allocator.alloc(stream->allocator.user,sizeof(*stream->checkpoints[slot]));
         if (!stream->checkpoints[slot]) return;
     }
-    *stream->checkpoints[slot]=stream->player;
+    *stream->checkpoints[slot]=*player;
 }
+
+static void remember(Atari8RmtStream *stream) { remember_player(stream,&stream->player); }
 
 Atari8RmtResult atari8_rmt_stream_open(Atari8RmtStream **out,
     const uint8_t *data, size_t size, size_t start_line, uint32_t rate, bool ntsc)
@@ -185,7 +187,7 @@ Atari8RmtResult atari8_rmt_stream_seek(Atari8RmtStream *stream, uint64_t positio
     Atari8RmtResult result;
     int16_t frame[2];
     const Atari8RmtPlayer *best=NULL;
-    uint64_t start;
+    uint64_t start, spacing, until_checkpoint;
     if (!stream) return ATARI8_RMT_BAD_FORMAT;
     if (stream->limited && position>stream->length) return ATARI8_RMT_BAD_FORMAT;
     if (position>=stream->player.frames) best=&stream->player;
@@ -205,9 +207,15 @@ Atari8RmtResult atari8_rmt_stream_seek(Atari8RmtStream *stream, uint64_t positio
         }
     }
     start=next.frames;
+    spacing=(uint64_t)stream->rate*RMT_CHECKPOINT_SECONDS;
+    until_checkpoint=spacing-next.frames%spacing;
     while (next.frames<position) {
         result=atari8_rmt_player_next(&next,frame);
         if (result!=ATARI8_RMT_OK) return result;
+        if (!--until_checkpoint) {
+            remember_player(stream,&next);
+            until_checkpoint=spacing;
+        }
     }
     stream->player=next;
     stream->last_seek_replayed=position-start;

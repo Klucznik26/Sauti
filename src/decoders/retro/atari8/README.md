@@ -2567,6 +2567,9 @@ reads and forward/backward seeks in mono and stereo, verify independent
 source ownership, and exercise a late malformed track. The stream retains
 up to 16 optional checkpoints at ten-second intervals; seeking replays from
 the closest earlier checkpoint or state and remains transactional on error.
+Long seeks also record checkpoints along the replayed path. A later backward
+seek can reuse them; valid intermediate checkpoints may remain after a failed
+seek, while the playback position and state remain unchanged.
 Synthetic 20-second mono/stereo tests verify exact samples after seeks and
 that seeking to ten seconds plus 17 frames discards only 17 frames. Cache
 allocation failure falls back to replay. An optional cycle limit supports

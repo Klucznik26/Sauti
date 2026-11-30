@@ -153,6 +153,18 @@ static void checkpoints(bool stereo, bool effects)
     CHECK(atari8_rmt_stream_open(&stream,data,n,0,8000,false)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_set_tuning(stream,&tuning)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_read(stream,reference,total,&produced)==ATARI8_RMT_OK && produced==total);
+    if (!stereo && !effects) {
+        Atari8RmtStream *seek_only=NULL;
+        CHECK(atari8_rmt_stream_open(&seek_only,data,n,0,8000,false)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_stream_set_tuning(seek_only,&tuning)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_stream_seek(seek_only,160005)==ATARI8_RMT_OK &&
+              atari8_rmt_stream_last_seek_replayed(seek_only)==160005);
+        CHECK(atari8_rmt_stream_seek(seek_only,80017)==ATARI8_RMT_OK &&
+              atari8_rmt_stream_last_seek_replayed(seek_only)==17);
+        CHECK(atari8_rmt_stream_read(seek_only,out,64,&produced)==ATARI8_RMT_OK &&
+              !memcmp(out,reference+80017,sizeof(out)));
+        atari8_rmt_stream_close(seek_only);
+    }
     CHECK(atari8_rmt_stream_seek(stream,80017)==ATARI8_RMT_OK &&
           atari8_rmt_stream_last_seek_replayed(stream)==17);
     CHECK(atari8_rmt_stream_read(stream,out,64,&produced)==ATARI8_RMT_OK &&
@@ -171,6 +183,27 @@ static void checkpoints(bool stereo, bool effects)
           atari8_rmt_stream_last_seek_replayed(stream)==80017);
     atari8_rmt_stream_close(stream);
     free(reference);
+}
+
+static void failed_seek_checkpoints(void)
+{
+    uint8_t data[128]; size_t n=fixture(data,false),got;
+    int16_t expected[64][2],actual[64][2];
+    Atari8RmtStream *seeking=NULL,*reference=NULL;
+    data[6+4]=0; /* 256 rows */
+    data[6+0x2a]=253; /* eventually reads past the short track */
+    CHECK(atari8_rmt_stream_open(&seeking,data,n,0,8000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_open(&reference,data,n,0,8000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_seek(seeking,170000)==ATARI8_RMT_BAD_FORMAT &&
+          atari8_rmt_stream_tell(seeking)==0 && atari8_rmt_stream_last_seek_replayed(seeking)==0);
+    CHECK(atari8_rmt_stream_seek(seeking,80017)==ATARI8_RMT_OK &&
+          atari8_rmt_stream_last_seek_replayed(seeking)==17);
+    CHECK(atari8_rmt_stream_seek(reference,80017)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_read(seeking,actual,64,&got)==ATARI8_RMT_OK && got==64);
+    CHECK(atari8_rmt_stream_read(reference,expected,64,&got)==ATARI8_RMT_OK && got==64 &&
+          !memcmp(actual,expected,sizeof(actual)));
+    atari8_rmt_stream_close(seeking);
+    atari8_rmt_stream_close(reference);
 }
 
 static void cycle_limit(bool stereo, bool ntsc, unsigned speed)
@@ -247,8 +280,11 @@ static void allocator_test(void)
         CHECK(atari8_rmt_stream_read(stream,output,512,&produced)==ATARI8_RMT_OK && produced==512);
     CHECK(context.calls==3 && atari8_rmt_stream_seek(stream,80001)==ATARI8_RMT_OK &&
           atari8_rmt_stream_last_seek_replayed(stream)==80001);
+    CHECK(context.calls==4 && atari8_rmt_stream_seek(stream,0)==ATARI8_RMT_OK &&
+          atari8_rmt_stream_seek(stream,80002)==ATARI8_RMT_OK &&
+          atari8_rmt_stream_last_seek_replayed(stream)==2);
     atari8_rmt_stream_close(stream);
-    CHECK(context.frees==2);
+    CHECK(context.frees==3);
     context=(AllocatorTest){0,0,0};
     CHECK(atari8_rmt_stream_open_alloc(&stream,data,n,0,8000,false,&allocator)==ATARI8_RMT_OK);
     for (unsigned i=0;i<157;++i)
@@ -298,6 +334,7 @@ int main(void)
     exercise(false); exercise(true); wrapped_track_seek(false); wrapped_track_seek(true);
     declared_duration_test(); failures();
     checkpoints(false,false); checkpoints(true,false); checkpoints(true,true);
+    failed_seek_checkpoints();
     for (unsigned speed=1;speed<=4;++speed) {
         cycle_limit(false,false,speed); cycle_limit(true,true,speed);
     }
