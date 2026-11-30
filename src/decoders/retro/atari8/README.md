@@ -2814,6 +2814,10 @@ rows. This is frame-boundary evidence, not a sub-frame timing guarantee.
 The probe also covers a second consecutive early-ending pattern, where a
 later decoded volume supersedes an earlier pending volume: 96 generated
 cases matched 14,400 frame-boundary register rows against local ASAP.
+Stereo variants place the competing events at each adjacent pair of voices,
+including the boundary between POKEYs. Volume changes, note changes and
+chained pattern ends covered 672 cases and 67,200 matching frame-boundary
+rows; the optional reference suite repeats the chained variant.
 The generator's `--tempo` mode adds simultaneous conflicting speed changes
 and track jumps on both tracks. In 300 stereo cases, 30,000 sampled rows
 matched ASAP; 100 cases were repeated under ASan/UBSan and added to the
