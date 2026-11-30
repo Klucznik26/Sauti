@@ -143,10 +143,12 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         volume=ch<4u ? step.volume_left : step.volume_right;
         track_level=next.track_volume[ch];
         volume=(uint8_t)(((unsigned)volume*track_level+7u)/15u);
-        /* In the observed isolated outer-voice configuration, an existing
-         * manual join of channels 3/4 takes precedence over filter 1. */
-        bool isolated_last=ch%4u==3u && !next.active[ch-1u] && !next.active[ch-2u] &&
-            (manual_audctl[ch/4u]&0x28u)==0x28u && !inhibit_first_join[ch/4u];
+        /* A pre-enabled filter can coexist with joined bass on channels
+         * 3/4 when the second voice is inactive or silent. */
+        bool quiet_middle=ch%4u==3u && (!next.active[ch-2u] ||
+            (produced[ch-2u] && !(output[ch-2u].audc&15u)));
+        bool isolated_last=ch%4u==3u && quiet_middle &&
+            !inhibit_first_join[ch/4u];
         next.voice[ch].inhibit_linked=ch%4u==1u ? inhibit_first_join[ch/4u] :
             (filter_active[ch/4u] && !isolated_last);
         r=atari8_rmt_voice_tick(&next.voice[ch],volume,&output[ch]);
@@ -174,8 +176,8 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
             unsigned index=chip*4u+ch;
             if (produced[index] && output[index].filter) {
                 if (ch==0u && produced[chip*4u+3u] && output[chip*4u+3u].linked &&
-                    !next.active[chip*4u+1u] && !next.active[chip*4u+2u] &&
-                    (manual_audctl[chip]&0x28u)==0x28u) continue;
+                    (!next.active[chip*4u+1u] || !(output[chip*4u+1u].audc&15u)) &&
+                    (manual_audctl[chip]&0x04u)) continue;
                 uint8_t filter_frequency=ch==1u && self_filter_link[chip] ? self_filter_base[chip] : filter_source[ch];
                 audf[ch+2u]=(uint8_t)(filter_frequency+output[index].filter_offset);
                 /* Volume-only output remains audible on the borrowed
