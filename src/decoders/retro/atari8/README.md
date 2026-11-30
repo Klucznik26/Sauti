@@ -1462,7 +1462,8 @@ https://github.com/peterdell/RASTER-Music-Tracker/blob/dev/doc/rmt_format.md
 Later update: the parser and player also accept draft v2 with only the
 first segment, which the draft specifies to replay as v1. They additionally
 accept RMX1 plus its required run-address segment when the metadata contains
-only unique ASCII quoted NAME, AUTHOR and DATE fields, optional SONGS 1,
+only unique quoted NAME, AUTHOR and DATE fields in the supported ATASCII
+subset, optional SONGS 1,
 DEFSONG 0, NTSC, STEREO and one valid TIME. NTSC selects the NTSC clock
 unless the caller explicitly supplies `rmt.clock`; STEREO is checked
 against the module header. The text fields are exposed as title,
@@ -1473,6 +1474,12 @@ behavior. The TIME LOOP marker is informational. Other fields, multiple
 songs and any typed extra segments remain explicitly unsupported because
 they may affect replay. Version 0 remains unsupported.
 This is limited draft compatibility, not full v2 support.
+The supported text subset is printable $20–$7c and inverse-video versions,
+with $60 mapped to ♦ and $7b to ♠; inverse-video styling is discarded.
+Other graphical and control characters are rejected, not treated as UTF-8
+or Latin-1. The `rmt.text_encoding` option applies only to v1 names.
+ATASCII reference: Atari 800 Technical Reference Notes, Appendix G,
+https://www.atarimania.com/documents/atari-800-technical-reference-notes.pdf
 The internal `atari8_rmt_v2_inspect` also validates the draft RMX1 metadata
 segment, its required run-address segment and bounded typed extra segments;
 it reports whether PLR or TUN is present and exposes the metadata text as a

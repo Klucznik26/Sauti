@@ -202,6 +202,19 @@ static void test_v2_metadata_fields(void)
       CHECK(atari8_rmt_v2_metadata_next(&inspection,&offset,&field)==ATARI8_RMT_BAD_FORMAT && offset==0); }
 }
 
+static void test_v2_atascii(void)
+{
+    for (unsigned i=0;i<256u;++i) {
+        uint32_t scalar=0xdeadbeefu;
+        unsigned c=i&0x7fu;
+        bool valid=c>=0x20u && c<0x7du;
+        CHECK(atari8_rmt_atascii_scalar((uint8_t)i,&scalar)==valid);
+        if (!valid) CHECK(scalar==0xdeadbeefu);
+        else CHECK(scalar==(c==0x60u ? 0x2666u : (c==0x7bu ? 0x2660u : c)));
+    }
+    CHECK(!atari8_rmt_atascii_scalar('A',NULL));
+}
+
 static void test_events(void)
 {
     static const uint8_t bytes[]={0xc5,0x9b, 0x7d,0x02, 0xbe,
@@ -469,6 +482,7 @@ int main(int argc, char **argv)
     test_instrument_names();
     test_v2_inspection();
     test_v2_metadata_fields();
+    test_v2_atascii();
     test_envelope();
     test_song();
     size_t n=module(p,false,false);

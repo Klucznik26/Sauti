@@ -343,6 +343,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
     const RmtCodec *codec=state;
     const Atari8RmtInfo *info;
     Atari8RmtText text={0};
+    bool atascii=false;
     if (!codec || !key) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     info=atari8_rmt_stream_info(codec->stream);
     if (word_equal(key,"title")) {
@@ -360,6 +361,31 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
         if (r!=ATARI8_RMT_OK) return map_result(r);
     } else return MAKTABASAUTI_E_OUT_OF_RANGE;
     if (!text.data) return MAKTABASAUTI_E_OUT_OF_RANGE;
+    atascii=info->version==2u && !prefix_equal(key,"instrument.");
+    if (atascii) {
+        size_t bytes=0;
+        for (size_t i=0;i<text.size;++i) {
+            uint32_t scalar=0;
+            if (!atari8_rmt_atascii_scalar(text.data[i],&scalar))
+                return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+            bytes+=scalar<0x80u ? 1u : 3u;
+        }
+        if (needed) *needed=bytes+1u;
+        if (!buffer || capacity<bytes+1u) return MAKTABASAUTI_E_BUFFER_TOO_SMALL;
+        size_t out=0;
+        for (size_t i=0;i<text.size;++i) {
+            uint32_t scalar=0;
+            (void)atari8_rmt_atascii_scalar(text.data[i],&scalar);
+            if (scalar<0x80u) buffer[out++]=(char)scalar;
+            else {
+                buffer[out++]=(char)(0xe0u|(scalar>>12));
+                buffer[out++]=(char)(0x80u|((scalar>>6)&0x3fu));
+                buffer[out++]=(char)(0x80u|(scalar&0x3fu));
+            }
+        }
+        buffer[out]='\0';
+        return MAKTABASAUTI_OK;
+    }
     /* RMT does not declare an encoding: UTF-8 validation is the default;
      * Latin-1 is an explicit caller choice, never automatic detection. */
     size_t bytes=text.size;

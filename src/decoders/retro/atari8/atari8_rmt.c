@@ -87,9 +87,11 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
             }
             if (field.value_size<2u || field.value[0]!='"' ||
                 field.value[field.value_size-1u]!='"') return ATARI8_RMT_BAD_FORMAT;
-            for (size_t i=1u;i+1u<field.value_size;++i)
-                if (field.value[i]<0x20u || field.value[i]>0x7eu || field.value[i]=='"')
+            for (size_t i=1u;i+1u<field.value_size;++i) {
+                uint32_t scalar;
+                if (field.value[i]=='"' || !atari8_rmt_atascii_scalar(field.value[i],&scalar))
                     return ATARI8_RMT_UNSUPPORTED;
+            }
             if (bit==1u) { x.name=field.value+1u; x.name_size=field.value_size-2u; }
             else if (bit==2u) { x.author=field.value+1u; x.author_size=field.value_size-2u; }
             else { x.date=field.value+1u; x.date_size=field.value_size-2u; }
@@ -248,6 +250,16 @@ Atari8RmtResult atari8_rmt_v2_metadata_next(const Atari8RmtV2Inspection *inspect
     x.value=inspection->metadata+value; x.value_size=end-value;
     *field=x; *offset=end+1u;
     return ATARI8_RMT_OK;
+}
+
+bool atari8_rmt_atascii_scalar(uint8_t byte, uint32_t *scalar)
+{
+    uint8_t c=(uint8_t)(byte&0x7fu);
+    if (!scalar || c<0x20u || c>=0x7du) return false;
+    if (c==0x60u) *scalar=0x2666u;
+    else if (c==0x7bu) *scalar=0x2660u;
+    else *scalar=c;
+    return true;
 }
 
 static uint16_t track_address(const Atari8RmtInfo *info, size_t number)

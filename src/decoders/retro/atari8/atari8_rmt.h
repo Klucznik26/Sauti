@@ -65,6 +65,9 @@ typedef struct {
 } Atari8RmtV2Field;
 Atari8RmtResult atari8_rmt_v2_metadata_next(const Atari8RmtV2Inspection *inspection,
                                             size_t *offset, Atari8RmtV2Field *field);
+/* Convert a supported printable ATASCII byte to a Unicode scalar. Inverse
+ * video is discarded; control and unsupported graphical bytes fail. */
+bool atari8_rmt_atascii_scalar(uint8_t byte, uint32_t *scalar);
 
 typedef struct {
     const uint8_t *data;
