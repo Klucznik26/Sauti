@@ -87,11 +87,10 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
             }
             if (field.value_size<2u || field.value[0]!='"' ||
                 field.value[field.value_size-1u]!='"') return ATARI8_RMT_BAD_FORMAT;
-            for (size_t i=1u;i+1u<field.value_size;++i) {
-                uint32_t scalar;
-                if (field.value[i]=='"' || !atari8_rmt_atascii_scalar(field.value[i],&scalar))
-                    return ATARI8_RMT_UNSUPPORTED;
-            }
+            /* Keep raw text even when a glyph has no Unicode mapping here:
+             * unsupported presentation must not prevent audio playback. */
+            for (size_t i=1u;i+1u<field.value_size;++i)
+                if (field.value[i]=='"') return ATARI8_RMT_BAD_FORMAT;
             if (bit==1u) { x.name=field.value+1u; x.name_size=field.value_size-2u; }
             else if (bit==2u) { x.author=field.value+1u; x.author_size=field.value_size-2u; }
             else { x.date=field.value+1u; x.date_size=field.value_size-2u; }

@@ -107,6 +107,21 @@ static void v2_metadata_only(bool stereo)
           !strcmp(text,"Son\xe2\x99\xa6\xe2\x99\xa0"));
     maktabasauti_rmt_desc.close(state);
     state=NULL; h.options=NULL; h.count=0;
+    size_t title_pos=0;
+    for (size_t i=0;i+7u<=pos;++i) if (!memcmp(saved+i,"NAME \"\xd3",7u)) {
+        title_pos=i+6u; break;
+    }
+    CHECK(title_pos!=0);
+    saved[title_pos]=0x80; /* Unsupported ATASCII graphic, but valid metadata. */
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    strcpy(text,"guard"); needed=123;
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,sizeof(text),&needed)==
+          MAKTABASAUTI_E_UNSUPPORTED_FEATURE && needed==123 && !strcmp(text,"guard"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"artist",text,sizeof(text),&needed)==MAKTABASAUTI_OK &&
+          !strcmp(text,"Artist"));
+    CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&
+          !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
+    maktabasauti_rmt_desc.close(state); state=NULL; saved[title_pos]=0xd3;
     for (size_t i=0;i+7u<=pos;++i) if (!memcmp(saved+i,"SONGS 1",7u)) {
         saved[i+6]='2'; break;
     }

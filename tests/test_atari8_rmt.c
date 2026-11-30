@@ -144,7 +144,7 @@ static void test_v2_inspection(void)
     CHECK(atari8_rmt_parse(p,complete,&playable)==ATARI8_RMT_UNSUPPORTED);
     memcpy(p+first+9,"NAME",4);
     p[first+15]=0x80;
-    CHECK(atari8_rmt_parse(p,complete,&playable)==ATARI8_RMT_UNSUPPORTED);
+    CHECK(atari8_rmt_parse(p,complete,&playable)==ATARI8_RMT_OK && playable.name[0]==0x80);
     p[first+15]='X'; p[first+14]='!';
     CHECK(atari8_rmt_parse(p,complete,&playable)==ATARI8_RMT_BAD_FORMAT);
     p[first+14]='"';
