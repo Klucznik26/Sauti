@@ -81,8 +81,23 @@ static void early_end_note_test(void)
     for (unsigned i=0;i<2000 && player.song.sequence_line==0;++i)
         CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
     CHECK(player.song.sequence_line==1 && player.voice[0].note==20 &&
-          player.voice[0].track_note==20 && player.voice[0].envelope.looped &&
+          player.voice[0].track_note==20 && player.voice[0].resolved_note==20 &&
+          player.voice[0].envelope.looped &&
           player.track_volume[0]==12);
+    /* Direct-frequency command with linked bass uses the resolved note.
+     * A pending note must change the 16-bit divider without retriggering. */
+    m[0x31]=255; m[0x32]=0; m[0x33]=1;
+    m[0x16+14]=m[0x16+17]=0x16;
+    CHECK(atari8_rmt_player_open(&player,data,6u+0x41u,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK && player.voice[1].note==5);
+    uint16_t initial=(uint16_t)(player.core.pokey[0].audf[0] |
+                                ((uint16_t)player.core.pokey[0].audf[1]<<8));
+    for (unsigned i=0;i<2000 && player.song.sequence_line==0;++i)
+        CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    uint16_t changed=(uint16_t)(player.core.pokey[0].audf[0] |
+                                ((uint16_t)player.core.pokey[0].audf[1]<<8));
+    CHECK(player.song.sequence_line==1 && player.voice[1].resolved_note==20 &&
+          player.voice[1].envelope.looped && changed!=initial);
 }
 
 static void volume_test(void)

@@ -77,6 +77,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
             if (event->has_pending_note && next.active[ch]) {
                 next.voice[ch].note=event->pending_note;
                 next.voice[ch].track_note=event->pending_note;
+                next.voice[ch].resolved_note=event->pending_note;
             }
             next.track_volume[ch]=event->event.volume;
             if (event->event.type==ATARI8_RMT_NOTE) {

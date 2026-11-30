@@ -2893,8 +2893,11 @@ three independently populated patterns, variable track lengths and tempo
 changes over 30,000 frame-boundary register rows. It does not establish
 intermediate-write or PCM equivalence.
 Another 300 cases with seed 20261230 also passed over 60,000 rows. Seed
-20261229 exposed a separate unresolved frequency mismatch at case 275,
-frame 38, so the wider randomized space is not fully compatible yet.
+20261229 exposed a linked-bass frequency mismatch at case 275, frame 38:
+the pending note also has to update the resolved-note state used by direct
+joined playback. After that correction, the isolated case matched all
+registers for 200 frames, including a 1x variant. The optional reference
+suite repeats the seed through that case.
 The generator's `--tempo` mode adds simultaneous conflicting speed changes
 and track jumps on both tracks. In 300 stereo cases, 30,000 sampled rows
 matched ASAP; 100 cases were repeated under ASan/UBSan and added to the
