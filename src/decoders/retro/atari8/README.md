@@ -2768,8 +2768,10 @@ feature coverage remain incomplete. Options include `sample_rate` (or
 0–255, and `rmt.loops` 0–1000000 or `infinite`. The common `sample_rate`
 overrides `rmt.sample_rate`; `rmt.loops` overrides common `loop=on/off`.
 One loop is the default. Explicitly requested finite loop counts fail if
-bounded cycle analysis cannot establish a limit; the default may instead
-leave the length unknown. A scheduler cycle is not necessarily an audio loop.
+bounded cycle analysis cannot establish a limit; the default instead leaves
+the length unknown when analysis encounters a later invalid sequence or an
+unsupported feature, allowing any playable prefix to be read before the
+decoder reports the error. A scheduler cycle is not necessarily an audio loop.
 Optional names are exposed as case-insensitive `title` and `instrument.N`
 tags (zero-based instrument numbers). Only present instruments consume a
 name entry. Since v1 does not identify the names' encoding, the public UTF-8

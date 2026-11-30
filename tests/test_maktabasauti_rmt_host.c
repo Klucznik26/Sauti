@@ -275,6 +275,29 @@ static void late_error(const maktabasauti_registry_t *registry)
     maktabasauti_decoder_close(decoder);
 }
 
+static void late_sequence_error(const maktabasauti_registry_t *registry)
+{
+    uint8_t data[128]; maktabasauti_io_t io;
+    maktabasauti_open_params_t params={0}; maktabasauti_decoder_t *decoder=NULL;
+    maktabasauti_stream_info_t info={0}; int16_t output[5000]; size_t got;
+    maktabasauti_option_t loops={"rmt.loops","1"};
+    size_t size=fixture(data,false);
+    data[6+0x2f]=1; data[6+0x30]=data[6+0x31]=data[6+0x32]=0xff;
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK);
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.io=io; params.registry=registry;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    info.struct_size=sizeof(info);
+    CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH);
+    CHECK(maktabasauti_decoder_read(decoder,output,5000,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_E_CORRUPT_DATA && got>0 && got<5000);
+    CHECK(maktabasauti_decoder_reset(decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,output,1,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1);
+    maktabasauti_decoder_close(decoder); decoder=NULL;
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK);
+    params.io=io; params.options=&loops; params.option_count=1;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_E_CORRUPT_DATA && !decoder);
+}
+
 static void real_module(const maktabasauti_registry_t *registry, const char *path)
 {
     FILE *file=fopen(path,"rb");
@@ -614,6 +637,7 @@ int main(int argc, char **argv)
     instrument_after_sequence(registry);
     shared_instruments(registry);
     late_error(registry);
+    late_sequence_error(registry);
     options_test(registry);
     subsong_test(registry);
     command7_option_test(registry);
