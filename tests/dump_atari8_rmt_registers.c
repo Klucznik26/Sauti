@@ -55,6 +55,7 @@ int main(int argc, char **argv)
     char *end;
     int16_t frame[2];
     Atari8RmtTuning tuning;
+    Atari8RmtInfo info;
     bool custom=(argc==5 || argc==6) && !strcmp(argv[3],"--tuning");
     bool debug=(argc==4 && !strcmp(argv[3],"d")) ||
                (custom && argc==6 && !strcmp(argv[5],"d"));
@@ -70,7 +71,8 @@ int main(int argc, char **argv)
     if (!data || !player) { fclose(file); free(data); free(player); return 2; }
     bool ok=fread(data,1,(size_t)size,file)==(size_t)size;
     if (fclose(file)) ok=false;
-    if (!ok || atari8_rmt_player_open(player,data,(size_t)size,0,48000,false)!=ATARI8_RMT_OK) {
+    if (!ok || atari8_rmt_parse(data,(size_t)size,&info)!=ATARI8_RMT_OK ||
+        atari8_rmt_player_open(player,data,(size_t)size,0,48000,info.metadata_ntsc)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
     }
     if (custom && (!load_tuning(argv[4],&tuning) || atari8_rmt_player_set_tuning(player,&tuning)!=ATARI8_RMT_OK)) {
@@ -79,10 +81,11 @@ int main(int argc, char **argv)
     for (unsigned long tick=0;tick<ticks;++tick) {
         /* ASAP dumps at a video frame boundary, after the last instrument
          * call within that frame for multi-speed modules. */
-        uint64_t cycles=(uint64_t)tick*312u*114u +
+        unsigned lines=info.metadata_ntsc ? 262u : 312u;
+        uint64_t cycles=(uint64_t)tick*lines*114u +
                         (uint64_t)(player->song.info.engine_speed-1u)*player->interval_cycles;
         if (player->song.info.metadata_fastplay)
-            cycles=((uint64_t)tick+1u)*312u*114u-57u;
+            cycles=((uint64_t)tick+1u)*lines*114u-57u;
         uint64_t target=cycles*48000u/player->pcm.clock_hz+1u;
         while (player->frames<target) {
             Atari8RmtSong before;

@@ -96,11 +96,11 @@ def zero_speed_command(data):
     return data
 
 
-def v2_fastplay(data, fastplay):
+def v2_fastplay(data, fastplay, ntsc=False):
     """Add draft-v2 metadata to a generated v1 fixture."""
     data=bytearray(data)
     data[13]=2
-    metadata=b'RMX1\x9bFASTPLAY '+str(fastplay).encode()+b'\x9b\x00\x60'
+    metadata=b'RMX1\x9b'+(b'NTSC\x9b' if ntsc else b'')+b'FASTPLAY '+str(fastplay).encode()+b'\x9b\x00\x60'
     end=0x2000+len(metadata)-1
     return data+struct.pack('<HH',0x2000,end)+metadata+struct.pack('<HHH',0x02e0,0x02e1,end)
 

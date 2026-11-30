@@ -99,6 +99,9 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         for fastplay in 78 100 312 500 1000; do
             "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --wide --wide-notes --tempo --tables --fastplay "$fastplay" --cases 30 --frames 100 --seed 20261226
         done
+        for fastplay in 131 262 524; do
+            "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --wide --wide-notes --tempo --tables --ntsc --fastplay "$fastplay" --cases 50 --frames 100 --seed 20261227
+        done
         "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --cases 100 --frames 50 --switch --tables
     fi
     if [ -n "${RMT_REFERENCE_SAP:-}" ]; then

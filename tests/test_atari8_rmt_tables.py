@@ -27,6 +27,12 @@ class TestTableFixture(unittest.TestCase):
             self.assertEqual(payload,b'RMX1\x9bFASTPLAY '+str(value).encode()+b'\x9b\x00\x60')
             self.assertEqual(end,0x2000+len(payload)-1)
             self.assertEqual(data[-6:],bytes((0xe0,2,0xe1,2,end&255,end>>8)))
+        ntsc=v2_fastplay(original,131,True)
+        start=len(original)
+        self.assertEqual(ntsc[start+4:-6],b'RMX1\x9bNTSC\x9bFASTPLAY 131\x9b\x00\x60')
+        end=int.from_bytes(ntsc[start+2:start+4],"little")
+        self.assertEqual(end,0x2000+len(ntsc[start+4:-6])-1)
+        self.assertEqual(ntsc[-6:],bytes((0xe0,2,0xe1,2,end&255,end>>8)))
 
     def test_zero_speed_command_layout(self):
         if FIXTURE is None:

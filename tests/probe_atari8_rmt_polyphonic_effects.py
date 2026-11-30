@@ -141,6 +141,7 @@ def main():
     p.add_argument("--save-case",type=Path,help="save the first selected generated RMT case")
     p.add_argument("--engine-speed",type=int,choices=(1,2,3,4),help="override the generated engine speed")
     p.add_argument("--fastplay",type=int,help="compare v2 FASTPLAY with an equivalent SAP schedule")
+    p.add_argument("--ntsc",action="store_true",help="compare v2 NTSC timing (requires --fastplay)")
     p.add_argument("--show-around",type=int,help="print a small trace window for the first selected case")
     a=p.parse_args()
     if not 1<=a.cases<=10000 or not 1<=a.frames<=1000 or not 0<=a.start_case<a.cases:
@@ -149,6 +150,8 @@ def main():
         p.error("invalid AUDCTL")
     if a.fastplay is not None and not 1<=a.fastplay<=32767:
         p.error("FASTPLAY must be in 1..32767")
+    if a.ntsc and a.fastplay is None:
+        p.error("--ntsc requires --fastplay")
     if (a.clear_audctl or a.force_audctl is not None) and (a.audctl0 is not None or a.audctl1 is not None):
         p.error("independent and global AUDCTL overrides cannot be combined")
     if a.channel_map:
@@ -191,7 +194,7 @@ def main():
                 data=expand_tables(data,rng)
             if case<a.start_case:
                 continue
-            tested_data=v2_fastplay(data,a.fastplay) if a.fastplay is not None else data
+            tested_data=v2_fastplay(data,a.fastplay,a.ntsc) if a.fastplay is not None else data
             if a.save_case and case==a.start_case:
                 a.save_case.write_bytes(tested_data)
             path.write_bytes(tested_data)
@@ -200,6 +203,8 @@ def main():
                 raise RuntimeError("unexpected reference SAP timing/header layout")
             fastplay=a.fastplay if a.fastplay is not None else 312//data[12]
             header=header.replace(b"TYPE B\r\n",b"TYPE B\r\nFASTPLAY "+str(fastplay).encode()+b"\r\n",1)
+            if a.ntsc:
+                header=header.replace(b"TYPE B\r\n",b"NTSC\r\nTYPE B\r\n",1)
             reference_path.write_bytes(header+data[2:]+sap[end:])
             ref=read_reference(a.asapscan.resolve(),reference_path,a.frames)
             result=subprocess.run([str(a.dump.resolve()),str(path),str(a.frames)],check=True,capture_output=True,text=True)

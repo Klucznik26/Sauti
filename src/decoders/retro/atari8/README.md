@@ -1502,6 +1502,11 @@ tests cover PAL/NTSC and mono/stereo. Extremely short intervals are modeled
 as ideal high-level calls; a `FASTPLAY 1` reference probe disagrees with the
 CPU-driven ASAP player, so this does not establish emulation of player-call
 overruns or cycle-exact timing at such rates.
+With NTSC selected in v2 metadata and equivalent SAP wrappers, 50 generated
+stereo modules for each FASTPLAY value 131, 262 and 524 matched 100 sampled
+frames against local ASAP. The cases combine wide note and effect parameters,
+tempo changes and multiple instrument table entries. This compares snapshots,
+not intermediate register writes or PCM fidelity.
 `atari8_rmt_v2_metadata_next` iterates the raw RMX records in order,
 preserving repeated keys and the original ATASCII values and quotes. It
 does not yet interpret playback-affecting tags; malformed or truncated
