@@ -624,13 +624,13 @@ static void test_shared_instrument_data(void)
     CHECK(atari8_rmt_parse(p,6u+0x48u,&info)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_instrument(&info,0,&bounded)==ATARI8_RMT_OK && bounded.size==16);
     CHECK(atari8_rmt_envelope_init(&cursor,&bounded)==ATARI8_RMT_BAD_FORMAT);
-    CHECK(atari8_rmt_instrument_playback(&info,0,&playable)==ATARI8_RMT_OK && playable.size==38);
+    CHECK(atari8_rmt_instrument_playback(&info,0,&playable)==ATARI8_RMT_OK && playable.size==46);
     CHECK(atari8_rmt_envelope_init(&cursor,&playable)==ATARI8_RMT_OK);
     for (unsigned i=0;i<5;++i) CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK);
     CHECK(cursor.looped);
     word(m+0x12,0x401b); /* second pointer overlaps even the first header */
     CHECK(atari8_rmt_instrument(&info,0,&bounded)==ATARI8_RMT_BAD_FORMAT);
-    CHECK(atari8_rmt_instrument_playback(&info,0,&playable)==ATARI8_RMT_OK && playable.size==38);
+    CHECK(atari8_rmt_instrument_playback(&info,0,&playable)==ATARI8_RMT_OK && playable.size==46);
     { static const uint8_t names[]="Song\0First\0Second"; Atari8RmtText text;
       size_t end=6u+0x48u;
       word(p+end,0x4048); word(p+end+2,0x4048+sizeof(names)-1u);
@@ -638,6 +638,22 @@ static void test_shared_instrument_data(void)
       CHECK(atari8_rmt_parse(p,end+4+sizeof(names),&info)==ATARI8_RMT_OK);
       CHECK(atari8_rmt_instrument_name(&info,0,&text)==ATARI8_RMT_OK && text.size==5 && !memcmp(text.data,"First",5));
       CHECK(atari8_rmt_instrument_name(&info,1,&text)==ATARI8_RMT_OK && text.size==6 && !memcmp(text.data,"Second",6)); }
+    /* Envelope bytes can overlap the following sequence inside the segment. */
+    module(p,false,false); word(m+0x10,0x401a); word(m+0x12,0);
+    word(m+14,0x4028); word(p+4,0x402f);
+    { static const uint8_t header[]={13,12,14,14,0,0,0,0,0,0,0,0,0,0};
+      static const uint8_t sequence[]={1,1,1,1,0xfe,0,0x28,0x40};
+      memcpy(m+0x1a,header,sizeof(header)); memcpy(m+0x28,sequence,sizeof(sequence)); }
+    CHECK(atari8_rmt_parse(p,6u+0x30u,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_instrument(&info,0,&bounded)==ATARI8_RMT_OK && bounded.size==14);
+    CHECK(atari8_rmt_envelope_init(&cursor,&bounded)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_instrument_playback(&info,0,&playable)==ATARI8_RMT_OK && playable.size==22);
+    CHECK(atari8_rmt_envelope_init(&cursor,&playable)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK &&
+          step.volume_left==1 && step.portamento && step.parameter==1);
+    info.segment_size=0x29; /* only the first envelope byte is available */
+    CHECK(atari8_rmt_instrument_playback(&info,0,&playable)==ATARI8_RMT_OK && playable.size==15);
+    CHECK(atari8_rmt_envelope_init(&cursor,&playable)==ATARI8_RMT_BAD_FORMAT);
 }
 
 static void test_envelope(void)

@@ -176,8 +176,8 @@ typedef struct {
 Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
                                       Atari8RmtInstrument *instrument);
 /* Replay view: instrument pointers need not delimit each other's data.
- * Reads remain within the first load segment before the sequence table and
- * within the player's 8-bit instrument index range. */
+ * Reads remain within the first load segment and within the player's 8-bit
+ * instrument index range, including when data overlaps the sequence. */
 Atari8RmtResult atari8_rmt_instrument_playback(const Atari8RmtInfo *info, size_t number,
                                                Atari8RmtInstrument *instrument);
 
