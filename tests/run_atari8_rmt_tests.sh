@@ -87,6 +87,7 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_patterns.py "$out/registers" "$RMT_ASAPSCAN" --cases 100 --frames 180 --seed 20270107 --tracks 8 --track-jumps
         "$PYTHON" tests/probe_atari8_rmt_patterns.py "$out/registers" "$RMT_ASAPSCAN" --cases 100 --frames 160 --seed 20270110 --tracks 8 --instruments 8 --track-jumps
         "$PYTHON" tests/probe_atari8_rmt_patterns.py "$out/registers" "$RMT_ASAPSCAN" --cases 100 --frames 200 --seed 20270113 --tracks 8 --instruments 8 --track-jumps --switch-instruments
+        "$PYTHON" tests/probe_atari8_rmt_patterns.py "$out/registers" "$RMT_ASAPSCAN" --cases 100 --frames 240 --seed 20270117 --tracks 8 --instruments 8 --track-jumps --switch-instruments --multi-tables
         "$PYTHON" tests/probe_atari8_rmt_patterns.py "$out/registers" "$RMT_ASAPSCAN" --cases 50 --frames 500 --seed 20270115 --tracks 8 --instruments 8 --track-jumps --switch-instruments --long-pauses
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 1000 --frames 6 --seed 42
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 500 --frames 6 --seed 1

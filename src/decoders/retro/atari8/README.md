@@ -2922,6 +2922,11 @@ two more seeds with instrument changes within tracks matched 800 modules
 over 160,000 rows. Independent fixture tests check instrument pointers and
 indices, and the optional reference suite repeats a subset. This does not
 cover arbitrary custom drivers, intermediate writes or PCM fidelity.
+With independently sized two-to-seven-entry tables on all eight instruments,
+three seeds matched 1,200 stereo modules over 288,000 sampled register rows;
+each also varied track jumps and instrument switches. Fixture-layout checks
+cover every generated table size, and the optional ASAP suite repeats a
+subset. These results do not prove all effect interactions or PCM fidelity.
 With extended pauses and pattern lengths through 256 rows, two further
 seeds matched 600 eight-track cases over 300,000 sampled rows. A separate
 256-row fixture with a 255-row pause matched 1,100 frames when every channel

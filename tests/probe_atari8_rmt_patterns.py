@@ -13,12 +13,12 @@ from probe_atari8_rmt_polyphonic_effects import make_case
 from probe_atari8_rmt_stereo_filters import fixture
 
 
-def generated(rng, track_count=2, track_jumps=False, instrument_count=2, switch_instruments=False, long_pauses=False):
+def generated(rng, track_count=2, track_jumps=False, instrument_count=2, switch_instruments=False, long_pauses=False, multi_tables=False):
     data=make_case(rng,wide=True)
     m=bytearray(data[6:])
     m[4]=rng.choice((0,8,32,64,128,255)) if long_pauses else rng.randint(3,16)
     m[5]=rng.randint(1,8)
-    if track_count==2 and instrument_count==2:
+    if track_count==2 and instrument_count==2 and not multi_tables:
         track_start=m[0x14]+256*m[0x16]-0x4000
         m=m[:track_start]
     else:
@@ -27,12 +27,25 @@ def generated(rng, track_count=2, track_jumps=False, instrument_count=2, switch_
             extra=make_case(rng,wide=True)[6:]
             instruments.extend((bytes(extra[0x18:0x2b]),bytes(extra[0x2b:0x3e])))
         instruments=instruments[:instrument_count]
+        if multi_tables:
+            expanded=[]
+            for source in instruments:
+                instrument=bytearray(source)
+                length=rng.randint(2,7)
+                instrument[0]=11+length
+                instrument[1]=12+rng.randrange(length)
+                instrument[2]=15+length
+                instrument[3]=12+length
+                instrument[13:13]=bytes(rng.randrange(256) for _ in range(length-1))
+                expanded.append(instrument)
+            instruments=expanded
         m=m[:16]
         track_table=0x4010+2*instrument_count
         instrument_start=track_table+2*track_count
         m[8:16]=struct.pack('<HHHH',0x4010,track_table,track_table+track_count,0)
-        for index in range(instrument_count):
-            m.extend(struct.pack('<H',instrument_start+19*index))
+        for instrument in instruments:
+            m.extend(struct.pack('<H',instrument_start))
+            instrument_start+=len(instrument)
         m.extend(bytes(2*track_count))
         m.extend(b''.join(instruments))
     tracks=[]
@@ -91,6 +104,7 @@ def main():
     p.add_argument('--instruments',type=int,default=2,choices=range(2,9),help='number of independently generated instruments')
     p.add_argument('--switch-instruments',action='store_true',help='vary instruments within each track')
     p.add_argument('--long-pauses',action='store_true',help='include extended pauses and long pattern lengths')
+    p.add_argument('--multi-tables',action='store_true',help='give each instrument a longer independent table')
     a=p.parse_args()
     if not 1<=a.cases<=10000 or not 1<=a.frames<=1000:
         p.error('invalid case or frame count')
@@ -105,7 +119,7 @@ def main():
             raise RuntimeError('reference SAP must contain one module segment')
         start,end=matches[0]
         for case in range(a.cases):
-            data=generated(rng,a.tracks,a.track_jumps,a.instruments,a.switch_instruments,a.long_pauses)
+            data=generated(rng,a.tracks,a.track_jumps,a.instruments,a.switch_instruments,a.long_pauses,a.multi_tables)
             rmt.write_bytes(data)
             header,n=re.subn(rb'(?m)^TIME [^\r\n]*',b'TIME 05:00',sap[:start])
             if n!=1 or header.count(b'TYPE B\r\n')!=1 or b'FASTPLAY ' in header:
