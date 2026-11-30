@@ -1,8 +1,11 @@
 /* Bounded libFuzzer target for the native RMT parser and voice scheduler. */
 #include "../src/decoders/retro/atari8/atari8_rmt_player.h"
 #include "../src/decoders/retro/atari8/atari8_rmt_cycle.h"
+#include "../src/decoders/retro/atari8/atari8_rmt_stream.h"
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
@@ -69,6 +72,25 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         if (size && (data[size-1u]&1u)) (void)atari8_rmt_player_set_tuning(&player,&modern);
         for (unsigned n=0;n<8;++n)
             if (atari8_rmt_player_next(&player,frame)!=ATARI8_RMT_OK) break;
+    }
+    /* Exercise owned input and deterministic seeking as well as the borrowed
+     * parser/player. Limit this expensive path to a fraction of valid files. */
+    if (size && !(data[size-1u]&7u)) {
+        Atari8RmtStream *stream=NULL;
+        if (atari8_rmt_stream_open(&stream,data,size,0,8000,false)==ATARI8_RMT_OK) {
+            int16_t original[16][2], replayed[16][2];
+            size_t got=0, again=0;
+            Atari8RmtResult r=atari8_rmt_stream_read(stream,original,16,&got);
+            if (r==ATARI8_RMT_OK && got==16u) {
+                if (atari8_rmt_stream_seek(stream,0)!=ATARI8_RMT_OK ||
+                    atari8_rmt_stream_read(stream,replayed,16,&again)!=ATARI8_RMT_OK ||
+                    again!=got || memcmp(original,replayed,sizeof(original))) abort();
+                if (atari8_rmt_stream_seek(stream,5)!=ATARI8_RMT_OK ||
+                    atari8_rmt_stream_read(stream,replayed,11,&again)!=ATARI8_RMT_OK ||
+                    again!=11u || memcmp(original+5,replayed,11u*sizeof(*original))) abort();
+            }
+            atari8_rmt_stream_close(stream);
+        }
     }
     return 0;
 }

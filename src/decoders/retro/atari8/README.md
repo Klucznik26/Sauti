@@ -2755,13 +2755,16 @@ a truncated instrument name is corrupt data. Parser tests cover sparse
 instrument tables and names missing at the end of the optional segment.
 
 The bounded libFuzzer target `tests/fuzz_atari8_rmt.c` exercises parsing,
-instrument names and envelopes, track and song cursors, cycle analysis and
-the first eight player samples after a successful open. A local ASan/UBSan
+instrument names and envelopes, track and song cursors, cycle analysis,
+the first eight player samples and, on a subset of inputs, stream replay
+after seeking to zero. A local ASan/UBSan
 run completed 100,000 mutations with generated seeds and three locally
 available RMT modules, without sanitizer findings. An earlier parser/voice
 only run completed 1,000,000 mutations. This is bounded robustness testing,
 not proof of full playback or complete format compatibility; external music
 and generated corpus files are not included in the repository.
+The extended stream/seek target also completed 1,000,000 runs under
+ASan/UBSan with a locally generated seed corpus, without findings.
 
 For a self-contained regression run, use `sh tests/run_atari8_rmt_tests.sh`.
 It builds with C99, ASan and UBSan and runs parser, voice, cycle, player,
@@ -2836,7 +2839,7 @@ about PCM or register writes between sampled frame boundaries.
 
     clang -std=c11 -O1 -g -fsanitize=fuzzer,address,undefined \
         -fno-sanitize-recover=undefined tests/fuzz_atari8_rmt.c \
-        src/decoders/retro/atari8/atari8_{rmt,rmt_voice,rmt_cycle,rmt_player,core,pokey,pcm}.c \
+        src/decoders/retro/atari8/atari8_{rmt,rmt_voice,rmt_cycle,rmt_player,rmt_stream,core,pokey,pcm}.c \
         -o build/fuzz_atari8_rmt
     ASAN_OPTIONS=detect_leaks=0 build/fuzz_atari8_rmt -runs=100000 /path/to/local/seed-corpus
 
