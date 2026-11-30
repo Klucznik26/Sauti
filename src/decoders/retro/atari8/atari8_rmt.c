@@ -585,9 +585,10 @@ Atari8RmtResult atari8_rmt_envelope_next(Atari8RmtEnvelopeCursor *cursor,
     if (!cursor || !step || !cursor->instrument.data)
         return ATARI8_RMT_BAD_FORMAT;
     start=(size_t)cursor->instrument.table_end+1u;
-    if (start<12u || cursor->offset<start ||
+    bool wrapped=cursor->instrument.envelope_end==253u && cursor->offset%3u==0u;
+    if (start<12u || (!wrapped && cursor->offset<start) ||
         cursor->offset>cursor->instrument.envelope_end ||
-        (cursor->offset-start)%3u || cursor->offset>cursor->instrument.size ||
+        (!wrapped && (cursor->offset-start)%3u) || cursor->offset>cursor->instrument.size ||
         cursor->instrument.size-cursor->offset<3u ||
         cursor->instrument.envelope_loop<start ||
         cursor->instrument.envelope_loop>cursor->instrument.envelope_end ||
@@ -603,11 +604,16 @@ Atari8RmtResult atari8_rmt_envelope_next(Atari8RmtEnvelopeCursor *cursor,
     out.command=(control>>4)&7u;
     out.filter=(control&0x80u)!=0;
     out.parameter=next.instrument.data[next.offset+2u];
-    if (next.offset==next.instrument.envelope_end) {
+    /* The original player advances its envelope offset in one byte before
+     * comparing it to the end. At $fd, adding three wraps to zero instead
+     * of reaching the loop point, and traverses the instrument header. */
+    size_t following=next.offset+3u;
+    if (next.instrument.envelope_end==253u) following=(uint8_t)following;
+    if (following>next.instrument.envelope_end) {
         next.offset=next.instrument.envelope_loop;
         next.looped=true;
     } else {
-        next.offset+=3u;
+        next.offset=following;
     }
     *cursor=next;
     *step=out;

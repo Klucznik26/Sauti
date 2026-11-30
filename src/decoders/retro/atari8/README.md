@@ -2770,6 +2770,16 @@ register rows; 300 additional cases with a note retrigger covered 15,000
 rows. All matched ASAP. A 100-case retrigger subset also passed under
 ASan/UBSan and is part of the optional reference suite. These are mono
 synthetic tests, not proof of all table/instrument interactions.
+Its `--long` mode independently varies the table and envelope lengths,
+including an instrument occupying the full 256-byte offset range and
+relocation of track pointers across a page boundary. The optional effects
+suite runs 100 deterministic cases over 150 sampled frames each. Fixture
+layout tests check the pointer and loop arithmetic independently. When
+the last envelope step starts at offset $fd, advancing by three wraps the
+standard driver's 8-bit cursor to zero before the end comparison; Sauti
+models that wrap, including its traversal of the instrument header, rather
+than prematurely looping the envelope. This is a reference-player behavior,
+not evidence that tracker-produced instruments normally reach this limit.
 The generator's `--tempo` mode adds simultaneous conflicting speed changes
 and track jumps on both tracks. In 300 stereo cases, 30,000 sampled rows
 matched ASAP; 100 cases were repeated under ASan/UBSan and added to the

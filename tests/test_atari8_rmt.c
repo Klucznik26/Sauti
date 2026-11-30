@@ -430,6 +430,21 @@ static void test_envelope(void)
     CHECK(atari8_rmt_envelope_init(&cursor,&ins)==ATARI8_RMT_BAD_FORMAT);
     ins.envelope_loop=16; ins.size=21;
     CHECK(atari8_rmt_envelope_init(&cursor,&ins)==ATARI8_RMT_BAD_FORMAT);
+    {
+        uint8_t full[256]={0};
+        Atari8RmtInstrument long_ins={0};
+        long_ins.data=full; long_ins.size=sizeof(full);
+        long_ins.table_end=252; long_ins.envelope_end=253; long_ins.envelope_loop=253;
+        full[0]=0x65; full[1]=0x72; full[2]=0x34;
+        CHECK(atari8_rmt_envelope_init(&cursor,&long_ins)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK &&
+              cursor.offset==0 && !cursor.looped);
+        CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK &&
+              step.volume_left==5 && step.command==7 && step.parameter==0x34 && cursor.offset==3);
+        for (unsigned offset=3;offset<=252;offset+=3)
+            CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK);
+        CHECK(cursor.offset==253 && cursor.looped);
+    }
 }
 
 static void test_song(void)

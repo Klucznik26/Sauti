@@ -16,6 +16,7 @@ class TestTableFixture(unittest.TestCase):
             self.skipTest("generated mono fixture not supplied")
         original=FIXTURE.read_bytes()
         crossed_page=False
+        full_instrument=False
         for seed in range(300):
             data=long_table_case(original,random.Random(seed))
             module=data[6:]
@@ -37,7 +38,9 @@ class TestTableFixture(unittest.TestCase):
             self.assertEqual(module[sequence+4:sequence+8],bytes((0xfe,0,(0x4000+sequence)&255,(0x4000+sequence)>>8)))
             self.assertEqual(int.from_bytes(data[4:6],"little"),0x4000+len(module)-1)
             crossed_page|=track>=256
+            full_instrument|=end+3==256
         self.assertTrue(crossed_page)
+        self.assertTrue(full_instrument)
 
     def test_layout(self):
         if FIXTURE is None:

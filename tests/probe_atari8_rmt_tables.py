@@ -47,7 +47,7 @@ def table_case(original, rng, retrigger=False):
 def long_table_case(original, rng):
     """Build an instrument with independently sized table and envelope."""
     base=make_case(original,rng)
-    length=rng.choice((1,2,3,5,16,63,120,200,rng.randint(1,220)))
+    length=rng.choice((1,2,3,5,16,63,120,200,241,rng.randint(1,220)))
     steps=rng.randint(1,min(20,(256-12-length)//3))
     instrument=bytearray(base[6+0x14:6+0x20])
     instrument[0]=11+length
