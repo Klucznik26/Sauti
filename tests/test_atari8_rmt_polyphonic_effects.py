@@ -39,6 +39,18 @@ class TestPolyphonicFixture(unittest.TestCase):
         random_case=make_case(random.Random(7),switch=True)
         self.assertEqual(random_case[6+0x3e:6+0x4e],data[6+0x3e:6+0x4e])
 
+    def test_tempo_jump_layout(self):
+        data=retrigger_fixture(3,tempo=True)
+        module=data[6:]
+        sequence=int.from_bytes(module[14:16],"little")-0x4000
+        self.assertEqual(module[0x14:0x18],bytes((0x3e,0x49,0x40,0x40)))
+        self.assertEqual(module[0x3e:0x49],bytes((0x3f,2,0xd8,3,0x7e,0x3f,5,0xde,7,0xbf,0)))
+        self.assertEqual(module[0x49:0x54],bytes((0x3f,3,0xd8,7,0xbe,0x3f,1,0xd2,3,0xbf,0)))
+        self.assertEqual(sequence,0x54)
+        self.assertEqual(module[sequence+8:],bytes((0xfe,0,sequence,0x40)))
+        case=make_case(random.Random(42),tempo=True)
+        self.assertEqual(case[6+sequence:6+sequence+2],bytes((0,1)))
+
 
 if __name__=="__main__":
     unittest.main()

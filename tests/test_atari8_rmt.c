@@ -470,6 +470,27 @@ static void test_song(void)
     CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_BAD_FORMAT);
 }
 
+static void test_simultaneous_tempo(void)
+{
+    uint8_t p[128]; size_t n=module(p,false,false);
+    uint8_t *m=p+6; Atari8RmtInfo info; Atari8RmtSong song; Atari8RmtSongRow row;
+    word(p+4,0x402b); n=6u+0x2cu; m[4]=1;
+    m[0x14]=0x1a; m[0x15]=0x1f; m[0x16]=0;
+    m[0x17]=m[0x18]=0x40; m[0x19]=0;
+    { static const uint8_t tracks[]={0x3f,2,0xc5,3,0xff,0x3f,3,0xc6,7,0xff};
+      memcpy(m+0x1a,tracks,sizeof(tracks)); }
+    word(m+14,0x4024);
+    m[0x24]=0; m[0x25]=1; m[0x26]=m[0x27]=0xff;
+    m[0x28]=0xfe; m[0x29]=0; word(m+0x2a,0x4024);
+    CHECK(atari8_rmt_parse(p,n,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK && row.speed==3 &&
+          row.channel[0].has_speed && row.channel[1].has_speed);
+    m[0x24]=1; m[0x25]=0;
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK && row.speed==2);
+}
+
 int main(int argc, char **argv)
 {
     uint8_t p[128];
@@ -485,6 +506,7 @@ int main(int argc, char **argv)
     test_v2_atascii();
     test_envelope();
     test_song();
+    test_simultaneous_tempo();
     size_t n=module(p,false,false);
     CHECK(atari8_rmt_parse(p,n,&i)==ATARI8_RMT_OK);
     CHECK(i.channels==4 && i.track_length==256 && i.song_speed==6 &&

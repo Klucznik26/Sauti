@@ -2755,6 +2755,12 @@ switches between the two instruments on both tracks. Three seeds covered
 agreement; 100 cases also passed with ASan/UBSan and are in the optional
 reference suite. This exercises selected state transitions, not every
 possible instrument combination.
+The generator's `--tempo` mode adds simultaneous conflicting speed changes
+and track jumps on both tracks. In 300 stereo cases, 30,000 sampled rows
+matched ASAP; 100 cases were repeated under ASan/UBSan and added to the
+optional reference suite. A native scheduler test checks that the later
+channel's speed wins when two channels change it in the same row. These
+tests do not cover all jump graphs or audio timing.
 
 ### Experimental RMT linked bass — 2026-11-29
 
