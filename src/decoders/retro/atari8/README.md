@@ -1464,6 +1464,12 @@ only the first segment, which the draft specifies to replay as v1. Any v2
 file with additional segments remains explicitly unsupported: metadata,
 embedded players and tuning data must not be silently ignored. Version 0
 remains unsupported. This is limited draft compatibility, not full v2 support.
+The internal `atari8_rmt_v2_inspect` also validates the draft RMX1 metadata
+segment, its required run-address segment and bounded typed extra segments;
+it reports whether PLR or TUN is present and exposes the metadata text as a
+borrowed ATASCII byte span. It neither executes display/player code nor
+interprets the proposed tuning data. This structural API is separate from
+playback, which continues to reject v2 files with additional segments.
 Synthetic tests and three local external RMT modules (one mono and two
 stereo) pass; external files remain outside the repository. This checks
 the header and table layout, not individual instrument or track events.

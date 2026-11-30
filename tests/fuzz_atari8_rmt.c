@@ -8,7 +8,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     Atari8RmtInfo info;
     Atari8RmtSong song;
-    if (size>131072u || atari8_rmt_parse(data,size,&info)!=ATARI8_RMT_OK) return 0;
+    Atari8RmtV2Inspection inspection;
+    if (size>131072u) return 0;
+    (void)atari8_rmt_v2_inspect(data,size,&inspection);
+    if (atari8_rmt_parse(data,size,&info)!=ATARI8_RMT_OK) return 0;
     for (size_t i=0;i<info.instrument_count;++i) {
         Atari8RmtInstrument instrument;
         Atari8RmtText name;

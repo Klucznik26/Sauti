@@ -32,10 +32,23 @@ typedef struct {
     size_t names_size;             /* full optional names segment */
 } Atari8RmtInfo;
 
-/* Reads the documented RMT v1 binary-load layout. The input is borrowed.
- * RMT v2 and legacy pre-release layout are explicitly unsupported. */
+/* Reads v1 and single-segment draft v2. The input is borrowed. Extended
+ * v2 and the legacy pre-release layout are not accepted for playback. */
 Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
                                  Atari8RmtInfo *info);
+
+/* Structural inspection of draft v2; no embedded code is executed and a
+ * successful inspection does not mean an extended module is playable. All
+ * pointers borrow the input. Output is unchanged on failure. */
+typedef struct {
+    Atari8RmtInfo module;
+    const uint8_t *metadata; /* ATASCII bytes after RMX1 + EOL, before NUL */
+    size_t metadata_size, additional_segments;
+    uint16_t display_address;
+    bool has_metadata, has_player, has_tuning;
+} Atari8RmtV2Inspection;
+Atari8RmtResult atari8_rmt_v2_inspect(const uint8_t *data, size_t size,
+                                      Atari8RmtV2Inspection *result);
 
 typedef struct {
     const uint8_t *data;

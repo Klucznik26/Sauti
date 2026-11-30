@@ -119,6 +119,45 @@ static void test_instrument_names(void)
     CHECK(atari8_rmt_instrument_name(&info,1,&text)==ATARI8_RMT_OK && !text.data);
 }
 
+static void test_v2_inspection(void)
+{
+    uint8_t p[256];
+    static const uint8_t metadata[]={'R','M','X','1',0x9b,'N','A','M','E',' ',
+                                     '"','X','"',0x9b,0,0x60};
+    static const uint8_t tuning[]={'T','U','N','1',0x12};
+    Atari8RmtV2Inspection got, untouched;
+    Atari8RmtInfo playable;
+    size_t first=module(p,false,false),pos=first;
+    p[13]=2;
+    CHECK(atari8_rmt_v2_inspect(p,first,&got)==ATARI8_RMT_OK &&
+          got.module.version==2 && !got.has_metadata && !got.additional_segments);
+    word(p+pos,0x2000); word(p+pos+2,0x2000+sizeof(metadata)-1u); pos+=4;
+    memcpy(p+pos,metadata,sizeof(metadata)); pos+=sizeof(metadata);
+    size_t run=pos;
+    word(p+pos,0x02e0); word(p+pos+2,0x02e1); word(p+pos+4,0x2000+sizeof(metadata)-1u); pos+=6;
+    size_t complete=pos;
+    word(p+pos,0xe000); word(p+pos+2,0xe000+sizeof(tuning)-1u); pos+=4;
+    memcpy(p+pos,tuning,sizeof(tuning)); pos+=sizeof(tuning);
+    CHECK(atari8_rmt_parse(p,pos,&playable)==ATARI8_RMT_UNSUPPORTED);
+    CHECK(atari8_rmt_v2_inspect(p,pos,&got)==ATARI8_RMT_OK && got.has_metadata &&
+          got.display_address==0x200f && got.metadata_size==9 &&
+          !memcmp(got.metadata,"NAME \"X\"\x9b",9) &&
+          got.additional_segments==1 && got.has_tuning && !got.has_player);
+    memcpy(p+complete+4,"PLR",3);
+    CHECK(atari8_rmt_v2_inspect(p,pos,&got)==ATARI8_RMT_OK && got.has_player && !got.has_tuning);
+    memset(&untouched,0x5a,sizeof(untouched));
+    for (size_t n=first+1;n<pos;++n) {
+        if (n==complete) continue;
+        got=untouched;
+        CHECK(atari8_rmt_v2_inspect(p,n,&got)==ATARI8_RMT_BAD_FORMAT &&
+              !memcmp(&got,&untouched,sizeof(got)));
+    }
+    word(p+run+4,0x2000);
+    CHECK(atari8_rmt_v2_inspect(p,pos,&got)==ATARI8_RMT_BAD_FORMAT);
+    word(p+run+4,0x200f); p[complete+4]='p';
+    CHECK(atari8_rmt_v2_inspect(p,pos,&got)==ATARI8_RMT_BAD_FORMAT);
+}
+
 static void test_events(void)
 {
     static const uint8_t bytes[]={0xc5,0x9b, 0x7d,0x02, 0xbe,
@@ -384,6 +423,7 @@ int main(int argc, char **argv)
     test_sequence();
     test_instruments();
     test_instrument_names();
+    test_v2_inspection();
     test_envelope();
     test_song();
     size_t n=module(p,false,false);

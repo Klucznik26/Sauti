@@ -103,6 +103,65 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
     return ATARI8_RMT_OK;
 }
 
+static bool next_load_segment(const uint8_t *data, size_t size, size_t *position,
+                              uint16_t *start, uint16_t *end, const uint8_t **payload,
+                              size_t *length)
+{
+    size_t pos=*position;
+    if (size-pos>=2u && le16(data+pos)==0xffffu) pos+=2u;
+    if (size-pos<4u) return false;
+    uint16_t first=le16(data+pos), last=le16(data+pos+2u);
+    if (last<first) return false;
+    size_t n=(size_t)(last-first)+1u;
+    if (n>size-pos-4u) return false;
+    *start=first; *end=last; *payload=data+pos+4u; *length=n;
+    *position=pos+4u+n;
+    return true;
+}
+
+Atari8RmtResult atari8_rmt_v2_inspect(const uint8_t *data, size_t size,
+                                      Atari8RmtV2Inspection *result)
+{
+    Atari8RmtV2Inspection x={0};
+    uint16_t start,end;
+    const uint8_t *payload,*zero;
+    size_t n,pos,first_end;
+    Atari8RmtResult r;
+    if (!data || !result || size<22u || le16(data)!=0xffffu || data[13]!=2u)
+        return ATARI8_RMT_BAD_FORMAT;
+    start=le16(data+2u); end=le16(data+4u);
+    if (end<start) return ATARI8_RMT_BAD_FORMAT;
+    first_end=6u+(size_t)(end-start)+1u;
+    if (first_end>size) return ATARI8_RMT_BAD_FORMAT;
+    r=atari8_rmt_parse(data,first_end,&x.module);
+    if (r!=ATARI8_RMT_OK) return r;
+    if (first_end==size) { *result=x; return ATARI8_RMT_OK; }
+    pos=first_end;
+    if (!next_load_segment(data,size,&pos,&start,&end,&payload,&n) ||
+        start!=0x2000u || end>=x.module.load_address || n<7u ||
+        memcmp(payload,"RMX1\x9b",5u)) return ATARI8_RMT_BAD_FORMAT;
+    zero=memchr(payload+5u,0,n-5u);
+    if (!zero || zero[-1]!=0x9bu || zero+1u>=payload+n)
+        return ATARI8_RMT_BAD_FORMAT;
+    x.has_metadata=true; x.metadata=payload+5u; x.metadata_size=(size_t)(zero-x.metadata);
+    x.display_address=(uint16_t)(0x2000u+(size_t)(zero-payload)+1u);
+    if (!next_load_segment(data,size,&pos,&start,&end,&payload,&n) ||
+        start!=0x02e0u || end!=0x02e1u || n!=2u || le16(payload)!=x.display_address)
+        return ATARI8_RMT_BAD_FORMAT;
+    while (pos<size) {
+        if (!next_load_segment(data,size,&pos,&start,&end,&payload,&n) ||
+            start!=0xe000u || n<4u) return ATARI8_RMT_BAD_FORMAT;
+        for (unsigned i=0;i<3u;++i)
+            if (payload[i]<'A' || payload[i]>'Z') return ATARI8_RMT_BAD_FORMAT;
+        if (payload[3]<'0' || payload[3]>'9') return ATARI8_RMT_BAD_FORMAT;
+        x.has_player|=!memcmp(payload,"PLR",3u);
+        x.has_tuning|=!memcmp(payload,"TUN",3u);
+        ++x.additional_segments;
+    }
+    *result=x;
+    return ATARI8_RMT_OK;
+}
+
 static uint16_t track_address(const Atari8RmtInfo *info, size_t number)
 {
     size_t lo = (size_t)(info->tracks_lo_address - info->load_address);
