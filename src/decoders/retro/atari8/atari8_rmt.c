@@ -59,16 +59,29 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
             else if (field.key_size==4u && !memcmp(field.key,"TIME",4u)) bit=32u;
             else if (field.key_size==4u && !memcmp(field.key,"NTSC",4u)) bit=64u;
             else if (field.key_size==6u && !memcmp(field.key,"STEREO",6u)) bit=128u;
+            else if (field.key_size==8u && !memcmp(field.key,"FASTPLAY",8u)) bit=256u;
             else if ((field.key_size==4u && (!memcmp(field.key,"TYPE",4u) ||
                                              !memcmp(field.key,"INIT",4u))) ||
                      (field.key_size==5u && (!memcmp(field.key,"MUSIC",5u) ||
                                              !memcmp(field.key,"COVOX",5u))) ||
-                     (field.key_size==6u && !memcmp(field.key,"PLAYER",6u)) ||
-                     (field.key_size==8u && !memcmp(field.key,"FASTPLAY",8u)))
+                     (field.key_size==6u && !memcmp(field.key,"PLAYER",6u)))
                 return ATARI8_RMT_UNSUPPORTED;
             else continue;
             if (seen&bit) return ATARI8_RMT_BAD_FORMAT;
             seen|=bit;
+            if (bit==256u) {
+                unsigned value=0;
+                if (!field.value_size) return ATARI8_RMT_BAD_FORMAT;
+                for (size_t i=0;i<field.value_size;++i) {
+                    if (field.value[i]<'0' || field.value[i]>'9') return ATARI8_RMT_BAD_FORMAT;
+                    unsigned digit=(unsigned)(field.value[i]-'0');
+                    if (value>(32767u-digit)/10u) return ATARI8_RMT_BAD_FORMAT;
+                    value=value*10u+digit;
+                }
+                if (!value || value>32767u) return ATARI8_RMT_BAD_FORMAT;
+                x.metadata_fastplay=(uint16_t)value;
+                continue;
+            }
             if (bit==64u || bit==128u) {
                 if (field.value_size) return ATARI8_RMT_BAD_FORMAT;
                 if (bit==128u && x.channels!=8u) return ATARI8_RMT_BAD_FORMAT;

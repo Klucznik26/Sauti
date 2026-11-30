@@ -1463,7 +1463,9 @@ Later update: the parser and player also accept draft v2 with only the
 first segment, which the draft specifies to replay as v1. They additionally
 accept RMX1 plus its required run-address segment when the metadata contains
 only unique quoted NAME, AUTHOR and DATE fields, optional SONGS 1,
-DEFSONG 0, NTSC, STEREO and one valid TIME. NTSC selects the NTSC clock
+DEFSONG 0, NTSC, STEREO, FASTPLAY and one valid TIME. FASTPLAY specifies
+1–32767 scanlines of 114 cycles per player call; without it, the existing
+engine-speed-based timing remains unchanged. NTSC selects the NTSC clock
 unless the caller explicitly supplies `rmt.clock`; STEREO is checked
 against the module header. The text fields are exposed as title,
 artist/author and date tags; no embedded display code is executed. By
@@ -1493,6 +1495,13 @@ it reports whether PLR or TUN is present and exposes the metadata text as a
 borrowed ATASCII byte span. It neither executes display/player code nor
 interprets the proposed tuning data. This structural API is separate from
 playback, which accepts only the metadata-only subset described above.
+For FASTPLAY values 78, 100, 157, 312, 500 and 1000, 40 generated mono
+modules each matched 80 sampled frames against equivalent local ASAP SAP
+wrappers (19,200 register rows). The public adapter's duration and seek
+tests cover PAL/NTSC and mono/stereo. Extremely short intervals are modeled
+as ideal high-level calls; a `FASTPLAY 1` reference probe disagrees with the
+CPU-driven ASAP player, so this does not establish emulation of player-call
+overruns or cycle-exact timing at such rates.
 `atari8_rmt_v2_metadata_next` iterates the raw RMX records in order,
 preserving repeated keys and the original ATASCII values and quotes. It
 does not yet interpret playback-affecting tags; malformed or truncated

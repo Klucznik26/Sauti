@@ -146,6 +146,33 @@ static void v2_metadata_only(bool stereo)
     CHECK(h.allocs==h.frees);
 }
 
+static void v2_fastplay(bool stereo, bool ntsc)
+{
+    static const uint8_t meta[]="RMX1\x9b" "FASTPLAY 100\x9b" "\0\x60";
+    uint8_t data[256]; size_t pos=fixture(data,stereo), len=sizeof(meta)-1u;
+    uint16_t end=(uint16_t)(0x2000u+len-1u);
+    Host h={0}; maktabasauti_host_t host={0}; maktabasauti_stream_info_t info;
+    maktabasauti_option_t option={"rmt.clock","ntsc"};
+    void *state=NULL; int16_t before[256],after[256]; size_t got; uint64_t actual;
+    data[13]=2; data[12]=4;
+    data[pos]=0; data[pos+1]=0x20; data[pos+2]=(uint8_t)end; data[pos+3]=(uint8_t)(end>>8); pos+=4;
+    memcpy(data+pos,meta,len); pos+=len;
+    data[pos]=0xe0; data[pos+1]=0x02; data[pos+2]=0xe1; data[pos+3]=0x02;
+    data[pos+4]=(uint8_t)end; data[pos+5]=(uint8_t)(end>>8); pos+=6;
+    h.data=data; h.size=pos;
+    if (ntsc) { h.options=&option; h.count=1; }
+    host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host;
+    host.map=map_host; host.option=option_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(info.total_frames==(uint64_t)16u*100u*114u*48000u/(ntsc ? 1789773u : 1773447u));
+    CHECK(maktabasauti_rmt_desc.read(state,before,128,&got)==MAKTABASAUTI_OK && got==128);
+    CHECK(maktabasauti_rmt_desc.seek(state,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==0);
+    CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&
+          !memcmp(before,after,128u*info.channels*sizeof(int16_t)));
+    maktabasauti_rmt_desc.close(state);
+    CHECK(h.allocs==h.frees);
+}
+
 static void v2_ntsc(bool stereo)
 {
     static const uint8_t mono_meta[]="RMX1\x9b" "NTSC\x9b" "\0\x60";
@@ -460,6 +487,8 @@ int main(void)
 {
     exercise(false,1); exercise(true,1); exercise(false,2); exercise(true,2);
     v2_metadata_only(false); v2_metadata_only(true);
+    v2_fastplay(false,false); v2_fastplay(true,false);
+    v2_fastplay(false,true); v2_fastplay(true,true);
     v2_ntsc(false); v2_ntsc(true);
     late_error(); options_test(); tuning_options_test(); dispatch_options_test(); text_encoding_test();
     puts("PASS: experimental native MaktabaSauti RMT adapter");

@@ -35,6 +35,7 @@ typedef struct {
     const uint8_t *metadata;      /* optional borrowed raw RMX records */
     size_t metadata_size;
     uint32_t duration_ms;          /* draft v2 single-song TIME, if present */
+    uint16_t metadata_fastplay;    /* optional scanlines per player call */
     bool has_duration, duration_loop;
     bool metadata_ntsc;
 } Atari8RmtInfo;

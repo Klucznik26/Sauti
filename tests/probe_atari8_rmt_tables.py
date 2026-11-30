@@ -96,6 +96,15 @@ def zero_speed_command(data):
     return data
 
 
+def v2_fastplay(data, fastplay):
+    """Add draft-v2 metadata to a generated v1 fixture."""
+    data=bytearray(data)
+    data[13]=2
+    metadata=b'RMX1\x9bFASTPLAY '+str(fastplay).encode()+b'\x9b\x00\x60'
+    end=0x2000+len(metadata)-1
+    return data+struct.pack('<HH',0x2000,end)+metadata+struct.pack('<HHH',0x02e0,0x02e1,end)
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("fixture",type=Path)
@@ -111,6 +120,7 @@ def main():
     p.add_argument("--wide",action="store_true",help="vary all effect and envelope byte values in long instruments")
     p.add_argument("--zero-speed",action="store_true",help="test a zero initial song speed")
     p.add_argument("--zero-command",action="store_true",help="test a zero speed-change command")
+    p.add_argument("--fastplay",type=int,help="compare v2 FASTPLAY against an equivalent SAP schedule")
     a=p.parse_args()
     if sum((a.long,a.crossing,a.retrigger))>1:
         p.error("--long, --crossing and --retrigger cannot be combined")
@@ -121,6 +131,8 @@ def main():
         p.error("expected the generated mono fixture")
     if not 1<=a.cases<=10000 or not 1<=a.frames<=1000:
         p.error("invalid case or frame count")
+    if a.fastplay is not None and not 1<=a.fastplay<=32767:
+        p.error("FASTPLAY must be in 1..32767")
     rng=random.Random(a.seed)
     with tempfile.TemporaryDirectory(prefix="sauti-rmt-tables-") as tmp:
         path=Path(tmp)/"fixture.rmt"; sap_path=Path(tmp)/"reference.sap"
@@ -138,11 +150,12 @@ def main():
                 data[11]=0
             if a.zero_command:
                 data=zero_speed_command(data)
-            path.write_bytes(data)
+            path.write_bytes(v2_fastplay(data,a.fastplay) if a.fastplay is not None else data)
             header,count=re.subn(rb"(?m)^TIME [^\r\n]*",b"TIME 05:00",sap[:start])
             if count!=1 or header.count(b"TYPE B\r\n")!=1 or b"FASTPLAY " in header:
                 raise RuntimeError("unexpected reference SAP timing/header layout")
-            header=header.replace(b"TYPE B\r\n",b"TYPE B\r\nFASTPLAY "+str(312//data[12]).encode()+b"\r\n",1)
+            fastplay=a.fastplay if a.fastplay is not None else 312//data[12]
+            header=header.replace(b"TYPE B\r\n",b"TYPE B\r\nFASTPLAY "+str(fastplay).encode()+b"\r\n",1)
             sap_path.write_bytes(header+data[2:]+sap[end:])
             reference=read_reference(a.asapscan.resolve(),sap_path,a.frames)
             proc=subprocess.run([str(a.dump.resolve()),str(path),str(a.frames)],capture_output=True,text=True)

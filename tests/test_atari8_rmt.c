@@ -182,6 +182,39 @@ static void test_v2_inspection(void)
     CHECK(atari8_rmt_v2_inspect(p,pos,&got)==ATARI8_RMT_BAD_FORMAT);
 }
 
+static size_t v2_text(uint8_t *p, size_t first, const char *text)
+{
+    size_t len=strlen(text),pos=first;
+    unsigned display=(unsigned)(0x2000u+6u+len);
+    word(p+pos,0x2000); word(p+pos+2,display); pos+=4;
+    memcpy(p+pos,"RMX1\x9b",5); pos+=5;
+    memcpy(p+pos,text,len); pos+=len;
+    p[pos++]=0; p[pos++]=0x60;
+    word(p+pos,0x02e0); word(p+pos+2,0x02e1); word(p+pos+4,display);
+    return pos+6;
+}
+
+static void test_v2_fastplay(void)
+{
+    static const struct { const char *text; Atari8RmtResult result; unsigned fastplay; } cases[]={
+        {"FASTPLAY 1\x9b",ATARI8_RMT_OK,1},
+        {"FASTPLAY 156\x9b",ATARI8_RMT_OK,156},
+        {"FASTPLAY 32767\x9b",ATARI8_RMT_OK,32767},
+        {"FASTPLAY 000001\x9b",ATARI8_RMT_OK,1},
+        {"FASTPLAY 0\x9b",ATARI8_RMT_BAD_FORMAT,0},
+        {"FASTPLAY 32768\x9b",ATARI8_RMT_BAD_FORMAT,0},
+        {"FASTPLAY -1\x9b",ATARI8_RMT_BAD_FORMAT,0},
+        {"FASTPLAY 1\x9b" "FASTPLAY 2\x9b",ATARI8_RMT_BAD_FORMAT,0}
+    };
+    uint8_t p[256]; Atari8RmtInfo info;
+    for (size_t i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
+        size_t first=module(p,false,false); p[13]=2;
+        size_t size=v2_text(p,first,cases[i].text);
+        CHECK(atari8_rmt_parse(p,size,&info)==cases[i].result);
+        if (cases[i].result==ATARI8_RMT_OK) CHECK(info.metadata_fastplay==cases[i].fastplay);
+    }
+}
+
 static void test_v2_metadata_fields(void)
 {
     static const uint8_t lines[]={
@@ -610,6 +643,7 @@ int main(int argc, char **argv)
     test_instruments();
     test_instrument_names();
     test_v2_inspection();
+    test_v2_fastplay();
     test_v2_metadata_fields();
     test_v2_segments();
     test_v2_atascii();

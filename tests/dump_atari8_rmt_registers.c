@@ -81,6 +81,8 @@ int main(int argc, char **argv)
          * call within that frame for multi-speed modules. */
         uint64_t cycles=(uint64_t)tick*312u*114u +
                         (uint64_t)(player->song.info.engine_speed-1u)*player->interval_cycles;
+        if (player->song.info.metadata_fastplay)
+            cycles=((uint64_t)tick+1u)*312u*114u-57u;
         uint64_t target=cycles*48000u/player->pcm.clock_hz+1u;
         while (player->frames<target) {
             Atari8RmtSong before;
