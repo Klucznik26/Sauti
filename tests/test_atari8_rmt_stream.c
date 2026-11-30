@@ -91,7 +91,7 @@ static void failures(void)
     CHECK(atari8_rmt_stream_seek(NULL,0)==ATARI8_RMT_BAD_FORMAT);
 }
 
-static void checkpoints(bool stereo)
+static void checkpoints(bool stereo, bool effects)
 {
     const size_t total=160128;
     uint8_t data[128];
@@ -103,6 +103,17 @@ static void checkpoints(bool stereo)
     CHECK(reference!=NULL);
     data[6+0x22]=data[6+0x25]=0x0a;
     data[6+0x23]=data[6+0x26]=0;
+    if (effects) {
+        static const uint8_t instrument[]={
+            0x0c,0x0c,0x10,0x0d,0x36,0x02,0x0f,0x10,0x01,0x01,
+            0x66,0x00,0x38,0xa0,0xe7,0x6e,0x5f,0x96,0x1b
+        };
+        CHECK(stereo);
+        memcpy(data+6+0x14,instrument,sizeof(instrument));
+        data[6+0x27]=0xd8;
+        data[6+0x2b]=data[6+0x2f]=0xff;
+        data[6+0x2c]=data[6+0x30]=0;
+    }
     tuning.present=ATARI8_RMT_TUNING_PURE; tuning.pure[0]=42;
     CHECK(atari8_rmt_stream_open(&stream,data,n,0,8000,false)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_set_tuning(stream,&tuning)==ATARI8_RMT_OK);
@@ -249,7 +260,8 @@ static void custom_tuning_test(void)
 
 int main(void)
 {
-    exercise(false); exercise(true); declared_duration_test(); failures(); checkpoints(false); checkpoints(true);
+    exercise(false); exercise(true); declared_duration_test(); failures();
+    checkpoints(false,false); checkpoints(true,false); checkpoints(true,true);
     for (unsigned speed=1;speed<=4;++speed) {
         cycle_limit(false,false,speed); cycle_limit(true,true,speed);
     }

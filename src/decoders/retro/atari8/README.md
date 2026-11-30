@@ -2792,6 +2792,14 @@ voice does not enable its own filter. The former cases 89, 196, 264, 298,
 sampled reference rows across three seeds. The optional reference suite
 repeats 500 of these cases. These tests do not prove every manual
 AUDCTL/filter/linked-bass interaction or intermediate hardware timing.
+Two further wide-parameter seeds covered 1,000 stereo cases at 150 frames
+each with instrument switching. Two multi-entry-table seeds covered 1,000
+cases at 120 frames each, half with instrument switching and half with
+simultaneous tempo changes and track jumps. All 270,000 sampled register
+rows matched the local ASAP driver; a 200-case table subset is part of the
+optional reference suite. A separate native stream test now compares PCM
+before and after checkpoint seeks with a manual-filter/joined-bass
+instrument; it checks deterministic state restoration, not reference PCM.
 The same generator's `--switch` mode adds volume-only events followed by
 switches between the two instruments on both tracks. Three seeds covered
 1,300 stereo cases and 65,000 sampled register rows with exact ASAP

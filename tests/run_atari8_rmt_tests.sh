@@ -76,6 +76,8 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --wide --switch --clear-audctl --cases 100 --frames 100 --seed 20261214
         "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --wide --switch --force-audctl 2 --channel-map ff00ffffff00ffff --cases 100 --frames 100 --seed 20261215
         "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --wide --switch --cases 500 --frames 100 --seed 20261214
+        "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --wide --switch --tables --cases 100 --frames 120 --seed 20261219
+        "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --wide --tempo --tables --cases 100 --frames 120 --seed 20261220
         "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --wide --switch --force-audctl 0x2c --channel-map 00ffff0100ffff01 --cases 100 --frames 100 --seed 20261217
         "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --cases 100 --frames 50 --retrigger
         "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --cases 100 --frames 50 --switch
