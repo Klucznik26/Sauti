@@ -50,6 +50,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     Atari8RmtVoiceOutput output[8]={{0}};
     bool produced[8]={false};
     bool filter_active[2]={false,false};
+    bool second_filter[2]={false,false};
     bool inhibit_first_join[2]={false,false};
     bool self_filter_link[2]={false,false};
     uint8_t self_filter_base[2]={0,0};
@@ -128,6 +129,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
             self_filter_base[ch/4u]=candidate_output.audf;
         }
         filter_active[ch/4u]|=candidate_output.filter;
+        if (ch%4u==1u) second_filter[ch/4u]=candidate_output.filter;
         if (candidate_output.filter &&
             !(manual_audctl[ch/4u]&(ch%4u==0u ? 0x04u : 0x02u)))
             inhibit_first_join[ch/4u]=true;
@@ -143,11 +145,14 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         volume=ch<4u ? step.volume_left : step.volume_right;
         track_level=next.track_volume[ch];
         volume=(uint8_t)(((unsigned)volume*track_level+7u)/15u);
-        /* A pre-enabled filter can coexist with joined bass on channels
-         * 3/4 when the second voice is inactive or silent. */
+        /* In observed manual-AUDCTL cases, a pre-enabled first filter can
+         * coexist with joined bass on channels 3/4. A sounding second voice
+         * also permits this when it adds neither its own filter nor an
+         * already enabled 3/4 join; other combinations remain conservative. */
         bool quiet_middle=ch%4u==3u && (!next.active[ch-2u] ||
             (produced[ch-2u] && !(output[ch-2u].audc&15u)));
-        bool isolated_last=ch%4u==3u && quiet_middle &&
+        bool isolated_last=ch%4u==3u && (quiet_middle ||
+            (!(manual_audctl[ch/4u]&0x20u) && !second_filter[ch/4u])) &&
             !inhibit_first_join[ch/4u];
         next.voice[ch].inhibit_linked=ch%4u==1u ? inhibit_first_join[ch/4u] :
             (filter_active[ch/4u] && !isolated_last);
@@ -176,7 +181,8 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
             unsigned index=chip*4u+ch;
             if (produced[index] && output[index].filter) {
                 if (ch==0u && produced[chip*4u+3u] && output[chip*4u+3u].linked &&
-                    (!next.active[chip*4u+1u] || !(output[chip*4u+1u].audc&15u)) &&
+                    (!next.active[chip*4u+1u] || !(output[chip*4u+1u].audc&15u) ||
+                     (!(manual_audctl[chip]&0x20u) && !second_filter[chip])) &&
                     (manual_audctl[chip]&0x04u)) continue;
                 uint8_t filter_frequency=ch==1u && self_filter_link[chip] ? self_filter_base[chip] : filter_source[ch];
                 audf[ch+2u]=(uint8_t)(filter_frequency+output[index].filter_offset);
