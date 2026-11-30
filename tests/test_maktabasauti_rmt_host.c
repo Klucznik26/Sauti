@@ -144,7 +144,8 @@ static void instrument_after_sequence(const maktabasauti_registry_t *registry)
     uint8_t data[128]={0},*m=data+6;
     maktabasauti_io_t io; maktabasauti_open_params_t params={0};
     maktabasauti_decoder_t *decoder=NULL; size_t got; uint64_t actual;
-    int16_t samples[1200*2],replayed[200*2];
+    int16_t samples[1200*2],replayed[200*2]; char text[16]; size_t needed;
+    maktabasauti_option_t option={"rmt.subsong","0"};
     data[0]=data[1]=0xff; data[3]=data[5]=0x40; data[4]=0x3e;
     memcpy(m,"RMT8",4); m[4]=64; m[5]=m[6]=m[7]=1;
     m[8]=0x10; m[9]=0x40; m[10]=0x14; m[11]=0x40;
@@ -157,8 +158,9 @@ static void instrument_after_sequence(const maktabasauti_registry_t *registry)
       memcpy(m+0x20,sequence,sizeof(sequence)); memcpy(m+0x2c,ins,sizeof(ins)); }
     CHECK(maktabasauti_io_from_memory(data,6u+0x3fu,NULL,&io)==MAKTABASAUTI_OK);
     params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
-    params.io=io; params.registry=registry;
+    params.io=io; params.registry=registry; params.options=&option; params.option_count=1;
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.subsong.count",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"1"));
     CHECK(maktabasauti_decoder_read(decoder,samples,1200,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1200);
     CHECK(maktabasauti_decoder_seek(decoder,900,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==900);
     CHECK(maktabasauti_decoder_read(decoder,replayed,200,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==200 &&

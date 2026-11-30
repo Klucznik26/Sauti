@@ -3087,6 +3087,10 @@ The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.
 `rmt.subsong.count` and `rmt.subsong.N.start_line` expose that inference.
+For inference, the first track or instrument address after the sequence
+limits the candidate lines; this allows selecting subsongs when those data
+follow a sequence loop. Addresses may intentionally share bytes with the
+sequence, so this boundary is heuristic and can omit later entries.
 This is a structural heuristic: an unused but well-formed line can appear
 as an entry, and entries can share subsequent lines. It is separate from
 v2 metadata SONGS, whose multiple-song playback remains unsupported. For

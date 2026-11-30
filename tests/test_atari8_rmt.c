@@ -219,6 +219,18 @@ static void test_subsongs(void)
     m[0x28]=0xfe; m[0x29]=0; word(m+0x2a,0x4020);
     CHECK(atari8_rmt_parse(p,6u+0x2cu,&info)==ATARI8_RMT_OK &&
           atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1);
+    n=module(p,false,false); (void)n; m=p+6;
+    word(p+4,0x4042); word(m+0x10,0x4030);
+    { static const uint8_t sequence[]={0,255,255,255,0xfe,0,0x20,0x40,
+                                       1,255,255,255,0xfe,2,0x28,0x40};
+      static const uint8_t ins[]={12,12,16,13,0,0,0,0,0,0,0,0,0,0xff,0x0a,0,0xff,0x0a,0};
+      memcpy(m+0x20,sequence,sizeof(sequence)); memcpy(m+0x30,ins,sizeof(ins)); }
+    CHECK(atari8_rmt_parse(p,6u+0x43u,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==2 &&
+          songs.start_lines[0]==0 && songs.start_lines[1]==2);
+    /* A track after the sequence gives the same inference boundary. */
+    word(m+0x10,0); m[0x14]=0x30; m[0x17]=0x40;
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==2 && songs.start_lines[1]==2);
 }
 
 static void test_v2_inspection(void)
@@ -686,6 +698,8 @@ static void test_shared_instrument_data(void)
     CHECK(atari8_rmt_instrument_playback(&info,0,&playable)==ATARI8_RMT_OK && playable.size==19);
     CHECK(atari8_rmt_envelope_init(&cursor,&playable)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK && step.volume_left==15);
+    { Atari8RmtSubsongs songs;
+      CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1 && songs.start_lines[0]==0); }
     info.segment_size=0x33; /* fewer than twelve bytes remain */
     CHECK(atari8_rmt_instrument_playback(&info,0,&playable)==ATARI8_RMT_BAD_FORMAT);
 }

@@ -555,8 +555,9 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
 {
     Atari8RmtSubsongs found={0};
     bool visited[256]={false};
-    size_t lines, remainder;
-    if (!info || !result || (info->channels!=4u && info->channels!=8u))
+    size_t lines, remainder, sequence_size;
+    if (!info || !result || (info->channels!=4u && info->channels!=8u) ||
+        info->instrument_count>64u || info->track_count>254u)
         return ATARI8_RMT_BAD_FORMAT;
     if (info->version==2u && info->metadata) {
         /* The currently playable metadata subset accepts at most SONGS 1,
@@ -565,8 +566,29 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
         *result=found;
         return ATARI8_RMT_OK;
     }
-    lines=info->sequence_size/info->channels;
-    remainder=info->sequence_size%info->channels;
+    sequence_size=info->sequence_size;
+    /* A v1 load segment has no explicit sequence length. When a track or
+     * instrument starts after the sequence, treat its address as the end
+     * of the sequence for entry-point inference. Shared data is ambiguous;
+     * this bounds a heuristic, not the playback view. */
+    if (info->segment &&
+        in_segment(info->load_address,info->segment_size,info->instruments_address,info->instrument_count*2u) &&
+        in_segment(info->load_address,info->segment_size,info->tracks_lo_address,info->track_count) &&
+        in_segment(info->load_address,info->segment_size,info->tracks_hi_address,info->track_count)) {
+        size_t table=(size_t)(info->instruments_address-info->load_address);
+        for (size_t i=0;i<info->instrument_count;++i) {
+            size_t address=le16(info->segment+table+2u*i);
+            if (address>info->sequence_address && address-info->sequence_address<sequence_size)
+                sequence_size=address-info->sequence_address;
+        }
+        for (size_t i=0;i<info->track_count;++i) {
+            size_t address=track_address(info,i);
+            if (address>info->sequence_address && address-info->sequence_address<sequence_size)
+                sequence_size=address-info->sequence_address;
+        }
+    }
+    lines=sequence_size/info->channels;
+    remainder=sequence_size%info->channels;
     if (remainder) {
         if (info->channels!=8u || remainder!=4u) return ATARI8_RMT_BAD_FORMAT;
         ++lines;
