@@ -36,6 +36,27 @@ static size_t fixture(uint8_t *f,bool stereo)
     return size;
 }
 
+static void unaligned_jump(const maktabasauti_registry_t *registry)
+{
+    uint8_t data[128]={0}, *m=data+6;
+    maktabasauti_io_t io; maktabasauti_open_params_t params={0};
+    maktabasauti_decoder_t *decoder=NULL; int16_t first[256],again[256];
+    size_t got; uint64_t actual;
+    fixture(data,false); data[4]=0x37;
+    { static const uint8_t sequence[]={0xfe,0,0x30,0x40,0xff,
+                                       0,0xff,0xff,0xff,0xfe,0,0x30,0x40};
+      memcpy(m+0x2b,sequence,sizeof(sequence)); }
+    CHECK(maktabasauti_io_from_memory(data,6u+0x38u,NULL,&io)==MAKTABASAUTI_OK);
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.io=io; params.registry=registry;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,first,256,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==256);
+    CHECK(maktabasauti_decoder_seek(decoder,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==0);
+    CHECK(maktabasauti_decoder_read(decoder,again,256,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==256 &&
+          !memcmp(first,again,sizeof(first)));
+    maktabasauti_decoder_close(decoder);
+}
+
 static void high_track(const maktabasauti_registry_t *registry)
 {
     uint8_t original[128], data[6u+0x22fu]={0}, *m=data+6;
@@ -586,6 +607,7 @@ int main(int argc, char **argv)
 #endif
     exercise(registry,false); exercise(registry,true);
     high_track(registry);
+    unaligned_jump(registry);
     shared_tracks(registry);
     instrument_after_sequence(registry);
     shared_instruments(registry);

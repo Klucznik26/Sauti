@@ -143,6 +143,7 @@ typedef struct {
     uint8_t declared_line; /* tracker metadata; player uses target_address */
     uint16_t target_address;
     size_t target_line;
+    size_t target_offset; /* byte offset from the sequence start */
 } Atari8RmtSequenceLine;
 
 /* Read a zero-based sequence line. The classic player treats $fe in any
@@ -223,6 +224,7 @@ typedef struct {
     Atari8RmtInfo info;
     Atari8RmtTrackCursor channel[8];
     size_t sequence_line;
+    size_t sequence_offset; /* exact byte offset, including unaligned jumps */
     unsigned pattern_row;
     uint8_t speed;
     bool need_pattern;

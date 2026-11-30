@@ -1610,6 +1610,11 @@ instead jumps to the address in bytes 2–3 of the line, after loading prior
 channels. This behavior is implemented, including their retained cursors;
 a generated second-channel jump matched ASAP for 100 register rows. This
 does not establish the behavior of every modified driver.
+Playback also follows jump addresses inside a sequence line; pattern
+advancement and cycle analysis retain the exact byte offset. Ten generated
+mono/stereo offsets matched a classic reference player for 1,000 register
+rows. Subsong inference still requires aligned sequence entries, so its
+tags and explicit selection can fail on such modules even when audio plays.
 Ten generated mono/stereo non-leading jumps subsequently matched ASAP
 for 600 register rows, including jumps whose low or high target byte is `$fe`.
 Another 530-row reference-player SAP comparison covered a 256-row pattern:

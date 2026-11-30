@@ -10,7 +10,7 @@ static Atari8RmtResult same_state(const Atari8RmtSong *a, const Atari8RmtSong *b
         if (r!=ATARI8_RMT_OK) return r;
         r=atari8_rmt_song_prepare(&right);
         if (r!=ATARI8_RMT_OK) return r;
-        if (left.sequence_line!=right.sequence_line) return ATARI8_RMT_OK;
+        if (left.sequence_offset!=right.sequence_offset) return ATARI8_RMT_OK;
         if (a->info.track_length==256u) {
             for (unsigned ch=0;ch<a->info.channels;++ch) {
                 const Atari8RmtTrackCursor *x=&left.channel[ch], *y=&right.channel[ch];
@@ -22,7 +22,7 @@ static Atari8RmtResult same_state(const Atari8RmtSong *a, const Atari8RmtSong *b
         *same=true;
         return ATARI8_RMT_OK;
     }
-    if (a->sequence_line!=b->sequence_line || a->pattern_row!=b->pattern_row)
+    if (a->sequence_offset!=b->sequence_offset || a->pattern_row!=b->pattern_row)
         return ATARI8_RMT_OK;
     for (unsigned i=0;i<a->info.channels;++i) {
         const Atari8RmtTrackCursor *x=&a->channel[i], *y=&b->channel[i];

@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Compare byte-offset sequence jumps with an external ASAP RMT driver."""
+import argparse
+import re
+import struct
+import subprocess
+import tempfile
+from pathlib import Path
+
+from probe_atari8_rmt_driver_tuning import read_reference, segments
+
+
+def module(fixture, channels, shift):
+    m=bytearray(fixture[6:])
+    sequence=struct.unpack_from('<H',m,14)[0]
+    offset=sequence-0x4000
+    m=m[:offset]
+    target=sequence+channels+shift
+    m.extend(bytes((254,0,target&255,target>>8)))
+    m.extend(bytes([255])*(channels+shift-4))
+    tracks=[255]*channels; tracks[0]=0
+    if channels==8: tracks[4]=0
+    m.extend(tracks)
+    m.extend((254,0,target&255,target>>8))
+    return b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(m)-1)+m
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('mono',type=Path); parser.add_argument('stereo',type=Path)
+    parser.add_argument('dump',type=Path); parser.add_argument('asapscan',type=Path)
+    args=parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix='sauti-rmt-unaligned-') as tmp:
+        path=Path(tmp)/'module.rmt'; sap=Path(tmp)/'reference.sap'
+        for channels,fixture in ((4,args.mono),(8,args.stereo)):
+            subprocess.run([str(args.asapscan.with_name('asapconv').resolve()),'-o',str(sap),
+                            str(fixture.resolve())],check=True,capture_output=True)
+            original=sap.read_bytes()
+            matches=[(start,end) for address,start,end in segments(original) if address==0x4000]
+            if len(matches)!=1: raise RuntimeError('expected one reference module segment')
+            start,end=matches[0]
+            header,n=re.subn(rb'(?m)^TIME [^\r\n]*',b'TIME 05:00',original[:start])
+            if n!=1: raise RuntimeError('unexpected reference TIME header')
+            for shift in range(1,channels):
+                data=module(fixture.read_bytes(),channels,shift); path.write_bytes(data)
+                sap.write_bytes(header+data[2:]+original[end:])
+                ref=read_reference(args.asapscan.resolve(),sap,100)
+                run=subprocess.run([str(args.dump.resolve()),str(path),'100'],check=True,capture_output=True,text=True)
+                actual=[[int(x,16) for x in line.split()[1:]] for line in run.stdout.splitlines()]
+                if actual!=ref:
+                    raise RuntimeError(f'{channels=}, {shift=}: register trace mismatch')
+    print('PASS: ten mono/stereo byte-offset jumps, 1000 register rows')
+
+
+if __name__=='__main__':
+    main()

@@ -502,22 +502,20 @@ Atari8RmtResult atari8_rmt_track_next_row(Atari8RmtTrackCursor *cursor,
     return ATARI8_RMT_OK;
 }
 
-Atari8RmtResult atari8_rmt_sequence_line(const Atari8RmtInfo *info,
-                                         size_t line,
-                                         Atari8RmtSequenceLine *result)
+static Atari8RmtResult sequence_offset(const Atari8RmtInfo *info, size_t offset,
+                                       bool aligned_targets, Atari8RmtSequenceLine *result)
 {
     Atari8RmtSequenceLine x;
     const uint8_t *sequence, *p;
-    size_t base, offset;
+    size_t base;
     if (!info || !result || !info->segment ||
         (info->channels != 4u && info->channels != 8u) ||
-        info->sequence_address < info->load_address || line > 255u)
+        info->sequence_address < info->load_address)
         return ATARI8_RMT_BAD_FORMAT;
     base = (size_t)(info->sequence_address - info->load_address);
     if (base > info->segment_size ||
         info->sequence_size > info->segment_size - base)
         return ATARI8_RMT_BAD_FORMAT;
-    offset = line * info->channels;
     if (offset > info->sequence_size || info->sequence_size - offset < 4u)
         return ATARI8_RMT_BAD_FORMAT;
     sequence = info->segment + base;
@@ -543,11 +541,12 @@ Atari8RmtResult atari8_rmt_sequence_line(const Atari8RmtInfo *info,
         if (x.target_address < info->sequence_address)
             return ATARI8_RMT_BAD_FORMAT;
         target = (size_t)(x.target_address - info->sequence_address);
-        if (target % info->channels || target > info->sequence_size ||
+        if ((aligned_targets && target % info->channels) || target > info->sequence_size ||
             info->sequence_size - target < 4u)
             return ATARI8_RMT_BAD_FORMAT;
         x.target_line = target / info->channels;
-        if (x.target_line > 255u)
+        x.target_offset = target;
+        if (aligned_targets && x.target_line > 255u)
             return ATARI8_RMT_BAD_FORMAT;
     } else {
         if (info->sequence_size - offset < info->channels)
@@ -556,6 +555,14 @@ Atari8RmtResult atari8_rmt_sequence_line(const Atari8RmtInfo *info,
     }
     *result = x;
     return ATARI8_RMT_OK;
+}
+
+Atari8RmtResult atari8_rmt_sequence_line(const Atari8RmtInfo *info,
+                                         size_t line, Atari8RmtSequenceLine *result)
+{
+    if (!info || line>255u || (info->channels!=4u && info->channels!=8u))
+        return ATARI8_RMT_BAD_FORMAT;
+    return sequence_offset(info,line*info->channels,true,result);
 }
 
 Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs *result)
@@ -795,11 +802,13 @@ Atari8RmtResult atari8_rmt_song_init(Atari8RmtSong *song,
     Atari8RmtSong next;
     Atari8RmtSequenceLine line;
     if (!song || !info || !info->track_length ||
-        atari8_rmt_sequence_line(info,start_line,&line)!=ATARI8_RMT_OK)
+        start_line>255u || (info->channels!=4u && info->channels!=8u) ||
+        sequence_offset(info,start_line*info->channels,false,&line)!=ATARI8_RMT_OK)
         return ATARI8_RMT_BAD_FORMAT;
     memset(&next,0,sizeof(next));
     next.info=*info;
     next.sequence_line=start_line;
+    next.sequence_offset=start_line*info->channels;
     next.speed=info->song_speed;
     next.need_pattern=true;
     *song=next;
@@ -810,7 +819,7 @@ static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
 {
     Atari8RmtSequenceLine line;
     for (unsigned jumps=0;jumps<256u;++jumps) {
-        Atari8RmtResult r=atari8_rmt_sequence_line(&song->info,song->sequence_line,&line);
+        Atari8RmtResult r=sequence_offset(&song->info,song->sequence_offset,false,&line);
         if (r!=ATARI8_RMT_OK) return r;
         {
             unsigned channels=line.is_jump ? line.jump_channel : song->info.channels;
@@ -844,6 +853,7 @@ static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
                 return ATARI8_RMT_OK;
             }
         }
+        song->sequence_offset=line.target_offset;
         song->sequence_line=line.target_line;
     }
     return ATARI8_RMT_BAD_FORMAT;
@@ -908,7 +918,8 @@ Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,
              * including events read before this premature pattern end. */
             memcpy(before.channel,next.channel,sizeof(before.channel));
             next=before;
-            ++next.sequence_line;
+            next.sequence_offset+=next.info.channels;
+            next.sequence_line=next.sequence_offset/next.info.channels;
             next.need_pattern=true;
             continue;
         }
@@ -923,7 +934,8 @@ Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,
         }
         output.speed=next.speed;
         if (++next.pattern_row>=next.info.track_length) {
-            ++next.sequence_line;
+            next.sequence_offset+=next.info.channels;
+            next.sequence_line=next.sequence_offset/next.info.channels;
             next.need_pattern=true;
         }
         *row=output;
