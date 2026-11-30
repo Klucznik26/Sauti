@@ -1298,6 +1298,17 @@ register dumper and, for each local file:
     ASAN_OPTIONS=detect_leaks=0 python3 tests/compare_atari8_rmt_registers.py FILE.rmt /path/to/asapscan \
         build/rmt-regression/registers 15000 --strict
 
+At ba5cfe9, this comparison was repeated for the same three files: all
+15,000 sampled register rows per file still matched. The self-contained
+regression suite and its optional ASAP probes also passed, including
+overlapping data, track-index wrap, inferred subsongs, empty channels,
+and mono/stereo multi-speed fixtures. A fresh 10-second Chicken Valley
+PCM comparison gave sample correlation 0.516 and 100 ms envelope
+correlation 0.990, confirming that sampled register agreement does not
+resolve the documented waveform and timing differences. Reference tools
+and music remain external; the comparisons do not establish full-format
+or hardware equivalence.
+
 #### RMT PCM comparison diagnostic
 
 `tests/render_atari8_rmt_pcm.c` renders bounded 48 kHz PAL signed 16-bit
