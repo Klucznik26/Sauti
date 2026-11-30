@@ -254,7 +254,10 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     }
     /* One scheduler cycle is a practical default, not an audio-tail claim.
      * If bounded analysis is inconclusive, leave length unknown/unbounded. */
-    result=config.infinite ? ATARI8_RMT_OK :
+    const Atari8RmtInfo *module_info=atari8_rmt_stream_info(codec->stream);
+    if (!config.explicit_loops && !config.start_line && module_info->has_duration)
+        result=atari8_rmt_stream_set_duration(codec->stream,module_info->duration_ms);
+    else result=config.infinite ? ATARI8_RMT_OK :
         atari8_rmt_stream_set_cycle_limit(codec->stream,config.loops,100000);
     if (result!=ATARI8_RMT_OK && (result!=ATARI8_RMT_LIMIT || config.explicit_loops)) {
         atari8_rmt_stream_close(codec->stream); host->free(host->user,codec);

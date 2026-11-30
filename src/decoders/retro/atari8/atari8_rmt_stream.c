@@ -164,6 +164,16 @@ bool atari8_rmt_stream_length(const Atari8RmtStream *stream, uint64_t *frames)
     return true;
 }
 
+Atari8RmtResult atari8_rmt_stream_set_duration(Atari8RmtStream *stream, uint32_t milliseconds)
+{
+    if (!stream) return ATARI8_RMT_BAD_FORMAT;
+    uint64_t frames=(uint64_t)milliseconds*stream->rate/1000u;
+    if (stream->player.frames>frames) return ATARI8_RMT_BAD_FORMAT;
+    stream->length=frames;
+    stream->limited=true;
+    return ATARI8_RMT_OK;
+}
+
 uint64_t atari8_rmt_stream_last_seek_replayed(const Atari8RmtStream *stream)
 {
     return stream ? stream->last_seek_replayed : 0;

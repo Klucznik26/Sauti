@@ -1462,10 +1462,14 @@ https://github.com/peterdell/RASTER-Music-Tracker/blob/dev/doc/rmt_format.md
 Later update: the parser and player also accept draft v2 with only the
 first segment, which the draft specifies to replay as v1. They additionally
 accept RMX1 plus its required run-address segment when the metadata contains
-only unique ASCII quoted NAME, AUTHOR and DATE fields. These fields are
-exposed as title, artist/author and date tags; no embedded display code is
-executed. Other fields and any additional typed segments remain explicitly
-unsupported because they may affect replay. Version 0 remains unsupported.
+only unique ASCII quoted NAME, AUTHOR and DATE fields, optional SONGS 1,
+DEFSONG 0 and one valid TIME. The text fields are exposed as title,
+artist/author and date tags; no embedded display code is executed. By
+default, TIME bounds output at the declared duration when starting at line
+zero; explicit loop options or a nonzero start line retain cycle-based
+behavior. The TIME LOOP marker is informational. Other fields, multiple
+songs and any typed extra segments remain explicitly unsupported because
+they may affect replay. Version 0 remains unsupported.
 This is limited draft compatibility, not full v2 support.
 The internal `atari8_rmt_v2_inspect` also validates the draft RMX1 metadata
 segment, its required run-address segment and bounded typed extra segments;

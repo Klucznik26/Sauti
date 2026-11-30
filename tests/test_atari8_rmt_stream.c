@@ -55,6 +55,23 @@ static void exercise(bool stereo)
     atari8_rmt_stream_close(a); atari8_rmt_stream_close(b);
 }
 
+static void declared_duration_test(void)
+{
+    uint8_t data[128]; size_t n=fixture(data,false),got;
+    int16_t frames[50][2]; uint64_t length;
+    Atari8RmtStream *stream=NULL;
+    CHECK(atari8_rmt_stream_open(&stream,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_duration(stream,1)==ATARI8_RMT_OK &&
+          atari8_rmt_stream_length(stream,&length) && length==48);
+    CHECK(atari8_rmt_stream_read(stream,frames,50,&got)==ATARI8_RMT_EOF && got==48);
+    CHECK(atari8_rmt_stream_set_duration(stream,0)==ATARI8_RMT_BAD_FORMAT &&
+          atari8_rmt_stream_length(stream,&length) && length==48);
+    CHECK(atari8_rmt_stream_seek(stream,0)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_duration(stream,0)==ATARI8_RMT_OK &&
+          atari8_rmt_stream_read(stream,frames,1,&got)==ATARI8_RMT_EOF && got==0);
+    atari8_rmt_stream_close(stream);
+}
+
 static void failures(void)
 {
     uint8_t data[128];
@@ -232,7 +249,7 @@ static void custom_tuning_test(void)
 
 int main(void)
 {
-    exercise(false); exercise(true); failures(); checkpoints(false); checkpoints(true);
+    exercise(false); exercise(true); declared_duration_test(); failures(); checkpoints(false); checkpoints(true);
     for (unsigned speed=1;speed<=4;++speed) {
         cycle_limit(false,false,speed); cycle_limit(true,true,speed);
     }

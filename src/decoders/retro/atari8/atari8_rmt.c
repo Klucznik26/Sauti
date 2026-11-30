@@ -1,4 +1,5 @@
 #include "atari8_rmt.h"
+#include "atari8_sap_time.h"
 #include <string.h>
 
 static uint16_t le16(const uint8_t *p)
@@ -52,13 +53,35 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
             if (field.key_size==4u && !memcmp(field.key,"NAME",4u)) bit=1u;
             else if (field.key_size==6u && !memcmp(field.key,"AUTHOR",6u)) bit=2u;
             else if (field.key_size==4u && !memcmp(field.key,"DATE",4u)) bit=4u;
+            else if (field.key_size==5u && !memcmp(field.key,"SONGS",5u)) bit=8u;
+            else if (field.key_size==7u && !memcmp(field.key,"DEFSONG",7u)) bit=16u;
+            else if (field.key_size==4u && !memcmp(field.key,"TIME",4u)) bit=32u;
             else return ATARI8_RMT_UNSUPPORTED;
-            if ((seen&bit) || field.value_size<2u || field.value[0]!='"' ||
+            if (seen&bit) return ATARI8_RMT_BAD_FORMAT;
+            seen|=bit;
+            if (bit==8u || bit==16u) {
+                unsigned value=0;
+                if (!field.value_size || field.value_size>3u) return ATARI8_RMT_BAD_FORMAT;
+                for (size_t i=0;i<field.value_size;++i) {
+                    if (field.value[i]<'0' || field.value[i]>'9') return ATARI8_RMT_BAD_FORMAT;
+                    value=value*10u+(unsigned)(field.value[i]-'0');
+                }
+                if ((bit==8u && (!value || value>256u)) || (bit==16u && value>255u))
+                    return ATARI8_RMT_BAD_FORMAT;
+                if (value!=(bit==8u ? 1u : 0u)) return ATARI8_RMT_UNSUPPORTED;
+                continue;
+            }
+            if (bit==32u) {
+                Atari8SapTime time=atari8_sap_time_parse(field.value,field.value_size);
+                if (time.status!=ATARI8_SAP_TIME_VALID) return ATARI8_RMT_BAD_FORMAT;
+                x.has_duration=true; x.duration_ms=time.duration_ms; x.duration_loop=time.loop;
+                continue;
+            }
+            if (field.value_size<2u || field.value[0]!='"' ||
                 field.value[field.value_size-1u]!='"') return ATARI8_RMT_BAD_FORMAT;
             for (size_t i=1u;i+1u<field.value_size;++i)
                 if (field.value[i]<0x20u || field.value[i]>0x7eu || field.value[i]=='"')
                     return ATARI8_RMT_UNSUPPORTED;
-            seen|=bit;
             if (bit==1u) { x.name=field.value+1u; x.name_size=field.value_size-2u; }
             else if (bit==2u) { x.author=field.value+1u; x.author_size=field.value_size-2u; }
             else { x.date=field.value+1u; x.date_size=field.value_size-2u; }

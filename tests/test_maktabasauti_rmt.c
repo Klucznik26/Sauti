@@ -65,8 +65,9 @@ static void exercise(bool stereo, unsigned version)
 static void v2_metadata_only(bool stereo)
 {
     static const uint8_t meta[]="RMX1\x9b" "NAME \"Song\"\x9b" "AUTHOR \"Artist\"\x9b"
-                                "DATE \"2026\"\x9b" "\0\x60";
-    uint8_t data[256];
+                                "DATE \"2026\"\x9b" "SONGS 1\x9b" "DEFSONG 0\x9b"
+                                "TIME 0:00.250 LOOP\x9b" "\0\x60";
+    uint8_t data[256],saved[256];
     size_t pos=fixture(data,stereo), len=sizeof(meta)-1u;
     uint16_t end=(uint16_t)(0x2000u+len-1u);
     Host h={0}; maktabasauti_host_t host={0}; maktabasauti_stream_info_t info;
@@ -77,9 +78,10 @@ static void v2_metadata_only(bool stereo)
     memcpy(data+pos,meta,len); pos+=len;
     data[pos]=0xe0; data[pos+1]=0x02; data[pos+2]=0xe1; data[pos+3]=0x02;
     data[pos+4]=(uint8_t)end; data[pos+5]=(uint8_t)(end>>8); pos+=6;
-    h.data=data; h.size=pos; host.struct_size=sizeof(host); host.user=&h;
+    memcpy(saved,data,pos); h.data=data; h.size=pos; host.struct_size=sizeof(host); host.user=&h;
     host.alloc=alloc_host; host.free=free_host; host.map=map_host;
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(info.total_frames==12000);
     CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"Song"));
     CHECK(maktabasauti_rmt_desc.get_tag(state,"artist",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"Artist"));
     CHECK(maktabasauti_rmt_desc.get_tag(state,"date",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"2026"));
@@ -91,6 +93,18 @@ static void v2_metadata_only(bool stereo)
     CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&
           !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
     maktabasauti_rmt_desc.close(state);
+    state=NULL;
+    maktabasauti_option_t loops={"rmt.loops","1"};
+    h.data=saved; h.options=&loops; h.count=1; host.option=option_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK &&
+          info.total_frames!=12000);
+    maktabasauti_rmt_desc.close(state);
+    state=NULL; h.options=NULL; h.count=0;
+    for (size_t i=0;i+7u<=pos;++i) if (!memcmp(saved+i,"SONGS 1",7u)) {
+        saved[i+6]='2'; break;
+    }
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==
+          MAKTABASAUTI_E_UNSUPPORTED_FEATURE && !state);
     CHECK(h.allocs==h.frees);
 }
 

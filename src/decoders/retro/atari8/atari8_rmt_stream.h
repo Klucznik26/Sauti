@@ -41,6 +41,9 @@ Atari8RmtResult atari8_rmt_stream_set_cycle_limit(Atari8RmtStream *stream,
     uint32_t loop_count, uint64_t max_rows);
 void atari8_rmt_stream_clear_limit(Atari8RmtStream *stream);
 bool atari8_rmt_stream_length(const Atari8RmtStream *stream, uint64_t *frames);
+/* Set a declared-duration boundary. Transactional and independent of
+ * scheduler cycle detection; zero duration is a valid empty stream. */
+Atari8RmtResult atari8_rmt_stream_set_duration(Atari8RmtStream *stream, uint32_t milliseconds);
 /* Replays privately from the nearest current/cached/initial state. Keeps up
  * to 16 optional checkpoints, 10 seconds apart. Failed seek leaves playback
  * position and state unchanged; cache allocation failures only affect speed. */

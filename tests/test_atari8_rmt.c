@@ -140,7 +140,7 @@ static void test_v2_inspection(void)
           playable.name_size==1 && playable.name[0]=='X' && playable.names_size==0);
     { Atari8RmtText name;
       CHECK(atari8_rmt_instrument_name(&playable,0,&name)==ATARI8_RMT_OK && !name.data); }
-    memcpy(p+first+9,"TIME",4);
+    memcpy(p+first+9,"TYPE",4);
     CHECK(atari8_rmt_parse(p,complete,&playable)==ATARI8_RMT_UNSUPPORTED);
     memcpy(p+first+9,"NAME",4);
     p[first+15]=0x80;
