@@ -10,6 +10,7 @@ from pathlib import Path
 
 from probe_atari8_rmt_driver_tuning import read_reference, segments
 from probe_atari8_rmt_stereo_filters import fixture
+from probe_atari8_rmt_tables import v2_fastplay
 
 
 def retrigger_fixture(speed, switch=False, tempo=False):
@@ -139,11 +140,15 @@ def main():
     p.add_argument("--channel-map",help="override the eight track numbers as 16 hexadecimal digits")
     p.add_argument("--save-case",type=Path,help="save the first selected generated RMT case")
     p.add_argument("--engine-speed",type=int,choices=(1,2,3,4),help="override the generated engine speed")
+    p.add_argument("--fastplay",type=int,help="compare v2 FASTPLAY with an equivalent SAP schedule")
+    p.add_argument("--show-around",type=int,help="print a small trace window for the first selected case")
     a=p.parse_args()
     if not 1<=a.cases<=10000 or not 1<=a.frames<=1000 or not 0<=a.start_case<a.cases:
         p.error("invalid case or frame count")
     if any(value is not None and not 0<=value<=255 for value in (a.force_audctl,a.audctl0,a.audctl1)):
         p.error("invalid AUDCTL")
+    if a.fastplay is not None and not 1<=a.fastplay<=32767:
+        p.error("FASTPLAY must be in 1..32767")
     if (a.clear_audctl or a.force_audctl is not None) and (a.audctl0 is not None or a.audctl1 is not None):
         p.error("independent and global AUDCTL overrides cannot be combined")
     if a.channel_map:
@@ -186,19 +191,24 @@ def main():
                 data=expand_tables(data,rng)
             if case<a.start_case:
                 continue
+            tested_data=v2_fastplay(data,a.fastplay) if a.fastplay is not None else data
             if a.save_case and case==a.start_case:
-                a.save_case.write_bytes(data)
-            path.write_bytes(data)
+                a.save_case.write_bytes(tested_data)
+            path.write_bytes(tested_data)
             header,time_count=re.subn(rb"(?m)^TIME [^\r\n]*",b"TIME 05:00",sap[:start])
             if time_count!=1 or header.count(b"TYPE B\r\n")!=1 or b"FASTPLAY " in header:
                 raise RuntimeError("unexpected reference SAP timing/header layout")
-            header=header.replace(b"TYPE B\r\n",b"TYPE B\r\nFASTPLAY "+str(312//data[12]).encode()+b"\r\n",1)
+            fastplay=a.fastplay if a.fastplay is not None else 312//data[12]
+            header=header.replace(b"TYPE B\r\n",b"TYPE B\r\nFASTPLAY "+str(fastplay).encode()+b"\r\n",1)
             reference_path.write_bytes(header+data[2:]+sap[end:])
             ref=read_reference(a.asapscan.resolve(),reference_path,a.frames)
             result=subprocess.run([str(a.dump.resolve()),str(path),str(a.frames)],check=True,capture_output=True,text=True)
             actual=[[int(x,16) for x in line.split()[1:]] for line in result.stdout.splitlines()]
             if len(actual)!=a.frames:
                 raise RuntimeError("incorrect trace length")
+            if a.show_around is not None and case==a.start_case:
+                for frame in range(max(0,a.show_around-2),min(a.frames,a.show_around+3)):
+                    print(f"frame={frame} Sauti={actual[frame]} ASAP={ref[frame]}",flush=True)
             for frame,(left,right) in enumerate(zip(actual,ref)):
                 if len(left)!=18 or left!=right:
                     ins0=int.from_bytes(data[6+0x10:6+0x12],"little")-0x4000
