@@ -2780,19 +2780,21 @@ or hardware behavior.
 An unrestricted stereo effect generator now exercises arbitrary manual
 AUDCTL, filter flags, instrument switches and effect parameters. With
 manual AUDCTL cleared, 300 cases matched 30,000 sampled ASAP register rows.
-Manual AUDCTL bit $02 combined with filter and joined bass revealed an
-arbitration difference. When the first voice on a POKEY is inactive, Sauti
-now keeps joined bass on the second voice while using the independent 8-bit
-filter frequency. The original reproducer now matches, as do 500 generated
-single-chip cases and 300 cases with the same arrangement on both chips
-(80,000 sampled rows). An unrestricted multichannel case still diverges:
+Manual AUDCTL bits combined with filters and joined bass revealed an
+arbitration difference. Sauti now distinguishes filters already selected
+by manual AUDCTL from newly selected filters when deciding whether the
+first joined pair is available. Filter frequencies are taken before joined
+channels overwrite their source dividers. The previously identified
+multichannel cases 12 and 41 now match the reference. An independent
+unrestricted multichannel case still diverges:
 
     python3 tests/probe_atari8_rmt_polyphonic_effects.py build/dump_atari8_rmt_registers \
-        /path/to/asapscan --wide --switch --cases 13 --start-case 12 --frames 10 --seed 20261214
+        /path/to/asapscan --wide --switch --cases 90 --start-case 89 --frames 10 --seed 20261214
 
 Manual AUDCTL/filter/linked-bass interaction is therefore only partially
-modeled. The optional reference suite covers both the clear-AUDCTL cases
-and the isolated self-filter configuration, not arbitrary combinations.
+modeled. The optional reference suite covers clear-AUDCTL cases, an
+isolated self-filter configuration, and the first 89 wide multichannel
+cases, not arbitrary combinations.
 The same generator's `--switch` mode adds volume-only events followed by
 switches between the two instruments on both tracks. Three seeds covered
 1,300 stereo cases and 65,000 sampled register rows with exact ASAP

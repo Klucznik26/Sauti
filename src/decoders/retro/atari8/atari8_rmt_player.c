@@ -50,6 +50,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     Atari8RmtVoiceOutput output[8]={{0}};
     bool produced[8]={false};
     bool filter_active[2]={false,false};
+    bool inhibit_first_join[2]={false,false};
     bool self_filter_link[2]={false,false};
     uint8_t self_filter_base[2]={0,0};
     uint8_t manual_audctl[2]={0,0};
@@ -113,10 +114,11 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         candidate.inhibit_linked=false;
         r=atari8_rmt_voice_tick(&candidate,(uint8_t)effective,&candidate_output);
         if (r!=ATARI8_RMT_OK) return r;
-        /* A manually enabled channel-2 filter can coexist with that same
-         * voice's joined bass when channel 1 is inactive. Its filter still
-         * uses the ordinary 8-bit frequency, not the joined high byte. */
-        if (candidate_output.filter && ch%4u==1u && !next.active[ch-1u] &&
+        /* A pre-enabled channel-2 filter can coexist with that voice's
+         * joined bass, unless channel 1 adds a new filter. The filter uses
+         * the ordinary 8-bit frequency, not the joined high byte. */
+        if (candidate_output.filter && ch%4u==1u &&
+            (!filter_active[ch/4u] || (manual_audctl[ch/4u]&0x04u)) &&
             (manual_audctl[ch/4u]&0x02u)) {
             candidate=next.voice[ch];
             candidate.inhibit_linked=true;
@@ -126,6 +128,9 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
             self_filter_base[ch/4u]=candidate_output.audf;
         }
         filter_active[ch/4u]|=candidate_output.filter;
+        if (candidate_output.filter &&
+            !(manual_audctl[ch/4u]&(ch%4u==0u ? 0x04u : 0x02u)))
+            inhibit_first_join[ch/4u]=true;
     }
     for (unsigned ch=0;ch<next.song.info.channels;++ch) {
         Atari8RmtEnvelopeCursor probe;
@@ -138,19 +143,19 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         volume=ch<4u ? step.volume_left : step.volume_right;
         track_level=next.track_volume[ch];
         volume=(uint8_t)(((unsigned)volume*track_level+7u)/15u);
-        next.voice[ch].inhibit_linked=filter_active[ch/4u] &&
-            !(ch%4u==1u && self_filter_link[ch/4u]);
+        next.voice[ch].inhibit_linked=ch%4u==1u ? inhibit_first_join[ch/4u] : filter_active[ch/4u];
         r=atari8_rmt_voice_tick(&next.voice[ch],volume,&output[ch]);
         if (r!=ATARI8_RMT_OK) return r;
         produced[ch]=true;
     }
     for (unsigned chip=0;chip<atari8_core_channels(&next.core);++chip) {
-        uint8_t audf[4],audc[4],audctl=0;
+        uint8_t audf[4],audc[4],filter_source[4],audctl=0;
         uint16_t base=(uint16_t)(0xd200u+chip*16u);
         for (unsigned ch=0;ch<4;++ch) {
             unsigned index=chip*4u+ch;
             audf[ch]=produced[index] ? output[index].audf : next.core.pokey[chip].audf[ch];
             audc[ch]=produced[index] ? output[index].audc : next.core.pokey[chip].audc[ch];
+            filter_source[ch]=audf[ch];
         }
         for (unsigned high=1;high<4;high+=2) {
             unsigned index=chip*4u+high;
@@ -163,7 +168,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         for (unsigned ch=0;ch<2;++ch) {
             unsigned index=chip*4u+ch;
             if (produced[index] && output[index].filter) {
-                uint8_t filter_frequency=ch==1u && self_filter_link[chip] ? self_filter_base[chip] : audf[ch];
+                uint8_t filter_frequency=ch==1u && self_filter_link[chip] ? self_filter_base[chip] : filter_source[ch];
                 audf[ch+2u]=(uint8_t)(filter_frequency+output[index].filter_offset);
                 /* Volume-only output remains audible on the borrowed
                  * filter channel; ordinary waveforms are muted. */

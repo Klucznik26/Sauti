@@ -123,6 +123,7 @@ def main():
     p.add_argument("--audctl0",type=lambda value:int(value,0),help="override instrument 0 AUDCTL")
     p.add_argument("--audctl1",type=lambda value:int(value,0),help="override instrument 1 AUDCTL")
     p.add_argument("--channel-map",help="override the eight track numbers as 16 hexadecimal digits")
+    p.add_argument("--save-case",type=Path,help="save the first selected generated RMT case")
     a=p.parse_args()
     if not 1<=a.cases<=10000 or not 1<=a.frames<=1000 or not 0<=a.start_case<a.cases:
         p.error("invalid case or frame count")
@@ -166,6 +167,8 @@ def main():
                 data=expand_tables(data,rng)
             if case<a.start_case:
                 continue
+            if a.save_case and case==a.start_case:
+                a.save_case.write_bytes(data)
             path.write_bytes(data)
             header,time_count=re.subn(rb"(?m)^TIME [^\r\n]*",b"TIME 05:00",sap[:start])
             if time_count!=1 or header.count(b"TYPE B\r\n")!=1 or b"FASTPLAY " in header:

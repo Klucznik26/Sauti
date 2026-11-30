@@ -278,6 +278,39 @@ static void manual_filter_self_link_test(void)
     }
 }
 
+static void manual_filter_multivoice_test(unsigned which)
+{
+    static const uint8_t instruments[2][2][19]={
+        {{0x0c,0x0c,0x10,0x0d,0x85,0xf2,0x51,0x90,0x04,0x01,0x9d,0x00,0x3a,0x91,0xa7,0xbc,0xdc,0xb2,0xf5},
+         {0x0c,0x0c,0x10,0x0d,0x27,0xe2,0xcd,0x40,0x10,0x00,0x81,0x00,0x0b,0x33,0xc8,0xa1,0x5d,0x97,0xd3}},
+        {{0x0c,0x0c,0x10,0x0d,0x56,0x5b,0xc1,0xd0,0x10,0x00,0xe2,0x00,0x42,0x66,0xb1,0x64,0xcc,0xd5,0xf8},
+         {0x0c,0x0c,0x10,0x0d,0xd5,0xc6,0x0a,0x10,0x00,0x00,0xf0,0x00,0x7b,0xba,0x67,0x50,0xb0,0x1e,0xbe}}
+    };
+    static const uint8_t tracks[]={0xd8,3,0x7d,1,0xde,7,0x3e,61,
+                                   0xd8,7,0xbd,2,0xd2,3,0x3e,61};
+    static const uint8_t sequences[2][8]={{0,1,255,255,255,255,255,255},
+                                          {1,0,0,255,1,1,0,1}};
+    static const uint8_t expected[2][5]={{216,1,59,228,242},{122,2,1,243,223}};
+    uint8_t data[128]={0},*m=data+6;
+    Atari8RmtPlayer player; int16_t frame[2];
+    unsigned speed=which ? 3u : 2u, tick=which ? 8u : 2u;
+    data[0]=data[1]=0xff; data[3]=data[5]=0x40; data[4]=0x59;
+    memcpy(m,"RMT8",4); m[4]=64; m[5]=4; m[6]=(uint8_t)speed; m[7]=1;
+    m[8]=0x10; m[9]=0x40; m[10]=0x14; m[11]=0x40;
+    m[12]=0x16; m[13]=0x40; m[14]=0x4e; m[15]=0x40;
+    { static const uint8_t pointers[]={0x18,0x40,0x2b,0x40,0x3e,0x46,0x40,0x40};
+      memcpy(m+0x10,pointers,sizeof(pointers)); }
+    memcpy(m+0x18,instruments[which][0],19); memcpy(m+0x2b,instruments[which][1],19);
+    memcpy(m+0x3e,tracks,sizeof(tracks)); memcpy(m+0x4e,sequences[which],8);
+    m[0x56]=0xfe; m[0x58]=0x4e; m[0x59]=0x40;
+    CHECK(atari8_rmt_player_open(&player,data,6+0x5a,0,48000,false)==ATARI8_RMT_OK);
+    uint64_t cycles=(uint64_t)tick*312u*114u+(speed-1u)*player.interval_cycles;
+    uint64_t target=cycles*48000u/player.pcm.clock_hz+1u;
+    while (player.frames<target) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    for (unsigned ch=0;ch<4;++ch) CHECK(player.core.pokey[0].audf[ch]==expected[which][ch]);
+    CHECK(player.core.pokey[0].audctl==expected[which][4]);
+}
+
 static void filter_linked_test(unsigned source, unsigned bass)
 {
     uint8_t original[128], data[128]={0}, *m=data+6;
@@ -542,6 +575,7 @@ int main(int argc, char **argv)
     portamento_retrigger_test();
     manual_audctl_test(false); manual_audctl_test(true);
     manual_filter_self_link_test();
+    manual_filter_multivoice_test(0); manual_filter_multivoice_test(1);
     filter_linked_test(0,1); filter_linked_test(0,3); filter_linked_test(1,3);
     filter_and_bass_same_voice_test();
     volume_test();
