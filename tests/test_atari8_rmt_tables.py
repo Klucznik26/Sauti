@@ -5,12 +5,40 @@ import sys
 import unittest
 from pathlib import Path
 
-from probe_atari8_rmt_tables import table_case
+from probe_atari8_rmt_tables import long_table_case, table_case
 
 FIXTURE=None
 
 
 class TestTableFixture(unittest.TestCase):
+    def test_long_layout(self):
+        if FIXTURE is None:
+            self.skipTest("generated mono fixture not supplied")
+        original=FIXTURE.read_bytes()
+        crossed_page=False
+        for seed in range(300):
+            data=long_table_case(original,random.Random(seed))
+            module=data[6:]
+            length=module[0x14]-11
+            end=module[0x16]
+            loop=module[0x17]
+            self.assertLessEqual(12,module[0x15])
+            self.assertLessEqual(module[0x15],module[0x14])
+            self.assertGreaterEqual(end,12+length)
+            self.assertEqual((end-12-length)%3,0)
+            self.assertGreaterEqual(loop,12+length)
+            self.assertLessEqual(loop,end)
+            self.assertEqual((loop-12-length)%3,0)
+            track=module[0x12]+256*module[0x13]-0x4000
+            sequence=int.from_bytes(module[14:16],"little")-0x4000
+            self.assertEqual(track,0x14+end+3)
+            self.assertEqual(sequence,track+4)
+            self.assertEqual(module[track+1:track+4],original[6+0x28:6+0x2b])
+            self.assertEqual(module[sequence+4:sequence+8],bytes((0xfe,0,(0x4000+sequence)&255,(0x4000+sequence)>>8)))
+            self.assertEqual(int.from_bytes(data[4:6],"little"),0x4000+len(module)-1)
+            crossed_page|=track>=256
+        self.assertTrue(crossed_page)
+
     def test_layout(self):
         if FIXTURE is None:
             self.skipTest("generated mono fixture not supplied")

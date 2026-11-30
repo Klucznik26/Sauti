@@ -44,6 +44,32 @@ def table_case(original, rng, retrigger=False):
     return data
 
 
+def long_table_case(original, rng):
+    """Build an instrument with independently sized table and envelope."""
+    base=make_case(original,rng)
+    length=rng.choice((1,2,3,5,16,63,120,200,rng.randint(1,220)))
+    steps=rng.randint(1,min(20,(256-12-length)//3))
+    instrument=bytearray(base[6+0x14:6+0x20])
+    instrument[0]=11+length
+    instrument[1]=12+rng.randrange(length)
+    instrument[2]=12+length+3*(steps-1)
+    instrument[3]=12+length+3*rng.randrange(steps)
+    instrument[4]=rng.choice((0,0x40,0x80,0xc0))|rng.choice((0,1,2,4,15,31,63))
+    instrument.extend(rng.choice((0,1,2,254,255)) for _ in range(length))
+    for _ in range(steps):
+        instrument.extend(base[6+rng.choice((0x21,0x24)):][:3])
+    data=bytearray(base[:6+0x14])+instrument+base[6+0x27:6+0x33]
+    module=memoryview(data)[6:]
+    track=0x14+len(instrument)
+    sequence=track+4
+    module[0x12]=track&255
+    module[0x13]=(0x4000+track)>>8
+    module[14:16]=struct.pack('<H',0x4000+sequence)
+    module[sequence+6:sequence+8]=struct.pack('<H',0x4000+sequence)
+    data[4:6]=struct.pack('<H',0x4000+len(module)-1)
+    return data
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("fixture",type=Path)
@@ -54,7 +80,10 @@ def main():
     p.add_argument("--frames",type=int,default=50)
     p.add_argument("--seed",type=int,default=20261202)
     p.add_argument("--retrigger",action="store_true",help="restart the instrument on a second note")
+    p.add_argument("--long",action="store_true",help="vary table and envelope lengths up to 256 instrument bytes")
     a=p.parse_args()
+    if a.long and a.retrigger:
+        p.error("--long and --retrigger cannot be combined")
     original=a.fixture.read_bytes()
     if len(original)!=6+0x33 or original[6:10]!=b"RMT4":
         p.error("expected the generated mono fixture")
@@ -72,7 +101,8 @@ def main():
             raise RuntimeError("reference SAP must contain one RMT segment at $4000")
         start,end=matches[0]
         for case in range(a.cases):
-            data=table_case(original,rng,a.retrigger); path.write_bytes(data)
+            data=long_table_case(original,rng) if a.long else table_case(original,rng,a.retrigger)
+            path.write_bytes(data)
             header,count=re.subn(rb"(?m)^TIME [^\r\n]*",b"TIME 05:00",sap[:start])
             if count!=1 or header.count(b"TYPE B\r\n")!=1 or b"FASTPLAY " in header:
                 raise RuntimeError("unexpected reference SAP timing/header layout")
