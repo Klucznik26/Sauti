@@ -36,6 +36,31 @@ static size_t fixture(uint8_t *f,bool stereo)
     return size;
 }
 
+static void high_track(const maktabasauti_registry_t *registry)
+{
+    uint8_t original[128], data[6u+0x22fu]={0}, *m=data+6;
+    maktabasauti_io_t io; maktabasauti_open_params_t params={0};
+    maktabasauti_decoder_t *decoder=NULL; int16_t first[256],again[256];
+    size_t got; uint64_t actual;
+    fixture(original,false);
+    data[0]=data[1]=0xff; data[3]=0x40; data[4]=0x2e; data[5]=0x42;
+    memcpy(m,original+6,16); m[12]=0x11; m[13]=0x41; m[14]=0x27; m[15]=0x42;
+    m[0x10]=0x10; m[0x11]=0x42;
+    m[0x12+253]=0x23; m[0x111+253]=0x42;
+    memcpy(m+0x210,original+6+0x14,19); memcpy(m+0x223,original+6+0x27,4);
+    m[0x227]=0xff; m[0x228]=253; m[0x229]=m[0x22a]=0xff;
+    m[0x22b]=0xfe; m[0x22d]=0x27; m[0x22e]=0x42;
+    CHECK(maktabasauti_io_from_memory(data,sizeof(data),NULL,&io)==MAKTABASAUTI_OK);
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.io=io; params.registry=registry;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,first,256,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==256);
+    CHECK(maktabasauti_decoder_seek(decoder,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==0);
+    CHECK(maktabasauti_decoder_read(decoder,again,256,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==256 &&
+          !memcmp(first,again,sizeof(first)));
+    maktabasauti_decoder_close(decoder);
+}
+
 static void exercise(const maktabasauti_registry_t *registry,bool stereo)
 {
     uint8_t data[128];
@@ -560,6 +585,7 @@ int main(int argc, char **argv)
     CHECK(maktabasauti_registry_add(registry,&maktabasauti_rmt_desc)==MAKTABASAUTI_OK);
 #endif
     exercise(registry,false); exercise(registry,true);
+    high_track(registry);
     shared_tracks(registry);
     instrument_after_sequence(registry);
     shared_instruments(registry);

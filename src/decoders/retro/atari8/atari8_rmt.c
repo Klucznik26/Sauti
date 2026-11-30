@@ -136,7 +136,7 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
     size_t instrument_bytes = (size_t)(tracks_lo - instruments);
     size_t track_count = (size_t)(tracks_hi - tracks_lo);
     if ((instrument_bytes & 1u) || instrument_bytes > 128u ||
-        track_count > 254u || (size_t)(sequence - tracks_hi) < track_count ||
+        track_count > 255u || (size_t)(sequence - tracks_hi) < track_count ||
         !in_segment(start, first_size, sequence,
                     (size_t)(end - sequence) + 1u))
         return ATARI8_RMT_BAD_FORMAT;
@@ -542,7 +542,9 @@ Atari8RmtResult atari8_rmt_sequence_line(const Atari8RmtInfo *info,
         if (info->sequence_size - offset < info->channels)
             return ATARI8_RMT_BAD_FORMAT;
         for (size_t i = 0; i < info->channels; ++i) {
-            if (p[i] != 0xffu && p[i] >= info->track_count)
+            /* $fe is reserved by the classic player even in channels
+             * other than the first; its replay is not a normal track. */
+            if (p[i] == 0xfeu || (p[i] != 0xffu && p[i] >= info->track_count))
                 return ATARI8_RMT_BAD_FORMAT;
             x.tracks[i] = p[i];
         }
@@ -557,7 +559,7 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
     bool visited[256]={false};
     size_t lines, remainder, sequence_size;
     if (!info || !result || (info->channels!=4u && info->channels!=8u) ||
-        info->instrument_count>64u || info->track_count>254u)
+        info->instrument_count>64u || info->track_count>255u)
         return ATARI8_RMT_BAD_FORMAT;
     if (info->version==2u && info->metadata) {
         /* The currently playable metadata subset accepts at most SONGS 1,
@@ -627,7 +629,7 @@ static Atari8RmtResult instrument_at(const Atari8RmtInfo *info, size_t number,
     const uint8_t *p;
     if (!info || !instrument || !info->segment ||
         number >= info->instrument_count || info->instrument_count > 64u ||
-        info->track_count > 254u ||
+        info->track_count > 255u ||
         !in_segment(info->load_address, info->segment_size,
                     info->instruments_address, info->instrument_count * 2u) ||
         !in_segment(info->load_address, info->segment_size,

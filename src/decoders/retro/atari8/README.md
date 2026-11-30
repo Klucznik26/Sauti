@@ -1602,6 +1602,13 @@ Synthetic tests and three local external RMT modules (one mono and two
 stereo) pass; external files remain outside the repository. This checks
 the header and table layout, not individual instrument or track events.
 
+The v1 reader accepts up to 255 entries in the track-address tables,
+including an unused final slot. A generated module with 255 entries and
+track 253 in channel 2 matched ASAP in all nine sampled registers over
+100 frames. The `$fe` sequence byte outside the first channel remains
+rejected: the sampled classic driver did not interpret it as an ordinary
+track 254, and its control-flow behavior has not been fully characterized.
+
 The standalone reader also exposes bounded track slices and decodes note,
 volume, pause, speed, jump and end events. It does not execute jumps or
 render instruments. Duplicate and absent track pointers are supported;
