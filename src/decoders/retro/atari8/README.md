@@ -3091,6 +3091,10 @@ For inference, the first track or instrument address after the sequence
 limits the candidate lines; this allows selecting subsongs when those data
 follow a sequence loop. Addresses may intentionally share bytes with the
 sequence, so this boundary is heuristic and can omit later entries.
+Explicit jumps are followed across that boundary so that a reachable line
+returning to the candidate region is not counted as another subsong. A
+synthetic three-jump case exercises this path; the bound still limits the
+discovery of independent entries.
 This is a structural heuristic: an unused but well-formed line can appear
 as an entry, and entries can share subsequent lines. It is separate from
 v2 metadata SONGS, whose multiple-song playback remains unsupported. For

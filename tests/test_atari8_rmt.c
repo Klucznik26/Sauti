@@ -231,6 +231,16 @@ static void test_subsongs(void)
     /* A track after the sequence gives the same inference boundary. */
     word(m+0x10,0); m[0x14]=0x30; m[0x17]=0x40;
     CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==2 && songs.start_lines[1]==2);
+    /* A jump crosses the heuristic boundary, then returns to another
+     * candidate line. That line is reachable, not a second subsong. */
+    n=module(p,false,false); (void)n; m=p+6;
+    word(p+4,0x402b); m[0x14]=0x28; m[0x17]=0x40;
+    { static const uint8_t sequence[]={0xfe,0,0x28,0x40,
+                                       0xfe,0,0x20,0x40,
+                                       0xfe,1,0x24,0x40};
+      memcpy(m+0x20,sequence,sizeof(sequence)); }
+    CHECK(atari8_rmt_parse(p,6u+0x2cu,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1 && songs.start_lines[0]==0);
 }
 
 static void test_v2_inspection(void)

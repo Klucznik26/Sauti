@@ -598,13 +598,18 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
         size_t line=start;
         if (visited[start]) continue;
         found.start_lines[found.count++]=(uint8_t)start;
-        while (line<lines && !visited[line]) {
+        /* Explicit jumps can enter bytes shared with a later data region.
+         * Follow those reachable lines even past the candidate-entry bound;
+         * only the enumeration of new entries uses the heuristic bound. */
+        while (line<256u && !visited[line]) {
             Atari8RmtSequenceLine entry;
             Atari8RmtResult r=atari8_rmt_sequence_line(info,line,&entry);
             if (r!=ATARI8_RMT_OK) return r;
             visited[line]=true;
+            if (!entry.is_jump && line<lines && line+1u>=lines) break;
             line=entry.is_jump ? entry.target_line : line+1u;
         }
+        if (line>=256u) return ATARI8_RMT_BAD_FORMAT;
     }
     *result=found;
     return ATARI8_RMT_OK;
