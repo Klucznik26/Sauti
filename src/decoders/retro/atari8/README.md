@@ -2749,6 +2749,12 @@ voices. Three deterministic seeds covered 1,300 generated cases and
 cases were repeated with ASan/UBSan. The optional reference suite runs that
 100-case subset. This still does not verify every retrigger, sample phase,
 or hardware behavior.
+The same generator's `--switch` mode adds volume-only events followed by
+switches between the two instruments on both tracks. Three seeds covered
+1,300 stereo cases and 65,000 sampled register rows with exact ASAP
+agreement; 100 cases also passed with ASan/UBSan and are in the optional
+reference suite. This exercises selected state transitions, not every
+possible instrument combination.
 
 ### Experimental RMT linked bass — 2026-11-29
 

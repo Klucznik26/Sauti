@@ -27,6 +27,18 @@ class TestPolyphonicFixture(unittest.TestCase):
         self.assertEqual(first[6+0x3e:6+0x4c],retrigger_fixture(first[12])[6+0x3e:6+0x4c])
         self.assertTrue(any(value!=255 for value in first[6+0x4c:6+0x54]))
 
+    def test_instrument_switch_layout(self):
+        data=retrigger_fixture(2,True)
+        module=data[6:]
+        sequence=int.from_bytes(module[14:16],"little")-0x4000
+        self.assertEqual(module[0x14:0x18],bytes((0x3e,0x46,0x40,0x40)))
+        self.assertEqual(module[0x3e:0x46],bytes((0xd8,3,0x7d,1,0xde,7,0x3e,61)))
+        self.assertEqual(module[0x46:0x4e],bytes((0xd8,7,0xbd,2,0xd2,3,0x3e,61)))
+        self.assertEqual(sequence,0x4e)
+        self.assertEqual(module[sequence+8:],bytes((0xfe,0,sequence,0x40)))
+        random_case=make_case(random.Random(7),switch=True)
+        self.assertEqual(random_case[6+0x3e:6+0x4e],data[6+0x3e:6+0x4e])
+
 
 if __name__=="__main__":
     unittest.main()
