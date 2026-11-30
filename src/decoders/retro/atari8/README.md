@@ -1470,6 +1470,10 @@ it reports whether PLR or TUN is present and exposes the metadata text as a
 borrowed ATASCII byte span. It neither executes display/player code nor
 interprets the proposed tuning data. This structural API is separate from
 playback, which continues to reject v2 files with additional segments.
+`atari8_rmt_v2_metadata_next` iterates the raw RMX records in order,
+preserving repeated keys and the original ATASCII values and quotes. It
+does not yet interpret playback-affecting tags or expose them through the
+codec adapter; malformed or truncated records fail transactionally.
 Synthetic tests and three local external RMT modules (one mono and two
 stereo) pass; external files remain outside the repository. This checks
 the header and table layout, not individual instrument or track events.

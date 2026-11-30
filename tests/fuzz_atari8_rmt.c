@@ -10,7 +10,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     Atari8RmtSong song;
     Atari8RmtV2Inspection inspection;
     if (size>131072u) return 0;
-    (void)atari8_rmt_v2_inspect(data,size,&inspection);
+    if (atari8_rmt_v2_inspect(data,size,&inspection)==ATARI8_RMT_OK) {
+        size_t offset=0;
+        Atari8RmtV2Field field;
+        for (unsigned i=0;i<128u;++i)
+            if (atari8_rmt_v2_metadata_next(&inspection,&offset,&field)!=ATARI8_RMT_OK) break;
+    }
     if (atari8_rmt_parse(data,size,&info)!=ATARI8_RMT_OK) return 0;
     for (size_t i=0;i<info.instrument_count;++i) {
         Atari8RmtInstrument instrument;

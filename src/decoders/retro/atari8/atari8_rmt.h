@@ -50,6 +50,17 @@ typedef struct {
 Atari8RmtResult atari8_rmt_v2_inspect(const uint8_t *data, size_t size,
                                       Atari8RmtV2Inspection *result);
 
+/* Iterate RMX metadata without decoding ATASCII, interpreting tags, or
+ * discarding duplicates. Keys and values are borrowed spans. Spaces/tabs
+ * separating them are excluded, but quotation marks remain in the value.
+ * EOF and errors leave both the cursor and output untouched. */
+typedef struct {
+    const uint8_t *key, *value;
+    size_t key_size, value_size;
+} Atari8RmtV2Field;
+Atari8RmtResult atari8_rmt_v2_metadata_next(const Atari8RmtV2Inspection *inspection,
+                                            size_t *offset, Atari8RmtV2Field *field);
+
 typedef struct {
     const uint8_t *data;
     size_t size;

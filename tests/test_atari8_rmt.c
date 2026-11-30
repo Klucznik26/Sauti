@@ -158,6 +158,38 @@ static void test_v2_inspection(void)
     CHECK(atari8_rmt_v2_inspect(p,pos,&got)==ATARI8_RMT_BAD_FORMAT);
 }
 
+static void test_v2_metadata_fields(void)
+{
+    static const uint8_t lines[]={
+        'N','A','M','E',' ','"','T','u','n','e','"',0x9b,
+        'T','I','M','E',' ','1',0x9b,'T','I','M','E','\t','2',0x9b,
+        'X','-','T','A','G',' ',0x80,0x9b
+    };
+    Atari8RmtV2Inspection inspection={0};
+    Atari8RmtV2Field field,unchanged;
+    size_t offset=0;
+    inspection.metadata=lines; inspection.metadata_size=sizeof(lines);
+    CHECK(atari8_rmt_v2_metadata_next(&inspection,&offset,&field)==ATARI8_RMT_OK &&
+          field.key_size==4 && !memcmp(field.key,"NAME",4) &&
+          field.value_size==6 && !memcmp(field.value,"\"Tune\"",6));
+    for (unsigned i=1;i<=2;++i)
+        CHECK(atari8_rmt_v2_metadata_next(&inspection,&offset,&field)==ATARI8_RMT_OK &&
+              field.key_size==4 && !memcmp(field.key,"TIME",4) &&
+              field.value_size==1 && field.value[0]=='0'+i);
+    CHECK(atari8_rmt_v2_metadata_next(&inspection,&offset,&field)==ATARI8_RMT_OK &&
+          field.key_size==5 && !memcmp(field.key,"X-TAG",5) &&
+          field.value_size==1 && field.value[0]==0x80);
+    memset(&unchanged,0x5a,sizeof(unchanged)); field=unchanged;
+    CHECK(atari8_rmt_v2_metadata_next(&inspection,&offset,&field)==ATARI8_RMT_EOF &&
+          offset==sizeof(lines) && !memcmp(&field,&unchanged,sizeof(field)));
+    inspection.metadata_size=sizeof(lines)-1u; offset=sizeof(lines)-8u; field=unchanged;
+    CHECK(atari8_rmt_v2_metadata_next(&inspection,&offset,&field)==ATARI8_RMT_BAD_FORMAT &&
+          offset==sizeof(lines)-8u && !memcmp(&field,&unchanged,sizeof(field)));
+    { static const uint8_t empty[]={0x9b};
+      inspection.metadata=empty; inspection.metadata_size=sizeof(empty); offset=0;
+      CHECK(atari8_rmt_v2_metadata_next(&inspection,&offset,&field)==ATARI8_RMT_BAD_FORMAT && offset==0); }
+}
+
 static void test_events(void)
 {
     static const uint8_t bytes[]={0xc5,0x9b, 0x7d,0x02, 0xbe,
@@ -424,6 +456,7 @@ int main(int argc, char **argv)
     test_instruments();
     test_instrument_names();
     test_v2_inspection();
+    test_v2_metadata_fields();
     test_envelope();
     test_song();
     size_t n=module(p,false,false);

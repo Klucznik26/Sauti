@@ -162,6 +162,35 @@ Atari8RmtResult atari8_rmt_v2_inspect(const uint8_t *data, size_t size,
     return ATARI8_RMT_OK;
 }
 
+Atari8RmtResult atari8_rmt_v2_metadata_next(const Atari8RmtV2Inspection *inspection,
+                                            size_t *offset, Atari8RmtV2Field *field)
+{
+    Atari8RmtV2Field x={0};
+    size_t pos,end,value;
+    const uint8_t *line;
+    if (!inspection || !offset || !field || *offset>inspection->metadata_size ||
+        (!inspection->metadata && inspection->metadata_size)) return ATARI8_RMT_BAD_FORMAT;
+    if (*offset==inspection->metadata_size) return ATARI8_RMT_EOF;
+    pos=*offset;
+    line=inspection->metadata+pos;
+    const uint8_t *delimiter=memchr(line,0x9b,inspection->metadata_size-pos);
+    if (!delimiter) return ATARI8_RMT_BAD_FORMAT;
+    end=(size_t)(delimiter-inspection->metadata);
+    while (pos<end && (inspection->metadata[pos]==' ' || inspection->metadata[pos]=='\t')) ++pos;
+    value=pos;
+    while (value<end && inspection->metadata[value]!=' ' && inspection->metadata[value]!='\t') {
+        uint8_t c=inspection->metadata[value];
+        if (c<0x21u || c>0x7eu) return ATARI8_RMT_BAD_FORMAT;
+        ++value;
+    }
+    if (value==pos) return ATARI8_RMT_BAD_FORMAT;
+    x.key=inspection->metadata+pos; x.key_size=value-pos;
+    while (value<end && (inspection->metadata[value]==' ' || inspection->metadata[value]=='\t')) ++value;
+    x.value=inspection->metadata+value; x.value_size=end-value;
+    *field=x; *offset=end+1u;
+    return ATARI8_RMT_OK;
+}
+
 static uint16_t track_address(const Atari8RmtInfo *info, size_t number)
 {
     size_t lo = (size_t)(info->tracks_lo_address - info->load_address);
