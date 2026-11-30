@@ -51,11 +51,24 @@ typedef struct {
     Atari8RmtInfo module;
     const uint8_t *metadata; /* ATASCII bytes after RMX1 + EOL, before NUL */
     size_t metadata_size, additional_segments;
+    const uint8_t *extensions; /* load headers and payloads, borrowed */
+    size_t extensions_size;
     uint16_t display_address;
     bool has_metadata, has_player, has_tuning;
 } Atari8RmtV2Inspection;
 Atari8RmtResult atari8_rmt_v2_inspect(const uint8_t *data, size_t size,
                                       Atari8RmtV2Inspection *result);
+
+/* Iterate typed v2 extension segments in file order. The type is the three
+ * ASCII letters, version is the raw ASCII digit; data excludes those four
+ * bytes. EOF and errors leave offset and output unchanged. */
+typedef struct {
+    uint8_t type[3], version;
+    const uint8_t *data;
+    size_t size;
+} Atari8RmtV2Segment;
+Atari8RmtResult atari8_rmt_v2_segment_next(const Atari8RmtV2Inspection *inspection,
+                                           size_t *offset, Atari8RmtV2Segment *segment);
 
 /* Iterate RMX metadata without decoding ATASCII, interpreting tags, or
  * discarding duplicates. Keys and values are borrowed spans. Spaces/tabs

@@ -1497,6 +1497,11 @@ playback, which accepts only the metadata-only subset described above.
 preserving repeated keys and the original ATASCII values and quotes. It
 does not yet interpret playback-affecting tags; malformed or truncated
 records fail transactionally.
+`atari8_rmt_v2_segment_next` similarly exposes each validated extension's
+three-letter type, version digit and borrowed payload, in file order. It
+accepts optional binary-load markers and returns EOF or a transactional
+error without executing or interpreting PLR/TUN contents. This structural
+access does not make modules containing those segments playable.
 For playable v2 files, the MaktabaSauti tag interface exposes all RMX
 records in original order as `rmt.metadata.N.key` and
 `rmt.metadata.N.value` (zero-based). Repeated and unknown keys are retained,

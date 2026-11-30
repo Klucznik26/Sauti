@@ -162,6 +162,13 @@ static void test_v2_inspection(void)
     CHECK(atari8_rmt_parse(p,pos,&playable)==ATARI8_RMT_UNSUPPORTED);
     memcpy(p+complete+4,"ABC",3);
     CHECK(atari8_rmt_parse(p,pos,&playable)==ATARI8_RMT_OK && playable.name[0]=='X');
+    { Atari8RmtV2Segment segment; size_t offset=0;
+      CHECK(atari8_rmt_v2_inspect(p,pos,&got)==ATARI8_RMT_OK &&
+            got.extensions==p+complete && got.extensions_size==pos-complete);
+      CHECK(atari8_rmt_v2_segment_next(&got,&offset,&segment)==ATARI8_RMT_OK &&
+            !memcmp(segment.type,"ABC",3) && segment.version=='1' &&
+            segment.size==1 && segment.data[0]==0x12);
+      CHECK(atari8_rmt_v2_segment_next(&got,&offset,&segment)==ATARI8_RMT_EOF); }
     memset(&untouched,0x5a,sizeof(untouched));
     for (size_t n=first+1;n<pos;++n) {
         if (n==complete) continue;
@@ -205,6 +212,38 @@ static void test_v2_metadata_fields(void)
     { static const uint8_t empty[]={0x9b};
       inspection.metadata=empty; inspection.metadata_size=sizeof(empty); offset=0;
       CHECK(atari8_rmt_v2_metadata_next(&inspection,&offset,&field)==ATARI8_RMT_BAD_FORMAT && offset==0); }
+}
+
+static void test_v2_segments(void)
+{
+    static const uint8_t bytes[]={
+        0x00,0xe0,0x05,0xe0,'T','U','N','1',0x12,0x34,
+        0xff,0xff,0x00,0xe0,0x03,0xe0,'P','L','R','2'
+    };
+    Atari8RmtV2Inspection inspection={0};
+    Atari8RmtV2Segment segment,before;
+    size_t offset=0;
+    inspection.extensions=bytes; inspection.extensions_size=sizeof(bytes);
+    CHECK(atari8_rmt_v2_segment_next(&inspection,&offset,&segment)==ATARI8_RMT_OK &&
+          !memcmp(segment.type,"TUN",3) && segment.version=='1' && segment.size==2 &&
+          segment.data[0]==0x12 && segment.data[1]==0x34 && offset==10);
+    CHECK(atari8_rmt_v2_segment_next(&inspection,&offset,&segment)==ATARI8_RMT_OK &&
+          !memcmp(segment.type,"PLR",3) && segment.version=='2' && segment.size==0 && offset==sizeof(bytes));
+    before=segment;
+    CHECK(atari8_rmt_v2_segment_next(&inspection,&offset,&segment)==ATARI8_RMT_EOF &&
+          offset==sizeof(bytes) && !memcmp(&segment,&before,sizeof(segment)));
+    for (size_t n=1;n<sizeof(bytes);++n) {
+        if (n==10) continue;
+        inspection.extensions_size=n; offset=n<10 ? 0 : 10;
+        memset(&before,0x5a,sizeof(before)); segment=before;
+        size_t saved=offset;
+        CHECK(atari8_rmt_v2_segment_next(&inspection,&offset,&segment)==ATARI8_RMT_BAD_FORMAT &&
+              offset==saved && !memcmp(&segment,&before,sizeof(segment)));
+    }
+    inspection.extensions=NULL; inspection.extensions_size=1; offset=0;
+    CHECK(atari8_rmt_v2_segment_next(&inspection,&offset,&segment)==ATARI8_RMT_BAD_FORMAT);
+    inspection.extensions=bytes; inspection.extensions_size=sizeof(bytes); offset=sizeof(bytes)+1;
+    CHECK(atari8_rmt_v2_segment_next(&inspection,&offset,&segment)==ATARI8_RMT_BAD_FORMAT);
 }
 
 static void test_v2_atascii(void)
@@ -572,6 +611,7 @@ int main(int argc, char **argv)
     test_instrument_names();
     test_v2_inspection();
     test_v2_metadata_fields();
+    test_v2_segments();
     test_v2_atascii();
     test_envelope();
     test_song();

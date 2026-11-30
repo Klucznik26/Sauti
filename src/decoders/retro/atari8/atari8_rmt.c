@@ -216,17 +216,40 @@ Atari8RmtResult atari8_rmt_v2_inspect(const uint8_t *data, size_t size,
     if (!next_load_segment(data,size,&pos,&start,&end,&payload,&n) ||
         start!=0x02e0u || end!=0x02e1u || n!=2u || le16(payload)!=x.display_address)
         return ATARI8_RMT_BAD_FORMAT;
-    while (pos<size) {
-        if (!next_load_segment(data,size,&pos,&start,&end,&payload,&n) ||
-            start!=0xe000u || n<4u) return ATARI8_RMT_BAD_FORMAT;
-        for (unsigned i=0;i<3u;++i)
-            if (payload[i]<'A' || payload[i]>'Z') return ATARI8_RMT_BAD_FORMAT;
-        if (payload[3]<'0' || payload[3]>'9') return ATARI8_RMT_BAD_FORMAT;
-        x.has_player|=!memcmp(payload,"PLR",3u);
-        x.has_tuning|=!memcmp(payload,"TUN",3u);
+    x.extensions=data+pos;
+    x.extensions_size=size-pos;
+    size_t offset=0;
+    Atari8RmtV2Segment segment;
+    while ((r=atari8_rmt_v2_segment_next(&x,&offset,&segment))==ATARI8_RMT_OK) {
+        x.has_player|=!memcmp(segment.type,"PLR",3u);
+        x.has_tuning|=!memcmp(segment.type,"TUN",3u);
         ++x.additional_segments;
     }
+    if (r!=ATARI8_RMT_EOF) return r;
     *result=x;
+    return ATARI8_RMT_OK;
+}
+
+Atari8RmtResult atari8_rmt_v2_segment_next(const Atari8RmtV2Inspection *inspection,
+                                           size_t *offset, Atari8RmtV2Segment *segment)
+{
+    Atari8RmtV2Segment out={0};
+    uint16_t start,end;
+    const uint8_t *payload;
+    size_t pos,n;
+    if (!inspection || !offset || !segment || *offset>inspection->extensions_size ||
+        (!inspection->extensions && inspection->extensions_size)) return ATARI8_RMT_BAD_FORMAT;
+    if (*offset==inspection->extensions_size) return ATARI8_RMT_EOF;
+    pos=*offset;
+    if (!next_load_segment(inspection->extensions,inspection->extensions_size,&pos,
+                           &start,&end,&payload,&n) || start!=0xe000u || n<4u)
+        return ATARI8_RMT_BAD_FORMAT;
+    for (unsigned i=0;i<3u;++i)
+        if (payload[i]<'A' || payload[i]>'Z') return ATARI8_RMT_BAD_FORMAT;
+    if (payload[3]<'0' || payload[3]>'9') return ATARI8_RMT_BAD_FORMAT;
+    memcpy(out.type,payload,3u);
+    out.version=payload[3]; out.data=payload+4u; out.size=n-4u;
+    *segment=out; *offset=pos;
     return ATARI8_RMT_OK;
 }
 
