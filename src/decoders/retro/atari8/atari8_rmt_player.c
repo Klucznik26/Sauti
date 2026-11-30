@@ -56,6 +56,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     bool self_filter_link[2]={false,false};
     uint8_t self_filter_base[2]={0,0};
     uint8_t manual_audctl[2]={0,0};
+    uint8_t two_tone_request[2]={0,0};
     for (unsigned ch=0;ch<next.song.info.channels;++ch) {
         unsigned minimum,slide,phase;
         if (!next.active[ch] || !next.voice[ch].envelope.looped) continue;
@@ -119,6 +120,9 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
             if (r!=ATARI8_RMT_OK) return r;
             if (step.command==7u && step.parameter<0xfcu)
                 next.voice[ch].audctl=step.parameter;
+            else if (step.command==7u && (step.parameter==0xfdu || step.parameter==0xfeu) &&
+                     !two_tone_request[ch/4u])
+                two_tone_request[ch/4u]=step.parameter==0xfeu ? 0x8bu : 0x03u;
         }
         manual_audctl[ch/4u]|=next.voice[ch].audctl;
     }
@@ -181,6 +185,9 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     for (unsigned chip=0;chip<atari8_core_channels(&next.core);++chip) {
         uint8_t audf[4],audc[4],filter_source[4],audctl=0;
         uint16_t base=(uint16_t)(0xd200u+chip*16u);
+        if (two_tone_request[chip] &&
+            !atari8_core_write(&next.core,(uint16_t)(base+15u),two_tone_request[chip]))
+            return ATARI8_RMT_UNSUPPORTED;
         for (unsigned ch=0;ch<4;++ch) {
             unsigned index=chip*4u+ch;
             audf[ch]=produced[index] ? output[index].audf : next.core.pokey[chip].audf[ch];

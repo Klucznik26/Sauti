@@ -141,5 +141,8 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
     if [ -n "${RMT_REFERENCE_SAP:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_stereo_filters.py "$out/registers" "$RMT_ASAPSCAN" --reference-sap "$RMT_REFERENCE_SAP"
     fi
+    if [ -n "${RMT_MODERN_REFERENCE_SAP:-}" ]; then
+        "$PYTHON" tests/probe_atari8_rmt_two_tone.py "$out/stereo.rmt" "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP"
+    fi
 fi
 printf '%s\n' 'PASS: self-contained RMT regression suite'

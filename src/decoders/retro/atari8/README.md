@@ -1452,15 +1452,18 @@ With note 24 and distortion A, the standard local driver produced AUDF1/AUDC1
 produced `00/00`, `3B/AF`, `3A/AF`, `3B/AF`, `3B/FF` for the same inputs.
 These observations do not establish the modified driver's general command
 semantics or intermediate register timing. In particular, interpreting every
-high-bit parameter as DAC would be incorrect; the player remains unchanged
-until the variation is characterized more thoroughly. No reference driver or
-music is included in the repository.
+high-bit parameter as DAC would be incorrect. No reference driver or music
+is included in the repository.
 
 The public option `rmt.command7=audctl` now selects the newer command-7
 interpretation explicitly; `classic` is the default. Values `$00..$fb` set
 the voice's AUDCTL while keeping its current note, and `$ff` requests
-volume-only output. `$fc..$fe` return unsupported: the latter two control
-two-tone mode in the newer tracker, which this RMT path does not implement.
+volume-only output. `$fe` enables and `$fd` disables POKEY two-tone mode;
+`$fc` leaves the state unchanged, as observed in the sampled local driver.
+Conflicting two-tone commands on a POKEY give priority to its lowest-numbered
+voice. The existing POKEY force-break model is a steady-state approximation,
+and the RMT player changes SKCTL at the high-level tick rather than at an
+emulated player instruction; this does not establish cycle-exact PCM.
 The chosen AUDCTL persists until another change or a new note. On generated
 fixtures, all 252 ordinary values on each mono and stereo channel matched
 the standard reference with equivalent fixed AUDCTL over four sampled
@@ -1469,6 +1472,11 @@ combinations with and without filtering also matched. For a
 modified local 4x driver, command and fixed AUDCTL matched independently
 for 2,016 single-channel cases and 81 multi-voice settings. This does not
 establish every newer-driver effect or its custom tuning and PCM fidelity.
+For two-tone, 50 generated stereo cases matched 300 SKCTL state pairs in
+the same driver's CPU trace, including silent voices, conflicts and the
+`$fc`/`$ff` cases.
+Use `tests/probe_atari8_rmt_two_tone.py` with the local driver and ASAP;
+the optional regression runs it when `RMT_MODERN_REFERENCE_SAP` is set.
 Tracker command reference: https://github.com/raster-atari-org/RASTER-Music-Tracker/blob/1.36/doc/rmt_en.md
 
 The 1,000-case randomized stereo run with switched instruments, note tables

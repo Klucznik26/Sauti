@@ -58,7 +58,8 @@ int main(int argc, char **argv)
     Atari8RmtTuning tuning;
     Atari8RmtInfo info;
     bool custom=(argc==5 || argc==6) && !strcmp(argv[3],"--tuning");
-    bool command7=(argc==4 && !strcmp(argv[3],"--command7-audctl")) ||
+    bool show_skctl=argc==5 && !strcmp(argv[3],"--command7-audctl") && !strcmp(argv[4],"--skctl");
+    bool command7=(argc==4 && !strcmp(argv[3],"--command7-audctl")) || show_skctl ||
                   (custom && argc==6 && !strcmp(argv[5],"--command7-audctl"));
     bool start_option=argc==5 && !strcmp(argv[3],"--start-line");
     bool debug=(argc==4 && !strcmp(argv[3],"d")) ||
@@ -128,6 +129,9 @@ int main(int argc, char **argv)
                 printf(" %02X %02X",player->core.pokey[chip].audf[ch],player->core.pokey[chip].audc[ch]);
             printf(" %02X",player->core.pokey[chip].audctl);
         }
+        if (show_skctl)
+            for (unsigned chip=0;chip<atari8_core_channels(&player->core);++chip)
+                printf(" %02X",player->core.pokey[chip].skctl);
         putchar('\n');
         if (debug) {
             for (unsigned ch=0;ch<player->song.info.channels;++ch) {

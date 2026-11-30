@@ -314,7 +314,11 @@ static void command7_option_test(const maktabasauti_registry_t *registry)
     option.value="audctl"; data[6+0x23]=0xfe;
     CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
-    CHECK(maktabasauti_decoder_read(decoder,modern,512,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && got==0);
+    { int16_t output[1500],after_seek[200];
+      CHECK(maktabasauti_decoder_read(decoder,output,1500,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1500);
+      CHECK(maktabasauti_decoder_seek(decoder,1000,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==1000);
+      CHECK(maktabasauti_decoder_read(decoder,after_seek,200,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==200 &&
+            !memcmp(output+1000,after_seek,sizeof(after_seek))); }
     maktabasauti_decoder_close(decoder); decoder=NULL;
     option.value="invalid";
     CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;

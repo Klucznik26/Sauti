@@ -78,7 +78,7 @@ static void test_command7_audctl(void)
 {
     uint8_t bytes[19]={0};
     Atari8RmtInstrument instrument={0};
-    Atari8RmtVoice voice,before;
+    Atari8RmtVoice voice;
     Atari8RmtVoiceOutput out;
     Atari8RmtTuning tuning={0};
     instrument.data=bytes; instrument.size=sizeof(bytes);
@@ -94,9 +94,9 @@ static void test_command7_audctl(void)
           voice.audctl==0x80 && voice.note==24 && out.audc==0xaf);
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK &&
           voice.audctl==0x80 && voice.note==24 && out.audc==0xff);
-    bytes[15]=0xfe; before=voice;
-    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_UNSUPPORTED &&
-          !memcmp(&voice,&before,sizeof(voice)));
+    bytes[15]=0xfe;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK &&
+          voice.audctl==0x80 && voice.note==24 && out.audc==0xaf);
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && voice.note==0xfe);
 }

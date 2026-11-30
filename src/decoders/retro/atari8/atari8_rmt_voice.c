@@ -356,8 +356,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         bool modern7=next.tuning && (next.tuning->present&ATARI8_RMT_COMMAND7_AUDCTL);
         bool dac=step.command==7u && step.parameter==(modern7 ? 0xffu : 0x80u);
         if (modern7 && step.command==7u) {
-            if (step.parameter>=0xfcu && !dac) return ATARI8_RMT_UNSUPPORTED;
-            if (!dac) next.audctl=step.parameter;
+            if (step.parameter<0xfcu) next.audctl=step.parameter;
         }
         bool standard=kind==0u || kind==4u;
         if (step.command==7u && !dac && !modern7) next.note=note=step.parameter;
