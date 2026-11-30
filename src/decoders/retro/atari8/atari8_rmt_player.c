@@ -84,7 +84,11 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         if (r!=ATARI8_RMT_OK) return r;
         for (unsigned ch=0;ch<row.channels;++ch) {
             const Atari8RmtRow *event=&row.channel[ch];
+            Atari8RmtVoice previous_voice;
+            uint8_t previous_volume;
             if (!event->has_event) continue;
+            previous_voice=next.voice[ch];
+            previous_volume=next.track_volume[ch];
             had_event[ch]=true;
             had_note[ch]=event->event.type==ATARI8_RMT_NOTE;
             if (event->has_pending_note && next.active[ch]) {
@@ -100,12 +104,22 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                 if (r!=ATARI8_RMT_OK || !instrument.data) {
                     /* An old index may decode unrelated bytes as an
                      * instrument reference outside the loaded module. */
-                    if (event->stale_event) continue;
+                    if (event->stale_event) {
+                        next.voice[ch]=previous_voice;
+                        next.track_volume[ch]=previous_volume;
+                        had_event[ch]=had_note[ch]=false;
+                        continue;
+                    }
                     return r!=ATARI8_RMT_OK ? r : ATARI8_RMT_BAD_FORMAT;
                 }
                 r=atari8_rmt_voice_init_note(&next.voice[ch],&instrument,event->event.note);
                 if (r!=ATARI8_RMT_OK) {
-                    if (event->stale_event) { next.voice[ch]=previous; continue; }
+                    if (event->stale_event) {
+                        next.voice[ch]=previous_voice;
+                        next.track_volume[ch]=previous_volume;
+                        had_event[ch]=had_note[ch]=false;
+                        continue;
+                    }
                     return r;
                 }
                 next.volume_phase[ch]=128;

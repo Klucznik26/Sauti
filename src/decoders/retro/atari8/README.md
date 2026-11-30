@@ -3073,7 +3073,9 @@ placements match the local reference for 270 frames. The cycle analyzer
 includes retained cursors when deciding whether a 256-row pattern repeats.
 When no previous track is known, a read reaches outside the loaded module,
 or a stale event references an unavailable instrument, Sauti preserves the
-previous voice rather than interpreting unrelated machine memory.
+previous voice and its track volume rather than interpreting unrelated machine memory.
+The same fallback applies when that stale instrument cannot be initialized;
+this bounded fallback is not a claim about arbitrary reference-driver memory.
 In the fixture with never-used empty channels,
 the resulting register traces still diverge at frame 1020. To reproduce
 that case, append `--empty-track` to `tests/probe_atari8_rmt_extended_pause.py`.

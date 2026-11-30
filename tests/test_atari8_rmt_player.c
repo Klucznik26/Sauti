@@ -58,6 +58,37 @@ static void playback(bool stereo)
     CHECK(r==ATARI8_RMT_BAD_FORMAT && player.frames<4000);
 }
 
+static void stale_invalid_instrument_preserves_voice(void)
+{
+    uint8_t data[128], stale[]={0x01,0xfc};
+    Atari8RmtPlayer player;
+    int16_t frame[2];
+    size_t n=fixture(data,false);
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    CHECK(player.active[0] && player.track_volume[0]==15);
+    player.song.need_pattern=false;
+    player.song.channel[0].track.data=stale;
+    player.song.channel[0].track.size=sizeof(stale);
+    player.song.channel[0].offset=0;
+    player.song.channel[0].pause_remaining=0;
+    player.song.channel[0].ended=false;
+    player.song.channel[0].stale=true;
+    player.remaining_ticks=0;
+    player.remaining_cycles=0;
+    CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    CHECK(player.track_volume[0]==15 && player.voice[0].note==0);
+    /* A present but unsupported stale instrument is ignored as well. */
+    data[6+0x1c]=1; data[6+0x1d]=4;
+    stale[1]=0;
+    player.song.channel[0].offset=0;
+    player.song.channel[0].ended=false;
+    player.remaining_ticks=0;
+    player.remaining_cycles=0;
+    CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    CHECK(player.track_volume[0]==15 && player.voice[0].note==0);
+}
+
 static void early_end_note_test(void)
 {
     uint8_t data[128], instrument[19], *m=data+6;
@@ -799,6 +830,7 @@ int main(int argc, char **argv)
     data[12]=5;
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_UNSUPPORTED);
     playback(false); playback(true);
+    stale_invalid_instrument_preserves_voice();
     early_end_note_test();
     stripped_v2_test(false); stripped_v2_test(true);
     timed_write_test(false); timed_write_test(true);
