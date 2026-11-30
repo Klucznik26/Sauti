@@ -654,6 +654,37 @@ static void tuning_test(const maktabasauti_registry_t *registry)
     maktabasauti_decoder_close(decoder);
 }
 
+static void tuned_subsong_test(const maktabasauti_registry_t *registry)
+{
+    uint8_t data[128], *m=data+6; char table[123];
+    maktabasauti_option_t options[]={{"rmt.subsong","1"},{"rmt.tuning.pure",table}};
+    maktabasauti_open_params_t params={0}; maktabasauti_io_t io;
+    maktabasauti_decoder_t *decoder=NULL; int16_t tuned[1024],again[256],baseline[1024];
+    size_t got; uint64_t actual;
+    fixture(data,false); data[4]=0x3a;
+    m[0x27]=0xd8; m[0x22]=m[0x25]=0x0a; m[0x23]=m[0x26]=0;
+    { static const uint8_t sequence[]={0,255,255,255,0xfe,0,0x2b,0x40,
+                                       0,255,255,255,0xfe,2,0x33,0x40};
+      memcpy(m+0x2b,sequence,sizeof(sequence)); }
+    memset(table,'0',122); table[122]=0; table[49]='4';
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.registry=registry; params.options=options; params.option_count=2;
+    CHECK(maktabasauti_io_from_memory(data,6u+0x3bu,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    table[49]='9'; /* option storage may be reused after opening */
+    CHECK(maktabasauti_decoder_read(decoder,tuned,1024,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1024);
+    CHECK(maktabasauti_decoder_seek(decoder,512,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==512);
+    CHECK(maktabasauti_decoder_read(decoder,again,256,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==256 &&
+          !memcmp(tuned+512,again,sizeof(again)));
+    maktabasauti_decoder_close(decoder); decoder=NULL;
+    params.option_count=1; /* same subsong with the default tuning */
+    CHECK(maktabasauti_io_from_memory(data,6u+0x3bu,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,baseline,1024,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1024 &&
+          memcmp(tuned,baseline,sizeof(tuned))!=0);
+    maktabasauti_decoder_close(decoder);
+}
+
 int main(int argc, char **argv)
 {
 #ifdef MKS_TEST_RMT_DEFAULT
@@ -690,6 +721,7 @@ int main(int argc, char **argv)
     linked_profile_test(registry);
     tags_test(registry);
     tuning_test(registry);
+    tuned_subsong_test(registry);
     for (int i=1;i<argc;++i) real_module(registry,argv[i]);
 #ifndef MKS_TEST_RMT_DEFAULT
     maktabasauti_registry_destroy(registry);
