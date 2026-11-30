@@ -521,6 +521,37 @@ Atari8RmtResult atari8_rmt_sequence_line(const Atari8RmtInfo *info,
     return ATARI8_RMT_OK;
 }
 
+Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs *result)
+{
+    Atari8RmtSubsongs found={0};
+    bool visited[256]={false};
+    size_t lines, remainder;
+    if (!info || !result || (info->channels!=4u && info->channels!=8u))
+        return ATARI8_RMT_BAD_FORMAT;
+    if (info->version==2u && info->metadata) return ATARI8_RMT_UNSUPPORTED;
+    lines=info->sequence_size/info->channels;
+    remainder=info->sequence_size%info->channels;
+    if (remainder) {
+        if (info->channels!=8u || remainder!=4u) return ATARI8_RMT_BAD_FORMAT;
+        ++lines;
+    }
+    if (!lines || lines>256u) return ATARI8_RMT_BAD_FORMAT;
+    for (size_t start=0;start<lines;++start) {
+        size_t line=start;
+        if (visited[start]) continue;
+        found.start_lines[found.count++]=(uint8_t)start;
+        while (line<lines && !visited[line]) {
+            Atari8RmtSequenceLine entry;
+            Atari8RmtResult r=atari8_rmt_sequence_line(info,line,&entry);
+            if (r!=ATARI8_RMT_OK) return r;
+            visited[line]=true;
+            line=entry.is_jump ? entry.target_line : line+1u;
+        }
+    }
+    *result=found;
+    return ATARI8_RMT_OK;
+}
+
 Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
                                       Atari8RmtInstrument *instrument)
 {

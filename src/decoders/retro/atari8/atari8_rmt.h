@@ -153,6 +153,15 @@ Atari8RmtResult atari8_rmt_sequence_line(const Atari8RmtInfo *info,
                                          Atari8RmtSequenceLine *result);
 
 typedef struct {
+    uint8_t start_lines[256];
+    size_t count;
+} Atari8RmtSubsongs;
+
+/* Infer entry points from v1-style sequence jumps; not v2 SONGS metadata.
+ * Invalid geometry or jump targets leave the result unchanged. */
+Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs *result);
+
+typedef struct {
     const uint8_t *data; /* NULL when the table entry is absent */
     size_t size;
     uint16_t address;

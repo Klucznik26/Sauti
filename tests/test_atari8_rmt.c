@@ -135,6 +135,32 @@ static void test_sequence_address_bounds(void)
     }
 }
 
+static void test_subsongs(void)
+{
+    uint8_t p[128]; Atari8RmtInfo info; Atari8RmtSubsongs songs, before;
+    size_t n=module(p,false,false); uint8_t *m=p+6;
+    (void)n;
+    word(p+4,0x402f);
+    { static const uint8_t sequence[]={0,255,255,255, 0xfe,99,0x20,0x40,
+                                        1,255,255,255, 0xfe,0,0x28,0x40};
+      memcpy(m+0x20,sequence,sizeof(sequence)); }
+    CHECK(atari8_rmt_parse(p,6u+0x30u,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==2 &&
+          songs.start_lines[0]==0 && songs.start_lines[1]==2);
+    /* A later line joining an earlier song is still a separate entry. */
+    m[0x2e]=0x20;
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==2 && songs.start_lines[1]==2);
+    m[0x2e]=0x21;
+    memset(&before,0x5a,sizeof(before)); songs=before;
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_BAD_FORMAT && !memcmp(&songs,&before,sizeof(songs)));
+    n=module(p,true,false); (void)n; m=p+6;
+    word(p+4,0x402b);
+    memset(m+0x20,255,8); m[0x20]=0;
+    m[0x28]=0xfe; m[0x29]=0; word(m+0x2a,0x4020);
+    CHECK(atari8_rmt_parse(p,6u+0x2cu,&info)==ATARI8_RMT_OK &&
+          atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1);
+}
+
 static void test_v2_inspection(void)
 {
     uint8_t p[256];
@@ -659,6 +685,7 @@ int main(int argc, char **argv)
     test_tracks();
     test_sequence();
     test_sequence_address_bounds();
+    test_subsongs();
     test_instruments();
     test_instrument_names();
     test_v2_inspection();

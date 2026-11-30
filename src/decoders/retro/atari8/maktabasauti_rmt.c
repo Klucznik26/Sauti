@@ -3,6 +3,7 @@
  * remain limited by the internal RMT player. */
 #include "maktabasauti/maktabasauti_codec.h"
 #include "atari8_rmt_stream.h"
+#include <stdio.h>
 #include <string.h>
 
 typedef struct {
@@ -15,8 +16,9 @@ typedef struct {
 } RmtCodec;
 
 typedef struct {
-    uint32_t rate, loops, start_line;
+    uint32_t rate, loops, start_line, subsong;
     bool ntsc, explicit_clock, infinite, explicit_loops, text_latin1, text_atascii;
+    bool explicit_start_line, explicit_subsong;
     Atari8RmtTuning tuning;
 } RmtOptions;
 
@@ -109,6 +111,11 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     if (s) { out->ntsc=word_equal(s,"ntsc"); out->explicit_clock=true; }
     s=host->option(host->user,"rmt.start_line");
     if (s && !number(s,255,&out->start_line)) return false;
+    out->explicit_start_line=s!=NULL;
+    s=host->option(host->user,"rmt.subsong");
+    if (s && !number(s,255,&out->subsong)) return false;
+    out->explicit_subsong=s!=NULL;
+    if (out->explicit_subsong && out->explicit_start_line) return false;
     s=host->option(host->user,"rmt.text_encoding");
     if (s && !word_equal(s,"utf8") && !word_equal(s,"latin1") && !word_equal(s,"atascii")) return false;
     if (s) out->text_latin1=word_equal(s,"latin1");
@@ -240,11 +247,18 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     if (mapped!=MAKTABASAUTI_OK) return mapped;
     if (!rmt_probe(NULL,data,size,NULL)) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     if (!options(host,&config)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    if (!config.explicit_clock) {
+    if (!config.explicit_clock || config.explicit_subsong) {
         Atari8RmtInfo module;
         result=atari8_rmt_parse(data,size,&module);
         if (result!=ATARI8_RMT_OK) return map_result(result);
-        config.ntsc=module.metadata_ntsc;
+        if (!config.explicit_clock) config.ntsc=module.metadata_ntsc;
+        if (config.explicit_subsong) {
+            Atari8RmtSubsongs songs;
+            result=atari8_rmt_subsongs(&module,&songs);
+            if (result!=ATARI8_RMT_OK) return map_result(result);
+            if (config.subsong>=songs.count) return MAKTABASAUTI_E_OUT_OF_RANGE;
+            config.start_line=songs.start_lines[config.subsong];
+        }
     }
     codec=host->alloc(host->user,sizeof(*codec));
     if (!codec) return MAKTABASAUTI_E_NO_MEMORY;
@@ -345,10 +359,33 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
     const RmtCodec *codec=state;
     const Atari8RmtInfo *info;
     Atari8RmtText text={0};
+    char integer_text[4];
     bool atascii=false, metadata_key=false;
     if (!codec || !key) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     info=atari8_rmt_stream_info(codec->stream);
-    if (word_equal(key,"title")) {
+    if (word_equal(key,"rmt.subsong.count") || prefix_equal(key,"rmt.subsong.")) {
+        Atari8RmtSubsongs songs;
+        Atari8RmtResult r=atari8_rmt_subsongs(info,&songs);
+        unsigned value;
+        if (r!=ATARI8_RMT_OK) return map_result(r);
+        if (word_equal(key,"rmt.subsong.count")) value=(unsigned)songs.count;
+        else {
+            const char *p=key+12;
+            unsigned index=0;
+            if (*p<'0' || *p>'9') return MAKTABASAUTI_E_OUT_OF_RANGE;
+            do {
+                index=index*10u+(unsigned)(*p++-'0');
+                if (index>255u) return MAKTABASAUTI_E_OUT_OF_RANGE;
+            } while (*p>='0' && *p<='9');
+            if (*p++!='.' || !word_equal(p,"start_line") || index>=songs.count)
+                return MAKTABASAUTI_E_OUT_OF_RANGE;
+            value=songs.start_lines[index];
+        }
+        int n=snprintf(integer_text,sizeof(integer_text),"%u",value);
+        if (n<0 || (size_t)n>=sizeof(integer_text)) return MAKTABASAUTI_E_INTERNAL;
+        text.data=(const uint8_t *)integer_text; text.size=(size_t)n;
+        metadata_key=true;
+    } else if (word_equal(key,"title")) {
         text.data=info->name; text.size=info->name_size;
     } else if (word_equal(key,"artist") || word_equal(key,"author")) {
         text.data=info->author; text.size=info->author_size;

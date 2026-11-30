@@ -2904,6 +2904,13 @@ configuration. A separate test checks generated addresses, track boundaries
 and sequence jumps; the optional reference suite repeats 100 cases per
 configuration. These snapshots do not establish sub-frame timing or PCM
 equivalence.
+The native adapter also offers `rmt.subsong=N` for v1 and metadata-free v2
+modules. It scans sequence lines in order, follows absolute jump addresses,
+and starts a new inferred entry at each line not reached by earlier entries.
+`rmt.subsong.count` and `rmt.subsong.N.start_line` expose that inference.
+This is a structural heuristic: an unused but well-formed line can appear
+as an entry, and entries can share subsequent lines. It is separate from
+v2 metadata SONGS, whose multiple-song playback remains unsupported.
 The generator's `--tempo` mode adds simultaneous conflicting speed changes
 and track jumps on both tracks. In 300 stereo cases, 30,000 sampled rows
 matched ASAP; 100 cases were repeated under ASan/UBSan and added to the

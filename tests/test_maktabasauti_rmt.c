@@ -83,6 +83,7 @@ static void v2_metadata_only(bool stereo)
     host.alloc=alloc_host; host.free=free_host; host.map=map_host;
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
     CHECK(info.total_frames==12000);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",text,sizeof(text),&needed)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE);
     strcpy(text,"guard");
     CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,9,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL &&
           needed==10 && !strcmp(text,"guard"));
@@ -282,6 +283,49 @@ static void options_test(void)
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
     opts[1].value="192001";
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    CHECK(h.allocs==h.frees);
+}
+
+static void subsong_test(void)
+{
+    uint8_t data[128], *m=data+6; Host h={0};
+    maktabasauti_host_t host={0}; maktabasauti_stream_info_t info;
+    maktabasauti_option_t opt={"rmt.subsong","1"};
+    void *state=NULL; char text[16]; size_t needed,got;
+    int16_t selected[512],by_line[512];
+    fixture(data,false);
+    data[4]=0x3a;
+    { static const uint8_t sequence[]={0,255,255,255, 0xfe,0,0x2b,0x40,
+                                        255,255,255,255, 0xfe,2,0x33,0x40};
+      memcpy(m+0x2b,sequence,sizeof(sequence)); }
+    h.data=data; h.size=6u+0x3bu; h.options=&opt; h.count=1;
+    host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host;
+    host.map=map_host; host.option=option_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"2"));
+    strcpy(text,"guard");
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",text,1,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL && needed==2 && !strcmp(text,"guard"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.1.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"2"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.2.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
+    CHECK(maktabasauti_rmt_desc.read(state,selected,512,&got)==MAKTABASAUTI_OK && got==512);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    opt.value="0";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,by_line,512,&got)==MAKTABASAUTI_OK && got==512 &&
+          memcmp(selected,by_line,sizeof(selected))!=0);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    opt.key="rmt.start_line"; opt.value="2";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,by_line,512,&got)==MAKTABASAUTI_OK && got==512 &&
+          !memcmp(selected,by_line,sizeof(selected)));
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    opt.key="rmt.subsong"; opt.value="2";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_OUT_OF_RANGE && !state);
+    opt.value="-1";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    { maktabasauti_option_t both[]={{"rmt.subsong","0"},{"rmt.start_line","0"}};
+      h.options=both; h.count=2;
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state); }
     CHECK(h.allocs==h.frees);
 }
 
@@ -490,7 +534,7 @@ int main(void)
     v2_fastplay(false,false); v2_fastplay(true,false);
     v2_fastplay(false,true); v2_fastplay(true,true);
     v2_ntsc(false); v2_ntsc(true);
-    late_error(); options_test(); tuning_options_test(); dispatch_options_test(); text_encoding_test();
+    late_error(); options_test(); subsong_test(); tuning_options_test(); dispatch_options_test(); text_encoding_test();
     puts("PASS: experimental native MaktabaSauti RMT adapter");
     return 0;
 }
