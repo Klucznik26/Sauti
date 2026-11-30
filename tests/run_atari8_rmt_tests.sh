@@ -51,6 +51,7 @@ test "$(wc -c < "$out/stereo.raw")" -eq 192000
 "$PYTHON" tests/test_atari8_rmt_stereo_filters.py
 "$PYTHON" tests/test_compare_atari8_rmt_pcm.py
 "$PYTHON" tests/test_compare_atari8_rmt_registers.py
+"$PYTHON" tests/test_atari8_rmt_write_timing.py
 "$PYTHON" tests/test_atari8_bridge_audio_phase.py
 if [ -n "${RMT_ASAPSCAN:-}" ]; then
     "$PYTHON" tests/probe_atari8_rmt_multispeed.py "$out/registers" "$RMT_ASAPSCAN"

@@ -1311,6 +1311,18 @@ waveform/phase differences despite the previously observed register
 agreement; they do not by themselves isolate scheduling from POKEY or
 mixer/resampler behavior. Reference music and executables remain local.
 
+`tests/probe_atari8_rmt_write_timing.py MODULE ASAPSCAN --frames 4` inspects
+direct absolute POKEY stores in a local ASAP CPU trace. On the generated
+mono fixture and one local mono song, instruction entries for D200..D208
+occurred at cycles 34, 38, 50, 54, 66, 70, 82, 86 and 90 of each sampled
+video frame. In one local stereo song the two POKEYs' stores interleaved,
+with instruction-entry offsets ranging from 34 to 169 cycles. The native
+RMT player currently writes the computed registers together, so matching
+frame-boundary values cannot establish matching within-frame timing. These
+are instruction-entry timestamps, not bus-write times; indexed stores are
+omitted, and four frames from a few local fixtures do not establish a
+universal driver schedule. The diagnostic changes no playback behavior.
+
 `tests/probe_atari8_rmt_pcm_tones.py` uses a generated mono fixture to
 repeat the PCM comparison for direct pure dividers 6, 12, 31, 60 and 100.
 In a local five-second probe, whole-second positive zero-crossing counts
