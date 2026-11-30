@@ -1538,6 +1538,12 @@ stops before subsequent bytes would select an unavailable instrument.
 Both cases also match a stereo reference. Owned-stream tests check the
 calculated 256-row cycle length and exact seeking across the wrap in mono
 and stereo.
+Playback also supports tracks with different start addresses that share a
+suffix: the sequencer may read past a later track pointer up to the sequence
+table, while the standalone track-inspection API still reports bounded
+slices. Synthetic stereo fixtures with sequential reading and a jump into
+the shared suffix each matched 100 local ASAP register snapshots; the
+optional reference suite repeats both checks.
 The test program accepts local RMT paths and walks their track events; the
 three local modules above yielded 6,865 decoded events in 161 tracks.
 Sequence-line access now handles 4/8 channels, empty tracks, absolute

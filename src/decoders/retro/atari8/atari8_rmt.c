@@ -773,6 +773,12 @@ static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
                 if (line.tracks[ch]!=0xffu) {
                     r=atari8_rmt_track(&song->info,line.tracks[ch],&track);
                     if (r!=ATARI8_RMT_OK) return r;
+                    if (track.data) {
+                        /* Track pointers can share suffixes. The next track
+                         * address is not a playback boundary. */
+                        size_t available=(size_t)(song->info.sequence_address-track.address);
+                        track.size=available<256u ? available : 256u;
+                    }
                 }
                 atari8_rmt_track_cursor_init(&song->channel[ch],&track);
             }

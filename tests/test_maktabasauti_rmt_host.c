@@ -69,6 +69,34 @@ static void exercise(const maktabasauti_registry_t *registry,bool stereo)
     CHECK(memory.live==0);
 }
 
+static void shared_tracks(const maktabasauti_registry_t *registry)
+{
+    uint8_t original[128],data[128]={0},*m=data+6;
+    maktabasauti_io_t io; maktabasauti_open_params_t params={0};
+    maktabasauti_decoder_t *decoder=NULL; size_t got; uint64_t actual;
+    int16_t samples[1500*2],replayed[200*2];
+    fixture(original,true);
+    memcpy(m,original+6,16);
+    data[0]=data[1]=0xff; data[3]=data[5]=0x40; data[4]=0x3a;
+    m[4]=2; m[5]=1; m[8]=0x10; m[10]=0x12; m[12]=0x14; m[14]=0x2f;
+    m[0x10]=0x16; m[0x11]=0x40;
+    m[0x12]=0x29; m[0x13]=0x2b; m[0x14]=m[0x15]=0x40;
+    memcpy(m+0x16,original+6+0x14,19);
+    { static const uint8_t track[]={0xd8,3,0xde,3,0xe4,3};
+      memcpy(m+0x29,track,sizeof(track)); }
+    { static const uint8_t sequence[]={0,1,0,1,0,1,0,1,0xfe,0,0x2f,0x40};
+      memcpy(m+0x2f,sequence,sizeof(sequence)); }
+    CHECK(maktabasauti_io_from_memory(data,6u+0x3bu,NULL,&io)==MAKTABASAUTI_OK);
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.io=io; params.registry=registry;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,samples,1500,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1500);
+    CHECK(maktabasauti_decoder_seek(decoder,950,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==950);
+    CHECK(maktabasauti_decoder_read(decoder,replayed,200,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==200 &&
+          !memcmp(replayed,samples+950u*2u,sizeof(replayed)));
+    maktabasauti_decoder_close(decoder);
+}
+
 static void late_error(const maktabasauti_registry_t *registry)
 {
     uint8_t original[128], data[128]={0}, *m=data+6;
@@ -326,6 +354,7 @@ int main(int argc, char **argv)
     CHECK(maktabasauti_registry_add(registry,&maktabasauti_rmt_desc)==MAKTABASAUTI_OK);
 #endif
     exercise(registry,false); exercise(registry,true);
+    shared_tracks(registry);
     late_error(registry);
     options_test(registry);
     subsong_test(registry);

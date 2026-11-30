@@ -514,6 +514,30 @@ static void test_tracks(void)
     CHECK(atari8_rmt_track(&info,0,&t)==ATARI8_RMT_BAD_FORMAT);
 }
 
+static void test_shared_track_suffix(void)
+{
+    uint8_t p[128], *m=p+6;
+    size_t n=module(p,false,false);
+    Atari8RmtInfo info; Atari8RmtTrack track; Atari8RmtSong song; Atari8RmtSongRow row;
+    m[4]=2; m[0x14]=0x1a; m[0x15]=0x1c; m[0x16]=0;
+    m[0x17]=m[0x18]=0x40; m[0x19]=0;
+    { static const uint8_t tracks[]={0xc1,3,0xc2,3,0xc3,3};
+      memcpy(m+0x1a,tracks,sizeof(tracks)); }
+    { static const uint8_t sequence[]={0,1,255,255,0xfe,0,0x20,0x40};
+      memcpy(m+0x20,sequence,sizeof(sequence)); }
+    CHECK(atari8_rmt_parse(p,n,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_track(&info,0,&track)==ATARI8_RMT_OK && track.size==2);
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+          row.channel[0].event.note==1 && row.channel[1].event.note==2);
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+          row.channel[0].event.note==2 && row.channel[1].event.note==3);
+    m[0x1a]=0xbf; m[0x1b]=4;
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+          row.channel[0].event.note==3 && row.channel[1].event.note==2);
+}
+
 static void test_sequence(void)
 {
     uint8_t p[128];
@@ -743,6 +767,7 @@ int main(int argc, char **argv)
     test_events();
     test_track_cursor();
     test_tracks();
+    test_shared_track_suffix();
     test_sequence();
     test_sequence_address_bounds();
     test_empty_track_resume();
