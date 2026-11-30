@@ -10,7 +10,7 @@ from pathlib import Path
 from probe_atari8_rmt_driver_tuning import read_reference, segments
 
 
-def fixture(original, engine_speed, first_channel, tempo, end_first=False, active=False, active_note=False):
+def fixture(original, engine_speed, first_channel, tempo, end_first=False, active=False, active_note=False, chain=False):
     module=bytearray(original[6:6+16])
     module[4:7]=bytes((8,3,engine_speed))
     instrument=bytes(original[6+0x14:6+0x27])
@@ -36,7 +36,8 @@ def fixture(original, engine_speed, first_channel, tempo, end_first=False, activ
     first[first_channel+1]=0 if end_first else 1
     second=[255]*4
     second[0]=2
-    module+=bytes(first+second+[0xfe,1,sequence+4 & 255,(sequence+4)>>8])
+    target=sequence+(8 if chain else 4)
+    module+=bytes(first+(first if chain else [])+second+[0xfe,2 if chain else 1,target&255,target>>8])
     return b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(module)-1)+module
 
 
@@ -48,6 +49,7 @@ def main():
     p.add_argument('--frames',type=int,default=80)
     p.add_argument('--active',action='store_true',help='end a pattern after a sounding row and a volume change')
     p.add_argument('--active-note',action='store_true',help='replace the volume change with a new note')
+    p.add_argument('--chain',action='store_true',help='include a second consecutive early-ending pattern')
     args=p.parse_args()
     original=args.fixture.read_bytes()
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-early-end-') as tmp:
@@ -64,7 +66,7 @@ def main():
             for channel in range(3):
                 for tempo in (1,2,5,0):
                   for end_first in (False,True):
-                    data=fixture(original,engine,channel,tempo,end_first,args.active or args.active_note,args.active_note)
+                    data=fixture(original,engine,channel,tempo,end_first,args.active or args.active_note,args.active_note,args.chain)
                     rmt.write_bytes(data)
                     header,n=re.subn(rb'(?m)^TIME [^\r\n]*',b'TIME 05:00',sap[:start])
                     if n!=1 or header.count(b'TYPE B\r\n')!=1 or b'FASTPLAY ' in header:
@@ -80,7 +82,7 @@ def main():
                         if a!=b:
                             raise RuntimeError(f'engine={engine} channel={channel} tempo={tempo} end_first={end_first} frame={frame} Sauti={a} ASAP={b}')
                     count+=1
-    print(f'PASS: {count} early-end cases, {count*args.frames} register rows (active={args.active}, active_note={args.active_note})')
+    print(f'PASS: {count} early-end cases, {count*args.frames} register rows (active={args.active}, active_note={args.active_note}, chain={args.chain})')
 
 
 if __name__=='__main__':

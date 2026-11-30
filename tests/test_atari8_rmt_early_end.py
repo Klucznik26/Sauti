@@ -10,6 +10,18 @@ SOURCE=None
 
 
 class EarlyEndFixtureTest(unittest.TestCase):
+    def test_chain_layout(self):
+        if SOURCE is None:
+            self.skipTest('mono fixture not supplied')
+        data=fixture(SOURCE.read_bytes(),1,1,2,False,True,False,True)
+        m=data[6:]
+        sequence=int.from_bytes(m[14:16],'little')-0x4000
+        self.assertEqual(m[sequence:sequence+8],bytes((255,0,1,255))*2)
+        self.assertEqual(m[sequence+8:sequence+12],bytes((2,255,255,255)))
+        target=0x4000+sequence+8
+        self.assertEqual(m[sequence+12:sequence+16],bytes((0xfe,2,target&255,target>>8)))
+        self.assertEqual(int.from_bytes(data[4:6],'little'),0x4000+len(m)-1)
+
     def test_active_layout(self):
         if SOURCE is None:
             self.skipTest('mono fixture not supplied')
