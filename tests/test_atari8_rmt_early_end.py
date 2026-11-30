@@ -10,6 +10,24 @@ SOURCE=None
 
 
 class EarlyEndFixtureTest(unittest.TestCase):
+    def test_replacement_layout(self):
+        if SOURCE is None:
+            self.skipTest('mono fixture not supplied')
+        for channel in range(7):
+            for reverse in (False,True):
+                for kind in ('volume','note'):
+                    data=fixture(SOURCE.read_bytes(),2,channel,5,reverse,True,False,False,True,kind)
+                    m=data[6:]
+                    self.assertEqual(int.from_bytes(m[12:14],'little'),0x4016)
+                    ptrs=[m[0x12+i]+256*m[0x16+i]-0x4000 for i in range(4)]
+                    sequence=int.from_bytes(m[14:16],'little')-0x4000
+                    expected=bytes((0xbd,0,0x3e,7)) if kind=='volume' else bytes((0x12,2,0x3e,7))
+                    self.assertEqual(m[ptrs[3]:sequence],expected)
+                    second=[255]*8
+                    second[0]=2
+                    second[channel+(1 if reverse else 0)]=3
+                    self.assertEqual(m[sequence+8:sequence+16],bytes(second))
+
     def test_stereo_layout(self):
         if SOURCE is None:
             self.skipTest('mono fixture not supplied')

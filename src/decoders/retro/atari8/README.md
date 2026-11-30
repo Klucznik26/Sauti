@@ -2818,6 +2818,10 @@ Stereo variants place the competing events at each adjacent pair of voices,
 including the boundary between POKEYs. Volume changes, note changes and
 chained pattern ends covered 672 cases and 67,200 matching frame-boundary
 rows; the optional reference suite repeats the chained variant.
+When the destination pattern immediately replaces a pending change on the
+same channel, all four note/volume source-and-destination combinations were
+also compared: 896 stereo cases matched 89,600 sampled ASAP register rows.
+The optional reference suite repeats the pending-note to volume variant.
 The generator's `--tempo` mode adds simultaneous conflicting speed changes
 and track jumps on both tracks. In 300 stereo cases, 30,000 sampled rows
 matched ASAP; 100 cases were repeated under ASan/UBSan and added to the
