@@ -55,6 +55,41 @@ static void exercise(bool stereo)
     atari8_rmt_stream_close(a); atari8_rmt_stream_close(b);
 }
 
+static void wrapped_track_seek(bool stereo)
+{
+    uint8_t data[400], *m=data+6;
+    const size_t sequence=0x27u+256u, length=6u+sequence+(stereo ? 12u : 8u);
+    const uint32_t rate=8000;
+    const size_t total=22000, seek_to=20390;
+    int16_t (*reference)[2]=malloc(total*sizeof(*reference));
+    int16_t actual[500][2]; size_t got; uint64_t frames;
+    Atari8RmtStream *stream=NULL;
+    CHECK(reference);
+    fixture(data,stereo);
+    data[4]=(uint8_t)((0x4000u+length-7u)&255u);
+    data[5]=(uint8_t)((0x4000u+length-7u)>>8);
+    m[4]=0; m[5]=1; m[6]=1;
+    m[14]=(uint8_t)(0x4000u+sequence); m[15]=(uint8_t)((0x4000u+sequence)>>8);
+    m[0x22]=m[0x25]=0x0a; m[0x23]=m[0x26]=0;
+    for (unsigned i=0;i<128;++i) {
+        m[0x27+2u*i]=(uint8_t)(0xc0u|(i%61u));
+        m[0x28+2u*i]=3;
+    }
+    memset(m+sequence,0,stereo ? 8u : 4u);
+    size_t jump=sequence+(stereo ? 8u : 4u);
+    m[jump]=0xfe; m[jump+1]=0; m[jump+2]=m[14]; m[jump+3]=m[15];
+    CHECK(atari8_rmt_stream_open(&stream,data,length,0,rate,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_cycle_limit(stream,1,256)==ATARI8_RMT_OK &&
+          atari8_rmt_stream_length(stream,&frames) &&
+          frames==(uint64_t)256u*312u*114u*rate/1773447u);
+    CHECK(atari8_rmt_stream_read(stream,reference,total,&got)==ATARI8_RMT_OK && got==total);
+    CHECK(atari8_rmt_stream_seek(stream,seek_to)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_read(stream,actual,500,&got)==ATARI8_RMT_OK && got==500 &&
+          !memcmp(actual,reference+seek_to,sizeof(actual)));
+    atari8_rmt_stream_close(stream);
+    free(reference);
+}
+
 static void declared_duration_test(void)
 {
     uint8_t data[128]; size_t n=fixture(data,false),got;
@@ -260,7 +295,8 @@ static void custom_tuning_test(void)
 
 int main(void)
 {
-    exercise(false); exercise(true); declared_duration_test(); failures();
+    exercise(false); exercise(true); wrapped_track_seek(false); wrapped_track_seek(true);
+    declared_duration_test(); failures();
     checkpoints(false,false); checkpoints(true,false); checkpoints(true,true);
     for (unsigned speed=1;speed<=4;++speed) {
         cycle_limit(false,false,speed); cycle_limit(true,true,speed);

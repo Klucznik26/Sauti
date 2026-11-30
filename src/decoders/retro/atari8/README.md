@@ -1535,6 +1535,9 @@ two bytes of an event straddle the end of the track. Synthetic fixtures
 matched local ASAP over 270 frame snapshots for repeated whole-track wrap
 and 129 snapshots for a note split across the boundary. The latter check
 stops before subsequent bytes would select an unavailable instrument.
+Both cases also match a stereo reference. Owned-stream tests check the
+calculated 256-row cycle length and exact seeking across the wrap in mono
+and stereo.
 The test program accepts local RMT paths and walks their track events; the
 three local modules above yielded 6,865 decoded events in 161 tracks.
 Sequence-line access now handles 4/8 channels, empty tracks, absolute
