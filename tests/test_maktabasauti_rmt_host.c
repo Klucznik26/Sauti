@@ -80,6 +80,24 @@ static void jump_before_sequence(const maktabasauti_registry_t *registry)
     maktabasauti_decoder_close(decoder);
 }
 
+static void short_stereo_jump(const maktabasauti_registry_t *registry)
+{
+    uint8_t data[128]={0}, *m=data+6; maktabasauti_io_t io;
+    maktabasauti_open_params_t params={0}; maktabasauti_decoder_t *decoder=NULL;
+    maktabasauti_option_t option={"rmt.loops","2"};
+    int16_t samples[10000]; size_t got; uint64_t actual;
+    size_t size=fixture(data,true);
+    m[0x33]=0; m[0x34]=0xfe; m[0x35]=0x2b; m[0x36]=0x40;
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK);
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.io=io; params.registry=registry; params.options=&option; params.option_count=1;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,samples,5000,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==5000);
+    CHECK(maktabasauti_decoder_seek(decoder,4000,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==4000);
+    CHECK(maktabasauti_decoder_read(decoder,samples,200,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==200);
+    maktabasauti_decoder_close(decoder);
+}
+
 static void high_track(const maktabasauti_registry_t *registry)
 {
     uint8_t original[128], data[6u+0x22fu]={0}, *m=data+6;
@@ -655,6 +673,7 @@ int main(int argc, char **argv)
     high_track(registry);
     unaligned_jump(registry);
     jump_before_sequence(registry);
+    short_stereo_jump(registry);
     shared_tracks(registry);
     instrument_after_sequence(registry);
     shared_instruments(registry);

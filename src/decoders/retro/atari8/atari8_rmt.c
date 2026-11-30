@@ -529,8 +529,9 @@ static Atari8RmtResult sequence_offset(const Atari8RmtInfo *info, size_t offset,
     memset(x.tracks, 0xff, sizeof(x.tracks));
     unsigned jump_channel=0;
     if (p[0]!=0xfeu) {
-        if (available<info->channels) return ATARI8_RMT_BAD_FORMAT;
-        while (jump_channel<info->channels && p[jump_channel]!=0xfeu) {
+        while (jump_channel<info->channels) {
+            if (jump_channel>=available) return ATARI8_RMT_BAD_FORMAT;
+            if (p[jump_channel]==0xfeu) break;
             if (p[jump_channel]!=0xffu && p[jump_channel]>=info->track_count)
                 return ATARI8_RMT_BAD_FORMAT;
             x.tracks[jump_channel]=p[jump_channel];

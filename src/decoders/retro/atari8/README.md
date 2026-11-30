@@ -1620,6 +1620,10 @@ Playback also follows addresses before the sequence table when they lie
 inside the loaded segment. Mono and stereo examples matched the classic
 reference player for another 200 register rows; the public decoder test
 covers subsong selection, playback and seeking for this layout.
+For RMT8, a final jump on the second channel can end after four bytes;
+the player reads only the channels preceding the jump. A generated case
+matched the classic reference for 100 stereo register rows, and its
+public decoder test covers two cycles and seeking past the first jump.
 Ten generated mono/stereo non-leading jumps subsequently matched ASAP
 for 600 register rows, including jumps whose low or high target byte is `$fe`.
 Another 530-row reference-player SAP comparison covered a 256-row pattern:

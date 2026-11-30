@@ -66,7 +66,19 @@ def main():
             run=subprocess.run([str(args.dump.resolve()),str(path),'100'],check=True,capture_output=True,text=True)
             actual=[[int(x,16) for x in line.split()[1:]] for line in run.stdout.splitlines()]
             if actual!=ref: raise RuntimeError(f'{channels=}: jump before sequence mismatch')
-    print('PASS: byte-offset and before-sequence jumps, 1200 register rows')
+            if channels==8:
+                # Final stereo jump may end before all eight channel bytes.
+                m=bytearray(fixture.read_bytes()[6:]); m[4]=1
+                sequence=struct.unpack_from('<H',m,14)[0]
+                off=sequence-0x4000+8
+                m[off:off+4]=bytes((0,254,sequence&255,sequence>>8))
+                data=b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(m)-1)+m
+                path.write_bytes(data); sap.write_bytes(header+data[2:]+original[end:])
+                ref=read_reference(args.asapscan.resolve(),sap,100)
+                run=subprocess.run([str(args.dump.resolve()),str(path),'100'],check=True,capture_output=True,text=True)
+                actual=[[int(x,16) for x in line.split()[1:]] for line in run.stdout.splitlines()]
+                if actual!=ref: raise RuntimeError('short final stereo jump mismatch')
+    print('PASS: byte-offset, before-sequence and short stereo jumps, 1300 register rows')
 
 
 if __name__=='__main__':
