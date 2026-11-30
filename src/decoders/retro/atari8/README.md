@@ -1287,6 +1287,17 @@ video frames. This is not evidence of intra-frame timing, PCM or modified
 driver equivalence. The corrections apply only to the built-in fallback;
 caller tables and the physical approximation helper remain unchanged.
 
+At 4cf8e3d, an extended comparison of three locally supplied RMT files
+(Chicken Valley, Aurora and Why Do You Dance With Me) matched every sampled
+POKEY register for 15,000 video frames per file against ASAP's native RMT
+player. This covers 135,000 mono and 540,000 stereo register values; it is
+not a comparison of intermediate writes or PCM. The external files and ASAP
+remain separate from the repository. Reproduce with the regression-built
+register dumper and, for each local file:
+
+    ASAN_OPTIONS=detect_leaks=0 python3 tests/compare_atari8_rmt_registers.py FILE.rmt /path/to/asapscan \
+        build/rmt-regression/registers 15000 --strict
+
 #### RMT PCM comparison diagnostic
 
 `tests/render_atari8_rmt_pcm.c` renders bounded 48 kHz PAL signed 16-bit
@@ -2538,6 +2549,14 @@ slide values also remain exact. On the measured custom-driver example above,
 before this correction; three bytes still differ, so this is not full-song
 or PCM fidelity. All reference songs, players and measured tables remain
 external.
+
+For that modified driver, an independent generated probe also measured all
+256 track/envelope volume pairs on each of the eight channels, with the
+other stereo side set to zero. All 2,048 values matched rounded product/15.
+Thus the outstanding differences are not explained by a different static
+volume multiplication table or selection of the other stereo side. The
+diagnostic accepts `--channel 0..7` and `--opposite-envelope 0..15` to
+repeat this experiment; it does not establish other effect behavior.
 
 For the same RMT paired with its standard-driver SAP instead of the patched
 `-132` variant, behaviorally measured tables yield 5,800/5,800 exact values
