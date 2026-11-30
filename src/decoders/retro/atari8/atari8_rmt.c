@@ -44,9 +44,8 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
         size_t cursor=0;
         unsigned seen=0;
         if (r!=ATARI8_RMT_OK) return r;
-        /* Only unambiguously descriptive metadata is playable for now.
-         * Other tags or typed segments can change replay semantics. */
-        if (inspected.additional_segments) return ATARI8_RMT_UNSUPPORTED;
+        /* Unknown extensions are ignorable; known replay data is not. */
+        if (inspected.has_player || inspected.has_tuning) return ATARI8_RMT_UNSUPPORTED;
         x=inspected.module;
         while ((r=atari8_rmt_v2_metadata_next(&inspected,&cursor,&field))==ATARI8_RMT_OK) {
             unsigned bit;
@@ -58,7 +57,14 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
             else if (field.key_size==4u && !memcmp(field.key,"TIME",4u)) bit=32u;
             else if (field.key_size==4u && !memcmp(field.key,"NTSC",4u)) bit=64u;
             else if (field.key_size==6u && !memcmp(field.key,"STEREO",6u)) bit=128u;
-            else return ATARI8_RMT_UNSUPPORTED;
+            else if ((field.key_size==4u && (!memcmp(field.key,"TYPE",4u) ||
+                                             !memcmp(field.key,"INIT",4u))) ||
+                     (field.key_size==5u && (!memcmp(field.key,"MUSIC",5u) ||
+                                             !memcmp(field.key,"COVOX",5u))) ||
+                     (field.key_size==6u && !memcmp(field.key,"PLAYER",6u)) ||
+                     (field.key_size==8u && !memcmp(field.key,"FASTPLAY",8u)))
+                return ATARI8_RMT_UNSUPPORTED;
+            else continue;
             if (seen&bit) return ATARI8_RMT_BAD_FORMAT;
             seen|=bit;
             if (bit==64u || bit==128u) {

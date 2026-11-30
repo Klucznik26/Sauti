@@ -1469,9 +1469,11 @@ against the module header. The text fields are exposed as title,
 artist/author and date tags; no embedded display code is executed. By
 default, TIME bounds output at the declared duration when starting at line
 zero; explicit loop options or a nonzero start line retain cycle-based
-behavior. The TIME LOOP marker is informational. Other fields, multiple
-songs and any typed extra segments remain explicitly unsupported because
-they may affect replay. Version 0 remains unsupported.
+behavior. The TIME LOOP marker is informational. Unknown metadata fields
+and structurally valid unknown typed segments are ignored as the draft's
+extensibility goal specifies. Known playback-affecting fields not yet
+implemented, multiple songs, and PLR or TUN segments remain explicitly
+unsupported. Version 0 remains unsupported.
 This is limited draft compatibility, not full v2 support.
 The supported text subset is printable $20–$7c and inverse-video versions,
 with $60 mapped to ♦ and $7b to ♠; inverse-video styling is discarded.

@@ -142,6 +142,8 @@ static void test_v2_inspection(void)
       CHECK(atari8_rmt_instrument_name(&playable,0,&name)==ATARI8_RMT_OK && !name.data); }
     memcpy(p+first+9,"TYPE",4);
     CHECK(atari8_rmt_parse(p,complete,&playable)==ATARI8_RMT_UNSUPPORTED);
+    memcpy(p+first+9,"XKEY",4);
+    CHECK(atari8_rmt_parse(p,complete,&playable)==ATARI8_RMT_OK && !playable.name);
     memcpy(p+first+9,"NAME",4);
     p[first+15]=0x80;
     CHECK(atari8_rmt_parse(p,complete,&playable)==ATARI8_RMT_OK && playable.name[0]==0x80);
@@ -157,6 +159,9 @@ static void test_v2_inspection(void)
           got.additional_segments==1 && got.has_tuning && !got.has_player);
     memcpy(p+complete+4,"PLR",3);
     CHECK(atari8_rmt_v2_inspect(p,pos,&got)==ATARI8_RMT_OK && got.has_player && !got.has_tuning);
+    CHECK(atari8_rmt_parse(p,pos,&playable)==ATARI8_RMT_UNSUPPORTED);
+    memcpy(p+complete+4,"ABC",3);
+    CHECK(atari8_rmt_parse(p,pos,&playable)==ATARI8_RMT_OK && playable.name[0]=='X');
     memset(&untouched,0x5a,sizeof(untouched));
     for (size_t n=first+1;n<pos;++n) {
         if (n==complete) continue;
