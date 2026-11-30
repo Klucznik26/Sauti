@@ -1475,8 +1475,16 @@ establish every newer-driver effect or its custom tuning and PCM fidelity.
 For two-tone, 50 generated stereo cases matched 300 SKCTL state pairs in
 the same driver's CPU trace, including silent voices, conflicts and the
 `$fc`/`$ff` cases.
+Another 500 independently randomized multi-voice fixtures matched 3,000
+sampled SKCTL pairs. With volume and instrument changes, 100 fixtures
+matched 3,200 pairs; ten longer fixtures matched another 3,000 pairs over
+300 frames each. For speeds 1x through 4x, 30 fixtures per speed matched
+9,600 pairs in total over 80 frames per fixture. These compare register
+snapshots against one modified driver; they do not prove sub-frame timing
+or PCM equivalence.
 Use `tests/probe_atari8_rmt_two_tone.py` with the local driver and ASAP;
-the optional regression runs it when `RMT_MODERN_REFERENCE_SAP` is set.
+the optional regression runs fixed and seeded instrument-switch cases at
+all four speeds when `RMT_MODERN_REFERENCE_SAP` is set.
 Tracker command reference: https://github.com/raster-atari-org/RASTER-Music-Tracker/blob/1.36/doc/rmt_en.md
 
 The 1,000-case randomized stereo run with switched instruments, note tables

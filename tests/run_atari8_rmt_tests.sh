@@ -143,6 +143,9 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
     fi
     if [ -n "${RMT_MODERN_REFERENCE_SAP:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_two_tone.py "$out/stereo.rmt" "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP"
+        for speed in 1 2 3 4; do
+            "$PYTHON" tests/probe_atari8_rmt_two_tone.py "$out/stereo.rmt" "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP" --random 10 --random-only --switch --frames 32 --speed "$speed"
+        done
     fi
 fi
 printf '%s\n' 'PASS: self-contained RMT regression suite'
