@@ -3,10 +3,19 @@
 import math
 import unittest
 
-from compare_atari8_rmt_pcm import RATE, best_lag, correlation, crossing_rate, relative_tone_phase
+from compare_atari8_rmt_pcm import RATE, asap_fixed_point_clock, best_lag, correlation, crossing_rate, relative_tone_phase
 
 
 class TestPcmDiagnostic(unittest.TestCase):
+    def test_reference_fixed_point_clock(self):
+        factor,clock=asap_fixed_point_clock(48000)
+        self.assertEqual(factor,7095)
+        self.assertAlmostEqual(clock,1773490.063425,places=5)
+        self.assertNotEqual(asap_fixed_point_clock(44100)[1],clock)
+        self.assertEqual(asap_fixed_point_clock(48000,ntsc=True)[0],7031)
+        with self.assertRaises(ValueError):
+            asap_fixed_point_clock(0)
+
     def test_phase_and_lag(self):
         frequency=1000
         shift=3

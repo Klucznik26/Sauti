@@ -1333,6 +1333,15 @@ could include timebase or resampling differences. No clock change is made
 without independent evidence. Synthetic tests check phase sign, lag,
 silence and window bounds.
 
+Inspection of the local ASAP implementation identifies a quantitative
+source of this drift: its 18-bit fixed-point sample factor at 48 kHz PAL
+is 7,095. The implied timebase is 48,000 × 2^18 / 7,095 =
+1,773,490.063425 Hz, or +43.063425 Hz relative to 1,773,447 Hz. This
+explains the measured slope for stable tones without asserting a different
+physical POKEY clock. `tests/compare_atari8_rmt_pcm.py` can print this
+version-specific calculation with `--reference-clock-diagnostic`; it
+does not modify playback or explain the remaining phase and mixing errors.
+
 The PCM tools accept diagnostic-only clock, sample delay and polarity
 experiments; they do not change production playback. At 1,773,490 Hz the
 measured relative phase drift of five synthetic pure tones dropped to

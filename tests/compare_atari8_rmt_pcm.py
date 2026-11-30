@@ -11,6 +11,21 @@ from pathlib import Path
 RATE = 48000
 
 
+def asap_fixed_point_clock(rate, ntsc=False):
+    """Return ASAP's fixed-point factor and its effective sample timebase.
+
+    This describes the local ASAP implementation, not a POKEY clock or a
+    guarantee about every version of another renderer.
+    """
+    if rate<=0:
+        raise ValueError("sample rate must be positive")
+    nominal=1789772 if ntsc else 1773447
+    factor=((rate<<13)+(nominal>>6))//(nominal>>5)
+    if not factor:
+        raise ValueError("sample rate is too low for the reference timebase")
+    return factor, rate*(1<<18)/factor
+
+
 def correlation(left, right):
     mean_l = sum(left)/len(left)
     mean_r = sum(right)/len(right)
@@ -68,6 +83,7 @@ def main():
     parser.add_argument("--diagnostic-clock",type=int,help="experimental renderer timebase in Hz")
     parser.add_argument("--diagnostic-delay",type=int,default=0,help="delay Sauti PCM by this many samples (diagnostic)")
     parser.add_argument("--diagnostic-invert",action="store_true",help="invert Sauti PCM polarity (diagnostic)")
+    parser.add_argument("--reference-clock-diagnostic",action="store_true",help="show the local ASAP fixed-point PAL timebase")
     args=parser.parse_args()
     if not 1<=args.seconds<=120:
         parser.error("seconds must be 1..120")
@@ -76,6 +92,10 @@ def main():
     if not 0<=args.diagnostic_delay<=4800:
         parser.error("diagnostic delay must be 0..4800 samples")
     frames=args.seconds*RATE
+    if args.reference_clock_diagnostic:
+        factor,clock=asap_fixed_point_clock(RATE)
+        print(f"ASAP fixed-point PAL sample factor={factor}; effective clock={clock:.6f} Hz "
+              f"(nominal 1773447 Hz, difference {clock-1773447:+.6f} Hz)")
     with tempfile.TemporaryDirectory(prefix="sauti-rmt-pcm-") as tmp:
         raw=Path(tmp)/"sauti.raw"; wav=Path(tmp)/"reference.wav"
         cmd=[str(args.renderer.resolve()),str(args.module.resolve()),str(raw),str(args.seconds)]
