@@ -3,6 +3,7 @@
 import argparse
 import random
 import re
+import struct
 import subprocess
 import tempfile
 from pathlib import Path
@@ -11,9 +12,21 @@ from probe_atari8_rmt_driver_tuning import read_reference, segments
 from probe_atari8_rmt_stereo_filters import fixture
 
 
-def make_case(rng):
+def retrigger_fixture(speed):
+    original=fixture(speed,0,1,0,1,False)[6:]
+    track0=bytes((0xd8,3,0x7e,0xde,3,0x3e,61))
+    track1=bytes((0xd8,7,0xbe,0xd2,7,0x3e,60))
+    module=bytearray(original[:0x3e]+track0+track1)
+    sequence=len(module)
+    module[14:16]=struct.pack("<H",0x4000+sequence)
+    module[0x14:0x18]=bytes((0x3e,0x45,0x40,0x40))
+    module+=bytes((0,1,255,255,0,1,255,255,0xfe,0,sequence,0x40))
+    return b"\xff\xff"+struct.pack("<HH",0x4000,0x4000+len(module)-1)+module
+
+
+def make_case(rng, retrigger=False):
     speed=rng.randrange(1,5)
-    data=bytearray(fixture(speed,0,1,0,1,False))
+    data=bytearray(retrigger_fixture(speed) if retrigger else fixture(speed,0,1,0,1,False))
     m=memoryview(data)[6:]
     for base in (0x18,0x2b):
         m[base+4]=rng.choice((0,1,0x40,0x80,0xc0))
@@ -30,10 +43,11 @@ def make_case(rng):
                 control|=0x80
             m[base+step+1]=control
             m[base+step+2]=rng.choice((0,1,2,0x12,0x80,0xff))
+    sequence=int.from_bytes(m[14:16],"little")-0x4000
     for ch in range(8):
-        m[0x46+ch]=rng.choice((0,0,1,1,255))
-    if all(v==255 for v in m[0x46:0x4e]):
-        m[0x46]=0
+        m[sequence+ch]=rng.choice((0,0,1,1,255))
+    if all(v==255 for v in m[sequence:sequence+8]):
+        m[sequence]=0
     return data
 
 
@@ -45,6 +59,7 @@ def main():
     p.add_argument("--cases",type=int,default=200)
     p.add_argument("--frames",type=int,default=16)
     p.add_argument("--seed",type=int,default=20261201)
+    p.add_argument("--retrigger",action="store_true",help="add independent note retriggers on both tracks")
     a=p.parse_args()
     if not 1<=a.cases<=10000 or not 1<=a.frames<=1000:
         p.error("invalid case or frame count")
@@ -61,9 +76,11 @@ def main():
             raise RuntimeError("reference SAP must contain one RMT segment at $4000")
         start,end=matches[0]
         for case in range(a.cases):
-            data=make_case(rng)
+            data=make_case(rng,a.retrigger)
             path.write_bytes(data)
-            header=re.sub(rb"(?m)^TIME [^\r\n]*",b"TIME 05:00",sap[:start])
+            header,time_count=re.subn(rb"(?m)^TIME [^\r\n]*",b"TIME 05:00",sap[:start])
+            if time_count!=1 or header.count(b"TYPE B\r\n")!=1 or b"FASTPLAY " in header:
+                raise RuntimeError("unexpected reference SAP timing/header layout")
             header=header.replace(b"TYPE B\r\n",b"TYPE B\r\nFASTPLAY "+str(312//data[12]).encode()+b"\r\n",1)
             reference_path.write_bytes(header+data[2:]+sap[end:])
             ref=read_reference(a.asapscan.resolve(),reference_path,a.frames)
@@ -76,9 +93,9 @@ def main():
                     raise RuntimeError(f"seed={a.seed} case={case} frame={frame} speed={data[12]} "
                                        f"instrument0={data[6+0x18:6+0x2b].hex()} "
                                        f"instrument1={data[6+0x2b:6+0x3e].hex()} "
-                                       f"channels={data[6+0x46:6+0x4e].hex()} "
+                                       f"channels={data[6+int.from_bytes(data[20:22],'little')-0x4000:][:8].hex()} "
                                        f"Sauti={left} ASAP={right}")
-    print(f"PASS: {a.cases} polyphonic fixtures, {a.cases*a.frames} register rows")
+    print(f"PASS: {a.cases} polyphonic fixtures, {a.cases*a.frames} register rows (retrigger={a.retrigger})")
 
 
 if __name__=="__main__":

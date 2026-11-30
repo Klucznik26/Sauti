@@ -2742,6 +2742,14 @@ Two external songs retained exact 12,000-frame register agreement. These
 checks do not prove all combinations or sub-frame timing. POKEY filter timing remains approximate; this
 is not an audio-fidelity claim.
 
+The polyphonic fixture generator also supports independent note retriggers
+on both tracks while the two randomized instruments run on up to eight
+voices. Three deterministic seeds covered 1,300 generated cases and
+65,000 frame-boundary register rows with exact local ASAP agreement; 100
+cases were repeated with ASan/UBSan. The optional reference suite runs that
+100-case subset. This still does not verify every retrigger, sample phase,
+or hardware behavior.
+
 ### Experimental RMT linked bass — 2026-11-29
 
 The internal RMT player can now approximate distortion 6 using a 16-bit
