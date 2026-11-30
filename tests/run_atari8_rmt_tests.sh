@@ -40,6 +40,7 @@ done
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/dump_atari8_rmt_registers.c $common -o "$out/registers"
 "$out/atari8_rmt_player" "$out/stereo.rmt" --stereo
 "$out/atari8_rmt_player" "$out/mono.rmt"
+"$PYTHON" tests/test_atari8_rmt_empty_resume.py "$out/mono.rmt" "$out/atari8_rmt_cycle"
 "$PYTHON" tests/test_atari8_rmt_tables.py "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_effect_matrix.py "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_early_end.py "$out/mono.rmt"
@@ -61,6 +62,7 @@ test "$(wc -c < "$out/stereo.raw")" -eq 192000
 if [ -n "${RMT_ASAPSCAN:-}" ]; then
     "$PYTHON" tests/probe_atari8_rmt_subsongs.py "$out/atari8_rmt" "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_extended_pause.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN"
+    "$PYTHON" tests/probe_atari8_rmt_empty_resume.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_multispeed.py "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_stereo_multispeed.py "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_stereo_multispeed.py "$out/registers" "$RMT_ASAPSCAN" --retrigger

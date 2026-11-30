@@ -142,6 +142,37 @@ static void test_sequence_address_bounds(void)
     }
 }
 
+static void test_empty_track_resume(void)
+{
+    uint8_t data[128]={0}, *m=data+6;
+    Atari8RmtInfo info; Atari8RmtSong song; Atari8RmtSongRow row;
+    word(data,0xffff); word(data+2,0x4000); word(data+4,0x4030);
+    memcpy(m,"RMT4",4); m[4]=0; m[5]=1; m[6]=m[7]=1;
+    word(m+8,0x4010); word(m+10,0x4010); word(m+12,0x4013); word(m+14,0x4025);
+    m[0x10]=0x16; m[0x11]=0x1e; m[0x12]=0x21;
+    m[0x13]=m[0x14]=m[0x15]=0x40;
+    { static const uint8_t tracks[]={0xd8,3,0xde,3,0xe4,3,0x3e,255,
+                                     0xd0,3,0xff, 0xd2,3,0x3e,255};
+      memcpy(m+0x16,tracks,sizeof(tracks)); }
+    { static const uint8_t sequence[]={0,1,1,0, 255,2,2,2, 0xfe,1,0x29,0x40};
+      memcpy(m+0x25,sequence,sizeof(sequence)); }
+    CHECK(atari8_rmt_parse(data,6u+0x31u,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK && row.channel[0].event.note==24);
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK && row.sequence_line==1 &&
+          row.channel[0].has_pending_note && row.channel[0].pending_note==30);
+    for (unsigned i=1;i<255;++i) {
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK && !row.channel[0].has_event);
+    }
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK && row.pattern_row==255 &&
+          row.channel[0].has_event && row.channel[0].event.type==ATARI8_RMT_NOTE &&
+          row.channel[0].event.note==36);
+    { Atari8RmtTrackCursor stale={0}; Atari8RmtRow empty;
+      stale.track.data=m+0x16; stale.track.size=8; stale.offset=8; stale.stale=true;
+      CHECK(atari8_rmt_track_next_row(&stale,&empty)==ATARI8_RMT_OK &&
+            !empty.has_event && !empty.ended && !stale.track.data); }
+}
+
 static void test_subsongs(void)
 {
     uint8_t p[128]; Atari8RmtInfo info; Atari8RmtSubsongs songs, before;
@@ -692,6 +723,7 @@ int main(int argc, char **argv)
     test_tracks();
     test_sequence();
     test_sequence_address_bounds();
+    test_empty_track_resume();
     test_subsongs();
     test_instruments();
     test_instrument_names();

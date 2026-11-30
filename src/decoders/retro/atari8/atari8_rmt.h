@@ -115,7 +115,7 @@ typedef struct {
     Atari8RmtTrack track;
     size_t offset;
     unsigned pause_remaining;
-    bool ended;
+    bool ended, stale; /* stale: retained pointer from an empty sequence channel */
 } Atari8RmtTrackCursor;
 
 typedef struct {

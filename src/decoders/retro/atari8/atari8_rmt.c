@@ -442,6 +442,13 @@ Atari8RmtResult atari8_rmt_track_next_row(Atari8RmtTrackCursor *cursor,
         for (commands = 0; commands < 256u; ++commands) {
             Atari8RmtEvent event;
             Atari8RmtResult r = atari8_rmt_event(&next.track, &next.offset, &event);
+            if (r != ATARI8_RMT_OK && next.stale) {
+                /* A stale pointer can leave the known track slice; the
+                 * reference driver then reads unrelated machine memory. */
+                next.track.data=NULL;
+                next.ended=true;
+                break;
+            }
             if (r != ATARI8_RMT_OK)
                 return r;
             if (event.type == ATARI8_RMT_SPEED) {
@@ -730,6 +737,14 @@ static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
         if (!line.is_jump) {
             for (unsigned ch=0;ch<song->info.channels;++ch) {
                 Atari8RmtTrack track={0};
+                if (line.tracks[ch]==0xffu && song->channel[ch].track.data) {
+                    /* The original driver's empty-channel countdown wraps
+                     * after 255 rows, retaining its prior pointer/index. */
+                    song->channel[ch].pause_remaining=255u;
+                    song->channel[ch].ended=false;
+                    song->channel[ch].stale=true;
+                    continue;
+                }
                 if (line.tracks[ch]!=0xffu) {
                     r=atari8_rmt_track(&song->info,line.tracks[ch],&track);
                     if (r!=ATARI8_RMT_OK) return r;
@@ -790,6 +805,9 @@ Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,
                 target->event=source->event;
                 target->event.type=ATARI8_RMT_VOLUME;
             }
+            /* Loading a following empty channel retains the actual cursor,
+             * including events read before this premature pattern end. */
+            memcpy(before.channel,next.channel,sizeof(before.channel));
             next=before;
             ++next.sequence_line;
             next.need_pattern=true;
