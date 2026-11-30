@@ -1475,14 +1475,18 @@ extensibility goal specifies. Known playback-affecting fields not yet
 implemented, multiple songs, and PLR or TUN segments remain explicitly
 unsupported. Version 0 remains unsupported.
 This is limited draft compatibility, not full v2 support.
-The supported text subset is printable $20–$7c and inverse-video versions,
-with $60 mapped to ♦ and $7b to ♠; inverse-video styling is discarded.
-Other graphical and control characters are retained as raw metadata, not
-treated as UTF-8 or Latin-1. If a requested tag contains one of these,
+The supported text subset includes printable $20–$7c and graphical glyphs
+$00–$1a, with inverse-video styling discarded. Actual editor-control byte
+values are excluded even when their inverse glyphs exist. The glyph mapping
+includes supplementary-plane Unicode symbols; the caller receives UTF-8.
+Other control characters are retained as raw metadata, not treated as
+UTF-8 or Latin-1. If a requested tag contains one of these,
 that tag returns unsupported without preventing module playback or access
 to unrelated tags. The `rmt.text_encoding` option applies only to v1 names.
 ATASCII reference: Atari 800 Technical Reference Notes, Appendix G,
 https://www.atarimania.com/documents/atari-800-technical-reference-notes.pdf
+Unicode legacy-computing mapping proposal (ATARI8IG),
+https://www.unicode.org/L2/L2019/19025-aux-mappings.zip
 The internal `atari8_rmt_v2_inspect` also validates the draft RMX1 metadata
 segment, its required run-address segment and bounded typed extra segments;
 it reports whether PLR or TUN is present and exposes the metadata text as a
@@ -2649,7 +2653,7 @@ about PCM or register writes between sampled frame boundaries.
 
 Callers may explicitly set `rmt.text_encoding=latin1` to convert ISO-8859-1
 title and instrument-name bytes to UTF-8, `atascii` to interpret the
-supported printable ATASCII subset described above, or `utf8` to select the
+supported ATASCII glyph subset described above, or `utf8` to select the
 default validation behavior. ATASCII inverse-video styling is discarded;
 unsupported graphics still cause the individual tag request to fail. These
 are caller-selected interpretations, not automatic

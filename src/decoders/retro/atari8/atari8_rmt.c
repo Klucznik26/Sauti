@@ -259,9 +259,19 @@ Atari8RmtResult atari8_rmt_v2_metadata_next(const Atari8RmtV2Inspection *inspect
 
 bool atari8_rmt_atascii_scalar(uint8_t byte, uint32_t *scalar)
 {
+    static const uint32_t graphics[27]={
+        0x2665u,0x251cu,0x1fb87u,0x2518u,0x2524u,0x2510u,0x2571u,0x2572u,
+        0x25e2u,0x2597u,0x25e3u,0x259du,0x2598u,0x1fb82u,0x2582u,0x2596u,
+        0x2663u,0x250cu,0x2500u,0x253cu,0x2022u,0x2584u,0x258eu,0x252cu,
+        0x2534u,0x258cu,0x2514u
+    };
     uint8_t c=(uint8_t)(byte&0x7fu);
-    if (!scalar || c<0x20u || c>=0x7du) return false;
-    if (c==0x60u) *scalar=0x2666u;
+    /* These byte values are editor controls, even where the character
+     * ROM has a graphic at the corresponding inverse-video position. */
+    if (!scalar || (byte>=0x8bu && byte<=0x8fu) || c>=0x7du ||
+        (c>=0x1bu && c<0x20u)) return false;
+    if (c<0x1bu) *scalar=graphics[c];
+    else if (c==0x60u) *scalar=0x2666u;
     else if (c==0x7bu) *scalar=0x2660u;
     else *scalar=c;
     return true;

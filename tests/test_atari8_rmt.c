@@ -209,13 +209,19 @@ static void test_v2_metadata_fields(void)
 
 static void test_v2_atascii(void)
 {
+    static const uint32_t graphics[]={
+        0x2665,0x251c,0x1fb87,0x2518,0x2524,0x2510,0x2571,0x2572,
+        0x25e2,0x2597,0x25e3,0x259d,0x2598,0x1fb82,0x2582,0x2596,
+        0x2663,0x250c,0x2500,0x253c,0x2022,0x2584,0x258e,0x252c,
+        0x2534,0x258c,0x2514
+    };
     for (unsigned i=0;i<256u;++i) {
         uint32_t scalar=0xdeadbeefu;
         unsigned c=i&0x7fu;
-        bool valid=c>=0x20u && c<0x7du;
+        bool valid=c<0x7du && (c<0x1bu || c>=0x20u) && !(i>=0x8bu && i<=0x8fu);
         CHECK(atari8_rmt_atascii_scalar((uint8_t)i,&scalar)==valid);
         if (!valid) CHECK(scalar==0xdeadbeefu);
-        else CHECK(scalar==(c==0x60u ? 0x2666u : (c==0x7bu ? 0x2660u : c)));
+        else CHECK(scalar==(c<0x1bu ? graphics[c] : (c==0x60u ? 0x2666u : (c==0x7bu ? 0x2660u : c))));
     }
     CHECK(!atari8_rmt_atascii_scalar('A',NULL));
 }

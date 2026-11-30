@@ -371,7 +371,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
             uint32_t scalar=0;
             if (!atari8_rmt_atascii_scalar(text.data[i],&scalar))
                 return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
-            bytes+=scalar<0x80u ? 1u : 3u;
+            bytes+=scalar<0x80u ? 1u : (scalar<0x800u ? 2u : (scalar<0x10000u ? 3u : 4u));
         }
         if (needed) *needed=bytes+1u;
         if (!buffer || capacity<bytes+1u) return MAKTABASAUTI_E_BUFFER_TOO_SMALL;
@@ -380,8 +380,16 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
             uint32_t scalar=0;
             (void)atari8_rmt_atascii_scalar(text.data[i],&scalar);
             if (scalar<0x80u) buffer[out++]=(char)scalar;
-            else {
+            else if (scalar<0x800u) {
+                buffer[out++]=(char)(0xc0u|(scalar>>6));
+                buffer[out++]=(char)(0x80u|(scalar&0x3fu));
+            } else if (scalar<0x10000u) {
                 buffer[out++]=(char)(0xe0u|(scalar>>12));
+                buffer[out++]=(char)(0x80u|((scalar>>6)&0x3fu));
+                buffer[out++]=(char)(0x80u|(scalar&0x3fu));
+            } else {
+                buffer[out++]=(char)(0xf0u|(scalar>>18));
+                buffer[out++]=(char)(0x80u|((scalar>>12)&0x3fu));
                 buffer[out++]=(char)(0x80u|((scalar>>6)&0x3fu));
                 buffer[out++]=(char)(0x80u|(scalar&0x3fu));
             }

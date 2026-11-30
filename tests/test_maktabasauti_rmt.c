@@ -112,7 +112,7 @@ static void v2_metadata_only(bool stereo)
         title_pos=i+6u; break;
     }
     CHECK(title_pos!=0);
-    saved[title_pos]=0x80; /* Unsupported ATASCII graphic, but valid metadata. */
+    saved[title_pos]=0x9c; /* Unsupported ATASCII editor control. */
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
     strcpy(text,"guard"); needed=123;
     CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,sizeof(text),&needed)==
@@ -387,7 +387,15 @@ static void text_encoding_test(void)
     CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,sizeof(text),&needed)==MAKTABASAUTI_OK &&
           needed==7 && !memcmp(text,"\xe2\x99\xa6\xe2\x99\xa0",7));
     CHECK(maktabasauti_rmt_desc.get_tag(state,"instrument.0",text,sizeof(text),&needed)==
-          MAKTABASAUTI_E_UNSUPPORTED_FEATURE);
+          MAKTABASAUTI_OK && !strcmp(text,"\xe2\x99\xa5i"));
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    data[h.size-6]=0x02; data[h.size-5]=0x0d;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    strcpy(text,"guard"); needed=0;
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,8,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL &&
+          needed==9 && !strcmp(text,"guard"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,sizeof(text),&needed)==MAKTABASAUTI_OK &&
+          needed==9 && !memcmp(text,"\xf0\x9f\xae\x87\xf0\x9f\xae\x82",9));
     maktabasauti_rmt_desc.close(state); state=NULL;
     option.value="unknown";
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
