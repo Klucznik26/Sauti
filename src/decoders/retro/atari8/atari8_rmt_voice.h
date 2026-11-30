@@ -44,7 +44,7 @@ bool atari8_rmt_tuning_valid(const Atari8RmtTuning *tuning);
  * approximate pure/bass tuning; other effects remain unsupported. */
 typedef struct {
     Atari8RmtEnvelopeCursor envelope;
-    uint8_t frequency, note, track_note, resolved_note, frequency_shift;
+    uint8_t frequency, note, track_note, resolved_note, frequency_shift, filter_shift;
     uint8_t table_offset, table_value, table_ticks;
     uint8_t effect_delay, vibrato_phase;
     uint8_t porta_current, porta_target, porta_speed, porta_counter, porta_depth;
@@ -54,7 +54,7 @@ typedef struct {
 } Atari8RmtVoice;
 
 typedef struct {
-    uint8_t audf, audc, audf_low;
+    uint8_t audf, audc, audf_low, filter_offset;
     bool linked, filter;
 } Atari8RmtVoiceOutput;
 

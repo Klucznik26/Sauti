@@ -61,6 +61,7 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 1000 --frames 6 --seed 42
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 500 --frames 6 --seed 1
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 500 --frames 6 --seed 999
+        "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --cases 300 --frames 16
     fi
     if [ -n "${RMT_REFERENCE_SAP:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_stereo_filters.py "$out/registers" "$RMT_ASAPSCAN" --reference-sap "$RMT_REFERENCE_SAP"

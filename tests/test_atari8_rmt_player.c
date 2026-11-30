@@ -158,6 +158,60 @@ static void filter_collision_test(void)
           player.core.pokey[0].audc[2]==0xaf);
 }
 
+static void filter_polyphonic_edges(void)
+{
+    uint8_t data[128], instrument_data[19];
+    Atari8RmtInstrument extra;
+    Atari8RmtPlayer player;
+    int16_t frame[2];
+    size_t n=fixture(data,false);
+    data[6+0x27]=0xd8; data[6+0x22]=data[6+0x25]=0xea;
+    data[6+0x23]=data[6+0x26]=2;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK &&
+          player.core.pokey[0].audf[0]==60 && player.core.pokey[0].audf[2]==63);
+    for (unsigned i=1;i<=1000;++i) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    CHECK(player.core.pokey[0].audf[2]==65);
+
+    n=fixture(data,false); data[6+0x27]=0xd8;
+    memcpy(instrument_data,data+6+0x14,sizeof(instrument_data));
+    data[6+0x21]=data[6+0x24]=0; data[6+0x22]=data[6+0x25]=0x8a;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_instrument(&player.song.info,0,&extra)==ATARI8_RMT_OK);
+    extra.data=instrument_data; instrument_data[14]=instrument_data[17]=0x0a;
+    instrument_data[15]=instrument_data[18]=0;
+    CHECK(atari8_rmt_voice_init_note(&player.voice[2],&extra,24)==ATARI8_RMT_OK);
+    player.voice[2].channel=2; player.active[2]=true; player.track_volume[2]=15;
+    CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK &&
+          player.core.pokey[0].audctl==0 && player.core.pokey[0].audc[2]==0xaf &&
+          player.core.pokey[0].audf[2]==60);
+
+    n=fixture(data,false); data[6+0x27]=0xd8;
+    memcpy(instrument_data,data+6+0x14,sizeof(instrument_data));
+    data[6+0x22]=data[6+0x25]=0x8a; data[6+0x23]=data[6+0x26]=0;
+    instrument_data[14]=instrument_data[17]=0x7a; instrument_data[15]=instrument_data[18]=0x80;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_instrument(&player.song.info,0,&extra)==ATARI8_RMT_OK);
+    extra.data=instrument_data;
+    CHECK(atari8_rmt_voice_init_note(&player.voice[2],&extra,24)==ATARI8_RMT_OK);
+    player.voice[2].channel=2; player.active[2]=true; player.track_volume[2]=15;
+    CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK &&
+          player.core.pokey[0].audctl==4 && player.core.pokey[0].audf[2]==61 &&
+          player.core.pokey[0].audc[2]==0xff);
+
+    n=fixture(data,false); data[6+0x27]=0xd8;
+    memcpy(instrument_data,data+6+0x14,sizeof(instrument_data));
+    data[6+0x22]=data[6+0x25]=0x7a; data[6+0x23]=data[6+0x26]=0x80;
+    instrument_data[14]=instrument_data[17]=0x06; instrument_data[15]=instrument_data[18]=0;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_instrument(&player.song.info,0,&extra)==ATARI8_RMT_OK);
+    extra.data=instrument_data;
+    CHECK(atari8_rmt_voice_init_note(&player.voice[1],&extra,24)==ATARI8_RMT_OK);
+    player.voice[1].channel=1; player.active[1]=true; player.track_volume[1]=15;
+    CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK &&
+          player.core.pokey[0].audctl==0x50 && player.core.pokey[0].audc[0]==0xff);
+}
+
 static void portamento_retrigger_test(void)
 {
     uint8_t data[128];
@@ -463,6 +517,7 @@ int main(int argc, char **argv)
     linked_bass_test(false); linked_bass_test(true);
     for (unsigned ch=0;ch<4;++ch) { filter_test(false,ch); filter_test(true,ch); }
     filter_collision_test();
+    filter_polyphonic_edges();
     portamento_retrigger_test();
     manual_audctl_test(false); manual_audctl_test(true);
     filter_linked_test(0,1); filter_linked_test(0,3); filter_linked_test(1,3);

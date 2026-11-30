@@ -95,11 +95,20 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     for (unsigned ch=0;ch<next.song.info.channels;++ch) {
         Atari8RmtEnvelopeCursor probe;
         Atari8RmtEnvelopeStep step;
+        Atari8RmtVoice candidate;
+        Atari8RmtVoiceOutput candidate_output;
         if (!next.active[ch] || ch%4u>=2u) continue;
         probe=next.voice[ch].envelope;
         r=atari8_rmt_envelope_next(&probe,&step);
         if (r!=ATARI8_RMT_OK) return r;
-        filter_active[ch/4u]|=step.filter;
+        unsigned envelope=ch<4u ? step.volume_left : step.volume_right;
+        unsigned effective=(envelope*next.track_volume[ch]+7u)/15u;
+        if (!step.filter || !effective) continue;
+        candidate=next.voice[ch];
+        candidate.inhibit_linked=false;
+        r=atari8_rmt_voice_tick(&candidate,(uint8_t)effective,&candidate_output);
+        if (r!=ATARI8_RMT_OK) return r;
+        filter_active[ch/4u]|=candidate_output.filter;
     }
     for (unsigned ch=0;ch<next.song.info.channels;++ch) {
         Atari8RmtEnvelopeCursor probe;
@@ -129,15 +138,17 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
             unsigned index=chip*4u+high;
             if (produced[index] && output[index].linked) {
                 audf[high-1u]=output[index].audf_low;
-                audc[high-1u]=0;
+                if (!(audc[high-1u]&0x10u)) audc[high-1u]=0;
                 audctl|=(uint8_t)(high==1u ? 0x50u : 0x28u);
             }
         }
         for (unsigned ch=0;ch<2;++ch) {
             unsigned index=chip*4u+ch;
             if (produced[index] && output[index].filter) {
-                audf[ch+2u]=(uint8_t)(audf[ch]+1u);
-                audc[ch+2u]=0;
+                audf[ch+2u]=(uint8_t)(audf[ch]+output[index].filter_offset);
+                /* Volume-only output remains audible on the borrowed
+                 * filter channel; ordinary waveforms are muted. */
+                if (!(audc[ch+2u]&0x10u)) audc[ch+2u]=0;
                 audctl|=(uint8_t)(ch==0 ? 0x04u : 0x02u);
             }
         }

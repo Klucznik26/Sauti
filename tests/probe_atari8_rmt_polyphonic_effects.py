@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Compare simultaneous synthetic stereo RMT instruments with local ASAP."""
+import argparse
+import random
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+from probe_atari8_rmt_driver_tuning import read_reference, segments
+from probe_atari8_rmt_stereo_filters import fixture
+
+
+def make_case(rng):
+    speed=rng.randrange(1,5)
+    data=bytearray(fixture(speed,0,1,0,1,False))
+    m=memoryview(data)[6:]
+    for base in (0x18,0x2b):
+        m[base+4]=rng.choice((0,1,0x40,0x80,0xc0))
+        m[base+5]=rng.choice((0,0,0x18,0x80))
+        m[base+6]=rng.choice((0,0x18,0x80))
+        m[base+8]=rng.choice((0,1,4))
+        m[base+9]=rng.randrange(4)
+        m[base+10]=rng.choice((0,1,255))
+        m[base+12]=rng.choice((0,1,2,254,255))
+        for step in (13,16):
+            m[base+step]=rng.choice((0x55,0xaa,0xff))
+            control=(rng.randrange(8)<<4)|rng.choice((0,2,4,6,8,10,12,14))|rng.randrange(2)
+            if rng.randrange(4)==0:
+                control|=0x80
+            m[base+step+1]=control
+            m[base+step+2]=rng.choice((0,1,2,0x12,0x80,0xff))
+    for ch in range(8):
+        m[0x46+ch]=rng.choice((0,0,1,1,255))
+    if all(v==255 for v in m[0x46:0x4e]):
+        m[0x46]=0
+    return data
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("dump",type=Path)
+    p.add_argument("asapscan",type=Path)
+    p.add_argument("--asapconv",type=Path)
+    p.add_argument("--cases",type=int,default=200)
+    p.add_argument("--frames",type=int,default=16)
+    p.add_argument("--seed",type=int,default=20261201)
+    a=p.parse_args()
+    if not 1<=a.cases<=10000 or not 1<=a.frames<=1000:
+        p.error("invalid case or frame count")
+    rng=random.Random(a.seed)
+    with tempfile.TemporaryDirectory(prefix="sauti-rmt-polyphonic-") as tmp:
+        path=Path(tmp)/"fixture.rmt"
+        reference_path=Path(tmp)/"reference.sap"
+        path.write_bytes(fixture(1,0,1,0,1,False))
+        converter=a.asapconv or a.asapscan.with_name("asapconv")
+        subprocess.run([str(converter.resolve()),"-o",str(reference_path),str(path)],check=True,capture_output=True)
+        sap=reference_path.read_bytes()
+        matches=[(start,end) for addr,start,end in segments(sap) if addr==0x4000]
+        if len(matches)!=1:
+            raise RuntimeError("reference SAP must contain one RMT segment at $4000")
+        start,end=matches[0]
+        for case in range(a.cases):
+            data=make_case(rng)
+            path.write_bytes(data)
+            header=re.sub(rb"(?m)^TIME [^\r\n]*",b"TIME 05:00",sap[:start])
+            header=header.replace(b"TYPE B\r\n",b"TYPE B\r\nFASTPLAY "+str(312//data[12]).encode()+b"\r\n",1)
+            reference_path.write_bytes(header+data[2:]+sap[end:])
+            ref=read_reference(a.asapscan.resolve(),reference_path,a.frames)
+            result=subprocess.run([str(a.dump.resolve()),str(path),str(a.frames)],check=True,capture_output=True,text=True)
+            actual=[[int(x,16) for x in line.split()[1:]] for line in result.stdout.splitlines()]
+            if len(actual)!=a.frames:
+                raise RuntimeError("incorrect trace length")
+            for frame,(left,right) in enumerate(zip(actual,ref)):
+                if len(left)!=18 or left!=right:
+                    raise RuntimeError(f"seed={a.seed} case={case} frame={frame} speed={data[12]} "
+                                       f"instrument0={data[6+0x18:6+0x2b].hex()} "
+                                       f"instrument1={data[6+0x2b:6+0x3e].hex()} "
+                                       f"channels={data[6+0x46:6+0x4e].hex()} "
+                                       f"Sauti={left} ASAP={right}")
+    print(f"PASS: {a.cases} polyphonic fixtures, {a.cases*a.frames} register rows")
+
+
+if __name__=="__main__":
+    main()

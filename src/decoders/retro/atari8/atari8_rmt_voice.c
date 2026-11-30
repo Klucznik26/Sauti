@@ -267,6 +267,7 @@ Atari8RmtResult atari8_rmt_voice_init_note(Atari8RmtVoice *voice,
     next.note=note;
     next.track_note=note;
     next.resolved_note=note;
+    next.filter_shift=1u;
     next.effect_delay=instrument->delay;
     next.effects_enabled=instrument->delay!=0u;
     *voice=next;
@@ -300,7 +301,10 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     dispatch=next.tuning && (next.tuning->present&ATARI8_RMT_TUNING_DISPATCH) ?
              next.tuning->dispatch[step.distortion/2u] : default_dispatch[step.distortion/2u];
     kind=(uint8_t)(dispatch>>4); waveform=(uint8_t)((dispatch&15u)<<4);
-    result.filter=step.filter && voice->channel<2u;
+    result.filter=step.filter && voice->channel<2u && effective_volume!=0u;
+    if (step.command==6u)
+        next.filter_shift=(uint8_t)(next.filter_shift+step.parameter);
+    result.filter_offset=next.filter_shift;
     if (!next.table_ticks) {
         const Atari8RmtInstrument *instrument=&next.envelope.instrument;
         uint8_t value;
@@ -472,6 +476,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     }
     if (step.portamento && (!result.linked || silent_link))
         result.audf=(uint8_t)(next.porta_current+next.frequency_shift+vibrato);
+    result.filter=result.filter && (result.audc&15u)!=0u;
     *voice=next;
     *output=result;
     return ATARI8_RMT_OK;

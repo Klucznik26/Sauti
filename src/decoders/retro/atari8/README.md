@@ -2711,8 +2711,8 @@ target also uses approximate bass tuning and may differ from the reference.
 
 Subsequent synthetic tests establish that a note retrigger retains the
 portamento state: all nine registers matched ASAP across eight frames of
-one two-note fixture. Command 6 is also accepted as a normal note step
-whose parameter is ignored. Delayed frequency shift and vibrato probes
+one two-note fixture. Command 6 leaves the ordinary note unchanged, but
+its parameter advances the persistent filter offset (see below). Delayed frequency shift and vibrato probes
 including command 6 match 708/708 selected AUDF/AUDC pairs in total. These
 are targeted tests, not exhaustive effect-interaction validation.
 
@@ -2732,7 +2732,14 @@ that an active envelope filter takes precedence over automatic linked bass
 on that POKEY: the latter falls back to approximate 8-bit bass, and the
 filter reserves its target channel. For a 12-frame combined fixture all
 registers matched except the deliberately approximate bass AUDF (0/12).
-POKEY filter timing remains approximate; this
+Later multi-voice tests exposed further interactions: a zero effective
+AUDC volume disables filtering, command 6 accumulates the filter offset
+from its initial value of one, and volume-only output remains audible on
+channels borrowed by a filter or 16-bit bass. The optional effects suite
+also runs 300 generated eight-voice/two-instrument stereo cases; a second
+seed of 1,000 cases passed locally, each compared over 16 frame snapshots.
+Two external songs retained exact 12,000-frame register agreement. These
+checks do not prove all combinations or sub-frame timing. POKEY filter timing remains approximate; this
 is not an audio-fidelity claim.
 
 ### Experimental RMT linked bass — 2026-11-29
