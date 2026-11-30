@@ -30,8 +30,12 @@ def segments(data):
     return found
 
 
-def read_reference(executable, path, count):
-    proc = subprocess.Popen([str(executable), "-d", str(path)], stdout=subprocess.PIPE,
+def read_reference(executable, path, count, song=None):
+    args=[str(executable),"-d"]
+    if song is not None:
+        args.extend(("-s",str(song)))
+    args.append(str(path))
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True)
     rows = [proc.stdout.readline() for _ in range(count)]
     proc.stdout.close()

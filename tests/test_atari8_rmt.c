@@ -87,8 +87,15 @@ static void external_file(const char *path)
         jumps+=line.is_jump;
         ++lines;
     }
-    printf("PASS: %s (%u channels, %zu instruments, %zu tracks, %zu events, %zu rows, %zu lines, %zu jumps)\n",
+    Atari8RmtSubsongs subsongs;
+    Atari8RmtResult subsong_status=atari8_rmt_subsongs(&info,&subsongs);
+    printf("PASS: %s (%u channels, %zu instruments, %zu tracks, %zu events, %zu rows, %zu lines, %zu jumps, inferred subsongs ",
            path,info.channels,instruments,present,events,cursor_rows,lines,jumps);
+    if (subsong_status==ATARI8_RMT_OK) {
+        printf("%zu:",subsongs.count);
+        for (size_t i=0;i<subsongs.count;++i) printf(" %u",subsongs.start_lines[i]);
+        puts(")");
+    } else printf("unavailable, status %d)\n",(int)subsong_status);
     free(data);
 }
 

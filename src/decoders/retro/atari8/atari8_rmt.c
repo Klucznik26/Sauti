@@ -528,7 +528,13 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
     size_t lines, remainder;
     if (!info || !result || (info->channels!=4u && info->channels!=8u))
         return ATARI8_RMT_BAD_FORMAT;
-    if (info->version==2u && info->metadata) return ATARI8_RMT_UNSUPPORTED;
+    if (info->version==2u && info->metadata) {
+        /* The currently playable metadata subset accepts at most SONGS 1,
+         * with DEFSONG 0; absent SONGS also defaults to one song. */
+        found.count=1;
+        *result=found;
+        return ATARI8_RMT_OK;
+    }
     lines=info->sequence_size/info->channels;
     remainder=info->sequence_size%info->channels;
     if (remainder) {

@@ -83,7 +83,8 @@ static void v2_metadata_only(bool stereo)
     host.alloc=alloc_host; host.free=free_host; host.map=map_host;
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
     CHECK(info.total_frames==12000);
-    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",text,sizeof(text),&needed)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"1"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.0.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"0"));
     strcpy(text,"guard");
     CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,9,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL &&
           needed==10 && !strcmp(text,"guard"));
@@ -116,6 +117,13 @@ static void v2_metadata_only(bool stereo)
           !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
     maktabasauti_rmt_desc.close(state);
     state=NULL;
+    { maktabasauti_option_t sub={"rmt.subsong","0"};
+      h.data=saved; h.options=&sub; h.count=1; host.option=option_host;
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames==12000);
+      CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&
+            !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
+      maktabasauti_rmt_desc.close(state); state=NULL; sub.value="1";
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_OUT_OF_RANGE && !state); }
     maktabasauti_option_t opts[]={{"rmt.loops","1"},{"rmt.text_encoding","latin1"}};
     h.data=saved; h.options=opts; h.count=2; host.option=option_host;
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK &&

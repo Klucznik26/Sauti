@@ -157,8 +157,8 @@ typedef struct {
     size_t count;
 } Atari8RmtSubsongs;
 
-/* Infer entry points from v1-style sequence jumps; not v2 SONGS metadata.
- * Invalid geometry or jump targets leave the result unchanged. */
+/* Infer entry points from v1-style jumps; supported metadata-bearing v2
+ * declares one song at line zero. Errors leave the result unchanged. */
 Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs *result);
 
 typedef struct {

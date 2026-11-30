@@ -2904,13 +2904,20 @@ configuration. A separate test checks generated addresses, track boundaries
 and sequence jumps; the optional reference suite repeats 100 cases per
 configuration. These snapshots do not establish sub-frame timing or PCM
 equivalence.
-The native adapter also offers `rmt.subsong=N` for v1 and metadata-free v2
-modules. It scans sequence lines in order, follows absolute jump addresses,
+The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
+modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.
 `rmt.subsong.count` and `rmt.subsong.N.start_line` expose that inference.
 This is a structural heuristic: an unused but well-formed line can appear
 as an entry, and entries can share subsequent lines. It is separate from
-v2 metadata SONGS, whose multiple-song playback remains unsupported.
+v2 metadata SONGS, whose multiple-song playback remains unsupported. For
+the supported metadata-bearing v2 subset, the adapter exposes song 0 at
+line 0, consistent with its single-song metadata constraint.
+For a generated stereo module with three separate looping entries, local
+ASAP also identifies three songs; selecting each song matched 100 sampled
+register frames. Three locally supplied real RMT files each yielded one
+inferred entry at line zero. The generated reference check is included in
+the optional ASAP suite; external files and players are not bundled.
 The generator's `--tempo` mode adds simultaneous conflicting speed changes
 and track jumps on both tracks. In 300 stereo cases, 30,000 sampled rows
 matched ASAP; 100 cases were repeated under ASan/UBSan and added to the
