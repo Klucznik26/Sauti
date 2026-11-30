@@ -1530,6 +1530,11 @@ The standalone reader also exposes bounded track slices and decodes note,
 volume, pause, speed, jump and end events. It does not execute jumps or
 render instruments. Duplicate and absent track pointers are supported;
 malformed offsets and truncated events fail without advancing the cursor.
+The row scheduler wraps a full 256-byte track's index, including when the
+two bytes of an event straddle the end of the track. Synthetic fixtures
+matched local ASAP over 270 frame snapshots for repeated whole-track wrap
+and 129 snapshots for a note split across the boundary. The latter check
+stops before subsequent bytes would select an unavailable instrument.
 The test program accepts local RMT paths and walks their track events; the
 three local modules above yielded 6,865 decoded events in 161 tracks.
 Sequence-line access now handles 4/8 channels, empty tracks, absolute

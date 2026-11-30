@@ -176,9 +176,20 @@ static void test_empty_track_resume(void)
       bytes[255]=0xc5; bytes[0]=3;
       CHECK(atari8_rmt_track_next_row(&stale,&wrapped)==ATARI8_RMT_OK &&
             wrapped.has_event && wrapped.event.note==5 && wrapped.event.volume==15 && stale.offset==1);
+      stale.stale=false; stale.offset=255;
+      CHECK(atari8_rmt_track_next_row(&stale,&wrapped)==ATARI8_RMT_OK &&
+            wrapped.has_event && wrapped.event.note==5 && stale.offset==1);
+      stale.offset=254; bytes[254]=0xc7; bytes[255]=3;
+      CHECK(atari8_rmt_track_next_row(&stale,&wrapped)==ATARI8_RMT_OK &&
+            wrapped.has_event && wrapped.event.note==7 && stale.offset==0);
+      stale.stale=true;
       stale.offset=255; bytes[255]=0xbf; bytes[0]=2; bytes[2]=0xc6; bytes[3]=3;
       CHECK(atari8_rmt_track_next_row(&stale,&wrapped)==ATARI8_RMT_OK &&
             wrapped.has_event && wrapped.event.note==6 && stale.offset==4);
+      stale.stale=false; stale.offset=255;
+      CHECK(atari8_rmt_track_next_row(&stale,&wrapped)==ATARI8_RMT_OK &&
+            wrapped.has_event && wrapped.event.note==6 && stale.offset==4);
+      stale.stale=true;
       stale.offset=0; bytes[0]=0xbf; bytes[1]=0;
       CHECK(atari8_rmt_track_next_row(&stale,&wrapped)==ATARI8_RMT_OK &&
             !wrapped.has_event && !wrapped.ended && !stale.track.data); }

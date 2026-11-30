@@ -442,7 +442,7 @@ Atari8RmtResult atari8_rmt_track_next_row(Atari8RmtTrackCursor *cursor,
         for (commands = 0; commands < 256u; ++commands) {
             Atari8RmtEvent event;
             Atari8RmtResult r;
-            if (next.stale && next.track.size==256u && next.offset==255u) {
+            if (next.track.size==256u && next.offset==255u) {
                 /* The 6502 track index wraps between the two event bytes. */
                 uint8_t bytes[256]={0};
                 Atari8RmtTrack wrapped={bytes,sizeof(bytes),0};
@@ -452,7 +452,7 @@ Atari8RmtResult atari8_rmt_track_next_row(Atari8RmtTrackCursor *cursor,
                 if (r==ATARI8_RMT_OK) next.offset=(255u+event.size)&255u;
             } else {
                 r=atari8_rmt_event(&next.track, &next.offset, &event);
-                if (r==ATARI8_RMT_OK && next.stale) next.offset&=255u;
+                if (r==ATARI8_RMT_OK && next.track.size==256u) next.offset&=255u;
             }
             if (r != ATARI8_RMT_OK && next.stale) {
                 /* A stale pointer can leave the known track slice; the
