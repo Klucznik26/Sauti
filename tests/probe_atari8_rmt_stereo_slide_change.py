@@ -26,7 +26,15 @@ def main():
     parser.add_argument("reference_sap",type=Path)
     parser.add_argument("asapscan",type=Path)
     parser.add_argument("sauti_dump",type=Path)
+    parser.add_argument("--frames",type=int,default=12)
+    parser.add_argument("--envelope",type=int,choices=range(16),default=5)
+    parser.add_argument("--second-envelope",type=int,choices=range(16),
+                        help="use a different volume for the second envelope step")
+    parser.add_argument("--minimum",type=int,choices=range(16),default=0)
+    parser.add_argument("--retrigger",action="store_true",help="use a note instead of a volume-only event")
     args=parser.parse_args()
+    if not 1<=args.frames<=1000:
+        parser.error("frames must be 1..1000")
     sap=args.reference_sap.read_bytes()
     if not re.search(rb"(?:^|[\r\n])FASTPLAY[ \t]+78(?:[\r\n]|$)",sap[:sap.index(b"\xff\xff")]):
         parser.error("expected a FASTPLAY 78 reference SAP")
@@ -42,14 +50,19 @@ def main():
         for initial in (7,10,15):
             for new in (0,4,10,15):
                 for slide in (0x10,0x18,0x40,0x80):
-                    module=make_module(initial,initial,new,slide,5)
+                    module=bytearray(make_module(initial,initial,new,slide,args.envelope))
+                    module[6+0x1d]=args.minimum<<4
+                    if args.retrigger:
+                        module[6+0x2b]=(module[6+0x2b]&0xc0)|30
+                    if args.second_envelope is not None:
+                        module[6+0x26]=args.second_envelope*17
                     path.write_bytes(sap[:start]+module[2:]+sap[end:])
                     module_path.write_bytes(module)
-                    reference=read_reference(args.asapscan.resolve(),path,12)
-                    result=subprocess.run([str(args.sauti_dump.resolve()),str(module_path),"12"],
+                    reference=read_reference(args.asapscan.resolve(),path,args.frames)
+                    result=subprocess.run([str(args.sauti_dump.resolve()),str(module_path),str(args.frames)],
                                           capture_output=True,text=True,check=True)
                     lines=result.stdout.splitlines()
-                    if len(lines)!=12:
+                    if len(lines)!=args.frames:
                         raise RuntimeError("missing Sauti rows")
                     for tick,(line,ref) in enumerate(zip(lines,reference)):
                         actual=[int(v,16) for v in line.split()[1:]]

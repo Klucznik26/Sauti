@@ -2557,6 +2557,12 @@ Thus the outstanding differences are not explained by a different static
 volume multiplication table or selection of the other stereo side. The
 diagnostic accepts `--channel 0..7` and `--opposite-envelope 0..15` to
 repeat this experiment; it does not establish other effect behavior.
+Longer stereo slide probes with changing envelope values, five different
+minimum volumes, volume-only events and note retriggers matched 172,800
+sampled channel values against the same modified driver. The diagnostic
+accepts `--frames`, `--envelope`, `--second-envelope`, `--minimum` and
+`--retrigger` to reproduce these cases. This narrows the cause of the
+remaining real-song differences but does not identify it.
 
 For the same RMT paired with its standard-driver SAP instead of the patched
 `-132` variant, behaviorally measured tables yield 5,800/5,800 exact values
