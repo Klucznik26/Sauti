@@ -261,6 +261,14 @@ static void test_subsongs(void)
     m[0x2e]=0x21;
     memset(&before,0x5a,sizeof(before)); songs=before;
     CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_BAD_FORMAT && !memcmp(&songs,&before,sizeof(songs)));
+    /* A jump into a line that overlaps another aligned entry stays in the
+     * first song; the following disjoint line is a separate entry. */
+    n=module(p,false,false); (void)n; m=p+6; word(p+4,0x402c);
+    { static const uint8_t sequence[]={0xfe,0,0x25,0x40,0xff,
+          0,0xff,0xff,0xff,0xfe,0,0x25,0x40};
+      memcpy(m+0x20,sequence,sizeof(sequence)); }
+    CHECK(atari8_rmt_parse(p,6u+0x2du,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1 && songs.start_lines[0]==0);
     n=module(p,true,false); (void)n; m=p+6;
     word(p+4,0x402b);
     memset(m+0x20,255,8); m[0x20]=0;

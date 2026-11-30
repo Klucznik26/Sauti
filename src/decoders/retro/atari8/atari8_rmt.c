@@ -568,10 +568,10 @@ Atari8RmtResult atari8_rmt_sequence_line(const Atari8RmtInfo *info,
 Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs *result)
 {
     Atari8RmtSubsongs found={0};
-    bool visited[256]={false};
+    uint8_t visited[8192]={0}, covered[8192]={0};
     size_t lines, remainder, sequence_size;
     if (!info || !result || (info->channels!=4u && info->channels!=8u) ||
-        info->instrument_count>64u || info->track_count>255u)
+        info->instrument_count>64u || info->track_count>255u || info->sequence_size>65536u)
         return ATARI8_RMT_BAD_FORMAT;
     if (info->version==2u && info->metadata) {
         /* The currently playable metadata subset accepts at most SONGS 1,
@@ -607,27 +607,34 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
         /* A data pointer can fall inside an otherwise valid sequence line.
          * Include that line in the candidate region; sequence_line still
          * checks that its actual bytes exist and encode a valid entry. */
-        if (sequence_size==info->sequence_size &&
-            (info->channels!=8u || remainder!=4u)) return ATARI8_RMT_BAD_FORMAT;
         ++lines;
     }
     if (!lines || lines>256u) return ATARI8_RMT_BAD_FORMAT;
     for (size_t start=0;start<lines;++start) {
-        size_t line=start;
-        if (visited[start]) continue;
+        size_t offset=start*info->channels;
+        bool overlaps=false;
+        /* An unaligned reachable line may cover an aligned candidate's
+         * first bytes; treating those bytes as a new song is ambiguous. */
+        for (size_t i=0;i<info->channels && offset+i<info->sequence_size;++i)
+            if (covered[(offset+i)/8u]&(1u<<((offset+i)%8u))) overlaps=true;
+        if (overlaps) continue;
         found.start_lines[found.count++]=(uint8_t)start;
         /* Explicit jumps can enter bytes shared with a later data region.
          * Follow those reachable lines even past the candidate-entry bound;
          * only the enumeration of new entries uses the heuristic bound. */
-        while (line<256u && !visited[line]) {
+        while (offset<info->sequence_size && !(visited[offset/8u]&(1u<<(offset%8u)))) {
             Atari8RmtSequenceLine entry;
-            Atari8RmtResult r=atari8_rmt_sequence_line(info,line,&entry);
+            Atari8RmtResult r=sequence_offset(info,offset,false,&entry);
             if (r!=ATARI8_RMT_OK) return r;
-            visited[line]=true;
-            if (!entry.is_jump && line<lines && line+1u>=lines) break;
-            line=entry.is_jump ? entry.target_line : line+1u;
+            visited[offset/8u]|=(uint8_t)(1u<<(offset%8u));
+            size_t span=entry.is_jump ? (entry.jump_channel+1u>4u ? entry.jump_channel+1u : 4u) : info->channels;
+            for (size_t i=0;i<span;++i)
+                covered[(offset+i)/8u]|=(uint8_t)(1u<<((offset+i)%8u));
+            if (!entry.is_jump && offset<lines*info->channels &&
+                offset+info->channels>=lines*info->channels) break;
+            offset=entry.is_jump ? entry.target_offset : offset+info->channels;
         }
-        if (line>=256u) return ATARI8_RMT_BAD_FORMAT;
+        if (offset>=info->sequence_size) return ATARI8_RMT_BAD_FORMAT;
     }
     *result=found;
     return ATARI8_RMT_OK;

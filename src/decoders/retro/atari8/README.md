@@ -1613,8 +1613,9 @@ does not establish the behavior of every modified driver.
 Playback also follows jump addresses inside a sequence line; pattern
 advancement and cycle analysis retain the exact byte offset. Ten generated
 mono/stereo offsets matched a classic reference player for 1,000 register
-rows. Subsong inference still requires aligned sequence entries, so its
-tags and explicit selection can fail on such modules even when audio plays.
+rows. Subsong inference follows those byte-offset jumps and avoids counting
+overlapping bytes as separate entries; start lines remain aligned and the
+result is heuristic when data and sequence bytes are shared.
 Ten generated mono/stereo non-leading jumps subsequently matched ASAP
 for 600 register rows, including jumps whose low or high target byte is `$fe`.
 Another 530-row reference-player SAP comparison covered a 256-row pattern:
