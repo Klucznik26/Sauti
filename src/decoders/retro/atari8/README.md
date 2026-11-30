@@ -1497,6 +1497,12 @@ playback, which accepts only the metadata-only subset described above.
 preserving repeated keys and the original ATASCII values and quotes. It
 does not yet interpret playback-affecting tags; malformed or truncated
 records fail transactionally.
+For playable v2 files, the MaktabaSauti tag interface exposes all RMX
+records in original order as `rmt.metadata.N.key` and
+`rmt.metadata.N.value` (zero-based). Repeated and unknown keys are retained,
+and values preserve their original quotation marks. Keys are ASCII; values
+are converted from supported ATASCII glyphs to UTF-8. An out-of-range index
+ends enumeration; control bytes in a value report unsupported for that tag.
 Synthetic tests and three local external RMT modules (one mono and two
 stereo) pass; external files remain outside the repository. This checks
 the header and table layout, not individual instrument or track events.
@@ -2625,6 +2631,8 @@ to make any register mismatch fail the command; without `--strict` the
 tool retains its diagnostic-only reporting behavior. These external songs
 are not included, and frame-boundary agreement does not prove identical
 intermediate writes, audio phase or PCM.
+After subsequent sequencer changes, the same three local songs again
+matched all register bytes for 15,000 sampled frame boundaries each.
 
 The same optional reference suite now also tests 192 generated stereo
 fixtures across speeds 1x–4x: independent left/right volumes, volume-only

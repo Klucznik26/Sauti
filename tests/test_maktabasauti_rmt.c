@@ -66,7 +66,8 @@ static void v2_metadata_only(bool stereo)
 {
     static const uint8_t meta[]="RMX1\x9b" "NAME \"\xd3on\x60\x7b\"\x9b" "AUTHOR \"Artist\"\x9b"
                                 "DATE \"2026\"\x9b" "SONGS 1\x9b" "DEFSONG 0\x9b"
-                                "TIME 0:00.250 LOOP\x9b" "\0\x60";
+                                "TIME 0:00.250 LOOP\x9b" "X-TAG \"One\"\x9b"
+                                "X-TAG \"Two\"\x9b" "X`TAG\x9b" "\0\x60";
     uint8_t data[256],saved[256];
     size_t pos=fixture(data,stereo), len=sizeof(meta)-1u;
     uint16_t end=(uint16_t)(0x2000u+len-1u);
@@ -89,12 +90,27 @@ static void v2_metadata_only(bool stereo)
           !strcmp(text,"Son\xe2\x99\xa6\xe2\x99\xa0"));
     CHECK(maktabasauti_rmt_desc.get_tag(state,"artist",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"Artist"));
     CHECK(maktabasauti_rmt_desc.get_tag(state,"date",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"2026"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.0.key",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"NAME"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.0.value",text,sizeof(text),&needed)==MAKTABASAUTI_OK &&
+          !strcmp(text,"\"Son\xe2\x99\xa6\xe2\x99\xa0\""));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.6.key",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"X-TAG"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.6.value",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"\"One\""));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.7.value",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"\"Two\""));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.8.key",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"X`TAG"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.8.value",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,""));
+    strcpy(text,"guard"); needed=0;
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.6.value",text,5,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL &&
+          needed==6 && !strcmp(text,"guard"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.9.key",text,sizeof(text),&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.999999999999.key",text,sizeof(text),&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.0.bad",text,sizeof(text),&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
     CHECK(maktabasauti_rmt_desc.get_tag(state,"instrument.0",text,sizeof(text),&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
     CHECK(maktabasauti_rmt_desc.read(state,first,128,&got)==MAKTABASAUTI_OK && got==128);
     memset(data,0,pos);
     CHECK(maktabasauti_rmt_desc.seek(state,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==0);
     CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,sizeof(text),&needed)==MAKTABASAUTI_OK &&
           !strcmp(text,"Son\xe2\x99\xa6\xe2\x99\xa0"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.7.value",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"\"Two\""));
     CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&
           !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
     maktabasauti_rmt_desc.close(state);
@@ -364,6 +380,7 @@ static void text_encoding_test(void)
     host.map=map_host; host.option=option_host;
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,sizeof(text),&needed)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.0.key",text,sizeof(text),&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
     maktabasauti_rmt_desc.close(state); state=NULL;
     h.options=&option; h.count=1;
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);

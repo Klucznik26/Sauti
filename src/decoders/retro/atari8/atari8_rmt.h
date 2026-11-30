@@ -32,6 +32,8 @@ typedef struct {
     size_t names_size;             /* full optional names segment */
     const uint8_t *author, *date; /* optional borrowed v2 ASCII spans */
     size_t author_size, date_size;
+    const uint8_t *metadata;      /* optional borrowed raw RMX records */
+    size_t metadata_size;
     uint32_t duration_ms;          /* draft v2 single-song TIME, if present */
     bool has_duration, duration_loop;
     bool metadata_ntsc;

@@ -345,7 +345,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
     const RmtCodec *codec=state;
     const Atari8RmtInfo *info;
     Atari8RmtText text={0};
-    bool atascii=false;
+    bool atascii=false, metadata_key=false;
     if (!codec || !key) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     info=atari8_rmt_stream_info(codec->stream);
     if (word_equal(key,"title")) {
@@ -354,6 +354,30 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
         text.data=info->author; text.size=info->author_size;
     } else if (word_equal(key,"date")) {
         text.data=info->date; text.size=info->date_size;
+    } else if (prefix_equal(key,"rmt.metadata.")) {
+        const char *p=key+13;
+        uint32_t index=0;
+        size_t offset=0;
+        Atari8RmtV2Inspection inspection={0};
+        Atari8RmtV2Field field;
+        if (info->version!=2u || !info->metadata || *p<'0' || *p>'9')
+            return MAKTABASAUTI_E_OUT_OF_RANGE;
+        do {
+            unsigned digit=(unsigned)(*p++-'0');
+            if (index>(65535u-digit)/10u) return MAKTABASAUTI_E_OUT_OF_RANGE;
+            index=index*10u+digit;
+        } while (*p>='0' && *p<='9');
+        if (*p++!='.' || (!word_equal(p,"key") && !word_equal(p,"value")))
+            return MAKTABASAUTI_E_OUT_OF_RANGE;
+        metadata_key=word_equal(p,"key");
+        inspection.metadata=info->metadata; inspection.metadata_size=info->metadata_size;
+        for (uint32_t i=0;i<=index;++i) {
+            Atari8RmtResult r=atari8_rmt_v2_metadata_next(&inspection,&offset,&field);
+            if (r==ATARI8_RMT_EOF) return MAKTABASAUTI_E_OUT_OF_RANGE;
+            if (r!=ATARI8_RMT_OK) return map_result(r);
+        }
+        text.data=metadata_key ? field.key : field.value;
+        text.size=metadata_key ? field.key_size : field.value_size;
     } else if (prefix_equal(key,"instrument.")) {
         uint32_t index;
         Atari8RmtResult r;
@@ -363,7 +387,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
         if (r!=ATARI8_RMT_OK) return map_result(r);
     } else return MAKTABASAUTI_E_OUT_OF_RANGE;
     if (!text.data) return MAKTABASAUTI_E_OUT_OF_RANGE;
-    atascii=(info->version==2u && !prefix_equal(key,"instrument.")) ||
+    atascii=(info->version==2u && !metadata_key && !prefix_equal(key,"instrument.")) ||
             (info->version==1u && codec->text_atascii);
     if (atascii) {
         size_t bytes=0;

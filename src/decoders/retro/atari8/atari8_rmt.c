@@ -47,6 +47,8 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
         /* Unknown extensions are ignorable; known replay data is not. */
         if (inspected.has_player || inspected.has_tuning) return ATARI8_RMT_UNSUPPORTED;
         x=inspected.module;
+        x.metadata=inspected.metadata;
+        x.metadata_size=inspected.metadata_size;
         while ((r=atari8_rmt_v2_metadata_next(&inspected,&cursor,&field))==ATARI8_RMT_OK) {
             unsigned bit;
             if (field.key_size==4u && !memcmp(field.key,"NAME",4u)) bit=1u;
