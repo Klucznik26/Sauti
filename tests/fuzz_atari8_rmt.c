@@ -10,7 +10,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     Atari8RmtSong song;
     Atari8RmtV2Inspection inspection;
     Atari8RmtTuning modern={0};
-    modern.present=ATARI8_RMT_COMMAND7_AUDCTL;
+    modern.present=ATARI8_RMT_COMMAND7_AUDCTL|ATARI8_RMT_HOLD_LINKED_VOICE|
+                   ATARI8_RMT_MUTE_LINKED_DAC|ATARI8_RMT_LINKED_FILTER_PRIORITY;
     if (size>131072u) return 0;
     if (atari8_rmt_v2_inspect(data,size,&inspection)==ATARI8_RMT_OK) {
         size_t offset=0;

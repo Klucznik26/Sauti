@@ -45,6 +45,7 @@ done
 "$PYTHON" tests/test_atari8_rmt_effect_matrix.py "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_two_tone_fixture.py
 "$PYTHON" tests/test_atari8_rmt_two_tone_pcm_fixture.py
+"$PYTHON" tests/test_atari8_rmt_linked_slide_fixture.py
 "$PYTHON" tests/test_atari8_rmt_early_end.py "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_patterns.py
 "$PYTHON" tests/test_atari8_rmt_diagnostic_tuning.py "$out/stereo.rmt" "$out/registers"
@@ -150,6 +151,11 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         for speed in 1 2 3 4; do
             "$PYTHON" tests/probe_atari8_rmt_two_tone.py "$out/stereo.rmt" "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP" --random 10 --random-only --switch --frames 32 --speed "$speed"
         done
+        "$PYTHON" tests/probe_atari8_rmt_linked_slide.py "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP" --profile hold --speed 4 --start-delay 4
+        "$PYTHON" tests/probe_atari8_rmt_linked_slide.py "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP" --profile hold --speed 4 --start-delay 4 --low-dac
+        "$PYTHON" tests/probe_atari8_rmt_linked_slide.py "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP" --profile hold --speed 4 --start-delay 4 --alternating-two-tone
+        "$PYTHON" tests/probe_atari8_rmt_linked_slide.py "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP" --profile hold --speed 4 --start-delay 4 --alternating-audctl
+        "$PYTHON" tests/probe_atari8_rmt_linked_slide.py "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP" --profile hold --speed 4 --start-delay 4 --low-filter --high-filter
         if [ "${RMT_REFERENCE_PCM:-0}" = 1 ]; then
             "$PYTHON" tests/probe_atari8_rmt_two_tone_pcm.py "$out/render" "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP" --seconds 2
         fi

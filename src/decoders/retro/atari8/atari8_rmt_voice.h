@@ -10,12 +10,19 @@ enum {
     ATARI8_RMT_TUNING_SILENT8=64u, ATARI8_RMT_TUNING_SILENT16=128u,
     ATARI8_RMT_TUNING_PER_DISTORTION16=256u,
     ATARI8_RMT_COMMAND7_AUDCTL=512u,
-    ATARI8_RMT_TUNING_ALL=1023u
+    ATARI8_RMT_HOLD_LINKED_VOICE=1024u,
+    ATARI8_RMT_MUTE_LINKED_DAC=2048u,
+    ATARI8_RMT_LINKED_FILTER_PRIORITY=4096u,
+    ATARI8_RMT_TUNING_ALL=8191u
 };
 /* Optional caller-supplied AUDF tables and replay convention. Tables are
  * independent; missing tables retain the built-in approximation. These are
  * data, not executable tracker code. The command-7 flag selects a distinct
- * player convention; RMT v1 itself does not identify that convention. */
+ * player convention; RMT v1 itself does not identify that convention.
+ * HOLD_LINKED_VOICE preserves the borrowed voice's replay state while a
+ * neighboring joined bass uses its channel; MUTE_LINKED_DAC selects whether
+ * that joined bass also mutes an otherwise audible volume-only channel.
+ * LINKED_FILTER_PRIORITY selects joined bass over a conflicting filter. */
 typedef struct {
     unsigned present;
     uint8_t pure[61], bass_c[61], bass_e[61];

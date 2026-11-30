@@ -393,6 +393,64 @@ static void command7_two_tone_pcm_test(void)
     CHECK(memcmp(samples[0],samples[1],sizeof(samples[0]))!=0);
 }
 
+static void linked_slide_profile_test(void)
+{
+    uint8_t data[128],other[19];
+    Atari8RmtTuning tuning={0};
+    for (unsigned hold=0;hold<2;++hold) {
+        Atari8RmtPlayer player; Atari8RmtInstrument ins; int16_t frame[2];
+        size_t n=fixture(data,false);
+        data[6+0x1a]=0x80;
+        data[6+0x22]=data[6+0x25]=0x0a;
+        data[6+0x23]=data[6+0x26]=0;
+        data[6+0x27]=0xd8;
+        memcpy(other,data+6+0x14,sizeof(other));
+        other[6]=0; other[14]=other[17]=0x06;
+        tuning.present=hold ? ATARI8_RMT_HOLD_LINKED_VOICE : 0;
+        CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_player_set_tuning(&player,&tuning)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_instrument_playback(&player.song.info,0,&ins)==ATARI8_RMT_OK);
+        ins.data=other; ins.size=sizeof(other);
+        CHECK(atari8_rmt_voice_init_note(&player.voice[1],&ins,12)==ATARI8_RMT_OK);
+        player.voice[1].channel=1; player.voice[1].tuning=&tuning; player.active[1]=true;
+        player.track_volume[1]=15;
+        for (unsigned i=0;i<11000;++i) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+        CHECK((player.core.pokey[0].audctl&0x50u)==0x50u);
+        CHECK(hold ? player.track_volume[0]==15 : player.track_volume[0]<15);
+        CHECK(hold ? !player.voice[0].envelope.looped : player.voice[0].envelope.looped);
+        player.track_volume[1]=0;
+        for (unsigned i=0;i<4000;++i) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+        CHECK((player.core.pokey[0].audctl&0x50u)==0 && player.track_volume[0]<(hold ? 15 : 10) &&
+              player.voice[0].envelope.looped);
+    }
+}
+
+static void linked_filter_profile_test(void)
+{
+    uint8_t data[128],other[19];
+    Atari8RmtTuning tuning={0};
+    for (unsigned priority=0;priority<2;++priority) {
+        Atari8RmtPlayer player; Atari8RmtInstrument ins; int16_t frame[2];
+        size_t n=fixture(data,false);
+        data[6+0x22]=data[6+0x25]=0x8a;
+        data[6+0x23]=data[6+0x26]=0;
+        data[6+0x27]=0xd8;
+        memcpy(other,data+6+0x14,sizeof(other));
+        other[14]=other[17]=0x06;
+        tuning.present=priority ? ATARI8_RMT_LINKED_FILTER_PRIORITY : 0;
+        CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_player_set_tuning(&player,&tuning)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_instrument_playback(&player.song.info,0,&ins)==ATARI8_RMT_OK);
+        ins.data=other; ins.size=sizeof(other);
+        CHECK(atari8_rmt_voice_init_note(&player.voice[1],&ins,12)==ATARI8_RMT_OK);
+        player.voice[1].channel=1; player.voice[1].tuning=&tuning; player.active[1]=true;
+        player.track_volume[1]=15;
+        CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+        CHECK(player.core.pokey[0].audctl==(priority ? 0x50 : 0x04));
+        CHECK(priority ? player.core.pokey[0].audc[0]==0 : player.core.pokey[0].audc[0]==0xaf);
+    }
+}
+
 static void manual_filter_self_link_test(void)
 {
     static const uint8_t instrument[]={
@@ -754,6 +812,8 @@ int main(int argc, char **argv)
     command7_two_tone_test(false); command7_two_tone_test(true);
     command7_two_tone_priority_test();
     command7_two_tone_pcm_test();
+    linked_slide_profile_test();
+    linked_filter_profile_test();
     manual_filter_self_link_test();
     manual_filter_multivoice_test(0); manual_filter_multivoice_test(1);
     manual_filter_multivoice_test(2); manual_filter_multivoice_test(3); manual_filter_multivoice_test(4);

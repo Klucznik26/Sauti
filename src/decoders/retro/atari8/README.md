@@ -2604,6 +2604,34 @@ before this correction; three bytes still differ, so this is not full-song
 or PCM fidelity. All reference songs, players and measured tables remain
 external.
 
+Three independently selectable conventions cover additional patched-player
+behavior. `rmt.linked_voice=hold` suspends the instrument state and slide of
+a voice while a joined bass borrows its channel; `continue` is the classic
+default. `rmt.linked_dac=mute` mutes a borrowed volume-only channel, while
+the default `preserve` leaves it audible. Track events still apply, and a
+previously selected instrument AUDCTL is retained. The borrowed voice's
+two-tone commands do not execute while it is suspended. These options do not
+identify a player or derive its tuning from an RMT v1 module.
+`rmt.linked_filter=linked` gives a joined bass priority over an automatic
+filter in a conflict; the classic default `filter` gives the filter priority.
+
+Against a local modified 4x SAP player, generated 200-case stereo matrices
+matched 16,000 sampled channel-volume values per run at speeds 1x–4x,
+including both POKEY pairs, various slide rates, volumes and borrow lengths.
+Additional matrices covered delayed borrowing, retriggers, alternating
+envelope volume/frequency, AUDCTL and two-tone commands, and DAC muting.
+Filter/linked-bass conflicts were also checked on both POKEY pairs with the
+modified driver; this does not establish all multi-filter combinations.
+The classic profile was independently checked against a standard driver.
+For the local `Why Do You Dance With Me-132` pair, applying the hold mode
+along with behaviorally measured tuning improved sampled agreement from
+15/18 to 18/18 registers for all 5,800 video frames; 1,120 previous
+differences in the right low-frequency register and 720 combined volume
+differences disappeared. This is one local module and one sampled boundary
+per video frame, not PCM or general-driver equivalence. Generated reference
+fixtures and external players remain outside the repository. The optional
+`RMT_MODERN_REFERENCE_SAP` regression includes linked-voice matrices.
+
 For that modified driver, an independent generated probe also measured all
 256 track/envelope volume pairs on each of the eight channels, with the
 other stereo side set to zero. All 2,048 values matched rounded product/15.

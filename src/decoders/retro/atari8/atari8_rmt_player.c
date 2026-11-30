@@ -56,7 +56,17 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     bool self_filter_link[2]={false,false};
     uint8_t self_filter_base[2]={0,0};
     uint8_t manual_audctl[2]={0,0};
-    uint8_t two_tone_request[2]={0,0};
+    uint8_t two_tone_channel[8]={0};
+    bool held_voice[8]={false};
+    uint8_t prior_volume[8],prior_phase[8];
+    bool had_event[8]={false},had_note[8]={false};
+    Atari8RmtVoice before_voice[8];
+    bool hold_linked=next.tuning && (next.tuning->present&ATARI8_RMT_HOLD_LINKED_VOICE);
+    bool linked_priority=next.tuning && (next.tuning->present&ATARI8_RMT_LINKED_FILTER_PRIORITY);
+    if (hold_linked) {
+        memcpy(prior_volume,next.track_volume,sizeof(prior_volume));
+        memcpy(prior_phase,next.volume_phase,sizeof(prior_phase));
+    }
     for (unsigned ch=0;ch<next.song.info.channels;++ch) {
         unsigned minimum,slide,phase;
         if (!next.active[ch] || !next.voice[ch].envelope.looped) continue;
@@ -75,6 +85,8 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         for (unsigned ch=0;ch<row.channels;++ch) {
             const Atari8RmtRow *event=&row.channel[ch];
             if (!event->has_event) continue;
+            had_event[ch]=true;
+            had_note[ch]=event->event.type==ATARI8_RMT_NOTE;
             if (event->has_pending_note && next.active[ch]) {
                 next.voice[ch].note=event->pending_note;
                 next.voice[ch].track_note=event->pending_note;
@@ -111,6 +123,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         }
         next.remaining_ticks=(row.speed ? (unsigned)row.speed : 256u)*next.song.info.engine_speed;
     }
+    if (hold_linked) memcpy(before_voice,next.voice,sizeof(before_voice));
     for (unsigned ch=0;ch<next.song.info.channels;++ch) {
         if (!next.active[ch]) continue;
         if (next.tuning && (next.tuning->present&ATARI8_RMT_COMMAND7_AUDCTL)) {
@@ -120,9 +133,8 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
             if (r!=ATARI8_RMT_OK) return r;
             if (step.command==7u && step.parameter<0xfcu)
                 next.voice[ch].audctl=step.parameter;
-            else if (step.command==7u && (step.parameter==0xfdu || step.parameter==0xfeu) &&
-                     !two_tone_request[ch/4u])
-                two_tone_request[ch/4u]=step.parameter==0xfeu ? 0x8bu : 0x03u;
+            else if (step.command==7u && (step.parameter==0xfdu || step.parameter==0xfeu))
+                two_tone_channel[ch]=step.parameter==0xfeu ? 0x8bu : 0x03u;
         }
         manual_audctl[ch/4u]|=next.voice[ch].audctl;
     }
@@ -176,8 +188,9 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
          * provided the second voice does not itself enable filtering. */
         bool allow_last_join=ch%4u==3u && !second_filter[ch/4u] &&
             !inhibit_first_join[ch/4u];
-        next.voice[ch].inhibit_linked=ch%4u==1u ? inhibit_first_join[ch/4u] :
-            (filter_active[ch/4u] && !allow_last_join);
+        next.voice[ch].inhibit_linked=linked_priority ? false :
+            (ch%4u==1u ? inhibit_first_join[ch/4u] :
+             (filter_active[ch/4u] && !allow_last_join));
         r=atari8_rmt_voice_tick(&next.voice[ch],volume,&output[ch]);
         if (r!=ATARI8_RMT_OK) return r;
         produced[ch]=true;
@@ -185,9 +198,6 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     for (unsigned chip=0;chip<atari8_core_channels(&next.core);++chip) {
         uint8_t audf[4],audc[4],filter_source[4],audctl=0;
         uint16_t base=(uint16_t)(0xd200u+chip*16u);
-        if (two_tone_request[chip] &&
-            !atari8_core_write(&next.core,(uint16_t)(base+15u),two_tone_request[chip]))
-            return ATARI8_RMT_UNSUPPORTED;
         for (unsigned ch=0;ch<4;++ch) {
             unsigned index=chip*4u+ch;
             audf[ch]=produced[index] ? output[index].audf : next.core.pokey[chip].audf[ch];
@@ -197,14 +207,37 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         for (unsigned high=1;high<4;high+=2) {
             unsigned index=chip*4u+high;
             if (produced[index] && output[index].linked) {
+                if (hold_linked) {
+                    /* This player convention skips the borrowed voice's
+                     * instrument tick but keeps row events and the AUDCTL
+                     * selected before the joined pair takes precedence. */
+                    held_voice[index-1u]=true;
+                    uint8_t applied_audctl=next.voice[index-1u].audctl;
+                    next.voice[index-1u]=before_voice[index-1u];
+                    next.voice[index-1u].audctl=applied_audctl;
+                    if (!had_event[index-1u]) next.track_volume[index-1u]=prior_volume[index-1u];
+                    if (!had_note[index-1u]) next.volume_phase[index-1u]=prior_phase[index-1u];
+                }
                 audf[high-1u]=output[index].audf_low;
-                if (!(audc[high-1u]&0x10u)) audc[high-1u]=0;
+                if (!(audc[high-1u]&0x10u) ||
+                    (next.tuning && (next.tuning->present&ATARI8_RMT_MUTE_LINKED_DAC)))
+                    audc[high-1u]=0;
                 audctl|=(uint8_t)(high==1u ? 0x50u : 0x28u);
+            }
+        }
+        for (unsigned ch=0;ch<4;++ch) {
+            unsigned index=chip*4u+ch;
+            if (two_tone_channel[index] && !held_voice[index]) {
+                if (!atari8_core_write(&next.core,(uint16_t)(base+15u),two_tone_channel[index]))
+                    return ATARI8_RMT_UNSUPPORTED;
+                break;
             }
         }
         for (unsigned ch=0;ch<2;++ch) {
             unsigned index=chip*4u+ch;
             if (produced[index] && output[index].filter) {
+                if (linked_priority && produced[chip*4u+ch*2u+1u] &&
+                    output[chip*4u+ch*2u+1u].linked) continue;
                 if (ch==0u && produced[chip*4u+3u] && output[chip*4u+3u].linked &&
                     !second_filter[chip] &&
                     (manual_audctl[chip]&0x04u)) continue;

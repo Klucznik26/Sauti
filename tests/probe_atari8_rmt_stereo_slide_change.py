@@ -21,6 +21,26 @@ def make_module(left,right,new,slide,envelope):
     return bytes((255,255,0,0x40,0x3e,0x40))+m
 
 
+def configure_module(module, song_speed, minimum, retrigger, second_envelope,
+                     alternate_distortion, pause):
+    module=bytearray(module)
+    module[6+5]=song_speed
+    module[6+0x1d]=minimum<<4
+    if retrigger:
+        module[6+0x2b]=(module[6+0x2b]&0xc0)|30
+    if second_envelope is not None:
+        module[6+0x26]=second_envelope*17
+    if alternate_distortion:
+        module[6+0x24]=0x14
+    if pause is not None:
+        module[6+0x2b:6+0x2b]=bytes((0x3e,pause))
+        module[6+0x13]+=2
+        module[6+14]+=2
+        module[4]+=2
+        module[-2]+=2
+    return module
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("reference_sap",type=Path)
@@ -32,6 +52,9 @@ def main():
                         help="use a different volume for the second envelope step")
     parser.add_argument("--minimum",type=int,choices=range(16),default=0)
     parser.add_argument("--retrigger",action="store_true",help="use a note instead of a volume-only event")
+    parser.add_argument("--pause",type=int,choices=range(1,63),help="insert an extended pause before the volume change")
+    parser.add_argument("--alternate-distortion",action="store_true",help="alternate direct-frequency waveform distortions")
+    parser.add_argument("--song-speed",type=int,choices=range(1,256),default=4)
     args=parser.parse_args()
     if not 1<=args.frames<=1000:
         parser.error("frames must be 1..1000")
@@ -50,12 +73,9 @@ def main():
         for initial in (7,10,15):
             for new in (0,4,10,15):
                 for slide in (0x10,0x18,0x40,0x80):
-                    module=bytearray(make_module(initial,initial,new,slide,args.envelope))
-                    module[6+0x1d]=args.minimum<<4
-                    if args.retrigger:
-                        module[6+0x2b]=(module[6+0x2b]&0xc0)|30
-                    if args.second_envelope is not None:
-                        module[6+0x26]=args.second_envelope*17
+                    module=configure_module(make_module(initial,initial,new,slide,args.envelope),
+                                            args.song_speed,args.minimum,args.retrigger,
+                                            args.second_envelope,args.alternate_distortion,args.pause)
                     path.write_bytes(sap[:start]+module[2:]+sap[end:])
                     module_path.write_bytes(module)
                     reference=read_reference(args.asapscan.resolve(),path,args.frames)

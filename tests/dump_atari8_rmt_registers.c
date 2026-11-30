@@ -57,21 +57,26 @@ int main(int argc, char **argv)
     int16_t frame[2];
     Atari8RmtTuning tuning;
     Atari8RmtInfo info;
-    bool custom=(argc==5 || argc==6) && !strcmp(argv[3],"--tuning");
-    bool show_skctl=argc==5 && !strcmp(argv[3],"--command7-audctl") && !strcmp(argv[4],"--skctl");
-    bool command7=(argc==4 && !strcmp(argv[3],"--command7-audctl")) || show_skctl ||
-                  (custom && argc==6 && !strcmp(argv[5],"--command7-audctl"));
-    bool start_option=argc==5 && !strcmp(argv[3],"--start-line");
-    bool debug=(argc==4 && !strcmp(argv[3],"d")) ||
-               (custom && argc==6 && !strcmp(argv[5],"d"));
-    if (argc==6 && !debug && !command7) return 2;
-    if ((argc!=3 && !debug && !custom && !start_option && !command7) || !*argv[2] || *argv[2]=='-') return 2;
+    const char *tuning_path=NULL;
+    bool show_skctl=false,command7=false,hold_slide=false,mute_dac=false,linked_priority=false,debug=false,start_option=false;
+    if (argc<3 || !*argv[2] || *argv[2]=='-') return 2;
     errno=0; ticks=strtoul(argv[2],&end,10);
     if (errno || *end || !ticks || ticks>15000) return 2;
-    if (start_option) {
-        if (!*argv[4] || *argv[4]=='-') return 2;
-        errno=0; start_line=strtoul(argv[4],&end,10);
-        if (errno || *end || start_line>255u) return 2;
+    for (int i=3;i<argc;++i) {
+        if (!strcmp(argv[i],"--tuning") && !tuning_path && i+1<argc) tuning_path=argv[++i];
+        else if (!strcmp(argv[i],"--start-line") && !start_option && i+1<argc) {
+            const char *value=argv[++i];
+            if (!*value || *value=='-') return 2;
+            errno=0; start_line=strtoul(value,&end,10);
+            if (errno || *end || start_line>255u) return 2;
+            start_option=true;
+        } else if (!strcmp(argv[i],"--skctl") && !show_skctl) show_skctl=true;
+        else if (!strcmp(argv[i],"--command7-audctl") && !command7) command7=true;
+        else if (!strcmp(argv[i],"--hold-linked-voice") && !hold_slide) hold_slide=true;
+        else if (!strcmp(argv[i],"--mute-linked-dac") && !mute_dac) mute_dac=true;
+        else if (!strcmp(argv[i],"--linked-filter-priority") && !linked_priority) linked_priority=true;
+        else if (!strcmp(argv[i],"d") && !debug) debug=true;
+        else return 2;
     }
     file=fopen(argv[1],"rb");
     if (!file) return 2;
@@ -85,11 +90,14 @@ int main(int argc, char **argv)
         atari8_rmt_player_open(player,data,(size_t)size,start_line,48000,info.metadata_ntsc)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
     }
-    if (custom || command7) {
-        if (custom) {
-            if (!load_tuning(argv[4],&tuning)) { free(data); free(player); return 1; }
+    if (tuning_path || command7 || hold_slide || mute_dac || linked_priority) {
+        if (tuning_path) {
+            if (!load_tuning(tuning_path,&tuning)) { free(data); free(player); return 1; }
         } else memset(&tuning,0,sizeof(tuning));
         if (command7) tuning.present|=ATARI8_RMT_COMMAND7_AUDCTL;
+        if (hold_slide) tuning.present|=ATARI8_RMT_HOLD_LINKED_VOICE;
+        if (mute_dac) tuning.present|=ATARI8_RMT_MUTE_LINKED_DAC;
+        if (linked_priority) tuning.present|=ATARI8_RMT_LINKED_FILTER_PRIORITY;
         if (atari8_rmt_player_set_tuning(player,&tuning)!=ATARI8_RMT_OK) {
             free(data); free(player); return 1;
         }

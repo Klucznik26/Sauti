@@ -112,6 +112,15 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     s=host->option(host->user,"rmt.command7");
     if (s && !word_equal(s,"classic") && !word_equal(s,"audctl")) return false;
     if (s && word_equal(s,"audctl")) out->tuning.present|=ATARI8_RMT_COMMAND7_AUDCTL;
+    s=host->option(host->user,"rmt.linked_voice");
+    if (s && !word_equal(s,"continue") && !word_equal(s,"hold")) return false;
+    if (s && word_equal(s,"hold")) out->tuning.present|=ATARI8_RMT_HOLD_LINKED_VOICE;
+    s=host->option(host->user,"rmt.linked_dac");
+    if (s && !word_equal(s,"preserve") && !word_equal(s,"mute")) return false;
+    if (s && word_equal(s,"mute")) out->tuning.present|=ATARI8_RMT_MUTE_LINKED_DAC;
+    s=host->option(host->user,"rmt.linked_filter");
+    if (s && !word_equal(s,"filter") && !word_equal(s,"linked")) return false;
+    if (s && word_equal(s,"linked")) out->tuning.present|=ATARI8_RMT_LINKED_FILTER_PRIORITY;
     s=host->option(host->user,"rmt.start_line");
     if (s && !number(s,255,&out->start_line)) return false;
     out->explicit_start_line=s!=NULL;

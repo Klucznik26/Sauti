@@ -62,9 +62,10 @@ def main():
     parser.add_argument("--examples", type=int, default=0)
     parser.add_argument("--inspect", type=int, help="show Sauti voice state near a video frame")
     parser.add_argument("--command7-audctl",action="store_true",help="use the alternate command-7 interpretation")
+    parser.add_argument("--hold-linked-voice",action="store_true",help="hold the borrowed voice's instrument state")
+    parser.add_argument("--mute-linked-dac",action="store_true",help="mute a borrowed volume-only channel")
+    parser.add_argument("--linked-filter-priority",action="store_true",help="give joined bass priority over conflicting filters")
     args = parser.parse_args()
-    if args.command7_audctl and args.inspect is not None:
-        parser.error("--inspect cannot be combined with --command7-audctl")
     if not 1 <= args.frames <= 15000:
         parser.error("frames must be 1..15000")
     fixture = args.fixture.read_bytes()
@@ -144,6 +145,12 @@ def main():
         for label, extra in (("default",[]),("measured",["--tuning",str(tuning)])):
             if args.command7_audctl:
                 extra=extra+["--command7-audctl"]
+            if args.hold_linked_voice:
+                extra=extra+["--hold-linked-voice"]
+            if args.mute_linked_dac:
+                extra=extra+["--mute-linked-dac"]
+            if args.linked_filter_priority:
+                extra=extra+["--linked-filter-priority"]
             debug = ["d"] if label=="measured" and args.inspect is not None else []
             proc = subprocess.run([str(args.sauti_dump.resolve()),str(args.target_rmt),str(args.frames)]+extra+debug,
                                   capture_output=True,text=True)
