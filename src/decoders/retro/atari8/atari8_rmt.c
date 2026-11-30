@@ -36,10 +36,38 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
     const uint8_t *m = data + 6u;
     if (memcmp(m, "RMT4", 4u) && memcmp(m, "RMT8", 4u))
         return ATARI8_RMT_BAD_FORMAT;
-    /* The draft v2 definition explicitly makes the first segment
-     * equivalent to v1 when no additional segments are present. Extended
-     * v2 segments may select a different driver and remain unsupported. */
-    if (m[7] != 1u && !(m[7] == 2u && size == first_end))
+    if (m[7]==2u && size>first_end) {
+        Atari8RmtV2Inspection inspected;
+        Atari8RmtV2Field field;
+        Atari8RmtResult r=atari8_rmt_v2_inspect(data,size,&inspected);
+        size_t cursor=0;
+        unsigned seen=0;
+        if (r!=ATARI8_RMT_OK) return r;
+        /* Only unambiguously descriptive metadata is playable for now.
+         * Other tags or typed segments can change replay semantics. */
+        if (inspected.additional_segments) return ATARI8_RMT_UNSUPPORTED;
+        x=inspected.module;
+        while ((r=atari8_rmt_v2_metadata_next(&inspected,&cursor,&field))==ATARI8_RMT_OK) {
+            unsigned bit;
+            if (field.key_size==4u && !memcmp(field.key,"NAME",4u)) bit=1u;
+            else if (field.key_size==6u && !memcmp(field.key,"AUTHOR",6u)) bit=2u;
+            else if (field.key_size==4u && !memcmp(field.key,"DATE",4u)) bit=4u;
+            else return ATARI8_RMT_UNSUPPORTED;
+            if ((seen&bit) || field.value_size<2u || field.value[0]!='"' ||
+                field.value[field.value_size-1u]!='"') return ATARI8_RMT_BAD_FORMAT;
+            for (size_t i=1u;i+1u<field.value_size;++i)
+                if (field.value[i]<0x20u || field.value[i]>0x7eu || field.value[i]=='"')
+                    return ATARI8_RMT_UNSUPPORTED;
+            seen|=bit;
+            if (bit==1u) { x.name=field.value+1u; x.name_size=field.value_size-2u; }
+            else if (bit==2u) { x.author=field.value+1u; x.author_size=field.value_size-2u; }
+            else { x.date=field.value+1u; x.date_size=field.value_size-2u; }
+        }
+        if (r!=ATARI8_RMT_EOF) return r;
+        *info=x;
+        return ATARI8_RMT_OK;
+    }
+    if (m[7] != 1u && m[7] != 2u)
         return ATARI8_RMT_UNSUPPORTED;
     instruments = le16(m + 8u);
     tracks_lo = le16(m + 10u);
@@ -458,7 +486,7 @@ Atari8RmtResult atari8_rmt_instrument_name(const Atari8RmtInfo *info, size_t num
     Atari8RmtText text={0};
     size_t offset;
     if (!info || !name || number>=info->instrument_count) return ATARI8_RMT_BAD_FORMAT;
-    if (!info->name) { *name=text; return ATARI8_RMT_OK; }
+    if (!info->name || !info->names_size) { *name=text; return ATARI8_RMT_OK; }
     if (info->name_size>=info->names_size) return ATARI8_RMT_BAD_FORMAT;
     offset=info->name_size+1u;
     for (size_t i=0;i<=number;++i) {

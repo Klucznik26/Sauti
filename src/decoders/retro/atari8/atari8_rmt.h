@@ -27,13 +27,15 @@ typedef struct {
     unsigned track_length;        /* header zero denotes 256 */
     uint8_t song_speed, engine_speed, version;
     size_t instrument_count, track_count, sequence_size;
-    const uint8_t *name;          /* optional NUL-terminated song name */
-    size_t name_size;              /* excludes NUL */
+    const uint8_t *name;          /* optional borrowed song-name span */
+    size_t name_size;              /* length, not including any terminator */
     size_t names_size;             /* full optional names segment */
+    const uint8_t *author, *date; /* optional borrowed v2 ASCII spans */
+    size_t author_size, date_size;
 } Atari8RmtInfo;
 
-/* Reads v1 and single-segment draft v2. The input is borrowed. Extended
- * v2 and the legacy pre-release layout are not accepted for playback. */
+/* Reads v1, single-segment draft v2 and a v2 metadata-only subset. The
+ * input is borrowed. Unsupported replay-affecting fields are rejected. */
 Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
                                  Atari8RmtInfo *info);
 

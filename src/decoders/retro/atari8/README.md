@@ -1459,21 +1459,24 @@ format semantics, rather than copied from a GPL tracker/player.
 Format reference: RASTER Music Tracker, "RMT Module File Format", v1,
 https://github.com/peterdell/RASTER-Music-Tracker/blob/dev/doc/rmt_format.md
 
-Later update: the parser and player also accept the draft v2 case with
-only the first segment, which the draft specifies to replay as v1. Any v2
-file with additional segments remains explicitly unsupported: metadata,
-embedded players and tuning data must not be silently ignored. Version 0
-remains unsupported. This is limited draft compatibility, not full v2 support.
+Later update: the parser and player also accept draft v2 with only the
+first segment, which the draft specifies to replay as v1. They additionally
+accept RMX1 plus its required run-address segment when the metadata contains
+only unique ASCII quoted NAME, AUTHOR and DATE fields. These fields are
+exposed as title, artist/author and date tags; no embedded display code is
+executed. Other fields and any additional typed segments remain explicitly
+unsupported because they may affect replay. Version 0 remains unsupported.
+This is limited draft compatibility, not full v2 support.
 The internal `atari8_rmt_v2_inspect` also validates the draft RMX1 metadata
 segment, its required run-address segment and bounded typed extra segments;
 it reports whether PLR or TUN is present and exposes the metadata text as a
 borrowed ATASCII byte span. It neither executes display/player code nor
 interprets the proposed tuning data. This structural API is separate from
-playback, which continues to reject v2 files with additional segments.
+playback, which accepts only the metadata-only subset described above.
 `atari8_rmt_v2_metadata_next` iterates the raw RMX records in order,
 preserving repeated keys and the original ATASCII values and quotes. It
-does not yet interpret playback-affecting tags or expose them through the
-codec adapter; malformed or truncated records fail transactionally.
+does not yet interpret playback-affecting tags; malformed or truncated
+records fail transactionally.
 Synthetic tests and three local external RMT modules (one mono and two
 stereo) pass; external files remain outside the repository. This checks
 the header and table layout, not individual instrument or track events.
@@ -2527,7 +2530,7 @@ deallocation. This prepares it for the MaktabaSauti host allocator contract.
 
 An experimental native MaktabaSauti codec descriptor now wraps this stream,
 using the host allocator and propagating playback errors rather than turning
-them into EOF. It opens RMT4/RMT8 v1 and single-segment draft v2 at 48 kHz PAL by default, defaults to one detected
+them into EOF. It opens RMT4/RMT8 v1 and the documented draft v2 subset at 48 kHz PAL by default, defaults to one detected
 sequencer cycle, and leaves length unknown when the bounded analysis cannot
 establish a cycle. Standalone tests exercise mono/stereo, ownership, seek,
 EOF and a late unsupported instrument. A separate test now registers this

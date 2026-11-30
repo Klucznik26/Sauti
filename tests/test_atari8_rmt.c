@@ -136,6 +136,18 @@ static void test_v2_inspection(void)
     size_t run=pos;
     word(p+pos,0x02e0); word(p+pos+2,0x02e1); word(p+pos+4,0x2000+sizeof(metadata)-1u); pos+=6;
     size_t complete=pos;
+    CHECK(atari8_rmt_parse(p,complete,&playable)==ATARI8_RMT_OK &&
+          playable.name_size==1 && playable.name[0]=='X' && playable.names_size==0);
+    { Atari8RmtText name;
+      CHECK(atari8_rmt_instrument_name(&playable,0,&name)==ATARI8_RMT_OK && !name.data); }
+    memcpy(p+first+9,"TIME",4);
+    CHECK(atari8_rmt_parse(p,complete,&playable)==ATARI8_RMT_UNSUPPORTED);
+    memcpy(p+first+9,"NAME",4);
+    p[first+15]=0x80;
+    CHECK(atari8_rmt_parse(p,complete,&playable)==ATARI8_RMT_UNSUPPORTED);
+    p[first+15]='X'; p[first+14]='!';
+    CHECK(atari8_rmt_parse(p,complete,&playable)==ATARI8_RMT_BAD_FORMAT);
+    p[first+14]='"';
     word(p+pos,0xe000); word(p+pos+2,0xe000+sizeof(tuning)-1u); pos+=4;
     memcpy(p+pos,tuning,sizeof(tuning)); pos+=sizeof(tuning);
     CHECK(atari8_rmt_parse(p,pos,&playable)==ATARI8_RMT_UNSUPPORTED);
@@ -468,7 +480,7 @@ int main(int argc, char **argv)
     CHECK(atari8_rmt_parse(p,n,&i)==ATARI8_RMT_OK);
     CHECK(i.channels==8 && i.name_size==4 && !memcmp(i.name,"Song",4));
     p[13]=2;
-    CHECK(atari8_rmt_parse(p,n,&i)==ATARI8_RMT_UNSUPPORTED);
+    CHECK(atari8_rmt_parse(p,n,&i)==ATARI8_RMT_BAD_FORMAT);
     n=module(p,false,false); p[13]=2;
     CHECK(atari8_rmt_parse(p,n,&i)==ATARI8_RMT_OK && i.version==2 && i.channels==4);
     p[13]=0;

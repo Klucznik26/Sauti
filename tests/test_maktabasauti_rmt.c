@@ -62,6 +62,38 @@ static void exercise(bool stereo, unsigned version)
     CHECK(h.allocs==h.frees);
 }
 
+static void v2_metadata_only(bool stereo)
+{
+    static const uint8_t meta[]="RMX1\x9b" "NAME \"Song\"\x9b" "AUTHOR \"Artist\"\x9b"
+                                "DATE \"2026\"\x9b" "\0\x60";
+    uint8_t data[256];
+    size_t pos=fixture(data,stereo), len=sizeof(meta)-1u;
+    uint16_t end=(uint16_t)(0x2000u+len-1u);
+    Host h={0}; maktabasauti_host_t host={0}; maktabasauti_stream_info_t info;
+    void *state=NULL; char text[32]; size_t needed,got; uint64_t actual;
+    int16_t first[256],after[256];
+    data[13]=2;
+    data[pos]=0; data[pos+1]=0x20; data[pos+2]=(uint8_t)end; data[pos+3]=(uint8_t)(end>>8); pos+=4;
+    memcpy(data+pos,meta,len); pos+=len;
+    data[pos]=0xe0; data[pos+1]=0x02; data[pos+2]=0xe1; data[pos+3]=0x02;
+    data[pos+4]=(uint8_t)end; data[pos+5]=(uint8_t)(end>>8); pos+=6;
+    h.data=data; h.size=pos; host.struct_size=sizeof(host); host.user=&h;
+    host.alloc=alloc_host; host.free=free_host; host.map=map_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"Song"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"artist",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"Artist"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"date",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"2026"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"instrument.0",text,sizeof(text),&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
+    CHECK(maktabasauti_rmt_desc.read(state,first,128,&got)==MAKTABASAUTI_OK && got==128);
+    memset(data,0,pos);
+    CHECK(maktabasauti_rmt_desc.seek(state,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==0);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"Song"));
+    CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&
+          !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
+    maktabasauti_rmt_desc.close(state);
+    CHECK(h.allocs==h.frees);
+}
+
 static void late_error(void)
 {
     uint8_t original[128], data[128]={0}, *m=data+6;
@@ -315,6 +347,7 @@ static void dispatch_options_test(void)
 int main(void)
 {
     exercise(false,1); exercise(true,1); exercise(false,2); exercise(true,2);
+    v2_metadata_only(false); v2_metadata_only(true);
     late_error(); options_test(); tuning_options_test(); dispatch_options_test(); text_encoding_test();
     puts("PASS: experimental native MaktabaSauti RMT adapter");
     return 0;

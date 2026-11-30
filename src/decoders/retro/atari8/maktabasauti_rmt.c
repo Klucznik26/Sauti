@@ -338,6 +338,10 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
     info=atari8_rmt_stream_info(codec->stream);
     if (word_equal(key,"title")) {
         text.data=info->name; text.size=info->name_size;
+    } else if (word_equal(key,"artist") || word_equal(key,"author")) {
+        text.data=info->author; text.size=info->author_size;
+    } else if (word_equal(key,"date")) {
+        text.data=info->date; text.size=info->date_size;
     } else if (prefix_equal(key,"instrument.")) {
         uint32_t index;
         Atari8RmtResult r;
