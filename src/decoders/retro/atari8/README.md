@@ -2898,6 +2898,12 @@ the pending note also has to update the resolved-note state used by direct
 joined playback. After that correction, the isolated case matched all
 registers for 200 frames, including a 1x variant. The optional reference
 suite repeats the seed through that case.
+The generator also supports up to eight independent tracks. For four and
+eight tracks, 300 cases each matched 48,000 stereo register snapshots per
+configuration. A separate test checks generated addresses, track boundaries
+and sequence jumps; the optional reference suite repeats 100 cases per
+configuration. These snapshots do not establish sub-frame timing or PCM
+equivalence.
 The generator's `--tempo` mode adds simultaneous conflicting speed changes
 and track jumps on both tracks. In 300 stereo cases, 30,000 sampled rows
 matched ASAP; 100 cases were repeated under ASan/UBSan and added to the

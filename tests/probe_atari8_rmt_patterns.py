@@ -13,15 +13,24 @@ from probe_atari8_rmt_polyphonic_effects import make_case
 from probe_atari8_rmt_stereo_filters import fixture
 
 
-def generated(rng):
+def generated(rng, track_count=2):
     data=make_case(rng,wide=True)
     m=bytearray(data[6:])
     m[4]=rng.randint(3,16)
     m[5]=rng.randint(1,8)
-    track_start=m[0x14]+256*m[0x16]-0x4000
-    m=m[:track_start]
+    if track_count==2:
+        track_start=m[0x14]+256*m[0x16]-0x4000
+        m=m[:track_start]
+    else:
+        instruments=bytes(m[0x18:0x3e])
+        m=m[:16]
+        instrument_start=0x4014+2*track_count
+        m[8:16]=struct.pack('<HHHH',0x4010,0x4014,0x4014+track_count,0)
+        m.extend(struct.pack('<HH',instrument_start,instrument_start+19))
+        m.extend(bytes(2*track_count))
+        m.extend(instruments)
     tracks=[]
-    for instrument in range(2):
+    for instrument in range(track_count):
         track=bytearray()
         for _ in range(rng.randint(2,10)):
             if rng.randrange(5)==0:
@@ -29,7 +38,7 @@ def generated(rng):
             kind=rng.randrange(3)
             if kind==0:
                 track.extend(((rng.randrange(4)<<6)|rng.randrange(61),
-                              (instrument<<2)|rng.randrange(4)))
+                              ((instrument%2)<<2)|rng.randrange(4)))
             elif kind==1:
                 track.extend(((rng.randrange(4)<<6)|0x3d,rng.randrange(4)))
             else:
@@ -40,11 +49,12 @@ def generated(rng):
     for track in tracks:
         addresses.append(0x4000+len(m))
         m.extend(track)
-    m[0x14:0x18]=bytes((addresses[0]&255,addresses[1]&255,addresses[0]>>8,addresses[1]>>8))
+    m[0x14:0x14+2*track_count]=bytes([address&255 for address in addresses]+
+                                     [address>>8 for address in addresses])
     sequence=0x4000+len(m)
     m[14:16]=struct.pack('<H',sequence)
     for _ in range(3):
-        line=[rng.choice((0,1,255)) for _ in range(8)]
+        line=[rng.choice(tuple(range(track_count))+(255,)) for _ in range(8)]
         if all(v==255 for v in line):
             line[0]=0
         m.extend(line)
@@ -60,6 +70,7 @@ def main():
     p.add_argument('--cases',type=int,default=100)
     p.add_argument('--frames',type=int,default=150)
     p.add_argument('--seed',type=int,default=20261228)
+    p.add_argument('--tracks',type=int,default=2,choices=range(2,9),help='number of independently generated tracks')
     a=p.parse_args()
     if not 1<=a.cases<=10000 or not 1<=a.frames<=1000:
         p.error('invalid case or frame count')
@@ -74,7 +85,7 @@ def main():
             raise RuntimeError('reference SAP must contain one module segment')
         start,end=matches[0]
         for case in range(a.cases):
-            data=generated(rng)
+            data=generated(rng,a.tracks)
             rmt.write_bytes(data)
             header,n=re.subn(rb'(?m)^TIME [^\r\n]*',b'TIME 05:00',sap[:start])
             if n!=1 or header.count(b'TYPE B\r\n')!=1 or b'FASTPLAY ' in header:

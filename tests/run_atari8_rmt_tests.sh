@@ -43,6 +43,7 @@ done
 "$PYTHON" tests/test_atari8_rmt_tables.py "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_effect_matrix.py "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_early_end.py "$out/mono.rmt"
+"$PYTHON" tests/test_atari8_rmt_patterns.py
 "$PYTHON" tests/test_atari8_rmt_diagnostic_tuning.py "$out/stereo.rmt" "$out/registers"
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/render_atari8_rmt_pcm.c $common -o "$out/render"
 "$out/render" "$out/mono.rmt" "$out/mono.raw" 1
@@ -70,6 +71,9 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_early_end.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --stereo --active-note --replacement volume --frames 100
         "$PYTHON" tests/probe_atari8_rmt_patterns.py "$out/registers" "$RMT_ASAPSCAN" --cases 200 --frames 150 --seed 20261228
         "$PYTHON" tests/probe_atari8_rmt_patterns.py "$out/registers" "$RMT_ASAPSCAN" --cases 276 --frames 60 --seed 20261229
+        for tracks in 4 8; do
+            "$PYTHON" tests/probe_atari8_rmt_patterns.py "$out/registers" "$RMT_ASAPSCAN" --cases 100 --frames 160 --seed 20270103 --tracks "$tracks"
+        done
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 1000 --frames 6 --seed 42
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 500 --frames 6 --seed 1
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 500 --frames 6 --seed 999
