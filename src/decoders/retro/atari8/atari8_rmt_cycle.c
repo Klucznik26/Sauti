@@ -1,38 +1,19 @@
 #include "atari8_rmt_cycle.h"
 
-/* Resolve only sequence jumps; pattern contents are still interpreted by
- * the ordinary row scheduler. This canonicalizes the state before a jump. */
-static Atari8RmtResult canonical_line(const Atari8RmtSong *song, size_t *line)
-{
-    size_t current=song->sequence_line;
-    for (unsigned i=0;i<256u;++i) {
-        Atari8RmtSequenceLine entry;
-        Atari8RmtResult r=atari8_rmt_sequence_line(&song->info,current,&entry);
-        if (r!=ATARI8_RMT_OK) return r;
-        if (!entry.is_jump) { *line=current; return ATARI8_RMT_OK; }
-        current=entry.target_line;
-    }
-    return ATARI8_RMT_BAD_FORMAT;
-}
-
 static Atari8RmtResult same_state(const Atari8RmtSong *a, const Atari8RmtSong *b, bool *same)
 {
     *same=false;
     if (a->speed!=b->speed || a->need_pattern!=b->need_pattern) return ATARI8_RMT_OK;
     if (a->need_pattern) {
-        size_t left,right;
-        Atari8RmtResult r=canonical_line(a,&left);
+        Atari8RmtSong left=*a,right=*b;
+        Atari8RmtResult r=atari8_rmt_song_prepare(&left);
         if (r!=ATARI8_RMT_OK) return r;
-        r=canonical_line(b,&right);
+        r=atari8_rmt_song_prepare(&right);
         if (r!=ATARI8_RMT_OK) return r;
-        if (left!=right) return ATARI8_RMT_OK;
+        if (left.sequence_line!=right.sequence_line) return ATARI8_RMT_OK;
         if (a->info.track_length==256u) {
-            Atari8RmtSequenceLine line;
-            r=atari8_rmt_sequence_line(&a->info,left,&line);
-            if (r!=ATARI8_RMT_OK) return r;
             for (unsigned ch=0;ch<a->info.channels;++ch) {
-                const Atari8RmtTrackCursor *x=&a->channel[ch], *y=&b->channel[ch];
-                if (line.tracks[ch]!=0xffu) continue;
+                const Atari8RmtTrackCursor *x=&left.channel[ch], *y=&right.channel[ch];
                 if (x->track.data!=y->track.data ||
                     (x->track.data && x->offset!=y->offset))
                     return ATARI8_RMT_OK;

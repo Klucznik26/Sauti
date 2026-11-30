@@ -524,9 +524,20 @@ Atari8RmtResult atari8_rmt_sequence_line(const Atari8RmtInfo *info,
     p = sequence + offset;
     memset(&x, 0, sizeof(x));
     memset(x.tracks, 0xff, sizeof(x.tracks));
-    if (p[0] == 0xfeu) {
+    unsigned jump_channel=0;
+    if (p[0]!=0xfeu) {
+        if (info->sequence_size-offset<info->channels) return ATARI8_RMT_BAD_FORMAT;
+        while (jump_channel<info->channels && p[jump_channel]!=0xfeu) {
+            if (p[jump_channel]!=0xffu && p[jump_channel]>=info->track_count)
+                return ATARI8_RMT_BAD_FORMAT;
+            x.tracks[jump_channel]=p[jump_channel];
+            ++jump_channel;
+        }
+    }
+    if (jump_channel<info->channels) {
         size_t target;
         x.is_jump = true;
+        x.jump_channel=(uint8_t)jump_channel;
         x.declared_line = p[1];
         x.target_address = le16(p + 2u);
         if (x.target_address < info->sequence_address)
@@ -541,13 +552,7 @@ Atari8RmtResult atari8_rmt_sequence_line(const Atari8RmtInfo *info,
     } else {
         if (info->sequence_size - offset < info->channels)
             return ATARI8_RMT_BAD_FORMAT;
-        for (size_t i = 0; i < info->channels; ++i) {
-            /* $fe is reserved by the classic player even in channels
-             * other than the first; its replay is not a normal track. */
-            if (p[i] == 0xfeu || (p[i] != 0xffu && p[i] >= info->track_count))
-                return ATARI8_RMT_BAD_FORMAT;
-            x.tracks[i] = p[i];
-        }
+        /* Ordinary channel values were validated while searching for $fe. */
     }
     *result = x;
     return ATARI8_RMT_OK;
@@ -807,8 +812,9 @@ static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
     for (unsigned jumps=0;jumps<256u;++jumps) {
         Atari8RmtResult r=atari8_rmt_sequence_line(&song->info,song->sequence_line,&line);
         if (r!=ATARI8_RMT_OK) return r;
-        if (!line.is_jump) {
-            for (unsigned ch=0;ch<song->info.channels;++ch) {
+        {
+            unsigned channels=line.is_jump ? line.jump_channel : song->info.channels;
+            for (unsigned ch=0;ch<channels;++ch) {
                 Atari8RmtTrack track={0};
                 if (line.tracks[ch]==0xffu && song->channel[ch].track.data) {
                     /* The original driver's empty-channel countdown wraps
@@ -832,13 +838,25 @@ static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
                 }
                 atari8_rmt_track_cursor_init(&song->channel[ch],&track);
             }
-            song->pattern_row=0;
-            song->need_pattern=false;
-            return ATARI8_RMT_OK;
+            if (!line.is_jump) {
+                song->pattern_row=0;
+                song->need_pattern=false;
+                return ATARI8_RMT_OK;
+            }
         }
         song->sequence_line=line.target_line;
     }
     return ATARI8_RMT_BAD_FORMAT;
+}
+
+Atari8RmtResult atari8_rmt_song_prepare(Atari8RmtSong *song)
+{
+    if (!song) return ATARI8_RMT_BAD_FORMAT;
+    if (!song->need_pattern) return ATARI8_RMT_OK;
+    Atari8RmtSong next=*song;
+    Atari8RmtResult r=song_load_pattern(&next);
+    if (r==ATARI8_RMT_OK) *song=next;
+    return r;
 }
 
 Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,

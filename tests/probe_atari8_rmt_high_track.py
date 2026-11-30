@@ -33,7 +33,19 @@ def main():
         comparison = Path(__file__).with_name("compare_atari8_rmt_registers.py")
         subprocess.run(["python3", str(comparison), str(path), str(args.asapscan),
                         str(args.dump), "100", "--strict"], check=True)
+        # A $fe in channel 2 jumps using bytes 2 and 3 of the entire line.
+        # Populate the apparent track entries there for ASAP's file scanner.
+        for index in (0, 0x2f, 0x42, 0xfe):
+            module[0x12 + index] = 0x23
+            module[0x111 + index] = 0x42
+        module[0x227:0x22b] = bytes((0, 254, 0x2f, 0x42))
+        module[0x22b:0x22f] = bytes((0, 0, 0, 0))
+        module.extend(bytes((255, 0, 255, 255, 254, 0, 0x2f, 0x42)))
+        path.write_bytes(b"\xff\xff" + struct.pack("<HH", 0x4000, 0x4236) + module)
+        subprocess.run(["python3", str(comparison), str(path), str(args.asapscan),
+                        str(args.dump), "100", "--strict"], check=True)
     print("PASS: 255-entry RMT table with track 253")
+    print("PASS: $fe jump in the second sequence channel")
 
 
 if __name__ == "__main__":

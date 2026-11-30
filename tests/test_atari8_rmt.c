@@ -139,7 +139,7 @@ static void test_instrument_names(void)
 
 static void test_high_track_table(void)
 {
-    uint8_t p[6u+0x22fu]={0}, *m=p+6;
+    uint8_t p[6u+0x237u]={0}, *m=p+6;
     Atari8RmtInfo info; Atari8RmtTrack track; Atari8RmtSong song;
     Atari8RmtSongRow row; Atari8RmtSequenceLine line;
     word(p,0xffff); word(p+2,0x4000); word(p+4,0x422e);
@@ -151,7 +151,7 @@ static void test_high_track_table(void)
     m[0x223]=0xc0; m[0x224]=3; m[0x225]=0x3e; m[0x226]=63;
     m[0x227]=0xff; m[0x228]=253; m[0x229]=m[0x22a]=0xff;
     m[0x22b]=0xfe; word(m+0x22d,0x4227);
-    CHECK(atari8_rmt_parse(p,sizeof(p),&info)==ATARI8_RMT_OK && info.track_count==255);
+    CHECK(atari8_rmt_parse(p,6u+0x22fu,&info)==ATARI8_RMT_OK && info.track_count==255);
     CHECK(atari8_rmt_track(&info,253,&track)==ATARI8_RMT_OK && track.data==m+0x223);
     CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK &&
           atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
@@ -159,7 +159,19 @@ static void test_high_track_table(void)
     m[0x228]=0xfe; /* reserved sequence byte is not replayed as track 254 */
     CHECK(atari8_rmt_sequence_line(&info,0,&line)==ATARI8_RMT_BAD_FORMAT);
     word(m+12,0x4112); /* a 256-entry table is still invalid */
-    CHECK(atari8_rmt_parse(p,sizeof(p),&info)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_parse(p,6u+0x22fu,&info)==ATARI8_RMT_BAD_FORMAT);
+    /* A jump in channel 1 loads channel 0 before entering the destination.
+     * An empty destination retains that cursor and resumes it on row 255. */
+    word(m+12,0x4111); word(p+4,0x4236); m[4]=0;
+    m[0x227]=253; m[0x228]=0xfe; word(m+0x229,0x422f);
+    memset(m+0x22b,0xff,8); m[0x233]=0xfe; word(m+0x235,0x422f);
+    CHECK(atari8_rmt_parse(p,sizeof(p),&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK &&
+          atari8_rmt_song_prepare(&song)==ATARI8_RMT_OK &&
+          song.sequence_line==2 && song.channel[0].stale && song.channel[0].track.data==m+0x223);
+    for (unsigned i=0;i<256u;++i)
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+              (i!=255u || (row.channel[0].has_event && row.channel[0].stale_event)));
 }
 
 static void test_sequence_address_bounds(void)

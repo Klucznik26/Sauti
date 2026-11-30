@@ -138,13 +138,15 @@ Atari8RmtResult atari8_rmt_track_next_row(Atari8RmtTrackCursor *cursor,
 
 typedef struct {
     bool is_jump;
+    uint8_t jump_channel; /* channels before a jump are loaded first */
     uint8_t tracks[8]; /* 0xff denotes an empty track */
     uint8_t declared_line; /* tracker metadata; player uses target_address */
     uint16_t target_address;
     size_t target_line;
 } Atari8RmtSequenceLine;
 
-/* Read a zero-based sequence line. A jump line has a four-byte minimum,
+/* Read a zero-based sequence line. The classic player treats $fe in any
+ * channel as a jump after loading earlier channels. A jump line has a four-byte minimum,
  * including at the end of an RMT8 segment. The absolute jump address must
  * identify a complete line inside this sequence; it need not agree with
  * declared_line, which is ignored by the original replay convention. */
@@ -236,6 +238,8 @@ typedef struct {
 Atari8RmtResult atari8_rmt_song_init(Atari8RmtSong *song,
                                       const Atari8RmtInfo *info,
                                       size_t start_line);
+/* Resolve pending sequence jumps and load the next pattern transactionally. */
+Atari8RmtResult atari8_rmt_song_prepare(Atari8RmtSong *song);
 /* Errors are transactional: song and output remain unchanged. A bounded
  * transition budget detects jumps or empty patterns that cannot advance. */
 Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,

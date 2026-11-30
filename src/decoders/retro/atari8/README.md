@@ -1605,9 +1605,11 @@ the header and table layout, not individual instrument or track events.
 The v1 reader accepts up to 255 entries in the track-address tables,
 including an unused final slot. A generated module with 255 entries and
 track 253 in channel 2 matched ASAP in all nine sampled registers over
-100 frames. The `$fe` sequence byte outside the first channel remains
-rejected: the sampled classic driver did not interpret it as an ordinary
-track 254, and its control-flow behavior has not been fully characterized.
+100 frames. In the sampled classic driver, `$fe` in any sequence channel
+instead jumps to the address in bytes 2–3 of the line, after loading prior
+channels. This behavior is implemented, including their retained cursors;
+a generated second-channel jump matched ASAP for 100 register rows. This
+does not establish the behavior of every modified driver.
 
 The standalone reader also exposes bounded track slices and decodes note,
 volume, pause, speed, jump and end events. It does not execute jumps or
