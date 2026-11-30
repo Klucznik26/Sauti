@@ -2786,20 +2786,12 @@ by manual AUDCTL from newly selected filters when deciding whether the
 first joined pair is available. Filter frequencies are taken before joined
 channels overwrite their source dividers. The previously identified
 multichannel cases 12 and 41 now match the reference. An isolated
-first-voice filter combined with a joined 3/4 pair is also handled in
-selected cases with a sounding second voice when that voice adds no filter
-and the join was not already manually selected. The former cases 89, 196,
-264, 298 and 360, and 600 generated single-/dual-chip cases
-matched 60,000 sampled reference rows. A different unrestricted
-multichannel case still diverges:
-
-    python3 tests/probe_atari8_rmt_polyphonic_effects.py build/dump_atari8_rmt_registers \
-        /path/to/asapscan --wide --switch --cases 375 --start-case 374 --frames 10 --seed 20261214
-
-Manual AUDCTL/filter/linked-bass interaction is therefore only partially
-modeled. The optional reference suite covers clear-AUDCTL cases, an
-isolated filter/join configurations, and the first 374 wide multichannel
-cases, not arbitrary combinations.
+first-voice filter can coexist with a joined 3/4 pair when the second
+voice does not enable its own filter. The former cases 89, 196, 264, 298,
+360 and 374 now match, as do 1,000 wide multichannel cases over 100,000
+sampled reference rows across three seeds. The optional reference suite
+repeats 500 of these cases. These tests do not prove every manual
+AUDCTL/filter/linked-bass interaction or intermediate hardware timing.
 The same generator's `--switch` mode adds volume-only events followed by
 switches between the two instruments on both tracks. Three seeds covered
 1,300 stereo cases and 65,000 sampled register rows with exact ASAP

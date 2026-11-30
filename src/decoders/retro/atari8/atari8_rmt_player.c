@@ -145,17 +145,12 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         volume=ch<4u ? step.volume_left : step.volume_right;
         track_level=next.track_volume[ch];
         volume=(uint8_t)(((unsigned)volume*track_level+7u)/15u);
-        /* In observed manual-AUDCTL cases, a pre-enabled first filter can
-         * coexist with joined bass on channels 3/4. A sounding second voice
-         * also permits this when it adds neither its own filter nor an
-         * already enabled 3/4 join; other combinations remain conservative. */
-        bool quiet_middle=ch%4u==3u && (!next.active[ch-2u] ||
-            (produced[ch-2u] && !(output[ch-2u].audc&15u)));
-        bool isolated_last=ch%4u==3u && (quiet_middle ||
-            (!(manual_audctl[ch/4u]&0x20u) && !second_filter[ch/4u])) &&
+        /* A pre-enabled first filter can coexist with joined bass on 3/4
+         * provided the second voice does not itself enable filtering. */
+        bool allow_last_join=ch%4u==3u && !second_filter[ch/4u] &&
             !inhibit_first_join[ch/4u];
         next.voice[ch].inhibit_linked=ch%4u==1u ? inhibit_first_join[ch/4u] :
-            (filter_active[ch/4u] && !isolated_last);
+            (filter_active[ch/4u] && !allow_last_join);
         r=atari8_rmt_voice_tick(&next.voice[ch],volume,&output[ch]);
         if (r!=ATARI8_RMT_OK) return r;
         produced[ch]=true;
@@ -181,8 +176,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
             unsigned index=chip*4u+ch;
             if (produced[index] && output[index].filter) {
                 if (ch==0u && produced[chip*4u+3u] && output[chip*4u+3u].linked &&
-                    (!next.active[chip*4u+1u] || !(output[chip*4u+1u].audc&15u) ||
-                     (!(manual_audctl[chip]&0x20u) && !second_filter[chip])) &&
+                    !second_filter[chip] &&
                     (manual_audctl[chip]&0x04u)) continue;
                 uint8_t filter_frequency=ch==1u && self_filter_link[chip] ? self_filter_base[chip] : filter_source[ch];
                 audf[ch+2u]=(uint8_t)(filter_frequency+output[index].filter_offset);
