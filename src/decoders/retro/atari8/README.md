@@ -3109,6 +3109,12 @@ cover every generated table size, and the optional ASAP suite repeats a
 subset. These results do not prove all effect interactions or PCM fidelity.
 With extended pauses and pattern lengths through 256 rows, two further
 seeds matched 600 eight-track cases over 300,000 sampled rows. A separate
+combined run at 7a5bea6 used seed 20270101 with eight tracks, eight
+independent instruments, switches, backward track jumps, extended pauses
+and longer note tables together: all 200 cases matched 40,000 sampled
+stereo register rows against local ASAP. This does not establish PCM or
+modified-driver equivalence.
+The separate
 256-row fixture with a 255-row pause matched 1,100 frames when every channel
 used a track; the cycle analyzer also checks its full 256-row duration.
 In an otherwise identical fixture with empty channels, the local reference
