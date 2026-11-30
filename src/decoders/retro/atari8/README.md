@@ -2755,6 +2755,13 @@ switches between the two instruments on both tracks. Three seeds covered
 agreement; 100 cases also passed with ASan/UBSan and are in the optional
 reference suite. This exercises selected state transitions, not every
 possible instrument combination.
+`tests/probe_atari8_rmt_tables.py` separately generates two- to five-entry
+instrument tables with varied loop points, rates, note/frequency modes and
+mixed effects. Three local seeds covered 1,300 cases and 65,000 sampled
+register rows; 300 additional cases with a note retrigger covered 15,000
+rows. All matched ASAP. A 100-case retrigger subset also passed under
+ASan/UBSan and is part of the optional reference suite. These are mono
+synthetic tests, not proof of all table/instrument interactions.
 The generator's `--tempo` mode adds simultaneous conflicting speed changes
 and track jumps on both tracks. In 300 stereo cases, 30,000 sampled rows
 matched ASAP; 100 cases were repeated under ASan/UBSan and added to the

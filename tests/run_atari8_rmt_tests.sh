@@ -40,6 +40,7 @@ done
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/dump_atari8_rmt_registers.c $common -o "$out/registers"
 "$out/atari8_rmt_player" "$out/stereo.rmt" --stereo
 "$out/atari8_rmt_player" "$out/mono.rmt"
+"$PYTHON" tests/test_atari8_rmt_tables.py "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_diagnostic_tuning.py "$out/stereo.rmt" "$out/registers"
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/render_atari8_rmt_pcm.c $common -o "$out/render"
 "$out/render" "$out/mono.rmt" "$out/mono.raw" 1
@@ -66,6 +67,8 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --cases 100 --frames 50 --retrigger
         "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --cases 100 --frames 50 --switch
         "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --cases 100 --frames 100 --tempo
+        "$PYTHON" tests/probe_atari8_rmt_tables.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 100 --frames 50
+        "$PYTHON" tests/probe_atari8_rmt_tables.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 100 --frames 50 --retrigger
     fi
     if [ -n "${RMT_REFERENCE_SAP:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_stereo_filters.py "$out/registers" "$RMT_ASAPSCAN" --reference-sap "$RMT_REFERENCE_SAP"
