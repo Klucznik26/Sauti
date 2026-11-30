@@ -257,6 +257,27 @@ static void manual_audctl_test(bool stereo)
     CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK && player.core.pokey[0].audctl==0x81);
 }
 
+static void manual_filter_self_link_test(void)
+{
+    static const uint8_t instrument[]={
+        0x0c,0x0c,0x10,0x0d,0x36,0x02,0x0f,0x10,0x01,0x01,
+        0x66,0x00,0x38,0xa0,0xe7,0x6e,0x5f,0x96,0x1b
+    };
+    uint8_t data[128]; size_t n=fixture(data,true);
+    Atari8RmtPlayer player; int16_t frame[2];
+    memcpy(data+6+0x14,instrument,sizeof(instrument));
+    data[6+0x27]=0xd8;
+    data[6+0x2b]=data[6+0x2f]=0xff;
+    data[6+0x2c]=data[6+0x30]=0;
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    uint64_t target=(uint64_t)player.interval_cycles*48000u/player.pcm.clock_hz+1u;
+    while (player.frames<target) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    for (unsigned chip=0;chip<2;++chip) {
+        CHECK(player.core.pokey[chip].audctl==0x52);
+        CHECK(player.core.pokey[chip].audf[1]==0 && player.core.pokey[chip].audf[3]==138);
+    }
+}
+
 static void filter_linked_test(unsigned source, unsigned bass)
 {
     uint8_t original[128], data[128]={0}, *m=data+6;
@@ -520,6 +541,7 @@ int main(int argc, char **argv)
     filter_polyphonic_edges();
     portamento_retrigger_test();
     manual_audctl_test(false); manual_audctl_test(true);
+    manual_filter_self_link_test();
     filter_linked_test(0,1); filter_linked_test(0,3); filter_linked_test(1,3);
     filter_and_bass_same_voice_test();
     volume_test();

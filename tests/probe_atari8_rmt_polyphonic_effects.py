@@ -110,6 +110,7 @@ def main():
     p.add_argument("--cases",type=int,default=200)
     p.add_argument("--frames",type=int,default=16)
     p.add_argument("--seed",type=int,default=20261201)
+    p.add_argument("--start-case",type=int,default=0,help="skip earlier generated cases while preserving the random stream")
     modes=p.add_mutually_exclusive_group()
     modes.add_argument("--retrigger",action="store_true",help="add independent note retriggers on both tracks")
     modes.add_argument("--switch",action="store_true",help="change volume and switch instruments on both tracks")
@@ -119,11 +120,23 @@ def main():
     audctl=p.add_mutually_exclusive_group()
     audctl.add_argument("--clear-audctl",action="store_true",help="clear manual AUDCTL in generated instruments")
     audctl.add_argument("--force-audctl",type=lambda value:int(value,0),help="set both manual AUDCTL bytes")
+    p.add_argument("--audctl0",type=lambda value:int(value,0),help="override instrument 0 AUDCTL")
+    p.add_argument("--audctl1",type=lambda value:int(value,0),help="override instrument 1 AUDCTL")
+    p.add_argument("--channel-map",help="override the eight track numbers as 16 hexadecimal digits")
     a=p.parse_args()
-    if not 1<=a.cases<=10000 or not 1<=a.frames<=1000:
+    if not 1<=a.cases<=10000 or not 1<=a.frames<=1000 or not 0<=a.start_case<a.cases:
         p.error("invalid case or frame count")
-    if a.force_audctl is not None and not 0<=a.force_audctl<=255:
+    if any(value is not None and not 0<=value<=255 for value in (a.force_audctl,a.audctl0,a.audctl1)):
         p.error("invalid AUDCTL")
+    if (a.clear_audctl or a.force_audctl is not None) and (a.audctl0 is not None or a.audctl1 is not None):
+        p.error("independent and global AUDCTL overrides cannot be combined")
+    if a.channel_map:
+        try:
+            channel_map=bytes.fromhex(a.channel_map)
+        except ValueError:
+            p.error("invalid channel map")
+        if len(channel_map)!=8 or any(value not in (0,1,255) for value in channel_map):
+            p.error("channel map needs eight track bytes (00, 01 or ff)")
     rng=random.Random(a.seed)
     with tempfile.TemporaryDirectory(prefix="sauti-rmt-polyphonic-") as tmp:
         path=Path(tmp)/"fixture.rmt"
@@ -142,8 +155,17 @@ def main():
                 data[6+0x18+5]=data[6+0x2b+5]=0
             if a.force_audctl is not None:
                 data[6+0x18+5]=data[6+0x2b+5]=a.force_audctl
+            if a.audctl0 is not None:
+                data[6+0x18+5]=a.audctl0
+            if a.audctl1 is not None:
+                data[6+0x2b+5]=a.audctl1
+            if a.channel_map:
+                sequence=int.from_bytes(data[20:22],"little")-0x4000
+                data[6+sequence:6+sequence+8]=channel_map
             if a.tables:
                 data=expand_tables(data,rng)
+            if case<a.start_case:
+                continue
             path.write_bytes(data)
             header,time_count=re.subn(rb"(?m)^TIME [^\r\n]*",b"TIME 05:00",sap[:start])
             if time_count!=1 or header.count(b"TYPE B\r\n")!=1 or b"FASTPLAY " in header:
@@ -165,7 +187,8 @@ def main():
                                        f"instrument1={data[6+ins1:6+track0].hex()} "
                                        f"channels={data[6+int.from_bytes(data[20:22],'little')-0x4000:][:8].hex()} "
                                        f"Sauti={left} ASAP={right}")
-    print(f"PASS: {a.cases} polyphonic fixtures, {a.cases*a.frames} register rows (retrigger={a.retrigger}, switch={a.switch}, tempo={a.tempo}, tables={a.tables})")
+    count=a.cases-a.start_case
+    print(f"PASS: {count} polyphonic fixtures, {count*a.frames} register rows (retrigger={a.retrigger}, switch={a.switch}, tempo={a.tempo}, tables={a.tables})")
 
 
 if __name__=="__main__":
