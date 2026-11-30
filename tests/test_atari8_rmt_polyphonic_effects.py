@@ -7,6 +7,28 @@ from probe_atari8_rmt_polyphonic_effects import expand_tables, make_case, retrig
 
 
 class TestPolyphonicFixture(unittest.TestCase):
+    def test_wide_cases(self):
+        rng=random.Random(20261214)
+        audctl=set(); controls=set(); commands=set(); filters=set()
+        for _ in range(1000):
+            data=make_case(rng,switch=True,wide=True)
+            m=data[6:]
+            self.assertEqual(m[:4],b'RMT8')
+            self.assertEqual(m[0x14:0x18],bytes((0x3e,0x46,0x40,0x40)))
+            self.assertEqual(m[0x3e:0x4e],retrigger_fixture(m[6],True)[6+0x3e:6+0x4e])
+            sequence=int.from_bytes(m[14:16],'little')-0x4000
+            self.assertEqual(sequence,0x4e)
+            self.assertTrue(any(x!=255 for x in m[sequence:sequence+8]))
+            for base in (0x18,0x2b):
+                audctl.add(m[base+5]); controls.add(m[base+4]>>6)
+                for offset in (13,16):
+                    byte=m[base+offset+1]
+                    commands.add((byte>>4)&7); filters.add(bool(byte&0x80))
+        self.assertEqual(audctl,set(range(256)))
+        self.assertEqual(controls,set(range(4)))
+        self.assertEqual(commands,set(range(8)))
+        self.assertEqual(filters,{False,True})
+
     def test_retrigger_layout(self):
         data=retrigger_fixture(4)
         module=data[6:]

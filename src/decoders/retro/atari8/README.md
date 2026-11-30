@@ -2777,6 +2777,21 @@ voices. Three deterministic seeds covered 1,300 generated cases and
 cases were repeated with ASan/UBSan. The optional reference suite runs that
 100-case subset. This still does not verify every retrigger, sample phase,
 or hardware behavior.
+An unrestricted stereo effect generator now exercises arbitrary manual
+AUDCTL, filter flags, instrument switches and effect parameters. With
+manual AUDCTL cleared, 300 cases matched 30,000 sampled ASAP register rows.
+With arbitrary manual AUDCTL, however, the first case of seed 20261214
+diverges at frame 1: manual bit $02 combined with filter and linked bass
+changes the reference arbitration. Reproduce with:
+
+    python3 tests/probe_atari8_rmt_polyphonic_effects.py build/dump_atari8_rmt_registers \
+        /path/to/asapscan --wide --switch --cases 1 --frames 20 --seed 20261214
+
+Forcing AUDCTL to $02 preserves that divergence; clearing it removes it in
+the tested case. An initial attempted rule did not generalize to multiple
+simultaneous filters and was not adopted. Manual AUDCTL/filter/linked-bass
+interaction therefore remains an open compatibility issue, not a validated
+feature. The optional reference suite tests only the clear-AUDCTL subset.
 The same generator's `--switch` mode adds volume-only events followed by
 switches between the two instruments on both tracks. Three seeds covered
 1,300 stereo cases and 65,000 sampled register rows with exact ASAP

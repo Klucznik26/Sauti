@@ -31,7 +31,7 @@ def retrigger_fixture(speed, switch=False, tempo=False):
     return b"\xff\xff"+struct.pack("<HH",0x4000,0x4000+len(module)-1)+module
 
 
-def make_case(rng, retrigger=False, switch=False, tempo=False):
+def make_case(rng, retrigger=False, switch=False, tempo=False, wide=False):
     speed=rng.randrange(1,5)
     data=bytearray(retrigger_fixture(speed,switch,tempo) if retrigger or switch or tempo else fixture(speed,0,1,0,1,False))
     m=memoryview(data)[6:]
@@ -50,6 +50,18 @@ def make_case(rng, retrigger=False, switch=False, tempo=False):
                 control|=0x80
             m[base+step+1]=control
             m[base+step+2]=rng.choice((0,1,2,0x12,0x80,0xff))
+        if wide:
+            m[base+4]=rng.randrange(256)
+            m[base+5]=rng.randrange(256)
+            m[base+6]=rng.randrange(256)
+            m[base+7]=rng.randrange(16)<<4
+            m[base+8]=rng.choice((0,1,2,4,16,255))
+            m[base+10]=rng.randrange(256)
+            m[base+12]=rng.randrange(256)
+            for step in (13,16):
+                m[base+step]=rng.randrange(256)
+                m[base+step+1]=rng.randrange(256)
+                m[base+step+2]=rng.randrange(256)
     sequence=int.from_bytes(m[14:16],"little")-0x4000
     for ch in range(8):
         m[sequence+ch]=rng.choice((0,0,1,1,255))
@@ -103,9 +115,15 @@ def main():
     modes.add_argument("--switch",action="store_true",help="change volume and switch instruments on both tracks")
     modes.add_argument("--tempo",action="store_true",help="combine simultaneous speed commands and track jumps")
     p.add_argument("--tables",action="store_true",help="use two multi-entry instrument tables")
+    p.add_argument("--wide",action="store_true",help="use unrestricted effect and control bytes")
+    audctl=p.add_mutually_exclusive_group()
+    audctl.add_argument("--clear-audctl",action="store_true",help="clear manual AUDCTL in generated instruments")
+    audctl.add_argument("--force-audctl",type=lambda value:int(value,0),help="set both manual AUDCTL bytes")
     a=p.parse_args()
     if not 1<=a.cases<=10000 or not 1<=a.frames<=1000:
         p.error("invalid case or frame count")
+    if a.force_audctl is not None and not 0<=a.force_audctl<=255:
+        p.error("invalid AUDCTL")
     rng=random.Random(a.seed)
     with tempfile.TemporaryDirectory(prefix="sauti-rmt-polyphonic-") as tmp:
         path=Path(tmp)/"fixture.rmt"
@@ -119,7 +137,11 @@ def main():
             raise RuntimeError("reference SAP must contain one RMT segment at $4000")
         start,end=matches[0]
         for case in range(a.cases):
-            data=make_case(rng,a.retrigger,a.switch,a.tempo)
+            data=make_case(rng,a.retrigger,a.switch,a.tempo,a.wide)
+            if a.clear_audctl:
+                data[6+0x18+5]=data[6+0x2b+5]=0
+            if a.force_audctl is not None:
+                data[6+0x18+5]=data[6+0x2b+5]=a.force_audctl
             if a.tables:
                 data=expand_tables(data,rng)
             path.write_bytes(data)
