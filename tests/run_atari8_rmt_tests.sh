@@ -41,6 +41,7 @@ done
 "$out/atari8_rmt_player" "$out/stereo.rmt" --stereo
 "$out/atari8_rmt_player" "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_tables.py "$out/mono.rmt"
+"$PYTHON" tests/test_atari8_rmt_early_end.py "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_diagnostic_tuning.py "$out/stereo.rmt" "$out/registers"
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/render_atari8_rmt_pcm.c $common -o "$out/render"
 "$out/render" "$out/mono.rmt" "$out/mono.raw" 1
@@ -60,6 +61,7 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
     "$PYTHON" tests/probe_atari8_rmt_stereo_multispeed.py "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_stereo_multispeed.py "$out/registers" "$RMT_ASAPSCAN" --retrigger
     if [ "${RMT_ASAP_EFFECTS:-0}" = 1 ]; then
+        "$PYTHON" tests/probe_atari8_rmt_early_end.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN"
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 1000 --frames 6 --seed 42
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 500 --frames 6 --seed 1
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 500 --frames 6 --seed 999

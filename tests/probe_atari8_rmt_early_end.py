@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Compare tempo commands adjacent to early pattern ends with local ASAP."""
+import argparse
+import re
+import struct
+import subprocess
+import tempfile
+from pathlib import Path
+
+from probe_atari8_rmt_driver_tuning import read_reference, segments
+
+
+def fixture(original, engine_speed, first_channel, tempo, end_first=False):
+    module=bytearray(original[6:6+16])
+    module[4:7]=bytes((8,3,engine_speed))
+    instrument=bytes(original[6+0x14:6+0x27])
+    tracks=[bytes((0x3f,tempo,0xd8,3,0x3e,7)),bytes((0xff,)),
+            bytes((0xde,3,0x7e,0xd2,3,0x3e,5))]
+    inst_addr=0x4000+16+2+6
+    track_addr=inst_addr+len(instrument)
+    addresses=[]
+    for track in tracks:
+        addresses.append(track_addr)
+        track_addr+=len(track)
+    sequence=track_addr
+    module[8:16]=struct.pack('<HHHH',0x4010,0x4012,0x4015,sequence)
+    module+=struct.pack('<H',inst_addr)
+    module+=bytes(address&255 for address in addresses)
+    module+=bytes(address>>8 for address in addresses)
+    module+=instrument+b''.join(tracks)
+    first=[255]*4
+    first[first_channel]=1 if end_first else 0
+    first[first_channel+1]=0 if end_first else 1
+    second=[255]*4
+    second[0]=2
+    module+=bytes(first+second+[0xfe,1,sequence+4 & 255,(sequence+4)>>8])
+    return b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(module)-1)+module
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('fixture',type=Path)
+    p.add_argument('dump',type=Path)
+    p.add_argument('asapscan',type=Path)
+    p.add_argument('--frames',type=int,default=80)
+    args=p.parse_args()
+    original=args.fixture.read_bytes()
+    with tempfile.TemporaryDirectory(prefix='sauti-rmt-early-end-') as tmp:
+        rmt=Path(tmp)/'module.rmt'; sap_path=Path(tmp)/'module.sap'
+        rmt.write_bytes(original)
+        subprocess.run([str(args.asapscan.with_name('asapconv').resolve()),'-o',str(sap_path),str(rmt)],check=True,capture_output=True)
+        sap=sap_path.read_bytes()
+        matches=[(start,end) for address,start,end in segments(sap) if address==0x4000]
+        if len(matches)!=1:
+            raise RuntimeError('reference SAP must contain one RMT segment')
+        start,end=matches[0]
+        count=0
+        for engine in range(1,5):
+            for channel in range(3):
+                for tempo in (1,2,5,0):
+                  for end_first in (False,True):
+                    data=fixture(original,engine,channel,tempo,end_first)
+                    rmt.write_bytes(data)
+                    header,n=re.subn(rb'(?m)^TIME [^\r\n]*',b'TIME 05:00',sap[:start])
+                    if n!=1 or header.count(b'TYPE B\r\n')!=1 or b'FASTPLAY ' in header:
+                        raise RuntimeError('unexpected SAP header')
+                    header=header.replace(b'TYPE B\r\n',b'TYPE B\r\nFASTPLAY '+str(312//engine).encode()+b'\r\n',1)
+                    sap_path.write_bytes(header+data[2:]+sap[end:])
+                    ref=read_reference(args.asapscan.resolve(),sap_path,args.frames)
+                    run=subprocess.run([str(args.dump.resolve()),str(rmt),str(args.frames)],check=True,capture_output=True,text=True)
+                    got=[[int(x,16) for x in line.split()[1:]] for line in run.stdout.splitlines()]
+                    if len(got)!=args.frames:
+                        raise RuntimeError('incorrect trace length')
+                    for frame,(a,b) in enumerate(zip(got,ref)):
+                        if a!=b:
+                            raise RuntimeError(f'engine={engine} channel={channel} tempo={tempo} end_first={end_first} frame={frame} Sauti={a} ASAP={b}')
+                    count+=1
+    print(f'PASS: {count} early-end cases, {count*args.frames} register rows')
+
+
+if __name__=='__main__':
+    main()

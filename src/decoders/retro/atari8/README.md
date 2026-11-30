@@ -2798,6 +2798,13 @@ same interpretation. Although the v1 specification defines speed-change
 command values as 1–255, the reference driver also interprets zero as 256;
 20 generated retrigger cases matched 20,000 sampled rows, and the scheduler
 and duration analysis preserve that behavior.
+An additional early-pattern-end probe checks tempo commands on either side
+of a channel ending the pattern, followed by an independent next pattern.
+Across four engine speeds, three adjacent channel placements, four tempo
+values and both channel orderings, all 7,680 sampled register rows matched
+local ASAP. The fixture layout has a separate validation test. This narrows
+the historical early-end ordering uncertainty; it does not cover every
+possible combination of commands and pattern transitions.
 The generator's `--tempo` mode adds simultaneous conflicting speed changes
 and track jumps on both tracks. In 300 stereo cases, 30,000 sampled rows
 matched ASAP; 100 cases were repeated under ASan/UBSan and added to the
