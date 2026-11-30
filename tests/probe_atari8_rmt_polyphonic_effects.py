@@ -61,6 +61,35 @@ def make_case(rng, retrigger=False, switch=False, tempo=False):
     return data
 
 
+def expand_tables(data, rng):
+    """Relocate both instruments and tracks while extending their tables."""
+    data=bytearray(data)
+    lengths=[rng.randint(2,5),rng.randint(2,5)]
+    loops=[rng.randrange(length) for length in lengths]
+    values=[[rng.choice((0,1,2,254,255)) for _ in range(length)] for length in lengths]
+    extras=[length-1 for length in lengths]
+    data[6+0x2b+13:6+0x2b+13]=bytes(values[1][1:])
+    data[6+0x18+13:6+0x18+13]=bytes(values[0][1:])
+    m=memoryview(data)[6:]
+    for index,base in enumerate((0x18,0x2b+extras[0])):
+        m[base]=12+extras[index]
+        m[base+1]=12+loops[index]
+        m[base+2]=16+extras[index]
+        m[base+3]=13+extras[index]
+        m[base+4]=(m[base+4]&0xc0)|rng.choice((0,1,2,4))
+        m[base+12]=values[index][0]
+    m[0x12:0x14]=struct.pack("<H",0x402b+extras[0])
+    m[0x14]=(m[0x14]+sum(extras))&255
+    m[0x15]=(m[0x15]+sum(extras))&255
+    old_sequence=int.from_bytes(m[14:16],"little")
+    sequence=old_sequence+sum(extras)
+    m[14:16]=struct.pack("<H",sequence)
+    offset=sequence-0x4000
+    m[offset+10:offset+12]=struct.pack("<H",sequence)
+    data[4:6]=struct.pack("<H",0x4000+len(m)-1)
+    return data
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("dump",type=Path)
@@ -73,6 +102,7 @@ def main():
     modes.add_argument("--retrigger",action="store_true",help="add independent note retriggers on both tracks")
     modes.add_argument("--switch",action="store_true",help="change volume and switch instruments on both tracks")
     modes.add_argument("--tempo",action="store_true",help="combine simultaneous speed commands and track jumps")
+    p.add_argument("--tables",action="store_true",help="use two multi-entry instrument tables")
     a=p.parse_args()
     if not 1<=a.cases<=10000 or not 1<=a.frames<=1000:
         p.error("invalid case or frame count")
@@ -90,6 +120,8 @@ def main():
         start,end=matches[0]
         for case in range(a.cases):
             data=make_case(rng,a.retrigger,a.switch,a.tempo)
+            if a.tables:
+                data=expand_tables(data,rng)
             path.write_bytes(data)
             header,time_count=re.subn(rb"(?m)^TIME [^\r\n]*",b"TIME 05:00",sap[:start])
             if time_count!=1 or header.count(b"TYPE B\r\n")!=1 or b"FASTPLAY " in header:
@@ -103,12 +135,15 @@ def main():
                 raise RuntimeError("incorrect trace length")
             for frame,(left,right) in enumerate(zip(actual,ref)):
                 if len(left)!=18 or left!=right:
+                    ins0=int.from_bytes(data[6+0x10:6+0x12],"little")-0x4000
+                    ins1=int.from_bytes(data[6+0x12:6+0x14],"little")-0x4000
+                    track0=data[6+0x14]+256*data[6+0x16]-0x4000
                     raise RuntimeError(f"seed={a.seed} case={case} frame={frame} speed={data[12]} "
-                                       f"instrument0={data[6+0x18:6+0x2b].hex()} "
-                                       f"instrument1={data[6+0x2b:6+0x3e].hex()} "
+                                       f"instrument0={data[6+ins0:6+ins1].hex()} "
+                                       f"instrument1={data[6+ins1:6+track0].hex()} "
                                        f"channels={data[6+int.from_bytes(data[20:22],'little')-0x4000:][:8].hex()} "
                                        f"Sauti={left} ASAP={right}")
-    print(f"PASS: {a.cases} polyphonic fixtures, {a.cases*a.frames} register rows (retrigger={a.retrigger}, switch={a.switch}, tempo={a.tempo})")
+    print(f"PASS: {a.cases} polyphonic fixtures, {a.cases*a.frames} register rows (retrigger={a.retrigger}, switch={a.switch}, tempo={a.tempo}, tables={a.tables})")
 
 
 if __name__=="__main__":

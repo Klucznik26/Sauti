@@ -2755,6 +2755,12 @@ switches between the two instruments on both tracks. Three seeds covered
 agreement; 100 cases also passed with ASan/UBSan and are in the optional
 reference suite. This exercises selected state transitions, not every
 possible instrument combination.
+Combining `--switch --tables` extends both randomized stereo instruments
+to independent two- to five-entry tables, with relocated tracks and song
+sequence. Three seeds covered 1,300 cases and 65,000 frame-boundary rows
+with exact local ASAP agreement; 100 cases also passed with ASan/UBSan and
+are in the optional reference suite. Generator tests independently check
+table bounds, loop pointers, envelope placement and relocated addresses.
 `tests/probe_atari8_rmt_tables.py` separately generates two- to five-entry
 instrument tables with varied loop points, rates, note/frequency modes and
 mixed effects. Three local seeds covered 1,300 cases and 65,000 sampled

@@ -3,7 +3,7 @@
 import random
 import unittest
 
-from probe_atari8_rmt_polyphonic_effects import make_case, retrigger_fixture
+from probe_atari8_rmt_polyphonic_effects import expand_tables, make_case, retrigger_fixture
 
 
 class TestPolyphonicFixture(unittest.TestCase):
@@ -50,6 +50,31 @@ class TestPolyphonicFixture(unittest.TestCase):
         self.assertEqual(module[sequence+8:],bytes((0xfe,0,sequence,0x40)))
         case=make_case(random.Random(42),tempo=True)
         self.assertEqual(case[6+sequence:6+sequence+2],bytes((0,1)))
+
+    def test_two_expanded_instruments(self):
+        for seed in range(100):
+            original=make_case(random.Random(seed),switch=True)
+            data=expand_tables(original,random.Random(seed+1000))
+            old=original[6:]; module=data[6:]
+            ins0=0x18; extra0=module[ins0]-12
+            ins1=int.from_bytes(module[0x12:0x14],"little")-0x4000
+            self.assertEqual(ins1,0x2b+extra0)
+            extra1=module[ins1]-12
+            self.assertTrue(1<=extra0<=4 and 1<=extra1<=4)
+            for base,extra,oldbase in ((ins0,extra0,0x18),(ins1,extra1,0x2b)):
+                self.assertTrue(12<=module[base+1]<=module[base])
+                self.assertEqual(module[base+2],16+extra)
+                self.assertEqual(module[base+3],13+extra)
+                self.assertEqual(module[base+13+extra:base+19+extra],old[oldbase+13:oldbase+19])
+            track0=module[0x14]+256*module[0x16]-0x4000
+            track1=module[0x15]+256*module[0x17]-0x4000
+            sequence=int.from_bytes(module[14:16],"little")-0x4000
+            self.assertEqual(track0,0x3e+extra0+extra1)
+            self.assertEqual(track1,0x46+extra0+extra1)
+            self.assertEqual(module[track0:sequence],old[0x3e:0x4e])
+            self.assertEqual(module[sequence:sequence+8],old[0x4e:0x56])
+            self.assertEqual(module[sequence+8:],bytes((0xfe,0,sequence,0x40)))
+            self.assertEqual(int.from_bytes(data[4:6],"little"),0x4000+len(module)-1)
 
 
 if __name__=="__main__":
