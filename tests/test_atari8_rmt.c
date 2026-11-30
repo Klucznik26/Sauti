@@ -119,6 +119,22 @@ static void test_instrument_names(void)
     CHECK(atari8_rmt_instrument_name(&info,1,&text)==ATARI8_RMT_OK && !text.data);
 }
 
+static void test_sequence_address_bounds(void)
+{
+    uint8_t p[128];
+    Atari8RmtInfo info, before;
+    size_t n=module(p,false,false);
+    for (unsigned version=1;version<=2;++version) {
+        p[13]=(uint8_t)version;
+        word(p+20,0x4027); /* Last byte remains inside the segment. */
+        CHECK(atari8_rmt_parse(p,n,&info)==ATARI8_RMT_OK && info.sequence_size==1);
+        word(p+20,0x4028); /* One past the final loaded byte. */
+        memset(&before,0x5a,sizeof(before)); info=before;
+        CHECK(atari8_rmt_parse(p,n,&info)==ATARI8_RMT_BAD_FORMAT &&
+              !memcmp(&info,&before,sizeof(info)));
+    }
+}
+
 static void test_v2_inspection(void)
 {
     uint8_t p[256];
@@ -640,6 +656,7 @@ int main(int argc, char **argv)
     test_track_cursor();
     test_tracks();
     test_sequence();
+    test_sequence_address_bounds();
     test_instruments();
     test_instrument_names();
     test_v2_inspection();

@@ -129,7 +129,7 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
     if (!in_segment(start, first_size, instruments, 0u) ||
         !in_segment(start, first_size, tracks_lo, 0u) ||
         !in_segment(start, first_size, tracks_hi, 0u) ||
-        !in_segment(start, first_size, sequence, 0u) ||
+        !in_segment(start, first_size, sequence, 1u) ||
         (size_t)(instruments - start) < 16u ||
         tracks_lo < instruments || tracks_hi < tracks_lo || sequence < tracks_hi)
         return ATARI8_RMT_BAD_FORMAT;
