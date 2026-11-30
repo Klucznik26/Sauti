@@ -156,6 +156,7 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_linked_slide.py "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP" --profile hold --speed 4 --start-delay 4 --alternating-two-tone
         "$PYTHON" tests/probe_atari8_rmt_linked_slide.py "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP" --profile hold --speed 4 --start-delay 4 --alternating-audctl
         "$PYTHON" tests/probe_atari8_rmt_linked_slide.py "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP" --profile hold --speed 4 --start-delay 4 --low-filter --high-filter
+        "$PYTHON" tests/probe_atari8_rmt_linked_slide.py "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP" --profile hold --speed 4 --start-delay 4 --low-retrigger --alternating-envelope
         if [ "${RMT_REFERENCE_PCM:-0}" = 1 ]; then
             "$PYTHON" tests/probe_atari8_rmt_two_tone_pcm.py "$out/render" "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP" --seconds 2
         fi

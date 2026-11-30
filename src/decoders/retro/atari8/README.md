@@ -2623,6 +2623,11 @@ envelope volume/frequency, AUDCTL and two-tone commands, and DAC muting.
 Filter/linked-bass conflicts were also checked on both POKEY pairs with the
 modified driver; this does not establish all multi-filter combinations.
 The classic profile was independently checked against a standard driver.
+At 43b7cb7, the delayed-borrow matrix was repeated with ASan/UBSan for
+retriggered lower voices with alternating envelopes, simultaneous filters,
+volume-only output, and two-tone commands. Each of the four matrices
+matched 16,000 sampled volume values; the two-tone matrix also checked
+SKCTL. The retrigger case is included in the optional reference regression.
 For the local `Why Do You Dance With Me-132` pair, applying the hold mode
 along with behaviorally measured tuning improved sampled agreement from
 15/18 to 18/18 registers for all 5,800 video frames; 1,120 previous
