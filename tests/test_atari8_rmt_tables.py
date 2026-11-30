@@ -11,6 +11,24 @@ FIXTURE=None
 
 
 class TestTableFixture(unittest.TestCase):
+    def test_crossing_layout(self):
+        if FIXTURE is None:
+            self.skipTest("generated mono fixture not supplied")
+        original=FIXTURE.read_bytes()
+        endings=set()
+        for seed in range(100):
+            data=long_table_case(original,random.Random(seed),True)
+            module=data[6:]
+            end=module[0x16]
+            endings.add(end)
+            track=module[0x12]+256*module[0x13]-0x4000
+            sequence=int.from_bytes(module[14:16],"little")-0x4000
+            self.assertEqual(track,0x14+end+3)
+            self.assertEqual(sequence,track+4)
+            self.assertEqual(module[sequence+4:sequence+8],bytes((0xfe,0,(0x4000+sequence)&255,(0x4000+sequence)>>8)))
+            self.assertEqual(int.from_bytes(data[4:6],"little"),0x4000+len(module)-1)
+        self.assertEqual(endings,{254,255})
+
     def test_long_layout(self):
         if FIXTURE is None:
             self.skipTest("generated mono fixture not supplied")

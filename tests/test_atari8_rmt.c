@@ -444,6 +444,22 @@ static void test_envelope(void)
         for (unsigned offset=3;offset<=252;offset+=3)
             CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK);
         CHECK(cursor.offset==253 && cursor.looped);
+        long_ins.table_end=253; long_ins.envelope_end=254; long_ins.envelope_loop=254;
+        full[254]=0x21; full[255]=0x32; full[0]=0x76;
+        CHECK(atari8_rmt_envelope_init(&cursor,&long_ins)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK &&
+              step.volume_left==1 && step.command==3 && step.parameter==0x76 && cursor.offset==1);
+        for (unsigned i=0;i<170;++i)
+            CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK);
+        CHECK(cursor.offset==254 && cursor.looped);
+        long_ins.table_end=254; long_ins.envelope_end=255; long_ins.envelope_loop=255;
+        full[255]=0x43; full[0]=0x54; full[1]=0x87;
+        CHECK(atari8_rmt_envelope_init(&cursor,&long_ins)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK &&
+              step.volume_left==3 && step.command==5 && step.parameter==0x87 && cursor.offset==2);
+        for (unsigned i=0;i<512;++i)
+            CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK);
+        CHECK(cursor.offset==2 && !cursor.looped);
     }
 }
 

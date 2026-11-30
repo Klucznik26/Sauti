@@ -566,7 +566,7 @@ Atari8RmtResult atari8_rmt_envelope_init(Atari8RmtEnvelopeCursor *cursor,
     loop=instrument->envelope_loop;
     if (start<12u || end<start || loop<start || loop>end ||
         (end-start)%3u || (loop-start)%3u || end>instrument->size ||
-        instrument->size-end<3u)
+        (end>=254u ? instrument->size<256u : instrument->size-end<3u))
         return ATARI8_RMT_BAD_FORMAT;
     memset(&next,0,sizeof(next));
     next.instrument=*instrument;
@@ -585,30 +585,30 @@ Atari8RmtResult atari8_rmt_envelope_next(Atari8RmtEnvelopeCursor *cursor,
     if (!cursor || !step || !cursor->instrument.data)
         return ATARI8_RMT_BAD_FORMAT;
     start=(size_t)cursor->instrument.table_end+1u;
-    bool wrapped=cursor->instrument.envelope_end==253u && cursor->offset%3u==0u;
+    bool wrapped=cursor->instrument.envelope_end>=253u;
     if (start<12u || (!wrapped && cursor->offset<start) ||
         cursor->offset>cursor->instrument.envelope_end ||
         (!wrapped && (cursor->offset-start)%3u) || cursor->offset>cursor->instrument.size ||
-        cursor->instrument.size-cursor->offset<3u ||
+        (wrapped ? cursor->instrument.size<256u : cursor->instrument.size-cursor->offset<3u) ||
         cursor->instrument.envelope_loop<start ||
         cursor->instrument.envelope_loop>cursor->instrument.envelope_end ||
         (cursor->instrument.envelope_loop-start)%3u)
         return ATARI8_RMT_BAD_FORMAT;
     next=*cursor;
     volume=next.instrument.data[next.offset];
-    control=next.instrument.data[next.offset+1u];
+    control=next.instrument.data[(uint8_t)(next.offset+1u)];
     out.volume_left=volume&15u;
     out.volume_right=volume>>4;
     out.portamento=(control&1u)!=0;
     out.distortion=control&14u;
     out.command=(control>>4)&7u;
     out.filter=(control&0x80u)!=0;
-    out.parameter=next.instrument.data[next.offset+2u];
-    /* The original player advances its envelope offset in one byte before
-     * comparing it to the end. At $fd, adding three wraps to zero instead
-     * of reaching the loop point, and traverses the instrument header. */
+    out.parameter=next.instrument.data[(uint8_t)(next.offset+2u)];
+    /* The original player advances and indexes the envelope in one byte.
+     * At $fd..$ff, advancing wraps and traverses the instrument header;
+     * at $fe or $ff the three-byte step itself also crosses the boundary. */
     size_t following=next.offset+3u;
-    if (next.instrument.envelope_end==253u) following=(uint8_t)following;
+    if (wrapped) following=(uint8_t)following;
     if (following>next.instrument.envelope_end) {
         next.offset=next.instrument.envelope_loop;
         next.looped=true;

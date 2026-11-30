@@ -2778,7 +2778,10 @@ layout tests check the pointer and loop arithmetic independently. When
 the last envelope step starts at offset $fd, advancing by three wraps the
 standard driver's 8-bit cursor to zero before the end comparison; Sauti
 models that wrap, including its traversal of the instrument header, rather
-than prematurely looping the envelope. This is a reference-player behavior,
+than prematurely looping the envelope. Steps starting at $fe and $ff also
+read subsequent bytes through the wrapped 8-bit index; these cases are
+covered separately by the optional `--crossing` reference probe.
+This is a reference-player behavior,
 not evidence that tracker-produced instruments normally reach this limit.
 The generator's `--tempo` mode adds simultaneous conflicting speed changes
 and track jumps on both tracks. In 300 stereo cases, 30,000 sampled rows
