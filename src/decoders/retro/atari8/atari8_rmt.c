@@ -36,9 +36,10 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
     const uint8_t *m = data + 6u;
     if (memcmp(m, "RMT4", 4u) && memcmp(m, "RMT8", 4u))
         return ATARI8_RMT_BAD_FORMAT;
-    if (m[7] == 0u || m[7] == 2u)
-        return ATARI8_RMT_UNSUPPORTED;
-    if (m[7] != 1u)
+    /* The draft v2 definition explicitly makes the first segment
+     * equivalent to v1 when no additional segments are present. Extended
+     * v2 segments may select a different driver and remain unsupported. */
+    if (m[7] != 1u && !(m[7] == 2u && size == first_end))
         return ATARI8_RMT_UNSUPPORTED;
     instruments = le16(m + 8u);
     tracks_lo = le16(m + 10u);

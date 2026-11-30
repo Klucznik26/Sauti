@@ -396,6 +396,10 @@ int main(int argc, char **argv)
     CHECK(i.channels==8 && i.name_size==4 && !memcmp(i.name,"Song",4));
     p[13]=2;
     CHECK(atari8_rmt_parse(p,n,&i)==ATARI8_RMT_UNSUPPORTED);
+    n=module(p,false,false); p[13]=2;
+    CHECK(atari8_rmt_parse(p,n,&i)==ATARI8_RMT_OK && i.version==2 && i.channels==4);
+    p[13]=0;
+    CHECK(atari8_rmt_parse(p,n,&i)==ATARI8_RMT_UNSUPPORTED);
     p[13]=1; p[6]='X';
     CHECK(atari8_rmt_parse(p,n,&i)==ATARI8_RMT_BAD_FORMAT);
     n=module(p,false,false);

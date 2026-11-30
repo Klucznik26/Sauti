@@ -421,6 +421,23 @@ static void timed_write_test(bool stereo)
     }
 }
 
+static void stripped_v2_test(bool stereo)
+{
+    uint8_t v1[128],v2[128];
+    size_t n=fixture(v1,stereo);
+    Atari8RmtPlayer a,b;
+    int16_t first[2],second[2];
+    memcpy(v2,v1,n); v2[13]=2;
+    CHECK(atari8_rmt_player_open(&a,v1,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_open(&b,v2,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(a.song.info.version==1 && b.song.info.version==2);
+    for (unsigned i=0;i<5000;++i) {
+        CHECK(atari8_rmt_player_next(&a,first)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_player_next(&b,second)==ATARI8_RMT_OK);
+        CHECK(first[0]==second[0] && first[1]==second[1]);
+    }
+}
+
 int main(int argc, char **argv)
 {
     uint8_t data[128];
@@ -441,6 +458,7 @@ int main(int argc, char **argv)
     data[12]=5;
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_UNSUPPORTED);
     playback(false); playback(true);
+    stripped_v2_test(false); stripped_v2_test(true);
     timed_write_test(false); timed_write_test(true);
     linked_bass_test(false); linked_bass_test(true);
     for (unsigned ch=0;ch<4;++ch) { filter_test(false,ch); filter_test(true,ch); }

@@ -1450,7 +1450,7 @@ It accepts the documented `RMT4` and `RMT8` binary-load layout, validates
 the first load segment and its absolute table addresses, and exposes module
 geometry plus the optional song name segment. Legacy pre-release layout
 (`version 0`) and the draft RMT v2 layout are deliberately reported as
-unsupported. This is not a player and is not registered in MaktabaSauti:
+unsupported at this historical checkpoint. This initial reader was not a player and was not registered in MaktabaSauti:
 the RMT replay routine must be independently implemented from the public
 format semantics, rather than copied from a GPL tracker/player.
 
@@ -1458,6 +1458,12 @@ format semantics, rather than copied from a GPL tracker/player.
 
 Format reference: RASTER Music Tracker, "RMT Module File Format", v1,
 https://github.com/peterdell/RASTER-Music-Tracker/blob/dev/doc/rmt_format.md
+
+Later update: the parser and player also accept the draft v2 case with
+only the first segment, which the draft specifies to replay as v1. Any v2
+file with additional segments remains explicitly unsupported: metadata,
+embedded players and tuning data must not be silently ignored. Version 0
+remains unsupported. This is limited draft compatibility, not full v2 support.
 Synthetic tests and three local external RMT modules (one mono and two
 stereo) pass; external files remain outside the repository. This checks
 the header and table layout, not individual instrument or track events.
@@ -2511,7 +2517,7 @@ deallocation. This prepares it for the MaktabaSauti host allocator contract.
 
 An experimental native MaktabaSauti codec descriptor now wraps this stream,
 using the host allocator and propagating playback errors rather than turning
-them into EOF. It opens RMT4/RMT8 v1 at 48 kHz PAL by default, defaults to one detected
+them into EOF. It opens RMT4/RMT8 v1 and single-segment draft v2 at 48 kHz PAL by default, defaults to one detected
 sequencer cycle, and leaves length unknown when the bounded analysis cannot
 establish a cycle. Standalone tests exercise mono/stereo, ownership, seek,
 EOF and a late unsupported instrument. A separate test now registers this

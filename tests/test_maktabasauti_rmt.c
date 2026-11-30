@@ -31,7 +31,7 @@ static size_t fixture(uint8_t *f,bool stereo)
     return size;
 }
 
-static void exercise(bool stereo)
+static void exercise(bool stereo, unsigned version)
 {
     uint8_t data[128];
     Host h={0};
@@ -41,7 +41,7 @@ static void exercise(bool stereo)
     size_t got;
     uint64_t actual;
     int16_t first[256], after[256];
-    h.size=fixture(data,stereo); h.data=data;
+    h.size=fixture(data,stereo); h.data=data; data[13]=(uint8_t)version;
     host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host; host.map=map_host;
     CHECK(maktabasauti_rmt_desc.probe(&maktabasauti_rmt_desc,data,h.size,NULL)>0);
     CHECK(maktabasauti_rmt_desc.probe(&maktabasauti_rmt_desc,data,9,NULL)==0);
@@ -314,7 +314,8 @@ static void dispatch_options_test(void)
 
 int main(void)
 {
-    exercise(false); exercise(true); late_error(); options_test(); tuning_options_test(); dispatch_options_test(); text_encoding_test();
+    exercise(false,1); exercise(true,1); exercise(false,2); exercise(true,2);
+    late_error(); options_test(); tuning_options_test(); dispatch_options_test(); text_encoding_test();
     puts("PASS: experimental native MaktabaSauti RMT adapter");
     return 0;
 }
