@@ -1610,6 +1610,15 @@ instead jumps to the address in bytes 2–3 of the line, after loading prior
 channels. This behavior is implemented, including their retained cursors;
 a generated second-channel jump matched ASAP for 100 register rows. This
 does not establish the behavior of every modified driver.
+Ten generated mono/stereo non-leading jumps subsequently matched ASAP
+for 600 register rows, including jumps whose low or high target byte is `$fe`.
+Another 530-row reference-player SAP comparison covered a 256-row pattern:
+a track loaded before the jump resumed through an empty destination and
+changed the first channel's volume at row 511.
+With channels initially empty instead, the two players differed in muted
+channel frequency/control registers after row 255; their first audible
+channel agreed for the 270 sampled rows. This is a separate uninitialized
+memory case, not evidence that the full register state matches.
 
 The standalone reader also exposes bounded track slices and decodes note,
 volume, pause, speed, jump and end events. It does not execute jumps or
