@@ -10,12 +10,15 @@ from pathlib import Path
 from probe_atari8_rmt_driver_tuning import read_reference, segments
 
 
-def fixture(original, engine_speed, first_channel, tempo, end_first=False):
+def fixture(original, engine_speed, first_channel, tempo, end_first=False, active=False, active_note=False):
     module=bytearray(original[6:6+16])
     module[4:7]=bytes((8,3,engine_speed))
     instrument=bytes(original[6+0x14:6+0x27])
     tracks=[bytes((0x3f,tempo,0xd8,3,0x3e,7)),bytes((0xff,)),
             bytes((0xde,3,0x7e,0xd2,3,0x3e,5))]
+    if active:
+        tracks[0]=bytes((0xd8,3,0x3f,tempo,0x1e if active_note else 0x7d,3 if active_note else 0,0x3e,6))
+        tracks[1]=bytes((0xd2,3,0xff))
     inst_addr=0x4000+16+2+6
     track_addr=inst_addr+len(instrument)
     addresses=[]
@@ -43,6 +46,8 @@ def main():
     p.add_argument('dump',type=Path)
     p.add_argument('asapscan',type=Path)
     p.add_argument('--frames',type=int,default=80)
+    p.add_argument('--active',action='store_true',help='end a pattern after a sounding row and a volume change')
+    p.add_argument('--active-note',action='store_true',help='replace the volume change with a new note')
     args=p.parse_args()
     original=args.fixture.read_bytes()
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-early-end-') as tmp:
@@ -59,7 +64,7 @@ def main():
             for channel in range(3):
                 for tempo in (1,2,5,0):
                   for end_first in (False,True):
-                    data=fixture(original,engine,channel,tempo,end_first)
+                    data=fixture(original,engine,channel,tempo,end_first,args.active or args.active_note,args.active_note)
                     rmt.write_bytes(data)
                     header,n=re.subn(rb'(?m)^TIME [^\r\n]*',b'TIME 05:00',sap[:start])
                     if n!=1 or header.count(b'TYPE B\r\n')!=1 or b'FASTPLAY ' in header:
@@ -75,7 +80,7 @@ def main():
                         if a!=b:
                             raise RuntimeError(f'engine={engine} channel={channel} tempo={tempo} end_first={end_first} frame={frame} Sauti={a} ASAP={b}')
                     count+=1
-    print(f'PASS: {count} early-end cases, {count*args.frames} register rows')
+    print(f'PASS: {count} early-end cases, {count*args.frames} register rows (active={args.active}, active_note={args.active_note})')
 
 
 if __name__=='__main__':

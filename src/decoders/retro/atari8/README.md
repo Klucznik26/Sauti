@@ -2805,6 +2805,12 @@ values and both channel orderings, all 7,680 sampled register rows matched
 local ASAP. The fixture layout has a separate validation test. This narrows
 the historical early-end ordering uncertainty; it does not cover every
 possible combination of commands and pattern transitions.
+When an early pattern end follows a sounding row, events already decoded
+on earlier channels retain their track volume but do not retrigger notes.
+The sequencer now preserves that distinction while entering the next
+pattern. With a volume-only event or a new note immediately before the
+end, 192 additional generated cases matched 28,800 sampled ASAP register
+rows. This is frame-boundary evidence, not a sub-frame timing guarantee.
 The generator's `--tempo` mode adds simultaneous conflicting speed changes
 and track jumps on both tracks. In 300 stereo cases, 30,000 sampled rows
 matched ASAP; 100 cases were repeated under ASan/UBSan and added to the

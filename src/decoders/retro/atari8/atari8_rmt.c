@@ -674,6 +674,7 @@ Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,
                                          Atari8RmtSongRow *row)
 {
     Atari8RmtSong next;
+    Atari8RmtRow pending[8]={{0}};
     if (!song || !row || !song->info.segment ||
         (song->info.channels!=4u && song->info.channels!=8u))
         return ATARI8_RMT_BAD_FORMAT;
@@ -699,10 +700,26 @@ Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,
             if (output.channel[ch].has_speed) next.speed=output.channel[ch].speed;
         }
         if (end) {
+            /* On the standard driver, events decoded before another
+             * channel ends the pattern update track volume immediately,
+             * but their notes do not start. Keep that volume unless the
+             * next pattern supplies a newer event for the same channel. */
+            for (unsigned ch=0;ch<next.info.channels;++ch) {
+                Atari8RmtRow *source=&output.channel[ch], *target=&pending[ch];
+                if (!source->has_event) continue;
+                target->has_event=true;
+                target->event=source->event;
+                target->event.type=ATARI8_RMT_VOLUME;
+            }
             next=before;
             ++next.sequence_line;
             next.need_pattern=true;
             continue;
+        }
+        for (unsigned ch=0;ch<next.info.channels;++ch) {
+            Atari8RmtRow *source=&output.channel[ch], *target=&pending[ch];
+            if (!target->has_event) continue;
+            if (!source->has_event) { source->has_event=true; source->event=target->event; }
         }
         output.speed=next.speed;
         if (++next.pattern_row>=next.info.track_length) {
