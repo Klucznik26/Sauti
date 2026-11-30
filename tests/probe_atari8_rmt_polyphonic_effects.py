@@ -102,6 +102,19 @@ def expand_tables(data, rng):
     return data
 
 
+def randomize_notes(data, rng, retrigger=False, switch=False, tempo=False):
+    """Change encoded note numbers without modifying volume or instruments."""
+    data=bytearray(data)
+    module=memoryview(data)[6:]
+    offsets=(2,7) if tempo else ((0,4) if switch else ((0,3) if retrigger else (0,)))
+    for track in range(2):
+        address=module[0x14+track]+256*module[0x16+track]-0x4000
+        for relative in offsets:
+            pos=address+relative
+            module[pos]=(module[pos]&0xc0)|rng.randrange(61)
+    return data
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("dump",type=Path)
@@ -117,6 +130,7 @@ def main():
     modes.add_argument("--tempo",action="store_true",help="combine simultaneous speed commands and track jumps")
     p.add_argument("--tables",action="store_true",help="use two multi-entry instrument tables")
     p.add_argument("--wide",action="store_true",help="use unrestricted effect and control bytes")
+    p.add_argument("--wide-notes",action="store_true",help="vary all encoded track notes across their full valid range")
     audctl=p.add_mutually_exclusive_group()
     audctl.add_argument("--clear-audctl",action="store_true",help="clear manual AUDCTL in generated instruments")
     audctl.add_argument("--force-audctl",type=lambda value:int(value,0),help="set both manual AUDCTL bytes")
@@ -153,6 +167,8 @@ def main():
         start,end=matches[0]
         for case in range(a.cases):
             data=make_case(rng,a.retrigger,a.switch,a.tempo,a.wide)
+            if a.wide_notes:
+                data=randomize_notes(data,rng,a.retrigger,a.switch,a.tempo)
             if a.engine_speed is not None:
                 data[12]=a.engine_speed
             if a.clear_audctl:

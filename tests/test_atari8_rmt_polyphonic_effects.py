@@ -3,10 +3,34 @@
 import random
 import unittest
 
-from probe_atari8_rmt_polyphonic_effects import expand_tables, make_case, retrigger_fixture
+from probe_atari8_rmt_polyphonic_effects import expand_tables, make_case, randomize_notes, retrigger_fixture
 
 
 class TestPolyphonicFixture(unittest.TestCase):
+    def test_random_note_layout(self):
+        notes=set()
+        for mode,offsets in (({},(0,)),({'retrigger':True},(0,3)),
+                             ({'switch':True},(0,4)),({'tempo':True},(2,7))):
+            rng=random.Random(20261223)
+            for seed in range(100):
+                original=make_case(random.Random(seed),**mode)
+                data=randomize_notes(original,rng,**mode)
+                module=original[6:]
+                allowed=set()
+                for track in range(2):
+                    address=module[0x14+track]+256*module[0x16+track]-0x4000
+                    for relative in offsets:
+                        pos=6+address+relative
+                        allowed.add(pos)
+                        self.assertEqual(data[pos]&0xc0,original[pos]&0xc0)
+                        self.assertLessEqual(data[pos]&63,60)
+                        notes.add(data[pos]&63)
+                self.assertEqual(len(data),len(original))
+                for index in range(len(data)):
+                    if index not in allowed:
+                        self.assertEqual(data[index],original[index])
+        self.assertEqual(notes,set(range(61)))
+
     def test_wide_cases(self):
         rng=random.Random(20261214)
         audctl=set(); controls=set(); commands=set(); filters=set()

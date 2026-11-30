@@ -2800,6 +2800,12 @@ rows matched the local ASAP driver; a 200-case table subset is part of the
 optional reference suite. A separate native stream test now compares PCM
 before and after checkpoint seeks with a manual-filter/joined-bass
 instrument; it checks deterministic state restoration, not reference PCM.
+The stereo generator can additionally randomize every track note across
+0–60 without changing the encoded volume or instrument. With this mode,
+500 instrument-switch cases and 500 tempo/jump/multi-entry-table cases
+matched 100,000 sampled ASAP register rows. Separate generator tests check
+all four track layouts and full note coverage. The optional reference suite
+repeats 100 cases of each mode.
 The same generator's `--switch` mode adds volume-only events followed by
 switches between the two instruments on both tracks. Three seeds covered
 1,300 stereo cases and 65,000 sampled register rows with exact ASAP
