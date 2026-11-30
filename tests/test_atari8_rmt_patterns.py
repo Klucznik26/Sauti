@@ -11,6 +11,57 @@ def word(data, offset):
 
 
 class PatternFixtures(unittest.TestCase):
+    def test_multiple_instrument_layout(self):
+        for count in range(2,9):
+            for seed in range(20):
+                m=generated(random.Random(seed),8,True,count)[6:]
+                low=word(m,10)-0x4000
+                high=word(m,12)-0x4000
+                seq=word(m,14)-0x4000
+                self.assertEqual(low,16+2*count)
+                self.assertEqual(high,low+8)
+                instruments=[word(m,16+2*i)-0x4000 for i in range(count)]
+                self.assertEqual(instruments,list(range(high+8,high+8+19*count,19)))
+                tracks=[m[low+i]+256*m[high+i]-0x4000 for i in range(8)]
+                self.assertEqual(tracks[0],instruments[-1]+19)
+                for index,(start,end) in enumerate(zip(tracks,tracks[1:]+[seq])):
+                    pos=start
+                    while pos<end:
+                        code=m[pos]; pos+=1
+                        if code==0x3f:
+                            pos+=1
+                            continue
+                        if code in (0xbf,0xff):
+                            break
+                        if (code&0x3f)<0x3e:
+                            self.assertLess(pos,end)
+                            if (code&0x3f)<0x3d:
+                                self.assertEqual(m[pos]>>2,index%count)
+                            pos+=1
+
+    def test_switch_instruments(self):
+        changed=0
+        for seed in range(50):
+            m=generated(random.Random(seed),8,True,8,True)[6:]
+            low=word(m,10)-0x4000; high=word(m,12)-0x4000
+            seq=word(m,14)-0x4000
+            tracks=[m[low+i]+256*m[high+i]-0x4000 for i in range(8)]
+            for start,end in zip(tracks,tracks[1:]+[seq]):
+                instruments=set(); pos=start
+                while pos<end:
+                    code=m[pos]; pos+=1
+                    if code==0x3f:
+                        pos+=1
+                        continue
+                    if code in (0xbf,0xff):
+                        break
+                    if (code&0x3f)<0x3e:
+                        if (code&0x3f)<0x3d:
+                            instruments.add(m[pos]>>2)
+                        pos+=1
+                self.assertTrue(all(i<8 for i in instruments))
+                changed+=len(instruments)>1
+        self.assertGreater(changed,100)
     def test_backward_track_jumps(self):
         jumps=0
         for seed in range(100):

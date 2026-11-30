@@ -2908,6 +2908,12 @@ With random backward jumps inside the tracks, three additional seeds each
 matched 500 eight-track stereo fixtures over 180 sampled frames (270,000
 register rows). A fixture test verifies that every generated jump targets
 an earlier event boundary; the optional reference suite repeats 100 cases.
+The same generator can create eight independently randomized instruments.
+Three seeds matched 1,500 eight-track modules over 240,000 sampled rows;
+two more seeds with instrument changes within tracks matched 800 modules
+over 160,000 rows. Independent fixture tests check instrument pointers and
+indices, and the optional reference suite repeats a subset. This does not
+cover arbitrary custom drivers, intermediate writes or PCM fidelity.
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.
