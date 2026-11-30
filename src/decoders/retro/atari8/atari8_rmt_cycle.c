@@ -34,7 +34,7 @@ static Atari8RmtResult same_state(const Atari8RmtSong *a, const Atari8RmtSong *b
                 const Atari8RmtTrackCursor *x=&a->channel[ch], *y=&b->channel[ch];
                 if (line.tracks[ch]!=0xffu) continue;
                 if (x->track.data!=y->track.data ||
-                    (x->track.data && (x->track.size!=y->track.size || x->offset!=y->offset)))
+                    (x->track.data && x->offset!=y->offset))
                     return ATARI8_RMT_OK;
             }
         }

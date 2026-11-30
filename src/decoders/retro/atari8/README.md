@@ -2920,14 +2920,15 @@ seeds matched 600 eight-track cases over 300,000 sampled rows. A separate
 used a track; the cycle analyzer also checks its full 256-row duration.
 In an otherwise identical fixture with empty channels, the local reference
 driver reads a stale track pointer after its 8-bit empty-track countdown
-underflows. If the channel previously had a known track and the cursor
-still points inside that track, Sauti retains that cursor and models the
-subsequent event; a separate synthetic fixture matched the reference for
-270 frames. The cycle analyzer includes retained cursors when deciding
-whether a 256-row pattern repeats; a regression checks its intro and loop
-lengths. When no previous track is known, or the cursor reaches beyond
-the known track slice, Sauti leaves the channel empty rather than reading
-unrelated machine memory. In the fixture with never-used empty channels,
+underflows. If the channel previously had a known track, Sauti retains its
+cursor and can follow indexed reads into other bytes in the loaded module,
+including 8-bit index wrap. Mono and stereo fixtures with different channel
+placements match the local reference for 270 frames. The cycle analyzer
+includes retained cursors when deciding whether a 256-row pattern repeats.
+When no previous track is known, a read reaches outside the loaded module,
+or a stale event references an unavailable instrument, Sauti preserves the
+previous voice rather than interpreting unrelated machine memory.
+In the fixture with never-used empty channels,
 the resulting register traces still diverge at frame 1020. To reproduce
 that case, append `--empty-track` to `tests/probe_atari8_rmt_extended_pause.py`.
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2

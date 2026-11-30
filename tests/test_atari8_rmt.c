@@ -166,11 +166,22 @@ static void test_empty_track_resume(void)
     }
     CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK && row.pattern_row==255 &&
           row.channel[0].has_event && row.channel[0].event.type==ATARI8_RMT_NOTE &&
-          row.channel[0].event.note==36);
+          row.channel[0].event.note==36 && row.channel[0].stale_event);
     { Atari8RmtTrackCursor stale={0}; Atari8RmtRow empty;
       stale.track.data=m+0x16; stale.track.size=8; stale.offset=8; stale.stale=true;
       CHECK(atari8_rmt_track_next_row(&stale,&empty)==ATARI8_RMT_OK &&
             !empty.has_event && !empty.ended && !stale.track.data); }
+    { uint8_t bytes[256]={0}; Atari8RmtTrackCursor stale={0}; Atari8RmtRow wrapped;
+      stale.track.data=bytes; stale.track.size=sizeof(bytes); stale.offset=255; stale.stale=true;
+      bytes[255]=0xc5; bytes[0]=3;
+      CHECK(atari8_rmt_track_next_row(&stale,&wrapped)==ATARI8_RMT_OK &&
+            wrapped.has_event && wrapped.event.note==5 && wrapped.event.volume==15 && stale.offset==1);
+      stale.offset=255; bytes[255]=0xbf; bytes[0]=2; bytes[2]=0xc6; bytes[3]=3;
+      CHECK(atari8_rmt_track_next_row(&stale,&wrapped)==ATARI8_RMT_OK &&
+            wrapped.has_event && wrapped.event.note==6 && stale.offset==4);
+      stale.offset=0; bytes[0]=0xbf; bytes[1]=0;
+      CHECK(atari8_rmt_track_next_row(&stale,&wrapped)==ATARI8_RMT_OK &&
+            !wrapped.has_event && !wrapped.ended && !stale.track.data); }
 }
 
 static void test_subsongs(void)

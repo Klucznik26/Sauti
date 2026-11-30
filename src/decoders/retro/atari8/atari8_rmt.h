@@ -120,7 +120,7 @@ typedef struct {
 
 typedef struct {
     bool has_event, has_speed, ended;
-    bool has_pending_note;
+    bool has_pending_note, stale_event;
     uint8_t pending_note;
     uint8_t speed;
     Atari8RmtEvent event; /* NOTE or VOLUME when has_event is true */

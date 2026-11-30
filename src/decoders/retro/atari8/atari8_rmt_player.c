@@ -84,10 +84,17 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                 Atari8RmtInstrument instrument;
                 Atari8RmtVoice previous=next.voice[ch];
                 r=atari8_rmt_instrument(&next.song.info,event->event.instrument,&instrument);
-                if (r!=ATARI8_RMT_OK) return r;
-                if (!instrument.data) return ATARI8_RMT_BAD_FORMAT;
+                if (r!=ATARI8_RMT_OK || !instrument.data) {
+                    /* An old index may decode unrelated bytes as an
+                     * instrument reference outside the loaded module. */
+                    if (event->stale_event) continue;
+                    return r!=ATARI8_RMT_OK ? r : ATARI8_RMT_BAD_FORMAT;
+                }
                 r=atari8_rmt_voice_init_note(&next.voice[ch],&instrument,event->event.note);
-                if (r!=ATARI8_RMT_OK) return r;
+                if (r!=ATARI8_RMT_OK) {
+                    if (event->stale_event) { next.voice[ch]=previous; continue; }
+                    return r;
+                }
                 next.volume_phase[ch]=128;
                 if (next.active[ch]) {
                     next.voice[ch].porta_current=previous.porta_current;

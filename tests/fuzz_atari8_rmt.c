@@ -48,7 +48,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     }
     if (atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK) {
         Atari8RmtSongRow row;
-        for (unsigned n=0;n<32;++n)
+        unsigned rows=info.track_length==256u ? 270u : 32u;
+        for (unsigned n=0;n<rows;++n)
             if (atari8_rmt_song_next_row(&song,&row)!=ATARI8_RMT_OK) break;
     }
     Atari8RmtCycle cycle;

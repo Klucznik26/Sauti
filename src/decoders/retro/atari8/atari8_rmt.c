@@ -441,7 +441,19 @@ Atari8RmtResult atari8_rmt_track_next_row(Atari8RmtTrackCursor *cursor,
         unsigned commands;
         for (commands = 0; commands < 256u; ++commands) {
             Atari8RmtEvent event;
-            Atari8RmtResult r = atari8_rmt_event(&next.track, &next.offset, &event);
+            Atari8RmtResult r;
+            if (next.stale && next.track.size==256u && next.offset==255u) {
+                /* The 6502 track index wraps between the two event bytes. */
+                uint8_t bytes[256]={0};
+                Atari8RmtTrack wrapped={bytes,sizeof(bytes),0};
+                size_t offset=0;
+                bytes[0]=next.track.data[255]; bytes[1]=next.track.data[0];
+                r=atari8_rmt_event(&wrapped,&offset,&event);
+                if (r==ATARI8_RMT_OK) next.offset=(255u+event.size)&255u;
+            } else {
+                r=atari8_rmt_event(&next.track, &next.offset, &event);
+                if (r==ATARI8_RMT_OK && next.stale) next.offset&=255u;
+            }
             if (r != ATARI8_RMT_OK && next.stale) {
                 /* A stale pointer can leave the known track slice; the
                  * reference driver then reads unrelated machine memory. */
@@ -468,11 +480,16 @@ Atari8RmtResult atari8_rmt_track_next_row(Atari8RmtTrackCursor *cursor,
             } else {
                 output.has_event = true;
                 output.event = event;
+                output.stale_event = next.stale;
             }
             break;
         }
-        if (commands == 256u)
-            return ATARI8_RMT_BAD_FORMAT;
+        if (commands == 256u) {
+            if (!next.stale) return ATARI8_RMT_BAD_FORMAT;
+            next.track.data=NULL;
+            next.ended=true;
+            memset(&output,0,sizeof(output));
+        }
     }
     *cursor = next;
     *row = output;
@@ -739,7 +756,15 @@ static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
                 Atari8RmtTrack track={0};
                 if (line.tracks[ch]==0xffu && song->channel[ch].track.data) {
                     /* The original driver's empty-channel countdown wraps
-                     * after 255 rows, retaining its prior pointer/index. */
+                     * after 255 rows, retaining its prior pointer/index.
+                     * Its indexed reads can cross into other loaded data. */
+                    if (song->channel[ch].track.address<song->info.load_address)
+                        return ATARI8_RMT_BAD_FORMAT;
+                    size_t offset=(size_t)(song->channel[ch].track.address-song->info.load_address);
+                    if (offset>=song->info.segment_size) return ATARI8_RMT_BAD_FORMAT;
+                    size_t available=song->info.segment_size-offset;
+                    song->channel[ch].track.size=available<256u ? available : 256u;
+                    song->channel[ch].offset&=255u;
                     song->channel[ch].pause_remaining=255u;
                     song->channel[ch].ended=false;
                     song->channel[ch].stale=true;
