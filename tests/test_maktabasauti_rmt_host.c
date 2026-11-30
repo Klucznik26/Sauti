@@ -319,7 +319,7 @@ static void late_sequence_error(const maktabasauti_registry_t *registry)
     uint8_t data[128]; maktabasauti_io_t io;
     maktabasauti_open_params_t params={0}; maktabasauti_decoder_t *decoder=NULL;
     maktabasauti_stream_info_t info={0}; int16_t output[5000]; size_t got;
-    maktabasauti_option_t loops={"rmt.loops","1"};
+    maktabasauti_option_t loops={"rmt.loops","1"}, first={"rmt.subsong","0"};
     size_t size=fixture(data,false);
     data[6+0x2f]=1; data[6+0x30]=data[6+0x31]=data[6+0x32]=0xff;
     CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK);
@@ -331,6 +331,11 @@ static void late_sequence_error(const maktabasauti_registry_t *registry)
     CHECK(maktabasauti_decoder_read(decoder,output,5000,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_E_CORRUPT_DATA && got>0 && got<5000);
     CHECK(maktabasauti_decoder_reset(decoder)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_decoder_read(decoder,output,1,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1);
+    maktabasauti_decoder_close(decoder); decoder=NULL;
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK);
+    params.io=io; params.options=&first; params.option_count=1;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,output,5000,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_E_CORRUPT_DATA && got>0 && got<5000);
     maktabasauti_decoder_close(decoder); decoder=NULL;
     CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK);
     params.io=io; params.options=&loops; params.option_count=1;

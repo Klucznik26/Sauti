@@ -3145,6 +3145,8 @@ that case, append `--empty-track` to `tests/probe_atari8_rmt_extended_pause.py`.
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.
+Selecting subsong 0 starts at line 0 without scanning later entries, so a
+malformed later sequence does not prevent playing a valid first prefix.
 `rmt.subsong.count` and `rmt.subsong.N.start_line` expose that inference.
 For inference, the first track or instrument address after the sequence
 limits the candidate lines; this allows selecting subsongs when those data

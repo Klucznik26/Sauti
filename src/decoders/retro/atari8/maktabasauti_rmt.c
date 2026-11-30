@@ -269,7 +269,9 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
             if (offset>module.sequence_size || module.sequence_size-offset<4u)
                 return MAKTABASAUTI_E_OUT_OF_RANGE;
         }
-        if (config.explicit_subsong) {
+        /* Inferred subsong zero always starts at line zero. Do not scan
+         * later sequence data merely to select the known first entry. */
+        if (config.explicit_subsong && config.subsong!=0u) {
             Atari8RmtSubsongs songs;
             result=atari8_rmt_subsongs(&module,&songs);
             if (result!=ATARI8_RMT_OK) return map_result(result);
