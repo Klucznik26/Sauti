@@ -137,6 +137,17 @@ static void shared_tracks(const maktabasauti_registry_t *registry)
     CHECK(maktabasauti_decoder_read(decoder,replayed,200,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==200 &&
           !memcmp(replayed,samples+950u*2u,sizeof(replayed)));
     maktabasauti_decoder_close(decoder);
+    /* Track 1 starts one byte into the shared first sequence line. */
+    { maktabasauti_option_t option={"rmt.subsong","0"}; char text[8]; size_t needed;
+      m[0x13]=0x2e; params.options=&option; params.option_count=1; decoder=NULL;
+      CHECK(maktabasauti_io_from_memory(data,6u+0x39u,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+      CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+      CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.subsong.count",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"1"));
+      CHECK(maktabasauti_decoder_read(decoder,samples,1200,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1200);
+      CHECK(maktabasauti_decoder_seek(decoder,900,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==900);
+      CHECK(maktabasauti_decoder_read(decoder,replayed,200,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==200 &&
+            !memcmp(replayed,samples+900u*2u,sizeof(replayed)));
+      maktabasauti_decoder_close(decoder); }
 }
 
 static void instrument_after_sequence(const maktabasauti_registry_t *registry)

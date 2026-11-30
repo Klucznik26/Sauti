@@ -43,10 +43,16 @@ def main():
     p.add_argument('--jump',action='store_true',help='jump from the first track into the shared suffix')
     p.add_argument('--sequence',action='store_true',help='continue tracks into sequence bytes')
     p.add_argument('--start-in-sequence',action='store_true',help='start a track at the sequence')
+    p.add_argument('--inside-sequence',action='store_true',help='start track 1 one byte into the first sequence line')
     a=p.parse_args()
     if not 1<=a.frames<=15000:
         p.error('frames must be 1..15000')
-    data=sequence_module(a.start_in_sequence) if a.sequence or a.start_in_sequence else shared_module(a.jump)
+    data=sequence_module(a.start_in_sequence) if a.sequence or a.start_in_sequence or a.inside_sequence else shared_module(a.jump)
+    if a.inside_sequence:
+        data=bytearray(data)
+        address=int.from_bytes(data[20:22],'little')+1
+        data[6+4]=2  # restart before the shared track reads the jump bytes
+        data[6+0x15]=address&255; data[6+0x17]=address>>8
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-shared-tracks-') as tmp:
         rmt=Path(tmp)/'module.rmt'; sap_path=Path(tmp)/'reference.sap'
         rmt.write_bytes(fixture(1,0,1,0,1,False))
@@ -68,7 +74,7 @@ def main():
         for frame,(left,right) in enumerate(zip(actual,ref)):
             if left!=right:
                 raise RuntimeError(f'frame={frame}: Sauti={left} ASAP={right}')
-    print(f'PASS: stereo tracks jump={a.jump} sequence={a.sequence} start_in_sequence={a.start_in_sequence}, {a.frames} register rows')
+    print(f'PASS: stereo tracks jump={a.jump} sequence={a.sequence} start_in_sequence={a.start_in_sequence} inside_sequence={a.inside_sequence}, {a.frames} register rows')
 
 
 if __name__=='__main__':

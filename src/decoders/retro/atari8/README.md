@@ -3095,6 +3095,12 @@ Explicit jumps are followed across that boundary so that a reachable line
 returning to the candidate region is not counted as another subsong. A
 synthetic three-jump case exercises this path; the bound still limits the
 discovery of independent entries.
+When a track or instrument starts inside a sequence line, the containing
+line remains a candidate if its complete encoded entry is available. A
+stereo track beginning one byte into its first sequence line matched ASAP
+for 300 sampled register rows; the public decoder test selects its inferred
+subsong and checks an exact seek. This does not resolve ambiguous later
+entry points in shared data.
 This is a structural heuristic: an unused but well-formed line can appear
 as an entry, and entries can share subsequent lines. It is separate from
 v2 metadata SONGS, whose multiple-song playback remains unsupported. For

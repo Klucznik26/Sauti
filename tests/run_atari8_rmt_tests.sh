@@ -72,6 +72,7 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
     "$PYTHON" tests/probe_atari8_rmt_shared_tracks.py "$out/registers" "$RMT_ASAPSCAN" --jump
     "$PYTHON" tests/probe_atari8_rmt_shared_tracks.py "$out/registers" "$RMT_ASAPSCAN" --sequence
     "$PYTHON" tests/probe_atari8_rmt_shared_tracks.py "$out/registers" "$RMT_ASAPSCAN" --start-in-sequence
+    "$PYTHON" tests/probe_atari8_rmt_shared_tracks.py "$out/registers" "$RMT_ASAPSCAN" --inside-sequence
     "$PYTHON" tests/probe_atari8_rmt_command7_audctl.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_command7_audctl.py "$out/stereo.rmt" "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_command7_audctl.py "$out/stereo.rmt" "$out/registers" "$RMT_ASAPSCAN" --polyphonic

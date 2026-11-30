@@ -590,7 +590,11 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
     lines=sequence_size/info->channels;
     remainder=sequence_size%info->channels;
     if (remainder) {
-        if (info->channels!=8u || remainder!=4u) return ATARI8_RMT_BAD_FORMAT;
+        /* A data pointer can fall inside an otherwise valid sequence line.
+         * Include that line in the candidate region; sequence_line still
+         * checks that its actual bytes exist and encode a valid entry. */
+        if (sequence_size==info->sequence_size &&
+            (info->channels!=8u || remainder!=4u)) return ATARI8_RMT_BAD_FORMAT;
         ++lines;
     }
     if (!lines || lines>256u) return ATARI8_RMT_BAD_FORMAT;

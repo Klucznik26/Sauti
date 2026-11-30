@@ -241,6 +241,20 @@ static void test_subsongs(void)
       memcpy(m+0x20,sequence,sizeof(sequence)); }
     CHECK(atari8_rmt_parse(p,6u+0x2cu,&info)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1 && songs.start_lines[0]==0);
+    /* A track can begin inside the first stereo sequence line. The line
+     * remains a valid entry despite the unaligned heuristic boundary. */
+    n=module(p,true,false); (void)n; m=p+6; word(p+4,0x402b);
+    m[0x14]=0x21; m[0x17]=0x40;
+    { static const uint8_t sequence[]={0,1,0,1,0,1,0,1,0xfe,0,0x20,0x40};
+      memcpy(m+0x20,sequence,sizeof(sequence)); }
+    CHECK(atari8_rmt_parse(p,6u+0x2cu,&info)==ATARI8_RMT_OK);
+    for (unsigned offset=1;offset<8;++offset) {
+        m[0x14]=(uint8_t)(0x20u+offset);
+        CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1 && songs.start_lines[0]==0);
+    }
+    /* A genuinely truncated segment still fails, leaving the output alone. */
+    info.sequence_size=3; memset(&before,0x5a,sizeof(before)); songs=before;
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_BAD_FORMAT && !memcmp(&songs,&before,sizeof(songs)));
 }
 
 static void test_v2_inspection(void)
