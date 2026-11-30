@@ -1616,6 +1616,10 @@ mono/stereo offsets matched a classic reference player for 1,000 register
 rows. Subsong inference follows those byte-offset jumps and avoids counting
 overlapping bytes as separate entries; start lines remain aligned and the
 result is heuristic when data and sequence bytes are shared.
+Playback also follows addresses before the sequence table when they lie
+inside the loaded segment. Mono and stereo examples matched the classic
+reference player for another 200 register rows; the public decoder test
+covers subsong selection, playback and seeking for this layout.
 Ten generated mono/stereo non-leading jumps subsequently matched ASAP
 for 600 register rows, including jumps whose low or high target byte is `$fe`.
 Another 530-row reference-player SAP comparison covered a 256-row pattern:

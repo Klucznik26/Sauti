@@ -506,8 +506,8 @@ static Atari8RmtResult sequence_offset(const Atari8RmtInfo *info, size_t offset,
                                        bool aligned_targets, Atari8RmtSequenceLine *result)
 {
     Atari8RmtSequenceLine x;
-    const uint8_t *sequence, *p;
-    size_t base;
+    const uint8_t *p;
+    size_t base, position, available;
     if (!info || !result || !info->segment ||
         (info->channels != 4u && info->channels != 8u) ||
         info->sequence_address < info->load_address)
@@ -516,15 +516,20 @@ static Atari8RmtResult sequence_offset(const Atari8RmtInfo *info, size_t offset,
     if (base > info->segment_size ||
         info->sequence_size > info->segment_size - base)
         return ATARI8_RMT_BAD_FORMAT;
-    if (offset > info->sequence_size || info->sequence_size - offset < 4u)
+    if (offset>65535u) return ATARI8_RMT_BAD_FORMAT;
+    uint16_t address=(uint16_t)(info->sequence_address+offset);
+    if (address<info->load_address) return ATARI8_RMT_BAD_FORMAT;
+    position=(size_t)(address-info->load_address);
+    if (position>info->segment_size || info->segment_size-position<4u ||
+        (aligned_targets && (offset>info->sequence_size || info->sequence_size-offset<4u)))
         return ATARI8_RMT_BAD_FORMAT;
-    sequence = info->segment + base;
-    p = sequence + offset;
+    available=info->segment_size-position;
+    p = info->segment + position;
     memset(&x, 0, sizeof(x));
     memset(x.tracks, 0xff, sizeof(x.tracks));
     unsigned jump_channel=0;
     if (p[0]!=0xfeu) {
-        if (info->sequence_size-offset<info->channels) return ATARI8_RMT_BAD_FORMAT;
+        if (available<info->channels) return ATARI8_RMT_BAD_FORMAT;
         while (jump_channel<info->channels && p[jump_channel]!=0xfeu) {
             if (p[jump_channel]!=0xffu && p[jump_channel]>=info->track_count)
                 return ATARI8_RMT_BAD_FORMAT;
@@ -538,18 +543,17 @@ static Atari8RmtResult sequence_offset(const Atari8RmtInfo *info, size_t offset,
         x.jump_channel=(uint8_t)jump_channel;
         x.declared_line = p[1];
         x.target_address = le16(p + 2u);
-        if (x.target_address < info->sequence_address)
-            return ATARI8_RMT_BAD_FORMAT;
-        target = (size_t)(x.target_address - info->sequence_address);
-        if ((aligned_targets && target % info->channels) || target > info->sequence_size ||
-            info->sequence_size - target < 4u)
+        target = (uint16_t)(x.target_address - info->sequence_address);
+        if (!in_segment(info->load_address,info->segment_size,x.target_address,4u) ||
+            (aligned_targets && (target%info->channels || target>info->sequence_size ||
+                                 info->sequence_size-target<4u)))
             return ATARI8_RMT_BAD_FORMAT;
         x.target_line = target / info->channels;
         x.target_offset = target;
         if (aligned_targets && x.target_line > 255u)
             return ATARI8_RMT_BAD_FORMAT;
     } else {
-        if (info->sequence_size - offset < info->channels)
+        if (available < info->channels)
             return ATARI8_RMT_BAD_FORMAT;
         /* Ordinary channel values were validated while searching for $fe. */
     }
@@ -571,7 +575,8 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
     uint8_t visited[8192]={0}, covered[8192]={0};
     size_t lines, remainder, sequence_size;
     if (!info || !result || (info->channels!=4u && info->channels!=8u) ||
-        info->instrument_count>64u || info->track_count>255u || info->sequence_size>65536u)
+        info->instrument_count>64u || info->track_count>255u ||
+        info->sequence_size<4u || info->sequence_size>65536u)
         return ATARI8_RMT_BAD_FORMAT;
     if (info->version==2u && info->metadata) {
         /* The currently playable metadata subset accepts at most SONGS 1,
@@ -622,19 +627,18 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
         /* Explicit jumps can enter bytes shared with a later data region.
          * Follow those reachable lines even past the candidate-entry bound;
          * only the enumeration of new entries uses the heuristic bound. */
-        while (offset<info->sequence_size && !(visited[offset/8u]&(1u<<(offset%8u)))) {
+        while (!(visited[offset/8u]&(1u<<(offset%8u)))) {
             Atari8RmtSequenceLine entry;
             Atari8RmtResult r=sequence_offset(info,offset,false,&entry);
             if (r!=ATARI8_RMT_OK) return r;
             visited[offset/8u]|=(uint8_t)(1u<<(offset%8u));
             size_t span=entry.is_jump ? (entry.jump_channel+1u>4u ? entry.jump_channel+1u : 4u) : info->channels;
             for (size_t i=0;i<span;++i)
-                covered[(offset+i)/8u]|=(uint8_t)(1u<<((offset+i)%8u));
+                covered[((offset+i)&65535u)/8u]|=(uint8_t)(1u<<(((offset+i)&65535u)%8u));
             if (!entry.is_jump && offset<lines*info->channels &&
                 offset+info->channels>=lines*info->channels) break;
-            offset=entry.is_jump ? entry.target_offset : offset+info->channels;
+            offset=entry.is_jump ? entry.target_offset : (offset+info->channels)&65535u;
         }
-        if (offset>=info->sequence_size) return ATARI8_RMT_BAD_FORMAT;
     }
     *result=found;
     return ATARI8_RMT_OK;
@@ -925,7 +929,7 @@ Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,
              * including events read before this premature pattern end. */
             memcpy(before.channel,next.channel,sizeof(before.channel));
             next=before;
-            next.sequence_offset+=next.info.channels;
+            next.sequence_offset=(next.sequence_offset+next.info.channels)&65535u;
             next.sequence_line=next.sequence_offset/next.info.channels;
             next.need_pattern=true;
             continue;
@@ -941,7 +945,7 @@ Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,
         }
         output.speed=next.speed;
         if (++next.pattern_row>=next.info.track_length) {
-            next.sequence_offset+=next.info.channels;
+            next.sequence_offset=(next.sequence_offset+next.info.channels)&65535u;
             next.sequence_line=next.sequence_offset/next.info.channels;
             next.need_pattern=true;
         }

@@ -49,7 +49,24 @@ def main():
                 actual=[[int(x,16) for x in line.split()[1:]] for line in run.stdout.splitlines()]
                 if actual!=ref:
                     raise RuntimeError(f'{channels=}, {shift=}: register trace mismatch')
-    print('PASS: ten mono/stereo byte-offset jumps, 1000 register rows')
+            # Sequence target can precede the sequence table but remain in
+            # the loaded module. Reference SAP bypasses ASAP's file scanner.
+            data=bytearray(fixture.read_bytes()[:6+0x2b]); m=bytearray(data[6:])
+            target=0x4038; sequence=target+channels+4
+            m.extend(bytes(sequence-0x4000+4-len(m)))
+            struct.pack_into('<H',m,14,sequence)
+            tracks=[255]*channels; tracks[0]=0
+            if channels==8: tracks[4]=0
+            off=target-0x4000; m[off:off+channels]=bytes(tracks)
+            m[off+channels:off+channels+4]=bytes((254,0,target&255,target>>8))
+            off=sequence-0x4000; m[off:off+4]=bytes((254,0,target&255,target>>8))
+            data=b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(m)-1)+m
+            path.write_bytes(data); sap.write_bytes(header+data[2:]+original[end:])
+            ref=read_reference(args.asapscan.resolve(),sap,100)
+            run=subprocess.run([str(args.dump.resolve()),str(path),'100'],check=True,capture_output=True,text=True)
+            actual=[[int(x,16) for x in line.split()[1:]] for line in run.stdout.splitlines()]
+            if actual!=ref: raise RuntimeError(f'{channels=}: jump before sequence mismatch')
+    print('PASS: byte-offset and before-sequence jumps, 1200 register rows')
 
 
 if __name__=='__main__':
