@@ -2620,6 +2620,12 @@ it does not prove longer playback, stereo or PCM equivalence. Longer runs
 remain useful diagnostics: some out-of-range-note/portamento combinations
 still differ, and the standard driver may read beyond its note tables, so
 their resulting values cannot safely be modeled as one constant.
+A later wide-parameter probe samples all playable notes, envelope commands,
+distortions, filter flags and table modes with unrestricted effect bytes.
+One thousand generated mono cases matched 150,000 sampled ASAP register
+rows. The optional reference suite repeats 200 of these cases; independent
+fixture tests check note, channel, header and coverage invariants. This does
+not resolve every out-of-range memory-layout case or establish PCM fidelity.
 For standard built-in tuning, frequency-table portamento models observed
 overflow into adjacent tuning tables, including their three-byte tails;
 for some distortions it then reaches the driver's volume multiplication

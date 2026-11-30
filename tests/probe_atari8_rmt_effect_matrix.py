@@ -10,7 +10,7 @@ from pathlib import Path
 from probe_atari8_rmt_driver_tuning import read_reference, segments
 
 
-def make_case(original, rng):
+def make_case(original, rng, wide=False):
     data=bytearray(original)
     m=memoryview(data)[6:]
     speed=rng.choice((1,2,3,4))
@@ -32,6 +32,18 @@ def make_case(original, rng):
         m[base]=rng.choice((0x55,0xaa,0xff))
         m[base+1]=(command<<4)|distortion|rng.randrange(2)
         m[base+2]=parameter
+    if wide:
+        m[0x27]=0xc0|rng.randrange(61)
+        m[0x18]=rng.randrange(256)
+        m[0x1a]=rng.randrange(256)
+        m[0x1b]=rng.randrange(16)<<4
+        m[0x1c]=rng.choice((0,1,2,4,16,255))
+        m[0x1e]=rng.randrange(256)
+        m[0x20]=rng.randrange(256)
+        for base in (0x21,0x24):
+            m[base]=rng.randrange(256)
+            m[base+1]=rng.randrange(256)
+            m[base+2]=rng.randrange(256)
     return data
 
 
@@ -43,6 +55,7 @@ def main():
     parser.add_argument("--cases",type=int,default=200)
     parser.add_argument("--frames",type=int,default=16)
     parser.add_argument("--seed",type=int,default=20261130)
+    parser.add_argument("--wide",action="store_true",help="use the full encoded parameter and note ranges")
     parser.add_argument("--asapconv",type=Path,help="ASAP converter; defaults to asapconv beside asapscan")
     args=parser.parse_args()
     original=args.fixture.read_bytes()
@@ -63,7 +76,7 @@ def main():
             raise RuntimeError("reference SAP must contain one module segment at $4000")
         segment_start,segment_end=matches[0]
         for case in range(args.cases):
-            data=make_case(original,rng)
+            data=make_case(original,rng,args.wide)
             path.write_bytes(data)
             header=sap[:segment_start]
             header=re.sub(rb"(?m)^TIME [^\r\n]*",b"TIME 05:00",header)
