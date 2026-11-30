@@ -22,16 +22,28 @@ def shared_module(jump=False):
     return b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(m)-1)+m
 
 
+def sequence_module():
+    m=bytearray(fixture(1,0,1,0,1,False)[6:6+0x3e])
+    m[4]=4; m[5]=1
+    m[0x14]=0x3e; m[0x15]=0x40
+    m.extend((0xd8,3,0xde,3))
+    sequence=0x4000+len(m)
+    m[14:16]=struct.pack('<H',sequence)
+    m.extend((0,1,0,1,0,1,0,1,0xfe,0,sequence&255,sequence>>8))
+    return b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(m)-1)+m
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('dump',type=Path)
     p.add_argument('asapscan',type=Path)
     p.add_argument('--frames',type=int,default=100)
     p.add_argument('--jump',action='store_true',help='jump from the first track into the shared suffix')
+    p.add_argument('--sequence',action='store_true',help='continue tracks into sequence bytes')
     a=p.parse_args()
     if not 1<=a.frames<=15000:
         p.error('frames must be 1..15000')
-    data=shared_module(a.jump)
+    data=sequence_module() if a.sequence else shared_module(a.jump)
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-shared-tracks-') as tmp:
         rmt=Path(tmp)/'module.rmt'; sap_path=Path(tmp)/'reference.sap'
         rmt.write_bytes(fixture(1,0,1,0,1,False))
@@ -53,7 +65,7 @@ def main():
         for frame,(left,right) in enumerate(zip(actual,ref)):
             if left!=right:
                 raise RuntimeError(f'frame={frame}: Sauti={left} ASAP={right}')
-    print(f'PASS: shared-suffix stereo tracks jump={a.jump}, {a.frames} register rows')
+    print(f'PASS: stereo tracks jump={a.jump} sequence={a.sequence}, {a.frames} register rows')
 
 
 if __name__=='__main__':

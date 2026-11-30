@@ -125,6 +125,18 @@ static void shared_tracks(const maktabasauti_registry_t *registry)
     CHECK(maktabasauti_decoder_read(decoder,replayed,200,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==200 &&
           !memcmp(replayed,samples+950u*2u,sizeof(replayed)));
     maktabasauti_decoder_close(decoder);
+    /* The next track events are the same bytes as the sequence entries. */
+    data[4]=0x38; m[14]=0x2d;
+    { static const uint8_t sequence[]={0,1,0,1,0,1,0,1,0xfe,0,0x2d,0x40};
+      memcpy(m+0x2d,sequence,sizeof(sequence)); }
+    CHECK(maktabasauti_io_from_memory(data,6u+0x39u,NULL,&io)==MAKTABASAUTI_OK);
+    params.io=io; decoder=NULL;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,samples,1500,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1500);
+    CHECK(maktabasauti_decoder_seek(decoder,950,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==950);
+    CHECK(maktabasauti_decoder_read(decoder,replayed,200,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==200 &&
+          !memcmp(replayed,samples+950u*2u,sizeof(replayed)));
+    maktabasauti_decoder_close(decoder);
 }
 
 static void late_error(const maktabasauti_registry_t *registry)

@@ -1539,11 +1539,13 @@ Both cases also match a stereo reference. Owned-stream tests check the
 calculated 256-row cycle length and exact seeking across the wrap in mono
 and stereo.
 Playback also supports tracks with different start addresses that share a
-suffix: the sequencer may read past a later track pointer up to the sequence
-table, while the standalone track-inspection API still reports bounded
+suffix: the sequencer may read past a later track pointer and into sequence
+bytes within the load segment, while the standalone track-inspection API reports bounded
 slices. Synthetic stereo fixtures with sequential reading and a jump into
 the shared suffix each matched 100 local ASAP register snapshots; the
 optional reference suite repeats both checks.
+A stereo fixture with tracks continuing into sequence data matched 300
+local ASAP register snapshots; indexed reads remain bounded by the segment.
 Instrument replay similarly permits its table and envelope to overlap other
 instrument data, while remaining bounded by the module and the 8-bit index.
 An overlapping stereo fixture matched 100 local ASAP register snapshots;

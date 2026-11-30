@@ -536,6 +536,18 @@ static void test_shared_track_suffix(void)
     CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
           row.channel[0].event.note==3 && row.channel[1].event.note==2);
+    /* A track may continue into the sequence rather than ending at it. */
+    m[0x14]=0x1e; m[0x15]=m[0x18]=0;
+    m[0x1e]=0xc1; m[0x1f]=3;
+    m[0x20]=m[0x21]=0; m[0x22]=m[0x23]=255;
+    CHECK(atari8_rmt_track(&info,0,&track)==ATARI8_RMT_OK && track.size==2);
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK && row.channel[0].event.note==1);
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK && row.channel[0].event.note==0);
+    /* An indexed jump still cannot escape the loaded segment. */
+    m[0x1e]=0xbf; m[0x1f]=10;
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_BAD_FORMAT);
 }
 
 static void test_sequence(void)
