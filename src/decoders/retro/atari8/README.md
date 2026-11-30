@@ -2904,6 +2904,10 @@ configuration. A separate test checks generated addresses, track boundaries
 and sequence jumps; the optional reference suite repeats 100 cases per
 configuration. These snapshots do not establish sub-frame timing or PCM
 equivalence.
+With random backward jumps inside the tracks, three additional seeds each
+matched 500 eight-track stereo fixtures over 180 sampled frames (270,000
+register rows). A fixture test verifies that every generated jump targets
+an earlier event boundary; the optional reference suite repeats 100 cases.
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.

@@ -13,7 +13,7 @@ from probe_atari8_rmt_polyphonic_effects import make_case
 from probe_atari8_rmt_stereo_filters import fixture
 
 
-def generated(rng, track_count=2):
+def generated(rng, track_count=2, track_jumps=False):
     data=make_case(rng,wide=True)
     m=bytearray(data[6:])
     m[4]=rng.randint(3,16)
@@ -32,7 +32,9 @@ def generated(rng, track_count=2):
     tracks=[]
     for instrument in range(track_count):
         track=bytearray()
+        row_offsets=[]
         for _ in range(rng.randint(2,10)):
+            row_offsets.append(len(track))
             if rng.randrange(5)==0:
                 track.extend((0x3f,rng.randint(1,8)))
             kind=rng.randrange(3)
@@ -43,7 +45,10 @@ def generated(rng, track_count=2):
                 track.extend(((rng.randrange(4)<<6)|0x3d,rng.randrange(4)))
             else:
                 track.append((rng.randint(1,3)<<6)|0x3e)
-        track.append(0xff)
+        if track_jumps and rng.randrange(2):
+            track.extend((0xbf,rng.choice(row_offsets)))
+        else:
+            track.append(0xff)
         tracks.append(track)
     addresses=[]
     for track in tracks:
@@ -71,6 +76,7 @@ def main():
     p.add_argument('--frames',type=int,default=150)
     p.add_argument('--seed',type=int,default=20261228)
     p.add_argument('--tracks',type=int,default=2,choices=range(2,9),help='number of independently generated tracks')
+    p.add_argument('--track-jumps',action='store_true',help='include backward jumps within tracks')
     a=p.parse_args()
     if not 1<=a.cases<=10000 or not 1<=a.frames<=1000:
         p.error('invalid case or frame count')
@@ -85,7 +91,7 @@ def main():
             raise RuntimeError('reference SAP must contain one module segment')
         start,end=matches[0]
         for case in range(a.cases):
-            data=generated(rng,a.tracks)
+            data=generated(rng,a.tracks,a.track_jumps)
             rmt.write_bytes(data)
             header,n=re.subn(rb'(?m)^TIME [^\r\n]*',b'TIME 05:00',sap[:start])
             if n!=1 or header.count(b'TYPE B\r\n')!=1 or b'FASTPLAY ' in header:

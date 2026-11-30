@@ -11,6 +11,41 @@ def word(data, offset):
 
 
 class PatternFixtures(unittest.TestCase):
+    def test_backward_track_jumps(self):
+        jumps=0
+        for seed in range(100):
+            m=generated(random.Random(seed),8,True)[6:]
+            low=word(m,10)-0x4000
+            high=word(m,12)-0x4000
+            seq=word(m,14)-0x4000
+            addresses=[m[low+i]+256*m[high+i]-0x4000 for i in range(8)]
+            for start,end in zip(addresses,addresses[1:]+[seq]):
+                pos=start
+                row_starts=set()
+                while pos<end:
+                    row_starts.add(pos-start)
+                    first=m[pos]; pos+=1
+                    if first==0xbf:
+                        self.assertLess(pos,end)
+                        target=m[pos]; pos+=1
+                        self.assertIn(target,row_starts-{pos-start-2})
+                        self.assertEqual(pos,end)
+                        jumps+=1
+                        break
+                    if first==0xff:
+                        self.assertEqual(pos,end)
+                        break
+                    if first==0x3f:
+                        self.assertLess(pos,end)
+                        pos+=1
+                        self.assertLess(pos,end)
+                        first=m[pos]; pos+=1
+                    if (first&0x3f)<0x3e:
+                        self.assertLess(pos,end)
+                        pos+=1
+                self.assertEqual(pos,end)
+        self.assertGreater(jumps,100)
+
     def test_track_and_sequence_layout(self):
         for count in range(2,9):
             for seed in range(20):
