@@ -124,6 +124,17 @@ static void test_instrument_names(void)
     word(p+end+2,0x4034); /* title only: names unavailable */
     CHECK(atari8_rmt_parse(p,end+9,&info)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_instrument_name(&info,1,&text)==ATARI8_RMT_OK && !text.data);
+    word(p+6+0x10,0xffff); /* invalid unused instrument still has a name */
+    word(p+end+2,0x403d);
+    memcpy(p+end+4,"Song\0Bad\0Bass\0",14);
+    CHECK(atari8_rmt_parse(p,end+18,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_instrument_name(&info,0,&text)==ATARI8_RMT_OK && text.size==3 && !memcmp(text.data,"Bad",3));
+    CHECK(atari8_rmt_instrument_name(&info,1,&text)==ATARI8_RMT_OK && text.size==4 && !memcmp(text.data,"Bass",4));
+    { Atari8RmtInstrument ins; Atari8RmtInfo bad=info;
+      CHECK(atari8_rmt_instrument_playback(&info,0,&ins)==ATARI8_RMT_BAD_FORMAT);
+      bad.segment_size=0x13; text=before;
+      CHECK(atari8_rmt_instrument_name(&bad,1,&text)==ATARI8_RMT_BAD_FORMAT &&
+            text.data==before.data && text.size==before.size); }
 }
 
 static void test_sequence_address_bounds(void)

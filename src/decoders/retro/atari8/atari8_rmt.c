@@ -695,13 +695,14 @@ Atari8RmtResult atari8_rmt_instrument_name(const Atari8RmtInfo *info, size_t num
     size_t offset;
     if (!info || !name || number>=info->instrument_count) return ATARI8_RMT_BAD_FORMAT;
     if (!info->name || !info->names_size) { *name=text; return ATARI8_RMT_OK; }
+    if (!info->segment || info->instrument_count>64u ||
+        !in_segment(info->load_address,info->segment_size,info->instruments_address,
+                    info->instrument_count*2u)) return ATARI8_RMT_BAD_FORMAT;
     if (info->name_size>=info->names_size) return ATARI8_RMT_BAD_FORMAT;
     offset=info->name_size+1u;
     for (size_t i=0;i<=number;++i) {
-        Atari8RmtInstrument instrument;
-        Atari8RmtResult r=atari8_rmt_instrument_playback(info,i,&instrument);
-        if (r!=ATARI8_RMT_OK) return r;
-        if (!instrument.data) continue;
+        size_t slot=(size_t)(info->instruments_address-info->load_address)+i*2u;
+        if (!le16(info->segment+slot)) continue;
         if (offset==info->names_size) { *name=text; return ATARI8_RMT_OK; }
         if (offset>info->names_size) return ATARI8_RMT_BAD_FORMAT;
         const uint8_t *begin=info->name+offset;

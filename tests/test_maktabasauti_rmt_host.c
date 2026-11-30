@@ -177,6 +177,19 @@ static void instrument_after_sequence(const maktabasauti_registry_t *registry)
     CHECK(maktabasauti_decoder_read(decoder,replayed,200,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==200 &&
           !memcmp(replayed,samples+900u*2u,sizeof(replayed)));
     maktabasauti_decoder_close(decoder);
+    /* A broken unused slot must not hide names or prevent the valid slot playing. */
+    m[0x10]=m[0x11]=0xff; m[0x12]=0x2c; m[0x13]=0x40;
+    m[0x19]=m[0x1d]=7; /* both tracks use instrument 1 */
+    { size_t end=6u+0x3fu;
+      data[end]=0x3f; data[end+1]=0x40; data[end+2]=0x4c; data[end+3]=0x40;
+      memcpy(data+end+4,"Song\0Bad\0Bass\0",14);
+      CHECK(maktabasauti_io_from_memory(data,end+18,NULL,&io)==MAKTABASAUTI_OK); }
+    params.io=io; decoder=NULL;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_get_tag(decoder,"instrument.0",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"Bad"));
+    CHECK(maktabasauti_decoder_get_tag(decoder,"instrument.1",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"Bass"));
+    CHECK(maktabasauti_decoder_read(decoder,samples,1200,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1200);
+    maktabasauti_decoder_close(decoder);
 }
 
 static void late_error(const maktabasauti_registry_t *registry)
