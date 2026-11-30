@@ -40,12 +40,19 @@ def fixture(first, middle, hold, start, track=None, mute=False):
     return b"\xff\xff"+struct.pack("<HH",0x4000,0x4000+length-1)+module
 
 
-def render(module, renderer, asapconv, directory, label):
+def renderer_command(renderer, source, raw, timed_writes=False):
+    command=[str(renderer),str(source),str(raw),"2"]
+    if timed_writes:
+        command.append("--timed-writes")
+    return command
+
+
+def render(module, renderer, asapconv, directory, label, timed_writes=False):
     source=directory/(label+".rmt")
     raw=directory/(label+".raw")
     wav=directory/(label+".wav")
     source.write_bytes(module)
-    subprocess.run([str(renderer),str(source),str(raw),"2"],check=True,capture_output=True)
+    subprocess.run(renderer_command(renderer,source,raw,timed_writes),check=True,capture_output=True)
     subprocess.run([str(asapconv),"-o",str(wav),"-t","00:02","-R",str(RATE),str(source)],
                    check=True,capture_output=True)
     actual=raw.read_bytes()
@@ -83,6 +90,7 @@ def main():
     p.add_argument("--start",type=int,default=25,help="initial video frames, 1..47")
     p.add_argument("--dump",type=Path,help="Sauti register dump executable")
     p.add_argument("--asapscan",type=Path,help="ASAP register dump executable")
+    p.add_argument("--timed-writes",action="store_true",help="use experimental Sauti write timing")
     a=p.parse_args()
     if not 1<=a.start<=47:
         p.error("start must be 1..47")
@@ -96,8 +104,8 @@ def main():
                     module=fixture(first,middle,hold,a.start)
                     if a.dump:
                         check_registers(module,directory,a.dump.resolve(),a.asapscan.resolve(),a.start,hold,first,middle)
-                    baseline=render(fixture(first,first,hold,a.start),a.renderer.resolve(),a.asapconv.resolve(),directory,"base")
-                    changed=render(module,a.renderer.resolve(),a.asapconv.resolve(),directory,"changed")
+                    baseline=render(fixture(first,first,hold,a.start),a.renderer.resolve(),a.asapconv.resolve(),directory,"base",a.timed_writes)
+                    changed=render(module,a.renderer.resolve(),a.asapconv.resolve(),directory,"changed",a.timed_writes)
                     frequency=1773447/(56*(first+1))
                     deltas=[]
                     for original,excursion in zip(baseline,changed):

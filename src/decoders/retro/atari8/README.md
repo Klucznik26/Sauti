@@ -1337,6 +1337,15 @@ The offsets are nominal final instruction cycles inferred from one ASAP
 driver, not measured hardware bus events; NTSC and other drivers have not
 been validated. Keep default playback unchanged.
 
+The tone, phase-transition and gate probes also accept `--timed-writes`.
+With the experimental schedule, 24 isolated frequency excursions at one
+start point still differed by at most 0.24 degrees from ASAP. In 20 mute
+cases and five same-note retriggers, its relative phases were unchanged
+from the simultaneous-write mode: Sauti preserved phase through every
+mute, while ASAP inverted it in 10 of 20. Thus this particular scheduled
+write model does not explain the muted-tone phase discrepancy; it also
+does not establish which emulator matches a physical POKEY.
+
 `tests/probe_atari8_rmt_pcm_tones.py` uses a generated mono fixture to
 repeat the PCM comparison for direct pure dividers 6, 12, 31, 60 and 100.
 In a local five-second probe, whole-second positive zero-crossing counts

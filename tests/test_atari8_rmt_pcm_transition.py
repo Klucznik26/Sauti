@@ -2,7 +2,7 @@
 """Check the synthetic phase-transition fixture independently of ASAP."""
 import unittest
 
-from probe_atari8_rmt_pcm_transition import fixture, wrap
+from probe_atari8_rmt_pcm_transition import fixture, renderer_command, wrap
 
 
 class TestTransitionFixture(unittest.TestCase):
@@ -26,6 +26,11 @@ class TestTransitionFixture(unittest.TestCase):
     def test_wrapping(self):
         self.assertEqual(wrap(181),-179)
         self.assertEqual(wrap(-181),179)
+
+    def test_timed_renderer_is_opt_in(self):
+        self.assertEqual(renderer_command("render","source","output"),["render","source","output","2"])
+        self.assertEqual(renderer_command("render","source","output",True),
+                         ["render","source","output","2","--timed-writes"])
 
     def test_mute_and_retrigger_layout(self):
         track=bytes((0xc0,3,0x3e,5,0xc0,3,0x3e,57))

@@ -34,6 +34,7 @@ def main():
     parser.add_argument("asapconv",type=Path)
     parser.add_argument("--dump",type=Path)
     parser.add_argument("--asapscan",type=Path)
+    parser.add_argument("--timed-writes",action="store_true",help="use experimental Sauti write timing")
     args=parser.parse_args()
     if (args.dump is None)!=(args.asapscan is None):
         parser.error("--dump and --asapscan must be supplied together")
@@ -52,8 +53,8 @@ def main():
             for label,hold,control,changed in scenarios:
                 if args.dump:
                     check_registers(changed,directory,args.dump.resolve(),args.asapscan.resolve(),frequency,hold)
-                base=render(control,args.renderer.resolve(),args.asapconv.resolve(),directory,"base")
-                gated=render(changed,args.renderer.resolve(),args.asapconv.resolve(),directory,"gated")
+                base=render(control,args.renderer.resolve(),args.asapconv.resolve(),directory,"base",args.timed_writes)
+                gated=render(changed,args.renderer.resolve(),args.asapconv.resolve(),directory,"gated",args.timed_writes)
                 hz=1773447/(56*(frequency+1))
                 values=[]
                 for original,excursion in zip(base,gated):

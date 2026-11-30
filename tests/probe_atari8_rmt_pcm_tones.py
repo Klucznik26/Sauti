@@ -15,6 +15,7 @@ def main():
     parser.add_argument("--diagnostic-clock",type=int)
     parser.add_argument("--diagnostic-delay",type=int,default=0)
     parser.add_argument("--diagnostic-invert",action="store_true")
+    parser.add_argument("--timed-writes",action="store_true",help="use experimental Sauti write timing")
     args=parser.parse_args()
     original=args.fixture.read_bytes()
     if len(original)!=6+0x33 or original[6:10]!=b"RMT4":
@@ -38,6 +39,8 @@ def main():
                 cmd.extend(("--diagnostic-delay",str(args.diagnostic_delay)))
             if args.diagnostic_invert:
                 cmd.append("--diagnostic-invert")
+            if args.timed_writes:
+                cmd.append("--timed-writes")
             subprocess.run(cmd,check=True)
 
 
