@@ -644,7 +644,9 @@ static void test_early_end_volume(void)
         CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK && row.channel[0].event.type==ATARI8_RMT_NOTE);
         CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK && row.sequence_line==1 &&
               row.channel[0].has_event && row.channel[0].event.type==ATARI8_RMT_VOLUME &&
-              row.channel[0].event.volume==(note ? 12u : 1u));
+              row.channel[0].event.volume==(note ? 12u : 1u) &&
+              row.channel[0].has_pending_note==(note!=0) &&
+              (!note || row.channel[0].pending_note==5));
     }
 }
 

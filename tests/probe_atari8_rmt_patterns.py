@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Compare randomized multi-pattern stereo sequences with a local ASAP player."""
+import argparse
+import random
+import re
+import struct
+import subprocess
+import tempfile
+from pathlib import Path
+
+from probe_atari8_rmt_driver_tuning import read_reference, segments
+from probe_atari8_rmt_polyphonic_effects import make_case
+from probe_atari8_rmt_stereo_filters import fixture
+
+
+def generated(rng):
+    data=make_case(rng,wide=True)
+    m=bytearray(data[6:])
+    m[4]=rng.randint(3,16)
+    m[5]=rng.randint(1,8)
+    track_start=m[0x14]+256*m[0x16]-0x4000
+    m=m[:track_start]
+    tracks=[]
+    for instrument in range(2):
+        track=bytearray()
+        for _ in range(rng.randint(2,10)):
+            if rng.randrange(5)==0:
+                track.extend((0x3f,rng.randint(1,8)))
+            kind=rng.randrange(3)
+            if kind==0:
+                track.extend(((rng.randrange(4)<<6)|rng.randrange(61),
+                              (instrument<<2)|rng.randrange(4)))
+            elif kind==1:
+                track.extend(((rng.randrange(4)<<6)|0x3d,rng.randrange(4)))
+            else:
+                track.append((rng.randint(1,3)<<6)|0x3e)
+        track.append(0xff)
+        tracks.append(track)
+    addresses=[]
+    for track in tracks:
+        addresses.append(0x4000+len(m))
+        m.extend(track)
+    m[0x14:0x18]=bytes((addresses[0]&255,addresses[1]&255,addresses[0]>>8,addresses[1]>>8))
+    sequence=0x4000+len(m)
+    m[14:16]=struct.pack('<H',sequence)
+    for _ in range(3):
+        line=[rng.choice((0,1,255)) for _ in range(8)]
+        if all(v==255 for v in line):
+            line[0]=0
+        m.extend(line)
+    target=rng.randrange(3)
+    m.extend((0xfe,target,(sequence+target*8)&255,(sequence+target*8)>>8))
+    return b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(m)-1)+m
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('dump',type=Path)
+    p.add_argument('asapscan',type=Path)
+    p.add_argument('--cases',type=int,default=100)
+    p.add_argument('--frames',type=int,default=150)
+    p.add_argument('--seed',type=int,default=20261228)
+    a=p.parse_args()
+    if not 1<=a.cases<=10000 or not 1<=a.frames<=1000:
+        p.error('invalid case or frame count')
+    rng=random.Random(a.seed)
+    with tempfile.TemporaryDirectory(prefix='sauti-rmt-patterns-') as tmp:
+        rmt=Path(tmp)/'module.rmt'; sap_path=Path(tmp)/'module.sap'
+        rmt.write_bytes(fixture(1,0,1,0,1,False))
+        subprocess.run([str(a.asapscan.with_name('asapconv').resolve()),'-o',str(sap_path),str(rmt)],check=True,capture_output=True)
+        sap=sap_path.read_bytes()
+        matches=[(start,end) for address,start,end in segments(sap) if address==0x4000]
+        if len(matches)!=1:
+            raise RuntimeError('reference SAP must contain one module segment')
+        start,end=matches[0]
+        for case in range(a.cases):
+            data=generated(rng)
+            rmt.write_bytes(data)
+            header,n=re.subn(rb'(?m)^TIME [^\r\n]*',b'TIME 05:00',sap[:start])
+            if n!=1 or header.count(b'TYPE B\r\n')!=1 or b'FASTPLAY ' in header:
+                raise RuntimeError('unexpected SAP header')
+            header=header.replace(b'TYPE B\r\n',b'TYPE B\r\nFASTPLAY '+str(312//data[12]).encode()+b'\r\n',1)
+            sap_path.write_bytes(header+data[2:]+sap[end:])
+            ref=read_reference(a.asapscan.resolve(),sap_path,a.frames)
+            run=subprocess.run([str(a.dump.resolve()),str(rmt),str(a.frames)],check=True,capture_output=True,text=True)
+            got=[[int(x,16) for x in line.split()[1:]] for line in run.stdout.splitlines()]
+            if len(got)!=a.frames:
+                raise RuntimeError('incorrect trace length')
+            for frame,(left,right) in enumerate(zip(got,ref)):
+                if left!=right:
+                    raise RuntimeError(f'seed={a.seed} case={case} frame={frame} data={data.hex()} Sauti={left} ASAP={right}')
+    print(f'PASS: {a.cases} randomized pattern cases, {a.cases*a.frames} register rows')
+
+
+if __name__=='__main__':
+    main()

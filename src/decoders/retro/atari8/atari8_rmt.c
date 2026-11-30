@@ -745,6 +745,10 @@ Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,
             for (unsigned ch=0;ch<next.info.channels;++ch) {
                 Atari8RmtRow *source=&output.channel[ch], *target=&pending[ch];
                 if (!source->has_event) continue;
+                if (source->event.type==ATARI8_RMT_NOTE) {
+                    target->has_pending_note=true;
+                    target->pending_note=source->event.note;
+                }
                 target->has_event=true;
                 target->event=source->event;
                 target->event.type=ATARI8_RMT_VOLUME;
@@ -757,6 +761,10 @@ Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,
         for (unsigned ch=0;ch<next.info.channels;++ch) {
             Atari8RmtRow *source=&output.channel[ch], *target=&pending[ch];
             if (!target->has_event) continue;
+            if (!source->has_event || source->event.type!=ATARI8_RMT_NOTE) {
+                source->has_pending_note=target->has_pending_note;
+                source->pending_note=target->pending_note;
+            }
             if (!source->has_event) { source->has_event=true; source->event=target->event; }
         }
         output.speed=next.speed;

@@ -74,6 +74,10 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         for (unsigned ch=0;ch<row.channels;++ch) {
             const Atari8RmtRow *event=&row.channel[ch];
             if (!event->has_event) continue;
+            if (event->has_pending_note && next.active[ch]) {
+                next.voice[ch].note=event->pending_note;
+                next.voice[ch].track_note=event->pending_note;
+            }
             next.track_volume[ch]=event->event.volume;
             if (event->event.type==ATARI8_RMT_NOTE) {
                 Atari8RmtInstrument instrument;

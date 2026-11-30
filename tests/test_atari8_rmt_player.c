@@ -58,6 +58,33 @@ static void playback(bool stereo)
     CHECK(r==ATARI8_RMT_BAD_FORMAT && player.frames<4000);
 }
 
+static void early_end_note_test(void)
+{
+    uint8_t data[128], instrument[19], *m=data+6;
+    Atari8RmtPlayer player;
+    int16_t frame[2];
+    fixture(data,false);
+    memcpy(instrument,m+0x14,sizeof(instrument));
+    memset(m+0x10,0,0x31);
+    data[4]=0x40; data[5]=0x40;
+    m[4]=4; m[5]=1;
+    m[8]=0x10; m[10]=0x12; m[12]=0x14; m[14]=0x31;
+    m[0x10]=0x16; m[0x11]=0x40;
+    m[0x12]=0x29; m[0x13]=0x2e; m[0x14]=m[0x15]=0x40;
+    { static const uint8_t tracks[]={0xc5,3,0x14,3,0xff,0xc6,3,0xff};
+      memcpy(m+0x29,tracks,sizeof(tracks)); }
+    { static const uint8_t sequence[]={0,1,255,255, 255,255,255,255, 0xfe,1,0x35,0x40};
+      memcpy(m+0x31,sequence,sizeof(sequence)); }
+    memcpy(m+0x16,instrument,sizeof(instrument));
+    CHECK(atari8_rmt_player_open(&player,data,6u+0x41u,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK && player.voice[0].note==5);
+    for (unsigned i=0;i<2000 && player.song.sequence_line==0;++i)
+        CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    CHECK(player.song.sequence_line==1 && player.voice[0].note==20 &&
+          player.voice[0].track_note==20 && player.voice[0].envelope.looped &&
+          player.track_volume[0]==12);
+}
+
 static void volume_test(void)
 {
     uint8_t data[128];
@@ -605,6 +632,7 @@ int main(int argc, char **argv)
     data[12]=5;
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_UNSUPPORTED);
     playback(false); playback(true);
+    early_end_note_test();
     stripped_v2_test(false); stripped_v2_test(true);
     timed_write_test(false); timed_write_test(true);
     linked_bass_test(false); linked_bass_test(true);

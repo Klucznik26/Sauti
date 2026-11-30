@@ -2884,6 +2884,17 @@ When the destination pattern immediately replaces a pending change on the
 same channel, all four note/volume source-and-destination combinations were
 also compared: 896 stereo cases matched 89,600 sampled ASAP register rows.
 The optional reference suite repeats the pending-note to volume variant.
+An additional multi-pattern test revealed that a note decoded before a
+different channel ends the pattern updates the existing voice's pitch even
+when the instrument is not retriggered. Sauti retains that pending note
+through subsequent volume-only events, while a later note supersedes it.
+The optional reference suite compares 200 generated stereo modules with
+three independently populated patterns, variable track lengths and tempo
+changes over 30,000 frame-boundary register rows. It does not establish
+intermediate-write or PCM equivalence.
+Another 300 cases with seed 20261230 also passed over 60,000 rows. Seed
+20261229 exposed a separate unresolved frequency mismatch at case 275,
+frame 38, so the wider randomized space is not fully compatible yet.
 The generator's `--tempo` mode adds simultaneous conflicting speed changes
 and track jumps on both tracks. In 300 stereo cases, 30,000 sampled rows
 matched ASAP; 100 cases were repeated under ASan/UBSan and added to the
