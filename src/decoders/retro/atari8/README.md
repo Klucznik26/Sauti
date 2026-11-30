@@ -1544,6 +1544,10 @@ table, while the standalone track-inspection API still reports bounded
 slices. Synthetic stereo fixtures with sequential reading and a jump into
 the shared suffix each matched 100 local ASAP register snapshots; the
 optional reference suite repeats both checks.
+Instrument replay similarly permits its table and envelope to overlap other
+instrument data, while remaining bounded by the module and the 8-bit index.
+An overlapping stereo fixture matched 100 local ASAP register snapshots;
+standalone inspection still exposes separately bounded instrument slices.
 The test program accepts local RMT paths and walks their track events; the
 three local modules above yielded 6,865 decoded events in 161 tracks.
 Sequence-line access now handles 4/8 channels, empty tracks, absolute

@@ -27,7 +27,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         Atari8RmtInstrument instrument;
         Atari8RmtText name;
         (void)atari8_rmt_instrument_name(&info,i,&name);
-        if (atari8_rmt_instrument(&info,i,&instrument)==ATARI8_RMT_OK && instrument.data) {
+        (void)atari8_rmt_instrument(&info,i,&instrument);
+        if (atari8_rmt_instrument_playback(&info,i,&instrument)==ATARI8_RMT_OK && instrument.data) {
             Atari8RmtVoice voice;
             if (atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK) {
                 Atari8RmtVoiceOutput output;

@@ -582,8 +582,8 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
     return ATARI8_RMT_OK;
 }
 
-Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
-                                      Atari8RmtInstrument *instrument)
+static Atari8RmtResult instrument_at(const Atari8RmtInfo *info, size_t number,
+                                     Atari8RmtInstrument *instrument, bool playback)
 {
     Atari8RmtInstrument x = {0};
     size_t table, limit, address, floor;
@@ -610,21 +610,24 @@ Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
         !in_segment(info->load_address, info->segment_size, (uint16_t)address, 12u))
         return ATARI8_RMT_BAD_FORMAT;
     limit = info->sequence_address;
-    for (size_t n = 0; n < info->instrument_count; ++n) {
-        size_t next = le16(info->segment + table + n * 2u);
-        if (next > address && next < limit)
-            limit = next;
-    }
-    for (size_t n = 0; n < info->track_count; ++n) {
-        size_t next = track_address(info, n);
-        if (next > address && next < limit)
-            limit = next;
+    if (!playback) {
+        for (size_t n = 0; n < info->instrument_count; ++n) {
+            size_t next = le16(info->segment + table + n * 2u);
+            if (next > address && next < limit)
+                limit = next;
+        }
+        for (size_t n = 0; n < info->track_count; ++n) {
+            size_t next = track_address(info, n);
+            if (next > address && next < limit)
+                limit = next;
+        }
     }
     if (limit - address < 12u || limit - info->load_address > info->segment_size)
         return ATARI8_RMT_BAD_FORMAT;
     p = info->segment + address - info->load_address;
     x.data = p;
     x.size = limit - address;
+    if (playback && x.size>256u) x.size=256u;
     x.address = (uint16_t)address;
     x.table_end = p[0]; x.table_loop = p[1];
     x.envelope_end = p[2]; x.envelope_loop = p[3];
@@ -633,6 +636,18 @@ Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
     x.delay = p[8]; x.vibrato = p[9]; x.frequency_shift = p[10];
     *instrument = x;
     return ATARI8_RMT_OK;
+}
+
+Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
+                                      Atari8RmtInstrument *instrument)
+{
+    return instrument_at(info,number,instrument,false);
+}
+
+Atari8RmtResult atari8_rmt_instrument_playback(const Atari8RmtInfo *info, size_t number,
+                                               Atari8RmtInstrument *instrument)
+{
+    return instrument_at(info,number,instrument,true);
 }
 
 Atari8RmtResult atari8_rmt_instrument_name(const Atari8RmtInfo *info, size_t number,
@@ -646,7 +661,7 @@ Atari8RmtResult atari8_rmt_instrument_name(const Atari8RmtInfo *info, size_t num
     offset=info->name_size+1u;
     for (size_t i=0;i<=number;++i) {
         Atari8RmtInstrument instrument;
-        Atari8RmtResult r=atari8_rmt_instrument(info,i,&instrument);
+        Atari8RmtResult r=atari8_rmt_instrument_playback(info,i,&instrument);
         if (r!=ATARI8_RMT_OK) return r;
         if (!instrument.data) continue;
         if (offset==info->names_size) { *name=text; return ATARI8_RMT_OK; }

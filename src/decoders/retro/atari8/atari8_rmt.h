@@ -175,6 +175,11 @@ typedef struct {
  * envelope and note-table semantics are interpreted by the replay engine. */
 Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
                                       Atari8RmtInstrument *instrument);
+/* Replay view: instrument pointers need not delimit each other's data.
+ * Reads remain within the first load segment before the sequence table and
+ * within the player's 8-bit instrument index range. */
+Atari8RmtResult atari8_rmt_instrument_playback(const Atari8RmtInfo *info, size_t number,
+                                               Atari8RmtInstrument *instrument);
 
 typedef struct { const uint8_t *data; size_t size; } Atari8RmtText;
 /* Names are stored only for instruments present, in instrument-number order.

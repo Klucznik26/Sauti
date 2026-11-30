@@ -69,6 +69,36 @@ static void exercise(const maktabasauti_registry_t *registry,bool stereo)
     CHECK(memory.live==0);
 }
 
+static void shared_instruments(const maktabasauti_registry_t *registry)
+{
+    uint8_t data[128]={0},*m=data+6;
+    maktabasauti_io_t io; maktabasauti_open_params_t params={0};
+    maktabasauti_decoder_t *decoder=NULL; size_t got; uint64_t actual;
+    int16_t samples[1200*2],replayed[200*2];
+    data[0]=data[1]=0xff; data[3]=data[5]=0x40; data[4]=0x4e;
+    memcpy(m,"RMT8",4); m[4]=64; m[5]=m[6]=m[7]=1;
+    m[8]=0x10; m[9]=0x40; m[10]=0x14; m[11]=0x40;
+    m[12]=0x16; m[13]=0x40; m[14]=0x43; m[15]=0x40;
+    m[0x10]=0x18; m[0x11]=0x40; m[0x12]=0x28; m[0x13]=0x40;
+    m[0x14]=0x3b; m[0x15]=0x3f; m[0x16]=m[0x17]=0x40;
+    { static const uint8_t first[]={12,12,25,13,0,0,0,0,0,0,0,0,0,0xff,0x0a,0};
+      static const uint8_t second[]={12,12,16,13,0,0,0,0,0,0,0,0,0,0xff,0x0a,0,0xff,0x0a,0};
+      memcpy(m+0x18,first,sizeof(first)); memcpy(m+0x28,second,sizeof(second)); }
+    { static const uint8_t tracks[]={0xd8,3,0x3e,63,0xde,7,0x3e,63};
+      memcpy(m+0x3b,tracks,sizeof(tracks)); }
+    { static const uint8_t sequence[]={0,1,0,1,0,1,0,1,0xfe,0,0x43,0x40};
+      memcpy(m+0x43,sequence,sizeof(sequence)); }
+    CHECK(maktabasauti_io_from_memory(data,6u+0x4fu,NULL,&io)==MAKTABASAUTI_OK);
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.io=io; params.registry=registry;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,samples,1200,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1200);
+    CHECK(maktabasauti_decoder_seek(decoder,900,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==900);
+    CHECK(maktabasauti_decoder_read(decoder,replayed,200,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==200 &&
+          !memcmp(replayed,samples+900u*2u,sizeof(replayed)));
+    maktabasauti_decoder_close(decoder);
+}
+
 static void shared_tracks(const maktabasauti_registry_t *registry)
 {
     uint8_t original[128],data[128]={0},*m=data+6;
@@ -355,6 +385,7 @@ int main(int argc, char **argv)
 #endif
     exercise(registry,false); exercise(registry,true);
     shared_tracks(registry);
+    shared_instruments(registry);
     late_error(registry);
     options_test(registry);
     subsong_test(registry);

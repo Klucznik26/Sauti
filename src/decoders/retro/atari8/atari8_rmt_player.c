@@ -83,7 +83,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
             if (event->event.type==ATARI8_RMT_NOTE) {
                 Atari8RmtInstrument instrument;
                 Atari8RmtVoice previous=next.voice[ch];
-                r=atari8_rmt_instrument(&next.song.info,event->event.instrument,&instrument);
+                r=atari8_rmt_instrument_playback(&next.song.info,event->event.instrument,&instrument);
                 if (r!=ATARI8_RMT_OK || !instrument.data) {
                     /* An old index may decode unrelated bytes as an
                      * instrument reference outside the loaded module. */

@@ -607,6 +607,39 @@ static void test_instruments(void)
     CHECK(atari8_rmt_instrument(&info,0,&instrument)==ATARI8_RMT_BAD_FORMAT);
 }
 
+static void test_shared_instrument_data(void)
+{
+    uint8_t p[128],*m=p+6; Atari8RmtInfo info;
+    Atari8RmtInstrument bounded,playable; Atari8RmtEnvelopeCursor cursor;
+    Atari8RmtEnvelopeStep step;
+    module(p,false,false); word(p+4,0x4047); word(m+14,0x4040);
+    word(m+0x10,0x401a); word(m+0x12,0x402a);
+    m[0x14]=0x3d; m[0x15]=m[0x16]=0; m[0x17]=0x40; m[0x18]=m[0x19]=0;
+    { static const uint8_t first[]={12,12,25,13,0,0,0,0,0,0,0,0,0,0xff,0x0a,0};
+      static const uint8_t second[]={12,12,16,13,0,0,0,0,0,0,0,0,0,0xff,0x0a,0,0xff,0x0a,0};
+      memcpy(m+0x1a,first,sizeof(first)); memcpy(m+0x2a,second,sizeof(second)); }
+    m[0x3d]=0xd8; m[0x3e]=3; m[0x3f]=0xff;
+    { static const uint8_t sequence[]={0,255,255,255,0xfe,0,0x40,0x40};
+      memcpy(m+0x40,sequence,sizeof(sequence)); }
+    CHECK(atari8_rmt_parse(p,6u+0x48u,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_instrument(&info,0,&bounded)==ATARI8_RMT_OK && bounded.size==16);
+    CHECK(atari8_rmt_envelope_init(&cursor,&bounded)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_instrument_playback(&info,0,&playable)==ATARI8_RMT_OK && playable.size==38);
+    CHECK(atari8_rmt_envelope_init(&cursor,&playable)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<5;++i) CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK);
+    CHECK(cursor.looped);
+    word(m+0x12,0x401b); /* second pointer overlaps even the first header */
+    CHECK(atari8_rmt_instrument(&info,0,&bounded)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_instrument_playback(&info,0,&playable)==ATARI8_RMT_OK && playable.size==38);
+    { static const uint8_t names[]="Song\0First\0Second"; Atari8RmtText text;
+      size_t end=6u+0x48u;
+      word(p+end,0x4048); word(p+end+2,0x4048+sizeof(names)-1u);
+      memcpy(p+end+4,names,sizeof(names));
+      CHECK(atari8_rmt_parse(p,end+4+sizeof(names),&info)==ATARI8_RMT_OK);
+      CHECK(atari8_rmt_instrument_name(&info,0,&text)==ATARI8_RMT_OK && text.size==5 && !memcmp(text.data,"First",5));
+      CHECK(atari8_rmt_instrument_name(&info,1,&text)==ATARI8_RMT_OK && text.size==6 && !memcmp(text.data,"Second",6)); }
+}
+
 static void test_envelope(void)
 {
     uint8_t bytes[22]={0};
@@ -773,6 +806,7 @@ int main(int argc, char **argv)
     test_empty_track_resume();
     test_subsongs();
     test_instruments();
+    test_shared_instrument_data();
     test_instrument_names();
     test_v2_inspection();
     test_v2_fastplay();
