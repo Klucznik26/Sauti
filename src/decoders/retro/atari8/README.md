@@ -1489,6 +1489,21 @@ The switch generator was corrected after an earlier run accidentally used
 stationary tracks. The 100-fixture, 300-frame and four-speed results above
 were rerun after the fix; a self-contained fixture test now checks the
 encoded volume and instrument changes.
+
+`tests/probe_atari8_rmt_two_tone_pcm.py` generates two-tone and control
+fixtures, checks their sampled audio registers and SKCTL against a locally
+supplied modified driver, and compares three seconds of PCM. In two audible
+cases (note pairs 28/26 and 32/28), sample correlations against local ASAP
+were 0.185 and 0.084 with the normal clock and no alignment. With the
+diagnostic-only 1,773,490 Hz sample timebase and an 18-sample delay, they
+were 0.986 and 0.985; the two-tone-disabled control was 0.995. In the
+inverse 26/28 case the reference was silent and Sauti had a small startup
+transient (RMS 33 over three seconds). These are isolated synthetic cases,
+not evidence of phase accuracy for arbitrary music or real hardware.
+The probe and reference files remain local; set `RMT_REFERENCE_PCM=1` along
+with `RMT_MODERN_REFERENCE_SAP` and `RMT_ASAPSCAN` to include it in the
+optional regression. The renderer's `--command7-audctl` switch and PCM
+comparison's `--reference` option are diagnostic, not new public settings.
 Tracker command reference: https://github.com/raster-atari-org/RASTER-Music-Tracker/blob/1.36/doc/rmt_en.md
 
 The 1,000-case randomized stereo run with switched instruments, note tables

@@ -44,12 +44,15 @@ done
 "$PYTHON" tests/test_atari8_rmt_tables.py "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_effect_matrix.py "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_two_tone_fixture.py
+"$PYTHON" tests/test_atari8_rmt_two_tone_pcm_fixture.py
 "$PYTHON" tests/test_atari8_rmt_early_end.py "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_patterns.py
 "$PYTHON" tests/test_atari8_rmt_diagnostic_tuning.py "$out/stereo.rmt" "$out/registers"
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/render_atari8_rmt_pcm.c $common -o "$out/render"
 "$out/render" "$out/mono.rmt" "$out/mono.raw" 1
 "$out/render" "$out/stereo.rmt" "$out/stereo.raw" 1
+"$out/render" "$out/stereo.rmt" "$out/stereo-modern.raw" 1 --command7-audctl
+cmp "$out/stereo.raw" "$out/stereo-modern.raw"
 test "$(wc -c < "$out/mono.raw")" -eq 96000
 test "$(wc -c < "$out/stereo.raw")" -eq 192000
 "$PYTHON" tests/test_atari8_rmt_pcm_transition.py
@@ -147,6 +150,9 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         for speed in 1 2 3 4; do
             "$PYTHON" tests/probe_atari8_rmt_two_tone.py "$out/stereo.rmt" "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP" --random 10 --random-only --switch --frames 32 --speed "$speed"
         done
+        if [ "${RMT_REFERENCE_PCM:-0}" = 1 ]; then
+            "$PYTHON" tests/probe_atari8_rmt_two_tone_pcm.py "$out/render" "$out/registers" "$RMT_ASAPSCAN" "$RMT_MODERN_REFERENCE_SAP" --seconds 2
+        fi
     fi
 fi
 printf '%s\n' 'PASS: self-contained RMT regression suite'

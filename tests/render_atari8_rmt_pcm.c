@@ -14,12 +14,14 @@ int main(int argc, char **argv)
     unsigned long seconds, diagnostic_clock=0;
     char *end;
     int16_t frame[2];
-    bool timed=false;
-    if (argc<4 || argc>6 || !*argv[3] || *argv[3]=='-') return 2;
+    bool timed=false, command7=false;
+    Atari8RmtTuning tuning={0};
+    if (argc<4 || argc>7 || !*argv[3] || *argv[3]=='-') return 2;
     errno=0; seconds=strtoul(argv[3],&end,10);
     if (errno || *end || !seconds || seconds>120) return 2;
     for (int i=4;i<argc;++i) {
         if (!strcmp(argv[i],"--timed-writes")) { if (timed) return 2; timed=true; continue; }
+        if (!strcmp(argv[i],"--command7-audctl")) { if (command7) return 2; command7=true; continue; }
         if (diagnostic_clock || !*argv[i] || *argv[i]=='-') return 2;
         errno=0; diagnostic_clock=strtoul(argv[i],&end,10);
         if (errno || *end || diagnostic_clock<1700000u || diagnostic_clock>1850000u) return 2;
@@ -39,6 +41,12 @@ int main(int argc, char **argv)
     if (diagnostic_clock) player->pcm.clock_hz=(uint32_t)diagnostic_clock;
     if (timed && atari8_rmt_player_set_timed_writes(player,true)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
+    }
+    if (command7) {
+        tuning.present=ATARI8_RMT_COMMAND7_AUDCTL;
+        if (atari8_rmt_player_set_tuning(player,&tuning)!=ATARI8_RMT_OK) {
+            free(data); free(player); return 1;
+        }
     }
     output=fopen(argv[2],"wb");
     if (!output) { free(data); free(player); return 2; }

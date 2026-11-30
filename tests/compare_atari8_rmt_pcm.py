@@ -85,6 +85,8 @@ def main():
     parser.add_argument("--diagnostic-invert",action="store_true",help="invert Sauti PCM polarity (diagnostic)")
     parser.add_argument("--reference-clock-diagnostic",action="store_true",help="show the local ASAP fixed-point PAL timebase")
     parser.add_argument("--timed-writes",action="store_true",help="use experimental Sauti register-write schedule")
+    parser.add_argument("--command7-audctl",action="store_true",help="use the alternate command-7 interpretation")
+    parser.add_argument("--reference",type=Path,help="separate local reference SAP")
     args=parser.parse_args()
     if not 1<=args.seconds<=120:
         parser.error("seconds must be 1..120")
@@ -104,10 +106,12 @@ def main():
             cmd.append(str(args.diagnostic_clock))
         if args.timed_writes:
             cmd.append("--timed-writes")
+        if args.command7_audctl:
+            cmd.append("--command7-audctl")
         subprocess.run(cmd,check=True)
         subprocess.run([str(args.asapconv.resolve()),"-o",str(wav),"-t",
                         f"{args.seconds//60:02}:{args.seconds%60:02}","-R",str(RATE),
-                        str(args.module.resolve())],check=True)
+                        str((args.reference or args.module).resolve())],check=True)
         with wave.open(str(wav),"rb") as ref:
             channels=ref.getnchannels()
             if channels not in (1,2) or ref.getsampwidth()!=2 or ref.getframerate()!=RATE or ref.getnframes()!=frames:
