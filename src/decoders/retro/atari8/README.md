@@ -1546,6 +1546,8 @@ the shared suffix each matched 100 local ASAP register snapshots; the
 optional reference suite repeats both checks.
 A stereo fixture with tracks continuing into sequence data matched 300
 local ASAP register snapshots; indexed reads remain bounded by the segment.
+A track can also start inside the sequence; a separate stereo fixture matched
+300 ASAP register snapshots. Standalone inspection retains its earlier bounds.
 Instrument replay similarly permits its table and envelope to overlap other
 instrument data, while remaining bounded by the module and the 8-bit index.
 An overlapping stereo fixture matched 100 local ASAP register snapshots;

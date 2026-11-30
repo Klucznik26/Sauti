@@ -323,8 +323,8 @@ static uint16_t track_address(const Atari8RmtInfo *info, size_t number)
            ((uint16_t)info->segment[hi + number] << 8);
 }
 
-Atari8RmtResult atari8_rmt_track(const Atari8RmtInfo *info, size_t number,
-                                 Atari8RmtTrack *track)
+static Atari8RmtResult track_at(const Atari8RmtInfo *info, size_t number,
+                                Atari8RmtTrack *track, bool playback)
 {
     Atari8RmtTrack result = {0};
     uint16_t address;
@@ -342,12 +342,12 @@ Atari8RmtResult atari8_rmt_track(const Atari8RmtInfo *info, size_t number,
         *track = result;
         return ATARI8_RMT_OK;
     }
-    if (address < info->load_address || address >= info->sequence_address ||
+    if (address < info->load_address || (!playback && address >= info->sequence_address) ||
         (size_t)(address - info->load_address) >= info->segment_size ||
         (size_t)address < (size_t)info->tracks_hi_address + info->track_count)
         return ATARI8_RMT_BAD_FORMAT;
-    limit = info->sequence_address;
-    for (size_t n = 0; n < info->track_count; ++n) {
+    limit = playback ? (size_t)info->load_address + info->segment_size : info->sequence_address;
+    for (size_t n = 0; !playback && n < info->track_count; ++n) {
         uint16_t next = track_address(info, n);
         if (next > address && next < limit)
             limit = next;
@@ -359,6 +359,12 @@ Atari8RmtResult atari8_rmt_track(const Atari8RmtInfo *info, size_t number,
     result.address = address;
     *track = result;
     return ATARI8_RMT_OK;
+}
+
+Atari8RmtResult atari8_rmt_track(const Atari8RmtInfo *info, size_t number,
+                                 Atari8RmtTrack *track)
+{
+    return track_at(info,number,track,false);
 }
 
 Atari8RmtResult atari8_rmt_event(const Atari8RmtTrack *track, size_t *offset,
@@ -787,15 +793,8 @@ static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
                     continue;
                 }
                 if (line.tracks[ch]!=0xffu) {
-                    r=atari8_rmt_track(&song->info,line.tracks[ch],&track);
+                    r=track_at(&song->info,line.tracks[ch],&track,true);
                     if (r!=ATARI8_RMT_OK) return r;
-                    if (track.data) {
-                        /* Indexed playback can cross track and sequence
-                         * boundaries, but never the loaded segment. */
-                        size_t offset=(size_t)(track.address-song->info.load_address);
-                        size_t available=song->info.segment_size-offset;
-                        track.size=available<256u ? available : 256u;
-                    }
                 }
                 atari8_rmt_track_cursor_init(&song->channel[ch],&track);
             }

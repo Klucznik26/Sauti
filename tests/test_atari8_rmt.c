@@ -548,6 +548,14 @@ static void test_shared_track_suffix(void)
     m[0x1e]=0xbf; m[0x1f]=10;
     CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_BAD_FORMAT);
+    /* A track can also start inside the sequence itself. */
+    m[0x14]=0x20;
+    CHECK(atari8_rmt_track(&info,0,&track)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK && row.channel[0].event.note==0);
+    m[0x14]=0x28;
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_BAD_FORMAT);
 }
 
 static void test_sequence(void)
