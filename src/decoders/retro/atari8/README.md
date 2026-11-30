@@ -1621,6 +1621,10 @@ The replay view also permits instrument data to overlap sequence bytes,
 provided they remain inside the first load segment. A synthetic stereo
 fixture matched 300 register snapshots against local ASAP; this does not
 establish PCM or hardware timing equivalence.
+Playback also accepts an instrument beginning after the sequence's loop
+within the first segment. A synthetic stereo case matched 300 ASAP register
+snapshots; a public-decoder test covers playback and exact seek. Inspection
+retains its stricter boundary, and truncated headers remain invalid.
 The test program accepts local RMT paths and walks their track events; the
 three local modules above yielded 6,865 decoded events in 161 tracks.
 Sequence-line access now handles 4/8 channels, empty tracks, absolute

@@ -67,6 +67,7 @@ test "$(wc -c < "$out/stereo.raw")" -eq 192000
 if [ -n "${RMT_ASAPSCAN:-}" ]; then
     "$PYTHON" tests/probe_atari8_rmt_shared_instruments.py "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_shared_instruments.py "$out/registers" "$RMT_ASAPSCAN" --sequence
+    "$PYTHON" tests/probe_atari8_rmt_shared_instruments.py "$out/registers" "$RMT_ASAPSCAN" --start-in-sequence
     "$PYTHON" tests/probe_atari8_rmt_shared_tracks.py "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_shared_tracks.py "$out/registers" "$RMT_ASAPSCAN" --jump
     "$PYTHON" tests/probe_atari8_rmt_shared_tracks.py "$out/registers" "$RMT_ASAPSCAN" --sequence

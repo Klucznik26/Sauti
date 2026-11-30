@@ -43,15 +43,29 @@ def sequence_module():
     return b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(m)-1)+m
 
 
+def instrument_after_sequence():
+    m=bytearray(fixture(1,0,1,0,1,False)[6:6+0x18])
+    m[4]=64; m[5]=1
+    m[0x14:0x18]=bytes((0x18,0x1c,0x40,0x40))
+    m.extend((0xd8,3,0x3e,63,0xde,3,0x3e,63))
+    sequence=0x4000+len(m)
+    m[14:16]=struct.pack('<H',sequence)
+    m.extend((0,1,0,1,0,1,0,1,0xfe,0,sequence&255,sequence>>8))
+    m[0x10:0x14]=struct.pack('<HH',0x4000+len(m),0)
+    m.extend((12,12,16,13,0,0,0,0,0,0,0,0,0,0xff,0x0a,0,0xff,0x0a,0))
+    return b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(m)-1)+m
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('dump',type=Path); p.add_argument('asapscan',type=Path)
     p.add_argument('--frames',type=int,default=100)
     p.add_argument('--sequence',action='store_true',help='overlap envelope and sequence data')
+    p.add_argument('--start-in-sequence',action='store_true',help='place instrument after sequence loop')
     a=p.parse_args()
     if not 1<=a.frames<=15000:
         p.error('frames must be 1..15000')
-    data=sequence_module() if a.sequence else shared_module()
+    data=instrument_after_sequence() if a.start_in_sequence else (sequence_module() if a.sequence else shared_module())
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-shared-instruments-') as tmp:
         rmt=Path(tmp)/'module.rmt'; sap_path=Path(tmp)/'reference.sap'
         rmt.write_bytes(fixture(1,0,1,0,1,False))
@@ -73,7 +87,8 @@ def main():
         for frame,(left,right) in enumerate(zip(actual,ref)):
             if left!=right:
                 raise RuntimeError(f'frame={frame}: Sauti={left} ASAP={right}')
-    print(f'PASS: overlapping stereo {"sequence" if a.sequence else "instruments"}, {a.frames} register rows')
+    label='instrument after sequence' if a.start_in_sequence else ('overlapping sequence' if a.sequence else 'overlapping instruments')
+    print(f'PASS: stereo {label}, {a.frames} register rows')
 
 
 if __name__=='__main__':

@@ -612,7 +612,7 @@ static Atari8RmtResult instrument_at(const Atari8RmtInfo *info, size_t number,
     }
     floor = (size_t)info->tracks_hi_address + info->track_count;
     if (address < floor || address < info->load_address ||
-        address >= info->sequence_address ||
+        (!playback && address >= info->sequence_address) ||
         !in_segment(info->load_address, info->segment_size, (uint16_t)address, 12u))
         return ATARI8_RMT_BAD_FORMAT;
     limit = playback ? (size_t)info->load_address + info->segment_size :
