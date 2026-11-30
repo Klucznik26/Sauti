@@ -9,14 +9,14 @@ typedef struct {
     const maktabasauti_host_t *host;
     Atari8RmtStream *stream;
     unsigned channels;
-    bool text_latin1;
+    bool text_latin1, text_atascii;
     maktabasauti_result_t terminal;
     const char *error;
 } RmtCodec;
 
 typedef struct {
     uint32_t rate, loops, start_line;
-    bool ntsc, explicit_clock, infinite, explicit_loops, text_latin1;
+    bool ntsc, explicit_clock, infinite, explicit_loops, text_latin1, text_atascii;
     Atari8RmtTuning tuning;
 } RmtOptions;
 
@@ -110,8 +110,9 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     s=host->option(host->user,"rmt.start_line");
     if (s && !number(s,255,&out->start_line)) return false;
     s=host->option(host->user,"rmt.text_encoding");
-    if (s && !word_equal(s,"utf8") && !word_equal(s,"latin1")) return false;
+    if (s && !word_equal(s,"utf8") && !word_equal(s,"latin1") && !word_equal(s,"atascii")) return false;
     if (s) out->text_latin1=word_equal(s,"latin1");
+    if (s) out->text_atascii=word_equal(s,"atascii");
     s=host->option(host->user,"loop");
     if (s) {
         if (!word_equal(s,"on") && !word_equal(s,"off")) return false;
@@ -248,6 +249,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     codec=host->alloc(host->user,sizeof(*codec));
     if (!codec) return MAKTABASAUTI_E_NO_MEMORY;
     memset(codec,0,sizeof(*codec)); codec->host=host; codec->text_latin1=config.text_latin1;
+    codec->text_atascii=config.text_atascii;
     allocator=(Atari8RmtAllocator){(void *)host,host_alloc,host_free};
     result=atari8_rmt_stream_open_alloc(&codec->stream,data,size,config.start_line,config.rate,config.ntsc,&allocator);
     if (result!=ATARI8_RMT_OK) { host->free(host->user,codec); return map_result(result); }
@@ -361,7 +363,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
         if (r!=ATARI8_RMT_OK) return map_result(r);
     } else return MAKTABASAUTI_E_OUT_OF_RANGE;
     if (!text.data) return MAKTABASAUTI_E_OUT_OF_RANGE;
-    atascii=info->version==2u && !prefix_equal(key,"instrument.");
+    atascii=(info->version==2u && !prefix_equal(key,"instrument.")) ||
+            (info->version==1u && codec->text_atascii);
     if (atascii) {
         size_t bytes=0;
         for (size_t i=0;i<text.size;++i) {
@@ -386,8 +389,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
         buffer[out]='\0';
         return MAKTABASAUTI_OK;
     }
-    /* RMT does not declare an encoding: UTF-8 validation is the default;
-     * Latin-1 is an explicit caller choice, never automatic detection. */
+    /* RMT v1 does not declare an encoding: UTF-8 validation is the default;
+     * Latin-1 and ATASCII are explicit choices, never automatic detection. */
     size_t bytes=text.size;
     if (codec->text_latin1) {
         for (size_t i=0;i<text.size;++i) if (text.data[i]>=0x80u) ++bytes;

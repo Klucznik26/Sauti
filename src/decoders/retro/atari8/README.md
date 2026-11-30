@@ -2648,8 +2648,11 @@ about PCM or register writes between sampled frame boundaries.
     ASAN_OPTIONS=detect_leaks=0 build/fuzz_atari8_rmt -runs=100000 /path/to/local/seed-corpus
 
 Callers may explicitly set `rmt.text_encoding=latin1` to convert ISO-8859-1
-title and instrument-name bytes to UTF-8, or `utf8` to select the default
-validation behavior. This is a caller-selected interpretation, not automatic
+title and instrument-name bytes to UTF-8, `atascii` to interpret the
+supported printable ATASCII subset described above, or `utf8` to select the
+default validation behavior. ATASCII inverse-video styling is discarded;
+unsupported graphics still cause the individual tag request to fail. These
+are caller-selected interpretations, not automatic
 encoding detection or an assertion that all RMT metadata uses Latin-1.
 Buffer lengths include UTF-8 expansion and the terminating NUL; unknown
 encoding options are rejected.
