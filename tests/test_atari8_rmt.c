@@ -269,6 +269,13 @@ static void test_subsongs(void)
       memcpy(m+0x20,sequence,sizeof(sequence)); }
     CHECK(atari8_rmt_parse(p,6u+0x2du,&info)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1 && songs.start_lines[0]==0);
+    /* A second song begins at the next disjoint aligned entry. */
+    word(p+4,0x4037); memset(m+0x2d,0xff,3);
+    { static const uint8_t second[]={1,0xff,0xff,0xff,0xfe,4,0x30,0x40};
+      memcpy(m+0x30,second,sizeof(second)); }
+    CHECK(atari8_rmt_parse(p,6u+0x38u,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==2 &&
+          songs.start_lines[0]==0 && songs.start_lines[1]==4);
     n=module(p,true,false); (void)n; m=p+6;
     word(p+4,0x402b);
     memset(m+0x20,255,8); m[0x20]=0;
