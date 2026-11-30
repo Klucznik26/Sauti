@@ -11,6 +11,36 @@ def word(data, offset):
 
 
 class PatternFixtures(unittest.TestCase):
+    def test_extended_pauses_and_lengths(self):
+        lengths=set(); pauses=set()
+        for seed in range(100):
+            m=generated(random.Random(seed),8,True,8,True,True)[6:]
+            lengths.add(m[4])
+            low=word(m,10)-0x4000; high=word(m,12)-0x4000
+            seq=word(m,14)-0x4000
+            tracks=[m[low+i]+256*m[high+i]-0x4000 for i in range(8)]
+            for start,end in zip(tracks,tracks[1:]+[seq]):
+                pos=start
+                while pos<end:
+                    code=m[pos]; pos+=1
+                    if code==0xff:
+                        break
+                    if code==0xbf:
+                        pos+=1
+                        break
+                    if code in (0x3f,0x3e):
+                        self.assertLess(pos,end)
+                        if code==0x3e:
+                            pauses.add(m[pos])
+                            self.assertNotEqual(m[pos],0)
+                        pos+=1
+                    elif (code&0x3f)<0x3e:
+                        self.assertLess(pos,end)
+                        pos+=1
+                self.assertEqual(pos,end)
+        self.assertEqual(lengths,{0,8,32,64,128,255})
+        self.assertEqual(pauses,{1,3,4,16,63,127,255})
+
     def test_multiple_instrument_layout(self):
         for count in range(2,9):
             for seed in range(20):

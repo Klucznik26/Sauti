@@ -54,6 +54,13 @@ int main(int argc, char **argv)
     CHECK(atari8_rmt_analyze_cycle(&info,0,128,&cycle)==ATARI8_RMT_OK &&
           cycle.intro_rows==1 && cycle.intro_ticks==256u*4u &&
           cycle.loop_rows==64 && cycle.loop_ticks==64u*256u*4u);
+    /* A zero track-length byte denotes 256 rows, including a maximum
+     * extended pause, rather than an empty pattern. */
+    fixture(data); data[6+4]=0; data[6+0x2a]=255;
+    CHECK(atari8_rmt_parse(data,size,&info)==ATARI8_RMT_OK && info.track_length==256);
+    CHECK(atari8_rmt_analyze_cycle(&info,0,256,&cycle)==ATARI8_RMT_OK &&
+          cycle.intro_rows==0 && cycle.loop_rows==256 && cycle.loop_ticks==1024);
+    fixture(data); data[6+5]=4;
     data[6+0x2b]=0xfe; data[6+0x2c]=0; data[6+0x2d]=0x2b; data[6+0x2e]=0x40;
     CHECK(atari8_rmt_parse(data,size,&info)==ATARI8_RMT_OK);
     cycle=before;

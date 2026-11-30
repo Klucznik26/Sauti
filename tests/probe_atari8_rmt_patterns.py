@@ -13,10 +13,10 @@ from probe_atari8_rmt_polyphonic_effects import make_case
 from probe_atari8_rmt_stereo_filters import fixture
 
 
-def generated(rng, track_count=2, track_jumps=False, instrument_count=2, switch_instruments=False):
+def generated(rng, track_count=2, track_jumps=False, instrument_count=2, switch_instruments=False, long_pauses=False):
     data=make_case(rng,wide=True)
     m=bytearray(data[6:])
-    m[4]=rng.randint(3,16)
+    m[4]=rng.choice((0,8,32,64,128,255)) if long_pauses else rng.randint(3,16)
     m[5]=rng.randint(1,8)
     if track_count==2 and instrument_count==2:
         track_start=m[0x14]+256*m[0x16]-0x4000
@@ -51,7 +51,10 @@ def generated(rng, track_count=2, track_jumps=False, instrument_count=2, switch_
             elif kind==1:
                 track.extend(((rng.randrange(4)<<6)|0x3d,rng.randrange(4)))
             else:
-                track.append((rng.randint(1,3)<<6)|0x3e)
+                if long_pauses and rng.randrange(2):
+                    track.extend((0x3e,rng.choice((1,3,4,16,63,127,255))))
+                else:
+                    track.append((rng.randint(1,3)<<6)|0x3e)
         if track_jumps and rng.randrange(2):
             track.extend((0xbf,rng.choice(row_offsets)))
         else:
@@ -87,6 +90,7 @@ def main():
     p.add_argument('--track-jumps',action='store_true',help='include backward jumps within tracks')
     p.add_argument('--instruments',type=int,default=2,choices=range(2,9),help='number of independently generated instruments')
     p.add_argument('--switch-instruments',action='store_true',help='vary instruments within each track')
+    p.add_argument('--long-pauses',action='store_true',help='include extended pauses and long pattern lengths')
     a=p.parse_args()
     if not 1<=a.cases<=10000 or not 1<=a.frames<=1000:
         p.error('invalid case or frame count')
@@ -101,7 +105,7 @@ def main():
             raise RuntimeError('reference SAP must contain one module segment')
         start,end=matches[0]
         for case in range(a.cases):
-            data=generated(rng,a.tracks,a.track_jumps,a.instruments,a.switch_instruments)
+            data=generated(rng,a.tracks,a.track_jumps,a.instruments,a.switch_instruments,a.long_pauses)
             rmt.write_bytes(data)
             header,n=re.subn(rb'(?m)^TIME [^\r\n]*',b'TIME 05:00',sap[:start])
             if n!=1 or header.count(b'TYPE B\r\n')!=1 or b'FASTPLAY ' in header:

@@ -2914,6 +2914,16 @@ two more seeds with instrument changes within tracks matched 800 modules
 over 160,000 rows. Independent fixture tests check instrument pointers and
 indices, and the optional reference suite repeats a subset. This does not
 cover arbitrary custom drivers, intermediate writes or PCM fidelity.
+With extended pauses and pattern lengths through 256 rows, two further
+seeds matched 600 eight-track cases over 300,000 sampled rows. A separate
+256-row fixture with a 255-row pause matched 1,100 frames when every channel
+used a track; the cycle analyzer also checks its full 256-row duration.
+In an otherwise identical fixture with empty channels, the local reference
+driver reads a stale track pointer after its 8-bit empty-track countdown
+underflows. Sauti keeps those channels empty, so register traces diverge at
+frame 1020 in that fixture. The stale read depends on driver memory state;
+it is not modeled as a defined RMT event. To reproduce it, append
+`--empty-track` to `tests/probe_atari8_rmt_extended_pause.py`.
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.
