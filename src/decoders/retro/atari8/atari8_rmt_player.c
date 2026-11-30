@@ -90,7 +90,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                 next.active[ch]=true;
             }
         }
-        next.remaining_ticks=(unsigned)row.speed*next.song.info.engine_speed;
+        next.remaining_ticks=(row.speed ? (unsigned)row.speed : 256u)*next.song.info.engine_speed;
     }
     for (unsigned ch=0;ch<next.song.info.channels;++ch) {
         Atari8RmtEnvelopeCursor probe;

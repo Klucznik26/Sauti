@@ -44,7 +44,7 @@ def table_case(original, rng, retrigger=False):
     return data
 
 
-def long_table_case(original, rng, crossing=False):
+def long_table_case(original, rng, crossing=False, wide=False):
     """Build an instrument with independently sized table and envelope."""
     base=make_case(original,rng)
     length=rng.choice((242,243)) if crossing else rng.choice((1,2,3,5,16,63,120,200,241,rng.randint(1,220)))
@@ -58,6 +58,16 @@ def long_table_case(original, rng, crossing=False):
     instrument.extend(rng.choice((0,1,2,254,255)) for _ in range(length))
     for _ in range(steps):
         instrument.extend(base[6+rng.choice((0x21,0x24)):][:3])
+    if wide:
+        instrument[6]=rng.randrange(256)
+        instrument[7]=rng.randrange(16)<<4
+        instrument[8]=rng.choice((0,1,2,3,7,15,31,127,255))
+        instrument[9]=rng.randrange(4)
+        instrument[10]=rng.randrange(256)
+        for offset in range(12+length,len(instrument),3):
+            instrument[offset]=rng.randrange(256)
+            instrument[offset+1]=rng.randrange(256)
+            instrument[offset+2]=rng.randrange(256)
     data=bytearray(base[:6+0x14])+instrument+base[6+0x27:6+0x33]
     module=memoryview(data)[6:]
     track=0x14+len(instrument)
@@ -82,9 +92,13 @@ def main():
     p.add_argument("--retrigger",action="store_true",help="restart the instrument on a second note")
     p.add_argument("--long",action="store_true",help="vary table and envelope lengths up to 256 instrument bytes")
     p.add_argument("--crossing",action="store_true",help="probe envelope steps crossing the 8-bit index boundary")
+    p.add_argument("--wide",action="store_true",help="vary all effect and envelope byte values in long instruments")
+    p.add_argument("--zero-speed",action="store_true",help="test a zero initial song speed")
     a=p.parse_args()
     if sum((a.long,a.crossing,a.retrigger))>1:
         p.error("--long, --crossing and --retrigger cannot be combined")
+    if a.wide and not (a.long or a.crossing):
+        p.error("--wide requires --long or --crossing")
     original=a.fixture.read_bytes()
     if len(original)!=6+0x33 or original[6:10]!=b"RMT4":
         p.error("expected the generated mono fixture")
@@ -102,7 +116,9 @@ def main():
             raise RuntimeError("reference SAP must contain one RMT segment at $4000")
         start,end=matches[0]
         for case in range(a.cases):
-            data=long_table_case(original,rng,a.crossing) if a.long or a.crossing else table_case(original,rng,a.retrigger)
+            data=long_table_case(original,rng,a.crossing,a.wide) if a.long or a.crossing else table_case(original,rng,a.retrigger)
+            if a.zero_speed:
+                data[11]=0
             path.write_bytes(data)
             header,count=re.subn(rb"(?m)^TIME [^\r\n]*",b"TIME 05:00",sap[:start])
             if count!=1 or header.count(b"TYPE B\r\n")!=1 or b"FASTPLAY " in header:
@@ -110,7 +126,9 @@ def main():
             header=header.replace(b"TYPE B\r\n",b"TYPE B\r\nFASTPLAY "+str(312//data[12]).encode()+b"\r\n",1)
             sap_path.write_bytes(header+data[2:]+sap[end:])
             reference=read_reference(a.asapscan.resolve(),sap_path,a.frames)
-            proc=subprocess.run([str(a.dump.resolve()),str(path),str(a.frames)],check=True,capture_output=True,text=True)
+            proc=subprocess.run([str(a.dump.resolve()),str(path),str(a.frames)],capture_output=True,text=True)
+            if proc.returncode:
+                raise RuntimeError(f"Sauti exit={proc.returncode} {proc.stderr.strip()} reference first rows={reference[:3]}")
             actual=[[int(x,16) for x in row.split()[1:]] for row in proc.stdout.splitlines()]
             if len(actual)!=a.frames:
                 raise RuntimeError("incorrect trace length")

@@ -626,7 +626,7 @@ Atari8RmtResult atari8_rmt_song_init(Atari8RmtSong *song,
 {
     Atari8RmtSong next;
     Atari8RmtSequenceLine line;
-    if (!song || !info || !info->song_speed || !info->track_length ||
+    if (!song || !info || !info->track_length ||
         atari8_rmt_sequence_line(info,start_line,&line)!=ATARI8_RMT_OK)
         return ATARI8_RMT_BAD_FORMAT;
     memset(&next,0,sizeof(next));

@@ -44,7 +44,8 @@ static Atari8RmtResult advance(Atari8RmtSong *song, uint64_t *ticks)
 {
     Atari8RmtSongRow row;
     Atari8RmtResult r=atari8_rmt_song_next_row(song,&row);
-    if (r==ATARI8_RMT_OK && ticks) *ticks+=(uint64_t)row.speed*song->info.engine_speed;
+    if (r==ATARI8_RMT_OK && ticks)
+        *ticks+=(uint64_t)(row.speed ? row.speed : 256u)*song->info.engine_speed;
     return r;
 }
 

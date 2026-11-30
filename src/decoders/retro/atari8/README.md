@@ -2783,6 +2783,12 @@ read subsequent bytes through the wrapped 8-bit index; these cases are
 covered separately by the optional `--crossing` reference probe.
 This is a reference-player behavior,
 not evidence that tracker-produced instruments normally reach this limit.
+An initial song-speed byte of zero is treated as 256 video-frame intervals,
+matching the standard driver's wrapping countdown. A 20-case comparison,
+including note retriggers and all four instrument speeds, matched 20,000
+sampled register rows against local ASAP. Cycle-duration analysis uses the
+same interpretation. A zero-valued speed-change command remains rejected;
+the v1 specification defines those command values as 1–255.
 The generator's `--tempo` mode adds simultaneous conflicting speed changes
 and track jumps on both tracks. In 300 stereo cases, 30,000 sampled rows
 matched ASAP; 100 cases were repeated under ASan/UBSan and added to the

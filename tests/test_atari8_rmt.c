@@ -503,7 +503,7 @@ static void test_song(void)
           memcmp(&before,&song,sizeof(song))==0 &&
           memcmp(&untouched,&row,sizeof(row))==0);
     info.song_speed=0;
-    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK && song.speed==0);
 }
 
 static void test_simultaneous_tempo(void)
