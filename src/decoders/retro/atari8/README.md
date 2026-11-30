@@ -2785,15 +2785,19 @@ arbitration difference. Sauti now distinguishes filters already selected
 by manual AUDCTL from newly selected filters when deciding whether the
 first joined pair is available. Filter frequencies are taken before joined
 channels overwrite their source dividers. The previously identified
-multichannel cases 12 and 41 now match the reference. An independent
-unrestricted multichannel case still diverges:
+multichannel cases 12 and 41 now match the reference. An isolated
+first-voice filter combined with an already manually joined 3/4 pair is
+also handled: the joined low byte takes precedence over the borrowed filter
+channel. The former case 89 and 600 generated single-/dual-chip cases
+matched 60,000 sampled reference rows. A different unrestricted
+multichannel case still diverges:
 
     python3 tests/probe_atari8_rmt_polyphonic_effects.py build/dump_atari8_rmt_registers \
-        /path/to/asapscan --wide --switch --cases 90 --start-case 89 --frames 10 --seed 20261214
+        /path/to/asapscan --wide --switch --cases 197 --start-case 196 --frames 20 --seed 20261214
 
 Manual AUDCTL/filter/linked-bass interaction is therefore only partially
 modeled. The optional reference suite covers clear-AUDCTL cases, an
-isolated self-filter configuration, and the first 89 wide multichannel
+isolated filter/join configurations, and the first 196 wide multichannel
 cases, not arbitrary combinations.
 The same generator's `--switch` mode adds volume-only events followed by
 switches between the two instruments on both tracks. Three seeds covered

@@ -124,6 +124,7 @@ def main():
     p.add_argument("--audctl1",type=lambda value:int(value,0),help="override instrument 1 AUDCTL")
     p.add_argument("--channel-map",help="override the eight track numbers as 16 hexadecimal digits")
     p.add_argument("--save-case",type=Path,help="save the first selected generated RMT case")
+    p.add_argument("--engine-speed",type=int,choices=(1,2,3,4),help="override the generated engine speed")
     a=p.parse_args()
     if not 1<=a.cases<=10000 or not 1<=a.frames<=1000 or not 0<=a.start_case<a.cases:
         p.error("invalid case or frame count")
@@ -152,6 +153,8 @@ def main():
         start,end=matches[0]
         for case in range(a.cases):
             data=make_case(rng,a.retrigger,a.switch,a.tempo,a.wide)
+            if a.engine_speed is not None:
+                data[12]=a.engine_speed
             if a.clear_audctl:
                 data[6+0x18+5]=data[6+0x2b+5]=0
             if a.force_audctl is not None:
