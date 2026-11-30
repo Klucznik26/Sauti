@@ -1323,6 +1323,20 @@ are instruction-entry timestamps, not bus-write times; indexed stores are
 omitted, and four frames from a few local fixtures do not establish a
 universal driver schedule. The diagnostic changes no playback behavior.
 
+For controlled PCM experiments only, the internal RMT player can schedule
+those observed mono/stereo stores instead of applying them simultaneously.
+`tests/compare_atari8_rmt_pcm.py ... --timed-writes` selects this mode in
+the diagnostic renderer. The public decoder does not enable or expose it.
+Pending writes are part of the player state; synthetic mono/stereo tests
+check register convergence, state copies and identical continuation PCM.
+With a diagnostic 1,773,490 Hz timebase and 18-sample delay, five-second
+sample correlation for the local Chicken Valley fixture changed from
+0.749 to 0.087; stereo Aurora changed from 0.522/0.153 to -0.780/0.937.
+These mixed results exclude a general improvement from this schedule.
+The offsets are nominal final instruction cycles inferred from one ASAP
+driver, not measured hardware bus events; NTSC and other drivers have not
+been validated. Keep default playback unchanged.
+
 `tests/probe_atari8_rmt_pcm_tones.py` uses a generated mono fixture to
 repeat the PCM comparison for direct pure dividers 6, 12, 31, 60 and 100.
 In a local five-second probe, whole-second positive zero-crossing counts

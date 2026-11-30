@@ -387,6 +387,40 @@ static int dump_slide(unsigned slide, unsigned minimum, unsigned track, unsigned
     return ferror(stdout) ? 1 : 0;
 }
 
+static void timed_write_test(bool stereo)
+{
+    uint8_t data[128];
+    size_t n=fixture(data,stereo);
+    Atari8RmtPlayer player, snapshot, immediate;
+    int16_t left[2],right[2],baseline[2];
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_open(&immediate,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_set_timed_writes(&player,true)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_next(&player,left)==ATARI8_RMT_OK &&
+          player.pending_index==0 && player.core.pokey[0].audf[0]==0);
+    CHECK(atari8_rmt_player_next(&immediate,baseline)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_set_timed_writes(&player,false)==ATARI8_RMT_BAD_FORMAT);
+    snapshot=player;
+    for (unsigned i=0;i<4000;++i) {
+        CHECK(atari8_rmt_player_next(&player,left)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_player_next(&snapshot,right)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_player_next(&immediate,baseline)==ATARI8_RMT_OK);
+        CHECK(left[0]==right[0] && left[1]==right[1] &&
+              player.pending_index==snapshot.pending_index);
+        if (player.pending_index==(stereo ? 18u : 9u))
+            for (unsigned chip=0;chip<(stereo ? 2u : 1u);++chip) {
+                CHECK(!memcmp(player.core.pokey[chip].audf,immediate.core.pokey[chip].audf,4));
+                CHECK(!memcmp(player.core.pokey[chip].audc,immediate.core.pokey[chip].audc,4));
+                CHECK(player.core.pokey[chip].audctl==immediate.core.pokey[chip].audctl);
+            }
+        if (i==4) {
+            CHECK(player.pending_index==(stereo ? 18u : 9u));
+            CHECK(player.core.pokey[0].audf[0]==60 && player.core.pokey[0].audc[0]==0xaf);
+            if (stereo) CHECK(player.core.pokey[1].audf[0]==60 && player.core.pokey[1].audc[0]==0xaf);
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
     uint8_t data[128];
@@ -407,6 +441,7 @@ int main(int argc, char **argv)
     data[12]=5;
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_UNSUPPORTED);
     playback(false); playback(true);
+    timed_write_test(false); timed_write_test(true);
     linked_bass_test(false); linked_bass_test(true);
     for (unsigned ch=0;ch<4;++ch) { filter_test(false,ch); filter_test(true,ch); }
     filter_collision_test();

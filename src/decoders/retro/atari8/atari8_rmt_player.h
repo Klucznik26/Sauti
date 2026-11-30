@@ -18,6 +18,8 @@ typedef struct {
     Atari8Core core;
     Atari8Pcm pcm;
     uint32_t interval_cycles, remaining_cycles;
+    uint8_t pending_registers[18], pending_index;
+    bool timed_writes; /* experimental reference-driver schedule */
     unsigned remaining_ticks;
     uint64_t frames;
     const Atari8RmtTuning *tuning;
@@ -32,5 +34,7 @@ Atari8RmtResult atari8_rmt_player_next(Atari8RmtPlayer *player,
 /* Only before rendering; the optional tuning must outlive the player. */
 Atari8RmtResult atari8_rmt_player_set_tuning(Atari8RmtPlayer *player,
                                               const Atari8RmtTuning *tuning);
+/* Diagnostic experiment only; select before producing any PCM. */
+Atari8RmtResult atari8_rmt_player_set_timed_writes(Atari8RmtPlayer *player, bool enabled);
 
 #endif

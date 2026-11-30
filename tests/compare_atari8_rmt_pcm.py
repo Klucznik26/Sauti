@@ -84,6 +84,7 @@ def main():
     parser.add_argument("--diagnostic-delay",type=int,default=0,help="delay Sauti PCM by this many samples (diagnostic)")
     parser.add_argument("--diagnostic-invert",action="store_true",help="invert Sauti PCM polarity (diagnostic)")
     parser.add_argument("--reference-clock-diagnostic",action="store_true",help="show the local ASAP fixed-point PAL timebase")
+    parser.add_argument("--timed-writes",action="store_true",help="use experimental Sauti register-write schedule")
     args=parser.parse_args()
     if not 1<=args.seconds<=120:
         parser.error("seconds must be 1..120")
@@ -101,6 +102,8 @@ def main():
         cmd=[str(args.renderer.resolve()),str(args.module.resolve()),str(raw),str(args.seconds)]
         if args.diagnostic_clock is not None:
             cmd.append(str(args.diagnostic_clock))
+        if args.timed_writes:
+            cmd.append("--timed-writes")
         subprocess.run(cmd,check=True)
         subprocess.run([str(args.asapconv.resolve()),"-o",str(wav),"-t",
                         f"{args.seconds//60:02}:{args.seconds%60:02}","-R",str(RATE),

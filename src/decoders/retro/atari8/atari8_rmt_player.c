@@ -35,6 +35,14 @@ Atari8RmtResult atari8_rmt_player_set_tuning(Atari8RmtPlayer *player,
     return ATARI8_RMT_OK;
 }
 
+Atari8RmtResult atari8_rmt_player_set_timed_writes(Atari8RmtPlayer *player, bool enabled)
+{
+    if (!player || !player->interval_cycles || player->frames || player->remaining_cycles)
+        return ATARI8_RMT_BAD_FORMAT;
+    player->timed_writes=enabled;
+    return ATARI8_RMT_OK;
+}
+
 static Atari8RmtResult tick(Atari8RmtPlayer *player)
 {
     Atari8RmtPlayer next=*player;
@@ -137,13 +145,19 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
             unsigned index=chip*4u+ch;
             if (produced[index]) audctl|=next.voice[index].envelope.instrument.audctl;
         }
-        for (unsigned ch=0;ch<4;++ch)
-            if (!atari8_core_write(&next.core,(uint16_t)(base+ch*2u),audf[ch]) ||
-                !atari8_core_write(&next.core,(uint16_t)(base+ch*2u+1u),audc[ch]))
+        for (unsigned ch=0;ch<4;++ch) {
+            next.pending_registers[chip*9u+ch*2u]=audf[ch];
+            next.pending_registers[chip*9u+ch*2u+1u]=audc[ch];
+            if (!next.timed_writes &&
+                (!atari8_core_write(&next.core,(uint16_t)(base+ch*2u),audf[ch]) ||
+                 !atari8_core_write(&next.core,(uint16_t)(base+ch*2u+1u),audc[ch])))
                 return ATARI8_RMT_UNSUPPORTED;
-        if (!atari8_core_write(&next.core,(uint16_t)(base+8u),audctl))
+        }
+        next.pending_registers[chip*9u+8u]=audctl;
+        if (!next.timed_writes && !atari8_core_write(&next.core,(uint16_t)(base+8u),audctl))
             return ATARI8_RMT_UNSUPPORTED;
     }
+    next.pending_index=0;
     --next.remaining_ticks;
     next.remaining_cycles=next.interval_cycles;
     *player=next;
@@ -162,6 +176,24 @@ Atari8RmtResult atari8_rmt_player_next(Atari8RmtPlayer *player,
         if (!player->remaining_cycles) {
             Atari8RmtResult r=tick(player);
             if (r!=ATARI8_RMT_OK) return r;
+        }
+        if (player->timed_writes) {
+            /* Nominal final cycle of observed absolute stores. This is a
+             * reference-driver experiment, not a hardware timing claim. */
+            static const uint8_t mono_cycles[]={37,41,53,57,69,73,85,89,93};
+            static const uint8_t stereo_cycles[]={37,41,53,57,69,73,85,89,101,105,126,130,142,146,158,162,168,172};
+            static const uint8_t stereo_registers[]={9,0,10,1,11,2,12,3,13,4,14,5,15,6,16,7,17,8};
+            bool stereo=player->song.info.channels==8u;
+            unsigned count=stereo ? 18u : 9u;
+            unsigned i=player->pending_index;
+            uint32_t elapsed=player->interval_cycles-player->remaining_cycles;
+            if (i<count && elapsed==(stereo ? stereo_cycles[i] : mono_cycles[i])) {
+                unsigned reg=stereo ? stereo_registers[i] : i;
+                uint16_t addr=(uint16_t)(0xd200u+(reg/9u)*16u+reg%9u);
+                if (!atari8_core_write(&player->core,addr,player->pending_registers[reg]))
+                    return ATARI8_RMT_UNSUPPORTED;
+                ++player->pending_index;
+            }
         }
         atari8_core_levels(&player->core,level);
         analog[0]=atari8_pokey_curve[level[0]];
