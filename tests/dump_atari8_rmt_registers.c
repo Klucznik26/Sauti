@@ -151,9 +151,10 @@ int main(int argc, char **argv)
                 if (!player->active[ch]) continue;
                 const Atari8RmtInstrument *instrument=&voice->envelope.instrument;
                 size_t last=voice->envelope.offset==instrument->envelope_loop && voice->envelope.looped ?
-                            instrument->envelope_end : voice->envelope.offset-3u;
-                unsigned volume=last<instrument->size ? instrument->data[last] : 0;
-                unsigned control=last+1u<instrument->size ? instrument->data[last+1u] : 0;
+                            instrument->envelope_end : (uint8_t)(voice->envelope.offset-3u);
+                uint8_t volume=0,control=0;
+                (void)atari8_rmt_instrument_byte(instrument,last,&volume);
+                (void)atari8_rmt_instrument_byte(instrument,(uint8_t)(last+1u),&control);
                 fprintf(stderr,"tick=%lu ch=%u pat=%zu row=%u note=%u trackvol=%u phase=%u envnext=%zu envvol=%02X control=%02X slide=%02X min=%02X looped=%u inst=%04X\n",
                         tick,ch,player->song.sequence_line,player->song.pattern_row,voice->note,
                         player->track_volume[ch],player->volume_phase[ch],voice->envelope.offset,
