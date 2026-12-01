@@ -44,6 +44,7 @@ static void restart_channels(Atari8Pokey *p, unsigned mask)
         if (!(mask & (1u << ch))) continue;
         p->counter[ch] = reload(p, ch);
         p->slow_reload_delay[ch] = 0;
+        p->fast_borrow[ch] = 0;
         p->output[ch] = 1;
     }
 }
@@ -116,7 +117,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
     }
     if (reg == 8) {
         if (p->audctl != value) {
-            uint8_t changed = p->audctl ^ value;
+            uint8_t old = p->audctl, changed = old ^ value;
             p->audctl = value;
             for (unsigned ch = 0; ch < 2; ++ch) {
                 if (!filter_enabled(value, ch)) {
@@ -125,14 +126,32 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 }
             }
             /* Changing one timer pair's clock/linking must not reset an
-             * independent pair. Affected timers still use the simplified
-             * restart model. Switching between slow base clocks retains
-             * each timer's count and waveform state. */
+             * independent pair. Linked-mode transitions still use the
+             * simplified restart model. Slow-base switching retains the
+             * timer count and waveform state. */
             unsigned affected=0;
             if (changed&0x10u) affected|=3u;
             if (changed&0x08u) affected|=12u;
-            if (changed&0x40u) affected|=(value&0x10u) ? 3u : 1u;
-            if (changed&0x20u) affected|=(value&0x08u) ? 12u : 4u;
+            for (unsigned ch=0;ch<4;ch+=2) {
+                uint8_t clock_bit=ch ? 0x20u : 0x40u;
+                uint8_t link_bit=ch ? 0x08u : 0x10u;
+                if (!(changed&clock_bit)) continue;
+                if ((old|value)&link_bit) {
+                    affected|=3u<<ch; /* linked transitions remain approximate */
+                } else if (!p->fast_borrow[ch]) {
+                    if (value&clock_bit) {
+                        /* The unlinked fast period adds three borrow cycles. */
+                        p->counter[ch]+=3u;
+                    } else if (p->counter[ch]>3u) {
+                        p->counter[ch]-=3u;
+                    } else {
+                        /* Underflow already occurred: its borrow completes
+                         * on the master clock even after selecting slow. */
+                        p->fast_borrow[ch]=(uint8_t)p->counter[ch];
+                        p->counter[ch]=1u; /* replaced at borrow completion */
+                    }
+                }
+            }
             if (affected) restart_channels(p,affected);
         }
         return true;
@@ -189,6 +208,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             memset(p->slow_reload_delay,0,sizeof(p->slow_reload_delay));
         if (value & 0x10u) {
             p->slow_reload_delay[2]=p->slow_reload_delay[3]=0;
+            p->fast_borrow[2]=p->fast_borrow[3]=0;
             p->counter[2] = reload(p, 2);
             p->counter[3] = reload(p, 3);
         }
@@ -280,20 +300,22 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 p->counter[ch] = reload(p, ch);
                 continue; /* no asynchronous start bit on idle SIO */
             }
-            if (!fast_timer(p->audctl, ch) && !slow_tick)
-                continue;
-            if (--p->counter[ch] == 0) {
+            bool completed_fast_borrow=false;
+            if (p->fast_borrow[ch]) {
+                if (--p->fast_borrow[ch]) continue;
+                p->counter[ch]=reload(p,ch);
+                completed_fast_borrow=true;
+            } else {
+                if (!fast_timer(p->audctl, ch) && !slow_tick) continue;
+                if (--p->counter[ch] != 0) continue;
                 if (low_linked(p->audctl, ch)) {
                     /* No individual reload: the low byte wraps until the
                      * high timer expires and reloads the whole pair. */
                     p->counter[ch] = 256;
                 } else {
                     p->counter[ch] = reload(p, ch);
-                    /* For an unlinked slow timer the next clock tick
-                     * is >=28 cycles away. Refresh the provisional
-                     * reload at T+2, one cycle before observed IRQ.
-                     * Leave waveform/filter event timing unchanged.
-                     * Linked and two-tone reset cases are not validated. */
+                    /* Refresh slow AUDF at T+2, before the modeled IRQ;
+                     * linked and two-tone capture remain approximate. */
                     if (p->experimental_slow_irq &&
                         !fast_timer(p->audctl,ch) && !linked(p->audctl,ch) &&
                         (p->skctl & 0x88u)!=0x88u)
@@ -301,22 +323,22 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     if ((ch & 1u) && linked(p->audctl, ch))
                         p->counter[ch - 1] = reload(p, ch - 1);
                 }
-                /* Timer 1, 2 and 4 map to bits 0, 1 and 2.
-                 * This milestone latches on the modeled timer event;
-                 * actual IRQ propagation and STIMER latency are pending. */
-                static const uint8_t timer_irq[4] = {1, 2, 0, 4};
-                if (p->experimental_slow_irq && !fast_timer(p->audctl,ch)) {
-                    if (timer_irq[ch])
-                        p->slow_irq_delay[ch]=(uint8_t)(((ch&1u) &&
-                            linked(p->audctl,ch))?6u:3u);
-                } else
-                    p->irq_pending |= p->irq_enable & timer_irq[ch];
-                if (ch == 1) timer2_pulse = true;
-                clock_waveform(p, ch);
-                if (ch >= 2 && filter_enabled(p->audctl, ch - 2)) {
-                    p->filter_sample[ch - 2] = p->output[ch - 2];
-                    p->filter_delay[ch - 2] = 2;
-                }
+            }
+            /* Timer 1, 2 and 4 map to bits 0, 1 and 2.
+             * This milestone latches on the modeled timer event;
+             * actual IRQ propagation and STIMER latency are pending. */
+            static const uint8_t timer_irq[4] = {1, 2, 0, 4};
+            if (p->experimental_slow_irq && !completed_fast_borrow && !fast_timer(p->audctl,ch)) {
+                if (timer_irq[ch])
+                    p->slow_irq_delay[ch]=(uint8_t)(((ch&1u) &&
+                        linked(p->audctl,ch))?6u:3u);
+            } else
+                p->irq_pending |= p->irq_enable & timer_irq[ch];
+            if (ch == 1) timer2_pulse = true;
+            clock_waveform(p, ch);
+            if (ch >= 2 && filter_enabled(p->audctl, ch - 2)) {
+                p->filter_sample[ch - 2] = p->output[ch - 2];
+                p->filter_delay[ch - 2] = 2;
             }
         }
         /* Force-break selects the zero tone: timer 2 resynchronizes
@@ -324,8 +346,10 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
          * 1 after both timers have been evaluated for this cycle.
          * This is a steady-state approximation, not the silicon's
          * reset propagation pipeline. */
-        if (timer2_pulse && (p->skctl & 0x88u) == 0x88u)
+        if (timer2_pulse && (p->skctl & 0x88u) == 0x88u) {
             p->counter[0] = reload(p, 0);
+            p->fast_borrow[0] = 0;
+        }
         /* Experimental pipeline for isolated STIMER writes. Existing
          * timers run until the reset; retain the AUDF values at T+3.
          * This still approximates pending borrow/IRQ cancellation,
@@ -339,6 +363,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 for (unsigned ch=0;ch<4;++ch) {
                     p->counter[ch]=p->stimer_reload[ch];
                     p->slow_reload_delay[ch]=0;
+                    p->fast_borrow[ch]=0;
                     p->output[ch]=1;
                 }
             }

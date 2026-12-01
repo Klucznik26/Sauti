@@ -841,6 +841,83 @@ static void test_audctl_independent_channels(void)
           p.counter[2]==third && p.output[2]==third_output);
 }
 
+static void test_fast_clock_transitions(unsigned ch)
+{
+    const uint8_t fast=ch ? 0x20u : 0x40u;
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch),8));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch+1u),0xaf));
+    CHECK(atari8_pokey_write(&p,9,0));
+    atari8_pokey_step(&p,300);
+    uint32_t remaining=p.counter[ch]; uint8_t phase=p.output[ch];
+    CHECK(phase==0);
+    CHECK(atari8_pokey_write(&p,8,fast));
+    CHECK(p.counter[ch]==remaining+3u && p.output[ch]==phase);
+    atari8_pokey_step(&p,remaining+2u);
+    CHECK(p.output[ch]==phase);
+    atari8_pokey_step(&p,1);
+    CHECK(p.output[ch]!=(uint8_t)phase);
+
+    /* A switch before underflow retains the timer's actual remaining count. */
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,fast));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch),8));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch+1u),0xaf));
+    CHECK(atari8_pokey_write(&p,9,0));
+    atari8_pokey_step(&p,5);
+    phase=p.output[ch];
+    CHECK(p.counter[ch]==7u && atari8_pokey_write(&p,8,0));
+    CHECK(p.counter[ch]==4u && p.output[ch]==phase && !p.fast_borrow[ch]);
+    uint32_t until=28u-p.phase28+28u*3u;
+    atari8_pokey_step(&p,until-1u);
+    CHECK(p.output[ch]==phase);
+    atari8_pokey_step(&p,1);
+    CHECK(p.output[ch]!=(uint8_t)phase);
+
+    /* The three master-clock borrow phases complete after switching to slow,
+     * including when fast clock is selected again before completion. */
+    for (unsigned pending=1;pending<=3;++pending) {
+        for (unsigned switch_back=0;switch_back<=1;++switch_back) {
+            atari8_pokey_reset(&p,false);
+            CHECK(atari8_pokey_write(&p,8,fast));
+            CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch),8));
+            CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch+1u),0xaf));
+            CHECK(atari8_pokey_write(&p,9,0));
+            atari8_pokey_step(&p,12u-pending);
+            phase=p.output[ch];
+            CHECK(p.counter[ch]==pending && atari8_pokey_write(&p,8,0));
+            CHECK(p.fast_borrow[ch]==pending && p.output[ch]==phase);
+            if (switch_back) CHECK(atari8_pokey_write(&p,8,fast));
+            atari8_pokey_step(&p,pending-1u);
+            CHECK(p.output[ch]==phase);
+            atari8_pokey_step(&p,1);
+            CHECK(p.output[ch]!=(uint8_t)phase && !p.fast_borrow[ch]);
+            CHECK(p.counter[ch]==(switch_back ? 12u : 9u));
+        }
+    }
+    /* STIMER cancels an in-flight borrow and restarts the selected clock. */
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,fast));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch),8));
+    CHECK(atari8_pokey_write(&p,9,0));
+    atari8_pokey_step(&p,10);
+    CHECK(atari8_pokey_write(&p,8,0) && p.fast_borrow[ch]==2);
+    CHECK(atari8_pokey_write(&p,9,0) && !p.fast_borrow[ch] && p.counter[ch]==9);
+    if (!ch) {
+        /* Two-tone timer 2 reset also cancels timer 1's pending borrow. */
+        atari8_pokey_reset(&p,false);
+        CHECK(atari8_pokey_write(&p,15,0x8b));
+        CHECK(atari8_pokey_write(&p,8,fast));
+        CHECK(atari8_pokey_write(&p,0,8) && atari8_pokey_write(&p,9,0));
+        atari8_pokey_step(&p,10);
+        CHECK(atari8_pokey_write(&p,8,0) && p.fast_borrow[0]==2);
+        p.phase28=27; p.counter[1]=1;
+        atari8_pokey_step(&p,1);
+        CHECK(!p.fast_borrow[0] && p.counter[0]==9);
+    }
+}
+
 int main(void)
 {
     for (unsigned f = 0; f < 256; ++f) {
@@ -890,6 +967,7 @@ int main(void)
     test_volume_and_rejection();
     test_mute_phase();
     test_audctl_independent_channels();
+    test_fast_clock_transitions(0); test_fast_clock_transitions(2);
     test_channels();
     puts("PASS: experimental Atari8 POKEY");
     return 0;

@@ -8,6 +8,8 @@
 typedef struct {
     uint8_t audf[4], audc[4], audctl, skctl;
     uint32_t counter[4];
+    /* Remaining fast-timer borrow cycles when switching to slow clock. */
+    uint8_t fast_borrow[4];
     /* Opt-in STIMER timing experiment; not the default playback model.
      * Pending reload is captured at T+3, applied at T+4. */
     bool experimental_stimer;

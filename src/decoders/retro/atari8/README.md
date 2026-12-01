@@ -1436,6 +1436,10 @@ currently combines counter and reload delay. This suggests that accurately
 handling transitions needs those states to be represented separately. The
 measurements compare emulators and do not establish physical phase. Set
 `RMT_REFERENCE_PCM=1` with `RMT_ASAPSCAN` to run the new probe.
+With count conversion and a separate pending fast borrow, the same 16
+fast-clock fixtures reduced absolute phase difference against ASAP in eight
+cases, increased it in six, and left two unchanged relative to the earlier
+restart model. The remainder is not evidence of physical timing accuracy.
 The probe's `--base-clock` variant switches between the 64 kHz and 15 kHz
 sources. Retaining the running count follows the independent MAME model;
 it reduced absolute phase difference against ASAP in 10 of the 16 cases,
@@ -3092,10 +3096,13 @@ The full default-registry build and integration test is also available as
 Changing an AUDCTL clock or linking bit no longer resets unrelated POKEY
 channels. Changing only the selector between the two shared slow clocks
 preserves all timer counts and waveform states: it selects a different clock
-source without a STIMER reset. This prevents a phase jump in a sounding voice when an
-instrument on another channel pair changes its timer mode. Fast-clock and
-linked-mode transitions still use a simplified restart model; this change
-does not claim cycle-exact mode switching.
+source without a STIMER reset. This prevents a phase jump in a sounding
+voice when an instrument on another channel pair changes its timer mode. For an unlinked
+voice, switching between slow and fast clock now preserves the countdown;
+an in-flight three-cycle fast borrow completes on the master clock after a
+switch to slow. STIMER and two-tone reset cancel that pending borrow. Linked
+transitions still use a simplified restart model, and IRQ timing and edge
+cases are not cycle-exact.
 
 Six generated RMT cases compare PCM before and after the other voice changes
 AUDCTL: both Sauti and a local ASAP build produce identical control and test
