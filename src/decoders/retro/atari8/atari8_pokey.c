@@ -38,13 +38,19 @@ static bool filter_enabled(uint8_t ctl, unsigned ch)
     return (ctl & (ch == 0 ? 4u : 2u)) != 0;
 }
 
-static void restart_timers(Atari8Pokey *p)
+static void restart_channels(Atari8Pokey *p, unsigned mask)
 {
     for (unsigned ch = 0; ch < 4; ++ch) {
+        if (!(mask & (1u << ch))) continue;
         p->counter[ch] = reload(p, ch);
         p->slow_reload_delay[ch] = 0;
         p->output[ch] = 1;
     }
+}
+
+static void restart_timers(Atari8Pokey *p)
+{
+    restart_channels(p,15u);
 }
 
 /* Right-shifting representations of the documented polynomial
@@ -118,10 +124,19 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     p->filter_delay[ch] = 0;
                 }
             }
-            /* Simplified timer mode transition; noise selection alone
-             * must not restart the frequency timers. */
-            if (changed & 0x79)
-                restart_timers(p);
+            /* Changing one timer pair's clock/linking must not reset an
+             * independent pair. Affected timers still use the simplified
+             * restart model. A base-clock change affects slow timers,
+             * not channels that use the independent master clock. */
+            unsigned affected=0;
+            if (changed&1u)
+                for (unsigned ch=0;ch<4;++ch)
+                    if (!fast_timer(value,ch)) affected|=1u<<ch;
+            if (changed&0x10u) affected|=3u;
+            if (changed&0x08u) affected|=12u;
+            if (changed&0x40u) affected|=(value&0x10u) ? 3u : 1u;
+            if (changed&0x20u) affected|=(value&0x08u) ? 12u : 4u;
+            if (affected) restart_channels(p,affected);
         }
         return true;
     }

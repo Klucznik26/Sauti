@@ -790,6 +790,35 @@ static void test_async_idle(void)
     CHECK(p.output[0]==1 && p.output[2]==0 && p.output[3]==0);
     CHECK(p.irq_pending==5);
 }
+static void test_audctl_independent_channels(void)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false);
+    for (unsigned ch=0;ch<4;++ch) {
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch),(uint8_t)(7u+ch)));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch+1u),0xafu));
+    }
+    CHECK(atari8_pokey_write(&p,9,0));
+    atari8_pokey_step(&p,123);
+    for (unsigned bit=3;bit<=6;++bit) {
+        uint32_t counters[4]; uint8_t outputs[4];
+        for (unsigned ch=0;ch<4;++ch) { counters[ch]=p.counter[ch]; outputs[ch]=p.output[ch]; }
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)(p.audctl^(1u<<bit))));
+        unsigned independent=bit==3u || bit==5u ? 0u : 2u;
+        for (unsigned ch=independent;ch<independent+2u;++ch)
+            CHECK(p.counter[ch]==counters[ch] && p.output[ch]==outputs[ch]);
+        atari8_pokey_step(&p,37);
+    }
+    /* Both fast pairs keep running when only the slow base clock changes. */
+    CHECK(atari8_pokey_write(&p,8,0x60));
+    atari8_pokey_step(&p,37);
+    uint32_t first=p.counter[0], third=p.counter[2];
+    uint8_t first_output=p.output[0], third_output=p.output[2];
+    CHECK(atari8_pokey_write(&p,8,0x61));
+    CHECK(p.counter[0]==first && p.output[0]==first_output &&
+          p.counter[2]==third && p.output[2]==third_output);
+}
+
 int main(void)
 {
     for (unsigned f = 0; f < 256; ++f) {
@@ -838,6 +867,7 @@ int main(void)
     test_mixed_clocks();
     test_volume_and_rejection();
     test_mute_phase();
+    test_audctl_independent_channels();
     test_channels();
     puts("PASS: experimental Atari8 POKEY");
     return 0;

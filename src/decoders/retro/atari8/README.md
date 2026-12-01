@@ -3067,6 +3067,24 @@ The full default-registry build and integration test is also available as
         -o build/test_atari8_rmt_stream
     build/test_atari8_rmt_stream
 
+### RMT AUDCTL transitions and independent voices
+
+Changing an AUDCTL clock or linking bit no longer resets unrelated POKEY
+channels. A change to the shared slow-clock selection also leaves channels
+running from the independent master clock untouched. This prevents a phase
+jump in a sounding voice when an instrument on another channel pair changes
+its timer mode. The affected timers themselves still use a simplified
+restart model; this change does not claim cycle-exact mode switching.
+
+Six generated RMT cases compare PCM before and after the other voice changes
+AUDCTL: both Sauti and a local ASAP build produce identical control and test
+PCM for the independent voice. The cases cover both channel pairs, fast-clock
+and linking bits, and the shared slow-clock bit while the audible channel
+uses its fast clock. The standalone regression runs the Sauti check; supplying
+`RMT_ASAPSCAN` also checks the independent reference. The POKEY timing model
+is described in [Altirra Hardware Reference Manual](https://www.virtualdub.org/downloads/Altirra%20Hardware%20Reference%20Manual.pdf),
+chapter 5, timer clock selection and linking.
+
 ### Experimental RMT manual AUDCTL — 2026-11-29
 
 The player now combines the manual AUDCTL bytes of active instruments

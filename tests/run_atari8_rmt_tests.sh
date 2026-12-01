@@ -22,6 +22,8 @@ flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefi
 
 "$CC" $flags tests/test_atari8_pcm.c src/decoders/retro/atari8/atari8_pcm.c \
     src/decoders/retro/atari8/atari8_core.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/pcm"
+"$CC" $flags tests/test_atari8_pokey.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/pokey"
+"$out/pokey"
 "$out/pcm"
 
 # Deliberate word splitting supplies the fixed source and compiler flag lists.
@@ -56,6 +58,7 @@ done
 "$PYTHON" tests/test_atari8_rmt_patterns.py
 "$PYTHON" tests/test_atari8_rmt_diagnostic_tuning.py "$out/stereo.rmt" "$out/registers"
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/render_atari8_rmt_pcm.c $common -o "$out/render"
+"$PYTHON" tests/test_atari8_rmt_audctl_phase.py "$out/render"
 "$PYTHON" tests/probe_atari8_rmt_v0_equivalence.py "$out/mono.rmt" "$out/render"
 "$PYTHON" tests/probe_atari8_rmt_v0_equivalence.py "$out/stereo.rmt" "$out/render"
 if [ -n "${RMT_V0_REFERENCE_MODULE:-}" ]; then
@@ -76,6 +79,7 @@ test "$(wc -c < "$out/stereo.raw")" -eq 192000
 "$PYTHON" tests/test_atari8_rmt_write_timing.py
 "$PYTHON" tests/test_atari8_bridge_audio_phase.py
 if [ -n "${RMT_ASAPSCAN:-}" ]; then
+    "$PYTHON" tests/test_atari8_rmt_audctl_phase.py "$out/render" --asapconv "$(dirname "$RMT_ASAPSCAN")/asapconv"
     for command in 0 1 2 3 4 5 6 7; do
         "$PYTHON" tests/probe_atari8_rmt_bass16.py "$out/mono.rmt" "$RMT_ASAPSCAN" --sauti "$out/registers" --strict --all-registers --frames 32 --command "$command" --parameter 17
     done
