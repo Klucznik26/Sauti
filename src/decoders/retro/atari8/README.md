@@ -3167,7 +3167,13 @@ does not isolate counter conversion. ASAP is not a hardware measurement;
 its different result calls for a targeted independent timer-phase probe, not
 an assertion that either model matches the chip. Repeating the current
 model's 16 cases with staggered writes did not change their measured phase
-differences. This optional diagnostic
+differences. Two temporary experiments isolated the state changes: resetting
+only the counters reduced the absolute ASAP phase difference in 13 cases and
+increased it in three; resetting only the waveform latches reduced it in five,
+increased it in three, and left eight unchanged. Average absolute phase errors
+were 89.46° for the current model, 69.47° for counter reset only and 83.84°
+for latch reset only. Both changes remain approximations; these emulator
+comparisons do not justify selecting either as physical behavior. This optional diagnostic
 is included when `RMT_REFERENCE_PCM=1` and `RMT_ASAPSCAN` are supplied.
 
 A synthetic RMT probe comparing linked slow/fast/slow clock excursions
