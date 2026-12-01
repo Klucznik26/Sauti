@@ -3212,6 +3212,10 @@ tests do not cover all jump graphs or audio timing.
 
 The internal RMT player can now approximate distortion 6 using a 16-bit
 POKEY channel pair, including stereo and returning to unlinked operation.
+For a generated mono fixture using distortion 6 and the default command,
+all 61 note periods matched locally built ASAP revision `466f966` at the first
+sampled register row. The optional ASAP regression checks this comparison;
+it does not establish accuracy for other effects or drivers.
 The independently calculated tuning is approximate, not the original RMT
 frequency table. Linked-channel command and effect coverage remains partial;
 unsupported combinations must not be interpreted as complete RMT support.

@@ -14,7 +14,10 @@ def main():
     p.add_argument("--command", type=int, default=0, choices=range(8))
     p.add_argument("--parameter", type=lambda s: int(s, 0), default=0, choices=range(256))
     p.add_argument("--sauti", type=Path, help="optional register dump executable")
+    p.add_argument("--strict", action="store_true", help="fail if any linked-bass period differs")
     args = p.parse_args()
+    if args.strict and not args.sauti:
+        p.error("--strict requires --sauti")
     original = args.fixture.read_bytes()
     if len(original) != 6+0x33 or original[6:10] != b"RMT4":
         p.error("expected mono fixture from test_atari8_rmt_player")
@@ -48,6 +51,8 @@ def main():
                 print(f"note={note:02d}: {m.group(1)}")
         if args.sauti:
             print(f"exact frequencies: {exact}/61")
+            if args.strict and exact != 61:
+                raise SystemExit(1)
 
 
 if __name__ == "__main__":
