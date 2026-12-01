@@ -81,6 +81,23 @@ def main():
                 run=subprocess.run([str(args.dump.resolve()),str(path),'100'],check=True,capture_output=True,text=True)
                 actual=[[int(x,16) for x in line.split()[1:]] for line in run.stdout.splitlines()]
                 if actual!=ref: raise RuntimeError('256 consecutive sequence jumps mismatch')
+                original_module=fixture.read_bytes()[6:]
+                m=bytearray(0x2e); m[:16]=original_module[:16]
+                for pos,address in ((8,0x4010),(10,0x4012),(12,0x4014),
+                                    (14,0x402e),(0x10,0x4016)):
+                    struct.pack_into('<H',m,pos,address)
+                m[0x12:0x16]=bytes((0x29,0x2d,0x40,0x40))
+                m[0x16:0x29]=original_module[0x14:0x27]
+                m[0x29:0x2d]=original_module[0x27:0x2b]; m[0x2d]=0xff
+                for _ in range(256): m.extend((1,255,255,255))
+                target=0x402e+256*4
+                m.extend((0,255,255,255,254,0,target&255,target>>8))
+                data=b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(m)-1)+m
+                path.write_bytes(data); sap.write_bytes(header+data[2:]+original[end:])
+                ref=read_reference(args.asapscan.resolve(),sap,100)
+                run=subprocess.run([str(args.dump.resolve()),str(path),'100'],check=True,capture_output=True,text=True)
+                actual=[[int(x,16) for x in line.split()[1:]] for line in run.stdout.splitlines()]
+                if actual!=ref: raise RuntimeError('256 early-ending patterns mismatch')
             if channels==8:
                 # Final stereo jump may end before all eight channel bytes.
                 m=bytearray(fixture.read_bytes()[6:]); m[4]=1
@@ -93,7 +110,7 @@ def main():
                 run=subprocess.run([str(args.dump.resolve()),str(path),'100'],check=True,capture_output=True,text=True)
                 actual=[[int(x,16) for x in line.split()[1:]] for line in run.stdout.splitlines()]
                 if actual!=ref: raise RuntimeError('short final stereo jump mismatch')
-    print('PASS: byte-offset, before-sequence, long and short stereo jumps, 1400 register rows')
+    print('PASS: sequence jumps and early-ending patterns, 1500 register rows')
 
 
 if __name__=='__main__':

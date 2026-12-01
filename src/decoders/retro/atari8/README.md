@@ -3087,6 +3087,10 @@ Stereo variants place the competing events at each adjacent pair of voices,
 including the boundary between POKEYs. Volume changes, note changes and
 chained pattern ends covered 672 cases and 67,200 matching frame-boundary
 rows; the optional reference suite repeats the chained variant.
+The row scheduler also accepts 256 consecutive patterns ending before
+their first row, then plays the following pattern. A generated case matched
+the classic reference for 100 register rows; the public decoder test covers
+playback and seeking. Non-progressing transitions remain bounded.
 When the destination pattern immediately replaces a pending change on the
 same channel, all four note/volume source-and-destination combinations were
 also compared: 896 stereo cases matched 89,600 sampled ASAP register rows.

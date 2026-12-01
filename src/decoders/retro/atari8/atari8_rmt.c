@@ -894,7 +894,10 @@ Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,
         (song->info.channels!=4u && song->info.channels!=8u))
         return ATARI8_RMT_BAD_FORMAT;
     next=*song;
-    for (unsigned transitions=0;transitions<256u;++transitions) {
+    /* A player can encounter many consecutive patterns that end before a
+     * row is produced. Bound the work to the 16-bit address space, rather
+     * than rejecting a valid chain after 256 pattern transitions. */
+    for (unsigned transitions=0;transitions<65536u;++transitions) {
         Atari8RmtSong before;
         Atari8RmtSongRow output={0};
         bool end=false;
