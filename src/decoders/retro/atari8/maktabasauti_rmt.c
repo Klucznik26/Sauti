@@ -3,6 +3,7 @@
  * remain limited by the internal RMT player. */
 #include "maktabasauti/maktabasauti_codec.h"
 #include "atari8_rmt_stream.h"
+#include "atari8_sap_time.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -127,7 +128,6 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     s=host->option(host->user,"rmt.subsong");
     if (s && !number(s,255,&out->subsong)) return false;
     out->explicit_subsong=s!=NULL;
-    if (out->explicit_subsong && out->explicit_start_line) return false;
     s=host->option(host->user,"rmt.text_encoding");
     if (s && !word_equal(s,"utf8") && !word_equal(s,"latin1") && !word_equal(s,"atascii")) return false;
     if (s) out->text_latin1=word_equal(s,"latin1");
@@ -220,6 +220,24 @@ static maktabasauti_result_t map_result(Atari8RmtResult r)
     return MAKTABASAUTI_E_INTERNAL;
 }
 
+/* TIME records correspond to song numbers, but the draft does not define
+ * how those numbers map to native RMT sequence lines. */
+static bool metadata_song_time(const Atari8RmtInfo *info, uint32_t song, uint32_t *milliseconds)
+{
+    Atari8RmtV2Inspection inspection={0}; Atari8RmtV2Field field;
+    size_t offset=0; uint32_t current=0;
+    inspection.metadata=info->metadata; inspection.metadata_size=info->metadata_size;
+    while (atari8_rmt_v2_metadata_next(&inspection,&offset,&field)==ATARI8_RMT_OK) {
+        if (field.key_size!=4u || memcmp(field.key,"TIME",4u)) continue;
+        if (current++==song) {
+            Atari8SapTime time=atari8_sap_time_parse(field.value,field.value_size);
+            if (time.status!=ATARI8_SAP_TIME_VALID) return false;
+            *milliseconds=time.duration_ms; return true;
+        }
+    }
+    return false;
+}
+
 static void *host_alloc(void *user, size_t size)
 {
     const maktabasauti_host_t *host=user;
@@ -263,10 +281,15 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
         Atari8RmtInfo module;
         result=atari8_rmt_parse(data,size,&module);
         if (result!=ATARI8_RMT_OK) return map_result(result);
+        if (config.explicit_start_line && config.explicit_subsong &&
+            !(module.version==2u && module.metadata && module.metadata_song_count>1u))
+            return MAKTABASAUTI_E_INVALID_ARGUMENT;
         /* Metadata does not define a mapping from song numbers to standard
          * RMT sequence lines. Explicit line selection avoids guessing. */
         if (module.metadata_song_count>1u && !config.explicit_start_line)
             return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+        if (config.explicit_start_line && config.explicit_subsong &&
+            config.subsong>=module.metadata_song_count) return MAKTABASAUTI_E_OUT_OF_RANGE;
         if (!config.explicit_clock) config.ntsc=module.metadata_ntsc;
         if (config.explicit_start_line) {
             size_t offset=(size_t)config.start_line*module.channels;
@@ -275,7 +298,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
         }
         /* Inferred subsong zero always starts at line zero. Do not scan
          * later sequence data merely to select the known first entry. */
-        if (config.explicit_subsong && config.subsong!=0u) {
+        if (config.explicit_subsong && !config.explicit_start_line && config.subsong!=0u) {
             Atari8RmtSubsongs songs;
             result=atari8_rmt_subsongs(&module,&songs);
             if (result!=ATARI8_RMT_OK) return map_result(result);
@@ -301,7 +324,11 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
      * If analysis cannot establish a length, playback may still have a
      * valid prefix; let decoding report a later error when it is reached. */
     const Atari8RmtInfo *module_info=atari8_rmt_stream_info(codec->stream);
-    if (!config.explicit_loops && !config.start_line && module_info->has_duration &&
+    uint32_t selected_duration;
+    if (!config.explicit_loops && config.explicit_start_line && config.explicit_subsong &&
+        module_info->metadata_song_count>1u && metadata_song_time(module_info,config.subsong,&selected_duration))
+        result=atari8_rmt_stream_set_duration(codec->stream,selected_duration);
+    else if (!config.explicit_loops && !config.start_line && module_info->has_duration &&
         module_info->metadata_song_count<=1u)
         result=atari8_rmt_stream_set_duration(codec->stream,module_info->duration_ms);
     else result=config.infinite ? ATARI8_RMT_OK :

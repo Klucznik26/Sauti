@@ -1557,6 +1557,9 @@ when the caller supplies an explicit `rmt.start_line`; the draft does not
 define a mapping from song numbers to standard sequence lines, so automatic
 song selection remains unsupported. In that case cycle analysis supplies
 the duration rather than associating an arbitrary TIME with the chosen line.
+Supplying both `rmt.start_line` and `rmt.subsong` explicitly associates a
+line with a song number and uses that song's valid TIME; an explicit loop
+option takes precedence, and missing or invalid TIME falls back to cycle analysis.
 Known playback-affecting fields not yet implemented and PLR or TUN segments
 remain explicitly unsupported. Version 0 remains unsupported.
 This is limited draft compatibility, not full v2 support.
