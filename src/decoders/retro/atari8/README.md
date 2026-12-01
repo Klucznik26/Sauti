@@ -3102,9 +3102,11 @@ voice, switching between slow and fast clock now preserves the countdown;
 an in-flight three-cycle fast borrow completes on the master clock after a
 switch to slow. STIMER and two-tone reset cancel that pending borrow. When
 both clocks are slow, linking and unlinking converts the existing countdowns
-without resetting their phases. Fast linked transitions and pending timer
-pipelines still use a simplified restart model; IRQ timing and edge cases
-are not cycle-exact. A separate two-counter test exercises repeated link
+without resetting their phases. Changing the clock on an already linked
+pair also preserves representable countdowns, except for in-flight borrows
+and experimental timer pipelines. Fast linking/unlinking and those pipeline
+cases still use a simplified restart model; IRQ timing and edge cases are
+not cycle-exact. A separate two-counter test exercises repeated link
 and AUDF changes at slow-clock boundaries for both pairs and both dividers;
 it does not validate borrow propagation between clock edges.
 

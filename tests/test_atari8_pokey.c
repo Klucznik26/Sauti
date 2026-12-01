@@ -887,6 +887,31 @@ static void test_slow_linked_sequence(unsigned low, unsigned divider)
     }
 }
 
+static void test_linked_clock_transition(unsigned low, unsigned divider)
+{
+    Atari8Pokey p;
+    uint8_t base=(uint8_t)(divider==114u ? 1u : 0u);
+    uint8_t link=(uint8_t)(low ? 8u : 16u);
+    uint8_t fast=(uint8_t)(low ? 32u : 64u);
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,(uint8_t)(base|link)));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low),4));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low+2u),2));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low+1u),0xaf));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low+3u),0xaf));
+    CHECK(atari8_pokey_write(&p,9,0));
+    atari8_pokey_step(&p,divider);
+    CHECK(p.counter[low]==4u && p.counter[low+1u]==516u);
+    uint8_t phase=p.output[low+1u];
+    CHECK(atari8_pokey_write(&p,8,(uint8_t)(base|link|fast)));
+    CHECK(p.counter[low]==7u && p.counter[low+1u]==522u);
+    atari8_pokey_step(&p,10);
+    CHECK(p.counter[low]==253u && p.counter[low+1u]==512u);
+    CHECK(atari8_pokey_write(&p,8,(uint8_t)(base|link)));
+    CHECK(p.counter[low]==250u && p.counter[low+1u]==506u);
+    CHECK(p.output[low+1u]==phase);
+}
+
 static void test_slow_linked_transition(unsigned low, unsigned divider)
 {
     Atari8Pokey p;
@@ -1088,6 +1113,8 @@ int main(void)
     test_linked_transition_output();
     test_slow_linked_transition(0,28); test_slow_linked_transition(2,28);
     test_slow_linked_transition(0,114); test_slow_linked_transition(2,114);
+    test_linked_clock_transition(0,28); test_linked_clock_transition(2,28);
+    test_linked_clock_transition(0,114); test_linked_clock_transition(2,114);
     test_slow_linked_sequence(0,28); test_slow_linked_sequence(2,28);
     test_slow_linked_sequence(0,114); test_slow_linked_sequence(2,114);
     test_fast_clock_transitions(0); test_fast_clock_transitions(2);
