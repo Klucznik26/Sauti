@@ -3486,6 +3486,14 @@ relative phase is approximately +146° at frame 5, +147° at frame 64 and
 does not identify a single causative write or establish physical timing.
 `tests/probe_atari8_rmt_pcm_note_phase.py` repeats the measurement on a
 local isolated mono module and checks the register trace first.
+In a further local A/B experiment the isolated module's note at frame 128
+was replaced by the preceding note; both variants return to AUDF 91 at frame
+192. The measured phase change from that substitution is -165.71° in Sauti
+and -163.50° in ASAP; both 250-row register traces match their references.
+This particular interval therefore differs by only 2.22°, despite the larger
+absolute phase difference. It does not exclude other note or timer cases.
+`tests/probe_atari8_rmt_pcm_note_ab.py` can compare two supplied mono modules
+at a stable pure-tone frame, checking both reference register traces first.
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.
