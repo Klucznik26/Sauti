@@ -1598,6 +1598,14 @@ identical PCM and seek results; a separate test checks maximum table and envelop
 lengths. A voice-level comparison also exercises all eight note-table lengths,
 four table modes and changing envelope commands over 160 ticks per case.
 These synthetic checks do not establish compatibility with every historical v0 player.
+For seven local RMT v1 examples from tracker revision `78f89a9`, instruments
+representable in v0 were independently repacked into the old layout and
+appended to the first module segment. All seven repacked modules matched their
+originals byte-for-byte for ten seconds of PCM. These are converted v1 songs,
+not historical v0 recordings. `tests/probe_atari8_rmt_v0_equivalence.py`
+repeats the check for a supplied module; `RMT_V0_REFERENCE_MODULE` adds it to
+the regression suite. Instruments with more than eight table entries, more
+than 32 envelope steps or AUDCTL bits unavailable in v0 cannot be repacked.
 The layout was identified from the tracker's historical instrument loader at
 https://github.com/raster-atari-org/RASTER-Music-Tracker/blob/78f89a9cdbbc021417ecbe2ba11312612ec02c8a/src/cpp/InstrumentsAtaFormat.cpp.
 Instrument speeds 5 through 8 are also accepted, matching the range read by
@@ -3202,6 +3210,9 @@ independent instruments, switches, backward track jumps, extended pauses
 and longer note tables together: all 200 cases matched 40,000 sampled
 stereo register rows against local ASAP. This does not establish PCM or
 modified-driver equivalence.
+Another run using seed `20261203` combined all these features for 100 stereo
+modules over 1,000 sampled frames each; all 100,000 register rows matched.
+The optional effects suite repeats the first 20 cases.
 The separate
 256-row fixture with a 255-row pause matched 1,100 frames when every channel
 used a track; the cycle analyzer also checks its full 256-row duration.

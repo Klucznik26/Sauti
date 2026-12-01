@@ -42,6 +42,7 @@ done
 "$out/atari8_rmt_player" "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_empty_resume.py "$out/mono.rmt" "$out/atari8_rmt_cycle" "$out/registers"
 "$PYTHON" tests/test_atari8_rmt_tables.py "$out/mono.rmt"
+"$PYTHON" tests/test_atari8_rmt_v0_equivalence.py
 "$PYTHON" tests/test_atari8_rmt_effect_matrix.py "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_two_tone_fixture.py
 "$PYTHON" tests/test_atari8_rmt_two_tone_pcm_fixture.py
@@ -50,6 +51,11 @@ done
 "$PYTHON" tests/test_atari8_rmt_patterns.py
 "$PYTHON" tests/test_atari8_rmt_diagnostic_tuning.py "$out/stereo.rmt" "$out/registers"
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/render_atari8_rmt_pcm.c $common -o "$out/render"
+"$PYTHON" tests/probe_atari8_rmt_v0_equivalence.py "$out/mono.rmt" "$out/render"
+"$PYTHON" tests/probe_atari8_rmt_v0_equivalence.py "$out/stereo.rmt" "$out/render"
+if [ -n "${RMT_V0_REFERENCE_MODULE:-}" ]; then
+    "$PYTHON" tests/probe_atari8_rmt_v0_equivalence.py "$RMT_V0_REFERENCE_MODULE" "$out/render" --seconds 10
+fi
 "$out/render" "$out/mono.rmt" "$out/mono.raw" 1
 "$out/render" "$out/stereo.rmt" "$out/stereo.raw" 1
 "$out/render" "$out/stereo.rmt" "$out/stereo-modern.raw" 1 --command7-audctl
@@ -124,6 +130,7 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_patterns.py "$out/registers" "$RMT_ASAPSCAN" --cases 100 --frames 200 --seed 20270113 --tracks 8 --instruments 8 --track-jumps --switch-instruments
         "$PYTHON" tests/probe_atari8_rmt_patterns.py "$out/registers" "$RMT_ASAPSCAN" --cases 100 --frames 240 --seed 20270117 --tracks 8 --instruments 8 --track-jumps --switch-instruments --multi-tables
         "$PYTHON" tests/probe_atari8_rmt_patterns.py "$out/registers" "$RMT_ASAPSCAN" --cases 50 --frames 500 --seed 20270115 --tracks 8 --instruments 8 --track-jumps --switch-instruments --long-pauses
+        "$PYTHON" tests/probe_atari8_rmt_patterns.py "$out/registers" "$RMT_ASAPSCAN" --cases 20 --frames 1000 --seed 20261203 --tracks 8 --instruments 8 --track-jumps --switch-instruments --long-pauses --multi-tables
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 1000 --frames 6 --seed 42
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 500 --frames 6 --seed 1
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 500 --frames 6 --seed 999
