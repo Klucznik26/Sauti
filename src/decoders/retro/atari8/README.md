@@ -1607,6 +1607,10 @@ records in original order as `rmt.metadata.N.key` and
 and values preserve their original quotation marks. Keys are ASCII; values
 are converted from supported ATASCII glyphs to UTF-8. An out-of-range index
 ends enumeration; control bytes in a value report unsupported for that tag.
+`rmt.declared_song_count` exposes an explicit SONGS declaration,
+`rmt.default_song` exposes DEFSONG (default zero), and `rmt.song.N.time`
+exposes the corresponding raw TIME value. These describe metadata, not a
+mapping from song numbers to standard-player sequence lines.
 Synthetic tests and three local external RMT modules (one mono and two
 stereo) pass; external files remain outside the repository. This checks
 the header and table layout, not individual instrument or track events.

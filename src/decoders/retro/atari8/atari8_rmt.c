@@ -104,7 +104,7 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
                 }
                 if ((bit==8u && (!value || value>256u)) || (bit==16u && value>255u))
                     return ATARI8_RMT_BAD_FORMAT;
-                if (bit==8u) x.metadata_song_count=(uint16_t)value;
+                if (bit==8u) { x.metadata_song_count=(uint16_t)value; x.metadata_has_song_count=true; }
                 else x.metadata_default_song=(uint8_t)value;
                 continue;
             }

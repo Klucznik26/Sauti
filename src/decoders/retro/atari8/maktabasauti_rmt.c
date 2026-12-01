@@ -390,7 +390,35 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
     bool atascii=false, metadata_key=false;
     if (!codec || !key) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     info=atari8_rmt_stream_info(codec->stream);
-    if (word_equal(key,"rmt.subsong.count") || prefix_equal(key,"rmt.subsong.")) {
+    if (word_equal(key,"rmt.declared_song_count") || word_equal(key,"rmt.default_song")) {
+        if (info->version!=2u || !info->metadata) return MAKTABASAUTI_E_OUT_OF_RANGE;
+        if (word_equal(key,"rmt.declared_song_count") && !info->metadata_has_song_count)
+            return MAKTABASAUTI_E_OUT_OF_RANGE;
+        unsigned value=word_equal(key,"rmt.declared_song_count") ? info->metadata_song_count : info->metadata_default_song;
+        int n=snprintf(integer_text,sizeof(integer_text),"%u",value);
+        if (n<0 || (size_t)n>=sizeof(integer_text)) return MAKTABASAUTI_E_INTERNAL;
+        text.data=(const uint8_t *)integer_text; text.size=(size_t)n; metadata_key=true;
+    } else if (prefix_equal(key,"rmt.song.")) {
+        const char *p=key+9; uint32_t index=0,seen=0; size_t offset=0;
+        Atari8RmtV2Inspection inspection={0}; Atari8RmtV2Field field;
+        if (info->version!=2u || !info->metadata || *p<'0' || *p>'9') return MAKTABASAUTI_E_OUT_OF_RANGE;
+        do {
+            unsigned digit=(unsigned)(*p++-'0');
+            if (index>(255u-digit)/10u) return MAKTABASAUTI_E_OUT_OF_RANGE;
+            index=index*10u+digit;
+        } while (*p>='0' && *p<='9');
+        if (*p++!='.' || !word_equal(p,"time") || index>=info->metadata_song_count)
+            return MAKTABASAUTI_E_OUT_OF_RANGE;
+        inspection.metadata=info->metadata; inspection.metadata_size=info->metadata_size;
+        for (;;) {
+            Atari8RmtResult r=atari8_rmt_v2_metadata_next(&inspection,&offset,&field);
+            if (r==ATARI8_RMT_EOF) return MAKTABASAUTI_E_OUT_OF_RANGE;
+            if (r!=ATARI8_RMT_OK) return map_result(r);
+            if (field.key_size==4u && !memcmp(field.key,"TIME",4u) && seen++==index) {
+                text.data=field.value; text.size=field.value_size; break;
+            }
+        }
+    } else if (word_equal(key,"rmt.subsong.count") || prefix_equal(key,"rmt.subsong.")) {
         Atari8RmtSubsongs songs;
         Atari8RmtResult r=atari8_rmt_subsongs(info,&songs);
         unsigned value;

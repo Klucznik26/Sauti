@@ -511,7 +511,7 @@ static void subsong_test(const maktabasauti_registry_t *registry)
     io.close(io.user);
     /* A v2 declaration does not map song numbers to sequence lines, but an
      * explicitly selected line must reproduce the equivalent v1 audio. */
-    { static const uint8_t meta[]="RMX1\x9b" "SONGS 2\x9b" "DEFSONG 1\x9b" "TIME 0:00.001\x9b" "\0\x60";
+    { static const uint8_t meta[]="RMX1\x9b" "SONGS 2\x9b" "DEFSONG 1\x9b" "TIME 0:00.001\x9b" "TIME 0:00.250\x9b" "\0\x60";
       size_t pos=6u+0x3bu, len=sizeof(meta)-1u; unsigned end=0x2000u+(unsigned)len-1u;
       data[13]=2; data[pos]=0; data[pos+1]=0x20; data[pos+2]=(uint8_t)end; data[pos+3]=(uint8_t)(end>>8); pos+=4;
       memcpy(data+pos,meta,len); pos+=len;
@@ -520,6 +520,12 @@ static void subsong_test(const maktabasauti_registry_t *registry)
       option.key="rmt.start_line"; option.value="2";
       CHECK(maktabasauti_io_from_memory(data,pos,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
       CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+      { char value[24]; size_t required;
+        CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.declared_song_count",value,sizeof(value),&required)==MAKTABASAUTI_OK && !strcmp(value,"2"));
+        CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.default_song",value,sizeof(value),&required)==MAKTABASAUTI_OK && !strcmp(value,"1"));
+        CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.song.0.time",value,sizeof(value),&required)==MAKTABASAUTI_OK && !strcmp(value,"0:00.001"));
+        CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.song.1.time",value,sizeof(value),&required)==MAKTABASAUTI_OK && !strcmp(value,"0:00.250"));
+        CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.song.2.time",value,sizeof(value),&required)==MAKTABASAUTI_E_OUT_OF_RANGE); }
       CHECK(maktabasauti_decoder_read(decoder,replayed,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128 && !memcmp(selected,replayed,sizeof(selected)));
       maktabasauti_decoder_close(decoder); decoder=NULL;
       option.value="0";

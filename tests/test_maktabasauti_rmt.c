@@ -215,6 +215,9 @@ static void v2_fastplay(bool stereo, bool ntsc)
     host.map=map_host; host.option=option_host;
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
     CHECK(info.total_frames==(uint64_t)16u*100u*114u*48000u/(ntsc ? 1789773u : 1773447u));
+    { char value[8]; size_t needed;
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.declared_song_count",value,sizeof(value),&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.default_song",value,sizeof(value),&needed)==MAKTABASAUTI_OK && !strcmp(value,"0")); }
     CHECK(maktabasauti_rmt_desc.read(state,before,128,&got)==MAKTABASAUTI_OK && got==128);
     CHECK(maktabasauti_rmt_desc.seek(state,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==0);
     CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&

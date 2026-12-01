@@ -39,7 +39,7 @@ typedef struct {
     uint16_t metadata_song_count;  /* declared v2 count; zero when absent */
     uint8_t metadata_default_song;
     bool has_duration, duration_loop;
-    bool metadata_ntsc;
+    bool metadata_ntsc, metadata_has_song_count;
 } Atari8RmtInfo;
 
 /* Reads v1, single-segment draft v2 and a v2 metadata-only subset. The
