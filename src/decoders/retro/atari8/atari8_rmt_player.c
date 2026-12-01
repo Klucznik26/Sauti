@@ -21,8 +21,16 @@ Atari8RmtResult atari8_rmt_player_open(Atari8RmtPlayer *player,
     if (!atari8_pcm_init(&next.pcm,next.core.pokey[0].clock_hz,rate,
                          info.channels==8u ? 2u : 1u,true))
         return ATARI8_RMT_UNSUPPORTED;
-    next.interval_cycles=info.metadata_fastplay ? (uint32_t)info.metadata_fastplay*114u :
-                         (ntsc ? 262u : 312u)*114u/info.engine_speed;
+    if (info.metadata_fastplay) {
+        next.interval_base=(uint32_t)info.metadata_fastplay*114u;
+        next.interval_divisor=1u;
+    } else {
+        uint32_t frame_cycles=(ntsc ? 262u : 312u)*114u;
+        next.interval_divisor=info.engine_speed;
+        next.interval_base=frame_cycles/info.engine_speed;
+        next.interval_remainder=(uint8_t)(frame_cycles%info.engine_speed);
+    }
+    next.interval_cycles=next.interval_base;
     *player=next;
     return ATARI8_RMT_OK;
 }
@@ -281,6 +289,12 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     }
     next.pending_index=0;
     --next.remaining_ticks;
+    next.interval_cycles=next.interval_base;
+    next.interval_phase=(uint8_t)(next.interval_phase+next.interval_remainder);
+    if (next.interval_phase>=next.interval_divisor) {
+        next.interval_phase=(uint8_t)(next.interval_phase-next.interval_divisor);
+        ++next.interval_cycles;
+    }
     next.remaining_cycles=next.interval_cycles;
     *player=next;
     return ATARI8_RMT_OK;

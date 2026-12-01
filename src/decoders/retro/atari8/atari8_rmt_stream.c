@@ -139,8 +139,12 @@ Atari8RmtResult atari8_rmt_stream_set_cycle_limit(Atari8RmtStream *stream,
     if (loop_count && cycle.loop_ticks>(UINT64_MAX-cycle.intro_ticks)/loop_count)
         return ATARI8_RMT_LIMIT;
     ticks=cycle.intro_ticks+cycle.loop_ticks*loop_count;
-    if (ticks>UINT64_MAX/stream->player.interval_cycles) return ATARI8_RMT_LIMIT;
-    cycles=ticks*stream->player.interval_cycles;
+    if (ticks>UINT64_MAX/stream->player.interval_base) return ATARI8_RMT_LIMIT;
+    cycles=ticks*stream->player.interval_base;
+    uint64_t extra=(ticks/stream->player.interval_divisor)*stream->player.interval_remainder+
+        (ticks%stream->player.interval_divisor)*stream->player.interval_remainder/stream->player.interval_divisor;
+    if (cycles>UINT64_MAX-extra) return ATARI8_RMT_LIMIT;
+    cycles+=extra;
     whole=cycles/stream->player.pcm.clock_hz;
     remainder=cycles%stream->player.pcm.clock_hz;
     if (whole>UINT64_MAX/stream->rate) return ATARI8_RMT_LIMIT;

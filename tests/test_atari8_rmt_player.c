@@ -810,6 +810,26 @@ static void stripped_v2_test(bool stereo)
     }
 }
 
+static void fractional_timing(bool ntsc, unsigned speed)
+{
+    uint8_t data[128]; size_t size=fixture(data,false);
+    Atari8RmtPlayer player; int16_t pcm[2];
+    unsigned frame_cycles=(ntsc ? 262u : 312u)*114u;
+    unsigned base=frame_cycles/speed, remainder=frame_cycles%speed;
+    data[12]=(uint8_t)speed;
+    CHECK(atari8_rmt_player_open(&player,data,size,0,8000,ntsc)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_next(&player,pcm)==ATARI8_RMT_OK);
+    for (unsigned tick=1;tick<=2u*speed;++tick) {
+        CHECK(player.interval_phase==(tick*remainder)%speed);
+        CHECK(player.interval_cycles==base+(tick*remainder/speed-(tick-1u)*remainder/speed));
+        if (tick<2u*speed) {
+            unsigned before=player.remaining_ticks;
+            do { CHECK(atari8_rmt_player_next(&player,pcm)==ATARI8_RMT_OK); }
+            while (player.remaining_ticks==before);
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
     uint8_t data[128];
@@ -833,6 +853,7 @@ int main(int argc, char **argv)
         data[12]=(uint8_t)speed;
         CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
         CHECK(player.interval_cycles==312u*114u/speed);
+        fractional_timing(false,speed); fractional_timing(true,speed);
     }
     playback(false); playback(true);
     stale_invalid_instrument_preserves_voice();

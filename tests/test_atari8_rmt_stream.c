@@ -236,7 +236,6 @@ static void cycle_limit(bool stereo, bool ntsc, unsigned speed)
     uint8_t data[128];
     size_t size=fixture(data,stereo), produced;
     uint64_t length=999, expected;
-    uint32_t interval=(ntsc ? 262u : 312u)*114u/speed;
     uint32_t clock=ntsc ? 1789773u : 1773447u;
     int16_t full[2000][2], finite[2000][2];
     Atari8RmtStream *a=NULL, *b=NULL;
@@ -249,7 +248,7 @@ static void cycle_limit(bool stereo, bool ntsc, unsigned speed)
     atari8_rmt_stream_clear_limit(b); length=999;
     CHECK(!atari8_rmt_stream_length(a,&length) && length==999);
     CHECK(atari8_rmt_stream_set_cycle_limit(a,2,8)==ATARI8_RMT_OK);
-    expected=(uint64_t)2u*4u*speed*interval*8000u/clock;
+    expected=(uint64_t)2u*4u*(ntsc ? 262u : 312u)*114u*8000u/clock;
     CHECK(atari8_rmt_stream_length(a,&length) && length==expected && length<2000);
     CHECK(atari8_rmt_stream_set_cycle_limit(a,1,0)==ATARI8_RMT_BAD_FORMAT &&
           atari8_rmt_stream_length(a,&length) && length==expected);
@@ -269,6 +268,19 @@ static void cycle_limit(bool stereo, bool ntsc, unsigned speed)
     CHECK(!atari8_rmt_stream_length(a,&length));
     CHECK(atari8_rmt_stream_read(a,finite,1,&produced)==ATARI8_RMT_OK && produced==1);
     atari8_rmt_stream_close(a); atari8_rmt_stream_close(b);
+}
+
+static void fractional_cycle_length(bool ntsc, unsigned speed)
+{
+    uint8_t data[128]; size_t size=fixture(data,false);
+    Atari8RmtStream *stream=NULL; uint64_t length;
+    unsigned clock=ntsc ? 1789773u : 1773447u;
+    uint64_t expected=(uint64_t)64u*4u*(ntsc ? 262u : 312u)*114u*48000u/clock;
+    data[12]=(uint8_t)speed;
+    CHECK(atari8_rmt_stream_open(&stream,data,size,0,48000,ntsc)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_cycle_limit(stream,1,128)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_length(stream,&length) && length==expected);
+    atari8_rmt_stream_close(stream);
 }
 
 typedef struct { unsigned calls, frees, fail_at; } AllocatorTest;
@@ -360,8 +372,9 @@ int main(void)
     declared_duration_test(); tempo_cycle_duration(); failures();
     checkpoints(false,false); checkpoints(true,false); checkpoints(true,true);
     failed_seek_checkpoints();
-    for (unsigned speed=1;speed<=4;++speed) {
+    for (unsigned speed=1;speed<=8;++speed) {
         cycle_limit(false,false,speed); cycle_limit(true,true,speed);
+        fractional_cycle_length(false,speed); fractional_cycle_length(true,speed);
     }
     allocator_test();
     custom_tuning_test();

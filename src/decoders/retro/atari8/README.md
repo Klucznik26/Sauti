@@ -1573,8 +1573,9 @@ These synthetic checks do not establish compatibility with every historical v0 p
 The layout was identified from the tracker's historical instrument loader at
 https://github.com/raster-atari-org/RASTER-Music-Tracker/blob/78f89a9cdbbc021417ecbe2ba11312612ec02c8a/src/cpp/InstrumentsAtaFormat.cpp.
 Instrument speeds 5 through 8 are also accepted, matching the range read by
-the historical tracker. Without FASTPLAY, calls are spaced at the video-frame
-cycle count divided by instrument speed, rounded down to whole CPU cycles.
+the historical tracker. Without FASTPLAY, calls are spaced across the video
+frame using alternating whole-cycle intervals when the division has a remainder;
+the accumulated time remains exact over each complete group of calls.
 With explicit FASTPLAY, synthetic speed 5–8 fixtures matched 100 sampled
 register rows each against ASAP in PAL and NTSC, including track volume and
 note changes. Ordinary v1 PAL speed 6 and 8 fixtures also matched when their

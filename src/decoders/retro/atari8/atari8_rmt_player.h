@@ -6,7 +6,7 @@
 #include "atari8_rmt_voice.h"
 
 /* Experimental streaming subset, not a registered decoder. The module is
- * borrowed for the player's lifetime. Instrument speeds 1x..4x and a
+ * borrowed for the player's lifetime. Instrument speeds 1x..8x and a
  * subset of effects are supported; tuning remains approximate. Unsupported
  * features fail explicitly when reached. A module can loop indefinitely. */
 typedef struct {
@@ -17,7 +17,8 @@ typedef struct {
     uint8_t volume_phase[8]; /* fractional slide phase; retained by volume-only events */
     Atari8Core core;
     Atari8Pcm pcm;
-    uint32_t interval_cycles, remaining_cycles;
+    uint32_t interval_cycles, interval_base, remaining_cycles;
+    uint8_t interval_remainder, interval_divisor, interval_phase;
     uint8_t pending_registers[18], pending_index;
     bool timed_writes; /* experimental reference-driver schedule */
     unsigned remaining_ticks;
