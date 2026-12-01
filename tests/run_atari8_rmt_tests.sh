@@ -45,6 +45,9 @@ done
     src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
     src/decoders/retro/atari8/maktabasauti_rmt.c $common -lm -o "$out/host"
 "$out/host"
+if [ -n "${RMT_HOST_CORPUS:-}" ]; then
+    find "$RMT_HOST_CORPUS" -type f \( -iname '*.rmt' \) -exec "$out/host" {} +
+fi
 
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/dump_atari8_rmt_registers.c $common -o "$out/registers"
 "$out/atari8_rmt_player" "$out/stereo.rmt" --stereo

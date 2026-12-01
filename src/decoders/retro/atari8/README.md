@@ -3457,6 +3457,11 @@ explicit line can be checked with `compare_atari8_rmt_registers.py
 With the adapter's default entry selection, all 177 modules match ASAP for
 the first 200 register rows (35,400 rows total). The optional corpus probe
 uses `--auto-start` to reproduce that selection.
+The same 177 local modules also opened through the public MaktabaSauti API,
+rendered 47,232 frames, and reproduced identical samples after exact seeks
+to frame 15,488 and back to frame zero. This verifies seeking and ownership,
+not full-song decoding or reference PCM. Set `RMT_HOST_CORPUS` to a local
+directory to include that host check in the regression suite.
 An independent five-second PCM comparison on the eight `songs/examples`
 modules reports 100 ms envelope correlations of 0.493–1.000 and raw sample
 correlations of -0.388–0.622 with default writes. `multiecho.rmt` is the

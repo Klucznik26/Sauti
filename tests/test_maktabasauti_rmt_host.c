@@ -536,7 +536,7 @@ static void real_module(const maktabasauti_registry_t *registry, const char *pat
     maktabasauti_open_params_t params={0};
     maktabasauti_decoder_t *decoder=NULL;
     maktabasauti_stream_info_t info={0};
-    int16_t first[256], again[256], block[2048];
+    int16_t first[256], again[256], middle[256], block[2048];
     uint64_t actual;
     size_t got;
     CHECK(file && fseek(file,0,SEEK_END)==0);
@@ -551,8 +551,14 @@ static void real_module(const maktabasauti_registry_t *registry, const char *pat
     info.struct_size=sizeof(info);
     CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.channels<=2);
     CHECK(maktabasauti_decoder_read(decoder,first,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
-    for (unsigned i=0;i<46;++i)
+    for (unsigned i=0;i<46;++i) {
         CHECK(maktabasauti_decoder_read(decoder,block,1024,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1024);
+        if (i==15u) memcpy(middle,block,128u*info.channels*sizeof(int16_t));
+    }
+    CHECK(maktabasauti_decoder_seek(decoder,128u+15u*1024u,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK &&
+          actual==128u+15u*1024u);
+    CHECK(maktabasauti_decoder_read(decoder,again,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK &&
+          got==128 && !memcmp(middle,again,128u*info.channels*sizeof(int16_t)));
     CHECK(maktabasauti_decoder_seek(decoder,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_decoder_read(decoder,again,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK &&
           got==128 && memcmp(first,again,128u*info.channels*sizeof(int16_t))==0);
