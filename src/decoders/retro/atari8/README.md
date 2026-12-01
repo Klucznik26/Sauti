@@ -1552,9 +1552,13 @@ back to cycle-based duration without preventing playback. Later TIME records
 remain available but do not replace the first song's duration. The TIME LOOP
 marker is informational. Unknown metadata fields
 and structurally valid unknown typed segments are ignored as the draft's
-extensibility goal specifies. Known playback-affecting fields not yet
-implemented, multiple songs, and PLR or TUN segments remain explicitly
-unsupported. Version 0 remains unsupported.
+extensibility goal specifies. Metadata declaring multiple songs is playable
+when the caller supplies an explicit `rmt.start_line`; the draft does not
+define a mapping from song numbers to standard sequence lines, so automatic
+song selection remains unsupported. In that case cycle analysis supplies
+the duration rather than associating an arbitrary TIME with the chosen line.
+Known playback-affecting fields not yet implemented and PLR or TUN segments
+remain explicitly unsupported. Version 0 remains unsupported.
 This is limited draft compatibility, not full v2 support.
 Malformed descriptive fields remain available as raw records but do not
 block playback; for duplicates the first usable field is exposed as the
@@ -3182,7 +3186,7 @@ subsong and checks an exact seek. This does not resolve ambiguous later
 entry points in shared data.
 This is a structural heuristic: an unused but well-formed line can appear
 as an entry, and entries can share subsequent lines. It is separate from
-v2 metadata SONGS, whose multiple-song playback remains unsupported. For
+v2 metadata SONGS, whose automatic multiple-song selection remains unsupported. For
 the supported metadata-bearing v2 subset, the adapter exposes song 0 at
 line 0, consistent with its single-song metadata constraint.
 For a generated stereo module with three separate looping entries, local

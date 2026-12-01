@@ -185,6 +185,14 @@ static void v2_metadata_only(bool stereo)
     }
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==
           MAKTABASAUTI_E_UNSUPPORTED_FEATURE && !state);
+    { maktabasauti_option_t line={"rmt.start_line","0"};
+      h.options=&line; h.count=1;
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames!=12000);
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",text,sizeof(text),&needed)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE);
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.3.value",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"2"));
+      CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&
+            !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
+      maktabasauti_rmt_desc.close(state); state=NULL; h.options=NULL; h.count=0; }
     CHECK(h.allocs==h.frees);
 }
 

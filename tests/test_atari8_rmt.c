@@ -416,6 +416,26 @@ static void test_v2_fastplay(void)
     }
 }
 
+static void test_v2_song_declarations(void)
+{
+    static const struct { const char *text; Atari8RmtResult result; unsigned count,selected; } cases[]={
+        {"SONGS 2\x9b" "DEFSONG 1\x9b",ATARI8_RMT_OK,2,1},
+        {"SONGS 256\x9b" "DEFSONG 255\x9b",ATARI8_RMT_OK,256,255},
+        {"DEFSONG 1\x9b" "SONGS 2\x9b",ATARI8_RMT_OK,2,1},
+        {"SONGS 2\x9b" "DEFSONG 2\x9b",ATARI8_RMT_BAD_FORMAT,0,0},
+        {"SONGS 0\x9b",ATARI8_RMT_BAD_FORMAT,0,0},
+        {"SONGS 257\x9b",ATARI8_RMT_BAD_FORMAT,0,0}
+    };
+    uint8_t p[256]; Atari8RmtInfo info;
+    for (size_t i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
+        size_t first=module(p,false,false); p[13]=2;
+        size_t size=v2_text(p,first,cases[i].text);
+        CHECK(atari8_rmt_parse(p,size,&info)==cases[i].result);
+        if (cases[i].result==ATARI8_RMT_OK)
+            CHECK(info.metadata_song_count==cases[i].count && info.metadata_default_song==cases[i].selected);
+    }
+}
+
 static void test_v2_metadata_fields(void)
 {
     static const uint8_t lines[]={
@@ -968,6 +988,7 @@ int main(int argc, char **argv)
     test_high_track_table();
     test_v2_inspection();
     test_v2_fastplay();
+    test_v2_song_declarations();
     test_v2_metadata_fields();
     test_v2_segments();
     test_v2_atascii();

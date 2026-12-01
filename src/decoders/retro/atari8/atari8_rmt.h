@@ -36,6 +36,8 @@ typedef struct {
     size_t metadata_size;
     uint32_t duration_ms;          /* draft v2 single-song TIME, if present */
     uint16_t metadata_fastplay;    /* optional scanlines per player call */
+    uint16_t metadata_song_count;  /* declared v2 count; zero when absent */
+    uint8_t metadata_default_song;
     bool has_duration, duration_loop;
     bool metadata_ntsc;
 } Atari8RmtInfo;
@@ -163,8 +165,8 @@ typedef struct {
 /* Infer entry points from v1-style jumps. Later track/instrument addresses
  * bound candidate entries; explicit jumps are followed across that bound.
  * Shared bytes can still make entry detection ambiguous.
- * Supported metadata-bearing v2 declares one song at line zero. Errors
- * leave the result unchanged. */
+ * Metadata-bearing v2 with multiple declared songs has no defined mapping
+ * to line numbers and returns UNSUPPORTED. Errors leave the result unchanged. */
 Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs *result);
 
 typedef struct {

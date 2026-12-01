@@ -259,10 +259,14 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     if (mapped!=MAKTABASAUTI_OK) return mapped;
     if (!rmt_probe(NULL,data,size,NULL)) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     if (!options(host,&config)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    if (!config.explicit_clock || config.explicit_subsong || config.explicit_start_line) {
+    {
         Atari8RmtInfo module;
         result=atari8_rmt_parse(data,size,&module);
         if (result!=ATARI8_RMT_OK) return map_result(result);
+        /* Metadata does not define a mapping from song numbers to standard
+         * RMT sequence lines. Explicit line selection avoids guessing. */
+        if (module.metadata_song_count>1u && !config.explicit_start_line)
+            return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
         if (!config.explicit_clock) config.ntsc=module.metadata_ntsc;
         if (config.explicit_start_line) {
             size_t offset=(size_t)config.start_line*module.channels;
@@ -297,7 +301,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
      * If analysis cannot establish a length, playback may still have a
      * valid prefix; let decoding report a later error when it is reached. */
     const Atari8RmtInfo *module_info=atari8_rmt_stream_info(codec->stream);
-    if (!config.explicit_loops && !config.start_line && module_info->has_duration)
+    if (!config.explicit_loops && !config.start_line && module_info->has_duration &&
+        module_info->metadata_song_count<=1u)
         result=atari8_rmt_stream_set_duration(codec->stream,module_info->duration_ms);
     else result=config.infinite ? ATARI8_RMT_OK :
         atari8_rmt_stream_set_cycle_limit(codec->stream,config.loops,100000);

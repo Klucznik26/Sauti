@@ -47,6 +47,7 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
         /* Unknown extensions are ignorable; known replay data is not. */
         if (inspected.has_player || inspected.has_tuning) return ATARI8_RMT_UNSUPPORTED;
         x=inspected.module;
+        x.metadata_song_count=1u;
         x.metadata=inspected.metadata;
         x.metadata_size=inspected.metadata_size;
         while ((r=atari8_rmt_v2_metadata_next(&inspected,&cursor,&field))==ATARI8_RMT_OK) {
@@ -103,7 +104,8 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
                 }
                 if ((bit==8u && (!value || value>256u)) || (bit==16u && value>255u))
                     return ATARI8_RMT_BAD_FORMAT;
-                if (value!=(bit==8u ? 1u : 0u)) return ATARI8_RMT_UNSUPPORTED;
+                if (bit==8u) x.metadata_song_count=(uint16_t)value;
+                else x.metadata_default_song=(uint8_t)value;
                 continue;
             }
             if (bit==32u) {
@@ -129,6 +131,7 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
             else { x.date=field.value+1u; x.date_size=field.value_size-2u; }
         }
         if (r!=ATARI8_RMT_EOF) return r;
+        if (x.metadata_default_song>=x.metadata_song_count) return ATARI8_RMT_BAD_FORMAT;
         *info=x;
         return ATARI8_RMT_OK;
     }
@@ -592,6 +595,7 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
         info->sequence_size<4u || info->sequence_size>65536u)
         return ATARI8_RMT_BAD_FORMAT;
     if (info->version==2u && info->metadata) {
+        if (info->metadata_song_count>1u) return ATARI8_RMT_UNSUPPORTED;
         /* The currently playable metadata subset accepts at most SONGS 1,
          * with DEFSONG 0; absent SONGS also defaults to one song. */
         found.count=1;
