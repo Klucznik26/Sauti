@@ -2996,6 +2996,11 @@ returns unsupported if a control cycle cannot be established within one
 million ticks. `loop=on` or `rmt.loops=infinite` remains unbounded. This
 option does not reset POKEY or add a tail, and does not promise a seamless
 PCM loop.
+The regression suite also checks 120 generated stereo modules combining
+instrument switches, tempo changes, wide effects and note tables. After
+each predicted control cycle it compares the following 1,024 register
+states, including PAL/NTSC and caller-supplied tuning cases. These checks
+cover register repetition, not the evolution of POKEY or PCM state.
 Optional names are exposed as case-insensitive `title` and `instrument.N`
 tags (zero-based instrument numbers). Only present instruments consume a
 name entry. Since v1 does not identify the names' encoding, the public UTF-8

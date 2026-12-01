@@ -1,0 +1,65 @@
+/* Check a predicted tracker-control cycle against later register output. */
+#include "../src/decoders/retro/atari8/atari8_rmt_player.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static bool same_registers(const Atari8RmtPlayer *a, const Atari8RmtPlayer *b)
+{
+    for (unsigned i=0;i<atari8_core_channels(&a->core);++i) {
+        const Atari8Pokey *x=&a->core.pokey[i], *y=&b->core.pokey[i];
+        if (memcmp(x->audf,y->audf,4) || memcmp(x->audc,y->audc,4) ||
+            x->audctl!=y->audctl || x->skctl!=y->skctl) return false;
+    }
+    return true;
+}
+
+int main(int argc, char **argv)
+{
+    Atari8RmtPlayer a,b;
+    Atari8RmtTuning tuning={0};
+    Atari8RmtControlCycle cycle;
+    Atari8RmtResult result;
+    bool ntsc=false, custom=false;
+    if (argc<2) return 2;
+    for (int i=2;i<argc;++i) {
+        if (!strcmp(argv[i],"--ntsc") && !ntsc) ntsc=true;
+        else if (!strcmp(argv[i],"--tuning") && !custom) custom=true;
+        else return 2;
+    }
+    FILE *f=fopen(argv[1],"rb");
+    if (!f) return 2;
+    if (fseek(f,0,SEEK_END)) { fclose(f); return 2; }
+    long size=ftell(f);
+    if (size<=0 || size>8*1024*1024 || fseek(f,0,SEEK_SET)) { fclose(f); return 2; }
+    uint8_t *data=malloc((size_t)size);
+    if (!data) { fclose(f); return 2; }
+    bool ok=fread(data,1,(size_t)size,f)==(size_t)size;
+    if (fclose(f)) ok=false;
+    if (!ok || atari8_rmt_player_open(&a,data,(size_t)size,0,48000,ntsc)!=ATARI8_RMT_OK) {
+        free(data); return 2;
+    }
+    if (custom) {
+        tuning.present=ATARI8_RMT_TUNING_PURE;
+        for (unsigned i=0;i<61u;++i) tuning.pure[i]=(uint8_t)(3u*i);
+        if (atari8_rmt_player_set_tuning(&a,&tuning)!=ATARI8_RMT_OK) { free(data); return 2; }
+    }
+    result=atari8_rmt_player_control_cycle(&a,50000,&cycle);
+    if (result==ATARI8_RMT_LIMIT) { free(data); return 3; }
+    if (result!=ATARI8_RMT_OK) { free(data); return 4; }
+    for (uint64_t i=0;i<cycle.intro_ticks;++i)
+        if (atari8_rmt_player_register_tick(&a)!=ATARI8_RMT_OK) { free(data); return 5; }
+    b=a;
+    for (uint64_t i=0;i<cycle.loop_ticks;++i)
+        if (atari8_rmt_player_register_tick(&b)!=ATARI8_RMT_OK) { free(data); return 5; }
+    for (unsigned i=0;i<1024u;++i) {
+        if (!same_registers(&a,&b)) {
+            fprintf(stderr,"control-cycle register mismatch at tick %u\n",i);
+            free(data); return 6;
+        }
+        if (atari8_rmt_player_register_tick(&a)!=ATARI8_RMT_OK ||
+            atari8_rmt_player_register_tick(&b)!=ATARI8_RMT_OK) { free(data); return 5; }
+    }
+    free(data);
+    return 0;
+}

@@ -308,6 +308,13 @@ static void control_cycle_limit(bool stereo, bool ntsc, unsigned speed, bool tim
     data[6+4]=1; data[6+6]=(uint8_t)speed;
     CHECK(atari8_rmt_stream_open(&a,data,size,0,8000,ntsc)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_open(&b,data,size,0,8000,ntsc)==ATARI8_RMT_OK);
+    if (stereo) {
+        Atari8RmtTuning tuning={0};
+        tuning.present=ATARI8_RMT_TUNING_PURE;
+        for (unsigned i=0;i<61u;++i) tuning.pure[i]=(uint8_t)(3u*i);
+        CHECK(atari8_rmt_stream_set_tuning(a,&tuning)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_stream_set_tuning(b,&tuning)==ATARI8_RMT_OK);
+    }
     CHECK(atari8_rmt_stream_set_timed_writes(a,timed)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_set_timed_writes(b,timed)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_set_control_cycle_limit(a,2,1024)==ATARI8_RMT_OK);

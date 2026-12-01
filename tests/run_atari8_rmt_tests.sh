@@ -32,6 +32,9 @@ for test in atari8_rmt atari8_rmt_voice atari8_rmt_cycle atari8_rmt_player atari
     "$out/$test"
 done
 
+"$CC" $flags -Iinclude -Isrc/maktabasauti tests/probe_atari8_rmt_control_cycle.c $common -o "$out/control-cycle-probe"
+"$PYTHON" tests/test_atari8_rmt_control_cycle.py "$out/control-cycle-probe"
+
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/test_maktabasauti_rmt.c \
     src/decoders/retro/atari8/maktabasauti_rmt.c $common -o "$out/adapter"
 "$out/adapter"
