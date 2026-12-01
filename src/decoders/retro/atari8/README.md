@@ -1720,6 +1720,25 @@ channel frequency/control registers after row 255; their first audible
 channel agreed for the 270 sampled rows. This is a separate uninitialized
 memory case, not evidence that the full register state matches.
 
+A later randomized stereo case shows that this limitation can also affect
+active voices: with seed 902103, case 104 has an initially empty sixth
+channel and a 256-row pattern. Starting at frame 261, the right POKEY
+frequency for that channel and the shared AUDCTL differ from the classic
+reference (AUDCTL `$ee` versus `$ff`), while other voices are active.
+Replacing the initial empty channel with track 0 eliminates all differences
+in the first 300 sampled frames of that case. This is consistent with the previously observed empty-channel behavior,
+but the exact reference memory access has not been independently traced.
+The comparison can be reproduced with a local ASAP build:
+
+    ASAN_OPTIONS=detect_leaks=0 python3 tests/probe_atari8_rmt_patterns.py \
+        build/rmt-regression/registers /path/to/asapscan --cases 105 --frames 300 \
+        --seed 902103 --tracks 8 --instruments 8 --track-jumps \
+        --switch-instruments --long-pauses --multi-tables
+
+The probe intentionally fails at the first discrepancy; resolving it
+requires identifying what the reference player reads after the initially
+empty channel countdown wraps, including its dependence on player memory.
+
 The standalone reader also exposes bounded track slices and decodes note,
 volume, pause, speed, jump and end events. It does not execute jumps or
 render instruments. Duplicate and absent track pointers are supported;
