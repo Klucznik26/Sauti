@@ -1365,6 +1365,19 @@ revision `78f89a9`, compared with ASAP `466f966`, sample correlations changed
 from 0.027/0.243 to 0.184/0.416 and 100 ms envelope correlations changed from
 0.975/0.944 to 0.997/0.989. These are measurements of one file, not a general
 quality guarantee.
+For synthetic stereo modules at instrument speeds 5–8, explicit FASTPLAY
+312 PAL or 262 NTSC, 25 randomized cases per speed and clock matched 20,000
+sampled register rows with ASAP. The cases combine wide effect parameters,
+note-table changes, tempo changes and jumps. A PAL 20-case subset also matched
+with the optional staggered write schedule. With shorter FASTPLAY 62 PAL or 52
+NTSC, other generated cases diverged at frame-boundary snapshots in both write
+modes. Some reference rows contain a mixture of register states; the cause
+has not been established, and short-interval fidelity remains unresolved.
+In one failing PAL case, a CPU trace places the final stereo register writes
+in one frame at instruction-entry cycles 35,374–35,509 of 35,568; this shows
+that stores can fall near a video-frame boundary, but does not by itself prove
+the cause of every mismatch. The register dumper and polyphonic probe accept
+`--timed-writes` to investigate the alternative write schedule.
 The offsets are nominal final instruction cycles inferred from one ASAP
 driver, not measured hardware bus events; NTSC and other drivers have not
 been validated. Keep default playback unchanged.

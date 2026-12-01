@@ -103,6 +103,11 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_corpus.py "$RMT_REFERENCE_CORPUS" "$RMT_ASAPSCAN" "$out/registers"
     fi
     if [ "${RMT_ASAP_EFFECTS:-0}" = 1 ]; then
+        for speed in 5 6 7 8; do
+            "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --cases 10 --frames 100 --seed 20261201 --wide --wide-notes --tempo --tables --engine-speed "$speed" --fastplay 312
+            "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --cases 10 --frames 100 --seed 20261202 --wide --wide-notes --tempo --tables --engine-speed "$speed" --fastplay 262 --ntsc
+        done
+        "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --cases 10 --frames 100 --seed 20261201 --wide --wide-notes --tempo --tables --engine-speed 5 --fastplay 312 --timed-writes
         "$PYTHON" tests/probe_atari8_rmt_early_end.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN"
         "$PYTHON" tests/probe_atari8_rmt_early_end.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --active --frames 150
         "$PYTHON" tests/probe_atari8_rmt_early_end.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --active-note --frames 150

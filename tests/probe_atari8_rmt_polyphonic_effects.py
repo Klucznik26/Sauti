@@ -139,10 +139,11 @@ def main():
     p.add_argument("--audctl1",type=lambda value:int(value,0),help="override instrument 1 AUDCTL")
     p.add_argument("--channel-map",help="override the eight track numbers as 16 hexadecimal digits")
     p.add_argument("--save-case",type=Path,help="save the first selected generated RMT case")
-    p.add_argument("--engine-speed",type=int,choices=(1,2,3,4),help="override the generated engine speed")
+    p.add_argument("--engine-speed",type=int,choices=range(1,9),help="override the generated engine speed")
     p.add_argument("--fastplay",type=int,help="compare v2 FASTPLAY with an equivalent SAP schedule")
     p.add_argument("--ntsc",action="store_true",help="compare v2 NTSC timing (requires --fastplay)")
     p.add_argument("--show-around",type=int,help="print a small trace window for the first selected case")
+    p.add_argument("--timed-writes",action="store_true",help="use experimental staggered register writes")
     a=p.parse_args()
     if not 1<=a.cases<=10000 or not 1<=a.frames<=1000 or not 0<=a.start_case<a.cases:
         p.error("invalid case or frame count")
@@ -207,7 +208,10 @@ def main():
                 header=header.replace(b"TYPE B\r\n",b"NTSC\r\nTYPE B\r\n",1)
             reference_path.write_bytes(header+data[2:]+sap[end:])
             ref=read_reference(a.asapscan.resolve(),reference_path,a.frames)
-            result=subprocess.run([str(a.dump.resolve()),str(path),str(a.frames)],check=True,capture_output=True,text=True)
+            command=[str(a.dump.resolve()),str(path),str(a.frames)]
+            if a.timed_writes:
+                command.append("--timed-writes")
+            result=subprocess.run(command,check=True,capture_output=True,text=True)
             actual=[[int(x,16) for x in line.split()[1:]] for line in result.stdout.splitlines()]
             if len(actual)!=a.frames:
                 raise RuntimeError("incorrect trace length")
