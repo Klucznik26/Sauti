@@ -1424,6 +1424,19 @@ The offsets are nominal final instruction cycles inferred from one ASAP
 driver, not measured hardware bus events; NTSC and other drivers have not
 been validated. Keep default playback unchanged.
 
+`tests/probe_atari8_rmt_audctl_switch_phase.py` measures a sustained
+pure voice that temporarily changes from slow to fast clock and back. On
+16 generated PAL fixtures (four AUDF values and four switch durations),
+all sampled registers matched ASAP, but post-transition relative phase
+differences ranged from about 14° to 171°. Simply retaining the existing
+native countdown instead of restarting it improved some cases and worsened
+others; it was not adopted. The [MAME POKEY implementation](https://github.com/mamedev/mame/blob/master/src/devices/sound/pokey.cpp)
+models separate 8-bit counters and delayed borrow, while the native model
+currently combines counter and reload delay. This suggests that accurately
+handling transitions needs those states to be represented separately. The
+measurements compare emulators and do not establish physical phase. Set
+`RMT_REFERENCE_PCM=1` with `RMT_ASAPSCAN` to run the new probe.
+
 The tone, phase-transition and gate probes also accept `--timed-writes`.
 With the experimental schedule, 24 isolated frequency excursions at one
 start point still differed by at most 0.24 degrees from ASAP. In 20 mute

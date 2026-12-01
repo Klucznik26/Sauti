@@ -79,6 +79,9 @@ test "$(wc -c < "$out/stereo.raw")" -eq 192000
 "$PYTHON" tests/test_atari8_rmt_write_timing.py
 "$PYTHON" tests/test_atari8_bridge_audio_phase.py
 if [ -n "${RMT_ASAPSCAN:-}" ]; then
+    if [ "${RMT_REFERENCE_PCM:-0}" = 1 ]; then
+        "$PYTHON" tests/probe_atari8_rmt_audctl_switch_phase.py "$out/render" "$(dirname "$RMT_ASAPSCAN")/asapconv" --dump "$out/registers" --asapscan "$RMT_ASAPSCAN"
+    fi
     "$PYTHON" tests/test_atari8_rmt_audctl_phase.py "$out/render" --asapconv "$(dirname "$RMT_ASAPSCAN")/asapconv"
     for command in 0 1 2 3 4 5 6 7; do
         "$PYTHON" tests/probe_atari8_rmt_bass16.py "$out/mono.rmt" "$RMT_ASAPSCAN" --sauti "$out/registers" --strict --all-registers --frames 32 --command "$command" --parameter 17
