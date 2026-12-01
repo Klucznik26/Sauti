@@ -5,9 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* RMT v1 module reader.  This deliberately only describes and validates the
- * on-disk module.  Replaying its instruments is a separate, clean-room
- * milestone; do not treat a successful parse as playable audio. */
+/* Parsing success does not guarantee that all playback effects are supported. */
 typedef enum {
     ATARI8_RMT_OK = 0,
     ATARI8_RMT_BAD_FORMAT,
@@ -176,7 +174,11 @@ typedef struct {
     uint8_t table_end, table_loop, envelope_end, envelope_loop;
     uint8_t table_control, audctl, volume_slide, volume_minimum;
     uint8_t delay, vibrato, frequency_shift;
+    bool legacy_v0;
 } Atari8RmtInstrument;
+
+/* Translate an instrument offset to its stored byte. */
+bool atari8_rmt_instrument_byte(const Atari8RmtInstrument *instrument, size_t offset, uint8_t *value);
 
 /* The returned slice is bounded by the next instrument or track address,
  * or by the sequence. Offsets in the instrument are exposed as encoded;

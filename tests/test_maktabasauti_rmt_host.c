@@ -36,6 +36,35 @@ static size_t fixture(uint8_t *f,bool stereo)
     return size;
 }
 
+static void legacy_v0_test(const maktabasauti_registry_t *registry, bool stereo)
+{
+    uint8_t v1[128], v0[128], *m=v0+6;
+    int16_t expected[8192], actual_pcm[8192];
+    maktabasauti_open_params_t params={0};
+    maktabasauti_option_t loop={"loop","on"};
+    maktabasauti_decoder_t *decoder=NULL; maktabasauti_io_t io;
+    size_t size=fixture(v1,stereo), got, pcm_bytes=4096u*(stereo ? 2u : 1u)*sizeof(int16_t); uint64_t position;
+    memcpy(v0,v1,size);
+    memmove(m+0x2a,m+0x27,stereo ? 0x10u : 0x0cu); /* track and sequence follow the larger v0 instrument */
+    memmove(m+0x24,m+0x21,6u);
+    memset(m+0x14,0,16u); m[0x1c]=8u; /* one note-table entry, two envelope entries */
+    m[7]=0; m[14]=0x2e; m[0x12]=0x2a;
+    m[stereo ? 0x38 : 0x34]=0x2e; /* target address of the sequence jump */
+    v0[4]+=3u; size+=3u;
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.registry=registry; params.options=&loop; params.option_count=1;
+    CHECK(maktabasauti_io_from_memory(v1,size-3u,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,expected,4096,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==4096);
+    maktabasauti_decoder_close(decoder); decoder=NULL;
+    CHECK(maktabasauti_io_from_memory(v0,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,actual_pcm,4096,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==4096 && !memcmp(expected,actual_pcm,pcm_bytes));
+    CHECK(maktabasauti_decoder_seek(decoder,0,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK && position==0);
+    CHECK(maktabasauti_decoder_read(decoder,actual_pcm,4096,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==4096 && !memcmp(expected,actual_pcm,pcm_bytes));
+    maktabasauti_decoder_close(decoder);
+}
+
 static void unaligned_jump(const maktabasauti_registry_t *registry)
 {
     uint8_t data[128]={0}, *m=data+6;
@@ -829,6 +858,7 @@ int main(int argc, char **argv)
     CHECK(maktabasauti_registry_add(registry,&maktabasauti_rmt_desc)==MAKTABASAUTI_OK);
 #endif
     exercise(registry,false); exercise(registry,true);
+    legacy_v0_test(registry,false); legacy_v0_test(registry,true);
     high_track(registry);
     unaligned_jump(registry);
     jump_before_sequence(registry);

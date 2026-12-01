@@ -507,7 +507,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
     } else return MAKTABASAUTI_E_OUT_OF_RANGE;
     if (!text.data) return MAKTABASAUTI_E_OUT_OF_RANGE;
     atascii=(info->version==2u && !metadata_key && !prefix_equal(key,"instrument.")) ||
-            (info->version==1u && codec->text_atascii);
+            (info->version!=2u && codec->text_atascii);
     if (atascii) {
         size_t bytes=0;
         for (size_t i=0;i<text.size;++i) {

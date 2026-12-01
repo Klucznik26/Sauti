@@ -29,6 +29,34 @@ static size_t module(uint8_t *p, bool stereo, bool names)
     return n;
 }
 
+static void test_legacy_instrument(void)
+{
+    uint8_t bytes[192]={0}, *m=bytes+6, *old=m+0x1a, value;
+    Atari8RmtInfo info; Atari8RmtInstrument instrument;
+    Atari8RmtEnvelopeCursor cursor; Atari8RmtEnvelopeStep step;
+    word(bytes,0xffff); word(bytes+2,0x4000); word(bytes+4,0x4097);
+    memcpy(m,"RMT4",4); m[4]=1; m[5]=m[6]=1;
+    word(m+8,0x4010); word(m+10,0x4014); word(m+12,0x4017); word(m+14,0x4090);
+    word(m+0x10,0x401a);
+    for (unsigned i=0;i<8;++i) old[i]=(uint8_t)(i+1u);
+    old[8]=0xff; old[9]=(uint8_t)((15u<<3)|4u); old[10]=0x82;
+    old[11]=9; old[12]=0xa3; old[13]=4; old[14]=7; old[15]=5;
+    for (unsigned i=0;i<32;++i) { old[16+3u*i]=(uint8_t)i; old[17+3u*i]=0x1a; old[18+3u*i]=(uint8_t)(255u-i); }
+    CHECK(atari8_rmt_parse(bytes,6u+0x98u,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_instrument(&info,0,&instrument)==ATARI8_RMT_OK && instrument.legacy_v0);
+    CHECK(instrument.table_end==19 && instrument.table_loop==16 && instrument.envelope_end==113 && instrument.envelope_loop==65);
+    CHECK(instrument.audctl==0x81 && instrument.volume_minimum==0xa0 && instrument.vibrato==3);
+    CHECK(atari8_rmt_instrument_byte(&instrument,19,&value) && value==8);
+    CHECK(atari8_rmt_envelope_init(&cursor,&instrument)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<32;++i) {
+        CHECK(atari8_rmt_envelope_next(&cursor,&step)==ATARI8_RMT_OK);
+        CHECK(step.volume_left==(i&15u) && step.command==1 && step.distortion==10 && step.parameter==255u-i);
+    }
+    CHECK(cursor.looped && cursor.offset==65);
+    instrument.size=20;
+    CHECK(atari8_rmt_envelope_init(&cursor,&instrument)==ATARI8_RMT_BAD_FORMAT);
+}
+
 static void external_file(const char *path)
 {
     FILE *f=fopen(path,"rb");
@@ -992,6 +1020,7 @@ int main(int argc, char **argv)
     test_v2_metadata_fields();
     test_v2_segments();
     test_v2_atascii();
+    test_legacy_instrument();
     test_envelope();
     test_song();
     test_simultaneous_tempo();
@@ -1009,7 +1038,7 @@ int main(int argc, char **argv)
     n=module(p,false,false); p[13]=2;
     CHECK(atari8_rmt_parse(p,n,&i)==ATARI8_RMT_OK && i.version==2 && i.channels==4);
     p[13]=0;
-    CHECK(atari8_rmt_parse(p,n,&i)==ATARI8_RMT_UNSUPPORTED);
+    CHECK(atari8_rmt_parse(p,n,&i)==ATARI8_RMT_OK && i.version==0);
     p[13]=1; p[6]='X';
     CHECK(atari8_rmt_parse(p,n,&i)==ATARI8_RMT_BAD_FORMAT);
     n=module(p,false,false);

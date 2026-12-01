@@ -135,7 +135,7 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
         *info=x;
         return ATARI8_RMT_OK;
     }
-    if (m[7] != 1u && m[7] != 2u)
+    if (m[7] > 2u)
         return ATARI8_RMT_UNSUPPORTED;
     instruments = le16(m + 8u);
     tracks_lo = le16(m + 10u);
@@ -686,7 +686,7 @@ static Atari8RmtResult instrument_at(const Atari8RmtInfo *info, size_t number,
     floor = (size_t)info->tracks_hi_address + info->track_count;
     if (address < floor || address < info->load_address ||
         (!playback && address >= info->sequence_address) ||
-        !in_segment(info->load_address, info->segment_size, (uint16_t)address, 12u))
+        !in_segment(info->load_address, info->segment_size, (uint16_t)address, info->version==0u ? 16u : 12u))
         return ATARI8_RMT_BAD_FORMAT;
     limit = playback ? (size_t)info->load_address + info->segment_size :
                        info->sequence_address;
@@ -702,20 +702,44 @@ static Atari8RmtResult instrument_at(const Atari8RmtInfo *info, size_t number,
                 limit = next;
         }
     }
-    if (limit - address < 12u || limit - info->load_address > info->segment_size)
+    if (limit - address < (info->version==0u ? 16u : 12u) || limit - info->load_address > info->segment_size)
         return ATARI8_RMT_BAD_FORMAT;
     p = info->segment + address - info->load_address;
     x.data = p;
     x.size = limit - address;
     if (playback && x.size>256u) x.size=256u;
     x.address = (uint16_t)address;
-    x.table_end = p[0]; x.table_loop = p[1];
-    x.envelope_end = p[2]; x.envelope_loop = p[3];
-    x.table_control = p[4]; x.audctl = p[5];
-    x.volume_slide = p[6]; x.volume_minimum = p[7];
-    x.delay = p[8]; x.vibrato = p[9]; x.frequency_shift = p[10];
+    if (info->version==0u) {
+        x.legacy_v0=true;
+        x.table_end=(uint8_t)(12u+(p[8]&7u));
+        x.table_loop=(uint8_t)(12u+(p[9]&7u));
+        x.envelope_end=(uint8_t)(x.table_end+1u+3u*(p[8]>>3));
+        x.envelope_loop=(uint8_t)(x.table_end+1u+3u*(p[9]>>3));
+        x.table_control=p[10]; x.audctl=(uint8_t)((p[12]&1u)|((p[12]&2u)<<6));
+        x.volume_slide=p[11]; x.volume_minimum=p[12]&0xf0u;
+        x.delay=p[13]; x.vibrato=p[14]&3u; x.frequency_shift=p[15];
+    } else {
+        x.table_end = p[0]; x.table_loop = p[1];
+        x.envelope_end = p[2]; x.envelope_loop = p[3];
+        x.table_control = p[4]; x.audctl = p[5];
+        x.volume_slide = p[6]; x.volume_minimum = p[7];
+        x.delay = p[8]; x.vibrato = p[9]; x.frequency_shift = p[10];
+    }
     *instrument = x;
     return ATARI8_RMT_OK;
+}
+
+bool atari8_rmt_instrument_byte(const Atari8RmtInstrument *instrument, size_t offset, uint8_t *value)
+{
+    if (!instrument || !instrument->data || !value) return false;
+    if (instrument->legacy_v0) {
+        if (offset<12u) return false;
+        offset=offset<=instrument->table_end ? offset-12u :
+               16u+offset-(size_t)instrument->table_end-1u;
+    }
+    if (offset>=instrument->size) return false;
+    *value=instrument->data[offset];
+    return true;
 }
 
 Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
@@ -767,9 +791,11 @@ Atari8RmtResult atari8_rmt_envelope_init(Atari8RmtEnvelopeCursor *cursor,
     start=(size_t)instrument->table_end+1u;
     end=instrument->envelope_end;
     loop=instrument->envelope_loop;
+    uint8_t last;
     if (start<12u || end<start || loop<start || loop>end ||
-        (end-start)%3u || (loop-start)%3u || end>instrument->size ||
-        (end>=254u ? instrument->size<256u : instrument->size-end<3u))
+        (end-start)%3u || (loop-start)%3u || (!instrument->legacy_v0 && end>instrument->size) ||
+        (!instrument->legacy_v0 && (end>=254u ? instrument->size<256u : instrument->size-end<3u)) ||
+        (instrument->legacy_v0 && !atari8_rmt_instrument_byte(instrument,end+2u,&last)))
         return ATARI8_RMT_BAD_FORMAT;
     memset(&next,0,sizeof(next));
     next.instrument=*instrument;
@@ -791,22 +817,23 @@ Atari8RmtResult atari8_rmt_envelope_next(Atari8RmtEnvelopeCursor *cursor,
     bool wrapped=cursor->instrument.envelope_end>=253u;
     if (start<12u || (!wrapped && cursor->offset<start) ||
         cursor->offset>cursor->instrument.envelope_end ||
-        (!wrapped && (cursor->offset-start)%3u) || cursor->offset>cursor->instrument.size ||
-        (wrapped ? cursor->instrument.size<256u : cursor->instrument.size-cursor->offset<3u) ||
+        (!wrapped && (cursor->offset-start)%3u) || (!cursor->instrument.legacy_v0 && cursor->offset>cursor->instrument.size) ||
+        (!cursor->instrument.legacy_v0 && (wrapped ? cursor->instrument.size<256u : cursor->instrument.size-cursor->offset<3u)) ||
         cursor->instrument.envelope_loop<start ||
         cursor->instrument.envelope_loop>cursor->instrument.envelope_end ||
         (cursor->instrument.envelope_loop-start)%3u)
         return ATARI8_RMT_BAD_FORMAT;
     next=*cursor;
-    volume=next.instrument.data[next.offset];
-    control=next.instrument.data[(uint8_t)(next.offset+1u)];
+    if (!atari8_rmt_instrument_byte(&next.instrument,next.offset,&volume) ||
+        !atari8_rmt_instrument_byte(&next.instrument,(uint8_t)(next.offset+1u),&control) ||
+        !atari8_rmt_instrument_byte(&next.instrument,(uint8_t)(next.offset+2u),&out.parameter))
+        return ATARI8_RMT_BAD_FORMAT;
     out.volume_left=volume&15u;
     out.volume_right=volume>>4;
     out.portamento=(control&1u)!=0;
     out.distortion=control&14u;
     out.command=(control>>4)&7u;
     out.filter=(control&0x80u)!=0;
-    out.parameter=next.instrument.data[(uint8_t)(next.offset+2u)];
     /* The original player advances and indexes the envelope in one byte.
      * At $fd..$ff, advancing wraps and traverses the instrument header;
      * at $fe or $ff the three-byte step itself also crosses the boundary. */
