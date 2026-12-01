@@ -125,6 +125,7 @@ def main():
     p.add_argument("--frames",type=int,default=16)
     p.add_argument("--seed",type=int,default=20261201)
     p.add_argument("--start-case",type=int,default=0,help="skip earlier generated cases while preserving the random stream")
+    p.add_argument("--progress-every",type=int,default=0,help="report progress after this many checked cases (0 disables reporting)")
     modes=p.add_mutually_exclusive_group()
     modes.add_argument("--retrigger",action="store_true",help="add independent note retriggers on both tracks")
     modes.add_argument("--switch",action="store_true",help="change volume and switch instruments on both tracks")
@@ -147,6 +148,8 @@ def main():
     a=p.parse_args()
     if not 1<=a.cases<=10000 or not 1<=a.frames<=1000 or not 0<=a.start_case<a.cases:
         p.error("invalid case or frame count")
+    if a.progress_every<0:
+        p.error("progress interval must be nonnegative")
     if any(value is not None and not 0<=value<=255 for value in (a.force_audctl,a.audctl0,a.audctl1)):
         p.error("invalid AUDCTL")
     if a.fastplay is not None and not 1<=a.fastplay<=32767:
@@ -228,6 +231,9 @@ def main():
                                        f"instrument1={data[6+ins1:6+track0].hex()} "
                                        f"channels={data[6+int.from_bytes(data[20:22],'little')-0x4000:][:8].hex()} "
                                        f"Sauti={left} ASAP={right}")
+            checked=case-a.start_case+1
+            if a.progress_every and checked%a.progress_every==0:
+                print(f"Checked {checked}/{a.cases-a.start_case} fixtures",flush=True)
     count=a.cases-a.start_case
     print(f"PASS: {count} polyphonic fixtures, {count*a.frames} register rows (retrigger={a.retrigger}, switch={a.switch}, tempo={a.tempo}, tables={a.tables})")
 

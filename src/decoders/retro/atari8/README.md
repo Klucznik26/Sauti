@@ -1609,6 +1609,10 @@ Tracker command reference: https://github.com/raster-atari-org/RASTER-Music-Trac
 The 1,000-case randomized stereo run with switched instruments, note tables
 and wide effect values matched ASAP over 200,000 sampled register rows at
 the pre-change revision. It tests the classic mode, not the new option.
+At f82e50c, a second seed (7310409) with 500 generated stereo fixtures,
+switched instruments, tables, wide effects and notes matched ASAP across
+100,000 sampled register rows. This checks register snapshots, not PCM
+fidelity. The same probe accepts `--progress-every 50` for long runs.
 
 RMT work now starts with a dependency-free, non-playing v1 module reader.
 It accepts the documented `RMT4` and `RMT8` binary-load layout, validates
@@ -1654,6 +1658,12 @@ analysis.
 Known playback-affecting fields not yet implemented and PLR or TUN segments
 remain explicitly unsupported.
 This is limited draft compatibility, not full v2 support.
+The upstream format document now contains an open TUN1 proposal: it calls
+for a driver-layout identifier and optional tuning settings and explicit
+table blocks, but leaves the binary representation undecided and says that
+nothing reads or writes the segment yet. Consequently, the existing
+diagnostic tuning options are not treated as a TUN1 decoder. See the
+[upstream TUN proposal](https://github.com/peterdell/RASTER-Music-Tracker/blob/dev/doc/rmt_format.md#open-proposal-content-of-the-tun-segment).
 The legacy version 0 instrument layout is also interpreted: its fixed eight-byte
 note table, packed lengths and loops, and envelope entries are mapped onto the
 native replay model. Generated mono and stereo v0 modules and their equivalent v1 modules produce
