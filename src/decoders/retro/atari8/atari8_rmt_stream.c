@@ -161,11 +161,11 @@ Atari8RmtResult atari8_rmt_stream_set_cycle_limit(Atari8RmtStream *stream,
         (ticks%stream->player.interval_divisor)*stream->player.interval_remainder/stream->player.interval_divisor;
     if (cycles>UINT64_MAX-extra) return ATARI8_RMT_LIMIT;
     cycles+=extra;
-    whole=cycles/stream->player.pcm.clock_hz;
-    remainder=cycles%stream->player.pcm.clock_hz;
-    if (whole>UINT64_MAX/stream->rate) return ATARI8_RMT_LIMIT;
-    frames=whole*stream->rate;
-    remainder=(remainder*stream->rate)/stream->player.pcm.clock_hz;
+    whole=cycles/stream->player.pcm.clock_units;
+    remainder=cycles%stream->player.pcm.clock_units;
+    if (whole>UINT64_MAX/stream->player.pcm.cycle_units) return ATARI8_RMT_LIMIT;
+    frames=whole*stream->player.pcm.cycle_units;
+    remainder=(remainder*stream->player.pcm.cycle_units)/stream->player.pcm.clock_units;
     if (frames>UINT64_MAX-remainder) return ATARI8_RMT_LIMIT;
     frames+=remainder;
     if (stream->player.frames>frames) return ATARI8_RMT_BAD_FORMAT;

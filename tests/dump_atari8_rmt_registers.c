@@ -114,7 +114,7 @@ int main(int argc, char **argv)
                         (uint64_t)(player->song.info.engine_speed-1u)*player->interval_cycles;
         if (player->song.info.metadata_fastplay)
             cycles=((uint64_t)tick+1u)*lines*114u-57u;
-        uint64_t target=cycles*48000u/player->pcm.clock_hz+1u;
+        uint64_t target=cycles*player->pcm.cycle_units/player->pcm.clock_units+1u;
         while (player->frames<target) {
             Atari8RmtSong before;
             if (debug) before=player->song;

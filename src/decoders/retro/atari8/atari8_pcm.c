@@ -12,10 +12,21 @@ bool atari8_pcm_init(Atari8Pcm *p, uint32_t clock_hz, uint32_t rate,
     memset(p, 0, sizeof(*p));
     p->clock_hz = clock_hz;
     p->rate = rate;
+    p->clock_units = clock_hz;
+    p->cycle_units = rate;
     p->channels = channels;
     p->dc_block = dc_block;
     /* Backward-Euler first-order DC blocker, nominal 20 Hz cutoff. */
     p->alpha = (double)rate / ((double)rate + 125.66370614359173);
+    return true;
+}
+
+bool atari8_pcm_init_ntsc_exact(Atari8Pcm *p, uint32_t rate,
+                                  unsigned channels, bool dc_block)
+{
+    if (!atari8_pcm_init(p,1789773u,rate,channels,dc_block)) return false;
+    p->clock_units=3579545u;
+    p->cycle_units=rate*2u;
     return true;
 }
 
@@ -31,18 +42,19 @@ static int16_t signed_sample(double x)
 static bool feed_scaled(Atari8Pcm *p, const uint16_t levels[2],
                         unsigned scale, int16_t frame[2])
 {
-    /* Use integer time units: one cycle is rate units, one frame is
-     * clock_hz units. Split the cycle exactly at a frame boundary. */
-    uint32_t remaining = p->clock_hz - p->phase;
-    if (p->rate < remaining) {
+    /* Use integer time units; cycle_units per cycle and clock_units per
+     * frame support fractional clocks without rounding. Split a cycle at
+     * the frame boundary. */
+    uint32_t remaining = p->clock_units - p->phase;
+    if (p->cycle_units < remaining) {
         for (unsigned ch = 0; ch < p->channels; ++ch)
-            p->area[ch] += (uint64_t)levels[ch] * p->rate;
-        p->phase += p->rate;
+            p->area[ch] += (uint64_t)levels[ch] * p->cycle_units;
+        p->phase += p->cycle_units;
         return false;
     }
 
-    uint32_t tail = p->rate - remaining;
-    uint64_t denominator = (uint64_t)p->clock_hz * scale;
+    uint32_t tail = p->cycle_units - remaining;
+    uint64_t denominator = (uint64_t)p->clock_units * scale;
     for (unsigned ch = 0; ch < p->channels; ++ch) {
         uint64_t integral = p->area[ch] + (uint64_t)levels[ch] * remaining;
         uint64_t scaled = integral * 32767u;

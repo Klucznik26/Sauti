@@ -138,9 +138,29 @@ static void test_wide_constant(void)
     CHECK(frames==192000u && p.phase==0 && p.area[0]==0 && p.area[1]==0);
 }
 
+static void test_exact_ntsc(void)
+{
+    Atari8Pcm p,wide;
+    int16_t frame[2]={0,0}, wide_frame[2]={0,0};
+    const uint8_t level[2]={60,0};
+    const uint16_t wide_level[2]={65535u,0};
+    unsigned frames=0;
+    CHECK(atari8_pcm_init_ntsc_exact(&p,48000u,1,false));
+    CHECK(atari8_pcm_init_ntsc_exact(&wide,48000u,1,false));
+    for (uint32_t cycle=0;cycle<3579545u;++cycle) {
+        bool ready=atari8_pcm_feed(&p,level,frame);
+        CHECK(atari8_pcm_feed_u16(&wide,wide_level,wide_frame)==ready);
+        if (ready) { CHECK(frame[0]==wide_frame[0]); ++frames; }
+    }
+    CHECK(frames==96000u && p.phase==0 && p.area[0]==0 && frame[0]==32767);
+    CHECK(wide.phase==0 && wide.area[0]==0);
+    CHECK(!atari8_pcm_init_ntsc_exact(&p,0,1,false));
+}
+
 int main(void)
 {
     Atari8Pcm p;
+    test_exact_ntsc();
     CHECK(!atari8_pcm_init(NULL, 1773447u, 48000u, 2, true));
     CHECK(!atari8_pcm_init(&p, 0, 48000u, 2, true));
     CHECK(!atari8_pcm_init(&p, 1773447u, 0, 2, true));

@@ -18,8 +18,9 @@ Atari8RmtResult atari8_rmt_player_open(Atari8RmtPlayer *player,
     r=atari8_rmt_song_init(&next.song,&info,start_line);
     if (r!=ATARI8_RMT_OK) return r;
     atari8_core_reset(&next.core,ntsc,info.channels==8u);
-    if (!atari8_pcm_init(&next.pcm,next.core.pokey[0].clock_hz,rate,
-                         info.channels==8u ? 2u : 1u,true))
+    unsigned channels=info.channels==8u ? 2u : 1u;
+    if (!(ntsc ? atari8_pcm_init_ntsc_exact(&next.pcm,rate,channels,true) :
+                 atari8_pcm_init(&next.pcm,next.core.pokey[0].clock_hz,rate,channels,true)))
         return ATARI8_RMT_UNSUPPORTED;
     if (info.metadata_fastplay) {
         next.interval_base=(uint32_t)info.metadata_fastplay*114u;

@@ -1316,6 +1316,17 @@ resolve the documented waveform and timing differences. Reference tools
 and music remain external; the comparisons do not establish full-format
 or hardware equivalence.
 
+#### NTSC sample clock
+
+RMT PCM integration and cycle-derived durations use the NTSC master clock
+as the exact ratio 3,579,545/2 Hz instead of rounding it to 1,789,773 Hz.
+The integrator uses integer time units, so this also applies to fractional
+sample boundaries without accumulating rounding error. PAL remains at
+1,773,447 Hz. This corrects a small long-duration drift; it does not resolve
+POKEY waveform, player timing, or emulator-specific resampling differences.
+The clock values are documented in the [ASAP SAP timing specification](https://asap.sourceforge.net/sap-format.html). The shared PCM integrator
+retains its existing integer-clock mode for other callers.
+
 #### RMT PCM comparison diagnostic
 
 `tests/render_atari8_rmt_pcm.c` renders bounded 48 kHz PAL signed 16-bit

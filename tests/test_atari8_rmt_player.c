@@ -296,7 +296,7 @@ static void portamento_retrigger_test(void)
     data[6+0x25]=0x0b; data[6+0x26]=0;
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
     for (unsigned tick=0;tick<8;++tick) {
-        uint64_t target=(uint64_t)tick*player.interval_cycles*48000u/player.pcm.clock_hz+1u;
+        uint64_t target=(uint64_t)tick*player.interval_cycles*player.pcm.cycle_units/player.pcm.clock_units+1u;
         while (player.frames<target) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
         CHECK(player.core.pokey[0].audf[0]==2u*(tick+1u));
     }
@@ -495,7 +495,7 @@ static void manual_filter_self_link_test(void)
     data[6+0x2b]=data[6+0x2f]=0xff;
     data[6+0x2c]=data[6+0x30]=0;
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
-    uint64_t target=(uint64_t)player.interval_cycles*48000u/player.pcm.clock_hz+1u;
+    uint64_t target=(uint64_t)player.interval_cycles*player.pcm.cycle_units/player.pcm.clock_units+1u;
     while (player.frames<target) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
     for (unsigned chip=0;chip<2;++chip) {
         CHECK(player.core.pokey[chip].audctl==0x52);
@@ -544,7 +544,7 @@ static void manual_filter_multivoice_test(unsigned which)
     m[0x56]=0xfe; m[0x58]=0x4e; m[0x59]=0x40;
     CHECK(atari8_rmt_player_open(&player,data,6+0x5a,0,48000,false)==ATARI8_RMT_OK);
     uint64_t cycles=(uint64_t)tick*312u*114u+(speed-1u)*player.interval_cycles;
-    uint64_t target=cycles*48000u/player.pcm.clock_hz+1u;
+    uint64_t target=cycles*player.pcm.cycle_units/player.pcm.clock_units+1u;
     while (player.frames<target) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
     for (unsigned ch=0;ch<4;++ch) CHECK(player.core.pokey[chip].audf[ch]==expected[which][ch]);
     CHECK(player.core.pokey[chip].audctl==expected[which][4]);
@@ -568,7 +568,7 @@ static void manual_filter_last_join_test(void)
           player.core.pokey[1].audf[2]==132 && player.core.pokey[1].audf[3]==3);
     data[12]=2;
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
-    uint64_t target=(uint64_t)player.interval_cycles*48000u/player.pcm.clock_hz+1u;
+    uint64_t target=(uint64_t)player.interval_cycles*player.pcm.cycle_units/player.pcm.clock_units+1u;
     while (player.frames<target) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
     CHECK(player.core.pokey[1].audctl==0x7c &&
           player.core.pokey[1].audf[0]==114 && player.core.pokey[1].audf[2]==132 &&
@@ -658,7 +658,7 @@ static void slide_test(void)
     data[6+0x27]=0xc0; data[6+0x28]=1; /* volume 7 */
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
     for (unsigned tick=0;tick<sizeof(expected);++tick) {
-        uint64_t target=(uint64_t)tick*player.interval_cycles*48000u/player.pcm.clock_hz+1u;
+        uint64_t target=(uint64_t)tick*player.interval_cycles*player.pcm.cycle_units/player.pcm.clock_units+1u;
         while (player.frames<target)
             CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
         CHECK((player.core.pokey[0].audc[0]&15u)==expected[tick]);
@@ -669,7 +669,7 @@ static void slide_test(void)
     data[6+0x29]=0xbd; data[6+0x2a]=2;
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
     for (unsigned tick=0;tick<sizeof(changed);++tick) {
-        uint64_t target=(uint64_t)tick*player.interval_cycles*48000u/player.pcm.clock_hz+1u;
+        uint64_t target=(uint64_t)tick*player.interval_cycles*player.pcm.cycle_units/player.pcm.clock_units+1u;
         while (player.frames<target)
             CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
         if ((player.core.pokey[0].audc[0]&15u)!=changed[tick])
@@ -710,7 +710,7 @@ static void slide_rebase_test(void)
         CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
         for (unsigned tick=0;tick<10;++tick) {
             uint64_t cycles=(uint64_t)tick*312u*114u+3u*player.interval_cycles;
-            uint64_t target=cycles*48000u/player.pcm.clock_hz+1u;
+            uint64_t target=cycles*player.pcm.cycle_units/player.pcm.clock_units+1u;
             while (player.frames<target) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
             CHECK((player.core.pokey[0].audc[0]&15u)==cases[k].expected[tick]);
         }
@@ -729,7 +729,7 @@ static void instrument_speed_test(bool ntsc, unsigned speed)
           player.interval_cycles==expected);
     CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK &&
           player.core.pokey[0].audf[0]==60 && player.remaining_ticks==4u*speed-1u);
-    unsigned long initial=(unsigned long)expected*48000u/player.pcm.clock_hz;
+    unsigned long initial=(unsigned long)expected*player.pcm.cycle_units/player.pcm.clock_units;
     for (unsigned long i=1;i<initial;++i)
         CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK &&
@@ -751,7 +751,7 @@ static int dump_slide(unsigned slide, unsigned minimum, unsigned track, unsigned
     data[6+0x21]=data[6+0x24]=(uint8_t)(envelope*17u);
     if (atari8_rmt_player_open(&player,data,n,0,48000,false)!=ATARI8_RMT_OK) return 1;
     for (unsigned tick=0;tick<40;++tick) {
-        uint64_t target=(uint64_t)tick*player.interval_cycles*48000u/player.pcm.clock_hz+1u;
+        uint64_t target=(uint64_t)tick*player.interval_cycles*player.pcm.cycle_units/player.pcm.clock_units+1u;
         while (player.frames<target)
             if (atari8_rmt_player_next(&player,frame)!=ATARI8_RMT_OK) return 1;
         printf("%u\n",player.core.pokey[0].audc[0]&15u);

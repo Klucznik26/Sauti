@@ -9,6 +9,7 @@
  * No allocation, global state, or external dependencies. */
 typedef struct {
     uint32_t clock_hz, rate, phase;
+    uint32_t clock_units, cycle_units; /* rational clock and cycle length */
     uint64_t area[2];
     double previous[2], dc_state[2], alpha;
     unsigned channels;
@@ -18,6 +19,9 @@ typedef struct {
 /* PAL/NTSC master clocks, 8000..192000 Hz, one or two channels. */
 bool atari8_pcm_init(Atari8Pcm *p, uint32_t clock_hz, uint32_t rate,
                      unsigned channels, bool dc_block);
+/* Initialize with the exact 1,789,772.5 Hz NTSC timing. */
+bool atari8_pcm_init_ntsc_exact(Atari8Pcm *p, uint32_t rate,
+                                  unsigned channels, bool dc_block);
 /* Supply valid digital levels 0..60, held for the entire master cycle.
  * Returns true and writes a frame when its sample boundary is reached.
  * At most one frame per cycle; frame remains unchanged otherwise.

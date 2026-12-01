@@ -542,7 +542,7 @@ static void options_test(const maktabasauti_registry_t *registry)
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
     info.struct_size=sizeof(info);
     CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.sample_rate==8000 &&
-          info.total_frames==(uint64_t)8u*262u*114u*8000u/1789773u);
+          info.total_frames==(uint64_t)8u*262u*114u*8000u*2u/3579545u);
     maktabasauti_decoder_close(decoder); decoder=NULL;
     params.option_count=4; /* common loop=on without the RMT override */
     CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;

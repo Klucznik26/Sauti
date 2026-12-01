@@ -214,7 +214,7 @@ static void v2_fastplay(bool stereo, bool ntsc)
     host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host;
     host.map=map_host; host.option=option_host;
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
-    CHECK(info.total_frames==(uint64_t)16u*100u*114u*48000u/(ntsc ? 1789773u : 1773447u));
+    CHECK(info.total_frames==(uint64_t)16u*100u*114u*48000u*(ntsc ? 2u : 1u)/(ntsc ? 3579545u : 1773447u));
     { char value[8]; size_t needed;
       CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.declared_song_count",value,sizeof(value),&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
       CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.default_song",value,sizeof(value),&needed)==MAKTABASAUTI_OK && !strcmp(value,"0")); }
@@ -312,7 +312,7 @@ static void options_test(void)
     host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host;
     host.map=map_host; host.option=option_host;
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
-    CHECK(info.sample_rate==44100 && info.total_frames==(uint64_t)8u*262u*114u*44100u/1789773u);
+    CHECK(info.sample_rate==44100 && info.total_frames==(uint64_t)8u*262u*114u*44100u*2u/3579545u);
     maktabasauti_rmt_desc.close(state); state=NULL;
     opts[2].value="infinite";
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK &&

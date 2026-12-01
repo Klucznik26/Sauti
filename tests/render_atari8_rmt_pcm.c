@@ -38,7 +38,11 @@ int main(int argc, char **argv)
         free(data); free(player); return 1;
     }
     /* Diagnostic-only timebase experiment; no production player change. */
-    if (diagnostic_clock) player->pcm.clock_hz=(uint32_t)diagnostic_clock;
+    if (diagnostic_clock) {
+        player->pcm.clock_hz=(uint32_t)diagnostic_clock;
+        player->pcm.clock_units=(uint32_t)diagnostic_clock;
+        player->pcm.cycle_units=player->pcm.rate;
+    }
     if (timed && atari8_rmt_player_set_timed_writes(player,true)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
     }
