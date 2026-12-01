@@ -3448,15 +3448,17 @@ An expanded local run at the same tracker revision included 177 files from
 `legacy/rmt_128/songs`, `legacy/rmt_128/asm_src` and `asm/Patch-16`: 176
 matched ASAP across the first 200 register rows. The remaining `sfx.rmt`
 starts with a loop of empty channels; ASAP skips that silent entry and starts
-its first reported song at sequence line 2, whereas Sauti defaults to line 0.
-With `rmt.start_line=2`, all 1,000 checked rows match ASAP. This remains a
-default-subsong selection difference, not a proven decoding mismatch; the
+its first reported song at sequence line 2. With `rmt.start_line=2`, all
+1,000 checked rows match ASAP. The adapter now recognizes that exact empty
+self-loop placeholder followed by a valid track and defaults to line 2;
+`rmt.start_line=0` still explicitly selects the placeholder. The
 explicit line can be checked with `compare_atari8_rmt_registers.py
 ... --start-line 2 --strict`. The comparison does not establish PCM fidelity.
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.
-Selecting subsong 0 starts at line 0 without scanning later entries, so a
+Selecting subsong 0 uses line 0, except for the bounded placeholder check
+above, without scanning later entries, so a
 malformed later sequence does not prevent playing a valid first prefix.
 `rmt.subsong.count` and `rmt.subsong.N.start_line` expose that inference.
 For inference, the first track or instrument address after the sequence

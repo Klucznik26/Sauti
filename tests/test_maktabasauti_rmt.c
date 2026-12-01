@@ -403,6 +403,54 @@ static void options_test(void)
     CHECK(h.allocs==h.frees);
 }
 
+static void empty_placeholder_test(bool stereo)
+{
+    uint8_t data[128], *m=data+6;
+    Host h={0}; maktabasauti_host_t host={0}; maktabasauti_stream_info_t info;
+    maktabasauti_option_t opt={"rmt.start_line","2"};
+    void *state=NULL; size_t got,needed; char text[16];
+    int16_t automatic[512], explicit_pcm[512], silence[512];
+    unsigned channels=stereo ? 8u : 4u, sequence=0x2b;
+    fixture(data,stereo);
+    memset(m+sequence,0xff,channels*3u+4u);
+    m[sequence+channels]=0xfe; m[sequence+channels+1u]=0;
+    m[sequence+channels+2u]=(uint8_t)sequence; m[sequence+channels+3u]=0x40;
+    m[sequence+2u*channels]=0;
+    m[sequence+3u*channels]=0xfe; m[sequence+3u*channels+1u]=2;
+    m[sequence+3u*channels+2u]=(uint8_t)(sequence+2u*channels); m[sequence+3u*channels+3u]=0x40;
+    size_t module_size=sequence+3u*channels+4u;
+    data[4]=(uint8_t)(module_size-1u); h.data=data; h.size=6u+module_size;
+    host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host;
+    host.map=map_host; host.option=option_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.0.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"2"));
+    CHECK(maktabasauti_rmt_desc.read(state,automatic,256,&got)==MAKTABASAUTI_OK && got==256);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    h.options=&opt; h.count=1;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,explicit_pcm,256,&got)==MAKTABASAUTI_OK && got==256 &&
+          !memcmp(automatic,explicit_pcm,256u*info.channels*sizeof(int16_t)));
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    opt.key="rmt.subsong"; opt.value="0";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,explicit_pcm,256,&got)==MAKTABASAUTI_OK && got==256 &&
+          !memcmp(automatic,explicit_pcm,256u*info.channels*sizeof(int16_t)));
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    opt.key="rmt.start_line";
+    opt.value="0";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,silence,256,&got)==MAKTABASAUTI_OK && got==256 &&
+          memcmp(automatic,silence,256u*info.channels*sizeof(int16_t)));
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    /* A jump to the next pattern is an intro, not an empty self-loop. */
+    m[sequence+channels+2u]=(uint8_t)(sequence+2u*channels);
+    h.options=NULL; h.count=0;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,silence,256,&got)==MAKTABASAUTI_OK && got==256 &&
+          memcmp(automatic,silence,256u*info.channels*sizeof(int16_t)));
+    maktabasauti_rmt_desc.close(state); CHECK(h.allocs==h.frees);
+}
+
 static void subsong_test(void)
 {
     uint8_t data[128], *m=data+6; Host h={0};
@@ -651,7 +699,8 @@ int main(void)
     v2_fastplay(false,false); v2_fastplay(true,false);
     v2_fastplay(false,true); v2_fastplay(true,true);
     v2_ntsc(false); v2_ntsc(true);
-    late_error(); options_test(); control_loop_option_test(); subsong_test(); tuning_options_test(); dispatch_options_test(); text_encoding_test();
+    late_error(); options_test(); control_loop_option_test(); empty_placeholder_test(false); empty_placeholder_test(true);
+    subsong_test(); tuning_options_test(); dispatch_options_test(); text_encoding_test();
     puts("PASS: experimental native MaktabaSauti RMT adapter");
     return 0;
 }

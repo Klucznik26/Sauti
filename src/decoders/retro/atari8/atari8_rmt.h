@@ -155,6 +155,9 @@ Atari8RmtResult atari8_rmt_sequence_line(const Atari8RmtInfo *info,
                                          size_t line,
                                          Atari8RmtSequenceLine *result);
 
+/* Recognize the classic empty self-loop placeholder followed by music. */
+size_t atari8_rmt_default_line(const Atari8RmtInfo *info);
+
 typedef struct {
     uint8_t start_lines[256];
     size_t count;

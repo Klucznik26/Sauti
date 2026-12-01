@@ -298,13 +298,15 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
         if (config.explicit_start_line && config.explicit_subsong &&
             config.subsong>=module.metadata_song_count) return MAKTABASAUTI_E_OUT_OF_RANGE;
         if (!config.explicit_clock) config.ntsc=module.metadata_ntsc;
+        if (!config.explicit_start_line && (!config.explicit_subsong || !config.subsong))
+            config.start_line=(uint32_t)atari8_rmt_default_line(&module);
         if (config.explicit_start_line) {
             size_t offset=(size_t)config.start_line*module.channels;
             if (offset>module.sequence_size || module.sequence_size-offset<4u)
                 return MAKTABASAUTI_E_OUT_OF_RANGE;
         }
-        /* Inferred subsong zero always starts at line zero. Do not scan
-         * later sequence data merely to select the known first entry. */
+        /* First entry uses a bounded placeholder check; other entries
+         * use the full inference. */
         if (config.explicit_subsong && !config.explicit_start_line && config.subsong!=0u) {
             Atari8RmtSubsongs songs;
             result=atari8_rmt_subsongs(&module,&songs);
