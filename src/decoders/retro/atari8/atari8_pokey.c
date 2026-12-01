@@ -38,20 +38,20 @@ static bool filter_enabled(uint8_t ctl, unsigned ch)
     return (ctl & (ch == 0 ? 4u : 2u)) != 0;
 }
 
-static void restart_channels(Atari8Pokey *p, unsigned mask)
+static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
 {
     for (unsigned ch = 0; ch < 4; ++ch) {
         if (!(mask & (1u << ch))) continue;
         p->counter[ch] = reload(p, ch);
         p->slow_reload_delay[ch] = 0;
         p->fast_borrow[ch] = 0;
-        p->output[ch] = 1;
+        if (reset_output) p->output[ch] = 1;
     }
 }
 
 static void restart_timers(Atari8Pokey *p)
 {
-    restart_channels(p,15u);
+    restart_channels(p,15u,true);
 }
 
 /* Right-shifting representations of the documented polynomial
@@ -152,7 +152,9 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     }
                 }
             }
-            if (affected) restart_channels(p,affected);
+            /* AUDCTL does not reset waveform latches. The counter restart
+             * remains an approximation for linked-mode transitions. */
+            if (affected) restart_channels(p,affected,false);
         }
         return true;
     }
