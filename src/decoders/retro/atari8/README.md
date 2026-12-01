@@ -1410,6 +1410,9 @@ For FASTPLAY 157, a prior comparison at frame 77 sampled the native player
 before the reference boundary and incorrectly showed a register mismatch;
 with cycle-boundary sampling, 100 generated stereo cases matched all 20,000
 sampled register rows using the experimental staggered write schedule.
+Another 40 generated cases with seed 518309 matched 4,000 register rows
+at FASTPLAY 157 using that schedule; this is a register comparison, not
+evidence of cycle-exact audio.
 Four additional FASTPLAY values (155, 156, 158 and 159), each with 40
 synthetic fixtures, matched another 32,000 sampled register rows. A
 CPU trace showed no interrupted calls in the initial case. The default
