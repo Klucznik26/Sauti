@@ -16,12 +16,18 @@ def main():
     p.add_argument("--compare-cycle", type=int, metavar="FRAMES",
                    help="also compare each Sauti row with the row this many frames earlier")
     p.add_argument("--strict", action="store_true", help="fail if any register differs")
+    p.add_argument("--start-line", type=int, help="explicit Sauti sequence line")
     args = p.parse_args()
     if not 1 <= args.ticks <= 15000:
         p.error("ticks must be 1..15000")
     if args.compare_cycle is not None and not 1 <= args.compare_cycle < args.ticks:
         p.error("cycle length must be between 1 and ticks-1")
-    ours = subprocess.run([str(args.sauti_dump.resolve()), str(args.module), str(args.ticks)],
+    if args.start_line is not None and not 0 <= args.start_line <= 255:
+        p.error("start line must be 0..255")
+    command=[str(args.sauti_dump.resolve()), str(args.module), str(args.ticks)]
+    if args.start_line is not None:
+        command.extend(("--start-line",str(args.start_line)))
+    ours = subprocess.run(command,
                           capture_output=True, text=True)
     lines = ours.stdout.splitlines()
     ref = subprocess.Popen([str(args.asapscan.resolve()), "-d", str(args.module)],

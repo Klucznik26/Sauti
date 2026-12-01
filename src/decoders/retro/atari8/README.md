@@ -3444,6 +3444,15 @@ ASAP `466f966` for the first 1,000 sampled register rows each. No v0 files
 were present. `tests/probe_atari8_rmt_corpus.py` reproduces this check on a
 local corpus; set `RMT_REFERENCE_CORPUS` and `RMT_ASAPSCAN` to include it in
 the optional regression. These snapshots are not full-song or PCM comparisons.
+An expanded local run at the same tracker revision included 177 files from
+`legacy/rmt_128/songs`, `legacy/rmt_128/asm_src` and `asm/Patch-16`: 176
+matched ASAP across the first 200 register rows. The remaining `sfx.rmt`
+starts with a loop of empty channels; ASAP skips that silent entry and starts
+its first reported song at sequence line 2, whereas Sauti defaults to line 0.
+With `rmt.start_line=2`, all 1,000 checked rows match ASAP. This remains a
+default-subsong selection difference, not a proven decoding mismatch; the
+explicit line can be checked with `compare_atari8_rmt_registers.py
+... --start-line 2 --strict`. The comparison does not establish PCM fidelity.
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.
