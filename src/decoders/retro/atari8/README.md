@@ -3104,7 +3104,9 @@ switch to slow. STIMER and two-tone reset cancel that pending borrow. When
 both clocks are slow, linking and unlinking converts the existing countdowns
 without resetting their phases. Fast linked transitions and pending timer
 pipelines still use a simplified restart model; IRQ timing and edge cases
-are not cycle-exact.
+are not cycle-exact. A separate two-counter test exercises repeated link
+and AUDF changes at slow-clock boundaries for both pairs and both dividers;
+it does not validate borrow propagation between clock edges.
 
 Six generated RMT cases compare PCM before and after the other voice changes
 AUDCTL: both Sauti and a local ASAP build produce identical control and test

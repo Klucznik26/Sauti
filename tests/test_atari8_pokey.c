@@ -843,6 +843,50 @@ static void test_audctl_independent_channels(void)
 
 /* AUDCTL changes select timer routing without resetting audio latches.
  * STIMER remains a separate operation that resets those latches. */
+/* Independent two-counter model at slow-clock boundaries. It intentionally
+ * does not claim cycle-accurate borrow propagation between those edges. */
+static void test_slow_linked_sequence(unsigned low, unsigned divider)
+{
+    Atari8Pokey p;
+    unsigned count[2]={8,4}, freq[2]={7,3};
+    uint8_t phase[2]={1,1};
+    uint8_t base=(uint8_t)(divider==114u ? 1u : 0u);
+    uint8_t link=(uint8_t)(low ? 8u : 16u);
+    bool joined=false;
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,base));
+    for (unsigned ch=0;ch<2;++ch) {
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*(low+ch)),(uint8_t)freq[ch]));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*(low+ch)+1u),0xaf));
+    }
+    CHECK(atari8_pokey_write(&p,9,0));
+    for (unsigned t=0;t<2048u;++t) {
+        if (t%17u==0u) {
+            unsigned ch=(t/17u)&1u;
+            freq[ch]=(t*13u+5u)&31u;
+            CHECK(atari8_pokey_write(&p,(uint8_t)(2u*(low+ch)),(uint8_t)freq[ch]));
+        }
+        if (t%11u==0u) {
+            joined=!joined;
+            CHECK(atari8_pokey_write(&p,8,(uint8_t)(base|(joined ? link : 0u))));
+        }
+        bool low_event=--count[0]==0u;
+        if (low_event) {
+            phase[0]^=1u;
+            count[0]=joined ? 256u : freq[0]+1u;
+        }
+        if ((!joined || low_event) && --count[1]==0u) {
+            phase[1]^=1u;
+            count[1]=freq[1]+1u;
+            if (joined) count[0]=freq[0]+1u;
+        }
+        atari8_pokey_step(&p,divider);
+        CHECK(p.output[low]==phase[0] && p.output[low+1u]==phase[1]);
+        CHECK(p.counter[low]==count[0]);
+        CHECK(p.counter[low+1u]==(joined ? (count[1]-1u)*256u+count[0] : count[1]));
+    }
+}
+
 static void test_slow_linked_transition(unsigned low, unsigned divider)
 {
     Atari8Pokey p;
@@ -1044,6 +1088,8 @@ int main(void)
     test_linked_transition_output();
     test_slow_linked_transition(0,28); test_slow_linked_transition(2,28);
     test_slow_linked_transition(0,114); test_slow_linked_transition(2,114);
+    test_slow_linked_sequence(0,28); test_slow_linked_sequence(2,28);
+    test_slow_linked_sequence(0,114); test_slow_linked_sequence(2,114);
     test_fast_clock_transitions(0); test_fast_clock_transitions(2);
     test_channels();
     puts("PASS: experimental Atari8 POKEY");
