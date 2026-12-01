@@ -54,6 +54,25 @@ static void restart_timers(Atari8Pokey *p)
     restart_channels(p,15u,true);
 }
 
+/* Convert the aggregate slow linked countdown to or from the two
+ * independent 8-bit countdowns, preserving both timer phases. */
+static bool relink_slow_timers(Atari8Pokey *p, unsigned low, bool joining)
+{
+    uint32_t lo=p->counter[low], hi=p->counter[low+1];
+    if (p->experimental_slow_irq || p->stimer_delay || p->fast_borrow[low] ||
+        p->fast_borrow[low+1] || (low==2u && (p->skctl&0x10u)) ||
+        !lo || lo>256u || !hi)
+        return false;
+    if (joining) {
+        if (hi>256u) return false;
+        p->counter[low+1]=(hi-1u)*256u+lo;
+    } else {
+        if (hi<lo || (hi-lo)%256u || (hi-lo)/256u>=256u) return false;
+        p->counter[low+1]=(hi-lo)/256u+1u;
+    }
+    return true;
+}
+
 /* Right-shifting representations of the documented polynomial
  * sequences. The short audio sequences have inverted polarity.
  * The 9/17-bit generator is temporarily represented by two free-running
@@ -125,16 +144,15 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     p->filter_delay[ch] = 0;
                 }
             }
-            /* Changing one timer pair's clock/linking must not reset an
-             * independent pair. Linked-mode transitions still use the
-             * simplified restart model. Slow-base switching retains the
-             * timer count and waveform state. */
+            /* Changes to one pair do not reset the independent pair. */
             unsigned affected=0;
-            if (changed&0x10u) affected|=3u;
-            if (changed&0x08u) affected|=12u;
             for (unsigned ch=0;ch<4;ch+=2) {
                 uint8_t clock_bit=ch ? 0x20u : 0x40u;
                 uint8_t link_bit=ch ? 0x08u : 0x10u;
+                if ((changed&link_bit) &&
+                    (((old|value)&clock_bit) ||
+                     !relink_slow_timers(p,ch,(value&link_bit)!=0)))
+                    affected|=3u<<ch;
                 if (!(changed&clock_bit)) continue;
                 if ((old|value)&link_bit) {
                     affected|=3u<<ch; /* linked transitions remain approximate */
@@ -152,8 +170,8 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     }
                 }
             }
-            /* AUDCTL does not reset waveform latches. The counter restart
-             * remains an approximation for linked-mode transitions. */
+            /* AUDCTL does not reset waveform latches. Remaining counter
+             * restarts for fast linked transitions are approximate. */
             if (affected) restart_channels(p,affected,false);
         }
         return true;

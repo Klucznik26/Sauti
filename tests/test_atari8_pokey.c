@@ -843,6 +843,34 @@ static void test_audctl_independent_channels(void)
 
 /* AUDCTL changes select timer routing without resetting audio latches.
  * STIMER remains a separate operation that resets those latches. */
+static void test_slow_linked_transition(unsigned low, unsigned divider)
+{
+    Atari8Pokey p;
+    uint8_t base=(uint8_t)(divider==114u ? 1u : 0u);
+    uint8_t link=(uint8_t)(low ? 8u : 16u);
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,base));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low),6));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low+2u),2));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low+1u),0xaf));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low+3u),0xaf));
+    CHECK(atari8_pokey_write(&p,9,0));
+    atari8_pokey_step(&p,divider);
+    CHECK(p.counter[low]==6u && p.counter[low+1u]==2u);
+    uint8_t high_phase=p.output[low+1u];
+    CHECK(atari8_pokey_write(&p,8,(uint8_t)(base|link)));
+    CHECK(p.counter[low]==6u && p.counter[low+1u]==262u);
+    atari8_pokey_step(&p,100u*divider);
+    CHECK(p.counter[low]==162u && p.counter[low+1u]==162u);
+    CHECK(p.output[low+1u]==high_phase);
+    CHECK(atari8_pokey_write(&p,8,base));
+    CHECK(p.counter[low]==162u && p.counter[low+1u]==1u);
+    atari8_pokey_step(&p,divider-1u);
+    CHECK(p.output[low+1u]==high_phase);
+    atari8_pokey_step(&p,1);
+    CHECK(p.output[low+1u]!=(uint8_t)high_phase);
+}
+
 static void test_linked_transition_output(void)
 {
     static const uint8_t transitions[][2]={
@@ -1014,6 +1042,8 @@ int main(void)
     test_mute_phase();
     test_audctl_independent_channels();
     test_linked_transition_output();
+    test_slow_linked_transition(0,28); test_slow_linked_transition(2,28);
+    test_slow_linked_transition(0,114); test_slow_linked_transition(2,114);
     test_fast_clock_transitions(0); test_fast_clock_transitions(2);
     test_channels();
     puts("PASS: experimental Atari8 POKEY");

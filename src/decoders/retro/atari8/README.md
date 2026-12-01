@@ -3100,9 +3100,11 @@ source without a STIMER reset. This prevents a phase jump in a sounding
 voice when an instrument on another channel pair changes its timer mode. For an unlinked
 voice, switching between slow and fast clock now preserves the countdown;
 an in-flight three-cycle fast borrow completes on the master clock after a
-switch to slow. STIMER and two-tone reset cancel that pending borrow. Linked
-transitions still use a simplified restart model, and IRQ timing and edge
-cases are not cycle-exact.
+switch to slow. STIMER and two-tone reset cancel that pending borrow. When
+both clocks are slow, linking and unlinking converts the existing countdowns
+without resetting their phases. Fast linked transitions and pending timer
+pipelines still use a simplified restart model; IRQ timing and edge cases
+are not cycle-exact.
 
 Six generated RMT cases compare PCM before and after the other voice changes
 AUDCTL: both Sauti and a local ASAP build produce identical control and test
