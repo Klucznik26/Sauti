@@ -2943,7 +2943,10 @@ establish a cycle. Standalone tests exercise mono/stereo, ownership, seek,
 EOF and a late unsupported instrument. A separate test now registers this
 descriptor in a custom registry and exercises the real MaktabaSauti host,
 including mono/stereo S16-to-float conversion, position, EOF, sticky errors,
-reset and a counted custom allocator. The descriptor is now included in the
+reset and a counted custom allocator. A failed seek leaves the RMT player's
+position intact, but the public decoder keeps a seek error sticky until a
+successful seek or reset, as required by the MaktabaSauti API. A host test
+checks recovery at the previous position and sample-identical output. The descriptor is now included in the
 default MaktabaSauti registry with the EXPERIMENTAL flag; fidelity and RMT
 feature coverage remain incomplete. Options include `sample_rate` (or
 `rmt.sample_rate`) 8000–192000, `rmt.clock` = `pal`/`ntsc`, `rmt.start_line`

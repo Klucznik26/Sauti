@@ -457,6 +457,19 @@ static void late_error(const maktabasauti_registry_t *registry)
     params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
     params.io=io; params.registry=registry;
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    /* Public seek failures are sticky until a successful seek, while the
+     * failed attempt must not move the underlying playback position. */
+    int16_t prefix[128], replay[64];
+    CHECK(maktabasauti_decoder_read(decoder,prefix,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
+    CHECK(maktabasauti_decoder_seek(decoder,64,MAKTABASAUTI_SEEK_EXACT,&pos)==MAKTABASAUTI_OK && pos==64);
+    pos=999u;
+    CHECK(maktabasauti_decoder_seek(decoder,5000,MAKTABASAUTI_SEEK_EXACT,&pos)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && pos==999u);
+    CHECK(maktabasauti_decoder_tell(decoder,&pos)==MAKTABASAUTI_OK && pos==64);
+    CHECK(maktabasauti_decoder_read(decoder,replay,64,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && !got);
+    CHECK(maktabasauti_decoder_seek(decoder,64,MAKTABASAUTI_SEEK_EXACT,&pos)==MAKTABASAUTI_OK && pos==64);
+    CHECK(maktabasauti_decoder_read(decoder,replay,64,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==64 &&
+          !memcmp(replay,prefix+64,sizeof(replay)));
+    CHECK(maktabasauti_decoder_reset(decoder)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_decoder_read(decoder,output,5000,MAKTABASAUTI_FORMAT_S16,&got)==
           MAKTABASAUTI_E_UNSUPPORTED_FEATURE && got>0 && got<5000);
     CHECK(maktabasauti_decoder_tell(decoder,&pos)==MAKTABASAUTI_OK && pos==got);
