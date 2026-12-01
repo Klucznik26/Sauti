@@ -26,6 +26,8 @@ def main():
                 command.append('--ntsc')
             if case%4==0:
                 command.append('--tuning')
+            if case==2:
+                command.append('--reconfigure')
             result=subprocess.run(command,capture_output=True,text=True)
             if result.returncode:
                 raise RuntimeError(f'control cycle case {case}: status {result.returncode}: {result.stderr}')

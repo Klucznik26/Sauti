@@ -1,5 +1,5 @@
 /* Check a predicted tracker-control cycle against later register output. */
-#include "../src/decoders/retro/atari8/atari8_rmt_player.h"
+#include "../src/decoders/retro/atari8/atari8_rmt_stream.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,17 +14,41 @@ static bool same_registers(const Atari8RmtPlayer *a, const Atari8RmtPlayer *b)
     return true;
 }
 
+static bool check_reconfigure(const uint8_t *data, size_t size, const Atari8RmtTuning *tuning)
+{
+    Atari8RmtStream *a=NULL, *b=NULL;
+    uint64_t before=0, after=0, fresh=0, retained=0;
+    bool ok=atari8_rmt_stream_open(&a,data,size,0,8000,false)==ATARI8_RMT_OK &&
+        atari8_rmt_stream_open(&b,data,size,0,8000,false)==ATARI8_RMT_OK &&
+        atari8_rmt_stream_set_control_cycle_limit(a,1,1100)==ATARI8_RMT_OK &&
+        atari8_rmt_stream_length(a,&before) &&
+        atari8_rmt_stream_set_tuning(a,tuning)==ATARI8_RMT_LIMIT &&
+        atari8_rmt_stream_length(a,&retained) && retained==before &&
+        atari8_rmt_stream_set_control_cycle_limit(a,1,50000)==ATARI8_RMT_OK &&
+        atari8_rmt_stream_set_tuning(a,tuning)==ATARI8_RMT_OK &&
+        atari8_rmt_stream_length(a,&after) && after!=before &&
+        atari8_rmt_stream_set_tuning(b,tuning)==ATARI8_RMT_OK &&
+        atari8_rmt_stream_set_control_cycle_limit(b,1,50000)==ATARI8_RMT_OK &&
+        atari8_rmt_stream_length(b,&fresh) && fresh==after &&
+        atari8_rmt_stream_set_tuning(a,NULL)==ATARI8_RMT_OK &&
+        atari8_rmt_stream_length(a,&retained) && retained==before;
+    atari8_rmt_stream_close(a);
+    atari8_rmt_stream_close(b);
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     Atari8RmtPlayer a,b;
     Atari8RmtTuning tuning={0};
     Atari8RmtControlCycle cycle;
     Atari8RmtResult result;
-    bool ntsc=false, custom=false;
+    bool ntsc=false, custom=false, reconfigure=false;
     if (argc<2) return 2;
     for (int i=2;i<argc;++i) {
         if (!strcmp(argv[i],"--ntsc") && !ntsc) ntsc=true;
         else if (!strcmp(argv[i],"--tuning") && !custom) custom=true;
+        else if (!strcmp(argv[i],"--reconfigure") && !reconfigure) reconfigure=true;
         else return 2;
     }
     FILE *f=fopen(argv[1],"rb");
@@ -39,10 +63,11 @@ int main(int argc, char **argv)
     if (!ok || atari8_rmt_player_open(&a,data,(size_t)size,0,48000,ntsc)!=ATARI8_RMT_OK) {
         free(data); return 2;
     }
-    if (custom) {
+    if (custom || reconfigure) {
         tuning.present=ATARI8_RMT_TUNING_PURE;
         for (unsigned i=0;i<61u;++i) tuning.pure[i]=(uint8_t)(3u*i);
-        if (atari8_rmt_player_set_tuning(&a,&tuning)!=ATARI8_RMT_OK) { free(data); return 2; }
+        if (reconfigure && !check_reconfigure(data,(size_t)size,&tuning)) { free(data); return 7; }
+        if (custom && atari8_rmt_player_set_tuning(&a,&tuning)!=ATARI8_RMT_OK) { free(data); return 2; }
     }
     result=atari8_rmt_player_control_cycle(&a,50000,&cycle);
     if (result==ATARI8_RMT_LIMIT) { free(data); return 3; }
