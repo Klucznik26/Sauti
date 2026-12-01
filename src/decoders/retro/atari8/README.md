@@ -3465,6 +3465,13 @@ case. These statistics are not a perceptual score and can be sensitive to
 phase or nearly constant amplitude, but they identify an unresolved PCM
 comparison. `tests/probe_atari8_rmt_pcm_corpus.py` repeats the measurements
 against locally supplied modules and ASAP without bundling audio.
+For `multiecho.rmt`, isolating each of its four tracks gives individual
+100 ms envelope correlations above 0.9997, while sample correlations range
+from -0.538 to 0.594. This is consistent with relative phase and mixing
+affecting the combined envelope, but does not prove which emulator models
+the physical chip more closely. `tests/probe_atari8_rmt_pcm_isolate.py`
+repeats the check for mono modules with one pattern and a self-jump; it
+creates modified fixtures only in a temporary directory.
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.
