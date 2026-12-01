@@ -3457,6 +3457,14 @@ explicit line can be checked with `compare_atari8_rmt_registers.py
 With the adapter's default entry selection, all 177 modules match ASAP for
 the first 200 register rows (35,400 rows total). The optional corpus probe
 uses `--auto-start` to reproduce that selection.
+An independent five-second PCM comparison on the eight `songs/examples`
+modules reports 100 ms envelope correlations of 0.493–1.000 and raw sample
+correlations of -0.388–0.622 with default writes. `multiecho.rmt` is the
+lowest envelope result (0.493); using staggered writes gives 0.130 for that
+case. These statistics are not a perceptual score and can be sensitive to
+phase or nearly constant amplitude, but they identify an unresolved PCM
+comparison. `tests/probe_atari8_rmt_pcm_corpus.py` repeats the measurements
+against locally supplied modules and ASAP without bundling audio.
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.
