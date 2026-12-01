@@ -49,12 +49,13 @@ def main():
     clocks=parser.add_mutually_exclusive_group()
     clocks.add_argument('--base-clock',action='store_true',help='switch between the two slow clocks')
     clocks.add_argument('--linked-clock',action='store_true',help='switch clock while channels 1 and 2 are linked')
+    clocks.add_argument('--link-switch',action='store_true',help='temporarily link channels 1 and 2 using the slow clock')
     args=parser.parse_args()
     if (args.dump is None)!=(args.asapscan is None):
         parser.error('--dump and --asapscan must be supplied together')
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-clock-phase-') as tmp:
         directory=Path(tmp)
-        mask=0x01 if args.base_clock else 0x40
+        mask=0x01 if args.base_clock else (0x10 if args.link_switch else 0x40)
         base_mask=0x10 if args.linked_clock else 0
         for frequency in (6,12,31,60):
             for speed in (1,2,3,4):

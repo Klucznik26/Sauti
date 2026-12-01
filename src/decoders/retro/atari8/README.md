@@ -3158,6 +3158,18 @@ are not cycle-exact. A separate two-counter test exercises repeated link
 and AUDF changes at slow-clock boundaries for both pairs and both dividers;
 it does not validate borrow propagation between clock edges.
 
+A synthetic `--link-switch` PCM probe exercises the audible low channel
+while a slow pair is linked and later unlinked. All 16 register traces match
+ASAP, but the phase difference from ASAP increased in 13 cases and decreased
+in three compared with the earlier timer-restart implementation (d8dd472).
+The newer implementation also preserves waveform latches, so this comparison
+does not isolate counter conversion. ASAP is not a hardware measurement;
+its different result calls for a targeted independent timer-phase probe, not
+an assertion that either model matches the chip. Repeating the current
+model's 16 cases with staggered writes did not change their measured phase
+differences. This optional diagnostic
+is included when `RMT_REFERENCE_PCM=1` and `RMT_ASAPSCAN` are supplied.
+
 A synthetic RMT probe comparing linked slow/fast/slow clock excursions
 against ASAP found that the experimental linked-clock conversion in commit
 d554391 increased the absolute phase difference in 10 of 16 cases,
