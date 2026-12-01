@@ -107,6 +107,31 @@ static void declared_duration_test(void)
     atari8_rmt_stream_close(stream);
 }
 
+static void tempo_cycle_duration(void)
+{
+    uint8_t data[128], *m=data+6; Atari8RmtStream *limited=NULL,*full=NULL;
+    int16_t expected[1600][2],actual[1600][2]; size_t got;
+    uint64_t length; fixture(data,false); data[4]=0x38;
+    m[4]=2; m[5]=3; m[14]=0x31;
+    { static const uint8_t track[]={0x3f,2,0xd8,3,0x3f,5,0xde,3,0xbf,0};
+      static const uint8_t sequence[]={0,255,255,255,0xfe,0,0x31,0x40};
+      memcpy(m+0x27,track,sizeof(track)); memcpy(m+0x31,sequence,sizeof(sequence)); }
+    CHECK(atari8_rmt_stream_open(&limited,data,6u+0x39u,0,8000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_open(&full,data,6u+0x39u,0,8000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_cycle_limit(limited,1,16)==ATARI8_RMT_OK);
+    /* Initial tempo 3 changes to 2 on row one, then to 5 on row two.
+     * The repeated scheduler state is after row one: 2 + (5 + 2). */
+    CHECK(atari8_rmt_stream_length(limited,&length) &&
+          length==(uint64_t)9u*312u*114u*8000u/1773447u && length<1600u);
+    CHECK(atari8_rmt_stream_read(full,expected,(size_t)length,&got)==ATARI8_RMT_OK && got==length);
+    CHECK(atari8_rmt_stream_read(limited,actual,(size_t)length+1u,&got)==ATARI8_RMT_EOF && got==length &&
+          !memcmp(expected,actual,(size_t)length*sizeof(*actual)));
+    CHECK(atari8_rmt_stream_seek(limited,length-32u)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_read(limited,actual,32,&got)==ATARI8_RMT_OK && got==32 &&
+          !memcmp(expected+length-32u,actual,32u*sizeof(*actual)));
+    atari8_rmt_stream_close(limited); atari8_rmt_stream_close(full);
+}
+
 static void failures(void)
 {
     uint8_t data[128];
@@ -332,7 +357,7 @@ static void custom_tuning_test(void)
 int main(void)
 {
     exercise(false); exercise(true); wrapped_track_seek(false); wrapped_track_seek(true);
-    declared_duration_test(); failures();
+    declared_duration_test(); tempo_cycle_duration(); failures();
     checkpoints(false,false); checkpoints(true,false); checkpoints(true,true);
     failed_seek_checkpoints();
     for (unsigned speed=1;speed<=4;++speed) {
