@@ -277,6 +277,18 @@ static void test_empty_track_resume(void)
     CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK && row.pattern_row==255 &&
           row.channel[0].has_event && row.channel[0].event.type==ATARI8_RMT_NOTE &&
           row.channel[0].event.note==36 && row.channel[0].stale_event);
+    /* An initially empty channel uses the standalone player's zero-filled
+     * first two memory bytes after its 255-row countdown expires. */
+    m[0x25]=255; m[0x26]=m[0x27]=m[0x28]=2;
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<255u;++i)
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+              !row.channel[0].has_event);
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+          row.pattern_row==255 && row.channel[0].has_event &&
+          row.channel[0].stale_event && row.channel[0].event.type==ATARI8_RMT_NOTE &&
+          row.channel[0].event.note==0 && row.channel[0].event.instrument==0 &&
+          row.channel[0].event.volume==0);
     { Atari8RmtTrackCursor stale={0}; Atari8RmtRow empty;
       stale.track.data=m+0x16; stale.track.size=8; stale.offset=8; stale.stale=true;
       CHECK(atari8_rmt_track_next_row(&stale,&empty)==ATARI8_RMT_OK &&

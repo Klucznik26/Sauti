@@ -62,8 +62,8 @@ int main(int argc, char **argv)
      * extended pause, rather than an empty pattern. */
     fixture(data); data[6+4]=0; data[6+0x2a]=255;
     CHECK(atari8_rmt_parse(data,size,&info)==ATARI8_RMT_OK && info.track_length==256);
-    CHECK(atari8_rmt_analyze_cycle(&info,0,256,&cycle)==ATARI8_RMT_OK &&
-          cycle.intro_rows==0 && cycle.loop_rows==256 && cycle.loop_ticks==1024);
+    CHECK(atari8_rmt_analyze_cycle(&info,0,1024,&cycle)==ATARI8_RMT_OK &&
+          cycle.intro_rows==512 && cycle.loop_rows==256 && cycle.loop_ticks==1024);
     fixture(data); data[4]=0x37; size=6u+0x38u;
     { static const uint8_t sequence[]={0xfe,0,0x30,0x40,0xff,
                                        0,0xff,0xff,0xff,0xfe,0,0x30,0x40};

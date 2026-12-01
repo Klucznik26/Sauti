@@ -870,6 +870,10 @@ Atari8RmtResult atari8_rmt_song_init(Atari8RmtSong *song,
     return ATARI8_RMT_OK;
 }
 
+/* The standalone player starts with an empty zero page. Only the first
+ * event is known without emulating the host's changing machine memory. */
+static const uint8_t initial_empty_track[2]={0,0};
+
 static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
 {
     Atari8RmtSequenceLine line;
@@ -890,7 +894,30 @@ static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
             unsigned channels=line.is_jump ? line.jump_channel : song->info.channels;
             for (unsigned ch=0;ch<channels;++ch) {
                 Atari8RmtTrack track={0};
+                if (line.tracks[ch]==0xffu && !song->channel[ch].track.data &&
+                    !song->channel[ch].stale) {
+                    Atari8RmtTrack *initial=&song->channel[ch].track;
+                    if (!song->info.load_address) {
+                        initial->data=song->info.segment;
+                        initial->size=song->info.segment_size<256u ? song->info.segment_size : 256u;
+                    } else {
+                        initial->data=initial_empty_track;
+                        initial->size=sizeof(initial_empty_track);
+                    }
+                    initial->address=0;
+                    song->channel[ch].pause_remaining=255u;
+                    song->channel[ch].ended=false;
+                    song->channel[ch].stale=true;
+                    continue;
+                }
+                if (line.tracks[ch]==0xffu && !song->channel[ch].track.data &&
+                    song->channel[ch].stale) continue;
                 if (line.tracks[ch]==0xffu && song->channel[ch].track.data) {
+                    if (song->channel[ch].track.data==initial_empty_track) {
+                        song->channel[ch].pause_remaining=255u;
+                        song->channel[ch].ended=false;
+                        continue;
+                    }
                     /* The original driver's empty-channel countdown wraps
                      * after 255 rows, retaining its prior pointer/index.
                      * Its indexed reads can cross into other loaded data. */
