@@ -3217,6 +3217,9 @@ When the destination pattern immediately replaces a pending change on the
 same channel, all four note/volume source-and-destination combinations were
 also compared: 896 stereo cases matched 89,600 sampled ASAP register rows.
 The optional reference suite repeats the pending-note to volume variant.
+An additional chained stereo case replaces a pending note with another note:
+224 channel, tempo, and engine-speed combinations matched 44,800 sampled
+register rows, and are included in the extended reference suite.
 An additional multi-pattern test revealed that a note decoded before a
 different channel ends the pattern updates the existing voice's pitch even
 when the instrument is not retriggered. Sauti retains that pending note
@@ -3272,14 +3275,16 @@ cursor and can follow indexed reads into other bytes in the loaded module,
 including 8-bit index wrap. Mono and stereo fixtures with different channel
 placements match the local reference for 270 frames. The cycle analyzer
 includes retained cursors when deciding whether a 256-row pattern repeats.
-When no previous track is known, a read reaches outside the loaded module,
-or a stale event references an unavailable instrument, Sauti preserves the
-previous voice and its track volume rather than interpreting unrelated machine memory.
+When a stale cursor reaches outside the modeled memory, or its event
+references an unavailable instrument, Sauti preserves the previous voice
+and its track volume rather than interpreting unrelated machine memory.
 The same fallback applies when that stale instrument cannot be initialized;
 this bounded fallback is not a claim about arbitrary reference-driver memory.
-In the fixture with never-used empty channels,
-the resulting register traces still diverge at frame 1020. To reproduce
-that case, append `--empty-track` to `tests/probe_atari8_rmt_extended_pause.py`.
+The former divergence at frame 1020 in the fixture with never-used empty
+channels no longer appears after modeling the initial zero-filled memory:
+4,500 sampled register rows match the classic ASAP player. The optional
+reference suite runs this case using `--empty-track`; it does not cover reads
+past the modeled zero-page region or establish PCM equivalence.
 With locally supplied tracker examples, all 171 RMT v1 files in
 `legacy/rmt_128/songs` at RASTER Music Tracker revision `78f89a9` matched
 ASAP `466f966` for the first 1,000 sampled register rows each. No v0 files

@@ -104,6 +104,7 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
     "$PYTHON" tests/probe_atari8_rmt_track_wrap.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cross-byte --stereo
     "$PYTHON" tests/probe_atari8_rmt_subsongs.py "$out/atari8_rmt" "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_extended_pause.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN"
+    "$PYTHON" tests/probe_atari8_rmt_extended_pause.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --empty-track --frames 4500
     "$PYTHON" tests/probe_atari8_rmt_empty_resume.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --matrix
     "$PYTHON" tests/probe_atari8_rmt_empty_resume.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --matrix --stereo
     "$PYTHON" tests/probe_atari8_rmt_empty_resume.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --matrix --same-channel --stereo
@@ -127,6 +128,7 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_early_end.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --active --chain --frames 150
         "$PYTHON" tests/probe_atari8_rmt_early_end.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --stereo --active --chain --frames 100
         "$PYTHON" tests/probe_atari8_rmt_early_end.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --stereo --active-note --replacement volume --frames 100
+        "$PYTHON" tests/probe_atari8_rmt_early_end.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --stereo --active-note --chain --replacement note --frames 200
         "$PYTHON" tests/probe_atari8_rmt_patterns.py "$out/registers" "$RMT_ASAPSCAN" --cases 200 --frames 150 --seed 20261228
         "$PYTHON" tests/probe_atari8_rmt_patterns.py "$out/registers" "$RMT_ASAPSCAN" --cases 276 --frames 60 --seed 20261229
         for tracks in 4 8; do
