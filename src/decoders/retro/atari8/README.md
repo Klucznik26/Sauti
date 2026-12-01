@@ -3180,6 +3180,12 @@ this bounded fallback is not a claim about arbitrary reference-driver memory.
 In the fixture with never-used empty channels,
 the resulting register traces still diverge at frame 1020. To reproduce
 that case, append `--empty-track` to `tests/probe_atari8_rmt_extended_pause.py`.
+With locally supplied tracker examples, all 171 RMT v1 files in
+`legacy/rmt_128/songs` at RASTER Music Tracker revision `78f89a9` matched
+ASAP `466f966` for the first 100 sampled register rows each. No v0 files
+were present. `tests/probe_atari8_rmt_corpus.py` reproduces this check on a
+local corpus; set `RMT_REFERENCE_CORPUS` and `RMT_ASAPSCAN` to include it in
+the optional regression. These snapshots are not full-song or PCM comparisons.
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.
