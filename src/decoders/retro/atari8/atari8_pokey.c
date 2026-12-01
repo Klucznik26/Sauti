@@ -73,27 +73,6 @@ static bool relink_slow_timers(Atari8Pokey *p, unsigned low, bool joining)
     return true;
 }
 
-/* Translate an already joined pair between slow ticks and master cycles.
- * Leave in-flight borrow and experimental pipeline cases to the existing
- * approximate restart until their independent timer phases are modeled. */
-static bool reclock_linked_timers(Atari8Pokey *p, unsigned low, bool to_fast)
-{
-    uint32_t lo=p->counter[low], hi=p->counter[low+1];
-    if (p->experimental_slow_irq || p->stimer_delay || p->fast_borrow[low] ||
-        p->fast_borrow[low+1] || (low==2u && (p->skctl&0x10u)))
-        return false;
-    if (!to_fast) {
-        if (lo<=3u || hi<=6u) return false;
-        lo-=3u;
-        hi-=6u;
-    }
-    if (!lo || lo>256u || hi<lo || (hi-lo)%256u || (hi-lo)/256u>=256u)
-        return false;
-    p->counter[low]=lo+(to_fast ? 3u : 0u);
-    p->counter[low+1]=hi+(to_fast ? 6u : 0u);
-    return true;
-}
-
 /* Right-shifting representations of the documented polynomial
  * sequences. The short audio sequences have inverted polarity.
  * The 9/17-bit generator is temporarily represented by two free-running
@@ -176,9 +155,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     affected|=3u<<ch;
                 if (!(changed&clock_bit)) continue;
                 if ((old|value)&link_bit) {
-                    if ((changed&link_bit) ||
-                        !reclock_linked_timers(p,ch,(value&clock_bit)!=0))
-                        affected|=3u<<ch;
+                    affected|=3u<<ch; /* linked transitions remain approximate */
                 } else if (!p->fast_borrow[ch]) {
                     if (value&clock_bit) {
                         /* The unlinked fast period adds three borrow cycles. */
@@ -193,8 +170,8 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     }
                 }
             }
-            /* AUDCTL does not reset waveform latches. Remaining restarts
-             * for linked transitions are approximate. */
+            /* AUDCTL does not reset waveform latches. Remaining counter
+             * restarts for fast linked transitions are approximate. */
             if (affected) restart_channels(p,affected,false);
         }
         return true;

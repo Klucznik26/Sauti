@@ -3102,13 +3102,21 @@ voice, switching between slow and fast clock now preserves the countdown;
 an in-flight three-cycle fast borrow completes on the master clock after a
 switch to slow. STIMER and two-tone reset cancel that pending borrow. When
 both clocks are slow, linking and unlinking converts the existing countdowns
-without resetting their phases. Changing the clock on an already linked
-pair also preserves representable countdowns, except for in-flight borrows
-and experimental timer pipelines. Fast linking/unlinking and those pipeline
-cases still use a simplified restart model; IRQ timing and edge cases are
-not cycle-exact. A separate two-counter test exercises repeated link
+without resetting their phases. Fast linked transitions and pending timer
+pipelines still use a simplified restart model; IRQ timing and edge cases
+are not cycle-exact. A separate two-counter test exercises repeated link
 and AUDF changes at slow-clock boundaries for both pairs and both dividers;
 it does not validate borrow propagation between clock edges.
+
+A synthetic RMT probe comparing linked slow/fast/slow clock excursions
+against ASAP found that the experimental linked-clock conversion in commit
+d554391 increased the absolute phase difference in 10 of 16 cases,
+decreased it in five and left one unchanged. Register traces matched in all
+cases. That conversion was reverted; linked clock switching retains the
+restart approximation while timer and borrow phases are investigated. ASAP
+is an emulator, not proof of silicon behavior; waveform generation and
+player write timing also affect these phase comparisons. The probe can be
+repeated with `--linked-clock` and the optional ASAP tools.
 
 Six generated RMT cases compare PCM before and after the other voice changes
 AUDCTL: both Sauti and a local ASAP build produce identical control and test
