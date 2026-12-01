@@ -1267,6 +1267,13 @@ all nine sampled registers for 8,500 video frames. Voice and adapter tests
 pass with ASan/UBSan. These observations do not establish PCM equivalence,
 intra-frame timing or compatibility with every RMT driver.
 
+The default unlinked C and E bass calculations find the closest eligible
+divider on each side of the ideal frequency instead of scanning all 256
+dividers. Tests cover all 61 notes for both mappings against the previously
+verified standard-driver values. A local microbenchmark of two million
+pairs of low-note calculations took 0.03 s instead of 0.62 s; this measures
+the tuning calculation only, not overall decoder throughput.
+
 The default linked 16-bit bass approximation now uses a separately fitted
 tuning constant, without changing the physical approximation helper or
 POKEY clock. On synthetic single-note fixtures compared with the local

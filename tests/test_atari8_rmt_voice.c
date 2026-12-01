@@ -632,16 +632,23 @@ static void test_standard_bass_c(void)
     Atari8RmtInstrument instrument={0};
     Atari8RmtVoice voice;
     Atari8RmtVoiceOutput out;
-    const uint8_t notes[]={0,10,11,24,31,32,47,49,50,60};
-    const uint8_t dividers[]={191,218,206,95,62,60,24,22,20,10};
+    /* Exhaustive standard-driver reference across the supported note range. */
+    const uint8_t dividers[]={
+        191,182,170,161,152,143,137,128,242,230,218,206,
+        191,182,170,161,152,143,137,128,122,113,107,101,
+        95,92,86,80,77,71,68,62,60,56,53,50,
+        47,45,42,40,37,35,33,31,29,28,26,24,
+        23,22,20,19,18,17,16,15,14,13,12,11,
+        10
+    };
     data[13]=data[16]=0xff; data[14]=data[17]=12;
     instrument.data=data; instrument.size=sizeof(data);
     instrument.table_end=instrument.table_loop=12;
     instrument.envelope_end=16; instrument.envelope_loop=13;
-    for (unsigned i=0;i<sizeof(notes);++i) {
-        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,notes[i])==ATARI8_RMT_OK);
+    for (unsigned note=0;note<sizeof(dividers);++note) {
+        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,(uint8_t)note)==ATARI8_RMT_OK);
         CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK &&
-              out.audf==dividers[i] && out.audc==0xcf);
+              out.audf==dividers[note] && out.audc==0xcf);
     }
 }
 
@@ -651,16 +658,23 @@ static void test_standard_bass_e(void)
     Atari8RmtInstrument instrument={0};
     Atari8RmtVoice voice;
     Atari8RmtVoiceOutput out;
-    const uint8_t notes[]={0,13,15,17,20,21,27,39,40,43,47,48,60};
-    const uint8_t dividers[]={255,121,112,97,82,75,55,27,25,21,16,15,3};
+    /* Exhaustive standard-driver reference across the supported note range. */
+    const uint8_t dividers[]={
+        255,241,228,216,202,192,181,171,162,153,142,135,
+        127,121,115,112,102,97,90,85,82,75,72,67,
+        63,60,57,55,51,48,45,42,40,37,36,33,
+        31,30,28,27,25,23,22,21,19,18,17,16,
+        15,14,13,12,11,10,9,8,7,6,5,4,
+        3
+    };
     data[13]=data[16]=0xff; data[14]=data[17]=14;
     instrument.data=data; instrument.size=sizeof(data);
     instrument.table_end=instrument.table_loop=12;
     instrument.envelope_end=16; instrument.envelope_loop=13;
-    for (unsigned i=0;i<sizeof(notes);++i) {
-        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,notes[i])==ATARI8_RMT_OK);
+    for (unsigned note=0;note<sizeof(dividers);++note) {
+        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,(uint8_t)note)==ATARI8_RMT_OK);
         CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK &&
-              out.audf==dividers[i] && out.audc==0xcf);
+              out.audf==dividers[note] && out.audc==0xcf);
     }
 }
 

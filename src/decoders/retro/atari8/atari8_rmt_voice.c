@@ -88,6 +88,31 @@ Atari8RmtResult atari8_rmt_approx_bass16_frequency(uint8_t note, uint16_t *audf)
     return bass16_frequency(note,audf,1789773u);
 }
 
+/* Frequency error is monotonic on either side of clock/coefficient, so
+ * only the nearest permitted divider below and above it can be optimal. */
+static unsigned nearest_bass_divider(uint64_t clock, uint64_t coefficient, bool bass_c)
+{
+    uint64_t ideal=clock/coefficient, best_error=UINT64_MAX;
+    unsigned best=0;
+    unsigned lower=ideal>256u ? 256u : (unsigned)ideal;
+    unsigned upper=ideal>=256u ? 257u : (unsigned)ideal+1u;
+    while (lower && (bass_c ? (lower%3u!=0u || lower%5u==0u) :
+                            (lower%3u==0u || lower%5u==0u))) --lower;
+    while (upper<=256u && (bass_c ? (upper%3u!=0u || upper%5u==0u) :
+                                   (upper%3u==0u || upper%5u==0u))) ++upper;
+    if (lower) {
+        uint64_t scaled=coefficient*lower;
+        best=lower;
+        best_error=scaled>clock ? scaled-clock : clock-scaled;
+    }
+    if (upper<=256u) {
+        uint64_t scaled=coefficient*upper;
+        uint64_t error=scaled>clock ? scaled-clock : clock-scaled;
+        if (!best || error*best<best_error*upper) best=upper;
+    }
+    return best;
+}
+
 /* Empirical compact approximation of the standard driver's C-bass mapping.
  * The effective clock is a tuning parameter, not a POKEY clock claim. */
 static uint8_t standard_bass_c(uint8_t note)
@@ -96,18 +121,8 @@ static uint8_t standard_bass_c(uint8_t note)
     uint64_t coefficient=(uint64_t)140u*hz_micro[note%12u]*(1u<<(note/12u));
     unsigned divisor=0;
     while (clock>coefficient*256u) coefficient*=2u;
-    if (note<32u) {
-        uint64_t best_error=UINT64_MAX;
-        for (unsigned candidate=1;candidate<=256u;++candidate) {
-            uint64_t scaled,error;
-            if (candidate%3u || candidate%5u==0u) continue;
-            scaled=coefficient*candidate;
-            error=scaled>clock ? scaled-clock : clock-scaled;
-            if (!divisor || error*divisor<best_error*candidate) {
-                divisor=candidate; best_error=error;
-            }
-        }
-    } else divisor=(unsigned)((clock+coefficient/2u)/coefficient);
+    if (note<32u) divisor=nearest_bass_divider(clock,coefficient,true);
+    else divisor=(unsigned)((clock+coefficient/2u)/coefficient);
     unsigned value=divisor-1u;
     if (note>=50u && value>70u-note) value=70u-note;
     if (note==10u || note==11u) value+=3u;
@@ -122,18 +137,8 @@ static uint8_t standard_bass_e(uint8_t note)
     uint64_t clock=UINT64_C(1767221000000)*8u;
     uint64_t coefficient=(uint64_t)420u*hz_micro[note%12u]*(1u<<(note/12u));
     unsigned divisor=0;
-    if (note<40u) {
-        uint64_t best_error=UINT64_MAX;
-        for (unsigned candidate=1;candidate<=256u;++candidate) {
-            uint64_t scaled,error;
-            if (candidate%3u==0u || candidate%5u==0u) continue;
-            scaled=coefficient*candidate;
-            error=scaled>clock ? scaled-clock : clock-scaled;
-            if (!divisor || error*divisor<best_error*candidate) {
-                divisor=candidate; best_error=error;
-            }
-        }
-    } else divisor=(unsigned)((clock+coefficient/2u)/coefficient);
+    if (note<40u) divisor=nearest_bass_divider(clock,coefficient,false);
+    else divisor=(unsigned)((clock+coefficient/2u)/coefficient);
     unsigned value=divisor-1u;
     if (note>=48u && value>63u-note) value=63u-note;
     if (note==13u || note==17u || note==20u || note==43u) ++value;
