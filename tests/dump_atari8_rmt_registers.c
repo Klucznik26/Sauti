@@ -58,7 +58,7 @@ int main(int argc, char **argv)
     Atari8RmtTuning tuning;
     Atari8RmtInfo info;
     const char *tuning_path=NULL;
-    bool show_skctl=false,command7=false,hold_slide=false,mute_dac=false,linked_priority=false,debug=false,start_option=false,timed=false,logical=false;
+    bool show_skctl=false,command7=false,hold_slide=false,mute_dac=false,linked_priority=false,debug=false,start_option=false,timed=false,logical=false,auto_start=false;
     if (argc<3 || !*argv[2] || *argv[2]=='-') return 2;
     errno=0; ticks=strtoul(argv[2],&end,10);
     if (errno || *end || !ticks || ticks>15000) return 2;
@@ -71,6 +71,7 @@ int main(int argc, char **argv)
             if (errno || *end || start_line>255u) return 2;
             start_option=true;
         } else if (!strcmp(argv[i],"--skctl") && !show_skctl) show_skctl=true;
+        else if (!strcmp(argv[i],"--auto-start") && !auto_start) auto_start=true;
         else if (!strcmp(argv[i],"--command7-audctl") && !command7) command7=true;
         else if (!strcmp(argv[i],"--hold-linked-voice") && !hold_slide) hold_slide=true;
         else if (!strcmp(argv[i],"--mute-linked-dac") && !mute_dac) mute_dac=true;
@@ -88,8 +89,11 @@ int main(int argc, char **argv)
     if (!data || !player) { fclose(file); free(data); free(player); return 2; }
     bool ok=fread(data,1,(size_t)size,file)==(size_t)size;
     if (fclose(file)) ok=false;
-    if (!ok || atari8_rmt_parse(data,(size_t)size,&info)!=ATARI8_RMT_OK ||
-        atari8_rmt_player_open(player,data,(size_t)size,start_line,48000,info.metadata_ntsc)!=ATARI8_RMT_OK) {
+    if (!ok || (auto_start && start_option) || atari8_rmt_parse(data,(size_t)size,&info)!=ATARI8_RMT_OK) {
+        free(data); free(player); return 1;
+    }
+    if (auto_start) start_line=atari8_rmt_default_line(&info);
+    if (atari8_rmt_player_open(player,data,(size_t)size,start_line,48000,info.metadata_ntsc)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
     }
     if (logical && (timed || debug || info.metadata_fastplay || info.engine_speed!=1u)) {

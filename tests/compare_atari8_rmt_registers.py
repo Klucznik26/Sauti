@@ -17,6 +17,7 @@ def main():
                    help="also compare each Sauti row with the row this many frames earlier")
     p.add_argument("--strict", action="store_true", help="fail if any register differs")
     p.add_argument("--start-line", type=int, help="explicit Sauti sequence line")
+    p.add_argument("--auto-start", action="store_true", help="select the adapter's default entry")
     args = p.parse_args()
     if not 1 <= args.ticks <= 15000:
         p.error("ticks must be 1..15000")
@@ -24,9 +25,13 @@ def main():
         p.error("cycle length must be between 1 and ticks-1")
     if args.start_line is not None and not 0 <= args.start_line <= 255:
         p.error("start line must be 0..255")
+    if args.start_line is not None and args.auto_start:
+        p.error("explicit and automatic start cannot be combined")
     command=[str(args.sauti_dump.resolve()), str(args.module), str(args.ticks)]
     if args.start_line is not None:
         command.extend(("--start-line",str(args.start_line)))
+    if args.auto_start:
+        command.append("--auto-start")
     ours = subprocess.run(command,
                           capture_output=True, text=True)
     lines = ours.stdout.splitlines()

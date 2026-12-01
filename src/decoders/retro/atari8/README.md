@@ -3454,6 +3454,9 @@ self-loop placeholder followed by a valid track and defaults to line 2;
 `rmt.start_line=0` still explicitly selects the placeholder. The
 explicit line can be checked with `compare_atari8_rmt_registers.py
 ... --start-line 2 --strict`. The comparison does not establish PCM fidelity.
+With the adapter's default entry selection, all 177 modules match ASAP for
+the first 200 register rows (35,400 rows total). The optional corpus probe
+uses `--auto-start` to reproduce that selection.
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.

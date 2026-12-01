@@ -133,7 +133,7 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
     "$PYTHON" tests/probe_atari8_rmt_stereo_multispeed.py "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_stereo_multispeed.py "$out/registers" "$RMT_ASAPSCAN" --retrigger
     if [ -n "${RMT_REFERENCE_CORPUS:-}" ]; then
-        "$PYTHON" tests/probe_atari8_rmt_corpus.py "$RMT_REFERENCE_CORPUS" "$RMT_ASAPSCAN" "$out/registers"
+        "$PYTHON" tests/probe_atari8_rmt_corpus.py "$RMT_REFERENCE_CORPUS" "$RMT_ASAPSCAN" "$out/registers" --auto-start
     fi
     if [ "${RMT_ASAP_EFFECTS:-0}" = 1 ]; then
         for speed in 5 6 7 8; do

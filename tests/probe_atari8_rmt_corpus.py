@@ -12,6 +12,7 @@ def main():
     parser.add_argument("asapscan", type=Path)
     parser.add_argument("registers", type=Path)
     parser.add_argument("--frames", type=int, default=100)
+    parser.add_argument("--auto-start", action="store_true", help="use the adapter's default entry")
     args = parser.parse_args()
     if not args.corpus.is_dir() or not 1 <= args.frames <= 15000:
         parser.error("corpus must be a directory and frames must be 1..15000")
@@ -21,8 +22,11 @@ def main():
     comparator = Path(__file__).with_name("compare_atari8_rmt_registers.py")
     failures = 0
     for module in modules:
-        run = subprocess.run([sys.executable, str(comparator), str(module), str(args.asapscan),
-                              str(args.registers), str(args.frames), "--strict", "--examples", "1"],
+        command=[sys.executable, str(comparator), str(module), str(args.asapscan),
+                 str(args.registers), str(args.frames), "--strict", "--examples", "1"]
+        if args.auto_start:
+            command.append("--auto-start")
+        run = subprocess.run(command,
                              capture_output=True, text=True)
         if run.returncode:
             failures += 1
