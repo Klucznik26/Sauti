@@ -3004,6 +3004,14 @@ instrument switches, tempo changes, wide effects and note tables. After
 each predicted control cycle it compares the following 1,024 register
 states, including PAL/NTSC and caller-supplied tuning cases. These checks
 cover register repetition, not the evolution of POKEY or PCM state.
+On 177 local tracker examples, both length analyses completed; control-based
+length was longer for 159, shorter for 16 and identical for two. The largest
+extension was about 785.6 seconds (`bmaster1-stereo.rmt`), whose predicted
+control cycle also repeated the next 1,024 register states. A shorter example,
+`speedchanges.rmt`, has a 32-tick sequencer intro versus a one-tick control
+intro, with the same 720-tick loop: control detection can begin inside a row.
+Neither number proves a sample-exact audio loop. `tests/probe_atari8_rmt_lengths.c`
+reports both estimates for locally supplied files without bundling music.
 Optional names are exposed as case-insensitive `title` and `instrument.N`
 tags (zero-based instrument numbers). Only present instruments consume a
 name entry. Since v1 does not identify the names' encoding, the public UTF-8
