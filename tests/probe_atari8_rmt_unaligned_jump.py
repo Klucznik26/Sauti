@@ -66,6 +66,21 @@ def main():
             run=subprocess.run([str(args.dump.resolve()),str(path),'100'],check=True,capture_output=True,text=True)
             actual=[[int(x,16) for x in line.split()[1:]] for line in run.stdout.splitlines()]
             if actual!=ref: raise RuntimeError(f'{channels=}: jump before sequence mismatch')
+            if channels==4:
+                # More than 255 successive jumps still fit within one
+                # reference-player frame for this generated fixture.
+                m=bytearray(fixture.read_bytes()[6:6+0x2b]); sequence=0x402b
+                for index in range(256):
+                    target=sequence+(index+1)*4
+                    m.extend((254,0,target&255,target>>8))
+                target=sequence+256*4
+                m.extend((0,255,255,255,254,0,target&255,target>>8))
+                data=b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(m)-1)+m
+                path.write_bytes(data); sap.write_bytes(header+data[2:]+original[end:])
+                ref=read_reference(args.asapscan.resolve(),sap,100)
+                run=subprocess.run([str(args.dump.resolve()),str(path),'100'],check=True,capture_output=True,text=True)
+                actual=[[int(x,16) for x in line.split()[1:]] for line in run.stdout.splitlines()]
+                if actual!=ref: raise RuntimeError('256 consecutive sequence jumps mismatch')
             if channels==8:
                 # Final stereo jump may end before all eight channel bytes.
                 m=bytearray(fixture.read_bytes()[6:]); m[4]=1
@@ -78,7 +93,7 @@ def main():
                 run=subprocess.run([str(args.dump.resolve()),str(path),'100'],check=True,capture_output=True,text=True)
                 actual=[[int(x,16) for x in line.split()[1:]] for line in run.stdout.splitlines()]
                 if actual!=ref: raise RuntimeError('short final stereo jump mismatch')
-    print('PASS: byte-offset, before-sequence and short stereo jumps, 1300 register rows')
+    print('PASS: byte-offset, before-sequence, long and short stereo jumps, 1400 register rows')
 
 
 if __name__=='__main__':

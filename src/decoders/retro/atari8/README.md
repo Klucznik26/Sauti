@@ -1610,6 +1610,10 @@ instead jumps to the address in bytes 2–3 of the line, after loading prior
 channels. This behavior is implemented, including their retained cursors;
 a generated second-channel jump matched ASAP for 100 register rows. This
 does not establish the behavior of every modified driver.
+Consecutive sequence jumps are followed until a pattern or a repeated
+address is reached, instead of stopping after 256 jumps. A generated chain
+of 256 jumps matched the classic reference for 100 sampled register rows;
+the public decoder test also checks playback and seeking for that module.
 Playback also follows jump addresses inside a sequence line; pattern
 advancement and cycle analysis retain the exact byte offset. Ten generated
 mono/stereo offsets matched a classic reference player for 1,000 register

@@ -98,6 +98,33 @@ static void short_stereo_jump(const maktabasauti_registry_t *registry)
     maktabasauti_decoder_close(decoder);
 }
 
+static void long_sequence_jumps(const maktabasauti_registry_t *registry)
+{
+    uint8_t seed[128], data[6u+0x2bu+256u*4u+8u]={0}, *m=data+6;
+    maktabasauti_open_params_t params={0}; maktabasauti_io_t io;
+    maktabasauti_decoder_t *decoder=NULL; maktabasauti_option_t option={"rmt.subsong","0"};
+    int16_t first[256],again[256]; size_t got; uint64_t actual;
+    fixture(seed,false); memcpy(m,seed+6,0x2b);
+    data[0]=data[1]=0xff; data[3]=0x40;
+    unsigned end=0x4000u+(unsigned)sizeof(data)-7u;
+    data[4]=(uint8_t)end; data[5]=(uint8_t)(end>>8);
+    for (unsigned i=0;i<256u;++i) {
+        unsigned offset=0x2bu+4u*i, target=0x4000u+offset+4u;
+        m[offset]=0xfe; m[offset+2]=(uint8_t)target; m[offset+3]=(uint8_t)(target>>8);
+    }
+    unsigned pos=0x2bu+256u*4u, target=0x4000u+pos;
+    m[pos]=0; m[pos+1]=m[pos+2]=m[pos+3]=0xff;
+    m[pos+4]=0xfe; m[pos+6]=(uint8_t)target; m[pos+7]=(uint8_t)(target>>8);
+    CHECK(maktabasauti_io_from_memory(data,sizeof(data),NULL,&io)==MAKTABASAUTI_OK);
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.io=io; params.registry=registry; params.options=&option; params.option_count=1;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,first,256,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==256);
+    CHECK(maktabasauti_decoder_seek(decoder,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==0);
+    CHECK(maktabasauti_decoder_read(decoder,again,256,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==256 && !memcmp(first,again,sizeof(first)));
+    maktabasauti_decoder_close(decoder);
+}
+
 static void high_track(const maktabasauti_registry_t *registry)
 {
     uint8_t original[128], data[6u+0x22fu]={0}, *m=data+6;
@@ -710,6 +737,7 @@ int main(int argc, char **argv)
     unaligned_jump(registry);
     jump_before_sequence(registry);
     short_stereo_jump(registry);
+    long_sequence_jumps(registry);
     shared_tracks(registry);
     instrument_after_sequence(registry);
     shared_instruments(registry);

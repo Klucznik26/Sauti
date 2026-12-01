@@ -830,7 +830,12 @@ Atari8RmtResult atari8_rmt_song_init(Atari8RmtSong *song,
 static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
 {
     Atari8RmtSequenceLine line;
-    for (unsigned jumps=0;jumps<256u;++jumps) {
+    uint8_t visited[8192]={0};
+    for (;;) {
+        if (song->sequence_offset>65535u ||
+            (visited[song->sequence_offset/8u]&(1u<<(song->sequence_offset%8u))))
+            return ATARI8_RMT_BAD_FORMAT;
+        visited[song->sequence_offset/8u]|=(uint8_t)(1u<<(song->sequence_offset%8u));
         Atari8RmtResult r=sequence_offset(&song->info,song->sequence_offset,false,&line);
         if (r!=ATARI8_RMT_OK) return r;
         {
@@ -868,7 +873,6 @@ static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
         song->sequence_offset=line.target_offset;
         song->sequence_line=line.target_line;
     }
-    return ATARI8_RMT_BAD_FORMAT;
 }
 
 Atari8RmtResult atari8_rmt_song_prepare(Atari8RmtSong *song)
