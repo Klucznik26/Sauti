@@ -2967,6 +2967,13 @@ bounded cycle analysis cannot establish a limit; the default instead leaves
 the length unknown when analysis encounters a later invalid sequence or an
 unsupported feature, allowing any playable prefix to be read before the
 decoder reports the error. A scheduler cycle is not necessarily an audio loop.
+For the ASAP example `aurora_s.rmt`, the analyzer reports a 12,672-call
+sequencer cycle. At b2d2981, 12,720 stereo register snapshots matched ASAP,
+including the cycle boundary; comparing the 48 snapshots after that boundary
+with the first 48 gives only 39 matches. Thus even a matching sequencer
+position need not reproduce the initial register state. To inspect another
+module, `compare_atari8_rmt_registers.py` accepts `--compare-cycle FRAMES`;
+this comparison does not establish a PCM or analog loop.
 Optional names are exposed as case-insensitive `title` and `instrument.N`
 tags (zero-based instrument numbers). Only present instruments consume a
 name entry. Since v1 does not identify the names' encoding, the public UTF-8
