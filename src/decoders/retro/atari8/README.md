@@ -1592,8 +1592,9 @@ unless the caller explicitly supplies `rmt.clock`; STEREO is checked
 against the module header. The text fields are exposed as title,
 artist/author and date tags; no embedded display code is executed. By
 default, TIME bounds output at the declared duration when starting at line
-zero; explicit loop options or a nonzero start line retain cycle-based
-behavior. An invalid TIME value remains available as raw metadata and falls
+zero; explicit `rmt.loops` or a nonzero start line retain cycle-based
+behavior. Common `loop=off` also honors a valid TIME, while `loop=on`
+plays indefinitely. An invalid TIME value remains available as raw metadata and falls
 back to cycle-based duration without preventing playback. Later TIME records
 remain available but do not replace the first song's duration. The TIME LOOP
 marker is informational. Unknown metadata fields
@@ -1604,8 +1605,9 @@ define a mapping from song numbers to standard sequence lines, so automatic
 song selection remains unsupported. In that case cycle analysis supplies
 the duration rather than associating an arbitrary TIME with the chosen line.
 Supplying both `rmt.start_line` and `rmt.subsong` explicitly associates a
-line with a song number and uses that song's valid TIME; an explicit loop
-option takes precedence, and missing or invalid TIME falls back to cycle analysis.
+line with a song number and uses that song's valid TIME; `rmt.loops` or
+`loop=on` takes precedence, and missing or invalid TIME falls back to cycle
+analysis.
 Known playback-affecting fields not yet implemented and PLR or TUN segments
 remain explicitly unsupported.
 This is limited draft compatibility, not full v2 support.

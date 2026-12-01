@@ -18,7 +18,7 @@ typedef struct {
 
 typedef struct {
     uint32_t rate, loops, start_line, subsong;
-    bool ntsc, explicit_clock, infinite, explicit_loops, text_latin1, text_atascii;
+    bool ntsc, explicit_clock, infinite, explicit_loops, explicit_rmt_loops, text_latin1, text_atascii;
     bool explicit_start_line, explicit_subsong, timed_writes;
     Atari8RmtTuning tuning;
 } RmtOptions;
@@ -144,6 +144,7 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     s=host->option(host->user,"rmt.loops");
     if (s) {
         out->explicit_loops=true;
+        out->explicit_rmt_loops=true;
         out->infinite=word_equal(s,"infinite");
         if (!out->infinite && !number(s,1000000,&out->loops)) return false;
     }
@@ -332,10 +333,11 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
      * valid prefix; let decoding report a later error when it is reached. */
     const Atari8RmtInfo *module_info=atari8_rmt_stream_info(codec->stream);
     uint32_t selected_duration;
-    if (!config.explicit_loops && config.explicit_start_line && config.explicit_subsong &&
+    bool metadata_duration=!config.infinite && !config.explicit_rmt_loops;
+    if (metadata_duration && config.explicit_start_line && config.explicit_subsong &&
         module_info->metadata_song_count>1u && metadata_song_time(module_info,config.subsong,&selected_duration))
         result=atari8_rmt_stream_set_duration(codec->stream,selected_duration);
-    else if (!config.explicit_loops && !config.start_line && module_info->has_duration &&
+    else if (metadata_duration && !config.start_line && module_info->has_duration &&
         module_info->metadata_song_count<=1u)
         result=atari8_rmt_stream_set_duration(codec->stream,module_info->duration_ms);
     else result=config.infinite ? ATARI8_RMT_OK :

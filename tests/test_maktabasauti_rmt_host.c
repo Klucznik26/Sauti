@@ -629,6 +629,14 @@ static void subsong_test(const maktabasauti_registry_t *registry)
       CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
       CHECK(maktabasauti_decoder_read(decoder,replayed,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128 && !memcmp(first,replayed,sizeof(first)));
       maktabasauti_decoder_close(decoder); decoder=NULL;
+      { maktabasauti_option_t named[]={{"rmt.start_line","2"},{"rmt.subsong","1"},{"loop","off"}};
+        maktabasauti_stream_info_t named_info={0}; params.options=named; params.option_count=3;
+        CHECK(maktabasauti_io_from_memory(data,pos,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+        CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+        named_info.struct_size=sizeof(named_info);
+        CHECK(maktabasauti_decoder_get_info(decoder,&named_info)==MAKTABASAUTI_OK && named_info.total_frames==12000);
+        maktabasauti_decoder_close(decoder); decoder=NULL;
+      }
       { maktabasauti_option_t both[]={{"rmt.start_line","2"},{"rmt.subsong","1"},{"rmt.loops","1"}};
         uint64_t cycle_frames;
         maktabasauti_stream_info_t info={0}; params.options=both; params.option_count=2;

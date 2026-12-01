@@ -124,6 +124,22 @@ static void v2_metadata_only(bool stereo)
             !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
       maktabasauti_rmt_desc.close(state); state=NULL; sub.value="1";
       CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_OUT_OF_RANGE && !state); }
+    /* Disabling generic looping keeps the declared song duration; a
+     * format-specific loop count still takes precedence over that duration. */
+    { maktabasauti_option_t loopopts[]={{"loop","off"},{"rmt.loops","1"}};
+      h.data=saved; h.options=loopopts; h.count=1; host.option=option_host;
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames==12000);
+      CHECK(maktabasauti_rmt_desc.seek(state,11990,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==11990);
+      CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==10);
+      CHECK(maktabasauti_rmt_desc.read(state,after,1,&got)==MAKTABASAUTI_EOF && got==0);
+      maktabasauti_rmt_desc.close(state); state=NULL;
+      h.count=2;
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames!=12000);
+      maktabasauti_rmt_desc.close(state); state=NULL;
+      loopopts[0].value="on"; h.count=1;
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH);
+      maktabasauti_rmt_desc.close(state); state=NULL;
+    }
     maktabasauti_option_t opts[]={{"rmt.loops","1"},{"rmt.text_encoding","latin1"}};
     h.data=saved; h.options=opts; h.count=2; host.option=option_host;
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK &&
