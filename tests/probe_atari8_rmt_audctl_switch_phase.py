@@ -11,8 +11,8 @@ from probe_atari8_rmt_pcm_transition import render, wrap
 from test_atari8_rmt_audctl_phase import fixture
 
 
-def switch_fixture(frequency, speed, changed):
-    data=fixture(0x40,changed)
+def switch_fixture(frequency, speed, changed, mask=0x40):
+    data=fixture(mask,changed)
     m=memoryview(data)[6:]
     m[5]=speed
     for base in (0x18,0x2b):
@@ -25,14 +25,14 @@ def switch_fixture(frequency, speed, changed):
     return data
 
 
-def check_registers(module,directory,dump,asapscan,speed):
+def check_registers(module,directory,dump,asapscan,speed,mask):
     path=directory/'trace.rmt'
     path.write_bytes(module)
     frames=3*speed+2
     reference=read_reference(asapscan,path,frames)
     result=subprocess.run([str(dump),str(path),str(frames)],check=True,capture_output=True,text=True)
     actual=[[int(value,16) for value in line.split()[1:]] for line in result.stdout.splitlines()]
-    expected=[0]*speed+[0x40]*speed+[0]*(speed+2)
+    expected=[0]*speed+[mask]*speed+[0]*(speed+2)
     if actual!=reference or [row[8] for row in reference]!=expected:
         raise RuntimeError('register sequence differs from reference or intended clock switch')
 
@@ -43,17 +43,19 @@ def main():
     parser.add_argument('asapconv',type=Path)
     parser.add_argument('--dump',type=Path)
     parser.add_argument('--asapscan',type=Path)
+    parser.add_argument('--base-clock',action='store_true',help='switch between the two slow clocks')
     args=parser.parse_args()
     if (args.dump is None)!=(args.asapscan is None):
         parser.error('--dump and --asapscan must be supplied together')
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-clock-phase-') as tmp:
         directory=Path(tmp)
+        mask=0x01 if args.base_clock else 0x40
         for frequency in (6,12,31,60):
             for speed in (1,2,3,4):
-                control=switch_fixture(frequency,speed,False)
-                changed=switch_fixture(frequency,speed,True)
+                control=switch_fixture(frequency,speed,False,mask)
+                changed=switch_fixture(frequency,speed,True,mask)
                 if args.dump:
-                    check_registers(changed,directory,args.dump.resolve(),args.asapscan.resolve(),speed)
+                    check_registers(changed,directory,args.dump.resolve(),args.asapscan.resolve(),speed,mask)
                 baseline=render(control,args.renderer.resolve(),args.asapconv.resolve(),directory,'base')
                 switched=render(changed,args.renderer.resolve(),args.asapconv.resolve(),directory,'switch')
                 hz=1773447/(56*(frequency+1))

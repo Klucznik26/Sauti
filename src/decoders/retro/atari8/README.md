@@ -1436,6 +1436,13 @@ currently combines counter and reload delay. This suggests that accurately
 handling transitions needs those states to be represented separately. The
 measurements compare emulators and do not establish physical phase. Set
 `RMT_REFERENCE_PCM=1` with `RMT_ASAPSCAN` to run the new probe.
+The probe's `--base-clock` variant switches between the 64 kHz and 15 kHz
+sources. Retaining the running count follows the independent MAME model;
+it reduced absolute phase difference against ASAP in 10 of the 16 cases,
+increased it in five, and left one unchanged. Several cases still differ
+substantially. Timer-edge pipeline and reference
+player timing remain unresolved, so this is not a general PCM-equivalence
+claim.
 
 The tone, phase-transition and gate probes also accept `--timed-writes`.
 With the experimental schedule, 24 isolated frequency excursions at one
@@ -3083,11 +3090,12 @@ The full default-registry build and integration test is also available as
 ### RMT AUDCTL transitions and independent voices
 
 Changing an AUDCTL clock or linking bit no longer resets unrelated POKEY
-channels. A change to the shared slow-clock selection also leaves channels
-running from the independent master clock untouched. This prevents a phase
-jump in a sounding voice when an instrument on another channel pair changes
-its timer mode. The affected timers themselves still use a simplified
-restart model; this change does not claim cycle-exact mode switching.
+channels. Changing only the selector between the two shared slow clocks
+preserves all timer counts and waveform states: it selects a different clock
+source without a STIMER reset. This prevents a phase jump in a sounding voice when an
+instrument on another channel pair changes its timer mode. Fast-clock and
+linked-mode transitions still use a simplified restart model; this change
+does not claim cycle-exact mode switching.
 
 Six generated RMT cases compare PCM before and after the other voice changes
 AUDCTL: both Sauti and a local ASAP build produce identical control and test

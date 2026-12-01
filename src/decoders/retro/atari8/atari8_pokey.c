@@ -126,12 +126,9 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             }
             /* Changing one timer pair's clock/linking must not reset an
              * independent pair. Affected timers still use the simplified
-             * restart model. A base-clock change affects slow timers,
-             * not channels that use the independent master clock. */
+             * restart model. Switching between slow base clocks retains
+             * each timer's count and waveform state. */
             unsigned affected=0;
-            if (changed&1u)
-                for (unsigned ch=0;ch<4;++ch)
-                    if (!fast_timer(value,ch)) affected|=1u<<ch;
             if (changed&0x10u) affected|=3u;
             if (changed&0x08u) affected|=12u;
             if (changed&0x40u) affected|=(value&0x10u) ? 3u : 1u;

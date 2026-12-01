@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check the synthetic phase-transition fixture independently of ASAP."""
 import unittest
+from itertools import product
 
 from probe_atari8_rmt_pcm_transition import fixture, renderer_command, wrap
 from probe_atari8_rmt_audctl_switch_phase import switch_fixture
@@ -25,21 +26,20 @@ class TestTransitionFixture(unittest.TestCase):
                 self.assertEqual(values,[12]*start+[100]*hold+[12])
 
     def test_audctl_clock_switch_fixture(self):
-        for frequency in (6,12,31,60):
-            for speed in (1,2,3,4):
-                control=switch_fixture(frequency,speed,False)
-                changed=switch_fixture(frequency,speed,True)
-                differences=[i for i,(a,b) in enumerate(zip(control,changed)) if a!=b]
-                self.assertEqual(differences,[6+0x18+5])
-                m=changed[6:]
-                self.assertEqual(m[5],speed)
-                self.assertEqual(m[0x18+5],0x40)
-                self.assertEqual(m[0x2b+5],0)
-                self.assertEqual(m[0x3e:0x46],bytes((0xd8,7,0xd8,3,0xd8,7,0x3e,61)))
-                self.assertEqual(m[0x4e:0x52],bytes((0,255,255,255)))
-                for base in (0x18,0x2b):
-                    for offset in (13,16):
-                        self.assertEqual(m[base+offset+1:base+offset+3],bytes((0x1a,frequency)))
+        for frequency,speed,mask in product((6,12,31,60),(1,2,3,4),(0x01,0x40)):
+            control=switch_fixture(frequency,speed,False,mask)
+            changed=switch_fixture(frequency,speed,True,mask)
+            differences=[i for i,(a,b) in enumerate(zip(control,changed)) if a!=b]
+            self.assertEqual(differences,[6+0x18+5])
+            m=changed[6:]
+            self.assertEqual(m[5],speed)
+            self.assertEqual(m[0x18+5],mask)
+            self.assertEqual(m[0x2b+5],0)
+            self.assertEqual(m[0x3e:0x46],bytes((0xd8,7,0xd8,3,0xd8,7,0x3e,61)))
+            self.assertEqual(m[0x4e:0x52],bytes((0,255,255,255)))
+            for base in (0x18,0x2b):
+                for offset in (13,16):
+                    self.assertEqual(m[base+offset+1:base+offset+3],bytes((0x1a,frequency)))
 
     def test_wrapping(self):
         self.assertEqual(wrap(181),-179)

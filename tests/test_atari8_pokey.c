@@ -809,6 +809,28 @@ static void test_audctl_independent_channels(void)
             CHECK(p.counter[ch]==counters[ch] && p.output[ch]==outputs[ch]);
         atari8_pokey_step(&p,37);
     }
+    /* Switching 64 kHz / 15 kHz changes the source, not timer state. */
+    CHECK(atari8_pokey_write(&p,8,0));
+    atari8_pokey_step(&p,123);
+    uint32_t slow_counts[4]; uint8_t slow_outputs[4];
+    for (unsigned ch=0;ch<4;++ch) {
+        slow_counts[ch]=p.counter[ch]; slow_outputs[ch]=p.output[ch];
+    }
+    CHECK(atari8_pokey_write(&p,8,1));
+    for (unsigned ch=0;ch<4;++ch)
+        CHECK(p.counter[ch]==slow_counts[ch] && p.output[ch]==slow_outputs[ch]);
+    /* The next audible edge is scheduled from the retained countdown. */
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,0,7) && atari8_pokey_write(&p,1,0xaf));
+    CHECK(atari8_pokey_write(&p,9,0));
+    atari8_pokey_step(&p,123);
+    uint32_t remaining=p.counter[0], until=114u-p.phase114+114u*(remaining-1u);
+    uint8_t level=p.output[0];
+    CHECK(atari8_pokey_write(&p,8,1));
+    atari8_pokey_step(&p,until-1u);
+    CHECK(p.output[0]==level);
+    atari8_pokey_step(&p,1);
+    CHECK(p.output[0]!=(uint8_t)level);
     /* Both fast pairs keep running when only the slow base clock changes. */
     CHECK(atari8_pokey_write(&p,8,0x60));
     atari8_pokey_step(&p,37);
