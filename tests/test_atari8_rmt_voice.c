@@ -74,6 +74,41 @@ static void test_note_table(void)
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_BAD_FORMAT);
 }
 
+static void test_legacy_voice_equivalence(void)
+{
+    static const uint8_t commands[]={0x0a,0x1a,0x2a,0x4a,0x5a,0x6a,0x7a};
+    for (unsigned length=1;length<=8;++length) {
+        for (unsigned mode=0;mode<4;++mode) {
+            uint8_t modern[128]={0}, legacy[128]={0};
+            Atari8RmtInstrument a={0}, b;
+            Atari8RmtVoice va,vb;
+            Atari8RmtVoiceOutput oa,ob;
+            a.data=modern; a.size=sizeof(modern);
+            a.table_end=(uint8_t)(11u+length); a.table_loop=(uint8_t)(12u+length/2u);
+            if (length==1u) a.table_loop=12;
+            a.envelope_end=(uint8_t)(12u+length+3u*31u);
+            a.envelope_loop=(uint8_t)(12u+length+3u*9u);
+            a.table_control=(uint8_t)(mode*64u+1u); a.delay=3; a.vibrato=2; a.frequency_shift=1;
+            for (unsigned i=0;i<length;++i) modern[12u+i]=legacy[i]=(uint8_t)(i%3u);
+            for (unsigned i=0;i<32;++i) {
+                unsigned x=12u+length+3u*i, y=16u+3u*i;
+                modern[x]=legacy[y]=(uint8_t)(0xf0u|(i&15u));
+                modern[x+1u]=legacy[y+1u]=commands[i%sizeof(commands)];
+                modern[x+2u]=legacy[y+2u]=(uint8_t)(i+1u);
+            }
+            b=a; b.data=legacy; b.legacy_v0=true;
+            CHECK(atari8_rmt_voice_init_note(&va,&a,24)==ATARI8_RMT_OK);
+            CHECK(atari8_rmt_voice_init_note(&vb,&b,24)==ATARI8_RMT_OK);
+            for (unsigned tick=0;tick<160;++tick) {
+                CHECK(atari8_rmt_voice_tick(&va,12,&oa)==ATARI8_RMT_OK);
+                CHECK(atari8_rmt_voice_tick(&vb,12,&ob)==ATARI8_RMT_OK);
+                CHECK(oa.audf==ob.audf && oa.audc==ob.audc && oa.audf_low==ob.audf_low &&
+                      oa.filter_offset==ob.filter_offset && oa.linked==ob.linked && oa.filter==ob.filter);
+            }
+        }
+    }
+}
+
 static void test_command7_audctl(void)
 {
     uint8_t bytes[19]={0};
@@ -692,6 +727,7 @@ int main(int argc, char **argv)
     Atari8Pcm pcm;
     unsigned nonzero=0, frames=0;
     test_note_table();
+    test_legacy_voice_equivalence();
     test_command7_audctl();
     test_frequency_modulation();
     test_standard_distortions();

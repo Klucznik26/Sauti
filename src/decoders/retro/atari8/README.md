@@ -1567,7 +1567,9 @@ The legacy version 0 instrument layout is also interpreted: its fixed eight-byte
 note table, packed lengths and loops, and envelope entries are mapped onto the
 native replay model. Generated mono and stereo v0 modules and their equivalent v1 modules produce
 identical PCM and seek results; a separate test checks maximum table and envelope
-lengths. This does not establish compatibility with every historical v0 player.
+lengths. A voice-level comparison also exercises all eight note-table lengths,
+four table modes and changing envelope commands over 160 ticks per case.
+These synthetic checks do not establish compatibility with every historical v0 player.
 The layout was identified from the tracker's historical instrument loader at
 https://github.com/raster-atari-org/RASTER-Music-Tracker/blob/78f89a9cdbbc021417ecbe2ba11312612ec02c8a/src/cpp/InstrumentsAtaFormat.cpp.
 Malformed descriptive fields remain available as raw records but do not
