@@ -1675,10 +1675,12 @@ Synthetic tests and three local external RMT modules (one mono and two
 stereo) pass; external files remain outside the repository. This checks
 the header and table layout, not individual instrument or track events.
 
-The v1 reader accepts up to 255 entries in the track-address tables,
-including an unused final slot. A generated module with 255 entries and
-track 253 in channel 2 matched ASAP in all nine sampled registers over
-100 frames. In the sampled classic driver, `$fe` in any sequence channel
+The reader accepts up to 256 entries in the track-address tables, including
+slots that cannot be selected in a sequence. Generated modules with 255 and
+256 entries and track 253 in channel 2 matched ASAP in all nine sampled
+registers over 100 frames. Sequence bytes `$fe` and `$ff` retain their jump
+and empty-track meanings even when those table slots exist. In the sampled
+classic driver, `$fe` in any sequence channel
 instead jumps to the address in bytes 2–3 of the line, after loading prior
 channels. This behavior is implemented, including their retained cursors;
 a generated second-channel jump matched ASAP for 100 register rows. This

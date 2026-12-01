@@ -246,21 +246,26 @@ static void long_empty_patterns(const maktabasauti_registry_t *registry)
     maktabasauti_decoder_close(decoder);
 }
 
-static void high_track(const maktabasauti_registry_t *registry)
+static void high_track(const maktabasauti_registry_t *registry, bool full)
 {
-    uint8_t original[128], data[6u+0x22fu]={0}, *m=data+6;
+    uint8_t original[128], data[6u+0x231u]={0}, *m=data+6;
     maktabasauti_io_t io; maktabasauti_open_params_t params={0};
     maktabasauti_decoder_t *decoder=NULL; int16_t first[256],again[256];
-    size_t got; uint64_t actual;
+    size_t got, count=full ? 256u : 255u, high=0x12u+count, instrument=high+count;
+    size_t track=instrument+19u, sequence=track+4u, size=6u+sequence+8u;
+    uint16_t end=(uint16_t)(0x4000u+sequence+7u); uint64_t actual;
     fixture(original,false);
-    data[0]=data[1]=0xff; data[3]=0x40; data[4]=0x2e; data[5]=0x42;
-    memcpy(m,original+6,16); m[12]=0x11; m[13]=0x41; m[14]=0x27; m[15]=0x42;
-    m[0x10]=0x10; m[0x11]=0x42;
-    m[0x12+253]=0x23; m[0x111+253]=0x42;
-    memcpy(m+0x210,original+6+0x14,19); memcpy(m+0x223,original+6+0x27,4);
-    m[0x227]=0xff; m[0x228]=253; m[0x229]=m[0x22a]=0xff;
-    m[0x22b]=0xfe; m[0x22d]=0x27; m[0x22e]=0x42;
-    CHECK(maktabasauti_io_from_memory(data,sizeof(data),NULL,&io)==MAKTABASAUTI_OK);
+    data[0]=data[1]=0xff; data[3]=0x40; data[4]=(uint8_t)end; data[5]=(uint8_t)(end>>8);
+    memcpy(m,original+6,16);
+    m[12]=(uint8_t)high; m[13]=(uint8_t)((0x4000u+high)>>8);
+    m[14]=(uint8_t)sequence; m[15]=(uint8_t)((0x4000u+sequence)>>8);
+    m[0x10]=(uint8_t)instrument; m[0x11]=(uint8_t)((0x4000u+instrument)>>8);
+    m[0x12+253]=(uint8_t)track; m[high+253]=(uint8_t)((0x4000u+track)>>8);
+    if (full) { m[0x12+255]=(uint8_t)track; m[high+255]=(uint8_t)((0x4000u+track)>>8); }
+    memcpy(m+instrument,original+6+0x14,19); memcpy(m+track,original+6+0x27,4);
+    m[sequence]=0xff; m[sequence+1]=253; m[sequence+2]=m[sequence+3]=0xff;
+    m[sequence+4]=0xfe; m[sequence+6]=(uint8_t)sequence; m[sequence+7]=(uint8_t)((0x4000u+sequence)>>8);
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK);
     params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
     params.io=io; params.registry=registry;
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
@@ -923,7 +928,7 @@ int main(int argc, char **argv)
     legacy_v0_test(registry,false); legacy_v0_test(registry,true);
     high_speed_test(registry);
     write_timing_test(registry,false); write_timing_test(registry,true);
-    high_track(registry);
+    high_track(registry,false); high_track(registry,true);
     unaligned_jump(registry);
     jump_before_sequence(registry);
     short_stereo_jump(registry);

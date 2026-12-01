@@ -186,8 +186,8 @@ static void test_high_track_table(void)
           row.channel[1].has_event && row.channel[1].event.type==ATARI8_RMT_NOTE);
     m[0x228]=0xfe; /* reserved sequence byte is not replayed as track 254 */
     CHECK(atari8_rmt_sequence_line(&info,0,&line)==ATARI8_RMT_BAD_FORMAT);
-    word(m+12,0x4112); /* a 256-entry table is still invalid */
-    CHECK(atari8_rmt_parse(p,6u+0x22fu,&info)==ATARI8_RMT_BAD_FORMAT);
+    word(m+12,0x4112); /* permit a full 256-entry address table */
+    CHECK(atari8_rmt_parse(p,6u+0x22fu,&info)==ATARI8_RMT_OK && info.track_count==256);
     /* A jump in channel 1 loads channel 0 before entering the destination.
      * An empty destination retains that cursor and resumes it on row 255. */
     word(m+12,0x4111); word(p+4,0x4236); m[4]=0;
@@ -200,6 +200,40 @@ static void test_high_track_table(void)
     for (unsigned i=0;i<256u;++i)
         CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
               (i!=255u || (row.channel[0].has_event && row.channel[0].stale_event)));
+}
+
+static void test_full_track_table(void)
+{
+    uint8_t p[6u+0x231u]={0}, *m=p+6;
+    Atari8RmtInfo info; Atari8RmtTrack track; Atari8RmtSong song;
+    Atari8RmtInstrument decoded;
+    Atari8RmtSongRow row; Atari8RmtSubsongs subsongs;
+    word(p,0xffff); word(p+2,0x4000); word(p+4,0x4230);
+    memcpy(m,"RMT4",4); m[4]=1; m[5]=4; m[6]=m[7]=1;
+    word(m+8,0x4010); word(m+10,0x4012);
+    word(m+12,0x4112); word(m+14,0x4229);
+    word(m+0x10,0x4212);
+    m[0x12+253]=m[0x12+255]=0x25;
+    m[0x112+253]=m[0x112+255]=0x42;
+    { static const uint8_t instrument[]={12,12,16,13,0,0,0,0,0,0,0,0,0,0xff,0x0a,0,0xff,0x0a,0};
+      static const uint8_t track_data[]={0xc0,3,0x3e,63};
+      static const uint8_t sequence[]={255,253,255,255,254,0,0x29,0x42};
+      memcpy(m+0x212,instrument,sizeof(instrument));
+      memcpy(m+0x225,track_data,sizeof(track_data));
+      memcpy(m+0x229,sequence,sizeof(sequence)); }
+    CHECK(atari8_rmt_parse(p,sizeof(p),&info)==ATARI8_RMT_OK && info.track_count==256);
+    CHECK(atari8_rmt_track(&info,255,&track)==ATARI8_RMT_OK && track.address==0x4225 && track.size==4);
+    CHECK(atari8_rmt_instrument(&info,0,&decoded)==ATARI8_RMT_OK && decoded.address==0x4212 && decoded.size==19);
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK &&
+          atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+          row.channel[1].has_event && row.channel[1].event.note==0);
+    CHECK(atari8_rmt_subsongs(&info,&subsongs)==ATARI8_RMT_OK && subsongs.count==1);
+    m[7]=2;
+    CHECK(atari8_rmt_parse(p,sizeof(p),&info)==ATARI8_RMT_OK && info.track_count==256);
+    CHECK(atari8_rmt_instrument(&info,0,&decoded)==ATARI8_RMT_OK && decoded.address==0x4212);
+    CHECK(atari8_rmt_subsongs(&info,&subsongs)==ATARI8_RMT_OK && subsongs.count==1);
+    word(m+12,0x4113); /* more than 256 table slots */
+    CHECK(atari8_rmt_parse(p,sizeof(p),&info)==ATARI8_RMT_BAD_FORMAT);
 }
 
 static void test_sequence_address_bounds(void)
@@ -1056,6 +1090,7 @@ int main(int argc, char **argv)
     test_shared_instrument_data();
     test_instrument_names();
     test_high_track_table();
+    test_full_track_table();
     test_v2_inspection();
     test_v2_fastplay();
     test_v2_song_declarations();

@@ -75,6 +75,7 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_bass16.py "$out/mono.rmt" "$RMT_ASAPSCAN" --sauti "$out/registers" --strict --all-registers --frames 32 --command "$command" --parameter 17
     done
     "$PYTHON" tests/probe_atari8_rmt_high_track.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN"
+    "$PYTHON" tests/probe_atari8_rmt_high_track.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --entries 256
     "$PYTHON" tests/probe_atari8_rmt_channel_jumps.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_unaligned_jump.py "$out/mono.rmt" "$out/stereo.rmt" "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_shared_instruments.py "$out/registers" "$RMT_ASAPSCAN"

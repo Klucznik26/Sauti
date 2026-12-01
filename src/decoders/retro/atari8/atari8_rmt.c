@@ -151,7 +151,7 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
     size_t instrument_bytes = (size_t)(tracks_lo - instruments);
     size_t track_count = (size_t)(tracks_hi - tracks_lo);
     if ((instrument_bytes & 1u) || instrument_bytes > 128u ||
-        track_count > 255u || (size_t)(sequence - tracks_hi) < track_count ||
+        track_count > 256u || (size_t)(sequence - tracks_hi) < track_count ||
         !in_segment(start, first_size, sequence,
                     (size_t)(end - sequence) + 1u))
         return ATARI8_RMT_BAD_FORMAT;
@@ -592,7 +592,7 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
     uint8_t visited[8192]={0}, covered[8192]={0};
     size_t lines, remainder, sequence_size;
     if (!info || !result || (info->channels!=4u && info->channels!=8u) ||
-        info->instrument_count>64u || info->track_count>255u ||
+        info->instrument_count>64u || info->track_count>256u ||
         info->sequence_size<4u || info->sequence_size>65536u)
         return ATARI8_RMT_BAD_FORMAT;
     if (info->version==2u && info->metadata) {
@@ -670,7 +670,7 @@ static Atari8RmtResult instrument_at(const Atari8RmtInfo *info, size_t number,
     const uint8_t *p;
     if (!info || !instrument || !info->segment ||
         number >= info->instrument_count || info->instrument_count > 64u ||
-        info->track_count > 255u ||
+        info->track_count > 256u ||
         !in_segment(info->load_address, info->segment_size,
                     info->instruments_address, info->instrument_count * 2u) ||
         !in_segment(info->load_address, info->segment_size,
