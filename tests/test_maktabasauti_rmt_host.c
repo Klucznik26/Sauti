@@ -65,6 +65,27 @@ static void legacy_v0_test(const maktabasauti_registry_t *registry, bool stereo)
     maktabasauti_decoder_close(decoder);
 }
 
+static void control_loop_option_test(const maktabasauti_registry_t *registry)
+{
+    uint8_t data[128]; int16_t pcm[1000]; size_t got;
+    maktabasauti_io_t io; maktabasauti_decoder_t *decoder=NULL;
+    maktabasauti_open_params_t params={0}; maktabasauti_stream_info_t info={0};
+    maktabasauti_option_t opts[]={{"sample_rate","8000"},{"rmt.loop_basis","control"},
+                                 {"rmt.write_timing","staggered"}};
+    size_t size=fixture(data,false);
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK);
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.registry=registry; params.io=io; params.options=opts; params.option_count=3;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    info.struct_size=sizeof(info);
+    CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK &&
+          info.total_frames==(uint64_t)5u*312u*114u*8000u/1773447u);
+    CHECK(maktabasauti_decoder_read(decoder,pcm,1000,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK &&
+          got==info.total_frames);
+    CHECK(maktabasauti_decoder_read(decoder,pcm,1,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_EOF && !got);
+    maktabasauti_decoder_close(decoder);
+}
+
 static void high_speed_test(const maktabasauti_registry_t *registry)
 {
     uint8_t data[128]; int16_t pcm[128]; size_t got;
@@ -948,6 +969,7 @@ int main(int argc, char **argv)
     exercise(registry,false); exercise(registry,true);
     legacy_v0_test(registry,false); legacy_v0_test(registry,true);
     high_speed_test(registry);
+    control_loop_option_test(registry);
     write_timing_test(registry,false); write_timing_test(registry,true);
     high_track(registry,false); high_track(registry,true);
     unaligned_jump(registry);

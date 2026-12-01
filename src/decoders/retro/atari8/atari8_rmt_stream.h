@@ -41,6 +41,10 @@ Atari8RmtResult atari8_rmt_stream_set_timed_writes(Atari8RmtStream *stream, bool
  * range was exhausted. A failure leaves the previous limit unchanged. */
 Atari8RmtResult atari8_rmt_stream_set_cycle_limit(Atari8RmtStream *stream,
     uint32_t loop_count, uint64_t max_rows);
+/* Like the scheduler limit, but include voice and register control state.
+ * This still does not establish a sample-exact PCM loop. */
+Atari8RmtResult atari8_rmt_stream_set_control_cycle_limit(Atari8RmtStream *stream,
+    uint32_t loop_count, uint64_t max_ticks);
 void atari8_rmt_stream_clear_limit(Atari8RmtStream *stream);
 bool atari8_rmt_stream_length(const Atari8RmtStream *stream, uint64_t *frames);
 /* Set a declared-duration boundary. Transactional and independent of

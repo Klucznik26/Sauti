@@ -295,6 +295,32 @@ static void cycle_limit(bool stereo, bool ntsc, unsigned speed)
     atari8_rmt_stream_close(a); atari8_rmt_stream_close(b);
 }
 
+static void control_cycle_limit(bool stereo, bool ntsc, unsigned speed, bool timed)
+{
+    uint8_t data[128];
+    size_t size=fixture(data,stereo), produced;
+    uint64_t length, expected, ticks=1u+8u*speed;
+    uint64_t frame_cycles=(ntsc ? 262u : 312u)*114u;
+    uint64_t cycles=ticks*(frame_cycles/speed)+(ticks*(frame_cycles%speed))/speed;
+    uint32_t clock=ntsc ? 3579545u : 1773447u;
+    int16_t full[2000][2], finite[2000][2];
+    Atari8RmtStream *a=NULL, *b=NULL;
+    data[6+4]=1; data[6+6]=(uint8_t)speed;
+    CHECK(atari8_rmt_stream_open(&a,data,size,0,8000,ntsc)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_open(&b,data,size,0,8000,ntsc)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_timed_writes(a,timed)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_timed_writes(b,timed)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_control_cycle_limit(a,2,1024)==ATARI8_RMT_OK);
+    expected=cycles*8000u*(ntsc ? 2u : 1u)/clock;
+    CHECK(atari8_rmt_stream_length(a,&length) && length==expected && length<2000);
+    CHECK(atari8_rmt_stream_set_control_cycle_limit(a,2,1)==ATARI8_RMT_LIMIT &&
+          atari8_rmt_stream_length(a,&length) && length==expected);
+    CHECK(atari8_rmt_stream_read(b,full,(size_t)length,&produced)==ATARI8_RMT_OK && produced==length);
+    CHECK(atari8_rmt_stream_read(a,finite,(size_t)length+1u,&produced)==ATARI8_RMT_EOF &&
+          produced==length && !memcmp(full,finite,(size_t)length*sizeof(full[0])));
+    atari8_rmt_stream_close(a); atari8_rmt_stream_close(b);
+}
+
 static void fractional_cycle_length(bool ntsc, unsigned speed)
 {
     uint8_t data[128]; size_t size=fixture(data,false);
@@ -406,6 +432,8 @@ int main(void)
         cycle_limit(false,false,speed); cycle_limit(true,true,speed);
         fractional_cycle_length(false,speed); fractional_cycle_length(true,speed);
     }
+    control_cycle_limit(false,false,1,false); control_cycle_limit(true,true,1,true);
+    control_cycle_limit(false,false,5,true); control_cycle_limit(true,true,7,false);
     allocator_test();
     custom_tuning_test();
     puts("PASS: experimental RMT owned stream and transactional seek");

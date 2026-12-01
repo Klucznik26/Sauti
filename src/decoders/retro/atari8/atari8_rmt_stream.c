@@ -143,18 +143,13 @@ Atari8RmtResult atari8_rmt_stream_set_timed_writes(Atari8RmtStream *stream, bool
     return ATARI8_RMT_OK;
 }
 
-Atari8RmtResult atari8_rmt_stream_set_cycle_limit(Atari8RmtStream *stream,
-    uint32_t loop_count, uint64_t max_rows)
+static Atari8RmtResult set_tick_limit(Atari8RmtStream *stream,
+    uint64_t intro_ticks, uint64_t loop_ticks, uint32_t loop_count)
 {
-    Atari8RmtCycle cycle;
     uint64_t ticks,cycles,whole,remainder,frames;
-    Atari8RmtResult result;
-    if (!stream) return ATARI8_RMT_BAD_FORMAT;
-    result=atari8_rmt_analyze_cycle(&stream->player.song.info,stream->start_line,max_rows,&cycle);
-    if (result!=ATARI8_RMT_OK) return result;
-    if (loop_count && cycle.loop_ticks>(UINT64_MAX-cycle.intro_ticks)/loop_count)
+    if (loop_count && loop_ticks>(UINT64_MAX-intro_ticks)/loop_count)
         return ATARI8_RMT_LIMIT;
-    ticks=cycle.intro_ticks+cycle.loop_ticks*loop_count;
+    ticks=intro_ticks+loop_ticks*loop_count;
     if (ticks>UINT64_MAX/stream->player.interval_base) return ATARI8_RMT_LIMIT;
     cycles=ticks*stream->player.interval_base;
     uint64_t extra=(ticks/stream->player.interval_divisor)*stream->player.interval_remainder+
@@ -172,6 +167,36 @@ Atari8RmtResult atari8_rmt_stream_set_cycle_limit(Atari8RmtStream *stream,
     stream->length=frames;
     stream->limited=true;
     return ATARI8_RMT_OK;
+}
+
+Atari8RmtResult atari8_rmt_stream_set_cycle_limit(Atari8RmtStream *stream,
+    uint32_t loop_count, uint64_t max_rows)
+{
+    Atari8RmtCycle cycle;
+    Atari8RmtResult result;
+    if (!stream) return ATARI8_RMT_BAD_FORMAT;
+    result=atari8_rmt_analyze_cycle(&stream->player.song.info,stream->start_line,max_rows,&cycle);
+    if (result!=ATARI8_RMT_OK) return result;
+    return set_tick_limit(stream,cycle.intro_ticks,cycle.loop_ticks,loop_count);
+}
+
+Atari8RmtResult atari8_rmt_stream_set_control_cycle_limit(Atari8RmtStream *stream,
+    uint32_t loop_count, uint64_t max_ticks)
+{
+    Atari8RmtPlayer initial;
+    Atari8RmtControlCycle cycle;
+    Atari8RmtResult result;
+    if (!stream) return ATARI8_RMT_BAD_FORMAT;
+    result=atari8_rmt_player_open(&initial,stream->source,stream->size,
+                                  stream->start_line,stream->rate,stream->ntsc);
+    if (result!=ATARI8_RMT_OK) return result;
+    if (stream->has_tuning) {
+        result=atari8_rmt_player_set_tuning(&initial,&stream->tuning);
+        if (result!=ATARI8_RMT_OK) return result;
+    }
+    result=atari8_rmt_player_control_cycle(&initial,max_ticks,&cycle);
+    if (result!=ATARI8_RMT_OK) return result;
+    return set_tick_limit(stream,cycle.intro_ticks,cycle.loop_ticks,loop_count);
 }
 
 void atari8_rmt_stream_clear_limit(Atari8RmtStream *stream)

@@ -19,7 +19,7 @@ typedef struct {
 typedef struct {
     uint32_t rate, loops, start_line, subsong;
     bool ntsc, explicit_clock, infinite, explicit_loops, explicit_rmt_loops, text_latin1, text_atascii;
-    bool explicit_start_line, explicit_subsong, timed_writes;
+    bool explicit_start_line, explicit_subsong, timed_writes, control_loop;
     Atari8RmtTuning tuning;
 } RmtOptions;
 
@@ -113,6 +113,9 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     s=host->option(host->user,"rmt.write_timing");
     if (s && !word_equal(s,"simultaneous") && !word_equal(s,"staggered")) return false;
     if (s) out->timed_writes=word_equal(s,"staggered");
+    s=host->option(host->user,"rmt.loop_basis");
+    if (s && !word_equal(s,"sequence") && !word_equal(s,"control")) return false;
+    if (s) out->control_loop=word_equal(s,"control");
     s=host->option(host->user,"rmt.command7");
     if (s && !word_equal(s,"classic") && !word_equal(s,"audctl")) return false;
     if (s && word_equal(s,"audctl")) out->tuning.present|=ATARI8_RMT_COMMAND7_AUDCTL;
@@ -333,17 +336,19 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
      * valid prefix; let decoding report a later error when it is reached. */
     const Atari8RmtInfo *module_info=atari8_rmt_stream_info(codec->stream);
     uint32_t selected_duration;
-    bool metadata_duration=!config.infinite && !config.explicit_rmt_loops;
+    bool metadata_duration=!config.infinite && !config.explicit_rmt_loops && !config.control_loop;
     if (metadata_duration && config.explicit_start_line && config.explicit_subsong &&
         module_info->metadata_song_count>1u && metadata_song_time(module_info,config.subsong,&selected_duration))
         result=atari8_rmt_stream_set_duration(codec->stream,selected_duration);
     else if (metadata_duration && !config.start_line && module_info->has_duration &&
         module_info->metadata_song_count<=1u)
         result=atari8_rmt_stream_set_duration(codec->stream,module_info->duration_ms);
-    else result=config.infinite ? ATARI8_RMT_OK :
-        atari8_rmt_stream_set_cycle_limit(codec->stream,config.loops,100000);
+    else if (config.infinite) result=ATARI8_RMT_OK;
+    else if (config.control_loop)
+        result=atari8_rmt_stream_set_control_cycle_limit(codec->stream,config.loops,1000000);
+    else result=atari8_rmt_stream_set_cycle_limit(codec->stream,config.loops,100000);
     if (result!=ATARI8_RMT_OK &&
-        (config.explicit_loops || (result!=ATARI8_RMT_LIMIT &&
+        (config.explicit_loops || config.control_loop || (result!=ATARI8_RMT_LIMIT &&
          result!=ATARI8_RMT_BAD_FORMAT && result!=ATARI8_RMT_UNSUPPORTED))) {
         atari8_rmt_stream_close(codec->stream); host->free(host->user,codec);
         return map_result(result);

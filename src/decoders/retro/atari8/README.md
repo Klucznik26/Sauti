@@ -2989,6 +2989,13 @@ followed by a 12,672-tick cycle; 1,000 register rows after that boundary
 repeat in the generated trace. It does not model timer/PCM phase or claim
 that the resulting control-state cycle is a sample-exact audio loop. The
 default stream duration continues to use the existing sequencer analysis.
+Set `rmt.loop_basis=control` to use the control-state intro and cycle for a
+finite duration instead; `rmt.loop_basis=sequence` selects the default.
+The control option overrides a declared TIME, works with `rmt.loops`, and
+returns unsupported if a control cycle cannot be established within one
+million ticks. `loop=on` or `rmt.loops=infinite` remains unbounded. This
+option does not reset POKEY or add a tail, and does not promise a seamless
+PCM loop.
 Optional names are exposed as case-insensitive `title` and `instrument.N`
 tags (zero-based instrument numbers). Only present instruments consume a
 name entry. Since v1 does not identify the names' encoding, the public UTF-8
