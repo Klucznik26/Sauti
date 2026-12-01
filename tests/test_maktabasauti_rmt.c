@@ -306,6 +306,14 @@ static void late_error(void)
     h.data=data; h.size=6+0x4e;
     host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host; host.map=map_host;
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    /* A failed speculative seek must not poison the valid prefix. */
+    uint64_t actual=123u;
+    CHECK(maktabasauti_rmt_desc.seek(state,5000,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && actual==123u);
+    CHECK(maktabasauti_rmt_desc.read(state,output,1,&got)==MAKTABASAUTI_OK && got==1);
+    int16_t first=output[0];
+    CHECK(maktabasauti_rmt_desc.reset(state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,output,1,&got)==MAKTABASAUTI_OK && got==1 && output[0]==first);
+    CHECK(maktabasauti_rmt_desc.reset(state)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_rmt_desc.read(state,output,5000,&got)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && got>0 && got<5000);
     CHECK(maktabasauti_rmt_desc.read(state,output,1,&got)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && got==0);
     CHECK(maktabasauti_rmt_desc.last_error(state)!=NULL);

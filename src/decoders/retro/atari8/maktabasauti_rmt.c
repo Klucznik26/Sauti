@@ -402,7 +402,12 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_seek(void *state,
     if (atari8_rmt_stream_length(codec->stream,&length) && frame>length)
         return MAKTABASAUTI_E_OUT_OF_RANGE;
     result=atari8_rmt_stream_seek(codec->stream,frame);
-    if (result!=ATARI8_RMT_OK) { codec->terminal=map_result(result); codec->error="RMT seek failed"; return codec->terminal; }
+    /* Stream seek is transactional: a failed replay leaves the old player
+     * usable, including any terminal status already associated with it. */
+    if (result!=ATARI8_RMT_OK) {
+        codec->error="RMT seek failed";
+        return map_result(result);
+    }
     codec->terminal=MAKTABASAUTI_OK; codec->error=NULL; *actual=frame;
     return MAKTABASAUTI_OK;
 }
