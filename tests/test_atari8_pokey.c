@@ -896,6 +896,29 @@ static void test_fast_clock_transitions(unsigned ch)
             CHECK(p.counter[ch]==(switch_back ? 12u : 9u));
         }
     }
+    /* Check this model's AUDF sampling boundary when a borrow completes.
+     * The exact silicon boundary has not been independently established. */
+    for (unsigned pending=1;pending<=3;++pending) {
+        for (unsigned offset=0;offset<=pending;++offset) {
+            for (unsigned switch_back=0;switch_back<=1;++switch_back) {
+                atari8_pokey_reset(&p,false);
+                CHECK(atari8_pokey_write(&p,8,fast));
+                CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch),8));
+                CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch+1u),0xaf));
+                CHECK(atari8_pokey_write(&p,9,0));
+                atari8_pokey_step(&p,12u-pending);
+                CHECK(atari8_pokey_write(&p,8,0));
+                if (switch_back) CHECK(atari8_pokey_write(&p,8,fast));
+                phase=p.output[ch];
+                atari8_pokey_step(&p,offset);
+                CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch),17));
+                atari8_pokey_step(&p,pending-offset);
+                CHECK(!p.fast_borrow[ch] && p.output[ch]!=(uint8_t)phase);
+                CHECK(p.counter[ch]==(offset==pending ? 9u : 18u)
+                                      +(switch_back ? 3u : 0u));
+            }
+        }
+    }
     /* STIMER cancels an in-flight borrow and restarts the selected clock. */
     atari8_pokey_reset(&p,false);
     CHECK(atari8_pokey_write(&p,8,fast));
