@@ -132,6 +132,14 @@ static void v2_metadata_only(bool stereo)
           !strcmp(text,"Son\xe2\x99\xa6\xe2\x99\xa0"));
     maktabasauti_rmt_desc.close(state);
     state=NULL; h.options=NULL; h.count=0;
+    { size_t time_pos=0;
+      for (size_t i=0;i+9u<=pos;++i) if (!memcmp(saved+i,"TIME 0:00",9u)) { time_pos=i; break; }
+      CHECK(time_pos!=0); saved[time_pos+7]='9';
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames!=12000);
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.5.value",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"0:90.250 LOOP"));
+      CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&
+            !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
+      maktabasauti_rmt_desc.close(state); state=NULL; saved[time_pos+7]='0'; }
     size_t title_pos=0;
     for (size_t i=0;i+7u<=pos;++i) if (!memcmp(saved+i,"NAME \"\xd3",7u)) {
         title_pos=i+6u; break;

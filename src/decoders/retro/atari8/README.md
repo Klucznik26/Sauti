@@ -1547,7 +1547,8 @@ against the module header. The text fields are exposed as title,
 artist/author and date tags; no embedded display code is executed. By
 default, TIME bounds output at the declared duration when starting at line
 zero; explicit loop options or a nonzero start line retain cycle-based
-behavior. The TIME LOOP marker is informational. Unknown metadata fields
+behavior. An invalid TIME value remains available as raw metadata and falls
+back to cycle-based duration without preventing playback. The TIME LOOP marker is informational. Unknown metadata fields
 and structurally valid unknown typed segments are ignored as the draft's
 extensibility goal specifies. Known playback-affecting fields not yet
 implemented, multiple songs, and PLR or TUN segments remain explicitly

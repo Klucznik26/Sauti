@@ -102,8 +102,12 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
             }
             if (bit==32u) {
                 Atari8SapTime time=atari8_sap_time_parse(field.value,field.value_size);
-                if (time.status!=ATARI8_SAP_TIME_VALID) return ATARI8_RMT_BAD_FORMAT;
-                x.has_duration=true; x.duration_ms=time.duration_ms; x.duration_loop=time.loop;
+                /* TIME describes presentation, not replay. Keep the raw
+                 * record accessible and fall back to cycle analysis if its
+                 * value is malformed. */
+                if (time.status==ATARI8_SAP_TIME_VALID) {
+                    x.has_duration=true; x.duration_ms=time.duration_ms; x.duration_loop=time.loop;
+                }
                 continue;
             }
             if (field.value_size<2u || field.value[0]!='"' ||
