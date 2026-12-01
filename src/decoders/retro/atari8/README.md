@@ -1576,6 +1576,8 @@ Instrument speeds 5 through 8 are also accepted, matching the range read by
 the historical tracker. Without FASTPLAY, calls are spaced across the video
 frame using alternating whole-cycle intervals when the division has a remainder;
 the accumulated time remains exact over each complete group of calls.
+Seek tests compare PCM across ten-second checkpoints for PAL speed 5 and
+NTSC speed 8, including the saved fractional timing phase.
 With explicit FASTPLAY, synthetic speed 5–8 fixtures matched 100 sampled
 register rows each against ASAP in PAL and NTSC, including track volume and
 note changes. Ordinary v1 PAL speed 6 and 8 fixtures also matched when their
