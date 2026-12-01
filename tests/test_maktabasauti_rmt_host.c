@@ -534,25 +534,37 @@ static void subsong_test(const maktabasauti_registry_t *registry)
       CHECK(maktabasauti_decoder_read(decoder,replayed,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128 && !memcmp(first,replayed,sizeof(first)));
       maktabasauti_decoder_close(decoder); decoder=NULL;
       { maktabasauti_option_t both[]={{"rmt.start_line","2"},{"rmt.subsong","1"},{"rmt.loops","1"}};
+        uint64_t cycle_frames;
         maktabasauti_stream_info_t info={0}; params.options=both; params.option_count=2;
         CHECK(maktabasauti_io_from_memory(data,pos,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
         CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
         info.struct_size=sizeof(info);
         CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.total_frames==12000);
         CHECK(maktabasauti_decoder_read(decoder,replayed,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128 && !memcmp(selected,replayed,sizeof(selected)));
+        CHECK(maktabasauti_decoder_seek(decoder,11990,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==11990);
+        CHECK(maktabasauti_decoder_read(decoder,replayed,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==10);
+        CHECK(maktabasauti_decoder_read(decoder,replayed,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_EOF && got==0);
+        CHECK(maktabasauti_decoder_seek(decoder,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==0);
+        CHECK(maktabasauti_decoder_read(decoder,replayed,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128 && !memcmp(selected,replayed,sizeof(selected)));
         maktabasauti_decoder_close(decoder); decoder=NULL;
         params.option_count=3;
         CHECK(maktabasauti_io_from_memory(data,pos,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
         CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
         CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.total_frames!=12000);
+        cycle_frames=info.total_frames;
         maktabasauti_decoder_close(decoder); decoder=NULL; params.option_count=2;
         { size_t t=0;
           for (size_t i=0;i+13u<=pos;++i) if (!memcmp(data+i,"TIME 0:00.250",13u)) { t=i; break; }
           CHECK(t!=0); data[t+7]='9';
           CHECK(maktabasauti_io_from_memory(data,pos,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
           CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
-          CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.total_frames!=12000);
-          maktabasauti_decoder_close(decoder); decoder=NULL; data[t+7]='0'; }
+          CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.total_frames==cycle_frames);
+          maktabasauti_decoder_close(decoder); decoder=NULL; data[t+7]='0';
+          data[t]='X'; /* A missing second TIME also uses cycle analysis. */
+          CHECK(maktabasauti_io_from_memory(data,pos,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+          CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+          CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.total_frames==cycle_frames);
+          maktabasauti_decoder_close(decoder); decoder=NULL; data[t]='T'; }
         both[1].value="0";
         CHECK(maktabasauti_io_from_memory(data,pos,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
         CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
