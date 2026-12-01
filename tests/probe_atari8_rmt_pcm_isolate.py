@@ -14,6 +14,7 @@ def main():
     parser.add_argument('renderer',type=Path)
     parser.add_argument('asapconv',type=Path)
     parser.add_argument('--seconds',type=int,default=5)
+    parser.add_argument('--diagnostic-clock',type=int,help='experimental renderer timebase in Hz')
     args=parser.parse_args()
     if not 1<=args.seconds<=120:
         parser.error('seconds must be 1..120')
@@ -36,13 +37,16 @@ def main():
                 if i!=ch:
                     isolated[offset+i]=0xff
             module.write_bytes(isolated)
-            run=subprocess.run([sys.executable,str(comparator),str(module),str(args.renderer),str(args.asapconv),
-                                '--seconds',str(args.seconds)],capture_output=True,text=True)
+            command=[sys.executable,str(comparator),str(module),str(args.renderer),str(args.asapconv),
+                     '--seconds',str(args.seconds)]
+            if args.diagnostic_clock is not None:
+                command.extend(('--diagnostic-clock',str(args.diagnostic_clock)))
+            run=subprocess.run(command,capture_output=True,text=True)
             if run.returncode:
                 raise RuntimeError(f'channel {ch}: {run.stderr.strip()}')
             print(f'POKEY channel {ch+1}:')
             for line in run.stdout.splitlines():
-                if line.startswith('channel '):
+                if line.startswith(('channel ', '  one-second sample correlations:')):
                     print(f'  {line}')
     print('PASS: compared isolated channels; phase and mixing can still differ')
 

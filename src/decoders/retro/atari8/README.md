@@ -3472,6 +3472,13 @@ affecting the combined envelope, but does not prove which emulator models
 the physical chip more closely. `tests/probe_atari8_rmt_pcm_isolate.py`
 repeats the check for mono modules with one pattern and a self-jump; it
 creates modified fixtures only in a temporary directory.
+For isolated `multiecho` channel 1, one-second sample correlations change
+from -0.711 and -0.524 to +0.577, +0.694 and +0.490, so a single fixed
+startup offset does not explain the complete measurement. Changing only the
+diagnostic sample timebase by -43 Hz changed the overall correlation from
+0.042 to 0.098; +43 Hz changed it to -0.013. This does not isolate a
+physical clock error or justify changing playback timing. The isolation
+probe accepts `--diagnostic-clock` for repeatable experiments.
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.
