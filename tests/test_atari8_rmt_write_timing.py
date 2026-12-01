@@ -21,10 +21,12 @@ class TestWriteTrace(unittest.TestCase):
         calls.observe(1," 8  9 A=00 X=00 Y=00 PC=D203: D2 CIM")
         calls.observe(1," 9  9 A=00 X=00 Y=00 PC=D203: D2 CIM")
         calls.observe(1," 300  9 A=00 X=00 Y=00 PC=D200: 20 03 06 JSR $0603")
+        calls.observe(2," 49  9 A=00 X=01 Y=00 PC=08F6: 38 SEC")
         calls.observe(2," 50  9 A=00 X=00 Y=00 PC=D200: 20 03 06 JSR $0603")
         calls.observe(2," 60  9 A=00 X=00 Y=00 PC=D203: D2 CIM")
         self.assertEqual(calls.completed,2)
         self.assertEqual(calls.interrupted,[((1,34209),(2,5709))])
+        self.assertIn("PC=08F6: 38 SEC",calls.interrupted_at[0])
 
 
 if __name__=="__main__":

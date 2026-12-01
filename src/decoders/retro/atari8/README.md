@@ -1377,7 +1377,10 @@ trampoline at cycle 33,069 while the call started at cycle 26,001 has not yet
 returned. In 12 frames the trace shows one interrupted and 59 completed calls.
 This establishes an overlapping-call mechanism in that case; it does not
 explain every mismatch or model the interrupted player's partial state. The
-CPU trace diagnostic reports interrupted calls for this ASAP trampoline.
+last observed instruction before that restart was at `$08F6`, with `X=1`,
+after processing had entered a channel's instrument state; replay cannot be
+modeled as merely dropping a complete call. The CPU trace diagnostic reports
+the last observed instruction for interrupted calls of this ASAP trampoline.
 The register dumper and polyphonic probe accept
 `--timed-writes` to investigate the alternative write schedule.
 The offsets are nominal final instruction cycles inferred from one ASAP

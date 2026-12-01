@@ -32,21 +32,24 @@ class CallTracker:
         self.active=None
         self.completed=0
         self.interrupted=[]
+        self.interrupted_at=[]
+        self.last_instruction=None
 
     def observe(self, frame, line):
         match=TRAMPOLINE.match(line)
-        if not match:
-            return
-        scan,cycle=int(match[1]),int(match[2])
-        pc,opcode=match[3].upper(),match[4].upper()
-        if pc=='D200' and opcode=='20':
-            current=(frame,scan*114+cycle)
-            if self.active is not None:
-                self.interrupted.append((self.active,current))
-            self.active=current
-        elif pc=='D203' and self.active is not None:
-            self.completed+=1
-            self.active=None
+        if match:
+            scan,cycle=int(match[1]),int(match[2])
+            pc,opcode=match[3].upper(),match[4].upper()
+            if pc=='D200' and opcode=='20':
+                current=(frame,scan*114+cycle)
+                if self.active is not None:
+                    self.interrupted.append((self.active,current))
+                    self.interrupted_at.append(self.last_instruction)
+                self.active=current
+            elif pc=='D203' and self.active is not None:
+                self.completed+=1
+                self.active=None
+        self.last_instruction=line.strip()
 
 
 def main():
@@ -93,6 +96,8 @@ def main():
     print(f"{args.frames} video frames; times are instruction-entry cycles, indexed stores omitted")
     print(f"SAP-B trampoline: {calls.completed} completed calls, {len(calls.interrupted)} interrupted; "
           f"first (start, restart) {calls.interrupted[:4]}")
+    for instruction in calls.interrupted_at[:4]:
+        print(f"  last observed instruction before restart: {instruction}")
     for address,events in sorted(rows.items()):
         times=[event[1] for event in events]
         print(f"${address:04X}: {len(events)} writes; cycle range {min(times)}..{max(times)}; "
