@@ -97,6 +97,7 @@ def main():
     p.add_argument('dump',type=Path)
     p.add_argument('asapscan',type=Path)
     p.add_argument('--cases',type=int,default=100)
+    p.add_argument('--start-case',type=int,default=0,help='skip earlier generated cases while retaining the random sequence')
     p.add_argument('--frames',type=int,default=150)
     p.add_argument('--seed',type=int,default=20261228)
     p.add_argument('--tracks',type=int,default=2,choices=range(2,9),help='number of independently generated tracks')
@@ -106,7 +107,7 @@ def main():
     p.add_argument('--long-pauses',action='store_true',help='include extended pauses and long pattern lengths')
     p.add_argument('--multi-tables',action='store_true',help='give each instrument a longer independent table')
     a=p.parse_args()
-    if not 1<=a.cases<=10000 or not 1<=a.frames<=1000:
+    if not 1<=a.cases<=10000 or not 0<=a.start_case<a.cases or not 1<=a.frames<=1000:
         p.error('invalid case or frame count')
     rng=random.Random(a.seed)
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-patterns-') as tmp:
@@ -120,6 +121,8 @@ def main():
         start,end=matches[0]
         for case in range(a.cases):
             data=generated(rng,a.tracks,a.track_jumps,a.instruments,a.switch_instruments,a.long_pauses,a.multi_tables)
+            if case<a.start_case:
+                continue
             rmt.write_bytes(data)
             header,n=re.subn(rb'(?m)^TIME [^\r\n]*',b'TIME 05:00',sap[:start])
             if n!=1 or header.count(b'TYPE B\r\n')!=1 or b'FASTPLAY ' in header:
@@ -134,7 +137,8 @@ def main():
             for frame,(left,right) in enumerate(zip(got,ref)):
                 if left!=right:
                     raise RuntimeError(f'seed={a.seed} case={case} frame={frame} data={data.hex()} Sauti={left} ASAP={right}')
-    print(f'PASS: {a.cases} randomized pattern cases, {a.cases*a.frames} register rows')
+    count=a.cases-a.start_case
+    print(f'PASS: {count} randomized pattern cases, {count*a.frames} register rows')
 
 
 if __name__=='__main__':
