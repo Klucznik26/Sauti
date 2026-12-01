@@ -123,6 +123,9 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         done
         "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --cases 10 --frames 100 --seed 20261201 --wide --wide-notes --tempo --tables --engine-speed 5 --fastplay 312 --timed-writes
         "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --cases 30 --frames 100 --seed 771203 --wide --wide-notes --tempo --tables --fastplay 157 --timed-writes
+        for fastplay in 155 156 158 159; do
+            "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --cases 40 --frames 200 --seed 771203 --wide --wide-notes --tempo --tables --fastplay "$fastplay" --timed-writes
+        done
         "$PYTHON" tests/probe_atari8_rmt_early_end.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN"
         "$PYTHON" tests/probe_atari8_rmt_early_end.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --active --frames 150
         "$PYTHON" tests/probe_atari8_rmt_early_end.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --active-note --frames 150

@@ -1383,6 +1383,11 @@ revision `78f89a9`, compared with ASAP `466f966`, sample correlations changed
 from 0.027/0.243 to 0.184/0.416 and 100 ms envelope correlations changed from
 0.975/0.944 to 0.997/0.989. These are measurements of one file, not a general
 quality guarantee.
+A fresh five-second Aurora stereo PCM comparison against ASAP `466f966`
+showed sample correlations changing from -0.149/0.340 to -0.013/0.045
+when staggered writes were enabled; 100 ms envelope correlations remained
+above 0.999 in both modes. This reinforces keeping the schedule optional;
+these are emulator measurements, not physical POKEY measurements.
 For synthetic stereo modules at instrument speeds 5–8, explicit FASTPLAY
 312 PAL or 262 NTSC, 25 randomized cases per speed and clock matched 20,000
 sampled register rows with ASAP. The cases combine wide effect parameters,
@@ -1404,7 +1409,9 @@ modules, instead of estimating the video boundary from whole PCM frames.
 For FASTPLAY 157, a prior comparison at frame 77 sampled the native player
 before the reference boundary and incorrectly showed a register mismatch;
 with cycle-boundary sampling, 100 generated stereo cases matched all 20,000
-sampled register rows using the experimental staggered write schedule. A
+sampled register rows using the experimental staggered write schedule.
+Four additional FASTPLAY values (155, 156, 158 and 159), each with 40
+synthetic fixtures, matched another 32,000 sampled register rows. A
 CPU trace showed no interrupted calls in the initial case. The default
 simultaneous mode still differs at that boundary, where the reference has
 only written part of its next register set. This validates those snapshots,

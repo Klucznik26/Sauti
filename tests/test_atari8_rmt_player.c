@@ -847,7 +847,7 @@ static void single_cycle_playback(bool ntsc, bool timed)
     CHECK(atari8_rmt_player_cycle(&b,actual,&ready)==ATARI8_RMT_OK && !ready);
     CHECK(atari8_rmt_player_set_tuning(&b,NULL)==ATARI8_RMT_BAD_FORMAT);
     b=a;
-    for (unsigned i=0;i<256u;++i) {
+    for (unsigned i=0;i<2000u;++i) {
         CHECK(atari8_rmt_player_next(&a,expected)==ATARI8_RMT_OK);
         ready=false;
         while (!ready) CHECK(atari8_rmt_player_cycle(&b,actual,&ready)==ATARI8_RMT_OK);
