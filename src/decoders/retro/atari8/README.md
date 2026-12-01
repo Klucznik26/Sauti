@@ -3455,7 +3455,7 @@ self-loop placeholder followed by a valid track and defaults to line 2;
 explicit line can be checked with `compare_atari8_rmt_registers.py
 ... --start-line 2 --strict`. The comparison does not establish PCM fidelity.
 With the adapter's default entry selection, all 177 modules match ASAP for
-the first 200 register rows (35,400 rows total). The optional corpus probe
+the first 1,000 register rows (177,000 rows total). The optional corpus probe
 uses `--auto-start` to reproduce that selection.
 The same 177 local modules also opened through the public MaktabaSauti API,
 rendered 47,232 frames, and reproduced identical samples after exact seeks
