@@ -67,6 +67,9 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
                      (field.key_size==6u && !memcmp(field.key,"PLAYER",6u)))
                 return ATARI8_RMT_UNSUPPORTED;
             else continue;
+            /* Repeated descriptive fields do not affect replay. Preserve
+             * all raw records, while exposing the first usable value. */
+            if ((seen&bit) && bit<=4u) continue;
             if (seen&bit) return ATARI8_RMT_BAD_FORMAT;
             seen|=bit;
             if (bit==256u) {
@@ -111,11 +114,13 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
                 continue;
             }
             if (field.value_size<2u || field.value[0]!='"' ||
-                field.value[field.value_size-1u]!='"') return ATARI8_RMT_BAD_FORMAT;
+                field.value[field.value_size-1u]!='"') { seen&=~bit; continue; }
             /* Keep raw text even when a glyph has no Unicode mapping here:
              * unsupported presentation must not prevent audio playback. */
+            bool quoted=true;
             for (size_t i=1u;i+1u<field.value_size;++i)
-                if (field.value[i]=='"') return ATARI8_RMT_BAD_FORMAT;
+                if (field.value[i]=='"') quoted=false;
+            if (!quoted) { seen&=~bit; continue; }
             if (bit==1u) { x.name=field.value+1u; x.name_size=field.value_size-2u; }
             else if (bit==2u) { x.author=field.value+1u; x.author_size=field.value_size-2u; }
             else { x.date=field.value+1u; x.date_size=field.value_size-2u; }

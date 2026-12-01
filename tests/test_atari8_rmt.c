@@ -349,7 +349,7 @@ static void test_v2_inspection(void)
     p[first+15]=0x80;
     CHECK(atari8_rmt_parse(p,complete,&playable)==ATARI8_RMT_OK && playable.name[0]==0x80);
     p[first+15]='X'; p[first+14]='!';
-    CHECK(atari8_rmt_parse(p,complete,&playable)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_parse(p,complete,&playable)==ATARI8_RMT_OK && !playable.name);
     p[first+14]='"';
     word(p+pos,0xe000); word(p+pos+2,0xe000+sizeof(tuning)-1u); pos+=4;
     memcpy(p+pos,tuning,sizeof(tuning)); pos+=sizeof(tuning);

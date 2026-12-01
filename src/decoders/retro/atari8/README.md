@@ -1538,7 +1538,7 @@ https://github.com/peterdell/RASTER-Music-Tracker/blob/dev/doc/rmt_format.md
 Later update: the parser and player also accept draft v2 with only the
 first segment, which the draft specifies to replay as v1. They additionally
 accept RMX1 plus its required run-address segment when the metadata contains
-only unique quoted NAME, AUTHOR and DATE fields, optional SONGS 1,
+quoted NAME, AUTHOR and DATE fields, optional SONGS 1,
 DEFSONG 0, NTSC, STEREO, FASTPLAY and one valid TIME. FASTPLAY specifies
 1–32767 scanlines of 114 cycles per player call; without it, the existing
 engine-speed-based timing remains unchanged. NTSC selects the NTSC clock
@@ -1554,7 +1554,9 @@ extensibility goal specifies. Known playback-affecting fields not yet
 implemented, multiple songs, and PLR or TUN segments remain explicitly
 unsupported. Version 0 remains unsupported.
 This is limited draft compatibility, not full v2 support.
-The supported text subset includes printable $20–$7c and graphical glyphs
+Malformed descriptive fields remain available as raw records but do not
+block playback; for duplicates the first usable field is exposed as the
+ordinary title, artist or date tag. The supported text subset includes printable $20–$7c and graphical glyphs
 $00–$1a, with inverse-video styling discarded. Actual editor-control byte
 values are excluded even when their inverse glyphs exist. The glyph mapping
 includes supplementary-plane Unicode symbols; the caller receives UTF-8.

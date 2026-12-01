@@ -145,6 +145,22 @@ static void v2_metadata_only(bool stereo)
         title_pos=i+6u; break;
     }
     CHECK(title_pos!=0);
+    { size_t repeat_pos=0;
+      for (size_t i=0;i+5u<=pos;++i) if (!memcmp(saved+i,"DATE ",5u)) { repeat_pos=i; break; }
+      CHECK(repeat_pos!=0); memcpy(saved+repeat_pos,"NAME",4u);
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"Son\xe2\x99\xa6\xe2\x99\xa0"));
+      CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 && !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
+      maktabasauti_rmt_desc.close(state); state=NULL;
+      memcpy(saved+repeat_pos,"DATE",4u); }
+    saved[title_pos+5]='!'; /* malformed title remains available as raw metadata */
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"title",text,sizeof(text),&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.0.value",text,sizeof(text),&needed)==MAKTABASAUTI_OK &&
+          !strcmp(text,"\"Son\xe2\x99\xa6\xe2\x99\xa0!"));
+    CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&
+          !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
+    maktabasauti_rmt_desc.close(state); state=NULL; saved[title_pos+5]='"';
     saved[title_pos]=0x9c; /* Unsupported ATASCII editor control. */
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
     strcpy(text,"guard"); needed=123;
