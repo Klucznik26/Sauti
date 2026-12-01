@@ -181,7 +181,8 @@ typedef struct {
 bool atari8_rmt_instrument_byte(const Atari8RmtInstrument *instrument, size_t offset, uint8_t *value);
 
 /* The returned slice is bounded by the next instrument or track address,
- * or by the sequence. Offsets in the instrument are exposed as encoded;
+ * by the sequence when it follows the instrument, or by the segment end.
+ * Offsets in the instrument are exposed as encoded;
  * envelope and note-table semantics are interpreted by the replay engine. */
 Atari8RmtResult atari8_rmt_instrument(const Atari8RmtInfo *info, size_t number,
                                       Atari8RmtInstrument *instrument);
