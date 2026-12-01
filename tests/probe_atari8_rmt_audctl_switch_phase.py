@@ -45,6 +45,7 @@ def main():
     parser.add_argument('asapconv',type=Path)
     parser.add_argument('--dump',type=Path)
     parser.add_argument('--asapscan',type=Path)
+    parser.add_argument('--timed-writes',action='store_true',help='use the experimental Sauti write schedule')
     clocks=parser.add_mutually_exclusive_group()
     clocks.add_argument('--base-clock',action='store_true',help='switch between the two slow clocks')
     clocks.add_argument('--linked-clock',action='store_true',help='switch clock while channels 1 and 2 are linked')
@@ -61,8 +62,8 @@ def main():
                 changed=switch_fixture(frequency,speed,True,mask,base_mask)
                 if args.dump:
                     check_registers(changed,directory,args.dump.resolve(),args.asapscan.resolve(),speed,mask,base_mask)
-                baseline=render(control,args.renderer.resolve(),args.asapconv.resolve(),directory,'base')
-                switched=render(changed,args.renderer.resolve(),args.asapconv.resolve(),directory,'switch')
+                baseline=render(control,args.renderer.resolve(),args.asapconv.resolve(),directory,'base',args.timed_writes)
+                switched=render(changed,args.renderer.resolve(),args.asapconv.resolve(),directory,'switch',args.timed_writes)
                 hz=1773447/(56*(frequency+1))
                 phase=[]
                 for original,variation in zip(baseline,switched):

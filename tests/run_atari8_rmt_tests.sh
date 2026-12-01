@@ -83,6 +83,7 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_audctl_switch_phase.py "$out/render" "$(dirname "$RMT_ASAPSCAN")/asapconv" --dump "$out/registers" --asapscan "$RMT_ASAPSCAN"
         "$PYTHON" tests/probe_atari8_rmt_audctl_switch_phase.py "$out/render" "$(dirname "$RMT_ASAPSCAN")/asapconv" --dump "$out/registers" --asapscan "$RMT_ASAPSCAN" --base-clock
         "$PYTHON" tests/probe_atari8_rmt_audctl_switch_phase.py "$out/render" "$(dirname "$RMT_ASAPSCAN")/asapconv" --dump "$out/registers" --asapscan "$RMT_ASAPSCAN" --linked-clock
+        "$PYTHON" tests/probe_atari8_rmt_audctl_switch_phase.py "$out/render" "$(dirname "$RMT_ASAPSCAN")/asapconv" --dump "$out/registers" --asapscan "$RMT_ASAPSCAN" --linked-clock --timed-writes
     fi
     "$PYTHON" tests/test_atari8_rmt_audctl_phase.py "$out/render" --asapconv "$(dirname "$RMT_ASAPSCAN")/asapconv"
     for command in 0 1 2 3 4 5 6 7; do

@@ -3117,6 +3117,12 @@ restart approximation while timer and borrow phases are investigated. ASAP
 is an emulator, not proof of silicon behavior; waveform generation and
 player write timing also affect these phase comparisons. The probe can be
 repeated with `--linked-clock` and the optional ASAP tools.
+With `--timed-writes`, the same 16 fixtures reduced the absolute phase
+difference in ten cases and increased it in six compared with simultaneous
+writes. The reverted conversion still increased the difference in nine
+cases, decreased it in five and left two unchanged under that schedule.
+These observations support keeping both questions separate; they do not
+identify hardware-exact timer or driver timing.
 
 Six generated RMT cases compare PCM before and after the other voice changes
 AUDCTL: both Sauti and a local ASAP build produce identical control and test
