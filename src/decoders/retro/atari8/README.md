@@ -1576,8 +1576,9 @@ Instrument speeds 5 through 8 are also accepted, matching the range read by
 the historical tracker. Without FASTPLAY, calls are spaced at the video-frame
 cycle count divided by instrument speed, rounded down to whole CPU cycles.
 With explicit FASTPLAY, synthetic speed 5–8 fixtures matched 100 sampled
-register rows each against ASAP; ordinary v1 speed 6 and 8 fixtures also
-matched when their intervals are exact whole scanlines. This does not establish
+register rows each against ASAP in PAL and NTSC, including track volume and
+note changes. Ordinary v1 PAL speed 6 and 8 fixtures also matched when their
+intervals are exact whole scanlines: 20 cases and 2,000 rows total. This does not establish
 the intended scheduling of all historical high-speed players, especially at
 speeds 5 and 7, or PCM equivalence.
 Malformed descriptive fields remain available as raw records but do not
