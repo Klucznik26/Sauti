@@ -1371,12 +1371,14 @@ sampled register rows with ASAP. The cases combine wide effect parameters,
 note-table changes, tempo changes and jumps. A PAL 20-case subset also matched
 with the optional staggered write schedule. With shorter FASTPLAY 62 PAL or 52
 NTSC, other generated cases diverged at frame-boundary snapshots in both write
-modes. Some reference rows contain a mixture of register states; the cause
-has not been established, and short-interval fidelity remains unresolved.
-In one failing PAL case, a CPU trace places the final stereo register writes
-in one frame at instruction-entry cycles 35,374–35,509 of 35,568; this shows
-that stores can fall near a video-frame boundary, but does not by itself prove
-the cause of every mismatch. The register dumper and polyphonic probe accept
+modes. Some reference rows contain a mixture of register states. In the PAL
+seed `20261201`, case 3, FASTPLAY 62 trace, ASAP restarts its SAP-B player
+trampoline at cycle 33,069 while the call started at cycle 26,001 has not yet
+returned. In 12 frames the trace shows one interrupted and 59 completed calls.
+This establishes an overlapping-call mechanism in that case; it does not
+explain every mismatch or model the interrupted player's partial state. The
+CPU trace diagnostic reports interrupted calls for this ASAP trampoline.
+The register dumper and polyphonic probe accept
 `--timed-writes` to investigate the alternative write schedule.
 The offsets are nominal final instruction cycles inferred from one ASAP
 driver, not measured hardware bus events; NTSC and other drivers have not
