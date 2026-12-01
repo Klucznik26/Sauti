@@ -39,7 +39,7 @@ Atari8RmtResult atari8_rmt_player_open(Atari8RmtPlayer *player,
 Atari8RmtResult atari8_rmt_player_set_tuning(Atari8RmtPlayer *player,
                                               const Atari8RmtTuning *tuning)
 {
-    if (!player || !player->interval_cycles || player->frames ||
+    if (!player || !player->interval_cycles || player->frames || player->remaining_cycles ||
         !atari8_rmt_tuning_valid(tuning)) return ATARI8_RMT_BAD_FORMAT;
     player->tuning=tuning;
     return ATARI8_RMT_OK;
@@ -305,12 +305,12 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     return ATARI8_RMT_OK;
 }
 
-Atari8RmtResult atari8_rmt_player_next(Atari8RmtPlayer *player,
-                                        int16_t frame[2])
+static Atari8RmtResult player_cycle(Atari8RmtPlayer *player,
+                                     int16_t frame[2], bool *ready_out)
 {
-    if (!player || !frame || !player->interval_cycles || !player->pcm.rate)
+    if (!player || !frame || !ready_out || !player->interval_cycles || !player->pcm.rate)
         return ATARI8_RMT_BAD_FORMAT;
-    for (;;) {
+    {
         uint8_t level[2];
         uint16_t analog[2];
         bool ready;
@@ -342,6 +342,25 @@ Atari8RmtResult atari8_rmt_player_next(Atari8RmtPlayer *player,
         ready=atari8_pcm_feed_u16(&player->pcm,analog,frame);
         atari8_core_step(&player->core,1);
         --player->remaining_cycles;
-        if (ready) { ++player->frames; return ATARI8_RMT_OK; }
+        if (ready) ++player->frames;
+        *ready_out=ready;
+        return ATARI8_RMT_OK;
     }
+}
+
+Atari8RmtResult atari8_rmt_player_cycle(Atari8RmtPlayer *player,
+                                         int16_t frame[2], bool *ready)
+{
+    return player_cycle(player,frame,ready);
+}
+
+Atari8RmtResult atari8_rmt_player_next(Atari8RmtPlayer *player,
+                                        int16_t frame[2])
+{
+    bool ready=false;
+    while (!ready) {
+        Atari8RmtResult r=player_cycle(player,frame,&ready);
+        if (r!=ATARI8_RMT_OK) return r;
+    }
+    return ATARI8_RMT_OK;
 }

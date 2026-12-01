@@ -1399,6 +1399,18 @@ last observed instruction before that restart was at `$08F6`, with `X=1`,
 after processing had entered a channel's instrument state; replay cannot be
 modeled as merely dropping a complete call. The CPU trace diagnostic reports
 the last observed instruction for interrupted calls of this ASAP trampoline.
+The register dumper now advances by exact POKEY cycles for FASTPLAY
+modules, instead of estimating the video boundary from whole PCM frames.
+For FASTPLAY 157, a prior comparison at frame 77 sampled the native player
+before the reference boundary and incorrectly showed a register mismatch;
+with cycle-boundary sampling, 100 generated stereo cases matched all 20,000
+sampled register rows using the experimental staggered write schedule. A
+CPU trace showed no interrupted calls in the initial case. The default
+simultaneous mode still differs at that boundary, where the reference has
+only written part of its next register set. This validates those snapshots,
+not general timing or PCM equivalence. The cycle-step API
+and ordinary PCM reads are tested for identical player state and samples in
+PAL/NTSC and both write modes.
 The register dumper and polyphonic probe accept
 `--timed-writes` to investigate the alternative write schedule.
 The offsets are nominal final instruction cycles inferred from one ASAP

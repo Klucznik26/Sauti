@@ -106,6 +106,7 @@ int main(int argc, char **argv)
             free(data); free(player); return 1;
         }
     }
+    uint64_t elapsed_cycles=0;
     for (unsigned long tick=0;tick<ticks;++tick) {
         /* ASAP dumps at a video frame boundary, after the last instrument
          * call within that frame for multi-speed modules. */
@@ -113,12 +114,15 @@ int main(int argc, char **argv)
         uint64_t cycles=(uint64_t)tick*lines*114u +
                         (uint64_t)(player->song.info.engine_speed-1u)*player->interval_cycles;
         if (player->song.info.metadata_fastplay)
-            cycles=((uint64_t)tick+1u)*lines*114u-57u;
+            cycles=((uint64_t)tick+1u)*lines*114u;
         uint64_t target=cycles*player->pcm.cycle_units/player->pcm.clock_units+1u;
-        while (player->frames<target) {
+        while (info.metadata_fastplay ? elapsed_cycles<cycles : player->frames<target) {
             Atari8RmtSong before;
             if (debug) before=player->song;
-            Atari8RmtResult r=atari8_rmt_player_next(player,frame);
+            bool ready=false;
+            Atari8RmtResult r=info.metadata_fastplay ?
+                atari8_rmt_player_cycle(player,frame,&ready) : atari8_rmt_player_next(player,frame);
+            if (info.metadata_fastplay) ++elapsed_cycles;
             if (debug && (before.pattern_row!=player->song.pattern_row ||
                           before.sequence_line!=player->song.sequence_line ||
                           before.need_pattern!=player->song.need_pattern)) {
