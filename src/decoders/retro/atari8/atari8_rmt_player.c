@@ -39,7 +39,7 @@ Atari8RmtResult atari8_rmt_player_open(Atari8RmtPlayer *player,
 Atari8RmtResult atari8_rmt_player_set_tuning(Atari8RmtPlayer *player,
                                               const Atari8RmtTuning *tuning)
 {
-    if (!player || !player->interval_cycles || player->frames || player->remaining_cycles ||
+    if (!player || !player->interval_cycles || player->frames || player->remaining_cycles || player->register_only ||
         !atari8_rmt_tuning_valid(tuning)) return ATARI8_RMT_BAD_FORMAT;
     player->tuning=tuning;
     return ATARI8_RMT_OK;
@@ -47,7 +47,7 @@ Atari8RmtResult atari8_rmt_player_set_tuning(Atari8RmtPlayer *player,
 
 Atari8RmtResult atari8_rmt_player_set_timed_writes(Atari8RmtPlayer *player, bool enabled)
 {
-    if (!player || !player->interval_cycles || player->frames || player->remaining_cycles)
+    if (!player || !player->interval_cycles || player->frames || player->remaining_cycles || player->register_only)
         return ATARI8_RMT_BAD_FORMAT;
     /* Each nominal store must occur before the next player call replaces
      * the pending register set. */
@@ -305,10 +305,23 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     return ATARI8_RMT_OK;
 }
 
+Atari8RmtResult atari8_rmt_player_register_tick(Atari8RmtPlayer *player)
+{
+    Atari8RmtResult r;
+    if (!player || !player->interval_cycles || !player->pcm.rate || player->frames ||
+        player->remaining_cycles || player->timed_writes)
+        return ATARI8_RMT_BAD_FORMAT;
+    r=tick(player);
+    if (r!=ATARI8_RMT_OK) return r;
+    player->remaining_cycles=0;
+    player->register_only=true;
+    return ATARI8_RMT_OK;
+}
+
 static Atari8RmtResult player_cycle(Atari8RmtPlayer *player,
                                      int16_t frame[2], bool *ready_out)
 {
-    if (!player || !frame || !ready_out || !player->interval_cycles || !player->pcm.rate)
+    if (!player || !frame || !ready_out || !player->interval_cycles || !player->pcm.rate || player->register_only)
         return ATARI8_RMT_BAD_FORMAT;
     {
         uint8_t level[2];

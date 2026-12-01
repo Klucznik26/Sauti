@@ -21,6 +21,7 @@ typedef struct {
     uint8_t interval_remainder, interval_divisor, interval_phase;
     uint8_t pending_registers[18], pending_index;
     bool timed_writes; /* experimental reference-driver schedule */
+    bool register_only; /* logical-tick analysis cannot be resumed as PCM */
     unsigned remaining_ticks;
     uint64_t frames;
     const Atari8RmtTuning *tuning;
@@ -35,6 +36,9 @@ Atari8RmtResult atari8_rmt_player_next(Atari8RmtPlayer *player,
 /* Advance exactly one POKEY cycle; ready indicates whether PCM was emitted. */
 Atari8RmtResult atari8_rmt_player_cycle(Atari8RmtPlayer *player,
                                          int16_t frame[2], bool *ready);
+/* Advance one logical tracker tick without evolving POKEY or PCM. Use a
+ * dedicated player instance; after success it cannot render audio. */
+Atari8RmtResult atari8_rmt_player_register_tick(Atari8RmtPlayer *player);
 /* Only before rendering; the optional tuning must outlive the player. */
 Atari8RmtResult atari8_rmt_player_set_tuning(Atari8RmtPlayer *player,
                                               const Atari8RmtTuning *tuning);

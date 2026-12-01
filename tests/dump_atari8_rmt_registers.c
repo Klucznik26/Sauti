@@ -58,7 +58,7 @@ int main(int argc, char **argv)
     Atari8RmtTuning tuning;
     Atari8RmtInfo info;
     const char *tuning_path=NULL;
-    bool show_skctl=false,command7=false,hold_slide=false,mute_dac=false,linked_priority=false,debug=false,start_option=false,timed=false;
+    bool show_skctl=false,command7=false,hold_slide=false,mute_dac=false,linked_priority=false,debug=false,start_option=false,timed=false,logical=false;
     if (argc<3 || !*argv[2] || *argv[2]=='-') return 2;
     errno=0; ticks=strtoul(argv[2],&end,10);
     if (errno || *end || !ticks || ticks>15000) return 2;
@@ -76,6 +76,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i],"--mute-linked-dac") && !mute_dac) mute_dac=true;
         else if (!strcmp(argv[i],"--linked-filter-priority") && !linked_priority) linked_priority=true;
         else if (!strcmp(argv[i],"--timed-writes") && !timed) timed=true;
+        else if (!strcmp(argv[i],"--logical") && !logical) logical=true;
         else if (!strcmp(argv[i],"d") && !debug) debug=true;
         else return 2;
     }
@@ -90,6 +91,9 @@ int main(int argc, char **argv)
     if (!ok || atari8_rmt_parse(data,(size_t)size,&info)!=ATARI8_RMT_OK ||
         atari8_rmt_player_open(player,data,(size_t)size,start_line,48000,info.metadata_ntsc)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
+    }
+    if (logical && (timed || debug || info.metadata_fastplay || info.engine_speed!=1u)) {
+        free(data); free(player); return 2;
     }
     if (timed && atari8_rmt_player_set_timed_writes(player,true)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
@@ -108,6 +112,9 @@ int main(int argc, char **argv)
     }
     uint64_t elapsed_cycles=0;
     for (unsigned long tick=0;tick<ticks;++tick) {
+        if (logical && atari8_rmt_player_register_tick(player)!=ATARI8_RMT_OK) {
+            free(data); free(player); return 1;
+        }
         /* ASAP dumps at a video frame boundary, after the last instrument
          * call within that frame for multi-speed modules. */
         unsigned lines=info.metadata_ntsc ? 262u : 312u;
@@ -116,7 +123,7 @@ int main(int argc, char **argv)
         if (player->song.info.metadata_fastplay)
             cycles=((uint64_t)tick+1u)*lines*114u;
         uint64_t target=cycles*player->pcm.cycle_units/player->pcm.clock_units+1u;
-        while (info.metadata_fastplay ? elapsed_cycles<cycles : player->frames<target) {
+        while (!logical && (info.metadata_fastplay ? elapsed_cycles<cycles : player->frames<target)) {
             Atari8RmtSong before;
             if (debug) before=player->song;
             bool ready=false;

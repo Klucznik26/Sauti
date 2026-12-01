@@ -28,6 +28,39 @@ static size_t fixture(uint8_t *f, bool stereo)
     return length;
 }
 
+static void register_ticks(bool stereo, bool ntsc)
+{
+    uint8_t data[128];
+    size_t n=fixture(data,stereo);
+    Atari8RmtPlayer logical, rendered;
+    int16_t frame[2]; bool ready;
+    data[12]=3; /* exercise fractional tick spacing too */
+    CHECK(atari8_rmt_player_open(&logical,data,n,0,48000,ntsc)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_open(&rendered,data,n,0,48000,ntsc)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<32u;++i) {
+        CHECK(atari8_rmt_player_register_tick(&logical)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_player_cycle(&rendered,frame,&ready)==ATARI8_RMT_OK);
+        for (unsigned chip=0;chip<(stereo ? 2u : 1u);++chip) {
+            const Atari8Pokey *a=&logical.core.pokey[chip], *b=&rendered.core.pokey[chip];
+            CHECK(!memcmp(a->audf,b->audf,4) && !memcmp(a->audc,b->audc,4));
+            CHECK(a->audctl==b->audctl && a->skctl==b->skctl);
+        }
+        CHECK(logical.song.sequence_offset==rendered.song.sequence_offset &&
+              logical.song.pattern_row==rendered.song.pattern_row &&
+              logical.remaining_ticks==rendered.remaining_ticks);
+        while (rendered.remaining_cycles)
+            CHECK(atari8_rmt_player_cycle(&rendered,frame,&ready)==ATARI8_RMT_OK);
+    }
+    CHECK(atari8_rmt_player_cycle(&logical,frame,&ready)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_player_next(&logical,frame)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_player_set_tuning(&logical,NULL)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_player_set_timed_writes(&logical,true)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_player_register_tick(&rendered)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_player_open(&rendered,data,n,0,48000,ntsc)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_set_timed_writes(&rendered,true)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_register_tick(&rendered)==ATARI8_RMT_BAD_FORMAT);
+}
+
 static void playback(bool stereo)
 {
     uint8_t data[128];
@@ -881,6 +914,8 @@ int main(int argc, char **argv)
         fractional_timing(false,speed); fractional_timing(true,speed);
     }
     playback(false); playback(true);
+    register_ticks(false,false); register_ticks(true,false);
+    register_ticks(false,true); register_ticks(true,true);
     single_cycle_playback(false,false); single_cycle_playback(true,false);
     single_cycle_playback(false,true); single_cycle_playback(true,true);
     stale_invalid_instrument_preserves_voice();

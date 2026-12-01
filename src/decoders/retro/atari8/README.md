@@ -2974,6 +2974,14 @@ with the first 48 gives only 39 matches. Thus even a matching sequencer
 position need not reproduce the initial register state. To inspect another
 module, `compare_atari8_rmt_registers.py` accepts `--compare-cycle FRAMES`;
 this comparison does not establish a PCM or analog loop.
+An internal register-only tick can now advance tracker and voice state
+without evolving POKEY or PCM; it uses a dedicated player that cannot later
+render audio. This enables bounded control-state experiments without
+rendering minutes of samples. The test register dumper exposes `--logical`
+for one-call-per-frame modules without FASTPLAY or staggered writes. Its
+12,720 Aurora register rows matched the ordinary renderer, and PAL/NTSC
+mono/stereo tests compare logical ticks against the normal cycle path. This
+does not yet implement audio-loop detection or model timer/PCM phase.
 Optional names are exposed as case-insensitive `title` and `instrument.N`
 tags (zero-based instrument numbers). Only present instruments consume a
 name entry. Since v1 does not identify the names' encoding, the public UTF-8

@@ -46,6 +46,11 @@ done
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/dump_atari8_rmt_registers.c $common -o "$out/registers"
 "$out/atari8_rmt_player" "$out/stereo.rmt" --stereo
 "$out/atari8_rmt_player" "$out/mono.rmt"
+for module in mono stereo; do
+    "$out/registers" "$out/$module.rmt" 128 > "$out/$module-registers.txt"
+    "$out/registers" "$out/$module.rmt" 128 --logical > "$out/$module-logical-registers.txt"
+    cmp "$out/$module-registers.txt" "$out/$module-logical-registers.txt"
+done
 "$PYTHON" tests/test_atari8_rmt_empty_resume.py "$out/mono.rmt" "$out/atari8_rmt_cycle" "$out/registers"
 "$PYTHON" tests/test_atari8_rmt_initial_empty.py "$out/registers"
 "$PYTHON" tests/test_atari8_rmt_tables.py "$out/mono.rmt"
