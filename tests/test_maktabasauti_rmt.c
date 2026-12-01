@@ -132,6 +132,15 @@ static void v2_metadata_only(bool stereo)
           !strcmp(text,"Son\xe2\x99\xa6\xe2\x99\xa0"));
     maktabasauti_rmt_desc.close(state);
     state=NULL; h.options=NULL; h.count=0;
+    { size_t repeat_pos=0;
+      for (size_t i=0;i+6u<=pos;++i) if (!memcmp(saved+i,"X`TAG\x9b",6u)) { repeat_pos=i; break; }
+      CHECK(repeat_pos!=0); memcpy(saved+repeat_pos,"TIME ",5u);
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames==12000);
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.8.key",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"TIME"));
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.8.value",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,""));
+      CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&
+            !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
+      maktabasauti_rmt_desc.close(state); state=NULL; memcpy(saved+repeat_pos,"X`TAG",5u); }
     { size_t time_pos=0;
       for (size_t i=0;i+9u<=pos;++i) if (!memcmp(saved+i,"TIME 0:00",9u)) { time_pos=i; break; }
       CHECK(time_pos!=0); saved[time_pos+7]='9';

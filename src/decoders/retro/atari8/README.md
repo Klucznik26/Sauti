@@ -1548,7 +1548,9 @@ artist/author and date tags; no embedded display code is executed. By
 default, TIME bounds output at the declared duration when starting at line
 zero; explicit loop options or a nonzero start line retain cycle-based
 behavior. An invalid TIME value remains available as raw metadata and falls
-back to cycle-based duration without preventing playback. The TIME LOOP marker is informational. Unknown metadata fields
+back to cycle-based duration without preventing playback. Later TIME records
+remain available but do not replace the first song's duration. The TIME LOOP
+marker is informational. Unknown metadata fields
 and structurally valid unknown typed segments are ignored as the draft's
 extensibility goal specifies. Known playback-affecting fields not yet
 implemented, multiple songs, and PLR or TUN segments remain explicitly

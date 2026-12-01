@@ -70,6 +70,9 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
             /* Repeated descriptive fields do not affect replay. Preserve
              * all raw records, while exposing the first usable value. */
             if ((seen&bit) && bit<=4u) continue;
+            /* TIME records are ordered by song. This playable subset has
+             * only song zero, so later records must not replace its time. */
+            if ((seen&bit) && bit==32u) continue;
             if (seen&bit) return ATARI8_RMT_BAD_FORMAT;
             seen|=bit;
             if (bit==256u) {
