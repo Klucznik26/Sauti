@@ -357,11 +357,12 @@ static Atari8RmtResult track_at(const Atari8RmtInfo *info, size_t number,
         *track = result;
         return ATARI8_RMT_OK;
     }
-    if (address < info->load_address || (!playback && address >= info->sequence_address) ||
+    if (address < info->load_address ||
         (size_t)(address - info->load_address) >= info->segment_size ||
         (size_t)address < (size_t)info->tracks_hi_address + info->track_count)
         return ATARI8_RMT_BAD_FORMAT;
-    limit = playback ? (size_t)info->load_address + info->segment_size : info->sequence_address;
+    limit = (!playback && address < info->sequence_address) ? info->sequence_address :
+            (size_t)info->load_address + info->segment_size;
     for (size_t n = 0; !playback && n < info->track_count; ++n) {
         uint16_t next = track_address(info, n);
         if (next > address && next < limit)

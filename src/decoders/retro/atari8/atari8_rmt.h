@@ -102,8 +102,8 @@ typedef struct {
     size_t size;
 } Atari8RmtEvent;
 
-/* Get a bounded track by its table number. Absent entries return OK with
- * data == NULL and size == 0. Invalid pointers return BAD_FORMAT. */
+/* Get a track bounded by the next track, a later sequence, the segment end,
+ * or 256 bytes. Absent entries return OK with data == NULL and size == 0. */
 Atari8RmtResult atari8_rmt_track(const Atari8RmtInfo *info, size_t number,
                                  Atari8RmtTrack *track);
 /* Decode one event without following jumps. offset and event are unchanged
