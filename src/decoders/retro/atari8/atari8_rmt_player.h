@@ -39,6 +39,14 @@ Atari8RmtResult atari8_rmt_player_cycle(Atari8RmtPlayer *player,
 /* Advance one logical tracker tick without evolving POKEY or PCM. Use a
  * dedicated player instance; after success it cannot render audio. */
 Atari8RmtResult atari8_rmt_player_register_tick(Atari8RmtPlayer *player);
+typedef struct {
+    uint64_t intro_ticks, loop_ticks;
+} Atari8RmtControlCycle;
+/* Bounded logical tracker-state cycle; it does not imply a POKEY or PCM
+ * loop. The input player and result are unchanged on failure. */
+Atari8RmtResult atari8_rmt_player_control_cycle(const Atari8RmtPlayer *player,
+                                                  uint64_t max_ticks,
+                                                  Atari8RmtControlCycle *result);
 /* Only before rendering; the optional tuning must outlive the player. */
 Atari8RmtResult atari8_rmt_player_set_tuning(Atari8RmtPlayer *player,
                                               const Atari8RmtTuning *tuning);

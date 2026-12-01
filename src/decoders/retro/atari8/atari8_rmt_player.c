@@ -318,6 +318,94 @@ Atari8RmtResult atari8_rmt_player_register_tick(Atari8RmtPlayer *player)
     return ATARI8_RMT_OK;
 }
 
+/* Compare semantic state, not structure padding or POKEY/PCM phase. */
+static bool same_voice(const Atari8RmtVoice *a, const Atari8RmtVoice *b)
+{
+    const Atari8RmtInstrument *x=&a->envelope.instrument, *y=&b->envelope.instrument;
+    if (x->data!=y->data || x->size!=y->size || x->address!=y->address ||
+        x->table_end!=y->table_end || x->table_loop!=y->table_loop ||
+        x->envelope_end!=y->envelope_end || x->envelope_loop!=y->envelope_loop ||
+        x->table_control!=y->table_control || x->audctl!=y->audctl ||
+        x->volume_slide!=y->volume_slide || x->volume_minimum!=y->volume_minimum ||
+        x->delay!=y->delay || x->vibrato!=y->vibrato ||
+        x->frequency_shift!=y->frequency_shift || x->legacy_v0!=y->legacy_v0 ||
+        a->envelope.offset!=b->envelope.offset || a->envelope.looped!=b->envelope.looped)
+        return false;
+#define VOICE_EQ(field) (a->field==b->field)
+    return VOICE_EQ(frequency) && VOICE_EQ(note) && VOICE_EQ(track_note) &&
+        VOICE_EQ(resolved_note) && VOICE_EQ(frequency_shift) && VOICE_EQ(filter_shift) &&
+        VOICE_EQ(audctl) && VOICE_EQ(table_offset) && VOICE_EQ(table_value) &&
+        VOICE_EQ(table_ticks) && VOICE_EQ(effect_delay) && VOICE_EQ(vibrato_phase) &&
+        VOICE_EQ(porta_current) && VOICE_EQ(porta_target) && VOICE_EQ(porta_speed) &&
+        VOICE_EQ(porta_counter) && VOICE_EQ(porta_depth) && VOICE_EQ(channel) &&
+        VOICE_EQ(effects_enabled) && VOICE_EQ(inhibit_linked) && VOICE_EQ(tuning);
+#undef VOICE_EQ
+}
+
+static bool same_control(const Atari8RmtPlayer *a, const Atari8RmtPlayer *b)
+{
+    const Atari8RmtSong *x=&a->song, *y=&b->song;
+    if (x->info.segment!=y->info.segment || x->info.segment_size!=y->info.segment_size ||
+        x->info.channels!=y->info.channels || a->tuning!=b->tuning ||
+        x->sequence_line!=y->sequence_line || x->sequence_offset!=y->sequence_offset ||
+        x->pattern_row!=y->pattern_row || x->speed!=y->speed || x->need_pattern!=y->need_pattern ||
+        a->remaining_ticks!=b->remaining_ticks || a->interval_phase!=b->interval_phase)
+        return false;
+    for (unsigned ch=0;ch<x->info.channels;++ch) {
+        const Atari8RmtTrackCursor *p=&x->channel[ch], *q=&y->channel[ch];
+        if (p->track.data!=q->track.data || p->track.size!=q->track.size ||
+            p->track.address!=q->track.address || p->offset!=q->offset ||
+            p->pause_remaining!=q->pause_remaining || p->ended!=q->ended || p->stale!=q->stale ||
+            a->active[ch]!=b->active[ch] || a->track_volume[ch]!=b->track_volume[ch] ||
+            a->volume_phase[ch]!=b->volume_phase[ch] ||
+            (a->active[ch] && !same_voice(&a->voice[ch],&b->voice[ch])))
+            return false;
+    }
+    for (unsigned chip=0;chip<atari8_core_channels(&a->core);++chip) {
+        const Atari8Pokey *p=&a->core.pokey[chip], *q=&b->core.pokey[chip];
+        if (memcmp(p->audf,q->audf,sizeof(p->audf)) || memcmp(p->audc,q->audc,sizeof(p->audc)) ||
+            p->audctl!=q->audctl || p->skctl!=q->skctl) return false;
+    }
+    return true;
+}
+
+Atari8RmtResult atari8_rmt_player_control_cycle(const Atari8RmtPlayer *player,
+                                                  uint64_t max_ticks,
+                                                  Atari8RmtControlCycle *result)
+{
+    Atari8RmtPlayer slow,fast;
+    Atari8RmtControlCycle cycle={0};
+    Atari8RmtResult r;
+    bool found=false;
+    if (!player || !result || !max_ticks || max_ticks>1000000u ||
+        !player->interval_cycles || !player->pcm.rate || player->frames ||
+        player->remaining_cycles || player->timed_writes)
+        return ATARI8_RMT_BAD_FORMAT;
+    slow=fast=*player;
+    for (uint64_t i=0;i<max_ticks;++i) {
+        if ((r=atari8_rmt_player_register_tick(&slow))!=ATARI8_RMT_OK ||
+            (r=atari8_rmt_player_register_tick(&fast))!=ATARI8_RMT_OK ||
+            (r=atari8_rmt_player_register_tick(&fast))!=ATARI8_RMT_OK) return r;
+        if (same_control(&slow,&fast)) { found=true; break; }
+    }
+    if (!found) return ATARI8_RMT_LIMIT;
+    slow=*player;
+    while (!same_control(&slow,&fast)) {
+        if (cycle.intro_ticks==max_ticks) return ATARI8_RMT_LIMIT;
+        if ((r=atari8_rmt_player_register_tick(&slow))!=ATARI8_RMT_OK ||
+            (r=atari8_rmt_player_register_tick(&fast))!=ATARI8_RMT_OK) return r;
+        ++cycle.intro_ticks;
+    }
+    fast=slow;
+    do {
+        if (cycle.loop_ticks==max_ticks) return ATARI8_RMT_LIMIT;
+        if ((r=atari8_rmt_player_register_tick(&fast))!=ATARI8_RMT_OK) return r;
+        ++cycle.loop_ticks;
+    } while (!same_control(&slow,&fast));
+    *result=cycle;
+    return ATARI8_RMT_OK;
+}
+
 static Atari8RmtResult player_cycle(Atari8RmtPlayer *player,
                                      int16_t frame[2], bool *ready_out)
 {
