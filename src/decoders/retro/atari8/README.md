@@ -3479,6 +3479,13 @@ diagnostic sample timebase by -43 Hz changed the overall correlation from
 0.042 to 0.098; +43 Hz changed it to -0.013. This does not isolate a
 physical clock error or justify changing playback timing. The isolation
 probe accepts `--diagnostic-clock` for repeatable experiments.
+For isolated `multiecho` channel 1, the note-phase probe finds 15 stable
+pure-tone regions with all 250 sampled register rows matching ASAP. The
+relative phase is approximately +146° at frame 5, +147° at frame 64 and
+-16° at frame 128. Many intervening pitch and volume changes occur, so this
+does not identify a single causative write or establish physical timing.
+`tests/probe_atari8_rmt_pcm_note_phase.py` repeats the measurement on a
+local isolated mono module and checks the register trace first.
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.
