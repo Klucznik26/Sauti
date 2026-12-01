@@ -827,8 +827,13 @@ int main(int argc, char **argv)
         CHECK(f && fwrite(data,1,n,f)==n && fclose(f)==0);
         n=fixture(data,false);
     }
-    data[12]=5;
+    data[12]=9;
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_UNSUPPORTED);
+    for (unsigned speed=5;speed<=8;++speed) {
+        data[12]=(uint8_t)speed;
+        CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+        CHECK(player.interval_cycles==312u*114u/speed);
+    }
     playback(false); playback(true);
     stale_invalid_instrument_preserves_voice();
     early_end_note_test();

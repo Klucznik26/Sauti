@@ -12,7 +12,7 @@ Atari8RmtResult atari8_rmt_player_open(Atari8RmtPlayer *player,
     if (!player) return ATARI8_RMT_BAD_FORMAT;
     r=atari8_rmt_parse(data,size,&info);
     if (r!=ATARI8_RMT_OK) return r;
-    if (info.engine_speed<1u || info.engine_speed>4u)
+    if (info.engine_speed<1u || info.engine_speed>8u)
         return ATARI8_RMT_UNSUPPORTED;
     memset(&next,0,sizeof(next));
     r=atari8_rmt_song_init(&next.song,&info,start_line);

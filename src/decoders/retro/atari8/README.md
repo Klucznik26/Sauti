@@ -1572,6 +1572,14 @@ four table modes and changing envelope commands over 160 ticks per case.
 These synthetic checks do not establish compatibility with every historical v0 player.
 The layout was identified from the tracker's historical instrument loader at
 https://github.com/raster-atari-org/RASTER-Music-Tracker/blob/78f89a9cdbbc021417ecbe2ba11312612ec02c8a/src/cpp/InstrumentsAtaFormat.cpp.
+Instrument speeds 5 through 8 are also accepted, matching the range read by
+the historical tracker. Without FASTPLAY, calls are spaced at the video-frame
+cycle count divided by instrument speed, rounded down to whole CPU cycles.
+With explicit FASTPLAY, synthetic speed 5–8 fixtures matched 100 sampled
+register rows each against ASAP; ordinary v1 speed 6 and 8 fixtures also
+matched when their intervals are exact whole scanlines. This does not establish
+the intended scheduling of all historical high-speed players, especially at
+speeds 5 and 7, or PCM equivalence.
 Malformed descriptive fields remain available as raw records but do not
 block playback; for duplicates the first usable field is exposed as the
 ordinary title, artist or date tag. The supported text subset includes printable $20–$7c and graphical glyphs
@@ -3182,7 +3190,7 @@ the resulting register traces still diverge at frame 1020. To reproduce
 that case, append `--empty-track` to `tests/probe_atari8_rmt_extended_pause.py`.
 With locally supplied tracker examples, all 171 RMT v1 files in
 `legacy/rmt_128/songs` at RASTER Music Tracker revision `78f89a9` matched
-ASAP `466f966` for the first 100 sampled register rows each. No v0 files
+ASAP `466f966` for the first 1,000 sampled register rows each. No v0 files
 were present. `tests/probe_atari8_rmt_corpus.py` reproduces this check on a
 local corpus; set `RMT_REFERENCE_CORPUS` and `RMT_ASAPSCAN` to include it in
 the optional regression. These snapshots are not full-song or PCM comparisons.

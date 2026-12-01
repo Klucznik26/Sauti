@@ -39,6 +39,10 @@ int main(int argc, char **argv)
     data[6+6]=4; /* four calls per video frame */
     CHECK(atari8_rmt_parse(data,size,&info)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_analyze_cycle(&info,0,64,&cycle)==ATARI8_RMT_OK && cycle.loop_ticks==1024);
+    data[6+6]=8;
+    CHECK(atari8_rmt_parse(data,size,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_analyze_cycle(&info,0,64,&cycle)==ATARI8_RMT_OK && cycle.loop_ticks==2048);
+    data[6+6]=4;
     data[6+5]=0;
     CHECK(atari8_rmt_parse(data,size,&info)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_analyze_cycle(&info,0,64,&cycle)==ATARI8_RMT_OK &&

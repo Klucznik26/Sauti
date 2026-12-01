@@ -65,6 +65,24 @@ static void legacy_v0_test(const maktabasauti_registry_t *registry, bool stereo)
     maktabasauti_decoder_close(decoder);
 }
 
+static void high_speed_test(const maktabasauti_registry_t *registry)
+{
+    uint8_t data[128]; int16_t pcm[128]; size_t got;
+    maktabasauti_io_t io; maktabasauti_decoder_t *decoder=NULL;
+    maktabasauti_open_params_t params={0}; maktabasauti_stream_info_t info={0};
+    size_t size=fixture(data,false);
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.registry=registry; info.struct_size=sizeof(info);
+    for (unsigned speed=5;speed<=8;++speed) {
+        data[12]=(uint8_t)speed;
+        CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+        CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+        CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.total_frames>128 && info.total_frames!=MAKTABASAUTI_UNKNOWN_LENGTH);
+        CHECK(maktabasauti_decoder_read(decoder,pcm,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
+        maktabasauti_decoder_close(decoder); decoder=NULL;
+    }
+}
+
 static void unaligned_jump(const maktabasauti_registry_t *registry)
 {
     uint8_t data[128]={0}, *m=data+6;
@@ -859,6 +877,7 @@ int main(int argc, char **argv)
 #endif
     exercise(registry,false); exercise(registry,true);
     legacy_v0_test(registry,false); legacy_v0_test(registry,true);
+    high_speed_test(registry);
     high_track(registry);
     unaligned_jump(registry);
     jump_before_sequence(registry);

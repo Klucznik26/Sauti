@@ -96,6 +96,7 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
     "$PYTHON" tests/probe_atari8_rmt_empty_resume.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --matrix --stereo
     "$PYTHON" tests/probe_atari8_rmt_empty_resume.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --matrix --same-channel --stereo
     "$PYTHON" tests/probe_atari8_rmt_multispeed.py "$out/registers" "$RMT_ASAPSCAN"
+    "$PYTHON" tests/probe_atari8_rmt_high_speed.py "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_stereo_multispeed.py "$out/registers" "$RMT_ASAPSCAN"
     "$PYTHON" tests/probe_atari8_rmt_stereo_multispeed.py "$out/registers" "$RMT_ASAPSCAN" --retrigger
     if [ -n "${RMT_REFERENCE_CORPUS:-}" ]; then

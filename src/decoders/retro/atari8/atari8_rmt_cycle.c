@@ -51,7 +51,7 @@ Atari8RmtResult atari8_rmt_analyze_cycle(const Atari8RmtInfo *info,
     Atari8RmtResult r;
     bool same=false;
     if (!info || !result || !max_rows || max_rows>1000000u) return ATARI8_RMT_BAD_FORMAT;
-    if (info->engine_speed<1u || info->engine_speed>4u) return ATARI8_RMT_UNSUPPORTED;
+    if (info->engine_speed<1u || info->engine_speed>8u) return ATARI8_RMT_UNSUPPORTED;
     r=atari8_rmt_song_init(&initial,info,start_line);
     if (r!=ATARI8_RMT_OK) return r;
     slow=fast=initial;
