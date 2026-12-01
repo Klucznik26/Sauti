@@ -48,6 +48,10 @@ Atari8RmtResult atari8_rmt_player_set_timed_writes(Atari8RmtPlayer *player, bool
 {
     if (!player || !player->interval_cycles || player->frames || player->remaining_cycles)
         return ATARI8_RMT_BAD_FORMAT;
+    /* Each nominal store must occur before the next player call replaces
+     * the pending register set. */
+    if (enabled && player->interval_base<=(player->song.info.channels==8u ? 172u : 93u))
+        return ATARI8_RMT_UNSUPPORTED;
     player->timed_writes=enabled;
     return ATARI8_RMT_OK;
 }

@@ -231,7 +231,7 @@ static void failed_seek_checkpoints(void)
     atari8_rmt_stream_close(reference);
 }
 
-static void fractional_checkpoints(bool ntsc, unsigned speed)
+static void fractional_checkpoints(bool ntsc, unsigned speed, bool timed)
 {
     uint8_t data[128]; size_t n=fixture(data,false), got;
     int16_t (*reference)[2]=malloc(80100u*sizeof(*reference));
@@ -239,7 +239,9 @@ static void fractional_checkpoints(bool ntsc, unsigned speed)
     CHECK(reference!=NULL);
     data[12]=(uint8_t)speed;
     CHECK(atari8_rmt_stream_open(&stream,data,n,0,8000,ntsc)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_timed_writes(stream,timed)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_read(stream,reference,80100,&got)==ATARI8_RMT_OK && got==80100);
+    CHECK(atari8_rmt_stream_set_timed_writes(stream,!timed)==ATARI8_RMT_BAD_FORMAT);
     CHECK(atari8_rmt_stream_seek(stream,80017)==ATARI8_RMT_OK &&
           atari8_rmt_stream_last_seek_replayed(stream)==17);
     CHECK(atari8_rmt_stream_read(stream,replay,64,&got)==ATARI8_RMT_OK && got==64 &&
@@ -247,6 +249,10 @@ static void fractional_checkpoints(bool ntsc, unsigned speed)
     CHECK(atari8_rmt_stream_seek(stream,0)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_read(stream,replay,64,&got)==ATARI8_RMT_OK && got==64 &&
           !memcmp(replay,reference,sizeof(replay)));
+    CHECK(atari8_rmt_stream_seek(stream,0)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_timed_writes(stream,!timed)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_seek(stream,80017)==ATARI8_RMT_OK &&
+          atari8_rmt_stream_last_seek_replayed(stream)==80017);
     atari8_rmt_stream_close(stream); free(reference);
 }
 
@@ -391,7 +397,7 @@ int main(void)
     declared_duration_test(); tempo_cycle_duration(); failures();
     checkpoints(false,false); checkpoints(true,false); checkpoints(true,true);
     failed_seek_checkpoints();
-    fractional_checkpoints(false,5); fractional_checkpoints(true,8);
+    fractional_checkpoints(false,5,false); fractional_checkpoints(true,8,true);
     for (unsigned speed=1;speed<=8;++speed) {
         cycle_limit(false,false,speed); cycle_limit(true,true,speed);
         fractional_cycle_length(false,speed); fractional_cycle_length(true,speed);

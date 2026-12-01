@@ -83,6 +83,50 @@ static void high_speed_test(const maktabasauti_registry_t *registry)
     }
 }
 
+static void write_timing_test(const maktabasauti_registry_t *registry, bool stereo)
+{
+    uint8_t data[128]; int16_t normal[4096], timed[4096], repeated[4096];
+    size_t size=fixture(data,stereo), got, bytes=2048u*(stereo ? 2u : 1u)*sizeof(int16_t);
+    uint64_t position; maktabasauti_io_t io; maktabasauti_decoder_t *decoder=NULL;
+    maktabasauti_open_params_t params={0};
+    maktabasauti_option_t opts[]={{"loop","on"},{"rmt.write_timing","staggered"}};
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.registry=registry; params.options=opts; params.option_count=1;
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,normal,2048,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==2048);
+    maktabasauti_decoder_close(decoder); decoder=NULL;
+    params.option_count=2;
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,timed,2048,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==2048 && memcmp(normal,timed,bytes));
+    CHECK(maktabasauti_decoder_seek(decoder,0,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK && position==0);
+    CHECK(maktabasauti_decoder_read(decoder,repeated,2048,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==2048 && !memcmp(timed,repeated,bytes));
+    maktabasauti_decoder_close(decoder); decoder=NULL; opts[1].value="simultaneous";
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,repeated,2048,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==2048 && !memcmp(normal,repeated,bytes));
+    maktabasauti_decoder_close(decoder); decoder=NULL; opts[1].value="invalid";
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_E_INVALID_ARGUMENT && !decoder);
+    io.close(io.user);
+    if (stereo) {
+        static const uint8_t meta[]="RMX1\x9b" "FASTPLAY 1\x9b" "\0\x60";
+        size_t pos=size, len=sizeof(meta)-1u; unsigned end=0x2000u+(unsigned)len-1u;
+        data[13]=2; data[pos]=0; data[pos+1]=0x20; data[pos+2]=(uint8_t)end; data[pos+3]=(uint8_t)(end>>8); pos+=4;
+        memcpy(data+pos,meta,len); pos+=len;
+        data[pos]=0xe0; data[pos+1]=2; data[pos+2]=0xe1; data[pos+3]=2;
+        data[pos+4]=(uint8_t)end; data[pos+5]=(uint8_t)(end>>8); pos+=6;
+        opts[1].value="staggered";
+        CHECK(maktabasauti_io_from_memory(data,pos,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+        CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && !decoder);
+        io.close(io.user); params.option_count=1;
+        CHECK(maktabasauti_io_from_memory(data,pos,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+        CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+        maktabasauti_decoder_close(decoder);
+    }
+}
+
 static void unaligned_jump(const maktabasauti_registry_t *registry)
 {
     uint8_t data[128]={0}, *m=data+6;
@@ -878,6 +922,7 @@ int main(int argc, char **argv)
     exercise(registry,false); exercise(registry,true);
     legacy_v0_test(registry,false); legacy_v0_test(registry,true);
     high_speed_test(registry);
+    write_timing_test(registry,false); write_timing_test(registry,true);
     high_track(registry);
     unaligned_jump(registry);
     jump_before_sequence(registry);

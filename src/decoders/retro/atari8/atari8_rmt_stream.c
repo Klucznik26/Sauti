@@ -13,7 +13,7 @@ struct Atari8RmtStream {
     bool ntsc;
     Atari8RmtPlayer player;
     Atari8RmtTuning tuning;
-    bool has_tuning;
+    bool has_tuning, timed_writes;
     Atari8RmtPlayer *checkpoints[RMT_CHECKPOINT_COUNT];
     uint64_t last_seek_replayed;
     uint64_t length;
@@ -127,6 +127,22 @@ Atari8RmtResult atari8_rmt_stream_set_tuning(Atari8RmtStream *stream,
     return atari8_rmt_player_set_tuning(&stream->player,stream->has_tuning ? &stream->tuning : NULL);
 }
 
+Atari8RmtResult atari8_rmt_stream_set_timed_writes(Atari8RmtStream *stream, bool enabled)
+{
+    Atari8RmtResult result;
+    if (!stream || stream->player.frames) return ATARI8_RMT_BAD_FORMAT;
+    result=atari8_rmt_player_set_timed_writes(&stream->player,enabled);
+    if (result!=ATARI8_RMT_OK) return result;
+    for (unsigned i=0;i<RMT_CHECKPOINT_COUNT;++i) {
+        if (stream->checkpoints[i]) {
+            stream->allocator.free(stream->allocator.user,stream->checkpoints[i]);
+            stream->checkpoints[i]=NULL;
+        }
+    }
+    stream->timed_writes=enabled;
+    return ATARI8_RMT_OK;
+}
+
 Atari8RmtResult atari8_rmt_stream_set_cycle_limit(Atari8RmtStream *stream,
     uint32_t loop_count, uint64_t max_rows)
 {
@@ -205,6 +221,10 @@ Atari8RmtResult atari8_rmt_stream_seek(Atari8RmtStream *stream, uint64_t positio
         result=atari8_rmt_player_open(&next,stream->source,stream->size,
                                       stream->start_line,stream->rate,stream->ntsc);
         if (result!=ATARI8_RMT_OK) return result;
+        if (stream->timed_writes) {
+            result=atari8_rmt_player_set_timed_writes(&next,true);
+            if (result!=ATARI8_RMT_OK) return result;
+        }
         if (stream->has_tuning) {
             result=atari8_rmt_player_set_tuning(&next,&stream->tuning);
             if (result!=ATARI8_RMT_OK) return result;

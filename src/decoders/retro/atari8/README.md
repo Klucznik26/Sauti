@@ -1345,16 +1345,26 @@ are instruction-entry timestamps, not bus-write times; indexed stores are
 omitted, and four frames from a few local fixtures do not establish a
 universal driver schedule. The diagnostic changes no playback behavior.
 
-For controlled PCM experiments only, the internal RMT player can schedule
-those observed mono/stereo stores instead of applying them simultaneously.
+The RMT player can schedule those observed mono/stereo stores instead of
+applying them simultaneously.
 `tests/compare_atari8_rmt_pcm.py ... --timed-writes` selects this mode in
-the diagnostic renderer. The public decoder does not enable or expose it.
+the diagnostic renderer. The public decoder offers the experimental option
+`rmt.write_timing=staggered`; `simultaneous` remains the default. Seek and
+checkpoint state retain the chosen schedule. It models one reference driver,
+does not identify the driver used by a module, and may sound less accurate for
+other players or hardware. A call interval too short for every scheduled store
+is rejected, since the overlapping player calls are not modeled.
 Pending writes are part of the player state; synthetic mono/stereo tests
 check register convergence, state copies and identical continuation PCM.
 With a diagnostic 1,773,490 Hz timebase and 18-sample delay, five-second
 sample correlation for the local Chicken Valley fixture changed from
 0.749 to 0.087; stereo Aurora changed from 0.522/0.153 to -0.780/0.937.
 These mixed results exclude a general improvement from this schedule.
+For the first five seconds of the stereo `hightide.rmt` example from tracker
+revision `78f89a9`, compared with ASAP `466f966`, sample correlations changed
+from 0.027/0.243 to 0.184/0.416 and 100 ms envelope correlations changed from
+0.975/0.944 to 0.997/0.989. These are measurements of one file, not a general
+quality guarantee.
 The offsets are nominal final instruction cycles inferred from one ASAP
 driver, not measured hardware bus events; NTSC and other drivers have not
 been validated. Keep default playback unchanged.
