@@ -890,6 +890,23 @@ Atari8RmtResult atari8_rmt_song_prepare(Atari8RmtSong *song)
     return r;
 }
 
+/* No pending audio event affects the row scheduler. If every scheduler
+ * field repeats after an early end, the same transition will recur forever. */
+static bool same_song_position(const Atari8RmtSong *a, const Atari8RmtSong *b)
+{
+    if (a->sequence_offset!=b->sequence_offset || a->sequence_line!=b->sequence_line ||
+        a->pattern_row!=b->pattern_row || a->speed!=b->speed ||
+        a->need_pattern!=b->need_pattern) return false;
+    for (unsigned ch=0;ch<a->info.channels;++ch) {
+        const Atari8RmtTrackCursor *x=&a->channel[ch], *y=&b->channel[ch];
+        if (x->track.data!=y->track.data || x->track.size!=y->track.size ||
+            x->track.address!=y->track.address || x->offset!=y->offset ||
+            x->pause_remaining!=y->pause_remaining || x->ended!=y->ended ||
+            x->stale!=y->stale) return false;
+    }
+    return true;
+}
+
 Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,
                                          Atari8RmtSongRow *row)
 {
@@ -903,6 +920,7 @@ Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,
      * row is produced. Bound the work to the 16-bit address space, rather
      * than rejecting a valid chain after 256 pattern transitions. */
     for (unsigned transitions=0;transitions<65536u;++transitions) {
+        Atari8RmtSong previous=next;
         Atari8RmtSong before;
         Atari8RmtSongRow output={0};
         bool end=false;
@@ -945,6 +963,7 @@ Atari8RmtResult atari8_rmt_song_next_row(Atari8RmtSong *song,
             next.sequence_offset=(next.sequence_offset+next.info.channels)&65535u;
             next.sequence_line=next.sequence_offset/next.info.channels;
             next.need_pattern=true;
+            if (same_song_position(&previous,&next)) return ATARI8_RMT_BAD_FORMAT;
             continue;
         }
         for (unsigned ch=0;ch<next.info.channels;++ch) {

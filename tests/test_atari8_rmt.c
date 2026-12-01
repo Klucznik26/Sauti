@@ -895,6 +895,12 @@ static void test_song(void)
     CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_BAD_FORMAT &&
           memcmp(&before,&song,sizeof(song))==0 &&
           memcmp(&untouched,&row,sizeof(row))==0);
+    /* A pattern ending immediately and jumping back also makes no progress. */
+    m[0x1a]=0xff; m[0x20]=0; m[0x21]=m[0x22]=m[0x23]=0xff;
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+    before=song; row=untouched;
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_BAD_FORMAT &&
+          memcmp(&before,&song,sizeof(song))==0 && memcmp(&untouched,&row,sizeof(row))==0);
     info.song_speed=0;
     CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK && song.speed==0);
 }
