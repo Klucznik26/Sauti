@@ -870,9 +870,12 @@ Atari8RmtResult atari8_rmt_song_init(Atari8RmtSong *song,
     return ATARI8_RMT_OK;
 }
 
-/* The standalone player starts with an empty zero page. Only the first
- * event is known without emulating the host's changing machine memory. */
-static const uint8_t initial_empty_track[2]={0,0};
+/* The standalone reference starts with zeroed memory below its player
+ * zero-page workspace ($cb). Stop before workspace or loaded module data:
+ * their subsequent contents need the actual host's memory model. */
+static const uint8_t initial_empty_track[203]={0};
+/* A module loaded at $0001 contributes the second byte of the first event. */
+static const uint8_t initial_empty_track_at_one[2]={0,'R'};
 
 static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
 {
@@ -900,9 +903,13 @@ static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
                     if (!song->info.load_address) {
                         initial->data=song->info.segment;
                         initial->size=song->info.segment_size<256u ? song->info.segment_size : 256u;
+                    } else if (song->info.load_address==1u) {
+                        initial->data=initial_empty_track_at_one;
+                        initial->size=sizeof(initial_empty_track_at_one);
                     } else {
                         initial->data=initial_empty_track;
-                        initial->size=sizeof(initial_empty_track);
+                        initial->size=song->info.load_address<sizeof(initial_empty_track) ?
+                            song->info.load_address : sizeof(initial_empty_track);
                     }
                     initial->address=0;
                     song->channel[ch].pause_remaining=255u;
@@ -913,7 +920,8 @@ static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
                 if (line.tracks[ch]==0xffu && !song->channel[ch].track.data &&
                     song->channel[ch].stale) continue;
                 if (line.tracks[ch]==0xffu && song->channel[ch].track.data) {
-                    if (song->channel[ch].track.data==initial_empty_track) {
+                    if (song->channel[ch].track.data==initial_empty_track ||
+                        song->channel[ch].track.data==initial_empty_track_at_one) {
                         song->channel[ch].pause_remaining=255u;
                         song->channel[ch].ended=false;
                         continue;

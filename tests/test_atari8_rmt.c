@@ -289,6 +289,20 @@ static void test_empty_track_resume(void)
           row.channel[0].stale_event && row.channel[0].event.type==ATARI8_RMT_NOTE &&
           row.channel[0].event.note==0 && row.channel[0].event.instrument==0 &&
           row.channel[0].event.volume==0);
+    /* At load address 1, the second zero-page byte is the module's R. */
+    word(data+2,1); word(data+4,0x31);
+    word(m+8,0x11); word(m+10,0x11); word(m+12,0x14); word(m+14,0x26);
+    m[0x10]=0x17; m[0x11]=0x1f; m[0x12]=0x22;
+    m[0x13]=m[0x14]=m[0x15]=0;
+    m[0x2f]=0x2a; m[0x30]=0;
+    CHECK(atari8_rmt_parse(data,6u+0x31u,&info)==ATARI8_RMT_OK &&
+          atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<255u;++i)
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+          row.channel[0].has_event && row.channel[0].stale_event &&
+          row.channel[0].event.note==0 && row.channel[0].event.instrument==20 &&
+          row.channel[0].event.volume==8);
     { Atari8RmtTrackCursor stale={0}; Atari8RmtRow empty;
       stale.track.data=m+0x16; stale.track.size=8; stale.offset=8; stale.stale=true;
       CHECK(atari8_rmt_track_next_row(&stale,&empty)==ATARI8_RMT_OK &&

@@ -61,9 +61,16 @@ int main(int argc, char **argv)
     /* A zero track-length byte denotes 256 rows, including a maximum
      * extended pause, rather than an empty pattern. */
     fixture(data); data[6+4]=0; data[6+0x2a]=255;
+    memset(data+6+0x2b,0,4); /* all channels have a track */
     CHECK(atari8_rmt_parse(data,size,&info)==ATARI8_RMT_OK && info.track_length==256);
-    CHECK(atari8_rmt_analyze_cycle(&info,0,1024,&cycle)==ATARI8_RMT_OK &&
-          cycle.intro_rows==512 && cycle.loop_rows==256 && cycle.loop_ticks==1024);
+    CHECK(atari8_rmt_analyze_cycle(&info,0,256,&cycle)==ATARI8_RMT_OK &&
+          cycle.intro_rows==0 && cycle.loop_rows==256 && cycle.loop_ticks==1024);
+    /* Initially empty channels retain their zero-page index over repeated
+     * patterns; cycle analysis must not treat the first return as a loop. */
+    memset(data+6+0x2c,0xff,3);
+    CHECK(atari8_rmt_parse(data,size,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_analyze_cycle(&info,0,30000,&cycle)==ATARI8_RMT_OK &&
+          cycle.intro_rows==102u*256u && cycle.loop_rows==256 && cycle.loop_ticks==1024);
     fixture(data); data[4]=0x37; size=6u+0x38u;
     { static const uint8_t sequence[]={0xfe,0,0x30,0x40,0xff,
                                        0,0xff,0xff,0xff,0xfe,0,0x30,0x40};

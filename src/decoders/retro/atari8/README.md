@@ -1717,13 +1717,17 @@ a track loaded before the jump resumed through an empty destination and
 changed the first channel's volume at row 511.
 With channels initially empty instead, the classic reference driver keeps
 an initially zero track pointer. Its countdown wraps after 255 rows and it
-reads a track event from addresses `$0000` and `$0001`. The standalone
-player now models those two bytes as zero when the module does not load
-at address zero, matching the zero-initialized reference environment. The
-resulting muted note can still set AUDCTL through instrument 0. If the
-module does load at zero, its actual bytes are used instead. Host memory
-outside the module is otherwise not defined by RMT: the player does not
-predict later reads past the first two assumed zero bytes.
+reads track events beginning at address `$0000`. The standalone player
+models zero-filled memory below the classic player's zero-page workspace
+`$cb`, stopping before that workspace or the loaded module. For a module
+loaded at `$0001`, its first byte supplies the second byte of the first
+event; if it loads at zero, its actual data are used. The resulting muted
+notes can still set AUDCTL through instrument 0. Host memory outside the
+module is not defined by RMT, so this is a convention for the standalone
+player and does not predict later reads into unknown memory or workspace.
+A synthetic stereo loop previously diverged at frames 511 and 767 when
+initially empty channels retriggered; it now matches the classic reference
+for all 1,000 sampled frames.
 
 This fixes the previously documented stereo example (seed 902103, case 104):
 all 300 sampled register rows now match ASAP, including frame 261's right
