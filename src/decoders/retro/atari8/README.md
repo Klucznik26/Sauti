@@ -3311,13 +3311,17 @@ respectively absent, simultaneous or one clock after unlinking. These use the
 experimental STIMER model. `--linked-unjoin-default-test` checks 221,096
 cases and `--linked-join-default-test` checks 197,072 using the default
 reset model: the reference first advances through its four-clock STIMER
-reload. All four checks manually align the slow phase. Joined-mode
-transitions remain approximate.
+reload. All four checks manually align the slow phase. A rapid unlink and
+rejoin before a masked slow edge retains the independent timer phase; the
+optional `--linked-rejoin-masked-test` and
+`--linked-rejoin-masked-stimer-test` each compare both outputs in 6,132
+cases for 2,000 clocks after rejoining. Other joined-mode transitions remain
+approximate.
 The optional `--linked-switch-diagnostic` changes only the join bit on a fast pair
 while writing random low-channel AUDF values. After manual slow-phase
-alignment and a 1,000-clock warmup, 18,447,502 of 39,200,800 low-channel
+alignment and a 1,000-clock warmup, 18,154,986 of 39,200,800 low-channel
 output clocks differ from the reference; the first observed mismatch is
-divider 0, channel 0, seed 1, tick 5003. This intentionally reports the
+divider 0, channel 0, seed 1, tick 6681. This intentionally reports the
 known gap without treating it as a passing accuracy test. A smaller
 `--linked-pending-reload-diagnostic` joins three clocks before the modeled
 slow edge with a zero high AUDF. Both pairs now match over that case after

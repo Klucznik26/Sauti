@@ -151,6 +151,34 @@ static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjo
 }
 
 
+static int linked_rejoin_masked_test(bool stimer) {
+ unsigned cases=0,bad=0;
+ for(unsigned slow=0;slow<2;slow++)for(unsigned ch=0;ch<4;ch+=2)
+ for(unsigned sw=1001;sw<2200;sw++)for(unsigned freq=1;freq<=51;freq+=10)
+ for(unsigned hi=0;hi<=1;hi++) for(unsigned delta=1;delta<=4;delta++) {
+  ad_pokey ref; Atari8Pokey p; unsigned fast=ch?0x20:0x40,join=ch?8:16;
+  ad_pokey_init(&ref,1773447,48000);atari8_pokey_reset(&p,0);p.experimental_stimer=1;
+  ad_pokey_write(&ref,W_SKCTL,0);atari8_pokey_write(&p,15,0);ad_pokey_advance(&ref,50);atari8_pokey_step(&p,50);
+  ad_pokey_write(&ref,W_AUDCTL,fast|slow|join);atari8_pokey_write(&p,8,fast|slow|join);
+  ad_pokey_write(&ref,2*ch,freq);atari8_pokey_write(&p,2*ch,freq);
+  ad_pokey_write(&ref,2*(ch+1),hi);atari8_pokey_write(&p,2*(ch+1),hi);
+  for(unsigned j=0;j<2;j++){ad_pokey_write(&ref,2*(ch+j)+1,0xaf);atari8_pokey_write(&p,2*(ch+j)+1,0xaf);}
+  ad_pokey_write(&ref,W_SKCTL,3);ad_pokey_write(&ref,W_STIMER,0);atari8_pokey_write(&p,15,3);atari8_pokey_write(&p,9,0);
+  if(slow)p.phase114=(p.phase114+108)%114;else p.phase28=(p.phase28+22)%28;
+  int valid=1;for(unsigned t=1;t<sw;t++){ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(t>=1000&&(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1]))valid=0;}
+  unsigned phase=slow?p.phase114:p.phase28,period=slow?114:28,d=(period-phase)%period;
+  if(!valid || !d || d>4 || delta>=d || p.counter[ch]<=delta+4 || p.counter[ch+1]<p.counter[ch]+3 || (p.counter[ch+1]-p.counter[ch]-3)%256 || (p.counter[ch+1]-p.counter[ch]-3)/256>=256)continue;
+  ad_pokey_write(&ref,W_AUDCTL,fast|slow);atari8_pokey_write(&p,8,fast|slow);
+  for(unsigned t=0;t<delta;t++){ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1])valid=0;}
+  if(!valid || !p.borrow_skip_slow[ch+1])continue;
+  cases++;ad_pokey_write(&ref,W_AUDCTL,fast|slow|join);atari8_pokey_write(&p,8,fast|slow|join);
+  if(stimer){ad_pokey_write(&ref,W_STIMER,0);atari8_pokey_write(&p,9,0);}
+  for(unsigned t=0;t<2000;t++){ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1]){if(bad<8)printf("mismatch slow=%u ch=%u sw=%u freq=%u high=%u d=%u delta=%u t=%u lo=%u/%u hi=%u/%u\n",slow,ch,sw,freq,hi,d,delta,t,p.output[ch],ref.out[ch],p.output[ch+1],ref.out[ch+1]);bad++;break;}}
+ }
+ printf("%s: %u masked-edge rejoin cases (%u mismatches)\n",bad || !cases ? "FAIL" : "PASS",cases,bad);return bad || !cases;
+}
+
+
 static int fast_frequency_diagnostic(bool with_stimer, bool extended, bool frequent)
 {
     uint64_t mismatches=0, compared=0;
@@ -632,6 +660,8 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--joined-fast-test")) return linked_fast_frequency_test(false,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-test")) return linked_fast_frequency_test(true,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-low-diagnostic")) return linked_fast_frequency_test(true,true);
+    if (argc==2 && !strcmp(argv[1],"--linked-rejoin-masked-test")) return linked_rejoin_masked_test(false);
+    if (argc==2 && !strcmp(argv[1],"--linked-rejoin-masked-stimer-test")) return linked_rejoin_masked_test(true);
     if (argc==2 && !strcmp(argv[1],"--linked-overlap-stimer-diagnostic")) return linked_pending_reload_test(2,false,false,false,true);
     if (argc==2 && !strcmp(argv[1],"--linked-overlap-diagnostic")) return linked_pending_reload_test(-1,false,false,false,true);
     if (argc==2 && !strcmp(argv[1],"--linked-unjoin-default-test")) return linked_pending_reload_test(-1,true,true,true,false);
