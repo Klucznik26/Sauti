@@ -3292,7 +3292,13 @@ to the separate experimental slow-IRQ model. The optional
 including overlapping STIMER writes, and matches another 39,200,800 output
 clocks after manual phase alignment. It preserves the distinction between
 an event already in flight and one canceled by STIMER when switching to slow.
-Joined-mode transitions remain approximate.
+Joined-mode transitions remain approximate. The optional
+`--linked-switch-diagnostic` changes only the join bit on a fast pair
+while writing random low-channel AUDF values. After manual slow-phase
+alignment and a 1,000-clock warmup, 19,607,980 of 39,200,800 low-channel
+output clocks differ from the reference; the first observed mismatch is
+divider 0, channel 0, seed 1, tick 1140. This intentionally reports the
+known gap without treating it as a passing accuracy test.
 The high channel of a fast linked pair also captures both frequency bytes
 one clock before its modeled output event. In a separate local comparison,
 random writes to both bytes without further STIMER writes matched 3,920,080
