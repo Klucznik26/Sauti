@@ -204,6 +204,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         if (!masked && p->counter[ch]==1u && in_flight) {
                             /* Preserve a slow underflow already in flight. */
                             p->fast_borrow[ch]=(uint8_t)distance;
+                            p->fast_borrow_real[ch]=true;
                             p->fast_borrow_capture[ch]=p->previous_audf[ch];
                         } else {
                             p->counter[ch]+=(!masked && in_flight) ? 3u : 4u;
@@ -214,6 +215,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         /* The pending fast borrow, including its first
                          * clock, completes even after selecting slow. */
                         p->fast_borrow[ch]=(uint8_t)p->counter[ch];
+                        p->fast_borrow_real[ch]=!p->experimental_stimer || !p->stimer_delay || p->stimer_fast_pending[ch];
                         p->fast_borrow_capture[ch]=p->audf[ch];
                         p->counter[ch]=1u; /* replaced at borrow completion */
                     }
@@ -395,6 +397,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     /* A slow edge already in flight is masked by reload. */
                     p->borrow_skip_slow[ch]=distance>0u && distance<=3u;
                 }
+                /* A canceled event still reloads, but cannot toggle the latch. */
+                if (!p->fast_borrow_real[ch]) continue;
                 completed_fast_borrow=true;
             } else {
                 if (!fast_timer(p->audctl, ch)) {

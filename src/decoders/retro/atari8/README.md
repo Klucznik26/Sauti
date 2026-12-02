@@ -3287,8 +3287,12 @@ For the opt-in STIMER model, `--clock-switch-stimer-test` adds repeated
 STIMER writes and matches 39,200,800 output clocks after manual slow-phase
 alignment. STIMER reload now masks a slow edge already in flight and uses
 the clock selection present at its final reload. The mask is not applied
-to the separate experimental slow-IRQ model. A denser switch/reset schedule
-still exposes differences; joined-mode transitions remain approximate.
+to the separate experimental slow-IRQ model. The optional
+`--clock-switch-stress-test` uses more frequent switches and resets,
+including overlapping STIMER writes, and matches another 39,200,800 output
+clocks after manual phase alignment. It preserves the distinction between
+an event already in flight and one canceled by STIMER when switching to slow.
+Joined-mode transitions remain approximate.
 The high channel of a fast linked pair also captures both frequency bytes
 one clock before its modeled output event. In a separate local comparison,
 random writes to both bytes without further STIMER writes matched 3,920,080

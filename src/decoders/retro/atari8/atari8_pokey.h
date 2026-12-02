@@ -11,6 +11,7 @@ typedef struct {
     /* Remaining fast-timer borrow cycles when switching to slow clock. */
     uint8_t fast_borrow[4];
     uint8_t fast_borrow_capture[4];
+    bool fast_borrow_real[4]; /* event was not suppressed by STIMER */
     bool borrow_skip_slow[4]; /* slow edge already masked by a fast reload */
     uint8_t fast_reload_capture[4];
     uint8_t fast_reload_high[4];

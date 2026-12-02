@@ -7,6 +7,62 @@
 #include <string.h>
 
 /* Report, rather than hide, outstanding fast AUDF timing differences. */
+static int clock_switch_stress(void)
+{
+    uint64_t compared=0,mismatches=0; unsigned first_seed=0,first_tick=0,first_ch=0,first_slow=0;
+    for (unsigned slow=0;slow<2;++slow) for (unsigned ch=0;ch<=2;ch+=2)
+    for (uint32_t seed=1;seed<=200u;++seed) {
+        ad_pokey reference;
+        Atari8Pokey actual;
+        uint32_t random=seed;
+        uint8_t fast=ch ? 0x20u : 0x40u;
+        uint8_t ctl=(uint8_t)(fast|slow);
+        ad_pokey_init(&reference,1773447u,48000u);
+        atari8_pokey_reset(&actual,false);
+        actual.experimental_stimer=true;
+        ad_pokey_write(&reference,W_SKCTL,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,W_AUDCTL,ctl);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch),17);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch+1u),0xaf);
+        if (!atari8_pokey_write(&actual,8,ctl) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch),17) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
+        ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
+        if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        if (slow) actual.phase114=(actual.phase114+108u)%114u;
+        else actual.phase28=(actual.phase28+22u)%28u;
+        for (unsigned tick=1;tick<=50000u;++tick) {
+            random^=random<<13; random^=random>>17; random^=random<<5;
+            if ((random&63u)==2u) {
+                ctl^=fast;
+                ad_pokey_write(&reference,W_AUDCTL,ctl);
+                if (!atari8_pokey_write(&actual,8,ctl)) return 1;
+            }
+            if ((random&127u)==1u) {
+                ad_pokey_write(&reference,W_STIMER,0);
+                if (!atari8_pokey_write(&actual,9,0)) return 1;
+            }
+            if ((random&7u)==0u) {
+                uint8_t next=(uint8_t)(random>>8);
+                ad_pokey_write(&reference,(uint8_t)(2u*ch),next);
+                if (!atari8_pokey_write(&actual,(uint8_t)(2u*ch),next)) return 1;
+            }
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (tick<1000u) continue;
+            ++compared;
+            if (actual.output[ch]!=reference.out[ch]) {
+                if (!mismatches) { first_slow=slow; first_ch=ch; first_seed=(unsigned)seed; first_tick=tick; }
+                ++mismatches;
+            }
+        }
+    }
+    printf("%s: %llu/%llu clocks differ; first divider=%u ch=%u seed=%u tick=%u\n",mismatches ? "FAIL" : "PASS",(unsigned long long)mismatches,(unsigned long long)compared,first_slow,first_ch,first_seed,first_tick);
+    return mismatches ? 1 : 0;
+}
+
+
 static int fast_frequency_diagnostic(bool with_stimer, bool extended, bool frequent)
 {
     uint64_t mismatches=0, compared=0;
@@ -488,6 +544,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--joined-fast-test")) return linked_fast_frequency_test(false,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-test")) return linked_fast_frequency_test(true,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-low-diagnostic")) return linked_fast_frequency_test(true,true);
+    if (argc==2 && !strcmp(argv[1],"--clock-switch-stress-test")) return clock_switch_stress();
     if (argc==2 && !strcmp(argv[1],"--borrow-switch-test")) return fast_borrow_switch_test();
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
     if (argc==2 && !strcmp(argv[1],"--slow-frequency-test")) return slow_frequency_test();
