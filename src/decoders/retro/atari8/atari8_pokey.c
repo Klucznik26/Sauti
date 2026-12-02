@@ -214,9 +214,10 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         return true;
     }
     if (reg == 9) {
-        if (p->experimental_stimer)
-            p->stimer_delay=4;
-        else
+        if (p->experimental_stimer) {
+            /* A write on the following cycle hits the same reset strobe. */
+            if (p->stimer_delay!=3u) p->stimer_delay=4;
+        } else
             restart_timers(p);
         return true;
     }
@@ -353,6 +354,10 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     p->irq_pending |= p->irq_enable & masks[ch];
             }
         }
+        /* STIMER sets the waveform latch at T+2. Do this before timer
+         * events on the same clock, so an already pending event survives. */
+        if (p->stimer_delay==3u)
+            for (unsigned ch=0;ch<4;++ch) p->output[ch]=1;
         bool timer2_pulse = false;
         for (unsigned ch = 0; ch < 4; ++ch) {
             if (ch >= 2 && (p->skctl & 0x10u)) {
@@ -467,7 +472,6 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     p->fast_borrow[ch]=0;
                     p->borrow_skip_slow[ch]=false;
                     p->fast_reload_valid[ch]=false;
-                    p->output[ch]=1;
                 }
             }
         }

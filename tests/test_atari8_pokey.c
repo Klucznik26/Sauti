@@ -137,6 +137,39 @@ static void test_fast(unsigned ch, unsigned freq)
     CHECK(atari8_pokey_level(&p) == initial);
 }
 
+static void test_experimental_stimer_waveform(void)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false);
+    p.experimental_stimer=true;
+    CHECK(atari8_pokey_write(&p,8,0x40));
+    CHECK(atari8_pokey_write(&p,0,8));
+    CHECK(atari8_pokey_write(&p,1,0xaf));
+    p.counter[0]=6;
+    p.output[0]=0;
+    CHECK(atari8_pokey_write(&p,9,0));
+    atari8_pokey_step(&p,1);
+    CHECK(p.stimer_delay==3 && p.output[0]==0);
+    CHECK(atari8_pokey_write(&p,9,0)); /* same strobe, no restart */
+    atari8_pokey_step(&p,1);
+    CHECK(p.stimer_delay==2 && p.output[0]==1);
+    atari8_pokey_step(&p,2);
+    CHECK(p.stimer_delay==0 && p.counter[0]==12 && p.output[0]==1);
+
+    /* A timer event on T+2 follows the waveform reset. */
+    atari8_pokey_reset(&p,false);
+    p.experimental_stimer=true;
+    CHECK(atari8_pokey_write(&p,8,0x40));
+    CHECK(atari8_pokey_write(&p,0,8));
+    CHECK(atari8_pokey_write(&p,1,0xaf));
+    p.counter[0]=2;
+    CHECK(atari8_pokey_write(&p,9,0));
+    atari8_pokey_step(&p,2);
+    CHECK(p.output[0]==0);
+    atari8_pokey_step(&p,2);
+    CHECK(p.output[0]==0 && p.counter[0]==12);
+}
+
 static void test_fast_reload_capture(unsigned ch)
 {
     for (unsigned late=0;late<2;++late) {
@@ -1291,6 +1324,7 @@ int main(void)
     test_slow_linked_transition(0,114); test_slow_linked_transition(2,114);
     test_slow_linked_sequence(0,28); test_slow_linked_sequence(2,28);
     test_slow_linked_sequence(0,114); test_slow_linked_sequence(2,114);
+    test_experimental_stimer_waveform();
     test_fast_reload_capture(0); test_fast_reload_capture(2);
     for (unsigned ch=0;ch<4;++ch) {
         test_slow_reload_capture(ch,28); test_slow_reload_capture(ch,114);

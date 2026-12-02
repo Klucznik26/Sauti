@@ -17,7 +17,7 @@ typedef struct {
     bool fast_reload_valid[4];
     uint8_t previous_audf[4]; /* frequency observed on the prior clock */
     /* Opt-in STIMER timing experiment; not the default playback model.
-     * Pending reload is captured at T+3, applied at T+4. */
+     * Waveform reset is at T+2; reload is captured at T+3, applied at T+4. */
     bool experimental_stimer;
     uint8_t stimer_delay;
     uint32_t stimer_reload[4];

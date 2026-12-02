@@ -3298,10 +3298,14 @@ edge. The optional `--borrow-phase-test` compares 15,904 cases across every
 phase of both slow dividers, both timer models, both fast channels and
 switch-back choices. These directed checks do not establish general
 transition or STIMER accuracy.
-`--fast-stimer-diagnostic` adds interleaved resets and excludes twelve clocks
-after each; 41,672 of 1,947,938 observed clocks differed in one local run.
-These are not independent events: a phase error can persist. The counts depend
-on the test sequence and are not a perceptual score.
+In the opt-in STIMER model, waveform latches now reset at T+2, before a
+timer event on that clock; a consecutive write does not restart the same
+strobe. The optional `--fast-stimer-test` compared 19,600,400 output clocks
+across both independent fast channels with randomized AUDF and relatively
+infrequent resets, without excluding clocks after STIMER, and matched the
+reference. More frequent resets still expose timing differences, so the
+experimental STIMER model is not enabled by default and is not hardware
+validated.
 Tests also cover both full polynomial periods, the documented 9-bit scanline sequence,
 and directed transitions. This is a comparison with an external model, not
 an exhaustive hardware or analog-audio validation. The external source is
