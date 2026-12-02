@@ -122,7 +122,7 @@ static int fast_borrow_switch_test(void)
 {
     unsigned cases=0;
     for (unsigned ch=0;ch<=2;ch+=2) for (unsigned back=0;back<2;++back)
-    for (unsigned pending=1;pending<=3;++pending) for (unsigned offset=0;offset<=pending;++offset) {
+    for (unsigned pending=1;pending<=4;++pending) for (unsigned offset=0;offset<=pending;++offset) {
         ad_pokey reference;
         Atari8Pokey actual;
         uint8_t fast=ch ? 0x20u : 0x40u;
@@ -165,7 +165,7 @@ static int fast_borrow_switch_test(void)
         }
         ++cases;
     }
-    printf("PASS: %u fast borrow switch cases, 108000 output clocks\n",cases);
+    printf("PASS: %u fast borrow switch cases, 168000 output clocks\n",cases);
     return 0;
 }
 

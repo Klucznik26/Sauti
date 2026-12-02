@@ -1063,9 +1063,9 @@ static void test_fast_clock_transitions(unsigned ch)
     atari8_pokey_step(&p,1);
     CHECK(p.output[ch]!=(uint8_t)phase);
 
-    /* The three master-clock borrow phases complete after switching to slow,
+    /* The four master-clock borrow phases complete after switching to slow,
      * including when fast clock is selected again before completion. */
-    for (unsigned pending=1;pending<=3;++pending) {
+    for (unsigned pending=1;pending<=4;++pending) {
         for (unsigned switch_back=0;switch_back<=1;++switch_back) {
             atari8_pokey_reset(&p,false);
             CHECK(atari8_pokey_write(&p,8,fast));
@@ -1085,7 +1085,7 @@ static void test_fast_clock_transitions(unsigned ch)
         }
     }
     /* A write on the output-event clock misses the borrow's reload. */
-    for (unsigned pending=1;pending<=3;++pending) {
+    for (unsigned pending=1;pending<=4;++pending) {
         for (unsigned offset=0;offset<=pending;++offset) {
             for (unsigned switch_back=0;switch_back<=1;++switch_back) {
                 atari8_pokey_reset(&p,false);

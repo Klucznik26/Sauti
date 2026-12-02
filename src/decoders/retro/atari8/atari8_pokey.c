@@ -175,11 +175,11 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     if (value&clock_bit) {
                         /* The unlinked fast period adds three borrow cycles. */
                         p->counter[ch]+=3u;
-                    } else if (p->counter[ch]>3u) {
+                    } else if (p->counter[ch]>4u) {
                         p->counter[ch]-=3u;
                     } else {
-                        /* Underflow already occurred: its borrow completes
-                         * on the master clock even after selecting slow. */
+                        /* The pending fast borrow, including its first
+                         * clock, completes even after selecting slow. */
                         p->fast_borrow[ch]=(uint8_t)p->counter[ch];
                         p->fast_borrow_capture[ch]=p->audf[ch];
                         p->counter[ch]=1u; /* replaced at borrow completion */
