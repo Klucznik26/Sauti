@@ -3279,9 +3279,11 @@ For an in-flight unlinked fast borrow, AUDF is retained from the clock
 before the modeled output event even when AUDCTL selects a slow clock or
 switches back to fast. The optional `--borrow-switch-test` compares 56
 directed cases and 168,000 output clocks with the reference after manually
-aligning the slow-clock phase; it does not establish general transition or
-STIMER accuracy. A separate 28-phase sweep found remaining differences when
-the slow pulse overlaps the borrow's completion.
+aligning the slow-clock phase. Reload now masks an already in-flight slow
+edge. The optional `--borrow-phase-test` compares 15,904 cases across every
+phase of both slow dividers, both timer models, both fast channels and
+switch-back choices. These directed checks do not establish general
+transition or STIMER accuracy.
 `--fast-stimer-diagnostic` adds interleaved resets and excludes twelve clocks
 after each; 41,672 of 1,947,938 observed clocks differed in one local run.
 These are not independent events: a phase error can persist. The counts depend

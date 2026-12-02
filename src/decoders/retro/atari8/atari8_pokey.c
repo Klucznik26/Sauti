@@ -45,6 +45,7 @@ static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
         p->counter[ch] = reload(p, ch);
         p->slow_reload_delay[ch] = 0;
         p->fast_borrow[ch] = 0;
+        p->borrow_skip_slow[ch] = false;
         p->fast_reload_valid[ch] = false;
         if (reset_output) p->output[ch] = 1;
     }
@@ -152,6 +153,8 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         if (p->audctl != value) {
             uint8_t old = p->audctl, changed = old ^ value;
             p->audctl = value;
+            if (changed&1u)
+                memset(p->borrow_skip_slow,0,sizeof(p->borrow_skip_slow));
             for (unsigned ch = 0; ch < 2; ++ch) {
                 if (!filter_enabled(value, ch)) {
                     p->filter_latch[ch] = 1;
@@ -173,6 +176,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     affected|=3u<<ch; /* linked transitions remain approximate */
                 } else if (!p->fast_borrow[ch]) {
                     if (value&clock_bit) {
+                        p->borrow_skip_slow[ch]=false;
                         /* The unlinked fast period adds three borrow cycles. */
                         p->counter[ch]+=3u;
                     } else if (p->counter[ch]>4u) {
@@ -240,11 +244,14 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             (value & 0x78u) != 0x10u && value != 0x20u)
             return false;
         p->skctl = value;
-        if (!(value & 3u))
+        if (!(value & 3u)) {
             memset(p->slow_reload_delay,0,sizeof(p->slow_reload_delay));
+            memset(p->borrow_skip_slow,0,sizeof(p->borrow_skip_slow));
+        }
         if (value & 0x10u) {
             p->slow_reload_delay[2]=p->slow_reload_delay[3]=0;
             p->fast_borrow[2]=p->fast_borrow[3]=0;
+            p->borrow_skip_slow[2]=p->borrow_skip_slow[3]=false;
             p->counter[2] = reload(p, 2);
             p->counter[3] = reload(p, 3);
         }
@@ -345,9 +352,23 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                  * event, even if AUDCTL changed during the borrow. */
                 p->counter[ch]=(uint32_t)p->fast_borrow_capture[ch]+
                     (fast_timer(p->audctl,ch) ? 4u : 1u);
+                if (!fast_timer(p->audctl,ch)) {
+                    unsigned period=(p->audctl&1u) ? 114u : 28u;
+                    unsigned phase=(p->audctl&1u) ? p->phase114 : p->phase28;
+                    unsigned tick=p->experimental_slow_irq ? 3u : 0u;
+                    unsigned distance=(tick+period-phase)%period;
+                    /* A slow edge already in flight is masked by reload. */
+                    p->borrow_skip_slow[ch]=distance>0u && distance<=3u;
+                }
                 completed_fast_borrow=true;
             } else {
-                if (!fast_timer(p->audctl, ch) && !slow_tick) continue;
+                if (!fast_timer(p->audctl, ch)) {
+                    if (!slow_tick) continue;
+                    if (p->borrow_skip_slow[ch]) {
+                        p->borrow_skip_slow[ch]=false;
+                        continue;
+                    }
+                }
                 /* The fast timer captures AUDF one clock before its modeled
                  * output event; a linked high timer captures both bytes. */
                 if (fast_timer(p->audctl,ch) &&
@@ -407,6 +428,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         if (timer2_pulse && (p->skctl & 0x88u) == 0x88u) {
             p->counter[0] = reload(p, 0);
             p->fast_borrow[0] = 0;
+            p->borrow_skip_slow[0] = false;
         }
         /* Experimental pipeline for isolated STIMER writes. Existing
          * timers run until the reset; retain the AUDF values at T+3.
@@ -422,6 +444,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     p->counter[ch]=p->stimer_reload[ch];
                     p->slow_reload_delay[ch]=0;
                     p->fast_borrow[ch]=0;
+                    p->borrow_skip_slow[ch]=false;
                     p->fast_reload_valid[ch]=false;
                     p->output[ch]=1;
                 }

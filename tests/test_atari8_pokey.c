@@ -1029,6 +1029,52 @@ static void test_linked_transition_output(void)
     }
 }
 
+static void test_fast_borrow_slow_edge(unsigned ch)
+{
+    for (unsigned experimental=0;experimental<2;++experimental)
+    for (unsigned slow=0;slow<2;++slow)
+    for (unsigned distance=1;distance<=4;++distance) {
+        Atari8Pokey p;
+        unsigned period=slow ? 114u : 28u;
+        unsigned tick=experimental ? 3u : 0u;
+        uint8_t fast=(uint8_t)((ch ? 0x20u : 0x40u)|slow);
+        atari8_pokey_reset(&p,false);
+        p.experimental_slow_irq=experimental!=0;
+        CHECK(atari8_pokey_write(&p,8,fast));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch),8));
+        CHECK(atari8_pokey_write(&p,9,0));
+        atari8_pokey_step(&p,11);
+        CHECK(p.counter[ch]==1u);
+        unsigned before=(tick+period-distance-1u)%period;
+        if (slow) p.phase114=before; else p.phase28=before;
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)slow));
+        atari8_pokey_step(&p,1);
+        CHECK(p.counter[ch]==9u);
+        atari8_pokey_step(&p,distance);
+        CHECK(p.counter[ch]==(distance<=3u ? 9u : 8u));
+        CHECK(!p.borrow_skip_slow[ch]);
+    }
+    /* A later reset or clock change must not leave the old edge masked. */
+    for (unsigned action=0;action<4;++action) {
+        Atari8Pokey p;
+        uint8_t fast=ch ? 0x20u : 0x40u;
+        atari8_pokey_reset(&p,false);
+        CHECK(atari8_pokey_write(&p,8,fast));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch),8));
+        CHECK(atari8_pokey_write(&p,9,0));
+        atari8_pokey_step(&p,11);
+        p.phase28=26u;
+        CHECK(atari8_pokey_write(&p,8,0));
+        atari8_pokey_step(&p,1);
+        CHECK(p.borrow_skip_slow[ch]);
+        if (action==0) CHECK(atari8_pokey_write(&p,9,0));
+        if (action==1) CHECK(atari8_pokey_write(&p,8,fast));
+        if (action==2) CHECK(atari8_pokey_write(&p,8,1));
+        if (action==3) CHECK(atari8_pokey_write(&p,15,0));
+        CHECK(!p.borrow_skip_slow[ch]);
+    }
+}
+
 static void test_fast_clock_transitions(unsigned ch)
 {
     const uint8_t fast=ch ? 0x20u : 0x40u;
@@ -1185,6 +1231,7 @@ int main(void)
     test_slow_linked_sequence(0,114); test_slow_linked_sequence(2,114);
     test_fast_reload_capture(0); test_fast_reload_capture(2);
     test_fast_linked_reload_capture(0); test_fast_linked_reload_capture(2);
+    test_fast_borrow_slow_edge(0); test_fast_borrow_slow_edge(2);
     test_fast_clock_transitions(0); test_fast_clock_transitions(2);
     test_channels();
     puts("PASS: experimental Atari8 POKEY");
