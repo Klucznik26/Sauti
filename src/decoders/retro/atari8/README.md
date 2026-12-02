@@ -2999,6 +2999,11 @@ returns unsupported if a control cycle cannot be established within one
 million ticks. `loop=on` or `rmt.loops=infinite` remains unbounded. This
 option does not reset POKEY or add a tail, and does not promise a seamless
 PCM loop.
+When a finite control limit is active, `rmt.control.intro_ticks` and
+`rmt.control.loop_ticks` expose the detected prefix and cycle in logical
+player calls. They are unavailable for other limit modes. These values are
+recomputed with the limit if the internal stream's tuning is changed; a
+failed reanalysis preserves both the previous limit and cycle values.
 The regression suite also checks 120 generated stereo modules combining
 instrument switches, tempo changes, wide effects and note tables. After
 each predicted control cycle it compares the following 1,024 register

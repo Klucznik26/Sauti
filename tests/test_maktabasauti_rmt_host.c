@@ -67,7 +67,7 @@ static void legacy_v0_test(const maktabasauti_registry_t *registry, bool stereo)
 
 static void control_loop_option_test(const maktabasauti_registry_t *registry)
 {
-    uint8_t data[128]; int16_t pcm[1000]; size_t got;
+    uint8_t data[128]; int16_t pcm[1000]; size_t got,needed; char text[24];
     maktabasauti_io_t io; maktabasauti_decoder_t *decoder=NULL;
     maktabasauti_open_params_t params={0}; maktabasauti_stream_info_t info={0};
     maktabasauti_option_t opts[]={{"sample_rate","8000"},{"rmt.loop_basis","control"},
@@ -80,9 +80,18 @@ static void control_loop_option_test(const maktabasauti_registry_t *registry)
     info.struct_size=sizeof(info);
     CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK &&
           info.total_frames==(uint64_t)5u*312u*114u*8000u/1773447u);
+    CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.control.intro_ticks",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"1"));
+    CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.control.loop_ticks",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"4"));
+    strcpy(text,"guard");
+    CHECK(maktabasauti_decoder_get_tag(decoder,"RMT.CONTROL.LOOP_TICKS",text,1,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL && needed==2 && !strcmp(text,"guard"));
     CHECK(maktabasauti_decoder_read(decoder,pcm,1000,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK &&
           got==info.total_frames);
     CHECK(maktabasauti_decoder_read(decoder,pcm,1,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_EOF && !got);
+    maktabasauti_decoder_close(decoder); decoder=NULL;
+    opts[1].value="sequence";
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.control.loop_ticks",text,sizeof(text),&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
     maktabasauti_decoder_close(decoder);
 }
 

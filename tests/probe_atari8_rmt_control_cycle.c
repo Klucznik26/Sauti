@@ -20,11 +20,14 @@ static bool check_reconfigure(const uint8_t *data, size_t size, const Atari8RmtT
     uint64_t before=0, after=0, fresh=0, retained=0;
     int16_t actual[128][2], expected[128][2];
     size_t produced_a=0, produced_b=0;
+    Atari8RmtControlCycle old={0},current={0},other={0};
     bool ok=atari8_rmt_stream_open(&a,data,size,0,8000,false)==ATARI8_RMT_OK &&
         atari8_rmt_stream_open(&b,data,size,0,8000,false)==ATARI8_RMT_OK &&
         atari8_rmt_stream_set_control_cycle_limit(a,1,1100)==ATARI8_RMT_OK &&
+        atari8_rmt_stream_control_cycle(a,&old) &&
         atari8_rmt_stream_length(a,&before) &&
         atari8_rmt_stream_set_tuning(a,tuning)==ATARI8_RMT_LIMIT &&
+        atari8_rmt_stream_control_cycle(a,&current) && current.intro_ticks==old.intro_ticks && current.loop_ticks==old.loop_ticks &&
         atari8_rmt_stream_length(a,&retained) && retained==before &&
         atari8_rmt_stream_read(a,actual,128,&produced_a)==ATARI8_RMT_OK && produced_a==128 &&
         atari8_rmt_stream_read(b,expected,128,&produced_b)==ATARI8_RMT_OK && produced_b==128 &&
@@ -32,11 +35,14 @@ static bool check_reconfigure(const uint8_t *data, size_t size, const Atari8RmtT
         atari8_rmt_stream_seek(a,0)==ATARI8_RMT_OK && atari8_rmt_stream_seek(b,0)==ATARI8_RMT_OK &&
         atari8_rmt_stream_set_control_cycle_limit(a,1,50000)==ATARI8_RMT_OK &&
         atari8_rmt_stream_set_tuning(a,tuning)==ATARI8_RMT_OK &&
+        atari8_rmt_stream_control_cycle(a,&current) && current.intro_ticks!=old.intro_ticks &&
         atari8_rmt_stream_length(a,&after) && after!=before &&
         atari8_rmt_stream_set_tuning(b,tuning)==ATARI8_RMT_OK &&
         atari8_rmt_stream_set_control_cycle_limit(b,1,50000)==ATARI8_RMT_OK &&
+        atari8_rmt_stream_control_cycle(b,&other) && other.intro_ticks==current.intro_ticks && other.loop_ticks==current.loop_ticks &&
         atari8_rmt_stream_length(b,&fresh) && fresh==after &&
         atari8_rmt_stream_set_tuning(a,NULL)==ATARI8_RMT_OK &&
+        atari8_rmt_stream_control_cycle(a,&current) && current.intro_ticks==old.intro_ticks && current.loop_ticks==old.loop_ticks &&
         atari8_rmt_stream_length(a,&retained) && retained==before;
     atari8_rmt_stream_close(a);
     atari8_rmt_stream_close(b);

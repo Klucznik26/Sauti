@@ -47,6 +47,8 @@ Atari8RmtResult atari8_rmt_stream_set_control_cycle_limit(Atari8RmtStream *strea
     uint32_t loop_count, uint64_t max_ticks);
 void atari8_rmt_stream_clear_limit(Atari8RmtStream *stream);
 bool atari8_rmt_stream_length(const Atari8RmtStream *stream, uint64_t *frames);
+/* Return the most recently configured control cycle, if that limit is active. */
+bool atari8_rmt_stream_control_cycle(const Atari8RmtStream *stream, Atari8RmtControlCycle *cycle);
 /* Set a declared-duration boundary. Transactional and independent of
  * scheduler cycle detection; zero duration is a valid empty stream. */
 Atari8RmtResult atari8_rmt_stream_set_duration(Atari8RmtStream *stream, uint32_t milliseconds);

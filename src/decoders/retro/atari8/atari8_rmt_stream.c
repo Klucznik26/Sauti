@@ -21,6 +21,7 @@ struct Atari8RmtStream {
     bool control_limited;
     uint32_t control_loops;
     uint64_t control_max_ticks;
+    Atari8RmtControlCycle control_cycle;
 };
 
 static Atari8RmtResult set_tick_limit(Atari8RmtStream *stream,
@@ -134,6 +135,7 @@ Atari8RmtResult atari8_rmt_stream_set_tuning(Atari8RmtStream *stream,
         if (r!=ATARI8_RMT_OK) return r;
         r=set_tick_limit(stream,cycle.intro_ticks,cycle.loop_ticks,stream->control_loops);
         if (r!=ATARI8_RMT_OK) return r;
+        stream->control_cycle=cycle;
     }
     for (unsigned i=0;i<RMT_CHECKPOINT_COUNT;++i) {
         if (stream->checkpoints[i]) {
@@ -223,6 +225,7 @@ Atari8RmtResult atari8_rmt_stream_set_control_cycle_limit(Atari8RmtStream *strea
         stream->control_limited=true;
         stream->control_loops=loop_count;
         stream->control_max_ticks=max_ticks;
+        stream->control_cycle=cycle;
     }
     return result;
 }
@@ -236,6 +239,13 @@ bool atari8_rmt_stream_length(const Atari8RmtStream *stream, uint64_t *frames)
 {
     if (!stream || !frames || !stream->limited) return false;
     *frames=stream->length;
+    return true;
+}
+
+bool atari8_rmt_stream_control_cycle(const Atari8RmtStream *stream, Atari8RmtControlCycle *cycle)
+{
+    if (!stream || !cycle || !stream->control_limited) return false;
+    *cycle=stream->control_cycle;
     return true;
 }
 

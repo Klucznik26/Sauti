@@ -305,6 +305,7 @@ static void control_cycle_limit(bool stereo, bool ntsc, unsigned speed, bool tim
     uint32_t clock=ntsc ? 3579545u : 1773447u;
     int16_t full[2000][2], finite[2000][2];
     Atari8RmtStream *a=NULL, *b=NULL;
+    Atari8RmtControlCycle cycle={77,88};
     data[6+4]=1; data[6+6]=(uint8_t)speed;
     CHECK(atari8_rmt_stream_open(&a,data,size,0,8000,ntsc)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_open(&b,data,size,0,8000,ntsc)==ATARI8_RMT_OK);
@@ -317,7 +318,9 @@ static void control_cycle_limit(bool stereo, bool ntsc, unsigned speed, bool tim
     }
     CHECK(atari8_rmt_stream_set_timed_writes(a,timed)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_set_timed_writes(b,timed)==ATARI8_RMT_OK);
+    CHECK(!atari8_rmt_stream_control_cycle(a,&cycle) && cycle.intro_ticks==77 && cycle.loop_ticks==88);
     CHECK(atari8_rmt_stream_set_control_cycle_limit(a,2,1024)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_control_cycle(a,&cycle) && cycle.intro_ticks==1 && cycle.loop_ticks==4u*speed);
     expected=cycles*8000u*(ntsc ? 2u : 1u)/clock;
     CHECK(atari8_rmt_stream_length(a,&length) && length==expected && length<2000);
     CHECK(atari8_rmt_stream_set_control_cycle_limit(a,2,1)==ATARI8_RMT_LIMIT &&
@@ -325,6 +328,8 @@ static void control_cycle_limit(bool stereo, bool ntsc, unsigned speed, bool tim
     CHECK(atari8_rmt_stream_read(b,full,(size_t)length,&produced)==ATARI8_RMT_OK && produced==length);
     CHECK(atari8_rmt_stream_read(a,finite,(size_t)length+1u,&produced)==ATARI8_RMT_EOF &&
           produced==length && !memcmp(full,finite,(size_t)length*sizeof(full[0])));
+    atari8_rmt_stream_clear_limit(a);
+    CHECK(!atari8_rmt_stream_control_cycle(a,&cycle));
     atari8_rmt_stream_close(a); atari8_rmt_stream_close(b);
 }
 

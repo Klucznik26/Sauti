@@ -434,11 +434,18 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
     const RmtCodec *codec=state;
     const Atari8RmtInfo *info;
     Atari8RmtText text={0};
-    char integer_text[4];
+    char integer_text[24];
     bool atascii=false, metadata_key=false;
     if (!codec || !key) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     info=atari8_rmt_stream_info(codec->stream);
-    if (word_equal(key,"rmt.declared_song_count") || word_equal(key,"rmt.default_song")) {
+    if (word_equal(key,"rmt.control.intro_ticks") || word_equal(key,"rmt.control.loop_ticks")) {
+        Atari8RmtControlCycle cycle;
+        if (!atari8_rmt_stream_control_cycle(codec->stream,&cycle)) return MAKTABASAUTI_E_OUT_OF_RANGE;
+        uint64_t value=word_equal(key,"rmt.control.intro_ticks") ? cycle.intro_ticks : cycle.loop_ticks;
+        int n=snprintf(integer_text,sizeof(integer_text),"%llu",(unsigned long long)value);
+        if (n<0 || (size_t)n>=sizeof(integer_text)) return MAKTABASAUTI_E_INTERNAL;
+        text.data=(const uint8_t *)integer_text; text.size=(size_t)n; metadata_key=true;
+    } else if (word_equal(key,"rmt.declared_song_count") || word_equal(key,"rmt.default_song")) {
         if (info->version!=2u || !info->metadata) return MAKTABASAUTI_E_OUT_OF_RANGE;
         if (word_equal(key,"rmt.declared_song_count") && !info->metadata_has_song_count)
             return MAKTABASAUTI_E_OUT_OF_RANGE;
