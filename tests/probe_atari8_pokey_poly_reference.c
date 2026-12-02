@@ -133,7 +133,7 @@ static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjo
   unsigned phase=slow?p.phase114:p.phase28, period=slow?114:28, d=(period-phase)%period;
   if (!valid) continue;
   if (unjoin) {
-   if (p.counter[ch]<=4 || p.counter[ch+1]<p.counter[ch]+3 ||
+   if (p.counter[ch]<2 || p.counter[ch+1]<p.counter[ch]+3 ||
        (p.counter[ch+1]-p.counter[ch]-3)%256 || (p.counter[ch+1]-p.counter[ch]-3)/256>=256) continue;
   } else if (before_edge) {
    if (!p.counter[ch+1] || p.counter[ch+1]>256 || (d>0 && d<=4) || p.counter[ch]<=4) continue;

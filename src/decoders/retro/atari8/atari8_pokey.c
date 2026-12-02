@@ -219,7 +219,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
                         !p->borrow_skip_slow[ch+1] && !p->deferred_join_event[ch] &&
                         !p->join_pending_borrow[ch+1] && !p->join_preserve_low[ch+1] &&
-                        p->counter[ch]>4u && p->counter[ch+1]>=p->counter[ch]+3u &&
+                        p->counter[ch]>=2u && p->counter[ch+1]>=p->counter[ch]+3u &&
                         (p->counter[ch+1]-p->counter[ch]-3u)%256u==0u &&
                         (p->counter[ch+1]-p->counter[ch]-3u)/256u<256u) {
                         /* Separate the aggregate high count without changing
