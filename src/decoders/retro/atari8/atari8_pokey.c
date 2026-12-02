@@ -205,6 +205,15 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         p->stimer_fast_pending[ch+1]=true;
                         p->join_pending_borrow[ch+1]=true;
                         p->join_preserve_low[ch+1]=distance==1u;
+                    } else if ((value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
+                        !p->experimental_slow_irq && !p->stimer_delay &&
+                        !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
+                        !p->borrow_skip_slow[ch+1] && p->counter[ch+1] &&
+                        p->counter[ch+1]<=256u && p->counter[ch]>4u &&
+                        (distance==0u || distance>4u)) {
+                        /* Combine the independent high count with the
+                         * remaining phase of the fast low timer. */
+                        p->counter[ch+1]=(p->counter[ch+1]-1u)*256u+p->counter[ch]+3u;
                     } else affected|=3u<<ch;
                 }
                 if (!(changed&clock_bit)) continue;

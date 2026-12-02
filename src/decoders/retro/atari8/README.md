@@ -3292,12 +3292,18 @@ to the separate experimental slow-IRQ model. The optional
 including overlapping STIMER writes, and matches another 39,200,800 output
 clocks after manual phase alignment. It preserves the distinction between
 an event already in flight and one canceled by STIMER when switching to slow.
-Joined-mode transitions remain approximate. The optional
-`--linked-switch-diagnostic` changes only the join bit on a fast pair
+Joining a fast pair away from a slow edge now combines the independent
+high count with the remaining fast low count. The optional
+`--linked-join-phase-test` and `--linked-join-phase-stimer-test` each
+compare both outputs over 3,000 clocks in 157,456 cases, with selected
+frequency changes and, in the latter, a simultaneous STIMER. These directed
+cases cover both pairs and slow dividers; they do not establish unlinking
+or general transition accuracy. Joined-mode transitions remain approximate.
+The optional `--linked-switch-diagnostic` changes only the join bit on a fast pair
 while writing random low-channel AUDF values. After manual slow-phase
-alignment and a 1,000-clock warmup, 19,530,476 of 39,200,800 low-channel
+alignment and a 1,000-clock warmup, 19,569,574 of 39,200,800 low-channel
 output clocks differ from the reference; the first observed mismatch is
-divider 0, channel 0, seed 1, tick 1140. This intentionally reports the
+divider 0, channel 0, seed 1, tick 1000. This intentionally reports the
 known gap without treating it as a passing accuracy test. A smaller
 `--linked-pending-reload-diagnostic` joins three clocks before the modeled
 slow edge with a zero high AUDF. Both pairs now match over that case after
