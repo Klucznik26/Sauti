@@ -211,7 +211,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         !p->experimental_slow_irq && !p->stimer_delay &&
                         !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
                         !p->borrow_skip_slow[ch+1] && p->counter[ch+1] &&
-                        p->counter[ch+1]<=256u && p->counter[ch]>4u &&
+                        p->counter[ch+1]<=256u && p->counter[ch]>=2u &&
                         (distance==0u || distance>4u)) {
                         /* Combine the independent high count with the
                          * remaining phase of the fast low timer. */
