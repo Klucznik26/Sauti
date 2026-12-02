@@ -13,6 +13,7 @@ typedef struct {
     uint8_t fast_borrow_capture[4];
     bool fast_borrow_real[4]; /* event was not suppressed by STIMER */
     uint8_t deferred_join_event[4]; /* in-flight low event across pair reload */
+    bool join_late_low[4]; /* short low reload overlaps a high borrow */
     bool join_pending_borrow[4]; /* high borrow captured when joining */
     bool unjoin_last_low[4]; /* last low borrow still belongs to the pair */
     uint8_t unjoin_delayed_high[4]; /* high event already in flight */

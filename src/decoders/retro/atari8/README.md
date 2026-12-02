@@ -3315,7 +3315,7 @@ reload. All four checks manually align the slow phase. Joined-mode
 transitions remain approximate.
 The optional `--linked-switch-diagnostic` changes only the join bit on a fast pair
 while writing random low-channel AUDF values. After manual slow-phase
-alignment and a 1,000-clock warmup, 18,484,528 of 39,200,800 low-channel
+alignment and a 1,000-clock warmup, 18,447,502 of 39,200,800 low-channel
 output clocks differ from the reference; the first observed mismatch is
 divider 0, channel 0, seed 1, tick 5003. This intentionally reports the
 known gap without treating it as a passing accuracy test. A smaller
@@ -3323,7 +3323,7 @@ known gap without treating it as a passing accuracy test. A smaller
 slow edge with a zero high AUDF. Both pairs now match over that case after
 preserving the high timer's pending reload. The optional
 `--linked-pending-reload-test` compares both outputs for 2,500 clocks in
-8,792 cases covering both pairs, both slow dividers, six low frequencies,
+9,216 cases covering both pairs, both slow dividers, six low frequencies,
 four high frequencies, switches one to four clocks before the slow edge,
 and frequency writes at the switch. On the final clock, the high timer
 captures its previous AUDF and preserves the low timer countdown. When
@@ -3331,13 +3331,12 @@ the two timer borrows overlap, the model also preserves low events with
 two or more clocks remaining. When both borrows complete in the same
 clock, the joined reload captures the previous frequency values. The optional
 `--linked-overlap-diagnostic` also covers a low event due before the high
-event: 424 of 576 directed cases still differ from the reference in at least
-one of the following 2,500 clocks. A second optional probe,
-`--linked-overlap-stimer-diagnostic`, isolates a low event one clock away,
-a high event four clocks away and STIMER two clocks after joining; all 168
-cases currently differ in the existing model. These diagnostics are not
-passing tests.
-The optional `--linked-pending-stimer-test` repeats these 8,792 cases
+event: all 576 directed cases now match for 2,500 clocks. A second optional
+probe, `--linked-overlap-stimer-diagnostic`, isolates a low event one clock
+away, a high event four clocks away and STIMER two clocks after joining; all
+168 cases match. These checks cover selected frequencies and write timings,
+not every overlapping timer transition.
+The optional `--linked-pending-stimer-test` repeats these 9,216 cases
 with STIMER written immediately after the join and also matches both
 outputs. The corresponding `--linked-pending-stimer-delay1-test`,
 `--linked-pending-stimer-delay2-test` and
