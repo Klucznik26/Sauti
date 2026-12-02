@@ -115,6 +115,60 @@ static int linked_fast_frequency_test(void)
     return 0;
 }
 
+/* Check AUDF writes in each pending fast borrow phase through a clock
+ * change and an optional switch back. The two slow-clock phases are aligned
+ * for this diagnostic; it does not validate general AUDCTL transitions. */
+static int fast_borrow_switch_test(void)
+{
+    unsigned cases=0;
+    for (unsigned ch=0;ch<=2;ch+=2) for (unsigned back=0;back<2;++back)
+    for (unsigned pending=1;pending<=3;++pending) for (unsigned offset=0;offset<=pending;++offset) {
+        ad_pokey reference;
+        Atari8Pokey actual;
+        uint8_t fast=ch ? 0x20u : 0x40u;
+        ad_pokey_init(&reference,1773447u,48000u);
+        atari8_pokey_reset(&actual,false);
+        actual.experimental_stimer=true; actual.experimental_slow_irq=true;
+        ad_pokey_write(&reference,W_SKCTL,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,W_AUDCTL,fast);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch),8);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch+1u),0xaf);
+        if (!atari8_pokey_write(&actual,8,fast) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch),8) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
+        ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
+        if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        actual.phase28=(actual.phase28+25u)%28u;
+        ad_pokey_advance(&reference,100); atari8_pokey_step(&actual,100);
+        unsigned wait=0;
+        while (actual.counter[ch]!=pending && wait++<100u) {
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+        }
+        if (actual.counter[ch]!=pending) return 1;
+        ad_pokey_write(&reference,W_AUDCTL,0);
+        if (!atari8_pokey_write(&actual,8,0)) return 1;
+        if (back) {
+            ad_pokey_write(&reference,W_AUDCTL,fast);
+            if (!atari8_pokey_write(&actual,8,fast)) return 1;
+        }
+        ad_pokey_advance(&reference,offset); atari8_pokey_step(&actual,offset);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch),17);
+        if (!atari8_pokey_write(&actual,(uint8_t)(2u*ch),17)) return 1;
+        for (unsigned tick=0;tick<3000u;++tick) {
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (actual.output[ch]!=reference.out[ch]) {
+                fprintf(stderr,"borrow switch ch=%u back=%u pending=%u offset=%u tick=%u\n",ch,back,pending,offset,tick);
+                return 1;
+            }
+        }
+        ++cases;
+    }
+    printf("PASS: %u fast borrow switch cases, 108000 output clocks\n",cases);
+    return 0;
+}
+
 /* Compare the digital waveform once the two models' slow-clock phases
  * are aligned. This isolates noise sampling from the separately modeled
  * prescaler and STIMER startup timing. */
@@ -252,7 +306,8 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--fast-diagnostic")) return fast_frequency_diagnostic(false);
     if (argc==2 && !strcmp(argv[1],"--fast-stimer-diagnostic")) return fast_frequency_diagnostic(true);
     if (argc==2 && !strcmp(argv[1],"--joined-fast-test")) return linked_fast_frequency_test();
-    if (argc!=1) { fprintf(stderr,"usage: %s [--fast-diagnostic|--fast-stimer-diagnostic|--joined-fast-test]\n",argv[0]); return 2; }
+    if (argc==2 && !strcmp(argv[1],"--borrow-switch-test")) return fast_borrow_switch_test();
+    if (argc!=1) { fprintf(stderr,"usage: %s [--fast-diagnostic|--fast-stimer-diagnostic|--joined-fast-test|--borrow-switch-test]\n",argv[0]); return 2; }
     for (uint32_t seed=1;seed<=10u;++seed) {
         ad_pokey reference;
         Atari8Pokey actual;

@@ -181,6 +181,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         /* Underflow already occurred: its borrow completes
                          * on the master clock even after selecting slow. */
                         p->fast_borrow[ch]=(uint8_t)p->counter[ch];
+                        p->fast_borrow_capture[ch]=p->audf[ch];
                         p->counter[ch]=1u; /* replaced at borrow completion */
                     }
                 }
@@ -336,8 +337,14 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             }
             bool completed_fast_borrow=false;
             if (p->fast_borrow[ch]) {
-                if (--p->fast_borrow[ch]) continue;
-                p->counter[ch]=reload(p,ch);
+                if (--p->fast_borrow[ch]) {
+                    p->fast_borrow_capture[ch]=p->audf[ch];
+                    continue;
+                }
+                /* The reload samples AUDF one clock before the output
+                 * event, even if AUDCTL changed during the borrow. */
+                p->counter[ch]=(uint32_t)p->fast_borrow_capture[ch]+
+                    (fast_timer(p->audctl,ch) ? 4u : 1u);
                 completed_fast_borrow=true;
             } else {
                 if (!fast_timer(p->audctl, ch) && !slow_tick) continue;

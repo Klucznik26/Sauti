@@ -10,6 +10,7 @@ typedef struct {
     uint32_t counter[4];
     /* Remaining fast-timer borrow cycles when switching to slow clock. */
     uint8_t fast_borrow[4];
+    uint8_t fast_borrow_capture[4];
     uint8_t fast_reload_capture[4];
     uint8_t fast_reload_high[4];
     bool fast_reload_valid[4];
