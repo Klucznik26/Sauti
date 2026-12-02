@@ -3332,7 +3332,11 @@ two or more clocks remaining. When both borrows complete in the same
 clock, the joined reload captures the previous frequency values. The optional
 `--linked-overlap-diagnostic` also covers a low event due before the high
 event: 424 of 576 directed cases still differ from the reference in at least
-one of the following 2,500 clocks. This diagnostic is not a passing test.
+one of the following 2,500 clocks. A second optional probe,
+`--linked-overlap-stimer-diagnostic`, isolates a low event one clock away,
+a high event four clocks away and STIMER two clocks after joining; all 168
+cases currently differ in the existing model. These diagnostics are not
+passing tests.
 The optional `--linked-pending-stimer-test` repeats these 8,792 cases
 with STIMER written immediately after the join and also matches both
 outputs. The corresponding `--linked-pending-stimer-delay1-test`,

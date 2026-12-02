@@ -138,7 +138,7 @@ static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjo
   } else if (before_edge) {
    if (!p.counter[ch+1] || p.counter[ch+1]>256 || (d>0 && d<=4) || p.counter[ch]<2) continue;
   } else if (p.counter[ch+1]!=1 || d<1 || d>4 ||
-             (overlap_diagnostic ? p.counter[ch]!=1u :
+             (overlap_diagnostic ? (p.counter[ch]!=1u || (stimer_at==2 && d!=4u)) :
               (p.counter[ch]<=d && (d<2 || p.counter[ch]<2) &&
                !(d==1u && p.counter[ch]==1u)))) continue;
   cases++;ad_pokey_write(&ref,W_AUDCTL,fast|slow|(unjoin ? 0 : join));atari8_pokey_write(&p,8,fast|slow|(unjoin ? 0 : join));
@@ -634,6 +634,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--joined-fast-test")) return linked_fast_frequency_test(false,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-test")) return linked_fast_frequency_test(true,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-low-diagnostic")) return linked_fast_frequency_test(true,true);
+    if (argc==2 && !strcmp(argv[1],"--linked-overlap-stimer-diagnostic")) return linked_pending_reload_test(2,false,false,false,true);
     if (argc==2 && !strcmp(argv[1],"--linked-overlap-diagnostic")) return linked_pending_reload_test(-1,false,false,false,true);
     if (argc==2 && !strcmp(argv[1],"--linked-unjoin-default-test")) return linked_pending_reload_test(-1,true,true,true,false);
     if (argc==2 && !strcmp(argv[1],"--linked-join-default-test")) return linked_pending_reload_test(-1,true,false,true,false);
