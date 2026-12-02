@@ -3329,6 +3329,9 @@ and frequency writes at the switch. On the final clock, the high timer
 captures its previous AUDF and preserves the low timer countdown. When
 the two timer borrows overlap, the model also preserves low events with
 two or more clocks remaining; the one-clock overlap remains approximate.
+The optional `--linked-overlap-diagnostic` isolates that last-clock case:
+all 576 directed cases differ from the reference in at least one of the
+following 2,500 clocks. This is diagnostic evidence, not a passing test.
 The optional `--linked-pending-stimer-test` repeats these 8,640 cases
 with STIMER written immediately after the join and also matches both
 outputs. The corresponding `--linked-pending-stimer-delay1-test`,
