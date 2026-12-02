@@ -3520,6 +3520,18 @@ This particular interval therefore differs by only 2.22°, despite the larger
 absolute phase difference. It does not exclude other note or timer cases.
 `tests/probe_atari8_rmt_pcm_note_ab.py` can compare two supplied mono modules
 at a stable pure-tone frame, checking both reference register traces first.
+An independent startup-tone probe measures the same renderers without any
+frequency change. At 0.5 seconds the Sauti-versus-ASAP phase is +146.87°
+for AUDF 121 and +161.18° for AUDF 217; the `multiecho` measurements above
+are about +147° and -16° respectively. The near-180° difference at AUDF
+217 is consistent with opposite waveform polarity after the earlier notes,
+but it does not identify which startup or timer behavior is physically
+correct. The probe checks the first 28 register rows and prints four phase
+measurements per tone; it does not verify intermediate register writes.
+
+    python3 tests/probe_atari8_rmt_pcm_startup.py build/rmt-regression/render \
+        /path/to/asapconv build/rmt-regression/registers /path/to/asapscan
+
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.
