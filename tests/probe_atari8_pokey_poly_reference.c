@@ -66,6 +66,49 @@ static int clock_switch_stress(bool linked_mode)
 }
 
 
+/* Keep this reproducer separate from the randomized transition probe: it
+ * places a single join in the final clocks before the slow high timer edge. */
+static int linked_pending_reload_diagnostic(void)
+{
+    for (unsigned slow=0;slow<2u;++slow) for (unsigned ch=0;ch<4u;ch+=2u) {
+        ad_pokey reference;
+        Atari8Pokey actual;
+        uint8_t fast=ch ? 0x20u : 0x40u, join=ch ? 0x08u : 0x10u;
+        unsigned first=0, mismatches=0;
+        unsigned switch_tick=slow ? 2006u : 1927u;
+        ad_pokey_init(&reference,1773447u,48000u);
+        atari8_pokey_reset(&actual,false);
+        actual.experimental_stimer=true;
+        ad_pokey_write(&reference,W_SKCTL,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,W_AUDCTL,(uint8_t)(fast|slow));
+        ad_pokey_write(&reference,(uint8_t)(2u*ch),17);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch+1u),0xaf);
+        if (!atari8_pokey_write(&actual,8,(uint8_t)(fast|slow)) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch),17) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
+        ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
+        if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        if (slow) actual.phase114=(actual.phase114+108u)%114u;
+        else actual.phase28=(actual.phase28+22u)%28u;
+        for (unsigned tick=1;tick<=switch_tick+173u;++tick) {
+            if (tick==switch_tick) {
+                ad_pokey_write(&reference,W_AUDCTL,(uint8_t)(fast|slow|join));
+                if (!atari8_pokey_write(&actual,8,(uint8_t)(fast|slow|join))) return 1;
+            }
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (tick>=1000u && actual.output[ch]!=reference.out[ch]) {
+                if (!first) first=tick;
+                ++mismatches;
+            }
+        }
+        printf("DIAGNOSTIC join near high edge: divider=%u ch=%u first=%u mismatches=%u\n",
+               slow,ch,first,mismatches);
+    }
+    return 0;
+}
+
 static int fast_frequency_diagnostic(bool with_stimer, bool extended, bool frequent)
 {
     uint64_t mismatches=0, compared=0;
@@ -547,6 +590,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--joined-fast-test")) return linked_fast_frequency_test(false,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-test")) return linked_fast_frequency_test(true,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-low-diagnostic")) return linked_fast_frequency_test(true,true);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-diagnostic")) return linked_pending_reload_diagnostic();
     if (argc==2 && !strcmp(argv[1],"--linked-switch-diagnostic")) return clock_switch_stress(true);
     if (argc==2 && !strcmp(argv[1],"--clock-switch-stress-test")) return clock_switch_stress(false);
     if (argc==2 && !strcmp(argv[1],"--borrow-switch-test")) return fast_borrow_switch_test();
