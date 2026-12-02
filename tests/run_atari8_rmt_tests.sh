@@ -25,6 +25,12 @@ flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefi
 "$CC" $flags tests/test_atari8_pokey.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/pokey"
 "$out/pokey"
 "$out/pcm"
+if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
+    "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_poly_reference.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
+        -lm -o "$out/pokey-poly-reference"
+    "$out/pokey-poly-reference"
+fi
 
 # Deliberate word splitting supplies the fixed source and compiler flag lists.
 for test in atari8_rmt atari8_rmt_voice atari8_rmt_cycle atari8_rmt_player atari8_rmt_stream; do

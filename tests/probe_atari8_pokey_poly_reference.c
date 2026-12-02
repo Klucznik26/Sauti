@@ -1,0 +1,244 @@
+/* Optional differential check against a locally supplied c012294 reference.
+ * The reference is compiled separately for this test and is not bundled. */
+#include "c012294.h"
+#include "../src/decoders/retro/atari8/atari8_pokey.h"
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+/* Report, rather than hide, outstanding fast AUDF timing differences. */
+static int fast_frequency_diagnostic(bool with_stimer)
+{
+    uint64_t mismatches=0, compared=0;
+    unsigned first_seed=0, first_ch=0, first_tick=0;
+    for (uint32_t seed=1;seed<=20u;++seed) for (unsigned ch=0;ch<4;ch+=2) {
+        ad_pokey reference;
+        Atari8Pokey actual;
+        uint32_t random=seed;
+        unsigned cooldown=0;
+        uint8_t ctl=ch ? 0x20u : 0x40u;
+        ad_pokey_init(&reference,1773447u,48000u);
+        atari8_pokey_reset(&actual,false);
+        actual.experimental_stimer=true; actual.experimental_slow_irq=true;
+        ad_pokey_write(&reference,W_SKCTL,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,W_AUDCTL,ctl);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch),17);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch+1u),0xaf);
+        if (!atari8_pokey_write(&actual,8,ctl) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch),17) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
+        ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
+        if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        for (unsigned tick=1;tick<=50000u;++tick) {
+            random^=random<<13; random^=random>>17; random^=random<<5;
+            if (with_stimer && (random&2047u)==1u) {
+                ad_pokey_write(&reference,W_STIMER,0);
+                if (!atari8_pokey_write(&actual,9,0)) return 1;
+                cooldown=12u;
+            }
+            if ((random&7u)==0u) {
+                uint8_t next=(uint8_t)(random>>8);
+                ad_pokey_write(&reference,(uint8_t)(2u*ch),next);
+                if (!atari8_pokey_write(&actual,(uint8_t)(2u*ch),next)) return 1;
+            }
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (cooldown) { --cooldown; continue; }
+            if (tick<1000u) continue;
+            ++compared;
+            if (actual.output[ch]!=reference.out[ch]) {
+                if (!mismatches) { first_seed=(unsigned)seed; first_ch=ch; first_tick=tick; }
+                ++mismatches;
+            }
+        }
+    }
+    printf("DIAGNOSTIC%s: %llu/%llu fast output clocks differ",
+           with_stimer ? " with STIMER" : "",
+           (unsigned long long)mismatches,(unsigned long long)compared);
+    if (mismatches) printf("; first seed=%u channel=%u tick=%u",first_seed,first_ch,first_tick);
+    putchar('\n');
+    return 0;
+}
+
+/* Compare the digital waveform once the two models' slow-clock phases
+ * are aligned. This isolates noise sampling from the separately modeled
+ * prescaler and STIMER startup timing. */
+static int compare_waveforms(void)
+{
+    for (unsigned ntsc=0;ntsc<2;++ntsc) for (unsigned mode=0;mode<2;++mode)
+    for (unsigned ch=0;ch<4;++ch) for (unsigned frequency=0;frequency<4;++frequency) {
+        ad_pokey reference;
+        Atari8Pokey actual;
+        uint8_t audf=(uint8_t)(frequency*7u), ctl=mode ? 0x80u : 0u;
+        ad_pokey_init(&reference,ntsc ? 1789773u : 1773447u,48000u);
+        atari8_pokey_reset(&actual,ntsc!=0);
+        ad_pokey_write(&reference,W_SKCTL,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,W_AUDCTL,ctl);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch),audf);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch+1u),0x8f);
+        if (!atari8_pokey_write(&actual,8,ctl) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch),audf) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0x8f)) return 1;
+        ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
+        if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        /* Align the first slow timer event to the independent reference. */
+        actual.phase28=(actual.phase28+22u)%28u;
+        for (unsigned tick=0;tick<12000u;++tick) {
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (tick>=100u && actual.output[ch]!=reference.out[ch]) {
+                fprintf(stderr,"waveform ntsc=%u mode=%u channel=%u audf=%u tick=%u\n",
+                        ntsc,mode,ch,(unsigned)audf,tick);
+                return 1;
+            }
+        }
+    }
+    puts("PASS: 64 phase-aligned noise outputs, 761600 clocks");
+    return 0;
+}
+
+/* Diagnostic only: use a pure-tone transition as a timer-event marker,
+ * then sample the shared noise three clocks later. This does not change
+ * the production timer or waveform path. */
+static int compare_delayed_sampling(void)
+{
+    for (unsigned ntsc=0;ntsc<2;++ntsc) for (unsigned mode=0;mode<2;++mode)
+    for (unsigned slow=0;slow<2;++slow)
+    for (unsigned sweep=0;sweep<2;++sweep)
+    for (unsigned ch=0;ch<4;++ch) for (unsigned frequency=0;frequency<4;++frequency) {
+        ad_pokey reference;
+        Atari8Pokey actual;
+        uint8_t audf=(uint8_t)(frequency*7u), ctl=(uint8_t)((mode ? 0x80u : 0u)|slow);
+        unsigned due=0, output=0;
+        ad_pokey_init(&reference,ntsc ? 1789773u : 1773447u,48000u);
+        atari8_pokey_reset(&actual,ntsc!=0);
+        actual.experimental_stimer=true; actual.experimental_slow_irq=true;
+        ad_pokey_write(&reference,W_SKCTL,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,W_AUDCTL,ctl);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch),audf);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch+1u),0x8f);
+        if (!atari8_pokey_write(&actual,8,ctl) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch),audf) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
+        ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
+        if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        uint8_t previous=actual.output[ch];
+        for (unsigned tick=1;tick<=12000u;++tick) {
+            if (sweep && tick%137u==0u) {
+                uint8_t next=(uint8_t)(((tick/137u)*13u)%32u);
+                ad_pokey_write(&reference,(uint8_t)(2u*ch),next);
+                if (!atari8_pokey_write(&actual,(uint8_t)(2u*ch),next)) return 1;
+            }
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (actual.output[ch]!=previous) {
+                previous=actual.output[ch];
+                if (tick>10u) due=tick+3u;
+            }
+            if (due==tick) { output=(actual.noise_history[2]>>ch)&1u; due=0; }
+            if (tick>=(slow ? (sweep ? 5000u : 3000u) : 1000u) && output!=reference.out[ch]) {
+                fprintf(stderr,"delayed sample ntsc=%u mode=%u slow=%u sweep=%u channel=%u audf=%u tick=%u\n",
+                        ntsc,mode,slow,sweep,ch,(unsigned)audf,tick);
+                return 1;
+            }
+        }
+    }
+    puts("PASS: 256 diagnostic delayed noise outputs, 2432256 clocks");
+    return 0;
+}
+
+/* In the experimental fast mode the timer marker and reference noise
+ * sampling coincide; frequency changes are tested separately. */
+static int compare_fast_sampling(void)
+{
+    for (unsigned ntsc=0;ntsc<2;++ntsc) for (unsigned mode=0;mode<2;++mode)
+    for (unsigned ch=0;ch<4;ch+=2) for (unsigned frequency=0;frequency<4;++frequency) {
+        ad_pokey reference;
+        Atari8Pokey actual;
+        uint8_t audf=(uint8_t)(frequency*7u);
+        uint8_t ctl=(uint8_t)((mode ? 0x80u : 0u)|(ch ? 0x20u : 0x40u));
+        unsigned output=0;
+        ad_pokey_init(&reference,ntsc ? 1789773u : 1773447u,48000u);
+        atari8_pokey_reset(&actual,ntsc!=0);
+        actual.experimental_stimer=true; actual.experimental_slow_irq=true;
+        ad_pokey_write(&reference,W_SKCTL,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,W_AUDCTL,ctl);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch),audf);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch+1u),0x8f);
+        if (!atari8_pokey_write(&actual,8,ctl) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch),audf) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
+        ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
+        if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        uint8_t previous=actual.output[ch];
+        for (unsigned tick=1;tick<=12000u;++tick) {
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (actual.output[ch]!=previous) {
+                previous=actual.output[ch];
+                if (tick>10u) output=(actual.noise_history[2]>>ch)&1u;
+            }
+            if (tick>=1000u && output!=reference.out[ch]) {
+                fprintf(stderr,"fast sample ntsc=%u mode=%u channel=%u audf=%u tick=%u\n",
+                        ntsc,mode,ch,(unsigned)audf,tick);
+                return 1;
+            }
+        }
+    }
+    puts("PASS: 32 diagnostic fast noise outputs, 352032 clocks");
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc==2 && !strcmp(argv[1],"--fast-diagnostic")) return fast_frequency_diagnostic(false);
+    if (argc==2 && !strcmp(argv[1],"--fast-stimer-diagnostic")) return fast_frequency_diagnostic(true);
+    if (argc!=1) { fprintf(stderr,"usage: %s [--fast-diagnostic|--fast-stimer-diagnostic]\n",argv[0]); return 2; }
+    for (uint32_t seed=1;seed<=10u;++seed) {
+        ad_pokey reference;
+        Atari8Pokey actual;
+        uint32_t random=seed;
+        ad_pokey_init(&reference,1773447u,48000u);
+        atari8_pokey_reset(&actual,false);
+        ad_pokey_write(&reference,W_SKCTL,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50);
+        atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,W_SKCTL,3);
+        if (!atari8_pokey_write(&actual,15,3)) return 1;
+        for (unsigned tick=0;tick<50000u;++tick) {
+            uint8_t got, expected;
+            random^=random<<13; random^=random>>17; random^=random<<5;
+            if ((random&7u)==0u) {
+                uint8_t mode=(uint8_t)((random>>8)&128u);
+                ad_pokey_write(&reference,W_AUDCTL,mode);
+                if (!atari8_pokey_write(&actual,8,mode)) return 1;
+            }
+            if ((random&63u)==1u) {
+                uint8_t skctl=(random&2048u) ? 0u : 3u;
+                ad_pokey_write(&reference,W_SKCTL,skctl);
+                if (!atari8_pokey_write(&actual,15,skctl)) return 1;
+            }
+            ad_pokey_advance(&reference,1);
+            atari8_pokey_step(&actual,1);
+            if (!atari8_pokey_read(&actual,10,&got)) return 1;
+            expected=ad_pokey_read(&reference,R_RANDOM);
+            /* The four low bits are the phase-delayed inputs for all four
+             * audio channels, not just the generator's newest bit. */
+            if (got!=expected || (actual.noise_history[2]&15u)!=(reference.noise917_history&15u)) {
+                fprintf(stderr,"seed=%u tick=%u RANDOM=%02x/%02x noise=%x/%x\n",
+                        (unsigned)seed,tick,(unsigned)got,(unsigned)expected,
+                        actual.noise_history[2]&15u,reference.noise917_history&15u);
+                return 1;
+            }
+        }
+    }
+    puts("PASS: 500000 shared-noise reference clocks");
+    if (compare_waveforms()) return 1;
+    if (compare_delayed_sampling()) return 1;
+    return compare_fast_sampling();
+}

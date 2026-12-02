@@ -183,8 +183,8 @@ static void test_mixed_clocks(void)
 /* Verify full polynomial cycles, uniqueness and output balance. */
 static void test_polynomials(void)
 {
-    static const unsigned periods[] = {15, 31, 511, 131071};
-    for (unsigned i = 0; i < 4; ++i) {
+    static const unsigned periods[] = {15, 31};
+    for (unsigned i = 0; i < 2; ++i) {
         Atari8Pokey p;
         atari8_pokey_reset(&p, false);
         unsigned initial = p.poly[i];
@@ -195,7 +195,21 @@ static void test_polynomials(void)
             CHECK((p.poly[i] == initial) == (n + 1 == periods[i]));
             ones += p.noise_history[i] & 1u;
         }
-        CHECK(ones == (periods[i] + (i < 2 ? 0u : 1u)) / 2u);
+        CHECK(ones == periods[i] / 2u);
+    }
+    for (unsigned short_mode=0;short_mode<2;++short_mode) {
+        Atari8Pokey p;
+        unsigned period=short_mode ? 511u : 131071u, ones=0;
+        atari8_pokey_reset(&p,false);
+        CHECK(atari8_pokey_write(&p,8,short_mode ? 0x80u : 0u));
+        atari8_pokey_step(&p,100);
+        uint32_t initial=p.poly_shared;
+        for (unsigned n=0;n<period;++n) {
+            atari8_pokey_step(&p,1);
+            CHECK((p.poly_shared==initial)==(n+1u==period));
+            ones+=p.noise_history[2]&1u;
+        }
+        CHECK(ones==period/2u);
     }
 }
 
@@ -242,8 +256,7 @@ static void test_waveforms(void)
                         if (mode & 1)
                             expected[ch] = 1 - expected[ch];
                         else {
-                            unsigned source = (mode & 2) ? 0 :
-                                              (short_noise ? 2 : 3);
+                            unsigned source = (mode & 2) ? 0 : 2;
                             expected[ch] = (p.noise_history[source] >> ch) & 1;
                         }
                     }
@@ -653,14 +666,14 @@ static void test_random(bool short_mode)
     atari8_pokey_step(&p, 9);
     CHECK(random_byte(&p) == 255);
     CHECK(p.poly[0] == 15u && p.poly[1] == 31u);
-    CHECK(p.poly[2] == 511u && p.poly[3] == 131071u);
+    CHECK(p.poly_shared == 255u);
     atari8_pokey_step(&p, 200);
     CHECK(random_byte(&p) == 255);
     CHECK(atari8_pokey_write(&p, 15, 3));
-    /* From the all-ones seed the first three feedback bits are zero. */
-    for (unsigned i = 0; i < 3; ++i) {
+    /* A register write reaches the shared generator on the next clock. */
+    for (unsigned i = 0; i < 4; ++i) {
         atari8_pokey_step(&p, 1);
-        CHECK(random_byte(&p) == (255u >> (i + 1)));
+        CHECK(random_byte(&p) == (255u >> i));
     }
     CHECK(!atari8_pokey_write(&p, 15, 0x0b));
     CHECK(p.skctl == 3);
@@ -682,6 +695,47 @@ static void test_random_scanline(void)
         atari8_pokey_step(&p, 114);
         CHECK(random_byte(&p) == sequence[i]);
     }
+}
+
+static void test_random_mode_switch(void)
+{
+    /* Reference samples from the independent c012294 model after a long
+     * initialization, eight release clocks and another 100 clocks. */
+    static const uint8_t expected[2][20]={
+        {0x18,0x0c,0x86,0xc3,0x61,0xb0,0x58,0xac,0x56,0xab,0x55,0x2a,0x95,0xca,0xe5,0x72,0x39,0x9c,0x4e,0x27},
+        {0x79,0xbc,0x5e,0x2f,0x97,0xcb,0xe5,0xf2,0x79,0xbc,0x5e,0xaf,0x57,0x2b,0x95,0xca,0x65,0xb2,0x59,0xac}
+    };
+    static const char *noise[2]={"11001111001010101100","11000010110000101011"};
+    for (unsigned initial=0;initial<2;++initial) {
+        Atari8Pokey p;
+        atari8_pokey_reset(&p,false);
+        CHECK(atari8_pokey_write(&p,15,0));
+        CHECK(atari8_pokey_write(&p,8,initial ? 0x80u : 0u));
+        atari8_pokey_step(&p,50);
+        CHECK(atari8_pokey_write(&p,15,3));
+        atari8_pokey_step(&p,108);
+        uint8_t before=random_byte(&p);
+        CHECK(atari8_pokey_write(&p,8,initial ? 0u : 0x80u));
+        CHECK(random_byte(&p)==before);
+        for (unsigned i=0;i<20;++i) {
+            CHECK(random_byte(&p)==expected[initial][i]);
+            atari8_pokey_step(&p,1);
+            CHECK((p.noise_history[2]&1u)==(unsigned)(noise[initial][i]-'0'));
+        }
+    }
+    /* A different switching phase distinguishes the old and new feedback
+     * paths; the reference values follow the same initialized timeline. */
+    { static const uint8_t expected_edge[]={0x3c,0x9e,0xcf,0xe7,0xf3,0xf9,0xfc,0x7e};
+      Atari8Pokey p;
+      atari8_pokey_reset(&p,false);
+      CHECK(atari8_pokey_write(&p,15,0)); atari8_pokey_step(&p,50);
+      CHECK(atari8_pokey_write(&p,15,3));
+      atari8_pokey_step(&p,36); CHECK(atari8_pokey_write(&p,8,0x80));
+      atari8_pokey_step(&p,256); CHECK(atari8_pokey_write(&p,8,0));
+      for (unsigned i=0;i<sizeof(expected_edge);++i) {
+          CHECK(random_byte(&p)==expected_edge[i]);
+          atari8_pokey_step(&p,1);
+      } }
 }
 
 static void test_skctl_clocks(unsigned divider)
@@ -1075,6 +1129,7 @@ int main(void)
     test_random(false);
     test_random(true);
     test_random_scanline();
+    test_random_mode_switch();
     test_skctl_clocks(28);
     test_skctl_clocks(114);
     test_polynomials();

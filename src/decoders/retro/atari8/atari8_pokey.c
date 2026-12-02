@@ -73,24 +73,39 @@ static bool relink_slow_timers(Atari8Pokey *p, unsigned low, bool joining)
     return true;
 }
 
-/* Right-shifting representations of the documented polynomial
- * sequences. The short audio sequences have inverted polarity.
- * The 9/17-bit generator is temporarily represented by two free-running
- * registers; switching between them is not yet hardware-exact. */
+/* Right-shifting representations of the documented polynomial sequences.
+ * The long generator shares its state between both selectable lengths. */
 static void clock_noise(Atari8Pokey *p, bool initializing)
 {
-    static const uint8_t width[] = {4, 5, 9, 17};
-    static const uint8_t tap[] = {1, 2, 5, 5};
+    static const uint8_t width[] = {4, 5};
+    static const uint8_t tap[] = {1, 2};
 
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < 2; ++i) {
         uint32_t s = p->poly[i];
         uint32_t feedback = initializing ? 1u : ((s ^ (s >> tap[i])) & 1u);
         s = (s >> 1) | (feedback << (width[i] - 1));
         p->poly[i] = s;
-        unsigned bit = (s & 1u) ^ (i < 2 ? 1u : 0u);
+        unsigned bit = (s & 1u) ^ 1u;
         p->noise_history[i] =
             (uint8_t)(((unsigned)p->noise_history[i] << 1 | bit) & 15u);
     }
+    /* The shared generator retains both portions across mode changes.
+     * Register writes reach the shift chain one clock later; its selected
+     * feedback path has an additional one-clock state. See the POKEY
+     * noise-generator description in the Altirra Hardware Reference and
+     * tests/probe_atari8_pokey_poly_reference.c for differential checks. */
+    uint32_t s=p->poly_shared;
+    uint8_t visible=(uint8_t)(s>>8), extension=(uint8_t)s;
+    unsigned feedback=1u^(((visible>>5)^visible)&1u);
+    unsigned select=p->poly_select_delay;
+    unsigned top=initializing ? 0u :
+        (select ? (feedback & p->poly_feedback_delay) : (extension&1u));
+    uint8_t next_visible=(uint8_t)((visible>>1)|(((s>>16)&1u)<<7));
+    uint8_t next_extension=(uint8_t)((extension>>1)|(feedback<<7));
+    p->poly_shared=(top<<16)|((uint32_t)next_visible<<8)|next_extension;
+    p->poly_feedback_delay=(uint8_t)select;
+    p->poly_select_delay=(uint8_t)((p->audctl>>7)&1u);
+    p->noise_history[2]=(uint8_t)(((unsigned)p->noise_history[2]<<1 | ((visible>>1)&1u))&15u);
 }
 
 static void clock_waveform(Atari8Pokey *p, unsigned ch)
@@ -101,7 +116,7 @@ static void clock_waveform(Atari8Pokey *p, unsigned ch)
     if (mode & 0x20) {
         p->output[ch] ^= 1;
     } else {
-        unsigned poly = (mode & 0x40) ? 0 : ((p->audctl & 0x80) ? 2 : 3);
+        unsigned poly = (mode & 0x40) ? 0 : 2;
         p->output[ch] = (uint8_t)((p->noise_history[poly] >> ch) & 1u);
     }
 }
@@ -115,9 +130,7 @@ void atari8_pokey_reset(Atari8Pokey *p, bool ntsc)
     p->pot_count = 228;
     p->poly[0] = 15u;
     p->poly[1] = 31u;
-    p->poly[2] = 511u;
-    p->poly[3] = 131071u;
-    p->noise_history[2] = p->noise_history[3] = 15u;
+    p->poly_shared = 0x100ffu;
     p->filter_latch[0] = p->filter_latch[1] = 1;
     for (unsigned ch = 0; ch < 4; ++ch)
         p->counter[ch] = 1;
@@ -262,9 +275,8 @@ bool atari8_pokey_read(const Atari8Pokey *p, uint8_t reg, uint8_t *value)
         return true;
     }
     if (reg == 10) {
-        /* The eight most significant bits of the selected LFSR. */
-        *value = (uint8_t)((p->audctl & 0x80u) ?
-                           (p->poly[2] >> 1) : (p->poly[3] >> 9));
+        /* RANDOM reads the same eight bits in both modes. */
+        *value = (uint8_t)~(p->poly_shared>>8);
         return true;
     }
     if (reg == 14) {

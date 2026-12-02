@@ -27,13 +27,12 @@ timer 3 also clocks filter 1. STIMER sets raw output
 flip-flops to one, and channels 1/2 have inverted unfiltered polarity.
 Volume-only overrides the filter. Tests cover both filters, polarity,
 volume override, and the simplified propagation delay.
-All AUDC waveform selections now have a digital model. Four LFSRs run
-at master-clock speed with per-channel sample delays. The 9/17-bit modes
-currently use separate registers; physical mode switching and absolute
-noise phase are not modeled. SKCTL ($D20F) bits 0/1 control the modeled
-initialization state: polynomial feedback is forced to one, slow clocks
-stop, and fast timers keep advancing. RANDOM ($D20A read) exposes the
-top eight bits of the selected long polynomial. The initial slow-clock
+All AUDC waveform selections now have a digital model. Three polynomial
+generators run at master-clock speed with per-channel sample delays; the
+9/17-bit modes share state when switched. SKCTL ($D20F) bits 0/1 control
+the modeled initialization state: the noise chains settle, slow clocks
+stop, and fast timers keep advancing. RANDOM ($D20A read) exposes eight
+bits from the shared long generator. The initial slow-clock
 pulses after release are approximated at 19/78 cycles, without the
 hardware timer/IRQ pipeline. Reset starts in active playback mode (3).
 SKCTL bits 3–7 are rejected; keyboard, serial and potentiometer hardware
@@ -3227,9 +3226,7 @@ uses its fast clock. The standalone regression runs the Sauti check; supplying
 is described in [Altirra Hardware Reference Manual](https://www.virtualdub.org/downloads/Altirra%20Hardware%20Reference%20Manual.pdf),
 chapter 5, timer clock selection and linking.
 
-The 9/17-bit noise mode change remains a separate open issue. Sauti advances
-two independent generators and switches between their states. A local
-experiment with a shared generator was compared with the public
+An earlier experiment with a shared 9/17-bit generator was compared with the public
 [MiSTer POKEY RTL](https://github.com/MiSTer-devel/Arcade-Centipede_MiSTer/blob/master/rtl/pokey/pokey_poly_17_9.v),
 whose steady 9-bit RANDOM sequence also agrees with the hardware manual's
 scanline example. The models differ immediately after a mode change. The
@@ -3237,7 +3234,7 @@ experimental shared-state version passed the standalone POKEY tests but, in
 one five-second `multiecho.rmt` comparison, its 100 ms envelope correlation
 with ASAP fell from 0.493 to 0.286. This metric is phase-sensitive and neither
 FPGA nor ASAP is a physical-chip measurement. The experiment was not adopted;
-its waveform polarity, initialization and transition timing need independent
+its waveform polarity, initialization and transition timing needed independent
 validation. No reference implementation or music is bundled.
 The local tracker file `axk8.rmt` changes AUDCTL bit 7 at sampled frame 792;
 its channel 4 is audibly using the long-noise selection at that boundary.
@@ -3247,6 +3244,57 @@ emulator comparison does not determine the correct noise waveform or phase.
 Among the first 1,000 sampled register rows of 223 songs in the local tracker
 corpus, this was the only observed bit-7 transition. Sampling at video-frame
 boundaries can miss shorter transitions; the corpus is not exhaustive.
+
+A later model now shares the 9/17-bit generator state for RANDOM and audio,
+including the clock-delayed mode switch and initialization. After a long
+initialization, its RANDOM byte and noise bit matched the independent
+[c012294 reference](https://github.com/tcottrill/AAE/tree/a82a900321ef9d3fe467e57273d233859b4c6d4e/aae/aae/sndhrdwr)
+over 900,000 clocks with two randomized switch schedules; the reference
+author reports hardware measurements for the selection timing. The 500,000
+clock optional check also compares the delayed noise inputs for all four
+channels. A second check aligns the slow timer phase explicitly, then matches
+761,600 digital output clocks across four channels, four dividers, PAL and
+NTSC, and both noise modes. It does not validate the initial timer phase.
+Separately, with both experimental timer flags enabled, a diagnostic that
+samples noise three clocks after each modeled slow-timer event matched the
+reference for 2,432,256 clocks across the same configurations, both slow
+clock dividers, and static or repeatedly changing frequency registers. This sampling
+delay is not enabled in the player; transitions, fast/linked timers and
+startup behavior still need investigation.
+For a fixed fast-clock divider, a separate diagnostic instead matched the
+reference without that extra delay: 32 configurations and 352,032 clocks.
+An exploratory run with repeated fast AUDF changes did diverge, so the
+fixed-divider result does not establish timing through such changes.
+In one reproducible fast-channel case, writing AUDF at an output event
+caused the current model to use the new divider for the very next period;
+the independent reference completed one more period with the prior divider.
+A separate local prototype captured the divider one clock before that event;
+it matched 1,960,040 observed reference clocks with randomized fast AUDF writes on
+channels 1 and 3, and passed the standalone POKEY suite. The prototype is not
+integrated: clock switching, joined timers, STIMER and initialization
+interactions still require verification. These are emulator comparisons.
+With randomly interleaved STIMER writes, the prototype still differed from
+the reference: one failure occurred when a pending fast timer event overlapped
+STIMER's reset pipeline. Clearing the prototype's captured divider on reset
+did not resolve it, so that timer change is not ready for the shared core.
+Run the optional reference probe with `--fast-diagnostic` to reproduce the
+current comparison without treating the known differences as a regression
+pass: in one local run, 1,010,910 of 1,960,040 observed output clocks
+differed. These are not independent events; a phase error can persist.
+`--fast-stimer-diagnostic` adds interleaved resets and excludes twelve clocks
+after each; the current model differed for 640,694 of 1,947,938 observed
+clocks, while the isolated prototype differed for 41,672. These counts depend
+on the test sequence and are not a perceptual score.
+Tests also cover both full polynomial periods, the documented 9-bit scanline sequence,
+and directed transitions. This is a comparison with an external model, not
+an exhaustive hardware or analog-audio validation. The external source is
+not included. Set `RMT_POKEY_REFERENCE_DIR` to a directory containing its
+`c012294.c` and `c012294.h` to repeat 500,000 clocks in the optional suite.
+With the adopted model, the same five-second `multiecho.rmt` envelope
+comparison remains 0.286 versus the former model's 0.493; the phase-sensitive
+ASAP metric therefore does not show a general improvement. For `axk8.rmt`,
+the adopted model scores 0.956 over seconds 16–20, versus the former 0.953.
+These are emulator comparisons, not listening scores or proof of chip fidelity.
 
 ### Experimental RMT manual AUDCTL — 2026-11-29
 

@@ -27,8 +27,10 @@ typedef struct {
     uint32_t phase28, phase114;
     uint8_t serout; /* headless transmit holding register */
     uint8_t pot_count; /* headless disconnected-input scan */
-    uint32_t poly[4]; /* 4, 5, 9, 17 bits */
-    uint8_t noise_history[4]; /* one cycle of delay per channel */
+    uint32_t poly[2]; /* 4- and 5-bit generators */
+    uint32_t poly_shared; /* combined 9/17-bit generator */
+    uint8_t poly_select_delay, poly_feedback_delay;
+    uint8_t noise_history[3]; /* one cycle of delay per channel */
 } Atari8Pokey;
 
 void atari8_pokey_reset(Atari8Pokey *p, bool ntsc);
