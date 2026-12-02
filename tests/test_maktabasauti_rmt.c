@@ -455,7 +455,7 @@ static void subsong_test(void)
 {
     uint8_t data[128], *m=data+6; Host h={0};
     maktabasauti_host_t host={0}; maktabasauti_stream_info_t info;
-    maktabasauti_option_t opt={"rmt.subsong","1"};
+    maktabasauti_option_t opt={"rmt.start_line","2"};
     void *state=NULL; char text[16]; size_t needed,got;
     int16_t selected[512],by_line[512];
     fixture(data,false);
@@ -467,14 +467,14 @@ static void subsong_test(void)
     host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host;
     host.map=map_host; host.option=option_host;
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
-    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"2"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"1"));
     strcpy(text,"guard");
     CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",text,1,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL && needed==2 && !strcmp(text,"guard"));
-    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.1.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"2"));
-    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.2.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.0.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"0"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.1.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
     CHECK(maktabasauti_rmt_desc.read(state,selected,512,&got)==MAKTABASAUTI_OK && got==512);
     maktabasauti_rmt_desc.close(state); state=NULL;
-    opt.value="0";
+    opt.key="rmt.subsong"; opt.value="0";
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_rmt_desc.read(state,by_line,512,&got)==MAKTABASAUTI_OK && got==512 &&
           memcmp(selected,by_line,sizeof(selected))!=0);

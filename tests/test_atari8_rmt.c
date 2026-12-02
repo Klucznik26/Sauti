@@ -408,6 +408,36 @@ static void test_subsongs(void)
     CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_BAD_FORMAT && !memcmp(&songs,&before,sizeof(songs)));
 }
 
+static void test_silent_subsong_loop(void)
+{
+    uint8_t p[128], *m=p+6;
+    Atari8RmtInfo info;
+    Atari8RmtSubsongs songs;
+    (void)module(p,false,false);
+    word(p+4,0x4037); m[4]=4;
+    m[0x14]=0x1a; m[0x15]=0x1d; m[0x16]=0x1a;
+    m[0x17]=m[0x18]=m[0x19]=0x40;
+    { static const uint8_t tracks[]={0xc0,3,0xff, 0x3d,0,0xff};
+      static const uint8_t seq[]={0,255,255,255, 0xfe,0,0x20,0x40,
+                                  1,255,255,255, 0xfe,2,0x28,0x40,
+                                  2,255,255,255, 0xfe,4,0x30,0x40};
+      memcpy(m+0x1a,tracks,sizeof(tracks)); memcpy(m+0x20,seq,sizeof(seq)); }
+    CHECK(atari8_rmt_parse(p,6u+0x38u,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==2 &&
+          songs.start_lines[0]==0 && songs.start_lines[1]==4);
+    /* A note in the second entry makes it a song again. */
+    m[0x1d]=0xc0;
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==3 &&
+          songs.start_lines[1]==2);
+    /* Empty channels also produce no note from a fresh player. */
+    m[0x28]=0xff;
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==2 &&
+          songs.start_lines[1]==4);
+    /* The 256-row empty-channel wrap requires playback-state analysis. */
+    info.track_length=256;
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==3);
+}
+
 static void test_v2_inspection(void)
 {
     uint8_t p[256];
@@ -1112,6 +1142,7 @@ int main(int argc, char **argv)
     test_sequence_address_bounds();
     test_empty_track_resume();
     test_subsongs();
+    test_silent_subsong_loop();
     test_instruments();
     test_shared_instrument_data();
     test_instrument_names();

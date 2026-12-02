@@ -165,7 +165,9 @@ typedef struct {
 
 /* Infer entry points from v1-style jumps. Later track/instrument addresses
  * bound candidate entries; explicit jumps are followed across that bound.
- * Shared bytes can still make entry detection ambiguous.
+ * Later single-pattern self-loops proved to contain no note are omitted;
+ * explicit start lines can still select them. Shared bytes can still make
+ * entry detection ambiguous.
  * Metadata-bearing v2 with multiple declared songs has no defined mapping
  * to line numbers and returns UNSUPPORTED. Errors leave the result unchanged. */
 Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs *result);
