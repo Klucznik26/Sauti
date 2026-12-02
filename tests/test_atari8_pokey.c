@@ -155,6 +155,26 @@ static void test_fast_reload_capture(unsigned ch)
     }
 }
 
+static void test_fast_linked_reload_capture(unsigned low)
+{
+    for (unsigned late=0;late<2;++late) {
+        Atari8Pokey p;
+        atari8_pokey_reset(&p, false);
+        CHECK(atari8_pokey_write(&p, 8, low==0 ? 0x50 : 0x28));
+        CHECK(atari8_pokey_write(&p, (uint8_t)(2*low), 5));
+        CHECK(atari8_pokey_write(&p, (uint8_t)(2*low+2), 0));
+        CHECK(atari8_pokey_write(&p, (uint8_t)(2*low+3), 0xaf));
+        CHECK(atari8_pokey_write(&p, 9, 0));
+        atari8_pokey_step(&p, late ? 11 : 10);
+        CHECK(atari8_pokey_write(&p, (uint8_t)(2*low), 12));
+        CHECK(atari8_pokey_write(&p, (uint8_t)(2*low+2), 1));
+        atari8_pokey_step(&p, late ? 1 : 2);
+        CHECK(p.counter[low+1]==(late ? 12u : 275u));
+        atari8_pokey_step(&p, late ? 12 : 275);
+        CHECK(p.counter[low+1]==275u);
+    }
+}
+
 static void test_link(unsigned low, unsigned n, unsigned divider)
 {
     Atari8Pokey p;
@@ -1164,6 +1184,7 @@ int main(void)
     test_slow_linked_sequence(0,28); test_slow_linked_sequence(2,28);
     test_slow_linked_sequence(0,114); test_slow_linked_sequence(2,114);
     test_fast_reload_capture(0); test_fast_reload_capture(2);
+    test_fast_linked_reload_capture(0); test_fast_linked_reload_capture(2);
     test_fast_clock_transitions(0); test_fast_clock_transitions(2);
     test_channels();
     puts("PASS: experimental Atari8 POKEY");

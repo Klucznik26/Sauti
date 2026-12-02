@@ -3269,6 +3269,13 @@ tests cover both sides of that boundary for channels 1 and 3; the optional
 `--fast-diagnostic` matched 1,960,040 observed reference clocks with random
 AUDF writes. Clock changes, joined timers and reset interactions remain
 approximate; this comparison does not establish hardware accuracy.
+The high channel of a fast linked pair also captures both frequency bytes
+one clock before its modeled output event. In a separate local comparison,
+random writes to both bytes without further STIMER writes matched 3,920,080
+observed high-channel output clocks across both pairs. This does not validate
+the low-channel waveform, mode changes, or STIMER timing; those remain
+approximate. The optional reference probe's `--joined-fast-test` repeats
+this comparison.
 `--fast-stimer-diagnostic` adds interleaved resets and excludes twelve clocks
 after each; 41,672 of 1,947,938 observed clocks differed in one local run.
 These are not independent events: a phase error can persist. The counts depend

@@ -61,6 +61,57 @@ static int fast_frequency_diagnostic(bool with_stimer)
     return 0;
 }
 
+/* Optional test of both bytes of the fast linked timer reload. */
+static int linked_fast_frequency_test(void)
+{
+    uint64_t compared=0;
+    for (uint32_t seed=1;seed<=40u;++seed) for (unsigned ch=1;ch<4;ch+=2) {
+        ad_pokey reference;
+        Atari8Pokey actual;
+        uint32_t random=seed;
+        uint8_t ctl=ch==1 ? 0x50u : 0x28u;
+        ad_pokey_init(&reference,1773447u,48000u);
+        atari8_pokey_reset(&actual,false);
+        actual.experimental_stimer=true;
+        actual.experimental_slow_irq=true;
+        ad_pokey_write(&reference,W_SKCTL,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,W_AUDCTL,ctl);
+        ad_pokey_write(&reference,(uint8_t)(2u*(ch-1u)),17);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch),0);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch+1u),0xaf);
+        if (!atari8_pokey_write(&actual,8,ctl) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*(ch-1u)),17) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch),0) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
+        ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
+        if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        for (unsigned tick=1;tick<=50000u;++tick) {
+            random^=random<<13; random^=random>>17; random^=random<<5;
+            if ((random&511u)==3u) {
+                uint8_t high=(uint8_t)((random>>16)&3u);
+                ad_pokey_write(&reference,(uint8_t)(2u*ch),high);
+                if (!atari8_pokey_write(&actual,(uint8_t)(2u*ch),high)) return 1;
+            }
+            if ((random&7u)==0u) {
+                uint8_t low=(uint8_t)(random>>8);
+                ad_pokey_write(&reference,(uint8_t)(2u*(ch-1u)),low);
+                if (!atari8_pokey_write(&actual,(uint8_t)(2u*(ch-1u)),low)) return 1;
+            }
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (tick<1000u) continue;
+            ++compared;
+            if (actual.output[ch]!=reference.out[ch]) {
+                fprintf(stderr,"linked fast seed=%u channel=%u tick=%u\n",(unsigned)seed,ch,tick);
+                return 1;
+            }
+        }
+    }
+    printf("PASS: %llu linked fast high-channel clocks\n",(unsigned long long)compared);
+    return 0;
+}
+
 /* Compare the digital waveform once the two models' slow-clock phases
  * are aligned. This isolates noise sampling from the separately modeled
  * prescaler and STIMER startup timing. */
@@ -197,7 +248,8 @@ int main(int argc, char **argv)
 {
     if (argc==2 && !strcmp(argv[1],"--fast-diagnostic")) return fast_frequency_diagnostic(false);
     if (argc==2 && !strcmp(argv[1],"--fast-stimer-diagnostic")) return fast_frequency_diagnostic(true);
-    if (argc!=1) { fprintf(stderr,"usage: %s [--fast-diagnostic|--fast-stimer-diagnostic]\n",argv[0]); return 2; }
+    if (argc==2 && !strcmp(argv[1],"--joined-fast-test")) return linked_fast_frequency_test();
+    if (argc!=1) { fprintf(stderr,"usage: %s [--fast-diagnostic|--fast-stimer-diagnostic|--joined-fast-test]\n",argv[0]); return 2; }
     for (uint32_t seed=1;seed<=10u;++seed) {
         ad_pokey reference;
         Atari8Pokey actual;
