@@ -62,9 +62,10 @@ static int fast_frequency_diagnostic(bool with_stimer, bool extended, bool frequ
 }
 
 /* Optional test of both bytes of the fast linked timer reload. */
-static int linked_fast_frequency_test(bool stimer)
+static int linked_fast_frequency_test(bool stimer, bool diagnostic)
 {
-    uint64_t compared=0;
+    uint64_t compared=0, low_mismatches=0;
+    unsigned first_seed=0, first_ch=0, first_tick=0;
     for (uint32_t seed=1;seed<=(stimer ? 200u : 40u);++seed) for (unsigned ch=1;ch<4;ch+=2) {
         ad_pokey reference;
         Atari8Pokey actual;
@@ -108,6 +109,10 @@ static int linked_fast_frequency_test(bool stimer)
             ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
             if (tick<1000u) continue;
             ++compared;
+            if (diagnostic && actual.output[ch-1u]!=reference.out[ch-1u]) {
+                if (!low_mismatches) { first_seed=(unsigned)seed; first_ch=ch-1u; first_tick=tick; }
+                ++low_mismatches;
+            }
             if (actual.output[ch]!=reference.out[ch] ||
                 (!stimer && actual.output[ch-1u]!=reference.out[ch-1u])) {
                 fprintf(stderr,"linked fast seed=%u channel=%u tick=%u\n",(unsigned)seed,ch,tick);
@@ -115,7 +120,13 @@ static int linked_fast_frequency_test(bool stimer)
             }
         }
     }
-    printf("PASS: %llu linked fast clocks (%s)\n",(unsigned long long)compared,stimer ? "high channel with STIMER" : "both channels");
+    if (diagnostic) {
+        printf("DIAGNOSTIC: %llu/%llu linked low-channel clocks differ",
+               (unsigned long long)low_mismatches,(unsigned long long)compared);
+        if (low_mismatches) printf("; first seed=%u channel=%u tick=%u",first_seed,first_ch,first_tick);
+        putchar('\n');
+    } else
+        printf("PASS: %llu linked fast clocks (%s)\n",(unsigned long long)compared,stimer ? "high channel with STIMER" : "both channels");
     return 0;
 }
 
@@ -464,14 +475,15 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--fast-stimer-diagnostic")) return fast_frequency_diagnostic(true,false,false);
     if (argc==2 && !strcmp(argv[1],"--fast-stimer-test")) return fast_frequency_diagnostic(true,true,false);
     if (argc==2 && !strcmp(argv[1],"--fast-stimer-frequent-test")) return fast_frequency_diagnostic(true,true,true);
-    if (argc==2 && !strcmp(argv[1],"--joined-fast-test")) return linked_fast_frequency_test(false);
-    if (argc==2 && !strcmp(argv[1],"--joined-stimer-test")) return linked_fast_frequency_test(true);
+    if (argc==2 && !strcmp(argv[1],"--joined-fast-test")) return linked_fast_frequency_test(false,false);
+    if (argc==2 && !strcmp(argv[1],"--joined-stimer-test")) return linked_fast_frequency_test(true,false);
+    if (argc==2 && !strcmp(argv[1],"--joined-stimer-low-diagnostic")) return linked_fast_frequency_test(true,true);
     if (argc==2 && !strcmp(argv[1],"--borrow-switch-test")) return fast_borrow_switch_test();
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
     if (argc==2 && !strcmp(argv[1],"--slow-frequency-test")) return slow_frequency_test();
     if (argc==2 && !strcmp(argv[1],"--clock-switch-test")) return clock_switch_test();
     if (argc==2 && !strcmp(argv[1],"--clock-phase-test")) return fast_borrow_phase_test(true);
-    if (argc!=1) { fprintf(stderr,"usage: %s [--fast-diagnostic|--fast-stimer-diagnostic|--fast-stimer-test|--fast-stimer-frequent-test|--joined-fast-test|--joined-stimer-test|--borrow-switch-test|--borrow-phase-test|--slow-frequency-test|--clock-switch-test|--clock-phase-test]\n",argv[0]); return 2; }
+    if (argc!=1) { fprintf(stderr,"usage: %s [--fast-diagnostic|--fast-stimer-diagnostic|--fast-stimer-test|--fast-stimer-frequent-test|--joined-fast-test|--joined-stimer-test|--joined-stimer-low-diagnostic|--borrow-switch-test|--borrow-phase-test|--slow-frequency-test|--clock-switch-test|--clock-phase-test]\n",argv[0]); return 2; }
     for (uint32_t seed=1;seed<=10u;++seed) {
         ad_pokey reference;
         Atari8Pokey actual;

@@ -3308,8 +3308,12 @@ one suppressed by an overlapping reset. The optional
 `--fast-stimer-frequent-test` matched 19,600,400 independent-channel clocks
 with more frequent resets. `--joined-stimer-test` matched the same number of
 high-channel clocks for fast joined pairs; a separate comparison still found
-differences on the low channel. The experimental STIMER model is not enabled
-by default and is not hardware validated.
+differences on the low channel. The optional `--joined-stimer-low-diagnostic`
+reports 974 differing low-channel clocks out of 19,600,400 in that sequence;
+phase differences can persist across consecutive clocks. A trial rule for
+canceling low-channel events increased the count to 8,102 and was discarded.
+The experimental STIMER model is not enabled by default and is not hardware
+validated.
 Tests also cover both full polynomial periods, the documented 9-bit scanline sequence,
 and directed transitions. This is a comparison with an external model, not
 an exhaustive hardware or analog-audio validation. The external source is
