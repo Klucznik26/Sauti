@@ -139,7 +139,8 @@ static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjo
    if (!p.counter[ch+1] || p.counter[ch+1]>256 || (d>0 && d<=4) || p.counter[ch]<2) continue;
   } else if (p.counter[ch+1]!=1 || d<1 || d>4 ||
              (overlap_diagnostic ? p.counter[ch]!=1u :
-              (p.counter[ch]<=d && (d<2 || p.counter[ch]<2)))) continue;
+              (p.counter[ch]<=d && (d<2 || p.counter[ch]<2) &&
+               !(d==1u && p.counter[ch]==1u)))) continue;
   cases++;ad_pokey_write(&ref,W_AUDCTL,fast|slow|(unjoin ? 0 : join));atari8_pokey_write(&p,8,fast|slow|(unjoin ? 0 : join));
   if (stimer_at==0) { ad_pokey_write(&ref,W_STIMER,0); atari8_pokey_write(&p,9,0); }
   if (write) {

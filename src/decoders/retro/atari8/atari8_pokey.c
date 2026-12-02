@@ -200,13 +200,22 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         !p->experimental_slow_irq && !p->stimer_delay &&
                         !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
                         !p->borrow_skip_slow[ch+1] && p->counter[ch+1]==1u && distance>=1u && distance<=4u &&
-                        (p->counter[ch]>distance || (distance>=2u && p->counter[ch]>=2u))) {
+                        (p->counter[ch]>distance || (distance>=2u && p->counter[ch]>=2u) ||
+                         (distance==1u && p->counter[ch]==1u))) {
                         /* The slow high timer has already begun its final
                          * borrow. It still reloads the newly joined pair. */
                         p->counter[ch+1]=distance;
                         p->stimer_fast_pending[ch+1]=true;
                         p->join_pending_borrow[ch+1]=true;
                         p->join_preserve_low[ch+1]=distance==1u;
+                        if (distance==1u && p->counter[ch]==1u) {
+                            /* Both borrows complete now: the pair reload
+                             * captures the frequency from the prior clock. */
+                            p->join_preserve_low[ch+1]=false;
+                            p->fast_reload_capture[ch+1]=p->previous_audf[ch];
+                            p->fast_reload_high[ch+1]=p->previous_audf[ch+1];
+                            p->fast_reload_valid[ch+1]=true;
+                        }
                     } else if ((value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
                         !p->experimental_slow_irq && !p->stimer_delay &&
                         !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
