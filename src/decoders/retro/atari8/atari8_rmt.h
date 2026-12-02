@@ -165,7 +165,7 @@ typedef struct {
 
 /* Infer entry points from v1-style jumps. Later track/instrument addresses
  * bound candidate entries; explicit jumps are followed across that bound.
- * Later single-pattern self-loops proved to contain no note are omitted;
+ * Later repeating sequences proved to contain no note are omitted;
  * explicit start lines can still select them. Shared bytes can still make
  * entry detection ambiguous.
  * Metadata-bearing v2 with multiple declared songs has no defined mapping

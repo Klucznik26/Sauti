@@ -27,6 +27,23 @@ def make_module():
     return b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(m)-1)+m
 
 
+def make_silent_module():
+    m=bytearray(make_module()[6:6+0x46])
+    seq=0x4046
+    for line in range(7):
+        if line in (0,5):
+            m.extend((0,255,255,255,1,255,255,255))
+        elif line in (2,3):
+            m.extend((255,)*8)
+        else:
+            target={1:0,4:2,6:5}[line]
+            address=seq+target*8
+            m.extend((0xfe,target,address&255,address>>8))
+            if line!=6:
+                m.extend((255,)*4)
+    return b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(m)-1)+m
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('parser_test',type=Path)
@@ -60,7 +77,22 @@ def main():
             for frame,(left,right) in enumerate(zip(actual,ref)):
                 if left!=right:
                     raise RuntimeError(f'song={song} line={line} frame={frame}: Sauti={left} ASAP={right}')
+        path.write_bytes(make_silent_module())
+        parsed=subprocess.run([str(a.parser_test.resolve()),str(path)],capture_output=True,text=True,check=True).stdout
+        if not re.search(r'inferred subsongs 2: 0 5\)',parsed):
+            raise RuntimeError(f'silent entry was not omitted: {parsed}')
+        subprocess.run([str(a.asapscan.with_name('asapconv').resolve()),'-o',str(sap),str(path)],check=True,capture_output=True)
+        header=sap.read_bytes().split(b'\xff\xff',1)[0]
+        if not re.search(rb'(?m)^SONGS 2\r?$',header):
+            raise RuntimeError(f'reference did not detect two songs: {header!r}')
+        for song,line in enumerate((0,5)):
+            ref=read_reference(a.asapscan.resolve(),path,a.frames,song)
+            run=subprocess.run([str(a.dump.resolve()),str(path),str(a.frames),'--start-line',str(line)],check=True,capture_output=True,text=True)
+            actual=[[int(x,16) for x in row.split()[1:]] for row in run.stdout.splitlines()]
+            if actual!=ref:
+                raise RuntimeError(f'silent-loop fixture: song={song} line={line} differs')
     print(f'PASS: three subsongs, {3*a.frames} stereo register rows')
+    print(f'PASS: silent two-pattern loop omitted, {2*a.frames} stereo register rows')
 
 
 if __name__=='__main__':
