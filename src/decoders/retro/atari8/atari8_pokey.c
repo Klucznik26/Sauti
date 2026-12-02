@@ -220,12 +220,13 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         !p->borrow_skip_slow[ch+1] && !p->deferred_join_event[ch] &&
                         !p->join_pending_borrow[ch+1] && !p->join_preserve_low[ch+1] &&
                         p->counter[ch]>4u && p->counter[ch+1]>=p->counter[ch]+3u &&
-                        (distance==0u || distance>4u) &&
                         (p->counter[ch+1]-p->counter[ch]-3u)%256u==0u &&
                         (p->counter[ch+1]-p->counter[ch]-3u)/256u<256u) {
                         /* Separate the aggregate high count without changing
                          * the fast low timer's current phase. */
                         p->counter[ch+1]=(p->counter[ch+1]-p->counter[ch]-3u)/256u+1u;
+                        /* The imminent slow edge began before unlinking. */
+                        p->borrow_skip_slow[ch+1]=distance>0u && distance<=4u;
                     } else affected|=3u<<ch;
                 }
                 if (!(changed&clock_bit)) continue;

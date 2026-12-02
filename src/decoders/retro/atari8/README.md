@@ -3298,19 +3298,22 @@ high count with the remaining fast low count. The optional
 compare both outputs over 3,000 clocks in 157,456 cases, with selected
 frequency changes and, in the latter, a simultaneous STIMER. These directed
 cases cover both pairs and slow dividers; they do not establish general
-transition accuracy. The inverse conversion now preserves both phases on
-unlinking when the counters and slow-clock phase permit it. The optional
+transition accuracy. The inverse conversion preserves both phases on
+unlinking when the counters permit it, including an imminent slow edge,
+which is masked because it began before unlinking. The optional
 `--linked-unjoin-phase-test` and `--linked-unjoin-phase-stimer-test` each
-compare both outputs for 3,000 clocks in 187,864 cases, with selected
-frequency writes and, in the latter, a simultaneous STIMER. These directed
-comparisons use the experimental STIMER model and manually aligned slow
-phase; the default reset model is covered by a local phase-conversion test,
-not by this reference comparison. Joined-mode transitions remain approximate.
+compare both outputs for 3,000 clocks in 206,304 cases, with selected
+frequency writes and, in the latter, a simultaneous STIMER. These use the
+experimental STIMER model. `--linked-unjoin-default-test` checks 206,248
+cases and `--linked-join-default-test` checks 157,616 using the default
+reset model: the reference first advances through its four-clock STIMER
+reload. All four checks manually align the slow phase. Joined-mode
+transitions remain approximate.
 The optional `--linked-switch-diagnostic` changes only the join bit on a fast pair
 while writing random low-channel AUDF values. After manual slow-phase
-alignment and a 1,000-clock warmup, 19,370,744 of 39,200,800 low-channel
+alignment and a 1,000-clock warmup, 19,263,378 of 39,200,800 low-channel
 output clocks differ from the reference; the first observed mismatch is
-divider 0, channel 0, seed 1, tick 1128. This intentionally reports the
+divider 0, channel 0, seed 1, tick 1140. This intentionally reports the
 known gap without treating it as a passing accuracy test. A smaller
 `--linked-pending-reload-diagnostic` joins three clocks before the modeled
 slow edge with a zero high AUDF. Both pairs now match over that case after

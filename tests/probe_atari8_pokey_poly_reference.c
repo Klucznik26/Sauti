@@ -109,14 +109,14 @@ static int linked_pending_reload_diagnostic(void)
     return 0;
 }
 
-static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjoin) {
+static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjoin, bool default_reset) {
  unsigned cases=0, bad=0;
  for (unsigned slow=0;slow<2;slow++) for(unsigned ch=0;ch<4;ch+=2)
  for(unsigned sw=1001;sw<2200;sw++) for(unsigned freq=1;freq<=51;freq+=10)
  for(unsigned index=0;index<4;++index) for(unsigned write=0;write<2;++write) {
   unsigned high=index ? 3u*index-2u : 0u;
   ad_pokey ref; Atari8Pokey p; unsigned fast=ch?0x20:0x40, join=ch?8:16;
-  ad_pokey_init(&ref,1773447,48000); atari8_pokey_reset(&p,0); p.experimental_stimer=1;
+  ad_pokey_init(&ref,1773447,48000); atari8_pokey_reset(&p,0); p.experimental_stimer=!default_reset;
   ad_pokey_write(&ref,W_SKCTL,0); atari8_pokey_write(&p,15,0);
   ad_pokey_advance(&ref,50); atari8_pokey_step(&p,50);
   ad_pokey_write(&ref,W_AUDCTL,fast|slow|(unjoin ? join : 0)); atari8_pokey_write(&p,8,fast|slow|(unjoin ? join : 0));
@@ -124,12 +124,16 @@ static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjo
   ad_pokey_write(&ref,2*(ch+1),high); atari8_pokey_write(&p,2*(ch+1),high);
   for(unsigned j=0;j<2;j++){ad_pokey_write(&ref,2*(ch+j)+1,0xaf);atari8_pokey_write(&p,2*(ch+j)+1,0xaf);}
   ad_pokey_write(&ref,W_SKCTL,3); ad_pokey_write(&ref,W_STIMER,0); atari8_pokey_write(&p,15,3); atari8_pokey_write(&p,9,0);
-  if(slow)p.phase114=(p.phase114+108)%114;else p.phase28=(p.phase28+22)%28;
+  /* Default reset is immediate; advance the reference through its T+4
+   * STIMER reload and align the selected slow divider. */
+  if (default_reset) ad_pokey_advance(&ref,4);
+  if(slow)p.phase114=(p.phase114+(default_reset ? 112u : 108u))%114;
+  else p.phase28=(p.phase28+(default_reset ? 26u : 22u))%28;
   int valid=1; for(unsigned t=1;t<sw;t++){ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(t>=1000&&(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1]))valid=0;}
   unsigned phase=slow?p.phase114:p.phase28, period=slow?114:28, d=(period-phase)%period;
   if (!valid) continue;
   if (unjoin) {
-   if ((d>0 && d<=4) || p.counter[ch]<=4 || p.counter[ch+1]<p.counter[ch]+3 ||
+   if (p.counter[ch]<=4 || p.counter[ch+1]<p.counter[ch]+3 ||
        (p.counter[ch+1]-p.counter[ch]-3)%256 || (p.counter[ch+1]-p.counter[ch]-3)/256>=256) continue;
   } else if (before_edge) {
    if (!p.counter[ch+1] || p.counter[ch+1]>256 || (d>0 && d<=4) || p.counter[ch]<=4) continue;
@@ -627,15 +631,17 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--joined-fast-test")) return linked_fast_frequency_test(false,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-test")) return linked_fast_frequency_test(true,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-low-diagnostic")) return linked_fast_frequency_test(true,true);
-    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-phase-test")) return linked_pending_reload_test(-1,true,true);
-    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-phase-stimer-test")) return linked_pending_reload_test(0,true,true);
-    if (argc==2 && !strcmp(argv[1],"--linked-join-phase-test")) return linked_pending_reload_test(-1,true,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-join-phase-stimer-test")) return linked_pending_reload_test(0,true,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay1-test")) return linked_pending_reload_test(1,false,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay2-test")) return linked_pending_reload_test(2,false,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay3-test")) return linked_pending_reload_test(3,false,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-test")) return linked_pending_reload_test(0,false,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-test")) return linked_pending_reload_test(-1,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-default-test")) return linked_pending_reload_test(-1,true,true,true);
+    if (argc==2 && !strcmp(argv[1],"--linked-join-default-test")) return linked_pending_reload_test(-1,true,false,true);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-phase-test")) return linked_pending_reload_test(-1,true,true,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-phase-stimer-test")) return linked_pending_reload_test(0,true,true,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-join-phase-test")) return linked_pending_reload_test(-1,true,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-join-phase-stimer-test")) return linked_pending_reload_test(0,true,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay1-test")) return linked_pending_reload_test(1,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay2-test")) return linked_pending_reload_test(2,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay3-test")) return linked_pending_reload_test(3,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-test")) return linked_pending_reload_test(0,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-test")) return linked_pending_reload_test(-1,false,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-diagnostic")) return linked_pending_reload_diagnostic();
     if (argc==2 && !strcmp(argv[1],"--linked-switch-diagnostic")) return clock_switch_stress(true);
     if (argc==2 && !strcmp(argv[1],"--clock-switch-stress-test")) return clock_switch_stress(false);
