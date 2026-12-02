@@ -3299,7 +3299,11 @@ event with two to four clocks remaining. The optional
 compare both outputs over 3,000 clocks in 196,752 cases, with selected
 frequency changes and, in the latter, a simultaneous STIMER. These directed
 cases cover both pairs and slow dividers; they do not establish general
-transition accuracy. The inverse conversion preserves both phases on
+transition accuracy. The optional `--linked-join-last-low-diagnostic`
+isolates joining away from a slow edge with the low timer one clock from
+its event: all 13,104 directed cases currently differ from the reference.
+The diagnostic reports the known gap and does not certify playback accuracy.
+The inverse conversion preserves both phases on
 unlinking when the counters permit it, including an imminent slow edge,
 which is masked because it began before unlinking. The conversion retains
 an in-flight low event through its final fast clock, including the carry

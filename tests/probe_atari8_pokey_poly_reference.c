@@ -138,7 +138,8 @@ static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjo
    if (!p.counter[ch] || p.counter[ch+1]<p.counter[ch]+3 ||
        (p.counter[ch+1]-p.counter[ch]-3)%256 || (p.counter[ch+1]-p.counter[ch]-3)/256>=256) continue;
   } else if (before_edge) {
-   if (!p.counter[ch+1] || p.counter[ch+1]>256 || (d>0 && d<=4) || p.counter[ch]<2) continue;
+   if (!p.counter[ch+1] || p.counter[ch+1]>256 || (d>0 && d<=4) ||
+       (overlap_diagnostic ? p.counter[ch]!=1u : p.counter[ch]<2u)) continue;
   } else if (p.counter[ch+1]!=1 || d<1 || d>4 ||
              (overlap_diagnostic && (p.counter[ch]!=1u || (stimer_at==2 && d!=4u)))) continue;
   cases++;ad_pokey_write(&ref,W_AUDCTL,fast|slow|(unjoin ? 0 : join));atari8_pokey_write(&p,8,fast|slow|(unjoin ? 0 : join));
@@ -149,7 +150,7 @@ static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjo
   }
   for(unsigned t=0;t<(before_edge ? 3000u : 2500u);t++){if (stimer_at>0 && t==(unsigned)stimer_at) { ad_pokey_write(&ref,W_STIMER,0); atari8_pokey_write(&p,9,0); } ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1]){if(bad<8)printf("mismatch slow=%u ch=%u sw=%u freq=%u d=%u t=%u lo=%u/%u hi=%u/%u\n",slow,ch,sw,freq,d,t,p.output[ch],ref.out[ch],p.output[ch+1],ref.out[ch+1]);bad++;break;}}
  }
- printf("%s: %u joined pending reload cases (%u mismatches)\n",bad || !cases ? "FAIL" : "PASS",cases,bad); return bad || !cases;
+ printf("%s: %u joined pending reload cases (%u mismatches)\n",before_edge && overlap_diagnostic ? "DIAGNOSTIC" : (bad || !cases ? "FAIL" : "PASS"),cases,bad); return before_edge && overlap_diagnostic ? !cases : (bad || !cases);
 }
 
 
@@ -662,6 +663,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--joined-fast-test")) return linked_fast_frequency_test(false,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-test")) return linked_fast_frequency_test(true,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-low-diagnostic")) return linked_fast_frequency_test(true,true);
+    if (argc==2 && !strcmp(argv[1],"--linked-join-last-low-diagnostic")) return linked_pending_reload_test(-1,true,false,false,true,false);
     if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-finish-test")) return linked_pending_reload_test(-1,true,true,false,false,true);
     if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-finish-stimer-test")) return linked_pending_reload_test(0,true,true,false,false,true);
     if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-finish-default-test")) return linked_pending_reload_test(-1,true,true,true,false,true);
