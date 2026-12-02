@@ -109,7 +109,7 @@ static int linked_pending_reload_diagnostic(void)
     return 0;
 }
 
-static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjoin, bool default_reset, bool overlap_diagnostic) {
+static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjoin, bool default_reset, bool overlap_diagnostic, bool high_finish) {
  unsigned cases=0, bad=0;
  for (unsigned slow=0;slow<2;slow++) for(unsigned ch=0;ch<4;ch+=2)
  for(unsigned sw=1001;sw<2200;sw++) for(unsigned freq=1;freq<=51;freq+=10)
@@ -132,7 +132,9 @@ static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjo
   int valid=1; for(unsigned t=1;t<sw;t++){ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(t>=1000&&(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1]))valid=0;}
   unsigned phase=slow?p.phase114:p.phase28, period=slow?114:28, d=(period-phase)%period;
   if (!valid) continue;
-  if (unjoin) {
+  if (unjoin && high_finish) {
+   if (p.counter[ch+1]!=1u || !p.fast_reload_valid[ch+1]) continue;
+  } else if (unjoin) {
    if (!p.counter[ch] || p.counter[ch+1]<p.counter[ch]+3 ||
        (p.counter[ch+1]-p.counter[ch]-3)%256 || (p.counter[ch+1]-p.counter[ch]-3)/256>=256) continue;
   } else if (before_edge) {
@@ -660,22 +662,25 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--joined-fast-test")) return linked_fast_frequency_test(false,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-test")) return linked_fast_frequency_test(true,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-low-diagnostic")) return linked_fast_frequency_test(true,true);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-finish-test")) return linked_pending_reload_test(-1,true,true,false,false,true);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-finish-stimer-test")) return linked_pending_reload_test(0,true,true,false,false,true);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-finish-default-test")) return linked_pending_reload_test(-1,true,true,true,false,true);
     if (argc==2 && !strcmp(argv[1],"--linked-rejoin-masked-test")) return linked_rejoin_masked_test(false);
     if (argc==2 && !strcmp(argv[1],"--linked-rejoin-masked-stimer-test")) return linked_rejoin_masked_test(true);
-    if (argc==2 && !strcmp(argv[1],"--linked-overlap-stimer-diagnostic")) return linked_pending_reload_test(2,false,false,false,true);
-    if (argc==2 && !strcmp(argv[1],"--linked-overlap-diagnostic")) return linked_pending_reload_test(-1,false,false,false,true);
-    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-default-test")) return linked_pending_reload_test(-1,true,true,true,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-join-default-test")) return linked_pending_reload_test(-1,true,false,true,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-phase-stimer-delay1-test")) return linked_pending_reload_test(1,true,true,false,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-phase-test")) return linked_pending_reload_test(-1,true,true,false,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-phase-stimer-test")) return linked_pending_reload_test(0,true,true,false,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-join-phase-test")) return linked_pending_reload_test(-1,true,false,false,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-join-phase-stimer-test")) return linked_pending_reload_test(0,true,false,false,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay1-test")) return linked_pending_reload_test(1,false,false,false,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay2-test")) return linked_pending_reload_test(2,false,false,false,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay3-test")) return linked_pending_reload_test(3,false,false,false,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-test")) return linked_pending_reload_test(0,false,false,false,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-test")) return linked_pending_reload_test(-1,false,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-overlap-stimer-diagnostic")) return linked_pending_reload_test(2,false,false,false,true,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-overlap-diagnostic")) return linked_pending_reload_test(-1,false,false,false,true,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-default-test")) return linked_pending_reload_test(-1,true,true,true,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-join-default-test")) return linked_pending_reload_test(-1,true,false,true,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-phase-stimer-delay1-test")) return linked_pending_reload_test(1,true,true,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-phase-test")) return linked_pending_reload_test(-1,true,true,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-phase-stimer-test")) return linked_pending_reload_test(0,true,true,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-join-phase-test")) return linked_pending_reload_test(-1,true,false,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-join-phase-stimer-test")) return linked_pending_reload_test(0,true,false,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay1-test")) return linked_pending_reload_test(1,false,false,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay2-test")) return linked_pending_reload_test(2,false,false,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay3-test")) return linked_pending_reload_test(3,false,false,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-test")) return linked_pending_reload_test(0,false,false,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-test")) return linked_pending_reload_test(-1,false,false,false,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-diagnostic")) return linked_pending_reload_diagnostic();
     if (argc==2 && !strcmp(argv[1],"--linked-switch-diagnostic")) return clock_switch_stress(true);
     if (argc==2 && !strcmp(argv[1],"--clock-switch-stress-test")) return clock_switch_stress(false);

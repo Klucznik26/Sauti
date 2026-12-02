@@ -232,6 +232,18 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     } else if (!(value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
                         !p->experimental_slow_irq && !p->stimer_delay &&
                         !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
+                        !p->unjoin_delayed_high[ch+1] && p->counter[ch+1]==1u &&
+                        p->fast_reload_valid[ch+1]) {
+                        /* The pair has captured both AUDF bytes; complete
+                         * its reload and high event after unlinking. */
+                        p->counter[ch]=(uint32_t)p->fast_reload_capture[ch+1]+5u;
+                        p->counter[ch+1]=(uint32_t)p->fast_reload_high[ch+1]+1u;
+                        p->unjoin_delayed_high[ch+1]=1u;
+                        p->fast_reload_valid[ch+1]=false;
+                        p->borrow_skip_slow[ch+1]=distance>0u && distance<=4u;
+                    } else if (!(value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
+                        !p->experimental_slow_irq && !p->stimer_delay &&
+                        !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
                         !p->borrow_skip_slow[ch+1] && !p->deferred_join_event[ch] &&
                         !p->join_pending_borrow[ch+1] && !p->join_preserve_low[ch+1] &&
                         !p->unjoin_last_low[ch] && !p->unjoin_delayed_high[ch+1] &&
