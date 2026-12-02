@@ -3303,9 +3303,13 @@ timer event on that clock; a consecutive write does not restart the same
 strobe. The optional `--fast-stimer-test` compared 19,600,400 output clocks
 across both independent fast channels with randomized AUDF and relatively
 infrequent resets, without excluding clocks after STIMER, and matched the
-reference. More frequent resets still expose timing differences, so the
-experimental STIMER model is not enabled by default and is not hardware
-validated.
+reference. The model now distinguishes an already pending fast event from
+one suppressed by an overlapping reset. The optional
+`--fast-stimer-frequent-test` matched 19,600,400 independent-channel clocks
+with more frequent resets. `--joined-stimer-test` matched the same number of
+high-channel clocks for fast joined pairs; a separate comparison still found
+differences on the low channel. The experimental STIMER model is not enabled
+by default and is not hardware validated.
 Tests also cover both full polynomial periods, the documented 9-bit scanline sequence,
 and directed transitions. This is a comparison with an external model, not
 an exhaustive hardware or analog-audio validation. The external source is

@@ -162,12 +162,27 @@ static void test_experimental_stimer_waveform(void)
     CHECK(atari8_pokey_write(&p,8,0x40));
     CHECK(atari8_pokey_write(&p,0,8));
     CHECK(atari8_pokey_write(&p,1,0xaf));
-    p.counter[0]=2;
+    p.counter[0]=5;
+    atari8_pokey_step(&p,3);
     CHECK(atari8_pokey_write(&p,9,0));
     atari8_pokey_step(&p,2);
     CHECK(p.output[0]==0);
     atari8_pokey_step(&p,2);
     CHECK(p.output[0]==0 && p.counter[0]==12);
+
+    /* A reset prevents an old countdown from creating a new event while
+     * the reload is in progress. */
+    atari8_pokey_reset(&p,false);
+    p.experimental_stimer=true;
+    CHECK(atari8_pokey_write(&p,8,0x40));
+    CHECK(atari8_pokey_write(&p,0,8));
+    CHECK(atari8_pokey_write(&p,1,0xaf));
+    p.counter[0]=6;
+    CHECK(atari8_pokey_write(&p,9,0));
+    atari8_pokey_step(&p,3);
+    CHECK(atari8_pokey_write(&p,9,0));
+    atari8_pokey_step(&p,3);
+    CHECK(p.output[0]==1);
 }
 
 static void test_fast_reload_capture(unsigned ch)

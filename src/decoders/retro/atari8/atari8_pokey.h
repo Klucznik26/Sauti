@@ -19,6 +19,7 @@ typedef struct {
     /* Opt-in STIMER timing experiment; not the default playback model.
      * Waveform reset is at T+2; reload is captured at T+3, applied at T+4. */
     bool experimental_stimer;
+    bool stimer_fast_pending[4]; /* event already in the fast timer pipeline */
     uint8_t stimer_delay;
     uint32_t stimer_reload[4];
     /* Experimental slow timer IRQ timing, in bridge-observed cycles.

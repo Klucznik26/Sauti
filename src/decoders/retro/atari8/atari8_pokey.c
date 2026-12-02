@@ -54,6 +54,7 @@ static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
         p->counter[ch] = reload(p, ch);
         p->slow_reload_delay[ch] = 0;
         p->fast_borrow[ch] = 0;
+        p->stimer_fast_pending[ch] = false;
         p->borrow_skip_slow[ch] = false;
         p->fast_reload_valid[ch] = false;
         if (reset_output) p->output[ch] = 1;
@@ -269,6 +270,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         if (value & 0x10u) {
             p->slow_reload_delay[2]=p->slow_reload_delay[3]=0;
             p->fast_borrow[2]=p->fast_borrow[3]=0;
+            p->stimer_fast_pending[2]=p->stimer_fast_pending[3]=false;
             p->borrow_skip_slow[2]=p->borrow_skip_slow[3]=false;
             p->counter[2] = reload(p, 2);
             p->counter[3] = reload(p, 3);
@@ -391,6 +393,9 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                         continue;
                     }
                 }
+                if (p->experimental_stimer && fast_timer(p->audctl,ch) &&
+                    p->counter[ch]==5u && !p->stimer_delay)
+                    p->stimer_fast_pending[ch]=true;
                 /* The fast timer captures AUDF one clock before its modeled
                  * output event; a linked high timer captures both bytes. */
                 if (fast_timer(p->audctl,ch) &&
@@ -428,6 +433,11 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                             (uint32_t)p->fast_reload_capture[ch]+4u : reload(p, ch - 1);
                 }
             }
+            if (p->experimental_stimer && p->stimer_delay && fast_timer(p->audctl,ch) &&
+                !p->stimer_fast_pending[ch] && !completed_fast_borrow)
+                continue;
+            p->stimer_fast_pending[ch]=!p->stimer_delay && fast_timer(p->audctl,ch) &&
+                p->counter[ch]<=4u;
             /* Timer 1, 2 and 4 map to bits 0, 1 and 2.
              * This milestone latches on the modeled timer event;
              * actual IRQ propagation and STIMER latency are pending. */
@@ -453,6 +463,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         if (timer2_pulse && (p->skctl & 0x88u) == 0x88u) {
             p->counter[0] = reload(p, 0);
             p->fast_borrow[0] = 0;
+            p->stimer_fast_pending[0] = false;
             p->borrow_skip_slow[0] = false;
         }
         /* Experimental pipeline for isolated STIMER writes. Existing
@@ -468,6 +479,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             } else if (!p->stimer_delay) {
                 for (unsigned ch=0;ch<4;++ch) {
                     p->counter[ch]=p->stimer_reload[ch];
+                    p->stimer_fast_pending[ch]=fast_timer(p->audctl,ch) &&
+                        p->counter[ch]<=4u;
                     p->slow_reload_delay[ch]=0;
                     p->fast_borrow[ch]=0;
                     p->borrow_skip_slow[ch]=false;
