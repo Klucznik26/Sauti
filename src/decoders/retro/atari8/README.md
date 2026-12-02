@@ -3263,27 +3263,15 @@ delay is not enabled in the player; transitions, fast/linked timers and
 startup behavior still need investigation.
 For a fixed fast-clock divider, a separate diagnostic instead matched the
 reference without that extra delay: 32 configurations and 352,032 clocks.
-An exploratory run with repeated fast AUDF changes did diverge, so the
-fixed-divider result does not establish timing through such changes.
-In one reproducible fast-channel case, writing AUDF at an output event
-caused the current model to use the new divider for the very next period;
-the independent reference completed one more period with the prior divider.
-A separate local prototype captured the divider one clock before that event;
-it matched 1,960,040 observed reference clocks with randomized fast AUDF writes on
-channels 1 and 3, and passed the standalone POKEY suite. The prototype is not
-integrated: clock switching, joined timers, STIMER and initialization
-interactions still require verification. These are emulator comparisons.
-With randomly interleaved STIMER writes, the prototype still differed from
-the reference: one failure occurred when a pending fast timer event overlapped
-STIMER's reset pipeline. Clearing the prototype's captured divider on reset
-did not resolve it, so that timer change is not ready for the shared core.
-Run the optional reference probe with `--fast-diagnostic` to reproduce the
-current comparison without treating the known differences as a regression
-pass: in one local run, 1,010,910 of 1,960,040 observed output clocks
-differed. These are not independent events; a phase error can persist.
+For independent fast timers, AUDF is captured one clock before the modeled
+output event. A later write takes effect on the following reload. Directed
+tests cover both sides of that boundary for channels 1 and 3; the optional
+`--fast-diagnostic` matched 1,960,040 observed reference clocks with random
+AUDF writes. Clock changes, joined timers and reset interactions remain
+approximate; this comparison does not establish hardware accuracy.
 `--fast-stimer-diagnostic` adds interleaved resets and excludes twelve clocks
-after each; the current model differed for 640,694 of 1,947,938 observed
-clocks, while the isolated prototype differed for 41,672. These counts depend
+after each; 41,672 of 1,947,938 observed clocks differed in one local run.
+These are not independent events: a phase error can persist. The counts depend
 on the test sequence and are not a perceptual score.
 Tests also cover both full polynomial periods, the documented 9-bit scanline sequence,
 and directed transitions. This is a comparison with an external model, not

@@ -45,6 +45,7 @@ static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
         p->counter[ch] = reload(p, ch);
         p->slow_reload_delay[ch] = 0;
         p->fast_borrow[ch] = 0;
+        p->fast_reload_valid[ch] = false;
         if (reset_output) p->output[ch] = 1;
     }
 }
@@ -167,6 +168,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                      !relink_slow_timers(p,ch,(value&link_bit)!=0)))
                     affected|=3u<<ch;
                 if (!(changed&clock_bit)) continue;
+                p->fast_reload_valid[ch]=false;
                 if ((old|value)&link_bit) {
                     affected|=3u<<ch; /* linked transitions remain approximate */
                 } else if (!p->fast_borrow[ch]) {
@@ -339,13 +341,24 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 completed_fast_borrow=true;
             } else {
                 if (!fast_timer(p->audctl, ch) && !slow_tick) continue;
+                /* The unlinked fast timer captures AUDF one clock before
+                 * its modeled output event. A later write affects the
+                 * following period, not the one already being reloaded. */
+                if (fast_timer(p->audctl,ch) && !linked(p->audctl,ch) &&
+                    p->counter[ch]==2u) {
+                    p->fast_reload_capture[ch]=p->audf[ch];
+                    p->fast_reload_valid[ch]=true;
+                }
                 if (--p->counter[ch] != 0) continue;
                 if (low_linked(p->audctl, ch)) {
                     /* No individual reload: the low byte wraps until the
                      * high timer expires and reloads the whole pair. */
                     p->counter[ch] = 256;
                 } else {
-                    p->counter[ch] = reload(p, ch);
+                    p->counter[ch] = fast_timer(p->audctl,ch) &&
+                        !linked(p->audctl,ch) && p->fast_reload_valid[ch] ?
+                        (uint32_t)p->fast_reload_capture[ch]+4u : reload(p,ch);
+                    p->fast_reload_valid[ch]=false;
                     /* Refresh slow AUDF at T+2, before the modeled IRQ;
                      * linked and two-tone capture remain approximate. */
                     if (p->experimental_slow_irq &&
@@ -396,6 +409,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     p->counter[ch]=p->stimer_reload[ch];
                     p->slow_reload_delay[ch]=0;
                     p->fast_borrow[ch]=0;
+                    p->fast_reload_valid[ch]=false;
                     p->output[ch]=1;
                 }
             }
