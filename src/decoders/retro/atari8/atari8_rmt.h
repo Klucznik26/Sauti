@@ -155,7 +155,7 @@ Atari8RmtResult atari8_rmt_sequence_line(const Atari8RmtInfo *info,
                                          size_t line,
                                          Atari8RmtSequenceLine *result);
 
-/* Recognize the classic empty self-loop placeholder followed by music. */
+/* Select the first inferred entry after a proved-silent opening loop. */
 size_t atari8_rmt_default_line(const Atari8RmtInfo *info);
 
 typedef struct {
@@ -165,8 +165,9 @@ typedef struct {
 
 /* Infer entry points from v1-style jumps. Later track/instrument addresses
  * bound candidate entries; explicit jumps are followed across that bound.
- * Later repeating sequences proved to contain no note are omitted;
- * explicit start lines can still select them. Shared bytes can still make
+ * Repeating sequences proved to contain no note are omitted when other
+ * entries exist; a wholly silent module keeps its first entry.
+ * Explicit start lines can still select them. Shared bytes can still make
  * entry detection ambiguous.
  * Metadata-bearing v2 with multiple declared songs has no defined mapping
  * to line numbers and returns UNSUPPORTED. Errors leave the result unchanged. */

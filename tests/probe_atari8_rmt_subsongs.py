@@ -44,6 +44,23 @@ def make_silent_module():
     return b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(m)-1)+m
 
 
+def make_leading_silent_module():
+    m=bytearray(make_module()[6:6+0x46])
+    seq=0x4046
+    for line in range(5):
+        if line in (0,1):
+            m.extend((255,)*8)
+        elif line==3:
+            m.extend((0,255,255,255,1,255,255,255))
+        else:
+            target={2:0,4:3}[line]
+            address=seq+target*8
+            m.extend((0xfe,target,address&255,address>>8))
+            if line!=4:
+                m.extend((255,)*4)
+    return b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(m)-1)+m
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('parser_test',type=Path)
@@ -91,8 +108,18 @@ def main():
             actual=[[int(x,16) for x in row.split()[1:]] for row in run.stdout.splitlines()]
             if actual!=ref:
                 raise RuntimeError(f'silent-loop fixture: song={song} line={line} differs')
+        path.write_bytes(make_leading_silent_module())
+        parsed=subprocess.run([str(a.parser_test.resolve()),str(path)],capture_output=True,text=True,check=True).stdout
+        if not re.search(r'inferred subsongs 1: 3\)',parsed):
+            raise RuntimeError(f'leading silent entry was not omitted: {parsed}')
+        ref=read_reference(a.asapscan.resolve(),path,a.frames,0)
+        run=subprocess.run([str(a.dump.resolve()),str(path),str(a.frames),'--auto-start'],check=True,capture_output=True,text=True)
+        actual=[[int(x,16) for x in row.split()[1:]] for row in run.stdout.splitlines()]
+        if actual!=ref:
+            raise RuntimeError('leading silent loop: automatic start differs from ASAP')
     print(f'PASS: three subsongs, {3*a.frames} stereo register rows')
     print(f'PASS: silent two-pattern loop omitted, {2*a.frames} stereo register rows')
+    print(f'PASS: leading silent loop omitted, {a.frames} stereo register rows')
 
 
 if __name__=='__main__':

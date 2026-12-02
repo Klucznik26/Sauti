@@ -586,7 +586,7 @@ Atari8RmtResult atari8_rmt_sequence_line(const Atari8RmtInfo *info,
     return sequence_offset(info,line*info->channels,true,result);
 }
 
-size_t atari8_rmt_default_line(const Atari8RmtInfo *info)
+static size_t legacy_default_line(const Atari8RmtInfo *info)
 {
     Atari8RmtSequenceLine first, jump, candidate;
     bool present=false;
@@ -647,6 +647,16 @@ static bool silent_sequence_loop(const Atari8RmtInfo *info, size_t offset)
     return false;
 }
 
+size_t atari8_rmt_default_line(const Atari8RmtInfo *info)
+{
+    Atari8RmtSubsongs songs;
+    size_t legacy=legacy_default_line(info);
+    if (!info || (info->version==2u && info->metadata) ||
+        !silent_sequence_loop(info,legacy*info->channels)) return legacy;
+    if (atari8_rmt_subsongs(info,&songs)!=ATARI8_RMT_OK || !songs.count) return legacy;
+    return songs.start_lines[0];
+}
+
 Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs *result)
 {
     Atari8RmtSubsongs found={0};
@@ -694,7 +704,8 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
         ++lines;
     }
     if (!lines || lines>256u) return ATARI8_RMT_BAD_FORMAT;
-    for (size_t start=atari8_rmt_default_line(info);start<lines;++start) {
+    size_t legacy=legacy_default_line(info);
+    for (size_t start=legacy;start<lines;++start) {
         size_t offset=start*info->channels;
         bool overlaps=false;
         /* An unaligned reachable line may cover an aligned candidate's
@@ -702,7 +713,7 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
         for (size_t i=0;i<info->channels && offset+i<info->sequence_size;++i)
             if (covered[(offset+i)/8u]&(1u<<((offset+i)%8u))) overlaps=true;
         if (overlaps) continue;
-        if (start==atari8_rmt_default_line(info) || !silent_sequence_loop(info,offset))
+        if (!silent_sequence_loop(info,offset))
             found.start_lines[found.count++]=(uint8_t)start;
         /* Explicit jumps can enter bytes shared with a later data region.
          * Follow those reachable lines even past the candidate-entry bound;
@@ -720,6 +731,8 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
             offset=entry.is_jump ? entry.target_offset : (offset+info->channels)&65535u;
         }
     }
+    /* A module with only a proved-silent loop remains selectable. */
+    if (!found.count) { found.count=1; found.start_lines[0]=(uint8_t)legacy; }
     *result=found;
     return ATARI8_RMT_OK;
 }

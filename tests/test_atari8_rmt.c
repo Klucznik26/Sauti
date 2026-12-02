@@ -471,6 +471,40 @@ static void test_silent_multi_pattern_loop(void)
           songs.start_lines[1]==2);
 }
 
+static void test_leading_silent_loop(void)
+{
+    uint8_t p[128], *m=p+6;
+    Atari8RmtInfo info;
+    Atari8RmtSubsongs songs;
+    (void)module(p,false,false);
+    word(p+4,0x4033); m[4]=4;
+    m[0x14]=0x1a; m[0x17]=0x40;
+    m[0x1a]=0xc0; m[0x1b]=3; m[0x1c]=0xff;
+    { static const uint8_t seq[]={255,255,255,255, 255,255,255,255,
+                                  0xfe,0,0x20,0x40,
+                                  0,255,255,255, 0xfe,3,0x2c,0x40};
+      memcpy(m+0x20,seq,sizeof(seq)); }
+    CHECK(atari8_rmt_parse(p,6u+0x34u,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1 &&
+          songs.start_lines[0]==3 && atari8_rmt_default_line(&info)==3);
+    /* A module with no other entry keeps its silent first line. */
+    word(p+4,0x402b);
+    CHECK(atari8_rmt_parse(p,6u+0x2cu,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1 &&
+          songs.start_lines[0]==0 && atari8_rmt_default_line(&info)==0);
+    /* A classic placeholder followed by another silent entry must not
+     * hide the later sounding entry either. */
+    word(p+4,0x4037); m[0x15]=0x1d; m[0x18]=0x40;
+    m[0x1d]=0x3d; m[0x1e]=0; m[0x1f]=0xff;
+    { static const uint8_t seq[]={255,255,255,255, 0xfe,0,0x20,0x40,
+                                  1,255,255,255, 0xfe,2,0x28,0x40,
+                                  0,255,255,255, 0xfe,4,0x30,0x40};
+      memcpy(m+0x20,seq,sizeof(seq)); }
+    CHECK(atari8_rmt_parse(p,6u+0x38u,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1 &&
+          songs.start_lines[0]==4 && atari8_rmt_default_line(&info)==4);
+}
+
 static void test_v2_inspection(void)
 {
     uint8_t p[256];
@@ -1177,6 +1211,7 @@ int main(int argc, char **argv)
     test_subsongs();
     test_silent_subsong_loop();
     test_silent_multi_pattern_loop();
+    test_leading_silent_loop();
     test_instruments();
     test_shared_instrument_data();
     test_instrument_names();
