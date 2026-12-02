@@ -3309,11 +3309,13 @@ and frequency writes at the switch. On the final clock, the high timer
 captures its previous AUDF and preserves the low timer countdown.
 The optional `--linked-pending-stimer-test` repeats these 7,800 cases
 with STIMER written immediately after the join and also matches both
-outputs. The pending high event and an already in-flight low event survive
-the reset in this modeled sequence. With STIMER one clock later, a separate
-local comparison still differs in 396 of 7,800 cases (previously 5,648).
-Other overlapping timer events, the experimental slow-IRQ model and
-other transitions remain approximate.
+outputs. The corresponding `--linked-pending-stimer-delay1-test`,
+`--linked-pending-stimer-delay2-test` and
+`--linked-pending-stimer-delay3-test` repeat them with STIMER one, two or
+three clocks later. An in-flight low event is retained only when it has
+reached the appropriate stage, and STIMER can take precedence over a
+coincident waveform transition. Other overlapping timer events, the
+experimental slow-IRQ model and other transitions remain approximate.
 The high channel of a fast linked pair also captures both frequency bytes
 one clock before its modeled output event. In a separate local comparison,
 random writes to both bytes without further STIMER writes matched 3,920,080

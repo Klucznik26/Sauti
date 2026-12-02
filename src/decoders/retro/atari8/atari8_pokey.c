@@ -467,9 +467,11 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                             p->counter[ch]=(uint32_t)p->previous_audf[ch]+1u;
                     }
                     if ((ch & 1u) && linked(p->audctl, ch)) {
-                        if (p->join_pending_borrow[ch] && p->stimer_delay &&
+                        /* Only the final two modeled borrow clocks survive
+                         * this pair reload during STIMER. */
+                        if (p->join_pending_borrow[ch] && p->stimer_delay && p->stimer_delay!=4u &&
                             p->stimer_fast_pending[ch-1] && p->counter[ch-1] &&
-                            p->counter[ch-1]<=4u && !p->join_preserve_low[ch])
+                            p->counter[ch-1]<=2u && !p->join_preserve_low[ch])
                             p->deferred_join_event[ch-1]=(uint8_t)p->counter[ch-1];
                         if (p->join_preserve_low[ch]) {
                             /* Joining on the last clock preserves the low
@@ -514,7 +516,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         }
         for (unsigned ch=0;ch<4;ch+=2) if (deferred[ch]) {
             if (ch==0) p->irq_pending |= p->irq_enable & 1u;
-            clock_waveform(p,ch);
+            /* STIMER wins when its latch reset coincides with this event. */
+            if (p->stimer_delay!=3u) clock_waveform(p,ch);
             if (ch==2 && filter_enabled(p->audctl,0)) {
                 p->filter_sample[0]=p->output[ch]; p->filter_delay[0]=2;
             }

@@ -109,7 +109,7 @@ static int linked_pending_reload_diagnostic(void)
     return 0;
 }
 
-static int linked_pending_reload_test(bool with_stimer) {
+static int linked_pending_reload_test(int stimer_at) {
  unsigned cases=0, bad=0;
  for (unsigned slow=0;slow<2;slow++) for(unsigned ch=0;ch<4;ch+=2)
  for(unsigned sw=1001;sw<2200;sw++) for(unsigned freq=1;freq<=51;freq+=10)
@@ -129,12 +129,12 @@ static int linked_pending_reload_test(bool with_stimer) {
   unsigned phase=slow?p.phase114:p.phase28, period=slow?114:28, d=(period-phase)%period;
   if(!valid || p.counter[ch+1]!=1 || d<1 || d>4 || p.counter[ch]<=d)continue;
   cases++;ad_pokey_write(&ref,W_AUDCTL,fast|slow|join);atari8_pokey_write(&p,8,fast|slow|join);
-  if (with_stimer) { ad_pokey_write(&ref,W_STIMER,0); atari8_pokey_write(&p,9,0); }
+  if (stimer_at==0) { ad_pokey_write(&ref,W_STIMER,0); atari8_pokey_write(&p,9,0); }
   if (write) {
    ad_pokey_write(&ref,2*(ch+1),(high+3)%8); atari8_pokey_write(&p,2*(ch+1),(high+3)%8);
    ad_pokey_write(&ref,2*ch,(freq+7)%256); atari8_pokey_write(&p,2*ch,(freq+7)%256);
   }
-  for(unsigned t=0;t<2500;t++){ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1]){if(bad<8)printf("mismatch slow=%u ch=%u sw=%u freq=%u d=%u t=%u lo=%u/%u hi=%u/%u\n",slow,ch,sw,freq,d,t,p.output[ch],ref.out[ch],p.output[ch+1],ref.out[ch+1]);bad++;break;}}
+  for(unsigned t=0;t<2500;t++){if (stimer_at>0 && t==(unsigned)stimer_at) { ad_pokey_write(&ref,W_STIMER,0); atari8_pokey_write(&p,9,0); } ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1]){if(bad<8)printf("mismatch slow=%u ch=%u sw=%u freq=%u d=%u t=%u lo=%u/%u hi=%u/%u\n",slow,ch,sw,freq,d,t,p.output[ch],ref.out[ch],p.output[ch+1],ref.out[ch+1]);bad++;break;}}
  }
  printf("%s: %u joined pending reload cases (%u mismatches)\n",bad || !cases ? "FAIL" : "PASS",cases,bad); return bad || !cases;
 }
@@ -621,8 +621,11 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--joined-fast-test")) return linked_fast_frequency_test(false,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-test")) return linked_fast_frequency_test(true,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-low-diagnostic")) return linked_fast_frequency_test(true,true);
-    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-test")) return linked_pending_reload_test(true);
-    if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-test")) return linked_pending_reload_test(false);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay1-test")) return linked_pending_reload_test(1);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay2-test")) return linked_pending_reload_test(2);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay3-test")) return linked_pending_reload_test(3);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-test")) return linked_pending_reload_test(0);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-test")) return linked_pending_reload_test(-1);
     if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-diagnostic")) return linked_pending_reload_diagnostic();
     if (argc==2 && !strcmp(argv[1],"--linked-switch-diagnostic")) return clock_switch_stress(true);
     if (argc==2 && !strcmp(argv[1],"--clock-switch-stress-test")) return clock_switch_stress(false);
