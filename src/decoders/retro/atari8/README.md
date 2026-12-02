@@ -3090,6 +3090,11 @@ table, reproduced arithmetically for all 192 reachable entries. It does
 not infer the memory layout for custom tunings. Independent runs of 500
 and 1,000 mixed-effect cases each matched 16 frame snapshots per case;
 these are not an exhaustive compatibility or PCM test.
+Another wide-parameter run used seed 81319 and compared 400 fixtures for
+500 frames each; all 200,000 sampled register rows matched ASAP. The optional
+effects suite repeats the first 20 cases. This extends the duration of the
+mixed-effect check but does not settle custom-driver memory layouts or audio
+phase.
 
 On one subsequent local run, `Chicken Valley` (mono), `Why Do You Dance
 With Me` and `Aurora` (stereo) each matched all register bytes for 12,000

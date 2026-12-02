@@ -172,6 +172,7 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 500 --frames 6 --seed 1
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --cases 500 --frames 6 --seed 999
         "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --wide --cases 200 --frames 150 --seed 20261213
+        "$PYTHON" tests/probe_atari8_rmt_effect_matrix.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --wide --cases 20 --frames 500 --seed 81319
         "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --cases 300 --frames 16
         "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --wide --switch --clear-audctl --cases 100 --frames 100 --seed 20261214
         "$PYTHON" tests/probe_atari8_rmt_polyphonic_effects.py "$out/registers" "$RMT_ASAPSCAN" --wide --switch --force-audctl 2 --channel-map ff00ffffff00ffff --cases 100 --frames 100 --seed 20261215
