@@ -1,16 +1,19 @@
 # Sauti — assembly-first multiplatform audio visualization
 
-## Punkt wznowienia prac — Atari 8-bit (2026-11-27)
+## Atari 8-bit: SAP i RMT
 
-**STOP: SAP, gałąź `feature/atari8`.** Ostatni eksperyment: `Face_of_the_Galaxy.sap`, subsong 0. Przełączenie harmonogramu po 729 wywołaniach PLAYER nie poprawiło ogólnej zgodności z ASAP (RMS r: 0.963728 → 0.948963; końcowe 10 s: −0.029649 → −0.386351). Nie wdrażać tej strategii jako domyślnej; pozostaje narzędziem diagnostycznym.
+Eksperymentalny dekoder RMT jest dostępny w rejestrze MaktabaSauti. Obsługuje
+moduły mono i stereo, wybór wykrytego utworu lub jawnej linii, metadane,
+odczyt strumieniowy i przewijanie. Odtwarzacz obsługuje formaty RMT v0/v1
+oraz ograniczony podzbiór projektu v2. Zgodność z każdym sterownikiem RMT,
+dokładność czasowa POKEY i pełna obsługa proponowanych rozszerzeń v2 pozostają
+w trakcie prac.
 
-- SAP-B/C/D/R/S: dekodowanie, metadane, EOF, seek, reset i jawne powtarzanie działają w testach.
-- Ostatnia regresja limitów zasobów: 7/7 PASS; wcześniejsze ASan/UBSan, TSan i 1 058 121 przypadków fuzzingu bez raportów sanitizerów.
-- Do rozwiązania: 12 trudnych subsongów B/D, dokładność czasowa POKEY i generatorów szumu, wydajność seek, pełny skan ASMA z mikserem nieliniowym.
-- **Następny krok:** ukierunkowane porównanie śladów CPU/POKEY z ASAP w celu zlokalizowania rozbieżności, bez kolejnej niezweryfikowanej globalnej zmiany harmonogramu. Następnie RMT i kolejne natywne formaty Atari8.
-- Integracja z MaktabaSauti dopiero po ukończeniu rodziny Atari8; planowany wspólny moduł `maktabasauti_atari8`. Nie integrować SAP osobno.
-
-Szczegóły i wyniki: [Atari8 README](src/decoders/retro/atari8/README.md) (checkpoint `d906358`) oraz [PROVENANCE](src/decoders/retro/atari8/PROVENANCE.md). Nie trzeba wykonywać kolejnej kompilacji po tym wpisie.
+Niezależna implementacja SAP-B/C/D/R/S pozostaje eksperymentalna. Szczegóły
+obsługiwanych przypadków, ograniczenia i wyniki porównań znajdują się w
+[Atari8 README](src/decoders/retro/atari8/README.md); pochodzenie prac opisuje
+[PROVENANCE](src/decoders/retro/atari8/PROVENANCE.md). Samodzielną regresję RMT
+można uruchomić poleceniem `sh tests/run_atari8_rmt_tests.sh`.
 
 
 **Stage 6: automatic oscilloscope gain and on-screen Peak/RMS meters in ASM.**

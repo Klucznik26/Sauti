@@ -3227,6 +3227,27 @@ uses its fast clock. The standalone regression runs the Sauti check; supplying
 is described in [Altirra Hardware Reference Manual](https://www.virtualdub.org/downloads/Altirra%20Hardware%20Reference%20Manual.pdf),
 chapter 5, timer clock selection and linking.
 
+The 9/17-bit noise mode change remains a separate open issue. Sauti advances
+two independent generators and switches between their states. A local
+experiment with a shared generator was compared with the public
+[MiSTer POKEY RTL](https://github.com/MiSTer-devel/Arcade-Centipede_MiSTer/blob/master/rtl/pokey/pokey_poly_17_9.v),
+whose steady 9-bit RANDOM sequence also agrees with the hardware manual's
+scanline example. The models differ immediately after a mode change. The
+experimental shared-state version passed the standalone POKEY tests but, in
+one five-second `multiecho.rmt` comparison, its 100 ms envelope correlation
+with ASAP fell from 0.493 to 0.286. This metric is phase-sensitive and neither
+FPGA nor ASAP is a physical-chip measurement. The experiment was not adopted;
+its waveform polarity, initialization and transition timing need independent
+validation. No reference implementation or music is bundled.
+The local tracker file `axk8.rmt` changes AUDCTL bit 7 at sampled frame 792;
+its channel 4 is audibly using the long-noise selection at that boundary.
+Over seconds 16–20, the 100 ms envelope correlation with ASAP was 0.953 for
+the existing model and 0.957 for the shared-state experiment. This single
+emulator comparison does not determine the correct noise waveform or phase.
+Among the first 1,000 sampled register rows of 223 songs in the local tracker
+corpus, this was the only observed bit-7 transition. Sampling at video-frame
+boundaries can miss shorter transitions; the corpus is not exhaustive.
+
 ### Experimental RMT manual AUDCTL — 2026-11-29
 
 The player now combines the manual AUDCTL bytes of active instruments
