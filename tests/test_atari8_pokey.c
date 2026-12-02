@@ -185,6 +185,39 @@ static void test_experimental_stimer_waveform(void)
     CHECK(p.output[0]==1);
 }
 
+static void test_stimer_clock_reload(unsigned ch)
+{
+    for (unsigned slow=0;slow<2;++slow) for (unsigned start_fast=0;start_fast<2;++start_fast) {
+        Atari8Pokey p;
+        uint8_t fast=ch ? 0x20u : 0x40u;
+        atari8_pokey_reset(&p,false);
+        p.experimental_stimer=true;
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)(slow | (start_fast ? fast : 0))));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch),8));
+        CHECK(atari8_pokey_write(&p,9,0));
+        atari8_pokey_step(&p,3);
+        CHECK(p.stimer_delay==1);
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)(slow | (start_fast ? 0 : fast))));
+        atari8_pokey_step(&p,1);
+        CHECK(p.counter[ch]==(start_fast ? 9u : 12u));
+    }
+    for (unsigned slow=0;slow<2;++slow) for (unsigned distance=1;distance<=4;++distance) {
+        Atari8Pokey p;
+        unsigned period=slow ? 114u : 28u;
+        atari8_pokey_reset(&p,false);
+        p.experimental_stimer=true;
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)slow));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch),8));
+        CHECK(atari8_pokey_write(&p,9,0));
+        unsigned before=(period-distance-4u)%period;
+        if (slow) p.phase114=before; else p.phase28=before;
+        atari8_pokey_step(&p,4);
+        CHECK(p.counter[ch]==9u);
+        atari8_pokey_step(&p,distance);
+        CHECK(p.counter[ch]==(distance<=3u ? 9u : 8u));
+    }
+}
+
 static void test_fast_reload_capture(unsigned ch)
 {
     for (unsigned late=0;late<2;++late) {
@@ -1356,6 +1389,7 @@ int main(void)
     test_slow_linked_sequence(0,28); test_slow_linked_sequence(2,28);
     test_slow_linked_sequence(0,114); test_slow_linked_sequence(2,114);
     test_experimental_stimer_waveform();
+    test_stimer_clock_reload(0); test_stimer_clock_reload(2);
     test_fast_reload_capture(0); test_fast_reload_capture(2);
     for (unsigned ch=0;ch<4;++ch) {
         test_slow_reload_capture(ch,28); test_slow_reload_capture(ch,114);

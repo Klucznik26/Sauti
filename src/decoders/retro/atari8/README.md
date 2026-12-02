@@ -3283,6 +3283,12 @@ alignment. The optional `--clock-phase-test` also compares 9,088 directed
 cases before borrow across all slow-clock phases and both timer models.
 The randomized test uses the normal timer model. Neither check includes
 subsequent STIMER writes or linked-mode changes.
+For the opt-in STIMER model, `--clock-switch-stimer-test` adds repeated
+STIMER writes and matches 39,200,800 output clocks after manual slow-phase
+alignment. STIMER reload now masks a slow edge already in flight and uses
+the clock selection present at its final reload. The mask is not applied
+to the separate experimental slow-IRQ model. A denser switch/reset schedule
+still exposes differences; joined-mode transitions remain approximate.
 The high channel of a fast linked pair also captures both frequency bytes
 one clock before its modeled output event. In a separate local comparison,
 random writes to both bytes without further STIMER writes matched 3,920,080

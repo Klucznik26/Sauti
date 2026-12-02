@@ -292,11 +292,11 @@ static int slow_frequency_test(void)
 
 /* Check repeated fast/slow switches and AUDF writes in the normal timer
  * model. The slow phase is explicitly aligned and STIMER is not repeated. */
-static int clock_switch_test(void)
+static int clock_switch_test(bool stimer)
 {
     uint64_t compared=0;
     for (unsigned slow=0;slow<2;++slow) for (unsigned ch=0;ch<=2;ch+=2)
-    for (uint32_t seed=1;seed<=40u;++seed) {
+    for (uint32_t seed=1;seed<=(stimer ? 200u : 40u);++seed) {
         ad_pokey reference;
         Atari8Pokey actual;
         uint32_t random=seed;
@@ -325,6 +325,10 @@ static int clock_switch_test(void)
                 ad_pokey_write(&reference,W_AUDCTL,ctl);
                 if (!atari8_pokey_write(&actual,8,ctl)) return 1;
             }
+            if (stimer && (random&2047u)==1u) {
+                ad_pokey_write(&reference,W_STIMER,0);
+                if (!atari8_pokey_write(&actual,9,0)) return 1;
+            }
             if ((random&7u)==0u) {
                 uint8_t next=(uint8_t)(random>>8);
                 ad_pokey_write(&reference,(uint8_t)(2u*ch),next);
@@ -339,7 +343,7 @@ static int clock_switch_test(void)
             }
         }
     }
-    printf("PASS: %llu independent clock-switch output clocks\n",(unsigned long long)compared);
+    printf("PASS: %llu independent clock-switch output clocks%s\n",(unsigned long long)compared,stimer ? " with STIMER" : "");
     return 0;
 }
 
@@ -487,9 +491,10 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--borrow-switch-test")) return fast_borrow_switch_test();
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
     if (argc==2 && !strcmp(argv[1],"--slow-frequency-test")) return slow_frequency_test();
-    if (argc==2 && !strcmp(argv[1],"--clock-switch-test")) return clock_switch_test();
+    if (argc==2 && !strcmp(argv[1],"--clock-switch-test")) return clock_switch_test(false);
+    if (argc==2 && !strcmp(argv[1],"--clock-switch-stimer-test")) return clock_switch_test(true);
     if (argc==2 && !strcmp(argv[1],"--clock-phase-test")) return fast_borrow_phase_test(true);
-    if (argc!=1) { fprintf(stderr,"usage: %s [--fast-diagnostic|--fast-stimer-diagnostic|--fast-stimer-test|--fast-stimer-frequent-test|--joined-fast-test|--joined-stimer-test|--joined-stimer-low-diagnostic|--borrow-switch-test|--borrow-phase-test|--slow-frequency-test|--clock-switch-test|--clock-phase-test]\n",argv[0]); return 2; }
+    if (argc!=1) { fprintf(stderr,"usage: %s [--fast-diagnostic|--fast-stimer-diagnostic|--fast-stimer-test|--fast-stimer-frequent-test|--joined-fast-test|--joined-stimer-test|--joined-stimer-low-diagnostic|--borrow-switch-test|--borrow-phase-test|--slow-frequency-test|--clock-switch-test|--clock-switch-stimer-test|--clock-phase-test]\n",argv[0]); return 2; }
     for (uint32_t seed=1;seed<=10u;++seed) {
         ad_pokey reference;
         Atari8Pokey actual;

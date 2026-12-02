@@ -163,6 +163,17 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         if (p->audctl != value) {
             uint8_t old = p->audctl, changed = old ^ value;
             p->audctl = value;
+            /* STIMER has captured AUDF at T+3; its T+4 reload uses the
+             * clock mode selected on that final clock. */
+            if (p->experimental_stimer && p->stimer_delay==1u) {
+                for (unsigned ch=0;ch<4;ch+=2) {
+                    if (!linked(old,ch) && !linked(value,ch) &&
+                        fast_timer(old,ch)!=fast_timer(value,ch)) {
+                        if (fast_timer(value,ch)) p->stimer_reload[ch]+=3u;
+                        else p->stimer_reload[ch]-=3u;
+                    }
+                }
+            }
             if (changed&1u)
                 memset(p->borrow_skip_slow,0,sizeof(p->borrow_skip_slow));
             for (unsigned ch = 0; ch < 2; ++ch) {
@@ -488,7 +499,9 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                         p->counter[ch]<=4u;
                     p->slow_reload_delay[ch]=0;
                     p->fast_borrow[ch]=0;
-                    p->borrow_skip_slow[ch]=false;
+                    unsigned distance=slow_edge_distance(p,p->audctl);
+                    p->borrow_skip_slow[ch]=!p->experimental_slow_irq &&
+                        !fast_timer(p->audctl,ch) && distance>0u && distance<=3u;
                     p->fast_reload_valid[ch]=false;
                 }
             }
