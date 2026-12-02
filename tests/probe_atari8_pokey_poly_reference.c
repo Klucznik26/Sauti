@@ -66,10 +66,12 @@ static int linked_fast_frequency_test(bool stimer, bool diagnostic)
 {
     uint64_t compared=0, low_mismatches=0;
     unsigned first_seed=0, first_ch=0, first_tick=0;
+    uint64_t low_episodes=0;
     for (uint32_t seed=1;seed<=(stimer ? 200u : 40u);++seed) for (unsigned ch=1;ch<4;ch+=2) {
         ad_pokey reference;
         Atari8Pokey actual;
         uint32_t random=seed;
+        bool low_mismatch_before=false;
         uint8_t ctl=ch==1 ? 0x50u : 0x28u;
         ad_pokey_init(&reference,1773447u,48000u);
         atari8_pokey_reset(&actual,false);
@@ -109,10 +111,13 @@ static int linked_fast_frequency_test(bool stimer, bool diagnostic)
             ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
             if (tick<1000u) continue;
             ++compared;
-            if (diagnostic && actual.output[ch-1u]!=reference.out[ch-1u]) {
+            bool low_mismatch=actual.output[ch-1u]!=reference.out[ch-1u];
+            if (diagnostic && low_mismatch) {
+                if (!low_mismatch_before) ++low_episodes;
                 if (!low_mismatches) { first_seed=(unsigned)seed; first_ch=ch-1u; first_tick=tick; }
                 ++low_mismatches;
             }
+            low_mismatch_before=low_mismatch;
             if (actual.output[ch]!=reference.out[ch] ||
                 (!stimer && actual.output[ch-1u]!=reference.out[ch-1u])) {
                 fprintf(stderr,"linked fast seed=%u channel=%u tick=%u\n",(unsigned)seed,ch,tick);
@@ -123,7 +128,8 @@ static int linked_fast_frequency_test(bool stimer, bool diagnostic)
     if (diagnostic) {
         printf("DIAGNOSTIC: %llu/%llu linked low-channel clocks differ",
                (unsigned long long)low_mismatches,(unsigned long long)compared);
-        if (low_mismatches) printf("; first seed=%u channel=%u tick=%u",first_seed,first_ch,first_tick);
+        if (low_mismatches) printf("; %llu episodes; first seed=%u channel=%u tick=%u",
+                                   (unsigned long long)low_episodes,first_seed,first_ch,first_tick);
         putchar('\n');
     } else
         printf("PASS: %llu linked fast clocks (%s)\n",(unsigned long long)compared,stimer ? "high channel with STIMER" : "both channels");
