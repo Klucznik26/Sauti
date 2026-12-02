@@ -119,7 +119,7 @@ static int linked_fast_frequency_test(bool stimer, bool diagnostic)
             }
             low_mismatch_before=low_mismatch;
             if (actual.output[ch]!=reference.out[ch] ||
-                (!stimer && actual.output[ch-1u]!=reference.out[ch-1u])) {
+                (!diagnostic && actual.output[ch-1u]!=reference.out[ch-1u])) {
                 fprintf(stderr,"linked fast seed=%u channel=%u tick=%u\n",(unsigned)seed,ch,tick);
                 return 1;
             }
@@ -132,7 +132,7 @@ static int linked_fast_frequency_test(bool stimer, bool diagnostic)
                                    (unsigned long long)low_episodes,first_seed,first_ch,first_tick);
         putchar('\n');
     } else
-        printf("PASS: %llu linked fast clocks (%s)\n",(unsigned long long)compared,stimer ? "high channel with STIMER" : "both channels");
+        printf("PASS: %llu linked fast clocks (%s)\n",(unsigned long long)compared,stimer ? "both channels with STIMER" : "both channels");
     return 0;
 }
 

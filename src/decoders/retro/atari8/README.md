@@ -3307,14 +3307,12 @@ reference. The model now distinguishes an already pending fast event from
 one suppressed by an overlapping reset. The optional
 `--fast-stimer-frequent-test` matched 19,600,400 independent-channel clocks
 with more frequent resets. `--joined-stimer-test` matched the same number of
-high-channel clocks for fast joined pairs; a separate comparison still found
-differences on the low channel. The optional `--joined-stimer-low-diagnostic`
-reports 974 differing low-channel clocks in 72 mismatch episodes out of
-19,600,400 clocks in that sequence; phase differences can persist across
-consecutive clocks. One reproducible case overlaps a pair reload with the
-lower timer event after STIMER. Several trial cancellation rules increased
-the mismatch count and were discarded; the diagnostic also reports the first
-seed, channel and clock to reproduce the case.
+clocks for both channels of fast joined pairs. At the minimum low period,
+the pair reload already starts a low-channel event; retaining that pending
+event across STIMER removed the previous 974 differing clocks in that
+sequence. The optional `--joined-stimer-low-diagnostic` reports mismatches
+separately; a local 1,000-seed expansion matched 98,002,000 low-channel
+clocks. This does not cover clock or join changes during STIMER.
 The experimental STIMER model is not enabled by default and is not hardware
 validated.
 Tests also cover both full polynomial periods, the documented 9-bit scanline sequence,

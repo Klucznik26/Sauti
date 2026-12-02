@@ -242,6 +242,22 @@ static void test_fast_linked_reload_capture(unsigned low)
     }
 }
 
+static void test_linked_minimum_reload_stimer(unsigned low)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false);
+    p.experimental_stimer=true;
+    CHECK(atari8_pokey_write(&p,8,low==0 ? 0x50 : 0x28));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low+1u),0xaf));
+    CHECK(atari8_pokey_write(&p,9,0));
+    atari8_pokey_step(&p,11);
+    CHECK(p.counter[low]==4u && p.stimer_fast_pending[low]);
+    atari8_pokey_step(&p,1);
+    CHECK(atari8_pokey_write(&p,9,0));
+    atari8_pokey_step(&p,3);
+    CHECK(p.output[low]==0);
+}
+
 static void test_link(unsigned low, unsigned n, unsigned divider)
 {
     Atari8Pokey p;
@@ -1345,6 +1361,7 @@ int main(void)
         test_slow_reload_capture(ch,28); test_slow_reload_capture(ch,114);
     }
     test_fast_linked_reload_capture(0); test_fast_linked_reload_capture(2);
+    test_linked_minimum_reload_stimer(0); test_linked_minimum_reload_stimer(2);
     test_fast_borrow_slow_edge(0); test_fast_borrow_slow_edge(2);
     test_clock_switch_phase(0); test_clock_switch_phase(2);
     test_fast_clock_transitions(0); test_fast_clock_transitions(2);

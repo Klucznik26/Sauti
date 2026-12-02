@@ -428,9 +428,14 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                         else
                             p->counter[ch]=(uint32_t)p->previous_audf[ch]+1u;
                     }
-                    if ((ch & 1u) && linked(p->audctl, ch))
+                    if ((ch & 1u) && linked(p->audctl, ch)) {
                         p->counter[ch - 1] = fast_timer(p->audctl,ch) && captured ?
                             (uint32_t)p->fast_reload_capture[ch]+4u : reload(p, ch - 1);
+                        /* A minimum-period low timer has already entered
+                         * its event pipeline as the pair reloads. */
+                        p->stimer_fast_pending[ch-1]=!p->stimer_delay &&
+                            fast_timer(p->audctl,ch) && p->counter[ch-1]<=4u;
+                    }
                 }
             }
             if (p->experimental_stimer && p->stimer_delay && fast_timer(p->audctl,ch) &&
