@@ -3261,6 +3261,12 @@ reference for 2,432,256 clocks across the same configurations, both slow
 clock dividers, and static or repeatedly changing frequency registers. This sampling
 delay is not enabled in the player; transitions, fast/linked timers and
 startup behavior still need investigation.
+For independent slow timers in the normal playback model, AUDF is now
+sampled on the clock before the modeled output event. The optional
+`--slow-frequency-test` compares randomized AUDF writes across all four
+channels and both slow dividers: 15,680,320 output clocks matched after
+manually aligning the slow-clock phase. It does not cover subsequent STIMER
+writes, linked timers or the separate experimental IRQ timing model.
 For a fixed fast-clock divider, a separate diagnostic instead matched the
 reference without that extra delay: 32 configurations and 352,032 clocks.
 For independent fast timers, AUDF is captured one clock before the modeled

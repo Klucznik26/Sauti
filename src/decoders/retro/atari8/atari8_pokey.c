@@ -392,12 +392,15 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                          (uint32_t)p->fast_reload_capture[ch]+4u) : reload(p,ch);
                     bool captured=p->fast_reload_valid[ch];
                     p->fast_reload_valid[ch]=false;
-                    /* Refresh slow AUDF at T+2, before the modeled IRQ;
-                     * linked and two-tone capture remain approximate. */
-                    if (p->experimental_slow_irq &&
-                        !fast_timer(p->audctl,ch) && !linked(p->audctl,ch) &&
-                        (p->skctl & 0x88u)!=0x88u)
-                        p->slow_reload_delay[ch]=2;
+                    /* The normal slow path samples the prior clock; the
+                     * experimental IRQ path keeps its separate T+2 model. */
+                    if (!fast_timer(p->audctl,ch) && !linked(p->audctl,ch) &&
+                        (p->skctl & 0x88u)!=0x88u) {
+                        if (p->experimental_slow_irq)
+                            p->slow_reload_delay[ch]=2;
+                        else
+                            p->counter[ch]=(uint32_t)p->previous_audf[ch]+1u;
+                    }
                     if ((ch & 1u) && linked(p->audctl, ch))
                         p->counter[ch - 1] = fast_timer(p->audctl,ch) && captured ?
                             (uint32_t)p->fast_reload_capture[ch]+4u : reload(p, ch - 1);
@@ -434,6 +437,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
          * timers run until the reset; retain the AUDF values at T+3.
          * This still approximates pending borrow/IRQ cancellation,
          * linked reloads, slow-clock edge ordering and two-tone. */
+        memcpy(p->previous_audf,p->audf,sizeof(p->previous_audf));
         if (p->stimer_delay) {
             --p->stimer_delay;
             if (p->stimer_delay==1) {

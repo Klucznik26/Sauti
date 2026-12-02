@@ -223,6 +223,52 @@ static int fast_borrow_phase_test(void)
     return 0;
 }
 
+/* Compare randomized writes on independent slow timers after explicitly
+ * aligning the effective slow-clock phase with the reference. */
+static int slow_frequency_test(void)
+{
+    uint64_t compared=0;
+    for (unsigned slow=0;slow<2;++slow) for (unsigned ch=0;ch<4;++ch)
+    for (uint32_t seed=1;seed<=40u;++seed) {
+        ad_pokey reference;
+        Atari8Pokey actual;
+        uint32_t random=seed;
+        ad_pokey_init(&reference,1773447u,48000u);
+        atari8_pokey_reset(&actual,false);
+        actual.experimental_stimer=true;
+        ad_pokey_write(&reference,W_SKCTL,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,W_AUDCTL,(uint8_t)slow);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch),17);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch+1u),0xaf);
+        if (!atari8_pokey_write(&actual,8,(uint8_t)slow) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch),17) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
+        ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
+        if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        if (slow) actual.phase114=(actual.phase114+108u)%114u;
+        else actual.phase28=(actual.phase28+22u)%28u;
+        for (unsigned tick=1;tick<=50000u;++tick) {
+            random^=random<<13; random^=random>>17; random^=random<<5;
+            if ((random&7u)==0u) {
+                uint8_t next=(uint8_t)(random>>8);
+                ad_pokey_write(&reference,(uint8_t)(2u*ch),next);
+                if (!atari8_pokey_write(&actual,(uint8_t)(2u*ch),next)) return 1;
+            }
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (tick<1000u) continue;
+            ++compared;
+            if (actual.output[ch]!=reference.out[ch]) {
+                fprintf(stderr,"slow frequency divider=%u ch=%u seed=%u tick=%u\n",slow,ch,(unsigned)seed,tick);
+                return 1;
+            }
+        }
+    }
+    printf("PASS: %llu independent slow output clocks\n",(unsigned long long)compared);
+    return 0;
+}
+
 /* Compare the digital waveform once the two models' slow-clock phases
  * are aligned. This isolates noise sampling from the separately modeled
  * prescaler and STIMER startup timing. */
@@ -362,7 +408,8 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--joined-fast-test")) return linked_fast_frequency_test();
     if (argc==2 && !strcmp(argv[1],"--borrow-switch-test")) return fast_borrow_switch_test();
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test();
-    if (argc!=1) { fprintf(stderr,"usage: %s [--fast-diagnostic|--fast-stimer-diagnostic|--joined-fast-test|--borrow-switch-test|--borrow-phase-test]\n",argv[0]); return 2; }
+    if (argc==2 && !strcmp(argv[1],"--slow-frequency-test")) return slow_frequency_test();
+    if (argc!=1) { fprintf(stderr,"usage: %s [--fast-diagnostic|--fast-stimer-diagnostic|--joined-fast-test|--borrow-switch-test|--borrow-phase-test|--slow-frequency-test]\n",argv[0]); return 2; }
     for (uint32_t seed=1;seed<=10u;++seed) {
         ad_pokey reference;
         Atari8Pokey actual;
