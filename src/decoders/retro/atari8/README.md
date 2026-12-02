@@ -3275,6 +3275,14 @@ tests cover both sides of that boundary for channels 1 and 3; the optional
 `--fast-diagnostic` matched 1,960,040 observed reference clocks with random
 AUDF writes. Clock changes, joined timers and reset interactions remain
 approximate; this comparison does not establish hardware accuracy.
+Independent fast/slow clock switches now preserve the remaining timer phase,
+including a slow underflow already in flight. The optional
+`--clock-switch-test` matches 7,840,160 output clocks with random AUDF writes
+and repeated switches across both slow dividers, after manual slow-phase
+alignment. The optional `--clock-phase-test` also compares 9,088 directed
+cases before borrow across all slow-clock phases and both timer models.
+The randomized test uses the normal timer model. Neither check includes
+subsequent STIMER writes or linked-mode changes.
 The high channel of a fast linked pair also captures both frequency bytes
 one clock before its modeled output event. In a separate local comparison,
 random writes to both bytes without further STIMER writes matched 3,920,080

@@ -22,6 +22,15 @@ static bool fast_timer(uint8_t ctl, unsigned ch)
     return fast(ctl, ch) && (!(ch & 1) || linked(ctl, ch));
 }
 
+/* Master clocks until the selected modeled slow-timer edge. */
+static unsigned slow_edge_distance(const Atari8Pokey *p, uint8_t ctl)
+{
+    unsigned period=(ctl&1u) ? 114u : 28u;
+    unsigned phase=(ctl&1u) ? p->phase114 : p->phase28;
+    unsigned edge=p->experimental_slow_irq ? 3u : 0u;
+    return (edge+period-phase)%period;
+}
+
 /* Counter units are selected clock ticks, or master cycles in fast mode.
  * The fast path includes the hardware's steady-state reload delay. */
 static uint32_t reload(const Atari8Pokey *p, unsigned ch)
@@ -175,12 +184,20 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 if ((old|value)&link_bit) {
                     affected|=3u<<ch; /* linked transitions remain approximate */
                 } else if (!p->fast_borrow[ch]) {
+                    unsigned distance=slow_edge_distance(p,value);
+                    bool in_flight=distance>0u && distance<=4u;
                     if (value&clock_bit) {
+                        bool masked=p->borrow_skip_slow[ch];
                         p->borrow_skip_slow[ch]=false;
-                        /* The unlinked fast period adds three borrow cycles. */
-                        p->counter[ch]+=3u;
+                        if (!masked && p->counter[ch]==1u && in_flight) {
+                            /* Preserve a slow underflow already in flight. */
+                            p->fast_borrow[ch]=(uint8_t)distance;
+                            p->fast_borrow_capture[ch]=p->previous_audf[ch];
+                        } else {
+                            p->counter[ch]+=(!masked && in_flight) ? 3u : 4u;
+                        }
                     } else if (p->counter[ch]>4u) {
-                        p->counter[ch]-=3u;
+                        p->counter[ch]-=in_flight ? 3u : 4u;
                     } else {
                         /* The pending fast borrow, including its first
                          * clock, completes even after selecting slow. */
