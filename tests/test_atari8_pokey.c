@@ -170,6 +170,7 @@ static void test_fast_linked_reload_capture(unsigned low)
         CHECK(atari8_pokey_write(&p, (uint8_t)(2*low+2), 1));
         atari8_pokey_step(&p, late ? 1 : 2);
         CHECK(p.counter[low+1]==(late ? 12u : 275u));
+        CHECK(p.counter[low]==(late ? 9u : 16u));
         atari8_pokey_step(&p, late ? 12 : 275);
         CHECK(p.counter[low+1]==275u);
     }

@@ -81,9 +81,11 @@ static int linked_fast_frequency_test(void)
         ad_pokey_write(&reference,(uint8_t)(2u*(ch-1u)),17);
         ad_pokey_write(&reference,(uint8_t)(2u*ch),0);
         ad_pokey_write(&reference,(uint8_t)(2u*ch+1u),0xaf);
+        ad_pokey_write(&reference,(uint8_t)(2u*(ch-1u)+1u),0xaf);
         if (!atari8_pokey_write(&actual,8,ctl) ||
             !atari8_pokey_write(&actual,(uint8_t)(2u*(ch-1u)),17) ||
             !atari8_pokey_write(&actual,(uint8_t)(2u*ch),0) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*(ch-1u)+1u),0xaf) ||
             !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
         ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
         if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
@@ -102,13 +104,14 @@ static int linked_fast_frequency_test(void)
             ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
             if (tick<1000u) continue;
             ++compared;
-            if (actual.output[ch]!=reference.out[ch]) {
+            if (actual.output[ch]!=reference.out[ch] ||
+                actual.output[ch-1u]!=reference.out[ch-1u]) {
                 fprintf(stderr,"linked fast seed=%u channel=%u tick=%u\n",(unsigned)seed,ch,tick);
                 return 1;
             }
         }
     }
-    printf("PASS: %llu linked fast high-channel clocks\n",(unsigned long long)compared);
+    printf("PASS: %llu linked fast clocks for both channels\n",(unsigned long long)compared);
     return 0;
 }
 
