@@ -3295,17 +3295,19 @@ an event already in flight and one canceled by STIMER when switching to slow.
 Joined-mode transitions remain approximate. The optional
 `--linked-switch-diagnostic` changes only the join bit on a fast pair
 while writing random low-channel AUDF values. After manual slow-phase
-alignment and a 1,000-clock warmup, 19,607,980 of 39,200,800 low-channel
+alignment and a 1,000-clock warmup, 19,587,768 of 39,200,800 low-channel
 output clocks differ from the reference; the first observed mismatch is
 divider 0, channel 0, seed 1, tick 1140. This intentionally reports the
 known gap without treating it as a passing accuracy test. A smaller
-`--linked-pending-reload-diagnostic` performs one join three clocks before
-the modeled slow edge with a zero high AUDF. For both pairs, it first
-differs at clock 1947 for the 28 divider and 2020 for the 114 divider.
-Reference traces show the high timer can reload the low timer shortly after
-joining, even before the old fast low countdown reaches its output event.
-Simply converting the two current counter values therefore misses an
-in-flight reload. The diagnostic reports the gap rather than certifying a fix.
+`--linked-pending-reload-diagnostic` joins three clocks before the modeled
+slow edge with a zero high AUDF. Both pairs now match over that case after
+preserving the high timer's pending reload. The optional
+`--linked-pending-reload-test` compares both outputs for 500 clocks in
+2,824 cases covering both pairs, both slow dividers, six low frequencies,
+four high frequencies and switches two to four clocks before the slow edge.
+A switch one clock before the edge, overlapping timer events, STIMER, the
+experimental slow-IRQ model and other transitions are not covered by this
+change and remain approximate.
 The high channel of a fast linked pair also captures both frequency bytes
 one clock before its modeled output event. In a separate local comparison,
 random writes to both bytes without further STIMER writes matched 3,920,080

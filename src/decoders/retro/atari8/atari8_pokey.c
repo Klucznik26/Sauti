@@ -189,8 +189,18 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 uint8_t link_bit=ch ? 0x08u : 0x10u;
                 if ((changed&link_bit) &&
                     (((old|value)&clock_bit) ||
-                     !relink_slow_timers(p,ch,(value&link_bit)!=0)))
-                    affected|=3u<<ch;
+                     !relink_slow_timers(p,ch,(value&link_bit)!=0))) {
+                    unsigned distance=slow_edge_distance(p,old);
+                    if ((value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
+                        !p->experimental_slow_irq && !p->stimer_delay &&
+                        !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
+                        !p->borrow_skip_slow[ch+1] && p->counter[ch+1]==1u && distance>=2u && distance<=4u &&
+                        p->counter[ch]>distance) {
+                        /* The slow high timer has already begun its final
+                         * borrow. It still reloads the newly joined pair. */
+                        p->counter[ch+1]=distance;
+                    } else affected|=3u<<ch;
+                }
                 if (!(changed&clock_bit)) continue;
                 p->fast_reload_valid[ch]=false;
                 if ((old|value)&link_bit) {

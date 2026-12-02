@@ -1258,6 +1258,29 @@ static void test_stimer_canceled_borrow_switch(unsigned ch)
     }
 }
 
+static void test_join_pending_slow_high(unsigned ch)
+{
+    const uint8_t fast=ch ? 0x20u : 0x40u, join=ch ? 0x08u : 0x10u;
+    for (unsigned slow=0;slow<2u;++slow) for (unsigned d=2;d<=4u;++d) {
+        Atari8Pokey p;
+        unsigned period=slow ? 114u : 28u;
+        atari8_pokey_reset(&p,false);
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)(fast|slow)));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch),17));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch+1u),0xaf));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch+3u),0xaf));
+        p.counter[ch]=10u; p.counter[ch+1]=1u;
+        if (slow) p.phase114=period-d; else p.phase28=period-d;
+        uint8_t before=p.output[ch+1];
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)(fast|slow|join)));
+        CHECK(p.counter[ch]==10u && p.counter[ch+1]==d);
+        atari8_pokey_step(&p,d-1u);
+        CHECK(p.output[ch+1]==before);
+        atari8_pokey_step(&p,1);
+        CHECK(p.output[ch+1]!=(uint8_t)before && p.counter[ch]==21u);
+    }
+}
+
 static void test_fast_clock_transitions(unsigned ch)
 {
     const uint8_t fast=ch ? 0x20u : 0x40u;
@@ -1422,6 +1445,7 @@ int main(void)
     test_linked_minimum_reload_stimer(0); test_linked_minimum_reload_stimer(2);
     test_fast_borrow_slow_edge(0); test_fast_borrow_slow_edge(2);
     test_clock_switch_phase(0); test_clock_switch_phase(2);
+    test_join_pending_slow_high(0); test_join_pending_slow_high(2);
     test_stimer_canceled_borrow_switch(0); test_stimer_canceled_borrow_switch(2);
     test_fast_clock_transitions(0); test_fast_clock_transitions(2);
     test_channels();
