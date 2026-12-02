@@ -200,7 +200,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         !p->experimental_slow_irq && !p->stimer_delay &&
                         !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
                         !p->borrow_skip_slow[ch+1] && p->counter[ch+1]==1u && distance>=1u && distance<=4u &&
-                        p->counter[ch]>distance) {
+                        (p->counter[ch]>distance || (distance>=2u && p->counter[ch]>=2u))) {
                         /* The slow high timer has already begun its final
                          * borrow. It still reloads the newly joined pair. */
                         p->counter[ch+1]=distance;

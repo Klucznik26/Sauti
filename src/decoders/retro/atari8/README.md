@@ -3315,19 +3315,21 @@ reload. All four checks manually align the slow phase. Joined-mode
 transitions remain approximate.
 The optional `--linked-switch-diagnostic` changes only the join bit on a fast pair
 while writing random low-channel AUDF values. After manual slow-phase
-alignment and a 1,000-clock warmup, 18,514,744 of 39,200,800 low-channel
+alignment and a 1,000-clock warmup, 18,569,848 of 39,200,800 low-channel
 output clocks differ from the reference; the first observed mismatch is
-divider 0, channel 0, seed 1, tick 3441. This intentionally reports the
+divider 0, channel 0, seed 1, tick 5003. This intentionally reports the
 known gap without treating it as a passing accuracy test. A smaller
 `--linked-pending-reload-diagnostic` joins three clocks before the modeled
 slow edge with a zero high AUDF. Both pairs now match over that case after
 preserving the high timer's pending reload. The optional
 `--linked-pending-reload-test` compares both outputs for 2,500 clocks in
-7,800 cases covering both pairs, both slow dividers, six low frequencies,
+8,640 cases covering both pairs, both slow dividers, six low frequencies,
 four high frequencies, switches one to four clocks before the slow edge,
 and frequency writes at the switch. On the final clock, the high timer
-captures its previous AUDF and preserves the low timer countdown.
-The optional `--linked-pending-stimer-test` repeats these 7,800 cases
+captures its previous AUDF and preserves the low timer countdown. When
+the two timer borrows overlap, the model also preserves low events with
+two or more clocks remaining; the one-clock overlap remains approximate.
+The optional `--linked-pending-stimer-test` repeats these 8,640 cases
 with STIMER written immediately after the join and also matches both
 outputs. The corresponding `--linked-pending-stimer-delay1-test`,
 `--linked-pending-stimer-delay2-test` and
