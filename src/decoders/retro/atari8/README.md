@@ -3012,6 +3012,14 @@ control cycle also repeated the next 1,024 register states. A shorter example,
 intro, with the same 720-tick loop: control detection can begin inside a row.
 Neither number proves a sample-exact audio loop. `tests/probe_atari8_rmt_lengths.c`
 reports both estimates for locally supplied files without bundling music.
+For `bmaster1-stereo.rmt`, the 42,432-tick control loop equals 13 sequencer
+loops of 3,264 ticks. Envelope and filter-offset state in channel 8 differs
+between loops, but every register state matches when offset by one sequencer
+loop across the full control loop. This does not make that state universally
+irrelevant: a generated fixture with an active two-step frequency envelope
+across a three-tick sequencer loop differs on all six ticks of its control
+cycle. `tests/probe_atari8_rmt_control_redundancy.c` reproduces the register
+comparison for local modules; it does not compare POKEY or PCM phase.
 Optional names are exposed as case-insensitive `title` and `instrument.N`
 tags (zero-based instrument numbers). Only present instruments consume a
 name entry. Since v1 does not identify the names' encoding, the public UTF-8

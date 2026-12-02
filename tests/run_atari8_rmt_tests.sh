@@ -52,6 +52,8 @@ fi
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/dump_atari8_rmt_registers.c $common -o "$out/registers"
 "$out/atari8_rmt_player" "$out/stereo.rmt" --stereo
 "$out/atari8_rmt_player" "$out/mono.rmt"
+"$CC" $flags -Iinclude -Isrc/maktabasauti tests/probe_atari8_rmt_control_redundancy.c $common -o "$out/control-redundancy"
+"$PYTHON" tests/test_atari8_rmt_control_redundancy.py "$out/mono.rmt" "$out/control-redundancy"
 for module in mono stereo; do
     "$out/registers" "$out/$module.rmt" 128 > "$out/$module-registers.txt"
     "$out/registers" "$out/$module.rmt" 128 --logical > "$out/$module-logical-registers.txt"
