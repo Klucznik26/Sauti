@@ -3307,9 +3307,13 @@ preserving the high timer's pending reload. The optional
 four high frequencies, switches one to four clocks before the slow edge,
 and frequency writes at the switch. On the final clock, the high timer
 captures its previous AUDF and preserves the low timer countdown.
-Overlapping timer events, STIMER, the experimental slow-IRQ model and
-other transitions remain approximate; a separate simultaneous STIMER
-experiment still exhibits mismatches.
+The optional `--linked-pending-stimer-test` repeats these 7,800 cases
+with STIMER written immediately after the join and also matches both
+outputs. The pending high event and an already in-flight low event survive
+the reset in this modeled sequence. With STIMER one clock later, a separate
+local comparison still differs in 396 of 7,800 cases (previously 5,648).
+Other overlapping timer events, the experimental slow-IRQ model and
+other transitions remain approximate.
 The high channel of a fast linked pair also captures both frequency bytes
 one clock before its modeled output event. In a separate local comparison,
 random writes to both bytes without further STIMER writes matched 3,920,080

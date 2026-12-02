@@ -109,7 +109,7 @@ static int linked_pending_reload_diagnostic(void)
     return 0;
 }
 
-static int linked_pending_reload_test(void) {
+static int linked_pending_reload_test(bool with_stimer) {
  unsigned cases=0, bad=0;
  for (unsigned slow=0;slow<2;slow++) for(unsigned ch=0;ch<4;ch+=2)
  for(unsigned sw=1001;sw<2200;sw++) for(unsigned freq=1;freq<=51;freq+=10)
@@ -129,6 +129,7 @@ static int linked_pending_reload_test(void) {
   unsigned phase=slow?p.phase114:p.phase28, period=slow?114:28, d=(period-phase)%period;
   if(!valid || p.counter[ch+1]!=1 || d<1 || d>4 || p.counter[ch]<=d)continue;
   cases++;ad_pokey_write(&ref,W_AUDCTL,fast|slow|join);atari8_pokey_write(&p,8,fast|slow|join);
+  if (with_stimer) { ad_pokey_write(&ref,W_STIMER,0); atari8_pokey_write(&p,9,0); }
   if (write) {
    ad_pokey_write(&ref,2*(ch+1),(high+3)%8); atari8_pokey_write(&p,2*(ch+1),(high+3)%8);
    ad_pokey_write(&ref,2*ch,(freq+7)%256); atari8_pokey_write(&p,2*ch,(freq+7)%256);
@@ -620,7 +621,8 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--joined-fast-test")) return linked_fast_frequency_test(false,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-test")) return linked_fast_frequency_test(true,false);
     if (argc==2 && !strcmp(argv[1],"--joined-stimer-low-diagnostic")) return linked_fast_frequency_test(true,true);
-    if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-test")) return linked_pending_reload_test();
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-test")) return linked_pending_reload_test(true);
+    if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-test")) return linked_pending_reload_test(false);
     if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-diagnostic")) return linked_pending_reload_diagnostic();
     if (argc==2 && !strcmp(argv[1],"--linked-switch-diagnostic")) return clock_switch_stress(true);
     if (argc==2 && !strcmp(argv[1],"--clock-switch-stress-test")) return clock_switch_stress(false);

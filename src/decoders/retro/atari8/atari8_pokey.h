@@ -12,6 +12,8 @@ typedef struct {
     uint8_t fast_borrow[4];
     uint8_t fast_borrow_capture[4];
     bool fast_borrow_real[4]; /* event was not suppressed by STIMER */
+    uint8_t deferred_join_event[4]; /* in-flight low event across pair reload */
+    bool join_pending_borrow[4]; /* high borrow captured when joining */
     bool join_preserve_low[4]; /* one-clock join: retain low timer phase */
     bool borrow_skip_slow[4]; /* slow edge already masked by a fast reload */
     uint8_t fast_reload_capture[4];
