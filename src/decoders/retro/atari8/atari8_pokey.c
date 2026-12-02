@@ -56,6 +56,8 @@ static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
         p->fast_borrow[ch] = 0;
         p->deferred_join_event[ch] = 0;
         p->join_pending_borrow[ch] = false;
+        p->unjoin_last_low[ch] = false;
+        p->unjoin_delayed_high[ch] = 0;
         p->join_preserve_low[ch] = false;
         p->stimer_fast_pending[ch] = false;
         p->borrow_skip_slow[ch] = false;
@@ -219,14 +221,21 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
                         !p->borrow_skip_slow[ch+1] && !p->deferred_join_event[ch] &&
                         !p->join_pending_borrow[ch+1] && !p->join_preserve_low[ch+1] &&
-                        p->counter[ch]>=2u && p->counter[ch+1]>=p->counter[ch]+3u &&
+                        !p->unjoin_last_low[ch] && !p->unjoin_delayed_high[ch+1] &&
+                        p->counter[ch]>=1u && p->counter[ch+1]>=p->counter[ch]+3u &&
                         (p->counter[ch+1]-p->counter[ch]-3u)%256u==0u &&
                         (p->counter[ch+1]-p->counter[ch]-3u)/256u<256u) {
                         /* Separate the aggregate high count without changing
                          * the fast low timer's current phase. */
+                        if (p->counter[ch]==1u) {
+                            p->unjoin_last_low[ch]=true;
+                            if (p->counter[ch+1]==4u) p->unjoin_delayed_high[ch+1]=4u;
+                        }
                         p->counter[ch+1]=(p->counter[ch+1]-p->counter[ch]-3u)/256u+1u;
-                        /* The imminent slow edge began before unlinking. */
-                        p->borrow_skip_slow[ch+1]=distance>0u && distance<=4u;
+                        /* The imminent slow edge began before unlinking or
+                         * overlaps the pending high-timer reload. */
+                        p->borrow_skip_slow[ch+1]=distance>0u &&
+                            (distance<=4u || (p->unjoin_delayed_high[ch+1] && distance<=7u));
                     } else affected|=3u<<ch;
                 }
                 if (!(changed&clock_bit)) continue;
@@ -323,6 +332,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             p->fast_borrow[2]=p->fast_borrow[3]=0;
             p->join_preserve_low[2]=p->join_preserve_low[3]=false;
             p->deferred_join_event[2]=0;
+            p->unjoin_last_low[2]=false; p->unjoin_delayed_high[3]=0;
             p->join_pending_borrow[3]=false;
             p->stimer_fast_pending[2]=p->stimer_fast_pending[3]=false;
             p->borrow_skip_slow[2]=p->borrow_skip_slow[3]=false;
@@ -466,7 +476,12 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     p->fast_reload_valid[ch]=true;
                 }
                 if (--p->counter[ch] != 0) continue;
-                if (low_linked(p->audctl, ch)) {
+                if (low_linked(p->audctl, ch) || p->unjoin_last_low[ch]) {
+                    if (p->unjoin_last_low[ch]) {
+                        if (p->counter[ch+1]>1u) --p->counter[ch+1];
+                        else p->counter[ch+1]=(uint32_t)p->audf[ch+1]+1u;
+                        p->unjoin_last_low[ch]=false;
+                    }
                     /* No individual reload: the low byte wraps until the
                      * high timer expires and reloads the whole pair. */
                     p->counter[ch] = 256;
@@ -542,6 +557,16 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             if (p->stimer_delay!=3u) clock_waveform(p,ch);
             if (ch==2 && filter_enabled(p->audctl,0)) {
                 p->filter_sample[0]=p->output[ch]; p->filter_delay[0]=2;
+            }
+        }
+        for (unsigned ch=1;ch<4;ch+=2) {
+            if (!p->unjoin_delayed_high[ch] || --p->unjoin_delayed_high[ch]) continue;
+            p->irq_pending |= p->irq_enable & (ch==1u ? 2u : 4u);
+            if (ch==1u) timer2_pulse=true;
+            clock_waveform(p,ch);
+            if (ch==3u && filter_enabled(p->audctl,1)) {
+                p->filter_sample[1]=p->output[ch];
+                p->filter_delay[1]=2;
             }
         }
         /* Force-break selects the zero tone: timer 2 resynchronizes
