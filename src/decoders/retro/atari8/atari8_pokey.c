@@ -54,6 +54,7 @@ static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
         p->counter[ch] = reload(p, ch);
         p->slow_reload_delay[ch] = 0;
         p->fast_borrow[ch] = 0;
+        p->join_preserve_low[ch] = false;
         p->stimer_fast_pending[ch] = false;
         p->borrow_skip_slow[ch] = false;
         p->fast_reload_valid[ch] = false;
@@ -194,11 +195,12 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     if ((value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
                         !p->experimental_slow_irq && !p->stimer_delay &&
                         !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
-                        !p->borrow_skip_slow[ch+1] && p->counter[ch+1]==1u && distance>=2u && distance<=4u &&
+                        !p->borrow_skip_slow[ch+1] && p->counter[ch+1]==1u && distance>=1u && distance<=4u &&
                         p->counter[ch]>distance) {
                         /* The slow high timer has already begun its final
                          * borrow. It still reloads the newly joined pair. */
                         p->counter[ch+1]=distance;
+                        p->join_preserve_low[ch+1]=distance==1u;
                     } else affected|=3u<<ch;
                 }
                 if (!(changed&clock_bit)) continue;
@@ -293,6 +295,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         if (value & 0x10u) {
             p->slow_reload_delay[2]=p->slow_reload_delay[3]=0;
             p->fast_borrow[2]=p->fast_borrow[3]=0;
+            p->join_preserve_low[2]=p->join_preserve_low[3]=false;
             p->stimer_fast_pending[2]=p->stimer_fast_pending[3]=false;
             p->borrow_skip_slow[2]=p->borrow_skip_slow[3]=false;
             p->counter[2] = reload(p, 2);
@@ -454,8 +457,16 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                             p->counter[ch]=(uint32_t)p->previous_audf[ch]+1u;
                     }
                     if ((ch & 1u) && linked(p->audctl, ch)) {
-                        p->counter[ch - 1] = fast_timer(p->audctl,ch) && captured ?
-                            (uint32_t)p->fast_reload_capture[ch]+4u : reload(p, ch - 1);
+                        if (p->join_preserve_low[ch]) {
+                            /* Joining on the last clock preserves the low
+                             * countdown and captures the prior high AUDF. */
+                            p->counter[ch]=((uint32_t)p->previous_audf[ch]<<8)+
+                                p->counter[ch-1]+3u;
+                            p->join_preserve_low[ch]=false;
+                        } else {
+                            p->counter[ch - 1] = fast_timer(p->audctl,ch) && captured ?
+                                (uint32_t)p->fast_reload_capture[ch]+4u : reload(p, ch - 1);
+                        }
                         /* A minimum-period low timer has already entered
                          * its event pipeline as the pair reloads. */
                         p->stimer_fast_pending[ch-1]=!p->stimer_delay &&
@@ -513,6 +524,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                         p->counter[ch]<=4u;
                     p->slow_reload_delay[ch]=0;
                     p->fast_borrow[ch]=0;
+                    p->join_preserve_low[ch]=false;
                     unsigned distance=slow_edge_distance(p,p->audctl);
                     p->borrow_skip_slow[ch]=!p->experimental_slow_irq &&
                         !fast_timer(p->audctl,ch) && distance>0u && distance<=3u;

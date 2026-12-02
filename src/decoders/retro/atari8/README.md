@@ -3295,19 +3295,21 @@ an event already in flight and one canceled by STIMER when switching to slow.
 Joined-mode transitions remain approximate. The optional
 `--linked-switch-diagnostic` changes only the join bit on a fast pair
 while writing random low-channel AUDF values. After manual slow-phase
-alignment and a 1,000-clock warmup, 19,587,768 of 39,200,800 low-channel
+alignment and a 1,000-clock warmup, 19,530,476 of 39,200,800 low-channel
 output clocks differ from the reference; the first observed mismatch is
 divider 0, channel 0, seed 1, tick 1140. This intentionally reports the
 known gap without treating it as a passing accuracy test. A smaller
 `--linked-pending-reload-diagnostic` joins three clocks before the modeled
 slow edge with a zero high AUDF. Both pairs now match over that case after
 preserving the high timer's pending reload. The optional
-`--linked-pending-reload-test` compares both outputs for 500 clocks in
-2,824 cases covering both pairs, both slow dividers, six low frequencies,
-four high frequencies and switches two to four clocks before the slow edge.
-A switch one clock before the edge, overlapping timer events, STIMER, the
-experimental slow-IRQ model and other transitions are not covered by this
-change and remain approximate.
+`--linked-pending-reload-test` compares both outputs for 2,500 clocks in
+7,800 cases covering both pairs, both slow dividers, six low frequencies,
+four high frequencies, switches one to four clocks before the slow edge,
+and frequency writes at the switch. On the final clock, the high timer
+captures its previous AUDF and preserves the low timer countdown.
+Overlapping timer events, STIMER, the experimental slow-IRQ model and
+other transitions remain approximate; a separate simultaneous STIMER
+experiment still exhibits mismatches.
 The high channel of a fast linked pair also captures both frequency bytes
 one clock before its modeled output event. In a separate local comparison,
 random writes to both bytes without further STIMER writes matched 3,920,080
