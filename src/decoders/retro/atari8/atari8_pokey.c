@@ -202,11 +202,11 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     unsigned distance=slow_edge_distance(p,old);
                     if ((value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
                         !p->experimental_slow_irq && !p->stimer_delay &&
-                        p->unjoin_capture_high[ch+1] && p->unjoin_delayed_high[ch+1]==2u) {
+                        p->unjoin_delayed_high[ch+1]>=2u) {
                         /* Resume the event in the linked timer pipeline;
                          * keeping the independent countdown would fire it
                          * twice and reload the low byte one clock early. */
-                        p->counter[ch+1]=2u;
+                        p->counter[ch+1]=p->unjoin_delayed_high[ch+1];
                         p->unjoin_capture_high[ch+1]=false;
                         p->unjoin_delayed_high[ch+1]=0;
                         p->borrow_skip_slow[ch+1]=false;

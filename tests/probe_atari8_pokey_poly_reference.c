@@ -215,7 +215,7 @@ static int pending_both_unjoin_test(int stimer_at) {
  printf("%s: %u pending-both-unjoin cases (%u mismatches)\n",bad || !cases ? "FAIL" : "PASS",cases,bad);return bad || !cases;
 }
 
-static int pending_rejoin_test(int stimer_at, bool delay_write) {
+static int pending_rejoin_test(int stimer_at, bool delay_write, bool short_low) {
  unsigned cases=0,bad=0;
  for(unsigned slow=0;slow<2;slow++)for(unsigned ch=0;ch<4;ch+=2)
  for(unsigned sw=1001;sw<2200;sw++)for(unsigned freq=1;freq<=51;freq+=10)
@@ -231,7 +231,9 @@ static int pending_rejoin_test(int stimer_at, bool delay_write) {
   if(slow)p.phase114=(p.phase114+108)%114;else p.phase28=(p.phase28+22)%28;
   int valid=1;for(unsigned t=1;t<sw;t++){ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(t>=1000&&(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1]))valid=0;}
   unsigned phase=slow?p.phase114:p.phase28,period=slow?114:28,d=(period-phase)%period;
-  if(!valid || p.counter[ch+1]<2u || p.counter[ch+1]>3u || delta>=p.counter[ch+1] || p.counter[ch]<=p.counter[ch+1])continue;
+  if(!valid || delta>=p.counter[ch+1] ||
+     (short_low ? (p.counter[ch+1]!=4u || p.counter[ch]!=1u) :
+      (p.counter[ch+1]<2u || p.counter[ch+1]>3u || p.counter[ch]<=p.counter[ch+1])))continue;
   ad_pokey_write(&ref,W_AUDCTL,fast|slow);atari8_pokey_write(&p,8,fast|slow);
   for(unsigned t=0;t<delta;t++){ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1])valid=0;}
   if(!valid || !p.unjoin_delayed_high[ch+1])continue;
@@ -786,11 +788,16 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-test")) return linked_pending_reload_test(0,false,false,false,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-test")) return linked_pending_reload_test(-1,false,false,false,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-diagnostic")) return linked_pending_reload_diagnostic();
-    if (argc==2 && !strcmp(argv[1],"--pending-rejoin-test")) return pending_rejoin_test(-1,false);
-    if (argc==2 && !strcmp(argv[1],"--pending-rejoin-write1-test")) return pending_rejoin_test(-1,true);
-    if (argc==2 && !strcmp(argv[1],"--pending-rejoin-stimer-test")) return pending_rejoin_test(0,false);
-    if (argc==2 && !strcmp(argv[1],"--pending-rejoin-stimer1-test")) return pending_rejoin_test(1,false);
-    if (argc==2 && !strcmp(argv[1],"--pending-rejoin-stimer2-test")) return pending_rejoin_test(2,false);
+    if (argc==2 && !strcmp(argv[1],"--short-low-rejoin-test")) return pending_rejoin_test(-1,false,true);
+    if (argc==2 && !strcmp(argv[1],"--short-low-rejoin-write1-test")) return pending_rejoin_test(-1,true,true);
+    if (argc==2 && !strcmp(argv[1],"--short-low-rejoin-stimer-test")) return pending_rejoin_test(0,false,true);
+    if (argc==2 && !strcmp(argv[1],"--short-low-rejoin-stimer1-test")) return pending_rejoin_test(1,false,true);
+    if (argc==2 && !strcmp(argv[1],"--short-low-rejoin-stimer2-test")) return pending_rejoin_test(2,false,true);
+    if (argc==2 && !strcmp(argv[1],"--pending-rejoin-test")) return pending_rejoin_test(-1,false,false);
+    if (argc==2 && !strcmp(argv[1],"--pending-rejoin-write1-test")) return pending_rejoin_test(-1,true,false);
+    if (argc==2 && !strcmp(argv[1],"--pending-rejoin-stimer-test")) return pending_rejoin_test(0,false,false);
+    if (argc==2 && !strcmp(argv[1],"--pending-rejoin-stimer1-test")) return pending_rejoin_test(1,false,false);
+    if (argc==2 && !strcmp(argv[1],"--pending-rejoin-stimer2-test")) return pending_rejoin_test(2,false,false);
     if (argc==2 && !strcmp(argv[1],"--pending-both-unjoin-test")) return pending_both_unjoin_test(-1);
     if (argc==2 && !strcmp(argv[1],"--pending-both-unjoin-stimer-test")) return pending_both_unjoin_test(0);
     if (argc==2 && !strcmp(argv[1],"--pending-both-unjoin-stimer1-test")) return pending_both_unjoin_test(1);

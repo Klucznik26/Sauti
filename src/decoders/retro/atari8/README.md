@@ -3320,7 +3320,9 @@ also imminent, `--pending-both-unjoin-test` and its STIMER variants compare
 both outputs in 2,540 directed cases each. Rejoining before that high
 event completes resumes it in the linked pipeline; the optional
 `--pending-rejoin-test`, delayed-write and STIMER variants compare both
-outputs in 8,664 cases each. The inverse conversion preserves both phases
+outputs in 8,664 cases each. The `--short-low-rejoin-test`, delayed-write
+and STIMER variants cover another 8,688 cases each in which the low event
+completes before the rejoin. The inverse conversion preserves both phases
 on unlinking when the counters permit it, including an imminent slow edge,
 which is masked because it began before unlinking. The conversion retains
 an in-flight low event through its final fast clock, including the carry
