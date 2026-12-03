@@ -300,7 +300,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     Atari8RmtResult r;
     static const uint8_t default_dispatch[]={0x00,0x02,0x04,0x3c,0x08,0x0a,0x1c,0x2c};
     uint8_t dispatch, kind, waveform;
-    bool silent_link=false, low_unmodulated, filter_odd;
+    bool silent_link=false, low_unmodulated, filter_odd, silent_odd;
     int vibrato=0;
     if (!voice || !output || effective_volume>15u)
         return ATARI8_RMT_BAD_FORMAT;
@@ -311,6 +311,11 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     filter_odd=next.tuning && (next.tuning->present&ATARI8_RMT_FILTER_ODD) &&
         (next.tuning->filter_odd_mask&(1u<<(step.distortion/2u))) &&
         !(next.channel&1u) && ((next.channel==0u && step.filter) || next.inhibit_linked) && effective_volume;
+    /* With zero effective volume this driver uses the ordinary odd-channel
+     * table instead of its special low-channel divider. */
+    silent_odd=next.tuning && (next.tuning->present&ATARI8_RMT_LOW_UNMODULATED) &&
+        (next.tuning->low_unmodulated_mask&(1u<<(step.distortion/2u))) &&
+        !(next.channel&1u) && !effective_volume;
     low_unmodulated=!filter_odd && next.tuning && (next.tuning->present&ATARI8_RMT_LOW_UNMODULATED) &&
         (next.tuning->low_unmodulated_mask&(1u<<(step.distortion/2u))) &&
         !(next.channel&1u) && effective_volume;
@@ -383,6 +388,10 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             note=(uint8_t)(note+next.table_value);
         if (step.command==1u) note=next.resolved_note;
         else next.resolved_note=note;
+        /* This low-channel player convention selects the original track
+         * note in frequency-table mode, like its joined-bass path. */
+        if ((note<=60u || step.command==1u) && low_unmodulated && (next.envelope.instrument.table_control&0x80u))
+            note=next.track_note;
         if (note>60u && step.command==1u && kind>=3u && (next.channel&1u) &&
             !next.inhibit_linked && effective_volume) {
             /* Direct joined playback bypasses normal invalid-note muting.
@@ -461,7 +470,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                 }
             } else {
                 r=tune8(&next,note,kind==2u ? 14u : 12u,
-                        standard,step.distortion/2u,filter_odd,&next.frequency);
+                        standard,step.distortion/2u,filter_odd || silent_odd,&next.frequency);
             }
             if (r!=ATARI8_RMT_OK) return r;
             if (!joined) {

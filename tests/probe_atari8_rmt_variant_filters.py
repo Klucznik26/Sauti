@@ -11,7 +11,7 @@ from probe_atari8_rmt_driver_tuning import read_reference, segments
 from probe_atari8_rmt_polyphonic_effects import retrigger_fixture
 
 
-def make_case(rng):
+def make_case(rng, wide=False):
     data=bytearray(retrigger_fixture(1,switch=True))
     module=memoryview(data)[6:]
     module[3]=ord('4')
@@ -19,6 +19,19 @@ def make_case(rng):
     for base in (0x18,0x2b):
         for offset in (14,17):
             module[base+offset]=rng.choice((6,10,14,0x86,0x8e,0x16,0x1e,0x26,0x2e))
+        if wide:
+            module[base+4]=rng.choice((0,1,0x40,0x80,0xc0))
+            module[base+6]=rng.choice((0,1,0x18,0x80))
+            module[base+8]=rng.choice((0,1,4,16))
+            module[base+9]=rng.randrange(4)
+            module[base+10]=rng.choice((0,1,255))
+            module[base+12]=rng.choice((0,1,2,254,255))
+            for offset in (13,16):
+                module[base+offset]=rng.choice((0x55,0xaa,0xff))
+                module[base+offset+2]=rng.choice((0,1,2,17,128,255))
+    if wide:
+        for offset in (0x3e,0x42,0x46,0x4a):
+            module[offset]=0xc0|rng.randrange(61)
     tracks=[rng.choice((0,1,255)) for _ in range(4)]
     if all(track==255 for track in tracks):
         tracks[0]=0
@@ -37,6 +50,7 @@ def main():
     parser.add_argument('--cases',type=int,default=200)
     parser.add_argument('--frames',type=int,default=150)
     parser.add_argument('--seed',type=int,default=92113)
+    parser.add_argument('--wide',action='store_true',help='vary notes, envelopes, tables and effect parameters')
     parser.add_argument('--low-unmodulated',type=lambda x:int(x,0),default=0)
     parser.add_argument('--fast-distortions',type=lambda x:int(x,0),default=0)
     parser.add_argument('--filter-odd',type=lambda x:int(x,0),default=0)
@@ -53,7 +67,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-variant-filters-') as tmp:
         module=Path(tmp)/'song.rmt'; reference=Path(tmp)/'song.sap'
         for case in range(args.cases):
-            data=make_case(rng)
+            data=make_case(rng,args.wide)
             module.write_bytes(data); reference.write_bytes(sap[:start]+data[2:]+sap[end:])
             expected=read_reference(args.asapscan.resolve(),reference,args.frames)
             command=[str(args.dump.resolve()),str(module),str(args.frames),'--tuning',str(args.tuning.resolve()),

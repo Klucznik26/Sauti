@@ -731,6 +731,35 @@ static void test_custom_dispatch(void)
     CHECK(!atari8_rmt_tuning_valid(&tuning));
 }
 
+static void test_low_unmodulated_frequency_table(void)
+{
+    uint8_t bytes[19]={0}; Atari8RmtInstrument instrument={0};
+    Atari8RmtTuning tuning={0}; Atari8RmtVoice voice; Atari8RmtVoiceOutput out;
+    static const uint8_t dispatch[]={0,2,4,2,8,10,12,12};
+    bytes[13]=bytes[16]=0xff; bytes[14]=14; bytes[15]=1;
+    bytes[17]=0x1e; bytes[18]=17;
+    instrument.data=bytes; instrument.size=sizeof(bytes); instrument.table_end=instrument.table_loop=12;
+    instrument.envelope_end=16; instrument.envelope_loop=13; instrument.table_control=0x80;
+    tuning.present=ATARI8_RMT_LOW_UNMODULATED|ATARI8_RMT_TUNING_PER_DISTORTION|ATARI8_RMT_TUNING_ODD_DISTORTION|ATARI8_RMT_TUNING_DISPATCH;
+    tuning.low_unmodulated_mask=tuning.per_distortion_mask=0x80;
+    tuning.odd_distortion_mask=0x80; tuning.odd_distortion[7][9]=55;
+    tuning.per_distortion[7][9]=22; tuning.per_distortion[7][10]=33;
+    tuning.per_distortion[7][59]=44; memcpy(tuning.dispatch,dispatch,sizeof(dispatch));
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,9)==ATARI8_RMT_OK);
+    voice.tuning=&tuning;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==22 && (out.audc&15)==15);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==22 && (out.audc&15)==15);
+    bytes[15]=0;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,9)==ATARI8_RMT_OK);
+    voice.tuning=&tuning;
+    CHECK(atari8_rmt_voice_tick(&voice,0,&out)==ATARI8_RMT_OK && out.audf==55 && (out.audc&15)==0);
+    bytes[15]=17;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,59)==ATARI8_RMT_OK);
+    voice.tuning=&tuning;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && (out.audc&15)==0);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==44 && (out.audc&15)==15);
+}
+
 int main(int argc, char **argv)
 {
     uint8_t data[19]={0};
@@ -759,6 +788,7 @@ int main(int argc, char **argv)
     test_standard_bass_e();
     test_dac_distortion_tuning();
     test_custom_dispatch();
+    test_low_unmodulated_frequency_table();
     uint8_t frequency;
     CHECK(atari8_rmt_equal_pure_frequency(0,&frequency)==ATARI8_RMT_OK && frequency==243);
     CHECK(atari8_rmt_equal_pure_frequency(24,&frequency)==ATARI8_RMT_OK && frequency==60);

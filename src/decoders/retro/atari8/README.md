@@ -2831,6 +2831,15 @@ can infer `filter_odd` from its isolated note check and accepts
 Use `--profile-output` to save a temporary RMTT4 diagnostic profile for
 `tests/probe_atari8_rmt_variant_filters.py`. These samples do not establish
 agreement for every filter interaction or PCM phase.
+For this low-channel convention, frequency-table mode uses the original
+track note after checking the note modified by the envelope command. An
+out-of-range modified note remains silent, and a following direct command
+can return to the original track note. A focused voice regression checks
+both transitions. The filter probe's `--wide` also varies note, table,
+volume slide, vibrato and command parameters. When effective volume is zero,
+the low-channel convention falls back to the odd-channel divider table.
+Ten generated wide cases matched 1,500 sampled rows after these corrections;
+the next generated case still differs and requires further analysis.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,
