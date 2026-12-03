@@ -69,7 +69,7 @@ def wrap(angle):
     return (angle+180)%360-180
 
 
-def check_registers(module,directory,dump,asapscan,start,hold,first,middle):
+def check_registers(module,directory,dump,asapscan,start,hold,first,middle,channel=0):
     path=directory/"trace.rmt"
     path.write_bytes(module)
     frames=start+hold+2
@@ -79,7 +79,9 @@ def check_registers(module,directory,dump,asapscan,start,hold,first,middle):
     if actual!=reference:
         raise ValueError("register trace differs from reference")
     expected=[first]*start+[middle]*hold+[first]*2
-    if [row[0] for row in reference]!=expected:
+    if not 0 <= channel < 4:
+        raise ValueError("channel must be 0..3")
+    if [row[channel*2] for row in reference]!=expected:
         raise ValueError("fixture did not produce intended frequency transition")
 
 

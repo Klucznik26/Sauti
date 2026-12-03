@@ -4066,6 +4066,25 @@ A generated v2 fixture with two TIME records and DEFSONG 1 verifies that
 the default uses the second duration, an explicit song 0 uses the first,
 explicit loop counts override TIME, and seeking reproduces the same samples.
 
+A complementary four-channel startup experiment jointly fits one sample lag
+and polarity to seven generated pure tones per channel, after checking every
+sampled register row against ASAP. At 48 kHz, in a 100–500 ms window, the
+best lag/polarity are +17/-1, +17/+1, +18/+1 and +19/+1 samples for channels
+1–4, with mean correlations 0.9941, 0.9941, 0.9977 and 0.9983 respectively.
+In a 1.0–1.4 s window the best lag is one sample smaller for each channel.
+Positive lag compares Sauti sample i with reference sample i+lag. This
+suggests a channel-dependent startup phase and a slowly changing relative
+sample timebase; it does not identify which model matches hardware and is
+not a general PCM correction. Individual periodic signals have ambiguous
+lags, so the fit combines frequencies and fixes one polarity per channel.
+The output is diagnostic, not a pass/fail PCM equivalence claim:
+
+    python3 tests/probe_atari8_rmt_pcm_alignment.py build/rmt-regression/render \
+        /path/to/asapconv build/rmt-regression/registers /path/to/asapscan
+
+Set `RMT_REFERENCE_PCM=1` together with `RMT_ASAPSCAN` to run this probe in
+the optional reference suite. Generated fixtures and renderings are temporary.
+
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.
