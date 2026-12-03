@@ -2940,6 +2940,9 @@ Measuring that player's out-of-range portamento table with
 second 100-case sweep. A further 400 cases with all eight distortions,
 manual AUDCTL and multi-entry tables matched 80,000 sampled register rows.
 Those measurements remain specific to the supplied player and memory layout.
+Another seed matched 1,000 cases across 300,000 sampled rows with the same
+profile and options. This is a wider register comparison of that player,
+not verification of PCM fidelity or arbitrary embedded player variants.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,
