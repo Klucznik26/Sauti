@@ -130,6 +130,8 @@ static void v2_metadata_only(bool stereo)
     { maktabasauti_option_t selected[]={{"rmt.start_line","1"},{"rmt.subsong","0"}};
       h.data=saved; h.options=selected; h.count=2; host.option=option_host;
       CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames==12000);
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.0.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"1"));
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.1.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
       CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&
             !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
       maktabasauti_rmt_desc.close(state); state=NULL;
@@ -227,6 +229,13 @@ static void v2_metadata_only(bool stereo)
       CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.metadata.3.value",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"2"));
       CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&
             !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
+      maktabasauti_rmt_desc.close(state); state=NULL; h.options=NULL; h.count=0; }
+    { maktabasauti_option_t selected[]={{"rmt.start_line","1"},{"rmt.subsong","1"}};
+      h.options=selected; h.count=2;
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.1.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"1"));
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.0.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE);
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",text,sizeof(text),&needed)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE);
       maktabasauti_rmt_desc.close(state); state=NULL; h.options=NULL; h.count=0; }
     CHECK(h.allocs==h.frees);
 }

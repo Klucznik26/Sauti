@@ -1666,7 +1666,10 @@ line with a song number and uses that song's valid TIME; `rmt.loops` or
 `loop=on` takes precedence, and missing or invalid TIME falls back to cycle
 analysis. The same explicit association works for single-song metadata:
 `rmt.subsong=0` can associate TIME with a nonzero start line. An out-of-range
-song number is rejected.
+song number is rejected. For such an explicit association, the matching
+`rmt.subsong.N.start_line` tag returns the supplied line. Other songs in a
+multi-song metadata file still have no inferred mapping or complete
+`rmt.subsong.count`; `rmt.declared_song_count` reports the metadata count.
 Known playback-affecting fields not yet implemented and PLR or TUN segments
 remain explicitly unsupported.
 This is limited draft compatibility, not full v2 support.

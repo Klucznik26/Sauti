@@ -12,6 +12,8 @@ typedef struct {
     Atari8RmtStream *stream;
     unsigned channels;
     bool text_latin1, text_atascii;
+    bool explicit_song_line;
+    uint8_t selected_song, selected_line;
     maktabasauti_result_t terminal;
     const char *error;
 } RmtCodec;
@@ -397,6 +399,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     if (!codec) return MAKTABASAUTI_E_NO_MEMORY;
     memset(codec,0,sizeof(*codec)); codec->host=host; codec->text_latin1=config.text_latin1;
     codec->text_atascii=config.text_atascii;
+    codec->explicit_song_line=config.explicit_start_line && config.explicit_subsong;
+    codec->selected_song=(uint8_t)config.subsong; codec->selected_line=(uint8_t)config.start_line;
     allocator=(Atari8RmtAllocator){(void *)host,host_alloc,host_free};
     result=atari8_rmt_stream_open_alloc(&codec->stream,data,size,config.start_line,config.rate,config.ntsc,&allocator);
     if (result!=ATARI8_RMT_OK) { host->free(host->user,codec); return map_result(result); }
@@ -575,9 +579,13 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
             } while (*p>='0' && *p<='9');
             if (*p++!='.' || !word_equal(p,"start_line"))
                 return MAKTABASAUTI_E_OUT_OF_RANGE;
-            Atari8RmtResult r=atari8_rmt_subsong_at(info,index,&line);
-            if (r==ATARI8_RMT_EOF) return MAKTABASAUTI_E_OUT_OF_RANGE;
-            if (r!=ATARI8_RMT_OK) return map_result(r);
+            if (codec->explicit_song_line && index==codec->selected_song)
+                line=codec->selected_line;
+            else {
+                Atari8RmtResult r=atari8_rmt_subsong_at(info,index,&line);
+                if (r==ATARI8_RMT_EOF) return MAKTABASAUTI_E_OUT_OF_RANGE;
+                if (r!=ATARI8_RMT_OK) return map_result(r);
+            }
             value=(unsigned)line;
         }
         int n=snprintf(integer_text,sizeof(integer_text),"%u",value);
