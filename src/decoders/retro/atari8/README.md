@@ -3331,7 +3331,9 @@ compares both pure-tone outputs in those sequences. Both checks match the
 local reference; they do not establish accuracy for all modes. If a slow
 edge is already in flight when joining and the high counter exceeds one,
 the edge now consumes one high count. `--high-counter-join-test` and STIMER
-variants compare both outputs in 10,448 directed cases each. The broader
+variants compare both outputs in 10,448 directed cases each. The
+`--high-counter-last-low-test` and STIMER variants cover 688 cases each in
+which the low counter has one clock left. The broader
 `--linked-switch-high-frequency-diagnostic` changes both frequency bytes;
 it still reports differences and remains a diagnostic.
 When the low event is
