@@ -433,6 +433,30 @@ static void custom_tuning_test(void)
     atari8_rmt_stream_close(a); atari8_rmt_stream_close(b);
 }
 
+static void fastplay_checkpoint_test(void)
+{
+    uint8_t data[128]; size_t n=fixture(data,false),got;
+    Atari8RmtStream *a=NULL,*b=NULL;
+    int16_t block[256][2], expected[256][2];
+    CHECK(atari8_rmt_stream_open(&a,data,n,0,8000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_open(&b,data,n,0,8000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_fastplay(a,0)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_stream_set_fastplay(a,100)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_fastplay(b,112)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<313u;++i)
+        CHECK(atari8_rmt_stream_read(a,block,256,&got)==ATARI8_RMT_OK && got==256);
+    CHECK(atari8_rmt_stream_set_fastplay(a,112)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_stream_seek(a,0)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_fastplay(a,112)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_seek(a,80001)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_last_seek_replayed(a)==80001);
+    CHECK(atari8_rmt_stream_seek(b,80001)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_read(a,block,256,&got)==ATARI8_RMT_OK && got==256);
+    CHECK(atari8_rmt_stream_read(b,expected,256,&got)==ATARI8_RMT_OK && got==256);
+    CHECK(!memcmp(block,expected,sizeof(block)));
+    atari8_rmt_stream_close(a); atari8_rmt_stream_close(b);
+}
+
 int main(void)
 {
     exercise(false); exercise(true); wrapped_track_seek(false); wrapped_track_seek(true);
@@ -447,7 +471,7 @@ int main(void)
     control_cycle_limit(false,false,1,false); control_cycle_limit(true,true,1,true);
     control_cycle_limit(false,false,5,true); control_cycle_limit(true,true,7,false);
     allocator_test();
-    custom_tuning_test();
+    custom_tuning_test(); fastplay_checkpoint_test();
     puts("PASS: experimental RMT owned stream and transactional seek");
     return 0;
 }

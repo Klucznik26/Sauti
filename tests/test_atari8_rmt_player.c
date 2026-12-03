@@ -102,6 +102,8 @@ static void playback(bool stereo)
     uint8_t data[128];
     size_t n=fixture(data,stereo);
     Atari8RmtPlayer player;
+    memset(&player,0,sizeof(player));
+    CHECK(atari8_rmt_player_set_fastplay(&player,112)==ATARI8_RMT_BAD_FORMAT);
     int16_t frame[2];
     unsigned nonzero[2]={0,0};
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);

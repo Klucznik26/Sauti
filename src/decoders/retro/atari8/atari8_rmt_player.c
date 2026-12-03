@@ -59,7 +59,8 @@ Atari8RmtResult atari8_rmt_player_set_timed_writes(Atari8RmtPlayer *player, bool
 
 Atari8RmtResult atari8_rmt_player_set_fastplay(Atari8RmtPlayer *player, uint16_t scanlines)
 {
-    if (!player || !scanlines || scanlines>32767u || player->frames ||
+    if (!player || !player->interval_cycles || !player->pcm.rate ||
+        !scanlines || scanlines>32767u || player->frames ||
         player->remaining_cycles || player->register_only || player->timed_writes)
         return ATARI8_RMT_BAD_FORMAT;
     player->interval_base=(uint32_t)scanlines*114u;

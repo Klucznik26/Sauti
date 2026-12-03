@@ -1641,7 +1641,10 @@ option accepts 1–32767 scanlines and overrides both the header-derived
 interval and v2 FASTPLAY metadata; it is retained across seek and used in
 cycle-derived duration. A local RMT extracted from a SAP with FASTPLAY 112
 matched all registers for 1,000 sampled frames when configured with that
-option. The value is not inferable from a v1 RMT alone. NTSC selects the NTSC clock
+option. In 58 PAL files whose original SAP and extracted RMT had differed,
+the original SAP timing alone resolved two comparisons of 300 register rows;
+the other 56 still differed. The value is not inferable from a v1 RMT alone.
+NTSC selects the NTSC clock
 unless the caller explicitly supplies `rmt.clock`; STEREO is checked
 against the module header. The text fields are exposed as title,
 artist/author and date tags; no embedded display code is executed. By
