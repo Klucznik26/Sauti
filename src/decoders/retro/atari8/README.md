@@ -3217,6 +3217,21 @@ cases, decreased it in five and left two unchanged under that schedule.
 These observations support keeping both questions separate; they do not
 identify hardware-exact timer or driver timing.
 
+`--linked-clock-transition-diagnostic` adds a separate timer-level check
+against the optional local C012294 reference. It starts with a linked pair,
+selects states away from an in-flight slow edge, and compares both pure-tone
+outputs after one clock switch. On the current restart model it finds 8,850
+differing cases out of 12,864 fast-to-slow switches and 10,656 out of 10,656
+slow-to-fast switches. A phase-preserving prototype matched all 23,520 such
+cases when it also delayed the slow high event, but its mean absolute phase
+difference from ASAP on the 16 linked-clock RMT fixtures rose from 60.61° to
+84.96°; with staggered writes it rose from 58.21° to 87.77°. Preserving only
+the slow-to-fast phase matched all 10,656 timer cases and left 14 of the 16
+PCM differences unchanged; the mean changed from 60.61° to 60.06° for normal
+writes and from 58.21° to 79.70° for staggered writes. These comparisons use
+local emulator builds, not a hardware recording, and do not resolve the
+conflict. The prototypes are not enabled in the renderer.
+
 Six generated RMT cases compare PCM before and after the other voice changes
 AUDCTL: both Sauti and a local ASAP build produce identical control and test
 PCM for the independent voice. The cases cover both channel pairs, fast-clock

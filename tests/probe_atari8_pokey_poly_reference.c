@@ -829,8 +829,32 @@ static int repeated_stimer_test(void) {
  }
  printf("%s: %u repeated STIMER cases (%u mismatches)\n",bad||!cases?"FAIL":"PASS",cases,bad);return bad||!cases;
 }
+static int linked_clock_transition_diagnostic(void) {
+ unsigned cases[2]={0},bad[2]={0};
+ for(unsigned slow=0;slow<2;slow++)for(unsigned ch=0;ch<4;ch+=2)for(unsigned to_fast=0;to_fast<2;to_fast++)
+ for(unsigned sw=1001;sw<1500;sw++)for(unsigned lo=1;lo<=21;lo+=10)for(unsigned hi=0;hi<3;hi++) {
+  ad_pokey r; Atari8Pokey p; unsigned fast=ch?0x20:0x40,join=ch?8:16;
+  ad_pokey_init(&r,1773447,48000);atari8_pokey_reset(&p,0);p.experimental_stimer=1;
+  ad_pokey_write(&r,15,0);atari8_pokey_write(&p,15,0);ad_pokey_advance(&r,50);atari8_pokey_step(&p,50);
+  ad_pokey_write(&r,8,slow|join|(to_fast?0:fast));atari8_pokey_write(&p,8,slow|join|(to_fast?0:fast));
+  ad_pokey_write(&r,2*ch,lo);atari8_pokey_write(&p,2*ch,lo);ad_pokey_write(&r,2*(ch+1),hi);atari8_pokey_write(&p,2*(ch+1),hi);
+  for(unsigned j=0;j<2;j++){ad_pokey_write(&r,2*(ch+j)+1,0xaf);atari8_pokey_write(&p,2*(ch+j)+1,0xaf);}
+  ad_pokey_write(&r,15,3);atari8_pokey_write(&p,15,3);ad_pokey_write(&r,9,0);atari8_pokey_write(&p,9,0);
+  if(slow)p.phase114=(p.phase114+108u)%114u;else p.phase28=(p.phase28+22u)%28u;
+  int valid=1;for(unsigned t=1;t<sw;t++){ad_pokey_advance(&r,1);atari8_pokey_step(&p,1);if(t>=sw-200u && (r.out[ch]!=p.output[ch]||r.out[ch+1]!=p.output[ch+1]))valid=0;}
+  unsigned phase=slow?p.phase114:p.phase28,period=slow?114:28,d=(period-phase)%period;
+  if(!valid || d<=4 || p.counter[ch]<=4u || p.counter[ch+1]<p.counter[ch]+(to_fast?0u:3u) ||
+      (p.counter[ch+1]-p.counter[ch]-(to_fast?0u:3u))%256u)continue;
+  ad_pokey_write(&r,8,slow|join|(to_fast?fast:0));atari8_pokey_write(&p,8,slow|join|(to_fast?fast:0));
+  cases[to_fast]++;for(unsigned t=0;t<1000;t++){ad_pokey_advance(&r,1);atari8_pokey_step(&p,1);if(r.out[ch]!=p.output[ch]||r.out[ch+1]!=p.output[ch+1]){if(bad[to_fast]<5)printf("mismatch slow=%u ch=%u to_fast=%u sw=%u lo=%u hi=%u d=%u t=%u lo=%u/%u hi=%u/%u\n",slow,ch,to_fast,sw,lo,hi,d,t,p.output[ch],r.out[ch],p.output[ch+1],r.out[ch+1]);bad[to_fast]++;break;}}
+ }
+ for (unsigned direction=0;direction<2u;++direction)
+  printf("DIAGNOSTIC linked clock %s: %u cases (%u mismatches)\n",direction ? "slow to fast" : "fast to slow",cases[direction],bad[direction]);
+ return !cases[0] || !cases[1];
+}
 int main(int argc, char **argv)
 {
+    if (argc==2 && !strcmp(argv[1],"--linked-clock-transition-diagnostic")) return linked_clock_transition_diagnostic();
     if (argc==2 && !strcmp(argv[1],"--repeated-stimer-test")) return repeated_stimer_test();
     if (argc==2 && !strcmp(argv[1],"--stimer-pending-linked-mode-test")) return stimer_pending_mode_test(false,true);
     if (argc==2 && !strcmp(argv[1],"--stimer-pending-mode-test")) return stimer_pending_mode_test(false,false);
