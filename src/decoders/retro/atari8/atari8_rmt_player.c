@@ -81,6 +81,8 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     bool inhibit_first_join[2]={false,false};
     bool self_filter_link[2]={false,false};
     uint8_t self_filter_base[2]={0,0};
+    bool first_filter_base_valid[2]={false,false};
+    uint8_t first_filter_base[2]={0,0};
     uint8_t manual_audctl[2]={0,0};
     uint8_t two_tone_channel[8]={0};
     bool held_voice[8]={false};
@@ -191,9 +193,19 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         unsigned effective=(envelope*next.track_volume[ch]+7u)/15u;
         if (!step.filter || !effective) continue;
         candidate=next.voice[ch];
+        candidate.filter_already_enabled=false;
         candidate.inhibit_linked=false;
         r=atari8_rmt_voice_tick(&candidate,(uint8_t)effective,&candidate_output);
         if (r!=ATARI8_RMT_OK) return r;
+        /* In the measured low-channel convention, an already enabled
+         * filter can retain the ordinary filter divider while the audible
+         * voice takes its special low-channel divider. */
+        if (ch%4u==0u && (manual_audctl[ch/4u]&0x04u) && next.tuning &&
+            (next.tuning->present&ATARI8_RMT_FILTER_ODD) &&
+            (next.tuning->filter_odd_mask&(1u<<(step.distortion/2u)))) {
+            first_filter_base_valid[ch/4u]=true;
+            first_filter_base[ch/4u]=candidate_output.audf;
+        }
         /* A pre-enabled channel-2 filter can coexist with that voice's
          * joined bass, unless channel 1 adds a new filter. The filter uses
          * the ordinary 8-bit frequency, not the joined high byte. */
@@ -228,6 +240,9 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
          * provided the second voice does not itself enable filtering. */
         bool allow_last_join=ch%4u==3u && !second_filter[ch/4u] &&
             !inhibit_first_join[ch/4u];
+        /* A simultaneous second filter takes precedence over that split. */
+        next.voice[ch].filter_already_enabled=ch%4u==0u && !second_filter[ch/4u] &&
+            (manual_audctl[ch/4u]&0x04u);
         next.voice[ch].inhibit_linked=linked_priority ? false :
             (ch%4u==1u ? inhibit_first_join[ch/4u] :
              (filter_active[ch/4u] && !allow_last_join));
@@ -281,7 +296,8 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                 if (ch==0u && produced[chip*4u+3u] && output[chip*4u+3u].linked &&
                     !second_filter[chip] &&
                     (manual_audctl[chip]&0x04u)) continue;
-                uint8_t filter_frequency=ch==1u && self_filter_link[chip] ? self_filter_base[chip] : filter_source[ch];
+                uint8_t filter_frequency=ch==0u && first_filter_base_valid[chip] && !second_filter[chip] ? first_filter_base[chip] :
+                    (ch==1u && self_filter_link[chip] ? self_filter_base[chip] : filter_source[ch]);
                 audf[ch+2u]=(uint8_t)(filter_frequency+output[index].filter_offset);
                 /* Volume-only output remains audible on the borrowed
                  * filter channel; ordinary waveforms are muted. */
@@ -356,7 +372,8 @@ static bool same_voice(const Atari8RmtVoice *a, const Atari8RmtVoice *b)
         VOICE_EQ(table_ticks) && VOICE_EQ(effect_delay) && VOICE_EQ(vibrato_phase) &&
         VOICE_EQ(porta_current) && VOICE_EQ(porta_target) && VOICE_EQ(porta_speed) &&
         VOICE_EQ(porta_counter) && VOICE_EQ(porta_depth) && VOICE_EQ(channel) &&
-        VOICE_EQ(effects_enabled) && VOICE_EQ(inhibit_linked) && VOICE_EQ(tuning);
+        VOICE_EQ(effects_enabled) && VOICE_EQ(inhibit_linked) &&
+        VOICE_EQ(filter_already_enabled) && VOICE_EQ(tuning);
 #undef VOICE_EQ
 }
 

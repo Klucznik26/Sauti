@@ -310,7 +310,8 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     if (r!=ATARI8_RMT_OK) return r;
     filter_odd=next.tuning && (next.tuning->present&ATARI8_RMT_FILTER_ODD) &&
         (next.tuning->filter_odd_mask&(1u<<(step.distortion/2u))) &&
-        !(next.channel&1u) && ((next.channel==0u && step.filter) || next.inhibit_linked) && effective_volume;
+        !(next.channel&1u) && !next.filter_already_enabled &&
+        ((next.channel==0u && step.filter) || next.inhibit_linked) && effective_volume;
     /* With zero effective volume this driver uses the ordinary odd-channel
      * table instead of its special low-channel divider. */
     silent_odd=next.tuning && (next.tuning->present&ATARI8_RMT_LOW_UNMODULATED) &&
