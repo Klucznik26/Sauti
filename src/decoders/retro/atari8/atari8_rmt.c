@@ -733,7 +733,21 @@ static Atari8RmtResult scan_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsong
         while (!(visited[offset/8u]&(1u<<(offset%8u)))) {
             Atari8RmtSequenceLine entry;
             Atari8RmtResult r=sequence_offset(info,offset,false,&entry);
-            if (r!=ATARI8_RMT_OK) return r;
+            if (r!=ATARI8_RMT_OK) {
+                /* An explicitly requested entry can have a playable prefix
+                 * even when a later sequence line is invalid. Do not use
+                 * that incomplete traversal to infer subsequent entries. */
+                if (limit && found.count==limit && found.start_lines[limit-1u]==start) {
+                    Atari8RmtSong song;
+                    Atari8RmtSongRow row;
+                    if (atari8_rmt_song_init(&song,info,start)==ATARI8_RMT_OK &&
+                        atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK) {
+                        *result=found;
+                        return ATARI8_RMT_OK;
+                    }
+                }
+                return r;
+            }
             visited[offset/8u]|=(uint8_t)(1u<<(offset%8u));
             size_t span=entry.is_jump ? (entry.jump_channel+1u>4u ? entry.jump_channel+1u : 4u) : info->channels;
             for (size_t i=0;i<span;++i)

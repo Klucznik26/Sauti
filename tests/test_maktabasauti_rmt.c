@@ -535,6 +535,18 @@ static void subsong_prefix_test(void)
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_rmt_desc.read(state,later,32,&got)==MAKTABASAUTI_OK && got==32 && !memcmp(pcm,later,sizeof(pcm)));
     maktabasauti_rmt_desc.close(state); state=NULL;
+    /* A selected entry may play a valid prefix before its own bad line. */
+    m[0x37]=1; opt.key="rmt.subsong"; opt.value="1";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.1.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"2"));
+    {
+        int16_t prefix[5000];
+        CHECK(maktabasauti_rmt_desc.read(state,prefix,5000,&got)==MAKTABASAUTI_E_CORRUPT_DATA && got>32 && got<5000);
+        CHECK(!memcmp(prefix,pcm,sizeof(pcm)));
+    }
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    opt.value="2";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA && !state);
     CHECK(h.allocs==h.frees);
 }
 
