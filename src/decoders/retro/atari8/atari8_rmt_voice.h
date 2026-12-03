@@ -16,7 +16,8 @@ enum {
     ATARI8_RMT_FAST_DISTORTIONS=8192u,
     ATARI8_RMT_TUNING_ODD_DISTORTION=16384u,
     ATARI8_RMT_TUNING_AUDCTL_DISTORTION=32768u,
-    ATARI8_RMT_TUNING_ALL=65535u
+    ATARI8_RMT_LOW_UNMODULATED=65536u,
+    ATARI8_RMT_TUNING_ALL=131071u
 };
 /* Optional caller-supplied AUDF tables and replay convention. Tables are
  * independent; missing tables retain the built-in approximation. These are
@@ -40,6 +41,7 @@ typedef struct {
     uint8_t odd_distortion_mask;
     uint8_t odd_distortion[8][61];
     uint8_t distortion_audctl[2][8]; /* physical channels 0 and 2 */
+    uint8_t low_unmodulated_mask;
     /* Optional individual 8-bit AUDF tables, keyed by original tracker
      * distortion. A set bit overrides the shared 8-bit table for that code. */
     uint8_t per_distortion_mask;

@@ -65,6 +65,7 @@ int main(int argc, char **argv)
     unsigned long start_line=0;
     unsigned long fastplay=0;
     unsigned long fast_distortions=0;
+    unsigned long low_unmodulated=0;
     char *end;
     int16_t frame[2];
     Atari8RmtTuning tuning;
@@ -72,11 +73,19 @@ int main(int argc, char **argv)
     const char *tuning_path=NULL;
     bool show_skctl=false,command7=false,hold_slide=false,mute_dac=false,linked_priority=false,debug=false,start_option=false,timed=false,logical=false,auto_start=false;
     bool fast_distortions_set=false;
+    bool low_unmodulated_set=false;
     if (argc<3 || !*argv[2] || *argv[2]=='-') return 2;
     errno=0; ticks=strtoul(argv[2],&end,10);
     if (errno || *end || !ticks || ticks>15000) return 2;
     for (int i=3;i<argc;++i) {
         if (!strcmp(argv[i],"--tuning") && !tuning_path && i+1<argc) tuning_path=argv[++i];
+        else if (!strcmp(argv[i],"--low-unmodulated") && !low_unmodulated_set && i+1<argc) {
+            const char *value=argv[++i];
+            if (!*value || *value=='-') return 2;
+            errno=0; low_unmodulated=strtoul(value,&end,0);
+            if (errno || *end || low_unmodulated>255u) return 2;
+            low_unmodulated_set=true;
+        }
         else if (!strcmp(argv[i],"--fast-distortions") && !fast_distortions_set && i+1<argc) {
             const char *value=argv[++i];
             if (!*value || *value=='-') return 2;
@@ -131,7 +140,7 @@ int main(int argc, char **argv)
     if (timed && atari8_rmt_player_set_timed_writes(player,true)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
     }
-    if (tuning_path || command7 || hold_slide || mute_dac || linked_priority || fast_distortions_set) {
+    if (tuning_path || command7 || hold_slide || mute_dac || linked_priority || fast_distortions_set || low_unmodulated_set) {
         if (tuning_path) {
             if (!load_tuning(tuning_path,&tuning)) { free(data); free(player); return 1; }
         } else memset(&tuning,0,sizeof(tuning));
@@ -140,6 +149,7 @@ int main(int argc, char **argv)
         if (mute_dac) tuning.present|=ATARI8_RMT_MUTE_LINKED_DAC;
         if (linked_priority) tuning.present|=ATARI8_RMT_LINKED_FILTER_PRIORITY;
         if (fast_distortions_set) { tuning.present|=ATARI8_RMT_FAST_DISTORTIONS; tuning.fast_distortion_mask=(uint8_t)fast_distortions; }
+        if (low_unmodulated_set) { tuning.present|=ATARI8_RMT_LOW_UNMODULATED; tuning.low_unmodulated_mask=(uint8_t)low_unmodulated; }
         if (atari8_rmt_player_set_tuning(player,&tuning)!=ATARI8_RMT_OK) {
             free(data); free(player); return 1;
         }

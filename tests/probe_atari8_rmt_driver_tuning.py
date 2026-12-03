@@ -135,6 +135,7 @@ def main():
     linked = [[0]*61 for _ in range(8)]
     linked_mask = 0
     fast_mask = 0
+    low_unmodulated_mask = 0
     with tempfile.TemporaryDirectory(prefix="sauti-rmt-driver-tuning-") as tmp:
         tmpdir = Path(tmp)
         synthetic = tmpdir / "probe.sap"
@@ -161,6 +162,10 @@ def main():
                 audctl[0].append(0); audctl[1].append(0)
             else:
                 audctl[0].append(low[8]); audctl[1].append(low2[8])
+            if low[8]&0x10:
+                tests=[probe(24,(command<<4)|(index*2),0,17) for command in (1,2,4)]
+                if all(row==low for row in tests):
+                    low_unmodulated_mask|=1<<index
             dispatch.append((kind<<4)|(low[1]>>4))
             if kind:
                 linked_mask |= 1<<index
@@ -222,7 +227,7 @@ def main():
             if args.fastplay is not None:
                 extra=extra+["--fastplay",str(args.fastplay)]
             if label=="measured":
-                extra=extra+["--fast-distortions",str(fast_mask)]
+                extra=extra+["--fast-distortions",str(fast_mask),"--low-unmodulated",str(low_unmodulated_mask)]
             debug = ["d"] if label=="measured" and args.inspect is not None else []
             proc = subprocess.run([str(args.sauti_dump.resolve()),str(args.target_rmt),str(args.frames)]+extra+debug,
                                   capture_output=True,text=True)
@@ -252,6 +257,7 @@ def main():
                         print("  "+line)
         if args.options_json:
             options=tuning_options(tables,linked,linked_mask,dispatch,silent8,silent16,silent_mask,fast_mask,odd_tables,odd_mask,audctl)
+            if low_unmodulated_mask: options['rmt.tuning.low_unmodulated']=bytes((low_unmodulated_mask,)).hex()
             if args.command7_audctl: options['rmt.command7']='audctl'
             if args.hold_linked_voice: options['rmt.linked_voice']='hold'
             if args.mute_linked_dac: options['rmt.linked_dac']='mute'

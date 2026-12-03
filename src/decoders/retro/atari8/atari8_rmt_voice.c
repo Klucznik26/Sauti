@@ -300,7 +300,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     Atari8RmtResult r;
     static const uint8_t default_dispatch[]={0x00,0x02,0x04,0x3c,0x08,0x0a,0x1c,0x2c};
     uint8_t dispatch, kind, waveform;
-    bool silent_link=false;
+    bool silent_link=false, low_unmodulated;
     int vibrato=0;
     if (!voice || !output || effective_volume>15u)
         return ATARI8_RMT_BAD_FORMAT;
@@ -308,6 +308,9 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     next=*voice;
     r=atari8_rmt_envelope_next(&next.envelope,&step);
     if (r!=ATARI8_RMT_OK) return r;
+    low_unmodulated=next.tuning && (next.tuning->present&ATARI8_RMT_LOW_UNMODULATED) &&
+        (next.tuning->low_unmodulated_mask&(1u<<(step.distortion/2u))) &&
+        !(next.channel&1u) && effective_volume;
     dispatch=next.tuning && (next.tuning->present&ATARI8_RMT_TUNING_DISPATCH) ?
              next.tuning->dispatch[step.distortion/2u] : default_dispatch[step.distortion/2u];
     kind=(uint8_t)(dispatch>>4); waveform=(uint8_t)((dispatch&15u)<<4);
@@ -355,7 +358,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             next.vibrato_phase=(uint8_t)((phase+1u)%period);
         }
     }
-    if (step.command==1u && !(kind>=3u && (next.channel&1u) && !next.inhibit_linked && effective_volume)) {
+    if (step.command==1u && !low_unmodulated && !(kind>=3u && (next.channel&1u) && !next.inhibit_linked && effective_volume)) {
         next.frequency=step.parameter;
         result.audf=next.frequency;
         result.audc=(uint8_t)(waveform|effective_volume);
@@ -403,7 +406,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                 next.tuning->silent8[index] : (uint8_t)((kind==1u || kind==3u) ? 7u : 0u);
             if (step.command==5u) {
                 uint8_t target=next.frequency;
-                if ((!next.tuning || !(next.tuning->present&~(ATARI8_RMT_COMMAND7_AUDCTL|ATARI8_RMT_HOLD_LINKED_VOICE|ATARI8_RMT_MUTE_LINKED_DAC|ATARI8_RMT_LINKED_FILTER_PRIORITY|ATARI8_RMT_FAST_DISTORTIONS|ATARI8_RMT_TUNING_AUDCTL_DISTORTION))) &&
+                if ((!next.tuning || !(next.tuning->present&~(ATARI8_RMT_COMMAND7_AUDCTL|ATARI8_RMT_HOLD_LINKED_VOICE|ATARI8_RMT_MUTE_LINKED_DAC|ATARI8_RMT_LINKED_FILTER_PRIORITY|ATARI8_RMT_FAST_DISTORTIONS|ATARI8_RMT_TUNING_AUDCTL_DISTORTION|ATARI8_RMT_LOW_UNMODULATED))) &&
                     (next.envelope.instrument.table_control&0x80u)) {
                     r=overflow_porta(&next,note,kind,index,&target);
                     if (r!=ATARI8_RMT_OK) return r;
@@ -467,12 +470,14 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                     next.porta_counter=next.porta_speed;
                     next.porta_depth=(uint8_t)(step.parameter&15u);
                 }
-                next.frequency=(uint8_t)(next.frequency+next.frequency_shift);
-                next.frequency=(uint8_t)(next.frequency+vibrato);
-                if (next.envelope.instrument.table_control&0x80u)
-                    next.frequency=(uint8_t)(next.frequency+next.table_value);
-                if (step.command==2u)
-                    next.frequency=(uint8_t)(next.frequency+step.parameter);
+                if (!low_unmodulated) {
+                    next.frequency=(uint8_t)(next.frequency+next.frequency_shift);
+                    next.frequency=(uint8_t)(next.frequency+vibrato);
+                    if (next.envelope.instrument.table_control&0x80u)
+                        next.frequency=(uint8_t)(next.frequency+next.table_value);
+                    if (step.command==2u)
+                        next.frequency=(uint8_t)(next.frequency+step.parameter);
+                }
             }
             result.audf=next.frequency;
             result.audc=(uint8_t)((dac ? 0xf0u : waveform)|effective_volume);
@@ -488,7 +493,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         else if (current>target) current=current-target<=depth ? target : current-depth;
         next.porta_current=(uint8_t)current;
     }
-    if (step.portamento && (!result.linked || silent_link))
+    if (step.portamento && !low_unmodulated && (!result.linked || silent_link))
         result.audf=(uint8_t)(next.porta_current+next.frequency_shift+vibrato);
     result.filter=result.filter && (result.audc&15u)!=0u;
     result.fast_clock=next.tuning && (next.tuning->present&ATARI8_RMT_FAST_DISTORTIONS) &&

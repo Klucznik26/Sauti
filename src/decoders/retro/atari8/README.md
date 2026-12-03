@@ -2812,6 +2812,14 @@ channels matched a local modified driver using AUDCTL $d0/$a8 and different
 odd-channel tables for 200 sampled rows each. Interactions between several
 voices and out-of-range note dividers remain driver-dependent; `--strict`
 verifies only the target playback sampled by the probe.
+`rmt.tuning.low_unmodulated` accepts a one-byte distortion mask for drivers
+whose low channels ignore direct-frequency, shift, vibrato and portamento
+modulation for selected distortions. The probe checks three commands on a
+generated note and exports a candidate mask when they match the base note.
+Against one modified local driver, isolated combinations of three distortions,
+eight commands and four channels matched over eight ticks each. In a separate
+200-case multivoice test with filters and commands, 90 cases still differed;
+filter and voice arbitration in that driver is not fully represented.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,

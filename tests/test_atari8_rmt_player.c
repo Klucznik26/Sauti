@@ -378,6 +378,27 @@ static void odd_distortion_test(bool stereo, unsigned channel, bool audible)
     }
 }
 
+static void low_unmodulated_test(bool stereo, unsigned channel, unsigned command)
+{
+    uint8_t data[128]; size_t n=fixture(data,stereo);
+    Atari8RmtPlayer player; Atari8RmtTuning tuning={0};
+    static const uint8_t dispatch[]={0,2,4,2,8,10,12,44};
+    memset(data+6+0x2b,0xff,stereo ? 8u : 4u);
+    data[6+0x2b+channel]=0; if (stereo) data[6+0x2f+channel]=0;
+    data[6+0x27]=0xd8; data[6+0x22]=data[6+0x25]=(uint8_t)((command<<4)|6u);
+    data[6+0x23]=data[6+0x26]=17;
+    tuning.present=ATARI8_RMT_LOW_UNMODULATED|ATARI8_RMT_TUNING_ODD_DISTORTION|
+                   ATARI8_RMT_TUNING_PER_DISTORTION|ATARI8_RMT_TUNING_DISPATCH;
+    tuning.low_unmodulated_mask=tuning.per_distortion_mask=tuning.odd_distortion_mask=8;
+    tuning.per_distortion[3][24]=31; tuning.odd_distortion[3][24]=63;
+    memcpy(tuning.dispatch,dispatch,sizeof(dispatch));
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_set_tuning(&player,&tuning)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_register_tick(&player)==ATARI8_RMT_OK);
+    for (unsigned chip=0;chip<(stereo ? 2u : 1u);++chip)
+        CHECK(player.core.pokey[chip].audf[channel]==(!(channel&1u) ? 31u : (command==1u ? 17u : 80u)));
+}
+
 static void filter_polyphonic_edges(void)
 {
     uint8_t data[128], instrument_data[19];
@@ -1047,6 +1068,9 @@ int main(int argc, char **argv)
         fast_distortion_test(false,ch,false); fast_distortion_test(true,ch,false);
         odd_distortion_test(false,ch,true); odd_distortion_test(true,ch,true);
         odd_distortion_test(false,ch,false); odd_distortion_test(true,ch,false);
+        for (unsigned cmd=1;cmd<=4;++cmd) if (cmd!=3u) {
+            low_unmodulated_test(false,ch,cmd); low_unmodulated_test(true,ch,cmd);
+        }
     }
     filter_polyphonic_edges();
     portamento_retrigger_test();
