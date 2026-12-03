@@ -3991,6 +3991,14 @@ generated PCM after about 4.81 seconds, confirming that the missing memory
 content affects playback rather than being recoverable from the RMT alone.
 For all 123 files where both players report multiple songs and their counts
 agree, all 522 inferred entries matched ASAP for 100 register rows each.
+The comparison now covers 1,000 sampled rows per entry (522,000 rows). Use
+`tests/probe_atari8_rmt_all_subsongs.py` with a locally compiled
+`tests/list_atari8_rmt_subsongs.c`, ASAP and the register dumper to repeat it.
+The probe reports count differences and failed enumeration separately;
+`--strict-discovery` also makes either condition fail the run. Set
+`RMT_REFERENCE_ALL_SUBSONGS=1` with `RMT_REFERENCE_CORPUS` and `RMT_ASAPSCAN`
+to include it in the optional regression. Single-song modules are checked
+by the separate corpus probe. External songs and players are not bundled.
 The same 177 local modules also opened through the public MaktabaSauti API,
 rendered 47,232 frames, and reproduced identical samples after exact seeks
 to frame 15,488 and back to frame zero. This verifies seeking and ownership,

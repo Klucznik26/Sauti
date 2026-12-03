@@ -152,6 +152,10 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
     "$PYTHON" tests/probe_atari8_rmt_stereo_multispeed.py "$out/registers" "$RMT_ASAPSCAN" --retrigger
     if [ -n "${RMT_REFERENCE_CORPUS:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_corpus.py "$RMT_REFERENCE_CORPUS" "$RMT_ASAPSCAN" "$out/registers" --auto-start
+        if [ "${RMT_REFERENCE_ALL_SUBSONGS:-0}" = 1 ]; then
+            "$CC" $flags tests/list_atari8_rmt_subsongs.c src/decoders/retro/atari8/atari8_rmt.c -o "$out/list-subsongs"
+            "$PYTHON" tests/probe_atari8_rmt_all_subsongs.py "$RMT_REFERENCE_CORPUS" "$RMT_ASAPSCAN" "$out/registers" "$out/list-subsongs"
+        fi
     fi
     if [ "${RMT_ASAP_EFFECTS:-0}" = 1 ]; then
         for speed in 5 6 7 8; do
