@@ -2881,6 +2881,10 @@ parameters over all byte values; 500 such cases matched 100,000 rows. A
 separate classic stereo probe matched 80,000 rows over 400 cases with
 instrument switches and expanded tables. These are register snapshots,
 not evidence of cycle-exact output or compatibility with other players.
+The mono filter probe also accepts `--tables` to generate two multi-entry
+tables with independent loops. Combined with `--wide`, `--commands` and
+`--full-range`, 500 cases matched 100,000 sampled rows for the same modified
+player. This does not cover every table length or player layout.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,

@@ -44,6 +44,36 @@ def make_case(rng, wide=False, commands=False, full_range=False):
     return data
 
 
+def expand_tables(data, rng, full_range=False):
+    """Expand both mono instruments and relocate tracks and sequence."""
+    data=bytearray(data)
+    lengths=[rng.randint(2,5) for _ in range(2)]
+    loops=[rng.randrange(length) for length in lengths]
+    values=[[rng.randrange(256) if full_range else rng.choice((0,1,2,254,255))
+             for _ in range(length)] for length in lengths]
+    extras=[length-1 for length in lengths]
+    data[6+0x2b+13:6+0x2b+13]=bytes(values[1][1:])
+    data[6+0x18+13:6+0x18+13]=bytes(values[0][1:])
+    module=memoryview(data)[6:]
+    for index,base in enumerate((0x18,0x2b+extras[0])):
+        module[base]=12+extras[index]
+        module[base+1]=12+loops[index]
+        module[base+2]=16+extras[index]
+        module[base+3]=13+extras[index]
+        module[base+4]=(module[base+4]&0xc0)|rng.choice((0,1,2,4))
+        module[base+12]=values[index][0]
+    module[0x12:0x14]=struct.pack('<H',0x402b+extras[0])
+    for offset in (0x14,0x15):
+        module[offset]+=sum(extras)
+    sequence=int.from_bytes(module[14:16],'little')+sum(extras)
+    module[14:16]=struct.pack('<H',sequence)
+    offset=sequence-0x4000
+    module[offset+6:offset+8]=struct.pack('<H',sequence)
+    module.release()
+    data[4:6]=struct.pack('<H',0x4000+len(data)-7)
+    return data
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('reference_sap',type=Path)
@@ -57,6 +87,7 @@ def main():
     parser.add_argument('--wide',action='store_true',help='vary notes, envelopes, tables and effect parameters')
     parser.add_argument('--full-range',action='store_true',help='vary instrument parameters across their full byte range (requires --wide)')
     parser.add_argument('--commands',action='store_true',help='vary all instrument commands and portamento')
+    parser.add_argument('--tables',action='store_true',help='use multi-entry instrument tables with varying loops')
     parser.add_argument('--low-unmodulated',type=lambda x:int(x,0),default=0)
     parser.add_argument('--low-invalid-direct',help='mask and eight hexadecimal divider bytes')
     parser.add_argument('--fast-distortions',type=lambda x:int(x,0),default=0)
@@ -83,6 +114,7 @@ def main():
         module=Path(tmp)/'song.rmt'; reference=Path(tmp)/'song.sap'
         for case in range(args.start_case+args.cases):
             data=make_case(rng,args.wide,args.commands,args.full_range)
+            if args.tables: data=expand_tables(data,rng,args.full_range)
             if case<args.start_case: continue
             module.write_bytes(data); reference.write_bytes(sap[:start]+data[2:]+sap[end:])
             expected=read_reference(args.asapscan.resolve(),reference,args.frames)
