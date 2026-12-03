@@ -320,6 +320,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     low_unmodulated=!filter_odd && next.tuning && (next.tuning->present&ATARI8_RMT_LOW_UNMODULATED) &&
         (next.tuning->low_unmodulated_mask&(1u<<(step.distortion/2u))) &&
         !(next.channel&1u) && effective_volume;
+    result.low_unmodulated=low_unmodulated;
     dispatch=next.tuning && (next.tuning->present&ATARI8_RMT_TUNING_DISPATCH) ?
              next.tuning->dispatch[step.distortion/2u] : default_dispatch[step.distortion/2u];
     kind=(uint8_t)(dispatch>>4); waveform=(uint8_t)((dispatch&15u)<<4);

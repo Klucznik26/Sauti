@@ -2905,6 +2905,12 @@ still use its special divider even with the second filter active. Modeling
 this reduced differing cases in those runs from 27 to 19 and from 65 to 55,
 again without newly differing cases in these samples. Other combinations
 remain unresolved.
+For this player, an audible third-channel voice using its low-channel
+convention also retains its own divider when both filter bits are pre-enabled;
+a muted voice still receives the first filter divider. Modeling that case
+reduced differing cases in the same two runs from 19 to 3 and from 55 to 8,
+with no newly differing cases in these samples. The remaining cases need
+separate analysis; the comparison is limited to this measured driver.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,

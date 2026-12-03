@@ -80,7 +80,7 @@ typedef struct {
 
 typedef struct {
     uint8_t audf, audc, audf_low, filter_offset;
-    bool linked, filter, fast_clock;
+    bool linked, filter, fast_clock, low_unmodulated;
     uint8_t extra_audctl;
 } Atari8RmtVoiceOutput;
 
