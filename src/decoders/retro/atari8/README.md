@@ -2929,7 +2929,12 @@ infers distortion 6 as unmodulated, and a generated case that previously
 differed at frame 8 matches for 200 sampled rows. Its real target matches
 3,000 rows with the measured profile. Other generated filter combinations
 for this player still differ, so this inference does not imply full driver
-compatibility. Reference SAPs and measured profiles are not bundled.
+compatibility. A later correction applies the retained low-channel divider
+only when `rmt.filter_voice=preserve`: the default mute mode must let the
+filter overwrite and mute that voice. In a 100-case fast-clock sweep this
+removed the previously observed difference and all rows matched; on a
+second 100-case seed, differing cases decreased from 15 to 4, with no newly
+differing cases. Reference SAPs and measured profiles are not bundled.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,

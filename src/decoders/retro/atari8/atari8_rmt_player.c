@@ -306,10 +306,11 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                 if (ch==0u && produced[chip*4u+3u] && output[chip*4u+3u].linked &&
                     !second_filter[chip] &&
                     (manual_audctl[chip]&0x04u)) continue;
-                /* With the first filter pre-enabled, this measured player lets
-                 * an audible low-channel voice retain its own divider. */
+                /* The measured preserve-voice convention lets an audible
+                 * low-channel voice keep its divider with this filter. */
                 if (ch==0u && (manual_audctl[chip]&0x04u) &&
                     (!second_filter[chip] || (manual_audctl[chip]&0x02u)) &&
+                    next.tuning && (next.tuning->present&ATARI8_RMT_PRESERVE_FILTER_VOICE) &&
                     produced[chip*4u+2u] && output[chip*4u+2u].low_unmodulated &&
                     (audc[2]&15u)) continue;
                 uint8_t filter_frequency=ch==0u && first_filter_base_valid[chip] &&
