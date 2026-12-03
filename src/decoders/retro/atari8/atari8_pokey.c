@@ -59,6 +59,7 @@ static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
         p->join_pending_borrow[ch] = false;
         p->join_last_low[ch] = false;
         p->unjoin_last_low[ch] = false;
+        p->unjoin_capture_high[ch] = false;
         p->unjoin_delayed_high[ch] = 0;
         p->join_preserve_low[ch] = false;
         p->stimer_fast_pending[ch] = false;
@@ -242,6 +243,19 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     } else if (!(value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
                         !p->experimental_slow_irq && !p->stimer_delay &&
                         !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
+                        !p->unjoin_delayed_high[ch+1] && !p->join_pending_borrow[ch+1] &&
+                        p->counter[ch+1]>=2u && p->counter[ch+1]<=4u &&
+                        p->counter[ch]>p->counter[ch+1]) {
+                        /* The high event is already in flight; the low byte
+                         * continues independently without a fresh reload. */
+                        p->unjoin_capture_high[ch+1]=true;
+                        p->unjoin_delayed_high[ch+1]=(uint8_t)p->counter[ch+1];
+                        p->counter[ch+1]=(uint32_t)p->audf[ch+1]+1u;
+                        p->borrow_skip_slow[ch+1]=distance>0u &&
+                            distance<=p->unjoin_delayed_high[ch+1]+3u;
+                    } else if (!(value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
+                        !p->experimental_slow_irq && !p->stimer_delay &&
+                        !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
                         !p->unjoin_delayed_high[ch+1] && p->counter[ch+1]==1u &&
                         p->fast_reload_valid[ch+1]) {
                         /* The pair has captured both AUDF bytes; complete
@@ -369,6 +383,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             p->deferred_join_event[2]=0;
             p->join_last_low[2]=false;
             p->unjoin_last_low[2]=false; p->unjoin_delayed_high[3]=0;
+            p->unjoin_capture_high[3]=false;
             p->join_late_low[3]=false;
             p->join_pending_borrow[3]=false;
             p->stimer_fast_pending[2]=p->stimer_fast_pending[3]=false;
@@ -430,6 +445,13 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         for (unsigned ch = 0; ch < 2; ++ch) {
             if (p->filter_delay[ch] && --p->filter_delay[ch] == 0)
                 p->filter_latch[ch] = p->filter_sample[ch];
+        }
+        /* This event captures the high AUDF on its penultimate clock. */
+        for (unsigned ch=1;ch<4;ch+=2) {
+            if (p->unjoin_capture_high[ch] && p->unjoin_delayed_high[ch]==2u) {
+                p->counter[ch]=(uint32_t)p->audf[ch]+1u;
+                p->unjoin_capture_high[ch]=false;
+            }
         }
         bool initializing = !(p->skctl & 3u);
         clock_noise(p, initializing);
@@ -644,6 +666,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     p->fast_borrow[ch]=0;
                     p->join_preserve_low[ch]=false;
                     p->join_last_low[ch]=false;
+                    p->unjoin_capture_high[ch]=false;
                     p->join_late_low[ch]=false;
                     p->join_pending_borrow[ch]=false;
                     unsigned distance=slow_edge_distance(p,p->audctl);

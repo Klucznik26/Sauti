@@ -109,7 +109,9 @@ static int linked_pending_reload_diagnostic(void)
     return 0;
 }
 
-static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjoin, bool default_reset, bool overlap_diagnostic, bool high_finish) {
+static unsigned unjoin_high_write_delay;
+
+static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjoin, bool default_reset, bool overlap_diagnostic, unsigned high_finish) {
  unsigned cases=0, bad=0;
  for (unsigned slow=0;slow<2;slow++) for(unsigned ch=0;ch<4;ch+=2)
  for(unsigned sw=1001;sw<2200;sw++) for(unsigned freq=1;freq<=51;freq+=10)
@@ -133,7 +135,10 @@ static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjo
   unsigned phase=slow?p.phase114:p.phase28, period=slow?114:28, d=(period-phase)%period;
   if (!valid) continue;
   if (unjoin && high_finish) {
-   if (p.counter[ch+1]!=1u || !p.fast_reload_valid[ch+1]) continue;
+   if (high_finish==1u) {
+    if (p.counter[ch+1]!=1u || !p.fast_reload_valid[ch+1]) continue;
+   } else if (p.counter[ch+1]<2u || p.counter[ch+1]>4u ||
+              p.counter[ch]<=p.counter[ch+1]) continue;
   } else if (unjoin) {
    if (!p.counter[ch] || p.counter[ch+1]<p.counter[ch]+3 ||
        (p.counter[ch+1]-p.counter[ch]-3)%256 || (p.counter[ch+1]-p.counter[ch]-3)/256>=256) continue;
@@ -144,11 +149,11 @@ static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjo
              (overlap_diagnostic && (p.counter[ch]!=1u || (stimer_at==2 && d!=4u)))) continue;
   cases++;ad_pokey_write(&ref,W_AUDCTL,fast|slow|(unjoin ? 0 : join));atari8_pokey_write(&p,8,fast|slow|(unjoin ? 0 : join));
   if (stimer_at==0) { ad_pokey_write(&ref,W_STIMER,0); atari8_pokey_write(&p,9,0); }
-  if (write) {
+  if (write && !unjoin_high_write_delay) {
    ad_pokey_write(&ref,2*(ch+1),(high+3)%8); atari8_pokey_write(&p,2*(ch+1),(high+3)%8);
    ad_pokey_write(&ref,2*ch,(freq+7)%256); atari8_pokey_write(&p,2*ch,(freq+7)%256);
   }
-  for(unsigned t=0;t<(before_edge ? 3000u : 2500u);t++){if (stimer_at>0 && t==(unsigned)stimer_at) { ad_pokey_write(&ref,W_STIMER,0); atari8_pokey_write(&p,9,0); } ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1]){if(bad<8)printf("mismatch slow=%u ch=%u sw=%u freq=%u d=%u t=%u lo=%u/%u hi=%u/%u\n",slow,ch,sw,freq,d,t,p.output[ch],ref.out[ch],p.output[ch+1],ref.out[ch+1]);bad++;break;}}
+  for(unsigned t=0;t<(before_edge ? 3000u : 2500u);t++){if (write && unjoin_high_write_delay && t==unjoin_high_write_delay) { ad_pokey_write(&ref,2*(ch+1),(high+3)%8); atari8_pokey_write(&p,2*(ch+1),(high+3)%8); } if (stimer_at>0 && t==(unsigned)stimer_at) { ad_pokey_write(&ref,W_STIMER,0); atari8_pokey_write(&p,9,0); } ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1]){if(bad<8)printf("mismatch slow=%u ch=%u sw=%u freq=%u d=%u t=%u lo=%u/%u hi=%u/%u\n",slow,ch,sw,freq,d,t,p.output[ch],ref.out[ch],p.output[ch+1],ref.out[ch+1]);bad++;break;}}
  }
  printf("%s: %u joined pending reload cases (%u mismatches)\n",bad || !cases ? "FAIL" : "PASS",cases,bad); return bad || !cases;
 }
@@ -669,6 +674,14 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--linked-join-last-low-stimer-delay1-test")) return linked_pending_reload_test(1,true,false,false,true,false);
     if (argc==2 && !strcmp(argv[1],"--linked-join-last-low-stimer-delay2-test")) return linked_pending_reload_test(2,true,false,false,true,false);
     if (argc==2 && !strcmp(argv[1],"--linked-join-last-low-stimer-delay3-test")) return linked_pending_reload_test(3,true,false,false,true,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-pending-test")) return linked_pending_reload_test(-1,true,true,false,false,2u);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-pending-default-test")) return linked_pending_reload_test(-1,true,true,true,false,2u);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-pending-stimer-test")) return linked_pending_reload_test(0,true,true,false,false,2u);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-pending-stimer1-test")) return linked_pending_reload_test(1,true,true,false,false,2u);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-pending-stimer2-test")) return linked_pending_reload_test(2,true,true,false,false,2u);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-pending-stimer3-test")) return linked_pending_reload_test(3,true,true,false,false,2u);
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-pending-write1-test")) { unjoin_high_write_delay=1u; return linked_pending_reload_test(-1,true,true,false,false,2u); }
+    if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-pending-write2-test")) { unjoin_high_write_delay=2u; return linked_pending_reload_test(-1,true,true,false,false,2u); }
     if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-finish-test")) return linked_pending_reload_test(-1,true,true,false,false,true);
     if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-finish-stimer-test")) return linked_pending_reload_test(0,true,true,false,false,true);
     if (argc==2 && !strcmp(argv[1],"--linked-unjoin-high-finish-default-test")) return linked_pending_reload_test(-1,true,true,true,false,true);

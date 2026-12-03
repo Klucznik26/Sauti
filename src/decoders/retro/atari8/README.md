@@ -3307,7 +3307,12 @@ its STIMER variants compare both outputs across 13,104 directed cases each;
 reset model. These cases include frequency writes immediately after joining,
 both pairs and both slow dividers; other transition combinations remain
 approximate.
-The inverse conversion preserves both phases on
+When unlinking while the high event is two to four clocks away, the
+low counter also retains its phase and the pending high event samples its
+frequency on the penultimate clock. The optional
+`--linked-unjoin-high-pending-test` and STIMER and delayed-write variants
+compare both outputs in 6,064 directed cases each; the default reset variant
+checks 6,080 cases. The inverse conversion preserves both phases on
 unlinking when the counters permit it, including an imminent slow edge,
 which is masked because it began before unlinking. The conversion retains
 an in-flight low event through its final fast clock, including the carry
