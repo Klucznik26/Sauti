@@ -2935,6 +2935,11 @@ filter overwrite and mute that voice. In a 100-case fast-clock sweep this
 removed the previously observed difference and all rows matched; on a
 second 100-case seed, differing cases decreased from 15 to 4, with no newly
 differing cases. Reference SAPs and measured profiles are not bundled.
+Measuring that player's out-of-range portamento table with
+`--measure-overflow` also removed the four remaining differences in the
+second 100-case sweep. A further 400 cases with all eight distortions,
+manual AUDCTL and multi-entry tables matched 80,000 sampled register rows.
+Those measurements remain specific to the supplied player and memory layout.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,
