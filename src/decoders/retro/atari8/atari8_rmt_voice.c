@@ -152,6 +152,10 @@ static Atari8RmtResult tune8(const Atari8RmtVoice *voice, uint8_t note,
                               uint8_t distortion, bool pure, unsigned index, uint8_t *out)
 {
     const Atari8RmtTuning *t=voice->tuning;
+    if (t && (voice->channel&1u) && (t->present&ATARI8_RMT_TUNING_ODD_DISTORTION) &&
+        (t->odd_distortion_mask&(1u<<index))) {
+        *out=t->odd_distortion[index][note]; return ATARI8_RMT_OK;
+    }
     if (t && (t->present&ATARI8_RMT_TUNING_PER_DISTORTION) &&
         (t->per_distortion_mask&(1u<<index))) {
         *out=t->per_distortion[index][note]; return ATARI8_RMT_OK;
@@ -399,7 +403,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                 next.tuning->silent8[index] : (uint8_t)((kind==1u || kind==3u) ? 7u : 0u);
             if (step.command==5u) {
                 uint8_t target=next.frequency;
-                if ((!next.tuning || !(next.tuning->present&~(ATARI8_RMT_COMMAND7_AUDCTL|ATARI8_RMT_HOLD_LINKED_VOICE|ATARI8_RMT_MUTE_LINKED_DAC|ATARI8_RMT_LINKED_FILTER_PRIORITY|ATARI8_RMT_FAST_DISTORTIONS))) &&
+                if ((!next.tuning || !(next.tuning->present&~(ATARI8_RMT_COMMAND7_AUDCTL|ATARI8_RMT_HOLD_LINKED_VOICE|ATARI8_RMT_MUTE_LINKED_DAC|ATARI8_RMT_LINKED_FILTER_PRIORITY|ATARI8_RMT_FAST_DISTORTIONS|ATARI8_RMT_TUNING_AUDCTL_DISTORTION))) &&
                     (next.envelope.instrument.table_control&0x80u)) {
                     r=overflow_porta(&next,note,kind,index,&target);
                     if (r!=ATARI8_RMT_OK) return r;
@@ -490,6 +494,9 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     result.fast_clock=next.tuning && (next.tuning->present&ATARI8_RMT_FAST_DISTORTIONS) &&
         (next.tuning->fast_distortion_mask&(1u<<(step.distortion/2u))) &&
         !(next.channel&1u) && (result.audc&15u)!=0u;
+    if (next.tuning && (next.tuning->present&ATARI8_RMT_TUNING_AUDCTL_DISTORTION) &&
+        !(next.channel&1u) && (result.audc&15u)!=0u)
+        result.extra_audctl=next.tuning->distortion_audctl[next.channel/2u][step.distortion/2u];
     *voice=next;
     *output=result;
     return ATARI8_RMT_OK;

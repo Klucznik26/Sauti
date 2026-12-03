@@ -294,6 +294,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
             if (produced[index]) audctl|=next.voice[index].audctl;
             if (produced[index] && output[index].fast_clock && (audc[ch]&15u))
                 audctl|=(uint8_t)(ch==0u ? 0x40u : 0x20u);
+            if (produced[index] && (audc[ch]&15u)) audctl|=output[index].extra_audctl;
         }
         for (unsigned ch=0;ch<4;++ch) {
             next.pending_registers[chip*9u+ch*2u]=audf[ch];

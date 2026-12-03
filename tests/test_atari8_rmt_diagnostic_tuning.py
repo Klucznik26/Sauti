@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise RMTT3 diagnostic loading with synthetic data only."""
+"""Exercise diagnostic tuning loading with synthetic data only."""
 import argparse
 import subprocess
 import tempfile
@@ -46,7 +46,30 @@ def main():
                               capture_output=True)
         if proc.returncode == 0:
             raise AssertionError("truncated tuning accepted")
-    print("PASS: RMTT3 linked tuning precedence and truncation")
+        # RMTT4 adds odd-channel tables and per-distortion AUDCTL masks.
+        raw4=bytearray(raw)+bytearray(505)
+        raw4[:7]=b"RMTT4"+bytes((16+32,8))
+        raw4[dispatch+3]=0x02
+        raw4[7+3*61+2*61+3*61+24]=31
+        raw4[1810]=8
+        raw4[1811+3*61+24]=63
+        raw4[1811+8*61+3]=0xd0
+        tuning.write_bytes(raw4)
+        for channel,frequency,control in ((0,31,0xd0),(1,63,0)):
+            module[6+0x2b:6+0x33]=bytes([255]*8)
+            module[6+0x2b+channel]=0
+            source.write_bytes(module)
+            proc=subprocess.run([str(args.dump.resolve()),str(source),"1","--tuning",str(tuning)],
+                                capture_output=True,text=True,check=True)
+            registers=[int(x,16) for x in proc.stdout.split()[1:]]
+            if registers[channel*2]!=frequency or registers[8]!=control:
+                raise AssertionError((channel,registers,frequency,control))
+        for invalid in (raw4[:-1],raw4+b'\x00'):
+            tuning.write_bytes(invalid)
+            proc=subprocess.run([str(args.dump.resolve()),str(source),"1","--tuning",str(tuning)],capture_output=True)
+            if proc.returncode==0:
+                raise AssertionError("invalid RMTT4 size accepted")
+    print("PASS: RMTT3/RMTT4 tuning precedence and truncation")
 
 
 if __name__ == "__main__":

@@ -208,6 +208,26 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
             out->tuning.per_distortion_mask|=(uint8_t)(1u<<i);
         }
     }
+    const char *odd_keys[]={"rmt.tuning.odd0","rmt.tuning.odd2","rmt.tuning.odd4","rmt.tuning.odd6",
+                            "rmt.tuning.odd8","rmt.tuning.odda","rmt.tuning.oddc","rmt.tuning.odde"};
+    for (unsigned i=0;i<8;++i) {
+        s=host->option(host->user,odd_keys[i]);
+        if (s) {
+            if (!hex_table(s,out->tuning.odd_distortion[i],61)) return false;
+            out->tuning.present|=ATARI8_RMT_TUNING_ODD_DISTORTION;
+            out->tuning.odd_distortion_mask|=(uint8_t)(1u<<i);
+        }
+    }
+    s=host->option(host->user,"rmt.tuning.audctl0");
+    if (s) {
+        if (!hex_table(s,out->tuning.distortion_audctl[0],8)) return false;
+        out->tuning.present|=ATARI8_RMT_TUNING_AUDCTL_DISTORTION;
+    }
+    s=host->option(host->user,"rmt.tuning.audctl2");
+    if (s) {
+        if (!hex_table(s,out->tuning.distortion_audctl[1],8)) return false;
+        out->tuning.present|=ATARI8_RMT_TUNING_AUDCTL_DISTORTION;
+    }
     const char *per16_keys[]={"rmt.tuning.dist16_0","rmt.tuning.dist16_2","rmt.tuning.dist16_4","rmt.tuning.dist16_6",
                               "rmt.tuning.dist16_8","rmt.tuning.dist16_a","rmt.tuning.dist16_c","rmt.tuning.dist16_e"};
     for (unsigned i=0;i<8;++i) {

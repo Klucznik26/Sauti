@@ -13,12 +13,16 @@ import tempfile
 from pathlib import Path
 
 
-def tuning_options(tables, linked, linked_mask, dispatch, silent8, silent16, silent_mask, fast_mask=0):
+def tuning_options(tables, linked, linked_mask, dispatch, silent8, silent16, silent_mask, fast_mask=0,
+                   odd_tables=None, odd_mask=0, audctl=None):
     """Convert measured driver data to MaktabaSauti option strings."""
     if (len(tables)!=8 or any(len(table)!=61 for table in tables) or
         len(linked)!=8 or any(len(table)!=61 for table in linked) or
         len(dispatch)!=8 or len(silent8)!=8 or len(silent16)!=8 or
-        not 0<=linked_mask<=255 or not 0<=silent_mask<=255 or not 0<=fast_mask<=255):
+        not 0<=linked_mask<=255 or not 0<=silent_mask<=255 or not 0<=fast_mask<=255 or
+        not 0<=odd_mask<=255 or (odd_mask and odd_tables is None) or
+        (odd_tables is not None and (len(odd_tables)!=8 or any(len(t)!=61 for t in odd_tables))) or
+        (audctl is not None and (len(audctl)!=2 or any(len(t)!=8 for t in audctl)))):
         raise ValueError("invalid measured tuning dimensions")
     result={"rmt.tuning.dispatch":bytes(dispatch).hex(),
             "rmt.tuning.fastclock":bytes((fast_mask,)).hex(),
@@ -28,9 +32,14 @@ def tuning_options(tables, linked, linked_mask, dispatch, silent8, silent16, sil
     for index in range(8):
         suffix=f'{index*2:x}'
         result['rmt.tuning.dist'+suffix]=bytes(tables[index]).hex()
+        if odd_tables is not None and odd_mask & (1<<index):
+            result['rmt.tuning.odd'+suffix]=bytes(odd_tables[index]).hex()
         if linked_mask & (1<<index):
             result['rmt.tuning.dist16_'+suffix]=b''.join(
                 value.to_bytes(2,'little') for value in linked[index]).hex()
+    if audctl is not None:
+        result['rmt.tuning.audctl0']=bytes(audctl[0]).hex()
+        result['rmt.tuning.audctl2']=bytes(audctl[1]).hex()
     return result
 
 
@@ -120,10 +129,12 @@ def main():
         parser.error("SAP must contain exactly one segment at the fixture load address")
     _, start, end = matches[0]
     tables = [bytearray() for _ in range(8)]
+    odd_tables = [bytearray() for _ in range(8)]
+    odd_mask = 0
+    audctl = [bytearray(),bytearray()]
     linked = [[0]*61 for _ in range(8)]
     linked_mask = 0
     fast_mask = 0
-    unsupported_low_control = []
     with tempfile.TemporaryDirectory(prefix="sauti-rmt-driver-tuning-") as tmp:
         tmpdir = Path(tmp)
         synthetic = tmpdir / "probe.sap"
@@ -141,13 +152,15 @@ def main():
         for index in range(8):
             low = probe(24,index*2,0)
             high = probe(24,index*2,1)
+            low2 = probe(24,index*2,2)
             kind = 3 if high[8]&0x10 else 0
             if high[8] not in (0,0x50) or (low[1]>>4)!=(high[3]>>4):
                 raise RuntimeError(f"cannot represent distortion {index*2}")
-            if low[8] not in (0,0x40):
-                unsupported_low_control.append((index*2,low[8]))
-            elif low[8]&0x40:
+            if low[8]==0x40 and low2[8]==0x20:
                 fast_mask|=1<<index
+                audctl[0].append(0); audctl[1].append(0)
+            else:
+                audctl[0].append(low[8]); audctl[1].append(low2[8])
             dispatch.append((kind<<4)|(low[1]>>4))
             if kind:
                 linked_mask |= 1<<index
@@ -162,13 +175,24 @@ def main():
             else:
                 raise RuntimeError(f"unsupported silent AUDCTL for distortion {index*2}")
             for note in range(61):
-                tables[index].append(probe(note,index*2,0)[0])
+                row=probe(note,index*2,0)
+                if row[8]!=low[8]:
+                    raise RuntimeError(f"note-dependent AUDCTL at distortion {index*2}, note {note}")
+                tables[index].append(row[0])
                 if kind:
                     row=probe(note,index*2,1)
                     if row[8]!=0x50:
                         raise RuntimeError(f"inconsistent linked mode at distortion {index*2}, note {note}")
                     linked[index][note]=row[0] | (row[2]<<8)
-        raw = bytearray(b"RMTT3") + bytes((255 if linked_mask&8 else 247,255))
+                    odd_tables[index].append(0)
+                else:
+                    row=probe(note,index*2,1)
+                    if row[8]!=high[8]:
+                        raise RuntimeError(f"note-dependent odd-channel AUDCTL at distortion {index*2}, note {note}")
+                    odd_tables[index].append(row[2])
+            if not kind and odd_tables[index]!=tables[index]:
+                odd_mask|=1<<index
+        raw = bytearray(b"RMTT4") + bytes((255 if linked_mask&8 else 247,255))
         raw += tables[5] + tables[6] + tables[7]
         for value in linked[3]:
             raw += value.to_bytes(2,"little")
@@ -182,6 +206,7 @@ def main():
         for table in linked:
             for value in table:
                 raw += value.to_bytes(2,"little")
+        raw += bytes((odd_mask,)) + b''.join(odd_tables) + audctl[0] + audctl[1]
         tuning = tmpdir / "tuning.bin"
         tuning.write_bytes(raw)
         reference = read_reference(args.asapscan.resolve(),args.reference_sap,args.frames)
@@ -225,11 +250,8 @@ def main():
                     match=re.match(r"(?:event )?tick=(\d+) ",line)
                     if match and abs(int(match.group(1))-args.inspect)<=1:
                         print("  "+line)
-        if unsupported_low_control:
-            print("unrepresented low-channel AUDCTL: "+", ".join(
-                f"distortion {dist:x} -> {control:02x}" for dist,control in unsupported_low_control))
         if args.options_json:
-            options=tuning_options(tables,linked,linked_mask,dispatch,silent8,silent16,silent_mask,fast_mask)
+            options=tuning_options(tables,linked,linked_mask,dispatch,silent8,silent16,silent_mask,fast_mask,odd_tables,odd_mask,audctl)
             if args.command7_audctl: options['rmt.command7']='audctl'
             if args.hold_linked_voice: options['rmt.linked_voice']='hold'
             if args.mute_linked_dac: options['rmt.linked_dac']='mute'

@@ -2800,10 +2800,18 @@ channels and zero-volume notes do not enable it. The measured-driver probe
 exports this mask as part of its options. For one local mono module, its
 modified driver uses fast clock on distortion 6: the measured profile then
 matched all nine registers for 3,000 sampled frames, including AUDCTL.
-Some drivers set additional low-channel AUDCTL bits that this mask cannot
-represent. The probe reports those cases; `--strict` verifies only the
-sampled target playback and does not establish that unused distortions are
-representable by the exported profile.
+For drivers that use other low-channel AUDCTL combinations,
+`rmt.tuning.audctl0` and `rmt.tuning.audctl2` each accept eight hex bytes,
+one per distortion, ORed into the chip's AUDCTL for an audible voice on
+channel 1 or 3 respectively. `rmt.tuning.odd0` through `odde` (using the
+same names as `dist0` through `diste`, with `odd` in place of `dist`) supply
+separate 61-byte tables for channels 2 and 4. Per-distortion odd tables take
+priority over the corresponding shared table on those channels. These
+settings can be exported by the probe. Isolated synthetic notes for all four
+channels matched a local modified driver using AUDCTL $d0/$a8 and different
+odd-channel tables for 200 sampled rows each. Interactions between several
+voices and out-of-range note dividers remain driver-dependent; `--strict`
+verifies only the target playback sampled by the probe.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,
@@ -2815,7 +2823,7 @@ table or built-in approximation is used. This allows describing such
 drivers but does not automatically identify or extract their tables.
 The local behavioral probe now measures a separate 16-bit table for every
 distortion observed to use a linked pair, including drivers that do not
-link distortion 6. Its temporary RMTT3 diagnostic container carries those
+link distortion 6. Its temporary RMTT4 diagnostic container carries those
 tables and is not a public or persistent file format. Synthetic tests cover
 linked-table precedence and truncated input. For the previously sampled
 5,800 video frames, the standard local SAP still matches 18/18 sampled

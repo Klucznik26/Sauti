@@ -45,6 +45,17 @@ class TestTuningOptions(unittest.TestCase):
         with self.assertRaises(ValueError):
             tuning_options(tables,linked,256,bytes(8),bytes(8),[0]*8,0)
 
+    def test_odd_tables_and_audctl(self):
+        tables=[bytes(61) for _ in range(8)]
+        odd=[bytes([i]*61) for i in range(8)]
+        linked=[[0]*61 for _ in range(8)]
+        masks=[bytes((0,0,0,0xd0,0,0,0,0)),bytes((0,0,0,0xa8,0,0,0,0))]
+        options=tuning_options(tables,linked,0,bytes(8),bytes(8),[0]*8,0,0,odd,8,masks)
+        self.assertEqual(bytes.fromhex(options['rmt.tuning.odd6']),odd[3])
+        self.assertNotIn('rmt.tuning.odd4',options)
+        self.assertEqual(bytes.fromhex(options['rmt.tuning.audctl0']),masks[0])
+        self.assertEqual(bytes.fromhex(options['rmt.tuning.audctl2']),masks[1])
+
 
 if __name__=='__main__':
     unittest.main()

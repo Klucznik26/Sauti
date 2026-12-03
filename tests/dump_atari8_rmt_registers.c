@@ -9,16 +9,19 @@
 /* Diagnostic-only portable data container: RMTT3, flags, per-distortion
  * mask, 3x61 byte tables, 61 little-endian words, 8x61 tables, 8 dispatch
  * bytes, 8 silent bytes, silent linked mask, 8 little-endian silent words,
- * linked-table mask and 8x61 little-endian linked-table words.
+ * linked-table mask and 8x61 little-endian linked-table words. RMTT4 adds
+ * an odd-channel table mask, 8x61 odd-channel bytes and two 8-byte AUDCTL
+ * maps. RMTT3 remains accepted.
  * Generated reference data stays outside the repository. */
 static bool load_tuning(const char *path, Atari8RmtTuning *tuning)
 {
-    uint8_t raw[1810];
+    uint8_t raw[2315];
     FILE *file=fopen(path,"rb");
     if (!file) return false;
-    bool ok=fread(raw,1,sizeof(raw),file)==sizeof(raw) && fgetc(file)==EOF && !ferror(file);
+    size_t size=fread(raw,1,sizeof(raw),file);
+    bool ok=(size==1810u || size==sizeof(raw)) && fgetc(file)==EOF && !ferror(file);
     if (fclose(file)) ok=false;
-    if (!ok || memcmp(raw,"RMTT3",5)) return false;
+    if (!ok || (size==1810u ? memcmp(raw,"RMTT3",5) : memcmp(raw,"RMTT4",5))) return false;
     memset(tuning,0,sizeof(*tuning));
     tuning->present=raw[5]; tuning->per_distortion_mask=raw[6];
     size_t offset=7;
@@ -42,6 +45,13 @@ static bool load_tuning(const char *path, Atari8RmtTuning *tuning)
             tuning->per_distortion16[i][note]=(uint16_t)((unsigned)raw[offset]|((unsigned)raw[offset+1u]<<8));
             offset+=2;
         }
+    if (size==sizeof(raw)) {
+        tuning->odd_distortion_mask=raw[offset++];
+        memcpy(tuning->odd_distortion,raw+offset,8u*61u); offset+=8u*61u;
+        memcpy(tuning->distortion_audctl,raw+offset,16u); offset+=16u;
+        if (tuning->odd_distortion_mask) tuning->present|=ATARI8_RMT_TUNING_ODD_DISTORTION;
+        tuning->present|=ATARI8_RMT_TUNING_AUDCTL_DISTORTION;
+    }
     return atari8_rmt_tuning_valid(tuning);
 }
 

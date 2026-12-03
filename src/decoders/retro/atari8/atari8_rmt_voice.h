@@ -14,7 +14,9 @@ enum {
     ATARI8_RMT_MUTE_LINKED_DAC=2048u,
     ATARI8_RMT_LINKED_FILTER_PRIORITY=4096u,
     ATARI8_RMT_FAST_DISTORTIONS=8192u,
-    ATARI8_RMT_TUNING_ALL=16383u
+    ATARI8_RMT_TUNING_ODD_DISTORTION=16384u,
+    ATARI8_RMT_TUNING_AUDCTL_DISTORTION=32768u,
+    ATARI8_RMT_TUNING_ALL=65535u
 };
 /* Optional caller-supplied AUDF tables and replay convention. Tables are
  * independent; missing tables retain the built-in approximation. These are
@@ -35,6 +37,9 @@ typedef struct {
      * channel or when an envelope filter takes priority. */
     uint8_t dispatch[8];
     uint8_t fast_distortion_mask; /* enable fast clock on low channels */
+    uint8_t odd_distortion_mask;
+    uint8_t odd_distortion[8][61];
+    uint8_t distortion_audctl[2][8]; /* physical channels 0 and 2 */
     /* Optional individual 8-bit AUDF tables, keyed by original tracker
      * distortion. A set bit overrides the shared 8-bit table for that code. */
     uint8_t per_distortion_mask;
@@ -67,6 +72,7 @@ typedef struct {
 typedef struct {
     uint8_t audf, audc, audf_low, filter_offset;
     bool linked, filter, fast_clock;
+    uint8_t extra_audctl;
 } Atari8RmtVoiceOutput;
 
 Atari8RmtResult atari8_rmt_voice_init(Atari8RmtVoice *voice,
