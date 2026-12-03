@@ -78,6 +78,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     bool produced[8]={false};
     bool filter_active[2]={false,false};
     bool second_filter[2]={false,false};
+    bool first_filter[2]={false,false};
     bool inhibit_first_join[2]={false,false};
     bool self_filter_link[2]={false,false};
     uint8_t self_filter_base[2]={0,0};
@@ -220,6 +221,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
             self_filter_base[ch/4u]=candidate_output.audf;
         }
         filter_active[ch/4u]|=candidate_output.filter;
+        if (ch%4u==0u) first_filter[ch/4u]=candidate_output.filter;
         if (ch%4u==1u) second_filter[ch/4u]=candidate_output.filter;
         if (candidate_output.filter &&
             !(manual_audctl[ch/4u]&(ch%4u==0u ? 0x04u : 0x02u)))
@@ -240,9 +242,11 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
          * provided the second voice does not itself enable filtering. */
         bool allow_last_join=ch%4u==3u && !second_filter[ch/4u] &&
             !inhibit_first_join[ch/4u];
-        /* A simultaneous second filter takes precedence over that split. */
-        next.voice[ch].filter_already_enabled=ch%4u==0u && !second_filter[ch/4u] &&
-            (manual_audctl[ch/4u]&0x04u);
+        /* A simultaneous filter from the other voice takes precedence over
+         * the low-channel divider for each pair. */
+        next.voice[ch].filter_already_enabled=
+            (ch%4u==0u && !second_filter[ch/4u] && (manual_audctl[ch/4u]&0x04u)) ||
+            (ch%4u==2u && !first_filter[ch/4u] && (manual_audctl[ch/4u]&0x02u));
         next.voice[ch].inhibit_linked=linked_priority ? false :
             (ch%4u==1u ? inhibit_first_join[ch/4u] :
              (filter_active[ch/4u] && !allow_last_join));

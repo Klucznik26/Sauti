@@ -2895,6 +2895,11 @@ matches for 200 sampled rows. Across two generated runs, differing cases fell
 from 43 to 34 out of 100 and from 106 to 84 out of 300, with no newly
 differing cases in those runs. Other manual AUDCTL interactions remain
 unresolved; these comparisons do not establish full player compatibility.
+The analogous pre-enabled second filter now allows the third channel's
+special divider when the first filter is inactive. In the same two runs,
+the numbers of differing cases fell further from 34 to 27 and from 84 to 65;
+neither run gained a newly differing case. Mono and stereo tests cover both
+the second filter alone and simultaneous first/second filters.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,
