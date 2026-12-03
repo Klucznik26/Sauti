@@ -1670,6 +1670,8 @@ song number is rejected. For such an explicit association, the matching
 `rmt.subsong.N.start_line` tag returns the supplied line. Other songs in a
 multi-song metadata file still have no inferred mapping or complete
 `rmt.subsong.count`; `rmt.declared_song_count` reports the metadata count.
+Requests for a song index beyond that declared count report out of range,
+even when mappings for valid indices are unavailable.
 Known playback-affecting fields not yet implemented and PLR or TUN segments
 remain explicitly unsupported.
 This is limited draft compatibility, not full v2 support.

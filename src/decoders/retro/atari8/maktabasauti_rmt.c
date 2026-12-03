@@ -579,6 +579,10 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
             } while (*p>='0' && *p<='9');
             if (*p++!='.' || !word_equal(p,"start_line"))
                 return MAKTABASAUTI_E_OUT_OF_RANGE;
+            /* A declared count establishes invalid indices even when the
+             * mapping of valid song numbers to sequence lines is unknown. */
+            if (info->version==2u && info->metadata && index>=info->metadata_song_count)
+                return MAKTABASAUTI_E_OUT_OF_RANGE;
             if (codec->explicit_song_line && index==codec->selected_song)
                 line=codec->selected_line;
             else {
