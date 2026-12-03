@@ -2885,6 +2885,13 @@ The mono filter probe also accepts `--tables` to generate two multi-entry
 tables with independent loops. Combined with `--wide`, `--commands` and
 `--full-range`, 500 cases matched 100,000 sampled rows for the same modified
 player. This does not cover every table length or player layout.
+The probe's `--instrument-audctl` additionally varies instrument AUDCTL and
+two-tone settings. With the same modified player and the measured profile,
+seed 881422, case 0 differs at frame 0 when AUDCTL already enables a filter:
+the reference writes AUDF1 234 and AUDCTL 215, while Sauti writes 0 and 135.
+An experimental adjustment resolved that case but introduced other multi-voice
+differences, so it was not adopted. This interaction remains unsupported by
+the measured profile; the option makes the failing case reproducible.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,
