@@ -3888,6 +3888,10 @@ duplicates. These comparisons use ASAP's standard RMT replay, not necessarily
 the original SAP players, and do not establish PCM fidelity. The corpus probe
 offers `--logical` to avoid generating PCM; its register dump is separately
 checked against rendered traces in mono and stereo at engine speeds 1–8.
+At 8a7d8c7, the same 1,533 extracted modules matched the standard ASAP player
+for 5,000 sampled rows each, 7,665,000 rows total, using automatic start
+selection. This longer run still checks only the first entry and register
+snapshots; it does not compare the original SAP drivers or PCM output.
 An incomplete trailing sequence entry no longer causes subsong inference to
 fail when the complete preceding entries are valid. A short final stereo
 jump is still recognized, as is a full entry that shares bytes with data
