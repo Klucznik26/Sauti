@@ -4062,6 +4062,9 @@ For metadata-bearing v2 the number of entries must equal SONGS; the selected
 song uses its corresponding TIME and defaults to DEFSONG. The caller is
 responsible for supplying meaningful entries; a valid line may still produce
 an invalid or incomplete playback prefix.
+A generated v2 fixture with two TIME records and DEFSONG 1 verifies that
+the default uses the second duration, an explicit song 0 uses the first,
+explicit loop counts override TIME, and seeking reproduces the same samples.
 
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,

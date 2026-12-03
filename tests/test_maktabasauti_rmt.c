@@ -253,6 +253,39 @@ static void v2_metadata_only(bool stereo)
     CHECK(h.allocs==h.frees);
 }
 
+static void v2_song_map_time(void)
+{
+    static const uint8_t meta[]="RMX1\x9b" "SONGS 2\x9b" "DEFSONG 1\x9b"
+        "TIME 0:00.250\x9b" "TIME 0:00.500\x9b" "\0\x60";
+    uint8_t data[256]; size_t pos=fixture(data,false), len=sizeof(meta)-1u;
+    uint16_t end=(uint16_t)(0x2000u+len-1u);
+    Host h={0}; maktabasauti_host_t host={0}; maktabasauti_stream_info_t info;
+    maktabasauti_option_t opts[]={{"rmt.subsong.lines","0,1"},{"rmt.subsong","0"},{"rmt.loops","1"}};
+    void *state=NULL; size_t got,needed; uint64_t actual; int16_t pcm[32],again[32]; char text[16];
+    data[13]=2;
+    data[pos]=0; data[pos+1]=0x20; data[pos+2]=(uint8_t)end; data[pos+3]=(uint8_t)(end>>8); pos+=4;
+    memcpy(data+pos,meta,len); pos+=len;
+    data[pos]=0xe0; data[pos+1]=2; data[pos+2]=0xe1; data[pos+3]=2;
+    data[pos+4]=(uint8_t)end; data[pos+5]=(uint8_t)(end>>8); pos+=6;
+    h.data=data; h.size=pos; h.options=opts; h.count=1;
+    host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host;
+    host.map=map_host; host.option=option_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames==24000);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.default_song",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"1"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.1.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"1"));
+    CHECK(maktabasauti_rmt_desc.read(state,pcm,32,&got)==MAKTABASAUTI_OK && got==32);
+    CHECK(maktabasauti_rmt_desc.seek(state,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==0);
+    CHECK(maktabasauti_rmt_desc.read(state,again,32,&got)==MAKTABASAUTI_OK && got==32 && !memcmp(pcm,again,sizeof(pcm)));
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    h.count=2;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames==12000);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    opts[1].value="1"; h.count=3;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames!=24000);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    CHECK(h.allocs==h.frees);
+}
+
 static void v2_fastplay(bool stereo, bool ntsc)
 {
     static const uint8_t meta[]="RMX1\x9b" "FASTPLAY 100\x9b" "\0\x60";
@@ -912,7 +945,7 @@ int main(void)
     v2_fastplay(false,true); v2_fastplay(true,true);
     v2_ntsc(false); v2_ntsc(true);
     late_error(); options_test(); control_loop_option_test(); empty_placeholder_test(false); empty_placeholder_test(true);
-    subsong_test(); subsong_prefix_test(); tuning_options_test(); dispatch_options_test(); fastclock_option_test(); odd_tuning_option_test(); text_encoding_test();
+    v2_song_map_time(); subsong_test(); subsong_prefix_test(); tuning_options_test(); dispatch_options_test(); fastclock_option_test(); odd_tuning_option_test(); text_encoding_test();
     puts("PASS: experimental native MaktabaSauti RMT adapter");
     return 0;
 }
