@@ -3957,6 +3957,9 @@ At 8a7d8c7, the same 1,533 extracted modules matched the standard ASAP player
 for 5,000 sampled rows each, 7,665,000 rows total, using automatic start
 selection. This longer run still checks only the first entry and register
 snapshots; it does not compare the original SAP drivers or PCM output.
+At 44ad20f, repeating the comparison for 15,000 rows per module matched
+all 22,995,000 sampled register rows. This still checks the first selected
+entry only and does not establish full-song or sample-exact audio fidelity.
 An incomplete trailing sequence entry no longer causes subsong inference to
 fail when the complete preceding entries are valid. A short final stereo
 jump is still recognized, as is a full entry that shares bytes with data
