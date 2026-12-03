@@ -388,9 +388,19 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             /* AUDCTL does not reset waveform latches. Remaining counter
              * restarts for fast linked transitions are approximate. */
             if (affected) {
-                uint8_t pending[4]={0};
+                uint8_t pending[4]={0}, pending_high[4]={0};
                 bool preserve[4]={false};
                 for (unsigned ch=0;ch<4;ch+=2) if ((affected&(1u<<ch)) && p->stimer_delay) {
+                    unsigned distance=slow_edge_distance(p,old);
+                    if (!p->stimer_pair_mode_change[ch/2u] &&
+                        !linked(old,ch) && linked(value,ch) && fast_timer(old,ch) &&
+                        p->counter[ch+1u]==1u && !p->borrow_skip_slow[ch+1u] &&
+                        distance>=1u && distance<=4u && distance<=p->stimer_delay) {
+                        /* A slow high edge already in flight still clocks
+                         * during the STIMER reset window. */
+                        pending_high[ch+1u]=(uint8_t)distance;
+                    }
+                    p->stimer_pair_mode_change[ch/2u]=true;
                     pending[ch]=p->deferred_join_event[ch];
                     preserve[ch]=p->deferred_preserve_reset[ch];
                     if (!pending[ch] && p->stimer_fast_pending[ch] &&
@@ -406,6 +416,8 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     p->deferred_join_event[ch]=pending[ch];
                     p->deferred_preserve_reset[ch]=preserve[ch];
                 }
+                for (unsigned ch=1;ch<4;ch+=2) if (pending_high[ch])
+                    p->unjoin_delayed_high[ch]=pending_high[ch];
             }
         }
         return true;
@@ -413,7 +425,10 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
     if (reg == 9) {
         if (p->experimental_stimer) {
             /* A write on the following cycle hits the same reset strobe. */
-            if (p->stimer_delay!=3u) p->stimer_delay=4;
+            if (p->stimer_delay!=3u) {
+                p->stimer_delay=4;
+                p->stimer_pair_mode_change[0]=p->stimer_pair_mode_change[1]=false;
+            }
         } else
             restart_timers(p);
         return true;
@@ -749,6 +764,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 for (unsigned ch=0;ch<4;++ch)
                     p->stimer_reload[ch]=reload(p,ch);
             } else if (!p->stimer_delay) {
+                p->stimer_pair_mode_change[0]=p->stimer_pair_mode_change[1]=false;
                 for (unsigned ch=0;ch<4;++ch) {
                     p->counter[ch]=p->stimer_reload[ch];
                     p->stimer_fast_pending[ch]=fast_timer(p->audctl,ch) &&

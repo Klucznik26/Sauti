@@ -3300,7 +3300,10 @@ changes. Joining into slow linked mode remains outside that passing check:
 the existing slow linked propagation approximation still differs there.
 A low fast event committed before STIMER is retained across routing changes
 until the reset clock, including when it coincides with the latch reset.
-`--stimer-pending-mode-test` compares 1,024 selected cases; the broader
+A slow high edge already in flight is also retained when a fast pair is
+joined during the reset window; repeated routing changes are tracked per
+pair to avoid inventing another high event. `--stimer-pending-mode-test`
+compares 1,728 selected cases; the broader
 `--stimer-pending-mode-diagnostic` reports remaining high-channel timing
 gaps. `--linked-switch-high-full-test` exercises all high frequency byte
 values in the long comparison. `--linked-switch-stimer-diagnostic` adds

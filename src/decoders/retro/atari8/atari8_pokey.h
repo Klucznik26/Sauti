@@ -30,6 +30,7 @@ typedef struct {
     uint8_t previous_audf[4]; /* frequency observed on the prior clock */
     /* Opt-in STIMER timing experiment; not the default playback model.
      * Waveform reset is at T+2; reload is captured at T+3, applied at T+4. */
+    bool stimer_pair_mode_change[2]; /* routing changed during this strobe */
     bool experimental_stimer;
     bool stimer_fast_pending[4]; /* event already in the fast timer pipeline */
     uint8_t stimer_delay;
