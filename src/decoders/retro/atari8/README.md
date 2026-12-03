@@ -3404,10 +3404,13 @@ clock now preserves the captured reload and pending high event. The optional
 Other joined-mode transitions remain approximate.
 The optional `--linked-switch-diagnostic` changes only the join bit on a fast pair
 while writing random low-channel AUDF values. After manual slow-phase
-alignment and a 1,000-clock warmup, 17,839,888 of 39,200,800 low-channel
-output clocks differ from the reference; the first observed mismatch is
-divider 0, channel 0, seed 1, tick 7482. This intentionally reports the
-known gap without treating it as a passing accuracy test. A smaller
+alignment and a 1,000-clock warmup, the current model matches all 39,200,800
+observed low-channel clocks against the local reference. The stronger
+`--linked-switch-stimer-test` also varies both frequency bytes and writes
+STIMER, comparing both channels; it is run with `--stimer-pending-mode-test`
+and `--repeated-stimer-test` by the regression suite when
+`RMT_POKEY_REFERENCE_DIR` is set. These checks cover selected deterministic
+sequences, not every POKEY mode. A smaller
 `--linked-pending-reload-diagnostic` joins three clocks before the modeled
 slow edge with a zero high AUDF. Both pairs now match over that case after
 preserving the high timer's pending reload. The optional
