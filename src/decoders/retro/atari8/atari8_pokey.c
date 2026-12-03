@@ -340,7 +340,12 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                          * the fast low timer's current phase. */
                         if (p->counter[ch]==1u) {
                             p->unjoin_last_low[ch]=true;
-                            if (p->counter[ch+1]==4u) p->unjoin_delayed_high[ch+1]=4u;
+                            if (p->counter[ch+1]==4u) {
+                                /* The in-flight high event captures its AUDF
+                                 * on the penultimate clock after separation. */
+                                p->unjoin_delayed_high[ch+1]=4u;
+                                p->unjoin_capture_high[ch+1]=true;
+                            }
                         }
                         p->counter[ch+1]=(p->counter[ch+1]-p->counter[ch]-3u)/256u+1u;
                         /* The imminent slow edge began before unlinking or

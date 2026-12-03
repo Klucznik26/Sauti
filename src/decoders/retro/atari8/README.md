@@ -3334,8 +3334,10 @@ the edge now consumes one high count. `--high-counter-join-test` and STIMER
 variants compare both outputs in 10,448 directed cases each. The
 `--high-counter-last-low-test` and STIMER variants cover 688 cases each in
 which the low counter has one clock left. The broader
-`--linked-switch-high-frequency-diagnostic` changes both frequency bytes;
-it still reports differences and remains a diagnostic.
+`--linked-switch-high-frequency-test` changes both frequency bytes and
+matches both pure-tone outputs for the same 39,200,800 clocks. The pending
+high event also captures frequency after unlinking; `--unjoin-capture-test`
+and its write-delay variants compare 3,040 directed cases each.
 When the low event is
 also imminent, `--pending-both-unjoin-test` and its STIMER variants compare
 both outputs in 2,540 directed cases each. Rejoining before that high

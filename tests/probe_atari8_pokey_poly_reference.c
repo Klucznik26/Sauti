@@ -120,7 +120,7 @@ static int linked_pending_reload_diagnostic(void)
 }
 
 static unsigned unjoin_high_write_delay;
-static bool joining_high_count, joining_high_last_low;
+static bool joining_high_count, joining_high_last_low, unjoin_capture_probe;
 
 static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjoin, bool default_reset, bool overlap_diagnostic, unsigned high_finish) {
  unsigned cases=0, bad=0;
@@ -145,7 +145,9 @@ static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjo
   int valid=1; for(unsigned t=1;t<sw;t++){ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(t>=1000&&(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1]))valid=0;}
   unsigned phase=slow?p.phase114:p.phase28, period=slow?114:28, d=(period-phase)%period;
   if (!valid) continue;
-  if (unjoin && high_finish) {
+  if (unjoin_capture_probe) {
+   if (!unjoin || p.counter[ch]!=1u || p.counter[ch+1]!=4u) continue;
+  } else if (unjoin && high_finish) {
    if (high_finish==1u) {
     if (p.counter[ch+1]!=1u || !p.fast_reload_valid[ch+1]) continue;
    } else if (p.counter[ch+1]<2u || p.counter[ch+1]>4u ||
@@ -816,6 +818,10 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--linked-unjoin-default-test")) return linked_pending_reload_test(-1,true,true,true,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-join-default-test")) return linked_pending_reload_test(-1,true,false,true,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-unjoin-phase-stimer-delay1-test")) return linked_pending_reload_test(1,true,true,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--unjoin-capture-test")) { unjoin_capture_probe=true; return linked_pending_reload_test(-1,true,true,false,false,false); }
+    if (argc==2 && !strcmp(argv[1],"--unjoin-capture-write1-test")) { unjoin_capture_probe=true; unjoin_high_write_delay=1u; return linked_pending_reload_test(-1,true,true,false,false,false); }
+    if (argc==2 && !strcmp(argv[1],"--unjoin-capture-write2-test")) { unjoin_capture_probe=true; unjoin_high_write_delay=2u; return linked_pending_reload_test(-1,true,true,false,false,false); }
+    if (argc==2 && !strcmp(argv[1],"--unjoin-capture-write3-test")) { unjoin_capture_probe=true; unjoin_high_write_delay=3u; return linked_pending_reload_test(-1,true,true,false,false,false); }
     if (argc==2 && !strcmp(argv[1],"--linked-unjoin-phase-test")) return linked_pending_reload_test(-1,true,true,false,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-unjoin-phase-stimer-test")) return linked_pending_reload_test(0,true,true,false,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-join-phase-test")) return linked_pending_reload_test(-1,true,false,false,false,false);
@@ -855,6 +861,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--rapid-unjoin-test")) return pending_unjoin_test(-1,false);
     if (argc==2 && !strcmp(argv[1],"--rapid-unjoin-stimer-test")) return pending_unjoin_test(0,false);
     if (argc==2 && !strcmp(argv[1],"--rapid-unjoin-stimer1-test")) return pending_unjoin_test(1,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-switch-high-frequency-test")) return clock_switch_stress(true,true,true,true);
     if (argc==2 && !strcmp(argv[1],"--linked-switch-high-frequency-diagnostic")) return clock_switch_stress(true,false,true,true);
     if (argc==2 && !strcmp(argv[1],"--linked-switch-both-test")) return clock_switch_stress(true,true,true,false);
     if (argc==2 && !strcmp(argv[1],"--linked-switch-test")) return clock_switch_stress(true,true,false,false);
