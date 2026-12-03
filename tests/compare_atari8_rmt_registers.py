@@ -18,6 +18,7 @@ def main():
     p.add_argument("--strict", action="store_true", help="fail if any register differs")
     p.add_argument("--start-line", type=int, help="explicit Sauti sequence line")
     p.add_argument("--auto-start", action="store_true", help="select the adapter's default entry")
+    p.add_argument("--logical", action="store_true", help="skip PCM generation when producing register rows")
     args = p.parse_args()
     if not 1 <= args.ticks <= 15000:
         p.error("ticks must be 1..15000")
@@ -32,6 +33,8 @@ def main():
         command.extend(("--start-line",str(args.start_line)))
     if args.auto_start:
         command.append("--auto-start")
+    if args.logical:
+        command.append("--logical")
     ours = subprocess.run(command,
                           capture_output=True, text=True)
     lines = ours.stdout.splitlines()

@@ -607,19 +607,20 @@ static size_t legacy_default_line(const Atari8RmtInfo *info)
     return present ? 2u : 0u;
 }
 
-/* A repeating sequence with no note event cannot start a voice when
- * entered from a fresh player. Keep uncertain layouts as candidate songs. */
+/* A repeating sequence without notes or nonzero track-volume events cannot
+ * sound when entered from a fresh player. Keep uncertain layouts as candidates. */
 static bool silent_sequence_loop(const Atari8RmtInfo *info, size_t offset)
 {
     uint8_t visited[8192]={0};
-    bool pattern_seen=false;
+    bool pattern_seen=false, note_seen=false, nonzero_volume_seen=false;
     if (!info->track_length || info->track_length>=256u) return false;
     for (unsigned steps=0;steps<256u;++steps) {
         Atari8RmtSequenceLine line;
         if (sequence_offset(info,offset,false,&line)!=ATARI8_RMT_OK) return false;
         /* Repeated jumps can be a non-progressing error rather than a
          * playable loop, so only classify a repeated pattern as silent. */
-        if (visited[offset/8u]&(1u<<(offset%8u))) return pattern_seen && !line.is_jump;
+        if (visited[offset/8u]&(1u<<(offset%8u)))
+            return pattern_seen && !line.is_jump && !(note_seen && nonzero_volume_seen);
         visited[offset/8u]|=(uint8_t)(1u<<(offset%8u));
         if (line.is_jump) {
             /* A jump in a later channel can change earlier channel state. */
@@ -638,7 +639,11 @@ static bool silent_sequence_loop(const Atari8RmtInfo *info, size_t offset)
             for (unsigned row=0;row<info->track_length;++row) {
                 Atari8RmtRow event;
                 if (atari8_rmt_track_next_row(&cursor,&event)!=ATARI8_RMT_OK) return false;
-                if (event.has_event && event.event.type==ATARI8_RMT_NOTE) return false;
+                if (event.has_event) {
+                    if (event.event.type==ATARI8_RMT_NOTE) note_seen=true;
+                    if (event.event.volume) nonzero_volume_seen=true;
+                    if (note_seen && nonzero_volume_seen) return false;
+                }
                 if (event.ended) break;
             }
         }

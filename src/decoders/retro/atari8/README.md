@@ -3740,8 +3740,10 @@ explicit line can be checked with `compare_atari8_rmt_registers.py
 With the adapter's default entry selection, all 177 modules match ASAP for
 the first 1,000 register rows (177,000 rows total). The optional corpus probe
 uses `--auto-start` to reproduce that selection.
-Subsong inference omits a repeating sequence when each of its tracks
-can be proved to contain no note within its pattern. The check handles up
+Subsong inference omits a repeating sequence when its tracks can be proved
+to contain no note or no nonzero track-volume event within its patterns.
+It conservatively keeps an entry when both kinds of event occur, even on
+different channels. The check handles up
 to 256 sequence entries, and conservatively keeps uncertain tracks,
 non-progressing jump loops and 256-row patterns, where retained empty-channel
 state can matter. If every entry is silent, the first is retained. When a
@@ -3757,6 +3759,16 @@ two-pattern silent loop agreed with ASAP on the two remaining start lines.
 Another generated stereo case begins with a two-pattern silent loop; its
 automatic start now agrees with ASAP at line 3, while an explicit line 0
 still selects the silence.
+An additional local ASMA extraction produced 1,534 RMT files from SAP files;
+ASAP rejected one of the extracted files. For the other 1,533 files, the
+first 200 register rows matched ASAP after automatic start selection. One
+initially differed because its opening loop contained a note with zero
+track volume; recognizing that silent loop fixed the default entry, and
+3,000 rows of that file then matched. Six extracted files were byte-for-byte
+duplicates. These comparisons use ASAP's standard RMT replay, not necessarily
+the original SAP players, and do not establish PCM fidelity. The corpus probe
+offers `--logical` to avoid generating PCM; its register dump is separately
+checked against rendered traces in mono and stereo at engine speeds 1–8.
 The same 177 local modules also opened through the public MaktabaSauti API,
 rendered 47,232 frames, and reproduced identical samples after exact seeks
 to frame 15,488 and back to frame zero. This verifies seeking and ownership,

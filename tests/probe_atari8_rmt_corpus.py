@@ -13,6 +13,7 @@ def main():
     parser.add_argument("registers", type=Path)
     parser.add_argument("--frames", type=int, default=100)
     parser.add_argument("--auto-start", action="store_true", help="use the adapter's default entry")
+    parser.add_argument("--logical", action="store_true", help="skip PCM generation when producing register rows")
     parser.add_argument("--progress-every", type=int, default=0, help="report progress every N modules")
     args = parser.parse_args()
     if not args.corpus.is_dir() or not 1 <= args.frames <= 15000 or args.progress_every<0:
@@ -27,6 +28,8 @@ def main():
                  str(args.registers), str(args.frames), "--strict", "--examples", "1"]
         if args.auto_start:
             command.append("--auto-start")
+        if args.logical:
+            command.append("--logical")
         run = subprocess.run(command,
                              capture_output=True, text=True)
         if run.returncode:

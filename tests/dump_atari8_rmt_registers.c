@@ -96,7 +96,7 @@ int main(int argc, char **argv)
     if (atari8_rmt_player_open(player,data,(size_t)size,start_line,48000,info.metadata_ntsc)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
     }
-    if (logical && (timed || debug || info.metadata_fastplay || info.engine_speed!=1u)) {
+    if (logical && (timed || debug || info.metadata_fastplay)) {
         free(data); free(player); return 2;
     }
     if (timed && atari8_rmt_player_set_timed_writes(player,true)!=ATARI8_RMT_OK) {
@@ -116,9 +116,11 @@ int main(int argc, char **argv)
     }
     uint64_t elapsed_cycles=0;
     for (unsigned long tick=0;tick<ticks;++tick) {
-        if (logical && atari8_rmt_player_register_tick(player)!=ATARI8_RMT_OK) {
-            free(data); free(player); return 1;
-        }
+        if (logical)
+            for (unsigned call=0;call<info.engine_speed;++call)
+                if (atari8_rmt_player_register_tick(player)!=ATARI8_RMT_OK) {
+                    free(data); free(player); return 1;
+                }
         /* ASAP dumps at a video frame boundary, after the last instrument
          * call within that frame for multi-speed modules. */
         unsigned lines=info.metadata_ntsc ? 262u : 312u;

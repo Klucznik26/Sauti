@@ -487,6 +487,17 @@ static void test_leading_silent_loop(void)
     CHECK(atari8_rmt_parse(p,6u+0x34u,&info)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1 &&
           songs.start_lines[0]==3 && atari8_rmt_default_line(&info)==3);
+    /* A note at zero track volume is silent; a nonzero volume command
+     * must conservatively keep the entry selectable. */
+    m[0x15]=0x1d; m[0x18]=0x40;
+    m[0x1d]=0xc0; m[0x1e]=3; m[0x1f]=0xff; m[0x2c]=1;
+    m[0x20]=0; m[0x1a]=0; m[0x1b]=4;
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1 &&
+          songs.start_lines[0]==3 && atari8_rmt_default_line(&info)==3);
+    m[0x21]=1; m[0x1d]=0x7d; m[0x1e]=0;
+    CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1 &&
+          songs.start_lines[0]==0 && atari8_rmt_default_line(&info)==0);
+    m[0x20]=0xff; m[0x21]=0xff; m[0x2c]=0; m[0x1a]=0xc0; m[0x1b]=3; m[0x1c]=0xff;
     /* A module with no other entry keeps its silent first line. */
     word(p+4,0x402b);
     CHECK(atari8_rmt_parse(p,6u+0x2cu,&info)==ATARI8_RMT_OK);
