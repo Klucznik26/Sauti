@@ -14,6 +14,8 @@ typedef struct {
     bool text_latin1, text_atascii;
     bool explicit_song_line;
     uint8_t selected_song, selected_line;
+    uint8_t song_lines[256];
+    size_t song_count;
     maktabasauti_result_t terminal;
     const char *error;
 } RmtCodec;
@@ -22,6 +24,8 @@ typedef struct {
     uint32_t rate, loops, start_line, subsong, fastplay;
     bool ntsc, explicit_clock, infinite, explicit_loops, explicit_rmt_loops, text_latin1, text_atascii;
     bool explicit_start_line, explicit_subsong, timed_writes, control_loop;
+    uint8_t song_lines[256];
+    size_t song_count;
     Atari8RmtTuning tuning;
 } RmtOptions;
 
@@ -64,6 +68,27 @@ static bool index_number(const char *text, uint32_t *out)
         }
     }
     *out=value;
+    return true;
+}
+
+/* A caller-provided complete mapping avoids inferring entries from data. */
+static bool song_line_map(const char *text, uint8_t lines[256], size_t *count)
+{
+    size_t n=0;
+    if (!text || !*text) return false;
+    for (;;) {
+        unsigned value=0, digits=0;
+        while (*text>='0' && *text<='9') {
+            unsigned digit=(unsigned)(*text++-'0');
+            if (value>(255u-digit)/10u) return false;
+            value=value*10u+digit; ++digits;
+        }
+        if (!digits || n==256u) return false;
+        lines[n++]=(uint8_t)value;
+        if (!*text) break;
+        if (*text++!=',' || !*text) return false;
+    }
+    *count=n;
     return true;
 }
 
@@ -158,6 +183,8 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     s=host->option(host->user,"rmt.subsong");
     if (s && !index_number(s,&out->subsong)) return false;
     out->explicit_subsong=s!=NULL;
+    s=host->option(host->user,"rmt.subsong.lines");
+    if (s && !song_line_map(s,out->song_lines,&out->song_count)) return false;
     s=host->option(host->user,"rmt.text_encoding");
     if (s && !word_equal(s,"utf8") && !word_equal(s,"latin1") && !word_equal(s,"atascii")) return false;
     if (s) out->text_latin1=word_equal(s,"latin1");
@@ -368,17 +395,31 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
         Atari8RmtInfo module;
         result=atari8_rmt_parse(data,size,&module);
         if (result!=ATARI8_RMT_OK) return map_result(result);
+        if (config.song_count && config.explicit_start_line) return MAKTABASAUTI_E_INVALID_ARGUMENT;
         if (config.explicit_start_line && config.explicit_subsong &&
             !(module.version==2u && module.metadata))
             return MAKTABASAUTI_E_INVALID_ARGUMENT;
         /* Metadata does not define a mapping from song numbers to standard
          * RMT sequence lines. Explicit line selection avoids guessing. */
-        if (module.metadata_song_count>1u && !config.explicit_start_line)
+        if (module.metadata_song_count>1u && !config.explicit_start_line && !config.song_count)
             return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
         if (config.explicit_start_line && config.explicit_subsong &&
             config.subsong>=module.metadata_song_count) return MAKTABASAUTI_E_OUT_OF_RANGE;
+        if (config.song_count) {
+            if (module.version==2u && module.metadata && config.song_count!=module.metadata_song_count)
+                return MAKTABASAUTI_E_INVALID_ARGUMENT;
+            if (!config.explicit_subsong && module.version==2u && module.metadata)
+                config.subsong=module.metadata_default_song;
+            if (config.subsong>=config.song_count) return MAKTABASAUTI_E_OUT_OF_RANGE;
+            for (size_t i=0;i<config.song_count;++i) {
+                size_t offset=(size_t)config.song_lines[i]*module.channels;
+                if (offset>module.sequence_size || module.sequence_size-offset<4u)
+                    return MAKTABASAUTI_E_OUT_OF_RANGE;
+            }
+            config.start_line=config.song_lines[config.subsong];
+        }
         if (!config.explicit_clock) config.ntsc=module.metadata_ntsc;
-        if (!config.explicit_start_line && (!config.explicit_subsong || !config.subsong))
+        if (!config.song_count && !config.explicit_start_line && (!config.explicit_subsong || !config.subsong))
             config.start_line=(uint32_t)atari8_rmt_default_line(&module);
         if (config.explicit_start_line) {
             size_t offset=(size_t)config.start_line*module.channels;
@@ -387,7 +428,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
         }
         /* First entry uses a bounded placeholder check; other entries
          * use the full inference. */
-        if (config.explicit_subsong && !config.explicit_start_line && config.subsong!=0u) {
+        if (!config.song_count && config.explicit_subsong && !config.explicit_start_line && config.subsong!=0u) {
             size_t line;
             result=atari8_rmt_subsong_at(&module,config.subsong,&line);
             if (result==ATARI8_RMT_EOF) return MAKTABASAUTI_E_OUT_OF_RANGE;
@@ -400,6 +441,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     memset(codec,0,sizeof(*codec)); codec->host=host; codec->text_latin1=config.text_latin1;
     codec->text_atascii=config.text_atascii;
     codec->explicit_song_line=config.explicit_start_line && config.explicit_subsong;
+    codec->song_count=config.song_count;
+    memcpy(codec->song_lines,config.song_lines,config.song_count);
     codec->selected_song=(uint8_t)config.subsong; codec->selected_line=(uint8_t)config.start_line;
     allocator=(Atari8RmtAllocator){(void *)host,host_alloc,host_free};
     result=atari8_rmt_stream_open_alloc(&codec->stream,data,size,config.start_line,config.rate,config.ntsc,&allocator);
@@ -425,7 +468,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     const Atari8RmtInfo *module_info=atari8_rmt_stream_info(codec->stream);
     uint32_t selected_duration;
     bool metadata_duration=!config.infinite && !config.explicit_rmt_loops && !config.control_loop;
-    if (metadata_duration && config.explicit_start_line && config.explicit_subsong &&
+    if (metadata_duration && ((config.explicit_start_line && config.explicit_subsong) || config.song_count) &&
         module_info->version==2u && module_info->metadata &&
         metadata_song_time(module_info,config.subsong,&selected_duration))
         result=atari8_rmt_stream_set_duration(codec->stream,selected_duration);
@@ -563,10 +606,13 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
     } else if (word_equal(key,"rmt.subsong.count") || prefix_equal(key,"rmt.subsong.")) {
         unsigned value;
         if (word_equal(key,"rmt.subsong.count")) {
-            Atari8RmtSubsongs songs;
-            Atari8RmtResult r=atari8_rmt_subsongs(info,&songs);
-            if (r!=ATARI8_RMT_OK) return map_result(r);
-            value=(unsigned)songs.count;
+            if (codec->song_count) value=(unsigned)codec->song_count;
+            else {
+                Atari8RmtSubsongs songs;
+                Atari8RmtResult r=atari8_rmt_subsongs(info,&songs);
+                if (r!=ATARI8_RMT_OK) return map_result(r);
+                value=(unsigned)songs.count;
+            }
         }
         else {
             const char *p=key+12;
@@ -583,7 +629,10 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
              * mapping of valid song numbers to sequence lines is unknown. */
             if (info->version==2u && info->metadata && index>=info->metadata_song_count)
                 return MAKTABASAUTI_E_OUT_OF_RANGE;
-            if (codec->explicit_song_line && index==codec->selected_song)
+            if (codec->song_count) {
+                if (index>=codec->song_count) return MAKTABASAUTI_E_OUT_OF_RANGE;
+                line=codec->song_lines[index];
+            } else if (codec->explicit_song_line && index==codec->selected_song)
                 line=codec->selected_line;
             else {
                 Atari8RmtResult r=atari8_rmt_subsong_at(info,index,&line);

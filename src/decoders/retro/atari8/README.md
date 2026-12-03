@@ -4053,6 +4053,16 @@ measurements per tone; it does not verify intermediate register writes.
     python3 tests/probe_atari8_rmt_pcm_startup.py build/rmt-regression/render \
         /path/to/asapconv build/rmt-regression/registers /path/to/asapscan
 
+When sequence bytes are ambiguous, the caller can supply a complete mapping
+with `rmt.subsong.lines=0,2,5`. The list contains 1–256 comma-separated
+start lines (0–255, no spaces); every line must be within the sequence.
+`rmt.subsong=N` selects an entry and the subsong tags report this mapping
+without structural inference. It cannot be combined with `rmt.start_line`.
+For metadata-bearing v2 the number of entries must equal SONGS; the selected
+song uses its corresponding TIME and defaults to DEFSONG. The caller is
+responsible for supplying meaningful entries; a valid line may still produce
+an invalid or incomplete playback prefix.
+
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
 and starts a new inferred entry at each line not reached by earlier entries.
