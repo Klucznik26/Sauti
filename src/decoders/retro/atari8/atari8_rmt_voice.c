@@ -424,7 +424,11 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                 next.tuning->silent8[index] : (uint8_t)((kind==1u || kind==3u) ? 7u : 0u);
             if (step.command==5u) {
                 uint8_t target=next.frequency;
-                if ((!next.tuning || !(next.tuning->present&~(ATARI8_RMT_COMMAND7_AUDCTL|ATARI8_RMT_HOLD_LINKED_VOICE|ATARI8_RMT_MUTE_LINKED_DAC|ATARI8_RMT_LINKED_FILTER_PRIORITY|ATARI8_RMT_FAST_DISTORTIONS|ATARI8_RMT_TUNING_AUDCTL_DISTORTION|ATARI8_RMT_LOW_UNMODULATED|ATARI8_RMT_FILTER_ODD|ATARI8_RMT_PRESERVE_FILTER_VOICE|ATARI8_RMT_LOW_INVALID_DIRECT))) &&
+                if (next.tuning && (next.tuning->present&ATARI8_RMT_TUNING_OVERFLOW) &&
+                    (next.tuning->overflow_mask&(1u<<index)) &&
+                    (next.envelope.instrument.table_control&0x80u)) {
+                    target=next.tuning->overflow[index][note-61u];
+                } else if ((!next.tuning || !(next.tuning->present&~(ATARI8_RMT_COMMAND7_AUDCTL|ATARI8_RMT_HOLD_LINKED_VOICE|ATARI8_RMT_MUTE_LINKED_DAC|ATARI8_RMT_LINKED_FILTER_PRIORITY|ATARI8_RMT_FAST_DISTORTIONS|ATARI8_RMT_TUNING_AUDCTL_DISTORTION|ATARI8_RMT_LOW_UNMODULATED|ATARI8_RMT_FILTER_ODD|ATARI8_RMT_PRESERVE_FILTER_VOICE|ATARI8_RMT_LOW_INVALID_DIRECT|ATARI8_RMT_TUNING_OVERFLOW))) &&
                     (next.envelope.instrument.table_control&0x80u)) {
                     r=overflow_porta(&next,note,kind,index,&target);
                     if (r!=ATARI8_RMT_OK) return r;

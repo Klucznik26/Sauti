@@ -56,6 +56,17 @@ class TestTuningOptions(unittest.TestCase):
         self.assertEqual(bytes.fromhex(options['rmt.tuning.audctl0']),masks[0])
         self.assertEqual(bytes.fromhex(options['rmt.tuning.audctl2']),masks[1])
 
+    def test_overflow_tables(self):
+        tables=[bytes(61) for _ in range(8)]
+        linked=[[0]*61 for _ in range(8)]
+        overflow=[bytes((i+n)&255 for n in range(195)) for i in range(8)]
+        options=tuning_options(tables,linked,0,bytes(8),bytes(8),[0]*8,0,
+                               overflow=overflow,overflow_mask=0x20)
+        self.assertEqual(bytes.fromhex(options['rmt.tuning.overflowa']),overflow[5])
+        self.assertNotIn('rmt.tuning.overflow6',options)
+        with self.assertRaises(ValueError):
+            tuning_options(tables,linked,0,bytes(8),bytes(8),[0]*8,0,overflow_mask=1)
+
 
 if __name__=='__main__':
     unittest.main()

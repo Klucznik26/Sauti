@@ -262,6 +262,16 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
             out->tuning.per_distortion16_mask|=(uint8_t)(1u<<i);
         }
     }
+    const char *overflow_keys[]={"rmt.tuning.overflow0","rmt.tuning.overflow2","rmt.tuning.overflow4","rmt.tuning.overflow6",
+                                "rmt.tuning.overflow8","rmt.tuning.overflowa","rmt.tuning.overflowc","rmt.tuning.overflowe"};
+    for (unsigned i=0;i<8;++i) {
+        s=host->option(host->user,overflow_keys[i]);
+        if (s) {
+            if (!hex_table(s,out->tuning.overflow[i],195u)) return false;
+            out->tuning.present|=ATARI8_RMT_TUNING_OVERFLOW;
+            out->tuning.overflow_mask|=(uint8_t)(1u<<i);
+        }
+    }
     s=host->option(host->user,"rmt.tuning.silent8");
     if (s) {
         if (!hex_table(s,out->tuning.silent8,8)) return false;

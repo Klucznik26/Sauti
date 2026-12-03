@@ -798,27 +798,30 @@ static void fastclock_option_test(void)
 static void odd_tuning_option_test(void)
 {
     uint8_t data[128]; Host h={0}; maktabasauti_host_t host={0};
-    maktabasauti_stream_info_t info; char odd[123];
+    maktabasauti_stream_info_t info; char odd[123], overflow[391];
     maktabasauti_option_t options[]={{"rmt.tuning.odd6",odd},{"rmt.tuning.audctl0","000000d000000000"},
                                      {"rmt.tuning.audctl2","000000a800000000"},
                                      {"rmt.tuning.dispatch","00020402080a1c2c"},
                                      {"rmt.tuning.low_unmodulated","08"},
                                      {"rmt.tuning.filter_odd","08"},{"rmt.filter_voice","preserve"},
-                                     {"rmt.tuning.low_invalid_direct","08000000ed00000000"}};
+                                     {"rmt.tuning.low_invalid_direct","08000000ed00000000"},
+                                     {"rmt.tuning.overflowa",overflow}};
     Atari8RmtTuning tuning={0}; Atari8RmtStream *stream=NULL;
     void *state=NULL; size_t got,internal_got; int16_t pcm[1024], reference[1024][2];
-    h.data=data; h.size=fixture(data,false); h.options=options; h.count=8;
+    h.data=data; h.size=fixture(data,false); h.options=options; h.count=9;
     data[6+0x2b]=255; data[6+0x2c]=0; data[6+0x27]=0xd8;
     data[6+0x22]=data[6+0x25]=6; data[6+0x23]=data[6+0x26]=0;
     memset(odd,'0',122); odd[122]=0; odd[48]='3'; odd[49]='f';
+    memset(overflow,'0',390); overflow[390]=0; overflow[386]='1'; overflow[387]='9';
     host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host;
     host.map=map_host; host.option=option_host;
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_rmt_desc.read(state,pcm,1024,&got)==MAKTABASAUTI_OK && got==1024);
     CHECK(atari8_rmt_stream_open(&stream,data,h.size,0,48000,false)==ATARI8_RMT_OK);
-    tuning.present=ATARI8_RMT_TUNING_ODD_DISTORTION|ATARI8_RMT_TUNING_AUDCTL_DISTORTION|ATARI8_RMT_TUNING_DISPATCH|ATARI8_RMT_LOW_UNMODULATED|ATARI8_RMT_FILTER_ODD|ATARI8_RMT_PRESERVE_FILTER_VOICE|ATARI8_RMT_LOW_INVALID_DIRECT;
+    tuning.present=ATARI8_RMT_TUNING_ODD_DISTORTION|ATARI8_RMT_TUNING_AUDCTL_DISTORTION|ATARI8_RMT_TUNING_DISPATCH|ATARI8_RMT_LOW_UNMODULATED|ATARI8_RMT_FILTER_ODD|ATARI8_RMT_PRESERVE_FILTER_VOICE|ATARI8_RMT_LOW_INVALID_DIRECT|ATARI8_RMT_TUNING_OVERFLOW;
     tuning.low_unmodulated_mask=tuning.filter_odd_mask=8;
     tuning.low_invalid_direct_mask=8; tuning.low_invalid_direct[3]=0xed;
+    tuning.overflow_mask=1u<<5; tuning.overflow[5][193]=25;
     tuning.odd_distortion_mask=8; tuning.odd_distortion[3][24]=63;
     tuning.distortion_audctl[0][3]=0xd0; tuning.distortion_audctl[1][3]=0xa8;
     { static const uint8_t dispatch[]={0,2,4,2,8,10,28,44}; memcpy(tuning.dispatch,dispatch,sizeof(dispatch)); }
@@ -846,6 +849,8 @@ static void odd_tuning_option_test(void)
     options[5].value="08"; options[6].value="bad";
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
     options[6].value="preserve"; options[7].value="08";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    options[7].value="08000000ed00000000"; overflow[389]=0;
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
     CHECK(h.allocs==h.frees);
 }

@@ -2857,9 +2857,19 @@ eight commands and `--start-case` to reproduce a particular generated case.
 In a 200-case wide command sweep, the first observed register difference
 remained in 30 cases after this change, down from 32. In this driver a muted
 out-of-range note still writes the portamento divider; modeling that reduced
-the same sweep to four differing cases. One focused case matched 150 sampled
-rows, and a voice test checks the muted divider. The remaining cases include
-portamento state and filter interactions and still require investigation.
+the same sweep to four differing cases. The remaining cases used portamento
+targets read beyond the ordinary note table. Optional `rmt.tuning.overflow0`
+through `rmt.tuning.overflowe` provide 195 hexadecimal bytes for tracker
+notes 61–255, ordered by note; each suffix is an even distortion code.
+These overrides apply to frequency-table portamento and take precedence over
+the built-in standard-driver memory-layout model. `--measure-overflow`
+samples those targets from a supplied local SAP and exports decoder options.
+The diagnostic test utility accepts RMTT5 as well as older RMTT3 and RMTT4
+profiles. Results can depend on player memory and instrument state,
+so sampled tables should only be used with the corresponding driver.
+With a measured profile, the original 200-case sweep matched 30,000 sampled
+register rows, and another seed matched 40,000 rows over 200 cases. This does
+not establish compatibility with every driver or every playback state.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,

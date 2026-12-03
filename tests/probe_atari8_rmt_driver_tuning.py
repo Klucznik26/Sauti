@@ -14,7 +14,7 @@ from pathlib import Path
 
 
 def tuning_options(tables, linked, linked_mask, dispatch, silent8, silent16, silent_mask, fast_mask=0,
-                   odd_tables=None, odd_mask=0, audctl=None):
+                   odd_tables=None, odd_mask=0, audctl=None, overflow=None, overflow_mask=0):
     """Convert measured driver data to MaktabaSauti option strings."""
     if (len(tables)!=8 or any(len(table)!=61 for table in tables) or
         len(linked)!=8 or any(len(table)!=61 for table in linked) or
@@ -22,7 +22,9 @@ def tuning_options(tables, linked, linked_mask, dispatch, silent8, silent16, sil
         not 0<=linked_mask<=255 or not 0<=silent_mask<=255 or not 0<=fast_mask<=255 or
         not 0<=odd_mask<=255 or (odd_mask and odd_tables is None) or
         (odd_tables is not None and (len(odd_tables)!=8 or any(len(t)!=61 for t in odd_tables))) or
-        (audctl is not None and (len(audctl)!=2 or any(len(t)!=8 for t in audctl)))):
+        (audctl is not None and (len(audctl)!=2 or any(len(t)!=8 for t in audctl))) or
+        not 0<=overflow_mask<=255 or (overflow_mask and overflow is None) or
+        (overflow is not None and (len(overflow)!=8 or any(len(t)!=195 for t in overflow)))):
         raise ValueError("invalid measured tuning dimensions")
     result={"rmt.tuning.dispatch":bytes(dispatch).hex(),
             "rmt.tuning.fastclock":bytes((fast_mask,)).hex(),
@@ -34,6 +36,8 @@ def tuning_options(tables, linked, linked_mask, dispatch, silent8, silent16, sil
         result['rmt.tuning.dist'+suffix]=bytes(tables[index]).hex()
         if odd_tables is not None and odd_mask & (1<<index):
             result['rmt.tuning.odd'+suffix]=bytes(odd_tables[index]).hex()
+        if overflow is not None and overflow_mask & (1<<index):
+            result['rmt.tuning.overflow'+suffix]=bytes(overflow[index]).hex()
         if linked_mask & (1<<index):
             result['rmt.tuning.dist16_'+suffix]=b''.join(
                 value.to_bytes(2,'little') for value in linked[index]).hex()
@@ -112,7 +116,8 @@ def main():
     parser.add_argument("--linked-filter-priority",action="store_true",help="give joined bass priority over conflicting filters")
     parser.add_argument("--preserve-filter-voice",action="store_true",help="retain the borrowed filter channel's AUDC")
     parser.add_argument("--options-json",type=Path,help="write measured MaktabaSauti options to this JSON file")
-    parser.add_argument("--profile-output",type=Path,help="save the temporary RMTT4 diagnostic profile")
+    parser.add_argument("--profile-output",type=Path,help="save the temporary diagnostic tuning profile")
+    parser.add_argument("--measure-overflow",action="store_true",help="measure out-of-range frequency-table portamento targets")
     parser.add_argument("--fastplay",type=int,help="reference player interval in scanlines")
     args = parser.parse_args()
     if not 1 <= args.frames <= 15000:
@@ -130,10 +135,23 @@ def main():
     if len(matches) != 1:
         parser.error("SAP must contain exactly one segment at the fixture load address")
     _, start, end = matches[0]
+    probe_prefix=sap[:start]
+    if args.measure_overflow:
+        marker=probe_prefix.find(b'\xff\xff')
+        if marker<0: raise RuntimeError("reference SAP has no binary segments")
+        header=probe_prefix[:marker]
+        interval=b'262' if re.search(rb'(?m)^NTSC\r?$',header) else b'312'
+        header,count=re.subn(rb'(?m)^FASTPLAY [^\r\n]*',b'FASTPLAY '+interval,header)
+        if not count:
+            header,count=re.subn(rb'(?m)^(TYPE [^\r\n]*)(\r?\n)',rb'\1\2FASTPLAY '+interval+rb'\2',header,count=1)
+        if count!=1: raise RuntimeError("cannot set one-call synthetic SAP timing")
+        probe_prefix=header+probe_prefix[marker:]
     tables = [bytearray() for _ in range(8)]
     odd_tables = [bytearray() for _ in range(8)]
     odd_mask = 0
     audctl = [bytearray(),bytearray()]
+    overflow=[bytearray(195) for _ in range(8)]
+    overflow_mask=0
     linked = [[0]*61 for _ in range(8)]
     linked_mask = 0
     fast_mask = 0
@@ -220,7 +238,19 @@ def main():
                     odd_tables[index].append(row[2])
             if not kind and odd_tables[index]!=tables[index]:
                 odd_mask|=1<<index
-        raw = bytearray(b"RMTT4") + bytes((255 if linked_mask&8 else 247,255))
+        if args.measure_overflow:
+            for index in range(8):
+                for note in range(61,256):
+                    module=probe_module(fixture,channels,0,0x30|(index*2),0,note)
+                    module[6+0x18]=0x80; module[6+0x20]=0
+                    module[6+0x25]=0x51|(index*2); module[6+0x26]=0
+                    synthetic.write_bytes(probe_prefix+module[2:]+sap[end:])
+                    rows=read_reference(args.asapscan.resolve(),synthetic,2)
+                    if any(len(row)!=register_count or (row[1]&15) for row in rows):
+                        raise RuntimeError(f"cannot measure overflow distortion {index*2}, note {note}")
+                    overflow[index][note-61]=rows[1][0]
+                overflow_mask|=1<<index
+        raw = bytearray(b"RMTT5" if args.measure_overflow else b"RMTT4") + bytes((255 if linked_mask&8 else 247,255))
         raw += tables[5] + tables[6] + tables[7]
         for value in linked[3]:
             raw += value.to_bytes(2,"little")
@@ -235,6 +265,7 @@ def main():
             for value in table:
                 raw += value.to_bytes(2,"little")
         raw += bytes((odd_mask,)) + b''.join(odd_tables) + audctl[0] + audctl[1]
+        if args.measure_overflow: raw += bytes((overflow_mask,)) + b''.join(overflow)
         tuning = tmpdir / "tuning.bin"
         tuning.write_bytes(raw)
         reference = read_reference(args.asapscan.resolve(),args.reference_sap,args.frames)
@@ -285,7 +316,7 @@ def main():
             args.profile_output.write_bytes(raw)
             print(f"wrote diagnostic profile to {args.profile_output}")
         if args.options_json:
-            options=tuning_options(tables,linked,linked_mask,dispatch,silent8,silent16,silent_mask,fast_mask,odd_tables,odd_mask,audctl)
+            options=tuning_options(tables,linked,linked_mask,dispatch,silent8,silent16,silent_mask,fast_mask,odd_tables,odd_mask,audctl,overflow,overflow_mask)
             if low_unmodulated_mask: options['rmt.tuning.low_unmodulated']=bytes((low_unmodulated_mask,)).hex()
             if low_invalid_mask: options['rmt.tuning.low_invalid_direct']=(bytes((low_invalid_mask,))+low_invalid_direct).hex()
             if filter_odd_mask: options['rmt.tuning.filter_odd']=bytes((filter_odd_mask,)).hex()

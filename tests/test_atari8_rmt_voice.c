@@ -502,6 +502,27 @@ static void test_portamento_overflow_frequency_table(void)
     voice.tuning=&empty;
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audc==0);
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==243);
+    /* Explicit overflow tables cover the full 61..255 note range and
+     * take precedence over the built-in driver's memory-layout model. */
+    {
+        Atari8RmtTuning tuning={0};
+        tuning.present=ATARI8_RMT_TUNING_OVERFLOW; tuning.overflow_mask=1u<<5;
+        tuning.overflow[5][0]=42; tuning.overflow[5][194]=25;
+        data[14]=0x3a; data[17]=0x5b; data[18]=0;
+        for (unsigned i=0;i<2;++i) {
+            data[15]=(uint8_t)(i ? 255u : 61u);
+            CHECK(atari8_rmt_voice_init_note(&voice,&instrument,0)==ATARI8_RMT_OK);
+            voice.tuning=&tuning;
+            CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audc==0);
+            CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audc==0 && out.audf==(i ? 25u : 42u));
+        }
+        tuning.overflow_mask=0; data[15]=61;
+        CHECK(atari8_rmt_voice_init_note(&voice,&instrument,0)==ATARI8_RMT_OK);
+        voice.tuning=&tuning;
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audc==0);
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==1);
+    }
+    data[15]=94; data[17]=0x57;
     empty.present=ATARI8_RMT_HOLD_LINKED_VOICE|ATARI8_RMT_MUTE_LINKED_DAC|ATARI8_RMT_LINKED_FILTER_PRIORITY;
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,34)==ATARI8_RMT_OK);
     voice.tuning=&empty;

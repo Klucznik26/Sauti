@@ -69,7 +69,24 @@ def main():
             proc=subprocess.run([str(args.dump.resolve()),str(source),"1","--tuning",str(tuning)],capture_output=True)
             if proc.returncode==0:
                 raise AssertionError("invalid RMTT4 size accepted")
-    print("PASS: RMTT3/RMTT4 tuning precedence and truncation")
+        raw5=raw4+bytearray(1561); raw5[:5]=b'RMTT5'
+        raw5[2315]=1<<5; raw5[2316+5*195+(254-61)]=25
+        module[6+0x2b:6+0x33]=bytes([255]*8); module[6+0x2b]=0
+        module[6+0x27]=0xc0; module[6+0x18]=0x80; module[6+0x20]=0
+        module[6+0x22]=0x3a; module[6+0x23]=254
+        module[6+0x25]=0x5b; module[6+0x26]=0
+        source.write_bytes(module); tuning.write_bytes(raw5)
+        proc=subprocess.run([str(args.dump.resolve()),str(source),"2","--tuning",str(tuning)],
+                            capture_output=True,text=True,check=True)
+        rows=[[int(x,16) for x in line.split()[1:]] for line in proc.stdout.splitlines()]
+        if len(rows)!=2 or rows[1][0]!=25 or rows[1][1]!=0:
+            raise AssertionError(('overflow',rows))
+        for invalid in (raw5[:-1],raw5+b'\x00'):
+            tuning.write_bytes(invalid)
+            proc=subprocess.run([str(args.dump.resolve()),str(source),"1","--tuning",str(tuning)],capture_output=True)
+            if proc.returncode==0:
+                raise AssertionError("invalid RMTT5 size accepted")
+    print("PASS: RMTT3/RMTT4/RMTT5 tuning precedence and truncation")
 
 
 if __name__ == "__main__":
