@@ -2847,6 +2847,16 @@ convention; it applies only to distortions also selected by
 when they produce the same audible divider and AUDCTL. With that profile,
 two wide multivoice runs matched 35,000 sampled rows across 200 cases. The
 measurement still does not establish behavior for every instrument state.
+In this convention, a low-channel portamento command initializes its target
+from the odd-channel divider table, even though its current output uses the
+special low-channel table. This matters when a later instrument uses the
+retained portamento state. A generated instrument transition now matches 150
+sampled rows from the local driver; the voice regression checks the retained
+target directly. The optional filter probe supports `--commands` for all
+eight commands and `--start-case` to reproduce a particular generated case.
+In a 200-case wide command sweep, the first observed register difference
+remained in 30 cases after this change, down from 32; further behavior remains
+to be investigated.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,

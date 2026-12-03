@@ -481,7 +481,13 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             if (r!=ATARI8_RMT_OK) return r;
             if (!joined) {
                 if (step.command==5u) {
-                    next.porta_target=(uint8_t)(next.frequency+
+                    uint8_t target=next.frequency;
+                    if (low_unmodulated) {
+                        r=tune8(&next,note,kind==2u ? 14u : 12u,
+                                standard,step.distortion/2u,true,&target);
+                        if (r!=ATARI8_RMT_OK) return r;
+                    }
+                    next.porta_target=(uint8_t)(target+
                         ((next.envelope.instrument.table_control&0x80u) ? next.table_value : 0u));
                     if (!step.parameter) next.porta_current=next.porta_target;
                     next.porta_speed=(uint8_t)(step.parameter>>4);

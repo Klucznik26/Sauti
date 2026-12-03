@@ -772,6 +772,16 @@ static void test_low_unmodulated_frequency_table(void)
     voice.tuning=&tuning;
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && (out.audc&15)==0);
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && (out.audc&15)==0);
+    /* A low-channel portamento target uses the odd-channel divider even
+     * while its own output is using the special low-channel table. */
+    instrument.table_control=0x40; bytes[12]=1; bytes[14]=0x5f; bytes[15]=0;
+    bytes[17]=0x7b; bytes[18]=17;
+    tuning.low_invalid_direct_mask=0; tuning.per_distortion[7][31]=31;
+    tuning.odd_distortion[7][31]=42;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,30)==ATARI8_RMT_OK);
+    voice.tuning=&tuning;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==31 && voice.porta_target==42 && voice.porta_current==42);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==42);
 }
 
 int main(int argc, char **argv)

@@ -11,14 +11,17 @@ from probe_atari8_rmt_driver_tuning import read_reference, segments
 from probe_atari8_rmt_polyphonic_effects import retrigger_fixture
 
 
-def make_case(rng, wide=False):
+def make_case(rng, wide=False, commands=False):
     data=bytearray(retrigger_fixture(1,switch=True))
     module=memoryview(data)[6:]
     module[3]=ord('4')
     sequence=int.from_bytes(module[14:16],'little')-0x4000
     for base in (0x18,0x2b):
         for offset in (14,17):
-            module[base+offset]=rng.choice((6,10,14,0x86,0x8e,0x16,0x1e,0x26,0x2e))
+            if commands:
+                module[base+offset]=(rng.randrange(8)<<4)|rng.choice((6,10,14))|rng.choice((0,0x80))|rng.randrange(2)
+            else:
+                module[base+offset]=rng.choice((6,10,14,0x86,0x8e,0x16,0x1e,0x26,0x2e))
         if wide:
             module[base+4]=rng.choice((0,1,0x40,0x80,0xc0))
             module[base+6]=rng.choice((0,1,0x18,0x80))
@@ -48,16 +51,18 @@ def main():
     parser.add_argument('dump',type=Path)
     parser.add_argument('asapscan',type=Path)
     parser.add_argument('--cases',type=int,default=200)
+    parser.add_argument('--start-case',type=int,default=0,help='skip earlier generated cases while retaining the random sequence')
     parser.add_argument('--frames',type=int,default=150)
     parser.add_argument('--seed',type=int,default=92113)
     parser.add_argument('--wide',action='store_true',help='vary notes, envelopes, tables and effect parameters')
+    parser.add_argument('--commands',action='store_true',help='vary all instrument commands and portamento')
     parser.add_argument('--low-unmodulated',type=lambda x:int(x,0),default=0)
     parser.add_argument('--low-invalid-direct',help='mask and eight hexadecimal divider bytes')
     parser.add_argument('--fast-distortions',type=lambda x:int(x,0),default=0)
     parser.add_argument('--filter-odd',type=lambda x:int(x,0),default=0)
     parser.add_argument('--preserve-filter-voice',action='store_true')
     args=parser.parse_args()
-    if not 1<=args.cases<=10000 or not 1<=args.frames<=15000 or not 0<=args.low_unmodulated<=255 or not 0<=args.filter_odd<=255 or not 0<=args.fast_distortions<=255:
+    if not 1<=args.cases<=10000 or not 0<=args.start_case<=10000 or not 1<=args.frames<=15000 or not 0<=args.low_unmodulated<=255 or not 0<=args.filter_odd<=255 or not 0<=args.fast_distortions<=255:
         parser.error('invalid case, frame or mask value')
     if args.low_invalid_direct is not None:
         try:
@@ -73,8 +78,9 @@ def main():
     rng=random.Random(args.seed)
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-variant-filters-') as tmp:
         module=Path(tmp)/'song.rmt'; reference=Path(tmp)/'song.sap'
-        for case in range(args.cases):
-            data=make_case(rng,args.wide)
+        for case in range(args.start_case+args.cases):
+            data=make_case(rng,args.wide,args.commands)
+            if case<args.start_case: continue
             module.write_bytes(data); reference.write_bytes(sap[:start]+data[2:]+sap[end:])
             expected=read_reference(args.asapscan.resolve(),reference,args.frames)
             command=[str(args.dump.resolve()),str(module),str(args.frames),'--tuning',str(args.tuning.resolve()),
