@@ -11,15 +11,22 @@ int main(int argc, char **argv)
     uint8_t *data;
     Atari8RmtPlayer *player;
     long size;
-    unsigned long seconds, diagnostic_clock=0;
+    unsigned long seconds, diagnostic_clock=0, preroll=0;
     char *end;
     int16_t frame[2];
-    bool timed=false, command7=false;
+    bool timed=false, command7=false, explicit_preroll=false;
     Atari8RmtTuning tuning={0};
-    if (argc<4 || argc>7 || !*argv[3] || *argv[3]=='-') return 2;
+    if (argc<4 || argc>8 || !*argv[3] || *argv[3]=='-') return 2;
     errno=0; seconds=strtoul(argv[3],&end,10);
     if (errno || *end || !seconds || seconds>120) return 2;
     for (int i=4;i<argc;++i) {
+        if (!strncmp(argv[i],"--preroll=",10)) {
+            const char *value=argv[i]+10;
+            if (explicit_preroll || !*value || *value=='-') return 2;
+            errno=0; preroll=strtoul(value,&end,10);
+            if (errno || *end || preroll>1000000u) return 2;
+            explicit_preroll=true; continue;
+        }
         if (!strcmp(argv[i],"--timed-writes")) { if (timed) return 2; timed=true; continue; }
         if (!strcmp(argv[i],"--command7-audctl")) { if (command7) return 2; command7=true; continue; }
         if (diagnostic_clock || !*argv[i] || *argv[i]=='-') return 2;
@@ -37,6 +44,9 @@ int main(int argc, char **argv)
     if (!ok || atari8_rmt_player_open(player,data,(size_t)size,0,48000,false)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
     }
+    /* Advance silent initial POKEY state without advancing the PCM timeline.
+     * This is a startup-phase diagnostic, not a playback default. */
+    if (explicit_preroll) atari8_core_step(&player->core,(uint32_t)preroll);
     /* Diagnostic-only timebase experiment; no production player change. */
     if (diagnostic_clock) {
         player->pcm.clock_hz=(uint32_t)diagnostic_clock;

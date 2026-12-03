@@ -4084,6 +4084,18 @@ The output is diagnostic, not a pass/fail PCM equivalence claim:
 
 Set `RMT_REFERENCE_PCM=1` together with `RMT_ASAPSCAN` to run this probe in
 the optional reference suite. Generated fixtures and renderings are temporary.
+In the same local setup, ASAP's CPU trace places the first frequency stores
+at instruction-entry cycles 34, 50, 66 and 82. Enabling Sauti's staggered
+writes changes the fitted polarity of channel 2, showing that write timing
+can affect the measured relative phase. The probe also accepts `--preroll N`
+to advance only Sauti's initially silent POKEY state by N clocks before the
+first audio frame. With staggered writes and 35,586 preroll clocks, a fit to
+AUDF 91 alone gives positive correlation for all four channels; fitting all
+seven frequencies still requires inverted polarity for channel 3. Thus this
+particular alignment is overfitted and is not a suitable playback default.
+The preroll is a diagnostic initial condition, not an emulation of the
+reference player's complete initialization sequence.
+
 
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
 modules, it scans sequence lines in order, follows absolute jump addresses,
