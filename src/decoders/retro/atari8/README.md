@@ -2854,6 +2854,11 @@ retained portamento state. A generated instrument transition now matches 150
 sampled rows from the local driver; the voice regression checks the retained
 target directly. The optional filter probe supports `--commands` for all
 eight commands and `--start-case` to reproduce a particular generated case.
+When a preceding command changes the instrument note in frequency-table
+mode, the portamento target uses that changed note even though the special
+low-channel divider still uses the original track note. A third seed found
+one differing case among 500 before this correction; all 100,000 sampled
+register rows matched afterward. A previous 200-case seed also still matched.
 In a 200-case wide command sweep, the first observed register difference
 remained in 30 cases after this change, down from 32. In this driver a muted
 out-of-range note still writes the portamento divider; modeling that reduced

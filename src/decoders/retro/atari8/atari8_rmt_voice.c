@@ -388,6 +388,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
             note=(uint8_t)(note+next.table_value);
         if (step.command==1u) note=next.resolved_note;
         else next.resolved_note=note;
+        uint8_t porta_note=note;
         /* This low-channel player convention selects the original track
          * note in frequency-table mode, like its joined-bass path. */
         if ((note<=60u || step.command==1u) && low_unmodulated && (next.envelope.instrument.table_control&0x80u))
@@ -487,7 +488,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                 if (step.command==5u) {
                     uint8_t target=next.frequency;
                     if (low_unmodulated) {
-                        r=tune8(&next,note,kind==2u ? 14u : 12u,
+                        r=tune8(&next,porta_note,kind==2u ? 14u : 12u,
                                 standard,step.distortion/2u,true,&target);
                         if (r!=ATARI8_RMT_OK) return r;
                     }

@@ -803,6 +803,16 @@ static void test_low_unmodulated_frequency_table(void)
     voice.tuning=&tuning;
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==31 && voice.porta_target==42 && voice.porta_current==42);
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==42);
+    /* A preceding note command changes the portamento target, while the
+     * low-channel divider continues to use the original track note. */
+    instrument.table_control=0x80; bytes[12]=0; bytes[14]=0x3e; bytes[15]=252;
+    bytes[17]=0x5e; bytes[18]=0;
+    tuning.per_distortion[7][21]=33; tuning.odd_distortion[7][17]=95;
+    tuning.odd_distortion[7][21]=75;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,21)==ATARI8_RMT_OK);
+    voice.tuning=&tuning;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==33);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==33 && voice.porta_target==95);
     /* A silenced invalid note still writes the portamento divider. */
     instrument.table_control=0; instrument.delay=1; instrument.frequency_shift=255;
     bytes[12]=254; bytes[14]=0xff; bytes[15]=255;
