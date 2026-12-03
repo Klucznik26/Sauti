@@ -11,7 +11,7 @@ from probe_atari8_rmt_driver_tuning import read_reference, segments
 from probe_atari8_rmt_polyphonic_effects import retrigger_fixture
 
 
-def make_case(rng, wide=False, commands=False, full_range=False, instrument_audctl=False):
+def make_case(rng, wide=False, commands=False, full_range=False, instrument_audctl=False, all_distortions=False):
     data=bytearray(retrigger_fixture(1,switch=True))
     module=memoryview(data)[6:]
     module[3]=ord('4')
@@ -19,7 +19,8 @@ def make_case(rng, wide=False, commands=False, full_range=False, instrument_audc
     for base in (0x18,0x2b):
         for offset in (14,17):
             if commands:
-                module[base+offset]=(rng.randrange(8)<<4)|rng.choice((6,10,14))|rng.choice((0,0x80))|rng.randrange(2)
+                distortions=(0,2,4,6,8,10,12,14) if all_distortions else (6,10,14)
+                module[base+offset]=(rng.randrange(8)<<4)|rng.choice(distortions)|rng.choice((0,0x80))|rng.randrange(2)
             else:
                 module[base+offset]=rng.choice((6,10,14,0x86,0x8e,0x16,0x1e,0x26,0x2e))
         if wide:
@@ -90,6 +91,7 @@ def main():
     parser.add_argument('--wide',action='store_true',help='vary notes, envelopes, tables and effect parameters')
     parser.add_argument('--full-range',action='store_true',help='vary instrument parameters across their full byte range (requires --wide)')
     parser.add_argument('--commands',action='store_true',help='vary all instrument commands and portamento')
+    parser.add_argument('--all-distortions',action='store_true',help='vary all eight distortions (requires --commands)')
     parser.add_argument('--tables',action='store_true',help='use multi-entry instrument tables with varying loops')
     parser.add_argument('--instrument-audctl',action='store_true',help='vary manual AUDCTL and two-tone instrument settings (requires --wide)')
     parser.add_argument('--low-unmodulated',type=lambda x:int(x,0),default=0)
@@ -102,6 +104,8 @@ def main():
         parser.error('--full-range requires --wide')
     if args.instrument_audctl and not args.wide:
         parser.error('--instrument-audctl requires --wide')
+    if args.all_distortions and not args.commands:
+        parser.error('--all-distortions requires --commands')
     if not 1<=args.cases<=10000 or not 0<=args.start_case<=10000 or not 1<=args.frames<=15000 or not 0<=args.low_unmodulated<=255 or not 0<=args.filter_odd<=255 or not 0<=args.fast_distortions<=255:
         parser.error('invalid case, frame or mask value')
     if args.low_invalid_direct is not None:
@@ -119,7 +123,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-variant-filters-') as tmp:
         module=Path(tmp)/'song.rmt'; reference=Path(tmp)/'song.sap'
         for case in range(args.start_case+args.cases):
-            data=make_case(rng,args.wide,args.commands,args.full_range,args.instrument_audctl)
+            data=make_case(rng,args.wide,args.commands,args.full_range,args.instrument_audctl,args.all_distortions)
             if args.tables: data=expand_tables(data,rng,args.full_range)
             if case<args.start_case: continue
             module.write_bytes(data); reference.write_bytes(sap[:start]+data[2:]+sap[end:])

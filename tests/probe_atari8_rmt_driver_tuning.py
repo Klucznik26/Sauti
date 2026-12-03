@@ -196,7 +196,9 @@ def main():
                 audctl[0].append(0); audctl[1].append(0)
             else:
                 audctl[0].append(low[8]); audctl[1].append(low2[8])
-            if low[8]&0x10:
+            # Some drivers use a fast 8-bit clock instead of enabling a
+            # joined pair while retaining the same unmodulated low voice.
+            if low[8]&0x10 or fast_mask&(1<<index):
                 tests=[probe(24,(command<<4)|(index*2),0,17) for command in (1,2,4)]
                 if all(row==low for row in tests):
                     low_unmodulated_mask|=1<<index

@@ -2921,6 +2921,15 @@ voice can also retain its low-channel divider. With this adjustment both
 prior AUDCTL sweeps match all 400 cases and 80,000 sampled rows. A third
 seed matched another 400 cases and 80,000 rows. These remain comparisons of
 one measured player at frame boundaries, not complete RMT or PCM coverage.
+The probe also supports `--all-distortions` with `--commands`; 400 cases
+covering all eight distortion codes matched 80,000 sampled rows for that
+player. The tuning measurement now also checks low-channel modulation for
+drivers using a fast 8-bit clock. For one local fast-clock player this
+infers distortion 6 as unmodulated, and a generated case that previously
+differed at frame 8 matches for 200 sampled rows. Its real target matches
+3,000 rows with the measured profile. Other generated filter combinations
+for this player still differ, so this inference does not imply full driver
+compatibility. Reference SAPs and measured profiles are not bundled.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,
