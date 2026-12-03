@@ -769,6 +769,32 @@ static void dispatch_options_test(void)
     CHECK(h.allocs==h.frees);
 }
 
+static void fastclock_option_test(void)
+{
+    uint8_t data[128]; Host h={0}; maktabasauti_host_t host={0};
+    maktabasauti_stream_info_t info; maktabasauti_option_t option={"rmt.tuning.fastclock","20"};
+    Atari8RmtTuning tuning={0}; Atari8RmtStream *stream=NULL;
+    void *state=NULL; size_t got,internal_got; int16_t pcm[1024], reference[1024][2];
+    h.data=data; h.size=fixture(data,false); h.options=&option; h.count=1;
+    data[6+0x27]=0xd8; data[6+0x22]=data[6+0x25]=0x0a;
+    data[6+0x23]=data[6+0x26]=0;
+    host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host;
+    host.map=map_host; host.option=option_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,pcm,1024,&got)==MAKTABASAUTI_OK && got==1024);
+    CHECK(atari8_rmt_stream_open(&stream,data,h.size,0,48000,false)==ATARI8_RMT_OK);
+    tuning.present=ATARI8_RMT_FAST_DISTORTIONS; tuning.fast_distortion_mask=0x20;
+    CHECK(atari8_rmt_stream_set_tuning(stream,&tuning)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_read(stream,reference,1024,&internal_got)==ATARI8_RMT_OK && internal_got==1024);
+    for (unsigned i=0;i<1024;++i) CHECK(pcm[i]==reference[i][0]);
+    atari8_rmt_stream_close(stream); maktabasauti_rmt_desc.close(state); state=NULL;
+    option.value="200";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    option.value="zz";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    CHECK(h.allocs==h.frees);
+}
+
 int main(void)
 {
     exercise(false,1); exercise(true,1); exercise(false,2); exercise(true,2);
@@ -777,7 +803,7 @@ int main(void)
     v2_fastplay(false,true); v2_fastplay(true,true);
     v2_ntsc(false); v2_ntsc(true);
     late_error(); options_test(); control_loop_option_test(); empty_placeholder_test(false); empty_placeholder_test(true);
-    subsong_test(); subsong_prefix_test(); tuning_options_test(); dispatch_options_test(); text_encoding_test();
+    subsong_test(); subsong_prefix_test(); tuning_options_test(); dispatch_options_test(); fastclock_option_test(); text_encoding_test();
     puts("PASS: experimental native MaktabaSauti RMT adapter");
     return 0;
 }

@@ -23,8 +23,9 @@ class TestTuningOptions(unittest.TestCase):
         tables=[bytes((i+n)&255 for n in range(61)) for i in range(8)]
         linked=[[i*1000+n for n in range(61)] for i in range(8)]
         options=tuning_options(tables,linked,0x24,bytes(range(8)),bytes(range(8,16)),
-                               list(range(256,264)),0x12)
+                               list(range(256,264)),0x12,0x08)
         self.assertEqual(options['rmt.tuning.dispatch'],bytes(range(8)).hex())
+        self.assertEqual(options['rmt.tuning.fastclock'],'08')
         self.assertEqual(options['rmt.tuning.silent8'],bytes(range(8,16)).hex())
         self.assertEqual(bytes.fromhex(options['rmt.tuning.silent16']),
                          b'\x12'+b''.join(n.to_bytes(2,'little') for n in range(256,264)))

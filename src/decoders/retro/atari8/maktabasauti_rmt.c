@@ -193,6 +193,11 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
         if (!hex_table(s,out->tuning.dispatch,8)) return false;
         out->tuning.present|=ATARI8_RMT_TUNING_DISPATCH;
     }
+    s=host->option(host->user,"rmt.tuning.fastclock");
+    if (s) {
+        if (!hex_table(s,&out->tuning.fast_distortion_mask,1)) return false;
+        out->tuning.present|=ATARI8_RMT_FAST_DISTORTIONS;
+    }
     const char *per_keys[]={"rmt.tuning.dist0","rmt.tuning.dist2","rmt.tuning.dist4","rmt.tuning.dist6",
                             "rmt.tuning.dist8","rmt.tuning.dista","rmt.tuning.distc","rmt.tuning.diste"};
     for (unsigned i=0;i<8;++i) {

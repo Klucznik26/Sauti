@@ -399,7 +399,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                 next.tuning->silent8[index] : (uint8_t)((kind==1u || kind==3u) ? 7u : 0u);
             if (step.command==5u) {
                 uint8_t target=next.frequency;
-                if ((!next.tuning || !(next.tuning->present&~(ATARI8_RMT_COMMAND7_AUDCTL|ATARI8_RMT_HOLD_LINKED_VOICE|ATARI8_RMT_MUTE_LINKED_DAC|ATARI8_RMT_LINKED_FILTER_PRIORITY))) &&
+                if ((!next.tuning || !(next.tuning->present&~(ATARI8_RMT_COMMAND7_AUDCTL|ATARI8_RMT_HOLD_LINKED_VOICE|ATARI8_RMT_MUTE_LINKED_DAC|ATARI8_RMT_LINKED_FILTER_PRIORITY|ATARI8_RMT_FAST_DISTORTIONS))) &&
                     (next.envelope.instrument.table_control&0x80u)) {
                     r=overflow_porta(&next,note,kind,index,&target);
                     if (r!=ATARI8_RMT_OK) return r;
@@ -487,6 +487,9 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     if (step.portamento && (!result.linked || silent_link))
         result.audf=(uint8_t)(next.porta_current+next.frequency_shift+vibrato);
     result.filter=result.filter && (result.audc&15u)!=0u;
+    result.fast_clock=next.tuning && (next.tuning->present&ATARI8_RMT_FAST_DISTORTIONS) &&
+        (next.tuning->fast_distortion_mask&(1u<<(step.distortion/2u))) &&
+        !(next.channel&1u) && (result.audc&15u)!=0u;
     *voice=next;
     *output=result;
     return ATARI8_RMT_OK;

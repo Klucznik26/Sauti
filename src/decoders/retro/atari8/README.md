@@ -2793,6 +2793,17 @@ note dividers (16 hex characters). `rmt.tuning.silent16` contains a mask
 byte followed by eight little-endian 16-bit silent dividers (34 characters);
 each mask bit retains the linked pair for the corresponding distortion on
 an out-of-range note. A zero effective volume disables linked mode.
+`rmt.tuning.fastclock` accepts one hexadecimal byte whose bits correspond
+to distortions 0, 2, 4, 6, 8, A, C and E. For an audible selected distortion
+on POKEY channel 1 or 3, it enables that channel's fast clock; other
+channels and zero-volume notes do not enable it. The measured-driver probe
+exports this mask as part of its options. For one local mono module, its
+modified driver uses fast clock on distortion 6: the measured profile then
+matched all nine registers for 3,000 sampled frames, including AUDCTL.
+Some drivers set additional low-channel AUDCTL bits that this mask cannot
+represent. The probe reports those cases; `--strict` verifies only the
+sampled target playback and does not establish that unused distortions are
+representable by the exported profile.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,

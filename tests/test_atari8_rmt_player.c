@@ -331,6 +331,29 @@ static void filter_collision_test(void)
           player.core.pokey[0].audc[2]==0xaf);
 }
 
+static void fast_distortion_test(bool stereo, unsigned channel, bool audible)
+{
+    uint8_t data[128]; size_t n=fixture(data,stereo);
+    Atari8RmtPlayer player; Atari8RmtTuning tuning={0};
+    static const uint8_t dispatch[]={0,2,4,2,8,10,12,44};
+    memset(data+6+0x2b,0xff,stereo ? 8u : 4u);
+    data[6+0x2b+channel]=0;
+    if (stereo) data[6+0x2f+channel]=0;
+    data[6+0x27]=0xd8;
+    data[6+0x21]=data[6+0x24]=audible ? 0xff : 0;
+    data[6+0x22]=6; data[6+0x25]=10;
+    data[6+0x23]=data[6+0x26]=0;
+    tuning.present=ATARI8_RMT_FAST_DISTORTIONS|ATARI8_RMT_TUNING_DISPATCH;
+    tuning.fast_distortion_mask=1u<<3; memcpy(tuning.dispatch,dispatch,sizeof(dispatch));
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_set_tuning(&player,&tuning)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_register_tick(&player)==ATARI8_RMT_OK);
+    for (unsigned chip=0;chip<(stereo ? 2u : 1u);++chip)
+        CHECK(player.core.pokey[chip].audctl==(audible && !(channel&1u) ? (channel==0u ? 0x40u : 0x20u) : 0u));
+    CHECK(atari8_rmt_player_register_tick(&player)==ATARI8_RMT_OK);
+    for (unsigned chip=0;chip<(stereo ? 2u : 1u);++chip) CHECK(player.core.pokey[chip].audctl==0);
+}
+
 static void filter_polyphonic_edges(void)
 {
     uint8_t data[128], instrument_data[19];
@@ -995,6 +1018,10 @@ int main(int argc, char **argv)
     linked_bass_test(false); linked_bass_test(true);
     for (unsigned ch=0;ch<4;++ch) { filter_test(false,ch); filter_test(true,ch); }
     filter_collision_test();
+    for (unsigned ch=0;ch<4;++ch) {
+        fast_distortion_test(false,ch,true); fast_distortion_test(true,ch,true);
+        fast_distortion_test(false,ch,false); fast_distortion_test(true,ch,false);
+    }
     filter_polyphonic_edges();
     portamento_retrigger_test();
     manual_audctl_test(false); manual_audctl_test(true);

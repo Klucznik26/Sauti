@@ -13,14 +13,15 @@ import tempfile
 from pathlib import Path
 
 
-def tuning_options(tables, linked, linked_mask, dispatch, silent8, silent16, silent_mask):
+def tuning_options(tables, linked, linked_mask, dispatch, silent8, silent16, silent_mask, fast_mask=0):
     """Convert measured driver data to MaktabaSauti option strings."""
     if (len(tables)!=8 or any(len(table)!=61 for table in tables) or
         len(linked)!=8 or any(len(table)!=61 for table in linked) or
         len(dispatch)!=8 or len(silent8)!=8 or len(silent16)!=8 or
-        not 0<=linked_mask<=255 or not 0<=silent_mask<=255):
+        not 0<=linked_mask<=255 or not 0<=silent_mask<=255 or not 0<=fast_mask<=255):
         raise ValueError("invalid measured tuning dimensions")
     result={"rmt.tuning.dispatch":bytes(dispatch).hex(),
+            "rmt.tuning.fastclock":bytes((fast_mask,)).hex(),
             "rmt.tuning.silent8":bytes(silent8).hex(),
             "rmt.tuning.silent16":(bytes((silent_mask,))+
                 b''.join(value.to_bytes(2,'little') for value in silent16)).hex()}
@@ -121,6 +122,8 @@ def main():
     tables = [bytearray() for _ in range(8)]
     linked = [[0]*61 for _ in range(8)]
     linked_mask = 0
+    fast_mask = 0
+    unsupported_low_control = []
     with tempfile.TemporaryDirectory(prefix="sauti-rmt-driver-tuning-") as tmp:
         tmpdir = Path(tmp)
         synthetic = tmpdir / "probe.sap"
@@ -141,6 +144,10 @@ def main():
             kind = 3 if high[8]&0x10 else 0
             if high[8] not in (0,0x50) or (low[1]>>4)!=(high[3]>>4):
                 raise RuntimeError(f"cannot represent distortion {index*2}")
+            if low[8] not in (0,0x40):
+                unsupported_low_control.append((index*2,low[8]))
+            elif low[8]&0x40:
+                fast_mask|=1<<index
             dispatch.append((kind<<4)|(low[1]>>4))
             if kind:
                 linked_mask |= 1<<index
@@ -189,6 +196,8 @@ def main():
                 extra=extra+["--linked-filter-priority"]
             if args.fastplay is not None:
                 extra=extra+["--fastplay",str(args.fastplay)]
+            if label=="measured":
+                extra=extra+["--fast-distortions",str(fast_mask)]
             debug = ["d"] if label=="measured" and args.inspect is not None else []
             proc = subprocess.run([str(args.sauti_dump.resolve()),str(args.target_rmt),str(args.frames)]+extra+debug,
                                   capture_output=True,text=True)
@@ -216,8 +225,11 @@ def main():
                     match=re.match(r"(?:event )?tick=(\d+) ",line)
                     if match and abs(int(match.group(1))-args.inspect)<=1:
                         print("  "+line)
+        if unsupported_low_control:
+            print("unrepresented low-channel AUDCTL: "+", ".join(
+                f"distortion {dist:x} -> {control:02x}" for dist,control in unsupported_low_control))
         if args.options_json:
-            options=tuning_options(tables,linked,linked_mask,dispatch,silent8,silent16,silent_mask)
+            options=tuning_options(tables,linked,linked_mask,dispatch,silent8,silent16,silent_mask,fast_mask)
             if args.command7_audctl: options['rmt.command7']='audctl'
             if args.hold_linked_voice: options['rmt.linked_voice']='hold'
             if args.mute_linked_dac: options['rmt.linked_dac']='mute'
