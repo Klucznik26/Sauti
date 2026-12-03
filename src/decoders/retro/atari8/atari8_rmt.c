@@ -662,7 +662,8 @@ size_t atari8_rmt_default_line(const Atari8RmtInfo *info)
     return songs.start_lines[0];
 }
 
-Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs *result)
+static Atari8RmtResult scan_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs *result,
+                                    size_t limit)
 {
     Atari8RmtSubsongs found={0};
     uint8_t visited[8192]={0}, covered[8192]={0};
@@ -741,10 +742,28 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
                 offset+info->channels>=lines*info->channels) break;
             offset=entry.is_jump ? entry.target_offset : (offset+info->channels)&65535u;
         }
+        if (limit && found.count>=limit) { *result=found; return ATARI8_RMT_OK; }
     }
     /* A module with only a proved-silent loop remains selectable. */
     if (!found.count) { found.count=1; found.start_lines[0]=(uint8_t)legacy; }
     *result=found;
+    return ATARI8_RMT_OK;
+}
+
+Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs *result)
+{
+    return scan_subsongs(info,result,0);
+}
+
+Atari8RmtResult atari8_rmt_subsong_at(const Atari8RmtInfo *info, size_t index, size_t *start_line)
+{
+    Atari8RmtSubsongs found;
+    Atari8RmtResult r;
+    if (!start_line || index>255u) return ATARI8_RMT_BAD_FORMAT;
+    r=scan_subsongs(info,&found,index+1u);
+    if (r!=ATARI8_RMT_OK) return r;
+    if (index>=found.count) return ATARI8_RMT_EOF;
+    *start_line=found.start_lines[index];
     return ATARI8_RMT_OK;
 }
 

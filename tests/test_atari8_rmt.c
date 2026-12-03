@@ -343,6 +343,24 @@ static void test_subsongs(void)
     CHECK(atari8_rmt_parse(p,6u+0x30u,&info)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==2 &&
           songs.start_lines[0]==0 && songs.start_lines[1]==2);
+    {
+        size_t line=999;
+        CHECK(atari8_rmt_subsong_at(&info,0,&line)==ATARI8_RMT_OK && line==0);
+        CHECK(atari8_rmt_subsong_at(&info,1,&line)==ATARI8_RMT_OK && line==2);
+        line=999;
+        CHECK(atari8_rmt_subsong_at(&info,2,&line)==ATARI8_RMT_EOF && line==999);
+        CHECK(atari8_rmt_subsong_at(&info,256,&line)==ATARI8_RMT_BAD_FORMAT && line==999);
+        CHECK(atari8_rmt_subsong_at(&info,0,NULL)==ATARI8_RMT_BAD_FORMAT);
+        /* An unrelated malformed third entry must not hide earlier songs. */
+        m[0x30]=3; m[0x31]=m[0x32]=m[0x33]=255; word(p+4,0x4033);
+        CHECK(atari8_rmt_parse(p,6u+0x34u,&info)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_BAD_FORMAT);
+        CHECK(atari8_rmt_subsong_at(&info,1,&line)==ATARI8_RMT_OK && line==2);
+        line=999;
+        CHECK(atari8_rmt_subsong_at(&info,2,&line)==ATARI8_RMT_BAD_FORMAT && line==999);
+        word(p+4,0x402f);
+        CHECK(atari8_rmt_parse(p,6u+0x30u,&info)==ATARI8_RMT_OK);
+    }
     /* A later line joining an earlier song is still a separate entry. */
     m[0x2e]=0x20;
     CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==2 && songs.start_lines[1]==2);

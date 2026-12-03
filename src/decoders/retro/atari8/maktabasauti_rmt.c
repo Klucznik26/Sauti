@@ -328,11 +328,11 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
         /* First entry uses a bounded placeholder check; other entries
          * use the full inference. */
         if (config.explicit_subsong && !config.explicit_start_line && config.subsong!=0u) {
-            Atari8RmtSubsongs songs;
-            result=atari8_rmt_subsongs(&module,&songs);
+            size_t line;
+            result=atari8_rmt_subsong_at(&module,config.subsong,&line);
+            if (result==ATARI8_RMT_EOF) return MAKTABASAUTI_E_OUT_OF_RANGE;
             if (result!=ATARI8_RMT_OK) return map_result(result);
-            if (config.subsong>=songs.count) return MAKTABASAUTI_E_OUT_OF_RANGE;
-            config.start_line=songs.start_lines[config.subsong];
+            config.start_line=(uint32_t)line;
         }
     }
     codec=host->alloc(host->user,sizeof(*codec));
@@ -494,22 +494,28 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
             }
         }
     } else if (word_equal(key,"rmt.subsong.count") || prefix_equal(key,"rmt.subsong.")) {
-        Atari8RmtSubsongs songs;
-        Atari8RmtResult r=atari8_rmt_subsongs(info,&songs);
         unsigned value;
-        if (r!=ATARI8_RMT_OK) return map_result(r);
-        if (word_equal(key,"rmt.subsong.count")) value=(unsigned)songs.count;
+        if (word_equal(key,"rmt.subsong.count")) {
+            Atari8RmtSubsongs songs;
+            Atari8RmtResult r=atari8_rmt_subsongs(info,&songs);
+            if (r!=ATARI8_RMT_OK) return map_result(r);
+            value=(unsigned)songs.count;
+        }
         else {
             const char *p=key+12;
             unsigned index=0;
+            size_t line;
             if (*p<'0' || *p>'9') return MAKTABASAUTI_E_OUT_OF_RANGE;
             do {
                 index=index*10u+(unsigned)(*p++-'0');
                 if (index>255u) return MAKTABASAUTI_E_OUT_OF_RANGE;
             } while (*p>='0' && *p<='9');
-            if (*p++!='.' || !word_equal(p,"start_line") || index>=songs.count)
+            if (*p++!='.' || !word_equal(p,"start_line"))
                 return MAKTABASAUTI_E_OUT_OF_RANGE;
-            value=songs.start_lines[index];
+            Atari8RmtResult r=atari8_rmt_subsong_at(info,index,&line);
+            if (r==ATARI8_RMT_EOF) return MAKTABASAUTI_E_OUT_OF_RANGE;
+            if (r!=ATARI8_RMT_OK) return map_result(r);
+            value=(unsigned)line;
         }
         int n=snprintf(integer_text,sizeof(integer_text),"%u",value);
         if (n<0 || (size_t)n>=sizeof(integer_text)) return MAKTABASAUTI_E_INTERNAL;

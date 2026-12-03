@@ -172,6 +172,9 @@ typedef struct {
  * Metadata-bearing v2 with multiple declared songs has no defined mapping
  * to line numbers and returns UNSUPPORTED. Errors leave the result unchanged. */
 Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs *result);
+/* Resolve one inferred entry without inspecting independent later entries.
+ * Returns EOF when a complete scan contains fewer entries than requested. */
+Atari8RmtResult atari8_rmt_subsong_at(const Atari8RmtInfo *info, size_t index, size_t *start_line);
 
 typedef struct {
     const uint8_t *data; /* NULL when the table entry is absent */

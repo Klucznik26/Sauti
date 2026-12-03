@@ -3776,6 +3776,13 @@ after the heuristic sequence boundary. In the 1,533-file extraction this
 resolved four inference errors. Three files still produce inference errors
 where candidate sequences overlap other data, and two have a different
 inferred song count from ASAP; the sequence boundaries remain heuristic.
+Selecting an individual inferred subsong or reading its `start_line` tag
+now stops after validating that entry, so unrelated malformed later entries
+do not block it. The `rmt.subsong.count` tag still scans the complete
+candidate region and reports an error if it cannot determine the count.
+In one previously failing seven-song file this makes the first five entries
+selectable; each matched 200 register rows against ASAP. The remaining two
+entries and the complete count remain unresolved for that file.
 For all 123 files where both players report multiple songs and their counts
 agree, all 522 inferred entries matched ASAP for 100 register rows each.
 The same 177 local modules also opened through the public MaktabaSauti API,
