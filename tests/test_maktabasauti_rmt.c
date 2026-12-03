@@ -488,6 +488,19 @@ static void subsong_test(void)
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_OUT_OF_RANGE && !state);
     opt.value="-1";
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    for (unsigned kind=0;kind<2u;++kind) {
+        static const char *outside[]={"256","4294967295","4294967296","999999999999999999999999999999"};
+        static const char *malformed[]={"-1","1x","999999999999999999999999999999x"};
+        opt.key=kind ? "rmt.subsong" : "rmt.start_line";
+        for (size_t i=0;i<sizeof(outside)/sizeof(outside[0]);++i) {
+            opt.value=outside[i];
+            CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_OUT_OF_RANGE && !state);
+        }
+        for (size_t i=0;i<sizeof(malformed)/sizeof(malformed[0]);++i) {
+            opt.value=malformed[i];
+            CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+        }
+    }
     { maktabasauti_option_t both[]={{"rmt.subsong","0"},{"rmt.start_line","0"}};
       h.options=both; h.count=2;
       CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state); }

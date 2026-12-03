@@ -722,6 +722,17 @@ static void subsong_test(const maktabasauti_registry_t *registry)
     CHECK(maktabasauti_io_from_memory(data,6u+0x3bu,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_E_OUT_OF_RANGE && !decoder);
     io.close(io.user);
+    for (unsigned kind=0;kind<2u;++kind) {
+        option.key=kind ? "rmt.subsong" : "rmt.start_line";
+        option.value="256";
+        CHECK(maktabasauti_io_from_memory(data,6u+0x3bu,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+        CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_E_OUT_OF_RANGE && !decoder);
+        io.close(io.user);
+        option.value="1x";
+        CHECK(maktabasauti_io_from_memory(data,6u+0x3bu,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+        CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_E_INVALID_ARGUMENT && !decoder);
+        io.close(io.user);
+    }
     /* A v2 declaration does not map song numbers to sequence lines, but an
      * explicitly selected line must reproduce the equivalent v1 audio. */
     { static const uint8_t meta[]="RMX1\x9b" "SONGS 2\x9b" "DEFSONG 1\x9b" "TIME 0:00.001\x9b" "TIME 0:00.250\x9b" "\0\x60";

@@ -48,6 +48,23 @@ static bool number(const char *text, uint32_t max, uint32_t *out)
     return true;
 }
 
+/* Keep syntactically valid indices distinguishable from malformed options,
+ * even when a decimal value is too large to fit in uint32_t. */
+static bool index_number(const char *text, uint32_t *out)
+{
+    uint32_t value=0;
+    if (!text || !*text) return false;
+    for (;*text;++text) {
+        if (*text<'0' || *text>'9') return false;
+        if (value<=255u) {
+            value=value*10u+(unsigned)(*text-'0');
+            if (value>255u) value=256u;
+        }
+    }
+    *out=value;
+    return true;
+}
+
 static bool utf8_valid(const uint8_t *text, size_t size)
 {
     size_t i=0;
@@ -129,10 +146,10 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     if (s && !word_equal(s,"filter") && !word_equal(s,"linked")) return false;
     if (s && word_equal(s,"linked")) out->tuning.present|=ATARI8_RMT_LINKED_FILTER_PRIORITY;
     s=host->option(host->user,"rmt.start_line");
-    if (s && !number(s,255,&out->start_line)) return false;
+    if (s && !index_number(s,&out->start_line)) return false;
     out->explicit_start_line=s!=NULL;
     s=host->option(host->user,"rmt.subsong");
-    if (s && !number(s,255,&out->subsong)) return false;
+    if (s && !index_number(s,&out->subsong)) return false;
     out->explicit_subsong=s!=NULL;
     s=host->option(host->user,"rmt.text_encoding");
     if (s && !word_equal(s,"utf8") && !word_equal(s,"latin1") && !word_equal(s,"atascii")) return false;
@@ -284,6 +301,9 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     if (mapped!=MAKTABASAUTI_OK) return mapped;
     if (!rmt_probe(NULL,data,size,NULL)) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     if (!options(host,&config)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    if ((config.explicit_start_line && config.start_line>255u) ||
+        (config.explicit_subsong && config.subsong>255u))
+        return MAKTABASAUTI_E_OUT_OF_RANGE;
     {
         Atari8RmtInfo module;
         result=atari8_rmt_parse(data,size,&module);
