@@ -80,14 +80,16 @@ def long_table_case(original, rng, crossing=False, wide=False):
     return data
 
 
-def zero_speed_command(data):
-    """Insert a zero-valued speed command before the first track event."""
+def speed_command(data, speed):
+    """Insert a speed command before the first track event."""
+    if not 0 <= speed <= 255:
+        raise ValueError("speed must be in 0..255")
     data=bytearray(data)
     module=memoryview(data)[6:]
     track=module[0x12]+256*module[0x13]-0x4000
     sequence=int.from_bytes(module[14:16],"little")-0x4000
     module.release()
-    data[6+track:6+track]=b'\x3f\x00'
+    data[6+track:6+track]=bytes((0x3f,speed))
     sequence+=2
     module=memoryview(data)[6:]
     module[14:16]=struct.pack('<H',0x4000+sequence)
@@ -120,6 +122,8 @@ def main():
     p.add_argument("--wide",action="store_true",help="vary all effect and envelope byte values in long instruments")
     p.add_argument("--zero-speed",action="store_true",help="test a zero initial song speed")
     p.add_argument("--zero-command",action="store_true",help="test a zero speed-change command")
+    p.add_argument("--song-speed",type=int,help="set the initial song speed (0..255)")
+    p.add_argument("--command-speed",type=int,help="insert a speed-change command (0..255)")
     p.add_argument("--fastplay",type=int,help="compare v2 FASTPLAY against an equivalent SAP schedule")
     a=p.parse_args()
     if sum((a.long,a.crossing,a.retrigger))>1:
@@ -133,6 +137,10 @@ def main():
         p.error("invalid case or frame count")
     if a.fastplay is not None and not 1<=a.fastplay<=32767:
         p.error("FASTPLAY must be in 1..32767")
+    if any(value is not None and not 0<=value<=255 for value in (a.song_speed,a.command_speed)):
+        p.error("song and command speeds must be in 0..255")
+    if (a.zero_speed and a.song_speed is not None) or (a.zero_command and a.command_speed is not None):
+        p.error("use only one option for each speed")
     rng=random.Random(a.seed)
     with tempfile.TemporaryDirectory(prefix="sauti-rmt-tables-") as tmp:
         path=Path(tmp)/"fixture.rmt"; sap_path=Path(tmp)/"reference.sap"
@@ -146,10 +154,10 @@ def main():
         start,end=matches[0]
         for case in range(a.cases):
             data=long_table_case(original,rng,a.crossing,a.wide) if a.long or a.crossing else table_case(original,rng,a.retrigger)
-            if a.zero_speed:
-                data[11]=0
-            if a.zero_command:
-                data=zero_speed_command(data)
+            if a.zero_speed or a.song_speed is not None:
+                data[11]=0 if a.zero_speed else a.song_speed
+            if a.zero_command or a.command_speed is not None:
+                data=speed_command(data,0 if a.zero_command else a.command_speed)
             path.write_bytes(v2_fastplay(data,a.fastplay) if a.fastplay is not None else data)
             header,count=re.subn(rb"(?m)^TIME [^\r\n]*",b"TIME 05:00",sap[:start])
             if count!=1 or header.count(b"TYPE B\r\n")!=1 or b"FASTPLAY " in header:

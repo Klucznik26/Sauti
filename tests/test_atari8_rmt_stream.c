@@ -138,7 +138,7 @@ static void failures(void)
     size_t n=fixture(data,false), produced;
     int16_t frames[5000][2];
     Atari8RmtStream *a=NULL;
-    data[6+0x29]=0x3f; data[6+0x2a]=0; /* illegal zero speed at next row */
+    data[6+0x29]=0x3f; data[6+0x2a]=0; /* command followed by invalid track data */
     CHECK(atari8_rmt_stream_open(&a,data,n,0,48000,false)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_seek(a,5000)==ATARI8_RMT_BAD_FORMAT && atari8_rmt_stream_tell(a)==0);
     CHECK(atari8_rmt_stream_read(a,frames,5000,&produced)==ATARI8_RMT_BAD_FORMAT &&

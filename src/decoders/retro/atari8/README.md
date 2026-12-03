@@ -3621,6 +3621,10 @@ same interpretation. Although the v1 specification defines speed-change
 command values as 1–255, the reference driver also interprets zero as 256;
 20 generated retrigger cases matched 20,000 sampled rows, and the scheduler
 and duration analysis preserve that behavior.
+For the other boundary, 10 generated cases each with an initial speed of
+255 or a speed command of 255 matched 20,000 sampled ASAP register rows
+in total. A native scheduler test also checks the exact row transition for
+both 0 and 255, in the header and in a command, at engine speeds 1–4.
 An additional early-pattern-end probe checks tempo commands on either side
 of a channel ending the pattern, followed by an independent next pattern.
 Across four engine speeds, three adjacent channel placements, four tempo

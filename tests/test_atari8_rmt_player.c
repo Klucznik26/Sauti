@@ -117,7 +117,7 @@ static void playback(bool stereo)
     }
     CHECK(player.frames==2100 && nonzero[0]>100 &&
           (stereo ? nonzero[1]>100 : nonzero[1]==0));
-    data[6+0x29]=0x3f; data[6+0x2a]=0; /* illegal zero speed */
+    data[6+0x29]=0x3f; data[6+0x2a]=0; /* speed command runs into invalid following data */
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
     for (unsigned i=0;i<3800;++i)
         CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
@@ -125,6 +125,35 @@ static void playback(bool stereo)
     for (unsigned i=0;i<200 && r==ATARI8_RMT_OK;++i)
         r=atari8_rmt_player_next(&player,frame);
     CHECK(r==ATARI8_RMT_BAD_FORMAT && player.frames<4000);
+}
+
+static void speed_boundary(void)
+{
+    for (unsigned engine=1;engine<=4;++engine) {
+        for (unsigned value=0;value<=255;value+=255) {
+            for (unsigned command=0;command<=1;++command) {
+                uint8_t data[128];
+                size_t n=fixture(data,false);
+                Atari8RmtPlayer player;
+                unsigned ticks=(value ? value : 256u)*engine;
+                data[12]=(uint8_t)engine;
+                if (command) {
+                    data[6+0x12]=0x33;
+                    data[n++]=0x3f; data[n++]=(uint8_t)value;
+                    data[n++]=0xc0; data[n++]=3; data[n++]=0x7e;
+                    data[4]=(uint8_t)(n-7u); data[5]=0x40;
+                } else data[11]=(uint8_t)value;
+                CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+                CHECK(atari8_rmt_player_register_tick(&player)==ATARI8_RMT_OK);
+                CHECK(player.song.pattern_row==1 && player.remaining_ticks==ticks-1u);
+                for (unsigned i=1;i<ticks;++i)
+                    CHECK(atari8_rmt_player_register_tick(&player)==ATARI8_RMT_OK);
+                CHECK(player.song.pattern_row==1 && player.remaining_ticks==0);
+                CHECK(atari8_rmt_player_register_tick(&player)==ATARI8_RMT_OK);
+                CHECK(player.song.pattern_row==2 && player.remaining_ticks==ticks-1u);
+            }
+        }
+    }
 }
 
 static void stale_invalid_instrument_preserves_voice(void)
@@ -949,7 +978,7 @@ int main(int argc, char **argv)
         CHECK(player.interval_cycles==312u*114u/speed);
         fractional_timing(false,speed); fractional_timing(true,speed);
     }
-    playback(false); playback(true);
+    playback(false); playback(true); speed_boundary();
     register_ticks(false,false); register_ticks(true,false);
     register_ticks(false,true); register_ticks(true,true);
     control_cycle(false,false,false); control_cycle(true,false,false);

@@ -5,7 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from probe_atari8_rmt_tables import long_table_case, table_case, v2_fastplay, zero_speed_command
+from probe_atari8_rmt_tables import long_table_case, table_case, v2_fastplay, speed_command
 
 FIXTURE=None
 
@@ -34,20 +34,24 @@ class TestTableFixture(unittest.TestCase):
         self.assertEqual(end,0x2000+len(ntsc[start+4:-6])-1)
         self.assertEqual(ntsc[-6:],bytes((0xe0,2,0xe1,2,end&255,end>>8)))
 
-    def test_zero_speed_command_layout(self):
+    def test_speed_command_layout(self):
         if FIXTURE is None:
             self.skipTest("generated mono fixture not supplied")
         original=FIXTURE.read_bytes()
         for seed in range(100):
             old=table_case(original,random.Random(seed),True)
-            data=zero_speed_command(old)
+            speed=(0,1,255)[seed%3]
+            data=speed_command(old,speed)
             module=data[6:]
             track=module[0x12]+256*module[0x13]-0x4000
             sequence=int.from_bytes(module[14:16],"little")-0x4000
-            self.assertEqual(module[track:track+2],b'\x3f\x00')
+            self.assertEqual(module[track:track+2],bytes((0x3f,speed)))
             self.assertEqual(module[track+2:sequence],old[6+track:6+sequence-2])
             self.assertEqual(module[sequence+4:sequence+8],bytes((0xfe,0,sequence&255,(0x4000+sequence)>>8)))
             self.assertEqual(int.from_bytes(data[4:6],"little"),0x4000+len(module)-1)
+        for invalid in (-1,256):
+            with self.assertRaises(ValueError):
+                speed_command(original,invalid)
 
     def test_crossing_layout(self):
         if FIXTURE is None:

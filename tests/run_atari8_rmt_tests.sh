@@ -201,6 +201,8 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_tables.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --long --wide --cases 100 --frames 150 --seed 20261208
         "$PYTHON" tests/probe_atari8_rmt_tables.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --zero-speed --retrigger --cases 10 --frames 1000 --seed 20261209
         "$PYTHON" tests/probe_atari8_rmt_tables.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --zero-command --retrigger --cases 10 --frames 1000 --seed 20261210
+        "$PYTHON" tests/probe_atari8_rmt_tables.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --song-speed 255 --retrigger --cases 10 --frames 1000 --seed 20261230
+        "$PYTHON" tests/probe_atari8_rmt_tables.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --command-speed 255 --retrigger --cases 10 --frames 1000 --seed 20261231
         for fastplay in 78 100 157 312 500 1000; do
             "$PYTHON" tests/probe_atari8_rmt_tables.py "$out/mono.rmt" "$out/registers" "$RMT_ASAPSCAN" --fastplay "$fastplay" --cases 20 --frames 80 --seed 20261225
         done
