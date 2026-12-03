@@ -254,6 +254,14 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     } else if ((value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
                         !p->experimental_slow_irq && !p->stimer_delay &&
                         !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
+                        !p->borrow_skip_slow[ch+1] && distance>=1u && distance<=4u &&
+                        p->counter[ch+1]>=2u && p->counter[ch+1]<=256u && p->counter[ch]>=2u) {
+                        /* A slow edge already in flight consumes one high
+                         * count after the timers are joined. */
+                        p->counter[ch+1]=(p->counter[ch+1]-2u)*256u+p->counter[ch]+3u;
+                    } else if ((value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
+                        !p->experimental_slow_irq && !p->stimer_delay &&
+                        !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
                         p->counter[ch+1] && p->counter[ch+1]<=256u && p->counter[ch]>=1u &&
                         (p->borrow_skip_slow[ch+1] || distance==0u || distance>4u)) {
                         /* A masked slow edge cannot reload the high timer

@@ -3328,7 +3328,12 @@ retained even while a high borrow is pending. The optional
 648 cases each. `--linked-switch-test` compares 39,200,800 low-channel clocks across 800
 deterministic fast join/unjoin sequences; `--linked-switch-both-test`
 compares both pure-tone outputs in those sequences. Both checks match the
-local reference; they do not establish accuracy for all modes.
+local reference; they do not establish accuracy for all modes. If a slow
+edge is already in flight when joining and the high counter exceeds one,
+the edge now consumes one high count. `--high-counter-join-test` and STIMER
+variants compare both outputs in 10,448 directed cases each. The broader
+`--linked-switch-high-frequency-diagnostic` changes both frequency bytes;
+it still reports differences and remains a diagnostic.
 When the low event is
 also imminent, `--pending-both-unjoin-test` and its STIMER variants compare
 both outputs in 2,540 directed cases each. Rejoining before that high

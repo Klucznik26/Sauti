@@ -7,7 +7,7 @@
 #include <string.h>
 
 /* Report, rather than hide, outstanding fast AUDF timing differences. */
-static int clock_switch_stress(bool linked_mode, bool strict, bool both)
+static int clock_switch_stress(bool linked_mode, bool strict, bool both, bool vary_high)
 {
     uint64_t compared=0,mismatches=0; unsigned first_seed=0,first_tick=0,first_ch=0,first_slow=0;
     for (unsigned slow=0;slow<2;++slow) for (unsigned ch=0;ch<=2;ch+=2)
@@ -54,6 +54,11 @@ static int clock_switch_stress(bool linked_mode, bool strict, bool both)
                 ad_pokey_write(&reference,(uint8_t)(2u*ch),next);
                 if (!atari8_pokey_write(&actual,(uint8_t)(2u*ch),next)) return 1;
             }
+            if (vary_high && (random&127u)==3u) {
+                uint8_t next=(uint8_t)((random>>16)&7u);
+                ad_pokey_write(&reference,(uint8_t)(2u*ch+2u),next);
+                if (!atari8_pokey_write(&actual,(uint8_t)(2u*ch+2u),next)) return 1;
+            }
             ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
             if (tick<1000u) continue;
             ++compared;
@@ -66,7 +71,7 @@ static int clock_switch_stress(bool linked_mode, bool strict, bool both)
     }
     printf("%s %s: %llu/%llu clocks differ; first divider=%u ch=%u seed=%u tick=%u\n",
            linked_mode && !strict ? "DIAGNOSTIC" : (mismatches ? "FAIL" : "PASS"),
-           linked_mode ? (both ? "linked switch, both channels" : "linked switch, low channel") : "clock switch with STIMER",(unsigned long long)mismatches,(unsigned long long)compared,first_slow,first_ch,first_seed,first_tick);
+           linked_mode ? (vary_high ? "linked switch, varying both frequencies" : (both ? "linked switch, both channels" : "linked switch, low channel")) : "clock switch with STIMER",(unsigned long long)mismatches,(unsigned long long)compared,first_slow,first_ch,first_seed,first_tick);
     return (strict || !linked_mode) && mismatches ? 1 : 0;
 }
 
@@ -115,6 +120,7 @@ static int linked_pending_reload_diagnostic(void)
 }
 
 static unsigned unjoin_high_write_delay;
+static bool joining_high_count;
 
 static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjoin, bool default_reset, bool overlap_diagnostic, unsigned high_finish) {
  unsigned cases=0, bad=0;
@@ -150,8 +156,10 @@ static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjo
   } else if (before_edge) {
    if (!p.counter[ch+1] || p.counter[ch+1]>256 || (d>0 && d<=4) ||
        (overlap_diagnostic ? p.counter[ch]!=1u : p.counter[ch]<2u)) continue;
-  } else if (p.counter[ch+1]!=1 || d<1 || d>4 ||
-             (overlap_diagnostic && (p.counter[ch]!=1u || (stimer_at==2 && d!=4u)))) continue;
+  } else if (d<1 || d>4 ||
+             (joining_high_count ? (p.counter[ch+1]<2u || p.counter[ch+1]>256u || p.counter[ch]<2u) :
+              (p.counter[ch+1]!=1u || (overlap_diagnostic &&
+               (p.counter[ch]!=1u || (stimer_at==2 && d!=4u)))))) continue;
   cases++;ad_pokey_write(&ref,W_AUDCTL,fast|slow|(unjoin ? 0 : join));atari8_pokey_write(&p,8,fast|slow|(unjoin ? 0 : join));
   if (stimer_at==0) { ad_pokey_write(&ref,W_STIMER,0); atari8_pokey_write(&p,9,0); }
   if (write && !unjoin_high_write_delay) {
@@ -815,6 +823,10 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay2-test")) return linked_pending_reload_test(2,false,false,false,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-delay3-test")) return linked_pending_reload_test(3,false,false,false,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-pending-stimer-test")) return linked_pending_reload_test(0,false,false,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--high-counter-join-test")) { joining_high_count=true; return linked_pending_reload_test(-1,false,false,false,false,false); }
+    if (argc==2 && !strcmp(argv[1],"--high-counter-join-stimer-test")) { joining_high_count=true; return linked_pending_reload_test(0,false,false,false,false,false); }
+    if (argc==2 && !strcmp(argv[1],"--high-counter-join-stimer1-test")) { joining_high_count=true; return linked_pending_reload_test(1,false,false,false,false,false); }
+    if (argc==2 && !strcmp(argv[1],"--high-counter-join-stimer2-test")) { joining_high_count=true; return linked_pending_reload_test(2,false,false,false,false,false); }
     if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-test")) return linked_pending_reload_test(-1,false,false,false,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-pending-reload-diagnostic")) return linked_pending_reload_diagnostic();
     if (argc==2 && !strcmp(argv[1],"--short-low-rejoin-test")) return pending_rejoin_test(-1,false,true);
@@ -838,10 +850,11 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--rapid-unjoin-test")) return pending_unjoin_test(-1,false);
     if (argc==2 && !strcmp(argv[1],"--rapid-unjoin-stimer-test")) return pending_unjoin_test(0,false);
     if (argc==2 && !strcmp(argv[1],"--rapid-unjoin-stimer1-test")) return pending_unjoin_test(1,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-switch-both-test")) return clock_switch_stress(true,true,true);
-    if (argc==2 && !strcmp(argv[1],"--linked-switch-test")) return clock_switch_stress(true,true,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-switch-diagnostic")) return clock_switch_stress(true,false,false);
-    if (argc==2 && !strcmp(argv[1],"--clock-switch-stress-test")) return clock_switch_stress(false,true,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-switch-high-frequency-diagnostic")) return clock_switch_stress(true,false,true,true);
+    if (argc==2 && !strcmp(argv[1],"--linked-switch-both-test")) return clock_switch_stress(true,true,true,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-switch-test")) return clock_switch_stress(true,true,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-switch-diagnostic")) return clock_switch_stress(true,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--clock-switch-stress-test")) return clock_switch_stress(false,true,false,false);
     if (argc==2 && !strcmp(argv[1],"--borrow-switch-test")) return fast_borrow_switch_test();
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
     if (argc==2 && !strcmp(argv[1],"--slow-frequency-test")) return slow_frequency_test();
