@@ -242,10 +242,12 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
          * provided the second voice does not itself enable filtering. */
         bool allow_last_join=ch%4u==3u && !second_filter[ch/4u] &&
             !inhibit_first_join[ch/4u];
-        /* A simultaneous filter from the other voice takes precedence over
-         * the low-channel divider for each pair. */
+        /* In the measured convention, a second active filter takes
+         * precedence over the first low-channel divider unless both
+         * filter bits were already set by instruments. */
         next.voice[ch].filter_already_enabled=
-            (ch%4u==0u && !second_filter[ch/4u] && (manual_audctl[ch/4u]&0x04u)) ||
+            (ch%4u==0u && (!second_filter[ch/4u] || (manual_audctl[ch/4u]&0x02u)) &&
+             (manual_audctl[ch/4u]&0x04u)) ||
             (ch%4u==2u && !first_filter[ch/4u] && (manual_audctl[ch/4u]&0x02u));
         next.voice[ch].inhibit_linked=linked_priority ? false :
             (ch%4u==1u ? inhibit_first_join[ch/4u] :
@@ -300,7 +302,8 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                 if (ch==0u && produced[chip*4u+3u] && output[chip*4u+3u].linked &&
                     !second_filter[chip] &&
                     (manual_audctl[chip]&0x04u)) continue;
-                uint8_t filter_frequency=ch==0u && first_filter_base_valid[chip] && !second_filter[chip] ? first_filter_base[chip] :
+                uint8_t filter_frequency=ch==0u && first_filter_base_valid[chip] &&
+                    (!second_filter[chip] || (manual_audctl[chip]&0x02u)) ? first_filter_base[chip] :
                     (ch==1u && self_filter_link[chip] ? self_filter_base[chip] : filter_source[ch]);
                 audf[ch+2u]=(uint8_t)(filter_frequency+output[index].filter_offset);
                 /* Volume-only output remains audible on the borrowed

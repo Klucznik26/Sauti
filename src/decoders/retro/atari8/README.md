@@ -2900,6 +2900,11 @@ special divider when the first filter is inactive. In the same two runs,
 the numbers of differing cases fell further from 34 to 27 and from 84 to 65;
 neither run gained a newly differing case. Mono and stereo tests cover both
 the second filter alone and simultaneous first/second filters.
+When instruments already set both filter bits, the first low channel can
+still use its special divider even with the second filter active. Modeling
+this reduced differing cases in those runs from 27 to 19 and from 65 to 55,
+again without newly differing cases in these samples. Other combinations
+remain unresolved.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,

@@ -407,7 +407,7 @@ static void filter_odd_test(bool stereo, unsigned filter_channel)
     }
 }
 
-static void preenabled_filter_odd_test(bool stereo, bool second_filter)
+static void preenabled_filter_odd_test(bool stereo, bool second_filter, bool both_preenabled)
 {
     uint8_t data[128]; size_t n=fixture(data,stereo);
     Atari8RmtPlayer player; Atari8RmtTuning tuning={0};
@@ -416,7 +416,7 @@ static void preenabled_filter_odd_test(bool stereo, bool second_filter)
     data[6+0x2b]=0;
     if (second_filter) data[6+0x2c]=0;
     if (stereo) { data[6+0x2f]=0; if (second_filter) data[6+0x30]=0; }
-    data[6+0x27]=0xd8; data[6+0x19]=0x04;
+    data[6+0x27]=0xd8; data[6+0x19]=both_preenabled ? 0x06 : 0x04;
     data[6+0x22]=data[6+0x25]=0x86; data[6+0x23]=data[6+0x26]=0;
     tuning.present=ATARI8_RMT_FILTER_ODD|ATARI8_RMT_LOW_UNMODULATED|
         ATARI8_RMT_PRESERVE_FILTER_VOICE|ATARI8_RMT_TUNING_ODD_DISTORTION|
@@ -429,9 +429,9 @@ static void preenabled_filter_odd_test(bool stereo, bool second_filter)
     CHECK(atari8_rmt_player_register_tick(&player)==ATARI8_RMT_OK);
     for (unsigned chip=0;chip<(stereo ? 2u : 1u);++chip) {
         const Atari8Pokey *p=&player.core.pokey[chip];
-        CHECK(p->audf[0]==(second_filter ? 63u : 31u));
+        CHECK(p->audf[0]==(second_filter && !both_preenabled ? 63u : 31u));
         CHECK(p->audf[2]==64u);
-        CHECK(p->audctl==(second_filter ? 0x06u : 0xd4u));
+        CHECK(p->audctl==(second_filter && !both_preenabled ? 0x06u : (both_preenabled ? 0xd6u : 0xd4u)));
     }
 }
 
@@ -1150,8 +1150,9 @@ int main(int argc, char **argv)
     filter_collision_test();
     filter_odd_test(false,0); filter_odd_test(false,1);
     filter_odd_test(true,0); filter_odd_test(true,1);
-    preenabled_filter_odd_test(false,false); preenabled_filter_odd_test(false,true);
-    preenabled_filter_odd_test(true,false); preenabled_filter_odd_test(true,true);
+    preenabled_filter_odd_test(false,false,false); preenabled_filter_odd_test(false,true,false);
+    preenabled_filter_odd_test(true,false,false); preenabled_filter_odd_test(true,true,false);
+    preenabled_filter_odd_test(false,true,true); preenabled_filter_odd_test(true,true,true);
     preenabled_second_filter_odd_test(false,false); preenabled_second_filter_odd_test(false,true);
     preenabled_second_filter_odd_test(true,false); preenabled_second_filter_odd_test(true,true);
     for (unsigned ch=0;ch<4;++ch) {
