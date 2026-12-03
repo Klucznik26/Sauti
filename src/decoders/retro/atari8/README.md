@@ -2911,6 +2911,11 @@ a muted voice still receives the first filter divider. Modeling that case
 reduced differing cases in the same two runs from 19 to 3 and from 55 to 8,
 with no newly differing cases in these samples. The remaining cases need
 separate analysis; the comparison is limited to this measured driver.
+The third channel can likewise retain its divider when only the first
+filter is pre-enabled, provided the second filter is not active. The same
+two comparisons then had two differing cases each, down from three and
+eight, with no newly differing cases in these samples. Other manual AUDCTL
+interactions remain unresolved.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,

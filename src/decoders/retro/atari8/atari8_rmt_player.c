@@ -248,8 +248,9 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         next.voice[ch].filter_already_enabled=
             (ch%4u==0u && (!second_filter[ch/4u] || (manual_audctl[ch/4u]&0x02u)) &&
              (manual_audctl[ch/4u]&0x04u)) ||
-            (ch%4u==2u && (!first_filter[ch/4u] || (manual_audctl[ch/4u]&0x04u)) &&
-             (manual_audctl[ch/4u]&0x02u));
+            (ch%4u==2u && ((!first_filter[ch/4u] && (manual_audctl[ch/4u]&0x02u)) ||
+                            (first_filter[ch/4u] && (manual_audctl[ch/4u]&0x04u) &&
+                             (!second_filter[ch/4u] || (manual_audctl[ch/4u]&0x02u)))));
         next.voice[ch].inhibit_linked=linked_priority ? false :
             (ch%4u==1u ? inhibit_first_join[ch/4u] :
              (filter_active[ch/4u] && !allow_last_join));
@@ -303,9 +304,10 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                 if (ch==0u && produced[chip*4u+3u] && output[chip*4u+3u].linked &&
                     !second_filter[chip] &&
                     (manual_audctl[chip]&0x04u)) continue;
-                /* With both filters pre-enabled, this measured player lets
+                /* With the first filter pre-enabled, this measured player lets
                  * an audible low-channel voice retain its own divider. */
-                if (ch==0u && (manual_audctl[chip]&0x06u)==0x06u &&
+                if (ch==0u && (manual_audctl[chip]&0x04u) &&
+                    (!second_filter[chip] || (manual_audctl[chip]&0x02u)) &&
                     produced[chip*4u+2u] && output[chip*4u+2u].low_unmodulated &&
                     (audc[2]&15u)) continue;
                 uint8_t filter_frequency=ch==0u && first_filter_base_valid[chip] &&
