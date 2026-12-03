@@ -3315,8 +3315,11 @@ compare both outputs in 6,064 directed cases each; the default reset variant
 checks 6,080 cases. A high borrow already in flight before a brief join
 is also preserved on unlinking. `--rapid-unjoin-test` and its simultaneous
 or one-clock-delayed STIMER variants compare both outputs in 7,876 directed
-cases each, including immediate frequency writes. The inverse conversion
-preserves both phases on unlinking when the counters permit it, including an imminent slow edge,
+cases each, including immediate frequency writes. Rejoining before that high
+event completes resumes it in the linked pipeline; the optional
+`--pending-rejoin-test`, delayed-write and STIMER variants compare both
+outputs in 8,664 cases each. The inverse conversion preserves both phases
+on unlinking when the counters permit it, including an imminent slow edge,
 which is masked because it began before unlinking. The conversion retains
 an in-flight low event through its final fast clock, including the carry
 into the high timer and a high event already in flight. The optional
