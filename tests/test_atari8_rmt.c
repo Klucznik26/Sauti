@@ -370,6 +370,21 @@ static void test_subsongs(void)
     m[0x28]=0xfe; m[0x29]=0; word(m+0x2a,0x4020);
     CHECK(atari8_rmt_parse(p,6u+0x2cu,&info)==ATARI8_RMT_OK &&
           atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1);
+    /* A real segment may end with padding shorter than a sequence entry.
+     * Complete patterns and the short stereo jump remain discoverable. */
+    for (unsigned extra=1;extra<=7;++extra) {
+        memset(m+0x2c,0xff,extra); word(p+4,0x402b+extra);
+        CHECK(atari8_rmt_parse(p,6u+0x2cu+extra,&info)==ATARI8_RMT_OK &&
+              atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1);
+    }
+    n=module(p,false,false); (void)n; m=p+6;
+    { static const uint8_t sequence[]={0,255,255,255,0xfe,0,0x20,0x40};
+      memcpy(m+0x20,sequence,sizeof(sequence)); }
+    for (unsigned extra=1;extra<=3;++extra) {
+        memset(m+0x28,0xff,extra); word(p+4,0x4027+extra);
+        CHECK(atari8_rmt_parse(p,6u+0x28u+extra,&info)==ATARI8_RMT_OK &&
+              atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==1);
+    }
     n=module(p,false,false); (void)n; m=p+6;
     word(p+4,0x4042); word(m+0x10,0x4030);
     { static const uint8_t sequence[]={0,255,255,255,0xfe,0,0x20,0x40,

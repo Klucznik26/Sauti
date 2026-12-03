@@ -705,8 +705,14 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
     if (remainder) {
         /* A data pointer can fall inside an otherwise valid sequence line.
          * Include that line in the candidate region; sequence_line still
-         * checks that its actual bytes exist and encode a valid entry. */
-        ++lines;
+         * checks that its actual bytes exist and encode a valid entry.
+         * At the actual end of the segment, however, a short suffix is not
+         * a candidate unless it contains a complete jump entry. */
+        size_t available=info->sequence_size-lines*info->channels;
+        Atari8RmtSequenceLine last;
+        if (available>=info->channels ||
+            (available>=4u && sequence_offset(info,lines*info->channels,false,&last)==ATARI8_RMT_OK))
+            ++lines;
     }
     if (!lines || lines>256u) return ATARI8_RMT_BAD_FORMAT;
     size_t legacy=legacy_default_line(info);

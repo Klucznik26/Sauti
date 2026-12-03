@@ -3769,6 +3769,15 @@ duplicates. These comparisons use ASAP's standard RMT replay, not necessarily
 the original SAP players, and do not establish PCM fidelity. The corpus probe
 offers `--logical` to avoid generating PCM; its register dump is separately
 checked against rendered traces in mono and stereo at engine speeds 1–8.
+An incomplete trailing sequence entry no longer causes subsong inference to
+fail when the complete preceding entries are valid. A short final stereo
+jump is still recognized, as is a full entry that shares bytes with data
+after the heuristic sequence boundary. In the 1,533-file extraction this
+resolved four inference errors. Three files still produce inference errors
+where candidate sequences overlap other data, and two have a different
+inferred song count from ASAP; the sequence boundaries remain heuristic.
+For all 123 files where both players report multiple songs and their counts
+agree, all 522 inferred entries matched ASAP for 100 register rows each.
 The same 177 local modules also opened through the public MaktabaSauti API,
 rendered 47,232 frames, and reproduced identical samples after exact seeks
 to frame 15,488 and back to frame zero. This verifies seeking and ownership,
