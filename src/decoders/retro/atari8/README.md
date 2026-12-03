@@ -3299,10 +3299,14 @@ event with two to four clocks remaining. The optional
 compare both outputs over 3,000 clocks in 196,752 cases, with selected
 frequency changes and, in the latter, a simultaneous STIMER. These directed
 cases cover both pairs and slow dividers; they do not establish general
-transition accuracy. The optional `--linked-join-last-low-diagnostic`
-isolates joining away from a slow edge with the low timer one clock from
-its event: all 13,104 directed cases currently differ from the reference.
-The diagnostic reports the known gap and does not certify playback accuracy.
+transition accuracy. Joining with the independent low timer one clock from
+its event preserves that event and its captured frequency before the joined
+low byte begins wrapping. The optional `--linked-join-last-low-test` and
+its STIMER variants compare both outputs across 13,104 directed cases each;
+`--linked-join-last-low-default-test` checks 13,072 cases with the default
+reset model. These cases include frequency writes immediately after joining,
+both pairs and both slow dividers; other transition combinations remain
+approximate.
 The inverse conversion preserves both phases on
 unlinking when the counters permit it, including an imminent slow edge,
 which is masked because it began before unlinking. The conversion retains

@@ -15,6 +15,8 @@ typedef struct {
     uint8_t deferred_join_event[4]; /* in-flight low event across pair reload */
     bool join_late_low[4]; /* short low reload overlaps a high borrow */
     bool join_pending_borrow[4]; /* high borrow captured when joining */
+    bool join_last_low[4]; /* independent low event pending at join */
+    uint8_t join_last_freq[4]; /* frequency captured before the join */
     bool unjoin_last_low[4]; /* last low borrow still belongs to the pair */
     uint8_t unjoin_delayed_high[4]; /* high event already in flight */
     bool join_preserve_low[4]; /* one-clock join: retain low timer phase */
