@@ -1636,7 +1636,12 @@ accept RMX1 plus its required run-address segment when the metadata contains
 quoted NAME, AUTHOR and DATE fields, optional SONGS 1,
 DEFSONG 0, NTSC, STEREO, FASTPLAY and one valid TIME. FASTPLAY specifies
 1–32767 scanlines of 114 cycles per player call; without it, the existing
-engine-speed-based timing remains unchanged. NTSC selects the NTSC clock
+engine-speed-based timing remains unchanged. The explicit `rmt.fastplay`
+option accepts 1–32767 scanlines and overrides both the header-derived
+interval and v2 FASTPLAY metadata; it is retained across seek and used in
+cycle-derived duration. A local RMT extracted from a SAP with FASTPLAY 112
+matched all registers for 1,000 sampled frames when configured with that
+option. The value is not inferable from a v1 RMT alone. NTSC selects the NTSC clock
 unless the caller explicitly supplies `rmt.clock`; STEREO is checked
 against the module header. The text fields are exposed as title,
 artist/author and date tags; no embedded display code is executed. By

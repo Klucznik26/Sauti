@@ -52,5 +52,6 @@ Atari8RmtResult atari8_rmt_player_set_tuning(Atari8RmtPlayer *player,
                                               const Atari8RmtTuning *tuning);
 /* Diagnostic experiment only; select before producing any PCM. */
 Atari8RmtResult atari8_rmt_player_set_timed_writes(Atari8RmtPlayer *player, bool enabled);
+Atari8RmtResult atari8_rmt_player_set_fastplay(Atari8RmtPlayer *player, uint16_t scanlines);
 
 #endif

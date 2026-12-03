@@ -246,6 +246,27 @@ static void v2_fastplay(bool stereo, bool ntsc)
     CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&
           !memcmp(before,after,128u*info.channels*sizeof(int16_t)));
     maktabasauti_rmt_desc.close(state); state=NULL;
+    { maktabasauti_option_t opts[]={{"rmt.fastplay","100"},{"rmt.clock","ntsc"}};
+      uint8_t version=data[13]; size_t saved_size=h.size;
+      data[13]=1; h.size=6u+(stereo ? 0x37u : 0x33u); h.options=opts; h.count=ntsc ? 2u : 1u;
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+      CHECK(info.total_frames==(uint64_t)16u*100u*114u*48000u*(ntsc ? 2u : 1u)/(ntsc ? 3579545u : 1773447u));
+      CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 && !memcmp(before,after,128u*info.channels*sizeof(int16_t)));
+      CHECK(maktabasauti_rmt_desc.seek(state,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==0);
+      CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && !memcmp(before,after,128u*info.channels*sizeof(int16_t)));
+      maktabasauti_rmt_desc.close(state); state=NULL; data[13]=version; h.size=saved_size;
+      opts[0].value="112";
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK &&
+            info.total_frames==(uint64_t)16u*112u*114u*48000u*(ntsc ? 2u : 1u)/(ntsc ? 3579545u : 1773447u));
+      maktabasauti_rmt_desc.close(state); state=NULL;
+      opts[0].value="0"; CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT);
+      opts[0].value="32768"; CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT); }
+    { maktabasauti_option_t opts[]={{"rmt.fastplay","100"},{"rmt.loop_basis","control"},{"rmt.clock","ntsc"}};
+      h.options=opts; h.count=ntsc ? 3u : 2u;
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK &&
+            info.total_frames==(uint64_t)17u*100u*114u*48000u*(ntsc ? 2u : 1u)/(ntsc ? 3579545u : 1773447u));
+      CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && !memcmp(before,after,128u*info.channels*sizeof(int16_t)));
+      maktabasauti_rmt_desc.close(state); state=NULL; }
     { maktabasauti_option_t opts[]={{"rmt.loop_basis","control"},{"rmt.clock","ntsc"}};
       h.options=opts; h.count=ntsc ? 2u : 1u;
       CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK &&

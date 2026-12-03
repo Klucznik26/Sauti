@@ -53,6 +53,7 @@ int main(int argc, char **argv)
     long size;
     unsigned long ticks;
     unsigned long start_line=0;
+    unsigned long fastplay=0;
     char *end;
     int16_t frame[2];
     Atari8RmtTuning tuning;
@@ -64,6 +65,12 @@ int main(int argc, char **argv)
     if (errno || *end || !ticks || ticks>15000) return 2;
     for (int i=3;i<argc;++i) {
         if (!strcmp(argv[i],"--tuning") && !tuning_path && i+1<argc) tuning_path=argv[++i];
+        else if (!strcmp(argv[i],"--fastplay") && !fastplay && i+1<argc) {
+            const char *value=argv[++i];
+            if (!*value || *value=='-') return 2;
+            errno=0; fastplay=strtoul(value,&end,10);
+            if (errno || *end || !fastplay || fastplay>32767u) return 2;
+        }
         else if (!strcmp(argv[i],"--start-line") && !start_option && i+1<argc) {
             const char *value=argv[++i];
             if (!*value || *value=='-') return 2;
@@ -96,8 +103,11 @@ int main(int argc, char **argv)
     if (atari8_rmt_player_open(player,data,(size_t)size,start_line,48000,info.metadata_ntsc)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
     }
-    if (logical && (timed || debug || info.metadata_fastplay)) {
+    if (logical && (timed || debug || info.metadata_fastplay || fastplay)) {
         free(data); free(player); return 2;
+    }
+    if (fastplay && atari8_rmt_player_set_fastplay(player,(uint16_t)fastplay)!=ATARI8_RMT_OK) {
+        free(data); free(player); return 1;
     }
     if (timed && atari8_rmt_player_set_timed_writes(player,true)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
@@ -126,16 +136,16 @@ int main(int argc, char **argv)
         unsigned lines=info.metadata_ntsc ? 262u : 312u;
         uint64_t cycles=(uint64_t)tick*lines*114u +
                         (uint64_t)(player->song.info.engine_speed-1u)*player->interval_cycles;
-        if (player->song.info.metadata_fastplay)
+        if (player->song.info.metadata_fastplay || fastplay)
             cycles=((uint64_t)tick+1u)*lines*114u;
         uint64_t target=cycles*player->pcm.cycle_units/player->pcm.clock_units+1u;
-        while (!logical && (info.metadata_fastplay ? elapsed_cycles<cycles : player->frames<target)) {
+        while (!logical && (info.metadata_fastplay || fastplay ? elapsed_cycles<cycles : player->frames<target)) {
             Atari8RmtSong before;
             if (debug) before=player->song;
             bool ready=false;
-            Atari8RmtResult r=info.metadata_fastplay ?
+            Atari8RmtResult r=(info.metadata_fastplay || fastplay) ?
                 atari8_rmt_player_cycle(player,frame,&ready) : atari8_rmt_player_next(player,frame);
-            if (info.metadata_fastplay) ++elapsed_cycles;
+            if (info.metadata_fastplay || fastplay) ++elapsed_cycles;
             if (debug && (before.pattern_row!=player->song.pattern_row ||
                           before.sequence_line!=player->song.sequence_line ||
                           before.need_pattern!=player->song.need_pattern)) {

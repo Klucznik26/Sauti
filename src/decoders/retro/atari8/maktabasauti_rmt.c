@@ -17,7 +17,7 @@ typedef struct {
 } RmtCodec;
 
 typedef struct {
-    uint32_t rate, loops, start_line, subsong;
+    uint32_t rate, loops, start_line, subsong, fastplay;
     bool ntsc, explicit_clock, infinite, explicit_loops, explicit_rmt_loops, text_latin1, text_atascii;
     bool explicit_start_line, explicit_subsong, timed_writes, control_loop;
     Atari8RmtTuning tuning;
@@ -124,6 +124,8 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     s=host->option(host->user,"sample_rate");
     if (!s) s=host->option(host->user,"rmt.sample_rate");
     if (s && (!number(s,192000,&out->rate) || out->rate<8000u)) return false;
+    s=host->option(host->user,"rmt.fastplay");
+    if (s && (!number(s,32767u,&out->fastplay) || !out->fastplay)) return false;
     s=host->option(host->user,"rmt.clock");
     if (s && !word_equal(s,"pal") && !word_equal(s,"ntsc")) return false;
     if (s) { out->ntsc=word_equal(s,"ntsc"); out->explicit_clock=true; }
@@ -342,6 +344,10 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     allocator=(Atari8RmtAllocator){(void *)host,host_alloc,host_free};
     result=atari8_rmt_stream_open_alloc(&codec->stream,data,size,config.start_line,config.rate,config.ntsc,&allocator);
     if (result!=ATARI8_RMT_OK) { host->free(host->user,codec); return map_result(result); }
+    if (config.fastplay) {
+        result=atari8_rmt_stream_set_fastplay(codec->stream,(uint16_t)config.fastplay);
+        if (result!=ATARI8_RMT_OK) { atari8_rmt_stream_close(codec->stream); host->free(host->user,codec); return map_result(result); }
+    }
     if (config.timed_writes) {
         result=atari8_rmt_stream_set_timed_writes(codec->stream,true);
         if (result!=ATARI8_RMT_OK) { atari8_rmt_stream_close(codec->stream); host->free(host->user,codec); return map_result(result); }

@@ -14,6 +14,7 @@ struct Atari8RmtStream {
     Atari8RmtPlayer player;
     Atari8RmtTuning tuning;
     bool has_tuning, timed_writes;
+    uint16_t fastplay;
     Atari8RmtPlayer *checkpoints[RMT_CHECKPOINT_COUNT];
     uint64_t last_seek_replayed;
     uint64_t length;
@@ -129,6 +130,7 @@ Atari8RmtResult atari8_rmt_stream_set_tuning(Atari8RmtStream *stream,
         Atari8RmtResult r=atari8_rmt_player_open(&initial,stream->source,stream->size,
                                                   stream->start_line,stream->rate,stream->ntsc);
         if (r!=ATARI8_RMT_OK) return r;
+        if (stream->fastplay && (r=atari8_rmt_player_set_fastplay(&initial,stream->fastplay))!=ATARI8_RMT_OK) return r;
         r=atari8_rmt_player_set_tuning(&initial,tuning);
         if (r!=ATARI8_RMT_OK) return r;
         r=atari8_rmt_player_control_cycle(&initial,stream->control_max_ticks,&cycle);
@@ -147,6 +149,22 @@ Atari8RmtResult atari8_rmt_stream_set_tuning(Atari8RmtStream *stream,
     else memset(&stream->tuning,0,sizeof(stream->tuning));
     stream->has_tuning=tuning!=NULL;
     return atari8_rmt_player_set_tuning(&stream->player,stream->has_tuning ? &stream->tuning : NULL);
+}
+
+Atari8RmtResult atari8_rmt_stream_set_fastplay(Atari8RmtStream *stream, uint16_t scanlines)
+{
+    Atari8RmtResult r;
+    if (!stream || stream->limited) return ATARI8_RMT_BAD_FORMAT;
+    r=atari8_rmt_player_set_fastplay(&stream->player,scanlines);
+    if (r!=ATARI8_RMT_OK) return r;
+    for (unsigned i=0;i<RMT_CHECKPOINT_COUNT;++i) {
+        if (stream->checkpoints[i]) {
+            stream->allocator.free(stream->allocator.user,stream->checkpoints[i]);
+            stream->checkpoints[i]=NULL;
+        }
+    }
+    stream->fastplay=scanlines;
+    return ATARI8_RMT_OK;
 }
 
 Atari8RmtResult atari8_rmt_stream_set_timed_writes(Atari8RmtStream *stream, bool enabled)
@@ -214,6 +232,7 @@ Atari8RmtResult atari8_rmt_stream_set_control_cycle_limit(Atari8RmtStream *strea
     result=atari8_rmt_player_open(&initial,stream->source,stream->size,
                                   stream->start_line,stream->rate,stream->ntsc);
     if (result!=ATARI8_RMT_OK) return result;
+    if (stream->fastplay && (result=atari8_rmt_player_set_fastplay(&initial,stream->fastplay))!=ATARI8_RMT_OK) return result;
     if (stream->has_tuning) {
         result=atari8_rmt_player_set_tuning(&initial,&stream->tuning);
         if (result!=ATARI8_RMT_OK) return result;
@@ -285,6 +304,7 @@ Atari8RmtResult atari8_rmt_stream_seek(Atari8RmtStream *stream, uint64_t positio
         result=atari8_rmt_player_open(&next,stream->source,stream->size,
                                       stream->start_line,stream->rate,stream->ntsc);
         if (result!=ATARI8_RMT_OK) return result;
+        if (stream->fastplay && (result=atari8_rmt_player_set_fastplay(&next,stream->fastplay))!=ATARI8_RMT_OK) return result;
         if (stream->timed_writes) {
             result=atari8_rmt_player_set_timed_writes(&next,true);
             if (result!=ATARI8_RMT_OK) return result;
