@@ -2838,6 +2838,13 @@ modified driver, its default profile differed while the measured profile
 matched all 18 registers for 1,000 sampled frames. The exported options also
 reproduced 2,048 stereo PCM frames from that profile through the public
 adapter. No reference song, player or measured options are bundled.
+The diagnostic accepts both generated mono and stereo fixtures. Pass
+`--fastplay N` when the reference SAP uses an explicit call interval; the
+target comparison then uses that interval and exported options include
+`rmt.fastplay`. A local mono RMT using a modified player differed in all
+four frequency registers with the default profile, but its measured profile
+matched all nine registers for 5,000 sampled frames. The optional ASAP suite
+also exercises measurement and option export against a generated mono SAP.
 
 ### RMT volume-slide phase correction
 

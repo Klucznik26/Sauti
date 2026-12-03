@@ -72,9 +72,22 @@ def read_reference(executable, path, count, song=None):
     return result
 
 
+def probe_module(fixture, channels, note, distortion, channel, offset):
+    """Set one probe voice without overwriting the following sequence jump."""
+    if channels not in (4,8) or not 0<=channel<channels:
+        raise ValueError("invalid probe channel")
+    module=bytearray(fixture)
+    module[6+0x27]=0xc0|note
+    module[6+0x22]=module[6+0x25]=distortion
+    module[6+0x23]=module[6+0x26]=offset
+    module[6+0x2b:6+0x2b+channels]=bytes([255]*channels)
+    module[6+0x2b+channel]=0
+    return module
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("fixture", type=Path, help="stereo fixture from test_atari8_rmt_player")
+    parser.add_argument("fixture", type=Path, help="mono or stereo fixture from test_atari8_rmt_player")
     parser.add_argument("reference_sap", type=Path, help="local SAP using the driver being measured")
     parser.add_argument("target_rmt", type=Path, help="local RMT corresponding to reference SAP")
     parser.add_argument("asapscan", type=Path)
@@ -88,12 +101,17 @@ def main():
     parser.add_argument("--mute-linked-dac",action="store_true",help="mute a borrowed volume-only channel")
     parser.add_argument("--linked-filter-priority",action="store_true",help="give joined bass priority over conflicting filters")
     parser.add_argument("--options-json",type=Path,help="write measured MaktabaSauti options to this JSON file")
+    parser.add_argument("--fastplay",type=int,help="reference player interval in scanlines")
     args = parser.parse_args()
     if not 1 <= args.frames <= 15000:
         parser.error("frames must be 1..15000")
+    if args.fastplay is not None and not 1 <= args.fastplay <= 32767:
+        parser.error("fastplay must be 1..32767")
     fixture = args.fixture.read_bytes()
-    if len(fixture) != 6+0x37 or fixture[6:10] != b"RMT8":
-        parser.error("expected stereo fixture from test_atari8_rmt_player")
+    if (len(fixture),fixture[6:10]) not in ((6+0x33,b"RMT4"),(6+0x37,b"RMT8")):
+        parser.error("expected mono or stereo fixture from test_atari8_rmt_player")
+    channels=8 if fixture[9]==ord('8') else 4
+    register_count=18 if channels==8 else 9
     sap = args.reference_sap.read_bytes()
     load = int.from_bytes(fixture[2:4], "little")
     matches = [segment for segment in segments(sap) if segment[0] == load]
@@ -107,16 +125,11 @@ def main():
         tmpdir = Path(tmp)
         synthetic = tmpdir / "probe.sap"
         def probe(note, distortion, channel, offset=0):
-            module = bytearray(fixture)
-            module[6+0x27] = 0xc0 | note
-            module[6+0x22] = module[6+0x25] = distortion
-            module[6+0x23] = module[6+0x26] = offset
-            module[6+0x2b:6+0x33] = bytes([255]*8)
-            module[6+0x2b+channel] = 0
+            module=probe_module(fixture,channels,note,distortion,channel,offset)
             synthetic.write_bytes(sap[:start]+module[2:]+sap[end:])
             row = read_reference(args.asapscan.resolve(), synthetic, 1)[0]
-            if len(row) != 18:
-                raise RuntimeError("expected stereo POKEY reference")
+            if len(row) != register_count:
+                raise RuntimeError("reference SAP channel count differs from fixture")
             return row
         dispatch = bytearray()
         silent8 = bytearray()
@@ -174,18 +187,20 @@ def main():
                 extra=extra+["--mute-linked-dac"]
             if args.linked_filter_priority:
                 extra=extra+["--linked-filter-priority"]
+            if args.fastplay is not None:
+                extra=extra+["--fastplay",str(args.fastplay)]
             debug = ["d"] if label=="measured" and args.inspect is not None else []
             proc = subprocess.run([str(args.sauti_dump.resolve()),str(args.target_rmt),str(args.frames)]+extra+debug,
                                   capture_output=True,text=True)
             lines = proc.stdout.splitlines()
             if proc.returncode or len(lines)!=args.frames:
                 raise RuntimeError(f"Sauti failed: {proc.stderr}")
-            counts = [0]*18
-            examples = [[] for _ in range(18)]
+            counts = [0]*register_count
+            examples = [[] for _ in range(register_count)]
             for tick, (row, ref) in enumerate(zip(lines,reference)):
                 values=[int(x,16) for x in row.split()[1:]]
-                if len(values)!=18 or len(ref)!=18:
-                    raise RuntimeError("expected stereo rows")
+                if len(values)!=register_count or len(ref)!=register_count:
+                    raise RuntimeError("reference and target channel counts differ")
                 counts=[count+(a==b) for count,a,b in zip(counts,values,ref)]
                 for i,(a,b) in enumerate(zip(values,ref)):
                     if a!=b and len(examples[i])<args.examples:
@@ -207,6 +222,7 @@ def main():
             if args.hold_linked_voice: options['rmt.linked_voice']='hold'
             if args.mute_linked_dac: options['rmt.linked_dac']='mute'
             if args.linked_filter_priority: options['rmt.linked_filter']='linked'
+            if args.fastplay is not None: options['rmt.fastplay']=str(args.fastplay)
             args.options_json.write_text(json.dumps(options,indent=2,sort_keys=True)+'\n',encoding='utf-8')
             print(f"wrote measured options to {args.options_json}")
 

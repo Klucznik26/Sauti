@@ -1,10 +1,24 @@
 #!/usr/bin/env python3
 """Check export of measured driver tuning as public decoder options."""
 import unittest
-from probe_atari8_rmt_driver_tuning import tuning_options
+from probe_atari8_rmt_driver_tuning import probe_module, tuning_options
 
 
 class TestTuningOptions(unittest.TestCase):
+    def test_probe_preserves_sequence_jump(self):
+        for channels in (4,8):
+            fixture=bytearray(6+0x2b+channels+4)
+            fixture[6+0x2b+channels:]=b'\xfe\x00\x2b\x40'
+            for channel in range(channels):
+                result=probe_module(fixture,channels,24,10,channel,1)
+                self.assertEqual(result[6+0x2b+channels:],b'\xfe\x00\x2b\x40')
+                self.assertEqual(result[6+0x2b:6+0x2b+channels],
+                                 bytes(0 if i==channel else 255 for i in range(channels)))
+                self.assertEqual(result[6+0x27],0xd8)
+                self.assertEqual((result[6+0x22],result[6+0x25]),(10,10))
+            with self.assertRaises(ValueError):
+                probe_module(fixture,channels,24,10,channels,0)
+
     def test_tables_and_masks(self):
         tables=[bytes((i+n)&255 for n in range(61)) for i in range(8)]
         linked=[[i*1000+n for n in range(61)] for i in range(8)]
