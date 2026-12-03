@@ -12,6 +12,7 @@
 #define CHECKPOINT_MAX_UNREAD 65536u
 
 typedef struct {
+    Atari8SapAllocator allocator;
     Atari8Sapb decoder;
     int16_t (*buffer)[2];
     size_t capacity, begin, end;
@@ -21,6 +22,7 @@ typedef struct {
 } StreamState;
 
 struct Atari8SapbStream {
+    Atari8SapAllocator allocator;
     uint8_t *source;
     size_t size;
     int song;
@@ -42,7 +44,7 @@ static void capture(void *context, const int16_t frame[2])
             s->buffer_failed=true;
             return;
         }
-        void *p=realloc(s->buffer,cap*sizeof(*s->buffer));
+        void *p=s->allocator.realloc(s->allocator.user,s->buffer,cap*sizeof(*s->buffer));
         if (!p) {
             s->buffer_failed=true;
             return;
@@ -58,8 +60,9 @@ static void capture(void *context, const int16_t frame[2])
 static void free_state(StreamState *s)
 {
     if (s) {
-        free(s->buffer);
-        free(s);
+        Atari8SapAllocator a=s->allocator;
+        if (s->buffer) a.free(a.user,s->buffer);
+        a.free(a.user,s);
     }
 }
 
@@ -70,7 +73,7 @@ static void free_state(StreamState *s)
 static Atari8SapbResult clone_state(const StreamState *src, StreamState **out)
 {
     *out=NULL;
-    StreamState *s=malloc(sizeof(*s));
+    StreamState *s=src->allocator.alloc(src->allocator.user,sizeof(*s));
     if (!s) return ATARI8_SAPB_RUNTIME;
     *s=*src;
     s->buffer=NULL;
@@ -79,7 +82,7 @@ static Atari8SapbResult clone_state(const StreamState *src, StreamState **out)
     s->decoder.machine.sink_context=s;
     size_t unread=src->end-src->begin;
     if (unread) {
-        s->buffer=malloc(unread*sizeof(*s->buffer));
+        s->buffer=s->allocator.alloc(s->allocator.user,unread*sizeof(*s->buffer));
         if (!s->buffer) {
             free_state(s);
             return ATARI8_SAPB_RUNTIME;
@@ -112,8 +115,9 @@ static void remember(Atari8SapbStream *owner,const StreamState *s)
 static Atari8SapbResult new_state(const Atari8SapbStream *owner, StreamState **out)
 {
     *out=NULL;
-    StreamState *s=calloc(1,sizeof(*s));
+    StreamState *s=owner->allocator.alloc(owner->allocator.user,sizeof(*s));
     if (!s) return ATARI8_SAPB_RUNTIME;
+    memset(s,0,sizeof(*s)); s->allocator=owner->allocator;
     Atari8SapbResult r=atari8_sapb_open_mode(&s->decoder,owner->source,
         owner->size,owner->song,owner->rate,capture,s,owner->frame_restart);
     if (r!=ATARI8_SAPB_OK) {
@@ -126,19 +130,21 @@ static Atari8SapbResult new_state(const Atari8SapbStream *owner, StreamState **o
     return ATARI8_SAPB_OK;
 }
 
-Atari8SapbResult atari8_sapb_stream_open(Atari8SapbStream **out,
+Atari8SapbResult atari8_sapb_stream_open_alloc(Atari8SapbStream **out,
     const uint8_t *data, size_t size, int song, uint32_t rate,
-    bool declared_eof, bool frame_restart)
+    bool declared_eof, bool frame_restart, const Atari8SapAllocator *allocator)
 {
     if (!out) return ATARI8_SAPB_BAD_FORMAT;
     *out=NULL;
+    if (!allocator || !allocator->alloc || !allocator->realloc || !allocator->free) return ATARI8_SAPB_BAD_FORMAT;
     if (!data || !size || size>8u*1024u*1024u)
         return ATARI8_SAPB_BAD_FORMAT;
-    Atari8SapbStream *s=calloc(1,sizeof(*s));
+    Atari8SapbStream *s=allocator->alloc(allocator->user,sizeof(*s));
     if (!s) return ATARI8_SAPB_RUNTIME;
-    s->source=malloc(size);
+    memset(s,0,sizeof(*s)); s->allocator=*allocator;
+    s->source=allocator->alloc(allocator->user,size);
     if (!s->source) {
-        free(s);
+        allocator->free(allocator->user,s);
         return ATARI8_SAPB_RUNTIME;
     }
     memcpy(s->source,data,size);
@@ -156,14 +162,26 @@ Atari8SapbResult atari8_sapb_stream_open(Atari8SapbStream **out,
     return ATARI8_SAPB_OK;
 }
 
+static void *default_alloc(void *user,size_t size) { (void)user; return malloc(size); }
+static void *default_realloc(void *user,void *ptr,size_t size) { (void)user; return realloc(ptr,size); }
+static void default_free(void *user,void *ptr) { (void)user; free(ptr); }
+
+Atari8SapbResult atari8_sapb_stream_open(Atari8SapbStream **out,
+    const uint8_t *data,size_t size,int song,uint32_t rate,bool declared_eof,bool frame_restart)
+{
+    const Atari8SapAllocator a={NULL,default_alloc,default_realloc,default_free};
+    return atari8_sapb_stream_open_alloc(out,data,size,song,rate,declared_eof,frame_restart,&a);
+}
+
 void atari8_sapb_stream_close(Atari8SapbStream *s)
 {
     if (s) {
         free_state(s->state);
         for (unsigned i=0;i<CHECKPOINT_COUNT;++i)
             free_state(s->checkpoints[i]);
-        free(s->source);
-        free(s);
+        Atari8SapAllocator a=s->allocator;
+        if (s->source) a.free(a.user,s->source);
+        a.free(a.user,s);
     }
 }
 

@@ -2197,6 +2197,8 @@ MKS_LEGACY_SRC := src/decoders/retro/atari/maktabasauti_dvs.c src/decoders/retro
                   src/decoders/retro/atari/sauti_decoder_dvsm.c src/decoders/retro/atari/sauti_decoder_dtm.c src/decoders/retro/atari/sauti_decoder_ym.c src/sauti_decoder.c
 MKS_RMT_SRC := src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/atari8_rmt_voice.c src/decoders/retro/atari8/atari8_rmt_player.c src/decoders/retro/atari8/atari8_rmt_stream.c src/decoders/retro/atari8/atari8_rmt_cycle.c src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_core.c src/decoders/retro/atari8/atari8_pcm.c src/decoders/retro/atari8/maktabasauti_rmt.c
 MKS_LEGACY_SRC += $(MKS_RMT_SRC)
+MKS_SAP_SRC := src/decoders/retro/atari8/atari8_cpu.c src/decoders/retro/atari8/atari8_machine.c src/decoders/retro/atari8/atari8_sapb.c src/decoders/retro/atari8/atari8_sapb_stream.c src/decoders/retro/atari8/atari8_sap_stream.c src/decoders/retro/atari8/atari8_sapr.c src/decoders/retro/atari8/maktabasauti_sap.c
+MKS_LEGACY_SRC += $(MKS_SAP_SRC)
 MOD_ASM := $(OBJDIR)/maktabasauti_mod_mix.o
 $(MOD_ASM): src/decoders/retro/amiga/maktabasauti_mod_mix.asm | $(OBJDIR)
 	$(call ASM_OBJ,$<)
@@ -2211,6 +2213,12 @@ test-maktabasauti-rmt: $(OBJDIR)/test_maktabasauti_rmt_default
 	ASAN_OPTIONS=detect_leaks=0 ./$(OBJDIR)/test_maktabasauti_rmt_default
 $(OBJDIR)/test_maktabasauti_rmt_default: tests/test_maktabasauti_rmt_host.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
 	$(CC) $(CFLAGS) -DMKS_TEST_RMT_DEFAULT -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_rmt_host.c $(MKS_DEPS) -lm -lpthread -no-pie
+
+.PHONY: test-maktabasauti-sap
+test-maktabasauti-sap: $(OBJDIR)/test_maktabasauti_sap_default
+	ASAN_OPTIONS=detect_leaks=0 ./$(OBJDIR)/test_maktabasauti_sap_default
+$(OBJDIR)/test_maktabasauti_sap_default: tests/test_maktabasauti_sap.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -DSAP_TEST_DEFAULT -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_sap.c $(MKS_DEPS) -lm -lpthread -no-pie
 
 # rdzen musi byc C99 bez rozszerzen (poza mostem do starszych dekoderow, ktory wlacza ich naglowki)
 .PHONY: check-maktabasauti-c99

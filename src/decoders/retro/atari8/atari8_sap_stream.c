@@ -35,6 +35,7 @@ void atari8_sap_mode_cache_close(Atari8SapModeCache *cache)
 }
 
 struct Atari8SapStream {
+    Atari8SapAllocator allocator;
     Atari8SapStreamInfo info;
     Atari8SapbStream *exec;
     Atari8Sapr reg;
@@ -55,24 +56,26 @@ static Atari8SapbResult map_r(Atari8SaprResult r)
     }
 }
 
-Atari8SapbResult atari8_sap_stream_open(Atari8SapStream **out,
+Atari8SapbResult atari8_sap_stream_open_alloc(Atari8SapStream **out,
     const uint8_t *data, size_t size, int song, uint32_t rate,
-    bool declared_eof, bool frame_restart)
+    bool declared_eof, bool frame_restart, const Atari8SapAllocator *allocator)
 {
     if (!out) return ATARI8_SAPB_BAD_FORMAT;
     *out=NULL;
+    if (!allocator || !allocator->alloc || !allocator->realloc || !allocator->free) return ATARI8_SAPB_BAD_FORMAT;
     if (!data || !size || size>64u*1024u*1024u)
         return ATARI8_SAPB_BAD_FORMAT;
     Atari8SaprInfo ri;
     Atari8SaprResult rr=atari8_sapr_parse(data,size,&ri);
-    Atari8SapStream *s=calloc(1,sizeof(*s));
+    Atari8SapStream *s=allocator->alloc(allocator->user,sizeof(*s));
     if (!s) return ATARI8_SAPB_RUNTIME;
+    memset(s,0,sizeof(*s)); s->allocator=*allocator;
     Atari8SapbResult r;
     if (rr==ATARI8_SAPR_OK) {
         if (song < -1 || song > 0) r=ATARI8_SAPB_BAD_FORMAT;
         else if (frame_restart) r=ATARI8_SAPB_UNSUPPORTED;
         else {
-            s->source=malloc(size);
+            s->source=allocator->alloc(allocator->user,size);
             if (!s->source) r=ATARI8_SAPB_RUNTIME;
             else {
                 memcpy(s->source,data,size);
@@ -87,7 +90,7 @@ Atari8SapbResult atari8_sap_stream_open(Atari8SapStream **out,
             }
         }
     } else {
-        r=atari8_sapb_stream_open(&s->exec,data,size,song,rate,declared_eof,frame_restart);
+        r=atari8_sapb_stream_open_alloc(&s->exec,data,size,song,rate,declared_eof,frame_restart,allocator);
         if (r==ATARI8_SAPB_OK) {
             const Atari8SapbInfo *i=atari8_sapb_stream_info(s->exec);
             s->info.type=i->type;
@@ -107,6 +110,17 @@ Atari8SapbResult atari8_sap_stream_open(Atari8SapStream **out,
     s->seek_limit=(uint64_t)rate*ATARI8_SAP_STREAM_DEFAULT_SEEK_SECONDS;
     *out=s;
     return ATARI8_SAPB_OK;
+}
+
+static void *default_alloc(void *user,size_t size) { (void)user; return malloc(size); }
+static void *default_realloc(void *user,void *ptr,size_t size) { (void)user; return realloc(ptr,size); }
+static void default_free(void *user,void *ptr) { (void)user; free(ptr); }
+
+Atari8SapbResult atari8_sap_stream_open(Atari8SapStream **out,
+    const uint8_t *data,size_t size,int song,uint32_t rate,bool declared_eof,bool frame_restart)
+{
+    const Atari8SapAllocator a={NULL,default_alloc,default_realloc,default_free};
+    return atari8_sap_stream_open_alloc(out,data,size,song,rate,declared_eof,frame_restart,&a);
 }
 
 Atari8SapbResult atari8_sap_stream_open_auto(Atari8SapStream **out,
@@ -176,10 +190,11 @@ void atari8_sap_stream_close(Atari8SapStream *s)
 {
     if (s) {
         atari8_sapb_stream_close(s->exec);
+        Atari8SapAllocator a=s->allocator;
         for (unsigned i=0;i<R_CHECKPOINT_COUNT;++i)
-            free(s->r_checkpoints[i]);
-        free(s->source);
-        free(s);
+            if (s->r_checkpoints[i]) a.free(a.user,s->r_checkpoints[i]);
+        if (s->source) a.free(a.user,s->source);
+        a.free(a.user,s);
     }
 }
 
@@ -219,7 +234,7 @@ static void remember_r(Atari8SapStream *s,const Atari8Sapr *state)
     Atari8Sapr *c=s->r_checkpoints[slot];
     if (c && c->position==state->position) return;
     if (!c) {
-        c=malloc(sizeof(*c));
+        c=s->allocator.alloc(s->allocator.user,sizeof(*c));
         if (!c) return; /* optional acceleration */
         s->r_checkpoints[slot]=c;
     }

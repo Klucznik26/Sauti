@@ -2,6 +2,7 @@
 #define ATARI8_SAPB_STREAM_H
 
 #include "atari8_sapb.h"
+#include "atari8_sap_alloc.h"
 
 /* Internal buffered pull interface. Owns a copy of the input and an
  * immovable emulator. Output frames always contain two int16_t values;
@@ -15,6 +16,9 @@ typedef struct Atari8SapbStream Atari8SapbStream;
 Atari8SapbResult atari8_sapb_stream_open(Atari8SapbStream **out,
     const uint8_t *data, size_t size, int song, uint32_t rate,
     bool declared_eof, bool frame_restart);
+Atari8SapbResult atari8_sapb_stream_open_alloc(Atari8SapbStream **out,
+    const uint8_t *data, size_t size, int song, uint32_t rate,
+    bool declared_eof, bool frame_restart, const Atari8SapAllocator *allocator);
 void atari8_sapb_stream_close(Atari8SapbStream *s);
 
 /* Read up to capacity frames. If less than requested, return EOF or an

@@ -4129,3 +4129,24 @@ tested. Not a fresh full-corpus run at this revision. No cycle-exact
 or bit-exact hardware fidelity claim. No integration in MaktabaSauti
 or merge to main yet: retain feature/atari8 until Atari8 family work
 is ready. Next planned format: RMT, in a separate work session.
+
+### SAP MaktabaSauti integration — 2026-12-04
+
+SAP B/C/D/S/R is registered in the default MaktabaSauti registry as
+`atari-sap-experimental`. The adapter uses the host allocator, owns the
+mapped input, and exposes PCM, exact seek, title/artist/date and SAP type
+and song tags. `sap.subsong` selects a zero-based song; `sap.scheduler`
+accepts `standard` (default) or `frame-restart`. `sample_rate` and
+`sap.sample_rate` accept 8000–192000 Hz. `loop=on` repeats a finite,
+nonempty selected song; LOOP metadata alone does not enable repetition.
+Seek is bounded to 600 seconds from the start by the internal stream.
+Unknown-length streams cannot be put into repeat mode.
+
+On the local ASMA set, 3,823/3,824 SAP-B, 1,755/1,755 SAP-C,
+746/751 SAP-D and 7/7 SAP-S rendered their first second with the standard
+scheduler. One B and five D files required explicit frame-restart; all six
+rendered with it. These are execution checks, including silent starts, not
+PCM accuracy comparisons. Separate SAP-R and SAP-B/C/D/S synthetic tests
+pass under ASan/UBSan. `make test-maktabasauti-sap` checks the default
+registry, host allocator, metadata and seek. External files are not bundled.
+Historical notes above that say SAP is not registered predate this section.
