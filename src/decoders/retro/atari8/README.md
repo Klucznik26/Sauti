@@ -3306,8 +3306,10 @@ pair to avoid inventing another high event. `--stimer-pending-mode-test`
 compares 3,840 cases, and `--stimer-pending-linked-mode-test` compares
 1,920 cases starting with a linked pair. A pending slow high event is
 retained across a second routing change while its overlapping edge is masked. `--linked-switch-high-full-test` exercises all high frequency byte
-values in the long comparison. `--linked-switch-stimer-diagnostic` adds
-repeated STIMER writes and remains a diagnostic.
+values in the long comparison. Repeated STIMER writes now mask slow edges
+whose pipelines overlap the earlier reset. `--repeated-stimer-test` checks
+14,592 cases, and `--linked-switch-stimer-test` adds randomized STIMER
+writes to the long comparison; both outputs match the local reference.
 Joining a fast pair away from a slow edge now combines the independent
 high count with the remaining fast low count, including an in-flight low
 event with two to four clocks remaining. The optional

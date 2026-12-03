@@ -808,8 +808,30 @@ static int stimer_pending_mode_test(bool diagnostic, bool linked_first) {
  }
  printf("%s: %u STIMER pending mode cases (%u mismatches)\n",diagnostic ? "DIAGNOSTIC" : (bad||!cases?"FAIL":"PASS"),cases,bad);return diagnostic ? !cases : (bad||!cases);
 }
+static int repeated_stimer_test(void) {
+ unsigned cases=0,bad=0;
+ for(unsigned slow=0;slow<2;slow++)for(unsigned ch=0;ch<4;ch+=2)for(unsigned delta=1;delta<=4;delta++)for(unsigned hi=0;hi<4;hi++)for(unsigned phase=0;phase<114;phase++)for(unsigned change=0;change<2;change++) {
+  ad_pokey r; Atari8Pokey p; unsigned fast=ch?0x20:0x40;const unsigned hs[4]={0,1,7,233};
+  ad_pokey_init(&r,1773447,48000);atari8_pokey_reset(&p,0);p.experimental_stimer=1;
+  ad_pokey_write(&r,15,0);atari8_pokey_write(&p,15,0);ad_pokey_advance(&r,50);atari8_pokey_step(&p,50);
+  ad_pokey_write(&r,8,fast|slow);atari8_pokey_write(&p,8,fast|slow);
+  ad_pokey_write(&r,2*ch,17);atari8_pokey_write(&p,2*ch,17);
+  ad_pokey_write(&r,2*(ch+1),hi);atari8_pokey_write(&p,2*(ch+1),hi);
+  for(unsigned j=0;j<2;j++){ad_pokey_write(&r,2*(ch+j)+1,0xaf);atari8_pokey_write(&p,2*(ch+j)+1,0xaf);}
+  ad_pokey_write(&r,15,3);atari8_pokey_write(&p,15,3);ad_pokey_write(&r,9,0);atari8_pokey_write(&p,9,0);
+  if(slow)p.phase114=(p.phase114+108u)%114u;else p.phase28=(p.phase28+22u)%28u;
+  unsigned valid=1;for(unsigned t=0;t<200u+phase;t++){ad_pokey_advance(&r,1);atari8_pokey_step(&p,1);if(t>100&&(r.out[ch]!=p.output[ch]||r.out[ch+1]!=p.output[ch+1]))valid=0;}if(!valid)continue;
+  ad_pokey_write(&r,9,0);atari8_pokey_write(&p,9,0);
+  for(unsigned t=0;t<delta;t++){ad_pokey_advance(&r,1);atari8_pokey_step(&p,1);if(r.out[ch]!=p.output[ch]||r.out[ch+1]!=p.output[ch+1])valid=0;}if(!valid)continue;
+  if(change){ad_pokey_write(&r,2*(ch+1),hs[hi]);atari8_pokey_write(&p,2*(ch+1),hs[hi]);}
+  ad_pokey_write(&r,9,0);atari8_pokey_write(&p,9,0);
+  cases++;for(unsigned t=0;t<1000;t++){ad_pokey_advance(&r,1);atari8_pokey_step(&p,1);if(r.out[ch]!=p.output[ch]||r.out[ch+1]!=p.output[ch+1]){if(bad<10)printf("mismatch slow=%u ch=%u delta=%u hi=%u phase=%u change=%u t=%u lo=%u/%u hi=%u/%u\n",slow,ch,delta,hi,phase,change,t,p.output[ch],r.out[ch],p.output[ch+1],r.out[ch+1]);bad++;break;}}
+ }
+ printf("%s: %u repeated STIMER cases (%u mismatches)\n",bad||!cases?"FAIL":"PASS",cases,bad);return bad||!cases;
+}
 int main(int argc, char **argv)
 {
+    if (argc==2 && !strcmp(argv[1],"--repeated-stimer-test")) return repeated_stimer_test();
     if (argc==2 && !strcmp(argv[1],"--stimer-pending-linked-mode-test")) return stimer_pending_mode_test(false,true);
     if (argc==2 && !strcmp(argv[1],"--stimer-pending-mode-test")) return stimer_pending_mode_test(false,false);
     if (argc==2 && !strcmp(argv[1],"--stimer-pending-mode-diagnostic")) return stimer_pending_mode_test(true,false);
@@ -889,6 +911,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--rapid-unjoin-stimer-test")) return pending_unjoin_test(0,false);
     if (argc==2 && !strcmp(argv[1],"--rapid-unjoin-stimer1-test")) return pending_unjoin_test(1,false);
     if (argc==2 && !strcmp(argv[1],"--linked-switch-high-full-test")) return clock_switch_stress(true,true,true,true,true,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-switch-stimer-test")) return clock_switch_stress(true,true,true,true,true,true);
     if (argc==2 && !strcmp(argv[1],"--linked-switch-stimer-diagnostic")) return clock_switch_stress(true,false,true,true,true,true);
     if (argc==2 && !strcmp(argv[1],"--linked-switch-high-frequency-test")) return clock_switch_stress(true,true,true,true,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-switch-high-frequency-diagnostic")) return clock_switch_stress(true,false,true,true,false,false);

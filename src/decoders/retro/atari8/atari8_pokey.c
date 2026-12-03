@@ -452,6 +452,14 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         if (p->experimental_stimer) {
             /* A write on the following cycle hits the same reset strobe. */
             if (p->stimer_delay!=3u) {
+                if (p->stimer_delay && !p->experimental_slow_irq) {
+                    unsigned distance=slow_edge_distance(p,p->audctl);
+                    /* A slow edge whose pipeline overlaps the earlier
+                     * reset is masked when a later STIMER extends it. */
+                    if (distance>p->stimer_delay && distance<=4u)
+                        for (unsigned ch=0;ch<4;++ch)
+                            if (!fast_timer(p->audctl,ch)) p->borrow_skip_slow[ch]=true;
+                }
                 p->stimer_delay=4;
                 p->stimer_high_from_linked[0]=p->stimer_high_from_linked[1]=false;
                 p->stimer_pair_mode_change[0]=p->stimer_pair_mode_change[1]=false;
