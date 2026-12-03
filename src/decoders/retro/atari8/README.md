@@ -2875,6 +2875,12 @@ so sampled tables should only be used with the corresponding driver.
 With a measured profile, the original 200-case sweep matched 30,000 sampled
 register rows, and another seed matched 40,000 rows over 200 cases. This does
 not establish compatibility with every driver or every playback state.
+Another seed matched 300,000 rows across 1,000 cases. The filter probe also
+accepts `--wide --commands --full-range`, varying selected instrument
+parameters over all byte values; 500 such cases matched 100,000 rows. A
+separate classic stereo probe matched 80,000 rows over 400 cases with
+instrument switches and expanded tables. These are register snapshots,
+not evidence of cycle-exact output or compatibility with other players.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,
