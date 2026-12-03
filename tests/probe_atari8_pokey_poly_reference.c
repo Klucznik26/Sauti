@@ -784,11 +784,12 @@ static int stimer_join_mode_test(void) {
  }
  printf("%s: %u STIMER join cases (%u mismatches)\n",bad||!cases?"FAIL":"PASS",cases,bad);return bad||!cases;
 }
-static int stimer_pending_mode_test(bool diagnostic) {
+static int stimer_pending_mode_test(bool diagnostic, bool linked_first) {
  unsigned cases=0,bad=0;
  for(unsigned slow=0;slow<2;slow++)for(unsigned ch=0;ch<4;ch+=2)for(unsigned startjoin=0;startjoin<2;startjoin++)
  for(unsigned low=1;low<=41;low+=10)for(unsigned hi=0;hi<3;hi++)for(unsigned remain=1;remain<=4;remain++)for(unsigned offset=0;offset<=3;offset++)for(unsigned retoggle=0;retoggle<2;retoggle++) {
-  if (!diagnostic && !((low!=1u && hi==2u) || (!startjoin && !retoggle))) continue;
+  if (linked_first && !startjoin) continue;
+  if (!diagnostic && !linked_first && !((low!=1u && hi==2u) || (!startjoin && !retoggle))) continue;
   ad_pokey r; Atari8Pokey p; unsigned fast=ch?0x20:0x40,join=ch?8:16;
   ad_pokey_init(&r,1773447,48000);atari8_pokey_reset(&p,0);p.experimental_stimer=1;
   ad_pokey_write(&r,15,0);atari8_pokey_write(&p,15,0);ad_pokey_advance(&r,50);atari8_pokey_step(&p,50);
@@ -810,8 +811,9 @@ static int stimer_pending_mode_test(bool diagnostic) {
 }
 int main(int argc, char **argv)
 {
-    if (argc==2 && !strcmp(argv[1],"--stimer-pending-mode-test")) return stimer_pending_mode_test(false);
-    if (argc==2 && !strcmp(argv[1],"--stimer-pending-mode-diagnostic")) return stimer_pending_mode_test(true);
+    if (argc==2 && !strcmp(argv[1],"--stimer-pending-linked-mode-test")) return stimer_pending_mode_test(false,true);
+    if (argc==2 && !strcmp(argv[1],"--stimer-pending-mode-test")) return stimer_pending_mode_test(false,false);
+    if (argc==2 && !strcmp(argv[1],"--stimer-pending-mode-diagnostic")) return stimer_pending_mode_test(true,false);
     if (argc==2 && !strcmp(argv[1],"--stimer-join-mode-test")) return stimer_join_mode_test();
     if (argc==2 && !strcmp(argv[1],"--fast-diagnostic")) return fast_frequency_diagnostic(false,false,false);
     if (argc==2 && !strcmp(argv[1],"--fast-stimer-diagnostic")) return fast_frequency_diagnostic(true,false,false);

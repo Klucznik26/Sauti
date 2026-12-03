@@ -389,7 +389,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
              * restarts for fast linked transitions are approximate. */
             if (affected) {
                 uint8_t pending[4]={0}, pending_high[4]={0};
-                bool preserve[4]={false};
+                bool preserve[4]={false}, skip_high[4]={false};
                 for (unsigned ch=0;ch<4;ch+=2) if ((affected&(1u<<ch)) && p->stimer_delay) {
                     unsigned distance=slow_edge_distance(p,old);
                     if (!p->stimer_pair_mode_change[ch/2u] &&
@@ -400,6 +400,23 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                          * during the STIMER reset window. */
                         pending_high[ch+1u]=(uint8_t)distance;
                     }
+                    if (!p->stimer_pair_mode_change[ch/2u] && linked(old,ch) &&
+                        !linked(value,ch) && distance>0u && distance<=4u &&
+                        distance<=p->stimer_delay)
+                        skip_high[ch+1u]=true;
+                    if (!p->stimer_pair_mode_change[ch/2u] && linked(old,ch) &&
+                        !linked(value,ch) && fast_timer(old,ch) &&
+                        p->stimer_fast_pending[ch+1u] && p->counter[ch+1u]>=1u &&
+                        p->counter[ch+1u]<=p->stimer_delay) {
+                        /* A high event committed by the joined pair keeps
+                         * its remaining clocks through the STIMER window. */
+                        pending_high[ch+1u]=(uint8_t)p->counter[ch+1u];
+                        p->stimer_high_from_linked[ch/2u]=true;
+                        skip_high[ch+1u]=distance>0u && distance<=pending_high[ch+1u]+3u;
+                    }
+                    if (p->stimer_high_from_linked[ch/2u] && p->unjoin_delayed_high[ch+1u] &&
+                        p->unjoin_delayed_high[ch+1u]<=p->stimer_delay)
+                        pending_high[ch+1u]=p->unjoin_delayed_high[ch+1u];
                     p->stimer_pair_mode_change[ch/2u]=true;
                     pending[ch]=p->deferred_join_event[ch];
                     preserve[ch]=p->deferred_preserve_reset[ch];
@@ -416,8 +433,10 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     p->deferred_join_event[ch]=pending[ch];
                     p->deferred_preserve_reset[ch]=preserve[ch];
                 }
-                for (unsigned ch=1;ch<4;ch+=2) if (pending_high[ch])
-                    p->unjoin_delayed_high[ch]=pending_high[ch];
+                for (unsigned ch=1;ch<4;ch+=2) {
+                    if (pending_high[ch]) p->unjoin_delayed_high[ch]=pending_high[ch];
+                    if (skip_high[ch]) p->borrow_skip_slow[ch]=true;
+                }
             }
         }
         return true;
@@ -427,6 +446,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             /* A write on the following cycle hits the same reset strobe. */
             if (p->stimer_delay!=3u) {
                 p->stimer_delay=4;
+                p->stimer_high_from_linked[0]=p->stimer_high_from_linked[1]=false;
                 p->stimer_pair_mode_change[0]=p->stimer_pair_mode_change[1]=false;
             }
         } else
@@ -764,6 +784,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 for (unsigned ch=0;ch<4;++ch)
                     p->stimer_reload[ch]=reload(p,ch);
             } else if (!p->stimer_delay) {
+                p->stimer_high_from_linked[0]=p->stimer_high_from_linked[1]=false;
                 p->stimer_pair_mode_change[0]=p->stimer_pair_mode_change[1]=false;
                 for (unsigned ch=0;ch<4;++ch) {
                     p->counter[ch]=p->stimer_reload[ch];
