@@ -1664,7 +1664,9 @@ the duration rather than associating an arbitrary TIME with the chosen line.
 Supplying both `rmt.start_line` and `rmt.subsong` explicitly associates a
 line with a song number and uses that song's valid TIME; `rmt.loops` or
 `loop=on` takes precedence, and missing or invalid TIME falls back to cycle
-analysis.
+analysis. The same explicit association works for single-song metadata:
+`rmt.subsong=0` can associate TIME with a nonzero start line. An out-of-range
+song number is rejected.
 Known playback-affecting fields not yet implemented and PLR or TUN segments
 remain explicitly unsupported.
 This is limited draft compatibility, not full v2 support.

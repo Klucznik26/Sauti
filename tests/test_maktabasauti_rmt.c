@@ -124,6 +124,18 @@ static void v2_metadata_only(bool stereo)
             !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
       maktabasauti_rmt_desc.close(state); state=NULL; sub.value="1";
       CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_OUT_OF_RANGE && !state); }
+    /* Explicitly associate a sequence line with the sole metadata song.
+     * Line 1 is a jump to line 0, so its PCM agrees but its duration must
+     * come from that song's TIME rather than the inferred cycle. */
+    { maktabasauti_option_t selected[]={{"rmt.start_line","1"},{"rmt.subsong","0"}};
+      h.data=saved; h.options=selected; h.count=2; host.option=option_host;
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames==12000);
+      CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&
+            !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
+      maktabasauti_rmt_desc.close(state); state=NULL;
+      selected[1].value="1";
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_OUT_OF_RANGE && !state);
+      h.options=NULL; h.count=0; }
     /* Disabling generic looping keeps the declared song duration; a
      * format-specific loop count still takes precedence over that duration. */
     { maktabasauti_option_t loopopts[]={{"loop","off"},{"rmt.loops","1"}};

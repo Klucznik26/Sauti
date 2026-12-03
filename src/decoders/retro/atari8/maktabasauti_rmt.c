@@ -367,7 +367,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
         result=atari8_rmt_parse(data,size,&module);
         if (result!=ATARI8_RMT_OK) return map_result(result);
         if (config.explicit_start_line && config.explicit_subsong &&
-            !(module.version==2u && module.metadata && module.metadata_song_count>1u))
+            !(module.version==2u && module.metadata))
             return MAKTABASAUTI_E_INVALID_ARGUMENT;
         /* Metadata does not define a mapping from song numbers to standard
          * RMT sequence lines. Explicit line selection avoids guessing. */
@@ -422,7 +422,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     uint32_t selected_duration;
     bool metadata_duration=!config.infinite && !config.explicit_rmt_loops && !config.control_loop;
     if (metadata_duration && config.explicit_start_line && config.explicit_subsong &&
-        module_info->metadata_song_count>1u && metadata_song_time(module_info,config.subsong,&selected_duration))
+        module_info->version==2u && module_info->metadata &&
+        metadata_song_time(module_info,config.subsong,&selected_duration))
         result=atari8_rmt_stream_set_duration(codec->stream,selected_duration);
     else if (metadata_duration && !config.start_line && module_info->has_duration &&
         module_info->metadata_song_count<=1u)
