@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Check export of measured driver tuning as public decoder options."""
+import unittest
+from probe_atari8_rmt_driver_tuning import tuning_options
+
+
+class TestTuningOptions(unittest.TestCase):
+    def test_tables_and_masks(self):
+        tables=[bytes((i+n)&255 for n in range(61)) for i in range(8)]
+        linked=[[i*1000+n for n in range(61)] for i in range(8)]
+        options=tuning_options(tables,linked,0x24,bytes(range(8)),bytes(range(8,16)),
+                               list(range(256,264)),0x12)
+        self.assertEqual(options['rmt.tuning.dispatch'],bytes(range(8)).hex())
+        self.assertEqual(options['rmt.tuning.silent8'],bytes(range(8,16)).hex())
+        self.assertEqual(bytes.fromhex(options['rmt.tuning.silent16']),
+                         b'\x12'+b''.join(n.to_bytes(2,'little') for n in range(256,264)))
+        for i in range(8):
+            suffix=f'{i*2:x}'
+            self.assertEqual(bytes.fromhex(options['rmt.tuning.dist'+suffix]),tables[i])
+            key='rmt.tuning.dist16_'+suffix
+            self.assertEqual(key in options,bool(0x24&(1<<i)))
+            if key in options:
+                self.assertEqual(bytes.fromhex(options[key]),b''.join(n.to_bytes(2,'little') for n in linked[i]))
+
+    def test_invalid_dimensions(self):
+        tables=[bytes(61) for _ in range(8)]
+        linked=[[0]*61 for _ in range(8)]
+        with self.assertRaises(ValueError):
+            tuning_options(tables[:-1],linked,0,bytes(8),bytes(8),[0]*8,0)
+        with self.assertRaises(ValueError):
+            tuning_options(tables,linked,256,bytes(8),bytes(8),[0]*8,0)
+
+
+if __name__=='__main__':
+    unittest.main()

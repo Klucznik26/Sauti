@@ -6,10 +6,31 @@ repository. This is a behavioral probe, not a driver extractor or proof
 that arbitrary RMT players can be represented by these tables.
 """
 import argparse
+import json
 import re
 import subprocess
 import tempfile
 from pathlib import Path
+
+
+def tuning_options(tables, linked, linked_mask, dispatch, silent8, silent16, silent_mask):
+    """Convert measured driver data to MaktabaSauti option strings."""
+    if (len(tables)!=8 or any(len(table)!=61 for table in tables) or
+        len(linked)!=8 or any(len(table)!=61 for table in linked) or
+        len(dispatch)!=8 or len(silent8)!=8 or len(silent16)!=8 or
+        not 0<=linked_mask<=255 or not 0<=silent_mask<=255):
+        raise ValueError("invalid measured tuning dimensions")
+    result={"rmt.tuning.dispatch":bytes(dispatch).hex(),
+            "rmt.tuning.silent8":bytes(silent8).hex(),
+            "rmt.tuning.silent16":(bytes((silent_mask,))+
+                b''.join(value.to_bytes(2,'little') for value in silent16)).hex()}
+    for index in range(8):
+        suffix=f'{index*2:x}'
+        result['rmt.tuning.dist'+suffix]=bytes(tables[index]).hex()
+        if linked_mask & (1<<index):
+            result['rmt.tuning.dist16_'+suffix]=b''.join(
+                value.to_bytes(2,'little') for value in linked[index]).hex()
+    return result
 
 
 def segments(data):
@@ -66,6 +87,7 @@ def main():
     parser.add_argument("--hold-linked-voice",action="store_true",help="hold the borrowed voice's instrument state")
     parser.add_argument("--mute-linked-dac",action="store_true",help="mute a borrowed volume-only channel")
     parser.add_argument("--linked-filter-priority",action="store_true",help="give joined bass priority over conflicting filters")
+    parser.add_argument("--options-json",type=Path,help="write measured MaktabaSauti options to this JSON file")
     args = parser.parse_args()
     if not 1 <= args.frames <= 15000:
         parser.error("frames must be 1..15000")
@@ -179,6 +201,14 @@ def main():
                     match=re.match(r"(?:event )?tick=(\d+) ",line)
                     if match and abs(int(match.group(1))-args.inspect)<=1:
                         print("  "+line)
+        if args.options_json:
+            options=tuning_options(tables,linked,linked_mask,dispatch,silent8,silent16,silent_mask)
+            if args.command7_audctl: options['rmt.command7']='audctl'
+            if args.hold_linked_voice: options['rmt.linked_voice']='hold'
+            if args.mute_linked_dac: options['rmt.linked_dac']='mute'
+            if args.linked_filter_priority: options['rmt.linked_filter']='linked'
+            args.options_json.write_text(json.dumps(options,indent=2,sort_keys=True)+'\n',encoding='utf-8')
+            print(f"wrote measured options to {args.options_json}")
 
 
 if __name__ == "__main__":

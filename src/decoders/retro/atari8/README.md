@@ -2819,6 +2819,18 @@ executes it on the host, and stores its temporary artifacts outside the repo.
         REFERENCE.sap TARGET.rmt /path/to/asapscan build/dump_atari8_rmt_registers \
         --frames 5800 --examples 1
 
+With `--options-json /path/to/options.json`, the diagnostic exports the
+measured dispatch, per-distortion tables, silent-note behavior and selected
+replay conventions as a JSON object mapping public MaktabaSauti option keys
+to values. Callers can pass those pairs as `maktabasauti_option_t` entries.
+The output is written only after comparison completes; `--strict` requires
+every sampled register to match. It is an opt-in export, not automatic driver
+identification or a TUN segment decoder. For one local stereo module with a
+modified driver, its default profile differed while the measured profile
+matched all 18 registers for 1,000 sampled frames. The exported options also
+reproduced 2,048 stereo PCM frames from that profile through the public
+adapter. No reference song, player or measured options are bundled.
+
 ### RMT volume-slide phase correction
 
 Volume-only track events now retain a separate fractional slide phase;
@@ -3761,7 +3773,7 @@ automatic start now agrees with ASAP at line 3, while an explicit line 0
 still selects the silence.
 An additional local ASMA extraction produced 1,534 RMT files from SAP files;
 ASAP rejected one of the extracted files. For the other 1,533 files, the
-first 200 register rows matched ASAP after automatic start selection. One
+first 1,000 register rows matched ASAP after automatic start selection. One
 initially differed because its opening loop contained a note with zero
 track volume; recognizing that silent loop fixed the default entry, and
 3,000 rows of that file then matched. Six extracted files were byte-for-byte
@@ -3795,6 +3807,9 @@ The audible candidate is now selectable as `rmt.subsong=5`; its first 192
 register rows match a local ASAP SAP wrapper explicitly starting at line 71.
 Sauti then reports the out-of-segment jump, whose behavior depends on memory
 outside the RMT module; later automatic subsong numbering is still unavailable.
+In that local wrapper, changing four bytes at the jump target changed the
+generated PCM after about 4.81 seconds, confirming that the missing memory
+content affects playback rather than being recoverable from the RMT alone.
 For all 123 files where both players report multiple songs and their counts
 agree, all 522 inferred entries matched ASAP for 100 register rows each.
 The same 177 local modules also opened through the public MaktabaSauti API,
