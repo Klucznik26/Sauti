@@ -745,8 +745,32 @@ static int compare_fast_sampling(void)
     return 0;
 }
 
+static int stimer_join_mode_test(void) {
+ unsigned cases=0,bad=0;
+ for(unsigned slow=0;slow<2;slow++)for(unsigned ch=0;ch<4;ch+=2)for(unsigned unjoin=0;unjoin<2;unjoin++)
+ for(unsigned clock_switch=0;clock_switch<2;clock_switch++)for(unsigned old_fast=0;old_fast<2;old_fast++)for(unsigned offset=0;offset<=3;offset++)for(unsigned low=0;low<256;low+=17)for(unsigned hiindex=0;hiindex<5;hiindex++)for(unsigned change=0;change<2;change++) {
+  const unsigned highs[5]={0,1,127,254,255}; unsigned hi=highs[hiindex];
+  if (!unjoin && !(old_fast^clock_switch)) continue;
+  ad_pokey r; Atari8Pokey p; unsigned fast=ch?0x20:0x40,join=ch?8:16;
+  ad_pokey_init(&r,1773447,48000);atari8_pokey_reset(&p,0);p.experimental_stimer=1;
+  ad_pokey_write(&r,15,0);atari8_pokey_write(&p,15,0);ad_pokey_advance(&r,50);atari8_pokey_step(&p,50);
+  ad_pokey_write(&r,8,(old_fast?fast:0)|slow|(unjoin?join:0));atari8_pokey_write(&p,8,(old_fast?fast:0)|slow|(unjoin?join:0));
+  ad_pokey_write(&r,2*ch,low);atari8_pokey_write(&p,2*ch,low);
+  ad_pokey_write(&r,2*(ch+1),hi);atari8_pokey_write(&p,2*(ch+1),hi);
+  for(unsigned j=0;j<2;j++){ad_pokey_write(&r,2*(ch+j)+1,0xaf);atari8_pokey_write(&p,2*(ch+j)+1,0xaf);}
+  ad_pokey_write(&r,15,3);atari8_pokey_write(&p,15,3);
+  ad_pokey_write(&r,9,0);atari8_pokey_write(&p,9,0);
+  if(slow)p.phase114=(p.phase114+108u)%114u;else p.phase28=(p.phase28+22u)%28u;
+  ad_pokey_advance(&r,offset);atari8_pokey_step(&p,offset);
+  ad_pokey_write(&r,8,((old_fast^clock_switch)?fast:0)|slow|(unjoin?0:join));atari8_pokey_write(&p,8,((old_fast^clock_switch)?fast:0)|slow|(unjoin?0:join));
+  if(change){ad_pokey_write(&r,2*ch,(low+7)%256);atari8_pokey_write(&p,2*ch,(low+7)%256);ad_pokey_write(&r,2*(ch+1),hi+3);atari8_pokey_write(&p,2*(ch+1),hi+3);}
+  cases++;for(unsigned t=0;t<2000;t++){ad_pokey_advance(&r,1);atari8_pokey_step(&p,1);if(r.out[ch]!=p.output[ch]||r.out[ch+1]!=p.output[ch+1]){if(bad<10)printf("mismatch slow=%u ch=%u unjoin=%u oldfast=%u clockswitch=%u offset=%u low=%u hi=%u change=%u t=%u lo=%u/%u hi=%u/%u\n",slow,ch,unjoin,old_fast,clock_switch,offset,low,hi,change,t,p.output[ch],r.out[ch],p.output[ch+1],r.out[ch+1]);bad++;break;}}
+ }
+ printf("%s: %u STIMER join cases (%u mismatches)\n",bad||!cases?"FAIL":"PASS",cases,bad);return bad||!cases;
+}
 int main(int argc, char **argv)
 {
+    if (argc==2 && !strcmp(argv[1],"--stimer-join-mode-test")) return stimer_join_mode_test();
     if (argc==2 && !strcmp(argv[1],"--fast-diagnostic")) return fast_frequency_diagnostic(false,false,false);
     if (argc==2 && !strcmp(argv[1],"--fast-stimer-diagnostic")) return fast_frequency_diagnostic(true,false,false);
     if (argc==2 && !strcmp(argv[1],"--fast-stimer-test")) return fast_frequency_diagnostic(true,true,false);

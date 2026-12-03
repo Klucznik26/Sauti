@@ -3292,6 +3292,12 @@ to the separate experimental slow-IRQ model. The optional
 including overlapping STIMER writes, and matches another 39,200,800 output
 clocks after manual phase alignment. It preserves the distinction between
 an event already in flight and one canceled by STIMER when switching to slow.
+When AUDCTL changes the join state on STIMER's final clock, the captured
+frequency bytes are now converted to the new routing and clock without
+sampling later writes. `--stimer-join-mode-test` compares both outputs for
+15,360 cases spanning all four write offsets, both channel pairs and clock
+changes. Joining into slow linked mode remains outside that passing check:
+the existing slow linked propagation approximation still differs there.
 Joining a fast pair away from a slow edge now combines the independent
 high count with the remaining fast low count, including an in-flight low
 event with two to four clocks remaining. The optional

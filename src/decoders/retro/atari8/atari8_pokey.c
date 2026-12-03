@@ -176,6 +176,19 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
              * clock mode selected on that final clock. */
             if (p->experimental_stimer && p->stimer_delay==1u) {
                 for (unsigned ch=0;ch<4;ch+=2) {
+                    if (linked(old,ch)!=linked(value,ch)) {
+                        /* STIMER sampled both AUDF bytes before this write.
+                         * Re-encode those values for the newly selected
+                         * routing and clock without sampling them again. */
+                        bool oldfast=fast_timer(old,ch), newfast=fast_timer(value,ch);
+                        uint32_t low=p->stimer_reload[ch]-(oldfast ? 4u : 1u);
+                        uint32_t high=linked(old,ch) ?
+                            (p->stimer_reload[ch+1]-(oldfast ? 7u : 1u)-low)/256u :
+                            p->stimer_reload[ch+1]-1u;
+                        p->stimer_reload[ch]=low+(newfast ? 4u : 1u);
+                        p->stimer_reload[ch+1]=linked(value,ch) ?
+                            high*256u+low+(newfast ? 7u : 1u) : high+1u;
+                    }
                     if (!linked(old,ch) && !linked(value,ch) &&
                         fast_timer(old,ch)!=fast_timer(value,ch)) {
                         if (fast_timer(value,ch)) p->stimer_reload[ch]+=3u;
