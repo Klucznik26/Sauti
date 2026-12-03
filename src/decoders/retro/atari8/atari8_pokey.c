@@ -236,6 +236,12 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         p->counter[ch+1]=distance;
                         p->stimer_fast_pending[ch+1]=true;
                         p->join_pending_borrow[ch+1]=true;
+                        if (p->counter[ch]==1u) {
+                            /* The low event was already committed before
+                             * the join and retains its captured reload. */
+                            p->join_last_low[ch]=true;
+                            p->join_last_freq[ch]=p->previous_audf[ch];
+                        }
                         p->join_preserve_low[ch+1]=distance==1u;
                         if (distance==1u && p->counter[ch]==1u) {
                             /* Both borrows complete now: the pair reload

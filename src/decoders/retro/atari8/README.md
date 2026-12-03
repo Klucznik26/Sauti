@@ -3321,7 +3321,15 @@ compare both outputs in 6,064 directed cases each; the default reset variant
 checks 6,080 cases. A high borrow already in flight before a brief join
 is also preserved on unlinking. `--rapid-unjoin-test` and its simultaneous
 or one-clock-delayed STIMER variants compare both outputs in 7,876 directed
-cases each, including immediate frequency writes. When the low event is
+cases each, including immediate frequency writes. If the low timer event
+was already committed at the join, its independent captured reload is
+retained even while a high borrow is pending. The optional
+`--pending-last-low-unjoin-test` and STIMER variants compare both outputs in
+648 cases each. `--linked-switch-test` compares 39,200,800 low-channel clocks across 800
+deterministic fast join/unjoin sequences; `--linked-switch-both-test`
+compares both pure-tone outputs in those sequences. Both checks match the
+local reference; they do not establish accuracy for all modes.
+When the low event is
 also imminent, `--pending-both-unjoin-test` and its STIMER variants compare
 both outputs in 2,540 directed cases each. Rejoining before that high
 event completes resumes it in the linked pipeline; the optional

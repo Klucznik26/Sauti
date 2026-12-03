@@ -1579,6 +1579,28 @@ static void test_stimer_captured_join_mode(unsigned ch)
     }
 }
 
+static void test_join_last_low_during_high_borrow(unsigned ch)
+{
+    const uint8_t fast=ch ? 0x20u : 0x40u, join=ch ? 0x08u : 0x10u;
+    for (unsigned slow=0;slow<2u;++slow) {
+        Atari8Pokey p;
+        atari8_pokey_reset(&p,false);
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)(fast|slow)));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch),132u));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch+1u),0xafu));
+        p.previous_audf[ch]=132u; p.counter[ch]=1u; p.counter[ch+1u]=1u;
+        if (slow) p.phase114=110u; else p.phase28=24u;
+        uint8_t low=p.output[ch];
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)(fast|slow|join)));
+        atari8_pokey_step(&p,2);
+        CHECK(p.output[ch]!=(uint8_t)low && p.counter[ch]==135u);
+        CHECK(p.join_pending_borrow[ch+1u]);
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)(fast|slow)));
+        atari8_pokey_step(&p,1);
+        CHECK(p.counter[ch]==134u && p.output[ch]!=(uint8_t)low);
+    }
+}
+
 static void test_fast_join_pending_low(unsigned ch)
 {
     const uint8_t fast=ch ? 0x20u : 0x40u, join=ch ? 0x08u : 0x10u;
@@ -1895,6 +1917,7 @@ int main(void)
     test_fast_join_preserves_phase(0); test_fast_join_preserves_phase(2);
     test_fast_join_pending_low(0); test_fast_join_pending_low(2);
     test_fast_join_last_low(0); test_fast_join_last_low(2);
+    test_join_last_low_during_high_borrow(0); test_join_last_low_during_high_borrow(2);
     test_join_overlapping_timer_borrows(0); test_join_overlapping_timer_borrows(2);
     test_join_simultaneous_borrows(0); test_join_simultaneous_borrows(2);
     test_join_delayed_stimer_overlap(0); test_join_delayed_stimer_overlap(2);
