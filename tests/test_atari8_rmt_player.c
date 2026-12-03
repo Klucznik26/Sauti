@@ -493,6 +493,36 @@ static void preenabled_filter_low_voice_test(bool stereo, bool both_preenabled, 
         CHECK(player.core.pokey[chip].audf[2]==64u);
 }
 
+static void preenabled_second_filter_first_voice_test(bool stereo)
+{
+    uint8_t data[128], unfiltered[19]; size_t n=fixture(data,stereo);
+    Atari8RmtPlayer player; Atari8RmtTuning tuning={0};
+    static const uint8_t dispatch[]={0,2,4,10,8,10,12,44};
+    memset(data+6+0x2b,0xff,stereo ? 8u : 4u);
+    data[6+0x2b]=data[6+0x2c]=0;
+    if (stereo) data[6+0x2f]=data[6+0x30]=0;
+    data[6+0x27]=0xd8; data[6+0x19]=0x02;
+    data[6+0x22]=data[6+0x25]=0x86; data[6+0x23]=data[6+0x26]=0;
+    memcpy(unfiltered,data+6+0x14,sizeof(unfiltered));
+    unfiltered[14]=unfiltered[17]=0x06;
+    tuning.present=ATARI8_RMT_FILTER_ODD|ATARI8_RMT_LOW_UNMODULATED|
+        ATARI8_RMT_TUNING_ODD_DISTORTION|ATARI8_RMT_TUNING_AUDCTL_DISTORTION|
+        ATARI8_RMT_TUNING_PER_DISTORTION|ATARI8_RMT_TUNING_DISPATCH;
+    tuning.filter_odd_mask=tuning.low_unmodulated_mask=tuning.per_distortion_mask=tuning.odd_distortion_mask=8;
+    tuning.per_distortion[3][24]=31; tuning.odd_distortion[3][24]=63;
+    tuning.distortion_audctl[0][3]=0xd0; memcpy(tuning.dispatch,dispatch,sizeof(dispatch));
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_set_tuning(&player,&tuning)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_register_tick(&player)==ATARI8_RMT_OK);
+    for (unsigned chip=0;chip<(stereo ? 2u : 1u);++chip)
+        player.voice[chip*4u].envelope.instrument.data=unfiltered;
+    CHECK(atari8_rmt_player_register_tick(&player)==ATARI8_RMT_OK);
+    for (unsigned chip=0;chip<(stereo ? 2u : 1u);++chip) {
+        CHECK(player.core.pokey[chip].audf[0]==31u);
+        CHECK(player.core.pokey[chip].audctl==0xd2u);
+    }
+}
+
 static void low_unmodulated_test(bool stereo, unsigned channel, unsigned command)
 {
     uint8_t data[128]; size_t n=fixture(data,stereo);
@@ -1188,6 +1218,7 @@ int main(int argc, char **argv)
     preenabled_filter_low_voice_test(false,false,false); preenabled_filter_low_voice_test(true,false,false);
     preenabled_filter_low_voice_test(false,true,false); preenabled_filter_low_voice_test(true,true,false);
     preenabled_filter_low_voice_test(false,false,true); preenabled_filter_low_voice_test(true,false,true);
+    preenabled_second_filter_first_voice_test(false); preenabled_second_filter_first_voice_test(true);
     for (unsigned ch=0;ch<4;++ch) {
         fast_distortion_test(false,ch,true); fast_distortion_test(true,ch,true);
         fast_distortion_test(false,ch,false); fast_distortion_test(true,ch,false);

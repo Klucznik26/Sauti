@@ -246,8 +246,10 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
          * precedence over the first low-channel divider unless both
          * filter bits were already set by instruments. */
         next.voice[ch].filter_already_enabled=
-            (ch%4u==0u && (!second_filter[ch/4u] || (manual_audctl[ch/4u]&0x02u)) &&
-             (manual_audctl[ch/4u]&0x04u)) ||
+            (ch%4u==0u && (((!second_filter[ch/4u] || (manual_audctl[ch/4u]&0x02u)) &&
+                             (manual_audctl[ch/4u]&0x04u)) ||
+                            (!first_filter[ch/4u] && second_filter[ch/4u] &&
+                             (manual_audctl[ch/4u]&0x02u)))) ||
             (ch%4u==2u && ((!first_filter[ch/4u] && (manual_audctl[ch/4u]&0x02u)) ||
                             (first_filter[ch/4u] && (manual_audctl[ch/4u]&0x04u) &&
                              (!second_filter[ch/4u] || (manual_audctl[ch/4u]&0x02u)))));

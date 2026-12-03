@@ -2916,6 +2916,11 @@ filter is pre-enabled, provided the second filter is not active. The same
 two comparisons then had two differing cases each, down from three and
 eight, with no newly differing cases in these samples. Other manual AUDCTL
 interactions remain unresolved.
+When only the already enabled second filter is active, an unfiltered first
+voice can also retain its low-channel divider. With this adjustment both
+prior AUDCTL sweeps match all 400 cases and 80,000 sampled rows. A third
+seed matched another 400 cases and 80,000 rows. These remain comparisons of
+one measured player at frame boundaries, not complete RMT or PCM coverage.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,
