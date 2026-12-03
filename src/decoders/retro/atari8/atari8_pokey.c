@@ -54,6 +54,7 @@ static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
         p->counter[ch] = reload(p, ch);
         p->slow_reload_delay[ch] = 0;
         p->fast_borrow[ch] = 0;
+        p->deferred_preserve_reset[ch] = false;
         p->deferred_join_event[ch] = 0;
         p->join_late_low[ch] = false;
         p->join_pending_borrow[ch] = false;
@@ -386,7 +387,26 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             }
             /* AUDCTL does not reset waveform latches. Remaining counter
              * restarts for fast linked transitions are approximate. */
-            if (affected) restart_channels(p,affected,false);
+            if (affected) {
+                uint8_t pending[4]={0};
+                bool preserve[4]={false};
+                for (unsigned ch=0;ch<4;ch+=2) if ((affected&(1u<<ch)) && p->stimer_delay) {
+                    pending[ch]=p->deferred_join_event[ch];
+                    preserve[ch]=p->deferred_preserve_reset[ch];
+                    if (!pending[ch] && p->stimer_fast_pending[ch] &&
+                        p->counter[ch]>=1u && p->counter[ch]<=p->stimer_delay) {
+                        /* A fast event committed before STIMER survives a
+                         * routing change up to the final reset clock. */
+                        pending[ch]=(uint8_t)p->counter[ch];
+                        preserve[ch]=true;
+                    }
+                }
+                restart_channels(p,affected,false);
+                for (unsigned ch=0;ch<4;ch+=2) if (pending[ch]) {
+                    p->deferred_join_event[ch]=pending[ch];
+                    p->deferred_preserve_reset[ch]=preserve[ch];
+                }
+            }
         }
         return true;
     }
@@ -448,6 +468,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             p->fast_borrow[2]=p->fast_borrow[3]=0;
             p->join_preserve_low[2]=p->join_preserve_low[3]=false;
             p->deferred_join_event[2]=0;
+            p->deferred_preserve_reset[2]=false;
             p->join_last_low[2]=false;
             p->unjoin_wrap_low[2]=false;
             p->unjoin_last_low[2]=false; p->unjoin_delayed_high[3]=0;
@@ -690,7 +711,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         for (unsigned ch=0;ch<4;ch+=2) if (deferred[ch]) {
             if (ch==0) p->irq_pending |= p->irq_enable & 1u;
             /* STIMER wins when its latch reset coincides with this event. */
-            if (p->stimer_delay!=3u) clock_waveform(p,ch);
+            if (p->stimer_delay!=3u || p->deferred_preserve_reset[ch]) clock_waveform(p,ch);
+            p->deferred_preserve_reset[ch]=false;
             if (ch==2 && filter_enabled(p->audctl,0)) {
                 p->filter_sample[0]=p->output[ch]; p->filter_delay[0]=2;
             }

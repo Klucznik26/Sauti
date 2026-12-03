@@ -3298,6 +3298,13 @@ sampling later writes. `--stimer-join-mode-test` compares both outputs for
 15,360 cases spanning all four write offsets, both channel pairs and clock
 changes. Joining into slow linked mode remains outside that passing check:
 the existing slow linked propagation approximation still differs there.
+A low fast event committed before STIMER is retained across routing changes
+until the reset clock, including when it coincides with the latch reset.
+`--stimer-pending-mode-test` compares 1,024 selected cases; the broader
+`--stimer-pending-mode-diagnostic` reports remaining high-channel timing
+gaps. `--linked-switch-high-full-test` exercises all high frequency byte
+values in the long comparison. `--linked-switch-stimer-diagnostic` adds
+repeated STIMER writes and remains a diagnostic.
 Joining a fast pair away from a slow edge now combines the independent
 high count with the remaining fast low count, including an in-flight low
 event with two to four clocks remaining. The optional

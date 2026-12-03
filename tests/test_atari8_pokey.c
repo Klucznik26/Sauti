@@ -1664,6 +1664,35 @@ static void test_unjoin_captures_pending_high_frequency(unsigned ch)
     }
 }
 
+static void test_stimer_pending_event_across_mode_changes(unsigned ch)
+{
+    const uint8_t fast=ch ? 0x20u : 0x40u, join=ch ? 0x08u : 0x10u;
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false); p.experimental_stimer=true;
+    CHECK(atari8_pokey_write(&p,8,fast));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch+1u),0xafu));
+    p.counter[ch]=4u; p.stimer_fast_pending[ch]=true;
+    CHECK(atari8_pokey_write(&p,9,0));
+    atari8_pokey_step(&p,1);
+    CHECK(atari8_pokey_write(&p,8,(uint8_t)(fast|join)));
+    CHECK(p.deferred_join_event[ch]==3u && p.deferred_preserve_reset[ch]);
+    atari8_pokey_step(&p,2);
+    CHECK(p.deferred_join_event[ch]==1u && p.output[ch]==1u);
+    CHECK(atari8_pokey_write(&p,8,fast));
+    atari8_pokey_step(&p,1);
+    CHECK(p.output[ch]==0u && !p.deferred_join_event[ch] && !p.deferred_preserve_reset[ch]);
+
+    atari8_pokey_reset(&p,false); p.experimental_stimer=true;
+    CHECK(atari8_pokey_write(&p,8,fast));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch+1u),0xafu));
+    p.counter[ch]=2u; p.stimer_fast_pending[ch]=true;
+    CHECK(atari8_pokey_write(&p,9,0));
+    CHECK(atari8_pokey_write(&p,8,(uint8_t)(fast|join)));
+    atari8_pokey_step(&p,2);
+    /* The event was committed before STIMER and clocks after its latch reset. */
+    CHECK(p.output[ch]==0u && !p.deferred_preserve_reset[ch]);
+}
+
 static void test_fast_join_pending_low(unsigned ch)
 {
     const uint8_t fast=ch ? 0x20u : 0x40u, join=ch ? 0x08u : 0x10u;
@@ -1992,6 +2021,7 @@ int main(void)
     test_fast_rejoin_pending_high(0); test_fast_rejoin_pending_high(2);
     test_fast_rejoin_after_low_event(0); test_fast_rejoin_after_low_event(2);
     test_stimer_captured_join_mode(0); test_stimer_captured_join_mode(2);
+    test_stimer_pending_event_across_mode_changes(0); test_stimer_pending_event_across_mode_changes(2);
     test_fast_unjoin_overlapping_events(0); test_fast_unjoin_overlapping_events(2);
     test_unjoin_captures_pending_high_frequency(0); test_unjoin_captures_pending_high_frequency(2);
     test_fast_unjoin_masks_slow_edge(0); test_fast_unjoin_masks_slow_edge(2);
