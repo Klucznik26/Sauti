@@ -108,6 +108,7 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
     "$PYTHON" tests/probe_atari8_rmt_driver_tuning.py "$out/mono.rmt" "$out/driver-mono-reference.sap" "$out/mono.rmt" "$RMT_ASAPSCAN" "$out/registers" --frames 200 --strict --fastplay 312 --measure-overflow --options-json "$out/driver-mono-options.json"
     if [ "${RMT_REFERENCE_PCM:-0}" = 1 ]; then
         "$PYTHON" tests/probe_atari8_rmt_pcm_alignment.py "$out/render" "$(dirname "$RMT_ASAPSCAN")/asapconv" "$out/registers" "$RMT_ASAPSCAN"
+        "$PYTHON" tests/probe_atari8_rmt_pcm_transition.py "$out/render" "$(dirname "$RMT_ASAPSCAN")/asapconv" --dump "$out/registers" --asapscan "$RMT_ASAPSCAN" --timed-writes --max-phase-error 2
         "$PYTHON" tests/probe_atari8_rmt_audctl_switch_phase.py "$out/render" "$(dirname "$RMT_ASAPSCAN")/asapconv" --dump "$out/registers" --asapscan "$RMT_ASAPSCAN"
         "$PYTHON" tests/probe_atari8_rmt_audctl_switch_phase.py "$out/render" "$(dirname "$RMT_ASAPSCAN")/asapconv" --dump "$out/registers" --asapscan "$RMT_ASAPSCAN" --base-clock
         "$PYTHON" tests/probe_atari8_rmt_audctl_switch_phase.py "$out/render" "$(dirname "$RMT_ASAPSCAN")/asapconv" --dump "$out/registers" --asapscan "$RMT_ASAPSCAN" --linked-clock

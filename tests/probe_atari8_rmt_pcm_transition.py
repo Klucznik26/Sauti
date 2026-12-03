@@ -95,11 +95,17 @@ def main():
     p.add_argument("--dump",type=Path,help="Sauti register dump executable")
     p.add_argument("--asapscan",type=Path,help="ASAP register dump executable")
     p.add_argument("--timed-writes",action="store_true",help="use experimental Sauti write timing")
+    p.add_argument("--max-phase-error", type=float, help="fail if any absolute phase difference exceeds this many degrees")
     a=p.parse_args()
     if not 1<=a.start<=47:
         p.error("start must be 1..47")
     if (a.dump is None)!=(a.asapscan is None):
         p.error("--dump and --asapscan must be supplied together")
+    if a.max_phase_error is not None and not 0 <= a.max_phase_error <= 180:
+        p.error("--max-phase-error must be between 0 and 180 degrees")
+    if a.max_phase_error is not None and a.dump is None:
+        p.error("--max-phase-error requires --dump and --asapscan")
+    failures = 0
     with tempfile.TemporaryDirectory(prefix="sauti-rmt-pcm-transition-") as tmp:
         directory=Path(tmp)
         for first in (6,12,31,60):
@@ -116,8 +122,15 @@ def main():
                         before=relative_tone_phase(original,excursion,int(0.002*RATE),frequency,count=480)
                         after=relative_tone_phase(original,excursion,int(1.50*RATE),frequency)
                         deltas.append(wrap(after-before))
+                    error=wrap(deltas[0]-deltas[1])
                     print(f"start={a.start}, AUDF {first}->{middle}->{first}, hold={hold}: Sauti={deltas[0]:+.2f}°, "
-                          f"ASAP={deltas[1]:+.2f}°, difference={wrap(deltas[0]-deltas[1]):+.2f}°",flush=True)
+                          f"ASAP={deltas[1]:+.2f}°, difference={error:+.2f}°",flush=True)
+                    if a.max_phase_error is not None and abs(error)>a.max_phase_error:
+                        failures+=1
+    if failures:
+        raise SystemExit(f"FAIL: {failures} phase differences exceeded {a.max_phase_error:g} degrees")
+    if a.max_phase_error is not None:
+        print(f"PASS: all phase differences within {a.max_phase_error:g} degrees")
 
 
 if __name__=="__main__":

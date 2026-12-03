@@ -4089,12 +4089,25 @@ at instruction-entry cycles 34, 50, 66 and 82. Enabling Sauti's staggered
 writes changes the fitted polarity of channel 2, showing that write timing
 can affect the measured relative phase. The probe also accepts `--preroll N`
 to advance only Sauti's initially silent POKEY state by N clocks before the
-first audio frame. With staggered writes and 35,586 preroll clocks, a fit to
-AUDF 91 alone gives positive correlation for all four channels; fitting all
-seven frequencies still requires inverted polarity for channel 3. Thus this
-particular alignment is overfitted and is not a suitable playback default.
+first audio frame. With staggered writes and 35,586 preroll clocks, AUDF 91 matches the reference
+polarity for channels 1, 2 and 4 but is inverted for channel 3. Fitting all
+seven frequencies gives the same polarity pattern. This alignment therefore
+does not resolve the channel-dependent startup difference and is not a
+suitable playback default.
 The preroll is a diagnostic initial condition, not an emulation of the
 reference player's complete initialization sequence.
+A separate controlled excursion probe starts on one frequency, switches to
+another for 1, 2 or 4 video frames, and returns to the first. For four initial
+AUDF values and two intermediate values, all 24 cases matched the reference
+register rows and their measured phase-change difference stayed within 0.24°
+with staggered writes in the local setup. It removes the initial phase by
+comparing each excursion with a constant-tone control; it does not verify
+startup, other POKEY modes or real-song PCM. The optional PCM reference
+suite now fails if this phase-change difference exceeds 2° in any case:
+
+    python3 tests/probe_atari8_rmt_pcm_transition.py build/rmt-regression/render \
+        /path/to/asapconv --dump build/rmt-regression/registers \
+        --asapscan /path/to/asapscan --timed-writes --max-phase-error 2
 
 
 The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
