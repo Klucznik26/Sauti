@@ -243,11 +243,15 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     } else if (!(value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
                         !p->experimental_slow_irq && !p->stimer_delay &&
                         !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
-                        !p->unjoin_delayed_high[ch+1] && !p->join_pending_borrow[ch+1] &&
+                        !p->unjoin_delayed_high[ch+1] &&
                         p->counter[ch+1]>=2u && p->counter[ch+1]<=4u &&
                         p->counter[ch]>p->counter[ch+1]) {
                         /* The high event is already in flight; the low byte
-                         * continues independently without a fresh reload. */
+                         * continues independently without a fresh reload,
+                         * including after a brief join on a pending borrow. */
+                        p->join_pending_borrow[ch+1]=false;
+                        p->join_late_low[ch+1]=false;
+                        p->join_preserve_low[ch+1]=false;
                         p->unjoin_capture_high[ch+1]=true;
                         p->unjoin_delayed_high[ch+1]=(uint8_t)p->counter[ch+1];
                         p->counter[ch+1]=(uint32_t)p->audf[ch+1]+1u;
@@ -263,6 +267,9 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         p->counter[ch]=(uint32_t)p->fast_reload_capture[ch+1]+5u;
                         p->counter[ch+1]=(uint32_t)p->fast_reload_high[ch+1]+1u;
                         p->unjoin_delayed_high[ch+1]=1u;
+                        p->join_pending_borrow[ch+1]=false;
+                        p->join_late_low[ch+1]=false;
+                        p->join_preserve_low[ch+1]=false;
                         p->fast_reload_valid[ch+1]=false;
                         p->borrow_skip_slow[ch+1]=distance>0u && distance<=4u;
                     } else if (!(value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
