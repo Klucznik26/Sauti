@@ -147,6 +147,9 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     s=host->option(host->user,"rmt.linked_filter");
     if (s && !word_equal(s,"filter") && !word_equal(s,"linked")) return false;
     if (s && word_equal(s,"linked")) out->tuning.present|=ATARI8_RMT_LINKED_FILTER_PRIORITY;
+    s=host->option(host->user,"rmt.filter_voice");
+    if (s && !word_equal(s,"mute") && !word_equal(s,"preserve")) return false;
+    if (s && word_equal(s,"preserve")) out->tuning.present|=ATARI8_RMT_PRESERVE_FILTER_VOICE;
     s=host->option(host->user,"rmt.start_line");
     if (s && !index_number(s,&out->start_line)) return false;
     out->explicit_start_line=s!=NULL;
@@ -202,6 +205,11 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     if (s) {
         if (!hex_table(s,&out->tuning.low_unmodulated_mask,1)) return false;
         out->tuning.present|=ATARI8_RMT_LOW_UNMODULATED;
+    }
+    s=host->option(host->user,"rmt.tuning.filter_odd");
+    if (s) {
+        if (!hex_table(s,&out->tuning.filter_odd_mask,1)) return false;
+        out->tuning.present|=ATARI8_RMT_FILTER_ODD;
     }
     const char *per_keys[]={"rmt.tuning.dist0","rmt.tuning.dist2","rmt.tuning.dist4","rmt.tuning.dist6",
                             "rmt.tuning.dist8","rmt.tuning.dista","rmt.tuning.distc","rmt.tuning.diste"};

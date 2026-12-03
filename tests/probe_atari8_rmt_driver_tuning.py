@@ -110,7 +110,9 @@ def main():
     parser.add_argument("--hold-linked-voice",action="store_true",help="hold the borrowed voice's instrument state")
     parser.add_argument("--mute-linked-dac",action="store_true",help="mute a borrowed volume-only channel")
     parser.add_argument("--linked-filter-priority",action="store_true",help="give joined bass priority over conflicting filters")
+    parser.add_argument("--preserve-filter-voice",action="store_true",help="retain the borrowed filter channel's AUDC")
     parser.add_argument("--options-json",type=Path,help="write measured MaktabaSauti options to this JSON file")
+    parser.add_argument("--profile-output",type=Path,help="save the temporary RMTT4 diagnostic profile")
     parser.add_argument("--fastplay",type=int,help="reference player interval in scanlines")
     args = parser.parse_args()
     if not 1 <= args.frames <= 15000:
@@ -136,6 +138,7 @@ def main():
     linked_mask = 0
     fast_mask = 0
     low_unmodulated_mask = 0
+    filter_odd_mask = 0
     with tempfile.TemporaryDirectory(prefix="sauti-rmt-driver-tuning-") as tmp:
         tmpdir = Path(tmp)
         synthetic = tmpdir / "probe.sap"
@@ -154,6 +157,7 @@ def main():
             low = probe(24,index*2,0)
             high = probe(24,index*2,1)
             low2 = probe(24,index*2,2)
+            filtered = probe(24,(index*2)|0x80,0)
             kind = 3 if high[8]&0x10 else 0
             if high[8] not in (0,0x50) or (low[1]>>4)!=(high[3]>>4):
                 raise RuntimeError(f"cannot represent distortion {index*2}")
@@ -166,6 +170,8 @@ def main():
                 tests=[probe(24,(command<<4)|(index*2),0,17) for command in (1,2,4)]
                 if all(row==low for row in tests):
                     low_unmodulated_mask|=1<<index
+                if filtered[8]==4 and filtered[0]==high[2] and filtered[4]==(high[2]+1)&255:
+                    filter_odd_mask|=1<<index
             dispatch.append((kind<<4)|(low[1]>>4))
             if kind:
                 linked_mask |= 1<<index
@@ -224,10 +230,12 @@ def main():
                 extra=extra+["--mute-linked-dac"]
             if args.linked_filter_priority:
                 extra=extra+["--linked-filter-priority"]
+            if args.preserve_filter_voice:
+                extra=extra+["--preserve-filter-voice"]
             if args.fastplay is not None:
                 extra=extra+["--fastplay",str(args.fastplay)]
             if label=="measured":
-                extra=extra+["--fast-distortions",str(fast_mask),"--low-unmodulated",str(low_unmodulated_mask)]
+                extra=extra+["--fast-distortions",str(fast_mask),"--low-unmodulated",str(low_unmodulated_mask),"--filter-odd",str(filter_odd_mask)]
             debug = ["d"] if label=="measured" and args.inspect is not None else []
             proc = subprocess.run([str(args.sauti_dump.resolve()),str(args.target_rmt),str(args.frames)]+extra+debug,
                                   capture_output=True,text=True)
@@ -255,13 +263,18 @@ def main():
                     match=re.match(r"(?:event )?tick=(\d+) ",line)
                     if match and abs(int(match.group(1))-args.inspect)<=1:
                         print("  "+line)
+        if args.profile_output:
+            args.profile_output.write_bytes(raw)
+            print(f"wrote diagnostic profile to {args.profile_output}")
         if args.options_json:
             options=tuning_options(tables,linked,linked_mask,dispatch,silent8,silent16,silent_mask,fast_mask,odd_tables,odd_mask,audctl)
             if low_unmodulated_mask: options['rmt.tuning.low_unmodulated']=bytes((low_unmodulated_mask,)).hex()
+            if filter_odd_mask: options['rmt.tuning.filter_odd']=bytes((filter_odd_mask,)).hex()
             if args.command7_audctl: options['rmt.command7']='audctl'
             if args.hold_linked_voice: options['rmt.linked_voice']='hold'
             if args.mute_linked_dac: options['rmt.linked_dac']='mute'
             if args.linked_filter_priority: options['rmt.linked_filter']='linked'
+            if args.preserve_filter_voice: options['rmt.filter_voice']='preserve'
             if args.fastplay is not None: options['rmt.fastplay']=str(args.fastplay)
             args.options_json.write_text(json.dumps(options,indent=2,sort_keys=True)+'\n',encoding='utf-8')
             print(f"wrote measured options to {args.options_json}")

@@ -2819,7 +2819,18 @@ generated note and exports a candidate mask when they match the base note.
 Against one modified local driver, isolated combinations of three distortions,
 eight commands and four channels matched over eight ticks each. In a separate
 200-case multivoice test with filters and commands, 90 cases still differed;
-filter and voice arbitration in that driver is not fully represented.
+filter and voice arbitration initially remained incomplete.
+`rmt.tuning.filter_odd` specifies distortions that use the odd-channel table
+and suppress the low-channel special mode while filtering is active.
+`rmt.filter_voice=preserve` retains the borrowed filter channel's AUDC; the
+default `mute` retains classic behavior. With both options, those 200 cases
+matched the local driver for 30,000 sampled register rows; another seed
+matched 40,000 rows over 200 cases. The tuning probe
+can infer `filter_odd` from its isolated note check and accepts
+`--preserve-filter-voice`; it exports both settings as decoder options.
+Use `--profile-output` to save a temporary RMTT4 diagnostic profile for
+`tests/probe_atari8_rmt_variant_filters.py`. These samples do not establish
+agreement for every filter interaction or PCM phase.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,

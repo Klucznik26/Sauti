@@ -378,6 +378,35 @@ static void odd_distortion_test(bool stereo, unsigned channel, bool audible)
     }
 }
 
+static void filter_odd_test(bool stereo, unsigned filter_channel)
+{
+    uint8_t data[128]; size_t n=fixture(data,stereo);
+    Atari8RmtPlayer player; Atari8RmtTuning tuning={0};
+    static const uint8_t dispatch[]={0,2,4,10,8,10,12,44};
+    memset(data+6+0x2b,0xff,stereo ? 8u : 4u);
+    data[6+0x2b+filter_channel]=0; data[6+0x2d]=0;
+    if (stereo) { data[6+0x2f+filter_channel]=0; data[6+0x31]=0; }
+    data[6+0x27]=0xd8; data[6+0x22]=data[6+0x25]=0x86;
+    data[6+0x23]=data[6+0x26]=0;
+    tuning.present=ATARI8_RMT_FILTER_ODD|ATARI8_RMT_LOW_UNMODULATED|
+        ATARI8_RMT_PRESERVE_FILTER_VOICE|ATARI8_RMT_TUNING_ODD_DISTORTION|
+        ATARI8_RMT_TUNING_AUDCTL_DISTORTION|ATARI8_RMT_TUNING_PER_DISTORTION|ATARI8_RMT_TUNING_DISPATCH;
+    tuning.filter_odd_mask=tuning.low_unmodulated_mask=tuning.per_distortion_mask=tuning.odd_distortion_mask=8;
+    tuning.per_distortion[3][24]=31; tuning.odd_distortion[3][24]=63;
+    tuning.distortion_audctl[0][3]=0xd0; tuning.distortion_audctl[1][3]=0xa8;
+    memcpy(tuning.dispatch,dispatch,sizeof(dispatch));
+    CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_set_tuning(&player,&tuning)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_register_tick(&player)==ATARI8_RMT_OK);
+    for (unsigned chip=0;chip<(stereo ? 2u : 1u);++chip) {
+        const Atari8Pokey *p=&player.core.pokey[chip];
+        CHECK(p->audctl==(filter_channel ? 2u : 4u));
+        CHECK(p->audf[filter_channel]==63u && p->audf[filter_channel+2u]==64u);
+        CHECK(p->audc[2]==0xafu);
+        if (filter_channel==1u) CHECK(p->audf[2]==63u);
+    }
+}
+
 static void low_unmodulated_test(bool stereo, unsigned channel, unsigned command)
 {
     uint8_t data[128]; size_t n=fixture(data,stereo);
@@ -1063,6 +1092,8 @@ int main(int argc, char **argv)
     linked_bass_test(false); linked_bass_test(true);
     for (unsigned ch=0;ch<4;++ch) { filter_test(false,ch); filter_test(true,ch); }
     filter_collision_test();
+    filter_odd_test(false,0); filter_odd_test(false,1);
+    filter_odd_test(true,0); filter_odd_test(true,1);
     for (unsigned ch=0;ch<4;++ch) {
         fast_distortion_test(false,ch,true); fast_distortion_test(true,ch,true);
         fast_distortion_test(false,ch,false); fast_distortion_test(true,ch,false);

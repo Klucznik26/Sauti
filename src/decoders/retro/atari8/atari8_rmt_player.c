@@ -285,7 +285,9 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                 audf[ch+2u]=(uint8_t)(filter_frequency+output[index].filter_offset);
                 /* Volume-only output remains audible on the borrowed
                  * filter channel; ordinary waveforms are muted. */
-                if (!(audc[ch+2u]&0x10u)) audc[ch+2u]=0;
+                if (!(audc[ch+2u]&0x10u) &&
+                    !(next.tuning && (next.tuning->present&ATARI8_RMT_PRESERVE_FILTER_VOICE)))
+                    audc[ch+2u]=0;
                 audctl|=(uint8_t)(ch==0 ? 0x04u : 0x02u);
             }
         }
