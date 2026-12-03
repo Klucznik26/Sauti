@@ -17,6 +17,7 @@ typedef struct {
     bool join_pending_borrow[4]; /* high borrow captured when joining */
     bool join_last_low[4]; /* independent low event pending at join */
     uint8_t join_last_freq[4]; /* frequency captured before the join */
+    bool unjoin_wrap_low[4]; /* joined low event already in flight */
     bool unjoin_last_low[4]; /* last low borrow still belongs to the pair */
     bool unjoin_capture_high[4]; /* capture frequency for a pending event */
     uint8_t unjoin_delayed_high[4]; /* high event already in flight */

@@ -3315,7 +3315,9 @@ compare both outputs in 6,064 directed cases each; the default reset variant
 checks 6,080 cases. A high borrow already in flight before a brief join
 is also preserved on unlinking. `--rapid-unjoin-test` and its simultaneous
 or one-clock-delayed STIMER variants compare both outputs in 7,876 directed
-cases each, including immediate frequency writes. Rejoining before that high
+cases each, including immediate frequency writes. When the low event is
+also imminent, `--pending-both-unjoin-test` and its STIMER variants compare
+both outputs in 2,540 directed cases each. Rejoining before that high
 event completes resumes it in the linked pipeline; the optional
 `--pending-rejoin-test`, delayed-write and STIMER variants compare both
 outputs in 8,664 cases each. The inverse conversion preserves both phases

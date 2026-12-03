@@ -58,6 +58,7 @@ static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
         p->join_late_low[ch] = false;
         p->join_pending_borrow[ch] = false;
         p->join_last_low[ch] = false;
+        p->unjoin_wrap_low[ch] = false;
         p->unjoin_last_low[ch] = false;
         p->unjoin_capture_high[ch] = false;
         p->unjoin_delayed_high[ch] = 0;
@@ -256,10 +257,15 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
                         !p->unjoin_delayed_high[ch+1] &&
                         p->counter[ch+1]>=2u && p->counter[ch+1]<=4u &&
-                        p->counter[ch]>p->counter[ch+1]) {
+                        (p->counter[ch]>p->counter[ch+1] ||
+                         (p->join_pending_borrow[ch+1] && p->counter[ch]>=1u))) {
                         /* The high event is already in flight; the low byte
                          * continues independently without a fresh reload,
                          * including after a brief join on a pending borrow. */
+                        /* If its event was already committed while linked,
+                         * the low byte wraps once after the separation. */
+                        p->unjoin_wrap_low[ch]=p->join_pending_borrow[ch+1] &&
+                            p->counter[ch]==1u;
                         p->join_pending_borrow[ch+1]=false;
                         p->join_late_low[ch+1]=false;
                         p->join_preserve_low[ch+1]=false;
@@ -275,7 +281,12 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         p->fast_reload_valid[ch+1]) {
                         /* The pair has captured both AUDF bytes; complete
                          * its reload and high event after unlinking. */
-                        p->counter[ch]=(uint32_t)p->fast_reload_capture[ch+1]+5u;
+                        if (p->join_pending_borrow[ch+1] && p->counter[ch]==1u) {
+                            /* Both events finish now; retain the captured
+                             * low frequency for its independent reload. */
+                            p->fast_reload_capture[ch]=p->fast_reload_capture[ch+1];
+                            p->fast_reload_valid[ch]=true;
+                        } else p->counter[ch]=(uint32_t)p->fast_reload_capture[ch+1]+5u;
                         p->counter[ch+1]=(uint32_t)p->fast_reload_high[ch+1]+1u;
                         p->unjoin_delayed_high[ch+1]=1u;
                         p->join_pending_borrow[ch+1]=false;
@@ -400,6 +411,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             p->join_preserve_low[2]=p->join_preserve_low[3]=false;
             p->deferred_join_event[2]=0;
             p->join_last_low[2]=false;
+            p->unjoin_wrap_low[2]=false;
             p->unjoin_last_low[2]=false; p->unjoin_delayed_high[3]=0;
             p->unjoin_capture_high[3]=false;
             p->join_late_low[3]=false;
@@ -553,7 +565,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     p->fast_reload_valid[ch]=true;
                 }
                 if (--p->counter[ch] != 0) continue;
-                if (low_linked(p->audctl, ch) || p->unjoin_last_low[ch]) {
+                if (low_linked(p->audctl, ch) || p->unjoin_last_low[ch] || p->unjoin_wrap_low[ch]) {
+                    p->unjoin_wrap_low[ch]=false;
                     if (p->unjoin_last_low[ch]) {
                         if (p->counter[ch+1]>1u) --p->counter[ch+1];
                         else p->counter[ch+1]=(uint32_t)p->audf[ch+1]+1u;
@@ -684,6 +697,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     p->fast_borrow[ch]=0;
                     p->join_preserve_low[ch]=false;
                     p->join_last_low[ch]=false;
+                    p->unjoin_wrap_low[ch]=false;
                     p->unjoin_capture_high[ch]=false;
                     p->join_late_low[ch]=false;
                     p->join_pending_borrow[ch]=false;
