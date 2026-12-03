@@ -3303,10 +3303,9 @@ until the reset clock, including when it coincides with the latch reset.
 A slow high edge already in flight is also retained when a fast pair is
 joined during the reset window; repeated routing changes are tracked per
 pair to avoid inventing another high event. `--stimer-pending-mode-test`
-compares 1,728 selected cases, and `--stimer-pending-linked-mode-test`
-compares 1,920 cases starting with a linked pair. The broader
-`--stimer-pending-mode-diagnostic` reports remaining high-channel timing
-gaps. `--linked-switch-high-full-test` exercises all high frequency byte
+compares 3,840 cases, and `--stimer-pending-linked-mode-test` compares
+1,920 cases starting with a linked pair. A pending slow high event is
+retained across a second routing change while its overlapping edge is masked. `--linked-switch-high-full-test` exercises all high frequency byte
 values in the long comparison. `--linked-switch-stimer-diagnostic` adds
 repeated STIMER writes and remains a diagnostic.
 Joining a fast pair away from a slow edge now combines the independent

@@ -417,6 +417,13 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     if (p->stimer_high_from_linked[ch/2u] && p->unjoin_delayed_high[ch+1u] &&
                         p->unjoin_delayed_high[ch+1u]<=p->stimer_delay)
                         pending_high[ch+1u]=p->unjoin_delayed_high[ch+1u];
+                    if (p->stimer_pair_mode_change[ch/2u] && linked(old,ch) && !linked(value,ch) &&
+                        p->unjoin_delayed_high[ch+1u] && p->unjoin_delayed_high[ch+1u]<=p->stimer_delay) {
+                        /* A pending slow high event survives the second
+                         * routing change; mask its overlapping slow edge. */
+                        pending_high[ch+1u]=p->unjoin_delayed_high[ch+1u];
+                        skip_high[ch+1u]=distance>0u && distance<=pending_high[ch+1u]+3u;
+                    }
                     p->stimer_pair_mode_change[ch/2u]=true;
                     pending[ch]=p->deferred_join_event[ch];
                     preserve[ch]=p->deferred_preserve_reset[ch];
