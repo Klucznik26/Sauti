@@ -17,6 +17,7 @@ def main():
                    help="also compare each Sauti row with the row this many frames earlier")
     p.add_argument("--strict", action="store_true", help="fail if any register differs")
     p.add_argument("--start-line", type=int, help="explicit Sauti sequence line")
+    p.add_argument("--song", type=int, help="select an ASAP subsong (zero-based)")
     p.add_argument("--auto-start", action="store_true", help="select the adapter's default entry")
     p.add_argument("--logical", action="store_true", help="skip PCM generation when producing register rows")
     args = p.parse_args()
@@ -26,6 +27,8 @@ def main():
         p.error("cycle length must be between 1 and ticks-1")
     if args.start_line is not None and not 0 <= args.start_line <= 255:
         p.error("start line must be 0..255")
+    if args.song is not None and not 0 <= args.song <= 255:
+        p.error("song must be 0..255")
     if args.start_line is not None and args.auto_start:
         p.error("explicit and automatic start cannot be combined")
     command=[str(args.sauti_dump.resolve()), str(args.module), str(args.ticks)]
@@ -38,7 +41,11 @@ def main():
     ours = subprocess.run(command,
                           capture_output=True, text=True)
     lines = ours.stdout.splitlines()
-    ref = subprocess.Popen([str(args.asapscan.resolve()), "-d", str(args.module)],
+    reference_command=[str(args.asapscan.resolve()), "-d"]
+    if args.song is not None:
+        reference_command.extend(("-s",str(args.song)))
+    reference_command.append(str(args.module))
+    ref = subprocess.Popen(reference_command,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     reference = [ref.stdout.readline() for _ in lines]
     ref.stdout.close(); errors = ref.stderr.read(); ref.stderr.close(); ref.wait()

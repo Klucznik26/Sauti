@@ -4,6 +4,7 @@ import argparse
 import re
 import struct
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -94,6 +95,10 @@ def main():
             for frame,(left,right) in enumerate(zip(actual,ref)):
                 if left!=right:
                     raise RuntimeError(f'song={song} line={line} frame={frame}: Sauti={left} ASAP={right}')
+            subprocess.run([sys.executable,str(Path(__file__).with_name('compare_atari8_rmt_registers.py')),
+                            str(path),str(a.asapscan),str(a.dump),str(a.frames),
+                            '--song',str(song),'--start-line',str(line),'--strict'],
+                           check=True,capture_output=True,text=True)
         path.write_bytes(make_silent_module())
         parsed=subprocess.run([str(a.parser_test.resolve()),str(path)],capture_output=True,text=True,check=True).stdout
         if not re.search(r'inferred subsongs 2: 0 5\)',parsed):

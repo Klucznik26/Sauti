@@ -3782,7 +3782,13 @@ do not block it. The `rmt.subsong.count` tag still scans the complete
 candidate region and reports an error if it cannot determine the count.
 In one previously failing seven-song file this makes the first five entries
 selectable; each matched 200 register rows against ASAP. The remaining two
-entries and the complete count remain unresolved for that file.
+entries start at lines 74 and 138 and can be selected explicitly with
+`rmt.start_line`; each matched 1,000 register rows against the corresponding
+ASAP song. Automatic numbering and the complete count remain unresolved for
+that file. A preceding candidate produces audible output before encountering
+an invalid sequence jump, so omitting it automatically would discard a
+playable prefix. The register comparison tool accepts `--song` and
+`--start-line` to compare these explicit choices.
 For all 123 files where both players report multiple songs and their counts
 agree, all 522 inferred entries matched ASAP for 100 register rows each.
 The same 177 local modules also opened through the public MaktabaSauti API,
