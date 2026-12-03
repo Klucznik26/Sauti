@@ -517,7 +517,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
         else if (current>target) current=current-target<=depth ? target : current-depth;
         next.porta_current=(uint8_t)current;
     }
-    if (step.portamento && !low_unmodulated && (!result.linked || silent_link))
+    if (step.portamento && (!low_unmodulated || !(result.audc&15u)) && (!result.linked || silent_link))
         result.audf=(uint8_t)(next.porta_current+next.frequency_shift+vibrato);
     result.filter=result.filter && (result.audc&15u)!=0u;
     result.fast_clock=!filter_odd && next.tuning && (next.tuning->present&ATARI8_RMT_FAST_DISTORTIONS) &&

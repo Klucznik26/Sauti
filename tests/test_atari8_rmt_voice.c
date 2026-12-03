@@ -782,6 +782,12 @@ static void test_low_unmodulated_frequency_table(void)
     voice.tuning=&tuning;
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==31 && voice.porta_target==42 && voice.porta_current==42);
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==42);
+    /* A silenced invalid note still writes the portamento divider. */
+    instrument.table_control=0; instrument.delay=1; instrument.frequency_shift=255;
+    bytes[12]=254; bytes[14]=0xff; bytes[15]=255;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,58)==ATARI8_RMT_OK);
+    voice.tuning=&tuning;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && (out.audc&15)==0 && out.audf==255);
 }
 
 int main(int argc, char **argv)

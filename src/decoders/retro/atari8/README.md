@@ -2855,8 +2855,11 @@ sampled rows from the local driver; the voice regression checks the retained
 target directly. The optional filter probe supports `--commands` for all
 eight commands and `--start-case` to reproduce a particular generated case.
 In a 200-case wide command sweep, the first observed register difference
-remained in 30 cases after this change, down from 32; further behavior remains
-to be investigated.
+remained in 30 cases after this change, down from 32. In this driver a muted
+out-of-range note still writes the portamento divider; modeling that reduced
+the same sweep to four differing cases. One focused case matched 150 sampled
+rows, and a voice test checks the muted divider. The remaining cases include
+portamento state and filter interactions and still require investigation.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,
