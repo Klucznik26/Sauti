@@ -6,6 +6,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+static int hex_value(char c)
+{
+    if (c>='0' && c<='9') return c-'0';
+    if (c>='a' && c<='f') return c-'a'+10;
+    if (c>='A' && c<='F') return c-'A'+10;
+    return -1;
+}
+
 /* Diagnostic-only portable data container: RMTT3, flags, per-distortion
  * mask, 3x61 byte tables, 61 little-endian words, 8x61 tables, 8 dispatch
  * bytes, 8 silent bytes, silent linked mask, 8 little-endian silent words,
@@ -77,11 +85,23 @@ int main(int argc, char **argv)
     bool low_unmodulated_set=false;
     bool filter_odd_set=false;
     bool preserve_filter_voice=false;
+    bool low_invalid_direct_set=false;
+    uint8_t low_invalid_direct[9];
     if (argc<3 || !*argv[2] || *argv[2]=='-') return 2;
     errno=0; ticks=strtoul(argv[2],&end,10);
     if (errno || *end || !ticks || ticks>15000) return 2;
     for (int i=3;i<argc;++i) {
         if (!strcmp(argv[i],"--tuning") && !tuning_path && i+1<argc) tuning_path=argv[++i];
+        else if (!strcmp(argv[i],"--low-invalid-direct") && !low_invalid_direct_set && i+1<argc) {
+            const char *value=argv[++i];
+            if (strlen(value)!=18u) return 2;
+            for (unsigned j=0;j<9;++j) {
+                int high=hex_value(value[j*2u]),low=hex_value(value[j*2u+1u]);
+                if (high<0 || low<0) return 2;
+                low_invalid_direct[j]=(uint8_t)((unsigned)high*16u+(unsigned)low);
+            }
+            low_invalid_direct_set=true;
+        }
         else if (!strcmp(argv[i],"--preserve-filter-voice") && !preserve_filter_voice) preserve_filter_voice=true;
         else if (!strcmp(argv[i],"--filter-odd") && !filter_odd_set && i+1<argc) {
             const char *value=argv[++i];
@@ -151,7 +171,7 @@ int main(int argc, char **argv)
     if (timed && atari8_rmt_player_set_timed_writes(player,true)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
     }
-    if (tuning_path || command7 || hold_slide || mute_dac || linked_priority || fast_distortions_set || low_unmodulated_set || filter_odd_set || preserve_filter_voice) {
+    if (tuning_path || command7 || hold_slide || mute_dac || linked_priority || fast_distortions_set || low_unmodulated_set || filter_odd_set || preserve_filter_voice || low_invalid_direct_set) {
         if (tuning_path) {
             if (!load_tuning(tuning_path,&tuning)) { free(data); free(player); return 1; }
         } else memset(&tuning,0,sizeof(tuning));
@@ -163,6 +183,11 @@ int main(int argc, char **argv)
         if (low_unmodulated_set) { tuning.present|=ATARI8_RMT_LOW_UNMODULATED; tuning.low_unmodulated_mask=(uint8_t)low_unmodulated; }
         if (filter_odd_set) { tuning.present|=ATARI8_RMT_FILTER_ODD; tuning.filter_odd_mask=(uint8_t)filter_odd; }
         if (preserve_filter_voice) tuning.present|=ATARI8_RMT_PRESERVE_FILTER_VOICE;
+        if (low_invalid_direct_set) {
+            tuning.present|=ATARI8_RMT_LOW_INVALID_DIRECT;
+            tuning.low_invalid_direct_mask=low_invalid_direct[0];
+            memcpy(tuning.low_invalid_direct,low_invalid_direct+1u,8u);
+        }
         if (atari8_rmt_player_set_tuning(player,&tuning)!=ATARI8_RMT_OK) {
             free(data); free(player); return 1;
         }

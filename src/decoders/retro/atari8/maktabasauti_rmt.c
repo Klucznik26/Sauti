@@ -206,6 +206,14 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
         if (!hex_table(s,&out->tuning.low_unmodulated_mask,1)) return false;
         out->tuning.present|=ATARI8_RMT_LOW_UNMODULATED;
     }
+    s=host->option(host->user,"rmt.tuning.low_invalid_direct");
+    if (s) {
+        uint8_t bytes[9];
+        if (!hex_table(s,bytes,sizeof(bytes))) return false;
+        out->tuning.low_invalid_direct_mask=bytes[0];
+        memcpy(out->tuning.low_invalid_direct,bytes+1u,8u);
+        out->tuning.present|=ATARI8_RMT_LOW_INVALID_DIRECT;
+    }
     s=host->option(host->user,"rmt.tuning.filter_odd");
     if (s) {
         if (!hex_table(s,&out->tuning.filter_odd_mask,1)) return false;

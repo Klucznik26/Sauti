@@ -138,6 +138,8 @@ def main():
     linked_mask = 0
     fast_mask = 0
     low_unmodulated_mask = 0
+    low_invalid_mask = 0
+    low_invalid_direct = bytearray(8)
     filter_odd_mask = 0
     with tempfile.TemporaryDirectory(prefix="sauti-rmt-driver-tuning-") as tmp:
         tmpdir = Path(tmp)
@@ -149,6 +151,16 @@ def main():
             if len(row) != register_count:
                 raise RuntimeError("reference SAP channel count differs from fixture")
             return row
+        def probe_invalid_direct(distortion, note, offset):
+            module=probe_module(fixture,channels,note,distortion,0,offset)
+            module[6+0x25]=0x10|distortion
+            module[6+0x26]=17
+            synthetic.write_bytes(sap[:start]+module[2:]+sap[end:])
+            rows=read_reference(args.asapscan.resolve(),synthetic,8)
+            audible=[row for row in rows if row[1]&15]
+            if not audible or any(len(row)!=register_count or row[0]!=audible[0][0] or row[8]!=audible[0][8] for row in audible):
+                return None
+            return audible[0][0],audible[0][8]
         dispatch = bytearray()
         silent8 = bytearray()
         silent16 = []
@@ -170,6 +182,11 @@ def main():
                 tests=[probe(24,(command<<4)|(index*2),0,17) for command in (1,2,4)]
                 if all(row==low for row in tests):
                     low_unmodulated_mask|=1<<index
+                    invalid_a=probe_invalid_direct(index*2,60,1)
+                    invalid_b=probe_invalid_direct(index*2,0,128)
+                    if invalid_a is not None and invalid_a==invalid_b and invalid_a[1]==low[8]:
+                        low_invalid_mask|=1<<index
+                        low_invalid_direct[index]=invalid_a[0]
                 if filtered[8]==4 and filtered[0]==high[2] and filtered[4]==(high[2]+1)&255:
                     filter_odd_mask|=1<<index
             dispatch.append((kind<<4)|(low[1]>>4))
@@ -235,7 +252,8 @@ def main():
             if args.fastplay is not None:
                 extra=extra+["--fastplay",str(args.fastplay)]
             if label=="measured":
-                extra=extra+["--fast-distortions",str(fast_mask),"--low-unmodulated",str(low_unmodulated_mask),"--filter-odd",str(filter_odd_mask)]
+                extra=extra+["--fast-distortions",str(fast_mask),"--low-unmodulated",str(low_unmodulated_mask),"--filter-odd",str(filter_odd_mask),
+                             "--low-invalid-direct",(bytes((low_invalid_mask,))+low_invalid_direct).hex()]
             debug = ["d"] if label=="measured" and args.inspect is not None else []
             proc = subprocess.run([str(args.sauti_dump.resolve()),str(args.target_rmt),str(args.frames)]+extra+debug,
                                   capture_output=True,text=True)
@@ -269,6 +287,7 @@ def main():
         if args.options_json:
             options=tuning_options(tables,linked,linked_mask,dispatch,silent8,silent16,silent_mask,fast_mask,odd_tables,odd_mask,audctl)
             if low_unmodulated_mask: options['rmt.tuning.low_unmodulated']=bytes((low_unmodulated_mask,)).hex()
+            if low_invalid_mask: options['rmt.tuning.low_invalid_direct']=(bytes((low_invalid_mask,))+low_invalid_direct).hex()
             if filter_odd_mask: options['rmt.tuning.filter_odd']=bytes((filter_odd_mask,)).hex()
             if args.command7_audctl: options['rmt.command7']='audctl'
             if args.hold_linked_voice: options['rmt.linked_voice']='hold'

@@ -392,7 +392,13 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
          * note in frequency-table mode, like its joined-bass path. */
         if ((note<=60u || step.command==1u) && low_unmodulated && (next.envelope.instrument.table_control&0x80u))
             note=next.track_note;
-        if (note>60u && step.command==1u && kind>=3u && (next.channel&1u) &&
+        if (note>60u && step.command==1u && low_unmodulated && next.tuning &&
+            (next.tuning->present&ATARI8_RMT_LOW_INVALID_DIRECT) &&
+            (next.tuning->low_invalid_direct_mask&(1u<<(step.distortion/2u)))) {
+            next.frequency=next.tuning->low_invalid_direct[step.distortion/2u];
+            result.audf=next.frequency;
+            result.audc=(uint8_t)(waveform|effective_volume);
+        } else if (note>60u && step.command==1u && kind>=3u && (next.channel&1u) &&
             !next.inhibit_linked && effective_volume) {
             /* Direct joined playback bypasses normal invalid-note muting.
              * A frequency table still selects the original tracker note;
@@ -418,7 +424,7 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                 next.tuning->silent8[index] : (uint8_t)((kind==1u || kind==3u) ? 7u : 0u);
             if (step.command==5u) {
                 uint8_t target=next.frequency;
-                if ((!next.tuning || !(next.tuning->present&~(ATARI8_RMT_COMMAND7_AUDCTL|ATARI8_RMT_HOLD_LINKED_VOICE|ATARI8_RMT_MUTE_LINKED_DAC|ATARI8_RMT_LINKED_FILTER_PRIORITY|ATARI8_RMT_FAST_DISTORTIONS|ATARI8_RMT_TUNING_AUDCTL_DISTORTION|ATARI8_RMT_LOW_UNMODULATED|ATARI8_RMT_FILTER_ODD|ATARI8_RMT_PRESERVE_FILTER_VOICE))) &&
+                if ((!next.tuning || !(next.tuning->present&~(ATARI8_RMT_COMMAND7_AUDCTL|ATARI8_RMT_HOLD_LINKED_VOICE|ATARI8_RMT_MUTE_LINKED_DAC|ATARI8_RMT_LINKED_FILTER_PRIORITY|ATARI8_RMT_FAST_DISTORTIONS|ATARI8_RMT_TUNING_AUDCTL_DISTORTION|ATARI8_RMT_LOW_UNMODULATED|ATARI8_RMT_FILTER_ODD|ATARI8_RMT_PRESERVE_FILTER_VOICE|ATARI8_RMT_LOW_INVALID_DIRECT))) &&
                     (next.envelope.instrument.table_control&0x80u)) {
                     r=overflow_porta(&next,note,kind,index,&target);
                     if (r!=ATARI8_RMT_OK) return r;

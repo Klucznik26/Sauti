@@ -52,12 +52,19 @@ def main():
     parser.add_argument('--seed',type=int,default=92113)
     parser.add_argument('--wide',action='store_true',help='vary notes, envelopes, tables and effect parameters')
     parser.add_argument('--low-unmodulated',type=lambda x:int(x,0),default=0)
+    parser.add_argument('--low-invalid-direct',help='mask and eight hexadecimal divider bytes')
     parser.add_argument('--fast-distortions',type=lambda x:int(x,0),default=0)
     parser.add_argument('--filter-odd',type=lambda x:int(x,0),default=0)
     parser.add_argument('--preserve-filter-voice',action='store_true')
     args=parser.parse_args()
     if not 1<=args.cases<=10000 or not 1<=args.frames<=15000 or not 0<=args.low_unmodulated<=255 or not 0<=args.filter_odd<=255 or not 0<=args.fast_distortions<=255:
         parser.error('invalid case, frame or mask value')
+    if args.low_invalid_direct is not None:
+        try:
+            if len(args.low_invalid_direct)!=18 or len(bytes.fromhex(args.low_invalid_direct))!=9:
+                raise ValueError
+        except ValueError:
+            parser.error('low-invalid-direct must contain exactly 18 hex characters')
     sap=args.reference_sap.read_bytes()
     matches=[(start,end) for address,start,end in segments(sap) if address==0x4000]
     if len(matches)!=1:
@@ -73,6 +80,7 @@ def main():
             command=[str(args.dump.resolve()),str(module),str(args.frames),'--tuning',str(args.tuning.resolve()),
                      '--fast-distortions',str(args.fast_distortions),'--low-unmodulated',str(args.low_unmodulated),'--filter-odd',str(args.filter_odd)]
             if args.preserve_filter_voice: command.append('--preserve-filter-voice')
+            if args.low_invalid_direct is not None: command.extend(('--low-invalid-direct',args.low_invalid_direct))
             run=subprocess.run(command,capture_output=True,text=True)
             actual=[[int(value,16) for value in line.split()[1:]] for line in run.stdout.splitlines()]
             if run.returncode or len(actual)!=args.frames:

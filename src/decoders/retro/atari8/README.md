@@ -2839,7 +2839,14 @@ both transitions. The filter probe's `--wide` also varies note, table,
 volume slide, vibrato and command parameters. When effective volume is zero,
 the low-channel convention falls back to the odd-channel divider table.
 Ten generated wide cases matched 1,500 sampled rows after these corrections;
-the next generated case still differs and requires further analysis.
+the next case exposed a driver convention for a direct command after an
+out-of-range note. `rmt.tuning.low_invalid_direct` accepts a mask byte and
+eight divider bytes (18 hexadecimal characters) for this low-channel
+convention; it applies only to distortions also selected by
+`rmt.tuning.low_unmodulated`. The probe samples two invalid notes and exports a candidate only
+when they produce the same audible divider and AUDCTL. With that profile,
+two wide multivoice runs matched 35,000 sampled rows across 200 cases. The
+measurement still does not establish behavior for every instrument state.
 
 For drivers with different joined-channel tuning per distortion, the
 independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,

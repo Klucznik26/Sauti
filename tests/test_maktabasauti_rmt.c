@@ -803,10 +803,11 @@ static void odd_tuning_option_test(void)
                                      {"rmt.tuning.audctl2","000000a800000000"},
                                      {"rmt.tuning.dispatch","00020402080a1c2c"},
                                      {"rmt.tuning.low_unmodulated","08"},
-                                     {"rmt.tuning.filter_odd","08"},{"rmt.filter_voice","preserve"}};
+                                     {"rmt.tuning.filter_odd","08"},{"rmt.filter_voice","preserve"},
+                                     {"rmt.tuning.low_invalid_direct","08000000ed00000000"}};
     Atari8RmtTuning tuning={0}; Atari8RmtStream *stream=NULL;
     void *state=NULL; size_t got,internal_got; int16_t pcm[1024], reference[1024][2];
-    h.data=data; h.size=fixture(data,false); h.options=options; h.count=7;
+    h.data=data; h.size=fixture(data,false); h.options=options; h.count=8;
     data[6+0x2b]=255; data[6+0x2c]=0; data[6+0x27]=0xd8;
     data[6+0x22]=data[6+0x25]=6; data[6+0x23]=data[6+0x26]=0;
     memset(odd,'0',122); odd[122]=0; odd[48]='3'; odd[49]='f';
@@ -815,11 +816,23 @@ static void odd_tuning_option_test(void)
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_rmt_desc.read(state,pcm,1024,&got)==MAKTABASAUTI_OK && got==1024);
     CHECK(atari8_rmt_stream_open(&stream,data,h.size,0,48000,false)==ATARI8_RMT_OK);
-    tuning.present=ATARI8_RMT_TUNING_ODD_DISTORTION|ATARI8_RMT_TUNING_AUDCTL_DISTORTION|ATARI8_RMT_TUNING_DISPATCH|ATARI8_RMT_LOW_UNMODULATED|ATARI8_RMT_FILTER_ODD|ATARI8_RMT_PRESERVE_FILTER_VOICE;
+    tuning.present=ATARI8_RMT_TUNING_ODD_DISTORTION|ATARI8_RMT_TUNING_AUDCTL_DISTORTION|ATARI8_RMT_TUNING_DISPATCH|ATARI8_RMT_LOW_UNMODULATED|ATARI8_RMT_FILTER_ODD|ATARI8_RMT_PRESERVE_FILTER_VOICE|ATARI8_RMT_LOW_INVALID_DIRECT;
     tuning.low_unmodulated_mask=tuning.filter_odd_mask=8;
+    tuning.low_invalid_direct_mask=8; tuning.low_invalid_direct[3]=0xed;
     tuning.odd_distortion_mask=8; tuning.odd_distortion[3][24]=63;
     tuning.distortion_audctl[0][3]=0xd0; tuning.distortion_audctl[1][3]=0xa8;
     { static const uint8_t dispatch[]={0,2,4,2,8,10,28,44}; memcpy(tuning.dispatch,dispatch,sizeof(dispatch)); }
+    CHECK(atari8_rmt_stream_set_tuning(stream,&tuning)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_read(stream,reference,1024,&internal_got)==ATARI8_RMT_OK && internal_got==1024);
+    for (unsigned i=0;i<1024;++i) CHECK(pcm[i]==reference[i][0]);
+    atari8_rmt_stream_close(stream); maktabasauti_rmt_desc.close(state); state=NULL;
+    /* Exercise the measured invalid-note/direct-command convention through
+     * the public adapter as well as the internal stream. */
+    data[6+0x2b]=0; data[6+0x2c]=255; data[6+0x27]=0xfc;
+    data[6+0x22]=6; data[6+0x23]=1; data[6+0x25]=0x16; data[6+0x26]=17;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,pcm,1024,&got)==MAKTABASAUTI_OK && got==1024);
+    CHECK(atari8_rmt_stream_open(&stream,data,h.size,0,48000,false)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_set_tuning(stream,&tuning)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_read(stream,reference,1024,&internal_got)==ATARI8_RMT_OK && internal_got==1024);
     for (unsigned i=0;i<1024;++i) CHECK(pcm[i]==reference[i][0]);
@@ -831,6 +844,8 @@ static void odd_tuning_option_test(void)
     options[4].value="08"; options[5].value="bad";
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
     options[5].value="08"; options[6].value="bad";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    options[6].value="preserve"; options[7].value="08";
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
     CHECK(h.allocs==h.frees);
 }

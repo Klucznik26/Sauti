@@ -758,6 +758,20 @@ static void test_low_unmodulated_frequency_table(void)
     voice.tuning=&tuning;
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && (out.audc&15)==0);
     CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==44 && (out.audc&15)==15);
+    /* A player-specific note-table convention can resume an invalid note
+     * with a supplied direct-command divider. */
+    instrument.table_control=0; bytes[15]=1;
+    tuning.present|=ATARI8_RMT_LOW_INVALID_DIRECT;
+    tuning.low_invalid_direct_mask=0x80; tuning.low_invalid_direct[7]=237;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,60)==ATARI8_RMT_OK);
+    voice.tuning=&tuning;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && (out.audc&15)==0);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==237 && (out.audc&15)==15);
+    tuning.low_invalid_direct_mask=0;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,60)==ATARI8_RMT_OK);
+    voice.tuning=&tuning;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && (out.audc&15)==0);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && (out.audc&15)==0);
 }
 
 int main(int argc, char **argv)
