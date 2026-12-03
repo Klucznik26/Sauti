@@ -3230,7 +3230,14 @@ the slow-to-fast phase matched all 10,656 timer cases and left 14 of the 16
 PCM differences unchanged; the mean changed from 60.61° to 60.06° for normal
 writes and from 58.21° to 79.70° for staggered writes. These comparisons use
 local emulator builds, not a hardware recording, and do not resolve the
-conflict. The prototypes are not enabled in the renderer.
+conflict. The prototypes are not enabled in the renderer. The phase probe's
+optional `--check-write-timing` now verifies the direct-store instruction
+entry cycles in the local ASAP CPU trace for control and changed fixtures and
+rejects interrupted or incomplete calls. For all 16 linked-clock fixtures,
+the first eight calls used entry cycles 34, 38, 50, 54, 66, 70, 82, 86 and
+90; the staggered renderer schedules the corresponding writes three cycles
+later. This confirms instruction-entry timing for these fixtures, not the
+exact bus-write phase, timer initialization, or all drivers.
 
 Six generated RMT cases compare PCM before and after the other voice changes
 AUDCTL: both Sauti and a local ASAP build produce identical control and test
