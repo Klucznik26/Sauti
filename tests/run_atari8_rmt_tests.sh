@@ -47,6 +47,8 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$out/pokey-poly-reference" --linked-slow-filter-switch-diagnostic
     "$out/pokey-poly-reference" --linked-fast-filter-test
     "$out/pokey-poly-reference" --linked-fast-filter-switch-test
+    "$out/pokey-poly-reference" --linked-fast-filter-stimer-test
+    "$out/pokey-poly-reference" --linked-fast-filter-frequent-stimer-test
     "$out/pokey-poly-reference" --linked-slow-irq-test
     "$out/pokey-poly-reference" --linked-slow-pending-unjoin-test
     "$out/pokey-poly-reference" --linked-slow-early-unjoin-diagnostic

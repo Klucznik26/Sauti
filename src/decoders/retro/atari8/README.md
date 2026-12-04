@@ -3814,9 +3814,11 @@ For a fast joined channel 3/4 pair, filter 2 samples channel 2 before the
 high waveform event. Strict fixed-frequency and changing-filter/AUDF tests
 now match c012294 for 704,000 clocks per divider and scenario; before this
 change they differed on 27,977/6,819 clocks in fixed mode and 4,590/1,639
-when switching. A separate local experiment also changes join mode and
-issues STIMER: differences fall from 2,287/708 to 122/26 clocks, so those
-transitions are not yet fully modeled.
+when switching. A committed filter pulse also survives the STIMER reset:
+strict tests with infrequent and frequent STIMER writes each match 704,000
+clocks per divider. A separate local experiment also changes join mode:
+differences fall from 122/26 to 24/0 clocks, so those transitions are not
+yet fully modeled.
 Two additional optional diagnostics switch the join bit and vary both AUDF
 bytes from the same RMT reset. With aligned initial phases, the current
 model differs from c012294 for 308,430/1,560,000 waveform clocks; adding a

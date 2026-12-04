@@ -743,7 +743,7 @@ static int linked_slow_divider_diagnostic(void)
 
 /* Channel 4 clocks channel 2's high-pass latch while channels 3/4 are
  * joined. Compare the audible level, including filter pipeline clocks. */
-static int linked_slow_filter_diagnostic(bool switching, bool fast)
+static int linked_slow_filter_diagnostic(bool switching, bool fast, unsigned stimer_mask)
 {
     for (unsigned slow=0;slow<2u;++slow) {
         uint64_t compared=0, mismatches=0;
@@ -773,6 +773,10 @@ static int linked_slow_filter_diagnostic(bool switching, bool fast)
                         ctl^=2u; ad_pokey_write(&reference,8,ctl);
                         if (!atari8_pokey_write(&actual,8,ctl)) return 1;
                     }
+                    if (stimer_mask && (random&stimer_mask)==23u) {
+                        ad_pokey_write(&reference,9,0);
+                        if (!atari8_pokey_write(&actual,9,0)) return 1;
+                    }
                     if ((random&255u)==7u) {
                         uint8_t value=(uint8_t)((random>>12)&31u);
                         ad_pokey_write(&reference,2,value);
@@ -785,8 +789,8 @@ static int linked_slow_filter_diagnostic(bool switching, bool fast)
                 mismatches+=atari8_pokey_level(&actual)!=15u*(reference.out[1]^reference.highpass_latch[1]);
             }
         }
-        printf("DIAGNOSTIC: linked %s filter%s divider=%u: %llu/%llu clocks differ\n",
-               fast ? "fast" : "slow",switching ? " switching" : "",slow,
+        printf("DIAGNOSTIC: linked %s filter%s%s divider=%u: %llu/%llu clocks differ\n",
+               fast ? "fast" : "slow",switching ? " switching" : "",stimer_mask ? " with STIMER" : "",slow,
                (unsigned long long)mismatches,(unsigned long long)compared);
         if (mismatches) return 1;
     }
@@ -1658,10 +1662,12 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-switch-diagnostic")) return slow_divider_switch_diagnostic(1009u);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-divider-diagnostic")) return linked_slow_divider_diagnostic();
-    if (argc==2 && !strcmp(argv[1],"--linked-slow-filter-diagnostic")) return linked_slow_filter_diagnostic(false,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-slow-filter-switch-diagnostic")) return linked_slow_filter_diagnostic(true,false);
-    if (argc==2 && !strcmp(argv[1],"--linked-fast-filter-test")) return linked_slow_filter_diagnostic(false,true);
-    if (argc==2 && !strcmp(argv[1],"--linked-fast-filter-switch-test")) return linked_slow_filter_diagnostic(true,true);
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-filter-diagnostic")) return linked_slow_filter_diagnostic(false,false,0);
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-filter-switch-diagnostic")) return linked_slow_filter_diagnostic(true,false,0);
+    if (argc==2 && !strcmp(argv[1],"--linked-fast-filter-test")) return linked_slow_filter_diagnostic(false,true,0);
+    if (argc==2 && !strcmp(argv[1],"--linked-fast-filter-switch-test")) return linked_slow_filter_diagnostic(true,true,0);
+    if (argc==2 && !strcmp(argv[1],"--linked-fast-filter-stimer-test")) return linked_slow_filter_diagnostic(true,true,2047u);
+    if (argc==2 && !strcmp(argv[1],"--linked-fast-filter-frequent-stimer-test")) return linked_slow_filter_diagnostic(true,true,31u);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-irq-test")) return linked_slow_irq_test();
     if (argc==2 && !strcmp(argv[1],"--linked-slow-pending-unjoin-test")) return linked_slow_pending_unjoin_test(false,false,false,false,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-early-unjoin-diagnostic")) return linked_slow_pending_unjoin_test(true,false,false,false,false,false);

@@ -852,7 +852,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             if (ch == 1) timer2_pulse = true;
             clock_waveform(p, ch);
             if (ch >= 2 && !(ch==3u && linked(p->audctl,ch) && fast_timer(p->audctl,ch) &&
-                             !p->experimental_slow_irq && !p->stimer_delay) &&
+                             !p->experimental_slow_irq) &&
                 !(filter_early & (1u<<(ch-2u))) && filter_enabled(p->audctl,ch-2u) &&
                 (p->filter_enabled_history[ch-2u]&15u)==15u) {
                 p->filter_sample[ch - 2] = before_output[ch - 2];
@@ -891,7 +891,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         /* A fast linked channel 4 clocks filter 2 before its waveform
          * event. The source is sampled after the current timer events. */
         if (linked(p->audctl,3) && fast_timer(p->audctl,3) && !p->experimental_slow_irq &&
-            !p->stimer_delay && p->counter[3]==2u && filter_enabled(p->audctl,1) &&
+            (!p->stimer_delay || p->stimer_fast_pending[3]) && p->counter[3]==2u &&
+            filter_enabled(p->audctl,1) &&
             (p->filter_enabled_history[1]&3u)==3u) {
             p->filter_sample[1]=p->output[1]; p->filter_delay[1]=1u;
         }
