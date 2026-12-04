@@ -4485,3 +4485,14 @@ hold; `--slow-divider-init-stimer-test` adds 25,200 cases with STIMER during
 the hold. The previous 190 mismatches in the local 134,400-case settled
 Init sweep are gone. The separate short-Init sweep is unchanged (41,871 of
 57,600 cases still differ), so this is not a general Init timing fix.
+
+For Init holds of five or six clocks, the 15 kHz phase now uses compact
+phase classes measured against the locally supplied c012294 reference; the
+entry phase is saved before Init resets the modeled divider. The masks are
+an empirical digital approximation, not an independent hardware result.
+The strict reference suite checks 102,144 single-hold cases across all four
+channels and 64,000 repeated-hold cases. In a separate selector/Init sweep
+over all 1,596 phase positions, the number of differing cases fell from
+30,792 to 8 of 76,608 (543,265 to 1,132 differing waveform clocks). The
+remaining eight and the one- to four-clock holds are not solved by this
+change. Older short-Init counts above describe the previous revision.

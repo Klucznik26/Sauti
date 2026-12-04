@@ -1196,7 +1196,7 @@ static void test_settled_init_batching(void)
     atari8_pokey_step(&single,7);
     CHECK(atari8_pokey_write(&batched,15,3));
     CHECK(atari8_pokey_write(&single,15,3));
-    CHECK(batched.phase28==3u && batched.phase114==36u);
+    CHECK(batched.phase28==3u && batched.phase114==30u);
     CHECK(single.phase28==3u && single.phase114==30u);
     atari8_pokey_reset(&batched,false);
     atari8_pokey_reset(&single,false);
@@ -2400,10 +2400,25 @@ static void test_slow_selector_settled_init(void)
     atari8_pokey_step(&p,1); CHECK(p.output[0]==0u);
 }
 
+static void test_short_init_15khz_phase(void)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false); p.experimental_stimer=true;
+    CHECK(atari8_pokey_write(&p,15,0)); atari8_pokey_step(&p,50);
+    CHECK(atari8_pokey_write(&p,8,1)); CHECK(atari8_pokey_write(&p,0,1));
+    CHECK(atari8_pokey_write(&p,1,0xaf)); CHECK(atari8_pokey_write(&p,15,3));
+    CHECK(atari8_pokey_write(&p,9,0)); atari8_pokey_step(&p,1000);
+    CHECK(atari8_pokey_write(&p,15,0)); atari8_pokey_step(&p,5);
+    CHECK(atari8_pokey_write(&p,15,3));
+    atari8_pokey_step(&p,85); CHECK(p.output[0]==1u);
+    atari8_pokey_step(&p,1); CHECK(p.output[0]==0u);
+}
+
 int main(void)
 {
     test_slow_selector_pending_edge();
     test_slow_selector_settled_init();
+    test_short_init_15khz_phase();
     for (unsigned f = 0; f < 256; ++f) {
         test_period(28, f, false);
         test_period(114, f, true);

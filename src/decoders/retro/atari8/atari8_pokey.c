@@ -17,6 +17,24 @@ static bool low_linked(uint8_t ctl, unsigned ch)
     return !(ch & 1) && linked(ctl, ch);
 }
 
+/* Empirical phase classes for five- and six-clock Init holds, measured
+ * against the optional c012294 reference. Bits correspond to the entry
+ * phase, not to an assertion about the physical divider's internal state. */
+static bool short_init_phase_in(unsigned phase, uint64_t low, uint64_t high)
+{
+    return phase<64u ? ((low>>phase)&1u)!=0 : ((high>>(phase-64u))&1u)!=0;
+}
+
+static unsigned short_init_15_delay(unsigned phase, unsigned hold)
+{
+    if (hold==6u)
+        return short_init_phase_in(phase,UINT64_C(0xd875e7df80ab3116),UINT64_C(0x2726dc7a0d465)) ? 81u : 80u;
+    if (short_init_phase_in(phase,UINT64_C(0x9061c79f00022004),UINT64_C(0x604987008041))) return 26u;
+    if (short_init_phase_in(phase,UINT64_C(0x208a082001544229),UINT64_C(0x84920841288a))) return 81u;
+    if (short_init_phase_in(phase,UINT64_C(0x4814204080a91112),UINT64_C(0x2122440a05424))) return 82u;
+    return 80u;
+}
+
 static bool fast_timer(uint8_t ctl, unsigned ch)
 {
     return fast(ctl, ch) && (!(ch & 1) || linked(ctl, ch));
@@ -590,14 +608,21 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 p->mux_active=6u;
             }
         }
+        if (!was_initializing && !(value&3u)) p->init_entry_phase114=p->phase114;
         p->skctl = value;
         if (!was_initializing && !(value&3u)) p->init_hold_clocks=0;
+        if (was_initializing && (value&3u) && p->init_hold_clocks>=5u && p->mux_init_credit)
+            for (unsigned ch=0;ch<4u;++ch)
+                if (!fast_timer(p->audctl,ch) && !linked(p->audctl,ch) && p->counter[ch]>1u)
+                    --p->counter[ch];
         if (was_initializing && (value&3u)) p->mux_init_credit=false;
         if (was_initializing && (value&3u) && !p->experimental_slow_irq) {
             /* The 64 kHz chain settles after five Init clocks; the 15 kHz
              * chain needs seven. Include waveform propagation in each phase. */
             if (p->init_hold_clocks>=5u) p->phase28=3u;
             if (p->init_hold_clocks>=7u) p->phase114=30u;
+            else if (p->init_hold_clocks>=5u)
+                p->phase114=(uint8_t)(110u-short_init_15_delay(p->init_entry_phase114,p->init_hold_clocks));
         }
         if (!(value & 3u)) {
             memset(p->slow_reload_delay,0,sizeof(p->slow_reload_delay));
