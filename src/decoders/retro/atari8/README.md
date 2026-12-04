@@ -3794,9 +3794,9 @@ settings and two switch timings, comparing each voice for 768,000 clocks per
 check; the second changes both AUDF bytes during three successive clocks.
 Each check had hundreds of thousands of differing waveform clocks before
 the change and now has none. The checks also compare the enabled timer IRQs.
-Other switch timings remain incomplete. A local check with channel 4
-filtering channel 2 still finds a filter-latch mismatch after the switch,
-both before and after this change.
+Other switch timings remain incomplete. Channel 4 filtering channel 2 is
+also checked after this switch, including successive AUDF writes; the
+filter latch matches c012294 throughout those cases.
 The optional `--linked-slow-filter-diagnostic` measures channel 2's output
 while a slow joined channel 3/4 pair clocks its high-pass filter. For each
 divider it tests 64 frequency combinations and 11,000 clocks per case.
@@ -3810,6 +3810,13 @@ local experiment triggering STIMER during a pending filter event, the
 default immediate-STIMER path still differs on 19,817/128,000 clocks;
 the experimental delayed-STIMER path matches. These counts compare
 software models, not chips.
+For a fast joined channel 3/4 pair, filter 2 samples channel 2 before the
+high waveform event. Strict fixed-frequency and changing-filter/AUDF tests
+now match c012294 for 704,000 clocks per divider and scenario; before this
+change they differed on 27,977/6,819 clocks in fixed mode and 4,590/1,639
+when switching. A separate local experiment also changes join mode and
+issues STIMER: differences fall from 2,287/708 to 122/26 clocks, so those
+transitions are not yet fully modeled.
 Two additional optional diagnostics switch the join bit and vary both AUDF
 bytes from the same RMT reset. With aligned initial phases, the current
 model differs from c012294 for 308,430/1,560,000 waveform clocks; adding a
