@@ -3700,8 +3700,11 @@ the count of differing clocks from 459 to 90 out of 7,920,000; switching
 every 53 clocks gave 3,281 differences, down from 12,117. Avoiding a duplicate
 filter sample when the next timer event crosses a routing change reduces the
 same comparisons further to 67 and 2,942 differing clocks, with longest
-runs of 5 and 232 clocks. No previously matching clocks changed in these two
-local A/B comparisons. A directed test checks that an early sample is used
+runs of 5 and 232 clocks. Keeping separate routing histories for the two
+filter pairs reduces these to 3 and 348 clocks, with longest runs of 3 and 67
+clocks: switching channel 3's clock no longer delays the independent channel-4
+filter. No previously matching clocks changed in the local A/B comparisons.
+Directed tests check the independent history and that an early sample is used
 once and expires if the corresponding event does not arrive. The diagnostic
 reports differences without claiming mode-switch completion.
 These checks do not establish physical chip fidelity. This shared behavior

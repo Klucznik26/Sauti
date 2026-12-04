@@ -59,7 +59,7 @@ static bool independent_filter_timing(const Atari8Pokey *p)
 static bool filter_timing_ready(const Atari8Pokey *p, unsigned low)
 {
     uint32_t mask=(low==0u && (p->audctl&0x20u)) ? 15u : 65535u;
-    return (p->filter_timing_history&mask)==mask;
+    return (p->filter_timing_history[low]&mask)==mask;
 }
 
 static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
@@ -189,7 +189,10 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         if (p->audctl != value) {
             uint8_t old = p->audctl, changed = old ^ value;
             p->audctl = value;
-            if (changed&0x78u) p->filter_timing_history=0;
+            /* Channel 3's fast clock affects filter 1, but not filter 2's
+             * independent source or clock. Other routing changes affect both. */
+            if (changed&0x58u) p->filter_timing_history[0]=p->filter_timing_history[1]=0;
+            else if (changed&0x20u) p->filter_timing_history[0]=0;
             /* STIMER has captured AUDF at T+3; its T+4 reload uses the
              * clock mode selected on that final clock. */
             if (p->experimental_stimer && p->stimer_delay==1u) {
@@ -594,8 +597,9 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         /* An early latch sample belongs only to the next timer event. */
         uint8_t filter_early=p->filter_early;
         p->filter_early=0;
-        /* Keep the fallback during the 16 clocks after a routing change. */
-        p->filter_timing_history=(p->filter_timing_history<<1) | independent_filter_timing(p);
+        /* Track routing stability separately for the two filter pairs. */
+        for (unsigned low=0;low<2u;++low)
+            p->filter_timing_history[low]=(p->filter_timing_history[low]<<1) | independent_filter_timing(p);
         /* A disabled filter forces its latch high on the next clock.
          * Otherwise approximate filter propagation by two full cycles. */
         for (unsigned ch = 0; ch < 2; ++ch) {

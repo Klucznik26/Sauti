@@ -503,13 +503,28 @@ static void test_slow_filter_mode_guard(void)
     }
 }
 
+/* Switching channel 3's clock must not disrupt channel 4's filter. */
+static void test_independent_filter_routing(void)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,2));
+    atari8_pokey_step(&p,32);
+    CHECK(atari8_pokey_write(&p,8,0x22));
+    p.output[1]=0; p.filter_latch[1]=1; p.counter[3]=1;
+    p.phase28=26; p.borrow_skip_slow[3]=false;
+    atari8_pokey_step(&p,1);
+    CHECK(p.filter_latch[1]==0);
+    CHECK((p.filter_timing_history[0]&0xffffu)!=0xffffu && (p.filter_timing_history[1]&0xffffu)==0xffffu);
+}
+
 /* A filter pulse interrupted by disable must not latch on re-enable. */
 static void test_fast_filter_interrupted_pulse(void)
 {
     Atari8Pokey p;
     atari8_pokey_reset(&p,false);
     CHECK(atari8_pokey_write(&p,8,0x24));
-    p.filter_timing_history=0xffffu;
+    p.filter_timing_history[0]=0xffffu;
     p.filter_enabled_history[0]=4u;
     p.output[0]=0; p.filter_latch[0]=1; p.counter[0]=30; p.counter[2]=2;
     atari8_pokey_step(&p,1);
@@ -522,7 +537,7 @@ static void test_fast_filter_four_clock_guard(void)
     Atari8Pokey p;
     atari8_pokey_reset(&p,false);
     CHECK(atari8_pokey_write(&p,8,0x24));
-    p.filter_timing_history=7u; p.filter_enabled_history[0]=15u;
+    p.filter_timing_history[0]=7u; p.filter_enabled_history[0]=15u;
     p.output[0]=0; p.filter_latch[0]=1; p.counter[0]=30; p.counter[2]=2;
     atari8_pokey_step(&p,1);
     CHECK(p.counter[2]==1 && p.filter_latch[0]==0);
@@ -535,7 +550,7 @@ static void test_fast_filter_old_pulse(bool enabled_throughout)
     atari8_pokey_reset(&p,false);
     CHECK(atari8_pokey_write(&p,8,4));
     p.filter_enabled_history[0]=enabled_throughout ? 15u : 0u;
-    p.filter_timing_history=0; p.output[0]=0; p.filter_latch[0]=1;
+    p.filter_timing_history[0]=0; p.output[0]=0; p.filter_latch[0]=1;
     p.counter[0]=30; p.fast_borrow[2]=1; p.fast_borrow_real[2]=true;
     atari8_pokey_step(&p,1);
     CHECK(p.filter_delay[0]==(enabled_throughout ? 2u : 0u));
@@ -568,7 +583,7 @@ static void test_fast_filter_switch_after_early_sample(void)
     Atari8Pokey p;
     atari8_pokey_reset(&p,false);
     CHECK(atari8_pokey_write(&p,8,0x24));
-    p.filter_enabled_history[0]=15u; p.filter_timing_history=0xffffu;
+    p.filter_enabled_history[0]=15u; p.filter_timing_history[0]=0xffffu;
     p.output[0]=1; p.filter_latch[0]=0; p.counter[0]=30; p.counter[2]=2;
     atari8_pokey_step(&p,1);
     CHECK(p.filter_latch[0]==1);
@@ -585,7 +600,7 @@ static void test_fast_filter_borrow_after_switch(bool real)
     Atari8Pokey p;
     atari8_pokey_reset(&p,false);
     CHECK(atari8_pokey_write(&p,8,4));
-    p.filter_enabled_history[0]=15u; p.filter_timing_history=0;
+    p.filter_enabled_history[0]=15u; p.filter_timing_history[0]=0;
     p.output[0]=0; p.filter_latch[0]=1; p.counter[0]=30;
     p.fast_borrow[2]=2; p.fast_borrow_real[2]=real;
     atari8_pokey_step(&p,1);
@@ -2334,6 +2349,7 @@ int main(void)
     test_fast_filter_switch_after_early_sample();
     test_fast_filter_early_once(false); test_fast_filter_early_once(true);
     test_fast_filter_borrow_after_switch(false); test_fast_filter_borrow_after_switch(true);
+    test_independent_filter_routing();
     test_fast_filter_interrupted_pulse();
     test_slow_filter_mode_guard();
     test_filter_disable_clock(0); test_filter_disable_clock(1);
