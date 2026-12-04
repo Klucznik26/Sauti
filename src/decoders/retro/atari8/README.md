@@ -3754,12 +3754,12 @@ The particular prototype binaries and music are not bundled.
 The optional `--linked-slow-divider-diagnostic` holds each pair joined,
 aligns both divider phases as above and varies the low AUDF. Across five
 seeds, both pairs and both starting dividers, the fixed-divider case differs
-from c012294 for 182,234/780,000 low-voice and 183,308/780,000 high-voice
+from c012294 for 182,234/780,000 low-voice and 182,210/780,000 high-voice
 clocks; switching every 1,009 clocks gives 424,722/780,000 and
-424,464/780,000 respectively. The longest low-voice runs are 25,480 and
+424,680/780,000 respectively. The longest low-voice runs are 25,480 and
 16,240 clocks. In one traced fixed-divider event c012294's high timer
-follows the low timer by three clocks, while Sauti processes both on the
-same clock. Further work must account for the pair reload and frequency
+follows the low timer by three clocks, and Sauti now delays that event by
+three clocks as well. Further work must account for the pair reload and frequency
 writes as well as output timing. These measurements compare models, not
 hardware; the diagnostic intentionally reports rather than asserts equality.
 The reference suite also strictly checks 32 slow-pair unjoin cases after a
@@ -3771,43 +3771,38 @@ The optional early-unjoin comparison measures the two preceding clocks,
 with 16 cases for each position and 3,000 clocks per voice and case. The
 low timer now retains its wrapped count when separated before the pair reload:
 against c012294, the low voice matches all 48,000 clocks at each position,
-where it previously differed on 23,092 and 23,100 clocks. The high voice
-still differs on 32/48,000 and 16/48,000 clocks respectively; the test
-asserts the low voice and reports the high voice as diagnostic. A separate
-comparison issuing STIMER immediately before unlinking preserves the
-low-voice match but exposes 47,984/48,000 and 48,000/48,000 differing
-high-voice clocks; that interaction remains unresolved. The optional mode
-sweep checks eight AUDC settings, 96,000 clocks each. High-voice differences
-range from 48 for $AF/$EF to 48,003 for $2F/$6F. A local prototype that
-delays the high event removes the pure-tone differences with and without
-STIMER, but produces six more differing clocks in the existing RMT join-plus-Init
-diagnostic and has not been integrated. Following
+where it previously differed on 23,092 and 23,100 clocks. The delayed high
+event also matches throughout, including when STIMER immediately precedes
+unlinking. The mode sweep checks eight AUDC settings, 96,000 clocks each,
+with no waveform differences. A separate comparison checks 176,000 IRQ 4
+clocks. Following
 the settled-Init correction, reference tests use the resulting phase directly
 instead of applying the former six-clock manual phase adjustment.
 The optional `--rmt-reset-linked-clock-diagnostic` starts from the RMT
 player's default reset without issuing STIMER. It aligns the reference's
 slow divider phases by 3 and 30 clocks and switches a linked pair's fast
 clock every 137 clocks while varying its low AUDF. The current model differs
-from c012294 for 777,198 of 1,560,000 waveform clocks; an unmerged local
+from c012294 for 769,552 of 1,560,000 waveform clocks; an unmerged local
 prototype reports zero for this particular comparison, but introduces new
 differences when join mode changes. These are digital model comparisons,
 not evidence of physical-chip accuracy.
 The optional `--linked-slow-filter-diagnostic` measures channel 2's output
 while a slow joined channel 3/4 pair clocks its high-pass filter. For each
 divider it tests 64 frequency combinations and 11,000 clocks per case.
-Against c012294, the current output differs for 351,446/704,000 clocks at
-64 kHz and 346,438/704,000 at 15 kHz. The companion
+Against c012294, both dividers match all 704,000 clocks; previously they
+differed on 351,446 and 346,438 clocks. The companion
 `--linked-slow-filter-switch-diagnostic` changes filter enable and source
-AUDF during the same sweep; it reports 28,770 and 16,890 differences.
-A local prototype delaying the high event and accounting for the previous
-filter-enable state reduces all four counts to zero. A more frequent filter
-and source-frequency switching experiment also matches all 704,000 clocks
-for each divider. The prototype still has unresolved timing transitions
-and is not integrated. These counts compare software models, not chips.
+AUDF during the same sweep; it also matches all 704,000 clocks per divider,
+where it previously differed on 28,770 and 16,890. A more frequent filter
+and source-frequency switching experiment matches as well. In a separate
+local experiment triggering STIMER during a pending filter event, the
+default immediate-STIMER path still differs on 19,817/128,000 clocks;
+the experimental delayed-STIMER path matches. These counts compare
+software models, not chips.
 Two additional optional diagnostics switch the join bit and vary both AUDF
 bytes from the same RMT reset. With aligned initial phases, the current
 model differs from c012294 for 308,430/1,560,000 waveform clocks; adding a
-two-clock SKCTL Init hold every 997 clocks gives 678,534/1,560,000. The
+two-clock SKCTL Init hold every 997 clocks gives 678,540/1,560,000. The
 local join prototype gives zero in the first case but 727,002 differences
 with Init. The Init experiment compares the models after their slow-clock
 phases are reset and is not a hardware measurement; it exposes an additional

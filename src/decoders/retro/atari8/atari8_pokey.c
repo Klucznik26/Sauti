@@ -65,6 +65,7 @@ static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
     for (unsigned ch = 0; ch < 4; ++ch) {
         if (!(mask & (1u << ch))) continue;
         p->slow_pair_event[ch]=0;
+        p->slow_high_delay[ch]=0;
         p->counter[ch] = reload(p, ch);
         p->slow_reload_delay[ch] = 0;
         p->fast_borrow[ch] = 0;
@@ -438,6 +439,10 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         p->stimer_high_from_linked[ch/2u]=true;
                         skip_high[ch+1u]=distance>0u && distance<=pending_high[ch+1u]+3u;
                     }
+                    if (linked(old,ch) && !linked(value,ch) && p->slow_high_delay[ch+1u]) {
+                        pending_high[ch+1u]=p->slow_high_delay[ch+1u];
+                        p->stimer_high_from_linked[ch/2u]=true;
+                    }
                     if (p->stimer_high_from_linked[ch/2u] && p->unjoin_delayed_high[ch+1u] &&
                         p->unjoin_delayed_high[ch+1u]<=p->stimer_delay)
                         pending_high[ch+1u]=p->unjoin_delayed_high[ch+1u];
@@ -800,6 +805,15 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             /* Timer 1, 2 and 4 map to bits 0, 1 and 2.
              * This milestone latches on the modeled timer event;
              * actual IRQ propagation and STIMER latency are pending. */
+            if ((ch&1u) && linked(p->audctl,ch) && !fast_timer(p->audctl,ch) &&
+                !p->experimental_slow_irq && !completed_fast_borrow) {
+                /* The linked high borrow reaches the waveform and IRQ
+                 * three clocks after the low timer event. */
+                p->slow_high_delay[ch]=4u;
+                if (ch==3u && filter_enabled(p->audctl,1) && (p->filter_enabled_history[1]&1u))
+                    p->slow_filter_capture[ch]=2u;
+                continue;
+            }
             static const uint8_t timer_irq[4] = {1, 2, 0, 4};
             if (p->experimental_slow_irq && !completed_fast_borrow && !fast_timer(p->audctl,ch)) {
                 if (timer_irq[ch])
@@ -814,6 +828,16 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 p->filter_sample[ch - 2] = before_output[ch - 2];
                 p->filter_delay[ch - 2] = 2;
             }
+        }
+        for (unsigned ch=1;ch<4;ch+=2) {
+            if (!p->slow_high_delay[ch] || --p->slow_high_delay[ch]) continue;
+            p->irq_pending |= p->irq_enable & (ch==1u ? 2u : 4u);
+            if (ch==1u) timer2_pulse=true;
+            clock_waveform(p,ch);
+        }
+        if (p->slow_filter_capture[3] && !--p->slow_filter_capture[3] && filter_enabled(p->audctl,1)) {
+            /* The filter samples channel 2 before the high waveform event. */
+            p->filter_sample[1]=p->output[1]; p->filter_delay[1]=1u;
         }
         for (unsigned ch=0;ch<4;ch+=2) if (deferred[ch]) {
             if (ch==0) p->irq_pending |= p->irq_enable & 1u;

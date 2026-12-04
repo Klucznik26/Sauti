@@ -308,7 +308,7 @@ static void test_link(unsigned low, unsigned n, unsigned divider)
     CHECK(atari8_pokey_write(&p, 9, 0));
     uint32_t half = divider == 1 ? n + 7u : (n + 1u) * divider;
     unsigned initial = low == 0 ? 0 : 15;
-    atari8_pokey_step(&p, half - 1);
+    atari8_pokey_step(&p, half - 1 + (divider==1 ? 0u : 3u));
     CHECK(atari8_pokey_level(&p) == initial);
     atari8_pokey_step(&p, 1);
     CHECK(atari8_pokey_level(&p) == 15 - initial);
@@ -982,12 +982,12 @@ static void test_linked_low(unsigned low, unsigned divider)
     CHECK(atari8_pokey_write(&p, 9, 0));
     unsigned first = divider == 1 ? 68 : 65 * divider;
     unsigned gap = 256 * divider;
-    unsigned lag = divider == 1 ? 3 : 0;
+    unsigned lag = 3;
     uint8_t high_irq = low == 0 ? 2 : 4;
     for (unsigned period = 0; period < 3; ++period) {
         uint8_t high_before = p.output[low + 1];
         CHECK(p.output[low] == 1);
-        atari8_pokey_step(&p, first - 1);
+        atari8_pokey_step(&p, first - 1 - ((period && divider!=1) ? 3u : 0u));
         CHECK(p.output[low] == 1 && p.output[low + 1] == high_before);
         check_irq(&p, 0xff);
         atari8_pokey_step(&p, 1);
@@ -1362,13 +1362,14 @@ static void test_slow_linked_sequence(unsigned low, unsigned divider)
             phase[0]^=1u;
             count[0]=joined ? 256u : freq[0]+1u;
         }
-        if ((!joined || low_event) && --count[1]==0u) {
+        bool high_event=(!joined || low_event) && --count[1]==0u;
+        if (high_event) {
             phase[1]^=1u;
             count[1]=freq[1]+1u;
             if (joined) count[0]=freq[0]+1u;
         }
         atari8_pokey_step(&p,divider);
-        CHECK(p.output[low]==phase[0] && p.output[low+1u]==phase[1]);
+        CHECK(p.output[low]==phase[0] && p.output[low+1u]==(uint8_t)(phase[1]^(high_event && joined)));
         CHECK(p.counter[low]==count[0]);
         CHECK(p.counter[low+1u]==(joined ? (count[1]-1u)*256u+count[0] : count[1]));
     }

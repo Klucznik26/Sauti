@@ -787,7 +787,45 @@ static int linked_slow_filter_diagnostic(bool switching)
         }
         printf("DIAGNOSTIC: linked slow filter%s divider=%u: %llu/%llu clocks differ\n",
                switching ? " switching" : "",slow,(unsigned long long)mismatches,(unsigned long long)compared);
+        if (mismatches) return 1;
     }
+    return 0;
+}
+
+/* IRQ 4 follows the joined high timer, independently of audio filtering. */
+static int linked_slow_irq_test(void)
+{
+    uint64_t compared=0;
+    for (unsigned slow=0;slow<2u;++slow) for (unsigned low=0;low<8u;++low) {
+        ad_pokey reference; Atari8Pokey actual;
+        uint8_t ctl=(uint8_t)(slow|8u);
+        ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
+        actual.experimental_stimer=true;
+        ad_pokey_write(&reference,15,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,8,ctl); ad_pokey_write(&reference,4,(uint8_t)low);
+        ad_pokey_write(&reference,6,0); ad_pokey_write(&reference,14,4);
+        if (!atari8_pokey_write(&actual,8,ctl) || !atari8_pokey_write(&actual,4,(uint8_t)low) ||
+            !atari8_pokey_write(&actual,6,0) || !atari8_pokey_write(&actual,14,4)) return 1;
+        ad_pokey_write(&reference,15,3); ad_pokey_write(&reference,9,0);
+        if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        for (unsigned tick=0;tick<12000u;++tick) {
+            uint8_t irq;
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (tick<1000u) continue;
+            if (!atari8_pokey_read(&actual,14,&irq) || ((irq^ad_pokey_read(&reference,14))&4u)) {
+                printf("FAIL: linked slow IRQ divider=%u AUDF=%u tick=%u\n",slow,low,tick);
+                return 1;
+            }
+            ++compared;
+            if (tick%50u==0u) {
+                ad_pokey_write(&reference,14,0); ad_pokey_write(&reference,14,4);
+                if (!atari8_pokey_write(&actual,14,0) || !atari8_pokey_write(&actual,14,4)) return 1;
+            }
+        }
+    }
+    printf("PASS: %llu linked slow IRQ clocks\n",(unsigned long long)compared);
     return 0;
 }
 
@@ -865,9 +903,9 @@ static int linked_slow_pending_unjoin_test(bool diagnostic, bool stimer, bool mo
             printf("DIAGNOSTIC: linked slow unjoin%s age=%u voice=%u: %llu/%llu clocks differ\n",
                    stimer ? " with STIMER" : "",age,voice,(unsigned long long)mismatches[age][voice],
                    (unsigned long long)compared[age][voice]);
-        /* The low-byte wrap must survive the unlink; the high waveform
-         * remains diagnostic until its borrow propagation is modeled. */
-        if (mismatches[0][0] || mismatches[1][0]) return 1;
+        /* Both waveform events must survive the unlink. */
+        if (mismatches[0][0] || mismatches[1][0] ||
+            mismatches[0][1] || mismatches[1][1]) return 1;
     } else printf("PASS: %u linked slow pending-unjoin cases (both waveforms)\n",cases);
     return 0;
 }
@@ -1584,6 +1622,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--linked-slow-divider-diagnostic")) return linked_slow_divider_diagnostic();
     if (argc==2 && !strcmp(argv[1],"--linked-slow-filter-diagnostic")) return linked_slow_filter_diagnostic(false);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-filter-switch-diagnostic")) return linked_slow_filter_diagnostic(true);
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-irq-test")) return linked_slow_irq_test();
     if (argc==2 && !strcmp(argv[1],"--linked-slow-pending-unjoin-test")) return linked_slow_pending_unjoin_test(false,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-early-unjoin-diagnostic")) return linked_slow_pending_unjoin_test(true,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-early-unjoin-stimer-diagnostic")) return linked_slow_pending_unjoin_test(true,true,false);
