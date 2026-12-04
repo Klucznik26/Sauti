@@ -200,12 +200,6 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             }
             if (changed&1u)
                 memset(p->borrow_skip_slow,0,sizeof(p->borrow_skip_slow));
-            for (unsigned ch = 0; ch < 2; ++ch) {
-                if (!filter_enabled(value, ch)) {
-                    p->filter_latch[ch] = 1;
-                    p->filter_delay[ch] = 0;
-                }
-            }
             /* Changes to one pair do not reset the independent pair. */
             unsigned affected=0;
             for (unsigned ch=0;ch<4;ch+=2) {
@@ -581,9 +575,13 @@ bool atari8_pokey_irq(const Atari8Pokey *p)
 void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
 {
     while (cycles--) {
-        /* Approximate 1.5-cycle filter propagation by two full cycles. */
+        /* A disabled filter forces its latch high on the next clock.
+         * Otherwise approximate filter propagation by two full cycles. */
         for (unsigned ch = 0; ch < 2; ++ch) {
-            if (p->filter_delay[ch] && --p->filter_delay[ch] == 0)
+            if (!filter_enabled(p->audctl,ch)) {
+                p->filter_latch[ch]=1;
+                p->filter_delay[ch]=0;
+            } else if (p->filter_delay[ch] && --p->filter_delay[ch] == 0)
                 p->filter_latch[ch] = p->filter_sample[ch];
         }
         /* This event captures the high AUDF on its penultimate clock. */

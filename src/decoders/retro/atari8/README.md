@@ -3692,6 +3692,12 @@ waveform. Directed state-injection tests cover both filter pairs and both
 possible source states; they fail against the former implementation. Additional
 fixtures reach both deferred paths through join/unjoin register writes. These
 tests establish the selected source, not exact event propagation timing.
+Disabling a high-pass filter now forces its latch high on the next POKEY
+clock, instead of during the register write; switching it off and back on
+without a clock also preserves a pending latch update. Directed tests cover
+both pairs, and the optional c012294 reference check compares both slow
+dividers before and after the disable clock. This is a one-clock digital
+behavior, not a claim of complete filter timing accuracy.
 
 
 ### Experimental RMT manual AUDCTL — 2026-11-29

@@ -455,7 +455,29 @@ static void test_filter(unsigned low)
     atari8_pokey_step(&p, 26);
     CHECK(atari8_pokey_level(&p) == 15);
     CHECK(atari8_pokey_write(&p, 8, 0));
+    CHECK(atari8_pokey_level(&p) == 15);
+    atari8_pokey_step(&p,1);
     CHECK(atari8_pokey_level(&p) == 0);
+}
+
+static void test_filter_disable_clock(unsigned low)
+{
+    Atari8Pokey p;
+    uint8_t ctl=(uint8_t)(low ? 2 : 4);
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,ctl));
+    p.output[low]=0; p.filter_latch[low]=0;
+    p.filter_sample[low]=0; p.filter_delay[low]=1;
+    CHECK(atari8_pokey_write(&p,8,0));
+    CHECK(p.filter_latch[low]==0 && p.filter_delay[low]==1);
+    /* A second write on the same clock does not consume the pending event. */
+    CHECK(atari8_pokey_write(&p,8,ctl));
+    atari8_pokey_step(&p,1);
+    CHECK(p.filter_latch[low]==0 && p.filter_delay[low]==0);
+    CHECK(atari8_pokey_write(&p,8,0));
+    CHECK(p.filter_latch[low]==0);
+    atari8_pokey_step(&p,1);
+    CHECK(p.filter_latch[low]==1);
 }
 
 /* Simultaneous filter/source events sample the source before its toggle. */
@@ -2194,6 +2216,7 @@ int main(void)
     test_join_stimer_waveform_reset_priority(0); test_join_stimer_waveform_reset_priority(2);
     test_stimer_canceled_borrow_switch(0); test_stimer_canceled_borrow_switch(2);
     test_fast_clock_transitions(0); test_fast_clock_transitions(2);
+    test_filter_disable_clock(0); test_filter_disable_clock(1);
     test_deferred_filter_mode_changes();
     test_simultaneous_filter(0); test_simultaneous_filter(1);
     for (unsigned low=0;low<2;++low) for (unsigned source=0;source<2;++source)
