@@ -2453,6 +2453,19 @@ static void test_rmt_reset_fast_join(void)
     }
 }
 
+static void test_rmt_staggered_fast_join(void)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false); p.phase28=3u; p.phase114=30u;
+    atari8_pokey_step(&p,41); CHECK(atari8_pokey_write(&p,1,0xaf));
+    atari8_pokey_step(&p,16); CHECK(atari8_pokey_write(&p,3,0xaf));
+    atari8_pokey_step(&p,36); CHECK(p.output[0]==0u && p.output[1]==0u);
+    CHECK(atari8_pokey_write(&p,8,0x50));
+    atari8_pokey_step(&p,4); CHECK(p.output[0]==0u && p.output[1]==0u);
+    atari8_pokey_step(&p,1); CHECK(p.output[0]==1u && p.output[1]==0u);
+    atari8_pokey_step(&p,3); CHECK(p.output[0]==1u && p.output[1]==1u);
+}
+
 int main(void)
 {
     test_slow_selector_pending_edge();
@@ -2461,6 +2474,7 @@ int main(void)
     test_selector_revert_on_init();
     test_rmt_reset_silent_noise_phase();
     test_rmt_reset_fast_join();
+    test_rmt_staggered_fast_join();
     for (unsigned f = 0; f < 256; ++f) {
         test_period(28, f, false);
         test_period(114, f, true);

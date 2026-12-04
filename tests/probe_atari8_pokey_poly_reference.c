@@ -1282,7 +1282,7 @@ static int rmt_reset_start_modes_test(void)
 static int rmt_reset_fast_join_test(bool timed)
 {
     static const uint8_t low_freq[]={0,1,7,31,91,255}, high_freq[]={0,1,7};
-    uint64_t compared=0, mismatches=0; unsigned cases=0, bad_cases=0;
+    uint64_t compared=0;
     for (unsigned pair=0;pair<2u;++pair) for (unsigned slow=0;slow<2u;++slow)
     for (unsigned l=0;l<sizeof(low_freq);++l) for (unsigned h=0;h<sizeof(high_freq);++h)
     for (unsigned mode=0;mode<8u;++mode) {
@@ -1291,7 +1291,6 @@ static int rmt_reset_fast_join_test(bool timed)
         uint8_t control=(uint8_t)((mode<<5)|15u);
         ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
         ad_pokey_write(&reference,15,3); actual.phase28=3u; actual.phase114=30u;
-        bool bad=false;
         for (unsigned tick=0;tick<10000u;++tick) {
             for (unsigned voice=0;voice<2u;++voice) {
                 unsigned ch=low+voice;
@@ -1313,21 +1312,60 @@ static int rmt_reset_fast_join_test(bool timed)
             for (unsigned voice=0;voice<2u;++voice) {
                 ++compared;
                 if (actual.output[low+voice]!=reference.out[low+voice]) {
-                    if (timed) { bad=true; ++mismatches; continue; }
-                    fprintf(stderr,"FAIL: reset fast join pair=%u slow=%u low=%u high=%u mode=%u voice=%u tick=%u\n",
-                            pair,slow,(unsigned)low_freq[l],(unsigned)high_freq[h],mode,voice,tick);
+                    fprintf(stderr,"FAIL: reset fast join pair=%u slow=%u low=%u high=%u mode=%u voice=%u timed=%u tick=%u\n",
+                            pair,slow,(unsigned)low_freq[l],(unsigned)high_freq[h],mode,voice,timed,tick);
                     return 1;
                 }
             }
         }
-        ++cases; if (bad) ++bad_cases;
     }
-    if (timed)
-        printf("DIAGNOSTIC: staggered reset fast join: %u/%u cases, %llu/%llu waveform clocks differ\n",
-               bad_cases,cases,(unsigned long long)mismatches,(unsigned long long)compared);
-    else
-        printf("PASS: %llu aligned reset fast-join waveform clocks\n",(unsigned long long)compared);
+    printf("PASS: %llu aligned reset fast-join waveform clocks%s\n",
+           (unsigned long long)compared,timed ? " with staggered writes" : "");
     return 0;
+}
+
+/* Sweep the transition after timers have already run. Edges close to the
+ * write are checked separately: their pipeline behavior is not yet fixed. */
+static int fast_join_phase_test(void)
+{
+    static const uint8_t low_freq[]={0,7,91}, high_freq[]={0,1};
+    static const uint8_t modes[]={0,2,4,5,7};
+    uint64_t compared=0; unsigned cases=0;
+    for (unsigned pair=0;pair<2u;++pair) for (unsigned slow=0;slow<2u;++slow)
+    for (unsigned pre=0;pre<114u;++pre) for (unsigned f=0;f<sizeof(low_freq);++f)
+    for (unsigned h=0;h<sizeof(high_freq);++h) for (unsigned m=0;m<sizeof(modes);++m) {
+        ad_pokey reference; Atari8Pokey actual; unsigned low=2u*pair;
+        uint8_t ctl=(uint8_t)slow, control=(uint8_t)((modes[m]<<5)|15u);
+        ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
+        ad_pokey_write(&reference,15,3); actual.phase28=3u; actual.phase114=30u;
+        ad_pokey_write(&reference,8,ctl); if (!atari8_pokey_write(&actual,8,ctl)) return 1;
+        for (unsigned voice=0;voice<2u;++voice) {
+            uint8_t reg=(uint8_t)(2u*(low+voice)), value=voice ? high_freq[h] : low_freq[f];
+            ad_pokey_write(&reference,reg,value); ad_pokey_write(&reference,(uint8_t)(reg+1u),control);
+            if (!atari8_pokey_write(&actual,reg,value) || !atari8_pokey_write(&actual,(uint8_t)(reg+1u),control)) return 1;
+        }
+        ad_pokey_advance(&reference,1000u+pre); atari8_pokey_step(&actual,1000u+pre);
+        if (reference.out[low]!=actual.output[low] || reference.out[low+1u]!=actual.output[low+1u]) return 1;
+        unsigned period=slow ? 114u : 28u, phase=slow ? actual.phase114 : actual.phase28;
+        unsigned distance=(period-phase)%period;
+        if (distance<=4u) continue;
+        ctl|=(uint8_t)(pair ? 0x28u : 0x50u);
+        ad_pokey_write(&reference,8,ctl); if (!atari8_pokey_write(&actual,8,ctl)) return 1;
+        for (unsigned tick=0;tick<1000u;++tick) {
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            for (unsigned voice=0;voice<2u;++voice) {
+                ++compared;
+                if (reference.out[low+voice]!=actual.output[low+voice]) {
+                    fprintf(stderr,"FAIL: fast join phase pair=%u slow=%u pre=%u low=%u high=%u mode=%u voice=%u tick=%u\n",
+                            pair,slow,pre,(unsigned)low_freq[f],(unsigned)high_freq[h],(unsigned)modes[m],voice,tick);
+                    return 1;
+                }
+            }
+        }
+        ++cases;
+    }
+    printf("PASS: %u fast-join phase cases, %llu waveform clocks\n",cases,(unsigned long long)compared);
+    return cases ? 0 : 1;
 }
 
 static int rmt_reset_linked_clock_diagnostic(bool joining, bool init_hold)
@@ -2160,7 +2198,8 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-silent-start-test")) return rmt_reset_silent_start_test();
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-start-modes-test")) return rmt_reset_start_modes_test();
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-fast-join-test")) return rmt_reset_fast_join_test(false);
-    if (argc==2 && !strcmp(argv[1],"--rmt-reset-fast-join-timed-diagnostic")) return rmt_reset_fast_join_test(true);
+    if (argc==2 && !strcmp(argv[1],"--rmt-reset-fast-join-timed-test")) return rmt_reset_fast_join_test(true);
+    if (argc==2 && !strcmp(argv[1],"--fast-join-phase-test")) return fast_join_phase_test();
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,false);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-init-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,true);
     if (argc==2 && !strcmp(argv[1],"--long-init-waveform-test")) return long_init_waveform_test();

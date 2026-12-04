@@ -208,6 +208,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
     if (reg == 8) {
         if (p->audctl != value) {
             uint8_t old = p->audctl, changed = old ^ value;
+            bool mux_pending_before=p->mux_active!=0;
             /* The old source pulse two clocks away has not passed the
              * selector when the slow clock is changed during Init. */
             if ((changed&1u) && !(p->skctl&3u) && p->init_pending_pulse==6u)
@@ -513,20 +514,29 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                             pending_high[ch+1u]=p->slow_high_delay[ch+1u];
                     }
                 }
-                /* At deterministic reset both independent counters still
-                 * owe their first pulse. A simultaneous initial fast join
-                 * retains those counts; freshly written AUDF values apply at
-                 * reload rather than replacing the in-flight first period. */
-                bool initial_pair[2]={false,false};
-                for (unsigned ch=0;ch<4;ch+=2)
-                    initial_pair[ch/2u]=p->initial_poly_delay && (p->skctl&3u) &&
-                        !p->experimental_slow_irq && !p->stimer_delay &&
+                /* Convert the counts still owed by both independent slow
+                 * timers when they become one fast pair. A nearby slow edge
+                 * or selector pulse needs separate pipeline handling. */
+                uint32_t carry_low[2]={0,0}, carry_high[2]={0,0};
+                unsigned distance=slow_edge_distance(p,old);
+                for (unsigned ch=0;ch<4;ch+=2) {
+                    bool initial=p->initial_poly_delay && p->counter[ch]==1u &&
+                        p->counter[ch+1u]==1u && !p->output[ch] && !p->output[ch+1u];
+                    if ((initial || (!p->initial_poly_delay && !mux_pending_before && distance>4u)) &&
+                        (p->skctl&3u) && !p->experimental_slow_irq && !p->stimer_delay &&
                         !linked(old,ch) && !fast_timer(old,ch) && linked(value,ch) && fast_timer(value,ch) &&
-                        p->counter[ch]==1u && p->counter[ch+1u]==1u &&
-                        !p->output[ch] && !p->output[ch+1u];
+                        p->counter[ch]>=1u && p->counter[ch]<=256u &&
+                        p->counter[ch+1u]>=1u && p->counter[ch+1u]<=256u &&
+                        !p->borrow_skip_slow[ch] && !p->borrow_skip_slow[ch+1u] &&
+                        !p->fast_borrow[ch] && !p->fast_borrow[ch+1u]) {
+                        carry_low[ch/2u]=p->counter[ch];
+                        carry_high[ch/2u]=p->counter[ch+1u];
+                    }
+                }
                 restart_channels(p,affected,false);
-                for (unsigned ch=0;ch<4;ch+=2) if (initial_pair[ch/2u]) {
-                    p->counter[ch]=5u; p->counter[ch+1u]=8u;
+                for (unsigned ch=0;ch<4;ch+=2) if (carry_low[ch/2u]) {
+                    p->counter[ch]=carry_low[ch/2u]+4u;
+                    p->counter[ch+1u]=(carry_high[ch/2u]-1u)*256u+carry_low[ch/2u]+7u;
                 }
                 for (unsigned ch=0;ch<4;ch+=2) {
                     unsigned high=ch+1u, delay=pending_high[high];

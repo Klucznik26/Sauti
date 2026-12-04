@@ -4366,6 +4366,16 @@ write schedule. The opt-in staggered schedule is still unresolved: the
 companion diagnostic reports 336/576 differing cases and 3,299,864 of
 11,520,000 voice clocks differing. Neither result proves PCM accuracy or
 an independently measured power-on state.
+
+When a running independent slow pair is switched to a fast joined pair
+away from a pending slow edge, the modeled remaining counts are now carried
+over instead of reloading from AUDF at the write. The 576 staggered-start
+cases above now match across all 11,520,000 compared voice clocks and are
+strict. An additional strict phase sweep covers 12,120 cases and 24,240,000
+voice clocks, excluding writes within four clocks of a slow edge. A broader
+76,800-case local sweep reduced mismatches from 74,485 to 8,562; those
+near-edge transitions and other simultaneous mode changes still require
+work. The phase alignment and digital-waveform limitations above still apply.
 A separate controlled excursion probe starts on one frequency, switches to
 another for 1, 2 or 4 video frames, and returns to the first. For four initial
 AUDF values and two intermediate values, all 24 cases matched the reference
