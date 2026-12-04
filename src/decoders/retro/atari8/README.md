@@ -3783,15 +3783,17 @@ local join prototype gives zero in the first case but 727,002 differences
 with Init. The Init experiment compares the models after their slow-clock
 phases are reset and is not a hardware measurement; it exposes an additional
 unresolved interaction before the prototype can be integrated.
-For a long SKCTL Init hold, the default POKEY model now restores the
-settled slow-clock phase on release. A c012294 comparison covers 1,824
-cases across four channels, both dividers, holds of 64/96/128 clocks,
+After at least seven clocks of SKCTL Init, the default POKEY model restores
+the settled slow-clock phase on release. A c012294 comparison covers 3,648
+cases across four channels, both dividers, holds of 7/8/16/64/96/128 clocks,
 four AUDF values and 19 prelude phases, checking each waveform for 1,000
 clocks. A separate 11,520-case comparison covers Init entry across 120
 prelude phases, including an in-flight pulse, an AUDF write during the
 hold and a slow-divider write on the entry clock or one clock later. It checks the waveform
 during a 64-clock hold and for 500 clocks after release. These checks cover
-unlinked pure tones; short holds and other combinations remain incomplete.
+unlinked pure tones. A further 19,200 repeated holds of 7–18 clocks,
+interspersed with 0–39 running clocks, compare the waveform throughout.
+Holds shorter than seven clocks and other combinations remain incomplete.
 The opt-in slow IRQ timing model retains its existing calibrated phase.
 For context, 228 extracted local modules used joined channels in the first
 1,000 Sauti register snapshots. A five-second comparison against ASAP

@@ -533,9 +533,9 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         }
         p->skctl = value;
         if (!was_initializing && !(value&3u)) p->init_hold_clocks=0;
-        if (was_initializing && (value&3u) && p->init_hold_clocks>=64u &&
+        if (was_initializing && (value&3u) && p->init_hold_clocks>=7u &&
             !p->experimental_slow_irq) {
-            /* After a long Init hold both slow clock chains have settled.
+            /* After seven Init clocks both slow clock chains have settled.
              * Include their propagation to the modeled waveform event. */
             p->phase28=3u;
             p->phase114=30u;
@@ -634,7 +634,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             }
         }
         bool initializing = !(p->skctl & 3u);
-        if (initializing && p->init_hold_clocks<64u) ++p->init_hold_clocks;
+        if (initializing && p->init_hold_clocks<7u) ++p->init_hold_clocks;
         clock_noise(p, initializing);
         bool tick28 = !initializing && ++p->phase28 == 28;
         bool tick114 = !initializing && ++p->phase114 == 114;

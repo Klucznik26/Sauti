@@ -854,9 +854,11 @@ static int rmt_reset_linked_clock_diagnostic(bool joining, bool init_hold)
 static int long_init_waveform_test(void)
 {
     unsigned cases=0;
+    static const unsigned holds[]={7u,8u,16u,64u,96u,128u};
     for (unsigned slow=0;slow<2u;++slow) for (unsigned ch=0;ch<4u;++ch)
-    for (unsigned prelude=0;prelude<19u;++prelude) for (unsigned hold=64u;hold<=128u;hold+=32u)
+    for (unsigned prelude=0;prelude<19u;++prelude) for (unsigned h=0;h<sizeof(holds)/sizeof(holds[0]);++h)
     for (unsigned frequency=0;frequency<4u;++frequency) {
+        unsigned hold=holds[h];
         ad_pokey reference; Atari8Pokey actual;
         ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
         ad_pokey_write(&reference,15,3);
@@ -939,6 +941,52 @@ static int init_pending_waveform_test(void)
         ++cases;
     }
     printf("PASS: %u Init entry waveform cases\n",cases);
+    return 0;
+}
+
+/* Repeated settled holds must not accumulate phase error when the next
+ * Init entry occurs near an already active slow pulse. */
+static int repeated_settled_init_test(void)
+{
+    unsigned holds=0;
+    for (unsigned slow=0;slow<2u;++slow) for (unsigned ch=0;ch<4u;++ch)
+    for (uint32_t seed=1;seed<=8u;++seed) {
+        ad_pokey reference; Atari8Pokey actual; uint32_t random=seed;
+        ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
+        ad_pokey_write(&reference,15,3); ad_pokey_write(&reference,8,(uint8_t)slow);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch+1u),0xaf);
+        if (!atari8_pokey_write(&actual,8,(uint8_t)slow) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
+        actual.phase28=3u; actual.phase114=30u;
+        for (unsigned iteration=0;iteration<300u;++iteration) {
+            random^=random<<13; random^=random>>17; random^=random<<5;
+            unsigned running=random%40u;
+            for (unsigned tick=0;tick<running;++tick) {
+                ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+                if (actual.output[ch]!=reference.out[ch]) {
+                    printf("FAIL: repeated Init running slow=%u channel=%u seed=%u iteration=%u tick=%u\n",
+                           slow,ch,(unsigned)seed,iteration,tick);
+                    return 1;
+                }
+            }
+            ad_pokey_write(&reference,15,0);
+            if (!atari8_pokey_write(&actual,15,0)) return 1;
+            random^=random<<13; random^=random>>17; random^=random<<5;
+            unsigned hold=7u+random%12u;
+            for (unsigned tick=0;tick<hold;++tick) {
+                ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+                if (actual.output[ch]!=reference.out[ch]) {
+                    printf("FAIL: repeated Init held slow=%u channel=%u seed=%u iteration=%u tick=%u\n",
+                           slow,ch,(unsigned)seed,iteration,tick);
+                    return 1;
+                }
+            }
+            ad_pokey_write(&reference,15,3);
+            if (!atari8_pokey_write(&actual,15,3)) return 1;
+            ++holds;
+        }
+    }
+    printf("PASS: %u repeated settled Init holds\n",holds);
     return 0;
 }
 
@@ -1466,6 +1514,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-init-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,true);
     if (argc==2 && !strcmp(argv[1],"--long-init-waveform-test")) return long_init_waveform_test();
     if (argc==2 && !strcmp(argv[1],"--init-pending-waveform-test")) return init_pending_waveform_test();
+    if (argc==2 && !strcmp(argv[1],"--repeated-settled-init-test")) return repeated_settled_init_test();
     if (argc==2 && !strcmp(argv[1],"--filter-disable-test")) return filter_disable_test();
     if (argc==2 && !strcmp(argv[1],"--fast-filter-mode-test")) {
         const unsigned periods[]={7u,13u,53u,1009u};
