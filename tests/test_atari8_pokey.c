@@ -442,11 +442,11 @@ static void test_filter(unsigned low)
     CHECK(atari8_pokey_level(&p) == 0);
     atari8_pokey_step(&p, 56);
     CHECK(atari8_pokey_level(&p) == 15);
-    atari8_pokey_step(&p, 28);
+    atari8_pokey_step(&p, 26);
     CHECK(atari8_pokey_level(&p) == 15);
     atari8_pokey_step(&p, 1);
-    CHECK(atari8_pokey_level(&p) == 15);
-    atari8_pokey_step(&p, 1);
+    CHECK(atari8_pokey_level(&p) == 0);
+    atari8_pokey_step(&p, 3);
     CHECK(atari8_pokey_level(&p) == 0);
     CHECK(atari8_pokey_write(&p, (uint8_t)(2 * low + 1), 0x1f));
     CHECK(atari8_pokey_level(&p) == 15);
@@ -478,6 +478,26 @@ static void test_filter_disable_clock(unsigned low)
     CHECK(p.filter_latch[low]==0);
     atari8_pokey_step(&p,1);
     CHECK(p.filter_latch[low]==1);
+}
+
+/* A just-changed clock mode keeps the existing event path until the
+ * independent-slow configuration has remained stable. */
+static void test_slow_filter_mode_guard(void)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,4));
+    CHECK(atari8_pokey_write(&p,5,0xaf));
+    atari8_pokey_step(&p,32);
+    p.counter[2]=100;
+    CHECK(atari8_pokey_write(&p,8,0x24)); atari8_pokey_step(&p,1);
+    CHECK(atari8_pokey_write(&p,8,4));
+    p.output[0]=0; p.output[2]=0; p.counter[0]=3; p.counter[2]=1;
+    p.phase28=27; p.borrow_skip_slow[2]=false; p.filter_latch[0]=1; p.filter_delay[0]=0;
+    atari8_pokey_step(&p,1);
+    CHECK(p.filter_delay[0]==2 && p.filter_sample[0]==0);
+    atari8_pokey_step(&p,2);
+    CHECK(p.filter_latch[0]==0);
 }
 
 /* Simultaneous filter/source events sample the source before its toggle. */
@@ -2216,6 +2236,7 @@ int main(void)
     test_join_stimer_waveform_reset_priority(0); test_join_stimer_waveform_reset_priority(2);
     test_stimer_canceled_borrow_switch(0); test_stimer_canceled_borrow_switch(2);
     test_fast_clock_transitions(0); test_fast_clock_transitions(2);
+    test_slow_filter_mode_guard();
     test_filter_disable_clock(0); test_filter_disable_clock(1);
     test_deferred_filter_mode_changes();
     test_simultaneous_filter(0); test_simultaneous_filter(1);

@@ -3681,11 +3681,17 @@ modeled cycle, the filter now captures the source value before that toggle.
 A local c012294 comparison covers both filter pairs, both slow dividers and
 all 256 combinations of AUDF 0–15 for source and filter. After explicit
 slow-divider alignment, the old code differed for 17,618,030 of 50,176,000
-sampled clocks; the revised model differs for 292,410, in runs of at most
-three clocks. Those remaining transient differences reflect different latch
-propagation timing and are not claimed fixed. The optional reference suite
-checks for any mismatch lasting more than three clocks in this limited test.
-This shared POKEY behavior also affects SAP.
+sampled clocks; the first revision reduced that to 292,410 transient clocks.
+The current independent-slow-clock path models filter-enable history and
+updates the latch one clock before the waveform transition. It matches all
+50,176,000 sampled clocks in the same comparison and 7,920,000 additional
+clocks with randomized filter toggles and frequency writes. The optional
+reference suite requires exact agreement for these cases. Fast, linked and
+two-tone paths still use the earlier approximation, as do the first 16 clocks
+after leaving those modes or another incompatible state. A directed test
+checks that guard. Mode-switch timing and physical chip fidelity are not
+established by these checks. This shared POKEY
+behavior also affects SAP.
 Deferred channel-3 and channel-4 timer events now also capture the filtered
 voice (channels 1 and 2, respectively) rather than the filter clock's own
 waveform. Directed state-injection tests cover both filter pairs and both

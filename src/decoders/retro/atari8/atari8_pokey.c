@@ -47,6 +47,14 @@ static bool filter_enabled(uint8_t ctl, unsigned ch)
     return (ctl & (ch == 0 ? 4u : 2u)) != 0;
 }
 
+/* Narrow path where both pairs use independent slow clocks and the audio
+ * filter event can be placed one clock before the modeled waveform toggle. */
+static bool slow_filter_timing(const Atari8Pokey *p)
+{
+    return !(p->audctl&0x78u) && !p->experimental_slow_irq && !p->stimer_delay &&
+        (p->skctl&3u) && (p->skctl&0x88u)!=0x88u;
+}
+
 static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
 {
     for (unsigned ch = 0; ch < 4; ++ch) {
@@ -575,6 +583,8 @@ bool atari8_pokey_irq(const Atari8Pokey *p)
 void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
 {
     while (cycles--) {
+        /* Keep the fallback during the 16 clocks after a routing change. */
+        p->filter_slow_history=(p->filter_slow_history<<1) | slow_filter_timing(p);
         /* A disabled filter forces its latch high on the next clock.
          * Otherwise approximate filter propagation by two full cycles. */
         for (unsigned ch = 0; ch < 2; ++ch) {
@@ -754,7 +764,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 p->irq_pending |= p->irq_enable & timer_irq[ch];
             if (ch == 1) timer2_pulse = true;
             clock_waveform(p, ch);
-            if (ch >= 2 && filter_enabled(p->audctl, ch - 2)) {
+            if (ch >= 2 && filter_enabled(p->audctl, ch - 2) && (!slow_filter_timing(p) || (p->filter_slow_history&0xffffu)!=0xffffu)) {
                 p->filter_sample[ch - 2] = before_output[ch - 2];
                 p->filter_delay[ch - 2] = 2;
             }
@@ -788,6 +798,18 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             p->fast_borrow[0] = 0;
             p->stimer_fast_pending[0] = false;
             p->borrow_skip_slow[0] = false;
+        }
+        for (unsigned ch=0;ch<2u;++ch)
+            p->filter_enabled_history[ch]=(uint8_t)((p->filter_enabled_history[ch]<<1) |
+                                                     filter_enabled(p->audctl,ch));
+        if (slow_filter_timing(p) && (p->filter_slow_history&0xffffu)==0xffffu &&
+            ((p->audctl&1u) ? p->phase114==113u : p->phase28==27u) && !(p->skctl&0x10u)) {
+            for (unsigned ch=0;ch<2u;++ch)
+                if (filter_enabled(p->audctl,ch) && (p->filter_enabled_history[ch]&8u) &&
+                    p->counter[ch+2u]==1u && !p->borrow_skip_slow[ch+2u]) {
+                    p->filter_latch[ch]=p->output[ch];
+                    p->filter_delay[ch]=0;
+                }
         }
         /* Experimental pipeline for isolated STIMER writes. Existing
          * timers run until the reset; retain the AUDF values at T+3.

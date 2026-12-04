@@ -44,6 +44,8 @@ typedef struct {
     uint8_t irq_enable, irq_pending; /* active-high internal masks */
     uint8_t output[4]; /* raw waveform flip-flops */
     uint8_t filter_latch[2], filter_sample[2], filter_delay[2];
+    uint8_t filter_enabled_history[2];
+    uint32_t filter_slow_history;
     uint32_t clock_hz;
     uint32_t phase28, phase114;
     uint8_t serout; /* headless transmit holding register */
