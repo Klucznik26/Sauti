@@ -767,7 +767,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             if (p->stimer_delay!=3u || p->deferred_preserve_reset[ch]) clock_waveform(p,ch);
             p->deferred_preserve_reset[ch]=false;
             if (ch==2 && filter_enabled(p->audctl,0)) {
-                p->filter_sample[0]=p->output[ch]; p->filter_delay[0]=2;
+                p->filter_sample[0]=before_output[0]; p->filter_delay[0]=2;
             }
         }
         for (unsigned ch=1;ch<4;ch+=2) {
@@ -776,7 +776,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             if (ch==1u) timer2_pulse=true;
             clock_waveform(p,ch);
             if (ch==3u && filter_enabled(p->audctl,1)) {
-                p->filter_sample[1]=p->output[ch];
+                p->filter_sample[1]=before_output[1];
                 p->filter_delay[1]=2;
             }
         }

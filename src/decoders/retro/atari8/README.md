@@ -3686,6 +3686,13 @@ three clocks. Those remaining transient differences reflect different latch
 propagation timing and are not claimed fixed. The optional reference suite
 checks for any mismatch lasting more than three clocks in this limited test.
 This shared POKEY behavior also affects SAP.
+Deferred channel-3 and channel-4 timer events now also capture the filtered
+voice (channels 1 and 2, respectively) rather than the filter clock's own
+waveform. Directed state-injection tests cover both filter pairs and both
+possible source states; they fail against the former implementation. Additional
+fixtures reach both deferred paths through join/unjoin register writes. These
+tests establish the selected source, not exact event propagation timing.
+
 
 ### Experimental RMT manual AUDCTL — 2026-11-29
 

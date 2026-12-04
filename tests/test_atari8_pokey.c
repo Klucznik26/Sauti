@@ -472,6 +472,51 @@ static void test_simultaneous_filter(unsigned low)
     CHECK(atari8_pokey_level(&p)==15);
 }
 
+/* Deferred timer events must sample the filtered voice, not their own
+ * waveform. Exercise both possible source states in both filter pairs. */
+static void test_deferred_filter_source(unsigned low, unsigned source)
+{
+    Atari8Pokey p;
+    unsigned high=low+2u;
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,low ? 2 : 4));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*high+1u),0xaf));
+    p.output[low]=(uint8_t)source;
+    p.output[high]=(uint8_t)source;
+    if (low) p.unjoin_delayed_high[high]=1;
+    else p.deferred_join_event[high]=1;
+    atari8_pokey_step(&p,1);
+    CHECK(p.output[high]==(uint8_t)(source^1u));
+    CHECK(p.filter_delay[low]==2 && p.filter_sample[low]==source);
+    atari8_pokey_step(&p,2);
+    CHECK(p.filter_latch[low]==source);
+}
+
+/* Exercise the same filter sources through actual join/unjoin writes. */
+static void test_deferred_filter_mode_changes(void)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false); p.experimental_stimer=true;
+    CHECK(atari8_pokey_write(&p,8,0x24));
+    CHECK(atari8_pokey_write(&p,5,0xaf));
+    p.counter[2]=4; p.stimer_fast_pending[2]=true;
+    CHECK(atari8_pokey_write(&p,9,0)); atari8_pokey_step(&p,1);
+    CHECK(atari8_pokey_write(&p,8,0x2c)); atari8_pokey_step(&p,2);
+    CHECK(p.deferred_join_event[2]==1 && p.output[2]==1);
+    p.output[0]=1;
+    CHECK(atari8_pokey_write(&p,8,0x24)); atari8_pokey_step(&p,1);
+    CHECK(p.output[2]==0 && p.filter_delay[0]==2 && p.filter_sample[0]==1);
+
+    atari8_pokey_reset(&p,false); p.experimental_stimer=true;
+    CHECK(atari8_pokey_write(&p,8,0x22));
+    CHECK(atari8_pokey_write(&p,5,0xaf)); CHECK(atari8_pokey_write(&p,7,0xaf));
+    p.counter[2]=3; p.counter[3]=1; p.stimer_fast_pending[2]=true; p.phase28=25;
+    CHECK(atari8_pokey_write(&p,9,0)); CHECK(atari8_pokey_write(&p,8,0x2a));
+    CHECK(p.unjoin_delayed_high[3]==3); atari8_pokey_step(&p,2);
+    CHECK(p.output[3]==1); p.output[1]=1; atari8_pokey_step(&p,1);
+    CHECK(p.output[3]==0 && p.filter_delay[1]==2 && p.filter_sample[1]==1);
+}
+
 static void test_polarity(void)
 {
     Atari8Pokey p;
@@ -2149,7 +2194,10 @@ int main(void)
     test_join_stimer_waveform_reset_priority(0); test_join_stimer_waveform_reset_priority(2);
     test_stimer_canceled_borrow_switch(0); test_stimer_canceled_borrow_switch(2);
     test_fast_clock_transitions(0); test_fast_clock_transitions(2);
+    test_deferred_filter_mode_changes();
     test_simultaneous_filter(0); test_simultaneous_filter(1);
+    for (unsigned low=0;low<2;++low) for (unsigned source=0;source<2;++source)
+        test_deferred_filter_source(low,source);
     test_channels();
     puts("PASS: experimental Atari8 POKEY");
     return 0;
