@@ -4322,6 +4322,23 @@ It is a test-only option, mutually exclusive with `--preroll`:
     python3 tests/probe_atari8_rmt_pcm_alignment.py build/rmt-regression/render \
         /path/to/asapconv build/rmt-regression/registers /path/to/asapscan \
         --timed-writes --init-trace
+
+Inspection of local ASAP revision `466f966` limits that experiment: its song
+restart temporarily mutes every POKEY channel while running the 6502 Init.
+In that implementation, muting sets each channel's scheduled tick to the
+sentinel value, and unmuting schedules it at cycle zero. An instrumented
+local run on the generated AUDF 91 fixture confirmed that after `PlaySong`
+all four channels had AUDF=0, AUDC=0, tick=0, period=28 and output=0.
+Therefore `--init-trace`, which continues advancing Sauti's timers during
+the silent interval, does not recreate ASAP's internal startup state. This
+is a statement about that software reference, not a hardware timing claim.
+A separate local experiment set both Sauti slow-divider phases so their next
+edge fell on the first clock, without silent preroll. With staggered writes,
+the 100 ms fit still had polarity -1 for channel 1 and +1 for channels 2–4;
+its common lag was +17 samples. Aligning that edge alone therefore did not
+resolve startup PCM. The existing native `test_mute_phase` separately checks
+that Sauti's timer continues while AUDC volume is zero; that is not the
+same operation as ASAP's external channel-mute control.
 A separate controlled excursion probe starts on one frequency, switches to
 another for 1, 2 or 4 video frames, and returns to the first. For four initial
 AUDF values and two intermediate values, all 24 cases matched the reference
