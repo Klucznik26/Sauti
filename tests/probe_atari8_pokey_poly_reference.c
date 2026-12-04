@@ -798,6 +798,48 @@ static int linked_slow_pending_unjoin_test(void)
     return 0;
 }
 
+/* RMT starts from the library reset and does not issue STIMER. The two
+ * reset models start their slow dividers in different phases, so align
+ * both explicitly before comparing their subsequent digital waveforms. */
+static int rmt_reset_linked_clock_diagnostic(void)
+{
+    uint64_t compared=0, mismatch=0;
+    for (unsigned pair=0;pair<2u;++pair) for (unsigned voice=0;voice<2u;++voice)
+    for (unsigned slow=0;slow<2u;++slow) for (uint32_t seed=1;seed<=5u;++seed) {
+        ad_pokey reference; Atari8Pokey actual; uint32_t random=seed;
+        unsigned low=2u*pair, ch=low+voice;
+        uint8_t ctl=(uint8_t)((pair ? 8u : 16u)|slow);
+        ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
+        ad_pokey_write(&reference,15,3);
+        ad_pokey_write(&reference,8,ctl); ad_pokey_write(&reference,(uint8_t)(2u*low),1);
+        ad_pokey_write(&reference,(uint8_t)(2u*(low+1u)),0);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch+1u),0xaf);
+        if (!atari8_pokey_write(&actual,8,ctl) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*low),1) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*(low+1u)),0) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
+        actual.phase28=3u; actual.phase114=30u;
+        for (unsigned tick=0;tick<40000u;++tick) {
+            if (tick%137u==0u) {
+                ctl^=(uint8_t)(pair ? 0x20u : 0x40u);
+                ad_pokey_write(&reference,8,ctl);
+                if (!atari8_pokey_write(&actual,8,ctl)) return 1;
+            }
+            random^=random<<13; random^=random>>17; random^=random<<5;
+            if ((random&63u)==1u) {
+                uint8_t value=(uint8_t)((random>>8)&31u);
+                ad_pokey_write(&reference,(uint8_t)(2u*low),value);
+                if (!atari8_pokey_write(&actual,(uint8_t)(2u*low),value)) return 1;
+            }
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (tick>=1000u) { ++compared; mismatch+=actual.output[ch]!=reference.out[ch]; }
+        }
+    }
+    printf("DIAGNOSTIC: RMT reset, aligned slow phases: %llu/%llu linked-clock waveform clocks differ\n",
+           (unsigned long long)mismatch,(unsigned long long)compared);
+    return 0;
+}
+
 /* A filter-disable write is observable only after a chip clock. */
 static int filter_disable_test(void)
 {
@@ -1317,6 +1359,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--slow-divider-switch-diagnostic")) return slow_divider_switch_diagnostic(1009u);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-divider-diagnostic")) return linked_slow_divider_diagnostic();
     if (argc==2 && !strcmp(argv[1],"--linked-slow-pending-unjoin-test")) return linked_slow_pending_unjoin_test();
+    if (argc==2 && !strcmp(argv[1],"--rmt-reset-linked-clock-diagnostic")) return rmt_reset_linked_clock_diagnostic();
     if (argc==2 && !strcmp(argv[1],"--filter-disable-test")) return filter_disable_test();
     if (argc==2 && !strcmp(argv[1],"--fast-filter-mode-test")) {
         const unsigned periods[]={7u,13u,53u,1009u};

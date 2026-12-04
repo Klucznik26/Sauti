@@ -3767,6 +3767,20 @@ high borrow, comparing both waveforms for 3,000 subsequent clocks. This
 guards a known-good boundary: an early prototype of the delayed pair reload
 failed it. Earlier unjoin timings and fast-clock transitions are not covered
 by that strict check and remain under investigation.
+The optional `--rmt-reset-linked-clock-diagnostic` starts from the RMT
+player's default reset without issuing STIMER. It aligns the reference's
+slow divider phases by 3 and 30 clocks and switches a linked pair's fast
+clock every 137 clocks while varying its low AUDF. The current model differs
+from c012294 for 777,198 of 1,560,000 waveform clocks; an unmerged local
+prototype reports zero for this particular comparison, but introduces new
+differences when join mode changes. These are digital model comparisons,
+not evidence of physical-chip accuracy.
+For context, 228 extracted local modules used joined channels in the first
+1,000 Sauti register snapshots. A five-second comparison against ASAP
+completed for 227; ASAP rejected one. The prototype changed PCM in 6 of
+350 channels. Its 100 ms envelope correlation increased by more than 0.01
+for one channel and decreased by more than 0.01 for none; the mean change
+was +0.000215. This phase-sensitive score is not a perceptual measurement.
 Deferred channel-3 and channel-4 timer events now also capture the filtered
 voice (channels 1 and 2, respectively) rather than the filter clock's own
 waveform. Directed state-injection tests cover both filter pairs and both
