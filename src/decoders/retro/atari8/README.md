@@ -3690,8 +3690,8 @@ above and 7,920,000 additional clocks with randomized filter toggles and
 frequency writes. The optional reference suite requires exact agreement for
 these cases. A directed test covers a pulse interrupted by filter disable.
 Linked and two-tone paths and the fast channel 1 path retain the earlier
-approximation. After a routing change, independent fast channel 3 uses a
-four-clock guard; slow paths use a 16-clock guard. A committed fast borrow
+approximation. After a routing change, independent paths use a four-clock
+guard. A committed fast borrow
 continues to clock its filter after a switch, while a canceled one does not.
 The fallback path also checks that the filter was continuously enabled during
 the entire in-flight pulse, so re-enabling does not revive an old pulse. In a
@@ -3703,10 +3703,13 @@ same comparisons further to 67 and 2,942 differing clocks, with longest
 runs of 5 and 232 clocks. Keeping separate routing histories for the two
 filter pairs reduces these to 3 and 348 clocks, with longest runs of 3 and 67
 clocks: switching channel 3's clock no longer delays the independent channel-4
-filter. No previously matching clocks changed in the local A/B comparisons.
-Directed tests check the independent history and that an early sample is used
-once and expires if the corresponding event does not arrive. The diagnostic
-reports differences without claiming mode-switch completion.
+filter. A filter event on the first stable clock now falls back if its early
+sample was not taken; with a four-clock guard, the comparisons at intervals
+7, 13, 53 and 1,009 each match all 7,920,000 sampled clocks. An optional strict
+reference test repeats those four cases. No previously matching clocks changed
+in the local A/B comparisons. Directed tests check independent history, this
+guard boundary, and that an early sample is used once and expires if its
+event does not arrive. Other routing and clock changes remain unverified.
 These checks do not establish physical chip fidelity. This shared behavior
 also affects SAP.
 Deferred channel-3 and channel-4 timer events now also capture the filtered

@@ -503,6 +503,22 @@ static void test_slow_filter_mode_guard(void)
     }
 }
 
+/* A filter edge on the first stable clock still needs fallback if no early
+ * sample was taken on the preceding clock. */
+static void test_filter_first_stable_clock(void)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,4));
+    p.filter_timing_history[0]=7u; p.filter_enabled_history[0]=15u;
+    p.output[0]=0; p.filter_latch[0]=1; p.counter[0]=3; p.counter[2]=1;
+    p.phase28=27; p.borrow_skip_slow[2]=false;
+    atari8_pokey_step(&p,1);
+    CHECK(p.filter_delay[0]==2);
+    atari8_pokey_step(&p,2);
+    CHECK(p.filter_latch[0]==0);
+}
+
 /* Switching channel 3's clock must not disrupt channel 4's filter. */
 static void test_independent_filter_routing(void)
 {
@@ -2349,6 +2365,7 @@ int main(void)
     test_fast_filter_switch_after_early_sample();
     test_fast_filter_early_once(false); test_fast_filter_early_once(true);
     test_fast_filter_borrow_after_switch(false); test_fast_filter_borrow_after_switch(true);
+    test_filter_first_stable_clock();
     test_independent_filter_routing();
     test_fast_filter_interrupted_pulse();
     test_slow_filter_mode_guard();

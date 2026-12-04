@@ -54,12 +54,10 @@ static bool independent_filter_timing(const Atari8Pokey *p)
         (p->skctl&3u) && (p->skctl&0x88u)!=0x88u;
 }
 
-/* Channel 3's independent fast pipeline settles in four modeled clocks;
- * retain the longer fallback for the slow and other filter paths. */
+/* Allow four clocks for an independent timer's mode-change pipeline. */
 static bool filter_timing_ready(const Atari8Pokey *p, unsigned low)
 {
-    uint32_t mask=(low==0u && (p->audctl&0x20u)) ? 15u : 65535u;
-    return (p->filter_timing_history[low]&mask)==mask;
+    return (p->filter_timing_history[low]&15u)==15u;
 }
 
 static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
@@ -780,8 +778,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             if (ch == 1) timer2_pulse = true;
             clock_waveform(p, ch);
             if (ch >= 2 && !(filter_early & (1u<<(ch-2u))) && filter_enabled(p->audctl,ch-2u) &&
-                (p->filter_enabled_history[ch-2u]&15u)==15u &&
-                (!independent_filter_timing(p) || !filter_timing_ready(p,ch-2u))) {
+                (p->filter_enabled_history[ch-2u]&15u)==15u) {
                 p->filter_sample[ch - 2] = before_output[ch - 2];
                 p->filter_delay[ch - 2] = 2;
             }
