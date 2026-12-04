@@ -677,10 +677,18 @@ static void command7_two_tone_test(bool stereo)
     CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
     CHECK(player.core.pokey[0].skctl==0x8b);
     if (stereo) CHECK(player.core.pokey[1].skctl==0x8b);
-    for (unsigned i=1;i<1100;++i) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    for (unsigned i=1;i<1100;++i) {
+        CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+        for (unsigned chip=0;chip<(stereo ? 2u : 1u);++chip)
+            CHECK((player.core.pokey[chip].skctl&3u)!=0 && player.core.pokey[chip].init_hold_clocks==0);
+    }
     CHECK(player.core.pokey[0].skctl==3);
     if (stereo) CHECK(player.core.pokey[1].skctl==3);
-    for (unsigned i=1100;i<2050;++i) CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+    for (unsigned i=1100;i<2050;++i) {
+        CHECK(atari8_rmt_player_next(&player,frame)==ATARI8_RMT_OK);
+        for (unsigned chip=0;chip<(stereo ? 2u : 1u);++chip)
+            CHECK((player.core.pokey[chip].skctl&3u)!=0 && player.core.pokey[chip].init_hold_clocks==0);
+    }
     CHECK(player.core.pokey[0].skctl==0x8b);
     if (stereo) CHECK(player.core.pokey[1].skctl==0x8b);
 }

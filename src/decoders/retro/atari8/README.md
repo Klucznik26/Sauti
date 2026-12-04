@@ -4504,3 +4504,12 @@ counter effect. The former eight selector/Init differences are gone:
 clocks. This covers one initial switch and at most one switch during Init;
 additional same-clock switches and Init holds of one to four clocks remain
 separate unresolved cases.
+
+RMT scope note: the current high-level player initializes POKEY in running
+state and its optional command-7 two-tone writes select SKCTL `03` or `8B`;
+both keep Init disabled. The mono and stereo player tests check this while
+alternating the commands. Thus the outstanding one- to four-clock Init
+cases concern the shared POKEY/SAP emulation and are not exercised by these
+RMT player writes. This does not establish sample-exact RMT playback:
+the PCM phase discrepancies and player/tuning limitations documented above
+remain separate open work.
