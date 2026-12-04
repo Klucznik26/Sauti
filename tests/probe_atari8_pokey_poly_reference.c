@@ -801,7 +801,7 @@ static int linked_slow_pending_unjoin_test(void)
 /* RMT starts from the library reset and does not issue STIMER. The two
  * reset models start their slow dividers in different phases, so align
  * both explicitly before comparing their subsequent digital waveforms. */
-static int rmt_reset_linked_clock_diagnostic(void)
+static int rmt_reset_linked_clock_diagnostic(bool joining, bool init_hold)
 {
     uint64_t compared=0, mismatch=0;
     for (unsigned pair=0;pair<2u;++pair) for (unsigned voice=0;voice<2u;++voice)
@@ -821,21 +821,29 @@ static int rmt_reset_linked_clock_diagnostic(void)
         actual.phase28=3u; actual.phase114=30u;
         for (unsigned tick=0;tick<40000u;++tick) {
             if (tick%137u==0u) {
-                ctl^=(uint8_t)(pair ? 0x20u : 0x40u);
+                ctl^=(uint8_t)(joining ? (pair ? 0x08u : 0x10u) :
+                                         (pair ? 0x20u : 0x40u));
                 ad_pokey_write(&reference,8,ctl);
                 if (!atari8_pokey_write(&actual,8,ctl)) return 1;
+            }
+            if (init_hold && (tick%997u==0u || tick%997u==2u)) {
+                uint8_t skctl=(uint8_t)(tick%997u==0u ? 0u : 3u);
+                ad_pokey_write(&reference,15,skctl);
+                if (!atari8_pokey_write(&actual,15,skctl)) return 1;
             }
             random^=random<<13; random^=random>>17; random^=random<<5;
             if ((random&63u)==1u) {
                 uint8_t value=(uint8_t)((random>>8)&31u);
-                ad_pokey_write(&reference,(uint8_t)(2u*low),value);
-                if (!atari8_pokey_write(&actual,(uint8_t)(2u*low),value)) return 1;
+                uint8_t reg=(uint8_t)(2u*(low+(joining ? ((random>>24)&1u) : 0u)));
+                ad_pokey_write(&reference,reg,value);
+                if (!atari8_pokey_write(&actual,reg,value)) return 1;
             }
             ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
             if (tick>=1000u) { ++compared; mismatch+=actual.output[ch]!=reference.out[ch]; }
         }
     }
-    printf("DIAGNOSTIC: RMT reset, aligned slow phases: %llu/%llu linked-clock waveform clocks differ\n",
+    printf("DIAGNOSTIC: RMT reset, aligned slow phases, %s%s: %llu/%llu waveform clocks differ\n",
+           joining ? "join switch" : "linked-clock switch",init_hold ? " and SKCTL init" : "",
            (unsigned long long)mismatch,(unsigned long long)compared);
     return 0;
 }
@@ -1359,7 +1367,9 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--slow-divider-switch-diagnostic")) return slow_divider_switch_diagnostic(1009u);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-divider-diagnostic")) return linked_slow_divider_diagnostic();
     if (argc==2 && !strcmp(argv[1],"--linked-slow-pending-unjoin-test")) return linked_slow_pending_unjoin_test();
-    if (argc==2 && !strcmp(argv[1],"--rmt-reset-linked-clock-diagnostic")) return rmt_reset_linked_clock_diagnostic();
+    if (argc==2 && !strcmp(argv[1],"--rmt-reset-linked-clock-diagnostic")) return rmt_reset_linked_clock_diagnostic(false,false);
+    if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,false);
+    if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-init-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,true);
     if (argc==2 && !strcmp(argv[1],"--filter-disable-test")) return filter_disable_test();
     if (argc==2 && !strcmp(argv[1],"--fast-filter-mode-test")) {
         const unsigned periods[]={7u,13u,53u,1009u};

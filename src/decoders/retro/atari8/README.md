@@ -3775,6 +3775,14 @@ from c012294 for 777,198 of 1,560,000 waveform clocks; an unmerged local
 prototype reports zero for this particular comparison, but introduces new
 differences when join mode changes. These are digital model comparisons,
 not evidence of physical-chip accuracy.
+Two additional optional diagnostics switch the join bit and vary both AUDF
+bytes from the same RMT reset. With aligned initial phases, the current
+model differs from c012294 for 308,430/1,560,000 waveform clocks; adding a
+two-clock SKCTL Init hold every 997 clocks gives 680,428/1,560,000. The
+local join prototype gives zero in the first case but 727,002 differences
+with Init. The Init experiment compares the models after their slow-clock
+phases are reset and is not a hardware measurement; it exposes an additional
+unresolved interaction before the prototype can be integrated.
 For context, 228 extracted local modules used joined channels in the first
 1,000 Sauti register snapshots. A five-second comparison against ASAP
 completed for 227; ASAP rejected one. The prototype changed PCM in 6 of
