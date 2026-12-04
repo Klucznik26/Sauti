@@ -741,6 +741,56 @@ static int linked_slow_divider_diagnostic(void)
     return 0;
 }
 
+/* Channel 4 clocks channel 2's high-pass latch while channels 3/4 are
+ * joined. Compare the audible level, including filter pipeline clocks. */
+static int linked_slow_filter_diagnostic(bool switching)
+{
+    for (unsigned slow=0;slow<2u;++slow) {
+        uint64_t compared=0, mismatches=0;
+        for (unsigned source=0;source<8u;++source) for (unsigned low=0;low<8u;++low) {
+            ad_pokey reference; Atari8Pokey actual;
+            uint8_t ctl=(uint8_t)(slow|0x0au);
+            uint32_t random=1u+source+8u*low;
+            ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
+            actual.experimental_stimer=true;
+            ad_pokey_write(&reference,15,0);
+            if (!atari8_pokey_write(&actual,15,0)) return 1;
+            ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+            ad_pokey_write(&reference,8,ctl); ad_pokey_write(&reference,2,(uint8_t)source);
+            ad_pokey_write(&reference,3,0xaf); ad_pokey_write(&reference,4,(uint8_t)low);
+            ad_pokey_write(&reference,6,0);
+            if (!atari8_pokey_write(&actual,8,ctl) ||
+                !atari8_pokey_write(&actual,2,(uint8_t)source) ||
+                !atari8_pokey_write(&actual,3,0xaf) ||
+                !atari8_pokey_write(&actual,4,(uint8_t)low) ||
+                !atari8_pokey_write(&actual,6,0)) return 1;
+            ad_pokey_write(&reference,15,3); ad_pokey_write(&reference,9,0);
+            if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+            for (unsigned tick=0;tick<12000u;++tick) {
+                if (switching) {
+                    random^=random<<13; random^=random>>17; random^=random<<5;
+                    if ((random&511u)==3u) {
+                        ctl^=2u; ad_pokey_write(&reference,8,ctl);
+                        if (!atari8_pokey_write(&actual,8,ctl)) return 1;
+                    }
+                    if ((random&255u)==7u) {
+                        uint8_t value=(uint8_t)((random>>12)&31u);
+                        ad_pokey_write(&reference,2,value);
+                        if (!atari8_pokey_write(&actual,2,value)) return 1;
+                    }
+                }
+                ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+                if (tick<1000u) continue;
+                ++compared;
+                mismatches+=atari8_pokey_level(&actual)!=15u*(reference.out[1]^reference.highpass_latch[1]);
+            }
+        }
+        printf("DIAGNOSTIC: linked slow filter%s divider=%u: %llu/%llu clocks differ\n",
+               switching ? " switching" : "",slow,(unsigned long long)mismatches,(unsigned long long)compared);
+    }
+    return 0;
+}
+
 /* Unlink while a slow joined high borrow is in flight. Trigger from the
  * reference pipeline, independently of Sauti's representation of timers. */
 static int linked_slow_pending_unjoin_test(bool diagnostic, bool stimer, bool modes)
@@ -1532,6 +1582,8 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-switch-diagnostic")) return slow_divider_switch_diagnostic(1009u);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-divider-diagnostic")) return linked_slow_divider_diagnostic();
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-filter-diagnostic")) return linked_slow_filter_diagnostic(false);
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-filter-switch-diagnostic")) return linked_slow_filter_diagnostic(true);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-pending-unjoin-test")) return linked_slow_pending_unjoin_test(false,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-early-unjoin-diagnostic")) return linked_slow_pending_unjoin_test(true,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-early-unjoin-stimer-diagnostic")) return linked_slow_pending_unjoin_test(true,true,false);

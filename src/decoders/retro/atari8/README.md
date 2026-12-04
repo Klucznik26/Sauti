@@ -3792,6 +3792,18 @@ from c012294 for 777,198 of 1,560,000 waveform clocks; an unmerged local
 prototype reports zero for this particular comparison, but introduces new
 differences when join mode changes. These are digital model comparisons,
 not evidence of physical-chip accuracy.
+The optional `--linked-slow-filter-diagnostic` measures channel 2's output
+while a slow joined channel 3/4 pair clocks its high-pass filter. For each
+divider it tests 64 frequency combinations and 11,000 clocks per case.
+Against c012294, the current output differs for 351,446/704,000 clocks at
+64 kHz and 346,438/704,000 at 15 kHz. The companion
+`--linked-slow-filter-switch-diagnostic` changes filter enable and source
+AUDF during the same sweep; it reports 28,770 and 16,890 differences.
+A local prototype delaying the high event and accounting for the previous
+filter-enable state reduces all four counts to zero. A more frequent filter
+and source-frequency switching experiment also matches all 704,000 clocks
+for each divider. The prototype still has unresolved timing transitions
+and is not integrated. These counts compare software models, not chips.
 Two additional optional diagnostics switch the join bit and vary both AUDF
 bytes from the same RMT reset. With aligned initial phases, the current
 model differs from c012294 for 308,430/1,560,000 waveform clocks; adding a
