@@ -406,7 +406,7 @@ static void test_waveforms(void)
             for (unsigned n = 0; n < 1000; ++n) {
                 atari8_pokey_step(&p, 28);
                 for (unsigned ch = 0; ch < 4; ++ch) {
-                    if ((mode >= 4) || ((p.noise_history[1] >> ch) & 1)) {
+                    if ((mode >= 4) || ((p.noise_history[1] >> (ch+1u)) & 1)) {
                         if (mode & 1)
                             expected[ch] = 1 - expected[ch];
                         else {

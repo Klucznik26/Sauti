@@ -3664,6 +3664,18 @@ ASAP metric therefore does not show a general improvement. For `axk8.rmt`,
 the adopted model scores 0.956 over seconds 16–20, versus the former 0.953.
 These are emulator comparisons, not listening scores or proof of chip fidelity.
 
+The poly5 audio gate now includes the extra one-clock stage relative to the
+poly4 and poly9/poly17 data paths. The old implementation sampled the gate
+one clock too early and retained only four history bits, losing the required
+fifth bit for channel 4. A local independent c012294 reference comparison
+covers 4,096 combinations of all four gated distortion modes and channels,
+both slow dividers, both 9/17-bit modes, two STIMER models, four AUDF values
+and eight silent-prelude phases. After explicit slow-divider alignment, the
+digital output agrees for 8,999 sampled clocks per case; the former code
+fails the first case. This checks gated digital waveform behavior, not
+physical power-up phase or analog output. The changed POKEY path is shared
+by RMT and SAP. Set `RMT_POKEY_REFERENCE_DIR` to run the optional check.
+
 ### Experimental RMT manual AUDCTL — 2026-11-29
 
 The player now combines the manual AUDCTL bytes of active instruments

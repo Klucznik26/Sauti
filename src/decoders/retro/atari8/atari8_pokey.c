@@ -109,7 +109,7 @@ static void clock_noise(Atari8Pokey *p, bool initializing)
         p->poly[i] = s;
         unsigned bit = (s & 1u) ^ 1u;
         p->noise_history[i] =
-            (uint8_t)(((unsigned)p->noise_history[i] << 1 | bit) & 15u);
+            (uint8_t)(((unsigned)p->noise_history[i] << 1 | bit) & (i==1u ? 31u : 15u));
     }
     /* The shared generator retains both portions across mode changes.
      * Register writes reach the shift chain one clock later; its selected
@@ -133,7 +133,8 @@ static void clock_noise(Atari8Pokey *p, bool initializing)
 static void clock_waveform(Atari8Pokey *p, unsigned ch)
 {
     uint8_t mode = p->audc[ch];
-    if (!(mode & 0x80) && !((p->noise_history[1] >> ch) & 1u))
+    /* The poly5 gating path adds one clock beyond the channel delay. */
+    if (!(mode & 0x80) && !((p->noise_history[1] >> (ch+1u)) & 1u))
         return;
     if (mode & 0x20) {
         p->output[ch] ^= 1;

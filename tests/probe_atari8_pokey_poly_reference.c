@@ -629,6 +629,51 @@ static int clock_switch_test(bool stimer)
     return 0;
 }
 
+/* Exercise the poly5 gate after an initially silent, running timer. Slow
+ * divider phase is explicitly aligned; this is not a power-up comparison. */
+static int gated_silent_start_test(void)
+{
+    unsigned cases=0;
+    for (unsigned stimer=0;stimer<2u;++stimer) for (unsigned slow=0;slow<2u;++slow) for (unsigned poly=0;poly<2u;++poly)
+    for (unsigned mode=0;mode<4u;++mode) for (unsigned ch=0;ch<4u;++ch)
+    for (unsigned pre=0;pre<8u;++pre) for (unsigned f=0;f<4u;++f) {
+        ad_pokey reference;
+        Atari8Pokey actual;
+        uint8_t audctl=(uint8_t)(slow | (poly<<7));
+        uint8_t audf=(uint8_t)(f*30u+1u);
+        uint8_t audc=(uint8_t)((mode<<5)|15u);
+        ad_pokey_init(&reference,1773447u,48000u);
+        atari8_pokey_reset(&actual,false);
+        actual.experimental_stimer=stimer!=0;
+        ad_pokey_write(&reference,W_SKCTL,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,W_AUDCTL,audctl);
+        if (!atari8_pokey_write(&actual,8,audctl)) return 1;
+        ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
+        if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        if (!stimer) { ad_pokey_advance(&reference,4); atari8_pokey_step(&actual,4); }
+        if (slow) actual.phase114=(actual.phase114+108u)%114u;
+        else actual.phase28=(actual.phase28+22u)%28u;
+        ad_pokey_advance(&reference,1000u+pre*7u); atari8_pokey_step(&actual,1000u+pre*7u);
+        ad_pokey_write(&reference,(uint8_t)(ch*2u),audf);
+        ad_pokey_write(&reference,(uint8_t)(ch*2u+1u),audc);
+        if (!atari8_pokey_write(&actual,(uint8_t)(ch*2u),audf) ||
+            !atari8_pokey_write(&actual,(uint8_t)(ch*2u+1u),audc)) return 1;
+        for (unsigned tick=0;tick<12000u;++tick) {
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (tick>3000u && actual.output[ch]!=reference.out[ch]) {
+                fprintf(stderr,"gated startup stimer=%u slow=%u poly=%u mode=%u channel=%u pre=%u audf=%u tick=%u\n",
+                        stimer,slow,poly,mode,ch,pre,(unsigned)audf,tick);
+                return 1;
+            }
+        }
+        ++cases;
+    }
+    printf("PASS: %u poly5-gated silent-start cases\n",cases);
+    return 0;
+}
+
 /* Compare the digital waveform once the two models' slow-clock phases
  * are aligned. This isolates noise sampling from the separately modeled
  * prescaler and STIMER startup timing. */
@@ -945,6 +990,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--clock-switch-stress-test")) return clock_switch_stress(false,true,false,false,false,false);
     if (argc==2 && !strcmp(argv[1],"--borrow-switch-test")) return fast_borrow_switch_test();
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
+    if (argc==2 && !strcmp(argv[1],"--gated-silent-start-test")) return gated_silent_start_test();
     if (argc==2 && !strcmp(argv[1],"--slow-frequency-test")) return slow_frequency_test();
     if (argc==2 && !strcmp(argv[1],"--clock-switch-test")) return clock_switch_test(false);
     if (argc==2 && !strcmp(argv[1],"--clock-switch-stimer-test")) return clock_switch_test(true);
