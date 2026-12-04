@@ -4349,6 +4349,12 @@ clock 24, before its audible write, in all 256 cases. The aligned prescaler
 is a test setup, so this does not establish full startup or hardware timing.
 The seven-tone ASAP PCM alignment with staggered writes was unchanged by
 this correction; its separate startup/polarity differences remain open.
+The reference sweep also exercises 2,688 additional startup cases across
+all four channels, all eight AUDC distortion selections, both slow dividers,
+both polynomial lengths, seven AUDF values, and three AUDCTL write times.
+All 10,752,000 waveform clocks match after the same explicit prescaler
+alignment. This exercises independent channels only; it does not prove
+linked-channel startup, sample-exact audio, or an unaligned power-on state.
 A separate controlled excursion probe starts on one frequency, switches to
 another for 1, 2 or 4 video frames, and returns to the first. For four initial
 AUDF values and two intermediate values, all 24 cases matched the reference
