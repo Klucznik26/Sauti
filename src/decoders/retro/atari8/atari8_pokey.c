@@ -50,7 +50,7 @@ static bool filter_enabled(uint8_t ctl, unsigned ch)
 /* Independent pairs with channel 3 optionally on the fast clock. */
 static bool independent_filter_timing(const Atari8Pokey *p)
 {
-    return !(p->audctl&0x58u) && !p->experimental_slow_irq && !p->stimer_delay &&
+    return !(p->audctl&0x58u) && !p->experimental_slow_irq &&
         (p->skctl&3u) && (p->skctl&0x88u)!=0x88u;
 }
 
@@ -647,9 +647,12 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         /* An early latch sample belongs only to the next timer event. */
         uint8_t filter_early=p->filter_early;
         p->filter_early=0;
-        /* Track routing stability separately for the two filter pairs. */
+        /* Track routing stability separately for the two filter pairs.
+         * A slow timer's routing stays stable through STIMER; retain the
+         * existing STIMER guard for a fast filter clock. */
         for (unsigned low=0;low<2u;++low)
-            p->filter_timing_history[low]=(p->filter_timing_history[low]<<1) | independent_filter_timing(p);
+            p->filter_timing_history[low]=(p->filter_timing_history[low]<<1) |
+                (independent_filter_timing(p) && (!p->stimer_delay || !fast_timer(p->audctl,low+2u)));
         /* A disabled filter forces its latch high on the next clock.
          * Otherwise approximate filter propagation by two full cycles. */
         for (unsigned ch = 0; ch < 2; ++ch) {
@@ -704,6 +707,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         }
         /* STIMER sets the waveform latch at T+2. Do this before timer
          * events on the same clock, so an already pending event survives. */
+        uint8_t pre_stimer_output[2]={p->output[0],p->output[1]};
         if (p->stimer_delay==3u)
             for (unsigned ch=0;ch<4;++ch) p->output[ch]=1;
         /* A low borrow can remain in flight when the high reload wins. */
@@ -910,9 +914,12 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         for (unsigned ch=0;ch<2u;++ch)
             p->filter_enabled_history[ch]=(uint8_t)((p->filter_enabled_history[ch]<<1) |
                                                      filter_enabled(p->audctl,ch));
-        if (independent_filter_timing(p) && !(p->skctl&0x10u)) {
+        /* A committed slow filter edge can sample across the STIMER
+         * waveform reset, before the timer reload finishes. */
+        if (independent_filter_timing(p) && (!p->stimer_delay || p->stimer_delay==2u || p->stimer_delay==3u) && !(p->skctl&0x10u)) {
             for (unsigned ch=0;ch<2u;++ch) {
                 unsigned high=ch+2u;
+                if (p->stimer_delay && fast_timer(p->audctl,high)) continue;
                 bool committed=p->fast_borrow[high]==1u && p->fast_borrow_real[high];
                 bool next=committed || (!p->fast_borrow[high] && (fast_timer(p->audctl,high) ?
                     p->counter[high]==1u : (((p->audctl&1u) ? p->phase114==113u : p->phase28==27u) &&
@@ -921,7 +928,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                  * cancels that pulse, even if it is re-enabled in time. */
                 if ((filter_timing_ready(p,ch) || committed) && filter_enabled(p->audctl,ch) &&
                     (p->filter_enabled_history[ch]&15u)==15u && next) {
-                    p->filter_latch[ch]=before_output[ch];
+                    p->filter_latch[ch]=p->stimer_delay==3u ? pre_stimer_output[ch] : before_output[ch];
                     p->filter_delay[ch]=0;
                     p->filter_early|=(uint8_t)(1u<<ch);
                 }

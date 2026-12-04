@@ -519,6 +519,23 @@ static void test_filter_first_stable_clock(void)
     CHECK(p.filter_latch[0]==0);
 }
 
+/* A committed slow filter edge samples the source across the STIMER reset. */
+static void test_slow_filter_stimer_sample(void)
+{
+    for (unsigned low=0;low<2u;++low) for (unsigned delay=2;delay<=3u;++delay) {
+        Atari8Pokey p;
+        atari8_pokey_reset(&p,false);
+        p.experimental_stimer=true;
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)(low ? 2u : 4u)));
+        p.filter_timing_history[low]=15u; p.filter_enabled_history[low]=15u;
+        p.output[low]=0; p.filter_latch[low]=1;
+        p.counter[low+2u]=1; p.phase28=26; p.stimer_delay=(uint8_t)delay;
+        atari8_pokey_step(&p,1);
+        CHECK(p.filter_latch[low]==0);
+        if (delay==3u) CHECK(p.output[low]==1);
+    }
+}
+
 /* Switching channel 3's clock must not disrupt channel 4's filter. */
 static void test_independent_filter_routing(void)
 {
@@ -2423,6 +2440,7 @@ int main(void)
     test_fast_filter_early_once(false); test_fast_filter_early_once(true);
     test_fast_filter_borrow_after_switch(false); test_fast_filter_borrow_after_switch(true);
     test_filter_first_stable_clock();
+    test_slow_filter_stimer_sample();
     test_independent_filter_routing();
     test_fast_filter_interrupted_pulse();
     test_slow_filter_mode_guard();

@@ -3818,7 +3818,13 @@ when switching. A committed filter pulse also survives the STIMER reset:
 strict tests with infrequent and frequent STIMER writes each match 704,000
 clocks per divider. A separate local experiment also changes join mode:
 differences fall from 122/26 to 24/0 clocks, so those transitions are not
-yet fully modeled.
+yet fully modeled. A subsequent correction preserves stable independent
+slow-filter routing through STIMER and samples a committed pulse on either
+side of the waveform reset. In the same local experiment all 24 remaining
+differences disappear. Twenty directed reference cases cover both filter
+pairs and dividers; the previous implementation fails them. A separate
+local phase sweep still differs on 2,515/1,824,000 and 2,034/1,824,000
+clocks for the two dividers, so STIMER is not fully modeled.
 Two additional optional diagnostics switch the join bit and vary both AUDF
 bytes from the same RMT reset. With aligned initial phases, the current
 model differs from c012294 for 308,430/1,560,000 waveform clocks; adding a
