@@ -854,11 +854,12 @@ static int rmt_reset_linked_clock_diagnostic(bool joining, bool init_hold)
 static int long_init_waveform_test(void)
 {
     unsigned cases=0;
-    static const unsigned holds[]={7u,8u,16u,64u,96u,128u};
+    static const unsigned holds[]={5u,6u,7u,8u,16u,64u,96u,128u};
     for (unsigned slow=0;slow<2u;++slow) for (unsigned ch=0;ch<4u;++ch)
     for (unsigned prelude=0;prelude<19u;++prelude) for (unsigned h=0;h<sizeof(holds)/sizeof(holds[0]);++h)
     for (unsigned frequency=0;frequency<4u;++frequency) {
         unsigned hold=holds[h];
+        if (slow && hold<7u) continue;
         ad_pokey reference; Atari8Pokey actual;
         ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
         ad_pokey_write(&reference,15,3);
@@ -895,7 +896,11 @@ static int init_pending_waveform_test(void)
     unsigned cases=0;
     for (unsigned slow=0;slow<2u;++slow) for (unsigned ch=0;ch<4u;++ch)
     for (unsigned prelude=0;prelude<120u;++prelude) for (unsigned frequency=0;frequency<4u;++frequency)
-    for (unsigned switch_divider=0;switch_divider<3u;++switch_divider) {
+    for (unsigned switch_divider=0;switch_divider<3u;++switch_divider)
+    for (unsigned h=0;h<3u;++h) {
+        static const unsigned holds[]={5u,6u,64u};
+        unsigned hold=holds[h];
+        if (hold<7u && (slow || switch_divider)) continue;
         ad_pokey reference; Atari8Pokey actual;
         ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
         ad_pokey_write(&reference,15,3);
@@ -917,7 +922,7 @@ static int init_pending_waveform_test(void)
             ad_pokey_write(&reference,8,(uint8_t)(slow^1u));
             if (!atari8_pokey_write(&actual,8,(uint8_t)(slow^1u))) return 1;
         }
-        for (unsigned tick=0;tick<64u+500u;++tick) {
+        for (unsigned tick=0;tick<hold+500u;++tick) {
             if (tick==1u && switch_divider==2u) {
                 ad_pokey_write(&reference,8,(uint8_t)(slow^1u));
                 if (!atari8_pokey_write(&actual,8,(uint8_t)(slow^1u))) return 1;
@@ -927,14 +932,14 @@ static int init_pending_waveform_test(void)
                 ad_pokey_write(&reference,(uint8_t)(2u*ch),value);
                 if (!atari8_pokey_write(&actual,(uint8_t)(2u*ch),value)) return 1;
             }
-            if (tick==64u) {
+            if (tick==hold) {
                 ad_pokey_write(&reference,15,3);
                 if (!atari8_pokey_write(&actual,15,3)) return 1;
             }
             ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
             if (actual.output[ch]!=reference.out[ch]) {
-                printf("FAIL: Init pending slow=%u channel=%u prelude=%u frequency=%u switch=%u tick=%u\n",
-                       slow,ch,prelude,frequency,switch_divider,tick);
+                printf("FAIL: Init pending slow=%u channel=%u prelude=%u frequency=%u switch=%u hold=%u tick=%u\n",
+                       slow,ch,prelude,frequency,switch_divider,hold,tick);
                 return 1;
             }
         }
@@ -972,7 +977,7 @@ static int repeated_settled_init_test(void)
             ad_pokey_write(&reference,15,0);
             if (!atari8_pokey_write(&actual,15,0)) return 1;
             random^=random<<13; random^=random>>17; random^=random<<5;
-            unsigned hold=7u+random%12u;
+            unsigned hold=slow ? 7u+random%12u : 5u+random%14u;
             for (unsigned tick=0;tick<hold;++tick) {
                 ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
                 if (actual.output[ch]!=reference.out[ch]) {

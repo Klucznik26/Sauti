@@ -1148,8 +1148,7 @@ static void test_skctl_clocks(unsigned divider)
 static void test_settled_init_batching(void)
 {
     Atari8Pokey batched, single;
-    /* A six-clock hold still uses the short-hold approximation; seven
-     * clocks settle both source dividers in the reference model. */
+    /* Six clocks settle the 64 kHz divider; seven settle both. */
     atari8_pokey_reset(&batched,false);
     atari8_pokey_reset(&single,false);
     CHECK(atari8_pokey_write(&batched,15,0));
@@ -1158,7 +1157,7 @@ static void test_settled_init_batching(void)
     atari8_pokey_step(&single,7);
     CHECK(atari8_pokey_write(&batched,15,3));
     CHECK(atari8_pokey_write(&single,15,3));
-    CHECK(batched.phase28==9u && batched.phase114==36u);
+    CHECK(batched.phase28==3u && batched.phase114==36u);
     CHECK(single.phase28==3u && single.phase114==30u);
     atari8_pokey_reset(&batched,false);
     atari8_pokey_reset(&single,false);

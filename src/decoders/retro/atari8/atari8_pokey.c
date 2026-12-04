@@ -533,12 +533,11 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         }
         p->skctl = value;
         if (!was_initializing && !(value&3u)) p->init_hold_clocks=0;
-        if (was_initializing && (value&3u) && p->init_hold_clocks>=7u &&
-            !p->experimental_slow_irq) {
-            /* After seven Init clocks both slow clock chains have settled.
-             * Include their propagation to the modeled waveform event. */
-            p->phase28=3u;
-            p->phase114=30u;
+        if (was_initializing && (value&3u) && !p->experimental_slow_irq) {
+            /* The 64 kHz chain settles after five Init clocks; the 15 kHz
+             * chain needs seven. Include waveform propagation in each phase. */
+            if (p->init_hold_clocks>=5u) p->phase28=3u;
+            if (p->init_hold_clocks>=7u) p->phase114=30u;
         }
         if (!(value & 3u)) {
             memset(p->slow_reload_delay,0,sizeof(p->slow_reload_delay));
