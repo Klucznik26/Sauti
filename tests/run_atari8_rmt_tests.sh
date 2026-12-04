@@ -36,6 +36,7 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$out/pokey-poly-reference" --gated-silent-start-test
     "$out/pokey-poly-reference" --simultaneous-filter-test
     "$out/pokey-poly-reference" --independent-filter-stimer-test
+    "$out/pokey-poly-reference" --independent-filter-stimer-phase-test
     "$out/pokey-poly-reference" --slow-filter-random-test
     "$out/pokey-poly-reference" --fast-simultaneous-filter-test
     "$out/pokey-poly-reference" --fast-filter-random-test

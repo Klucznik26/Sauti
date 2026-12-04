@@ -3822,9 +3822,10 @@ yet fully modeled. A subsequent correction preserves stable independent
 slow-filter routing through STIMER and samples a committed pulse on either
 side of the waveform reset. In the same local experiment all 24 remaining
 differences disappear. Twenty directed reference cases cover both filter
-pairs and dividers; the previous implementation fails them. A separate
-local phase sweep still differs on 2,515/1,824,000 and 2,034/1,824,000
-clocks for the two dividers, so STIMER is not fully modeled.
+pairs and dividers. A further strict phase sweep covers 7,296,000 waveform
+clocks across both pairs, both dividers, 114 prelude phases and varied AUDF
+values; it matches the reference throughout and fails against the prior
+model. Other reset and mode-change combinations remain incomplete.
 Two additional optional diagnostics switch the join bit and vary both AUDF
 bytes from the same RMT reset. With aligned initial phases, the current
 model differs from c012294 for 308,430/1,560,000 waveform clocks; adding a

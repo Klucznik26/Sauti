@@ -1296,6 +1296,48 @@ static int independent_filter_stimer_test(void)
     return 0;
 }
 
+/* Sweep STIMER across every phase of the 15 kHz divider and several full
+ * 64 kHz periods, checking both filter pairs throughout the reset. */
+static int independent_filter_stimer_phase_test(void)
+{
+    uint64_t compared=0;
+    for (unsigned low=0;low<2u;++low) for (unsigned slow=0;slow<2u;++slow)
+    for (unsigned source=0;source<8u;++source) for (unsigned frequency=0;frequency<4u;++frequency)
+    for (unsigned prelude=0;prelude<114u;++prelude) {
+        ad_pokey reference; Atari8Pokey actual;
+        unsigned high=low+2u;
+        uint8_t ctl=(uint8_t)(slow|(low ? 2u : 4u));
+        ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
+        actual.experimental_stimer=true;
+        ad_pokey_write(&reference,15,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,8,ctl); ad_pokey_write(&reference,(uint8_t)(2u*low),(uint8_t)source);
+        ad_pokey_write(&reference,(uint8_t)(2u*low+1u),0xaf);
+        ad_pokey_write(&reference,(uint8_t)(2u*high),(uint8_t)frequency);
+        if (!atari8_pokey_write(&actual,8,ctl) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*low),(uint8_t)source) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*low+1u),0xaf) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*high),(uint8_t)frequency)) return 1;
+        ad_pokey_write(&reference,15,3); ad_pokey_write(&reference,9,0);
+        if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        ad_pokey_advance(&reference,1000u+prelude); atari8_pokey_step(&actual,1000u+prelude);
+        ad_pokey_write(&reference,9,0);
+        if (!atari8_pokey_write(&actual,9,0)) return 1;
+        for (unsigned tick=0;tick<500u;++tick) {
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (atari8_pokey_level(&actual)!=15u*(reference.out[low]^reference.highpass_latch[low])) {
+                printf("FAIL: slow filter STIMER phase pair=%u divider=%u source=%u filter=%u prelude=%u tick=%u\n",
+                       low,slow,source,frequency,prelude,tick);
+                return 1;
+            }
+            ++compared;
+        }
+    }
+    printf("PASS: %llu independent slow filter STIMER waveform clocks\n",(unsigned long long)compared);
+    return 0;
+}
+
 /* Compare high-pass output against the independently supplied model,
  * including transient clocks after coincident source/filter events. */
 static int simultaneous_filter_test(bool fast)
@@ -1742,6 +1784,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--slow-filter-random-test")) return slow_filter_random_test(false,false,1009u,true);
     if (argc==2 && !strcmp(argv[1],"--simultaneous-filter-test")) return simultaneous_filter_test(false);
     if (argc==2 && !strcmp(argv[1],"--independent-filter-stimer-test")) return independent_filter_stimer_test();
+    if (argc==2 && !strcmp(argv[1],"--independent-filter-stimer-phase-test")) return independent_filter_stimer_phase_test();
     if (argc==2 && !strcmp(argv[1],"--gated-silent-start-test")) return gated_silent_start_test();
     if (argc==2 && !strcmp(argv[1],"--slow-frequency-test")) return slow_frequency_test();
     if (argc==2 && !strcmp(argv[1],"--clock-switch-test")) return clock_switch_test(false);

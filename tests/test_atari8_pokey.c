@@ -522,7 +522,7 @@ static void test_filter_first_stable_clock(void)
 /* A committed slow filter edge samples the source across the STIMER reset. */
 static void test_slow_filter_stimer_sample(void)
 {
-    for (unsigned low=0;low<2u;++low) for (unsigned delay=2;delay<=3u;++delay) {
+    for (unsigned low=0;low<2u;++low) for (unsigned delay=2;delay<=4u;++delay) {
         Atari8Pokey p;
         atari8_pokey_reset(&p,false);
         p.experimental_stimer=true;

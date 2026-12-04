@@ -914,9 +914,9 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         for (unsigned ch=0;ch<2u;++ch)
             p->filter_enabled_history[ch]=(uint8_t)((p->filter_enabled_history[ch]<<1) |
                                                      filter_enabled(p->audctl,ch));
-        /* A committed slow filter edge can sample across the STIMER
-         * waveform reset, before the timer reload finishes. */
-        if (independent_filter_timing(p) && (!p->stimer_delay || p->stimer_delay==2u || p->stimer_delay==3u) && !(p->skctl&0x10u)) {
+        /* A committed slow filter edge can sample from the first STIMER
+         * clock through the waveform reset; the final reload masks it. */
+        if (independent_filter_timing(p) && p->stimer_delay!=1u && !(p->skctl&0x10u)) {
             for (unsigned ch=0;ch<2u;++ch) {
                 unsigned high=ch+2u;
                 if (p->stimer_delay && fast_timer(p->audctl,high)) continue;
