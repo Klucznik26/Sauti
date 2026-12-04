@@ -743,6 +743,61 @@ static int linked_slow_divider_diagnostic(void)
     return 0;
 }
 
+/* Unlink while a slow joined high borrow is in flight. Trigger from the
+ * reference pipeline, independently of Sauti's representation of timers. */
+static int linked_slow_pending_unjoin_test(void)
+{
+    unsigned cases=0;
+    for (unsigned pair=0;pair<2u;++pair) for (unsigned slow=0;slow<2u;++slow)
+    for (unsigned frequency=0;frequency<4u;++frequency) for (unsigned age=2;age<=3u;++age) {
+        ad_pokey reference; Atari8Pokey actual;
+        unsigned low=2u*pair, ref_high=pair ? 2u : 1u, tick;
+        uint8_t ctl=(uint8_t)((pair ? 8u : 16u)|slow);
+        ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
+        actual.experimental_stimer=true;
+        ad_pokey_write(&reference,15,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,8,ctl);
+        ad_pokey_write(&reference,(uint8_t)(2u*low),(uint8_t)frequency);
+        ad_pokey_write(&reference,(uint8_t)(2u*(low+1u)),0);
+        if (!atari8_pokey_write(&actual,8,ctl) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*low),(uint8_t)frequency) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*(low+1u)),0)) return 1;
+        for (unsigned voice=0;voice<2u;++voice) {
+            uint8_t reg=(uint8_t)(2u*(low+voice)+1u);
+            ad_pokey_write(&reference,reg,0xaf);
+            if (!atari8_pokey_write(&actual,reg,0xaf)) return 1;
+        }
+        ad_pokey_write(&reference,15,3); ad_pokey_write(&reference,9,0);
+        if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        actual.phase28=(actual.phase28+22u)%28u;
+        actual.phase114=(actual.phase114+108u)%114u;
+        for (tick=0;tick<5000u;++tick) {
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (tick>100u && reference.timer_reload_delay[ref_high]==2u) break;
+        }
+        if (tick==5000u) {
+            printf("FAIL: no linked slow high borrow pair=%u slow=%u frequency=%u\n",pair,slow,frequency);
+            return 1;
+        }
+        ad_pokey_advance(&reference,age); atari8_pokey_step(&actual,age);
+        ctl=(uint8_t)slow; ad_pokey_write(&reference,8,ctl);
+        if (!atari8_pokey_write(&actual,8,ctl)) return 1;
+        for (tick=0;tick<3000u;++tick) {
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            for (unsigned voice=0;voice<2u;++voice) if (actual.output[low+voice]!=reference.out[low+voice]) {
+                printf("FAIL: linked slow unjoin pair=%u slow=%u frequency=%u age=%u voice=%u tick=%u\n",
+                       pair,slow,frequency,age,voice,tick);
+                return 1;
+            }
+        }
+        ++cases;
+    }
+    printf("PASS: %u linked slow pending-unjoin cases (both waveforms)\n",cases);
+    return 0;
+}
+
 /* A filter-disable write is observable only after a chip clock. */
 static int filter_disable_test(void)
 {
@@ -1261,6 +1316,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-switch-diagnostic")) return slow_divider_switch_diagnostic(1009u);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-divider-diagnostic")) return linked_slow_divider_diagnostic();
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-pending-unjoin-test")) return linked_slow_pending_unjoin_test();
     if (argc==2 && !strcmp(argv[1],"--filter-disable-test")) return filter_disable_test();
     if (argc==2 && !strcmp(argv[1],"--fast-filter-mode-test")) {
         const unsigned periods[]={7u,13u,53u,1009u};

@@ -3762,6 +3762,11 @@ follows the low timer by three clocks, while Sauti processes both on the
 same clock. Further work must account for the pair reload and frequency
 writes as well as output timing. These measurements compare models, not
 hardware; the diagnostic intentionally reports rather than asserts equality.
+The reference suite also strictly checks 32 slow-pair unjoin cases after a
+high borrow, comparing both waveforms for 3,000 subsequent clocks. This
+guards a known-good boundary: an early prototype of the delayed pair reload
+failed it. Earlier unjoin timings and fast-clock transitions are not covered
+by that strict check and remain under investigation.
 Deferred channel-3 and channel-4 timer events now also capture the filtered
 voice (channels 1 and 2, respectively) rather than the filter clock's own
 waveform. Directed state-injection tests cover both filter pairs and both
