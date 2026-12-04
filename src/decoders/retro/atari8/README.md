@@ -4496,3 +4496,11 @@ over all 1,596 phase positions, the number of differing cases fell from
 30,792 to 8 of 76,608 (543,265 to 1,132 differing waveform clocks). The
 remaining eight and the one- to four-clock holds are not solved by this
 change. Older short-Init counts above describe the previous revision.
+
+A same-clock switch back to the original slow source at Init entry now
+cancels the two adjacent in-flight edges while retaining the non-borrowing
+counter effect. The former eight selector/Init differences are gone:
+`--short-selector-init-test` strictly compares 76,608 cases and 15,742,944
+clocks. This covers one initial switch and at most one switch during Init;
+additional same-clock switches and Init holds of one to four clocks remain
+separate unresolved cases.

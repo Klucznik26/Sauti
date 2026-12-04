@@ -213,8 +213,16 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 p->init_pending_pulse=0;
             /* Edges that already entered the selector survive a write.
              * The sixth-clock Init edge is still controlled by the mux. */
-            if ((changed&1u) && !(p->skctl&3u) && p->mux_held)
-                p->mux_pipeline&=(uint8_t)~32u;
+            if ((changed&1u) && !(p->skctl&3u) && p->mux_held) {
+                /* Switching back on the Init entry clock cancels the two
+                 * adjacent queued edges. The older edge can still advance
+                 * an independent counter without causing a borrow. */
+                if (!p->init_hold_clocks && p->mux_active==6u && (p->mux_pipeline&48u)==48u) {
+                    p->mux_init_credit=true;
+                    p->mux_pipeline&=(uint8_t)~48u;
+                } else
+                    p->mux_pipeline&=(uint8_t)~32u;
+            }
             if ((changed&1u) && (p->skctl&3u) && !p->experimental_slow_irq) {
                 if (!p->mux_active) {
                     unsigned d=slow_edge_distance(p,old);

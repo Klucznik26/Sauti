@@ -751,13 +751,14 @@ static int slow_divider_init_test(bool stimer, bool short_hold)
         if (bad) ++bad_cases;
     }
     if (short_hold)
-        printf("DIAGNOSTIC: short selector Init: %llu/%llu cases, %llu/%llu clocks differ\n",
+        printf("%s: short selector Init: %llu/%llu cases, %llu/%llu clocks differ\n",
+               bad_cases ? "FAIL" : "PASS",
                (unsigned long long)bad_cases,(unsigned long long)cases,
                (unsigned long long)bad_clocks,(unsigned long long)compared);
     else
         printf("PASS: %llu settled selector Init cases%s, %llu clocks\n",
                (unsigned long long)cases,stimer ? " with STIMER" : "",(unsigned long long)compared);
-    return 0;
+    return short_hold && bad_cases ? 1 : 0;
 }
 
 /* Five and six Init clocks settle the 64 kHz divider but not its 15 kHz
@@ -2011,7 +2012,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--slow-divider-stimer-test")) return slow_divider_single_switch(true,true);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-init-test")) return slow_divider_init_test(false,false);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-init-stimer-test")) return slow_divider_init_test(true,false);
-    if (argc==2 && !strcmp(argv[1],"--short-selector-init-diagnostic")) return slow_divider_init_test(false,true);
+    if (argc==2 && !strcmp(argv[1],"--short-selector-init-test")) return slow_divider_init_test(false,true);
     if (argc==2 && !strcmp(argv[1],"--short-init-phase-test")) return short_init_phase_test(false);
     if (argc==2 && !strcmp(argv[1],"--repeated-short-init-test")) return short_init_phase_test(true);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-divider-diagnostic")) return linked_slow_divider_diagnostic();

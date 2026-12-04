@@ -51,7 +51,7 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$out/pokey-poly-reference" --slow-divider-init-stimer-test
     "$out/pokey-poly-reference" --short-init-phase-test
     "$out/pokey-poly-reference" --repeated-short-init-test
-    "$out/pokey-poly-reference" --short-selector-init-diagnostic
+    "$out/pokey-poly-reference" --short-selector-init-test
     "$out/pokey-poly-reference" --linked-slow-divider-diagnostic
     "$out/pokey-poly-reference" --linked-slow-reload-test
     "$out/pokey-poly-reference" --linked-slow-reload-filter-test
