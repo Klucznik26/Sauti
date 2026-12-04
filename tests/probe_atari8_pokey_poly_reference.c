@@ -743,12 +743,15 @@ static int linked_slow_divider_diagnostic(void)
 
 /* Unlink while a slow joined high borrow is in flight. Trigger from the
  * reference pipeline, independently of Sauti's representation of timers. */
-static int linked_slow_pending_unjoin_test(bool diagnostic)
+static int linked_slow_pending_unjoin_test(bool diagnostic, bool stimer, bool modes)
 {
     unsigned cases=0;
     uint64_t compared[2][2]={{0}}, mismatches[2][2]={{0}};
+    uint64_t high_by_mode[8]={0};
     for (unsigned pair=0;pair<2u;++pair) for (unsigned slow=0;slow<2u;++slow)
-    for (unsigned frequency=0;frequency<4u;++frequency) for (unsigned age=diagnostic ? 0u : 2u;age<=(diagnostic ? 1u : 3u);++age) {
+    for (unsigned frequency=0;frequency<4u;++frequency)
+    for (unsigned mode=modes ? 0u : 5u;mode<(modes ? 8u : 6u);++mode)
+    for (unsigned age=diagnostic ? 0u : 2u;age<=(diagnostic ? 1u : 3u);++age) {
         ad_pokey reference; Atari8Pokey actual;
         unsigned low=2u*pair, ref_high=pair ? 2u : 1u, tick;
         uint8_t ctl=(uint8_t)((pair ? 8u : 16u)|slow);
@@ -765,8 +768,9 @@ static int linked_slow_pending_unjoin_test(bool diagnostic)
             !atari8_pokey_write(&actual,(uint8_t)(2u*(low+1u)),0)) return 1;
         for (unsigned voice=0;voice<2u;++voice) {
             uint8_t reg=(uint8_t)(2u*(low+voice)+1u);
-            ad_pokey_write(&reference,reg,0xaf);
-            if (!atari8_pokey_write(&actual,reg,0xaf)) return 1;
+            uint8_t audc=(uint8_t)(15u+32u*mode);
+            ad_pokey_write(&reference,reg,audc);
+            if (!atari8_pokey_write(&actual,reg,audc)) return 1;
         }
         ad_pokey_write(&reference,15,3); ad_pokey_write(&reference,9,0);
         if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
@@ -779,6 +783,10 @@ static int linked_slow_pending_unjoin_test(bool diagnostic)
             return 1;
         }
         ad_pokey_advance(&reference,age); atari8_pokey_step(&actual,age);
+        if (stimer) {
+            ad_pokey_write(&reference,9,0);
+            if (!atari8_pokey_write(&actual,9,0)) return 1;
+        }
         ctl=(uint8_t)slow; ad_pokey_write(&reference,8,ctl);
         if (!atari8_pokey_write(&actual,8,ctl)) return 1;
         for (tick=0;tick<3000u;++tick) {
@@ -786,7 +794,11 @@ static int linked_slow_pending_unjoin_test(bool diagnostic)
             for (unsigned voice=0;voice<2u;++voice) {
                 if (diagnostic) ++compared[age][voice];
                 if (actual.output[low+voice]!=reference.out[low+voice]) {
-                    if (diagnostic) { ++mismatches[age][voice]; continue; }
+                    if (diagnostic) {
+                        ++mismatches[age][voice];
+                        if (voice) ++high_by_mode[mode];
+                        continue;
+                    }
                     printf("FAIL: linked slow unjoin pair=%u slow=%u frequency=%u age=%u voice=%u tick=%u\n",
                            pair,slow,frequency,age,voice,tick);
                     return 1;
@@ -796,9 +808,12 @@ static int linked_slow_pending_unjoin_test(bool diagnostic)
         ++cases;
     }
     if (diagnostic) {
+        if (modes) for (unsigned mode=0;mode<8u;++mode)
+            printf("DIAGNOSTIC: linked slow unjoin AUDC=%02x high voice: %llu/96000 clocks differ\n",
+                   mode*32u+15u,(unsigned long long)high_by_mode[mode]);
         for (unsigned age=0;age<2u;++age) for (unsigned voice=0;voice<2u;++voice)
-            printf("DIAGNOSTIC: linked slow unjoin age=%u voice=%u: %llu/%llu clocks differ\n",
-                   age,voice,(unsigned long long)mismatches[age][voice],
+            printf("DIAGNOSTIC: linked slow unjoin%s age=%u voice=%u: %llu/%llu clocks differ\n",
+                   stimer ? " with STIMER" : "",age,voice,(unsigned long long)mismatches[age][voice],
                    (unsigned long long)compared[age][voice]);
         /* The low-byte wrap must survive the unlink; the high waveform
          * remains diagnostic until its borrow propagation is modeled. */
@@ -1517,8 +1532,10 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-switch-diagnostic")) return slow_divider_switch_diagnostic(1009u);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-divider-diagnostic")) return linked_slow_divider_diagnostic();
-    if (argc==2 && !strcmp(argv[1],"--linked-slow-pending-unjoin-test")) return linked_slow_pending_unjoin_test(false);
-    if (argc==2 && !strcmp(argv[1],"--linked-slow-early-unjoin-diagnostic")) return linked_slow_pending_unjoin_test(true);
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-pending-unjoin-test")) return linked_slow_pending_unjoin_test(false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-early-unjoin-diagnostic")) return linked_slow_pending_unjoin_test(true,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-early-unjoin-stimer-diagnostic")) return linked_slow_pending_unjoin_test(true,true,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-early-unjoin-mode-diagnostic")) return linked_slow_pending_unjoin_test(true,false,true);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-linked-clock-diagnostic")) return rmt_reset_linked_clock_diagnostic(false,false);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,false);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-init-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,true);

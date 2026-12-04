@@ -3774,9 +3774,14 @@ against c012294, the low voice matches all 48,000 clocks at each position,
 where it previously differed on 23,092 and 23,100 clocks. The high voice
 still differs on 32/48,000 and 16/48,000 clocks respectively; the test
 asserts the low voice and reports the high voice as diagnostic. A separate
-local experiment issuing STIMER immediately before unlinking preserved the
-low-voice match but exposed an existing high-voice mismatch across nearly
-all measured clocks; that interaction remains unresolved. Following
+comparison issuing STIMER immediately before unlinking preserves the
+low-voice match but exposes 47,984/48,000 and 48,000/48,000 differing
+high-voice clocks; that interaction remains unresolved. The optional mode
+sweep checks eight AUDC settings, 96,000 clocks each. High-voice differences
+range from 48 for $AF/$EF to 48,003 for $2F/$6F. A local prototype that
+delays the high event removes the pure-tone differences with and without
+STIMER, but produces six more differing clocks in the existing RMT join-plus-Init
+diagnostic and has not been integrated. Following
 the settled-Init correction, reference tests use the resulting phase directly
 instead of applying the former six-clock manual phase adjustment.
 The optional `--rmt-reset-linked-clock-diagnostic` starts from the RMT
