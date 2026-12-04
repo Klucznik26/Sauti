@@ -510,6 +510,8 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         return true;
     }
     if (reg == 9) {
+        /* A timer reset replaces the counter state that owed this edge. */
+        if (!(p->skctl&3u)) p->mux_init_credit=false;
         if (p->experimental_stimer) {
             /* A write on the following cycle hits the same reset strobe. */
             if (p->stimer_delay!=3u) {
@@ -578,7 +580,10 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             /* Preserve in-flight edges when Init freezes the divider phases.
              * Same-clock selector/Init interactions are still approximate. */
             if (p->mux_active) {
-                if (p->mux_active==5u && distance!=6u) p->mux_pipeline&=15u;
+                if (p->mux_active==5u && distance!=6u) {
+                    p->mux_init_credit=(p->mux_pipeline&16u)!=0;
+                    p->mux_pipeline&=15u;
+                }
                 if (distance==6u) p->mux_pipeline|=32u;
                 p->init_pending_pulse=0;
                 p->mux_held=true;
@@ -587,6 +592,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         }
         p->skctl = value;
         if (!was_initializing && !(value&3u)) p->init_hold_clocks=0;
+        if (was_initializing && (value&3u)) p->mux_init_credit=false;
         if (was_initializing && (value&3u) && !p->experimental_slow_irq) {
             /* The 64 kHz chain settles after five Init clocks; the 15 kHz
              * chain needs seven. Include waveform propagation in each phase. */
@@ -709,6 +715,15 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         for (unsigned ch=0;ch<4u;++ch) if (p->mux_block[ch]) --p->mux_block[ch];
         bool initializing = !(p->skctl & 3u);
         if (initializing && p->init_hold_clocks<7u) ++p->init_hold_clocks;
+        /* Once Init has settled, a just-selected old edge can have advanced
+         * an independent slow counter without producing a borrow. Short Init
+         * timing is still approximate, so leave that path unchanged. */
+        if (initializing && p->init_hold_clocks==7u && p->mux_init_credit) {
+            for (unsigned ch=0;ch<4u;++ch)
+                if (!fast_timer(p->audctl,ch) && !linked(p->audctl,ch) && p->counter[ch]>1u)
+                    --p->counter[ch];
+            p->mux_init_credit=false;
+        }
         clock_noise(p, initializing);
         bool tick28 = !initializing && ++p->phase28 == 28;
         bool tick114 = !initializing && ++p->phase114 == 114;

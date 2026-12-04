@@ -4475,3 +4475,13 @@ out of 134,400, all with selector and Init writes on the same clock. Other
 Init lengths, routing changes, IRQ interactions and hardware fidelity remain
 to be verified. Earlier notes describing this pipeline as unmerged predate
 this integration.
+
+For settled Init, the independent slow counters now retain a non-borrowing
+edge when the selector and Init are written on the same clock. A later
+STIMER during the hold cancels this pending counter adjustment. The strict
+`--slow-divider-init-test` checks 157,440 cases across all four channels,
+both slow sources, holds of seven and eight clocks, and writes during the
+hold; `--slow-divider-init-stimer-test` adds 25,200 cases with STIMER during
+the hold. The previous 190 mismatches in the local 134,400-case settled
+Init sweep are gone. The separate short-Init sweep is unchanged (41,871 of
+57,600 cases still differ), so this is not a general Init timing fix.

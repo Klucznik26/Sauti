@@ -688,6 +688,69 @@ static int slow_divider_single_switch(bool strict, bool stimer)
     return strict && bad_cases ? 1 : 0;
 }
 
+/* A selector write immediately followed by Init can leave an old edge
+ * committed. Also cover writes before and during the settled hold. */
+static int slow_divider_init_test(bool stimer)
+{
+    uint64_t cases=0, compared=0;
+    for (unsigned ch=0;ch<(stimer ? 1u : 4u);++ch) for (unsigned slow=0;slow<2u;++slow)
+    for (unsigned pre=0;pre<(stimer ? 150u : (ch ? 160u : 400u));++pre)
+    for (unsigned age=0;age<(stimer || ch ? 1u : 7u);++age)
+    for (unsigned hold=stimer ? 8u : 7u;hold<=8u;++hold) for (unsigned freq=0;freq<4u;++freq)
+    for (unsigned scenario=0;scenario<(stimer ? 21u : 3u);++scenario) {
+        ad_pokey reference; Atari8Pokey actual;
+        unsigned during=stimer ? scenario/7u : scenario;
+        uint8_t reg=(uint8_t)(2u*ch);
+        ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
+        actual.experimental_stimer=true;
+        ad_pokey_write(&reference,15,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,8,(uint8_t)slow);
+        ad_pokey_write(&reference,reg,(uint8_t)freq); ad_pokey_write(&reference,(uint8_t)(reg+1u),0xaf);
+        if (!atari8_pokey_write(&actual,8,(uint8_t)slow) ||
+            !atari8_pokey_write(&actual,reg,(uint8_t)freq) ||
+            !atari8_pokey_write(&actual,(uint8_t)(reg+1u),0xaf)) return 1;
+        ad_pokey_write(&reference,15,3); ad_pokey_write(&reference,9,0);
+        if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        ad_pokey_advance(&reference,1000u+pre); atari8_pokey_step(&actual,1000u+pre);
+        if (actual.output[ch]!=reference.out[ch]) return 1;
+        ad_pokey_write(&reference,8,(uint8_t)(slow^1u));
+        if (!atari8_pokey_write(&actual,8,(uint8_t)(slow^1u))) return 1;
+        ad_pokey_advance(&reference,age); atari8_pokey_step(&actual,age);
+        ad_pokey_write(&reference,15,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        if (during==1u) {
+            ad_pokey_write(&reference,8,(uint8_t)slow);
+            if (!atari8_pokey_write(&actual,8,(uint8_t)slow)) return 1;
+        }
+        for (unsigned tick=0;tick<hold+200u;++tick) {
+            if (stimer && tick==scenario%7u) {
+                ad_pokey_write(&reference,9,0);
+                if (!atari8_pokey_write(&actual,9,0)) return 1;
+            }
+            if (during==2u && tick==1u) {
+                ad_pokey_write(&reference,8,(uint8_t)slow);
+                if (!atari8_pokey_write(&actual,8,(uint8_t)slow)) return 1;
+            }
+            if (tick==hold) {
+                ad_pokey_write(&reference,15,3);
+                if (!atari8_pokey_write(&actual,15,3)) return 1;
+            }
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1); ++compared;
+            if (actual.output[ch]!=reference.out[ch]) {
+                fprintf(stderr,"FAIL: slow selector Init ch=%u slow=%u pre=%u age=%u hold=%u freq=%u scenario=%u tick=%u\n",
+                        ch,slow,pre,age,hold,freq,scenario,tick);
+                return 1;
+            }
+        }
+        ++cases;
+    }
+    printf("PASS: %llu settled selector Init cases%s, %llu clocks\n",
+           (unsigned long long)cases,stimer ? " with STIMER" : "",(unsigned long long)compared);
+    return 0;
+}
+
 static int slow_divider_switch_diagnostic(unsigned period, bool strict)
 {
     uint64_t compared=0, mismatches=0; unsigned longest=0;
@@ -1884,6 +1947,8 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--slow-divider-single-test")) return slow_divider_single_switch(true,false);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-stimer-diagnostic")) return slow_divider_single_switch(false,true);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-stimer-test")) return slow_divider_single_switch(true,true);
+    if (argc==2 && !strcmp(argv[1],"--slow-divider-init-test")) return slow_divider_init_test(false);
+    if (argc==2 && !strcmp(argv[1],"--slow-divider-init-stimer-test")) return slow_divider_init_test(true);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-divider-diagnostic")) return linked_slow_divider_diagnostic();
     if (argc==2 && !strcmp(argv[1],"--linked-slow-reload-test")) return linked_slow_reload_test(false,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-reload-filter-test")) return linked_slow_reload_test(true,false,false);
