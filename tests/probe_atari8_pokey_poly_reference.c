@@ -1277,6 +1277,59 @@ static int rmt_reset_start_modes_test(void)
     return 0;
 }
 
+/* A simultaneous first frame writes both AUDF/AUDC pairs and then AUDCTL,
+ * without STIMER. Align only the reference slow-divider phases. */
+static int rmt_reset_fast_join_test(bool timed)
+{
+    static const uint8_t low_freq[]={0,1,7,31,91,255}, high_freq[]={0,1,7};
+    uint64_t compared=0, mismatches=0; unsigned cases=0, bad_cases=0;
+    for (unsigned pair=0;pair<2u;++pair) for (unsigned slow=0;slow<2u;++slow)
+    for (unsigned l=0;l<sizeof(low_freq);++l) for (unsigned h=0;h<sizeof(high_freq);++h)
+    for (unsigned mode=0;mode<8u;++mode) {
+        ad_pokey reference; Atari8Pokey actual; unsigned low=2u*pair;
+        uint8_t ctl=(uint8_t)(slow|(pair ? 0x28u : 0x50u));
+        uint8_t control=(uint8_t)((mode<<5)|15u);
+        ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
+        ad_pokey_write(&reference,15,3); actual.phase28=3u; actual.phase114=30u;
+        bool bad=false;
+        for (unsigned tick=0;tick<10000u;++tick) {
+            for (unsigned voice=0;voice<2u;++voice) {
+                unsigned ch=low+voice;
+                uint8_t reg=(uint8_t)(2u*ch), value=voice ? high_freq[h] : low_freq[l];
+                if (tick==(timed ? 37u+16u*ch : 0u)) {
+                    ad_pokey_write(&reference,reg,value);
+                    if (!atari8_pokey_write(&actual,reg,value)) return 1;
+                }
+                if (tick==(timed ? 41u+16u*ch : 0u)) {
+                    ad_pokey_write(&reference,(uint8_t)(reg+1u),control);
+                    if (!atari8_pokey_write(&actual,(uint8_t)(reg+1u),control)) return 1;
+                }
+            }
+            if (tick==(timed ? 93u : 0u)) {
+                ad_pokey_write(&reference,8,ctl);
+                if (!atari8_pokey_write(&actual,8,ctl)) return 1;
+            }
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            for (unsigned voice=0;voice<2u;++voice) {
+                ++compared;
+                if (actual.output[low+voice]!=reference.out[low+voice]) {
+                    if (timed) { bad=true; ++mismatches; continue; }
+                    fprintf(stderr,"FAIL: reset fast join pair=%u slow=%u low=%u high=%u mode=%u voice=%u tick=%u\n",
+                            pair,slow,(unsigned)low_freq[l],(unsigned)high_freq[h],mode,voice,tick);
+                    return 1;
+                }
+            }
+        }
+        ++cases; if (bad) ++bad_cases;
+    }
+    if (timed)
+        printf("DIAGNOSTIC: staggered reset fast join: %u/%u cases, %llu/%llu waveform clocks differ\n",
+               bad_cases,cases,(unsigned long long)mismatches,(unsigned long long)compared);
+    else
+        printf("PASS: %llu aligned reset fast-join waveform clocks\n",(unsigned long long)compared);
+    return 0;
+}
+
 static int rmt_reset_linked_clock_diagnostic(bool joining, bool init_hold)
 {
     uint64_t compared=0, mismatch=0;
@@ -2106,6 +2159,8 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-linked-clock-diagnostic")) return rmt_reset_linked_clock_diagnostic(false,false);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-silent-start-test")) return rmt_reset_silent_start_test();
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-start-modes-test")) return rmt_reset_start_modes_test();
+    if (argc==2 && !strcmp(argv[1],"--rmt-reset-fast-join-test")) return rmt_reset_fast_join_test(false);
+    if (argc==2 && !strcmp(argv[1],"--rmt-reset-fast-join-timed-diagnostic")) return rmt_reset_fast_join_test(true);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,false);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-init-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,true);
     if (argc==2 && !strcmp(argv[1],"--long-init-waveform-test")) return long_init_waveform_test();

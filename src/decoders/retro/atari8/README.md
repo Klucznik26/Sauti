@@ -4355,6 +4355,17 @@ both polynomial lengths, seven AUDF values, and three AUDCTL write times.
 All 10,752,000 waveform clocks match after the same explicit prescaler
 alignment. This exercises independent channels only; it does not prove
 linked-channel startup, sample-exact audio, or an unaligned power-on state.
+
+At deterministic reset, simultaneously selecting a fast joined pair now
+retains the independent counters' initial pending pulse instead of loading
+the newly written AUDF values early. With prescaler phases explicitly
+aligned, `--rmt-reset-fast-join-test` covers 576 combinations of both pairs,
+both slow clock selections, eight AUDC modes and low/high AUDF values; all
+11,520,000 compared voice clocks match c012294. This is the simultaneous
+write schedule. The opt-in staggered schedule is still unresolved: the
+companion diagnostic reports 336/576 differing cases and 3,299,864 of
+11,520,000 voice clocks differing. Neither result proves PCM accuracy or
+an independently measured power-on state.
 A separate controlled excursion probe starts on one frequency, switches to
 another for 1, 2 or 4 video frames, and returns to the first. For four initial
 AUDF values and two intermediate values, all 24 cases matched the reference

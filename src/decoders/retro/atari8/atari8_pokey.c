@@ -513,7 +513,21 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                             pending_high[ch+1u]=p->slow_high_delay[ch+1u];
                     }
                 }
+                /* At deterministic reset both independent counters still
+                 * owe their first pulse. A simultaneous initial fast join
+                 * retains those counts; freshly written AUDF values apply at
+                 * reload rather than replacing the in-flight first period. */
+                bool initial_pair[2]={false,false};
+                for (unsigned ch=0;ch<4;ch+=2)
+                    initial_pair[ch/2u]=p->initial_poly_delay && (p->skctl&3u) &&
+                        !p->experimental_slow_irq && !p->stimer_delay &&
+                        !linked(old,ch) && !fast_timer(old,ch) && linked(value,ch) && fast_timer(value,ch) &&
+                        p->counter[ch]==1u && p->counter[ch+1u]==1u &&
+                        !p->output[ch] && !p->output[ch+1u];
                 restart_channels(p,affected,false);
+                for (unsigned ch=0;ch<4;ch+=2) if (initial_pair[ch/2u]) {
+                    p->counter[ch]=5u; p->counter[ch+1u]=8u;
+                }
                 for (unsigned ch=0;ch<4;ch+=2) {
                     unsigned high=ch+1u, delay=pending_high[high];
                     if (!p->stimer_delay && pending_slow_wrap_at_write[high] && delay &&

@@ -2438,6 +2438,21 @@ static void test_rmt_reset_silent_noise_phase(void)
     CHECK(p.output[0]==0u);
 }
 
+static void test_rmt_reset_fast_join(void)
+{
+    for (unsigned pair=0;pair<2u;++pair) {
+        Atari8Pokey p; unsigned low=2u*pair;
+        atari8_pokey_reset(&p,false);
+        p.phase28=3u; p.phase114=30u;
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low+1u),0xaf));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low+3u),0xaf));
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)(pair ? 0x28u : 0x50u)));
+        atari8_pokey_step(&p,4); CHECK(p.output[low]==0u && p.output[low+1u]==0u);
+        atari8_pokey_step(&p,1); CHECK(p.output[low]==1u && p.output[low+1u]==0u);
+        atari8_pokey_step(&p,3); CHECK(p.output[low]==1u && p.output[low+1u]==1u);
+    }
+}
+
 int main(void)
 {
     test_slow_selector_pending_edge();
@@ -2445,6 +2460,7 @@ int main(void)
     test_short_init_15khz_phase();
     test_selector_revert_on_init();
     test_rmt_reset_silent_noise_phase();
+    test_rmt_reset_fast_join();
     for (unsigned f = 0; f < 256; ++f) {
         test_period(28, f, false);
         test_period(114, f, true);
