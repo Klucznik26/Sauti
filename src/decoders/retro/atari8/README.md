@@ -3736,6 +3736,21 @@ covered. Repeat on a locally supplied corpus with:
 
 Set `RMT_CLOCK_CORPUS` to run it in the local regression suite; optional
 `RMT_CLOCK_CORPUS_FRAMES` changes the sample count.
+A local prototype retaining slow-clock selector history was also compared
+against the current renderer and ASAP on the 59 modules with sampled divider
+changes. Over five seconds per module, all 59 rendered; 11 of 76 output
+channels changed PCM. The 100 ms envelope correlation decreased by more than
+0.01 for three channels and increased by more than 0.01 for none. This is a
+limited phase-sensitive emulator comparison, not a perceptual score; it does
+not prove which model matches hardware. The prototype also has unresolved
+linked-channel behavior and was not integrated. The reusable A/B tool accepts
+two locally built renderers and can repeat the selection and measurement:
+
+    python3 tests/probe_atari8_rmt_pcm_ab.py /path/to/rmt-corpus \
+        /path/to/baseline-renderer /path/to/candidate-renderer /path/to/asapconv \
+        --clock-dump build/rmt-regression/registers --seconds 5
+
+The particular prototype binaries and music are not bundled.
 Deferred channel-3 and channel-4 timer events now also capture the filtered
 voice (channels 1 and 2, respectively) rather than the filter clock's own
 waveform. Directed state-injection tests cover both filter pairs and both
