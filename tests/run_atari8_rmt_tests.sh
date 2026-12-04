@@ -42,6 +42,7 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$out/pokey-poly-reference" --fast-filter-mode-frequent-diagnostic
     "$out/pokey-poly-reference" --fast-filter-mode-test
     "$out/pokey-poly-reference" --slow-divider-switch-diagnostic
+    "$out/pokey-poly-reference" --linked-slow-divider-diagnostic
     "$out/pokey-poly-reference" --filter-disable-test
 fi
 

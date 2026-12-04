@@ -3751,6 +3751,17 @@ two locally built renderers and can repeat the selection and measurement:
         --clock-dump build/rmt-regression/registers --seconds 5
 
 The particular prototype binaries and music are not bundled.
+The optional `--linked-slow-divider-diagnostic` holds each pair joined,
+aligns both divider phases as above and varies the low AUDF. Across five
+seeds, both pairs and both starting dividers, the fixed-divider case differs
+from c012294 for 182,234/780,000 low-voice and 183,308/780,000 high-voice
+clocks; switching every 1,009 clocks gives 424,722/780,000 and
+424,464/780,000 respectively. The longest low-voice runs are 25,480 and
+16,240 clocks. In one traced fixed-divider event c012294's high timer
+follows the low timer by three clocks, while Sauti processes both on the
+same clock. Further work must account for the pair reload and frequency
+writes as well as output timing. These measurements compare models, not
+hardware; the diagnostic intentionally reports rather than asserts equality.
 Deferred channel-3 and channel-4 timer events now also capture the filtered
 voice (channels 1 and 2, respectively) rather than the filter clock's own
 waveform. Directed state-injection tests cover both filter pairs and both
