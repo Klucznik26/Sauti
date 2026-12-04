@@ -80,6 +80,9 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$out/pokey-poly-reference" --rmt-reset-fast-join-test
     "$out/pokey-poly-reference" --rmt-reset-fast-join-timed-test
     "$out/pokey-poly-reference" --fast-join-phase-test
+    "$out/pokey-poly-reference" --fast-join-pending-test
+    "$out/pokey-poly-reference" --fast-join-after-edge-test
+    "$out/pokey-poly-reference" --fast-join-pending-filter-diagnostic
     "$out/pokey-poly-reference" --rmt-reset-join-diagnostic
     "$out/pokey-poly-reference" --rmt-reset-join-init-diagnostic
     "$out/pokey-poly-reference" --long-init-waveform-test

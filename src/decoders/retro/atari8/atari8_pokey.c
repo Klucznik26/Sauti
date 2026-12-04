@@ -514,15 +514,18 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                             pending_high[ch+1u]=p->slow_high_delay[ch+1u];
                     }
                 }
-                /* Convert the counts still owed by both independent slow
-                 * timers when they become one fast pair. A nearby slow edge
-                 * or selector pulse needs separate pipeline handling. */
+                /* Convert counts owed by the independent slow timers. If
+                 * both have already borrowed on the same slow edge, their
+                 * two pending output events survive the clock change. */
                 uint32_t carry_low[2]={0,0}, carry_high[2]={0,0};
                 unsigned distance=slow_edge_distance(p,old);
                 for (unsigned ch=0;ch<4;ch+=2) {
                     bool initial=p->initial_poly_delay && p->counter[ch]==1u &&
                         p->counter[ch+1u]==1u && !p->output[ch] && !p->output[ch+1u];
-                    if ((initial || (!p->initial_poly_delay && !mux_pending_before && distance>4u)) &&
+                    bool both_pending=distance>=2u && distance<=4u &&
+                        p->counter[ch]==1u && p->counter[ch+1u]==1u;
+                    if ((initial || (!p->initial_poly_delay && !mux_pending_before &&
+                         (distance>4u || distance==0u || both_pending))) &&
                         (p->skctl&3u) && !p->experimental_slow_irq && !p->stimer_delay &&
                         !linked(old,ch) && !fast_timer(old,ch) && linked(value,ch) && fast_timer(value,ch) &&
                         p->counter[ch]>=1u && p->counter[ch]<=256u &&
@@ -535,8 +538,12 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 }
                 restart_channels(p,affected,false);
                 for (unsigned ch=0;ch<4;ch+=2) if (carry_low[ch/2u]) {
-                    p->counter[ch]=carry_low[ch/2u]+4u;
-                    p->counter[ch+1u]=(carry_high[ch/2u]-1u)*256u+carry_low[ch/2u]+7u;
+                    if (!p->initial_poly_delay && distance>=2u && distance<=4u) {
+                        p->counter[ch]=distance; p->counter[ch+1u]=distance;
+                    } else {
+                        p->counter[ch]=carry_low[ch/2u]+4u;
+                        p->counter[ch+1u]=(carry_high[ch/2u]-1u)*256u+carry_low[ch/2u]+7u;
+                    }
                 }
                 for (unsigned ch=0;ch<4;ch+=2) {
                     unsigned high=ch+1u, delay=pending_high[high];

@@ -4376,6 +4376,15 @@ voice clocks, excluding writes within four clocks of a slow edge. A broader
 76,800-case local sweep reduced mismatches from 74,485 to 8,562; those
 near-edge transitions and other simultaneous mode changes still require
 work. The phase alignment and digital-waveform limitations above still apply.
+
+For a fast join near a slow edge, the independent counters now preserve
+both already-pending borrows when each owes its last count; conversion also
+handles a write immediately after the edge. Strict reference checks cover
+8,640 pending-borrow and 10,368 post-edge cases, with AUDF writes at six
+different stages. The broader 76,800-case sweep fell from 8,562 to 5,357
+differing cases. A separate filter diagnostic still finds 240 differences
+in 4,320 cases, so the change does not establish complete filter or other
+near-edge behavior. All comparisons align the slow prescalers explicitly.
 A separate controlled excursion probe starts on one frequency, switches to
 another for 1, 2 or 4 video frames, and returns to the first. For four initial
 AUDF values and two intermediate values, all 24 cases matched the reference
