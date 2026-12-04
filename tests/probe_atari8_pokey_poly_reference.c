@@ -800,6 +800,9 @@ static int linked_slow_pending_unjoin_test(bool diagnostic)
             printf("DIAGNOSTIC: linked slow unjoin age=%u voice=%u: %llu/%llu clocks differ\n",
                    age,voice,(unsigned long long)mismatches[age][voice],
                    (unsigned long long)compared[age][voice]);
+        /* The low-byte wrap must survive the unlink; the high waveform
+         * remains diagnostic until its borrow propagation is modeled. */
+        if (mismatches[0][0] || mismatches[1][0]) return 1;
     } else printf("PASS: %u linked slow pending-unjoin cases (both waveforms)\n",cases);
     return 0;
 }

@@ -64,6 +64,7 @@ static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
 {
     for (unsigned ch = 0; ch < 4; ++ch) {
         if (!(mask & (1u << ch))) continue;
+        p->slow_pair_event[ch]=0;
         p->counter[ch] = reload(p, ch);
         p->slow_reload_delay[ch] = 0;
         p->fast_borrow[ch] = 0;
@@ -371,6 +372,13 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                             (distance<=4u || (p->unjoin_delayed_high[ch+1] && distance<=7u));
                     } else affected|=3u<<ch;
                 }
+                if ((changed&link_bit) && !(value&link_bit) && !(changed&clock_bit) &&
+                    !(old&clock_bit) && p->slow_pair_event[ch+1u]) {
+                    /* The pair reload has not yet reached the low timer.
+                     * Unlinking preserves its wrapped 8-bit count. */
+                    p->counter[ch]=256u;
+                }
+                if (changed&(link_bit|clock_bit)) p->slow_pair_event[ch+1u]=0;
                 if (!(changed&clock_bit)) continue;
                 p->fast_reload_valid[ch]=false;
                 if ((old|value)&link_bit) {
@@ -632,6 +640,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 p->unjoin_capture_high[ch]=false;
             }
         }
+        for (unsigned ch=1;ch<4;ch+=2) if (p->slow_pair_event[ch]) --p->slow_pair_event[ch];
         bool initializing = !(p->skctl & 3u);
         if (initializing && p->init_hold_clocks<7u) ++p->init_hold_clocks;
         clock_noise(p, initializing);
@@ -750,6 +759,9 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                             p->counter[ch]=(uint32_t)p->previous_audf[ch]+1u;
                     }
                     if ((ch & 1u) && linked(p->audctl, ch)) {
+                        if (!completed_fast_borrow && slow_tick && !fast_timer(p->audctl,ch) && !p->experimental_slow_irq &&
+                            !p->stimer_delay && p->counter[ch-1u]==256u)
+                            p->slow_pair_event[ch]=2u;
                         /* Only the final two modeled borrow clocks survive
                          * this pair reload during STIMER. */
                         if (p->join_pending_borrow[ch] && p->stimer_delay && p->stimer_delay!=4u &&

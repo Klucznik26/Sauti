@@ -3767,11 +3767,16 @@ high borrow, comparing both waveforms for 3,000 subsequent clocks. This
 guards a known-good boundary: an early prototype of the delayed pair reload
 failed it. Earlier unjoin timings and fast-clock transitions are not covered
 by that strict check and remain under investigation.
-The optional early-unjoin diagnostic now measures the two preceding clocks,
-with 16 cases for each position and 3,000 clocks per voice and case. Against
-c012294, the low voice differs on 23,092/48,000 and 23,100/48,000 clocks;
-the high voice differs on 32/48,000 and 16/48,000 respectively. The test
-reports these known differences rather than treating them as a pass. Following
+The optional early-unjoin comparison measures the two preceding clocks,
+with 16 cases for each position and 3,000 clocks per voice and case. The
+low timer now retains its wrapped count when separated before the pair reload:
+against c012294, the low voice matches all 48,000 clocks at each position,
+where it previously differed on 23,092 and 23,100 clocks. The high voice
+still differs on 32/48,000 and 16/48,000 clocks respectively; the test
+asserts the low voice and reports the high voice as diagnostic. A separate
+local experiment issuing STIMER immediately before unlinking preserved the
+low-voice match but exposed an existing high-voice mismatch across nearly
+all measured clocks; that interaction remains unresolved. Following
 the settled-Init correction, reference tests use the resulting phase directly
 instead of applying the former six-clock manual phase adjustment.
 The optional `--rmt-reset-linked-clock-diagnostic` starts from the RMT
