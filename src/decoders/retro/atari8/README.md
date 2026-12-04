@@ -3712,6 +3712,30 @@ guard boundary, and that an early sample is used once and expires if its
 event does not arrive. Other routing and clock changes remain unverified.
 These checks do not establish physical chip fidelity. This shared behavior
 also affects SAP.
+Switching between the two shared slow dividers is a separate unresolved
+case. A diagnostic aligns both divider phases after initialization, switches
+AUDCTL's divider bit every 1,009 clocks, and varies AUDF on each of four
+channels. Against the local c012294 model, 7,355,768 of 15,840,000 sampled
+waveform clocks differ; the first difference is channel 1, seed 1, clock
+2,591, and the longest run is 25,788 clocks. This is a comparison of digital
+models, not a physical-chip measurement. A trial that only masked a newly
+selected in-flight pulse and retained an old one corrected many clocks but
+also introduced 1,368,992 new differences, so it was not adopted. The
+optional `RMT_POKEY_REFERENCE_DIR` suite reports this diagnostic rather than
+calling it a passing compatibility test.
+To estimate relevance, 1,534 local RMT modules extracted from SAP files were
+rendered by Sauti's standard register player for 1,000 sampled video-frame
+rows each. All were readable; 184 used the 15 kHz selection and 59 changed it
+at least once, with 347 observed frame-to-frame switch intervals. These are
+Sauti register snapshots of extracted modules, not comparisons with the
+original embedded drivers; intermediate writes and later playback are not
+covered. Repeat on a locally supplied corpus with:
+
+    python3 tests/probe_atari8_rmt_clock_corpus.py /path/to/rmt-corpus \
+        build/rmt-regression/registers --frames 1000 --list
+
+Set `RMT_CLOCK_CORPUS` to run it in the local regression suite; optional
+`RMT_CLOCK_CORPUS_FRAMES` changes the sample count.
 Deferred channel-3 and channel-4 timer events now also capture the filtered
 voice (channels 1 and 2, respectively) rather than the filter clock's own
 waveform. Directed state-injection tests cover both filter pairs and both

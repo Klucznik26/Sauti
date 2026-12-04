@@ -41,6 +41,7 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$out/pokey-poly-reference" --fast-filter-mode-diagnostic
     "$out/pokey-poly-reference" --fast-filter-mode-frequent-diagnostic
     "$out/pokey-poly-reference" --fast-filter-mode-test
+    "$out/pokey-poly-reference" --slow-divider-switch-diagnostic
     "$out/pokey-poly-reference" --filter-disable-test
 fi
 
@@ -78,6 +79,10 @@ for module in mono stereo; do
     cmp "$out/$module-registers.txt" "$out/$module-logical-registers.txt"
 done
 "$PYTHON" tests/test_atari8_rmt_register_dump.py "$out/registers" "$out/mono.rmt" "$out/stereo.rmt"
+"$PYTHON" tests/test_atari8_rmt_clock_corpus.py
+if [ -n "${RMT_CLOCK_CORPUS:-}" ]; then
+    "$PYTHON" tests/probe_atari8_rmt_clock_corpus.py "$RMT_CLOCK_CORPUS" "$out/registers" --frames "${RMT_CLOCK_CORPUS_FRAMES:-1000}"
+fi
 "$PYTHON" tests/test_atari8_rmt_empty_resume.py "$out/mono.rmt" "$out/atari8_rmt_cycle" "$out/registers"
 "$PYTHON" tests/test_atari8_rmt_initial_empty.py "$out/registers"
 "$PYTHON" tests/test_atari8_rmt_tables.py "$out/mono.rmt"

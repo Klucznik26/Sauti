@@ -629,6 +629,57 @@ static int clock_switch_test(bool stimer)
     return 0;
 }
 
+/* Report waveform divergence when AUDCTL selects between both slow clocks.
+ * Both divider phases are manually aligned after initialization. This remains
+ * diagnostic: the counter and pipeline model is not yet equivalent. */
+static int slow_divider_switch_diagnostic(unsigned period)
+{
+    uint64_t compared=0, mismatches=0; unsigned longest=0;
+    unsigned first_channel=0, first_slow=0, first_seed=0, first_tick=0;
+    for (unsigned ch=0;ch<4u;++ch) for (unsigned slow=0;slow<2u;++slow)
+    for (uint32_t seed=1;seed<=20u;++seed) {
+        ad_pokey reference; Atari8Pokey actual; uint32_t random=seed;
+        uint8_t ctl=(uint8_t)slow; unsigned run=0;
+        ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
+        actual.experimental_stimer=true;
+        ad_pokey_write(&reference,15,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,8,ctl); ad_pokey_write(&reference,(uint8_t)(2u*ch+1u),0xaf);
+        if (!atari8_pokey_write(&actual,8,ctl) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
+        ad_pokey_write(&reference,15,3); ad_pokey_write(&reference,9,0);
+        if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        actual.phase28=(actual.phase28+22u)%28u;
+        actual.phase114=(actual.phase114+108u)%114u;
+        for (unsigned tick=0;tick<100000u;++tick) {
+            if (tick%period==0u) {
+                ctl^=1u; ad_pokey_write(&reference,8,ctl);
+                if (!atari8_pokey_write(&actual,8,ctl)) return 1;
+            }
+            random^=random<<13; random^=random>>17; random^=random<<5;
+            if ((random&63u)==1u) {
+                uint8_t frequency=(uint8_t)((random>>8)&31u);
+                ad_pokey_write(&reference,(uint8_t)(2u*ch),frequency);
+                if (!atari8_pokey_write(&actual,(uint8_t)(2u*ch),frequency)) return 1;
+            }
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (tick<1000u) continue;
+            ++compared;
+            if (actual.output[ch]!=reference.out[ch]) {
+                if (!mismatches) { first_channel=ch; first_slow=slow; first_seed=(unsigned)seed; first_tick=tick; }
+                ++mismatches;
+                if (++run>longest) longest=run;
+            } else run=0;
+        }
+    }
+    printf("DIAGNOSTIC: %llu/%llu slow-divider-switch waveform clocks differ; "
+           "longest run %u, first channel=%u slow=%u seed=%u tick=%u (period %u)\n",
+           (unsigned long long)mismatches,(unsigned long long)compared,longest,
+           first_channel,first_slow,first_seed,first_tick,period);
+    return 0;
+}
+
 /* A filter-disable write is observable only after a chip clock. */
 static int filter_disable_test(void)
 {
@@ -1145,6 +1196,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--clock-switch-stress-test")) return clock_switch_stress(false,true,false,false,false,false);
     if (argc==2 && !strcmp(argv[1],"--borrow-switch-test")) return fast_borrow_switch_test();
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
+    if (argc==2 && !strcmp(argv[1],"--slow-divider-switch-diagnostic")) return slow_divider_switch_diagnostic(1009u);
     if (argc==2 && !strcmp(argv[1],"--filter-disable-test")) return filter_disable_test();
     if (argc==2 && !strcmp(argv[1],"--fast-filter-mode-test")) {
         const unsigned periods[]={7u,13u,53u,1009u};
