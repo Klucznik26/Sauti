@@ -772,7 +772,9 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 p->irq_pending |= p->irq_enable & timer_irq[ch];
             if (ch == 1) timer2_pulse = true;
             clock_waveform(p, ch);
-            if (ch >= 2 && filter_enabled(p->audctl, ch - 2) && (!independent_filter_timing(p) || !filter_timing_ready(p,ch-2u))) {
+            if (ch >= 2 && filter_enabled(p->audctl,ch-2u) &&
+                (p->filter_enabled_history[ch-2u]&15u)==15u &&
+                (!independent_filter_timing(p) || !filter_timing_ready(p,ch-2u))) {
                 p->filter_sample[ch - 2] = before_output[ch - 2];
                 p->filter_delay[ch - 2] = 2;
             }

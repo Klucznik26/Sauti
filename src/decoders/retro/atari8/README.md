@@ -3693,10 +3693,13 @@ Linked and two-tone paths and the fast channel 1 path retain the earlier
 approximation. After a routing change, independent fast channel 3 uses a
 four-clock guard; slow paths use a 16-clock guard. A committed fast borrow
 continues to clock its filter after a switch, while a canceled one does not.
-In a randomized diagnostic switching channel 3 every 1,009 clocks, the count
-of differing clocks fell from 1,908 to 459 out of 7,920,000; switching every
-53 clocks gives 12,117 differences, down from 33,154. In these two local
-comparisons every newly different clock was also different before the change.
+The fallback path also checks that the filter was continuously enabled during
+the entire in-flight pulse, so re-enabling does not revive an old pulse. In a
+randomized diagnostic switching channel 3 every 1,009 clocks, this reduced
+the count of differing clocks from 459 to 90 out of 7,920,000; switching
+every 53 clocks gives 3,281 differences, down from 12,117. In the first
+comparison no previously matching clocks became different; in the second,
+21 previously matching clocks differ, with runs of at most three clocks.
 The diagnostic reports differences without claiming mode-switch completion.
 These checks do not establish physical chip fidelity. This shared behavior
 also affects SAP.

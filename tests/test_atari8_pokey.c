@@ -528,6 +528,21 @@ static void test_fast_filter_four_clock_guard(void)
     CHECK(p.counter[2]==1 && p.filter_latch[0]==0);
 }
 
+/* Re-enabling a filter cannot revive a pulse that began while disabled. */
+static void test_fast_filter_old_pulse(bool enabled_throughout)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,4));
+    p.filter_enabled_history[0]=enabled_throughout ? 15u : 0u;
+    p.filter_timing_history=0; p.output[0]=0; p.filter_latch[0]=1;
+    p.counter[0]=30; p.fast_borrow[2]=1; p.fast_borrow_real[2]=true;
+    atari8_pokey_step(&p,1);
+    CHECK(p.filter_delay[0]==(enabled_throughout ? 2u : 0u));
+    atari8_pokey_step(&p,2);
+    CHECK(p.filter_latch[0]==(enabled_throughout ? 0u : 1u));
+}
+
 /* A real in-flight fast borrow still clocks the filter after returning
  * to slow mode; a canceled borrow must not clock it. */
 static void test_fast_filter_borrow_after_switch(bool real)
@@ -2279,6 +2294,7 @@ int main(void)
     test_join_stimer_waveform_reset_priority(0); test_join_stimer_waveform_reset_priority(2);
     test_stimer_canceled_borrow_switch(0); test_stimer_canceled_borrow_switch(2);
     test_fast_clock_transitions(0); test_fast_clock_transitions(2);
+    test_fast_filter_old_pulse(false); test_fast_filter_old_pulse(true);
     test_fast_filter_four_clock_guard();
     test_fast_filter_borrow_after_switch(false); test_fast_filter_borrow_after_switch(true);
     test_fast_filter_interrupted_pulse();
