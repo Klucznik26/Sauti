@@ -3689,12 +3689,17 @@ those two configurations it matches 50,176,000 sampled clocks in the comparison
 above and 7,920,000 additional clocks with randomized filter toggles and
 frequency writes. The optional reference suite requires exact agreement for
 these cases. A directed test covers a pulse interrupted by filter disable.
-Linked and two-tone paths, the fast channel 1 path, and the first 16 clocks
-after a routing change retain the earlier approximation. In a separate
-randomized diagnostic that switches channel 3 between slow and fast, 1,908 of
-7,920,000 clocks differ from the reference, with a longest run of 211 clocks;
-it reports differences without claiming mode-switch completion. These checks
-do not establish physical chip fidelity. This shared behavior also affects SAP.
+Linked and two-tone paths and the fast channel 1 path retain the earlier
+approximation. After a routing change, independent fast channel 3 uses a
+four-clock guard; slow paths use a 16-clock guard. A committed fast borrow
+continues to clock its filter after a switch, while a canceled one does not.
+In a randomized diagnostic switching channel 3 every 1,009 clocks, the count
+of differing clocks fell from 1,908 to 459 out of 7,920,000; switching every
+53 clocks gives 12,117 differences, down from 33,154. In these two local
+comparisons every newly different clock was also different before the change.
+The diagnostic reports differences without claiming mode-switch completion.
+These checks do not establish physical chip fidelity. This shared behavior
+also affects SAP.
 Deferred channel-3 and channel-4 timer events now also capture the filtered
 voice (channels 1 and 2, respectively) rather than the filter clock's own
 waveform. Directed state-injection tests cover both filter pairs and both

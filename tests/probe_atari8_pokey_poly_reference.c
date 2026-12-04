@@ -671,7 +671,7 @@ static int filter_disable_test(void)
 
 /* Randomize filter enable and both AUDF values on every slow-clock phase.
  * The two models' divider phases are explicitly aligned. */
-static int slow_filter_random_test(bool fast, bool switch_clock)
+static int slow_filter_random_test(bool fast, bool switch_clock, unsigned switch_period)
 {
     uint64_t compared=0, mismatches=0; unsigned max_run=0;
     for (unsigned low=0;low<2u;++low) for (unsigned slow=0;slow<2u;++slow)
@@ -694,7 +694,7 @@ static int slow_filter_random_test(bool fast, bool switch_clock)
         if (slow) actual.phase114=(actual.phase114+108u)%114u;
         else actual.phase28=(actual.phase28+22u)%28u;
         for (unsigned tick=0;tick<100000u;++tick) {
-            if (switch_clock && tick%1009u==0u) {
+            if (switch_clock && tick%switch_period==0u) {
                 ctl^=0x20u;
                 ad_pokey_write(&reference,8,ctl);
                 if (!atari8_pokey_write(&actual,8,ctl)) return 1;
@@ -726,8 +726,8 @@ static int slow_filter_random_test(bool fast, bool switch_clock)
         }
     }
     if (switch_clock)
-        printf("DIAGNOSTIC: %llu/%llu fast-clock-switch clocks differ, longest run %u\n",
-               (unsigned long long)mismatches,(unsigned long long)compared,max_run);
+        printf("DIAGNOSTIC: %llu/%llu fast-clock-switch clocks differ, longest run %u (period %u)\n",
+               (unsigned long long)mismatches,(unsigned long long)compared,max_run,switch_period);
     else printf("PASS: %llu randomized independent-filter clocks\n",(unsigned long long)compared);
     return 0;
 }
@@ -1145,10 +1145,11 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--borrow-switch-test")) return fast_borrow_switch_test();
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
     if (argc==2 && !strcmp(argv[1],"--filter-disable-test")) return filter_disable_test();
-    if (argc==2 && !strcmp(argv[1],"--fast-filter-mode-diagnostic")) return slow_filter_random_test(false,true);
-    if (argc==2 && !strcmp(argv[1],"--fast-filter-random-test")) return slow_filter_random_test(true,false);
+    if (argc==2 && !strcmp(argv[1],"--fast-filter-mode-frequent-diagnostic")) return slow_filter_random_test(false,true,53u);
+    if (argc==2 && !strcmp(argv[1],"--fast-filter-mode-diagnostic")) return slow_filter_random_test(false,true,1009u);
+    if (argc==2 && !strcmp(argv[1],"--fast-filter-random-test")) return slow_filter_random_test(true,false,1009u);
     if (argc==2 && !strcmp(argv[1],"--fast-simultaneous-filter-test")) return simultaneous_filter_test(true);
-    if (argc==2 && !strcmp(argv[1],"--slow-filter-random-test")) return slow_filter_random_test(false,false);
+    if (argc==2 && !strcmp(argv[1],"--slow-filter-random-test")) return slow_filter_random_test(false,false,1009u);
     if (argc==2 && !strcmp(argv[1],"--simultaneous-filter-test")) return simultaneous_filter_test(false);
     if (argc==2 && !strcmp(argv[1],"--gated-silent-start-test")) return gated_silent_start_test();
     if (argc==2 && !strcmp(argv[1],"--slow-frequency-test")) return slow_frequency_test();

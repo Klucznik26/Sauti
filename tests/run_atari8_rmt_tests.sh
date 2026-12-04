@@ -39,6 +39,7 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$out/pokey-poly-reference" --fast-simultaneous-filter-test
     "$out/pokey-poly-reference" --fast-filter-random-test
     "$out/pokey-poly-reference" --fast-filter-mode-diagnostic
+    "$out/pokey-poly-reference" --fast-filter-mode-frequent-diagnostic
     "$out/pokey-poly-reference" --filter-disable-test
 fi
 

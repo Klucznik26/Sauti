@@ -516,6 +516,33 @@ static void test_fast_filter_interrupted_pulse(void)
     CHECK(p.counter[2]==1 && p.filter_latch[0]==1);
 }
 
+/* A stable independent fast channel 3 uses its shorter filter pipeline. */
+static void test_fast_filter_four_clock_guard(void)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,0x24));
+    p.filter_timing_history=7u; p.filter_enabled_history[0]=15u;
+    p.output[0]=0; p.filter_latch[0]=1; p.counter[0]=30; p.counter[2]=2;
+    atari8_pokey_step(&p,1);
+    CHECK(p.counter[2]==1 && p.filter_latch[0]==0);
+}
+
+/* A real in-flight fast borrow still clocks the filter after returning
+ * to slow mode; a canceled borrow must not clock it. */
+static void test_fast_filter_borrow_after_switch(bool real)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,4));
+    p.filter_enabled_history[0]=15u; p.filter_timing_history=0;
+    p.output[0]=0; p.filter_latch[0]=1; p.counter[0]=30;
+    p.fast_borrow[2]=2; p.fast_borrow_real[2]=real;
+    atari8_pokey_step(&p,1);
+    CHECK(p.fast_borrow[2]==1);
+    CHECK(p.filter_latch[0]==(real ? 0u : 1u));
+}
+
 /* Simultaneous filter/source events sample the source before its toggle. */
 static void test_simultaneous_filter(unsigned low)
 {
@@ -2252,6 +2279,8 @@ int main(void)
     test_join_stimer_waveform_reset_priority(0); test_join_stimer_waveform_reset_priority(2);
     test_stimer_canceled_borrow_switch(0); test_stimer_canceled_borrow_switch(2);
     test_fast_clock_transitions(0); test_fast_clock_transitions(2);
+    test_fast_filter_four_clock_guard();
+    test_fast_filter_borrow_after_switch(false); test_fast_filter_borrow_after_switch(true);
     test_fast_filter_interrupted_pulse();
     test_slow_filter_mode_guard();
     test_filter_disable_clock(0); test_filter_disable_clock(1);

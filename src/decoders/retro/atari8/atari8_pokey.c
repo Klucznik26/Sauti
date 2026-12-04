@@ -54,6 +54,14 @@ static bool independent_filter_timing(const Atari8Pokey *p)
         (p->skctl&3u) && (p->skctl&0x88u)!=0x88u;
 }
 
+/* Channel 3's independent fast pipeline settles in four modeled clocks;
+ * retain the longer fallback for the slow and other filter paths. */
+static bool filter_timing_ready(const Atari8Pokey *p, unsigned low)
+{
+    uint32_t mask=(low==0u && (p->audctl&0x20u)) ? 15u : 65535u;
+    return (p->filter_timing_history&mask)==mask;
+}
+
 static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
 {
     for (unsigned ch = 0; ch < 4; ++ch) {
@@ -764,7 +772,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 p->irq_pending |= p->irq_enable & timer_irq[ch];
             if (ch == 1) timer2_pulse = true;
             clock_waveform(p, ch);
-            if (ch >= 2 && filter_enabled(p->audctl, ch - 2) && (!independent_filter_timing(p) || (p->filter_timing_history&0xffffu)!=0xffffu)) {
+            if (ch >= 2 && filter_enabled(p->audctl, ch - 2) && (!independent_filter_timing(p) || !filter_timing_ready(p,ch-2u))) {
                 p->filter_sample[ch - 2] = before_output[ch - 2];
                 p->filter_delay[ch - 2] = 2;
             }
@@ -802,20 +810,16 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         for (unsigned ch=0;ch<2u;++ch)
             p->filter_enabled_history[ch]=(uint8_t)((p->filter_enabled_history[ch]<<1) |
                                                      filter_enabled(p->audctl,ch));
-        if (independent_filter_timing(p) && (p->filter_timing_history&0xffffu)==0xffffu &&
-            !(p->skctl&0x10u)) {
+        if (independent_filter_timing(p) && !(p->skctl&0x10u)) {
             for (unsigned ch=0;ch<2u;++ch) {
                 unsigned high=ch+2u;
-                bool next;
-                if (fast_timer(p->audctl,high))
-                    next=p->fast_borrow[high] ? p->fast_borrow[high]==1u && p->fast_borrow_real[high] :
-                                               p->counter[high]==1u;
-                else
-                    next=((p->audctl&1u) ? p->phase114==113u : p->phase28==27u) &&
-                         p->counter[high]==1u && !p->borrow_skip_slow[high];
+                bool committed=p->fast_borrow[high]==1u && p->fast_borrow_real[high];
+                bool next=committed || (!p->fast_borrow[high] && (fast_timer(p->audctl,high) ?
+                    p->counter[high]==1u : (((p->audctl&1u) ? p->phase114==113u : p->phase28==27u) &&
+                    p->counter[high]==1u && !p->borrow_skip_slow[high])));
                 /* A disable at any point in the in-flight filter pulse
                  * cancels that pulse, even if it is re-enabled in time. */
-                if (filter_enabled(p->audctl,ch) &&
+                if ((filter_timing_ready(p,ch) || committed) && filter_enabled(p->audctl,ch) &&
                     (p->filter_enabled_history[ch]&15u)==15u && next) {
                     p->filter_latch[ch]=before_output[ch];
                     p->filter_delay[ch]=0;
