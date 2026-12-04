@@ -1704,6 +1704,8 @@ static void test_fast_unjoin_masks_slow_edge(unsigned ch)
         CHECK(atari8_pokey_write(&p,8,(uint8_t)(fast|slow|join)));
         p.counter[ch]=20u; p.counter[ch+1]=535u;
         if (slow) p.phase114=114u-d; else p.phase28=28u-d;
+        /* This test injects a settled phase rather than running the mux. */
+        p.mux_active=0; p.mux_pipeline=0;
         CHECK(atari8_pokey_write(&p,8,(uint8_t)(fast|slow)));
         CHECK(p.counter[ch]==20u && p.counter[ch+1]==3u && p.borrow_skip_slow[ch+1]);
         atari8_pokey_step(&p,d);
@@ -2100,6 +2102,8 @@ static void test_repeated_stimer_slow_edge(unsigned ch)
         CHECK(atari8_pokey_write(&p,(uint8_t)(2u*ch+3u),0xafu));
         p.counter[ch+1u]=1u;
         if (slow) p.phase114=114u-distance-2u; else p.phase28=28u-distance-2u;
+        /* The phase is injected directly, so discard the old mux history. */
+        p.mux_active=0; p.mux_pipeline=0;
         CHECK(atari8_pokey_write(&p,9,0));
         atari8_pokey_step(&p,2);
         CHECK(p.stimer_delay==2u);
@@ -2356,8 +2360,34 @@ static void test_fast_clock_transitions(unsigned ch)
     }
 }
 
+/* A selected old edge remains in flight, whereas an imminent edge of the
+ * new source has not entered the selector. Expected masks come from the
+ * cycle-by-cycle reference comparison, not from the mux queue fields. */
+static void test_slow_selector_pending_edge(void)
+{
+    for (unsigned slow=0;slow<2u;++slow) {
+        Atari8Pokey p;
+        unsigned mask=0;
+        atari8_pokey_reset(&p,false); p.experimental_stimer=true;
+        CHECK(atari8_pokey_write(&p,15,0)); atari8_pokey_step(&p,50);
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)slow));
+        CHECK(atari8_pokey_write(&p,1,0xaf));
+        CHECK(atari8_pokey_write(&p,15,3)); CHECK(atari8_pokey_write(&p,9,0));
+        atari8_pokey_step(&p,1000);
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)(slow^1u)));
+        uint8_t previous=p.output[0];
+        for (unsigned t=0;t<16u;++t) {
+            atari8_pokey_step(&p,1);
+            if (previous!=p.output[0]) mask|=1u<<t;
+            previous=p.output[0];
+        }
+        CHECK(mask==(slow ? 0u : 0x10u));
+    }
+}
+
 int main(void)
 {
+    test_slow_selector_pending_edge();
     for (unsigned f = 0; f < 256; ++f) {
         test_period(28, f, false);
         test_period(114, f, true);

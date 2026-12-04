@@ -9,6 +9,10 @@ typedef struct {
     uint8_t audf[4], audc[4], audctl, skctl;
     uint8_t init_hold_clocks; /* saturates when the slow clock chains settle */
     uint8_t init_pending_pulse; /* slow pulse already in flight at Init */
+    uint8_t mux_pipeline; /* selected slow edges, bit 0 is due next */
+    uint8_t mux_active;   /* clocks for which the queue overrides the phase */
+    uint8_t mux_block[4]; /* independent slow reload masks adjacent edges */
+    bool mux_held;        /* queue retained across entry to Init */
     uint32_t counter[4];
     uint8_t slow_high_delay[4]; /* joined slow high waveform/IRQ pipeline */
     uint8_t slow_filter_capture[4]; /* filter sample preceding high event */

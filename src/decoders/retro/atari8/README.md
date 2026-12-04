@@ -4458,3 +4458,20 @@ prototype with STIMER-aware pending-pulse handling reduces this sweep to
 seven mismatching cases; it remains unmerged because those and other Init
 and routing interactions still need investigation. This probe uses only
 channel 1 and does not compare the interval before the STIMER write.
+
+The selector pipeline is now modeled in the default slow-timer path. Both
+single-switch sweeps above have zero reference differences and are run in
+strict mode. The periodic independent-channel switch diagnostic also has
+zero differences across 15,840,000 clocks at period 1009; joined low and
+high voices each have zero across 780,000 clocks in the existing switching
+diagnostic. These checks cover a limited set of routing and waveform modes.
+
+The change preserves queued old-source pulses and masks close pulses during
+independent reload. It is an approximation: a local rapid-switch/STIMER
+probe still differs at periods 1 and 3 (53,288 and 53,156 of 1,160,000
+clocks respectively), though it has zero differences at periods 7, 28 and
+1009. A separate local single-switch/Init sweep has 190 mismatching cases
+out of 134,400, all with selector and Init writes on the same clock. Other
+Init lengths, routing changes, IRQ interactions and hardware fidelity remain
+to be verified. Earlier notes describing this pipeline as unmerged predate
+this integration.

@@ -688,7 +688,7 @@ static int slow_divider_single_switch(bool strict, bool stimer)
     return strict && bad_cases ? 1 : 0;
 }
 
-static int slow_divider_switch_diagnostic(unsigned period)
+static int slow_divider_switch_diagnostic(unsigned period, bool strict)
 {
     uint64_t compared=0, mismatches=0; unsigned longest=0;
     unsigned first_channel=0, first_slow=0, first_seed=0, first_tick=0;
@@ -728,11 +728,12 @@ static int slow_divider_switch_diagnostic(unsigned period)
             } else run=0;
         }
     }
-    printf("DIAGNOSTIC: %llu/%llu slow-divider-switch waveform clocks differ; "
+    printf("%s: %llu/%llu slow-divider-switch waveform clocks differ; "
            "longest run %u, first channel=%u slow=%u seed=%u tick=%u (period %u)\n",
+           strict ? (mismatches ? "FAIL" : "PASS") : "DIAGNOSTIC",
            (unsigned long long)mismatches,(unsigned long long)compared,longest,
            first_channel,first_slow,first_seed,first_tick,period);
-    return 0;
+    return strict && mismatches ? 1 : 0;
 }
 
 /* Keep the pair joined throughout: this separates slow-clock selection
@@ -789,11 +790,12 @@ static int linked_slow_divider_diagnostic(void)
             }
         }
         for (unsigned voice=0;voice<2u;++voice)
-            printf("DIAGNOSTIC: joined slow pair %s, %s voice: %llu/%llu clocks differ; "
-                   "longest run %u, first tick %u\n",switching ? "switching" : "fixed",
+            printf("%s: joined slow pair %s, %s voice: %llu/%llu clocks differ; "
+                   "longest run %u, first tick %u\n",mismatch[voice] ? "FAIL" : "PASS",
+                   switching ? "switching" : "fixed",
                    voice ? "high" : "low",(unsigned long long)mismatch[voice],
                    (unsigned long long)compared[voice],longest[voice],first_tick[voice]);
-        if (!switching && (mismatch[0] || mismatch[1])) return 1;
+        if (mismatch[0] || mismatch[1]) return 1;
     }
     return 0;
 }
@@ -1875,7 +1877,9 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--clock-switch-stress-test")) return clock_switch_stress(false,true,false,false,false,false);
     if (argc==2 && !strcmp(argv[1],"--borrow-switch-test")) return fast_borrow_switch_test();
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
-    if (argc==2 && !strcmp(argv[1],"--slow-divider-switch-diagnostic")) return slow_divider_switch_diagnostic(1009u);
+    if (argc==2 && !strcmp(argv[1],"--slow-divider-switch-diagnostic")) return slow_divider_switch_diagnostic(1009u,false);
+    if (argc==2 && !strcmp(argv[1],"--slow-divider-switch-test")) return slow_divider_switch_diagnostic(1009u,true);
+    if (argc==2 && !strcmp(argv[1],"--slow-divider-rapid-test")) return slow_divider_switch_diagnostic(1u,true);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-single-diagnostic")) return slow_divider_single_switch(false,false);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-single-test")) return slow_divider_single_switch(true,false);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-stimer-diagnostic")) return slow_divider_single_switch(false,true);

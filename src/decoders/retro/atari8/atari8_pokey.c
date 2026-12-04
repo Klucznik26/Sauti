@@ -193,6 +193,17 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
              * selector when the slow clock is changed during Init. */
             if ((changed&1u) && !(p->skctl&3u) && p->init_pending_pulse==6u)
                 p->init_pending_pulse=0;
+            /* Edges that already entered the selector survive a write.
+             * The sixth-clock Init edge is still controlled by the mux. */
+            if ((changed&1u) && !(p->skctl&3u) && p->mux_held)
+                p->mux_pipeline&=(uint8_t)~32u;
+            if ((changed&1u) && (p->skctl&3u) && !p->experimental_slow_irq) {
+                if (!p->mux_active) {
+                    unsigned d=slow_edge_distance(p,old);
+                    p->mux_pipeline=(uint8_t)(d && d<=5u ? (1u<<(d-1u)) : 0u);
+                }
+                p->mux_active=5u;
+            }
             p->audctl = value;
             /* Channel 3's fast clock affects filter 1, but not filter 2's
              * independent source or clock. Other routing changes affect both. */
@@ -564,6 +575,15 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
              * already in the output pipeline, can finish under Init. */
             unsigned distance=slow_edge_distance(p,p->audctl);
             p->init_pending_pulse=(uint8_t)(distance>0u && distance<=6u ? distance : 0u);
+            /* Preserve in-flight edges when Init freezes the divider phases.
+             * Same-clock selector/Init interactions are still approximate. */
+            if (p->mux_active) {
+                if (p->mux_active==5u && distance!=6u) p->mux_pipeline&=15u;
+                if (distance==6u) p->mux_pipeline|=32u;
+                p->init_pending_pulse=0;
+                p->mux_held=true;
+                p->mux_active=6u;
+            }
         }
         p->skctl = value;
         if (!was_initializing && !(value&3u)) p->init_hold_clocks=0;
@@ -686,6 +706,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             }
             if (p->slow_pair_event[ch]) --p->slow_pair_event[ch];
         }
+        for (unsigned ch=0;ch<4u;++ch) if (p->mux_block[ch]) --p->mux_block[ch];
         bool initializing = !(p->skctl & 3u);
         if (initializing && p->init_hold_clocks<7u) ++p->init_hold_clocks;
         clock_noise(p, initializing);
@@ -699,6 +720,18 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             ((p->skctl & 4u) || tick114))
             ++p->pot_count;
         bool slow_tick = (p->audctl & 1) ? tick114 : tick28;
+        /* Model the five clocks between selecting a divider pulse and the
+         * effective timer edge. New writes do not discard queued pulses. */
+        bool mux_processing=p->mux_active && !p->experimental_slow_irq;
+        if (mux_processing) {
+            slow_tick=(p->mux_pipeline&1u)!=0;
+            p->mux_pipeline>>=1;
+            if (!initializing) {
+                unsigned d=slow_edge_distance(p,p->audctl);
+                if (d==5u) p->mux_pipeline|=16u;
+            }
+            if (!--p->mux_active) p->mux_held=false;
+        }
         if (p->init_pending_pulse && !--p->init_pending_pulse) slow_tick=true;
         if (p->experimental_slow_irq) {
             /* Separate effective slow counter tick from the polynomial
@@ -757,8 +790,11 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     if (!slow_tick) continue;
                     if (p->borrow_skip_slow[ch]) {
                         p->borrow_skip_slow[ch]=false;
+                        if (mux_processing && (p->mux_pipeline&1u) && !linked(p->audctl,ch))
+                            p->mux_block[ch]=4u;
                         continue;
                     }
+                    if (p->mux_block[ch] && !linked(p->audctl,ch)) continue;
                 }
                 if (p->experimental_stimer && fast_timer(p->audctl,ch) &&
                     p->counter[ch]==5u && !p->stimer_delay)
@@ -773,6 +809,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     p->fast_reload_valid[ch]=true;
                 }
                 if (--p->counter[ch] != 0) continue;
+                if (!fast_timer(p->audctl,ch) && !linked(p->audctl,ch) && !p->experimental_slow_irq)
+                    p->mux_block[ch]=4u;
                 if (low_linked(p->audctl, ch) || p->unjoin_last_low[ch] || p->unjoin_wrap_low[ch]) {
                     p->unjoin_wrap_low[ch]=false;
                     if (p->unjoin_last_low[ch]) {
@@ -969,6 +1007,15 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     p->join_late_low[ch]=false;
                     p->join_pending_borrow[ch]=false;
                     unsigned distance=slow_edge_distance(p,p->audctl);
+                    /* STIMER must mask a queued old-clock pulse, rather than
+                     * an edge of the newly selected source that never entered. */
+                    if (p->mux_active) {
+                        distance=0;
+                        for (unsigned j=0;j<5u;++j) if (p->mux_pipeline&(1u<<j)) {
+                            distance=j+1u;
+                            break;
+                        }
+                    }
                     p->borrow_skip_slow[ch]=!p->experimental_slow_irq &&
                         !fast_timer(p->audctl,ch) && distance>0u && distance<=3u;
                     p->fast_reload_valid[ch]=false;
