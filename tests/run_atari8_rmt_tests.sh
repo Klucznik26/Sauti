@@ -50,6 +50,8 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$out/pokey-poly-reference" --linked-slow-early-unjoin-diagnostic
     "$out/pokey-poly-reference" --linked-slow-early-unjoin-stimer-diagnostic
     "$out/pokey-poly-reference" --linked-slow-early-unjoin-mode-diagnostic
+    "$out/pokey-poly-reference" --linked-slow-fast-pending-test
+    "$out/pokey-poly-reference" --linked-slow-fast-pending-write-test
     "$out/pokey-poly-reference" --rmt-reset-linked-clock-diagnostic
     "$out/pokey-poly-reference" --rmt-reset-join-diagnostic
     "$out/pokey-poly-reference" --rmt-reset-join-init-diagnostic

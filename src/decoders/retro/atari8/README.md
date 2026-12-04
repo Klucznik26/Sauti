@@ -3782,10 +3782,21 @@ The optional `--rmt-reset-linked-clock-diagnostic` starts from the RMT
 player's default reset without issuing STIMER. It aligns the reference's
 slow divider phases by 3 and 30 clocks and switches a linked pair's fast
 clock every 137 clocks while varying its low AUDF. The current model differs
-from c012294 for 769,552 of 1,560,000 waveform clocks; an unmerged local
+from c012294 for 766,742 of 1,560,000 waveform clocks; an unmerged local
 prototype reports zero for this particular comparison, but introduces new
 differences when join mode changes. These are digital model comparisons,
 not evidence of physical-chip accuracy.
+When a slow joined high borrow is already in flight and the pair is switched
+to the fast clock, the high event and its pair reload now complete after their
+remaining delay. Both AUDF bytes are sampled on the penultimate clock.
+Two strict reference checks cover both pairs, both slow dividers, eight AUDC
+settings and two switch timings, comparing each voice for 768,000 clocks per
+check; the second changes both AUDF bytes during three successive clocks.
+Each check had hundreds of thousands of differing waveform clocks before
+the change and now has none. The checks also compare the enabled timer IRQs.
+Other switch timings remain incomplete. A local check with channel 4
+filtering channel 2 still finds a filter-latch mismatch after the switch,
+both before and after this change.
 The optional `--linked-slow-filter-diagnostic` measures channel 2's output
 while a slow joined channel 3/4 pair clocks its high-pass filter. For each
 divider it tests 64 frequency combinations and 11,000 clocks per case.

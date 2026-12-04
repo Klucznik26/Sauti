@@ -66,6 +66,7 @@ static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
         if (!(mask & (1u << ch))) continue;
         p->slow_pair_event[ch]=0;
         p->slow_high_delay[ch]=0;
+        p->slow_fast_capture[ch]=false;
         p->counter[ch] = reload(p, ch);
         p->slow_reload_delay[ch] = 0;
         p->fast_borrow[ch] = 0;
@@ -224,6 +225,9 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             if (changed&1u)
                 memset(p->borrow_skip_slow,0,sizeof(p->borrow_skip_slow));
             /* Changes to one pair do not reset the independent pair. */
+            bool pending_slow_wrap_at_write[4]={false};
+            for (unsigned c=1;c<4;c+=2)
+                pending_slow_wrap_at_write[c]=p->slow_pair_event[c]!=0;
             unsigned affected=0;
             for (unsigned ch=0;ch<4;ch+=2) {
                 uint8_t clock_bit=ch ? 0x20u : 0x40u;
@@ -464,7 +468,24 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         preserve[ch]=true;
                     }
                 }
+                if (!p->stimer_delay) {
+                    for (unsigned ch=0;ch<4;ch+=2) {
+                        if ((affected&(1u<<ch)) && linked(old,ch) && !fast_timer(old,ch) &&
+                            pending_slow_wrap_at_write[ch+1u] && p->slow_high_delay[ch+1u])
+                            pending_high[ch+1u]=p->slow_high_delay[ch+1u];
+                    }
+                }
                 restart_channels(p,affected,false);
+                for (unsigned ch=0;ch<4;ch+=2) {
+                    unsigned high=ch+1u, delay=pending_high[high];
+                    if (!p->stimer_delay && pending_slow_wrap_at_write[high] && delay &&
+                        linked(value,ch) && fast_timer(value,ch)) {
+                        /* The committed slow pair reload reaches the newly
+                         * selected fast counters after the remaining delay. */
+                        p->counter[ch]+=delay; p->counter[high]+=delay;
+                        p->slow_fast_capture[high]=delay>=2u;
+                    }
+                }
                 for (unsigned ch=0;ch<4;ch+=2) if (pending[ch]) {
                     p->deferred_join_event[ch]=pending[ch];
                     p->deferred_preserve_reset[ch]=preserve[ch];
@@ -637,6 +658,13 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 p->filter_delay[ch]=0;
             } else if (p->filter_delay[ch] && --p->filter_delay[ch] == 0)
                 p->filter_latch[ch] = p->filter_sample[ch];
+        }
+        /* Capture both bytes on the penultimate clock of a committed slow
+         * pair reload after switching that pair to the fast clock. */
+        for (unsigned ch=1;ch<4;ch+=2) if (p->slow_fast_capture[ch] && p->unjoin_delayed_high[ch]==2u) {
+            p->counter[ch-1u]=(uint32_t)p->audf[ch-1u]+4u+2u;
+            p->counter[ch]=((uint32_t)p->audf[ch]<<8)+p->audf[ch-1u]+7u+2u;
+            p->slow_fast_capture[ch]=false;
         }
         /* This event captures the high AUDF on its penultimate clock. */
         for (unsigned ch=1;ch<4;ch+=2) {

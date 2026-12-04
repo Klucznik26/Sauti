@@ -12,6 +12,7 @@ typedef struct {
     uint32_t counter[4];
     uint8_t slow_high_delay[4]; /* joined slow high waveform/IRQ pipeline */
     uint8_t slow_filter_capture[4]; /* filter sample preceding high event */
+    bool slow_fast_capture[4]; /* pending slow-pair reload after fast switch */
     uint8_t slow_pair_event[4]; /* recent slow linked high borrow */
     /* Remaining fast-timer borrow cycles when switching to slow clock. */
     uint8_t fast_borrow[4];
