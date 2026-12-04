@@ -3697,10 +3697,13 @@ The fallback path also checks that the filter was continuously enabled during
 the entire in-flight pulse, so re-enabling does not revive an old pulse. In a
 randomized diagnostic switching channel 3 every 1,009 clocks, this reduced
 the count of differing clocks from 459 to 90 out of 7,920,000; switching
-every 53 clocks gives 3,281 differences, down from 12,117. In the first
-comparison no previously matching clocks became different; in the second,
-21 previously matching clocks differ, with runs of at most three clocks.
-The diagnostic reports differences without claiming mode-switch completion.
+every 53 clocks gave 3,281 differences, down from 12,117. Avoiding a duplicate
+filter sample when the next timer event crosses a routing change reduces the
+same comparisons further to 67 and 2,942 differing clocks, with longest
+runs of 5 and 232 clocks. No previously matching clocks changed in these two
+local A/B comparisons. A directed test checks that an early sample is used
+once and expires if the corresponding event does not arrive. The diagnostic
+reports differences without claiming mode-switch completion.
 These checks do not establish physical chip fidelity. This shared behavior
 also affects SAP.
 Deferred channel-3 and channel-4 timer events now also capture the filtered

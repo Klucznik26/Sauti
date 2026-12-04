@@ -543,6 +543,41 @@ static void test_fast_filter_old_pulse(bool enabled_throughout)
     CHECK(p.filter_latch[0]==(enabled_throughout ? 0u : 1u));
 }
 
+/* A filter pulse sampled on the previous clock must not be sampled again
+ * after a routing change; a missing event must not mask a later pulse. */
+static void test_fast_filter_early_once(bool event_immediately)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,4));
+    p.filter_enabled_history[0]=15u; p.filter_early=1;
+    p.output[0]=0; p.filter_latch[0]=1; p.counter[0]=30;
+    if (!event_immediately) atari8_pokey_step(&p,1);
+    p.fast_borrow[2]=1; p.fast_borrow_real[2]=true;
+    atari8_pokey_step(&p,1);
+    CHECK(!p.filter_early);
+    CHECK(p.filter_delay[0]==(event_immediately ? 0u : 2u));
+    atari8_pokey_step(&p,2);
+    CHECK(p.filter_latch[0]==(event_immediately ? 1u : 0u));
+}
+
+/* A filter pulse sampled on the fast clock must not be sampled again if
+ * the timer switches to slow before its already-pending output event. */
+static void test_fast_filter_switch_after_early_sample(void)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,0x24));
+    p.filter_enabled_history[0]=15u; p.filter_timing_history=0xffffu;
+    p.output[0]=1; p.filter_latch[0]=0; p.counter[0]=30; p.counter[2]=2;
+    atari8_pokey_step(&p,1);
+    CHECK(p.filter_latch[0]==1);
+    CHECK(atari8_pokey_write(&p,8,4));
+    p.output[0]=0; p.fast_borrow[2]=1; p.fast_borrow_real[2]=true;
+    atari8_pokey_step(&p,3);
+    CHECK(p.filter_latch[0]==1);
+}
+
 /* A real in-flight fast borrow still clocks the filter after returning
  * to slow mode; a canceled borrow must not clock it. */
 static void test_fast_filter_borrow_after_switch(bool real)
@@ -2296,6 +2331,8 @@ int main(void)
     test_fast_clock_transitions(0); test_fast_clock_transitions(2);
     test_fast_filter_old_pulse(false); test_fast_filter_old_pulse(true);
     test_fast_filter_four_clock_guard();
+    test_fast_filter_switch_after_early_sample();
+    test_fast_filter_early_once(false); test_fast_filter_early_once(true);
     test_fast_filter_borrow_after_switch(false); test_fast_filter_borrow_after_switch(true);
     test_fast_filter_interrupted_pulse();
     test_slow_filter_mode_guard();

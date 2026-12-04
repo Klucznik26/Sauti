@@ -591,6 +591,9 @@ bool atari8_pokey_irq(const Atari8Pokey *p)
 void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
 {
     while (cycles--) {
+        /* An early latch sample belongs only to the next timer event. */
+        uint8_t filter_early=p->filter_early;
+        p->filter_early=0;
         /* Keep the fallback during the 16 clocks after a routing change. */
         p->filter_timing_history=(p->filter_timing_history<<1) | independent_filter_timing(p);
         /* A disabled filter forces its latch high on the next clock.
@@ -772,7 +775,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 p->irq_pending |= p->irq_enable & timer_irq[ch];
             if (ch == 1) timer2_pulse = true;
             clock_waveform(p, ch);
-            if (ch >= 2 && filter_enabled(p->audctl,ch-2u) &&
+            if (ch >= 2 && !(filter_early & (1u<<(ch-2u))) && filter_enabled(p->audctl,ch-2u) &&
                 (p->filter_enabled_history[ch-2u]&15u)==15u &&
                 (!independent_filter_timing(p) || !filter_timing_ready(p,ch-2u))) {
                 p->filter_sample[ch - 2] = before_output[ch - 2];
@@ -784,7 +787,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             /* STIMER wins when its latch reset coincides with this event. */
             if (p->stimer_delay!=3u || p->deferred_preserve_reset[ch]) clock_waveform(p,ch);
             p->deferred_preserve_reset[ch]=false;
-            if (ch==2 && filter_enabled(p->audctl,0)) {
+            if (ch==2 && !(filter_early&1u) && filter_enabled(p->audctl,0)) {
                 p->filter_sample[0]=before_output[0]; p->filter_delay[0]=2;
             }
         }
@@ -793,7 +796,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             p->irq_pending |= p->irq_enable & (ch==1u ? 2u : 4u);
             if (ch==1u) timer2_pulse=true;
             clock_waveform(p,ch);
-            if (ch==3u && filter_enabled(p->audctl,1)) {
+            if (ch==3u && !(filter_early&2u) && filter_enabled(p->audctl,1)) {
                 p->filter_sample[1]=before_output[1];
                 p->filter_delay[1]=2;
             }
@@ -825,6 +828,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     (p->filter_enabled_history[ch]&15u)==15u && next) {
                     p->filter_latch[ch]=before_output[ch];
                     p->filter_delay[ch]=0;
+                    p->filter_early|=(uint8_t)(1u<<ch);
                 }
             }
         }
