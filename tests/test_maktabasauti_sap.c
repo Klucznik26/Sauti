@@ -64,6 +64,24 @@ static void host_api(bool reg,bool stereo)
     CHECK(maktabasauti_decoder_read(decoder,samples,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
     maktabasauti_decoder_close(decoder); maktabasauti_registry_destroy(registry);
 }
+#ifdef SAP_TEST_DEFAULT
+static void default_registry(void)
+{
+    const maktabasauti_registry_t *registry=maktabasauti_default_registry();
+    size_t matches=0;
+    for (size_t i=0;i<maktabasauti_registry_codec_count(registry);++i) {
+        maktabasauti_codec_info_t info={0};
+        info.struct_size=sizeof(info);
+        CHECK(maktabasauti_registry_codec_info(registry,i,&info)==MAKTABASAUTI_OK);
+        if (!strcmp(info.name,"atari-sap-experimental")) {
+            CHECK((info.flags & (MAKTABASAUTI_CODEC_CAN_DECODE | MAKTABASAUTI_CODEC_EXPERIMENTAL))==
+                  (MAKTABASAUTI_CODEC_CAN_DECODE | MAKTABASAUTI_CODEC_EXPERIMENTAL));
+            ++matches;
+        }
+    }
+    CHECK(matches==1u);
+}
+#endif
 static void allocation_failures(bool reg)
 {
     uint8_t data[512]; size_t size=fixture(data,reg,false); bool success=false;
@@ -161,6 +179,9 @@ static void host_file(const char *path,bool restart)
 }
 int main(int argc,char **argv)
 {
+#ifdef SAP_TEST_DEFAULT
+    default_registry();
+#endif
     for (unsigned r=0;r<2u;++r) for (unsigned s=0;s<2u;++s) { direct(r!=0,s!=0); host_api(r!=0,s!=0); }
     allocation_failures(false); allocation_failures(true); allocation_seek_failure(); option_validation(false); option_validation(true); additional_types();
     bool restart=false;

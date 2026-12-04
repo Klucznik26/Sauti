@@ -9,7 +9,8 @@ oraz ograniczony podzbiór projektu v2. Zgodność z każdym sterownikiem RMT,
 dokładność czasowa POKEY i pełna obsługa proponowanych rozszerzeń v2 pozostają
 w trakcie prac.
 
-Niezależna implementacja SAP-B/C/D/R/S pozostaje eksperymentalna. Szczegóły
+Niezależna implementacja SAP-B/C/D/R/S jest dostępna w domyślnym rejestrze
+MaktabaSauti jako `atari-sap-experimental` i pozostaje eksperymentalna. Szczegóły
 obsługiwanych przypadków, ograniczenia i wyniki porównań znajdują się w
 [Atari8 README](src/decoders/retro/atari8/README.md); pochodzenie prac opisuje
 [PROVENANCE](src/decoders/retro/atari8/PROVENANCE.md). Samodzielną regresję RMT
