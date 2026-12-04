@@ -635,12 +635,12 @@ static int clock_switch_test(bool stimer)
 /* Sweep a complete joint phase period (lcm(28,114) = 1596), in both
  * directions. A single write isolates the selector pipeline from repeated
  * writes, STIMER during playback, and changes of frequency. */
-static int slow_divider_single_switch(bool strict)
+static int slow_divider_single_switch(bool strict, bool stimer)
 {
     uint64_t cases=0, bad_cases=0, clocks=0, bad_clocks=0;
-    unsigned first_slow=0, first_pre=0, first_freq=0, first_tick=0;
+    unsigned first_slow=0, first_pre=0, first_freq=0, first_tick=0, first_age=0;
     for (unsigned slow=0;slow<2u;++slow) for (unsigned pre=0;pre<1596u;++pre)
-    for (unsigned freq=0;freq<4u;++freq) {
+    for (unsigned freq=0;freq<4u;++freq) for (unsigned age=0;age<(stimer ? 9u : 1u);++age) {
         ad_pokey reference; Atari8Pokey actual;
         bool bad=false;
         ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
@@ -662,23 +662,29 @@ static int slow_divider_single_switch(bool strict)
         }
         ad_pokey_write(&reference,8,(uint8_t)(slow^1u));
         if (!atari8_pokey_write(&actual,8,(uint8_t)(slow^1u))) return 1;
+        if (stimer) {
+            ad_pokey_advance(&reference,age); atari8_pokey_step(&actual,age);
+            ad_pokey_write(&reference,9,0);
+            if (!atari8_pokey_write(&actual,9,0)) return 1;
+        }
         ++cases;
-        for (unsigned tick=1;tick<=500u;++tick) {
+        for (unsigned tick=1;tick<=(stimer ? 300u : 500u);++tick) {
             ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
             ++clocks;
             if (actual.output[0]!=reference.out[0]) {
-                if (!bad_clocks) { first_slow=slow; first_pre=pre; first_freq=freq; first_tick=tick; }
+                if (!bad_clocks) { first_slow=slow; first_pre=pre; first_freq=freq; first_tick=tick; first_age=age; }
                 ++bad_clocks; bad=true;
             }
         }
         if (bad) ++bad_cases;
     }
-    printf("%s: single slow-divider switch: %llu/%llu cases, %llu/%llu clocks differ; "
-           "first slow=%u pre=%u freq=%u tick=%u\n",
+    printf("%s: single slow-divider switch%s: %llu/%llu cases, %llu/%llu clocks differ; "
+           "first slow=%u pre=%u freq=%u age=%u tick=%u\n",
            strict ? (bad_cases ? "FAIL" : "PASS") : "DIAGNOSTIC",
+           stimer ? " with STIMER" : "",
            (unsigned long long)bad_cases,(unsigned long long)cases,
            (unsigned long long)bad_clocks,(unsigned long long)clocks,
-           first_slow,first_pre,first_freq,first_tick);
+           first_slow,first_pre,first_freq,first_age,first_tick);
     return strict && bad_cases ? 1 : 0;
 }
 
@@ -1870,8 +1876,10 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--borrow-switch-test")) return fast_borrow_switch_test();
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-switch-diagnostic")) return slow_divider_switch_diagnostic(1009u);
-    if (argc==2 && !strcmp(argv[1],"--slow-divider-single-diagnostic")) return slow_divider_single_switch(false);
-    if (argc==2 && !strcmp(argv[1],"--slow-divider-single-test")) return slow_divider_single_switch(true);
+    if (argc==2 && !strcmp(argv[1],"--slow-divider-single-diagnostic")) return slow_divider_single_switch(false,false);
+    if (argc==2 && !strcmp(argv[1],"--slow-divider-single-test")) return slow_divider_single_switch(true,false);
+    if (argc==2 && !strcmp(argv[1],"--slow-divider-stimer-diagnostic")) return slow_divider_single_switch(false,true);
+    if (argc==2 && !strcmp(argv[1],"--slow-divider-stimer-test")) return slow_divider_single_switch(true,true);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-divider-diagnostic")) return linked_slow_divider_diagnostic();
     if (argc==2 && !strcmp(argv[1],"--linked-slow-reload-test")) return linked_slow_reload_test(false,false,false);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-reload-filter-test")) return linked_slow_reload_test(true,false,false);

@@ -4448,3 +4448,13 @@ A local selector-pipeline prototype reduced that particular sweep to zero
 differences, but still diverged under some concurrent STIMER and Init changes.
 It has not been integrated; the sweep is a necessary check for a subsequent
 fix, not evidence that those other combinations are correct.
+
+The companion `--slow-divider-stimer-diagnostic` adds a STIMER write zero
+through eight clocks after the selector write and compares the subsequent
+300 clocks: 114,912 cases across the same phase and AUDF sweep. At 4020b6e,
+11,882 cases and 839,262 of 34,473,600 observed clocks differ. The strict
+variant `--slow-divider-stimer-test` fails on any difference. A local
+prototype with STIMER-aware pending-pulse handling reduces this sweep to
+seven mismatching cases; it remains unmerged because those and other Init
+and routing interactions still need investigation. This probe uses only
+channel 1 and does not compare the interval before the STIMER write.
