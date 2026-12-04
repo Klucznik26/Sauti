@@ -4429,3 +4429,22 @@ PCM accuracy comparisons. Separate SAP-R and SAP-B/C/D/S synthetic tests
 pass under ASan/UBSan. `make test-maktabasauti-sap` checks the default
 registry, host allocator, metadata and seek. External files are not bundled.
 Historical notes above that say SAP is not registered predate this section.
+
+### RMT POKEY: single slow-divider switch diagnostic
+
+The optional c012294 reference probe now sweeps every combination of the
+28- and 114-clock phases across their 1,596-clock joint period, in both
+directions, for AUDF 0–3. Each of the 12,768 cases starts after settled Init
+and STIMER, switches AUDCTL once, and compares channel 1 for 500 CPU clocks.
+It excludes subsequent STIMER, Init, frequency and routing changes. At
+6385d1a, 2,712 cases and 677,287 of 6,384,000 waveform clocks differ. Run
+`build/rmt-regression/pokey-poly-reference --slow-divider-single-diagnostic`
+after building the optional reference suite; `--slow-divider-single-test`
+instead returns failure while any difference remains. The diagnostic is
+included in the reference suite without treating these known differences as a
+pass for full POKEY accuracy.
+
+A local selector-pipeline prototype reduced that particular sweep to zero
+differences, but still diverged under some concurrent STIMER and Init changes.
+It has not been integrated; the sweep is a necessary check for a subsequent
+fix, not evidence that those other combinations are correct.
