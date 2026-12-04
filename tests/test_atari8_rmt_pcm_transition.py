@@ -51,6 +51,8 @@ class TestTransitionFixture(unittest.TestCase):
                          ["render","source","output","2","--timed-writes"])
         self.assertEqual(renderer_command("render","source","output",True,35586),
                          ["render","source","output","2","--timed-writes","--preroll=35586"])
+        self.assertEqual(renderer_command("render","source","output",True,None,True),
+                         ["render","source","output","2","--timed-writes","--init-trace"])
 
     def test_mute_and_retrigger_layout(self):
         track=bytes((0xc0,3,0x3e,5,0xc0,3,0x3e,57))

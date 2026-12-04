@@ -14,7 +14,7 @@ int main(int argc, char **argv)
     unsigned long seconds, diagnostic_clock=0, preroll=0;
     char *end;
     int16_t frame[2];
-    bool timed=false, command7=false, explicit_preroll=false;
+    bool timed=false, command7=false, explicit_preroll=false, init_trace=false;
     Atari8RmtTuning tuning={0};
     if (argc<4 || argc>8 || !*argv[3] || *argv[3]=='-') return 2;
     errno=0; seconds=strtoul(argv[3],&end,10);
@@ -28,11 +28,13 @@ int main(int argc, char **argv)
             explicit_preroll=true; continue;
         }
         if (!strcmp(argv[i],"--timed-writes")) { if (timed) return 2; timed=true; continue; }
+        if (!strcmp(argv[i],"--init-trace")) { if (init_trace) return 2; init_trace=true; continue; }
         if (!strcmp(argv[i],"--command7-audctl")) { if (command7) return 2; command7=true; continue; }
         if (diagnostic_clock || !*argv[i] || *argv[i]=='-') return 2;
         errno=0; diagnostic_clock=strtoul(argv[i],&end,10);
         if (errno || *end || diagnostic_clock<1700000u || diagnostic_clock>1850000u) return 2;
     }
+    if (init_trace && explicit_preroll) return 2;
     input=fopen(argv[1],"rb");
     if (!input) return 2;
     if (fseek(input,0,SEEK_END) || (size=ftell(input))<=0 || size>8L*1024*1024 ||
@@ -43,6 +45,21 @@ int main(int argc, char **argv)
     if (fclose(input)) ok=false;
     if (!ok || atari8_rmt_player_open(player,data,(size_t)size,0,48000,false)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
+    }
+    /* Approximation of one observed ASAP mono initialization. These are
+     * instruction-entry estimates, not verified bus-cycle timestamps; this
+     * diagnostic does not run the original player or establish hardware state. */
+    if (init_trace) {
+        atari8_core_step(&player->core,3230);
+        atari8_core_write(&player->core,8,0);
+        atari8_core_step(&player->core,6);
+        atari8_core_write(&player->core,15,3);
+        atari8_core_step(&player->core,7);
+        for (int reg=8;reg>=0;--reg) {
+            atari8_core_write(&player->core,(uint16_t)reg,0);
+            if (reg) atari8_core_step(&player->core,10);
+        }
+        atari8_core_step(&player->core,35568-3323);
     }
     /* Advance silent initial POKEY state without advancing the PCM timeline.
      * This is a startup-phase diagnostic, not a playback default. */

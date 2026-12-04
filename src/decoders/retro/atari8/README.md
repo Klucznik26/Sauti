@@ -4307,6 +4307,21 @@ does not resolve the channel-dependent startup difference and is not a
 suitable playback default.
 The preroll is a diagnostic initial condition, not an emulation of the
 reference player's complete initialization sequence.
+A further `--init-trace` diagnostic approximates one observed mono ASAP
+RMT initialization: after 3,230 clocks, AUDCTL=0, six clocks later SKCTL=3,
+then seven clocks later nine zero writes to registers 8 through 0, spaced
+ten clocks apart; the silent timeline reaches 35,568 clocks. The offsets
+are estimates derived from instruction-entry traces, not verified bus-cycle
+timestamps, and this is not execution of the original player. With
+`--timed-writes --init-trace`, the fitted 100 ms window gives lags +17,
++16, +17, +17 and polarities +1, +1, +1, -1 across channels 1–4, with
+mean correlations 0.99798–0.99816. This changes which channel is inverted
+but does not explain the final startup mismatch or validate hardware phase.
+It is a test-only option, mutually exclusive with `--preroll`:
+
+    python3 tests/probe_atari8_rmt_pcm_alignment.py build/rmt-regression/render \
+        /path/to/asapconv build/rmt-regression/registers /path/to/asapscan \
+        --timed-writes --init-trace
 A separate controlled excursion probe starts on one frequency, switches to
 another for 1, 2 or 4 video frames, and returns to the first. For four initial
 AUDF values and two intermediate values, all 24 cases matched the reference

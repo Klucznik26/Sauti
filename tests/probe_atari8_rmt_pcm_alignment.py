@@ -51,11 +51,14 @@ def main():
     parser.add_argument('--limit', type=int, default=40, help='maximum sample lag (0..1000)')
     parser.add_argument('--timed-writes', action='store_true', help='use Sauti staggered writes')
     parser.add_argument('--preroll', type=int, help='advance silent POKEY state by 0..1000000 clocks')
+    parser.add_argument('--init-trace', action='store_true', help='approximate one observed ASAP initialization')
     args = parser.parse_args()
     if not 0 <= args.limit <= 1000:
         parser.error('limit must be 0..1000')
     if args.preroll is not None and not 0 <= args.preroll <= 1000000:
         parser.error('preroll must be 0..1000000')
+    if args.preroll is not None and args.init_trace:
+        parser.error('init-trace and preroll are mutually exclusive')
     frequencies = (45, 60, 91, 108, 121, 217, 243)
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-pcm-align-') as tmp:
         directory = Path(tmp)
@@ -69,7 +72,7 @@ def main():
                 check_registers(module, directory, args.dump.resolve(),
                                 args.asapscan.resolve(), 25, 1, audf, audf, channel)
                 traces.append(render(module, args.renderer.resolve(), args.asapconv.resolve(),
-                                     directory, f'{channel}-{audf}', args.timed_writes, args.preroll))
+                                     directory, f'{channel}-{audf}', args.timed_writes, args.preroll, args.init_trace))
             for start_ms in (100, 1000):
                 score, lag, polarity, values = alignment(traces, start_ms * RATE // 1000,
                                                          2 * RATE // 5, args.limit)

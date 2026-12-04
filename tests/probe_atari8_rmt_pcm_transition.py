@@ -40,21 +40,23 @@ def fixture(first, middle, hold, start, track=None, mute=False):
     return b"\xff\xff"+struct.pack("<HH",0x4000,0x4000+length-1)+module
 
 
-def renderer_command(renderer, source, raw, timed_writes=False, preroll=None):
+def renderer_command(renderer, source, raw, timed_writes=False, preroll=None, init_trace=False):
     command=[str(renderer),str(source),str(raw),"2"]
     if timed_writes:
         command.append("--timed-writes")
     if preroll is not None:
         command.append(f"--preroll={preroll}")
+    if init_trace:
+        command.append("--init-trace")
     return command
 
 
-def render(module, renderer, asapconv, directory, label, timed_writes=False, preroll=None):
+def render(module, renderer, asapconv, directory, label, timed_writes=False, preroll=None, init_trace=False):
     source=directory/(label+".rmt")
     raw=directory/(label+".raw")
     wav=directory/(label+".wav")
     source.write_bytes(module)
-    subprocess.run(renderer_command(renderer,source,raw,timed_writes,preroll),check=True,capture_output=True)
+    subprocess.run(renderer_command(renderer,source,raw,timed_writes,preroll,init_trace),check=True,capture_output=True)
     subprocess.run([str(asapconv),"-o",str(wav),"-t","00:02","-R",str(RATE),str(source)],
                    check=True,capture_output=True)
     actual=raw.read_bytes()
