@@ -484,20 +484,36 @@ static void test_filter_disable_clock(unsigned low)
  * independent-slow configuration has remained stable. */
 static void test_slow_filter_mode_guard(void)
 {
+    const uint8_t fast_modes[]={0x20,0x40};
+    for (unsigned i=0;i<sizeof(fast_modes);++i) {
+        Atari8Pokey p;
+        atari8_pokey_reset(&p,false);
+        CHECK(atari8_pokey_write(&p,8,4));
+        CHECK(atari8_pokey_write(&p,5,0xaf));
+        atari8_pokey_step(&p,32);
+        p.counter[2]=100;
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)(4|fast_modes[i]))); atari8_pokey_step(&p,1);
+        CHECK(atari8_pokey_write(&p,8,4));
+        p.output[0]=0; p.output[2]=0; p.counter[0]=3; p.counter[2]=1;
+        p.phase28=27; p.borrow_skip_slow[2]=false; p.filter_latch[0]=1; p.filter_delay[0]=0;
+        atari8_pokey_step(&p,1);
+        CHECK(p.filter_delay[0]==2 && p.filter_sample[0]==0);
+        atari8_pokey_step(&p,2);
+        CHECK(p.filter_latch[0]==0);
+    }
+}
+
+/* A filter pulse interrupted by disable must not latch on re-enable. */
+static void test_fast_filter_interrupted_pulse(void)
+{
     Atari8Pokey p;
     atari8_pokey_reset(&p,false);
-    CHECK(atari8_pokey_write(&p,8,4));
-    CHECK(atari8_pokey_write(&p,5,0xaf));
-    atari8_pokey_step(&p,32);
-    p.counter[2]=100;
-    CHECK(atari8_pokey_write(&p,8,0x24)); atari8_pokey_step(&p,1);
-    CHECK(atari8_pokey_write(&p,8,4));
-    p.output[0]=0; p.output[2]=0; p.counter[0]=3; p.counter[2]=1;
-    p.phase28=27; p.borrow_skip_slow[2]=false; p.filter_latch[0]=1; p.filter_delay[0]=0;
+    CHECK(atari8_pokey_write(&p,8,0x24));
+    p.filter_timing_history=0xffffu;
+    p.filter_enabled_history[0]=4u;
+    p.output[0]=0; p.filter_latch[0]=1; p.counter[0]=30; p.counter[2]=2;
     atari8_pokey_step(&p,1);
-    CHECK(p.filter_delay[0]==2 && p.filter_sample[0]==0);
-    atari8_pokey_step(&p,2);
-    CHECK(p.filter_latch[0]==0);
+    CHECK(p.counter[2]==1 && p.filter_latch[0]==1);
 }
 
 /* Simultaneous filter/source events sample the source before its toggle. */
@@ -2236,6 +2252,7 @@ int main(void)
     test_join_stimer_waveform_reset_priority(0); test_join_stimer_waveform_reset_priority(2);
     test_stimer_canceled_borrow_switch(0); test_stimer_canceled_borrow_switch(2);
     test_fast_clock_transitions(0); test_fast_clock_transitions(2);
+    test_fast_filter_interrupted_pulse();
     test_slow_filter_mode_guard();
     test_filter_disable_clock(0); test_filter_disable_clock(1);
     test_deferred_filter_mode_changes();

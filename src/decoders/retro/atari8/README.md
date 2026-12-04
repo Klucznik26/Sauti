@@ -3682,16 +3682,19 @@ A local c012294 comparison covers both filter pairs, both slow dividers and
 all 256 combinations of AUDF 0–15 for source and filter. After explicit
 slow-divider alignment, the old code differed for 17,618,030 of 50,176,000
 sampled clocks; the first revision reduced that to 292,410 transient clocks.
-The current independent-slow-clock path models filter-enable history and
-updates the latch one clock before the waveform transition. It matches all
-50,176,000 sampled clocks in the same comparison and 7,920,000 additional
-clocks with randomized filter toggles and frequency writes. The optional
-reference suite requires exact agreement for these cases. Fast, linked and
-two-tone paths still use the earlier approximation, as do the first 16 clocks
-after leaving those modes or another incompatible state. A directed test
-checks that guard. Mode-switch timing and physical chip fidelity are not
-established by these checks. This shared POKEY
-behavior also affects SAP.
+The current independent-clock path tracks whether the filter remained enabled
+throughout its pulse and samples the filtered voice before coincident waveform
+changes. It covers slow timers and an independent fast channel 3. For each of
+those two configurations it matches 50,176,000 sampled clocks in the comparison
+above and 7,920,000 additional clocks with randomized filter toggles and
+frequency writes. The optional reference suite requires exact agreement for
+these cases. A directed test covers a pulse interrupted by filter disable.
+Linked and two-tone paths, the fast channel 1 path, and the first 16 clocks
+after a routing change retain the earlier approximation. In a separate
+randomized diagnostic that switches channel 3 between slow and fast, 1,908 of
+7,920,000 clocks differ from the reference, with a longest run of 211 clocks;
+it reports differences without claiming mode-switch completion. These checks
+do not establish physical chip fidelity. This shared behavior also affects SAP.
 Deferred channel-3 and channel-4 timer events now also capture the filtered
 voice (channels 1 and 2, respectively) rather than the filter clock's own
 waveform. Directed state-injection tests cover both filter pairs and both

@@ -671,14 +671,14 @@ static int filter_disable_test(void)
 
 /* Randomize filter enable and both AUDF values on every slow-clock phase.
  * The two models' divider phases are explicitly aligned. */
-static int slow_filter_random_test(void)
+static int slow_filter_random_test(bool fast, bool switch_clock)
 {
-    uint64_t compared=0;
+    uint64_t compared=0, mismatches=0; unsigned max_run=0;
     for (unsigned low=0;low<2u;++low) for (unsigned slow=0;slow<2u;++slow)
     for (uint32_t seed=1;seed<=20u;++seed) {
         ad_pokey reference; Atari8Pokey actual;
-        unsigned high=low+2u; uint8_t ctl=(uint8_t)(slow | (low ? 2u : 4u));
-        uint32_t random=seed;
+        unsigned high=low+2u; uint8_t ctl=(uint8_t)(slow | (low ? 2u : 4u) | (fast ? 0x20u : 0u));
+        uint32_t random=seed; unsigned run=0;
         ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
         actual.experimental_stimer=true;
         ad_pokey_write(&reference,W_SKCTL,0);
@@ -694,6 +694,11 @@ static int slow_filter_random_test(void)
         if (slow) actual.phase114=(actual.phase114+108u)%114u;
         else actual.phase28=(actual.phase28+22u)%28u;
         for (unsigned tick=0;tick<100000u;++tick) {
+            if (switch_clock && tick%1009u==0u) {
+                ctl^=0x20u;
+                ad_pokey_write(&reference,8,ctl);
+                if (!atari8_pokey_write(&actual,8,ctl)) return 1;
+            }
             random^=random<<13; random^=random>>17; random^=random<<5;
             if ((random&63u)==0u) {
                 ctl^=(uint8_t)(low ? 2u : 4u);
@@ -710,26 +715,33 @@ static int slow_filter_random_test(void)
             unsigned expected=15u*(reference.out[low]^reference.highpass_latch[low]);
             ++compared;
             if (atari8_pokey_level(&actual)!=expected) {
-                fprintf(stderr,"random filter mismatch low=%u slow=%u seed=%u tick=%u\n",
-                        low,slow,(unsigned)seed,tick);
-                return 1;
-            }
+                ++mismatches;
+                if (++run>max_run) max_run=run;
+                if (!switch_clock) {
+                    fprintf(stderr,"random filter mismatch low=%u slow=%u seed=%u tick=%u\n",
+                            low,slow,(unsigned)seed,tick);
+                    return 1;
+                }
+            } else run=0;
         }
     }
-    printf("PASS: %llu randomized slow-filter clocks\n",(unsigned long long)compared);
+    if (switch_clock)
+        printf("DIAGNOSTIC: %llu/%llu fast-clock-switch clocks differ, longest run %u\n",
+               (unsigned long long)mismatches,(unsigned long long)compared,max_run);
+    else printf("PASS: %llu randomized independent-filter clocks\n",(unsigned long long)compared);
     return 0;
 }
 
 /* Compare slow high-pass output against the independently supplied model,
  * including transient clocks after coincident source/filter events. */
-static int simultaneous_filter_test(void)
+static int simultaneous_filter_test(bool fast)
 {
     uint64_t compared=0, mismatches=0;
     for (unsigned low=0;low<2u;++low) for (unsigned slow=0;slow<2u;++slow)
     for (unsigned frequency=0;frequency<16u;++frequency)
     for (unsigned filter_frequency=0;filter_frequency<16u;++filter_frequency) {
         ad_pokey reference; Atari8Pokey actual;
-        uint8_t ctl=(uint8_t)(slow | (low ? 2u : 4u));
+        uint8_t ctl=(uint8_t)(slow | (low ? 2u : 4u) | (fast ? 0x20u : 0u));
         unsigned run=0, high=low+2u;
         ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
         actual.experimental_stimer=true;
@@ -1133,8 +1145,11 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--borrow-switch-test")) return fast_borrow_switch_test();
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
     if (argc==2 && !strcmp(argv[1],"--filter-disable-test")) return filter_disable_test();
-    if (argc==2 && !strcmp(argv[1],"--slow-filter-random-test")) return slow_filter_random_test();
-    if (argc==2 && !strcmp(argv[1],"--simultaneous-filter-test")) return simultaneous_filter_test();
+    if (argc==2 && !strcmp(argv[1],"--fast-filter-mode-diagnostic")) return slow_filter_random_test(false,true);
+    if (argc==2 && !strcmp(argv[1],"--fast-filter-random-test")) return slow_filter_random_test(true,false);
+    if (argc==2 && !strcmp(argv[1],"--fast-simultaneous-filter-test")) return simultaneous_filter_test(true);
+    if (argc==2 && !strcmp(argv[1],"--slow-filter-random-test")) return slow_filter_random_test(false,false);
+    if (argc==2 && !strcmp(argv[1],"--simultaneous-filter-test")) return simultaneous_filter_test(false);
     if (argc==2 && !strcmp(argv[1],"--gated-silent-start-test")) return gated_silent_start_test();
     if (argc==2 && !strcmp(argv[1],"--slow-frequency-test")) return slow_frequency_test();
     if (argc==2 && !strcmp(argv[1],"--clock-switch-test")) return clock_switch_test(false);
