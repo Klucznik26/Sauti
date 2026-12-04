@@ -8,6 +8,7 @@
 typedef struct {
     uint8_t audf[4], audc[4], audctl, skctl;
     uint8_t init_hold_clocks; /* saturates when the slow clock chains settle */
+    uint8_t init_pending_pulse; /* slow pulse already in flight at Init */
     uint32_t counter[4];
     /* Remaining fast-timer borrow cycles when switching to slow clock. */
     uint8_t fast_borrow[4];

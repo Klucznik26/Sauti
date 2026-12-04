@@ -1170,6 +1170,24 @@ static void test_settled_init_batching(void)
     }
 }
 
+static void test_init_pending_pulse_batching(void)
+{
+    Atari8Pokey batched, single;
+    atari8_pokey_reset(&batched,false);
+    atari8_pokey_reset(&single,false);
+    CHECK(atari8_pokey_write(&batched,1,0xaf));
+    CHECK(atari8_pokey_write(&single,1,0xaf));
+    atari8_pokey_step(&batched,23);
+    atari8_pokey_step(&single,23);
+    CHECK(atari8_pokey_write(&batched,15,0));
+    CHECK(atari8_pokey_write(&single,15,0));
+    CHECK(batched.init_pending_pulse==5u && single.init_pending_pulse==5u);
+    atari8_pokey_step(&batched,5);
+    for (unsigned i=0;i<5u;++i) atari8_pokey_step(&single,1);
+    CHECK(batched.output[0]==1u && single.output[0]==1u);
+    CHECK(batched.counter[0]==single.counter[0] && !batched.init_pending_pulse && !single.init_pending_pulse);
+}
+
 static void test_headless_inputs(void)
 {
     Atari8Pokey p;
@@ -2330,6 +2348,7 @@ int main(void)
     test_skctl_clocks(28);
     test_skctl_clocks(114);
     test_settled_init_batching();
+    test_init_pending_pulse_batching();
     test_polynomials();
     test_short_pattern(0, "000111011001010", 15);
     test_short_pattern(1, "1000001110010001010111101101001", 31);

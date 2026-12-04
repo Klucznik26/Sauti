@@ -186,6 +186,10 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
     if (reg == 8) {
         if (p->audctl != value) {
             uint8_t old = p->audctl, changed = old ^ value;
+            /* The old source pulse two clocks away has not passed the
+             * selector when the slow clock is changed during Init. */
+            if ((changed&1u) && !(p->skctl&3u) && p->init_pending_pulse==6u)
+                p->init_pending_pulse=0;
             p->audctl = value;
             /* Channel 3's fast clock affects filter 1, but not filter 2's
              * independent source or clock. Other routing changes affect both. */
@@ -521,6 +525,12 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             (value & 0x78u) != 0x10u && value != 0x20u)
             return false;
         bool was_initializing=!(p->skctl&3u);
+        if (!was_initializing && !(value&3u) && !p->experimental_slow_irq) {
+            /* Slow pulses due within two raw clocks, as well as pulses
+             * already in the output pipeline, can finish under Init. */
+            unsigned distance=slow_edge_distance(p,p->audctl);
+            p->init_pending_pulse=(uint8_t)(distance>0u && distance<=6u ? distance : 0u);
+        }
         p->skctl = value;
         if (!was_initializing && !(value&3u)) p->init_hold_clocks=0;
         if (was_initializing && (value&3u) && p->init_hold_clocks>=64u &&
@@ -636,6 +646,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             ((p->skctl & 4u) || tick114))
             ++p->pot_count;
         bool slow_tick = (p->audctl & 1) ? tick114 : tick28;
+        if (p->init_pending_pulse && !--p->init_pending_pulse) slow_tick=true;
         if (p->experimental_slow_irq) {
             /* Separate effective slow counter tick from the polynomial
              * clock and its IRQ observation. Calibrated to bridge
