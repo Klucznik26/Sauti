@@ -44,6 +44,7 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$out/pokey-poly-reference" --slow-divider-switch-diagnostic
     "$out/pokey-poly-reference" --linked-slow-divider-diagnostic
     "$out/pokey-poly-reference" --linked-slow-pending-unjoin-test
+    "$out/pokey-poly-reference" --linked-slow-early-unjoin-diagnostic
     "$out/pokey-poly-reference" --rmt-reset-linked-clock-diagnostic
     "$out/pokey-poly-reference" --rmt-reset-join-diagnostic
     "$out/pokey-poly-reference" --rmt-reset-join-init-diagnostic

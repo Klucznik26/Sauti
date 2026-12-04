@@ -3767,6 +3767,13 @@ high borrow, comparing both waveforms for 3,000 subsequent clocks. This
 guards a known-good boundary: an early prototype of the delayed pair reload
 failed it. Earlier unjoin timings and fast-clock transitions are not covered
 by that strict check and remain under investigation.
+The optional early-unjoin diagnostic now measures the two preceding clocks,
+with 16 cases for each position and 3,000 clocks per voice and case. Against
+c012294, the low voice differs on 23,092/48,000 and 23,100/48,000 clocks;
+the high voice differs on 32/48,000 and 16/48,000 respectively. The test
+reports these known differences rather than treating them as a pass. Following
+the settled-Init correction, reference tests use the resulting phase directly
+instead of applying the former six-clock manual phase adjustment.
 The optional `--rmt-reset-linked-clock-diagnostic` starts from the RMT
 player's default reset without issuing STIMER. It aligns the reference's
 slow divider phases by 3 and 30 clocks and switches a linked pair's fast
@@ -3778,7 +3785,7 @@ not evidence of physical-chip accuracy.
 Two additional optional diagnostics switch the join bit and vary both AUDF
 bytes from the same RMT reset. With aligned initial phases, the current
 model differs from c012294 for 308,430/1,560,000 waveform clocks; adding a
-two-clock SKCTL Init hold every 997 clocks gives 680,428/1,560,000. The
+two-clock SKCTL Init hold every 997 clocks gives 678,534/1,560,000. The
 local join prototype gives zero in the first case but 727,002 differences
 with Init. The Init experiment compares the models after their slow-clock
 phases are reset and is not a hardware measurement; it exposes an additional

@@ -36,8 +36,7 @@ static int clock_switch_stress(bool linked_mode, bool strict, bool both, bool va
             !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
         ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
         if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
-        if (slow) actual.phase114=(actual.phase114+108u)%114u;
-        else actual.phase28=(actual.phase28+22u)%28u;
+        /* Settled Init already aligns both default slow-clock phases. */
         for (unsigned tick=1;tick<=50000u;++tick) {
             random^=random<<13; random^=random>>17; random^=random<<5;
             if ((random&63u)==2u) {
@@ -100,8 +99,7 @@ static int linked_pending_reload_diagnostic(void)
             !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
         ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
         if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
-        if (slow) actual.phase114=(actual.phase114+108u)%114u;
-        else actual.phase28=(actual.phase28+22u)%28u;
+        /* Settled Init already aligns both default slow-clock phases. */
         for (unsigned tick=1;tick<=switch_tick+173u;++tick) {
             if (tick==switch_tick) {
                 ad_pokey_write(&reference,W_AUDCTL,(uint8_t)(fast|slow|join));
@@ -140,8 +138,10 @@ static int linked_pending_reload_test(int stimer_at, bool before_edge, bool unjo
   /* Default reset is immediate; advance the reference through its T+4
    * STIMER reload and align the selected slow divider. */
   if (default_reset) ad_pokey_advance(&ref,4);
-  if(slow)p.phase114=(p.phase114+(default_reset ? 112u : 108u))%114;
-  else p.phase28=(p.phase28+(default_reset ? 26u : 22u))%28;
+  if (default_reset) {
+   if(slow)p.phase114=(p.phase114+4u)%114u;
+   else p.phase28=(p.phase28+4u)%28u;
+  }
   int valid=1; for(unsigned t=1;t<sw;t++){ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(t>=1000&&(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1]))valid=0;}
   unsigned phase=slow?p.phase114:p.phase28, period=slow?114:28, d=(period-phase)%period;
   if (!valid) continue;
@@ -188,7 +188,7 @@ static int pending_unjoin_test(int stimer_at, bool last_low) {
   ad_pokey_write(&ref,2*(ch+1),hi);atari8_pokey_write(&p,2*(ch+1),hi);
   for(unsigned j=0;j<2;j++){ad_pokey_write(&ref,2*(ch+j)+1,0xaf);atari8_pokey_write(&p,2*(ch+j)+1,0xaf);}
   ad_pokey_write(&ref,W_SKCTL,3);ad_pokey_write(&ref,W_STIMER,0);atari8_pokey_write(&p,15,3);atari8_pokey_write(&p,9,0);
-  if(slow)p.phase114=(p.phase114+108)%114;else p.phase28=(p.phase28+22)%28;
+
   int valid=1;for(unsigned t=1;t<sw;t++){ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(t>=1000&&(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1]))valid=0;}
   unsigned phase=slow?p.phase114:p.phase28,period=slow?114:28,d=(period-phase)%period;
   if(!valid || p.counter[ch+1]!=1u || d<2 || d>4 || delta>=d || (last_low ? p.counter[ch]!=1u : p.counter[ch]<=delta+4u))continue;
@@ -216,7 +216,7 @@ static int pending_both_unjoin_test(int stimer_at) {
   ad_pokey_write(&ref,2*(ch+1),hi);atari8_pokey_write(&p,2*(ch+1),hi);
   for(unsigned j=0;j<2;j++){ad_pokey_write(&ref,2*(ch+j)+1,0xaf);atari8_pokey_write(&p,2*(ch+j)+1,0xaf);}
   ad_pokey_write(&ref,W_SKCTL,3);ad_pokey_write(&ref,W_STIMER,0);atari8_pokey_write(&p,15,3);atari8_pokey_write(&p,9,0);
-  if(slow)p.phase114=(p.phase114+108)%114;else p.phase28=(p.phase28+22)%28;
+
   int valid=1;for(unsigned t=1;t<sw;t++){ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(t>=1000&&(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1]))valid=0;}
   unsigned phase=slow?p.phase114:p.phase28,period=slow?114:28,d=(period-phase)%period;
   if(!valid || p.counter[ch+1]!=1u || d<2 || d>4 || delta>=d || (p.counter[ch]<=delta || p.counter[ch]>delta+4u))continue;
@@ -244,7 +244,7 @@ static int pending_rejoin_test(int stimer_at, bool delay_write, bool short_low) 
   ad_pokey_write(&ref,2*(ch+1),hi);atari8_pokey_write(&p,2*(ch+1),hi);
   for(unsigned j=0;j<2;j++){ad_pokey_write(&ref,2*(ch+j)+1,0xaf);atari8_pokey_write(&p,2*(ch+j)+1,0xaf);}
   ad_pokey_write(&ref,W_SKCTL,3);ad_pokey_write(&ref,W_STIMER,0);atari8_pokey_write(&p,15,3);atari8_pokey_write(&p,9,0);
-  if(slow)p.phase114=(p.phase114+108)%114;else p.phase28=(p.phase28+22)%28;
+
   int valid=1;for(unsigned t=1;t<sw;t++){ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(t>=1000&&(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1]))valid=0;}
   unsigned phase=slow?p.phase114:p.phase28,period=slow?114:28,d=(period-phase)%period;
   if(!valid || delta>=p.counter[ch+1] ||
@@ -274,7 +274,7 @@ static int linked_rejoin_masked_test(bool stimer) {
   ad_pokey_write(&ref,2*(ch+1),hi);atari8_pokey_write(&p,2*(ch+1),hi);
   for(unsigned j=0;j<2;j++){ad_pokey_write(&ref,2*(ch+j)+1,0xaf);atari8_pokey_write(&p,2*(ch+j)+1,0xaf);}
   ad_pokey_write(&ref,W_SKCTL,3);ad_pokey_write(&ref,W_STIMER,0);atari8_pokey_write(&p,15,3);atari8_pokey_write(&p,9,0);
-  if(slow)p.phase114=(p.phase114+108)%114;else p.phase28=(p.phase28+22)%28;
+
   int valid=1;for(unsigned t=1;t<sw;t++){ad_pokey_advance(&ref,1);atari8_pokey_step(&p,1);if(t>=1000&&(ref.out[ch]!=p.output[ch]||ref.out[ch+1]!=p.output[ch+1]))valid=0;}
   unsigned phase=slow?p.phase114:p.phase28,period=slow?114:28,d=(period-phase)%period;
   if(!valid || !d || d>4 || delta>=d || p.counter[ch]<=delta+4 || p.counter[ch+1]<p.counter[ch]+3 || (p.counter[ch+1]-p.counter[ch]-3)%256 || (p.counter[ch+1]-p.counter[ch]-3)/256>=256)continue;
@@ -496,8 +496,10 @@ static int fast_borrow_phase_test(bool before_borrow)
             !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
         ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
         if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
-        if (slow) actual.phase114=(actual.phase114+(experimental ? 111u : 108u))%114u;
-        else actual.phase28=(actual.phase28+(experimental ? 25u : 22u))%28u;
+        if (experimental) {
+            if (slow) actual.phase114=(actual.phase114+111u)%114u;
+            else actual.phase28=(actual.phase28+25u)%28u;
+        }
         ad_pokey_advance(&reference,100u+phase); atari8_pokey_step(&actual,100u+phase);
         unsigned wait=0;
         while (actual.counter[ch]!=pending && wait++<100u) {
@@ -550,8 +552,7 @@ static int slow_frequency_test(void)
             !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
         ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
         if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
-        if (slow) actual.phase114=(actual.phase114+108u)%114u;
-        else actual.phase28=(actual.phase28+22u)%28u;
+        /* Settled Init already aligns both default slow-clock phases. */
         for (unsigned tick=1;tick<=50000u;++tick) {
             random^=random<<13; random^=random>>17; random^=random<<5;
             if ((random&7u)==0u) {
@@ -598,8 +599,7 @@ static int clock_switch_test(bool stimer)
             !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
         ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
         if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
-        if (slow) actual.phase114=(actual.phase114+108u)%114u;
-        else actual.phase28=(actual.phase28+22u)%28u;
+        /* Settled Init already aligns both default slow-clock phases. */
         for (unsigned tick=1;tick<=50000u;++tick) {
             random^=random<<13; random^=random>>17; random^=random<<5;
             if ((random&1023u)==2u) {
@@ -650,8 +650,7 @@ static int slow_divider_switch_diagnostic(unsigned period)
             !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
         ad_pokey_write(&reference,15,3); ad_pokey_write(&reference,9,0);
         if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
-        actual.phase28=(actual.phase28+22u)%28u;
-        actual.phase114=(actual.phase114+108u)%114u;
+
         for (unsigned tick=0;tick<100000u;++tick) {
             if (tick%period==0u) {
                 ctl^=1u; ad_pokey_write(&reference,8,ctl);
@@ -709,8 +708,7 @@ static int linked_slow_divider_diagnostic(void)
             }
             ad_pokey_write(&reference,15,3); ad_pokey_write(&reference,9,0);
             if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
-            actual.phase28=(actual.phase28+22u)%28u;
-            actual.phase114=(actual.phase114+108u)%114u;
+
             for (unsigned tick=0;tick<40000u;++tick) {
                 if (switching && tick%1009u==0u) {
                     ctl^=1u; ad_pokey_write(&reference,8,ctl);
@@ -745,11 +743,12 @@ static int linked_slow_divider_diagnostic(void)
 
 /* Unlink while a slow joined high borrow is in flight. Trigger from the
  * reference pipeline, independently of Sauti's representation of timers. */
-static int linked_slow_pending_unjoin_test(void)
+static int linked_slow_pending_unjoin_test(bool diagnostic)
 {
     unsigned cases=0;
+    uint64_t compared[2][2]={{0}}, mismatches[2][2]={{0}};
     for (unsigned pair=0;pair<2u;++pair) for (unsigned slow=0;slow<2u;++slow)
-    for (unsigned frequency=0;frequency<4u;++frequency) for (unsigned age=2;age<=3u;++age) {
+    for (unsigned frequency=0;frequency<4u;++frequency) for (unsigned age=diagnostic ? 0u : 2u;age<=(diagnostic ? 1u : 3u);++age) {
         ad_pokey reference; Atari8Pokey actual;
         unsigned low=2u*pair, ref_high=pair ? 2u : 1u, tick;
         uint8_t ctl=(uint8_t)((pair ? 8u : 16u)|slow);
@@ -771,8 +770,6 @@ static int linked_slow_pending_unjoin_test(void)
         }
         ad_pokey_write(&reference,15,3); ad_pokey_write(&reference,9,0);
         if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
-        actual.phase28=(actual.phase28+22u)%28u;
-        actual.phase114=(actual.phase114+108u)%114u;
         for (tick=0;tick<5000u;++tick) {
             ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
             if (tick>100u && reference.timer_reload_delay[ref_high]==2u) break;
@@ -786,15 +783,24 @@ static int linked_slow_pending_unjoin_test(void)
         if (!atari8_pokey_write(&actual,8,ctl)) return 1;
         for (tick=0;tick<3000u;++tick) {
             ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
-            for (unsigned voice=0;voice<2u;++voice) if (actual.output[low+voice]!=reference.out[low+voice]) {
-                printf("FAIL: linked slow unjoin pair=%u slow=%u frequency=%u age=%u voice=%u tick=%u\n",
-                       pair,slow,frequency,age,voice,tick);
-                return 1;
+            for (unsigned voice=0;voice<2u;++voice) {
+                if (diagnostic) ++compared[age][voice];
+                if (actual.output[low+voice]!=reference.out[low+voice]) {
+                    if (diagnostic) { ++mismatches[age][voice]; continue; }
+                    printf("FAIL: linked slow unjoin pair=%u slow=%u frequency=%u age=%u voice=%u tick=%u\n",
+                           pair,slow,frequency,age,voice,tick);
+                    return 1;
+                }
             }
         }
         ++cases;
     }
-    printf("PASS: %u linked slow pending-unjoin cases (both waveforms)\n",cases);
+    if (diagnostic) {
+        for (unsigned age=0;age<2u;++age) for (unsigned voice=0;voice<2u;++voice)
+            printf("DIAGNOSTIC: linked slow unjoin age=%u voice=%u: %llu/%llu clocks differ\n",
+                   age,voice,(unsigned long long)mismatches[age][voice],
+                   (unsigned long long)compared[age][voice]);
+    } else printf("PASS: %u linked slow pending-unjoin cases (both waveforms)\n",cases);
     return 0;
 }
 
@@ -848,9 +854,9 @@ static int rmt_reset_linked_clock_diagnostic(bool joining, bool init_hold)
     return 0;
 }
 
-/* A settled Init hold gives both shared slow clocks a reproducible phase.
- * Preludes stop before the reference's first raw pulse; pending-pulse
- * handling at Init entry is a separate unresolved behavior. */
+/* A settled Init hold gives each shared slow clock a reproducible phase.
+ * Preludes stop before the reference's first raw pulse; the separate
+ * Init-entry test exercises pulses already in flight. */
 static int long_init_waveform_test(void)
 {
     unsigned cases=0;
@@ -1012,8 +1018,7 @@ static int filter_disable_test(void)
             !atari8_pokey_write(&actual,(uint8_t)(2u*low+1u),0xaf)) return 1;
         ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
         if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
-        if (slow) actual.phase114=(actual.phase114+108u)%114u;
-        else actual.phase28=(actual.phase28+22u)%28u;
+        /* Settled Init already aligns both default slow-clock phases. */
         for (unsigned tick=0;tick<3000u;++tick) {
             ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
             if (tick>300u && !reference.highpass_latch[low] && !actual.filter_latch[low] &&
@@ -1057,8 +1062,7 @@ static int slow_filter_random_test(bool fast, bool switch_clock, unsigned switch
             !atari8_pokey_write(&actual,(uint8_t)(2u*high+1u),0xa0)) return 1;
         ad_pokey_write(&reference,15,3); ad_pokey_write(&reference,9,0);
         if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
-        if (slow) actual.phase114=(actual.phase114+108u)%114u;
-        else actual.phase28=(actual.phase28+22u)%28u;
+        /* Settled Init already aligns both default slow-clock phases. */
         for (unsigned tick=0;tick<100000u;++tick) {
             if (switch_clock && tick%switch_period==0u) {
                 ctl^=0x20u;
@@ -1127,8 +1131,7 @@ static int simultaneous_filter_test(bool fast)
             !atari8_pokey_write(&actual,(uint8_t)(high*2u+1u),0xa0)) return 1;
         ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
         if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
-        if (slow) actual.phase114=(actual.phase114+108u)%114u;
-        else actual.phase28=(actual.phase28+22u)%28u;
+        /* Settled Init already aligns both default slow-clock phases. */
         for (unsigned tick=0;tick<50000u;++tick) {
             ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
             if (tick<1000u) continue;
@@ -1174,8 +1177,7 @@ static int gated_silent_start_test(void)
         ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
         if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
         if (!stimer) { ad_pokey_advance(&reference,4); atari8_pokey_step(&actual,4); }
-        if (slow) actual.phase114=(actual.phase114+108u)%114u;
-        else actual.phase28=(actual.phase28+22u)%28u;
+        /* Settled Init already aligns both default slow-clock phases. */
         ad_pokey_advance(&reference,1000u+pre*7u); atari8_pokey_step(&actual,1000u+pre*7u);
         ad_pokey_write(&reference,(uint8_t)(ch*2u),audf);
         ad_pokey_write(&reference,(uint8_t)(ch*2u+1u),audc);
@@ -1218,8 +1220,7 @@ static int compare_waveforms(void)
             !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0x8f)) return 1;
         ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
         if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
-        /* Align the first slow timer event to the independent reference. */
-        actual.phase28=(actual.phase28+22u)%28u;
+
         for (unsigned tick=0;tick<12000u;++tick) {
             ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
             if (tick>=100u && actual.output[ch]!=reference.out[ch]) {
@@ -1342,7 +1343,7 @@ static int stimer_join_mode_test(void) {
   for(unsigned j=0;j<2;j++){ad_pokey_write(&r,2*(ch+j)+1,0xaf);atari8_pokey_write(&p,2*(ch+j)+1,0xaf);}
   ad_pokey_write(&r,15,3);atari8_pokey_write(&p,15,3);
   ad_pokey_write(&r,9,0);atari8_pokey_write(&p,9,0);
-  if(slow)p.phase114=(p.phase114+108u)%114u;else p.phase28=(p.phase28+22u)%28u;
+
   ad_pokey_advance(&r,offset);atari8_pokey_step(&p,offset);
   ad_pokey_write(&r,8,((old_fast^clock_switch)?fast:0)|slow|(unjoin?0:join));atari8_pokey_write(&p,8,((old_fast^clock_switch)?fast:0)|slow|(unjoin?0:join));
   if(change){ad_pokey_write(&r,2*ch,(low+7)%256);atari8_pokey_write(&p,2*ch,(low+7)%256);ad_pokey_write(&r,2*(ch+1),hi+3);atari8_pokey_write(&p,2*(ch+1),hi+3);}
@@ -1363,7 +1364,7 @@ static int stimer_pending_mode_test(bool diagnostic, bool linked_first) {
   ad_pokey_write(&r,2*(ch+1),hi);atari8_pokey_write(&p,2*(ch+1),hi);
   for(unsigned j=0;j<2;j++){ad_pokey_write(&r,2*(ch+j)+1,0xaf);atari8_pokey_write(&p,2*(ch+j)+1,0xaf);}
   ad_pokey_write(&r,15,3);atari8_pokey_write(&p,15,3);ad_pokey_write(&r,9,0);atari8_pokey_write(&p,9,0);
-  if(slow)p.phase114=(p.phase114+108u)%114u;else p.phase28=(p.phase28+22u)%28u;
+
   unsigned t; int valid=1;for(t=0;t<2000;t++){ad_pokey_advance(&r,1);atari8_pokey_step(&p,1);if(t>100&&(r.out[ch]!=p.output[ch]||r.out[ch+1]!=p.output[ch+1]))valid=0;if(t>100 && !p.stimer_delay && p.counter[ch]==remain && p.stimer_fast_pending[ch])break;}
   if(!valid || t==2000)continue;
   ad_pokey_write(&r,9,0);atari8_pokey_write(&p,9,0);
@@ -1385,7 +1386,7 @@ static int repeated_stimer_test(void) {
   ad_pokey_write(&r,2*(ch+1),hi);atari8_pokey_write(&p,2*(ch+1),hi);
   for(unsigned j=0;j<2;j++){ad_pokey_write(&r,2*(ch+j)+1,0xaf);atari8_pokey_write(&p,2*(ch+j)+1,0xaf);}
   ad_pokey_write(&r,15,3);atari8_pokey_write(&p,15,3);ad_pokey_write(&r,9,0);atari8_pokey_write(&p,9,0);
-  if(slow)p.phase114=(p.phase114+108u)%114u;else p.phase28=(p.phase28+22u)%28u;
+
   unsigned valid=1;for(unsigned t=0;t<200u+phase;t++){ad_pokey_advance(&r,1);atari8_pokey_step(&p,1);if(t>100&&(r.out[ch]!=p.output[ch]||r.out[ch+1]!=p.output[ch+1]))valid=0;}if(!valid)continue;
   ad_pokey_write(&r,9,0);atari8_pokey_write(&p,9,0);
   for(unsigned t=0;t<delta;t++){ad_pokey_advance(&r,1);atari8_pokey_step(&p,1);if(r.out[ch]!=p.output[ch]||r.out[ch+1]!=p.output[ch+1])valid=0;}if(!valid)continue;
@@ -1406,7 +1407,7 @@ static int linked_clock_transition_diagnostic(void) {
   ad_pokey_write(&r,2*ch,lo);atari8_pokey_write(&p,2*ch,lo);ad_pokey_write(&r,2*(ch+1),hi);atari8_pokey_write(&p,2*(ch+1),hi);
   for(unsigned j=0;j<2;j++){ad_pokey_write(&r,2*(ch+j)+1,0xaf);atari8_pokey_write(&p,2*(ch+j)+1,0xaf);}
   ad_pokey_write(&r,15,3);atari8_pokey_write(&p,15,3);ad_pokey_write(&r,9,0);atari8_pokey_write(&p,9,0);
-  if(slow)p.phase114=(p.phase114+108u)%114u;else p.phase28=(p.phase28+22u)%28u;
+
   int valid=1;for(unsigned t=1;t<sw;t++){ad_pokey_advance(&r,1);atari8_pokey_step(&p,1);if(t>=sw-200u && (r.out[ch]!=p.output[ch]||r.out[ch+1]!=p.output[ch+1]))valid=0;}
   unsigned phase=slow?p.phase114:p.phase28,period=slow?114:28,d=(period-phase)%period;
   if(!valid || d<=4 || p.counter[ch]<=4u || p.counter[ch+1]<p.counter[ch]+(to_fast?0u:3u) ||
@@ -1513,7 +1514,8 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-switch-diagnostic")) return slow_divider_switch_diagnostic(1009u);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-divider-diagnostic")) return linked_slow_divider_diagnostic();
-    if (argc==2 && !strcmp(argv[1],"--linked-slow-pending-unjoin-test")) return linked_slow_pending_unjoin_test();
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-pending-unjoin-test")) return linked_slow_pending_unjoin_test(false);
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-early-unjoin-diagnostic")) return linked_slow_pending_unjoin_test(true);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-linked-clock-diagnostic")) return rmt_reset_linked_clock_diagnostic(false,false);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,false);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-init-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,true);
