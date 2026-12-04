@@ -848,6 +848,44 @@ static int rmt_reset_linked_clock_diagnostic(bool joining, bool init_hold)
     return 0;
 }
 
+/* A settled Init hold gives both shared slow clocks a reproducible phase.
+ * Preludes stop before the reference's first raw pulse; pending-pulse
+ * handling at Init entry is a separate unresolved behavior. */
+static int long_init_waveform_test(void)
+{
+    unsigned cases=0;
+    for (unsigned slow=0;slow<2u;++slow) for (unsigned ch=0;ch<4u;++ch)
+    for (unsigned prelude=0;prelude<19u;++prelude) for (unsigned hold=64u;hold<=128u;hold+=32u)
+    for (unsigned frequency=0;frequency<4u;++frequency) {
+        ad_pokey reference; Atari8Pokey actual;
+        ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
+        ad_pokey_write(&reference,15,3);
+        ad_pokey_write(&reference,8,(uint8_t)slow);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch),(uint8_t)frequency);
+        ad_pokey_write(&reference,(uint8_t)(2u*ch+1u),0xaf);
+        if (!atari8_pokey_write(&actual,8,(uint8_t)slow) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch),(uint8_t)frequency) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
+        ad_pokey_advance(&reference,prelude); atari8_pokey_step(&actual,prelude);
+        ad_pokey_write(&reference,15,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,hold); atari8_pokey_step(&actual,hold);
+        ad_pokey_write(&reference,15,3);
+        if (!atari8_pokey_write(&actual,15,3)) return 1;
+        for (unsigned tick=0;tick<1000u;++tick) {
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (actual.output[ch]!=reference.out[ch]) {
+                printf("FAIL: long Init slow=%u channel=%u prelude=%u hold=%u frequency=%u tick=%u\n",
+                       slow,ch,prelude,hold,frequency,tick);
+                return 1;
+            }
+        }
+        ++cases;
+    }
+    printf("PASS: %u settled Init waveform cases\n",cases);
+    return 0;
+}
+
 /* A filter-disable write is observable only after a chip clock. */
 static int filter_disable_test(void)
 {
@@ -1370,6 +1408,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-linked-clock-diagnostic")) return rmt_reset_linked_clock_diagnostic(false,false);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,false);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-init-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,true);
+    if (argc==2 && !strcmp(argv[1],"--long-init-waveform-test")) return long_init_waveform_test();
     if (argc==2 && !strcmp(argv[1],"--filter-disable-test")) return filter_disable_test();
     if (argc==2 && !strcmp(argv[1],"--fast-filter-mode-test")) {
         const unsigned periods[]={7u,13u,53u,1009u};

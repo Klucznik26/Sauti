@@ -47,6 +47,7 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$out/pokey-poly-reference" --rmt-reset-linked-clock-diagnostic
     "$out/pokey-poly-reference" --rmt-reset-join-diagnostic
     "$out/pokey-poly-reference" --rmt-reset-join-init-diagnostic
+    "$out/pokey-poly-reference" --long-init-waveform-test
     "$out/pokey-poly-reference" --filter-disable-test
 fi
 

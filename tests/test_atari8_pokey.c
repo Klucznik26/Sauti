@@ -1135,7 +1135,7 @@ static void test_skctl_clocks(unsigned divider)
     atari8_pokey_step(&p, 400);
     CHECK(p.output[1] == 1 && p.counter[1] == 1);
     CHECK(atari8_pokey_write(&p, 15, 1));
-    unsigned first = divider == 114 ? 78u : 19u;
+    unsigned first = divider == 114 ? 84u : 25u;
     atari8_pokey_step(&p, first - 1);
     CHECK(p.output[1] == 1);
     atari8_pokey_step(&p, 1);
@@ -1143,6 +1143,31 @@ static void test_skctl_clocks(unsigned divider)
     check_irq(&p, 0xfc);
     atari8_pokey_step(&p, divider);
     CHECK(p.output[1] == 1);
+}
+
+static void test_settled_init_batching(void)
+{
+    Atari8Pokey batched, single;
+    atari8_pokey_reset(&batched,false);
+    atari8_pokey_reset(&single,false);
+    CHECK(atari8_pokey_write(&batched,15,0));
+    CHECK(atari8_pokey_write(&single,15,0));
+    atari8_pokey_step(&batched,32);
+    for (unsigned i=0;i<32u;++i) atari8_pokey_step(&single,1);
+    /* A repeated Init write does not restart the hold duration. */
+    CHECK(atari8_pokey_write(&batched,15,0));
+    CHECK(atari8_pokey_write(&single,15,0));
+    atari8_pokey_step(&batched,32);
+    for (unsigned i=0;i<32u;++i) atari8_pokey_step(&single,1);
+    CHECK(atari8_pokey_write(&batched,15,3));
+    CHECK(atari8_pokey_write(&single,15,3));
+    for (unsigned tick=0;tick<200u;++tick) {
+        atari8_pokey_step(&batched,1);
+        atari8_pokey_step(&single,1);
+        CHECK(batched.phase28==single.phase28 && batched.phase114==single.phase114);
+        for (unsigned ch=0;ch<4u;++ch)
+            CHECK(batched.output[ch]==single.output[ch] && batched.counter[ch]==single.counter[ch]);
+    }
 }
 
 static void test_headless_inputs(void)
@@ -2304,6 +2329,7 @@ int main(void)
     test_random_mode_switch();
     test_skctl_clocks(28);
     test_skctl_clocks(114);
+    test_settled_init_batching();
     test_polynomials();
     test_short_pattern(0, "000111011001010", 15);
     test_short_pattern(1, "1000001110010001010111101101001", 31);
