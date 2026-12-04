@@ -7,6 +7,7 @@
 /* Experimental internal interface, not the public MaktabaSauti API. */
 typedef struct {
     uint8_t audf[4], audc[4], audctl, skctl;
+    bool initial_poly_delay; /* long noise chain retains reset for one clock */
     uint8_t init_entry_phase114; /* phase before Init resets the divider */
     uint8_t init_hold_clocks; /* saturates when the slow clock chains settle */
     uint8_t init_pending_pulse; /* slow pulse already in flight at Init */

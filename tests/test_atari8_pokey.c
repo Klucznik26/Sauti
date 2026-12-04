@@ -2427,12 +2427,24 @@ static void test_selector_revert_on_init(void)
     CHECK(p.output[0]==0u);
 }
 
+static void test_rmt_reset_silent_noise_phase(void)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false);
+    /* Match the slow-divider phase of the reference's settled release. */
+    p.phase28=3u; p.phase114=30u;
+    atari8_pokey_step(&p,25);
+    /* The silent first channel must not latch the next noise bit early. */
+    CHECK(p.output[0]==0u);
+}
+
 int main(void)
 {
     test_slow_selector_pending_edge();
     test_slow_selector_settled_init();
     test_short_init_15khz_phase();
     test_selector_revert_on_init();
+    test_rmt_reset_silent_noise_phase();
     for (unsigned f = 0; f < 256; ++f) {
         test_period(28, f, false);
         test_period(114, f, true);

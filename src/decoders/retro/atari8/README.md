@@ -4339,6 +4339,16 @@ its common lag was +17 samples. Aligning that edge alone therefore did not
 resolve startup PCM. The existing native `test_mute_phase` separately checks
 that Sauti's timer continues while AUDC volume is zero; that is not the
 same operation as ASAP's external channel-mute control.
+
+At deterministic RMT reset, the long noise chain now retains its reset
+state for the first running clock. With both slow prescaler phases explicitly
+aligned to c012294, a strict test covers all 256 AUDF values on each channel,
+with frequency and pure-tone writes at the observed staggered offsets:
+3,072,000 waveform clocks match. Previously channel 1 differed beginning at
+clock 24, before its audible write, in all 256 cases. The aligned prescaler
+is a test setup, so this does not establish full startup or hardware timing.
+The seven-tone ASAP PCM alignment with staggered writes was unchanged by
+this correction; its separate startup/polarity differences remain open.
 A separate controlled excursion probe starts on one frequency, switches to
 another for 1, 2 or 4 video frames, and returns to the first. For four initial
 AUDF values and two intermediate values, all 24 cases matched the reference

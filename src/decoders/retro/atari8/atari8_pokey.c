@@ -181,6 +181,7 @@ static void clock_waveform(Atari8Pokey *p, unsigned ch)
 void atari8_pokey_reset(Atari8Pokey *p, bool ntsc)
 {
     memset(p, 0, sizeof(*p));
+    p->initial_poly_delay = true;
     p->clock_hz = ntsc ? 1789773u : 1773447u;
     /* Deterministic playback reset, not physical power-up state. */
     p->skctl = 3;
@@ -757,7 +758,13 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     --p->counter[ch];
             p->mux_init_credit=false;
         }
+        /* At deterministic reset the long chain retains its held state for
+         * the first running clock. The short polynomial chains already use
+         * their running phase; preserve only the long chain's state. */
+        uint32_t previous_shared=p->poly_shared;
         clock_noise(p, initializing);
+        if (p->initial_poly_delay && !initializing) p->poly_shared=previous_shared;
+        p->initial_poly_delay=false;
         bool tick28 = !initializing && ++p->phase28 == 28;
         bool tick114 = !initializing && ++p->phase114 == 114;
         if (tick28)

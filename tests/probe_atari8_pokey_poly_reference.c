@@ -1211,6 +1211,36 @@ static int linked_slow_pending_unjoin_test(bool diagnostic, bool stimer, bool mo
 /* RMT starts from the library reset and does not issue STIMER. The two
  * reset models start their slow dividers in different phases, so align
  * both explicitly before comparing their subsequent digital waveforms. */
+/* RMT starts without an explicit Init or STIMER. Align only the slow
+ * prescalers to the reference's release; leave noise and outputs at reset. */
+static int rmt_reset_silent_start_test(void)
+{
+    uint64_t compared=0;
+    for (unsigned ch=0;ch<4u;++ch) for (unsigned frequency=0;frequency<256u;++frequency) {
+        ad_pokey reference; Atari8Pokey actual;
+        ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
+        ad_pokey_write(&reference,15,3);
+        actual.phase28=3u; actual.phase114=30u;
+        for (unsigned tick=0;tick<3000u;++tick) {
+            if (tick==37u+16u*ch) {
+                ad_pokey_write(&reference,(uint8_t)(2u*ch),(uint8_t)frequency);
+                if (!atari8_pokey_write(&actual,(uint8_t)(2u*ch),(uint8_t)frequency)) return 1;
+            }
+            if (tick==41u+16u*ch) {
+                ad_pokey_write(&reference,(uint8_t)(2u*ch+1u),0xaf);
+                if (!atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),0xaf)) return 1;
+            }
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1); ++compared;
+            if (actual.output[ch]!=reference.out[ch]) {
+                fprintf(stderr,"FAIL: RMT reset startup ch=%u frequency=%u tick=%u\n",ch,frequency,tick);
+                return 1;
+            }
+        }
+    }
+    printf("PASS: %llu aligned RMT-reset silent-start waveform clocks\n",(unsigned long long)compared);
+    return 0;
+}
+
 static int rmt_reset_linked_clock_diagnostic(bool joining, bool init_hold)
 {
     uint64_t compared=0, mismatch=0;
@@ -2038,6 +2068,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--linked-slow-fast-filter-pending-test")) return linked_slow_pending_unjoin_test(true,false,true,true,false,true);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-fast-filter-pending-write-test")) return linked_slow_pending_unjoin_test(true,false,true,true,true,true);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-linked-clock-diagnostic")) return rmt_reset_linked_clock_diagnostic(false,false);
+    if (argc==2 && !strcmp(argv[1],"--rmt-reset-silent-start-test")) return rmt_reset_silent_start_test();
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,false);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-init-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,true);
     if (argc==2 && !strcmp(argv[1],"--long-init-waveform-test")) return long_init_waveform_test();
