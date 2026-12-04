@@ -3676,6 +3676,17 @@ fails the first case. This checks gated digital waveform behavior, not
 physical power-up phase or analog output. The changed POKEY path is shared
 by RMT and SAP. Set `RMT_POKEY_REFERENCE_DIR` to run the optional check.
 
+When a high-pass filter clock and its source voice toggle on the same
+modeled cycle, the filter now captures the source value before that toggle.
+A local c012294 comparison covers both filter pairs, both slow dividers and
+all 256 combinations of AUDF 0–15 for source and filter. After explicit
+slow-divider alignment, the old code differed for 17,618,030 of 50,176,000
+sampled clocks; the revised model differs for 292,410, in runs of at most
+three clocks. Those remaining transient differences reflect different latch
+propagation timing and are not claimed fixed. The optional reference suite
+checks for any mismatch lasting more than three clocks in this limited test.
+This shared POKEY behavior also affects SAP.
+
 ### Experimental RMT manual AUDCTL — 2026-11-29
 
 The player now combines the manual AUDCTL bytes of active instruments

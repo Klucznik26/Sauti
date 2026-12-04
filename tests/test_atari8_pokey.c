@@ -458,6 +458,20 @@ static void test_filter(unsigned low)
     CHECK(atari8_pokey_level(&p) == 0);
 }
 
+/* Simultaneous filter/source events sample the source before its toggle. */
+static void test_simultaneous_filter(unsigned low)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,low ? 2 : 4));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2*low+1),0xaf));
+    CHECK(atari8_pokey_write(&p,9,0));
+    atari8_pokey_step(&p,30);
+    CHECK(atari8_pokey_level(&p)==15);
+    atari8_pokey_step(&p,28);
+    CHECK(atari8_pokey_level(&p)==15);
+}
+
 static void test_polarity(void)
 {
     Atari8Pokey p;
@@ -2135,6 +2149,7 @@ int main(void)
     test_join_stimer_waveform_reset_priority(0); test_join_stimer_waveform_reset_priority(2);
     test_stimer_canceled_borrow_switch(0); test_stimer_canceled_borrow_switch(2);
     test_fast_clock_transitions(0); test_fast_clock_transitions(2);
+    test_simultaneous_filter(0); test_simultaneous_filter(1);
     test_channels();
     puts("PASS: experimental Atari8 POKEY");
     return 0;

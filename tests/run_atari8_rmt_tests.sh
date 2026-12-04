@@ -34,6 +34,7 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$out/pokey-poly-reference" --stimer-pending-mode-test
     "$out/pokey-poly-reference" --repeated-stimer-test
     "$out/pokey-poly-reference" --gated-silent-start-test
+    "$out/pokey-poly-reference" --simultaneous-filter-test
 fi
 
 # Deliberate word splitting supplies the fixed source and compiler flag lists.

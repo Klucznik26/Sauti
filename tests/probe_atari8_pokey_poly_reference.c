@@ -629,6 +629,57 @@ static int clock_switch_test(bool stimer)
     return 0;
 }
 
+/* Compare slow high-pass output against the independently supplied model.
+ * It samples the latch three clocks earlier; allow those transient clocks,
+ * while detecting persistent inversion after coincident source/filter events. */
+static int simultaneous_filter_test(void)
+{
+    uint64_t compared=0, mismatches=0;
+    for (unsigned low=0;low<2u;++low) for (unsigned slow=0;slow<2u;++slow)
+    for (unsigned frequency=0;frequency<16u;++frequency)
+    for (unsigned filter_frequency=0;filter_frequency<16u;++filter_frequency) {
+        ad_pokey reference; Atari8Pokey actual;
+        uint8_t ctl=(uint8_t)(slow | (low ? 2u : 4u));
+        unsigned run=0, high=low+2u;
+        ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
+        actual.experimental_stimer=true;
+        ad_pokey_write(&reference,W_SKCTL,0);
+        if (!atari8_pokey_write(&actual,15,0)) return 1;
+        ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        ad_pokey_write(&reference,W_AUDCTL,ctl);
+        ad_pokey_write(&reference,(uint8_t)(low*2u),(uint8_t)frequency);
+        ad_pokey_write(&reference,(uint8_t)(low*2u+1u),0xaf);
+        ad_pokey_write(&reference,(uint8_t)(high*2u),(uint8_t)filter_frequency);
+        ad_pokey_write(&reference,(uint8_t)(high*2u+1u),0xa0);
+        if (!atari8_pokey_write(&actual,8,ctl) ||
+            !atari8_pokey_write(&actual,(uint8_t)(low*2u),(uint8_t)frequency) ||
+            !atari8_pokey_write(&actual,(uint8_t)(low*2u+1u),0xaf) ||
+            !atari8_pokey_write(&actual,(uint8_t)(high*2u),(uint8_t)filter_frequency) ||
+            !atari8_pokey_write(&actual,(uint8_t)(high*2u+1u),0xa0)) return 1;
+        ad_pokey_write(&reference,W_SKCTL,3); ad_pokey_write(&reference,W_STIMER,0);
+        if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        if (slow) actual.phase114=(actual.phase114+108u)%114u;
+        else actual.phase28=(actual.phase28+22u)%28u;
+        for (unsigned tick=0;tick<50000u;++tick) {
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (tick<1000u) continue;
+            unsigned expected=15u*(reference.out[low]^reference.highpass_latch[low]);
+            ++compared;
+            if (atari8_pokey_level(&actual)!=expected) {
+                ++mismatches;
+                if (++run>3u) {
+                    fprintf(stderr,"filter mismatch low=%u slow=%u frequency=%u filter=%u tick=%u\n",
+                            low,slow,frequency,filter_frequency,tick);
+                    return 1;
+                }
+            } else run=0;
+        }
+    }
+    printf("PASS: high-pass steady levels; %llu/%llu transient clocks differ\n",
+           (unsigned long long)mismatches,(unsigned long long)compared);
+    return 0;
+}
+
 /* Exercise the poly5 gate after an initially silent, running timer. Slow
  * divider phase is explicitly aligned; this is not a power-up comparison. */
 static int gated_silent_start_test(void)
@@ -990,6 +1041,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--clock-switch-stress-test")) return clock_switch_stress(false,true,false,false,false,false);
     if (argc==2 && !strcmp(argv[1],"--borrow-switch-test")) return fast_borrow_switch_test();
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
+    if (argc==2 && !strcmp(argv[1],"--simultaneous-filter-test")) return simultaneous_filter_test();
     if (argc==2 && !strcmp(argv[1],"--gated-silent-start-test")) return gated_silent_start_test();
     if (argc==2 && !strcmp(argv[1],"--slow-frequency-test")) return slow_frequency_test();
     if (argc==2 && !strcmp(argv[1],"--clock-switch-test")) return clock_switch_test(false);
