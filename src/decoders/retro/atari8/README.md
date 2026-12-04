@@ -3753,15 +3753,21 @@ two locally built renderers and can repeat the selection and measurement:
 The particular prototype binaries and music are not bundled.
 The optional `--linked-slow-divider-diagnostic` holds each pair joined,
 aligns both divider phases as above and varies the low AUDF. Across five
-seeds, both pairs and both starting dividers, the fixed-divider case differs
-from c012294 for 182,234/780,000 low-voice and 182,210/780,000 high-voice
-clocks; switching every 1,009 clocks gives 424,722/780,000 and
-424,680/780,000 respectively. The longest low-voice runs are 25,480 and
-16,240 clocks. In one traced fixed-divider event c012294's high timer
-follows the low timer by three clocks, and Sauti now delays that event by
-three clocks as well. Further work must account for the pair reload and frequency
-writes as well as output timing. These measurements compare models, not
-hardware; the diagnostic intentionally reports rather than asserts equality.
+seeds, both pairs and both starting dividers, the fixed-divider case now
+matches all 780,000 clocks per voice; before the reload capture correction
+it differed on 182,234 low-voice and 182,210 high-voice clocks. The two
+AUDF bytes are sampled on the penultimate clock of a committed pair reload.
+Strict tests cover 480 waveform cases and 240 cases with the high-pass filter,
+including writes before, during and after the reload in all eight AUDC modes;
+the same 720 cases also pass when the divider changes at the write. Another
+120 pure-tone cases start like the RMT player, without STIMER and with the
+reference slow phases aligned, half of them changing dividers at the write.
+Switching dividers every 1,009 clocks remains inaccurate: the new counts are
+430,652/780,000 and 430,616/780,000, worse than the previous 424,722 and
+424,680. The 1,560,000-clock RMT reset/linked-clock switch diagnostic also
+changes from 766,742 to 767,126 mismatches. These are digital model
+comparisons, not hardware measurements; divider-selection timing remains
+unresolved and the switched-divider diagnostic reports rather than asserts.
 The reference suite also strictly checks 32 slow-pair unjoin cases after a
 high borrow, comparing both waveforms for 3,000 subsequent clocks. This
 guards a known-good boundary: an early prototype of the delayed pair reload
@@ -3782,7 +3788,7 @@ The optional `--rmt-reset-linked-clock-diagnostic` starts from the RMT
 player's default reset without issuing STIMER. It aligns the reference's
 slow divider phases by 3 and 30 clocks and switches a linked pair's fast
 clock every 137 clocks while varying its low AUDF. The current model differs
-from c012294 for 766,742 of 1,560,000 waveform clocks; an unmerged local
+from c012294 for 767,126 of 1,560,000 waveform clocks; an unmerged local
 prototype reports zero for this particular comparison, but introduces new
 differences when join mode changes. These are digital model comparisons,
 not evidence of physical-chip accuracy.

@@ -291,6 +291,28 @@ static void test_linked_minimum_reload_stimer(unsigned low)
     CHECK(p.output[low]==0);
 }
 
+/* AUDF writes made while a slow joined reload is in flight must be sampled
+ * on its penultimate clock for both the low and high byte. */
+static void test_linked_slow_reload_capture(unsigned low, unsigned divider)
+{
+    Atari8Pokey p;
+    unsigned tick;
+    uint8_t ctl=(uint8_t)((low ? 8u : 16u)|(divider==114u ? 1u : 0u));
+    atari8_pokey_reset(&p,false);
+    CHECK(atari8_pokey_write(&p,8,ctl));
+    CHECK(atari8_pokey_write(&p,9,0));
+    for (tick=0;tick<1000u;++tick) {
+        atari8_pokey_step(&p,1);
+        if (p.slow_pair_event[low+1u]==2u) break;
+    }
+    CHECK(tick<1000u);
+    atari8_pokey_step(&p,1);
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low),7));
+    CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low+2u),1));
+    atari8_pokey_step(&p,1);
+    CHECK(p.counter[low]==8u && p.counter[low+1u]==264u);
+}
+
 static void test_link(unsigned low, unsigned n, unsigned divider)
 {
     Atari8Pokey p;
@@ -2399,6 +2421,10 @@ int main(void)
     }
     test_fast_linked_reload_capture(0); test_fast_linked_reload_capture(2);
     test_linked_minimum_reload_stimer(0); test_linked_minimum_reload_stimer(2);
+    for (unsigned low=0;low<4u;low+=2u) {
+        test_linked_slow_reload_capture(low,28);
+        test_linked_slow_reload_capture(low,114);
+    }
     test_fast_borrow_slow_edge(0); test_fast_borrow_slow_edge(2);
     test_clock_switch_phase(0); test_clock_switch_phase(2);
     test_join_pending_slow_high(0); test_join_pending_slow_high(2);

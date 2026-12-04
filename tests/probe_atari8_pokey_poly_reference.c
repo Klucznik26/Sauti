@@ -737,7 +737,79 @@ static int linked_slow_divider_diagnostic(void)
                    "longest run %u, first tick %u\n",switching ? "switching" : "fixed",
                    voice ? "high" : "low",(unsigned long long)mismatch[voice],
                    (unsigned long long)compared[voice],longest[voice],first_tick[voice]);
+        if (!switching && (mismatch[0] || mismatch[1])) return 1;
     }
+    return 0;
+}
+
+/* Write either AUDF byte at each stage of a committed slow pair reload.
+ * Locate the borrow in the reference, not by inspecting Sauti's counters. */
+static int linked_slow_reload_test(bool filter, bool switch_clock, bool rmt_reset)
+{
+    unsigned cases=0;
+    for (unsigned pair=0;pair<2u;++pair) for (unsigned slow=0;slow<2u;++slow)
+    for (unsigned age=0;age<5u;++age) for (unsigned variant=0;variant<3u;++variant)
+    for (unsigned mode=rmt_reset ? 5u : 0u;mode<(rmt_reset ? 6u : 8u);++mode) {
+        if (filter && !pair) continue;
+        ad_pokey reference; Atari8Pokey actual;
+        unsigned low=2u*pair, high=low+1u, reference_high=pair ? 2u : 1u, tick;
+        uint8_t ctl=(uint8_t)((pair ? 8u : 16u)|slow|(filter ? 2u : 0u));
+        ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
+        if (rmt_reset) {
+            /* The RMT player starts without STIMER; align only the initial
+             * slow phases, which differ between the two reset models. */
+            ad_pokey_write(&reference,15,3);
+            actual.phase28=3u; actual.phase114=30u;
+        } else {
+            actual.experimental_stimer=true;
+            ad_pokey_write(&reference,15,0);
+            if (!atari8_pokey_write(&actual,15,0)) return 1;
+            ad_pokey_advance(&reference,50); atari8_pokey_step(&actual,50);
+        }
+        ad_pokey_write(&reference,8,ctl);
+        if (!atari8_pokey_write(&actual,8,ctl)) return 1;
+        for (unsigned voice=0;voice<2u;++voice) {
+            uint8_t frequency=(uint8_t)(2u*(low+voice)), control=(uint8_t)(frequency+1u);
+            uint8_t audc=(uint8_t)(15u+32u*mode);
+            ad_pokey_write(&reference,frequency,0); ad_pokey_write(&reference,control,audc);
+            if (!atari8_pokey_write(&actual,frequency,0) || !atari8_pokey_write(&actual,control,audc)) return 1;
+        }
+        if (filter) {
+            ad_pokey_write(&reference,2,7); ad_pokey_write(&reference,3,0xaf);
+            if (!atari8_pokey_write(&actual,2,7) || !atari8_pokey_write(&actual,3,0xaf)) return 1;
+        }
+        if (!rmt_reset) {
+            ad_pokey_write(&reference,15,3); ad_pokey_write(&reference,9,0);
+            if (!atari8_pokey_write(&actual,15,3) || !atari8_pokey_write(&actual,9,0)) return 1;
+        }
+        for (tick=0;tick<5000u;++tick) {
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (tick>100u && reference.timer_reload_delay[reference_high]==2u) break;
+        }
+        if (tick==5000u) return 1;
+        ad_pokey_advance(&reference,age); atari8_pokey_step(&actual,age);
+        if (switch_clock) {
+            ctl^=1u; ad_pokey_write(&reference,8,ctl);
+            if (!atari8_pokey_write(&actual,8,ctl)) return 1;
+        }
+        uint8_t low_value=(uint8_t)(variant ? 7u : 0u), high_value=(uint8_t)(variant==2u);
+        ad_pokey_write(&reference,(uint8_t)(2u*low),low_value);
+        ad_pokey_write(&reference,(uint8_t)(2u*high),high_value);
+        if (!atari8_pokey_write(&actual,(uint8_t)(2u*low),low_value) ||
+            !atari8_pokey_write(&actual,(uint8_t)(2u*high),high_value)) return 1;
+        for (tick=0;tick<30000u;++tick) {
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            if (actual.output[low]!=reference.out[low] || actual.output[high]!=reference.out[high] ||
+                (filter && actual.filter_latch[1]!=reference.highpass_latch[1])) {
+                printf("FAIL: linked slow reload pair=%u divider=%u age=%u variant=%u mode=%u switch=%u tick=%u\n",
+                       pair,slow,age,variant,mode,switch_clock,tick);
+                return 1;
+            }
+        }
+        ++cases;
+    }
+    printf("PASS: %u linked slow pair reload%s%s%s cases\n",cases,filter ? " with filter" : "",
+           switch_clock ? " with divider switch" : "",rmt_reset ? " from RMT reset" : "");
     return 0;
 }
 
@@ -1749,6 +1821,12 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--borrow-phase-test")) return fast_borrow_phase_test(false);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-switch-diagnostic")) return slow_divider_switch_diagnostic(1009u);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-divider-diagnostic")) return linked_slow_divider_diagnostic();
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-reload-test")) return linked_slow_reload_test(false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-reload-filter-test")) return linked_slow_reload_test(true,false,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-reload-switch-test")) return linked_slow_reload_test(false,true,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-reload-filter-switch-test")) return linked_slow_reload_test(true,true,false);
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-reload-rmt-test")) return linked_slow_reload_test(false,false,true);
+    if (argc==2 && !strcmp(argv[1],"--linked-slow-reload-rmt-switch-test")) return linked_slow_reload_test(false,true,true);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-filter-diagnostic")) return linked_slow_filter_diagnostic(false,false,0);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-filter-switch-diagnostic")) return linked_slow_filter_diagnostic(true,false,0);
     if (argc==2 && !strcmp(argv[1],"--linked-fast-filter-test")) return linked_slow_filter_diagnostic(false,true,0);

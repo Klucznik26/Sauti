@@ -676,7 +676,16 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 p->unjoin_capture_high[ch]=false;
             }
         }
-        for (unsigned ch=1;ch<4;ch+=2) if (p->slow_pair_event[ch]) --p->slow_pair_event[ch];
+        /* A committed slow pair reload samples both AUDF bytes on the
+         * penultimate clock, not when the low timer first wraps. */
+        for (unsigned ch=1;ch<4;ch+=2) {
+            if (p->slow_pair_event[ch] && p->slow_high_delay[ch]==2u &&
+                !p->stimer_delay && linked(p->audctl,ch) && !fast_timer(p->audctl,ch)) {
+                p->counter[ch-1u]=(uint32_t)p->audf[ch-1u]+1u;
+                p->counter[ch]=((uint32_t)p->audf[ch]<<8)+p->audf[ch-1u]+1u;
+            }
+            if (p->slow_pair_event[ch]) --p->slow_pair_event[ch];
+        }
         bool initializing = !(p->skctl & 3u);
         if (initializing && p->init_hold_clocks<7u) ++p->init_hold_clocks;
         clock_noise(p, initializing);
