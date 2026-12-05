@@ -4673,3 +4673,12 @@ already advanced by three fast clocks before its event. Its remaining slow
 count now reflects that advancement. Four strict reference checks compare
 35,000 clocks per case, covering a complete wrapped period on both slow
 clock sources, both channel pairs and later AUDF writes.
+
+When a fast pair separates one clock before a slow edge, its pending low
+wrap and high event survive without a duplicate high transition. The strict
+reference checks include a four-clock fast interval and compare 35,000
+clocks, including later AUDF writes. Other edge combinations remain open.
+A separate local 35,000-clock filter diagnostic for this transition reduced
+18 mismatching cases to five, each differing for three clocks. It is not a
+strict passing filter test, and the remaining propagation differences need
+further investigation.

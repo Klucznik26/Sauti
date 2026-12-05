@@ -491,7 +491,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     }
                     if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
                         !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
-                        !p->experimental_slow_irq && slow_edge_distance(p,value)>7u &&
+                        !p->experimental_slow_irq && (d>7u || d==1u) &&
                         p->counter[ch]==1u && p->counter[ch+1u]==4u)
                         wrap_to_slow[ch]=1u;
                     if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
@@ -618,7 +618,10 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     /* The low byte wraps while both committed output
                      * events continue after separating the timers. Three
                      * fast clocks have advanced the wrapped low byte. */
-                    p->counter[ch]=253u;
+                    /* At distance one, the arriving slow pulse consumes
+                     * one low count but must not duplicate the high event. */
+                    p->counter[ch]=distance==1u ? 254u : 253u;
+                    if (distance==1u) p->borrow_skip_slow[ch+1u]=true;
                     p->deferred_join_event[ch]=1u;
                     p->unjoin_delayed_high[ch+1u]=4u;
                     p->unjoin_capture_high[ch+1u]=true;
