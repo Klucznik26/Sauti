@@ -4656,3 +4656,9 @@ borrow, its pending waveform event and the high-byte slow phase are now
 retained. A local sweep covering the aligned edge reports no waveform
 differences across 8,640 rapid-return cases; other phase patterns still
 produce differences and require further work.
+
+For the minimum-period high timer, a pending fast-pair reload now masks the
+nearby slow edge after separation when the modeled countdowns identify that
+case. The optional reference test covers 109 aligned cases, including a four-clock
+excursion. Frequency writes
+during the excursion and other edge phases remain incompletely modeled.
