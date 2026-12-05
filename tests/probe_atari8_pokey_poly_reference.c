@@ -1450,12 +1450,12 @@ static int fast_join_pending_test(unsigned variant)
     return cases ? 0 : 1;
 }
 
-static int fast_join_rapid_return_test(bool writes, bool high, bool split)
+static int fast_join_rapid_return_test(bool writes, bool high, bool split, bool long_wrap)
 {
     unsigned cases=0; uint64_t compared=0;
     for (unsigned pair=0;pair<2u;++pair) for (unsigned slow=0;slow<2u;++slow)
     for (unsigned pre=0;pre<400u;++pre)
-    for (unsigned age=writes && !high && !split ? 4u : 1u;age<5u;++age)
+    for (unsigned age=long_wrap || (writes && !high && !split) ? 4u : 1u;age<5u;++age)
     for (unsigned high_value=0;high_value<(split ? 2u : 1u);++high_value)
     for (unsigned write_age=0;write_age<(writes ? 6u : 1u);++write_age) {
         ad_pokey reference; Atari8Pokey actual; unsigned low=2u*pair;
@@ -1475,7 +1475,7 @@ static int fast_join_rapid_return_test(bool writes, bool high, bool split)
             reference.out[low+1u]!=actual.output[low+1u]) continue;
         uint8_t joined=(uint8_t)(slow|(pair ? 0x28u : 0x50u));
         ad_pokey_write(&reference,8,joined); if (!atari8_pokey_write(&actual,8,joined)) return 1;
-        for (unsigned tick=0;tick<1000u;++tick) {
+        for (unsigned tick=0;tick<(long_wrap ? 35000u : 1000u);++tick) {
             if (tick==age) {
                 ad_pokey_write(&reference,8,(uint8_t)slow);
                 if (!atari8_pokey_write(&actual,8,(uint8_t)slow)) return 1;
@@ -1500,8 +1500,9 @@ static int fast_join_rapid_return_test(bool writes, bool high, bool split)
     }
     printf("PASS: %u rapid fast join return cases%s, %llu waveform clocks\n",cases,
            writes ? " with AUDF writes" : "",(unsigned long long)compared);
-    return cases==(split ? (writes ? 1728u : 288u) :
-                   (high ? (writes ? 864u : 144u) : (writes ? 216u : 144u))) ? 0 : 1;
+    return cases==(long_wrap ? (writes ? 216u : 36u) :
+                   (split ? (writes ? 1728u : 288u) :
+                    (high ? (writes ? 864u : 144u) : (writes ? 216u : 144u)))) ? 0 : 1;
 }
 
 static int fast_join_pending_slow_return_test(bool writes)
@@ -2401,12 +2402,16 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--fast-join-edge1-prior-write-test")) return fast_join_pending_test(9);
     if (argc==2 && !strcmp(argv[1],"--fast-join-same-clock-return-test")) return fast_join_pending_test(10);
     if (argc==2 && !strcmp(argv[1],"--fast-join-same-clock-return-filter-test")) return fast_join_pending_test(11);
-    if (argc==2 && !strcmp(argv[1],"--fast-join-rapid-return-test")) return fast_join_rapid_return_test(false,false,false);
-    if (argc==2 && !strcmp(argv[1],"--fast-join-rapid-return-write-test")) return fast_join_rapid_return_test(true,false,false);
-    if (argc==2 && !strcmp(argv[1],"--fast-join-rapid-return-high-test")) return fast_join_rapid_return_test(false,true,false);
-    if (argc==2 && !strcmp(argv[1],"--fast-join-rapid-return-high-write-test")) return fast_join_rapid_return_test(true,true,false);
-    if (argc==2 && !strcmp(argv[1],"--fast-join-rapid-split-test")) return fast_join_rapid_return_test(false,false,true);
-    if (argc==2 && !strcmp(argv[1],"--fast-join-rapid-split-write-test")) return fast_join_rapid_return_test(true,false,true);
+    if (argc==2 && !strcmp(argv[1],"--fast-join-rapid-return-test")) return fast_join_rapid_return_test(false,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--fast-join-rapid-return-write-test")) return fast_join_rapid_return_test(true,false,false,false);
+    if (argc==2 && !strcmp(argv[1],"--fast-join-rapid-return-high-test")) return fast_join_rapid_return_test(false,true,false,false);
+    if (argc==2 && !strcmp(argv[1],"--fast-join-rapid-return-high-write-test")) return fast_join_rapid_return_test(true,true,false,false);
+    if (argc==2 && !strcmp(argv[1],"--fast-join-rapid-split-test")) return fast_join_rapid_return_test(false,false,true,false);
+    if (argc==2 && !strcmp(argv[1],"--fast-join-rapid-split-write-test")) return fast_join_rapid_return_test(true,false,true,false);
+    if (argc==2 && !strcmp(argv[1],"--fast-join-wrap-long-test")) return fast_join_rapid_return_test(false,false,false,true);
+    if (argc==2 && !strcmp(argv[1],"--fast-join-wrap-long-write-test")) return fast_join_rapid_return_test(true,false,false,true);
+    if (argc==2 && !strcmp(argv[1],"--fast-join-wrap-high-long-test")) return fast_join_rapid_return_test(false,true,false,true);
+    if (argc==2 && !strcmp(argv[1],"--fast-join-wrap-high-long-write-test")) return fast_join_rapid_return_test(true,true,false,true);
     if (argc==2 && !strcmp(argv[1],"--fast-join-pending-slow-return-test")) return fast_join_pending_slow_return_test(false);
     if (argc==2 && !strcmp(argv[1],"--fast-join-pending-slow-return-write-test")) return fast_join_pending_slow_return_test(true);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,false);

@@ -600,7 +600,9 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 }
                 restart_channels(p,affected,false);
                 for (unsigned ch=0;ch<4;ch+=2) if (wrap_high[ch]) {
-                    p->counter[ch]=256u;
+                    /* Three fast clocks have already advanced the wrapped
+                     * low byte before its waveform event reaches output. */
+                    p->counter[ch]=253u;
                     p->counter[ch+1u]=wrap_high[ch];
                     p->deferred_join_event[ch]=1u;
                 }
@@ -614,8 +616,9 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 }
                 for (unsigned ch=0;ch<4;ch+=2) if (wrap_to_slow[ch]) {
                     /* The low byte wraps while both committed output
-                     * events continue after separating the timers. */
-                    p->counter[ch]=256u;
+                     * events continue after separating the timers. Three
+                     * fast clocks have advanced the wrapped low byte. */
+                    p->counter[ch]=253u;
                     p->deferred_join_event[ch]=1u;
                     p->unjoin_delayed_high[ch+1u]=4u;
                     p->unjoin_capture_high[ch+1u]=true;

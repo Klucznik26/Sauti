@@ -4667,3 +4667,9 @@ When an AUDF write occurs during that fast excursion, the high timer now
 retains its countdown rather than reloading the newly written frequency at
 separation. The reference check covers 432 such cases; other timing and
 frequency combinations remain to be verified.
+
+Longer rapid-separation comparisons revealed that the wrapped low timer had
+already advanced by three fast clocks before its event. Its remaining slow
+count now reflects that advancement. Four strict reference checks compare
+35,000 clocks per case, covering a complete wrapped period on both slow
+clock sources, both channel pairs and later AUDF writes.
