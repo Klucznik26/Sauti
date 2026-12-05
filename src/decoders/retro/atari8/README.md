@@ -4622,3 +4622,9 @@ phases aligned to the optional reference, strict waveform comparisons cover
 10,368 with AUDF writes immediately before the switch. These checks do not
 establish hardware or PCM equivalence, and rapid mode reversals remain under
 investigation.
+
+A fast low-channel borrow can also survive an immediate return from the
+joined fast configuration to independent slow timers. The strict rapid-return
+check compares 108 aligned cases for both pairs and slow sources, with a
+one-to-three-clock fast interval. Broader rapid reversals still have known
+reference differences; this test does not establish their complete behavior.

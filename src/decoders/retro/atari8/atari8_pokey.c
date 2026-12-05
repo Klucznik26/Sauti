@@ -456,7 +456,14 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             /* AUDCTL does not reset waveform latches. Remaining counter
              * restarts for fast linked transitions are approximate. */
             if (affected) {
-                uint8_t pending[4]={0}, pending_high[4]={0};
+                uint8_t pending[4]={0}, pending_high[4]={0}, fast_to_slow[4]={0};
+                for (unsigned ch=0;ch<4;ch+=2) {
+                    if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
+                        !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
+                        !p->experimental_slow_irq && slow_edge_distance(p,value)!=1u &&
+                        p->counter[ch]>=2u && p->counter[ch]<=4u)
+                        fast_to_slow[ch]=(uint8_t)p->counter[ch];
+                }
                 bool preserve[4]={false}, skip_high[4]={false};
                 for (unsigned ch=0;ch<4;ch+=2) if ((affected&(1u<<ch)) && p->stimer_delay) {
                     unsigned distance=slow_edge_distance(p,old);
@@ -535,6 +542,13 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     }
                 }
                 restart_channels(p,affected,false);
+                for (unsigned ch=0;ch<4;ch+=2) if (fast_to_slow[ch]) {
+                    /* A low borrow already started on the fast clock still
+                     * completes after both routing and clock are changed. */
+                    p->fast_borrow[ch]=fast_to_slow[ch];
+                    p->fast_borrow_real[ch]=true;
+                    p->fast_borrow_capture[ch]=p->audf[ch];
+                }
                 for (unsigned ch=0;ch<4;ch+=2) if (carry_low[ch/2u]) {
                     if (!p->initial_poly_delay && distance>=2u && distance<=4u) {
                         if (ch==2u && carry_high[ch/2u]==1u && distance==2u && filter_enabled(value,1) &&
