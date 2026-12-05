@@ -90,6 +90,8 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$out/pokey-poly-reference" --fast-join-edge1-test
     "$out/pokey-poly-reference" --fast-join-edge1-filter-test
     "$out/pokey-poly-reference" --fast-join-edge1-prior-write-test
+    "$out/pokey-poly-reference" --fast-join-same-clock-return-test
+    "$out/pokey-poly-reference" --fast-join-same-clock-return-filter-test
     "$out/pokey-poly-reference" --fast-join-rapid-return-test
     "$out/pokey-poly-reference" --fast-join-rapid-return-write-test
     "$out/pokey-poly-reference" --fast-join-rapid-return-high-test

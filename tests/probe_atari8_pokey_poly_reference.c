@@ -1374,12 +1374,12 @@ static int fast_join_pending_test(unsigned variant)
 {
     static const uint8_t low_freq[]={0,7,91};
     uint64_t compared=0; unsigned cases=0;
-    for (unsigned pair=variant==2u || variant==4u || variant==6u || variant==8u ? 1u : 0u;pair<2u;++pair)
+    for (unsigned pair=variant==2u || variant==4u || variant==6u || variant==8u || variant==11u ? 1u : 0u;pair<2u;++pair)
     for (unsigned slow=0;slow<2u;++slow) for (unsigned pre=0;pre<400u;++pre)
     for (unsigned f=0;f<sizeof(low_freq);++f) for (unsigned high=0;high<2u;++high)
     for (unsigned mode=0;mode<8u;++mode) for (unsigned age=0;age<6u;++age) {
         ad_pokey reference; Atari8Pokey actual; unsigned low=2u*pair;
-        bool filter=variant==2u || variant==4u || variant==6u || variant==8u;
+        bool filter=variant==2u || variant==4u || variant==6u || variant==8u || variant==11u;
         uint8_t ctl=(uint8_t)(slow|(filter ? 2u : 0u));
         uint8_t control=(uint8_t)((mode<<5)|15u);
         ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
@@ -1417,6 +1417,10 @@ static int fast_join_pending_test(unsigned variant)
         } else if (actual.counter[low]!=1u || actual.counter[low+1u]!=1u) continue;
         ctl|=(uint8_t)(pair ? 0x28u : 0x50u);
         ad_pokey_write(&reference,8,ctl); if (!atari8_pokey_write(&actual,8,ctl)) return 1;
+        if (variant>=10u) {
+            ctl=(uint8_t)(slow|(filter ? 2u : 0u));
+            ad_pokey_write(&reference,8,ctl); if (!atari8_pokey_write(&actual,8,ctl)) return 1;
+        }
         for (unsigned tick=0;tick<1000u;++tick) {
             if (tick==age && variant!=9u) {
                 ad_pokey_write(&reference,(uint8_t)(2u*low),3);
@@ -1439,9 +1443,10 @@ static int fast_join_pending_test(unsigned variant)
         ++cases;
     }
     printf("PASS: %u fast join %s cases%s, %llu waveform clocks\n",cases,
-           variant>=7u ? (variant==9u ? "one clock before edge, prior AUDF writes" : "one clock before edge") :
+           variant>=7u ? (variant>=10u ? "same-clock return" :
+               (variant==9u ? "one clock before edge, prior AUDF writes" : "one clock before edge")) :
                (variant==1u ? "after edge" : (variant>=5u ? "no pending borrow" : (variant>=3u ? "one pending borrow" : "pending borrow"))),
-           variant==2u || variant==4u || variant==6u || variant==8u ? " with filter" : "",(unsigned long long)compared);
+           variant==2u || variant==4u || variant==6u || variant==8u || variant==11u ? " with filter" : "",(unsigned long long)compared);
     return cases ? 0 : 1;
 }
 
@@ -2339,6 +2344,8 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--fast-join-edge1-test")) return fast_join_pending_test(7);
     if (argc==2 && !strcmp(argv[1],"--fast-join-edge1-filter-test")) return fast_join_pending_test(8);
     if (argc==2 && !strcmp(argv[1],"--fast-join-edge1-prior-write-test")) return fast_join_pending_test(9);
+    if (argc==2 && !strcmp(argv[1],"--fast-join-same-clock-return-test")) return fast_join_pending_test(10);
+    if (argc==2 && !strcmp(argv[1],"--fast-join-same-clock-return-filter-test")) return fast_join_pending_test(11);
     if (argc==2 && !strcmp(argv[1],"--fast-join-rapid-return-test")) return fast_join_rapid_return_test(false,false);
     if (argc==2 && !strcmp(argv[1],"--fast-join-rapid-return-write-test")) return fast_join_rapid_return_test(true,false);
     if (argc==2 && !strcmp(argv[1],"--fast-join-rapid-return-high-test")) return fast_join_rapid_return_test(false,true);

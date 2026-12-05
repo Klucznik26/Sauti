@@ -208,6 +208,8 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
     if (reg == 8) {
         if (p->audctl != value) {
             uint8_t old = p->audctl, changed = old ^ value;
+            uint8_t same_clock=p->same_clock_join;
+            p->same_clock_join=0;
             bool mux_pending_before=p->mux_active!=0;
             /* The old source pulse two clocks away has not passed the
              * selector when the slow clock is changed during Init. */
@@ -457,8 +459,15 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
              * restarts for fast linked transitions are approximate. */
             if (affected) {
                 uint8_t pending[4]={0}, pending_high[4]={0}, fast_to_slow[4]={0}, wrap_to_slow[4]={0};
-                uint32_t high_to_slow[4]={0};
+                uint32_t high_to_slow[4]={0}, undo_low[4]={0}, undo_high[4]={0};
                 for (unsigned ch=0;ch<4;ch+=2) {
+                    if ((same_clock&(1u<<(ch/2u))) && (affected&(1u<<ch)) &&
+                        linked(old,ch) && fast_timer(old,ch) && !linked(value,ch) &&
+                        !fast_timer(value,ch) && !(changed&1u) && !p->stimer_delay) {
+                        /* No timer clock has elapsed since the join. */
+                        undo_low[ch]=p->same_clock_low[ch/2u];
+                        undo_high[ch]=p->same_clock_high[ch/2u];
+                    }
                     if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
                         !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
                         !p->experimental_slow_irq && slow_edge_distance(p,value)>7u &&
@@ -554,9 +563,20 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         !p->fast_borrow[ch] && !p->fast_borrow[ch+1u]) {
                         carry_low[ch/2u]=p->counter[ch];
                         carry_high[ch/2u]=p->counter[ch+1u];
+                        if (!p->initial_poly_delay && distance==1u &&
+                            !p->deferred_join_event[ch] && !p->unjoin_delayed_high[ch+1u] &&
+                            !p->slow_high_delay[ch+1u]) {
+                            p->same_clock_join|=(uint8_t)(1u<<(ch/2u));
+                            p->same_clock_low[ch/2u]=(uint16_t)p->counter[ch];
+                            p->same_clock_high[ch/2u]=(uint16_t)p->counter[ch+1u];
+                        }
                     }
                 }
                 restart_channels(p,affected,false);
+                for (unsigned ch=0;ch<4;ch+=2) if (undo_low[ch]) {
+                    p->counter[ch]=undo_low[ch];
+                    p->counter[ch+1u]=undo_high[ch];
+                }
                 for (unsigned ch=0;ch<4;ch+=2) if (wrap_to_slow[ch]) {
                     /* The low byte wraps while both committed output
                      * events continue after separating the timers. */
@@ -632,6 +652,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         return true;
     }
     if (reg == 9) {
+        p->same_clock_join=0;
         /* A timer reset replaces the counter state that owed this edge. */
         if (!(p->skctl&3u)) p->mux_init_credit=false;
         if (p->experimental_stimer) {
@@ -682,6 +703,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         return true;
     }
     if (reg == 15) {
+        p->same_clock_join=0;
         /* Support the force-break two-tone mode with the serial clock
          * disabled. Other serial modes remain unsupported. */
         /* $20 selects a serial clock but also holds the keyboard/slow
@@ -799,6 +821,7 @@ bool atari8_pokey_irq(const Atari8Pokey *p)
 void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
 {
     while (cycles--) {
+        p->same_clock_join=0;
         /* An early latch sample belongs only to the next timer event. */
         uint8_t filter_early=p->filter_early;
         p->filter_early=0;

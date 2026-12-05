@@ -4639,3 +4639,9 @@ return now retains that phase away from an in-flight slow edge. Reference
 checks cover 108 additional returns with a nonzero high frequency and 648
 cases with subsequent AUDF writes. Other routing and timing cases remain
 unresolved.
+
+A slow-to-fast join followed by an immediate return before any POKEY clock
+now restores the original independent timer counts for the covered edge.
+Reference comparisons include 10,368 cases with subsequent AUDF writes and
+5,184 cases with a high-pass filter. This same-clock interface case does not
+establish the behavior of all rapid changes made by a 6502 player.

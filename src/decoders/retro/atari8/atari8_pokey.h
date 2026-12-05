@@ -16,6 +16,8 @@ typedef struct {
     uint8_t mux_block[4]; /* independent slow reload masks adjacent edges */
     bool mux_held;        /* queue retained across entry to Init */
     bool mux_init_credit; /* pending selector edge for settled Init */
+    uint8_t same_clock_join; /* slow-to-fast joins since the last clock */
+    uint16_t same_clock_low[2], same_clock_high[2];
     uint32_t counter[4];
     uint8_t slow_high_delay[4]; /* joined slow high waveform/IRQ pipeline */
     uint8_t slow_filter_capture[4]; /* filter sample preceding high event */
