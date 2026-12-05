@@ -88,3 +88,9 @@ historyczne i polecenia odtworzenia pomiarów znajdują się w
   wyciszenie zatrzymuje liczniki, dlatego diagnostyka izolacji odrzuca
   sprzężone tryby wykryte w migawkach rejestrów; krótsze zmiany między
   migawkami pozostają poza zakresem tej kontroli.
+
+- Nowa diagnostyka porównuje cyfrowy stan POKEY-a takt po takcie dla
+  rzeczywistych zapisów wytwarzanych przez natywny player RMT. Trzy lokalne
+  moduły mono i jeden stereo zgodziły się z niezależnym modelem przez pięć
+  sekund po ręcznym wyrównaniu faz dzielników. Bez tego wyrównania występują
+  rozbieżności; test nie rozstrzyga fizycznego stanu początkowego ani PCM.

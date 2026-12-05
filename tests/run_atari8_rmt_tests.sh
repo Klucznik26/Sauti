@@ -145,6 +145,19 @@ fi
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/dump_atari8_rmt_registers.c $common -o "$out/registers"
 "$out/atari8_rmt_player" "$out/stereo.rmt" --stereo
 "$out/atari8_rmt_player" "$out/mono.rmt"
+if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
+    # The probe includes the production core with a write-capture wrapper.
+    "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_rmt_pokey_reference.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" \
+        src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/atari8_rmt_voice.c \
+        src/decoders/retro/atari8/atari8_rmt_cycle.c src/decoders/retro/atari8/atari8_rmt_player.c \
+        src/decoders/retro/atari8/atari8_rmt_stream.c src/decoders/retro/atari8/atari8_pokey.c \
+        src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/rmt-pokey-reference"
+    for module in mono stereo; do
+        "$out/rmt-pokey-reference" "$out/$module.rmt" 50000 --align --strict
+        "$out/rmt-pokey-reference" "$out/$module.rmt" 50000 --align --timed-writes --strict
+    done
+fi
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/probe_atari8_rmt_control_redundancy.c $common -o "$out/control-redundancy"
 "$PYTHON" tests/test_atari8_rmt_control_redundancy.py "$out/mono.rmt" "$out/control-redundancy"
 for module in mono stereo; do

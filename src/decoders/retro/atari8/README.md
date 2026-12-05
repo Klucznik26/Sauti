@@ -4727,3 +4727,23 @@ preroll produced identical PCM in this setup. Three strict digital POKEY
 startup sweeps at this revision match the independent c012294 reference over
 25,344,000 waveform clocks after manually aligning the slow-divider phases;
 that alignment and the sampled cases limit the conclusion.
+
+The optional real-module POKEY probe captures every register write performed
+by the native RMT player and applies it in order to the separately supplied
+c012294 model. It compares all four waveform latches and two filter latches
+at every PAL clock, for mono or stereo, under the default or experimental
+staggered write schedule. `--align` manually aligns the initial slow-divider
+phases; without it the diagnostic uses Sauti's native reset. `--strict`
+fails on any digital mismatch. The optional regression runs generated mono
+and stereo modules with both schedules:
+
+    build/rmt-regression/rmt-pokey-reference /path/to/song.rmt 8867235 \
+        --align --timed-writes --strict
+
+On the current code, three local mono modules and one stereo module each
+matched the reference for five seconds with manual alignment and staggered
+writes, including their captured player writes. This is a comparison of the
+same Sauti-produced writes, not a proof of the reference player's timing,
+physical power-up phase or PCM equivalence. With native reset and no manual
+alignment, the real mono example produces digital mismatches; it must not be
+reported as passing the aligned test.
