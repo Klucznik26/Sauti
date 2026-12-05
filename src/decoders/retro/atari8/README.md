@@ -4662,3 +4662,8 @@ nearby slow edge after separation when the modeled countdowns identify that
 case. The optional reference test covers 109 aligned cases, including a four-clock
 excursion. Frequency writes
 during the excursion and other edge phases remain incompletely modeled.
+
+When an AUDF write occurs during that fast excursion, the high timer now
+retains its countdown rather than reloading the newly written frequency at
+separation. The reference check covers 432 such cases; other timing and
+frequency combinations remain to be verified.

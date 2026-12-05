@@ -461,7 +461,6 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 uint8_t pending[4]={0}, pending_high[4]={0}, fast_to_slow[4]={0}, wrap_to_slow[4]={0};
                 uint32_t high_to_slow[4]={0}, undo_low[4]={0}, undo_high[4]={0};
                 uint32_t split_low[4]={0}, split_high[4]={0}, wrap_high[4]={0};
-                bool skip_pulse[4]={false};
                 for (unsigned ch=0;ch<4;ch+=2) {
                     unsigned d=slow_edge_distance(p,value);
                     uint32_t lo=p->counter[ch], hi=p->counter[ch+1u];
@@ -503,10 +502,11 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         uint32_t low=p->counter[ch], high=p->counter[ch+1u];
                         unsigned distance=slow_edge_distance(p,value);
                         fast_to_slow[ch]=(uint8_t)low;
-                        /* The minimum-period high timer is still masked
-                         * by the fast pair's pending reload on this edge. */
-                        if (distance>=2u && distance<=4u && !p->audf[ch+1u] && high==low+3u)
-                            skip_pulse[ch]=true;
+                        /* The high byte retains its joined phase while
+                         * the pending slow edge completes after separation. */
+                        if (distance>=2u && distance<=4u && high>=low+3u &&
+                            (high-low-3u)%256u==0u && (high-low-3u)/256u<255u)
+                            high_to_slow[ch]=(high-low-3u)/256u+2u;
                         /* Away from the pending slow pulse, split the
                          * joined countdown back into the high byte phase. */
                         if ((distance==0u || distance>4u) && high>=low+3u &&
@@ -624,7 +624,6 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     /* A low borrow already started on the fast clock still
                      * completes after both routing and clock are changed. */
                     if (high_to_slow[ch]) p->counter[ch+1u]=high_to_slow[ch];
-                    if (skip_pulse[ch]) p->borrow_skip_slow[ch+1u]=true;
                     p->fast_borrow[ch]=fast_to_slow[ch];
                     p->fast_borrow_real[ch]=true;
                     p->fast_borrow_capture[ch]=p->audf[ch];
