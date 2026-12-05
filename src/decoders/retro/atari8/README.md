@@ -4687,3 +4687,9 @@ its waveform event after separation, and does not sample a second time.
 Strict reference checks cover all eight AUDC modes for 35,000 clocks per
 case, with and without subsequent AUDF writes. Filter enable transitions
 and other routing histories remain separately constrained.
+
+Enabling the high-pass filter after the fast high event has passed its
+sampling clock no longer causes a late sample when the event reaches its
+output. Strict reference checks cover enabling it before and after the
+separation across eight AUDC modes and 35,000 clocks per case; unrelated
+filter toggling sequences still require broader verification.

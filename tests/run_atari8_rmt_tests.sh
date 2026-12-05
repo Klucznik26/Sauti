@@ -106,6 +106,8 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$out/pokey-poly-reference" --fast-join-wrap-edge5-long-write-test
     "$out/pokey-poly-reference" --fast-join-wrap-filter-long-test
     "$out/pokey-poly-reference" --fast-join-wrap-filter-long-write-test
+    "$out/pokey-poly-reference" --fast-join-wrap-filter-enable-after-test
+    "$out/pokey-poly-reference" --fast-join-wrap-filter-enable-before-test
     "$out/pokey-poly-reference" --fast-join-pending-slow-return-test
     "$out/pokey-poly-reference" --fast-join-pending-slow-return-write-test
     "$out/pokey-poly-reference" --rmt-reset-join-diagnostic

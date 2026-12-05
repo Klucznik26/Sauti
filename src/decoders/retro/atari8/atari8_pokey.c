@@ -629,11 +629,13 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     p->deferred_join_event[ch]=1u;
                     p->unjoin_delayed_high[ch+1u]=4u;
                     p->unjoin_capture_high[ch+1u]=true;
-                    if (ch==2u && distance==1u && filter_enabled(old,1) &&
-                        filter_enabled(value,1) && !p->slow_filter_capture[3]) {
-                        /* The fast high borrow sampled the filter before
-                         * separation; do not sample it again at its IRQ. */
-                        p->slow_filter_capture[3]=2u;
+                    if (ch==2u && distance==1u && !p->slow_filter_capture[3] &&
+                        (filter_enabled(value,1) || !filter_enabled(old,1))) {
+                        /* The committed fast high event cannot newly sample
+                         * a filter enabled after its sampling clock. */
+                        if (filter_enabled(old,1) && filter_enabled(value,1) &&
+                            (p->filter_enabled_history[1]&1u))
+                            p->slow_filter_capture[3]=2u;
                         p->filter_unjoin_early=true;
                     }
                 }
