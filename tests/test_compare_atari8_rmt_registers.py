@@ -33,6 +33,16 @@ class TestComparison(unittest.TestCase):
             self.run_compare(actual, reference, strict=True)
         self.assertEqual(failure.exception.code, 1)
 
+    def test_reference_failure_reports_reference_diagnostic(self):
+        process=SimpleNamespace(stdout=io.StringIO(""), stderr=io.StringIO("cannot open module\n"),
+                                wait=lambda: 1)
+        result=SimpleNamespace(stdout="0 00 01 02 03 04 05 06 07 08\n", stderr="", returncode=0)
+        argv=["compare", "song.rmt", "asapscan", "dump", "1", "--strict"]
+        with patch.object(sys, "argv", argv), patch.object(compare.subprocess, "run", return_value=result), \
+             patch.object(compare.subprocess, "Popen", return_value=process):
+            with self.assertRaisesRegex(SystemExit, r"ASAP reference ended before row 0.*cannot open module"):
+                compare.main()
+
     def test_short_trace_always_fails(self):
         with self.assertRaises(SystemExit) as failure:
             self.run_compare("0 00 00 00 00 00 00 00 00 00\n",

@@ -48,12 +48,15 @@ def main():
     ref = subprocess.Popen(reference_command,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     reference = [ref.stdout.readline() for _ in lines]
-    ref.stdout.close(); errors = ref.stderr.read(); ref.stderr.close(); ref.wait()
+    ref.stdout.close(); errors = ref.stderr.read(); ref.stderr.close(); reference_exit=ref.wait()
     totals = []
     mismatches = []
     examples = []
     for i, (left, right) in enumerate(zip(lines, reference)):
         a = left.split()
+        if not right:
+            detail=errors.strip() or "no diagnostic"
+            raise SystemExit(f"ASAP reference ended before row {i} (exit {reference_exit}): {detail}")
         match = re.match(r"\s*[0-9.]+:\s*(.*)", right)
         if not match or int(a[0]) != i:
             raise RuntimeError(f"invalid trace row {i}: {left!r} {right!r} {errors}")
