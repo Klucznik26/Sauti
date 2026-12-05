@@ -460,7 +460,20 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             if (affected) {
                 uint8_t pending[4]={0}, pending_high[4]={0}, fast_to_slow[4]={0}, wrap_to_slow[4]={0};
                 uint32_t high_to_slow[4]={0}, undo_low[4]={0}, undo_high[4]={0};
+                uint32_t split_low[4]={0}, split_high[4]={0};
                 for (unsigned ch=0;ch<4;ch+=2) {
+                    unsigned d=slow_edge_distance(p,value);
+                    uint32_t lo=p->counter[ch], hi=p->counter[ch+1u];
+                    if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
+                        !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
+                        !p->experimental_slow_irq && (d==0u || d>4u) && lo>4u && lo<=260u &&
+                        hi>=lo+3u && (hi-lo-3u)%256u==0u && (hi-lo-3u)/256u<256u &&
+                        !p->deferred_join_event[ch] && !p->unjoin_delayed_high[ch+1u]) {
+                        /* Split an unambiguous fast pair countdown into
+                         * independent slow phases, away from a slow edge. */
+                        split_low[ch]=lo-4u;
+                        split_high[ch]=(hi-lo-3u)/256u+1u;
+                    }
                     if ((same_clock&(1u<<(ch/2u))) && (affected&(1u<<ch)) &&
                         linked(old,ch) && fast_timer(old,ch) && !linked(value,ch) &&
                         !fast_timer(value,ch) && !(changed&1u) && !p->stimer_delay) {
@@ -573,6 +586,10 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     }
                 }
                 restart_channels(p,affected,false);
+                for (unsigned ch=0;ch<4;ch+=2) if (split_low[ch]) {
+                    p->counter[ch]=split_low[ch];
+                    p->counter[ch+1u]=split_high[ch];
+                }
                 for (unsigned ch=0;ch<4;ch+=2) if (undo_low[ch]) {
                     p->counter[ch]=undo_low[ch];
                     p->counter[ch+1u]=undo_high[ch];

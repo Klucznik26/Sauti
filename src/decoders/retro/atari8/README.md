@@ -4645,3 +4645,8 @@ now restores the original independent timer counts for the covered edge.
 Reference comparisons include 10,368 cases with subsequent AUDF writes and
 5,184 cases with a high-pass filter. This same-clock interface case does not
 establish the behavior of all rapid changes made by a 6502 player.
+
+When the joined fast countdown has an unambiguous low and high phase, both
+are now preserved when returning to independent slow timers away from a
+pending slow edge. Reference checks include a four-clock fast interval and
+subsequent AUDF writes. Other configurations still need verification.
