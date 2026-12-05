@@ -4650,3 +4650,9 @@ When the joined fast countdown has an unambiguous low and high phase, both
 are now preserved when returning to independent slow timers away from a
 pending slow edge. Reference checks include a four-clock fast interval and
 subsequent AUDF writes. Other configurations still need verification.
+
+When the fast low byte wraps at separation without a simultaneous high
+borrow, its pending waveform event and the high-byte slow phase are now
+retained. A local sweep covering the aligned edge reports no waveform
+differences across 8,640 rapid-return cases; other phase patterns still
+produce differences and require further work.

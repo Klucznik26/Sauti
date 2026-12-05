@@ -1455,7 +1455,7 @@ static int fast_join_rapid_return_test(bool writes, bool high, bool split)
     unsigned cases=0; uint64_t compared=0;
     for (unsigned pair=0;pair<2u;++pair) for (unsigned slow=0;slow<2u;++slow)
     for (unsigned pre=0;pre<400u;++pre)
-    for (unsigned age=writes && !high && !split ? 4u : 1u;age<(high && !split ? 4u : 5u);++age)
+    for (unsigned age=writes && !high && !split ? 4u : 1u;age<5u;++age)
     for (unsigned high_value=0;high_value<(split ? 2u : 1u);++high_value)
     for (unsigned write_age=0;write_age<(writes ? 6u : 1u);++write_age) {
         ad_pokey reference; Atari8Pokey actual; unsigned low=2u*pair;
@@ -1501,7 +1501,7 @@ static int fast_join_rapid_return_test(bool writes, bool high, bool split)
     printf("PASS: %u rapid fast join return cases%s, %llu waveform clocks\n",cases,
            writes ? " with AUDF writes" : "",(unsigned long long)compared);
     return cases==(split ? (writes ? 1728u : 288u) :
-                   (high ? (writes ? 648u : 108u) : (writes ? 216u : 144u))) ? 0 : 1;
+                   (high ? (writes ? 864u : 144u) : (writes ? 216u : 144u))) ? 0 : 1;
 }
 
 static int rmt_reset_linked_clock_diagnostic(bool joining, bool init_hold)
