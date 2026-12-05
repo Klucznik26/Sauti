@@ -79,6 +79,42 @@ static SautiAacLcmState *lcm_dup(dec_t *d, const SautiAacLcmState *src) {
     if (n) memcpy(n, src, sizeof *n);
     return n;
 }
+/* Prepare owned heap state before changing either the live core or input position.
+ * Keep only the pointers on the stack: core_t contains large synthesis buffers. */
+typedef struct {
+    SautiUsacState *usac_hs;
+    SautiAacLcmState *lcm;
+    SautiAacLcw *lcw;
+    SautiAacHeMulti *hm;
+    SautiAacTwinVq *tvq;
+} core_copy_t;
+static void core_copy_free(dec_t *d, core_copy_t *p) {
+    if (p->usac_hs) d->host->free(d->host->user, p->usac_hs);
+    if (p->lcm) d->host->free(d->host->user, p->lcm);
+    if (p->lcw) sauti_aac_lcw_free(p->lcw);
+    if (p->hm) sauti_aac_he_multi_free(p->hm);
+    if (p->tvq) sauti_aac_twinvq_free(p->tvq);
+}
+static int core_copy_prepare(dec_t *d, const core_t *c, core_copy_t *p) {
+    memset(p, 0, sizeof *p);
+    p->lcm = lcm_dup(d, c->lcm);
+    p->usac_hs = usac_dup(d, c->usac_hs);
+    p->lcw = sauti_aac_lcw_dup(c->lcw);
+    p->hm = sauti_aac_he_multi_dup(c->hm);
+    p->tvq = sauti_aac_twinvq_dup(c->tvq);
+    if ((c->lcm && !p->lcm) || (c->usac_hs && !p->usac_hs) ||
+        (c->lcw && !p->lcw) || (c->hm && !p->hm) || (c->tvq && !p->tvq)) {
+        core_copy_free(d, p);
+        return 0;
+    }
+    return 1;
+}
+static void core_copy_commit(dec_t *d, core_t *dst, const core_t *src, const core_copy_t *p) {
+    lcm_free(d, dst);
+    *dst = *src;
+    dst->lcm = p->lcm; dst->usac_hs = p->usac_hs;
+    dst->lcw = p->lcw; dst->hm = p->hm; dst->tvq = p->tvq;
+}
 static int host_opt_is(const maktabasauti_host_t *h, const char *key, const char *val) { const char *v = h->option ? h->option(h->user, key) : NULL; return v && strcmp(v, val) == 0; }
 static void core_reset(dec_t *d) {
     lcm_free(d, &d->core);
@@ -424,13 +460,12 @@ static void checkpoint_maybe(dec_t *d) {
     }
     cp = (checkpoint_t *)d->host->alloc(d->host->user, sizeof *cp);
     if (!cp) return;                                                      /* brak pamieci: bez punktu kontrolnego, odczyt dziala dalej */
-    cp->core = d->core;
-    cp->core.lcm = lcm_dup(d, d->core.lcm);
-    cp->core.usac_hs = usac_dup(d, d->core.usac_hs);
-    cp->core.lcw = sauti_aac_lcw_dup(d->core.lcw);
-    cp->core.hm = sauti_aac_he_multi_dup(d->core.hm);
-    cp->core.tvq = sauti_aac_twinvq_dup(d->core.tvq);
-    if ((d->core.tvq && !cp->core.tvq) || (d->core.hm && !cp->core.hm) || (d->core.lcw && !cp->core.lcw) || (d->core.lcm && !cp->core.lcm) || (d->core.usac_hs && !cp->core.usac_hs)) { lcm_free(d, &cp->core); d->host->free(d->host->user, cp); return; }     /* brak pamieci: bez punktu kontrolnego */
+    {
+        core_copy_t copy;
+        if (!core_copy_prepare(d, &d->core, &copy)) { d->host->free(d->host->user, cp); return; }
+        memset(cp, 0, sizeof *cp);
+        core_copy_commit(d, &cp->core, &d->core, &copy);
+    }
     d->cps[d->cp_count++] = cp;
 }
 
@@ -634,15 +669,9 @@ maktabasauti_result_t MAKTABASAUTI_CALL aac_eng_read(void *state, void *dst, siz
     return MAKTABASAUTI_OK;
 }
 
-static void restore_core(dec_t *d, const core_t *c) {
+static void restore_core(dec_t *d, const core_t *c, const core_copy_t *copy) {
     if (d->cont->discard) d->cont->discard(d);
-    lcm_free(d, &d->core);
-    d->core = *c;
-    d->core.lcm = lcm_dup(d, c->lcm);
-    d->core.usac_hs = usac_dup(d, c->usac_hs);
-    d->core.lcw = sauti_aac_lcw_dup(c->lcw);
-    d->core.hm = sauti_aac_he_multi_dup(c->hm);
-    d->core.tvq = sauti_aac_twinvq_dup(c->tvq);
+    core_copy_commit(d, &d->core, c, copy);
     d->cache_pos = d->cache_len = 0; d->have_frame = 0; d->src_eof = 0; d->pend = MAKTABASAUTI_OK;
 }
 
@@ -658,10 +687,13 @@ maktabasauti_result_t MAKTABASAUTI_CALL aac_eng_seek(void *state, uint64_t frame
     /* kontynuacja od biezacego stanu, gdy cel jest za nim i zaden punkt kontrolny nie jest blizej */
     continue_current = d->pend == MAKTABASAUTI_OK && tb >= d->core.pcm_out && best->pcm_out <= d->core.pcm_out;
     if (!continue_current) {
-        maktabasauti_result_t pr = d->cont->seek_to ? d->cont->seek_to(d, best->in_offset)
+        core_copy_t copy;
+        maktabasauti_result_t pr;
+        if (!core_copy_prepare(d, best, &copy)) return MAKTABASAUTI_E_NO_MEMORY;
+        pr = d->cont->seek_to ? d->cont->seek_to(d, best->in_offset)
             : ((d->host->seek(d->host->user, d->rd, best->in_offset, 0) < 0) ? MAKTABASAUTI_E_NOT_SEEKABLE : MAKTABASAUTI_OK);
-        if (pr != MAKTABASAUTI_OK) return pr;                                                             /* stan bez zmian */
-        restore_core(d, best);
+        if (pr != MAKTABASAUTI_OK) { core_copy_free(d, &copy); return pr; }
+        restore_core(d, best, &copy);
     }
     d->cache_pos = d->cache_len = 0;
     while (d->core.pcm_out < tb) {                                                                       /* bloki do (bez) celu: tylko dekodowanie, PCM jest wyrzucany */
@@ -688,9 +720,14 @@ landed_at_end:                                                                  
 
 maktabasauti_result_t MAKTABASAUTI_CALL aac_eng_reset(void *state) {
     dec_t *d = (dec_t *)state;
-    if (d->fmt_changed) return MAKTABASAUTI_E_NOT_SEEKABLE;                                              /* po zmianie parametrow punkt 0 opisuje stary format */
-    if (d->cont->seek_to) { maktabasauti_result_t pr = d->cont->seek_to(d, d->cp0.in_offset); if (pr != MAKTABASAUTI_OK) return pr; }   /* kontenery o wlasnej pozycji (MP4: numer probki) */
-    restore_core(d, &d->cp0);
+    core_copy_t copy;
+    if (d->fmt_changed) return MAKTABASAUTI_E_NOT_SEEKABLE;
+    if (!core_copy_prepare(d, &d->cp0, &copy)) return MAKTABASAUTI_E_NO_MEMORY;
+    if (d->cont->seek_to) {
+        maktabasauti_result_t pr = d->cont->seek_to(d, d->cp0.in_offset);
+        if (pr != MAKTABASAUTI_OK) { core_copy_free(d, &copy); return pr; }
+    }
+    restore_core(d, &d->cp0, &copy);
     d->skip_left = d->trim_skip;
     d->position = 0;                                                      /* rdzen przewinal wejscie na poczatek przed wywolaniem */
     return MAKTABASAUTI_OK;
@@ -981,7 +1018,12 @@ maktabasauti_result_t aac_eng_open(const maktabasauti_codec_t *self, const aac_c
     }
     r = eng_classify(d, &hd);
     if (r != MAKTABASAUTI_OK) goto fail;
-    d->core.in_offset = 0; lcm_free(d, &d->cp0); d->cp0 = d->core; d->cp0.lcm = lcm_dup(d, d->core.lcm); d->cp0.usac_hs = usac_dup(d, d->core.usac_hs); d->cp0.lcw = sauti_aac_lcw_dup(d->core.lcw); d->cp0.hm = sauti_aac_he_multi_dup(d->core.hm); d->cp0.tvq = sauti_aac_twinvq_dup(d->core.tvq);                                                          /* blok 0: ramka 0 jest jeszcze w d->frame (have_frame) */
+    d->core.in_offset = 0;
+    {
+        core_copy_t copy;
+        if (!core_copy_prepare(d, &d->core, &copy)) { r = MAKTABASAUTI_E_NO_MEMORY; goto fail; }
+        core_copy_commit(d, &d->cp0, &d->core, &copy);
+    }
     d->cp_stride = d->variant >= V_HE_MONO && d->variant != V_ER ? 256u : 64u;
     d->cp_max = CHECKPOINT_BUDGET / sizeof(checkpoint_t); if (d->cp_max > CHECKPOINT_MAX) d->cp_max = CHECKPOINT_MAX; if (d->cp_max < 4u) d->cp_max = 4u;
     d->cp_cap = d->cp_max;

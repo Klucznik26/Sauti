@@ -94,3 +94,10 @@ historyczne i polecenia odtworzenia pomiarów znajdują się w
   moduły mono i jeden stereo zgodziły się z niezależnym modelem przez pięć
   sekund po ręcznym wyrównaniu faz dzielników. Bez tego wyrównania występują
   rozbieżności; test nie rozstrzyga fizycznego stanu początkowego ani PCM.
+
+- W 59 lokalnych modułach zmieniających wolny dzielnik znaleziono trzy z
+  różnicą cyfrowego przebiegu kanałów po jednoczesnej zmianie dzielnika i
+  włączeniu szybkiego zegara. Poprawka usuwa te różnice w pięciosekundowym
+  porównaniu z wyrównanymi fazami; jeden utwór zachowuje osobną różnicę
+  filtra. Przy domyślnym starcie zmieniła próbki PCM jednego z 59 utworów,
+  ale pomiar sam nie rozstrzyga zgodności sprzętowej ani pełnego PCM.

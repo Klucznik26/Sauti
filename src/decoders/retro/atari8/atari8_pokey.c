@@ -436,6 +436,12 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     affected|=3u<<ch; /* linked transitions remain approximate */
                 } else if (!p->fast_borrow[ch]) {
                     unsigned distance=slow_edge_distance(p,value);
+                    if ((changed&1u) && (value&clock_bit)) {
+                        /* A pulse from the old divider can already be in
+                         * flight when this write also selects fast clock. */
+                        unsigned prior=slow_edge_distance(p,old);
+                        if (prior>0u && prior<=4u) distance=prior;
+                    }
                     bool in_flight=distance>0u && distance<=4u;
                     if (value&clock_bit) {
                         bool masked=p->borrow_skip_slow[ch];

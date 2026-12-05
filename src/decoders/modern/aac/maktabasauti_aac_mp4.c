@@ -337,16 +337,18 @@ static void mp4_release(dec_t *d) {
 
 static const aac_container_t mp4_container = { "mp4", mp4_fetch, mp4_resync, mp4_scan, NULL, NULL, mp4_release, mp4_prepare, mp4_seek_to, mp4_position, mp4_trim, 1 };
 
-/* the same codec descriptor takes the other containers that hold raw AAC access units or ADTS frames: Matroska / WebM (maktabasauti_aac_mkv.c) and MPEG-2 transport streams (maktabasauti_aac_ts.c) */
-extern const aac_container_t aac_mkv_container, aac_ts_container;
+/* the same codec descriptor takes the other containers that hold raw AAC access units or ADTS frames: Matroska / WebM (maktabasauti_aac_mkv.c), MPEG-2 transport streams (maktabasauti_aac_ts.c) and FLV (maktabasauti_aac_flv.c) */
+extern const aac_container_t aac_mkv_container, aac_ts_container, aac_flv_container;
 int aac_mkv_probe(const uint8_t *p, size_t n);
 int aac_ts_probe(const uint8_t *p, size_t n);
+int aac_flv_probe(const uint8_t *p, size_t n);
 static int32_t MAKTABASAUTI_CALL mp4_probe(const maktabasauti_codec_t *self, const uint8_t *p, size_t n, const char *hint) {
     (void)self; (void)hint;
     if (!p) return 0;
     if (sauti_aac_mp4_probe(p, n)) return 60;                                           /* ftyp: ALAC/inne odrzuci open */
     if (aac_mkv_probe(p, n)) return 55;                                                 /* a Matroska file without an AAC track is refused by open */
     if (aac_ts_probe(p, n)) return 55;
+    if (aac_flv_probe(p, n)) return 55;
     return 0;
 }
 static maktabasauti_result_t MAKTABASAUTI_CALL mp4_open(const maktabasauti_codec_t *self, const maktabasauti_host_t *host, maktabasauti_reader_t *rd, maktabasauti_stream_info_t *info, void **state) {
@@ -355,12 +357,13 @@ static maktabasauti_result_t MAKTABASAUTI_CALL mp4_open(const maktabasauti_codec
     if (!sauti_aac_mp4_probe(head, (size_t)n)) {
         if (aac_mkv_probe(head, (size_t)n)) return aac_eng_open(self, &aac_mkv_container, host, rd, info, state);
         if (aac_ts_probe(head, (size_t)n)) return aac_eng_open(self, &aac_ts_container, host, rd, info, state);
+        if (aac_flv_probe(head, (size_t)n)) return aac_eng_open(self, &aac_flv_container, host, rd, info, state);
     }
     return aac_eng_open(self, &mp4_container, host, rd, info, state);
 }
 
 const maktabasauti_codec_t maktabasauti_aac_mp4_desc = {
-    sizeof(maktabasauti_codec_t), MAKTABASAUTI_ABI_VERSION, "aac-mp4", "AAC in MP4/M4A/M4B (LC, HE-AAC v1/v2; also fragmented): indexed on seekable input, one-pass live on non-seekable input; also Matroska / WebM and MPEG-2 TS", "maktabasauti_aac",
+    sizeof(maktabasauti_codec_t), MAKTABASAUTI_ABI_VERSION, "aac-mp4", "AAC in MP4/M4A/M4B (LC, HE-AAC v1/v2; also fragmented): indexed on seekable input, one-pass live on non-seekable input; also Matroska / WebM, MPEG-2 TS and FLV", "maktabasauti_aac",
     MAKTABASAUTI_CODEC_FLAG_HAS_SEEK, 0u, NULL,
     mp4_probe, mp4_open, aac_eng_read, aac_eng_seek, aac_eng_reset, aac_eng_flush, NULL, aac_eng_last_error, aac_eng_get_info, aac_eng_close, { NULL }, { NULL }
 };

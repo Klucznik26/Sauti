@@ -2,6 +2,43 @@
 
 Wymaganie użytkownika: kodek AAC w bibliotece ma obsługiwać WSZYSTKIE wersje, typy, rodzaje i wariacje. Ten dokument jest rejestrem: co jest, czym zweryfikowane, co brakuje, jakie wzorce (oracle) i strumienie są do dyspozycji, co blokuje. Aktualizować w KAŻDEJ rundzie.
 
+## Zakres potwierdzony przez użytkownika (2026-12-06)
+
+Celem jest dekodowanie także najrzadszych egzotycznych odmian, a nie tylko profili spotykanych w zwykłych plikach. Rzadkość nie jest powodem rezygnacji z funkcji. Zakres obejmuje AAC Scalable / ER Scalable, BSAC, ER TwinVQ oraz nietypowe kombinacje narzędzi USAC i LD/ELD. Bazowy TwinVQ (AOT 7) jest już zaimplementowany; ER TwinVQ (AOT 21) pozostaje osobnym zadaniem. Inne rodziny MPEG-4 Audio (np. CELP, ALS, SLS) mają osobne dekodery i nie stają się przez to zadaniami dekodera AAC.
+
+Kolejny kierunek: budować własną implementację BSAC od parsera i dekodowania arytmetycznego do PCM i przewijania. Wzorzec ISO został uruchomiony i sprawdzony na sześciu zewnętrznych próbkach Scala Technology (poniżej). Równolegle w rejestrze pozostają Scalable / ER Scalable, ER TwinVQ, mieszane FD+LPD z resztą MPS, wielokanałowe eSBR, TW-MDCT i rzadkie konfiguracje LD/ELD. Nie uznawać profilu za obsługiwany na podstawie samego rozpoznania ASC lub braku błędu: potrzebne są porównania wyjścia, przejść stanu i granic strumienia. Brak plików lub wzorca oznacza zadanie pozyskania albo zbudowania materiału weryfikacyjnego; starsze wpisy BLOK wymagają ponownego audytu.
+
+### BSAC: ponowny audyt lokalnej referencji (2026-12-06)
+
+Archiwum ISO `ref20.zip` dostarczone wcześniej przez użytkownika zawiera w `audio/natural/mp4AudVm/src_tf/` sześć modułów dekodera BSAC: `sam_bitbuffer.c`, `sam_decode_bsac.c`, `sam_decode_frame.c`, `sam_decoder.c`, `sam_fadecode.c`, `sam_tns.c`, a także nagłówki modeli i tablic (`sam_model.h`, `sam_model_tbl.h`). Wszystkie sześć modułów skompilowano lokalnie do plików obiektowych z `-DVERSION2 -std=gnu89`; audyt poza repozytorium: `/tmp/sauti-bsac-reference-audit`. Kod referencyjny nie został dodany do biblioteki.
+
+**Wzorzec uruchomiony i zweryfikowany (2026-12-06).** `tools/bsac_ref_build.py` buduje z zewnętrznego `mp4AudVm` sterownik `tools/bsac_ref_driver.c` wraz z bankiem filtrów referencji. Zapisuje widmo po TNS i PCM (double, kanałami w każdej ramce, PCM w jednostkach 16-bitowych). Argument TARGET=0 dekoduje wszystkie warstwy; 16..79 wybiera przepływność na kanał. To narzędzie testowe; bibliotekę Sauti nadal trzeba rozszerzyć o własny BSAC.
+
+**Materiał:** sześć par bitstream + zdekodowany WAV ze strony [Scala Technology BSAC](https://www.scalatech.co.uk/bsac.htm): `harp32/64`, `voice32/64`, `cast32/64`. Pliki pobrane wyłącznie do lokalnego `/tmp`; repozytorium zawiera ich URL-e i SHA-256 w `tests/data/bsac_external_manifest.json`, bez cudzych nagrań. Rozszerzenie `.mp4` oznacza tu stary transport MPEG-4 Audio VM, nie ISO BMFF. `tools/bsac_vm_dump_aus.py` sprawdza jego deskryptory (AOT 22), odtwarza AU z warstw FlexMux oraz zapisuje ASC z epConfig=0 i parametry JSON. Ograniczony do dialektu OLD_DESCRIPTORS z pominiętym historycznie epConfig, bez fragmentacji AL i numerów sekwencyjnych; pozostałych dialektów nie zgaduje.
+
+**Wynik:** 1628 ramek, mono 44,1 kHz, blok 1024, wszystkie okna długie. Liczba próbek dokładnie jak w zewnętrznych WAV-ach; po zaokrągleniu i nasyceniu do int16 odpowiednio 11, 11, 6, 5, 7, 7 próbek różni się o 1 LSB, pozostałe są identyczne. `scripts/test_bsac_reference.py` kontroluje też skrócone/uszkodzone nagłówki i pakiety, brakujące warstwy, ucięte AU, wybór warstwy 16 kb/s/kanał oraz deterministyczność. Nie dowodzi to jeszcze poprawności stereo, krótkich okien, SBA ani 960 próbek — do tych przypadków potrzebne są kolejne strumienie.
+
+Odtworzenie (próbki lokalnie pod nazwami `harp32.mp4`, `harp32.wav` itd.; przełącznik `--prefix bsac-` pasuje do nazw użytych w `/tmp`):
+
+```sh
+python3 tools/bsac_ref_build.py /path/to/mp4AudVm build/bsac-reference
+python3 scripts/test_bsac_reference.py --samples /path/to/samples
+```
+
+Ponowny przegląd lokalnego `iso_conf` nie znalazł AOT 22; nie utożsamiać prefiksu nazwy pliku z BSAC. W tym zestawie są natomiast cztery pliki AOT 6 (`ac01`, `ac02`, `ac03`, `ac22`) przydatne do przyszłego AAC Scalable. Starsze wpisy o „braku wzorca BSAC” są od tej rundy nieaktualne.
+
+### Własny parser BSAC (2026-12-06)
+
+`include/sauti_aac_bsac.h` i `src/decoders/modern/aac/sauti_aac_bsac.c`: własny parser ASC AOT 22 oraz kompletnych nagłówków AU, bez kopiowania kodu lub tabel referencji. ASC: częstotliwości indeksowane i jawne odpowiadające dostępnym tablicom, mono/stereo, 1024/960 próbek, pola `numOfSubFrame` / `layer_length` rozszerzenia, epConfig=0. Jawna odmowa PCE, zależności od innego rdzenia, nieobsługiwanej częstotliwości jawnej, epConfig≠0 i extensionFlag3. Błędne lub ucięte dane nie zmieniają wyjścia.
+
+Nagłówek AU: długość po scaleniu warstw, oba tryby SBA, warstwa najwyższa, bazowa płaszczyzna bitowa i pasmo, wybór modeli skalefaktorów i pasm kodowania, cztery sekwencje okien, grupowanie krótkich okien, PNS, tryby stereo oraz TNS (z istniejącego wspólnego parsera). Kontrola liczby pasm względem tablic częstotliwości i rozmiaru transformacji, granic danych i rzędów TNS; flaga LTP daje jawną odmowę. `payload_bit` wskazuje dokładny początek danych arytmetycznych. `header_length` jest zachowane jako pole sygnalizowane; nie zastępuje faktycznie odczytanej długości składni.
+
+**Niezależna weryfikacja:** wzorzec rejestruje swoje odczyty nagłówka przez opcjonalne opakowania linkera (`BSAC_REF_HEADER_TRACE`); jego źródła nie są modyfikowane i nie korzystają z parsera Sauti. `tools/bsac_headers.c` wypisuje wartości własnego parsera, a `scripts/test_bsac_headers.py` porównuje je z odczytami wzorca. Wszystkie **1628 nagłówków** sześciu próbek Scala zgadza się pole po polu, łącznie z granicą danych arytmetycznych. Zapis PCM wzorca zachował zgodność z sześcioma WAV-ami. Sterownik wzorca ma teraz osobne miejsca na sekwencję i kształt okna obu kanałów (próbki zewnętrzne nadal są mono).
+
+**Testy własne:** `make test-aac-bsac` — 104 warianty ASC, 2496 nagłówków syntetycznych (13 częstotliwości × dwa rozmiary transformacji × mono/stereo × cztery okna × oba SBA × TNS/brak × trzy grupowania), skracanie każdego nagłówka bajt po bajcie, błędna długość AU, zarezerwowany bit ICS, przekroczone max_sfb i rząd TNS, nieobsługiwane LTP, 20 000 losowych nagłówków. PASS z ASan/UBSan i wykrywaniem wycieków; wersje czytnika bitów NASM i przenośna C przechodzą ten sam zestaw. C99 z `-pedantic -Wall -Wextra -Werror` bez błędów. Pełne CLI kompiluje się z nowym modułem; regresja 9 profili FLV/MP4 zachowuje identyczny PCM w domyślnym i ścisłym trybie czasu.
+
+Odtworzenie porównania z referencją: `make test-bsac-headers BSAC_SAMPLES_DIR=/path/to/samples` (opcjonalnie `BSAC_SAMPLES_PREFIX=bsac-`). Parser został dodany do źródeł natywnego AAC, ale nie jest jeszcze podłączony do otwierania plików jako pełny dekoder. **Pozostaje własne dekodowanie arytmetyczne, harmonogram warstw i modeli, rekonstrukcja widma oraz połączenie z syntezą PCM i przewijaniem.** Zgodność syntetycznej składni stereo/960/krótkich okien nie stanowi jeszcze dowodu poprawnego dekodowania dźwięku w tych wariantach.
+
 ## Legenda
 `OK` zrobione i zweryfikowane na prawdziwym strumieniu / wzorcu; `OK-syn` zrobione, zweryfikowane tylko na strumieniach syntetycznych / z enkodera referencyjnego; `BRAK` nie zrobione; `BLOK` nie da się zrobić bez czegoś, czego nie mamy.
 
@@ -19,8 +56,8 @@ Wymaganie użytkownika: kodek AAC w bibliotece ma obsługiwać WSZYSTKIE wersje,
 | HE-AAC v2 (PS) z ramką 960 | OK-syn (2026-11-23, SBR-132) | FDK dec: 75 – 85 dB (muzyka), 81 – 84 dB (fixtura) | fixtura `he960_ps.m4a`; brak prawdziwego pliku DAB+; stereo (CPE) z PS nie istnieje w normie |
 | ER AAC LC / LTP (AOT 17 / 19) | OK-syn | | |
 | AAC Scalable (AOT 6), ER AAC Scalable (AOT 20) | BRAK, BLOK | żaden dostępny dekoder; brak strumieni | |
-| TwinVQ (AOT 7), ER TwinVQ (AOT 21) | BRAK, BLOK | FFmpeg (twinvq) jako wzorzec; poza „AAC" w ścisłym sensie | |
-| ER BSAC (AOT 22) | BRAK, BLOK | żaden dostępny dekoder (faad2 bez BSAC) | tablice arytmetyczne tylko w normie |
+| TwinVQ (AOT 7), ER TwinVQ (AOT 21) | AOT 7: OK (2026-11-28); AOT 21: BRAK | bazowy TwinVQ wobec referencji ISO 135–140 dB; patrz sekcja TwinVQ | ER TwinVQ wymaga osobnej implementacji i weryfikacji |
+| ER BSAC (AOT 22) | CZĘŚCIOWO: własny ASC i nagłówki; wzorzec GOTOWY (2026-12-06) | własne 1628 nagłówków = ISO; PCM wzorca wobec 6 WAV-ów Scala ≤ 1 LSB po zaokrągleniu | brak własnej arytmetyki/widma/PCM; patrz audyt i własny parser BSAC |
 | AAC-LD (AOT 23) 480 / 512 | OK-syn | FDK enc + dec | |
 | AAC-ELD (AOT 39) + SBR niskoopóźnieniowe (CLDFB), JEDNOKROTNE i PODWÓJNE, 512 | OK (2026-11-23, SBR-131) | FDK dec: 77 – 83 dB na muzyce (fixtury syntetyczne: mediana 70 / 74 dB), libxaac dec 59 – 72 dB | fixtury `eldsbr_single/dual.m4a`, `test_eldsbr`; ramka 480 bez strumienia testowego |
 | ELD + SBR niskoopóźnieniowe w LATM/LOAS | OK (2026-11-24) | identyczne PCM jak z MP4 (fixtury `eldsbr_*.loas`) | |
@@ -35,7 +72,7 @@ Wymaganie użytkownika: kodek AAC w bibliotece ma obsługiwać WSZYSTKIE wersje,
 | USAC rdzeń LPD wobec FDK | ~51 dB (pasmo 0 – 800 Hz; arytmetyka FDK) | | nie naprawiane |
 
 ## Kontenery i transport
-ADTS, ADIF, LATM/LOAS (AudioMuxElement, StreamMuxConfig), MP4 / M4A / 3GP / fMP4 (także `moov` w atomie `free`), ER (`.m4a` z ASC) OK. **Matroska / WebM i MPEG-2 TS (2026-11-26): ZROBIONE** (sekcja niżej). Brak: FLV (FFmpeg-owe pliki testowe przechodzą przez remux), DAB+ superframe z RS (opcjonalnie), MP4 z `esds` bez ASC w nietypowych układach: sprawdzać na plikach.
+ADTS, ADIF, LATM/LOAS (AudioMuxElement, StreamMuxConfig), MP4 / M4A / 3GP / fMP4 (także `moov` w atomie `free`), ER (`.m4a` z ASC) OK. **Matroska / WebM i MPEG-2 TS (2026-11-26): ZROBIONE** (sekcja niżej). **FLV v1 z AAC: ZROBIONE 2026-12-05** (sekcja „AAC w FLV” poniżej). Brak: DAB+ superframe z RS (opcjonalnie), MP4 z `esds` bez ASC w nietypowych układach: sprawdzać na plikach.
 
 ## Decyzje
 * SSR / Scalable / BSAC: bez tekstu normy i bez dekodera referencyjnego o dozwolonej licencji nie da się ich zrobić ani zweryfikować. Jedyny dostępny dekoder SSR to faad2 (GPL-2): jako WZORZEC WYJŚCIA (czarna skrzynka, jak FDK) nie przenosi licencji na naszą bibliotekę, ale algorytm trzeba zaimplementować z wiedzy o normie, nie z kodu GPL. Do rozstrzygnięcia z użytkownikiem; do tego czasu SSR / Scalable / BSAC oznaczone BLOK.
@@ -168,4 +205,40 @@ Moduł `sauti_aac_he_multi.c/.h`: rdzeń dekoduje `sauti_aac_lcw` (nowe `sauti_a
 
 ### HE-AAC 960 na prawdziwych plikach ISO (2026-11-26, rano)
 Wzorcem dla ramki 960 jest **FDK** (`sauti_fdk_raw_oracle`), nie FFmpeg: FFmpeg i `libfdk_aac` przez FFmpeg oddają rdzeń bez SBR (połowa długości), więc nie nadają się. Pliki `al960_sbr_{e,gh,s,qmf}_*` (mono i stereo; 32 / 44,1 / 48 kHz) dekodują się teraz i w stanie ustalonym zgadzają z FDK na **83 – 86 dB** (bloki po 3840 próbek; `e_32_2` i `gh_48_2` mają niższą wartość tylko przez 1 – 3 pierwsze bloki ramek bez nagłówka SBR, gdzie FDK i my robimy co innego), `al960_sbr_ps_00` 64 dB. Naprawione po drodze: ścieżka HE-960 nie znała ramek bez `sbr_header` (jak 1024, rdzeń przez QMF), **przepełnienie sterty**: PS pojawiające się dopiero po pierwszych ramkach zmieniało liczbę kanałów w trakcie strumienia (bufor hosta za mały): kanały ustala teraz podgląd do 400 ramek (`he960_lookahead_ps`), a PS spóźnione w strumieniu ogłoszonym jako mono jest ignorowane; pierwsza ramka SBR z różnicowym kodowaniem czasowym bez poprzednika (strumień dołączony w środku) liczy poprzednie wartości jako zero zamiast odrzucać.
-**Otwarte:** `al960_sbr_i_*` (6) i `al960_sbr_ps_01..06` (część) — pierwsza ramka z nagłówkiem po ramkach bez nagłówka rozjeżdża się w danych szumu (`bs_noise` > 30), przyczyna nie ustalona.
+**Wpis historyczny, ponownie sprawdzony 2026-12-05:** wszystkie sześć `al960_sbr_i_*` i siedem `al960_sbr_ps_00..06` dekodują się do końca, z poprawną liczbą próbek. Dawna odmowa przy danych szumu nie występuje w bieżącym kodzie. Porównanie wybranych plików z lokalnym `build/sauti_fdk_raw_oracle`: `i_48_1` 83,7 dB, `i_48_2` 84,6 dB na obu kanałach, `ps_01` 68,8 / 64,1 dB, `ps_04` 67,1 dB; opóźnienie referencji 1920 próbek. `ps_06` pozostaje niejednoznaczny jako pomiar jakości: około 45,9 / 36,3 dB po wyłączeniu próbek przesterowanych; FDK realizuje baseline PS i mapuje parametry 34→20 (`libSBRdec/src/psbitdec.cpp`, `map34IndexTo20`), a Sauti realizuje także bank 34-pasmowy. Sama ta różnica nie dowodzi błędu Sauti; pełnej zgodności PS-34 z niezależnym pełnym wzorcem w tej rundzie nie ustalono. Badanie nie zmieniło algorytmu HE-AAC.
+
+## AAC w FLV (2026-12-05)
+
+**ZROBIONE:** natywny kontener `maktabasauti_aac_flv.c`, dołączony do istniejącego deskryptora `aac-mp4` bez zmian ABI. Format według [Adobe Flash Video File Format Specification 10.1, Annex E.2–E.4.2](https://ossrs.io/lts/en-us/assets/files/flv_v10_1-5244d3059e5425eb03a15eb24537bd59.pdf). Implementacja własna, bez kodu z zewnętrznego demuxera; FFmpeg jest wyłącznie niezależnym muxerem w teście.
+
+- FLV v1: rozszerzony nagłówek `DataOffset`, tagi audio z `SoundFormat=10`, ASC w `AACPacketType=0`, surowe jednostki AAC w `AACPacketType=1`. Częstotliwość i kanały z ASC; stare pola `SoundRate`/`SoundType` nie nadpisują parametrów AAC. Identyczny powtórzony nagłówek jest dozwolony.
+- Kontrola długości, zerowego `StreamID`, bitów zarezerwowanych i `PreviousTagSize` po każdym tagu. Brak ASC, pusta jednostka, nieznany typ pakietu AAC, zmiana ASC, inny kodek i filtrowane/zaszyfrowane audio są odrzucane. Ucięty tag lub końcowy rozmiar daje odmowę, zamiast pozornego pełnego pliku.
+- Obraz i metadane są pomijane porcjami, bez alokacji wielkości ich payloadu. Wczytanie jednoprzebiegowe także z nieprzewijalnego źródła i przy krótkich odczytach. Po indeksowaniu AU działa dokładne przewijanie niezależnie od przewijalności źródła. Limit całego odczytu i danych AU: 768 MiB; limit liczby AU: 1 048 576; ASC ≤256 B, nagłówek ≤1 MiB, rozmiar AU jak w istniejącym silniku.
+- Zakres: wyciąganie ciągłego audio w kolejności tagów. Znaczniki czasu FLV nie wstawiają ciszy ani nie synchronizują obrazu; bez RTMP/live, Enhanced FLV, zmiany kodeka/konfiguracji w trakcie, deszyfrowania i metadanych gapless.
+
+**Weryfikacja:**
+
+1. `make test-aac-containers`: PASS pod ASan/UBSan i LeakSanitizerem (LeakSanitizer uruchomiony poza sandboxem). FLV generowane w C ze znanych AU: PCM bit w bit zgodne z ADTS, rozszerzony nagłówek, metadane/obraz, powtórzony ASC, mylące stare flagi audio, dokładne przewijanie, nieprzewijalne wejście z odczytami po 3 bajty, ucięcia i błędne pola. Dotychczasowe Matroska/TS także PASS.
+2. `make test-aac-flv-profiles`: PASS, rozszerzone 2026-12-06. FFmpeg niezależnie przepakowuje istniejące MP4 do FLV z `-c:a copy`; Sauti dekoduje oba kontenery, a PCM musi być identyczne bajtowo. Dziewięć fixtur: LC-960, Main-960, HE-AAC-960, HE-AAC v2-960, LD-480, ELD z SBR oraz USAC z SBR 2:1, 8:3 i 4:1. FLV sprawdzane w domyślnym trybie i z `aac.flv.timestamps=strict`. MP4 porównywane z `--nongapless`, ponieważ FLV nie przenosi listy edycji MP4. Skrypt nie wymaga numpy ani nowych danych binarnych; bez FFmpeg lub CLI zgłasza brak warunków do wykonania testu, nie pozorny sukces.
+
+### Kontrola ciągłości czasu FLV (2026-12-06)
+
+**ZROBIONE:** opcja `aac.flv.timestamps=strict` sprawdza, czy znaczniki czasu surowych jednostek AAC tworzą ciągłe nagranie. Pierwsza jednostka ustala początek; kolejne są porównywane z łącznym czasem próbek z konfiguracji ASC. Długości 1024/960, LD/ELD 512/480 i USAC z `out_frame_len`/`sample_rate` mają własny zegar. SBR jest uwzględniony przez stosunek długości ramki do częstotliwości. Nie sumujemy zaokrąglonych milisekund pojedynczych ramek: przy 44,1 kHz powodowałoby to narastający błąd.
+
+Tolerancja wynosi 1 ms względem skumulowanego zegara, aby akceptować zaokrąglanie w kontenerze. Powtórzone nagłówki ASC oraz tagi obrazu i metadanych nie przesuwają zegara audio. Obsługiwany jest dowolny początek, przejście przez bit znaku i zawinięcie pełnego licznika 32-bitowego. Przerwa, cofnięcie, duplikat znacznika kolejnej ramki lub narastający dryf poza tolerancję powodują odmowę `E_UNSUPPORTED_FEATURE` z kontenera. Nie wstawiamy ciszy, nie usuwamy próbek ani nie zmieniamy PCM.
+
+Brak opcji lub `aac.flv.timestamps=ignore` zachowuje dotychczasowe wyciąganie audio w kolejności tagów, także z nieciągłej osi czasu. Nieznana wartość opcji daje `E_INVALID_ARGUMENT`, zamiast cichego wyłączenia kontroli.
+
+**Testy 2026-12-06:** `test_aac_containers` PASS z ASan/UBSan i wykrywaniem wycieków. Kontrola zegara: pięć początkowych przesunięć × dwa sposoby zaokrąglenia, w tym granice 24-bitowej części czasu, bitu znaku i pełnego licznika 32-bitowego; cztery rodzaje nieciągłości; nieznana wartość opcji; potwierdzona niezmienność domyślnego odtwarzania i PCM. Niezależnie muxowane fixtury z testu profili przechodzą także w trybie ścisłym (patrz wynik wyżej).
+
+### Kopiowanie stanu przy braku pamięci (2026-12-06)
+
+Przywrócenie punktu kontrolnego zwalniało stan roboczy przed sprawdzeniem, czy udały się wszystkie kopie jego części na stercie. Niepełna kopia mogła pozbawić dekoder historii syntezy, a początkowy punkt kontrolny również nie sprawdzał błędów alokacji.
+
+Silnik przygotowuje teraz komplet kopii przed zmianą pozycji kontenera i zwolnieniem stanu roboczego. Nieudana kopia zwraca `E_NO_MEMORY`, zwalnia częściowe przydziały i zachowuje stan silnika oraz pozycję wejścia. Odmowa przewinięcia przez kontener zwalnia przygotowaną kopię. Wspólny mechanizm obejmuje początkowy i opcjonalne punkty kontrolne, seek oraz reset; duże bufory syntezy nie trafiają na stos.
+
+Test `make test-aac-checkpoint-oom` wymusza błędy rzeczywistych alokacji w USAC, wielokanałowym LTP i Main, HE-AAC 5.1 oraz TwinVQ, również wewnątrz zagnieżdżonych kopii. Sprawdza zachowanie stanu i pozycji wejścia, dalszy PCM bit w bit zgodny z odczytem sekwencyjnym, ponowienie publicznego seek, odmowę przewinięcia przez kontener, błąd początkowego punktu kontrolnego i pominięcie opcjonalnego punktu bez przerywania odczytu. ASan/UBSan i wykrywanie wycieków.
+
+Publiczne API zachowuje dotychczasową semantykę trwałych błędów: po `E_NO_MEMORY` należy ponowić seek/reset. Publiczny reset przewija czytnik jeszcze przed wywołaniem kodeka; gwarancja zachowania pozycji wejścia przy nieudanej kopii dotyczy seek silnika, nie całej operacji publicznego resetu.
+
+**Weryfikacja 2026-12-06:** `test_aac_checkpoint_oom` PASS (5 rodzajów stanu, 10 miejsc alokacji kopii oraz początkowy i opcjonalne punkty kontrolne), ASan/UBSan i LeakSanitizer bez błędów. `test_aac_containers` PASS; 9 profili FLV/MP4 nadal daje identyczne PCM w obu trybach czasu. Kod silnika i nowego testu przechodzi C99 z `-pedantic -Wall -Wextra -Werror`.

@@ -1,0 +1,53 @@
+{
+  "source": "https://www.scalatech.co.uk/bsac.htm",
+  "files": {
+    "harp32.mp4": {
+      "sha256": "42e93b931bc4b4dab104b4147814ffe6baa7eec768da3b5ac6ba7a0ce07141db",
+      "url": "https://www.scalatech.co.uk/bitstream/harp32.mp4"
+    },
+    "harp32.wav": {
+      "sha256": "c7e859e2360b90fbaae55e866b73da1f31c333c932688dc8718fc028e19b453d",
+      "url": "https://www.scalatech.co.uk/wav/harp32_bsac.wav"
+    },
+    "harp64.mp4": {
+      "sha256": "454bae2348db3e86683fe04227cb139b12c8b105c71ef2f19a39828626bb857f",
+      "url": "https://www.scalatech.co.uk/bitstream/harp64.mp4"
+    },
+    "harp64.wav": {
+      "sha256": "1c6b6f3af95af62065ff4677666079caa075edca2771f8b5106319ba78785f17",
+      "url": "https://www.scalatech.co.uk/wav/harp64_bsac.wav"
+    },
+    "voice32.mp4": {
+      "sha256": "e964b9d0e15ea2f80cde51b68307491acbd1423ae76c08c1f18eef788cfbe394",
+      "url": "https://www.scalatech.co.uk/bitstream/voice32.mp4"
+    },
+    "voice32.wav": {
+      "sha256": "f2e000f650014c838fb45fc51c0fb94657f84d2525073bc56f694e0ec252c28e",
+      "url": "https://www.scalatech.co.uk/wav/voice32_bsac.wav"
+    },
+    "voice64.mp4": {
+      "sha256": "a7d96f372d3a9c481f55b5c2c1cb859f6f88f635881797344b1b0e524755fc08",
+      "url": "https://www.scalatech.co.uk/bitstream/voice64.mp4"
+    },
+    "voice64.wav": {
+      "sha256": "fbc435dfe4e05e0054fb72fa8f6e370eb1bc4b317ce9d1d4c34e8eea5650248e",
+      "url": "https://www.scalatech.co.uk/wav/voice64_bsac.wav"
+    },
+    "cast32.mp4": {
+      "sha256": "a1f1958d1b6425b58679fca5ab09fcd1856e46e01883935b2659f1c46a3918a4",
+      "url": "https://www.scalatech.co.uk/bitstream/cast32.mp4"
+    },
+    "cast32.wav": {
+      "sha256": "a15e3c499bb838862df724e753800e31bdd91a5edd06715922f8780ea672eeab",
+      "url": "https://www.scalatech.co.uk/wav/cast32_bsac.wav"
+    },
+    "cast64.mp4": {
+      "sha256": "d69a5c934bcabe49ad8a6db4e50f2b8f3fc2147b09cfe85063b60a17c73c47a4",
+      "url": "https://www.scalatech.co.uk/bitstream/cast64.mp4"
+    },
+    "cast64.wav": {
+      "sha256": "19ac1d8033199dec21d8c4dd275efedbaf38a8c183bbd2919198ee7b8b1e22e5",
+      "url": "https://www.scalatech.co.uk/wav/cast64_bsac.wav"
+    }
+  }
+}

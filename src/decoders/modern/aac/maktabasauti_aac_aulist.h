@@ -1,4 +1,4 @@
-/* MaktabaSauti, modul maktabasauti_aac: wspolna czesc kontenerow, ktore wczytuja strumien AAC do pamieci jako LISTE JEDNOSTEK DOSTEPU (Matroska, MPEG-2 TS): dane na stercie hosta, pozycja
+/* MaktabaSauti, modul maktabasauti_aac: wspolna czesc kontenerow, ktore wczytuja strumien AAC do pamieci jako LISTE JEDNOSTEK DOSTEPU (Matroska, MPEG-2 TS, FLV): dane na stercie hosta, pozycja
  * kontenera = numer jednostki, wiec przewijanie, liczenie dlugosci i punkty kontrolne silnika dzialaja tak samo jak dla MP4, takze na wejsciu nieprzewijalnym (wejscie jest czytane raz,
  * sekwencyjnie).  Dwa rodzaje jednostek: `adts` (cala ramka ADTS, TS) i surowa jednostka + ASC (Matroska: owijana w pseudo-naglowek ADTS przez aac_au_wrap). */
 #ifndef MAKTABASAUTI_AAC_AULIST_H

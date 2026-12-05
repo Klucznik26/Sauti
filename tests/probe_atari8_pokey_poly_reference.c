@@ -1563,6 +1563,55 @@ static int fast_join_wrap_filter_test(bool writes, unsigned enable)
     return cases==((enable==1u || enable==3u) ? 1152u : (enable==2u ? 720u : (writes ? 864u : 144u))) ? 0 : 1;
 }
 
+static int simultaneous_fast_divider_pending_test(bool filter)
+{
+    static const uint8_t frequencies[]={0,7,64};
+    unsigned cases=0; uint64_t compared=0;
+    for (unsigned ch=filter ? 2u : 0u;ch<4u;ch+=2u) for (unsigned slow=0;slow<2u;++slow)
+    for (unsigned pre=0;pre<228u;++pre) for (unsigned f=0;f<sizeof(frequencies);++f)
+    for (unsigned mode=0;mode<8u;++mode) for (unsigned age=0;age<9u;++age) {
+        ad_pokey reference; Atari8Pokey actual; uint8_t initial=(uint8_t)(slow|(filter ? 4u : 0u));
+        uint8_t reg=(uint8_t)(2u*ch), control=(uint8_t)((mode<<5)|15u);
+        ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
+        ad_pokey_write(&reference,15,3); actual.phase28=3u; actual.phase114=30u;
+        if (filter) {
+            ad_pokey_write(&reference,0,7); ad_pokey_write(&reference,1,0xaf);
+            if (!atari8_pokey_write(&actual,0,7) || !atari8_pokey_write(&actual,1,0xaf)) return 1;
+        }
+        ad_pokey_write(&reference,8,initial); ad_pokey_write(&reference,reg,0);
+        ad_pokey_write(&reference,(uint8_t)(reg+1u),control);
+        if (!atari8_pokey_write(&actual,8,initial) || !atari8_pokey_write(&actual,reg,0) ||
+            !atari8_pokey_write(&actual,(uint8_t)(reg+1u),control)) return 1;
+        ad_pokey_advance(&reference,1000u+pre-age); atari8_pokey_step(&actual,1000u+pre-age);
+        ad_pokey_write(&reference,reg,frequencies[f]);
+        if (!atari8_pokey_write(&actual,reg,frequencies[f])) return 1;
+        ad_pokey_advance(&reference,age); atari8_pokey_step(&actual,age);
+        if (reference.out[ch]!=actual.output[ch]) continue;
+        unsigned period=slow ? 114u : 28u, phase=slow ? actual.phase114 : actual.phase28;
+        unsigned distance=(period-phase)%period;
+        if (distance<1u || distance>4u) continue;
+        uint8_t changed=(uint8_t)((slow^1u)|(filter ? 4u : 0u)|(ch ? 0x20u : 0x40u));
+        ad_pokey_write(&reference,8,changed); if (!atari8_pokey_write(&actual,8,changed)) return 1;
+        for (unsigned tick=0;tick<1000u;++tick) {
+            ad_pokey_advance(&reference,1); atari8_pokey_step(&actual,1);
+            for (unsigned voice=0;voice<(filter ? 3u : 1u);++voice) {
+                bool difference=voice==0u ? reference.out[ch]!=actual.output[ch] :
+                    (voice==1u ? reference.highpass_latch[0]!=actual.filter_latch[0] : reference.out[0]!=actual.output[0]);
+                ++compared;
+                if (difference) {
+                    fprintf(stderr,"FAIL: simultaneous fast/divider ch=%u slow=%u pre=%u freq=%u mode=%u age=%u voice=%u tick=%u\n",
+                            ch,slow,pre,(unsigned)frequencies[f],mode,age,voice,tick);
+                    return 1;
+                }
+            }
+        }
+        ++cases;
+    }
+    printf("PASS: %u simultaneous fast/divider pending cases%s, %llu waveform clocks\n",cases,
+           filter ? " with filter" : "",(unsigned long long)compared);
+    return cases==(filter ? 9288u : 18576u) ? 0 : 1;
+}
+
 static int fast_join_pending_slow_return_test(bool writes)
 {
     unsigned cases=0; uint64_t compared=0;
@@ -2479,6 +2528,8 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--fast-join-wrap-filter-reenable-test")) return fast_join_wrap_filter_test(false,3);
     if (argc==2 && !strcmp(argv[1],"--fast-join-pending-slow-return-test")) return fast_join_pending_slow_return_test(false);
     if (argc==2 && !strcmp(argv[1],"--fast-join-pending-slow-return-write-test")) return fast_join_pending_slow_return_test(true);
+    if (argc==2 && !strcmp(argv[1],"--simultaneous-fast-divider-pending-test")) return simultaneous_fast_divider_pending_test(false);
+    if (argc==2 && !strcmp(argv[1],"--simultaneous-fast-divider-pending-filter-test")) return simultaneous_fast_divider_pending_test(true);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,false);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-init-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,true);
     if (argc==2 && !strcmp(argv[1],"--long-init-waveform-test")) return long_init_waveform_test();

@@ -4747,3 +4747,14 @@ same Sauti-produced writes, not a proof of the reference player's timing,
 physical power-up phase or PCM equivalence. With native reset and no manual
 alignment, the real mono example produces digital mismatches; it must not be
 reported as passing the aligned test.
+
+A single AUDCTL write that changes the shared slow divider and selects an
+independent fast channel now retains an old-divider pulse already in flight.
+Strict reference sweeps cover both fast channels, both old dividers, all eight
+AUDC modes, prior AUDF writes and a high-pass filter. In 59 local ASMA modules
+with sampled divider changes, this removed the digital waveform mismatches in
+three songs after manual phase alignment; one retains a separate filter
+difference. No other compared latch worsened in that five-second sample.
+With native reset and default writes, a 59-module PCM A/B changed 67.7% of
+one song's samples; the 100-ms envelope correlations against ASAP changed
+from 0.9992009 to 0.9992044. This does not establish hardware or PCM parity.

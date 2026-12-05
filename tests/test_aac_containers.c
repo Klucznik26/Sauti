@@ -1,4 +1,4 @@
-/* AAC in Matroska / WebM and in MPEG-2 transport streams (maktabasauti_aac_mkv.c, maktabasauti_aac_ts.c).  The containers are BUILT HERE from the access units of tests/data/aac_tone_st.aac (ADTS, a
+/* AAC in FLV, Matroska / WebM and in MPEG-2 transport streams (maktabasauti_aac_mkv.c, maktabasauti_aac_ts.c).  The containers are BUILT HERE from the access units of tests/data/aac_tone_st.aac (ADTS, a
  * synthetic tone made for this repository): Matroska with an unknown-size Segment and Cluster, SimpleBlock and BlockGroup / Block, Xiph, EBML and fixed-size lacing, without CodecPrivate
  * (ASC made from the CodecID); TS with 188-, 192- (M2TS) and 204-byte packets, a PMT that spans two packets, a stuffed adaptation field.  The PCM of every container must equal the PCM of the ADTS
  * file bit for bit, seeking must agree with sequential decoding, and damaged / unsupported containers must be refused. */
@@ -20,14 +20,19 @@ static uint8_t *slurp(const char *path, size_t *n) {
     if (!b || fread(b, 1, (size_t)len, f) != (size_t)len) { fclose(f); free(b); return NULL; }
     fclose(f); *n = (size_t)len; return b;
 }
-static maktabasauti_decoder_t *open_mem(const uint8_t *data, size_t n, maktabasauti_stream_info_t *info, maktabasauti_result_t *res) {
+static maktabasauti_decoder_t *open_mem_timing(const uint8_t *data, size_t n, maktabasauti_stream_info_t *info, maktabasauti_result_t *res, const char *timing) {
     maktabasauti_open_params_t p; maktabasauti_decoder_t *d = NULL; maktabasauti_result_t r;
+    maktabasauti_option_t option = { "aac.flv.timestamps", timing };
     memset(&p, 0, sizeof p); p.struct_size = sizeof p; p.abi_version = MAKTABASAUTI_ABI_VERSION;
+    if (timing) { p.options = &option; p.option_count = 1; }
     if (maktabasauti_io_from_memory(data, n, NULL, &p.io) != MAKTABASAUTI_OK) return NULL;
     r = maktabasauti_decoder_open(&p, &d); if (res) *res = r;
     if (r != MAKTABASAUTI_OK) { p.io.close(p.io.user); return NULL; }
     if (info) { info->struct_size = sizeof *info; (void)maktabasauti_decoder_get_info(d, info); }
     return d;
+}
+static maktabasauti_decoder_t *open_mem(const uint8_t *data, size_t n, maktabasauti_stream_info_t *info, maktabasauti_result_t *res) {
+    return open_mem_timing(data, n, info, res, NULL);
 }
 static float *decode_all(const uint8_t *data, size_t n, size_t *frames, const char **container) {
     maktabasauti_stream_info_t info; maktabasauti_decoder_t *d = open_mem(data, n, &info, NULL); float *pcm = NULL, buf[2 * 1024]; size_t total = 0, got, cap = 0; maktabasauti_result_t r;
@@ -66,6 +71,78 @@ static size_t split_adts(const uint8_t *d, size_t n, Au *aus, size_t max) {
         aus[k].p = d + at + 7u; aus[k].n = fl - 7u; k++; at += fl;
     }
     return k;
+}
+/* ---- FLV v1 builder: independent framing, ASC and raw AAC audio tags ---- */
+static void flv_u24(Buf *b, uint32_t v) { put8(b, v >> 16); put8(b, v >> 8); put8(b, v); }
+static void flv_u32(Buf *b, uint32_t v) { put8(b, v >> 24); flv_u24(b, v); }
+static void flv_header(Buf *b, unsigned extra) {
+    put(b, "FLV\1\5", 5); flv_u32(b, 9u + extra);
+    for (unsigned i = 0; i < extra; i++) put8(b, 0x55);
+    flv_u32(b, 0);
+}
+static void flv_tag(Buf *b, unsigned type, const void *p, size_t n, uint32_t stamp) {
+    put8(b, type); flv_u24(b, (uint32_t)n); flv_u24(b, stamp); put8(b, stamp >> 24); flv_u24(b, 0);
+    put(b, p, n); flv_u32(b, 11u + (uint32_t)n);
+}
+static Buf build_flv(const Au *aus, size_t n, unsigned extra, int repeat, unsigned audio_flags) {
+    Buf b = { 0 }; uint8_t sequence[] = { (uint8_t)audio_flags, 0, 0x12, 0x10 };
+    flv_header(&b, extra); flv_tag(&b, 8, sequence, sizeof sequence, 0);
+    for (size_t i = 0; i < n; i++) {
+        Buf payload = { 0 };
+        if (repeat && i == n / 2) flv_tag(&b, 8, sequence, sizeof sequence, 0);
+        if (extra) {
+            const uint8_t ignored[] = { 1, 2, 3, 4, 5 };
+            flv_tag(&b, i % 2 ? 9 : 18, ignored, sizeof ignored, (uint32_t)i);
+        }
+        put8(&payload, audio_flags); put8(&payload, 1); put(&payload, aus[i].p, aus[i].n);
+        flv_tag(&b, 8, payload.p, payload.n, (uint32_t)(i * 1024000u / 44100u));
+        free(payload.p);
+    }
+    return b;
+}
+
+/* Rewrite only raw-audio timestamps: sequence headers, video and metadata
+ * retain independent timestamps and must not advance the AAC clock. */
+static void flv_retime(Buf *b, uint32_t first, unsigned mode) {
+    size_t at = ((size_t)b->p[5] << 24) | ((size_t)b->p[6] << 16) | ((size_t)b->p[7] << 8) | b->p[8];
+    size_t index = 0;
+    at += 4;
+    while (at + 15u <= b->n) {
+        const size_t size = ((size_t)b->p[at + 1] << 16) | ((size_t)b->p[at + 2] << 8) | b->p[at + 3];
+        if (b->p[at] == 8u && size >= 2u && b->p[at + 12] == 1u) {
+            uint32_t stamp = first + (uint32_t)((index * 1024000u + (mode == 1u ? 22050u : 0u)) / 44100u);
+            if (mode == 2u && index >= 10u) stamp += 1000u;
+            if (mode == 3u && index == 10u) stamp -= 50u;
+            if (mode == 4u) stamp = first + (uint32_t)(index * 23u);
+            if (mode == 5u && index == 1u) stamp = first;
+            b->p[at + 4] = (uint8_t)(stamp >> 16); b->p[at + 5] = (uint8_t)(stamp >> 8);
+            b->p[at + 6] = (uint8_t)stamp; b->p[at + 7] = (uint8_t)(stamp >> 24);
+            index++;
+        }
+        at += 15u + size;
+    }
+}
+static void check_flv_timing(const Buf *b, const float *ref, const char *mode, int accepted) {
+    maktabasauti_result_t result = MAKTABASAUTI_OK;
+    maktabasauti_decoder_t *d = open_mem_timing(b->p, b->n, NULL, &result, mode);
+    float pcm[1000]; size_t got = 0;
+    if (!accepted) {
+        CHECK(!d && result != MAKTABASAUTI_OK, "FLV %s must reject discontinuous/invalid timeline", mode);
+    } else {
+        CHECK(d != NULL, "FLV %s must accept continuous timeline", mode);
+        if (d) CHECK(maktabasauti_decoder_read(d, pcm, 500, MAKTABASAUTI_FORMAT_F32, &got) == MAKTABASAUTI_OK && got == 500 && !memcmp(pcm, ref, sizeof pcm), "FLV timestamps do not alter PCM");
+    }
+    if (d) maktabasauti_decoder_close(d);
+}
+
+typedef struct { const uint8_t *data; size_t len, pos; } FlvSource;
+static int64_t MAKTABASAUTI_CALL flv_short_read(void *user, void *out, size_t n) {
+    FlvSource *s = (FlvSource *)user;
+    if (n > 3u) n = 3u;
+    if (n > s->len - s->pos) n = s->len - s->pos;
+    if (n) memcpy(out, s->data + s->pos, n);
+    s->pos += n;
+    return (int64_t)n;
 }
 /* ---- Matroska builder ------------------------------------------------------------------------------------------------------------------------------------------------------------------- */
 static void ebml_id(Buf *b, uint32_t id) { if (id > 0xffffffu) put8(b, id >> 24); if (id > 0xffffu) put8(b, id >> 16); if (id > 0xffu) put8(b, id >> 8); put8(b, id); }
@@ -220,6 +297,82 @@ int main(void) {
     ref = decode_all(adts, n, &ref_n, NULL);
     CHECK(ref && ref_n >= nau * 1024u - 2048u, "reference decode %zu frames", ref_n);
     if (!ref) return 1;
+    {   /* FLV: same compressed AAC, same PCM; legacy FLV rate/channel flags do not override ASC. */
+        for (unsigned k = 0; k < 3u; k++) {
+            Buf b = build_flv(aus, nau, k ? 17u : 0u, k == 1, k == 2 ? 0xA0u : 0xAFu);
+            expect_equal("FLV", b.p, b.n, ref, ref_n, "flv");
+            free(b.p);
+        }
+        {
+            Buf b = build_flv(aus, nau, 0, 0, 0xAF);
+            maktabasauti_stream_info_t info; maktabasauti_decoder_t *d = open_mem(b.p, b.n, &info, NULL);
+            float pcm[1000]; size_t got = 0;
+            CHECK(d && (info.flags & MAKTABASAUTI_STREAM_SEEKABLE), "FLV indexed seek");
+            if (d) {
+                CHECK(maktabasauti_decoder_seek(d, 7000, MAKTABASAUTI_SEEK_EXACT, NULL) == MAKTABASAUTI_OK, "FLV seek to 7000");
+                CHECK(maktabasauti_decoder_read(d, pcm, 500, MAKTABASAUTI_FORMAT_F32, &got) == MAKTABASAUTI_OK && got == 500 && !memcmp(pcm, ref + 14000, sizeof pcm), "FLV seek PCM");
+                maktabasauti_decoder_close(d);
+            }
+            {
+                FlvSource source = { b.p, b.n, 0 }; maktabasauti_open_params_t p;
+                memset(&p, 0, sizeof p); p.struct_size = sizeof p; p.abi_version = MAKTABASAUTI_ABI_VERSION;
+                p.io.struct_size = sizeof p.io; p.io.user = &source; p.io.read = flv_short_read; d = NULL;
+                CHECK(maktabasauti_decoder_open(&p, &d) == MAKTABASAUTI_OK && d, "FLV nonseekable three-byte reads");
+                if (d) {
+                    CHECK(maktabasauti_decoder_seek(d, 7000, MAKTABASAUTI_SEEK_EXACT, NULL) == MAKTABASAUTI_OK, "FLV seek after nonseekable ingest");
+                    CHECK(maktabasauti_decoder_read(d, pcm, 500, MAKTABASAUTI_FORMAT_F32, &got) == MAKTABASAUTI_OK && got == 500 && !memcmp(pcm, ref + 14000, sizeof pcm), "FLV short-read PCM");
+                    maktabasauti_decoder_close(d);
+                }
+            }
+            {   /* Every header prefix and final trailer truncation must be refused. */
+                for (size_t cut = 0; cut < 33; cut++) expect_refused("FLV truncated header", b.p, cut);
+                for (size_t cut = 1; cut <= 4; cut++) expect_refused("FLV truncated trailer", b.p, b.n - cut);
+            }
+            {
+                static const struct { size_t at; uint8_t value; } bad[] = {
+                    { 3, 2 }, { 4, 0x84 }, { 8, 8 }, { 5, 0x80 }, { 9, 1 },
+                    { 13, 0x88 }, { 13, 0x28 }, { 23, 1 }, { 24, 0x2F },
+                    { 25, 1 }, { 26, 0xFF }, { 31, 0 }, { 44, 2 }, { 14, 1 }, { 33, 1 }
+                };
+                for (size_t k = 0; k < sizeof bad / sizeof bad[0]; k++) {
+                    const uint8_t old = b.p[bad[k].at]; b.p[bad[k].at] = bad[k].value;
+                    expect_refused("FLV invalid/unsupported framing", b.p, b.n); b.p[bad[k].at] = old;
+                }
+                b.p[b.n - 1] ^= 1; expect_refused("FLV wrong final PreviousTagSize", b.p, b.n); b.p[b.n - 1] ^= 1;
+            }
+            free(b.p);
+        }
+        {
+            Buf b = build_flv(aus, 1, 0, 0, 0xAF);
+            uint8_t changed[] = { 0xAF, 0, 0x11, 0x90 };
+            flv_tag(&b, 8, changed, sizeof changed, 24);
+            expect_refused("FLV midstream configuration change", b.p, b.n); free(b.p);
+        }
+        {
+            Buf b = { 0 }; const uint8_t empty[] = { 0xAF, 1 };
+            const uint8_t sequence[] = { 0xAF, 0, 0x12, 0x10 };
+            flv_header(&b, 0); flv_tag(&b, 8, sequence, sizeof sequence, 0); flv_tag(&b, 8, empty, sizeof empty, 0);
+            expect_refused("FLV empty raw access unit", b.p, b.n); free(b.p);
+        }
+    }
+    {
+        const uint32_t offsets[] = { 0, 12345, 0x00FFFFF0u, 0x7FFFFFF0u, 0xFFFFFFF0u };
+        Buf b = build_flv(aus, nau, 17, 1, 0xA0);
+        for (size_t i = 0; i < sizeof offsets / sizeof offsets[0]; i++) {
+            for (unsigned rounding = 0; rounding <= 1; rounding++) {
+                flv_retime(&b, offsets[i], rounding);
+                check_flv_timing(&b, ref, "strict", 1);
+            }
+        }
+        for (unsigned mode = 2; mode <= 5; mode++) {
+            flv_retime(&b, 0, mode);
+            check_flv_timing(&b, ref, "strict", 0);
+            check_flv_timing(&b, ref, "ignore", 1);
+            expect_equal("FLV default timestamp extraction", b.p, b.n, ref, ref_n, "flv");
+        }
+        check_flv_timing(&b, ref, "strcit", 0);
+        free(b.p);
+    }
     {   /* Matroska variants */
         static const MkvOpt opts[] = {
             { LACE_NONE, 0, 1, 0, 0, 0 }, { LACE_NONE, 1, 1, 0, 0, 0 }, { LACE_NONE, 0, 1, 1, 1, 0 }, { LACE_NONE, 0, 0, 0, 0, 0 },

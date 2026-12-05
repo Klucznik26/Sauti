@@ -131,7 +131,7 @@ AAC_HE_ADTS_CPE_QMF_SRC := src/decoders/modern/aac/sauti_aac_he_adts_cpe_qmf.c
 AAC_ADTS_CRC_SRC := src/decoders/modern/aac/sauti_aac_adts_crc.c
 AAC_LC_MULTI_SRC := src/decoders/modern/aac/sauti_aac_lc_multi.c
 AAC_MP4_SRC := src/decoders/modern/aac/sauti_aac_mp4.c src/decoders/modern/aac/sauti_decoder_aac_mp4.c src/decoders/modern/aac/sauti_aac_latm.c src/decoders/modern/aac/sauti_decoder_aac_latm.c src/decoders/modern/aac/sauti_aac_adif.c src/decoders/modern/aac/sauti_decoder_aac_adif.c
-AAC_NATIVE_ADAPTER_DEPS = $(sort $(AAC_NATIVE_ADAPTER_SRC) $(AAC_CPE_SRC) $(AAC_LC_MULTI_SRC) $(AAC_MP4_SRC) $(AAC_SBR_ADTS_CPE_DEPS) $(AAC_SBR_CHANNEL_CLI_SRC) src/decoders/modern/aac/sauti_decoder_aac_he.c src/decoders/modern/aac/sauti_aac_er.c src/decoders/modern/aac/sauti_aac_eld_window.c src/decoders/modern/aac/sauti_aac_lcn.c src/decoders/modern/aac/sauti_aac_pred.c src/decoders/modern/aac/sauti_aac_ltp.c src/decoders/modern/aac/sauti_aac_lcm.c src/decoders/modern/aac/sauti_aac_lcw.c src/decoders/modern/aac/sauti_aac_he_multi.c src/decoders/modern/aac/sauti_aac_twinvq.c src/decoders/modern/aac/sauti_aac_twinvq_tables.c src/decoders/modern/aac/sauti_usac.c src/decoders/modern/aac/sauti_usac_ac.c src/decoders/modern/aac/sauti_usac_tables.c src/decoders/modern/aac/sauti_usac_mdst.c src/decoders/modern/aac/sauti_usac_sbr.c src/decoders/modern/aac/sauti_usac_lpd.c src/decoders/modern/aac/sauti_usac_lpd_lpc.c src/decoders/modern/aac/sauti_usac_lpd_dec.c src/decoders/modern/aac/sauti_usac_lpd_tables.c src/decoders/modern/aac/sauti_usac_pvc.c src/decoders/modern/aac/sauti_usac_pvc_tables.c src/decoders/modern/aac/sauti_usac_hbe.c src/decoders/modern/aac/sauti_usac_hbe_tables.c src/decoders/modern/aac/sauti_usac_mps.c src/decoders/modern/aac/sauti_aac_eld_sac.c src/decoders/modern/aac/sauti_unidrc.c src/decoders/modern/aac/sauti_unidrc_run.c src/decoders/modern/aac/sauti_unidrc_tables.c src/decoders/modern/aac/sauti_aac_sbr_mpsld.c src/decoders/modern/aac/sauti_aac_sbr_mpsld_table.c src/decoders/modern/aac/sauti_aac_eld_sac_dec.c src/decoders/modern/aac/sauti_aac_eld_sac_tables.c src/decoders/modern/aac/sauti_usac_mps_tables.c src/decoders/modern/aac/sauti_usac_mps_dec.c)
+AAC_NATIVE_ADAPTER_DEPS = $(sort $(AAC_NATIVE_ADAPTER_SRC) $(AAC_CPE_SRC) $(AAC_LC_MULTI_SRC) $(AAC_MP4_SRC) $(AAC_SBR_ADTS_CPE_DEPS) $(AAC_SBR_CHANNEL_CLI_SRC) src/decoders/modern/aac/sauti_decoder_aac_he.c src/decoders/modern/aac/sauti_aac_er.c src/decoders/modern/aac/sauti_aac_eld_window.c src/decoders/modern/aac/sauti_aac_lcn.c src/decoders/modern/aac/sauti_aac_pred.c src/decoders/modern/aac/sauti_aac_ltp.c src/decoders/modern/aac/sauti_aac_lcm.c src/decoders/modern/aac/sauti_aac_lcw.c src/decoders/modern/aac/sauti_aac_he_multi.c src/decoders/modern/aac/sauti_aac_twinvq.c src/decoders/modern/aac/sauti_aac_twinvq_tables.c src/decoders/modern/aac/sauti_aac_bsac.c src/decoders/modern/aac/sauti_usac.c src/decoders/modern/aac/sauti_usac_ac.c src/decoders/modern/aac/sauti_usac_tables.c src/decoders/modern/aac/sauti_usac_mdst.c src/decoders/modern/aac/sauti_usac_sbr.c src/decoders/modern/aac/sauti_usac_lpd.c src/decoders/modern/aac/sauti_usac_lpd_lpc.c src/decoders/modern/aac/sauti_usac_lpd_dec.c src/decoders/modern/aac/sauti_usac_lpd_tables.c src/decoders/modern/aac/sauti_usac_pvc.c src/decoders/modern/aac/sauti_usac_pvc_tables.c src/decoders/modern/aac/sauti_usac_hbe.c src/decoders/modern/aac/sauti_usac_hbe_tables.c src/decoders/modern/aac/sauti_usac_mps.c src/decoders/modern/aac/sauti_aac_eld_sac.c src/decoders/modern/aac/sauti_unidrc.c src/decoders/modern/aac/sauti_unidrc_run.c src/decoders/modern/aac/sauti_unidrc_tables.c src/decoders/modern/aac/sauti_aac_sbr_mpsld.c src/decoders/modern/aac/sauti_aac_sbr_mpsld_table.c src/decoders/modern/aac/sauti_aac_eld_sac_dec.c src/decoders/modern/aac/sauti_aac_eld_sac_tables.c src/decoders/modern/aac/sauti_usac_mps_tables.c src/decoders/modern/aac/sauti_usac_mps_dec.c)
 AAC_LC_SECTIONS_SRC := src/decoders/modern/aac/sauti_aac_lc_sections.c
 AAC_HUFFMAN_SRC := src/decoders/modern/aac/sauti_aac_huffman.c
 AAC_HUFFMAN_ASM := $(OBJDIR)/sauti_aac_huffman.o
@@ -2203,7 +2203,7 @@ MKS_LEGACY_SRC += $(MKS_SAP_SRC)
 MOD_ASM := $(OBJDIR)/maktabasauti_mod_mix.o
 $(MOD_ASM): src/decoders/retro/amiga/maktabasauti_mod_mix.asm | $(OBJDIR)
 	$(call ASM_OBJ,$<)
-AAC_CONTAINERS_SRC := src/decoders/modern/aac/maktabasauti_aac_mkv.c src/decoders/modern/aac/maktabasauti_aac_ts.c    # Matroska and MPEG-2 TS containers of the AAC engine
+AAC_CONTAINERS_SRC := src/decoders/modern/aac/maktabasauti_aac_mkv.c src/decoders/modern/aac/maktabasauti_aac_ts.c src/decoders/modern/aac/maktabasauti_aac_flv.c    # Matroska, MPEG-2 TS and FLV containers of the AAC engine
 MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM))
 # biblioteki zewnetrzne wlaczane do zrodel przez #include: zmiana ich pliku musi przebudowac testy (make nie widzi tego z samej listy zrodel)
 MKS_THIRD := $(wildcard third_party/minimp3/*.h third_party/stb/*.c third_party/dr_libs/*.h third_party/tml/*.h)
@@ -2319,6 +2319,33 @@ $(OBJDIR)/test_aac_lcw: tests/test_aac_lcw.c include/sauti_aac_lcw.h src/decoder
 test-aac-lcw: $(OBJDIR)/test_aac_lcw
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_lcw
 
+AAC_BSAC_SRC := src/decoders/modern/aac/sauti_aac_bsac.c
+AAC_BSAC_SYNTAX_DEPS = $(AAC_BSAC_SRC) $(AAC_TNS_SRC) $(AAC_BANDS_SRC) $(AAC_HEADERS_ASM)
+$(OBJDIR)/bsac_headers: tools/bsac_headers.c include/sauti_aac_bsac.h $(AAC_BSAC_SYNTAX_DEPS) | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ tools/bsac_headers.c $(AAC_BSAC_SYNTAX_DEPS) -lm -no-pie
+
+$(OBJDIR)/test_aac_bsac: tests/test_aac_bsac.c include/sauti_aac_bsac.h $(AAC_BSAC_SYNTAX_DEPS) | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ tests/test_aac_bsac.c $(AAC_BSAC_SYNTAX_DEPS) -lm -no-pie
+.PHONY: test-aac-bsac test-bsac-headers
+test-aac-bsac: $(OBJDIR)/test_aac_bsac
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_bsac
+test-bsac-headers: $(OBJDIR)/bsac_headers
+	python3 scripts/test_bsac_headers.py --oracle "$(OBJDIR)/bsac-reference/bsac_ref" --probe "$(OBJDIR)/bsac_headers" --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)"
+
+# BSAC reference stays external; no oracle or third-party media enters the product.
+.PHONY: bsac-ref test-bsac-reference
+bsac-ref:
+	python3 tools/bsac_ref_build.py "$(BSAC_REFERENCE_DIR)" "$(OBJDIR)/bsac-reference"
+test-bsac-reference:
+	python3 scripts/test_bsac_reference.py --oracle "$(OBJDIR)/bsac-reference/bsac_ref" --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)"
+
+# Fault injection for heap-backed AAC checkpoint copies (host and internal allocators).
+$(OBJDIR)/test_aac_checkpoint_oom: tests/test_aac_checkpoint_oom.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_aac_checkpoint_oom.c $(MKS_DEPS) -lm -lpthread -no-pie -Wl,--wrap=malloc,--wrap=calloc
+.PHONY: test-aac-checkpoint-oom
+test-aac-checkpoint-oom: $(OBJDIR)/test_aac_checkpoint_oom
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_checkpoint_oom
+
 # AAC in Matroska / WebM and MPEG-2 TS (containers built in the test from tests/data/aac_tone_st.aac)
 $(OBJDIR)/test_aac_containers: tests/test_aac_containers.c src/decoders/modern/aac/maktabasauti_aac_mkv.c src/decoders/modern/aac/maktabasauti_aac_ts.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
 	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_aac_containers.c $(MKS_DEPS) -lm -lpthread -no-pie
@@ -2335,6 +2362,9 @@ test-aac-twinvq: $(OBJDIR)/test_aac_twinvq
 .PHONY: test-aac-containers
 test-aac-containers: $(OBJDIR)/test_aac_containers
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_containers
+.PHONY: test-aac-flv-profiles
+test-aac-flv-profiles: $(OBJDIR)/maktabasauti_cli
+	python3 scripts/test_aac_flv_profiles.py --cli $(OBJDIR)/maktabasauti_cli
 .PHONY: test-aac-er
 test-aac-er: $(OBJDIR)/test_aac_er
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_er
