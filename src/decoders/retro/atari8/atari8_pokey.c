@@ -100,6 +100,7 @@ static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
         if (ch==3u && p->filter_unjoin_early) {
             p->slow_filter_capture[3]=0;
             p->filter_unjoin_early=false;
+            p->filter_unjoin_arm=false;
         }
         p->join_preserve_low[ch] = false;
         p->stimer_fast_pending[ch] = false;
@@ -629,13 +630,13 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     p->deferred_join_event[ch]=1u;
                     p->unjoin_delayed_high[ch+1u]=4u;
                     p->unjoin_capture_high[ch+1u]=true;
-                    if (ch==2u && distance==1u && !p->slow_filter_capture[3] &&
-                        (filter_enabled(value,1) || !filter_enabled(old,1))) {
+                    if (ch==2u && distance==1u && !p->slow_filter_capture[3]) {
                         /* The committed fast high event cannot newly sample
                          * a filter enabled after its sampling clock. */
-                        if (filter_enabled(old,1) && filter_enabled(value,1) &&
-                            (p->filter_enabled_history[1]&1u))
-                            p->slow_filter_capture[3]=2u;
+                        if (filter_enabled(old,1) && (p->filter_enabled_history[1]&1u)) {
+                            if (filter_enabled(value,1)) p->slow_filter_capture[3]=2u;
+                            else p->filter_unjoin_arm=true; /* check next clock */
+                        }
                         p->filter_unjoin_early=true;
                     }
                 }
@@ -820,6 +821,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             if (p->filter_unjoin_early) {
                 p->slow_filter_capture[3]=0;
                 p->filter_unjoin_early=false;
+                p->filter_unjoin_arm=false;
             }
             p->unjoin_capture_high[3]=false;
             p->join_late_low[3]=false;
@@ -879,6 +881,12 @@ bool atari8_pokey_irq(const Atari8Pokey *p)
 void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
 {
     while (cycles--) {
+        if (p->filter_unjoin_arm) {
+            /* An immediate re-enable keeps the committed sample; a full
+             * clock with the filter disabled cancels that sample. */
+            if (filter_enabled(p->audctl,1)) p->slow_filter_capture[3]=2u;
+            p->filter_unjoin_arm=false;
+        }
         p->same_clock_join=0;
         /* An early latch sample belongs only to the next timer event. */
         uint8_t filter_early=p->filter_early;

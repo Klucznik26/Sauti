@@ -4693,3 +4693,8 @@ sampling clock no longer causes a late sample when the event reaches its
 output. Strict reference checks cover enabling it before and after the
 separation across eight AUDC modes and 35,000 clocks per case; unrelated
 filter toggling sequences still require broader verification.
+
+For a committed high event, a filter disabled at separation and immediately
+re-enabled retains its pending sample; if it remains disabled through the
+next clock, that sample is suppressed. A strict 35,000-clock reference check
+covers re-enable delays of zero to seven clocks across all AUDC modes.

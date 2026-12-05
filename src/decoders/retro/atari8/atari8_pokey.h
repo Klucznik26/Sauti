@@ -59,6 +59,7 @@ typedef struct {
     uint8_t irq_enable, irq_pending; /* active-high internal masks */
     uint8_t output[4]; /* raw waveform flip-flops */
     uint8_t filter_latch[2], filter_sample[2], filter_delay[2];
+    bool filter_unjoin_arm; /* sample pending until first clock after separation */
     bool filter_unjoin_early; /* pending high event has passed filter sampling */
     bool filter_fast_join_pending; /* channel 4's committed filter sample */
     uint8_t filter_enabled_history[2];
