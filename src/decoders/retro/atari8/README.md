@@ -4698,3 +4698,22 @@ For a committed high event, a filter disabled at separation and immediately
 re-enabled retains its pending sample; if it remains disabled through the
 next clock, that sample is suppressed. A strict 35,000-clock reference check
 covers re-enable delays of zero to seven clocks across all AUDC modes.
+
+A local real-song diagnostic now isolates each channel at the DAC sampling
+point, leaving timers and filter routing active, and compares each voice and
+the full mix against ASAP. For one ASMA module, the first 250 register rows
+matched while the 5-second mix envelope correlation was -0.581; individual
+voice envelope correlations were 0.998–1.000. The correlation between voices
+1 and 3 was -0.333 in Sauti and +0.327 in ASAP. The estimated `--init-trace`
+changed those to +0.335 and +0.327 and the mix envelope correlation to
++0.986. This is evidence of a startup-phase difference, not a hardware
+measurement or justification for changing production initialization. Repeat
+with a locally supplied mono module and locally built reference tools:
+
+    python3 tests/probe_atari8_rmt_pcm_voices.py /path/to/song.rmt \
+        /path/to/asapscan /path/to/asapconv build/rmt-regression/registers \
+        --seconds 5 --timed-writes
+
+Add `--init-trace` only for the estimated-initialization diagnostic. The
+script validates the corresponding initial register rows first and does not
+bundle music, reference binaries or rendered audio.

@@ -34,8 +34,10 @@ historyczne i polecenia odtworzenia pomiarów znajdują się w
   na standardowym playerze ASAP. Gdy plik RMT nie zawiera danych drivera,
   ustalić jawny sposób ich dostarczenia; nie da się wiarygodnie odtworzyć
   brakujących danych przez zgadywanie.
-- Uzupełnić obsługę i dowody dla starszego formatu v0 oraz roboczego v2,
-  w tym znanych segmentów wpływających na odtwarzanie. Nie deklarować
+- Rozszerzyć dowody dla obsługiwanego formatu v0 o historyczne pliki i
+  playery; dotychczasowe porównania obejmują głównie dane syntetyczne lub
+  przekształcone z v1. Uzupełnić obsługę roboczego v2, w tym znanych
+  segmentów wpływających na odtwarzanie. Nie deklarować
   interpretacji nieustalonego formatu binarnego jako ukończonej; dla
   niedookreślonych elementów zapisać źródło semantyki lub ograniczenie.
 
@@ -64,7 +66,9 @@ historyczne i polecenia odtworzenia pomiarów znajdują się w
   lokalnego ASMA dało 22 995 000 zgodnych wierszy rejestrów: po 15 000 na
   moduł ze standardowym playerem ASAP. Jeden dodatkowy wyodrębniony moduł
   ASAP odrzucił i nie został porównany. Test nie sprawdzał oryginalnych
-  zmodyfikowanych playerów ani zgodności PCM.
+  zmodyfikowanych playerów ani zgodności PCM. W pierwszych 1000 wierszach
+  184 moduły używały 15 kHz, a 59 zmieniało wolny dzielnik; migawki nie
+  wykrywają krótszych zmian między wierszami.
 - Na aktualnym kodzie trzy lokalne pliki RMT zgodne są z ASAP przez pierwsze
   15 000 wierszy każdy. Pięciosekundowe porównanie PCM tych plików przy
   eksperymentalnych opóźnionych zapisach dało korelację 100-ms obwiedni
@@ -72,3 +76,12 @@ historyczne i polecenia odtworzenia pomiarów znajdują się w
   wyjściowych. To pomiar, nie dowód, który renderer odpowiada sprzętowi.
 - Dekoder jest nadal eksperymentalny. Wyniki określonej próbki nie są
   podstawą do wiarygodnej oceny procentu ukończenia ani terminu.
+
+- W dodatkowej próbce 12 modułów znaleziono utwór, którego pięciosekundowy
+  miks miał korelację obwiedni −0,581 wobec ASAP, mimo zgodnych 250 wierszy
+  rejestrów i zgodnego początku utworu. Obwiednie izolowanych kanałów miały
+  korelacje 0,998–1,000, a wzajemna korelacja kanałów 1 i 3 wynosiła −0,333
+  w Sauti i +0,327 w ASAP. Testowa, przybliżona inicjalizacja zmieniła te
+  wartości odpowiednio na +0,335 i +0,327 oraz korelację obwiedni miksu na
+  +0,986. Jest to diagnoza fazy startowej, nie uzasadnienie zmiany domyślnej
+  inicjalizacji ani dowód zgodności ze sprzętem.
