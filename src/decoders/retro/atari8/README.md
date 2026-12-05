@@ -4628,3 +4628,8 @@ joined fast configuration to independent slow timers. The strict rapid-return
 check compares 108 aligned cases for both pairs and slow sources, with a
 one-to-three-clock fast interval. Broader rapid reversals still have known
 reference differences; this test does not establish their complete behavior.
+
+The rapid return also preserves a low-byte wrap and the high event already
+in flight when the switch occurs on the next clock. The reference checks
+include 144 aligned return cases and 216 additional cases with AUDF writes
+up to five clocks after separation. Other rapid transitions remain unresolved.

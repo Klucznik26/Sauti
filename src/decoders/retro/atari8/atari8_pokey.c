@@ -456,8 +456,13 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             /* AUDCTL does not reset waveform latches. Remaining counter
              * restarts for fast linked transitions are approximate. */
             if (affected) {
-                uint8_t pending[4]={0}, pending_high[4]={0}, fast_to_slow[4]={0};
+                uint8_t pending[4]={0}, pending_high[4]={0}, fast_to_slow[4]={0}, wrap_to_slow[4]={0};
                 for (unsigned ch=0;ch<4;ch+=2) {
+                    if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
+                        !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
+                        !p->experimental_slow_irq && slow_edge_distance(p,value)>7u &&
+                        p->counter[ch]==1u && p->counter[ch+1u]==4u)
+                        wrap_to_slow[ch]=1u;
                     if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
                         !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
                         !p->experimental_slow_irq && slow_edge_distance(p,value)!=1u &&
@@ -542,6 +547,14 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     }
                 }
                 restart_channels(p,affected,false);
+                for (unsigned ch=0;ch<4;ch+=2) if (wrap_to_slow[ch]) {
+                    /* The low byte wraps while both committed output
+                     * events continue after separating the timers. */
+                    p->counter[ch]=256u;
+                    p->deferred_join_event[ch]=1u;
+                    p->unjoin_delayed_high[ch+1u]=4u;
+                    p->unjoin_capture_high[ch+1u]=true;
+                }
                 for (unsigned ch=0;ch<4;ch+=2) if (fast_to_slow[ch]) {
                     /* A low borrow already started on the fast clock still
                      * completes after both routing and clock are changed. */
