@@ -514,18 +514,17 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                             pending_high[ch+1u]=p->slow_high_delay[ch+1u];
                     }
                 }
-                /* Convert counts owed by the independent slow timers. If
-                 * both have already borrowed on the same slow edge, their
-                 * two pending output events survive the clock change. */
+                /* Convert counts owed by the independent slow timers.
+                 * Borrow events already in flight survive the clock change. */
                 uint32_t carry_low[2]={0,0}, carry_high[2]={0,0};
                 unsigned distance=slow_edge_distance(p,old);
                 for (unsigned ch=0;ch<4;ch+=2) {
                     bool initial=p->initial_poly_delay && p->counter[ch]==1u &&
                         p->counter[ch+1u]==1u && !p->output[ch] && !p->output[ch+1u];
-                    bool both_pending=distance>=2u && distance<=4u &&
-                        p->counter[ch]==1u && p->counter[ch+1u]==1u;
+                    bool pending=distance>=2u && distance<=4u &&
+                        (p->counter[ch]==1u || p->counter[ch+1u]==1u);
                     if ((initial || (!p->initial_poly_delay && !mux_pending_before &&
-                         (distance>4u || distance==0u || both_pending))) &&
+                         (distance>4u || distance==0u || pending))) &&
                         (p->skctl&3u) && !p->experimental_slow_irq && !p->stimer_delay &&
                         !linked(old,ch) && !fast_timer(old,ch) && linked(value,ch) && fast_timer(value,ch) &&
                         p->counter[ch]>=1u && p->counter[ch]<=256u &&
@@ -539,10 +538,18 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 restart_channels(p,affected,false);
                 for (unsigned ch=0;ch<4;ch+=2) if (carry_low[ch/2u]) {
                     if (!p->initial_poly_delay && distance>=2u && distance<=4u) {
-                        if (ch==2u && distance==2u && filter_enabled(value,1) &&
+                        if (ch==2u && carry_high[ch/2u]==1u && distance==2u && filter_enabled(value,1) &&
                             (p->filter_enabled_history[1]&15u)==15u)
                             p->filter_fast_join_pending=true;
-                        p->counter[ch]=distance; p->counter[ch+1u]=distance;
+                        if (carry_low[ch/2u]==1u && carry_high[ch/2u]==1u) {
+                            p->counter[ch]=distance; p->counter[ch+1u]=distance;
+                        } else if (carry_high[ch/2u]==1u) {
+                            p->counter[ch]=carry_low[ch/2u]+3u;
+                            p->counter[ch+1u]=distance;
+                        } else {
+                            p->counter[ch]=distance;
+                            p->counter[ch+1u]=(carry_high[ch/2u]-2u)*256u+distance+3u;
+                        }
                     } else {
                         p->counter[ch]=carry_low[ch/2u]+4u;
                         p->counter[ch+1u]=(carry_high[ch/2u]-1u)*256u+carry_low[ch/2u]+7u;

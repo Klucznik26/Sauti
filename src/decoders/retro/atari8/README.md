@@ -4392,6 +4392,15 @@ transitions. The former filter diagnostic is strict: all 4,320 cases and
 17,280,000 compared waveform/latch clocks match c012294, versus 240
 previously differing cases. This covers the selected pending-borrow path,
 not every possible filter-routing transition or unaligned startup state.
+
+Fast joining now also retains an already-pending borrow when only one of
+the previously independent slow timers has underflowed. Strict reference
+checks cover 16,704 cases for both pairs and 8,352 cases with filter 2,
+including AUDF writes at six stages: each compares 33,408,000 digital
+waveform/latch clocks with no differences. In the broader 76,800-case local
+phase sweep, mismatching cases fell from 5,444 to 2,663. Writes one clock
+before the slow output edge and other transition combinations remain open;
+the prescalers in these comparisons are explicitly aligned.
 A separate controlled excursion probe starts on one frequency, switches to
 another for 1, 2 or 4 video frames, and returns to the first. For four initial
 AUDF values and two intermediate values, all 24 cases matched the reference

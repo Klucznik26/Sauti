@@ -83,6 +83,8 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$out/pokey-poly-reference" --fast-join-pending-test
     "$out/pokey-poly-reference" --fast-join-after-edge-test
     "$out/pokey-poly-reference" --fast-join-pending-filter-test
+    "$out/pokey-poly-reference" --fast-join-one-pending-test
+    "$out/pokey-poly-reference" --fast-join-one-pending-filter-test
     "$out/pokey-poly-reference" --rmt-reset-join-diagnostic
     "$out/pokey-poly-reference" --rmt-reset-join-init-diagnostic
     "$out/pokey-poly-reference" --long-init-waveform-test
