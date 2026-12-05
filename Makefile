@@ -157,6 +157,13 @@ ASMOBJ := $(OBJDIR)/sauti_core.o $(OBJDIR)/sauti_fft.o $(OBJDIR)/sauti_spectrum.
 .PHONY: all test demo window window-pipewire run-wayland run-pipewire-mic run-pipewire-monitor smoke-headless smoke-headless-pipewire clean
 all: $(OBJDIR)/test_core $(OBJDIR)/test_fft $(OBJDIR)/test_frame $(OBJDIR)/test_db_log $(OBJDIR)/test_audio_ring $(OBJDIR)/test_stereo_ring $(OBJDIR)/test_stereo_analysis $(OBJDIR)/test_stereo_bars $(OBJDIR)/test_peak_hold $(OBJDIR)/test_auto_gain $(OBJDIR)/test_playlist $(OBJDIR)/test_transport $(OBJDIR)/test_app_state $(OBJDIR)/test_library $(OBJDIR)/test_wav $(OBJDIR)/test_record_ring $(OBJDIR)/test_audio_backend $(OBJDIR)/test_playback_time $(OBJDIR)/test_playback_backend $(OBJDIR)/test_decoder $(OBJDIR)/test_decoder_wav $(OBJDIR)/test_decoder_avr $(OBJDIR)/test_decoder_dvsm $(OBJDIR)/test_decoder_ym $(OBJDIR)/test_ym_archive $(OBJDIR)/test_decoder_mp3 $(OBJDIR)/test_decoder_voc $(OBJDIR)/test_decoder_aiff $(OBJDIR)/test_decoder_ffmpeg $(OBJDIR)/test_aac_headers $(OBJDIR)/test_aac_syntax $(OBJDIR)/test_aac_lc_sections $(OBJDIR)/test_aac_huffman $(OBJDIR)/test_aac_spectral $(OBJDIR)/test_aac_tables $(OBJDIR)/test_aac_scalefactors $(OBJDIR)/test_aac_spectral_data $(OBJDIR)/test_aac_dequant $(OBJDIR)/test_aac_imdct $(OBJDIR)/test_aac_window $(OBJDIR)/test_aac_lc_synth $(OBJDIR)/test_aac_lc_frame $(OBJDIR)/test_aac_pns $(OBJDIR)/test_aac_real_mono $(OBJDIR)/test_pcm_output $(OBJDIR)/test_decoder_vorbis $(OBJDIR)/test_decoder_midi $(OBJDIR)/test_decoder_opus $(OBJDIR)/sauti_demo
 
+$(OBJDIR)/test_atari8_rmt: tests/test_atari8_rmt.c src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/atari8_rmt.h | $(OBJDIR)
+	$(CC) -std=c99 -Wall -Wextra -Werror -pedantic -O2 -o $@ tests/test_atari8_rmt.c src/decoders/retro/atari8/atari8_rmt.c
+
+.PHONY: test-atari8-rmt
+test-atari8-rmt: $(OBJDIR)/test_atari8_rmt
+	./$(OBJDIR)/test_atari8_rmt
+
 $(OBJDIR):
 	mkdir -p $@
 
@@ -2189,6 +2196,10 @@ OPUS_MKS_SRC := src/decoders/modern/opus/maktabasauti_opus.c src/decoders/modern
 MKS_LEGACY_SRC := src/decoders/retro/atari/maktabasauti_dvs.c src/decoders/retro/amiga/maktabasauti_svx.c src/decoders/retro/amiga/maktabasauti_16sv.c src/decoders/retro/amiga/maktabasauti_maud.c src/decoders/retro/amiga/maktabasauti_samp.c src/decoders/retro/amiga/maktabasauti_mod.c src/decoders/modern/aac/maktabasauti_aac_engine.c src/decoders/modern/aac/maktabasauti_aac_adts.c src/decoders/modern/aac/maktabasauti_aac_loas.c src/decoders/modern/aac/maktabasauti_aac_adif.c src/decoders/modern/aac/maktabasauti_aac_mp4.c src/decoders/modern/maktabasauti_alac.c src/decoders/modern/maktabasauti_tta.c src/decoders/modern/maktabasauti_adpcm.c src/decoders/modern/maktabasauti_pcm.c src/decoders/modern/maktabasauti_g726.c src/decoders/modern/maktabasauti_g7111.c src/decoders/modern/maktabasauti_g7111_tables.c src/decoders/modern/maktabasauti_flac.c src/decoders/retro/pc/maktabasauti_voc.c src/decoders/modern/sauti_decoder_wav.c src/decoders/retro/pc/sauti_decoder_voc.c src/decoders/modern/sauti_decoder_aiff.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/maktabasauti_vorbis.c $(OPUS_MKS_SRC) \
                   src/decoders/modern/sauti_decoder_midi.c src/decoders/modern/sauti_decoder_flac.c src/decoders/modern/sauti_decoder_mp3.c src/decoders/retro/atari/sauti_decoder_avr.c \
                   src/decoders/retro/atari/sauti_decoder_dvsm.c src/decoders/retro/atari/sauti_decoder_dtm.c src/decoders/retro/atari/sauti_decoder_ym.c src/sauti_decoder.c
+MKS_RMT_SRC := src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/atari8_rmt_voice.c src/decoders/retro/atari8/atari8_rmt_player.c src/decoders/retro/atari8/atari8_rmt_stream.c src/decoders/retro/atari8/atari8_rmt_cycle.c src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_core.c src/decoders/retro/atari8/atari8_pcm.c src/decoders/retro/atari8/maktabasauti_rmt.c
+MKS_LEGACY_SRC += $(MKS_RMT_SRC)
+MKS_SAP_SRC := src/decoders/retro/atari8/atari8_cpu.c src/decoders/retro/atari8/atari8_machine.c src/decoders/retro/atari8/atari8_sapb.c src/decoders/retro/atari8/atari8_sapb_stream.c src/decoders/retro/atari8/atari8_sap_stream.c src/decoders/retro/atari8/atari8_sapr.c src/decoders/retro/atari8/maktabasauti_sap.c
+MKS_LEGACY_SRC += $(MKS_SAP_SRC)
 MOD_ASM := $(OBJDIR)/maktabasauti_mod_mix.o
 $(MOD_ASM): src/decoders/retro/amiga/maktabasauti_mod_mix.asm | $(OBJDIR)
 	$(call ASM_OBJ,$<)
@@ -2197,6 +2208,18 @@ MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_
 # biblioteki zewnetrzne wlaczane do zrodel przez #include: zmiana ich pliku musi przebudowac testy (make nie widzi tego z samej listy zrodel)
 MKS_THIRD := $(wildcard third_party/minimp3/*.h third_party/stb/*.c third_party/dr_libs/*.h third_party/tml/*.h)
 MKS_INC := -Iinclude -Isrc/maktabasauti -Isrc/decoders/modern/opus -Ithird_party -Ithird_party/dr_libs -Ithird_party/stb -Ithird_party/tml
+
+.PHONY: test-maktabasauti-rmt
+test-maktabasauti-rmt: $(OBJDIR)/test_maktabasauti_rmt_default
+	ASAN_OPTIONS=detect_leaks=0 ./$(OBJDIR)/test_maktabasauti_rmt_default
+$(OBJDIR)/test_maktabasauti_rmt_default: tests/test_maktabasauti_rmt_host.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -DMKS_TEST_RMT_DEFAULT -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_rmt_host.c $(MKS_DEPS) -lm -lpthread -no-pie
+
+.PHONY: test-maktabasauti-sap
+test-maktabasauti-sap: $(OBJDIR)/test_maktabasauti_sap_default
+	ASAN_OPTIONS=detect_leaks=0 ./$(OBJDIR)/test_maktabasauti_sap_default
+$(OBJDIR)/test_maktabasauti_sap_default: tests/test_maktabasauti_sap.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -DSAP_TEST_DEFAULT -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_sap.c $(MKS_DEPS) -lm -lpthread -no-pie
 
 # rdzen musi byc C99 bez rozszerzen (poza mostem do starszych dekoderow, ktory wlacza ich naglowki)
 .PHONY: check-maktabasauti-c99

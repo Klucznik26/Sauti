@@ -200,6 +200,32 @@ static maktabasauti_open_params_t params(const maktabasauti_io_t *io, const makt
     return p;
 }
 
+static maktabasauti_result_t MAKTABASAUTI_CALL range_open(const maktabasauti_codec_t *self,
+    const maktabasauti_host_t *host, maktabasauti_reader_t *reader,
+    maktabasauti_stream_info_t *info, void **state) {
+    (void)self; (void)host; (void)reader; (void)info; *state=NULL;
+    return MAKTABASAUTI_E_OUT_OF_RANGE;
+}
+
+static void test_open_out_of_range(void) {
+    uint8_t data[256]; size_t n=tst_make(data,'A',8000,1,8,0);
+    TIO source; maktabasauti_io_t io; maktabasauti_decoder_t *decoder=NULL;
+    maktabasauti_open_params_t p; maktabasauti_registry_t *reg=NULL;
+    maktabasauti_codec_t range=tst_codec;
+    range.name="range"; range.open=range_open;
+    assert(maktabasauti_registry_create(NULL,&reg)==MAKTABASAUTI_OK);
+    assert(maktabasauti_registry_add(reg,&range)==MAKTABASAUTI_OK);
+    io=tio_make(&source,data,n,1,1); p=params(&io,reg);
+    assert(maktabasauti_decoder_open(&p,&decoder)==MAKTABASAUTI_E_OUT_OF_RANGE &&
+           !decoder && source.closes==0);
+    assert(maktabasauti_registry_add(reg,&tst_codec)==MAKTABASAUTI_OK);
+    io=tio_make(&source,data,n,1,1); p=params(&io,reg);
+    assert(maktabasauti_decoder_open(&p,&decoder)==MAKTABASAUTI_OK && decoder);
+    maktabasauti_decoder_close(decoder);
+    assert(source.closes==1);
+    maktabasauti_registry_destroy(reg);
+}
+
 /* ================= testy ================= */
 static void test_versions_and_errors(void) {
     uint32_t a = 9, b = 9, c = 9;
@@ -573,6 +599,7 @@ int main(void) {
     test_allocator_contract();
     test_io_and_pcm();
     test_open_ownership();
+    test_open_out_of_range();
     test_streaming_and_seek();
     test_errors_format_change_would_block();
 #ifdef MKS_TEST_LEGACY

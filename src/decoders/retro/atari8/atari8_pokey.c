@@ -1,0 +1,1289 @@
+#include "atari8_pokey.h"
+#include <string.h>
+
+/* Each linked pair uses the low byte in the first channel. */
+static bool linked(uint8_t ctl, unsigned ch)
+{
+    return (ctl & (ch < 2 ? 0x10 : 0x08)) != 0;
+}
+
+static bool fast(uint8_t ctl, unsigned ch)
+{
+    return (ctl & (ch < 2 ? 0x40 : 0x20)) != 0;
+}
+
+static bool low_linked(uint8_t ctl, unsigned ch)
+{
+    return !(ch & 1) && linked(ctl, ch);
+}
+
+/* Empirical phase classes for five- and six-clock Init holds, measured
+ * against the optional c012294 reference. Bits correspond to the entry
+ * phase, not to an assertion about the physical divider's internal state. */
+static bool short_init_phase_in(unsigned phase, uint64_t low, uint64_t high)
+{
+    return phase<64u ? ((low>>phase)&1u)!=0 : ((high>>(phase-64u))&1u)!=0;
+}
+
+static unsigned short_init_15_delay(unsigned phase, unsigned hold)
+{
+    if (hold==6u)
+        return short_init_phase_in(phase,UINT64_C(0xd875e7df80ab3116),UINT64_C(0x2726dc7a0d465)) ? 81u : 80u;
+    if (short_init_phase_in(phase,UINT64_C(0x9061c79f00022004),UINT64_C(0x604987008041))) return 26u;
+    if (short_init_phase_in(phase,UINT64_C(0x208a082001544229),UINT64_C(0x84920841288a))) return 81u;
+    if (short_init_phase_in(phase,UINT64_C(0x4814204080a91112),UINT64_C(0x2122440a05424))) return 82u;
+    return 80u;
+}
+
+static bool fast_timer(uint8_t ctl, unsigned ch)
+{
+    return fast(ctl, ch) && (!(ch & 1) || linked(ctl, ch));
+}
+
+/* Master clocks until the selected modeled slow-timer edge. */
+static unsigned slow_edge_distance(const Atari8Pokey *p, uint8_t ctl)
+{
+    unsigned period=(ctl&1u) ? 114u : 28u;
+    unsigned phase=(ctl&1u) ? p->phase114 : p->phase28;
+    unsigned edge=p->experimental_slow_irq ? 3u : 0u;
+    return (edge+period-phase)%period;
+}
+
+/* Counter units are selected clock ticks, or master cycles in fast mode.
+ * The fast path includes the hardware's steady-state reload delay. */
+static uint32_t reload(const Atari8Pokey *p, unsigned ch)
+{
+    if ((ch & 1) && linked(p->audctl, ch)) {
+        uint32_t n = ((uint32_t)p->audf[ch] << 8) | p->audf[ch - 1];
+        return n + (fast_timer(p->audctl, ch) ? 7u : 1u);
+    }
+    return (uint32_t)p->audf[ch] + (fast_timer(p->audctl, ch) ? 4u : 1u);
+}
+
+static bool filter_enabled(uint8_t ctl, unsigned ch)
+{
+    return (ctl & (ch == 0 ? 4u : 2u)) != 0;
+}
+
+/* Independent pairs with channel 3 optionally on the fast clock. */
+static bool independent_filter_timing(const Atari8Pokey *p)
+{
+    return !(p->audctl&0x58u) && !p->experimental_slow_irq &&
+        (p->skctl&3u) && (p->skctl&0x88u)!=0x88u;
+}
+
+/* Allow four clocks for an independent timer's mode-change pipeline. */
+static bool filter_timing_ready(const Atari8Pokey *p, unsigned low)
+{
+    return (p->filter_timing_history[low]&15u)==15u;
+}
+
+static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
+{
+    for (unsigned ch = 0; ch < 4; ++ch) {
+        if (!(mask & (1u << ch))) continue;
+        p->slow_pair_event[ch]=0;
+        p->slow_high_delay[ch]=0;
+        p->slow_fast_capture[ch]=false;
+        p->counter[ch] = reload(p, ch);
+        p->slow_reload_delay[ch] = 0;
+        p->fast_borrow[ch] = 0;
+        p->deferred_preserve_reset[ch] = false;
+        p->deferred_join_event[ch] = 0;
+        p->join_late_low[ch] = false;
+        p->join_pending_borrow[ch] = false;
+        p->join_last_low[ch] = false;
+        p->unjoin_wrap_low[ch] = false;
+        p->unjoin_last_low[ch] = false;
+        p->unjoin_capture_high[ch] = false;
+        p->unjoin_delayed_high[ch] = 0;
+        if (ch==3u && p->filter_unjoin_early) {
+            p->slow_filter_capture[3]=0;
+            p->filter_unjoin_early=false;
+            p->filter_unjoin_arm=false;
+        }
+        p->join_preserve_low[ch] = false;
+        p->stimer_fast_pending[ch] = false;
+        p->borrow_skip_slow[ch] = false;
+        p->fast_reload_valid[ch] = false;
+        if (reset_output) p->output[ch] = 1;
+    }
+}
+
+static void restart_timers(Atari8Pokey *p)
+{
+    restart_channels(p,15u,true);
+}
+
+/* Convert the aggregate slow linked countdown to or from the two
+ * independent 8-bit countdowns, preserving both timer phases. */
+static bool relink_slow_timers(Atari8Pokey *p, unsigned low, bool joining)
+{
+    uint32_t lo=p->counter[low], hi=p->counter[low+1];
+    if (p->experimental_slow_irq || p->stimer_delay || p->fast_borrow[low] ||
+        p->fast_borrow[low+1] || (low==2u && (p->skctl&0x10u)) ||
+        !lo || lo>256u || !hi)
+        return false;
+    if (joining) {
+        if (hi>256u) return false;
+        p->counter[low+1]=(hi-1u)*256u+lo;
+    } else {
+        if (hi<lo || (hi-lo)%256u || (hi-lo)/256u>=256u) return false;
+        p->counter[low+1]=(hi-lo)/256u+1u;
+    }
+    return true;
+}
+
+/* Right-shifting representations of the documented polynomial sequences.
+ * The long generator shares its state between both selectable lengths. */
+static void clock_noise(Atari8Pokey *p, bool initializing)
+{
+    static const uint8_t width[] = {4, 5};
+    static const uint8_t tap[] = {1, 2};
+
+    for (unsigned i = 0; i < 2; ++i) {
+        uint32_t s = p->poly[i];
+        uint32_t feedback = initializing ? 1u : ((s ^ (s >> tap[i])) & 1u);
+        s = (s >> 1) | (feedback << (width[i] - 1));
+        p->poly[i] = s;
+        unsigned bit = (s & 1u) ^ 1u;
+        p->noise_history[i] =
+            (uint8_t)(((unsigned)p->noise_history[i] << 1 | bit) & (i==1u ? 31u : 15u));
+    }
+    /* The shared generator retains both portions across mode changes.
+     * Register writes reach the shift chain one clock later; its selected
+     * feedback path has an additional one-clock state. See the POKEY
+     * noise-generator description in the Altirra Hardware Reference and
+     * tests/probe_atari8_pokey_poly_reference.c for differential checks. */
+    uint32_t s=p->poly_shared;
+    uint8_t visible=(uint8_t)(s>>8), extension=(uint8_t)s;
+    unsigned feedback=1u^(((visible>>5)^visible)&1u);
+    unsigned select=p->poly_select_delay;
+    unsigned top=initializing ? 0u :
+        (select ? (feedback & p->poly_feedback_delay) : (extension&1u));
+    uint8_t next_visible=(uint8_t)((visible>>1)|(((s>>16)&1u)<<7));
+    uint8_t next_extension=(uint8_t)((extension>>1)|(feedback<<7));
+    p->poly_shared=(top<<16)|((uint32_t)next_visible<<8)|next_extension;
+    p->poly_feedback_delay=(uint8_t)select;
+    p->poly_select_delay=(uint8_t)((p->audctl>>7)&1u);
+    p->noise_history[2]=(uint8_t)(((unsigned)p->noise_history[2]<<1 | ((visible>>1)&1u))&15u);
+}
+
+static void clock_waveform(Atari8Pokey *p, unsigned ch)
+{
+    uint8_t mode = p->audc[ch];
+    /* The poly5 gating path adds one clock beyond the channel delay. */
+    if (!(mode & 0x80) && !((p->noise_history[1] >> (ch+1u)) & 1u))
+        return;
+    if (mode & 0x20) {
+        p->output[ch] ^= 1;
+    } else {
+        unsigned poly = (mode & 0x40) ? 0 : 2;
+        p->output[ch] = (uint8_t)((p->noise_history[poly] >> ch) & 1u);
+    }
+}
+
+void atari8_pokey_reset(Atari8Pokey *p, bool ntsc)
+{
+    memset(p, 0, sizeof(*p));
+    p->initial_poly_delay = true;
+    p->clock_hz = ntsc ? 1789773u : 1773447u;
+    /* Deterministic playback reset, not physical power-up state. */
+    p->skctl = 3;
+    p->pot_count = 228;
+    p->poly[0] = 15u;
+    p->poly[1] = 31u;
+    p->poly_shared = 0x100ffu;
+    p->filter_latch[0] = p->filter_latch[1] = 1;
+    for (unsigned ch = 0; ch < 4; ++ch)
+        p->counter[ch] = 1;
+}
+
+bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
+{
+    if (reg < 8) {
+        unsigned ch = reg / 2;
+        if (!(reg & 1)) {
+            p->audf[ch] = value;
+        } else {
+            p->audc[ch] = value;
+        }
+        return true;
+    }
+    if (reg == 8) {
+        if (p->audctl != value) {
+            uint8_t old = p->audctl, changed = old ^ value;
+            uint8_t same_clock=p->same_clock_join;
+            p->same_clock_join=0;
+            bool mux_pending_before=p->mux_active!=0;
+            /* The old source pulse two clocks away has not passed the
+             * selector when the slow clock is changed during Init. */
+            if ((changed&1u) && !(p->skctl&3u) && p->init_pending_pulse==6u)
+                p->init_pending_pulse=0;
+            /* Edges that already entered the selector survive a write.
+             * The sixth-clock Init edge is still controlled by the mux. */
+            if ((changed&1u) && !(p->skctl&3u) && p->mux_held) {
+                /* Switching back on the Init entry clock cancels the two
+                 * adjacent queued edges. The older edge can still advance
+                 * an independent counter without causing a borrow. */
+                if (!p->init_hold_clocks && p->mux_active==6u && (p->mux_pipeline&48u)==48u) {
+                    p->mux_init_credit=true;
+                    p->mux_pipeline&=(uint8_t)~48u;
+                } else
+                    p->mux_pipeline&=(uint8_t)~32u;
+            }
+            if ((changed&1u) && (p->skctl&3u) && !p->experimental_slow_irq) {
+                if (!p->mux_active) {
+                    unsigned d=slow_edge_distance(p,old);
+                    p->mux_pipeline=(uint8_t)(d && d<=5u ? (1u<<(d-1u)) : 0u);
+                }
+                p->mux_active=5u;
+            }
+            p->audctl = value;
+            /* Channel 3's fast clock affects filter 1, but not filter 2's
+             * independent source or clock. Other routing changes affect both. */
+            if (changed&0x58u) p->filter_timing_history[0]=p->filter_timing_history[1]=0;
+            else if (changed&0x20u) p->filter_timing_history[0]=0;
+            /* STIMER has captured AUDF at T+3; its T+4 reload uses the
+             * clock mode selected on that final clock. */
+            if (p->experimental_stimer && p->stimer_delay==1u) {
+                for (unsigned ch=0;ch<4;ch+=2) {
+                    if (linked(old,ch)!=linked(value,ch)) {
+                        /* STIMER sampled both AUDF bytes before this write.
+                         * Re-encode those values for the newly selected
+                         * routing and clock without sampling them again. */
+                        bool oldfast=fast_timer(old,ch), newfast=fast_timer(value,ch);
+                        uint32_t low=p->stimer_reload[ch]-(oldfast ? 4u : 1u);
+                        uint32_t high=linked(old,ch) ?
+                            (p->stimer_reload[ch+1]-(oldfast ? 7u : 1u)-low)/256u :
+                            p->stimer_reload[ch+1]-1u;
+                        p->stimer_reload[ch]=low+(newfast ? 4u : 1u);
+                        p->stimer_reload[ch+1]=linked(value,ch) ?
+                            high*256u+low+(newfast ? 7u : 1u) : high+1u;
+                    }
+                    if (!linked(old,ch) && !linked(value,ch) &&
+                        fast_timer(old,ch)!=fast_timer(value,ch)) {
+                        if (fast_timer(value,ch)) p->stimer_reload[ch]+=3u;
+                        else p->stimer_reload[ch]-=3u;
+                    }
+                }
+            }
+            if (changed&1u)
+                memset(p->borrow_skip_slow,0,sizeof(p->borrow_skip_slow));
+            /* Changes to one pair do not reset the independent pair. */
+            bool pending_slow_wrap_at_write[4]={false};
+            for (unsigned c=1;c<4;c+=2)
+                pending_slow_wrap_at_write[c]=p->slow_pair_event[c]!=0;
+            unsigned affected=0;
+            for (unsigned ch=0;ch<4;ch+=2) {
+                uint8_t clock_bit=ch ? 0x20u : 0x40u;
+                uint8_t link_bit=ch ? 0x08u : 0x10u;
+                if ((changed&link_bit) &&
+                    (((old|value)&clock_bit) ||
+                     !relink_slow_timers(p,ch,(value&link_bit)!=0))) {
+                    unsigned distance=slow_edge_distance(p,old);
+                    if ((value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
+                        !p->experimental_slow_irq && !p->stimer_delay &&
+                        p->unjoin_delayed_high[ch+1]>=2u) {
+                        /* Resume the event in the linked timer pipeline;
+                         * keeping the independent countdown would fire it
+                         * twice and reload the low byte one clock early. */
+                        p->counter[ch+1]=p->unjoin_delayed_high[ch+1];
+                        p->unjoin_capture_high[ch+1]=false;
+                        p->unjoin_delayed_high[ch+1]=0;
+                        p->borrow_skip_slow[ch+1]=false;
+                        p->fast_reload_valid[ch+1]=false;
+                    } else if ((value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
+                        !p->experimental_slow_irq && !p->stimer_delay &&
+                        !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
+                        !p->borrow_skip_slow[ch+1] && p->counter[ch+1]==1u && distance>=1u && distance<=4u &&
+                        p->counter[ch]>0u) {
+                        /* The slow high timer has already begun its final
+                         * borrow. It still reloads the newly joined pair. */
+                        p->join_late_low[ch+1]=p->counter[ch]==1u && distance==4u &&
+                            p->previous_audf[ch]<=1u;
+                        p->counter[ch+1]=distance;
+                        p->stimer_fast_pending[ch+1]=true;
+                        p->join_pending_borrow[ch+1]=true;
+                        if (p->counter[ch]==1u) {
+                            /* The low event was already committed before
+                             * the join and retains its captured reload. */
+                            p->join_last_low[ch]=true;
+                            p->join_last_freq[ch]=p->previous_audf[ch];
+                        }
+                        p->join_preserve_low[ch+1]=distance==1u;
+                        if (distance==1u && p->counter[ch]==1u) {
+                            /* Both borrows complete now: the pair reload
+                             * captures the frequency from the prior clock. */
+                            p->join_preserve_low[ch+1]=false;
+                            p->fast_reload_capture[ch+1]=p->previous_audf[ch];
+                            p->fast_reload_high[ch+1]=p->previous_audf[ch+1];
+                            p->fast_reload_valid[ch+1]=true;
+                        }
+                    } else if ((value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
+                        !p->experimental_slow_irq && !p->stimer_delay &&
+                        !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
+                        !p->borrow_skip_slow[ch+1] && distance>=1u && distance<=4u &&
+                        p->counter[ch+1]>=2u && p->counter[ch+1]<=256u && p->counter[ch]>=1u) {
+                        /* A slow edge already in flight consumes one high
+                         * count after the timers are joined. Preserve an
+                         * independent low reload already in its last clock. */
+                        if (p->counter[ch]==1u) {
+                            p->join_last_low[ch]=true;
+                            p->join_last_freq[ch]=p->previous_audf[ch];
+                            p->counter[ch+1]=(p->counter[ch+1]-2u)*256u+
+                                p->join_last_freq[ch]+8u;
+                        } else p->counter[ch+1]=(p->counter[ch+1]-2u)*256u+p->counter[ch]+3u;
+                    } else if ((value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
+                        !p->experimental_slow_irq && !p->stimer_delay &&
+                        !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
+                        p->counter[ch+1] && p->counter[ch+1]<=256u && p->counter[ch]>=1u &&
+                        (p->borrow_skip_slow[ch+1] || distance==0u || distance>4u)) {
+                        /* A masked slow edge cannot reload the high timer
+                         * after it rejoins the fast pair. */
+                        p->borrow_skip_slow[ch+1]=false;
+                        /* Combine the independent high count with the
+                         * remaining phase of the fast low timer. */
+                        if (p->counter[ch]==1u) {
+                            /* The independent low event is already due. Its
+                             * captured reload completes before the low byte
+                             * begins wrapping as part of the joined pair. */
+                            p->join_last_low[ch]=true;
+                            p->join_last_freq[ch]=p->previous_audf[ch];
+                            p->counter[ch+1]=(p->counter[ch+1]-1u)*256u+
+                                p->join_last_freq[ch]+8u;
+                        } else
+                            p->counter[ch+1]=(p->counter[ch+1]-1u)*256u+p->counter[ch]+3u;
+                    } else if (!(value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
+                        !p->experimental_slow_irq && !p->stimer_delay &&
+                        !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
+                        !p->unjoin_delayed_high[ch+1] &&
+                        p->counter[ch+1]>=2u && p->counter[ch+1]<=4u &&
+                        (p->counter[ch]>p->counter[ch+1] ||
+                         (p->join_pending_borrow[ch+1] && p->counter[ch]>=1u))) {
+                        /* The high event is already in flight; the low byte
+                         * continues independently without a fresh reload,
+                         * including after a brief join on a pending borrow. */
+                        /* If its event was already committed while linked,
+                         * the low byte wraps once after the separation. */
+                        p->unjoin_wrap_low[ch]=p->join_pending_borrow[ch+1] &&
+                            p->counter[ch]==1u;
+                        p->join_pending_borrow[ch+1]=false;
+                        p->join_late_low[ch+1]=false;
+                        p->join_preserve_low[ch+1]=false;
+                        p->unjoin_capture_high[ch+1]=true;
+                        p->unjoin_delayed_high[ch+1]=(uint8_t)p->counter[ch+1];
+                        p->counter[ch+1]=(uint32_t)p->audf[ch+1]+1u;
+                        p->borrow_skip_slow[ch+1]=distance>0u &&
+                            distance<=p->unjoin_delayed_high[ch+1]+3u;
+                    } else if (!(value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
+                        !p->experimental_slow_irq && !p->stimer_delay &&
+                        !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
+                        !p->unjoin_delayed_high[ch+1] && p->counter[ch+1]==1u &&
+                        p->fast_reload_valid[ch+1]) {
+                        /* The pair has captured both AUDF bytes; complete
+                         * its reload and high event after unlinking. */
+                        if (p->join_pending_borrow[ch+1] && p->counter[ch]==1u) {
+                            /* Both events finish now; retain the captured
+                             * low frequency for its independent reload. */
+                            p->fast_reload_capture[ch]=p->fast_reload_capture[ch+1];
+                            p->fast_reload_valid[ch]=true;
+                        } else p->counter[ch]=(uint32_t)p->fast_reload_capture[ch+1]+5u;
+                        p->counter[ch+1]=(uint32_t)p->fast_reload_high[ch+1]+1u;
+                        p->unjoin_delayed_high[ch+1]=1u;
+                        p->join_pending_borrow[ch+1]=false;
+                        p->join_late_low[ch+1]=false;
+                        p->join_preserve_low[ch+1]=false;
+                        p->fast_reload_valid[ch+1]=false;
+                        p->borrow_skip_slow[ch+1]=distance>0u && distance<=4u;
+                    } else if (!(value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
+                        !p->experimental_slow_irq && !p->stimer_delay &&
+                        !p->fast_borrow[ch] && !p->fast_borrow[ch+1] &&
+                        !p->borrow_skip_slow[ch+1] && !p->deferred_join_event[ch] &&
+                        !p->join_pending_borrow[ch+1] && !p->join_preserve_low[ch+1] &&
+                        !p->join_last_low[ch] && !p->unjoin_last_low[ch] && !p->unjoin_delayed_high[ch+1] &&
+                        p->counter[ch]>=1u && p->counter[ch+1]>=p->counter[ch]+3u &&
+                        (p->counter[ch+1]-p->counter[ch]-3u)%256u==0u &&
+                        (p->counter[ch+1]-p->counter[ch]-3u)/256u<256u) {
+                        /* Separate the aggregate high count without changing
+                         * the fast low timer's current phase. */
+                        if (p->counter[ch]==1u) {
+                            p->unjoin_last_low[ch]=true;
+                            if (p->counter[ch+1]==4u) {
+                                /* The in-flight high event captures its AUDF
+                                 * on the penultimate clock after separation. */
+                                p->unjoin_delayed_high[ch+1]=4u;
+                                p->unjoin_capture_high[ch+1]=true;
+                            }
+                        }
+                        p->counter[ch+1]=(p->counter[ch+1]-p->counter[ch]-3u)/256u+1u;
+                        /* The imminent slow edge began before unlinking or
+                         * overlaps the pending high-timer reload. */
+                        p->borrow_skip_slow[ch+1]=distance>0u &&
+                            (distance<=4u || (p->unjoin_delayed_high[ch+1] && distance<=7u));
+                    } else affected|=3u<<ch;
+                }
+                if ((changed&link_bit) && !(value&link_bit) && !(changed&clock_bit) &&
+                    !(old&clock_bit) && p->slow_pair_event[ch+1u]) {
+                    /* The pair reload has not yet reached the low timer.
+                     * Unlinking preserves its wrapped 8-bit count. */
+                    p->counter[ch]=256u;
+                }
+                if (changed&(link_bit|clock_bit)) p->slow_pair_event[ch+1u]=0;
+                if (!(changed&clock_bit)) continue;
+                p->fast_reload_valid[ch]=false;
+                if ((old|value)&link_bit) {
+                    affected|=3u<<ch; /* linked transitions remain approximate */
+                } else if (!p->fast_borrow[ch]) {
+                    unsigned distance=slow_edge_distance(p,value);
+                    bool in_flight=distance>0u && distance<=4u;
+                    if (value&clock_bit) {
+                        bool masked=p->borrow_skip_slow[ch];
+                        p->borrow_skip_slow[ch]=false;
+                        if (!masked && p->counter[ch]==1u && in_flight) {
+                            /* Preserve a slow underflow already in flight. */
+                            p->fast_borrow[ch]=(uint8_t)distance;
+                            p->fast_borrow_real[ch]=true;
+                            p->fast_borrow_capture[ch]=p->previous_audf[ch];
+                        } else {
+                            p->counter[ch]+=(!masked && in_flight) ? 3u : 4u;
+                        }
+                    } else if (p->counter[ch]>4u) {
+                        p->counter[ch]-=in_flight ? 3u : 4u;
+                    } else {
+                        /* The pending fast borrow, including its first
+                         * clock, completes even after selecting slow. */
+                        p->fast_borrow[ch]=(uint8_t)p->counter[ch];
+                        p->fast_borrow_real[ch]=!p->experimental_stimer || !p->stimer_delay || p->stimer_fast_pending[ch];
+                        p->fast_borrow_capture[ch]=p->audf[ch];
+                        p->counter[ch]=1u; /* replaced at borrow completion */
+                    }
+                }
+            }
+            /* AUDCTL does not reset waveform latches. Remaining counter
+             * restarts for fast linked transitions are approximate. */
+            if (affected) {
+                uint8_t pending[4]={0}, pending_high[4]={0}, fast_to_slow[4]={0}, wrap_to_slow[4]={0};
+                uint32_t high_to_slow[4]={0}, undo_low[4]={0}, undo_high[4]={0};
+                uint32_t split_low[4]={0}, split_high[4]={0}, wrap_high[4]={0};
+                for (unsigned ch=0;ch<4;ch+=2) {
+                    unsigned d=slow_edge_distance(p,value);
+                    uint32_t lo=p->counter[ch], hi=p->counter[ch+1u];
+                    if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
+                        !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
+                        !p->experimental_slow_irq && (d==0u || d>4u) && lo>4u && lo<=260u &&
+                        hi>=lo+3u && (hi-lo-3u)%256u==0u && (hi-lo-3u)/256u<256u &&
+                        !p->deferred_join_event[ch] && !p->unjoin_delayed_high[ch+1u]) {
+                        /* Split an unambiguous fast pair countdown into
+                         * independent slow phases, away from a slow edge. */
+                        split_low[ch]=lo-4u;
+                        split_high[ch]=(hi-lo-3u)/256u+1u;
+                    }
+                    if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
+                        !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
+                        !p->experimental_slow_irq && d>7u && lo==1u && hi>=260u &&
+                        (hi-4u)%256u==0u && (hi-4u)/256u<=256u &&
+                        !p->deferred_join_event[ch] && !p->unjoin_delayed_high[ch+1u])
+                        /* The committed low event wraps the joined byte;
+                         * the independent high byte keeps its own phase. */
+                        wrap_high[ch]=(hi-4u)/256u;
+                    if ((same_clock&(1u<<(ch/2u))) && (affected&(1u<<ch)) &&
+                        linked(old,ch) && fast_timer(old,ch) && !linked(value,ch) &&
+                        !fast_timer(value,ch) && !(changed&1u) && !p->stimer_delay) {
+                        /* No timer clock has elapsed since the join. */
+                        undo_low[ch]=p->same_clock_low[ch/2u];
+                        undo_high[ch]=p->same_clock_high[ch/2u];
+                    }
+                    if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
+                        !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
+                        !p->experimental_slow_irq && (d>7u || d==1u) &&
+                        p->counter[ch]==1u && p->counter[ch+1u]==4u)
+                        wrap_to_slow[ch]=1u;
+                    if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
+                        !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
+                        !p->experimental_slow_irq && slow_edge_distance(p,value)!=1u &&
+                        p->counter[ch]>=2u && p->counter[ch]<=4u)
+                    {
+                        uint32_t low=p->counter[ch], high=p->counter[ch+1u];
+                        unsigned distance=slow_edge_distance(p,value);
+                        fast_to_slow[ch]=(uint8_t)low;
+                        /* The high byte retains its joined phase while
+                         * the pending slow edge completes after separation. */
+                        if (distance>=2u && distance<=4u && high>=low+3u &&
+                            (high-low-3u)%256u==0u && (high-low-3u)/256u<255u)
+                            high_to_slow[ch]=(high-low-3u)/256u+2u;
+                        /* Away from the pending slow pulse, split the
+                         * joined countdown back into the high byte phase. */
+                        if ((distance==0u || distance>4u) && high>=low+3u &&
+                            (high-low-3u)%256u==0u && (high-low-3u)/256u<256u)
+                            high_to_slow[ch]=(high-low-3u)/256u+1u;
+                    }
+                }
+                bool preserve[4]={false}, skip_high[4]={false};
+                for (unsigned ch=0;ch<4;ch+=2) if ((affected&(1u<<ch)) && p->stimer_delay) {
+                    unsigned distance=slow_edge_distance(p,old);
+                    if (!p->stimer_pair_mode_change[ch/2u] &&
+                        !linked(old,ch) && linked(value,ch) && fast_timer(old,ch) &&
+                        p->counter[ch+1u]==1u && !p->borrow_skip_slow[ch+1u] &&
+                        distance>=1u && distance<=4u && distance<=p->stimer_delay) {
+                        /* A slow high edge already in flight still clocks
+                         * during the STIMER reset window. */
+                        pending_high[ch+1u]=(uint8_t)distance;
+                    }
+                    if (!p->stimer_pair_mode_change[ch/2u] && linked(old,ch) &&
+                        !linked(value,ch) && distance>0u && distance<=4u &&
+                        distance<=p->stimer_delay)
+                        skip_high[ch+1u]=true;
+                    if (!p->stimer_pair_mode_change[ch/2u] && linked(old,ch) &&
+                        !linked(value,ch) && fast_timer(old,ch) &&
+                        p->stimer_fast_pending[ch+1u] && p->counter[ch+1u]>=1u &&
+                        p->counter[ch+1u]<=p->stimer_delay) {
+                        /* A high event committed by the joined pair keeps
+                         * its remaining clocks through the STIMER window. */
+                        pending_high[ch+1u]=(uint8_t)p->counter[ch+1u];
+                        p->stimer_high_from_linked[ch/2u]=true;
+                        skip_high[ch+1u]=distance>0u && distance<=pending_high[ch+1u]+3u;
+                    }
+                    if (linked(old,ch) && !linked(value,ch) && p->slow_high_delay[ch+1u]) {
+                        pending_high[ch+1u]=p->slow_high_delay[ch+1u];
+                        p->stimer_high_from_linked[ch/2u]=true;
+                    }
+                    if (p->stimer_high_from_linked[ch/2u] && p->unjoin_delayed_high[ch+1u] &&
+                        p->unjoin_delayed_high[ch+1u]<=p->stimer_delay)
+                        pending_high[ch+1u]=p->unjoin_delayed_high[ch+1u];
+                    if (p->stimer_pair_mode_change[ch/2u] && linked(old,ch) && !linked(value,ch) &&
+                        p->unjoin_delayed_high[ch+1u] && p->unjoin_delayed_high[ch+1u]<=p->stimer_delay) {
+                        /* A pending slow high event survives the second
+                         * routing change; mask its overlapping slow edge. */
+                        pending_high[ch+1u]=p->unjoin_delayed_high[ch+1u];
+                        skip_high[ch+1u]=distance>0u && distance<=pending_high[ch+1u]+3u;
+                    }
+                    p->stimer_pair_mode_change[ch/2u]=true;
+                    pending[ch]=p->deferred_join_event[ch];
+                    preserve[ch]=p->deferred_preserve_reset[ch];
+                    if (!pending[ch] && p->stimer_fast_pending[ch] &&
+                        p->counter[ch]>=1u && p->counter[ch]<=p->stimer_delay) {
+                        /* A fast event committed before STIMER survives a
+                         * routing change up to the final reset clock. */
+                        pending[ch]=(uint8_t)p->counter[ch];
+                        preserve[ch]=true;
+                    }
+                }
+                if (!p->stimer_delay) {
+                    for (unsigned ch=0;ch<4;ch+=2) {
+                        if ((affected&(1u<<ch)) && linked(old,ch) && !fast_timer(old,ch) &&
+                            pending_slow_wrap_at_write[ch+1u] && p->slow_high_delay[ch+1u])
+                            pending_high[ch+1u]=p->slow_high_delay[ch+1u];
+                    }
+                }
+                /* Convert counts owed by the independent slow timers.
+                 * Borrow events already in flight survive the clock change. */
+                uint32_t carry_low[2]={0,0}, carry_high[2]={0,0};
+                unsigned distance=slow_edge_distance(p,old);
+                for (unsigned ch=0;ch<4;ch+=2) {
+                    bool initial=p->initial_poly_delay && p->counter[ch]==1u &&
+                        p->counter[ch+1u]==1u && !p->output[ch] && !p->output[ch+1u];
+                    bool pending=distance>=2u && distance<=4u;
+                    if ((initial || (!p->initial_poly_delay && !mux_pending_before &&
+                         (distance>4u || distance<=1u || pending))) &&
+                        (p->skctl&3u) && !p->experimental_slow_irq && !p->stimer_delay &&
+                        !linked(old,ch) && !fast_timer(old,ch) && linked(value,ch) && fast_timer(value,ch) &&
+                        p->counter[ch]>=1u && p->counter[ch]<=256u &&
+                        p->counter[ch+1u]>=1u && p->counter[ch+1u]<=256u &&
+                        !p->borrow_skip_slow[ch] && !p->borrow_skip_slow[ch+1u] &&
+                        !p->fast_borrow[ch] && !p->fast_borrow[ch+1u]) {
+                        carry_low[ch/2u]=p->counter[ch];
+                        carry_high[ch/2u]=p->counter[ch+1u];
+                        if (!p->initial_poly_delay && distance==1u &&
+                            !p->deferred_join_event[ch] && !p->unjoin_delayed_high[ch+1u] &&
+                            !p->slow_high_delay[ch+1u]) {
+                            p->same_clock_join|=(uint8_t)(1u<<(ch/2u));
+                            p->same_clock_low[ch/2u]=(uint16_t)p->counter[ch];
+                            p->same_clock_high[ch/2u]=(uint16_t)p->counter[ch+1u];
+                        }
+                    }
+                }
+                restart_channels(p,affected,false);
+                for (unsigned ch=0;ch<4;ch+=2) if (wrap_high[ch]) {
+                    /* Three fast clocks have already advanced the wrapped
+                     * low byte before its waveform event reaches output. */
+                    p->counter[ch]=253u;
+                    p->counter[ch+1u]=wrap_high[ch];
+                    p->deferred_join_event[ch]=1u;
+                }
+                for (unsigned ch=0;ch<4;ch+=2) if (split_low[ch]) {
+                    p->counter[ch]=split_low[ch];
+                    p->counter[ch+1u]=split_high[ch];
+                }
+                for (unsigned ch=0;ch<4;ch+=2) if (undo_low[ch]) {
+                    p->counter[ch]=undo_low[ch];
+                    p->counter[ch+1u]=undo_high[ch];
+                }
+                for (unsigned ch=0;ch<4;ch+=2) if (wrap_to_slow[ch]) {
+                    /* The low byte wraps while both committed output
+                     * events continue after separating the timers. Three
+                     * fast clocks have advanced the wrapped low byte. */
+                    /* At distance one, the arriving slow pulse consumes
+                     * one low count but must not duplicate the high event. */
+                    p->counter[ch]=distance==1u ? 254u : 253u;
+                    if (distance==1u) p->borrow_skip_slow[ch+1u]=true;
+                    p->deferred_join_event[ch]=1u;
+                    p->unjoin_delayed_high[ch+1u]=4u;
+                    p->unjoin_capture_high[ch+1u]=true;
+                    if (ch==2u && distance==1u && !p->slow_filter_capture[3]) {
+                        /* The committed fast high event cannot newly sample
+                         * a filter enabled after its sampling clock. */
+                        if (filter_enabled(old,1) && (p->filter_enabled_history[1]&1u)) {
+                            if (filter_enabled(value,1)) p->slow_filter_capture[3]=2u;
+                            else p->filter_unjoin_arm=true; /* check next clock */
+                        }
+                        p->filter_unjoin_early=true;
+                    }
+                }
+                for (unsigned ch=0;ch<4;ch+=2) if (fast_to_slow[ch]) {
+                    /* A low borrow already started on the fast clock still
+                     * completes after both routing and clock are changed. */
+                    if (high_to_slow[ch]) p->counter[ch+1u]=high_to_slow[ch];
+                    p->fast_borrow[ch]=fast_to_slow[ch];
+                    p->fast_borrow_real[ch]=true;
+                    p->fast_borrow_capture[ch]=p->audf[ch];
+                }
+                for (unsigned ch=0;ch<4;ch+=2) if (carry_low[ch/2u]) {
+                    if (!p->initial_poly_delay && distance>=2u && distance<=4u) {
+                        if (ch==2u && carry_high[ch/2u]==1u && distance==2u && filter_enabled(value,1) &&
+                            (p->filter_enabled_history[1]&15u)==15u)
+                            p->filter_fast_join_pending=true;
+                        if (carry_low[ch/2u]==1u && carry_high[ch/2u]==1u) {
+                            p->counter[ch]=distance; p->counter[ch+1u]=distance;
+                        } else if (carry_high[ch/2u]==1u) {
+                            p->counter[ch]=carry_low[ch/2u]+3u;
+                            p->counter[ch+1u]=distance;
+                        } else if (carry_low[ch/2u]==1u) {
+                            p->counter[ch]=distance;
+                            p->counter[ch+1u]=(carry_high[ch/2u]-2u)*256u+distance+3u;
+                        } else {
+                            /* Both independent counters have already seen
+                             * the slow pulse, without generating a borrow. */
+                            p->counter[ch]=carry_low[ch/2u]+3u;
+                            p->counter[ch+1u]=(carry_high[ch/2u]-2u)*256u+carry_low[ch/2u]+6u;
+                        }
+                    } else {
+                        uint32_t lo=carry_low[ch/2u], hi=carry_high[ch/2u];
+                        /* The slow pulse has already counted, but its output is still in flight. */
+                        if (!p->initial_poly_delay && distance==1u) {
+                            lo=lo>1u ? lo-1u : (uint32_t)p->previous_audf[ch]+1u;
+                            hi=hi>1u ? hi-1u : (uint32_t)p->previous_audf[ch+1u]+1u;
+                        }
+                        p->counter[ch]=lo+4u;
+                        p->counter[ch+1u]=(hi-1u)*256u+lo+7u;
+                    }
+                }
+                for (unsigned ch=0;ch<4;ch+=2) {
+                    unsigned high=ch+1u, delay=pending_high[high];
+                    if (!p->stimer_delay && pending_slow_wrap_at_write[high] && delay &&
+                        linked(value,ch) && fast_timer(value,ch)) {
+                        /* The committed slow pair reload reaches the newly
+                         * selected fast counters after the remaining delay. */
+                        p->counter[ch]+=delay; p->counter[high]+=delay;
+                        p->slow_fast_capture[high]=delay>=2u;
+                    }
+                }
+                for (unsigned ch=0;ch<4;ch+=2) if (pending[ch]) {
+                    p->deferred_join_event[ch]=pending[ch];
+                    p->deferred_preserve_reset[ch]=preserve[ch];
+                }
+                if (!p->initial_poly_delay && distance==1u) {
+                    for (unsigned ch=0;ch<4;ch+=2) if (carry_low[ch/2u]) {
+                        if (carry_low[ch/2u]==1u) p->deferred_join_event[ch]=1u;
+                        if (carry_high[ch/2u]==1u) p->unjoin_delayed_high[ch+1u]=1u;
+                    }
+                }
+                for (unsigned ch=1;ch<4;ch+=2) {
+                    if (pending_high[ch]) p->unjoin_delayed_high[ch]=pending_high[ch];
+                    if (skip_high[ch]) p->borrow_skip_slow[ch]=true;
+                }
+            }
+        }
+        return true;
+    }
+    if (reg == 9) {
+        p->same_clock_join=0;
+        /* A timer reset replaces the counter state that owed this edge. */
+        if (!(p->skctl&3u)) p->mux_init_credit=false;
+        if (p->experimental_stimer) {
+            /* A write on the following cycle hits the same reset strobe. */
+            if (p->stimer_delay!=3u) {
+                if (p->stimer_delay && !p->experimental_slow_irq) {
+                    unsigned distance=slow_edge_distance(p,p->audctl);
+                    /* A slow edge whose pipeline overlaps the earlier
+                     * reset is masked when a later STIMER extends it. */
+                    if (distance>p->stimer_delay && distance<=4u)
+                        for (unsigned ch=0;ch<4;++ch)
+                            if (!fast_timer(p->audctl,ch)) p->borrow_skip_slow[ch]=true;
+                }
+                p->stimer_delay=4;
+                p->stimer_high_from_linked[0]=p->stimer_high_from_linked[1]=false;
+                p->stimer_pair_mode_change[0]=p->stimer_pair_mode_change[1]=false;
+            }
+        } else
+            restart_timers(p);
+        return true;
+    }
+    if (reg == 10) {
+        /* SKREST: no keyboard/serial errors exist in headless playback. */
+        return true;
+    }
+    if (reg == 11) {
+        /* POTGO: all disconnected inputs run to the timeout. */
+        if (p->skctl & 3u)
+            p->pot_count = 0;
+        return true;
+    }
+    if (reg == 12)
+        return true; /* unused write */
+    if (reg == 13) {
+        /* SEROUT holding register. Headless sink with no SIO device.
+         * Serial transfer timing and serial IRQs are not modeled;
+         * SKCTL serial/two-tone modes remain explicitly unsupported. */
+        p->serout = value;
+        return true;
+    }
+    if (reg == 14) {
+        /* Only the three timer sources are implemented. */
+        if (value & 0xf8)
+            return false;
+        p->irq_enable = value;
+        /* Disabling a source acknowledges its pending interrupt. */
+        p->irq_pending &= value;
+        return true;
+    }
+    if (reg == 15) {
+        p->same_clock_join=0;
+        /* Support the force-break two-tone mode with the serial clock
+         * disabled. Other serial modes remain unsupported. */
+        /* $20 selects a serial clock but also holds the keyboard/slow
+         * clocks and noise generators in initialization. No serial
+         * device or serial interrupt is implemented in this profile. */
+        /* Asynchronous receive with the serial input held idle high:
+         * no start bit, so timers 3/4 remain in reset. Only clock mode
+         * 001 (external output clock) is supported for this case. */
+        if ((value & 0x78u) != 0 && (value & 0xf8u) != 0x88u &&
+            (value & 0x78u) != 0x10u && value != 0x20u)
+            return false;
+        bool was_initializing=!(p->skctl&3u);
+        if (!was_initializing && !(value&3u) && !p->experimental_slow_irq) {
+            /* Slow pulses due within two raw clocks, as well as pulses
+             * already in the output pipeline, can finish under Init. */
+            unsigned distance=slow_edge_distance(p,p->audctl);
+            p->init_pending_pulse=(uint8_t)(distance>0u && distance<=6u ? distance : 0u);
+            /* Preserve in-flight edges when Init freezes the divider phases.
+             * Same-clock selector/Init interactions are still approximate. */
+            if (p->mux_active) {
+                if (p->mux_active==5u && distance!=6u) {
+                    p->mux_init_credit=(p->mux_pipeline&16u)!=0;
+                    p->mux_pipeline&=15u;
+                }
+                if (distance==6u) p->mux_pipeline|=32u;
+                p->init_pending_pulse=0;
+                p->mux_held=true;
+                p->mux_active=6u;
+            }
+        }
+        if (!was_initializing && !(value&3u)) p->init_entry_phase114=p->phase114;
+        p->skctl = value;
+        if (!was_initializing && !(value&3u)) p->init_hold_clocks=0;
+        if (was_initializing && (value&3u) && p->init_hold_clocks>=5u && p->mux_init_credit)
+            for (unsigned ch=0;ch<4u;++ch)
+                if (!fast_timer(p->audctl,ch) && !linked(p->audctl,ch) && p->counter[ch]>1u)
+                    --p->counter[ch];
+        if (was_initializing && (value&3u)) p->mux_init_credit=false;
+        if (was_initializing && (value&3u) && !p->experimental_slow_irq) {
+            /* The 64 kHz chain settles after five Init clocks; the 15 kHz
+             * chain needs seven. Include waveform propagation in each phase. */
+            if (p->init_hold_clocks>=5u) p->phase28=3u;
+            if (p->init_hold_clocks>=7u) p->phase114=30u;
+            else if (p->init_hold_clocks>=5u)
+                p->phase114=(uint8_t)(110u-short_init_15_delay(p->init_entry_phase114,p->init_hold_clocks));
+        }
+        if (!(value & 3u)) {
+            memset(p->slow_reload_delay,0,sizeof(p->slow_reload_delay));
+            memset(p->borrow_skip_slow,0,sizeof(p->borrow_skip_slow));
+        }
+        if (value & 0x10u) {
+            p->slow_reload_delay[2]=p->slow_reload_delay[3]=0;
+            p->fast_borrow[2]=p->fast_borrow[3]=0;
+            p->join_preserve_low[2]=p->join_preserve_low[3]=false;
+            p->deferred_join_event[2]=0;
+            p->deferred_preserve_reset[2]=false;
+            p->join_last_low[2]=false;
+            p->unjoin_wrap_low[2]=false;
+            p->unjoin_last_low[2]=false; p->unjoin_delayed_high[3]=0;
+            if (p->filter_unjoin_early) {
+                p->slow_filter_capture[3]=0;
+                p->filter_unjoin_early=false;
+                p->filter_unjoin_arm=false;
+            }
+            p->unjoin_capture_high[3]=false;
+            p->join_late_low[3]=false;
+            p->join_pending_borrow[3]=false;
+            p->stimer_fast_pending[2]=p->stimer_fast_pending[3]=false;
+            p->borrow_skip_slow[2]=p->borrow_skip_slow[3]=false;
+            p->counter[2] = reload(p, 2);
+            p->counter[3] = reload(p, 3);
+        }
+        if (!(value & 3u)) {
+            /* Approximate initial prescaler phase; first pulses after
+             * release at 19 and 78 cycles, excluding timer pipelines. */
+            p->phase28 = 9;
+            p->phase114 = 36;
+        }
+        return true;
+    }
+    return false;
+}
+
+bool atari8_pokey_read(const Atari8Pokey *p, uint8_t reg, uint8_t *value)
+{
+    if (!value)
+        return false;
+    if (reg < 8) {
+        *value = p->pot_count;
+        return true;
+    }
+    if (reg == 8) {
+        *value = p->pot_count < 228 ? 0xff : 0;
+        return true;
+    }
+    if (reg == 9 || reg == 11 || reg == 12 || reg == 13 || reg == 15) {
+        /* Headless keyboard/serial idle and unused register reads.
+         * Indexed NMOS stores may perform dummy reads here. */
+        *value = 0xff;
+        return true;
+    }
+    if (reg == 10) {
+        /* RANDOM reads the same eight bits in both modes. */
+        *value = (uint8_t)~(p->poly_shared>>8);
+        return true;
+    }
+    if (reg == 14) {
+        /* IRQST is active low; reading does not acknowledge. */
+        *value = (uint8_t)~p->irq_pending;
+        return true;
+    }
+    return false;
+}
+
+bool atari8_pokey_irq(const Atari8Pokey *p)
+{
+    return p->irq_pending != 0;
+}
+
+void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
+{
+    while (cycles--) {
+        if (p->filter_unjoin_arm) {
+            /* An immediate re-enable keeps the committed sample; a full
+             * clock with the filter disabled cancels that sample. */
+            if (filter_enabled(p->audctl,1)) p->slow_filter_capture[3]=2u;
+            p->filter_unjoin_arm=false;
+        }
+        p->same_clock_join=0;
+        /* An early latch sample belongs only to the next timer event. */
+        uint8_t filter_early=p->filter_early;
+        p->filter_early=0;
+        /* Track routing stability separately for the two filter pairs.
+         * A slow timer's routing stays stable through STIMER; retain the
+         * existing STIMER guard for a fast filter clock. */
+        for (unsigned low=0;low<2u;++low)
+            p->filter_timing_history[low]=(p->filter_timing_history[low]<<1) |
+                (independent_filter_timing(p) && (!p->stimer_delay || !fast_timer(p->audctl,low+2u)));
+        /* A disabled filter forces its latch high on the next clock.
+         * Otherwise approximate filter propagation by two full cycles. */
+        for (unsigned ch = 0; ch < 2; ++ch) {
+            if (!filter_enabled(p->audctl,ch)) {
+                p->filter_latch[ch]=1;
+                p->filter_delay[ch]=0;
+            } else if (p->filter_delay[ch] && --p->filter_delay[ch] == 0)
+                p->filter_latch[ch] = p->filter_sample[ch];
+        }
+        /* Capture both bytes on the penultimate clock of a committed slow
+         * pair reload after switching that pair to the fast clock. */
+        for (unsigned ch=1;ch<4;ch+=2) if (p->slow_fast_capture[ch] && p->unjoin_delayed_high[ch]==2u) {
+            p->counter[ch-1u]=(uint32_t)p->audf[ch-1u]+4u+2u;
+            p->counter[ch]=((uint32_t)p->audf[ch]<<8)+p->audf[ch-1u]+7u+2u;
+            p->slow_fast_capture[ch]=false;
+        }
+        /* This event captures the high AUDF on its penultimate clock. */
+        for (unsigned ch=1;ch<4;ch+=2) {
+            if (p->unjoin_capture_high[ch] && p->unjoin_delayed_high[ch]==2u) {
+                p->counter[ch]=(uint32_t)p->audf[ch]+1u;
+                p->unjoin_capture_high[ch]=false;
+            }
+        }
+        /* A committed slow pair reload samples both AUDF bytes on the
+         * penultimate clock, not when the low timer first wraps. */
+        for (unsigned ch=1;ch<4;ch+=2) {
+            if (p->slow_pair_event[ch] && p->slow_high_delay[ch]==2u &&
+                !p->stimer_delay && linked(p->audctl,ch) && !fast_timer(p->audctl,ch)) {
+                p->counter[ch-1u]=(uint32_t)p->audf[ch-1u]+1u;
+                p->counter[ch]=((uint32_t)p->audf[ch]<<8)+p->audf[ch-1u]+1u;
+            }
+            if (p->slow_pair_event[ch]) --p->slow_pair_event[ch];
+        }
+        for (unsigned ch=0;ch<4u;++ch) if (p->mux_block[ch]) --p->mux_block[ch];
+        bool initializing = !(p->skctl & 3u);
+        if (initializing && p->init_hold_clocks<7u) ++p->init_hold_clocks;
+        /* Once Init has settled, a just-selected old edge can have advanced
+         * an independent slow counter without producing a borrow. Short Init
+         * timing is still approximate, so leave that path unchanged. */
+        if (initializing && p->init_hold_clocks==7u && p->mux_init_credit) {
+            for (unsigned ch=0;ch<4u;++ch)
+                if (!fast_timer(p->audctl,ch) && !linked(p->audctl,ch) && p->counter[ch]>1u)
+                    --p->counter[ch];
+            p->mux_init_credit=false;
+        }
+        /* At deterministic reset the long chain retains its held state for
+         * the first running clock. The short polynomial chains already use
+         * their running phase; preserve only the long chain's state. */
+        uint32_t previous_shared=p->poly_shared;
+        clock_noise(p, initializing);
+        if (p->initial_poly_delay && !initializing) p->poly_shared=previous_shared;
+        p->initial_poly_delay=false;
+        bool tick28 = !initializing && ++p->phase28 == 28;
+        bool tick114 = !initializing && ++p->phase114 == 114;
+        if (tick28)
+            p->phase28 = 0;
+        if (tick114)
+            p->phase114 = 0;
+        if (!initializing && p->pot_count < 228 &&
+            ((p->skctl & 4u) || tick114))
+            ++p->pot_count;
+        bool slow_tick = (p->audctl & 1) ? tick114 : tick28;
+        /* Model the five clocks between selecting a divider pulse and the
+         * effective timer edge. New writes do not discard queued pulses. */
+        bool mux_processing=p->mux_active && !p->experimental_slow_irq;
+        if (mux_processing) {
+            slow_tick=(p->mux_pipeline&1u)!=0;
+            p->mux_pipeline>>=1;
+            if (!initializing) {
+                unsigned d=slow_edge_distance(p,p->audctl);
+                if (d==5u) p->mux_pipeline|=16u;
+            }
+            if (!--p->mux_active) p->mux_held=false;
+        }
+        if (p->init_pending_pulse && !--p->init_pending_pulse) slow_tick=true;
+        if (p->experimental_slow_irq) {
+            /* Separate effective slow counter tick from the polynomial
+             * clock and its IRQ observation. Calibrated to bridge
+             * measurements; not an assertion of internal silicon phase. */
+            slow_tick = !initializing &&
+                ((p->audctl & 1) ? p->phase114==3u : p->phase28==3u);
+            static const uint8_t masks[4]={1,2,0,4};
+            for (unsigned ch=0;ch<4;++ch) {
+                if (p->slow_reload_delay[ch] && --p->slow_reload_delay[ch]==0)
+                    p->counter[ch]=reload(p,ch);
+                if (p->slow_irq_delay[ch] && --p->slow_irq_delay[ch]==0)
+                    p->irq_pending |= p->irq_enable & masks[ch];
+            }
+        }
+        /* STIMER sets the waveform latch at T+2. Do this before timer
+         * events on the same clock, so an already pending event survives. */
+        uint8_t pre_stimer_output[2]={p->output[0],p->output[1]};
+        if (p->stimer_delay==3u)
+            for (unsigned ch=0;ch<4;++ch) p->output[ch]=1;
+        /* A low borrow can remain in flight when the high reload wins. */
+        bool deferred[4]={false,false,false,false};
+        for (unsigned i=0;i<4;i+=2)
+            if (p->deferred_join_event[i] && !--p->deferred_join_event[i]) deferred[i]=true;
+        bool timer2_pulse = false;
+        /* Filter sampling precedes simultaneous waveform transitions. */
+        uint8_t before_output[2]={p->output[0],p->output[1]};
+        /* This filter pulse was committed before the slow-to-fast join.
+         * Sample before this clock's timer transitions, even though routing
+         * has already changed to the joined mode. */
+        if (p->filter_fast_join_pending) {
+            if (filter_enabled(p->audctl,1)) {
+                p->filter_latch[1]=before_output[1];
+                p->filter_delay[1]=0;
+            }
+            p->filter_fast_join_pending=false;
+        }
+        for (unsigned ch = 0; ch < 4; ++ch) {
+            if (ch >= 2 && (p->skctl & 0x10u)) {
+                p->counter[ch] = reload(p, ch);
+                continue; /* no asynchronous start bit on idle SIO */
+            }
+            bool completed_fast_borrow=false;
+            if (p->fast_borrow[ch]) {
+                if (--p->fast_borrow[ch]) {
+                    p->fast_borrow_capture[ch]=p->audf[ch];
+                    continue;
+                }
+                /* The reload samples AUDF one clock before the output
+                 * event, even if AUDCTL changed during the borrow. */
+                p->counter[ch]=(uint32_t)p->fast_borrow_capture[ch]+
+                    (fast_timer(p->audctl,ch) ? 4u : 1u);
+                if (!fast_timer(p->audctl,ch)) {
+                    unsigned period=(p->audctl&1u) ? 114u : 28u;
+                    unsigned phase=(p->audctl&1u) ? p->phase114 : p->phase28;
+                    unsigned tick=p->experimental_slow_irq ? 3u : 0u;
+                    unsigned distance=(tick+period-phase)%period;
+                    /* A slow edge already in flight is masked by reload. */
+                    p->borrow_skip_slow[ch]=distance>0u && distance<=3u;
+                }
+                /* A canceled event still reloads, but cannot toggle the latch. */
+                if (!p->fast_borrow_real[ch]) continue;
+                completed_fast_borrow=true;
+            } else {
+                if (!fast_timer(p->audctl, ch)) {
+                    if (!slow_tick) continue;
+                    if (p->borrow_skip_slow[ch]) {
+                        p->borrow_skip_slow[ch]=false;
+                        if (mux_processing && (p->mux_pipeline&1u) && !linked(p->audctl,ch))
+                            p->mux_block[ch]=4u;
+                        continue;
+                    }
+                    if (p->mux_block[ch] && !linked(p->audctl,ch)) continue;
+                }
+                if (p->experimental_stimer && fast_timer(p->audctl,ch) &&
+                    p->counter[ch]==5u && !p->stimer_delay)
+                    p->stimer_fast_pending[ch]=true;
+                /* The fast timer captures AUDF one clock before its modeled
+                 * output event; a linked high timer captures both bytes. */
+                if (fast_timer(p->audctl,ch) &&
+                    (!linked(p->audctl,ch) || (ch&1u)) &&
+                    p->counter[ch]==2u) {
+                    p->fast_reload_capture[ch]=p->audf[linked(p->audctl,ch) ? ch-1u : ch];
+                    p->fast_reload_high[ch]=p->audf[ch];
+                    p->fast_reload_valid[ch]=true;
+                }
+                if (--p->counter[ch] != 0) continue;
+                if (!fast_timer(p->audctl,ch) && !linked(p->audctl,ch) && !p->experimental_slow_irq)
+                    p->mux_block[ch]=4u;
+                if (low_linked(p->audctl, ch) || p->unjoin_last_low[ch] || p->unjoin_wrap_low[ch]) {
+                    p->unjoin_wrap_low[ch]=false;
+                    if (p->unjoin_last_low[ch]) {
+                        if (p->counter[ch+1]>1u) --p->counter[ch+1];
+                        else p->counter[ch+1]=(uint32_t)p->audf[ch+1]+1u;
+                        p->unjoin_last_low[ch]=false;
+                    }
+                    /* No individual reload: the low byte wraps until the
+                     * high timer expires and reloads the whole pair. */
+                    if (p->join_last_low[ch]) {
+                        p->counter[ch]=(uint32_t)p->join_last_freq[ch]+4u;
+                        p->join_last_low[ch]=false;
+                    } else p->counter[ch] = 256;
+                } else {
+                    p->counter[ch] = fast_timer(p->audctl,ch) &&
+                        p->fast_reload_valid[ch] ?
+                        (linked(p->audctl,ch) ?
+                         ((uint32_t)p->fast_reload_high[ch]<<8) +
+                         p->fast_reload_capture[ch]+7u :
+                         (uint32_t)p->fast_reload_capture[ch]+4u) : reload(p,ch);
+                    bool captured=p->fast_reload_valid[ch];
+                    p->fast_reload_valid[ch]=false;
+                    /* The normal slow path samples the prior clock; the
+                     * experimental IRQ path keeps its separate T+2 model. */
+                    if (!fast_timer(p->audctl,ch) && !linked(p->audctl,ch) &&
+                        (p->skctl & 0x88u)!=0x88u) {
+                        if (p->experimental_slow_irq)
+                            p->slow_reload_delay[ch]=2;
+                        else
+                            p->counter[ch]=(uint32_t)p->previous_audf[ch]+1u;
+                    }
+                    if ((ch & 1u) && linked(p->audctl, ch)) {
+                        if (!completed_fast_borrow && slow_tick && !fast_timer(p->audctl,ch) && !p->experimental_slow_irq &&
+                            !p->stimer_delay && p->counter[ch-1u]==256u)
+                            p->slow_pair_event[ch]=2u;
+                        /* Only the final two modeled borrow clocks survive
+                         * this pair reload during STIMER. */
+                        if (p->join_pending_borrow[ch] && p->stimer_delay && p->stimer_delay!=4u &&
+                            p->stimer_fast_pending[ch-1] && p->counter[ch-1] &&
+                            p->counter[ch-1]<=2u && !p->join_preserve_low[ch])
+                            p->deferred_join_event[ch-1]=(uint8_t)p->counter[ch-1];
+                        if (p->join_preserve_low[ch]) {
+                            /* Joining on the last clock preserves the low
+                             * countdown and captures the prior high AUDF. */
+                            p->counter[ch]=((uint32_t)p->previous_audf[ch]<<8)+
+                                p->counter[ch-1]+3u;
+                            p->join_preserve_low[ch]=false;
+                        } else {
+                            p->counter[ch - 1] = fast_timer(p->audctl,ch) && captured ?
+                                (uint32_t)p->fast_reload_capture[ch]+4u : reload(p, ch - 1);
+                        }
+                        /* A minimum-period low timer has already entered
+                         * its event pipeline as the pair reloads. */
+                        p->stimer_fast_pending[ch-1]=
+                            (p->join_pending_borrow[ch] && p->stimer_delay &&
+                             (p->stimer_fast_pending[ch-1] ||
+                              (p->join_late_low[ch] && p->stimer_delay==3u))) ||
+                            (!p->stimer_delay && fast_timer(p->audctl,ch) && p->counter[ch-1]<=4u);
+                        if (p->join_late_low[ch] && p->stimer_delay==3u)
+                            p->deferred_join_event[ch-1]=2u;
+                        p->join_late_low[ch]=false;
+                        p->join_pending_borrow[ch]=false;
+                    }
+                }
+            }
+            if (p->experimental_stimer && p->stimer_delay && fast_timer(p->audctl,ch) &&
+                !p->stimer_fast_pending[ch] && !completed_fast_borrow)
+                continue;
+            p->stimer_fast_pending[ch]=!p->stimer_delay && fast_timer(p->audctl,ch) &&
+                p->counter[ch]<=4u;
+            /* Timer 1, 2 and 4 map to bits 0, 1 and 2.
+             * This milestone latches on the modeled timer event;
+             * actual IRQ propagation and STIMER latency are pending. */
+            if ((ch&1u) && linked(p->audctl,ch) && !fast_timer(p->audctl,ch) &&
+                !p->experimental_slow_irq && !completed_fast_borrow) {
+                /* The linked high borrow reaches the waveform and IRQ
+                 * three clocks after the low timer event. */
+                p->slow_high_delay[ch]=4u;
+                if (ch==3u && filter_enabled(p->audctl,1) && (p->filter_enabled_history[1]&1u))
+                    p->slow_filter_capture[ch]=2u;
+                continue;
+            }
+            static const uint8_t timer_irq[4] = {1, 2, 0, 4};
+            if (p->experimental_slow_irq && !completed_fast_borrow && !fast_timer(p->audctl,ch)) {
+                if (timer_irq[ch])
+                    p->slow_irq_delay[ch]=(uint8_t)(((ch&1u) &&
+                        linked(p->audctl,ch))?6u:3u);
+            } else
+                p->irq_pending |= p->irq_enable & timer_irq[ch];
+            if (ch == 1) timer2_pulse = true;
+            clock_waveform(p, ch);
+            if (ch >= 2 && !(ch==3u && linked(p->audctl,ch) && fast_timer(p->audctl,ch) &&
+                             !p->experimental_slow_irq) &&
+                !(filter_early & (1u<<(ch-2u))) && filter_enabled(p->audctl,ch-2u) &&
+                (p->filter_enabled_history[ch-2u]&15u)==15u) {
+                p->filter_sample[ch - 2] = before_output[ch - 2];
+                p->filter_delay[ch - 2] = 2;
+            }
+        }
+        for (unsigned ch=1;ch<4;ch+=2) {
+            if (!p->slow_high_delay[ch] || --p->slow_high_delay[ch]) continue;
+            p->irq_pending |= p->irq_enable & (ch==1u ? 2u : 4u);
+            if (ch==1u) timer2_pulse=true;
+            clock_waveform(p,ch);
+        }
+        if (p->slow_filter_capture[3] && !--p->slow_filter_capture[3] && filter_enabled(p->audctl,1)) {
+            /* The filter samples channel 2 before the high waveform event. */
+            p->filter_sample[1]=p->output[1]; p->filter_delay[1]=1u;
+        }
+        for (unsigned ch=0;ch<4;ch+=2) if (deferred[ch]) {
+            if (ch==0) p->irq_pending |= p->irq_enable & 1u;
+            /* STIMER wins when its latch reset coincides with this event. */
+            if (p->stimer_delay!=3u || p->deferred_preserve_reset[ch]) clock_waveform(p,ch);
+            p->deferred_preserve_reset[ch]=false;
+            if (ch==2 && !(filter_early&1u) && filter_enabled(p->audctl,0)) {
+                p->filter_sample[0]=before_output[0]; p->filter_delay[0]=2;
+            }
+        }
+        for (unsigned ch=1;ch<4;ch+=2) {
+            if (!p->unjoin_delayed_high[ch] || --p->unjoin_delayed_high[ch]) continue;
+            p->irq_pending |= p->irq_enable & (ch==1u ? 2u : 4u);
+            if (ch==1u) timer2_pulse=true;
+            clock_waveform(p,ch);
+            if (ch==3u && !p->filter_unjoin_early && !(filter_early&2u) && filter_enabled(p->audctl,1)) {
+                p->filter_sample[1]=before_output[1];
+                p->filter_delay[1]=2;
+            }
+            if (ch==3u) p->filter_unjoin_early=false;
+        }
+        /* A fast linked channel 4 clocks filter 2 before its waveform
+         * event. The source is sampled after the current timer events. */
+        if (linked(p->audctl,3) && fast_timer(p->audctl,3) && !p->experimental_slow_irq &&
+            (!p->stimer_delay || p->stimer_fast_pending[3]) && p->counter[3]==2u &&
+            filter_enabled(p->audctl,1) &&
+            (p->filter_enabled_history[1]&3u)==3u) {
+            p->filter_sample[1]=p->output[1]; p->filter_delay[1]=1u;
+        }
+        /* Force-break selects the zero tone: timer 2 resynchronizes
+         * timer 1 without an extra waveform or IRQ event. Reload timer
+         * 1 after both timers have been evaluated for this cycle.
+         * This is a steady-state approximation, not the silicon's
+         * reset propagation pipeline. */
+        if (timer2_pulse && (p->skctl & 0x88u) == 0x88u) {
+            p->counter[0] = reload(p, 0);
+            p->fast_borrow[0] = 0;
+            p->stimer_fast_pending[0] = false;
+            p->borrow_skip_slow[0] = false;
+        }
+        for (unsigned ch=0;ch<2u;++ch)
+            p->filter_enabled_history[ch]=(uint8_t)((p->filter_enabled_history[ch]<<1) |
+                                                     filter_enabled(p->audctl,ch));
+        /* A committed slow filter edge can sample from the first STIMER
+         * clock through the waveform reset; the final reload masks it. */
+        if (independent_filter_timing(p) && p->stimer_delay!=1u && !(p->skctl&0x10u)) {
+            for (unsigned ch=0;ch<2u;++ch) {
+                unsigned high=ch+2u;
+                if (p->stimer_delay && fast_timer(p->audctl,high)) continue;
+                bool committed=p->fast_borrow[high]==1u && p->fast_borrow_real[high];
+                bool next=committed || (!p->fast_borrow[high] && (fast_timer(p->audctl,high) ?
+                    p->counter[high]==1u : (((p->audctl&1u) ? p->phase114==113u : p->phase28==27u) &&
+                    p->counter[high]==1u && !p->borrow_skip_slow[high])));
+                /* A disable at any point in the in-flight filter pulse
+                 * cancels that pulse, even if it is re-enabled in time. */
+                if ((filter_timing_ready(p,ch) || committed) && filter_enabled(p->audctl,ch) &&
+                    (p->filter_enabled_history[ch]&15u)==15u && next) {
+                    p->filter_latch[ch]=p->stimer_delay==3u ? pre_stimer_output[ch] : before_output[ch];
+                    p->filter_delay[ch]=0;
+                    p->filter_early|=(uint8_t)(1u<<ch);
+                }
+            }
+        }
+        /* Experimental pipeline for isolated STIMER writes. Existing
+         * timers run until the reset; retain the AUDF values at T+3.
+         * This still approximates pending borrow/IRQ cancellation,
+         * linked reloads, slow-clock edge ordering and two-tone. */
+        memcpy(p->previous_audf,p->audf,sizeof(p->previous_audf));
+        if (p->stimer_delay) {
+            --p->stimer_delay;
+            if (p->stimer_delay==1) {
+                for (unsigned ch=0;ch<4;++ch)
+                    p->stimer_reload[ch]=reload(p,ch);
+            } else if (!p->stimer_delay) {
+                p->stimer_high_from_linked[0]=p->stimer_high_from_linked[1]=false;
+                p->stimer_pair_mode_change[0]=p->stimer_pair_mode_change[1]=false;
+                for (unsigned ch=0;ch<4;++ch) {
+                    p->counter[ch]=p->stimer_reload[ch];
+                    p->stimer_fast_pending[ch]=fast_timer(p->audctl,ch) &&
+                        p->counter[ch]<=4u;
+                    p->slow_reload_delay[ch]=0;
+                    p->fast_borrow[ch]=0;
+                    p->join_preserve_low[ch]=false;
+                    p->join_last_low[ch]=false;
+                    p->unjoin_wrap_low[ch]=false;
+                    p->unjoin_capture_high[ch]=false;
+                    p->join_late_low[ch]=false;
+                    p->join_pending_borrow[ch]=false;
+                    unsigned distance=slow_edge_distance(p,p->audctl);
+                    /* STIMER must mask a queued old-clock pulse, rather than
+                     * an edge of the newly selected source that never entered. */
+                    if (p->mux_active) {
+                        distance=0;
+                        for (unsigned j=0;j<5u;++j) if (p->mux_pipeline&(1u<<j)) {
+                            distance=j+1u;
+                            break;
+                        }
+                    }
+                    p->borrow_skip_slow[ch]=!p->experimental_slow_irq &&
+                        !fast_timer(p->audctl,ch) && distance>0u && distance<=3u;
+                    p->fast_reload_valid[ch]=false;
+                }
+            }
+        }
+    }
+}
+
+uint8_t atari8_pokey_level(const Atari8Pokey *p)
+{
+    unsigned level = 0;
+    for (unsigned ch = 0; ch < 4; ++ch) {
+        uint8_t bit = p->output[ch];
+        if (ch < 2)
+            bit ^= p->filter_latch[ch];
+        if ((p->audc[ch] & 0x10) || bit)
+            level += p->audc[ch] & 0x0f;
+    }
+    return (uint8_t)level;
+}

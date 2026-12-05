@@ -1,5 +1,22 @@
 # Sauti — assembly-first multiplatform audio visualization
 
+## Atari 8-bit: SAP i RMT
+
+Eksperymentalny dekoder RMT jest dostępny w rejestrze MaktabaSauti. Obsługuje
+moduły mono i stereo, wybór wykrytego utworu lub jawnej linii, metadane,
+odczyt strumieniowy i przewijanie. Odtwarzacz obsługuje formaty RMT v0/v1
+oraz ograniczony podzbiór projektu v2. Zgodność z każdym sterownikiem RMT,
+dokładność czasowa POKEY i pełna obsługa proponowanych rozszerzeń v2 pozostają
+w trakcie prac.
+
+Niezależna implementacja SAP-B/C/D/R/S jest dostępna w domyślnym rejestrze
+MaktabaSauti jako `atari-sap-experimental` i pozostaje eksperymentalna. Szczegóły
+obsługiwanych przypadków, ograniczenia i wyniki porównań znajdują się w
+[Atari8 README](src/decoders/retro/atari8/README.md); pochodzenie prac opisuje
+[PROVENANCE](src/decoders/retro/atari8/PROVENANCE.md). Samodzielną regresję RMT
+można uruchomić poleceniem `sh tests/run_atari8_rmt_tests.sh`.
+
+
 **Stage 6: automatic oscilloscope gain and on-screen Peak/RMS meters in ASM.**
 The core remains independent of PipeWire, SDL2, Wayland and operating-system
 calls. There is no native AyoOS/Windows audio adapter yet.

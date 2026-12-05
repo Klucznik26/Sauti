@@ -1,0 +1,307 @@
+#include "atari8_sapb_stream.h"
+#include <stdlib.h>
+#include <string.h>
+
+/* A scheduler interval is bounded by the player watchdog plus grid
+ * alignment. At the supported max rate (192kHz), one million frames
+ * exceed even two maximum-length FASTPLAY intervals. Keep a hard
+ * memory ceiling independently of guest behaviour. */
+#define MAX_BUFFER_FRAMES 1000000u
+#define CHECKPOINT_SECONDS 10u
+#define CHECKPOINT_COUNT 32u
+#define CHECKPOINT_MAX_UNREAD 65536u
+
+typedef struct {
+    Atari8SapAllocator allocator;
+    Atari8Sapb decoder;
+    int16_t (*buffer)[2];
+    size_t capacity, begin, end;
+    uint64_t position;
+    Atari8SapbResult terminal;
+    bool buffer_failed;
+} StreamState;
+
+struct Atari8SapbStream {
+    Atari8SapAllocator allocator;
+    uint8_t *source;
+    size_t size;
+    int song;
+    uint32_t rate;
+    bool declared_eof, frame_restart;
+    StreamState *state;
+    StreamState *checkpoints[CHECKPOINT_COUNT];
+    uint64_t last_seek_replayed;
+};
+
+static void capture(void *context, const int16_t frame[2])
+{
+    StreamState *s=context;
+    if (s->buffer_failed) return;
+    if (s->end==s->capacity) {
+        size_t cap=s->capacity ? s->capacity*2u : 1024u;
+        if (cap>MAX_BUFFER_FRAMES) cap=MAX_BUFFER_FRAMES;
+        if (cap<=s->capacity) {
+            s->buffer_failed=true;
+            return;
+        }
+        void *p=s->allocator.realloc(s->allocator.user,s->buffer,cap*sizeof(*s->buffer));
+        if (!p) {
+            s->buffer_failed=true;
+            return;
+        }
+        s->buffer=p;
+        s->capacity=cap;
+    }
+    s->buffer[s->end][0]=frame[0];
+    s->buffer[s->end][1]=frame[1];
+    ++s->end;
+}
+
+static void free_state(StreamState *s)
+{
+    if (s) {
+        Atari8SapAllocator a=s->allocator;
+        if (s->buffer) a.free(a.user,s->buffer);
+        a.free(a.user,s);
+    }
+}
+
+/* Private checkpoint of the owned machine, including PCM integrator
+ * and unread frames. The only self-pointers in this decoder are the
+ * CPU bus context and our capture sink context. Rebind both before
+ * the copy is used. No external observers are installed by this API. */
+static Atari8SapbResult clone_state(const StreamState *src, StreamState **out)
+{
+    *out=NULL;
+    StreamState *s=src->allocator.alloc(src->allocator.user,sizeof(*s));
+    if (!s) return ATARI8_SAPB_RUNTIME;
+    *s=*src;
+    s->buffer=NULL;
+    s->capacity=s->begin=s->end=0;
+    s->decoder.machine.cpu.bus=&s->decoder.machine;
+    s->decoder.machine.sink_context=s;
+    size_t unread=src->end-src->begin;
+    if (unread) {
+        s->buffer=s->allocator.alloc(s->allocator.user,unread*sizeof(*s->buffer));
+        if (!s->buffer) {
+            free_state(s);
+            return ATARI8_SAPB_RUNTIME;
+        }
+        memcpy(s->buffer,src->buffer+src->begin,unread*sizeof(*s->buffer));
+        s->capacity=s->end=unread;
+    }
+    *out=s;
+    return ATARI8_SAPB_OK;
+}
+
+/* Cache only healthy states at exact ten-second PCM boundaries.
+ * Each slot is a bounded, optional acceleration; allocation failure
+ * must not affect playback or invalidate a previous checkpoint. */
+static void remember(Atari8SapbStream *owner,const StreamState *s)
+{
+    uint64_t spacing=(uint64_t)owner->rate*CHECKPOINT_SECONDS;
+    if (!s->position || s->position%spacing ||
+        s->terminal!=ATARI8_SAPB_OK || s->buffer_failed ||
+        s->end-s->begin>CHECKPOINT_MAX_UNREAD) return;
+    size_t slot=(size_t)((s->position/spacing-1u)%CHECKPOINT_COUNT);
+    StreamState *old=owner->checkpoints[slot];
+    if (old && old->position==s->position) return;
+    StreamState *copy;
+    if (clone_state(s,&copy)!=ATARI8_SAPB_OK) return;
+    free_state(old);
+    owner->checkpoints[slot]=copy;
+}
+
+static Atari8SapbResult new_state(const Atari8SapbStream *owner, StreamState **out)
+{
+    *out=NULL;
+    StreamState *s=owner->allocator.alloc(owner->allocator.user,sizeof(*s));
+    if (!s) return ATARI8_SAPB_RUNTIME;
+    memset(s,0,sizeof(*s)); s->allocator=owner->allocator;
+    Atari8SapbResult r=atari8_sapb_open_mode(&s->decoder,owner->source,
+        owner->size,owner->song,owner->rate,capture,s,owner->frame_restart);
+    if (r!=ATARI8_SAPB_OK) {
+        free_state(s);
+        return r;
+    }
+    if (owner->declared_eof)
+        (void)atari8_sapb_enable_declared_eof(&s->decoder);
+    *out=s;
+    return ATARI8_SAPB_OK;
+}
+
+Atari8SapbResult atari8_sapb_stream_open_alloc(Atari8SapbStream **out,
+    const uint8_t *data, size_t size, int song, uint32_t rate,
+    bool declared_eof, bool frame_restart, const Atari8SapAllocator *allocator)
+{
+    if (!out) return ATARI8_SAPB_BAD_FORMAT;
+    *out=NULL;
+    if (!allocator || !allocator->alloc || !allocator->realloc || !allocator->free) return ATARI8_SAPB_BAD_FORMAT;
+    if (!data || !size || size>8u*1024u*1024u)
+        return ATARI8_SAPB_BAD_FORMAT;
+    Atari8SapbStream *s=allocator->alloc(allocator->user,sizeof(*s));
+    if (!s) return ATARI8_SAPB_RUNTIME;
+    memset(s,0,sizeof(*s)); s->allocator=*allocator;
+    s->source=allocator->alloc(allocator->user,size);
+    if (!s->source) {
+        allocator->free(allocator->user,s);
+        return ATARI8_SAPB_RUNTIME;
+    }
+    memcpy(s->source,data,size);
+    s->size=size;
+    s->song=song;
+    s->rate=rate;
+    s->declared_eof=declared_eof;
+    s->frame_restart=frame_restart;
+    Atari8SapbResult r=new_state(s,&s->state);
+    if (r!=ATARI8_SAPB_OK) {
+        atari8_sapb_stream_close(s);
+        return r;
+    }
+    *out=s;
+    return ATARI8_SAPB_OK;
+}
+
+static void *default_alloc(void *user,size_t size) { (void)user; return malloc(size); }
+static void *default_realloc(void *user,void *ptr,size_t size) { (void)user; return realloc(ptr,size); }
+static void default_free(void *user,void *ptr) { (void)user; free(ptr); }
+
+Atari8SapbResult atari8_sapb_stream_open(Atari8SapbStream **out,
+    const uint8_t *data,size_t size,int song,uint32_t rate,bool declared_eof,bool frame_restart)
+{
+    const Atari8SapAllocator a={NULL,default_alloc,default_realloc,default_free};
+    return atari8_sapb_stream_open_alloc(out,data,size,song,rate,declared_eof,frame_restart,&a);
+}
+
+void atari8_sapb_stream_close(Atari8SapbStream *s)
+{
+    if (s) {
+        free_state(s->state);
+        for (unsigned i=0;i<CHECKPOINT_COUNT;++i)
+            free_state(s->checkpoints[i]);
+        Atari8SapAllocator a=s->allocator;
+        if (s->source) a.free(a.user,s->source);
+        a.free(a.user,s);
+    }
+}
+
+/* NULL output here means discard, used only by private seek replay. */
+static Atari8SapbResult consume(Atari8SapbStream *owner,StreamState *s,
+    int16_t (*out)[2],
+    size_t capacity, size_t *produced)
+{
+    *produced=0;
+    unsigned empty=0;
+    while (*produced<capacity) {
+        if (s->begin==s->end) {
+            if (s->terminal!=ATARI8_SAPB_OK) return s->terminal;
+            s->begin=s->end=0;
+            s->terminal=atari8_sapb_interval(&s->decoder);
+            if (s->buffer_failed) s->terminal=ATARI8_SAPB_RUNTIME;
+            if (!s->end && s->terminal==ATARI8_SAPB_OK) {
+                /* FASTPLAY can produce less than one PCM frame per
+                 * interval, but must eventually make progress. */
+                if (++empty>=1024u) {
+                    s->terminal=ATARI8_SAPB_RUNTIME;
+                    return s->terminal;
+                }
+                continue;
+            }
+            empty=0;
+            if (!s->end) return s->terminal;
+        }
+        size_t n=s->end-s->begin;
+        if (n>capacity-*produced) n=capacity-*produced;
+        uint64_t spacing=(uint64_t)owner->rate*CHECKPOINT_SECONDS;
+        uint64_t until=spacing-s->position%spacing;
+        if (n>until) n=(size_t)until;
+        if ((uint64_t)n>UINT64_MAX-s->position) {
+            s->terminal=ATARI8_SAPB_RUNTIME;
+            return s->terminal;
+        }
+        if (out) memcpy(out+*produced,s->buffer+s->begin,n*sizeof(*out));
+        s->begin+=n;
+        s->position+=n;
+        *produced+=n;
+        if (s->position%spacing==0) remember(owner,s);
+    }
+    return ATARI8_SAPB_OK;
+}
+
+Atari8SapbResult atari8_sapb_stream_read(Atari8SapbStream *s,
+    int16_t (*out)[2], size_t capacity, size_t *produced)
+{
+    if (!produced) return ATARI8_SAPB_BAD_FORMAT;
+    *produced=0;
+    if (!s || (!out && capacity) || capacity>SIZE_MAX/sizeof(*out))
+        return ATARI8_SAPB_BAD_FORMAT;
+    return consume(s,s->state,out,capacity,produced);
+}
+
+uint64_t atari8_sapb_stream_tell(const Atari8SapbStream *s)
+{
+    return s ? s->state->position : 0;
+}
+
+bool atari8_sapb_stream_length(const Atari8SapbStream *s, uint64_t *frames)
+{
+    if (!s || !frames || !s->state->decoder.machine.limit_output) return false;
+    *frames=s->state->decoder.machine.output_limit;
+    return true;
+}
+
+const Atari8SapbInfo *atari8_sapb_stream_info(const Atari8SapbStream *s)
+{
+    return s ? &s->state->decoder.info : NULL;
+}
+
+Atari8SapbResult atari8_sapb_stream_seek(Atari8SapbStream *s, uint64_t position)
+{
+    if (!s) return ATARI8_SAPB_BAD_FORMAT;
+    uint64_t length;
+    if (atari8_sapb_stream_length(s,&length) && position>length)
+        return ATARI8_SAPB_BAD_FORMAT;
+    StreamState *next;
+    /* Choose the newest healthy state not beyond the target.
+     * Reset always opens a fresh machine. Cached states are immutable. */
+    const StreamState *best=NULL;
+    if (position>0) {
+        if (s->state->position<=position &&
+            (s->state->terminal==ATARI8_SAPB_OK || s->state->terminal==ATARI8_SAPB_EOF))
+            best=s->state;
+        for (unsigned i=0;i<CHECKPOINT_COUNT;++i) {
+            const StreamState *c=s->checkpoints[i];
+            if (c && c->position<=position && (!best || c->position>best->position))
+                best=c;
+        }
+    }
+    Atari8SapbResult r=best ? clone_state(best,&next) : new_state(s,&next);
+    if (r!=ATARI8_SAPB_OK) return r;
+    uint64_t replayed=position-next->position;
+    while (next->position<position) {
+        uint64_t remaining=position-next->position;
+        size_t n=remaining>65536u ? 65536u : (size_t)remaining;
+        size_t got;
+        r=consume(s,next,NULL,n,&got);
+        if (r!=ATARI8_SAPB_OK) {
+            free_state(next);
+            return r;
+        }
+    }
+    /* A fault reached during the last partially consumed interval
+     * must not be hidden by a full discard. */
+    if (next->terminal!=ATARI8_SAPB_OK && next->terminal!=ATARI8_SAPB_EOF) {
+        r=next->terminal;
+        free_state(next);
+        return r;
+    }
+    free_state(s->state);
+    s->state=next;
+    s->last_seek_replayed=replayed;
+    return ATARI8_SAPB_OK;
+}
+
+uint64_t atari8_sapb_stream_last_seek_replayed(const Atari8SapbStream *s)
+{
+    return s ? s->last_seek_replayed : 0;
+}

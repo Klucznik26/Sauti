@@ -1,0 +1,4749 @@
+# Atari8 research core
+
+Experimental independent POKEY model: four pure-tone channels, volume-only,
+28/114 master-clock divisors, fast clocks on channels 1/3, and steady-state
+16-bit linked periods on channels 2/4. Linked low timers continue to
+clock their waveforms and IRQ/filter paths: the first period is based on
+the low byte, later pulses are 256 ticks apart until the pair reloads.
+The fast high timer fires three modeled cycles after the final low pulse;
+slow linked pulses are approximated as simultaneous on the final tick.
+Slow periods are N+1 selected ticks, fast periods
+are N+4 (8-bit) or N+7 (16-bit) master cycles. Counter capacity includes
+65536 slow ticks and 65542 fast cycles. STIMER, initialization and AUDCTL
+mode transitions and exact timer pipeline/IRQ phase are simplified;
+analog output and CPU emulation are not implemented.
+IRQEN/IRQST now model latched timer 1/2/4 interrupts, active-low status,
+selective acknowledgment by disabling sources, and a level IRQ signal.
+Timer 3 does not generate an IRQ. Timer 1 also generates IRQs when
+linked to timer 2. Other IRQ sources
+(serial, keyboard and break) are not implemented and enabling them is
+rejected. IRQ assertions occur at modeled timer events, not yet at exact
+hardware propagation times. Tests cover masking, simultaneous pending
+sources, repeated reads, re-enabling, fast and linked high timers.
+High-pass XOR latches on channels 1/2 are clocked by timers 3/4.
+The roughly 1.5-cycle hardware propagation is rounded to two cycles;
+simultaneous events use the updated lower-channel waveform. Linked
+timer 3 also clocks filter 1. STIMER sets raw output
+flip-flops to one, and channels 1/2 have inverted unfiltered polarity.
+Volume-only overrides the filter. Tests cover both filters, polarity,
+volume override, and the simplified propagation delay.
+All AUDC waveform selections now have a digital model. Three polynomial
+generators run at master-clock speed with per-channel sample delays; the
+9/17-bit modes share state when switched. SKCTL ($D20F) bits 0/1 control
+the modeled initialization state: the noise chains settle, slow clocks
+stop, and fast timers keep advancing. RANDOM ($D20A read) exposes eight
+bits from the shared long generator. The initial slow-clock
+pulses after release are approximated at 19/78 cycles, without the
+hardware timer/IRQ pipeline. Reset starts in active playback mode (3).
+SKCTL bits 3–7 are rejected; keyboard, serial and potentiometer hardware
+are not implemented. Tests cover initialization, slow/fast timer
+behavior, RANDOM settling, and the documented 9-bit scanline sequence.
+The sound subsystem now contains one or two POKEYs with a common
+master-cycle advance and independent register, filter and timer state.
+In stereo, address bit A4 selects the primary ($D200) or secondary
+($D210) chip in the $D2xx page; mono mirrors all 16 registers throughout
+the page. The primary chip supplies left audio and CPU IRQ; the secondary
+supplies right audio and its IRQ is not routed to the CPU in the standard
+stereo modification. No analog mixing or nonstandard stereo wiring is implemented. Chip limitations above apply to both instances.
+The internal interface is not registered as a decoder. Tests validate
+the stated subset, not hardware equivalence.
+
+Implementation policy: original code based on hardware and format
+documentation; ASAP and Altirra are external behavioral references only.
+Do not incorporate third-party player routines, tables or ROM images
+without a separate provenance and license review. External test music
+and tools remain outside the repository until redistribution rights are
+confirmed. Intended distribution remains closed-source freeware.
+
+Technical reference: Altirra Hardware Reference Manual, POKEY chapter
+(https://virtualdub.org/altirra.html). Compare subsequent milestones against
+independent synthetic traces and hardware/emulator tests.
+
+Standalone test (from repository root):
+
+    mkdir -p build
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+      src/decoders/retro/atari8/atari8_pokey.c tests/test_atari8_pokey.c \
+      -o build/test_atari8_pokey
+    ./build/test_atari8_pokey
+
+Stereo subsystem test:
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+      src/decoders/retro/atari8/atari8_pokey.c \
+      src/decoders/retro/atari8/atari8_core.c tests/test_atari8_core.c \
+      -o build/test_atari8_core
+    ./build/test_atari8_core
+
+Streaming PCM: atari8_pcm_feed integrates each master-cycle digital
+level over the exact rational sample boundary. The rate range is
+8–192 kHz, with 16-bit mono or interleaved stereo frames. A diagnostic
+unipolar output is available; the listening mode includes an independent
+first-order DC blocker per channel. Feed the level before advancing the
+master cycle. This is a boxcar integrator, not a full anti-aliasing
+resampler or a measured analog POKEY model. Tests check frame counts,
+fractional cycle boundaries, stereo isolation, DC settling and generated
+tones. No external source or music data is used.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+      src/decoders/retro/atari8/atari8_pokey.c \
+      src/decoders/retro/atari8/atari8_core.c \
+      src/decoders/retro/atari8/atari8_pcm.c tests/test_atari8_pcm.c \
+      -o build/test_atari8_pcm
+    ./build/test_atari8_pcm
+
+Build the original synthetic listening demo:
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+      src/decoders/retro/atari8/atari8_pokey.c \
+      src/decoders/retro/atari8/atari8_core.c \
+      src/decoders/retro/atari8/atari8_pcm.c tests/demo_atari8_wav.c \
+      -o build/demo_atari8_wav
+    ./build/demo_atari8_wav build/atari8-demo.wav
+
+No production build or decoder registry changes in this milestone.
+
+SAP-R experimental reader: CRLF header ending in an empty line, 9 bytes
+per mono interval or 18 bytes (left then right register group) per stereo
+interval. Default FASTPLAY 312 PAL / 262 NTSC, each scanline 114 cycles.
+The empty-line boundary is confirmed against the public saprtools
+saprplay/test.sapr file (not included or copied). Stereo group order is
+a working assumption pending an external stereo fixture. Source:
+https://asap.sourceforge.net/sap-format.html .
+TIME is informational; payload length determines EOF, no repeat or seek.
+Only one song, no executable SAP types, no arbitrary tag extensions.
+Unmodeled POKEY modes are reported as unsupported, not silently rendered.
+The converter is a diagnostic tool, not a registered production decoder.
+No external decoder or player code is included.
+
+NMOS 6502 milestone 1: independent CPU state, callback bus, data transfer
+instructions (all official LDA/LDX/LDY/STA/STX/STY modes), transfers,
+index increment/decrement, flags, conditional branches, JMP/JSR/RTS,
+PHA/PHP/PLA/PLP and NOP. Each bus access counts a cycle, including
+documented dummy reads for the implemented subset. Unsupported opcodes
+stop explicitly. Deterministic entry is not a hardware RESET. Arithmetic and logic (ADC/SBC, ORA/AND/EOR, CMP/CPX/CPY, BIT) now include
+all official addressing modes. NMOS BCD adjustment and flag behavior are
+implemented; binary ADC/SBC tests exhaust 262144 input combinations and
+valid BCD tests exhaust 40000 combinations, with selected NMOS flag and
+invalid-digit cases. Full invalid-BCD external validation is pending.
+All 151 official opcodes are now implemented, including ASL/LSR/ROL/ROR,
+INC/DEC, BRK and RTI. NMOS memory RMW emits old and new bus writes.
+IRQ level and NMI assertion edges are serviced at instruction boundaries;
+precise interrupt polling delays, vector hijacking, hardware RESET,
+undocumented opcodes and Atari bus integration remain pending.
+No copied CPU code.
+Reference: https://www.dusted.dk/pages/c64/C64-programming/files/6502%20Instruction%20Set.html
+Tests use original synthetic instructions and bus traces. An external
+functional runner accepts the unmodified 64 KiB Klaus Dormann NMOS
+6502_functional_test.bin from the separate test checkout (entry $0400,
+success trap $3469 for the distributed binary). External test data is
+not bundled. See https://github.com/Klaus2m5/6502_65C02_functional_tests .
+
+External validation reported by the local tester for commit 5656498:
+PASS: Klaus Dormann 6502 functional test, 30646177 instructions, 96241367 cycles.
+This confirms functional coverage, not exact interrupt timing.
+
+Undocumented NMOS milestone: 84 additional opcode encodings (235/256
+implemented), including SLO/RLA/SRE/RRA/DCP/ISC (42), LAX/SAX (10),
+alternate NOPs (27), ANC/ALR/AXS and alternate SBC (5). All addressing
+forms are covered by synthetic tests, including RMW bus writes and
+indexed dummy reads. Decimal compound operations reuse ADC/SBC.
+Remaining: 12 JAM encodings (currently explicit unsupported stop), ARR,
+unstable immediate/load/store variants, LAS; no claim of hardware lockup
+or unstable silicon behavior. Reference: https://cc65.github.io/doc/cpus.html
+
+Opcode map completed: 256/256 encodings are explicitly handled (244
+executing instructions and 12 JAM encodings). JAM stops the player after
+the opcode fetch; reinitialization clears it. This is not an electrical
+lockup simulation. ARR covers binary and decimal adjustment. LAS and
+masked stores (AHX/SHX/SHY/TAS) have a deterministic page-carry model;
+XAA/LXA use a fixed 0xEE magic constant. These unstable instructions
+vary by silicon and bus conditions; this model is not hardware-verified.
+External functional test validated the earlier official instruction set,
+not these undocumented instructions. Hardware RESET and exact IRQ/NMI
+polling remain pending. Reference: https://cc65.github.io/doc/cpus.html
+
+Machine milestone: CPU callbacks clock POKEY and PCM once per bus cycle,
+including dummy reads/writes. RAM is flat 64 KiB except $D000-$D7FF I/O;
+only implemented POKEY registers are accessible. Reads/writes happen at
+the end of the modeled cycle. Primary POKEY IRQ feeds CPU. PCM is emitted
+via synchronous optional callback; host idle advances sound without CPU
+execution. Host calls use a synthetic $FFFF return sentinel and a cycle
+budget checked per instruction. I/O faults, CPU JAM and budget exhaustion
+are sticky. The final instruction may overshoot by up to seven cycles.
+No OS ROM, ANTIC, GTIA, PIA, DMA, WSYNC, full interrupt timing or SAP-B
+parser yet. Unknown I/O is rejected rather than silently emulated. This
+is a restricted music runtime, not a complete Atari computer emulator.
+Do not copy or move an initialized machine; its CPU bus points to itself.
+Tests: original synthetic CPU programs write mono/stereo POKEY registers,
+check sample count, cycle ordering, repeated calls and bounded failure.
+
+SAP-B milestone: strict CRLF header, FF FF Atari executable segments with
+inclusive little-endian ranges, optional segment separators, subsong
+selection, PAL/NTSC, stereo and FASTPLAY. INIT receives the subsong in A;
+PLAYER is called at the start of each interval and remaining cycles are
+spent with CPU parked. INIT output is discarded, with hardware state
+retained. INIT budget is two modeled seconds; PLAYER budget is one
+interval. TIME is metadata only; no seek or automatic EOF. Loaded code
+is limited to the restricted machine, with no ANTIC refresh stalls,
+WSYNC/VCOUNT or other non-POKEY I/O. IRQs are sampled only while CPU runs.
+Parser requires INIT and PLAYER addresses in loaded RAM segments.
+The interval callback is experimental, not yet registered in Sauti.
+Tests use original synthetic 6502 programs only. Format reference:
+https://asap.sourceforge.net/sap-format.html
+
+SAP-B listening diagnostic: tests/render_atari8_sapb.c writes standard
+16-bit little-endian PCM WAV directly at 48 kHz, mono or stereo. It takes
+an external SAP file, output path, duration (1..300 seconds, default 15)
+and optional zero-based song (-1 uses DEFSONG). The final interval is
+executed completely but output is capped at the requested sample count.
+Errors report the stage, CPU PC, machine status and unsupported I/O
+address; incomplete output is removed. Use a distinct output path.
+External music remains outside the repository, e.g. ASMA:
+https://asma.atari.org/ . No external decoder is linked.
+
+ASMA compatibility milestone: the local listening diagnostic successfully
+rendered Bhogoosh.sap (720000 PCM frames, 748 calls). Sixteen earlier
+files failed at ALLPOT ($D208 read), possibly due to indexed-store dummy
+reads; their original CPU traces have not been inspected. The POKEY read
+map now includes headless POT0-7, ALLPOT, keyboard/serial idle and unused
+register reads. POTGO starts a shared disconnected-input counter, which
+saturates at 228 on scanline ticks (or master cycles in fast scan mode).
+This is not a full analog paddle, serial or keyboard model. SKREST and
+unused write $D20C are accepted; unsupported serial modes/writes and
+non-timer IRQ enables still fault. The model uses the documented active
+high busy bits of ALLPOT; no audio-register readback. Tests include
+indexed STA dummy reads, mono/stereo register mapping and scan timing.
+Reference: https://atariwiki.org/wiki/Wiki.jsp?page=AUDCTL and
+https://doczz.net/doc/1531988/altirra-hardware-reference-manual .
+
+ASMA follow-up: Atari_Style.sap rendered 720000 stereo PCM frames after
+the ALLPOT change (local user report). Corrected a stale test assertion
+that still expected POT0 reads to leave the result untouched; the invalid
+register 16 now tests this contract. The external archive scanner
+tests the first 100 sorted SAP-B files by default, one second of the
+default subsong each, with a bounded subprocess timeout and CSV report.
+It distinguishes valid nonzero WAV, silence, and error categories.
+This measures short-render compatibility only, not music fidelity.
+No external files are included.
+
+ASMA baseline (commit 5cd9cfd, local report): 3824 SAP-B files tested
+for three seconds, default subsong; 3546 nonzero WAV, 8 silence, 270
+failures. Leading failure: 189 reads of $D01F. The machine now has a
+headless GTIA read map (released triggers, no collisions, PAL/NTSC,
+CONSOL output latch default $08); video writes are ignored except
+CONSOL. Console speaker audio is not mixed. ANTIC VCOUNT reflects
+master cycles / 114 and frame length; WSYNC stalls until the next
+scanline boundary (approximation, not actual horizontal release phase).
+POKEY and PCM advance during stalls; CPU cycles exclude stalled time.
+NMIEN writes disabling both NMI sources are accepted, but enabling
+either faults. No video DMA, DLI/VBI or full NMI emulation. Other
+unsupported I/O remains a fault. Reference for register values:
+https://www.oxyron.de/html/registers_gtia.html and
+https://mads.atari8.info/library/doc/atari.html .
+The scanner --retry option selects previous failures and silent WAVs
+from a separate CSV; this is not a full regression scan.
+
+ASMA retry after GTIA/ANTIC change: 209/278 nonzero, 9 silent,
+60 failed. Combined with the previous 3546 nonzero files, the
+estimated totals are 3755 nonzero and 3764 rendered of 3824, assuming
+no regressions in the files not retested. This is not a full rerun.
+The machine now models absent PBI/ECI and cartridge hardware at
+$D100-$D1FF and $D500-$D7FF as XL-style pulled-up reads and ignored
+writes. SEROUT stores a byte without transmitting; no SIO device,
+serial timing, two-tone mode, or serial IRQ is emulated. Unsupported
+write diagnostics include the attempted byte, so NMIEN/SKCTL failures
+can be investigated without guessing. Active NMI sources still fault.
+Reference: Altirra Hardware Reference Manual, bus pullups, PBI and
+POKEY serial output. No emulator source imported.
+
+ASMA retry2: 19 nonzero, 9 silent, 41 failures out of 69. Reported
+SKCTL failure values: $8B (12 files), $20 (1 file); NMIEN values
+$40/$60/$C0/$80 (26 files). SKCTL force-break two-tone with serial
+clock disabled now reloads timer 1 on timer 2 underflow without
+generating a spurious audio pulse or IRQ. Force-break alone is also
+accepted with no audio impact. This is a steady-state approximation
+of resynchronization, not the hardware propagation pipeline. Other
+two-tone and serial clock modes, including $20, are still unsupported.
+Tests cover suppression of timer 1 pulses and IRQs, timer 2 output and
+exit from two-tone. Reference: Altirra Hardware Reference Manual,
+section Two-tone mode, https://doczz.net/doc/1531988/altirra-hardware-reference-manual .
+NMIEN remains a separate task.
+
+ASMA retry3 (local report for 39fec39): 12 nonzero, 9 silent, 29
+failures of 50; all seven regression tests passed. SAP host scheduling
+is now explicitly selected for type B. Per the published SAP execution
+model, PLAYER/FASTPLAY drives playback rather than ANTIC interrupts.
+NMIEN writes latch the source bits in this profile but do not dispatch
+ANTIC NMI. NMIST reports approximate VBI status from scanline 248
+independent of enable; NMIRES clears it. DLI, precise VBI timing and
+real ANTIC NMI delivery are not implemented. The default restricted
+machine still faults on enabled ANTIC NMI sources. This policy is
+not intended for a general Atari emulator. Reference:
+https://asap.sourceforge.net/sap-format.html (Execution Model).
+Stereo regression now also asserts that the generated left and right
+sample streams differ for the synthetic dual-POKEY fixture.
+
+ASMA retry4 (ddc6c16): 19 nonzero, 9 silent, 10 failed of 38;
+seven regression tests passed. Eight budget failures (six at PC=0000),
+one parser unsupported and one SKCTL $20. Do not increase the budget
+or suppress IRQ without diagnosis. Machine records the last 16
+instruction-boundary snapshots and first transition to PC=0000 during
+a host call; renderer prints these on budget failures. Snapshot opcode
+is backing RAM, not an extra bus read; IRQ/NMI flags are sampled before
+CPU stepping. A new external comparison script checks pending entries
+against an installed ASAP executable, prints unsupported header and
+first nonzero sample at up to 60 seconds. This is onset/compatibility
+diagnostics, not waveform fidelity; no external player code imported.
+
+Pending comparison after ff3a519: all nine previously silent entries
+match ASAP silence/onset over 15 seconds (maximum onset difference
+13 ms, not a waveform comparison). Ten files still fail. Six enter
+PC=0000 through absolute JMP with IRQ/NMI inactive; this is not evidence
+of an interrupt fault. Two other PLAYER routines exhaust the interval.
+Impossible_but_Real has a standard stereo TYPE B header (no COVOX);
+parser rejected its segment overlap with I/O. SAP image loading now
+copies backing RAM without bus writes, including segments crossing I/O,
+while CPU accesses keep the existing map and MMIO entry points are
+rejected. SKCTL $20 is accepted only as a headless initialization
+case, not general serial support. Trace now includes operand bytes,
+A/X/Y and the instruction history immediately before the first jump
+to zero. No change to PLAYER timing yet. References: SAP format
+specification https://asap.sourceforge.net/sap-format.html and Altirra
+Hardware Reference Manual, SKCTL register layout.
+
+Pending comparison after 094a1f8: Impossible_but_Real now renders
+stereo with 21 ms onset (ASAP 23 ms); Zador_II advances from SKCTL $20
+to $96. All seven tests passed. SKCTL async receive, serial mode 001,
+now holds timers 3/4 reset while disconnected input waits for a start
+bit; channels 1/2 and volume-only output remain available. No serial
+data transfer. Reference: Altirra Hardware Reference Manual section
+Asynchronous receive mode. SAP-B overlong PLAYER calls now finish
+without reentry, skip deadlines on the existing FASTPLAY grid, and
+report skipped deadlines. A bounded watchdog (up to eight intervals,
+normally capped at two emulated seconds, at least one interval) still
+rejects nonreturning calls. This is a compatibility policy for music
+not conforming to the ideal timing contract, not verified equivalence
+to ASAP scheduling. Six absolute JMP $0000 failures remain under
+investigation; no special treatment of those jumps is introduced.
+
+Pending comparison after f04fd9d: 7 regression tests passed.
+Zador_II and Decision_in_the_Desert now render 15 s (onsets 1 vs 20 ms
+and 201 vs 202 ms respectively). Seven files still fail, including
+six JMP $0000 cases. SAP execution specification requires nine
+refresh cycles per scanline even with display DMA off. SAP-profile
+CPU bus accesses now stall at phases 25,29,...,57 (documented ANTIC
+refresh slots); audio/master time continues, CPU cycles exclude
+stalls. Both reads and writes stall in this approximation; real
+write-cycle deferral is not modeled. No refresh is added during
+CPU-idle or WSYNC time. General restricted machine is unchanged.
+Regression: 106 CPU cycles span 115 master cycles on an aligned line.
+The external comparison script now prints renderer deadline counts
+and, on budget failure, original segment ranges, entry-point bytes
+and possible absolute stores to a failing JMP operand. These pattern
+matches are not proof of execution. No guest image is altered or
+copied into the repository. Sources:
+https://asap.sourceforge.net/sap-format.html (Timing) and Altirra
+Hardware Reference Manual (Memory refresh DMA). The effect on
+real songs and the seven remaining failures needs validation.
+
+Pending comparison after a8eac54: all seven regression tests passed;
+Zador_II onset now matches ASAP at 20 ms. Seven files still fail.
+Local inspection of two user-supplied SAP images identifies an original
+VBI chaining idiom: a routine saves VVBLKI ($0224/$0225) into an
+absolute JMP operand, but INIT does not install that VBI. The direct
+PLAYER call later jumps through its zero operand after restoring the
+scratch area. SAP-B formally requires RTS; this is a narrow legacy
+host ABI adaptation, not a 6502 behavior. After INIT the decoder
+recognizes the two absolute load/store pairs and zero JMP operand,
+without patching the file or guest memory. A jump to zero from a
+recognized site can terminate a call only with the synthetic stack
+frame intact, zero old vector and zero RAM[0], and no interrupt
+dispatch. Such returns are counted separately. Arbitrary JMP $0000
+and general machine operation remain strict. Synthetic positive and
+negative regressions are included. The two supplied tracks and
+independent instruction-level probe are not stored in the repository.
+Chromatics also loops in its first PLAYER call; its cause remains
+open. No claim of waveform fidelity or complete archive validation.
+Reference: https://asap.sourceforge.net/sap-format.html (TYPE B).
+
+Pending comparison after 7009ca1: all seven synthetic tests passed,
+but all six real VBI chain failures remained. Independent execution
+probe of Tinory_Quest_Morning confirmed that after INIT, VVBLKI is
+the current PLAYER address ($9569), while the saved previous JMP
+operand is $0000. The previous guard incorrectly conflated these
+two values. Permit current VVBLKI to equal the current host call
+entry (or zero); retain all existing recognized-site, stack, zero
+operand, RAM[0] and interrupt guards. Added synthetic regression
+for the installed-current-vector case and retained unrelated-vector
+negative regression. No claim of successful real-file render until
+retested. Chromatics remains a separate investigation.
+
+Pending comparison after fb2fbc7: seven regression tests passed.
+All six legacy VBI-chain cases now produce 15 s, each with 748
+calls/legacy returns, zero skipped deadlines and onset within 1 ms
+of ASAP. Only Chromatics remains unresolved in the pending list;
+3823/3824 is an incremental estimate, not a fresh full scan.
+Independent instruction-level probe of the supplied Chromatics file
+observed a non-returning command loop during the first PLAYER call:
+the guest's command interpreter repeatedly jumps to the same music
+offset ($06F8) without POKEY writes. The unmodified input contains
+that loop. More CPU budget is not a fix. Reference ASAP emits
+nonzero PCM, but its sustained signal and exact execution path are
+not yet established. No guest-specific or CPU changes introduced
+here. Comparison utility adds optional path filter, input SHA256
+and per-second PCM peak/RMS/nonzero counts to aid external
+reference diagnosis. Reference remains a separate executable.
+
+### Full SAP-B archive validation (fb2fbc7)
+
+All seven regression suites passed. User-run complete repeat scan of
+3824 ASMA SAP-B files, 3 seconds at 48000 Hz, default subsong:
+3814 nonzero WAVs, 9 silent WAVs, 1 runtime budget failure (Chromatics).
+3823/3824 (99.97%) conversion success, no additional failures. Report:
+build/sapb-final-scan.csv (local, not committed). The nine initial
+silences were previously checked against ASAP at 15 seconds.
+This is not waveform fidelity or all-subsong validation.
+Decision_in_the_Desert rendered 15 seconds with 114 skipped deadlines;
+tempo fidelity remains unverified. Next diagnostic: obtain reference
+CPU trace using the external asapscan tool and compare the first
+PLAYER call, including the branch-table target at music offset $06F8.
+No CPU or player changes, guest data, or reference source included.
+
+### Chromatics: external reference trace evidence
+
+The user supplied the first 300000 instruction trace lines from their
+separately built ASAP asapscan -c on Chromatics.sap. Analysis finds 45
+entries at PLAYER $9969, 45 synthetic JSRs from $D200 and 186950 BRK
+instructions at $0000. The first call starts at trace line 63392;
+ASAP schedules the next call at line 73221 before the previous call
+returns (SP $EB before the synthetic JSR, $E9 at PLAYER; initial PLAYER
+SP $FD). At line 73381 the guest executes JMP $0000 from $97C5,
+followed by BRK at line 73382. Repeated calls occur despite this
+broken control flow. The guest violates the TYPE B requirement that
+PLAYER return via RTS (https://asap.sourceforge.net/sap-format.html).
+Sauti's bounded non-reentrant scheduler detects the failure rather
+than reproducing abandoned call frames and repeated BRK dispatch.
+Reference PCM onset alone does not establish valid playback; check
+per-second energy via the existing external comparison utility.
+Keep the budget failure visible; do not count the file as rendered or
+silently patch its data. No trace, guest bytes or reference code added.
+Archive result remains 3823/3824. This evidence does not establish that
+all SAP-B files are correct or that every other track matches hardware.
+
+### Experimental frame-restart scheduling
+
+A 30-second external ASAP render of Chromatics (SHA256
+ db675978c3a0837bc26eb9bd1c6ae95b412ba88153190690a9d5f83542b51ccc)
+has sustained nonzero PCM in every second (RMS 1002.60 to 2766.53).
+It is not merely an initial transient; musical fidelity remains unverified.
+Introduce an explicit alternate scheduler, never enabled by default.
+The host schedules a six-cycle synthetic call on each FASTPLAY deadline,
+retaining guest registers, RAM, and stack even after an unfinished call.
+BRK runs normally. Normal returns park the CPU. Abandoned calls are
+counted; I/O faults and JAM still fail. Initial SP, flags and phase are
+adjusted only in this mode based on the observed external trace. The
+call timing and INIT return address are approximations. Each call is
+bounded by the next deadline plus instruction overshoot, and no source
+or guest-specific bytes are imported. Synthetic tests cover repeated
+abandonment, normal return and JAM. The regular 3823/3824 policy is
+unchanged. Use --frame-restart on the diagnostic renderer or comparison
+script; verify the real input before considering automatic selection.
+
+### Frame-restart real-file validation (5788a52)
+
+All seven user-run C regression suites PASS. Chromatics renders
+30 seconds / 1440000 mono PCM frames at 48000 Hz with the opt-in
+scheduler. Onset 84 ms in both Sauti and ASAP. Sauti executes 1496
+PLAYER calls, all abandoned at their deadline, zero skipped deadlines.
+All thirty one-second blocks contain nonzero output. Sauti RMS ranges
+589.68–1479.49 vs ASAP 1002.60–2766.53, with broadly similar changes
+in energy over time. Output level and waveform/tempo fidelity are not
+established; no gain correction is applied on the basis of one track.
+Combined observed file coverage: 3823 standard + 1 explicit legacy
+mode = 3824/3824, across separate runs and default subsongs. No claim
+of complete SAP-B conformance or all-subsong/audio fidelity.
+
+The optional scanner flag --retry-frame-restart retries only a PLAYER
+budget failure in a new process with the alternate scheduler. CSV
+retains the original failure, both diagnostics and a separate mode
+column; recovered nonzero output is counted separately. Silent retry
+is not classified as recovery. Standard scan remains unchanged in
+playback policy. This is a diagnostic policy, not automatic production
+fallback. Repeat the full scan with the flag to obtain one combined
+report. The legacy mode deliberately permits abandoning guest call
+frames; it must remain explicit until further validation.
+
+### SAP-B milestone and SAP-C initial implementation
+
+Complete user-run combined scan at df2ea28: 3824/3824 ASMA SAP-B
+files rendered (3814 nonzero standard, 9 silent standard, 1 nonzero
+frame-restart). Three seconds, default subsong. No conversion errors.
+Not an audio-accuracy, full-duration or all-subsong certification.
+Chromatics requires the explicit alternate policy; no production fallback
+or gain change is introduced. Before Sauti 1.0, a detailed licensing and
+provenance audit remains a release gate, including tables and dependencies.
+
+SAP-C (CMC calling convention) now shares the B parser, segment loader,
+CPU, POKEY and normal scheduler. Header MUSIC replaces INIT. Initialization
+uses PLAYER+3 twice: first A=$70, X/Y music address, then A=0 and X selected
+subsong. Recurring calls enter PLAYER+6. Entry arithmetic is bounded before
+narrowing; missing segments and incompatible header tags are rejected.
+Frame-restart remains B-only. Existing internal sapb names retained for
+compatibility, renderer prints the actual type. Synthetic tests cover ABI,
+subsong selection, tick and malformed input. Scanner --type C selects
+real C files without changing B default. No external player code or music
+included. Real C corpus and regression runs pending.
+Reference: https://asap.sourceforge.net/sap-format.html (TYPE C ABI).
+
+
+### Session checkpoint — 2026-11-27 (resume here)
+
+Branch: feature/atari8. Last tested code: 5c8c277.
+All seven regression executables PASS, including SAP-B/C.
+
+| Variant | Tested ASMA files | Nonzero | Silent | Failed |
+| --- | ---: | ---: | ---: | ---: |
+| SAP-B | 3824 | 3815 (1 frame-restart) | 9 | 0 |
+| SAP-C | 1755 | 1741 | 13 | 1 |
+
+Both scans used three seconds, 48 kHz, default subsong. SAP-B
+result is 3824/3824 (100%) with the explicit alternate scheduler
+for Chromatics; SAP-C is 1754/1755 (99.94%). This is render coverage,
+not full-duration, all-subsong, or waveform-fidelity validation.
+SAP-C silences have not yet been compared with ASAP. The one failure
+is INIT/parse 2 (unsupported); exact file/header not yet inspected.
+Local reports: build/sapb-complete-scan.csv and build/sapc-full-scan.csv.
+SAP-R has passed synthetic tests and a real mono listening test earlier.
+SAP-D and SAP-S remain to implement.
+
+Next session: identify the unsupported SAP-C file and compare all
+14 unresolved entries against the external ASAP executable at 15 s.
+Use the existing diagnostic script from the repository root:
+
+```sh
+python3 tests/compare_atari8_sapb_pending.py \
+    "$HOME/Sauti-tools/atari8/asma" \
+    build/sapc-full-scan.csv \
+    --asap "$HOME/Sauti-tools/atari8/asap/asapconv" \
+    --seconds 15
+```
+
+The current renderer already supports SAP-C. After resolving or
+documenting remaining cases, rerun C and B regressions before moving
+to SAP-D/S. Do not classify a nonzero waveform alone as correct music.
+Future work: compare audio levels, timing and timbre, mono/dual POKEY,
+full durations and all subsongs, then remaining native Atari formats.
+Listening test of Chromatics confirmed Sauti is quieter than ASAP;
+do not apply global gain based on a single file. Production integration
+and automatic fallback policy are still pending.
+
+Keep ASAP, ASMA and all external diagnostic/reference material outside
+the distribution and repository. Mandatory detailed licensing and
+provenance audit immediately before Sauti 1.0 release; resolve all
+license concerns before publishing. No decoder changes in this checkpoint.
+
+### SAP-B/C final rendering validation — 2026-11-27
+
+- SAP-B: 3824/3824 rendered (100%).
+- SAP-C: 1755/1755 rendered (100%).
+- Total: 5579/5579 rendered.
+- SAP-B: 9 initial silences, 1 frame-restart recovery.
+- SAP-C: 13 initial silences verified against ASAP.
+- Fixed empty header lines in Hcl5.sap.
+- All seven regression executables PASS.
+- Zero rendering failures.
+
+Scope: 3-second scans, 48 kHz, default subsong.
+Full-duration, all-subsong and sound-fidelity
+validation remain pending.
+
+Next milestone: SAP-D implementation.
+
+### SAP-B/C final rendering validation — 2026-11-27
+
+- SAP-B: 3824/3824 rendered (100%).
+- SAP-C: 1755/1755 rendered (100%).
+- Total: 5579/5579 rendered.
+- SAP-B: 9 initial silences, 1 frame-restart recovery.
+- SAP-C: 13 initial silences verified against ASAP.
+- Fixed empty header lines in Hcl5.sap.
+- All seven regression executables PASS.
+- Zero rendering failures.
+
+Scope: 3-second scans, 48 kHz, default subsong.
+Full-duration, all-subsong and sound-fidelity
+validation remain pending.
+
+Next milestone: SAP-D implementation.
+
+### SAP-D D1 — continuous INIT (experimental)
+
+Initial support for TYPE D without a PLAYER tag. INIT starts at the
+header address with A set to the selected subsong and I clear. PCM
+starts immediately; CPU state persists across absolute FASTPLAY chunks.
+The existing SAP timing profile retains DRAM refresh, WSYNC, VCOUNT,
+POKEY IRQ and disabled ANTIC NMI delivery. No periodic PLAYER calls
+are implemented yet; D files with PLAYER explicitly return unsupported.
+GTIA CONSOL audio and COVOX remain unimplemented. No external player
+code is included. Specification: https://asap.sourceforge.net/sap-format.html
+
+Synthetic regression and 94 no-PLAYER ASMA files await local validation.
+Build the existing renderer and tests, then run:
+
+    python3 tests/scan_atari8_sapb.py "$HOME/Sauti-tools/atari8/asma" \\
+        --type D --without-player --seconds 3 --limit 0 \\
+        --report build/sapd-d1-scan.csv
+
+Do not interpret successful WAV generation as accurate sound.
+
+### SAP-D D1 hardware follow-up
+
+Baseline: 94 no-PLAYER files, 4 nonzero, 86 silent, 3 DMACTL write
+faults and 1 PACTL write fault. The continuous profile now mixes the
+CONSOL bit-3 speaker with provisional gain (8 of 60 POKEY level units,
+clamped). Gain and waveform agreement are not yet validated. DMACTL
+writes are accepted only with display/player/missile DMA disabled;
+PACTL control is modeled without enabled external interrupts. No
+full ANTIC or PIA emulation is claimed. B/C/R paths are unchanged.
+Renderer records POKEY audio writes, CONSOL writes/edges, CPU PC,
+IRQEN and SKCTL for diagnostics. Synthetic speaker test added.
+All changes await local compilation and corpus validation.
+
+### SAP-D D1 PORTB follow-up
+
+After CONSOL support: 92/94 no-PLAYER files rendered nonzero in a
+3-second scan, with no silent results and two PORTB faults (one read,
+one write). The SAP-D-only PIA model now supports PORTB/PBCTL data
+and direction registers with pulled-up inputs, initially FE/3C/FF
+(PORTB/PBCTL/DDRB). Memory remains flat 64 KiB as specified by SAP;
+OS ROM, external banks, and PIA interrupts are not emulated. This is
+an explicitly limited compatibility model, not full XL/XE banking.
+Synthetic register readback and flat memory regression added.
+Retest both failed files and all regressions before claiming coverage.
+
+### SAP-D periodic PLAYER (experimental)
+
+Confirmed on Fedora at 2c74df9: all 94 no-PLAYER files render nonzero
+(3 seconds, 48 kHz, default subsong); SAP-B/C/D1 regression PASS.
+Sound fidelity remains unverified.
+
+TYPE D now accepts optional PLAYER, validates its loaded entry and
+runs it at absolute FASTPLAY boundaries starting at time zero before
+INIT. Save and restore CPU A/X/Y/P/SP/PC across the bounded host call;
+retain guest RAM, IRQ state, master cycles and audio evolution. A call
+must return via RTS; overlong calls skip elapsed deadlines, and an
+unreturned call faults within the existing watchdog budget. Host call
+setup is not cycle-exact interrupt-entry emulation. No new ROM, video,
+COVOX or source code from other players is included.
+Synthetic tests cover registers, timing, malformed data and watchdog.
+The full 751-file SAP-D corpus (657 with PLAYER) awaits local testing.
+
+### SAP-D full corpus: headless hardware follow-up
+
+At a1efc06, Fedora SAP-B/C/D regression passed. Full SAP-D scan:
+751 files, 674 nonzero, 4 silent, 73 execution failures (3 s, 48 kHz,
+default subsong). Most faults were ANTIC video setup and PIA PORTA.
+This revision adds PORTA/DDRA and ANTIC video configuration latches
+for D only. Active graphics DMA requests are counted, not executed:
+the SAP timing profile keeps graphics DMA disabled. This does not
+emulate graphics, full PIA interrupts, or prove original hardware
+sound fidelity. Existing POKEY IRQEN/SKCTL restrictions remain; do
+not mask unsupported audio modes. Test and rescan locally, then
+inspect remaining PLAYER budget faults, POKEY writes and silences.
+
+### SAP-D pending diagnostics: timer-only profile
+
+At 6d43ca3 the SAP-B/C/D test passed, but the 21-file retry still
+contained 17 runtime failures and four silent files. Five D406 faults
+advanced to D40C. Implement disconnected light-pen reads as FF (an
+idle approximation). D-only IRQEN accepts all masks but models only
+bits 0..2; non-timer requests are counted explicitly. SKCTL 23 uses
+normal modeled audio clocks without serial transfers, retaining its
+raw setting and counting the request. No complete SIO, keyboard or
+serial-complete IRQ semantics are claimed. Strict/B/C unchanged.
+Basis: SAP execution model, https://asap.sourceforge.net/sap-format.html
+Remaining watchdogs and silent outputs require comparison with ASAP;
+no watchdog suppression or forced PCM is introduced here.
+Local regression and retry results pending.
+
+### SAP-D pending PLAYER compatibility experiment
+
+Fedora at cd17365: regression PASS; all 11 remaining I/O failures
+resolved in the 21-file retry. Four initially silent tracks produce
+PCM by 7.505 seconds; their onset differs from external ASAP by
+6–12 ms in the 15-second comparison. Combined scan/retry coverage:
+745/751 files rendered, six PLAYER watchdog failures remain.
+Five traces show non-returning guest execution (including sample loops
+and stack resets); one shows an unacknowledged timer IRQ loop.
+
+Experimental --frame-restart now also accepts D with PLAYER. Inject a
+new call on the absolute FASTPLAY grid; restore saved registers on a
+matching RTS, otherwise retain live guest registers and stack at the
+next deadline. This is a separate explicit diagnostic policy, not a
+claim of hardware equivalence or a default fallback. An unfinished
+frame may leak stack entries; count abandoned calls and compare sound
+with the reference, including full duration, before considering any
+production use. JAM and unsupported I/O still fail. Default D watchdog
+and B/C paths unchanged. New synthetic regression awaits local test.
+
+### SAP-D periodic IRQ entry correction
+
+Fedora at ab6ccec: regression PASS. Experimental frame injection
+rendered 15 seconds of all six formerly failing files. Lemmings and
+four Vaxeen files had nonzero PCM throughout all 15 one-second bins;
+75–117 abandoned calls each. Das Omen Intro had 740 abandoned calls
+and silence after the first second while ASAP remained active.
+Consequently rendering coverage is not equivalent to playback accuracy.
+RMS levels generally lower than ASAP; no gain adjustment made.
+
+Hypothesis from the pending IRQ trace: periodic service must be able
+to execute while INIT has a pending timer IRQ. Set I at entry in both
+D schedulers, restore interrupted flags on normal return, leave timer
+pending state untouched. Guest CLI can still enable IRQ. This models
+one aspect of an interrupt-like service, not cycle-exact NMI entry.
+The SAP specification does not explicitly prescribe PLAYER entry I.
+Synthetic pending-IRQ regression added. Retest Das Omen in standard
+mode first, then experiment with frame injection only if required;
+rescan the entire D corpus and retest the five compatibility files.
+No production fallback or fidelity claim yet.
+
+### SAP-D IRQ correction confirmed; five compatibility candidates
+
+Fedora at 9411b0b: regression PASS. Das Omen Intro now renders 15 s
+in standard mode, 748 completed calls, no skipped deadlines, onset
+22 ms versus ASAP 20 ms, active signal in all fifteen one-second
+bins. Ten-file pending retry: five standard nonzero (including four
+known delayed-onset files) and five PLAYER budget failures. Combined
+historical coverage 746 standard / 751, pending full post-change scan.
+
+The scanner now accepts --retry-frame-restart for D as well as B,
+only on a standard PLAYER budget failure and only by explicit opt-in.
+It labels experimental results separately. No decoder default or
+production fallback changed. Run a complete 3-second D scan with
+this option, and a 60-second reference comparison of the five
+remaining candidates before promoting any compatibility policy.
+RMS and onset alone do not establish fidelity; listen and compare
+waveforms/timing across complete tracks and subsongs separately.
+
+### SAP-D 60-second compatibility follow-up; SAP-S initial implementation
+
+Five remaining D candidates rendered 60 seconds each with explicit
+frame injection at ceee2aa/9411b0b, 2,880,000 mono frames each at 48 kHz,
+2,992 calls each, zero skipped deadlines and no entirely silent
+one-second bins. Lemmings Intro / Cygnus Lyrae / Poison / Star Pawns /
+Vaxeen 4U: abandoned calls 407 / 361 / 300 / 374 / 477; Pearson
+correlation of one-second RMS bins against ASAP .967 / .987 / .944 /
+.796 / .952; aggregate RMS differences -6.13 / -4.82 / -5.06 / -4.85 /
+-5.29 dB. These are not waveform fidelity metrics; no gain change or
+production fallback. Full D post-IRQ corpus scan still unreported.
+
+SAP-S is now parsed with required INIT and ignored optional PLAYER.
+It runs continuously in the existing headless audio profile. At each
+FASTPLAY boundary decrement byte $0045, increment $B07B only on zero
+result, with modulo-256 wrap. Default interval 78*114 cycles, explicit
+FASTPLAY honored. Initial RAM clock tick is placed at time zero and
+subsequent updates occur at instruction boundaries; exact timing and
+real files await comparison. No external player code incorporated.
+Source: https://asap.sourceforge.net/sap-format.html (TYPE S).
+Synthetic tests cover counter wrap, ignored PLAYER, default subsong,
+NTSC/FASTPLAY override, malformed segment and CPU stop. Scanner now
+supports --type S. No claim of real-file coverage until local tests.
+
+### SAP-S first real-file scan
+
+Fedora at 0980a33: SAP-B/C/D/S synthetic regression PASS. All seven
+SoftSynth ASMA files (Husak Jakub) rendered nonzero mono PCM for
+15 seconds, 720,000 frames per file at 48 kHz, 2,992 RAM clock ticks,
+8,892 master cycles per interval, no runtime failures. This confirms
+execution coverage, not correct musical progression or fidelity.
+The final $B07B value was zero in all seven reports; verify clock
+behavior and musical progression against the reference before release.
+Comparison tool now supports --all to include successful scan rows.
+Combined historical coverage of ASMA B/C/D/S: 6,337 files, including
+explicit experimental scheduler retries and delayed onsets. Final
+post-IRQ D full scan, all subsongs, longer playback and fidelity checks
+remain outstanding. SAP-R has separate tests outside this ASMA count.
+No decoder code changed in this checkpoint.
+
+### SAP-S reference comparison (30 seconds)
+
+Fedora at 541a9a4 (decoder unchanged from 0980a33): all seven SAP-S
+files rendered 1,440,000 mono frames at 48 kHz, 5,984 clock ticks,
+no entirely silent one-second bins. Onsets match external ASAP at
+reported millisecond precision (1–5 ms). Pearson correlation of
+one-second RMS bins, all 30 / excluding the first bin, and aggregate
+RMS ratio in dB (Sauti relative to ASAP):
+
+| File | r (30 bins) | r (29 bins) | dB |
+|---|---:|---:|---:|
+| Aquanaut | .8413 | .9932 | +2.18 |
+| Do_You_Want_to_Dance_With | .8943 | .9977 | +1.86 |
+| Kim_Wilde | .8235 | .9967 | +2.13 |
+| Opanowanie_Swiata | .9815 | .9897 | +0.50 |
+| Ucieczka_w_Nicosc | .9628 | .9689 | -1.29 |
+| Wodospadem_Czasu | .9763 | .9984 | +1.19 |
+| Wsrod_Gwiazd_Nadziei | .9683 | .9881 | +1.24 |
+
+Computed from rounded RMS values in the local comparison report.
+Initial transients differ substantially in some files. These are
+energy-envelope measurements, not waveform or listening validation.
+The Sauti/ASAP level ratio differs across SAP types; no global gain
+adjustment. Clock progression is promising, but cycle-level fidelity
+and full-track playback remain unverified. No decoder changes.
+Next checkpoint: full post-change B/C/D/S corpus regression, all seven
+synthetic test executables, then duration/subsong and fidelity audit.
+
+### Full synthetic regression checkpoint
+
+Fedora at cb057f9: all seven test executables rebuilt with C99,
+-Wall -Wextra -Werror -pedantic -O2 and passed (core, cpu, machine,
+pcm, pokey, sapb, sapr). This covers all five implemented SAP types
+and mono/dual POKEY, not complete hardware or musical fidelity.
+Next: repeat the full ASMA B/C/D/S scans with the current decoder,
+explicit frame-restart retries for B/D only. Keep delayed-onset and
+experimental results separately classified. All subsongs, complete
+track durations, fidelity and provenance audit remain outstanding.
+No decoder code changed in this checkpoint.
+
+### Full ASMA regression checkpoint (2026-11-27)
+
+Fedora, decoder at cb057f9, scanner at b01f40b. All seven synthetic
+executables passed before corpus testing. Full ASMA scan at 48 kHz,
+3 seconds, default subsong, explicit frame-restart retries for B/D:
+
+| Type | Standard nonzero | Frame-restart nonzero | Silence | Runtime failures | Total |
+|---|---:|---:|---:|---:|---:|
+| B | 3814 | 1 | 9 | 0 | 3824 |
+| C | 1742 | 0 | 13 | 0 | 1755 |
+| D | 742 | 5 | 4 | 0 | 751 |
+| S | 7 | 0 | 0 | 0 | 7 |
+| Total | 6305 | 6 | 26 | 0 | 6337 |
+
+All 6,337 files rendered; this is execution coverage, not fidelity.
+D scan interrupted by operator; --resume validated 609 existing rows
+and completed the remaining 142, with aggregate counts intact.
+Previously investigated delayed onsets and experimental compatibility
+cases are not new failures. No default fallback enabled. SAP-R tested
+separately. Basic SAP implementation milestone complete; production
+integration, complete durations, all subsongs, fidelity and detailed
+license/provenance audit remain open. No decoder changes.
+
+### All ASMA subsongs execution checkpoint
+
+Fedora at 14bb6ad, same decoder as full default-subsong regression:
+additional non-default subsongs, 3 seconds each at 48 kHz.
+
+| Type | Standard nonzero | Frame-restart nonzero | Silence | Total |
+|---|---:|---:|---:|---:|
+| B | 1295 | 0 | 3 | 1298 |
+| C | 661 | 0 | 3 | 664 |
+| D | 48 | 2 | 0 | 50 |
+| S | 0 | 0 | 0 | 0 |
+| Total | 2004 | 2 | 6 | 2012 |
+
+Combined default/non-default coverage: 8,349/8,349 rendered,
+8,309 standard nonzero, 8 explicit frame-restart nonzero, 32 silent
+at 3 seconds, zero runtime failures. This is not musical fidelity.
+The six additional silent entries and two compatibility entries
+require targeted reference checks. Comparison tool now passes the
+CSV's zero-based song index to both Sauti and external asapconv (-s,
+see https://asap.sourceforge.net/convert.html). Explicit --report-mode
+uses the recorded scheduler per row; existing default behavior is
+unchanged. No decoder changes. Full durations and production work remain.
+
+### Additional subsong reference checks and declared-duration scan
+
+Fedora at 2247577: eight pending non-default subsongs compared for
+60 seconds each, zero runtime errors. Vox Regis songs 1/2/3 (zero-based)
+Sauti/ASAP onsets 7.702/7.703, 7.701/7.701, 7.701/7.701 seconds.
+Greenmon/Hello/Ray song 1 entirely silent in both players for 60 s.
+Microx songs 3/4 experimental frame-restart: both onsets 20 ms;
+53/422 abandoned calls, no skipped deadlines. Song 3 has 46 silent
+one-second bins in both players. Pearson correlations of 60 RMS bins
+for the five non-silent comparisons .99950/.99976/.99928/.99885/.99575;
+aggregate Sauti/ASAP levels -6.72/-6.42/-6.48/-4.72/-6.75 dB.
+These metrics confirm progression and explain silence, not waveform
+fidelity or correctness of experimental stack behavior.
+
+Renderer accepts explicit --milliseconds (before optional
+--frame-restart), 1..5999999 ms, exact 48 frames/ms at 48 kHz.
+Default seconds CLI remains unchanged. Scanner --full-duration tests
+all subsongs including default, using per-song TIME tags in header
+order. LOOP is recorded but only the declared interval is rendered;
+missing, invalid or zero TIME are separate untested classifications.
+WAV validation reads bounded chunks. New CSV includes song,
+duration_ms and loop; resume validates the task prefix and metadata.
+Source: https://asap.sourceforge.net/sap-format.html (TIME).
+This is a diagnostic tool, not decoder EOF/loop/seek implementation.
+Start with a small pilot per type before the entire corpus; recompile
+the renderer first. New tool changes not yet locally tested.
+
+### Parallel PCM-only duration pilot
+
+Fedora at 05c4aaa, ASUS i7-12700H, first 20 SAP-B subsongs at
+individual declared TIME, explicit B frame-restart retry enabled,
+--no-wav. All five runs: 20/20 nonzero, no failures.
+
+| Jobs | Wall seconds | User CPU seconds |
+|---:|---:|---:|
+| 4 | 85.548 | 213.167 |
+| 8 | 51.341 | 220.557 |
+| 12 | 43.891 | 225.295 |
+| 16 | 33.074 | 241.294 |
+| 20 | 25.821 | 263.324 |
+
+20 workers fastest in this pilot (3.31x relative to 4), not a
+sustained-load benchmark. PCM-only mode checks frame count, channels,
+sample rate and nonzero status without WAV serialization; this does
+not measure fidelity. Continue B using sapb-duration-fast20.csv with
+--resume --limit 0, same renderer and duration policy. Other types
+use distinct reports; B/D only enable explicit frame-restart retry.
+No decoder changes. Full-duration coverage remains unverified.
+
+### Full declared-duration corpus checkpoint
+
+Fedora, PCM-only scanner, 20 workers, all 8,349 ASMA B/C/D/S
+subsongs enumerated. User reported the following final CSV counts:
+
+| Type | Standard nonzero | Frame-restart nonzero | Unknown TIME | Zero TIME | Total |
+|---|---:|---:|---:|---:|---:|
+| B | 5114 | 4 | 4 | 0 | 5122 |
+| C | 2416 | 0 | 0 | 3 | 2419 |
+| D | 790 | 8 | 3 | 0 | 801 |
+| S | 7 | 0 | 0 | 0 | 7 |
+| Total | 8327 | 12 | 7 | 3 | 8349 |
+
+All 8,339 positive declared durations rendered exact frame counts
+and nonzero PCM, with zero reported runtime failures. Ten entries
+without positive duration were not tested at full length (previous
+3-second coverage exists). Twelve compatibility rows versus eight
+in the 3-second scan; identify exact changed rows before implementing
+any automatic fallback. Do not infer correct audio from nonzero PCM.
+LOOP entries rendered one declared duration, not validated looping.
+Next: targeted 60-second reference comparison of unknown/zero TIME,
+review headers and all compatibility rows; production metadata,
+seek/loop, fidelity, security and provenance remain open. Comparator
+supports repeatable --result filter; no decoder changes.
+
+### Missing and zero TIME reference checkpoint
+
+Fedora at 398e68f: all ten entries excluded from positive-duration
+scan compared to external ASAP for 60 seconds. Seven unknown TIME
+entries rendered nonzero (B: Why Do You Dance With Me, Mission Failed
+Successfully, Unicum, Yo Ho; D: Veeblefetzer, Ataraxia, Silky Adventure).
+Reported onsets agree within 1 ms, zero skipped deadlines. Three C
+zero-TIME entries (Greenmon, Hello, Ray, song index 1) were silent in
+both renderers throughout 60 seconds. No runtime errors. Unknown TIME
+must remain distinct from zero TIME; these bounded tests cannot prove
+an unknown end time. All 8349 subsongs now have execution coverage:
+8339 at positive declared TIME, ten exceptions at 60 seconds. Fidelity,
+loop behavior and production API remain unverified. Next inspect the
+12 full-duration frame-restart rows, including late failures, before
+automatic fallback design. No decoder changes.
+
+### Full-duration compatibility comparison and rejected stack experiment
+
+All 12 frame-restart subsongs matched external ASAP's channel count
+and exact declared PCM frame count. One-second RMS envelopes (not
+waveform or note-level equivalence), user runs 1153959 and 05ee15e:
+
+| Subsong | Baseline full RMS r | Baseline tail r | Baseline relative dB | Restore-SP full RMS r |
+|---|---:|---:|---:|---:|
+| Chromatics | .944687 | .977252 | -6.77 | .944687 |
+| Face of the Galaxy | .937735 | -.012874 | -6.52 | .937735 |
+| Get Lucky | .967607 | .535404 | -6.52 | .967607 |
+| Graphic Demo 8 | .976316 | .954547 | -4.83 | .976316 |
+| Lemmings Intro | .932484 | .911238 | -6.01 | .838693 |
+| Microx 3 | .666772 | .669218 | -4.71 | .624632 |
+| Microx 4 | .996800 | .999969 | -6.71 | .801113 |
+| Vaxeen Cygnus Lyrae | .942756 | .849974 | -4.72 | .919005 |
+| Vaxeen Photographic | .958287 | .959410 | -4.32 | .952429 |
+| Vaxeen Poison | .953130 | .988483 | -4.74 | .947907 |
+| Vaxeen Star Pawns | .792967 | .906671 | -4.96 | .774648 |
+| Vaxeen 4U | .936785 | .997811 | -4.54 | .897776 |
+
+Restoring SP after abandoned calls leaves B reported metrics unchanged
+and degrades full-envelope correlation for every D row. Six D rows
+end at PC=$0000 in that experiment. Reject and remove the option;
+restore all four source/tool files to 1153959. No automatic fallback
+or global gain correction. Next run a paired control on Microx songs
+0,1,2 (standard vs frame-restart, same reference and duration), plus
+short Face of the Galaxy before the late budget failure. This tests
+whether differences are introduced by scheduler even when standard
+returns normally. It does not establish waveform fidelity.
+
+### POKEY diagnostics and analog mixing experiment
+
+Microx songs 0/1/2: standard and frame-restart reported identical
+RMS metrics (.752651/.995567/.996657), POKEY write counts, and zero
+abandoned calls in restart mode. AUDCTL no-reset experiment was
+rejected (songs 0 and 3 worsened to .734507/.570444); reverted.
+Synthetic SAP-B fixtures confirm steady-state divider frequencies;
+slow 6.8 Hz tone has matching FFT peak despite misleading crossing
+count. POLY4 phase sweep yielded mathematically allowed families in
+Sauti, while ASAP selected a fixed family for the tested NOP delays.
+No hardware phase correction inferred from that comparison alone.
+
+Mixer test f16447c: constant other-channel bias 0/15/30/45 with
+volume-15 DAC modulation: relative RMS Sauti 100/100/100/100%,
+ASAP 100/52.75/22.71/11.90%. Hardware saturation is independently
+documented in Avery Lee, Altirra Hardware Reference Manual, appendix E.2
+(https://www.virtualdub.org/downloads/Altirra%20Hardware%20Reference%20Manual.pdf).
+An opt-in 61-entry, normalized 16-bit LUT implements the published
+piecewise exponential transfer approximation on the instantaneous
+sum of four digital levels, before cycle integration. Generated from
+the mathematical specification; no external emulator code/table used.
+Uniform DAC weights, existing single DC blocker and provisional GTIA
+mix remain approximations. Legacy path stays the default; no change
+to CPU/POKEY digital scheduling. Select --nonlinear-mix in the renderer
+and both reference comparison scripts. First local regression and
+mixer/Microx comparisons pending; no claim of physical calibration.
+
+Local 44db740 comparison: all 25 mixer fixtures completed. At DAC
+volume 15, bias 0/15/30/45 normalized RMS now 100/55.74/27.34/13.41%
+(vs ASAP 100/52.75/22.71/11.90%). Absolute response is not calibrated.
+Microx all five exact-length results, unchanged CPU/write counters:
+
+| Song | Linear RMS r | Nonlinear RMS r | Linear relative dB | Nonlinear relative dB |
+|---|---:|---:|---:|---:|
+| 0 | .752651 | .799459 | -5.30 | -.67 |
+| 1 | .995567 | .995154 | -7.13 | -.52 |
+| 2 | .996657 | .998522 | -7.08 | -.96 |
+| 3 | .666772 | .563789 | -4.71 | -.63 |
+| 4 | .996800 | .999905 | -6.71 | -.61 |
+
+Keep the nonlinear option, not yet default. Song 3 remains an open
+fidelity issue despite improved overall level. Add wide-integrator
+regressions and a deterministic --sample selection to compare both
+mixers on a larger corpus including stereo and other SAP types.
+
+Deterministic 8-per-type sample (79a029c local report): all 31
+nonlinear renders match declared frame counts and have absolute
+relative RMS level difference below 1 dB. All mono. Linear SAP-B
+section and regression output absent from supplied log. Paired C/D/S
+rows: 19/23 improve full envelope correlation, 22/23 improve absolute
+level difference (one unchanged). Unweighted per-subsong means:
+
+| Type | Count | Linear RMS r | Nonlinear RMS r | Linear abs dB | Nonlinear abs dB |
+|---|---:|---:|---:|---:|---:|
+| B | 8 | missing | .980233 | missing | .4550 |
+| C | 8 | .963217 | .969107 | 6.2925 | .5100 |
+| D | 8 | .935453 | .970932 | 5.05125 | .54875 |
+| S | 7 | .871425 | .995983 | 1.45857 | .45429 |
+
+All seven ASMA S entries exceed .99 full-envelope correlation with
+nonlinear mix. Keep option and test stereo explicitly before changing
+default. --stereo-only selects STEREO header rows before --sample.
+No waveform equivalence or full regression success inferred.
+
+Stereo validation (b6b3427): paired deterministic 12 SAP-B subsongs,
+all exact stereo frame counts and zero skipped deadlines. Mean absolute
+relative RMS level difference 6.001667 -> 0.508333 dB; mean full
+one-second RMS envelope correlation .972506 -> .985761. All 12 improve
+level, 10 improve correlation. Train 3 song 3 (.979718 -> .976782) and
+Byzex (.945422 -> .941799) regress slightly in correlation. Arsantica End
+Theme improves .907006 -> .984348. Combined stereo RMS is not a
+channel-isolation or waveform test.
+
+Promote nonlinear mixing to the B/C/D/S SAP open default. Raw machine
+API remains linear; SAP-R has a separate linear PCM path and still
+needs independent nonlinear validation. Renderer and comparison
+scripts accept --linear-mix for old baseline, --nonlinear-mix as
+explicit alias of default. PCM scale is selected before audible
+output (B/C INIT audio discarded and integrator reset). New default
+regression and compatibility reruns pending; do not infer production
+readiness or physical analog calibration from envelope metrics.
+
+Local ad2c277 regression: all seven test executables PASS under
+C99 -Wall -Wextra -Werror -pedantic -O2 (core, CPU, machine, PCM,
+POKEY, SAP-B/C/D/S, SAP-R). Shared the same unmodified saturation
+LUT between machine and SAP-R paths. SAP-R still defaults to linear
+pending validation; its standalone renderer accepts --nonlinear-mix.
+Added tests for both modes in mono/stereo and exact per-sample
+comparison with a direct cycle-fed DAC oracle with independent
+left/right sequences. This is an integration oracle using the same
+PCM integrator, not a physical hardware reference. Regression rerun
+and real SAP-R sample comparisons pending.
+
+Local 50a011e: all seven strict C99 regression executables PASS,
+including SAP-R mono/stereo in both mixing modes and exact DAC
+sample integration oracle. Real sample comparison remains pending.
+
+### SAP-R stereo music and default mixer (2026-11-27)
+
+A local ASAPSCAN PAL video-frame register dump of ASMA Bad Apple Stereo
+song 0 was converted to SAP-R using the diagnostic converter. 1500
+register frames (18 bytes each), 30.084s, exactly 1444021 stereo PCM
+frames at 48kHz in both mixers. Compared first 30s against original
+SAP-B rendered by external ASAP; 100ms per-channel RMS envelopes:
+
+| Mixer | L level dB | R level dB | L RMS r | R RMS r |
+|---|---:|---:|---:|---:|
+| Linear | -6.334 | -6.118 | .986002 | .949804 |
+| Nonlinear | -.446 | -.303 | .993252 | .977616 |
+
+No endpoint PCM samples in either Sauti render or ASAP reference.
+Swapped-channel correlations were lower (.818474/.849871 nonlinear),
+supporting left/right ordering for this generated stereo fixture.
+Video-frame snapshots lose within-frame writes; this is not a
+bit-exact comparison, not an independently authored stereo SAP-R file,
+and not physical hardware validation. Generated music stays local.
+
+Promote nonlinear mixing to the SAP-R open default, aligning all five
+SAP types. Explicit --linear-mix preserves the previous renderer
+baseline; --nonlinear-mix is an alias for the new default. Added
+assertions for default selection. Final regression and byte-for-byte
+comparison against previously rendered SAP-R PCM pending.
+
+### SAP metadata
+
+Local 5c49ac1 and c12bb6f: all seven strict C99 regression tests PASS.
+TIME metadata now exposed for each B/C/D/S subsong and for R; absent,
+valid (including zero), and malformed are distinct, and LOOP is recorded
+only for valid syntax. No change to EOF/loop policy. R still uses
+payload length to determine EOF. NAME/AUTHOR/DATE are retained in
+owned NUL-terminated 256-byte fields with present/truncated flags.
+Existing printable-ASCII and quoting rules remain; repeated text tags
+use the last value. Text field regressions are pending local execution.
+
+### Exact PCM EOF, seek and buffered reads
+
+Local 46d3bf4, 87aa51e and 52ea070: all seven strict C99 regression
+executables PASS at each checkpoint. Text metadata, optional B/C/D/S
+sample-exact declared EOF and SAP-R transactional replay seek are tested.
+
+New executable SAP pull layer (atari8_sapb_stream) owns an immutable
+source copy and a separately allocated immovable machine. It queues
+PCM emitted by a scheduler interval, supports arbitrary read sizes,
+reports the consumed position, exposes optional declared length and
+seeks by replay into a private replacement state. The old stream
+survives failed seeks. Mono frames are padded with a zero right sample.
+Buffer cap: one million stereo PCM frames; allocation failures report
+RUNTIME. Valid zero TIME yields EOF; unknown/invalid TIME is unbounded.
+LOOP is informational; no implicit repeat or automatic scheduler fallback.
+Seek is linear in target playback time; metadata pointer returned by
+stream_info is valid only until seek/close. The new pull layer is not
+registered in production MaktabaSauti. Its sample-exact tests are pending.
+
+Local 6deb509: all seven strict C99 regression executables PASS,
+including the buffered executable SAP pull layer and seek tests.
+
+Common atari8_sap_stream now dispatches B/C/D/S to the buffered layer
+and R to the register reader. It owns the input, exposes stable metadata,
+read/length/tell/seek/reset and opt-in whole-song repeat for known,
+nonzero lengths. Repeat restarts the complete song, not a native loop
+point; TIME LOOP remains informational. Errors are not treated as EOF.
+Repeat and seek tests for all five types are pending local execution.
+This is still an internal interface, not production registry integration.
+
+Local bf5417b: all seven strict C99 regression executables PASS,
+including common stream whole-song repeat across B/C/D/R/S.
+
+### Sanitizer audit (2026-11-27)
+
+Local 517f9aa deterministic fuzz harness, GCC ASan/UBSan with leak
+checking and halt-on-error: PASS, 55,621 parser cases (1,654 executable
+and 1,438 register inputs accepted) and 2,500 runtime cases. All 500
+runtime opens per type succeeded. Fault observations B/C/D/R/S:
+228/280/150/0/138 (observations, not unique failing inputs). No sanitizer
+or leak reports. Guest errors from mutated instructions are expected.
+
+Added separate Clang libFuzzer parser harness checking format-specific
+structural and metadata invariants, intended for a local ASMA/SAP-R
+corpus. No third-party samples committed. Coverage-guided run pending;
+full regression suite under sanitizers also pending. These tests do
+not establish production safety, in particular replay seeks are still
+linear in position and need a resource/cancellation policy in the
+public adapter. No automatic alternate scheduler fallback enabled.
+
+Local 6d85841 coverage-guided parser run (Clang libFuzzer with
+ASan/UBSan, local ASMA and generated SAP-R corpus): 1,000,000 runs
+completed in 12 seconds, average 83,333 executions/s, final cov=321,
+ft=958, active corpus=339/233 KiB, peak RSS=526 MB. No sanitizer or
+crash report in supplied final log. The log is a tail of the run,
+not a line-coverage report; coverage counters are not percentages.
+Combined with the previous deterministic harness: 1,058,121 executed
+cases (not necessarily distinct). Full regression suite under sanitizers
+and resource-bound policy for the public adapter remain pending.
+
+Local b5ac959: full strict C99 regression suite under GCC ASan/UBSan
+with leak detection: 7/7 PASS, no sanitizer reports.
+Added a pthread regression with 10 independent workers, all five SAP
+variants in mono/stereo, mixed rates and explicit B alternate scheduler.
+Each worker performs 20 open/read/seek/repeat/reset/close sessions and
+compares output to serial PCM. TSan execution pending. The concurrency
+contract is separate stream instances; concurrent calls on a single
+instance require caller synchronization.
+
+Local efd690d: ThreadSanitizer PASS after installing missing system
+libtsan. 200 independent concurrent sessions on 10 threads, PCM
+compared with serial baselines, no TSan reports.
+
+### Common stream resource policy
+
+The common pull interface now rejects reads larger than 65,536 PCM
+frames, limits each repeating read to 16 song restarts, and defaults
+seek replay targets to 600 seconds at the selected sample rate.
+A caller may explicitly adjust the per-instance seek limit in frames.
+A zero seek budget still permits reset. Known out-of-range targets
+remain BAD_FORMAT. Resource rejection returns recoverable LIMIT,
+without altering position on rejected read/seek; repeat LIMIT may
+return a valid consumed prefix, and subsequent reads can resume.
+These are work-size bounds, not wall-clock deadlines or cancellation.
+Low-level diagnostic APIs are unchanged. Regression tests for the
+resource policy are pending local execution.
+
+### Session checkpoint: Face of the Galaxy scheduler transition
+
+Local e09c10f: diagnostic renderer built with strict C99. Face of the
+Galaxy song 0, 345.730s, nonlinear mixer, external ASAP comparison:
+
+| Scheduler | Full RMS r | Last 10s r | Relative level | Abandoned calls |
+|---|---:|---:|---:|---:|
+| Restart from open | .963728 | -.029649 | -.46 dB | 2221 |
+| Standard then switch after 729 calls | .948963 | -.386351 | -.41 dB | 2221 |
+
+Both rendered exactly 16,595,040 mono frames at 48kHz, 20,718 calls,
+zero skipped deadlines and zero silent one-second bins. Transition at
+PCM frame 583951, master cycle 21774253. In the 270–300s window the
+transition improves RMS r from .287572 to .946895, but 300–330s
+worsens from .517399 to -.104251. Reject promotion of the hybrid
+scheduler; retain --switch-after as a diagnostic only. No production
+emulator behavior changed. RMS envelopes do not establish fidelity.
+
+Session stop: user prefers to finish the Atari8 format family before
+MaktabaSauti integration. SAP remains experimental: 12 compatibility
+subsongs, detailed POKEY timing/noise and seek efficiency unresolved.
+Next SAP session: investigate phase/state divergence using targeted
+reference traces rather than another unvalidated global scheduler change.
+Then native Atari8 formats (RMT first), with shared Atari8 backend and
+family-level integration deferred until appropriate. Keep reference tools
+and music external. No additional local test requested at this checkpoint.
+
+### RMT v1 intake (2026-11-29)
+
+#### High-note default tuning
+
+When no caller tuning table overrides a pure-frequency distortion, the
+default voice now limits notes 42–60 to a descending one-divider-per-note
+progression. This models the high-note behavior observed in the standard
+driver while keeping the independent equal-temperament helper unchanged.
+On generated single-note fixtures, five pure-frequency distortions each
+match 57/61 sampled ASAP AUDF/AUDC pairs, up from 45/61; notes 5, 6, 36
+and 39 remain different. In the first 1,500 sampled video frames of the
+local Aurora stereo module, register 2 improved from 1,372 to 1,436 exact
+samples; the remaining 17 register counts were unchanged. These samples
+do not demonstrate full-song, waveform or PCM equivalence. Explicit tuning
+tables still override this approximation.
+
+Subsequently, four one-divider corrections for notes 5, 6, 36 and 39
+raised the same five-distortion synthetic comparison to 61/61 each.
+In the same 1,500-frame Aurora sample, 17 of 18 registers matched on
+every sampled frame, and register 9 matched 1,110/1,500; its remaining
+differences involve other tuning behavior. This is not a PCM, timing,
+whole-song, or alternative-driver equivalence claim. Supplied tuning
+tables continue to take precedence over these default corrections.
+
+The default unlinked C-bass mapping now uses a compact, empirically fitted
+standard-driver approximation. Its effective tuning constant is not a
+claim about the physical POKEY clock. Against local ASAP, generated
+single-note C-bass fixtures match 61/61 sampled AUDF/AUDC pairs (previously
+29/61). Aurora matches all 18 sampled registers for 5,000 video frames
+without supplied tuning. Tests cover transition notes, portamento, linked
+fallback and caller-supplied tuning; the independent physical approximation
+helper remains available. The result does not prove PCM, intermediate
+register timing, alternative-driver, or full-song equivalence.
+The first 2,000 sampled frames of Chicken Valley match 8/9 registers
+throughout; the remaining frequency register matches 536/2,000, so other
+bass tuning still requires work.
+
+The unlinked E-bass fallback now also uses a compact empirical model of
+the standard driver's tuning; the separate physical approximation helper
+and caller table overrides are unchanged. The local synthetic note probe
+matches 61/61 AUDF/AUDC pairs instead of 32/61. Chicken Valley now matches
+all nine sampled registers for 8,500 video frames. Voice and adapter tests
+pass with ASan/UBSan. These observations do not establish PCM equivalence,
+intra-frame timing or compatibility with every RMT driver.
+
+The default unlinked C and E bass calculations find the closest eligible
+divider on each side of the ideal frequency instead of scanning all 256
+dividers. Tests cover all 61 notes for both mappings against the previously
+verified standard-driver values. A local microbenchmark of two million
+pairs of low-note calculations took 0.03 s instead of 0.62 s; this measures
+the tuning calculation only, not overall decoder throughput.
+
+The default linked 16-bit bass approximation now uses a separately fitted
+tuning constant, without changing the physical approximation helper or
+POKEY clock. On synthetic single-note fixtures compared with the local
+ASAP RMT player, exact linked periods improved from 6/61 to 35/61; remaining
+errors are largest at the lowest notes. Explicit shared or per-distortion
+16-bit tables still take precedence. In 5,800 sampled frames of the local
+Why Do You Dance With Me RMT, 15/18 registers matched throughout; the
+remaining frequency registers matched 4,761, 5,598 and 4,559 frames.
+These are sample-boundary register comparisons, not PCM or general-driver
+equivalence. Voice and adapter tests pass with ASan/UBSan.
+
+Subsequently, empirical corrections to the calculated linked dividers
+raised the standard-driver single-note comparison to 61/61. The locally
+supplied standard SAP and ASAP's native RMT player agreed for all 61
+synthetic linked notes. Without a supplied tuning profile, the local Why
+Do You Dance With Me RMT now matches all 18 registers over 5,800 sampled
+video frames. This is not evidence of intra-frame timing, PCM or modified
+driver equivalence. The corrections apply only to the built-in fallback;
+caller tables and the physical approximation helper remain unchanged.
+
+At 4cf8e3d, an extended comparison of three locally supplied RMT files
+(Chicken Valley, Aurora and Why Do You Dance With Me) matched every sampled
+POKEY register for 15,000 video frames per file against ASAP's native RMT
+player. This covers 135,000 mono and 540,000 stereo register values; it is
+not a comparison of intermediate writes or PCM. The external files and ASAP
+remain separate from the repository. Reproduce with the regression-built
+register dumper and, for each local file:
+
+    ASAN_OPTIONS=detect_leaks=0 python3 tests/compare_atari8_rmt_registers.py FILE.rmt /path/to/asapscan \
+        build/rmt-regression/registers 15000 --strict
+
+At ba5cfe9, this comparison was repeated for the same three files: all
+15,000 sampled register rows per file still matched. The self-contained
+regression suite and its optional ASAP probes also passed, including
+overlapping data, track-index wrap, inferred subsongs, empty channels,
+and mono/stereo multi-speed fixtures. A fresh 10-second Chicken Valley
+PCM comparison gave sample correlation 0.516 and 100 ms envelope
+correlation 0.990, confirming that sampled register agreement does not
+resolve the documented waveform and timing differences. Reference tools
+and music remain external; the comparisons do not establish full-format
+or hardware equivalence.
+
+#### NTSC sample clock
+
+RMT PCM integration and cycle-derived durations use the NTSC master clock
+as the exact ratio 3,579,545/2 Hz instead of rounding it to 1,789,773 Hz.
+The integrator uses integer time units, so this also applies to fractional
+sample boundaries without accumulating rounding error. PAL remains at
+1,773,447 Hz. This corrects a small long-duration drift; it does not resolve
+POKEY waveform, player timing, or emulator-specific resampling differences.
+The clock values are documented in the [ASAP SAP timing specification](https://asap.sourceforge.net/sap-format.html). The shared PCM integrator
+retains its existing integer-clock mode for other callers.
+
+#### RMT PCM comparison diagnostic
+
+`tests/render_atari8_rmt_pcm.c` renders bounded 48 kHz PAL signed 16-bit
+PCM, and `tests/compare_atari8_rmt_pcm.py` compares it with WAV rendered
+by a locally supplied ASAP executable. It reports sample correlation,
+one-second sample correlations, level and 100 ms RMS-envelope correlation;
+temporary reference audio is not kept. The renderer was checked with mono
+and stereo generated fixtures under ASan/UBSan.
+
+    cc -std=c99 -O2 -Wall -Wextra -Werror tests/render_atari8_rmt_pcm.c \
+        src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/atari8_rmt_voice.c \
+        src/decoders/retro/atari8/atari8_rmt_player.c src/decoders/retro/atari8/atari8_core.c \
+        src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_pcm.c \
+        -o build/render_atari8_rmt_pcm
+    python3 tests/compare_atari8_rmt_pcm.py INPUT.rmt build/render_atari8_rmt_pcm /path/to/asapconv --seconds 10
+
+In the first 10 seconds of local Chicken Valley, sample correlation was
+0.516 and 100 ms envelope correlation 0.990. In local stereo Aurora,
+sample correlations were -0.110 and 0.353, while envelope correlations
+were 1.000 and 0.997 (rounded). These results demonstrate substantial
+waveform/phase differences despite the previously observed register
+agreement; they do not by themselves isolate scheduling from POKEY or
+mixer/resampler behavior. Reference music and executables remain local.
+
+`tests/probe_atari8_rmt_write_timing.py MODULE ASAPSCAN --frames 4` inspects
+direct absolute POKEY stores in a local ASAP CPU trace. On the generated
+mono fixture and one local mono song, instruction entries for D200..D208
+occurred at cycles 34, 38, 50, 54, 66, 70, 82, 86 and 90 of each sampled
+video frame. In one local stereo song the two POKEYs' stores interleaved,
+with instruction-entry offsets ranging from 34 to 169 cycles. The native
+RMT player currently writes the computed registers together, so matching
+frame-boundary values cannot establish matching within-frame timing. These
+are instruction-entry timestamps, not bus-write times; indexed stores are
+omitted, and four frames from a few local fixtures do not establish a
+universal driver schedule. The diagnostic changes no playback behavior.
+
+The RMT player can schedule those observed mono/stereo stores instead of
+applying them simultaneously.
+`tests/compare_atari8_rmt_pcm.py ... --timed-writes` selects this mode in
+the diagnostic renderer. The public decoder offers the experimental option
+`rmt.write_timing=staggered`; `simultaneous` remains the default. Seek and
+checkpoint state retain the chosen schedule. It models one reference driver,
+does not identify the driver used by a module, and may sound less accurate for
+other players or hardware. A call interval too short for every scheduled store
+is rejected, since the overlapping player calls are not modeled.
+Pending writes are part of the player state; synthetic mono/stereo tests
+check register convergence, state copies and identical continuation PCM.
+With a diagnostic 1,773,490 Hz timebase and 18-sample delay, five-second
+sample correlation for the local Chicken Valley fixture changed from
+0.749 to 0.087; stereo Aurora changed from 0.522/0.153 to -0.780/0.937.
+These mixed results exclude a general improvement from this schedule.
+For the first five seconds of the stereo `hightide.rmt` example from tracker
+revision `78f89a9`, compared with ASAP `466f966`, sample correlations changed
+from 0.027/0.243 to 0.184/0.416 and 100 ms envelope correlations changed from
+0.975/0.944 to 0.997/0.989. These are measurements of one file, not a general
+quality guarantee.
+A fresh five-second Aurora stereo PCM comparison against ASAP `466f966`
+showed sample correlations changing from -0.149/0.340 to -0.013/0.045
+when staggered writes were enabled; 100 ms envelope correlations remained
+above 0.999 in both modes. This reinforces keeping the schedule optional;
+these are emulator measurements, not physical POKEY measurements.
+For synthetic stereo modules at instrument speeds 5–8, explicit FASTPLAY
+312 PAL or 262 NTSC, 25 randomized cases per speed and clock matched 20,000
+sampled register rows with ASAP. The cases combine wide effect parameters,
+note-table changes, tempo changes and jumps. A PAL 20-case subset also matched
+with the optional staggered write schedule. With shorter FASTPLAY 62 PAL or 52
+NTSC, other generated cases diverged at frame-boundary snapshots in both write
+modes. Some reference rows contain a mixture of register states. In the PAL
+seed `20261201`, case 3, FASTPLAY 62 trace, ASAP restarts its SAP-B player
+trampoline at cycle 33,069 while the call started at cycle 26,001 has not yet
+returned. In 12 frames the trace shows one interrupted and 59 completed calls.
+This establishes an overlapping-call mechanism in that case; it does not
+explain every mismatch or model the interrupted player's partial state. The
+last observed instruction before that restart was at `$08F6`, with `X=1`,
+after processing had entered a channel's instrument state; replay cannot be
+modeled as merely dropping a complete call. The CPU trace diagnostic reports
+the last observed instruction for interrupted calls of this ASAP trampoline.
+The register dumper now advances by exact POKEY cycles for FASTPLAY
+modules, instead of estimating the video boundary from whole PCM frames.
+For FASTPLAY 157, a prior comparison at frame 77 sampled the native player
+before the reference boundary and incorrectly showed a register mismatch;
+with cycle-boundary sampling, 100 generated stereo cases matched all 20,000
+sampled register rows using the experimental staggered write schedule.
+Another 40 generated cases with seed 518309 matched 4,000 register rows
+at FASTPLAY 157 using that schedule; this is a register comparison, not
+evidence of cycle-exact audio.
+Four additional FASTPLAY values (155, 156, 158 and 159), each with 40
+synthetic fixtures, matched another 32,000 sampled register rows. A
+CPU trace showed no interrupted calls in the initial case. The default
+simultaneous mode still differs at that boundary, where the reference has
+only written part of its next register set. This validates those snapshots,
+not general timing or PCM equivalence. The cycle-step API
+and ordinary PCM reads are tested for identical player state and samples in
+PAL/NTSC and both write modes.
+The register dumper and polyphonic probe accept
+`--timed-writes` to investigate the alternative write schedule.
+The offsets are nominal final instruction cycles inferred from one ASAP
+driver, not measured hardware bus events; NTSC and other drivers have not
+been validated. Keep default playback unchanged.
+
+`tests/probe_atari8_rmt_audctl_switch_phase.py` measures a sustained
+pure voice that temporarily changes from slow to fast clock and back. On
+16 generated PAL fixtures (four AUDF values and four switch durations),
+all sampled registers matched ASAP, but post-transition relative phase
+differences ranged from about 14° to 171°. Simply retaining the existing
+native countdown instead of restarting it improved some cases and worsened
+others; it was not adopted. The [MAME POKEY implementation](https://github.com/mamedev/mame/blob/master/src/devices/sound/pokey.cpp)
+models separate 8-bit counters and delayed borrow, while the native model
+currently combines counter and reload delay. This suggests that accurately
+handling transitions needs those states to be represented separately. The
+measurements compare emulators and do not establish physical phase. Set
+`RMT_REFERENCE_PCM=1` with `RMT_ASAPSCAN` to run the new probe.
+With count conversion and a separate pending fast borrow, the same 16
+fast-clock fixtures reduced absolute phase difference against ASAP in eight
+cases, increased it in six, and left two unchanged relative to the earlier
+restart model. The remainder is not evidence of physical timing accuracy.
+The probe's `--base-clock` variant switches between the 64 kHz and 15 kHz
+sources. Retaining the running count follows the independent MAME model;
+it reduced absolute phase difference against ASAP in 10 of the 16 cases,
+increased it in five, and left one unchanged. Several cases still differ
+substantially. Timer-edge pipeline and reference
+player timing remain unresolved, so this is not a general PCM-equivalence
+claim.
+
+The tone, phase-transition and gate probes also accept `--timed-writes`.
+With the experimental schedule, 24 isolated frequency excursions at one
+start point still differed by at most 0.24 degrees from ASAP. In 20 mute
+cases and five same-note retriggers, its relative phases were unchanged
+from the simultaneous-write mode: Sauti preserved phase through every
+mute, while ASAP inverted it in 10 of 20. Thus this particular scheduled
+write model does not explain the muted-tone phase discrepancy; it also
+does not establish which emulator matches a physical POKEY.
+
+`tests/probe_atari8_rmt_pcm_tones.py` uses a generated mono fixture to
+repeat the PCM comparison for direct pure dividers 6, 12, 31, 60 and 100.
+In a local five-second probe, whole-second positive zero-crossing counts
+after the first second agreed to within one crossing in each case. The
+reference has additional raw zero crossings concentrated near startup,
+especially the first millisecond; raw crossings can include low-amplitude
+ringing and are not a reliable general pitch estimator. This narrows the
+investigation but does not isolate startup phase, filtering and sub-frame
+register timing, or justify changing the POKEY clock. No player behavior
+was changed by this diagnostic.
+
+The tone diagnostic also estimates relative phase in 100 ms windows and
+the best integer sample lag (ambiguous modulo a tone period). During the
+first ten seconds, phase slopes imply reference-minus-Sauti frequency
+differences corresponding to approximately +43.06, +43.07, +43.08,
++43.15 and +43.34 Hz at the effective master-clock level for AUDF values
+6, 12, 31, 60 and 100, respectively. These are local ASAP-versus-Sauti
+measurements, not independent physical-clock measurements; the source
+could include timebase or resampling differences. No clock change is made
+without independent evidence. Synthetic tests check phase sign, lag,
+silence and window bounds.
+
+Inspection of the local ASAP implementation identifies a quantitative
+source of this drift: its 18-bit fixed-point sample factor at 48 kHz PAL
+is 7,095. The implied timebase is 48,000 × 2^18 / 7,095 =
+1,773,490.063425 Hz, or +43.063425 Hz relative to 1,773,447 Hz. This
+explains the measured slope for stable tones without asserting a different
+physical POKEY clock. `tests/compare_atari8_rmt_pcm.py` can print this
+version-specific calculation with `--reference-clock-diagnostic`; it
+does not modify playback or explain the remaining phase and mixing errors.
+
+The PCM tools accept diagnostic-only clock, sample delay and polarity
+experiments; they do not change production playback. At 1,773,490 Hz the
+measured relative phase drift of five synthetic pure tones dropped to
+approximately 0.05–0.09 equivalent clock Hz over ten seconds. Inverting
+those tones and delaying Sauti by 18 samples also yielded correlations of
+0.95–1.00 over five seconds. The same polarity inversion was wrong for the
+two tested music modules. Without inversion but with that experimental
+clock and delay, ten-second correlations were 0.697 for Chicken Valley
+and 0.443/0.549 for stereo Aurora. Aurora's per-second correlations still
+changed sign, despite the first two seconds exceeding 0.95 per channel.
+This rules out a universal fixed polarity/latency correction and motivates
+isolating phase transitions after register changes. These are emulator
+comparisons, not measurements of physical hardware.
+
+`tests/probe_atari8_rmt_pcm_transition.py` now generates independent mono
+RMT fixtures that briefly change AUDF and then return to the initial tone;
+the phase change is measured relative to an unchanged control separately
+for each renderer. Optional `--dump` and `--asapscan` also verify that the
+entire sampled register sequence and intended transition agree. For four
+initial dividers, two excursion dividers, three hold lengths and four
+starting positions (96 cases), measured phase-change differences were at
+most 0.24° in this local ASAP comparison. All 24 traces at start position
+25 were additionally checked register by register. This does not establish
+absolute phase or cover note retriggers, multiple channels, distortions,
+linked timers or within-frame register-write timing. The diagnostic's
+generated fixture layout has independent synthetic tests; no player change
+was made based on these cases.
+
+`tests/probe_atari8_rmt_pcm_gates.py` compares a held tone against the
+same tone with a transient zero-volume envelope, or with a same-note
+retrigger, measuring post-event phase against the independent control.
+For five pure dividers and mute durations 1, 2, 4 and 8 video frames,
+Sauti preserved relative phase in all 20 cases; ASAP showed a 180-degree
+post-mute difference in 10/20. All five same-note retriggers preserved
+phase in both. In every case, the sampled frequency and volume register
+traces matched and the expected mute pattern was verified. This is an
+ASAP PCM observation, not proof of physical behavior: earlier Altirra
+mute-phase experiments used different setups and preserved phase. Do not
+replace the POKEY model solely to fit this discrepancy. These results
+suggest one possible source of PCM phase differences that register
+snapshots cannot reveal; other distortions and channels remain untested.
+
+An independent full AltirraSDL PAL probe now covers the same five AUDF
+values and four mute durations. Two synchronized pure channels were
+recorded before and after muting one, normalized against a single-channel
+recording. All 20 cases preserved relative phase; normalized two-channel
+amplitude stayed near 1 (approximately 0.9998–1.0009 before and after).
+This agrees with Sauti's behavior and differs from the above ASAP RMT PCM
+observation. The Altirra test synchronizes channels with STIMER and uses
+volume 3, so it is not an identical RMT-driver execution or real-hardware
+measurement. `tests/probe_atari8_bridge_rmt_mute.py` requires a locally
+running AltirraSDL Bridge and its separately installed SDK; no emulator or
+reference audio is bundled. No production POKEY change was made.
+
+#### Command 7 driver variation (diagnostic)
+
+`tests/probe_atari8_rmt_command7.py` compares locally supplied SAP drivers
+using a transient stereo fixture and one sampled video frame per parameter.
+With note 24 and distortion A, the standard local driver produced AUDF1/AUDC1
+`00/00`, `3C/FF`, `00/00`, `00/00`, `00/00` for parameters
+`7F`, `80`, `81`, `FE`, `FF`, respectively. The modified `-132` driver
+produced `00/00`, `3B/AF`, `3A/AF`, `3B/AF`, `3B/FF` for the same inputs.
+These observations do not establish the modified driver's general command
+semantics or intermediate register timing. In particular, interpreting every
+high-bit parameter as DAC would be incorrect. No reference driver or music
+is included in the repository.
+
+The public option `rmt.command7=audctl` now selects the newer command-7
+interpretation explicitly; `classic` is the default. Values `$00..$fb` set
+the voice's AUDCTL while keeping its current note, and `$ff` requests
+volume-only output. `$fe` enables and `$fd` disables POKEY two-tone mode;
+`$fc` leaves the state unchanged, as observed in the sampled local driver.
+Conflicting two-tone commands on a POKEY give priority to its lowest-numbered
+voice. The existing POKEY force-break model is a steady-state approximation,
+and the RMT player changes SKCTL at the high-level tick rather than at an
+emulated player instruction; this does not establish cycle-exact PCM.
+The chosen AUDCTL persists until another change or a new note. On generated
+fixtures, all 252 ordinary values on each mono and stereo channel matched
+the standard reference with equivalent fixed AUDCTL over four sampled
+frames; the volume-only exception, eight distortions and 81 multi-voice
+combinations with and without filtering also matched. For a
+modified local 4x driver, command and fixed AUDCTL matched independently
+for 2,016 single-channel cases and 81 multi-voice settings. This does not
+establish every newer-driver effect or its custom tuning and PCM fidelity.
+For two-tone, 50 generated stereo cases matched 300 SKCTL state pairs in
+the same driver's CPU trace, including silent voices, conflicts and the
+`$fc`/`$ff` cases.
+Another 500 independently randomized multi-voice fixtures matched 3,000
+sampled SKCTL pairs. With volume and instrument changes, 100 fixtures
+matched 3,200 pairs; ten longer fixtures matched another 3,000 pairs over
+300 frames each. For speeds 1x through 4x, 30 fixtures per speed matched
+9,600 pairs in total over 80 frames per fixture. These compare register
+snapshots against one modified driver; they do not prove sub-frame timing
+or PCM equivalence.
+Use `tests/probe_atari8_rmt_two_tone.py` with the local driver and ASAP;
+the optional regression runs fixed and seeded instrument-switch cases at
+all four speeds when `RMT_MODERN_REFERENCE_SAP` is set.
+The switch generator was corrected after an earlier run accidentally used
+stationary tracks. The 100-fixture, 300-frame and four-speed results above
+were rerun after the fix; a self-contained fixture test now checks the
+encoded volume and instrument changes.
+
+`tests/probe_atari8_rmt_two_tone_pcm.py` generates two-tone and control
+fixtures, checks their sampled audio registers and SKCTL against a locally
+supplied modified driver, and compares three seconds of PCM. In two audible
+cases (note pairs 28/26 and 32/28), sample correlations against local ASAP
+were 0.185 and 0.084 with the normal clock and no alignment. With the
+diagnostic-only 1,773,490 Hz sample timebase and an 18-sample delay, they
+were 0.986 and 0.985; the two-tone-disabled control was 0.995. In the
+inverse 26/28 case the reference was silent and Sauti had a small startup
+transient (RMS 33 over three seconds). These are isolated synthetic cases,
+not evidence of phase accuracy for arbitrary music or real hardware.
+The probe and reference files remain local; set `RMT_REFERENCE_PCM=1` along
+with `RMT_MODERN_REFERENCE_SAP` and `RMT_ASAPSCAN` to include it in the
+optional regression. The renderer's `--command7-audctl` switch and PCM
+comparison's `--reference` option are diagnostic, not new public settings.
+Tracker command reference: https://github.com/raster-atari-org/RASTER-Music-Tracker/blob/1.36/doc/rmt_en.md
+
+The 1,000-case randomized stereo run with switched instruments, note tables
+and wide effect values matched ASAP over 200,000 sampled register rows at
+the pre-change revision. It tests the classic mode, not the new option.
+At f82e50c, a second seed (7310409) with 500 generated stereo fixtures,
+switched instruments, tables, wide effects and notes matched ASAP across
+100,000 sampled register rows. This checks register snapshots, not PCM
+fidelity. The same probe accepts `--progress-every 50` for long runs.
+
+RMT work now starts with a dependency-free, non-playing v1 module reader.
+It accepts the documented `RMT4` and `RMT8` binary-load layout, validates
+the first load segment and its absolute table addresses, and exposes module
+geometry plus the optional song name segment. Legacy pre-release layout
+(`version 0`) and the draft RMT v2 layout are deliberately reported as
+unsupported at this historical checkpoint. This initial reader was not a player and was not registered in MaktabaSauti:
+the RMT replay routine must be independently implemented from the public
+format semantics, rather than copied from a GPL tracker/player.
+
+    make test-atari8-rmt
+
+Format reference: RASTER Music Tracker, "RMT Module File Format", v1,
+https://github.com/peterdell/RASTER-Music-Tracker/blob/dev/doc/rmt_format.md
+
+Later update: the parser and player also accept draft v2 with only the
+first segment, which the draft specifies to replay as v1. They additionally
+accept RMX1 plus its required run-address segment when the metadata contains
+quoted NAME, AUTHOR and DATE fields, optional SONGS 1,
+DEFSONG 0, NTSC, STEREO, FASTPLAY and one valid TIME. FASTPLAY specifies
+1–32767 scanlines of 114 cycles per player call; without it, the existing
+engine-speed-based timing remains unchanged. The explicit `rmt.fastplay`
+option accepts 1–32767 scanlines and overrides both the header-derived
+interval and v2 FASTPLAY metadata; it is retained across seek and used in
+cycle-derived duration. A local RMT extracted from a SAP with FASTPLAY 112
+matched all registers for 1,000 sampled frames when configured with that
+option. In 58 PAL files whose original SAP and extracted RMT had differed,
+the original SAP timing alone resolved two comparisons of 300 register rows;
+the other 56 still differed. The value is not inferable from a v1 RMT alone.
+NTSC selects the NTSC clock
+unless the caller explicitly supplies `rmt.clock`; STEREO is checked
+against the module header. The text fields are exposed as title,
+artist/author and date tags; no embedded display code is executed. By
+default, TIME bounds output at the declared duration when starting at line
+zero; explicit `rmt.loops` or a nonzero start line retain cycle-based
+behavior. Common `loop=off` also honors a valid TIME, while `loop=on`
+plays indefinitely. An invalid TIME value remains available as raw metadata and falls
+back to cycle-based duration without preventing playback. Later TIME records
+remain available but do not replace the first song's duration. The TIME LOOP
+marker is informational. Unknown metadata fields
+and structurally valid unknown typed segments are ignored as the draft's
+extensibility goal specifies. Metadata declaring multiple songs is playable
+when the caller supplies an explicit `rmt.start_line`; the draft does not
+define a mapping from song numbers to standard sequence lines, so automatic
+song selection remains unsupported. In that case cycle analysis supplies
+the duration rather than associating an arbitrary TIME with the chosen line.
+Supplying both `rmt.start_line` and `rmt.subsong` explicitly associates a
+line with a song number and uses that song's valid TIME; `rmt.loops` or
+`loop=on` takes precedence, and missing or invalid TIME falls back to cycle
+analysis. The same explicit association works for single-song metadata:
+`rmt.subsong=0` can associate TIME with a nonzero start line. An out-of-range
+song number is rejected. For such an explicit association, the matching
+`rmt.subsong.N.start_line` tag returns the supplied line. Other songs in a
+multi-song metadata file still have no inferred mapping or complete
+`rmt.subsong.count`; `rmt.declared_song_count` reports the metadata count.
+Requests for a song index beyond that declared count report out of range,
+even when mappings for valid indices are unavailable.
+Known playback-affecting fields not yet implemented and PLR or TUN segments
+remain explicitly unsupported.
+This is limited draft compatibility, not full v2 support.
+The upstream format document now contains an open TUN1 proposal: it calls
+for a driver-layout identifier and optional tuning settings and explicit
+table blocks, but leaves the binary representation undecided and says that
+nothing reads or writes the segment yet. Consequently, the existing
+diagnostic tuning options are not treated as a TUN1 decoder. See the
+[upstream TUN proposal](https://github.com/peterdell/RASTER-Music-Tracker/blob/dev/doc/rmt_format.md#open-proposal-content-of-the-tun-segment).
+The legacy version 0 instrument layout is also interpreted: its fixed eight-byte
+note table, packed lengths and loops, and envelope entries are mapped onto the
+native replay model. Generated mono and stereo v0 modules and their equivalent v1 modules produce
+identical PCM and seek results; a separate test checks maximum table and envelope
+lengths. A voice-level comparison also exercises all eight note-table lengths,
+four table modes and changing envelope commands over 160 ticks per case.
+These synthetic checks do not establish compatibility with every historical v0 player.
+For seven local RMT v1 examples from tracker revision `78f89a9`, instruments
+representable in v0 were independently repacked into the old layout and
+appended to the first module segment. All seven repacked modules matched their
+originals byte-for-byte for ten seconds of PCM. These are converted v1 songs,
+not historical v0 recordings. `tests/probe_atari8_rmt_v0_equivalence.py`
+repeats the check for a supplied module; `RMT_V0_REFERENCE_MODULE` adds it to
+the regression suite. Instruments with more than eight table entries, more
+than 32 envelope steps or AUDCTL bits unavailable in v0 cannot be repacked.
+The layout was identified from the tracker's historical instrument loader at
+https://github.com/raster-atari-org/RASTER-Music-Tracker/blob/78f89a9cdbbc021417ecbe2ba11312612ec02c8a/src/cpp/InstrumentsAtaFormat.cpp.
+Instrument speeds 5 through 8 are also accepted, matching the range read by
+the historical tracker. Without FASTPLAY, calls are spaced across the video
+frame using alternating whole-cycle intervals when the division has a remainder;
+the accumulated time remains exact over each complete group of calls.
+Seek tests compare PCM across ten-second checkpoints for PAL speed 5 and
+NTSC speed 8, including the saved fractional timing phase.
+With explicit FASTPLAY, synthetic speed 5–8 fixtures matched 100 sampled
+register rows each against ASAP in PAL and NTSC, including track volume and
+note changes. Ordinary v1 PAL speed 6 and 8 fixtures also matched when their
+intervals are exact whole scanlines: 20 cases and 2,000 rows total. This does not establish
+the intended scheduling of all historical high-speed players, especially at
+speeds 5 and 7, or PCM equivalence.
+Malformed descriptive fields remain available as raw records but do not
+block playback; for duplicates the first usable field is exposed as the
+ordinary title, artist or date tag. The supported text subset includes printable $20–$7c and graphical glyphs
+$00–$1a, with inverse-video styling discarded. Actual editor-control byte
+values are excluded even when their inverse glyphs exist. The glyph mapping
+includes supplementary-plane Unicode symbols; the caller receives UTF-8.
+Other control characters are retained as raw metadata, not treated as
+UTF-8 or Latin-1. If a requested tag contains one of these,
+that tag returns unsupported without preventing module playback or access
+to unrelated tags. The `rmt.text_encoding` option applies only to v1 names.
+ATASCII reference: Atari 800 Technical Reference Notes, Appendix G,
+https://www.atarimania.com/documents/atari-800-technical-reference-notes.pdf
+Unicode legacy-computing mapping proposal (ATARI8IG),
+https://www.unicode.org/L2/L2019/19025-aux-mappings.zip
+The internal `atari8_rmt_v2_inspect` also validates the draft RMX1 metadata
+segment, its required run-address segment and bounded typed extra segments;
+it reports whether PLR or TUN is present and exposes the metadata text as a
+borrowed ATASCII byte span. It neither executes display/player code nor
+interprets the proposed tuning data. This structural API is separate from
+playback, which accepts only the metadata-only subset described above.
+For FASTPLAY values 78, 100, 157, 312, 500 and 1000, 40 generated mono
+modules each matched 80 sampled frames against equivalent local ASAP SAP
+wrappers (19,200 register rows). The public adapter's duration and seek
+tests cover PAL/NTSC and mono/stereo. Extremely short intervals are modeled
+as ideal high-level calls; a `FASTPLAY 1` reference probe disagrees with the
+CPU-driven ASAP player, so this does not establish emulation of player-call
+overruns or cycle-exact timing at such rates.
+With NTSC selected in v2 metadata and equivalent SAP wrappers, 50 generated
+stereo modules for each FASTPLAY value 131, 262 and 524 matched 100 sampled
+frames against local ASAP. The cases combine wide note and effect parameters,
+tempo changes and multiple instrument table entries. This compares snapshots,
+not intermediate register writes or PCM fidelity.
+`atari8_rmt_v2_metadata_next` iterates the raw RMX records in order,
+preserving repeated keys and the original ATASCII values and quotes. It
+does not yet interpret playback-affecting tags; malformed or truncated
+records fail transactionally.
+`atari8_rmt_v2_segment_next` similarly exposes each validated extension's
+three-letter type, version digit and borrowed payload, in file order. It
+accepts optional binary-load markers and returns EOF or a transactional
+error without executing or interpreting PLR/TUN contents. This structural
+access does not make modules containing those segments playable.
+For playable v2 files, the MaktabaSauti tag interface exposes all RMX
+records in original order as `rmt.metadata.N.key` and
+`rmt.metadata.N.value` (zero-based). Repeated and unknown keys are retained,
+and values preserve their original quotation marks. Keys are ASCII; values
+are converted from supported ATASCII glyphs to UTF-8. An out-of-range index
+ends enumeration; control bytes in a value report unsupported for that tag.
+`rmt.declared_song_count` exposes an explicit SONGS declaration,
+`rmt.default_song` exposes DEFSONG (default zero), and `rmt.song.N.time`
+exposes the corresponding raw TIME value. These describe metadata, not a
+mapping from song numbers to standard-player sequence lines.
+Synthetic tests and three local external RMT modules (one mono and two
+stereo) pass; external files remain outside the repository. This checks
+the header and table layout, not individual instrument or track events.
+
+The reader accepts up to 256 entries in the track-address tables, including
+slots that cannot be selected in a sequence. Generated modules with 255 and
+256 entries and track 253 in channel 2 matched ASAP in all nine sampled
+registers over 100 frames. Sequence bytes `$fe` and `$ff` retain their jump
+and empty-track meanings even when those table slots exist. In the sampled
+classic driver, `$fe` in any sequence channel
+instead jumps to the address in bytes 2–3 of the line, after loading prior
+channels. This behavior is implemented, including their retained cursors;
+a generated second-channel jump matched ASAP for 100 register rows. This
+does not establish the behavior of every modified driver.
+Consecutive sequence jumps are followed until a pattern or a repeated
+address is reached, instead of stopping after 256 jumps. A generated chain
+of 256 jumps matched the classic reference for 100 sampled register rows;
+the public decoder test also checks playback and seeking for that module.
+Playback also follows jump addresses inside a sequence line; pattern
+advancement and cycle analysis retain the exact byte offset. Ten generated
+mono/stereo offsets matched a classic reference player for 1,000 register
+rows. Subsong inference follows those byte-offset jumps and avoids counting
+overlapping bytes as separate entries; start lines remain aligned and the
+result is heuristic when data and sequence bytes are shared.
+Playback also follows addresses before the sequence table when they lie
+inside the loaded segment. Mono and stereo examples matched the classic
+reference player for another 200 register rows; the public decoder test
+covers subsong selection, playback and seeking for this layout.
+For RMT8, a final jump on the second channel can end after four bytes;
+the player reads only the channels preceding the jump. A generated case
+matched the classic reference for 100 stereo register rows, and its
+public decoder test covers two cycles and seeking past the first jump.
+Ten generated mono/stereo non-leading jumps subsequently matched ASAP
+for 600 register rows, including jumps whose low or high target byte is `$fe`.
+Another 530-row reference-player SAP comparison covered a 256-row pattern:
+a track loaded before the jump resumed through an empty destination and
+changed the first channel's volume at row 511.
+With channels initially empty instead, the classic reference driver keeps
+an initially zero track pointer. Its countdown wraps after 255 rows and it
+reads track events beginning at address `$0000`. The standalone player
+models zero-filled memory below the classic player's zero-page workspace
+`$cb`, stopping before that workspace or the loaded module. For a module
+loaded at `$0001`, its first byte supplies the second byte of the first
+event; if it loads at zero, its actual data are used. The resulting muted
+notes can still set AUDCTL through instrument 0. Host memory outside the
+module is not defined by RMT, so this is a convention for the standalone
+player and does not predict later reads into unknown memory or workspace.
+A synthetic stereo loop previously diverged at frames 511 and 767 when
+initially empty channels retriggered; it now matches the classic reference
+for all 1,000 sampled frames.
+
+This fixes the previously documented stereo example (seed 902103, case 104):
+all 300 sampled register rows now match ASAP, including frame 261's right
+AUDCTL `$ff`. The following command reproduces that specific case, which is
+also checked when `RMT_ASAPSCAN` enables the optional reference suite. All
+105 original cases matched 31,500 register rows; a later run of 400 cases
+matched 180,000 rows. A separate 250-case speed-7 effect probe matched
+62,500 rows. These check sampled registers, not arbitrary host memory,
+intermediate writes, or PCM equivalence.
+
+    ASAN_OPTIONS=detect_leaks=0 python3 tests/probe_atari8_rmt_patterns.py \
+        build/rmt-regression/registers /path/to/asapscan --cases 105 --start-case 104 --frames 300 \
+        --seed 902103 --tracks 8 --instruments 8 --track-jumps \
+        --switch-instruments --long-pauses --multi-tables
+
+The standalone reader also exposes bounded track slices and decodes note,
+volume, pause, speed, jump and end events. It does not execute jumps or
+render instruments. Duplicate and absent track pointers are supported;
+malformed offsets and truncated events fail without advancing the cursor.
+The row scheduler wraps a full 256-byte track's index, including when the
+two bytes of an event straddle the end of the track. Synthetic fixtures
+matched local ASAP over 270 frame snapshots for repeated whole-track wrap
+and 129 snapshots for a note split across the boundary. The latter check
+stops before subsequent bytes would select an unavailable instrument.
+Both cases also match a stereo reference. Owned-stream tests check the
+calculated 256-row cycle length and exact seeking across the wrap in mono
+and stereo.
+Playback also supports tracks with different start addresses that share a
+suffix: the sequencer may read past a later track pointer and into sequence
+bytes within the load segment, while the standalone track-inspection API reports bounded
+slices. Synthetic stereo fixtures with sequential reading and a jump into
+the shared suffix each matched 100 local ASAP register snapshots; the
+optional reference suite repeats both checks.
+A stereo fixture with tracks continuing into sequence data matched 300
+local ASAP register snapshots; indexed reads remain bounded by the segment.
+A track can also start inside or after the sequence; a separate stereo fixture
+matched 300 ASAP register snapshots for the overlapping case. Standalone
+inspection accepts these addresses and bounds the slice at the next track,
+the segment end or 256 bytes; a preceding track is still bounded by a later
+sequence. Playback can follow shared suffixes beyond these inspection bounds.
+Instrument replay similarly permits its table and envelope to overlap other
+instrument data, while remaining bounded by the module and the 8-bit index.
+An overlapping stereo fixture matched 100 local ASAP register snapshots;
+standalone inspection still exposes separately bounded instrument slices.
+The replay view also permits instrument data to overlap sequence bytes,
+provided they remain inside the first load segment. A synthetic stereo
+fixture matched 300 register snapshots against local ASAP; this does not
+establish PCM or hardware timing equivalence.
+Playback also accepts an instrument beginning after the sequence's loop
+within the first segment. A synthetic stereo case matched 300 ASAP register
+snapshots; a public-decoder test covers playback and exact seek. Inspection
+also accepts such instruments and bounds each slice at the next track,
+instrument, or segment end; truncated headers remain invalid.
+The test program accepts local RMT paths and walks their track events; the
+three local modules above yielded 6,865 decoded events in 161 tracks.
+Sequence-line access now handles 4/8 channels, empty tracks, absolute
+jump addresses and a four-byte final stereo jump. Instrument lookup exposes
+the encoded header and a bounded raw slice; it does not interpret envelopes
+or emulate a player. Synthetic boundary tests and the same three external
+files cover 72 sequence lines and 37 present instruments. Real-file
+acceptance is not evidence of playback or musical correctness.
+An experimental per-track row cursor follows track jumps, expands pauses,
+reports speed changes and detects non-progressing command loops. It leaves
+state unchanged on errors and exposes track end to its caller. Synthetic
+tests cover those transitions; 10,304 rows from the three external modules
+were traversed without errors. Exact event timing, cross-channel ordering,
+pattern end semantics and fidelity against the original player remain to be
+established; this cursor is not yet connected to audio output.
+
+The local external ASAP converter can wrap an RMT module and its reference
+player as SAP, then the Sauti SAP machine executes that external input.
+The diagnostics `tests/trace_atari8_sap_memory.c` and
+`tests/compare_atari8_rmt_track_ref.c` inspect explicitly supplied guest
+RAM addresses; no reference player or music is bundled. For local
+Chicken Valley, song 0, mono, track slots 0, 2 and 3, the byte offset after
+each of the first 64 rows matches for all 192 comparisons. This probes
+position progression, not note, volume, speed, sound or whole-song
+behavior; it relies on the chosen driver's RAM layout and 8-frame speed.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/*.c tests/compare_atari8_rmt_track_ref.c \
+        -o build/compare_atari8_rmt_track_ref
+    # Generate REFERENCE.sap externally using asapconv -o REFERENCE.sap INPUT.rmt.
+    build/compare_atari8_rmt_track_ref INPUT.rmt REFERENCE.sap 0 0x280 0x284 0x288 8 64
+
+An experimental song-row interpreter now loads all channel tracks, follows
+sequence jumps, expands track rows and handles early track end or the module
+track length. It accepts a starting sequence line and reports per-channel
+events and speed. This is a work in progress, not an audio player: ordering
+of simultaneous speed changes and early end still needs focused reference
+tests, and instruments are not executed. `tests/compare_atari8_rmt_song_ref.c`
+compares active channel track addresses and offsets with a local external
+player wrapped as SAP. For Chicken Valley song 0, 1,300 successive rows
+(4,880 active channel positions, including the sequence loop) matched.
+It does not compare note values, sound, inactive channels or subsongs.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/*.c tests/compare_atari8_rmt_song_ref.c \
+        -o build/compare_atari8_rmt_song_ref
+    build/compare_atari8_rmt_song_ref INPUT.rmt REFERENCE.sap 0x280 0x284 0x288 1300
+
+The instrument envelope cursor validates its encoded bounds and loop,
+unpacks the two volume nibbles, distortion, command, parameter, filter and
+portamento, and advances one step per call. It does not execute these
+effects or calculate output levels. Synthetic tests and 64 steps per each
+of the 37 present instruments in the three local modules pass. External
+reference comparison for Chicken Valley instrument 4 matches the first
+16 post-tick envelope positions, including its final-step loop. Reference
+driver addresses are diagnostic inputs and not part of the playback API.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/*.c tests/compare_atari8_rmt_envelope_ref.c \
+        -o build/compare_atari8_rmt_envelope_ref
+    build/compare_atari8_rmt_envelope_ref INPUT.rmt REFERENCE.sap 4 0x2bb 0x2bf 0x2c3 16
+
+An experimental independent voice now converts an envelope command 1
+(direct AUDF) into POKEY AUDF/AUDC values for supported distortions. The
+caller supplies the effective 4-bit volume; AUDCTL, filtering, portamento,
+and some commands are
+explicitly unsupported. A synthetic tone drives the existing core and PCM
+integrator, producing nonzero samples. On an original synthetic RMT fixture,
+the first register pair matches external ASAP: `3C AF`. The following DAC
+command yields `F3 FF` in the reference. Later support for this command
+is described below. No claim of complete waveform fidelity follows.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_voice.c \
+        src/decoders/retro/atari8/atari8_pokey.c \
+        src/decoders/retro/atari8/atari8_core.c \
+        src/decoders/retro/atari8/atari8_pcm.c tests/test_atari8_rmt_voice.c \
+        -o build/test_atari8_rmt_voice
+    build/test_atari8_rmt_voice /tmp/sauti-rmt-voice-fixture.rmt
+    # Optional independent development reference, not distributed:
+    asapscan -d /tmp/sauti-rmt-voice-fixture.rmt
+
+An experimental RMT PCM stream now connects song rows and envelope voices
+to the shared POKEY core and integrator. It currently accepts engine
+speeds 1 through 4, direct-frequency, DAC and selected approximate pure-note commands,
+reporting UNSUPPORTED when
+other features occur. It has no seek,
+duration detection, repeat policy or public decoder registration. Synthetic
+mono/stereo tests produce audio and reject an unsupported modulation command at the
+tick where it is encountered. For the generated direct-frequency fixture,
+the alternating AUDF/AUDC pairs `3C AF`, `64 AF`, `3C AF` match external
+ASAP at the first three video frames. This is register-level evidence for
+one fixture, not a full PCM fidelity or format compatibility result.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_voice.c \
+        src/decoders/retro/atari8/atari8_rmt_player.c \
+        src/decoders/retro/atari8/atari8_pokey.c \
+        src/decoders/retro/atari8/atari8_core.c \
+        src/decoders/retro/atari8/atari8_pcm.c tests/test_atari8_rmt_player.c \
+        -o build/test_atari8_rmt_player
+    build/test_atari8_rmt_player /tmp/sauti-rmt-direct-player.rmt
+    # Optional external development reference:
+    asapscan -d /tmp/sauti-rmt-direct-player.rmt
+
+Corrected track volume decoding: the two volume bits in the first event
+byte are the low bits and the two bits in the second byte are the high
+bits. Independent synthetic probes cover all 256 track/envelope volume
+pairs against ASAP: rounded `(track * envelope + 7) / 15` matches all 256
+first-frame POKEY volume nibbles. The experimental player now applies this
+rule and retains track volume across rows, including volume-only track
+events. This does not validate all stereo interactions or all
+driver variants. Probe sources are original and generated fixtures remain
+temporary; the reference executable is external.
+
+    python3 tests/probe_atari8_rmt_volume.py /tmp/sauti-rmt-direct-player.rmt /path/to/asapscan
+
+Instrument speed 2 is scheduled twice per video frame while row duration
+remains in video frames. Synthetic PAL and NTSC tests check interval size,
+envelope stepping and row progression. On a synthetic PAL module, external
+ASAP reports `FASTPLAY 156`: its envelope advances on each player call and
+the first row lasts eight calls at song speed 4, agreeing with this model.
+This comparison uses the external player through the existing SAP machine;
+it does not establish cycle-exact PCM alignment. The local ASAP version
+rejects this particular short synthetic module at speeds 3 and 4; this is
+not a general limitation of ASAP or of the RMT format.
+
+    python3 tests/probe_atari8_rmt_speed.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapconv /path/to/asapscan --trace build/trace_atari8_sap_memory
+
+The player now schedules instrument speeds 1..4. For PAL this corresponds
+to 312, 156, 104 and 78 scanlines per call; the same number of calls is
+used per video frame when counting song rows. Synthetic tests check PAL and
+NTSC cycle spacing and row progression. On a separate local stereo RMT,
+ASAP accepts all four speeds and its first video-frame snapshots agree with
+the corresponding 1x player-call positions; converted SAP headers specify
+FASTPLAY 156, 104 and 78 for 2x, 3x and 4x. This checks reference timing
+and first-frame phase, not the experimental player's full 3x/4x audio or
+NTSC reference timing. A separate 4x local module now opens and reaches
+its first unsupported 16-bit bass effect after 481 PCM frames.
+
+    python3 tests/probe_atari8_rmt_speed.py INPUT.rmt /path/to/asapconv \
+        /path/to/asapscan --any-module --check-phase
+
+Pure distortion A, envelope command 0, now renders notes with an original
+equal-tempered calculation (A4=440 Hz, C3 as note 0, 1,789,773 Hz POKEY,
+28-cycle divisor). The generated 12-note base frequencies are calculated
+from the standard semitone ratio and do not reproduce a third-party table.
+Signed-byte envelope note offsets are supported; results outside 0..60
+produce silence. This is an
+approximate tuning mode, not faithful classic RMT tuning: against local ASAP
+on original synthetic fixtures, 45/61 AUDF values match, and notes 50..60
+in particular differ. Other distortions, tuning tables and many pitch effects
+remain unimplemented. The player is experimental and not registered publicly.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_voice.c \
+        tests/dump_atari8_rmt_notes.c -o build/dump_atari8_rmt_notes
+    python3 tests/probe_atari8_rmt_notes.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan --sauti build/dump_atari8_rmt_notes
+
+Commands 2 (add frequency), 3 (add to base note), 4 (accumulate frequency
+shift), and 7 (set base note or volume-only DAC) are implemented for the
+approximate pure-tone model. Shift affects subsequent note and DAC commands;
+the direct-frequency command is unaffected.
+Arithmetic follows 8-bit wrap; invalid note values silence the output. A
+synthetic external-player comparison covers commands 0, 1, 2, 3, 4 and 7,
+parameters 00, 01, FF and 80, over four ticks each, and four mixed-command
+sequences: 112/112 AUDF/AUDC pairs match ASAP for the chosen notes. This is
+not comprehensive effect or audio
+fidelity validation, and the known tuning discrepancies still apply.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_voice.c \
+        tests/dump_atari8_rmt_command.c -o build/dump_atari8_rmt_command
+    python3 tests/probe_atari8_rmt_commands.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan --sauti build/dump_atari8_rmt_command
+
+Volume slide now operates on an 8-bit fractional track-volume accumulator
+after the first envelope wrap, with the encoded minimum and track-volume
+changes respected. The voice API's caller remains responsible for scaling
+and slide; the experimental PCM player implements both. On original
+synthetic modules, 2,400 sampled volumes across 60 slide/minimum/track/
+envelope combinations match the external ASAP reference. A separate
+synthetic test covers a volume-only track event during the slide. This does
+not prove every combination, all driver variants, or exact timing in songs
+with other unimplemented effects.
+
+    python3 tests/probe_atari8_rmt_slide.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan --sauti build/test_atari8_rmt_player
+
+Instrument note/frequency tables now support fixed and cumulative modes,
+loop offsets and a step period of 1..64 calls. They are applied to the
+approximate pure-note path; direct-frequency envelope commands bypass the
+table while its cursor continues to advance. Synthetic comparison with
+external ASAP covers six table configurations, six envelope commands and
+12 ticks: 429/432 register pairs match. The three differences are the
+already documented approximate tuning at notes 5 and 6. More combinations,
+nonzero command parameters, unusual loop layouts and real-file output still
+need independent validation.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_voice.c \
+        tests/dump_atari8_rmt_table.c -o build/dump_atari8_rmt_table
+    python3 tests/probe_atari8_rmt_table.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan --first 0 --second 1 --sauti build/dump_atari8_rmt_table
+
+Delayed automatic frequency shifting now accumulates on each instrument
+tick after the configured delay; delay zero disables the automatic effect.
+It combines with command 4 and other supported note commands, while direct
+frequency remains unaffected. Synthetic comparisons against external ASAP
+cover delays 0, 1, 2 and 4, shifts 0, +1 and -1, and five mixed commands:
+174/174 AUDF/AUDC pairs match for the selected note. This does not validate
+other distortions, every delay value, or complete PCM playback.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_voice.c \
+        tests/dump_atari8_rmt_modulation.c -o build/dump_atari8_rmt_modulation
+    python3 tests/probe_atari8_rmt_modulation.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan --sauti build/dump_atari8_rmt_modulation
+
+The three documented vibrato levels now follow periodic triangular patterns
+after the same effect delay, and combine with automatic frequency shift and
+the supported envelope commands. The external synthetic modulation probe
+now covers 654/654 matching register pairs across delays, levels, shifts and
+selected command interactions. This establishes those cases only; other
+distortions, instrument speeds, full-song timing and PCM fidelity need more
+testing. The tuning approximation remains unchanged.
+
+Bass distortions C and E now have experimental independent tuning derived
+from POKEY's documented poly4 periods and divider residue constraints.
+They both write AUDC distortion C; their allowed divider classes and target
+octaves differ. The nearest allowed frequency is calculated from equal
+temperament, without copying a tracker tuning table. Bass C can be unstable
+depending on POKEY phase, and the resulting tuning is not classic-RMT exact.
+Hardware behavior reference: https://www.atari.org.pl/artykul/znieksztalcenie-c-w-generatorze-dzwiekowym-pokey/46
+
+Local Chicken Valley now renders a 10-second prefix without an unsupported
+feature (480,000 output frames, 479,866 nonzero); previously it stopped at
+15,402 frames on bass E. A 500-video-frame register comparison against
+external ASAP gives AUDF/AUDC exact matches by channel: 500/444, 500/500,
+80/500, 496/500; AUDCTL 500/500. These are counts out of 500, not a claim
+of audio fidelity: channel 3's approximate bass tuning and channel 1 volume
+remain substantial differences, and the POKEY model itself is experimental.
+The diagnostic only supports mono PAL output and keeps reference music and
+executables outside the repository.
+
+Follow-up: fixed retained fractional slide phase causing a volume-only row
+to round above its newly selected track volume. A synthetic 7-to-5 volume
+change with envelope 9 now matches the external reference, and the previous
+2,400 synthetic slide comparisons still pass. Chicken Valley then matched
+all four AUDC registers through 1,070 complete video-frame rows (21.4s):
+AUDF/AUDC by channel 1070/1070, 1070/1070, 142/1070, 1062/1070; AUDCTL
+1070/1070. At the next row the experimental player returns UNSUPPORTED on a
+non-pure distortion. Bass and four high-note discrepancies remain; these
+figures are register comparisons, not a PCM or whole-song fidelity claim.
+
+Subsequently enabled note-based POKEY distortions 0, 2, 4 and 8, using the
+same independent approximate note mapping as distortion A and the requested
+AUDC waveform bits. Synthetic reference probes show that ASAP uses the
+same AUDF mapping for all five distortions across the 61 measured notes;
+Sauti retains the previously documented 45/61 exact matches per distortion.
+Local Chicken Valley now renders 180 seconds including a loop (8,640,000
+frames; 8,391,233 nonzero) without UNSUPPORTED. In 8,500 PAL video-frame
+register comparisons, each AUDC and AUDCTL matches 8,500/8,500; AUDF by
+channel matches 8,380, 8,428, 3,716 and 8,132 respectively. This is not
+proof of waveform, full-format or general-song fidelity; the bass and tuning
+differences remain significant.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_voice.c \
+        src/decoders/retro/atari8/atari8_rmt_player.c \
+        src/decoders/retro/atari8/atari8_pokey.c \
+        src/decoders/retro/atari8/atari8_core.c \
+        src/decoders/retro/atari8/atari8_pcm.c tests/dump_atari8_rmt_registers.c \
+        -o build/dump_atari8_rmt_registers
+    python3 tests/compare_atari8_rmt_registers.py INPUT.rmt /path/to/asapscan \
+        build/dump_atari8_rmt_registers 500
+
+
+### Targeted CPU/POKEY trace diagnostic
+
+Added optional machine observers (disabled by default) and standalone
+`tests/trace_atari8_sapb.c`. It replays from open and records boundary
+snapshots in a selected zero-based interval range, including the initial
+boundary and each completed interval. Optional `--events` emits CPU
+instruction-boundary snapshots and raw POKEY write attempts in execution
+order, capped at 300,000 combined events per run. The final marker reports
+whether the cap was reached. B/C INIT is not traced; D/S INIT is part of
+playback. CPU cycles in the trace are master cycles relative to playback
+open, not the CPU-only counter. No scheduler policy or mixer changed.
+Register snapshots are per Sauti interval, not necessarily aligned with
+ASAPSCAN video-frame dumps; compare phase and cadence before attributing
+mismatches to POKEY. Reference tooling and generated traces stay local.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/*.c tests/trace_atari8_sapb.c \
+        -o build/trace_atari8_sapb
+
+    build/trace_atari8_sapb INPUT.sap 0 frame-restart 0 1000 > build/trace-boundary.tsv
+    build/trace_atari8_sapb INPUT.sap 0 frame-restart 700 50 --events > build/trace-events.tsv
+
+Observer regression and real reference comparison pending local execution.
+
+
+### Relative phase isolation (2026-11-28)
+
+Local 27bde1d: strict C99 trace renderer and machine observer test PASS.
+Face of the Galaxy, NTSC, song 0, explicit frame-restart: all 20,718
+boundary AUDF/AUDC/AUDCTL snapshots equal external ASAPSCAN -d rows.
+This does not establish equal within-frame writes. A local NTSC SAP-R
+derived from the same snapshots gives full-second RMS correlations
+SAP-B/ASAP .963729, SAP-R/ASAP .968888, SAP-B/SAP-R .966764.
+Last ten complete seconds: -.006920, -.640435, .174271 respectively.
+Largest discrepancies 339--342s coincide with repeated active tone AUDF
+in 41/60, 45/60, 47/60, 47/60 frames. AUDCTL is always zero.
+
+Independent isolated-channel fixtures changing channel 2 AUDF to 12
+after 60 calls yield relative phases (degrees):
+
+| Initial AUDF | Sauti | ASAP |
+|---|---:|---:|
+| 12 | 0 | 0 |
+| 13 | 55.38 | 27.69 |
+| 14 | -83.08 | 83.08 |
+| 19 | 69.23 | -96.92 |
+| 31 | -96.92 | -152.31 |
+
+Removing STIMER and explicitly holding/releasing SKCTL during INIT do
+not change these relative phases. Both renderers show old 32-tick
+half-period followed by new 13-tick half-period in the AUDF=31 test.
+Measured ASAP effective NTSC clock depends on output rate (32/96 kHz:
+1789760.614 Hz; 44.1 kHz: 1789835.950 Hz; 48 kHz: 1789633.338 Hz);
+Sauti at 48 kHz: 1789773 Hz. No change to Sauti clock. Absolute PCM
+phase comparisons must account for timing origin and reference rate
+error. No physical-hardware correctness claim.
+
+New diagnostic compare_atari8_phase_transition.py starts both channels
+at AUDF=12, changes the second to 31 after 30 player calls, then back
+after a controlled number of calls. Isolate each channel by zeroing
+volume only. Measure relative phase before and after each excursion.
+This removes unequal initial periods as a confounder; still not a
+hardware oracle. Execution pending. No production decoder changes.
+
+
+### INIT phase divergence: diagnostic results
+
+All six frequency excursions match ASAP relative phase (rounded to
+.01 degree): +55.38, +13.85, -27.69, -27.69, +83.08, +166.15.
+An additional seven excursions starting at PLAYER calls 1, 2, 3, 5,
+10, 20, 29 and returning at call 60 also match: -152.31, -110.77,
+-166.15, -83.08, -69.23, +55.38, +138.46. Initial equal tones have
+zero relative phase in both renderers.
+
+Absolute first PLAYER entry is master cycle 29883 in both traces.
+Adding 0/14/28/56/112 NOPs ahead of INIT POKEY configuration gives
+Sauti relative phase -96.92/-96.92/+166.15/+166.15/+166.15 degrees;
+ASAP remains -152.31 in all five variants. Sauti preserves timer state
+during INIT and alignment, while upstream ASAP explicitly mutes all
+channels during INIT and unmutes afterward; its mute operation disables
+channel tick scheduling, then restarts ticks on unmute. See upstream
+epi/asap asap.fu PlaySong and pokey.fu PokeyChannel.SetMute. This
+explains the observed difference; exact local ASAP revision and
+experimental startup-state comparison remain to be verified.
+SAP specification mandates initial register values but does not by
+itself establish a unique timer phase. Do not copy reference code or
+treat its initialization policy as proof of physical hardware fidelity.
+Keep existing clock, reload and production scheduler unchanged.
+
+
+### Experimental post-INIT sync (renderer only)
+
+`--sync-init-timers` (last option) requires explicit SAP-B frame-restart,
+AUDCTL=0, enabled slow clock and IRQEN=0 at open. After successful INIT,
+force a common first 28-cycle timer tick one master cycle after playback
+origin and uniform output latch values. This is an original diagnostic
+approximation of simultaneous startup, not a physical hardware model or
+a port of reference code. Preserve CPU, RAM, register values and noise
+state. No changes to production decoder, API, seek or defaults.
+Run `tests/compare_atari8_init_sync.py --asap /path/to/asapconv` after
+rebuilding the renderer to compare nine unequal-initialization cases
+and six frequency excursions against baseline and ASAP. Pending local
+compilation and validation; do not promote on reference agreement alone.
+
+
+### Post-INIT sync outcome: reject production promotion
+
+Local 1c81385: strict C99 renderer compilation PASS; all 15 synthetic
+relative-phase comparisons match ASAP to 0.01 degree with explicit
+sync, including all six previously matching excursions. Real Face of
+the Galaxy SAP-B NTSC song 0, 345.730 seconds: 16,595,040 PCM frames,
+20,718 calls, zero skipped deadlines, 2,221 abandoned calls unchanged.
+
+| One-second RMS correlation | Baseline restart | Init sync |
+|---|---:|---:|
+| 0--345s | .963729 | .954114 |
+| 300--330s | .517399 | .464727 |
+| 330--345s | .138423 | -.335876 |
+| 335--345s | -.006920 | -.431217 |
+| 339--343s | -.229795 | -.432250 |
+
+Reject production promotion. Keep the opt-in renderer experiment as a
+diagnostic, not a physical-hardware claim. Initial timer state alone
+does not resolve the real-song discrepancy. Next isolate active
+equal-frequency pairs around 339--343s using actual within-frame
+frequency/control write timing and channel-relative phase, not another
+global reset. No production decoder changes.
+
+
+### Whole-song write comparison diagnostic
+
+Targeted frames 20341--20348 show the same direct STA register order and
+values, with small differences in instruction/bus timing; equal AUDF B6
+on channels 2/4 and nearby B5 on channel 3. New trace option `--writes`
+uses the existing 300,000-event cap but omits instruction records.
+`tests/compare_atari8_writes.py` compares full NTSC mono SAP-B traces
+with external ASAPSCAN CPU traces, recognizing direct absolute STA to
+D200--D20F only. It flags unequal sequences rather than silently
+aligning them, and separates repeated values from changed values.
+Reference timestamps are nominal STA completion (entry +4), aligned
+to the nine-cycle host grid, not reference bus observations. Refresh
+stalls and other store forms can affect the comparison. Pending local
+execution. No production behavior changes.
+
+
+### Whole-song write comparison result and timing replay
+
+Local 6afe5c5 strict C99 trace build PASS. Face of the Galaxy: 20,718
+of 20,718 frames match direct STA address/value sequences; 147,976
+writes per renderer, zero unequal sequences. Changed values/strobes
+25,528; nominal Sauti-minus-ASAP timing differences 0--9 master cycles.
+Reference upstream ASAP handles nine refresh cycles as a scanline
+event; Sauti distributes them at cycles 25,29,...,57. The timing
+comparison is not a physical bus oracle. Test causality by exporting
+the two audio-only schedules with compare_atari8_writes.py --replay-out
+and replaying each from the same Sauti post-INIT state with the
+standalone renderer --replay-writes=PATH (last option). No CPU is
+executed after INIT. First require byte-identical baseline replay PCM;
+then compare shifted schedule RMS. Only mono SAP-B frame-restart and
+D200--D208 writes supported. No production changes; local validation
+pending.
+
+
+### Timing replay outcome
+
+Local f19a177 strict C99 renderer build PASS. Original write replay is
+byte-identical to ordinary playback (SHA-256
+19f556b97dd4d101ec58f899f9b8834c33dd812f28359e525926bd4ba6d417a9).
+Both schedules replay all 147,976 events and produce 16,595,040 frames.
+
+| RMS correlation vs ASAP | Original | Reference timing replay |
+|---|---:|---:|
+| 0--345s | .963729 | .961225 |
+| 270--300s | .287572 | .328608 |
+| 300--330s | .517399 | .486260 |
+| 330--345s | .138423 | .138425 |
+| 335--345s | -.006920 | -.006968 |
+| 339--343s | -.229795 | -.229860 |
+
+Reject promotion of the timing change. The isolated timing shift does
+not resolve the final passage. This is not a hardware validation of
+either refresh implementation. Next compare individual audio channels
+and relative phase of the equal-frequency channel 2/4 pair, without
+fitting more global parameters to this single song. The new script
+uses audio-only replay with other channels' AUDC volume cleared,
+leaving their timer activity intact. ASAP user mute disables selected
+timers, so the comparison is restricted to the observed AUDCTL=0
+independent-channel profile, not linked/filter configurations.
+INIT volume in Sauti is not rewritten before the first playback
+writes; ignore initial second. No production changes.
+
+
+### Channel isolation and volume-zero phase
+
+Local ed2f19b: independent channel RMS correlations (seconds 1--344)
+are .995560, .999046, .996633, .997540 for channels 1--4. Tail
+335--344: undefined, .762013, .998283, .979337. Channel 4 minus
+channel 2 phase near frame 20343 is -160.33 degrees in both engines.
+Summing isolated PCM does not fix tail correlation (.011960 versus
+mixed -.006920). The largest pairwise cross-energy discrepancy is
+channels 2/4 (2457734.10 in PCM squared units), then 2/3 (1249353.43)
+and 3/4 (765736.44). Reference-clock rescaling changes tail
+correlation to .071567; insufficient to resolve the discrepancy.
+
+Upstream ASAP pokey.fu PokeyChannel.SetAudc/Slope uses a signed
+amplitude that loses its sign at volume zero. Original two-channel
+NTSC fixtures with equal AUDF=12 and one channel set to AUDC=A0
+temporarily show Sauti relative phase 0 degrees for all seven
+mute durations (1,2,3,5,10,30,60 frames); ASAP shows 180 degrees
+for 10 frames and 0 otherwise. This confirms a specific reference
+phase divergence on volume-only writes, not a proof that it explains
+all real-song differences or that Sauti is universally hardware-exact.
+Keep oscillator phase independent of volume. Do not imitate the
+reference behavior. Next validate against a separate hardware-oriented
+emulator or physical POKEY, and add a native regression for phase
+continuity at zero volume. No production changes.
+
+
+### Native zero-volume regression
+
+Added `test_mute_phase` to the existing POKEY unit suite. It compares a
+continuously audible generator against an otherwise identical generator
+temporarily set to volume zero: 8,000 combinations across PAL/NTSC,
+28/114 divisors, four channels, five AUDF values, four waveform modes,
+and five initial offsets and mute durations each. Check counter, output
+latch, prescaler phase and restored level. This is a native invariant
+test, not a hardware measurement. Production implementation unchanged.
+Local strict C99 compilation and execution pending. Independent
+reference remains necessary for remaining hardware-timing questions;
+do not tune to ASAP's volume-zero phase inversion.
+
+
+### Standard-scheduler failure recheck and forward seek
+
+Local strict POKEY regression at 4db721f passed all 8,000 new
+mute-phase combinations. All 12 legacy full-duration compatibility
+rows still fail the standard PLAYER budget (machine status 4).
+B: Chromatics 0 completed calls, Face 729, Get Lucky 6771,
+Graphic Demo 8 6912. Face/Graphic Demo reach zero/BRK loops.
+D: five self-loop waits (Lemmings, Microx 4, Cygnus Lyrae,
+Star Pawns, Vaxeen 4U); three other long-running sample-related
+loops (Microx 3, Photographic, Poison). No blanket watchdog increase,
+no name-based hacks, and no forced standard-policy promotion.
+The explicit frame-restart mode remains available; fidelity and
+independent reference checks are not complete. Altirra GUI testing
+was inconclusive (program error), not a hardware oracle.
+
+Forward executable SAP seeks now clone the private decoder state
+and unread PCM, rebind CPU bus and capture sink contexts, discard
+only the remaining distance, and commit on success. Backward/reset
+seeks still replay from the beginning. No change to scheduling,
+resource limits, public adapter registration or SAP-R. Extended
+PCM equality targets exercise within-buffer and forward interval
+crossings. Strict regression/sanitizer execution pending.
+
+
+### Bounded seek checkpoints
+
+Local e9eb71c strict SAP-B/C/D/S regression PASS. Executable SAP
+streams now cache at exact ten-second output positions reached during
+read or seek. Up to 32 immutable states in a bounded circular index;
+each checkpoint holds at most 65,536 unread frames. Checkpoint
+allocation failure leaves playback unaffected. Choose the nearest
+state at or before the target (including the current state), clone
+it and replay the remaining distance. Failed seek retains the old
+playback state; valid intermediate cache entries may remain. Reset
+starts fresh, with the cache still available for later seeks.
+Added sample-exact backward/forward/reset tests for PAL mono standard
+and NTSC stereo restart, asserting actual discarded-frame counts.
+No change to SAP-R, scheduler policies or seek budget. Build,
+regression and sanitizer validation pending.
+
+
+### Optional offline automatic scheduler selection
+
+Local b473ecd: all seven strict C99 ASan/UBSan/leak-check test suites
+PASS, including the new checkpoint regressions. Add an opt-in
+`atari8_sapb_select_mode` and common `atari8_sap_stream_open_auto`.
+Execute the entire declared duration without publishing PCM; retry
+from INIT in restart mode only after standard playback B/D PLAYER
+budget exhaustion. Never retry INIT, JAM or I/O faults. Mode remains
+fixed for read/seek/reset/repeat. Absent/invalid TIME or a duration
+above the supplied per-pass ceiling returns LIMIT. SAP-R does not
+need scheduler selection. This intentionally trades startup cost
+for deterministic PCM and compatibility; callers can use explicit
+mode or cache a separately validated decision. No default change.
+This validates execution, not music fidelity. Added synthetic late
+failure, mode stability, missing TIME, duration ceiling and JAM tests.
+Local build and real corpus validation pending.
+
+Local 9212ffe strict synthetic SAP regression PASS. Added standalone
+selector and targeted report-driven real-file check (all compatibility
+rows plus four standard controls by default). No decoder changes.
+Real-file results pending.
+
+Local 626a791: targeted real-file selector test 16/16 PASS at 48 kHz,
+all 12 B/D compatibility rows selected restart, four Aki controls
+selected standard. No WAV files generated. This is execution-policy
+validation, not independent hardware or PCM fidelity certification.
+Added synthetic D auto-vs-explicit PCM/seek and common auto-open
+checks for B/C/D/S/R (R bypasses the duration ceiling). Local strict
+and ASan/UBSan validation pending. Automatic preflight is synchronous
+and optional; unknown TIME cannot be certified by this selector.
+
+Local 119f358 sanitizer run stopped at the common auto-open assertion:
+the ownership test intentionally zeroed the input before auto-open.
+Reorder tests, preserve ownership check and print type/status on failure.
+No decoder changes. Rerun sanitizer test to confirm.
+
+
+### SAP engineering checkpoint
+
+Local 706e5fc strict C99 ASan/UBSan/leak-check SAP suite PASS
+after correcting the destructive fixture ordering. Common auto-open
+covers all five SAP types; synthetic B/D restart PCM matches explicit
+mode, including reset/seek cases. The previous full seven-suite
+sanitizer run at b473ecd passed; no scheduler/POKEY changes since then
+other than the opt-in preflight API.
+
+Coverage: 8,349 ASMA executable SAP subsongs executed, 8,339 at
+positive declared TIME and ten at a bounded 60 seconds. All 12
+previously identified compatibility rows selected restart, four
+standard controls remained standard. SAP-R has separate fixture
+coverage. This is an internal implementation milestone, not a
+release certification or a claim of bit-exact physical POKEY.
+Remaining: independent hardware/phase validation, unresolved
+reference envelope differences, optional synchronous preflight cost
+and unknown-duration policy, backward SAP-R replay cost, production
+adapter/provenance review after the Atari8 family is complete.
+The 32-entry checkpoint cache accelerates executable SAP seeking only
+when a suitable cached state exists; reset remains deterministic.
+No change to production registration or default scheduler.
+
+### Register SAP-R seek checkpoints
+
+The owning common stream now caches up to 32 ten-second SAP-R states
+while reading or seeking. Each state contains the POKEY generators,
+PCM integrator, register frame cursor and immutable owned-input
+reference. Forward/backward seeks select the nearest valid earlier
+state, then use sample-exact low-level replay; final EOF validation
+is preserved. Allocation failure only disables cache acceleration.
+Reset preserves cached states. Low-level SAP-R API and scheduler
+policies are unchanged. Common last-seek replay diagnostic covers
+all five types. Added PAL mono/NTSC stereo PCM equality, replay count,
+EOF and reset tests. Strict build and sanitizer validation pending.
+
+Local c022ba6 strict C99 and ASan/UBSan/leak-check SAP regression
+PASS, including PAL/NTSC SAP-R checkpoint tests.
+
+### Execution-only preflight acceleration
+
+During optional automatic scheduler selection only, advance the exact
+PCM sample clock and frame counter without mixing or integrating audio.
+CPU, POKEY, IRQ, master cycles and watchdogs still execute normally.
+INIT remains unchanged. The disposable preflight state is never used
+for listening; actual playback always opens a fresh full PCM state.
+Explicit playback and diagnostic NULL-sink users keep normal mixing.
+Tests compare full and count-only execution for B mono/stereo PAL/NTSC,
+both schedulers and four rates, including RAM, core state and clocks.
+Local regression, compatibility rerun and performance measurement pending.
+
+Local 1869417 strict SAP suite PASS; real selector recheck 16/16
+PASS. Single ASUS measurement Face of the Galaxy: 10.983 s before,
+8.250 s after (24.9% wall-time reduction; approximately 1.33x).
+
+### Caller-owned scheduler decision cache
+
+Optional common open_cached uses a process-local FIFO of 16 exact
+source copies, each at most 1 MiB (16 MiB payload ceiling). Key also
+includes requested song, sample rate and max_ms. No filename, weak
+hash or stale persistent decisions. Only successful auto-opens are
+cached. Hits skip preflight but still perform normal playback open.
+SAP-R, oversized inputs, NULL cache bypass caching. No shared global
+state; caller synchronizes use of a shared cache. Cache lifetime is
+independent of open streams. Added standard/restart hit, PCM equality,
+changed content, rate/song/limit, JAM and ownership regressions.
+Strict and sanitizer validation pending. No production registration.
+
+### Functional SAP freeze checkpoint
+
+Local be80f83 strict C99 regression PASS and ASan/UBSan/leak-check
+SAP suite PASS. Scheduler cache tests cover standard/restart hits,
+exact content identity, song/rate/ceiling isolation, failure handling
+and independent stream ownership. All five SAP types have common
+pull playback and bounded seek checkpoints. The 16-entry cache is
+optional and process-local. No claim of full hardware fidelity or
+production readiness. Stop adding auxiliary SAP features for now;
+focus on independent POKEY timing/phase validation, including the
+known Face of the Galaxy tail discrepancy. Do not tune blindly to
+ASAP or alter the default scheduler. Keep Atari8 integration deferred
+until the family is ready. Real hardware or independent emulator
+validation remains outstanding.
+
+### Independent AltirraBridge STIMER experiment
+
+Local AltirraBridge headless test (PAL): fast independent timer 1
+AUDF 0/1/3/12/31/63/127/255 steady IRQ intervals 4/5/7/16/35/67/131/259
+cycles; initial IRQ at period+4 (extra T+1 events for AUDF 1 and 31
+in a reused timer, not explained). Changing AUDF 63 to 12 after STIMER
+at delays 0/1/2 produces IRQ 20/36/52; delays 3/4/5/6 produce 71/87.
+These are emulator observations, not measurements on physical POKEY.
+Consistent with Avery Lee, Altirra Hardware Reference Manual,
+chapter 5 timer reload timing (2024-09-21 revision, p.108).
+Implement original opt-in two-stage STIMER prototype: latch reload at
+T+3, apply at T+4. Default reset and playback behavior unchanged.
+Tests cover all 256 fast timer 1 periods and the observed AUDF boundary
+in both standards; only PAL measured against the reference so far.
+Old pending IRQ/borrow cancellation, slow clocks, joined timers,
+ordinary reload deadlines and repeated STIMER writes remain unverified.
+Do not enable by default until independent regression evidence exists.
+Local strict test pending.
+
+Local 0443673 strict POKEY suite PASS. AltirraBridge PAL slow timer 1
+steady periods match (AUDF+1)*divider for both 28 and 114 divisors,
+AUDF 0/1/3/12. Relative to a preceding IRQ, with AUDF=3, STIMER at
+D=0..5 yields first IRQ 4*divider-D; at D=divider-5..divider it
+yields 5*divider-D. This demonstrates preserved slow divider phase
+relative to observed IRQ, but does not establish the precise edge
+ordering or propagation delay. Added external probe to narrow the
+boundary and measure joined high-timer intervals for both pairs.
+Run with external SDK; no production changes. Probe execution pending.
+
+Local 3c677f3 external PAL probe: 16/16 joined high-timer steady
+periods match, both pairs, fast N=0/1/64/255/256/320 and slow N=3.
+N=0 fast has a transient first sequence 3/8/7/7; no claim that
+initial pipeline is exact. Slow STIMER sweep: last delay giving
+4*divider-delay is divider-8 (20/106); at divider-7 first IRQ jumps
+by one full divider. This is consistent with separate slow-clock
+pulse and IRQ timing rather than an immediate IRQ. Reference manual
+chapter 5 describes slow clock initialization and low/high timer
+underflow offset. Existing experimental STIMER model has not been
+shown to reproduce these boundaries. Add external --phase probe
+for SKCTL release and paired IRQ lag. No production changes.
+
+Local 6b63417 external PAL phase probe: SKCTL release unlinked
+IRQST first values 25/53/109 (div28), 84/198/426 (div114), AUDF
+0/1/3. Published hardware manual gives 24/83 for AUDF0, one cycle
+less than bridge observations. Linked low/high IRQ separation is
+3 cycles across all 12 measured configurations (both slow divisors
+and fast, N=0/1/3/64). Experimental model only: shift effective slow
+counter tick by three cycles relative to polynomial clock, delay low
+or unlinked IRQ observation three additional cycles and linked high
+IRQ six. These are phenomenological offsets, not a validated silicon
+pipeline. STIMER sweep should preserve divider phase and reproduce
+observed boundary; test all offsets for both divisors. Audio waveform
+edge timing, pending borrow cancellation, IRQEN propagation and mode
+transitions remain unverified. Default playback remains unchanged.
+Local strict regression pending.
+
+Local e26303b strict POKEY suite PASS, including experimental STIMER
+and slow IRQ phase regressions. Add renderer-only --experimental-timing
+option (last argument) and internal open_model to enable the prototype
+before INIT on every active chip. All existing open_mode callers still
+use legacy timing. Reject combinations with write replay, post-INIT
+sync or midstream scheduler switch. First real-song A/B validation
+pending; no change to public adapter, preflight or default playback.
+Comparison against ASAP is a diagnostic, not an independent audio
+oracle. AltirraBridge IRQ agreement does not certify waveform phase.
+
+Local b6a4150 experimental timing render Face of the Galaxy: full
+16,595,040 PCM frames, 20,718 calls, 2,221 abandoned, zero skipped,
+same execution counts as legacy. One-second RMS correlations versus
+ASAP (legacy -> experimental): full .963729 -> .968432; 300--329
+.517399 -> .527828; 330--344 .138423 -> .176863; 335--344
+-.006920 -> .083959; 339--342 -.229795 -> -.229797. Modest envelope
+agreement improvement, critical tail discrepancy unresolved. Not a
+waveform or hardware fidelity measurement. Retain experimental flag;
+no default promotion. Next gate: compatibility on remaining B/D
+restart rows and independent audio-phase evidence.
+
+Local 1c62f02: all 16 A/B rows rendered to exact expected shape.
+Full RMS correlation versus ASAP increased in eight and decreased in
+eight. Major regressions: Get Lucky .968244 -> .854955; Microx song 3
+.273549 -> -.261892. Lemmings tail .937084 -> .709034, Star Pawns tail
+.839705 -> .616016. Face full .963729 -> .968432. No default promotion.
+Separate the two experimental components into independent diagnostic
+flags; combined flag preserves previous behavior. Add --split and
+repeatable --only to comparison script for targeted ablation. This
+separates hypotheses, not a search for a song-specific workaround.
+Strict POKEY test and render comparison pending. No default change.
+
+Local 97c1b0d split test 4/4 rendered. STIMER-only metrics identical
+(to reported precision) to legacy for Face, Get Lucky, Microx 3/4;
+slow-IRQ-only metrics identical to combined. Regressions therefore
+isolated to the slow-timing experiment in this sample, not proof of
+sample-exact STIMER equivalence. Add bounded trace comparison of
+legacy vs slow-timing for Get Lucky and Microx 3: CPU/clock boundaries,
+register snapshots, pending IRQ, waveform latches, write sequence and
+timestamps. Capped trace explicitly reported. No decoder changes.
+Local trace run pending.
+
+Local 5c7b119 trace comparison, first 500 intervals (501 boundaries):
+Get Lucky 9,229 and Microx song 3 73,836 playback POKEY writes,
+all address/value/timestamp sequences identical, neither trace capped.
+CPU/clock, register and pending IRQ boundary snapshots identical.
+Waveform latch divergence first at boundary 1 and 162 respectively.
+This localizes the observed early divergence to audio generator state,
+not proof of identical CPU execution over the entire songs. IRQ
+measurements alone cannot determine the waveform phase. Keep both
+experimental timing flags opt-in; obtain independent recorded PCM
+or direct waveform state before further changing the phase model.
+
+Independent full AltirraSDL headless AUDIO_RECORD (NTSC, 44.1 kHz,
+16-bit mono) succeeded. Equal AUDF=12, pure tone, volume=3, common
+STIMER, then volume-only channel isolation: mixed RMS divided by
+sum of individual RMS values CH1+2 .999769, CH1+3 0, CH2+4 0,
+CH3+4 .999771. Confirms modeled relative channel polarity under this
+configuration, not absolute phase or waveform fidelity in all modes.
+Add external probe of phase preservation through temporary volume zero
+for same-polarity and opposite-polarity pairs (1/2, 2/4), exact NTSC
+mute intervals 1/2/3/5/10/30/60 frames. Separate recordings, middle
+half RMS, normalized to single-channel control. Local probe pending.
+No production changes.
+
+Local 7d8c05f independent mute phase probe: all 14 cases preserve
+relative phase after volume zero and restoration; same-polarity ratio
+.999745--.999808, opposite-polarity ratio zero. No 180-degree flip
+at 10 frames (unlike earlier ASAP experiment). This agrees with
+Sauti for the tested modes, not a certification of general fidelity.
+Add AUDF reload boundary PCM probe and matching native digital phase
+probe. Temporary AUDF 12->25->12 should either introduce a half-
+period phase inversion or leave phase unchanged, depending on reload
+capture timing. Compare observed cancellation/addition, not absolute
+PCM RMS between models. NTSC SKCTL reset/STIMER setup, 16 delays
+350--365. Local comparison pending. No decoder changes.
+
+Local 6da4c92 NTSC PCM phase probe: temporary CH2 AUDF 12->25->12
+changes the final phase when written through cycle 361 inclusive,
+not from 362 onward. Native legacy/STIMER-only threshold is 355;
+slow IRQ/combined threshold is 358. Thus 7- or 4-cycle disagreement
+in effective capture boundary, not necessarily waveform edge delay.
+Do not shift all counter/IRQ timing to fit this single experiment.
+Add --audf-reload direct CH2 IRQ probe around independently measured
+first IRQ, both slow dividers and AUDF 3/12. First and next IRQ gap
+separate reload capture from waveform phase; no PCM or source import.
+Local run pending. Production behavior unchanged.
+
+Local 2120a16 CH2 NTSC IRQ probe: all 44 offsets across div28/114,
+AUDF 3/12 have unchanged first IRQ (109/361/426/1452). Next gap
+is twice the original period through IRQ-2 inclusive, unchanged
+from IRQ-1 onward. Experimental slow event currently precedes IRQ
+by three cycles: capture AUDF two cycles after that event, with
+provisional reload safe before the next slow tick. Apply only to
+unlinked slow timers outside two-tone; cancel pending reload on
+timer restart, SKCTL initialization, async reset or STIMER apply.
+No change to default timing, IRQ event or waveform edge. Native
+regression tests cover the 44 measured combinations plus PAL model
+predictions (88 cases). Strict tests pending. Earlier IRQ-disabled
+PCM phase threshold 362 differs from IRQ-enabled reload threshold
+360; do not treat both observations as a single confirmed edge.
+
+Local 6b75e5c strict POKEY suite PASS, including all 88 slow
+AUDF capture regressions. Native phase threshold now 360 for
+slow/combined, legacy/STIMER-only 355. Matches IRQ-enabled Altirra
+reload threshold but not earlier IRQ-disabled PCM threshold 362.
+Add --irq-compare: identical PCM procedure with IRQEN=0 and IRQEN=2,
+delays 356--364, same register setup and cycle-step chunk sizes.
+This tests whether IRQ configuration explains the discrepancy; no
+assumption that it does. No production changes. Local run pending.
+
+Local 5b8ab06 NTSC PCM IRQEN A/B: all 18 observations agree with
+threshold 362 when IRQEN=0 and 360 when IRQEN=2. The only changed
+configuration is enabling CH2 IRQ. Ratios below the threshold are
+zero and at/above it approximately one. The current experimental
+native threshold 360 matches the IRQ-enabled reference and its
+period probe. The IRQ-disabled reference differs by two cycles.
+No evidence from physical POKEY establishes that this dependence
+is a silicon property; an emulator implementation difference remains
+possible. Do not introduce IRQEN-dependent audio timing solely to
+match Altirra. Retain both timing flags as opt-in. Re-run the
+full-duration 16-row comparison after the delayed AUDF capture
+change, before considering further changes. Default decoder unchanged.
+
+### SAP timing research checkpoint
+
+Local d020834 full-duration comparison: 16/16 successful renders
+with exact PCM shape (12 compatibility subsongs, four standard
+controls). Combined timing versus legacy: seven full-track RMS
+correlations improved and nine decreased relative to ASAP. Major
+unresolved differences include Get Lucky (.968244 -> .854955),
+Microx song 3 (.273549 -> -.303391), and Face of the Galaxy
+(.963729 -> .954244; tail -.006920 -> .083959). ASAP correlation
+is not hardware fidelity; independent Altirra PCM probes support
+relative channel polarity and mute-phase preservation in Sauti,
+but AUDF timing differs depending on IRQEN in Altirra. No physical
+POKEY verification. Keep legacy production default; retain optional
+STIMER and slow timing experiments and all diagnostic probes.
+Stop the current timing investigation at this checkpoint rather
+than tuning to individual tracks. Functional SAP B/C/D/S/R scope
+remains complete within documented limits; full final strict and
+sanitizer regression on current revision still pending. Do not
+claim cycle-exact POKEY or sample-exact audio. No MaktabaSauti
+integration or merge of the Atari8 family at this checkpoint.
+
+### Experimental RMT sequence-cycle analysis — 2026-11-29
+
+The bounded cycle analyzer detects repeats of the row-scheduler state,
+including canonicalized sequence jumps, per-track cursors and song tempo.
+It reports intro/loop rows and instrument ticks, with a caller-supplied row
+limit; malformed non-advancing jumps are errors. No audio is rendered and
+no PCM, envelope-state, tail, or audible-loop equivalence is claimed. The
+reported cycle is a valid scheduler repeat and is not necessarily the
+earliest musically equivalent repeat. Three local reference modules yielded
+loops of 8,704, 24,320 and 12,672 instrument ticks respectively. This is
+internal analysis and also supplies the opt-in stream boundary below.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_cycle.c \
+        tests/test_atari8_rmt_cycle.c -o build/test_atari8_rmt_cycle
+    build/test_atari8_rmt_cycle
+
+### Caller-provided RMT tuning
+
+The internal player accepts optional, caller-supplied raw AUDF tables for
+notes 0–60: pure, bass C, bass E and linked bass 16-bit. Each table can be
+provided independently; missing tables use the existing approximation.
+The stream copies the data at frame zero and invalidates seek checkpoints
+when tuning changes. Tests exercise every note, portamento interaction,
+copy ownership and sample-exact seeks. No original player or frequency
+table is distributed. Other differences between tracker drivers are not
+covered, so supplying tuning alone does not prove full fidelity.
+MaktabaSauti options `rmt.tuning.pure`, `rmt.tuning.bass_c`
+and `rmt.tuning.bass_e` each accept exactly 122 hexadecimal characters:
+61 AUDF bytes in ascending note order, no separators. `rmt.tuning.bass16`
+accepts exactly 244 hex characters, 61 little-endian AUDF16 pairs (for
+example `3412` encodes 0x1234). Any subset may be supplied; malformed
+options are rejected. Tests cover every table, byte order, PCM effects,
+ownership and seek through the adapter.
+
+The optional `rmt.tuning.dispatch` supplies eight hexadecimal bytes (16
+characters), ordered by tracker distortion 0, 2, 4, 6, 8, A, C, E. Each
+byte's high nibble selects frequency: 0 = pure, 1 = bass C, 2 = bass E,
+3 = linked bass with C fallback, 4 = linked bass with pure fallback. The low nibble selects the POKEY AUDC
+high nibble. For example `0002043c080a0a2c` changes distortion C to
+pure frequency and AUDC A while preserving the default mappings elsewhere.
+This is an explicit caller choice, not automatic extraction of a driver.
+Tests compare all 8×8 mappings across channels, commands and portamento,
+and verify the C-to-A example through the host; default register comparisons
+for direct bass and out-of-range notes remain unchanged.
+
+Additional independently optional `rmt.tuning.dist0`, `dist2`, `dist4`,
+`dist6`, `dist8`, `dista`, `distc`, `diste` options each contain 61 raw
+AUDF bytes (122 hex characters) and override the shared 8-bit table for
+that tracker distortion. `rmt.tuning.silent8` supplies eight raw silent
+note dividers (16 hex characters). `rmt.tuning.silent16` contains a mask
+byte followed by eight little-endian 16-bit silent dividers (34 characters);
+each mask bit retains the linked pair for the corresponding distortion on
+an out-of-range note. A zero effective volume disables linked mode.
+`rmt.tuning.fastclock` accepts one hexadecimal byte whose bits correspond
+to distortions 0, 2, 4, 6, 8, A, C and E. For an audible selected distortion
+on POKEY channel 1 or 3, it enables that channel's fast clock; other
+channels and zero-volume notes do not enable it. The measured-driver probe
+exports this mask as part of its options. For one local mono module, its
+modified driver uses fast clock on distortion 6: the measured profile then
+matched all nine registers for 3,000 sampled frames, including AUDCTL.
+For drivers that use other low-channel AUDCTL combinations,
+`rmt.tuning.audctl0` and `rmt.tuning.audctl2` each accept eight hex bytes,
+one per distortion, ORed into the chip's AUDCTL for an audible voice on
+channel 1 or 3 respectively. `rmt.tuning.odd0` through `odde` (using the
+same names as `dist0` through `diste`, with `odd` in place of `dist`) supply
+separate 61-byte tables for channels 2 and 4. Per-distortion odd tables take
+priority over the corresponding shared table on those channels. These
+settings can be exported by the probe. Isolated synthetic notes for all four
+channels matched a local modified driver using AUDCTL $d0/$a8 and different
+odd-channel tables for 200 sampled rows each. Interactions between several
+voices and out-of-range note dividers remain driver-dependent; `--strict`
+verifies only the target playback sampled by the probe.
+`rmt.tuning.low_unmodulated` accepts a one-byte distortion mask for drivers
+whose low channels ignore direct-frequency, shift, vibrato and portamento
+modulation for selected distortions. The probe checks three commands on a
+generated note and exports a candidate mask when they match the base note.
+Against one modified local driver, isolated combinations of three distortions,
+eight commands and four channels matched over eight ticks each. In a separate
+200-case multivoice test with filters and commands, 90 cases still differed;
+filter and voice arbitration initially remained incomplete.
+`rmt.tuning.filter_odd` specifies distortions that use the odd-channel table
+and suppress the low-channel special mode while filtering is active.
+`rmt.filter_voice=preserve` retains the borrowed filter channel's AUDC; the
+default `mute` retains classic behavior. With both options, those 200 cases
+matched the local driver for 30,000 sampled register rows; another seed
+matched 40,000 rows over 200 cases. The tuning probe
+can infer `filter_odd` from its isolated note check and accepts
+`--preserve-filter-voice`; it exports both settings as decoder options.
+Use `--profile-output` to save a temporary RMTT4 diagnostic profile for
+`tests/probe_atari8_rmt_variant_filters.py`. These samples do not establish
+agreement for every filter interaction or PCM phase.
+For this low-channel convention, frequency-table mode uses the original
+track note after checking the note modified by the envelope command. An
+out-of-range modified note remains silent, and a following direct command
+can return to the original track note. A focused voice regression checks
+both transitions. The filter probe's `--wide` also varies note, table,
+volume slide, vibrato and command parameters. When effective volume is zero,
+the low-channel convention falls back to the odd-channel divider table.
+Ten generated wide cases matched 1,500 sampled rows after these corrections;
+the next case exposed a driver convention for a direct command after an
+out-of-range note. `rmt.tuning.low_invalid_direct` accepts a mask byte and
+eight divider bytes (18 hexadecimal characters) for this low-channel
+convention; it applies only to distortions also selected by
+`rmt.tuning.low_unmodulated`. The probe samples two invalid notes and exports a candidate only
+when they produce the same audible divider and AUDCTL. With that profile,
+two wide multivoice runs matched 35,000 sampled rows across 200 cases. The
+measurement still does not establish behavior for every instrument state.
+In this convention, a low-channel portamento command initializes its target
+from the odd-channel divider table, even though its current output uses the
+special low-channel table. This matters when a later instrument uses the
+retained portamento state. A generated instrument transition now matches 150
+sampled rows from the local driver; the voice regression checks the retained
+target directly. The optional filter probe supports `--commands` for all
+eight commands and `--start-case` to reproduce a particular generated case.
+When a preceding command changes the instrument note in frequency-table
+mode, the portamento target uses that changed note even though the special
+low-channel divider still uses the original track note. A third seed found
+one differing case among 500 before this correction; all 100,000 sampled
+register rows matched afterward. A previous 200-case seed also still matched.
+In a 200-case wide command sweep, the first observed register difference
+remained in 30 cases after this change, down from 32. In this driver a muted
+out-of-range note still writes the portamento divider; modeling that reduced
+the same sweep to four differing cases. The remaining cases used portamento
+targets read beyond the ordinary note table. Optional `rmt.tuning.overflow0`
+through `rmt.tuning.overflowe` provide 195 hexadecimal bytes for tracker
+notes 61–255, ordered by note; each suffix is an even distortion code.
+These overrides apply to frequency-table portamento and take precedence over
+the built-in standard-driver memory-layout model. `--measure-overflow`
+samples those targets from a supplied local SAP and exports decoder options.
+The diagnostic test utility accepts RMTT5 as well as older RMTT3 and RMTT4
+profiles. Results can depend on player memory and instrument state,
+so sampled tables should only be used with the corresponding driver.
+With a measured profile, the original 200-case sweep matched 30,000 sampled
+register rows, and another seed matched 40,000 rows over 200 cases. This does
+not establish compatibility with every driver or every playback state.
+Another seed matched 300,000 rows across 1,000 cases. The filter probe also
+accepts `--wide --commands --full-range`, varying selected instrument
+parameters over all byte values; 500 such cases matched 100,000 rows. A
+separate classic stereo probe matched 80,000 rows over 400 cases with
+instrument switches and expanded tables. These are register snapshots,
+not evidence of cycle-exact output or compatibility with other players.
+The mono filter probe also accepts `--tables` to generate two multi-entry
+tables with independent loops. Combined with `--wide`, `--commands` and
+`--full-range`, 500 cases matched 100,000 sampled rows for the same modified
+player. This does not cover every table length or player layout.
+The probe's `--instrument-audctl` additionally varies instrument AUDCTL and
+two-tone settings. With the same modified player and the measured profile,
+seed 881422, case 0 differs at frame 0 when AUDCTL already enables a filter:
+the reference writes AUDF1 234 and AUDCTL 215, while Sauti previously wrote
+0 and 135. The measured profile now models the different divider used by the
+voice and the filter when no second filter is active. The original case now
+matches for 200 sampled rows. Across two generated runs, differing cases fell
+from 43 to 34 out of 100 and from 106 to 84 out of 300, with no newly
+differing cases in those runs. Other manual AUDCTL interactions remain
+unresolved; these comparisons do not establish full player compatibility.
+The analogous pre-enabled second filter now allows the third channel's
+special divider when the first filter is inactive. In the same two runs,
+the numbers of differing cases fell further from 34 to 27 and from 84 to 65;
+neither run gained a newly differing case. Mono and stereo tests cover both
+the second filter alone and simultaneous first/second filters.
+When instruments already set both filter bits, the first low channel can
+still use its special divider even with the second filter active. Modeling
+this reduced differing cases in those runs from 27 to 19 and from 65 to 55,
+again without newly differing cases in these samples. Other combinations
+remain unresolved.
+For this player, an audible third-channel voice using its low-channel
+convention also retains its own divider when both filter bits are pre-enabled;
+a muted voice still receives the first filter divider. Modeling that case
+reduced differing cases in the same two runs from 19 to 3 and from 55 to 8,
+with no newly differing cases in these samples. The remaining cases need
+separate analysis; the comparison is limited to this measured driver.
+The third channel can likewise retain its divider when only the first
+filter is pre-enabled, provided the second filter is not active. The same
+two comparisons then had two differing cases each, down from three and
+eight, with no newly differing cases in these samples. Other manual AUDCTL
+interactions remain unresolved.
+When only the already enabled second filter is active, an unfiltered first
+voice can also retain its low-channel divider. With this adjustment both
+prior AUDCTL sweeps match all 400 cases and 80,000 sampled rows. A third
+seed matched another 400 cases and 80,000 rows. These remain comparisons of
+one measured player at frame boundaries, not complete RMT or PCM coverage.
+The probe also supports `--all-distortions` with `--commands`; 400 cases
+covering all eight distortion codes matched 80,000 sampled rows for that
+player. The tuning measurement now also checks low-channel modulation for
+drivers using a fast 8-bit clock. For one local fast-clock player this
+infers distortion 6 as unmodulated, and a generated case that previously
+differed at frame 8 matches for 200 sampled rows. Its real target matches
+3,000 rows with the measured profile. Other generated filter combinations
+for this player still differ, so this inference does not imply full driver
+compatibility. A later correction applies the retained low-channel divider
+only when `rmt.filter_voice=preserve`: the default mute mode must let the
+filter overwrite and mute that voice. In a 100-case fast-clock sweep this
+removed the previously observed difference and all rows matched; on a
+second 100-case seed, differing cases decreased from 15 to 4, with no newly
+differing cases. Reference SAPs and measured profiles are not bundled.
+Measuring that player's out-of-range portamento table with
+`--measure-overflow` also removed the four remaining differences in the
+second 100-case sweep. A further 400 cases with all eight distortions,
+manual AUDCTL and multi-entry tables matched 80,000 sampled register rows.
+Those measurements remain specific to the supplied player and memory layout.
+Another seed matched 1,000 cases across 300,000 sampled rows with the same
+profile and options. This is a wider register comparison of that player,
+not verification of PCM fidelity or arbitrary embedded player variants.
+
+For drivers with different joined-channel tuning per distortion, the
+independent options `rmt.tuning.dist16_0`, `dist16_2`, `dist16_4`,
+`dist16_6`, `dist16_8`, `dist16_a`, `dist16_c`, and `dist16_e` each
+contain 61 little-endian AUDF16 values (244 hex characters). The full
+`rmt.tuning.` prefix applies to every name. A supplied per-distortion
+table overrides `bass16` only for that distortion; otherwise the shared
+table or built-in approximation is used. This allows describing such
+drivers but does not automatically identify or extract their tables.
+The local behavioral probe now measures a separate 16-bit table for every
+distortion observed to use a linked pair, including drivers that do not
+link distortion 6. Its temporary RMTT4 diagnostic container carries those
+tables and is not a public or persistent file format. Synthetic tests cover
+linked-table precedence and truncated input. For the previously sampled
+5,800 video frames, the standard local SAP still matches 18/18 sampled
+registers throughout; the modified SAP still matches 15/18 throughout,
+with the other three divergent. These samples do not establish PCM or
+intermediate register timing equivalence.
+
+An optional behavioral diagnostic measures tables from a locally supplied
+SAP by replacing its RMT segment with generated fixtures, then compares the
+matching external RMT without retaining measured data in the repository.
+For one local 4x stereo `Why Do You Dance With Me-132` pair, all 18 register
+bytes matched for 300/300 video frames after applying the measured tables;
+over 5,800 video frames, 12 of 18 bytes matched on every frame. The remaining
+differences include volume and one low-frequency channel. This is not a PCM
+or hardware-fidelity claim, and these measured values may be unsuitable for
+other drivers. The diagnostic runs the supplied SAP in an emulator, never
+executes it on the host, and stores its temporary artifacts outside the repo.
+
+    python3 tests/probe_atari8_rmt_driver_tuning.py STEREO_FIXTURE.rmt \
+        REFERENCE.sap TARGET.rmt /path/to/asapscan build/dump_atari8_rmt_registers \
+        --frames 5800 --examples 1
+
+With `--options-json /path/to/options.json`, the diagnostic exports the
+measured dispatch, per-distortion tables, silent-note behavior and selected
+replay conventions as a JSON object mapping public MaktabaSauti option keys
+to values. Callers can pass those pairs as `maktabasauti_option_t` entries.
+The output is written only after comparison completes; `--strict` requires
+every sampled register to match. It is an opt-in export, not automatic driver
+identification or a TUN segment decoder. For one local stereo module with a
+modified driver, its default profile differed while the measured profile
+matched all 18 registers for 1,000 sampled frames. The exported options also
+reproduced 2,048 stereo PCM frames from that profile through the public
+adapter. No reference song, player or measured options are bundled.
+The diagnostic accepts both generated mono and stereo fixtures. Pass
+`--fastplay N` when the reference SAP uses an explicit call interval; the
+target comparison then uses that interval and exported options include
+`rmt.fastplay`. A local mono RMT using a modified player differed in all
+four frequency registers with the default profile, but its measured profile
+matched all nine registers for 5,000 sampled frames. The optional ASAP suite
+also exercises measurement and option export against a generated mono SAP.
+
+### RMT volume-slide phase correction
+
+Volume-only track events now retain a separate fractional slide phase;
+the phase stops advancing when the slide reaches its minimum. A new note
+resets it. Synthetic comparisons against two local 4x SAP drivers matched
+6,000/6,000 instrument-tick volumes in the phase model and 1,152/1,152
+stereo values around volume-only events; 2,400 existing standard-driver
+slide values also remain exact. On the measured custom-driver example above,
+15 of 18 POKEY bytes now match all 5,800 compared video frames, versus 12
+before this correction; three bytes still differ, so this is not full-song
+or PCM fidelity. All reference songs, players and measured tables remain
+external.
+
+Three independently selectable conventions cover additional patched-player
+behavior. `rmt.linked_voice=hold` suspends the instrument state and slide of
+a voice while a joined bass borrows its channel; `continue` is the classic
+default. `rmt.linked_dac=mute` mutes a borrowed volume-only channel, while
+the default `preserve` leaves it audible. Track events still apply, and a
+previously selected instrument AUDCTL is retained. The borrowed voice's
+two-tone commands do not execute while it is suspended. These options do not
+identify a player or derive its tuning from an RMT v1 module.
+`rmt.linked_filter=linked` gives a joined bass priority over an automatic
+filter in a conflict; the classic default `filter` gives the filter priority.
+
+Against a local modified 4x SAP player, generated 200-case stereo matrices
+matched 16,000 sampled channel-volume values per run at speeds 1x–4x,
+including both POKEY pairs, various slide rates, volumes and borrow lengths.
+Additional matrices covered delayed borrowing, retriggers, alternating
+envelope volume/frequency, AUDCTL and two-tone commands, and DAC muting.
+Filter/linked-bass conflicts were also checked on both POKEY pairs with the
+modified driver; this does not establish all multi-filter combinations.
+The classic profile was independently checked against a standard driver.
+At 43b7cb7, the delayed-borrow matrix was repeated with ASan/UBSan for
+retriggered lower voices with alternating envelopes, simultaneous filters,
+volume-only output, and two-tone commands. Each of the four matrices
+matched 16,000 sampled volume values; the two-tone matrix also checked
+SKCTL. The retrigger case is included in the optional reference regression.
+For the local `Why Do You Dance With Me-132` pair, applying the hold mode
+along with behaviorally measured tuning improved sampled agreement from
+15/18 to 18/18 registers for all 5,800 video frames; 1,120 previous
+differences in the right low-frequency register and 720 combined volume
+differences disappeared. This is one local module and one sampled boundary
+per video frame, not PCM or general-driver equivalence. Generated reference
+fixtures and external players remain outside the repository. The optional
+`RMT_MODERN_REFERENCE_SAP` regression includes linked-voice matrices.
+At 2510bbc, repeating the modified-player comparison with measured tuning,
+`--command7-audctl` and `--hold-linked-voice` matched all 18 registers for
+15,000 sampled video frames. `--strict` makes a measured-profile mismatch
+fail the comparison command; this result remains specific to that driver
+and module, and does not establish intermediate timing or PCM equivalence.
+
+For that modified driver, an independent generated probe also measured all
+256 track/envelope volume pairs on each of the eight channels, with the
+other stereo side set to zero. All 2,048 values matched rounded product/15.
+Thus the outstanding differences are not explained by a different static
+volume multiplication table or selection of the other stereo side. The
+diagnostic accepts `--channel 0..7` and `--opposite-envelope 0..15` to
+repeat this experiment; it does not establish other effect behavior.
+Longer stereo slide probes with changing envelope values, five different
+minimum volumes, volume-only events and note retriggers matched 172,800
+sampled channel values against the same modified driver. The diagnostic
+accepts `--frames`, `--envelope`, `--second-envelope`, `--minimum` and
+`--retrigger` to reproduce these cases. This narrows the cause of the
+remaining real-song differences but does not identify it.
+
+For the same RMT paired with its standard-driver SAP instead of the patched
+`-132` variant, behaviorally measured tables yield 5,800/5,800 exact values
+for each of the 18 POKEY bytes sampled at video-frame boundaries. This is
+one module and one sampled boundary per four player calls; it does not prove
+intermediate register timing, PCM equivalence or general RMT compatibility.
+
+    python3 tests/probe_atari8_rmt_volume_rebase.py REFERENCE_4X.sap /path/to/asapscan
+    python3 tests/probe_atari8_rmt_stereo_slide_change.py REFERENCE_4X.sap \
+        /path/to/asapscan build/dump_atari8_rmt_registers
+
+### Experimental RMT out-of-range notes — 2026-11-29
+
+Notes beyond the playable range remain silent but now follow the 8-bit
+divider/modulation path, including the distinct bass 6/C silent divider,
+frequency shifts, vibrato and portamento. Vibrato is also applied when
+portamento supplies the divider for ordinary valid notes. Generated
+fixtures covering four channels, five distortions, portamento on/off and
+three modulation configurations matched all nine ASAP registers in
+480/480 rows. This does not establish every table or effect interaction.
+
+    python3 tests/probe_atari8_rmt_outnote.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan build/dump_atari8_rmt_registers
+
+### Experimental RMT direct-frequency bass — 2026-11-29
+
+Direct-frequency commands now accept bass distortions 6, C and E in their
+8-bit paths: AUDF is the encoded parameter and AUDC uses waveform C. The
+already supported linked 16-bit path for distortion 6 instead ignores the
+parameter and retains approximate note-derived tuning. Forty generated
+8-bit cases (four parameter values across eligible channels and bass
+distortions) matched all ASAP registers over four frames each, 160/160
+rows. The linked path remains approximate and was excluded from that exact
+comparison; broader effect interactions still need validation.
+
+    python3 tests/probe_atari8_rmt_direct_bass.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan build/dump_atari8_rmt_registers
+
+### Experimental RMT owned stream — 2026-11-29
+
+An internal pull stream now owns its input, reads arbitrary frame counts,
+and performs sample-exact seek by replay. Failed seek is transactional;
+read errors return the valid PCM prefix. Tests compare chunked and whole
+reads and forward/backward seeks in mono and stereo, verify independent
+source ownership, and exercise a late malformed track. The stream retains
+up to 16 optional checkpoints at ten-second intervals; seeking replays from
+the closest earlier checkpoint or state and remains transactional on error.
+Long seeks also record checkpoints along the replayed path. A later backward
+seek can reuse them; valid intermediate checkpoints may remain after a failed
+seek, while the playback position and state remain unchanged.
+Synthetic 20-second mono/stereo tests verify exact samples after seeks and
+that seeking to ten seconds plus 17 frames discards only 17 frames. Cache
+allocation failure falls back to replay. An optional cycle limit supports
+intro plus a chosen number of scheduler loops and EOF at the corresponding
+sample boundary; the default remains unbounded. This does not reset the
+synthesizer between loops or include an audio tail, and does not establish
+waveform repetition. Tests cover PAL/NTSC, mono/stereo, engine speeds 1–4,
+EOF, seek and removing the limit. The stream is now exposed through the
+experimental MaktabaSauti codec described below; RMT compatibility remains
+incomplete.
+The stream also accepts caller-supplied allocation callbacks for its input,
+state and optional checkpoints; tests cover allocation failure and matching
+deallocation. This prepares it for the MaktabaSauti host allocator contract.
+
+An experimental native MaktabaSauti codec descriptor now wraps this stream,
+using the host allocator and propagating playback errors rather than turning
+them into EOF. It opens RMT4/RMT8 v1 and the documented draft v2 subset at 48 kHz PAL by default, defaults to one detected
+sequencer cycle, and leaves length unknown when the bounded analysis cannot
+establish a cycle. Standalone tests exercise mono/stereo, ownership, seek,
+EOF and a late unsupported instrument. A separate test now registers this
+descriptor in a custom registry and exercises the real MaktabaSauti host,
+including mono/stereo S16-to-float conversion, position, EOF, sticky errors,
+reset and a counted custom allocator. A failed seek leaves the RMT player's
+position intact, but the public decoder keeps a seek error sticky until a
+successful seek or reset, as required by the MaktabaSauti API. A host test
+checks recovery at the previous position and sample-identical output. The descriptor is now included in the
+default MaktabaSauti registry with the EXPERIMENTAL flag; fidelity and RMT
+feature coverage remain incomplete. Options include `sample_rate` (or
+`rmt.sample_rate`) 8000–192000, `rmt.clock` = `pal`/`ntsc`, `rmt.start_line`
+0–255, and `rmt.loops` 0–1000000 or `infinite`. The common `sample_rate`
+overrides `rmt.sample_rate`; `rmt.loops` overrides common `loop=on/off`.
+One loop is the default. Explicitly requested finite loop counts fail if
+bounded cycle analysis cannot establish a limit; the default instead leaves
+the length unknown when analysis encounters a later invalid sequence or an
+unsupported feature, allowing any playable prefix to be read before the
+decoder reports the error. A scheduler cycle is not necessarily an audio loop.
+For the ASAP example `aurora_s.rmt`, the analyzer reports a 12,672-call
+sequencer cycle. At b2d2981, 12,720 stereo register snapshots matched ASAP,
+including the cycle boundary; comparing the 48 snapshots after that boundary
+with the first 48 gives only 39 matches. Thus even a matching sequencer
+position need not reproduce the initial register state. To inspect another
+module, `compare_atari8_rmt_registers.py` accepts `--compare-cycle FRAMES`;
+this comparison does not establish a PCM or analog loop.
+An internal register-only tick can now advance tracker and voice state
+without evolving POKEY or PCM; it uses a dedicated player that cannot later
+render audio. This enables bounded control-state experiments without
+rendering minutes of samples. The test register dumper exposes `--logical`
+for one-call-per-frame modules without FASTPLAY or staggered writes. Its
+12,720 Aurora register rows matched the ordinary renderer, and PAL/NTSC
+mono/stereo tests compare logical ticks against the normal cycle path. This
+includes bounded cycle detection over scheduler, voice, volume and POKEY
+register state. The analysis compares fields explicitly rather than object
+padding, leaves its input unchanged, and returns LIMIT when the requested
+tick bound is exceeded. For Aurora it finds a 385-tick control-state intro
+followed by a 12,672-tick cycle; 1,000 register rows after that boundary
+repeat in the generated trace. It does not model timer/PCM phase or claim
+that the resulting control-state cycle is a sample-exact audio loop. The
+default stream duration continues to use the existing sequencer analysis.
+Set `rmt.loop_basis=control` to use the control-state intro and cycle for a
+finite duration instead; `rmt.loop_basis=sequence` selects the default.
+The control option overrides a declared TIME, works with `rmt.loops`, and
+returns unsupported if a control cycle cannot be established within one
+million ticks. `loop=on` or `rmt.loops=infinite` remains unbounded. This
+option does not reset POKEY or add a tail, and does not promise a seamless
+PCM loop.
+When a finite control limit is active, `rmt.control.intro_ticks` and
+`rmt.control.loop_ticks` expose the detected prefix and cycle in logical
+player calls. They are unavailable for other limit modes. These values are
+recomputed with the limit if the internal stream's tuning is changed; a
+failed reanalysis preserves both the previous limit and cycle values.
+The regression suite also checks 120 generated stereo modules combining
+instrument switches, tempo changes, wide effects and note tables. After
+each predicted control cycle it compares the following 1,024 register
+states, including PAL/NTSC and caller-supplied tuning cases. These checks
+cover register repetition, not the evolution of POKEY or PCM state.
+On 177 local tracker examples, both length analyses completed; control-based
+length was longer for 159, shorter for 16 and identical for two. The largest
+extension was about 785.6 seconds (`bmaster1-stereo.rmt`), whose predicted
+control cycle also repeated the next 1,024 register states. A shorter example,
+`speedchanges.rmt`, has a 32-tick sequencer intro versus a one-tick control
+intro, with the same 720-tick loop: control detection can begin inside a row.
+Neither number proves a sample-exact audio loop. `tests/probe_atari8_rmt_lengths.c`
+reports both estimates for locally supplied files without bundling music.
+For `bmaster1-stereo.rmt`, the 42,432-tick control loop equals 13 sequencer
+loops of 3,264 ticks. Envelope and filter-offset state in channel 8 differs
+between loops, but every register state matches when offset by one sequencer
+loop across the full control loop. This does not make that state universally
+irrelevant: a generated fixture with an active two-step frequency envelope
+across a three-tick sequencer loop differs on all six ticks of its control
+cycle. `tests/probe_atari8_rmt_control_redundancy.c` reproduces the register
+comparison for local modules; it does not compare POKEY or PCM phase.
+Optional names are exposed as case-insensitive `title` and `instrument.N`
+tags (zero-based instrument numbers). Only present instruments consume a
+name entry. Since v1 does not identify the names' encoding, the public UTF-8
+interface accepts ASCII/valid UTF-8 and reports unsupported for other byte
+sequences rather than guessing a code page. Missing names are out of range;
+a truncated instrument name is corrupt data. Parser tests cover sparse
+instrument tables and names missing at the end of the optional segment.
+
+The bounded libFuzzer target `tests/fuzz_atari8_rmt.c` exercises parsing,
+instrument names and envelopes, track and song cursors, cycle analysis,
+the first eight player samples and, on a subset of inputs, stream replay
+after seeking to zero. A local ASan/UBSan
+run completed 100,000 mutations with generated seeds and three locally
+available RMT modules, without sanitizer findings. An earlier parser/voice
+only run completed 1,000,000 mutations. This is bounded robustness testing,
+not proof of full playback or complete format compatibility; external music
+and generated corpus files are not included in the repository.
+The extended stream/seek target also completed 1,000,000 runs under
+ASan/UBSan with a locally generated seed corpus, without findings.
+It also checks, for a subset of successfully analyzed bounded cycles, that
+the following 256 scheduler rows agree after one reported loop, including
+tempo and channel events. A separate 1,000,000-run ASan/UBSan campaign of
+this property found no divergence. It tests scheduler cycles, not whether
+instrument envelopes or PCM repeat at the same point.
+
+For a self-contained regression run, use `sh tests/run_atari8_rmt_tests.sh`.
+It builds with C99, ASan and UBSan and runs parser, voice, cycle, player,
+owned-stream, codec-adapter and custom-registry host tests, plus synthetic
+diagnostic and mono/stereo PCM-size checks. Build artifacts go under
+`build/rmt-regression`; the suite does not require external music or an
+emulator. This is separate from `make test-maktabasauti-rmt`, which tests
+the default registry using the full project build. The consolidated run
+also corrected stale expectations after the standard bass-C and extended
+tuning-flag changes.
+
+Optionally set `RMT_ASAPSCAN=/path/to/asapscan` to run the additional
+local reference comparison `tests/probe_atari8_rmt_multispeed.py`. In 96
+generated mono fixtures, speeds 1x–4x, four envelope transition positions,
+three slide settings and optional volume/note events matched all 7,680
+sampled register rows. This checks video-frame snapshots, not intra-frame
+timing, PCM, stereo or every effect combination. Reference executables
+and generated music remain outside the repository.
+
+For the optional mixed-effect matrix, additionally set
+`RMT_ASAP_EFFECTS=1`; `asapconv` must be next to `asapscan`. This runs
+2,000 reproducible mono instruments across three seeds and compares six
+video-frame register snapshots per instrument. It includes combinations of
+table modes, distortion, portamento, vibrato, shifts and envelope commands;
+it does not prove longer playback, stereo or PCM equivalence. Longer runs
+remain useful diagnostics: some out-of-range-note/portamento combinations
+still differ, and the standard driver may read beyond its note tables, so
+their resulting values cannot safely be modeled as one constant.
+A later wide-parameter probe samples all playable notes, envelope commands,
+distortions, filter flags and table modes with unrestricted effect bytes.
+One thousand generated mono cases matched 150,000 sampled ASAP register
+rows. The optional reference suite repeats 200 of these cases; independent
+fixture tests check note, channel, header and coverage invariants. This does
+not resolve every out-of-range memory-layout case or establish PCM fidelity.
+For standard built-in tuning, frequency-table portamento models observed
+overflow into adjacent tuning tables, including their three-byte tails;
+for some distortions it then reaches the driver's volume multiplication
+table, reproduced arithmetically for all 192 reachable entries. It does
+not infer the memory layout for custom tunings. Independent runs of 500
+and 1,000 mixed-effect cases each matched 16 frame snapshots per case;
+these are not an exhaustive compatibility or PCM test.
+Another wide-parameter run used seed 81319 and compared 400 fixtures for
+500 frames each; all 200,000 sampled register rows matched ASAP. The optional
+effects suite repeats the first 20 cases. This extends the duration of the
+mixed-effect check but does not settle custom-driver memory layouts or audio
+phase.
+
+On one subsequent local run, `Chicken Valley` (mono), `Why Do You Dance
+With Me` and `Aurora` (stereo) each matched all register bytes for 12,000
+sampled video-frame boundaries against the local ASAP RMT player. Use
+`tests/compare_atari8_rmt_registers.py MODULE ASAPSCAN DUMPER 12000 --strict`
+to make any register mismatch fail the command; without `--strict` the
+tool retains its diagnostic-only reporting behavior. These external songs
+are not included, and frame-boundary agreement does not prove identical
+intermediate writes, audio phase or PCM.
+After subsequent sequencer changes, the same three local songs again
+matched all register bytes for 15,000 sampled frame boundaries each.
+
+The same optional reference suite now also tests 192 generated stereo
+fixtures across speeds 1x–4x: independent left/right volumes, volume-only
+events, slides and, in half the fixtures, note retriggers on both sides.
+All 11,520 video-frame snapshots matched all 18 ASAP register bytes in the
+local run, including a rerun with the Sauti register dumper built under
+ASan/UBSan. This covers selected pure direct-frequency instruments, not
+all stereo effects, intermediate writes or PCM equivalence.
+
+With `RMT_ASAPSCAN` and `RMT_REFERENCE_SAP` set, the optional suite also
+replaces the RMT segment of a caller-supplied standard-driver stereo SAP
+with generated filter/linked-bass fixtures. For independent channel
+placements on each POKEY, steady or alternating filter, and speeds 1x–4x,
+72 cases matched all 18 sampled bytes for 1,728 frame rows. The local ASAP
+native RMT loader rejected these particular generated files at 3x and 4x,
+while the equivalent local SAP wrapper played them; this is a limitation of
+the reference path, not evidence that all such modules work elsewhere.
+The diagnostic requires a matching local SAP driver, and says nothing
+about PCM or register writes between sampled frame boundaries.
+
+    clang -std=c11 -O1 -g -fsanitize=fuzzer,address,undefined \
+        -fno-sanitize-recover=undefined tests/fuzz_atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_{rmt,rmt_voice,rmt_cycle,rmt_player,rmt_stream,core,pokey,pcm}.c \
+        -o build/fuzz_atari8_rmt
+    ASAN_OPTIONS=detect_leaks=0 build/fuzz_atari8_rmt -runs=100000 /path/to/local/seed-corpus
+
+Callers may explicitly set `rmt.text_encoding=latin1` to convert ISO-8859-1
+title and instrument-name bytes to UTF-8, `atascii` to interpret the
+supported ATASCII glyph subset described above, or `utf8` to select the
+default validation behavior. ATASCII inverse-video styling is discarded;
+unsupported graphics still cause the individual tag request to fail. These
+are caller-selected interpretations, not automatic
+encoding detection or an assertion that all RMT metadata uses Latin-1.
+Buffer lengths include UTF-8 expansion and the terminating NUL; unknown
+encoding options are rejected.
+The same host test opened three external RMT files, read approximately one
+second each, and compared the first 128 PCM frames after seeking back to
+zero. This is an integration check, not a comparison with reference audio.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 -Iinclude -Isrc/maktabasauti \
+        src/maktabasauti/mks_{alloc,pcm,reader,io,core,nolegacy,registry,decoder}.c \
+        src/decoders/retro/atari8/atari8_{rmt,rmt_voice,rmt_player,rmt_stream,rmt_cycle,pokey,core,pcm}.c \
+        src/decoders/retro/atari8/maktabasauti_rmt.c \
+        tests/test_maktabasauti_rmt_host.c -lm -o build/test_maktabasauti_rmt_host
+    build/test_maktabasauti_rmt_host [optional-external-files...]
+
+The full default-registry build and integration test is also available as
+`make test-maktabasauti-rmt`.
+
+    cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 \
+        src/decoders/retro/atari8/atari8_rmt.c \
+        src/decoders/retro/atari8/atari8_rmt_voice.c \
+        src/decoders/retro/atari8/atari8_rmt_player.c \
+        src/decoders/retro/atari8/atari8_rmt_stream.c \
+        src/decoders/retro/atari8/atari8_rmt_cycle.c \
+        src/decoders/retro/atari8/atari8_pokey.c \
+        src/decoders/retro/atari8/atari8_core.c \
+        src/decoders/retro/atari8/atari8_pcm.c tests/test_atari8_rmt_stream.c \
+        -o build/test_atari8_rmt_stream
+    build/test_atari8_rmt_stream
+
+### RMT AUDCTL transitions and independent voices
+
+Changing an AUDCTL clock or linking bit no longer resets unrelated POKEY
+channels. Changing only the selector between the two shared slow clocks
+preserves all timer counts and waveform states: it selects a different clock
+source without a STIMER reset. This prevents a phase jump in a sounding
+voice when an instrument on another channel pair changes its timer mode. For an unlinked
+voice, switching between slow and fast clock now preserves the countdown;
+an in-flight three-cycle fast borrow completes on the master clock after a
+switch to slow. STIMER and two-tone reset cancel that pending borrow. When
+both clocks are slow, linking and unlinking converts the existing countdowns
+without resetting their phases. Fast linked transitions and pending timer
+pipelines still use a simplified restart model; IRQ timing and edge cases
+are not cycle-exact. A separate two-counter test exercises repeated link
+and AUDF changes at slow-clock boundaries for both pairs and both dividers;
+it does not validate borrow propagation between clock edges.
+
+A synthetic `--link-switch` PCM probe exercises the audible low channel
+while a slow pair is linked and later unlinked. All 16 register traces match
+ASAP, but the phase difference from ASAP increased in 13 cases and decreased
+in three compared with the earlier timer-restart implementation (d8dd472).
+The newer implementation also preserves waveform latches, so this comparison
+does not isolate counter conversion. ASAP is not a hardware measurement;
+its different result calls for a targeted independent timer-phase probe, not
+an assertion that either model matches the chip. Repeating the current
+model's 16 cases with staggered writes did not change their measured phase
+differences. Two temporary experiments isolated the state changes: resetting
+only the counters reduced the absolute ASAP phase difference in 13 cases and
+increased it in three; resetting only the waveform latches reduced it in five,
+increased it in three, and left eight unchanged. Average absolute phase errors
+were 89.46° for the current model, 69.47° for counter reset only and 83.84°
+for latch reset only. Both changes remain approximations; these emulator
+comparisons do not justify selecting either as physical behavior. This optional diagnostic
+is included when `RMT_REFERENCE_PCM=1` and `RMT_ASAPSCAN` are supplied.
+
+A synthetic RMT probe comparing linked slow/fast/slow clock excursions
+against ASAP found that the experimental linked-clock conversion in commit
+d554391 increased the absolute phase difference in 10 of 16 cases,
+decreased it in five and left one unchanged. Register traces matched in all
+cases. That conversion was reverted; linked clock switching retains the
+restart approximation while timer and borrow phases are investigated. ASAP
+is an emulator, not proof of silicon behavior; waveform generation and
+player write timing also affect these phase comparisons. The probe can be
+repeated with `--linked-clock` and the optional ASAP tools.
+With `--timed-writes`, the same 16 fixtures reduced the absolute phase
+difference in ten cases and increased it in six compared with simultaneous
+writes. The reverted conversion still increased the difference in nine
+cases, decreased it in five and left two unchanged under that schedule.
+These observations support keeping both questions separate; they do not
+identify hardware-exact timer or driver timing.
+
+`--linked-clock-transition-diagnostic` adds a separate timer-level check
+against the optional local C012294 reference. It starts with a linked pair,
+selects states away from an in-flight slow edge, and compares both pure-tone
+outputs after one clock switch. On the current restart model it finds 8,850
+differing cases out of 12,864 fast-to-slow switches and 10,656 out of 10,656
+slow-to-fast switches. A phase-preserving prototype matched all 23,520 such
+cases when it also delayed the slow high event, but its mean absolute phase
+difference from ASAP on the 16 linked-clock RMT fixtures rose from 60.61° to
+84.96°; with staggered writes it rose from 58.21° to 87.77°. Preserving only
+the slow-to-fast phase matched all 10,656 timer cases and left 14 of the 16
+PCM differences unchanged; the mean changed from 60.61° to 60.06° for normal
+writes and from 58.21° to 79.70° for staggered writes. These comparisons use
+local emulator builds, not a hardware recording, and do not resolve the
+conflict. The prototypes are not enabled in the renderer. The phase probe's
+optional `--check-write-timing` now verifies the direct-store instruction
+entry cycles in the local ASAP CPU trace for control and changed fixtures and
+rejects interrupted or incomplete calls. For all 16 linked-clock fixtures,
+the first eight calls used entry cycles 34, 38, 50, 54, 66, 70, 82, 86 and
+90; the staggered renderer schedules the corresponding writes three cycles
+later. This confirms instruction-entry timing for these fixtures, not the
+exact bus-write phase, timer initialization, or all drivers.
+
+Six generated RMT cases compare PCM before and after the other voice changes
+AUDCTL: both Sauti and a local ASAP build produce identical control and test
+PCM for the independent voice. The cases cover both channel pairs, fast-clock
+and linking bits, and the shared slow-clock bit while the audible channel
+uses its fast clock. The standalone regression runs the Sauti check; supplying
+`RMT_ASAPSCAN` also checks the independent reference. The POKEY timing model
+is described in [Altirra Hardware Reference Manual](https://www.virtualdub.org/downloads/Altirra%20Hardware%20Reference%20Manual.pdf),
+chapter 5, timer clock selection and linking.
+
+An earlier experiment with a shared 9/17-bit generator was compared with the public
+[MiSTer POKEY RTL](https://github.com/MiSTer-devel/Arcade-Centipede_MiSTer/blob/master/rtl/pokey/pokey_poly_17_9.v),
+whose steady 9-bit RANDOM sequence also agrees with the hardware manual's
+scanline example. The models differ immediately after a mode change. The
+experimental shared-state version passed the standalone POKEY tests but, in
+one five-second `multiecho.rmt` comparison, its 100 ms envelope correlation
+with ASAP fell from 0.493 to 0.286. This metric is phase-sensitive and neither
+FPGA nor ASAP is a physical-chip measurement. The experiment was not adopted;
+its waveform polarity, initialization and transition timing needed independent
+validation. No reference implementation or music is bundled.
+The local tracker file `axk8.rmt` changes AUDCTL bit 7 at sampled frame 792;
+its channel 4 is audibly using the long-noise selection at that boundary.
+Over seconds 16–20, the 100 ms envelope correlation with ASAP was 0.953 for
+the existing model and 0.957 for the shared-state experiment. This single
+emulator comparison does not determine the correct noise waveform or phase.
+Among the first 1,000 sampled register rows of 223 songs in the local tracker
+corpus, this was the only observed bit-7 transition. Sampling at video-frame
+boundaries can miss shorter transitions; the corpus is not exhaustive.
+
+A later model now shares the 9/17-bit generator state for RANDOM and audio,
+including the clock-delayed mode switch and initialization. After a long
+initialization, its RANDOM byte and noise bit matched the independent
+[c012294 reference](https://github.com/tcottrill/AAE/tree/a82a900321ef9d3fe467e57273d233859b4c6d4e/aae/aae/sndhrdwr)
+over 900,000 clocks with two randomized switch schedules; the reference
+author reports hardware measurements for the selection timing. The 500,000
+clock optional check also compares the delayed noise inputs for all four
+channels. A second check aligns the slow timer phase explicitly, then matches
+761,600 digital output clocks across four channels, four dividers, PAL and
+NTSC, and both noise modes. It does not validate the initial timer phase.
+Separately, with both experimental timer flags enabled, a diagnostic that
+samples noise three clocks after each modeled slow-timer event matched the
+reference for 2,432,256 clocks across the same configurations, both slow
+clock dividers, and static or repeatedly changing frequency registers. This sampling
+delay is not enabled in the player; transitions, fast/linked timers and
+startup behavior still need investigation.
+For independent slow timers in the normal playback model, AUDF is now
+sampled on the clock before the modeled output event. The optional
+`--slow-frequency-test` compares randomized AUDF writes across all four
+channels and both slow dividers: 15,680,320 output clocks matched after
+manually aligning the slow-clock phase. It does not cover subsequent STIMER
+writes, linked timers or the separate experimental IRQ timing model.
+For a fixed fast-clock divider, a separate diagnostic instead matched the
+reference without that extra delay: 32 configurations and 352,032 clocks.
+For independent fast timers, AUDF is captured one clock before the modeled
+output event. A later write takes effect on the following reload. Directed
+tests cover both sides of that boundary for channels 1 and 3; the optional
+`--fast-diagnostic` matched 1,960,040 observed reference clocks with random
+AUDF writes. Clock changes, joined timers and reset interactions remain
+approximate; this comparison does not establish hardware accuracy.
+Independent fast/slow clock switches now preserve the remaining timer phase,
+including a slow underflow already in flight. The optional
+`--clock-switch-test` matches 7,840,160 output clocks with random AUDF writes
+and repeated switches across both slow dividers, after manual slow-phase
+alignment. The optional `--clock-phase-test` also compares 9,088 directed
+cases before borrow across all slow-clock phases and both timer models.
+The randomized test uses the normal timer model. Neither check includes
+subsequent STIMER writes or linked-mode changes.
+For the opt-in STIMER model, `--clock-switch-stimer-test` adds repeated
+STIMER writes and matches 39,200,800 output clocks after manual slow-phase
+alignment. STIMER reload now masks a slow edge already in flight and uses
+the clock selection present at its final reload. The mask is not applied
+to the separate experimental slow-IRQ model. The optional
+`--clock-switch-stress-test` uses more frequent switches and resets,
+including overlapping STIMER writes, and matches another 39,200,800 output
+clocks after manual phase alignment. It preserves the distinction between
+an event already in flight and one canceled by STIMER when switching to slow.
+When AUDCTL changes the join state on STIMER's final clock, the captured
+frequency bytes are now converted to the new routing and clock without
+sampling later writes. `--stimer-join-mode-test` compares both outputs for
+15,360 cases spanning all four write offsets, both channel pairs and clock
+changes. Joining into slow linked mode remains outside that passing check:
+the existing slow linked propagation approximation still differs there.
+A low fast event committed before STIMER is retained across routing changes
+until the reset clock, including when it coincides with the latch reset.
+A slow high edge already in flight is also retained when a fast pair is
+joined during the reset window; repeated routing changes are tracked per
+pair to avoid inventing another high event. `--stimer-pending-mode-test`
+compares 3,840 cases, and `--stimer-pending-linked-mode-test` compares
+1,920 cases starting with a linked pair. A pending slow high event is
+retained across a second routing change while its overlapping edge is masked. `--linked-switch-high-full-test` exercises all high frequency byte
+values in the long comparison. Repeated STIMER writes now mask slow edges
+whose pipelines overlap the earlier reset. `--repeated-stimer-test` checks
+14,592 cases, and `--linked-switch-stimer-test` adds randomized STIMER
+writes to the long comparison; both outputs match the local reference.
+Joining a fast pair away from a slow edge now combines the independent
+high count with the remaining fast low count, including an in-flight low
+event with two to four clocks remaining. The optional
+`--linked-join-phase-test` and `--linked-join-phase-stimer-test` each
+compare both outputs over 3,000 clocks in 196,752 cases, with selected
+frequency changes and, in the latter, a simultaneous STIMER. These directed
+cases cover both pairs and slow dividers; they do not establish general
+transition accuracy. Joining with the independent low timer one clock from
+its event preserves that event and its captured frequency before the joined
+low byte begins wrapping. The optional `--linked-join-last-low-test` and
+its STIMER variants compare both outputs across 13,104 directed cases each;
+`--linked-join-last-low-default-test` checks 13,072 cases with the default
+reset model. These cases include frequency writes immediately after joining,
+both pairs and both slow dividers; other transition combinations remain
+approximate.
+When unlinking while the high event is two to four clocks away, the
+low counter also retains its phase and the pending high event samples its
+frequency on the penultimate clock. The optional
+`--linked-unjoin-high-pending-test` and STIMER and delayed-write variants
+compare both outputs in 6,064 directed cases each; the default reset variant
+checks 6,080 cases. A high borrow already in flight before a brief join
+is also preserved on unlinking. `--rapid-unjoin-test` and its simultaneous
+or one-clock-delayed STIMER variants compare both outputs in 7,876 directed
+cases each, including immediate frequency writes. If the low timer event
+was already committed at the join, its independent captured reload is
+retained even while a high borrow is pending. The optional
+`--pending-last-low-unjoin-test` and STIMER variants compare both outputs in
+648 cases each. `--linked-switch-test` compares 39,200,800 low-channel clocks across 800
+deterministic fast join/unjoin sequences; `--linked-switch-both-test`
+compares both pure-tone outputs in those sequences. Both checks match the
+local reference; they do not establish accuracy for all modes. If a slow
+edge is already in flight when joining and the high counter exceeds one,
+the edge now consumes one high count. `--high-counter-join-test` and STIMER
+variants compare both outputs in 10,448 directed cases each. The
+`--high-counter-last-low-test` and STIMER variants cover 688 cases each in
+which the low counter has one clock left. The broader
+`--linked-switch-high-frequency-test` changes both frequency bytes and
+matches both pure-tone outputs for the same 39,200,800 clocks. The pending
+high event also captures frequency after unlinking; `--unjoin-capture-test`
+and its write-delay variants compare 3,040 directed cases each.
+When the low event is
+also imminent, `--pending-both-unjoin-test` and its STIMER variants compare
+both outputs in 2,540 directed cases each. Rejoining before that high
+event completes resumes it in the linked pipeline; the optional
+`--pending-rejoin-test`, delayed-write and STIMER variants compare both
+outputs in 8,664 cases each. The `--short-low-rejoin-test`, delayed-write
+and STIMER variants cover another 8,688 cases each in which the low event
+completes before the rejoin. The inverse conversion preserves both phases
+on unlinking when the counters permit it, including an imminent slow edge,
+which is masked because it began before unlinking. The conversion retains
+an in-flight low event through its final fast clock, including the carry
+into the high timer and a high event already in flight. The optional
+`--linked-unjoin-phase-test`, `--linked-unjoin-phase-stimer-test` and
+`--linked-unjoin-phase-stimer-delay1-test` each compare both outputs for
+3,000 clocks in 221,120 cases, with selected frequency writes and STIMER
+respectively absent, simultaneous or one clock after unlinking. These use the
+experimental STIMER model. `--linked-unjoin-default-test` checks 221,096
+cases and `--linked-join-default-test` checks 197,072 using the default
+reset model: the reference first advances through its four-clock STIMER
+reload. All four checks manually align the slow phase. A rapid unlink and
+rejoin before a masked slow edge retains the independent timer phase; the
+optional `--linked-rejoin-masked-test` and
+`--linked-rejoin-masked-stimer-test` each compare both outputs in 6,132
+cases for 2,000 clocks after rejoining. Unlinking on the final high-timer
+clock now preserves the captured reload and pending high event. The optional
+`--linked-unjoin-high-finish-test` and
+`--linked-unjoin-high-finish-stimer-test` each compare both outputs in
+3,024 directed cases; `--linked-unjoin-high-finish-default-test` checks
+3,032 cases with the default reset. These checks manually align slow phase.
+Other joined-mode transitions remain approximate.
+The optional `--linked-switch-diagnostic` changes only the join bit on a fast pair
+while writing random low-channel AUDF values. After manual slow-phase
+alignment and a 1,000-clock warmup, the current model matches all 39,200,800
+observed low-channel clocks against the local reference. The stronger
+`--linked-switch-stimer-test` also varies both frequency bytes and writes
+STIMER, comparing both channels; it is run with `--stimer-pending-mode-test`
+and `--repeated-stimer-test` by the regression suite when
+`RMT_POKEY_REFERENCE_DIR` is set. These checks cover selected deterministic
+sequences, not every POKEY mode. A smaller
+`--linked-pending-reload-diagnostic` joins three clocks before the modeled
+slow edge with a zero high AUDF. Both pairs now match over that case after
+preserving the high timer's pending reload. The optional
+`--linked-pending-reload-test` compares both outputs for 2,500 clocks in
+9,216 cases covering both pairs, both slow dividers, six low frequencies,
+four high frequencies, switches one to four clocks before the slow edge,
+and frequency writes at the switch. On the final clock, the high timer
+captures its previous AUDF and preserves the low timer countdown. When
+the two timer borrows overlap, the model also preserves low events with
+two or more clocks remaining. When both borrows complete in the same
+clock, the joined reload captures the previous frequency values. The optional
+`--linked-overlap-diagnostic` also covers a low event due before the high
+event: all 576 directed cases now match for 2,500 clocks. A second optional
+probe, `--linked-overlap-stimer-diagnostic`, isolates a low event one clock
+away, a high event four clocks away and STIMER two clocks after joining; all
+168 cases match. These checks cover selected frequencies and write timings,
+not every overlapping timer transition.
+The optional `--linked-pending-stimer-test` repeats these 9,216 cases
+with STIMER written immediately after the join and also matches both
+outputs. The corresponding `--linked-pending-stimer-delay1-test`,
+`--linked-pending-stimer-delay2-test` and
+`--linked-pending-stimer-delay3-test` repeat them with STIMER one, two or
+three clocks later. An in-flight low event is retained only when it has
+reached the appropriate stage, and STIMER can take precedence over a
+coincident waveform transition. Other overlapping timer events, the
+experimental slow-IRQ model and other transitions remain approximate.
+The high channel of a fast linked pair also captures both frequency bytes
+one clock before its modeled output event. In a separate local comparison,
+random writes to both bytes without further STIMER writes matched 3,920,080
+observed clocks for both channels across both pairs. Mode changes and STIMER
+timing remain approximate. The optional reference probe's
+`--joined-fast-test` repeats this comparison.
+For an in-flight unlinked fast borrow, AUDF is retained from the clock
+before the modeled output event even when AUDCTL selects a slow clock or
+switches back to fast. The optional `--borrow-switch-test` compares 56
+directed cases and 168,000 output clocks with the reference after manually
+aligning the slow-clock phase. Reload now masks an already in-flight slow
+edge. The optional `--borrow-phase-test` compares 15,904 cases across every
+phase of both slow dividers, both timer models, both fast channels and
+switch-back choices. These directed checks do not establish general
+transition or STIMER accuracy.
+In the opt-in STIMER model, waveform latches now reset at T+2, before a
+timer event on that clock; a consecutive write does not restart the same
+strobe. The optional `--fast-stimer-test` compared 19,600,400 output clocks
+across both independent fast channels with randomized AUDF and relatively
+infrequent resets, without excluding clocks after STIMER, and matched the
+reference. The model now distinguishes an already pending fast event from
+one suppressed by an overlapping reset. The optional
+`--fast-stimer-frequent-test` matched 19,600,400 independent-channel clocks
+with more frequent resets. `--joined-stimer-test` matched the same number of
+clocks for both channels of fast joined pairs. At the minimum low period,
+the pair reload already starts a low-channel event; retaining that pending
+event across STIMER removed the previous 974 differing clocks in that
+sequence. The optional `--joined-stimer-low-diagnostic` reports mismatches
+separately; a local 1,000-seed expansion matched 98,002,000 low-channel
+clocks. This does not cover clock or join changes during STIMER.
+The experimental STIMER model is not enabled by default and is not hardware
+validated.
+Tests also cover both full polynomial periods, the documented 9-bit scanline sequence,
+and directed transitions. This is a comparison with an external model, not
+an exhaustive hardware or analog-audio validation. The external source is
+not included. Set `RMT_POKEY_REFERENCE_DIR` to a directory containing its
+`c012294.c` and `c012294.h` to repeat 500,000 clocks in the optional suite.
+With the adopted model, the same five-second `multiecho.rmt` envelope
+comparison remains 0.286 versus the former model's 0.493; the phase-sensitive
+ASAP metric therefore does not show a general improvement. For `axk8.rmt`,
+the adopted model scores 0.956 over seconds 16–20, versus the former 0.953.
+These are emulator comparisons, not listening scores or proof of chip fidelity.
+
+The poly5 audio gate now includes the extra one-clock stage relative to the
+poly4 and poly9/poly17 data paths. The old implementation sampled the gate
+one clock too early and retained only four history bits, losing the required
+fifth bit for channel 4. A local independent c012294 reference comparison
+covers 4,096 combinations of all four gated distortion modes and channels,
+both slow dividers, both 9/17-bit modes, two STIMER models, four AUDF values
+and eight silent-prelude phases. After explicit slow-divider alignment, the
+digital output agrees for 8,999 sampled clocks per case; the former code
+fails the first case. This checks gated digital waveform behavior, not
+physical power-up phase or analog output. The changed POKEY path is shared
+by RMT and SAP. Set `RMT_POKEY_REFERENCE_DIR` to run the optional check.
+
+When a high-pass filter clock and its source voice toggle on the same
+modeled cycle, the filter now captures the source value before that toggle.
+A local c012294 comparison covers both filter pairs, both slow dividers and
+all 256 combinations of AUDF 0–15 for source and filter. After explicit
+slow-divider alignment, the old code differed for 17,618,030 of 50,176,000
+sampled clocks; the first revision reduced that to 292,410 transient clocks.
+The current independent-clock path tracks whether the filter remained enabled
+throughout its pulse and samples the filtered voice before coincident waveform
+changes. It covers slow timers and an independent fast channel 3. For each of
+those two configurations it matches 50,176,000 sampled clocks in the comparison
+above and 7,920,000 additional clocks with randomized filter toggles and
+frequency writes. The optional reference suite requires exact agreement for
+these cases. A directed test covers a pulse interrupted by filter disable.
+Linked and two-tone paths and the fast channel 1 path retain the earlier
+approximation. After a routing change, independent paths use a four-clock
+guard. A committed fast borrow
+continues to clock its filter after a switch, while a canceled one does not.
+The fallback path also checks that the filter was continuously enabled during
+the entire in-flight pulse, so re-enabling does not revive an old pulse. In a
+randomized diagnostic switching channel 3 every 1,009 clocks, this reduced
+the count of differing clocks from 459 to 90 out of 7,920,000; switching
+every 53 clocks gave 3,281 differences, down from 12,117. Avoiding a duplicate
+filter sample when the next timer event crosses a routing change reduces the
+same comparisons further to 67 and 2,942 differing clocks, with longest
+runs of 5 and 232 clocks. Keeping separate routing histories for the two
+filter pairs reduces these to 3 and 348 clocks, with longest runs of 3 and 67
+clocks: switching channel 3's clock no longer delays the independent channel-4
+filter. A filter event on the first stable clock now falls back if its early
+sample was not taken; with a four-clock guard, the comparisons at intervals
+7, 13, 53 and 1,009 each match all 7,920,000 sampled clocks. An optional strict
+reference test repeats those four cases. No previously matching clocks changed
+in the local A/B comparisons. Directed tests check independent history, this
+guard boundary, and that an early sample is used once and expires if its
+event does not arrive. Other routing and clock changes remain unverified.
+These checks do not establish physical chip fidelity. This shared behavior
+also affects SAP.
+Switching between the two shared slow dividers is a separate unresolved
+case. A diagnostic aligns both divider phases after initialization, switches
+AUDCTL's divider bit every 1,009 clocks, and varies AUDF on each of four
+channels. Against the local c012294 model, 7,355,768 of 15,840,000 sampled
+waveform clocks differ; the first difference is channel 1, seed 1, clock
+2,591, and the longest run is 25,788 clocks. This is a comparison of digital
+models, not a physical-chip measurement. A trial that only masked a newly
+selected in-flight pulse and retained an old one corrected many clocks but
+also introduced 1,368,992 new differences, so it was not adopted. The
+optional `RMT_POKEY_REFERENCE_DIR` suite reports this diagnostic rather than
+calling it a passing compatibility test.
+To estimate relevance, 1,534 local RMT modules extracted from SAP files were
+rendered by Sauti's standard register player for 1,000 sampled video-frame
+rows each. All were readable; 184 used the 15 kHz selection and 59 changed it
+at least once, with 347 observed frame-to-frame switch intervals. These are
+Sauti register snapshots of extracted modules, not comparisons with the
+original embedded drivers; intermediate writes and later playback are not
+covered. Repeat on a locally supplied corpus with:
+
+    python3 tests/probe_atari8_rmt_clock_corpus.py /path/to/rmt-corpus \
+        build/rmt-regression/registers --frames 1000 --list
+
+Set `RMT_CLOCK_CORPUS` to run it in the local regression suite; optional
+`RMT_CLOCK_CORPUS_FRAMES` changes the sample count.
+A local prototype retaining slow-clock selector history was also compared
+against the current renderer and ASAP on the 59 modules with sampled divider
+changes. Over five seconds per module, all 59 rendered; 11 of 76 output
+channels changed PCM. The 100 ms envelope correlation decreased by more than
+0.01 for three channels and increased by more than 0.01 for none. This is a
+limited phase-sensitive emulator comparison, not a perceptual score; it does
+not prove which model matches hardware. The prototype also has unresolved
+linked-channel behavior and was not integrated. The reusable A/B tool accepts
+two locally built renderers and can repeat the selection and measurement:
+
+    python3 tests/probe_atari8_rmt_pcm_ab.py /path/to/rmt-corpus \
+        /path/to/baseline-renderer /path/to/candidate-renderer /path/to/asapconv \
+        --clock-dump build/rmt-regression/registers --seconds 5
+
+The particular prototype binaries and music are not bundled.
+The optional `--linked-slow-divider-diagnostic` holds each pair joined,
+aligns both divider phases as above and varies the low AUDF. Across five
+seeds, both pairs and both starting dividers, the fixed-divider case now
+matches all 780,000 clocks per voice; before the reload capture correction
+it differed on 182,234 low-voice and 182,210 high-voice clocks. The two
+AUDF bytes are sampled on the penultimate clock of a committed pair reload.
+Strict tests cover 480 waveform cases and 240 cases with the high-pass filter,
+including writes before, during and after the reload in all eight AUDC modes;
+the same 720 cases also pass when the divider changes at the write. Another
+120 pure-tone cases start like the RMT player, without STIMER and with the
+reference slow phases aligned, half of them changing dividers at the write.
+Switching dividers every 1,009 clocks remains inaccurate: the new counts are
+430,652/780,000 and 430,616/780,000, worse than the previous 424,722 and
+424,680. The 1,560,000-clock RMT reset/linked-clock switch diagnostic also
+changes from 766,742 to 767,126 mismatches. These are digital model
+comparisons, not hardware measurements; divider-selection timing remains
+unresolved and the switched-divider diagnostic reports rather than asserts.
+The reference suite also strictly checks 32 slow-pair unjoin cases after a
+high borrow, comparing both waveforms for 3,000 subsequent clocks. This
+guards a known-good boundary: an early prototype of the delayed pair reload
+failed it. Earlier unjoin timings and fast-clock transitions are not covered
+by that strict check and remain under investigation.
+The optional early-unjoin comparison measures the two preceding clocks,
+with 16 cases for each position and 3,000 clocks per voice and case. The
+low timer now retains its wrapped count when separated before the pair reload:
+against c012294, the low voice matches all 48,000 clocks at each position,
+where it previously differed on 23,092 and 23,100 clocks. The delayed high
+event also matches throughout, including when STIMER immediately precedes
+unlinking. The mode sweep checks eight AUDC settings, 96,000 clocks each,
+with no waveform differences. A separate comparison checks 176,000 IRQ 4
+clocks. Following
+the settled-Init correction, reference tests use the resulting phase directly
+instead of applying the former six-clock manual phase adjustment.
+The optional `--rmt-reset-linked-clock-diagnostic` starts from the RMT
+player's default reset without issuing STIMER. It aligns the reference's
+slow divider phases by 3 and 30 clocks and switches a linked pair's fast
+clock every 137 clocks while varying its low AUDF. The current model differs
+from c012294 for 767,126 of 1,560,000 waveform clocks; an unmerged local
+prototype reports zero for this particular comparison, but introduces new
+differences when join mode changes. These are digital model comparisons,
+not evidence of physical-chip accuracy.
+When a slow joined high borrow is already in flight and the pair is switched
+to the fast clock, the high event and its pair reload now complete after their
+remaining delay. Both AUDF bytes are sampled on the penultimate clock.
+Two strict reference checks cover both pairs, both slow dividers, eight AUDC
+settings and two switch timings, comparing each voice for 768,000 clocks per
+check; the second changes both AUDF bytes during three successive clocks.
+Each check had hundreds of thousands of differing waveform clocks before
+the change and now has none. The checks also compare the enabled timer IRQs.
+Other switch timings remain incomplete. Channel 4 filtering channel 2 is
+also checked after this switch, including successive AUDF writes; the
+filter latch matches c012294 throughout those cases.
+The optional `--linked-slow-filter-diagnostic` measures channel 2's output
+while a slow joined channel 3/4 pair clocks its high-pass filter. For each
+divider it tests 64 frequency combinations and 11,000 clocks per case.
+Against c012294, both dividers match all 704,000 clocks; previously they
+differed on 351,446 and 346,438 clocks. The companion
+`--linked-slow-filter-switch-diagnostic` changes filter enable and source
+AUDF during the same sweep; it also matches all 704,000 clocks per divider,
+where it previously differed on 28,770 and 16,890. A more frequent filter
+and source-frequency switching experiment matches as well. In a separate
+local experiment triggering STIMER during a pending filter event, the
+default immediate-STIMER path still differs on 19,817/128,000 clocks;
+the experimental delayed-STIMER path matches. These counts compare
+software models, not chips.
+For a fast joined channel 3/4 pair, filter 2 samples channel 2 before the
+high waveform event. Strict fixed-frequency and changing-filter/AUDF tests
+now match c012294 for 704,000 clocks per divider and scenario; before this
+change they differed on 27,977/6,819 clocks in fixed mode and 4,590/1,639
+when switching. A committed filter pulse also survives the STIMER reset:
+strict tests with infrequent and frequent STIMER writes each match 704,000
+clocks per divider. A separate local experiment also changes join mode:
+differences fall from 122/26 to 24/0 clocks, so those transitions are not
+yet fully modeled. A subsequent correction preserves stable independent
+slow-filter routing through STIMER and samples a committed pulse on either
+side of the waveform reset. In the same local experiment all 24 remaining
+differences disappear. Twenty directed reference cases cover both filter
+pairs and dividers. A further strict phase sweep covers 7,296,000 waveform
+clocks across both pairs, both dividers, 114 prelude phases and varied AUDF
+values; it matches the reference throughout and fails against the prior
+model. Other reset and mode-change combinations remain incomplete.
+Two additional optional diagnostics switch the join bit and vary both AUDF
+bytes from the same RMT reset. With aligned initial phases, the current
+model differs from c012294 for 308,430/1,560,000 waveform clocks; adding a
+two-clock SKCTL Init hold every 997 clocks gives 678,540/1,560,000. The
+local join prototype gives zero in the first case but 727,002 differences
+with Init. The Init experiment compares the models after their slow-clock
+phases are reset and is not a hardware measurement; it exposes an additional
+unresolved interaction before the prototype can be integrated.
+After at least five clocks of SKCTL Init, the default POKEY model restores
+the settled 64 kHz phase on release; the 15 kHz phase requires seven clocks.
+A c012294 comparison covers 4,256 cases across four channels, both dividers,
+holds of 7/8/16/64/96/128 clocks (also 5/6 for 64 kHz), four AUDF values
+and 19 prelude phases, checking each waveform for 1,000 clocks. A separate
+15,360-case comparison covers Init entry across 120
+prelude phases, including an in-flight pulse, an AUDF write during the
+hold and a slow-divider write on the entry clock or one clock later. It checks the waveform
+during a 64-clock hold (also 5/6 with 64 kHz selected and no divider switch)
+and for 500 clocks after release. These checks cover unlinked pure tones.
+A further 19,200 repeated holds of 5–18 clocks at 64 kHz or 7–18 at 15 kHz,
+interspersed with 0–39 running clocks, compare the waveform throughout.
+Shorter holds and other combinations remain incomplete, including selecting
+15 kHz after a five- or six-clock hold.
+The opt-in slow IRQ timing model retains its existing calibrated phase.
+For context, 228 extracted local modules used joined channels in the first
+1,000 Sauti register snapshots. A five-second comparison against ASAP
+completed for 227; ASAP rejected one. The prototype changed PCM in 6 of
+350 channels. Its 100 ms envelope correlation increased by more than 0.01
+for one channel and decreased by more than 0.01 for none; the mean change
+was +0.000215. This phase-sensitive score is not a perceptual measurement.
+Deferred channel-3 and channel-4 timer events now also capture the filtered
+voice (channels 1 and 2, respectively) rather than the filter clock's own
+waveform. Directed state-injection tests cover both filter pairs and both
+possible source states; they fail against the former implementation. Additional
+fixtures reach both deferred paths through join/unjoin register writes. These
+tests establish the selected source, not exact event propagation timing.
+Disabling a high-pass filter now forces its latch high on the next POKEY
+clock, instead of during the register write; switching it off and back on
+without a clock also preserves a pending latch update. Directed tests cover
+both pairs, and the optional c012294 reference check compares both slow
+dividers before and after the disable clock. This is a one-clock digital
+behavior, not a claim of complete filter timing accuracy.
+
+
+### Experimental RMT manual AUDCTL — 2026-11-29
+
+The player now combines the manual AUDCTL bytes of active instruments
+per POKEY, together with automatically selected modes. In synthetic mono
+tests, every individual AUDCTL bit and FF on each of four channels matched
+all nine ASAP registers over four frames (144/144 rows). A separate
+two-instrument fixture with different masks matched all registers for ten
+frames. Local tests cover the individual bits on both stereo chips and
+combining masks. This verifies register selection, not every audible mode,
+mode transition, filter interaction or POKEY cycle-level behaviour.
+
+    python3 tests/probe_atari8_rmt_audctl.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan build/dump_atari8_rmt_registers
+
+### Experimental RMT portamento — 2026-11-29
+
+Command 5 maintains a target and an independently advancing divider, with
+speed/depth encoded in its parameter; the envelope flag selects this divider
+for output. An external ASAP comparison covered 72 generated register rows
+in both directions, including six speed/depth settings, and matched every
+register in those cases. The two test notes were chosen where the independent
+pure-frequency approximation matches the reference; tuning remains
+approximate generally. Other interactions, invalid notes and full-song
+compatibility still require independent validation.
+
+Linked 16-bit bass now ignores the portamento output flag for valid notes,
+while command 5 still updates the ordinary 8-bit portamento state. A
+12-frame synthetic linked/unlinked switch matched all reference registers
+except the linked low-frequency byte, whose tuning remains approximate;
+both AUDCTL and the high-frequency byte matched 12/12. The command-5
+target also uses approximate bass tuning and may differ from the reference.
+
+Subsequent synthetic tests establish that a note retrigger retains the
+portamento state: all nine registers matched ASAP across eight frames of
+one two-note fixture. Command 6 leaves the ordinary note unchanged, but
+its parameter advances the persistent filter offset (see below). Delayed frequency shift and vibrato probes
+including command 6 match 708/708 selected AUDF/AUDC pairs in total. These
+are targeted tests, not exhaustive effect-interaction validation.
+
+    python3 tests/probe_atari8_rmt_portamento.py /tmp/sauti-rmt-direct-player.rmt \
+        /path/to/asapscan build/dump_atari8_rmt_registers
+
+### Experimental RMT envelope filter — 2026-11-29
+
+An envelope filter flag now uses POKEY high-pass mode on voices 1 and 2,
+reserving respectively voice 3 or 4 at the source AUDF plus one, with muted
+AUDC. The flag on voices 3 and 4 has no effect. The ordinary voice resumes
+when the filter is released. Stereo chips are handled independently.
+Four local synthetic PAL fixtures, one per source voice, matched an external
+ASAP reference for all nine registers across 20 video frames each, including
+alternating enabled and disabled steps. A later synthetic comparison shows
+that an active envelope filter takes precedence over automatic linked bass
+on that POKEY: the latter falls back to approximate 8-bit bass, and the
+filter reserves its target channel. For a 12-frame combined fixture all
+registers matched except the deliberately approximate bass AUDF (0/12).
+Later multi-voice tests exposed further interactions: a zero effective
+AUDC volume disables filtering, command 6 accumulates the filter offset
+from its initial value of one, and volume-only output remains audible on
+channels borrowed by a filter or 16-bit bass. The optional effects suite
+also runs 300 generated eight-voice/two-instrument stereo cases; a second
+seed of 1,000 cases passed locally, each compared over 16 frame snapshots.
+Two external songs retained exact 12,000-frame register agreement. These
+checks do not prove all combinations or sub-frame timing. POKEY filter timing remains approximate; this
+is not an audio-fidelity claim.
+
+The polyphonic fixture generator also supports independent note retriggers
+on both tracks while the two randomized instruments run on up to eight
+voices. Three deterministic seeds covered 1,300 generated cases and
+65,000 frame-boundary register rows with exact local ASAP agreement; 100
+cases were repeated with ASan/UBSan. The optional reference suite runs that
+100-case subset. This still does not verify every retrigger, sample phase,
+or hardware behavior.
+An unrestricted stereo effect generator now exercises arbitrary manual
+AUDCTL, filter flags, instrument switches and effect parameters. With
+manual AUDCTL cleared, 300 cases matched 30,000 sampled ASAP register rows.
+Manual AUDCTL bits combined with filters and joined bass revealed an
+arbitration difference. Sauti now distinguishes filters already selected
+by manual AUDCTL from newly selected filters when deciding whether the
+first joined pair is available. Filter frequencies are taken before joined
+channels overwrite their source dividers. The previously identified
+multichannel cases 12 and 41 now match the reference. An isolated
+first-voice filter can coexist with a joined 3/4 pair when the second
+voice does not enable its own filter. The former cases 89, 196, 264, 298,
+360 and 374 now match, as do 1,000 wide multichannel cases over 100,000
+sampled reference rows across three seeds. The optional reference suite
+repeats 500 of these cases. These tests do not prove every manual
+AUDCTL/filter/linked-bass interaction or intermediate hardware timing.
+Two further wide-parameter seeds covered 1,000 stereo cases at 150 frames
+each with instrument switching. Two multi-entry-table seeds covered 1,000
+cases at 120 frames each, half with instrument switching and half with
+simultaneous tempo changes and track jumps. All 270,000 sampled register
+rows matched the local ASAP driver; a 200-case table subset is part of the
+optional reference suite. A separate native stream test now compares PCM
+before and after checkpoint seeks with a manual-filter/joined-bass
+instrument; it checks deterministic state restoration, not reference PCM.
+The stereo generator can additionally randomize every track note across
+0–60 without changing the encoded volume or instrument. With this mode,
+500 instrument-switch cases and 500 tempo/jump/multi-entry-table cases
+matched 100,000 sampled ASAP register rows. Separate generator tests check
+all four track layouts and full note coverage. The optional reference suite
+repeats 100 cases of each mode.
+The same generator's `--switch` mode adds volume-only events followed by
+switches between the two instruments on both tracks. Three seeds covered
+1,300 stereo cases and 65,000 sampled register rows with exact ASAP
+agreement; 100 cases also passed with ASan/UBSan and are in the optional
+reference suite. This exercises selected state transitions, not every
+possible instrument combination.
+Combining `--switch --tables` extends both randomized stereo instruments
+to independent two- to five-entry tables, with relocated tracks and song
+sequence. Three seeds covered 1,300 cases and 65,000 frame-boundary rows
+with exact local ASAP agreement; 100 cases also passed with ASan/UBSan and
+are in the optional reference suite. Generator tests independently check
+table bounds, loop pointers, envelope placement and relocated addresses.
+`tests/probe_atari8_rmt_tables.py` separately generates two- to five-entry
+instrument tables with varied loop points, rates, note/frequency modes and
+mixed effects. Three local seeds covered 1,300 cases and 65,000 sampled
+register rows; 300 additional cases with a note retrigger covered 15,000
+rows. All matched ASAP. A 100-case retrigger subset also passed under
+ASan/UBSan and is part of the optional reference suite. These are mono
+synthetic tests, not proof of all table/instrument interactions.
+Its `--long` mode independently varies the table and envelope lengths,
+including an instrument occupying the full 256-byte offset range and
+relocation of track pointers across a page boundary. The optional effects
+suite runs 100 deterministic cases over 150 sampled frames each. Fixture
+layout tests check the pointer and loop arithmetic independently. When
+the last envelope step starts at offset $fd, advancing by three wraps the
+standard driver's 8-bit cursor to zero before the end comparison; Sauti
+models that wrap, including its traversal of the instrument header, rather
+than prematurely looping the envelope. Steps starting at $fe and $ff also
+read subsequent bytes through the wrapped 8-bit index; these cases are
+covered separately by the optional `--crossing` reference probe.
+This is a reference-player behavior,
+not evidence that tracker-produced instruments normally reach this limit.
+An initial song-speed byte of zero is treated as 256 video-frame intervals,
+matching the standard driver's wrapping countdown. A 20-case comparison,
+including note retriggers and all four instrument speeds, matched 20,000
+sampled register rows against local ASAP. Cycle-duration analysis uses the
+same interpretation. Although the v1 specification defines speed-change
+command values as 1–255, the reference driver also interprets zero as 256;
+20 generated retrigger cases matched 20,000 sampled rows, and the scheduler
+and duration analysis preserve that behavior.
+For the other boundary, 10 generated cases each with an initial speed of
+255 or a speed command of 255 matched 20,000 sampled ASAP register rows
+in total. A native scheduler test also checks the exact row transition for
+both 0 and 255, in the header and in a command, at engine speeds 1–4.
+An additional early-pattern-end probe checks tempo commands on either side
+of a channel ending the pattern, followed by an independent next pattern.
+Across four engine speeds, three adjacent channel placements, four tempo
+values and both channel orderings, all 7,680 sampled register rows matched
+local ASAP. The fixture layout has a separate validation test. This narrows
+the historical early-end ordering uncertainty; it does not cover every
+possible combination of commands and pattern transitions.
+When an early pattern end follows a sounding row, events already decoded
+on earlier channels retain their track volume but do not retrigger notes.
+The sequencer now preserves that distinction while entering the next
+pattern. With a volume-only event or a new note immediately before the
+end, 192 additional generated cases matched 28,800 sampled ASAP register
+rows. This is frame-boundary evidence, not a sub-frame timing guarantee.
+The probe also covers a second consecutive early-ending pattern, where a
+later decoded volume supersedes an earlier pending volume: 96 generated
+cases matched 14,400 frame-boundary register rows against local ASAP.
+Stereo variants place the competing events at each adjacent pair of voices,
+including the boundary between POKEYs. Volume changes, note changes and
+chained pattern ends covered 672 cases and 67,200 matching frame-boundary
+rows; the optional reference suite repeats the chained variant.
+The row scheduler also accepts 256 consecutive patterns ending before
+their first row, then plays the following pattern. A generated case matched
+the classic reference for 100 register rows; the public decoder test covers
+playback and seeking. Non-progressing transitions remain bounded.
+When the destination pattern immediately replaces a pending change on the
+same channel, all four note/volume source-and-destination combinations were
+also compared: 896 stereo cases matched 89,600 sampled ASAP register rows.
+The optional reference suite repeats the pending-note to volume variant.
+An additional chained stereo case replaces a pending note with another note:
+224 channel, tempo, and engine-speed combinations matched 44,800 sampled
+register rows, and are included in the extended reference suite.
+An additional multi-pattern test revealed that a note decoded before a
+different channel ends the pattern updates the existing voice's pitch even
+when the instrument is not retriggered. Sauti retains that pending note
+through subsequent volume-only events, while a later note supersedes it.
+The optional reference suite compares 200 generated stereo modules with
+three independently populated patterns, variable track lengths and tempo
+changes over 30,000 frame-boundary register rows. It does not establish
+intermediate-write or PCM equivalence.
+Another 300 cases with seed 20261230 also passed over 60,000 rows. Seed
+20261229 exposed a linked-bass frequency mismatch at case 275, frame 38:
+the pending note also has to update the resolved-note state used by direct
+joined playback. After that correction, the isolated case matched all
+registers for 200 frames, including a 1x variant. The optional reference
+suite repeats the seed through that case.
+The generator also supports up to eight independent tracks. For four and
+eight tracks, 300 cases each matched 48,000 stereo register snapshots per
+configuration. A separate test checks generated addresses, track boundaries
+and sequence jumps; the optional reference suite repeats 100 cases per
+configuration. These snapshots do not establish sub-frame timing or PCM
+equivalence.
+With random backward jumps inside the tracks, three additional seeds each
+matched 500 eight-track stereo fixtures over 180 sampled frames (270,000
+register rows). A fixture test verifies that every generated jump targets
+an earlier event boundary; the optional reference suite repeats 100 cases.
+The same generator can create eight independently randomized instruments.
+Three seeds matched 1,500 eight-track modules over 240,000 sampled rows;
+two more seeds with instrument changes within tracks matched 800 modules
+over 160,000 rows. Independent fixture tests check instrument pointers and
+indices, and the optional reference suite repeats a subset. This does not
+cover arbitrary custom drivers, intermediate writes or PCM fidelity.
+With independently sized two-to-seven-entry tables on all eight instruments,
+three seeds matched 1,200 stereo modules over 288,000 sampled register rows;
+each also varied track jumps and instrument switches. Fixture-layout checks
+cover every generated table size, and the optional ASAP suite repeats a
+subset. These results do not prove all effect interactions or PCM fidelity.
+With extended pauses and pattern lengths through 256 rows, two further
+seeds matched 600 eight-track cases over 300,000 sampled rows. A separate
+combined run at 7a5bea6 used seed 20270101 with eight tracks, eight
+independent instruments, switches, backward track jumps, extended pauses
+and longer note tables together: all 200 cases matched 40,000 sampled
+stereo register rows against local ASAP. This does not establish PCM or
+modified-driver equivalence.
+Another run using seed `20261203` combined all these features for 100 stereo
+modules over 1,000 sampled frames each; all 100,000 register rows matched.
+The optional effects suite repeats the first 20 cases.
+The separate
+256-row fixture with a 255-row pause matched 1,100 frames when every channel
+used a track; the cycle analyzer also checks its full 256-row duration.
+In an otherwise identical fixture with empty channels, the local reference
+driver reads a stale track pointer after its 8-bit empty-track countdown
+underflows. If the channel previously had a known track, Sauti retains its
+cursor and can follow indexed reads into other bytes in the loaded module,
+including 8-bit index wrap. Mono and stereo fixtures with different channel
+placements match the local reference for 270 frames. The cycle analyzer
+includes retained cursors when deciding whether a 256-row pattern repeats.
+When a stale cursor reaches outside the modeled memory, or its event
+references an unavailable instrument, Sauti preserves the previous voice
+and its track volume rather than interpreting unrelated machine memory.
+The same fallback applies when that stale instrument cannot be initialized;
+this bounded fallback is not a claim about arbitrary reference-driver memory.
+The former divergence at frame 1020 in the fixture with never-used empty
+channels no longer appears after modeling the initial zero-filled memory:
+4,500 sampled register rows match the classic ASAP player. The optional
+reference suite runs this case using `--empty-track`; it does not cover reads
+past the modeled zero-page region or establish PCM equivalence.
+With locally supplied tracker examples, all 171 RMT v1 files in
+`legacy/rmt_128/songs` at RASTER Music Tracker revision `78f89a9` matched
+ASAP `466f966` for the first 1,000 sampled register rows each. No v0 files
+were present. `tests/probe_atari8_rmt_corpus.py` reproduces this check on a
+local corpus; set `RMT_REFERENCE_CORPUS` and `RMT_ASAPSCAN` to include it in
+the optional regression. These snapshots are not full-song or PCM comparisons.
+An expanded local run at the same tracker revision included 177 files from
+`legacy/rmt_128/songs`, `legacy/rmt_128/asm_src` and `asm/Patch-16`: 176
+matched ASAP across the first 200 register rows. The remaining `sfx.rmt`
+starts with a loop of empty channels; ASAP skips that silent entry and starts
+its first reported song at sequence line 2. With `rmt.start_line=2`, all
+1,000 checked rows match ASAP. The adapter now recognizes that exact empty
+self-loop placeholder followed by a valid track and defaults to line 2;
+`rmt.start_line=0` still explicitly selects the placeholder. The
+explicit line can be checked with `compare_atari8_rmt_registers.py
+... --start-line 2 --strict`. The comparison does not establish PCM fidelity.
+With the adapter's default entry selection, all 177 modules match ASAP for
+the first 1,000 register rows (177,000 rows total). The optional corpus probe
+uses `--auto-start` to reproduce that selection.
+Subsong inference omits a repeating sequence when its tracks can be proved
+to contain no note or no nonzero track-volume event within its patterns.
+It conservatively keeps an entry when both kinds of event occur, even on
+different channels. The check handles up
+to 256 sequence entries, and conservatively keeps uncertain tracks,
+non-progressing jump loops and 256-row patterns, where retained empty-channel
+state can matter. If every entry is silent, the first is retained. When a
+proved-silent opening loop precedes another entry, automatic playback starts
+at the first remaining entry. An explicit
+`rmt.start_line` can still select a silent entry. In the same local corpus,
+the inferred song counts and start lines now match ASAP for all 177 files;
+previously `bomb_jack.rmt` and `cubico.rmt` each included one extra silent
+entry. This observation does not resolve general shared-data ambiguity.
+All 59 inferred songs in the 13 multi-song modules also matched ASAP over
+their first 1,000 sampled register rows. A generated stereo case containing a
+two-pattern silent loop agreed with ASAP on the two remaining start lines.
+Another generated stereo case begins with a two-pattern silent loop; its
+automatic start now agrees with ASAP at line 3, while an explicit line 0
+still selects the silence.
+An additional local ASMA extraction produced 1,534 RMT files from SAP files;
+ASAP rejected one of the extracted files. For the other 1,533 files, the
+first 1,000 register rows matched ASAP after automatic start selection. One
+initially differed because its opening loop contained a note with zero
+track volume; recognizing that silent loop fixed the default entry, and
+3,000 rows of that file then matched. Six extracted files were byte-for-byte
+duplicates. These comparisons use ASAP's standard RMT replay, not necessarily
+the original SAP players, and do not establish PCM fidelity. The corpus probe
+offers `--logical` to avoid generating PCM; its register dump is separately
+checked against rendered traces in mono and stereo at engine speeds 1–8.
+At 8a7d8c7, the same 1,533 extracted modules matched the standard ASAP player
+for 5,000 sampled rows each, 7,665,000 rows total, using automatic start
+selection. This longer run still checks only the first entry and register
+snapshots; it does not compare the original SAP drivers or PCM output.
+At 44ad20f, repeating the comparison for 15,000 rows per module matched
+all 22,995,000 sampled register rows. This still checks the first selected
+entry only and does not establish full-song or sample-exact audio fidelity.
+An incomplete trailing sequence entry no longer causes subsong inference to
+fail when the complete preceding entries are valid. A short final stereo
+jump is still recognized, as is a full entry that shares bytes with data
+after the heuristic sequence boundary. In the 1,533-file extraction this
+resolved four inference errors. Three files still produce inference errors
+where candidate sequences overlap other data, and two have a different
+inferred song count from ASAP; the sequence boundaries remain heuristic.
+Selecting an individual inferred subsong or reading its `start_line` tag
+now stops after validating that entry or a playable first row, so unrelated
+malformed later entries do not block it. If the selected entry has an invalid
+later sequence line, playback reports the error when it reaches that line.
+The `rmt.subsong.count` tag still scans the complete
+candidate region and reports an error if it cannot determine the count.
+In one previously failing seven-song file this makes the first five entries
+selectable; each matched 200 register rows against ASAP. The remaining two
+entries start at lines 74 and 138 and can be selected explicitly with
+`rmt.start_line`; each matched 1,000 register rows against the corresponding
+ASAP song. Automatic numbering and the complete count remain unresolved for
+that file. A preceding candidate produces audible output before encountering
+an invalid sequence jump, so omitting it automatically would discard a
+playable prefix. The register comparison tool accepts `--song` and
+`--start-line` to compare these explicit choices.
+The audible candidate is now selectable as `rmt.subsong=5`; its first 192
+register rows match a local ASAP SAP wrapper explicitly starting at line 71.
+Sauti then reports the out-of-segment jump, whose behavior depends on memory
+outside the RMT module; later automatic subsong numbering is still unavailable.
+In that local wrapper, changing four bytes at the jump target changed the
+generated PCM after about 4.81 seconds, confirming that the missing memory
+content affects playback rather than being recoverable from the RMT alone.
+For all 123 files where both players report multiple songs and their counts
+agree, all 522 inferred entries matched ASAP for 100 register rows each.
+The comparison now covers 1,000 sampled rows per entry (522,000 rows). Use
+`tests/probe_atari8_rmt_all_subsongs.py` with a locally compiled
+`tests/list_atari8_rmt_subsongs.c`, ASAP and the register dumper to repeat it.
+The probe reports count differences and failed enumeration separately;
+`--strict-discovery` also makes either condition fail the run. Set
+`RMT_REFERENCE_ALL_SUBSONGS=1` with `RMT_REFERENCE_CORPUS` and `RMT_ASAPSCAN`
+to include it in the optional regression. Single-song modules are checked
+by the separate corpus probe. External songs and players are not bundled.
+The same 177 local modules also opened through the public MaktabaSauti API,
+rendered 47,232 frames, and reproduced identical samples after exact seeks
+to frame 15,488 and back to frame zero. This verifies seeking and ownership,
+not full-song decoding or reference PCM. Set `RMT_HOST_CORPUS` to a local
+directory to include that host check in the regression suite.
+An independent five-second PCM comparison on the eight `songs/examples`
+modules reports 100 ms envelope correlations of 0.493–1.000 and raw sample
+correlations of -0.388–0.622 with default writes. `multiecho.rmt` is the
+lowest envelope result (0.493); using staggered writes gives 0.130 for that
+case. These statistics are not a perceptual score and can be sensitive to
+phase or nearly constant amplitude, but they identify an unresolved PCM
+comparison. `tests/probe_atari8_rmt_pcm_corpus.py` repeats the measurements
+against locally supplied modules and ASAP without bundling audio.
+For `multiecho.rmt`, isolating each of its four tracks gives individual
+100 ms envelope correlations above 0.9997, while sample correlations range
+from -0.538 to 0.594. This is consistent with relative phase and mixing
+affecting the combined envelope, but does not prove which emulator models
+the physical chip more closely. `tests/probe_atari8_rmt_pcm_isolate.py`
+repeats the check for mono modules with one pattern and a self-jump; it
+creates modified fixtures only in a temporary directory.
+For isolated `multiecho` channel 1, one-second sample correlations change
+from -0.711 and -0.524 to +0.577, +0.694 and +0.490, so a single fixed
+startup offset does not explain the complete measurement. Changing only the
+diagnostic sample timebase by -43 Hz changed the overall correlation from
+0.042 to 0.098; +43 Hz changed it to -0.013. This does not isolate a
+physical clock error or justify changing playback timing. The isolation
+probe accepts `--diagnostic-clock` for repeatable experiments.
+For isolated `multiecho` channel 1, the note-phase probe finds 15 stable
+pure-tone regions with all 250 sampled register rows matching ASAP. The
+relative phase is approximately +146° at frame 5, +147° at frame 64 and
+-16° at frame 128. Many intervening pitch and volume changes occur, so this
+does not identify a single causative write or establish physical timing.
+`tests/probe_atari8_rmt_pcm_note_phase.py` repeats the measurement on a
+local isolated mono module and checks the register trace first.
+In a further local A/B experiment the isolated module's note at frame 128
+was replaced by the preceding note; both variants return to AUDF 91 at frame
+192. The measured phase change from that substitution is -165.71° in Sauti
+and -163.50° in ASAP; both 250-row register traces match their references.
+This particular interval therefore differs by only 2.22°, despite the larger
+absolute phase difference. It does not exclude other note or timer cases.
+`tests/probe_atari8_rmt_pcm_note_ab.py` can compare two supplied mono modules
+at a stable pure-tone frame, checking both reference register traces first.
+An independent startup-tone probe measures the same renderers without any
+frequency change. At 0.5 seconds the Sauti-versus-ASAP phase is +146.87°
+for AUDF 121 and +161.18° for AUDF 217; the `multiecho` measurements above
+are about +147° and -16° respectively. The near-180° difference at AUDF
+217 is consistent with opposite waveform polarity after the earlier notes,
+but it does not identify which startup or timer behavior is physically
+correct. The probe checks the first 28 register rows and prints four phase
+measurements per tone; it does not verify intermediate register writes.
+
+    python3 tests/probe_atari8_rmt_pcm_startup.py build/rmt-regression/render \
+        /path/to/asapconv build/rmt-regression/registers /path/to/asapscan
+
+When sequence bytes are ambiguous, the caller can supply a complete mapping
+with `rmt.subsong.lines=0,2,5`. The list contains 1–256 comma-separated
+start lines (0–255, no spaces); every line must be within the sequence.
+`rmt.subsong=N` selects an entry and the subsong tags report this mapping
+without structural inference. It cannot be combined with `rmt.start_line`.
+For metadata-bearing v2 the number of entries must equal SONGS; the selected
+song uses its corresponding TIME and defaults to DEFSONG. The caller is
+responsible for supplying meaningful entries; a valid line may still produce
+an invalid or incomplete playback prefix.
+A generated v2 fixture with two TIME records and DEFSONG 1 verifies that
+the default uses the second duration, an explicit song 0 uses the first,
+explicit loop counts override TIME, and seeking reproduces the same samples.
+
+A complementary four-channel startup experiment jointly fits one sample lag
+and polarity to seven generated pure tones per channel, after checking every
+sampled register row against ASAP. At 48 kHz, in a 100–500 ms window, the
+best lag/polarity are +17/-1, +17/+1, +18/+1 and +19/+1 samples for channels
+1–4, with mean correlations 0.9941, 0.9941, 0.9977 and 0.9983 respectively.
+In a 1.0–1.4 s window the best lag is one sample smaller for each channel.
+Positive lag compares Sauti sample i with reference sample i+lag. This
+suggests a channel-dependent startup phase and a slowly changing relative
+sample timebase; it does not identify which model matches hardware and is
+not a general PCM correction. Individual periodic signals have ambiguous
+lags, so the fit combines frequencies and fixes one polarity per channel.
+The output is diagnostic, not a pass/fail PCM equivalence claim:
+
+    python3 tests/probe_atari8_rmt_pcm_alignment.py build/rmt-regression/render \
+        /path/to/asapconv build/rmt-regression/registers /path/to/asapscan
+
+Set `RMT_REFERENCE_PCM=1` together with `RMT_ASAPSCAN` to run this probe in
+the optional reference suite. Generated fixtures and renderings are temporary.
+In the same local setup, ASAP's CPU trace places the first frequency stores
+at instruction-entry cycles 34, 50, 66 and 82. Enabling Sauti's staggered
+writes changes the fitted polarity of channel 2, showing that write timing
+can affect the measured relative phase. The probe also accepts `--preroll N`
+to advance only Sauti's initially silent POKEY state by N clocks before the
+first audio frame. With staggered writes and 35,586 preroll clocks, AUDF 91 matches the reference
+polarity for channels 1, 2 and 4 but is inverted for channel 3. Fitting all
+seven frequencies gives the same polarity pattern. This alignment therefore
+does not resolve the channel-dependent startup difference and is not a
+suitable playback default.
+The preroll is a diagnostic initial condition, not an emulation of the
+reference player's complete initialization sequence.
+A further `--init-trace` diagnostic approximates one observed mono ASAP
+RMT initialization: after 3,230 clocks, AUDCTL=0, six clocks later SKCTL=3,
+then seven clocks later nine zero writes to registers 8 through 0, spaced
+ten clocks apart; the silent timeline reaches 35,568 clocks. The offsets
+are estimates derived from instruction-entry traces, not verified bus-cycle
+timestamps, and this is not execution of the original player. With
+`--timed-writes --init-trace`, the fitted 100 ms window gives lags +17,
++16, +17, +17 and polarities +1, +1, +1, -1 across channels 1–4, with
+mean correlations 0.99798–0.99816. This changes which channel is inverted
+but does not explain the final startup mismatch or validate hardware phase.
+It is a test-only option, mutually exclusive with `--preroll`:
+
+    python3 tests/probe_atari8_rmt_pcm_alignment.py build/rmt-regression/render \
+        /path/to/asapconv build/rmt-regression/registers /path/to/asapscan \
+        --timed-writes --init-trace
+
+Inspection of local ASAP revision `466f966` limits that experiment: its song
+restart temporarily mutes every POKEY channel while running the 6502 Init.
+In that implementation, muting sets each channel's scheduled tick to the
+sentinel value, and unmuting schedules it at cycle zero. An instrumented
+local run on the generated AUDF 91 fixture confirmed that after `PlaySong`
+all four channels had AUDF=0, AUDC=0, tick=0, period=28 and output=0.
+Therefore `--init-trace`, which continues advancing Sauti's timers during
+the silent interval, does not recreate ASAP's internal startup state. This
+is a statement about that software reference, not a hardware timing claim.
+A separate local experiment set both Sauti slow-divider phases so their next
+edge fell on the first clock, without silent preroll. With staggered writes,
+the 100 ms fit still had polarity -1 for channel 1 and +1 for channels 2–4;
+its common lag was +17 samples. Aligning that edge alone therefore did not
+resolve startup PCM. The existing native `test_mute_phase` separately checks
+that Sauti's timer continues while AUDC volume is zero; that is not the
+same operation as ASAP's external channel-mute control.
+
+At deterministic RMT reset, the long noise chain now retains its reset
+state for the first running clock. With both slow prescaler phases explicitly
+aligned to c012294, a strict test covers all 256 AUDF values on each channel,
+with frequency and pure-tone writes at the observed staggered offsets:
+3,072,000 waveform clocks match. Previously channel 1 differed beginning at
+clock 24, before its audible write, in all 256 cases. The aligned prescaler
+is a test setup, so this does not establish full startup or hardware timing.
+The seven-tone ASAP PCM alignment with staggered writes was unchanged by
+this correction; its separate startup/polarity differences remain open.
+The reference sweep also exercises 2,688 additional startup cases across
+all four channels, all eight AUDC distortion selections, both slow dividers,
+both polynomial lengths, seven AUDF values, and three AUDCTL write times.
+All 10,752,000 waveform clocks match after the same explicit prescaler
+alignment. This exercises independent channels only; it does not prove
+linked-channel startup, sample-exact audio, or an unaligned power-on state.
+
+At deterministic reset, simultaneously selecting a fast joined pair now
+retains the independent counters' initial pending pulse instead of loading
+the newly written AUDF values early. With prescaler phases explicitly
+aligned, `--rmt-reset-fast-join-test` covers 576 combinations of both pairs,
+both slow clock selections, eight AUDC modes and low/high AUDF values; all
+11,520,000 compared voice clocks match c012294. This is the simultaneous
+write schedule. The opt-in staggered schedule is still unresolved: the
+companion diagnostic reports 336/576 differing cases and 3,299,864 of
+11,520,000 voice clocks differing. Neither result proves PCM accuracy or
+an independently measured power-on state.
+
+When a running independent slow pair is switched to a fast joined pair
+away from a pending slow edge, the modeled remaining counts are now carried
+over instead of reloading from AUDF at the write. The 576 staggered-start
+cases above now match across all 11,520,000 compared voice clocks and are
+strict. An additional strict phase sweep covers 12,120 cases and 24,240,000
+voice clocks, excluding writes within four clocks of a slow edge. A broader
+76,800-case local sweep reduced mismatches from 74,485 to 8,562; those
+near-edge transitions and other simultaneous mode changes still require
+work. The phase alignment and digital-waveform limitations above still apply.
+
+For a fast join near a slow edge, the independent counters now preserve
+both already-pending borrows when each owes its last count; conversion also
+handles a write immediately after the edge. Strict reference checks cover
+8,640 pending-borrow and 10,368 post-edge cases, with AUDF writes at six
+different stages. The broader 76,800-case sweep fell from 8,562 to 5,357
+differing cases. A separate filter diagnostic still finds 240 differences
+in 4,320 cases, so the change does not establish complete filter or other
+near-edge behavior. All comparisons align the slow prescalers explicitly.
+
+When channel 4's slow borrow is already committed at a fast join, its
+filter pulse now samples channel 2 on the following clock before timer
+transitions. The former filter diagnostic is strict: all 4,320 cases and
+17,280,000 compared waveform/latch clocks match c012294, versus 240
+previously differing cases. This covers the selected pending-borrow path,
+not every possible filter-routing transition or unaligned startup state.
+
+Fast joining now also retains an already-pending borrow when only one of
+the previously independent slow timers has underflowed. Strict reference
+checks cover 16,704 cases for both pairs and 8,352 cases with filter 2,
+including AUDF writes at six stages: each compares 33,408,000 digital
+waveform/latch clocks with no differences. In the broader 76,800-case local
+phase sweep, mismatching cases fell from 5,444 to 2,663. Writes one clock
+before the slow output edge and other transition combinations remain open;
+the prescalers in these comparisons are explicitly aligned.
+
+When the slow pulse has already reached both independent counters but
+neither has borrowed, a fast join now preserves both decremented counts.
+Strict tests cover 5,760 cases without filter and 2,880 with filter 2,
+including AUDF writes at six stages; each compares 11,520,000 digital
+waveform/latch clocks against c012294 after explicit phase alignment.
+These tests do not cover the separate write one clock before the edge.
+A separate controlled excursion probe starts on one frequency, switches to
+another for 1, 2 or 4 video frames, and returns to the first. For four initial
+AUDF values and two intermediate values, all 24 cases matched the reference
+register rows and their measured phase-change difference stayed within 0.24°
+with staggered writes in the local setup. It removes the initial phase by
+comparing each excursion with a constant-tone control; it does not verify
+startup, other POKEY modes or real-song PCM. The optional PCM reference
+suite now fails if this phase-change difference exceeds 2° in any case:
+
+    python3 tests/probe_atari8_rmt_pcm_transition.py build/rmt-regression/render \
+        /path/to/asapconv --dump build/rmt-regression/registers \
+        --asapscan /path/to/asapscan --timed-writes --max-phase-error 2
+
+
+The native adapter also offers `rmt.subsong=N`. For v1 and metadata-free v2
+modules, it scans sequence lines in order, follows absolute jump addresses,
+and starts a new inferred entry at each line not reached by earlier entries.
+Selecting subsong 0 uses line 0, except for the bounded placeholder check
+above, without scanning later entries, so a
+malformed later sequence does not prevent playing a valid first prefix.
+`rmt.subsong.count` and `rmt.subsong.N.start_line` expose that inference.
+For inference, the first track or instrument address after the sequence
+limits the candidate lines; this allows selecting subsongs when those data
+follow a sequence loop. Addresses may intentionally share bytes with the
+sequence, so this boundary is heuristic and can omit later entries.
+Explicit jumps are followed across that boundary so that a reachable line
+returning to the candidate region is not counted as another subsong. A
+synthetic three-jump case exercises this path; the bound still limits the
+discovery of independent entries.
+When a track or instrument starts inside a sequence line, the containing
+line remains a candidate if its complete encoded entry is available. A
+stereo track beginning one byte into its first sequence line matched ASAP
+for 300 sampled register rows; the public decoder test selects its inferred
+subsong and checks an exact seek. This does not resolve ambiguous later
+entry points in shared data.
+This is a structural heuristic: an unused but well-formed line can appear
+as an entry, and entries can share subsequent lines. It is separate from
+v2 metadata SONGS, whose automatic multiple-song selection remains unsupported. For
+the supported metadata-bearing v2 subset, the adapter exposes song 0 at
+line 0, consistent with its single-song metadata constraint.
+For a generated stereo module with three separate looping entries, local
+ASAP also identifies three songs; selecting each song matched 100 sampled
+register frames. Three locally supplied real RMT files each yielded one
+inferred entry at line zero. The generated reference check is included in
+the optional ASAP suite; external files and players are not bundled.
+The generator's `--tempo` mode adds simultaneous conflicting speed changes
+and track jumps on both tracks. In 300 stereo cases, 30,000 sampled rows
+matched ASAP; 100 cases were repeated under ASan/UBSan and added to the
+optional reference suite. A native scheduler test checks that the later
+channel's speed wins when two channels change it in the same row. These
+tests do not cover all jump graphs or audio timing.
+
+### Experimental RMT linked bass — 2026-11-29
+
+The internal RMT player can now approximate distortion 6 using a 16-bit
+POKEY channel pair, including stereo and returning to unlinked operation.
+For generated mono fixtures using distortion 6, all POKEY registers matched
+locally built ASAP revision `466f966` over 32 sampled frames for all 61 notes
+and each of the eight commands (15,616 register rows), using parameter 17.
+The optional ASAP regression repeats this comparison; it does not establish
+accuracy for other effect parameters or drivers.
+The independently calculated tuning is approximate, not the original RMT
+frequency table. Linked-channel command and effect coverage remains partial;
+unsupported combinations must not be interpreted as complete RMT support.
+Synthetic ASAP probes also show that commands 1 and 2 leave linked-bass
+pitch unchanged, command 4 retains its accumulated shift for a later
+unlinked step, and frequency shift and vibrato do not affect linked pitch.
+Command 7 can select a note or enable DAC while retaining the linked pair.
+Synthetic tests cover all 61 note divisors, pair arbitration and stereo.
+An external 4x stereo module ran for 130 seconds without stopping. In the
+first 300 video frames, comparison with an external ASAP reference matched
+all control and AUDCTL bytes but neither low-frequency byte; high-frequency
+bytes matched 196/300 and 213/300. This does not establish audio fidelity,
+and custom tuning in the module may also affect the comparison. Reference
+tools and music are not distributed with Sauti.
+
+### SAP functional completion — 2026-11-29
+
+Final local validation at 99b522f: seven strict C99 builds with
+ASan/UBSan and leak detection passed (core, CPU, machine, PCM,
+POKEY, SAP-B/C/D/S, SAP-R). ThreadSanitizer: 200 independent
+playback/seek/repeat sessions across ten threads passed. Shared
+streams and shared mode caches still require caller synchronization.
+Targeted final review of all production source/header changes since
+be80f83 (18 commits, 13 changed paths overall) confirms that timing
+experiments remain opt-in; atari8_sapb_open_mode passes zero flags.
+New files in that comparison are diagnostics only; no new vendored
+source, ROM, audio or executable binaries. Pending slow IRQ/STIMER
+interactions with mode changes remain research limitations, not a
+validated hardware pipeline. No new default-path blocker identified
+in this incremental review. This is not an exhaustive security audit.
+
+Status: SAP B/C/D/S/R internal functional implementation complete
+within its documented profile, frozen at legacy default timing.
+Historical corpus evidence: 8,349 executable SAP subsongs, including
+12 requiring explicit compatibility scheduling; 8,339 positive TIME
+runs plus 10 unknown/zero TIME bounded runs. SAP-R independently
+tested. Not a fresh full-corpus run at this revision. No cycle-exact
+or bit-exact hardware fidelity claim. No integration in MaktabaSauti
+or merge to main yet: retain feature/atari8 until Atari8 family work
+is ready. Next planned format: RMT, in a separate work session.
+
+### SAP MaktabaSauti integration — 2026-12-04
+
+SAP B/C/D/S/R is registered in the default MaktabaSauti registry as
+`atari-sap-experimental`. The adapter uses the host allocator, owns the
+mapped input, and exposes PCM, exact seek, title/artist/date and SAP type
+and song tags. `sap.subsong` selects a zero-based song; `sap.scheduler`
+accepts `standard` (default) or `frame-restart`. `sample_rate` and
+`sap.sample_rate` accept 8000–192000 Hz. `loop=on` repeats a finite,
+nonempty selected song; LOOP metadata alone does not enable repetition.
+Seek is bounded to 600 seconds from the start by the internal stream.
+Unknown-length streams cannot be put into repeat mode.
+
+On the local ASMA set, 3,823/3,824 SAP-B, 1,755/1,755 SAP-C,
+746/751 SAP-D and 7/7 SAP-S rendered their first second with the standard
+scheduler. One B and five D files required explicit frame-restart; all six
+rendered with it. These are execution checks, including silent starts, not
+PCM accuracy comparisons. Separate SAP-R and SAP-B/C/D/S synthetic tests
+pass under ASan/UBSan. `make test-maktabasauti-sap` checks the default
+registry, host allocator, metadata and seek. External files are not bundled.
+Historical notes above that say SAP is not registered predate this section.
+
+### RMT POKEY: single slow-divider switch diagnostic
+
+The optional c012294 reference probe now sweeps every combination of the
+28- and 114-clock phases across their 1,596-clock joint period, in both
+directions, for AUDF 0–3. Each of the 12,768 cases starts after settled Init
+and STIMER, switches AUDCTL once, and compares channel 1 for 500 CPU clocks.
+It excludes subsequent STIMER, Init, frequency and routing changes. At
+6385d1a, 2,712 cases and 677,287 of 6,384,000 waveform clocks differ. Run
+`build/rmt-regression/pokey-poly-reference --slow-divider-single-diagnostic`
+after building the optional reference suite; `--slow-divider-single-test`
+instead returns failure while any difference remains. The diagnostic is
+included in the reference suite without treating these known differences as a
+pass for full POKEY accuracy.
+
+A local selector-pipeline prototype reduced that particular sweep to zero
+differences, but still diverged under some concurrent STIMER and Init changes.
+It has not been integrated; the sweep is a necessary check for a subsequent
+fix, not evidence that those other combinations are correct.
+
+The companion `--slow-divider-stimer-diagnostic` adds a STIMER write zero
+through eight clocks after the selector write and compares the subsequent
+300 clocks: 114,912 cases across the same phase and AUDF sweep. At 4020b6e,
+11,882 cases and 839,262 of 34,473,600 observed clocks differ. The strict
+variant `--slow-divider-stimer-test` fails on any difference. A local
+prototype with STIMER-aware pending-pulse handling reduces this sweep to
+seven mismatching cases; it remains unmerged because those and other Init
+and routing interactions still need investigation. This probe uses only
+channel 1 and does not compare the interval before the STIMER write.
+
+The selector pipeline is now modeled in the default slow-timer path. Both
+single-switch sweeps above have zero reference differences and are run in
+strict mode. The periodic independent-channel switch diagnostic also has
+zero differences across 15,840,000 clocks at period 1009; joined low and
+high voices each have zero across 780,000 clocks in the existing switching
+diagnostic. These checks cover a limited set of routing and waveform modes.
+
+The change preserves queued old-source pulses and masks close pulses during
+independent reload. It is an approximation: a local rapid-switch/STIMER
+probe still differs at periods 1 and 3 (53,288 and 53,156 of 1,160,000
+clocks respectively), though it has zero differences at periods 7, 28 and
+1009. A separate local single-switch/Init sweep has 190 mismatching cases
+out of 134,400, all with selector and Init writes on the same clock. Other
+Init lengths, routing changes, IRQ interactions and hardware fidelity remain
+to be verified. Earlier notes describing this pipeline as unmerged predate
+this integration.
+
+For settled Init, the independent slow counters now retain a non-borrowing
+edge when the selector and Init are written on the same clock. A later
+STIMER during the hold cancels this pending counter adjustment. The strict
+`--slow-divider-init-test` checks 157,440 cases across all four channels,
+both slow sources, holds of seven and eight clocks, and writes during the
+hold; `--slow-divider-init-stimer-test` adds 25,200 cases with STIMER during
+the hold. The previous 190 mismatches in the local 134,400-case settled
+Init sweep are gone. The separate short-Init sweep is unchanged (41,871 of
+57,600 cases still differ), so this is not a general Init timing fix.
+
+For Init holds of five or six clocks, the 15 kHz phase now uses compact
+phase classes measured against the locally supplied c012294 reference; the
+entry phase is saved before Init resets the modeled divider. The masks are
+an empirical digital approximation, not an independent hardware result.
+The strict reference suite checks 102,144 single-hold cases across all four
+channels and 64,000 repeated-hold cases. In a separate selector/Init sweep
+over all 1,596 phase positions, the number of differing cases fell from
+30,792 to 8 of 76,608 (543,265 to 1,132 differing waveform clocks). The
+remaining eight and the one- to four-clock holds are not solved by this
+change. Older short-Init counts above describe the previous revision.
+
+A same-clock switch back to the original slow source at Init entry now
+cancels the two adjacent in-flight edges while retaining the non-borrowing
+counter effect. The former eight selector/Init differences are gone:
+`--short-selector-init-test` strictly compares 76,608 cases and 15,742,944
+clocks. This covers one initial switch and at most one switch during Init;
+additional same-clock switches and Init holds of one to four clocks remain
+separate unresolved cases.
+
+RMT scope note: the current high-level player initializes POKEY in running
+state and its optional command-7 two-tone writes select SKCTL `03` or `8B`;
+both keep Init disabled. The mono and stereo player tests check this while
+alternating the commands. Thus the outstanding one- to four-clock Init
+cases concern the shared POKEY/SAP emulation and are not exercised by these
+RMT player writes. This does not establish sample-exact RMT playback:
+the PCM phase discrepancies and player/tuning limitations documented above
+remain separate open work.
+
+A slow-to-fast joined switch one clock before the slow output edge now
+retains the already counted pulse and its pending output events. With slow
+phases aligned to the optional reference, strict waveform comparisons cover
+10,368 cases with subsequent AUDF writes, 5,184 with a high-pass filter, and
+10,368 with AUDF writes immediately before the switch. These checks do not
+establish hardware or PCM equivalence, and rapid mode reversals remain under
+investigation.
+
+A fast low-channel borrow can also survive an immediate return from the
+joined fast configuration to independent slow timers. The strict rapid-return
+check compares 108 aligned cases for both pairs and slow sources, with a
+one-to-three-clock fast interval. Broader rapid reversals still have known
+reference differences; this test does not establish their complete behavior.
+
+The rapid return also preserves a low-byte wrap and the high event already
+in flight when the switch occurs on the next clock. The reference checks
+include 144 aligned return cases and 216 additional cases with AUDF writes
+up to five clocks after separation. Other rapid transitions remain unresolved.
+
+When the joined fast countdown has an unambiguous high-byte phase, a rapid
+return now retains that phase away from an in-flight slow edge. Reference
+checks cover 108 additional returns with a nonzero high frequency and 648
+cases with subsequent AUDF writes. Other routing and timing cases remain
+unresolved.
+
+A slow-to-fast join followed by an immediate return before any POKEY clock
+now restores the original independent timer counts for the covered edge.
+Reference comparisons include 10,368 cases with subsequent AUDF writes and
+5,184 cases with a high-pass filter. This same-clock interface case does not
+establish the behavior of all rapid changes made by a 6502 player.
+
+When the joined fast countdown has an unambiguous low and high phase, both
+are now preserved when returning to independent slow timers away from a
+pending slow edge. Reference checks include a four-clock fast interval and
+subsequent AUDF writes. Other configurations still need verification.
+
+When the fast low byte wraps at separation without a simultaneous high
+borrow, its pending waveform event and the high-byte slow phase are now
+retained. A local sweep covering the aligned edge reports no waveform
+differences across 8,640 rapid-return cases; other phase patterns still
+produce differences and require further work.
+
+For the minimum-period high timer, a pending fast-pair reload now masks the
+nearby slow edge after separation when the modeled countdowns identify that
+case. The optional reference test covers 109 aligned cases, including a four-clock
+excursion. Frequency writes
+during the excursion and other edge phases remain incompletely modeled.
+
+When an AUDF write occurs during that fast excursion, the high timer now
+retains its countdown rather than reloading the newly written frequency at
+separation. The reference check covers 432 such cases; other timing and
+frequency combinations remain to be verified.
+
+Longer rapid-separation comparisons revealed that the wrapped low timer had
+already advanced by three fast clocks before its event. Its remaining slow
+count now reflects that advancement. Four strict reference checks compare
+35,000 clocks per case, covering a complete wrapped period on both slow
+clock sources, both channel pairs and later AUDF writes.
+
+When a fast pair separates one clock before a slow edge, its pending low
+wrap and high event survive without a duplicate high transition. The strict
+reference checks include a four-clock fast interval and compare 35,000
+clocks, including later AUDF writes. Other edge combinations remain open.
+A separate local 35,000-clock filter diagnostic for this transition reduced
+18 mismatching cases to five, each differing for three clocks. This was a diagnostic rather than a strict passing filter test;
+the subsequent correction and strict checks are described below.
+
+The already committed fast high event now samples the active filter before
+its waveform event after separation, and does not sample a second time.
+Strict reference checks cover all eight AUDC modes for 35,000 clocks per
+case, with and without subsequent AUDF writes. Filter enable transitions
+and other routing histories remain separately constrained.
+
+Enabling the high-pass filter after the fast high event has passed its
+sampling clock no longer causes a late sample when the event reaches its
+output. Strict reference checks cover enabling it before and after the
+separation across eight AUDC modes and 35,000 clocks per case; unrelated
+filter toggling sequences still require broader verification.
+
+For a committed high event, a filter disabled at separation and immediately
+re-enabled retains its pending sample; if it remains disabled through the
+next clock, that sample is suppressed. A strict 35,000-clock reference check
+covers re-enable delays of zero to seven clocks across all AUDC modes.
+
+A local real-song diagnostic now isolates each channel at the DAC sampling
+point, leaving timers and filter routing active, and compares each voice and
+the full mix against ASAP. For one ASMA module, the first 250 register rows
+matched while the 5-second mix envelope correlation was -0.581; individual
+voice envelope correlations were 0.998–1.000. The correlation between voices
+1 and 3 was -0.333 in Sauti and +0.327 in ASAP. The estimated `--init-trace`
+changed those to +0.335 and +0.327 and the mix envelope correlation to
++0.986. This is evidence of a startup-phase difference, not a hardware
+measurement or justification for changing production initialization. Repeat
+with a locally supplied mono module and locally built reference tools:
+
+    python3 tests/probe_atari8_rmt_pcm_voices.py /path/to/song.rmt \
+        /path/to/asapscan /path/to/asapconv build/rmt-regression/registers \
+        --seconds 5 --timed-writes
+
+Add `--init-trace` only for the estimated-initialization diagnostic. The
+script validates the corresponding initial register rows first and does not
+bundle music, reference binaries or rendered audio.
+
+The local ASAP revision used above disables muted channel timer scheduling
+during its 6502 initialization, then resumes channels at cycle zero. Sauti's
+deterministic reset keeps its timers running; matching ASAP startup phase by
+adding preroll alone therefore does not prove a hardware correction. On the
+real-song example, the estimated `--init-trace` and a 35,568-clock silent
+preroll produced identical PCM in this setup. Three strict digital POKEY
+startup sweeps at this revision match the independent c012294 reference over
+25,344,000 waveform clocks after manually aligning the slow-divider phases;
+that alignment and the sampled cases limit the conclusion.
+
+The optional real-module POKEY probe captures every register write performed
+by the native RMT player and applies it in order to the separately supplied
+c012294 model. It compares all four waveform latches and two filter latches
+at every PAL clock, for mono or stereo, under the default or experimental
+staggered write schedule. `--align` manually aligns the initial slow-divider
+phases; without it the diagnostic uses Sauti's native reset. `--strict`
+fails on any digital mismatch. The optional regression runs generated mono
+and stereo modules with both schedules:
+
+    build/rmt-regression/rmt-pokey-reference /path/to/song.rmt 8867235 \
+        --align --timed-writes --strict
+
+On the current code, three local mono modules and one stereo module each
+matched the reference for five seconds with manual alignment and staggered
+writes, including their captured player writes. This is a comparison of the
+same Sauti-produced writes, not a proof of the reference player's timing,
+physical power-up phase or PCM equivalence. With native reset and no manual
+alignment, the real mono example produces digital mismatches; it must not be
+reported as passing the aligned test.

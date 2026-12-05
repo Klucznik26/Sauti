@@ -1,0 +1,87 @@
+#ifndef ATARI8_POKEY_H
+#define ATARI8_POKEY_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/* Experimental internal interface, not the public MaktabaSauti API. */
+typedef struct {
+    uint8_t audf[4], audc[4], audctl, skctl;
+    bool initial_poly_delay; /* long noise chain retains reset for one clock */
+    uint8_t init_entry_phase114; /* phase before Init resets the divider */
+    uint8_t init_hold_clocks; /* saturates when the slow clock chains settle */
+    uint8_t init_pending_pulse; /* slow pulse already in flight at Init */
+    uint8_t mux_pipeline; /* selected slow edges, bit 0 is due next */
+    uint8_t mux_active;   /* clocks for which the queue overrides the phase */
+    uint8_t mux_block[4]; /* independent slow reload masks adjacent edges */
+    bool mux_held;        /* queue retained across entry to Init */
+    bool mux_init_credit; /* pending selector edge for settled Init */
+    uint8_t same_clock_join; /* slow-to-fast joins since the last clock */
+    uint16_t same_clock_low[2], same_clock_high[2];
+    uint32_t counter[4];
+    uint8_t slow_high_delay[4]; /* joined slow high waveform/IRQ pipeline */
+    uint8_t slow_filter_capture[4]; /* filter sample preceding high event */
+    bool slow_fast_capture[4]; /* pending slow-pair reload after fast switch */
+    uint8_t slow_pair_event[4]; /* recent slow linked high borrow */
+    /* Remaining fast-timer borrow cycles when switching to slow clock. */
+    uint8_t fast_borrow[4];
+    uint8_t fast_borrow_capture[4];
+    bool fast_borrow_real[4]; /* event was not suppressed by STIMER */
+    bool deferred_preserve_reset[4]; /* event precedes the STIMER strobe */
+    uint8_t deferred_join_event[4]; /* in-flight low event across pair reload */
+    bool join_late_low[4]; /* short low reload overlaps a high borrow */
+    bool join_pending_borrow[4]; /* high borrow captured when joining */
+    bool join_last_low[4]; /* independent low event pending at join */
+    uint8_t join_last_freq[4]; /* frequency captured before the join */
+    bool unjoin_wrap_low[4]; /* joined low event already in flight */
+    bool unjoin_last_low[4]; /* last low borrow still belongs to the pair */
+    bool unjoin_capture_high[4]; /* capture frequency for a pending event */
+    uint8_t unjoin_delayed_high[4]; /* high event already in flight */
+    bool join_preserve_low[4]; /* one-clock join: retain low timer phase */
+    bool borrow_skip_slow[4]; /* slow edge already masked by a fast reload */
+    uint8_t fast_reload_capture[4];
+    uint8_t fast_reload_high[4];
+    bool fast_reload_valid[4];
+    uint8_t previous_audf[4]; /* frequency observed on the prior clock */
+    /* Opt-in STIMER timing experiment; not the default playback model.
+     * Waveform reset is at T+2; reload is captured at T+3, applied at T+4. */
+    bool stimer_high_from_linked[2]; /* high event originated before unlinking */
+    bool stimer_pair_mode_change[2]; /* routing changed during this strobe */
+    bool experimental_stimer;
+    bool stimer_fast_pending[4]; /* event already in the fast timer pipeline */
+    uint8_t stimer_delay;
+    uint32_t stimer_reload[4];
+    /* Experimental slow timer IRQ timing, in bridge-observed cycles.
+     * Does not yet model the IRQEN enable/disable pipeline. */
+    bool experimental_slow_irq;
+    uint8_t slow_irq_delay[4];
+    uint8_t slow_reload_delay[4]; /* unlinked slow AUDF capture */
+    uint8_t irq_enable, irq_pending; /* active-high internal masks */
+    uint8_t output[4]; /* raw waveform flip-flops */
+    uint8_t filter_latch[2], filter_sample[2], filter_delay[2];
+    bool filter_unjoin_arm; /* sample pending until first clock after separation */
+    bool filter_unjoin_early; /* pending high event has passed filter sampling */
+    bool filter_fast_join_pending; /* channel 4's committed filter sample */
+    uint8_t filter_enabled_history[2];
+    uint32_t filter_timing_history[2]; /* independent routing histories */
+    uint8_t filter_early; /* latch was sampled for the next timer event */
+    uint32_t clock_hz;
+    uint32_t phase28, phase114;
+    uint8_t serout; /* headless transmit holding register */
+    uint8_t pot_count; /* headless disconnected-input scan */
+    uint32_t poly[2]; /* 4- and 5-bit generators */
+    uint32_t poly_shared; /* combined 9/17-bit generator */
+    uint8_t poly_select_delay, poly_feedback_delay;
+    uint8_t noise_history[3]; /* channel delays; poly5 gate has one extra stage */
+} Atari8Pokey;
+
+void atari8_pokey_reset(Atari8Pokey *p, bool ntsc);
+/* Unsupported writes return false without changing state. */
+bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value);
+/* Read register map; non-audio inputs use a headless idle model. */
+bool atari8_pokey_read(const Atari8Pokey *p, uint8_t reg, uint8_t *value);
+bool atari8_pokey_irq(const Atari8Pokey *p);
+void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles);
+/* Linear digital level 0..60, not PCM. */
+uint8_t atari8_pokey_level(const Atari8Pokey *p);
+#endif

@@ -1,0 +1,152 @@
+/* Bounded playback diagnostic; no reference code, music or WAV output. */
+#include "../src/decoders/retro/atari8/atari8_sapb.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <inttypes.h>
+#include <errno.h>
+#include <string.h>
+
+#define EVENT_LIMIT UINT64_C(300000)
+
+typedef struct {
+    uint64_t interval, origin, events;
+    bool capped;
+} TraceOutput;
+
+static bool number(const char *s, long low, long high, long *out)
+{
+    char *end;
+    errno=0;
+    long n=strtol(s,&end,10);
+    if (errno || end==s || *end || n<low || n>high) return false;
+    *out=n;
+    return true;
+}
+
+static bool accept_event(TraceOutput *o)
+{
+    if (o->events>=EVENT_LIMIT) {
+        o->capped=true;
+        return false;
+    }
+    ++o->events;
+    return true;
+}
+
+static void instruction(void *ctx, const Atari8Trace *t)
+{
+    TraceOutput *o=ctx;
+    if (!accept_event(o)) return;
+    printf("I\t%" PRIu64 "\t%" PRIu64 "\t%04X\t%02X %02X %02X\t%02X\t%02X\t%02X\t%02X\t%02X\t%u\t%u\n",
+           o->interval,t->cycle-o->origin,(unsigned)t->pc,
+           (unsigned)t->opcode,(unsigned)t->operand1,(unsigned)t->operand2,
+           (unsigned)t->a,(unsigned)t->x,(unsigned)t->y,(unsigned)t->sp,
+           (unsigned)t->p,(unsigned)t->irq,(unsigned)t->nmi);
+}
+
+static void write_pokey(void *ctx, uint64_t cycle, uint16_t address, uint8_t value)
+{
+    TraceOutput *o=ctx;
+    if (!accept_event(o)) return;
+    printf("W\t%" PRIu64 "\t%" PRIu64 "\t%04X\t%02X\n",
+           o->interval,cycle-o->origin,(unsigned)address,(unsigned)value);
+}
+
+static void snapshot(const Atari8Sapb *s, const TraceOutput *o)
+{
+    const Atari8Machine *m=&s->machine;
+    printf("B\t%" PRIu64 "\t%" PRIu64 "\t%" PRIu64 "\t%04X\t%02X\t%02X\t%02X\t%02X\t%02X\t%" PRIu64 "\t%" PRIu64,
+           s->intervals,m->master_cycles-o->origin,m->frames,
+           (unsigned)m->cpu.pc,(unsigned)m->cpu.a,(unsigned)m->cpu.x,
+           (unsigned)m->cpu.y,(unsigned)m->cpu.sp,(unsigned)m->cpu.p,
+           s->missed_intervals,s->abandoned_calls);
+    for (unsigned chip=0;chip<(s->info.stereo?2u:1u);++chip) {
+        const Atari8Pokey *p=&m->core.pokey[chip];
+        printf("\t");
+        for (unsigned i=0;i<4;++i)
+            printf("%02X %02X ",(unsigned)p->audf[i],(unsigned)p->audc[i]);
+        printf("%02X\t%02X\t%02X\t%02X",
+               (unsigned)p->audctl,(unsigned)p->skctl,
+               (unsigned)p->irq_enable,(unsigned)p->irq_pending);
+        printf("\t%u,%u,%u,%u\t%u,%u,%u,%u\t%u,%u,%u,%u",
+               (unsigned)p->counter[0],(unsigned)p->counter[1],
+               (unsigned)p->counter[2],(unsigned)p->counter[3],
+               (unsigned)p->output[0],(unsigned)p->output[1],
+               (unsigned)p->output[2],(unsigned)p->output[3],
+               (unsigned)p->poly[0],(unsigned)p->poly[1],
+               (unsigned)p->poly[2],(unsigned)p->poly[3]);
+    }
+    putchar('\n');
+}
+
+int main(int argc, char **argv)
+{
+    long song,first,count;
+    unsigned timing_flags=0;
+    if (argc>1 && !strcmp(argv[argc-1],"--experimental-slow-irq")) {
+        timing_flags=ATARI8_TIMING_SLOW_IRQ;
+        --argc;
+    }
+    bool events=argc==7 && !strcmp(argv[6],"--events");
+    bool writes=argc==7 && !strcmp(argv[6],"--writes");
+    if ((argc!=6 && !events && !writes) || !number(argv[2],-1,255,&song) ||
+        (strcmp(argv[3],"standard") && strcmp(argv[3],"frame-restart")) ||
+        !number(argv[4],0,1000000,&first) || !number(argv[5],1,100000,&count)) {
+        fprintf(stderr,"Usage: %s INPUT.sap SONG standard|frame-restart FIRST_INTERVAL COUNT [--events|--writes] [--experimental-slow-irq]\n",argv[0]);
+        return 2;
+    }
+    FILE *f=fopen(argv[1],"rb");
+    if (!f) { perror(argv[1]); return 2; }
+    if (fseek(f,0,SEEK_END)) { fclose(f); return 2; }
+    long size=ftell(f);
+    if (size<=0 || size>8L*1024*1024 || fseek(f,0,SEEK_SET)) {
+        fclose(f); return 2;
+    }
+    uint8_t *data=malloc((size_t)size);
+    if (!data) { fclose(f); return 2; }
+    bool ok=fread(data,1,(size_t)size,f)==(size_t)size;
+    if (fclose(f)) ok=false;
+    if (!ok) { free(data); return 2; }
+
+    Atari8Sapb s={0};
+    Atari8SapbResult result=atari8_sapb_open_model(
+        &s,data,(size_t)size,(int)song,48000,NULL,NULL,
+        !strcmp(argv[3],"frame-restart"),timing_flags);
+    free(data);
+    if (result!=ATARI8_SAPB_OK) {
+        fprintf(stderr,"Open failed: %d\n",(int)result); return 1;
+    }
+    TraceOutput o={0};
+    o.origin=s.machine.master_cycles;
+    printf("# type=%c song=%u mode=%s clock=%u interval=%u stereo=%u origin=%" PRIu64 " player=%04X\n",
+           s.info.type,s.selected_song,argv[3],(unsigned)s.machine.pcm.clock_hz,
+           (unsigned)s.info.interval,(unsigned)s.info.stereo,o.origin,
+           (unsigned)s.info.player);
+    puts("# I: interval cycle PC opcode_bytes A X Y SP P IRQ NMI");
+    puts("# W: interval cycle address raw_value");
+    puts("# B: completed_intervals cycle PCM_frames PC A X Y SP P missed abandoned [AUDF/AUDC/AUDCTL SKCTL IRQEN IRQPENDING counters outputs polys] per chip");
+    puts("# All cycles relative to playback open; B/C INIT excluded, D/S INIT included.");
+    uint64_t end=(uint64_t)first+(uint64_t)count;
+    while (s.intervals<end) {
+        if (s.intervals==(uint64_t)first) {
+            snapshot(&s,&o);
+            if (events || writes) {
+                if (events) s.machine.observe_instruction=instruction;
+                s.machine.observe_pokey_write=write_pokey;
+                s.machine.observer_context=&o;
+            }
+        }
+        o.interval=s.intervals;
+        result=atari8_sapb_interval(&s);
+        if (result!=ATARI8_SAPB_OK) {
+            fprintf(stderr,"Interval %" PRIu64 " failed: SAP=%d machine=%d PC=%04X\n",
+                    s.intervals,(int)result,(int)s.machine.status,(unsigned)s.machine.cpu.pc);
+            return 1;
+        }
+        if (s.intervals>(uint64_t)first) snapshot(&s,&o);
+        if (ferror(stdout)) return 1;
+    }
+    printf("# events=%" PRIu64 " capped=%u completed=%" PRIu64 "\n",
+           o.events,(unsigned)o.capped,s.intervals);
+    return fflush(stdout)==EOF ? 1 : 0;
+}
