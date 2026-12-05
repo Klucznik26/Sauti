@@ -4633,3 +4633,9 @@ The rapid return also preserves a low-byte wrap and the high event already
 in flight when the switch occurs on the next clock. The reference checks
 include 144 aligned return cases and 216 additional cases with AUDF writes
 up to five clocks after separation. Other rapid transitions remain unresolved.
+
+When the joined fast countdown has an unambiguous high-byte phase, a rapid
+return now retains that phase away from an in-flight slow edge. Reference
+checks cover 108 additional returns with a nonzero high frequency and 648
+cases with subsequent AUDF writes. Other routing and timing cases remain
+unresolved.
