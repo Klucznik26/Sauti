@@ -1374,12 +1374,12 @@ static int fast_join_pending_test(unsigned variant)
 {
     static const uint8_t low_freq[]={0,7,91};
     uint64_t compared=0; unsigned cases=0;
-    for (unsigned pair=variant==2u || variant==4u ? 1u : 0u;pair<2u;++pair)
+    for (unsigned pair=variant==2u || variant==4u || variant==6u ? 1u : 0u;pair<2u;++pair)
     for (unsigned slow=0;slow<2u;++slow) for (unsigned pre=0;pre<400u;++pre)
     for (unsigned f=0;f<sizeof(low_freq);++f) for (unsigned high=0;high<2u;++high)
     for (unsigned mode=0;mode<8u;++mode) for (unsigned age=0;age<6u;++age) {
         ad_pokey reference; Atari8Pokey actual; unsigned low=2u*pair;
-        bool filter=variant==2u || variant==4u;
+        bool filter=variant==2u || variant==4u || variant==6u;
         uint8_t ctl=(uint8_t)(slow|(filter ? 2u : 0u));
         uint8_t control=(uint8_t)((mode<<5)|15u);
         ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
@@ -1400,7 +1400,9 @@ static int fast_join_pending_test(unsigned variant)
         if (reference.out[low]!=actual.output[low] || reference.out[low+1u]!=actual.output[low+1u]) continue;
         if (variant==1u) { if (distance!=0u) continue; }
         else if (distance<2u || distance>4u) continue;
-        else if (variant>=3u) {
+        else if (variant>=5u) {
+            if (actual.counter[low]<=1u || actual.counter[low+1u]<=1u) continue;
+        } else if (variant>=3u) {
             if ((actual.counter[low]==1u)==(actual.counter[low+1u]==1u)) continue;
         } else if (actual.counter[low]!=1u || actual.counter[low+1u]!=1u) continue;
         ctl|=(uint8_t)(pair ? 0x28u : 0x50u);
@@ -1427,8 +1429,8 @@ static int fast_join_pending_test(unsigned variant)
         ++cases;
     }
     printf("PASS: %u fast join %s cases%s, %llu waveform clocks\n",cases,
-           variant==1u ? "after edge" : (variant>=3u ? "one pending borrow" : "pending borrow"),
-           variant==2u || variant==4u ? " with filter" : "",(unsigned long long)compared);
+           variant==1u ? "after edge" : (variant>=5u ? "no pending borrow" : (variant>=3u ? "one pending borrow" : "pending borrow")),
+           variant==2u || variant==4u || variant==6u ? " with filter" : "",(unsigned long long)compared);
     return cases ? 0 : 1;
 }
 
@@ -2269,6 +2271,8 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--fast-join-pending-filter-test")) return fast_join_pending_test(2);
     if (argc==2 && !strcmp(argv[1],"--fast-join-one-pending-test")) return fast_join_pending_test(3);
     if (argc==2 && !strcmp(argv[1],"--fast-join-one-pending-filter-test")) return fast_join_pending_test(4);
+    if (argc==2 && !strcmp(argv[1],"--fast-join-no-pending-test")) return fast_join_pending_test(5);
+    if (argc==2 && !strcmp(argv[1],"--fast-join-no-pending-filter-test")) return fast_join_pending_test(6);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,false);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-init-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,true);
     if (argc==2 && !strcmp(argv[1],"--long-init-waveform-test")) return long_init_waveform_test();

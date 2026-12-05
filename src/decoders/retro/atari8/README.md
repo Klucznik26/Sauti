@@ -4401,6 +4401,13 @@ waveform/latch clocks with no differences. In the broader 76,800-case local
 phase sweep, mismatching cases fell from 5,444 to 2,663. Writes one clock
 before the slow output edge and other transition combinations remain open;
 the prescalers in these comparisons are explicitly aligned.
+
+When the slow pulse has already reached both independent counters but
+neither has borrowed, a fast join now preserves both decremented counts.
+Strict tests cover 5,760 cases without filter and 2,880 with filter 2,
+including AUDF writes at six stages; each compares 11,520,000 digital
+waveform/latch clocks against c012294 after explicit phase alignment.
+These tests do not cover the separate write one clock before the edge.
 A separate controlled excursion probe starts on one frequency, switches to
 another for 1, 2 or 4 video frames, and returns to the first. For four initial
 AUDF values and two intermediate values, all 24 cases matched the reference

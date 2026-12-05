@@ -521,8 +521,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 for (unsigned ch=0;ch<4;ch+=2) {
                     bool initial=p->initial_poly_delay && p->counter[ch]==1u &&
                         p->counter[ch+1u]==1u && !p->output[ch] && !p->output[ch+1u];
-                    bool pending=distance>=2u && distance<=4u &&
-                        (p->counter[ch]==1u || p->counter[ch+1u]==1u);
+                    bool pending=distance>=2u && distance<=4u;
                     if ((initial || (!p->initial_poly_delay && !mux_pending_before &&
                          (distance>4u || distance==0u || pending))) &&
                         (p->skctl&3u) && !p->experimental_slow_irq && !p->stimer_delay &&
@@ -546,9 +545,14 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         } else if (carry_high[ch/2u]==1u) {
                             p->counter[ch]=carry_low[ch/2u]+3u;
                             p->counter[ch+1u]=distance;
-                        } else {
+                        } else if (carry_low[ch/2u]==1u) {
                             p->counter[ch]=distance;
                             p->counter[ch+1u]=(carry_high[ch/2u]-2u)*256u+distance+3u;
+                        } else {
+                            /* Both independent counters have already seen
+                             * the slow pulse, without generating a borrow. */
+                            p->counter[ch]=carry_low[ch/2u]+3u;
+                            p->counter[ch+1u]=(carry_high[ch/2u]-2u)*256u+carry_low[ch/2u]+6u;
                         }
                     } else {
                         p->counter[ch]=carry_low[ch/2u]+4u;
