@@ -185,6 +185,7 @@ test "$(wc -c < "$out/stereo.raw")" -eq 192000
 "$PYTHON" tests/test_atari8_rmt_pcm_transition.py
 "$PYTHON" tests/test_atari8_rmt_pcm_alignment.py
 "$PYTHON" tests/test_atari8_rmt_pcm_ab.py
+"$PYTHON" tests/test_atari8_rmt_pcm_voices.py
 "$PYTHON" tests/test_atari8_rmt_stereo_multispeed.py
 "$PYTHON" tests/test_atari8_rmt_stereo_filters.py
 "$PYTHON" tests/test_atari8_rmt_polyphonic_effects.py

@@ -84,4 +84,7 @@ historyczne i polecenia odtworzenia pomiarów znajdują się w
   w Sauti i +0,327 w ASAP. Testowa, przybliżona inicjalizacja zmieniła te
   wartości odpowiednio na +0,335 i +0,327 oraz korelację obwiedni miksu na
   +0,986. Jest to diagnoza fazy startowej, nie uzasadnienie zmiany domyślnej
-  inicjalizacji ani dowód zgodności ze sprzętem.
+  inicjalizacji ani dowód zgodności ze sprzętem. W lokalnym ASAP zewnętrzne
+  wyciszenie zatrzymuje liczniki, dlatego diagnostyka izolacji odrzuca
+  sprzężone tryby wykryte w migawkach rejestrów; krótsze zmiany między
+  migawkami pozostają poza zakresem tej kontroli.

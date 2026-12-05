@@ -3,9 +3,11 @@
 
 This diagnostic builds temporary renderers from the current source. It mutes
 only the sampled DAC contribution, restoring AUDC before the POKEY advances,
-so timers, filters and player state still run. ASAP's mute option supplies the
-corresponding reference voices. Correlation is diagnostic, not a hardware or
-perceptual-fidelity guarantee. External music and renderings remain local.
+so Sauti timers, filters and player state still run. ASAP's mute option stops
+muted timers; sampled coupled modes are rejected because their isolated
+reference voices would be misleading. Between-snapshot changes are not ruled
+out. Correlation is diagnostic, not a hardware or perceptual-fidelity
+guarantee. External music and renderings remain local.
 """
 import argparse
 import math
@@ -54,6 +56,32 @@ def read_wav(path, frames):
         return struct.unpack(f'<{frames}h',wav.readframes(frames))
 
 
+def require_uncoupled(text, frames):
+    """Reject sampled filter, joined-timer or serial/two-tone routing.
+
+    ASAP's external mute stops muted channel timers. A source channel that
+    affects another one cannot be muted there while retaining its timing.
+    Register snapshots do not establish that no shorter transition occurred.
+    """
+    rows=text.splitlines()
+    if len(rows)!=frames:
+        raise ValueError(f'expected {frames} register snapshots, got {len(rows)}')
+    for index,row in enumerate(rows):
+        parts=row.split()
+        if len(parts)!=11 or parts[0]!=str(index):
+            raise ValueError(f'invalid mono register/SKCTL snapshot {index}')
+        try:
+            audctl,skctl=int(parts[9],16),int(parts[10],16)
+        except ValueError as exc:
+            raise ValueError(f'invalid register value at snapshot {index}') from exc
+        if not (0<=audctl<=255 and 0<=skctl<=255):
+            raise ValueError(f'out-of-range register at snapshot {index}')
+        if audctl&0x1e or skctl&0x18:
+            raise ValueError(f'coupled POKEY routing at snapshot {index}: '
+                             f'AUDCTL={audctl:02X} SKCTL={skctl:02X}; '
+                             'ASAP mute stops timers, so isolation is not equivalent')
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('module',type=Path)
@@ -77,6 +105,14 @@ def main():
     subprocess.run([sys.executable,str(comparator),str(module),str(args.asapscan.resolve()),
                     str(args.registers.resolve()),str(register_frames),'--start-line','0','--song','0',
                     '--logical','--strict'],check=True,env=environment,stdout=subprocess.DEVNULL)
+    snapshots=subprocess.run([str(args.registers.resolve()),str(module),str(register_frames),
+                              '--start-line','0','--logical','--skctl'],check=True,
+                             env=environment,capture_output=True,text=True)
+    try:
+        require_uncoupled(snapshots.stdout,register_frames)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    print('Sampled routing is uncoupled; shorter between-frame changes are not checked.',flush=True)
     player=(SRC/'atari8_rmt_player.c').read_text()
     if player.count(ANCHOR)!=1:
         raise RuntimeError('player DAC sampling site changed; update this diagnostic')

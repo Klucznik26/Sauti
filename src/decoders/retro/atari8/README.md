@@ -4717,3 +4717,13 @@ with a locally supplied mono module and locally built reference tools:
 Add `--init-trace` only for the estimated-initialization diagnostic. The
 script validates the corresponding initial register rows first and does not
 bundle music, reference binaries or rendered audio.
+
+The local ASAP revision used above disables muted channel timer scheduling
+during its 6502 initialization, then resumes channels at cycle zero. Sauti's
+deterministic reset keeps its timers running; matching ASAP startup phase by
+adding preroll alone therefore does not prove a hardware correction. On the
+real-song example, the estimated `--init-trace` and a 35,568-clock silent
+preroll produced identical PCM in this setup. Three strict digital POKEY
+startup sweeps at this revision match the independent c012294 reference over
+25,344,000 waveform clocks after manually aligning the slow-divider phases;
+that alignment and the sampled cases limit the conclusion.
