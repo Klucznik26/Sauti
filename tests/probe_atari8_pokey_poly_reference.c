@@ -1373,14 +1373,14 @@ static int fast_join_phase_test(void)
 static int fast_join_pending_test(unsigned variant)
 {
     static const uint8_t low_freq[]={0,7,91};
-    uint64_t compared=0, mismatches=0; unsigned cases=0, bad_cases=0;
+    uint64_t compared=0; unsigned cases=0;
     for (unsigned pair=variant==2u ? 1u : 0u;pair<2u;++pair)
     for (unsigned slow=0;slow<2u;++slow) for (unsigned pre=0;pre<400u;++pre)
     for (unsigned f=0;f<sizeof(low_freq);++f) for (unsigned high=0;high<2u;++high)
     for (unsigned mode=0;mode<8u;++mode) for (unsigned age=0;age<6u;++age) {
         ad_pokey reference; Atari8Pokey actual; unsigned low=2u*pair;
         uint8_t ctl=(uint8_t)(slow|(variant==2u ? 2u : 0u));
-        uint8_t control=(uint8_t)((mode<<5)|15u); bool bad=false;
+        uint8_t control=(uint8_t)((mode<<5)|15u);
         ad_pokey_init(&reference,1773447u,48000u); atari8_pokey_reset(&actual,false);
         ad_pokey_write(&reference,15,3); actual.phase28=3u; actual.phase114=30u;
         if (variant==2u) {
@@ -1414,18 +1414,17 @@ static int fast_join_pending_test(unsigned variant)
                     (voice==2u ? actual.filter_latch[1]!=reference.highpass_latch[1] : actual.output[1]!=reference.out[1]);
                 ++compared;
                 if (difference) {
-                    if (variant==2u) { ++mismatches; bad=true; continue; }
                     fprintf(stderr,"FAIL: fast join pending variant=%u pair=%u slow=%u pre=%u freq=%u high=%u mode=%u age=%u voice=%u tick=%u\n",
                             variant,pair,slow,pre,(unsigned)low_freq[f],high,mode,age,voice,tick);
                     return 1;
                 }
             }
         }
-        ++cases; if (bad) ++bad_cases;
+        ++cases;
     }
     if (variant==2u)
-        printf("DIAGNOSTIC: fast join pending with filter: %u/%u cases, %llu/%llu clocks differ\n",
-               bad_cases,cases,(unsigned long long)mismatches,(unsigned long long)compared);
+        printf("PASS: %u fast join pending cases with filter, %llu waveform clocks\n",
+               cases,(unsigned long long)compared);
     else
         printf("PASS: %u fast join %s cases, %llu waveform clocks\n",cases,
                variant==1u ? "after edge" : "pending borrow",(unsigned long long)compared);
@@ -2266,7 +2265,7 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--fast-join-phase-test")) return fast_join_phase_test();
     if (argc==2 && !strcmp(argv[1],"--fast-join-pending-test")) return fast_join_pending_test(0);
     if (argc==2 && !strcmp(argv[1],"--fast-join-after-edge-test")) return fast_join_pending_test(1);
-    if (argc==2 && !strcmp(argv[1],"--fast-join-pending-filter-diagnostic")) return fast_join_pending_test(2);
+    if (argc==2 && !strcmp(argv[1],"--fast-join-pending-filter-test")) return fast_join_pending_test(2);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,false);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-init-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,true);
     if (argc==2 && !strcmp(argv[1],"--long-init-waveform-test")) return long_init_waveform_test();

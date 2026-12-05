@@ -539,6 +539,9 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 restart_channels(p,affected,false);
                 for (unsigned ch=0;ch<4;ch+=2) if (carry_low[ch/2u]) {
                     if (!p->initial_poly_delay && distance>=2u && distance<=4u) {
+                        if (ch==2u && distance==2u && filter_enabled(value,1) &&
+                            (p->filter_enabled_history[1]&15u)==15u)
+                            p->filter_fast_join_pending=true;
                         p->counter[ch]=distance; p->counter[ch+1u]=distance;
                     } else {
                         p->counter[ch]=carry_low[ch/2u]+4u;
@@ -845,6 +848,16 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         bool timer2_pulse = false;
         /* Filter sampling precedes simultaneous waveform transitions. */
         uint8_t before_output[2]={p->output[0],p->output[1]};
+        /* This filter pulse was committed before the slow-to-fast join.
+         * Sample before this clock's timer transitions, even though routing
+         * has already changed to the joined mode. */
+        if (p->filter_fast_join_pending) {
+            if (filter_enabled(p->audctl,1)) {
+                p->filter_latch[1]=before_output[1];
+                p->filter_delay[1]=0;
+            }
+            p->filter_fast_join_pending=false;
+        }
         for (unsigned ch = 0; ch < 4; ++ch) {
             if (ch >= 2 && (p->skctl & 0x10u)) {
                 p->counter[ch] = reload(p, ch);

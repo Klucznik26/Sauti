@@ -4385,6 +4385,13 @@ different stages. The broader 76,800-case sweep fell from 8,562 to 5,357
 differing cases. A separate filter diagnostic still finds 240 differences
 in 4,320 cases, so the change does not establish complete filter or other
 near-edge behavior. All comparisons align the slow prescalers explicitly.
+
+When channel 4's slow borrow is already committed at a fast join, its
+filter pulse now samples channel 2 on the following clock before timer
+transitions. The former filter diagnostic is strict: all 4,320 cases and
+17,280,000 compared waveform/latch clocks match c012294, versus 240
+previously differing cases. This covers the selected pending-borrow path,
+not every possible filter-routing transition or unaligned startup state.
 A separate controlled excursion probe starts on one frequency, switches to
 another for 1, 2 or 4 video frames, and returns to the first. For four initial
 AUDF values and two intermediate values, all 24 cases matched the reference
