@@ -4614,3 +4614,11 @@ cases concern the shared POKEY/SAP emulation and are not exercised by these
 RMT player writes. This does not establish sample-exact RMT playback:
 the PCM phase discrepancies and player/tuning limitations documented above
 remain separate open work.
+
+A slow-to-fast joined switch one clock before the slow output edge now
+retains the already counted pulse and its pending output events. With slow
+phases aligned to the optional reference, strict waveform comparisons cover
+10,368 cases with subsequent AUDF writes, 5,184 with a high-pass filter, and
+10,368 with AUDF writes immediately before the switch. These checks do not
+establish hardware or PCM equivalence, and rapid mode reversals remain under
+investigation.

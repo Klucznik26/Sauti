@@ -2495,6 +2495,19 @@ static void test_fast_join_counted_slow_pulse(void)
     atari8_pokey_step(&p,3); CHECK(p.output[0]==0u && p.output[1]==1u);
 }
 
+static void test_fast_join_last_slow_pulse(void)
+{
+    Atari8Pokey p;
+    atari8_pokey_reset(&p,false); p.phase28=3u; p.phase114=30u;
+    CHECK(atari8_pokey_write(&p,0,0)); CHECK(atari8_pokey_write(&p,1,0xaf));
+    CHECK(atari8_pokey_write(&p,2,1)); CHECK(atari8_pokey_write(&p,3,0xaf));
+    atari8_pokey_step(&p,1032);
+    CHECK(p.phase28==27u && p.output[0]==0u && p.output[1]==0u);
+    CHECK(atari8_pokey_write(&p,8,0x50));
+    atari8_pokey_step(&p,1); CHECK(p.output[0]==1u && p.output[1]==1u);
+    atari8_pokey_step(&p,4); CHECK(p.output[0]==0u && p.output[1]==1u);
+}
+
 int main(void)
 {
     test_slow_selector_pending_edge();
@@ -2506,6 +2519,7 @@ int main(void)
     test_rmt_staggered_fast_join();
     test_fast_join_pending_filter();
     test_fast_join_counted_slow_pulse();
+    test_fast_join_last_slow_pulse();
     for (unsigned f = 0; f < 256; ++f) {
         test_period(28, f, false);
         test_period(114, f, true);

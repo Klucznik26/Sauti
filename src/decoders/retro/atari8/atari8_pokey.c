@@ -523,7 +523,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         p->counter[ch+1u]==1u && !p->output[ch] && !p->output[ch+1u];
                     bool pending=distance>=2u && distance<=4u;
                     if ((initial || (!p->initial_poly_delay && !mux_pending_before &&
-                         (distance>4u || distance==0u || pending))) &&
+                         (distance>4u || distance<=1u || pending))) &&
                         (p->skctl&3u) && !p->experimental_slow_irq && !p->stimer_delay &&
                         !linked(old,ch) && !fast_timer(old,ch) && linked(value,ch) && fast_timer(value,ch) &&
                         p->counter[ch]>=1u && p->counter[ch]<=256u &&
@@ -555,8 +555,14 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                             p->counter[ch+1u]=(carry_high[ch/2u]-2u)*256u+carry_low[ch/2u]+6u;
                         }
                     } else {
-                        p->counter[ch]=carry_low[ch/2u]+4u;
-                        p->counter[ch+1u]=(carry_high[ch/2u]-1u)*256u+carry_low[ch/2u]+7u;
+                        uint32_t lo=carry_low[ch/2u], hi=carry_high[ch/2u];
+                        /* The slow pulse has already counted, but its output is still in flight. */
+                        if (!p->initial_poly_delay && distance==1u) {
+                            lo=lo>1u ? lo-1u : (uint32_t)p->previous_audf[ch]+1u;
+                            hi=hi>1u ? hi-1u : (uint32_t)p->previous_audf[ch+1u]+1u;
+                        }
+                        p->counter[ch]=lo+4u;
+                        p->counter[ch+1u]=(hi-1u)*256u+lo+7u;
                     }
                 }
                 for (unsigned ch=0;ch<4;ch+=2) {
@@ -572,6 +578,12 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 for (unsigned ch=0;ch<4;ch+=2) if (pending[ch]) {
                     p->deferred_join_event[ch]=pending[ch];
                     p->deferred_preserve_reset[ch]=preserve[ch];
+                }
+                if (!p->initial_poly_delay && distance==1u) {
+                    for (unsigned ch=0;ch<4;ch+=2) if (carry_low[ch/2u]) {
+                        if (carry_low[ch/2u]==1u) p->deferred_join_event[ch]=1u;
+                        if (carry_high[ch/2u]==1u) p->unjoin_delayed_high[ch+1u]=1u;
+                    }
                 }
                 for (unsigned ch=1;ch<4;ch+=2) {
                     if (pending_high[ch]) p->unjoin_delayed_high[ch]=pending_high[ch];
