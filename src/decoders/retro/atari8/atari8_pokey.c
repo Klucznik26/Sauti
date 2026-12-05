@@ -97,6 +97,10 @@ static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
         p->unjoin_last_low[ch] = false;
         p->unjoin_capture_high[ch] = false;
         p->unjoin_delayed_high[ch] = 0;
+        if (ch==3u && p->filter_unjoin_early) {
+            p->slow_filter_capture[3]=0;
+            p->filter_unjoin_early=false;
+        }
         p->join_preserve_low[ch] = false;
         p->stimer_fast_pending[ch] = false;
         p->borrow_skip_slow[ch] = false;
@@ -625,6 +629,13 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                     p->deferred_join_event[ch]=1u;
                     p->unjoin_delayed_high[ch+1u]=4u;
                     p->unjoin_capture_high[ch+1u]=true;
+                    if (ch==2u && distance==1u && filter_enabled(old,1) &&
+                        filter_enabled(value,1) && !p->slow_filter_capture[3]) {
+                        /* The fast high borrow sampled the filter before
+                         * separation; do not sample it again at its IRQ. */
+                        p->slow_filter_capture[3]=2u;
+                        p->filter_unjoin_early=true;
+                    }
                 }
                 for (unsigned ch=0;ch<4;ch+=2) if (fast_to_slow[ch]) {
                     /* A low borrow already started on the fast clock still
@@ -804,6 +815,10 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             p->join_last_low[2]=false;
             p->unjoin_wrap_low[2]=false;
             p->unjoin_last_low[2]=false; p->unjoin_delayed_high[3]=0;
+            if (p->filter_unjoin_early) {
+                p->slow_filter_capture[3]=0;
+                p->filter_unjoin_early=false;
+            }
             p->unjoin_capture_high[3]=false;
             p->join_late_low[3]=false;
             p->join_pending_borrow[3]=false;
@@ -1158,10 +1173,11 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             p->irq_pending |= p->irq_enable & (ch==1u ? 2u : 4u);
             if (ch==1u) timer2_pulse=true;
             clock_waveform(p,ch);
-            if (ch==3u && !(filter_early&2u) && filter_enabled(p->audctl,1)) {
+            if (ch==3u && !p->filter_unjoin_early && !(filter_early&2u) && filter_enabled(p->audctl,1)) {
                 p->filter_sample[1]=before_output[1];
                 p->filter_delay[1]=2;
             }
+            if (ch==3u) p->filter_unjoin_early=false;
         }
         /* A fast linked channel 4 clocks filter 2 before its waveform
          * event. The source is sampled after the current timer events. */

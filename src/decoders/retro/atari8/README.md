@@ -4679,6 +4679,11 @@ wrap and high event survive without a duplicate high transition. The strict
 reference checks include a four-clock fast interval and compare 35,000
 clocks, including later AUDF writes. Other edge combinations remain open.
 A separate local 35,000-clock filter diagnostic for this transition reduced
-18 mismatching cases to five, each differing for three clocks. It is not a
-strict passing filter test, and the remaining propagation differences need
-further investigation.
+18 mismatching cases to five, each differing for three clocks. This was a diagnostic rather than a strict passing filter test;
+the subsequent correction and strict checks are described below.
+
+The already committed fast high event now samples the active filter before
+its waveform event after separation, and does not sample a second time.
+Strict reference checks cover all eight AUDC modes for 35,000 clocks per
+case, with and without subsequent AUDF writes. Filter enable transitions
+and other routing histories remain separately constrained.
