@@ -29,7 +29,7 @@ def desc(tag, body):
     return bytes((tag, len(body))) + body
 
 
-def mux(frames, config, rate, channels, block, classes=3, reverse=False, fault=None, interleaved=False, gap=0, faststart=True, mdat_per_au=False):
+def mux(frames, config, rate, channels, block, classes=3, reverse=False, fault=None, interleaved=False, gap=0, faststart=True, mdat_per_au=False, mdhd_version=0, timescales=None):
     data = [[] for _ in range(classes)]
     pads = [[] for _ in range(classes)]
     for i, frame in enumerate(frames):
@@ -64,12 +64,17 @@ def mux(frames, config, rate, channels, block, classes=3, reverse=False, fault=N
             esds = full(b'esds', desc(3, struct.pack('>HB', c + 1, 0) + desc(4, b'\x40\x15' + b'\0' * 11 + desc(5, dsi)) + desc(6, b'\x02')))
             entry = box(b'mp4a', b'\0' * 6 + struct.pack('>H', 1) + b'\0' * 8 + struct.pack('>HHHHI', channels, 16, 0, 0, rate << 16 if rate < 65536 else 0), esds)
             stsd = full(b'stsd', struct.pack('>I', 1), entry)
-            duration = block + (1 if fault == 'duration' and c == classes - 1 else 0)
-            stts = full(b'stts', struct.pack('>III', 1, n, duration))
-            stsc = full(b'stsc', struct.pack('>IIII', 1, 1, 1 if interleaved else n, 1))
+            scale = rate if timescales is None else timescales[c] if isinstance(timescales, list) else timescales
+            assert scale > 0 and block * scale % rate == 0
+            ticks = block * scale // rate
+            duration = ticks + (1 if fault == 'duration' and c == classes - 1 else 0)
+            stts = full(b'stts', struct.pack('>III', 1, n, duration)) if n else full(b'stts', struct.pack('>I', 0))
+            stsc = full(b'stsc', struct.pack('>IIII', 1, 1, 1 if interleaved else n, 1)) if n else full(b'stsc', struct.pack('>I', 0))
             sizes = b''.join(struct.pack('>I', len(s)) for s in data[c][:n])
             stsz = full(b'stsz', struct.pack('>II', 0, n), sizes)
             stco = full(b'stco', struct.pack('>I', n), b''.join(struct.pack('>I', x) for x in offsets[c][:n])) if interleaved else full(b'stco', struct.pack('>II', 1, offsets[c]))
+            if not n:
+                stco = full(b'stco', struct.pack('>I', 0))
             pad = bytearray()
             for i in range(0, n, 2):
                 values = list(pads[c])
@@ -87,7 +92,7 @@ def mux(frames, config, rate, channels, block, classes=3, reverse=False, fault=N
             if fault == 'ctts' and c == 0:
                 stbl = box(b'stbl', stsd, stts, stsc, stsz, stco, padb, full(b'ctts', struct.pack('>III', 1, n, 0)))
             minf = box(b'minf', full(b'smhd', b'\0' * 4), box(b'dinf', full(b'dref', struct.pack('>I', 1), box(b'url ', b'\0\0\0\1'))), stbl)
-            mdhd = full(b'mdhd', struct.pack('>IIIIHH', 0, 0, rate, n * block, 0, 0))
+            mdhd = box(b'mdhd', struct.pack('>IQQIQHH', 0x1000000, 0x100000001, 0x100000002, scale, n * ticks, 0, 0)) if mdhd_version == 1 else full(b'mdhd', struct.pack('>IIIIHH', 0, 0, scale, n * ticks, 0, 0))
             mdia = box(b'mdia', mdhd, full(b'hdlr', struct.pack('>I4s', 0, b'soun'), b'\0' * 12), minf)
             ident = 1 if fault == 'id' and c == classes - 1 else c + 1
             tkhd = full(b'tkhd', struct.pack('>IIIII', 0, 0, ident, 0, n * block), b'\0' * 60)

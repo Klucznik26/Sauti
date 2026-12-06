@@ -140,9 +140,10 @@ static maktabasauti_result_t live_pump(dec_t *d, mp4_priv_t *p) {
         }
         p->moov_seen = 1;
     } else {
-        const int ok = sauti_aac_mp4_index_add_moof(p->idx, p->acc_at, p->acc, p->acc_need);
+        const int ok = p->esc?sauti_aac_mp4_esc_index_add_moof(p->esc,p->acc_at,p->acc,p->acc_need):sauti_aac_mp4_index_add_moof(p->idx, p->acc_at, p->acc, p->acc_need);
         live_acc_free(d, p);
         if (!ok) return MAKTABASAUTI_E_CORRUPT_DATA;
+        if(p->esc&&!esc_forward_order(p))return MAKTABASAUTI_E_NOT_SEEKABLE;
     }
     return MAKTABASAUTI_OK;
 }
@@ -154,20 +155,20 @@ static maktabasauti_result_t live_next_box(dec_t *d, mp4_priv_t *p) {
     if (r != MAKTABASAUTI_OK) return r;                                                  /* EOF: urwane ostatnie pudelko = koniec (jak w starym demuxerze) */
     n = h->peek(h->user, d->rd, b, 16u);
     if (n < 0) return (maktabasauti_result_t)n;
-    if (n < 8) return MAKTABASAUTI_EOF;                                                   /* smieci krotsze niz naglowek za ostatnim pudelkiem */
+    if (n < 8) return p->esc&&n>0?MAKTABASAUTI_E_TRUNCATED:MAKTABASAUTI_EOF;                                                   /* smieci krotsze niz naglowek za ostatnim pudelkiem */
     size = ((uint64_t)b[0] << 24) | ((uint64_t)b[1] << 16) | ((uint64_t)b[2] << 8) | b[3];
     type = ((uint32_t)b[4] << 24) | ((uint32_t)b[5] << 16) | ((uint32_t)b[6] << 8) | b[7];
     hdr = 8u;
     if (size == 1u) {
         unsigned i;
-        if (n < 16) return MAKTABASAUTI_EOF;
+        if (n < 16) return p->esc?MAKTABASAUTI_E_TRUNCATED:MAKTABASAUTI_EOF;
         size = 0; for (i = 0; i < 8u; i++) size = (size << 8) | b[8 + i];
         hdr = 16u;
     }
     if (size != 0 && size < hdr) return MAKTABASAUTI_E_CORRUPT_DATA;
     at = p->cur;
     if (size == 0) end = UINT64_MAX; else { if (at > UINT64_MAX - size) return MAKTABASAUTI_E_CORRUPT_DATA; end = at + size; }
-    if(p->esc&&type==FCC_MOOF)return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+    if(p->esc&&type==FCC_MOOF&&!sauti_aac_mp4_esc_index_has_fragments(p->esc))return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     if (type == FCC_MDAT && !p->moov_seen) return MAKTABASAUTI_E_NOT_SEEKABLE;           /* dane przed moov: bez cofania nie da sie ich zdekodowac */
     while (got < hdr) {                                                                   /* naglowek jest w buforze czytnika po peek: bez wejscia */
         int64_t m = h->read(h->user, d->rd, b + got, hdr - got);
@@ -175,7 +176,7 @@ static maktabasauti_result_t live_next_box(dec_t *d, mp4_priv_t *p) {
         got += (unsigned)m;
     }
     p->cur += hdr; p->boundary = end;
-    if ((type == FCC_MOOV && !p->moov_seen) || (type == FCC_MOOF && p->moov_seen && sauti_aac_mp4_index_has_fragments(p->idx))) {
+    if ((type == FCC_MOOV && !p->moov_seen) || (type == FCC_MOOF && p->moov_seen && (p->esc?sauti_aac_mp4_esc_index_has_fragments(p->esc):sauti_aac_mp4_index_has_fragments(p->idx)))) {
         const size_t max = type == FCC_MOOV ? MOOV_MAX : MOOF_MAX;
         if (size == 0 || size - hdr > max) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
         p->acc_type = type; p->acc_at = at; p->acc_need = (size_t)(size - hdr); p->acc_have = 0; p->acc_cap = 0; p->acc = NULL; p->acc_active = 1;
@@ -275,14 +276,14 @@ static maktabasauti_result_t mp4_prepare(dec_t *d) {
     al.user = (void *)h; al.alloc = a_alloc; al.free = a_free;
     fsize = h->size(h->user, d->rd);
     for (pass = 0; pass < 2; pass++) {                                                  /* 1: moov, 2: moof (po znalezieniu moov) */
-        if (pass == 1 && !(p->idx && sauti_aac_mp4_index_has_fragments(p->idx))) break;
+        if (pass == 1 && !(p->esc?sauti_aac_mp4_esc_index_has_fragments(p->esc):p->idx&&sauti_aac_mp4_index_has_fragments(p->idx))) break;
         for (at = 0;;) {
             uint64_t size = 0; uint32_t type = 0; unsigned hdr = 0; uint8_t *buf; size_t bn;
             r = box_header(d, at, &size, &type, &hdr, fsize);
-            if (r == MAKTABASAUTI_EOF) break;
+            if (r == MAKTABASAUTI_EOF) {if(p->esc&&pass==1&&fsize>=0&&at<fsize)return MAKTABASAUTI_E_TRUNCATED;break;}
             if (r == MAKTABASAUTI_E_CORRUPT_DATA || r == MAKTABASAUTI_E_TRUNCATED) { if (p->idx) break; return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }   /* smieci/znacznik za ostatnim pudelkiem: koniec przegladu (jak w starym demuxerze) */
             if (r != MAKTABASAUTI_OK) return r;
-            if (fsize >= 0 && at + (int64_t)size > fsize) break;                       /* urwane ostatnie pudelko: ignorujemy (jak w starym demuxerze) */
+            if (fsize >= 0 && (size>(uint64_t)INT64_MAX||(uint64_t)at+size>(uint64_t)fsize)) {if(p->esc&&pass==1&&type==FCC_MOOF)return MAKTABASAUTI_E_TRUNCATED;break;}                       /* urwane ostatnie pudelko: ignorujemy (jak w starym demuxerze) */
             if (pass == 0 && !p->idx && type == 0x66726565u && size >= (uint64_t)hdr + 8u) {   /* 'free' (or 'skip' / 'wide'-like padding) that holds a movie header: an editor renamed the moov box (FFmpeg: "Detected moov in a free atom"); its first child is 'mvhd' */
                 uint64_t csz = 0; uint32_t ctype = 0; unsigned chdr = 0;
                 if (box_header(d, at + (int64_t)hdr, &csz, &ctype, &chdr, fsize) == MAKTABASAUTI_OK && ctype == 0x6d766864u) type = 0x6d6f6f76u;
@@ -301,7 +302,7 @@ static maktabasauti_result_t mp4_prepare(dec_t *d) {
             } else if (pass == 1 && type == 0x6d6f6f66u) {                              /* 'moof' */
                 r = read_payload(d, at, size, hdr, MOOF_MAX, &buf, &bn);
                 if (r != MAKTABASAUTI_OK) return r;
-                if (p->esc||!sauti_aac_mp4_index_add_moof(p->idx, (uint64_t)at, buf, bn)) { h->free(h->user, buf); return MAKTABASAUTI_E_CORRUPT_DATA; }
+                if (!(p->esc?sauti_aac_mp4_esc_index_add_moof(p->esc,(uint64_t)at,buf,bn):sauti_aac_mp4_index_add_moof(p->idx, (uint64_t)at, buf, bn))) { h->free(h->user, buf); return MAKTABASAUTI_E_CORRUPT_DATA; }
                 h->free(h->user, buf);
             }
             if (size == 0) break;
@@ -317,9 +318,14 @@ static maktabasauti_result_t mp4_prepare(dec_t *d) {
 static maktabasauti_result_t mp4_esc_fetch(dec_t *d,mp4_priv_t *p){
     const maktabasauti_host_t *h=d->host;unsigned count=sauti_aac_mp4_esc_index_classes(p->esc);
     SautiAacBsacEsc cls[6];uint64_t offset;uint32_t bytes;size_t bits,length=0;
-    if(p->pos>=sauti_aac_mp4_esc_index_count(p->esc))return MAKTABASAUTI_EOF;
+    while(p->pos-p->base>=sauti_aac_mp4_esc_index_count(p->esc)){
+        if(!p->live||!sauti_aac_mp4_esc_index_has_fragments(p->esc))return MAKTABASAUTI_EOF;
+        sauti_aac_mp4_esc_index_forget_units(p->esc);p->base=p->pos;
+        maktabasauti_result_t r=p->acc_active?live_pump(d,p):live_next_box(d,p);
+        if(r!=MAKTABASAUTI_OK)return r;
+    }
     while(p->esc_class<count){
-        if(!sauti_aac_mp4_esc_index_get(p->esc,p->esc_class,p->pos,&offset,&bytes,&bits))return MAKTABASAUTI_E_CORRUPT_DATA;
+        if(!sauti_aac_mp4_esc_index_get(p->esc,p->esc_class,p->pos-p->base,&offset,&bytes,&bits))return MAKTABASAUTI_E_CORRUPT_DATA;
         if(!p->esc_got){
             if(p->live){
                 if(offset<p->cur)return MAKTABASAUTI_E_NOT_SEEKABLE;
@@ -342,7 +348,7 @@ static maktabasauti_result_t mp4_esc_fetch(dec_t *d,mp4_priv_t *p){
         p->esc_class++;p->esc_got=0;
     }
     for(unsigned c=0;c<count;c++){
-        if(!sauti_aac_mp4_esc_index_get(p->esc,c,p->pos,&offset,&bytes,&bits))return MAKTABASAUTI_E_CORRUPT_DATA;
+        if(!sauti_aac_mp4_esc_index_get(p->esc,c,p->pos-p->base,&offset,&bytes,&bits))return MAKTABASAUTI_E_CORRUPT_DATA;
         cls[c].data=p->esc_data[c];cls[c].bytes=bytes;cls[c].bits=bits;
     }
     if(!sauti_aac_bsac_esc_join(cls,count,d->frame+7,2047,&length))return MAKTABASAUTI_E_CORRUPT_DATA;
@@ -371,7 +377,7 @@ static maktabasauti_result_t mp4_seek_to(dec_t *d, int64_t pos) { mp4_priv_t *p 
 static maktabasauti_result_t mp4_resync(dec_t *d) { const mp4_priv_t *p=d->cptr;return p&&p->esc?MAKTABASAUTI_E_CORRUPT_DATA:MAKTABASAUTI_EOF; }
 static maktabasauti_result_t mp4_scan(dec_t *d, int64_t resume, uint64_t *count, int *consistent) {
     mp4_priv_t *p = (mp4_priv_t *)d->cptr; (void)resume;
-    if (p->live && sauti_aac_mp4_index_has_fragments(p->idx)) { *count = 0; *consistent = 0; return MAKTABASAUTI_OK; }   /* na zywo z fragmentami: dlugosc nieznana */
+    if (p->live && (p->esc?sauti_aac_mp4_esc_index_has_fragments(p->esc):sauti_aac_mp4_index_has_fragments(p->idx))) { *count = 0; *consistent = 0; return MAKTABASAUTI_OK; }   /* na zywo z fragmentami: dlugosc nieznana */
     *count = p->esc?sauti_aac_mp4_esc_index_count(p->esc):sauti_aac_mp4_index_count(p->idx); *consistent = 1;                      /* liczba jednostek znana z indeksu: bez przejscia po danych */
     return MAKTABASAUTI_OK;
 }

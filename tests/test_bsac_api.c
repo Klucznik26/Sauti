@@ -102,12 +102,69 @@ static void check_bad_tail(const uint8_t *data,size_t bytes,const float *pcm,siz
         maktabasauti_decoder_close(d);assert(!m.live&&s.closed==1);
     }
 }
+static uint32_t fragment_be32(const uint8_t *p){return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];}
+static uint64_t fragment_hash(const SautiAacMp4EscIndex *x){
+    uint64_t hash=7,offset;uint32_t bytes;size_t bits;
+    for(unsigned c=0;c<sauti_aac_mp4_esc_index_classes(x);c++)for(uint64_t j=0;j<sauti_aac_mp4_esc_index_count(x);j++){
+        assert(sauti_aac_mp4_esc_index_get(x,c,j,&offset,&bytes,&bits));hash=(hash^offset)*16777619u+bytes+bits;
+    }
+    return hash;
+}
+static void fragment_zero_times(uint8_t *data,size_t size){
+    for(size_t p=0;p+8u<=size;){
+        uint32_t n=fragment_be32(data+p);assert(n>=8u&&n<=size-p);
+        if(!memcmp(data+p+4,"traf",4))for(size_t q=p+8u;q+8u<=p+n;){
+            uint32_t bytes=fragment_be32(data+q);assert(bytes>=8u&&bytes<=p+n-q);
+            if(!memcmp(data+q+4,"tfdt",4)){assert(bytes==16u||bytes==20u);memset(data+q+12u,0,bytes-12u);}
+            q+=bytes;
+        }
+        p+=n;
+    }
+}
+static void check_fragment_index(const uint8_t *data,size_t size){
+    const uint8_t *moov=NULL;size_t moov_size=0;Memory m={0};SautiAacMp4Alloc a={&m,allocate,release};
+    SautiAacMp4Info info={0};SautiAacMp4EscIndex *x=NULL;unsigned fragments=0;
+    for(size_t pos=0;pos+8u<=size;){
+        uint32_t bytes=fragment_be32(data+pos);assert(bytes>=8u&&bytes<=size-pos);
+        if(!memcmp(data+pos+4,"moov",4)){
+            moov=data+pos+8u;moov_size=bytes-8u;x=sauti_aac_mp4_esc_index_new(&a,moov,moov_size,&info);
+            assert(x&&sauti_aac_mp4_esc_index_has_fragments(x));
+        }else if(!memcmp(data+pos+4,"moof",4)){
+            assert(x);uint64_t before=sauti_aac_mp4_esc_index_count(x),hash=fragment_hash(x);
+            assert(!sauti_aac_mp4_esc_index_add_moof(x,pos,data+pos+8u,bytes-9u));
+            assert(sauti_aac_mp4_esc_index_count(x)==before&&fragment_hash(x)==hash);
+            if(!fragments){
+                /* A rejected first fragment must not pin its nonzero origin:
+                 * retry with an independently valid origin of zero. */
+                Memory tm={0};SautiAacMp4Alloc ta={&tm,allocate,release};
+                SautiAacMp4EscIndex *retry=sauti_aac_mp4_esc_index_new(&ta,moov,moov_size,&info);
+                uint8_t *zero=malloc(bytes-8u);assert(retry&&zero);memcpy(zero,data+pos+8u,bytes-8u);
+                assert(!sauti_aac_mp4_esc_index_add_moof(retry,pos,data+pos+8u,bytes-9u));
+                fragment_zero_times(zero,bytes-8u);
+                assert(sauti_aac_mp4_esc_index_add_moof(retry,pos,zero,bytes-8u));
+                free(zero);sauti_aac_mp4_esc_index_free(retry);assert(!tm.live);
+                for(unsigned fail=1;fail<=sauti_aac_mp4_esc_index_classes(x);fail++){
+                    Memory fm={0};SautiAacMp4Alloc fa={&fm,allocate,release};SautiAacMp4EscIndex *copy=sauti_aac_mp4_esc_index_new(&fa,moov,moov_size,&info);
+                    assert(copy);fm.fail=fm.calls+fail;
+                    assert(!sauti_aac_mp4_esc_index_add_moof(copy,pos,data+pos+8u,bytes-8u));
+                    assert(!sauti_aac_mp4_esc_index_count(copy));fm.fail=0;
+                    assert(sauti_aac_mp4_esc_index_add_moof(copy,pos,data+pos+8u,bytes-8u));
+                    sauti_aac_mp4_esc_index_free(copy);assert(!fm.live);
+                }
+            }
+            assert(sauti_aac_mp4_esc_index_add_moof(x,pos,data+pos+8u,bytes-8u));fragments++;
+        }
+        pos+=bytes;
+    }
+    assert(x&&fragments);sauti_aac_mp4_esc_index_free(x);assert(!m.live);
+}
 int main(int argc,char **argv){
     size_t input_bytes,pcm_bytes;uint8_t *data,*raw;unsigned rate,ch,block;size_t frames;
-    int seekable_only=0,oom=0,bad_tail=0,nonseek_reject=0,live_bounded=0,nonseek_only=0;
-    assert(argc>=6&&argc<=8);
-    for(int i=6;i<argc;i++){if(!strcmp(argv[i],"--seekable-only"))seekable_only=1;else if(!strcmp(argv[i],"--oom"))oom=1;else if(!strcmp(argv[i],"--bad-tail"))bad_tail=1;else if(!strcmp(argv[i],"--nonseek-only"))nonseek_only=1;else if(!strcmp(argv[i],"--nonseek-reject"))nonseek_reject=1;else if(!strcmp(argv[i],"--live-bounded"))live_bounded=1;else assert(0);}
+    int seekable_only=0,oom=0,bad_tail=0,nonseek_reject=0,live_bounded=0,nonseek_only=0,fragment_index=0;
+    assert(argc>=6&&argc<=9);
+    for(int i=6;i<argc;i++){if(!strcmp(argv[i],"--seekable-only"))seekable_only=1;else if(!strcmp(argv[i],"--oom"))oom=1;else if(!strcmp(argv[i],"--bad-tail"))bad_tail=1;else if(!strcmp(argv[i],"--fragment-index"))fragment_index=1;else if(!strcmp(argv[i],"--nonseek-only"))nonseek_only=1;else if(!strcmp(argv[i],"--nonseek-reject"))nonseek_reject=1;else if(!strcmp(argv[i],"--live-bounded"))live_bounded=1;else assert(0);}
     asc_cases();data=slurp(argv[1],&input_bytes);
+    if(fragment_index)check_fragment_index(data,input_bytes);
     rate=(unsigned)strtoul(argv[3],NULL,10);ch=(unsigned)strtoul(argv[4],NULL,10);block=(unsigned)strtoul(argv[5],NULL,10);
     assert(ch>=1&&ch<=2&&(block==960||block==1024));
     if(!strcmp(argv[2],"-")){

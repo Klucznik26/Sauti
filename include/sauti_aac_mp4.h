@@ -62,9 +62,10 @@ int sauti_aac_mp4_index_has_fragments(const SautiAacMp4Index *idx);   /* moov ma
  * fragmentu, a nie dlugoscia strumienia. */
 void sauti_aac_mp4_index_forget_units(SautiAacMp4Index *idx);
 void sauti_aac_mp4_index_free(SautiAacMp4Index *idx);
-/* Nonfragmented epConfig=1 BSAC: one dependency chain of 1..6
- * synchronized tracks, stts in core sample units, optional padb per sample.
- * No edit lists/ctts/mvex. Metadata only; each get returns exact payload bits.
+/* epConfig=1 BSAC: one dependency chain of 1..6
+ * synchronized tracks, exact integer frame ticks in each mdhd timescale,
+ * optional padb per sample. Independent class clocks are compared exactly.
+ * No edit lists/ctts. mvex/trex may initialize fragment defaults. Metadata only; each get returns exact payload bits.
  * info contains the normalized epConfig=0 core ASC after class reassembly. */
 typedef struct SautiAacMp4EscIndex SautiAacMp4EscIndex;
 SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const uint8_t *moov,size_t size,SautiAacMp4Info *info);
@@ -72,4 +73,11 @@ void sauti_aac_mp4_esc_index_free(SautiAacMp4EscIndex *index);
 unsigned sauti_aac_mp4_esc_index_classes(const SautiAacMp4EscIndex *index);
 uint64_t sauti_aac_mp4_esc_index_count(const SautiAacMp4EscIndex *index);
 int sauti_aac_mp4_esc_index_get(const SautiAacMp4EscIndex *index,unsigned cls,uint64_t sample,uint64_t *offset,uint32_t *bytes,size_t *bits);
+/* Fragment append is atomic across all classes, including decode-time state.
+ * Exact class bit lengths come from sample_flags padding bits (trex/tfhd/trun).
+ * All classes must contribute the same number of synchronized AUs per moof.
+ * Forgetting samples retains the next decode time and allocated capacity. */
+int sauti_aac_mp4_esc_index_has_fragments(const SautiAacMp4EscIndex *index);
+int sauti_aac_mp4_esc_index_add_moof(SautiAacMp4EscIndex *index,uint64_t start,const uint8_t *data,size_t size);
+void sauti_aac_mp4_esc_index_forget_units(SautiAacMp4EscIndex *index);
 #endif

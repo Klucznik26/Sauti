@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""BSAC ESC in fMP4: sample flag padding, defaults, atomic indexes and live IO.
+
+Generated classes are synthetic bit partitions, not external protected
+conformance recordings or a claim of normative ESC category assignment.
+"""
+import argparse
+import hashlib
+import itertools
+import json
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+from test_bsac_vm import ROOT, RATES, asc, byte_aligned, load, quiet
+from test_bsac_mp4_esc import box, mux
+
+
+def full(tag, flags, *parts):
+    return box(tag, struct.pack('>I', flags), *parts)
+
+
+def children(data):
+    pos = 0
+    while pos < len(data):
+        n, tag = struct.unpack_from('>I4s', data, pos)
+        assert 8 <= n <= len(data) - pos
+        yield tag, data[pos:pos + n]
+        pos += n
+
+
+def fragmented(frames, config, rate, channels, block, classes=3, segment=17,
+               mode='trun', grouped=False, fault=None, bad_fragment=1, time_origin=0, mdhd_version=0, tfdt_mode='alternate', timescales=None):
+    parts, pads = [[] for _ in range(classes)], [[] for _ in range(classes)]
+    for i, frame in enumerate(frames):
+        value = ''.join(f'{b:08b}' for b in frame)
+        start = 0
+        for c in range(classes):
+            end = len(value) if c == classes - 1 else start + 3 + (c * 2 + (i if mode in ('trun', 'first', 'negative') else 0)) % 13
+            bits = value[start:end];start = end
+            padding = -len(bits) % 8
+            bits += '1' * padding
+            parts[c].append(bytes(int(bits[j:j + 8], 2) for j in range(0, len(bits), 8)))
+            pads[c].append(padding)
+    scales = [rate] * classes if timescales is None else timescales if isinstance(timescales, list) else [timescales] * classes
+    assert all(scale > 0 and block * scale % rate == 0 and time_origin * scale % rate == 0 for scale in scales)
+    ticks = [block * scale // rate for scale in scales]
+    empty = list(children(mux([], config, rate, channels, block, classes=classes, reverse=True, mdhd_version=mdhd_version, timescales=scales)))
+    init = dict(empty)[b'moov'][8:]
+    defaults = [struct.pack('>IIIII', c + 1, 1, ticks[c], len(parts[c][0]), pads[c][0] << 17) for c in range(classes)]
+    init = box(b'moov', init, box(b'mvex', *(full(b'trex', 0, d) for d in defaults)))
+    output = dict(empty)[b'ftyp'] + init
+    for number, begin in enumerate(range(0, len(frames), segment)):
+        end = min(begin + segment, len(frames))
+        active = fault if number == bad_fragment else None
+        order = [(c, i) for c in range(classes) for i in range(begin, end)] if grouped else [(c, i) for i in range(begin, end) for c in range(classes)]
+        relative, payload = {}, bytearray()
+        for c, i in order:
+            relative[c, i] = len(payload);payload += parts[c][i]
+        at = len(output)
+
+        def moof(payload_start):
+            tracks = []
+            for c in reversed(range(classes)):
+                base = payload_start + relative[c, begin] + 64 if mode == 'negative' else at
+                flags = 1 if mode == 'negative' else 0x20000
+                fields = struct.pack('>Q', base) if mode == 'negative' else b''
+                if mode == 'tfhd':
+                    flags |= 0x38
+                    assert len({len(parts[c][i]) for i in range(begin, end)}) == 1
+                    assert len(set(pads[c][begin:end])) == 1
+                    fields += struct.pack('>III', ticks[c], len(parts[c][begin]), pads[c][begin] << 17)
+                if active == 'description' and c == 0:
+                    flags |= 2;fields = (struct.pack('>Q', base) if mode == 'negative' else b'') + struct.pack('>I', 2) + (fields[8:] if mode == 'negative' else fields)
+                tfhd = full(b'tfhd', flags, struct.pack('>I', c + 1), fields)
+                time = time_origin * scales[c] // rate + begin * ticks[c] + (1 if active == 'dts' and c == 0 else 0)
+                if active == 'gap':
+                    time += ticks[c]
+                elif active == 'overlap':
+                    time -= ticks[c]
+                if tfdt_mode == 'none' or tfdt_mode == 'initial' and number > 0 or tfdt_mode == 'missing_class' and c == 0 or tfdt_mode == 'missing_later' and number > 0 and c == 0:
+                    tfdt = b''
+                else:
+                    version1 = tfdt_mode == 'v1' or time > 0xffffffff or tfdt_mode == 'alternate' and number % 2
+                    tfdt = full(b'tfdt', 0x1000000, struct.pack('>Q', time)) if version1 else full(b'tfdt', 0, struct.pack('>I', time))
+                runs = []
+                for i in range(begin, end - (1 if active == 'count' and c == 0 else 0)):
+                    f = 1 if not (mode == 'inherited' and i != begin) else 0
+                    record = struct.pack('>i', payload_start + relative[c, i] - base) if f else b''
+                    sample_flags = pads[c][i] << 17
+                    if active == 'padding' and c == 0 and i == begin:
+                        sample_flags = ((pads[c][i] + 1) % 8) << 17
+                    if mode not in ('trex', 'tfhd'):
+                        f |= 0x200
+                        size = 0 if active == 'size' and c == 0 and i == begin else len(parts[c][i])
+                        if mode == 'first':
+                            f |= 4;record += struct.pack('>I', sample_flags)
+                        f |= 0x100
+                        record += struct.pack('>II', ticks[c] + (1 if active == 'duration' and c == 0 else 0), size)
+                        if mode != 'first':
+                            f |= 0x400;record += struct.pack('>I', sample_flags)
+                    else:
+                        assert len(parts[c][i]) == len(parts[c][begin])
+                        assert pads[c][i] == pads[c][begin]
+                    if active == 'cts' and c == 0:
+                        f |= 0x800;record += struct.pack('>I', 1)
+                    if active == 'reserved' and c == 0:
+                        f |= 2
+                    if active == 'offset' and c == 0:
+                        record = struct.pack('>i', -0x80000000) + record[4:]
+                    if active == 'conflict' and c == 0:
+                        f |= 4;record = record[:4] + struct.pack('>I', 0) + record[4:]
+                    runs.append(full(b'trun', f, struct.pack('>I', 1), record))
+                if active == 'missing' and c == 0:
+                    continue
+                tracks.append(box(b'traf', tfhd, tfdt, *runs))
+                if active == 'duplicate' and c == 0:
+                    tracks.append(tracks[-1])
+            result = box(b'moof', full(b'mfhd', 0, struct.pack('>I', number + 1)), *tracks)
+            if active == 'length':
+                result = struct.pack('>I', len(result) - 1) + result[4:-1]
+            return result
+
+        metadata = moof(0)
+        metadata = moof(at + len(metadata) + 8)
+        output += metadata + box(b'mdat', payload)
+    return output
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--samples', type=Path, required=True)
+    p.add_argument('--prefix', default='')
+    p.add_argument('--smoke', action='store_true', help='only a small all-paths integration case')
+    p.add_argument('--probe', type=Path, default=ROOT / 'build/test_bsac_api')
+    p.add_argument('--raw', type=Path, default=ROOT / 'build/bsac_pcm')
+    a = p.parse_args()
+    vm = load('bsac_frag_extract', ROOT / 'tools/bsac_vm_dump_aus.py')
+    sba = load('bsac_frag_sba', ROOT / 'scripts/test_bsac_sba.py')
+    manifest = json.loads((ROOT / 'tests/data/bsac_external_manifest.json').read_text())['files']
+    count = rejected = damaged = 0
+
+    def run(command):
+        r = subprocess.run([str(x) for x in command], capture_output=True, timeout=120)
+        if r.returncode:
+            raise AssertionError(f'{command}: {r.stdout.decode(errors="replace")} {r.stderr.decode(errors="replace")}')
+
+    with tempfile.TemporaryDirectory(prefix='sauti-bsac-esc-frag-') as tmp:
+        work = Path(tmp)
+
+        def raw(frames, config):
+            (work / 'in.asc').write_bytes(byte_aligned(config))
+            (work / 'in.aus').write_bytes(b''.join(struct.pack('>I', len(f)) + f for f in frames))
+            run([a.raw.resolve(), work / 'in.asc', work / 'in.aus', work / 'expected.f32'])
+
+        def check(name, frames, rate=4, channels=1, block=1024, classes=3, mode='trun', grouped=False, oom=False, segment=17):
+            nonlocal count
+            config = asc(rate, block == 960, channels)
+            data = fragmented(frames, config, RATES[rate], channels, block, classes, segment, mode, grouped)
+            (work / 'in.mp4').write_bytes(data);raw(frames, config)
+            flags = ['--seekable-only'] if grouped else ['--live-bounded']
+            if oom:
+                flags += ['--fragment-index', '--oom']
+            run([a.probe.resolve(), work / 'in.mp4', work / 'expected.f32', RATES[rate], channels, block, *flags])
+            count += 1
+            print(f'PASS fMP4 ESC {name}: {len(frames)} AUs exact PCM/seek/reset/WOULD_BLOCK', flush=True)
+
+        check('smoke/atomic index', [quiet(1)] * 3, segment=1, oom=True)
+        if a.smoke:
+            return
+        for name in ('harp32', 'harp64', 'voice32', 'voice64', 'cast32', 'cast64'):
+            data = (a.samples / (a.prefix + name + '.mp4')).read_bytes()
+            assert hashlib.sha256(data).hexdigest() == manifest[name + '.mp4']['sha256']
+            frames, _, meta = vm.extract(data)
+            check(name, frames, RATES.index(meta['sample_rate']), meta['channels'], meta['block'], classes=6, oom=name == 'harp32')
+        for mode, small, channels, short in itertools.product((0, 1), (False, True), (1, 2), (False, True)):
+            frame = bytearray(sba.make_au(channels, 2 if short else 0, 8 if short else 31, 13, pns=not short))
+            if not mode:
+                frame[1] &= 0xfe
+            check(f'SBA={mode} small={small} ch={channels} short={short}', [bytes(frame)] * 130,
+                  3, channels, 960 if small else 1024, classes=6)
+        for mode in ('trun', 'tfhd', 'trex', 'first', 'negative', 'inherited'):
+            check(f'default/offset mode={mode}', [quiet(1)] * 131, classes=1 if mode == 'inherited' else 6, mode=mode)
+        for classes in range(1, 7):
+            check(f'classes={classes}', [quiet(1)] * 131, classes=classes)
+        for rate, small, channels in itertools.product(range(13), (False, True), (1, 2)):
+            check(f'rate={rate} small={small} ch={channels}', [quiet(channels)] * 3, rate, channels, 960 if small else 1024, segment=1)
+        for mode, correlation in itertools.product((0, 1), (1, 2)):
+            prefix = '0800006464f8000000000c0c' + ('15febcb080' if correlation == 1 else '28a447be00')
+            frame = bytearray(bytes.fromhex(prefix).ljust(64, b'\0'));frame[1] |= mode
+            check(f'SBA={mode} correlated PNS={correlation}', [bytes(frame)] * 131, channels=2)
+        check('grouped physical classes', [quiet(1)] * 131, grouped=True)
+        check('bounded live index over many fragments', [quiet(1)] * 2200, classes=6)
+
+        prefix = [quiet(1)] * 2
+        raw(prefix, asc(4, False, 1))
+        for fault in ('duration', 'size', 'dts', 'count', 'missing', 'duplicate', 'description', 'cts', 'reserved', 'offset', 'conflict', 'length'):
+            data = fragmented(prefix * 2, asc(4, False, 1), 44100, 1, 1024, segment=2, fault=fault)
+            (work / 'bad.mp4').write_bytes(data)
+            run([a.probe.resolve(), work / 'bad.mp4', '-', 44100, 1, 1024]);rejected += 1
+            run([a.probe.resolve(), work / 'bad.mp4', work / 'expected.f32', 44100, 1, 1024, '--nonseek-only', '--bad-tail']);damaged += 1
+        data = fragmented(prefix * 2, asc(4, False, 1), 44100, 1, 1024, segment=2, fault='padding')
+        (work / 'bad.mp4').write_bytes(data)
+        run([a.probe.resolve(), work / 'bad.mp4', work / 'expected.f32', 44100, 1, 1024, '--bad-tail']);damaged += 1
+        data = fragmented(prefix + [quiet(1)], asc(4, False, 1), 44100, 1, 1024, segment=2)
+        for cut in (1, 7, 31):
+            (work / 'bad.mp4').write_bytes(data[:-cut])
+            run([a.probe.resolve(), work / 'bad.mp4', work / 'expected.f32', 44100, 1, 1024, '--bad-tail']);damaged += 1
+        clean = fragmented(prefix, asc(4, False, 1), 44100, 1, 1024, segment=2)
+        (work / 'bad.mp4').write_bytes(clean + b'\0' * 4)
+        run([a.probe.resolve(), work / 'bad.mp4', work / 'expected.f32', 44100, 1, 1024, '--nonseek-only', '--bad-tail']);damaged += 1
+        print(f'PASS fMP4 ESC: {count} streams, {rejected} rejected fragments, {damaged} damaged tails')
+
+
+if __name__ == '__main__':
+    main()
