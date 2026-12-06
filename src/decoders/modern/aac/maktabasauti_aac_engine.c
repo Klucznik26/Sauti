@@ -136,7 +136,8 @@ static void core_reset(dec_t *d) {
             if (d->core.usac_hs) sauti_usac_state_init(d->core.usac_hs, &d->usac);
         }
         else if (d->er_aot == 103u) {
-            d->core.tvq = d->tvq_first ? sauti_aac_twinvq_new(d->rate_index, d->config, d->er_480 ? 960u : 1024u, d->tvq_first) : NULL;
+            maktabasauti_allocator_t a = { sizeof a, d->host->user, d->host->alloc, d->host->realloc, d->host->free };
+            d->core.tvq = d->tvq_first ? sauti_aac_twinvq_new_with_allocator(d->rate_index, d->config, d->er_480 ? 960u : 1024u, d->tvq_first, &a) : NULL;
         }
         else if (d->er_aot == 102u) {
             d->core.hm = d->hm_ready ? sauti_aac_he_multi_new(&d->lcw_cfg, d->hm_config, d->core_rate, d->sbr_down) : NULL;
