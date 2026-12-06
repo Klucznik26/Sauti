@@ -1,7 +1,7 @@
 # TwinVQ AOT 7 — fMP4 i zgodność kontenerowa MKV/FLV
 
 Data: 2026-12-06. Gałąź feature/twinvq-memory, pakiet 3.
-**Status: kod i testy zapisane; oczekują na kompilację i wykonanie na Fedorze.**
+**Status: PASS na Fedorze, po poprawce testu 5f86fc3. Sesja odbioru 3/3 zaliczona.**
 
 ## 1. Fragmentowany MP4
 
@@ -40,8 +40,12 @@ make test-aac-er-twinvq-config
 git diff --check main...HEAD
 ```
 
-Generator scripts/test_twinvq_containers.py nie wymaga zewnętrznych próbek ani ffmpeg. Przygotowuje 287 przypadków (203 poprawne + 84 odmowy nieprawidłowych lub nieobsługiwanych konfiguracji/transportów). C probe używa zapisanej referencji ISO PCM s16 (tolerancja 0,502 kroku), sprawdza skończoność PCM, metadane, EOF, seek w kilku pozycjach i reset, odmowę seek/reset na wejściu live fMP4, krótkie odczyty, własność alokacji. Próby live mają krótkie odczyty i opcjonalne chwilowe blokowanie po open; nie gwarantują wystąpienia WOULD_BLOCK przy krótkich plikach.
+Generator scripts/test_twinvq_containers.py nie wymaga zewnętrznych próbek ani ffmpeg. Przygotowuje 294 przypadki (203 poprawne + 91 odmów nieprawidłowych lub nieobsługiwanych konfiguracji/transportów). C probe używa zapisanej referencji ISO PCM s16 (tolerancja 0,502 kroku), sprawdza skończoność PCM, metadane, EOF, seek w kilku pozycjach i reset, odmowę seek/reset na wejściu live fMP4, krótkie odczyty, własność alokacji. Próby live mają krótkie odczyty i opcjonalne chwilowe blokowanie po open; nie gwarantują wystąpienia WOULD_BLOCK przy krótkich plikach.
 
 ## Ograniczenia
 
 Nie jest to kompletna obsługa wszystkich wariantów fMP4 (np. edycje czasowe, nietypowe flagi fragmentów, wiele ścieżek, błędne tablice i chronione strumienie nie są przedmiotem tego pakietu). MKV/FLV są nadal indeksowane/buforowane w pamięci, nie streaming live. Wektory zawierają istniejące AU, ale kontenery są generowane w testach; brak niezależnie pozyskanych plików TwinVQ w tych kontenerach. Nie zmieniano rdzenia dekodowania, BSAC/EP ani ER TwinVQ. Przed scaleniem konieczny rzeczywisty wynik wszystkich testów i kontrola diff. To będzie trzecia sesja odbioru od poprzedniego scalenia.
+
+## Wynik odbioru (2026-12-06)
+
+Na Fedorze 60fa395: dotychczasowe TwinVQ, AAC containers, AAC LATM, BSAC LATM, AAC streaming i ER TwinVQ ASC PASS; nowy test kontenerowy zatrzymał się na błędnym oczekiwanym indeksie częstotliwości. Poprawka 5f86fc3 uzupełniła brakujące 22050 Hz wyłącznie w teście. Po ponownej kompilacji: fMP4 84+28, Matroska 56+28, FLV 63+35, razem 294 przypadki PASS; ASan/UBSan i wykrywanie wycieków bez zgłoszonych błędów, git diff --check main...HEAD bez komunikatów. Źródło: logi terminala użytkownika. Nie zmieniano kodu produkcyjnego po pierwszej sesji testowej pakietu 3. Kryteria odbioru tego pakietu spełnione, ograniczenia opisane powyżej nadal obowiązują.
