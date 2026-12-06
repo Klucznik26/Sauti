@@ -2656,6 +2656,11 @@ $(OBJDIR)/test_aac_twinvq: tests/test_aac_twinvq.c include/sauti_aac_twinvq.h $(
 .PHONY: test-aac-er-twinvq-config
 test-aac-er-twinvq-config: $(OBJDIR)/test_aac_er_twinvq_config
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_er_twinvq_config
+.PHONY: test-aac-er-twinvq
+test-aac-er-twinvq: $(OBJDIR)/test_aac_er_twinvq
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_er_twinvq
+$(OBJDIR)/test_aac_er_twinvq: tests/test_aac_er_twinvq.c include/sauti_aac_twinvq.h $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_aac_er_twinvq.c $(MKS_DEPS) -lm -lpthread -no-pie
 
 $(OBJDIR)/test_aac_er_twinvq_config: tests/test_aac_er_twinvq_config.c include/sauti_aac_twinvq.h include/sauti_aac_ep.h src/decoders/modern/aac/sauti_aac_twinvq_config.c src/decoders/modern/aac/sauti_aac_ep.c | $(OBJDIR)
 	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tests/test_aac_er_twinvq_config.c src/decoders/modern/aac/sauti_aac_twinvq_config.c src/decoders/modern/aac/sauti_aac_ep.c -no-pie

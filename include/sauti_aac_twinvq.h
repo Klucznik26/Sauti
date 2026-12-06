@@ -3,8 +3,9 @@
 /* TwinVQ (MPEG-4 Audio object type 7, ISO/IEC 14496-3 subpart 4), base layer: interleaved weighted vector quantisation of the MDCT spectrum with a Bark-scale envelope, an LPC
  * (LSP) spectral envelope, a harmonic (pitch) component, per-frame gain and band limiting; long term prediction (the version 1 LTP, long and short windows) and TNS work on the result and the
  * filter bank is the one of AAC.  One mode (the parameters do not depend on the bit rate): 1 or 2 channels, 8..96 kHz, 1024 or 960 lines.  The frame carries no mode header: the number of
- * bits per frame (= the length of the access unit) and the sampling frequency select the bandwidth.  Not covered: the scalable enhancement layers (object type 7 with several
- * elementary streams) and ER TwinVQ audio (object type 21; metadata parser below).  The state and temporary frame workspace use the selected allocator.
+ * bits per frame (= the length of the access unit) and the sampling frequency select the bandwidth.  Object type 7 is the default field order.  Object type 21 (ER TwinVQ) is selected
+ * with sauti_aac_twinvq_set_er before the first frame: the same tools, the error-resilient field order, optional two byte-padded classes, and mono enhancement layers.  FEC of epConfig
+ * 2/3 is not applied here.  The state and temporary frame workspace use the selected allocator.
  *
  * Output: interleaved float PCM (full scale +-1), `block` samples per channel and access unit. */
 #include "sauti_aac_lc_frame.h"
@@ -48,6 +49,28 @@ SautiAacTwinVq *sauti_aac_twinvq_new(unsigned rate_index,unsigned channels,unsig
 SautiAacTwinVq *sauti_aac_twinvq_new_with_allocator(unsigned rate_index,unsigned channels,unsigned block,size_t first_au_bytes,
     const maktabasauti_allocator_t *allocator,SautiAacReason *reason);
 SautiAacTwinVq *sauti_aac_twinvq_dup(const SautiAacTwinVq *state);
+/* ER TwinVQ (AOT 21). Set before the first frame. Ignored when state is NULL. */
+void sauti_aac_twinvq_set_er(SautiAacTwinVq *state);
+/* One layer of one frame. shape is NULL for a single buffer (AOT 7, or AOT 21 epConfig 0).
+ * For epConfig 1, data is the class before the shape vectors and shape is the shape class.
+ * Both classes are padded to a byte; the merged length is the one passed to the constructor. */
+typedef struct {
+    const uint8_t *data;
+    size_t length;
+    const uint8_t *shape;
+    size_t shape_length;
+} SautiAacTwinVqUnit;
+/* Mono enhancement layer. frame_bytes is its merged frame (both classes together).
+ * Layers are announced in order, before the frames that use them. 1 accepted, 0 refused.
+ * A refusal leaves the announced layers unchanged. */
+int sauti_aac_twinvq_add_layer(SautiAacTwinVq *state,size_t frame_bytes);
+/* unit[0] is the base layer. nunits is at most one plus the number of announced layers.
+ * 1 decoded, 0 failure. Atomic, including NO_MEMORY. pcm may be NULL (the state still advances). */
+int sauti_aac_twinvq_decode_layers(SautiAacTwinVq *state,const SautiAacTwinVqUnit *unit,unsigned nunits,float *pcm,SautiAacReason *reason);
+/* epConfig 1: merged base-frame size for which these two classes meet the syntax. 0 if none. */
+size_t sauti_aac_twinvq_frame_bytes_classes(unsigned rate_index,unsigned channels,unsigned block,const uint8_t *esc0,size_t length0,const uint8_t *esc1,size_t length1);
+/* Merged size of one enhancement layer. base_esc0 is the first byte of the base layer (window type). */
+size_t sauti_aac_twinvq_layer_bytes_classes(const uint8_t *base_esc0,size_t length1);
 void sauti_aac_twinvq_free(SautiAacTwinVq *state);
 unsigned sauti_aac_twinvq_block(const SautiAacTwinVq *state);
 unsigned sauti_aac_twinvq_channels(const SautiAacTwinVq *state);

@@ -1,0 +1,33 @@
+# TwinVQ AOT 21 — ramka bazowa
+
+Data: 2026-12-06. Gałąź robocza: `main`.
+**Status: PASS na tej maszynie: `make test-aac-er-twinvq`, `make test-aac-twinvq`.**
+
+## Zakres
+
+- `sauti_aac_twinvq_set_er` przed pierwszą ramką. Domyślna ścieżka AOT 7 nie zmienia kolejności pól.
+- Po wspólnej części ramki (okno, M/S, LTP, TNS, ograniczenie pasma, wektor pitch) AOT 21 czyta wzmocnienie, LSP i obwiednię Bark, a wektory kształtu na końcu. Tak jest w `ntt_BitUnPack` referencji ISO/IEC 14496-5 dla `er_tvq`.
+- epConfig 0: jeden bufor. epConfig 1: dwie klasy wyrównane do bajta. `sauti_aac_twinvq_frame_bytes_classes` zwraca długość scalonej ramki, dla której składnia się domyka.
+- Jedna alokacja robocza na ramkę, ten sam alokator hosta co przy AOT 7. Odmowa, także za krótka jednostka, nie publikuje stanu ani PCM.
+- Warstwa rozszerzająca: mono, do siedmiu, ogłaszana przez `sauti_aac_twinvq_add_layer`. Książki kodowe LSP i kształtu pochodzą z `tvqtab_20b19s48sc` i `tvqtab_scmdct_0..3`. Nieudane ogłoszenie nie zwiększa liczby warstw. LTP razem z warstwą jest odrzucane. Stereo warstw nie ma.
+- FEC epConfig 2/3 nie jest nakładane. Wywołujący podaje bajty klas już po odzyskaniu. Publiczny silnik nadal nie otwiera AOT 21.
+
+## Odbiór
+
+Z katalogu repozytorium:
+
+```sh
+make test-aac-er-twinvq
+make test-aac-twinvq
+git diff --check
+```
+
+`test-aac-er-twinvq` nie potrzebuje plików spoza repozytorium. Przepisuje siedem fixture AOT 7 (`tests/data/twinvq/`) na kolejność AOT 21 i porównuje PCM z zapisaną referencją s16, próg 0,502 kroku. To samo dla dwóch klas. Sprawdza też odmowę krótkiej jednostki, odmowę warstwy stereo i krótkiej warstwy oraz ogłoszenie jednej warstwy mono.
+
+## Wynik
+
+136 ramek w jednym buforze i 136 ramek w dwóch klasach. Największa różnica 0,5001 kroku 16-bit (m12k i m8k_960). Warstwa mono ogłasza się od 16 B; warstwa o złej długości nie zmienia stanu bazy. ASan/UBSan i wykrywanie wycieków bez zgłoszeń. Regresja AOT 7 (siedem fixture, 15000 jednostek losowych, alokator, LOAS/LATM, MPEG-TS) PASS.
+
+## Ograniczenia
+
+Przepisanie fixture AOT 7 dowodzi kolejności pól i ścieżki syntezy bazy. Nie jest to odtworzenie strumieni zgodności `er_tv01` / `er_tv02`: tych plików nie ma w repozytorium. Widmo warstwy rozszerzającej nie było porównane z niezależnym PCM. Ramka z LTP i warstwą jest odrzucana, nie dekodowana. Publiczne odtwarzanie AOT 21 z MP4, LOAS i MPEG-TS pozostaje zamknięte.
