@@ -1,7 +1,7 @@
 # TwinVQ AOT 7 — LOAS/LATM
 
 Data: 2026-12-06. Baza: `ac6bfc4`. Gałąź robocza `feature/twinvq-memory`.
-**Status: implementacja i testy zapisane, wykonanie na Fedorze jeszcze wymagane.**
+**Status: PASS na Fedorze (c977029): test-aac-twinvq, test-aac-latm, test-bsac-latm, git diff --check bez komunikatów.**
 
 ## Zakres
 
@@ -28,4 +28,8 @@ Nowe testy: 432 poprawne wektory transportowe (416 konfiguracji częstotliwości
 
 ## Ograniczenia
 
-Nie są to niezależnie pozyskane pliki LOAS TwinVQ: testy przepakowują istniejące AU, sprawdzając je wobec zapisanej referencji PCM. Nie zweryfikowano jeszcze MPEG-TS LATM (korzysta z tego samego konwertera), nieprzewijalnego wejścia, zmian konfiguracji, wszystkich kombinacji długości i przypadków uciętego końca strumienia. CRC konfiguracji jest odczytywane i pomijane jak w dotychczasowym parserze, nie sprawdzane. Warianty ER TwinVQ, skalowalne TwinVQ, EPMux i LATM wielowarstwowy pozostają poza zakresem. Wynik kompilacji i testów nie jest jeszcze znany.
+Nie są to niezależnie pozyskane pliki LOAS TwinVQ: testy przepakowują istniejące AU, sprawdzając je wobec zapisanej referencji PCM. Nie zweryfikowano jeszcze MPEG-TS LATM (korzysta z tego samego konwertera), nieprzewijalnego wejścia, zmian konfiguracji, wszystkich kombinacji długości i przypadków uciętego końca strumienia. CRC konfiguracji jest odczytywane i pomijane jak w dotychczasowym parserze, nie sprawdzane. Warianty ER TwinVQ, skalowalne TwinVQ, EPMux i LATM wielowarstwowy pozostają poza zakresem. 
+
+## Wynik odbioru na Fedorze (2026-12-06)
+
+432 poprawne wektory transportowe, 8 odmów, 56 strumieni LOAS i 680 elementów: PASS, w tym PCM/seek/reset. Regresje TwinVQ (7 fixture, 15000 losowych jednostek, alokator) oraz AAC LATM: PASS. BSAC LATM: 192 konfiguracje stałej długości i 624 pozostałe konfiguracje: PASS. ASan/UBSan bez zgłoszonych błędów; git diff --check main...HEAD bez komunikatów. Wyniki z terminala użytkownika. Sesja odbioru 1/3 przed kolejnym scaleniem; dalsze prace na feature/twinvq-memory.
