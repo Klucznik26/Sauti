@@ -1,7 +1,7 @@
 # TwinVQ AOT 7 — alokator hosta i pamięć robocza
 
 Data: 2026-12-06. Gałąź robocza `feature/twinvq-memory`, baza `3ef8214`.
-**Status: `make test-aac-twinvq` PASS na Fedorze (commit `30fd00b`); regresja ER ASC i kontrola diff pozostają do wykonania.**
+**Status: PASS na Fedorze: `make test-aac-twinvq` (30fd00b), `make test-aac-er-twinvq-config` (66d1163), `git diff --check main...HEAD` bez uwag.**
 
 ## Zakres
 
@@ -36,4 +36,6 @@ Liczba 10 → 1 dotyczy bezpośrednich alokacji TwinVQ podczas ramki, nie całeg
 
 ## Wynik odbioru na Fedorze (2026-12-06)
 
-Po poprawieniu przesłaniania wskaźnika workspace przez licznik okna TNS (30fd00b) kompilacja z -Wall -Wextra -Werror oraz ASan/UBSan zakończyła się pomyślnie. Uruchomienie z ASAN_OPTIONS=detect_leaks=1: PASS TwinVQ. Wszystkie 7 fixture (136 jednostek) mieszczą się w tolerancji 0,502 kroku 16-bit; maksimum 0,5001. Testy losowe: 13679 zdekodowanych, 1321 odrzuconych, razem 15000. Testy alokatora, OOM konstruktora/kopii/ramki, ponownego dekodowania, PCM, widma, własności pamięci oraz publicznego silnika i seek przeszły. Nie zgłoszono błędów sanitizerów. Źródło: log terminala użytkownika, nie wykonanie w środowisku asystenta. Nadal wymagane test-aac-er-twinvq-config i git diff --check; nie wykonano pełnej macierzy awarii publicznego API.
+Po poprawieniu przesłaniania wskaźnika workspace przez licznik okna TNS (30fd00b) kompilacja z -Wall -Wextra -Werror oraz ASan/UBSan zakończyła się pomyślnie. Uruchomienie z ASAN_OPTIONS=detect_leaks=1: PASS TwinVQ. Wszystkie 7 fixture (136 jednostek) mieszczą się w tolerancji 0,502 kroku 16-bit; maksimum 0,5001. Testy losowe: 13679 zdekodowanych, 1321 odrzuconych, razem 15000. Testy alokatora, OOM konstruktora/kopii/ramki, ponownego dekodowania, PCM, widma, własności pamięci oraz publicznego silnika i seek przeszły. Nie zgłoszono błędów sanitizerów. Źródło: log terminala użytkownika, nie wykonanie w środowisku asystenta. Nie wykonano pełnej macierzy awarii publicznego API.
+
+Regresja ER TwinVQ ASC na Fedorze (66d1163): 6656 konfiguracji, 414592 ucięcia bitowe, 414808 atomowych odmów łącznie, ASan/UBSan i wykrywanie wycieków bez zgłoszonych błędów. `git diff --check main...HEAD` bez komunikatów. Kryteria odbioru tego etapu spełnione; nie oznacza to ukończenia ER TwinVQ ani kompletnej macierzy OOM.
