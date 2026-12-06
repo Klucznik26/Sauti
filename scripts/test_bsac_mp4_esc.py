@@ -29,7 +29,9 @@ def desc(tag, body):
     return bytes((tag, len(body))) + body
 
 
-def mux(frames, config, rate, channels, block, classes=3, reverse=False, fault=None, interleaved=False, gap=0, faststart=True, mdat_per_au=False, mdhd_version=0, timescales=None):
+def mux(frames, config, rate, channels, block, classes=3, reverse=False, fault=None, interleaved=False, gap=0, faststart=True, mdat_per_au=False, mdhd_version=0, timescales=None, fractional=False, phases=None, first_durations=None):
+    phases = [0] * classes if phases is None else phases
+    assert len(phases) == classes and all(0 <= phase < rate for phase in phases)
     data = [[] for _ in range(classes)]
     pads = [[] for _ in range(classes)]
     for i, frame in enumerate(frames):
@@ -65,10 +67,27 @@ def mux(frames, config, rate, channels, block, classes=3, reverse=False, fault=N
             entry = box(b'mp4a', b'\0' * 6 + struct.pack('>H', 1) + b'\0' * 8 + struct.pack('>HHHHI', channels, 16, 0, 0, rate << 16 if rate < 65536 else 0), esds)
             stsd = full(b'stsd', struct.pack('>I', 1), entry)
             scale = rate if timescales is None else timescales[c] if isinstance(timescales, list) else timescales
-            assert scale > 0 and block * scale % rate == 0
-            ticks = block * scale // rate
-            duration = ticks + (1 if fault == 'duration' and c == classes - 1 else 0)
-            stts = full(b'stts', struct.pack('>III', 1, n, duration)) if n else full(b'stts', struct.pack('>I', 0))
+            assert scale > 0 and (fractional or block * scale % rate == 0)
+            durations = [((i + 1) * block * scale + phases[c]) // rate - (i * block * scale + phases[c]) // rate for i in range(n)]
+            if first_durations is not None and c == 0:
+                assert len(first_durations) == n
+                durations = list(first_durations)
+            if fault == 'duration' and c == classes - 1:
+                durations = [d + 1 for d in durations]
+            if fault == 'shift_stts' and c == 0:
+                durations = durations[1:] + durations[:1]
+            if fault == 'break_stts' and c == 0:
+                carries = [i for i, d in enumerate(durations) if d == block * scale // rate + 1]
+                left, right = carries[0] + 1, carries[1]
+                assert durations[left] != durations[right]
+                durations[left], durations[right] = durations[right], durations[left]
+            runs = []
+            for duration in durations:
+                if runs and runs[-1][1] == duration:
+                    runs[-1][0] += 1
+                else:
+                    runs.append([1, duration])
+            stts = full(b'stts', struct.pack('>I', len(runs)), *(struct.pack('>II', *run) for run in runs))
             stsc = full(b'stsc', struct.pack('>IIII', 1, 1, 1 if interleaved else n, 1)) if n else full(b'stsc', struct.pack('>I', 0))
             sizes = b''.join(struct.pack('>I', len(s)) for s in data[c][:n])
             stsz = full(b'stsz', struct.pack('>II', 0, n), sizes)
@@ -92,7 +111,8 @@ def mux(frames, config, rate, channels, block, classes=3, reverse=False, fault=N
             if fault == 'ctts' and c == 0:
                 stbl = box(b'stbl', stsd, stts, stsc, stsz, stco, padb, full(b'ctts', struct.pack('>III', 1, n, 0)))
             minf = box(b'minf', full(b'smhd', b'\0' * 4), box(b'dinf', full(b'dref', struct.pack('>I', 1), box(b'url ', b'\0\0\0\1'))), stbl)
-            mdhd = box(b'mdhd', struct.pack('>IQQIQHH', 0x1000000, 0x100000001, 0x100000002, scale, n * ticks, 0, 0)) if mdhd_version == 1 else full(b'mdhd', struct.pack('>IIIIHH', 0, 0, scale, n * ticks, 0, 0))
+            elapsed = sum(durations)
+            mdhd = box(b'mdhd', struct.pack('>IQQIQHH', 0x1000000, 0x100000001, 0x100000002, scale, elapsed, 0, 0)) if mdhd_version == 1 else full(b'mdhd', struct.pack('>IIIIHH', 0, 0, scale, elapsed, 0, 0))
             mdia = box(b'mdia', mdhd, full(b'hdlr', struct.pack('>I4s', 0, b'soun'), b'\0' * 12), minf)
             ident = 1 if fault == 'id' and c == classes - 1 else c + 1
             tkhd = full(b'tkhd', struct.pack('>IIIII', 0, 0, ident, 0, n * block), b'\0' * 60)

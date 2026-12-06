@@ -634,7 +634,7 @@ static SautiAacMp4Index *index_new(const SautiAacMp4Alloc *a,const uint8_t *moov
 SautiAacMp4Index *sauti_aac_mp4_index_new(const SautiAacMp4Alloc *a,const uint8_t *data,size_t size,SautiAacMp4Info *info){
     return index_new(a,data,size,info,0,NULL);
 }
-struct SautiAacMp4EscIndex { SautiAacMp4Alloc a;unsigned classes;SautiAacMp4Index *track[6];uint32_t id[6],depends[6],duration[6],flags[6];uint64_t next_time[6];uint32_t timescale[6],frame_ticks[6];int fragmented,clock_known; };
+struct SautiAacMp4EscIndex { SautiAacMp4Alloc a;unsigned classes;SautiAacMp4Index *track[6];uint32_t id[6],depends[6],duration[6],flags[6];uint64_t next_time[6];uint32_t timescale[6],frame_ticks[6],remainder[6],phase_lo[6],phase_hi[6],rate;int fragmented,clock_known; };
 void sauti_aac_mp4_esc_index_free(SautiAacMp4EscIndex *x){
     if(x){SautiAacMp4Alloc a=x->a;for(unsigned c=0;c<x->classes;c++)sauti_aac_mp4_index_free(x->track[c]);a.free(a.user,x);}
 }
@@ -643,6 +643,27 @@ uint64_t sauti_aac_mp4_esc_index_count(const SautiAacMp4EscIndex *x){return x&&x
 int sauti_aac_mp4_esc_index_get(const SautiAacMp4EscIndex *x,unsigned c,uint64_t sample,uint64_t *offset,uint32_t *bytes,size_t *bits){
     if(!x||c>=x->classes||!offset||!bytes||!bits||sample>=x->track[c]->n)return 0;
     const Sample *s=&x->track[c]->list[sample];*offset=s->off;*bytes=s->size;*bits=(size_t)s->size*8u-s->padding;return 1;
+}
+/* Keep every still-possible current fractional phase, inclusively. A run
+ * of q ticks can only advance without a carry; a run of q+1 ticks can only
+ * retreat after carrying on every sample. Both operations preserve a single
+ * interval, so even long stts runs need constant time and no allocation.
+ * This admits floor/ceil/nearest or another fixed initial rounding phase,
+ * without choosing a phase prematurely or resetting it at moof boundaries. */
+static int esc_clock_run(uint32_t q,uint32_t rem,uint32_t rate,uint32_t count,uint32_t delta,uint32_t *lo,uint32_t *hi){
+    if(delta==q){
+        uint64_t advance=(uint64_t)count*rem;
+        if(advance>=rate||*lo>=rate-advance)return 0;
+        uint32_t limit=(uint32_t)(rate-advance-1u);
+        if(*hi>limit)*hi=limit;
+        *lo+=(uint32_t)advance;*hi+=(uint32_t)advance;
+    }else if((uint64_t)delta==(uint64_t)q+1u){
+        uint64_t retreat=(uint64_t)count*(rate-rem);
+        if(retreat>*hi)return 0;
+        if(*lo<retreat)*lo=(uint32_t)retreat;
+        *lo-=(uint32_t)retreat;*hi-=(uint32_t)retreat;
+    }else return 0;
+    return 1;
 }
 SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const uint8_t *data,size_t size,SautiAacMp4Info *info){
     View moov={data,size},v;size_t pos=0;Box box;SautiAacMp4Info common={0};
@@ -668,9 +689,11 @@ SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const
            !find_child(stbl,FOURCC('s','t','t','s'),&stts)||stts.n<8u||be32(stts.p)!=0)goto fail;
         x->timescale[c]=be32(mdhd.p+(mdhd.p[0]?20u:12u));
         uint64_t ticks=(uint64_t)(mi.frame480?960u:1024u)*x->timescale[c];
-        if(!x->timescale[c]||ticks%mi.sample_rate||ticks/mi.sample_rate>UINT32_MAX)goto fail;
-        x->frame_ticks[c]=(uint32_t)(ticks/mi.sample_rate);
-        if(!x->frame_ticks[c])goto fail;
+        if(!x->timescale[c]||ticks/mi.sample_rate>UINT32_MAX)goto fail;
+        x->frame_ticks[c]=(uint32_t)(ticks/mi.sample_rate);x->remainder[c]=(uint32_t)(ticks%mi.sample_rate);
+        /* Coarse clocks may assign zero ticks to an AU. Count/byte progress
+         * is independent of DTS; the phase interval still enforces cadence. */
+        x->phase_hi[c]=mi.sample_rate-1u;
         if(!t->n){
             View sizes,chunk,map;int compact=0;
             if(!(find_child(stbl,FOURCC('s','t','s','z'),&sizes)||(find_child(stbl,FOURCC('s','t','z','2'),&sizes)&&(compact=1)))||
@@ -684,8 +707,12 @@ SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const
         if((!entries&&t->n)||(size_t)entries!=(stts.n-8u)/8u||(stts.n-8u)%8u)goto fail;
         for(uint32_t j=0;j<entries;j++){
             uint32_t n=be32(stts.p+8u+j*8u),delta=be32(stts.p+12u+j*8u);
-            if(!n||delta!=x->frame_ticks[c]||n>t->n-units)goto fail;
-            units+=n;
+            if(!n||n>t->n-units)goto fail;
+            if(!esc_clock_run(x->frame_ticks[c],x->remainder[c],mi.sample_rate,n,delta,
+                              &x->phase_lo[c],&x->phase_hi[c]))goto fail;
+            uint64_t elapsed=(uint64_t)n*delta;
+            if(x->next_time[c]>UINT64_MAX-elapsed)goto fail;
+            x->next_time[c]+=elapsed;units+=n;
         }
         if(units!=t->n||find_child(stbl,FOURCC('c','t','t','s'),&v))goto fail;
         if(find_child(trak,FOURCC('t','r','e','f'),&tref)&&find_child(tref,FOURCC('d','p','n','d'),&dpnd)){
@@ -714,6 +741,9 @@ SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const
         uint32_t scale=x->timescale[c],ticks=x->frame_ticks[c];
         x->timescale[c]=x->timescale[found];x->frame_ticks[c]=x->frame_ticks[found];
         x->timescale[found]=scale;x->frame_ticks[found]=ticks;
+        uint32_t rem=x->remainder[c],lo=x->phase_lo[c],hi=x->phase_hi[c];uint64_t time=x->next_time[c];
+        x->remainder[c]=x->remainder[found];x->phase_lo[c]=x->phase_lo[found];x->phase_hi[c]=x->phase_hi[found];x->next_time[c]=x->next_time[found];
+        x->remainder[found]=rem;x->phase_lo[found]=lo;x->phase_hi[found]=hi;x->next_time[found]=time;
         previous=x->id[c];
     }
     if(x->fragmented){
@@ -729,7 +759,7 @@ SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const
         }
         if(at!=mvex.n||seen!=(1u<<x->classes)-1u)goto fail;
     }
-    for(unsigned c=0;c<x->classes;c++)x->next_time[c]=(uint64_t)x->track[c]->n*x->frame_ticks[c];
+    x->rate=common.sample_rate;
     x->clock_known=x->track[0]->n!=0;
     *info=common;return x;
 fail:sauti_aac_mp4_esc_index_free(x);return NULL;
@@ -745,7 +775,7 @@ static int esc_same_time(uint64_t a,uint32_t as,uint64_t b,uint32_t bs){
 }
 int sauti_aac_mp4_esc_index_add_moof(SautiAacMp4EscIndex *x,uint64_t start,const uint8_t *data,size_t size){
     if(!x||!x->fragmented||!data||start>(uint64_t)INT64_MAX)return 0;
-    size_t before[6],pos=0;uint64_t added=0,origin=0,starts[6];uint32_t origin_scale=0;unsigned seen=0;int have_origin=0;View moof={data,size};Box box;
+    size_t before[6],pos=0;uint64_t added=0,origin=0,ends[6];uint32_t origin_scale=0,lows[6],highs[6];unsigned seen=0;int have_origin=0;View moof={data,size};Box box;
     for(unsigned c=0;c<x->classes;c++)before[c]=x->track[c]->n;
     while(next_box(moof,&pos,&box))if(box.type==FOURCC('t','r','a','f')){
         View traf={data+box.payload,box.end-box.payload},tfhd,tfdt;unsigned cls=x->classes;
@@ -772,9 +802,13 @@ int sauti_aac_mp4_esc_index_add_moof(SautiAacMp4EscIndex *x,uint64_t start,const
             else goto fail;
             }
         if(x->clock_known&&time!=x->next_time[cls])goto fail;
-        if(!have_origin){origin=time;origin_scale=x->timescale[cls];have_origin=1;}
-        else if(!esc_same_time(time,x->timescale[cls],origin,origin_scale))goto fail;
-        starts[cls]=time;
+        /* Once anchored, per-track quantized boundaries need not represent
+         * identical fractions. Their exact cadence is enforced below. */
+        if(!x->clock_known){
+            if(!have_origin){origin=time;origin_scale=x->timescale[cls];have_origin=1;}
+            else if(!esc_same_time(time,x->timescale[cls],origin,origin_scale))goto fail;
+        }
+        uint64_t end_time=time;uint32_t lo=x->phase_lo[cls],hi=x->phase_hi[cls];
         size_t hp=0;Box child;unsigned runs=0,headers=0,times=0;
         while(next_box(traf,&hp,&child)){
             if(child.type==FOURCC('t','f','h','d')){if(++headers>1u)goto fail;}
@@ -803,7 +837,9 @@ int sauti_aac_mp4_esc_index_add_moof(SautiAacMp4EscIndex *x,uint64_t start,const
                 if(f&0x200u){b=be32(r+ro);ro+=4u;}
                 if(f&0x400u){s=be32(r+ro);ro+=4u;}
                 if((f&0x800u)&&be32(r+ro)!=0)goto fail;
-                if(d!=x->frame_ticks[cls]||!b||b>2047u||cursor>(uint64_t)INT64_MAX-b)goto fail;
+                if(!esc_clock_run(x->frame_ticks[cls],x->remainder[cls],x->rate,1u,d,&lo,&hi)||
+                   end_time>UINT64_MAX-d||!b||b>2047u||cursor>(uint64_t)INT64_MAX-b)goto fail;
+                end_time+=d;
                 if(!idx_add(x->track[cls],cursor,b))goto fail;
                 x->track[cls]->list[x->track[cls]->n-1u].padding=(s>>17)&7u;cursor+=b;
             }
@@ -811,10 +847,10 @@ int sauti_aac_mp4_esc_index_add_moof(SautiAacMp4EscIndex *x,uint64_t start,const
         if(hp!=traf.n||!runs)goto fail;
         uint64_t units=x->track[cls]->n-before[cls];
         if(!added)added=units;else if(units!=added)goto fail;
-        if(time>UINT64_MAX-units*x->frame_ticks[cls])goto fail;
+        ends[cls]=end_time;lows[cls]=lo;highs[cls]=hi;
     }
     if(pos!=size||seen!=(1u<<x->classes)-1u||!added)goto fail;
-    for(unsigned c=0;c<x->classes;c++)x->next_time[c]=starts[c]+added*x->frame_ticks[c];
+    for(unsigned c=0;c<x->classes;c++){x->next_time[c]=ends[c];x->phase_lo[c]=lows[c];x->phase_hi[c]=highs[c];}
     x->clock_known=1;
     return 1;
 fail:for(unsigned c=0;c<x->classes;c++)x->track[c]->n=before[c];return 0;

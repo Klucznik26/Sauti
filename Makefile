@@ -2320,6 +2320,20 @@ test-bsac-vm: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm $(OBJDIR)/maktabasauti_
 test-bsac-vm-fragments: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm $(OBJDIR)/maktabasauti_cli
 	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_vm_fragments.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --cli "$(OBJDIR)/maktabasauti_cli"
 
+.PHONY: test-bsac-mp4-esc-coarse
+test-bsac-mp4-esc-coarse: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_phase.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --coarse
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_phase.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --coarse --matrix-only
+
+.PHONY: test-bsac-mp4-esc-phase
+test-bsac-mp4-esc-phase: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_phase.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm"
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_phase.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --matrix-only
+
+.PHONY: test-bsac-mp4-esc-fractional
+test-bsac-mp4-esc-fractional: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_fractional.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm"
+
 .PHONY: test-bsac-mp4-esc-scales
 test-bsac-mp4-esc-scales: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
 	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_scales.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm"

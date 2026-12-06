@@ -134,20 +134,31 @@ static void check_fragment_index(const uint8_t *data,size_t size){
             assert(!sauti_aac_mp4_esc_index_add_moof(x,pos,data+pos+8u,bytes-9u));
             assert(sauti_aac_mp4_esc_index_count(x)==before&&fragment_hash(x)==hash);
             if(!fragments){
-                /* A rejected first fragment must not pin its nonzero origin:
-                 * retry with an independently valid origin of zero. */
-                Memory tm={0};SautiAacMp4Alloc ta={&tm,allocate,release};
-                SautiAacMp4EscIndex *retry=sauti_aac_mp4_esc_index_new(&ta,moov,moov_size,&info);
-                uint8_t *zero=malloc(bytes-8u);assert(retry&&zero);memcpy(zero,data+pos+8u,bytes-8u);
-                assert(!sauti_aac_mp4_esc_index_add_moof(retry,pos,data+pos+8u,bytes-9u));
-                fragment_zero_times(zero,bytes-8u);
-                assert(sauti_aac_mp4_esc_index_add_moof(retry,pos,zero,bytes-8u));
-                free(zero);sauti_aac_mp4_esc_index_free(retry);assert(!tm.live);
-                for(unsigned fail=1;fail<=sauti_aac_mp4_esc_index_classes(x);fail++){
+                if(!before){
+                    /* A rejected first fragment must not pin its nonzero origin:
+                     * retry with an independently valid origin of zero. */
+                    Memory tm={0};SautiAacMp4Alloc ta={&tm,allocate,release};
+                    SautiAacMp4EscIndex *retry=sauti_aac_mp4_esc_index_new(&ta,moov,moov_size,&info);
+                    uint8_t *zero=malloc(bytes-8u);assert(retry&&zero);memcpy(zero,data+pos+8u,bytes-8u);
+                    assert(!sauti_aac_mp4_esc_index_add_moof(retry,pos,data+pos+8u,bytes-9u));
+                    fragment_zero_times(zero,bytes-8u);
+                    assert(sauti_aac_mp4_esc_index_add_moof(retry,pos,zero,bytes-8u));
+                    free(zero);sauti_aac_mp4_esc_index_free(retry);assert(!tm.live);
+                }
+                /* Static samples may already reserve space. Measure actual
+                 * append allocations instead of assuming one per class. */
+                Memory am={0};SautiAacMp4Alloc aa={&am,allocate,release};
+                SautiAacMp4EscIndex *trial=sauti_aac_mp4_esc_index_new(&aa,moov,moov_size,&info);
+                assert(trial);unsigned calls=am.calls;
+                assert(sauti_aac_mp4_esc_index_add_moof(trial,pos,data+pos+8u,bytes-8u));
+                unsigned sites=am.calls-calls;
+                sauti_aac_mp4_esc_index_free(trial);assert(!am.live);
+                for(unsigned fail=1;fail<=sites;fail++){
                     Memory fm={0};SautiAacMp4Alloc fa={&fm,allocate,release};SautiAacMp4EscIndex *copy=sauti_aac_mp4_esc_index_new(&fa,moov,moov_size,&info);
-                    assert(copy);fm.fail=fm.calls+fail;
+                    assert(copy);uint64_t baseline=sauti_aac_mp4_esc_index_count(copy),digest=fragment_hash(copy);
+                    fm.fail=fm.calls+fail;
                     assert(!sauti_aac_mp4_esc_index_add_moof(copy,pos,data+pos+8u,bytes-8u));
-                    assert(!sauti_aac_mp4_esc_index_count(copy));fm.fail=0;
+                    assert(sauti_aac_mp4_esc_index_count(copy)==baseline&&fragment_hash(copy)==digest);fm.fail=0;
                     assert(sauti_aac_mp4_esc_index_add_moof(copy,pos,data+pos+8u,bytes-8u));
                     sauti_aac_mp4_esc_index_free(copy);assert(!fm.live);
                 }

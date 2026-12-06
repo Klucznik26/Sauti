@@ -30,7 +30,7 @@ def children(data):
 
 
 def fragmented(frames, config, rate, channels, block, classes=3, segment=17,
-               mode='trun', grouped=False, fault=None, bad_fragment=1, time_origin=0, mdhd_version=0, tfdt_mode='alternate', timescales=None):
+               mode='trun', grouped=False, fault=None, bad_fragment=1, time_origin=0, mdhd_version=0, tfdt_mode='alternate', timescales=None, fractional=False, initial_frames=0, phases=None):
     parts, pads = [[] for _ in range(classes)], [[] for _ in range(classes)]
     for i, frame in enumerate(frames):
         value = ''.join(f'{b:08b}' for b in frame)
@@ -42,15 +42,37 @@ def fragmented(frames, config, rate, channels, block, classes=3, segment=17,
             bits += '1' * padding
             parts[c].append(bytes(int(bits[j:j + 8], 2) for j in range(0, len(bits), 8)))
             pads[c].append(padding)
+    phases = [0] * classes if phases is None else phases
+    assert len(phases) == classes and all(0 <= phase < rate for phase in phases)
     scales = [rate] * classes if timescales is None else timescales if isinstance(timescales, list) else [timescales] * classes
-    assert all(scale > 0 and block * scale % rate == 0 and time_origin * scale % rate == 0 for scale in scales)
-    ticks = [block * scale // rate for scale in scales]
-    empty = list(children(mux([], config, rate, channels, block, classes=classes, reverse=True, mdhd_version=mdhd_version, timescales=scales)))
+    assert all(scale > 0 and (fractional or block * scale % rate == 0) and time_origin * scale % rate == 0 for scale in scales)
+    assert 0 <= initial_frames < len(frames) and (not initial_frames or not time_origin)
+    def boundary(c, i):
+        return (i * block * scales[c] + phases[c]) // rate
+    def duration(c, i):
+        return boundary(c, i + 1) - boundary(c, i)
+    ticks = [duration(c, 0) for c in range(classes)]
+    empty = list(children(mux(frames[:initial_frames], config, rate, channels, block, classes=classes,
+                              reverse=True, interleaved=True, mdhd_version=mdhd_version, timescales=scales, fractional=fractional, phases=phases)))
     init = dict(empty)[b'moov'][8:]
     defaults = [struct.pack('>IIIII', c + 1, 1, ticks[c], len(parts[c][0]), pads[c][0] << 17) for c in range(classes)]
-    init = box(b'moov', init, box(b'mvex', *(full(b'trex', 0, d) for d in defaults)))
-    output = dict(empty)[b'ftyp'] + init
-    for number, begin in enumerate(range(0, len(frames), segment)):
+    mvex = box(b'mvex', *(full(b'trex', 0, d) for d in defaults))
+    init = box(b'moov', init, mvex)
+    if initial_frames:
+        def shift_chunks(raw):
+            tag = raw[4:8]
+            if tag in (b'moov', b'trak', b'mdia', b'minf', b'stbl'):
+                return box(tag, *(shift_chunks(child) for _, child in children(raw[8:])))
+            if tag == b'stco':
+                out = bytearray(raw)
+                for i in range(struct.unpack_from('>I', out, 12)[0]):
+                    offset = struct.unpack_from('>I', out, 16 + 4 * i)[0]
+                    struct.pack_into('>I', out, 16 + 4 * i, offset + len(mvex))
+                return bytes(out)
+            return raw
+        init = shift_chunks(init)
+    output = dict(empty)[b'ftyp'] + init + (dict(empty)[b'mdat'] if initial_frames else b'')
+    for number, begin in enumerate(range(initial_frames, len(frames), segment)):
         end = min(begin + segment, len(frames))
         active = fault if number == bad_fragment else None
         order = [(c, i) for c in range(classes) for i in range(begin, end)] if grouped else [(c, i) for i in range(begin, end) for c in range(classes)]
@@ -69,15 +91,15 @@ def fragmented(frames, config, rate, channels, block, classes=3, segment=17,
                     flags |= 0x38
                     assert len({len(parts[c][i]) for i in range(begin, end)}) == 1
                     assert len(set(pads[c][begin:end])) == 1
-                    fields += struct.pack('>III', ticks[c], len(parts[c][begin]), pads[c][begin] << 17)
+                    fields += struct.pack('>III', duration(c, begin), len(parts[c][begin]), pads[c][begin] << 17)
                 if active == 'description' and c == 0:
                     flags |= 2;fields = (struct.pack('>Q', base) if mode == 'negative' else b'') + struct.pack('>I', 2) + (fields[8:] if mode == 'negative' else fields)
                 tfhd = full(b'tfhd', flags, struct.pack('>I', c + 1), fields)
-                time = time_origin * scales[c] // rate + begin * ticks[c] + (1 if active == 'dts' and c == 0 else 0)
+                time = time_origin * scales[c] // rate + boundary(c, begin) + (1 if active == 'dts' and c == 0 else 0)
                 if active == 'gap':
-                    time += ticks[c]
+                    time += max(1, duration(c, begin))
                 elif active == 'overlap':
-                    time -= ticks[c]
+                    time -= max(1, duration(c, begin))
                 if tfdt_mode == 'none' or tfdt_mode == 'initial' and number > 0 or tfdt_mode == 'missing_class' and c == 0 or tfdt_mode == 'missing_later' and number > 0 and c == 0:
                     tfdt = b''
                 else:
@@ -96,10 +118,14 @@ def fragmented(frames, config, rate, channels, block, classes=3, segment=17,
                         if mode == 'first':
                             f |= 4;record += struct.pack('>I', sample_flags)
                         f |= 0x100
-                        record += struct.pack('>II', ticks[c] + (1 if active == 'duration' and c == 0 else 0), size)
+                        record += struct.pack('>II', duration(c, i - begin if active == 'phase_reset' and c == 0 else i) + (1 if active == 'duration' and c == 0 else 0), size)
                         if mode != 'first':
                             f |= 0x400;record += struct.pack('>I', sample_flags)
                     else:
+                        default_duration = duration(c, begin) if mode == 'tfhd' else ticks[c]
+                        actual_duration = duration(c, i)
+                        if actual_duration != default_duration:
+                            f |= 0x100;record += struct.pack('>I', actual_duration)
                         assert len(parts[c][i]) == len(parts[c][begin])
                         assert pads[c][i] == pads[c][begin]
                     if active == 'cts' and c == 0:

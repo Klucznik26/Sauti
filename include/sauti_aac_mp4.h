@@ -63,8 +63,12 @@ int sauti_aac_mp4_index_has_fragments(const SautiAacMp4Index *idx);   /* moov ma
 void sauti_aac_mp4_index_forget_units(SautiAacMp4Index *idx);
 void sauti_aac_mp4_index_free(SautiAacMp4Index *idx);
 /* epConfig=1 BSAC: one dependency chain of 1..6
- * synchronized tracks, exact integer frame ticks in each mdhd timescale,
- * optional padb per sample. Independent class clocks are compared exactly.
+ * synchronized tracks, cumulative frame boundaries in each mdhd timescale
+ * with a fixed inferred quantization phase (floor/ceil/nearest included),
+ * including zero-tick frames in coarse positive clocks, optional padb per
+ * sample. AU count and payload bytes define progress. Independent class
+ * clocks share an exact initial origin, then retain all possible phases
+ * consistent with observed durations; phase is never reset between moofs.
  * No edit lists/ctts. mvex/trex may initialize fragment defaults. Metadata only; each get returns exact payload bits.
  * info contains the normalized epConfig=0 core ASC after class reassembly. */
 typedef struct SautiAacMp4EscIndex SautiAacMp4EscIndex;
@@ -73,10 +77,10 @@ void sauti_aac_mp4_esc_index_free(SautiAacMp4EscIndex *index);
 unsigned sauti_aac_mp4_esc_index_classes(const SautiAacMp4EscIndex *index);
 uint64_t sauti_aac_mp4_esc_index_count(const SautiAacMp4EscIndex *index);
 int sauti_aac_mp4_esc_index_get(const SautiAacMp4EscIndex *index,unsigned cls,uint64_t sample,uint64_t *offset,uint32_t *bytes,size_t *bits);
-/* Fragment append is atomic across all classes, including decode-time state.
+/* Fragment append is atomic across all classes, including decode-time and rounding-phase interval state.
  * Exact class bit lengths come from sample_flags padding bits (trex/tfhd/trun).
  * All classes must contribute the same number of synchronized AUs per moof.
- * Forgetting samples retains the next decode time and allocated capacity. */
+ * Forgetting samples retains the next decode time, rounding-phase interval and allocated capacity. */
 int sauti_aac_mp4_esc_index_has_fragments(const SautiAacMp4EscIndex *index);
 int sauti_aac_mp4_esc_index_add_moof(SautiAacMp4EscIndex *index,uint64_t start,const uint8_t *data,size_t size);
 void sauti_aac_mp4_esc_index_forget_units(SautiAacMp4EscIndex *index);
