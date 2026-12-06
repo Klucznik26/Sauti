@@ -499,8 +499,99 @@ static unsigned test_ts_stream(const Fixture *cfg,const uint8_t *es,size_t bytes
     free(ts);return passed;
 }
 
+/* Non-seekable input. Opening can read a probe prefix; arm temporary
+ * starvation only afterwards, and use a longer stream to exercise it. */
+typedef struct { const uint8_t *p;size_t len,pos,chunk,calls,blocked,closed;int armed; } TvqLive;
+static int64_t MAKTABASAUTI_CALL tvq_live_read(void *user,void *dst,size_t bytes){
+    TvqLive *s=(TvqLive *)user;
+    if(s->armed&&++s->calls%7u==0u){s->blocked++;return MAKTABASAUTI_E_WOULD_BLOCK;}
+    if(bytes>s->len-s->pos)bytes=s->len-s->pos;
+    if(bytes>s->chunk)bytes=s->chunk;
+    memcpy(dst,s->p+s->pos,bytes);s->pos+=bytes;return (int64_t)bytes;
+}
+static void MAKTABASAUTI_CALL tvq_live_close(void *user){((TvqLive *)user)->closed++;}
+static maktabasauti_result_t tvq_live_open(TvqLive *s,TvqAlloc *a,maktabasauti_decoder_t **d){
+    maktabasauti_open_params_t p;memset(&p,0,sizeof p);p.struct_size=sizeof p;p.abi_version=MAKTABASAUTI_ABI_VERSION;
+    p.codec="aac-loas";p.name_hint="twinvq.loas";
+    p.io.struct_size=sizeof p.io;p.io.user=s;p.io.read=tvq_live_read;p.io.close=tvq_live_close;
+    maktabasauti_allocator_t allocator={sizeof allocator,a,tvq_test_alloc,NULL,tvq_test_free};
+    p.allocator=&allocator;
+    return maktabasauti_decoder_open(&p,d);
+}
+static unsigned test_live_stream(const Fixture *cfg,const uint8_t *file,size_t size,const int16_t *gold,size_t nau){
+    TvqLive s={file,size,0,5u,0,0,0,0};TvqAlloc a={0};maktabasauti_decoder_t *d=NULL;
+    maktabasauti_result_t r=tvq_live_open(&s,&a,&d);
+    CHECK(r==MAKTABASAUTI_OK&&d,"%s: live LOAS open %d",cfg->name,(int)r);
+    if(!d){CHECK(!a.live&&!s.closed,"failed live open ownership");return 0;}
+    s.armed=1;
+    maktabasauti_stream_info_t info;memset(&info,0,sizeof info);info.struct_size=sizeof info;
+    CHECK(maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK&&
+          info.channels==cfg->channels&&!strcmp(info.codec_profile,"TwinVQ")&&
+          info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH&&!(info.flags&MAKTABASAUTI_STREAM_SEEKABLE),"%s: live info",cfg->name);
+    uint64_t actual=0;
+    CHECK(maktabasauti_decoder_seek(d,0,0,&actual)==MAKTABASAUTI_E_NOT_SEEKABLE,"%s: live seek",cfg->name);
+    CHECK(maktabasauti_decoder_reset(d)==MAKTABASAUTI_E_NOT_SEEKABLE,"%s: live reset",cfg->name);
+    const size_t frames=nau*cfg->block,initial=a.live;
+    size_t done=0,attempts=0;
+    float pcm[514];
+    while(done<frames&&attempts++<frames*2u+1024u){
+        size_t got=0,want=frames-done;if(want>257u)want=257u;
+        r=maktabasauti_decoder_read(d,pcm,want,MAKTABASAUTI_FORMAT_F32,&got);
+        if((r!=MAKTABASAUTI_OK&&r!=MAKTABASAUTI_E_WOULD_BLOCK)||got>want||(!got&&r==MAKTABASAUTI_OK)){
+            CHECK(0,"%s: live read %d %zu",cfg->name,(int)r,got);break;
+        }
+        CHECK(worst_step(pcm,gold+done*cfg->channels,got*cfg->channels)<=0.502,"%s: live PCM",cfg->name);
+        done+=got;CHECK(a.live==initial,"%s: live allocation growth",cfg->name);
+    }
+    CHECK(done==frames,"%s: live length",cfg->name);
+    size_t got=0;unsigned retry=0;
+    do{r=maktabasauti_decoder_read(d,pcm,1u,MAKTABASAUTI_FORMAT_F32,&got);}while(r==MAKTABASAUTI_E_WOULD_BLOCK&&++retry<1024u);
+    CHECK(r==MAKTABASAUTI_EOF&&!got,"%s: live EOF",cfg->name);
+    maktabasauti_decoder_close(d);CHECK(!a.live&&s.closed==1u,"%s: live ownership",cfg->name);
+    return 1;
+}
+static void test_live_long(const Fixture *cfg,const uint8_t *file,size_t size,const uint8_t **au,const size_t *len,size_t nau){
+    /* 32 KiB is beyond the library's 16 KiB probe. Each repeated
+     * cycle starts with the same StreamMuxConfig, not a decoder reset. */
+    const size_t repeats=32768u/size+2u,total_units=repeats*nau;
+    const size_t per=(size_t)cfg->block*cfg->channels;
+    uint8_t *stream=(uint8_t *)malloc(size*repeats);
+    SautiAacTwinVq *ref=sauti_aac_twinvq_new(cfg->rate_index,cfg->channels,cfg->block,len[0]);
+    if(!stream||!ref){CHECK(0,"long live setup");free(stream);sauti_aac_twinvq_free(ref);return;}
+    for(size_t i=0;i<repeats;i++)memcpy(stream+i*size,file,size);
+    TvqLive s={stream,size*repeats,0,5u,0,0,0,0};TvqAlloc a={0};maktabasauti_decoder_t *d=NULL;
+    maktabasauti_result_t r=tvq_live_open(&s,&a,&d);
+    CHECK(r==MAKTABASAUTI_OK&&d,"long live open %d",(int)r);
+    if(d){
+        CHECK(s.pos<s.len,"long live must not buffer entire source at open");s.armed=1;
+        const size_t initial=a.live;float expected[2048],pcm[2048];size_t completed=0,attempts=0;SautiAacReason why;
+        for(size_t k=0;k<total_units;k++){
+            if(!sauti_aac_twinvq_decode(ref,au[k%nau],len[k%nau],expected,&why)){CHECK(0,"long reference AU %zu",k);break;}
+            size_t done=0;
+            while(done<cfg->block&&attempts++<total_units*2048u){
+                size_t got=0;
+                r=maktabasauti_decoder_read(d,pcm,cfg->block-done,MAKTABASAUTI_FORMAT_F32,&got);
+                if((r!=MAKTABASAUTI_OK&&r!=MAKTABASAUTI_E_WOULD_BLOCK)||got>cfg->block-done||(!got&&r==MAKTABASAUTI_OK)){
+                    CHECK(0,"long live read %d %zu",(int)r,got);break;
+                }
+                CHECK(!memcmp(pcm,expected+done*cfg->channels,got*cfg->channels*sizeof(float)),"long live PCM %zu",k);
+                done+=got;CHECK(a.live==initial,"long live allocation growth");
+            }
+            if(done!=cfg->block)break;
+            completed++;
+        }
+        CHECK(completed==total_units&&s.blocked>0,"long live %zu/%zu AUs, %zu blocks",completed,total_units,s.blocked);
+        size_t got=0;unsigned retry=0;
+        do{r=maktabasauti_decoder_read(d,pcm,1u,MAKTABASAUTI_FORMAT_F32,&got);}while(r==MAKTABASAUTI_E_WOULD_BLOCK&&++retry<1024u);
+        CHECK(r==MAKTABASAUTI_EOF&&!got,"long live EOF");
+        printf("TwinVQ long live: %zu AUs, %zu WOULD_BLOCK, %zu bytes, constant live allocation count\n",completed,s.blocked,s.len);
+        maktabasauti_decoder_close(d);CHECK(!a.live&&s.closed==1u,"long live ownership");
+    }else CHECK(!a.live&&!s.closed,"failed long live ownership");
+    (void)per;free(stream);sauti_aac_twinvq_free(ref);
+}
+
 static void test_loas(void){
-    unsigned streams=0,elements=0,ts_streams=0;
+    unsigned streams=0,elements=0,ts_streams=0,live_streams=0;
     for(size_t f=0;f<sizeof fixtures/sizeof fixtures[0];f++){
         char path[256];size_t na=0,ng=0;
         const Fixture *cfg=&fixtures[f];
@@ -552,6 +643,8 @@ static void test_loas(void){
             }
             if(!valid)continue;
             ts_streams+=test_ts_stream(cfg,file,size,gold,nau);
+            live_streams+=test_live_stream(cfg,file,size,gold,nau);
+            if(f==0u&&version==0u&&type==0u&&group==1u)test_live_long(cfg,file,size,au,len,nau);
             maktabasauti_open_params_t p; maktabasauti_decoder_t *d=NULL;
             memset(&p,0,sizeof p);p.struct_size=sizeof p;p.abi_version=MAKTABASAUTI_ABI_VERSION;
             if(maktabasauti_io_from_memory(file,size,NULL,&p.io)!=MAKTABASAUTI_OK){CHECK(0,"LOAS memory IO");continue;}
@@ -580,6 +673,8 @@ static void test_loas(void){
         }
         free(aus);free(gold);free(file);
     }
+    CHECK(live_streams==56u,"live expected 56 streams, got %u",live_streams);
+    printf("TwinVQ LOAS non-seekable: %u streams (short reads, PCM, EOF, ownership)\n",live_streams);
     CHECK(ts_streams==168u,"TS expected 168 streams, got %u",ts_streams);
     printf("TwinVQ MPEG-TS LATM: %u streams (188/192/204 bytes, PCM/seek/reset)\n",ts_streams);
     CHECK(streams==56u,"LOAS expected 56 streams, got %u",streams);
