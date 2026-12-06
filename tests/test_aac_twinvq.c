@@ -792,10 +792,13 @@ static int test_packed_file(int argc,char **argv){
         if(d){
             const size_t frames=ng/(cfg->channels*sizeof(int16_t));
             maktabasauti_stream_info_t info;memset(&info,0,sizeof info);info.struct_size=sizeof info;
-            static const unsigned rates[13]={96000,88200,64000,48000,44100,32000,24000,16000,12000,11025,8000,7350};
+            static const unsigned rates[13]={96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350};
             CHECK(maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK&&
                 info.channels==cfg->channels&&info.sample_rate==rates[cfg->rate_index]&&
-                !strcmp(info.codec_profile,"TwinVQ")&&!strcmp(info.container_name,argv[4]),"%s: metadata",argv[2]);
+                !strcmp(info.codec_profile,"TwinVQ")&&!strcmp(info.container_name,argv[4]),
+                "%s: metadata: %u ch/%u Hz/%s/%s; expected %u ch/%u Hz/TwinVQ/%s",
+                argv[2],(unsigned)info.channels,(unsigned)info.sample_rate,info.codec_profile,info.container_name,
+                cfg->channels,rates[cfg->rate_index],argv[4]);
             if(live)CHECK(info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH&&!(info.flags&MAKTABASAUTI_STREAM_SEEKABLE),"fMP4 live metadata");
             else CHECK(info.total_frames==frames&&(info.flags&MAKTABASAUTI_STREAM_SEEKABLE),"packed length/seekable");
             s.armed=live;
