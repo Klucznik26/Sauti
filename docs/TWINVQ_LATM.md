@@ -28,14 +28,14 @@ Nowe testy: 432 poprawne wektory transportowe (416 konfiguracji częstotliwości
 
 ## Ograniczenia
 
-Nie są to niezależnie pozyskane pliki LOAS TwinVQ: testy przepakowują istniejące AU, sprawdzając je wobec zapisanej referencji PCM. Nie zweryfikowano jeszcze MPEG-TS LATM (korzysta z tego samego konwertera), nieprzewijalnego wejścia, zmian konfiguracji, wszystkich kombinacji długości i przypadków uciętego końca strumienia. CRC konfiguracji jest odczytywane i pomijane jak w dotychczasowym parserze, nie sprawdzane. Warianty ER TwinVQ, skalowalne TwinVQ, EPMux i LATM wielowarstwowy pozostają poza zakresem. 
+Nie są to niezależnie pozyskane pliki LOAS TwinVQ: testy przepakowują istniejące AU, sprawdzając je wobec zapisanej referencji PCM. Nie zweryfikowano jeszcze MPEG-TS LATM (korzysta z tego samego konwertera), nieprzewijalnego wejścia, zmian konfiguracji, wszystkich kombinacji długości i przypadków uciętego końca strumienia. CRC konfiguracji jest odczytywane i pomijane jak w dotychczasowym parserze, nie sprawdzane. Warianty ER TwinVQ, skalowalne TwinVQ, EPMux i LATM wielowarstwowy pozostają poza zakresem.
 
 ## Wynik odbioru na Fedorze (2026-12-06)
 
 432 poprawne wektory transportowe, 8 odmów, 56 strumieni LOAS i 680 elementów: PASS, w tym PCM/seek/reset. Regresje TwinVQ (7 fixture, 15000 losowych jednostek, alokator) oraz AAC LATM: PASS. BSAC LATM: 192 konfiguracje stałej długości i 624 pozostałe konfiguracje: PASS. ASan/UBSan bez zgłoszonych błędów; git diff --check main...HEAD bez komunikatów. Wyniki z terminala użytkownika. Sesja odbioru 1/3 przed kolejnym scaleniem; dalsze prace na feature/twinvq-memory.
 
 
-## Pakiet 2 — MPEG-TS, wejście nieprzewijalne, uszkodzenia (oczekuje na odbiór)
+## Pakiet 2 — MPEG-TS, wejście nieprzewijalne, uszkodzenia (PASS)
 
 Trzy etapy na tej samej gałęzi, bez scalania z main:
 1. `6fe8781`: niezależny generator opakowania MPEG-TS (PAT/PMT z CRC32 MPEG, PES o jawnej długości, adaptacja i podział na pakiety). 168 strumieni (56 wcześniej sprawdzonych LOAS × 188/192/204 B), kontrola PCM względem 7 fixture, metadanych, EOF, seek i reset. Używa dotychczasowego demultipleksera TS. Dla 204 B nie testuje korekcji zewnętrznego RS; dla M2TS nie testuje znaczenia znaczników czasu.
@@ -53,6 +53,10 @@ make test-maktabasauti-aac-stream
 git diff --check main...HEAD
 ```
 
-Wyniki pakietu 1 pozostają zapisane powyżej. Pakiet 2 nie został jeszcze skompilowany ani uruchomiony. Oczekiwane liczby nowych przypadków nie są wynikami PASS. TS nadal indeksuje/buforuje cały strumień; test wejścia na żywo dotyczy LOAS, nie TS. Nie zmieniano wspólnej obsługi continuity_counter, uciętych pakietów TS, PES, resynchronizacji innych profili ani CRC StreamMuxConfig. Nie obiecuje się odzyskania PCM po uszkodzeniu lub zmianie konfiguracji. ER TwinVQ, warstwy skalowalne i niezależne pliki referencyjne LOAS/TS nadal otwarte.
+Wyniki pakietu 1 pozostają zapisane powyżej. Pakiet 2 przeszedł testy na Fedorze (197cfe6). TS nadal indeksuje/buforuje cały strumień; test wejścia na żywo dotyczy LOAS, nie TS. Nie zmieniano wspólnej obsługi continuity_counter, uciętych pakietów TS, PES, resynchronizacji innych profili ani CRC StreamMuxConfig. Nie obiecuje się odzyskania PCM po uszkodzeniu lub zmianie konfiguracji. ER TwinVQ, warstwy skalowalne i niezależne pliki referencyjne LOAS/TS nadal otwarte.
 
-Po pomyślnym odbiorze będzie to sesja 2/3 przed scaleniem.
+Sesja odbioru 2/3 przed scaleniem zaliczona.
+
+### Wynik odbioru pakietu 2 (2026-12-06)
+
+Log terminala użytkownika, commit 197cfe6: test-aac-twinvq PASS, 168 strumieni MPEG-TS, 56 nieprzewijalnych LOAS, 294 przypadki uszkodzeń, długi strumień 36270 B / 360 AU / 663 WOULD_BLOCK, stała liczba żywych alokacji. Poprzednie testy 432 wektorów i 56 strumieni LOAS (680 elementów), 7 fixture oraz 15000 losowych jednostek również PASS. test-aac-latm PASS, test-bsac-latm 192+624 konfiguracji PASS, test-maktabasauti-aac-stream PASS (0 failures). ASan/UBSan bez zgłoszonych błędów. git diff --check wykazał wyłącznie końcową spację w dokumentacji, usuniętą w tym commicie; ponowna kontrola pozostaje do wykonania. Nie scalano z main.
