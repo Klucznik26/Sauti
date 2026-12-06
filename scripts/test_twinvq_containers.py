@@ -121,12 +121,99 @@ def test_fmp4(probe, work):
     print(f"TwinVQ fMP4: {good} public API cases, {bad} invalid ASC refusals", flush=True)
 
 
+# Compatibility vectors only: the published A_AAC mapping describes AAC,
+# not a registered TwinVQ mapping. Do not invent a CodecID or claim WebM support.
+def vint(value):
+    for width in range(1, 9):
+        if 0 <= value < (1 << (7*width)) - 1:
+            return ((1 << (7*width)) | value).to_bytes(width, "big")
+    raise ValueError("EBML integer too large")
+
+
+def element(kind, body):
+    return kind.to_bytes((kind.bit_length()+7)//8, "big") + vint(len(body)) + body
+
+
+def uint_element(kind, value):
+    return element(kind, value.to_bytes(max(1, (value.bit_length()+7)//8), "big"))
+
+
+def master(kind, body, unknown=False):
+    return (kind.to_bytes((kind.bit_length()+7)//8, "big") + b"\x01" + b"\xff"*7 + body
+            if unknown else element(kind, body))
+
+
+def mkv(aus, config, rate, ch, block, lace, group, unknown=False, damage=None):
+    header = element(0x1A45DFA3, b"".join((
+        uint_element(0x4286, 1), uint_element(0x42F7, 1),
+        uint_element(0x42F2, 4), uint_element(0x42F3, 8),
+        element(0x4282, b"matroska"), uint_element(0x4287, 4), uint_element(0x4285, 2))))
+    info = element(0x1549A966, uint_element(0x2AD7B1, 1000000) +
+                   element(0x4D80, b"Sauti tests") + element(0x5741, b"Sauti tests"))
+    codec = b"A_AAC/MPEG4/LC" if damage == "legacy" else b"A_AAC"
+    audio = element(0xE1, element(0xB5, struct.pack(">d", rate)) + uint_element(0x9F, ch))
+    entry = (uint_element(0xD7, 1) + uint_element(0x73C5, 1) + uint_element(0x83, 2) +
+             uint_element(0x9C, int(lace != 0)) + element(0x86, codec) +
+             element(0x63A2, config) + audio)
+    if damage == "encoding":
+        entry += element(0x6D80, b"")
+    tracks = element(0x1654AE6B, element(0xAE, entry))
+    cluster = bytearray(uint_element(0xE7, 0))
+    step = 1 if lace == 0 else 4
+    for start in range(0, len(aus), step):
+        part = aus[start:start+step]
+        stamp = start * block * 1000 // rate
+        flags = (0 if group else 0x80) | (lace << 1)
+        payload = bytearray(b"\x81" + struct.pack(">hB", stamp, flags))
+        if lace:
+            if damage == "empty" and start + step >= len(aus):
+                part = [part[0], b""]
+            payload.append(len(part)-1)
+            if lace == 1:  # Xiph
+                for a in part[:-1]:
+                    payload += b"\xff"*(len(a)//255) + bytes((len(a)%255,))
+            elif lace == 3:  # EBML, signed difference with two-byte bias
+                payload += vint(len(part[0]))
+                for prev, current in zip(part, part[1:-1]):
+                    delta = len(current) - len(prev)
+                    assert -8191 <= delta <= 8191
+                    payload += (0x4000 | (delta+8191)).to_bytes(2, "big")
+            else:
+                assert all(len(a) == len(part[0]) for a in part)
+        payload += b"".join(part)
+        b = element(0xA1 if group else 0xA3, payload)
+        cluster += element(0xA0, b) if group else b
+    return header + master(0x18538067, info + tracks + master(0x1F43B675, cluster, unknown), unknown)
+
+
+def test_mkv(probe, work):
+    good = bad = 0
+    for i, (name, ri, ch, block) in enumerate(FIXTURES):
+        aus = access_units(name)
+        for lace in range(4):
+            for group in (False, True):
+                config = asc(ri, ch, block, explicit=group)
+                data = mkv(aus, config, RATES[ri], ch, block, lace, group, unknown=bool(lace % 2))
+                check(probe, work, data, i, "matroska")
+                good += 1
+        config = asc(ri, ch, block)
+        for damage in ("legacy", "encoding", "empty"):
+            data = mkv(aus, config, RATES[ri], ch, block, 1, False, damage=damage)
+            check(probe, work, data, i, "matroska", expectation="reject")
+            bad += 1
+        data = mkv(aus, asc(ri, ch, block, extension=1), RATES[ri], ch, block, 3, True)
+        check(probe, work, data, i, "matroska", expectation="reject")
+        bad += 1
+    print(f"TwinVQ Matroska compatibility (A_AAC/ASC): {good} public API cases, {bad} refusals", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", type=Path, default=ROOT / "build/test_aac_twinvq")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="sauti-twinvq-containers-") as directory:
         test_fmp4(args.probe.resolve(), Path(directory))
+        test_mkv(args.probe.resolve(), Path(directory))
 
 
 if __name__ == "__main__":
