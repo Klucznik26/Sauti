@@ -67,15 +67,28 @@ void sauti_aac_mp4_index_free(SautiAacMp4Index *idx);
  * with a fixed inferred quantization phase (floor/ceil/nearest included),
  * including zero-tick frames in coarse positive clocks, optional padb per
  * sample. AU count and payload bytes define progress. Independent class
- * clocks share an exact initial origin, then retain all possible phases
- * consistent with observed durations; phase is never reset between moofs.
- * No edit lists/ctts. mvex/trex may initialize fragment defaults. Metadata only; each get returns exact payload bits.
+ * clocks require a common possible nonnegative initial origin under one
+ * shared floor, ceil or nearest (ties upward) convention. Subsequent DTS must
+ * continue exactly. All phases consistent with durations are retained;
+ * phase is never reset between moofs.
+ * MP4/fMP4 admits one positive unit-rate elst v0/v1 segment per class,
+ * with identical exact core-sample trim bounds. Edited fMP4 origins must
+ * resolve to the same core PCM sample in all classes, at/before media_time.
+ * Query index_trim after anchoring; the adapter checks source bounds after
+ * indexing or when live input ends. No ctts. mvex/trex may initialize fragment defaults.
+ * Metadata only; each get returns exact payload bits for the full source;
+ * info.skip_samples/duration_samples describe the decoded PCM trim.
  * info contains the normalized epConfig=0 core ASC after class reassembly. */
 typedef struct SautiAacMp4EscIndex SautiAacMp4EscIndex;
 SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const uint8_t *moov,size_t size,SautiAacMp4Info *info);
 void sauti_aac_mp4_esc_index_free(SautiAacMp4EscIndex *index);
 unsigned sauti_aac_mp4_esc_index_classes(const SautiAacMp4EscIndex *index);
 uint64_t sauti_aac_mp4_esc_index_count(const SautiAacMp4EscIndex *index);
+/* 1: normalized explicit edit in core PCM samples, relative to the first
+ * source AU. 0: no edit or first fragment not anchored; outputs unchanged.
+ * info from index_new contains absolute edit time; this query supplies the
+ * relative trim after the first fragment, without modifying that info. */
+int sauti_aac_mp4_esc_index_trim(const SautiAacMp4EscIndex *index,uint64_t *skip,uint64_t *duration);
 int sauti_aac_mp4_esc_index_get(const SautiAacMp4EscIndex *index,unsigned cls,uint64_t sample,uint64_t *offset,uint32_t *bytes,size_t *bits);
 /* Fragment append is atomic across all classes, including decode-time and rounding-phase interval state.
  * Exact class bit lengths come from sample_flags padding bits (trex/tfhd/trun).

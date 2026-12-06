@@ -610,8 +610,8 @@ static SautiAacMp4Index *index_new(const SautiAacMp4Alloc *a,const uint8_t *moov
                         x->trex_size=be32(mvex.p+tb.payload+16);
             }
         }
-        /* lista edycji i iTunSMPB */
-        {   View edts,elst;
+        /* ESC validates edits against all dependency tracks separately. */
+        if(!esc){   View edts,elst;
             if(find_child(trak,FOURCC('e','d','t','s'),&edts)&&find_child(edts,FOURCC('e','l','s','t'),&elst)&&elst.n>=8u&&media_timescale){
                 const uint32_t n=be32(elst.p+4);const unsigned v=elst.p[0];const size_t es=v==1u?20u:12u;
                 for(uint32_t i=0;i<n&&(size_t)(i+1u)*es<=elst.n-8u;i++){
@@ -624,8 +624,8 @@ static SautiAacMp4Index *index_new(const SautiAacMp4Alloc *a,const uint8_t *moov
                     break;
                 }
             }
-            if(!inf.skip_samples&&!inf.duration_samples)gapless_parse(moov,&inf);
         }
+        if(!inf.skip_samples&&!inf.duration_samples)gapless_parse(moov,&inf);
         *info=inf;
         return x;
     }
@@ -634,7 +634,7 @@ static SautiAacMp4Index *index_new(const SautiAacMp4Alloc *a,const uint8_t *moov
 SautiAacMp4Index *sauti_aac_mp4_index_new(const SautiAacMp4Alloc *a,const uint8_t *data,size_t size,SautiAacMp4Info *info){
     return index_new(a,data,size,info,0,NULL);
 }
-struct SautiAacMp4EscIndex { SautiAacMp4Alloc a;unsigned classes;SautiAacMp4Index *track[6];uint32_t id[6],depends[6],duration[6],flags[6];uint64_t next_time[6];uint32_t timescale[6],frame_ticks[6],remainder[6],phase_lo[6],phase_hi[6],rate;int fragmented,clock_known; };
+struct SautiAacMp4EscIndex { SautiAacMp4Alloc a;unsigned classes;SautiAacMp4Index *track[6];uint32_t id[6],depends[6],duration[6],flags[6];uint64_t next_time[6],edit_start,edit_duration,edit_skip;uint32_t timescale[6],frame_ticks[6],remainder[6],phase_lo[6],phase_hi[6],rate;int fragmented,clock_known; };
 void sauti_aac_mp4_esc_index_free(SautiAacMp4EscIndex *x){
     if(x){SautiAacMp4Alloc a=x->a;for(unsigned c=0;c<x->classes;c++)sauti_aac_mp4_index_free(x->track[c]);a.free(a.user,x);}
 }
@@ -665,6 +665,44 @@ static int esc_clock_run(uint32_t q,uint32_t rem,uint32_t rate,uint32_t count,ui
     }else return 0;
     return 1;
 }
+/* Exact rescaling without overflowing value*rate or rounding an edit to
+ * another PCM sample. Nonintegral edit boundaries are not supported. */
+static int esc_edit_samples(uint64_t value,uint32_t scale,uint32_t rate,uint64_t *samples){
+    if(!scale)return 0;
+    uint64_t whole=value/scale,part=(value%scale)*rate;
+    if(part%scale||whole>UINT64_MAX/rate)return 0;
+    uint64_t base=whole*rate,tail=part/scale;
+    if(base>UINT64_MAX-tail)return 0;
+    *samples=base+tail;return 1;
+}
+static int esc_unique_child(View parent,uint32_t type,View *out){
+    size_t pos=0;Box box;int seen=0;
+    while(next_box(parent,&pos,&box))if(box.type==type){
+        if(seen)return -1;
+        out->p=parent.p+box.payload;out->n=box.end-box.payload;seen=1;
+    }
+    return pos==parent.n?seen:-1;
+}
+/* One positive unit-rate edit, no empty/dwell/repeated segments. The media
+ * start and movie duration must resolve exactly to core PCM sample counts. */
+static int esc_track_edit(View moov,View trak,uint32_t media_scale,uint32_t rate,uint64_t *skip,uint64_t *duration){
+    View edts,elst,mvhd;*skip=*duration=0;
+    int have=esc_unique_child(trak,FOURCC('e','d','t','s'),&edts);
+    if(have<=0)return have==0;
+    if(esc_unique_child(edts,FOURCC('e','l','s','t'),&elst)!=1||elst.n<8u||
+       (be32(elst.p)!=0u&&be32(elst.p)!=0x1000000u)||be32(elst.p+4)!=1u||
+       esc_unique_child(moov,FOURCC('m','v','h','d'),&mvhd)!=1||mvhd.n<20u||
+       (be32(mvhd.p)!=0u&&be32(mvhd.p)!=0x1000000u)||
+       (mvhd.p[0]&&mvhd.n<32u))return 0;
+    uint32_t movie_scale=be32(mvhd.p+(mvhd.p[0]?20u:12u));
+    unsigned v=elst.p[0];if(elst.n!=(v?28u:20u))return 0;
+    const uint8_t *q=elst.p+8u;
+    uint64_t segment=v?be64(q):be32(q),start=v?be64(q+8u):be32(q+4u);
+    if((v?(start>>63):(start>>31))||be32(q+(v?16u:8u))!=0x10000u||!segment||
+       !esc_edit_samples(start,media_scale,rate,skip)||
+       !esc_edit_samples(segment,movie_scale,rate,duration)||!*duration)return 0;
+    return 1;
+}
 SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const uint8_t *data,size_t size,SautiAacMp4Info *info){
     View moov={data,size},v;size_t pos=0;Box box;SautiAacMp4Info common={0};
     if(!a||!a->alloc||!a->free||!data||!info)return NULL;
@@ -682,7 +720,7 @@ SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const
         if(!c)common=mi;
         else if(common.asc_len!=mi.asc_len||memcmp(common.asc,mi.asc,mi.asc_len)||t->n!=x->track[0]->n)goto fail;
         View trak={data+box.payload,box.end-box.payload},mdia,minf,stbl,mdhd,stts,tref,dpnd;
-        if(find_child(trak,FOURCC('e','d','t','s'),&v)||!find_child(trak,FOURCC('m','d','i','a'),&mdia)||
+        if(!find_child(trak,FOURCC('m','d','i','a'),&mdia)||
            !find_child(mdia,FOURCC('m','d','h','d'),&mdhd)||mdhd.n<4u||(be32(mdhd.p)&0xffffffu)||
            (mdhd.p[0]==0?mdhd.n<24u:mdhd.p[0]==1?mdhd.n<36u:1)||
            !find_child(mdia,FOURCC('m','i','n','f'),&minf)||!find_child(minf,FOURCC('s','t','b','l'),&stbl)||
@@ -694,6 +732,11 @@ SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const
         /* Coarse clocks may assign zero ticks to an AU. Count/byte progress
          * is independent of DTS; the phase interval still enforces cadence. */
         x->phase_hi[c]=mi.sample_rate-1u;
+        uint64_t skip=0,duration=0,total=(uint64_t)t->n*(mi.frame480?960u:1024u);
+        if(!esc_track_edit(moov,trak,x->timescale[c],mi.sample_rate,&skip,&duration)||
+           (duration&&(skip>UINT64_MAX-duration||(!x->fragmented&&(skip>=total||duration>total-skip)))))goto fail;
+        if(c&&(skip!=common.skip_samples||duration!=common.duration_samples))goto fail;
+        if(!c){common.skip_samples=skip;common.duration_samples=duration;}
         if(!t->n){
             View sizes,chunk,map;int compact=0;
             if(!(find_child(stbl,FOURCC('s','t','s','z'),&sizes)||(find_child(stbl,FOURCC('s','t','z','2'),&sizes)&&(compact=1)))||
@@ -760,22 +803,65 @@ SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const
         if(at!=mvex.n||seen!=(1u<<x->classes)-1u)goto fail;
     }
     x->rate=common.sample_rate;
+    x->edit_start=common.skip_samples;x->edit_duration=common.duration_samples;x->edit_skip=common.skip_samples;
     x->clock_known=x->track[0]->n!=0;
     *info=common;return x;
 fail:sauti_aac_mp4_esc_index_free(x);return NULL;
+}
+int sauti_aac_mp4_esc_index_trim(const SautiAacMp4EscIndex *x,uint64_t *skip,uint64_t *duration){
+    if(!x||!skip||!duration||!x->edit_duration||!x->clock_known)return 0;
+    *skip=x->edit_skip;*duration=x->edit_duration;return 1;
 }
 int sauti_aac_mp4_esc_index_has_fragments(const SautiAacMp4EscIndex *x){return x&&x->fragmented;}
 void sauti_aac_mp4_esc_index_forget_units(SautiAacMp4EscIndex *x){
     if(x)for(unsigned c=0;c<x->classes;c++)x->track[c]->n=0;
 }
-/* Compare rational timestamps without overflowing their cross-products:
- * each remainder is below a 32-bit timescale, so only those are multiplied. */
-static int esc_same_time(uint64_t a,uint32_t as,uint64_t b,uint32_t bs){
-    return a/as==b/bs&&(a%as)*bs==(b%bs)*as;
+/* Bounds of a nonnegative origin, with explicit open/closed endpoints.
+ * top represents the whole second UINT64_MAX+1 without overflowing. */
+typedef struct { uint64_t whole,num,den;unsigned top,closed; } EscTimeBound;
+typedef struct { EscTimeBound lo,hi;int known; } EscOriginCell;
+static EscTimeBound esc_origin_bound(uint64_t time,uint32_t scale,unsigned mode,unsigned upper){
+    EscTimeBound b={time/scale,time%scale,scale,0u,mode==1u?upper:!upper};
+    int adjust=mode==0u?(int)upper:mode==1u?(upper?0:-1):(upper?1:-1);
+    if(mode==2u){b.num*=2u;b.den*=2u;}
+    if(adjust<0){
+        if(b.num)b.num--;
+        else if(b.whole){b.whole--;b.num=b.den-1u;}
+        else b.closed=1u; /* intersect the lower cell boundary with time >= 0 */
+    }else if(adjust>0){
+        if(++b.num==b.den){b.num=0;if(b.whole==UINT64_MAX)b.top=1u;else b.whole++;}
+    }
+    return b;
+}
+/* Continued-fraction ordering avoids multiplying 33-bit half-tick values.
+ * No floating point, extended integer type, or cross-product overflow. */
+static int esc_bound_compare(EscTimeBound a,EscTimeBound b){
+    if(a.top!=b.top)return a.top?1:-1;
+    if(a.whole!=b.whole)return a.whole>b.whole?1:-1;
+    int direction=1;
+    for(;;){
+        uint64_t aq=a.num/a.den,bq=b.num/b.den;
+        if(aq!=bq)return direction*(aq>bq?1:-1);
+        uint64_t ar=a.num%a.den,br=b.num%b.den;
+        if(!ar||!br)return direction*((ar!=0)-(br!=0));
+        a.num=a.den;a.den=ar;b.num=b.den;b.den=br;direction=-direction;
+    }
+}
+static int esc_origin_intersect(EscOriginCell *cell,uint64_t time,uint32_t scale,unsigned mode){
+    EscTimeBound lo=esc_origin_bound(time,scale,mode,0u),hi=esc_origin_bound(time,scale,mode,1u);
+    if(!cell->known){cell->lo=lo;cell->hi=hi;cell->known=1;}
+    else{
+        int cmp=esc_bound_compare(lo,cell->lo);
+        if(cmp>0)cell->lo=lo;else if(!cmp)cell->lo.closed&=lo.closed;
+        cmp=esc_bound_compare(hi,cell->hi);
+        if(cmp<0)cell->hi=hi;else if(!cmp)cell->hi.closed&=hi.closed;
+    }
+    int cmp=esc_bound_compare(cell->lo,cell->hi);
+    return cmp<0||(!cmp&&cell->lo.closed&&cell->hi.closed);
 }
 int sauti_aac_mp4_esc_index_add_moof(SautiAacMp4EscIndex *x,uint64_t start,const uint8_t *data,size_t size){
     if(!x||!x->fragmented||!data||start>(uint64_t)INT64_MAX)return 0;
-    size_t before[6],pos=0;uint64_t added=0,origin=0,ends[6];uint32_t origin_scale=0,lows[6],highs[6];unsigned seen=0;int have_origin=0;View moof={data,size};Box box;
+    size_t before[6],pos=0;uint64_t added=0,ends[6],edit_origin=0;uint32_t lows[6],highs[6];int have_edit_origin=0;unsigned seen=0,modes=7u;EscOriginCell origins[3]={0};View moof={data,size};Box box;
     for(unsigned c=0;c<x->classes;c++)before[c]=x->track[c]->n;
     while(next_box(moof,&pos,&box))if(box.type==FOURCC('t','r','a','f')){
         View traf={data+box.payload,box.end-box.payload},tfhd,tfdt;unsigned cls=x->classes;
@@ -801,12 +887,22 @@ int sauti_aac_mp4_esc_index_add_moof(SautiAacMp4EscIndex *x,uint64_t start,const
             else if(tfdt.n==12u&&be32(tfdt.p)==0x1000000u)time=be64(tfdt.p+4);
             else goto fail;
             }
+        /* Normalize an absolute media edit only when every class describes
+         * exactly the same origin on the core PCM sample grid. */
+        if(x->edit_duration&&!x->clock_known){
+            uint64_t origin;
+            if(!esc_edit_samples(time,x->timescale[cls],x->rate,&origin)||origin>x->edit_start||
+               (have_edit_origin&&origin!=edit_origin))goto fail;
+            edit_origin=origin;have_edit_origin=1;
+        }
         if(x->clock_known&&time!=x->next_time[cls])goto fail;
-        /* Once anchored, per-track quantized boundaries need not represent
-         * identical fractions. Their exact cadence is enforced below. */
+        /* One rounding convention must explain all initial class clocks:
+         * 0=floor, 1=ceil, 2=nearest with ties upward. No per-class switching.
+         * After anchoring, only exact per-class continuity is allowed. */
         if(!x->clock_known){
-            if(!have_origin){origin=time;origin_scale=x->timescale[cls];have_origin=1;}
-            else if(!esc_same_time(time,x->timescale[cls],origin,origin_scale))goto fail;
+            for(unsigned mode=0;mode<3u;mode++)if((modes&(1u<<mode))&&
+                !esc_origin_intersect(&origins[mode],time,x->timescale[cls],mode))modes&=~(1u<<mode);
+            if(!modes)goto fail;
         }
         uint64_t end_time=time;uint32_t lo=x->phase_lo[cls],hi=x->phase_hi[cls];
         size_t hp=0;Box child;unsigned runs=0,headers=0,times=0;
@@ -851,6 +947,7 @@ int sauti_aac_mp4_esc_index_add_moof(SautiAacMp4EscIndex *x,uint64_t start,const
     }
     if(pos!=size||seen!=(1u<<x->classes)-1u||!added)goto fail;
     for(unsigned c=0;c<x->classes;c++){x->next_time[c]=ends[c];x->phase_lo[c]=lows[c];x->phase_hi[c]=highs[c];}
+    if(x->edit_duration&&!x->clock_known)x->edit_skip=x->edit_start-edit_origin;
     x->clock_known=1;
     return 1;
 fail:for(unsigned c=0;c<x->classes;c++)x->track[c]->n=before[c];return 0;

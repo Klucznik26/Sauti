@@ -315,13 +315,27 @@ static maktabasauti_result_t mp4_prepare(dec_t *d) {
     return h->seek(h->user, d->rd, 0, 0) < 0 ? MAKTABASAUTI_E_NOT_SEEKABLE : MAKTABASAUTI_OK;
 }
 
+/* A live edited stream promises this source range. Clean container EOF
+ * before the final required AU is truncation, including during priming. */
+static maktabasauti_result_t esc_source_eof(const mp4_priv_t *p){
+    if(p->mi.duration_samples){
+        uint64_t skip,duration;
+        if(!sauti_aac_mp4_esc_index_trim(p->esc,&skip,&duration))return MAKTABASAUTI_E_TRUNCATED;
+        uint64_t end=skip+duration;
+        unsigned block=p->mi.frame480?960u:1024u;
+        uint64_t required=end/block+(end%block!=0u);
+        if(p->pos<required)return MAKTABASAUTI_E_TRUNCATED;
+    }
+    return MAKTABASAUTI_EOF;
+}
 static maktabasauti_result_t mp4_esc_fetch(dec_t *d,mp4_priv_t *p){
     const maktabasauti_host_t *h=d->host;unsigned count=sauti_aac_mp4_esc_index_classes(p->esc);
     SautiAacBsacEsc cls[6];uint64_t offset;uint32_t bytes;size_t bits,length=0;
     while(p->pos-p->base>=sauti_aac_mp4_esc_index_count(p->esc)){
-        if(!p->live||!sauti_aac_mp4_esc_index_has_fragments(p->esc))return MAKTABASAUTI_EOF;
+        if(!p->live||!sauti_aac_mp4_esc_index_has_fragments(p->esc))return esc_source_eof(p);
         sauti_aac_mp4_esc_index_forget_units(p->esc);p->base=p->pos;
         maktabasauti_result_t r=p->acc_active?live_pump(d,p):live_next_box(d,p);
+        if(r==MAKTABASAUTI_EOF)return esc_source_eof(p);
         if(r!=MAKTABASAUTI_OK)return r;
     }
     while(p->esc_class<count){
@@ -385,6 +399,15 @@ static maktabasauti_result_t mp4_scan(dec_t *d, int64_t resume, uint64_t *count,
 static int mp4_trim(dec_t *d, uint64_t total, uint64_t *skip_out, uint64_t *avail_out) {
     const mp4_priv_t *p = (const mp4_priv_t *)d->cptr; const SautiAacMp4Info *mi = &p->mi;
     const uint64_t num = d->out_rate, den = mi->sample_rate;
+    if(p->esc&&mi->duration_samples){
+        /* BSAC outputs core-rate PCM. Keep the identity conversion exact
+         * even for a live edit whose promised length approaches uint64. */
+        uint64_t skip,duration;
+        if(num!=den||!sauti_aac_mp4_esc_index_trim(p->esc,&skip,&duration)||skip>UINT64_MAX-duration)return 0;
+        uint64_t end=skip+duration;
+        if(total&&end>total)return 0;
+        *skip_out=skip;*avail_out=duration;return 1;
+    }
     uint64_t skip = mi->skip_samples * num / den, available = 0;
     const int itunes = mi->gapless && !mi->skip_samples && !mi->duration_samples;     /* bez listy edycji: iTunSMPB (wartosci w probkach rdzenia, skalowane jak lista edycji) */
     if (itunes) skip = mi->gapless_priming * num / den;

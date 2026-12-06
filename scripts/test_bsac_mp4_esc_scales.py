@@ -129,6 +129,9 @@ def main():
         # must not disappear through floating-point rounding.
         scales = scales_for(44100, 1024)
         scales[0], scales[4] = scales[4], scales[0]
+        # Equal fine clocks make a one-tick skew have disjoint origin cells.
+        # With unequal clocks that skew may legitimately reflect quantization.
+        scales[2] = scales[0]
         origin = ((1 << 32) - 32) * 44100 + 44100 - math.gcd(44100, 1024)
         data = fragmented([quiet(1)] * 3, config, 44100, 1, 1024, timescales=scales, time_origin=origin,
                           fault='dts', bad_fragment=0)

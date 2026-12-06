@@ -2320,6 +2320,25 @@ test-bsac-vm: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm $(OBJDIR)/maktabasauti_
 test-bsac-vm-fragments: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm $(OBJDIR)/maktabasauti_cli
 	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_vm_fragments.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --cli "$(OBJDIR)/maktabasauti_cli"
 
+.PHONY: test-bsac-fmp4-esc-edit-origin
+test-bsac-fmp4-esc-edit-origin: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_edits.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --fragmented --nonzero-origin
+
+.PHONY: test-bsac-fmp4-esc-edits
+test-bsac-fmp4-esc-edits: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_edits.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --fragmented
+
+.PHONY: test-bsac-mp4-esc-edits
+test-bsac-mp4-esc-edits: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_edits.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm"
+
+.PHONY: test-bsac-mp4-esc-origin
+test-bsac-mp4-esc-origin: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_origin.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm"
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_origin.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --rounding ceil
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_origin.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --rounding nearest
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_origin.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --matrix-only
+
 .PHONY: test-bsac-mp4-esc-coarse
 test-bsac-mp4-esc-coarse: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
 	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_phase.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --coarse

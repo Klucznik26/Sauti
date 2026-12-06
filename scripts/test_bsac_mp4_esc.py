@@ -29,7 +29,7 @@ def desc(tag, body):
     return bytes((tag, len(body))) + body
 
 
-def mux(frames, config, rate, channels, block, classes=3, reverse=False, fault=None, interleaved=False, gap=0, faststart=True, mdat_per_au=False, mdhd_version=0, timescales=None, fractional=False, phases=None, first_durations=None):
+def mux(frames, config, rate, channels, block, classes=3, reverse=False, fault=None, interleaved=False, gap=0, faststart=True, mdat_per_au=False, mdhd_version=0, timescales=None, fractional=False, phases=None, first_durations=None, edits=None, movie_timescale=None, mvhd_version=0):
     phases = [0] * classes if phases is None else phases
     assert len(phases) == classes and all(0 <= phase < rate for phase in phases)
     data = [[] for _ in range(classes)]
@@ -117,9 +117,27 @@ def mux(frames, config, rate, channels, block, classes=3, reverse=False, fault=N
             ident = 1 if fault == 'id' and c == classes - 1 else c + 1
             tkhd = full(b'tkhd', struct.pack('>IIIII', 0, 0, ident, 0, n * block), b'\0' * 60)
             tref = box(b'tref', box(b'dpnd', struct.pack('>I', dep))) if dep else b''
-            edits = box(b'edts', full(b'elst', struct.pack('>I', 0))) if fault == 'edits' and c == 0 else b''
-            tracks.append(box(b'trak', tkhd, tref, mdia, edits))
-        return box(b'moov', *tracks, box(b'mvex') if fault == 'mvex' else b'')
+            edit_box = box(b'edts', full(b'elst', struct.pack('>I', 0))) if fault == 'edits' and c == 0 else b''
+            if edits is not None and edits[c] is not None:
+                edit_payload = box(b'elst', edits[c])
+                if fault == 'duplicate_elst' and c == 0:
+                    edit_payload += edit_payload
+                edit_box = box(b'edts', edit_payload)
+            if fault == 'duplicate_edts' and c == 0:
+                edit_box += edit_box
+            tags = b''
+            if fault == 'smpb':
+                priming = 2 * block + 9
+                text = f'00000000 {priming:08x} 00000007 {len(frames) * block - priming - 7:08x}'.encode()
+                tags = box(b'udta', b'iTunSMPB', box(b'data', b'\0' * 8, text))
+            tracks.append(box(b'trak', tkhd, tref, mdia, edit_box, tags))
+        movie = b''
+        if movie_timescale is not None:
+            head = struct.pack('>IQQIQ', mvhd_version << 24, 0, 0, movie_timescale, 0) if mvhd_version == 1 else struct.pack('>IIIII', mvhd_version << 24, 0, 0, movie_timescale, 0)
+            movie = box(b'mvhd', head, b'\0' * 80)
+            if fault == 'duplicate_mvhd':
+                movie += movie
+        return box(b'moov', movie, *tracks, box(b'mvex') if fault == 'mvex' else b'')
 
     metadata = moov([[0] * len(frames) for _ in range(classes)] if interleaved else [0] * classes)
     offset = len(ftyp) + (len(metadata) if faststart else 0) + (0 if mdat_per_au else 8)

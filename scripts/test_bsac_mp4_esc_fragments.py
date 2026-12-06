@@ -30,7 +30,7 @@ def children(data):
 
 
 def fragmented(frames, config, rate, channels, block, classes=3, segment=17,
-               mode='trun', grouped=False, fault=None, bad_fragment=1, time_origin=0, mdhd_version=0, tfdt_mode='alternate', timescales=None, fractional=False, initial_frames=0, phases=None):
+               mode='trun', grouped=False, fault=None, bad_fragment=1, time_origin=0, mdhd_version=0, tfdt_mode='alternate', timescales=None, fractional=False, initial_frames=0, phases=None, quantized_origin=False, start_times=None, origin_rounding='floor', edits=None, movie_timescale=None, mvhd_version=0, init_fault=None):
     parts, pads = [[] for _ in range(classes)], [[] for _ in range(classes)]
     for i, frame in enumerate(frames):
         value = ''.join(f'{b:08b}' for b in frame)
@@ -42,10 +42,19 @@ def fragmented(frames, config, rate, channels, block, classes=3, segment=17,
             bits += '1' * padding
             parts[c].append(bytes(int(bits[j:j + 8], 2) for j in range(0, len(bits), 8)))
             pads[c].append(padding)
-    phases = [0] * classes if phases is None else phases
-    assert len(phases) == classes and all(0 <= phase < rate for phase in phases)
     scales = [rate] * classes if timescales is None else timescales if isinstance(timescales, list) else [timescales] * classes
-    assert all(scale > 0 and (fractional or block * scale % rate == 0) and time_origin * scale % rate == 0 for scale in scales)
+    assert len(scales) >= classes
+    scales = scales[:classes]
+    assert all(scale > 0 and (fractional or block * scale % rate == 0) and (quantized_origin or time_origin * scale % rate == 0) for scale in scales)
+    assert origin_rounding in ('floor', 'ceil', 'nearest')
+    assert quantized_origin or origin_rounding == 'floor'
+    offset = {'floor': 0, 'ceil': rate - 1, 'nearest': rate // 2}[origin_rounding]
+    if phases is None:
+        phases = [(time_origin * scale + offset) % rate for scale in scales] if quantized_origin else [0] * classes
+    assert len(phases) == classes and all(0 <= phase < rate for phase in phases)
+    starts = [(time_origin * scale + offset) // rate for scale in scales] if start_times is None else start_times
+    assert len(starts) == classes and all(0 <= t <= (1 << 64) - 1 for t in starts)
+    assert start_times is None or quantized_origin
     assert 0 <= initial_frames < len(frames) and (not initial_frames or not time_origin)
     def boundary(c, i):
         return (i * block * scales[c] + phases[c]) // rate
@@ -53,7 +62,7 @@ def fragmented(frames, config, rate, channels, block, classes=3, segment=17,
         return boundary(c, i + 1) - boundary(c, i)
     ticks = [duration(c, 0) for c in range(classes)]
     empty = list(children(mux(frames[:initial_frames], config, rate, channels, block, classes=classes,
-                              reverse=True, interleaved=True, mdhd_version=mdhd_version, timescales=scales, fractional=fractional, phases=phases)))
+                              reverse=True, interleaved=True, mdhd_version=mdhd_version, timescales=scales, fractional=fractional, phases=phases, edits=edits, movie_timescale=movie_timescale, mvhd_version=mvhd_version, fault=init_fault)))
     init = dict(empty)[b'moov'][8:]
     defaults = [struct.pack('>IIIII', c + 1, 1, ticks[c], len(parts[c][0]), pads[c][0] << 17) for c in range(classes)]
     mvex = box(b'mvex', *(full(b'trex', 0, d) for d in defaults))
@@ -95,7 +104,7 @@ def fragmented(frames, config, rate, channels, block, classes=3, segment=17,
                 if active == 'description' and c == 0:
                     flags |= 2;fields = (struct.pack('>Q', base) if mode == 'negative' else b'') + struct.pack('>I', 2) + (fields[8:] if mode == 'negative' else fields)
                 tfhd = full(b'tfhd', flags, struct.pack('>I', c + 1), fields)
-                time = time_origin * scales[c] // rate + boundary(c, begin) + (1 if active == 'dts' and c == 0 else 0)
+                time = starts[c] + boundary(c, begin) + (1 if active == 'dts' and c == 0 else 0)
                 if active == 'gap':
                     time += max(1, duration(c, begin))
                 elif active == 'overlap':

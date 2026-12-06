@@ -104,7 +104,11 @@ static void check_bad_tail(const uint8_t *data,size_t bytes,const float *pcm,siz
 }
 static uint32_t fragment_be32(const uint8_t *p){return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];}
 static uint64_t fragment_hash(const SautiAacMp4EscIndex *x){
-    uint64_t hash=7,offset;uint32_t bytes;size_t bits;
+    uint64_t hash=7,offset,skip=UINT64_MAX,duration=UINT64_MAX;uint32_t bytes;size_t bits;
+    int trimmed=sauti_aac_mp4_esc_index_trim(x,&skip,&duration);
+    if(trimmed)hash+=skip*16777619u+duration;
+    else assert(skip==UINT64_MAX&&duration==UINT64_MAX);
+    hash=hash*3u+(unsigned)trimmed;
     for(unsigned c=0;c<sauti_aac_mp4_esc_index_classes(x);c++)for(uint64_t j=0;j<sauti_aac_mp4_esc_index_count(x);j++){
         assert(sauti_aac_mp4_esc_index_get(x,c,j,&offset,&bytes,&bits));hash=(hash^offset)*16777619u+bytes+bits;
     }
@@ -184,7 +188,7 @@ int main(int argc,char **argv){
         assert(open_input(&s,&m,&d,argv[1],0)!=MAKTABASAUTI_OK&&!d&&!s.closed&&!m.live);
         free(data);return 0;
     }
-    raw=slurp(argv[2],&pcm_bytes);assert(pcm_bytes&&pcm_bytes%(ch*sizeof(float))==0);frames=pcm_bytes/ch/sizeof(float);
+    raw=slurp(argv[2],&pcm_bytes);assert((pcm_bytes||bad_tail)&&pcm_bytes%(ch*sizeof(float))==0);frames=pcm_bytes/ch/sizeof(float);
     if(seekable_only){
         Memory m={0};Input input={0};maktabasauti_decoder_t *d=NULL;input.data=data;input.size=input_bytes;
         assert(open_input(&input,&m,&d,argv[1],0)!=MAKTABASAUTI_OK&&!d&&!m.live&&!input.closed);
