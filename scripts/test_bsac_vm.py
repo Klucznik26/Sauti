@@ -19,15 +19,17 @@ RATES = (96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050,
          16000, 12000, 11025, 8000, 7350)
 
 
-def header(rate=4, channels=1, small=False, streams=2, info=b'Sauti BSAC test', change=None, padding=0, seq_bits=None):
+def header(rate=4, channels=1, small=False, streams=2, info=b'Sauti BSAC test', change=None, padding=0, seq_bits=None, ep_config=None):
     value = bits(1, 10) + bits(streams, 5) + '0'
     for layer in range(streams):
         value += bits(layer, 5) + ('10' + bits(layer, 5) if layer else '00') + '0'
         value += bits(0, 8) + bits(5, 6) + '01'
-        value += bits(0, 24) + bits(0, 32) + bits(0, 32) + bits(2, 8)
+        value += bits(0, 24) + bits(0, 32) + bits(0, 32) + bits(2 if ep_config is None else 3, 8)
         this_rate = (rate + 1) % 13 if change == 'rate' and layer else rate
         this_channels = 3 - channels if change == 'channels' and layer else channels
         value += bits(22, 5) + bits(this_rate, 4) + bits(this_channels, 4) + bits(int(small), 1) + '00'
+        if ep_config is not None:
+            value += bits(ep_config[layer] if isinstance(ep_config, list) else ep_config, 2)
         value += bits(0xc0 | (seq_bits[layer] if seq_bits else 0), 8)
     descriptor = byte_aligned(value) + b'\0' * padding
     return b'.mp4\n' + info + b'\0' + struct.pack('>I', len(descriptor)) + descriptor

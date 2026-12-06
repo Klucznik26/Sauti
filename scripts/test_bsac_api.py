@@ -91,8 +91,9 @@ def main():
                 (work / 'trimmed.f32').write_bytes(raw_pcm[skip * channels * 4:(total - 7) * channels * 4])
                 run([args.probe.resolve(), work / 'trimmed.m4a', work / 'trimmed.f32', rate, channels, block])
                 count += 1
-                # epConfig != 0 and invalid channel configuration must fail at open.
-                for bad_asc in (asc[:2], asc[:2] + bytes([asc[2] | 0x40]),
+                # epConfig=2/3 and invalid channel configuration must fail at open.
+                # Explicit epConfig=1 MP4 is covered by test_bsac_mp4_esc.py.
+                for bad_asc in (asc[:2], asc[:2] + bytes([asc[2] | 0x80]), asc[:2] + bytes([asc[2] | 0xc0]),
                                 bytes([asc[0], (asc[1] & 0x87) | 0x18, *asc[2:]])):
                     (work / 'in.asc').write_bytes(bad_asc)
                     run([sys.executable, ROOT / 'tools/mux_raw_aus_mp4.py', prefix, work / 'bad.m4a', block])

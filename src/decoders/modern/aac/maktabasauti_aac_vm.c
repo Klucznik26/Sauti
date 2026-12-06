@@ -8,7 +8,8 @@
 typedef struct {
     SautiAacMp4Info mi;
     int64_t data_start;
-    unsigned streams,layer,fragment,seq_bits[31];
+    unsigned streams,layer,fragment,seq_bits[31],ep_config;
+    size_t esc_start,esc_bytes[6];
     unsigned byte,left,skip,field_have,field_value;
     int64_t bit_position;
     size_t au_have,header_have,packet_size,packet_have;
@@ -28,7 +29,7 @@ static maktabasauti_result_t vm_descriptor(vm_t *p,const uint8_t *data,size_t si
     READ(10,v);READ(5,streams);READ(1,v);
     if(!streams||v)return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     for(unsigned layer=0;layer<streams;layer++){
-        unsigned id,depends,url,rate,ch,frame;
+        unsigned id,depends,url,rate,ch,frame,config_bytes,ep=0;
         READ(5,id);READ(1,depends);READ(1,url);
         if(depends)READ(5,v); /* Historical dependency numbering is metadata. */
         READ(1,v);
@@ -38,17 +39,20 @@ static maktabasauti_result_t vm_descriptor(vm_t *p,const uint8_t *data,size_t si
         READ(1,v);if(v)return MAKTABASAUTI_E_UNSUPPORTED_FEATURE; /* upstream */
         READ(1,v);if(!v)return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
         READ(24,v);READ(32,v);READ(32,v); /* buffer / maximum / average bitrate */
-        READ(8,v);if(v!=2u)return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+        READ(8,config_bytes);if(config_bytes!=2u&&config_bytes!=3u)return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
         READ(5,v);if(v!=22u)return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
         READ(4,rate);READ(4,ch);READ(1,frame);
         if(rate>12u||ch<1u||ch>2u)return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
         READ(1,v);if(v)return MAKTABASAUTI_E_UNSUPPORTED_FEATURE; /* core dependency */
         READ(1,v);if(v)return MAKTABASAUTI_E_UNSUPPORTED_FEATURE; /* ASC extension */
-        /* These OLD_DESCRIPTORS omit epConfig. AL starts immediately. */
+        /* The Scala dialect omits epConfig (length 2). The explicit
+         * OLD_DESCRIPTORS dialect carries 18 ASC bits (ceil length 3), then
+         * AL immediately, without six ASC byte-padding bits. */
+        if(config_bytes==3u){READ(2,ep);if(ep>1u||(ep&&streams>6u))return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;}
         READ(8,v);if((v&0xf0u)!=0xc0u)return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
         p->seq_bits[layer]=v&15u;
-        if(!layer){ri=rate;channels=ch;small=frame;}
-        else if(ri!=rate||channels!=ch||small!=frame)return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+        if(!layer){ri=rate;channels=ch;small=frame;p->ep_config=ep;}
+        else if(ri!=rate||channels!=ch||small!=frame||p->ep_config!=ep)return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     }
     while(b.pos<b.bits){
         unsigned width=(unsigned)(b.bits-b.pos>32u?32u:b.bits-b.pos);
@@ -164,9 +168,20 @@ static maktabasauti_result_t vm_collect(dec_t *d,vm_t *p,size_t *size){
         p->au_have+=p->packet_size;p->packet_have=p->packet_size=p->header_have=0;
         p->fragment=!(p->header[2]&0x40u);
         if(p->fragment)continue;
+        if(p->ep_config){p->esc_bytes[p->layer]=p->au_have-p->esc_start;p->esc_start=p->au_have;}
         if(++p->layer==p->streams){
             *size=p->au_have;p->au_have=0;p->layer=0;
             if(*size<8u||(((unsigned)p->au[0]<<3)|(p->au[1]>>5))!=*size)return vm_bad(p,MAKTABASAUTI_E_CORRUPT_DATA);
+            if(p->ep_config){
+                SautiAacBsacEsc cls[6];size_t offset=0,joined=0;
+                for(unsigned c=0;c<p->streams;c++){
+                    cls[c].data=p->au+offset;cls[c].bytes=p->esc_bytes[c];cls[c].bits=p->esc_bytes[c]*8u;
+                    offset+=p->esc_bytes[c];
+                }
+                if(!sauti_aac_bsac_esc_join(cls,p->streams,p->au,sizeof p->au,&joined)||joined!=*size)
+                    return vm_bad(p,MAKTABASAUTI_E_CORRUPT_DATA);
+                p->esc_start=0;
+            }
             return MAKTABASAUTI_OK;
         }
     }
@@ -192,7 +207,7 @@ static maktabasauti_result_t vm_seek(dec_t *d,int64_t offset){
     vm_t *p=(vm_t *)d->cptr;
     if(offset<0||offset/8>INT64_MAX-p->data_start)return MAKTABASAUTI_E_INVALID_ARGUMENT;
     if(d->host->seek(d->host->user,d->rd,p->data_start+offset/8,0)<0)return MAKTABASAUTI_E_NOT_SEEKABLE;
-    p->au_have=p->header_have=p->packet_size=p->packet_have=0;p->layer=p->fragment=0;p->error=MAKTABASAUTI_OK;
+    p->esc_start=0;p->au_have=p->header_have=p->packet_size=p->packet_have=0;p->layer=p->fragment=0;p->error=MAKTABASAUTI_OK;
     p->byte=p->left=p->field_have=p->field_value=0;p->skip=(unsigned)(offset%8);p->bit_position=offset;
     return MAKTABASAUTI_OK;
 }

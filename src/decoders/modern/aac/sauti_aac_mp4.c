@@ -36,7 +36,7 @@ int sauti_aac_mp4_probe(const uint8_t *data,size_t size){
     return data&&size>=12u&&memcmp(data+4,"ftyp",4)==0;
 }
 #define MAX_SAMPLES 20000000u
-typedef struct { uint64_t off; uint32_t size; } Sample;
+typedef struct { uint64_t off; uint32_t size,padding; } Sample;
 static int add_sample(Sample **v,size_t *n,size_t *cap,uint64_t off,uint32_t size){
     if(*n>=MAX_SAMPLES)return 0;
     if(*n==*cap){
@@ -45,7 +45,7 @@ static int add_sample(Sample **v,size_t *n,size_t *cap,uint64_t off,uint32_t siz
         if(!t)return 0;
         *v=t;*cap=nc;
     }
-    (*v)[*n].off=off;(*v)[*n].size=size;(*n)++;
+    (*v)[*n].off=off;(*v)[*n].size=size;(*v)[*n].padding=0;(*n)++;
     return 1;
 }
 static const unsigned rates[13]={96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350};
@@ -498,7 +498,7 @@ static int idx_add(SautiAacMp4Index *x,uint64_t off,uint32_t size){
         if(x->list)x->a.free(x->a.user,x->list);
         x->list=t;x->cap=nc;
     }
-    x->list[x->n].off=off;x->list[x->n].size=size;x->n++;
+    x->list[x->n].off=off;x->list[x->n].size=size;x->list[x->n].padding=0;x->n++;
     return 1;
 }
 void sauti_aac_mp4_index_free(SautiAacMp4Index *x){
@@ -515,7 +515,7 @@ int sauti_aac_mp4_index_get(const SautiAacMp4Index *x,uint64_t i,uint64_t *offse
     *offset=x->list[i].off;*size=x->list[i].size;
     return 1;
 }
-SautiAacMp4Index *sauti_aac_mp4_index_new(const SautiAacMp4Alloc *a,const uint8_t *moov_data,size_t moov_size,SautiAacMp4Info *info){
+static SautiAacMp4Index *index_new(const SautiAacMp4Alloc *a,const uint8_t *moov_data,size_t moov_size,SautiAacMp4Info *info,int esc,int *oom){
     if(!a||!a->alloc||!a->free||!moov_data||!info)return NULL;
     View moov={moov_data,moov_size};
     uint32_t movie_timescale=1000;
@@ -549,9 +549,14 @@ SautiAacMp4Index *sauti_aac_mp4_index_new(const SautiAacMp4Alloc *a,const uint8_
         }
         if(!have_esds||!parse_esds(esds,asc,&asc_len))continue;
         SautiAacMp4Info inf;memset(&inf,0,sizeof(inf));
+        if(esc){
+            SautiAacBsacConfig c;
+            if(sauti_aac_bsac_esc_asc_parse(asc,asc_len,&c)!=1)continue;
+            for(size_t bit=c.bits-2u;bit<c.bits;bit++)asc[bit/8u]&=(uint8_t)~(1u<<(7u-bit%8u));
+        }
         if(!parse_asc(asc,asc_len,&inf))continue;
         SautiAacMp4Index *x=(SautiAacMp4Index *)a->alloc(a->user,sizeof(*x));
-        if(!x)return NULL;
+        if(!x){if(oom)*oom=1;return NULL;}
         memset(x,0,sizeof(*x));x->a=*a;
         {   /* tablice probek stbl */
             View stsz,stsc,stco;int co64=0;
@@ -625,6 +630,76 @@ SautiAacMp4Index *sauti_aac_mp4_index_new(const SautiAacMp4Alloc *a,const uint8_
         return x;
     }
     return NULL;
+}
+SautiAacMp4Index *sauti_aac_mp4_index_new(const SautiAacMp4Alloc *a,const uint8_t *data,size_t size,SautiAacMp4Info *info){
+    return index_new(a,data,size,info,0,NULL);
+}
+struct SautiAacMp4EscIndex { SautiAacMp4Alloc a;unsigned classes;SautiAacMp4Index *track[6];uint32_t id[6],depends[6]; };
+void sauti_aac_mp4_esc_index_free(SautiAacMp4EscIndex *x){
+    if(x){SautiAacMp4Alloc a=x->a;for(unsigned c=0;c<x->classes;c++)sauti_aac_mp4_index_free(x->track[c]);a.free(a.user,x);}
+}
+unsigned sauti_aac_mp4_esc_index_classes(const SautiAacMp4EscIndex *x){return x?x->classes:0;}
+uint64_t sauti_aac_mp4_esc_index_count(const SautiAacMp4EscIndex *x){return x&&x->classes?x->track[0]->n:0;}
+int sauti_aac_mp4_esc_index_get(const SautiAacMp4EscIndex *x,unsigned c,uint64_t sample,uint64_t *offset,uint32_t *bytes,size_t *bits){
+    if(!x||c>=x->classes||!offset||!bytes||!bits||sample>=x->track[c]->n)return 0;
+    const Sample *s=&x->track[c]->list[sample];*offset=s->off;*bytes=s->size;*bits=(size_t)s->size*8u-s->padding;return 1;
+}
+SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const uint8_t *data,size_t size,SautiAacMp4Info *info){
+    View moov={data,size},v;size_t pos=0;Box box;SautiAacMp4Info common={0};
+    if(!a||!a->alloc||!a->free||!data||!info||find_child(moov,FOURCC('m','v','e','x'),&v))return NULL;
+    SautiAacMp4EscIndex *x=a->alloc(a->user,sizeof *x);if(!x)return NULL;
+    memset(x,0,sizeof *x);x->a=*a;
+    while(next_box(moov,&pos,&box)){
+        if(box.type!=FOURCC('t','r','a','k'))continue;
+        SautiAacMp4Info mi={0};int oom=0;SautiAacMp4Index *t=index_new(a,data+box.start,box.end-box.start,&mi,1,&oom);
+        if(oom)goto fail;
+        if(!t)continue;
+        if(x->classes==6){sauti_aac_mp4_index_free(t);goto fail;}
+        unsigned c=x->classes++;x->track[c]=t;x->id[c]=t->track_id;
+        if(!t->track_id||!t->n||mi.aot!=22u)goto fail;
+        for(unsigned j=0;j<c;j++)if(x->id[j]==x->id[c])goto fail;
+        if(!c)common=mi;
+        else if(common.asc_len!=mi.asc_len||memcmp(common.asc,mi.asc,mi.asc_len)||t->n!=x->track[0]->n)goto fail;
+        View trak={data+box.payload,box.end-box.payload},mdia,minf,stbl,mdhd,stts,tref,dpnd;
+        if(find_child(trak,FOURCC('e','d','t','s'),&v)||!find_child(trak,FOURCC('m','d','i','a'),&mdia)||
+           !find_child(mdia,FOURCC('m','d','h','d'),&mdhd)||mdhd.n<24u||mdhd.p[0]!=0||be32(mdhd.p+12)!=mi.sample_rate||
+           !find_child(mdia,FOURCC('m','i','n','f'),&minf)||!find_child(minf,FOURCC('s','t','b','l'),&stbl)||
+           !find_child(stbl,FOURCC('s','t','t','s'),&stts)||stts.n<8u||be32(stts.p)!=0)goto fail;
+        uint32_t entries=be32(stts.p+4);uint64_t units=0;
+        if(!entries||(size_t)entries!=(stts.n-8u)/8u||(stts.n-8u)%8u)goto fail;
+        for(uint32_t j=0;j<entries;j++){
+            uint32_t n=be32(stts.p+8u+j*8u),delta=be32(stts.p+12u+j*8u);
+            if(!n||delta!=(mi.frame480?960u:1024u)||n>t->n-units)goto fail;
+            units+=n;
+        }
+        if(units!=t->n||find_child(stbl,FOURCC('c','t','t','s'),&v))goto fail;
+        if(find_child(trak,FOURCC('t','r','e','f'),&tref)&&find_child(tref,FOURCC('d','p','n','d'),&dpnd)){
+            if(dpnd.n!=4u||!(x->depends[c]=be32(dpnd.p)))goto fail;
+        }
+        View pad;
+        if(find_child(stbl,FOURCC('p','a','d','b'),&pad)){
+            if(pad.n<8u||be32(pad.p)!=0||be32(pad.p+4)!=t->n||pad.n-8u!=(t->n+1u)/2u)goto fail;
+            for(size_t j=0;j<t->n;j++){
+                uint8_t pair=pad.p[8u+j/2u];if(pair&0x88u)goto fail;
+                t->list[j].padding=(pair>>((j&1u)?4u:0u))&7u;
+            }
+            if((t->n&1u)&&(pad.p[pad.n-1u]&0xf0u))goto fail;
+        }
+        for(size_t j=0;j<t->n;j++)if(!t->list[j].size||t->list[j].size>2047u||t->list[j].padding>=t->list[j].size*8u||t->list[j].off>(uint64_t)INT64_MAX-t->list[j].size)goto fail;
+    }
+    if(!x->classes)goto fail;
+    /* Track order is not class order: require one unambiguous dependency chain. */
+    uint32_t previous=0;
+    for(unsigned c=0;c<x->classes;c++){
+        unsigned found=x->classes;
+        for(unsigned j=c;j<x->classes;j++)if(x->depends[j]==previous){if(found!=x->classes)goto fail;found=j;}
+        if(found==x->classes)goto fail;
+        SautiAacMp4Index *t=x->track[c];x->track[c]=x->track[found];x->track[found]=t;
+        uint32_t id=x->id[c],dep=x->depends[c];x->id[c]=x->id[found];x->depends[c]=x->depends[found];x->id[found]=id;x->depends[found]=dep;
+        previous=x->id[c];
+    }
+    *info=common;return x;
+fail:sauti_aac_mp4_esc_index_free(x);return NULL;
 }
 int sauti_aac_mp4_index_add_moof(SautiAacMp4Index *x,uint64_t box_start,const uint8_t *payload,size_t payload_size){
     if(!x||!payload||!x->track_id)return 0;

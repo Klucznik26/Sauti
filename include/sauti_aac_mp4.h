@@ -62,4 +62,14 @@ int sauti_aac_mp4_index_has_fragments(const SautiAacMp4Index *idx);   /* moov ma
  * fragmentu, a nie dlugoscia strumienia. */
 void sauti_aac_mp4_index_forget_units(SautiAacMp4Index *idx);
 void sauti_aac_mp4_index_free(SautiAacMp4Index *idx);
+/* Nonfragmented epConfig=1 BSAC: one dependency chain of 1..6
+ * synchronized tracks, stts in core sample units, optional padb per sample.
+ * No edit lists/ctts/mvex. Metadata only; each get returns exact payload bits.
+ * info contains the normalized epConfig=0 core ASC after class reassembly. */
+typedef struct SautiAacMp4EscIndex SautiAacMp4EscIndex;
+SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const uint8_t *moov,size_t size,SautiAacMp4Info *info);
+void sauti_aac_mp4_esc_index_free(SautiAacMp4EscIndex *index);
+unsigned sauti_aac_mp4_esc_index_classes(const SautiAacMp4EscIndex *index);
+uint64_t sauti_aac_mp4_esc_index_count(const SautiAacMp4EscIndex *index);
+int sauti_aac_mp4_esc_index_get(const SautiAacMp4EscIndex *index,unsigned cls,uint64_t sample,uint64_t *offset,uint32_t *bytes,size_t *bits);
 #endif

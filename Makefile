@@ -2320,6 +2320,18 @@ test-bsac-vm: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm $(OBJDIR)/maktabasauti_
 test-bsac-vm-fragments: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm $(OBJDIR)/maktabasauti_cli
 	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_vm_fragments.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --cli "$(OBJDIR)/maktabasauti_cli"
 
+.PHONY: test-bsac-mp4-esc-live
+test-bsac-mp4-esc-live: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_live.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm"
+
+.PHONY: test-bsac-mp4-esc
+test-bsac-mp4-esc: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm"
+
+.PHONY: test-bsac-vm-ep
+test-bsac-vm-ep: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_vm_ep.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --descriptor-reference "$(OBJDIR)/bsac-reference/bsac_vm_descriptor_ref"
+
 .PHONY: test-bsac-vm-sequence
 test-bsac-vm-sequence: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
 	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_vm_sequence.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" $(if $(BSAC_VM_REF),--reference "$(BSAC_VM_REF)")

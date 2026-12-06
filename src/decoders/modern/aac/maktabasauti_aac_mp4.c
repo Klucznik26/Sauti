@@ -18,6 +18,9 @@
 
 typedef struct {
     SautiAacMp4Index *idx;
+    SautiAacMp4EscIndex *esc;
+    unsigned esc_class;size_t esc_got;
+    uint8_t (*esc_data)[2047];
     SautiAacMp4Info mi;
     uint64_t pos;                                        /* numer nastepnej probki (w trybie na zywo: licznik od poczatku strumienia, indeks zawiera probki od `base`) */
     /* tryb NA ZYWO (wejscie nieprzewijalne): jedyny przebieg po strumieniu, caly stan wznawialny */
@@ -74,6 +77,20 @@ static maktabasauti_result_t read_payload(dec_t *d, int64_t at, uint64_t size, u
     return MAKTABASAUTI_OK;
 }
 
+static maktabasauti_result_t esc_buffers(dec_t *d,mp4_priv_t *p){
+    p->esc_data=d->host->alloc(d->host->user,sauti_aac_mp4_esc_index_classes(p->esc)*sizeof *p->esc_data);
+    return p->esc_data?MAKTABASAUTI_OK:MAKTABASAUTI_E_NO_MEMORY;
+}
+static int esc_forward_order(const mp4_priv_t *p){
+    uint64_t end=p->cur,count=sauti_aac_mp4_esc_index_count(p->esc),offset;uint32_t bytes;size_t bits;
+    unsigned classes=sauti_aac_mp4_esc_index_classes(p->esc);
+    for(uint64_t sample=0;sample<count;sample++)for(unsigned c=0;c<classes;c++){
+        if(!sauti_aac_mp4_esc_index_get(p->esc,c,sample,&offset,&bytes,&bits)||offset<end||offset>UINT64_MAX-bytes)return 0;
+        end=offset+bytes;
+    }
+    return 1;
+}
+
 /* ---- tryb NA ZYWO (wejscie nieprzewijalne) ---- */
 static maktabasauti_result_t live_discard(dec_t *d, mp4_priv_t *p, uint64_t target) {
     const maktabasauti_host_t *h = d->host; uint8_t tmp[2048];
@@ -114,8 +131,13 @@ static maktabasauti_result_t live_pump(dec_t *d, mp4_priv_t *p) {
     al.user = (void *)h; al.alloc = a_alloc; al.free = a_free;
     if (p->acc_type == FCC_MOOV) {
         p->idx = sauti_aac_mp4_index_new(&al, p->acc, p->acc_need, &p->mi);
+        if(!p->idx)p->esc=sauti_aac_mp4_esc_index_new(&al,p->acc,p->acc_need,&p->mi);
         live_acc_free(d, p);
-        if (!p->idx) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+        if (!p->idx&&!p->esc) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+        if(p->esc){
+            if(!esc_forward_order(p))return MAKTABASAUTI_E_NOT_SEEKABLE;
+            maktabasauti_result_t r=esc_buffers(d,p);if(r!=MAKTABASAUTI_OK)return r;
+        }
         p->moov_seen = 1;
     } else {
         const int ok = sauti_aac_mp4_index_add_moof(p->idx, p->acc_at, p->acc, p->acc_need);
@@ -145,6 +167,7 @@ static maktabasauti_result_t live_next_box(dec_t *d, mp4_priv_t *p) {
     if (size != 0 && size < hdr) return MAKTABASAUTI_E_CORRUPT_DATA;
     at = p->cur;
     if (size == 0) end = UINT64_MAX; else { if (at > UINT64_MAX - size) return MAKTABASAUTI_E_CORRUPT_DATA; end = at + size; }
+    if(p->esc&&type==FCC_MOOF)return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     if (type == FCC_MDAT && !p->moov_seen) return MAKTABASAUTI_E_NOT_SEEKABLE;           /* dane przed moov: bez cofania nie da sie ich zdekodowac */
     while (got < hdr) {                                                                   /* naglowek jest w buforze czytnika po peek: bez wejscia */
         int64_t m = h->read(h->user, d->rd, b + got, hdr - got);
@@ -167,7 +190,7 @@ static maktabasauti_result_t live_prepare(dec_t *d, mp4_priv_t *p) {
         if (r == MAKTABASAUTI_EOF || r == MAKTABASAUTI_E_CORRUPT_DATA || r == MAKTABASAUTI_E_TRUNCATED) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
         if (r != MAKTABASAUTI_OK) return r;
     }
-    if (!sauti_aac_mp4_index_has_fragments(p->idx) && sauti_aac_mp4_index_count(p->idx) == 0) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+    if (!p->esc&&!sauti_aac_mp4_index_has_fragments(p->idx) && sauti_aac_mp4_index_count(p->idx) == 0) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     return MAKTABASAUTI_OK;
 }
 /* The access unit is already in d->frame + 7: the pseudo ADTS header in front of it (see aac_er_wrap) from the AudioSpecificConfig info of the container. */
@@ -264,31 +287,71 @@ static maktabasauti_result_t mp4_prepare(dec_t *d) {
                 uint64_t csz = 0; uint32_t ctype = 0; unsigned chdr = 0;
                 if (box_header(d, at + (int64_t)hdr, &csz, &ctype, &chdr, fsize) == MAKTABASAUTI_OK && ctype == 0x6d766864u) type = 0x6d6f6f76u;
             }
-            if (pass == 0 && type == 0x6d6f6f76u && !p->idx) {                         /* 'moov' */
+            if (pass == 0 && type == 0x6d6f6f76u && !p->idx&&!p->esc) {                         /* 'moov' */
                 r = read_payload(d, at, size, hdr, MOOV_MAX, &buf, &bn);
                 if (r != MAKTABASAUTI_OK) return r;
                 p->idx = sauti_aac_mp4_index_new(&al, buf, bn, &p->mi);
+                if(!p->idx)p->esc=sauti_aac_mp4_esc_index_new(&al,buf,bn,&p->mi);
+                if(p->esc){
+                    r=esc_buffers(d,p);
+                    if(r!=MAKTABASAUTI_OK){h->free(h->user,buf);return r;}
+                }
                 h->free(h->user, buf);
-                if (!p->idx) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+                if (!p->idx&&!p->esc) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
             } else if (pass == 1 && type == 0x6d6f6f66u) {                              /* 'moof' */
                 r = read_payload(d, at, size, hdr, MOOF_MAX, &buf, &bn);
                 if (r != MAKTABASAUTI_OK) return r;
-                if (!sauti_aac_mp4_index_add_moof(p->idx, (uint64_t)at, buf, bn)) { h->free(h->user, buf); return MAKTABASAUTI_E_CORRUPT_DATA; }
+                if (p->esc||!sauti_aac_mp4_index_add_moof(p->idx, (uint64_t)at, buf, bn)) { h->free(h->user, buf); return MAKTABASAUTI_E_CORRUPT_DATA; }
                 h->free(h->user, buf);
             }
             if (size == 0) break;
             at += (int64_t)size;
         }
     }
-    if (!p->idx || sauti_aac_mp4_index_count(p->idx) == 0) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+    if ((!p->idx&&!p->esc) || (p->esc?sauti_aac_mp4_esc_index_count(p->esc):sauti_aac_mp4_index_count(p->idx)) == 0) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     p->pos = 0;
     aac_au_setup(d, &p->mi);
     return h->seek(h->user, d->rd, 0, 0) < 0 ? MAKTABASAUTI_E_NOT_SEEKABLE : MAKTABASAUTI_OK;
 }
 
+static maktabasauti_result_t mp4_esc_fetch(dec_t *d,mp4_priv_t *p){
+    const maktabasauti_host_t *h=d->host;unsigned count=sauti_aac_mp4_esc_index_classes(p->esc);
+    SautiAacBsacEsc cls[6];uint64_t offset;uint32_t bytes;size_t bits,length=0;
+    if(p->pos>=sauti_aac_mp4_esc_index_count(p->esc))return MAKTABASAUTI_EOF;
+    while(p->esc_class<count){
+        if(!sauti_aac_mp4_esc_index_get(p->esc,p->esc_class,p->pos,&offset,&bytes,&bits))return MAKTABASAUTI_E_CORRUPT_DATA;
+        if(!p->esc_got){
+            if(p->live){
+                if(offset<p->cur)return MAKTABASAUTI_E_NOT_SEEKABLE;
+                while(offset>=p->boundary&&p->boundary!=UINT64_MAX){
+                    maktabasauti_result_t r=live_next_box(d,p);
+                    if(r==MAKTABASAUTI_EOF)return MAKTABASAUTI_E_TRUNCATED;
+                    if(r!=MAKTABASAUTI_OK)return r;
+                }
+                maktabasauti_result_t r=live_discard(d,p,offset);
+                if(r==MAKTABASAUTI_EOF)return MAKTABASAUTI_E_TRUNCATED;
+                if(r!=MAKTABASAUTI_OK)return r;
+            }else if(offset>(uint64_t)INT64_MAX||h->seek(h->user,d->rd,(int64_t)offset,0)<0)return MAKTABASAUTI_E_IO;
+        }
+        while(p->esc_got<bytes){
+            int64_t n=h->read(h->user,d->rd,p->esc_data[p->esc_class]+p->esc_got,bytes-p->esc_got);
+            if(n<0)return (maktabasauti_result_t)n;
+            if(!n)return MAKTABASAUTI_E_TRUNCATED;
+            p->esc_got+=(size_t)n;if(p->live)p->cur+=(uint64_t)n;
+        }
+        p->esc_class++;p->esc_got=0;
+    }
+    for(unsigned c=0;c<count;c++){
+        if(!sauti_aac_mp4_esc_index_get(p->esc,c,p->pos,&offset,&bytes,&bits))return MAKTABASAUTI_E_CORRUPT_DATA;
+        cls[c].data=p->esc_data[c];cls[c].bytes=bytes;cls[c].bits=bits;
+    }
+    if(!sauti_aac_bsac_esc_join(cls,count,d->frame+7,2047,&length))return MAKTABASAUTI_E_CORRUPT_DATA;
+    aac_au_wrap(d,&p->mi,(uint32_t)length);p->pos++;p->esc_class=0;return MAKTABASAUTI_OK;
+}
 static maktabasauti_result_t mp4_fetch(dec_t *d) {
     const maktabasauti_host_t *h = d->host; mp4_priv_t *p = (mp4_priv_t *)d->cptr; uint64_t off; uint32_t sz; size_t got = 0;
     if (!p) return MAKTABASAUTI_E_INTERNAL;
+    if(p->esc)return mp4_esc_fetch(d,p);
     if (p->live) return live_fetch(d, p);
     if (!sauti_aac_mp4_index_get(p->idx, p->pos, &off, &sz)) return MAKTABASAUTI_EOF;
     if (sz == 0u || sz > (p->mi.has_pce ? 49152u : 8184u)) return MAKTABASAUTI_E_CORRUPT_DATA;
@@ -304,12 +367,12 @@ static maktabasauti_result_t mp4_fetch(dec_t *d) {
     return MAKTABASAUTI_OK;
 }
 static int64_t mp4_position(dec_t *d) { const mp4_priv_t *p = (const mp4_priv_t *)d->cptr; return p ? (int64_t)p->pos : 0; }
-static maktabasauti_result_t mp4_seek_to(dec_t *d, int64_t pos) { mp4_priv_t *p = (mp4_priv_t *)d->cptr; if (!p || pos < 0) return MAKTABASAUTI_E_INVALID_ARGUMENT; p->pos = (uint64_t)pos; return MAKTABASAUTI_OK; }
-static maktabasauti_result_t mp4_resync(dec_t *d) { (void)d; return MAKTABASAUTI_EOF; }
+static maktabasauti_result_t mp4_seek_to(dec_t *d, int64_t pos) { mp4_priv_t *p = (mp4_priv_t *)d->cptr; if (!p || pos < 0) return MAKTABASAUTI_E_INVALID_ARGUMENT; p->pos = (uint64_t)pos;p->esc_class=0;p->esc_got=0; return MAKTABASAUTI_OK; }
+static maktabasauti_result_t mp4_resync(dec_t *d) { const mp4_priv_t *p=d->cptr;return p&&p->esc?MAKTABASAUTI_E_CORRUPT_DATA:MAKTABASAUTI_EOF; }
 static maktabasauti_result_t mp4_scan(dec_t *d, int64_t resume, uint64_t *count, int *consistent) {
     mp4_priv_t *p = (mp4_priv_t *)d->cptr; (void)resume;
     if (p->live && sauti_aac_mp4_index_has_fragments(p->idx)) { *count = 0; *consistent = 0; return MAKTABASAUTI_OK; }   /* na zywo z fragmentami: dlugosc nieznana */
-    *count = sauti_aac_mp4_index_count(p->idx); *consistent = 1;                      /* liczba jednostek znana z indeksu: bez przejscia po danych */
+    *count = p->esc?sauti_aac_mp4_esc_index_count(p->esc):sauti_aac_mp4_index_count(p->idx); *consistent = 1;                      /* liczba jednostek znana z indeksu: bez przejscia po danych */
     return MAKTABASAUTI_OK;
 }
 /* przyciecie jak w starym adapterze (sauti_decoder_aac_mp4.c); wartosci z elst/iTunSMPB sa w probkach RDZENIA, HE podwaja czestotliwosc wyjscia */
@@ -332,7 +395,7 @@ static int mp4_trim(dec_t *d, uint64_t total, uint64_t *skip_out, uint64_t *avai
 }
 static void mp4_release(dec_t *d) {
     mp4_priv_t *p = (mp4_priv_t *)d->cptr;
-    if (p) { live_acc_free(d, p); if (p->idx) sauti_aac_mp4_index_free(p->idx); d->host->free(d->host->user, p); d->cptr = NULL; }
+    if (p) { live_acc_free(d, p); if (p->idx) sauti_aac_mp4_index_free(p->idx);if(p->esc)sauti_aac_mp4_esc_index_free(p->esc);if(p->esc_data)d->host->free(d->host->user,p->esc_data); d->host->free(d->host->user, p); d->cptr = NULL; }
 }
 
 static const aac_container_t mp4_container = { "mp4", mp4_fetch, mp4_resync, mp4_scan, NULL, NULL, mp4_release, mp4_prepare, mp4_seek_to, mp4_position, mp4_trim, 1 };

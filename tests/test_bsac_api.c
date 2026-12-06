@@ -75,8 +75,9 @@ static void asc_cases(void){
         asc[2]=0;asc[1]=(uint8_t)((asc[1]&0x87u)|0x18u);assert(!sauti_aac_asc_info(asc,3,&info));
     }
 }
-static void check_bad_tail(const uint8_t *data,size_t bytes,const float *pcm,size_t frames,unsigned ch,const char *name){
+static void check_bad_tail(const uint8_t *data,size_t bytes,const float *pcm,size_t frames,unsigned ch,const char *name,int seekable_only,int nonseek_only){
     for(unsigned mode=0;mode<4;mode++){
+        if((seekable_only&&mode==2)||(nonseek_only&&mode!=2))continue;
         Memory m={0};Input s={0};maktabasauti_decoder_t *d=NULL;
         s.data=data;s.size=bytes;s.seekable=mode!=2;s.chunk=mode?5:0;
         assert(open_input(&s,&m,&d,name,0)==MAKTABASAUTI_OK);
@@ -103,21 +104,28 @@ static void check_bad_tail(const uint8_t *data,size_t bytes,const float *pcm,siz
 }
 int main(int argc,char **argv){
     size_t input_bytes,pcm_bytes;uint8_t *data,*raw;unsigned rate,ch,block;size_t frames;
-    assert(argc==6||argc==7);asc_cases();data=slurp(argv[1],&input_bytes);
+    int seekable_only=0,oom=0,bad_tail=0,nonseek_reject=0,live_bounded=0,nonseek_only=0;
+    assert(argc>=6&&argc<=8);
+    for(int i=6;i<argc;i++){if(!strcmp(argv[i],"--seekable-only"))seekable_only=1;else if(!strcmp(argv[i],"--oom"))oom=1;else if(!strcmp(argv[i],"--bad-tail"))bad_tail=1;else if(!strcmp(argv[i],"--nonseek-only"))nonseek_only=1;else if(!strcmp(argv[i],"--nonseek-reject"))nonseek_reject=1;else if(!strcmp(argv[i],"--live-bounded"))live_bounded=1;else assert(0);}
+    asc_cases();data=slurp(argv[1],&input_bytes);
     rate=(unsigned)strtoul(argv[3],NULL,10);ch=(unsigned)strtoul(argv[4],NULL,10);block=(unsigned)strtoul(argv[5],NULL,10);
     assert(ch>=1&&ch<=2&&(block==960||block==1024));
     if(!strcmp(argv[2],"-")){
         Memory m={0};Input s={0};maktabasauti_decoder_t *d=NULL;
-        s.data=data;s.size=input_bytes;s.seekable=1;
+        s.data=data;s.size=input_bytes;s.seekable=!nonseek_reject;
         assert(open_input(&s,&m,&d,argv[1],0)!=MAKTABASAUTI_OK&&!d&&!s.closed&&!m.live);
         free(data);return 0;
     }
     raw=slurp(argv[2],&pcm_bytes);assert(pcm_bytes&&pcm_bytes%(ch*sizeof(float))==0);frames=pcm_bytes/ch/sizeof(float);
-    if(argc==7&&!strcmp(argv[6],"--bad-tail")){
-        check_bad_tail(data,input_bytes,(const float *)raw,frames,ch,argv[1]);free(data);free(raw);return 0;
+    if(seekable_only){
+        Memory m={0};Input input={0};maktabasauti_decoder_t *d=NULL;input.data=data;input.size=input_bytes;
+        assert(open_input(&input,&m,&d,argv[1],0)!=MAKTABASAUTI_OK&&!d&&!m.live&&!input.closed);
     }
-    assert(argc==6||!strcmp(argv[6],"--oom"));
+    if(bad_tail){
+        check_bad_tail(data,input_bytes,(const float *)raw,frames,ch,argv[1],seekable_only,nonseek_only);free(data);free(raw);return 0;
+    }
     for(unsigned mode=0;mode<4;mode++){
+        if((seekable_only&&mode==2)||(nonseek_only&&mode!=2))continue;
         Memory m={0};Input s={0};maktabasauti_decoder_t *d=NULL;maktabasauti_stream_info_t info;uint64_t actual=0,tell;
         s.data=data;s.size=input_bytes;s.seekable=mode!=2;s.chunk=mode?5:0;
         assert(open_input(&s,&m,&d,argv[1],mode==3)==MAKTABASAUTI_OK);
@@ -125,7 +133,7 @@ int main(int argc,char **argv){
         assert(maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK);
         assert(info.sample_rate==rate&&info.channels==ch&&!strcmp(info.codec_profile,"BSAC"));
         assert(info.total_frames==frames||(!s.seekable&&info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH));
-        const int vm_stream=!strcmp(info.container_name,"audiovm")&&!s.seekable;
+        const int vm_stream=(!strcmp(info.container_name,"audiovm")||live_bounded)&&!s.seekable;
         const size_t open_live=m.live;
         if(vm_stream&&input_bytes>140000u)assert(s.pos<input_bytes); /* metadata + one AU, not the entire input */
         s.armed=mode>=2;
@@ -160,7 +168,7 @@ int main(int argc,char **argv){
         }
         maktabasauti_decoder_close(d);assert(!m.live&&s.closed==1);
     }
-    if(argc==7){
+    if(oom){
         int success=0;
         for(size_t fail=1;fail<256;fail++){
             Memory m={0};Input s={0};maktabasauti_decoder_t *d=NULL;
