@@ -1,7 +1,7 @@
 #ifndef SAUTI_AAC_EP_H
 #define SAUTI_AAC_EP_H
 /* MPEG-4 Audio EP primitives, ISO/IEC 14496-3:2001 with Cor.1:2002.
- * These do not reconstruct EP frames or enable protected audio. */
+ * Protected audio integration remains separate from these primitives. */
 #include <stddef.h>
 #include <stdint.h>
 typedef struct {
@@ -150,4 +150,68 @@ int sauti_aac_ep_rs_class_layout(size_t data_bytes,unsigned capability,size_t *w
  * interpret an EP header, check class CRC, deinterleave or split BSAC frames. */
 int sauti_aac_ep_rs_class_decode(uint8_t *wire,size_t wire_bytes,size_t data_bytes,
     unsigned capability,uint8_t *scratch,size_t scratch_capacity,size_t *corrected_bytes);
+typedef struct {
+    SautiAacEpFrameHeader header;
+    size_t end_bit,data_bytes,scratch_bytes,rs_groups,corrected_bytes,crc_checked;
+    unsigned payload_checked;
+} SautiAacEpRsFrame;
+/* Decode one byte-length EP frame starting at *cursor in MSB-first input.
+ * frame_bits is its exact length; bit_count includes accessible surroundings.
+ * Start may have any bit alignment. Supported: basic header, interleave=0,
+ * one source frame, ONLY RS classes, class CRC 0/8/16/24/32, optional sets,
+ * reordering, joined RS groups, empty classes, and a final until_end class.
+ * Resolves until_end by exact inversion of the final group's wire layout.
+ * Output concatenates class information in ORIGINAL configuration order;
+ * CRC/parity/stuffing are removed. CRC is checked after RS correction.
+ * Empty classes omit CRC even for other configured widths. This is class
+ * data, not a decoded BSAC frame. crc_checked counts checked nonempty classes.
+ * Query: payload=NULL, payload_capacity=0, scratch=NULL, scratch_capacity=0.
+ * Returns requirements/header with payload_checked=0; does not check RS
+ * payload/CRC. Full decode: non-NULL payload (even for zero output), capacity
+ * >=data_bytes, scratch capacity >=scratch_bytes; payload_checked=1 on success.
+ * Scratch holds data_bytes + twice the largest encoded group. No allocation.
+ * 1 success; 0 incomplete/malformed/uncorrectable frame; -1 invalid arguments,
+ * overlap or capacity; -2 unsupported variant. Every failure preserves
+ * cursor, result and payload; scratch may change. Success advances cursor
+ * to end_bit. Used outputs/scratch must be disjoint from all inputs and each
+ * other. Inputs stay immutable. Stuffing values are ignored, count checked.
+ * RS beyond-capability miscorrections remain possible. No SRCPC decoding,
+ * deinterleaving, codec-category mapping, audio synthesis or public epConfig
+ * enablement is performed here. */
+int sauti_aac_ep_rs_frame_decode(const uint8_t *data,size_t bit_count,size_t *cursor,size_t frame_bits,
+    const SautiAacEpConfig *config,const SautiAacEpSet *sets,size_t set_capacity,
+    const SautiAacEpClass *classes,size_t class_capacity,SautiAacEpRsFrame *result,
+    uint8_t *payload,size_t payload_capacity,uint8_t *scratch,size_t scratch_capacity);
+typedef struct {
+    size_t end_bit,coded_bits,distance;
+    unsigned final_state,final_phase;
+} SautiAacEpSrcpcResult;
+/* Fixed-rate SRCPC coding block. rate=0..24 means 8/(8+rate); phase=0..7
+ * selects the first column of the MSB-first puncturing period. terminated
+ * 0/1 adds four state-dependent input tail bits when set. Information bits
+ * may include CRC. This primitive allows an explicit zero-information flush;
+ * an EP framer must OMIT coding altogether for empty classes.
+ * Layout: 1 success, 0 bad arguments/overflow. Distinct outputs are atomic.
+ * Scratch is ceil(information_bits/8) + 2*(information_bits+tail_bits).
+ * SIZE_MAX coded bits is reserved for the metric's unreachable sentinel. */
+int sauti_aac_ep_srcpc_layout(size_t information_bits,unsigned rate,unsigned phase,
+    unsigned terminated,size_t *coded_bits,size_t *scratch_bytes);
+/* Hard-decision, minimum-Hamming-distance Viterbi decode of one fixed-rate
+ * block. initial_state 0..15 packs m1 in bit 0 through m4 in bit 3; use 0
+ * at the start of a new SRC encoding. A terminated block ends in state 0.
+ * Input starts at *cursor, MSB first, with any bit alignment. Output is packed
+ * MSB first, tail removed, unused final output bits zero. Scratch is supplied
+ * by the caller; no allocation. final_phase includes the four tail steps.
+ * 1 unique minimum found; 0 ambiguous minimum; -1 invalid/truncated/capacity
+ * or overlapping used buffers. Every failure preserves cursor, result and
+ * output; scratch may change. distance counts mismatched TRANSMITTED bits,
+ * not corrected information bits or a guaranteed error-correction radius.
+ * Outputs/scratch must be disjoint from input and each other. NULL input is
+ * accepted only for bit_count=0; NULL output/scratch only for zero used sizes.
+ * Does not check CRC, deinterleave, change rates at class boundaries, carry
+ * competing paths across blocks, or integrate protected BSAC playback. */
+int sauti_aac_ep_srcpc_decode(const uint8_t *data,size_t bit_count,size_t *cursor,
+    size_t information_bits,unsigned rate,unsigned phase,unsigned initial_state,unsigned terminated,
+    uint8_t *output,size_t output_capacity,uint8_t *scratch,size_t scratch_capacity,
+    SautiAacEpSrcpcResult *result);
 #endif

@@ -417,3 +417,229 @@ int sauti_aac_ep_rs_class_decode(uint8_t *wire,size_t wire_bytes,size_t data_byt
     }
     memcpy(wire,scratch,wire_bytes);*corrected_bytes=total;return 1;
 }
+
+typedef struct {
+    unsigned first,count,capability,unknown;
+    size_t data_bytes,wire_bytes;
+} EpRsGroup;
+/* Lower bound in a strictly increasing layout, retaining parity gaps. */
+static int rs_class_inverse(size_t wire_bytes,unsigned capability,size_t *data_bytes){
+    size_t low=0,high=wire_bytes;
+    while(low<high){
+        size_t mid=low+(high-low)/2u,bytes,parts;
+        if(!sauti_aac_ep_rs_class_layout(mid,capability,&bytes,&parts)||bytes>=wire_bytes)high=mid;
+        else low=mid+1u;
+    }
+    size_t bytes,parts;
+    if(!sauti_aac_ep_rs_class_layout(low,capability,&bytes,&parts)||bytes!=wire_bytes)return 0;
+    *data_bytes=low;return 1;
+}
+static int rs_frame_disjoint(const uint8_t *data,size_t input_bytes,const SautiAacEpConfig *config,
+    const SautiAacEpSet *sets,const SautiAacEpClass *classes,size_t *cursor,SautiAacEpRsFrame *result,
+    uint8_t *payload,size_t payload_bytes,uint8_t *scratch,size_t scratch_bytes){
+    const void *inputs[4]={data,config,sets,classes};
+    size_t input_sizes[4]={input_bytes,sizeof *config,config->set_count*sizeof *sets,config->class_count*sizeof *classes};
+    const void *outputs[4]={cursor,result,payload,scratch};
+    size_t output_sizes[4]={sizeof *cursor,sizeof *result,payload_bytes,scratch_bytes};
+    for(unsigned i=0;i<4;i++){
+        for(unsigned j=0;j<4;j++)if(rs_overlap(outputs[i],output_sizes[i],inputs[j],input_sizes[j]))return 0;
+        for(unsigned j=0;j<i;j++)if(rs_overlap(outputs[i],output_sizes[i],outputs[j],output_sizes[j]))return 0;
+    }
+    return 1;
+}
+int sauti_aac_ep_rs_frame_decode(const uint8_t *data,size_t bit_count,size_t *cursor,size_t frame_bits,
+    const SautiAacEpConfig *config,const SautiAacEpSet *sets,size_t set_capacity,
+    const SautiAacEpClass *classes,size_t class_capacity,SautiAacEpRsFrame *result,
+    uint8_t *payload,size_t payload_capacity,uint8_t *scratch,size_t scratch_capacity){
+    if(!cursor||!result||(!data&&bit_count)||*cursor>bit_count||
+       (!payload&&payload_capacity)||(!scratch&&scratch_capacity))return -1;
+    if(frame_bits>bit_count-*cursor||frame_bits%8u)return 0;
+    size_t end=*cursor+frame_bits,pos=*cursor;
+    SautiAacEpRsFrame f;SautiAacEpFrameClass active[63];EpRsGroup groups[63];
+    size_t lengths[63],encoded[63],offsets[63];memset(&f,0,sizeof f);f.end_bit=end;
+    int status=sauti_aac_ep_frame_header_parse(data,end,&pos,config,sets,set_capacity,
+        classes,class_capacity,&f.header,active,63);
+    if(status!=1)return status;
+    if(config->concatenated_frames!=1u)return -2;
+    size_t available=end-pos;
+    if(available<f.header.stuffing_bits)return 0;
+    available-=f.header.stuffing_bits;
+    if(available%8u)return 0;
+    available/=8u;
+    unsigned first=0;size_t known_wire=0,maximum_wire=0;
+    memset(groups,0,sizeof groups);
+    for(unsigned i=0;i<f.header.class_count;i++){
+        if(!active[i].fec_type)return -2;
+        lengths[i]=active[i].information_bits/8u;
+        if(lengths[i]&&(active[i].crc_bits%8u))return -2;
+        encoded[i]=lengths[i]+(lengths[i]?active[i].crc_bits/8u:0u);
+        EpRsGroup *g=&groups[f.rs_groups];
+        if(i==first){g->first=i;g->capability=active[i].rate;}
+        if(encoded[i]>SIZE_MAX-g->data_bytes)return 0;
+        g->data_bytes+=encoded[i];g->count++;g->unknown|=active[i].until_end;
+        if(active[i].fec_type==1u){
+            size_t parts;
+            if(g->unknown){
+                size_t total;
+                if(!rs_class_inverse(available-known_wire,g->capability,&total)||total<g->data_bytes)return 0;
+                encoded[i]=total-g->data_bytes;
+                if(encoded[i]){
+                    if(active[i].crc_bits%8u)return -2;
+                    size_t crc_bytes=active[i].crc_bits/8u;
+                    if(encoded[i]<=crc_bytes)return 0; /* empty class has no CRC */
+                    lengths[i]=encoded[i]-crc_bytes;
+                }
+                g->data_bytes=total;
+            }
+            if(!sauti_aac_ep_rs_class_layout(g->data_bytes,g->capability,&g->wire_bytes,&parts)||
+               g->wire_bytes>available-known_wire)return 0;
+            known_wire+=g->wire_bytes;
+            if(g->wire_bytes>maximum_wire)maximum_wire=g->wire_bytes;
+            f.rs_groups++;first=i+1u;
+        }
+    }
+    if(known_wire!=available)return 0;
+    for(unsigned i=0;i<f.header.class_count;i++){
+        if(lengths[i]>SIZE_MAX-f.data_bytes)return 0;
+        f.data_bytes+=lengths[i];offsets[i]=0;
+        for(unsigned j=0;j<f.header.class_count;j++)
+            if(active[j].source_class<active[i].source_class)offsets[i]+=lengths[j];
+    }
+    if(maximum_wire>(SIZE_MAX-f.data_bytes)/2u)return -1;
+    f.scratch_bytes=f.data_bytes+2u*maximum_wire;
+    int query=!payload&&!payload_capacity&&!scratch&&!scratch_capacity;
+    if(!query&&(!payload||payload_capacity<f.data_bytes||scratch_capacity<f.scratch_bytes||
+       (!scratch&&f.scratch_bytes)))return -1;
+    size_t input_bytes=bit_count/8u+(bit_count%8u!=0u);
+    if(!rs_frame_disjoint(data,input_bytes,config,sets,classes,cursor,result,
+        payload,query?0:f.data_bytes,scratch,query?0:f.scratch_bytes))return -1;
+    if(!query){
+        uint8_t *wire=scratch?scratch+f.data_bytes:NULL;
+        uint8_t *work=wire?wire+maximum_wire:NULL;
+        for(size_t group=0;group<f.rs_groups;group++){
+            const EpRsGroup *g=&groups[group];
+            for(size_t i=0;i<g->wire_bytes;i++){
+                unsigned value;
+                if(!read_bits(data,end,&pos,8,&value))return 0;
+                wire[i]=(uint8_t)value;
+            }
+            size_t corrected=0;
+            status=sauti_aac_ep_rs_class_decode(wire,g->wire_bytes,g->data_bytes,
+                g->capability,work,maximum_wire,&corrected);
+            if(status!=1)return status;
+            f.corrected_bytes+=corrected;
+            size_t within=0;
+            for(unsigned j=g->first;j<g->first+g->count;j++){
+                if(lengths[j]&&active[j].crc_bits){
+                    int valid;
+                    if(!sauti_aac_ep_crc_verify(wire+within,encoded[j]*8u,0,lengths[j]*8u,active[j].crc_bits,&valid)||!valid)return 0;
+                    f.crc_checked++;
+                }
+                if(lengths[j])memcpy(scratch+offsets[j],wire+within,lengths[j]);
+                within+=encoded[j];
+            }
+        }
+        if(f.data_bytes)memcpy(payload,scratch,f.data_bytes);
+        f.payload_checked=1;
+    }
+    *result=f;*cursor=end;return 1;
+}
+
+/* Table 1.61 (2009), equivalent to 1.40 corrected by Cor.1:2002.
+ * Each successive parity lane fills this eight-column palette. */
+static unsigned srcpc_mask(unsigned rate,unsigned phase){
+    static const uint8_t palette[9]={0,0x80,0x88,0xa8,0xaa,0xea,0xee,0xfe,0xff};
+    unsigned mask=1;
+    for(unsigned lane=1;lane<4;lane++){
+        unsigned count=rate>8u*(lane-1u)?rate-8u*(lane-1u):0u;
+        if(count>8u)count=8u;
+        if(palette[count]&(0x80u>>phase))mask|=1u<<lane;
+    }
+    return mask;
+}
+static unsigned srcpc_weight(unsigned bits){
+    return (bits&1u)+((bits>>1)&1u)+((bits>>2)&1u)+((bits>>3)&1u);
+}
+int sauti_aac_ep_srcpc_layout(size_t information_bits,unsigned rate,unsigned phase,
+    unsigned terminated,size_t *coded_bits,size_t *scratch_bytes){
+    if(!coded_bits||!scratch_bytes||coded_bits==scratch_bytes||rate>24u||phase>7u||terminated>1u||
+       information_bits>SIZE_MAX-4u*terminated)return 0;
+    size_t steps=information_bits+4u*terminated;
+    size_t output_bytes=information_bits/8u+(information_bits%8u!=0u);
+    if(steps>(SIZE_MAX-output_bytes)/2u||steps/8u>SIZE_MAX/(8u+rate))return 0;
+    size_t coded=(steps/8u)*(8u+rate),extra=0;
+    for(unsigned i=0;i<steps%8u;i++)extra+=srcpc_weight(srcpc_mask(rate,(phase+i)%8u));
+    if(extra>=SIZE_MAX-coded)return 0;
+    *coded_bits=coded+extra;*scratch_bytes=output_bytes+2u*steps;return 1;
+}
+static unsigned srcpc_feedback(unsigned state){return (state^(state>>1)^(state>>3))&1u;}
+int sauti_aac_ep_srcpc_decode(const uint8_t *data,size_t bit_count,size_t *cursor,
+    size_t information_bits,unsigned rate,unsigned phase,unsigned initial_state,unsigned terminated,
+    uint8_t *output,size_t output_capacity,uint8_t *scratch,size_t scratch_capacity,
+    SautiAacEpSrcpcResult *result){
+    size_t coded,needed;
+    if(!cursor||!result||(!data&&bit_count)||initial_state>15u||*cursor>bit_count||
+       !sauti_aac_ep_srcpc_layout(information_bits,rate,phase,terminated,&coded,&needed)||
+       coded>bit_count-*cursor)return -1;
+    size_t output_bytes=information_bits/8u+(information_bits%8u!=0u);
+    if(output_capacity<output_bytes||scratch_capacity<needed||(!output&&output_bytes)||(!scratch&&needed))return -1;
+    const void *buffers[4]={cursor,result,output,scratch};
+    size_t sizes[4]={sizeof *cursor,sizeof *result,output_bytes,needed};
+    size_t input_bytes=bit_count/8u+(bit_count%8u!=0u);
+    for(unsigned i=0;i<4;i++){
+        if(rs_overlap(buffers[i],sizes[i],data,input_bytes))return -1;
+        for(unsigned j=0;j<i;j++)if(rs_overlap(buffers[i],sizes[i],buffers[j],sizes[j]))return -1;
+    }
+    uint8_t next[16][2],symbols[16][2];
+    for(unsigned state=0;state<16;state++)for(unsigned u=0;u<2;u++){
+        next[state][u]=(uint8_t)(((state<<1)&15u)|(u^srcpc_feedback(state)));
+        unsigned m1=state&1u,m2=(state>>1)&1u,m3=(state>>2)&1u;
+        symbols[state][u]=(uint8_t)(u|((m3^m2^m1^u)<<1)|((m3^m1^u)<<2)|((m3^m2^u)<<3));
+    }
+    size_t metric[16],updated[16];uint8_t ways[16]={0},new_ways[16];
+    for(unsigned state=0;state<16;state++)metric[state]=SIZE_MAX;
+    metric[initial_state]=0;ways[initial_state]=1;
+    size_t steps=information_bits+4u*terminated,pos=*cursor;
+    uint8_t *trace=scratch?scratch+output_bytes:NULL;
+    for(size_t step=0;step<steps;step++){
+        unsigned mask=srcpc_mask(rate,(unsigned)((phase+step%8u)%8u)),received=0;
+        for(unsigned lane=0;lane<4;lane++)if(mask&(1u<<lane)){
+            received|=((data[pos/8u]>>(7u-pos%8u))&1u)<<lane;pos++;
+        }
+        trace[2u*step]=trace[2u*step+1u]=0;
+        memset(new_ways,0,sizeof new_ways);
+        for(unsigned state=0;state<16;state++)updated[state]=SIZE_MAX;
+        for(unsigned state=0;state<16;state++)if(ways[state])for(unsigned u=0;u<2;u++){
+            if(step>=information_bits&&u!=srcpc_feedback(state))continue;
+            unsigned target=next[state][u];
+            size_t score=metric[state]+srcpc_weight((symbols[state][u]^received)&mask);
+            if(score<updated[target]){
+                updated[target]=score;new_ways[target]=ways[state];
+                unsigned bit=1u<<(target%8u);size_t index=2u*step+target/8u;
+                trace[index]=(uint8_t)((trace[index]&~bit)|((state&8u)?bit:0u));
+            }else if(score==updated[target])new_ways[target]=2; /* saturate path multiplicity */
+        }
+        memcpy(metric,updated,sizeof metric);memcpy(ways,new_ways,sizeof ways);
+    }
+    unsigned final=0,multiplicity=0;size_t best=SIZE_MAX;
+    for(unsigned state=0;state<(terminated?1u:16u);state++)if(ways[state]){
+        if(metric[state]<best){best=metric[state];final=state;multiplicity=ways[state];}
+        else if(metric[state]==best)multiplicity=2;
+    }
+    if(multiplicity!=1u)return 0;
+    if(output_bytes)memset(scratch,0,output_bytes);
+    unsigned state=final;
+    for(size_t step=steps;step;step--){
+        size_t t=step-1u;
+        unsigned predecessor=(state>>1)|(((trace[2u*t+state/8u]>>(state%8u))&1u)<<3);
+        unsigned u=(state&1u)^srcpc_feedback(predecessor);
+        if(t<information_bits&&u)scratch[t/8u]|=(uint8_t)(0x80u>>(t%8u));
+        state=predecessor;
+    }
+    if(state!=initial_state)return 0;
+    SautiAacEpSrcpcResult r;memset(&r,0,sizeof r);
+    r.end_bit=pos;r.coded_bits=coded;r.distance=best;
+    r.final_state=final;r.final_phase=(unsigned)((phase+steps%8u)%8u);
+    if(output_bytes)memcpy(output,scratch,output_bytes);
+    *result=r;*cursor=pos;return 1;
+}
