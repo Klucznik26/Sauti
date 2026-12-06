@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from test_bsac_vm import ROOT
 from test_bsac_ep_config import encode as config_encode
-from test_bsac_ep_frame_header import expanded, protected, RS_RATES, CRCS, DYNAMIC_CRCS
+from test_bsac_ep_frame_header import expanded, protected, protected_header, RS_RATES, CRCS, DYNAMIC_CRCS
 from test_bsac_ep_rs_class import class_encode
 from test_bsac_ep_crc import remainder
 
@@ -24,7 +24,7 @@ def main():
         with path.open('wb') as f:
             def case(sets, choice=0, offset=0, stuffing=1, damage=0, bad_group=None,
                      trim=0, extra=b'', header_errors=False, expected_status=None,
-                     rs_miscorrection=False, **options):
+                     rs_miscorrection=False, header_bad_crc=False, **options):
                 nonlocal count
                 config, cbits, _ = config_encode(sets, offset=7-offset, stuffing=stuffing, **options)
                 variants = expanded(sets);source, selected = variants[choice]
@@ -60,11 +60,12 @@ def main():
                 assert not pending
                 pred = protected(choice, (len(variants)-1).bit_length())
                 width = len(attrs)+(3 if stuffing else 0)
-                encoded_length = len(protected(0, width)) if width <= 16 else 0
+                encoded_length = len(protected_header(0, width, options.get('header', 0), options.get('hr', 0), options.get('hc', 0)))
                 pad = (-(len(pred)+encoded_length)) % 8
                 if stuffing:
                     attrs += f'{pad:03b}'
-                attrib = protected(int(attrs, 2) if attrs else 0, width) if width <= 16 else ''
+                attrib = protected_header(int(attrs, 2) if attrs else 0, width, options.get('header', 0),
+                                          options.get('hr', 0), options.get('hc', 0), header_bad_crc)
                 header = pred+attrib;header_changed = 0
                 if header_errors:
                     if pred:
@@ -102,9 +103,11 @@ def main():
                 # For unsupported header sizes, still supply a byte-length frame.
                 frame += '0'*(-len(frame) % 8)
                 status = 1
-                if width > 16 or options.get('it', 0) or options.get('frames', 1) != 1 or any(
+                if options.get('it', 0) or options.get('frames', 1) != 1 or any(
                         c['fec'] == 0 or (c['body'] and crc_width(c) % 8) for _, c in selected):
                     status = -2
+                if header_bad_crc:
+                    status = 0
                 if bad_order:
                     status = -1
                 if expected_status is not None:
@@ -211,6 +214,15 @@ def main():
             # Empty until-end has no CRC; a CRC-only remaining segment is invalid.
             case([([cl(b'', rate=0, crc=8, le=1, lb=0)], 0)], extra=b'X', expected_status=0)
             case([([cl(b'x', rate=127, crc=8)], 0)], rs_miscorrection=True)
+            for rate in range(25):
+                for crc in (0, 5, 16, 18):
+                    case([([cl(b'long', le=1, lb=15, crc=8)], 0)], header=1, hr=rate, hc=crc,
+                         offset=(rate+crc) % 8, damage=1)
+            for crc in (1, 5, 8, 16, 17, 18):
+                case([([cl(b'long', le=1, lb=15, crc=16)], 0)], header=1, hr=24, hc=crc,
+                     header_errors=True, damage=1)
+                case([([cl(b'long', le=1, lb=15)], 0)], header=1, hr=24, hc=crc, header_bad_crc=True)
+            case([([cl(b'long', le=1, lb=15)], 0)], header_bad_crc=True)
             for _ in range(50):
                 rate = rng.choice((0, 1, 2, 8, 64, 127));n = rng.randrange(1, 5)
                 permutation = list(range(n));rng.shuffle(permutation)
@@ -226,7 +238,7 @@ def main():
         result = subprocess.run([str(a.native.resolve()), str(path)], capture_output=True, timeout=180)
         assert result.returncode == 0, result.stdout.decode(errors='replace')+result.stderr.decode(errors='replace')
         print(result.stdout.decode().strip())
-        print(f'EP RS frame oracle: {count} vectors, all capabilities, bit offsets, grouped/reordered/optional classes and until_end')
+        print(f'EP RS frame oracle: {count} vectors, all capabilities, bit offsets, grouped/reordered/optional classes, until_end and long headers')
 
 
 if __name__ == '__main__':

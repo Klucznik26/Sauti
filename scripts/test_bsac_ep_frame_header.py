@@ -15,6 +15,8 @@ import tempfile
 from test_bsac_vm import ROOT
 from test_bsac_ep_config import encode as config_encode
 from test_bsac_ep_header import CODES, encode as cyclic_encode
+from test_bsac_ep_srcpc import encode as srcpc_encode
+from test_bsac_ep_crc import remainder
 
 RATES = (0, 3, 4, 6, 8, 12, 16, 24)
 RS_RATES = (0, 1, 2, 4, 8, 16, 32, 64)
@@ -35,6 +37,24 @@ def protected(value, bits):
             n = bits + max(exponents)
             return f'{cyclic_encode(value, polynomial):0{n}b}'
     raise ValueError(bits)
+
+
+
+def protected_header(value, bits, header=0, hr=0, hc=0, bad_crc=False):
+    if bits <= 16:
+        assert not bad_crc
+        return protected(value, bits)
+    width = CRCS[hc] if header else 4
+    rate = hr if header else 8
+    message = f'{value:0{bits}b}'
+    if width:
+        crc = remainder(value, width) ^ ((1 << width)-1)
+        if bad_crc:
+            crc ^= 1
+        message += f'{crc:0{width}b}'
+    else:
+        assert not bad_crc
+    return srcpc_encode(message, rate, 0, 0, 1)[0]
 
 
 def expanded(sets):
@@ -60,7 +80,7 @@ def main():
         with path.open('wb') as f:
             def case(sets, choice=0, offset=0, cfg_offset=0, stuffing=0, stuff_value=0,
                      error_pred=0, error_attr=0, invalid_choice=False, unsupported=False,
-                     uncorrectable=None,
+                     uncorrectable=None, header_bad_crc=False,
                      **kwargs):
                 nonlocal count
                 config, cbits, _ = config_encode(sets, offset=cfg_offset, stuffing=stuffing, **kwargs)
@@ -108,7 +128,7 @@ def main():
                     status = -1
                 elif invalid_choice or uncorrectable:
                     status = 0
-                elif (unsupported or len(attrs) > 16 or
+                elif (unsupported or
                       kwargs.get('it', 0)):
                     status = -2
                 elif any(row[2] for row in rows[:-1]):
@@ -128,10 +148,13 @@ def main():
                 unaligned = any(row[5] and not row[2] and row[1] % 8 for row in rows)
                 if status == 1 and (bad_chain or unaligned):
                     status = 0
+                if header_bad_crc and status == 1:
+                    status = 0
                 if status != 1:
                     rows = []
                 pred = protected(choice, pred_bits) if pred_bits <= 16 else ''
-                attrib = protected(int(attrs, 2) if attrs else 0, len(attrs)) if len(attrs) <= 16 else ''
+                attrib = protected_header(int(attrs, 2) if attrs else 0, len(attrs), kwargs.get('header', 0),
+                                          kwargs.get('hr', 0), kwargs.get('hc', 0), header_bad_crc)
                 if uncorrectable:
                     width = pred_bits if uncorrectable == 'pred' else len(attrs)
                     valid = [int(protected(message, width), 2) for message in range(1 << width)]
@@ -255,6 +278,27 @@ def main():
             case([([dict(order=j) for j in range(63)], 1)])
             case([([dict(order=62-j, length=j) for j in range(63)], 1)])
             case([([dict(order=0), dict(order=0, opt=1)], 1)], choice=1)
+            # All extended header rates and static CRC widths. 14+3=17 bits
+            # crosses the basic/SRCPC boundary and exercises nonbyte CRC positions.
+            long_class = dict(le=1, lb=14, vlength=1234, re=1, vrate=7)
+            assert len(protected_header(0, 17)) == 50
+            for rate, crc in itertools.product(range(25), range(19)):
+                case([([long_class], 0)], header=1, hr=rate, hc=crc, offset=(rate+crc) % 8)
+            for crc in range(19):
+                case([([long_class], 0)], header=1, hr=24, hc=crc, error_attr=1)
+                if crc:
+                    case([([long_class], 0)], header=1, hr=24, hc=crc, header_bad_crc=True)
+            case([([long_class], 0)], header_bad_crc=True)
+            case([([long_class], 0)], error_attr=1)
+            # Values beyond a 32-bit accumulator, all flags, 63-class maximum.
+            for n in (2, 3, 8, 63):
+                cls = [dict(le=1, lb=15, vlength=(j*31+17) % 32768, re=1,
+                            vrate=j%8, ce=1, vcrc=(j+3)%8, order=n-1-j) for j in range(n)]
+                case([(cls, 1)], header=1, hr=24, hc=18, stuffing=1, error_attr=1, offset=7)
+                case([(cls, 1)], header=1, hr=24, hc=18, stuffing=1, header_bad_crc=True)
+            for choice in range(4):
+                cls = [dict(long_class, opt=1), dict(long_class, opt=1), dict(re=1, vrate=4)]
+                case([(cls, 0)], choice, stuffing=1, header=1, hr=24, hc=16, error_pred=1)
             # RS static capability is a count, not a SRCPC rate index.
             for capability in range(128):
                 case([([dict(fec=1, rate=capability, length=8)], 0)])
@@ -334,7 +378,7 @@ def main():
         result = subprocess.run([str(a.native.resolve()), str(path)], capture_output=True, timeout=120)
         assert result.returncode == 0, result.stdout.decode(errors='replace') + result.stderr.decode(errors='replace')
         print(result.stdout.decode().strip())
-        print(f'EP interpretation oracle: {count} vectors, corrected optional-class order, permutations, SRCPC/RS rates and chains, all basic widths')
+        print(f'EP interpretation oracle: {count} vectors, corrected optional-class order, permutations, SRCPC/RS rates and chains, block/SRCPC headers')
 
 
 if __name__ == '__main__':
