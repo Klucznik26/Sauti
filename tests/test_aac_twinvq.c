@@ -142,6 +142,119 @@ static void test_random(void) {
     }
 }
 
+/* Fail the selected allocation and track ownership, including duplicates. */
+typedef struct {
+    size_t calls,fail_at,live;
+    void *blocks[1024];
+} TvqAlloc;
+static void *MAKTABASAUTI_CALL tvq_test_alloc(void *user,size_t size){
+    TvqAlloc *a=(TvqAlloc *)user;
+    a->calls++;
+    CHECK(size>0,"zero allocation");
+    if(a->fail_at==a->calls)return NULL;
+    if(a->live>=sizeof a->blocks/sizeof a->blocks[0]){
+        CHECK(0,"allocation tracker full");return NULL;
+    }
+    void *p=malloc(size);
+    if(p)a->blocks[a->live++]=p;
+    return p;
+}
+static void MAKTABASAUTI_CALL tvq_test_free(void *user,void *ptr){
+    TvqAlloc *a=(TvqAlloc *)user;
+    if(!ptr){CHECK(0,"allocator received free(NULL)");return;}
+    size_t i=0;
+    while(i<a->live&&a->blocks[i]!=ptr)i++;
+    if(i==a->live){CHECK(0,"pointer not owned by allocator");return;}
+    a->blocks[i]=a->blocks[--a->live];
+    free(ptr);
+}
+static void test_allocator(void){
+    for(size_t f=0;f<sizeof fixtures/sizeof fixtures[0];f++){
+        char path[256];size_t na=0;
+        const uint8_t *au[64];size_t len[64];
+        const Fixture *cfg=&fixtures[f];
+        snprintf(path,sizeof path,"tests/data/twinvq/twinvq_%s.aus",cfg->name);
+        uint8_t *aus=slurp(path,&na);
+        if(!aus){CHECK(0,"%s: allocator fixture missing",cfg->name);continue;}
+        size_t nau=split(aus,na,au,len,64);
+        if(nau<2u){CHECK(0,"%s: allocator fixture too short",cfg->name);free(aus);continue;}
+        TvqAlloc a={0};
+        maktabasauti_allocator_t allocator={sizeof allocator,&a,tvq_test_alloc,NULL,tvq_test_free};
+        const size_t per=(size_t)cfg->block*cfg->channels;
+        float pcm[2048],expected[2048],sentinel[2048];
+        double spec[2][1024];
+        SautiAacReason why;
+        /* Both constructor allocation sites must unwind without leaks. */
+        for(size_t fail=1;fail<=2;fail++){
+            a.fail_at=a.calls+fail;
+            SautiAacTwinVq *bad=sauti_aac_twinvq_new_with_allocator(cfg->rate_index,cfg->channels,cfg->block,len[0],&allocator);
+            CHECK(!bad,"%s: constructor accepted allocation failure %zu",cfg->name,fail);
+            sauti_aac_twinvq_free(bad);
+            CHECK(a.live==0,"%s: constructor leaked",cfg->name);
+        }
+        a.fail_at=0;
+        maktabasauti_allocator_t invalid=allocator;invalid.free=NULL;
+        size_t calls=a.calls;
+        SautiAacTwinVq *bad=sauti_aac_twinvq_new_with_allocator(cfg->rate_index,cfg->channels,cfg->block,len[0],&invalid);
+        CHECK(!bad&&a.calls==calls,"%s: invalid allocator accepted",cfg->name);
+        sauti_aac_twinvq_free(bad);
+        invalid=allocator;invalid.struct_size=(uint32_t)offsetof(maktabasauti_allocator_t,free);
+        bad=sauti_aac_twinvq_new_with_allocator(cfg->rate_index,cfg->channels,cfg->block,len[0],&invalid);
+        CHECK(!bad&&a.calls==calls,"%s: truncated allocator accepted",cfg->name);
+        sauti_aac_twinvq_free(bad);
+        SautiAacTwinVq *t=sauti_aac_twinvq_new_with_allocator(cfg->rate_index,cfg->channels,cfg->block,len[0],&allocator);
+        SautiAacTwinVq *ref=sauti_aac_twinvq_new(cfg->rate_index,cfg->channels,cfg->block,len[0]);
+        CHECK(t&&ref&&a.live==2,"%s: custom constructor",cfg->name);
+        if(t&&ref){
+            calls=a.calls;
+            CHECK(sauti_aac_twinvq_decode(t,au[0],len[0],pcm,&why),"%s: warm-up custom",cfg->name);
+            CHECK(a.calls==calls+1&&a.live==2,"%s: warm-up allocation count",cfg->name);
+            CHECK(sauti_aac_twinvq_decode(ref,au[0],len[0],expected,&why),"%s: warm-up default",cfg->name);
+            CHECK(!memcmp(pcm,expected,per*sizeof(float)),"%s: warm-up PCM differs",cfg->name);
+            unsigned ws=0,shape=0,ws2=0,shape2=0;
+            for(unsigned ch=0;ch<cfg->channels;ch++)
+                memcpy(spec[ch],sauti_aac_twinvq_last_spectrum(t,ch,&ws,&shape),cfg->block*sizeof(double));
+            for(size_t fail=1;fail<=2;fail++){
+                a.fail_at=a.calls+fail;
+                SautiAacTwinVq *dup=sauti_aac_twinvq_dup(t);
+                CHECK(!dup,"%s: duplicate accepted allocation failure %zu",cfg->name,fail);
+                sauti_aac_twinvq_free(dup);
+                CHECK(a.live==2,"%s: duplicate failure leaked",cfg->name);
+            }
+            a.fail_at=0;calls=a.calls;
+            SautiAacTwinVq *dup=sauti_aac_twinvq_dup(t);
+            CHECK(dup&&a.live==4&&a.calls==calls+2,"%s: custom duplicate",cfg->name);
+            for(size_t k=1;k<nau;k++){
+                for(size_t i=0;i<per;i++)sentinel[i]=pcm[i]=123.25f;
+                a.fail_at=a.calls+1;calls=a.calls;
+                CHECK(!sauti_aac_twinvq_decode(t,au[k],len[k],pcm,&why),"%s: OOM frame %zu decoded",cfg->name,k);
+                CHECK(a.calls==calls+1&&a.live==(dup?4u:2u),"%s: frame failure allocation accounting",cfg->name);
+                CHECK(!memcmp(pcm,sentinel,per*sizeof(float)),"%s: OOM changed PCM",cfg->name);
+                for(unsigned ch=0;ch<cfg->channels;ch++){
+                    const double *sp=sauti_aac_twinvq_last_spectrum(t,ch,&ws2,&shape2);
+                    CHECK(ws==ws2&&shape==shape2&&!memcmp(sp,spec[ch],cfg->block*sizeof(double)),"%s: OOM changed spectrum",cfg->name);
+                }
+                a.fail_at=0;calls=a.calls;
+                CHECK(sauti_aac_twinvq_decode(t,au[k],len[k],pcm,&why),"%s: retry %zu",cfg->name,k);
+                CHECK(a.calls==calls+1&&a.live==(dup?4u:2u),"%s: frame must use exactly one allocation",cfg->name);
+                CHECK(sauti_aac_twinvq_decode(ref,au[k],len[k],expected,&why),"%s: default frame %zu",cfg->name,k);
+                CHECK(!memcmp(pcm,expected,per*sizeof(float)),"%s: OOM retry PCM differs",cfg->name);
+                if(dup){
+                    CHECK(sauti_aac_twinvq_decode(dup,au[k],len[k],expected,&why),"%s: duplicate frame %zu",cfg->name,k);
+                    CHECK(!memcmp(pcm,expected,per*sizeof(float)),"%s: duplicate PCM differs",cfg->name);
+                }
+                for(unsigned ch=0;ch<cfg->channels;ch++)
+                    memcpy(spec[ch],sauti_aac_twinvq_last_spectrum(t,ch,&ws,&shape),cfg->block*sizeof(double));
+            }
+            sauti_aac_twinvq_free(dup);
+        }
+        sauti_aac_twinvq_free(t);sauti_aac_twinvq_free(ref);
+        CHECK(a.live==0,"%s: allocator leaked %zu blocks",cfg->name,a.live);
+        free(aus);
+    }
+    puts("TwinVQ allocator: constructor/duplicate OOM, frame OOM/retry, PCM, spectrum and allocation ownership");
+}
+
 /* through the engine: an MP4 with the AudioSpecificConfig of object type 7 */
 static void test_engine(void) {
     maktabasauti_open_params_t p; maktabasauti_decoder_t *d = NULL; maktabasauti_stream_info_t info; size_t ng;
@@ -149,7 +262,10 @@ static void test_engine(void) {
     size_t nfile; uint8_t *file = slurp("tests/data/twinvq/twinvq_m22k.mp4", &nfile);
     float *pcm = (float *)malloc(20u * 1024u * sizeof(float)); size_t got = 0, total = 0; maktabasauti_result_t r;
     if (!gold || !file || !pcm) { CHECK(0, "mp4 fixture missing"); free(gold); free(file); free(pcm); return; }
+    TvqAlloc a={0};
+    maktabasauti_allocator_t allocator={sizeof allocator,&a,tvq_test_alloc,NULL,tvq_test_free};
     memset(&p, 0, sizeof p); p.struct_size = sizeof p; p.abi_version = MAKTABASAUTI_ABI_VERSION;
+    p.allocator=&allocator;
     CHECK(maktabasauti_io_from_memory(file, nfile, NULL, &p.io) == MAKTABASAUTI_OK, "io");
     r = maktabasauti_decoder_open(&p, &d);
     CHECK(r == MAKTABASAUTI_OK, "open %d", (int)r);
@@ -169,6 +285,7 @@ static void test_engine(void) {
           if (got == 1024u) CHECK(worst_step(buf, gold + 7u * 1024u + 100u, 1024u) <= 0.502, "PCM after seek differs (LTP and overlap history rebuilt from the start)"); }
         maktabasauti_decoder_close(d);
     }
+    CHECK(a.calls>0&&a.live==0,"public engine allocator: %zu calls, %zu live blocks",a.calls,a.live);
     free(gold); free(file); free(pcm);
 }
 
@@ -176,6 +293,7 @@ int main(void) {
     test_fixtures();
     test_atomic();
     test_random();
+    test_allocator();
     test_engine();
     if (g_failures) { printf("%d failure(s)\n", g_failures); return 1; }
     puts("PASS TwinVQ: fixtures vs the reference decoder, copies, atomic refusal, random units, engine and seek");
