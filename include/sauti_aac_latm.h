@@ -8,7 +8,7 @@
  *
  * Obslugiwane: audioMuxVersion 0 i 1, jeden program i jedna warstwa, allStreamsSameTimeFraming = 1, frameLengthType 0, dowolna liczba subramek, useSameStreamMux (konfiguracja
  * powtarzana i pomijana), AudioSpecificConfig AAC-LC / SBR (AOT 5) / PS (AOT 29) jawnie i niejawnie (rozszerzenie 0x2B7 / 0x548), otherData i CRC pomijane.
- * Tylko strumieniowo (sauti_aac_latm_convert_element, silnik): BSAC (AOT 22, mono/stereo, 1024/960; takze frameLengthType 1, 20..531 bajtow/AU), AAC-LD / ELD, ER, Main / LTP oraz USAC (AOT 42, konfiguracje kanalow 1..7; ASC do 96 bajtow, patrz sauti_aac_latm_usac_asc).
+ * Tylko strumieniowo (sauti_aac_latm_convert_element, silnik): TwinVQ (AOT 7, mono/stereo, 1024/960, frameLengthType 0/1, bez rozszerzen ASC), BSAC (AOT 22, mono/stereo, 1024/960; takze frameLengthType 1, 20..531 bajtow/AU), AAC-LD / ELD, ER, Main / LTP oraz USAC (AOT 42, konfiguracje kanalow 1..7; ASC do 96 bajtow, patrz sauti_aac_latm_usac_asc).
  * Nieobslugiwane (0, bez PCM zastepczego): inne AOT, ramka 960, channelConfiguration 0 (PCE), kilka programow/warstw, CELP/HVXC, zmiana konfiguracji w trakcie strumienia,
  * LATM bez ramowania LOAS (nie jest samosynchronizujacy). */
 typedef struct {
@@ -25,7 +25,7 @@ int sauti_aac_latm_to_adts(const uint8_t *data,size_t size,uint8_t **adts,size_t
 /* Test prefiksu: synchronizacja LOAS na poczatku i druga na koncu pierwszego elementu (odrzuca przypadkowe dane). */
 int sauti_aac_latm_probe(const uint8_t *data,size_t size);
 
-/* STRUMIENIOWO (po jednym elemencie LOAS): konwersja AudioMuxElement (bez 3-bajtowego naglowka LOAS) do ramek ADTS.  Stan trzyma konfiguracje strumienia (AudioSpecificConfig z pierwszego
+/* STRUMIENIOWO (po jednym elemencie LOAS): konwersja AudioMuxElement (bez 3-bajtowego naglowka LOAS) do ramek ADTS lub wewnetrznych ramek silnika (np. TwinVQ/BSAC; nie sa ADTS).  Stan trzyma konfiguracje strumienia (AudioSpecificConfig z pierwszego
  * elementu, stala; zmiana = blad).  Wynik: 1 = n >= 1 ramek ADTS w out (dlugosci w lens[]), 0 = element pominiety (brak konfiguracji / brak danych audio: tak jak w pelnej konwersji),
  * -1 = uszkodzony element (po wczesniejszej poprawnej konfiguracji), -2 = zmiana konfiguracji w trakcie strumienia (nieobslugiwana). */
 typedef struct { uint64_t opaque[48]; } SautiAacLatmState;
