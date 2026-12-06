@@ -63,7 +63,8 @@ typedef enum {
     SAUTI_AAC_REASON_INVALID_TRAILING,
     SAUTI_AAC_REASON_INVALID_SYNTH,
     SAUTI_AAC_REASON_UNSUPPORTED_HISTORY,
-    SAUTI_AAC_REASON_MID_SIDE
+    SAUTI_AAC_REASON_MID_SIDE,
+    SAUTI_AAC_REASON_NO_MEMORY
 } SautiAacReason;
 const char *sauti_aac_reason_name(SautiAacReason reason);
 /* Pojedynczy element kanalowy (ID_SCE = 0 albo ID_LFE = 3) od pozycji `*bit_offset` wskazujacej na jego id; pomija poprzedzajace elementy FIL (nie-SBR).  Dla wieloelementowych
