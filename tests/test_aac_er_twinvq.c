@@ -549,9 +549,10 @@ static int wr_trex(Wr *w, uint32_t id) {
     wr_close(w, t);
     return 1;
 }
-/* omit_shape drops class 1 from the last fragment, so the two counts no longer match. */
-static uint8_t *build_mp4_ep1_frag(const Fixture *fx, const uint8_t *const *c0, const size_t *n0, const uint8_t *const *c1, const size_t *n1, size_t nau, int omit_shape, size_t *out_n) {
-    Wr w = {0}; uint8_t asc[8]; size_t asc_len, mid, from;
+/* omit_shape drops class 1 from the last fragment, so the two counts no longer match.
+ * one_each puts one access unit in each moof, class 0 then class 1. A non-seekable reader can play that order. */
+static uint8_t *build_mp4_ep1_frag(const Fixture *fx, const uint8_t *const *c0, const size_t *n0, const uint8_t *const *c1, const size_t *n1, size_t nau, int omit_shape, int one_each, size_t *out_n) {
+    Wr w = {0}; uint8_t asc[8]; size_t asc_len, from;
     const unsigned rate = fixture_rate(fx->rate_index);
     uint32_t seq = 1;
     asc_len = asc21(asc, sizeof asc, fx->rate_index, 0, fx->channels, fx->block == 960u, 0, 0, 1);
@@ -564,12 +565,19 @@ static uint8_t *build_mp4_ep1_frag(const Fixture *fx, const uint8_t *const *c0, 
       if (!wr_aac_trak(&w, 1, 0, fx, asc, asc_len, NULL, 0, NULL)) goto bad;
       if (!wr_aac_trak(&w, 2, 1, fx, asc, asc_len, NULL, 0, NULL)) goto bad;
       wr_close(&w, moov); }
-    mid = nau > 1u ? nau / 2u : nau;
-    for (from = 0; from < nau; ) {
-        size_t to = from == 0u ? mid : nau;
-        int with_shape = !(omit_shape && to == nau);
-        if (!wr_fragment(&w, seq++, c0, n0, c1, n1, from, to, with_shape)) goto bad;
-        from = to;
+    if (one_each) {
+        for (from = 0; from < nau; from++) {
+            int with_shape = !(omit_shape && from + 1u == nau);
+            if (!wr_fragment(&w, seq++, c0, n0, c1, n1, from, from + 1u, with_shape)) goto bad;
+        }
+    } else {
+        size_t mid = nau > 1u ? nau / 2u : nau;
+        for (from = 0; from < nau; ) {
+            size_t to = from == 0u ? mid : nau;
+            int with_shape = !(omit_shape && to == nau);
+            if (!wr_fragment(&w, seq++, c0, n0, c1, n1, from, to, with_shape)) goto bad;
+            from = to;
+        }
     }
     *out_n = w.n; return w.b;
 bad:
@@ -752,6 +760,59 @@ static void refuse_open(const char *what, const Fixture *fx, uint8_t *file, size
     if (d) maktabasauti_decoder_close(d); else if (opened && p.io.close) p.io.close(p.io.user);
     free(file);
 }
+/* Non-seekable input. cap limits each read so a frame resumes across class 0 and class 1. */
+typedef struct { const uint8_t *p; size_t n, pos; unsigned cap; int closed, armed, calls; } LiveIo;
+static int64_t MAKTABASAUTI_CALL live_read(void *user, void *dst, size_t bytes) {
+    LiveIo *s = (LiveIo *)user;
+    size_t left = s->pos < s->n ? s->n - s->pos : 0;
+    if (s->armed && ++s->calls % 7u == 0u) return MAKTABASAUTI_E_WOULD_BLOCK;
+    if (bytes > left) bytes = left;
+    if (s->cap && bytes > s->cap) bytes = s->cap;
+    if (!bytes) return 0;
+    memcpy(dst, s->p + s->pos, bytes);
+    s->pos += bytes;
+    return (int64_t)bytes;
+}
+static void MAKTABASAUTI_CALL live_close(void *user) { ((LiveIo *)user)->closed++; }
+static void live_bind(maktabasauti_open_params_t *p, LiveIo *io) {
+    memset(p, 0, sizeof *p);
+    p->struct_size = sizeof *p;
+    p->abi_version = MAKTABASAUTI_ABI_VERSION;
+    p->io.struct_size = sizeof p->io;
+    p->io.user = io;
+    p->io.read = live_read;
+    p->io.close = live_close;
+}
+static int play_live(const Fixture *fx, const uint8_t *file, size_t nfile, const int16_t *gold, size_t nau) {
+    LiveIo io = { file, nfile, 0, 7u, 0, 0, 0 };
+    maktabasauti_open_params_t p; maktabasauti_decoder_t *d = NULL; maktabasauti_stream_info_t info;
+    maktabasauti_result_t r; const size_t per = (size_t)fx->block * fx->channels; float pcm[2048];
+    live_bind(&p, &io);
+    r = maktabasauti_decoder_open(&p, &d);
+    CHECK(r == MAKTABASAUTI_OK && d, "%s live mp4: open %d", fx->name, (int)r);
+    if (!d) { if (!io.closed && p.io.close) p.io.close(p.io.user); return 0; }
+    memset(&info, 0, sizeof info); info.struct_size = sizeof info;
+    CHECK(maktabasauti_decoder_get_info(d, &info) == MAKTABASAUTI_OK && info.channels == fx->channels && info.sample_rate == fixture_rate(fx->rate_index) && !strcmp(info.codec_profile, "ER TwinVQ") && !strcmp(info.container_name, "mp4") && info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH && !(info.flags & MAKTABASAUTI_STREAM_SEEKABLE), "%s live mp4: info %u ch %u Hz %s frames %llu flags %u", fx->name, (unsigned)info.channels, (unsigned)info.sample_rate, info.codec_profile, (unsigned long long)info.total_frames, (unsigned)info.flags);
+    { uint64_t actual = 0; CHECK(maktabasauti_decoder_seek(d, 0, 0, &actual) == MAKTABASAUTI_E_NOT_SEEKABLE, "%s live mp4: seek", fx->name); }
+    io.armed = 1;
+    for (size_t k = 0; k < nau; k++) {
+        size_t got = 0; unsigned tries = 0;
+        do { r = maktabasauti_decoder_read(d, pcm, fx->block, MAKTABASAUTI_FORMAT_F32, &got); } while (r == MAKTABASAUTI_E_WOULD_BLOCK && ++tries < 100000u);
+        if (r != MAKTABASAUTI_OK || got != fx->block) { CHECK(0, "%s live mp4: read %zu (%d, %zu)", fx->name, k, (int)r, got); break; }
+        CHECK(worst_step(pcm, gold + k * per, per) <= 0.502, "%s live mp4: PCM %zu differs by %.4f", fx->name, k, worst_step(pcm, gold + k * per, per));
+    }
+    { size_t got = 0; unsigned tries = 0; do { r = maktabasauti_decoder_read(d, pcm, fx->block, MAKTABASAUTI_FORMAT_F32, &got); } while (r == MAKTABASAUTI_E_WOULD_BLOCK && ++tries < 100000u); CHECK(r == MAKTABASAUTI_EOF && !got, "%s live mp4: EOF", fx->name); }
+    maktabasauti_decoder_close(d);
+    return 1;
+}
+static void refuse_live(const char *what, const Fixture *fx, uint8_t *file, size_t nfile) {
+    LiveIo io = { file, nfile, 0, 0, 0, 0, 0 };
+    maktabasauti_open_params_t p; maktabasauti_decoder_t *d = NULL;
+    live_bind(&p, &io);
+    CHECK(file && nfile && maktabasauti_decoder_open(&p, &d) != MAKTABASAUTI_OK && !d, "%s: %s", fx->name, what);
+    if (d) maktabasauti_decoder_close(d); else if (!io.closed && p.io.close) p.io.close(p.io.user);
+    free(file);
+}
 static void test_public(void) {
     uint8_t asc[8]; SautiAacMp4Info info;
     size_t n = asc21(asc, sizeof asc, 7, 0, 1, 0, 0, 0, 0);
@@ -846,9 +907,12 @@ static void test_public(void) {
                 uint8_t *file = build_mp4_ep1(x, c0, n0, c1, n1, nau, 1u, 0, &nfile);
                 if (!file) CHECK(0, "%s: epConfig 1 mp4", x->name);
                 else { play_all("mp4", x, file, nfile, gold, nau, NULL); free(file); }
-                nfile = 0; file = build_mp4_ep1_frag(x, c0, n0, c1, n1, nau, 0, &nfile);
+                nfile = 0; file = build_mp4_ep1_frag(x, c0, n0, c1, n1, nau, 0, 0, &nfile);
                 if (!file) CHECK(0, "%s: epConfig 1 fragmented mp4", x->name);
                 else { play_all("mp4", x, file, nfile, gold, nau, NULL); free(file); }
+                nfile = 0; file = build_mp4_ep1_frag(x, c0, n0, c1, n1, nau, 0, 1, &nfile);
+                if (!file) CHECK(0, "%s: live epConfig 1 mp4", x->name);
+                else { play_live(x, file, nfile, gold, nau); free(file); }
                 if (f == 0u) {
                     nfile = 0; file = build_mp4(x, au, len, nau, 1u, &nfile);
                     refuse_open("single-track epConfig 1", x, file, nfile);
@@ -860,8 +924,12 @@ static void test_public(void) {
                     refuse_open("epConfig 1 with both tracks dependent", x, file, nfile);
                     nfile = 0; file = build_mp4_ep1(x, c0, n0, c1, n1, nau, 1u, 1, &nfile);
                     refuse_open("epConfig 1 sample-count mismatch", x, file, nfile);
-                    nfile = 0; file = build_mp4_ep1_frag(x, c0, n0, c1, n1, nau, 1, &nfile);
+                    nfile = 0; file = build_mp4_ep1_frag(x, c0, n0, c1, n1, nau, 1, 0, &nfile);
                     refuse_open("epConfig 1 fragmented sample-count mismatch", x, file, nfile);
+                    nfile = 0; file = build_mp4_ep1(x, c0, n0, c1, n1, nau, 1u, 0, &nfile);
+                    refuse_live("live epConfig 1 grouped samples", x, file, nfile);
+                    nfile = 0; file = build_mp4_ep1_frag(x, c0, n0, c1, n1, nau, 0, 0, &nfile);
+                    refuse_live("live epConfig 1 multi-sample fragment", x, file, nfile);
                 }
             }
             free(store);
