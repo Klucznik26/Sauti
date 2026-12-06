@@ -183,6 +183,23 @@ static int parse_asc(const uint8_t *asc,size_t n,SautiAacMp4Info *info){
         memcpy(info->asc,asc,n);info->asc_len=(unsigned)n;
         return 1;
     }
+    /* TwinVQ is not restricted by the ADTS rate-index representation:
+     * normalize explicitly signalled standard rates before wrapping the AU.
+     * Match the base-only LATM contract and do not ignore extensionFlag. */
+    if(aot==7u){
+        unsigned index=getbits(asc,n,&bit,4);
+        if(index==15u){
+            const unsigned rate=getbits(asc,n,&bit,24);
+            for(index=0;index<13u&&rates[index]!=rate;index++){}
+        }
+        if(index>=13u)return 0;
+        const unsigned channels=getbits(asc,n,&bit,4),small=getbits(asc,n,&bit,1);
+        if(channels<1u||channels>2u||small>1u||
+           getbits(asc,n,&bit,1)!=0u||getbits(asc,n,&bit,1)!=0u)return 0;
+        info->aot=7u;info->rate_index=index;info->sample_rate=rates[index];
+        info->channel_config=channels;info->frame480=small;
+        return 1;
+    }
     const unsigned ri=getbits(asc,n,&bit,4);
     if(aot==0xffffffffu||ri==0xffffffffu||ri>=13u)return 0;                  /* 15 (jawna czestotliwosc) nie mieści sie w ADTS */
     const unsigned cc=getbits(asc,n,&bit,4);
@@ -201,12 +218,6 @@ static int parse_asc(const uint8_t *asc,size_t n,SautiAacMp4Info *info){
         if(cc==0u&&(config=pce_standard_config(asc,n,&bit))==0u)return 0;
         if(config<1u||config>7u)return 0;
         info->aot=3u;info->rate_index=ri;info->sample_rate=rates[ri];info->channel_config=config;info->frame480=0u;
-        return 1;
-    }
-    if(aot==7u){                                                              /* TwinVQ: GASpecificConfig, 1 or 2 channels, 1024 or 960 lines; only the base layer is decoded */
-        const unsigned flag=getbits(asc,n,&bit,1);
-        if(flag==0xffffffffu||cc<1u||cc>2u||(getbits(asc,n,&bit,1)!=0u))return 0;      /* dependsOnCoreCoder = 0 */
-        info->aot=7u;info->rate_index=ri;info->sample_rate=rates[ri];info->channel_config=cc;info->frame480=flag;
         return 1;
     }
     if(aot!=1u&&aot!=2u&&aot!=5u&&aot!=29u&&aot!=4u)return 0;                         /* Main, LC, albo HE/HEv2 (rdzen LC + SBR w FIL) */
