@@ -105,6 +105,10 @@ static maktabasauti_result_t loas_fetch(dec_t *d) {
 
 /* po uszkodzeniu: najblizszy bajt wygladajacy na element LOAS, ktorego dlugosc prowadzi do kolejnej synchronizacji (gdy widac ja w oknie) */
 static maktabasauti_result_t loas_resync(dec_t *d) {
+    /* TwinVQ carries spectral prediction and overlap history across AUs.
+     * Do not turn a malformed element into EOF or silently skip it. The
+     * caller can reset a seekable stream or explicitly flush the decoder. */
+    if (d->variant == V_ER && d->er_aot == 103u) return MAKTABASAUTI_E_CORRUPT_DATA;
     const maktabasauti_host_t *h = d->host; size_t skipped = 0; int first = 1;
     while (skipped < ((size_t)1 << 20)) {
         uint8_t win[4096]; int64_t n; size_t i, adv;
@@ -132,23 +136,25 @@ static maktabasauti_result_t loas_scan(dec_t *d, int64_t resume, uint64_t *count
     if (!p) return MAKTABASAUTI_E_NO_MEMORY;
     tmp = p->st; c = 1u + (p->n - p->next);                              /* pierwsza ramka i reszta podramek pierwszego elementu */
     *consistent = 1;
+    const int tvq = d->variant == V_ER && d->er_aot == 103u;
     for (;;) {
         uint8_t hdr[3]; int64_t n, m; size_t len; int rc; unsigned cnt = 0; uint8_t *q = p->q + 0; (void)q;
         n = h->peek(h->user, d->rd, hdr, 3u);
         if (n < 0) return (maktabasauti_result_t)n;
-        if (n < 3 || !loas_sync(hdr)) break;
+        if (n == 0) break;
+        if (n < 3 || !loas_sync(hdr)) { if (tvq) *consistent = 0; break; }
         len = loas_len(hdr);
-        if (!len) break;
+        if (!len) { if (tvq) *consistent = 0; break; }
         m = h->peek(h->user, d->rd, p->elem, 3u + len);
         if (m < 0) return (maktabasauti_result_t)m;
-        if ((uint64_t)m < 3u + len) break;                               /* urwany element: nie liczymy */
+        if ((uint64_t)m < 3u + len) { if (tvq) *consistent = 0; break; } /* keep errors visible to read */
         m = h->read(h->user, d->rd, p->elem, 3u + len);
         if (m < 0) return (maktabasauti_result_t)m;
         {   uint8_t out[LOAS_Q_MAX + 16u]; uint16_t lens[64];
             rc = sauti_aac_latm_convert_element(&tmp, p->elem + 3, len, out, sizeof out, lens, 64u, &cnt); }
         if (rc == 1) c += cnt;
         else if (rc == -2) { *consistent = 0; break; }
-        else if (rc == -1) break;
+        else if (rc == -1 || (tvq && rc == 0)) { if (tvq) *consistent = 0; break; }
     }
     if (h->seek(h->user, d->rd, resume, 0) < 0) return MAKTABASAUTI_E_NOT_SEEKABLE;
     *count = c;
