@@ -8,7 +8,7 @@
  *
  * Obslugiwane: audioMuxVersion 0 i 1, jeden program i jedna warstwa, allStreamsSameTimeFraming = 1, frameLengthType 0, dowolna liczba subramek, useSameStreamMux (konfiguracja
  * powtarzana i pomijana), AudioSpecificConfig AAC-LC / SBR (AOT 5) / PS (AOT 29) jawnie i niejawnie (rozszerzenie 0x2B7 / 0x548), otherData i CRC pomijane.
- * Tylko strumieniowo (sauti_aac_latm_convert_element, silnik): AAC-LD / ELD, ER, Main / LTP oraz USAC (AOT 42, konfiguracje kanalow 1..7; ASC do 96 bajtow, patrz sauti_aac_latm_usac_asc).
+ * Tylko strumieniowo (sauti_aac_latm_convert_element, silnik): BSAC (AOT 22, mono/stereo, 1024/960; takze frameLengthType 1, 20..531 bajtow/AU), AAC-LD / ELD, ER, Main / LTP oraz USAC (AOT 42, konfiguracje kanalow 1..7; ASC do 96 bajtow, patrz sauti_aac_latm_usac_asc).
  * Nieobslugiwane (0, bez PCM zastepczego): inne AOT, ramka 960, channelConfiguration 0 (PCE), kilka programow/warstw, CELP/HVXC, zmiana konfiguracji w trakcie strumienia,
  * LATM bez ramowania LOAS (nie jest samosynchronizujacy). */
 typedef struct {
@@ -34,5 +34,8 @@ void sauti_aac_latm_state_init(SautiAacLatmState *st);
 int sauti_aac_latm_usac_asc(const SautiAacLatmState *st,const uint8_t **asc,size_t *len);
 /* AAC-ELD with the low-delay SBR tool (AOT 39, ldSbrPresentFlag): the AudioSpecificConfig (bit-aligned copy), or 0 for other streams. */
 int sauti_aac_latm_eld_asc(const SautiAacLatmState *st,const uint8_t **asc,size_t *len);
+/* BSAC (AOT 22): ASC with its exact syntax length, byte-aligned and zero-padded.
+ * Streaming conversion only; BSAC access units cannot be represented in ADTS. */
+int sauti_aac_latm_bsac_asc(const SautiAacLatmState *st,const uint8_t **asc,size_t *len);
 int sauti_aac_latm_convert_element(SautiAacLatmState *st,const uint8_t *payload,size_t len,uint8_t *out,size_t cap,uint16_t *lens,unsigned max_frames,unsigned *n);
 #endif

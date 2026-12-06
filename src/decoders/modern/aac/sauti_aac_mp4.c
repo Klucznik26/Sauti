@@ -1,5 +1,6 @@
 /* ISO BMFF -> ADTS dla AAC (patrz sauti_aac_mp4.h).  Kazdy odczyt jest sprawdzany wzgledem rozmiaru pliku; zadnych wskaznikow poza bufor, zadnych przepelnien rozmiarow. */
 #include "sauti_aac_mp4.h"
+#include "sauti_aac_bsac.h"
 #include "sauti_usac.h"
 #include "sauti_aac_er.h"
 #include <stdlib.h>
@@ -166,6 +167,15 @@ static int parse_asc(const uint8_t *asc,size_t n,SautiAacMp4Info *info){
     size_t bit=0;
     unsigned aot=getbits(asc,n,&bit,5);
     if(aot==31u){ unsigned e=getbits(asc,n,&bit,6); if(e==0xffffffffu)return 0; aot=32u+e; }
+    if(aot==22u){
+        SautiAacBsacConfig bs;
+        if(n>sizeof info->asc||sauti_aac_bsac_asc_parse(asc,n,&bs)!=1)return 0;
+        info->aot=22u;info->rate_index=bs.rate_index;info->sample_rate=bs.sample_rate;
+        info->channel_config=bs.channels;info->frame480=bs.frame_samples==960u;
+        info->sbr_explicit=info->sbr_downsampled=info->has_pce=0u;
+        memcpy(info->asc,asc,n);info->asc_len=(unsigned)n;
+        return 1;
+    }
     if(aot==42u){                                                             /* USAC (xHE-AAC): UsacConfig() niesie czestotliwosc, kanaly i uklad ramki; jednostki dostepu nie sa ADTS */
         SautiUsacConfig uc;
         if(sauti_usac_asc_parse(asc,n,&uc)!=1||uc.out_channels<1u||uc.out_channels>SAUTI_USAC_MAX_CHANNELS||uc.channel_config>7u||n>sizeof(info->asc))return 0;
@@ -328,7 +338,7 @@ int sauti_aac_mp4_to_adts(const uint8_t *data,size_t size,uint8_t **adts,size_t 
         if(!have_esds||!parse_esds(esds,asc,&asc_len))continue;
         SautiAacMp4Info inf;memset(&inf,0,sizeof(inf));
         if(!parse_asc(asc,asc_len,&inf))continue;
-        if(inf.aot==1u||inf.aot==3u||inf.aot==4u||inf.aot==17u||inf.aot==19u||inf.aot==23u||inf.aot==39u||inf.aot==42u||inf.aot==7u||(inf.aot==2u&&inf.frame480)||inf.has_pce)continue;                              /* AAC-LD / ELD nie da sie zapisac jako ADTS (sciezka strumieniowa silnika owija je wlasnym naglowkiem) */
+        if(inf.aot==1u||inf.aot==3u||inf.aot==4u||inf.aot==17u||inf.aot==19u||inf.aot==22u||inf.aot==23u||inf.aot==39u||inf.aot==42u||inf.aot==7u||(inf.aot==2u&&inf.frame480)||inf.has_pce)continue;                              /* AAC-LD / ELD nie da sie zapisac jako ADTS (sciezka strumieniowa silnika owija je wlasnym naglowkiem) */
         /* Lista jednostek dostepu: z tablic probek (stbl) i z fragmentow (moof/trun) - plik moze miec jedno, drugie albo oba. */
         Sample *list=NULL;size_t nlist=0,caplist=0;
         {

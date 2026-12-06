@@ -18,6 +18,7 @@
 #include "sauti_aac_lcw.h"
 #include "sauti_aac_he_multi.h"
 #include "sauti_aac_twinvq.h"
+#include "sauti_aac_bsac.h"
 #include "sauti_aac_mp4.h"
 #include "sauti_aac_sbr_channel.h"
 #include "sauti_usac.h"
@@ -79,6 +80,7 @@ typedef struct {
         SautiAacLcMulti multi;
         he_state_t he;
         SautiAacErState er;
+        SautiAacBsacState bsac;                          /* AOT 22: synthesis and noise history copy with checkpoints */
         SautiAacLcnState lcn;                            /* V_ER z er_aot == 2: AAC-LC z ramka 960 */
         he960_t h9;                                      /* V_ER z er_aot == 2 i he960: HE-AAC z ramka 960 */
         eldsbr_t eld;                                    /* V_ER z er_aot == 39 i eldsbr: ELD z SBR */
@@ -108,6 +110,8 @@ typedef struct {
     unsigned rate_index, core_rate, core_channels, crc_present;
     SautiUsacConfig usac;                                /* USAC (er_aot == 42): konfiguracja z ASC, ustawiana przez kontener (stala w calym strumieniu) */
     unsigned usac_ready;
+    SautiAacBsacConfig bsac;
+    unsigned bsac_ready;
     unsigned er_aot, er_480;                             /* V_ER: typ obiektu (23 / 39; 2 = AAC-LC z ramka 960 bez narzedzi ER) i dlugosc ramki 480 zamiast 512 */
     unsigned out_channels, out_rate, frame_pcm, ps_mode, he960, eldsbr;
     uint8_t usac_asc[256]; size_t usac_asc_len;           /* USAC: kopia ASC (do planu uniDRC), ustawiana przez kontener */

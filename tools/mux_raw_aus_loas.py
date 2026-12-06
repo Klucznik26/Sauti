@@ -14,6 +14,15 @@ def main():
     n = 5 + 4 + 4 + 3                                           # aot, rate, config, GASpecificConfig's three flags
     if aot == 31: aot = 32 + int(asc_bits[5:11], 2)
     if aot == 42: n = int(open(prefix + '.ascbits').read())    # USAC: the generator (tools/sauti_usac_gen.c) writes the exact length of its AudioSpecificConfig
+    if aot == 22:
+        n = 9 + (24 if asc_bits[5:9] == '1111' else 0) + 4
+        n += 1  # frameLengthFlag
+        core = asc_bits[n] == '1'; n += 1
+        if core: n += 14
+        extension = asc_bits[n] == '1'; n += 1
+        if extension: n += 17  # numOfSubFrame, layer_length, extensionFlag3
+        n += 2  # epConfig (present even without extensionFlag)
+        if n > len(asc_bits): raise ValueError('truncated BSAC ASC')
     if aot == 39 and os.path.exists(prefix + '.ascbits'): n = int(open(prefix + '.ascbits').read())   # ELD with the low-delay SBR: the exact ASC length (the ELDSpecificConfig is longer than the plain ER one)
     elif aot in (17, 19, 23): n += 3 + 1 + 2                      # ER (the generator sets extensionFlag = 1): resilience flags (3), extensionFlag3, epConfig (2)
     asc_bits = asc_bits[:n]

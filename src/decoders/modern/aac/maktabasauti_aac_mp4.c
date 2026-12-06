@@ -176,7 +176,7 @@ void aac_au_wrap(dec_t *d, const SautiAacMp4Info *mi, uint32_t sz) {
     if (mi->aot == 7u) { d->frame_len = aac_er_wrap(d->frame, 103u, mi->rate_index, mi->channel_config, mi->frame480, sz); return; }               /* TwinVQ */
     if (mi->sbr_explicit && (mi->has_pce || mi->channel_config >= 3u)) { d->frame_len = aac_er_wrap(d->frame, 102u, mi->rate_index, 0u, 0u, sz); return; }      /* HE-AAC multichannel */
     if (mi->has_pce) { d->frame_len = aac_er_wrap(d->frame, mi->aot == 1u ? 101u : 100u, mi->rate_index, 0u, mi->frame480, sz); return; }
-    if (mi->aot == 1u || mi->aot == 3u || mi->aot == 4u || mi->aot == 17u || mi->aot == 19u || mi->aot == 23u || mi->aot == 39u || mi->aot == 42u || (mi->aot == 2u && mi->frame480)) { d->frame_len = aac_er_wrap(d->frame, mi->aot, mi->rate_index, mi->channel_config, mi->frame480, sz); return; }
+    if (mi->aot == 1u || mi->aot == 3u || mi->aot == 4u || mi->aot == 17u || mi->aot == 19u || mi->aot == 22u || mi->aot == 23u || mi->aot == 39u || mi->aot == 42u || (mi->aot == 2u && mi->frame480)) { d->frame_len = aac_er_wrap(d->frame, mi->aot, mi->rate_index, mi->channel_config, mi->frame480, sz); return; }
     d->frame[0] = 0xff; d->frame[1] = 0xf1;
     const unsigned cfg = (sz && (d->frame[7] >> 5) == 5u) ? 0u : mi->channel_config;     /* AU opens with a PCE: the layout is read from it (ADTS channel_configuration 0) */
     d->frame[2] = (uint8_t)(0x40u | (mi->rate_index << 2) | ((cfg >> 2) & 1u));
@@ -241,14 +241,14 @@ static void eld_setup(dec_t *d, const SautiAacMp4Info *mi) {
     d->eld_ready = 0;
     if (mi->aot == 39u && mi->asc_len && sauti_aac_er_asc_parse(mi->asc, mi->asc_len, &d->eld_asc) == 1 && d->eld_asc.ld_sbr) d->eld_ready = 1;
 }
-void aac_au_setup(dec_t *d, const SautiAacMp4Info *mi) { usac_setup(d, mi); eld_setup(d, mi); d->sbr_down = mi->sbr_downsampled; }
+void aac_au_setup(dec_t *d, const SautiAacMp4Info *mi) { usac_setup(d, mi); eld_setup(d, mi); d->sbr_down = mi->sbr_downsampled; d->bsac_ready = mi->aot == 22u && mi->asc_len && sauti_aac_bsac_asc_parse(mi->asc, mi->asc_len, &d->bsac) == 1; }
 static maktabasauti_result_t mp4_prepare(dec_t *d) {
     const maktabasauti_host_t *h = d->host; mp4_priv_t *p; SautiAacMp4Alloc al; int64_t fsize, at; int pass;
     maktabasauti_result_t r;
     p = (mp4_priv_t *)h->alloc(h->user, sizeof *p);
     if (!p) return MAKTABASAUTI_E_NO_MEMORY;
     memset(p, 0, sizeof *p); d->cptr = p;
-    if (!d->seekable) { r = live_prepare(d, p); if (r == MAKTABASAUTI_OK) { usac_setup(d, &p->mi); eld_setup(d, &p->mi); d->sbr_down = p->mi.sbr_downsampled; } return r; }
+    if (!d->seekable) { r = live_prepare(d, p); if (r == MAKTABASAUTI_OK) { aac_au_setup(d, &p->mi); } return r; }
     al.user = (void *)h; al.alloc = a_alloc; al.free = a_free;
     fsize = h->size(h->user, d->rd);
     for (pass = 0; pass < 2; pass++) {                                                  /* 1: moov, 2: moof (po znalezieniu moov) */
@@ -282,7 +282,7 @@ static maktabasauti_result_t mp4_prepare(dec_t *d) {
     }
     if (!p->idx || sauti_aac_mp4_index_count(p->idx) == 0) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     p->pos = 0;
-    usac_setup(d, &p->mi); eld_setup(d, &p->mi); d->sbr_down = p->mi.sbr_downsampled;
+    aac_au_setup(d, &p->mi);
     return h->seek(h->user, d->rd, 0, 0) < 0 ? MAKTABASAUTI_E_NOT_SEEKABLE : MAKTABASAUTI_OK;
 }
 

@@ -2289,6 +2289,28 @@ $(OBJDIR)/test_maktabasauti_pcm_stream: tests/test_maktabasauti_pcm_stream.c $(M
 	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_pcm_stream.c $(MKS_DEPS) -lm -lpthread -no-pie
 $(OBJDIR)/maktabasauti_cli: tools/maktabasauti_cli.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
 	$(CC) $(CFLAGS) -O1 $(MKS_INC) -o $@ tools/maktabasauti_cli.c $(MKS_DEPS) -lm -lpthread -no-pie
+
+$(OBJDIR)/test_bsac_api: tests/test_bsac_api.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_bsac_api.c $(MKS_DEPS) -lm -lpthread -no-pie
+
+.PHONY: test-bsac-api
+test-bsac-api: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_api.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm"
+
+$(OBJDIR)/test_bsac_latm: tests/test_bsac_latm.c include/sauti_aac_latm.h src/sauti_decoder.c $(AAC_NATIVE_ADAPTER_DEPS) | $(OBJDIR)
+	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ tests/test_bsac_latm.c src/sauti_decoder.c $(AAC_NATIVE_ADAPTER_DEPS) -lm -no-pie
+
+.PHONY: test-bsac-latm
+test-bsac-latm: $(OBJDIR)/test_bsac_latm
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_bsac_latm
+
+.PHONY: test-bsac-latm-api
+test-bsac-latm-api: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm $(OBJDIR)/maktabasauti_cli
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_latm.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --cli "$(OBJDIR)/maktabasauti_cli"
+
+.PHONY: test-bsac-latm-fixed
+test-bsac-latm-fixed: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm $(OBJDIR)/maktabasauti_cli
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_latm_fixed.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --cli "$(OBJDIR)/maktabasauti_cli"
 $(OBJDIR)/test_aac_er: tests/test_aac_er.c src/decoders/modern/aac/sauti_aac_er.c include/sauti_aac_er.h $(filter-out src/decoders/modern/aac/sauti_aac_er.c,$(AAC_NATIVE_ADAPTER_DEPS)) | $(OBJDIR)
 	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tests/test_aac_er.c src/sauti_decoder.c $(filter-out src/decoders/modern/aac/sauti_aac_er.c,$(AAC_NATIVE_ADAPTER_DEPS)) -lm -no-pie
 $(OBJDIR)/test_aac_lc960: tests/test_aac_lc960.c tests/test_aac_lc960_vectors.h tests/test_aac_lc960_fingerprints.h $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)

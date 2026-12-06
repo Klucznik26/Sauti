@@ -121,9 +121,10 @@ static maktabasauti_result_t ts_prepare(dec_t *d) {
         h->free(h->user, q);
         if (res == MAKTABASAUTI_OK) {                                        /* USAC / ELD configuration from the StreamMuxConfig, as the LOAS container does */
             const uint8_t *asc; size_t an;
-            d->usac_ready = 0; d->eld_ready = 0;
+            d->usac_ready = 0; d->eld_ready = 0; d->bsac_ready = 0;
             if (sauti_aac_latm_usac_asc(&ls, &asc, &an) && sauti_usac_asc_parse(asc, an, &d->usac) == 1) { d->usac_ready = 1; d->usac_asc_len = an < sizeof d->usac_asc ? an : sizeof d->usac_asc; memcpy(d->usac_asc, asc, d->usac_asc_len); }
             if (sauti_aac_latm_eld_asc(&ls, &asc, &an) && sauti_aac_er_asc_parse(asc, an, &d->eld_asc) == 1 && d->eld_asc.ld_sbr) d->eld_ready = 1;
+            if (sauti_aac_latm_bsac_asc(&ls, &asc, &an) && sauti_aac_bsac_asc_parse(asc, an, &d->bsac) == 1) d->bsac_ready = 1;
         }
     } else {                                                                 /* ADTS frames of the elementary stream */
     at = 0;

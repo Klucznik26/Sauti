@@ -1,6 +1,7 @@
 /* LOAS/LATM -> ADTS dla AAC (patrz sauti_aac_latm.h).  Kazdy odczyt jest sprawdzany wzgledem rozmiaru elementu; zadnych wskaznikow poza bufor. */
 #include "sauti_aac_latm.h"
 #include "sauti_aac_er.h"
+#include "sauti_aac_bsac.h"
 #include "sauti_usac.h"
 #include <stdlib.h>
 #include <string.h>
@@ -35,19 +36,24 @@ typedef struct {
     unsigned aot,rate_index,sample_rate,channel_config,sbr,ps;
     unsigned frame480;                                   /* AAC-LD / ELD (aot 23 / 39): ramka 480 zamiast 512 */
     unsigned sub_frames;
+    unsigned frame_length_type,frame_bytes;
     unsigned usac_asc_bits;                              /* USAC (aot 42): dlugosc ASC w bitach i jego kopia wyrownana do bajtu (dla silnika) */
     uint8_t usac_asc[96];
     unsigned eld_asc_bits;                               /* AAC-ELD z SBR niskoopoznieniowym (aot 39, ld_sbr): dlugosc ASC w bitach i jego kopia (dla silnika) */
     uint8_t eld_asc[64];
+    unsigned bsac_asc_bits;
+    uint8_t bsac_asc[8];
     unsigned other_data;
     uint64_t other_bits;
     int have;
 } Config;
 static int config_equal(const Config *a,const Config *b){
     return a->version==b->version&&a->aot==b->aot&&a->rate_index==b->rate_index&&a->channel_config==b->channel_config&&
+           a->frame_length_type==b->frame_length_type&&a->frame_bytes==b->frame_bytes&&
            a->sbr==b->sbr&&a->ps==b->ps&&a->frame480==b->frame480&&a->sub_frames==b->sub_frames&&a->other_data==b->other_data&&a->other_bits==b->other_bits&&
            a->usac_asc_bits==b->usac_asc_bits&&memcmp(a->usac_asc,b->usac_asc,sizeof(a->usac_asc))==0&&
-           a->eld_asc_bits==b->eld_asc_bits&&memcmp(a->eld_asc,b->eld_asc,sizeof(a->eld_asc))==0;
+           a->eld_asc_bits==b->eld_asc_bits&&memcmp(a->eld_asc,b->eld_asc,sizeof(a->eld_asc))==0&&
+           a->bsac_asc_bits==b->bsac_asc_bits&&memcmp(a->bsac_asc,b->bsac_asc,sizeof(a->bsac_asc))==0;
 }
 static int get_aot(Br *b,unsigned *aot){
     uint32_t v=0,e=0;
@@ -91,9 +97,27 @@ static int parse_asc_usac(Br *b,Config *c){
     b->pos+=bits;
     return 1;
 }
+/* BSAC ASC has no byte alignment in audioMuxVersion 0. Preserve only its
+ * parsed bits, never the following LATM fields or their padding. */
+static int parse_asc_bsac(Br *b,Config *c){
+    uint8_t buf[8]={0};SautiAacBsacConfig bs;
+    size_t bits=b->nbits-b->pos;
+    if(bits>sizeof buf*8u)bits=sizeof buf*8u;
+    for(size_t i=0;i<bits;i++){
+        size_t at=b->pos+i;
+        if((b->p[at/8u]>>(7u-at%8u))&1u)buf[i/8u]|=(uint8_t)(0x80u>>(i%8u));
+    }
+    if(sauti_aac_bsac_asc_parse(buf,(bits+7u)/8u,&bs)!=1||bs.bits>bits)return 0;
+    memset(c->bsac_asc,0,sizeof c->bsac_asc);
+    for(size_t i=0;i<bs.bits;i++)if(buf[i/8u]&(0x80u>>(i%8u)))c->bsac_asc[i/8u]|=(uint8_t)(0x80u>>(i%8u));
+    c->bsac_asc_bits=(unsigned)bs.bits;c->aot=22u;c->rate_index=bs.rate_index;
+    c->sample_rate=bs.sample_rate;c->channel_config=bs.channels;c->frame480=bs.frame_samples==960u;c->sbr=c->ps=0;
+    b->pos+=bs.bits;return 1;
+}
 static int parse_asc(Br *b,Config *c){
     unsigned aot=0,ext_index=0,ext_rate=0;
-    c->frame480=0;c->usac_asc_bits=0;c->eld_asc_bits=0;
+    c->frame480=0;c->usac_asc_bits=0;c->eld_asc_bits=0;c->bsac_asc_bits=0;
+    { Br peek=*b;unsigned a=0;if(get_aot(&peek,&a)&&a==22u)return parse_asc_bsac(b,c); }
     { Br peek=*b;unsigned a=0;if(get_aot(&peek,&a)&&a==42u)return parse_asc_usac(b,c); }
     { Br peek=*b;unsigned a=0;if(get_aot(&peek,&a)&&(a==17u||a==19u||a==23u||a==39u))return parse_asc_er(b,c,a); }
     if(!get_aot(b,&aot)||!get_rate(b,&c->rate_index,&c->sample_rate))return 0;
@@ -155,7 +179,15 @@ static int parse_stream_mux_config(Br *b,Config *c){
         const size_t used=b->pos-start;
         if(used>len||!skip(b,len-used))return 0;         /* fillBits */
     }
-    if(!get(b,3,&ftype)||ftype!=0u||!get(b,8,&tmp))return 0;     /* frameLengthType 0, latmBufferFullness */
+    if(!get(b,3,&ftype))return 0;
+    c->frame_length_type=ftype;
+    if(ftype==0u){if(!get(b,8,&tmp))return 0;} /* latmBufferFullness */
+    else if(ftype==1u && c->aot==22u){
+        /* ISO/IEC 14496-3, 1.7.3.2: payload bits = 8*(frameLength+20).
+         * The nine-bit field is neither a bit count nor a raw byte count. */
+        if(!get(b,9,&tmp))return 0;
+        c->frame_bytes=tmp+20u;
+    }else return 0;
     if(!get(b,1,&other))return 0;
     c->other_data=other;
     if(other){
@@ -200,6 +232,7 @@ int sauti_aac_latm_to_adts(const uint8_t *data,size_t size,uint8_t **adts,size_t
             if(!cfg.have)cfg=c;
             else if(!config_equal(&cfg,&c)){free(out);return 0;}                 /* zmiana konfiguracji w trakcie: nieobslugiwane */
         }else if(!cfg.have)continue;                                            /* poczatek strumienia przed pierwsza konfiguracja */
+        if(cfg.aot==22u){free(out);return 0;} /* BSAC is never a real ADTS stream. */
         int ok=1;
         for(unsigned sf=0;sf<=cfg.sub_frames&&ok;sf++){
             uint32_t slot=0,x=255;
@@ -223,7 +256,7 @@ int sauti_aac_latm_to_adts(const uint8_t *data,size_t size,uint8_t **adts,size_t
         }
         if(!ok){free(out);return 0;}
     }
-    if(!frames||!cfg.have||cfg.aot==1u||cfg.aot==4u||cfg.aot==17u||cfg.aot==19u||cfg.aot==23u||cfg.aot==39u||cfg.aot==42u||(cfg.aot==2u&&cfg.frame480)){free(out);return 0;}                  /* AAC-LD / ELD: tylko sciezka strumieniowa silnika (jednostki nie sa ADTS) */
+    if(!frames||!cfg.have||cfg.aot==1u||cfg.aot==4u||cfg.aot==17u||cfg.aot==19u||cfg.aot==22u||cfg.aot==23u||cfg.aot==39u||cfg.aot==42u||(cfg.aot==2u&&cfg.frame480)){free(out);return 0;}                  /* AAC-LD / ELD: tylko sciezka strumieniowa silnika (jednostki nie sa ADTS) */
     memset(info,0,sizeof(*info));
     info->aot=cfg.aot;info->rate_index=cfg.rate_index;info->sample_rate=cfg.sample_rate;info->channel_config=cfg.channel_config;
     info->sbr=cfg.sbr;info->ps=cfg.ps;info->frames=frames;
@@ -244,6 +277,11 @@ int sauti_aac_latm_eld_asc(const SautiAacLatmState *st,const uint8_t **asc,size_
     if(!st||!asc||!len||!cfg->have||cfg->aot!=39u||!cfg->eld_asc_bits)return 0;
     *asc=cfg->eld_asc;*len=((size_t)cfg->eld_asc_bits+7u)/8u;return 1;
 }
+int sauti_aac_latm_bsac_asc(const SautiAacLatmState *st,const uint8_t **asc,size_t *len){
+    const Config *cfg=(const Config *)st;
+    if(!st||!asc||!len||!cfg->have||cfg->aot!=22u||!cfg->bsac_asc_bits)return 0;
+    *asc=cfg->bsac_asc;*len=((size_t)cfg->bsac_asc_bits+7u)/8u;return 1;
+}
 int sauti_aac_latm_convert_element(SautiAacLatmState *st,const uint8_t *payload,size_t len,uint8_t *out,size_t cap,uint16_t *lens,unsigned max_frames,unsigned *n){
     Config *cfg=(Config *)st;
     Br b={payload,len*8u,0};
@@ -260,12 +298,13 @@ int sauti_aac_latm_convert_element(SautiAacLatmState *st,const uint8_t *payload,
     }else if(!cfg->have)return 0;
     if(cfg->sub_frames+1u>max_frames)return -1;
     for(unsigned sf=0;sf<=cfg->sub_frames;sf++){
-        uint32_t slot=0,x=255;
-        while(x==255u){if(!get(&b,8,&x))return -1;slot+=x;}
+        uint32_t slot=cfg->frame_bytes,x=255;
+        if(cfg->frame_length_type==0u)
+            while(x==255u){if(!get(&b,8,&x))return -1;slot+=x;}
         if(!slot||slot>8184u||b.nbits-b.pos<(size_t)slot*8u)return -1;
         const unsigned l=7u+slot;
         if(w+l>cap)return -1;
-        if(cfg->aot==1u||cfg->aot==3u||cfg->aot==4u||cfg->aot==17u||cfg->aot==19u||cfg->aot==23u||cfg->aot==39u||cfg->aot==42u||(cfg->aot==2u&&cfg->frame480))(void)sauti_aac_er_wrap_header(out+w,cfg->aot,cfg->rate_index,cfg->channel_config,cfg->frame480,slot);     /* AAC-LD / ELD i LC z ramka 960: naglowek wewnetrzny silnika */
+        if(cfg->aot==1u||cfg->aot==3u||cfg->aot==4u||cfg->aot==17u||cfg->aot==19u||cfg->aot==22u||cfg->aot==23u||cfg->aot==39u||cfg->aot==42u||(cfg->aot==2u&&cfg->frame480))(void)sauti_aac_er_wrap_header(out+w,cfg->aot,cfg->rate_index,cfg->channel_config,cfg->frame480,slot);     /* AAC-LD / ELD i LC z ramka 960: naglowek wewnetrzny silnika */
         else{
         out[w+0]=0xff;out[w+1]=0xf1;
         out[w+2]=(uint8_t)(0x40u|(cfg->rate_index<<2)|((cfg->channel_config>>2)&1u));
