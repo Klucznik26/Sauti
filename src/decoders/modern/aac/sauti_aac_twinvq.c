@@ -59,6 +59,9 @@ static const unsigned bark24[N_CRB]={4,8,12,16,20,24,28,32,36,40,44,52,60,68,76,
 static const unsigned rates[13]={96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350};
 
 struct SautiAacTwinVq {
+    void *mem_user;
+    void *(MAKTABASAUTI_CALL *mem_alloc)(void *,size_t);
+    void (MAKTABASAUTI_CALL *mem_free)(void *,void *);
     unsigned rate_index,rate,channels,block,isampf;
     double band_upper;                                  /* upper edge of the coded band as a fraction of the block */
     unsigned bark[N_CRB];
@@ -91,13 +94,30 @@ static void fill_cb(double *dst,const double *src,unsigned rows,unsigned len,uns
     for(unsigned r=0;r<rows;r++)for(unsigned c=0;c<len;c++)dst[(size_t)r*stride+c]=src[(size_t)r*len+c];
 }
 
+static void *MAKTABASAUTI_CALL tvq_libc_alloc(void *user,size_t bytes){(void)user;return malloc(bytes);}
+static void MAKTABASAUTI_CALL tvq_libc_free(void *user,void *ptr){(void)user;free(ptr);}
+
 SautiAacTwinVq *sauti_aac_twinvq_new(unsigned rate_index,unsigned channels,unsigned block,size_t first_au_bytes){
+    return sauti_aac_twinvq_new_with_allocator(rate_index,channels,block,first_au_bytes,NULL);
+}
+SautiAacTwinVq *sauti_aac_twinvq_new_with_allocator(unsigned rate_index,unsigned channels,unsigned block,size_t first_au_bytes,
+    const maktabasauti_allocator_t *allocator){
     if(rate_index>12u||channels<1u||channels>2u||(block!=1024u&&block!=960u)||first_au_bytes<4u||first_au_bytes>8192u)return NULL;
-    SautiAacTwinVq *s=(SautiAacTwinVq *)calloc(1,sizeof(*s));
+    void *user=NULL;
+    void *(MAKTABASAUTI_CALL *alloc)(void *,size_t)=tvq_libc_alloc;
+    void (MAKTABASAUTI_CALL *release)(void *,void *)=tvq_libc_free;
+    if(allocator){
+        if(allocator->struct_size<offsetof(maktabasauti_allocator_t,free)+sizeof(allocator->free)||
+           !allocator->alloc||!allocator->free)return NULL;
+        user=allocator->user;alloc=allocator->alloc;release=allocator->free;
+    }
+    SautiAacTwinVq *s=(SautiAacTwinVq *)alloc(user,sizeof(*s));
     if(!s)return NULL;
+    memset(s,0,sizeof(*s));
+    s->mem_user=user;s->mem_alloc=alloc;s->mem_free=release;
     s->rate_index=rate_index;s->rate=rates[rate_index];s->channels=channels;s->block=block;
     s->isampf=(unsigned)((int)((float)s->rate+0.5f)/1000);
-    if(s->isampf<4u){free(s);return NULL;}
+    if(s->isampf<4u){s->mem_free(s->mem_user,s);return NULL;}
     memcpy(s->bark,s->rate<=16000u?bark16:bark24,sizeof(s->bark));
     if(block==960u)s->bark[N_CRB-1u]=960u;
     {   /* bits per frame -> bandwidth, with the float arithmetic of the reference decoder */
@@ -116,11 +136,11 @@ SautiAacTwinVq *sauti_aac_twinvq_new(unsigned rate_index,unsigned channels,unsig
         if(upper>100000)upper=100000;
         upper*=16384;upper+=1562;upper/=3125;
         s->band_upper=(double)upper/16384.0/32.0;
-        if(!(s->band_upper>0.0)||s->band_upper>1.0){free(s);return NULL;}
+        if(!(s->band_upper>0.0)||s->band_upper>1.0){s->mem_free(s->mem_user,s);return NULL;}
     }
     for(unsigned c=0;c<channels;c++)(void)sauti_aac_lc_synthesis_init(&s->syn[c],0u);
-    s->cos_tt=(double *)calloc((size_t)block*2u+1u,sizeof(double));
-    if(!s->cos_tt){free(s);return NULL;}
+    s->cos_tt=(double *)s->mem_alloc(s->mem_user,((size_t)block*2u+1u)*sizeof(double));
+    if(!s->cos_tt){s->mem_free(s->mem_user,s);return NULL;}
     {const double dt=PI/(double)(4u*block);for(unsigned i=0;i<block*2u;i++)s->cos_tt[i]=cos(dt*(double)i);s->cos_tt[block*2u]=0.0;}
     fill_cb(s->cb_long0,sauti_twinvq_cb_long0,32u,CB_LEN_LONG,CB_LEN_LONG+CB_MARGIN);
     fill_cb(s->cb_long1,sauti_twinvq_cb_long1,32u,CB_LEN_LONG,CB_LEN_LONG+CB_MARGIN);
@@ -145,15 +165,15 @@ SautiAacTwinVq *sauti_aac_twinvq_new(unsigned rate_index,unsigned channels,unsig
 }
 SautiAacTwinVq *sauti_aac_twinvq_dup(const SautiAacTwinVq *o){
     if(!o)return NULL;
-    SautiAacTwinVq *s=(SautiAacTwinVq *)malloc(sizeof(*s));
+    SautiAacTwinVq *s=(SautiAacTwinVq *)o->mem_alloc(o->mem_user,sizeof(*s));
     if(!s)return NULL;
     *s=*o;
-    s->cos_tt=(double *)malloc(((size_t)o->block*2u+1u)*sizeof(double));
-    if(!s->cos_tt){free(s);return NULL;}
+    s->cos_tt=(double *)s->mem_alloc(s->mem_user,((size_t)o->block*2u+1u)*sizeof(double));
+    if(!s->cos_tt){s->mem_free(s->mem_user,s);return NULL;}
     memcpy(s->cos_tt,o->cos_tt,((size_t)o->block*2u+1u)*sizeof(double));
     return s;
 }
-void sauti_aac_twinvq_free(SautiAacTwinVq *s){if(s){free(s->cos_tt);free(s);}}
+void sauti_aac_twinvq_free(SautiAacTwinVq *s){if(s){s->mem_free(s->mem_user,s->cos_tt);s->mem_free(s->mem_user,s);}}
 unsigned sauti_aac_twinvq_block(const SautiAacTwinVq *s){return s?s->block:0u;}
 unsigned sauti_aac_twinvq_channels(const SautiAacTwinVq *s){return s?s->channels:0u;}
 unsigned sauti_aac_twinvq_max_sfb(const SautiAacTwinVq *s,unsigned window_sequence){
@@ -335,19 +355,25 @@ typedef struct { uint8_t present; int lag[N_SHORT]; double weight; uint8_t sbk_u
 typedef struct { uint8_t n_filt; uint8_t coef_res; struct { uint8_t len,start,stop,order,direction,compress; int8_t coef[32]; } f[3]; } TnsSub;
 typedef struct { unsigned n_sub; TnsSub sub[N_SHORT]; uint8_t active; } Tns;
 typedef struct { unsigned max_sfb,ms_mask,group_code; uint8_t ms[N_SHORT][64]; Ltp ltp[2]; Tns tns[2]; } Side;
+/* Per-frame workspace is not part of a persistent state or checkpoint.
+ * The six double arrays have block*channels entries each. */
+typedef struct {
+    SautiAacTwinVq next;
+    Idx indices;
+    Side side;
+    float pcm[2u*MAXBLOCK];
+    double data[];
+} TwinVqWork;
+
 static const double ltp_weight[8]={0.570829,0.696616,0.813004,0.911304,0.984900,1.067894,1.194601,1.369533};
 
 /* indices -> spectrum of the frame (before the stereo matrix) */
-static int spectrum(SautiAacTwinVq *s,Idx *x,unsigned ws,double *out){
+static int spectrum(SautiAacTwinVq *s,Idx *x,unsigned ws,double *out,double *work){
     const unsigned ch=s->channels,block=s->block,longf=ws!=2u;
     const unsigned nfr=longf?block:block/N_SHORT,nsf=longf?1u:N_SHORT;
     static const unsigned zero=0;(void)zero;
-    double *flat=(double *)calloc((size_t)block*ch,sizeof(double));
-    double *pit=(double *)calloc((size_t)block*ch,sizeof(double));
-    double *bark=(double *)calloc((size_t)block*ch,sizeof(double));
-    double *inv=(double *)calloc((size_t)block*ch,sizeof(double));
-    double *inv_all=(double *)calloc((size_t)block*ch,sizeof(double));
-    if(!flat||!pit||!bark||!inv||!inv_all){free(flat);free(pit);free(bark);free(inv);free(inv_all);return 0;}
+    const size_t n=(size_t)block*ch;
+    double *flat=work,*pit=work+n,*bark=work+2u*n,*inv=work+3u*n,*inv_all=work+4u*n;
     /* --- requantisation of the flattened spectrum --- */
     {
         const unsigned n_sf=longf?ch:ch*N_SHORT,stride=longf?CB_LEN_LONG+CB_MARGIN:CB_LEN_SHORT+CB_MARGIN;
@@ -366,7 +392,7 @@ static int spectrum(SautiAacTwinVq *s,Idx *x,unsigned ws,double *out){
                 if(icv+1u<length0&&((n_div%n_sf==0u&&n_sf>1u)||((n_div&1u)==0u&&(n_sf&1u)==0u)))itmp=((id+icv)%n_div)+icv*n_div;
                 else itmp=id+icv*n_div;
                 const unsigned ismp=itmp/n_sf+(itmp%n_sf)*(data_len/n_sf);
-                if(ismp>=block*ch||icv>=stride){free(flat);free(pit);free(bark);free(inv);free(inv_all);return 0;}
+                if(ismp>=block*ch||icv>=stride){return 0;}
                 flat[ismp]=(pol0*cv0[(size_t)i0*stride+icv]+pol1*cv1[(size_t)i1*stride+icv])*0.5;
             }
         }
@@ -438,7 +464,7 @@ static int spectrum(SautiAacTwinVq *s,Idx *x,unsigned ws,double *out){
             const unsigned nfr_l=0;
             float f=(float)s->band_upper-0.0f;f*=(float)nfr;const unsigned nfr_lu=(unsigned)(int)f;
             int fi=(int)((s->band_upper-0.0)*16384.0);
-            if(fi<=0){free(flat);free(pit);free(bark);free(inv);free(inv_all);return 0;}
+            if(fi<=0){return 0;}
             fi=(16384*16384)/fi;
             for(unsigned c=0;c<ch;c++){
                 for(unsigned i=0;i<nfr;i++)inv_all[c*nfr+i]=0.0;
@@ -473,7 +499,7 @@ static int spectrum(SautiAacTwinVq *s,Idx *x,unsigned ws,double *out){
             for(unsigned i=stop;i<nfr;i++)sp[i]=0.0;
         }
     }
-    free(flat);free(pit);free(bark);free(inv);free(inv_all);
+
     return 1;
 }
 
@@ -633,22 +659,25 @@ int sauti_aac_twinvq_decode(SautiAacTwinVq *s,const uint8_t *au,size_t length,fl
     (void)pcm;
     if(!s||!au||length<2u)return 0;
     Br br={au,length*8u,0,0};
-    Idx *x=(Idx *)calloc(1,sizeof(*x));
-    SautiAacTwinVq *t=(SautiAacTwinVq *)malloc(sizeof(*t));
-    if(t)memcpy(t,s,sizeof(*t));
-    if(!x||!t){free(x);free(t);return 0;}
+    const size_t samples=(size_t)s->block*s->channels;
+    const size_t bytes=sizeof(TwinVqWork)+6u*samples*sizeof(double);
+    TwinVqWork *w=(TwinVqWork *)s->mem_alloc(s->mem_user,bytes);
+    if(!w)return 0;
+    memset(w,0,bytes);
+    Idx *x=&w->indices;
+    SautiAacTwinVq *t=&w->next;
+    memcpy(t,s,sizeof(*t));
     static const unsigned wsmap[4]={0,1,2,3};
     const unsigned ws=wsmap[get(&br,2)];
     const unsigned shape=get(&br,1);
     const unsigned ch=s->channels,block=s->block,longf=ws!=2u;
     const unsigned nsf=longf?1u:N_SHORT;
     unsigned dec=3;
-    Side *sd=(Side *)calloc(1,sizeof(*sd));
-    if(!sd){free(x);free(t);return 0;}
+    Side *sd=&w->side;
     {   /* band count of the coded range, then stereo mask, long term prediction and TNS of every channel */
         const unsigned idx=SAUTI_AAC_IDX(s->rate_index,block==960u?SAUTI_AAC_LAYOUT_960:SAUTI_AAC_LAYOUT_1024);
         const uint16_t *off=NULL;unsigned nb=0;
-        if(!sauti_aac_band_offsets(idx,longf?0u:1u,&off,&nb)){free(x);free(sd);free(t);return 0;}
+        if(!sauti_aac_band_offsets(idx,longf?0u:1u,&off,&nb)){s->mem_free(s->mem_user,w);return 0;}
         float ft=(float)s->band_upper;
         ft*=(float)(longf?block:block/N_SHORT);
         const unsigned max_line=(unsigned)(int)ft;
@@ -719,7 +748,7 @@ int sauti_aac_twinvq_decode(SautiAacTwinVq *s,const uint8_t *au,size_t length,fl
                         if(ts->f[f].order){
                             ts->f[f].direction=(uint8_t)get(&br,1);const unsigned compress=get(&br,1);ts->f[f].compress=(uint8_t)compress;dec+=2;
                             const unsigned res2=ts->coef_res-compress;
-                            if(res2<2u||res2>4u){free(x);free(sd);free(t);return 0;}
+                            if(res2<2u||res2>4u){s->mem_free(s->mem_user,w);return 0;}
                             for(unsigned k=0;k<ts->f[f].order;k++){
                                 int v=(int)get(&br,res2);dec+=res2;
                                 if(v&(1<<(res2-1u)))v-=1<<res2;
@@ -730,7 +759,7 @@ int sauti_aac_twinvq_decode(SautiAacTwinVq *s,const uint8_t *au,size_t length,fl
                 }
             }
         }
-        if(br.bad){free(x);free(sd);free(t);return 0;}
+        if(br.bad){s->mem_free(s->mem_user,w);return 0;}
     }
     {   /* BitUnPack */
         const unsigned avail=(unsigned)(length*8u)-dec;
@@ -738,16 +767,16 @@ int sauti_aac_twinvq_decode(SautiAacTwinVq *s,const uint8_t *au,size_t length,fl
         if(longf){
             x->bandlimit=(int)get(&br,1);x->pitch_q=(int)get(&br,1);x->pf=(int)get(&br,1);
             side=(19u+9u+(FW_N_BIT*FW_N_DIV+1u))*ch+3u;
-            if(vq<=side){free(x);free(sd);free(t);return 0;}
+            if(vq<=side){s->mem_free(s->mem_user,w);return 0;}
             vq-=side;
-            if(x->pitch_q){const unsigned pb=(PIT_N_BIT+BASF_BIT+PGAIN_BIT)*ch;if(vq<=pb){free(x);free(sd);free(t);return 0;}vq-=pb;}
+            if(x->pitch_q){const unsigned pb=(PIT_N_BIT+BASF_BIT+PGAIN_BIT)*ch;if(vq<=pb){s->mem_free(s->mem_user,w);return 0;}vq-=pb;}
         }else{
             x->bandlimit=(int)get(&br,1);
             side=(19u+(GAIN_BITS+SUB_GAIN_BITS*N_SHORT))*ch+1u;
-            if(vq<=side){free(x);free(sd);free(t);return 0;}
+            if(vq<=side){s->mem_free(s->mem_user,w);return 0;}
             vq-=side;
         }
-        if(x->bandlimit==1){const unsigned bb=BWID_BITS*ch;if(vq<=bb){free(x);free(sd);free(t);return 0;}vq-=bb;}
+        if(x->bandlimit==1){const unsigned bb=BWID_BITS*ch;if(vq<=bb){s->mem_free(s->mem_user,w);return 0;}vq-=bb;}
         x->vq_bits=vq;
         for(unsigned c=0;c<ch;c++)if(x->bandlimit==1){x->blim_h[c]=(int)get(&br,BLIM_BITS_H);x->blim_l[c]=(int)get(&br,BLIM_BITS_L);}
         if(longf&&x->pitch_q){
@@ -757,7 +786,7 @@ int sauti_aac_twinvq_decode(SautiAacTwinVq *s,const uint8_t *au,size_t length,fl
             for(unsigned c=0;c<ch;c++){x->pit[c]=(int)get(&br,BASF_BIT);x->pgain[c]=(int)get(&br,PGAIN_BIT);}
         }
         const unsigned ndiv=(vq+MAXBIT*2u-1u)/(MAXBIT*2u);
-        if(ndiv*2u>1024u){free(x);free(sd);free(t);return 0;}
+        if(ndiv*2u>1024u){s->mem_free(s->mem_user,w);return 0;}
         for(unsigned i=0;i<ndiv;i++){
             const unsigned bits=(vq+ndiv-1u-i)/ndiv,b0=(bits+1u)/2u,b1=bits/2u;
             x->wvq[i]=(int)get(&br,b0);x->wvq[i+ndiv]=(int)get(&br,b1);
@@ -771,15 +800,15 @@ int sauti_aac_twinvq_decode(SautiAacTwinVq *s,const uint8_t *au,size_t length,fl
             else{const unsigned top=(nsf+1u)*c;x->pow[top]=(int)get(&br,GAIN_BITS);for(unsigned i=0;i<nsf;i++)x->pow[top+i+1u]=(int)get(&br,SUB_GAIN_BITS);}
         }
         for(unsigned c=0;c<ch;c++){x->lsp[c][0]=(int)get(&br,1);x->lsp[c][1]=(int)get(&br,6);for(unsigned i=0;i<LSP_SPLIT;i++)x->lsp[c][i+2u]=(int)get(&br,4);}
-        if(br.bad){free(x);free(sd);free(t);return 0;}
+        if(br.bad){s->mem_free(s->mem_user,w);return 0;}
     }
     {
-        double *tmp=(double *)calloc((size_t)block*ch,sizeof(double));
-        if(!tmp||!spectrum(t,x,ws,tmp)){free(tmp);free(x);free(sd);free(t);return 0;}
+        double *tmp=w->data;
+        if(!spectrum(t,x,ws,tmp,w->data+samples)){s->mem_free(s->mem_user,w);return 0;}
         if(ch==2u&&sd->ms_mask){        /* mid / side bands */
             const uint16_t *off=NULL;unsigned nb=0;
             const unsigned idx=SAUTI_AAC_IDX(s->rate_index,block==960u?SAUTI_AAC_LAYOUT_960:SAUTI_AAC_LAYOUT_1024);
-            if(!sauti_aac_band_offsets(idx,longf?0u:1u,&off,&nb)){free(tmp);free(x);free(sd);free(t);return 0;}
+            if(!sauti_aac_band_offsets(idx,longf?0u:1u,&off,&nb)){s->mem_free(s->mem_user,w);return 0;}
             const unsigned win_n=longf?1u:N_SHORT,per=block/win_n;
             for(unsigned w=0;w<win_n;w++){
                 unsigned so=w*per;
@@ -794,40 +823,36 @@ int sauti_aac_twinvq_decode(SautiAacTwinVq *s,const uint8_t *au,size_t length,fl
             const double g=sqrt((double)(longf?block:block/N_SHORT)*2.0);
             for(unsigned c=0;c<ch;c++)for(unsigned i=0;i<block;i++)t->spec[c][i]=tmp[c*block+i]*g;
         }
-        free(tmp);
     }
     {
         const unsigned idx=SAUTI_AAC_IDX(s->rate_index,block==960u?SAUTI_AAC_LAYOUT_960:SAUTI_AAC_LAYOUT_1024);
-        float *out=(float *)malloc(sizeof(float)*MAXBLOCK*ch);
-        if(!out){free(x);free(sd);free(t);return 0;}
+        float *out=w->pcm;
         for(unsigned c=0;c<ch;c++){
             SautiAacIcsInfo ics;float sp[MAXBLOCK];
-            if(!tns_ok(&sd->tns[c],longf)){free(out);free(x);free(sd);free(t);return 0;}
-            if(!ltp_add(t,c,ws,shape,&sd->ltp[c],&sd->tns[c],idx,t->spec[c])){free(out);free(x);free(sd);free(t);return 0;}
+            if(!tns_ok(&sd->tns[c],longf)){s->mem_free(s->mem_user,w);return 0;}
+            if(!ltp_add(t,c,ws,shape,&sd->ltp[c],&sd->tns[c],idx,t->spec[c])){s->mem_free(s->mem_user,w);return 0;}
             {
                 double work[MAXBLOCK];
                 const uint16_t *off=NULL;unsigned nb=0;
                 memcpy(work,t->spec[c],block*sizeof(double));
                 if(sd->tns[c].active){
-                    if(!sauti_aac_band_offsets(idx,longf?0u:1u,&off,&nb)){free(out);free(x);free(sd);free(t);return 0;}
+                    if(!sauti_aac_band_offsets(idx,longf?0u:1u,&off,&nb)){s->mem_free(s->mem_user,w);return 0;}
                     for(unsigned w=0;w<sd->tns[c].n_sub;w++)tns_window(work+w*(block/(longf?1u:N_SHORT)),&sd->tns[c].sub[w],longf,s->rate_index,sd->max_sfb,off,0);
                 }
                 for(unsigned i=0;i<block;i++)sp[i]=(float)work[i];
             }
             for(unsigned i=block;i<MAXBLOCK;i++)sp[i]=0.0f;
             ics_of(t,ws,shape,sd->max_sfb,&ics);
-            if(!sauti_aac_lc_synthesis_spectral(&t->syn[c],&ics,NULL,idx,sp,out+c*MAXBLOCK)){free(out);free(x);free(sd);free(t);return 0;}
+            if(!sauti_aac_lc_synthesis_spectral(&t->syn[c],&ics,NULL,idx,sp,out+c*MAXBLOCK)){s->mem_free(s->mem_user,w);return 0;}
             ltp_update(t,c,out+c*MAXBLOCK,t->syn[c].overlap);
             t->prev_shape[c]=shape;
         }
-        for(unsigned c=0;c<ch;c++)for(unsigned i=0;i<block;i++)if(!isfinite(out[c*MAXBLOCK+i])){free(out);free(x);free(sd);free(t);return 0;}
+        for(unsigned c=0;c<ch;c++)for(unsigned i=0;i<block;i++)if(!isfinite(out[c*MAXBLOCK+i])){s->mem_free(s->mem_user,w);return 0;}
         if(pcm)for(unsigned c=0;c<ch;c++)for(unsigned i=0;i<block;i++)pcm[(size_t)i*ch+c]=out[c*MAXBLOCK+i]*TWINVQ_PCM_SCALE;
-        free(out);
     }
     t->last_ws=ws;t->last_shape=shape;
-    free(x);free(sd);
     memcpy(s,t,sizeof(*s));
-    free(t);
+    s->mem_free(s->mem_user,w);
     *reason=SAUTI_AAC_REASON_OK;
     return 1;
 }
