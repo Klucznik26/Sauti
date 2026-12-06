@@ -347,6 +347,70 @@ static size_t tvq_loas_element(TvqLoas *w,const Fixture *cfg,const uint8_t **au,
     w->bytes[0]=0x56;w->bytes[1]=(uint8_t)(0xe0u|(n>>8));w->bytes[2]=(uint8_t)n;
     return bytes;
 }
+/* Transport-only vectors: no claim that these arbitrary payloads are audio. */
+static void test_loas_boundaries(void){
+    uint8_t raw[531],out[8191u+7u*64u];uint16_t lens[64];const uint8_t *au[64];size_t len[64];
+    unsigned count=0,cases=0;
+    for(size_t i=0;i<sizeof raw;i++)raw[i]=(uint8_t)(i*37u+11u);
+    for(unsigned i=0;i<64u;i++){au[i]=raw;len[i]=255u;}
+    for(unsigned index=0;index<13u;index++)for(unsigned ch=1;ch<=2u;ch++)
+    for(unsigned small=0;small<2u;small++)for(unsigned version=0;version<2u;version++)
+    for(unsigned type=0;type<2u;type++)for(unsigned explicit_rate=0;explicit_rate<2u;explicit_rate++){
+        Fixture cfg={"transport",index,ch,small?960u:1024u};
+        TvqLoas w;SautiAacLatmState st;sauti_aac_latm_state_init(&st);
+        size_t bytes=tvq_loas_element(&w,&cfg,au,len,1u,version,type,0u,explicit_rate,0u);
+        CHECK(bytes>3u,"LATM matrix writer");
+        if(bytes<=3u)continue;
+        int rc=sauti_aac_latm_convert_element(&st,w.bytes+3u,bytes-3u,out,sizeof out,lens,64u,&count);
+        CHECK(rc==1&&count==1u&&lens[0]==262u&&out[6]==0x5c&&
+            ((out[2]>>2)&15u)==index&&(((out[2]&1u)<<2)|(out[3]>>6))==ch&&
+            ((out[3]>>4)&1u)==small&&!memcmp(out+7u,raw,255u),"LATM matrix %u",cases);
+        cases++;
+    }
+    const Fixture cfg={"transport",7u,1u,1024u};
+    for(unsigned type=0;type<2u;type++){
+        static const size_t lengths[]={20u,254u,255u,256u,510u,511u,531u};
+        for(size_t i=0;i<sizeof lengths/sizeof lengths[0];i++){
+            len[0]=lengths[i];TvqLoas w;SautiAacLatmState st;sauti_aac_latm_state_init(&st);
+            size_t bytes=tvq_loas_element(&w,&cfg,au,len,1u,0u,type,0u,0u,0u);
+            if(bytes<=3u){CHECK(0,"LATM length writer");continue;}
+            CHECK(sauti_aac_latm_convert_element(&st,w.bytes+3u,bytes-3u,out,sizeof out,lens,64u,&count)==1&&
+                count==1u&&lens[0]==7u+len[0]&&!memcmp(out+7u,raw,len[0]),"LATM length %zu type %u",len[0],type);
+            cases++;
+        }
+        for(unsigned i=0;i<64u;i++)len[i]=20u;
+        TvqLoas w;SautiAacLatmState st,before;sauti_aac_latm_state_init(&st);before=st;
+        size_t bytes=tvq_loas_element(&w,&cfg,au,len,64u,1u,type,0u,1u,1u);
+        if(bytes<=3u){CHECK(0,"LATM 64 subframes writer");continue;}
+        CHECK(sauti_aac_latm_convert_element(&st,w.bytes+3u,bytes-3u,out,sizeof out,lens,63u,&count)!=1&&
+            !count&&!memcmp(&st,&before,sizeof st),"LATM 64 subframes capacity/state");
+        int rc=sauti_aac_latm_convert_element(&st,w.bytes+3u,bytes-3u,out,sizeof out,lens,64u,&count);
+        CHECK(rc==1&&count==64u,"LATM 64 subframes");
+        if(rc==1&&count==64u)for(unsigned i=0;i<count;i++)
+            CHECK(lens[i]==27u&&!memcmp(out+27u*i+7u,raw,20u),"LATM 64 subframes payload");
+        cases++;
+    }
+    /* Reject unsupported AOT, reserved rates, PCE, core dependency,
+     * extensionFlag, multi-program/layer and reserved frameLengthType. */
+    len[0]=20u;
+    TvqLoas w;size_t bytes=tvq_loas_element(&w,&cfg,au,len,1u,0u,0u,0u,0u,0u);
+    if(bytes<=3u){CHECK(0,"LATM negative writer");return;}
+    static const unsigned bad[][3]={{40u,5u,21u},{45u,4u,13u},{49u,4u,0u},{54u,1u,1u},{55u,1u,1u},
+                                    {33u,4u,1u},{37u,3u,1u},{56u,3u,2u}};
+    for(size_t i=0;i<sizeof bad/sizeof bad[0];i++){
+        TvqLoas broken=w;
+        for(unsigned j=0;j<bad[i][1];j++){
+            size_t bit=bad[i][0]+j;uint8_t mask=(uint8_t)(0x80u>>(bit%8u));
+            broken.bytes[bit/8u]=(uint8_t)((broken.bytes[bit/8u]&~mask)|
+                (((bad[i][2]>>(bad[i][1]-1u-j))&1u)?mask:0u));
+        }
+        SautiAacLatmState st,before;sauti_aac_latm_state_init(&st);before=st;
+        CHECK(sauti_aac_latm_convert_element(&st,broken.bytes+3u,bytes-3u,out,sizeof out,lens,64u,&count)!=1&&
+            !count&&!memcmp(&st,&before,sizeof st),"LATM unsupported config %zu",i);
+    }
+    printf("TwinVQ LATM transport-only: %u valid vectors, 8 unsupported configs\n",cases);
+}
+
 static void test_loas(void){
     unsigned streams=0,elements=0;
     for(size_t f=0;f<sizeof fixtures/sizeof fixtures[0];f++){
@@ -437,6 +501,7 @@ int main(void) {
     test_random();
     test_allocator();
     test_engine();
+    test_loas_boundaries();
     test_loas();
     if (g_failures) { printf("%d failure(s)\n", g_failures); return 1; }
     puts("PASS TwinVQ: fixtures vs the reference decoder, copies, atomic refusal, random units, engine and seek");
