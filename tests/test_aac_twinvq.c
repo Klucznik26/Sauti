@@ -187,22 +187,22 @@ static void test_allocator(void){
         /* Both constructor allocation sites must unwind without leaks. */
         for(size_t fail=1;fail<=2;fail++){
             a.fail_at=a.calls+fail;
-            SautiAacTwinVq *bad=sauti_aac_twinvq_new_with_allocator(cfg->rate_index,cfg->channels,cfg->block,len[0],&allocator);
-            CHECK(!bad,"%s: constructor accepted allocation failure %zu",cfg->name,fail);
+            SautiAacTwinVq *bad=sauti_aac_twinvq_new_with_allocator(cfg->rate_index,cfg->channels,cfg->block,len[0],&allocator,&why);
+            CHECK(!bad&&why==SAUTI_AAC_REASON_NO_MEMORY,"%s: constructor accepted or misclassified allocation failure %zu",cfg->name,fail);
             sauti_aac_twinvq_free(bad);
             CHECK(a.live==0,"%s: constructor leaked",cfg->name);
         }
         a.fail_at=0;
         maktabasauti_allocator_t invalid=allocator;invalid.free=NULL;
         size_t calls=a.calls;
-        SautiAacTwinVq *bad=sauti_aac_twinvq_new_with_allocator(cfg->rate_index,cfg->channels,cfg->block,len[0],&invalid);
+        SautiAacTwinVq *bad=sauti_aac_twinvq_new_with_allocator(cfg->rate_index,cfg->channels,cfg->block,len[0],&invalid,&why);
         CHECK(!bad&&a.calls==calls,"%s: invalid allocator accepted",cfg->name);
         sauti_aac_twinvq_free(bad);
         invalid=allocator;invalid.struct_size=(uint32_t)offsetof(maktabasauti_allocator_t,free);
-        bad=sauti_aac_twinvq_new_with_allocator(cfg->rate_index,cfg->channels,cfg->block,len[0],&invalid);
+        bad=sauti_aac_twinvq_new_with_allocator(cfg->rate_index,cfg->channels,cfg->block,len[0],&invalid,&why);
         CHECK(!bad&&a.calls==calls,"%s: truncated allocator accepted",cfg->name);
         sauti_aac_twinvq_free(bad);
-        SautiAacTwinVq *t=sauti_aac_twinvq_new_with_allocator(cfg->rate_index,cfg->channels,cfg->block,len[0],&allocator);
+        SautiAacTwinVq *t=sauti_aac_twinvq_new_with_allocator(cfg->rate_index,cfg->channels,cfg->block,len[0],&allocator,&why);
         SautiAacTwinVq *ref=sauti_aac_twinvq_new(cfg->rate_index,cfg->channels,cfg->block,len[0]);
         CHECK(t&&ref&&a.live==2,"%s: custom constructor",cfg->name);
         if(t&&ref){
@@ -227,7 +227,7 @@ static void test_allocator(void){
             for(size_t k=1;k<nau;k++){
                 for(size_t i=0;i<per;i++)sentinel[i]=pcm[i]=123.25f;
                 a.fail_at=a.calls+1;calls=a.calls;
-                CHECK(!sauti_aac_twinvq_decode(t,au[k],len[k],pcm,&why),"%s: OOM frame %zu decoded",cfg->name,k);
+                CHECK(!sauti_aac_twinvq_decode(t,au[k],len[k],pcm,&why)&&why==SAUTI_AAC_REASON_NO_MEMORY,"%s: OOM frame %zu decoded or misclassified",cfg->name,k);
                 CHECK(a.calls==calls+1&&a.live==(dup?4u:2u),"%s: frame failure allocation accounting",cfg->name);
                 CHECK(!memcmp(pcm,sentinel,per*sizeof(float)),"%s: OOM changed PCM",cfg->name);
                 for(unsigned ch=0;ch<cfg->channels;ch++){
