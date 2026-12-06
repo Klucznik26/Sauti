@@ -117,7 +117,15 @@ static void core_copy_commit(dec_t *d, core_t *dst, const core_t *src, const cor
     dst->lcw = p->lcw; dst->hm = p->hm; dst->tvq = p->tvq;
 }
 static int host_opt_is(const maktabasauti_host_t *h, const char *key, const char *val) { const char *v = h->option ? h->option(h->user, key) : NULL; return v && strcmp(v, val) == 0; }
-static void core_reset(dec_t *d) {
+static maktabasauti_result_t core_reset(dec_t *d) {
+    SautiAacTwinVq *new_tvq = NULL;
+    if (d->variant == V_ER && d->er_aot == 103u) {
+        SautiAacReason why = SAUTI_AAC_REASON_INVALID_SCE;
+        maktabasauti_allocator_t a = { sizeof a, d->host->user, d->host->alloc, d->host->realloc, d->host->free };
+        if (d->tvq_first)
+            new_tvq = sauti_aac_twinvq_new_with_allocator(d->rate_index, d->config, d->er_480 ? 960u : 1024u, d->tvq_first, &a, &why);
+        if (!new_tvq) return why == SAUTI_AAC_REASON_NO_MEMORY ? MAKTABASAUTI_E_NO_MEMORY : MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+    }
     lcm_free(d, &d->core);
     memset(&d->core, 0, sizeof d->core);
     switch (d->variant) {
@@ -136,8 +144,7 @@ static void core_reset(dec_t *d) {
             if (d->core.usac_hs) sauti_usac_state_init(d->core.usac_hs, &d->usac);
         }
         else if (d->er_aot == 103u) {
-            maktabasauti_allocator_t a = { sizeof a, d->host->user, d->host->alloc, d->host->realloc, d->host->free };
-            d->core.tvq = d->tvq_first ? sauti_aac_twinvq_new_with_allocator(d->rate_index, d->config, d->er_480 ? 960u : 1024u, d->tvq_first, &a) : NULL;
+            d->core.tvq = new_tvq;
         }
         else if (d->er_aot == 102u) {
             d->core.hm = d->hm_ready ? sauti_aac_he_multi_new(&d->lcw_cfg, d->hm_config, d->core_rate, d->sbr_down) : NULL;
@@ -184,12 +191,13 @@ static void core_reset(dec_t *d) {
         default: break;
         }
     }
+    return MAKTABASAUTI_OK;
 }
 
 static int all_finite(const float *p, size_t n) { size_t i; for (i = 0; i < n; i++) if (!isfinite(p[i])) return 0; return 1; }
 
 /* ---- produkcja jednego bloku PCM do d->cache (z ramki d->frame) -------------------------------------------------------------------------------------------------- */
-typedef enum { P_OK = 0, P_NEED_MORE, P_FAIL, P_UNSUPPORTED } prod_t;
+typedef enum { P_OK = 0, P_NEED_MORE, P_FAIL, P_UNSUPPORTED, P_NO_MEMORY } prod_t;
 
 static prod_t decode_lc(dec_t *d) {
     SautiAacReason reason = SAUTI_AAC_REASON_OK; int r;
@@ -366,6 +374,7 @@ static prod_t decode_er(dec_t *d) {
     if (d->er_aot == 103u) {                                                 /* TwinVQ */
         if (!d->core.tvq || d->crc_present) return d->crc_present ? P_UNSUPPORTED : P_FAIL;
         r = sauti_aac_twinvq_decode(d->core.tvq, d->frame + 7u, d->frame_len - 7u, d->cache, &reason);
+        if (reason == SAUTI_AAC_REASON_NO_MEMORY) return P_NO_MEMORY;
         if (r == 1 && !all_finite(d->cache, (size_t)d->frame_pcm * d->out_channels)) r = 0;
         return r == 1 ? P_OK : (r < 0 ? P_UNSUPPORTED : P_FAIL);
     }
@@ -522,6 +531,7 @@ static maktabasauti_result_t produce(dec_t *d) {
                 return MAKTABASAUTI_E_FORMAT_CHANGED;                                                          /* ramka zostaje w d->frame: czyta ja aac_eng_read po przestawieniu */
             } }
         p = d->variant == V_ER ? decode_er(d) : ((d->variant <= V_LC_MULTI) ? decode_lc(d) : decode_he(d));
+        if (p == P_NO_MEMORY) return MAKTABASAUTI_E_NO_MEMORY;            /* TwinVQ: ramka i historia pozostaja gotowe */
         d->have_frame = 0;                                                 /* ramka zuzyta (takze, gdy dekodowanie sie nie powiodlo: pomijamy ja) */
         d->core.in_offset = d->cont->position ? d->cont->position(d) : d->host->tell(d->host->user, d->rd);
         if ((p == P_UNSUPPORTED || p == P_FAIL) && d->resyncing && d->resyncing < 2000u) { d->resyncing++; continue; }   /* po flush: czekamy na ramke, od ktorej dekodowanie sie wznawia */
@@ -570,10 +580,13 @@ static maktabasauti_result_t setup_tvq(dec_t *d, const aac_adts_hdr_t *hd) {
     d->variant = V_ER; d->er_aot = 103u; d->er_480 = hd->er_480;
     d->core_channels = hd->config; d->out_channels = hd->config; d->ps_mode = 0; d->he960 = 0u; d->eldsbr = 0u;
     d->frame_pcm = block; d->out_rate = d->core_rate;
-    core_reset(d);
-    if (!d->core.tvq || decode_er(d) != P_OK) { lcm_free(d, &d->core); d->tvq_first = 0; return MAKTABASAUTI_E_UNSUPPORTED_FEATURE; }
-    core_reset(d);
-    return MAKTABASAUTI_OK;
+    maktabasauti_result_t status = core_reset(d);
+    if (status == MAKTABASAUTI_OK) {
+        const prod_t probe = decode_er(d);
+        status = probe == P_OK ? core_reset(d) : (probe == P_NO_MEMORY ? MAKTABASAUTI_E_NO_MEMORY : MAKTABASAUTI_E_UNSUPPORTED_FEATURE);
+    }
+    if (status != MAKTABASAUTI_OK) { lcm_free(d, &d->core); d->tvq_first = 0; }
+    return status;
 }
 static maktabasauti_result_t setup_hem(dec_t *d, const aac_adts_hdr_t *hd) {
     SautiAacHeMulti *probe; size_t need; unsigned n, ch;
@@ -759,8 +772,13 @@ maktabasauti_result_t MAKTABASAUTI_CALL aac_eng_reset(void *state) {
  * kontrolne nie obowiazuja, wiec przewijanie jest wylaczone (tryb strumienia na zywo). */
 maktabasauti_result_t MAKTABASAUTI_CALL aac_eng_flush(void *state) {
     dec_t *d = (dec_t *)state;
+    const int tvq = d->variant == V_ER && d->er_aot == 103u;
+    if (tvq) {
+        maktabasauti_result_t status = core_reset(d);
+        if (status != MAKTABASAUTI_OK) return status;
+    }
     if (d->cont->discard) d->cont->discard(d);
-    core_reset(d);
+    if (!tvq) (void)core_reset(d);
     d->core.in_offset = d->cont->position ? d->cont->position(d) : d->host->tell(d->host->user, d->rd);
     d->cache_pos = d->cache_len = 0; d->have_frame = 0; d->pend = MAKTABASAUTI_OK;
     drop_checkpoints(d); d->total_known = 0; d->seekable = 0; d->resyncing = 1; d->skip_left = 0; d->trimmed = 0;
