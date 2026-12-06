@@ -207,6 +207,66 @@ def test_mkv(probe, work):
     print(f"TwinVQ Matroska compatibility (A_AAC/ASC): {good} public API cases, {bad} refusals", flush=True)
 
 
+# Compatibility vectors: FLV v1 SoundFormat=10 is specified for AAC.
+# AOT 7 inside its ASC is not a standardized FLV TwinVQ codec mapping.
+def u24(value):
+    return value.to_bytes(3, "big")
+
+
+def flv_tag(kind, payload, stamp):
+    stamp &= 0xffffffff
+    return (bytes((kind,)) + u24(len(payload)) + u24(stamp & 0xffffff) +
+            bytes((stamp >> 24,)) + b"\0"*3 + payload + u32(11 + len(payload)))
+
+
+def flv(aus, config, rate, block, first=0, repeat=False, damage=None):
+    data = bytearray(b"FLV\x01\x04" + u32(9, 0))
+    data += flv_tag(8, b"\xaf\x00" + config, first)
+    for i, au in enumerate(aus):
+        stamp = first + i*block*1000//rate
+        if repeat and i == len(aus)//2:
+            data += flv_tag(8, b"\xaf\x00" + config, stamp)
+        if damage == "config" and i == len(aus)//2:
+            changed = bytearray(config)
+            changed[-1] ^= 4  # frameLengthFlag
+            data += flv_tag(8, b"\xaf\x00" + changed, stamp)
+        if damage == "gap" and i >= len(aus)//2:
+            stamp += 1000
+        data += flv_tag(8, b"\xaf\x01" + au, stamp)
+    if damage == "previous":
+        data[-1] ^= 1
+    elif damage == "truncated":
+        del data[-1:]
+    return bytes(data)
+
+
+def test_flv(probe, work):
+    good = bad = 0
+    for i, (name, ri, ch, block) in enumerate(FIXTURES):
+        aus = access_units(name)
+        for explicit in (False, True):
+            config = asc(ri, ch, block, explicit)
+            for first in (0, 0xffffff00):
+                data = flv(aus, config, RATES[ri], block, first, repeat=True)
+                for expectation in ("ok", "strict"):
+                    check(probe, work, data, i, "flv", expectation=expectation)
+                    good += 1
+        config = asc(ri, ch, block)
+        for damage in ("config", "previous", "truncated"):
+            check(probe, work, flv(aus, config, RATES[ri], block, damage=damage),
+                  i, "flv", expectation="reject")
+            bad += 1
+        data = flv(aus, config, RATES[ri], block, damage="gap")
+        check(probe, work, data, i, "flv")
+        good += 1
+        check(probe, work, data, i, "flv", expectation="reject-strict")
+        bad += 1
+        data = flv(aus, asc(ri, ch, block, extension=1), RATES[ri], block)
+        check(probe, work, data, i, "flv", expectation="reject")
+        bad += 1
+    print(f"TwinVQ FLV compatibility (AAC tags/ASC): {good} public API cases, {bad} refusals", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", type=Path, default=ROOT / "build/test_aac_twinvq")
@@ -214,6 +274,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="sauti-twinvq-containers-") as directory:
         test_fmp4(args.probe.resolve(), Path(directory))
         test_mkv(args.probe.resolve(), Path(directory))
+        test_flv(args.probe.resolve(), Path(directory))
 
 
 if __name__ == "__main__":
