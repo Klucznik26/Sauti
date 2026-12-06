@@ -60,7 +60,7 @@ def main():
             for width in (1, 2, 7, 28, 255, 0xffffffff):
                 for x, y in ((0, 0), (0, 63), (63, 0), (31, 32), (63, 65)):
                     case(['10'*(x//2)+'1'*(x%2), '01'*(y//2)+'0'*(y%2)], [width], offset=7)
-            for n in (0, 1, 2, 3, 8, 63, 65):
+            for n in (0, 1, 2, 3, 8, 63, 65, 66, 441, 443):
                 for offset in range(8):
                     lengths = [rng.randrange(16) for _ in range(n+1)]
                     parts = [''.join(rng.choice('01') for _ in range(length)) for length in lengths]
@@ -75,7 +75,7 @@ def main():
         result = subprocess.run([str(a.native.resolve()), str(path)], capture_output=True, timeout=180)
         assert result.returncode == 0, result.stdout.decode(errors='replace')+result.stderr.decode(errors='replace')
         print(result.stdout.decode().strip())
-        print(f'EP recursive matrix oracle: {count} vectors, exhaustive short messages, ragged widths, offsets and up to 65 bit stages')
+        print(f'EP recursive matrix oracle: {count} vectors, exhaustive short messages, ragged widths, offsets and up to 443 bit stages')
 
 
 if __name__ == '__main__':

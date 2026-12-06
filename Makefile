@@ -2421,6 +2421,34 @@ test-aac-lcw: $(OBJDIR)/test_aac_lcw
 
 AAC_BSAC_SRC := src/decoders/modern/aac/sauti_aac_bsac.c src/decoders/modern/aac/sauti_aac_ep.c src/decoders/modern/aac/sauti_aac_bsac_arith.c src/decoders/modern/aac/sauti_aac_bsac_layers.c src/decoders/modern/aac/sauti_aac_bsac_tables.c src/decoders/modern/aac/sauti_aac_bsac_spectrum.c src/decoders/modern/aac/sauti_aac_bsac_pcm.c src/decoders/modern/aac/sauti_aac_bsac_pns.c
 AAC_BSAC_SYNTAX_DEPS = $(AAC_BSAC_SRC) $(AAC_TNS_SRC) $(AAC_BANDS_SRC) $(AAC_HEADERS_ASM)
+.PHONY: test-bsac-ep-concat-frame
+test-bsac-ep-concat-frame: $(OBJDIR)/bsac_ep_concat_frame_cases
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_ep_concat_frame.py --native "$(OBJDIR)/bsac_ep_concat_frame_cases"
+
+$(OBJDIR)/bsac_ep_concat_frame_cases: tools/bsac_ep_concat_frame_cases.c include/sauti_aac_ep.h src/decoders/modern/aac/sauti_aac_ep.c | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tools/bsac_ep_concat_frame_cases.c src/decoders/modern/aac/sauti_aac_ep.c -no-pie
+
+.PHONY: test-bsac-ep-interleaved-frame
+test-bsac-ep-interleaved-frame: $(OBJDIR)/bsac_ep_interleaved_frame_cases
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_ep_interleaved_frame.py --native "$(OBJDIR)/bsac_ep_interleaved_frame_cases"
+
+$(OBJDIR)/bsac_ep_interleaved_frame_cases: tools/bsac_ep_interleaved_frame_cases.c include/sauti_aac_ep.h src/decoders/modern/aac/sauti_aac_ep.c | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tools/bsac_ep_interleaved_frame_cases.c src/decoders/modern/aac/sauti_aac_ep.c -no-pie
+
+.PHONY: test-bsac-ep-interleaved-header
+test-bsac-ep-interleaved-header: $(OBJDIR)/bsac_ep_interleaved_header_cases
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_ep_interleaved_header.py --native "$(OBJDIR)/bsac_ep_interleaved_header_cases"
+
+$(OBJDIR)/bsac_ep_interleaved_header_cases: tools/bsac_ep_interleaved_header_cases.c include/sauti_aac_ep.h src/decoders/modern/aac/sauti_aac_ep.c | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tools/bsac_ep_interleaved_header_cases.c src/decoders/modern/aac/sauti_aac_ep.c -no-pie
+
+.PHONY: test-bsac-ep-interleave-rs
+test-bsac-ep-interleave-rs: $(OBJDIR)/bsac_ep_interleave_rs_cases
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_ep_interleave_rs.py --native "$(OBJDIR)/bsac_ep_interleave_rs_cases"
+
+$(OBJDIR)/bsac_ep_interleave_rs_cases: tools/bsac_ep_interleave_rs_cases.c include/sauti_aac_ep.h src/decoders/modern/aac/sauti_aac_ep.c | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tools/bsac_ep_interleave_rs_cases.c src/decoders/modern/aac/sauti_aac_ep.c -no-pie
+
 .PHONY: test-bsac-ep-interleave
 test-bsac-ep-interleave: $(OBJDIR)/bsac_ep_interleave_cases
 	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_ep_interleave.py --native "$(OBJDIR)/bsac_ep_interleave_cases"

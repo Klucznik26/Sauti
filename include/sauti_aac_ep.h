@@ -4,6 +4,10 @@
  * Protected audio integration remains separate from these primitives. */
 #include <stddef.h>
 #include <stdint.h>
+/* Syntax classes are expanded by at most seven source frames before FEC. */
+#define SAUTI_AAC_EP_MAX_SOURCE_CLASSES 63u
+#define SAUTI_AAC_EP_MAX_CODING_CLASSES (7u*SAUTI_AAC_EP_MAX_SOURCE_CLASSES)
+#define SAUTI_AAC_EP_MAX_INTERLEAVE_STAGES (SAUTI_AAC_EP_MAX_CODING_CLASSES+2u)
 typedef struct {
     unsigned length_escape,rate_escape,crclen_escape,concatenate,fec_type;
     unsigned termination,interleave,optional,length_bits,length,rate,crc,output_order;
@@ -231,7 +235,7 @@ typedef struct {
     SautiAacEpSrcpcResult block;
     unsigned final_rate;
 } SautiAacEpSrcpcSequenceResult;
-/* Up to 63 coding segments. Empty segments are omitted INCLUDING their tail.
+/* Up to SAUTI_AAC_EP_MAX_CODING_CLASSES (441) coding segments. Empty segments are omitted INCLUDING their tail.
  * initial_rate applies to the partial period starting at phase. A segment's
  * rate becomes effective only at column 0; until then the old mask is used.
  * The phase runs continuously, including tails; termination zeroes registers
@@ -286,8 +290,11 @@ typedef struct {
  * Classes appear on the wire in header processing order; RS type 2 chains
  * end at type 1. SRCPC classes form ONE joint sequence, omitting intervening
  * RS groups from its state/continuous puncturing schedule. Empty classes
- * omit CRC/FEC/tails. Nonempty RS information and CRC must be byte-aligned;
- * all CRC widths are supported for SRCPC. Final until_end is solved exactly
+ * omit CRC/FEC/tails. RS information must be byte-aligned. RS capability 0
+ * supports any CRC width without wire padding; with positive capability the
+ * concatenated information+CRC of each RS group must comprise whole octets.
+ * Individual member CRCs may cross octet boundaries within that group.
+ * All CRC widths are supported for SRCPC. Final until_end is solved exactly
  * for either FEC. Output contains information in original configuration
  * order, MSB first, with zero padding of the final byte.
  * Query/full, atomicity, overlap and 1/0/-1/-2 rules match the dedicated
@@ -314,7 +321,7 @@ int sauti_aac_ep_interleave_split(const uint8_t *data,size_t bit_count,size_t *c
     size_t x_bits,size_t y_bits,size_t width,
     uint8_t *x,size_t x_capacity,uint8_t *y,size_t y_capacity);
 typedef struct { size_t x_bits,width; } SautiAacEpInterleaveStage;
-/* Up to 65 BIT stages, listed from outermost to innermost. At each stage
+/* Up to SAUTI_AAC_EP_MAX_INTERLEAVE_STAGES (443) BIT stages, listed from outermost to innermost. At each stage
  * take X and recursively split the remaining Y. Output concatenates all X
  * streams followed by the final Y, bitwise, MSB first, zero final padding.
  * The caller supplies stage lengths/widths, not an EP config. No FEC/CRC,
@@ -330,4 +337,127 @@ int sauti_aac_ep_interleave_layout(size_t total_bits,const SautiAacEpInterleaveS
 int sauti_aac_ep_interleave_decode(const uint8_t *data,size_t bit_count,size_t *cursor,
     size_t total_bits,const SautiAacEpInterleaveStage *stages,size_t stage_count,
     uint8_t *output,size_t output_capacity,uint8_t *scratch,size_t scratch_capacity);
+/* RS octet placement of a single recursive interleaver stage. The first
+ * eight rows of column b contain the MSB-first bits of X byte b; remaining
+ * cells contain Y in column order. Width equals x_bytes, total bits are
+ * 8*x_bytes+y_bits. Empty X is omitted (identity Y), not a zero-width matrix.
+ * Same 1/0/-1, capacity, overlap and atomicity rules as bit split, no workspace.
+ * This handles whole octets only; no omitted padding of nonbyte RS symbols,
+ * no FEC/CRC and no automatic frame planning. */
+int sauti_aac_ep_interleave_rs_split(const uint8_t *data,size_t bit_count,size_t *cursor,
+    size_t x_bytes,size_t y_bits,uint8_t *x,size_t x_capacity,uint8_t *y,size_t y_capacity);
+/* Mixed BIT/RS-octet schedule. rs_columns points to stage_count flags 0/1;
+ * NULL means all bit stages. A flagged stage requires x_bits divisible by
+ * eight and width=x_bits/8, or width=1 for empty X (omitted). Bit widths keep
+ * their original semantics. Stage order, output, workspace and result codes
+ * match the bit APIs. Layout is atomic and its output must not overlap
+ * stages/flags. Decode outputs/cursor/used workspace must also be disjoint
+ * from flags. No allocation, FEC, header parsing or EP mode-1/2 planning. */
+int sauti_aac_ep_interleave_mixed_layout(size_t total_bits,const SautiAacEpInterleaveStage *stages,
+    const uint8_t *rs_columns,size_t stage_count,size_t *scratch_bytes);
+int sauti_aac_ep_interleave_mixed_decode(const uint8_t *data,size_t bit_count,size_t *cursor,
+    size_t total_bits,const SautiAacEpInterleaveStage *stages,const uint8_t *rs_columns,size_t stage_count,
+    uint8_t *output,size_t output_capacity,uint8_t *scratch,size_t scratch_capacity);
+typedef struct {
+    SautiAacEpFrameHeader header;
+    size_t end_bit,header_bits,body_bits,body_bytes,class_bits,scratch_bytes;
+} SautiAacEpInterleavedHeader;
+/* Header layers of interleave modes 1/2, given the exact byte-length frame
+ * (frame_bits is a multiple of eight; input start may be unaligned). Undo
+ * choice-of-set interleaving, correct it, then undo/correct class attributes
+ * using the selected optional/reordered set. Block header matrix width is
+ * the codeword length; SRCPC attributes use width 28. Existing FEC/CRC and
+ * class validation rules apply. Does NOT deinterleave or decode class data.
+ * body is the remaining Y after BOTH header layers, INCLUDING trailing
+ * stuffing; class_bits excludes that stuffing. header_bits is the sum of
+ * coded header lengths, and header.bits=start_bit+header_bits is a LOGICAL
+ * flat-header position, not a physical boundary in the interleaved input.
+ * Success advances cursor to end_bit (the whole frame is consumed).
+ * Query: body=NULL, body_capacity=0; scratch is still REQUIRED. The same
+ * scratch requirement applies to query/full: twice frame_bits/8 bytes.
+ * Scratch may change on any failure. All other outputs/cursor are atomic.
+ * Full: non-NULL body even for empty output, capacity >= body_bytes; packed
+ * MSB-first with zero final padding. Optional frame_classes query is NULL/0.
+ * All used outputs/workspace must be disjoint from input/config/sets/classes
+ * and each other; the body span checked is its supplied capacity, and
+ * the class-array span checked is min(capacity,63) elements.
+ * Layout returns 1/0; parse returns 1 success, 0 bad/truncated/FEC/CRC header,
+ * -1 bad arguments/config/capacity/overlap, -2 unsupported variant. No heap,
+ * class FEC/CRC, until_end resolution, frame concatenation or audio mapping. */
+int sauti_aac_ep_interleaved_header_layout(size_t frame_bits,size_t *scratch_bytes);
+int sauti_aac_ep_interleaved_header_parse(const uint8_t *data,size_t bit_count,size_t *cursor,
+    size_t frame_bits,const SautiAacEpConfig *config,const SautiAacEpSet *sets,size_t set_capacity,
+    const SautiAacEpClass *classes,size_t class_capacity,SautiAacEpInterleavedHeader *result,
+    SautiAacEpFrameClass *frame_classes,size_t frame_capacity,
+    uint8_t *body,size_t body_capacity,uint8_t *scratch,size_t scratch_capacity);
+typedef struct {
+    SautiAacEpFrame frame;
+    size_t query_scratch_bytes;
+} SautiAacEpInterleavedFrame;
+/* Complete interleave MODE 1/2 frame, single source frame, SRCPC and RS
+ * classes/groups. Resolves lengths (including final until_end), derives all
+ * bit/RS interleaver stages, then uses the shared mixed-FEC/CRC payload decoder.
+ * RS type-2 chains form one encoded RS block for interleaving.
+ * Mode 2 requires the same interleave switch for all members of each RS
+ * group; mixed controls return -2. Mode 2 honors switches 0 (outside), 1 (class
+ * width), 2 (width 28, SRCPC only), and 3 (concatenated inside the layers).
+ * RS/CRC alignment follows frame_decode. RS octet matrices (mode 1 or
+ * mode-2 switch 1) additionally require whole-octet encoded groups, even
+ * at capability 0. Mode-2 switches 0/3 allow bit-length capability-0 groups.
+ * Empty classes emit no FEC/tails and no interleaving step.
+ * Layout returns 1/0 and supplies the minimum QUERY workspace: 3*frame_bits/8,
+ * frame_bits a multiple of eight. Query requires that workspace and uses
+ * payload=NULL/capacity=0; it checks the header/layout, not class FEC/CRC.
+ * Query's frame.scratch_bytes is the workspace required for full decoding,
+ * including header buffers, derived interleaving and payload FEC. Full needs
+ * a non-NULL payload even for empty output, capacity >= frame.data_bytes.
+ * Result output is MSB-first in original class order; CRC/tails/stuffing are
+ * stripped and final byte padding zeroed. Same 1/0/-1/-2 and atomicity rules
+ * as frame_decode, except scratch is required for query too. Scratch may
+ * change on failure; result/payload/cursor are unchanged. Supplied payload
+ * and scratch capacity spans must be disjoint from all inputs and outputs.
+ * Success advances cursor to frame.end_bit; frame.header.bits is the logical
+ * flat-header position documented by interleaved_header_parse. No heap,
+ * source-frame concatenation, BSAC category mapping or epConfig enablement. */
+int sauti_aac_ep_interleaved_frame_layout(size_t frame_bits,size_t *query_scratch_bytes);
+int sauti_aac_ep_interleaved_frame_decode(const uint8_t *data,size_t bit_count,size_t *cursor,
+    size_t frame_bits,const SautiAacEpConfig *config,const SautiAacEpSet *sets,size_t set_capacity,
+    const SautiAacEpClass *classes,size_t class_capacity,SautiAacEpInterleavedFrame *result,
+    uint8_t *payload,size_t payload_capacity,uint8_t *scratch,size_t scratch_capacity);
+typedef struct {
+    SautiAacEpFrame frame;
+    size_t source_frame_bits,source_frame_bytes;
+    unsigned source_frames,expanded_classes;
+} SautiAacEpConcatFrame;
+/* EP containing 2..7 source frames, using one selected static
+ * set for all frames. No length/rate/CRC escapes are permitted in ANY set;
+ * violation returns -1. concatenate=1 protects all copies of a class with
+ * one CRC/FEC, concatenate=0 protects each copy independently. Up to 441
+ * restructured coding classes (63 source classes x 7 frames). RS chains are
+ * supported when ALL active members have concatenate=1; chains containing
+ * independent copies return -2. Mode 2 also requires a common interleave
+ * switch throughout each RS group. Modes 0/1/2 are supported; existing
+ * RS/CRC alignment rules of frame_decode/interleaved_frame_decode apply.
+ * Bounded C99 VLAs hold metadata on the stack, proportional to the
+ * active coding-class count; payload/FEC data stays in caller workspace.
+ * After FEC/CRC, output is in source-frame order, each frame byte-aligned
+ * with zero padding, classes in original configuration order. Each frame
+ * has source_frame_bits information bits and source_frame_bytes bytes.
+ * frame.data_bytes includes padding separately for every source frame;
+ * frame.information_bits counts only information. header describes original
+ * classes; expanded_classes is the number of restructured coding classes.
+ * Mode-0 query/full conventions match frame_decode (NULL/0 buffers for query).
+ * Modes 1/2 query requires payload=NULL/0 AND scratch >=3*frame_bits/8.
+ * concat_frame_layout reports the minimum query scratch (0 for mode 0);
+ * query frame.scratch_bytes reports the full decode requirement.
+ * Query validates header/layout, not class FEC/CRC. Full requires non-NULL
+ * payload even when empty. Scratch includes staged class-major output and
+ * FEC workspace; no heap. On failure only scratch may change. Supplied
+ * capacity spans must be disjoint from all inputs and outputs. No source
+ * codec/category mapping, PCM synthesis or public epConfig enablement. */
+int sauti_aac_ep_concat_frame_layout(size_t frame_bits,unsigned interleave,size_t *query_scratch_bytes);
+int sauti_aac_ep_concat_frame_decode(const uint8_t *data,size_t bit_count,size_t *cursor,size_t frame_bits,
+    const SautiAacEpConfig *config,const SautiAacEpSet *sets,size_t set_capacity,
+    const SautiAacEpClass *classes,size_t class_capacity,SautiAacEpConcatFrame *result,
+    uint8_t *payload,size_t payload_capacity,uint8_t *scratch,size_t scratch_capacity);
 #endif

@@ -14,7 +14,7 @@ static void equal_bits(const uint8_t *got,const uint8_t *expected,size_t start,s
 static void invalid(void){
     SautiAacEpInterleaveStage g[2]={{3,2},{2,3}};size_t needed=0xa5a5,pos=0;
     assert(!sauti_aac_ep_interleave_layout(4,g,2,&needed)&&needed==0xa5a5);
-    assert(!sauti_aac_ep_interleave_layout(8,g,66,&needed)&&needed==0xa5a5);
+    assert(!sauti_aac_ep_interleave_layout(8,g,SAUTI_AAC_EP_MAX_INTERLEAVE_STAGES+1u,&needed)&&needed==0xa5a5);
     assert(!sauti_aac_ep_interleave_layout(8,NULL,1,&needed)&&needed==0xa5a5);
     g[1].width=0;assert(!sauti_aac_ep_interleave_layout(8,g,2,&needed)&&needed==0xa5a5);g[1].width=3;
     SautiAacEpInterleaveStage before[2];memcpy(before,g,sizeof g);
@@ -54,8 +54,8 @@ int main(int argc,char **argv){
     while((got=fread(record,1,sizeof record,f))){
         assert(got==sizeof record);unsigned v[5];for(unsigned j=0;j<5;j++)v[j]=be32(record+4*j);
         size_t total=v[0],n=v[1],bits=v[2],offset=v[3],bytes=(total+7)/8,input_bytes=(bits+7)/8;
-        assert(n<=65&&total<1000000&&bits<1001000);
-        SautiAacEpInterleaveStage stages[65];uint8_t pair[8];
+        assert(n<=SAUTI_AAC_EP_MAX_INTERLEAVE_STAGES&&total<1000000&&bits<1001000);
+        SautiAacEpInterleaveStage stages[SAUTI_AAC_EP_MAX_INTERLEAVE_STAGES];uint8_t pair[8];
         for(size_t j=0;j<n;j++){
             assert(fread(pair,1,8,f)==8);stages[j].x_bits=be32(pair);stages[j].width=be32(pair+4);
         }

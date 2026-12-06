@@ -103,7 +103,7 @@ def main():
                 case([], [], [], phase, 17, 9)
                 case(['', '', ''], [0, 24, 8], [1, 0, 1], phase, 17, 9)
                 case(['1010101', '', '0', ''], [0, 24, 8, 24], [0, 1, 0, 1], phase, 0, 9)
-            for n in (1, 2, 8, 63):
+            for n in (1, 2, 8, 63, 64, 65, 127, 128, 440, 441):
                 parts = [''.join(rng.choice('01') for _ in range(j%6)) for j in range(n)]
                 rates = [(j*7)%25 for j in range(n)];terms = [j%2 for j in range(n)]
                 case(parts, rates, terms, phase=7, initial_rate=3, initial=15, offset=7)

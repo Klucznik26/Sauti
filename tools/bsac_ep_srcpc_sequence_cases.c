@@ -11,7 +11,7 @@ static void invalid(void){
     SautiAacEpSrcpcSegment seg[3]={{1,24,0},{0,0,0},{0,0,0}};
     SautiAacEpSrcpcSequenceLayout plan;memset(&plan,0xa5,sizeof plan);
     assert(!sauti_aac_ep_srcpc_sequence_layout(NULL,1,0,0,&plan));
-    assert(!sauti_aac_ep_srcpc_sequence_layout(seg,64,0,0,&plan));
+    assert(!sauti_aac_ep_srcpc_sequence_layout(seg,SAUTI_AAC_EP_MAX_CODING_CLASSES+1u,0,0,&plan));
     assert(!sauti_aac_ep_srcpc_sequence_layout(seg,1,25,0,&plan));
     assert(!sauti_aac_ep_srcpc_sequence_layout(seg,1,0,8,&plan));
     assert(!sauti_aac_ep_srcpc_sequence_layout(seg,1,0,0,NULL));
@@ -23,6 +23,9 @@ static void invalid(void){
     SautiAacEpSrcpcSegment before[3];memcpy(before,seg,sizeof seg);
     assert(!sauti_aac_ep_srcpc_sequence_layout(seg,3,0,0,(SautiAacEpSrcpcSequenceLayout *)seg));
     assert(!memcmp(seg,before,sizeof seg));filled(&plan,sizeof plan);
+    SautiAacEpSrcpcSegment many[SAUTI_AAC_EP_MAX_CODING_CLASSES];memset(many,0,sizeof many);
+    many[SAUTI_AAC_EP_MAX_CODING_CLASSES-1u].rate=25;
+    assert(!sauti_aac_ep_srcpc_sequence_layout(many,SAUTI_AAC_EP_MAX_CODING_CLASSES,0,0,&plan));filled(&plan,sizeof plan);
     uint8_t input[8]={0},output[8],scratch[64];SautiAacEpSrcpcSequenceResult r;size_t pos;
     for(unsigned which=0;which<8;which++){
         memset(&r,0xa5,sizeof r);memset(output,0xa5,sizeof output);memset(scratch,0xa5,sizeof scratch);pos=0;
@@ -48,8 +51,8 @@ int main(int argc,char **argv){
     unsigned long cases=0,ambiguous=0,truncations=0,capacities=0;
     while((got=fread(record,1,sizeof record,f))!=0){
         assert(got==sizeof record);unsigned v[15];for(unsigned i=0;i<15;i++)v[i]=be32(record+4u*i);
-        assert(v[0]<=63&&v[1]<1000000u&&v[3]<3000000u);
-        SautiAacEpSrcpcSegment seg[63];memset(seg,0,sizeof seg);
+        assert(v[0]<=SAUTI_AAC_EP_MAX_CODING_CLASSES&&v[1]<1000000u&&v[3]<3000000u);
+        SautiAacEpSrcpcSegment seg[SAUTI_AAC_EP_MAX_CODING_CLASSES];memset(seg,0,sizeof seg);
         for(unsigned i=0;i<v[0];i++){
             uint8_t row[12];assert(fread(row,1,sizeof row,f)==sizeof row);
             seg[i].information_bits=be32(row);seg[i].rate=be32(row+4);seg[i].terminated=be32(row+8);

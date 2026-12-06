@@ -85,7 +85,7 @@ def main():
                 for k, j in enumerate(src_classes):
                     length = len(encode_sequence(src_parts[:k+1], src_rates[:k+1], src_terms[:k+1], 0, 0, 0)[0])
                     wires[j] = src_wire[previous:length];previous = length
-                pending = [];group_first = 0;groups = 0;largest = 0;corrected = 0
+                pending = [];group_first = 0;groups = 0;largest = 0;corrected = 0;partial_fec = False
                 for j, (_, c) in enumerate(selected):
                     if not c['fec']:
                         assert not pending
@@ -94,7 +94,7 @@ def main():
                         group_first = j
                     pending.append(parts[j])
                     if c['fec'] == 1:
-                        body = pack(''.join(pending));k = rates[j];wire, chunks = class_encode(body, k)
+                        pending_bits = ''.join(pending);body = pack(pending_bits);k = rates[j];partial_fec |= bool(k and len(pending_bits)%8);wire, chunks = class_encode(body, k)
                         wire = bytearray(wire);data_pos = 0
                         for chunk, length in enumerate(chunks):
                             parity_pos = len(body)+2*k*chunk
@@ -107,7 +107,7 @@ def main():
                                 for pos in rng.sample(positions, changes):
                                     wire[pos] ^= rng.randrange(1, 256);corrected += 1
                             data_pos += length
-                        largest = max(largest, len(wire));wires[group_first] = ''.join(f'{v:08b}' for v in wire)
+                        largest = max(largest, len(wire));wires[group_first] = pending_bits if not k else ''.join(f'{v:08b}' for v in wire)
                         pending = [];groups += 1
                 assert not pending
                 wire = ''.join(wires)
@@ -123,8 +123,7 @@ def main():
                 attrib = protected_header(int(attrs, 2) if attrs else 0, width, options.get('header', 0),
                                           options.get('hr', 0), options.get('hc', 0))
                 frame = pred+attrib+wire+'1'*pad;assert len(frame) % 8 == 0
-                status = -2 if options.get('it', 0) or options.get('frames', 1) != 1 or any(
-                    c['fec'] and c['body'] and widths[j]%8 for j, (_, c) in enumerate(selected)) else 1
+                status = -2 if options.get('it', 0) or options.get('frames', 1) != 1 or partial_fec else 1
                 if expected_status is not None:
                     status = expected_status
                 if status != 1:
@@ -205,6 +204,36 @@ def main():
                 case([([cl(b'R' if j%3==1 else '101'[:j%4], rate=1 if j%3==1 else j%25,
                            fec=int(j%3==1), crc=8 if j%3==1 else j%19, term=j%2, order=62-j)
                         for j in range(63)], reordered)], damage=1)
+            for crc, offset, unknown in itertools.product(range(19), range(8), range(2)):
+                case([([cl(b'CRC', fec=1, rate=0, crc=crc, **(dict(le=1, lb=0) if unknown else {}))], 0)], offset=offset)
+            for crc in range(1, 19):
+                for bad_first in (False, True):
+                    case([([cl(b'first', fec=1, rate=0, crc=crc, bad_crc=bad_first),
+                             cl(b'last', fec=1, rate=1, crc=16, bad_crc=not bad_first)], 0)], damage=1)
+            for a_crc, b_crc in ((1, 7), (3, 5), (4, 4), (9, 15), (3, 3)):
+                case([([cl('101', rate=8, crc=5), cl(b'A', fec=2, rate=0, crc=a_crc),
+                         cl(b'BC', fec=1, rate=0, crc=b_crc, le=1, lb=0),
+                         cl('01101', rate=24, crc=5, term=1)], 0)], expected_status=0)
+                # until_end must be final; the valid group follows a SRCPC prefix.
+                case([([cl('101', rate=8, crc=5), cl(b'A', fec=2, rate=0, crc=a_crc),
+                         cl(b'BC', fec=1, rate=0, crc=b_crc, le=1, lb=0)], 0)])
+            case([([cl(b'A', fec=1, rate=0, crc=5), cl('01101', rate=24, crc=5, term=1, le=1, lb=0)], 0)])
+            for extra_bits in (1, 5, 6, 12):
+                case([([cl(b'', fec=1, rate=0, crc=5, le=1, lb=0)], 0)], extra='0'*extra_bits, expected_status=0)
+            # CRC boundaries may cross RS symbols when the entire group is aligned.
+            for k, unknown in itertools.product(range(1, 128), range(2)):
+                a_crc, b_crc = ((1, 7), (3, 5), (9, 15), (11, 13))[k%4]
+                case([([cl('101', rate=3, crc=5), cl(b'A', fec=2, rate=k, crc=a_crc),
+                         cl(b'BC', fec=1, rate=k, crc=b_crc, **(dict(le=1, lb=0) if unknown else {}))], 0)],
+                     offset=k%8, damage='limit')
+            for a_crc, b_crc in ((1, 7), (2, 6), (3, 5), (4, 4), (5, 3), (6, 2), (7, 1), (9, 15), (11, 13)):
+                for bad in range(2):
+                    case([([cl(b'A', fec=2, rate=1, crc=a_crc, bad_crc=bad==0),
+                             cl(b'BC', fec=1, rate=1, crc=b_crc, bad_crc=bad==1, le=1, lb=0)], 0)], damage=1)
+            for size in (249, 250, 251, 252, 253, 506):
+                case([([cl(rng.randbytes(size), fec=2, rate=1, crc=3),
+                         cl(b'B', fec=1, rate=1, crc=5, le=1, lb=0)], 0)], damage=1)
+            case([([cl(b'A', fec=2, rate=1, crc=3), cl(b'B', fec=1, rate=1, crc=3)], 0)])
         result = subprocess.run([str(a.native.resolve()), str(path)], capture_output=True, timeout=180)
         assert result.returncode == 0, result.stdout.decode(errors='replace')+result.stderr.decode(errors='replace')
         print(result.stdout.decode().strip())
