@@ -2663,6 +2663,9 @@ $(OBJDIR)/test_aac_er_twinvq_config: tests/test_aac_er_twinvq_config.c include/s
 .PHONY: test-aac-twinvq
 test-aac-twinvq: $(OBJDIR)/test_aac_twinvq
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_twinvq
+.PHONY: test-twinvq-containers
+test-twinvq-containers: $(OBJDIR)/test_aac_twinvq
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_twinvq_containers.py --probe $(OBJDIR)/test_aac_twinvq
 .PHONY: test-aac-containers
 test-aac-containers: $(OBJDIR)/test_aac_containers
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_containers
