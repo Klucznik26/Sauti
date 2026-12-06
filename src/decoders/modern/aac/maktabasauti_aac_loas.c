@@ -86,7 +86,7 @@ static maktabasauti_result_t loas_fetch(dec_t *d) {
         if (rc == -1) return MAKTABASAUTI_E_CORRUPT_DATA;
         if (rc == -2) {                                                   /* zmiana konfiguracji w srodku strumienia: przyjmujemy nowa i konwertujemy element jeszcze raz;
                                                                             * silnik zauwazy inne parametry w naglowkach ADTS i zglosi E_FORMAT_CHANGED */
-            if (d->variant == V_ER && d->er_aot == 103u) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE; /* TwinVQ history depends on the initial AU bandwidth. */
+            if (d->variant == V_ER && (d->er_aot == 103u || d->er_aot == 104u)) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE; /* TwinVQ history depends on the initial AU bandwidth. */
             if (d->bsac_ready) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE; /* ASC changes cannot reuse BSAC history. */
             if (d->usac_ready || d->eld_ready) return MAKTABASAUTI_E_FORMAT_CHANGED;           /* USAC: the engine would go on with a new UsacConfig over the old decoder state (the ADTS-style header does not show the difference) */
             sauti_aac_latm_state_init(&p->st);
@@ -108,7 +108,7 @@ static maktabasauti_result_t loas_resync(dec_t *d) {
     /* TwinVQ carries spectral prediction and overlap history across AUs.
      * Do not turn a malformed element into EOF or silently skip it. The
      * caller can reset a seekable stream or explicitly flush the decoder. */
-    if (d->variant == V_ER && d->er_aot == 103u) return MAKTABASAUTI_E_CORRUPT_DATA;
+    if (d->variant == V_ER && (d->er_aot == 103u || d->er_aot == 104u)) return MAKTABASAUTI_E_CORRUPT_DATA;
     const maktabasauti_host_t *h = d->host; size_t skipped = 0; int first = 1;
     while (skipped < ((size_t)1 << 20)) {
         uint8_t win[4096]; int64_t n; size_t i, adv;
@@ -136,7 +136,7 @@ static maktabasauti_result_t loas_scan(dec_t *d, int64_t resume, uint64_t *count
     if (!p) return MAKTABASAUTI_E_NO_MEMORY;
     tmp = p->st; c = 1u + (p->n - p->next);                              /* pierwsza ramka i reszta podramek pierwszego elementu */
     *consistent = 1;
-    const int tvq = d->variant == V_ER && d->er_aot == 103u;
+    const int tvq = d->variant == V_ER && (d->er_aot == 103u || d->er_aot == 104u);
     for (;;) {
         uint8_t hdr[3]; int64_t n, m; size_t len; int rc; unsigned cnt = 0; uint8_t *q = p->q + 0; (void)q;
         n = h->peek(h->user, d->rd, hdr, 3u);

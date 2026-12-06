@@ -25,7 +25,10 @@
  * zero when epConfig is 0/1. Trailing bits belong to the caller.
  * 1 parsed, 0 malformed/truncated/invalid arguments, -1 unsupported variant.
  * Cursor/output unchanged on failure. No allocation. Caller supplies
- * disjoint input, cursor and output. Public audio dispatch stays unchanged. */
+ * disjoint input, cursor and output. Public containers play epConfig 0 as one
+ * access unit. Seekable MP4, including a fragmented file, also plays epConfig
+ * 1 as two tracks. epConfig 2/3, layers and FEC stay on this metadata parser
+ * and the internal decoder. */
 typedef struct {
     unsigned rate_index,sample_rate,channels,frame_samples;
     unsigned extension,ep_config,direct_mapping;

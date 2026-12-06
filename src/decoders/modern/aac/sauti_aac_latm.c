@@ -2,6 +2,7 @@
 #include "sauti_aac_latm.h"
 #include "sauti_aac_er.h"
 #include "sauti_aac_bsac.h"
+#include "sauti_aac_twinvq.h"
 #include "sauti_usac.h"
 #include <stdlib.h>
 #include <string.h>
@@ -130,10 +131,27 @@ static int parse_asc_twinvq(Br *b,Config *c){
     c->frame480=small;c->sbr=c->ps=0;
     return 1;
 }
+/* ER TwinVQ, epConfig 0 only. Two classes and FEC stay out of this one-buffer path. */
+static int parse_asc_ertvq(Br *b,Config *c){
+    uint8_t buf[16]={0};SautiAacTwinVqErConfig er;size_t cursor=0;
+    size_t bits=b->nbits-b->pos;
+    if(bits>sizeof buf*8u)bits=sizeof buf*8u;
+    for(size_t i=0;i<bits;i++){
+        size_t at=b->pos+i;
+        if((b->p[at/8u]>>(7u-at%8u))&1u)buf[i/8u]|=(uint8_t)(0x80u>>(i%8u));
+    }
+    if(sauti_aac_twinvq_er_asc_parse(buf,bits,&cursor,&er)!=1||er.bits>bits||er.extension||er.ep_config||er.channels<1u||er.channels>2u)return 0;
+    if(!skip(b,er.bits))return 0;
+    c->aot=21u;c->rate_index=er.rate_index;c->sample_rate=er.sample_rate;c->channel_config=er.channels;
+    c->frame480=er.frame_samples==960u;c->sbr=c->ps=0;
+    return 1;
+}
+static int aot_is_tvq(unsigned aot){return aot==7u||aot==21u;}
 static int parse_asc(Br *b,Config *c){
     unsigned aot=0,ext_index=0,ext_rate=0;
     c->frame480=0;c->usac_asc_bits=0;c->eld_asc_bits=0;c->bsac_asc_bits=0;
     { Br peek=*b;unsigned a=0;if(get_aot(&peek,&a)&&a==7u)return parse_asc_twinvq(b,c); }
+    { Br peek=*b;unsigned a=0;if(get_aot(&peek,&a)&&a==21u)return parse_asc_ertvq(b,c); }
     { Br peek=*b;unsigned a=0;if(get_aot(&peek,&a)&&a==22u)return parse_asc_bsac(b,c); }
     { Br peek=*b;unsigned a=0;if(get_aot(&peek,&a)&&a==42u)return parse_asc_usac(b,c); }
     { Br peek=*b;unsigned a=0;if(get_aot(&peek,&a)&&(a==17u||a==19u||a==23u||a==39u))return parse_asc_er(b,c,a); }
@@ -199,7 +217,7 @@ static int parse_stream_mux_config(Br *b,Config *c){
     if(!get(b,3,&ftype))return 0;
     c->frame_length_type=ftype;
     if(ftype==0u){if(!get(b,8,&tmp))return 0;} /* latmBufferFullness */
-    else if(ftype==1u && (c->aot==22u||c->aot==7u)){
+    else if(ftype==1u && (c->aot==22u||aot_is_tvq(c->aot))){
         /* ISO/IEC 14496-3, 1.7.3.2: payload bits = 8*(frameLength+20).
          * The nine-bit field is neither a bit count nor a raw byte count. */
         if(!get(b,9,&tmp))return 0;
@@ -249,7 +267,7 @@ int sauti_aac_latm_to_adts(const uint8_t *data,size_t size,uint8_t **adts,size_t
             if(!cfg.have)cfg=c;
             else if(!config_equal(&cfg,&c)){free(out);return 0;}                 /* zmiana konfiguracji w trakcie: nieobslugiwane */
         }else if(!cfg.have)continue;                                            /* poczatek strumienia przed pierwsza konfiguracja */
-        if(cfg.aot==22u||cfg.aot==7u){free(out);return 0;} /* Neither BSAC nor TwinVQ is real ADTS. */
+        if(cfg.aot==22u||aot_is_tvq(cfg.aot)){free(out);return 0;} /* Neither BSAC nor TwinVQ is real ADTS. */
         int ok=1;
         for(unsigned sf=0;sf<=cfg.sub_frames&&ok;sf++){
             uint32_t slot=0,x=255;
@@ -273,7 +291,7 @@ int sauti_aac_latm_to_adts(const uint8_t *data,size_t size,uint8_t **adts,size_t
         }
         if(!ok){free(out);return 0;}
     }
-    if(!frames||!cfg.have||cfg.aot==1u||cfg.aot==4u||cfg.aot==17u||cfg.aot==19u||cfg.aot==22u||cfg.aot==7u||cfg.aot==23u||cfg.aot==39u||cfg.aot==42u||(cfg.aot==2u&&cfg.frame480)){free(out);return 0;}                  /* AAC-LD / ELD: tylko sciezka strumieniowa silnika (jednostki nie sa ADTS) */
+    if(!frames||!cfg.have||cfg.aot==1u||cfg.aot==4u||cfg.aot==17u||cfg.aot==19u||cfg.aot==22u||aot_is_tvq(cfg.aot)||cfg.aot==23u||cfg.aot==39u||cfg.aot==42u||(cfg.aot==2u&&cfg.frame480)){free(out);return 0;}                  /* AAC-LD / ELD: tylko sciezka strumieniowa silnika (jednostki nie sa ADTS) */
     memset(info,0,sizeof(*info));
     info->aot=cfg.aot;info->rate_index=cfg.rate_index;info->sample_rate=cfg.sample_rate;info->channel_config=cfg.channel_config;
     info->sbr=cfg.sbr;info->ps=cfg.ps;info->frames=frames;
@@ -313,7 +331,7 @@ int sauti_aac_latm_convert_element(SautiAacLatmState *st,const uint8_t *payload,
         if(!parse_stream_mux_config(&b,&c))return cfg->have?-1:0;
         if(!cfg->have){
             /* Do not publish a TwinVQ config until all its payloads fit. */
-            if(c.aot==7u){pending_tvq=c;cfg=&pending_tvq;}
+            if(aot_is_tvq(c.aot)){pending_tvq=c;cfg=&pending_tvq;}
             else *cfg=c;
         }else if(!config_equal(cfg,&c))return -2;
     }else if(!cfg->have)return 0;
@@ -325,7 +343,7 @@ int sauti_aac_latm_convert_element(SautiAacLatmState *st,const uint8_t *payload,
         if(!slot||slot>8184u||b.nbits-b.pos<(size_t)slot*8u)return -1;
         const unsigned l=7u+slot;
         if(w+l>cap)return -1;
-        if(cfg->aot==7u)(void)sauti_aac_er_wrap_header(out+w,103u,cfg->rate_index,cfg->channel_config,cfg->frame480,slot);
+        if(aot_is_tvq(cfg->aot))(void)sauti_aac_er_wrap_header(out+w,cfg->aot==21u?104u:103u,cfg->rate_index,cfg->channel_config,cfg->frame480,slot);
         else if(cfg->aot==1u||cfg->aot==3u||cfg->aot==4u||cfg->aot==17u||cfg->aot==19u||cfg->aot==22u||cfg->aot==23u||cfg->aot==39u||cfg->aot==42u||(cfg->aot==2u&&cfg->frame480))(void)sauti_aac_er_wrap_header(out+w,cfg->aot,cfg->rate_index,cfg->channel_config,cfg->frame480,slot);     /* AAC-LD / ELD i LC z ramka 960: naglowek wewnetrzny silnika */
         else{
         out[w+0]=0xff;out[w+1]=0xf1;
@@ -339,7 +357,7 @@ int sauti_aac_latm_convert_element(SautiAacLatmState *st,const uint8_t *payload,
         lens[sf]=(uint16_t)l;
         w+=l;
     }
-    if(cfg->aot==7u){
+    if(aot_is_tvq(cfg->aot)){
         /* otherData follows all subframes; at most seven byte-alignment
          * bits remain in an AudioSyncStream payload. */
         if(!skip(&b,cfg->other_bits)||b.nbits-b.pos>7u)return -1;

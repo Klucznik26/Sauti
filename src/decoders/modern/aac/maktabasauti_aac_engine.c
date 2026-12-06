@@ -1,6 +1,8 @@
 #include "maktabasauti_aac_engine.h"
 #include <stdlib.h>
 
+static int er_is_tvq(unsigned aot) { return aot == 103u || aot == 104u; }
+
 /* 1 = naglowek poprawny (profil LC, indeks czestotliwosci 0..12, konfiguracja kanalow 0..7, dlugosc >= naglowek), 0 = nie.  Naglowek wewnetrzny AAC-LD / ELD (layer = 01, patrz aac_er_wrap) tez jest
  * przyjmowany i oznaczony hd->er. */
 int aac_adts_parse_header(const uint8_t *p, size_t n, aac_adts_hdr_t *h) {
@@ -21,7 +23,8 @@ int aac_adts_parse_header(const uint8_t *p, size_t n, aac_adts_hdr_t *h) {
         else if (((p[6] >> 2) & 0x3fu) == 0x14u || ((p[6] >> 2) & 0x3fu) == 0x15u) { h->er_aot = ((p[6] >> 2) & 0x3fu) == 0x14u ? 100u : 101u; h->er_480 = (unsigned)(p[3] >> 4) & 1u; }
         else if (((p[6] >> 2) & 0x3fu) == 0x16u) { h->er_aot = 102u; h->er_480 = 0u; }
         else if (((p[6] >> 2) & 0x3fu) == 0x18u) { h->er_aot = 22u; h->er_480 = (unsigned)(p[3] >> 4) & 1u; }     /* BSAC */
-        else if (((p[6] >> 2) & 0x3fu) == 0x17u) { h->er_aot = 103u; h->er_480 = (unsigned)(p[3] >> 4) & 1u; }     /* TwinVQ: the `home` bit = 960 lines */                              /* HE-AAC w ukladzie kanalow 3..7 albo PCE (sauti_aac_he_multi) */     /* AAC-LC / Main z ukladem PCE (sauti_aac_lcw): uklad jest w dec_t */
+        else if (((p[6] >> 2) & 0x3fu) == 0x17u) { h->er_aot = 103u; h->er_480 = (unsigned)(p[3] >> 4) & 1u; }     /* TwinVQ: the `home` bit = 960 lines */
+        else if (((p[6] >> 2) & 0x3fu) == 0x19u) { h->er_aot = 104u; h->er_480 = (unsigned)(p[3] >> 4) & 1u; }     /* ER TwinVQ (AOT 21), epConfig 0: one buffer, home bit = 960 lines */                              /* HE-AAC w ukladzie kanalow 3..7 albo PCE (sauti_aac_he_multi) */     /* AAC-LC / Main z ukladem PCE (sauti_aac_lcw): uklad jest w dec_t */
         else if (((p[6] >> 2) & 0x3fu) == 0x12u) { h->er_aot = 42u; h->er_480 = 0u; }                              /* USAC (xHE-AAC): konfiguracja jest w dec_t, ramka niesie tylko jednostke dostepu */
         else if (h->er_aot == 1u && h->er_480) { h->er_aot = 4u; h->er_480 = 0u; }
         else if (h->er_aot == 1u) h->er_480 = (unsigned)(p[3] >> 4) & 1u;                                           /* Main: bit `home` = 960 linii */
@@ -119,12 +122,13 @@ static void core_copy_commit(dec_t *d, core_t *dst, const core_t *src, const cor
 static int host_opt_is(const maktabasauti_host_t *h, const char *key, const char *val) { const char *v = h->option ? h->option(h->user, key) : NULL; return v && strcmp(v, val) == 0; }
 static maktabasauti_result_t core_reset(dec_t *d) {
     SautiAacTwinVq *new_tvq = NULL;
-    if (d->variant == V_ER && d->er_aot == 103u) {
+    if (d->variant == V_ER && er_is_tvq(d->er_aot)) {
         SautiAacReason why = SAUTI_AAC_REASON_INVALID_SCE;
         maktabasauti_allocator_t a = { sizeof a, d->host->user, d->host->alloc, d->host->realloc, d->host->free };
         if (d->tvq_first)
             new_tvq = sauti_aac_twinvq_new_with_allocator(d->rate_index, d->config, d->er_480 ? 960u : 1024u, d->tvq_first, &a, &why);
         if (!new_tvq) return why == SAUTI_AAC_REASON_NO_MEMORY ? MAKTABASAUTI_E_NO_MEMORY : MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+        if (d->er_aot == 104u) sauti_aac_twinvq_set_er(new_tvq);
     }
     lcm_free(d, &d->core);
     memset(&d->core, 0, sizeof d->core);
@@ -143,7 +147,7 @@ static maktabasauti_result_t core_reset(dec_t *d) {
             d->core.usac_hs = (SautiUsacState *)d->host->alloc(d->host->user, sizeof *d->core.usac_hs);
             if (d->core.usac_hs) sauti_usac_state_init(d->core.usac_hs, &d->usac);
         }
-        else if (d->er_aot == 103u) {
+        else if (er_is_tvq(d->er_aot)) {
             d->core.tvq = new_tvq;
         }
         else if (d->er_aot == 102u) {
@@ -363,6 +367,14 @@ static prod_t decode_eldsbr(dec_t *d) {
     s->pl = ns;
     return all_finite(d->cache, (size_t)no * ch) ? P_OK : P_FAIL;
 }
+/* epConfig 1 payload after the 7-byte header: two nonzero byte lengths, then the classes. Not a header bit (those low bits are raw_blocks). */
+static int tvq_class_span(const dec_t *d, size_t *n0, size_t *n1) {
+    const uint8_t *p; size_t payload;
+    if (d->frame_len < 11u) return 0;
+    p = d->frame + 7u; payload = d->frame_len - 7u;
+    *n0 = ((size_t)p[0] << 8) | p[1]; *n1 = ((size_t)p[2] << 8) | p[3];
+    return *n0 && *n1 && *n0 <= 8184u && *n1 <= 8184u && *n0 + *n1 + 4u == payload;
+}
 static prod_t decode_er(dec_t *d) {
     SautiAacErConfig c; SautiAacReason reason = SAUTI_AAC_REASON_OK; int r;
     if(d->er_aot==22u){
@@ -371,9 +383,14 @@ static prod_t decode_er(dec_t *d) {
         return r==1?P_OK:r<0?P_UNSUPPORTED:P_FAIL;
     }
     if (d->er_aot == 42u) return decode_usac(d);
-    if (d->er_aot == 103u) {                                                 /* TwinVQ */
+    if (er_is_tvq(d->er_aot)) {                                              /* TwinVQ, and ER TwinVQ as one buffer or two classes */
         if (!d->core.tvq || d->crc_present) return d->crc_present ? P_UNSUPPORTED : P_FAIL;
-        r = sauti_aac_twinvq_decode(d->core.tvq, d->frame + 7u, d->frame_len - 7u, d->cache, &reason);
+        if (d->er_aot == 104u && d->tvq_ep) {
+            size_t n0, n1; SautiAacTwinVqUnit u;
+            if (!tvq_class_span(d, &n0, &n1)) return P_FAIL;
+            u.data = d->frame + 11u; u.length = n0; u.shape = d->frame + 11u + n0; u.shape_length = n1;
+            r = sauti_aac_twinvq_decode_layers(d->core.tvq, &u, 1u, d->cache, &reason);
+        } else r = sauti_aac_twinvq_decode(d->core.tvq, d->frame + 7u, d->frame_len - 7u, d->cache, &reason);
         if (reason == SAUTI_AAC_REASON_NO_MEMORY) return P_NO_MEMORY;
         if (r == 1 && !all_finite(d->cache, (size_t)d->frame_pcm * d->out_channels)) r = 0;
         return r == 1 ? P_OK : (r < 0 ? P_UNSUPPORTED : P_FAIL);
@@ -571,13 +588,19 @@ static maktabasauti_result_t setup_bsac(dec_t *d,const aac_adts_hdr_t *hd){
 static maktabasauti_result_t setup_tvq(dec_t *d, const aac_adts_hdr_t *hd) {
     unsigned block = hd->er_480 ? 960u : 1024u;
     if (hd->crc_present || hd->config < 1u || hd->config > 2u || d->frame_len < 11u) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
-    d->tvq_first = d->frame_len - 7u;
+    if (hd->er_aot == 104u && d->tvq_ep) {
+        size_t n0, n1, merged;
+        if (!tvq_class_span(d, &n0, &n1)) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+        merged = sauti_aac_twinvq_frame_bytes_classes(hd->rate_index, hd->config, block, d->frame + 11u, n0, d->frame + 11u + n0, n1);
+        if (!merged) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+        d->tvq_first = merged;                                               /* bandwidth follows the merged frame, not either class */
+    } else d->tvq_first = d->frame_len - 7u;
     if (block * hd->config > d->cache_cap) {
         float *bigger = (float *)d->host->alloc(d->host->user, (size_t)block * hd->config * sizeof(float));
         if (!bigger) return MAKTABASAUTI_E_NO_MEMORY;
         memset(bigger, 0, (size_t)block * hd->config * sizeof(float)); d->host->free(d->host->user, d->cache); d->cache = bigger; d->cache_cap = (size_t)block * hd->config;
     }
-    d->variant = V_ER; d->er_aot = 103u; d->er_480 = hd->er_480;
+    d->variant = V_ER; d->er_aot = hd->er_aot; d->er_480 = hd->er_480;
     d->core_channels = hd->config; d->out_channels = hd->config; d->ps_mode = 0; d->he960 = 0u; d->eldsbr = 0u;
     d->frame_pcm = block; d->out_rate = d->core_rate;
     maktabasauti_result_t status = core_reset(d);
@@ -637,6 +660,7 @@ static void fill_info(const dec_t *d, maktabasauti_stream_info_t *info) {
     info->flags = d->seekable ? MAKTABASAUTI_STREAM_SEEKABLE : 0u;
     strcpy(info->codec_name, "aac"); strncpy(info->container_name, d->cont->name, sizeof info->container_name - 1u);
     if(d->variant==V_ER && d->er_aot==22u){strcpy(info->codec_profile,"BSAC");return;}
+    if(d->variant==V_ER && d->er_aot==104u){strcpy(info->codec_profile,"ER TwinVQ");return;}
     strcpy(info->codec_profile, d->variant == V_ER ? (d->er_aot == 42u ? "USAC" : d->er_aot == 39u ? "ELD" : (d->er_aot == 2u ? (d->he960 ? "HE-AAC" : "LC") : (d->er_aot == 1u || d->er_aot == 101u ? "Main" : (d->er_aot == 103u ? "TwinVQ" : d->er_aot == 102u ? "HE-AAC" : d->er_aot == 100u ? "LC" : (d->er_aot == 3u ? "SSR" : (d->er_aot == 4u ? "LTP" : (d->er_aot == 17u ? "ER-LC" : (d->er_aot == 19u ? "ER-LTP" : "LD")))))))) : (d->variant >= V_HE_MONO ? "HE-AAC" : "LC"));
 }
 
@@ -772,7 +796,7 @@ maktabasauti_result_t MAKTABASAUTI_CALL aac_eng_reset(void *state) {
  * kontrolne nie obowiazuja, wiec przewijanie jest wylaczone (tryb strumienia na zywo). */
 maktabasauti_result_t MAKTABASAUTI_CALL aac_eng_flush(void *state) {
     dec_t *d = (dec_t *)state;
-    const int tvq = d->variant == V_ER && d->er_aot == 103u;
+    const int tvq = d->variant == V_ER && er_is_tvq(d->er_aot);
     if (tvq) {
         maktabasauti_result_t status = core_reset(d);
         if (status != MAKTABASAUTI_OK) return status;
@@ -904,7 +928,7 @@ static maktabasauti_result_t eng_classify(dec_t *d, const aac_adts_hdr_t *hdp) {
             { const maktabasauti_result_t lr = setup_lcw(d, &lh); if (lr == MAKTABASAUTI_OK) return lr; d->lcw_ready = 0u; d->lcw_adts = 0u; }
         }
     }
-    if (hd.er && hd.er_aot == 103u) return setup_tvq(d, &hd);
+    if (hd.er && er_is_tvq(hd.er_aot)) return setup_tvq(d, &hd);
     if (hd.er && hd.er_aot == 102u) return setup_hem(d, &hd);
     if (hd.er && (hd.er_aot == 100u || hd.er_aot == 101u)) return setup_lcw(d, &hd);
     if (hd.er && hd.er_aot == 1u && hd.config == 0u && !hd.crc_present) {   /* AAC Main in ADTS with channel_configuration 0: the PCE in the stream (sauti_aac_lcw) */

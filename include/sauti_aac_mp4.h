@@ -31,6 +31,7 @@ typedef struct {
     uint64_t gapless_samples;     /* dlugosc po przycieciu (0 = bez ograniczenia) */
     uint8_t asc[256];             /* AudioSpecificConfig (kopia z esds): USAC (42), BSAC (22), ELD z SBR: konfiguracja przekazywana do silnika */
     unsigned asc_len;
+    unsigned ep_config;           /* ER TwinVQ: 0 = jedna jednostka, 1 = dwie klasy bajtowe. sauti_aac_asc_info odrzuca wartosc inna niz 0. */
 } SautiAacMp4Info;
 
 /* 1 = zbudowano strumien ADTS (`*adts` z malloc, zwolnic free()), 0 = nie dotyczy / nieobslugiwane / bledne. */
@@ -52,6 +53,15 @@ typedef struct SautiAacMp4Index SautiAacMp4Index;
 /* Tworzy indeks z zawartosci pudelka `moov` (bez naglowka pudelka).  NULL = brak sciezki AAC / nieobslugiwane / blad (przyczyny jak w sauti_aac_mp4_to_adts).  `info` wypelnione jak tam
  * (bez sample_count; skip/duration z elst albo iTunSMPB). */
 SautiAacMp4Index *sauti_aac_mp4_index_new(const SautiAacMp4Alloc *a,const uint8_t *moov,size_t moov_size,SautiAacMp4Info *info);
+/* ER TwinVQ epConfig 1: exactly two mp4a sound tracks, the same AOT 21
+ * configuration and no edit list. The independent track is class 0 (bytes
+ * before the shape vectors). The track whose single tref/dpnd names that
+ * track is class 1. Sample counts in moov match, including both zero.
+ * mvex is accepted when both tracks have trex; the caller then appends each
+ * moof to both indexes and the counts must still match. The return value is
+ * the class 0 index and *shape is class 1. NULL leaves *shape NULL. Live
+ * input and one-track files are not this entry. */
+SautiAacMp4Index *sauti_aac_mp4_tvq_ep1_new(const SautiAacMp4Alloc *a,const uint8_t *moov,size_t moov_size,SautiAacMp4Info *info,SautiAacMp4Index **shape);
 /* Dodaje jednostki z fragmentu: `box_start` = pozycja pudelka moof w pliku (domyslna podstawa offsetow), `payload` = zawartosc pudelka (bez naglowka). 1 = ok, 0 = blad (indeks nietkniety). */
 int sauti_aac_mp4_index_add_moof(SautiAacMp4Index *idx,uint64_t box_start,const uint8_t *payload,size_t payload_size);
 uint64_t sauti_aac_mp4_index_count(const SautiAacMp4Index *idx);

@@ -147,7 +147,7 @@ static maktabasauti_result_t block_frames(dec_t *d, aulist_t *L, const uint8_t *
       }
       if (total > n - at) return MAKTABASAUTI_E_CORRUPT_DATA;
       sizes[nframes - 1u] = n - at - total;
-      if (L->mi.aot == 7u) {
+      if (L->mi.aot == 7u || L->mi.aot == 21u) {
           /* A missing TwinVQ access unit must not silently disappear:
            * prediction and overlap depend on the complete AU sequence. */
           for (i = 0; i < nframes; i++) if (!sizes[i]) return MAKTABASAUTI_E_CORRUPT_DATA;
@@ -190,7 +190,7 @@ static maktabasauti_result_t mkv_prepare(dec_t *d) {
                     /* AOT 7 inside generic A_AAC is a compatibility route,
                      * not a registered TwinVQ Matroska codec mapping. Do not
                      * treat the older profile-specific IDs as TwinVQ. */
-                    if (L->mi.aot == 7u && strcmp(t->codec, "A_AAC")) {
+                    if ((L->mi.aot == 7u || L->mi.aot == 21u) && strcmp(t->codec, "A_AAC")) {
                         d->host->free(d->host->user, t); d->host->free(d->host->user, buf);
                         res = MAKTABASAUTI_E_UNSUPPORTED_FEATURE; goto bad;
                     }

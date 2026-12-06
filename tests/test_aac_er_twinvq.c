@@ -7,6 +7,9 @@
 #include "sauti_aac_twinvq.h"
 #include "sauti_aac_bands.h"
 #include "sauti_aac_layout.h"
+#include "sauti_aac_latm.h"
+#include "sauti_aac_mp4.h"
+#include "maktabasauti/maktabasauti.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -329,9 +332,550 @@ static void test_refusals(void) {
     printf("ER TwinVQ refusals: short units, stereo layers and class sizes\n");
 }
 
+static unsigned fixture_rate(unsigned index) {
+    static const unsigned rates[13] = {96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350};
+    return index < 13u ? rates[index] : 0u;
+}
+static void bits_put(uint8_t *p, size_t *at, unsigned n, unsigned v) {
+    for (unsigned i = n; i > 0u; i--) {
+        if ((v >> (i - 1u)) & 1u) p[*at / 8u] |= (uint8_t)(0x80u >> (*at % 8u));
+        (*at)++;
+    }
+}
+static size_t asc21(uint8_t *p, size_t cap, unsigned rate_index, unsigned rate, unsigned channels, unsigned frame960, unsigned depends, unsigned extension, unsigned ep) {
+    size_t at = 0;
+    if (cap < 8u) return 0;
+    memset(p, 0, cap);
+    bits_put(p, &at, 5, 21);
+    if (rate) { bits_put(p, &at, 4, 15); bits_put(p, &at, 24, rate); }
+    else bits_put(p, &at, 4, rate_index);
+    bits_put(p, &at, 4, channels);
+    bits_put(p, &at, 1, frame960);
+    bits_put(p, &at, 1, depends);
+    if (depends) bits_put(p, &at, 14, 0);
+    bits_put(p, &at, 1, extension);
+    if (extension) bits_put(p, &at, 1, 0);
+    bits_put(p, &at, 2, ep);
+    return (at + 7u) / 8u;
+}
+
+typedef struct { uint8_t *b; size_t n, cap; } Wr;
+static int wr_need(Wr *w, size_t add) {
+    if (w->n + add <= w->cap) return 1;
+    size_t c = w->cap ? w->cap : 4096u;
+    while (c < w->n + add) c *= 2u;
+    uint8_t *p = (uint8_t *)realloc(w->b, c);
+    if (!p) return 0;
+    w->b = p; w->cap = c; return 1;
+}
+static int wr8(Wr *w, unsigned v) { if (!wr_need(w, 1)) return 0; w->b[w->n++] = (uint8_t)v; return 1; }
+static int wr16(Wr *w, unsigned v) { return wr8(w, v >> 8) && wr8(w, v); }
+static int wr32(Wr *w, uint32_t v) { return wr16(w, v >> 16) && wr16(w, v & 0xffffu); }
+static int wrraw(Wr *w, const void *p, size_t n) { if (!wr_need(w, n)) return 0; memcpy(w->b + w->n, p, n); w->n += n; return 1; }
+static size_t wr_open(Wr *w, const char *type) { size_t at = w->n; if (!wr32(w, 0) || !wrraw(w, type, 4)) return (size_t)-1; return at; }
+static void wr_close(Wr *w, size_t at) {
+    uint32_t sz = (uint32_t)(w->n - at);
+    w->b[at] = (uint8_t)(sz >> 24); w->b[at + 1] = (uint8_t)(sz >> 16); w->b[at + 2] = (uint8_t)(sz >> 8); w->b[at + 3] = (uint8_t)sz;
+}
+static uint8_t *build_mp4(const Fixture *fx, const uint8_t *const *au, const size_t *len, size_t nau, unsigned ep, size_t *out_n) {
+    Wr w = {0}; uint8_t asc[8]; size_t asc_len, stco_at = 0, payload = 0;
+    const unsigned rate = fixture_rate(fx->rate_index);
+    asc_len = asc21(asc, sizeof asc, fx->rate_index, 0, fx->channels, fx->block == 960u, 0, 0, ep);
+    if (ep > 1u || asc_len != 3u || !rate || !nau) return NULL;
+    size_t ft = wr_open(&w, "ftyp"); if (ft == (size_t)-1 || !wrraw(&w, "M4A ", 4) || !wr32(&w, 0) || !wrraw(&w, "M4A mp42isom", 12)) goto bad; wr_close(&w, ft);
+    size_t moov = wr_open(&w, "moov"); if (moov == (size_t)-1) goto bad;
+    { size_t mv = wr_open(&w, "mvhd"); if (mv == (size_t)-1 || !wr32(&w, 0) || !wr32(&w, 0) || !wr32(&w, 0) || !wr32(&w, 1000) || !wr32(&w, 1000) || !wr32(&w, 0x10000) || !wr16(&w, 0x100)) goto bad;
+      for (int i = 0; i < 10; i++) { if (!wr32(&w, 0)) goto bad; } if (!wr32(&w, 0) || !wr32(&w, 2)) goto bad; wr_close(&w, mv); }
+    size_t trak = wr_open(&w, "trak"); if (trak == (size_t)-1) goto bad;
+    size_t mdia = wr_open(&w, "mdia"); if (mdia == (size_t)-1) goto bad;
+    { size_t md = wr_open(&w, "mdhd"); if (md == (size_t)-1 || !wr32(&w, 0) || !wr32(&w, 0) || !wr32(&w, 0) || !wr32(&w, rate) || !wr32(&w, (uint32_t)(nau * fx->block)) || !wr32(&w, 0)) goto bad; wr_close(&w, md); }
+    { size_t h = wr_open(&w, "hdlr"); if (h == (size_t)-1 || !wr32(&w, 0) || !wr32(&w, 0) || !wrraw(&w, "soun", 4)) goto bad; for (int i = 0; i < 13; i++) { if (!wr8(&w, 0)) goto bad; } wr_close(&w, h); }
+    size_t minf = wr_open(&w, "minf"); if (minf == (size_t)-1) goto bad;
+    size_t stbl = wr_open(&w, "stbl"); if (stbl == (size_t)-1) goto bad;
+    { size_t sd = wr_open(&w, "stsd"); if (sd == (size_t)-1 || !wr32(&w, 0) || !wr32(&w, 1)) goto bad;
+      size_t en = wr_open(&w, "mp4a"); if (en == (size_t)-1) goto bad;
+      for (int i = 0; i < 6; i++) { if (!wr8(&w, 0)) goto bad; }
+      if (!wr16(&w, 1) || !wr16(&w, 0) || !wr16(&w, 0) || !wr32(&w, 0) || !wr16(&w, fx->channels) || !wr16(&w, 16) || !wr16(&w, 0) || !wr16(&w, 0) || !wr32(&w, rate > 65535u ? 0u : rate << 16)) goto bad;
+      size_t es = wr_open(&w, "esds"); if (es == (size_t)-1 || !wr32(&w, 0)) goto bad;
+      if (!wr8(&w, 0x03) || !wr8(&w, (unsigned)(23u + asc_len)) || !wr16(&w, 0) || !wr8(&w, 0)) goto bad;
+      if (!wr8(&w, 0x04) || !wr8(&w, (unsigned)(15u + asc_len)) || !wr8(&w, 0x40) || !wr8(&w, 0x15) || !wr8(&w, 0) || !wr16(&w, 0) || !wr32(&w, 0) || !wr32(&w, 0)) goto bad;
+      if (!wr8(&w, 0x05) || !wr8(&w, (unsigned)asc_len) || !wrraw(&w, asc, asc_len) || !wr8(&w, 0x06) || !wr8(&w, 1) || !wr8(&w, 2)) goto bad;
+      wr_close(&w, es); wr_close(&w, en); wr_close(&w, sd); }
+    { size_t sz = wr_open(&w, "stsz"); if (sz == (size_t)-1 || !wr32(&w, 0) || !wr32(&w, 0) || !wr32(&w, (uint32_t)nau)) goto bad;
+      for (size_t i = 0; i < nau; i++) { if (!wr32(&w, (uint32_t)len[i])) goto bad; } wr_close(&w, sz); }
+    { size_t sc = wr_open(&w, "stsc"); if (sc == (size_t)-1 || !wr32(&w, 0) || !wr32(&w, 1) || !wr32(&w, 1) || !wr32(&w, (uint32_t)nau) || !wr32(&w, 1)) goto bad; wr_close(&w, sc); }
+    { size_t co = wr_open(&w, "stco"); if (co == (size_t)-1 || !wr32(&w, 0) || !wr32(&w, 1)) goto bad; stco_at = w.n; if (!wr32(&w, 0)) goto bad; wr_close(&w, co); }
+    wr_close(&w, stbl); wr_close(&w, minf); wr_close(&w, mdia); wr_close(&w, trak); wr_close(&w, moov);
+    { size_t md = wr_open(&w, "mdat"); if (md == (size_t)-1) goto bad; payload = w.n;
+      for (size_t i = 0; i < nau; i++) { if (!wrraw(&w, au[i], len[i])) goto bad; } wr_close(&w, md); }
+    if (stco_at + 4u > w.n) goto bad;
+    w.b[stco_at] = (uint8_t)(payload >> 24); w.b[stco_at + 1] = (uint8_t)(payload >> 16); w.b[stco_at + 2] = (uint8_t)(payload >> 8); w.b[stco_at + 3] = (uint8_t)payload;
+    *out_n = w.n; return w.b;
+bad:
+    free(w.b); return NULL;
+}
+static int wr_tkhd(Wr *w, uint32_t id) {
+    size_t t = wr_open(w, "tkhd");
+    if (t == (size_t)-1 || !wr32(w, 3) || !wr32(w, 0) || !wr32(w, 0) || !wr32(w, id) || !wr32(w, 0) || !wr32(w, 0)) return 0;
+    if (!wr32(w, 0) || !wr32(w, 0) || !wr16(w, 0) || !wr16(w, 0) || !wr16(w, 0x100) || !wr16(w, 0)) return 0;
+    if (!wr32(w, 0x00010000) || !wr32(w, 0) || !wr32(w, 0) || !wr32(w, 0) || !wr32(w, 0x00010000) || !wr32(w, 0) || !wr32(w, 0) || !wr32(w, 0) || !wr32(w, 0x40000000)) return 0;
+    if (!wr32(w, 0) || !wr32(w, 0)) return 0;
+    wr_close(w, t);
+    return 1;
+}
+static int wr_dpnd(Wr *w, uint32_t id) {
+    size_t t = wr_open(w, "tref"), d;
+    if (t == (size_t)-1) return 0;
+    d = wr_open(w, "dpnd");
+    if (d == (size_t)-1 || !wr32(w, id)) return 0;
+    wr_close(w, d); wr_close(w, t);
+    return 1;
+}
+static int wr_aac_trak(Wr *w, uint32_t id, uint32_t depends_on, const Fixture *fx, const uint8_t *asc, size_t asc_len, const size_t *sizes, size_t nau, size_t *stco_at) {
+    const unsigned rate = fixture_rate(fx->rate_index);
+    size_t trak = wr_open(w, "trak"), mdia, minf, stbl;
+    if (trak == (size_t)-1 || !wr_tkhd(w, id)) return 0;
+    if (depends_on && !wr_dpnd(w, depends_on)) return 0;
+    mdia = wr_open(w, "mdia");
+    if (mdia == (size_t)-1) return 0;
+    { size_t md = wr_open(w, "mdhd");
+      const uint32_t dur = sizes ? (uint32_t)(nau * fx->block) : 0u;
+      if (md == (size_t)-1 || !wr32(w, 0) || !wr32(w, 0) || !wr32(w, 0) || !wr32(w, rate) || !wr32(w, dur) || !wr32(w, 0)) return 0;
+      wr_close(w, md); }
+    { size_t h = wr_open(w, "hdlr");
+      if (h == (size_t)-1 || !wr32(w, 0) || !wr32(w, 0) || !wrraw(w, "soun", 4)) return 0;
+      for (int i = 0; i < 13; i++) { if (!wr8(w, 0)) return 0; }
+      wr_close(w, h); }
+    minf = wr_open(w, "minf");
+    if (minf == (size_t)-1) return 0;
+    stbl = wr_open(w, "stbl");
+    if (stbl == (size_t)-1) return 0;
+    { size_t sd = wr_open(w, "stsd");
+      if (sd == (size_t)-1 || !wr32(w, 0) || !wr32(w, 1)) return 0;
+      size_t en = wr_open(w, "mp4a");
+      if (en == (size_t)-1) return 0;
+      for (int i = 0; i < 6; i++) { if (!wr8(w, 0)) return 0; }
+      if (!wr16(w, 1) || !wr16(w, 0) || !wr16(w, 0) || !wr32(w, 0) || !wr16(w, fx->channels) || !wr16(w, 16) || !wr16(w, 0) || !wr16(w, 0) || !wr32(w, rate > 65535u ? 0u : rate << 16)) return 0;
+      size_t es = wr_open(w, "esds");
+      if (es == (size_t)-1 || !wr32(w, 0)) return 0;
+      if (!wr8(w, 0x03) || !wr8(w, (unsigned)(23u + asc_len)) || !wr16(w, 0) || !wr8(w, 0)) return 0;
+      if (!wr8(w, 0x04) || !wr8(w, (unsigned)(15u + asc_len)) || !wr8(w, 0x40) || !wr8(w, 0x15) || !wr8(w, 0) || !wr16(w, 0) || !wr32(w, 0) || !wr32(w, 0)) return 0;
+      if (!wr8(w, 0x05) || !wr8(w, (unsigned)asc_len) || !wrraw(w, asc, asc_len) || !wr8(w, 0x06) || !wr8(w, 1) || !wr8(w, 2)) return 0;
+      wr_close(w, es); wr_close(w, en); wr_close(w, sd); }
+    { size_t sz = wr_open(w, "stsz");
+      if (sz == (size_t)-1 || !wr32(w, 0) || !wr32(w, 0) || !wr32(w, sizes ? (uint32_t)nau : 0u)) return 0;
+      if (sizes) { for (size_t i = 0; i < nau; i++) { if (!wr32(w, (uint32_t)sizes[i])) return 0; } }
+      wr_close(w, sz); }
+    { size_t sc = wr_open(w, "stsc");
+      if (sizes) { if (sc == (size_t)-1 || !wr32(w, 0) || !wr32(w, 1) || !wr32(w, 1) || !wr32(w, (uint32_t)nau) || !wr32(w, 1)) return 0; }
+      else if (sc == (size_t)-1 || !wr32(w, 0) || !wr32(w, 0)) return 0;
+      wr_close(w, sc); }
+    { size_t co = wr_open(w, "stco");
+      if (sizes) {
+          if (co == (size_t)-1 || !wr32(w, 0) || !wr32(w, 1) || !stco_at) return 0;
+          *stco_at = w->n;
+          if (!wr32(w, 0)) return 0;
+      } else if (co == (size_t)-1 || !wr32(w, 0) || !wr32(w, 0)) return 0;
+      wr_close(w, co); }
+    wr_close(w, stbl); wr_close(w, minf); wr_close(w, mdia); wr_close(w, trak);
+    return 1;
+}
+/* dep 1: shape track depends on track 1. 0: neither. 2: both depend on track 1. 99: shape depends on track 99. short_shape drops the last shape sample. */
+static uint8_t *build_mp4_ep1(const Fixture *fx, const uint8_t *const *c0, const size_t *n0, const uint8_t *const *c1, const size_t *n1, size_t nau, unsigned dep, int short_shape, size_t *out_n) {
+    Wr w = {0}; uint8_t asc[8]; size_t asc_len, stco0 = 0, stco1 = 0, payload0, payload1;
+    const unsigned rate = fixture_rate(fx->rate_index);
+    const size_t shape_n = short_shape ? nau - 1u : nau;
+    const uint32_t base_dep = dep == 2u ? 1u : 0u;
+    const uint32_t shape_dep = (dep == 1u || dep == 2u) ? 1u : (dep == 99u ? 99u : 0u);
+    asc_len = asc21(asc, sizeof asc, fx->rate_index, 0, fx->channels, fx->block == 960u, 0, 0, 1);
+    if (asc_len != 3u || !rate || !nau || (short_shape && nau < 2u)) return NULL;
+    { size_t ft = wr_open(&w, "ftyp"); if (ft == (size_t)-1 || !wrraw(&w, "M4A ", 4) || !wr32(&w, 0) || !wrraw(&w, "M4A mp42isom", 12)) goto bad; wr_close(&w, ft); }
+    { size_t moov = wr_open(&w, "moov"); if (moov == (size_t)-1) goto bad;
+      { size_t mv = wr_open(&w, "mvhd"); if (mv == (size_t)-1 || !wr32(&w, 0) || !wr32(&w, 0) || !wr32(&w, 0) || !wr32(&w, 1000) || !wr32(&w, 1000) || !wr32(&w, 0x10000) || !wr16(&w, 0x100)) goto bad;
+        for (int i = 0; i < 10; i++) { if (!wr32(&w, 0)) goto bad; } if (!wr32(&w, 0) || !wr32(&w, 3)) goto bad; wr_close(&w, mv); }
+      if (!wr_aac_trak(&w, 1, base_dep, fx, asc, asc_len, n0, nau, &stco0)) goto bad;
+      if (!wr_aac_trak(&w, 2, shape_dep, fx, asc, asc_len, n1, shape_n, &stco1)) goto bad;
+      wr_close(&w, moov); }
+    { size_t md = wr_open(&w, "mdat"); if (md == (size_t)-1) goto bad; payload0 = w.n;
+      for (size_t i = 0; i < nau; i++) { if (!wrraw(&w, c0[i], n0[i])) goto bad; }
+      payload1 = w.n;
+      for (size_t i = 0; i < shape_n; i++) { if (!wrraw(&w, c1[i], n1[i])) goto bad; }
+      wr_close(&w, md); }
+    if (stco0 + 4u > w.n || stco1 + 4u > w.n) goto bad;
+    w.b[stco0] = (uint8_t)(payload0 >> 24); w.b[stco0 + 1] = (uint8_t)(payload0 >> 16); w.b[stco0 + 2] = (uint8_t)(payload0 >> 8); w.b[stco0 + 3] = (uint8_t)payload0;
+    w.b[stco1] = (uint8_t)(payload1 >> 24); w.b[stco1 + 1] = (uint8_t)(payload1 >> 16); w.b[stco1 + 2] = (uint8_t)(payload1 >> 8); w.b[stco1 + 3] = (uint8_t)payload1;
+    *out_n = w.n; return w.b;
+bad:
+    free(w.b); return NULL;
+}
+/* One moof carries both classes, or only class 0 when with_shape is 0. data_offset is from the first byte of moof. */
+static int wr_traf(Wr *w, uint32_t track, uint32_t data_off, const size_t *sz, size_t from, size_t to) {
+    size_t traf = wr_open(w, "traf"), tf, tr;
+    if (traf == (size_t)-1) return 0;
+    tf = wr_open(w, "tfhd");
+    if (tf == (size_t)-1 || !wr32(w, 0) || !wr32(w, track)) return 0;
+    wr_close(w, tf);
+    tr = wr_open(w, "trun");
+    if (tr == (size_t)-1 || !wr32(w, 0x201u) || !wr32(w, (uint32_t)(to - from)) || !wr32(w, data_off)) return 0;
+    for (size_t i = from; i < to; i++) { if (!wr32(w, (uint32_t)sz[i])) return 0; }
+    wr_close(w, tr);
+    wr_close(w, traf);
+    return 1;
+}
+static int wr_fragment(Wr *w, uint32_t seq, const uint8_t *const *c0, const size_t *n0, const uint8_t *const *c1, const size_t *n1, size_t from, size_t to, int with_shape) {
+    const size_t nA = to - from, nB = with_shape ? nA : 0u;
+    size_t sumA = 0, moof_at, moof_size;
+    for (size_t i = from; i < to; i++) sumA += n0[i];
+    moof_size = 68u + nA * 4u + (nB ? 44u + nB * 4u : 0u);
+    moof_at = wr_open(w, "moof");
+    if (moof_at == (size_t)-1) return 0;
+    { size_t mf = wr_open(w, "mfhd");
+      if (mf == (size_t)-1 || !wr32(w, 0) || !wr32(w, seq)) return 0;
+      wr_close(w, mf); }
+    if (!wr_traf(w, 1u, (uint32_t)(moof_size + 8u), n0, from, to)) return 0;
+    if (nB && !wr_traf(w, 2u, (uint32_t)(moof_size + 8u + sumA), n1, from, to)) return 0;
+    wr_close(w, moof_at);
+    if (w->n < moof_at || w->n - moof_at != moof_size) return 0;
+    { size_t md = wr_open(w, "mdat");
+      if (md == (size_t)-1) return 0;
+      for (size_t i = from; i < to; i++) { if (!wrraw(w, c0[i], n0[i])) return 0; }
+      if (nB) { for (size_t i = from; i < to; i++) { if (!wrraw(w, c1[i], n1[i])) return 0; } }
+      wr_close(w, md); }
+    return 1;
+}
+static int wr_trex(Wr *w, uint32_t id) {
+    size_t t = wr_open(w, "trex");
+    if (t == (size_t)-1 || !wr32(w, 0) || !wr32(w, id) || !wr32(w, 1) || !wr32(w, 0) || !wr32(w, 0) || !wr32(w, 0)) return 0;
+    wr_close(w, t);
+    return 1;
+}
+/* omit_shape drops class 1 from the last fragment, so the two counts no longer match. */
+static uint8_t *build_mp4_ep1_frag(const Fixture *fx, const uint8_t *const *c0, const size_t *n0, const uint8_t *const *c1, const size_t *n1, size_t nau, int omit_shape, size_t *out_n) {
+    Wr w = {0}; uint8_t asc[8]; size_t asc_len, mid, from;
+    const unsigned rate = fixture_rate(fx->rate_index);
+    uint32_t seq = 1;
+    asc_len = asc21(asc, sizeof asc, fx->rate_index, 0, fx->channels, fx->block == 960u, 0, 0, 1);
+    if (asc_len != 3u || !rate || !nau) return NULL;
+    { size_t ft = wr_open(&w, "ftyp"); if (ft == (size_t)-1 || !wrraw(&w, "M4A ", 4) || !wr32(&w, 0) || !wrraw(&w, "M4A mp42isom", 12)) goto bad; wr_close(&w, ft); }
+    { size_t moov = wr_open(&w, "moov"); if (moov == (size_t)-1) goto bad;
+      { size_t mv = wr_open(&w, "mvhd"); if (mv == (size_t)-1 || !wr32(&w, 0) || !wr32(&w, 0) || !wr32(&w, 0) || !wr32(&w, 1000) || !wr32(&w, 1000) || !wr32(&w, 0x10000) || !wr16(&w, 0x100)) goto bad;
+        for (int i = 0; i < 10; i++) { if (!wr32(&w, 0)) goto bad; } if (!wr32(&w, 0) || !wr32(&w, 3)) goto bad; wr_close(&w, mv); }
+      { size_t mx = wr_open(&w, "mvex"); if (mx == (size_t)-1 || !wr_trex(&w, 1) || !wr_trex(&w, 2)) goto bad; wr_close(&w, mx); }
+      if (!wr_aac_trak(&w, 1, 0, fx, asc, asc_len, NULL, 0, NULL)) goto bad;
+      if (!wr_aac_trak(&w, 2, 1, fx, asc, asc_len, NULL, 0, NULL)) goto bad;
+      wr_close(&w, moov); }
+    mid = nau > 1u ? nau / 2u : nau;
+    for (from = 0; from < nau; ) {
+        size_t to = from == 0u ? mid : nau;
+        int with_shape = !(omit_shape && to == nau);
+        if (!wr_fragment(&w, seq++, c0, n0, c1, n1, from, to, with_shape)) goto bad;
+        from = to;
+    }
+    *out_n = w.n; return w.b;
+bad:
+    free(w.b); return NULL;
+}
+static size_t build_loas(uint8_t *out, size_t cap, const Fixture *fx, const uint8_t *const *au, const size_t *len, size_t nau, unsigned ep) {
+    size_t bit = 24;
+    if (!nau || nau > 64u) return 0;
+    memset(out, 0, cap);
+    #define LOAS_PUT(n, v) do { if (bit + (n) > cap * 8u) return 0; bits_put(out, &bit, (n), (v)); } while (0)
+    LOAS_PUT(1, 0); LOAS_PUT(1, 0); LOAS_PUT(1, 1); LOAS_PUT(6, (unsigned)nau - 1u); LOAS_PUT(4, 0); LOAS_PUT(3, 0);
+    LOAS_PUT(5, 21); LOAS_PUT(4, fx->rate_index); LOAS_PUT(4, fx->channels); LOAS_PUT(1, fx->block == 960u); LOAS_PUT(1, 0); LOAS_PUT(1, 0); LOAS_PUT(2, ep);
+    LOAS_PUT(3, 0); LOAS_PUT(8, 255); LOAS_PUT(1, 0); LOAS_PUT(1, 0);
+    for (size_t k = 0; k < nau; k++) {
+        size_t n = len[k];
+        if (!n || n > 8184u) return 0;
+        while (n >= 255u) { LOAS_PUT(8, 255); n -= 255u; }
+        LOAS_PUT(8, (unsigned)n);
+        for (size_t i = 0; i < len[k]; i++) LOAS_PUT(8, au[k][i]);
+    }
+    #undef LOAS_PUT
+    const size_t bytes = (bit + 7u) / 8u, payload = bytes - 3u;
+    if (!payload || payload > 8191u) return 0;
+    out[0] = 0x56; out[1] = (uint8_t)(0xe0u | (payload >> 8)); out[2] = (uint8_t)payload;
+    return bytes;
+}
+static uint32_t psi_crc(const uint8_t *p, size_t n) {
+    uint32_t crc = 0xffffffffu;
+    for (size_t i = 0; i < n; i++) { crc ^= (uint32_t)p[i] << 24; for (unsigned b = 0; b < 8u; b++) crc = (crc << 1) ^ ((crc & 0x80000000u) ? 0x04c11db7u : 0u); }
+    return crc;
+}
+static int ts_packet(uint8_t *dst, size_t *at, size_t cap, unsigned pid, unsigned start, unsigned cc, const uint8_t *p, size_t n) {
+    if (n > 184u || *at + 188u > cap) return 0;
+    uint8_t *q = dst + *at; memset(q, 0xff, 188u);
+    q[0] = 0x47; q[1] = (uint8_t)((start ? 0x40u : 0u) | (pid >> 8)); q[2] = (uint8_t)pid;
+    q[3] = (uint8_t)((n == 184u ? 0x10u : 0x30u) | (cc & 15u));
+    if (n < 184u) { q[4] = (uint8_t)(183u - n); if (n < 183u) q[5] = 0; }
+    memcpy(q + 188u - n, p, n); *at += 188u; return 1;
+}
+static uint8_t *build_ts(const uint8_t *es, size_t bytes, size_t *out_n) {
+    static const uint8_t pat[] = {0, 0xb0, 13, 0, 1, 0xc1, 0, 0, 0, 1, 0xe1, 0};
+    static const uint8_t pmt[] = {2, 0xb0, 18, 0, 1, 0xc1, 0, 0, 0xe1, 1, 0xf0, 0, 0x11, 0xe1, 1, 0xf0, 0};
+    size_t cap = bytes * 4u + 188u * 8u, at = 0; unsigned cc = 0;
+    uint8_t *ts = (uint8_t *)malloc(cap); uint8_t sec[184];
+    if (!ts) return NULL;
+    #define PSI(pid, section, n) do { if ((n) + 5u > sizeof sec) { free(ts); return NULL; } sec[0] = 0; memcpy(sec + 1, (section), (n)); { uint32_t crc = psi_crc((section), (n)); for (unsigned i = 0; i < 4u; i++) sec[(n) + 1u + i] = (uint8_t)(crc >> (24u - 8u * i)); } if (!ts_packet(ts, &at, cap, (pid), 1u, 0u, sec, (n) + 5u)) { free(ts); return NULL; } } while (0)
+    PSI(0, pat, sizeof pat); PSI(0x100, pmt, sizeof pmt);
+    #undef PSI
+    for (size_t pos = 0; pos < bytes; ) {
+        uint8_t pes[409]; size_t n = bytes - pos; if (n > 400u) n = 400u;
+        memset(pes, 0, 9u); pes[2] = 1; pes[3] = 0xc0; pes[4] = (uint8_t)((n + 3u) >> 8); pes[5] = (uint8_t)(n + 3u); pes[6] = 0x80; memcpy(pes + 9, es + pos, n);
+        for (size_t k = 0; k < n + 9u; ) {
+            size_t take = n + 9u - k; if (take > 184u) take = 184u;
+            if (!ts_packet(ts, &at, cap, 0x101, k == 0, cc++, pes + k, take)) { free(ts); return NULL; }
+            k += take;
+        }
+        pos += n;
+    }
+    while (at < 5u * 188u) { uint8_t stuffing[184]; memset(stuffing, 0xff, sizeof stuffing); if (!ts_packet(ts, &at, cap, 0x1fff, 0, 0, stuffing, sizeof stuffing)) { free(ts); return NULL; } }
+    *out_n = at; return ts;
+}
+/* Matroska and FLV carry the same raw access unit as MP4. A_AAC and FLV
+ * SoundFormat 10 are compatibility routes, the same ones AOT 7 already uses. */
+static int wr_id(Wr *w, uint32_t id) {
+    unsigned n = id > 0xffffffu ? 4u : id > 0xffffu ? 3u : id > 0xffu ? 2u : 1u;
+    for (unsigned i = n; i > 0u; i--) { if (!wr8(w, id >> (8u * (i - 1u)))) return 0; }
+    return 1;
+}
+static size_t ebml_open(Wr *w, uint32_t id) {
+    size_t at;
+    if (!wr_id(w, id)) return (size_t)-1;
+    at = w->n;
+    if (!wr32(w, 1u << 28)) return (size_t)-1;
+    return at;
+}
+static void ebml_close(Wr *w, size_t at) {
+    uint32_t enc = (1u << 28) | (uint32_t)(w->n - (at + 4u));
+    w->b[at] = (uint8_t)(enc >> 24); w->b[at + 1] = (uint8_t)(enc >> 16); w->b[at + 2] = (uint8_t)(enc >> 8); w->b[at + 3] = (uint8_t)enc;
+}
+static int ebml_uint(Wr *w, uint32_t id, unsigned v) { return v < 256u && wr_id(w, id) && wr8(w, 0x81) && wr8(w, v); }
+static int ebml_bytes(Wr *w, uint32_t id, const void *p, size_t n) { return n < 127u && wr_id(w, id) && wr8(w, 0x80u | (unsigned)n) && wrraw(w, p, n); }
+static int ebml_f64(Wr *w, uint32_t id, double x) {
+    uint64_t u;
+    memcpy(&u, &x, 8);
+    if (!wr_id(w, id) || !wr8(w, 0x88)) return 0;
+    for (unsigned i = 8; i > 0u; i--) { if (!wr8(w, (unsigned)(u >> (8u * (i - 1u))))) return 0; }
+    return 1;
+}
+static int wr_simple(Wr *w, const uint8_t *au, size_t n, int empty_lace) {
+    size_t at = ebml_open(w, 0xA3u);
+    if (at == (size_t)-1 || !wr8(w, 0x81) || !wr16(w, 0)) return 0;
+    if (empty_lace) {
+        if (n >= 255u || !wr8(w, 0x82) || !wr8(w, 1) || !wr8(w, (unsigned)n) || !wrraw(w, au, n)) return 0;
+    } else if (!wr8(w, 0x80) || !wrraw(w, au, n)) return 0;
+    ebml_close(w, at);
+    return 1;
+}
+static uint8_t *build_mkv(const Fixture *fx, const uint8_t *asc, size_t asc_len, const uint8_t *const *au, const size_t *len, size_t nau, const char *codec, int empty_lace, size_t *out_n) {
+    Wr w = {0};
+    const unsigned rate = fixture_rate(fx->rate_index);
+    size_t ebml, segment, tracks, entry, audio, cluster;
+    if (!codec) codec = "A_AAC";
+    if (!rate || !asc || !asc_len || asc_len >= 127u || !nau || strlen(codec) >= 127u) return NULL;
+    ebml = ebml_open(&w, 0x1A45DFA3u);
+    if (ebml == (size_t)-1) goto bad;
+    if (!ebml_uint(&w, 0x4286u, 1) || !ebml_uint(&w, 0x42F7u, 1) || !ebml_uint(&w, 0x42F2u, 4) || !ebml_uint(&w, 0x42F3u, 8)) goto bad;
+    if (!ebml_bytes(&w, 0x4282u, "matroska", 8) || !ebml_uint(&w, 0x4287u, 4) || !ebml_uint(&w, 0x4285u, 2)) goto bad;
+    ebml_close(&w, ebml);
+    segment = ebml_open(&w, 0x18538067u);
+    if (segment == (size_t)-1) goto bad;
+    tracks = ebml_open(&w, 0x1654AE6Bu);
+    if (tracks == (size_t)-1) goto bad;
+    entry = ebml_open(&w, 0xAEu);
+    if (entry == (size_t)-1) goto bad;
+    if (!ebml_uint(&w, 0xD7u, 1) || !ebml_uint(&w, 0x83u, 2) || !ebml_bytes(&w, 0x86u, codec, strlen(codec)) || !ebml_bytes(&w, 0x63A2u, asc, asc_len)) goto bad;
+    audio = ebml_open(&w, 0xE1u);
+    if (audio == (size_t)-1 || !ebml_f64(&w, 0xB5u, (double)rate) || !ebml_uint(&w, 0x9Fu, fx->channels)) goto bad;
+    ebml_close(&w, audio); ebml_close(&w, entry); ebml_close(&w, tracks);
+    cluster = ebml_open(&w, 0x1F43B675u);
+    if (cluster == (size_t)-1) goto bad;
+    if (empty_lace) { if (!wr_simple(&w, au[0], len[0], 1)) goto bad; }
+    else { for (size_t i = 0; i < nau; i++) { if (!wr_simple(&w, au[i], len[i], 0)) goto bad; } }
+    ebml_close(&w, cluster); ebml_close(&w, segment);
+    *out_n = w.n; return w.b;
+bad:
+    free(w.b); return NULL;
+}
+static int flv_audio(Wr *w, uint32_t stamp, unsigned packet, const uint8_t *extra, size_t n) {
+    const size_t size = 2u + n;
+    if (size > 0xffffffu) return 0;
+    if (!wr8(w, 8) || !wr8(w, (unsigned)(size >> 16)) || !wr8(w, (unsigned)(size >> 8)) || !wr8(w, (unsigned)size)) return 0;
+    if (!wr8(w, (stamp >> 16) & 255u) || !wr8(w, (stamp >> 8) & 255u) || !wr8(w, stamp & 255u) || !wr8(w, (stamp >> 24) & 255u)) return 0;
+    if (!wr8(w, 0) || !wr8(w, 0) || !wr8(w, 0) || !wr8(w, 0xaf) || !wr8(w, packet) || !wrraw(w, extra, n)) return 0;
+    return wr32(w, (uint32_t)(11u + size));
+}
+static uint8_t *build_flv(const Fixture *fx, const uint8_t *asc, size_t asc_len, const uint8_t *const *au, const size_t *len, size_t nau, size_t *out_n) {
+    Wr w = {0};
+    const unsigned rate = fixture_rate(fx->rate_index);
+    if (!rate || !asc || !asc_len || !nau || !wrraw(&w, "FLV", 3) || !wr8(&w, 1) || !wr8(&w, 4) || !wr32(&w, 9) || !wr32(&w, 0)) goto bad;
+    if (!flv_audio(&w, 0, 0, asc, asc_len)) goto bad;
+    for (size_t i = 0; i < nau; i++) {
+        const uint32_t stamp = (uint32_t)((uint64_t)i * fx->block * 1000u / rate);
+        if (!flv_audio(&w, stamp, 1, au[i], len[i])) goto bad;
+    }
+    *out_n = w.n; return w.b;
+bad:
+    free(w.b); return NULL;
+}
+static int play_all(const char *what, const Fixture *fx, const uint8_t *file, size_t nfile, const int16_t *gold, size_t nau, const char *codec) {
+    maktabasauti_open_params_t p; maktabasauti_decoder_t *d = NULL; maktabasauti_stream_info_t info;
+    maktabasauti_result_t r; const size_t per = (size_t)fx->block * fx->channels; float pcm[2048];
+    memset(&p, 0, sizeof p); p.struct_size = sizeof p; p.abi_version = MAKTABASAUTI_ABI_VERSION; p.codec = codec;
+    if (maktabasauti_io_from_memory(file, nfile, NULL, &p.io) != MAKTABASAUTI_OK) { CHECK(0, "%s %s: io", fx->name, what); return 0; }
+    r = maktabasauti_decoder_open(&p, &d);
+    CHECK(r == MAKTABASAUTI_OK && d, "%s %s: open %d", fx->name, what, (int)r);
+    if (!d) return 0;
+    memset(&info, 0, sizeof info); info.struct_size = sizeof info;
+    CHECK(maktabasauti_decoder_get_info(d, &info) == MAKTABASAUTI_OK && info.channels == fx->channels && info.sample_rate == fixture_rate(fx->rate_index) && !strcmp(info.codec_profile, "ER TwinVQ") && !strcmp(info.container_name, what) && info.total_frames == nau * fx->block, "%s %s: info %u ch %u Hz %s/%s frames %llu", fx->name, what, (unsigned)info.channels, (unsigned)info.sample_rate, info.codec_profile, info.container_name, (unsigned long long)info.total_frames);
+    for (size_t k = 0; k < nau; k++) {
+        size_t got = 0;
+        r = maktabasauti_decoder_read(d, pcm, fx->block, MAKTABASAUTI_FORMAT_F32, &got);
+        if (r != MAKTABASAUTI_OK || got != fx->block) { CHECK(0, "%s %s: read %zu (%d, %zu)", fx->name, what, k, (int)r, got); break; }
+        CHECK(worst_step(pcm, gold + k * per, per) <= 0.502, "%s %s: PCM %zu differs by %.4f", fx->name, what, k, worst_step(pcm, gold + k * per, per));
+    }
+    { size_t got = 0; CHECK(maktabasauti_decoder_read(d, pcm, fx->block, MAKTABASAUTI_FORMAT_F32, &got) == MAKTABASAUTI_EOF && !got, "%s %s: EOF", fx->name, what); }
+    if (nau > 6u) {
+        uint64_t actual = 0, target = 5u * fx->block + 17u; size_t got = 0;
+        CHECK(maktabasauti_decoder_seek(d, target, 0, &actual) == MAKTABASAUTI_OK && actual == target, "%s %s: seek", fx->name, what);
+        r = maktabasauti_decoder_read(d, pcm, fx->block, MAKTABASAUTI_FORMAT_F32, &got);
+        CHECK(r == MAKTABASAUTI_OK && got == fx->block && worst_step(pcm, gold + (size_t)target * fx->channels, per) <= 0.502, "%s %s: seek PCM", fx->name, what);
+    }
+    maktabasauti_decoder_close(d);
+    return 1;
+}
+static void refuse_open(const char *what, const Fixture *fx, uint8_t *file, size_t nfile) {
+    maktabasauti_open_params_t p; maktabasauti_decoder_t *d = NULL; int opened;
+    memset(&p, 0, sizeof p); p.struct_size = sizeof p; p.abi_version = MAKTABASAUTI_ABI_VERSION;
+    opened = file && nfile && maktabasauti_io_from_memory(file, nfile, NULL, &p.io) == MAKTABASAUTI_OK;
+    CHECK(opened && maktabasauti_decoder_open(&p, &d) != MAKTABASAUTI_OK && !d, "%s: %s", fx->name, what);
+    if (d) maktabasauti_decoder_close(d); else if (opened && p.io.close) p.io.close(p.io.user);
+    free(file);
+}
+static void test_public(void) {
+    uint8_t asc[8]; SautiAacMp4Info info;
+    size_t n = asc21(asc, sizeof asc, 7, 0, 1, 0, 0, 0, 0);
+    memset(&info, 0, sizeof info);
+    CHECK(n == 3u && sauti_aac_asc_info(asc, n, &info) && info.aot == 21u && info.rate_index == 7u && info.sample_rate == 22050u && info.channel_config == 1u && !info.frame480, "indexed ASC");
+    n = asc21(asc, sizeof asc, 0, 22050u, 1, 0, 0, 0, 0);
+    CHECK(sauti_aac_asc_info(asc, n, &info) && info.aot == 21u && info.sample_rate == 22050u && info.rate_index == 7u, "explicit rate ASC");
+    n = asc21(asc, sizeof asc, 1, 0, 1, 1, 0, 0, 0);
+    CHECK(sauti_aac_asc_info(asc, n, &info) && info.frame480 && info.sample_rate == 88200u, "960-line ASC");
+    CHECK(!sauti_aac_asc_info(asc, asc21(asc, sizeof asc, 7, 0, 1, 0, 0, 0, 1), &info), "epConfig 1 ASC");
+    CHECK(!sauti_aac_asc_info(asc, asc21(asc, sizeof asc, 7, 0, 1, 0, 0, 1, 0), &info), "extension ASC");
+    CHECK(!sauti_aac_asc_info(asc, asc21(asc, sizeof asc, 7, 0, 1, 0, 1, 0, 0), &info), "core coder ASC");
+    CHECK(!sauti_aac_asc_info(asc, asc21(asc, sizeof asc, 7, 0, 3, 0, 0, 0, 0), &info), "three-channel ASC");
+    for (size_t f = 0; f < sizeof fixtures / sizeof fixtures[0]; f++) {
+        char path[256]; size_t na, ng, nau, sum = 0; const uint8_t *src[64]; size_t slen[64];
+        const Fixture *x = &fixtures[f];
+        snprintf(path, sizeof path, "tests/data/twinvq/twinvq_%s.aus", x->name);
+        uint8_t *aus = slurp(path, &na);
+        snprintf(path, sizeof path, "tests/data/twinvq/twinvq_%s.s16", x->name);
+        int16_t *gold = (int16_t *)slurp(path, &ng);
+        nau = aus ? split(aus, na, src, slen, 64) : 0;
+        for (size_t k = 0; k < nau; k++) sum += slen[k];
+        uint8_t *blob = sum ? (uint8_t *)calloc(1, sum) : NULL;
+        const uint8_t *au[64]; size_t len[64]; size_t off = 0;
+        if (!aus || !gold || !blob || nau * (size_t)x->block * x->channels * 2u != ng) { CHECK(0, "%s: public fixtures", x->name); free(aus); free(gold); free(blob); continue; }
+        for (size_t k = 0; k < nau; k++) {
+            size_t prefix, shape, env, gain, lsp;
+            CHECK(groups_of(x, src[k], slen[k], &prefix, &shape, &env, &gain, &lsp) && rewrite(src[k], slen[k], prefix, shape, env, gain, lsp, blob + off), "%s: public rewrite %zu", x->name, k);
+            au[k] = blob + off; len[k] = slen[k]; off += slen[k];
+        }
+        { uint8_t elem[8192], out[8192]; uint16_t lens[4]; unsigned count = 0; SautiAacLatmState st;
+          size_t bytes = build_loas(elem, sizeof elem, x, au, len, 1u, 0u);
+          sauti_aac_latm_state_init(&st);
+          CHECK(bytes && sauti_aac_latm_convert_element(&st, elem + 3, bytes - 3u, out, sizeof out, lens, 4u, &count) == 1 && count == 1u && out[6] == 0x64u && ((out[3] >> 4) & 1u) == (x->block == 960u), "%s: internal ER header", x->name);
+          bytes = build_loas(elem, sizeof elem, x, au, len, 1u, 1u);
+          sauti_aac_latm_state_init(&st); count = 0;
+          CHECK(bytes && sauti_aac_latm_convert_element(&st, elem + 3, bytes - 3u, out, sizeof out, lens, 4u, &count) != 1 && !count, "%s: epConfig 1 LATM", x->name);
+          { uint8_t *adts = NULL; size_t adts_n = 0; SautiAacLatmInfo li; bytes = build_loas(elem, sizeof elem, x, au, len, 1u, 0u);
+            CHECK(bytes && !sauti_aac_latm_to_adts(elem, bytes, &adts, &adts_n, &li) && !adts, "%s: ER TwinVQ is not ADTS", x->name); free(adts); } }
+        { size_t nfile = 0; uint8_t *file = build_mp4(x, au, len, nau, 0u, &nfile);
+          if (!file) CHECK(0, "%s: mp4 writer", x->name); else { play_all("mp4", x, file, nfile, gold, nau, NULL); free(file); } }
+        { uint8_t *file = (uint8_t *)malloc(nau * 256u + 64u); size_t nfile = file ? build_loas(file, nau * 256u + 64u, x, au, len, nau, 0u) : 0;
+          if (!nfile) CHECK(0, "%s: loas writer", x->name); else play_all("loas", x, file, nfile, gold, nau, "aac-loas"); free(file); }
+        { uint8_t *es = (uint8_t *)malloc(nau * 256u + 64u); size_t nes = es ? build_loas(es, nau * 256u + 64u, x, au, len, nau, 0u) : 0; size_t nts = 0;
+          uint8_t *ts = nes ? build_ts(es, nes, &nts) : NULL;
+          if (!ts) CHECK(0, "%s: ts writer", x->name); else { play_all("mpegts", x, ts, nts, gold, nau, NULL); free(ts); } free(es); }
+        { uint8_t cfg[8]; size_t cfg_n = asc21(cfg, sizeof cfg, x->rate_index, 0, x->channels, x->block == 960u, 0, 0, 0); size_t nfile = 0;
+          uint8_t *file = cfg_n ? build_mkv(x, cfg, cfg_n, au, len, nau, NULL, 0, &nfile) : NULL;
+          if (!file) CHECK(0, "%s: mkv writer", x->name); else { play_all("matroska", x, file, nfile, gold, nau, NULL); free(file); }
+          nfile = 0; file = cfg_n ? build_flv(x, cfg, cfg_n, au, len, nau, &nfile) : NULL;
+          if (!file) CHECK(0, "%s: flv writer", x->name); else { play_all("flv", x, file, nfile, gold, nau, NULL); free(file); }
+          if (f == 0u) {
+            maktabasauti_open_params_t p; maktabasauti_decoder_t *d = NULL;
+            nfile = 0; file = cfg_n ? build_mkv(x, cfg, cfg_n, au, len, nau, "A_AAC/MPEG4/LC", 0, &nfile) : NULL;
+            memset(&p, 0, sizeof p); p.struct_size = sizeof p; p.abi_version = MAKTABASAUTI_ABI_VERSION;
+            CHECK(file && maktabasauti_io_from_memory(file, nfile, NULL, &p.io) == MAKTABASAUTI_OK && maktabasauti_decoder_open(&p, &d) != MAKTABASAUTI_OK && !d, "%s: legacy Matroska CodecID", x->name);
+            if (d) maktabasauti_decoder_close(d); else if (p.io.close) p.io.close(p.io.user); free(file);
+            nfile = 0; file = cfg_n ? build_mkv(x, cfg, cfg_n, au, len, 1u, NULL, 1, &nfile) : NULL; d = NULL;
+            memset(&p, 0, sizeof p); p.struct_size = sizeof p; p.abi_version = MAKTABASAUTI_ABI_VERSION;
+            CHECK(file && maktabasauti_io_from_memory(file, nfile, NULL, &p.io) == MAKTABASAUTI_OK && maktabasauti_decoder_open(&p, &d) != MAKTABASAUTI_OK && !d, "%s: empty Matroska lace", x->name);
+            if (d) maktabasauti_decoder_close(d); else if (p.io.close) p.io.close(p.io.user); free(file);
+            cfg_n = asc21(cfg, sizeof cfg, x->rate_index, 0, x->channels, x->block == 960u, 0, 0, 1); nfile = 0; d = NULL;
+            file = cfg_n ? build_flv(x, cfg, cfg_n, au, len, nau, &nfile) : NULL;
+            memset(&p, 0, sizeof p); p.struct_size = sizeof p; p.abi_version = MAKTABASAUTI_ABI_VERSION;
+            CHECK(file && maktabasauti_io_from_memory(file, nfile, NULL, &p.io) == MAKTABASAUTI_OK && maktabasauti_decoder_open(&p, &d) != MAKTABASAUTI_OK && !d, "%s: FLV epConfig 1", x->name);
+            if (d) maktabasauti_decoder_close(d); else if (p.io.close) p.io.close(p.io.user); free(file);
+            nfile = 0; d = NULL; file = cfg_n ? build_mkv(x, cfg, cfg_n, au, len, nau, NULL, 0, &nfile) : NULL;
+            memset(&p, 0, sizeof p); p.struct_size = sizeof p; p.abi_version = MAKTABASAUTI_ABI_VERSION;
+            CHECK(file && maktabasauti_io_from_memory(file, nfile, NULL, &p.io) == MAKTABASAUTI_OK && maktabasauti_decoder_open(&p, &d) != MAKTABASAUTI_OK && !d, "%s: Matroska epConfig 1", x->name);
+            if (d) maktabasauti_decoder_close(d); else if (p.io.close) p.io.close(p.io.user); free(file);
+          }
+        }
+        {
+            uint8_t *store = (uint8_t *)calloc(1, sum + nau * 2u + 8u);
+            const uint8_t *c0[64], *c1[64];
+            size_t n0[64], n1[64], at = 0, room = sum + nau * 2u + 8u;
+            int ok = store != NULL;
+            for (size_t k = 0; ok && k < nau; k++) {
+                size_t prefix, shape, env, gain, lsp, shape_at, a, b;
+                if (!groups_of(x, au[k], len[k], &prefix, &shape, &env, &gain, &lsp)) { ok = 0; break; }
+                shape_at = prefix + gain + lsp + env;
+                a = (shape_at + 7u) / 8u; b = (shape + 7u) / 8u;
+                if (!a || !b || at + a + b > room) { ok = 0; break; }
+                put_class(store + at, a, au[k], 0, shape_at);
+                c0[k] = store + at; n0[k] = a; at += a;
+                put_class(store + at, b, au[k], shape_at, shape);
+                c1[k] = store + at; n1[k] = b; at += b;
+            }
+            CHECK(ok, "%s: epConfig 1 class split", x->name);
+            if (ok) {
+                size_t nfile = 0;
+                uint8_t *file = build_mp4_ep1(x, c0, n0, c1, n1, nau, 1u, 0, &nfile);
+                if (!file) CHECK(0, "%s: epConfig 1 mp4", x->name);
+                else { play_all("mp4", x, file, nfile, gold, nau, NULL); free(file); }
+                nfile = 0; file = build_mp4_ep1_frag(x, c0, n0, c1, n1, nau, 0, &nfile);
+                if (!file) CHECK(0, "%s: epConfig 1 fragmented mp4", x->name);
+                else { play_all("mp4", x, file, nfile, gold, nau, NULL); free(file); }
+                if (f == 0u) {
+                    nfile = 0; file = build_mp4(x, au, len, nau, 1u, &nfile);
+                    refuse_open("single-track epConfig 1", x, file, nfile);
+                    nfile = 0; file = build_mp4_ep1(x, c0, n0, c1, n1, nau, 0u, 0, &nfile);
+                    refuse_open("epConfig 1 without dependency", x, file, nfile);
+                    nfile = 0; file = build_mp4_ep1(x, c0, n0, c1, n1, nau, 99u, 0, &nfile);
+                    refuse_open("epConfig 1 dependency to an unknown track", x, file, nfile);
+                    nfile = 0; file = build_mp4_ep1(x, c0, n0, c1, n1, nau, 2u, 0, &nfile);
+                    refuse_open("epConfig 1 with both tracks dependent", x, file, nfile);
+                    nfile = 0; file = build_mp4_ep1(x, c0, n0, c1, n1, nau, 1u, 1, &nfile);
+                    refuse_open("epConfig 1 sample-count mismatch", x, file, nfile);
+                    nfile = 0; file = build_mp4_ep1_frag(x, c0, n0, c1, n1, nau, 1, &nfile);
+                    refuse_open("epConfig 1 fragmented sample-count mismatch", x, file, nfile);
+                }
+            }
+            free(store);
+        }
+        free(blob); free(aus); free(gold);
+    }
+    puts("ER TwinVQ public epConfig 0: MP4, LOAS, MPEG-TS, Matroska and FLV");
+    puts("ER TwinVQ public epConfig 1: seekable two-track MP4, including fragments");
+}
+
 int main(void) {
     test_reorder();
     test_refusals();
+    test_public();
     if (g_failures) { printf("%d failure(s)\n", g_failures); return 1; }
     puts("PASS er twinvq");
     return 0;

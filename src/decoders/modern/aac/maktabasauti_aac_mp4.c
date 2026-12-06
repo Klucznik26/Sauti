@@ -18,6 +18,7 @@
 
 typedef struct {
     SautiAacMp4Index *idx;
+    SautiAacMp4Index *shape;                     /* ER TwinVQ epConfig 1, class 1; idx is class 0. Seekable only. */
     SautiAacMp4EscIndex *esc;
     unsigned esc_class;size_t esc_got;
     uint8_t (*esc_data)[2047];
@@ -198,6 +199,7 @@ static maktabasauti_result_t live_prepare(dec_t *d, mp4_priv_t *p) {
 void aac_au_wrap(dec_t *d, const SautiAacMp4Info *mi, uint32_t sz) {
     const size_t l = 7u + sz;
     if (mi->aot == 7u) { d->frame_len = aac_er_wrap(d->frame, 103u, mi->rate_index, mi->channel_config, mi->frame480, sz); return; }               /* TwinVQ */
+    if (mi->aot == 21u) { d->frame_len = aac_er_wrap(d->frame, 104u, mi->rate_index, mi->channel_config, mi->frame480, sz); return; }              /* ER TwinVQ: one buffer, or two classes packed after this header */
     if (mi->sbr_explicit && (mi->has_pce || mi->channel_config >= 3u)) { d->frame_len = aac_er_wrap(d->frame, 102u, mi->rate_index, 0u, 0u, sz); return; }      /* HE-AAC multichannel */
     if (mi->has_pce) { d->frame_len = aac_er_wrap(d->frame, mi->aot == 1u ? 101u : 100u, mi->rate_index, 0u, mi->frame480, sz); return; }
     if (mi->aot == 1u || mi->aot == 3u || mi->aot == 4u || mi->aot == 17u || mi->aot == 19u || mi->aot == 22u || mi->aot == 23u || mi->aot == 39u || mi->aot == 42u || (mi->aot == 2u && mi->frame480)) { d->frame_len = aac_er_wrap(d->frame, mi->aot, mi->rate_index, mi->channel_config, mi->frame480, sz); return; }
@@ -265,7 +267,7 @@ static void eld_setup(dec_t *d, const SautiAacMp4Info *mi) {
     d->eld_ready = 0;
     if (mi->aot == 39u && mi->asc_len && sauti_aac_er_asc_parse(mi->asc, mi->asc_len, &d->eld_asc) == 1 && d->eld_asc.ld_sbr) d->eld_ready = 1;
 }
-void aac_au_setup(dec_t *d, const SautiAacMp4Info *mi) { usac_setup(d, mi); eld_setup(d, mi); d->sbr_down = mi->sbr_downsampled; d->bsac_ready = mi->aot == 22u && mi->asc_len && sauti_aac_bsac_asc_parse(mi->asc, mi->asc_len, &d->bsac) == 1; }
+void aac_au_setup(dec_t *d, const SautiAacMp4Info *mi) { usac_setup(d, mi); eld_setup(d, mi); d->sbr_down = mi->sbr_downsampled; d->bsac_ready = mi->aot == 22u && mi->asc_len && sauti_aac_bsac_asc_parse(mi->asc, mi->asc_len, &d->bsac) == 1; d->tvq_ep = mi->aot == 21u && mi->ep_config == 1u; }
 static maktabasauti_result_t mp4_prepare(dec_t *d) {
     const maktabasauti_host_t *h = d->host; mp4_priv_t *p; SautiAacMp4Alloc al; int64_t fsize, at; int pass;
     maktabasauti_result_t r;
@@ -293,6 +295,8 @@ static maktabasauti_result_t mp4_prepare(dec_t *d) {
                 if (r != MAKTABASAUTI_OK) return r;
                 p->idx = sauti_aac_mp4_index_new(&al, buf, bn, &p->mi);
                 if(!p->idx)p->esc=sauti_aac_mp4_esc_index_new(&al,buf,bn,&p->mi);
+                if(!p->idx&&!p->esc)p->idx=sauti_aac_mp4_tvq_ep1_new(&al,buf,bn,&p->mi,&p->shape);
+                if(p->idx&&!p->shape&&p->mi.ep_config==1u){sauti_aac_mp4_index_free(p->idx);p->idx=NULL;}
                 if(p->esc){
                     r=esc_buffers(d,p);
                     if(r!=MAKTABASAUTI_OK){h->free(h->user,buf);return r;}
@@ -302,7 +306,8 @@ static maktabasauti_result_t mp4_prepare(dec_t *d) {
             } else if (pass == 1 && type == 0x6d6f6f66u) {                              /* 'moof' */
                 r = read_payload(d, at, size, hdr, MOOF_MAX, &buf, &bn);
                 if (r != MAKTABASAUTI_OK) return r;
-                if (!(p->esc?sauti_aac_mp4_esc_index_add_moof(p->esc,(uint64_t)at,buf,bn):sauti_aac_mp4_index_add_moof(p->idx, (uint64_t)at, buf, bn))) { h->free(h->user, buf); return MAKTABASAUTI_E_CORRUPT_DATA; }
+                if (p->esc) { if (!sauti_aac_mp4_esc_index_add_moof(p->esc, (uint64_t)at, buf, bn)) { h->free(h->user, buf); return MAKTABASAUTI_E_CORRUPT_DATA; } }
+                else if (!sauti_aac_mp4_index_add_moof(p->idx, (uint64_t)at, buf, bn) || (p->shape && !sauti_aac_mp4_index_add_moof(p->shape, (uint64_t)at, buf, bn))) { h->free(h->user, buf); return MAKTABASAUTI_E_CORRUPT_DATA; }
                 h->free(h->user, buf);
             }
             if (size == 0) break;
@@ -310,6 +315,7 @@ static maktabasauti_result_t mp4_prepare(dec_t *d) {
         }
     }
     if ((!p->idx&&!p->esc) || (p->esc?sauti_aac_mp4_esc_index_count(p->esc):sauti_aac_mp4_index_count(p->idx)) == 0) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+    if (p->shape && sauti_aac_mp4_index_count(p->shape) != sauti_aac_mp4_index_count(p->idx)) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     p->pos = 0;
     aac_au_setup(d, &p->mi);
     return h->seek(h->user, d->rd, 0, 0) < 0 ? MAKTABASAUTI_E_NOT_SEEKABLE : MAKTABASAUTI_OK;
@@ -368,11 +374,38 @@ static maktabasauti_result_t mp4_esc_fetch(dec_t *d,mp4_priv_t *p){
     if(!sauti_aac_bsac_esc_join(cls,count,d->frame+7,2047,&length))return MAKTABASAUTI_E_CORRUPT_DATA;
     aac_au_wrap(d,&p->mi,(uint32_t)length);p->pos++;p->esc_class=0;return MAKTABASAUTI_OK;
 }
+static maktabasauti_result_t mp4_read_at(dec_t *d, uint64_t off, uint8_t *dst, uint32_t n) {
+    const maktabasauti_host_t *h = d->host; size_t got = 0;
+    if (!n || off > (uint64_t)INT64_MAX || h->seek(h->user, d->rd, (int64_t)off, 0) < 0) return MAKTABASAUTI_E_CORRUPT_DATA;
+    while (got < n) {
+        int64_t m = h->read(h->user, d->rd, dst + got, n - got);
+        if (m < 0) return (maktabasauti_result_t)m;
+        if (m == 0) return MAKTABASAUTI_E_TRUNCATED;
+        got += (size_t)m;
+    }
+    return MAKTABASAUTI_OK;
+}
+/* Two byte-padded classes become one internal frame: [len0 u16][len1 u16][class0][class1]. The 0x19 tag stays 0x64; the low bits of that byte are raw_blocks. */
+static maktabasauti_result_t mp4_tvq_fetch(dec_t *d, mp4_priv_t *p) {
+    uint64_t off0, off1; uint32_t n0, n1; maktabasauti_result_t r;
+    if (!sauti_aac_mp4_index_get(p->idx, p->pos, &off0, &n0)) return MAKTABASAUTI_EOF;
+    if (!p->shape || !sauti_aac_mp4_index_get(p->shape, p->pos, &off1, &n1)) return MAKTABASAUTI_E_CORRUPT_DATA;
+    if (!n0 || !n1 || n0 > 8184u || n1 > 8184u || (size_t)n0 + (size_t)n1 + 4u > FRAME_BUF_MAX) return MAKTABASAUTI_E_CORRUPT_DATA;
+    d->frame[7] = (uint8_t)(n0 >> 8); d->frame[8] = (uint8_t)n0; d->frame[9] = (uint8_t)(n1 >> 8); d->frame[10] = (uint8_t)n1;
+    r = mp4_read_at(d, off0, d->frame + 11u, n0);
+    if (r != MAKTABASAUTI_OK) return r;
+    r = mp4_read_at(d, off1, d->frame + 11u + n0, n1);
+    if (r != MAKTABASAUTI_OK) return r;
+    aac_au_wrap(d, &p->mi, 4u + n0 + n1);
+    p->pos++;
+    return MAKTABASAUTI_OK;
+}
 static maktabasauti_result_t mp4_fetch(dec_t *d) {
     const maktabasauti_host_t *h = d->host; mp4_priv_t *p = (mp4_priv_t *)d->cptr; uint64_t off; uint32_t sz; size_t got = 0;
     if (!p) return MAKTABASAUTI_E_INTERNAL;
     if(p->esc)return mp4_esc_fetch(d,p);
     if (p->live) return live_fetch(d, p);
+    if (p->shape) return mp4_tvq_fetch(d, p);
     if (!sauti_aac_mp4_index_get(p->idx, p->pos, &off, &sz)) return MAKTABASAUTI_EOF;
     if (sz == 0u || sz > (p->mi.has_pce ? 49152u : 8184u)) return MAKTABASAUTI_E_CORRUPT_DATA;
     if (off > (uint64_t)INT64_MAX || h->seek(h->user, d->rd, (int64_t)off, 0) < 0) return MAKTABASAUTI_E_CORRUPT_DATA;   /* pozycja poza plikiem */
@@ -424,7 +457,7 @@ static int mp4_trim(dec_t *d, uint64_t total, uint64_t *skip_out, uint64_t *avai
 }
 static void mp4_release(dec_t *d) {
     mp4_priv_t *p = (mp4_priv_t *)d->cptr;
-    if (p) { live_acc_free(d, p); if (p->idx) sauti_aac_mp4_index_free(p->idx);if(p->esc)sauti_aac_mp4_esc_index_free(p->esc);if(p->esc_data)d->host->free(d->host->user,p->esc_data); d->host->free(d->host->user, p); d->cptr = NULL; }
+    if (p) { live_acc_free(d, p); if (p->idx) sauti_aac_mp4_index_free(p->idx); if (p->shape) sauti_aac_mp4_index_free(p->shape);if(p->esc)sauti_aac_mp4_esc_index_free(p->esc);if(p->esc_data)d->host->free(d->host->user,p->esc_data); d->host->free(d->host->user, p); d->cptr = NULL; }
 }
 
 static const aac_container_t mp4_container = { "mp4", mp4_fetch, mp4_resync, mp4_scan, NULL, NULL, mp4_release, mp4_prepare, mp4_seek_to, mp4_position, mp4_trim, 1 };

@@ -1,6 +1,7 @@
 /* ISO BMFF -> ADTS dla AAC (patrz sauti_aac_mp4.h).  Kazdy odczyt jest sprawdzany wzgledem rozmiaru pliku; zadnych wskaznikow poza bufor, zadnych przepelnien rozmiarow. */
 #include "sauti_aac_mp4.h"
 #include "sauti_aac_bsac.h"
+#include "sauti_aac_twinvq.h"
 #include "sauti_usac.h"
 #include "sauti_aac_er.h"
 #include <stdlib.h>
@@ -165,6 +166,7 @@ static int asc_sbr_ext_after_pce(const uint8_t *asc,size_t n,size_t bit){
 }
 static int parse_asc(const uint8_t *asc,size_t n,SautiAacMp4Info *info){
     size_t bit=0;
+    info->ep_config=0u;
     unsigned aot=getbits(asc,n,&bit,5);
     if(aot==31u){ unsigned e=getbits(asc,n,&bit,6); if(e==0xffffffffu)return 0; aot=32u+e; }
     if(aot==22u){
@@ -198,6 +200,17 @@ static int parse_asc(const uint8_t *asc,size_t n,SautiAacMp4Info *info){
            getbits(asc,n,&bit,1)!=0u||getbits(asc,n,&bit,1)!=0u)return 0;
         info->aot=7u;info->rate_index=index;info->sample_rate=rates[index];
         info->channel_config=channels;info->frame480=small;
+        return 1;
+    }
+    /* ER TwinVQ. epConfig 0 is one access unit. epConfig 1 is stored so the
+     * two-track MP4 index can select it; sauti_aac_asc_info still rejects it.
+     * epConfig 2/3 stay closed. */
+    if(aot==21u){
+        SautiAacTwinVqErConfig er;size_t cursor=0;
+        if(sauti_aac_twinvq_er_asc_parse(asc,n*8u,&cursor,&er)!=1||er.extension||er.ep_config>1u||er.channels<1u||er.channels>2u)return 0;
+        info->aot=21u;info->rate_index=er.rate_index;info->sample_rate=er.sample_rate;
+        info->channel_config=er.channels;info->frame480=er.frame_samples==960u;
+        info->ep_config=er.ep_config;
         return 1;
     }
     const unsigned ri=getbits(asc,n,&bit,4);
@@ -278,7 +291,7 @@ static int parse_asc(const uint8_t *asc,size_t n,SautiAacMp4Info *info){
     info->aot=aot;info->rate_index=ri;info->sample_rate=rates[ri];info->channel_config=cc;info->frame480=0u;
     return 1;
 }
-int sauti_aac_asc_info(const uint8_t *asc,size_t n,SautiAacMp4Info *info){return asc&&info&&n?parse_asc(asc,n,info):0;}
+int sauti_aac_asc_info(const uint8_t *asc,size_t n,SautiAacMp4Info *info){return asc&&info&&n&&parse_asc(asc,n,info)&&!info->ep_config;}
 /* iTunSMPB: ----/mean/name("iTunSMPB")/data(text): " 00000000 <priming> <remainder> <samples> ..." (hex fields).  Searched as bytes inside moov, bounded. */
 static int hex_field(const uint8_t *p,size_t n,size_t *pos,uint64_t *out){
     while(*pos<n&&p[*pos]==' ')(*pos)++;
@@ -349,7 +362,7 @@ int sauti_aac_mp4_to_adts(const uint8_t *data,size_t size,uint8_t **adts,size_t 
         if(!have_esds||!parse_esds(esds,asc,&asc_len))continue;
         SautiAacMp4Info inf;memset(&inf,0,sizeof(inf));
         if(!parse_asc(asc,asc_len,&inf))continue;
-        if(inf.aot==1u||inf.aot==3u||inf.aot==4u||inf.aot==17u||inf.aot==19u||inf.aot==22u||inf.aot==23u||inf.aot==39u||inf.aot==42u||inf.aot==7u||(inf.aot==2u&&inf.frame480)||inf.has_pce)continue;                              /* AAC-LD / ELD nie da sie zapisac jako ADTS (sciezka strumieniowa silnika owija je wlasnym naglowkiem) */
+        if(inf.aot==1u||inf.aot==3u||inf.aot==4u||inf.aot==17u||inf.aot==19u||inf.aot==22u||inf.aot==23u||inf.aot==39u||inf.aot==42u||inf.aot==7u||inf.aot==21u||(inf.aot==2u&&inf.frame480)||inf.has_pce)continue;                              /* AAC-LD / ELD nie da sie zapisac jako ADTS (sciezka strumieniowa silnika owija je wlasnym naglowkiem) */
         /* Lista jednostek dostepu: z tablic probek (stbl) i z fragmentow (moof/trun) - plik moze miec jedno, drugie albo oba. */
         Sample *list=NULL;size_t nlist=0,caplist=0;
         {
@@ -497,7 +510,7 @@ struct SautiAacMp4Index {
     SautiAacMp4Alloc a;
     Sample *list; size_t n,cap;
     uint32_t track_id,trex_size;
-    int has_mvex;
+    int has_mvex,has_trex;
 };
 static int idx_add(SautiAacMp4Index *x,uint64_t off,uint32_t size){
     if(x->n>=MAX_SAMPLES)return 0;
@@ -526,7 +539,27 @@ int sauti_aac_mp4_index_get(const SautiAacMp4Index *x,uint64_t i,uint64_t *offse
     *offset=x->list[i].off;*size=x->list[i].size;
     return 1;
 }
-static SautiAacMp4Index *index_new(const SautiAacMp4Alloc *a,const uint8_t *moov_data,size_t moov_size,SautiAacMp4Info *info,int esc,int *oom){
+static uint32_t box_track_id(View trak){
+    View tkhd;
+    if(!find_child(trak,FOURCC('t','k','h','d'),&tkhd)||tkhd.n<24u)return 0;
+    return tkhd.p[0]==1u?(tkhd.n>=28u?be32(tkhd.p+20):0u):be32(tkhd.p+12);
+}
+static int box_one_dpnd(View trak,int *has,uint32_t *id){
+    View tref;size_t pos=0;Box b;int seen=0;
+    *has=0;*id=0;
+    if(!find_child(trak,FOURCC('t','r','e','f'),&tref))return 1;
+    while(next_box(tref,&pos,&b)){
+        if(b.type!=FOURCC('d','p','n','d'))continue;
+        if(seen||b.end<b.payload||b.end-b.payload!=4u)return 0;
+        *has=1;*id=be32(tref.p+b.payload);seen=1;
+    }
+    return 1;
+}
+static int trak_is_soun(View trak){
+    View mdia,hdlr;
+    return find_child(trak,FOURCC('m','d','i','a'),&mdia)&&find_child(mdia,FOURCC('h','d','l','r'),&hdlr)&&hdlr.n>=12u&&be32(hdlr.p+8)==FOURCC('s','o','u','n');
+}
+static SautiAacMp4Index *index_new(const SautiAacMp4Alloc *a,const uint8_t *moov_data,size_t moov_size,SautiAacMp4Info *info,int esc,int *oom,uint32_t select_id){
     if(!a||!a->alloc||!a->free||!moov_data||!info)return NULL;
     View moov={moov_data,moov_size};
     uint32_t movie_timescale=1000;
@@ -566,6 +599,10 @@ static SautiAacMp4Index *index_new(const SautiAacMp4Alloc *a,const uint8_t *moov
             for(size_t bit=c.bits-2u;bit<c.bits;bit++)asc[bit/8u]&=(uint8_t)~(1u<<(7u-bit%8u));
         }
         if(!parse_asc(asc,asc_len,&inf))continue;
+        {   const uint32_t track_id=box_track_id(trak);
+            if(select_id){if(track_id!=select_id||inf.ep_config!=1u)continue;}
+            else if(!esc&&inf.ep_config==1u)continue;
+        }
         SautiAacMp4Index *x=(SautiAacMp4Index *)a->alloc(a->user,sizeof(*x));
         if(!x){if(oom)*oom=1;return NULL;}
         memset(x,0,sizeof(*x));x->a=*a;
@@ -610,15 +647,15 @@ static SautiAacMp4Index *index_new(const SautiAacMp4Alloc *a,const uint8_t *moov
                 }
             }
         }
-        {   View tkhd,mvex;
-            if(find_child(trak,FOURCC('t','k','h','d'),&tkhd)&&tkhd.n>=24u)
-                x->track_id=tkhd.p[0]==1u?(tkhd.n>=28u?be32(tkhd.p+20):0u):be32(tkhd.p+12);
+        {   View mvex;
+            x->track_id=box_track_id(trak);
             if(find_child(moov,FOURCC('m','v','e','x'),&mvex)){
                 x->has_mvex=1;
                 size_t tp=0;Box tb;
                 while(next_box(mvex,&tp,&tb))
-                    if(tb.type==FOURCC('t','r','e','x')&&tb.end-tb.payload>=24u&&be32(mvex.p+tb.payload+4)==x->track_id)
-                        x->trex_size=be32(mvex.p+tb.payload+16);
+                    if(tb.type==FOURCC('t','r','e','x')&&tb.end-tb.payload>=24u&&be32(mvex.p+tb.payload+4)==x->track_id){
+                        x->trex_size=be32(mvex.p+tb.payload+16);x->has_trex=1;
+                    }
             }
         }
         /* ESC validates edits against all dependency tracks separately. */
@@ -643,7 +680,44 @@ static SautiAacMp4Index *index_new(const SautiAacMp4Alloc *a,const uint8_t *moov
     return NULL;
 }
 SautiAacMp4Index *sauti_aac_mp4_index_new(const SautiAacMp4Alloc *a,const uint8_t *data,size_t size,SautiAacMp4Info *info){
-    return index_new(a,data,size,info,0,NULL);
+    return index_new(a,data,size,info,0,NULL,0);
+}
+SautiAacMp4Index *sauti_aac_mp4_tvq_ep1_new(const SautiAacMp4Alloc *a,const uint8_t *moov,size_t size,SautiAacMp4Info *info,SautiAacMp4Index **shape){
+    View file;size_t pos=0;Box box;unsigned n=0;int base=-1,shape_at=-1;
+    uint32_t id[2],dep[2];int has[2];
+    SautiAacMp4Info ib,ish;SautiAacMp4Index *left=NULL,*right=NULL;
+    if(shape)*shape=NULL;
+    if(!a||!a->alloc||!a->free||!moov||!info||!shape)return NULL;
+    file.p=moov;file.n=size;
+    while(next_box(file,&pos,&box)){
+        View trak;
+        if(box.type!=FOURCC('t','r','a','k'))continue;
+        trak.p=file.p+box.payload;trak.n=box.end-box.payload;
+        if(!trak_is_soun(trak))continue;
+        if(n==2u)return NULL;
+        id[n]=box_track_id(trak);
+        if(!id[n]||!box_one_dpnd(trak,&has[n],&dep[n]))return NULL;
+        n++;
+    }
+    if(n!=2u||id[0]==id[1])return NULL;
+    if(!has[0]&&has[1]&&dep[1]==id[0]){base=0;shape_at=1;}
+    else if(!has[1]&&has[0]&&dep[0]==id[1]){base=1;shape_at=0;}
+    else return NULL;
+    memset(&ib,0,sizeof ib);memset(&ish,0,sizeof ish);
+    left=index_new(a,moov,size,&ib,0,NULL,id[base]);
+    right=index_new(a,moov,size,&ish,0,NULL,id[shape_at]);
+    if(!left||!right||left->has_mvex!=right->has_mvex||left->n!=right->n)goto fail;
+    if(left->has_mvex){if(!left->has_trex||!right->has_trex)goto fail;}
+    else if(!left->n)goto fail;
+    if(ib.aot!=21u||ish.aot!=21u||ib.ep_config!=1u||ish.ep_config!=1u)goto fail;
+    if(ib.rate_index!=ish.rate_index||ib.sample_rate!=ish.sample_rate||ib.channel_config!=ish.channel_config||ib.frame480!=ish.frame480)goto fail;
+    if(ib.channel_config<1u||ib.channel_config>2u)goto fail;
+    if(ib.skip_samples||ib.duration_samples||ib.gapless||ish.skip_samples||ish.duration_samples||ish.gapless)goto fail;
+    *info=ib;*shape=right;
+    return left;
+fail:
+    sauti_aac_mp4_index_free(left);sauti_aac_mp4_index_free(right);
+    return NULL;
 }
 struct SautiAacMp4EscIndex { SautiAacMp4Alloc a;unsigned classes;SautiAacMp4Index *track[6];uint32_t id[6],depends[6],duration[6],flags[6];uint64_t next_time[6],edit_start,edit_duration,edit_skip;uint32_t timescale[6],frame_ticks[6],remainder[6],phase_lo[6],phase_hi[6],rate;int64_t composition;int fragmented,clock_known,composition_known; };
 void sauti_aac_mp4_esc_index_free(SautiAacMp4EscIndex *x){
@@ -768,7 +842,7 @@ SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const
     memset(x,0,sizeof *x);x->a=*a;x->fragmented=find_child(moov,FOURCC('m','v','e','x'),&v);
     while(next_box(moov,&pos,&box)){
         if(box.type!=FOURCC('t','r','a','k'))continue;
-        SautiAacMp4Info mi={0};int oom=0;SautiAacMp4Index *t=index_new(a,data+box.start,box.end-box.start,&mi,1,&oom);
+        SautiAacMp4Info mi={0};int oom=0;SautiAacMp4Index *t=index_new(a,data+box.start,box.end-box.start,&mi,1,&oom,0);
         if(oom)goto fail;
         if(!t)continue;
         if(x->classes==6){sauti_aac_mp4_index_free(t);goto fail;}
