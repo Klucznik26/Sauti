@@ -33,3 +33,26 @@ Nie są to niezależnie pozyskane pliki LOAS TwinVQ: testy przepakowują istniej
 ## Wynik odbioru na Fedorze (2026-12-06)
 
 432 poprawne wektory transportowe, 8 odmów, 56 strumieni LOAS i 680 elementów: PASS, w tym PCM/seek/reset. Regresje TwinVQ (7 fixture, 15000 losowych jednostek, alokator) oraz AAC LATM: PASS. BSAC LATM: 192 konfiguracje stałej długości i 624 pozostałe konfiguracje: PASS. ASan/UBSan bez zgłoszonych błędów; git diff --check main...HEAD bez komunikatów. Wyniki z terminala użytkownika. Sesja odbioru 1/3 przed kolejnym scaleniem; dalsze prace na feature/twinvq-memory.
+
+
+## Pakiet 2 — MPEG-TS, wejście nieprzewijalne, uszkodzenia (oczekuje na odbiór)
+
+Trzy etapy na tej samej gałęzi, bez scalania z main:
+1. `6fe8781`: niezależny generator opakowania MPEG-TS (PAT/PMT z CRC32 MPEG, PES o jawnej długości, adaptacja i podział na pakiety). 168 strumieni (56 wcześniej sprawdzonych LOAS × 188/192/204 B), kontrola PCM względem 7 fixture, metadanych, EOF, seek i reset. Używa dotychczasowego demultipleksera TS. Dla 204 B nie testuje korekcji zewnętrznego RS; dla M2TS nie testuje znaczenia znaczników czasu.
+2. `c1786f1`: 56 strumieni LOAS bez seek/size, callback odczytu po najwyżej 5 B, PCM, EOF, odmowa seek/reset i bilans własności pamięci. Osobny strumień ponad 32 KiB, powtórzenie istniejących AU bez resetowania dekodera, okresowe WOULD_BLOCK po otwarciu, porównanie bitowe float PCM z bezpośrednim dekoderem i kontrola stałej liczby żywych alokacji. Nie jest to pomiar maksymalnej liczby bajtów RAM ani niezależna referencja dla powtarzanych AU.
+3. `36f814f`, `c18ef80`, `2be6033`: po rozpoznaniu TwinVQ skan LOAS nie zatwierdza krótszej długości jako kompletnej przy ucięciu/uszkodzeniu lub zmianie konfiguracji. Błąd ma zostać zgłoszony przez read; brak automatycznego pomijania uszkodzonych elementów. W TS po pierwszym poprawnym elemencie TwinVQ niepoprawne elementy ES są odrzucane na etapie budowy indeksu, zamiast cichego usuwania. 294 przypadki: 7 uszkodzeń/zmian × 14 konfiguracji × 3 ścieżki (LOAS przewijalny/nieprzewijalny, TS). Kontrola poprawnego prefiksu, typu błędu i lepkiego błędu, resetu na wejściu przewijalnym oraz odmowy otwarcia TS.
+
+### Odbiór pakietu 2
+
+```sh
+git pull --ff-only
+make test-aac-twinvq
+make test-aac-latm
+make test-bsac-latm
+make test-maktabasauti-aac-stream
+git diff --check main...HEAD
+```
+
+Wyniki pakietu 1 pozostają zapisane powyżej. Pakiet 2 nie został jeszcze skompilowany ani uruchomiony. Oczekiwane liczby nowych przypadków nie są wynikami PASS. TS nadal indeksuje/buforuje cały strumień; test wejścia na żywo dotyczy LOAS, nie TS. Nie zmieniano wspólnej obsługi continuity_counter, uciętych pakietów TS, PES, resynchronizacji innych profili ani CRC StreamMuxConfig. Nie obiecuje się odzyskania PCM po uszkodzeniu lub zmianie konfiguracji. ER TwinVQ, warstwy skalowalne i niezależne pliki referencyjne LOAS/TS nadal otwarte.
+
+Po pomyślnym odbiorze będzie to sesja 2/3 przed scaleniem.
