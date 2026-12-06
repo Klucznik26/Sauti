@@ -553,7 +553,7 @@ Odtworzenie: `make test-bsac-ep-crc`. Kolejny etap to ochrona i odczyt nagłówk
 | HE-AAC v2 (PS) z ramką 960 | OK-syn (2026-11-23, SBR-132) | FDK dec: 75 – 85 dB (muzyka), 81 – 84 dB (fixtura) | fixtura `he960_ps.m4a`; brak prawdziwego pliku DAB+; stereo (CPE) z PS nie istnieje w normie |
 | ER AAC LC / LTP (AOT 17 / 19) | OK-syn | | |
 | AAC Scalable (AOT 6), ER AAC Scalable (AOT 20) | BRAK, BLOK | żaden dostępny dekoder; brak strumieni | |
-| TwinVQ (AOT 7), ER TwinVQ (AOT 21) | AOT 7: OK (2026-11-28); AOT 21: BRAK | bazowy TwinVQ wobec referencji ISO 135–140 dB; patrz sekcja TwinVQ | ER TwinVQ wymaga osobnej implementacji i weryfikacji |
+| TwinVQ (AOT 7), ER TwinVQ (AOT 21) | AOT 7: OK (2026-11-28); AOT 21: parser ASC, audio BRAK | bazowy TwinVQ wobec referencji ISO 135–140 dB; patrz sekcja TwinVQ | ER TwinVQ wymaga osobnej implementacji i weryfikacji |
 | ER BSAC (AOT 22) | CZĘŚCIOWO: własne PCM SBA/non-SBA z PNS niezależnym i korelowanym; publiczne API MP4/fMP4/Matroska/FLV/LOAS/TS/AudioVM (OLD_DESCRIPTORS), seek/reset (2026-12-06) | 3256 ramek: 144,98–145,62 dB wobec ISO; WAV-y Scala ≤ 1 LSB; syntetyczne PNS: widmo 151,92/157,84 dB, PCM 144,89–145,04 dB | SBA: 3048 syntetycznych ramek, widmo = ISO, PCM ≥144,24 dB; pozostają pozostałe transporty, ochrona błędów i szersze nagrania; patrz sekcje BSAC |
 | AAC-LD (AOT 23) 480 / 512 | OK-syn | FDK enc + dec | |
 | AAC-ELD (AOT 39) + SBR niskoopóźnieniowe (CLDFB), JEDNOKROTNE i PODWÓJNE, 512 | OK (2026-11-23, SBR-131) | FDK dec: 77 – 83 dB na muzyce (fixtury syntetyczne: mediana 70 / 74 dB), libxaac dec 59 – 72 dB | fixtury `eldsbr_single/dual.m4a`, `test_eldsbr`; ramka 480 bez strumienia testowego |
@@ -1199,3 +1199,16 @@ Wzorzec Python liczy teraz CRC każdej klasy jako ciąg bitów i zbiera pełne g
 Regresja mieszanych ramek bez przeplotu (4185 wektorów), pojedynczych ramek trybów 1/2 (10061), konkatenacji (13170) i framera SRCPC (2296) przeszła. Rozszerzony zestaw RS i regresje uruchomiono z ASan/UBSan i wykrywaniem wycieków, bez zgłoszonych błędów.
 
 Publiczny dekoder nadal odrzuca epConfig=2/3. Pozostają mapowanie klas do BSAC, niepełne symbole RS z pomijanym dopełnieniem, łańcuchy z niezależnymi kopiami w konkatenacji i różne przełączniki w łańcuchach RS trybu 2. Testy są syntetyczne; zgodność z zewnętrznym enkoderem i chronionym PCM pozostaje niepotwierdzona.
+
+
+### ER TwinVQ: parser konfiguracji AOT 21 (2026-12-06)
+
+Dodano `sauti_aac_twinvq_er_asc_parse` i `SautiAacTwinVqErConfig` jako osobny interfejs metadanych. Parser przyjmuje dokładną liczbę bitów i dowolnie wyrównany kursor. Obsługuje 13 standardowych częstotliwości 7350–96000 Hz, indeksowanych lub jawnych, mono/stereo, bloki 1024/960, extensionFlag z extensionFlag3=0 oraz epConfig 0–3. Dla AOT 21 nie odczytuje pól layerNr ani flag odporności AAC, których nie ma w tej gałęzi GASpecificConfig. Podstawą składni są ISO/IEC 14496-3, 1.6.2.1 i 4.4.1.
+
+Dla epConfig 2/3 korzysta z istniejącego parsera ErrorProtectionSpecificConfig; dla 3 odczytuje także directMapping i odrzuca zarezerwowaną wartość 0. Zwraca absolutne pozycje początku, końca i końca części bazowej po epConfig. Ta ostatnia pozwala osobno wydobyć tablice zestawów i klas istniejącym API EP. Dla epConfig 0/1 opis ochrony jest wyzerowany. Następujące bity pozostawia wywołującemu. Wynik i kursor są wydawane dopiero po powodzeniu całości; brak alokacji. PCE, konfiguracje powyżej stereo, zależność od kodera bazowego, extensionFlag3 oraz niestandardowa jawna częstotliwość pozostają nieobsługiwane. Ucięte lub zarezerwowane pola dają błąd składni.
+
+**Test:** `make test-aac-er-twinvq-config`: **6656 konfiguracji**, **414592 atomowe odmowy ucięcia bitowego**, łącznie **414808 odmów** obejmujących również inne AOT, zarezerwowane pola i nieobsługiwane warianty. Niezależny zapis pól w C obejmuje wszystkie częstotliwości × sygnalizację indeksową/jawną × mono/stereo × bloki × extensionFlag × epConfig × osiem wyrównań. Sprawdzono pobranie tablic EP, dokładne granice przed następującymi danymi i zachowanie wyjść przy odmowie. ASan/UBSan i wykrywanie wycieków bez zgłoszonych błędów; ścisłe C99 przechodzi.
+
+Regresja `make test-aac-twinvq` przeszła pod ASan/UBSan i wykrywaniem wycieków: siedem zestawów PCM względem zapisanych wyników referencji, kopie stanu, atomowe odmowy, 15000 losowych jednostek oraz publiczny silnik i seek.
+
+To konfiguracja, nie dekodowanie payloadu ER TwinVQ. Publiczny silnik nadal odrzuca AOT 21. Pozostają parser kategorii wrażliwości błędowej, walidacja/rekonstrukcja bazowych ramek i rozszerzeń, połączenie z ochroną EP oraz porównania widma/PCM z niezależnym wzorcem. Bazowy dekoder AOT 7 zachowuje dotychczasową ścieżkę.

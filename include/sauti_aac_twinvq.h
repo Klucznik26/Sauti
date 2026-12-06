@@ -4,12 +4,34 @@
  * (LSP) spectral envelope, a harmonic (pitch) component, per-frame gain and band limiting; long term prediction (the version 1 LTP, long and short windows) and TNS work on the result and the
  * filter bank is the one of AAC.  One mode (the parameters do not depend on the bit rate): 1 or 2 channels, 8..96 kHz, 1024 or 960 lines.  The frame carries no mode header: the number of
  * bits per frame (= the length of the access unit) and the sampling frequency select the bandwidth.  Not covered: the scalable enhancement layers (object type 7 with several
- * elementary streams) and ER TwinVQ (object type 21).  The state lives on the heap of the caller (malloc).
+ * elementary streams) and ER TwinVQ audio (object type 21; metadata parser below).  The state lives on the heap of the caller (malloc).
  *
  * Output: interleaved float PCM (full scale +-1), `block` samples per channel and access unit. */
 #include "sauti_aac_lc_frame.h"
+#include "sauti_aac_ep.h"
 #include <stddef.h>
 #include <stdint.h>
+
+/* Metadata only for ER TwinVQ (AOT 21), not protected or raw audio decoding.
+ * Known indexed/explicit rates, mono/stereo, 1024/960 samples; no PCE, core
+ * dependency or extensionFlag3. epConfig 0..3, including EP config and direct
+ * mapping 1, are parsed. Reserved directMapping 0 returns -1.
+ * bit_count is in BITS; *cursor can have any bit alignment. On success it
+ * advances to bits, an absolute end position; core_bits ends just after
+ * epConfig (start of EP config, when present). EP set/class arrays can be
+ * extracted with sauti_aac_ep_config_parse starting there. protection is
+ * zero when epConfig is 0/1. Trailing bits belong to the caller.
+ * 1 parsed, 0 malformed/truncated/invalid arguments, -1 unsupported variant.
+ * Cursor/output unchanged on failure. No allocation. Caller supplies
+ * disjoint input, cursor and output. Public audio dispatch stays unchanged. */
+typedef struct {
+    unsigned rate_index,sample_rate,channels,frame_samples;
+    unsigned extension,ep_config,direct_mapping;
+    size_t start_bit,core_bits,bits;
+    SautiAacEpConfig protection;
+} SautiAacTwinVqErConfig;
+int sauti_aac_twinvq_er_asc_parse(const uint8_t *data,size_t bit_count,size_t *cursor,
+    SautiAacTwinVqErConfig *out);
 
 typedef struct SautiAacTwinVq SautiAacTwinVq;
 
