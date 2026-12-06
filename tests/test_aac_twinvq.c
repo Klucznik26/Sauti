@@ -411,8 +411,96 @@ static void test_loas_boundaries(void){
     printf("TwinVQ LATM transport-only: %u valid vectors, 8 unsupported configs\n",cases);
 }
 
+/* Independent TS mux: PAT/PMT with MPEG CRC32, PES with exact packet
+ * lengths, adaptation-field stuffing, 188/192/204-byte transport packets. */
+typedef struct { uint8_t *p; size_t len,cap; unsigned packet; } TvqTs;
+static uint32_t tvq_psi_crc(const uint8_t *p,size_t n){
+    uint32_t crc=0xffffffffu;
+    for(size_t i=0;i<n;i++){
+        crc^=(uint32_t)p[i]<<24;
+        for(unsigned b=0;b<8u;b++)crc=(crc<<1)^((crc&0x80000000u)?0x04c11db7u:0u);
+    }
+    return crc;
+}
+static int tvq_ts_packet(TvqTs *t,unsigned pid,unsigned start,unsigned cc,const uint8_t *p,size_t n){
+    if(n>184u||t->len>t->cap||t->packet>t->cap-t->len)return 0;
+    uint8_t *base=t->p+t->len,*q=base+(t->packet==192u?4u:0u);
+    memset(base,0xff,t->packet);
+    if(t->packet==192u)memset(base,0,4u);
+    q[0]=0x47;q[1]=(uint8_t)((start?0x40u:0u)|(pid>>8));q[2]=(uint8_t)pid;
+    q[3]=(uint8_t)((n==184u?0x10u:0x30u)|(cc&15u));
+    if(n<184u){q[4]=(uint8_t)(183u-n);if(n<183u)q[5]=0;}
+    memcpy(q+188u-n,p,n);t->len+=t->packet;return 1;
+}
+static int tvq_ts_psi(TvqTs *t,unsigned pid,const uint8_t *section,size_t n){
+    uint8_t p[184];if(n+5u>sizeof p)return 0;
+    p[0]=0;memcpy(p+1u,section,n);uint32_t crc=tvq_psi_crc(section,n);
+    for(unsigned i=0;i<4u;i++)p[n+1u+i]=(uint8_t)(crc>>(24u-8u*i));
+    return tvq_ts_packet(t,pid,1u,0u,p,n+5u);
+}
+static size_t tvq_mux_ts(uint8_t *out,size_t cap,unsigned packet,const uint8_t *es,size_t bytes){
+    static const uint8_t pat[]={0,0xb0,13,0,1,0xc1,0,0,0,1,0xe1,0};
+    static const uint8_t pmt[]={2,0xb0,18,0,1,0xc1,0,0,0xe1,1,0xf0,0,0x11,0xe1,1,0xf0,0};
+    TvqTs t={out,0,cap,packet};unsigned cc=0;
+    if(!tvq_ts_psi(&t,0,pat,sizeof pat)||!tvq_ts_psi(&t,0x100,pmt,sizeof pmt))return 0;
+    for(size_t at=0;at<bytes;){
+        uint8_t pes[409];size_t n=bytes-at;if(n>400u)n=400u;
+        memset(pes,0,9u);pes[2]=1;pes[3]=0xc0;pes[4]=(uint8_t)((n+3u)>>8);pes[5]=(uint8_t)(n+3u);pes[6]=0x80;
+        memcpy(pes+9u,es+at,n);
+        for(size_t k=0;k<n+9u;){
+            size_t take=n+9u-k;if(take>184u)take=184u;
+            if(!tvq_ts_packet(&t,0x101,k==0,cc++,pes+k,take))return 0;
+            k+=take;
+        }
+        at+=n;
+    }
+    /* Ensure the transport probe can inspect at least five packets. */
+    while(t.len<5u*packet){
+        uint8_t stuffing[184];memset(stuffing,0xff,sizeof stuffing);
+        if(!tvq_ts_packet(&t,0x1fff,0,0,stuffing,sizeof stuffing))return 0;
+    }
+    return t.len;
+}
+static unsigned test_ts_stream(const Fixture *cfg,const uint8_t *es,size_t bytes,const int16_t *gold,size_t nau){
+    unsigned passed=0;
+    const size_t cap=bytes*4u+204u*8u,per=(size_t)cfg->block*cfg->channels;
+    uint8_t *ts=(uint8_t *)malloc(cap);
+    if(!ts){CHECK(0,"TS buffer");return 0;}
+    static const unsigned packets[]={188u,192u,204u};
+    for(size_t i=0;i<sizeof packets/sizeof packets[0];i++){
+        const size_t n=tvq_mux_ts(ts,cap,packets[i],es,bytes);
+        if(!n){CHECK(0,"TS mux");continue;}
+        maktabasauti_open_params_t p; maktabasauti_decoder_t *d=NULL;
+        memset(&p,0,sizeof p);p.struct_size=sizeof p;p.abi_version=MAKTABASAUTI_ABI_VERSION;p.name_hint="twinvq.ts";
+        if(maktabasauti_io_from_memory(ts,n,NULL,&p.io)!=MAKTABASAUTI_OK){CHECK(0,"TS IO");continue;}
+        maktabasauti_result_t r=maktabasauti_decoder_open(&p,&d);
+        CHECK(r==MAKTABASAUTI_OK&&d,"%s: TS %u open %d",cfg->name,packets[i],(int)r);
+        if(!d){if(p.io.close)p.io.close(p.io.user);continue;}
+        maktabasauti_stream_info_t info;memset(&info,0,sizeof info);info.struct_size=sizeof info;
+        CHECK(maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK&&
+            info.channels==cfg->channels&&!strcmp(info.codec_profile,"TwinVQ")&&!strcmp(info.container_name,"mpegts")&&
+            info.total_frames==nau*cfg->block,"%s: TS metadata",cfg->name);
+        float pcm[2048];size_t got=0;
+        for(size_t k=0;k<nau;k++){
+            r=maktabasauti_decoder_read(d,pcm,cfg->block,MAKTABASAUTI_FORMAT_F32,&got);
+            if(r!=MAKTABASAUTI_OK||got!=cfg->block){CHECK(0,"%s: TS read %zu (%d, %zu)",cfg->name,k,(int)r,got);break;}
+            CHECK(worst_step(pcm,gold+k*per,per)<=0.502,"%s: TS PCM %zu",cfg->name,k);
+        }
+        CHECK(maktabasauti_decoder_read(d,pcm,cfg->block,MAKTABASAUTI_FORMAT_F32,&got)==MAKTABASAUTI_EOF&&!got,"%s: TS EOF",cfg->name);
+        uint64_t actual=0,target=5u*cfg->block+17u;
+        CHECK(maktabasauti_decoder_seek(d,target,0,&actual)==MAKTABASAUTI_OK&&actual==target,"%s: TS seek",cfg->name);
+        r=maktabasauti_decoder_read(d,pcm,cfg->block,MAKTABASAUTI_FORMAT_F32,&got);
+        CHECK(r==MAKTABASAUTI_OK&&got==cfg->block&&worst_step(pcm,gold+target*cfg->channels,per)<=0.502,"%s: TS seek PCM",cfg->name);
+        CHECK(maktabasauti_decoder_reset(d)==MAKTABASAUTI_OK,"%s: TS reset",cfg->name);
+        r=maktabasauti_decoder_read(d,pcm,cfg->block,MAKTABASAUTI_FORMAT_F32,&got);
+        CHECK(r==MAKTABASAUTI_OK&&got==cfg->block&&worst_step(pcm,gold,per)<=0.502,"%s: TS reset PCM",cfg->name);
+        maktabasauti_decoder_close(d);passed++;
+    }
+    free(ts);return passed;
+}
+
 static void test_loas(void){
-    unsigned streams=0,elements=0;
+    unsigned streams=0,elements=0,ts_streams=0;
     for(size_t f=0;f<sizeof fixtures/sizeof fixtures[0];f++){
         char path[256];size_t na=0,ng=0;
         const Fixture *cfg=&fixtures[f];
@@ -463,6 +551,7 @@ static void test_loas(void){
                 memcpy(file+size,w.bytes,bytes);size+=bytes;elements++;
             }
             if(!valid)continue;
+            ts_streams+=test_ts_stream(cfg,file,size,gold,nau);
             maktabasauti_open_params_t p; maktabasauti_decoder_t *d=NULL;
             memset(&p,0,sizeof p);p.struct_size=sizeof p;p.abi_version=MAKTABASAUTI_ABI_VERSION;
             if(maktabasauti_io_from_memory(file,size,NULL,&p.io)!=MAKTABASAUTI_OK){CHECK(0,"LOAS memory IO");continue;}
@@ -491,6 +580,8 @@ static void test_loas(void){
         }
         free(aus);free(gold);free(file);
     }
+    CHECK(ts_streams==168u,"TS expected 168 streams, got %u",ts_streams);
+    printf("TwinVQ MPEG-TS LATM: %u streams (188/192/204 bytes, PCM/seek/reset)\n",ts_streams);
     CHECK(streams==56u,"LOAS expected 56 streams, got %u",streams);
     printf("TwinVQ LOAS/LATM: %u streams, %u elements (v0/v1, types 0/1, 1/4 subframes, PCM/seek/reset)\n",streams,elements);
 }
