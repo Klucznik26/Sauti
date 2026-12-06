@@ -68,6 +68,20 @@ static void tests_asc(void) {
     for (unsigned r=0;r<13;r++) for (unsigned c=1;c<=2;c++)
     for (unsigned f=0;f<2;f++) for (unsigned ext=0;ext<2;ext++) {
         Writer w=asc(r,c,f,ext,0,0,0);
+        {
+            Writer ep=w;SautiAacBsacConfig raw,split,saved;
+            assert(parse_asc(&w,&raw)==1);ep.pos-=2;put(&ep,2,1);
+            assert(sauti_aac_bsac_esc_asc_parse(ep.b,(ep.pos+7)/8,&split)==1);
+            assert(!memcmp(&raw,&split,sizeof raw));
+            saved=split;
+            assert(sauti_aac_bsac_asc_parse(ep.b,(ep.pos+7)/8,&split)==-1&&!memcmp(&saved,&split,sizeof split));
+            assert(sauti_aac_bsac_esc_asc_parse(w.b,(w.pos+7)/8,&split)==-1&&!memcmp(&saved,&split,sizeof split));
+            for(unsigned unsupported=2;unsupported<=3;unsupported++){
+                ep.pos-=2;put(&ep,2,unsupported);
+                assert(sauti_aac_bsac_esc_asc_parse(ep.b,(ep.pos+7)/8,&split)==-1&&!memcmp(&saved,&split,sizeof split));
+            }
+        }
+
         SautiAacBsacConfig config;
         assert(parse_asc(&w,&config)==1);
         assert(config.rate_index==r && config.sample_rate==rates[r] && config.channels==c);

@@ -2407,6 +2407,18 @@ test-aac-bsac-pcm: $(OBJDIR)/test_aac_bsac_pcm
 test-bsac-pcm-reference: $(OBJDIR)/bsac_pcm
 	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_pcm.py --oracle "$(OBJDIR)/bsac-reference/bsac_ref" --native "$(OBJDIR)/bsac_pcm" --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)"
 
+$(OBJDIR)/test_aac_bsac_esc: tests/test_aac_bsac_esc.c include/sauti_aac_bsac.h $(AAC_BSAC_SYNTAX_DEPS) | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ tests/test_aac_bsac_esc.c $(AAC_BSAC_SYNTAX_DEPS) -lm -no-pie
+.PHONY: test-aac-bsac-esc
+test-aac-bsac-esc: $(OBJDIR)/test_aac_bsac_esc
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_bsac_esc
+$(OBJDIR)/bsac_esc_join_cases: tools/bsac_esc_join_cases.c include/sauti_aac_bsac.h $(AAC_BSAC_SYNTAX_DEPS) | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -DBSAC_ESC_NATIVE -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ tools/bsac_esc_join_cases.c $(AAC_BSAC_SYNTAX_DEPS) -lm -no-pie
+.PHONY: test-bsac-esc-reference
+test-bsac-esc-reference: $(OBJDIR)/bsac_esc_join_cases $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_esc.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --reference "$(OBJDIR)/bsac-reference/bsac_esc_join_ref" --native "$(OBJDIR)/bsac_esc_join_cases" --pcm "$(OBJDIR)/bsac_pcm"
+
+
 $(OBJDIR)/bsac_pcm: tools/bsac_pcm.c include/sauti_aac_bsac.h $(AAC_BSAC_PCM_DEPS) | $(OBJDIR)
 	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ tools/bsac_pcm.c $(AAC_BSAC_PCM_DEPS) -lm -no-pie
 

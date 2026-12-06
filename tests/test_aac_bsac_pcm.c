@@ -25,12 +25,31 @@ static void frame(uint8_t *b,unsigned channels,unsigned sequence,unsigned sba,un
     if(channels==2)put(b,&p,2,pns?0:2);
     for(unsigned c=0;c<channels;c++){put(b,&p,1,0);put(b,&p,1,0);}
 }
+static int esc_decode(SautiAacBsacState *state,const uint8_t *au,size_t bytes,unsigned target,float *pcm){
+    uint8_t storage[6][2047];SautiAacBsacEsc cls[6];size_t pos=0;
+    for(unsigned c=0;c<6;c++){
+        size_t n=c==5?bytes*8u-pos:1u+2u*c;
+        memset(storage[c],0xff,sizeof storage[c]);
+        for(size_t b=0;b<n;b++){
+            unsigned value=(au[(pos+b)/8u]>>(7u-(pos+b)%8u))&1u;
+            uint8_t mask=(uint8_t)(1u<<(7u-b%8u));
+            storage[c][b/8u]=(uint8_t)((storage[c][b/8u]&~mask)|(value?mask:0));
+        }
+        cls[c].data=storage[c];cls[c].bytes=(n+7u)/8u;cls[c].bits=n;pos+=n;
+    }
+    return sauti_aac_bsac_esc_decode(state,cls,6,target,pcm);
+}
 static void atomic_case(SautiAacBsacState *state,const uint8_t *b,size_t length,unsigned target,int expected){
     SautiAacBsacState before=*state;float pcm[2048],saved[2048];
     for(unsigned i=0;i<2048;i++)pcm[i]=13.0f;
     memcpy(saved,pcm,sizeof pcm);
     assert(sauti_aac_bsac_decode(state,b,length,target,pcm)==expected);
     assert(!memcmp(state,&before,sizeof before)&&!memcmp(pcm,saved,sizeof pcm));
+    if(length>=8u){
+        if(fail_at)calls=0;
+        assert(esc_decode(state,b,length,target,pcm)==expected);
+        assert(!memcmp(state,&before,sizeof before)&&!memcmp(pcm,saved,sizeof pcm));
+    }
 }
 static void correlated_frames(void){
     /* Self-generated arithmetic payloads: stereo_info=3, both noise flags=1.
@@ -54,7 +73,7 @@ static void correlated_frames(void){
         for(unsigned frame_index=0;frame_index<3;frame_index++){
             double energy=0,error=0;copy=state;
             assert(sauti_aac_bsac_decode(&state,b,sizeof b,0,pcm)==1);
-            assert(sauti_aac_bsac_decode(&copy,b,sizeof b,0,again)==1);
+            assert(esc_decode(&copy,b,sizeof b,0,again)==1);
             assert(!memcmp(&state,&copy,sizeof state)&&!memcmp(pcm,again,sizeof pcm));
             /* First SFB at 44.1 kHz contains four spectral coefficients. */
             for(unsigned i=0;i<(mode?4u:8u);i++)expected=expected*1664525u+1013904223u;
@@ -83,7 +102,7 @@ int main(void){
             for(unsigned c=0;c<ch;c++)for(unsigned i=0;i<config.frame_samples;i++)state.channel[c].overlap[i]=0.125f;
             copy=state;
             assert(sauti_aac_bsac_decode(&state,b,64,0,pcm)==1);
-            assert(sauti_aac_bsac_decode(&copy,b,64,0,again)==1);
+            assert(esc_decode(&copy,b,64,0,again)==1);
             assert(!memcmp(&state,&copy,sizeof state)&&!memcmp(pcm,again,ch*config.frame_samples*sizeof(float)));
             for(unsigned i=0;i<ch*config.frame_samples;i++)assert(isfinite(pcm[i])&&pcm[i]==0.125f/65536.0f);
             assert(sauti_aac_bsac_state_init(&state,&config)&&!memcmp(&state,&initial,sizeof state));
@@ -102,7 +121,7 @@ int main(void){
         for(unsigned sba=0;sba<2;sba++){
             frame(b,ch,0,sba,1);copy=state;
             assert(sauti_aac_bsac_decode(&state,b,64,0,pcm)==1);
-            assert(sauti_aac_bsac_decode(&copy,b,64,0,again)==1);
+            assert(esc_decode(&copy,b,64,0,again)==1);
             assert(!memcmp(&state,&copy,sizeof state)&&!memcmp(pcm,again,ch*config.frame_samples*sizeof(float)));
             assert(state.noise_seed!=initial.noise_seed);
         }

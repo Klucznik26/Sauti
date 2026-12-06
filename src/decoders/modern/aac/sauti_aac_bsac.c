@@ -11,7 +11,7 @@ static int get(const uint8_t *data, size_t length, size_t *pos, unsigned width, 
     *out = v;
     return 1;
 }
-int sauti_aac_bsac_asc_parse(const uint8_t *data, size_t length, SautiAacBsacConfig *out) {
+static int asc_parse(const uint8_t *data, size_t length, unsigned expected_ep, SautiAacBsacConfig *out) {
     SautiAacBsacConfig c;
     size_t pos = 0;
     unsigned aot, index, channels, flag, core, ext3, ep;
@@ -49,10 +49,32 @@ int sauti_aac_bsac_asc_parse(const uint8_t *data, size_t length, SautiAacBsacCon
         if (ext3) return -1;
     }
     if (!get(data,length,&pos,2,&ep)) return 0;
-    if (ep) return -1;
+    if (ep != expected_ep) return -1;
     c.bits=pos;
     *out=c;
     return 1;
+}
+int sauti_aac_bsac_asc_parse(const uint8_t *data,size_t length,SautiAacBsacConfig *out) {
+    return asc_parse(data,length,0,out);
+}
+int sauti_aac_bsac_esc_asc_parse(const uint8_t *data,size_t length,SautiAacBsacConfig *out) {
+    return asc_parse(data,length,1,out);
+}
+int sauti_aac_bsac_esc_join(const SautiAacBsacEsc *classes,size_t count,
+    uint8_t *au,size_t capacity,size_t *length) {
+    uint8_t joined[2047]={0};size_t total=0,pos=0;
+    if(!classes||!count||count>6u||!au||!length)return 0;
+    for(size_t c=0;c<count;c++) {
+        size_t bits=classes[c].bits;
+        if(bits>sizeof joined*8u-total || (bits&&(!classes[c].data||
+           classes[c].bytes<bits/8u+(bits%8u!=0))))return 0;
+        total+=bits;
+    }
+    if(total%8u||total<64u||total/8u>capacity)return 0;
+    for(size_t c=0;c<count;c++)for(size_t b=0;b<classes[c].bits;b++,pos++)
+        joined[pos/8u]|=(uint8_t)(((classes[c].data[b/8u]>>(7u-b%8u))&1u)<<(7u-pos%8u));
+    if((((unsigned)joined[0]<<3)|(joined[1]>>5))!=total/8u)return 0;
+    memcpy(au,joined,total/8u);*length=total/8u;return 1;
 }
 int sauti_aac_bsac_header_parse(const SautiAacBsacConfig *c, const uint8_t *au,
     size_t length, SautiAacBsacHeader *out) {

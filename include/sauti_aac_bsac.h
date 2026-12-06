@@ -30,6 +30,21 @@ typedef struct {
  * Output is unchanged on any failure. A standard ASC includes epConfig;
  * historical VM configs omitting it must be normalized by the VM extractor. */
 int sauti_aac_bsac_asc_parse(const uint8_t *asc, size_t length, SautiAacBsacConfig *out);
+/* Separate entry point for epConfig=1 ASC. Returns the same normalized core
+ * configuration, for use with explicit ESC inputs below. It does not enable
+ * epConfig=1 in raw-AU containers, or implement CRC/FEC (epConfig=2/3). */
+int sauti_aac_bsac_esc_asc_parse(const uint8_t *asc,size_t length,SautiAacBsacConfig *out);
+/* One externally delimited ESC instance, MSB first. `bits` excludes byte
+ * padding; unused low bits of the final byte are ignored. Caller supplies
+ * present instances in category order (0..5), with no missing payload bits.
+ * This API joins instances; it does not infer/validate category boundaries. */
+typedef struct { const uint8_t *data;size_t bytes,bits; } SautiAacBsacEsc;
+/* Concatenate 1..6 instances without per-instance byte padding. Combined AU
+ * must be 8..2047 bytes, byte aligned and match its frame_length. Empty
+ * instances are allowed (NULL data with zero bits). Output/length atomic on
+ * failure. Source may alias destination. No memory allocation. */
+int sauti_aac_bsac_esc_join(const SautiAacBsacEsc *classes,size_t count,
+    uint8_t *au,size_t capacity,size_t *length);
 /* One complete reassembled AU (all transport layers): 1 parsed, 0 malformed,
  * -1 unsupported LTP flag. Validates band bounds and TNS before committing.
  * Accepts both SBA modes, all four windows, mono/stereo and 1024/960 blocks.
@@ -107,6 +122,13 @@ int sauti_aac_bsac_state_init(SautiAacBsacState *state,const SautiAacBsacConfig 
  * and persistent state are unchanged. Output capacity is channels*frame_samples. */
 int sauti_aac_bsac_decode(SautiAacBsacState *state,const uint8_t *au,
     size_t length,unsigned target,float *pcm);
+
+/* Explicit ESC input -> ordinary native BSAC PCM, preserving the same
+ * atomic state/output semantics as raw-AU decode. Initialize state with the
+ * normalized result of esc_asc_parse. No implicit transport demultiplexing,
+ * channel error correction or concealment is performed. */
+int sauti_aac_bsac_esc_decode(SautiAacBsacState *state,const SautiAacBsacEsc *classes,
+    size_t count,unsigned target,float *pcm);
 
 /* Inject normalized BSAC noise after M/S and before intensity/TNS. Each noise
  * band has energy 2^(scalefactor/2). Uses an explicit signed 32-bit LCG stream.

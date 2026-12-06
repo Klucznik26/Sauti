@@ -5,12 +5,12 @@
 #include <string.h>
 int main(int argc,char **argv) {
     FILE *f,*out;uint8_t asc[256],au[2047],header[4];float pcm[2048];size_t size;
-    SautiAacBsacConfig config;SautiAacBsacState state;unsigned target=0,frames=0;
+    SautiAacBsacConfig config;SautiAacBsacState state;unsigned target=0,frames=0;int esc=getenv("BSAC_ESC")!=NULL;
     if(argc!=4)return 2;
     if(getenv("BSAC_TARGET")){char *end;unsigned long v=strtoul(getenv("BSAC_TARGET"),&end,10);if(*end||(v&&v<16)||v>79)return 2;target=(unsigned)v;}
     f=fopen(argv[1],"rb");if(!f)return 2;
     size=fread(asc,1,sizeof asc,f);if(ferror(f)||!feof(f)){fclose(f);return 1;}fclose(f);
-    if(sauti_aac_bsac_asc_parse(asc,size,&config)!=1||!sauti_aac_bsac_state_init(&state,&config))return 1;
+    if((esc?sauti_aac_bsac_esc_asc_parse(asc,size,&config):sauti_aac_bsac_asc_parse(asc,size,&config))!=1||!sauti_aac_bsac_state_init(&state,&config))return 1;
     f=fopen(argv[2],"rb");if(!f)return 2;
     out=fopen(argv[3],"wb");if(!out){fclose(f);return 2;}
     for(;;){
@@ -19,7 +19,20 @@ int main(int argc,char **argv) {
         if(size!=4)goto fail;
         length=((uint32_t)header[0]<<24)|((uint32_t)header[1]<<16)|((uint32_t)header[2]<<8)|header[3];
         if(!length||length>sizeof au||fread(au,1,length,f)!=length)goto fail;
-        if(getenv("BSAC_VERIFY_HISTORY") && frames%31u==0){
+        if(esc){
+            uint8_t storage[6][2047];SautiAacBsacEsc cls[6];size_t pos=0;
+            for(unsigned c=0;c<6;c++){
+                size_t n=c==5?length*8u-pos:1u+2u*c;
+                memset(storage[c],0xff,sizeof storage[c]);
+                for(size_t b=0;b<n;b++){
+                    unsigned bit=(au[(pos+b)/8u]>>(7u-(pos+b)%8u))&1u;
+                    uint8_t mask=(uint8_t)(1u<<(7u-b%8u));
+                    storage[c][b/8u]=(uint8_t)((storage[c][b/8u]&~mask)|(bit?mask:0));
+                }
+                cls[c].data=storage[c];cls[c].bytes=(n+7u)/8u;cls[c].bits=n;pos+=n;
+            }
+            if(sauti_aac_bsac_esc_decode(&state,cls,6,target,pcm)!=1)goto fail;
+        }else if(getenv("BSAC_VERIFY_HISTORY") && frames%31u==0){
             SautiAacBsacState snapshot=state,copy=state;
             float reference[2048],untouched[2048];
             uint8_t first=au[0],second=au[1];

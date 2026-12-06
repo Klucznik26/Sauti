@@ -96,3 +96,10 @@ int sauti_aac_bsac_decode(SautiAacBsacState *state,const uint8_t *au,size_t leng
 done:
     free(s);return result;
 }
+
+int sauti_aac_bsac_esc_decode(SautiAacBsacState *state,const SautiAacBsacEsc *classes,
+    size_t count,unsigned target,float *pcm) {
+    uint8_t au[2047];size_t length=0;
+    if(!state||!pcm||!sauti_aac_bsac_esc_join(classes,count,au,sizeof au,&length))return 0;
+    return sauti_aac_bsac_decode(state,au,length,target,pcm);
+}
