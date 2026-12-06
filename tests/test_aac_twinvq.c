@@ -39,7 +39,7 @@ static size_t split(const uint8_t *d, size_t n, const uint8_t **au, size_t *len,
 }
 static double worst_step(const float *pcm, const int16_t *gold, size_t n) {
     double w = 0;
-    for (size_t i = 0; i < n; i++) { const double e = fabs((double)pcm[i] * 32768.0 - (double)gold[i]); if (e > w) w = e; }
+    for (size_t i = 0; i < n; i++) { if (!isfinite(pcm[i])) return INFINITY; const double e = fabs((double)pcm[i] * 32768.0 - (double)gold[i]); if (e > w) w = e; }
     return w;
 }
 
@@ -761,7 +761,84 @@ static void test_loas(void){
     printf("TwinVQ LOAS/LATM: %u streams, %u elements (v0/v1, types 0/1, 1/4 subframes, PCM/seek/reset)\n",streams,elements);
 }
 
-int main(void) {
+/* External fixture packer drives this mode without rerunning the whole
+ * raw/LOAS suite for each file. Golden PCM is the existing ISO output. */
+static int test_packed_file(int argc,char **argv){
+    if(argc!=7){fprintf(stderr,"usage: %s --container FILE FIXTURE CONTAINER seek|live ok|strict|reject|reject-strict\n",argv[0]);return 2;}
+    char *end=NULL;
+    unsigned long index=strtoul(argv[3],&end,10);
+    if(!end||*end||index>=sizeof fixtures/sizeof fixtures[0])return 2;
+    const Fixture *cfg=&fixtures[index];
+    const int live=!strcmp(argv[5],"live"),reject=!strncmp(argv[6],"reject",6),strict=strstr(argv[6],"strict")!=NULL;
+    size_t size=0,ng=0;
+    uint8_t *file=slurp(argv[2],&size);
+    char path[256];snprintf(path,sizeof path,"tests/data/twinvq/twinvq_%s.s16",cfg->name);
+    int16_t *gold=(int16_t *)slurp(path,&ng);
+    if(!file||!gold||!size||!ng||ng%(cfg->channels*sizeof(int16_t))){free(file);free(gold);return 2;}
+    TvqAlloc a={0};TvqLive s={file,size,0,5u,0,0,0,0};
+    maktabasauti_allocator_t allocator={sizeof allocator,&a,tvq_test_alloc,NULL,tvq_test_free};
+    maktabasauti_open_params_t p;memset(&p,0,sizeof p);p.struct_size=sizeof p;p.abi_version=MAKTABASAUTI_ABI_VERSION;
+    p.codec="aac-mp4";p.allocator=&allocator;p.flags=MAKTABASAUTI_OPEN_NO_GAPLESS;
+    maktabasauti_option_t option={"aac.flv.timestamps","strict"};
+    if(strict){p.options=&option;p.option_count=1;}
+    if(live){p.io.struct_size=sizeof p.io;p.io.user=&s;p.io.read=tvq_live_read;p.io.close=tvq_live_close;}
+    else if(maktabasauti_io_from_memory(file,size,NULL,&p.io)!=MAKTABASAUTI_OK){free(file);free(gold);return 2;}
+    maktabasauti_decoder_t *d=NULL;
+    maktabasauti_result_t r=maktabasauti_decoder_open(&p,&d);
+    if(reject){
+        CHECK(r!=MAKTABASAUTI_OK&&!d,"%s: malformed container accepted",argv[2]);
+    }else{
+        CHECK(r==MAKTABASAUTI_OK&&d,"%s: open %d",argv[2],(int)r);
+        if(d){
+            const size_t frames=ng/(cfg->channels*sizeof(int16_t));
+            maktabasauti_stream_info_t info;memset(&info,0,sizeof info);info.struct_size=sizeof info;
+            static const unsigned rates[13]={96000,88200,64000,48000,44100,32000,24000,16000,12000,11025,8000,7350};
+            CHECK(maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK&&
+                info.channels==cfg->channels&&info.sample_rate==rates[cfg->rate_index]&&
+                !strcmp(info.codec_profile,"TwinVQ")&&!strcmp(info.container_name,argv[4]),"%s: metadata",argv[2]);
+            if(live)CHECK(info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH&&!(info.flags&MAKTABASAUTI_STREAM_SEEKABLE),"fMP4 live metadata");
+            else CHECK(info.total_frames==frames&&(info.flags&MAKTABASAUTI_STREAM_SEEKABLE),"packed length/seekable");
+            s.armed=live;
+            float pcm[514];size_t done=0,tries=0,got=0;
+            while(done<frames&&tries++<frames*2u+1024u){
+                size_t want=frames-done;if(want>257u)want=257u;
+                r=maktabasauti_decoder_read(d,pcm,want,MAKTABASAUTI_FORMAT_F32,&got);
+                if((r!=MAKTABASAUTI_OK&&r!=MAKTABASAUTI_E_WOULD_BLOCK)||got>want||(!got&&r==MAKTABASAUTI_OK)){
+                    CHECK(0,"%s: read %d %zu",argv[2],(int)r,got);break;
+                }
+                CHECK(worst_step(pcm,gold+done*cfg->channels,got*cfg->channels)<=0.502,"%s: PCM at %zu",argv[2],done);
+                done+=got;
+            }
+            CHECK(done==frames,"%s: incomplete PCM",argv[2]);
+            unsigned retry=0;
+            do{r=maktabasauti_decoder_read(d,pcm,1u,MAKTABASAUTI_FORMAT_F32,&got);}while(r==MAKTABASAUTI_E_WOULD_BLOCK&&++retry<1024u);
+            CHECK(r==MAKTABASAUTI_EOF&&!got,"%s: EOF",argv[2]);
+            if(!live){
+                const uint64_t targets[]={0u,cfg->block+13u,5u*cfg->block+17u,2u*cfg->block+1u,frames-257u};
+                for(size_t i=0;i<sizeof targets/sizeof targets[0];i++){
+                    uint64_t actual=UINT64_MAX;
+                    CHECK(maktabasauti_decoder_seek(d,targets[i],0,&actual)==MAKTABASAUTI_OK&&actual==targets[i],"%s: seek",argv[2]);
+                    r=maktabasauti_decoder_read(d,pcm,257u,MAKTABASAUTI_FORMAT_F32,&got);
+                    CHECK(r==MAKTABASAUTI_OK&&got==257u&&worst_step(pcm,gold+targets[i]*cfg->channels,257u*cfg->channels)<=0.502,"%s: seek PCM",argv[2]);
+                }
+                CHECK(maktabasauti_decoder_reset(d)==MAKTABASAUTI_OK,"%s: reset",argv[2]);
+                r=maktabasauti_decoder_read(d,pcm,257u,MAKTABASAUTI_FORMAT_F32,&got);
+                CHECK(r==MAKTABASAUTI_OK&&got==257u&&worst_step(pcm,gold,257u*cfg->channels)<=0.502,"%s: reset PCM",argv[2]);
+            }else{
+                uint64_t actual=0;
+                CHECK(maktabasauti_decoder_seek(d,0,0,&actual)==MAKTABASAUTI_E_NOT_SEEKABLE,"fMP4 live seek");
+                CHECK(maktabasauti_decoder_reset(d)==MAKTABASAUTI_E_NOT_SEEKABLE,"fMP4 live reset");
+            }
+        }
+    }
+    if(d)maktabasauti_decoder_close(d);else if(!live&&p.io.close)p.io.close(p.io.user);
+    CHECK(!a.live,"packed decoder leaked %zu allocations",a.live);
+    if(live)CHECK(s.closed==(d?1u:0u),"live input ownership");
+    free(file);free(gold);return g_failures?1:0;
+}
+
+int main(int argc,char **argv) {
+    if(argc>1)return !strcmp(argv[1],"--container")?test_packed_file(argc,argv):2;
     test_fixtures();
     test_atomic();
     test_random();
