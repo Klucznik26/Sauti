@@ -138,13 +138,20 @@ static maktabasauti_result_t block_frames(dec_t *d, aulist_t *L, const uint8_t *
               if (!mm_vint(&m, &v, 0)) return MAKTABASAUTI_E_CORRUPT_DATA;
               while (len <= 8u && !(p[start] & mask)) { len++; mask >>= 1; }
               if (i == 0) prev = (int64_t)v; else prev += (int64_t)v - ((int64_t)1 << (7u * len - 1u)) + 1;
-              if (prev < 0) return MAKTABASAUTI_E_CORRUPT_DATA;
+              /* Every lace is bounded by the containing block. Bounding
+               * prev before the next signed delta also prevents overflow. */
+              if (prev < 0 || (uint64_t)prev > n || (size_t)prev > n - total) return MAKTABASAUTI_E_CORRUPT_DATA;
               sizes[i] = (size_t)prev; total += (size_t)prev;
           }
           at = m.at;
       }
       if (total > n - at) return MAKTABASAUTI_E_CORRUPT_DATA;
       sizes[nframes - 1u] = n - at - total;
+      if (L->mi.aot == 7u) {
+          /* A missing TwinVQ access unit must not silently disappear:
+           * prediction and overlap depend on the complete AU sequence. */
+          for (i = 0; i < nframes; i++) if (!sizes[i]) return MAKTABASAUTI_E_CORRUPT_DATA;
+      }
       for (i = 0; i < nframes; i++) { if (!add_frame(d, L, p + at, sizes[i])) return MAKTABASAUTI_E_NO_MEMORY; at += sizes[i]; }
     }
     return MAKTABASAUTI_OK;
@@ -180,6 +187,13 @@ static maktabasauti_result_t mkv_prepare(dec_t *d) {
                     if (t->encoded || an == (size_t)-1) { d->host->free(d->host->user, t); d->host->free(d->host->user, buf); res = MAKTABASAUTI_E_UNSUPPORTED_FEATURE; goto bad; }
                     if (!an) { an = make_asc(t, asc); ap = asc; }
                     if (!an || !sauti_aac_asc_info(ap, an, &L->mi)) { d->host->free(d->host->user, t); d->host->free(d->host->user, buf); res = MAKTABASAUTI_E_UNSUPPORTED_FORMAT; goto bad; }
+                    /* AOT 7 inside generic A_AAC is a compatibility route,
+                     * not a registered TwinVQ Matroska codec mapping. Do not
+                     * treat the older profile-specific IDs as TwinVQ. */
+                    if (L->mi.aot == 7u && strcmp(t->codec, "A_AAC")) {
+                        d->host->free(d->host->user, t); d->host->free(d->host->user, buf);
+                        res = MAKTABASAUTI_E_UNSUPPORTED_FEATURE; goto bad;
+                    }
                     track_no = t->number; have_track = 1;
                 }
                 d->host->free(d->host->user, t);
