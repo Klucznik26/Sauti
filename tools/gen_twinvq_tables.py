@@ -17,6 +17,11 @@ TABLES = [
     ('tvqtab_cdmdct_3', 'sauti_twinvq_cb_short1', 32 * 17, 'spectrum shape codebook, short frames, conjugate channel 1: 32 vectors of 17'),
     ('tvqtab_fcdl', 'sauti_twinvq_cb_env', 64 * 6, 'Bark envelope codebook: 64 vectors of 6 (7 divisions of the 42 bands)'),
     ('tvqtab_pcdl', 'sauti_twinvq_cb_pitch', 128 * 10, 'pitch codebook: 2 x 64 vectors of 10'),
+    ('tvqtab_20b19s48sc', 'sauti_twinvq_lsp_scl', (64 + 16) * 20 + 2 * 20, 'enhancement layers (ER TwinVQ scalable): LSP codebook and predictor, same layout as the base one'),
+    ('tvqtab_scmdct_0', 'sauti_twinvq_scl_long0', 32 * 28, 'enhancement layers: spectrum shape codebook, long frames, conjugate channel 0: 32 vectors of 28'),
+    ('tvqtab_scmdct_1', 'sauti_twinvq_scl_long1', 32 * 28, 'enhancement layers: spectrum shape codebook, long frames, conjugate channel 1: 32 vectors of 28'),
+    ('tvqtab_scmdct_2', 'sauti_twinvq_scl_short0', 32 * 24, 'enhancement layers: spectrum shape codebook, short frames, conjugate channel 0: 32 vectors of 24'),
+    ('tvqtab_scmdct_3', 'sauti_twinvq_scl_short1', 32 * 24, 'enhancement layers: spectrum shape codebook, short frames, conjugate channel 1: 32 vectors of 24'),
 ]
 text = open(SRC).read()
 NOTICE = ('/* This data was taken from the MPEG-4 Audio reference software (ISO/IEC 14496-5), file src_tf/ntt_get_cdbk.c.  Its licence note: "This software module was originally developed\n'

@@ -29,4 +29,19 @@ extern const double sauti_twinvq_cb_env[384];
 /* pitch codebook: 2 x 64 vectors of 10 (from tvqtab_pcdl, 1280 values) */
 extern const double sauti_twinvq_cb_pitch[1280];
 
+/* enhancement layers (ER TwinVQ scalable): LSP codebook and predictor, same layout as the base one (from tvqtab_20b19s48sc, 1640 values) */
+extern const double sauti_twinvq_lsp_scl[1640];
+
+/* enhancement layers: spectrum shape codebook, long frames, conjugate channel 0: 32 vectors of 28 (from tvqtab_scmdct_0, 896 values) */
+extern const double sauti_twinvq_scl_long0[896];
+
+/* enhancement layers: spectrum shape codebook, long frames, conjugate channel 1: 32 vectors of 28 (from tvqtab_scmdct_1, 896 values) */
+extern const double sauti_twinvq_scl_long1[896];
+
+/* enhancement layers: spectrum shape codebook, short frames, conjugate channel 0: 32 vectors of 24 (from tvqtab_scmdct_2, 768 values) */
+extern const double sauti_twinvq_scl_short0[768];
+
+/* enhancement layers: spectrum shape codebook, short frames, conjugate channel 1: 32 vectors of 24 (from tvqtab_scmdct_3, 768 values) */
+extern const double sauti_twinvq_scl_short1[768];
+
 #endif

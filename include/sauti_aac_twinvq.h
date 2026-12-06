@@ -17,6 +17,17 @@ typedef struct SautiAacTwinVq SautiAacTwinVq;
  * reference decoder does).  NULL: unsupported parameters or no memory. */
 SautiAacTwinVq *sauti_aac_twinvq_new(unsigned rate_index,unsigned channels,unsigned block,size_t first_au_bytes);
 SautiAacTwinVq *sauti_aac_twinvq_dup(const SautiAacTwinVq *state);
+/* ER TwinVQ (audio object type 21): the frame fields come in the error resilient order */
+void sauti_aac_twinvq_set_er(SautiAacTwinVq *state);
+/* AOT 21: one layer of one frame.  epConfig 0: data is the whole frame, shape is NULL.  epConfig 1: data is the first class (fields before the shape vectors), shape the second. */
+typedef struct { const uint8_t *data; size_t length; const uint8_t *shape; size_t shape_length; } SautiAacTwinVqUnit;
+/* Scalable ER TwinVQ (mono): announce the enhancement layers in order, with the size of their frame in bytes (both classes together) */
+int sauti_aac_twinvq_add_layer(SautiAacTwinVq *state,size_t frame_bytes);
+/* unit[0] is the base layer; nunits may be smaller than the announced number of layers plus one.  The state of the base layer must have been created with the size of its merged frame. */
+int sauti_aac_twinvq_decode_layers(SautiAacTwinVq *state,const SautiAacTwinVqUnit *unit,unsigned nunits,float *pcm,SautiAacReason *reason);
+/* AOT 21, epConfig 1: size of the merged frame (base layer) or of the merged frame of a layer, for sauti_aac_twinvq_new / _add_layer */
+size_t sauti_aac_twinvq_frame_bytes_classes(unsigned rate_index,unsigned channels,unsigned block,const uint8_t *esc0,size_t length0,const uint8_t *esc1,size_t length1);
+size_t sauti_aac_twinvq_layer_bytes_classes(const uint8_t *base_esc0,size_t length1);
 void sauti_aac_twinvq_free(SautiAacTwinVq *state);
 unsigned sauti_aac_twinvq_block(const SautiAacTwinVq *state);
 unsigned sauti_aac_twinvq_channels(const SautiAacTwinVq *state);
