@@ -2203,7 +2203,7 @@ MKS_LEGACY_SRC += $(MKS_SAP_SRC)
 MOD_ASM := $(OBJDIR)/maktabasauti_mod_mix.o
 $(MOD_ASM): src/decoders/retro/amiga/maktabasauti_mod_mix.asm | $(OBJDIR)
 	$(call ASM_OBJ,$<)
-AAC_CONTAINERS_SRC := src/decoders/modern/aac/maktabasauti_aac_mkv.c src/decoders/modern/aac/maktabasauti_aac_ts.c src/decoders/modern/aac/maktabasauti_aac_flv.c    # Matroska, MPEG-2 TS and FLV containers of the AAC engine
+AAC_CONTAINERS_SRC := src/decoders/modern/aac/maktabasauti_aac_vm.c src/decoders/modern/aac/maktabasauti_aac_mkv.c src/decoders/modern/aac/maktabasauti_aac_ts.c src/decoders/modern/aac/maktabasauti_aac_flv.c    # AudioVM, Matroska, MPEG-2 TS and FLV containers of the AAC engine
 MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM))
 # biblioteki zewnetrzne wlaczane do zrodel przez #include: zmiana ich pliku musi przebudowac testy (make nie widzi tego z samej listy zrodel)
 MKS_THIRD := $(wildcard third_party/minimp3/*.h third_party/stb/*.c third_party/dr_libs/*.h third_party/tml/*.h)
@@ -2311,6 +2311,18 @@ test-bsac-latm-api: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm $(OBJDIR)/maktaba
 .PHONY: test-bsac-latm-fixed
 test-bsac-latm-fixed: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm $(OBJDIR)/maktabasauti_cli
 	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_latm_fixed.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --cli "$(OBJDIR)/maktabasauti_cli"
+
+.PHONY: test-bsac-vm
+test-bsac-vm: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm $(OBJDIR)/maktabasauti_cli
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_vm.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --cli "$(OBJDIR)/maktabasauti_cli"
+
+.PHONY: test-bsac-vm-fragments
+test-bsac-vm-fragments: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm $(OBJDIR)/maktabasauti_cli
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_vm_fragments.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --cli "$(OBJDIR)/maktabasauti_cli"
+
+.PHONY: test-bsac-vm-sequence
+test-bsac-vm-sequence: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_vm_sequence.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" $(if $(BSAC_VM_REF),--reference "$(BSAC_VM_REF)")
 $(OBJDIR)/test_aac_er: tests/test_aac_er.c src/decoders/modern/aac/sauti_aac_er.c include/sauti_aac_er.h $(filter-out src/decoders/modern/aac/sauti_aac_er.c,$(AAC_NATIVE_ADAPTER_DEPS)) | $(OBJDIR)
 	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tests/test_aac_er.c src/sauti_decoder.c $(filter-out src/decoders/modern/aac/sauti_aac_er.c,$(AAC_NATIVE_ADAPTER_DEPS)) -lm -no-pie
 $(OBJDIR)/test_aac_lc960: tests/test_aac_lc960.c tests/test_aac_lc960_vectors.h tests/test_aac_lc960_fingerprints.h $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)

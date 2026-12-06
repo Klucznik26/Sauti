@@ -339,12 +339,15 @@ static const aac_container_t mp4_container = { "mp4", mp4_fetch, mp4_resync, mp4
 
 /* the same codec descriptor takes the other containers that hold raw AAC access units or ADTS frames: Matroska / WebM (maktabasauti_aac_mkv.c), MPEG-2 transport streams (maktabasauti_aac_ts.c) and FLV (maktabasauti_aac_flv.c) */
 extern const aac_container_t aac_mkv_container, aac_ts_container, aac_flv_container;
+extern const aac_container_t aac_vm_container;
+int aac_vm_probe(const uint8_t *p, size_t n);
 int aac_mkv_probe(const uint8_t *p, size_t n);
 int aac_ts_probe(const uint8_t *p, size_t n);
 int aac_flv_probe(const uint8_t *p, size_t n);
 static int32_t MAKTABASAUTI_CALL mp4_probe(const maktabasauti_codec_t *self, const uint8_t *p, size_t n, const char *hint) {
     (void)self; (void)hint;
     if (!p) return 0;
+    if (aac_vm_probe(p, n)) return 85;
     if (sauti_aac_mp4_probe(p, n)) return 60;                                           /* ftyp: ALAC/inne odrzuci open */
     if (aac_mkv_probe(p, n)) return 55;                                                 /* a Matroska file without an AAC track is refused by open */
     if (aac_ts_probe(p, n)) return 55;
@@ -354,6 +357,7 @@ static int32_t MAKTABASAUTI_CALL mp4_probe(const maktabasauti_codec_t *self, con
 static maktabasauti_result_t MAKTABASAUTI_CALL mp4_open(const maktabasauti_codec_t *self, const maktabasauti_host_t *host, maktabasauti_reader_t *rd, maktabasauti_stream_info_t *info, void **state) {
     uint8_t head[1100]; int64_t n = host->peek(host->user, rd, head, sizeof head);
     if (n < 0) return (maktabasauti_result_t)n;
+    if (aac_vm_probe(head, (size_t)n)) return aac_eng_open(self, &aac_vm_container, host, rd, info, state);
     if (!sauti_aac_mp4_probe(head, (size_t)n)) {
         if (aac_mkv_probe(head, (size_t)n)) return aac_eng_open(self, &aac_mkv_container, host, rd, info, state);
         if (aac_ts_probe(head, (size_t)n)) return aac_eng_open(self, &aac_ts_container, host, rd, info, state);

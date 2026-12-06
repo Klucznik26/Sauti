@@ -75,6 +75,32 @@ static void asc_cases(void){
         asc[2]=0;asc[1]=(uint8_t)((asc[1]&0x87u)|0x18u);assert(!sauti_aac_asc_info(asc,3,&info));
     }
 }
+static void check_bad_tail(const uint8_t *data,size_t bytes,const float *pcm,size_t frames,unsigned ch,const char *name){
+    for(unsigned mode=0;mode<4;mode++){
+        Memory m={0};Input s={0};maktabasauti_decoder_t *d=NULL;
+        s.data=data;s.size=bytes;s.seekable=mode!=2;s.chunk=mode?5:0;
+        assert(open_input(&s,&m,&d,name,0)==MAKTABASAUTI_OK);
+        s.armed=mode>=2;
+        for(unsigned pass=0;pass<2;pass++){
+            check_read(d,pcm,frames,ch);
+            maktabasauti_result_t error=MAKTABASAUTI_OK;
+            for(unsigned repeat=0;repeat<2;repeat++){
+                float out[2];size_t got=9;maktabasauti_result_t r;
+                do{r=maktabasauti_decoder_read(d,out,1,MAKTABASAUTI_FORMAT_F32,&got);assert(!got);}while(r==MAKTABASAUTI_E_WOULD_BLOCK);
+                assert(r==MAKTABASAUTI_E_TRUNCATED||r==MAKTABASAUTI_E_CORRUPT_DATA);
+                if(repeat)assert(r==error);
+                error=r;
+            }
+            if(!s.seekable)break;
+            /* A partial packet and sticky framing error must both disappear
+             * after a successful seek/reset, restoring the same valid PCM. */
+            s.armed=0;
+            if(pass==0){uint64_t actual=9;assert(maktabasauti_decoder_seek(d,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK&&actual==0);}
+            else{assert(maktabasauti_decoder_reset(d)==MAKTABASAUTI_OK);check_read(d,pcm,frames,ch);}
+        }
+        maktabasauti_decoder_close(d);assert(!m.live&&s.closed==1);
+    }
+}
 int main(int argc,char **argv){
     size_t input_bytes,pcm_bytes;uint8_t *data,*raw;unsigned rate,ch,block;size_t frames;
     assert(argc==6||argc==7);asc_cases();data=slurp(argv[1],&input_bytes);
@@ -87,6 +113,10 @@ int main(int argc,char **argv){
         free(data);return 0;
     }
     raw=slurp(argv[2],&pcm_bytes);assert(pcm_bytes&&pcm_bytes%(ch*sizeof(float))==0);frames=pcm_bytes/ch/sizeof(float);
+    if(argc==7&&!strcmp(argv[6],"--bad-tail")){
+        check_bad_tail(data,input_bytes,(const float *)raw,frames,ch,argv[1]);free(data);free(raw);return 0;
+    }
+    assert(argc==6||!strcmp(argv[6],"--oom"));
     for(unsigned mode=0;mode<4;mode++){
         Memory m={0};Input s={0};maktabasauti_decoder_t *d=NULL;maktabasauti_stream_info_t info;uint64_t actual=0,tell;
         s.data=data;s.size=input_bytes;s.seekable=mode!=2;s.chunk=mode?5:0;
@@ -95,8 +125,12 @@ int main(int argc,char **argv){
         assert(maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK);
         assert(info.sample_rate==rate&&info.channels==ch&&!strcmp(info.codec_profile,"BSAC"));
         assert(info.total_frames==frames||(!s.seekable&&info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH));
+        const int vm_stream=!strcmp(info.container_name,"audiovm")&&!s.seekable;
+        const size_t open_live=m.live;
+        if(vm_stream&&input_bytes>140000u)assert(s.pos<input_bytes); /* metadata + one AU, not the entire input */
         s.armed=mode>=2;
         check_read(d,(const float *)raw,frames,ch);
+        if(vm_stream)assert(m.live==open_live); /* no AU index or growing audio buffer on live input */
         {float sample[2];size_t got=9;maktabasauti_result_t r;
          do{r=maktabasauti_decoder_read(d,sample,1,MAKTABASAUTI_FORMAT_F32,&got);assert(!got);}while(r==MAKTABASAUTI_E_WOULD_BLOCK);
          assert(r==MAKTABASAUTI_EOF);}
