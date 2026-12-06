@@ -108,6 +108,8 @@ static maktabasauti_result_t flv_prepare(dec_t *d) {
                 if (asc_len) {
                     if (asc_len != n || memcmp(asc, saved_asc, n)) { result = MAKTABASAUTI_E_UNSUPPORTED_FEATURE; goto bad; }
                 } else {
+                    /* AOT 7 in AAC tags is retained as a compatibility route.
+                     * Adobe FLV v1 does not define a separate TwinVQ mapping. */
                     if (!sauti_aac_asc_info(asc, n, &list->mi)) { result = MAKTABASAUTI_E_UNSUPPORTED_FORMAT; goto bad; }
                     if (strict && !flv_clock_setup(&list->mi, &clock)) { result = MAKTABASAUTI_E_UNSUPPORTED_FEATURE; goto bad; }
                     memcpy(saved_asc, asc, n); asc_len = n;
