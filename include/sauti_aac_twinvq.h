@@ -43,15 +43,17 @@ SautiAacTwinVq *sauti_aac_twinvq_new(unsigned rate_index,unsigned channels,unsig
  * Copies alloc/free/user; allocator->struct_size must include free.
  * The user context must outlive the state and all duplicates. Duplicates
  * use the same allocator. No realloc is required; free is never called
- * with NULL. Frame decoding uses one temporary allocation. */
+ * with NULL. Frame decoding uses one temporary allocation.
+ * Optional reason distinguishes NO_MEMORY from invalid configuration. */
 SautiAacTwinVq *sauti_aac_twinvq_new_with_allocator(unsigned rate_index,unsigned channels,unsigned block,size_t first_au_bytes,
-    const maktabasauti_allocator_t *allocator);
+    const maktabasauti_allocator_t *allocator,SautiAacReason *reason);
 SautiAacTwinVq *sauti_aac_twinvq_dup(const SautiAacTwinVq *state);
 void sauti_aac_twinvq_free(SautiAacTwinVq *state);
 unsigned sauti_aac_twinvq_block(const SautiAacTwinVq *state);
 unsigned sauti_aac_twinvq_channels(const SautiAacTwinVq *state);
 
-/* One access unit -> PCM.  1 decoded, 0 malformed.  Atomic: on failure the state and `pcm` are unchanged. */
+/* One access unit -> PCM. 1 decoded, 0 failure (including NO_MEMORY in reason).
+ * Atomic: on failure the state and `pcm` are unchanged. */
 int sauti_aac_twinvq_decode(SautiAacTwinVq *state,const uint8_t *au,size_t length,float *pcm,SautiAacReason *reason);
 
 /* The number of scalefactor bands of the coded range of a frame of the given window sequence (what the side information of the frame is sized by); for fixture generators. */
