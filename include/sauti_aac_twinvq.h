@@ -4,11 +4,12 @@
  * (LSP) spectral envelope, a harmonic (pitch) component, per-frame gain and band limiting; long term prediction (the version 1 LTP, long and short windows) and TNS work on the result and the
  * filter bank is the one of AAC.  One mode (the parameters do not depend on the bit rate): 1 or 2 channels, 8..96 kHz, 1024 or 960 lines.  The frame carries no mode header: the number of
  * bits per frame (= the length of the access unit) and the sampling frequency select the bandwidth.  Not covered: the scalable enhancement layers (object type 7 with several
- * elementary streams) and ER TwinVQ audio (object type 21; metadata parser below).  The state lives on the heap of the caller (malloc).
+ * elementary streams) and ER TwinVQ audio (object type 21; metadata parser below).  The state and temporary frame workspace use the selected allocator.
  *
  * Output: interleaved float PCM (full scale +-1), `block` samples per channel and access unit. */
 #include "sauti_aac_lc_frame.h"
 #include "sauti_aac_ep.h"
+#include "maktabasauti/maktabasauti.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -38,6 +39,13 @@ typedef struct SautiAacTwinVq SautiAacTwinVq;
 /* rate_index: ADTS sampling frequency index of the ASC; block: 1024 or 960; first_au_bytes: the length of the first access unit (selects the bandwidth for the whole stream, as the
  * reference decoder does).  NULL: unsupported parameters or no memory. */
 SautiAacTwinVq *sauti_aac_twinvq_new(unsigned rate_index,unsigned channels,unsigned block,size_t first_au_bytes);
+/* Same constructor, with an optional allocator. NULL selects libc.
+ * Copies alloc/free/user; allocator->struct_size must include free.
+ * The user context must outlive the state and all duplicates. Duplicates
+ * use the same allocator. No realloc is required; free is never called
+ * with NULL. Frame decoding uses one temporary allocation. */
+SautiAacTwinVq *sauti_aac_twinvq_new_with_allocator(unsigned rate_index,unsigned channels,unsigned block,size_t first_au_bytes,
+    const maktabasauti_allocator_t *allocator);
 SautiAacTwinVq *sauti_aac_twinvq_dup(const SautiAacTwinVq *state);
 void sauti_aac_twinvq_free(SautiAacTwinVq *state);
 unsigned sauti_aac_twinvq_block(const SautiAacTwinVq *state);
