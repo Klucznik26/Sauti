@@ -101,15 +101,24 @@ static maktabasauti_result_t ts_prepare(dec_t *d) {
     if (st->aac_type == 0x11) {                                              /* LOAS: AudioSyncStream elements -> the frames of the engine (as maktabasauti_aac_loas.c) */
         SautiAacLatmState ls; const size_t qcap = 8191u + 7u * 64u + 16u; uint8_t *q = (uint8_t *)au_alloc(d, qcap); uint16_t lens[64];
         if (!q) { res = MAKTABASAUTI_E_NO_MEMORY; goto done; }
+        int tvq = 0;
         sauti_aac_latm_state_init(&ls);
         at = 0;
         while (at + 3u <= es_len) {
             size_t len; unsigned cnt = 0, k; int rc; size_t o = 0;
-            if (es[at] != 0x56u || (es[at + 1] & 0xE0u) != 0xE0u) { at++; continue; }
+            if (es[at] != 0x56u || (es[at + 1] & 0xE0u) != 0xE0u) {
+                if (tvq) { res = MAKTABASAUTI_E_CORRUPT_DATA; break; }
+                at++; continue;
+            }
             len = ((size_t)(es[at + 1] & 0x1Fu) << 8) | es[at + 2];
-            if (!len || at + 3u + len > es_len) { at++; continue; }
+            if (!len || len > es_len - at - 3u) {
+                if (tvq) { res = len ? MAKTABASAUTI_E_TRUNCATED : MAKTABASAUTI_E_CORRUPT_DATA; break; }
+                at++; continue;
+            }
             rc = sauti_aac_latm_convert_element(&ls, es + at + 3u, len, q, qcap, lens, 64u, &cnt);
             if (rc == -2) { if (L->count) { res = MAKTABASAUTI_E_UNSUPPORTED_FEATURE; break; } sauti_aac_latm_state_init(&ls); rc = sauti_aac_latm_convert_element(&ls, es + at + 3u, len, q, qcap, lens, 64u, &cnt); }
+            if (rc == 1 && cnt && q[1] == 0xf3u && q[6] == 0x5cu) tvq = 1;
+            if (tvq && rc != 1) { res = MAKTABASAUTI_E_CORRUPT_DATA; break; }
             if (rc == 1) for (k = 0; k < cnt; k++) {
                 const size_t a = au_append(d, L, q + o, lens[k]);
                 if (a == (size_t)-1 || !au_add(d, L, a, lens[k])) { res = MAKTABASAUTI_E_NO_MEMORY; break; }
@@ -118,6 +127,7 @@ static maktabasauti_result_t ts_prepare(dec_t *d) {
             if (res != MAKTABASAUTI_OK) break;
             at += 3u + len;
         }
+        if (tvq && res == MAKTABASAUTI_OK && at != es_len) res = MAKTABASAUTI_E_TRUNCATED;
         h->free(h->user, q);
         if (res == MAKTABASAUTI_OK) {                                        /* USAC / ELD configuration from the StreamMuxConfig, as the LOAS container does */
             const uint8_t *asc; size_t an;
