@@ -131,7 +131,7 @@ AAC_HE_ADTS_CPE_QMF_SRC := src/decoders/modern/aac/sauti_aac_he_adts_cpe_qmf.c
 AAC_ADTS_CRC_SRC := src/decoders/modern/aac/sauti_aac_adts_crc.c
 AAC_LC_MULTI_SRC := src/decoders/modern/aac/sauti_aac_lc_multi.c
 AAC_MP4_SRC := src/decoders/modern/aac/sauti_aac_mp4.c src/decoders/modern/aac/sauti_decoder_aac_mp4.c src/decoders/modern/aac/sauti_aac_latm.c src/decoders/modern/aac/sauti_decoder_aac_latm.c src/decoders/modern/aac/sauti_aac_adif.c src/decoders/modern/aac/sauti_decoder_aac_adif.c
-AAC_NATIVE_ADAPTER_DEPS = $(sort $(AAC_NATIVE_ADAPTER_SRC) $(AAC_CPE_SRC) $(AAC_LC_MULTI_SRC) $(AAC_MP4_SRC) $(AAC_SBR_ADTS_CPE_DEPS) $(AAC_SBR_CHANNEL_CLI_SRC) src/decoders/modern/aac/sauti_decoder_aac_he.c src/decoders/modern/aac/sauti_aac_er.c src/decoders/modern/aac/sauti_aac_eld_window.c src/decoders/modern/aac/sauti_aac_lcn.c src/decoders/modern/aac/sauti_aac_pred.c src/decoders/modern/aac/sauti_aac_ltp.c src/decoders/modern/aac/sauti_aac_lcm.c src/decoders/modern/aac/sauti_aac_lcw.c src/decoders/modern/aac/sauti_aac_he_multi.c src/decoders/modern/aac/sauti_aac_twinvq.c src/decoders/modern/aac/sauti_aac_twinvq_tables.c src/decoders/modern/aac/sauti_aac_bsac.c src/decoders/modern/aac/sauti_usac.c src/decoders/modern/aac/sauti_usac_ac.c src/decoders/modern/aac/sauti_usac_tables.c src/decoders/modern/aac/sauti_usac_mdst.c src/decoders/modern/aac/sauti_usac_sbr.c src/decoders/modern/aac/sauti_usac_lpd.c src/decoders/modern/aac/sauti_usac_lpd_lpc.c src/decoders/modern/aac/sauti_usac_lpd_dec.c src/decoders/modern/aac/sauti_usac_lpd_tables.c src/decoders/modern/aac/sauti_usac_pvc.c src/decoders/modern/aac/sauti_usac_pvc_tables.c src/decoders/modern/aac/sauti_usac_hbe.c src/decoders/modern/aac/sauti_usac_hbe_tables.c src/decoders/modern/aac/sauti_usac_mps.c src/decoders/modern/aac/sauti_aac_eld_sac.c src/decoders/modern/aac/sauti_unidrc.c src/decoders/modern/aac/sauti_unidrc_run.c src/decoders/modern/aac/sauti_unidrc_tables.c src/decoders/modern/aac/sauti_aac_sbr_mpsld.c src/decoders/modern/aac/sauti_aac_sbr_mpsld_table.c src/decoders/modern/aac/sauti_aac_eld_sac_dec.c src/decoders/modern/aac/sauti_aac_eld_sac_tables.c src/decoders/modern/aac/sauti_usac_mps_tables.c src/decoders/modern/aac/sauti_usac_mps_dec.c)
+AAC_NATIVE_ADAPTER_DEPS = $(sort $(AAC_NATIVE_ADAPTER_SRC) $(AAC_CPE_SRC) $(AAC_LC_MULTI_SRC) $(AAC_MP4_SRC) $(AAC_SBR_ADTS_CPE_DEPS) $(AAC_SBR_CHANNEL_CLI_SRC) src/decoders/modern/aac/sauti_decoder_aac_he.c src/decoders/modern/aac/sauti_aac_er.c src/decoders/modern/aac/sauti_aac_eld_window.c src/decoders/modern/aac/sauti_aac_lcn.c src/decoders/modern/aac/sauti_aac_pred.c src/decoders/modern/aac/sauti_aac_ltp.c src/decoders/modern/aac/sauti_aac_lcm.c src/decoders/modern/aac/sauti_aac_lcw.c src/decoders/modern/aac/sauti_aac_he_multi.c src/decoders/modern/aac/sauti_aac_twinvq.c src/decoders/modern/aac/sauti_aac_twinvq_tables.c src/decoders/modern/aac/sauti_aac_bsac.c src/decoders/modern/aac/sauti_aac_bsac_arith.c src/decoders/modern/aac/sauti_aac_bsac_layers.c src/decoders/modern/aac/sauti_aac_bsac_tables.c src/decoders/modern/aac/sauti_aac_bsac_spectrum.c src/decoders/modern/aac/sauti_aac_bsac_pcm.c src/decoders/modern/aac/sauti_aac_bsac_pns.c src/decoders/modern/aac/sauti_usac.c src/decoders/modern/aac/sauti_usac_ac.c src/decoders/modern/aac/sauti_usac_tables.c src/decoders/modern/aac/sauti_usac_mdst.c src/decoders/modern/aac/sauti_usac_sbr.c src/decoders/modern/aac/sauti_usac_lpd.c src/decoders/modern/aac/sauti_usac_lpd_lpc.c src/decoders/modern/aac/sauti_usac_lpd_dec.c src/decoders/modern/aac/sauti_usac_lpd_tables.c src/decoders/modern/aac/sauti_usac_pvc.c src/decoders/modern/aac/sauti_usac_pvc_tables.c src/decoders/modern/aac/sauti_usac_hbe.c src/decoders/modern/aac/sauti_usac_hbe_tables.c src/decoders/modern/aac/sauti_usac_mps.c src/decoders/modern/aac/sauti_aac_eld_sac.c src/decoders/modern/aac/sauti_unidrc.c src/decoders/modern/aac/sauti_unidrc_run.c src/decoders/modern/aac/sauti_unidrc_tables.c src/decoders/modern/aac/sauti_aac_sbr_mpsld.c src/decoders/modern/aac/sauti_aac_sbr_mpsld_table.c src/decoders/modern/aac/sauti_aac_eld_sac_dec.c src/decoders/modern/aac/sauti_aac_eld_sac_tables.c src/decoders/modern/aac/sauti_usac_mps_tables.c src/decoders/modern/aac/sauti_usac_mps_dec.c)
 AAC_LC_SECTIONS_SRC := src/decoders/modern/aac/sauti_aac_lc_sections.c
 AAC_HUFFMAN_SRC := src/decoders/modern/aac/sauti_aac_huffman.c
 AAC_HUFFMAN_ASM := $(OBJDIR)/sauti_aac_huffman.o
@@ -2319,8 +2319,72 @@ $(OBJDIR)/test_aac_lcw: tests/test_aac_lcw.c include/sauti_aac_lcw.h src/decoder
 test-aac-lcw: $(OBJDIR)/test_aac_lcw
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_lcw
 
-AAC_BSAC_SRC := src/decoders/modern/aac/sauti_aac_bsac.c
+AAC_BSAC_SRC := src/decoders/modern/aac/sauti_aac_bsac.c src/decoders/modern/aac/sauti_aac_bsac_arith.c src/decoders/modern/aac/sauti_aac_bsac_layers.c src/decoders/modern/aac/sauti_aac_bsac_tables.c src/decoders/modern/aac/sauti_aac_bsac_spectrum.c src/decoders/modern/aac/sauti_aac_bsac_pcm.c src/decoders/modern/aac/sauti_aac_bsac_pns.c
 AAC_BSAC_SYNTAX_DEPS = $(AAC_BSAC_SRC) $(AAC_TNS_SRC) $(AAC_BANDS_SRC) $(AAC_HEADERS_ASM)
+$(OBJDIR)/test_aac_bsac_arith: tests/test_aac_bsac_arith.c include/sauti_aac_bsac.h src/decoders/modern/aac/sauti_aac_bsac_arith.c | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tests/test_aac_bsac_arith.c src/decoders/modern/aac/sauti_aac_bsac_arith.c -no-pie
+.PHONY: test-aac-bsac-arith
+test-aac-bsac-arith: $(OBJDIR)/test_aac_bsac_arith
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_bsac_arith
+
+$(OBJDIR)/bsac_arith_replay: tools/bsac_arith_replay.c include/sauti_aac_bsac.h src/decoders/modern/aac/sauti_aac_bsac_arith.c | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tools/bsac_arith_replay.c src/decoders/modern/aac/sauti_aac_bsac_arith.c -no-pie
+
+$(OBJDIR)/test_aac_bsac_layers: tests/test_aac_bsac_layers.c include/sauti_aac_bsac.h include/sauti_aac_bsac_tables.h $(AAC_BSAC_SYNTAX_DEPS) | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ tests/test_aac_bsac_layers.c $(AAC_BSAC_SYNTAX_DEPS) -lm -no-pie
+.PHONY: test-aac-bsac-layers test-bsac-layers-reference
+test-aac-bsac-layers: $(OBJDIR)/test_aac_bsac_layers
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_bsac_layers
+test-bsac-layers-reference: $(OBJDIR)/bsac_layers $(OBJDIR)/bsac_layer_cases
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_layers.py --oracle "$(OBJDIR)/bsac-reference/bsac_ref" --reference-cases "$(OBJDIR)/bsac-reference/bsac_layer_ref" --native "$(OBJDIR)/bsac_layers" --native-cases "$(OBJDIR)/bsac_layer_cases" --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)"
+
+$(OBJDIR)/test_aac_bsac_spectrum: tests/test_aac_bsac_spectrum.c include/sauti_aac_bsac.h include/sauti_aac_bsac_tables.h $(AAC_BSAC_SYNTAX_DEPS) | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections,--wrap=calloc -o $@ tests/test_aac_bsac_spectrum.c $(AAC_BSAC_SYNTAX_DEPS) -lm -no-pie
+.PHONY: test-aac-bsac-spectrum test-bsac-spectrum-reference
+test-aac-bsac-spectrum: $(OBJDIR)/test_aac_bsac_spectrum
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_bsac_spectrum
+test-bsac-spectrum-reference: $(OBJDIR)/bsac_spectrum
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_spectrum.py --oracle "$(OBJDIR)/bsac-reference/bsac_ref" --native "$(OBJDIR)/bsac_spectrum" --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)"
+
+.PHONY: test-bsac-sba-reference
+test-bsac-sba-reference: $(OBJDIR)/bsac_spectrum $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_sba.py --reference "$(OBJDIR)/bsac-reference/bsac_ref" --spectrum "$(OBJDIR)/bsac_spectrum" --pcm "$(OBJDIR)/bsac_pcm"
+
+$(OBJDIR)/test_aac_bsac_pns: tests/test_aac_bsac_pns.c include/sauti_aac_bsac.h $(AAC_BSAC_SYNTAX_DEPS) | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ tests/test_aac_bsac_pns.c $(AAC_BSAC_SYNTAX_DEPS) -lm -no-pie
+.PHONY: test-aac-bsac-pns test-bsac-pns-reference
+test-aac-bsac-pns: $(OBJDIR)/test_aac_bsac_pns
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_bsac_pns
+test-bsac-pns-reference: $(OBJDIR)/bsac_pns_cases $(OBJDIR)/bsac_pns_short_cases $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_pns.py --reference "$(OBJDIR)/bsac-reference/bsac_pns_ref" --native "$(OBJDIR)/bsac_pns_cases" --short-reference "$(OBJDIR)/bsac-reference/bsac_pns_short_ref" --short-native "$(OBJDIR)/bsac_pns_short_cases" --pcm-reference "$(OBJDIR)/bsac-reference/bsac_ref" --pcm-native "$(OBJDIR)/bsac_pcm"
+
+$(OBJDIR)/bsac_pns_short_cases: tools/bsac_pns_cases.c include/sauti_aac_bsac.h $(AAC_BSAC_SYNTAX_DEPS) | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -DBSAC_PNS_SHORT -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ tools/bsac_pns_cases.c $(AAC_BSAC_SYNTAX_DEPS) -lm -no-pie
+
+$(OBJDIR)/bsac_pns_cases: tools/bsac_pns_cases.c include/sauti_aac_bsac.h $(AAC_BSAC_SYNTAX_DEPS) | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ tools/bsac_pns_cases.c $(AAC_BSAC_SYNTAX_DEPS) -lm -no-pie
+
+AAC_BSAC_PCM_DEPS = $(AAC_BSAC_SYNTAX_DEPS) $(AAC_LC_SYNTH_SRC) $(AAC_IMDCT_SRC) $(AAC_WINDOW_SRC) $(AAC_IMDCT_ASM) $(AAC_DSP_ASM)
+$(OBJDIR)/test_aac_bsac_pcm: tests/test_aac_bsac_pcm.c include/sauti_aac_bsac.h $(AAC_BSAC_PCM_DEPS) | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections,--wrap=calloc -o $@ tests/test_aac_bsac_pcm.c $(AAC_BSAC_PCM_DEPS) -lm -no-pie
+.PHONY: test-aac-bsac-pcm test-bsac-pcm-reference
+test-aac-bsac-pcm: $(OBJDIR)/test_aac_bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_bsac_pcm
+test-bsac-pcm-reference: $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_pcm.py --oracle "$(OBJDIR)/bsac-reference/bsac_ref" --native "$(OBJDIR)/bsac_pcm" --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)"
+
+$(OBJDIR)/bsac_pcm: tools/bsac_pcm.c include/sauti_aac_bsac.h $(AAC_BSAC_PCM_DEPS) | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ tools/bsac_pcm.c $(AAC_BSAC_PCM_DEPS) -lm -no-pie
+
+$(OBJDIR)/bsac_spectrum: tools/bsac_spectrum.c include/sauti_aac_bsac.h include/sauti_aac_bsac_tables.h $(AAC_BSAC_SYNTAX_DEPS) | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ tools/bsac_spectrum.c $(AAC_BSAC_SYNTAX_DEPS) -lm -no-pie
+
+$(OBJDIR)/bsac_layer_cases: tools/bsac_layer_cases.c include/sauti_aac_bsac.h include/sauti_aac_bsac_tables.h $(AAC_BSAC_SYNTAX_DEPS) | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ tools/bsac_layer_cases.c $(AAC_BSAC_SYNTAX_DEPS) -lm -no-pie
+
+$(OBJDIR)/bsac_layers: tools/bsac_headers.c include/sauti_aac_bsac.h include/sauti_aac_bsac_tables.h $(AAC_BSAC_SYNTAX_DEPS) | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -DBSAC_LAYER_PROBE -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ tools/bsac_headers.c $(AAC_BSAC_SYNTAX_DEPS) -lm -no-pie
+
 $(OBJDIR)/bsac_headers: tools/bsac_headers.c include/sauti_aac_bsac.h $(AAC_BSAC_SYNTAX_DEPS) | $(OBJDIR)
 	$(CC) $(CFLAGS) -std=c99 -Iinclude -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ tools/bsac_headers.c $(AAC_BSAC_SYNTAX_DEPS) -lm -no-pie
 
@@ -2331,6 +2395,14 @@ test-aac-bsac: $(OBJDIR)/test_aac_bsac
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_bsac
 test-bsac-headers: $(OBJDIR)/bsac_headers
 	python3 scripts/test_bsac_headers.py --oracle "$(OBJDIR)/bsac-reference/bsac_ref" --probe "$(OBJDIR)/bsac_headers" --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)"
+
+.PHONY: test-bsac-arith-reference
+test-bsac-arith-reference: $(OBJDIR)/bsac_arith_replay
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_arith.py --oracle "$(OBJDIR)/bsac-reference/bsac_ref" --contexts "$(OBJDIR)/bsac-reference/bsac_arith_ref" --replay "$(OBJDIR)/bsac_arith_replay" --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)"
+
+.PHONY: bsac-pns-short-ref
+bsac-pns-short-ref:
+	python3 tools/bsac_pns_rewrite_build.py "$(BSAC_REWRITE_REFERENCE_DIR)" "$(OBJDIR)/bsac-reference"
 
 # BSAC reference stays external; no oracle or third-party media enters the product.
 .PHONY: bsac-ref test-bsac-reference

@@ -1,9 +1,10 @@
 #ifndef SAUTI_AAC_BSAC_H
 #define SAUTI_AAC_BSAC_H
-/* Native BSAC syntax (MPEG-4 Audio AOT 22). This module parses configuration
- * and side information only; arithmetic spectra and PCM are not decoded yet.
- * No reference implementation or model tables are embedded here. */
+/* Native BSAC (MPEG-4 Audio AOT 22): configuration, layer planning,
+ * arithmetic decoding and spectral reconstruction. Numeric model data have
+ * separate provenance; no reference decoder is linked into this module. */
 #include "sauti_aac_tns.h"
+#include "sauti_aac_lc_synth.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -35,4 +36,84 @@ int sauti_aac_bsac_asc_parse(const uint8_t *asc, size_t length, SautiAacBsacConf
  * This validates the header only, not the arithmetic payload. Atomic output. */
 int sauti_aac_bsac_header_parse(const SautiAacBsacConfig *config,
     const uint8_t *au, size_t length, SautiAacBsacHeader *out);
+
+/* One arithmetic context; plain assignment makes an independent saved copy.
+ * `pending` is both the next input-bit demand and the VM's codeword-length
+ * estimate (the first demand is 30 bits). The layer scheduler owns cursors. */
+typedef struct {
+    uint32_t value, range;
+    unsigned pending;
+} SautiAacBsacArith;
+void sauti_aac_bsac_arith_init(SautiAacBsacArith *state);
+/* Input `bits` is the exact available bit count, not a byte count. The caller
+ * supplies ceil(bits/8) bytes. No implicit zero padding or reading beyond a
+ * layer is allowed. Return 1 on success, 0 for invalid model/state/truncation.
+ * State, cursor and symbol are all unchanged on failure.
+ * Multi-symbol CDF: 1..512 descending/nonincreasing Q14 lower bounds, final
+ * entry zero, implicit upper bound 16384; zero-width symbols are skipped.
+ * Binary `frequency_zero` is the probability of symbol 0 (0..16384); its
+ * interval orientation differs from the multi-symbol model's ordering. */
+int sauti_aac_bsac_arith_symbol(SautiAacBsacArith *state,
+    const uint8_t *data, size_t bits, size_t *cursor,
+    const uint16_t *cdf, unsigned count, unsigned *symbol);
+int sauti_aac_bsac_arith_binary(SautiAacBsacArith *state,
+    const uint8_t *data, size_t bits, size_t *cursor,
+    unsigned frequency_zero, unsigned *symbol);
+
+#define SAUTI_BSAC_MAX_LAYERS 100u
+typedef struct {
+    unsigned group, frequency, cband, qband, flush;
+    unsigned side_info_bits;
+    unsigned start_bit, end_bit, source_end_bit; /* end may include explicit zero padding */
+} SautiAacBsacLayer;
+typedef struct {
+    unsigned base_layers, layer_count, selected_layers, payload_bit, source_bits, logical_end_bit;
+    SautiAacBsacLayer layer[SAUTI_BSAC_MAX_LAYERS];
+} SautiAacBsacPlan;
+/* Build the layer geometry and source bit budgets from a parsed header.
+ * target=0 selects all encoded layers; otherwise 16..79 kb/s/channel.
+ * Includes both SBA modes, four windows and grouped short-window regions.
+ * This plans complete AUs, not truncated transport layers or PCM. Returns 1
+ * on success, 0 for inconsistent configuration/header or impossible budgets;
+ * output is unchanged on failure. max_sfb=0 produces a valid empty plan. */
+int sauti_aac_bsac_plan(const SautiAacBsacConfig *config,
+    const SautiAacBsacHeader *header,unsigned target,SautiAacBsacPlan *out);
+
+typedef struct {
+    int32_t quantized[2][1024]; /* natural [window][line] order for short blocks */
+    int16_t scalefactor[2][8][64];
+    uint8_t ms[8][64], intensity[8][64];
+    uint8_t noise[2][8][64], noise_mode[8][64];
+    unsigned channels, frame_samples;
+} SautiAacBsacSpectrum;
+/* Complete AU -> quantized spectra and side information, without dequantizing
+ * or producing PCM. Current implementation accepts SBA/non-SBA mono/stereo and
+ * all four windows, 1024/960. 1 decoded, 0 malformed/no memory, -1 unsupported
+ * (unsupported header/config). Output is unchanged on failure. */
+int sauti_aac_bsac_spectrum_decode(const SautiAacBsacConfig *config,
+    const uint8_t *au,size_t length,unsigned target,SautiAacBsacSpectrum *out);
+
+/* Stateful BSAC PCM decoder. Plain assignment makes an independent copy
+ * for checkpoints; reset by init. Noise history is part of each checkpoint.
+ * Reserved PNS mode 3 returns -1 rather than being ignored. */
+typedef struct {
+    SautiAacBsacConfig config;
+    SautiAacLcSynthesis channel[2];
+    uint32_t noise_seed;
+} SautiAacBsacState;
+int sauti_aac_bsac_state_init(SautiAacBsacState *state,const SautiAacBsacConfig *config);
+/* One raw AU -> frame_samples interleaved floats per channel, full scale +/-1.
+ * 1 success, 0 malformed/no memory, -1 unsupported. On any failure both PCM
+ * and persistent state are unchanged. Output capacity is channels*frame_samples. */
+int sauti_aac_bsac_decode(SautiAacBsacState *state,const uint8_t *au,
+    size_t length,unsigned target,float *pcm);
+
+/* Inject normalized BSAC noise after M/S and before intensity/TNS. Each noise
+ * band has energy 2^(scalefactor/2). Uses an explicit signed 32-bit LCG stream.
+ * Modes 0/1/2 provide independent/in-phase/out-of-phase stereo; reserved mode
+ * 3 returns -1. Correlation requires noise in both channels. Seed and spectra
+ * commit atomically; shared vectors advance the random history only once. */
+int sauti_aac_bsac_pns_apply(const SautiAacBsacConfig *config,
+    const SautiAacBsacHeader *header,const SautiAacBsacSpectrum *spectrum,
+    uint32_t *seed,float output[2][1024]);
 #endif

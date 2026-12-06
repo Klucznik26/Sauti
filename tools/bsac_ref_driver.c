@@ -38,6 +38,14 @@ int __wrap_sam_getUsedBits(void) {
     return bits;
 }
 
+extern int bsac_spectrum_trace_open(unsigned block);
+extern int bsac_spectrum_trace_close(void);
+extern int bsac_layer_trace_open(void);
+extern int bsac_layer_trace_close(void);
+extern int bsac_arith_trace_open(void);
+extern void bsac_arith_trace_frame(int frame);
+extern int bsac_arith_trace_close(void);
+
 static int number(const char *text, int low, int high) {
     char *end;
     long value;
@@ -74,6 +82,9 @@ int main(int argc, char **argv) {
         header_trace = fopen(getenv("BSAC_REF_HEADER_TRACE"),"w");
         if (!header_trace) { perror("header trace"); goto done; }
     }
+    if (bsac_arith_trace_open()) { perror("arithmetic trace"); goto done; }
+    if (bsac_layer_trace_open()) { perror("layer trace"); goto done; }
+    if (bsac_spectrum_trace_open(block)) { perror("spectrum trace"); goto done; }
     BsInit(0,0,0); sam_decode_init(rate, block);
     for (;;) {
         size_t got = fread(header, 1, 4, in);
@@ -98,6 +109,7 @@ int main(int argc, char **argv) {
         for (i=0;i<(int)length;i++) BsPutBit(stream,au[i],8);
         BsClose(stream);
         stream = BsOpenBufferRead(buffer); BsManipulateSetNumByte(length,stream);
+        bsac_arith_trace_frame(frame);
         tracing_header = 1;
         if (header_trace) fprintf(header_trace,"FRAME %d\n",frame);
         bits = sam_decode_frame(stream,target,coef,sequence,shape,channels);
@@ -121,6 +133,9 @@ int main(int argc, char **argv) {
     fprintf(stderr,"frames %d windows [%u %u %u %u]\n",frame,windows[0],windows[1],windows[2],windows[3]);
     status = 0;
 done:
+    if (bsac_spectrum_trace_close()) status=1;
+    if (bsac_layer_trace_close()) status=1;
+    if (bsac_arith_trace_close()) status=1;
     if (header_trace && fclose(header_trace)) status=1;
     if (in && fclose(in)) status=1;
     if (spec_out && fclose(spec_out)) status=1;
