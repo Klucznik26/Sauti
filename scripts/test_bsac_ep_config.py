@@ -8,7 +8,7 @@ import tempfile
 from test_bsac_vm import ROOT
 
 
-def encode(sets, it=0, stuffing=0, frames=1, header=0, hr=0, hc=0, rs=0, offset=0):
+def encode(sets, it=0, stuffing=0, frames=1, header=0, hr=0, hc=0, offset=0):
     bits = '10100101'[:offset]
     def put(v, n):
         nonlocal bits
@@ -44,9 +44,8 @@ def encode(sets, it=0, stuffing=0, frames=1, header=0, hr=0, hc=0, rs=0, offset=
         total += len(classes)
     put(header, 1)
     if header:put(hr, 5);put(hc, 5)
-    put(rs, 7)
     end = len(bits)
-    expected = f'{end} {len(sets)} {it} {stuffing} {frames} {header} {hr if header else 0} {hc if header else 0} {rs} {total}\n' + ''.join(line + '\n' for line in lines)
+    expected = f'{end} {len(sets)} {it} {stuffing} {frames} {header} {hr if header else 0} {hc if header else 0} 0 {total}\n' + ''.join(line + '\n' for line in lines)
     bits += '0' * (-len(bits) % 8)
     return bytes(int(bits[i:i+8], 2) for i in range(0, len(bits), 8)), end, expected
 
@@ -82,7 +81,7 @@ def main():
                               length=65528, rate=24 if fec == 0 else 127, crc=18, order=1)
                     check([([cl, dict(fec=1, rate=127, crc=17, order=0)], 1)], exhaustive=True,
                           it=offset % 3, frames=1 if offset % 2 else 7, header=1,
-                          hr=24, hc=18, rs=127, stuffing=offset % 2, offset=offset)
+                          hr=24, hc=18, stuffing=offset % 2, offset=offset)
         for case in range(160):
             sets = []
             for _ in range(rng.randrange(9)):
@@ -98,10 +97,10 @@ def main():
                 sets.append((classes, rng.randrange(2)))
             check(sets, exhaustive=case < 8, it=rng.randrange(3), frames=rng.randrange(1, 8),
                   stuffing=rng.randrange(2), header=rng.randrange(2), hr=rng.randrange(25),
-                  hc=rng.randrange(19), rs=rng.randrange(128), offset=case % 8)
-        check([], exhaustive=True, header=1, hr=24, hc=18, rs=127, offset=7)
+                  hc=rng.randrange(19), offset=case % 8)
+        check([], exhaustive=True, header=1, hr=24, hc=18, offset=7)
         check([([], 1)], exhaustive=True, offset=3)
-        check([([dict(length=65535, rate=24, crc=18)] * 63, 0)] * 255, rs=127, offset=7)
+        check([([dict(length=65535, rate=24, crc=18)] * 63, 0)] * 255, offset=7)
         for bad in (dict(it=3), dict(stuffing=2), dict(stuffing=7), dict(frames=0),
                     dict(header=1, hr=25), dict(header=1, hc=19)):
             data, bits, _ = encode([([{}], 0)], **bad);path.write_bytes(data)

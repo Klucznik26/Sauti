@@ -2421,6 +2421,27 @@ test-aac-lcw: $(OBJDIR)/test_aac_lcw
 
 AAC_BSAC_SRC := src/decoders/modern/aac/sauti_aac_bsac.c src/decoders/modern/aac/sauti_aac_ep.c src/decoders/modern/aac/sauti_aac_bsac_arith.c src/decoders/modern/aac/sauti_aac_bsac_layers.c src/decoders/modern/aac/sauti_aac_bsac_tables.c src/decoders/modern/aac/sauti_aac_bsac_spectrum.c src/decoders/modern/aac/sauti_aac_bsac_pcm.c src/decoders/modern/aac/sauti_aac_bsac_pns.c
 AAC_BSAC_SYNTAX_DEPS = $(AAC_BSAC_SRC) $(AAC_TNS_SRC) $(AAC_BANDS_SRC) $(AAC_HEADERS_ASM)
+.PHONY: test-bsac-ep-rs-class
+test-bsac-ep-rs-class: $(OBJDIR)/bsac_ep_rs_class_cases
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_ep_rs_class.py --native "$(OBJDIR)/bsac_ep_rs_class_cases"
+
+$(OBJDIR)/bsac_ep_rs_class_cases: tools/bsac_ep_rs_class_cases.c include/sauti_aac_ep.h src/decoders/modern/aac/sauti_aac_ep.c | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tools/bsac_ep_rs_class_cases.c src/decoders/modern/aac/sauti_aac_ep.c -no-pie
+
+.PHONY: test-bsac-ep-rs
+test-bsac-ep-rs: $(OBJDIR)/bsac_ep_rs_cases
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_ep_rs.py --native "$(OBJDIR)/bsac_ep_rs_cases"
+
+$(OBJDIR)/bsac_ep_rs_cases: tools/bsac_ep_rs_cases.c include/sauti_aac_ep.h src/decoders/modern/aac/sauti_aac_ep.c | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tools/bsac_ep_rs_cases.c src/decoders/modern/aac/sauti_aac_ep.c -no-pie
+
+.PHONY: test-bsac-ep-frame-header
+test-bsac-ep-frame-header: $(OBJDIR)/bsac_ep_frame_header_cases
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_ep_frame_header.py --native "$(OBJDIR)/bsac_ep_frame_header_cases"
+
+$(OBJDIR)/bsac_ep_frame_header_cases: tools/bsac_ep_frame_header_cases.c include/sauti_aac_ep.h src/decoders/modern/aac/sauti_aac_ep.c | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tools/bsac_ep_frame_header_cases.c src/decoders/modern/aac/sauti_aac_ep.c -no-pie
+
 .PHONY: test-bsac-ep-header
 test-bsac-ep-header: $(OBJDIR)/bsac_ep_header_cases
 	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_ep_header.py --native "$(OBJDIR)/bsac_ep_header_cases"

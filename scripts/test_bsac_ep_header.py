@@ -44,6 +44,29 @@ def main():
             def case(bits, n, word, result, information=0, weight=0):
                 nonlocal count
                 f.write(struct.pack('>6I', bits, n, word, result, information, weight));count += 1
+            # Literal systematic layouts, independent of the C bit extraction.
+            # ab | aabb: 00|0000, 01|0011, 10|1100, 11|1111.
+            for bits, codewords in ((1, (0b000, 0b111)),
+                                    (2, (0b000000, 0b010011, 0b101100, 0b111111))):
+                n = 3 * bits
+                assert min((a ^ b).bit_count() for a, b in itertools.combinations(codewords, 2)) == 3
+                for original, clean in enumerate(codewords):
+                    for flipped in range(1 << n):
+                        word = clean ^ flipped
+                        distances = [(word ^ candidate).bit_count() for candidate in codewords]
+                        best = min(distances)
+                        assert distances.count(best) == 1
+                        recovered = distances.index(best)
+                        case(bits, n, word, 1, recovered, best)
+                        # One error in each independent triplet is recoverable,
+                        # even though its whole-field Hamming weight can be two.
+                        if bits == 1:
+                            correctable = flipped.bit_count() <= 1
+                        else:
+                            correctable = ((flipped & 0b101100).bit_count() <= 1 and
+                                           (flipped & 0b010011).bit_count() <= 1)
+                        if correctable:
+                            assert recovered == original
             for low, high, exponents, radius, distance in CODES:
                 polynomial = sum(1 << x for x in exponents); parity = max(exponents)
                 # Independently establish minimum distance of the entire full code.
@@ -76,7 +99,7 @@ def main():
         result = subprocess.run([str(a.native.resolve()), str(path)], capture_output=True, timeout=120)
         assert result.returncode == 0, result.stdout.decode(errors='replace') + result.stderr.decode(errors='replace')
         print(result.stdout.decode().strip())
-        print(f'EP header oracle: {patterns} error patterns, all 14 shortenings, full-code minimum distances 3/5/7/7 verified')
+        print(f'EP header oracle: {patterns} error patterns, all 14 shortenings plus exhaustive repetition words, full-code minimum distances 3/5/7/7 verified')
 
 
 if __name__ == '__main__':

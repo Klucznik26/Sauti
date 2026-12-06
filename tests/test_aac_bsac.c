@@ -124,7 +124,7 @@ static void tests_ep_asc(void) {
             if(!ce)put(&w,5,j?17u:18u);
         }
         put(&w,1,1);put(&w,6,1);put(&w,6,0);
-        put(&w,1,1);put(&w,5,24);put(&w,5,18);put(&w,7,127);size_t protection_end=w.pos;
+        put(&w,1,1);put(&w,5,24);put(&w,5,18);size_t protection_end=w.pos;
         if(ep==3)put(&w,1,dm);
         SautiAacBsacEpConfig c,before;memset(&before,0xa5,sizeof before);c=before;
         size_t bytes=(w.pos+7u)/8u;
@@ -136,7 +136,7 @@ static void tests_ep_asc(void) {
         assert(c.ep_config==ep&&c.direct_mapping==dm&&c.bits==w.pos&&c.core.bits==core_end);
         assert(c.core.channels==channels&&c.core.frame_samples==(small?960u:1024u)&&c.core.rate_index==r);
         assert(c.protection.start_bit==core_end&&c.protection.bits==protection_end&&c.protection.set_count==1&&c.protection.class_count==2);
-        assert(c.protection.rs_capability==127&&c.protection.header_rate==24&&c.protection.header_crc==18);
+        assert(c.protection.rs_capability==0&&c.protection.header_rate==24&&c.protection.header_crc==18);
         SautiAacEpConfig cfg;SautiAacEpSet set;SautiAacEpClass cl[2];size_t pos=core_end;
         assert(sauti_aac_ep_config_parse(w.b,protection_end,&pos,&cfg,&set,1,cl,2));
         assert(set.class_count==2&&set.reordered==1&&cl[0].output_order==1&&cl[1].output_order==0);

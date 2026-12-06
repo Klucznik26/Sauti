@@ -1,5 +1,5 @@
 /* Test-only adapter of unmodified external ISO advanceEpSpecConf.
- * That VM omits rs_fec_capability; the adapter reads its normative 7-bit tail. */
+ * Cor.1:2002 removes the old outer-SRS field; no extra tail is consumed. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,15 +10,15 @@
 int main(int argc,char **argv){
     if(argc!=4)return 2;
     FILE *f=fopen(argv[1],"rb");if(!f)return 2;
-    long size;int value;unsigned long rs,dummy;EP_SPECIFIC_CONFIG c;
+    long size;int value;unsigned long dummy;EP_SPECIFIC_CONFIG c;
     fseek(f,0,SEEK_END);size=ftell(f);rewind(f);if(size<1||size>200000)return 2;
     BsInit(0,0,0);HANDLE_BSBITBUFFER buffer=BsAllocBuffer(size*8+64);HANDLE_BSBITSTREAM bs=BsOpenBufferWrite(buffer);
     while((value=fgetc(f))!=EOF)BsPutBit(bs,value,8);
     fclose(f);BsClose(bs);bs=BsOpenBufferRead(buffer);BsManipulateSetNumByte(size,bs);
     size_t start=(size_t)strtoull(argv[3],NULL,10);for(size_t i=0;i<start;i++)BsGetBit(bs,&dummy,1);
-    memset(&c,0,sizeof c);initEpSpecConf(&c);advanceEpSpecConf(bs,&c,0);BsGetBit(bs,&rs,7);
+    memset(&c,0,sizeof c);initEpSpecConf(&c);advanceEpSpecConf(bs,&c,0);
     unsigned total=0;for(unsigned i=0;i<c.numberOfPredifinedSet.value;i++)total+=(unsigned)c.predSetConfig[i].numberOfClass.value;
-    printf("%ld %lu %lu %lu %lu %lu %lu %lu %lu %u\n",(long)BsCurrentBit(bs),c.numberOfPredifinedSet.value,c.interleaveType.value,c.bitStuffing.value,c.numberOfConcatenatedFrame.value,c.headerProtection.value,c.headerProtection.value?c.headerRate.value:0,c.headerProtection.value?c.headerCrclen.value:0,rs,total);
+    printf("%ld %lu %lu %lu %lu %lu %lu %lu %lu %u\n",(long)BsCurrentBit(bs),c.numberOfPredifinedSet.value,c.interleaveType.value,c.bitStuffing.value,c.numberOfConcatenatedFrame.value,c.headerProtection.value,c.headerProtection.value?c.headerRate.value:0,c.headerProtection.value?c.headerCrclen.value:0,0ul,total);
     for(unsigned i=0;i<c.numberOfPredifinedSet.value;i++){
         PRED_SET_CONFIG *s=&c.predSetConfig[i];printf("S %lu %lu\n",s->numberOfClass.value,s->classReorderedOutput.value);
         for(unsigned j=0;j<s->numberOfClass.value;j++){
