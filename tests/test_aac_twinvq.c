@@ -590,8 +590,84 @@ static void test_live_long(const Fixture *cfg,const uint8_t *file,size_t size,co
     (void)per;free(stream);sauti_aac_twinvq_free(ref);
 }
 
+/* A valid first element followed by a broken one must not become a
+ * clean, shorter stream. Check both the seekable scan path and live read.
+ * TS indexes the elementary stream during open and must refuse it there. */
+static unsigned test_transport_damage(const Fixture *cfg,const uint8_t *file,size_t size,
+    const int16_t *gold,const uint8_t **au,const size_t *len,unsigned group,unsigned version,unsigned type,
+    unsigned explicit_rate,unsigned other){
+    if(size<3u){CHECK(0,"damage source");return 0;}
+    const size_t prefix=3u+(((size_t)file[1]&31u)<<8)+file[2];
+    if(prefix>size){CHECK(0,"damage prefix");return 0;}
+    static const uint8_t tails[][4]={{0x56,0,0,0},{0x56,0xe0,0,0},
+        {0x56,0xe0,2,0x80},{0x56,0xe0,0,0},{0x00,0xe0,1,0x80},{0x56,0xe0,1,0x80}};
+    static const size_t lengths[]={1u,2u,4u,3u,4u,4u};
+    static const maktabasauti_result_t errors[]={MAKTABASAUTI_E_TRUNCATED,MAKTABASAUTI_E_TRUNCATED,
+        MAKTABASAUTI_E_TRUNCATED,MAKTABASAUTI_E_CORRUPT_DATA,MAKTABASAUTI_E_CORRUPT_DATA,
+        MAKTABASAUTI_E_CORRUPT_DATA,MAKTABASAUTI_E_UNSUPPORTED_FEATURE};
+    Fixture changed=*cfg;changed.rate_index=(cfg->rate_index+1u)%13u;
+    TvqLoas w;size_t changed_bytes=tvq_loas_element(&w,&changed,au,len,group,version,type,0u,explicit_rate,other);
+    if(!changed_bytes){CHECK(0,"damage changed config writer");return 0;}
+    uint8_t *bad=(uint8_t *)malloc(prefix+changed_bytes+4u);
+    size_t ts_cap=(prefix+changed_bytes+4u)*4u+204u*8u;
+    uint8_t *ts=(uint8_t *)malloc(ts_cap);
+    if(!bad||!ts){CHECK(0,"damage buffers");free(bad);free(ts);return 0;}
+    memcpy(bad,file,prefix);
+    unsigned cases=0;
+    const size_t per=(size_t)cfg->block*cfg->channels;
+    for(unsigned k=0;k<7u;k++){
+        size_t tail=k<6u?lengths[k]:changed_bytes,n=prefix+tail;
+        memcpy(bad+prefix,k<6u?tails[k]:w.bytes,tail);
+        for(unsigned live=0;live<2u;live++){
+            TvqLive s={bad,n,0,5u,0,0,0,0};TvqAlloc a={0};
+            maktabasauti_decoder_t *d=NULL;maktabasauti_result_t r;
+            if(live)r=tvq_live_open(&s,&a,&d);
+            else{
+                maktabasauti_open_params_t p;memset(&p,0,sizeof p);p.struct_size=sizeof p;p.abi_version=MAKTABASAUTI_ABI_VERSION;
+                p.codec="aac-loas";
+                if(maktabasauti_io_from_memory(bad,n,NULL,&p.io)!=MAKTABASAUTI_OK){CHECK(0,"damage IO");continue;}
+                r=maktabasauti_decoder_open(&p,&d);
+                if(!d&&p.io.close)p.io.close(p.io.user);
+            }
+            CHECK(r==MAKTABASAUTI_OK&&d,"%s: damaged LOAS open %u/%u (%d)",cfg->name,k,live,(int)r);
+            if(!d)continue;
+            maktabasauti_stream_info_t info;memset(&info,0,sizeof info);info.struct_size=sizeof info;
+            CHECK(maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK&&info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH,
+                  "%s: scan advertised clean truncated length",cfg->name);
+            float pcm[2048];size_t got=0;
+            for(unsigned pass=0;pass<(live?1u:2u);pass++){
+                for(unsigned sf=0;sf<group;sf++){
+                    r=maktabasauti_decoder_read(d,pcm,cfg->block,MAKTABASAUTI_FORMAT_F32,&got);
+                    CHECK(r==MAKTABASAUTI_OK&&got==cfg->block&&worst_step(pcm,gold+sf*per,per)<=0.502,
+                          "%s: damaged LOAS valid prefix",cfg->name);
+                }
+                for(unsigned retry=0;retry<2u;retry++){
+                    got=99u;
+                    r=maktabasauti_decoder_read(d,pcm,1u,MAKTABASAUTI_FORMAT_F32,&got);
+                    CHECK(r==errors[k]&&!got,"%s: LOAS damage %u/%u returned %d expected %d, %zu samples",
+                          cfg->name,k,live,(int)r,(int)errors[k],got);
+                }
+                if(!live&&pass==0u)CHECK(maktabasauti_decoder_reset(d)==MAKTABASAUTI_OK,"%s: reset after damaged LOAS",cfg->name);
+            }
+            maktabasauti_decoder_close(d);
+            if(live)CHECK(!a.live&&s.closed==1u,"damaged live ownership");
+            cases++;
+        }
+        size_t ts_bytes=tvq_mux_ts(ts,ts_cap,188u,bad,n);
+        if(!ts_bytes){CHECK(0,"damaged TS mux");continue;}
+        maktabasauti_open_params_t p;maktabasauti_decoder_t *d=NULL;
+        memset(&p,0,sizeof p);p.struct_size=sizeof p;p.abi_version=MAKTABASAUTI_ABI_VERSION;p.codec="aac-mp4";
+        if(maktabasauti_io_from_memory(ts,ts_bytes,NULL,&p.io)!=MAKTABASAUTI_OK){CHECK(0,"damaged TS IO");continue;}
+        maktabasauti_result_t r=maktabasauti_decoder_open(&p,&d);
+        CHECK(r!=MAKTABASAUTI_OK&&!d,"%s: TS damage %u accepted",cfg->name,k);
+        if(d)maktabasauti_decoder_close(d);else if(p.io.close)p.io.close(p.io.user);
+        cases++;
+    }
+    free(bad);free(ts);return cases;
+}
+
 static void test_loas(void){
-    unsigned streams=0,elements=0,ts_streams=0,live_streams=0;
+    unsigned streams=0,elements=0,ts_streams=0,live_streams=0,damage_cases=0;
     for(size_t f=0;f<sizeof fixtures/sizeof fixtures[0];f++){
         char path[256];size_t na=0,ng=0;
         const Fixture *cfg=&fixtures[f];
@@ -644,6 +720,8 @@ static void test_loas(void){
             if(!valid)continue;
             ts_streams+=test_ts_stream(cfg,file,size,gold,nau);
             live_streams+=test_live_stream(cfg,file,size,gold,nau);
+            if((version==0u&&type==0u&&group==1u)||(version==1u&&type==1u&&group==4u))
+                damage_cases+=test_transport_damage(cfg,file,size,gold,au,len,group,version,type,explicit_rate,other);
             if(f==0u&&version==0u&&type==0u&&group==1u)test_live_long(cfg,file,size,au,len,nau);
             maktabasauti_open_params_t p; maktabasauti_decoder_t *d=NULL;
             memset(&p,0,sizeof p);p.struct_size=sizeof p;p.abi_version=MAKTABASAUTI_ABI_VERSION;
@@ -673,6 +751,8 @@ static void test_loas(void){
         }
         free(aus);free(gold);free(file);
     }
+    CHECK(damage_cases==294u,"transport damage expected 294 cases, got %u",damage_cases);
+    printf("TwinVQ transport damage: %u cases (LOAS scan/live, sticky errors/reset, TS refusal)\n",damage_cases);
     CHECK(live_streams==56u,"live expected 56 streams, got %u",live_streams);
     printf("TwinVQ LOAS non-seekable: %u streams (short reads, PCM, EOF, ownership)\n",live_streams);
     CHECK(ts_streams==168u,"TS expected 168 streams, got %u",ts_streams);
