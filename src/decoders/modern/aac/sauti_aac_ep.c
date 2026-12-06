@@ -499,104 +499,6 @@ static int frame_disjoint(const uint8_t *data,size_t input_bytes,const SautiAacE
     }
     return 1;
 }
-int sauti_aac_ep_rs_frame_decode(const uint8_t *data,size_t bit_count,size_t *cursor,size_t frame_bits,
-    const SautiAacEpConfig *config,const SautiAacEpSet *sets,size_t set_capacity,
-    const SautiAacEpClass *classes,size_t class_capacity,SautiAacEpRsFrame *result,
-    uint8_t *payload,size_t payload_capacity,uint8_t *scratch,size_t scratch_capacity){
-    if(!cursor||!result||(!data&&bit_count)||*cursor>bit_count||
-       (!payload&&payload_capacity)||(!scratch&&scratch_capacity))return -1;
-    if(frame_bits>bit_count-*cursor||frame_bits%8u)return 0;
-    size_t end=*cursor+frame_bits,pos=*cursor;
-    SautiAacEpRsFrame f;SautiAacEpFrameClass active[63];EpRsGroup groups[63];
-    size_t lengths[63],encoded[63],offsets[63];memset(&f,0,sizeof f);f.end_bit=end;
-    int status=sauti_aac_ep_frame_header_parse(data,end,&pos,config,sets,set_capacity,
-        classes,class_capacity,&f.header,active,63);
-    if(status!=1)return status;
-    if(config->concatenated_frames!=1u)return -2;
-    size_t available=end-pos;
-    if(available<f.header.stuffing_bits)return 0;
-    available-=f.header.stuffing_bits;
-    if(available%8u)return 0;
-    available/=8u;
-    unsigned first=0;size_t known_wire=0,maximum_wire=0;
-    memset(groups,0,sizeof groups);
-    for(unsigned i=0;i<f.header.class_count;i++){
-        if(!active[i].fec_type)return -2;
-        lengths[i]=active[i].information_bits/8u;
-        if(lengths[i]&&(active[i].crc_bits%8u))return -2;
-        encoded[i]=lengths[i]+(lengths[i]?active[i].crc_bits/8u:0u);
-        EpRsGroup *g=&groups[f.rs_groups];
-        if(i==first){g->first=i;g->capability=active[i].rate;}
-        if(encoded[i]>SIZE_MAX-g->data_bytes)return 0;
-        g->data_bytes+=encoded[i];g->count++;g->unknown|=active[i].until_end;
-        if(active[i].fec_type==1u){
-            size_t parts;
-            if(g->unknown){
-                size_t total;
-                if(!rs_class_inverse(available-known_wire,g->capability,&total)||total<g->data_bytes)return 0;
-                encoded[i]=total-g->data_bytes;
-                if(encoded[i]){
-                    if(active[i].crc_bits%8u)return -2;
-                    size_t crc_bytes=active[i].crc_bits/8u;
-                    if(encoded[i]<=crc_bytes)return 0; /* empty class has no CRC */
-                    lengths[i]=encoded[i]-crc_bytes;
-                }
-                g->data_bytes=total;
-            }
-            if(!sauti_aac_ep_rs_class_layout(g->data_bytes,g->capability,&g->wire_bytes,&parts)||
-               g->wire_bytes>available-known_wire)return 0;
-            known_wire+=g->wire_bytes;
-            if(g->wire_bytes>maximum_wire)maximum_wire=g->wire_bytes;
-            f.rs_groups++;first=i+1u;
-        }
-    }
-    if(known_wire!=available)return 0;
-    for(unsigned i=0;i<f.header.class_count;i++){
-        if(lengths[i]>SIZE_MAX-f.data_bytes)return 0;
-        f.data_bytes+=lengths[i];offsets[i]=0;
-        for(unsigned j=0;j<f.header.class_count;j++)
-            if(active[j].source_class<active[i].source_class)offsets[i]+=lengths[j];
-    }
-    if(maximum_wire>(SIZE_MAX-f.data_bytes)/2u)return -1;
-    f.scratch_bytes=f.data_bytes+2u*maximum_wire;
-    int query=!payload&&!payload_capacity&&!scratch&&!scratch_capacity;
-    if(!query&&(!payload||payload_capacity<f.data_bytes||scratch_capacity<f.scratch_bytes||
-       (!scratch&&f.scratch_bytes)))return -1;
-    size_t input_bytes=bit_count/8u+(bit_count%8u!=0u);
-    if(!frame_disjoint(data,input_bytes,config,sets,classes,cursor,result,sizeof *result,
-        payload,query?0:f.data_bytes,scratch,query?0:f.scratch_bytes))return -1;
-    if(!query){
-        uint8_t *wire=scratch?scratch+f.data_bytes:NULL;
-        uint8_t *work=wire?wire+maximum_wire:NULL;
-        for(size_t group=0;group<f.rs_groups;group++){
-            const EpRsGroup *g=&groups[group];
-            for(size_t i=0;i<g->wire_bytes;i++){
-                unsigned value;
-                if(!read_bits(data,end,&pos,8,&value))return 0;
-                wire[i]=(uint8_t)value;
-            }
-            size_t corrected=0;
-            status=sauti_aac_ep_rs_class_decode(wire,g->wire_bytes,g->data_bytes,
-                g->capability,work,maximum_wire,&corrected);
-            if(status!=1)return status;
-            f.corrected_bytes+=corrected;
-            size_t within=0;
-            for(unsigned j=g->first;j<g->first+g->count;j++){
-                if(lengths[j]&&active[j].crc_bits){
-                    int valid;
-                    if(!sauti_aac_ep_crc_verify(wire+within,encoded[j]*8u,0,lengths[j]*8u,active[j].crc_bits,&valid)||!valid)return 0;
-                    f.crc_checked++;
-                }
-                if(lengths[j])memcpy(scratch+offsets[j],wire+within,lengths[j]);
-                within+=encoded[j];
-            }
-        }
-        if(f.data_bytes)memcpy(payload,scratch,f.data_bytes);
-        f.payload_checked=1;
-    }
-    *result=f;*cursor=end;return 1;
-}
-
 /* Table 1.61 (2009), equivalent to 1.40 corrected by Cor.1:2002.
  * Each successive parity lane fills this eight-column palette. */
 static unsigned srcpc_mask(unsigned rate,unsigned phase){
@@ -1070,6 +972,45 @@ static int frame_decode_resolved(const uint8_t *data,size_t bit_count,size_t *cu
             }
         }
     }
+    *result=f;*cursor=end;return 1;
+}
+
+/* Keep the RS-only API on the mixed planner so bit-length CRC boundaries,
+ * until_end and shortened-word layouts have one implementation. */
+int sauti_aac_ep_rs_frame_decode(const uint8_t *data,size_t bit_count,size_t *cursor,size_t frame_bits,
+    const SautiAacEpConfig *config,const SautiAacEpSet *sets,size_t set_capacity,
+    const SautiAacEpClass *classes,size_t class_capacity,SautiAacEpRsFrame *result,
+    uint8_t *payload,size_t payload_capacity,uint8_t *scratch,size_t scratch_capacity){
+    if(!cursor||!result||(!data&&bit_count)||*cursor>bit_count||
+       (!payload&&payload_capacity)||(!scratch&&scratch_capacity))return -1;
+    if(frame_bits>bit_count-*cursor||frame_bits%8u)return 0;
+    size_t end=*cursor+frame_bits,pos=*cursor;
+    SautiAacEpFrameHeader header;SautiAacEpFrameClass active[SAUTI_AAC_EP_MAX_SOURCE_CLASSES];
+    int status=sauti_aac_ep_frame_header_parse(data,end,&pos,config,sets,set_capacity,
+        classes,class_capacity,&header,active,SAUTI_AAC_EP_MAX_SOURCE_CLASSES);
+    if(status!=1)return status;
+    for(unsigned i=0;i<header.class_count;i++)if(!active[i].fec_type)return -2;
+    size_t resolved_pos=pos;
+    SautiAacEpFrame decoded;
+    status=frame_decode_resolved(data,bit_count,&resolved_pos,pos,end,config,sets,classes,&header,active,
+        &decoded,NULL,0,NULL,0,NULL,NULL);
+    if(status!=1)return status;
+    int query=!payload&&!payload_capacity&&!scratch&&!scratch_capacity;
+    if(!query&&(!payload||payload_capacity<decoded.data_bytes||scratch_capacity<decoded.scratch_bytes||
+       (!scratch&&decoded.scratch_bytes)))return -1;
+    if(!frame_disjoint(data,bit_count/8u+(bit_count%8u!=0u),config,sets,classes,cursor,result,sizeof *result,
+        payload,query?0:decoded.data_bytes,scratch,query?0:decoded.scratch_bytes))return -1;
+    if(!query){
+        resolved_pos=pos;
+        status=frame_decode_resolved(data,bit_count,&resolved_pos,pos,end,config,sets,classes,&header,active,
+            &decoded,payload,payload_capacity,scratch,scratch_capacity,NULL,NULL);
+        if(status!=1)return status;
+    }
+    SautiAacEpRsFrame f;memset(&f,0,sizeof f);
+    f.header=decoded.header;f.end_bit=decoded.end_bit;f.data_bytes=decoded.data_bytes;
+    f.scratch_bytes=decoded.scratch_bytes;f.rs_groups=decoded.rs_groups;
+    f.corrected_bytes=decoded.corrected_bytes;f.crc_checked=decoded.crc_checked;
+    f.payload_checked=decoded.payload_checked;
     *result=f;*cursor=end;return 1;
 }
 

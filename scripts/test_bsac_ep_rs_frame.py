@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Synthetic complete noninterleaved RS EP frames; not protected PCM tests."""
 import argparse
+import itertools
 from pathlib import Path
 import random
 import struct
@@ -45,23 +46,30 @@ def main():
                     if c.get('ce', 0):
                         attrs += f'{c.get("vcrc", 0):03b}'
                     current_rate = RS_RATES[c.get('vrate', 0)] if c.get('re', 0) else c['rate']
-                    width_crc = crc_width(c);encoded = c['body']
-                    if c['body'] and width_crc and width_crc % 8 == 0:
+                    width_crc = crc_width(c);encoded = ''.join(f'{v:08b}' for v in c['body'])
+                    if c['body'] and width_crc:
                         crc = remainder(int.from_bytes(c['body'], 'big'), width_crc) ^ ((1 << width_crc)-1)
                         if c.get('bad_crc', False):
                             crc ^= 1;bad_crc = True
                         if c.get('crc_error', False):
-                            crc_errors.append(pending_size+len(encoded))
-                        encoded += crc.to_bytes(width_crc//8, 'big');crc_count += 1
+                            crc_errors.append((pending_size+len(encoded))//8)
+                        encoded += f'{crc:0{width_crc}b}';crc_count += 1
                     pending.append(encoded);pending_size += len(encoded)
                     if c['fec'] != 2:
-                        groups.append((b''.join(pending), current_rate, crc_errors))
+                        groups.append((''.join(pending), current_rate, crc_errors))
                         pending = [];pending_size = 0;crc_errors = []
                 assert not pending
                 pred = protected(choice, (len(variants)-1).bit_length())
                 width = len(attrs)+(3 if stuffing else 0)
                 encoded_length = len(protected_header(0, width, options.get('header', 0), options.get('hr', 0), options.get('hc', 0)))
-                pad = (-(len(pred)+encoded_length)) % 8
+                def wire_size(bits, rate):
+                    if not rate:
+                        return len(bits)
+                    octets = (len(bits)+7)//8
+                    parts = (octets+254-2*rate)//(255-2*rate)
+                    return 8*(octets+2*rate*parts)
+                wire_length = sum(wire_size(bits, rate) for bits, rate, _ in groups)
+                pad = (-(len(pred)+encoded_length+wire_length)) % 8
                 if stuffing:
                     attrs += f'{pad:03b}'
                 attrib = protected_header(int(attrs, 2) if attrs else 0, width, options.get('header', 0),
@@ -73,8 +81,10 @@ def main():
                     if attrib:
                         attrib = f'{int(attrib, 2)^1:0{len(attrib)}b}';header_changed += 1
                     header = pred+attrib
-                wire = bytearray();largest = 0;corrected = 0
-                for group, (body, rate, forced_crc) in enumerate(groups):
+                wire = '';largest = 0;corrected = 0
+                for group, (bits, rate, forced_crc) in enumerate(groups):
+                    padded = bits+'0'*(-len(bits)%8)
+                    body = bytes(int(padded[i:i+8], 2) for i in range(0, len(padded), 8))
                     clean, chunks = class_encode(body, rate);part = bytearray(clean);data_pos = 0
                     for j, length in enumerate(chunks):
                         parity_pos = len(body)+2*rate*j
@@ -95,16 +105,16 @@ def main():
                         part[0] ^= 1
                         for i in range(127):
                             part[len(body)+i] ^= 1
-                    largest = max(largest, len(clean));wire += part
+                    largest = max(largest, len(clean));wire += ''.join(f'{v:08b}' for v in part) if rate else bits
                 if trim:
-                    wire = wire[:-trim]
-                wire += extra
-                frame = header + ''.join(f'{v:08b}' for v in wire) + '1'*pad
+                    wire = wire[:-8*trim]
+                wire += ''.join(f'{v:08b}' for v in extra)
+                frame = header + wire + '1'*pad
                 # For unsupported header sizes, still supply a byte-length frame.
                 frame += '0'*(-len(frame) % 8)
                 status = 1
                 if options.get('it', 0) or options.get('frames', 1) != 1 or any(
-                        c['fec'] == 0 or (c['body'] and crc_width(c) % 8) for _, c in selected):
+                        c['fec'] == 0 for _, c in selected) or any(k and len(bits)%8 for bits, k, _ in groups):
                     status = -2
                 if header_bad_crc:
                     status = 0
@@ -235,6 +245,39 @@ def main():
                 options_count = len(expanded([(source_classes, reordered)]))
                 case([(source_classes, reordered)], choice=rng.randrange(options_count),
                      offset=rng.randrange(8), damage=1, header_errors=True)
+            # Arbitrary CRC widths with no parity: the wire has no octet padding.
+            for crc, offset, unknown in itertools.product(range(19), range(8), range(2)):
+                case([([cl(b'bit CRC', rate=0, crc=crc, **(dict(le=1, lb=0) if unknown else {}))], 0)], offset=offset)
+            # Positive RS operates on the complete group, not on member boundaries.
+            for rate, unknown in itertools.product(range(1, 128), range(2)):
+                a_crc, b_crc = ((1, 7), (3, 5), (9, 15), (11, 13))[rate%4]
+                case([([cl(b'A', fec=2, rate=rate, crc=a_crc),
+                         cl(b'BC', rate=rate, crc=b_crc, **(dict(le=1, lb=0) if unknown else {}))], 0)],
+                     offset=rate%8, damage='limit')
+            for a_crc, b_crc in ((1, 7), (2, 6), (3, 5), (4, 4), (5, 3), (6, 2), (7, 1), (9, 15), (11, 13)):
+                for rate, bad in itertools.product((0, 1), range(2)):
+                    case([([cl(b'A', fec=2, rate=rate, crc=a_crc, bad_crc=bad==0),
+                             cl(b'BC', rate=rate, crc=b_crc, bad_crc=bad==1, le=1, lb=0)], 0)], damage=1)
+            for size in (249, 250, 251, 252, 253, 506):
+                case([([cl(rng.randbytes(size), fec=2, crc=3),
+                         cl(b'B', crc=5, le=1, lb=0)], 0)], damage=1)
+            for rate in (0, 1):
+                for choice in range(2):
+                    # Optional CRC-3 removal leaves an unsupported CRC-5 RS symbol
+                    # only when positive correction is requested.
+                    case([([cl(b'A', rate=rate, fec=2, crc=3, opt=1),
+                             cl(b'B', rate=rate, crc=5)], 0)], choice, damage=1)
+                case([([cl(b'last', rate=rate, crc=5, order=2, le=1, lb=0),
+                         cl(b'prefix', rate=rate, fec=2, crc=3, order=1),
+                         cl(b'first', rate=0, crc=7, order=0)], 1)], offset=7, damage=1)
+                case([([cl(b'prefix', rate=rate, fec=2, crc=8),
+                         cl(b'', rate=rate, crc=3, le=1, lb=0)], 0)], damage=1)
+                case([([cl(bytes([j]), rate=rate, fec=1 if j==62 else 2,
+                           crc=6 if j==62 else 3) for j in range(63)], 0)], damage=1)
+                for bad_first in (False, True):
+                    case([([cl(b'first', rate=0, crc=3, bad_crc=bad_first),
+                             cl(b'last', rate=rate, fec=2, crc=3),
+                             cl(b'tail', rate=rate, crc=5, le=1, lb=0, bad_crc=not bad_first)], 0)], damage=1)
         result = subprocess.run([str(a.native.resolve()), str(path)], capture_output=True, timeout=180)
         assert result.returncode == 0, result.stdout.decode(errors='replace')+result.stderr.decode(errors='replace')
         print(result.stdout.decode().strip())

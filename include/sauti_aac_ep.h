@@ -167,11 +167,15 @@ typedef struct {
 /* Decode one byte-length EP frame starting at *cursor in MSB-first input.
  * frame_bits is its exact length; bit_count includes accessible surroundings.
  * Start may have any bit alignment. Supported: block/SRCPC header, interleave=0,
- * one source frame, ONLY RS classes, class CRC 0/8/16/24/32, optional sets,
+ * one source frame, ONLY RS classes, optional sets,
  * reordering, joined RS groups, empty classes, and a final until_end class.
  * Resolves until_end by exact inversion of the final group's wire layout.
  * Output concatenates class information in ORIGINAL configuration order;
  * CRC/parity/stuffing are removed. CRC is checked after RS correction.
+ * All CRC widths are accepted at capability 0 with no wire padding. With
+ * positive capability, each complete group (information + member CRCs) must
+ * comprise whole octets; individual CRC boundaries may cross an octet.
+ * Class information remains byte-aligned. The mixed frame planner is shared.
  * Empty classes omit CRC even for other configured widths. This is class
  * data, not a decoded BSAC frame. crc_checked counts checked nonempty classes.
  * Query: payload=NULL, payload_capacity=0, scratch=NULL, scratch_capacity=0.

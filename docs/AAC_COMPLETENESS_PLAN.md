@@ -1182,3 +1182,20 @@ Niezależne wzorce Python zachowują CRC jako ciągi bitów do chwili zebrania g
 Regresja płaskiego nagłówka (3479), rozproszonego nagłówka (1182), kodów nagłówka (244148), framera SRCPC (2296), framera RS (1142), bitowego rozplatania (38875) i mieszanego rozplatania (17118 oraz 648 połączeń z korekcją RS/CRC) przeszła. ASan/UBSan i wykrywanie wycieków bez zgłoszonych błędów; ścisłe C99, kompilacja skryptów Python i kontrola białych znaków przechodzą.
 
 Pozostają niepełne symbole RS z pomijanym dopełnieniem, łańcuchy z niezależnymi kopiami w konkatenacji, różne przełączniki w łańcuchach RS trybu 2 i mapowanie klas do BSAC. Publiczny dekoder nadal odrzuca epConfig=2/3. Testy są syntetyczne; zgodność z zewnętrznym enkoderem i chronionym PCM pozostaje niepotwierdzona.
+
+
+### BSAC EP: bitowe CRC także w dedykowanym framerze RS (2026-12-06)
+
+`sauti_aac_ep_rs_frame_decode` korzysta teraz ze wspólnego planera i dekodera ładunku RS/SRCPC, nadal przyjmując wyłącznie klasy RS, jedną ramkę źródłową i brak przeplotu. Usunięto osobne bajtowe obliczanie długości, odwracanie układu `until_end` i wydzielanie informacji. Sygnatura, struktura wyniku, rozmiary workspace dla wcześniej obsługiwanych ramek oraz konwencje zapytania/pełnego wywołania pozostają zachowane.
+
+Dedykowany interfejs przyjmuje teraz wszystkie szerokości CRC przy zdolności korekcji 0, bez dopełnienia między klasami. Przy dodatniej korekcji przyjmuje bitowe CRC poszczególnych członów, jeśli cała grupa informacji i CRC tworzy pełne oktety. Informacja klasy nadal musi być bajtowa; niepełne symbole GF pozostają nieobsługiwane. Puste klasy pomijają CRC. Reguły wyznaczania ostatniego `until_end` i sprawdzania CRC są identyczne we wspólnym i dedykowanym framerze.
+
+Adapter sprawdza rzeczywiste zakresy publicznego kursora, wyniku, payload i workspace przed pełnym dekodowaniem do buforów wywołującego. Dopiero po sukcesie wspólnego silnika przepisuje liczniki do wyniku RS i przesuwa publiczny kursor. Nowe próby nakładania payload/wyniku, workspace/wyniku i kursora/wyniku potwierdzają atomowe odmowy. Biblioteka nie alokuje pamięci.
+
+Wzorzec Python liczy teraz CRC każdej klasy jako ciąg bitów i zbiera pełne grupy przed wielomianowym kodowaniem RS. Rozmiar stuffing uwzględnia dokładną liczbę bitów klas bez parzystości. Oryginalne 1142 przypadki pozostają w zestawie; dodano 614 przypadków wszystkich selektorów CRC bez parzystości, wszystkich dodatnich zdolności korekcji z uzupełniającymi się CRC, znanych długości i `until_end`, błędnych CRC obu członów, granic wieloczęściowego RS, opcjonalności, zmiany kolejności, mieszania bitowych grup bez parzystości z korygowanymi RS i łańcucha 63 członów.
+
+**Testy:** `make test-bsac-ep-rs-frame`: **1756 wektorów**, **109 atomowych odmów**, **1378656 odmów ucięcia** i **3256 odmów pojemności**. Osobne przypadki C sprawdzają aliasowanie publicznego wyniku adaptera. Ścisłe C99, kompilacja skryptu Python i kontrola białych znaków przechodzą.
+
+Regresja mieszanych ramek bez przeplotu (4185 wektorów), pojedynczych ramek trybów 1/2 (10061), konkatenacji (13170) i framera SRCPC (2296) przeszła. Rozszerzony zestaw RS i regresje uruchomiono z ASan/UBSan i wykrywaniem wycieków, bez zgłoszonych błędów.
+
+Publiczny dekoder nadal odrzuca epConfig=2/3. Pozostają mapowanie klas do BSAC, niepełne symbole RS z pomijanym dopełnieniem, łańcuchy z niezależnymi kopiami w konkatenacji i różne przełączniki w łańcuchach RS trybu 2. Testy są syntetyczne; zgodność z zewnętrznym enkoderem i chronionym PCM pozostaje niepotwierdzona.

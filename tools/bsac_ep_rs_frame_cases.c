@@ -26,6 +26,21 @@ static void invalid(void){
         assert(result==-1&&pos==0);filled(output,sizeof output);filled(scratch,sizeof scratch);filled(&r,sizeof r);
         assert(input[0]==1&&input[1]==8&&input[2]==6&&c.set_count==1&&c.concatenated_frames==1);
     }
+    /* The adapter's public result and cursor must be checked before the
+     * shared decoder can publish payload through its local result. */
+    for(unsigned which=0;which<3;which++){
+        memset(&r,0xa5,sizeof r);memset(output,0xa5,sizeof output);
+        memset(scratch,0xa5,sizeof scratch);pos=0;
+        if(which==2)r.end_bit=0;
+        SautiAacEpRsFrame before=r;
+        size_t *at=which==2?&r.end_bit:&pos;
+        uint8_t *destination=which==0?(uint8_t *)&r:output;
+        uint8_t *workspace=which==1?(uint8_t *)&r:scratch;
+        assert(sauti_aac_ep_rs_frame_decode(input,24,at,24,&c,&set,1,&cl,1,&r,
+            destination,1,workspace,7)==-1);
+        assert(pos==0&&!memcmp(&r,&before,sizeof r));
+        filled(output,sizeof output);filled(scratch,sizeof scratch);
+    }
     pos=0;assert(sauti_aac_ep_rs_frame_decode(input,24,&pos,SIZE_MAX,&c,&set,1,&cl,1,&r,NULL,0,NULL,0)==0&&pos==0);
 }
 int main(int argc,char **argv){
@@ -39,7 +54,8 @@ int main(int argc,char **argv){
         SautiAacEpSet *sets=calloc(c.set_count+1u,sizeof *sets);SautiAacEpClass *classes=calloc(c.class_count+1u,sizeof *classes);
         assert(sets&&classes);pos=v[2];assert(sauti_aac_ep_config_parse(cfg,v[1],&pos,&c,sets,c.set_count,classes,c.class_count));
         SautiAacEpRsFrame r;memset(&r,0xa5,sizeof r);pos=v[5];int query=(int32_t)v[7],wanted=(int32_t)v[8];
-        assert(sauti_aac_ep_rs_frame_decode(data,v[4],&pos,v[6],&c,sets,c.set_count,classes,c.class_count,&r,NULL,0,NULL,0)==query);
+        int queried=sauti_aac_ep_rs_frame_decode(data,v[4],&pos,v[6],&c,sets,c.set_count,classes,c.class_count,&r,NULL,0,NULL,0);
+        if(queried!=query){fprintf(stderr,"query case %lu: got %d expected %d\n",cases,queried,query);abort();}
         if(query==1){
             assert(pos==v[14]&&r.end_bit==pos&&r.data_bytes==v[9]&&r.rs_groups==v[10]&&r.scratch_bytes==v[13]);
             assert(!r.payload_checked&&!r.corrected_bytes&&!r.crc_checked&&r.header.corrected_bits==v[12]);
