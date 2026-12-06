@@ -98,10 +98,13 @@ static void *MAKTABASAUTI_CALL tvq_libc_alloc(void *user,size_t bytes){(void)use
 static void MAKTABASAUTI_CALL tvq_libc_free(void *user,void *ptr){(void)user;free(ptr);}
 
 SautiAacTwinVq *sauti_aac_twinvq_new(unsigned rate_index,unsigned channels,unsigned block,size_t first_au_bytes){
-    return sauti_aac_twinvq_new_with_allocator(rate_index,channels,block,first_au_bytes,NULL);
+    return sauti_aac_twinvq_new_with_allocator(rate_index,channels,block,first_au_bytes,NULL,NULL);
 }
 SautiAacTwinVq *sauti_aac_twinvq_new_with_allocator(unsigned rate_index,unsigned channels,unsigned block,size_t first_au_bytes,
-    const maktabasauti_allocator_t *allocator){
+    const maktabasauti_allocator_t *allocator,SautiAacReason *reason){
+    SautiAacReason local;
+    if(!reason)reason=&local;
+    *reason=SAUTI_AAC_REASON_INVALID_SCE;
     if(rate_index>12u||channels<1u||channels>2u||(block!=1024u&&block!=960u)||first_au_bytes<4u||first_au_bytes>8192u)return NULL;
     void *user=NULL;
     void *(MAKTABASAUTI_CALL *alloc)(void *,size_t)=tvq_libc_alloc;
@@ -112,7 +115,7 @@ SautiAacTwinVq *sauti_aac_twinvq_new_with_allocator(unsigned rate_index,unsigned
         user=allocator->user;alloc=allocator->alloc;release=allocator->free;
     }
     SautiAacTwinVq *s=(SautiAacTwinVq *)alloc(user,sizeof(*s));
-    if(!s)return NULL;
+    if(!s){*reason=SAUTI_AAC_REASON_NO_MEMORY;return NULL;}
     memset(s,0,sizeof(*s));
     s->mem_user=user;s->mem_alloc=alloc;s->mem_free=release;
     s->rate_index=rate_index;s->rate=rates[rate_index];s->channels=channels;s->block=block;
@@ -140,7 +143,7 @@ SautiAacTwinVq *sauti_aac_twinvq_new_with_allocator(unsigned rate_index,unsigned
     }
     for(unsigned c=0;c<channels;c++)(void)sauti_aac_lc_synthesis_init(&s->syn[c],0u);
     s->cos_tt=(double *)s->mem_alloc(s->mem_user,((size_t)block*2u+1u)*sizeof(double));
-    if(!s->cos_tt){s->mem_free(s->mem_user,s);return NULL;}
+    if(!s->cos_tt){s->mem_free(s->mem_user,s);*reason=SAUTI_AAC_REASON_NO_MEMORY;return NULL;}
     {const double dt=PI/(double)(4u*block);for(unsigned i=0;i<block*2u;i++)s->cos_tt[i]=cos(dt*(double)i);s->cos_tt[block*2u]=0.0;}
     fill_cb(s->cb_long0,sauti_twinvq_cb_long0,32u,CB_LEN_LONG,CB_LEN_LONG+CB_MARGIN);
     fill_cb(s->cb_long1,sauti_twinvq_cb_long1,32u,CB_LEN_LONG,CB_LEN_LONG+CB_MARGIN);
@@ -161,6 +164,7 @@ SautiAacTwinVq *sauti_aac_twinvq_new_with_allocator(unsigned rate_index,unsigned
             }
         }
     }
+    *reason=SAUTI_AAC_REASON_OK;
     return s;
 }
 SautiAacTwinVq *sauti_aac_twinvq_dup(const SautiAacTwinVq *o){
@@ -662,7 +666,7 @@ int sauti_aac_twinvq_decode(SautiAacTwinVq *s,const uint8_t *au,size_t length,fl
     const size_t samples=(size_t)s->block*s->channels;
     const size_t bytes=sizeof(TwinVqWork)+6u*samples*sizeof(double);
     TwinVqWork *w=(TwinVqWork *)s->mem_alloc(s->mem_user,bytes);
-    if(!w)return 0;
+    if(!w){*reason=SAUTI_AAC_REASON_NO_MEMORY;return 0;}
     memset(w,0,bytes);
     Idx *x=&w->indices;
     SautiAacTwinVq *t=&w->next;
