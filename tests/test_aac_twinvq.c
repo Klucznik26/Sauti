@@ -272,8 +272,19 @@ static void test_engine(void) {
     if (d) {
         info.struct_size = sizeof info; (void)maktabasauti_decoder_get_info(d, &info);
         CHECK(info.channels == 1u && info.sample_rate == 22050u && !strcmp(info.codec_profile, "TwinVQ"), "info: %u ch %u Hz %s", (unsigned)info.channels, (unsigned)info.sample_rate, info.codec_profile);
+        /* A fresh decoder already holds its first access unit. Deny the next
+         * allocation, then reset after the public sticky error. */
+        for (size_t i = 0; i < 1024u; i++) pcm[i] = 123.25f;
+        a.fail_at = a.calls + 1u;
+        r = maktabasauti_decoder_read(d, pcm, 1024, MAKTABASAUTI_FORMAT_F32, &got);
+        CHECK(r == MAKTABASAUTI_E_NO_MEMORY && got == 0, "engine frame OOM: %d, %zu samples", (int)r, got);
+        for (size_t i = 0; i < 1024u; i++) CHECK(pcm[i] == 123.25f, "engine frame OOM changed PCM");
+        a.fail_at = 0;
+        CHECK(maktabasauti_decoder_reset(d) == MAKTABASAUTI_OK, "engine reset after OOM");
         for (;;) {
-            r = maktabasauti_decoder_read(d, pcm + total, 1024, MAKTABASAUTI_FORMAT_F32, &got);
+            if (total > 20u * 1024u) { CHECK(0, "engine output overflow"); break; }
+            float extra[1024];
+            r = maktabasauti_decoder_read(d, total == 20u * 1024u ? extra : pcm + total, 1024, MAKTABASAUTI_FORMAT_F32, &got);
             total += got;
             if (r != MAKTABASAUTI_OK) { CHECK(r == MAKTABASAUTI_EOF, "read %d", (int)r); break; }
         }
