@@ -131,7 +131,7 @@ AAC_HE_ADTS_CPE_QMF_SRC := src/decoders/modern/aac/sauti_aac_he_adts_cpe_qmf.c
 AAC_ADTS_CRC_SRC := src/decoders/modern/aac/sauti_aac_adts_crc.c
 AAC_LC_MULTI_SRC := src/decoders/modern/aac/sauti_aac_lc_multi.c
 AAC_MP4_SRC := src/decoders/modern/aac/sauti_aac_mp4.c src/decoders/modern/aac/sauti_decoder_aac_mp4.c src/decoders/modern/aac/sauti_aac_latm.c src/decoders/modern/aac/sauti_decoder_aac_latm.c src/decoders/modern/aac/sauti_aac_adif.c src/decoders/modern/aac/sauti_decoder_aac_adif.c
-AAC_NATIVE_ADAPTER_DEPS = $(sort $(AAC_NATIVE_ADAPTER_SRC) $(AAC_CPE_SRC) $(AAC_LC_MULTI_SRC) $(AAC_MP4_SRC) $(AAC_SBR_ADTS_CPE_DEPS) $(AAC_SBR_CHANNEL_CLI_SRC) src/decoders/modern/aac/sauti_decoder_aac_he.c src/decoders/modern/aac/sauti_aac_er.c src/decoders/modern/aac/sauti_aac_eld_window.c src/decoders/modern/aac/sauti_aac_lcn.c src/decoders/modern/aac/sauti_aac_pred.c src/decoders/modern/aac/sauti_aac_ltp.c src/decoders/modern/aac/sauti_aac_lcm.c src/decoders/modern/aac/sauti_aac_lcw.c src/decoders/modern/aac/sauti_aac_he_multi.c src/decoders/modern/aac/sauti_aac_twinvq.c src/decoders/modern/aac/sauti_aac_twinvq_tables.c src/decoders/modern/aac/sauti_aac_bsac.c src/decoders/modern/aac/sauti_aac_bsac_arith.c src/decoders/modern/aac/sauti_aac_bsac_layers.c src/decoders/modern/aac/sauti_aac_bsac_tables.c src/decoders/modern/aac/sauti_aac_bsac_spectrum.c src/decoders/modern/aac/sauti_aac_bsac_pcm.c src/decoders/modern/aac/sauti_aac_bsac_pns.c src/decoders/modern/aac/sauti_usac.c src/decoders/modern/aac/sauti_usac_ac.c src/decoders/modern/aac/sauti_usac_tables.c src/decoders/modern/aac/sauti_usac_mdst.c src/decoders/modern/aac/sauti_usac_sbr.c src/decoders/modern/aac/sauti_usac_lpd.c src/decoders/modern/aac/sauti_usac_lpd_lpc.c src/decoders/modern/aac/sauti_usac_lpd_dec.c src/decoders/modern/aac/sauti_usac_lpd_tables.c src/decoders/modern/aac/sauti_usac_pvc.c src/decoders/modern/aac/sauti_usac_pvc_tables.c src/decoders/modern/aac/sauti_usac_hbe.c src/decoders/modern/aac/sauti_usac_hbe_tables.c src/decoders/modern/aac/sauti_usac_mps.c src/decoders/modern/aac/sauti_aac_eld_sac.c src/decoders/modern/aac/sauti_unidrc.c src/decoders/modern/aac/sauti_unidrc_run.c src/decoders/modern/aac/sauti_unidrc_tables.c src/decoders/modern/aac/sauti_aac_sbr_mpsld.c src/decoders/modern/aac/sauti_aac_sbr_mpsld_table.c src/decoders/modern/aac/sauti_aac_eld_sac_dec.c src/decoders/modern/aac/sauti_aac_eld_sac_tables.c src/decoders/modern/aac/sauti_usac_mps_tables.c src/decoders/modern/aac/sauti_usac_mps_dec.c)
+AAC_NATIVE_ADAPTER_DEPS = $(sort $(AAC_NATIVE_ADAPTER_SRC) $(AAC_CPE_SRC) $(AAC_LC_MULTI_SRC) $(AAC_MP4_SRC) $(AAC_SBR_ADTS_CPE_DEPS) $(AAC_SBR_CHANNEL_CLI_SRC) src/decoders/modern/aac/sauti_decoder_aac_he.c src/decoders/modern/aac/sauti_aac_er.c src/decoders/modern/aac/sauti_aac_eld_window.c src/decoders/modern/aac/sauti_aac_lcn.c src/decoders/modern/aac/sauti_aac_pred.c src/decoders/modern/aac/sauti_aac_ltp.c src/decoders/modern/aac/sauti_aac_lcm.c src/decoders/modern/aac/sauti_aac_lcw.c src/decoders/modern/aac/sauti_aac_he_multi.c src/decoders/modern/aac/sauti_aac_twinvq.c src/decoders/modern/aac/sauti_aac_twinvq_tables.c src/decoders/modern/aac/sauti_aac_bsac.c src/decoders/modern/aac/sauti_aac_ep.c src/decoders/modern/aac/sauti_aac_bsac_arith.c src/decoders/modern/aac/sauti_aac_bsac_layers.c src/decoders/modern/aac/sauti_aac_bsac_tables.c src/decoders/modern/aac/sauti_aac_bsac_spectrum.c src/decoders/modern/aac/sauti_aac_bsac_pcm.c src/decoders/modern/aac/sauti_aac_bsac_pns.c src/decoders/modern/aac/sauti_usac.c src/decoders/modern/aac/sauti_usac_ac.c src/decoders/modern/aac/sauti_usac_tables.c src/decoders/modern/aac/sauti_usac_mdst.c src/decoders/modern/aac/sauti_usac_sbr.c src/decoders/modern/aac/sauti_usac_lpd.c src/decoders/modern/aac/sauti_usac_lpd_lpc.c src/decoders/modern/aac/sauti_usac_lpd_dec.c src/decoders/modern/aac/sauti_usac_lpd_tables.c src/decoders/modern/aac/sauti_usac_pvc.c src/decoders/modern/aac/sauti_usac_pvc_tables.c src/decoders/modern/aac/sauti_usac_hbe.c src/decoders/modern/aac/sauti_usac_hbe_tables.c src/decoders/modern/aac/sauti_usac_mps.c src/decoders/modern/aac/sauti_aac_eld_sac.c src/decoders/modern/aac/sauti_unidrc.c src/decoders/modern/aac/sauti_unidrc_run.c src/decoders/modern/aac/sauti_unidrc_tables.c src/decoders/modern/aac/sauti_aac_sbr_mpsld.c src/decoders/modern/aac/sauti_aac_sbr_mpsld_table.c src/decoders/modern/aac/sauti_aac_eld_sac_dec.c src/decoders/modern/aac/sauti_aac_eld_sac_tables.c src/decoders/modern/aac/sauti_usac_mps_tables.c src/decoders/modern/aac/sauti_usac_mps_dec.c)
 AAC_LC_SECTIONS_SRC := src/decoders/modern/aac/sauti_aac_lc_sections.c
 AAC_HUFFMAN_SRC := src/decoders/modern/aac/sauti_aac_huffman.c
 AAC_HUFFMAN_ASM := $(OBJDIR)/sauti_aac_huffman.o
@@ -2320,6 +2320,15 @@ test-bsac-vm: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm $(OBJDIR)/maktabasauti_
 test-bsac-vm-fragments: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm $(OBJDIR)/maktabasauti_cli
 	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_vm_fragments.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --cli "$(OBJDIR)/maktabasauti_cli"
 
+.PHONY: test-bsac-mp4-esc-contiguous
+test-bsac-mp4-esc-contiguous: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_edits.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --contiguous
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_edits.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --fragmented --nonzero-origin --contiguous
+
+.PHONY: test-bsac-mp4-esc-composition
+test-bsac-mp4-esc-composition: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_composition.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm"
+
 .PHONY: test-bsac-fmp4-esc-edit-origin
 test-bsac-fmp4-esc-edit-origin: $(OBJDIR)/test_bsac_api $(OBJDIR)/bsac_pcm
 	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_mp4_esc_edits.py --samples "$(BSAC_SAMPLES_DIR)" --prefix "$(BSAC_SAMPLES_PREFIX)" --probe "$(OBJDIR)/test_bsac_api" --raw "$(OBJDIR)/bsac_pcm" --fragmented --nonzero-origin
@@ -2410,8 +2419,30 @@ $(OBJDIR)/test_aac_lcw: tests/test_aac_lcw.c include/sauti_aac_lcw.h src/decoder
 test-aac-lcw: $(OBJDIR)/test_aac_lcw
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_lcw
 
-AAC_BSAC_SRC := src/decoders/modern/aac/sauti_aac_bsac.c src/decoders/modern/aac/sauti_aac_bsac_arith.c src/decoders/modern/aac/sauti_aac_bsac_layers.c src/decoders/modern/aac/sauti_aac_bsac_tables.c src/decoders/modern/aac/sauti_aac_bsac_spectrum.c src/decoders/modern/aac/sauti_aac_bsac_pcm.c src/decoders/modern/aac/sauti_aac_bsac_pns.c
+AAC_BSAC_SRC := src/decoders/modern/aac/sauti_aac_bsac.c src/decoders/modern/aac/sauti_aac_ep.c src/decoders/modern/aac/sauti_aac_bsac_arith.c src/decoders/modern/aac/sauti_aac_bsac_layers.c src/decoders/modern/aac/sauti_aac_bsac_tables.c src/decoders/modern/aac/sauti_aac_bsac_spectrum.c src/decoders/modern/aac/sauti_aac_bsac_pcm.c src/decoders/modern/aac/sauti_aac_bsac_pns.c
 AAC_BSAC_SYNTAX_DEPS = $(AAC_BSAC_SRC) $(AAC_TNS_SRC) $(AAC_BANDS_SRC) $(AAC_HEADERS_ASM)
+.PHONY: test-bsac-ep-header
+test-bsac-ep-header: $(OBJDIR)/bsac_ep_header_cases
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_ep_header.py --native "$(OBJDIR)/bsac_ep_header_cases"
+
+$(OBJDIR)/bsac_ep_header_cases: tools/bsac_ep_header_cases.c include/sauti_aac_ep.h src/decoders/modern/aac/sauti_aac_ep.c | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tools/bsac_ep_header_cases.c src/decoders/modern/aac/sauti_aac_ep.c -no-pie
+
+.PHONY: test-bsac-ep-crc
+test-bsac-ep-crc: $(OBJDIR)/bsac_ep_crc_cases
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_ep_crc.py --native "$(OBJDIR)/bsac_ep_crc_cases"
+
+$(OBJDIR)/bsac_ep_crc_cases: tools/bsac_ep_crc_cases.c include/sauti_aac_ep.h src/decoders/modern/aac/sauti_aac_ep.c | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tools/bsac_ep_crc_cases.c src/decoders/modern/aac/sauti_aac_ep.c -no-pie
+
+.PHONY: test-bsac-ep-config
+test-bsac-ep-config: $(OBJDIR)/bsac_ep_config_cases $(OBJDIR)/test_aac_bsac
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_ep_config.py --native "$(OBJDIR)/bsac_ep_config_cases" --reference "$(OBJDIR)/bsac-reference/bsac_ep_config_ref"
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_aac_bsac
+
+$(OBJDIR)/bsac_ep_config_cases: tools/bsac_ep_config_cases.c include/sauti_aac_ep.h src/decoders/modern/aac/sauti_aac_ep.c | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tools/bsac_ep_config_cases.c src/decoders/modern/aac/sauti_aac_ep.c -no-pie
+
 $(OBJDIR)/test_aac_bsac_arith: tests/test_aac_bsac_arith.c include/sauti_aac_bsac.h src/decoders/modern/aac/sauti_aac_bsac_arith.c | $(OBJDIR)
 	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tests/test_aac_bsac_arith.c src/decoders/modern/aac/sauti_aac_bsac_arith.c -no-pie
 .PHONY: test-aac-bsac-arith

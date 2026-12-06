@@ -60,6 +60,20 @@ int sauti_aac_bsac_asc_parse(const uint8_t *data,size_t length,SautiAacBsacConfi
 int sauti_aac_bsac_esc_asc_parse(const uint8_t *data,size_t length,SautiAacBsacConfig *out) {
     return asc_parse(data,length,1,out);
 }
+int sauti_aac_bsac_ep_asc_parse(const uint8_t *data,size_t length,SautiAacBsacEpConfig *out){
+    SautiAacBsacEpConfig c;memset(&c,0,sizeof c);
+    if(!data||!out||!length||length>SIZE_MAX/8u)return 0;
+    int result=asc_parse(data,length,2u,&c.core);c.ep_config=2u;
+    if(result==-1){result=asc_parse(data,length,3u,&c.core);c.ep_config=3u;}
+    if(result!=1)return result;
+    size_t pos=c.core.bits;
+    if(!sauti_aac_ep_config_parse(data,length*8u,&pos,&c.protection,NULL,0,NULL,0))return 0;
+    if(c.ep_config==3u){
+        if(!get(data,length,&pos,1u,&c.direct_mapping))return 0;
+        if(!c.direct_mapping)return -1; /* reserved by ISO/IEC 14496-3 table 1.13 */
+    }
+    c.bits=pos;*out=c;return 1;
+}
 int sauti_aac_bsac_esc_join(const SautiAacBsacEsc *classes,size_t count,
     uint8_t *au,size_t capacity,size_t *length) {
     uint8_t joined[2047]={0};size_t total=0,pos=0;

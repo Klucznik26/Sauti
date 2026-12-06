@@ -109,6 +109,11 @@ static uint64_t fragment_hash(const SautiAacMp4EscIndex *x){
     if(trimmed)hash+=skip*16777619u+duration;
     else assert(skip==UINT64_MAX&&duration==UINT64_MAX);
     hash=hash*3u+(unsigned)trimmed;
+    int64_t composition=INT64_MIN;
+    int composed=sauti_aac_mp4_esc_index_composition_offset(x,&composition);
+    if(composed)hash=hash*16777619u+(uint64_t)composition;
+    else assert(composition==INT64_MIN);
+    hash=hash*3u+(unsigned)composed;
     for(unsigned c=0;c<sauti_aac_mp4_esc_index_classes(x);c++)for(uint64_t j=0;j<sauti_aac_mp4_esc_index_count(x);j++){
         assert(sauti_aac_mp4_esc_index_get(x,c,j,&offset,&bytes,&bits));hash=(hash^offset)*16777619u+bytes+bits;
     }

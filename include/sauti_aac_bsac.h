@@ -3,6 +3,7 @@
 /* Native BSAC (MPEG-4 Audio AOT 22): configuration, layer planning,
  * arithmetic decoding and spectral reconstruction. Numeric model data have
  * separate provenance; no reference decoder is linked into this module. */
+#include "sauti_aac_ep.h"
 #include "sauti_aac_tns.h"
 #include "sauti_aac_lc_synth.h"
 #include <stddef.h>
@@ -34,6 +35,17 @@ int sauti_aac_bsac_asc_parse(const uint8_t *asc, size_t length, SautiAacBsacConf
  * configuration, for use with explicit ESC inputs below. It does not enable
  * epConfig=1 in raw-AU containers, or implement CRC/FEC (epConfig=2/3). */
 int sauti_aac_bsac_esc_asc_parse(const uint8_t *asc,size_t length,SautiAacBsacConfig *out);
+/* Metadata-only epConfig=2/3 ASC. Does not enable protected AU decoding.
+ * core.bits ends after epConfig; bits includes EP config and directMapping.
+ * Returns 1 parsed, 0 malformed, -1 unsupported (including reserved
+ * directMapping=0). Outputs unchanged on failure.
+ * Class/set arrays can be extracted separately with sauti_aac_ep_config_parse
+ * starting at core.bits. Ordinary epConfig=0/1 parsers stay strict. */
+typedef struct {
+    SautiAacBsacConfig core;SautiAacEpConfig protection;
+    unsigned ep_config,direct_mapping;size_t bits;
+} SautiAacBsacEpConfig;
+int sauti_aac_bsac_ep_asc_parse(const uint8_t *asc,size_t length,SautiAacBsacEpConfig *out);
 /* One externally delimited ESC instance, MSB first. `bits` excludes byte
  * padding; unused low bits of the final byte are ignored. Caller supplies
  * present instances in category order (0..5), with no missing payload bits.

@@ -30,7 +30,7 @@ def children(data):
 
 
 def fragmented(frames, config, rate, channels, block, classes=3, segment=17,
-               mode='trun', grouped=False, fault=None, bad_fragment=1, time_origin=0, mdhd_version=0, tfdt_mode='alternate', timescales=None, fractional=False, initial_frames=0, phases=None, quantized_origin=False, start_times=None, origin_rounding='floor', edits=None, movie_timescale=None, mvhd_version=0, init_fault=None):
+               mode='trun', grouped=False, fault=None, bad_fragment=1, time_origin=0, mdhd_version=0, tfdt_mode='alternate', timescales=None, fractional=False, initial_frames=0, phases=None, quantized_origin=False, start_times=None, origin_rounding='floor', edits=None, movie_timescale=None, mvhd_version=0, init_fault=None, composition=None, composition_version=None):
     parts, pads = [[] for _ in range(classes)], [[] for _ in range(classes)]
     for i, frame in enumerate(frames):
         value = ''.join(f'{b:08b}' for b in frame)
@@ -62,7 +62,7 @@ def fragmented(frames, config, rate, channels, block, classes=3, segment=17,
         return boundary(c, i + 1) - boundary(c, i)
     ticks = [duration(c, 0) for c in range(classes)]
     empty = list(children(mux(frames[:initial_frames], config, rate, channels, block, classes=classes,
-                              reverse=True, interleaved=True, mdhd_version=mdhd_version, timescales=scales, fractional=fractional, phases=phases, edits=edits, movie_timescale=movie_timescale, mvhd_version=mvhd_version, fault=init_fault)))
+                              reverse=True, interleaved=True, mdhd_version=mdhd_version, timescales=scales, fractional=fractional, phases=phases, edits=edits, movie_timescale=movie_timescale, mvhd_version=mvhd_version, fault=init_fault, composition=composition, composition_version=composition_version)))
     init = dict(empty)[b'moov'][8:]
     defaults = [struct.pack('>IIIII', c + 1, 1, ticks[c], len(parts[c][0]), pads[c][0] << 17) for c in range(classes)]
     mvex = box(b'mvex', *(full(b'trex', 0, d) for d in defaults))
@@ -137,8 +137,12 @@ def fragmented(frames, config, rate, channels, block, classes=3, segment=17,
                             f |= 0x100;record += struct.pack('>I', actual_duration)
                         assert len(parts[c][i]) == len(parts[c][begin])
                         assert pads[c][i] == pads[c][begin]
-                    if active == 'cts' and c == 0:
-                        f |= 0x800;record += struct.pack('>I', 1)
+                    if composition is not None or active in ('cts', 'cts_change'):
+                        shift = 0 if composition is None else composition[c]
+                        if active in ('cts', 'cts_change') and c == 0:
+                            shift += 1
+                        version = (1 if shift < 0 else 0) if composition_version is None else composition_version[c] if isinstance(composition_version, list) else composition_version
+                        f |= 0x800 | version << 24;record += struct.pack('>I', shift & 0xffffffff)
                     if active == 'reserved' and c == 0:
                         f |= 2
                     if active == 'offset' and c == 0:

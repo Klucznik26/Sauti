@@ -634,7 +634,7 @@ static SautiAacMp4Index *index_new(const SautiAacMp4Alloc *a,const uint8_t *moov
 SautiAacMp4Index *sauti_aac_mp4_index_new(const SautiAacMp4Alloc *a,const uint8_t *data,size_t size,SautiAacMp4Info *info){
     return index_new(a,data,size,info,0,NULL);
 }
-struct SautiAacMp4EscIndex { SautiAacMp4Alloc a;unsigned classes;SautiAacMp4Index *track[6];uint32_t id[6],depends[6],duration[6],flags[6];uint64_t next_time[6],edit_start,edit_duration,edit_skip;uint32_t timescale[6],frame_ticks[6],remainder[6],phase_lo[6],phase_hi[6],rate;int fragmented,clock_known; };
+struct SautiAacMp4EscIndex { SautiAacMp4Alloc a;unsigned classes;SautiAacMp4Index *track[6];uint32_t id[6],depends[6],duration[6],flags[6];uint64_t next_time[6],edit_start,edit_duration,edit_skip;uint32_t timescale[6],frame_ticks[6],remainder[6],phase_lo[6],phase_hi[6],rate;int64_t composition;int fragmented,clock_known,composition_known; };
 void sauti_aac_mp4_esc_index_free(SautiAacMp4EscIndex *x){
     if(x){SautiAacMp4Alloc a=x->a;for(unsigned c=0;c<x->classes;c++)sauti_aac_mp4_index_free(x->track[c]);a.free(a.user,x);}
 }
@@ -683,24 +683,71 @@ static int esc_unique_child(View parent,uint32_t type,View *out){
     }
     return pos==parent.n?seen:-1;
 }
-/* One positive unit-rate edit, no empty/dwell/repeated segments. The media
- * start and movie duration must resolve exactly to core PCM sample counts. */
+/* A fixed composition shift is shared by every AU/class. Convert signed
+ * v1 or unsigned v0 ticks exactly, without implementation-defined casts. */
+static int esc_composition_samples(uint32_t raw,unsigned version,uint32_t scale,uint32_t rate,int64_t *offset){
+    int negative=version&&(raw&0x80000000u);uint64_t magnitude=negative?(uint64_t)(UINT32_MAX-raw)+1u:raw,value;
+    if(!esc_edit_samples(magnitude,scale,rate,&value)||value>(uint64_t)INT64_MAX)return 0;
+    *offset=negative?-(int64_t)value:(int64_t)value;return 1;
+}
+static int esc_track_composition(View stbl,size_t samples,uint32_t scale,uint32_t rate,int64_t *offset){
+    View ctts;*offset=0;
+    int have=esc_unique_child(stbl,FOURCC('c','t','t','s'),&ctts);
+    if(have<=0)return have==0;
+    if(ctts.n<8u||(be32(ctts.p)!=0u&&be32(ctts.p)!=0x1000000u))return 0;
+    uint32_t entries=be32(ctts.p+4);uint64_t units=0;
+    if((size_t)entries!=(ctts.n-8u)/8u||(ctts.n-8u)%8u)return 0;
+    for(uint32_t i=0;i<entries;i++){
+        uint32_t n=be32(ctts.p+8u+(size_t)i*8u);int64_t value;
+        if(!n||n>samples-units||!esc_composition_samples(be32(ctts.p+12u+(size_t)i*8u),ctts.p[0],scale,rate,&value)||
+           (i&&value!=*offset))return 0;
+        *offset=value;units+=n;
+    }
+    return units==samples;
+}
+/* edit_start - (decode_origin + composition), including negative first PTS,
+ * without forming a signed/overflowing absolute presentation timestamp. */
+static int esc_relative_edit(uint64_t start,uint64_t origin,int64_t composition,uint64_t duration,uint64_t *skip){
+    uint64_t value;
+    if(composition>=0){
+        uint64_t shift=(uint64_t)composition;
+        if(start<origin||start-origin<shift)return 0;
+        value=start-origin-shift;
+    }else{
+        uint64_t shift=(uint64_t)(-(composition+1))+1u;
+        if(start>=origin){if(start-origin>UINT64_MAX-shift)return 0;value=start-origin+shift;}
+        else{if(origin-start>shift)return 0;value=shift-(origin-start);}
+    }
+    if(value>UINT64_MAX-duration)return 0;
+    *skip=value;return 1;
+}
+/* Positive contiguous unit-rate segments collapse to one PCM range. Each
+ * boundary must resolve exactly; no empty/dwell/repeated/reordered audio. */
 static int esc_track_edit(View moov,View trak,uint32_t media_scale,uint32_t rate,uint64_t *skip,uint64_t *duration){
     View edts,elst,mvhd;*skip=*duration=0;
     int have=esc_unique_child(trak,FOURCC('e','d','t','s'),&edts);
     if(have<=0)return have==0;
     if(esc_unique_child(edts,FOURCC('e','l','s','t'),&elst)!=1||elst.n<8u||
-       (be32(elst.p)!=0u&&be32(elst.p)!=0x1000000u)||be32(elst.p+4)!=1u||
+       (be32(elst.p)!=0u&&be32(elst.p)!=0x1000000u)||
        esc_unique_child(moov,FOURCC('m','v','h','d'),&mvhd)!=1||mvhd.n<20u||
        (be32(mvhd.p)!=0u&&be32(mvhd.p)!=0x1000000u)||
        (mvhd.p[0]&&mvhd.n<32u))return 0;
     uint32_t movie_scale=be32(mvhd.p+(mvhd.p[0]?20u:12u));
-    unsigned v=elst.p[0];if(elst.n!=(v?28u:20u))return 0;
-    const uint8_t *q=elst.p+8u;
-    uint64_t segment=v?be64(q):be32(q),start=v?be64(q+8u):be32(q+4u);
-    if((v?(start>>63):(start>>31))||be32(q+(v?16u:8u))!=0x10000u||!segment||
-       !esc_edit_samples(start,media_scale,rate,skip)||
-       !esc_edit_samples(segment,movie_scale,rate,duration)||!*duration)return 0;
+    unsigned v=elst.p[0];size_t width=v?20u:12u;uint32_t count=be32(elst.p+4);
+    if(!count||(size_t)count!=(elst.n-8u)/width||(elst.n-8u)%width)return 0;
+    uint64_t movie_total=0;
+    for(uint32_t i=0;i<count;i++){
+        const uint8_t *q=elst.p+8u+(size_t)i*width;
+        uint64_t segment=v?be64(q):be32(q),start=v?be64(q+8u):be32(q+4u),begin,length;
+        if((v?(start>>63):(start>>31))||be32(q+(v?16u:8u))!=0x10000u||!segment||
+           !esc_edit_samples(start,media_scale,rate,&begin)||
+           !esc_edit_samples(segment,movie_scale,rate,&length)||!length||
+           segment>UINT64_MAX-movie_total||begin>UINT64_MAX-length)return 0;
+        if(!i)*skip=begin;
+        else if(*skip>UINT64_MAX-*duration||begin!=*skip+*duration)return 0;
+        if(length>UINT64_MAX-*duration)return 0;
+        *duration+=length;movie_total+=segment;
+    }
     return 1;
 }
 SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const uint8_t *data,size_t size,SautiAacMp4Info *info){
@@ -732,9 +779,9 @@ SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const
         /* Coarse clocks may assign zero ticks to an AU. Count/byte progress
          * is independent of DTS; the phase interval still enforces cadence. */
         x->phase_hi[c]=mi.sample_rate-1u;
-        uint64_t skip=0,duration=0,total=(uint64_t)t->n*(mi.frame480?960u:1024u);
+        uint64_t skip=0,duration=0;
         if(!esc_track_edit(moov,trak,x->timescale[c],mi.sample_rate,&skip,&duration)||
-           (duration&&(skip>UINT64_MAX-duration||(!x->fragmented&&(skip>=total||duration>total-skip)))))goto fail;
+           (duration&&skip>UINT64_MAX-duration))goto fail;
         if(c&&(skip!=common.skip_samples||duration!=common.duration_samples))goto fail;
         if(!c){common.skip_samples=skip;common.duration_samples=duration;}
         if(!t->n){
@@ -757,7 +804,13 @@ SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const
             if(x->next_time[c]>UINT64_MAX-elapsed)goto fail;
             x->next_time[c]+=elapsed;units+=n;
         }
-        if(units!=t->n||find_child(stbl,FOURCC('c','t','t','s'),&v))goto fail;
+        if(units!=t->n)goto fail;
+        int64_t composition;
+        if(!esc_track_composition(stbl,t->n,x->timescale[c],mi.sample_rate,&composition))goto fail;
+        if(t->n){
+            if(x->composition_known&&composition!=x->composition)goto fail;
+            x->composition=composition;x->composition_known=1;
+        }
         if(find_child(trak,FOURCC('t','r','e','f'),&tref)&&find_child(tref,FOURCC('d','p','n','d'),&dpnd)){
             if(dpnd.n!=4u||!(x->depends[c]=be32(dpnd.p)))goto fail;
         }
@@ -805,8 +858,17 @@ SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const
     x->rate=common.sample_rate;
     x->edit_start=common.skip_samples;x->edit_duration=common.duration_samples;x->edit_skip=common.skip_samples;
     x->clock_known=x->track[0]->n!=0;
+    if(x->edit_duration&&x->clock_known){
+        uint64_t total=(uint64_t)x->track[0]->n*(common.frame480?960u:1024u);
+        if(!esc_relative_edit(x->edit_start,0,x->composition,x->edit_duration,&x->edit_skip)||
+           (!x->fragmented&&(x->edit_skip>=total||x->edit_duration>total-x->edit_skip)))goto fail;
+    }
     *info=common;return x;
 fail:sauti_aac_mp4_esc_index_free(x);return NULL;
+}
+int sauti_aac_mp4_esc_index_composition_offset(const SautiAacMp4EscIndex *x,int64_t *offset){
+    if(!x||!offset||!x->composition_known)return 0;
+    *offset=x->composition;return 1;
 }
 int sauti_aac_mp4_esc_index_trim(const SautiAacMp4EscIndex *x,uint64_t *skip,uint64_t *duration){
     if(!x||!skip||!duration||!x->edit_duration||!x->clock_known)return 0;
@@ -861,7 +923,7 @@ static int esc_origin_intersect(EscOriginCell *cell,uint64_t time,uint32_t scale
 }
 int sauti_aac_mp4_esc_index_add_moof(SautiAacMp4EscIndex *x,uint64_t start,const uint8_t *data,size_t size){
     if(!x||!x->fragmented||!data||start>(uint64_t)INT64_MAX)return 0;
-    size_t before[6],pos=0;uint64_t added=0,ends[6],edit_origin=0;uint32_t lows[6],highs[6];int have_edit_origin=0;unsigned seen=0,modes=7u;EscOriginCell origins[3]={0};View moof={data,size};Box box;
+    size_t before[6],pos=0;uint64_t added=0,ends[6],edit_origin=0;uint32_t lows[6],highs[6];int have_edit_origin=0,composition_known=x->composition_known;int64_t composition=x->composition;unsigned seen=0,modes=7u;EscOriginCell origins[3]={0};View moof={data,size};Box box;
     for(unsigned c=0;c<x->classes;c++)before[c]=x->track[c]->n;
     while(next_box(moof,&pos,&box))if(box.type==FOURCC('t','r','a','f')){
         View traf={data+box.payload,box.end-box.payload},tfhd,tfdt;unsigned cls=x->classes;
@@ -891,7 +953,7 @@ int sauti_aac_mp4_esc_index_add_moof(SautiAacMp4EscIndex *x,uint64_t start,const
          * exactly the same origin on the core PCM sample grid. */
         if(x->edit_duration&&!x->clock_known){
             uint64_t origin;
-            if(!esc_edit_samples(time,x->timescale[cls],x->rate,&origin)||origin>x->edit_start||
+            if(!esc_edit_samples(time,x->timescale[cls],x->rate,&origin)||
                (have_edit_origin&&origin!=edit_origin))goto fail;
             edit_origin=origin;have_edit_origin=1;
         }
@@ -932,7 +994,10 @@ int sauti_aac_mp4_esc_index_add_moof(SautiAacMp4EscIndex *x,uint64_t start,const
                 if(f&0x100u){d=be32(r+ro);ro+=4u;}
                 if(f&0x200u){b=be32(r+ro);ro+=4u;}
                 if(f&0x400u){s=be32(r+ro);ro+=4u;}
-                if((f&0x800u)&&be32(r+ro)!=0)goto fail;
+                int64_t shift;
+                if(!esc_composition_samples((f&0x800u)?be32(r+ro):0u,f>>24,x->timescale[cls],x->rate,&shift)||
+                   (composition_known&&shift!=composition))goto fail;
+                composition=shift;composition_known=1;
                 if(!esc_clock_run(x->frame_ticks[cls],x->remainder[cls],x->rate,1u,d,&lo,&hi)||
                    end_time>UINT64_MAX-d||!b||b>2047u||cursor>(uint64_t)INT64_MAX-b)goto fail;
                 end_time+=d;
@@ -946,8 +1011,11 @@ int sauti_aac_mp4_esc_index_add_moof(SautiAacMp4EscIndex *x,uint64_t start,const
         ends[cls]=end_time;lows[cls]=lo;highs[cls]=hi;
     }
     if(pos!=size||seen!=(1u<<x->classes)-1u||!added)goto fail;
+    uint64_t edit_skip=x->edit_skip;
+    if(x->edit_duration&&!x->clock_known&&
+       !esc_relative_edit(x->edit_start,edit_origin,composition,x->edit_duration,&edit_skip))goto fail;
     for(unsigned c=0;c<x->classes;c++){x->next_time[c]=ends[c];x->phase_lo[c]=lows[c];x->phase_hi[c]=highs[c];}
-    if(x->edit_duration&&!x->clock_known)x->edit_skip=x->edit_start-edit_origin;
+    x->edit_skip=edit_skip;x->composition=composition;x->composition_known=composition_known;
     x->clock_known=1;
     return 1;
 fail:for(unsigned c=0;c<x->classes;c++)x->track[c]->n=before[c];return 0;

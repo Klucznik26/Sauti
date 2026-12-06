@@ -71,19 +71,25 @@ void sauti_aac_mp4_index_free(SautiAacMp4Index *idx);
  * shared floor, ceil or nearest (ties upward) convention. Subsequent DTS must
  * continue exactly. All phases consistent with durations are retained;
  * phase is never reset between moofs.
- * MP4/fMP4 admits one positive unit-rate elst v0/v1 segment per class,
- * with identical exact core-sample trim bounds. Edited fMP4 origins must
- * resolve to the same core PCM sample in all classes, at/before media_time.
+ * MP4/fMP4 admits positive contiguous unit-rate elst v0/v1 segments per
+ * class, collapsing to identical exact core-sample trim bounds. Edited fMP4 origins must
+ * resolve to the same core PCM sample in all classes. After composition
+ * shift, the first presentation sample must be at/before edit media_time.
  * Query index_trim after anchoring; the adapter checks source bounds after
- * indexing or when live input ends. No ctts. mvex/trex may initialize fragment defaults.
+ * indexing or when live input ends. ctts v0/v1 and trun composition offsets
+ * admit one constant exact core-sample shift shared by all AUs/classes.
+ * mvex/trex may initialize fragment defaults.
  * Metadata only; each get returns exact payload bits for the full source;
- * info.skip_samples/duration_samples describe the decoded PCM trim.
+ * info retains absolute edit start/duration; index_trim returns PCM trim.
  * info contains the normalized epConfig=0 core ASC after class reassembly. */
 typedef struct SautiAacMp4EscIndex SautiAacMp4EscIndex;
 SautiAacMp4EscIndex *sauti_aac_mp4_esc_index_new(const SautiAacMp4Alloc *a,const uint8_t *moov,size_t size,SautiAacMp4Info *info);
 void sauti_aac_mp4_esc_index_free(SautiAacMp4EscIndex *index);
 unsigned sauti_aac_mp4_esc_index_classes(const SautiAacMp4EscIndex *index);
 uint64_t sauti_aac_mp4_esc_index_count(const SautiAacMp4EscIndex *index);
+/* 1: fixed signed composition shift in core PCM samples. 0: no source AU
+ * indexed yet; output unchanged. An omitted offset is zero once anchored. */
+int sauti_aac_mp4_esc_index_composition_offset(const SautiAacMp4EscIndex *index,int64_t *offset);
 /* 1: normalized explicit edit in core PCM samples, relative to the first
  * source AU. 0: no edit or first fragment not anchored; outputs unchanged.
  * info from index_new contains absolute edit time; this query supplies the

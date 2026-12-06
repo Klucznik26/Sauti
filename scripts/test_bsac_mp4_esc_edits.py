@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One exact, synchronized unit-rate edit for BSAC ESC MP4/fMP4.
+"""Exact synchronized unit-rate edits for BSAC ESC MP4/fMP4.
 
 Expected PCM is sliced only after decoding all raw AUs, retaining priming/PNS.
 ESC bit partitions are synthetic transport tests, not protected conformance media.
@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import itertools
 import json
+import math
 from pathlib import Path
 import struct
 import subprocess
@@ -22,12 +23,28 @@ def elst(version, segment, start, speed=0x10000, count=1, flags=0):
     return struct.pack('>II', version << 24 | flags, count) + entry
 
 
+
+def contiguous_elst(version, start, duration, media_scale, movie_scale, rate, parts):
+    media_unit = rate // math.gcd(rate, media_scale)
+    movie_unit = rate // math.gcd(rate, movie_scale)
+    unit = media_unit * movie_unit // math.gcd(media_unit, movie_unit)
+    cuts = sorted({0, duration} | {duration * i // parts // unit * unit for i in range(1, parts)})
+    entries = []
+    for lo, hi in zip(cuts, cuts[1:]):
+        assert (start + lo) * media_scale % rate == 0 and (hi - lo) * movie_scale % rate == 0
+        entries.append(((hi - lo) * movie_scale // rate, (start + lo) * media_scale // rate))
+    if any(segment > 0xffffffff or begin > 0x7fffffff for segment, begin in entries):
+        version = 1
+    return struct.pack('>II', version << 24, len(entries)) + b''.join(elst(version, segment, begin)[8:] for segment, begin in entries)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--samples', type=Path, required=True)
     p.add_argument('--prefix', default='')
     p.add_argument('--fragmented', action='store_true', help='fragmented and hybrid sources with zero media origin')
     p.add_argument('--nonzero-origin', action='store_true', help='absolute edits and nonzero exact first DTS (requires --fragmented)')
+    p.add_argument('--contiguous', action='store_true', help='split edits into adjacent segments, independently per class')
     p.add_argument('--probe', type=Path, default=ROOT / 'build/test_bsac_api')
     p.add_argument('--raw', type=Path, default=ROOT / 'build/bsac_pcm')
     a = p.parse_args()
@@ -55,7 +72,7 @@ def main():
 
         def check(name, frames, rate=4, channels=1, block=1024, scales=None, skip=None,
                   duration=None, movie_scale=None, mvhd=0, oom=False, fault=None, use_edits=True,
-                  initial=0, segment=17, fields='trun', bounded=True, origin=None, tfdt='alternate'):
+                  initial=0, segment=17, fields='trun', bounded=True, origin=None, tfdt='alternate', parts=None, shift=0):
             nonlocal count
             hz = RATES[rate]
             scales = [hz, hz * 2, hz * 3] if scales is None else scales
@@ -65,11 +82,18 @@ def main():
             assert duration > 0 and duration * movie_scale % hz == 0
             if origin is None:
                 origin = hz * ((1 << 32) - 4096) + (17 if all(s % hz == 0 for s in scales) else 0) if a.nonzero_origin and not initial else 0
-            assert all((origin + skip) * s % hz == 0 for s in scales)
-            edits = [elst(1 if max(duration * movie_scale // hz, (origin + skip) * s // hz) > 0x7fffffff else i % 2,
-                          duration * movie_scale // hz, (origin + skip) * s // hz) for i, s in enumerate(scales)]
+            start = origin + skip + shift
+            assert start >= 0 and all(start * s % hz == 0 and shift * s % hz == 0 for s in scales)
+            edits = []
+            for i, scale in enumerate(scales):
+                version = 1 if max(duration * movie_scale // hz, start * scale // hz) > 0x7fffffff else i % 2
+                if a.contiguous or parts is not None:
+                    edits.append(contiguous_elst(version, start, duration, scale, movie_scale, hz, parts or (2 + i * 2)))
+                else:
+                    edits.append(elst(version, duration * movie_scale // hz, start * scale // hz))
             options = dict(classes=len(scales), timescales=scales, fractional=True, mdhd_version=mvhd,
-                           edits=edits if use_edits else None, movie_timescale=movie_scale, mvhd_version=mvhd)
+                           edits=edits if use_edits else None, movie_timescale=movie_scale, mvhd_version=mvhd,
+                           composition=[shift * s // hz for s in scales] if shift else None)
             if a.fragmented:
                 data = fragmented(frames, asc(rate, block == 960, channels), hz, channels, block,
                                   initial_frames=initial, segment=segment, mode=fields, init_fault=fault, time_origin=origin, tfdt_mode=tfdt, **options)
@@ -131,6 +155,13 @@ def main():
 
 
 
+        if a.contiguous:
+            for shift in (-13, 13):
+                check(f'contiguous presentation edit shift={shift}', [frame] * 131, channels=2, parts=17, shift=shift, oom=True)
+            check('long contiguous list', [frame] * 131, channels=2, parts=1024, oom=True)
+            if a.fragmented:
+                check('zero-origin contiguous list', [frame] * 131, channels=2, origin=0, parts=5, oom=True)
+
         frames = [quiet(1)] * 7
         hz, block, skip, duration = 44100, 1024, 1037, 7 * 1024 - 1037 - 7
         config = asc(4, False, 1)
@@ -159,7 +190,7 @@ def main():
             ('elst flags', elst(1, duration, skip, flags=1)),
             ('elst version', elst(2, duration, skip)),
             ('empty count', elst(1, duration, skip, count=0)),
-            ('multiple segments', elst(1, duration, skip, count=2) + good[0][8:]),
+            ('repeated segments', elst(1, duration, skip, count=2) + good[0][8:]),
             ('negative media time', elst(1, duration, -1)),
             ('negative v0 media time', elst(0, duration, -1)),
             ('dwell rate', elst(1, duration, skip, speed=0)),
@@ -183,6 +214,29 @@ def main():
         reject('fragmented edit past EOF', edits=[elst(1, len(frames) * block, skip)] * 3, fragments=True)
         for fault in ('duplicate_elst', 'duplicate_edts', 'duplicate_mvhd'):
             reject(fault, fault=fault)
+        if a.contiguous:
+            half = duration // 2
+            def sequence(entries):
+                return struct.pack('>II', 0x1000000, len(entries)) + b''.join(elst(1, segment, begin, speed=speed)[8:] for segment, begin, speed in entries)
+            for name, entries in (
+                ('gap', [(half, skip, 0x10000), (duration - half, skip + half + 1, 0x10000)]),
+                ('overlap', [(half, skip, 0x10000), (duration - half, skip + half - 1, 0x10000)]),
+                ('reordered', [(half, skip, 0x10000), (duration - half, skip - 1, 0x10000)]),
+                ('zero segment', [(0, skip, 0x10000), (duration, skip, 0x10000)]),
+                ('empty segment', [(1, -1, 0x10000), (duration, skip, 0x10000)]),
+                ('later rate change', [(half, skip, 0x10000), (duration - half, skip + half, 0x20000)]),
+            ):
+                reject(name, edits=[sequence(entries), good[1], good[2]])
+            # The combined movie duration is integral; each half-sample segment is not.
+            reject('fractional internal movie boundary', edits=[sequence([(1, 2 * skip, 0x10000), (2 * duration - 1, 2 * skip + 1, 0x10000)])] * 3,
+                   movie=2 * hz, scales=[2 * hz] * 3)
+            # The first edit ends on a sample, but the next media_time does not.
+            reject('fractional internal media boundary', edits=[sequence([(1, 2 * skip, 0x10000), (duration - 1, 2 * skip + 3, 0x10000)])] * 3,
+                   scales=[2 * hz] * 3)
+            huge = (1 << 64) - 1
+            first = (huge // 0xffffffff) * hz
+            reject('movie duration accumulation overflow', edits=[sequence([(huge, 0, 0x10000), (huge, first, 0x10000)])] * 3,
+                   movie=0xffffffff)
         if a.fragmented:
             reject('edit starts before source origin', origin=skip + 1)
             reject('edit endpoint overflow', edits=[elst(1, (1 << 63) + 1, (1 << 63) - 1)] * 3)

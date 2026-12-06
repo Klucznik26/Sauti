@@ -105,6 +105,52 @@ static void tests_asc(void) {
     bad_asc(asc(4,1,0,1,0,0,1),-1);
     for (unsigned ep=1;ep<4;ep++) bad_asc(asc(4,1,0,0,ep,0,0),-1);
 }
+static void tests_ep_asc(void) {
+    unsigned cases=0,reserved=0;
+    for(unsigned r=0;r<13;r++)for(unsigned channels=1;channels<=2;channels++)
+    for(unsigned small=0;small<2;small++)for(unsigned ext=0;ext<2;ext++)
+    for(unsigned ep=2;ep<=3;ep++)for(unsigned dm=0;dm<(ep==3?2u:1u);dm++)
+    for(unsigned it=0;it<3;it++)for(unsigned frames=1;frames<=7;frames+=3){
+        Writer w=asc(r,channels,small,ext,ep,0,0);size_t core_end=w.pos;
+        put(&w,8,1);put(&w,2,it);put(&w,3,1);put(&w,3,frames);put(&w,6,2);
+        for(unsigned j=0;j<2;j++){
+            unsigned le=j?0u:ext,re=j?0u:r%2u,ce=j?0u:channels-1u;
+            put(&w,1,le);put(&w,1,re);put(&w,1,ce);
+            if(frames!=1)put(&w,1,1);
+            put(&w,2,j?1u:0u);if(!j)put(&w,1,1);
+            if(it==2)put(&w,2,j?1u:2u);
+            put(&w,1,j);put(&w,le?4u:16u,le?15u:65535u);
+            if(!re)put(&w,j?7u:5u,j?127u:24u);
+            if(!ce)put(&w,5,j?17u:18u);
+        }
+        put(&w,1,1);put(&w,6,1);put(&w,6,0);
+        put(&w,1,1);put(&w,5,24);put(&w,5,18);put(&w,7,127);size_t protection_end=w.pos;
+        if(ep==3)put(&w,1,dm);
+        SautiAacBsacEpConfig c,before;memset(&before,0xa5,sizeof before);c=before;
+        size_t bytes=(w.pos+7u)/8u;
+        if(ep==3u&&!dm){
+            assert(sauti_aac_bsac_ep_asc_parse(w.b,bytes,&c)==-1&&!memcmp(&c,&before,sizeof c));
+            bad_asc(w,-1);reserved++;continue;
+        }
+        assert(sauti_aac_bsac_ep_asc_parse(w.b,bytes,&c)==1);
+        assert(c.ep_config==ep&&c.direct_mapping==dm&&c.bits==w.pos&&c.core.bits==core_end);
+        assert(c.core.channels==channels&&c.core.frame_samples==(small?960u:1024u)&&c.core.rate_index==r);
+        assert(c.protection.start_bit==core_end&&c.protection.bits==protection_end&&c.protection.set_count==1&&c.protection.class_count==2);
+        assert(c.protection.rs_capability==127&&c.protection.header_rate==24&&c.protection.header_crc==18);
+        SautiAacEpConfig cfg;SautiAacEpSet set;SautiAacEpClass cl[2];size_t pos=core_end;
+        assert(sauti_aac_ep_config_parse(w.b,protection_end,&pos,&cfg,&set,1,cl,2));
+        assert(set.class_count==2&&set.reordered==1&&cl[0].output_order==1&&cl[1].output_order==0);
+        assert(cl[0].termination==1&&cl[1].termination==0&&cl[1].rate==127&&cl[1].crc==17);
+        bad_asc(w,-1);
+        for(size_t n=0;n<bytes;n++){
+            c=before;assert(sauti_aac_bsac_ep_asc_parse(w.b,n,&c)!=1&&!memcmp(&c,&before,sizeof c));
+        }
+        Writer bad=w;bad.pos=core_end+8u;put(&bad,2,3);c=before;
+        assert(sauti_aac_bsac_ep_asc_parse(bad.b,bytes,&c)==0&&!memcmp(&c,&before,sizeof c));
+        cases++;
+    }
+    printf("BSAC EP ASC: %u configurations, %u reserved directMapping rejections and atomic truncation passed\n",cases,reserved);
+}
 static void tests_headers(void) {
     for (unsigned r=0;r<13;r++) for (unsigned small=0;small<2;small++)
     for (unsigned channels=1;channels<=2;channels++) for (unsigned seq=0;seq<4;seq++)
@@ -174,6 +220,6 @@ static void malformed_and_fuzz(void) {
     }
 }
 int main(void) {
-    tests_asc(); tests_headers(); malformed_and_fuzz();
+    tests_asc(); tests_ep_asc(); tests_headers(); malformed_and_fuzz();
     puts("native BSAC syntax: all passed"); return 0;
 }

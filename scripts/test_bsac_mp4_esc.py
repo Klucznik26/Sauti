@@ -29,7 +29,7 @@ def desc(tag, body):
     return bytes((tag, len(body))) + body
 
 
-def mux(frames, config, rate, channels, block, classes=3, reverse=False, fault=None, interleaved=False, gap=0, faststart=True, mdat_per_au=False, mdhd_version=0, timescales=None, fractional=False, phases=None, first_durations=None, edits=None, movie_timescale=None, mvhd_version=0):
+def mux(frames, config, rate, channels, block, classes=3, reverse=False, fault=None, interleaved=False, gap=0, faststart=True, mdat_per_au=False, mdhd_version=0, timescales=None, fractional=False, phases=None, first_durations=None, edits=None, movie_timescale=None, mvhd_version=0, composition=None, composition_version=None, ctts_tables=None):
     phases = [0] * classes if phases is None else phases
     assert len(phases) == classes and all(0 <= phase < rate for phase in phases)
     data = [[] for _ in range(classes)]
@@ -108,8 +108,19 @@ def mux(frames, config, rate, channels, block, classes=3, reverse=False, fault=N
             if fault == 'missing_pad' and c == 0:
                 padb = b''
             stbl = box(b'stbl', stsd, stts, stsc, stsz, stco, padb)
+            composition_box = b''
+            if composition is not None:
+                value = composition[c]
+                version = (1 if value < 0 else 0) if composition_version is None else composition_version[c] if isinstance(composition_version, list) else composition_version
+                runs = [(n // 2, value), (n - n // 2, value)] if n > 2 else [(n, value)] if n else []
+                composition_box = box(b'ctts', struct.pack('>II', version << 24, len(runs)), *(struct.pack('>II', count, offset & 0xffffffff) for count, offset in runs))
+            if ctts_tables is not None and ctts_tables[c] is not None:
+                composition_box = box(b'ctts', ctts_tables[c])
             if fault == 'ctts' and c == 0:
-                stbl = box(b'stbl', stsd, stts, stsc, stsz, stco, padb, full(b'ctts', struct.pack('>III', 1, n, 0)))
+                composition_box = full(b'ctts', struct.pack('>III', 1, n, 1))
+            if fault == 'duplicate_ctts' and c == 0:
+                composition_box += composition_box
+            stbl = box(b'stbl', stsd, stts, stsc, stsz, stco, padb, composition_box)
             minf = box(b'minf', full(b'smhd', b'\0' * 4), box(b'dinf', full(b'dref', struct.pack('>I', 1), box(b'url ', b'\0\0\0\1'))), stbl)
             elapsed = sum(durations)
             mdhd = box(b'mdhd', struct.pack('>IQQIQHH', 0x1000000, 0x100000001, 0x100000002, scale, elapsed, 0, 0)) if mdhd_version == 1 else full(b'mdhd', struct.pack('>IIIIHH', 0, 0, scale, elapsed, 0, 0))
