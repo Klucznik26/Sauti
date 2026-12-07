@@ -7,8 +7,8 @@ typedef struct {
     uint64_t boundary_cycle;
     uint16_t period;
     bool boundary_valid;
-    uint64_t half_cycle,tail_next_cycle;
-    bool half_valid,fresh_entry,tail_pending,tail_fresh;
+    uint64_t half_cycle,tail_next_cycle,byte_cycle;
+    bool half_valid,fresh_entry,tail_pending,tail_fresh,byte_valid;
     uint8_t tail_y;
     Atari8MptMd1Frame tail_write;
     Atari8MptMd1 tail_stream;
@@ -103,4 +103,18 @@ Atari8MptResult atari8_mpt_md1_clock_sync_boundary(const Atari8MptMd1Clock *s,
 Atari8MptResult atari8_mpt_md1_clock_resume_sync(Atari8MptMd1Clock *s,
     const Atari8MptMd1 *stream,uint64_t entry_cycle,Atari8MptMd1HalfChange change,
     Atari8MptMd1SyncPoint point);
+/* Immediately after a real lower STA, before INY/pointer/page update.
+ * Also valid for the final byte, although the logical stream is already EOF.
+ * A transient lower write created by resume_half/sync is not accepted here.
+ * Resume executes the pending pointer tail in the model and atomically
+ * commits BOTH stream and clock, with no additional DAC write. At old Y=255
+ * a new trigger advances its NEW pointer, skipping/ending its first page.
+ * Preserve A/X/Y/P during music; supply its final trigger/cancel/keep action.
+ * Logical EOF can precede physical CZYSMP clearing at this checkpoint.
+ * Native controller actions depend on ownership, not that early EOF flag.
+ * This API still does not model arbitrary IRQ placement or ISR duration. */
+Atari8MptResult atari8_mpt_md1_clock_byte_boundary(const Atari8MptMd1Clock *s,
+    const Atari8MptMd1 *stream,uint64_t *cycle);
+Atari8MptResult atari8_mpt_md1_clock_resume_byte(Atari8MptMd1Clock *s,
+    Atari8MptMd1 *stream,uint64_t entry_cycle,Atari8MptMd1HalfChange change);
 #endif

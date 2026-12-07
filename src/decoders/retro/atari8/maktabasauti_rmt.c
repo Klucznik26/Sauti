@@ -11,6 +11,7 @@ typedef struct {
     const maktabasauti_host_t *host;
     Atari8RmtStream *stream;
     unsigned channels;
+    uint64_t seek_limit;
     bool text_latin1, text_atascii;
     bool explicit_song_line;
     uint8_t selected_song, selected_line;
@@ -21,7 +22,8 @@ typedef struct {
 } RmtCodec;
 
 typedef struct {
-    uint32_t rate, loops, start_line, subsong, fastplay;
+    uint32_t rate, loops, start_line, subsong, fastplay,seek_seconds;
+    bool explicit_seek_limit;
     bool ntsc, explicit_clock, infinite, explicit_loops, explicit_rmt_loops, text_latin1, text_atascii;
     bool explicit_start_line, explicit_subsong, timed_writes, control_loop;
     uint8_t song_lines[256];
@@ -151,6 +153,11 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     s=host->option(host->user,"sample_rate");
     if (!s) s=host->option(host->user,"rmt.sample_rate");
     if (s && (!number(s,192000,&out->rate) || out->rate<8000u)) return false;
+    s=host->option(host->user,"rmt.seek_limit_seconds");
+    if (s) {
+        if (!number(s,UINT32_MAX,&out->seek_seconds)) return false;
+        out->explicit_seek_limit=true;
+    }
     s=host->option(host->user,"rmt.fastplay");
     if (s && (!number(s,32767u,&out->fastplay) || !out->fastplay)) return false;
     s=host->option(host->user,"rmt.clock");
@@ -447,6 +454,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     allocator=(Atari8RmtAllocator){(void *)host,host_alloc,host_free};
     result=atari8_rmt_stream_open_alloc(&codec->stream,data,size,config.start_line,config.rate,config.ntsc,&allocator);
     if (result!=ATARI8_RMT_OK) { host->free(host->user,codec); return map_result(result); }
+    codec->seek_limit=config.explicit_seek_limit ? (uint64_t)config.seek_seconds*config.rate : UINT64_MAX;
+    atari8_rmt_stream_set_seek_limit(codec->stream,codec->seek_limit);
     if (config.fastplay) {
         result=atari8_rmt_stream_set_fastplay(codec->stream,(uint16_t)config.fastplay);
         if (result!=ATARI8_RMT_OK) { atari8_rmt_stream_close(codec->stream); host->free(host->user,codec); return map_result(result); }
@@ -538,6 +547,9 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_seek(void *state,
         return MAKTABASAUTI_E_INVALID_ARGUMENT;
     if (atari8_rmt_stream_length(codec->stream,&length) && frame>length)
         return MAKTABASAUTI_E_OUT_OF_RANGE;
+    /* The host keeps OUT_OF_RANGE non-sticky; a policy rejection must not
+     * poison an otherwise healthy stream or overwrite its terminal error. */
+    if (frame>codec->seek_limit) return MAKTABASAUTI_E_OUT_OF_RANGE;
     result=atari8_rmt_stream_seek(codec->stream,frame);
     /* Stream seek is transactional: a failed replay leaves the old player
      * usable, including any terminal status already associated with it. */

@@ -1119,8 +1119,8 @@ PCM emitted by a scheduler interval, supports arbitrary read sizes,
 reports the consumed position, exposes optional declared length and
 seeks by replay into a private replacement state. The old stream
 survives failed seeks. Mono frames are padded with a zero right sample.
-Buffer cap: one million stereo PCM frames; allocation failures report
-RUNTIME. Valid zero TIME yields EOF; unknown/invalid TIME is unbounded.
+Buffer cap: one million stereo PCM frames; required allocation failures
+report NO_MEMORY, while reaching the buffer cap reports RUNTIME. Valid zero TIME yields EOF; unknown/invalid TIME is unbounded.
 LOOP is informational; no implicit repeat or automatic scheduler fallback.
 Seek is linear in target playback time; metadata pointer returned by
 stream_info is valid only until seek/close. The new pull layer is not
@@ -4519,7 +4519,8 @@ and song tags. `sap.subsong` selects a zero-based song; `sap.scheduler`
 accepts `standard` (default) or `frame-restart`. `sample_rate` and
 `sap.sample_rate` accept 8000–192000 Hz. `loop=on` repeats a finite,
 nonempty selected song; LOOP metadata alone does not enable repetition.
-Seek is bounded to 600 seconds from the start by the internal stream.
+Seek defaults to 600 seconds from the start, overridable with
+`sap.seek_limit_seconds`.
 Unknown-length streams cannot be put into repeat mode.
 
 On the local ASMA set, 3,823/3,824 SAP-B, 1,755/1,755 SAP-C,
@@ -5861,3 +5862,125 @@ each new site. Real barymag passes eight 1000-call runs, with 657 resumes
 at each new site and 40612 matching timed DAC writes in seven intervention
 runs. Continuous-clock and 96 isolated-sample PCM comparisons still pass.
 The oracle runs original code on Sauti's CPU/POKEY model, not analog hardware.
+
+MD1 also supports a real lower-STA checkpoint, before INY/pointer updates:
+`clock_byte_boundary` / `clock_resume_byte`. Resume atomically commits both
+clock and stream after modeling that pending tail, with no extra DAC write.
+Preserve A/X/Y/P and supply the final controller action. Old Y=255 advances
+the NEW pointer after a retrigger, potentially ending a one-page sample or
+skipping the first page of a two-page one; fresh J7 setup remains pending.
+Cancellation/empty triggers emit no in-flight DAC here. The checkpoint also
+accepts the final byte: logical EOF precedes physical CZYSMP clearing until
+the tail runs. Controller actions depend on ownership, and the original-code
+oracle checks this exact flag difference. A transient lower write created by
+half/sync resume is deliberately unsupported by this new checkpoint.
+4560 unit cases / 1400832 subsequent writes cover both modes, all 114 phases,
+positions 1/255/256/512, keep/cancel/retrigger/empty and transactional failures.
+Other instruction/IRQ phases, native PLAY/ISR cost and full-song PCM remain
+outstanding; shared core and existing ASM kernels are unchanged.
+
+Post-lower-STA validation passes native and PORTABLE=1 ASan/UBSan/leak gates.
+Synthetic oracle: 906 music calls / 8336 music writes / 46528 DAC writes,
+including 40 new-site resumes; 38336 timed DAC writes match in intervention
+runs. Real barymag passes nine 1000-call runs with 657 new-site resumes;
+eight intervention runs match 46504 timed DAC writes. Existing clock,
+half-byte and isolated-sample PCM checks still pass. This uses original
+code on Sauti's CPU/POKEY model, without an analog hardware fidelity claim.
+
+SAP and RMT now expose absolute seek target ceilings through
+`sap.seek_limit_seconds` / `rmt.seek_limit_seconds` (decimal 0..4294967295).
+The selected PCM rate converts seconds to frames using 64-bit arithmetic.
+Zero allows reset only; normal playback and reported length are unchanged.
+SAP retains its existing default of 600 seconds, now overridable through
+its public codec. RMT adds `stream_set_seek_limit`, defaulting to UINT64_MAX
+to preserve existing behavior. Cached/current states do not bypass the
+ceiling. Targets past known EOF take precedence; otherwise limit rejection
+maps to OUT_OF_RANGE (non-sticky in the public host) and preserves playback, output actual position
+and last successful seek diagnostics. Tests compare subsequent PCM against
+an unrestricted stream for SAP B/R mono/stereo and RMT4/8, cover reset-only,
+inclusive boundaries, UINT32_MAX and malformed/overflowing option values.
+The internal RMT test also checks a cached target and known-length precedence.
+No synthesis, scheduler, NASM or shared POKEY changes are involved.
+
+Both full self-contained SAP and RMT gates pass ASan/UBSan with leak
+checking. SAP covers all five types, host integration and 200 sessions in
+10 threads; RMT covers stream/codec/host checks and 120 control cycles with
+122880 subsequent register rows, plus its existing synthetic regressions.
+These are API/own-PCM regression results, not new independent hardware or
+real-song audio conformance evidence.
+
+The SAP/RMT seek ceiling now has full public-host recovery coverage.
+Previously the adapter preserved its stream after LIMIT but returned
+UNSUPPORTED_FEATURE, which the host made sticky and blocked later reads.
+Both codecs now reject an over-ceiling target as OUT_OF_RANGE before replay
+or changing diagnostics, preserving the host's read/EOF state. Internal
+LIMIT and real decoder-error mappings are unchanged. Six host scenarios
+(SAP B/R mono/stereo and RMT4/8) failed before the fix and pass afterward:
+subsequent PCM, tell/actual, EOF, reset and EXACT/APPROX seeks are checked.
+Direct adapter and public-host tests pass ASan/UBSan with leak detection.
+No synthesis/shared-core changes or hardware-conformance claims are involved.
+
+RMT seek(0) now always rebuilds a pristine player. A zero PCM-frame count
+can hide completed tracker ticks/chip clocks: at 8 kHz / FASTPLAY=1 a valid
+first tick followed by an unsupported instrument fails before the first
+sample. Reusing the current frame-zero state made reset retain that progress.
+The new synthetic two-row fixture fails before the fix; after reset and
+FASTPLAY=312, eight mono/stereo, PAL/NTSC, write-timing combinations compare
+PCM with a fresh stream. Configured timing/tuning are reapplied by the
+existing reopen path; positive seeks keep checkpoint acceleration.
+Public-host tests repeat early RMT faults/reset. Parallel SAP tests use a
+player that writes RTS into its own entry before JAM: three resets must
+reload the original guest code and reproduce the fault without output.
+SAP mono/stereo and both scheduler modes are covered; its existing fresh
+machine reset already satisfies this test, so no SAP player change is needed.
+No shared POKEY/PCM or ASM kernels changed.
+
+Validation passes the full RMT stream test and SAP/RMT public-host suites
+with ASan/UBSan/leak detection. The pre-fix RMT regression failed its PCM
+comparison after reset; all eight variants now match a fresh stream.
+Host tests check unchanged output/tell for zero-frame faults, unchanged
+actual after failed replay, and three repeated reset/fault cycles.
+
+SAP loop=on now supports seeking on the complete repeated timeline. The
+adapter previously advertised unknown length and restarted playback at EOF
+but rejected seek targets after the first cycle. Since each cycle resets
+the entire selected song/machine/integrator, seek maps the target modulo its
+finite nonzero length while actual/tell retain the absolute target. The
+seek ceiling is checked against that absolute target, not its remainder.
+Finite non-repeat behavior is unchanged. The public-host regression failed
+before the fix and checks 1-/8-frame cycles, partial reads, boundary/interior
+seeks, EXACT/APPROX, rejected-limit recovery and reset in mono/stereo.
+Parallel RMT host coverage checks its finite one-frame tail and untouched
+buffer suffix, plus seek across several loop boundaries against continuous
+PCM. RMT keeps evolving its player/POKEY rather than restarting each cycle.
+No common synthesis or ASM kernels changed.
+
+Public SAP adapter/host and RMT host suites pass ASan/UBSan/leak checks.
+Ten SAP combinations cover B/C/D/S/R in mono/stereo: R has a single PCM
+frame per cycle, the executable types eight. Two RMT4/8 cases verify several
+loop crossings, the exact finite tail sample, untouched output suffix and
+continued PCM after a rejected seek. These compare API behavior and Sauti's
+own PCM, without adding an independent analog hardware claim.
+
+SAP now returns an explicit internal NO_MEMORY for required allocation
+failures, independently of guest RUNTIME errors. The former adapter-wide
+allocator flag let an optional ten-second checkpoint failure misclassify a
+later JAM in the same read as NO_MEMORY. A synthetic program JAMming on call
+500 reproduced that error with 126 valid prefix frames. Required source,
+state, PCM-buffer and seek-clone allocation failures now propagate their own
+status; optional checkpoints remain ignorable, and buffer caps remain
+RUNTIME. The public ABI error values are unchanged.
+SAP failure injection covers new-state seek and both clone/unread-buffer
+allocations, compares subsequent PCM against an untouched stream, and tests
+PCM-buffer OOM, sticky read status and reset recovery. The public host still
+uses its documented sticky-error handling for NO_MEMORY; internal rollback
+is not an exception to that policy. RMT tests inject required open failures
+in mono/stereo and compare PCM and seek after optional checkpoint OOM.
+No common POKEY/PCM or ASM kernel changes.
+
+Validation passes the full SAP and LZSS POKEY gates, RMT adapter allocation
+injection, and the complete RMT stream test with checkpoint-loss PCM/seek
+comparisons, all under ASan/UBSan with leak detection. The SAP reproducer
+returned the wrong NO_MEMORY before the fix and now preserves CORRUPT_DATA
+for JAM and its valid output prefix. Real required-allocation OOM still
+reports NO_MEMORY and all counted allocations are released.

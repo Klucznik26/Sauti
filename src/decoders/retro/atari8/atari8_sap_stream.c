@@ -68,7 +68,7 @@ Atari8SapbResult atari8_sap_stream_open_alloc(Atari8SapStream **out,
     Atari8SaprInfo ri;
     Atari8SaprResult rr=atari8_sapr_parse(data,size,&ri);
     Atari8SapStream *s=allocator->alloc(allocator->user,sizeof(*s));
-    if (!s) return ATARI8_SAPB_RUNTIME;
+    if (!s) return ATARI8_SAPB_NO_MEMORY;
     memset(s,0,sizeof(*s)); s->allocator=*allocator;
     Atari8SapbResult r;
     if (rr==ATARI8_SAPR_OK) {
@@ -76,7 +76,7 @@ Atari8SapbResult atari8_sap_stream_open_alloc(Atari8SapStream **out,
         else if (frame_restart) r=ATARI8_SAPB_UNSUPPORTED;
         else {
             s->source=allocator->alloc(allocator->user,size);
-            if (!s->source) r=ATARI8_SAPB_RUNTIME;
+            if (!s->source) r=ATARI8_SAPB_NO_MEMORY;
             else {
                 memcpy(s->source,data,size);
                 r=map_r(atari8_sapr_open(&s->reg,s->source,size,rate));

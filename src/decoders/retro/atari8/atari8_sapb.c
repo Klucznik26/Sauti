@@ -527,7 +527,7 @@ Atari8SapbResult atari8_sapb_select_mode(const uint8_t *data,size_t size,
     if (t->status!=ATARI8_SAP_TIME_VALID || t->duration_ms>max_ms)
         return ATARI8_SAPB_LIMIT;
     Atari8Sapb *s=malloc(sizeof(*s));
-    if (!s) return ATARI8_SAPB_RUNTIME;
+    if (!s) return ATARI8_SAPB_NO_MEMORY;
     bool eligible=info.type=='B' || (info.type=='D' && info.has_player);
     for (unsigned mode=0;mode<2;++mode) {
         r=atari8_sapb_open_mode(s,data,size,song,rate,NULL,NULL,mode!=0);

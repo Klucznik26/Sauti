@@ -976,3 +976,43 @@ po 657 wznowień. Siedem przebiegów z interwencjami potwierdza 40612 zapisów
 DAC wraz z czasem. Poprzednie testy ciągłego zegara i 96 kontroli PCM próbki
 również przechodzą. Jest to zgodność z oryginalnym kodem uruchomionym na
 modelu CPU/POKEY Sauti, bez deklaracji analogowej zgodności sprzętu.
+
+### MD1: wznowienie po dolnym STA, przed aktualizacją wskaźnika
+
+`clock_byte_boundary` wskazuje moment po rzeczywistym dolnym STA DAC,
+jeszcze przed INY i ewentualnym zwiększeniem strony wskaźnika.
+`clock_resume_byte` wykonuje w modelu oczekujący koniec iteracji i zatwierdza
+zegar **oraz strumień razem**, bez dodatkowego zapisu DAC. Zachowuje się
+A/X/Y/P i podaje końcową akcję kontrolera. API nie przyjmuje dolnego zapisu
+przejściowego wygenerowanego przez inne wznowienie półbajtu.
+
+Przy starym Y=255 zwiększany jest wskaźnik po callbacku, więc nowa próbka
+jednostronicowa może zakończyć się bez odczytu, a dwustronicowa zacznie od
+strony drugiej. Jeżeli CZY nadal oznacza świeży start, następne J7 wykona
+LDY/INC mimo już przesuniętego wskaźnika. Anulowanie lub pusty slot nie
+powodują tu dodatkowego DAC. Czas powrotu po końcu strony, anulowaniu i
+pustym slocie jest liczony od nowego miejsca (27/18/31 cykli).
+
+Punkt obejmuje również ostatni bajt: logiczny strumień ma już EOF, ale
+oryginalny CZYSMP nie został jeszcze wyzerowany. Kontroler wybiera akcje
+według właściciela kanału, więc wcześniejszy logiczny EOF nie pomija nuty
+ani anulowania. Sonda sprawdza tę konkretną różnicę stanu, zamiast wymagać
+przedwczesnego wyzerowania fizycznej flagi. Zegar pozostawia w toku koniec
+iteracji i może przyjąć nową nutę przed RTS.
+
+Własny test: 4560 przypadków / 1400832 dalsze zapisy, D8/D15, wszystkie
+114 faz, pozycje po bajtach 1/255/256/512, kontynuacja, anulowanie, nowe
+próbki jedno-/dwustronicowe i puste sloty, błędna akcja/czas oraz overflow.
+Błędy nie zmieniają zegara ani strumienia. Pozostałe fazy IRQ, koszt
+PLAY/ISR, wznowienia po przejściowym dolnym zapisie i PCM utworu pozostają
+do wykonania. Istniejące jądra ASM i wspólny rdzeń nie zmieniły się.
+
+Walidacja przechodzi w bramkach natywnej i PORTABLE=1 z ASan/UBSan oraz
+kontrolą wycieków. Oracle syntetyczny: 906 wywołań muzyki / 8336 zapisów
+muzycznych / 46528 DAC, w tym 40 wznowień po dolnym STA; 38336 zapisów DAC
+w przebiegach z interwencjami zgadza się wartością i cyklem. Rzeczywisty
+barymag przechodzi dziewięć przebiegów po 1000 wywołań, w tym 657 wznowień
+w nowym punkcie. Osiem przebiegów z interwencjami potwierdza 46504 zapisy
+DAC wraz z czasem. Poprzednie testy zegara, półbajtów i PCM próbki również
+przechodzą. Oracle korzysta z oryginalnego kodu na modelu CPU/POKEY Sauti;
+nie jest to deklaracja analogowej zgodności ze sprzętem.

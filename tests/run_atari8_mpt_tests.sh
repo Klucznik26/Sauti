@@ -142,6 +142,12 @@ esac
     src/decoders/retro/atari8/atari8_mpt_md1.c \
     src/decoders/retro/atari8/atari8_mpt_md1_clock.c -o "$out/md1-half"
 "$out/md1-half"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_md1_byte.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_md1.c \
+    src/decoders/retro/atari8/atari8_mpt_md1_clock.c -o "$out/md1-byte"
+"$out/md1-byte"
 if [ -n "${MPT_REFERENCE_DIR:-}" ]; then
     "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
         -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \

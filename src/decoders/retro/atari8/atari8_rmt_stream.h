@@ -56,8 +56,16 @@ bool atari8_rmt_stream_control_cycle(const Atari8RmtStream *stream, Atari8RmtCon
 Atari8RmtResult atari8_rmt_stream_set_duration(Atari8RmtStream *stream, uint32_t milliseconds);
 /* Replays privately from the nearest current/cached/initial state. Keeps up
  * to 16 optional checkpoints, 10 seconds apart. Failed seek leaves playback
- * position and state unchanged; cache allocation failures only affect speed. */
+ * position and state unchanged; cache allocation failures only affect speed.
+ * Seeking to zero always rebuilds initial state, even after an error before
+ * the first PCM frame. Configured tuning/timing/FASTPLAY are reapplied. */
 Atari8RmtResult atari8_rmt_stream_seek(Atari8RmtStream *stream, uint64_t position);
+/* Absolute seek target ceiling, independent of cached replay cost and song
+ * length. Default UINT64_MAX preserves unrestricted seeking. Zero allows
+ * reset only; normal playback remains unrestricted. A target past known
+ * length is BAD_FORMAT, otherwise a target past this ceiling is LIMIT.
+ * Rejection preserves playback and last successful seek diagnostics. */
+void atari8_rmt_stream_set_seek_limit(Atari8RmtStream *stream,uint64_t max_frames);
 /* Number of discarded PCM frames in the last successful seek. */
 uint64_t atari8_rmt_stream_last_seek_replayed(const Atari8RmtStream *stream);
 

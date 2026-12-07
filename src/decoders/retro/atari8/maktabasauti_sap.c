@@ -8,7 +8,8 @@ typedef struct {
     const maktabasauti_host_t *host;
     Atari8SapStream *stream;
     unsigned channels;
-    bool allocation_failed;
+    uint64_t seek_limit;
+    bool repeat;
     maktabasauti_result_t terminal;
     const char *error;
 } SapCodec;
@@ -39,13 +40,11 @@ static bool number(const char *s,unsigned max,unsigned *out)
 static void *sap_alloc(void *user,size_t size)
 {
     SapCodec *c=user; void *p=c->host->alloc(c->host->user,size);
-    if (!p) c->allocation_failed=true;
     return p;
 }
 static void *sap_realloc(void *user,void *ptr,size_t size)
 {
     SapCodec *c=user; void *p=c->host->realloc(c->host->user,ptr,size);
-    if (!p && size) c->allocation_failed=true;
     return p;
 }
 static void sap_free(void *user,void *ptr)
@@ -61,6 +60,7 @@ static maktabasauti_result_t mapped(Atari8SapbResult r)
     case ATARI8_SAPB_UNSUPPORTED: return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     case ATARI8_SAPB_LIMIT: return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     case ATARI8_SAPB_RUNTIME: return MAKTABASAUTI_E_CORRUPT_DATA;
+    case ATARI8_SAPB_NO_MEMORY: return MAKTABASAUTI_E_NO_MEMORY;
     }
     return MAKTABASAUTI_E_INTERNAL;
 }
@@ -72,7 +72,8 @@ static int32_t MAKTABASAUTI_CALL sap_probe(const maktabasauti_codec_t *self,cons
 static maktabasauti_result_t MAKTABASAUTI_CALL sap_open(const maktabasauti_codec_t *self,const maktabasauti_host_t *host,maktabasauti_reader_t *reader,maktabasauti_stream_info_t *info,void **state)
 {
     const uint8_t *data; size_t size; uint64_t length;
-    unsigned rate=48000u, selected=0; int song=-1; bool restart=false,repeat=false;
+    unsigned rate=48000u, selected=0,seek_seconds=ATARI8_SAP_STREAM_DEFAULT_SEEK_SECONDS;
+    int song=-1; bool restart=false,repeat=false;
     const char *s; SapCodec *codec; Atari8SapbResult r;
     (void)self;
     if (!host || !host->alloc || !host->realloc || !host->free || !host->map || !info || !state) return MAKTABASAUTI_E_INVALID_ARGUMENT;
@@ -83,6 +84,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL sap_open(const maktabasauti_codec
     if (host->option) {
         s=host->option(host->user,"sample_rate"); if (!s) s=host->option(host->user,"sap.sample_rate");
         if (s && (!number(s,192000u,&rate) || rate<8000u)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+        s=host->option(host->user,"sap.seek_limit_seconds");
+        if (s && !number(s,UINT32_MAX,&seek_seconds)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
         s=host->option(host->user,"sap.subsong");
         if (s) { if (!number(s,255u,&selected)) return MAKTABASAUTI_E_INVALID_ARGUMENT; song=(int)selected; }
         s=host->option(host->user,"sap.scheduler");
@@ -102,10 +105,13 @@ static maktabasauti_result_t MAKTABASAUTI_CALL sap_open(const maktabasauti_codec
     memset(codec,0,sizeof(*codec)); codec->host=host;
     Atari8SapAllocator a={codec,sap_alloc,sap_realloc,sap_free};
     r=atari8_sap_stream_open_alloc(&codec->stream,data,size,song,rate,true,restart,&a);
-    if (r!=ATARI8_SAPB_OK) { bool oom=codec->allocation_failed; host->free(host->user,codec); return oom ? MAKTABASAUTI_E_NO_MEMORY : mapped(r); }
+    if (r!=ATARI8_SAPB_OK) { host->free(host->user,codec); return mapped(r); }
+    codec->seek_limit=(uint64_t)seek_seconds*rate;
+    atari8_sap_stream_set_seek_limit(codec->stream,codec->seek_limit);
     if (repeat && !atari8_sap_stream_set_repeat(codec->stream,true)) {
         atari8_sap_stream_close(codec->stream); host->free(host->user,codec); return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     }
+    codec->repeat=repeat;
     codec->channels=atari8_sap_stream_info(codec->stream)->channels;
     memset(info,0,sizeof(*info)); info->struct_size=sizeof(*info); info->sample_rate=rate; info->channels=codec->channels;
     info->channel_mask=codec->channels==1u ? MAKTABASAUTI_LAYOUT_MONO : MAKTABASAUTI_LAYOUT_STEREO;
@@ -124,7 +130,6 @@ static maktabasauti_result_t MAKTABASAUTI_CALL sap_read(void *state,void *dst,si
     if (codec->terminal!=MAKTABASAUTI_OK) return codec->terminal;
     while (*frames<capacity) {
         size_t got=0,n=capacity-*frames; if (n>128u) n=128u;
-        codec->allocation_failed=false;
         Atari8SapbResult r=atari8_sap_stream_read(codec->stream,block,n,&got);
         for (size_t i=0;i<got;++i) {
             out[(*frames+i)*codec->channels]=block[i][0];
@@ -133,7 +138,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL sap_read(void *state,void *dst,si
         *frames+=got;
         if (r!=ATARI8_SAPB_OK) {
             if (r==ATARI8_SAPB_LIMIT) return *frames ? MAKTABASAUTI_OK : mapped(r);
-            codec->terminal=r==ATARI8_SAPB_RUNTIME && codec->allocation_failed ? MAKTABASAUTI_E_NO_MEMORY : mapped(r);
+            codec->terminal=mapped(r);
             codec->error=r==ATARI8_SAPB_EOF ? NULL : "SAP playback failed";
             if (r==ATARI8_SAPB_EOF && *frames) return MAKTABASAUTI_OK;
             return codec->terminal;
@@ -143,12 +148,21 @@ static maktabasauti_result_t MAKTABASAUTI_CALL sap_read(void *state,void *dst,si
 }
 static maktabasauti_result_t MAKTABASAUTI_CALL sap_seek(void *state,uint64_t frame,uint32_t flags,uint64_t *actual)
 {
-    SapCodec *codec=state; uint64_t length;
+    SapCodec *codec=state; uint64_t length,target=frame;
     if (!codec || !actual || (flags!=MAKTABASAUTI_SEEK_EXACT && flags!=MAKTABASAUTI_SEEK_APPROX)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    if (atari8_sap_stream_length(codec->stream,&length) && frame>length) return MAKTABASAUTI_E_OUT_OF_RANGE;
-    codec->allocation_failed=false;
-    Atari8SapbResult r=atari8_sap_stream_seek(codec->stream,frame);
-    if (r!=ATARI8_SAPB_OK) { codec->error="SAP seek failed"; return r==ATARI8_SAPB_RUNTIME && codec->allocation_failed ? MAKTABASAUTI_E_NO_MEMORY : mapped(r); }
+    if (atari8_sap_stream_length(codec->stream,&length)) {
+        if (codec->repeat) {
+            /* Repeat was accepted only for a finite, nonempty song. Each
+             * cycle restarts the entire machine/integrator, so its PCM is
+             * periodic. Keep the public timeline absolute, not modulo. */
+            target=frame%length;
+        } else if (frame>length) return MAKTABASAUTI_E_OUT_OF_RANGE;
+    }
+    /* The host keeps OUT_OF_RANGE non-sticky; a policy rejection must not
+     * poison an otherwise healthy stream or overwrite its terminal error. */
+    if (frame>codec->seek_limit) return MAKTABASAUTI_E_OUT_OF_RANGE;
+    Atari8SapbResult r=atari8_sap_stream_seek(codec->stream,target);
+    if (r!=ATARI8_SAPB_OK) { codec->error="SAP seek failed"; return mapped(r); }
     codec->terminal=MAKTABASAUTI_OK; codec->error=NULL; *actual=frame; return MAKTABASAUTI_OK;
 }
 static maktabasauti_result_t MAKTABASAUTI_CALL sap_reset(void *state)

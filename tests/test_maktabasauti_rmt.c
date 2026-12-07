@@ -7,8 +7,8 @@
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
 extern const maktabasauti_codec_t maktabasauti_rmt_desc;
 
-typedef struct { const uint8_t *data; size_t size; unsigned allocs, frees; const maktabasauti_option_t *options; size_t count; } Host;
-static void *MAKTABASAUTI_CALL alloc_host(void *u,size_t n) { Host *h=u; void *p=malloc(n); if (p) ++h->allocs; return p; }
+typedef struct { const uint8_t *data; size_t size; unsigned allocs, frees; const maktabasauti_option_t *options; size_t count; unsigned attempts,fail_on; } Host;
+static void *MAKTABASAUTI_CALL alloc_host(void *u,size_t n) { Host *h=u; if (++h->attempts==h->fail_on) return NULL; void *p=malloc(n); if (p) ++h->allocs; return p; }
 static void MAKTABASAUTI_CALL free_host(void *u,void *p) { Host *h=u; CHECK(p); ++h->frees; free(p); }
 static maktabasauti_result_t MAKTABASAUTI_CALL map_host(void *u,maktabasauti_reader_t *r,const uint8_t **data,size_t *size)
 { Host *h=u; (void)r; *data=h->data; *size=h->size; return MAKTABASAUTI_OK; }
@@ -937,8 +937,63 @@ static void odd_tuning_option_test(void)
     CHECK(h.allocs==h.frees);
 }
 
+static void seek_limit_test(bool stereo)
+{
+    uint8_t data[128]; size_t size=fixture(data,stereo);
+    Host h={0}; maktabasauti_host_t host={0}; maktabasauti_stream_info_t info;
+    maktabasauti_option_t opts[]={{"sample_rate","8000"},{"rmt.seek_limit_seconds","1"},{"loop","on"}};
+    void *state=NULL,*reference=NULL; int16_t actual_pcm[256],expected[256]; size_t got,ref_got;
+    uint64_t actual=77; unsigned channels=stereo ? 2u : 1u;
+    h.data=data; h.size=size; h.options=opts; h.count=3;
+    host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host;
+
+    host.map=map_host; host.option=option_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    opts[1].value="4294967295";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&reference)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.seek(state,8000,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==8000);
+    CHECK(maktabasauti_rmt_desc.seek(reference,8000,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK);
+    actual=77;
+    CHECK(maktabasauti_rmt_desc.seek(state,8001,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_E_OUT_OF_RANGE && actual==77);
+    CHECK(maktabasauti_rmt_desc.read(state,actual_pcm,128,&got)==MAKTABASAUTI_OK && got==128);
+    CHECK(maktabasauti_rmt_desc.read(reference,expected,128,&ref_got)==MAKTABASAUTI_OK && ref_got==got && !memcmp(actual_pcm,expected,got*channels*sizeof(int16_t)));
+    CHECK(maktabasauti_rmt_desc.reset(state)==MAKTABASAUTI_OK);
+    maktabasauti_rmt_desc.close(state); maktabasauti_rmt_desc.close(reference); state=NULL;
+    opts[1].value="0";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,actual_pcm,128,&got)==MAKTABASAUTI_OK && got==128);
+    actual=77;
+    CHECK(maktabasauti_rmt_desc.seek(state,1,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_E_OUT_OF_RANGE && actual==77);
+    CHECK(maktabasauti_rmt_desc.reset(state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,expected,128,&ref_got)==MAKTABASAUTI_OK && ref_got==got && !memcmp(actual_pcm,expected,got*channels*sizeof(int16_t)));
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    const char *invalid[]={"","-1","+1","1x","4294967296","18446744073709551616"};
+    for (size_t i=0;i<sizeof(invalid)/sizeof(invalid[0]);++i) {
+        opts[1].value=invalid[i];
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    }
+    CHECK(h.allocs==h.frees);
+}
+
+static void allocation_open_test(bool stereo)
+{
+    uint8_t data[128]; size_t size=fixture(data,stereo); bool success=false;
+    for (unsigned fail=1;fail<=4;++fail) {
+        Host h={0}; maktabasauti_host_t host={0}; maktabasauti_stream_info_t info; void *state=NULL;
+        h.data=data; h.size=size; h.fail_on=fail;
+        host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host; host.map=map_host;
+        maktabasauti_result_t r=maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state);
+        if (r==MAKTABASAUTI_OK) { CHECK(state); maktabasauti_rmt_desc.close(state); success=true; }
+        else CHECK(r==MAKTABASAUTI_E_NO_MEMORY && !state);
+        CHECK(h.allocs==h.frees);
+    }
+    CHECK(success);
+}
+
 int main(void)
 {
+    allocation_open_test(false); allocation_open_test(true);
+    seek_limit_test(false); seek_limit_test(true);
     exercise(false,1); exercise(true,1); exercise(false,2); exercise(true,2);
     v2_metadata_only(false); v2_metadata_only(true);
     v2_fastplay(false,false); v2_fastplay(true,false);

@@ -521,3 +521,110 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
   następny górny półbajt jest osobno wyrównywany przez J7. Wspólny test
   pięciu punktów obejmuje 28500 przypadków / 9946500 zapisów. Zakres nadal
   obejmuje pięć rodzin; wspólny rdzeń i istniejące jądra ASM bez zmian.
+
+- 2026-12-07: MD1 dodaje punkt po dolnym STA przed INY/aktualizacją strony,
+  również po ostatnim bajcie. Zmiana próbki przy Y=255 wpływa na nowy
+  wskaźnik; wznowienie zatwierdza zegar i strumień bez dodatkowego DAC.
+  4560 przypadków / 1400832 dalsze zapisy obejmuje D8/D15 i wszystkie fazy.
+  Wspólny rdzeń, istniejące jądra ASM i zakres pięciu rodzin bez zmian.
+
+- 2026-12-07: osobny krok w obu publicznych dekoderach: SAP udostępnia
+  istniejący limit seeku przez `sap.seek_limit_seconds`, dzięki czemu
+  można go podnieść ponad domyślne 600 s. RMT dodaje wewnętrzny limit
+  pozycji docelowej i opcję `rmt.seek_limit_seconds`, zachowując domyślne
+  przewijanie bez dodatkowego ograniczenia. Zero pozwala na reset;
+  zwykłe odtwarzanie i długość pozostają niezależne. Odrzucenie celu
+  następuje przed odtwarzaniem lub użyciem cache i zachowuje stan oraz
+  diagnostykę ostatniego udanego seeku. Testy obejmują granicę limitu,
+  reset, mono/stereo, dalszy identyczny PCM i błędne wartości opcji.
+
+  Pełne samodzielne bramki SAP i RMT przechodzą z ASan/UBSan i kontrolą
+  wycieków. SAP obejmuje B/C/D/S/R, adapter/host i 200 sesji w 10 wątkach.
+  RMT obejmuje parser, głosy, player, strumień, adapter/host oraz 120 cykli
+  kontrolnych z 122880 dalszymi wierszami rejestrów. Nowy test wewnętrzny
+  potwierdza pierwszeństwo znanego EOF i zakaz omijania limitu przez cache.
+  To walidacja API i niezmienności własnego PCM, nie nowy dowód zgodności
+  rzeczywistych nagrań ani fizycznego POKEY.
+
+- 2026-12-07: poprawiono integrację limitu seeku SAP/RMT z publicznym hostem.
+  Sam adapter zachowywał strumień po LIMIT, lecz mapowanie na
+  E_UNSUPPORTED_FEATURE powodowało ustawienie trwałego błędu przez hosta.
+  Adaptery pamiętają teraz limit celu i odrzucają jego przekroczenie kodem
+  E_OUT_OF_RANGE przed replay, bez nadpisywania błędu terminalnego. Limit
+  wewnętrzny nadal zwraca LIMIT, a rzeczywiste błędy dekodowania zachowują
+  dotychczasowe mapowanie. Domyślne limity i długości nie zmieniły się.
+  Nowe testy przez publiczne API hosta wykazały błąd przed poprawką w obu
+  dekoderach i przechodzą po niej: sześć kombinacji SAP B/R i RMT4/8,
+  mono/stereo, dalszy identyczny PCM, zachowanie tell/actual, EOF i reset,
+  seek EXACT i APPROX. Testy adapterów i pełnej integracji hosta przeszły
+  ASan/UBSan z kontrolą wycieków. Nie zmieniano syntezy ani wspólnego rdzenia.
+
+- 2026-12-07: naprawiono reset RMT po błędzie przed pierwszą ramką PCM.
+  FASTPLAY=1 przy 8 kHz może wykonać pierwszy poprawny tick i dojść do
+  nieobsługiwanego instrumentu w drugim ticku, nadal z licznikiem PCM=0.
+  Seek(0) wybierał wtedy bieżący, częściowo wykonany player jako gotowy stan
+  początkowy. Teraz zero zawsze otwiera świeży player i ponownie stosuje
+  skonfigurowane FASTPLAY, strojenie i czasowanie zapisów. Cache nadal
+  przyspiesza cele dodatnie, a błędne seeki pozostają transakcyjne.
+  Nowy moduł własny odtwarza błąd przed poprawką. Test resetu i późniejszego
+  ustawienia FASTPLAY=312 porównuje pełne próbki PCM ze świeżą instancją
+  w ośmiu kombinacjach mono/stereo, PAL/NTSC i czasowania zapisów.
+  Publiczny host sprawdza też powtarzanie wczesnego błędu i resetu w RMT4/8.
+  SAP otrzymał równoległy test hosta: program zmienia własne wejście na RTS,
+  po czym wykonuje JAM. Trzy resety muszą odtwarzać pierwotny kod i ten sam
+  błąd bez PCM. Test obejmuje mono/stereo i oba tryby schedulera. Produkcyjny
+  SAP już odbudowywał maszynę prawidłowo; nie wymagał zmiany syntezy/playera.
+
+  Walidacja: cały test strumienia RMT oraz testy publicznego adaptera/hosta
+  SAP i hosta RMT przechodzą z ASan/UBSan i wykrywaniem wycieków. Przypadek
+  RMT przed poprawką kończył się błędem porównania PCM po resecie; po niej
+  wszystkie osiem wariantów zgadza się ze świeżą instancją. Testy hosta
+  potwierdzają niezmieniony bufor/pozycję przy błędzie bez wydanych ramek,
+  nieudany seek bez zmiany actual i skuteczny reset powtarzany trzykrotnie.
+
+- 2026-12-07: SAP z loop=on obsługuje seek po całej osi powtórzeń. Adapter
+  wcześniej raportował nieznaną długość i odtwarzał kolejne restartowane
+  cykle, ale odrzucał cel poza pierwszym utworem. Cel jest teraz mapowany
+  modulo jego skończona, niezerowa długość; actual/tell pozostają absolutne.
+  Limit seeku sprawdza się wobec celu absolutnego, więc mapowanie nie omija
+  budżetu. Bez powtarzania zachowano skończony EOF i jego kontrolę zakresu.
+  Test publicznego hosta odtwarzał błąd przed poprawką; własne bardzo krótkie
+  programy/rejestry sprawdzają 1 i 8 ramek na cykl, granice pętli, powroty,
+  częściowe odczyty, EXACT/APPROX, limit i reset, mono/stereo.
+  RMT otrzymał równoległą kontrolę: końcowy odczyt jednej ramki bez naruszania
+  dalszej części bufora oraz seek wokół granic pętli i dalej. PCM porównuje
+  się z ciągłym odtwarzaniem, zachowując ewoluujący POKEY przez pętle.
+  Wspólny rdzeń syntezy i inne rodziny pozostają bez zmian.
+
+  Walidacja publicznego adaptera/hosta SAP i hosta RMT przechodzi ASan/UBSan
+  z wykrywaniem wycieków. Nowy test obejmuje wszystkie B/C/D/S/R w mono
+  i stereo (10 kombinacji): R ma cykl jednej ramki PCM, pozostałe osiem.
+  Cele obejmują początek, dokładną granicę, wnętrze późniejszego cyklu
+  i granicę limitu; odrzucony cel ponad limitem zachowuje dalszy PCM.
+  Dwa przypadki RMT4/8 potwierdzają ciągłą ewolucję na kilku pętlach,
+  identyczną końcową ramkę względem ciągłego PCM i nietknięty bufor za nią.
+  Nie jest to nowy pomiar zgodności analogowego sprzętu.
+
+- 2026-12-07: SAP rozróżnia wewnętrzny NO_MEMORY dla wymaganych alokacji
+  od RUNTIME programu. Poprzedni adapter zbierał wspólną flagę błędu
+  alokatora, więc odrzucona opcjonalna migawka i późniejszy JAM w tym samym
+  odczycie były błędnie raportowane jako brak pamięci. Nowy test programu
+  z JAM na wywołaniu 500 odtwarzał błąd (126 poprawnych ramek, kod NO_MEMORY).
+  Migawka na granicy 10 s może teraz zawieść bez zmiany klasyfikacji JAM;
+  wymagane alokacje stanu, źródła, bufora PCM i kopii seeku nadal zwracają
+  NO_MEMORY. Limit rozmiaru bufora pozostaje odrębnym błędem wykonania.
+  Testy seeku SAP wymuszają awarię alokacji nowego stanu i obu alokacji
+  klonowania wraz z nieodczytanym PCM; porównują dalsze próbki ze zdrową
+  instancją. Dodatkowo wymuszany jest brak bufora PCM, powtarzanie błędu
+  i odzyskanie przez reset. Publiczny host zachowuje dotychczasową semantykę
+  trwałych błędów pamięci; transakcyjność samego strumienia nie omija jej.
+  RMT otrzymał testy błędów wszystkich wymaganych alokacji przy otwarciu
+  mono/stereo oraz porównanie PCM i seeku po utracie opcjonalnej migawki.
+  Nie zmieniano wspólnego POKEY/PCM ani istniejących jąder ASM.
+
+  Walidacja: pełne samodzielne bramki SAP B/C/D/S/R i LZSS POKEY przechodzą
+  z ASan/UBSan i kontrolą wycieków. Przechodzą też test adaptera RMT z
+  awariami wymaganych alokacji i cały test strumienia RMT z porównaniem
+  PCM po utracie migawki. Reproduktor SAP przed poprawką zwracał błędnie
+  E_NO_MEMORY, po niej zachowuje E_CORRUPT_DATA dla JAM i poprawny prefiks.
+  Wymuszone rzeczywiste OOM nadal zwracają E_NO_MEMORY bez wycieków.

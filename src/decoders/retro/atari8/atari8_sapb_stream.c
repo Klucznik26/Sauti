@@ -18,7 +18,7 @@ typedef struct {
     size_t capacity, begin, end;
     uint64_t position;
     Atari8SapbResult terminal;
-    bool buffer_failed;
+    bool buffer_failed,buffer_oom;
 } StreamState;
 
 struct Atari8SapbStream {
@@ -46,7 +46,7 @@ static void capture(void *context, const int16_t frame[2])
         }
         void *p=s->allocator.realloc(s->allocator.user,s->buffer,cap*sizeof(*s->buffer));
         if (!p) {
-            s->buffer_failed=true;
+            s->buffer_failed=s->buffer_oom=true;
             return;
         }
         s->buffer=p;
@@ -74,7 +74,7 @@ static Atari8SapbResult clone_state(const StreamState *src, StreamState **out)
 {
     *out=NULL;
     StreamState *s=src->allocator.alloc(src->allocator.user,sizeof(*s));
-    if (!s) return ATARI8_SAPB_RUNTIME;
+    if (!s) return ATARI8_SAPB_NO_MEMORY;
     *s=*src;
     s->buffer=NULL;
     s->capacity=s->begin=s->end=0;
@@ -85,7 +85,7 @@ static Atari8SapbResult clone_state(const StreamState *src, StreamState **out)
         s->buffer=s->allocator.alloc(s->allocator.user,unread*sizeof(*s->buffer));
         if (!s->buffer) {
             free_state(s);
-            return ATARI8_SAPB_RUNTIME;
+            return ATARI8_SAPB_NO_MEMORY;
         }
         memcpy(s->buffer,src->buffer+src->begin,unread*sizeof(*s->buffer));
         s->capacity=s->end=unread;
@@ -116,7 +116,7 @@ static Atari8SapbResult new_state(const Atari8SapbStream *owner, StreamState **o
 {
     *out=NULL;
     StreamState *s=owner->allocator.alloc(owner->allocator.user,sizeof(*s));
-    if (!s) return ATARI8_SAPB_RUNTIME;
+    if (!s) return ATARI8_SAPB_NO_MEMORY;
     memset(s,0,sizeof(*s)); s->allocator=owner->allocator;
     Atari8SapbResult r=atari8_sapb_open_mode(&s->decoder,owner->source,
         owner->size,owner->song,owner->rate,capture,s,owner->frame_restart);
@@ -140,12 +140,12 @@ Atari8SapbResult atari8_sapb_stream_open_alloc(Atari8SapbStream **out,
     if (!data || !size || size>8u*1024u*1024u)
         return ATARI8_SAPB_BAD_FORMAT;
     Atari8SapbStream *s=allocator->alloc(allocator->user,sizeof(*s));
-    if (!s) return ATARI8_SAPB_RUNTIME;
+    if (!s) return ATARI8_SAPB_NO_MEMORY;
     memset(s,0,sizeof(*s)); s->allocator=*allocator;
     s->source=allocator->alloc(allocator->user,size);
     if (!s->source) {
         allocator->free(allocator->user,s);
-        return ATARI8_SAPB_RUNTIME;
+        return ATARI8_SAPB_NO_MEMORY;
     }
     memcpy(s->source,data,size);
     s->size=size;
@@ -197,7 +197,7 @@ static Atari8SapbResult consume(Atari8SapbStream *owner,StreamState *s,
             if (s->terminal!=ATARI8_SAPB_OK) return s->terminal;
             s->begin=s->end=0;
             s->terminal=atari8_sapb_interval(&s->decoder);
-            if (s->buffer_failed) s->terminal=ATARI8_SAPB_RUNTIME;
+            if (s->buffer_failed) s->terminal=s->buffer_oom ? ATARI8_SAPB_NO_MEMORY : ATARI8_SAPB_RUNTIME;
             if (!s->end && s->terminal==ATARI8_SAPB_OK) {
                 /* FASTPLAY can produce less than one PCM frame per
                  * interval, but must eventually make progress. */

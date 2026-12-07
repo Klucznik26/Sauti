@@ -16,7 +16,7 @@ struct Atari8RmtStream {
     bool has_tuning, timed_writes;
     uint16_t fastplay;
     Atari8RmtPlayer *checkpoints[RMT_CHECKPOINT_COUNT];
-    uint64_t last_seek_replayed;
+    uint64_t last_seek_replayed,seek_limit;
     uint64_t length;
     bool limited;
     bool control_limited;
@@ -68,7 +68,7 @@ Atari8RmtResult atari8_rmt_stream_open_alloc(Atari8RmtStream **out,
     stream=allocator->alloc(allocator->user,sizeof(*stream));
     if (!stream) return ATARI8_RMT_RUNTIME;
     memset(stream,0,sizeof(*stream));
-    stream->allocator=*allocator;
+    stream->allocator=*allocator; stream->seek_limit=UINT64_MAX;
     stream->source=allocator->alloc(allocator->user,size);
     if (!stream->source) { allocator->free(allocator->user,stream); return ATARI8_RMT_RUNTIME; }
     memcpy(stream->source,data,size);
@@ -279,6 +279,11 @@ Atari8RmtResult atari8_rmt_stream_set_duration(Atari8RmtStream *stream, uint32_t
     return ATARI8_RMT_OK;
 }
 
+void atari8_rmt_stream_set_seek_limit(Atari8RmtStream *stream,uint64_t max_frames)
+{
+    if (stream) stream->seek_limit=max_frames;
+}
+
 uint64_t atari8_rmt_stream_last_seek_replayed(const Atari8RmtStream *stream)
 {
     return stream ? stream->last_seek_replayed : 0;
@@ -293,7 +298,10 @@ Atari8RmtResult atari8_rmt_stream_seek(Atari8RmtStream *stream, uint64_t positio
     uint64_t start, spacing, until_checkpoint;
     if (!stream) return ATARI8_RMT_BAD_FORMAT;
     if (stream->limited && position>stream->length) return ATARI8_RMT_BAD_FORMAT;
-    if (position>=stream->player.frames) best=&stream->player;
+    if (position>stream->seek_limit) return ATARI8_RMT_LIMIT;
+    /* Zero PCM frames does not imply a pristine player: short intervals
+     * may have advanced ticks/chips before a later tick failed. */
+    if (position>0 && position>=stream->player.frames) best=&stream->player;
     for (unsigned i=0;i<RMT_CHECKPOINT_COUNT;++i) {
         const Atari8RmtPlayer *candidate=stream->checkpoints[i];
         if (candidate && candidate->frames<=position &&
