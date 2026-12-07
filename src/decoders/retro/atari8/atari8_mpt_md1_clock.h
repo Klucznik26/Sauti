@@ -7,7 +7,7 @@ typedef struct {
     uint64_t boundary_cycle;
     uint16_t period;
     bool boundary_valid;
-    uint64_t half_cycle;
+    uint64_t half_cycle,tail_next_cycle;
     bool half_valid,fresh_entry,tail_pending,tail_fresh;
     uint8_t tail_y;
     Atari8MptMd1Frame tail_write;
@@ -78,4 +78,29 @@ Atari8MptResult atari8_mpt_md1_clock_loaded_boundary(const Atari8MptMd1Clock *s,
     const Atari8MptMd1 *stream,uint64_t *cycle);
 Atari8MptResult atari8_mpt_md1_clock_resume_loaded(Atari8MptMd1Clock *s,
     const Atari8MptMd1 *stream,uint64_t entry_cycle,Atari8MptMd1HalfChange change);
+/* After the following ORA #$10: A holds the final DAC byte, seven cycles
+ * after the upper STA. Same register/bank requirements and state transitions
+ * as resume_loaded, but only 4 D8 / 10 D15 cycles remain before first WSYNC.
+ * This checkpoint precedes the D8 STA / D15 three-NOP patch; it is not a
+ * checkpoint after WSYNC. The caller must preserve A/X/Y/P across music. */
+Atari8MptResult atari8_mpt_md1_clock_prepared_boundary(const Atari8MptMd1Clock *s,
+    const Atari8MptMd1 *stream,uint64_t *cycle);
+Atari8MptResult atari8_mpt_md1_clock_resume_prepared(Atari8MptMd1Clock *s,
+    const Atari8MptMd1 *stream,uint64_t entry_cycle,Atari8MptMd1HalfChange change);
+typedef enum {
+    ATARI8_MD1_SYNC_AFTER_PATCH, /* D8: first WSYNC done; D15: three NOPs done. */
+    ATARI8_MD1_SYNC_BEFORE_DAC   /* Second WSYNC done; next instruction is STA AUDC,X. */
+} Atari8MptMd1SyncPoint;
+/* Later checkpoints with the DAC byte already in A. The caller must reach
+ * the exact PC, preserve A/X/Y/P and keep bank bytes immutable.
+ * AFTER_PATCH has one remaining WSYNC in both modes. BEFORE_DAC has none:
+ * its pending write is entry_cycle+5, potentially off the scanline grid.
+ * The following J7 entry realigns future writes, without repeating a WSYNC
+ * which completed before music. No interrupts during a WSYNC stall modeled.
+ * Same transient byte/channel/page rules and transactional errors as above. */
+Atari8MptResult atari8_mpt_md1_clock_sync_boundary(const Atari8MptMd1Clock *s,
+    const Atari8MptMd1 *stream,Atari8MptMd1SyncPoint point,uint64_t *cycle);
+Atari8MptResult atari8_mpt_md1_clock_resume_sync(Atari8MptMd1Clock *s,
+    const Atari8MptMd1 *stream,uint64_t entry_cycle,Atari8MptMd1HalfChange change,
+    Atari8MptMd1SyncPoint point);
 #endif

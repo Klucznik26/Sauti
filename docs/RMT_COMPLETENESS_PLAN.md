@@ -509,3 +509,15 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
   Wspólny test obu punktów półbajtu obejmuje 11400 przypadków i 3978600
   zapisów; oracle wznawia oryginalny player w dokładnym punkcie po LDA.
   Dowolne fazy IRQ, natywny czas PLAY/ISR i PCM utworu nadal wymagają pracy.
+
+- 2026-12-07: czwarty punkt MD1, po dolnym ORA, zachowuje gotowy bajt DAC
+  i pozostałe cykle do WSYNC dla D8/D15. Wspólny test trzech miejsc
+  półbajtu obejmuje 17100 przypadków i 5967900 zapisów; sonda oryginalnego
+  playera wraca dokładnie do K15H2Z. Inne rodziny i wspólny rdzeń bez zmian;
+  dowolne fazy IRQ, koszt PLAY/ISR i PCM utworu nadal wymagają pracy.
+
+- 2026-12-07: MD1 dodaje punkty po pierwszym WSYNC D8 / NOP D15 i po drugim
+  WSYNC przed DAC. Ten ostatni zachowuje opóźniony zapis poza fazą scanline;
+  następny górny półbajt jest osobno wyrównywany przez J7. Wspólny test
+  pięciu punktów obejmuje 28500 przypadków / 9946500 zapisów. Zakres nadal
+  obejmuje pięć rodzin; wspólny rdzeń i istniejące jądra ASM bez zmian.

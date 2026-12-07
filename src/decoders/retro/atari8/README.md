@@ -5823,3 +5823,41 @@ writes in intervention runs match both value and cycle. Real barymag passes
 five 1000-call runs, including 657 post-LDA resumes; the four intervention
 runs match 22936 timed DAC writes. Native and PORTABLE=1 ASan/UBSan/leak checks pass,
 including the existing isolated-sample PCM comparisons.
+
+MD1's fourth checkpoint is after the lower `ORA #$10`, before K15H2Z
+(D8 WSYNC store / D15 three-NOP patch): `clock_prepared_boundary` and
+`clock_resume_prepared`. Seven cycles have elapsed since the upper STA.
+A already holds the DAC byte; preserve A/X/Y/P and immutable bank bytes.
+Pointer/page/fresh-J7 transitions share the post-LDA model, but the remaining
+pre-WSYNC prefix is 4 D8 / 10 D15 cycles. The clock does not repeat ORA.
+The half-byte gate now covers three instruction sites, all 114 phases and
+both modes: 17100 cases / 5967900 writes. The original-player oracle also
+resumes at K15H2Z. Arbitrary instruction/IRQ timing, native PLAY/ISR cost
+and full-song PCM remain outstanding.
+
+Post-ORA validation passes native and PORTABLE=1 ASan/UBSan/leak gates.
+Synthetic oracle: 576 music calls / 5300 music writes / 30988 DAC writes,
+including 40 post-ORA resumes and 22796 timed DAC writes in intervention
+runs. Real barymag passes six 1000-call runs, including 657 post-ORA resumes
+and 28828 matching timed DAC writes across five intervention runs. Existing
+continuous-clock and 96 isolated-sample PCM comparisons still pass.
+
+MD1 adds `clock_sync_boundary` / `clock_resume_sync` with AFTER_PATCH
+(after the first D8 WSYNC / D15 three NOPs) and BEFORE_DAC (after the second
+WSYNC, before STA AUDC,X). AFTER_PATCH keeps one remaining WSYNC; BEFORE_DAC
+writes at the supplied return time +5, without repeating a completed stall.
+Preserve A/X/Y/P and immutable bank bytes. That one write can be off the
+scanline grid. The clock separately computes the following upper nibble
+from J7, accounting for page updates and fresh-trigger setup, before future
+writes resume their normal WSYNC grid. Whole-tail overflow checks remain
+transactional. Five half-byte checkpoints now cover 28500 cases / 9946500
+writes. This does not model IRQs during a WSYNC stall, other instruction
+sites, native PLAY/ISR cost or full-song PCM. Shared core/ASM are unchanged.
+
+WSYNC validation passes native and PORTABLE=1 ASan/UBSan/leak gates.
+Synthetic oracle: 796 music calls / 7324 music writes / 41348 DAC writes;
+33156 timed DAC writes match across intervention runs, with 40 resumes at
+each new site. Real barymag passes eight 1000-call runs, with 657 resumes
+at each new site and 40612 matching timed DAC writes in seven intervention
+runs. Continuous-clock and 96 isolated-sample PCM comparisons still pass.
+The oracle runs original code on Sauti's CPU/POKEY model, not analog hardware.

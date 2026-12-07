@@ -3,6 +3,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
+static Atari8MptResult resume(Atari8MptMd1Clock *clock,const Atari8MptMd1 *stream,
+    uint64_t entry,Atari8MptMd1HalfChange change,unsigned stage,const uint8_t *unmapped)
+{
+    if (stage>=3) return atari8_mpt_md1_clock_resume_sync(clock,stream,entry,change,
+        stage==3 ? ATARI8_MD1_SYNC_AFTER_PATCH : ATARI8_MD1_SYNC_BEFORE_DAC);
+    if (stage==2) return atari8_mpt_md1_clock_resume_prepared(clock,stream,entry,change);
+    if (stage==1) return atari8_mpt_md1_clock_resume_loaded(clock,stream,entry,change);
+    return atari8_mpt_md1_clock_resume_half(clock,stream,entry,change,unmapped);
+}
 int main(void)
 {
     uint8_t music[4096],bytes[8224]; size_t size=mpt_md1_fixture_music(music);
@@ -11,7 +20,7 @@ int main(void)
     for (unsigned variant=ATARI8_MPT_D8;variant<=ATARI8_MPT_D15;++variant) {
         Atari8MptBank bank; size_t bs=mpt_md1_fixture_bank(bytes,2);
         CHECK(atari8_mpt_bank_parse(bytes,bs,(Atari8MptVariant)variant,&bank)==ATARI8_MPT_OK);
-        for (unsigned loaded=0;loaded<2;++loaded) for (unsigned phase=0;phase<114;++phase) for (unsigned p=0;p<5;++p) for (unsigned action=0;action<5;++action) {
+        for (unsigned loaded=0;loaded<5;++loaded) for (unsigned phase=0;phase<114;++phase) for (unsigned p=0;p<5;++p) for (unsigned action=0;action<5;++action) {
             Atari8MptMd1 stream; Atari8MptMd1Clock clock;
             CHECK(atari8_mpt_md1_open(&stream,&module,&bank)==ATARI8_MPT_OK);
             unsigned owner=(phase+positions[p])&3u;
@@ -20,8 +29,13 @@ int main(void)
             Atari8MptMd1TimedFrame out;
             for (unsigned i=0;i<positions[p]*2+1;++i) CHECK(atari8_mpt_md1_clock_next(&clock,&stream,&out)==ATARI8_MPT_OK);
             uint64_t checkpoint;
-            CHECK((loaded ? atari8_mpt_md1_clock_loaded_boundary(&clock,&stream,&checkpoint)
-                : atari8_mpt_md1_clock_half_boundary(&clock,&stream,&checkpoint))==ATARI8_MPT_OK && checkpoint==out.cycle+(loaded ? 5u : 0u));
+            CHECK((loaded>=3 ? atari8_mpt_md1_clock_sync_boundary(&clock,&stream,
+                    loaded==3 ? ATARI8_MD1_SYNC_AFTER_PATCH : ATARI8_MD1_SYNC_BEFORE_DAC,&checkpoint)
+                : loaded==2 ? atari8_mpt_md1_clock_prepared_boundary(&clock,&stream,&checkpoint)
+                : loaded ? atari8_mpt_md1_clock_loaded_boundary(&clock,&stream,&checkpoint)
+                : atari8_mpt_md1_clock_half_boundary(&clock,&stream,&checkpoint))==ATARI8_MPT_OK && checkpoint==out.cycle+(loaded==4 ? clock.period-5u
+                    : loaded==3 ? (variant==ATARI8_MPT_D8 ? 109u : 13u)
+                    : loaded==2 ? 7u : (loaded ? 5u : 0u)));
             uint8_t y=(uint8_t)positions[p],packed=bank.samples[1].data[positions[p]],unmapped=0xab;
             Atari8MptMd1HalfChange change=ATARI8_MD1_HALF_KEEP;
             if (action==1) { CHECK(atari8_mpt_md1_cancel(&stream)==ATARI8_MPT_OK); change=ATARI8_MD1_HALF_CANCEL; }
@@ -32,19 +46,23 @@ int main(void)
                 change=ATARI8_MD1_HALF_TRIGGER;
             }
             Atari8MptMd1Clock saved=clock; Atari8MptMd1 before=stream;
-            CHECK((loaded ? atari8_mpt_md1_clock_resume_loaded(&clock,&stream,checkpoint-1,change) : atari8_mpt_md1_clock_resume_half(&clock,&stream,checkpoint-1,change,&unmapped))==ATARI8_MPT_UNSUPPORTED);
+            CHECK(resume(&clock,&stream,checkpoint-1,change,loaded,&unmapped)==ATARI8_MPT_UNSUPPORTED);
             CHECK(!memcmp(&clock,&saved,sizeof clock) && !memcmp(&stream,&before,sizeof stream));
-            CHECK((loaded ? atari8_mpt_md1_clock_resume_loaded(&clock,&stream,UINT64_MAX,change) : atari8_mpt_md1_clock_resume_half(&clock,&stream,UINT64_MAX,change,&unmapped))==ATARI8_MPT_LIMIT);
+            CHECK(resume(&clock,&stream,UINT64_MAX,change,loaded,&unmapped)==ATARI8_MPT_LIMIT);
             CHECK(!memcmp(&clock,&saved,sizeof clock));
             uint64_t entry=checkpoint+(phase+114u-checkpoint%114u)%114u+228u;
             if (action==4 && !loaded) {
                 CHECK(atari8_mpt_md1_clock_resume_half(&clock,&stream,entry,change,NULL)==ATARI8_MPT_UNSUPPORTED);
                 CHECK(!memcmp(&clock,&saved,sizeof clock));
             }
-            CHECK((loaded ? atari8_mpt_md1_clock_resume_loaded(&clock,&stream,entry,change) : atari8_mpt_md1_clock_resume_half(&clock,&stream,entry,change,&unmapped))==ATARI8_MPT_OK);
+            CHECK(resume(&clock,&stream,entry,change,loaded,&unmapped)==ATARI8_MPT_OK);
             uint64_t low_cycle=clock.next_cycle;
-            uint64_t sync=entry+(variant==ATARI8_MPT_D8 ? 11u : 17u)-(loaded ? 5u : 0u);
-            CHECK(low_cycle==sync+114u-sync%114u+(variant==ATARI8_MPT_D8 ? 119u : 5u));
+            if (loaded==4) CHECK(low_cycle==entry+5u);
+            else {
+                uint64_t sync=entry+(loaded==3 ? 4u : (variant==ATARI8_MPT_D8 ? 11u : 17u)
+                    -(loaded==2 ? 7u : (loaded ? 5u : 0u)));
+                CHECK(low_cycle==sync+114u-sync%114u+(loaded==3 ? 5u : (variant==ATARI8_MPT_D8 ? 119u : 5u)));
+            }
             CHECK(atari8_mpt_md1_clock_next(&clock,&stream,&out)==ATARI8_MPT_OK);
             CHECK(out.cycle==low_cycle && out.write.address==0xd201+2*owner && out.write.value==(uint8_t)(packed|0x10u)); ++writes;
             if (action==0) CHECK(stream.position==positions[p]+1 && stream.active==(positions[p]+1<512));
@@ -62,6 +80,9 @@ int main(void)
                 uint64_t boundary;
                 CHECK(atari8_mpt_md1_clock_boundary(&clock,&stream,&boundary)==ATARI8_MPT_OK);
                 CHECK(boundary==low_cycle+(y==255 ? 18u : 5u));
+                uint64_t sync=boundary+(variant==ATARI8_MPT_D8 ? 41u : 47u)-(action>=2 ? 0u : 7u);
+                CHECK(clock.next_cycle==sync+114u-sync%114u+(variant==ATARI8_MPT_D8 ? 119u : 5u));
+                CHECK(clock.next_cycle%114u==5u);
                 if (action>=2) {
                     CHECK(clock.fresh_entry);
                     unsigned sensitive=variant==ATARI8_MPT_D8 ? 74 : 68;
@@ -80,9 +101,14 @@ int main(void)
                 CHECK(clock.finish_cycle==out.cycle+27u);
             }
             uint64_t sentinel=1234;
+            saved=clock;
+            CHECK(atari8_mpt_md1_clock_sync_boundary(&clock,&stream,(Atari8MptMd1SyncPoint)99,&sentinel)==ATARI8_MPT_BAD_FORMAT && sentinel==1234);
+            CHECK(atari8_mpt_md1_clock_resume_sync(&clock,&stream,0,ATARI8_MD1_HALF_KEEP,(Atari8MptMd1SyncPoint)99)==ATARI8_MPT_BAD_FORMAT);
+            CHECK(!memcmp(&clock,&saved,sizeof clock));
+            CHECK(atari8_mpt_md1_clock_sync_boundary(&clock,&stream,ATARI8_MD1_SYNC_BEFORE_DAC,&sentinel)==ATARI8_MPT_EOF && sentinel==1234);
             CHECK(atari8_mpt_md1_clock_half_boundary(&clock,&stream,&sentinel)==ATARI8_MPT_EOF && sentinel==1234); ++cases;
         }
     }
-    printf("PASS: MD1 half-byte / loaded-A resume: cases=%u writes=%llu, old-channel tail, keep/retrigger/cancel/empty, page skips, fresh J7 and overflow\n",cases,(unsigned long long)writes);
+    printf("PASS: MD1 half-byte and WSYNC resume: cases=%u writes=%llu, old-channel tail, keep/retrigger/cancel/empty, page skips, fresh J7 and overflow\n",cases,(unsigned long long)writes);
     return 0;
 }

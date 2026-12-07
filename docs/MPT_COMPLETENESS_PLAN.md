@@ -918,3 +918,61 @@ Rzeczywisty barymag.md1+d15 przechodzi pięć przebiegów po 1000 wywołań;
 nowy przebieg obejmuje 657 wznowień po LDA. W czterech przebiegach
 z interwencjami zgadza się 22936 zapisów DAC. Bramki natywna i PORTABLE=1
 przechodzą ASan/UBSan z wykrywaniem wycieków, w tym wcześniejsze testy PCM próbki.
+
+### MD1: wznowienie po przygotowaniu bajtu DAC
+
+`clock_prepared_boundary` / `clock_resume_prepared` dodają czwarty punkt:
+po dolnym `ORA #$10`, przed `K15H2Z` (STA WSYNC dla D8, trzy NOP dla D15).
+Od górnego STA minęło siedem cykli. A zawiera gotowy bajt DAC, więc zmiana
+próbki ani kanału nie zmienia zapisu pozostającego w toku. Obowiązuje
+zachowanie A/X/Y/P i niezmienny bank. Przejścia wskaźnika i świeżego J7 są
+wspólne z punktem po LDA, lecz przed pierwszym WSYNC pozostają cztery cykle
+D8 albo dziesięć D15. Zegar nie dodaje już kosztu wykonanej instrukcji ORA.
+
+Test półbajtów obejmuje teraz trzy miejsca instrukcji, wszystkie 114 faz,
+D8/D15, pięć pozycji i pięć działań: 17100 przypadków / 5967900 zapisów.
+Sonda wykonuje oryginalny PLAY przy zachowaniu rejestrów i wraca dokładnie
+do K15H2Z; osobny przebieg obejmuje też barymag.md1+d15. To nadal wybrane
+punkty instrukcji, bez natywnego kosztu PLAY/ISR i bez PCM całego utworu.
+
+Walidacja: natywna i PORTABLE=1 bramka przechodzą ASan/UBSan z kontrolą
+wycieków. Oracle syntetyczny: 576 wywołań muzyki, 5300 zapisów muzycznych,
+30988 DAC; 22796 zapisów w przebiegach z interwencjami zgadza się wartością
+i cyklem, w tym 40 wznowień po ORA. Rzeczywisty barymag przechodzi sześć
+przebiegów po 1000 wywołań, w tym 657 wznowień po ORA. Pięć przebiegów
+z interwencjami potwierdza 28828 czasowanych zapisów DAC. Ciągły zegar
+samplera oraz wcześniejsze 96 kontroli PCM próbki również pozostają zgodne.
+Istniejące jądra ASM i wspólny rdzeń nie zostały zmienione.
+
+### MD1: punkty po WSYNC i zapis poza fazą scanline
+
+`clock_sync_boundary` / `clock_resume_sync` obsługują dwa kolejne punkty:
+`AFTER_PATCH` (po pierwszym WSYNC D8 albo po trzech NOP D15) oraz
+`BEFORE_DAC` (po drugim WSYNC, tuż przed STA AUDC,X). Pierwszy pozostawia
+jeszcze jedno oczekiwanie WSYNC; drugi emituje zapis dokładnie pięć cykli po
+podanym czasie powrotu. Nie powtarza oczekiwania zakończonego przed muzyką.
+Nadal obowiązuje zachowanie A/X/Y/P i niezmienny bank próbek.
+
+Przy powrocie po drugim WSYNC zapis może mieć dowolną fazę scanline.
+Dlatego zegar wylicza osobno kolejny górny półbajt z czasu wejścia do J7,
+uwzględniając Y=255, zmieniony wskaźnik i świeżą inicjalizację nowej próbki.
+Dalsze zapisy wracają do siatki WSYNC; nie dodaje się bezwarunkowo stałego
+okresu do tego jednego opóźnionego zapisu. Koniec strumienia jest sprawdzany
+przed zatwierdzeniem całego wznowienia, również pod kątem overflow.
+
+Test półbajtów obejmuje teraz pięć punktów, D8/D15, wszystkie 114 faz,
+pięć pozycji i pięć działań: 28500 przypadków / 9946500 zapisów.
+Sonda oryginalnego playera wraca dokładnie przed drugim STA WSYNC lub przed
+STA DAC, zachowując rejestry po PLAY. Dowolne przerwania podczas oczekiwania
+WSYNC, pozostałe miejsca instrukcji, koszt natywnego PLAY/ISR i PCM całego
+utworu pozostają do wykonania. Wspólny rdzeń i istniejące jądra ASM są bez zmian.
+
+Walidacja WSYNC przechodzi w bramkach natywnej i PORTABLE=1 z ASan/UBSan
+oraz kontrolą wycieków. Oracle syntetyczny: 796 wywołań muzyki / 7324 zapisy
+muzyczne / 41348 DAC; 33156 zapisów w przebiegach z interwencjami zgadza
+się wartością i cyklem. Nowe punkty mają po 40 wznowień. Rzeczywisty
+barymag przechodzi osiem przebiegów po 1000 wywołań; oba nowe punkty mają
+po 657 wznowień. Siedem przebiegów z interwencjami potwierdza 40612 zapisów
+DAC wraz z czasem. Poprzednie testy ciągłego zegara i 96 kontroli PCM próbki
+również przechodzą. Jest to zgodność z oryginalnym kodem uruchomionym na
+modelu CPU/POKEY Sauti, bez deklaracji analogowej zgodności sprzętu.
