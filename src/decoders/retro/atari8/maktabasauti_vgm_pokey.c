@@ -27,16 +27,15 @@ static maktabasauti_result_t mapped(Atari8VgmResult r)
     }
     return MAKTABASAUTI_E_INTERNAL;
 }
-static bool rate_option(const char *text,unsigned *out)
+static bool number(const char *text,unsigned max,unsigned *out)
 {
     unsigned value=0;
     if (!text || !*text) return false;
     while (*text) {
         unsigned digit=(unsigned char)*text++-'0';
-        if (digit>9 || value>(192000u-digit)/10u) return false;
+        if (digit>9 || digit>max || value>(max-digit)/10u) return false;
         value=value*10u+digit;
     }
-    if (value<8000) return false;
     *out=value; return true;
 }
 static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_codec_t *self,
@@ -47,11 +46,13 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     if (!state) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     *state=NULL;
     if (!host || !host->alloc || !host->free || !host->map || !info) return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    unsigned rate=48000;
+    unsigned rate=48000,loops=0;
     if (host->option) {
         const char *text=host->option(host->user,"sample_rate");
         if (!text) text=host->option(host->user,"vgm.sample_rate");
-        if (text && !rate_option(text,&rate)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+        if (text && (!number(text,192000,&rate) || rate<8000)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+        text=host->option(host->user,"vgm.loops");
+        if (text && !number(text,1000000,&loops)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
         text=host->option(host->user,"loop");
         if (text && !strcmp(text,"on")) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
         if (text && strcmp(text,"off")) return MAKTABASAUTI_E_INVALID_ARGUMENT;
@@ -61,6 +62,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     if (result!=MAKTABASAUTI_OK) return result;
     Atari8Vgm initial={0};
     Atari8VgmResult r=atari8_vgm_open(&initial,data,size,rate);
+    if (r!=ATARI8_VGM_OK) return mapped(r);
+    r=atari8_vgm_set_loops(&initial,loops);
     if (r!=ATARI8_VGM_OK) return mapped(r);
     VgmCodec *s=host->alloc(host->user,sizeof *s);
     if (!s) return MAKTABASAUTI_E_NO_MEMORY;

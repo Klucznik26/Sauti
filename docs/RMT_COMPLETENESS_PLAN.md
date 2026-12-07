@@ -5,19 +5,27 @@ Obecny dekoder jest zarejestrowany jako eksperymentalny. Szczegółowe wyniki
 historyczne i polecenia odtworzenia pomiarów znajdują się w
 [README Atari 8-bit](../src/decoders/retro/atari8/README.md).
 
-## Wspólna praca z SAP, LZSS POKEY i VGM
+## Wspólna praca nad pięcioma rodzinami POKEY
 
-RMT, SAP, LZSS POKEY i VGM POKEY rozwijamy równolegle. Każda zmiana wspólnego POKEY,
+Stały zakres prac: **RMT, SAP, LZSS POKEY, VGM POKEY oraz MPT**. Zgodnie
+z decyzją użytkownika nie dokładamy teraz kolejnych rodzin. MPT obejmuje
+MPT/MPD/MD1/MD2 i banki D8/D15; banki nie są szóstą rodziną.
+
+Każda zmiana wspólnego POKEY,
 PCM, resetu lub zegarów wymaga kontroli natywnego playera RMT,
 SAP B/C/D/S wykonywanego przez emulowany procesor, strumienia SAP R,
 rozpakowanych ramek LZSS POKEY odtwarzanych przez SAP R oraz harmonogramu
-poleceń VGM w jednostkach 1/44100 sekundy.
+poleceń VGM w jednostkach 1/44100 sekundy oraz rozpoczętej ścieżki MPT.
+Na obecnym etapie bramka MPT sprawdza układ danych, banki i stan sterowania,
+nie PCM;
+odtwarzacz i integracja publiczna MPT pozostają do wykonania.
 Zgodność jednego formatu nie stanowi dowodu zgodności drugiego. Osobno
 pozostają sekwencer/instrumenty RMT oraz programy, przerwania i planowanie
 SAP, dekompresja i interpretacja wariantów LZSS oraz kontener/polecenia VGM.
 Wspólne polecenie regresji: `make test-atari8-pokey-formats`; dotychczasowe
-`make test-atari8-rmt-sap` jest aliasem tej bramki czterech formatów.
-Osobno: `make test-atari8-sap`, `make test-atari8-lzss` i `make test-atari8-vgm`.
+`make test-atari8-rmt-sap` jest aliasem tej bramki pięciu rodzin.
+Osobno: `make test-atari8-sap`, `make test-atari8-lzss`, `make test-atari8-vgm`
+i `make test-atari8-mpt`. Zakres MPT opisuje [plan rodziny MPT](MPT_COMPLETENESS_PLAN.md).
 Wyniki cyfrowe i PCM nadal raportujemy oddzielnie.
 Nowa samodzielna regresja SAP przeszła na poprawkach filtrów POKEY pod
 ASan/UBSan z wykrywaniem wycieków: B/C/D/S/R, jawny rejestr adaptera/hosta
@@ -42,8 +50,8 @@ POKEY i jego zegarem z nagłówka. Obsługiwane są zapisy `0xBB`, pauzy
 `vgm-pokey-experimental` ma automatyczne rozpoznawanie nagłówka. Zegar nie
 jest zaokrąglany do PAL/NTSC; dodatkowe jawne API zegara w integratorze PCM
 zachowuje ograniczenia i wyniki wcześniejszego API PAL/NTSC. VGZ, wiele
-chipów, DAC, bloki danych, dodatkowy nagłówek, korekta głośności i natywne
-zapętlanie pozostają poza pierwszym zakresem. Działają pojedyncze odtworzenie,
+chipów, DAC, bloki danych, dodatkowy nagłówek, korekta głośności i odtwarzanie
+bez końca pozostają poza zakresem. Działają skończone pętle `vgm.loops=N`,
 reset i dokładny seek przez odtwarzanie; nie deklarujemy pełnego VGM ani
 zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
 
@@ -287,3 +295,60 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
   Pełna bramka RMT + SAP + LZSS + VGM oraz test domyślnego rejestru VGM
   przeszły pod ASan/UBSan z wykrywaniem wycieków. Przechodzą też C99
   z ostrzeżeniami jako błędami, składnia skryptu i kontrola białych znaków.
+
+- 2026-12-07, po wypchnięciu `704a469`: VGM obsługuje skończone pętle przez
+  `vgm.loops=N` (N dodatkowych przebiegów, domyślnie zero). Intro wykonuje
+  się raz; skok zachowuje timery, szum, filtry, integrację PCM i licznik czasu.
+  Parser sprawdza granicę polecenia w punkcie pętli i niezerową deklarowaną
+  długość. Pętli bez czasu nie można włączyć; limity godziny i dwóch milionów
+  wykonanych poleceń obejmują całość po powtórzeniach. Seek/reset zachowują N.
+  Szesnaście porównań z ręcznie rozwiniętym VGM daje identyczne PCM i EOF;
+  trzy dalsze kontrole obejmują 1000 powtórzeń jednotaktowej pętli przy
+  8/44,1/192 kHz, w tym przebiegi krótsze od próbki PCM. Testy obejmują też
+  seek do późniejszego przebiegu, błędne metadane, opcje i limity. Pełne testy
+  VGM oraz domyślnego rejestru przeszły pod ASan/UBSan z wykrywaniem wycieków.
+  Kod wspólnego POKEY/PCM oraz RMT/SAP/LZSS nie zmienił się w tym kroku.
+
+- 2026-12-07: na polecenie użytkownika zamknięto aktywny zakres na pięciu
+  rodzinach: RMT, SAP, LZSS POKEY, VGM POKEY i MPT. Dodano pierwszy etap MPT:
+  niezależne widoki układu MPT/MPD/MD1/MD2, historyczny zapis ze ścieżkami
+  dopełnionymi do wspólnej długości, banki D8/D15 i jawne łączenie par.
+  Brak banku MD1/MD2 ma własny wynik błędu; nie jest zamieniany na ciszę.
+  Pokrycie obejmuje wszystkie zdefiniowane warianty, oba znaczniki nagłówka,
+  pełną tablicę 16 próbek, granice i mutacje. Lokalnie zweryfikowano dwa MPT
+  (w tym nadmiar 6 bajtów w historycznym zapisie) oraz pary MD1+D15 i MD2+D8.
+  Publiczny odtwarzacz MPT, sekwencer, instrumenty i PCM pozostają do dodania;
+  test MPT w bramce pięciu rodzin sprawdza na razie tylko warstwę danych.
+  Pełna bramka przeszła pod ASan/UBSan z wykrywaniem wycieków; osobne testy
+  lokalnych przykładów pod sanitizerami również przechodzą. Macierz i plan:
+  [MPT_COMPLETENESS_PLAN.md](MPT_COMPLETENESS_PLAN.md).
+
+- 2026-12-07: dodano warstwę sterowania MPT 2.4: ładowanie pozycji, nuty,
+  wybór instrumentu, odstępy, tłumienie, tempo, przerwanie patternu, stop
+  i skoki. Zachowano kolejność kanałów i liczniki ośmiobitowe. Odczyt
+  patternu dopuszcza współdzielone końcówki, ale nie wychodzi poza obraz
+  modułu. Ścieżki mają oddzielne długości logiczne i fizyczne dopełnienie.
+  Limity wywołań, cykli skoków bez czasu i łańcucha poleceń chronią przed
+  zawieszeniem, a błędy są transakcyjne. Opcjonalny oracle uruchamia lokalnie
+  złożony oryginalny player w maszynie 6502 używanej przez SAP: 47 przypadków
+  syntetycznych, 46091 wywołań i 5126 wierszy dało zgodny stan. Sprawdzono
+  też po 10000 wywołań dwóch MPT i jednego MD1 oraz 3456 wywołań MD2.
+  W MD2 następne ładowanie przekracza logiczną ścieżkę; znaczenie naturalnego
+  końca pozostaje otwarte. Sampler był wyłączony; to dowód sterowania,
+  nie instrumentów, cykli CPU, rejestrów POKEY, PCM ani próbek MD1/MD2.
+  Sekwencer i oracle są w bramce MPT, która pozostaje częścią wspólnej
+  bramki pięciu rodzin. Wspólne POKEY/PCM oraz RMT/SAP/LZSS/VGM są bez zmian.
+
+- 2026-12-07: dodano jawną politykę skończonego końca MPT po ostatniej
+  pozycji ścieżki 0, z odczekaniem tempa ostatniego wiersza, zachowaniem
+  kanałów i bez dodatkowego wywołania. Tryb ścisły pozostaje domyślny;
+  błędne skoki i zbyt krótkie kanały nie stają się EOF. Obsłużono koniec
+  przy 128 pozycjach mimo zawinięcia indeksu bajtowego. Badany MD2 daje
+  EOF po 3456 zgodnych wywołaniach w wybranej polityce, nie jako domniemany
+  stop oryginalnego kodu. Kontrola inicjalizacji ujawniła też błędny opis
+  256 bajtów nagłówka jako nazw instrumentów: są to cztery banki strojenia.
+  Poprawiono API i dokumentację oraz dodano odczyt zgodny z oryginalnym
+  CZEST. 54 przypadki dały 51274 zgodne wywołania sterowania i 55296
+  zgodnych odczytów strojenia. Bramka MPT i lokalne przykłady przeszły
+  ASan/UBSan z wykrywaniem wycieków. Instrumenty, sampler i PCM pozostają
+  do wykonania; inne rodziny i wspólny model dźwięku nie zmieniły się.

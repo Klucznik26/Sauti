@@ -129,6 +129,69 @@ static void clock_api(void)
         CHECK(x==y); if (x) CHECK(a[0]==b[0] && a[1]==b[1]);
     }
 }
+static void native_loops(void)
+{
+    const uint8_t intro[]={0xbb,0,9,0xbb,1,0xaf,0x61,17,0};
+    const uint8_t loop[]={0xbb,0,13,0x61,37,0,0xbb,0,7,0x61,101,0};
+    const unsigned counts[]={0,1,3,17},clocks[]={1512000,1789772},rates[]={44100,48000};
+    uint8_t body[512],expanded[512],packed[1024],flat[1024];
+    memcpy(body,intro,sizeof intro); memcpy(body+sizeof intro,loop,sizeof loop);
+    body[sizeof intro+sizeof loop]=0x66;
+    for (unsigned c=0;c<2;++c) for (unsigned r=0;r<2;++r) for (unsigned k=0;k<4;++k) {
+        size_t n=image(packed,body,sizeof intro+sizeof loop+1,clocks[c]);
+        put32(packed+0x1c,256+sizeof intro-0x1c); put32(packed+0x20,138);
+        put32(packed+0x18,155);
+        size_t m=sizeof intro; memcpy(expanded,intro,m);
+        for (unsigned pass=0;pass<=counts[k];++pass) {
+            memcpy(expanded+m,loop,sizeof loop); m+=sizeof loop;
+        }
+        expanded[m++]=0x66; m=image(flat,expanded,m,clocks[c]);
+        Atari8Vgm x={0},y={0};
+        CHECK(atari8_vgm_open(&x,packed,n,rates[r])==ATARI8_VGM_OK);
+        CHECK(x.info.loop_ticks==138 && x.info.loop==256+sizeof intro);
+        CHECK(atari8_vgm_set_loops(&x,counts[k])==ATARI8_VGM_OK);
+        CHECK(atari8_vgm_open(&y,flat,m,rates[r])==ATARI8_VGM_OK);
+        CHECK(x.length==y.length);
+        uint64_t count=0;
+        for (;;) {
+            int16_t a[2],b[2]; Atari8VgmResult ra=atari8_vgm_next(&x,a),rb=atari8_vgm_next(&y,b);
+            CHECK(ra==rb);
+            if (ra!=ATARI8_VGM_OK) { CHECK(ra==ATARI8_VGM_EOF); break; }
+            CHECK(a[0]==b[0] && a[1]==b[1]); ++count;
+        }
+        CHECK(count==x.length && !x.loops_left);
+        uint64_t target=x.length/2;
+        CHECK(atari8_vgm_seek(&x,target)==ATARI8_VGM_OK);
+        CHECK(atari8_vgm_seek(&y,target)==ATARI8_VGM_OK);
+        for (unsigned j=0;j<16;++j) {
+            int16_t a[2],b[2];
+            CHECK(atari8_vgm_next(&x,a)==ATARI8_VGM_OK && atari8_vgm_next(&y,b)==ATARI8_VGM_OK);
+            CHECK(!memcmp(a,b,sizeof a));
+        }
+        Atari8Vgm before=x;
+        CHECK(atari8_vgm_set_loops(&x,1)==ATARI8_VGM_BAD_FORMAT);
+        CHECK(!memcmp(&x,&before,sizeof x));
+        CHECK(atari8_vgm_seek(&x,0)==ATARI8_VGM_OK && x.extra_loops==counts[k]);
+        before=x;
+        CHECK(atari8_vgm_set_loops(&x,400000)==ATARI8_VGM_LIMIT); /* expanded command cap */
+        CHECK(!memcmp(&x,&before,sizeof x));
+        CHECK(atari8_vgm_set_loops(&y,1)==ATARI8_VGM_BAD_FORMAT);
+    }
+    size_t n=image(packed,body,sizeof intro+sizeof loop+1,1789772);
+    Atari8VgmInfo info;
+    put32(packed+0x1c,256+1-0x1c); /* operand, not command boundary */
+    CHECK(atari8_vgm_parse(packed,n,&info)==ATARI8_VGM_BAD_FORMAT);
+    put32(packed+0x1c,UINT32_MAX);
+    CHECK(atari8_vgm_parse(packed,n,&info)==ATARI8_VGM_BAD_FORMAT);
+    put32(packed+0x1c,256+sizeof intro-0x1c); put32(packed+0x20,137);
+    CHECK(atari8_vgm_parse(packed,n,&info)==ATARI8_VGM_BAD_FORMAT);
+    put32(packed+0x1c,0); put32(packed+0x20,0);
+    Atari8Vgm x={0}; CHECK(atari8_vgm_open(&x,packed,n,44100)==ATARI8_VGM_OK);
+    CHECK(atari8_vgm_set_loops(&x,1)==ATARI8_VGM_UNSUPPORTED);
+    put32(packed+0x1c,(uint32_t)(n-1-0x1c)); /* loop at END: no temporal progress */
+    CHECK(atari8_vgm_open(&x,packed,n,44100)==ATARI8_VGM_OK);
+    CHECK(atari8_vgm_set_loops(&x,1)==ATARI8_VGM_UNSUPPORTED);
+}
 static void budgets(void)
 {
     uint8_t body[8000],data[8300];
@@ -141,8 +204,11 @@ static void budgets(void)
     }
     body[n++]=0x66;
     size_t size=image(data,body,n,1789772);
+    put32(data+0x1c,256-0x1c);
     Atari8Vgm s={0}; CHECK(atari8_vgm_open(&s,data,size,8000)==ATARI8_VGM_OK);
     Atari8Vgm before=s;
+    CHECK(atari8_vgm_set_loops(&s,6)==ATARI8_VGM_LIMIT); /* expanded duration cap */
+    CHECK(!memcmp(&s,&before,sizeof s));
     CHECK(atari8_vgm_seek(&s,600u*8000u+1)==ATARI8_VGM_LIMIT);
     CHECK(!memcmp(&s,&before,sizeof s));
     n=3;
@@ -151,11 +217,36 @@ static void budgets(void)
     Atari8VgmInfo info;
     CHECK(atari8_vgm_parse(data,size,&info)==ATARI8_VGM_LIMIT);
 }
+static void sub_sample_loops(void)
+{
+    const uint8_t body[]={0xbb,0,9,0xbb,1,0xaf,0x70,0x66};
+    uint8_t packed[512],flat[2048],expanded[1200];
+    size_t n=image(packed,body,sizeof body,1789772);
+    put32(packed+0x1c,262-0x1c);
+    memcpy(expanded,body,6); memset(expanded+6,0x70,1001); expanded[1007]=0x66;
+    size_t m=image(flat,expanded,1008,1789772);
+    const unsigned rates[]={8000,44100,192000};
+    for (unsigned r=0;r<3;++r) {
+        Atari8Vgm x={0},y={0};
+        CHECK(atari8_vgm_open(&x,packed,n,rates[r])==ATARI8_VGM_OK);
+        CHECK(atari8_vgm_set_loops(&x,1000)==ATARI8_VGM_OK);
+        CHECK(atari8_vgm_open(&y,flat,m,rates[r])==ATARI8_VGM_OK);
+        CHECK(x.length==1001u*(uint64_t)rates[r]/44100u);
+        uint64_t count=0;
+        for (;;) {
+            int16_t a[2],b[2]; Atari8VgmResult ra=atari8_vgm_next(&x,a),rb=atari8_vgm_next(&y,b);
+            CHECK(ra==rb);
+            if (ra!=ATARI8_VGM_OK) { CHECK(ra==ATARI8_VGM_EOF); break; }
+            CHECK(!memcmp(a,b,sizeof a)); ++count;
+        }
+        CHECK(count==x.length);
+    }
+}
 int main(void)
 {
     const unsigned clocks[]={1773447,1789772,1789773,1512000};
     const unsigned rates[]={8000,44100,48000,192000};
     for (unsigned c=0;c<4;++c) for (unsigned r=0;r<4;++r) timeline(clocks[c],rates[r]);
-    clock_api(); waits(); invalid(); budgets();
+    clock_api(); waits(); invalid(); budgets(); native_loops(); sub_sample_loops();
     puts("PASS: VGM POKEY parse, rational timing, shared PCM, seek and malformed input"); return 0;
 }

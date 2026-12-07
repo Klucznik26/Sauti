@@ -164,7 +164,7 @@ $(OBJDIR)/test_atari8_rmt: tests/test_atari8_rmt.c src/decoders/retro/atari8/ata
 test-atari8-rmt: $(OBJDIR)/test_atari8_rmt
 	./$(OBJDIR)/test_atari8_rmt
 
-.PHONY: test-atari8-sap test-atari8-rmt-sap test-atari8-lzss test-atari8-vgm test-atari8-pokey-formats
+.PHONY: test-atari8-sap test-atari8-rmt-sap test-atari8-lzss test-atari8-vgm test-atari8-mpt test-atari8-pokey-formats
 test-atari8-sap:
 	sh tests/run_atari8_sap_tests.sh
 
@@ -174,6 +174,9 @@ test-atari8-lzss:
 test-atari8-vgm:
 	sh tests/run_atari8_vgm_tests.sh
 
+test-atari8-mpt:
+	sh tests/run_atari8_mpt_tests.sh
+
 test-atari8-rmt-sap: test-atari8-pokey-formats
 
 test-atari8-pokey-formats:
@@ -181,6 +184,7 @@ test-atari8-pokey-formats:
 	sh tests/run_atari8_sap_tests.sh
 	sh tests/run_atari8_lzss_tests.sh
 	sh tests/run_atari8_vgm_tests.sh
+	sh tests/run_atari8_mpt_tests.sh
 
 $(OBJDIR):
 	mkdir -p $@

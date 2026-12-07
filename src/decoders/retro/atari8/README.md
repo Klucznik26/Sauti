@@ -4998,7 +4998,8 @@ production reset or fitting a global timing offset.
 
 ### LZSS POKEY: initial explicit LZSS16 profile — 2026-12-07
 
-RMT, executable SAP, SAP-R, LZSS POKEY and VGM POKEY share a regression gate:
+RMT, executable SAP, SAP-R, LZSS POKEY, VGM POKEY and the initial MPT family
+layout/bank/control layer share a regression gate:
 
     make test-atari8-pokey-formats
 
@@ -5114,8 +5115,9 @@ waits and `66` end. Header total samples, when nonzero, must agree with the
 parsed waits. Each write must be supported by the existing POKEY model.
 Other declared chip clocks, dual-POKEY flags/writes, extra headers, volume
 modifiers, unknown commands, wait overrides, DAC and data blocks are rejected.
-VGZ/gzip is unsupported. GD3 tags and native loop metadata are not exposed;
-playback is one pass and `loop=on` returns UNSUPPORTED_FEATURE.
+VGZ/gzip is unsupported. GD3 tags and loop metadata tags are not exposed.
+Playback defaults to one pass; `vgm.loops=N` enables finite native loops
+as described below. `loop=on` still returns UNSUPPORTED_FEATURE.
 
 Waits use a cumulative 44100 Hz timeline. Each event is applied at the first
 integer POKEY clock boundary at or after its timestamp (less than one master
@@ -5150,3 +5152,164 @@ Validation: the full four-format RMT/SAP/LZSS/VGM gate, including 20 optional
 LZSS compressor comparisons, and the full default-registry VGM test pass
 under ASan/UBSan with leak detection. Strict C99, shell syntax and whitespace
 checks pass. No RMT/SAP/LZSS reset or clock defaults were changed.
+
+### Finite native VGM loops — 2026-12-07
+
+`vgm.loops=0..1000000` selects additional passes from the native loop point,
+default zero. The intro runs once. The relative loop offset must identify
+a command boundary before the sound-data end. Nonzero declared loop length
+must match parsed waits; zero means calculate it. A loop without elapsed
+time can be inspected/played once but cannot be repeated. Files without
+a loop cannot enable repeats. Invalid loop offsets/count metadata are
+CORRUPT_DATA; missing/zero-time loops and expanded-work limits are
+UNSUPPORTED_FEATURE. Invalid option values are INVALID_ARGUMENT.
+
+Loop jumps preserve POKEY timers, noise, filter history, PCM integration
+and DC-block state. Cumulative 44100 Hz time and master-clock fractions
+continue across jumps. Length is floor((first-pass ticks + extra passes *
+loop ticks) * rate / 44100). Reset and sample-exact seek retain the requested
+repeat count. Infinite `loop=on` and advisory loop-base/multiplier behavior
+remain unsupported; the explicit count determines finite playback.
+
+The one-hour and two-million-executed-command budgets apply after expanding
+the requested repetitions, not only to the source file. Native
+`atari8_vgm_set_loops` can configure a freshly opened/reset state before
+playback; failed configuration leaves state unchanged.
+
+Sixteen synthetic configurations (two clocks, two rates, 0/1/3/17 additional
+passes) require byte-identical PCM and EOF versus manually unrolled command
+streams. Tests also cover seek into a later pass, reset, invalid offsets
+inside operands, wrong loop duration, zero-time loops, duration and command
+budgets, public option errors and default-registry propagation of the count.
+No shared RMT/SAP/LZSS core or clock/reset behavior changes in this step.
+
+A further control repeats a one-tick loop 1000 additional times at 8,
+44.1 and 192 kHz and compares all samples/EOF with the unrolled stream.
+This verifies fractional timing when an individual pass is shorter than a
+PCM sample. Full VGM native/adapter tests and the full default-registry
+test pass under ASan/UBSan with leak detection; C99, shell syntax and
+whitespace checks pass. The four-format gate remains available for shared
+changes; only VGM-specific code changed after baseline commit `704a469`.
+
+### Fifth family: Music ProTracker layout and sample banks — 2026-12-07
+
+The active scope is fixed at five families: RMT, SAP, LZSS POKEY, VGM POKEY
+and MPT. No additional replay families are planned now at the user's request.
+MPT includes standard `.mpt`, DoublePlay `.mpd`, sampled `.md1` (D8/D15)
+and `.md2` (D8), with banks treated as components rather than extra families.
+See the [MPT variant matrix and remaining work](../../../../docs/MPT_COMPLETENESS_PLAN.md).
+
+`atari8_mpt.h/.c` provides allocation-free, borrowed layout views, bounded
+track-entry reads, compact and historical padded-track storage, D8/D15 bank
+tables and explicit pair binding. Variant selection is required; the parser
+does not guess playback mode from shared binary structure. A missing bank
+for MD1/MD2 returns NEEDS_SAMPLES. MD2+D15 and banks attached to ordinary
+MPT/MPD are rejected. Raw pattern/instrument spans are not proof that their
+commands are playable. No MPT PCM renderer or public codec is registered yet.
+
+    make test-atari8-mpt
+    make test-atari8-pokey-formats
+
+Synthetic checks cover all declared variants, both save layouts and markers,
+shared pointers, bank pairing, bounds, truncation and 4096 mutations each of
+music and bank data. Local tests also parsed two ordinary MPT modules
+(including the six-byte padded save), an MD1+D15 pair and an MD2+D8 pair.
+These are layout checks only. The forthcoming sequencer, instruments,
+sample triggering/timing and POKEY/PCM connection need separate validation.
+
+Validation: the full five-family gate passes under ASan/UBSan with leak
+detection, including the existing 20 LZSS compressor comparisons. MPT's
+contribution is explicitly layout/bank validation only; MPD and MD1+D8
+pairing currently have synthetic coverage. The four local music modules
+and two associated banks also pass layout/pair checks under sanitizers.
+Strict C99, shell syntax and whitespace checks pass.
+
+### MPT 2.4 control sequencing — 2026-12-07
+
+`atari8_mpt_sequence.h/.c` adds one-call-at-a-time control state and channel
+events: pattern/order loading, raw notes and wrapping transposition,
+instrument selection, spacing, attenuation, tempo, early pattern break,
+explicit stop and track jumps. Pattern loading and row decoding are distinct
+calls; rows decode channel 3 through 0. Byte timers and pattern cursors
+retain the original signed/unsigned branching behavior. Missing patterns
+hold existing instrument state. Pattern FE means no new note, not silence.
+Instrument selection clears prior attenuation within the same command group.
+
+The engine borrows a parsed module, requires a finite call cap, and bounds
+zero-time jump cycles and control-prefix chains. Failed steps leave state
+and output unchanged. Pattern entry points may overlap/share tails; the
+next entry pointer is not a pattern-length delimiter. Reads remain within
+the module image. Logical track lengths are separate from physical padded
+saves; historical missing logical bytes are treated as FF. Reads past
+logical track bounds are rejected rather than reading unrelated memory.
+
+This layer emits final snapshots/flags; it performs no instrument synthesis,
+sample triggering, POKEY writes or PCM rendering. MD1/MD2 still need banks
+for eventual audio playback. EOF follows an explicit stop or the opt-in
+finite-end policy below; automatic lengths/subsongs, instrument effects,
+DAC timing and playback remain open.
+
+Optional original-code comparison, with externally supplied source:
+
+    mkdir -p /tmp/mpt-reference
+    xasm /path/to/original/mpt.asx -q \
+        -o /tmp/mpt-reference/mpt.obx -t /tmp/mpt-reference/mpt.labels
+    MPT_REFERENCE_DIR=/tmp/mpt-reference make test-atari8-mpt
+
+The probe loads the assembled original into Sauti's SAP machine and compares
+timer, row, next position, active state and per-channel pattern, transpose,
+cursor, spacing, skip counter, instrument, pitch, attenuation and instrument
+address after each call. It disables sampling and PCM calculation. This
+compares native music control with original guest code, not independent CPU
+accuracy, bus timing, instrument output or PCM fidelity. External player
+bytes, assembler output, sample banks and music are not bundled.
+
+47 deterministic synthetic cases match for 46091 calls, 5126 decoded rows
+and 3652 pattern loads. They cover shared tails, cross-channel jumps, padded
+saves and unusual zero/signed-byte timers. Two local MPT modules and an MD1
+module each match for 10000 calls; an MD2 module matches for 3456 calls,
+after which its next order exceeds the bounded logical track in strict mode.
+The explicit finite policy below can end before that read; automatic length
+selection still needs work before public audio integration.
+
+The self-contained MPT layout/bank/sequence tests, the optional 47-case
+original-code comparison, and all four bounded local comparisons pass
+under ASan/UBSan with leak detection. Strict C99, Python/shell syntax and
+whitespace checks pass. No shared POKEY/PCM or RMT/SAP/LZSS/VGM changes
+were made; the existing five-family gate includes these new MPT tests.
+
+### Finite MPT track end and module tuning banks — 2026-12-07
+
+`atari8_mpt_sequence_set_end_policy` selects STRICT (default) or TRACK0 in
+a fresh sequence. TRACK0 recognizes normal fallthrough after the last entry
+of track 0, waits through the final row timer, then returns EOF before the
+next order load. It does not execute another player call, clear channels,
+advance counters or publish another frame. Only playing/end_reason change.
+EOF wins over a call cap reached exactly at the valid endpoint. Explicit
+driver stop remains a separate reason and retains its clearing semantics.
+
+Pending fallthrough is recorded before the byte index wraps, so 128-entry
+tracks work even though next_position is zero. Larger primary tracks cannot
+select TRACK0. Explicit jumps outside tracks and shorter secondary tracks
+remain errors, while a backward jump remains a time-progressing loop. This
+is a finite playback policy, not evidence that the guest driver stops at
+the boundary. The original code is compared only through the last valid
+call; it is deliberately not executed beyond that boundary. In this mode
+the local MD2 completes after 3456 matched calls. Strict behavior is unchanged.
+
+The parser's earlier `instrument_names` field was incorrectly named. The
+256 bytes at file offset C6 are four 64-byte frequency banks read by the
+original CZEST routine, not names. The field is now `frequency_tables`;
+`atari8_mpt_frequency` selects a bank and masks pitch to six bits, returning
+the module's raw byte. It preserves custom tuning data but does not yet
+implement instrument effects, bass pairing or PCM.
+
+The optional oracle now compares each bank against original CZEST for all
+256 pitch bytes before resetting control state. 54 synthetic cases match
+for 51274 control calls, 6175 rows, 3677 order loads and 55296 frequency
+lookups. Four local examples additionally match control and 1024 lookups
+each (MD2 stops at the explicit finite boundary). Sampler and PCM calculation
+remain disabled. Native/parser/optional-reference tests pass under ASan/UBSan
+with leak detection, including exact-cap EOF, state retention, malformed
+jumps, shortened channels and byte-index wrap. This step changes only MPT;
+no shared POKEY/PCM or other format behavior changes.

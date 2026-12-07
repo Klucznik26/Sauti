@@ -8,7 +8,7 @@ extern const maktabasauti_codec_t maktabasauti_vgm_pokey_desc;
 typedef struct {
     uint8_t data[512]; size_t size;
     unsigned attempts,fail_on,allocs,frees;
-    const char *rate,*loop;
+    const char *rate,*loop,*loops;
 } Host;
 static void put32(uint8_t *p,uint32_t v)
 { for (unsigned i=0;i<4;++i) p[i]=(uint8_t)(v>>(i*8)); }
@@ -27,7 +27,7 @@ static void MAKTABASAUTI_CALL free_host(void *u,void *p)
 static maktabasauti_result_t MAKTABASAUTI_CALL map_host(void *u,maktabasauti_reader_t *r,const uint8_t **data,size_t *size)
 { Host *h=u; (void)r; *data=h->data; *size=h->size; return MAKTABASAUTI_OK; }
 static const char *MAKTABASAUTI_CALL option_host(void *u,const char *key)
-{ Host *h=u; if (!strcmp(key,"vgm.sample_rate")) return h->rate; if (!strcmp(key,"loop")) return h->loop; return NULL; }
+{ Host *h=u; if (!strcmp(key,"vgm.sample_rate")) return h->rate; if (!strcmp(key,"loop")) return h->loop; if (!strcmp(key,"vgm.loops")) return h->loops; return NULL; }
 static maktabasauti_host_t host_for(Host *h)
 {
     maktabasauti_host_t host={0}; host.struct_size=sizeof host; host.user=h;
@@ -81,6 +81,7 @@ static void direct(void)
 static void public_host(void)
 {
     Host h; fixture(&h); maktabasauti_registry_t *registry=NULL;
+    put32(h.data+0x1c,259-0x1c); put32(h.data+0x20,882);
 #ifndef VGM_TEST_DEFAULT
     CHECK(maktabasauti_registry_create(NULL,&registry)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_registry_add(registry,&maktabasauti_vgm_pokey_desc)==MAKTABASAUTI_OK);
@@ -96,13 +97,50 @@ static void public_host(void)
     maktabasauti_open_params_t params={0}; maktabasauti_decoder_t *decoder=NULL;
     params.struct_size=sizeof params; params.abi_version=MAKTABASAUTI_ABI_VERSION;
     params.registry=registry; params.name_hint="song.vgm";
+    maktabasauti_option_t option={"vgm.loops","1"}; params.options=&option; params.option_count=1;
     CHECK(maktabasauti_io_from_memory(h.data,h.size,NULL,&params.io)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK && decoder);
+    maktabasauti_stream_info_t info={0}; info.struct_size=sizeof info;
+    CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.total_frames==1920);
     int16_t pcm[128]; size_t got;
     CHECK(maktabasauti_decoder_read(decoder,pcm,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
     maktabasauti_decoder_close(decoder); maktabasauti_registry_destroy(registry);
 }
+static void loop_options(void)
+{
+    Host h; fixture(&h); maktabasauti_host_t host=host_for(&h);
+    const maktabasauti_codec_t *codec=&maktabasauti_vgm_pokey_desc;
+    maktabasauti_stream_info_t info; void *state=NULL;
+    h.loops="-1";
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    h.loops="1000001";
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    h.loops="1";
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && !state);
+    put32(h.data+0x1c,259-0x1c); put32(h.data+0x20,882);
+    h.loops="200000"; /* Expanded waits exceed one hour. */
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && !state);
+    h.loops="2";
+    Atari8Vgm oracle={0}; CHECK(atari8_vgm_open(&oracle,h.data,h.size,48000)==ATARI8_VGM_OK);
+    CHECK(atari8_vgm_set_loops(&oracle,2)==ATARI8_VGM_OK);
+    int16_t expected[2880],actual[3000],frame[2];
+    for (unsigned i=0;i<2880;++i) {
+        CHECK(atari8_vgm_next(&oracle,frame)==ATARI8_VGM_OK); expected[i]=frame[0];
+    }
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames==2880);
+    size_t got;
+    CHECK(codec->read(state,actual,3000,&got)==MAKTABASAUTI_OK && got==2880);
+    CHECK(!memcmp(actual,expected,sizeof expected));
+    CHECK(codec->read(state,actual,1,&got)==MAKTABASAUTI_EOF && !got);
+    uint64_t position;
+    CHECK(codec->seek(state,1060,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK && position==1060);
+    CHECK(codec->read(state,actual,128,&got)==MAKTABASAUTI_OK && got==128);
+    CHECK(!memcmp(actual,expected+1060,128*sizeof *actual));
+    CHECK(codec->reset(state)==MAKTABASAUTI_OK);
+    CHECK(codec->read(state,actual,128,&got)==MAKTABASAUTI_OK && !memcmp(actual,expected,128*sizeof *actual));
+    codec->close(state); CHECK(h.allocs==h.frees);
+}
 int main(void)
 {
-    direct(); public_host(); puts("PASS: VGM POKEY adapter and host, ownership, EOF, seek and OOM"); return 0;
+    direct(); public_host(); loop_options(); puts("PASS: VGM POKEY adapter and host, ownership, finite loops, EOF, seek and OOM"); return 0;
 }

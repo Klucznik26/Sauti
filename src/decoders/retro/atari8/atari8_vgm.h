@@ -13,6 +13,9 @@ typedef struct {
     size_t start, end;
     uint32_t clock_hz, version;
     uint64_t ticks; /* 44100 Hz timeline; calculated from commands. */
+    size_t loop;
+    uint64_t loop_ticks;
+    uint32_t commands,loop_commands;
 } Atari8VgmInfo;
 typedef struct {
     Atari8VgmInfo info;
@@ -20,18 +23,24 @@ typedef struct {
     Atari8Pcm pcm;
     size_t offset;
     uint64_t ticks, cycle, until, position, length;
+    uint32_t extra_loops,loops_left;
     Atari8VgmResult terminal;
 } Atari8Vgm;
 
 /* Initial mono POKEY-only uncompressed VGM 1.61/1.70/1.71 subset.
- * Supports BB writes, 61/62/63 and 70..7F waits, 66 end. One pass only;
- * native loops, VGZ, DAC/data blocks, extra-header and multi-chip playback
+ * Supports BB writes, 61/62/63 and 70..7F waits, 66 end and finite native
+ * loops. VGZ, DAC/data blocks, extra-header and multi-chip playback
  * are unsupported. Limits: 8 MiB, 2M commands, one hour of waits.
  * Explicit header clock: 192000..20000000 Hz. All source commands are
  * validated at open; failed open/seek leaves caller state unchanged. */
 Atari8VgmResult atari8_vgm_parse(const uint8_t *data,size_t size,Atari8VgmInfo *out);
 Atari8VgmResult atari8_vgm_open(Atari8Vgm *s,const uint8_t *data,size_t size,uint32_t rate);
 Atari8VgmResult atari8_vgm_next(Atari8Vgm *s,int16_t out[2]);
+/* Before playback only: N additional native-loop passes, default zero.
+ * Preserve chip/PCM state at the loop point. Expanded playback is bounded
+ * by the same 2M-command/one-hour caps; no loop or zero-duration loop cannot
+ * be repeated. Failure leaves state unchanged. Seek/reset retain N. */
+Atari8VgmResult atari8_vgm_set_loops(Atari8Vgm *s,uint32_t extra_loops);
 /* Sample-exact replay; seek target is capped at 600 seconds from start. */
 Atari8VgmResult atari8_vgm_seek(Atari8Vgm *s,uint64_t position);
 #endif
