@@ -165,6 +165,9 @@ typedef struct {
 
 /* Infer entry points from v1-style jumps. Later track/instrument addresses
  * bound candidate entries; explicit jumps are followed across that bound.
+ * Start indices stay in 0..255, while reachable sequence patterns/jumps may
+ * extend beyond that 8-bit entry window. Uses the playback sequence view;
+ * the stricter sequence_line inspection API is unchanged.
  * Repeating sequences proved to contain no note are omitted when other
  * entries exist; a wholly silent module keeps its first entry.
  * Explicit start lines can still select them. Shared bytes can still make

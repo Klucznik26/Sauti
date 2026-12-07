@@ -715,9 +715,12 @@ static Atari8RmtResult scan_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsong
             (available>=4u && sequence_offset(info,lines*info->channels,false,&last)==ATARI8_RMT_OK))
             ++lines;
     }
-    if (!lines || lines>256u) return ATARI8_RMT_BAD_FORMAT;
+    if (!lines) return ATARI8_RMT_BAD_FORMAT;
     size_t legacy=legacy_default_line(info);
-    for (size_t start=legacy;start<lines;++start) {
+    /* INIT accepts an 8-bit entry index, but the live sequence pointer is
+     * 16-bit. Enumerate only those 256 starts while following reachable
+     * patterns/jumps through the full loaded sequence below. */
+    for (size_t start=legacy;start<lines && start<256u;++start) {
         size_t offset=start*info->channels;
         bool overlaps=false;
         /* An unaligned reachable line may cover an aligned candidate's

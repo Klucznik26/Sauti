@@ -33,6 +33,11 @@ Atari8SapbResult atari8_sap_stream_open_alloc(Atari8SapStream **out,
 Atari8SapbResult atari8_sap_stream_open_auto(Atari8SapStream **out,
     const uint8_t *data,size_t size,int song,uint32_t rate,
     uint32_t max_ms,bool *frame_restart);
+/* Allocator-aware auto open, including disposable preflight storage.
+ * No global decision cache; the stream owns its input after success. */
+Atari8SapbResult atari8_sap_stream_open_auto_alloc(Atari8SapStream **out,
+    const uint8_t *data,size_t size,int song,uint32_t rate,
+    uint32_t max_ms,bool *frame_restart,const Atari8SapAllocator *allocator);
 /* Optional caller-owned, process-local FIFO cache of up to 16 exact
  * source images, each <=1 MiB. No global state or disk persistence.
  * Key includes source bytes, requested song, rate and max_ms.

@@ -3,6 +3,7 @@
 #include "atari8_machine.h"
 #include "atari8_sap_time.h"
 #include "atari8_sap_text.h"
+#include "atari8_sap_alloc.h"
 
 typedef enum {
     ATARI8_SAPB_OK = 0, ATARI8_SAPB_BAD_FORMAT,
@@ -83,4 +84,8 @@ uint64_t atari8_sapb_output_frames(const Atari8Sapb *s);
  * Unknown/over-budget duration returns LIMIT, not a partial success. */
 Atari8SapbResult atari8_sapb_select_mode(const uint8_t *data,size_t size,
     int song,uint32_t rate,uint32_t max_ms,bool *frame_restart);
+/* Same selection with all temporary emulator storage owned by allocator. */
+Atari8SapbResult atari8_sapb_select_mode_alloc(const uint8_t *data,size_t size,
+    int song,uint32_t rate,uint32_t max_ms,bool *frame_restart,
+    const Atari8SapAllocator *allocator);
 #endif

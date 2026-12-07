@@ -2,6 +2,7 @@
 #include "../src/decoders/retro/atari8/atari8_rmt_stream.h"
 #include <stdbool.h>
 #include "atari8_codec_read_contract.h"
+#include "rmt_extended_sequence_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1033,8 +1034,34 @@ static void selected_song_tags(bool stereo)
     }
 }
 
+static void extended_subsongs(bool stereo,bool all_entries)
+{
+    uint8_t base[128],data[8192]; (void)fixture(base,stereo);
+    Host h={0}; h.data=data; h.size=rmt_extended_sequence_fixture(data,base,stereo ? 8u : 4u,all_entries);
+    maktabasauti_host_t host={0}; maktabasauti_stream_info_t info; void *state=NULL,*manual=NULL;
+    maktabasauti_option_t opts[]={{"sample_rate","8000"},{"loop","on"},{"rmt.subsong",all_entries ? "255" : "1"}};
+    h.options=opts; h.count=3; host.struct_size=sizeof host; host.user=&h;
+    host.alloc=alloc_host; host.free=free_host; host.map=map_host; host.option=option_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    char tag[24]; size_t needed,got; uint64_t position;
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",tag,sizeof tag,&needed)==MAKTABASAUTI_OK && !strcmp(tag,all_entries ? "256" : "2"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.start_line",tag,sizeof tag,&needed)==MAKTABASAUTI_OK && !strcmp(tag,"255"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,all_entries ? "rmt.subsong.255.start_line" : "rmt.subsong.1.start_line",tag,sizeof tag,&needed)==MAKTABASAUTI_OK && !strcmp(tag,"255"));
+    opts[2].key="rmt.start_line"; opts[2].value="255";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&manual)==MAKTABASAUTI_OK);
+    int16_t actual[3200],expected[3200];
+    CHECK(maktabasauti_rmt_desc.read(state,actual,1600,&got)==MAKTABASAUTI_OK && got==1600);
+    CHECK(maktabasauti_rmt_desc.read(manual,expected,1600,&got)==MAKTABASAUTI_OK && got==1600 && !memcmp(actual,expected,got*info.channels*sizeof(int16_t)));
+    CHECK(maktabasauti_rmt_desc.seek(state,800,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK && position==800);
+    CHECK(maktabasauti_rmt_desc.read(state,actual,800,&got)==MAKTABASAUTI_OK && got==800 && !memcmp(actual,expected+800*info.channels,got*info.channels*sizeof(int16_t)));
+    CHECK(maktabasauti_rmt_desc.reset(state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,actual,1600,&got)==MAKTABASAUTI_OK && !memcmp(actual,expected,got*info.channels*sizeof(int16_t)));
+    maktabasauti_rmt_desc.close(state); maktabasauti_rmt_desc.close(manual); CHECK(h.allocs==h.frees);
+}
+
 int main(void)
 {
+    for (unsigned st=0;st<2;++st) for (unsigned all=0;all<2;++all) extended_subsongs(st!=0,all!=0);
     selected_song_tags(false); selected_song_tags(true);
     allocation_open_test(false); allocation_open_test(true);
     seek_limit_test(false); seek_limit_test(true);

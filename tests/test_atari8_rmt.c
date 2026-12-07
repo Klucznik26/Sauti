@@ -441,6 +441,57 @@ static void test_subsongs(void)
     CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_BAD_FORMAT && !memcmp(&songs,&before,sizeof(songs)));
 }
 
+static void test_extended_subsongs(void)
+{
+    uint8_t p[8192],*m=p+6; Atari8RmtInfo info; Atari8RmtSubsongs songs;
+    for (unsigned channels=4;channels<=8;channels+=4) {
+        (void)module(p,channels==8,false); m[4]=1; m[5]=1;
+        m[0x14]=m[0x15]=0x1a; m[0x17]=m[0x18]=0x40;
+        m[0x1a]=0xc0; m[0x1b]=3; m[0x1c]=0xff;
+        /* The first song skips entry 255 but reaches patterns past the
+         * 8-bit entry window. Entry 255 joins that later tail. */
+        for (unsigned line=0;line<258;++line) {
+            uint8_t *entry=m+0x20+line*channels;
+            memset(entry,255,channels); entry[0]=line==255 ? 1 : 0;
+            if (line==254 || line==257) {
+                entry[0]=254; entry[1]=0;
+                word(entry+2,0x4020+(line==254 ? 256u*channels : 0));
+            }
+        }
+        size_t size=6+0x20+258*channels;
+        word(p+4,0x4000+(unsigned)size-7);
+        CHECK(atari8_rmt_parse(p,size,&info)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==2 && songs.start_lines[0]==0 && songs.start_lines[1]==255);
+        size_t start=999;
+        CHECK(atari8_rmt_subsong_at(&info,1,&start)==ATARI8_RMT_OK && start==255);
+        start=999;
+        CHECK(atari8_rmt_subsong_at(&info,2,&start)==ATARI8_RMT_EOF && start==999);
+        CHECK(atari8_rmt_default_line(&info)==0);
+        if (channels==8) {
+            size-=4; word(p+4,0x4000+(unsigned)size-7);
+            CHECK(atari8_rmt_parse(p,size,&info)==ATARI8_RMT_OK);
+            CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==2 && songs.start_lines[1]==255);
+        }
+        /* All 256 addressable entry indices may independently jump to
+         * patterns outside the entry window. Never expose a 257th index. */
+        for (unsigned line=0;line<768;++line) memset(m+0x20+line*channels,255,channels);
+        for (unsigned index=0;index<256;++index) {
+            unsigned target=256+index*2;
+            uint8_t *entry=m+0x20+index*channels,*pattern=m+0x20+target*channels;
+            entry[0]=254; entry[1]=0; word(entry+2,0x4020+target*channels);
+            pattern[0]=0;
+            pattern+=channels; pattern[0]=254; pattern[1]=0; word(pattern+2,0x4020+target*channels);
+        }
+        size=6+0x20+768*channels; word(p+4,0x4000+(unsigned)size-7);
+        CHECK(atari8_rmt_parse(p,size,&info)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==256);
+        for (unsigned index=0;index<256;++index) CHECK(songs.start_lines[index]==index);
+        CHECK(atari8_rmt_subsong_at(&info,255,&start)==ATARI8_RMT_OK && start==255);
+        start=999;
+        CHECK(atari8_rmt_subsong_at(&info,256,&start)==ATARI8_RMT_BAD_FORMAT && start==999);
+    }
+}
+
 static void test_silent_subsong_loop(void)
 {
     uint8_t p[128], *m=p+6;
@@ -1252,7 +1303,7 @@ int main(int argc, char **argv)
     test_sequence();
     test_sequence_address_bounds();
     test_empty_track_resume();
-    test_subsongs();
+    test_subsongs(); test_extended_subsongs();
     test_silent_subsong_loop();
     test_silent_multi_pattern_loop();
     test_leading_silent_loop();

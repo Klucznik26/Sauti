@@ -6,7 +6,7 @@ typedef struct {
     const Atari8MptBank *bank;
     uint16_t address,step;
     uint8_t fraction,end_page;
-    bool triggered;
+    bool triggered; /* Ready after a note trigger or explicit sampler INIT. */
 } Atari8MptMd2Melody;
 typedef struct {
     uint16_t sample_address;

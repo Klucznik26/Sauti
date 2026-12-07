@@ -34,4 +34,11 @@ Atari8MptResult atari8_mpt_instrument_open(Atari8MptInstrument *s,const Atari8Mp
 Atari8MptResult atari8_mpt_instrument_tick(Atari8MptInstrument *s,
     const Atari8MptSequenceFrame *control,const uint8_t random[4],
     const Atari8MptBassTable *bass,Atari8MptInstrumentFrame *out);
+/* MD2 processes only normal channels 1 then 0. Auxiliary frequencies 2/3
+ * retain their state except for filter coupling from 0/1. Their envelopes,
+ * actions and RANDOM reads are skipped. Use a fresh MD2 instrument state;
+ * switching from another playback mode is outside this API. */
+Atari8MptResult atari8_mpt_instrument_tick_md2(Atari8MptInstrument *s,
+    const Atari8MptSequenceFrame *control,const uint8_t random[4],
+    const Atari8MptBassTable *bass,Atari8MptInstrumentFrame *out);
 #endif

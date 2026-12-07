@@ -175,6 +175,20 @@ esac
     src/decoders/retro/atari8/atari8_mpt_md2_control.c \
     "$out/order-kernel.o" "$out/pattern-kernel.o" -o "$out/md2-control"
 "$out/md2-control"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_md2_player.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_sequence.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_melody.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_drum.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_sampler.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_control.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_player.c \
+    src/decoders/retro/atari8/atari8_mpt_instrument.c \
+    src/decoders/retro/atari8/atari8_mpt_envelope.c \
+    "$out/order-kernel.o" "$out/pattern-kernel.o" "$out/modulate.o" \
+    "$out/envelope-kernel.o" -o "$out/md2-player"
+"$out/md2-player"
 if [ -n "${MPT_REFERENCE_DIR:-}" ]; then
     "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
         -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
@@ -220,6 +234,10 @@ if [ -n "$md2_ref" ]; then
         tests/probe_atari8_mpt_md2_melody_reference.c \
         src/decoders/retro/atari8/atari8_mpt_sequence.c \
         src/decoders/retro/atari8/atari8_mpt_md2_control.c \
+        src/decoders/retro/atari8/atari8_mpt_md2_player.c \
+        src/decoders/retro/atari8/atari8_mpt_instrument.c \
+        src/decoders/retro/atari8/atari8_mpt_envelope.c \
+        "$out/modulate.o" "$out/envelope-kernel.o" \
         "$out/order-kernel.o" "$out/pattern-kernel.o" \
         src/decoders/retro/atari8/atari8_mpt_md2_sampler.c \
         src/decoders/retro/atari8/atari8_mpt_md2_drum.c \

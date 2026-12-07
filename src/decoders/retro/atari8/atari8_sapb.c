@@ -511,8 +511,8 @@ Atari8SapbResult atari8_sapb_interval(Atari8Sapb *s)
 
 /* Offline selection: never change the scheduler of an active stream.
  * A full finite execution pass catches failures late in the song. */
-Atari8SapbResult atari8_sapb_select_mode(const uint8_t *data,size_t size,
-    int song,uint32_t rate,uint32_t max_ms,bool *frame_restart)
+static Atari8SapbResult select_mode(const uint8_t *data,size_t size,
+    int song,uint32_t rate,uint32_t max_ms,bool *frame_restart,const Atari8SapAllocator *allocator)
 {
     if (!frame_restart) return ATARI8_SAPB_BAD_FORMAT;
     *frame_restart=false;
@@ -526,7 +526,7 @@ Atari8SapbResult atari8_sapb_select_mode(const uint8_t *data,size_t size,
     const Atari8SapTime *t=&info.time[selected];
     if (t->status!=ATARI8_SAP_TIME_VALID || t->duration_ms>max_ms)
         return ATARI8_SAPB_LIMIT;
-    Atari8Sapb *s=malloc(sizeof(*s));
+    Atari8Sapb *s=allocator ? allocator->alloc(allocator->user,sizeof(*s)) : malloc(sizeof(*s));
     if (!s) return ATARI8_SAPB_NO_MEMORY;
     bool eligible=info.type=='B' || (info.type=='D' && info.has_player);
     for (unsigned mode=0;mode<2;++mode) {
@@ -548,6 +548,20 @@ Atari8SapbResult atari8_sapb_select_mode(const uint8_t *data,size_t size,
         if (mode || !eligible || r!=ATARI8_SAPB_RUNTIME ||
             s->machine.status!=ATARI8_MACHINE_BUDGET) break;
     }
-    free(s);
+    if (allocator) allocator->free(allocator->user,s); else free(s);
     return r;
+}
+
+Atari8SapbResult atari8_sapb_select_mode(const uint8_t *data,size_t size,
+    int song,uint32_t rate,uint32_t max_ms,bool *frame_restart)
+{
+    return select_mode(data,size,song,rate,max_ms,frame_restart,NULL);
+}
+Atari8SapbResult atari8_sapb_select_mode_alloc(const uint8_t *data,size_t size,
+    int song,uint32_t rate,uint32_t max_ms,bool *frame_restart,const Atari8SapAllocator *allocator)
+{
+    if (frame_restart) *frame_restart=false;
+    if (!allocator || !allocator->alloc || !allocator->realloc || !allocator->free)
+        return ATARI8_SAPB_BAD_FORMAT;
+    return select_mode(data,size,song,rate,max_ms,frame_restart,allocator);
 }

@@ -160,10 +160,6 @@ all: $(OBJDIR)/test_core $(OBJDIR)/test_fft $(OBJDIR)/test_frame $(OBJDIR)/test_
 $(OBJDIR)/test_atari8_rmt: tests/test_atari8_rmt.c src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/atari8_rmt.h | $(OBJDIR)
 	$(CC) -std=c99 -Wall -Wextra -Werror -pedantic -O2 -o $@ tests/test_atari8_rmt.c src/decoders/retro/atari8/atari8_rmt.c
 
-.PHONY: test-atari8-rmt
-test-atari8-rmt: $(OBJDIR)/test_atari8_rmt
-	./$(OBJDIR)/test_atari8_rmt
-
 .PHONY: test-atari8-rmt test-atari8-sap test-atari8-rmt-sap test-atari8-lzss test-atari8-vgm test-atari8-mpt test-atari8-pokey-formats
 test-atari8-sap:
 	sh tests/run_atari8_sap_tests.sh

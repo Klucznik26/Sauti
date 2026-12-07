@@ -37,15 +37,15 @@ Atari8MptResult atari8_mpt_instrument_open(Atari8MptInstrument *s,const Atari8Mp
     }
     *s=next; return ATARI8_MPT_OK;
 }
-Atari8MptResult atari8_mpt_instrument_tick(Atari8MptInstrument *s,
+static Atari8MptResult instrument_tick(Atari8MptInstrument *s,
     const Atari8MptSequenceFrame *control,const uint8_t random[4],
-    const Atari8MptBassTable *bass,Atari8MptInstrumentFrame *out)
+    const Atari8MptBassTable *bass,Atari8MptInstrumentFrame *out,unsigned highest)
 {
     if (!s || !s->module || !control || !out) return ATARI8_MPT_BAD_FORMAT;
     Atari8MptInstrument next=*s; Atari8MptInstrumentFrame frame={0};
     next.call_phase=control->stopped ? 0 : (uint8_t)(next.call_phase+1u);
     if (control->stopped) memset(next.channels,0,sizeof next.channels);
-    for (int ch=3;ch>=0;--ch) {
+    for (int ch=(int)highest;ch>=0;--ch) {
         const Atari8MptChannel *voice=&control->channels[ch];
         Atari8MptResult r=atari8_mpt_envelope_tick(&next.envelopes[ch],voice,control->flags[ch],control->stopped,&frame.envelopes[ch]);
         if (r!=ATARI8_MPT_OK) return r;
@@ -72,4 +72,19 @@ Atari8MptResult atari8_mpt_instrument_tick(Atari8MptInstrument *s,
         frame.audctl|=frame.envelopes[ch].audctl;
     }
     *s=next; *out=frame; return ATARI8_MPT_OK;
+}
+
+Atari8MptResult atari8_mpt_instrument_tick(Atari8MptInstrument *s,
+    const Atari8MptSequenceFrame *control,const uint8_t random[4],
+    const Atari8MptBassTable *bass,Atari8MptInstrumentFrame *out)
+{
+    return instrument_tick(s,control,random,bass,out,3);
+}
+Atari8MptResult atari8_mpt_instrument_tick_md2(Atari8MptInstrument *s,
+    const Atari8MptSequenceFrame *control,const uint8_t random[4],
+    const Atari8MptBassTable *bass,Atari8MptInstrumentFrame *out)
+{
+    if (!s || !s->module) return ATARI8_MPT_BAD_FORMAT;
+    if (s->module->variant!=ATARI8_MPT_MD2) return ATARI8_MPT_UNSUPPORTED;
+    return instrument_tick(s,control,random,bass,out,1);
 }

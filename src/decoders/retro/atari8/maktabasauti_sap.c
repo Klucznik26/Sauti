@@ -9,7 +9,7 @@ typedef struct {
     Atari8SapStream *stream;
     unsigned channels;
     uint64_t seek_limit;
-    bool repeat;
+    bool repeat,frame_restart;
     maktabasauti_result_t terminal;
     const char *error;
 } SapCodec;
@@ -73,7 +73,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL sap_open(const maktabasauti_codec
 {
     const uint8_t *data; size_t size; uint64_t length;
     unsigned rate=48000u, selected=0,seek_seconds=ATARI8_SAP_STREAM_DEFAULT_SEEK_SECONDS;
-    int song=-1; bool restart=false,repeat=false;
+    unsigned preflight_ms=600000u;
+    int song=-1; bool restart=false,repeat=false,automatic=false;
     const char *s; SapCodec *codec; Atari8SapbResult r;
     (void)self;
     if (!host || !host->alloc || !host->realloc || !host->free || !host->map || !info || !state) return MAKTABASAUTI_E_INVALID_ARGUMENT;
@@ -89,7 +90,11 @@ static maktabasauti_result_t MAKTABASAUTI_CALL sap_open(const maktabasauti_codec
         s=host->option(host->user,"sap.subsong");
         if (s) { if (!number(s,255u,&selected)) return MAKTABASAUTI_E_INVALID_ARGUMENT; song=(int)selected; }
         s=host->option(host->user,"sap.scheduler");
-        if (s) { if (word_equal(s,"frame-restart")) restart=true; else if (!word_equal(s,"standard")) return MAKTABASAUTI_E_INVALID_ARGUMENT; }
+        if (s) { if (word_equal(s,"frame-restart")) restart=true;
+            else if (word_equal(s,"auto")) automatic=true;
+            else if (!word_equal(s,"standard")) return MAKTABASAUTI_E_INVALID_ARGUMENT; }
+        s=host->option(host->user,"sap.preflight_limit_ms");
+        if (s && !number(s,UINT32_MAX,&preflight_ms)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
         s=host->option(host->user,"loop");
         if (s) { if (word_equal(s,"on")) repeat=true; else if (!word_equal(s,"off")) return MAKTABASAUTI_E_INVALID_ARGUMENT; }
     }
@@ -104,14 +109,15 @@ static maktabasauti_result_t MAKTABASAUTI_CALL sap_open(const maktabasauti_codec
     if (!codec) return MAKTABASAUTI_E_NO_MEMORY;
     memset(codec,0,sizeof(*codec)); codec->host=host;
     Atari8SapAllocator a={codec,sap_alloc,sap_realloc,sap_free};
-    r=atari8_sap_stream_open_alloc(&codec->stream,data,size,song,rate,true,restart,&a);
+    r=automatic ? atari8_sap_stream_open_auto_alloc(&codec->stream,data,size,song,rate,preflight_ms,&restart,&a)
+        : atari8_sap_stream_open_alloc(&codec->stream,data,size,song,rate,true,restart,&a);
     if (r!=ATARI8_SAPB_OK) { host->free(host->user,codec); return mapped(r); }
     codec->seek_limit=(uint64_t)seek_seconds*rate;
     atari8_sap_stream_set_seek_limit(codec->stream,codec->seek_limit);
     if (repeat && !atari8_sap_stream_set_repeat(codec->stream,true)) {
         atari8_sap_stream_close(codec->stream); host->free(host->user,codec); return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     }
-    codec->repeat=repeat;
+    codec->repeat=repeat; codec->frame_restart=restart;
     codec->channels=atari8_sap_stream_info(codec->stream)->channels;
     memset(info,0,sizeof(*info)); info->struct_size=sizeof(*info); info->sample_rate=rate; info->channels=codec->channels;
     info->channel_mask=codec->channels==1u ? MAKTABASAUTI_LAYOUT_MONO : MAKTABASAUTI_LAYOUT_STEREO;
@@ -181,6 +187,9 @@ static maktabasauti_result_t MAKTABASAUTI_CALL sap_tag(const void *state,const c
     else if (word_equal(key,"sap.subsong.count")) { (void)snprintf(value,sizeof(value),"%u",i->songs); t=NULL; }
     else if (word_equal(key,"sap.subsong.default")) { (void)snprintf(value,sizeof(value),"%u",i->default_song); t=NULL; }
     else if (word_equal(key,"sap.subsong.selected")) { (void)snprintf(value,sizeof(value),"%u",i->selected_song); t=NULL; }
+    else if (word_equal(key,"sap.scheduler.selected")) {
+        (void)snprintf(value,sizeof(value),"%s",i->type=='R' ? "none" : codec->frame_restart ? "frame-restart" : "standard"); t=NULL;
+    }
     else if (word_equal(key,"sap.time.status")) {
         const char *status=i->time.status==ATARI8_SAP_TIME_VALID ? "valid"
             : i->time.status==ATARI8_SAP_TIME_INVALID ? "invalid" : "absent";

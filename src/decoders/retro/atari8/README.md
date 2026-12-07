@@ -6104,3 +6104,107 @@ This control-only oracle loads the bank header without overlapping sample
 payload and never runs K2; separate pair traces cover sample data. It does
 not compare normal instrument writes or timed song execution. The parallel
 five-family ASan/UBSan/leak gate and PORTABLE=1 MPT gate both pass.
+
+The private atari8_mpt_md2_player now combines note/DAC control with normal
+POKEY instruments 1 then 0. Existing ASM kernels compute their envelopes,
+modulation and actions. Sample-channel envelopes/actions/RANDOM are skipped;
+filter coupling may still update auxiliary frequencies 2/3. Explicit bass
+lookup remains supported. Missing normal-instrument inputs roll back the
+whole PLAY call, including both staged sample triggers and the DAC map.
+Normal writes are SKCTL, four AUDF, AUDC0/1, AUDCTL. A drum trigger, even an
+empty slot, adds D207=18 before that list. STOP emits nine descending zero
+writes, while sample cursors are retained for the future scheduler. Finite
+EOF preserves instruments/sample state and output. Full INIT/idle melody,
+mid-pair interventions, bus timing and song PCM remain outstanding.
+The PLAY oracle now checks normal writes too: six synthetic traces each
+match 69 writes over 8 calls, and spirit1.md2 matches all 8049 ordered writes
+across 1000 calls. Actual original RANDOM read sites supply native inputs;
+bass/pitch/DAC bytes come from guest RAM. Sampler execution remains separate
+from these PLAY traces. The Makefile now has a single RMT test recipe,
+removing the duplicate recipe warning without changing the five-family gate.
+
+Validation for this PLAY integration: all five family gates pass in parallel
+with ASan/UBSan/leak checks, MPT also passes PORTABLE=1, and the real PLAY
+oracle passes. make -n confirms five separate scripts without RMT override
+warnings after removing the duplicate recipe.
+
+MD2 now exposes explicit sampler entry through player_init_sampler, modeling
+INIC8 up to K2. It returns D207=18, selects the caller's actual RESSMP+1 guest
+address with zero increment and disables drum stores. Fraction/end page,
+drum cursor/pages and an existing DAC map survive re-entry; a fresh state
+requires the explicit DAC table and selects row 0. Sequence/instruments do
+not advance. Idle pairs before the first note use actual external guest
+bytes, without an invented silent sample. Missing fresh DAC or idle RAM
+preserves state/output transactionally. This is sampler entry, not full
+module INIT, song reset, cycle scheduling or PCM.
+Original INIC8 and its following K2..K5 idle pairs match 144 variants / 432
+pairs / 864 D205 writes per bank, plus each initial D207. Tested on two
+synthetic banks and spirit1.d8 across phase, cursor wrap, page count and DAC
+row combinations. PLAY's separate 1000-call spirit1 trace still matches
+8049 writes after explicit native sampler entry. Combined timed music and
+sampler execution remains to be implemented.
+
+Public SAP scheduler selection is now available through sap.scheduler=auto
+(default remains standard). It uses the existing full-declared-TIME offline
+selector, with sap.preflight_limit_ms (0..UINT32_MAX, default 600000) as a
+per-pass song-duration ceiling, not a wall-clock timeout. Missing/invalid
+TIME or an over-limit duration returns UNSUPPORTED; valid zero is allowed.
+SAP-R bypasses preflight. Only B/D PLAYER playback budget exhaustion retries
+from INIT in frame-restart mode; INIT/JAM/I/O errors do not. At most two
+preflight passes publish no PCM. The selected mode then stays fixed through
+read/seek/reset/repeat; there is no adaptive switch or global decision cache.
+sap.scheduler.selected reports standard/frame-restart/none (R), also for
+explicit modes. New allocator-aware selection/auto-open APIs keep the
+required disposable emulator and stream allocations under the caller's
+allocator. Failures retain NO_MEMORY classification and release partial
+state. Existing non-allocator APIs retain their signatures and semantics.
+Adapter tests cover mono/stereo auto vs explicit PCM, late PLAYER stalls,
+seek/reset/repeat, source ownership, selected-mode tags, C/D/S, R bypass,
+zero/invalid/absent TIME, limit boundaries and allocation failures. Public
+host tests exercise auto through decoder_open; optional real-file checks
+accept --files-only --auto --subsong N INPUT.sap. These validate execution
+policy and integration, not independent hardware/analog fidelity. No CPU,
+POKEY, PCM, native RMT scheduling or ASM kernels changed in this step.
+
+Public auto validation: the SAP sanitizer/leak gate and final host tests pass.
+Real Microx.sap song 3 selects frame-restart; Fruity_Pete_Ingame_4.sap song 0
+selects standard. Both complete their declared-TIME preflight, then pass PCM
+read/reset-prefix checks through the public host. This is not a new whole-
+corpus scan or a comparison of complete recordings against physical hardware.
+
+The parallel five-family sanitizer/leak gate also passes after this public
+SAP integration: RMT, SAP, LZSS POKEY, VGM POKEY and MPT. The final host test,
+including source overwrite/repeat and the optional real-file interface,
+was checked separately after its last changes. Whitespace checks pass.
+
+RMT extended-sequence subsong inference now distinguishes the 8-bit INIT
+entry index from the live 16-bit sequence pointer. Previously a sequence
+longer than 256 lines returned BAD_FORMAT during song enumeration even
+though explicit playback could follow it. Candidate starts remain 0..255;
+reachable patterns/jumps are followed through the full loaded sequence.
+Two-entry (0,255) and 256-independent-entry mono/stereo fixtures cover tails
+beyond that window, including a short final stereo jump. Adapter/public-host
+tests cover count/start-line tags, subsong selection, PCM and seek/reset;
+adapter PCM matches explicit start_line=255. Existing playback and the
+strict sequence_line inspection API are unchanged, as are ambiguities of
+shared sequence/instrument/track bytes.
+The optional probe_atari8_rmt_extended_subsongs.py uses the actual external
+RMT player in SAP because ASAP's RMT metadata scanner rejects long layouts.
+It replaces the module segment with own fixtures and verifies the single-
+song INIT wrapper before changing its entry immediate; player code is not
+modified or bundled. It compares starts 0/255 for two-entry and 256-entry
+layouts, plus the short stereo tail, over 1100 frames per trace. It runs
+in the optional RMT_ASAPSCAN gate or directly with mono/stereo fixture,
+register dumper and asapscan paths. Metadata correctness is tested separately;
+this oracle does not assert cycle timing, analog PCM or modified-driver
+coverage.
+
+The extended-sequence oracle passes all 10 traces / 11000 complete register
+rows. Parser, adapter and public-host regressions for the new entry layouts
+also pass with ASan/UBSan. Before the fix, the two-entry reproducer returned
+BAD_FORMAT from subsong enumeration; after it, both starts are selectable.
+
+The complete parallel five-family gate passes with sanitizer/leak checks
+for this correction; the extended external oracle was run separately with
+the current sanitized register dumper. Shell/Python syntax and whitespace
+checks pass. No other Atari-family decoder or common POKEY/PCM code changed.

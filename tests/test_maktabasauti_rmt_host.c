@@ -1,5 +1,6 @@
 #include "maktabasauti/maktabasauti_codec.h"
 #include "rmt_fault_fixture.h"
+#include "rmt_extended_sequence_fixture.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1148,6 +1149,28 @@ static void loop_boundary_seek(const maktabasauti_registry_t *registry,bool ster
     maktabasauti_decoder_close(decoder);
 }
 
+static void extended_subsong_test(const maktabasauti_registry_t *registry,bool stereo,bool all_entries)
+{
+    uint8_t base[128],data[8192]; (void)fixture(base,stereo);
+    size_t size=rmt_extended_sequence_fixture(data,base,stereo ? 8u : 4u,all_entries),got,needed;
+    maktabasauti_open_params_t params={0}; maktabasauti_decoder_t *decoder=NULL; maktabasauti_io_t io;
+    maktabasauti_option_t opts[]={{"sample_rate","8000"},{"loop","on"},{"rmt.subsong",all_entries ? "255" : "1"}};
+    params.struct_size=sizeof params; params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.registry=registry; params.options=opts; params.option_count=3;
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    char tag[24];
+    CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.subsong.count",tag,sizeof tag,&needed)==MAKTABASAUTI_OK && !strcmp(tag,all_entries ? "256" : "2"));
+    CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.subsong.start_line",tag,sizeof tag,&needed)==MAKTABASAUTI_OK && !strcmp(tag,"255"));
+    int16_t expected[3200],actual[3200]; uint64_t position;
+    CHECK(maktabasauti_decoder_read(decoder,expected,1600,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1600);
+    CHECK(maktabasauti_decoder_seek(decoder,800,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK && position==800);
+    CHECK(maktabasauti_decoder_read(decoder,actual,800,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==800 && !memcmp(actual,expected+800*(stereo ? 2 : 1),got*(stereo ? 2 : 1)*sizeof(int16_t)));
+    CHECK(maktabasauti_decoder_reset(decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,actual,1600,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==1600 && !memcmp(actual,expected,got*(stereo ? 2 : 1)*sizeof(int16_t)));
+    maktabasauti_decoder_close(decoder);
+}
+
 int main(int argc, char **argv)
 {
 #ifdef MKS_TEST_RMT_DEFAULT
@@ -1168,6 +1191,7 @@ int main(int argc, char **argv)
     CHECK(maktabasauti_registry_create(NULL,&registry)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_registry_add(registry,&maktabasauti_rmt_desc)==MAKTABASAUTI_OK);
 #endif
+    for (unsigned st=0;st<2;++st) for (unsigned all=0;all<2;++all) extended_subsong_test(registry,st!=0,all!=0);
     seek_host_recovery(registry,false); seek_host_recovery(registry,true);
     for (unsigned st=0;st<2;++st) for (unsigned n=0;n<2;++n) early_fault_reset(registry,st!=0,n!=0);
     loop_boundary_seek(registry,false); loop_boundary_seek(registry,true);

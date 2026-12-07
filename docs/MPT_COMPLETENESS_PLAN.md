@@ -23,7 +23,7 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam układ i warstwa sterowania, interwał 156 linii | Odtwarzanie i porównanie harmonogramu DoublePlay |
 | MD1 + D15 | `.md1` + `.d15` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i adapter publiczny |
 | MD1 + D8 | `.md1` + `.d8` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i walidacja nagrań |
-| MD2 + D8 | `.md2` + `.d8` | Układ, bank, rdzenie obu głosów, wspólna para oraz sekwencer nut/głośności | Instrumenty kanałów 0/1, INIT, harmonogram, miks i PCM |
+| MD2 + D8 | `.md2` + `.d8` | Układ, bank, oba głosy, wspólna para i sterowanie z instrumentami kanałów 0/1 | Pełny INIT, harmonogram, miks i PCM |
 | D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks całych utworów; ewentualny samodzielny odsłuch |
 
 MD2 + D15 jest odrzucane jako nieobsługiwana para. Bank dostarczony do
@@ -1158,3 +1158,72 @@ porównanie pełnego wykonania utworu ani czasu i PCM.
 Cała równoległa bramka pięciu rodzin z ASan/UBSan i kontrolą wycieków
 przeszła ponownie z nowym kontrolerem i syntetycznym oracle PLAY.
 MPT przeszło także PORTABLE=1; rzeczywisty oracle wykonano osobno.
+
+### MD2: połączenie PLAY z instrumentami POKEY 0/1
+
+Po commicie `69779cc` dodano prywatny `atari8_mpt_md2_player`. Jeden krok
+zatwierdza kontroler nut/DAC oraz instrumenty 0/1 i uporządkowaną listę
+zapisów razem. Wspólne obliczenia obwiedni, modulacji i działań nadal używają
+istniejących jąder NASM; nowy wariant instrumentów pomija przetwarzanie 2/3,
+łącznie z ich akcjami, obwiedniami i odczytami RANDOM. Częstotliwości 2/3
+pozostają dostępne dla sprzężeń filtrów z 0/1. Obsługiwany jest też parowany
+bas z jawną tablicą drivera. Brak danych RANDOM/basu wycofuje również
+przygotowane nuty obu próbek i aktualizację DAC.
+
+Normalne wywołanie publikuje SKCTL, cztery AUDF, AUDC0/1 i AUDCTL. Każde
+wyzwolenie perkusji, również pustego slotu, poprzedza je zapisem D207=18,
+wykrytym przy porównaniu rzeczywistego ND/PLAY. Poza tym AUDC2/3 należą do
+samplera. STOP publikuje dziewięć zerowań od D208 w dół, zachowując kursory
+próbek; harmonogram musi zakończyć wywoływanie par. Naturalny skończony EOF
+nie wykonuje dodatkowego kroku instrumentów ani nie publikuje zapisów.
+
+Rozszerzony oracle porównuje teraz wszystkie zapisy PLAY wraz z kontrolą
+próbek. Dwa banki i po trzy własne moduły (bez zwykłych instrumentów,
+filtry/bas, RANDOM) dają po 8 wywołań i 69 zgodnych zapisów na przebieg.
+Pierwsze 1000 wywołań spirit1.md2 daje 8049 zgodnych uporządkowanych zapisów,
+82 wyzwolenia melodii, 49 perkusji i 83 aktualizacje mapy DAC. Dane RANDOM
+są obserwowane w rzeczywistych punktach odczytu oryginału, a tablice basu,
+przyrostu i DAC pochodzą z jego RAM. Nadal jest to osobne wykonanie PLAY
+bez uruchamiania pętli samplera i bez nakładającego się payloadu banku.
+Poprzednie ograniczenie oracle dotyczące zwykłych instrumentów już tu nie
+obowiązuje; pełny INIT/bezczynna melodia, interwencje w parze, cykle,
+miks i PCM całego utworu oraz publiczny adapter pozostają do dodania.
+
+Walidacja nowego etapu: równoległa bramka wszystkich pięciu rodzin przeszła
+ASan/UBSan z wykrywaniem wycieków, MPT także PORTABLE=1. Rzeczywisty oracle
+PLAY i wcześniejsze oracle par/perkusji również przeszły. Po usunięciu
+zdublowanej reguły RMT sprawdzono rozwinięcie bramki przez make -n:
+pięć osobnych skryptów bez ostrzeżenia o nadpisaniu reguły.
+
+### MD2: jawne wejście INIC8 i bezczynna melodia
+
+`atari8_mpt_md2_player_init_sampler` modeluje wejście oryginalnego INIC8 do
+K2. Zwraca pojedynczy nietaktowany zapis D207=18, ustawia wskaźnik melodii
+na jawny adres rezydentnego bajtu RESSMP+1, zeruje przyrost i wyłącza zapisy
+perkusji. Zachowuje fazę ułamkową melodii, stronę końcową, kursor/licznik
+perkusji i już wybraną mapę DAC. Na świeżym stanie wymaga pełnej jawnej
+tablicy DAC i inicjalizuje jej wiersz 0; brak tablicy wycofuje całą operację.
+Sekwencer i instrumenty nie wykonują kroku. Adres drivera nie jest zaszyty
+w kodzie; odczyty bezczynnej melodii poza bankiem wymagają rzeczywistych
+bajtów RAM, tak jak pozostałe odczyty zewnętrzne. Dzięki temu para samplera
+może już działać przed pierwszą nutą, bez wymyślania próbki ciszy.
+
+Testy własne obejmują świeży start, ponowne wejście po aktywnej próbce,
+zachowanie mapy i fazy, brak RAM z wycofaniem całej pary oraz zawinięcie
+wyłączonego kursora perkusji. Oracle wykonuje prawdziwe INIC8 i następujące
+po nim pary K2..K5: po 144 warianty / 432 pary / 864 zgodne zapisy D205
+na każdym z dwóch własnych banków i na banku spirit1.d8. Warianty łączą
+cztery fazy, trzy kursory perkusji, trzy liczniki stron i cztery mapy DAC;
+początkowy D207 jest porównywany osobno w każdym wariancie. Oracle PLAY
+wykonuje teraz również jawny start natywny; rzeczywiste spirit1.md2 nadal
+potwierdza 8049 zapisów w pierwszych 1000 wywołaniach.
+
+Nie jest to pełny INIT modułu ani restart utworu. Operacja nie odtwarza
+instrukcji CPU, nie ustawia zegara ani nie obsługuje interwencji wewnątrz
+pary. Pętlę samplera i PLAY nadal sprawdzamy osobno; czasowanie, pełne
+połączenie obu przebiegów, miks/PCM całego utworu i adapter pozostają otwarte.
+
+Walidacja wejścia samplera: natywna i PORTABLE=1 bramka MPT przeszły
+ASan/UBSan z wykrywaniem wycieków. Oracle INIC8 i PLAY przeszedł także
+na rzeczywistej parze spirit1.md2+d8. Bez ponawiania niezmienionych bramek
+pozostałych rodzin i bez deklaracji kompletnego czasowania MD2.

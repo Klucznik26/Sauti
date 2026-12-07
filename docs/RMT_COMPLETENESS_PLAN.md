@@ -710,3 +710,81 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
   czasowania samplera i instrumentów kanałów 0/1; pełny INIT, zegar i PCM
   pozostają do dodania. Ponowna równoległa bramka RMT/SAP/LZSS/VGM/MPT
   przechodzi ASan/UBSan z kontrolą wycieków; MPT również PORTABLE=1.
+
+- 2026-12-07, po wypchnięciu `69779cc`: kolejny etap wspólnej bramki.
+  MD2 łączy już nuty i oba samplery z instrumentami POKEY 0/1. Zachowuje
+  sprzężenia filtrów, parowany bas i kolejność zapisów, w tym D207=18 przy
+  każdej nucie perkusji. Błąd danych instrumentów cofa cały krok. Oracle
+  PLAY porównuje teraz także zwykłe zapisy POKEY: 8049 zgodnych zapisów
+  w pierwszych 1000 wywołaniach spirit1.md2 oraz sześć własnych przebiegów
+  filtrów/basu/RANDOM i samych próbek. To nadal sterowanie bez zegara
+  samplera i PCM całego MD2. Usunięto zdublowaną regułę test-atari8-rmt;
+  wspólna bramka nadal obejmuje wszystkie pięć rodzin, w tym SAP i RMT.
+
+  Walidacja: cała równoległa bramka pięciu rodzin przeszła ASan/UBSan
+  z wykrywaniem wycieków. MPT przeszło również PORTABLE=1 i rzeczywiste
+  porównanie PLAY; make -n potwierdza pojedynczą regułę RMT bez ostrzeżeń.
+
+- 2026-12-07: MD2 otrzymał jawne wejście INIC8 i bezczynne pary przed
+  pierwszą nutą, z zachowaniem fazy, końca, DAC i kursora perkusji przy
+  ponownym wejściu. Oracle potwierdza po 144 warianty i 432 pary na dwóch
+  własnych bankach oraz spirit1.d8. To inicjalizacja samplera bez zegara,
+  nie pełny start modułu ani PCM. W tym kroku SAP/RMT i wspólny POKEY
+  nie były zmieniane; ich ostatnia pełna bramka pozostaje opisana powyżej.
+
+- 2026-12-07: funkcjonalny etap SAP w ramach pięciu rodzin. Publiczny dekoder
+  udostępnia istniejący dobór trybu przez sap.scheduler=auto, z synchronicznym
+  przebiegiem całego TIME i limitem sap.preflight_limit_ms (domyślnie 600000).
+  Tryb alternatywny jest próbowany tylko po budżecie playera B/D PLAYER;
+  INIT, JAM i I/O pozostają błędami. Wybrany tryb jest stały przez seek,
+  reset i powtarzanie. SAP R pomija selekcję. Tag sap.scheduler.selected
+  pokazuje faktyczny tryb, również dla otwarcia ręcznego. Dodano odmiany API
+  z alokatorem, aby tymczasowy emulator preflightu też korzystał z hosta.
+  Nie zmieniano CPU, POKEY, PCM ani natywnego sterowania RMT. Testy obejmują
+  PCM wobec ręcznego trybu, późne zawieszenie playera, zerowy/brakujący/błędny
+  TIME, limit, wszystkie wymagane alokacje i publiczny host. Pełny korpus
+  historyczny i fizyczna wierność dźwięku pozostają odrębnymi dowodami.
+
+  Walidacja publicznego auto: bramka SAP B/C/D/S/R przeszła ASan/UBSan
+  z wykrywaniem wycieków; końcowy test hosta obejmuje też nadpisanie źródła
+  przed powtarzaniem. Rzeczywiste Microx.sap (utwór 3) wybrało frame-restart,
+  a Fruity_Pete_Ingame_4.sap (utwór 0) standard. Otwarcia wykonały preflight
+  całego zadeklarowanego TIME, a następnie odczyt i reset z identycznym
+  początkiem PCM. Nie porównywano całego PCM tych nagrań ze sprzętem.
+
+  Wspólna bramka make -j5 test-atari8-pokey-formats także przeszła:
+  RMT, SAP, LZSS POKEY, VGM POKEY i MPT z ASan/UBSan i wykrywaniem wycieków.
+  Końcowy test hosta po rozszerzeniu kontroli własności źródła i narzędzia
+  real-file wykonano dodatkowo osobno; przechodzi bez błędów sanitizerów.
+
+- 2026-12-07: usunięto rozbieżność między odtwarzaniem RMT a wyliczaniem
+  subsongów dla sekwencji dłuższych niż 256 wierszy. Reproduktor RMT4/RMT8
+  przed zmianą zwracał BAD_FORMAT już przy wyliczaniu dwóch utworów.
+  Skaner ogranicza teraz tylko kandydatów INIT do indeksów 0..255; zachowuje
+  pełną granicę danych podczas śledzenia osiągalnej sekwencji i skoków.
+  Lista może zawierać wszystkie 256 niezależnych wejść, także gdy każde
+  skacze do własnej pętli poza oknem indeksów startowych. Nie dodano
+  wymyślonych indeksów 256+, nie zmieniono odtwarzania ani ścisłego API
+  inspekcji sequence_line. Heurystyczne granice współdzielonych danych
+  pozostają ograniczeniem.
+
+  Testy parsera obejmują dwa wejścia (0,255), 256 niezależnych wejść,
+  warianty mono/stereo oraz końcowy czterobajtowy skok stereo. Adapter i
+  publiczny host sprawdzają wybór subsongu, count/start_line, PCM, seek/reset;
+  adapter porównuje wynik z jawnym start_line=255. Opcjonalny oracle używa
+  oryginalnego playera w SAP, ponieważ skaner metadanych ASAP odrzuca te
+  układy. Zastępuje tylko segment własnym modułem i ustawia A w sprawdzonym
+  jednoutworowym wrapperze INIT. Kod playera nie jest zmieniany ani kopiowany
+  do repozytorium. To dowód przebiegu playera, nie zgodności jego skanera
+  metadanych ani fizycznego PCM.
+
+  Oracle oryginalnego playera przeszedł: 10 przebiegów po 1100 wierszy,
+  łącznie 11000 zgodnych wierszy wszystkich rejestrów. Obejmuje wejścia
+  0/255, układy dwóch i 256 subsongów oraz krótki końcowy skok stereo.
+  Test parsera z reproduktorem, test adaptera i test publicznego hosta
+  również przeszły pod ASan/UBSan. Nie jest to nowy pomiar PCM sprzętu.
+
+  Pełna równoległa bramka pięciu rodzin przeszła ASan/UBSan z wykrywaniem
+  wycieków: RMT, SAP, LZSS POKEY, VGM POKEY i MPT. Nowy oracle wykonano
+  dodatkowo osobno na aktualnym dumperze z sanitizerami. Sprawdzono składnię
+  skryptu bramki, kompilację Python i git diff --check.

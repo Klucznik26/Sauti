@@ -50,7 +50,7 @@ static void direct(bool reg,bool stereo)
     CHECK(maktabasauti_sap_desc.seek(state,info.total_frames+1u,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_E_OUT_OF_RANGE);
     maktabasauti_sap_desc.close(state); CHECK(h.allocs==h.frees);
 }
-static void host_api(bool reg,bool stereo)
+static void host_api(bool reg,bool stereo,bool automatic)
 {
     uint8_t data[512]; size_t size=fixture(data,reg,stereo),got; int16_t samples[256];
     maktabasauti_io_t io; maktabasauti_open_params_t params={0}; maktabasauti_stream_info_t info={0};
@@ -61,11 +61,14 @@ static void host_api(bool reg,bool stereo)
 #endif
     CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK);
     params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION; params.registry=registry; params.io=io;
+    maktabasauti_option_t auto_opts[]={{"sap.scheduler","auto"},{"sap.preflight_limit_ms","100"}};
+    if (automatic) { params.options=auto_opts; params.option_count=2; }
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
     info.struct_size=sizeof(info); CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.channels==(stereo?2u:1u));
     char time_tag[24]; size_t tag_needed;
     CHECK(maktabasauti_decoder_get_tag(decoder,"sap.time.status",time_tag,sizeof time_tag,&tag_needed)==MAKTABASAUTI_OK && !strcmp(time_tag,reg ? "absent" : "valid"));
     if (!reg) CHECK(maktabasauti_decoder_get_tag(decoder,"sap.time.duration_ms",time_tag,sizeof time_tag,&tag_needed)==MAKTABASAUTI_OK && !strcmp(time_tag,"100"));
+    CHECK(maktabasauti_decoder_get_tag(decoder,"sap.scheduler.selected",time_tag,sizeof time_tag,&tag_needed)==MAKTABASAUTI_OK && !strcmp(time_tag,reg ? "none" : "standard"));
     CHECK(maktabasauti_decoder_read(decoder,samples,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
     maktabasauti_decoder_close(decoder); maktabasauti_registry_destroy(registry);
 }
@@ -181,15 +184,23 @@ static void additional_types(void)
         CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
         CHECK(maktabasauti_sap_desc.get_tag(state,"sap.type",tag,sizeof(tag),&needed)==MAKTABASAUTI_OK && tag[0]=="CDS"[k]);
         CHECK(maktabasauti_sap_desc.read(state,pcm,128,&got)==MAKTABASAUTI_OK && got==128);
+        maktabasauti_sap_desc.close(state); state=NULL;
+        maktabasauti_option_t auto_opt={"sap.scheduler","auto"};
+        h.options=&auto_opt; h.count=1; host.option=option_host;
+        CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        char mode[16];
+        CHECK(maktabasauti_sap_desc.get_tag(state,"sap.scheduler.selected",mode,sizeof mode,&needed)==MAKTABASAUTI_OK && !strcmp(mode,"standard"));
+        CHECK(maktabasauti_sap_desc.read(state,pcm,128,&got)==MAKTABASAUTI_OK && got==128);
         maktabasauti_sap_desc.close(state); CHECK(h.allocs==h.frees);
     }
 }
-static void host_file(const char *path,bool restart)
+static void host_file(const char *path,bool restart,bool automatic,const char *song)
 {
     FILE *f=fopen(path,"rb"); long size; uint8_t *data; size_t got,needed; uint64_t actual;
     int16_t first[1024],again[1024]; maktabasauti_io_t io; maktabasauti_open_params_t params={0};
     maktabasauti_stream_info_t info={0}; maktabasauti_registry_t *registry=NULL; maktabasauti_decoder_t *decoder=NULL;
-    maktabasauti_option_t option={"sap.scheduler","frame-restart"};
+    maktabasauti_option_t options[]={{"sap.scheduler",automatic ? "auto" : restart ? "frame-restart" : "standard"},
+        {"sap.subsong",song},{"sample_rate","8000"}};
     CHECK(f && !fseek(f,0,SEEK_END) && (size=ftell(f))>0 && !fseek(f,0,SEEK_SET));
     data=malloc((size_t)size); CHECK(data && fread(data,1,(size_t)size,f)==(size_t)size && !fclose(f));
 #ifndef SAP_TEST_DEFAULT
@@ -198,9 +209,12 @@ static void host_file(const char *path,bool restart)
 #endif
     CHECK(maktabasauti_io_from_memory(data,(size_t)size,NULL,&io)==MAKTABASAUTI_OK);
     params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION; params.registry=registry; params.io=io;
-    if (restart) { params.options=&option; params.option_count=1; }
+    params.options=options; params.option_count=song ? 3u : 1u;
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
     info.struct_size=sizeof(info); CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.channels>=1u && info.channels<=2u);
+    char mode[24];
+    CHECK(maktabasauti_decoder_get_tag(decoder,"sap.scheduler.selected",mode,sizeof mode,&needed)==MAKTABASAUTI_OK);
+    if (automatic) printf("PASS: public SAP auto file=%s song=%s selected=%s\n",path,song ? song : "default",mode);
     CHECK(maktabasauti_decoder_read(decoder,first,512,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==512u);
     CHECK(maktabasauti_decoder_seek(decoder,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==0);
     CHECK(maktabasauti_decoder_read(decoder,again,512,MAKTABASAUTI_FORMAT_S16,&needed)==MAKTABASAUTI_OK && needed==got &&
@@ -473,12 +487,105 @@ static void time_tags(bool reg,bool stereo)
     }
 }
 
+/* A second PLAYER call stalls; restart abandons that call at a frame
+ * boundary and later calls advance the counter again. Own guest program. */
+static size_t auto_fixture(uint8_t *data,bool reg,bool stereo,bool restart)
+{
+    size_t n=fixture(data,reg,stereo);
+    if (restart && !reg) {
+        const uint8_t player[]={0xe6,0x80,0xa5,0x80,0xc9,2,0xf0,0xfe,0x60};
+        data[n-6]=8; memcpy(data+n-4,player,sizeof player); n+=sizeof(player)-4;
+    }
+    return n;
+}
+static void auto_scheduler(bool reg,bool stereo,bool restart)
+{
+    uint8_t data[512]; Host h={0}; maktabasauti_host_t host={0}; maktabasauti_stream_info_t info;
+    void *state=NULL,*reference=NULL; int16_t expected[1600],actual_pcm[1600]; size_t got,ref_got,needed;
+    maktabasauti_option_t opts[]={{"sample_rate","8000"},{"sap.scheduler","auto"},{"sap.preflight_limit_ms",reg ? "0" : "100"},{"loop","on"}};
+    h.data=data; h.size=auto_fixture(data,reg,stereo,restart); h.options=opts; h.count=3;
+    host.struct_size=sizeof host; host.user=&h; host.alloc=alloc_host; host.realloc=realloc_host; host.free=free_host; host.map=map_host; host.option=option_host;
+    CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    char tag[24],guard[24]; memset(guard,0xa5,sizeof guard); memcpy(tag,guard,sizeof tag);
+    CHECK(maktabasauti_sap_desc.get_tag(state,"sap.scheduler.selected",tag,1,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL && !memcmp(tag,guard,sizeof tag));
+    CHECK(maktabasauti_sap_desc.get_tag(state,"sap.scheduler.selected",tag,sizeof tag,&needed)==MAKTABASAUTI_OK && !strcmp(tag,reg ? "none" : restart ? "frame-restart" : "standard"));
+    opts[1].value=restart ? "frame-restart" : "standard";
+    CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&reference)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_sap_desc.read(reference,expected,400,&ref_got)==MAKTABASAUTI_OK && ref_got==400);
+    CHECK(maktabasauti_sap_desc.read(state,actual_pcm,400,&got)==MAKTABASAUTI_OK && got==ref_got && !memcmp(actual_pcm,expected,got*info.channels*sizeof(int16_t)));
+    uint64_t position=77;
+    CHECK(maktabasauti_sap_desc.seek(state,200,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK && position==200);
+    CHECK(maktabasauti_sap_desc.read(state,actual_pcm,200,&got)==MAKTABASAUTI_OK && got==200 && !memcmp(actual_pcm,expected+200*info.channels,got*info.channels*sizeof(int16_t)));
+    CHECK(maktabasauti_sap_desc.reset(state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_sap_desc.read(state,actual_pcm,400,&got)==MAKTABASAUTI_OK && !memcmp(actual_pcm,expected,got*info.channels*sizeof(int16_t)));
+    CHECK(maktabasauti_sap_desc.get_tag(state,"sap.scheduler.selected",tag,sizeof tag,&needed)==MAKTABASAUTI_OK && !strcmp(tag,reg ? "none" : restart ? "frame-restart" : "standard"));
+    maktabasauti_sap_desc.close(state); maktabasauti_sap_desc.close(reference); state=NULL;
+    /* Auto selection is not re-run at repeat boundaries; expected PCM is
+     * the same deterministic whole-song restart as explicit mode. */
+    opts[1].value="auto"; h.count=4;
+    CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    opts[1].value=restart ? "frame-restart" : "standard";
+    CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&reference)==MAKTABASAUTI_OK);
+    memset(data,0,h.size); /* Both streams must own their original source. */
+    CHECK(maktabasauti_sap_desc.read(state,actual_pcm,800,&got)==MAKTABASAUTI_OK && got==800);
+    CHECK(maktabasauti_sap_desc.read(reference,expected,800,&ref_got)==MAKTABASAUTI_OK && ref_got==got && !memcmp(actual_pcm,expected,got*info.channels*sizeof(int16_t)));
+    CHECK(maktabasauti_sap_desc.get_tag(state,"sap.scheduler.selected",tag,sizeof tag,&needed)==MAKTABASAUTI_OK && !strcmp(tag,reg ? "none" : restart ? "frame-restart" : "standard"));
+    maktabasauti_sap_desc.close(state); maktabasauti_sap_desc.close(reference);
+    CHECK(h.allocs==h.frees);
+}
+static void auto_errors(void)
+{
+    uint8_t data[512]; Host h={0}; maktabasauti_host_t host={0}; maktabasauti_stream_info_t info; void *state=NULL;
+    maktabasauti_option_t opts[]={{"sample_rate","8000"},{"sap.scheduler","auto"},{"sap.preflight_limit_ms","99"}};
+    h.data=data; h.size=fixture(data,false,false); h.options=opts; h.count=3;
+    host.struct_size=sizeof host; host.user=&h; host.alloc=alloc_host; host.realloc=realloc_host; host.free=free_host; host.map=map_host; host.option=option_host;
+    CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && !state && h.allocs==h.frees);
+    const char *invalid[]={"", "-1", "4294967296", "100x"};
+    for (unsigned j=0;j<4;++j) { opts[2].value=invalid[j]; CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state); }
+    opts[2].value="4294967295";
+    /* Invalid TIME must never be treated as a successful partial scan. */
+    for (size_t j=0;j+8<h.size;++j) if (!memcmp(data+j,"00:00.100",9)) { data[j]='x'; break; }
+    CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && !state);
+    h.size=fixture(data,false,false);
+    const char *time_line="TIME 00:00.100\r\n"; size_t time_len=strlen(time_line);
+    for (size_t j=0;j+time_len<h.size;++j) if (!memcmp(data+j,time_line,time_len)) {
+        memmove(data+j,data+j+time_len,h.size-j-time_len); h.size-=time_len; break;
+    }
+    CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && !state);
+    h.size=fixture(data,false,false);
+    for (size_t j=0;j+9<h.size;++j) if (!memcmp(data+j,"00:00.100",9)) { memcpy(data+j,"00:00.000",9); break; }
+    opts[2].value="0";
+    CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames==0);
+    int16_t pcm[2]; size_t got;
+    CHECK(maktabasauti_sap_desc.read(state,pcm,1,&got)==MAKTABASAUTI_EOF && got==0);
+    maktabasauti_sap_desc.close(state); state=NULL; opts[2].value="100";
+    h.size=fixture(data,false,false);
+    data[h.size-4]=0x02; /* PLAYER JAM: never eligible for scheduler retry. */
+    CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA && !state);
+    h.size=fixture(data,false,false); data[h.size-4]=0x60;
+    /* INIT JAM also remains an execution error. */
+    for (size_t j=0;j+6<h.size;++j) if (!memcmp(data+j,"\xff\xff\x00\x20",4)) { data[j+6]=0x02; break; }
+    CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA && !state && h.allocs==h.frees);
+    h.size=fixture(data,false,false); h.attempts=0;
+    CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    unsigned attempts=h.attempts; maktabasauti_sap_desc.close(state); state=NULL;
+    for (unsigned j=1;j<=attempts;++j) {
+        h.attempts=0; h.fail_on=j;
+        maktabasauti_result_t r=maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state);
+        if (r==MAKTABASAUTI_OK) { maktabasauti_sap_desc.close(state); state=NULL; }
+        else CHECK(r==MAKTABASAUTI_E_NO_MEMORY && !state);
+        CHECK(h.allocs==h.frees);
+    }
+    puts("PASS: SAP public auto scheduler: bounded preflight, fixed-mode PCM/seek/reset/repeat, JAM/INIT and allocator failures");
+}
 int main(int argc,char **argv)
 {
+    bool files_only=argc>1 && !strcmp(argv[1],"--files-only");
+    if (!files_only) {
 #ifdef SAP_TEST_DEFAULT
     default_registry();
 #endif
-    for (unsigned r=0;r<2u;++r) for (unsigned s=0;s<2u;++s) { direct(r!=0,s!=0); host_api(r!=0,s!=0); }
+    for (unsigned r=0;r<2u;++r) for (unsigned s=0;s<2u;++s) { direct(r!=0,s!=0); host_api(r!=0,s!=0,false); host_api(r!=0,s!=0,true); }
     allocation_failures(false); allocation_failures(true); allocation_seek_failure(); option_validation(false); option_validation(true); additional_types();
     for (unsigned r=0;r<2;++r) for (unsigned st=0;st<2;++st) seek_limit_test(r!=0,st!=0);
     for (unsigned r=0;r<2;++r) for (unsigned st=0;st<2;++st) seek_host_recovery(r!=0,st!=0);
@@ -486,11 +593,17 @@ int main(int argc,char **argv)
     for (unsigned type=0;type<5;++type) for (unsigned st=0;st<2;++st) repeat_seek_test(type,st!=0);
     allocation_read_failure(false); allocation_read_failure(true);
     for (unsigned r=0;r<2;++r) for (unsigned st=0;st<2;++st) time_tags(r!=0,st!=0);
-    optional_cache_fault();
-    bool restart=false;
-    for (int i=1;i<argc;++i) {
+    optional_cache_fault(); auto_errors();
+    for (unsigned st=0;st<2;++st) {
+        auto_scheduler(false,st!=0,false); auto_scheduler(false,st!=0,true); auto_scheduler(true,st!=0,false);
+    }
+    }
+    bool restart=false,automatic=false; const char *song=NULL;
+    for (int i=files_only ? 2 : 1;i<argc;++i) {
         if (!strcmp(argv[i],"--frame-restart")) restart=true;
-        else host_file(argv[i],restart);
+        else if (!strcmp(argv[i],"--auto")) automatic=true;
+        else if (!strcmp(argv[i],"--subsong")) { CHECK(i+1<argc); song=argv[++i]; }
+        else host_file(argv[i],restart,automatic,song);
     }
     puts("PASS: native MaktabaSauti SAP adapter and host"); return 0;
 }
