@@ -1220,3 +1220,179 @@ To konfiguracja, nie dekodowanie payloadu ER TwinVQ. Publiczny epConfig 0 i epCo
 Test `make test-aac-er-twinvq` przepisuje siedem istniejących fixture AOT 7 na tę kolejność i porównuje PCM z zapisaną referencją. 136 ramek w jednym buforze i 136 ramek w dwóch klasach: maksimum 0,5001 kroku 16-bit. Krótka jednostka i krótka warstwa nie zmieniają stanu. Ten sam test odtwarza przepisane fixture jako publiczny epConfig 0 w MP4, LOAS, MPEG-TS, Matrosce (`A_AAC`, jeden SimpleBlock na jednostkę) i FLV (tag AAC), z profilem „ER TwinVQ” i progiem 0,502 kroku. Te same dwie klasy odtwarza jako publiczny epConfig 1: przeszukiwalne MP4, ścieżka bazowa i ścieżka kształtu powiązane `tref/dpnd`, w jednym `mdat` i w dwóch fragmentach, ten sam próg. `make test-aac-twinvq` po tej zmianie również PASS.
 
 Warstwa rozszerzająca (mono, do siedmiu, własne książki kodowe) jest w dekoderze. Ogłoszenie warstwy i atomowa odmowa złej długości są w teście. Nie ma w repozytorium przebiegu PCM skalowalnego ER TwinVQ, więc widmo warstwy nie zostało porównane z referencją. LTP razem z warstwą jest odrzucane. Stereo warstw nie ma. FEC epConfig 2/3 nie jest nakładane: wywołujący podaje już odzyskane bajty klas. Publiczne kontenery odtwarzają epConfig 0 jako jedną jednostkę dostępu w MP4, LOAS/LATM, MPEG-TS, Matrosce i FLV. epConfig 1 jest publiczny w przeszukiwalnym MP4 z dwoma ścieżkami, także gdy próbki są w `moof`; LATM, MPEG-TS, Matroska, FLV i strumień na żywo zostają zamknięte. Matroska i FLV używają tej samej trasy zgodności co AOT 7, bez osobnego mapowania TwinVQ. Szczegóły: [TWINVQ_ER.md](TWINVQ_ER.md).
+
+### BSAC EP: bitowy adapter RS z pomijanym dopełnieniem (2026-12-07)
+
+Dodano `sauti_aac_ep_rs_bits_layout` i `sauti_aac_ep_rs_bits_decode` jako
+oddzielny prymityw potrzebny do obsługi niepełnego ostatniego symbolu RS.
+Podstawa: ISO/IEC 14496-3:2001, 1.8.4.7. Wywołujący podaje liczbę bitów
+bloku danych, obejmującą ewentualne CRC członów, oraz zdolność korekcji.
+Adapter odczytuje dokładnie te bity, odtwarza zerowe dopełnienie ostatniego
+oktetu i dołącza parzystość. Korekcję wykonuje istniejący dekoder pełnej
+klasy RS, również dla wielu skróconych słów. Po korekcji dopełnienie musi
+pozostać zerowe. Nie jest ono ani pobierane z łącza, ani zwracane jako dane.
+
+Wejście może zaczynać się przy dowolnym wyrównaniu bitowym. Wynik ma
+ceil(data_bits/8) bajtów i zerowy koniec ostatniego bajtu. Layout zwraca
+ścisłą liczbę przesyłanych bitów i workspace dwóch bloków kodowych, bez
+alokacji wewnętrznych. Przy odmowie zmienić może się tylko workspace;
+wejście, wynik, kursor i licznik korekcji są zachowane. Sprawdzane są
+pojemności, przepełnienia i nakładanie używanych zakresów z metadanymi.
+
+Test `make test-bsac-ep-rs-bits`: 3876 wektorów i 7464772 atomowe odmowy
+ucięcia bitowego, wszystkie zdolności 0..127 i reszty modulo 8, wszystkie
+wyrównania w macierzy przypadków wieloczęściowych, błędy danych oraz
+parzystości do granicy korekcji każdego słowa. 28 przypadków celowo
+niespójnego wirtualnego dopełnienia jest odrzucanych po korekcji. Wzorzec
+Python niezależnie koduje dane ze znanym dopełnieniem, usuwa je z transmisji
+i porównuje wynik z oryginalnymi bitami; nie jest to zewnętrzny enkoder EP.
+
+Regresje klas RS (3179 wektorów), dedykowanego framera RS (1756) i PCM
+BSAC przeszły razem z nowym testem pod ASan/UBSan i kontrolą wycieków.
+Ścisłe C99, kompilacja Python i git diff --check również przechodzą.
+
+To fundament, jeszcze bez połączenia z framerami. Ich dotychczasowe odmowy
+niepełnych symboli pozostają bez zmian, podobnie jak publiczna odmowa
+BSAC epConfig 2/3. Następny krok to użycie adaptera w planowaniu i korekcji
+ramek bez przeplotu, a dalej jawne uwzględnienie go w przeplataniu i mapowaniu
+klas do BSAC. Test nie dowodzi dekodowania chronionego PCM.
+
+### BSAC EP: niepełne symbole RS w framerach bez przeplotu (2026-12-07)
+
+Połączono bitowy adapter RS ze wspólnym planistą i korekcją ramek EP.
+`sauti_aac_ep_rs_frame_decode`, mieszany `sauti_aac_ep_frame_decode` oraz
+konkatenacja w trybie 0 obsługują teraz znane długości grup RS z niebajtową
+sumą informacji i CRC członów. Informacja każdej klasy RS nadal musi być
+bajtowa; niepełny symbol może wynikać z CRC. Dotyczy to pojedynczych klas,
+łańcuchów, opcjonalności, zmienionej kolejności oraz łączonych klas i kopii
+niezależnych po restrukturyzacji konkatenacji. Nie zwiększono zakresu
+obsługiwanych łańcuchów w konkatenacji.
+
+Plan przechowuje ścisłą liczbę chronionych bitów oraz osobno rozmiary
+pełnych słów roboczych. Bity wirtualnego dopełnienia nie są pobierane z
+łącza, nie zmieniają harmonogramu SRCPC i nie są publikowane w wyniku.
+Dotychczasowe bufory wystarczają: wspólna prywatna funkcja odczytu/korekcji
+obsługuje zarówno adapter bitowy, jak i framery, bez trzeciej kopii bloku
+ani nowego dekodera FEC. Zerowość dopełnienia jest sprawdzana po korekcji,
+przed CRC członów. Dopiero powodzenie wszystkich bloków i CRC publikuje
+wynik oraz kursor; workspace może się zmienić podczas nieudanej próby.
+Query nadal sprawdza nagłówek i układ, ale nie FEC, dopełnienie po korekcji
+ani CRC ładunku. Nie zmieniono sygnatur ani publicznych struktur wyników.
+
+Rozszerzono niezależne generatory Python: kodują pełne symbole ze znanymi
+zerami i usuwają te zera przed parzystością. Błędy są wprowadzane wyłącznie
+w przesyłane bity; poprzednie testy odmowy niepełnych symboli przy znanej
+długości teraz sprawdzają prawidłowe dekodowanie.
+
+Testy z ASan/UBSan i wykrywaniem wycieków:
+
+| Bramka | Wektory | Atomowe odmowy | Ucięcia | Odmowy pojemności |
+| --- | ---: | ---: | ---: | ---: |
+| test-bsac-ep-rs-frame | 2951 | 204 | 2438144 | 5684 |
+| test-bsac-ep-frame | 4411 | 85 | 4499880 | 8752 |
+| test-bsac-ep-concat-frame | 13426 | 101 | 17232552 | 35923 |
+
+Dodano łącznie 1677 wektorów. Obejmują wszystkie dodatnie zdolności korekcji
+1..127, każdą resztę dopełnienia, wszystkie wyrównania w macierzy fazowej,
+CRC przechodzące przez granice części RS, błędy do granicy korekcji, niezerowe
+wirtualne dopełnienie, złe CRC obu członów oraz 2–7 ramek konkatenacji.
+Regresje adaptera bitowego (3876), klas RS (3179), framera SRCPC (2296),
+przeplatanych ramek trybów 1/2 (10061) i natywnego PCM BSAC przeszły.
+Ścisłe C99, kompilacja Python i git diff --check bez błędów.
+
+Niepełne symbole przy dodatniej korekcji i `until_end` oraz z przeplotem
+pozostają jawnie nieobsługiwane. Dalej brakuje m.in. odpowiedniego przeplotu,
+mapowania klas do BSAC i publicznego odtwarzania epConfig 2/3. Są to dowody
+syntetycznej korekcji/CRC, bez porównania z zewnętrznym enkoderem EP i bez
+nowej deklaracji zgodności chronionego PCM.
+
+### ER TwinVQ: fizyczna kolejność klas w MP4 na żywo (2026-12-07)
+
+Rozszerzono istniejący odczyt epConfig 1 z wejścia nieprzewijalnego.
+Dotąd wymagał klasy 0 przed klasą 1 dla każdej jednostki; teraz wybiera
+kolejność z offsetów obu ścieżek. Klasa 1 może poprzedzać klasę 0,
+a kolejność może zmieniać się między fragmentami. Dane trafiają od razu
+na właściwe miejsca istniejącego bufora ramki, zachowując kolejność kodeka
+0/1. Nie dodano alokacji ani buforowania całego strumienia. Stan częściowego
+odczytu zachowuje fizyczną klasę i liczbę bajtów po E_WOULD_BLOCK.
+
+Nadal wymagane są dwie zgodne ścieżki z zależnością tref/dpnd, moov przed
+danymi i obie klasy jednostki przed następną jednostką. Układy grupujące
+wiele jednostek według ścieżki, które wymagają cofania wejścia, są odrzucane.
+Otwarcie nadal wymaga dostępnych danych inicjalizacyjnych.
+
+Test test-aac-er-twinvq rozszerzono o siedem istniejących fixture w dwóch
+nowych układach: klasa kształtu pierwsza oraz kolejność naprzemienna między
+fragmentami. To 272 dodatkowe jednostki PCM, próg 0,502 kroku s16 względem
+zapisanej referencji AOT 7 po przepisaniu pól na AOT 21. Odczyty po 1 albo
+7 bajtów i E_WOULD_BLOCK sprawdzają wznawianie. Ucięcie każdej fizycznej
+klasy daje E_TRUNCATED i poprawny prefiks PCM. Oba układy grupujące jednostki
+według ścieżki pozostają objęte testami odmowy na wejściu nieprzewijalnym.
+
+Nie rozszerzono składni samego kodeka, warstw ani FEC epConfig 2/3.
+Fixture są przepisanymi ramkami AOT 7, a nie zewnętrznymi strumieniami
+zgodności ER TwinVQ; ograniczenia opisuje [TWINVQ_ER.md](TWINVQ_ER.md).
+
+Walidacja: `make -j2 test-aac-er-twinvq test-aac-twinvq` — PASS pod
+ASan/UBSan i z kontrolą wycieków. Regresja AOT 7 obejmuje siedem fixture,
+losowe jednostki, alokator, silnik, kontenery i seek. `git diff --check`
+bez błędów.
+
+### ER TwinVQ: granice mdat na wejściu nieprzewijalnym (2026-12-07)
+
+Odczyt epConfig 1 sprawdza teraz typ bieżącego pudełka i cały zakres każdej
+klasy przed pobraniem jej danych. Klasa musi leżeć w całości w danych
+jednego mdat; inny typ lub przekroczenie deklarowanego końca daje
+E_CORRUPT_DATA przed wydaniem PCM tej jednostki. Dodano tylko pole typu
+bieżącego pudełka, bez nowej alokacji. Kontrola dotyczy strumieniowej ścieżki
+ER TwinVQ, nie zmienia odczytu innych profili ani wejścia przewijalnego.
+
+Rozszerzono generator testowy o osobne mdat dla obu klas, z pudełkiem free
+pomiędzy nimi. Oba fizyczne porządki przechodzą na siedmiu fixture, dając
+272 kolejne jednostki PCM z krótkimi odczytami i E_WOULD_BLOCK. Osiem
+przypadków uszkadza wyłącznie metadane ostatniej jednostki, zachowując
+wszystkie bajty poprawnego dźwięku: mdat zmienione na free albo jego koniec
+przesunięty o jeden bajt do wewnątrz, dla obu klas i obu porządków.
+Sprawdzany jest dokładny prefiks wcześniejszych jednostek, E_CORRUPT_DATA,
+lepkość błędu bez dalszego PCM i jednokrotne zamknięcie wejścia.
+
+Dopasowano też odmowę resynchronizacji dla tej ścieżki: uszkodzenie
+indeksowanej klasy na żywo nie jest już zamieniane na czysty EOF przez
+silnik AAC. Test odtworzył przyjęcie wszystkich ośmiu błędnych układów
+przed poprawką; sama kontrola granic blokowała ostatnią jednostkę, lecz
+dopiero zachowanie błędu w resynchronizacji zapewnia prawidłowy status API.
+
+Końcowa walidacja: `make -j2 test-aac-er-twinvq test-aac-twinvq` — PASS
+pod ASan/UBSan i z kontrolą wycieków. Wszystkie osiem przypadków błędnych
+metadanych jest odrzucanych z oczekiwanym statusem i prefiksem PCM;
+regresja AOT 7 przechodzi. `git diff --check` bez błędów.
+
+### ER TwinVQ: wiele przebiegów i atomowy indeks fragmentu (2026-12-07)
+
+Dodano walidację pełnej struktury tfhd/trun do indeksów ER TwinVQ epConfig 1.
+Poprzedni parser mógł przerwać uszkodzony przebieg i zwrócić sukces z
+wcześniej dopisanym prefiksem fragmentu. Teraz błędna składnia, brakujące
+pola, niedozwolone wersje/flagi, zerowy lub zbyt duży rozmiar klasy,
+przepełnienie offsetu i ujemne przesunięcie poza początek cofają liczbę
+wpisów do stanu sprzed całego wywołania. Bufor indeksu może zachować
+zwiększoną pojemność. Nie zmieniono publicznego ABI ani parsera pozostałych
+profili; nie dodano walidacji czasu tfdt ani synchronizacji zegarów.
+
+Testy epConfig 1 obejmują teraz także wiele jednostek w jednym moof,
+po jednym trun na klasę i jednostkę: cały utwór w jednym fragmencie albo
+fragmenty do pięciu jednostek z naprzemienną fizyczną kolejnością klas
+wewnątrz fragmentu. To 272 dodatkowe jednostki PCM na siedmiu fixture,
+z krótkimi odczytami i E_WOULD_BLOCK. Pozostaje ograniczenie, że obie klasy
+jednostki muszą być dostępne przed kolejną jednostką na wejściu nieprzewijalnym.
+
+Test indeksu dopisuje poprawny fragment, sprawdza dziewięć odmów na każdej
+z obu ścieżek, porównuje zachowany ostatni wpis i liczbę jednostek oraz
+ponawia poprawne dodanie. Obejmuje brak drugiego rozmiaru, brak flag
+pierwszej próbki, flagę zarezerwowaną, wersję 2, zerowy rozmiar, ujemny
+offset poza początek, dodatkowy bajt struktury, ucięcie i brak opcjonalnego
+pola tfhd. Nie wymaga nowych plików referencyjnych.
+
+Walidacja: `make -j2 test-aac-er-twinvq test-aac-twinvq` — PASS pod
+ASan/UBSan i z kontrolą wycieków. Przechodzą oba nowe układy wielu trun,
+18 odmów z zachowaniem wcześniejszego indeksu i ponownym dodaniem oraz
+regresja bazowego TwinVQ. `git diff --check` bez błędów.

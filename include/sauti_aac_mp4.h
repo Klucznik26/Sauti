@@ -60,7 +60,9 @@ SautiAacMp4Index *sauti_aac_mp4_index_new(const SautiAacMp4Alloc *a,const uint8_
  * mvex is accepted when both tracks have trex; the caller then appends each
  * moof to both indexes and the counts must still match. The return value is
  * the class 0 index and *shape is class 1. NULL leaves *shape NULL. Live
- * input and one-track files are not this entry. */
+ * input is handled by the caller using these same indexes; one-track
+ * files are not this entry. Fragment appends validate complete tfhd/trun
+ * syntax and offset arithmetic, leaving the sample list unchanged on error. */
 SautiAacMp4Index *sauti_aac_mp4_tvq_ep1_new(const SautiAacMp4Alloc *a,const uint8_t *moov,size_t moov_size,SautiAacMp4Info *info,SautiAacMp4Index **shape);
 /* Dodaje jednostki z fragmentu: `box_start` = pozycja pudelka moof w pliku (domyslna podstawa offsetow), `payload` = zawartosc pudelka (bez naglowka). 1 = ok, 0 = blad (indeks nietkniety). */
 int sauti_aac_mp4_index_add_moof(SautiAacMp4Index *idx,uint64_t box_start,const uint8_t *payload,size_t payload_size);

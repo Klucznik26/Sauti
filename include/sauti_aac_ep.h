@@ -159,6 +159,23 @@ int sauti_aac_ep_rs_class_layout(size_t data_bytes,unsigned capability,size_t *w
  * interpret an EP header, check class CRC, deinterleave or split BSAC frames. */
 int sauti_aac_ep_rs_class_decode(uint8_t *wire,size_t wire_bytes,size_t data_bytes,
     unsigned capability,uint8_t *scratch,size_t scratch_capacity,size_t *corrected_bytes);
+/* Bit-length RS block with the zero alignment bits omitted on the wire
+ * (ISO 14496-3:2001 1.8.4.7). data_bits includes any member CRC bits.
+ * Layout returns exact transmitted bits and workspace (two encoded blocks).
+ * 1 success, 0 invalid/overflow/overlapping layout outputs; outputs atomic. */
+int sauti_aac_ep_rs_bits_layout(size_t data_bits,unsigned capability,
+    size_t *wire_bits,size_t *scratch_bytes);
+/* Read data bits then all parity octets at arbitrary MSB-first alignment.
+ * Reinsert zero low bits of the final data octet before correction and
+ * require them to remain zero afterwards. Output ceil(data_bits/8) bytes
+ * with zero low padding. No header/CRC/interleave interpretation. No alloc.
+ * Input, decoded, scratch, cursor and corrected_bytes must be disjoint.
+ * Scratch may change on failure; all other outputs/input stay unchanged.
+ * 1 success, 0 truncated/uncorrectable/nonzero restored padding, -1 bad
+ * arguments/capacity/overflow. Empty blocks allow NULL buffers. */
+int sauti_aac_ep_rs_bits_decode(const uint8_t *data,size_t bit_count,size_t *cursor,
+    size_t data_bits,unsigned capability,uint8_t *decoded,size_t decoded_capacity,
+    uint8_t *scratch,size_t scratch_capacity,size_t *corrected_bytes);
 typedef struct {
     SautiAacEpFrameHeader header;
     size_t end_bit,data_bytes,scratch_bytes,rs_groups,corrected_bytes,crc_checked;
@@ -173,8 +190,9 @@ typedef struct {
  * Output concatenates class information in ORIGINAL configuration order;
  * CRC/parity/stuffing are removed. CRC is checked after RS correction.
  * All CRC widths are accepted at capability 0 with no wire padding. With
- * positive capability, each complete group (information + member CRCs) must
- * comprise whole octets; individual CRC boundaries may cross an octet.
+ * positive capability, known-length groups may end in partial octets:
+ * omitted zero bits are restored before RS and checked after correction.
+ * Positive-capability until_end still requires a whole-octet group.
  * Class information remains byte-aligned. The mixed frame planner is shared.
  * Empty classes omit CRC even for other configured widths. This is class
  * data, not a decoded BSAC frame. crc_checked counts checked nonempty classes.
@@ -295,9 +313,10 @@ typedef struct {
  * end at type 1. SRCPC classes form ONE joint sequence, omitting intervening
  * RS groups from its state/continuous puncturing schedule. Empty classes
  * omit CRC/FEC/tails. RS information must be byte-aligned. RS capability 0
- * supports any CRC width without wire padding; with positive capability the
- * concatenated information+CRC of each RS group must comprise whole octets.
- * Individual member CRCs may cross octet boundaries within that group.
+ * supports any CRC width without wire padding. Positive-capability groups
+ * with known lengths may omit final zero alignment bits; the same bit-RS
+ * core restores/checks these bits. Positive-capability until_end groups
+ * still require whole octets. Member CRCs may cross octet boundaries.
  * All CRC widths are supported for SRCPC. Final until_end is solved exactly
  * for either FEC. Output contains information in original configuration
  * order, MSB first, with zero padding of the final byte.
@@ -447,6 +466,8 @@ typedef struct {
  * After FEC/CRC, output is in source-frame order, each frame byte-aligned
  * with zero padding, classes in original configuration order. Each frame
  * has source_frame_bits information bits and source_frame_bytes bytes.
+ * Noninterleaved known-length RS groups support omitted final zero bits;
+ * nonbyte positive-capability groups with interleaving remain unsupported.
  * frame.data_bytes includes padding separately for every source frame;
  * frame.information_bits counts only information. header describes original
  * classes; expanded_classes is the number of restructured coding classes.

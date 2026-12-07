@@ -2524,6 +2524,13 @@ test-bsac-ep-rs-frame: $(OBJDIR)/bsac_ep_rs_frame_cases
 $(OBJDIR)/bsac_ep_rs_frame_cases: tools/bsac_ep_rs_frame_cases.c include/sauti_aac_ep.h src/decoders/modern/aac/sauti_aac_ep.c | $(OBJDIR)
 	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tools/bsac_ep_rs_frame_cases.c src/decoders/modern/aac/sauti_aac_ep.c -no-pie
 
+.PHONY: test-bsac-ep-rs-bits
+test-bsac-ep-rs-bits: $(OBJDIR)/bsac_ep_rs_bits_cases
+	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_ep_rs_bits.py --native "$(OBJDIR)/bsac_ep_rs_bits_cases"
+
+$(OBJDIR)/bsac_ep_rs_bits_cases: tools/bsac_ep_rs_bits_cases.c include/sauti_aac_ep.h src/decoders/modern/aac/sauti_aac_ep.c | $(OBJDIR)
+	$(CC) $(CFLAGS) -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tools/bsac_ep_rs_bits_cases.c src/decoders/modern/aac/sauti_aac_ep.c -no-pie
+
 .PHONY: test-bsac-ep-rs-class
 test-bsac-ep-rs-class: $(OBJDIR)/bsac_ep_rs_class_cases
 	ASAN_OPTIONS=detect_leaks=1 python3 scripts/test_bsac_ep_rs_class.py --native "$(OBJDIR)/bsac_ep_rs_class_cases"

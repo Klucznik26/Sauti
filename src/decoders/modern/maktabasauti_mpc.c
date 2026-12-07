@@ -189,6 +189,8 @@ typedef struct {
     int last_max_band;
     int block_frames;
     int64_t block_bits;
+    uint64_t body_end;
+    int in_body, body_short;
     uint64_t beg_silence;
     uint8_t dscf_l[32], dscf_r[32];
     uint32_t frames_hdr;
@@ -208,7 +210,8 @@ typedef struct {
     float scf_tab[256];
     float pcm[MPC_FRAME * MPC_CH];
     size_t pcm_n, pcm_i;
-    uint64_t out_pos;
+    uint64_t out_pos; /* end of produced PCM, including unread buffered frames */
+    int seek_ready;   /* a partial decode failure requires a rewind, even after flush */
     uint32_t frames_done;
     maktabasauti_result_t pend;
     const char *err;
@@ -579,11 +582,13 @@ static void rewind_audio(Mpc *s) {
     s->skip = MPC_DELAY + (uint32_t)s->beg_silence;
     s->block_frames = 0;
     s->block_bits = 0;
+    s->body_end = 0; s->in_body = s->body_short = 0;
     s->last_max_band = 0;
     memset(s->dscf_l, 0, sizeof s->dscf_l);
     memset(s->dscf_r, 0, sizeof s->dscf_r);
     s->pcm_n = s->pcm_i = 0;
     s->out_pos = 0;
+    s->seek_ready = 1;
     s->frames_done = 0;
     s->pend = MAKTABASAUTI_OK;
     s->err = NULL;
@@ -604,7 +609,7 @@ static uint32_t b8_peek(const Mpc *s, unsigned n) {
     for (i = 0; i < n && i < 32u; i++) {
         size_t off = s->bs0 + (size_t)(pos >> 3);
         unsigned bit = 0;
-        if (off < s->file_n) bit = (s->file[off] >> (7u - (unsigned)(pos & 7u))) & 1u;
+        if (off < s->file_n && (!s->in_body || pos < s->body_end)) bit = (s->file[off] >> (7u - (unsigned)(pos & 7u))) & 1u;
         v = (v << 1) | bit;
         pos++;
     }
@@ -612,6 +617,7 @@ static uint32_t b8_peek(const Mpc *s, unsigned n) {
 }
 
 static uint32_t b8_read(Mpc *s, unsigned n) {
+    if (s->in_body && (s->bitpos > s->body_end || n > s->body_end - s->bitpos)) s->body_short = 1;
     uint32_t v = b8_peek(s, n);
     s->bitpos += n;
     return v;
@@ -746,7 +752,10 @@ static maktabasauti_result_t sv8_packet(Mpc *s, int *is_ap, uint64_t *header_bit
         return MAKTABASAUTI_E_CORRUPT_DATA;
     }
     *payload = raw - hdr;
-    if (k0 == 'S' && k1 == 'E') return MAKTABASAUTI_EOF;
+    if (k0 == 'S' && k1 == 'E') {
+        if (raw != 3u || nb != 1u) { s->err = "zly rozmiar SE"; return MAKTABASAUTI_E_CORRUPT_DATA; }
+        return MAKTABASAUTI_EOF;
+    }
     if (s->bitpos / 8u + *payload > (uint64_t)(s->file_n - s->bs0)) return MAKTABASAUTI_E_TRUNCATED;
     if (k0 == 'A' && k1 == 'P') *is_ap = 1;
     return MAKTABASAUTI_OK;
@@ -1033,6 +1042,7 @@ static maktabasauti_result_t sv8_open_frame(Mpc *s, int *key) {
         uint64_t header_bit = 0, payload = 0;
         maktabasauti_result_t r = sv8_packet(s, &is_ap, &header_bit, &payload);
         (void)header_bit;
+        if (r == MAKTABASAUTI_EOF) { s->err = "SE przed koncem audio"; return MAKTABASAUTI_E_TRUNCATED; }
         if (r != MAKTABASAUTI_OK) return r;
         if (is_ap) {
             if (payload > (uint64_t)INT64_MAX / 8u) return MAKTABASAUTI_E_CORRUPT_DATA;
@@ -1057,8 +1067,20 @@ static maktabasauti_result_t pull_sv8(Mpc *s) {
     r = sv8_open_frame(s, &key);
     if (r != MAKTABASAUTI_OK) return r;
     bit0 = s->bitpos;
+    if (s->block_bits < 0) return MAKTABASAUTI_E_CORRUPT_DATA;
+    s->body_end = bit0 + (uint64_t)s->block_bits;
+    s->body_short = 0; s->in_body = 1;
     r = read_body_sv8(s, key);
+    s->in_body = 0;
+    if (s->body_short) { s->err = "audio przekracza pakiet AP"; return MAKTABASAUTI_E_CORRUPT_DATA; }
     if (r != MAKTABASAUTI_OK) return r;
+    s->block_bits -= (int64_t)(s->bitpos - bit0);
+    s->block_frames--;
+    if (s->block_bits < 0 || (s->block_frames == 0 &&
+        (s->block_bits > 7 || b8_peek(s, (unsigned)s->block_bits) != 0u))) {
+        s->err = "pakiet AP nie zgadza sie z bitami";
+        return MAKTABASAUTI_E_CORRUPT_DATA;
+    }
     ch = s->channels > 0 ? s->channels : 1;
     memset(frame, 0, sizeof frame);
     if (s->skip < (uint32_t)MPC_FRAME + (uint32_t)MPC_DELAY) {
@@ -1066,15 +1088,11 @@ static maktabasauti_result_t pull_sv8(Mpc *s) {
         synth(s, frame);
     }
     s->decoded += (uint64_t)MPC_FRAME;
-    s->block_bits -= (int64_t)(s->bitpos - bit0);
-    s->block_frames--;
-    if (s->block_bits < 0 || (s->block_frames == 0 && s->block_bits > 7)) {
-        s->err = "pakiet AP nie zgadza sie z bitami";
-        return MAKTABASAUTI_E_CORRUPT_DATA;
-    }
     nout = samples_left > MPC_FRAME ? MPC_FRAME : samples_left < 0 ? 0 : (int)samples_left;
     if (s->skip) {
-        if (nout <= (int)s->skip) {
+        /* nout is 0..MPC_FRAME; skip may exceed INT_MAX. Narrow it only
+         * in the branch where it is already known to be smaller than nout. */
+        if ((uint32_t)nout <= s->skip) {
             s->skip -= (uint32_t)nout;
             nout = 0;
         } else {
@@ -1339,10 +1357,10 @@ static maktabasauti_result_t MAKTABASAUTI_CALL mpc_read(void *state, void *dst, 
         size_t have, take, i;
         if (s->pcm_i >= s->pcm_n) {
             maktabasauti_result_t r;
-            if (s->frames_done > s->frames_hdr + 8u) { s->err = "za duzo ramek"; s->pend = MAKTABASAUTI_E_CORRUPT_DATA; break; }
+            if (s->frames_done > s->frames_hdr + 8u) { s->err = "za duzo ramek"; s->seek_ready = 0; s->pend = MAKTABASAUTI_E_CORRUPT_DATA; break; }
             r = pull_frame(s);
             if (r != MAKTABASAUTI_OK) {
-                if (r != MAKTABASAUTI_EOF) s->pend = r;
+                if (r != MAKTABASAUTI_EOF) { s->pend = r; s->seek_ready = 0; }
                 break;
             }
             continue;
@@ -1364,15 +1382,23 @@ static maktabasauti_result_t MAKTABASAUTI_CALL mpc_seek(void *state, uint64_t fr
     Mpc *s = (Mpc *)state;
     (void)flags;
     if (frame > s->audible) return MAKTABASAUTI_E_OUT_OF_RANGE;
-    rewind_audio(s);
+    if (s->seek_ready && s->pend == MAKTABASAUTI_OK &&
+        frame >= s->out_pos - s->pcm_n) {
+        if (frame <= s->out_pos) {
+            /* Synthesis history already describes the end of this buffer. */
+            s->pcm_i = s->pcm_n - (size_t)(s->out_pos - frame);
+            *actual = frame;
+            return MAKTABASAUTI_OK;
+        }
+        s->pcm_i = s->pcm_n;
+    } else rewind_audio(s);
     while (s->out_pos < frame) {
         maktabasauti_result_t r = pull_frame(s);
-        if (r != MAKTABASAUTI_OK) return r;
+        if (r != MAKTABASAUTI_OK) { s->seek_ready = 0; return r; }
         if (s->out_pos >= frame) {
             size_t back = (size_t)(s->out_pos - frame);
             if (back > s->pcm_n) return MAKTABASAUTI_E_CORRUPT_DATA;
             s->pcm_i = s->pcm_n - back;
-            s->out_pos = frame;
             break;
         }
     }

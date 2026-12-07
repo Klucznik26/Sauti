@@ -75,7 +75,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     if (!s->source) { host->free(host->user,s); return MAKTABASAUTI_E_NO_MEMORY; }
     memcpy(s->source,data,size); s->player=initial; s->player.info.data=s->source;
     memset(info,0,sizeof *info); info->struct_size=sizeof *info;
-    info->sample_rate=rate; info->channels=1; info->channel_mask=MAKTABASAUTI_LAYOUT_MONO;
+    info->sample_rate=rate; info->channels=s->player.info.dual_pokey ? 2u : 1u;
+    info->channel_mask=info->channels==2 ? MAKTABASAUTI_LAYOUT_STEREO : MAKTABASAUTI_LAYOUT_MONO;
     info->native_format=MAKTABASAUTI_FORMAT_S16; info->bits_per_sample=16;
     info->total_frames=s->player.length; info->flags=MAKTABASAUTI_STREAM_SEEKABLE;
     memcpy(info->codec_name,"vgm-pokey-experimental",sizeof "vgm-pokey-experimental");
@@ -86,14 +87,18 @@ static maktabasauti_result_t MAKTABASAUTI_CALL read_codec(void *state,void *dst,
 {
     VgmCodec *s=state; int16_t *out=dst;
     if (frames) *frames=0;
-    if (!s || !frames || (cap && !dst) || cap>SIZE_MAX/sizeof *out) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    if (!s || !frames || (cap && !dst)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    unsigned channels=s->player.info.dual_pokey ? 2u : 1u;
+    if (cap>SIZE_MAX/(channels*sizeof *out)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     while (*frames<cap) {
         int16_t sample[2]; Atari8VgmResult r=atari8_vgm_next(&s->player,sample);
         if (r!=ATARI8_VGM_OK) {
             s->error=r==ATARI8_VGM_EOF ? NULL : "VGM POKEY playback failed";
             return r==ATARI8_VGM_EOF && *frames ? MAKTABASAUTI_OK : mapped(r);
         }
-        out[(*frames)++]=sample[0];
+        out[*frames*channels]=sample[0];
+        if (channels==2) out[*frames*channels+1]=sample[1];
+        ++*frames;
     }
     return MAKTABASAUTI_OK;
 }
@@ -118,7 +123,7 @@ static void MAKTABASAUTI_CALL close_codec(void *state)
 }
 const maktabasauti_codec_t maktabasauti_vgm_pokey_desc={
     sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,"vgm-pokey-experimental",
-    "VGM single POKEY (experimental)","maktabasauti_vgm_pokey",
+    "VGM mono/stereo POKEY (experimental)","maktabasauti_vgm_pokey",
     MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|
     MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL,0u,NULL,
     probe,open_codec,read_codec,seek_codec,reset_codec,NULL,NULL,error_codec,NULL,close_codec,

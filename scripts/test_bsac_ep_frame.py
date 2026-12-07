@@ -13,7 +13,7 @@ from test_bsac_ep_frame_header import expanded, protected, protected_header, RAT
 from test_bsac_ep_crc import remainder
 from test_bsac_ep_srcpc import pack, messages
 from test_bsac_ep_srcpc_sequence import encode_sequence
-from test_bsac_ep_rs_class import class_encode
+from test_bsac_ep_rs_class import class_encode, transmitted_bits, symbol_error
 
 
 def main():
@@ -94,7 +94,7 @@ def main():
                         group_first = j
                     pending.append(parts[j])
                     if c['fec'] == 1:
-                        pending_bits = ''.join(pending);body = pack(pending_bits);k = rates[j];partial_fec |= bool(k and len(pending_bits)%8);wire, chunks = class_encode(body, k)
+                        pending_bits = ''.join(pending);body = pack(pending_bits);k = rates[j];partial_fec |= bool(k and len(pending_bits)%8 and c.get("le", 0) and not c.get("lb", 0));wire, chunks = class_encode(body, k)
                         wire = bytearray(wire);data_pos = 0
                         for chunk, length in enumerate(chunks):
                             parity_pos = len(body)+2*k*chunk
@@ -105,9 +105,9 @@ def main():
                                 positions = list(range(data_pos, data_pos+length))+list(range(parity_pos, parity_pos+2*k))
                                 changes = k if damage == 'limit' else min(damage, k)
                                 for pos in rng.sample(positions, changes):
-                                    wire[pos] ^= rng.randrange(1, 256);corrected += 1
+                                    wire[pos] ^= symbol_error(rng, pos, len(pending_bits));corrected += 1
                             data_pos += length
-                        largest = max(largest, len(wire));wires[group_first] = pending_bits if not k else ''.join(f'{v:08b}' for v in wire)
+                        largest = max(largest, len(wire));wires[group_first] = pending_bits if not k else transmitted_bits(wire, len(pending_bits), bool(options.get("it", 0) or (c.get("le", 0) and not c.get("lb", 0))))
                         pending = [];groups += 1
                 assert not pending
                 wire = ''.join(wires)
@@ -234,6 +234,16 @@ def main():
                 case([([cl(rng.randbytes(size), fec=2, rate=1, crc=3),
                          cl(b'B', fec=1, rate=1, crc=5, le=1, lb=0)], 0)], damage=1)
             case([([cl(b'A', fec=2, rate=1, crc=3), cl(b'B', fec=1, rate=1, crc=3)], 0)])
+            # A partial RS symbol must not change SRCPC state or phase on
+            # either side; the omitted zeros are not transmitted bit positions.
+            for k, crc, offset in itertools.product((1, 2, 8, 127), range(1, 8), range(8)):
+                case([([cl('101', rate=24, crc=5), cl(b'RS', fec=1, rate=k, crc=crc),
+                         cl('1', rate=24, term=1, crc=3)], 0)], offset=offset, damage='limit')
+            for first in (True, False):
+                case([([cl('10101', rate=24, crc=5),
+                         cl(b'A', fec=2, rate=1, crc=3, bad_crc=first),
+                         cl(b'B', fec=1, rate=1, crc=6, bad_crc=not first),
+                         cl('1', rate=24, term=1)], 0)], damage=1)
         result = subprocess.run([str(a.native.resolve()), str(path)], capture_output=True, timeout=180)
         assert result.returncode == 0, result.stdout.decode(errors='replace')+result.stderr.decode(errors='replace')
         print(result.stdout.decode().strip())

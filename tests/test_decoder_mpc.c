@@ -109,6 +109,35 @@ static void check_file(const char *stem, uint32_t rate, uint64_t frames, unsigne
     r = read_all(st, pcm, (size_t)(frames - seek_at), step, ch, &got);
     CHECK(r == MAKTABASAUTI_OK && got == (size_t)(frames - seek_at));
     CHECK(memcmp(pcm, ref + seek_at * ch, (frames - seek_at) * (size_t)ch * sizeof(float)) == 0);
+    /* Read through EOF after partial-frame seeks, rather than stopping at
+     * the expected length (which could hide extra samples at the tail). */
+    {
+        uint64_t targets[] = {frames-1u, 1u, 670u, 671u, 672u, 1153u, frames/2u, frames, 0u};
+        for (size_t t=0;t<sizeof targets/sizeof targets[0];t++) {
+            uint64_t target=targets[t];
+            if(target>frames)continue;
+            CHECK(maktabasauti_mpc_desc.seek(st,target,0,&actual)==MAKTABASAUTI_OK&&actual==target);
+            size_t left=(size_t)(frames-target);
+            r=read_all(st,pcm,left,137u,ch,&got);
+            CHECK(r==MAKTABASAUTI_OK&&got==left);
+            CHECK(memcmp(pcm,ref+target*ch,left*ch*sizeof(float))==0);
+            got=99;
+            r=maktabasauti_mpc_desc.read(st,pcm,1,&got);
+            CHECK(r==MAKTABASAUTI_EOF&&got==0);
+        }
+    }
+    /* Dense forward seeks and short backward seeks share partially read
+     * PCM buffers; compare their continuation against the independent oracle. */
+    CHECK(maktabasauti_mpc_desc.reset(st)==MAKTABASAUTI_OK);
+    for (uint64_t target=0;target+16u<=frames;target+=37u) {
+        uint64_t points[]={target,target+7u,target+2u};
+        for(size_t t=0;t<3;t++) {
+            CHECK(maktabasauti_mpc_desc.seek(st,points[t],0,&actual)==MAKTABASAUTI_OK&&actual==points[t]);
+            r=read_all(st,pcm,9u,3u,ch,&got);
+            CHECK(r==MAKTABASAUTI_OK&&got==9u);
+            CHECK(memcmp(pcm,ref+points[t]*ch,9u*ch*sizeof(float))==0);
+        }
+    }
     CHECK(maktabasauti_mpc_desc.reset(st) == MAKTABASAUTI_OK);
     r = read_all(st, pcm, 16, 3, ch, &got);
     CHECK(r == MAKTABASAUTI_OK && got == 16);
@@ -131,6 +160,162 @@ static uint8_t *wrap_id3(const uint8_t *p, size_t n, size_t tag_body, size_t *ou
     *out = 10u + tag_body + n; return b;
 }
 
+/* A tiny mono silence stream: one zero-band frame per AP. The seven
+ * remaining bits in each payload are packet padding, not audio syntax. */
+static size_t silent_sv8(uint8_t out[80],unsigned packets,unsigned padding,unsigned ending){
+    static const uint8_t sh[]={8,0x97,0x38,0,0,0}; /* 3000 samples, band 1, mono */
+    uint32_t crc=0xffffffffu;
+    for(size_t i=0;i<sizeof sh;i++){
+        crc^=sh[i];
+        for(unsigned b=0;b<8;b++)crc=(crc>>1)^((crc&1u)?0xedb88320u:0u);
+    }
+    crc^=0xffffffffu;
+    size_t n=0;memcpy(out,"MPCKSH",6);n=6;out[n++]=13;
+    out[n++]=(uint8_t)(crc>>24);out[n++]=(uint8_t)(crc>>16);
+    out[n++]=(uint8_t)(crc>>8);out[n++]=(uint8_t)crc;
+    memcpy(out+n,sh,sizeof sh);n+=sizeof sh;
+    memcpy(out+n,"RG\x0c\x01",4);n+=4;memset(out+n,0,8);n+=8;
+    for(unsigned i=0;i<packets;i++){
+        out[n++]='A';out[n++]='P';out[n++]=4;out[n++]=(uint8_t)(i?0:padding);
+    }
+    out[n++]='S';out[n++]='E';
+    if(ending==2){out[n++]=0x80;out[n++]=4;}
+    else{out[n++]=(uint8_t)(ending?4:3);if(ending)out[n++]=0;}
+    return n;
+}
+static void check_packet_stream(const uint8_t *file,size_t n,maktabasauti_result_t expected,size_t expected_frames){
+    Mem mem;maktabasauti_host_t h;maktabasauti_stream_info_t info;void *st=NULL;
+    maktabasauti_result_t r=do_open(&mem,file,n,0,&st,&info,&h);
+    CHECK(r==MAKTABASAUTI_OK&&st);
+    if(st){
+        size_t got=0;float pcm[3001];
+        r=read_all(st,pcm,3001,137,1,&got);
+        CHECK(r==expected&&got==expected_frames);
+        for(size_t i=0;i<got;i++)CHECK(pcm[i]==0.0f);
+        if(expected!=MAKTABASAUTI_EOF){
+            CHECK(maktabasauti_mpc_desc.read(st,pcm,1,&got)==expected&&got==0);
+        }
+        maktabasauti_mpc_desc.close(st);
+    }
+    CHECK(mem.live==0&&mem.bad==0);
+}
+static void check_sv8_packets(void){
+    uint8_t file[80];size_t n=silent_sv8(file,4,0,0);
+    check_packet_stream(file,n,MAKTABASAUTI_EOF,3000);
+    /* An unknown, complete metadata packet between two APs stays skippable. */
+    memmove(file+38,file+33,n-33);memcpy(file+33,"ZZ\x05\xaa\x55",5);n+=5;
+    check_packet_stream(file,n,MAKTABASAUTI_EOF,3000);
+    /* Its declared payload is absent: preserve the first frame's PCM only. */
+    check_packet_stream(file,37,MAKTABASAUTI_E_TRUNCATED,671);
+    for(unsigned padding=1;padding<128;padding++){
+        n=silent_sv8(file,4,padding,0);
+        check_packet_stream(file,n,MAKTABASAUTI_E_CORRUPT_DATA,0);
+    }
+    n=silent_sv8(file,1,0,0);
+    check_packet_stream(file,n,MAKTABASAUTI_E_TRUNCATED,671);
+    for(unsigned ending=1;ending<=2;ending++){
+        n=silent_sv8(file,1,0,ending);
+        check_packet_stream(file,n,MAKTABASAUTI_E_CORRUPT_DATA,671);
+    }
+    /* Remove the first AP payload but keep following packet bytes present. */
+    n=silent_sv8(file,4,0,0);
+    file[31]=3;memmove(file+32,file+33,n-33);n--;
+    check_packet_stream(file,n,MAKTABASAUTI_E_CORRUPT_DATA,0);
+}
+static size_t sv8_uint(uint8_t *out,uint64_t value){
+    uint8_t tmp[10];size_t n=0;
+    do{tmp[n++]=(uint8_t)(value&127u);value>>=7;}while(value);
+    for(size_t i=0;i<n;i++)out[i]=(uint8_t)(tmp[n-i-1u]|(i+1u<n?128u:0u));
+    return n;
+}
+/* Rewrite SH sample count / beginning silence, preserving the encoded audio.
+ * Recompute CRC independently; seek-table offsets are unused by this decoder. */
+static uint8_t *sv8_trim_header(const uint8_t *file,size_t n,uint64_t samples,uint64_t beg,size_t *out_n){
+    if(n<17u||memcmp(file,"MPCKSH",6)||file[6]>=128u||file[6]<10u||file[6]>n-4u)return NULL;
+    size_t old_end=4u+file[6],p=12u,sample_start=12u;
+    while(p<old_end&&(file[p++]&128u));
+    size_t sample_end=p;
+    while(p<old_end&&(file[p++]&128u));
+    if(p>=old_end)return NULL;
+    uint8_t body[40];size_t k=0;body[k++]=8;
+    if(samples)k+=sv8_uint(body+k,samples);
+    else{memcpy(body+k,file+sample_start,sample_end-sample_start);k+=sample_end-sample_start;}
+    k+=sv8_uint(body+k,beg);memcpy(body+k,file+p,old_end-p);k+=old_end-p;
+    size_t sh_size=7u+k,sz=4u+sh_size+n-old_end;
+    uint8_t *out=(uint8_t *)malloc(sz);if(!out)return NULL;
+    memcpy(out,"MPCKSH",6);out[6]=(uint8_t)sh_size;
+    uint32_t crc=0xffffffffu;
+    for(size_t i=0;i<k;i++){crc^=body[i];for(unsigned b=0;b<8;b++)crc=(crc>>1)^((crc&1u)?0xedb88320u:0u);}
+    crc^=0xffffffffu;out[7]=(uint8_t)(crc>>24);out[8]=(uint8_t)(crc>>16);out[9]=(uint8_t)(crc>>8);out[10]=(uint8_t)crc;
+    memcpy(out+11,body,k);memcpy(out+4u+sh_size,file+old_end,n-old_end);*out_n=sz;return out;
+}
+static void check_sv8_trim(void){
+    static const char *names[]={"sv8-tone","sv8-mono","sv8-r32","sv8-noise"};
+    static const uint64_t beginnings[]={1,190,670,671,672,1151,1152,1153,1632,1633,2304,3456};
+    for(size_t f=0;f<4;f++){
+        char path[96];size_t n=0,rn=0;
+        snprintf(path,sizeof path,"tests/data/mpc/%s.mpc",names[f]);uint8_t *file=load(path,&n);
+        snprintf(path,sizeof path,"tests/data/mpc/%s.f32",names[f]);uint8_t *ref=load(path,&rn);
+        unsigned ch=f==1?1u:2u;size_t total=rn/(ch*sizeof(float));float *pcm=(float *)malloc(rn+ch*sizeof(float));
+        CHECK(file&&ref&&pcm);
+        if(file&&ref&&pcm)for(size_t b=0;b<=sizeof beginnings/sizeof beginnings[0];b++){
+            uint64_t beg=b==sizeof beginnings/sizeof beginnings[0]?total-1u:beginnings[b];
+            if(beg>=total)continue;
+            size_t changed_n=0;uint8_t *changed=sv8_trim_header(file,n,0,beg,&changed_n);
+            Mem mem;maktabasauti_host_t h;maktabasauti_stream_info_t info;void *st=NULL;
+            CHECK(changed);if(!changed)continue;
+            maktabasauti_result_t r=do_open(&mem,changed,changed_n,0,&st,&info,&h);
+            CHECK(r==MAKTABASAUTI_OK&&st);
+            if(st){
+                size_t left=total-(size_t)beg,got=0;
+                CHECK(info.total_frames==left&&info.priming_frames==481u+beg);
+                r=read_all(st,pcm,left+1u,137u,ch,&got);
+                CHECK(r==MAKTABASAUTI_EOF&&got==left);
+                CHECK(memcmp(pcm,ref+beg*ch*sizeof(float),left*ch*sizeof(float))==0);
+                uint64_t targets[]={0,1,left/2u,left-1u,left};
+                for(size_t t=0;t<5;t++)if(targets[t]<=left){
+                    uint64_t actual=99;size_t rest=left-(size_t)targets[t];
+                    CHECK(maktabasauti_mpc_desc.seek(st,targets[t],0,&actual)==MAKTABASAUTI_OK&&actual==targets[t]);
+                    r=read_all(st,pcm,rest+1u,97u,ch,&got);
+                    CHECK(r==MAKTABASAUTI_EOF&&got==rest);
+                    CHECK(memcmp(pcm,ref+(beg+targets[t])*ch*sizeof(float),rest*ch*sizeof(float))==0);
+                }
+                CHECK(maktabasauti_mpc_desc.reset(st)==MAKTABASAUTI_OK);
+                size_t prefix=left<17u?left:17u;
+                r=read_all(st,pcm,prefix,3u,ch,&got);
+                CHECK(r==MAKTABASAUTI_OK&&got==prefix);
+                CHECK(memcmp(pcm,ref+beg*ch*sizeof(float),prefix*ch*sizeof(float))==0);
+                maktabasauti_mpc_desc.close(st);
+            }
+            CHECK(mem.live==0&&mem.bad==0);free(changed);
+        }
+        free(file);free(ref);free(pcm);
+    }
+    /* Large, valid skip must not become negative through an int cast. Only
+     * one AP is available, so no audible output precedes premature SE. */
+    uint8_t silent[80];size_t n=silent_sv8(silent,1,0,0),changed_n=0;
+    const uint64_t large[]={
+        (uint64_t)INT32_MAX-482u,(uint64_t)INT32_MAX-481u,
+        (uint64_t)INT32_MAX-480u,(uint64_t)UINT32_MAX-481u
+    };
+    for(size_t b=0;b<sizeof large/sizeof large[0];b++){
+        uint64_t beg=large[b];
+        uint8_t *changed=sv8_trim_header(silent,n,beg+1u,beg,&changed_n);
+        CHECK(changed);if(changed){check_packet_stream(changed,changed_n,MAKTABASAUTI_E_TRUNCATED,0);free(changed);}
+    }
+    const uint64_t invalid[]={3000u,3001u,(uint64_t)UINT32_MAX-480u};
+    for(size_t b=0;b<3;b++){
+        uint64_t samples=b==2?invalid[b]+1u:3000u;
+        uint8_t *changed=sv8_trim_header(silent,n,samples,invalid[b],&changed_n);
+        CHECK(changed);
+        if(changed){
+            Mem mem;maktabasauti_host_t h;maktabasauti_stream_info_t info;void *st=NULL;
+            CHECK(do_open(&mem,changed,changed_n,0,&st,&info,&h)==MAKTABASAUTI_E_CORRUPT_DATA&&!st);
+            if(st)maktabasauti_mpc_desc.close(st);
+            CHECK(mem.live==0&&mem.bad==0);free(changed);
+        }
+    }
+}
 int main(void) {
     uint8_t *file = NULL, *refb = NULL, *wrap = NULL, bad[32];
     size_t fn = 0, rn = 0, wn = 0, got = 0;
@@ -205,6 +390,11 @@ int main(void) {
             CHECK(maktabasauti_mpc_desc.last_error(st) != NULL);
             r = maktabasauti_mpc_desc.read(st, pcm, 1, &got);
             CHECK(r == MAKTABASAUTI_E_CORRUPT_DATA && got == 0);
+            CHECK(maktabasauti_mpc_desc.flush(st)==MAKTABASAUTI_OK);
+            { uint64_t actual=99;
+              CHECK(maktabasauti_mpc_desc.seek(st,0,0,&actual)==MAKTABASAUTI_OK&&actual==0);
+              r=maktabasauti_mpc_desc.read(st,pcm,1,&got);
+              CHECK(r==MAKTABASAUTI_E_CORRUPT_DATA&&got==0); }
             maktabasauti_mpc_desc.close(st); st = NULL;
             free(tmp);
         }
@@ -236,6 +426,8 @@ int main(void) {
         CHECK(mem.live == 0 && mem.bad == 0);
     }
 
+    check_sv8_packets();
+    check_sv8_trim();
     if (g_failures) { printf("test_decoder_mpc: %d failures\n", g_failures); return 1; }
     printf("test_decoder_mpc: ok\n");
     return 0;

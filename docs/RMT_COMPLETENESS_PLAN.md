@@ -44,13 +44,14 @@ Plik nie określa zegara ani profilu; nie wolno odgadywać tych parametrów
 z samego poprawnego rozpakowania. Testy PCM jawnie wybierają PAL/NTSC
 i częstotliwość ramek w otaczającym nagłówku SAP R.
 
-VGM zaczynamy od nieskompresowanego kontenera 1.61/1.70/1.71 z pojedynczym
-POKEY i jego zegarem z nagłówka. Obsługiwane są zapisy `0xBB`, pauzy
+VGM obsługuje nieskompresowany kontener 1.61/1.70/1.71 z jednym lub dwoma
+POKEY i wspólnym zegarem z nagłówka. Drugi układ daje prawy kanał PCM,
+pierwszy lewy; przy pojedynczym układzie wynik pozostaje mono. Obsługiwane są zapisy `0xBB`, pauzy
 `0x61/62/63/70..7f` oraz koniec `0x66`. Publiczny dekoder
 `vgm-pokey-experimental` ma automatyczne rozpoznawanie nagłówka. Zegar nie
 jest zaokrąglany do PAL/NTSC; dodatkowe jawne API zegara w integratorze PCM
-zachowuje ograniczenia i wyniki wcześniejszego API PAL/NTSC. VGZ, wiele
-chipów, DAC, bloki danych, dodatkowy nagłówek, korekta głośności i odtwarzanie
+zachowuje ograniczenia i wyniki wcześniejszego API PAL/NTSC. VGZ, inne
+rodziny chipów, DAC, bloki danych, dodatkowy nagłówek, korekta głośności i odtwarzanie
 bez końca pozostają poza zakresem. Działają skończone pętle `vgm.loops=N`,
 reset i dokładny seek przez odtwarzanie; nie deklarujemy pełnego VGM ani
 zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
@@ -788,3 +789,21 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
   wycieków: RMT, SAP, LZSS POKEY, VGM POKEY i MPT. Nowy oracle wykonano
   dodatkowo osobno na aktualnym dumperze z sanitizerami. Sprawdzono składnię
   skryptu bramki, kompilację Python i git diff --check.
+
+- 2026-12-07, po wypchnięciu `064868c`: VGM POKEY otrzymało obsługę dwóch
+  układów ze wspólnym zegarem. Flaga nagłówka wybiera dual POKEY, a bit 7
+  adresu BB drugi układ. Sauti stosuje routing pierwszy/lewy, drugi/prawy;
+  specyfikacja określa wybór układu, ale nie narzuca tej panoramy. Publiczny
+  kodek wystawia stereo i poprawną liczbę ramek, sprawdza pojemność bufora
+  dla dwóch próbek na ramkę i zachowuje własność źródła. Pętle, seek/reset
+  zachowują oba tory. Nie zmieniano wspólnego POKEY/PCM, RMT/SAP ani ASM.
+  Test natywny porównuje każdy kanał ze swoim niezależnym przebiegiem mono
+  na czterech zegarach i czterech częstotliwościach PCM; obejmuje też pętle,
+  reset, granice rejestrów i wszystkie trzy obsługiwane wersje VGM. Adapter
+  i publiczny host sprawdzają stereo, odczyt wyłącznie drugiego układu,
+  przeplot, seek/reset/EOF, własność wejścia i wymagane awarie alokacji.
+  To spójność modelu Sauti, nie porównanie z fizycznym stereo ani VGMPlay.
+
+  Walidacja: cała równoległa bramka pięciu rodzin przeszła ASan/UBSan
+  z wykrywaniem wycieków, w tym nowe testy VGM stereo oraz istniejące
+  regresje mono, RMT, SAP, LZSS POKEY i MPT. git diff --check bez błędów.

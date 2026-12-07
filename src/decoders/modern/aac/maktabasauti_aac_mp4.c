@@ -6,8 +6,8 @@
  * (silnik: trim_skip / avail).  Wejscie PRZEWIJALNE: indeks jak wyzej (dane probek leza gdziekolwiek w mdat).
  * Wejscie NIEPRZEWIJALNE (tryb NA ZYWO, np. fMP4 z sieci): pudelka sa czytane po kolei jednym przebiegiem; moov musi byc PRZED mdat (init-segment / faststart; moov na koncu: E_NOT_SEEKABLE),
  * kolejne moof sa indeksowane, gdy nadchodza, a indeks jest zapominany po zuzyciu fragmentu (pamiec rosnie z rozmiarem fragmentu, nie dlugoscia strumienia).  Probki musza lezec w
- * strumieniu w kolejnosci i za biezaca pozycja (inaczej E_UNSUPPORTED_FEATURE).  ER TwinVQ epConfig 1 czyta klase 0, potem klase 1, dla kazdej probki; uklad, w ktorym pozniejsza
- * klasa 0 lezy przed juz potrzebna klasa 1, daje E_NOT_SEEKABLE.  Kazde pobranie jest WZNAWIALNE po E_WOULD_BLOCK (zadnego cofania wejscia).  Dlugosc jest znana tylko
+ * strumieniu w kolejnosci i za biezaca pozycja (inaczej E_UNSUPPORTED_FEATURE).  ER TwinVQ epConfig 1 czyta obie klasy kazdej probki w ich fizycznej kolejnosci, skladajac je w kolejnosci 0/1;
+ * przeplatanie probek wymagajace cofania wejscia daje E_NOT_SEEKABLE.  Kazde pobranie jest WZNAWIALNE po E_WOULD_BLOCK (zadnego cofania wejscia).  Dlugosc jest znana tylko
  * dla pliku bez fragmentow (liczba probek z moov); przewijanie: E_NOT_SEEKABLE.  Otwarcie (przejrzenie pudelek az do moov) nie jest wznawialne po E_WOULD_BLOCK (wejscia nieprzewijalnego
  * nie da sie cofnac): zrodlo na zywo ma dostarczyc ftyp+moov przed open().
  * Nieobslugiwane (E_UNSUPPORTED_FORMAT / FEATURE, nic nie zastepuje): brak sciezki AAC, ALAC i inne kodeki, czestotliwosc poza tablica ADTS, AU > 8184 B, uszkodzone tablice. */
@@ -29,11 +29,12 @@ typedef struct {
     int live, moov_seen, acc_active;
     uint64_t cur;                                        /* bezwzgledna pozycja nastepnego nieprzeczytanego bajtu */
     uint64_t boundary;                                   /* pozycja naglowka nastepnego nieprzeczytanego pudelka najwyzszego poziomu (UINT64_MAX = ostatnie pudelko bez konca) */
+    uint32_t live_box_type;                              /* typ biezacego pudelka: klasy TwinVQ musza lezec w mdat */
     uint64_t base;                                       /* numer probki odpowiadajacej wpisowi 0 indeksu */
     uint8_t *acc; size_t acc_have, acc_need, acc_cap;    /* zawartosc moov/moof w trakcie wczytywania */
     uint32_t acc_type; uint64_t acc_at;
     size_t got;                                          /* bajty biezacej probki juz w d->frame */
-    unsigned live_part;                                 /* epConfig 1 na zywo: 0 = klasa 0, 1 = klasa 1 tej samej probki */
+    unsigned live_part;                                 /* epConfig 1 na zywo: 0/1 = pierwsza/druga fizyczna klasa probki */
 } mp4_priv_t;
 
 #define FCC_MOOV 0x6d6f6f76u
@@ -93,17 +94,21 @@ static int esc_forward_order(const mp4_priv_t *p){
     }
     return 1;
 }
-/* Decode order of one ER TwinVQ epConfig 1 fragment: class 0, then class 1, for each sample from `from`. Both indexes have the same count. */
+/* A live TwinVQ AU needs both classes before the following AU. Either
+ * class may come first physically; class indices keep their codec meaning. */
 static int tvq_forward_order(const mp4_priv_t *p, uint64_t from) {
     uint64_t end = p->cur, n = sauti_aac_mp4_index_count(p->idx);
     if (!p->shape || sauti_aac_mp4_index_count(p->shape) != n || from > n) return 0;
     for (uint64_t i = from; i < n; i++) {
         uint64_t o0, o1; uint32_t z0, z1;
         if (!sauti_aac_mp4_index_get(p->idx, i, &o0, &z0) || !sauti_aac_mp4_index_get(p->shape, i, &o1, &z1)) return 0;
-        if (!z0 || !z1 || o0 < end || o0 > UINT64_MAX - z0) return 0;
-        end = o0 + z0;
-        if (o1 < end || o1 > UINT64_MAX - z1) return 0;
-        end = o1 + z1;
+        if (!z0 || !z1) return 0;
+        uint64_t first = o1 < o0 ? o1 : o0, second = o1 < o0 ? o0 : o1;
+        uint32_t first_size = o1 < o0 ? z1 : z0, second_size = o1 < o0 ? z0 : z1;
+        if (first < end || first > UINT64_MAX - first_size) return 0;
+        end = first + first_size;
+        if (second < end || second > UINT64_MAX - second_size) return 0;
+        end = second + second_size;
     }
     return 1;
 }
@@ -210,7 +215,7 @@ static maktabasauti_result_t live_next_box(dec_t *d, mp4_priv_t *p) {
         if (m <= 0) return m < 0 ? (maktabasauti_result_t)m : MAKTABASAUTI_E_INTERNAL;
         got += (unsigned)m;
     }
-    p->cur += hdr; p->boundary = end;
+    p->cur += hdr; p->boundary = end; p->live_box_type = type;
     if ((type == FCC_MOOV && !p->moov_seen) || (type == FCC_MOOF && p->moov_seen && (p->esc?sauti_aac_mp4_esc_index_has_fragments(p->esc):sauti_aac_mp4_index_has_fragments(p->idx)))) {
         const size_t max = type == FCC_MOOV ? MOOV_MAX : MOOF_MAX;
         if (size == 0 || size - hdr > max) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
@@ -267,14 +272,17 @@ static maktabasauti_result_t live_tvq_fetch(dec_t *d, mp4_priv_t *p) {
             if (r != MAKTABASAUTI_OK) return r;
             continue;
         }
-        if (!sauti_aac_mp4_index_get(p->live_part ? p->shape : p->idx, local, &off, &sz)) return MAKTABASAUTI_E_CORRUPT_DATA;
-        if (!sz || sz > 8184u) return MAKTABASAUTI_E_CORRUPT_DATA;
+        uint64_t o0, o1; uint32_t n0, n1;
+        if (!sauti_aac_mp4_index_get(p->idx, local, &o0, &n0) ||
+            !sauti_aac_mp4_index_get(p->shape, local, &o1, &n1)) return MAKTABASAUTI_E_CORRUPT_DATA;
+        if (!n0 || !n1 || n0 > 8184u || n1 > 8184u || (size_t)n0 + (size_t)n1 + 4u > FRAME_BUF_MAX)
+            return MAKTABASAUTI_E_CORRUPT_DATA;
+        unsigned first = o1 < o0 ? 1u : 0u;
+        unsigned which = p->live_part ? first ^ 1u : first;
+        off = which ? o1 : o0; sz = which ? n1 : n0;
         if (p->got == 0) {
             if (!p->live_part) {
-                uint64_t o1; uint32_t n1;
-                if (!sauti_aac_mp4_index_get(p->shape, local, &o1, &n1)) return MAKTABASAUTI_E_CORRUPT_DATA;
-                if (!n1 || n1 > 8184u || (size_t)sz + (size_t)n1 + 4u > FRAME_BUF_MAX) return MAKTABASAUTI_E_CORRUPT_DATA;
-                d->frame[7] = (uint8_t)(sz >> 8); d->frame[8] = (uint8_t)sz;
+                d->frame[7] = (uint8_t)(n0 >> 8); d->frame[8] = (uint8_t)n0;
                 d->frame[9] = (uint8_t)(n1 >> 8); d->frame[10] = (uint8_t)n1;
             }
             if (off < p->cur) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
@@ -284,13 +292,16 @@ static maktabasauti_result_t live_tvq_fetch(dec_t *d, mp4_priv_t *p) {
                 if (r != MAKTABASAUTI_OK) return r;
                 continue;
             }
+            /* A class belongs wholly to one mdat payload. Do not feed box
+             * headers, metadata or bytes beyond its declared end to the codec. */
+            if (p->live_box_type != FCC_MDAT || (uint64_t)sz > p->boundary - off)
+                return MAKTABASAUTI_E_CORRUPT_DATA;
             r = live_discard(d, p, off);
             if (r == MAKTABASAUTI_EOF) return MAKTABASAUTI_E_TRUNCATED;
             if (r != MAKTABASAUTI_OK) return r;
         }
         {
-            uint32_t n0 = ((uint32_t)d->frame[7] << 8) | d->frame[8];
-            uint8_t *dst = d->frame + 11u + (p->live_part ? n0 : 0u) + p->got;
+            uint8_t *dst = d->frame + 11u + (which ? n0 : 0u) + p->got;
             while (p->got < sz) {
                 int64_t m = h->read(h->user, d->rd, dst, sz - p->got);
                 if (m < 0) return (maktabasauti_result_t)m;
@@ -517,7 +528,12 @@ static maktabasauti_result_t mp4_fetch(dec_t *d) {
 }
 static int64_t mp4_position(dec_t *d) { const mp4_priv_t *p = (const mp4_priv_t *)d->cptr; return p ? (int64_t)p->pos : 0; }
 static maktabasauti_result_t mp4_seek_to(dec_t *d, int64_t pos) { mp4_priv_t *p = (mp4_priv_t *)d->cptr; if (!p || pos < 0) return MAKTABASAUTI_E_INVALID_ARGUMENT; p->pos = (uint64_t)pos; p->esc_class = 0; p->esc_got = 0; p->got = 0; p->live_part = 0; return MAKTABASAUTI_OK; }
-static maktabasauti_result_t mp4_resync(dec_t *d) { const mp4_priv_t *p=d->cptr;return p&&p->esc?MAKTABASAUTI_E_CORRUPT_DATA:MAKTABASAUTI_EOF; }
+static maktabasauti_result_t mp4_resync(dec_t *d) {
+    const mp4_priv_t *p = d->cptr;
+    /* Indexed live TwinVQ classes are promised audio, not trailing tags.
+     * Preserve container corruption instead of translating it to clean EOF. */
+    return p && (p->esc || (p->live && p->shape)) ? MAKTABASAUTI_E_CORRUPT_DATA : MAKTABASAUTI_EOF;
+}
 static maktabasauti_result_t mp4_scan(dec_t *d, int64_t resume, uint64_t *count, int *consistent) {
     mp4_priv_t *p = (mp4_priv_t *)d->cptr; (void)resume;
     if (p->live && (p->esc?sauti_aac_mp4_esc_index_has_fragments(p->esc):sauti_aac_mp4_index_has_fragments(p->idx))) { *count = 0; *consistent = 0; return MAKTABASAUTI_OK; }   /* na zywo z fragmentami: dlugosc nieznana */

@@ -12,6 +12,7 @@ typedef struct {
     const uint8_t *data; /* Borrowed immutable image. */
     size_t start, end;
     uint32_t clock_hz, version;
+    bool dual_pokey;
     uint64_t ticks; /* 44100 Hz timeline; calculated from commands. */
     size_t loop;
     uint64_t loop_ticks;
@@ -27,10 +28,13 @@ typedef struct {
     Atari8VgmResult terminal;
 } Atari8Vgm;
 
-/* Initial mono POKEY-only uncompressed VGM 1.61/1.70/1.71 subset.
+/* POKEY-only uncompressed VGM 1.61/1.70/1.71 subset.
  * Supports BB writes, 61/62/63 and 70..7F waits, 66 end and finite native
- * loops. VGZ, DAC/data blocks, extra-header and multi-chip playback
- * are unsupported. Limits: 8 MiB, 2M commands, one hour of waits.
+ * loops. Clock bit 30 enables two POKEYs; BB register bit 7 selects chip 2.
+ * Sauti routes chip 1 left and chip 2 right (mono with one chip). This is
+ * an Atari rendering policy, not panning metadata supplied by VGM.
+ * VGZ, DAC/data blocks, extra-header and other chips are unsupported.
+ * Limits: 8 MiB, 2M commands, one hour of waits.
  * Explicit header clock: 192000..20000000 Hz. All source commands are
  * validated at open; failed open/seek leaves caller state unchanged. */
 Atari8VgmResult atari8_vgm_parse(const uint8_t *data,size_t size,Atari8VgmInfo *out);

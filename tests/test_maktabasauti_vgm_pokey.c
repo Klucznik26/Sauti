@@ -174,7 +174,69 @@ static void seek_limit_option(void)
     CHECK(atari8_vgm_seek(&player,18)==ATARI8_VGM_LIMIT && !memcmp(&player,&saved,sizeof player));
     CHECK(atari8_vgm_seek(&player,0)==ATARI8_VGM_OK && player.seek_limit==17);
 }
+static void dual_fixture(Host *h,bool right_only)
+{
+    fixture(h); size_t n=256;
+    const uint8_t left[]={0xbb,0,71,0xbb,1,0xaf},right[]={0xbb,0x80,95,0xbb,0x81,0xa9};
+    if (!right_only) { memcpy(h->data+n,left,sizeof left); n+=sizeof left; }
+    memcpy(h->data+n,right,sizeof right); n+=sizeof right;
+    h->data[n++]=0x63; h->data[n++]=0x66; h->size=n;
+    put32(h->data+4,(uint32_t)n-4); put32(h->data+0xb0,0x40000000u|1789772u);
+    put32(h->data+0x1c,256-0x1c); h->rate="8000"; h->loops="2";
+}
+static void dual_adapter(bool right_only)
+{
+    Host h; dual_fixture(&h,right_only); maktabasauti_host_t host=host_for(&h);
+    const maktabasauti_codec_t *codec=&maktabasauti_vgm_pokey_desc;
+    Atari8Vgm oracle={0}; CHECK(atari8_vgm_open(&oracle,h.data,h.size,8000)==ATARI8_VGM_OK);
+    CHECK(atari8_vgm_set_loops(&oracle,2)==ATARI8_VGM_OK && oracle.length==480);
+    int16_t expected[960],actual[1024],sample[2];
+    for (unsigned j=0;j<480;++j) { CHECK(atari8_vgm_next(&oracle,sample)==ATARI8_VGM_OK); memcpy(expected+2*j,sample,sizeof sample); if (right_only) CHECK(sample[0]==0); }
+    maktabasauti_stream_info_t info; void *state=NULL; size_t got=99;
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.channels==2 && info.channel_mask==MAKTABASAUTI_LAYOUT_STEREO && info.total_frames==480);
+    atari8_codec_bad_reads(codec,state);
+    int16_t guard=1234;
+    CHECK(codec->read(state,&guard,SIZE_MAX/(2*sizeof guard)+1,&got)==MAKTABASAUTI_E_INVALID_ARGUMENT && got==0 && guard==1234);
+    memset(h.data,0,sizeof h.data);
+    CHECK(codec->read(state,actual,512,&got)==MAKTABASAUTI_OK && got==480 && !memcmp(actual,expected,sizeof expected));
+    CHECK(codec->read(state,actual,1,&got)==MAKTABASAUTI_EOF && got==0);
+    uint64_t position=999;
+    CHECK(codec->seek(state,177,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK && position==177);
+    CHECK(codec->read(state,actual,128,&got)==MAKTABASAUTI_OK && got==128 && !memcmp(actual,expected+354,128*2*sizeof *actual));
+    CHECK(codec->reset(state)==MAKTABASAUTI_OK);
+    CHECK(codec->read(state,actual,128,&got)==MAKTABASAUTI_OK && !memcmp(actual,expected,128*2*sizeof *actual));
+    codec->close(state); CHECK(h.allocs==h.frees);
+    for (unsigned fail=1;fail<=2;++fail) {
+        dual_fixture(&h,right_only); h.fail_on=fail;
+        CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_NO_MEMORY && !state && h.allocs==h.frees);
+    }
+}
+static void dual_public_host(void)
+{
+    Host h; dual_fixture(&h,false);
+    maktabasauti_registry_t *registry=NULL; maktabasauti_decoder_t *decoder=NULL;
+    maktabasauti_open_params_t params={0}; maktabasauti_io_t io; maktabasauti_stream_info_t info={0};
+    const maktabasauti_option_t opts[]={{"sample_rate","8000"},{"vgm.loops","2"}};
+#ifndef VGM_TEST_DEFAULT
+    CHECK(maktabasauti_registry_create(NULL,&registry)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_registry_add(registry,&maktabasauti_vgm_pokey_desc)==MAKTABASAUTI_OK);
+#endif
+    CHECK(maktabasauti_io_from_memory(h.data,h.size,NULL,&io)==MAKTABASAUTI_OK);
+    params.struct_size=sizeof params; params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.registry=registry; params.io=io; params.options=opts; params.option_count=2;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    info.struct_size=sizeof info;
+    CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.channels==2 && info.channel_mask==MAKTABASAUTI_LAYOUT_STEREO && info.total_frames==480);
+    int16_t expected[960],actual[960]; size_t got; uint64_t position;
+    CHECK(maktabasauti_decoder_read(decoder,expected,480,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==480);
+    CHECK(maktabasauti_decoder_seek(decoder,177,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK && position==177);
+    CHECK(maktabasauti_decoder_read(decoder,actual,303,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==303 && !memcmp(actual,expected+354,got*2*sizeof *actual));
+    CHECK(maktabasauti_decoder_reset(decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,actual,480,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && !memcmp(actual,expected,sizeof actual));
+    maktabasauti_decoder_close(decoder); maktabasauti_registry_destroy(registry);
+}
 int main(void)
 {
+    dual_adapter(false); dual_adapter(true); dual_public_host();
     seek_limit_option(); direct(); public_host(); loop_options(); puts("PASS: VGM POKEY adapter and host, ownership, finite loops, EOF, seek and OOM"); return 0;
 }

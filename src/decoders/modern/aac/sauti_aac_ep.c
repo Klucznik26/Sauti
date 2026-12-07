@@ -469,9 +469,9 @@ int sauti_aac_ep_rs_class_decode(uint8_t *wire,size_t wire_bytes,size_t data_byt
 
 typedef struct {
     unsigned first,count,capability,unknown;
-    size_t data_bytes,wire_bytes;
-    /* Mixed planner: data bits while collecting, exact wire bits after layout.
-     * Capability 0 may use a partial last workspace byte, never wire padding. */
+    size_t data_bytes,data_bits,wire_bytes;
+    /* wire_bits accumulates data bits, then becomes transmitted bits.
+     * data_bits retains CRC-inclusive size excluding virtual zero padding. */
     size_t wire_bits;
 } EpRsGroup;
 /* Lower bound in a strictly increasing layout, retaining parity gaps. */
@@ -778,6 +778,58 @@ static void ep_copy_bits(uint8_t *target,size_t offset,const uint8_t *source,siz
     for(size_t i=0;i<bits;i++)if((source[(start+i)/8u]>>(7u-(start+i)%8u))&1u)
         target[(offset+i)/8u]|=(uint8_t)(0x80u>>((offset+i)%8u));
 }
+int sauti_aac_ep_rs_bits_layout(size_t data_bits,unsigned capability,
+    size_t *wire_bits,size_t *scratch_bytes){
+    size_t bytes=data_bits/8u+(data_bits%8u!=0u),wire,parts;
+    if(!wire_bits||!scratch_bytes||rs_overlap(wire_bits,sizeof *wire_bits,scratch_bytes,sizeof *scratch_bytes)||
+       !sauti_aac_ep_rs_class_layout(bytes,capability,&wire,&parts)||wire>SIZE_MAX/2u||
+       wire-bytes>(SIZE_MAX-data_bits)/8u)return 0;
+    *wire_bits=data_bits+8u*(wire-bytes);*scratch_bytes=2u*wire;return 1;
+}
+/* Both the public bit adapter and the frame planner stage into workspace.
+ * Callers validate disjoint regions/capacities before entering this helper. */
+static int rs_bits_correct(const uint8_t *data,size_t bit_count,size_t *cursor,
+    size_t data_bits,unsigned capability,uint8_t *work,uint8_t *rs_work,
+    size_t rs_capacity,size_t *corrected_bytes){
+    size_t wire_bits,needed,bytes=data_bits/8u+(data_bits%8u!=0u);
+    if(!sauti_aac_ep_rs_bits_layout(data_bits,capability,&wire_bits,&needed))return -1;
+    if(wire_bits>bit_count-*cursor)return 0;
+    size_t wire=needed/2u,pos=*cursor;
+    if(rs_capacity<wire)return -1;
+    if(wire)memset(work,0,wire);
+    ep_copy_bits(work,0,data,pos,data_bits);pos+=data_bits;
+    for(size_t j=bytes;j<wire;j++){
+        unsigned value;if(!read_bits(data,bit_count,&pos,8,&value))return 0;
+        work[j]=(uint8_t)value;
+    }
+    size_t corrected=0;
+    int status=sauti_aac_ep_rs_class_decode(work,wire,bytes,capability,
+        rs_work,rs_capacity,&corrected);
+    if(status!=1)return status;
+    unsigned padding=(unsigned)((8u-data_bits%8u)%8u);
+    if(padding&&(work[bytes-1u]&((1u<<padding)-1u)))return 0;
+    *cursor=pos;*corrected_bytes=corrected;return 1;
+}
+
+int sauti_aac_ep_rs_bits_decode(const uint8_t *data,size_t bit_count,size_t *cursor,
+    size_t data_bits,unsigned capability,uint8_t *decoded,size_t decoded_capacity,
+    uint8_t *scratch,size_t scratch_capacity,size_t *corrected_bytes){
+    size_t wire_bits,needed,bytes=data_bits/8u+(data_bits%8u!=0u);
+    if(!cursor||!corrected_bytes||(!data&&bit_count)||*cursor>bit_count||
+       !sauti_aac_ep_rs_bits_layout(data_bits,capability,&wire_bits,&needed)||
+       decoded_capacity<bytes||scratch_capacity<needed||(!decoded&&bytes)||(!scratch&&needed))return -1;
+    const void *regions[5]={data,decoded,scratch,cursor,corrected_bytes};
+    size_t sizes[5]={bit_count/8u+(bit_count%8u!=0u),bytes,needed,sizeof *cursor,sizeof *corrected_bytes};
+    for(unsigned i=0;i<5;i++)for(unsigned j=i+1u;j<5;j++)
+        if(rs_overlap(regions[i],sizes[i],regions[j],sizes[j]))return -1;
+    size_t pos=*cursor,corrected=0,wire=needed/2u;
+    int status=rs_bits_correct(data,bit_count,&pos,data_bits,capability,scratch,
+        scratch?scratch+wire:NULL,wire,&corrected);
+    if(status!=1)return status;
+    if(bytes)memcpy(decoded,scratch,bytes);
+    *cursor=pos;*corrected_bytes=corrected;return 1;
+}
+
 /* Shared layout/FEC path for flat frames and deinterleaved mode-1/2 payloads.
  * ISO 1.8.4.7 treats a concatenated RS group as one class after encoding.
  * Stage extraction assigns that encoded block to the first group slot; the
@@ -820,14 +872,16 @@ static int frame_decode_resolved(const uint8_t *data,size_t bit_count,size_t *cu
             if(encoded[i]>SIZE_MAX-g->wire_bits)return 0;
             g->wire_bits+=encoded[i];g->count++;g->unknown|=active[i].until_end;
             if(active[i].fec_type==1u){
+                g->data_bits=g->wire_bits;
                 g->data_bytes=g->wire_bits/8u+(g->wire_bits%8u!=0u);
                 if(!g->unknown){
                     if(g->capability){
-                        if(g->wire_bits%8u)return -2; /* padding of partial GF symbols is not inferred */
-                        size_t parts;
-                        if(!sauti_aac_ep_rs_class_layout(g->data_bytes,g->capability,&g->wire_bytes,&parts)||
-                           g->wire_bytes>(available-rs_bits)/8u)return 0;
-                        g->wire_bits=8u*g->wire_bytes;
+                        /* Nonbyte RS interleaving needs its own symbol
+                         * placement rules; keep that path explicitly closed. */
+                        if(stages&&g->data_bits%8u)return -2;
+                        size_t needed;
+                        if(!sauti_aac_ep_rs_bits_layout(g->data_bits,g->capability,&g->wire_bits,&needed))return 0;
+                        g->wire_bytes=needed/2u;
                     }else g->wire_bytes=g->data_bytes;
                     if(g->wire_bits>available-rs_bits)return 0;
                     rs_bits+=g->wire_bits;
@@ -864,6 +918,7 @@ static int frame_decode_resolved(const uint8_t *data,size_t bit_count,size_t *cu
             }
             encoded[n-1u]=last;g->data_bytes=total;g->wire_bytes=remaining/8u;
         }
+        g->data_bits=g->capability?total*8u:remaining;
         g->wire_bits=remaining;rs_bits+=remaining;
     }
     if(plan.coded_bits!=available-rs_bits)return 0;
@@ -916,23 +971,15 @@ static int frame_decode_resolved(const uint8_t *data,size_t bit_count,size_t *cu
                 ep_copy_bits(coded,src_pos,data,pos,src_wire[i]);src_pos+=src_wire[i];pos+=src_wire[i];
             }else{
                 const EpRsGroup *g=&groups[group++];
-                if(!g->capability){
-                    if(g->wire_bytes)memset(work,0,g->wire_bytes);
-                    ep_copy_bits(work,0,data,pos,g->wire_bits);pos+=g->wire_bits;
-                }else for(size_t j=0;j<g->wire_bytes;j++){
-                    unsigned value;
-                    if(!read_bits(data,end,&pos,8,&value))return 0;
-                    work[j]=(uint8_t)value;
-                }
                 size_t corrected=0;
-                status=sauti_aac_ep_rs_class_decode(work,g->wire_bytes,g->data_bytes,g->capability,
+                status=rs_bits_correct(data,end,&pos,g->data_bits,g->capability,work,
                     work?work+maximum_wire:NULL,maximum_wire,&corrected);
                 if(status!=1)return status;
                 f.corrected_bytes+=corrected;size_t within=0;
                 for(unsigned j=g->first;j<g->first+g->count;j++){
                     if(lengths[j]&&active[j].crc_bits){
                         int valid;
-                        if(!sauti_aac_ep_crc_verify(work,g->capability?g->data_bytes*8u:g->wire_bits,within,lengths[j],active[j].crc_bits,&valid)||!valid)return 0;
+                        if(!sauti_aac_ep_crc_verify(work,g->data_bits,within,lengths[j],active[j].crc_bits,&valid)||!valid)return 0;
                         f.crc_checked++;
                     }
                     ep_copy_bits(scratch,offsets[j],work,within,lengths[j]);within+=encoded[j];

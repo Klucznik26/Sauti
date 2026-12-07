@@ -88,7 +88,7 @@ static void invalid(void)
         image(p,body,sizeof body,1789772);
         Atari8VgmResult expected=ATARI8_VGM_UNSUPPORTED;
         if (i==0) put32(p+8,0x172);
-        if (i==1) put32(p+0xb0,0x40000000u|1789772u);
+        if (i==1) put32(p+0xb0,0x80000000u|1789772u);
         if (i==2) put32(p+0x0c,3579545);
         if (i==3) put32(p+0xbc,4);
         if (i==4) p[0x7c]=1;
@@ -242,11 +242,61 @@ static void sub_sample_loops(void)
         CHECK(count==x.length);
     }
 }
+static void dual_pokey(uint32_t clock,uint32_t rate)
+{
+    const uint8_t body[]={0xbb,0,7,0xbb,1,0xaf,0xbb,0x80,13,0xbb,0x81,0xa7,0x61,17,0,
+        0xbb,0,11,0xbb,0x80,19,0x61,37,0,0xbb,0x81,0x1f,0xbb,1,0x17,0x61,101,0,0x66};
+    uint8_t data[512],lanes[2][512]; size_t size=image(data,body,sizeof body,clock|0x40000000u);
+    put32(data+0x1c,256+15-0x1c);
+    Atari8Vgm dual={0},mono[2]; memset(mono,0,sizeof mono);
+    CHECK(atari8_vgm_open(&dual,data,size,rate)==ATARI8_VGM_OK && dual.info.dual_pokey && dual.info.clock_hz==clock && dual.pcm.channels==2);
+    CHECK(atari8_vgm_set_loops(&dual,2)==ATARI8_VGM_OK);
+    for (unsigned chip=0;chip<2;++chip) {
+        uint8_t lane[128]; size_t n=0,loop=0;
+        for (size_t j=0;j<sizeof body;) {
+            if (j==15) loop=n;
+            uint8_t op=body[j++];
+            if (op==0xbb) {
+                uint8_t address=body[j++],value=body[j++];
+                if ((address>>7)==chip) { lane[n++]=op; lane[n++]=address&15u; lane[n++]=value; }
+            } else {
+                lane[n++]=op;
+                if (op==0x61) { lane[n++]=body[j++]; lane[n++]=body[j++]; }
+            }
+        }
+        size_t bytes=image(lanes[chip],lane,n,clock); put32(lanes[chip]+0x1c,(uint32_t)(256+loop-0x1c));
+        CHECK(atari8_vgm_open(&mono[chip],lanes[chip],bytes,rate)==ATARI8_VGM_OK);
+        CHECK(atari8_vgm_set_loops(&mono[chip],2)==ATARI8_VGM_OK && mono[chip].length==dual.length);
+    }
+    int16_t expected[2048][2]; uint64_t count=0; bool different=false;
+    for (;;) {
+        int16_t actual[2],left[2],right[2];
+        Atari8VgmResult r=atari8_vgm_next(&dual,actual);
+        CHECK(atari8_vgm_next(&mono[0],left)==r && atari8_vgm_next(&mono[1],right)==r);
+        if (r!=ATARI8_VGM_OK) { CHECK(r==ATARI8_VGM_EOF); break; }
+        CHECK(count<2048 && actual[0]==left[0] && actual[1]==right[0]);
+        memcpy(expected[count++],actual,sizeof actual); different|=actual[0]!=actual[1];
+    }
+    CHECK(count==dual.length && different);
+    uint64_t target=count/2;
+    CHECK(atari8_vgm_seek(&dual,target)==ATARI8_VGM_OK && dual.info.dual_pokey && dual.extra_loops==2);
+    for (uint64_t j=target;j<count;++j) { int16_t actual[2]; CHECK(atari8_vgm_next(&dual,actual)==ATARI8_VGM_OK && !memcmp(actual,expected[j],sizeof actual)); }
+    CHECK(atari8_vgm_seek(&dual,0)==ATARI8_VGM_OK);
+    int16_t first[2]; CHECK(atari8_vgm_next(&dual,first)==ATARI8_VGM_OK && !memcmp(first,expected[0],sizeof first));
+    Atari8VgmInfo parsed;
+    const unsigned versions[]={0x161,0x170,0x171};
+    for (unsigned j=0;j<3;++j) { put32(data+8,versions[j]); CHECK(atari8_vgm_parse(data,size,&parsed)==ATARI8_VGM_OK && parsed.dual_pokey); }
+    data[257]=0x90; CHECK(atari8_vgm_parse(data,size,&parsed)==ATARI8_VGM_BAD_FORMAT);
+    data[257]=0x80; put32(data+0xb0,clock);
+    CHECK(atari8_vgm_parse(data,size,&parsed)==ATARI8_VGM_UNSUPPORTED);
+    put32(data+0xb0,0x40000000u); CHECK(atari8_vgm_parse(data,size,&parsed)==ATARI8_VGM_UNSUPPORTED);
+}
+
 int main(void)
 {
     const unsigned clocks[]={1773447,1789772,1789773,1512000};
     const unsigned rates[]={8000,44100,48000,192000};
-    for (unsigned c=0;c<4;++c) for (unsigned r=0;r<4;++r) timeline(clocks[c],rates[r]);
+    for (unsigned c=0;c<4;++c) for (unsigned r=0;r<4;++r) { timeline(clocks[c],rates[r]); dual_pokey(clocks[c],rates[r]); }
     clock_api(); waits(); invalid(); budgets(); native_loops(); sub_sample_loops();
     puts("PASS: VGM POKEY parse, rational timing, shared PCM, seek and malformed input"); return 0;
 }

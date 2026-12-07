@@ -22,11 +22,17 @@ Wyjście mono to jedna próbka na ramkę. Maska kanału to środek. Stereo to le
 
 ## Długość i seek
 
-Ramka ma 1152 próbek (36×32). Opóźnienie syntezy to 481 próbek, więc pierwsza wydana porcja ma 671, gdy `beg_silence` jest zerem. W SV8 `samples_to_skip` to 481 plus `beg_silence`. Cztery pliki testowe mają `beg_silence` równe zero. `total_frames` to liczba próbek słyszalnych. Koniec jest wtedy, gdy przed kolejną ramką nie zostało już próbek. SV8 nie czyta 11-bitowego pola ostatniej ramki.
+Ramka ma 1152 próbek (36×32). Opóźnienie syntezy to 481 próbek, więc pierwsza wydana porcja ma 671, gdy `beg_silence` jest zerem. W SV8 `samples_to_skip` to 481 plus `beg_silence`. Cztery oryginalne pliki testowe mają `beg_silence` równe zero; od 2026-12-08 test przepisuje ich SH na niezerowe wartości i porównuje wynik z odpowiednio przesuniętym zapisanym PCM. `total_frames` to liczba próbek słyszalnych. Koniec jest wtedy, gdy przed kolejną ramką nie zostało już próbek. SV8 nie czyta 11-bitowego pola ostatniej ramki.
 
 Wyjście to `F32` w skali libmpcdec, bez dodatkowego mnożenia przez 4. Flaga stratna, VBR, przycięcie gapless. `priming_frames` wynosi 481 plus `beg_silence`. Profil w informacji o strumieniu to `SV7` albo `SV8`, kontener `mpc`.
 
-Seek przewija stan i dekoduje od początku z pamięci podręcznej pliku. Nie woła `seek` hosta. `frame == total_frames` jest dozwolone. Większy cel to `E_OUT_OF_RANGE` i stan zostaje.
+Seek SV7/SV8 korzysta z istniejącego stanu dekodera (2026-12-07): cel w aktualnym buforze PCM, także przed bieżącym kursorem odczytu, zmienia tylko pozycję w buforze. Cel za tym buforem dekoduje dalej od jego końca. Cel przed początkiem bufora przewija stan i dekoduje od początku z pamięci podręcznej pliku. Nie dodano punktów kontrolnych, alokacji ani odwołań do `seek` hosta. `frame == total_frames` jest dozwolone. Większy cel to `E_OUT_OF_RANGE` i stan zostaje.
+
+Licznik `out_pos` zachowuje koniec wyprodukowanego PCM, również gdy seek wskazuje środek bufora. Dzięki temu kolejny skok i przycięcie końca nie traktują kursora odbiorcy jako końca syntezy. Po częściowo nieudanym dekodowaniu ponowne użycie stanu jest wyłączone: kolejny seek odtwarza stan od początku, także jeśli wcześniej wywołano `flush`. Reset również odtwarza stan początkowy.
+
+`make test-mpc` porównuje dziewięć fixture bitowo z niezależnym zapisanym PCM libmpcdec. Rozszerzenie testu obejmuje 2016 gęstych skoków naprzód/wstecz z odczytem kontynuacji, skoki w okolice granic buforów i końca pliku z odczytem aż do EOF, reset oraz seek po błędzie i `flush`. Test przechodzi pod ASan/UBSan i z kontrolą wycieków.
+
+Pomiar pomocniczy na tej maszynie, kompilacja `cc -O2 -std=c11` bez sanitizerów: 20 przejść po `sv7-noise.mpc` albo `sv8-noise.mpc`, cele co 7 próbek, po każdym seek odczyt jednej próbki, reset między przejściami. Każdy wariant wykonuje 15120 skoków. Czas CPU przed/po: SV7 1,467032 / 0,004028 s; SV8 2,519792 / 0,005806 s. Suma odczytanych wartości jest identyczna przed i po dla każdego formatu. To lokalny mikrobenchmark gęstych skoków na krótkich fixture, nie pomiar dowolnego seek ani ogólnej szybkości dekodowania. Skoki wstecz przed aktualny bufor nadal dekodują od początku.
 
 Sonda zwraca 90 dla `MP+` z wersją 7 i dla `MPCK`. Prefiks ID3v2 jest przeskakiwany, gdy cały tag mieści się w buforze sondy, flagi mają dolny półbajt 0, a rozmiar jest syncsafe.
 
@@ -35,3 +41,69 @@ Sonda zwraca 90 dla `MP+` z wersją 7 i dla `MPCK`. Prefiks ID3v2 jest przeskaki
 * SV4, SV5 i SV6 — inna magia wersji, `E_UNSUPPORTED_FORMAT`. Ta ścieżka ich nie zgaduje.
 * Mapę kanałów poza mono i stereo.
 * Wzmocnienie ReplayGain. Zapisane liczby, także zero „nie policzono”, nie są stosowane.
+
+## Granice pakietów SV8 (2026-12-08)
+
+Odczyt ciała ramki jest ograniczony do końca bieżącego AP. Podgląd kodu
+Huffmana może uzupełniać brakujące bity zerami, ale faktyczne zużycie bitów
+poza AP daje E_CORRUPT_DATA. Następny pakiet nie służy jako dane audio.
+Kontrola zużytej długości i dopełnienia następuje przed requantyzacją,
+syntezą i publikacją PCM tej ramki. Po wykorzystaniu pełnej liczby ramek
+pakietu pozostałe 0–7 bitów muszą być zerowe. Nie dodano buforów ani alokacji.
+
+SE napotkane przed wydaniem zadeklarowanej liczby próbek daje E_TRUNCATED.
+Gdy parser odczytuje SE, wymaga całkowitego rozmiaru 3 bajtów i jednobajtowego
+pola rozmiaru; inne układy dają E_CORRUPT_DATA. Poprawne próbki sprzed błędu
+są dostępne, a kolejne odczyty powtarzają błąd bez PCM. Kompletne nieznane
+pakiety metadanych nadal są pomijane, a ucięte dają E_TRUNCATED.
+
+Nie jest to pełna walidacja końca pliku: po wydaniu całej długości z SH
+dekoder nadal kończy na podstawie liczby próbek i nie musi odczytać SE ani
+końcowych tagów. Sprawdzenie dopełnienia dotyczy pakietu, którego pełna
+liczba ramek z block_pwr została zużyta; nie wymusza odkodowania reszty
+pakietu po przycięciu do długości SH.
+
+Podstawą reguł rozmiaru SE i zerowych niewykorzystanych bitów jest
+[specyfikacja SV8 zespołu Musepack, zachowana w dokumentacji Mutagen](https://mutagen-specs.readthedocs.io/en/latest/mpc/sv8.html).
+Implementacja pozostaje własna; nie przenoszono kodu dekodera wzorcowego.
+
+Test używa generowanych w pamięci, jednokanałowych ramek bez aktywnych pasm
+(zero PCM): poprawny strumień 3000 próbek, kompletne i ucięte metadane
+pomiędzy AP, wszystkie 127 niezerowych dopełnień siedmiobitowych, SE po
+pierwszych 671 próbkach, dwa błędne rozmiary SE oraz pusty AP z następnym
+pakietem nadal obecnym w pliku. Zapisany wzorzec dziewięciu fixture SV7/SV8
+nadal sprawdza PCM bitowo, w tym serię skoków i reset.
+
+Walidacja: `make test-mpc` — PASS pod ASan/UBSan i z kontrolą wycieków;
+`git diff --check` bez błędów. Przed poprawką nowa bramka wykazywała
+przyjmowanie niezerowego dopełnienia i niewłaściwy status przedwczesnego
+SE. Nie deklaruje to rozszerzenia obsługi na SV4–SV6.
+
+## Niezerowy początek SV8 i szerokie liczniki (2026-12-08)
+
+Poprawiono porównanie liczby próbek do pominięcia w pull_sv8. Parser
+dopuszcza beg_silence do UINT32_MAX − 481, a licznik skip zawiera dodatkowo
+481 próbek opóźnienia syntezy. Konwersja skip do int przed porównaniem
+mogła tworzyć wartość ujemną i prowadzić do memmove ze źródłem poza buforem.
+Test z największą dozwoloną wartością odtworzył ten odczyt pod ASan.
+Teraz porównanie używa uint32_t; zawężenie w gałęzi kopiowania następuje
+dopiero po ustaleniu, że skip jest mniejszy od nout (maksymalnie 1152).
+Nie zmieniono zakresu przyjmowanego SH ani limitu długości strumienia.
+
+Test buduje 43 odmiany istniejących czterech fixture SV8, zmieniając tylko
+beg_silence i CRC nagłówka SH, zachowując audio. Wartości obejmują granice
+671/672, 1151/1152/1153, 1632/1633, większe przycięcia i pozostawienie jednej
+próbki. PCM mono/stereo, liczba próbek, EOF, priming, pięć celów seek i reset
+są porównywane z właściwym wycinkiem zapisanego wzorca libmpcdec. Nie jest
+to nowy zewnętrzny enkoder ani dodatkowy niezależny wzorzec przycięć.
+
+Cztery syntetyczne nagłówki sprawdzają skip poniżej, na i powyżej INT32_MAX
+oraz na UINT32_MAX. Zawierają tylko jedną ramkę ciszy, więc muszą skończyć
+się E_TRUNCATED bez PCM, bez wielomilionowej pętli dekodowania. Trzy dalsze
+przypadki odrzucają beg_silence równe liczbie próbek, większe od niej oraz
+przekraczające dopuszczalny zakres licznika. Sprawdzane są zwolnienie
+alokacji i brak uchwytu po nieudanym otwarciu.
+
+Walidacja przycięć: `make test-mpc` — PASS pod ASan/UBSan i z kontrolą
+wycieków, wraz z wcześniejszymi testami SV7/SV8, przewijania i pakietów.
+`git diff --check` bez błędów.

@@ -20,9 +20,11 @@ static Atari8VgmResult command(const Atari8VgmInfo *info,size_t *pos,
     if (op==0xbb) {
         if (info->end-*pos<2) return ATARI8_VGM_BAD_FORMAT;
         uint8_t reg=p[(*pos)++]; *value=p[(*pos)++];
-        if (reg&0x80) return ATARI8_VGM_UNSUPPORTED;
+        unsigned chip=reg>>7;
+        if (chip && !info->dual_pokey) return ATARI8_VGM_UNSUPPORTED;
+        reg&=0x7f;
         if (reg>15) return ATARI8_VGM_BAD_FORMAT;
-        *address=0xd200u+reg;
+        *address=0xd200u+chip*16u+reg;
     } else if (op==0x61) {
         if (info->end-*pos<2) return ATARI8_VGM_BAD_FORMAT;
         *wait=p[*pos]|(uint32_t)p[*pos+1]<<8; *pos+=2;
@@ -42,7 +44,8 @@ Atari8VgmResult atari8_vgm_parse(const uint8_t *p,size_t size,Atari8VgmInfo *out
     uint64_t end=(uint64_t)le32(p+4)+4, start=(uint64_t)le32(p+0x34)+0x34;
     if (end>size || start<0xb4 || start>=end) return ATARI8_VGM_BAD_FORMAT;
     uint32_t clock=le32(p+0xb0);
-    if (clock&0xc0000000u) return ATARI8_VGM_UNSUPPORTED;
+    if (clock&0x80000000u) return ATARI8_VGM_UNSUPPORTED;
+    bool dual=(clock&0x40000000u)!=0; clock&=0x3fffffffu;
     if (clock<192000 || clock>20000000) return ATARI8_VGM_UNSUPPORTED;
     static const unsigned clocks[]={0xc,0x10,0x2c,0x30,0x38,0x40,0x44,0x48,0x4c,
         0x50,0x54,0x58,0x5c,0x60,0x64,0x68,0x6c,0x70,0x74,0x80,0x84,0x88,0x8c,
@@ -57,8 +60,8 @@ Atari8VgmResult atari8_vgm_parse(const uint8_t *p,size_t size,Atari8VgmInfo *out
         if (loop<start || loop>=end) return ATARI8_VGM_BAD_FORMAT;
     }
     Atari8VgmInfo info={.data=p,.start=(size_t)start,.end=(size_t)end,
-        .clock_hz=clock,.version=version,.loop=(size_t)loop};
-    Atari8Core validation; atari8_core_reset(&validation,false,false);
+        .clock_hz=clock,.version=version,.loop=(size_t)loop,.dual_pokey=dual};
+    Atari8Core validation; atari8_core_reset(&validation,false,dual);
     size_t pos=info.start; bool wrote=false,loop_found=false;
     uint64_t loop_start=0; unsigned loop_command=0;
     for (unsigned count=0;count<2000000;++count) {
@@ -94,13 +97,13 @@ Atari8VgmResult atari8_vgm_parse(const uint8_t *p,size_t size,Atari8VgmInfo *out
 
 static bool reset(Atari8Vgm *s,uint32_t rate)
 {
-    atari8_core_reset(&s->core,false,false);
+    atari8_core_reset(&s->core,false,s->info.dual_pokey);
     s->core.pokey[0].clock_hz=s->core.pokey[1].clock_hz=s->info.clock_hz;
     s->offset=s->info.start;
     s->ticks=s->cycle=s->until=s->position=0; s->terminal=ATARI8_VGM_OK;
     s->loops_left=s->extra_loops;
     s->length=(s->info.ticks+(uint64_t)s->extra_loops*s->info.loop_ticks)*rate/44100u;
-    return atari8_pcm_init_clock(&s->pcm,s->info.clock_hz,rate,1,true);
+    return atari8_pcm_init_clock(&s->pcm,s->info.clock_hz,rate,s->info.dual_pokey ? 2u : 1u,true);
 }
 Atari8VgmResult atari8_vgm_open(Atari8Vgm *s,const uint8_t *p,size_t size,uint32_t rate)
 {
@@ -145,7 +148,7 @@ Atari8VgmResult atari8_vgm_next(Atari8Vgm *s,int16_t out[2])
             s->until=(s->ticks*s->info.clock_hz+44099u)/44100u;
         }
         uint8_t level[2]; atari8_core_levels(&s->core,level);
-        uint16_t analog[2]={atari8_pokey_curve[level[0]],0};
+        uint16_t analog[2]={atari8_pokey_curve[level[0]],s->info.dual_pokey ? atari8_pokey_curve[level[1]] : 0};
         bool ready=atari8_pcm_feed_u16(&s->pcm,analog,out);
         atari8_core_step(&s->core,1); ++s->cycle;
         if (ready) { ++s->position; return ATARI8_VGM_OK; }

@@ -510,7 +510,7 @@ struct SautiAacMp4Index {
     SautiAacMp4Alloc a;
     Sample *list; size_t n,cap;
     uint32_t track_id,trex_size;
-    int has_mvex,has_trex;
+    int has_mvex,has_trex,tvq_ep1;
 };
 static int idx_add(SautiAacMp4Index *x,uint64_t off,uint32_t size){
     if(x->n>=MAX_SAMPLES)return 0;
@@ -713,6 +713,7 @@ SautiAacMp4Index *sauti_aac_mp4_tvq_ep1_new(const SautiAacMp4Alloc *a,const uint
     if(ib.rate_index!=ish.rate_index||ib.sample_rate!=ish.sample_rate||ib.channel_config!=ish.channel_config||ib.frame480!=ish.frame480)goto fail;
     if(ib.channel_config<1u||ib.channel_config>2u)goto fail;
     if(ib.skip_samples||ib.duration_samples||ib.gapless||ish.skip_samples||ish.duration_samples||ish.gapless)goto fail;
+    left->tvq_ep1=right->tvq_ep1=1;
     *info=ib;*shape=right;
     return left;
 fail:
@@ -1105,8 +1106,67 @@ int sauti_aac_mp4_esc_index_add_moof(SautiAacMp4EscIndex *x,uint64_t start,const
     return 1;
 fail:for(unsigned c=0;c<x->classes;c++)x->track[c]->n=before[c];return 0;
 }
+/* ER TwinVQ indexes must reject the whole fragment, not silently publish
+ * a prefix of a malformed run. Other profiles retain their legacy parser. */
+static int tvq_index_add_moof(SautiAacMp4Index *x,uint64_t start,const uint8_t *payload,size_t size){
+    const size_t before=x->n; View moof={payload,size}; size_t pos=0; Box box;
+    unsigned matching=0;
+    while(next_box(moof,&pos,&box)){
+        if(box.type!=FOURCC('t','r','a','f'))continue;
+        View traf={moof.p+box.payload,box.end-box.payload};
+        View header={NULL,0};size_t p=0;Box child;unsigned headers=0;
+        while(next_box(traf,&p,&child))if(child.type==FOURCC('t','f','h','d')){
+            headers++;header.p=traf.p+child.payload;header.n=child.end-child.payload;
+        }
+        if(p!=traf.n||headers!=1u||header.n<8u)goto fail;
+        const uint8_t *h=header.p;
+        if(be32(h+4)!=x->track_id)continue;
+        matching++;
+        uint32_t f=be32(h),bytes=x->trex_size;size_t o=8u;
+        uint64_t base=start,cursor=0;int have_cursor=0,seen_header=0;unsigned runs=0;
+        if(f&~0x03003bu)goto fail; /* version 0 and defined tfhd flags */
+        if(f&1u){if(header.n-o<8u)goto fail;base=be64(h+o);o+=8u;}
+        if(f&2u)o+=4u;
+        if(f&8u)o+=4u;
+        if(o>header.n)goto fail;
+        if(f&0x10u){if(header.n-o<4u)goto fail;bytes=be32(h+o);o+=4u;}
+        if(f&0x20u)o+=4u;
+        if(o!=header.n)goto fail;
+        p=0;
+        while(next_box(traf,&p,&child)){
+            if(child.type==FOURCC('t','f','h','d'))seen_header=1;
+            if(child.type!=FOURCC('t','r','u','n'))continue;
+            const uint8_t *q=traf.p+child.payload;size_t n=child.end-child.payload;
+            if(!seen_header||n<8u)goto fail;
+            uint32_t flags=be32(q),count=be32(q+4);o=8u;runs++;
+            if((flags&~0x01000f05u)||((flags&4u)&&(flags&0x400u))||count>MAX_SAMPLES-x->n||((f&0x010000u)&&count))goto fail;
+            if(flags&1u){
+                if(n-o<4u)goto fail;
+                int32_t delta=(int32_t)be32(q+o);o+=4u;
+                if(delta<0){uint64_t magnitude=(uint64_t)(-(int64_t)delta);if(base<magnitude)goto fail;cursor=base-magnitude;}
+                else{if(base>UINT64_MAX-(uint32_t)delta)goto fail;cursor=base+(uint32_t)delta;}
+                have_cursor=1;
+            }else if(!have_cursor){cursor=base;have_cursor=1;}
+            if(flags&4u)o+=4u;
+            if(o>n)goto fail;
+            size_t per=((flags&0x100u)?4u:0u)+((flags&0x200u)?4u:0u)+((flags&0x400u)?4u:0u)+((flags&0x800u)?4u:0u);
+            if(per?(count>(n-o)/per||(size_t)count*per!=n-o):o!=n)goto fail;
+            for(uint32_t i=0;i<count;i++){
+                uint32_t sz=bytes;
+                if(flags&0x200u)sz=be32(q+o+(size_t)i*per+((flags&0x100u)?4u:0u));
+                if(!sz||sz>8184u||cursor>UINT64_MAX-sz||!idx_add(x,cursor,sz))goto fail;
+                cursor+=sz;
+            }
+        }
+        if(!runs&&!(f&0x010000u))goto fail;
+    }
+    if(pos!=size||!matching)goto fail;
+    return 1;
+fail:x->n=before;return 0;
+}
 int sauti_aac_mp4_index_add_moof(SautiAacMp4Index *x,uint64_t box_start,const uint8_t *payload,size_t payload_size){
     if(!x||!payload||!x->track_id)return 0;
+    if(x->tvq_ep1)return tvq_index_add_moof(x,box_start,payload,payload_size);
     const size_t before=x->n;
     View moof={payload,payload_size};
     size_t mp=0;Box tf;

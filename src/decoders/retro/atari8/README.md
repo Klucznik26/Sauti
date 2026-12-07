@@ -6208,3 +6208,28 @@ The complete parallel five-family gate passes with sanitizer/leak checks
 for this correction; the extended external oracle was run separately with
 the current sanitized register dumper. Shell/Python syntax and whitespace
 checks pass. No other Atari-family decoder or common POKEY/PCM code changed.
+
+VGM now supports two POKEYs using clock bit 30 and BB register bit 7, as
+specified in [VGM 1.71, Dual Chip Support](https://raw.githubusercontent.com/vgmrips/vgmplay-legacy/master/VGMPlay/vgmspec171.txt).
+The low clock bits drive both chips. Sauti routes chip 1 left and chip 2
+right; this is its Atari rendering policy, not panning metadata mandated by
+VGM. Single-chip files retain mono output. Bit 31, extra-header clocks and
+other chips remain unsupported. A second-chip write without the header flag
+is unsupported; out-of-range register indices are malformed. Both chips are
+validated at open and retain their state through native loop repetitions.
+Public output is interleaved stereo S16 with frame counts independent of
+channel count. Buffer overflow guards now account for two samples/frame.
+Native tests compare each stereo lane bit-for-bit with its independently
+scheduled mono lane at four clocks and four PCM rates, through an intro and
+three loop passes, EOF and exact seek/reset. They also cover all supported
+VGM versions, flag-only/invalid clock and malformed register selection.
+Adapter/public-host tests cover stereo info/layout, interleaving, source
+ownership, looped length, EOF, seek/reset, a second-chip-only stream and all
+required allocation failures. Mono regressions remain in the same gate.
+No common POKEY/PCM or ASM kernels changed. These are synthetic model checks,
+not physical hardware, external VGMPlay mixing or real dual-POKEY corpus
+conformance claims.
+
+The complete parallel five-family gate passes ASan/UBSan/leak checks after
+this dual-POKEY change, including the new native/adapter/public-host stereo
+cases and all existing mono checks. Whitespace validation passes.

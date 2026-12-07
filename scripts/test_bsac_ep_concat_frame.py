@@ -13,7 +13,7 @@ from test_bsac_ep_frame_header import expanded, protected, CRCS
 from test_bsac_ep_crc import remainder
 from test_bsac_ep_srcpc import pack, messages
 from test_bsac_ep_srcpc_sequence import encode_sequence
-from test_bsac_ep_rs_class import class_encode
+from test_bsac_ep_rs_class import class_encode, transmitted_bits, symbol_error
 from test_bsac_ep_interleave import interleave
 from test_bsac_ep_interleave_rs import interleave_rs
 
@@ -101,9 +101,9 @@ def main():
                             else:
                                 changes = c['rate'] if damage == 'limit' else min(damage, c['rate'])
                                 for pos in rng.sample(positions, changes):
-                                    coded[pos] ^= rng.randrange(1, 256);corrected += 1
+                                    coded[pos] ^= symbol_error(rng, pos, len(pending_bits));corrected += 1
                             start += length
-                        largest = max(largest, len(coded));unit_wires[group_first] = pending_bits if not c['rate'] else ''.join(f'{v:08b}' for v in coded);groups += 1
+                        largest = max(largest, len(coded));unit_wires[group_first] = pending_bits if not c['rate'] else transmitted_bits(coded, len(pending_bits), bool(options.get("it", 0)));groups += 1
                         pending = [];controls = []
                 assert not pending
                 wire = ''.join(unit_wires)+extra
@@ -139,7 +139,7 @@ def main():
                     status = -2
                 elif any(c.get('le', 0) or c.get('re', 0) or c.get('ce', 0) for cls, _ in sets for c in cls):
                     status = -1
-                elif partial_fec:
+                elif partial_fec and mode:
                     status = -2
                 elif extra or (not stuffing and pad):
                     status = 0
@@ -352,6 +352,15 @@ def main():
                     case([([cl([b'A']*7, fec=2, rate=1, cat=1, crc=3, inter=switch, bad_crc=0 if bad==0 else -1),
                              cl([b'B']*7, fec=1, rate=1, cat=1, crc=5, inter=switch, bad_crc=0 if bad==1 else -1)], 0)],
                          7, it=mode, damage=1)
+            # Noninterleaved concatenation reuses the same partial-symbol
+            # planner for joined and independent source-class copies.
+            for frames, cat, k, crc in itertools.product(range(2, 8), range(2), (1, 8, 127), range(1, 8)):
+                case([([cl([bytes([j+1]) for j in range(frames)], fec=1, rate=k,
+                             crc=crc, cat=cat)], 0)], frames, offset=frames%8, damage='limit')
+            for frames, bad in itertools.product((2, 7), range(2)):
+                case([([cl([b'A']*frames, fec=2, rate=1, cat=1, crc=3, bad_crc=0 if bad==0 else -1),
+                         cl([b'B']*frames, fec=1, rate=1, cat=1, crc=6, bad_crc=0 if bad==1 else -1)], 0)],
+                     frames, damage=1)
         result = subprocess.run([str(args.native.resolve()), str(path)], capture_output=True, timeout=180)
         assert result.returncode == 0, result.stdout.decode(errors='replace')+result.stderr.decode(errors='replace')
         print(result.stdout.decode().strip())

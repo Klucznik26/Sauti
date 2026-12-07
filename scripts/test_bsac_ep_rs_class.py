@@ -23,6 +23,23 @@ def class_encode(data, k):
     return bytes(data) + b''.join(parity), [len(chunk) for chunk in chunks]
 
 
+def transmitted_bits(encoded, data_bits, keep_padding=False):
+    """Independent wire construction: omit virtual bits before all parity."""
+    bits = ''.join(f'{value:08b}' for value in encoded)
+    if keep_padding:
+        return bits
+    data_bytes = (data_bits+7)//8
+    return bits[:data_bits] + bits[8*data_bytes:]
+
+
+def symbol_error(rng, position, data_bits):
+    """A nonzero change only in bits actually carried by the wire."""
+    padding = -data_bits % 8
+    if padding and position == (data_bits+7)//8-1:
+        return rng.randrange(1, 1 << (8-padding)) << padding
+    return rng.randrange(1, 256)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--native', type=Path, default=ROOT / 'build/bsac_ep_rs_class_cases')

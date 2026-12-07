@@ -522,26 +522,68 @@ static int wr_traf(Wr *w, uint32_t track, uint32_t data_off, const size_t *sz, s
     wr_close(w, traf);
     return 1;
 }
-static int wr_fragment(Wr *w, uint32_t seq, const uint8_t *const *c0, const size_t *n0, const uint8_t *const *c1, const size_t *n1, size_t from, size_t to, int with_shape) {
+static int wr_fragment(Wr *w, uint32_t seq, const uint8_t *const *c0, const size_t *n0, const uint8_t *const *c1, const size_t *n1, size_t from, size_t to, int with_shape, int shape_first, int split_mdat) {
     const size_t nA = to - from, nB = with_shape ? nA : 0u;
-    size_t sumA = 0, moof_at, moof_size;
-    for (size_t i = from; i < to; i++) sumA += n0[i];
+    size_t sumA = 0, sumB = 0, moof_at, moof_size;
+    for (size_t i = from; i < to; i++) { sumA += n0[i]; if (with_shape) sumB += n1[i]; }
+    shape_first = shape_first && with_shape;
+    const size_t gap = split_mdat && with_shape ? 20u : 0u; /* free(12) + second mdat header(8) */
     moof_size = 68u + nA * 4u + (nB ? 44u + nB * 4u : 0u);
     moof_at = wr_open(w, "moof");
     if (moof_at == (size_t)-1) return 0;
     { size_t mf = wr_open(w, "mfhd");
       if (mf == (size_t)-1 || !wr32(w, 0) || !wr32(w, seq)) return 0;
       wr_close(w, mf); }
-    if (!wr_traf(w, 1u, (uint32_t)(moof_size + 8u), n0, from, to)) return 0;
-    if (nB && !wr_traf(w, 2u, (uint32_t)(moof_size + 8u + sumA), n1, from, to)) return 0;
+    if (!wr_traf(w, 1u, (uint32_t)(moof_size + 8u + (shape_first ? sumB + gap : 0)), n0, from, to)) return 0;
+    if (nB && !wr_traf(w, 2u, (uint32_t)(moof_size + 8u + (shape_first ? 0 : sumA + gap)), n1, from, to)) return 0;
     wr_close(w, moof_at);
     if (w->n < moof_at || w->n - moof_at != moof_size) return 0;
     { size_t md = wr_open(w, "mdat");
       if (md == (size_t)-1) return 0;
-      for (size_t i = from; i < to; i++) { if (!wrraw(w, c0[i], n0[i])) return 0; }
-      if (nB) { for (size_t i = from; i < to; i++) { if (!wrraw(w, c1[i], n1[i])) return 0; } }
+      for (size_t i = from; i < to; i++) {
+          if (!wrraw(w, shape_first ? c1[i] : c0[i], shape_first ? n1[i] : n0[i])) return 0;
+      }
+      if (gap) {
+          wr_close(w, md);
+          size_t fr = wr_open(w, "free");
+          if (fr == (size_t)-1 || !wr32(w, 0x12345678u)) return 0;
+          wr_close(w, fr);
+          md = wr_open(w, "mdat");
+          if (md == (size_t)-1) return 0;
+      }
+      if (nB) { for (size_t i = from; i < to; i++) {
+          if (!wrraw(w, shape_first ? c0[i] : c1[i], shape_first ? n0[i] : n1[i])) return 0;
+      } }
       wr_close(w, md); }
     return 1;
+}
+/* Several AUs per moof, one run per class/AU. Track order stays 0/1;
+ * data offsets independently describe physical class order. */
+static int wr_interleaved_fragment(Wr *w,uint32_t seq,const uint8_t *const *c0,const size_t *n0,const uint8_t *const *c1,const size_t *n1,size_t from,size_t to,int alternate){
+    const size_t count=to-from, moof_size=72u+48u*count;
+    size_t moof=wr_open(w,"moof");
+    if(moof==(size_t)-1)return 0;
+    {size_t mf=wr_open(w,"mfhd");if(mf==(size_t)-1||!wr32(w,0)||!wr32(w,seq))return 0;wr_close(w,mf);}
+    for(unsigned cls=0;cls<2;cls++){
+        size_t traf=wr_open(w,"traf"),tf=wr_open(w,"tfhd");
+        if(traf==(size_t)-1||tf==(size_t)-1||!wr32(w,0x020000u)||!wr32(w,cls+1u))return 0;
+        wr_close(w,tf);size_t off=moof_size+8u;
+        for(size_t i=from;i<to;i++){
+            unsigned first=alternate?(unsigned)(i&1u):0u;
+            size_t tr=wr_open(w,"trun"),skip=cls==first?0u:(first?n1[i]:n0[i]);
+            if(tr==(size_t)-1||!wr32(w,0x201u)||!wr32(w,1)||!wr32(w,(uint32_t)(off+skip))||!wr32(w,(uint32_t)(cls?n1[i]:n0[i])))return 0;
+            wr_close(w,tr);off+=n0[i]+n1[i];
+        }
+        wr_close(w,traf);
+    }
+    wr_close(w,moof);
+    if(w->n-moof!=moof_size)return 0;
+    size_t md=wr_open(w,"mdat");if(md==(size_t)-1)return 0;
+    for(size_t i=from;i<to;i++){
+        if(alternate&&(i&1u)){if(!wrraw(w,c1[i],n1[i])||!wrraw(w,c0[i],n0[i]))return 0;}
+        else if(!wrraw(w,c0[i],n0[i])||!wrraw(w,c1[i],n1[i]))return 0;
+    }
+    wr_close(w,md);return 1;
 }
 static int wr_trex(Wr *w, uint32_t id) {
     size_t t = wr_open(w, "trex");
@@ -550,7 +592,9 @@ static int wr_trex(Wr *w, uint32_t id) {
     return 1;
 }
 /* omit_shape drops class 1 from the last fragment, so the two counts no longer match.
- * one_each puts one access unit in each moof, class 0 then class 1. A non-seekable reader can play that order. */
+ * one_each: 0 grouped base-first; -1 grouped shape-first; positive modes
+ * put one AU per moof: 1 base-first, 2 shape-first, 3 alternating; 4/5 split mdat, base/shape first. Modes 6/7: multiple AUs and truns per moof,
+ * all base-first in one moof / alternating in groups of five. */
 static uint8_t *build_mp4_ep1_frag(const Fixture *fx, const uint8_t *const *c0, const size_t *n0, const uint8_t *const *c1, const size_t *n1, size_t nau, int omit_shape, int one_each, size_t *out_n) {
     Wr w = {0}; uint8_t asc[8]; size_t asc_len, from;
     const unsigned rate = fixture_rate(fx->rate_index);
@@ -565,17 +609,24 @@ static uint8_t *build_mp4_ep1_frag(const Fixture *fx, const uint8_t *const *c0, 
       if (!wr_aac_trak(&w, 1, 0, fx, asc, asc_len, NULL, 0, NULL)) goto bad;
       if (!wr_aac_trak(&w, 2, 1, fx, asc, asc_len, NULL, 0, NULL)) goto bad;
       wr_close(&w, moov); }
-    if (one_each) {
+    if (one_each >= 6) {
+        size_t batch=one_each==6?nau:5u;
+        for(from=0;from<nau;){
+            size_t to=nau-from>batch?from+batch:nau;
+            if(!wr_interleaved_fragment(&w,seq++,c0,n0,c1,n1,from,to,one_each==7))goto bad;
+            from=to;
+        }
+    } else if (one_each > 0) {
         for (from = 0; from < nau; from++) {
             int with_shape = !(omit_shape && from + 1u == nau);
-            if (!wr_fragment(&w, seq++, c0, n0, c1, n1, from, from + 1u, with_shape)) goto bad;
+            if (!wr_fragment(&w, seq++, c0, n0, c1, n1, from, from + 1u, with_shape, one_each==2 || one_each==5 || (one_each==3 && (from&1u)), one_each>=4)) goto bad;
         }
     } else {
         size_t mid = nau > 1u ? nau / 2u : nau;
         for (from = 0; from < nau; ) {
             size_t to = from == 0u ? mid : nau;
             int with_shape = !(omit_shape && to == nau);
-            if (!wr_fragment(&w, seq++, c0, n0, c1, n1, from, to, with_shape)) goto bad;
+            if (!wr_fragment(&w, seq++, c0, n0, c1, n1, from, to, with_shape, one_each < 0, 0)) goto bad;
             from = to;
         }
     }
@@ -783,8 +834,8 @@ static void live_bind(maktabasauti_open_params_t *p, LiveIo *io) {
     p->io.read = live_read;
     p->io.close = live_close;
 }
-static int play_live(const Fixture *fx, const uint8_t *file, size_t nfile, const int16_t *gold, size_t nau) {
-    LiveIo io = { file, nfile, 0, 7u, 0, 0, 0 };
+static int play_live_chunked(const Fixture *fx, const uint8_t *file, size_t nfile, const int16_t *gold, size_t nau, unsigned cap) {
+    LiveIo io = { file, nfile, 0, cap, 0, 0, 0 };
     maktabasauti_open_params_t p; maktabasauti_decoder_t *d = NULL; maktabasauti_stream_info_t info;
     maktabasauti_result_t r; const size_t per = (size_t)fx->block * fx->channels; float pcm[2048];
     live_bind(&p, &io);
@@ -805,6 +856,61 @@ static int play_live(const Fixture *fx, const uint8_t *file, size_t nfile, const
     maktabasauti_decoder_close(d);
     return 1;
 }
+static int play_live(const Fixture *fx, const uint8_t *file, size_t nfile, const int16_t *gold, size_t nau) {
+    return play_live_chunked(fx, file, nfile, gold, nau, 7u);
+}
+static void truncated_live(const Fixture *fx, const uint8_t *file, size_t nfile, const int16_t *gold, size_t nau) {
+    LiveIo io = {file, nfile, 0, 1u, 0, 0, 0};
+    maktabasauti_open_params_t p; maktabasauti_decoder_t *d = NULL;
+    live_bind(&p, &io);
+    maktabasauti_result_t r = maktabasauti_decoder_open(&p, &d);
+    CHECK(r == MAKTABASAUTI_OK && d, "%s truncated reverse live: open %d", fx->name, (int)r);
+    if (!d) { if (!io.closed) p.io.close(p.io.user); return; }
+    io.armed = 1; size_t total = 0; float pcm[2048];
+    for (size_t k = 0; k <= nau; k++) {
+        size_t got = 0; unsigned tries = 0;
+        do { r = maktabasauti_decoder_read(d, pcm, fx->block, MAKTABASAUTI_FORMAT_F32, &got); }
+        while (r == MAKTABASAUTI_E_WOULD_BLOCK && ++tries < 100000u);
+        if (got) {
+            CHECK(got <= fx->block && total+got <= nau*fx->block, "%s truncated reverse live: count", fx->name);
+            if (total+got <= nau*fx->block)
+                CHECK(worst_step(pcm, gold+total*fx->channels, got*fx->channels) <= 0.502, "%s truncated reverse live: PCM prefix", fx->name);
+            total += got;
+        }
+        if (r != MAKTABASAUTI_OK) break;
+        if (!got) { CHECK(0, "%s truncated reverse live: no progress", fx->name); break; }
+    }
+    CHECK(r == MAKTABASAUTI_E_TRUNCATED && total < nau*fx->block, "%s truncated reverse live: status %d frames %zu", fx->name, (int)r, total);
+    maktabasauti_decoder_close(d);
+    CHECK(io.closed == 1, "%s truncated reverse live: close", fx->name);
+}
+/* Keep all payload bytes intact: only the last AU's box metadata is invalid.
+ * Thus accepting it would produce valid PCM and is not caught by codec syntax. */
+static void malformed_mdat_live(const Fixture *fx, const uint8_t *file, size_t nfile, const int16_t *gold, size_t nau) {
+    LiveIo io = {file, nfile, 0, 1u, 0, 0, 0};
+    maktabasauti_open_params_t p; maktabasauti_decoder_t *d = NULL;
+    live_bind(&p, &io);
+    maktabasauti_result_t r = maktabasauti_decoder_open(&p, &d);
+    CHECK(r == MAKTABASAUTI_OK && d, "%s malformed mdat: open %d", fx->name, (int)r);
+    if (!d) { if (!io.closed) p.io.close(p.io.user); return; }
+    io.armed = 1; size_t total = 0; float pcm[2048];
+    for (size_t k = 0; k <= nau; k++) {
+        size_t got = 0; unsigned tries = 0;
+        do { r = maktabasauti_decoder_read(d, pcm, fx->block, MAKTABASAUTI_FORMAT_F32, &got); }
+        while (r == MAKTABASAUTI_E_WOULD_BLOCK && ++tries < 100000u);
+        CHECK(got <= fx->block && total+got <= nau*fx->block, "%s malformed mdat: count", fx->name);
+        if (got && got <= fx->block && total+got <= nau*fx->block)
+            CHECK(worst_step(pcm, gold+total*fx->channels, got*fx->channels) <= 0.502, "%s malformed mdat: PCM prefix", fx->name);
+        total += got;
+        if (r != MAKTABASAUTI_OK) break;
+        if (!got) { CHECK(0, "%s malformed mdat: no progress", fx->name); break; }
+    }
+    CHECK(r == MAKTABASAUTI_E_CORRUPT_DATA && total == (nau-1u)*fx->block,
+          "%s malformed mdat: status %d frames %zu", fx->name, (int)r, total);
+    { size_t got = 99; CHECK(maktabasauti_decoder_read(d, pcm, fx->block, MAKTABASAUTI_FORMAT_F32, &got) == MAKTABASAUTI_E_CORRUPT_DATA && !got, "%s malformed mdat: sticky error", fx->name); }
+    maktabasauti_decoder_close(d);
+    CHECK(io.closed == 1, "%s malformed mdat: close", fx->name);
+}
 static void refuse_live(const char *what, const Fixture *fx, uint8_t *file, size_t nfile) {
     LiveIo io = { file, nfile, 0, 0, 0, 0, 0 };
     maktabasauti_open_params_t p; maktabasauti_decoder_t *d = NULL;
@@ -812,6 +918,53 @@ static void refuse_live(const char *what, const Fixture *fx, uint8_t *file, size
     CHECK(file && nfile && maktabasauti_decoder_open(&p, &d) != MAKTABASAUTI_OK && !d, "%s: %s", fx->name, what);
     if (d) maktabasauti_decoder_close(d); else if (!io.closed && p.io.close) p.io.close(p.io.user);
     free(file);
+}
+static uint32_t test_be32(const uint8_t *p){return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];}
+static void test_put32(uint8_t *p,uint32_t n){p[0]=(uint8_t)(n>>24);p[1]=(uint8_t)(n>>16);p[2]=(uint8_t)(n>>8);p[3]=(uint8_t)n;}
+static void *index_alloc(void *user,size_t n){(void)user;return malloc(n);}
+static void index_free(void *user,void *p){(void)user;free(p);}
+static void fragment_atomicity(const uint8_t *file,size_t nfile,size_t nau){
+    size_t pos=0,moov=0,nmoov=0,moof=0,nmoof=0;
+    while(nfile-pos>=8u){
+        size_t size=test_be32(file+pos);
+        if(size<8u||size>nfile-pos)break;
+        if(!memcmp(file+pos+4,"moov",4)){moov=pos+8u;nmoov=size-8u;}
+        if(!memcmp(file+pos+4,"moof",4)){moof=pos;nmoof=size-8u;break;}
+        pos+=size;
+    }
+    CHECK(moov&&moof&&nmoof==64u+48u*nau,"multiple-run test layout");
+    if(!moov||!moof||nmoof!=64u+48u*nau)return;
+    SautiAacMp4Alloc a={NULL,index_alloc,index_free};SautiAacMp4Info info;
+    SautiAacMp4Index *shape=NULL,*base=sauti_aac_mp4_tvq_ep1_new(&a,file+moov,nmoov,&info,&shape);
+    uint8_t *bad=(uint8_t *)malloc(nmoof+1u);
+    CHECK(base&&shape&&bad,"fragment atomicity setup");
+    if(base&&shape&&bad)for(unsigned cls=0;cls<2;cls++){
+        SautiAacMp4Index *idx=cls?shape:base;
+        CHECK(sauti_aac_mp4_index_add_moof(idx,moof,file+moof+8u,nmoof),"seed multiple runs class %u",cls);
+        uint64_t saved_off=0;uint32_t saved_size=0;
+        CHECK(sauti_aac_mp4_index_count(idx)==nau&&sauti_aac_mp4_index_get(idx,nau-1u,&saved_off,&saved_size),"seed index class %u",cls);
+        const size_t last=40u+cls*(24u+24u*nau)+24u*(nau-1u);
+        for(unsigned mutation=0;mutation<9;mutation++){
+            size_t length=nmoof;memcpy(bad,file+moof+8u,nmoof);
+            switch(mutation){
+            case 0:test_put32(bad+last+12u,2);break; /* missing size of second sample */
+            case 1:test_put32(bad+last+8u,0x205);break; /* absent first-sample flags */
+            case 2:test_put32(bad+last+8u,0x211);break; /* reserved flag */
+            case 3:test_put32(bad+last+8u,0x02000201);break; /* unsupported version */
+            case 4:test_put32(bad+last+20u,0);break;
+            case 5:test_put32(bad+last+16u,0x80000000u);break; /* negative underflow */
+            case 6:bad[length++]=0;break; /* incomplete top-level child */
+            case 7:length--;break;
+            default:test_put32(bad+24u+cls*(24u+24u*nau)+8u,0x020010u);break; /* absent tfhd size */
+            }
+            CHECK(!sauti_aac_mp4_index_add_moof(idx,moof,bad,length),"reject class %u mutation %u",cls,mutation);
+            uint64_t off=0;uint32_t size=0;
+            CHECK(sauti_aac_mp4_index_count(idx)==nau&&sauti_aac_mp4_index_get(idx,nau-1u,&off,&size)&&off==saved_off&&size==saved_size,
+                  "atomic index class %u mutation %u",cls,mutation);
+        }
+        CHECK(sauti_aac_mp4_index_add_moof(idx,moof,file+moof+8u,nmoof)&&sauti_aac_mp4_index_count(idx)==2u*nau,"retry valid class %u",cls);
+    }
+    free(bad);sauti_aac_mp4_index_free(base);sauti_aac_mp4_index_free(shape);
 }
 static void test_public(void) {
     uint8_t asc[8]; SautiAacMp4Info info;
@@ -913,6 +1066,37 @@ static void test_public(void) {
                 nfile = 0; file = build_mp4_ep1_frag(x, c0, n0, c1, n1, nau, 0, 1, &nfile);
                 if (!file) CHECK(0, "%s: live epConfig 1 mp4", x->name);
                 else { play_live(x, file, nfile, gold, nau); free(file); }
+                for (int physical_order = 2; physical_order <= 7; physical_order++) {
+                    nfile = 0; file = build_mp4_ep1_frag(x, c0, n0, c1, n1, nau, 0, physical_order, &nfile);
+                    if (!file) CHECK(0, "%s: reversed live epConfig 1 mp4", x->name);
+                    else {
+                        play_live_chunked(x, file, nfile, gold, nau, physical_order==2 ? 1u : 7u);
+                        if (f==0 && physical_order==6) fragment_atomicity(file,nfile,nau);
+                        if (f==0 && physical_order==2) {
+                            truncated_live(x, file, nfile-1u, gold, nau);
+                            truncated_live(x, file, nfile-n0[nau-1u]-1u, gold, nau);
+                        }
+                        if (f==0 && (physical_order==4 || physical_order==5)) {
+                            /* Last AU: first mdat, free(12), second mdat. */
+                            const size_t last0 = physical_order==5 ? n1[nau-1u] : n0[nau-1u];
+                            const size_t last1 = physical_order==5 ? n0[nau-1u] : n1[nau-1u];
+                            const size_t second = nfile-last1-8u, first = second-12u-last0-8u;
+                            for (unsigned part=0; part<2; part++) {
+                                size_t box = part ? second : first;
+                                uint8_t saved[8]; memcpy(saved, file+box, 8);
+                                memcpy(file+box+4u, "free", 4);
+                                malformed_mdat_live(x, file, nfile, gold, nau);
+                                memcpy(file+box, saved, 8);
+                                size_t small = (part ? last1 : last0)+7u;
+                                file[box]=(uint8_t)(small>>24); file[box+1u]=(uint8_t)(small>>16);
+                                file[box+2u]=(uint8_t)(small>>8); file[box+3u]=(uint8_t)small;
+                                malformed_mdat_live(x, file, nfile, gold, nau);
+                                memcpy(file+box, saved, 8);
+                            }
+                        }
+                        free(file);
+                    }
+                }
                 if (f == 0u) {
                     nfile = 0; file = build_mp4(x, au, len, nau, 1u, &nfile);
                     refuse_open("single-track epConfig 1", x, file, nfile);
@@ -930,6 +1114,8 @@ static void test_public(void) {
                     refuse_live("live epConfig 1 grouped samples", x, file, nfile);
                     nfile = 0; file = build_mp4_ep1_frag(x, c0, n0, c1, n1, nau, 0, 0, &nfile);
                     refuse_live("live epConfig 1 multi-sample fragment", x, file, nfile);
+                    nfile = 0; file = build_mp4_ep1_frag(x, c0, n0, c1, n1, nau, 0, -1, &nfile);
+                    refuse_live("live epConfig 1 reversed grouped fragment", x, file, nfile);
                 }
             }
             free(store);
