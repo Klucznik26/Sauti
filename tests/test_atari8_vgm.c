@@ -177,6 +177,28 @@ static void native_loops(void)
         CHECK(!memcmp(&x,&before,sizeof x));
         CHECK(atari8_vgm_set_loops(&y,1)==ATARI8_VGM_BAD_FORMAT);
     }
+    /* Infinite replay must match a finite expansion across several loops,
+     * and backward seek/reset must preserve both its mode and exact PCM. */
+    size_t infinite_size=image(packed,body,sizeof intro+sizeof loop+1,1789772);
+    put32(packed+0x1c,256+sizeof intro-0x1c); put32(packed+0x20,138);
+    Atari8Vgm forever={0}, finite={0};
+    CHECK(atari8_vgm_open(&forever,packed,infinite_size,48000)==ATARI8_VGM_OK);
+    CHECK(atari8_vgm_open(&finite,packed,infinite_size,48000)==ATARI8_VGM_OK);
+    CHECK(atari8_vgm_set_infinite(&forever)==ATARI8_VGM_OK && forever.length==UINT64_MAX);
+    CHECK(atari8_vgm_set_loops(&finite,17)==ATARI8_VGM_OK);
+    for (unsigned i=0;i<2000;++i) {
+        int16_t a[2],b[2];
+        CHECK(atari8_vgm_next(&forever,a)==ATARI8_VGM_OK);
+        CHECK(atari8_vgm_next(&finite,b)==ATARI8_VGM_OK);
+        CHECK(!memcmp(a,b,sizeof a));
+    }
+    CHECK(atari8_vgm_seek(&forever,123)==ATARI8_VGM_OK && forever.infinite);
+    CHECK(atari8_vgm_seek(&finite,123)==ATARI8_VGM_OK);
+    for (unsigned i=0;i<200;++i) {
+        int16_t a[2],b[2]; CHECK(atari8_vgm_next(&forever,a)==ATARI8_VGM_OK);
+        CHECK(atari8_vgm_next(&finite,b)==ATARI8_VGM_OK && !memcmp(a,b,sizeof a));
+    }
+    CHECK(atari8_vgm_seek(&forever,0)==ATARI8_VGM_OK && forever.infinite && forever.length==UINT64_MAX);
     size_t n=image(packed,body,sizeof intro+sizeof loop+1,1789772);
     Atari8VgmInfo info;
     put32(packed+0x1c,256+1-0x1c); /* operand, not command boundary */
@@ -188,9 +210,11 @@ static void native_loops(void)
     put32(packed+0x1c,0); put32(packed+0x20,0);
     Atari8Vgm x={0}; CHECK(atari8_vgm_open(&x,packed,n,44100)==ATARI8_VGM_OK);
     CHECK(atari8_vgm_set_loops(&x,1)==ATARI8_VGM_UNSUPPORTED);
+    CHECK(atari8_vgm_set_infinite(&x)==ATARI8_VGM_UNSUPPORTED);
     put32(packed+0x1c,(uint32_t)(n-1-0x1c)); /* loop at END: no temporal progress */
     CHECK(atari8_vgm_open(&x,packed,n,44100)==ATARI8_VGM_OK);
     CHECK(atari8_vgm_set_loops(&x,1)==ATARI8_VGM_UNSUPPORTED);
+    CHECK(atari8_vgm_set_infinite(&x)==ATARI8_VGM_UNSUPPORTED);
 }
 static void budgets(void)
 {

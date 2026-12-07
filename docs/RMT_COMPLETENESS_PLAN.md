@@ -53,8 +53,8 @@ pierwszy lewy; przy pojedynczym układzie wynik pozostaje mono. Obsługiwane są
 `vgm-pokey-experimental` ma automatyczne rozpoznawanie nagłówka. Zegar nie
 jest zaokrąglany do PAL/NTSC; dodatkowe jawne API zegara w integratorze PCM
 zachowuje ograniczenia i wyniki wcześniejszego API PAL/NTSC. VGZ, inne
-rodziny chipów, DAC, bloki danych, dodatkowy nagłówek, korekta głośności i odtwarzanie
-bez końca pozostają poza zakresem. Działają skończone pętle `vgm.loops=N`,
+rodziny chipów, DAC, bloki danych, dodatkowy nagłówek i korekta głośności pozostają poza zakresem. Działają
+pętle skończone `vgm.loops=N` i nieskończone `vgm.loops=infinite` lub `loop=on`,
 reset i dokładny seek przez odtwarzanie; nie deklarujemy pełnego VGM ani
 zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
 
@@ -827,3 +827,14 @@ błędem środowiska `LeakSanitizer does not work under ptrace`; ponowienie
 ustawiło `ASAN_OPTIONS=detect_leaks=0`, więc nie jest testem wycieków.
 Opcjonalne porównania RMT ze źródłem c012294 przeszły dla 18 576 przypadków
 jednoczesnej zmiany dzielnika i szybkiego zegara oraz 9288 z filtrem.
+
+- 2026-12-08: VGM POKEY obsługuje nieskończone powtarzanie natywnej
+  pętli przez `loop=on` albo `vgm.loops=infinite`. Intro wykonuje się raz,
+  stan POKEY i PCM przechodzi przez granice pętli, długość jest nieznana,
+  a seek/reset zachowują tryb. Brak lub zerowy czas pętli nadal powoduje
+  błąd; jawne `vgm.loops` ma pierwszeństwo przed wspólną opcją. Testy
+  porównują PCM ze skończonym rozwinięciem oraz sprawdzają publiczny host.
+  Walidacja: cała równoległa bramka pięciu rodzin przeszła ASan/UBSan
+  z `detect_leaks=0` (LeakSanitizer jest niedostępny w tym środowisku).
+  Osobna bramka MPT z lokalnym oryginalnym playerem przeszła dla istniejących
+  komponentów MPT, MD1 i MD2; nie potwierdza jeszcze PCM całego utworu.

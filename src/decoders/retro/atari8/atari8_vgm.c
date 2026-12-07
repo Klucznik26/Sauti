@@ -102,7 +102,8 @@ static bool reset(Atari8Vgm *s,uint32_t rate)
     s->offset=s->info.start;
     s->ticks=s->cycle=s->until=s->position=0; s->terminal=ATARI8_VGM_OK;
     s->loops_left=s->extra_loops;
-    s->length=(s->info.ticks+(uint64_t)s->extra_loops*s->info.loop_ticks)*rate/44100u;
+    s->length=s->infinite ? UINT64_MAX :
+        (s->info.ticks+(uint64_t)s->extra_loops*s->info.loop_ticks)*rate/44100u;
     return atari8_pcm_init_clock(&s->pcm,s->info.clock_hz,rate,s->info.dual_pokey ? 2u : 1u,true);
 }
 Atari8VgmResult atari8_vgm_open(Atari8Vgm *s,const uint8_t *p,size_t size,uint32_t rate)
@@ -122,8 +123,17 @@ Atari8VgmResult atari8_vgm_set_loops(Atari8Vgm *s,uint32_t loops)
     if (loops && (!s->info.loop || !s->info.loop_ticks)) return ATARI8_VGM_UNSUPPORTED;
     if (loops>1000000u || s->info.ticks+(uint64_t)loops*s->info.loop_ticks>UINT64_C(44100)*3600 ||
         s->info.commands+(uint64_t)loops*s->info.loop_commands>2000000u) return ATARI8_VGM_LIMIT;
+    s->infinite=false;
     s->extra_loops=s->loops_left=loops;
     s->length=(s->info.ticks+(uint64_t)loops*s->info.loop_ticks)*s->pcm.rate/44100u;
+    return ATARI8_VGM_OK;
+}
+Atari8VgmResult atari8_vgm_set_infinite(Atari8Vgm *s)
+{
+    if (!s || !s->info.data || s->position || s->cycle || s->offset!=s->info.start ||
+        s->terminal!=ATARI8_VGM_OK) return ATARI8_VGM_BAD_FORMAT;
+    if (!s->info.loop || !s->info.loop_ticks) return ATARI8_VGM_UNSUPPORTED;
+    s->infinite=true; s->extra_loops=s->loops_left=0; s->length=UINT64_MAX;
     return ATARI8_VGM_OK;
 }
 Atari8VgmResult atari8_vgm_next(Atari8Vgm *s,int16_t out[2])
@@ -135,12 +145,17 @@ Atari8VgmResult atari8_vgm_next(Atari8Vgm *s,int16_t out[2])
         while (s->cycle==s->until) {
             uint32_t wait; unsigned address; uint8_t value=0;
             Atari8VgmResult r=command(&s->info,&s->offset,&wait,&address,&value);
-            if (r==ATARI8_VGM_EOF && s->loops_left) {
-                --s->loops_left; s->offset=s->info.loop; continue;
+            if (r==ATARI8_VGM_EOF && (s->infinite || s->loops_left)) {
+                if (!s->infinite) --s->loops_left;
+                s->offset=s->info.loop;
+                continue;
             }
             if (r!=ATARI8_VGM_OK) { s->terminal=r; return r; }
             if (address && !atari8_core_write(&s->core,(uint16_t)address,value)) {
                 s->terminal=ATARI8_VGM_UNSUPPORTED; return s->terminal;
+            }
+            if (s->ticks>(UINT64_MAX-44099u)/s->info.clock_hz-wait) {
+                s->terminal=ATARI8_VGM_LIMIT; return s->terminal;
             }
             s->ticks+=wait;
             /* Quantize cumulative event time upward once, not every wait.

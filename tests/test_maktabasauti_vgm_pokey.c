@@ -112,6 +112,20 @@ static void public_host(void)
     CHECK(maktabasauti_decoder_read(decoder,pcm,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
     CHECK(maktabasauti_decoder_reset(decoder)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_decoder_read(decoder,pcm,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128 && !memcmp(pcm,first,sizeof first));
+    maktabasauti_decoder_close(decoder); decoder=NULL;
+    maktabasauti_option_t repeat_options[]={{"loop","on"}};
+    params.options=repeat_options; params.option_count=1;
+    CHECK(maktabasauti_io_from_memory(h.data,h.size,NULL,&params.io)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK && decoder);
+    info.struct_size=sizeof info;
+    CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK &&
+          info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH);
+    for (unsigned i=0;i<24;++i)
+        CHECK(maktabasauti_decoder_read(decoder,pcm,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
+    CHECK(maktabasauti_decoder_seek(decoder,1060,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==1060);
+    CHECK(maktabasauti_decoder_read(decoder,pcm,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
+    CHECK(maktabasauti_decoder_reset(decoder)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(decoder,pcm,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128 && !memcmp(pcm,first,sizeof first));
     maktabasauti_decoder_close(decoder); maktabasauti_registry_destroy(registry);
 }
 static void loop_options(void)
@@ -146,6 +160,26 @@ static void loop_options(void)
     CHECK(!memcmp(actual,expected+1060,128*sizeof *actual));
     CHECK(codec->reset(state)==MAKTABASAUTI_OK);
     CHECK(codec->read(state,actual,128,&got)==MAKTABASAUTI_OK && !memcmp(actual,expected,128*sizeof *actual));
+    codec->close(state); CHECK(h.allocs==h.frees);
+
+    /* loop=on exposes unknown length and keeps replaying the native loop. */
+    h.loops=NULL; h.loop="on"; state=NULL;
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK &&
+          info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH);
+    CHECK(codec->read(state,actual,3000,&got)==MAKTABASAUTI_OK && got==3000);
+    CHECK(!memcmp(actual,expected,sizeof expected));
+    CHECK(codec->seek(state,1060,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK);
+    CHECK(codec->read(state,actual,128,&got)==MAKTABASAUTI_OK && got==128 &&
+          !memcmp(actual,expected+1060,128*sizeof *actual));
+    CHECK(codec->reset(state)==MAKTABASAUTI_OK);
+    CHECK(codec->read(state,actual,128,&got)==MAKTABASAUTI_OK && !memcmp(actual,expected,128*sizeof *actual));
+    codec->close(state); CHECK(h.allocs==h.frees);
+    h.loop="off"; h.loops="infinite"; state=NULL;
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK &&
+          info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH);
+    codec->close(state); CHECK(h.allocs==h.frees);
+    h.loop="on"; h.loops="0"; state=NULL; /* explicit format option wins */
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames==960);
     codec->close(state); CHECK(h.allocs==h.frees);
 }
 static void seek_limit_option(void)

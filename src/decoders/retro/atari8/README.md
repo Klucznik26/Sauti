@@ -6233,3 +6233,14 @@ conformance claims.
 The complete parallel five-family gate passes ASan/UBSan/leak checks after
 this dual-POKEY change, including the new native/adapter/public-host stereo
 cases and all existing mono checks. Whitespace validation passes.
+
+### Infinite VGM POKEY loops — 2026-12-08
+
+`loop=on` and `vgm.loops=infinite` repeat the native loop indefinitely,
+while the intro plays once and POKEY and PCM state continue across the loop.
+An explicit `vgm.loops` takes precedence over the shared loop option. The
+loop must have positive duration; files without one reject infinite mode.
+Length is unknown and the configured seek limit remains in force. Source
+validation retains the original input and duration bounds. Tests compare
+several loops with an expanded finite file, exercise seek/reset, and check
+the public host's unknown-length and ongoing-read behavior.
