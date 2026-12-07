@@ -11,8 +11,8 @@ typedef enum {
     ATARI8_LZSS16_EOF
 } Atari8Lzss16Result;
 
-/* Explicit current lzss-sap -6 profile: 9 registers, initial literals,
- * 8-bit positions and lengths, minimum match 1. No format autodetection.
+/* Explicit current lzss-sap -8/-2/-6 profiles: 9 registers, initial literals.
+ * No format autodetection.
  * Input is borrowed and immutable. No allocation, CPU execution or audio
  * timing here; the caller supplies the PAL/NTSC/frame-rate policy.
  * Old -x, custom profiles and ambiguous tails without a terminating literal
@@ -23,7 +23,8 @@ typedef struct {
     uint64_t frames, frame_limit;
     uint8_t history[9][256], values[9], source[9];
     uint16_t remaining[9], history_size;
-    uint8_t skip, flags, flag_mask, cursor;
+    uint8_t skip, flags, flag_mask, cursor, profile, half_byte;
+    bool half_pending;
     Atari8Lzss16Result terminal;
 } Atari8Lzss16;
 
@@ -33,5 +34,8 @@ typedef struct {
  * With no length/checksum in the format, not every truncation is detectable. */
 Atari8Lzss16Result atari8_lzss16_open(Atari8Lzss16 *s,
     const uint8_t *data, size_t size, uint64_t frame_limit);
+/* Current -8, -2 and -6 profiles; bits must be 8, 12 or 16. */
+Atari8Lzss16Result atari8_lzss16_open_profile(Atari8Lzss16 *s,
+    const uint8_t *data, size_t size, uint64_t frame_limit, unsigned bits);
 Atari8Lzss16Result atari8_lzss16_next(Atari8Lzss16 *s, uint8_t registers[9]);
 #endif

@@ -53,15 +53,23 @@ static size_t drain(const maktabasauti_codec_t *codec,void *state,int16_t *out,s
         CHECK(r==MAKTABASAUTI_OK && got>0 && got<=257);
     }
 }
-static void playback(bool ntsc,bool custom)
+static size_t profile_fixture(uint8_t data[14],unsigned bits)
+{
+    packed_fixture(data);
+    if (bits==8) { data[11]=0xec; data[12]=93; return 13; }
+    if (bits==12) { data[11]=0xfc; data[12]=6; data[13]=93; }
+    return 14;
+}
+static void playback(bool ntsc,bool custom,unsigned bits)
 {
     const maktabasauti_codec_t *codec=&maktabasauti_lzss_pokey_desc;
-    uint8_t packed[14],sap[256]; packed_fixture(packed);
-    maktabasauti_option_t options[]={{"lzss.profile","lzss16"},{"lzss.clock",ntsc ? "ntsc" : "pal"},
+    uint8_t packed[14],sap[256]; size_t packed_size=profile_fixture(packed,bits);
+    const char *profile=bits==8 ? "lzss8" : bits==12 ? "lzss12" : "lzss16";
+    maktabasauti_option_t options[]={{"lzss.profile",profile},{"lzss.clock",ntsc ? "ntsc" : "pal"},
         {"lzss.fastplay","156"},{"lzss.sample_rate",ntsc ? "22050" : "48000"},{"loop","off"}};
     unsigned interval=custom ? 156 : (ntsc ? 262 : 312);
     if (!custom) options[2].key="unrelated";
-    Host h={0},reference={0}; h.data=packed; h.size=sizeof packed; h.options=options; h.count=5;
+    Host h={0},reference={0}; h.data=packed; h.size=packed_size; h.options=options; h.count=5;
     reference.data=sap; reference.size=sap_fixture(sap,ntsc,interval);
     maktabasauti_option_t rate={"sample_rate",ntsc ? "22050" : "48000"};
     reference.options=&rate; reference.count=1;
@@ -72,7 +80,7 @@ static void playback(bool ntsc,bool custom)
     atari8_codec_bad_reads(codec,state);
     CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&other,NULL,&ref_info,&ref)==MAKTABASAUTI_OK);
     CHECK(info.total_frames==ref_info.total_frames && info.channels==1 && info.sample_rate==ref_info.sample_rate);
-    CHECK(!strcmp(info.codec_name,"lzss-pokey-experimental") && !strcmp(info.container_name,"lzss16"));
+    CHECK(!strcmp(info.codec_name,"lzss-pokey-experimental") && !strcmp(info.container_name,profile));
     memset(packed,0,sizeof packed); /* Successful open owns its playback data. */
     int16_t actual[17000],expected[17000]; size_t got;
     CHECK(codec->read(state,NULL,0,&got)==MAKTABASAUTI_OK && !got);
@@ -90,7 +98,7 @@ static void playback(bool ntsc,bool custom)
     CHECK(codec->seek(state,n,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK && position==n);
     CHECK(codec->read(state,actual,128,&got)==MAKTABASAUTI_EOF && !got && !codec->last_error(state));
     codec->close(state); maktabasauti_sap_desc.close(ref);
-    packed_fixture(packed); options[4].value="on";
+    profile_fixture(packed,bits); options[4].value="on";
     CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
     CHECK(info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH);
     CHECK(codec->read(state,actual,n+128,&got)==MAKTABASAUTI_OK && got==n+128);
@@ -111,7 +119,7 @@ static void failures(void)
         options[2].key="lzss.frame_limit"; options[2].value="16";
         maktabasauti_result_t expected=MAKTABASAUTI_E_INVALID_ARGUMENT;
         if (i==0) h.count=1;
-        if (i==1) options[0].value="lzss12";
+        if (i==1) options[0].value="lzss24";
         if (i==2) options[1].value="guess";
         if (i==3) options[2].value="0";
         if (i==4) options[2].value="1000001";
@@ -204,8 +212,9 @@ static void seek_limit_option(void)
 }
 int main(void)
 {
-    for (unsigned ntsc=0;ntsc<2;++ntsc)
-        for (unsigned fast=0;fast<2;++fast) playback(ntsc!=0,fast!=0);
+    const unsigned profiles[]={8,12,16};
+    for (unsigned i=0;i<3;++i) for (unsigned ntsc=0;ntsc<2;++ntsc)
+        for (unsigned fast=0;fast<2;++fast) playback(ntsc!=0,fast!=0,profiles[i]);
     seek_limit_option(); failures(); public_host();
     puts("PASS: explicit LZSS POKEY adapter/host, PCM, seek, reset and allocation failures");
     return 0;

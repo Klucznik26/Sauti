@@ -72,7 +72,9 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(
         return MAKTABASAUTI_E_INVALID_ARGUMENT;
     const char *profile=option(host,"lzss.profile"), *clock=option(host,"lzss.clock");
     if (!profile || !clock) return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    if (strcmp(profile,"lzss16")) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+    unsigned bits=!strcmp(profile,"lzss8") ? 8u : !strcmp(profile,"lzss12") ? 12u :
+        !strcmp(profile,"lzss16") ? 16u : 0u;
+    if (!bits) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     bool ntsc=!strcmp(clock,"ntsc");
     if (!ntsc && strcmp(clock,"pal")) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     unsigned limit=DEFAULT_FRAMES, scanlines=ntsc ? 262u : 312u;
@@ -85,7 +87,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(
     if (result!=MAKTABASAUTI_OK) return result;
     if (size>MAX_INPUT) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     Atari8Lzss16 decoder={0}; uint8_t registers[9];
-    Atari8Lzss16Result r=atari8_lzss16_open(&decoder,data,size,limit);
+    Atari8Lzss16Result r=atari8_lzss16_open_profile(&decoder,data,size,limit,bits);
     if (r!=ATARI8_LZSS16_OK) return compressed_result(r);
     while ((r=atari8_lzss16_next(&decoder,registers))==ATARI8_LZSS16_OK) {}
     if (r!=ATARI8_LZSS16_EOF) return compressed_result(r);
@@ -98,7 +100,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(
     uint8_t *image=host->alloc(host->user,image_size);
     if (!image) return MAKTABASAUTI_E_NO_MEMORY;
     memcpy(image,header,(size_t)h);
-    r=atari8_lzss16_open(&decoder,data,size,limit);
+    r=atari8_lzss16_open_profile(&decoder,data,size,limit,bits);
     if (r!=ATARI8_LZSS16_OK) {
         host->free(host->user,image); return compressed_result(r);
     }
@@ -124,7 +126,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(
     memset(info->codec_name,0,sizeof info->codec_name);
     memset(info->container_name,0,sizeof info->container_name);
     memcpy(info->codec_name,"lzss-pokey-experimental",sizeof "lzss-pokey-experimental");
-    memcpy(info->container_name,"lzss16",sizeof "lzss16");
+    memcpy(info->container_name,profile,strlen(profile)+1);
     *state=s; return MAKTABASAUTI_OK;
 }
 static maktabasauti_result_t MAKTABASAUTI_CALL read_codec(void *state, void *out, size_t cap, size_t *frames)
@@ -154,7 +156,7 @@ static void MAKTABASAUTI_CALL close_codec(void *state)
 }
 const maktabasauti_codec_t maktabasauti_lzss_pokey_desc={
     sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,"lzss-pokey-experimental",
-    "Atari LZSS16 POKEY (explicit profile and clock, experimental)","maktabasauti_lzss_pokey",
+    "Atari LZSS POKEY (explicit profile and clock, experimental)","maktabasauti_lzss_pokey",
     MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|
     MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL,0u,NULL,
     probe,open_codec,read_codec,seek_codec,reset_codec,NULL,NULL,error_codec,NULL,close_codec,

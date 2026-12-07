@@ -1,4 +1,4 @@
-/* Independent decoder for the current dmsc/lzss-sap -6 wire profile.
+/* Independent decoder for current dmsc/lzss-sap -8/-2/-6 wire profiles.
  * Format reference: https://github.com/dmsc/lzss-sap (compressor and
  * asm/playlzs16.asm). No external implementation is linked or included. */
 #include "atari8_lzss16.h"
@@ -6,14 +6,19 @@
 
 Atari8Lzss16Result atari8_lzss16_open(Atari8Lzss16 *s,
     const uint8_t *data, size_t size, uint64_t frame_limit)
+{ return atari8_lzss16_open_profile(s,data,size,frame_limit,16); }
+
+Atari8Lzss16Result atari8_lzss16_open_profile(Atari8Lzss16 *s,
+    const uint8_t *data, size_t size, uint64_t frame_limit, unsigned bits)
 {
-    if (!s || !data || size < 10 || !frame_limit)
+    if (!s || !data || size < 10 || !frame_limit || (bits!=8 && bits!=12 && bits!=16))
         return ATARI8_LZSS16_BAD_FORMAT;
     Atari8Lzss16 next = {0};
     next.data = data;
     next.size = size;
     next.offset = 10;
     next.frame_limit = frame_limit;
+    next.profile = (uint8_t)bits;
     next.skip = data[0];
     for (unsigned i = 0; i < 9; ++i) {
         next.values[i] = data[9 - i];
@@ -51,9 +56,30 @@ static bool decode_frame(Atari8Lzss16 *s)
                 s->history[reg][s->cursor] = value;
                 continue;
             }
-            s->source[reg] = value;
-            if (!byte(s, &value)) return false;
-            s->remaining[reg] = value ? value : 256;
+            if (s->profile==16) {
+                s->source[reg] = value;
+                if (!byte(s, &value)) return false;
+                s->remaining[reg] = value ? value : 256;
+            } else {
+                unsigned code, length, mask=s->profile==8 ? 15u : 127u;
+                if (s->profile==8) { code=value>>4; length=(value&15u)+2u; }
+                else {
+                    code=value>>1; length=value&1u;
+                    if (s->half_pending) { length|=(unsigned)s->half_byte<<1; s->half_pending=false; }
+                    else {
+                        if (!byte(s,&value)) return false;
+                        length|=(unsigned)(value&15u)<<1;
+                        s->half_byte=value>>4; s->half_pending=true;
+                    }
+                    length+=2u;
+                }
+                /* The encoded position wraps in a 16- or 128-byte window;
+                 * map it back to this decoder's 256-byte history ring. */
+                unsigned distance=(s->cursor-(code+1u))&mask;
+                if (!distance) distance=mask+1u;
+                s->source[reg]=(uint8_t)(s->cursor-distance-1u);
+                s->remaining[reg]=(uint16_t)length;
+            }
         }
         ++s->source[reg];
         unsigned distance = (uint8_t)(s->cursor - s->source[reg]);

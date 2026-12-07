@@ -34,14 +34,14 @@ ASan/UBSan z wykrywaniem wycieków: B/C/D/S/R, jawny rejestr adaptera/hosta
 i 200 współbieżnych sesji w 10 wątkach. To kontrola działania i niezależności
 instancji, bez deklaracji zgodności PCM rzeczywistych nagrań ani testu TSAN.
 
-LZSS POKEY zaczynamy od jawnie wybranego aktualnego profilu `lzss-sap -6`:
-dziewięć rejestrów mono, początkowe literały i tokeny 16-bitowe. Implementacja
+LZSS POKEY obsługuje jawnie wybrane aktualne profile `lzss-sap -8`, `-2` i
+`-6`: dziewięć rejestrów mono, początkowe literały i tokeny 8/12/16-bitowe. Implementacja
 strumieniowa ma limit liczby ramek i sprawdza poprawność odwołań do historii.
 Rejestry i PCM po rozpakowaniu są porównywane z SAP R. Publiczny dekoder
 `lzss-pokey-experimental` wymaga jawnego wyboru kodeka, profilu i zegara;
 korzysta z SAP R także podczas seeku, resetu i powtarzania. Otwieranie jest
 buforowane i ograniczone liczbą ramek; bieżące rozpakowywanie podczas
-odtwarzania oraz profile 8/12-bitowe i stary `-x` pozostają do wykonania.
+odtwarzania oraz stary `-x` pozostają do wykonania.
 Plik nie określa zegara ani profilu; nie wolno odgadywać tych parametrów
 z samego poprawnego rozpakowania. Testy PCM jawnie wybierają PAL/NTSC
 i częstotliwość ramek w otaczającym nagłówku SAP R.
@@ -827,6 +827,12 @@ błędem środowiska `LeakSanitizer does not work under ptrace`; ponowienie
 ustawiło `ASAN_OPTIONS=detect_leaks=0`, więc nie jest testem wycieków.
 Opcjonalne porównania RMT ze źródłem c012294 przeszły dla 18 576 przypadków
 jednoczesnej zmiany dzielnika i szybkiego zegara oraz 9288 z filtrem.
+
+LZSS rozszerzono o jawne profile `lzss8` i `lzss12`, bez rozpoznawania z
+samego strumienia. Testy publicznego adaptera porównują PCM, seek, reset i
+pętle z SAP R dla wszystkich trzech profili, PAL/NTSC i dwóch FASTPLAY.
+Osobny kompresor referencyjny potwierdza 60 syntetycznych strumieni i każdy
+zdekodowany rejestr; nie jest to dowód zgodności z fizycznym POKEY.
 
 - 2026-12-08: VGM POKEY obsługuje nieskończone powtarzanie natywnej
   pętli przez `loop=on` albo `vgm.loops=infinite`. Intro wykonuje się raz,
