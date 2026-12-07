@@ -6,7 +6,8 @@ POKEY. Na polecenie użytkownika nie dokładamy teraz kolejnych rodzin.
 
 Są już niezależny parser układu modułów i banków próbek (`atari8_mpt.h/.c`)
 oraz warstwa sterowania muzyką (`atari8_mpt_sequence.h/.c`) dla profilu
-oryginalnego MPT 2.4. **Nie ma jeszcze syntezy MPT ani publicznego dekodera
+oryginalnego MPT 2.4 i komponent obwiedni (`atari8_mpt_envelope.h/.c`).
+**Nie ma jeszcze kompletnej syntezy MPT ani publicznego dekodera
 MaktabaSauti dla tej rodziny.** Powodzenie parsera nie oznacza poprawności
 efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 
@@ -14,7 +15,7 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 
 | Wariant | Elementy zestawu | Warstwa danych i sterowania | Pozostała praca |
 | --- | --- | --- | --- |
-| MPT | `.mpt`, bez banku | Układ, polecenia patternów i sterowanie pozycjami; interwał 312 linii | Instrumenty, strojenie, efekty instrumentów, zakończenie/pętle, PCM i API |
+| MPT | `.mpt`, bez banku | Układ, sterowanie, strojenie i obwiednie; interwał 312 linii | Częstotliwość/modulacja instrumentów, wykonanie efektów, PCM i API |
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam układ i warstwa sterowania, interwał 156 linii | Odtwarzanie i porównanie harmonogramu DoublePlay |
 | MD1 + D15 | `.md1` + `.d15` | Układ modułu, bank i kontrola zgodności pary | Jeden głos próbek, wyzwalanie i czasowanie, miks z POKEY |
 | MD1 + D8 | `.md1` + `.d8` | Układ modułu, bank i kontrola zgodności pary | Jeden głos próbek w tym trybie i walidacja nagrań |
@@ -87,7 +88,7 @@ modulo 256 i testy znaku liczników, zamiast sprowadzania każdego bajtu tempa
 do dodatniego odstępu matematycznego. Dotyczy to też wartości szczególnych
 0/1 i przejścia przez 128. Kursor patternu jest ośmiobitowy.
 
-Warstwa nie odczytuje instrumentów, nie wyzwala sampli i nie zapisuje POKEY.
+Sam sekwencer nie wykonuje instrumentów, nie wyzwala sampli i nie zapisuje POKEY.
 Zwraca zdarzenia i końcowy stan kanałów, nie uporządkowany log każdego
 polecenia. Wymaga limitu wywołań; pojedynczy łańcuch patternu jest ograniczony
 do 256 bajtów. Błąd pozostawia stan i wynik bez zmian. Udokumentowany stop
@@ -116,11 +117,39 @@ sąsiednią ścieżkę. Jest to **jawna reguła skończonego odtwarzania**, nie
 twierdzenie, że kod oryginalnego playera wykonuje tam stop. Automatyczny
 wybór długości, subsongi i ogólne wykrywanie pętli nadal wymagają pracy.
 
+## Obwiednie instrumentów MPT 2.4
+
+`atari8_mpt_envelope` wykonuje jeden krok kanału po wywołaniu sekwencera.
+Odczytuje 16 par głośność/polecenie i później podtrzymuje ostatnią głośność
+z opcjonalnym wygaszaniem. Zachowuje odejmowanie tłumienia modulo 256
+i oryginalną regułę maskowania SPRVOL=0x10, bez zamiany na nasycone
+odejmowanie samej czterobitowej głośności. Licznik wygaszania jest ładowany
+z parametru instrumentu przy nucie i nie działa przed końcem 16 kroków;
+okres zero wyłącza wygaszanie. Dekrementacja nie wychodzi poza dolny
+półbajt głośności.
+
+Nowa nuta restartuje obwiednię i parametry wygaszania. Zmiana instrumentu
+bez nuty zachowuje kursor i wcześniej zapamiętany okres/licznik, ale czyta
+kolejne bajty już z nowego instrumentu. Brak danych instrumentu daje
+zerowy wkład głośności i AUDCTL bez resetowania starego kursora/liczników.
+Jawny stop zeruje wyjście, głośność i parametry wygaszania; zachowanie
+wewnętrznych bajtów zerowej strony odpowiada oryginalnemu INIT i nie jest
+mylone z zerowym wkładem do wyjścia. Naturalny EOF nie wykonuje dodatkowego
+kroku obwiedni.
+
+Polecenia częstotliwości 1..7 są na razie **deskryptorami**, z parametrem
+wybranym z bajtów 0x28..0x2F. Są rozpoznawane i przekazywane, ale nie są
+wykonywane: częstotliwość, modulacja, odczyt RANDOM i wspólne bity AUDCTL
+wymagają następnego komponentu. Wynik obwiedni nie jest gotowym kompletem
+rejestrów POKEY. Dostęp jest ograniczony końcem obrazu modułu, nie kolejnym
+wskaźnikiem instrumentu; nieużywane bajty parametrów nie są wymagane. Błąd
+nie zmienia stanu ani ramki wyjściowej. Całość nie alokuje pamięci.
+
 ## Testy i granice obecnego etapu
 
 `make test-atari8-mpt` uruchamia syntetyczną regresję pod ASan/UBSan
 z wykrywaniem wycieków. `make test-atari8-pokey-formats` obejmuje wszystkie
-pięć rodzin; MPT sprawdza układ, banki i stan sterowania, nadal nie PCM.
+pięć rodzin; MPT sprawdza układ, banki, sterowanie i obwiednie, nadal nie PCM.
 
 Testy sprawdzają oba układy zapisu i oba znaczniki nagłówka dla czterech
 wariantów muzycznych, współdzielone wskaźniki, bezpieczny odczyt wpisów
@@ -195,7 +224,8 @@ bez zmian.
    automatyczne długości oraz subsongi; podstawowe komendy patternów,
    sterowanie MPT 2.4 i jawna polityka skończonego końca już działają.
 2. Odtworzyć instrumenty i zapisy rejestrów POKEY. Porównać je z oryginalnym
-   playerem, oddzielnie dla zwykłego MPT i DoublePlay.
+   playerem, oddzielnie dla zwykłego MPT i DoublePlay. Obwiednie i deskryptory
+   działań już są; pozostały częstotliwość, modulacja i wykonanie działań.
 3. Dodać wyzwalanie i dwa tryby banków, jeden/dwa głosy próbek, harmonogram
    DAC i wspólną syntezę PCM. Nie zastępować brakujących banków ciszą.
 4. Dodać subsongi, zakończenie/pętle, dokładny seek/reset, własność wejść
@@ -204,3 +234,22 @@ bez zmian.
 5. Zweryfikować rzeczywiste utwory i niecodzienne warianty driverów dla
    wszystkich obsługiwanych zestawów. Wyniki układu, rejestrów, PCM i
    zgodności sprzętowej raportować osobno.
+
+## Walidacja komponentu obwiedni
+
+Po wypchnięciu `dcd08be` dodano testy obwiedni i obserwację oryginalnego
+wywołania AKJMPZ. Porównywany jest bajt głośności, kursor, oba liczniki
+wygaszania, AUDZER oraz numer działania i parametr w rejestrze A przed
+wykonaniem działania. 452 przypadki dają zgodność dla 121805 wywołań playera,
+462848 odczytów strojenia i 487220 kroków kanałowych obwiedni. Są wśród nich
+wszystkie działania 1..7 i osiem slotów parametrów, operacje tłumienia
+z pożyczką, okresy wygaszania 0/1/2/255, zmiana instrumentu bez nuty,
+brak instrumentu oraz stop. To nie jest porównanie wyniku wykonania
+działań częstotliwości ani gotowego PCM.
+
+Po 10000 wywołań lokalnych `Komar.mpt`, `lifetime.mpt` i `barymag.md1`
+oraz 3456 `spirit1.md2` również daje zgodne obwiednie (łącznie 133824 kroki
+kanałowe), przy wyłączonym samplerze. Bramka MPT, 452 kontrole oryginalnego
+kodu i lokalne porównania przeszły ASan/UBSan z wykrywaniem wycieków.
+Przechodzą C99 z ostrzeżeniami jako błędami, składnia Pythona/powłoki
+i kontrola białych znaków. Wspólny POKEY/PCM i pozostałe rodziny są bez zmian.

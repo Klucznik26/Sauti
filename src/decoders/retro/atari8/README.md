@@ -5214,8 +5214,9 @@ Synthetic checks cover all declared variants, both save layouts and markers,
 shared pointers, bank pairing, bounds, truncation and 4096 mutations each of
 music and bank data. Local tests also parsed two ordinary MPT modules
 (including the six-byte padded save), an MD1+D15 pair and an MD2+D8 pair.
-These are layout checks only. The forthcoming sequencer, instruments,
-sample triggering/timing and POKEY/PCM connection need separate validation.
+These are layout checks only. The control and envelope components have their
+own validation below; frequency effects, sample timing and the POKEY/PCM
+connection remain separate work.
 
 Validation: the full five-family gate passes under ASan/UBSan with leak
 detection, including the existing 20 LZSS compressor comparisons. MPT's
@@ -5313,3 +5314,45 @@ remain disabled. Native/parser/optional-reference tests pass under ASan/UBSan
 with leak detection, including exact-cap EOF, state retention, malformed
 jumps, shortened channels and byte-index wrap. This step changes only MPT;
 no shared POKEY/PCM or other format behavior changes.
+
+### MPT instrument envelope execution — 2026-12-07
+
+After pushed baseline `dcd08be`, `atari8_mpt_envelope.h/.c` adds per-call
+volume/control envelope execution. It consumes the sequence channel snapshot
+and note/stop flags, traverses sixteen two-byte steps, preserves byte-wide
+attenuation and original SPRVOL=0x10 masking, and applies cached-period tail
+fade after the envelope. New notes retrigger; instrument selection without
+a note retains cursor and cached fade, while reading the newly selected
+instrument. Missing instrument data produces zero contribution without
+inventing a retrigger. Zero fade period disables fade; low volume stops at
+zero without decrementing the distortion bits.
+
+Actions 1..7 and their selected parameter bytes are emitted as descriptors.
+They are not executed yet: frequency/modulation, RANDOM-dependent effects,
+cross-channel controls, sample playback and PCM remain outstanding. The
+envelope output is not a complete register renderer. Reads are bounded by
+the module image rather than inferred span boundaries, and failed ticks
+preserve state/output. Stop outputs zeros while retaining the original
+zero-page cursor/AUDZER semantics internally. Finite EOF adds no tick.
+
+The optional original-code probe now compares envelope volume, cursor,
+fade period/counter and AUDZER for each channel after each call. An
+instruction observer records the original action and A-register parameter
+before AKJMPZ, independently checking native descriptors. Tests include all
+seven actions and eight slots, attenuation/borrow cases, fade periods
+0/1/2/255, note retrigger, selection without a note, absent instruments,
+stop, unused/truncated parameter bytes and image bounds. The sampler is
+disabled; this is not sampled MD1/MD2 validation or audio fidelity.
+
+452 deterministic cases match 121805 player calls, 17951 rows, 4197 order
+loads, 462848 tuning lookups and 487220 per-channel envelope ticks. The
+standard gate remains `make test-atari8-mpt`; an externally assembled player
+enables these comparisons with `MPT_REFERENCE_DIR`. No reference player or
+music is bundled, and the active scope remains five POKEY families.
+
+The full MPT gate and the 452-case comparison pass under ASan/UBSan with
+leak detection. Three local modules match 10000 calls each, and a fourth
+MD2 matches through its finite boundary at 3456 calls: 133824 additional
+per-channel envelope ticks with sampling disabled. Strict C99, Python/shell
+syntax and whitespace checks pass. No shared POKEY/PCM or other format
+behavior changes in this component step.

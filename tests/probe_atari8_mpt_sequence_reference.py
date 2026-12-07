@@ -72,6 +72,42 @@ def fixture(rows, tempo, seed, *, padded=False, crossed=False, gap=False, blank=
     return bytes(data)
 
 
+def envelope_fixture(seed, *, action=0, slot=0, volume=0xaf, attenuation=0, fade=2,
+                     switch=False, stop=False):
+    data = bytearray(fixture(1 if stop else 64, 2 if stop else 6, seed))
+    address = struct.unpack_from('<H', data, 6)[0]
+    offset = address-0x4000+6
+    for step in range(16):
+        data[offset+2*step] = volume
+        data[offset+2*step+1] = (slot<<5)|0x18|action
+    data[offset+32] = 0  # Frequency/modulation engine is outside this comparison.
+    data[offset+33] = 0x10
+    data[offset+34] = fade
+    data[offset+35] = 0x64
+    for i in range(8):
+        data[offset+40+i] = (i*23+action)&255
+    for channel in range(4):
+        position = struct.unpack_from('<H', data, 0x46+channel*2)[0]-0x4000+6
+        if switch:
+            tokens = bytes((0x40, channel+5, 0x41, 0xfe, 0xfe, 0xfe,
+                            0x41, channel+9, 0x42, 0xfe, 0x40, 0xfe, 0x40, channel+12))
+        else:
+            tokens = bytes((0x40, 0xcf-attenuation, channel+5))
+        data[position:position+256] = tokens+bytes((0xfe,))*(256-len(tokens))
+        if stop:
+            data[0x1d0+channel*8+2:0x1d0+channel*8+4] = bytes((0xfe, 0))
+    if switch:
+        second = bytearray(48)
+        for i in range(16):
+            second[i*2] = 0xa1+i%15
+        second[34] = 9
+        second[35] = 0x40
+        struct.pack_into('<H', data, 8, 0x4000+len(data)-6)
+        data.extend(second)
+        struct.pack_into('<H', data, 4, 0x4000+len(data)-7)
+    return bytes(data)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('probe', type=Path)
@@ -123,7 +159,19 @@ def main():
     for i in range(args.cases):
         cases.append((f'random-{i}', fixture(rng.randrange(1, 256), rng.randrange(256),
                                            rng.randrange(2**32), padded=bool(i&1)), 0))
-    calls = rows = orders = lookups = 0
+    for action in range(1, 8):
+        for slot in range(8):
+            cases.append((f'envelope-action-{action}-{slot}', envelope_fixture(0x454e56+slot,
+                          action=action, slot=slot), 0))
+    for fade in (0, 1, 2, 255):
+        cases.append((f'envelope-fade-{fade}', envelope_fixture(0x46414445, fade=fade), 0))
+    cases.append(('envelope-selection-without-note', envelope_fixture(0x53454c, switch=True), 0))
+    cases.append(('envelope-stop', envelope_fixture(0x53544f50, stop=True), 0))
+    for volume in tuple(range(15, 256, 16))+(0, 0x10, 0x20, 0x80, 0xa0):
+        for attenuation in range(16):
+            cases.append((f'envelope-volume-{volume}-{attenuation}',
+                          envelope_fixture(0x564f4c, volume=volume, attenuation=attenuation), 0))
+    calls = rows = orders = lookups = envelopes = 0
     with tempfile.TemporaryDirectory(prefix='sauti-mpt-control-') as name:
         directory = Path(name)
         for i, (label, data, start) in enumerate(cases):
@@ -131,6 +179,8 @@ def main():
             path.write_bytes(data)
             finite = label.startswith('finite-')
             count = max(args.calls, 4096) if finite else args.calls
+            if label.startswith('envelope-volume-'):
+                count = min(count, 24)
             command = [probe, player, labels, ('mpt', 'mpd', 'md1', 'md2')[i%4], path, count, start]
             if finite:
                 command.append('--track-end')
@@ -148,7 +198,11 @@ def main():
             if not match:
                 raise SystemExit(f'{label}: missing tuning comparison summary')
             lookups += int(match.group(1))
-    print(f'PASS: original MPT control oracle: cases={len(cases)} calls={calls} rows={rows} orders={orders} tuning_lookups={lookups}, sampler disabled')
+            match = re.search(r'envelope_frames=(\d+)', result.stdout)
+            if not match:
+                raise SystemExit(f'{label}: missing envelope comparison summary')
+            envelopes += int(match.group(1))
+    print(f'PASS: original MPT control/envelope oracle: cases={len(cases)} calls={calls} rows={rows} orders={orders} tuning_lookups={lookups} envelope_frames={envelopes}, sampler disabled')
 
 
 if __name__ == '__main__':

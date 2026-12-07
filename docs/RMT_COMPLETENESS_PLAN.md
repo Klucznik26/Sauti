@@ -16,7 +16,7 @@ PCM, resetu lub zegarów wymaga kontroli natywnego playera RMT,
 SAP B/C/D/S wykonywanego przez emulowany procesor, strumienia SAP R,
 rozpakowanych ramek LZSS POKEY odtwarzanych przez SAP R oraz harmonogramu
 poleceń VGM w jednostkach 1/44100 sekundy oraz rozpoczętej ścieżki MPT.
-Na obecnym etapie bramka MPT sprawdza układ danych, banki i stan sterowania,
+Na obecnym etapie bramka MPT sprawdza układ danych, banki, sterowanie i obwiednie,
 nie PCM;
 odtwarzacz i integracja publiczna MPT pozostają do wykonania.
 Zgodność jednego formatu nie stanowi dowodu zgodności drugiego. Osobno
@@ -352,3 +352,14 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
   zgodnych odczytów strojenia. Bramka MPT i lokalne przykłady przeszły
   ASan/UBSan z wykrywaniem wycieków. Instrumenty, sampler i PCM pozostają
   do wykonania; inne rodziny i wspólny model dźwięku nie zmieniły się.
+
+- 2026-12-07, po wypchnięciu `dcd08be`: dodano wykonywanie obwiedni MPT 2.4:
+  16 kroków, tłumienie bajtowe, restart na nucie, zachowanie kursora i cache
+  wygaszania po zmianie instrumentu bez nuty, podtrzymanie i późniejsze
+  wygaszanie. Polecenia częstotliwości 1..7 są przekazywane jako deskryptory,
+  jeszcze bez wykonania. Rozszerzony oracle porównuje stan obwiedni i parametry
+  pobrane przez oryginalny AKJMPZ. 452 przypadki dają zgodność 121805 wywołań
+  i 487220 kroków kanałowych; cztery lokalne moduły dają kolejne 133824 kroki
+  z samplerem wyłączonym. Testy MPT i porównania przeszły ASan/UBSan z kontrolą
+  wycieków. Pełne częstotliwości/modulacja, sampler, PCM i publiczny adapter
+  MPT pozostają do dodania; inne rodziny i wspólny model dźwięku są bez zmian.

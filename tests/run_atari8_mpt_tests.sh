@@ -1,5 +1,5 @@
 #!/bin/sh
-# Music ProTracker layout/banks and control-state layer, not PCM conformance.
+# Music ProTracker layout/control/envelope components, not PCM conformance.
 set -eu
 cd "$(dirname "$0")/.."
 CC=${CC:-cc}
@@ -16,12 +16,18 @@ mkdir -p "$out"
     tests/test_atari8_mpt_sequence.c src/decoders/retro/atari8/atari8_mpt.c \
     src/decoders/retro/atari8/atari8_mpt_sequence.c -o "$out/sequence"
 "$out/sequence"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_envelope.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_envelope.c -o "$out/envelope"
+"$out/envelope"
 if [ -n "${MPT_REFERENCE_DIR:-}" ]; then
     "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
         -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
         tests/probe_atari8_mpt_sequence_reference.c \
         src/decoders/retro/atari8/atari8_mpt.c \
         src/decoders/retro/atari8/atari8_mpt_sequence.c \
+        src/decoders/retro/atari8/atari8_mpt_envelope.c \
         src/decoders/retro/atari8/atari8_cpu.c \
         src/decoders/retro/atari8/atari8_machine.c \
         src/decoders/retro/atari8/atari8_core.c \
@@ -30,4 +36,4 @@ if [ -n "${MPT_REFERENCE_DIR:-}" ]; then
     "${PYTHON:-python3}" tests/probe_atari8_mpt_sequence_reference.py \
         "$out/reference" "$MPT_REFERENCE_DIR/mpt.obx" "$MPT_REFERENCE_DIR/mpt.labels"
 fi
-printf '%s\n' 'PASS: self-contained MPT layout/bank/control suite (no PCM player yet)'
+printf '%s\n' 'PASS: self-contained MPT layout/control/envelope suite (no PCM player yet)'
