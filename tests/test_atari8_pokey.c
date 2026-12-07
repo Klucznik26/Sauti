@@ -2535,6 +2535,34 @@ static void test_filter_second_pair_clock_independence(void)
     }
 }
 
+/* Synthetic digital trace from the optional c012294 oracle: independent
+ * fast source/clock, 1000 warm-up clocks, STIMER at observation clock 17.
+ * Bits 2/1/0 are source waveform / clock waveform / filter latch. */
+static void test_fast_first_filter_trace(void)
+{
+    static const uint8_t expected[2][64]={
+        {0,0,0,0,2,2,2,2,6,4,4,4,4,5,7,7,7,7,7,5,5,5,5,5,5,7,7,7,7,7,5,5,
+         5,5,5,7,7,7,7,7,5,5,5,5,1,3,3,3,3,2,0,0,0,0,0,2,2,2,2,2,0,0,0,0},
+        {1,1,1,0,6,6,6,6,3,1,1,1,5,5,7,7,3,3,6,4,0,0,0,0,4,6,6,6,2,2,0,0,
+         4,4,5,7,3,3,3,2,4,4,4,4,1,3,3,3,7,7,5,5,1,1,0,2,6,6,6,7,1,1,1,1}
+    };
+    for(unsigned mode=0;mode<2u;mode++){
+        Atari8Pokey p;atari8_pokey_reset(&p,false);p.experimental_stimer=true;
+        p.phase28=3u;p.phase114=30u;
+        CHECK(atari8_pokey_write(&p,15,3));
+        CHECK(atari8_pokey_write(&p,0,0));
+        CHECK(atari8_pokey_write(&p,1,mode?0xaf:0x4f));
+        CHECK(atari8_pokey_write(&p,4,1));CHECK(atari8_pokey_write(&p,5,0xaf));
+        CHECK(atari8_pokey_write(&p,8,0x64));atari8_pokey_step(&p,1000);
+        for(unsigned tick=0;tick<64u;tick++){
+            if(tick==17u)CHECK(atari8_pokey_write(&p,9,0));
+            atari8_pokey_step(&p,1);
+            unsigned observed=(p.output[0]<<2)|(p.output[2]<<1)|p.filter_latch[0];
+            CHECK(observed==expected[mode][tick]);
+        }
+    }
+}
+
 int main(void)
 {
     test_slow_selector_pending_edge();
@@ -2658,6 +2686,7 @@ int main(void)
     test_slow_filter_stimer_sample();
     test_independent_filter_routing();
     test_filter_second_pair_clock_independence();
+    test_fast_first_filter_trace();
     test_fast_filter_interrupted_pulse();
     test_slow_filter_mode_guard();
     test_filter_disable_clock(0); test_filter_disable_clock(1);

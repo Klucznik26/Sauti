@@ -164,6 +164,14 @@ $(OBJDIR)/test_atari8_rmt: tests/test_atari8_rmt.c src/decoders/retro/atari8/ata
 test-atari8-rmt: $(OBJDIR)/test_atari8_rmt
 	./$(OBJDIR)/test_atari8_rmt
 
+.PHONY: test-atari8-sap test-atari8-rmt-sap
+test-atari8-sap:
+	sh tests/run_atari8_sap_tests.sh
+
+test-atari8-rmt-sap:
+	ASAN_OPTIONS="$${ASAN_OPTIONS:-detect_leaks=1}" sh tests/run_atari8_rmt_tests.sh
+	sh tests/run_atari8_sap_tests.sh
+
 $(OBJDIR):
 	mkdir -p $@
 

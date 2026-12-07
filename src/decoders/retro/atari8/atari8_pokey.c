@@ -65,11 +65,11 @@ static bool filter_enabled(uint8_t ctl, unsigned ch)
     return (ctl & (ch == 0 ? 4u : 2u)) != 0;
 }
 
-/* Independent pairs: channel 1's fast clock affects filter 1's source,
- * but not filter 2 (source channel 2, clock channel 4). */
-static bool independent_filter_timing(const Atari8Pokey *p, unsigned low)
+/* Independent source clocks do not disable early filter sampling.
+ * Linked pairs retain their separate timing paths. */
+static bool independent_filter_timing(const Atari8Pokey *p)
 {
-    return !(p->audctl&(low ? 0x18u : 0x58u)) && !p->experimental_slow_irq &&
+    return !(p->audctl&0x18u) && !p->experimental_slow_irq &&
         (p->skctl&3u) && (p->skctl&0x88u)!=0x88u;
 }
 
@@ -241,10 +241,10 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 p->mux_active=5u;
             }
             p->audctl = value;
-            /* Fast clocks of channels 1/3 affect only filter 1's source
-             * or clock. Pair linking changes can affect both filters. */
+            /* Channel 3 clocks filter 1; changing its clock invalidates
+             * that pipeline. Source clock changes preserve filter samples. */
             if (changed&0x18u) p->filter_timing_history[0]=p->filter_timing_history[1]=0;
-            else if (changed&0x60u) p->filter_timing_history[0]=0;
+            else if (changed&0x20u) p->filter_timing_history[0]=0;
             /* STIMER has captured AUDF at T+3; its T+4 reload uses the
              * clock mode selected on that final clock. */
             if (p->experimental_stimer && p->stimer_delay==1u) {
@@ -899,11 +899,12 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         uint8_t filter_early=p->filter_early;
         p->filter_early=0;
         /* Track routing stability separately for the two filter pairs.
-         * A slow timer's routing stays stable through STIMER; retain the
-         * existing STIMER guard for a fast filter clock. */
+         * A slow timer's routing stays stable through STIMER. A fast
+         * filter clock retains its guard when the source timer is slow. */
         for (unsigned low=0;low<2u;++low)
             p->filter_timing_history[low]=(p->filter_timing_history[low]<<1) |
-                (independent_filter_timing(p,low) && (!p->stimer_delay || !fast_timer(p->audctl,low+2u)));
+                (independent_filter_timing(p) &&
+                 (!p->stimer_delay || !fast_timer(p->audctl,low+2u) || fast_timer(p->audctl,low)));
         /* A disabled filter forces its latch high on the next clock.
          * Otherwise approximate filter propagation by two full cycles. */
         for (unsigned ch = 0; ch < 2; ++ch) {
@@ -1222,9 +1223,11 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
          * clock through the waveform reset; the final reload masks it. */
         if (p->stimer_delay!=1u && !(p->skctl&0x10u)) {
             for (unsigned ch=0;ch<2u;++ch) {
-                if (!independent_filter_timing(p,ch)) continue;
+                if (!independent_filter_timing(p)) continue;
                 unsigned high=ch+2u;
-                if (p->stimer_delay && fast_timer(p->audctl,high)) continue;
+                /* Two independent fast timers retain their committed sample
+                 * through STIMER; a slow source keeps the existing guard. */
+                if (p->stimer_delay && fast_timer(p->audctl,high) && !fast_timer(p->audctl,ch)) continue;
                 bool committed=p->fast_borrow[high]==1u && p->fast_borrow_real[high];
                 bool next=committed || (!p->fast_borrow[high] && (fast_timer(p->audctl,high) ?
                     p->counter[high]==1u : (((p->audctl&1u) ? p->phase114==113u : p->phase28==27u) &&

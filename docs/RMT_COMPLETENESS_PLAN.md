@@ -5,6 +5,20 @@ Obecny dekoder jest zarejestrowany jako eksperymentalny. Szczegółowe wyniki
 historyczne i polecenia odtworzenia pomiarów znajdują się w
 [README Atari 8-bit](../src/decoders/retro/atari8/README.md).
 
+## Wspólna praca z SAP
+
+RMT i SAP rozwijamy równolegle. Każda zmiana wspólnego POKEY, PCM,
+resetu lub zegarów wymaga kontroli obu ścieżek: natywnego playera RMT
+oraz SAP B/C/D/S wykonywanego przez emulowany procesor i strumienia SAP R.
+Zgodność jednego formatu nie stanowi dowodu zgodności drugiego. Osobno
+pozostają sekwencer/instrumenty RMT oraz programy, przerwania i planowanie
+SAP. Wspólne polecenie regresji: `make test-atari8-rmt-sap`; sam SAP:
+`make test-atari8-sap`. Wyniki cyfrowe i PCM nadal raportujemy oddzielnie.
+Nowa samodzielna regresja SAP przeszła na poprawkach filtrów POKEY pod
+ASan/UBSan z wykrywaniem wycieków: B/C/D/S/R, jawny rejestr adaptera/hosta
+i 200 współbieżnych sesji w 10 wątkach. To kontrola działania i niezależności
+instancji, bez deklaracji zgodności PCM rzeczywistych nagrań ani testu TSAN.
+
 ## Standardowy RMT
 
 - **Odtwarzanie i efekty:** zweryfikować pełny zakres formatu v1: RMT4 i RMT8,
@@ -117,3 +131,38 @@ historyczne i polecenia odtworzenia pomiarów znajdują się w
   referencyjnego przeszły pod ASan/UBSan z wykrywaniem wycieków. Przy tej
   kontroli naprawiono brak zamknięcia wejścia w teście hosta po spodziewanym
   nieudanym otwarciu; reguły własności i alokacje produkcyjne są bez zmian.
+
+- 2026-12-07, kolejny krok po `fd39268`: dokładniejsze próbkowanie obejmuje
+  również pierwszy filtr z niezależnym szybkim źródłem. Zmiana zegara źródła
+  zachowuje oczekującą próbkę filtra, a ścieżka dwóch szybkich timerów zachowuje
+  ją także podczas eksperymentalnego opóźnionego STIMER. Nowy test 1536
+  konfiguracji zmniejszył liczbę różnic z 529066 do zera na 4608000 taktach;
+  osobny przegląd 14592 przypadków faz resetu dał zero różnic na 7296000
+  taktach. Dodano dwa krótkie syntetyczne ślady wzorcowe do zwykłego testu
+  jednostkowego bez zależności od zewnętrznego modelu. Nie oznacza to jeszcze
+  potwierdzenia zgodności PCM ani fizycznej fazy początkowej POKEY.
+  Porównanie przed/po na 59 lokalnych modułach wybranych ze względu na zmiany
+  wolnego dzielnika wykazało poprawę siedmiu utworów i brak pogorszeń. Wszystkie
+  59 mają teraz zero różnic czterech wyjść i dwóch filtrów na każdym aktywnym
+  chipie w pierwszych pięciu sekundach, przy ręcznym wyrównaniu faz i rozłożonych
+  zapisach (wcześniej 52). Porównywano ten sam ślad zapisów natywnego playera;
+  dłuższe fragmenty, inne moduły, domyślny reset i PCM wymagają osobnej walidacji.
+  Pełna samodzielna regresja RMT, nowe testy pierwszego filtra, wcześniejszy
+  test drugiego oraz wybrane istniejące testy filtrów i timerów przeszły pod
+  ASan/UBSan z wykrywaniem wycieków. Kontrole C99, składni skryptu i białych
+  znaków również przechodzą.
+
+- 2026-12-07: diagnostyka A/B PCM zapisuje teraz osobno korelację próbek,
+  korelację obwiedni, RMS i udział zmienionych próbek w raporcie JSON, wraz
+  z błędami i pominięciami. Harmonogram rozłożonych zapisów można wybrać
+  jednocześnie dla obu rendererów. Siedem testów obejmuje m.in. odwrócenie
+  sygnału przy identycznej obwiedni i brak wyniku korelacji dla ciszy.
+  Porównanie fd39268 z poprawką pierwszego filtra, na pierwszych pięciu
+  sekundach 59 modułów i 76 kanałów, przy domyślnym starcie zmieniło PCM
+  11 kanałów w obu harmonogramach. W jednoczesnym zapisie żadna korelacja
+  obwiedni z ASAP nie zmieniła się o więcej niż 0,01; przy rozłożonych zapisach
+  dwa kanały miały spadki o 0,010017 i 0,017116. To otwarte rozbieżności PCM;
+  cyfrowa zgodność z c012294 po wyrównaniu faz nie rozstrzyga zgodności PCM
+  z ASAP przy natywnym resecie. Przyczyny wymagają rozdzielenia, nie dobrania
+  arbitralnej fazy początkowej. W tym kroku zmieniono narzędzia pomiarowe,
+  bez dalszych zmian kodu dekodera; 15 testów diagnostyki PCM przechodzi.

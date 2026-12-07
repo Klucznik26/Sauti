@@ -2,11 +2,13 @@
 """Compare two local RMT renderers with local ASAP on a local corpus.
 
 This produces temporary raw/WAV files only. Correlation is a diagnostic,
-not a perceptual score or evidence of hardware fidelity.
+not a perceptual score or evidence of hardware fidelity. The report records
+requested flags; supplied renderers are responsible for their default startup.
 """
 import argparse
 import concurrent.futures
 import math
+import json
 import struct
 import subprocess
 import tempfile
@@ -17,22 +19,33 @@ from compare_atari8_rmt_pcm import RATE, correlation
 from probe_atari8_rmt_clock_corpus import inspect_rows
 
 
-def measure(before, after, reference, channels):
+def measure_details(before, after, reference, channels):
     if channels not in (1, 2) or not before or len(before) != len(after) or len(before) != len(reference) or len(before) % (channels * 4800):
         raise ValueError('incompatible PCM lengths or channel count')
     def envelope(samples):
         return [math.sqrt(sum(value * value for value in samples[i:i+4800]) / 4800)
                 for i in range(0, len(samples), 4800)]
+    def rms(samples):
+        return math.sqrt(sum(value * value for value in samples) / len(samples))
     result = []
     for channel in range(channels):
-        old = before[channel::channels]
-        new = after[channel::channels]
-        target = reference[channel::channels]
-        old_score = correlation(envelope(old), envelope(target))
-        new_score = correlation(envelope(new), envelope(target))
-        fraction = sum(left != right for left, right in zip(old, new)) / len(old)
-        result.append((old_score, new_score, fraction))
+        old, new, target = before[channel::channels], after[channel::channels], reference[channel::channels]
+        target_envelope = envelope(target)
+        result.append(dict(
+            channel=channel,
+            before=dict(rms=rms(old), sample_correlation=correlation(old, target),
+                        envelope_correlation=correlation(envelope(old), target_envelope)),
+            after=dict(rms=rms(new), sample_correlation=correlation(new, target),
+                       envelope_correlation=correlation(envelope(new), target_envelope)),
+            reference_rms=rms(target),
+            changed_fraction=sum(left != right for left, right in zip(old, new)) / len(old)))
     return result
+
+
+def measure(before, after, reference, channels):
+    """Retain the original envelope-only tuple interface for existing callers."""
+    return [(row['before']['envelope_correlation'], row['after']['envelope_correlation'], row['changed_fraction'])
+            for row in measure_details(before, after, reference, channels)]
 
 
 def main():
@@ -45,6 +58,8 @@ def main():
     parser.add_argument('--jobs', type=int, default=4)
     parser.add_argument('--clock-dump', type=Path, help='include only modules with sampled slow-divider changes')
     parser.add_argument('--clock-frames', type=int, default=1000)
+    parser.add_argument('--timed-writes', action='store_true', help='use staggered writes in BOTH Sauti renderers')
+    parser.add_argument('--json', type=Path, help='save channel metrics and errors; no PCM or music')
     parser.add_argument('--list', action='store_true', help='show per-module channel metrics')
     args = parser.parse_args()
     if not args.corpus.is_dir() or not 1 <= args.seconds <= 120 or not 1 <= args.jobs <= 32 or not 1 <= args.clock_frames <= 15000:
@@ -66,8 +81,10 @@ def main():
                 directory = Path(tmp)
                 old, new, wav = directory/'before.raw', directory/'after.raw', directory/'reference.wav'
                 for renderer, output in ((before, old), (after, new)):
-                    subprocess.run([str(renderer), str(path), str(output), str(args.seconds)],
-                                   capture_output=True, check=True)
+                    command=[str(renderer), str(path), str(output), str(args.seconds)]
+                    if args.timed_writes:
+                        command.append('--timed-writes')
+                    subprocess.run(command, capture_output=True, check=True)
                 duration = f'{args.seconds//60:02}:{args.seconds%60:02}'
                 subprocess.run([str(asapconv), '-o', str(wav), '-t', duration, '-R', str(RATE), str(path)],
                                capture_output=True, check=True)
@@ -80,7 +97,7 @@ def main():
                     if len(data) != frames * channels * 2:
                         raise ValueError('unexpected PCM length')
                     return struct.unpack(f'<{frames * channels}h', data)
-                return path, measure(samples(old.read_bytes()), samples(new.read_bytes()), samples(pcm), channels), None
+                return path, measure_details(samples(old.read_bytes()), samples(new.read_bytes()), samples(pcm), channels), None
         except (OSError, ValueError, wave.Error, subprocess.CalledProcessError) as error:
             return path, None, str(error)
 
@@ -89,19 +106,33 @@ def main():
     checked = [(path, data) for path, data, error in results if data is not None and error is None]
     errors = [(path, error) for path, _, error in results if error is not None]
     channels = [item for _, data in checked for item in data]
-    scored = [(old, new) for old, new, _ in channels if old is not None and new is not None]
+    scored = [(row['before']['envelope_correlation'], row['after']['envelope_correlation']) for row in channels
+              if row['before']['envelope_correlation'] is not None and row['after']['envelope_correlation'] is not None]
     improved = sum(new - old > 0.01 for old, new in scored)
     worsened = sum(new - old < -0.01 for old, new in scored)
-    changed = sum(fraction > 0 for _, _, fraction in channels)
+    changed = sum(row['changed_fraction'] > 0 for row in channels)
     mean = sum(new - old for old, new in scored) / len(scored) if scored else None
     print(f'modules={len(modules)} compared={len(checked)} skipped={len(modules)-len(checked)-len(errors)} '
           f'errors={len(errors)} channels={len(channels)} pcm_changed={changed} '
-          f'envelope_improved_gt_0.01={improved} envelope_worsened_gt_0.01={worsened} mean_delta={mean}')
+          f'envelope_improved_gt_0.01={improved} envelope_worsened_gt_0.01={worsened} mean_delta={mean} '
+          f'write_timing={"staggered" if args.timed_writes else "simultaneous"} startup=renderer-default')
     if args.list:
         for path, data in checked:
-            print(f'{path.relative_to(args.corpus)}: {data}')
+            print(f'{path.relative_to(args.corpus)}: ' + str([(row['before']['envelope_correlation'], row['after']['envelope_correlation'], row['changed_fraction']) for row in data]))
+            for row in data:
+                print(f"  channel {row['channel']}: sample_correlation="
+                      f"({row['before']['sample_correlation']}, {row['after']['sample_correlation']}); "
+                      f"RMS=({row['before']['rms']}, {row['after']['rms']}, {row['reference_rms']})")
     for path, error in errors:
         print(f'ERROR {path.relative_to(args.corpus)}: {error}')
+    if args.json:
+        report=dict(schema_version=1, sample_rate=RATE, seconds=args.seconds,
+                    write_timing='staggered' if args.timed_writes else 'simultaneous', startup='renderer-default',
+                    renderers=dict(before=str(before), after=str(after), reference=str(asapconv)),
+                    modules=[dict(module=str(path.relative_to(args.corpus)),
+                                  status='error' if error is not None else 'compared' if data is not None else 'skipped',
+                                  channels=data, error=error) for path, data, error in results])
+        args.json.write_text(json.dumps(report, indent=2, allow_nan=False)+'\n', encoding='utf-8')
     if errors or not checked:
         raise SystemExit(1)
 

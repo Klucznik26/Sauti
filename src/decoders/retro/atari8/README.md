@@ -4795,3 +4795,116 @@ and the corrected host test. The new optional reference test and selected
 existing filter, STIMER and divider-switch checks also pass with sanitizers;
 linked-fast filter diagnostics retain zero differences in their sampled
 cases. Strict C99, shell syntax and whitespace checks pass.
+
+### RMT POKEY: fast source sampling for filter 1 — 2026-12-07
+
+Early sampling now also covers filter 1 when its independent source,
+channel 1, uses the fast clock. A source clock change does not invalidate
+the filter clock's pending sample. When source and filter clock both run
+fast, their committed sample also survives delayed experimental STIMER;
+the previous guard remains for a slow source with a fast filter clock.
+Linked-pair, two-tone and experimental slow-IRQ restrictions remain.
+
+The optional `--fast-first-filter-test` covers 1,536 configurations and
+4,608,000 compared filter clocks after warm-up: the previous code differed
+on 529,066 clocks, the new code on zero. The separate
+`--fast-first-filter-stimer-phase-test` sweeps 114 reset offsets, both slow
+dividers, both channel 3 clock selections, eight source AUDC modes and
+source/clock AUDF values 0/1: 14,592 cases and 7,296,000 compared clocks
+agree exactly with the separately supplied c012294 reference. Source and
+clock waveforms are checked independently of the filter latch.
+
+The self-contained unit test includes two 64-clock synthetic oracle traces
+(AUDC $4f/$af, AUDF1=0, AUDF3=1, AUDCTL=$64), following a 1,000-clock warm-up
+with STIMER at observation clock 17. They pack source, clock and filter
+outputs; no external music or reference code is bundled. Divider phases are
+manually aligned in the reference checks, and these results do not prove
+physical reset behavior, original-player write timing or PCM equivalence.
+
+A paired before/after comparison of the 59 local ASMA modules selected for
+slow-divider changes found seven improved modules and no worsened latch.
+All 59 now have zero differences in all four waveform and both filter
+latches on each active chip over their first five seconds (8,867,235 PAL
+clocks per module), with manual divider alignment and staggered writes.
+Before this step 52 had zero differences. The comparison replays the same
+native player's writes into c012294, not a separately executed original
+player; longer playback, other modules, native reset and PCM remain separate
+validation tasks.
+
+Validation for this step: the full self-contained RMT regression passes with
+ASan/UBSan and leak detection. New first-filter tests, the previous
+second-filter test and selected existing slow/fast filter, divider, STIMER
+and linked-pair checks pass with sanitizers; the sampled linked-fast STIMER
+diagnostics retain zero differences. Strict C99, shell syntax and whitespace
+checks also pass.
+
+### RMT PCM: separate sample/envelope metrics — 2026-12-07
+
+`probe_atari8_rmt_pcm_ab.py` now reports per-channel PCM sample correlation,
+100-ms RMS-envelope correlation, RMS levels of both Sauti outputs and the
+reference, and the fraction of samples changed by a candidate. `--json`
+saves these metrics with explicit compared/skipped/error states; silence has
+undefined correlation (`null`), not a perfect score. `--list` also prints the
+sample correlations and RMS. No module or PCM data are stored in the report.
+
+`--timed-writes` applies the staggered write schedule to BOTH Sauti renderers;
+the default applies neither. The report records requested write timing and
+`renderer-default` startup, not independently verified initialization inside
+an arbitrary supplied executable. Reference conversion is unchanged. For
+example, using local executables and music:
+
+    python3 tests/probe_atari8_rmt_pcm_ab.py /path/to/corpus \
+        /path/to/baseline-renderer /path/to/candidate-renderer /path/to/asapconv \
+        --seconds 5 --jobs 2 --timed-writes --json /tmp/rmt-pcm-metrics.json
+
+A five-second comparison of the 59 local slow-divider modules (76 output
+channels), using baseline `fd39268` versus the local first-filter correction,
+with the standard renderer's native startup and no phase alignment, yielded:
+
+| Sauti write schedule | Compared modules | Channels with changed PCM | Envelope correlation delta > +0.01 | Delta < -0.01 | Mean envelope correlation delta |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Simultaneous | 59 | 11 / 76 | 0 | 0 | -0.000160244 |
+| Staggered | 59 | 11 / 76 | 0 | 2 | -0.000519011 |
+
+Mean deltas exclude channels with undefined envelope correlations.
+
+The staggered cases with decreases were the second output channels of local
+modules 01906 (-0.010017) and 01918 (-0.017116). They remain open PCM
+comparisons, not successful fidelity tests. Digital c012294 latch agreement
+with manually aligned phases does not establish ASAP PCM equivalence under
+native reset: initial phase, write timing, sampling timebase and analog/mix
+models still need separate controls. These measurements do not identify a
+single cause and do not justify adjusting production reset to maximize an
+envelope correlation. The next comparison needs equivalent initial state,
+register-write timestamps and sample timing before attributing PCM errors.
+
+Seven A/B diagnostic tests cover inversion (unchanged envelope but negative
+sample correlation), silence/stereo, both requested schedules, JSON output,
+reference errors and skipped modules. Existing PCM metric/alignment/voice
+diagnostic tests also pass (15 tests total), as do Python compilation and
+whitespace checks. No production decoder or startup behavior changed in
+this measurement step.
+
+### Shared RMT/SAP regression gate — 2026-12-07
+
+RMT and SAP are developed together. A shared POKEY/PCM/reset/clock change
+needs both the native RMT-player checks and SAP checks; neither path alone
+establishes compatibility of the other. The format-specific work remains
+separate: RMT instruments/sequencing and SAP guest CPU/interrupt scheduling.
+
+    make test-atari8-rmt-sap
+    make test-atari8-sap
+
+The first command runs both self-contained suites; the second runs SAP only.
+Both use ASan/UBSan, with leak detection enabled by default in the combined
+gate. The SAP suite uses synthetic programs and register streams, covering
+B/C/D/S execution, R playback, seek/repeat, 200 independent concurrent sessions
+in ten threads, and the MaktabaSauti adapter/host with an explicit registry.
+It is not a ThreadSanitizer run or real-song PCM conformance measurement.
+Default-registry integration has its separate existing target,
+`make test-maktabasauti-sap`.
+
+The SAP suite passed on the pending first-filter POKEY correction, whose
+RMT and optional digital-reference regressions also passed. Future shared
+changes should retain this paired gate and record PCM/reference results
+separately for the two formats.

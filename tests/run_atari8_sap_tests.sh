@@ -1,0 +1,36 @@
+#!/bin/sh
+# Native SAP B/C/D/S/R regressions over the shared Atari8 core.
+# Synthetic programs only; no external music or reference emulator needed.
+set -eu
+cd "$(dirname "$0")/.."
+
+CC=${CC:-cc}
+ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1}
+export ASAN_OPTIONS
+out=build/sap-regression
+mkdir -p "$out"
+common="src/decoders/retro/atari8/atari8_cpu.c
+src/decoders/retro/atari8/atari8_machine.c
+src/decoders/retro/atari8/atari8_core.c
+src/decoders/retro/atari8/atari8_pokey.c
+src/decoders/retro/atari8/atari8_pcm.c
+src/decoders/retro/atari8/atari8_sapb.c
+src/decoders/retro/atari8/atari8_sapb_stream.c
+src/decoders/retro/atari8/atari8_sap_stream.c
+src/decoders/retro/atari8/atari8_sapr.c"
+flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
+
+# Deliberate splitting of fixed source/flag lists, as in the RMT suite.
+for test in atari8_sapb atari8_sapr; do
+    "$CC" $flags "tests/test_$test.c" $common -lm -o "$out/$test"
+    "$out/$test"
+done
+"$CC" $flags -pthread tests/test_atari8_sap_threads.c $common -lm -o "$out/threads"
+"$out/threads"
+"$CC" $flags -Iinclude -Isrc/maktabasauti tests/test_maktabasauti_sap.c \
+    src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c \
+    src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c \
+    src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
+    src/decoders/retro/atari8/maktabasauti_sap.c $common -lm -o "$out/host"
+"$out/host"
+printf '%s\n' 'PASS: self-contained SAP regression suite'
