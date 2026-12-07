@@ -22,8 +22,8 @@ typedef struct {
 } RmtCodec;
 
 typedef struct {
-    uint32_t rate, loops, start_line, subsong, fastplay,seek_seconds;
-    bool explicit_seek_limit;
+    uint32_t rate, loops, start_line, subsong, fastplay,seek_seconds,duration_ms;
+    bool explicit_seek_limit, explicit_duration;
     bool ntsc, explicit_clock, infinite, explicit_loops, explicit_rmt_loops, text_latin1, text_atascii;
     bool explicit_start_line, explicit_subsong, timed_writes, control_loop;
     uint8_t song_lines[256];
@@ -160,6 +160,9 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     }
     s=host->option(host->user,"rmt.fastplay");
     if (s && (!number(s,32767u,&out->fastplay) || !out->fastplay)) return false;
+    s=host->option(host->user,"rmt.duration_ms");
+    if (s && !number(s,UINT32_MAX,&out->duration_ms)) return false;
+    out->explicit_duration=s!=NULL;
     s=host->option(host->user,"rmt.clock");
     if (s && !word_equal(s,"pal") && !word_equal(s,"ntsc")) return false;
     if (s) { out->ntsc=word_equal(s,"ntsc"); out->explicit_clock=true; }
@@ -209,6 +212,7 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
         out->infinite=word_equal(s,"infinite");
         if (!out->infinite && !number(s,1000000,&out->loops)) return false;
     }
+    if (out->explicit_duration && (out->infinite || out->explicit_rmt_loops || out->control_loop)) return false;
     const char *keys[]={"rmt.tuning.pure","rmt.tuning.bass_c","rmt.tuning.bass_e"};
     uint8_t *tables[]={out->tuning.pure,out->tuning.bass_c,out->tuning.bass_e};
     const unsigned flags[]={ATARI8_RMT_TUNING_PURE,ATARI8_RMT_TUNING_BASS_C,ATARI8_RMT_TUNING_BASS_E};
@@ -478,7 +482,9 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     const Atari8RmtInfo *module_info=atari8_rmt_stream_info(codec->stream);
     uint32_t selected_duration;
     bool metadata_duration=!config.infinite && !config.explicit_rmt_loops && !config.control_loop;
-    if (metadata_duration && ((config.explicit_start_line && config.explicit_subsong) || config.song_count) &&
+    if (config.explicit_duration)
+        result=atari8_rmt_stream_set_duration(codec->stream,config.duration_ms);
+    else if (metadata_duration && ((config.explicit_start_line && config.explicit_subsong) || config.song_count) &&
         module_info->version==2u && module_info->metadata &&
         metadata_song_time(module_info,config.subsong,&selected_duration))
         result=atari8_rmt_stream_set_duration(codec->stream,selected_duration);

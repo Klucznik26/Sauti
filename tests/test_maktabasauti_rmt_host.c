@@ -67,6 +67,27 @@ static void legacy_v0_test(const maktabasauti_registry_t *registry, bool stereo)
     maktabasauti_decoder_close(decoder);
 }
 
+static void explicit_duration_test(const maktabasauti_registry_t *registry)
+{
+    uint8_t data[128]; int16_t pcm[256]; size_t got; uint64_t position;
+    maktabasauti_io_t io; maktabasauti_decoder_t *decoder=NULL;
+    maktabasauti_open_params_t params={0}; maktabasauti_stream_info_t info={0};
+    maktabasauti_option_t opts[]={{"sample_rate","8000"},{"rmt.duration_ms","101"}};
+    size_t size=fixture(data,false);
+    CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK);
+    params.struct_size=sizeof params; params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.registry=registry; params.io=io; params.options=opts; params.option_count=2;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    info.struct_size=sizeof info;
+    CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.total_frames==808);
+    CHECK(maktabasauti_decoder_seek(decoder,800,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK && position==800);
+    CHECK(maktabasauti_decoder_read(decoder,pcm,256,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==8);
+    CHECK(maktabasauti_decoder_read(decoder,pcm,1,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_EOF && got==0);
+    CHECK(maktabasauti_decoder_seek(decoder,0,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK && position==0);
+    CHECK(maktabasauti_decoder_read(decoder,pcm,256,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==256);
+    maktabasauti_decoder_close(decoder);
+}
+
 static void control_loop_option_test(const maktabasauti_registry_t *registry)
 {
     uint8_t data[128]; int16_t pcm[1000]; size_t got,needed; char text[24];
@@ -1198,6 +1219,7 @@ int main(int argc, char **argv)
     exercise(registry,false); exercise(registry,true);
     legacy_v0_test(registry,false); legacy_v0_test(registry,true);
     high_speed_test(registry);
+    explicit_duration_test(registry);
     control_loop_option_test(registry);
     write_timing_test(registry,false); write_timing_test(registry,true);
     high_track(registry,false); high_track(registry,true);

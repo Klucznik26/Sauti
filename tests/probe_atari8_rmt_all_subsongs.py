@@ -15,6 +15,7 @@ def main():
     p.add_argument('registers',type=Path)
     p.add_argument('list_subsongs',type=Path)
     p.add_argument('--frames',type=int,default=1000)
+    p.add_argument('--full-duration',action='store_true',help='compare through each ASAP TIME')
     p.add_argument('--strict-discovery',action='store_true',help='fail on unknown or different entry counts')
     args=p.parse_args()
     if not args.corpus.is_dir() or not 1<=args.frames<=120000:
@@ -22,7 +23,7 @@ def main():
     files=sorted(path for path in args.corpus.rglob('*') if path.is_file() and path.suffix.lower()=='.rmt')
     if not files: p.error('corpus contains no RMT files')
     comparator=Path(__file__).with_name('compare_atari8_rmt_registers.py')
-    checked=entries=errors=mismatched=unknown=0
+    checked=entries=errors=mismatched=unknown=duration_unknown=sampled=0
     converter=args.asapscan.resolve().with_name('asapconv')
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-subsongs-') as tmp:
         sap=Path(tmp)/'reference.sap'
@@ -52,18 +53,36 @@ def main():
                 print(f'COUNT {path.relative_to(args.corpus)}: Sauti={values[0]} ASAP={count}',flush=True)
                 continue
             if count<2: continue
+            durations=re.findall(rb'(?m)^TIME ([0-9]+):([0-9]{2})(?:\.([0-9]{1,3}))?(?: LOOP)?\r?$',header)
             checked+=1
             for song,line in enumerate(values[1:]):
-                command=[sys.executable,str(comparator),str(path),str(args.asapscan),str(args.registers),str(args.frames),
+                frames=args.frames
+                if args.full_duration:
+                    if len(durations)!=count:
+                        duration_unknown+=1
+                        print(f'UNKNOWN {path.relative_to(args.corpus)} song={song}: missing ASAP TIME',flush=True)
+                        continue
+                    minutes,seconds,fraction=durations[song]
+                    duration_ms=(int(minutes)*60+int(seconds))*1000+int(fraction.ljust(3,b'0') or b'0')
+                    ntsc=bool(re.search(rb'(?m)^NTSC\r?$',header))
+                    clock,lines=(1789773,262) if ntsc else (1773447,312)
+                    divisor=114*lines*1000
+                    frames=(duration_ms*clock+divisor-1)//divisor
+                    frames=max(frames,1)
+                    if frames>44874:
+                        duration_unknown+=1
+                        print(f'UNKNOWN {path.relative_to(args.corpus)} song={song}: {frames} frames exceeds ASAP trace limit',flush=True)
+                        continue
+                command=[sys.executable,str(comparator),str(path),str(args.asapscan),str(args.registers),str(frames),
                          '--logical','--strict','--examples','1','--song',str(song),'--start-line',str(line)]
                 run=subprocess.run(command,capture_output=True,text=True)
-                entries+=1
+                entries+=1; sampled+=frames
                 if run.returncode:
                     errors+=1
                     print(f'FAIL {path.relative_to(args.corpus)} song={song} line={line}\n{run.stdout}{run.stderr}',flush=True)
-    print(f'Checked {checked} multi-song modules, {entries} entries, {entries*args.frames} sampled rows; '
-          f'{errors} playback failures, {mismatched} count differences, {unknown} unknown')
-    if errors or (args.strict_discovery and (mismatched or unknown)): raise SystemExit(1)
+    print(f'Checked {checked} multi-song modules, {entries} entries, {sampled} sampled rows; '
+          f'{errors} playback failures, {mismatched} count differences, {unknown} unknown modules, {duration_unknown} unknown durations')
+    if errors or duration_unknown or (args.strict_discovery and (mismatched or unknown)): raise SystemExit(1)
 
 
 if __name__=='__main__':

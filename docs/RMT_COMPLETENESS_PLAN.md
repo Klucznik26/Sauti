@@ -860,3 +860,14 @@ zgodnych wierszy. Przy najdłuższym TIME 543,593 s porównanie obejmuje cały
 deklarowany czas pierwszego utworu i dalszy przebieg. Jest to porównanie
 migawek standardowego playera, nie każdego zapisu rejestru, wszystkich
 subsongów, oryginalnych zmodyfikowanych playerów ani PCM sprzętowego.
+
+Opcjonalny `probe_atari8_rmt_all_subsongs.py --full-duration` dobiera długość
+każdego porównania z osobnego TIME ASAP, przeliczając go na częstotliwość
+obrazów PAL/NTSC. Na 123 modułach o zgodnej liczbie utworów wszystkie 522
+subsongi przeszły przez pełny zadeklarowany czas: 1319793 zgodne migawki.
+Trzy moduły mają nierozstrzygnięte wyliczenie wpisów, a dwa różnią się liczbą
+wpisów wobec ASAP; nie wchodzą do tego wyniku. Nie porównano kodu ich
+oryginalnych playerów ani PCM sprzętowego. Jeden z przetestowanych subsongów
+kończy się po 4000 migawkach; próba dalszej gry poza TIME zwraca błąd danych.
+Jawne `rmt.duration_ms` pozwala aplikacji podać znany czas surowego modułu i
+uzyskać EOF, bez deklarowania, że nieznaną granicę da się wywnioskować z pliku.

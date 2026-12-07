@@ -157,6 +157,13 @@ static void v2_metadata_only(bool stereo)
       CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH);
       maktabasauti_rmt_desc.close(state); state=NULL;
     }
+    { maktabasauti_option_t duration={"rmt.duration_ms","125"};
+      h.data=saved; h.options=&duration; h.count=1; host.option=option_host;
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames==6000);
+      CHECK(maktabasauti_rmt_desc.read(state,after,128,&got)==MAKTABASAUTI_OK && got==128 &&
+            !memcmp(first,after,128u*info.channels*sizeof(int16_t)));
+      maktabasauti_rmt_desc.close(state); state=NULL;
+    }
     maktabasauti_option_t opts[]={{"rmt.loops","1"},{"rmt.text_encoding","latin1"}};
     h.data=saved; h.options=opts; h.count=2; host.option=option_host;
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK &&
@@ -1059,8 +1066,45 @@ static void extended_subsongs(bool stereo,bool all_entries)
     maktabasauti_rmt_desc.close(state); maktabasauti_rmt_desc.close(manual); CHECK(h.allocs==h.frees);
 }
 
+static void explicit_duration_test(bool stereo)
+{
+    uint8_t data[128]; Host h={0}; h.size=fixture(data,stereo); h.data=data;
+    maktabasauti_option_t opts[]={{"rmt.duration_ms","101"},{"sample_rate","44100"},{"loop","off"}};
+    h.options=opts; h.count=3;
+    maktabasauti_host_t host={0}; host.struct_size=sizeof host; host.user=&h;
+    host.alloc=alloc_host; host.free=free_host; host.map=map_host; host.option=option_host;
+    maktabasauti_stream_info_t info; void *state=NULL; size_t got; uint64_t actual;
+    int16_t pcm[256];
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(info.total_frames==4454 && info.channels==(stereo ? 2u : 1u));
+    CHECK(maktabasauti_rmt_desc.seek(state,4444,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==4444);
+    CHECK(maktabasauti_rmt_desc.read(state,pcm,128,&got)==MAKTABASAUTI_OK && got==10);
+    CHECK(maktabasauti_rmt_desc.read(state,pcm,1,&got)==MAKTABASAUTI_EOF && got==0);
+    CHECK(maktabasauti_rmt_desc.reset(state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,pcm,128,&got)==MAKTABASAUTI_OK && got==128);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    opts[0].value="0";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames==0);
+    CHECK(maktabasauti_rmt_desc.read(state,pcm,1,&got)==MAKTABASAUTI_EOF && got==0);
+    maktabasauti_rmt_desc.close(state); state=NULL;
+    const char *invalid[]={"", "-1", "4294967296", "1.5"};
+    for (unsigned i=0;i<4;++i) {
+        opts[0].value=invalid[i];
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    }
+    opts[0].value="100";
+    const char *keys[]={"loop","rmt.loops","rmt.loop_basis"};
+    const char *values[]={"on","1","control"};
+    for (unsigned i=0;i<3;++i) {
+        opts[2].key=keys[i]; opts[2].value=values[i];
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    }
+    CHECK(h.allocs==h.frees);
+}
+
 int main(void)
 {
+    explicit_duration_test(false); explicit_duration_test(true);
     for (unsigned st=0;st<2;++st) for (unsigned all=0;all<2;++all) extended_subsongs(st!=0,all!=0);
     selected_song_tags(false); selected_song_tags(true);
     allocation_open_test(false); allocation_open_test(true);

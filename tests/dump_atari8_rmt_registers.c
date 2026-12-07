@@ -202,10 +202,14 @@ int main(int argc, char **argv)
     uint64_t elapsed_cycles=0;
     for (unsigned long tick=0;tick<ticks;++tick) {
         if (logical)
-            for (unsigned call=0;call<info.engine_speed;++call)
-                if (atari8_rmt_player_register_tick(player)!=ATARI8_RMT_OK) {
+            for (unsigned call=0;call<info.engine_speed;++call) {
+                Atari8RmtResult r=atari8_rmt_player_register_tick(player);
+                if (r!=ATARI8_RMT_OK) {
+                    fprintf(stderr,"logical tick %lu call %u status %d sequence=%zu row=%u\n",
+                        tick,call,(int)r,player->song.sequence_line,player->song.pattern_row);
                     free(data); free(player); return 1;
                 }
+            }
         /* ASAP dumps at a video frame boundary, after the last instrument
          * call within that frame for multi-speed modules. */
         unsigned lines=info.metadata_ntsc ? 262u : 312u;
