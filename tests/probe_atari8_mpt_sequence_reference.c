@@ -1,8 +1,8 @@
 /* Optional local oracle: externally supplied original MPT player + labels.
  * No player bytes are included. CPU execution uses Sauti's SAP machine.
- * Sampler disabled: this compares music control only, not sound or DAC. */
+ * Sampler disabled: compares control/register values, not sound or DAC. */
 #include "../src/decoders/retro/atari8/atari8_mpt_sequence.h"
-#include "../src/decoders/retro/atari8/atari8_mpt_envelope.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_engine.h"
 #include "../src/decoders/retro/atari8/atari8_machine.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,22 +10,35 @@
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
 static const char *const names[]={"INIT","PLAY","TEMPO","ZEGAR","POZSNG","POZPTR","CZYGRC",
     "NUMPTR","PODDZW","PTRWSK","ILESPC","LICSPC","NUMSMP","ADCDZW","ADCVOL","ADRINL","ADRINH","CZEST","FRQWSK",
-    "VOLUME","LICSLP","P3MAX","P3LIC","AUDZER","AKJMPZ","PRZECH"};
+    "VOLUME","LICSLP","P3MAX","P3LIC","AUDZER","AKJMPZ","PRZECH","FREQ","NUMDZW","P1LSB","P1LIC","P1POM","P2LIC","BRANCH","TRNLIC","LICZ","BSFRQL","BSFRQH","A8"};
 enum { INIT,PLAY,TEMPO,TIMER,ORDER,ROW,ACTIVE,PATTERN,TRANSPOSE,CURSOR,SPACING,SKIP,INSTRUMENT,PITCH,VOLUME,INSTR_LO,INSTR_HI,FREQUENCY_LOOKUP,FREQUENCY_BANK,
-    ENV_VOLUME,ENV_POSITION,FADE_PERIOD,FADE_COUNTER,ENV_AUDCTL,ACTION_SITE,TEMP_CONTROL,SYMBOLS };
+    ENV_VOLUME,ENV_POSITION,FADE_PERIOD,FADE_COUNTER,ENV_AUDCTL,ACTION_SITE,TEMP_CONTROL,FREQ,NOTE_PITCH,AMOUNT,PHASE,OFFSET,DELAY,MODE,TRANSPOSE_PHASE,CALL_PHASE,BASS_LOW,BASS_HIGH,RANDOM_SITE,SYMBOLS };
 static unsigned symbols[SYMBOLS];
 typedef struct {
     Atari8Machine *machine;
-    bool seen[4]; uint8_t action[4],parameter[4];
+    bool seen[4]; uint8_t action[4],parameter[4],random[4];
+    Atari8MptWrite writes[16]; unsigned write_count;
 } EffectTrace;
 static void observe_effect(void *user,const Atari8Trace *t)
 {
-    if (t->pc!=symbols[ACTION_SITE]) return;
     EffectTrace *trace=user;
+    if (t->pc==symbols[RANDOM_SITE]+3u) {
+        CHECK(t->x<4);
+        /* Immediately after AND RANDOM: its final bus read just completed. */
+        CHECK(atari8_core_read(&trace->machine->core,0xd20a,&trace->random[t->x]));
+    }
+    if (t->pc!=symbols[ACTION_SITE]) return;
     CHECK(t->x<4 && !trace->seen[t->x]);
     trace->seen[t->x]=true;
     trace->action[t->x]=trace->machine->ram[symbols[TEMP_CONTROL]]&7u;
     trace->parameter[t->x]=t->a;
+}
+static void observe_write(void *user,uint64_t cycle,uint16_t address,uint8_t value)
+{
+    EffectTrace *trace=user;
+    (void)cycle; /* Ordering only; native writes do not yet have timestamps. */
+    CHECK(trace->write_count<16);
+    trace->writes[trace->write_count++]=(Atari8MptWrite){address,value};
 }
 static unsigned word(const uint8_t *p) { return p[0]|(unsigned)p[1]<<8; }
 static uint8_t *read_file(const char *path,size_t *size)
@@ -123,16 +136,32 @@ int main(int argc,char **argv)
     }
     m->cpu.a=2; m->cpu.x=(uint8_t)start; m->cpu.y=0;
     CHECK(atari8_machine_call(m,(uint16_t)symbols[INIT],200000)==ATARI8_MACHINE_OK);
-    Atari8MptEnvelope envelopes[4];
-    for (unsigned ch=0;ch<4;++ch) CHECK(atari8_mpt_envelope_open(&envelopes[ch],&module)==ATARI8_MPT_OK);
+    Atari8MptInstrument instrument;
+    CHECK(atari8_mpt_instrument_open(&instrument,&module)==ATARI8_MPT_OK);
+    CHECK(symbols[BASS_LOW]+256<=65536 && symbols[BASS_HIGH]+256<=65536);
+    Atari8MptBassTable bass={m->ram+symbols[BASS_LOW],m->ram+symbols[BASS_HIGH],256};
+    bool combined=variant==ATARI8_MPT_MPT || variant==ATARI8_MPT_MPD;
+    Atari8MptEngine engine;
+    if (combined) {
+        CHECK(atari8_mpt_engine_open(&engine,&module,start,count)==ATARI8_MPT_OK);
+        if (finite) CHECK(atari8_mpt_sequence_set_end_policy(&engine.sequence,ATARI8_MPT_END_TRACK0)==ATARI8_MPT_OK);
+    }
+    uint64_t ordered_writes=0,engine_calls=0;
     EffectTrace effects={0}; effects.machine=m;
-    m->observe_instruction=observe_effect; m->observer_context=&effects;
+    m->observe_instruction=observe_effect; m->observe_pokey_write=observe_write; m->observer_context=&effects;
     unsigned rows=0,orders=0;
     for (unsigned i=0;i<count;++i) {
         Atari8MptSequenceFrame frame; Atari8MptResult r=atari8_mpt_sequence_step(&seq,&frame);
         /* This is an explicit finite-container policy, not a reference CPU
          * stop. Do not execute/compare a call which would cross the boundary. */
-        if (r==ATARI8_MPT_EOF && seq.end_reason==ATARI8_MPT_ENDED_TRACK0) break;
+        if (r==ATARI8_MPT_EOF && seq.end_reason==ATARI8_MPT_ENDED_TRACK0) {
+            if (combined) {
+                Atari8MptEngineFrame end_frame;
+                CHECK(atari8_mpt_engine_step(&engine,NULL,NULL,&end_frame)==ATARI8_MPT_EOF);
+                CHECK(!memcmp(&engine.sequence,&seq,sizeof seq));
+            }
+            break;
+        }
         if (r!=ATARI8_MPT_OK) {
             fprintf(stderr,"native result=%u after %u calls next=%u row=%u timer=%u\n",
                 (unsigned)r,i,seq.next_position,seq.row,seq.timer);
@@ -143,11 +172,25 @@ int main(int argc,char **argv)
             }
             exit(1);
         }
-        Atari8MptEnvelopeFrame env_frame[4];
-        for (unsigned ch=0;ch<4;++ch)
-            CHECK(atari8_mpt_envelope_tick(&envelopes[ch],&frame.channels[ch],frame.flags[ch],frame.stopped,&env_frame[ch])==ATARI8_MPT_OK);
         memset(&effects,0,sizeof effects); effects.machine=m;
         CHECK(atari8_machine_call(m,(uint16_t)symbols[PLAY],200000)==ATARI8_MACHINE_OK);
+        Atari8MptInstrumentFrame registers;
+        if (combined) {
+            Atari8MptEngineFrame native;
+            CHECK(atari8_mpt_engine_step(&engine,effects.random,&bass,&native)==ATARI8_MPT_OK);
+            CHECK(!memcmp(&engine.sequence,&seq,sizeof seq));
+            CHECK(!memcmp(&native.control,&frame,sizeof frame));
+            compare(seq.calls,4,"write-count",native.write_count,effects.write_count);
+            for (unsigned j=0;j<native.write_count;++j) {
+                compare(seq.calls,j,"write-address",native.writes[j].address,effects.writes[j].address);
+                compare(seq.calls,j,"write-value",native.writes[j].value,effects.writes[j].value);
+            }
+            ordered_writes+=native.write_count; ++engine_calls;
+            instrument=engine.instrument; registers=native.registers;
+        } else {
+            CHECK(atari8_mpt_instrument_tick(&instrument,&frame,effects.random,&bass,&registers)==ATARI8_MPT_OK);
+        }
+        const Atari8MptEnvelopeFrame *env_frame=registers.envelopes;
         compare(seq.calls,4,"tempo",seq.tempo,m->ram[symbols[TEMPO]]);
         compare(seq.calls,4,"timer",seq.timer,m->ram[symbols[TIMER]]);
         compare(seq.calls,4,"row",seq.row,m->ram[symbols[ROW]]);
@@ -161,7 +204,7 @@ int main(int argc,char **argv)
             unsigned address=m->ram[symbols[INSTR_LO]+ch]|(unsigned)m->ram[symbols[INSTR_HI]+ch]<<8;
             unsigned expected=v->instrument_selected ? module.instruments[v->instrument].address : 0;
             compare(seq.calls,ch,"instrument-address",expected,address);
-            const Atari8MptEnvelope *env=&envelopes[ch];
+            const Atari8MptEnvelope *env=&instrument.envelopes[ch];
             compare(seq.calls,ch,"envelope-volume",env->volume,m->ram[symbols[ENV_VOLUME]+ch]);
             compare(seq.calls,ch,"envelope-cursor",env->offset,m->ram[symbols[ENV_POSITION]+ch]);
             compare(seq.calls,ch,"fade-period",env->fade_period,m->ram[symbols[FADE_PERIOD]+ch]);
@@ -171,12 +214,24 @@ int main(int argc,char **argv)
             if (effects.seen[ch]) compare(seq.calls,ch,"envelope-parameter",env_frame[ch].parameter,effects.parameter[ch]);
             if (frame.stopped) compare(seq.calls,ch,"stop-AUDC",env_frame[ch].volume,m->core.pokey[0].audc[ch]);
         }
+        compare(seq.calls,4,"call-phase",instrument.call_phase,m->ram[symbols[CALL_PHASE]]);
+        compare(seq.calls,4,"AUDCTL",registers.audctl,m->core.pokey[0].audctl);
+        for (unsigned ch=0;ch<4;++ch) {
+            const Atari8MptFrequency *f=&instrument.channels[ch];
+            const unsigned fields[]={FREQ,NOTE_PITCH,AMOUNT,PHASE,OFFSET,DELAY,FREQUENCY_BANK,MODE,TRANSPOSE_PHASE};
+            const unsigned values[]={f->frequency,f->pitch,f->amount,f->phase,f->offset,f->delay,f->bank,f->mode*4u,f->transpose_phase};
+            for (unsigned j=0;j<9;++j) compare(seq.calls,ch,names[fields[j]],values[j],m->ram[symbols[fields[j]]+ch]);
+            compare(seq.calls,ch,"AUDF",registers.audf[ch],m->core.pokey[0].audf[ch]);
+            compare(seq.calls,ch,"AUDC",registers.audc[ch],m->core.pokey[0].audc[ch]);
+        }
         rows+=frame.row_decoded; orders+=frame.pattern_started;
         if (frame.stopped) break;
     }
     printf("PASS: original MPT control state, calls=%llu rows=%u orders=%u stopped=%u boundary=%u sampler=disabled padded=%u lookups=1024 envelope_frames=%llu\n",
         (unsigned long long)seq.calls,rows,orders,(unsigned)(seq.end_reason==ATARI8_MPT_ENDED_STOP),
         (unsigned)(seq.end_reason==ATARI8_MPT_ENDED_TRACK0),(unsigned)module.padded_tracks,(unsigned long long)seq.calls*4u);
+    printf("Ordered write comparison: engine_calls=%llu ordered_writes=%llu\n",
+        (unsigned long long)engine_calls,(unsigned long long)ordered_writes);
     if (seq.end_reason==ATARI8_MPT_ENDED_TRACK0)
         puts("Finite track boundary: original code beyond the boundary was not executed; no driver-stop claim.");
     free(m); free(player); free(data); return 0;

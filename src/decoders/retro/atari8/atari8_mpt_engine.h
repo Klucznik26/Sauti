@@ -1,0 +1,37 @@
+#ifndef ATARI8_MPT_ENGINE_H
+#define ATARI8_MPT_ENGINE_H
+#include "atari8_mpt_instrument.h"
+
+typedef struct {
+    uint16_t address;
+    uint8_t value;
+} Atari8MptWrite;
+typedef struct {
+    Atari8MptSequence sequence;
+    Atari8MptInstrument instrument;
+} Atari8MptEngine;
+typedef struct {
+    Atari8MptSequenceFrame control;
+    Atari8MptInstrumentFrame registers;
+    Atari8MptWrite writes[10];
+    unsigned write_count;
+} Atari8MptEngineFrame;
+
+/* Combined MPT 2.4 step for unsampled MPT/MPD only. Borrows module/image.
+ * MD1/MD2 require a sample-aware engine and are explicitly unsupported.
+ * Sequence, envelopes, frequency state and ordered writes commit together.
+ * Missing RANDOM/bass inputs or malformed data leave state/output unchanged;
+ * callers may supply inputs and retry the very same call. RANDOM bytes must
+ * describe actual per-channel read times (no timing is inferred here).
+ * A fresh engine may select an end policy through engine.sequence.
+ * Natural EOF retains sequence end metadata without advancing instruments
+ * or publishing output. Explicit stop produces nine descending zero writes;
+ * normal calls produce ten writes, including SKCTL even for repeated values.
+ * No allocation, I/O, CPU execution, POKEY application or PCM. The write list
+ * preserves order, not bus-cycle timestamps; do not apply it at one instant
+ * as though it were a cycle-accurate renderer. */
+Atari8MptResult atari8_mpt_engine_open(Atari8MptEngine *s,
+    const Atari8Mpt *module,unsigned start_position,uint64_t call_limit);
+Atari8MptResult atari8_mpt_engine_step(Atari8MptEngine *s,
+    const uint8_t random[4],const Atari8MptBassTable *bass,Atari8MptEngineFrame *out);
+#endif

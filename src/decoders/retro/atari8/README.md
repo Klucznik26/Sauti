@@ -5356,3 +5356,311 @@ MD2 matches through its finite boundary at 3456 calls: 133824 additional
 per-channel envelope ticks with sampling disabled. Strict C99, Python/shell
 syntax and whitespace checks pass. No shared POKEY/PCM or other format
 behavior changes in this component step.
+
+### MPT instrument frequency/register values — 2026-12-07
+
+After pushed baseline `cb2d6ef`, `atari8_mpt_instrument.h/.c` combines four
+envelopes with frequency state. It executes all eight modulation modes,
+transpose steps/delay, seven envelope actions, AUDCTL contributions,
+reverse-order filter coupling and explicit paired-bass lookup. Note events
+reload cached parameters; instrument selection without a note retains them.
+Byte arithmetic and the regular transpose path's unmasked CZEST+2 lookup
+match the original profile. Stop clears register output/frequency state;
+finite EOF adds no tick. Failed ticks preserve all four channels and output.
+A future renderer must stage the sequence step as part of the same transaction.
+
+RANDOM bytes are explicit per-channel inputs representing the actual read
+times. Paired bass requires borrowed low/high tables for the chosen driver,
+with an explicit index range; absent/short inputs return UNSUPPORTED rather
+than inventing table or RANDOM values. No original driver tables are embedded
+in production code. Output is final AUDF/AUDC/AUDCTL only: bus-write timing,
+sample triggers/engine, PCM and the public MPT adapter remain outstanding.
+
+The optional oracle now compares nine frequency-state bytes per channel,
+the global call counter and final registers after every callback. An
+instruction observer captures RANDOM immediately after the original AND
+read, and the original driver image supplies bass tables including raw
+out-of-note-range indices. This validates computation with supplied inputs,
+not an independent native RANDOM-read or register-write schedule.
+
+602 deterministic cases match 275405 calls, 43601 rows, 4647 order loads,
+616448 tuning lookups and 1101620 channel ticks. Added coverage exercises
+every modulation mode with amounts 0/1/7/15 and all banks, delays, wrapping
+transpose, filter/bass combinations and selection without notes. Unit tests
+cover external-input failures, dynamic bounds, stop and atomic rollback.
+The full MPT gate, optional oracle and four local modules (10000 calls each
+for three, 3456 at the explicit finite boundary for MD2) pass ASan/UBSan
+with leak detection. The local modules add 133824 matching channel ticks.
+Sampling is disabled; CPU/hardware accuracy and PCM are not independently
+validated. No shared POKEY/PCM or other format code changes in this step.
+
+### Combined MPT/MPD engine and native NASM kernels — 2026-12-07
+
+`atari8_mpt_engine` stages sequence, envelopes, frequency state and the
+ordered write list as one transaction. A missing RANDOM/bass input,
+malformed read or limit leaves the whole call unconsumed and output
+unchanged; supplying inputs allows an exact retry. Finite EOF commits only
+sequence end metadata, without an extra instrument tick or output frame.
+This engine accepts MPT/MPD; it rejects MD1/MD2 pending sample-aware replay.
+Their existing sampler-disabled component checks are not complete playback.
+
+Normal calls preserve all ten writes, including repeats: SKCTL=3, four
+AUDF, four AUDC and AUDCTL. Explicit stop instead produces nine zero writes
+in descending address order D208..D200 without SKCTL. These are ordered
+values, not timestamps: native bus-cycle timing, RANDOM-read scheduling,
+core/PCM rendering and sample playback remain to be implemented.
+
+The eight modulation modes and seven frequency actions now run in NASM
+x86-64, SysV ABI (`sauti_mpt_modulate.asm`). Production arithmetic uses
+byte operations and borrowed module tables; no original driver code or
+tables are linked. The C equivalents under `src/portable` are differential
+test references and the PORTABLE=1 fallback. Default x86-64 tests require
+NASM; other architectures use C. Compile-time layout checks assert all nine
+state offsets and size; the assembly preserves callee-saved registers and
+declares a non-executable stack. Input validation and transaction glue
+remain C; no overall assembly percentage is claimed.
+
+524288 modulation cases plus 458752 action cases match the C reference,
+including wrapped state bytes and surrounding write canaries. Native and
+PORTABLE=1 self-contained gates pass ASan/UBSan with leak detection (the
+assembly itself is not sanitizer-instrumented). The 602-case original-code
+comparison passes with native NASM: 275405 calls overall and, for the
+MPT/MPD combined engine, 138236 calls with 1382359 matching ordered writes.
+MD1/MD2 retain component-only comparisons with sampling disabled. Unit tests
+also check whole-call retries, stop writes, finite EOF and limits.
+No shared core or other format code changes in this step.
+
+Four local modules also pass the native NASM path under ASan/UBSan with
+leak detection: three runs of 10000 calls and MD2 through its explicit
+3456-call boundary, with sampling disabled. The two MPT modules additionally
+match 200000 combined-engine writes in order.
+
+### MPT note, transpose and filter arithmetic in NASM — 2026-12-07
+
+Three further x86-64 SysV kernels in `sauti_mpt_modulate.asm` now execute
+note-parameter initialization, regular transpose with delay/modulation,
+and cross-channel filter frequency calculation. C checks module bounds and
+passes validated scalar bytes, not an unchecked instrument pointer. The
+kernels borrow the 256-byte module tuning area. Note/filter lookups mask
+pitch; regular transpose preserves the raw wrapped CZEST+2 index. Filter
+includes the original SEC ADC carry-in and leaves source state unchanged.
+The existing combined engine retains whole-call rollback semantics.
+
+Added differential cases: 393216 note initializations (all two-byte headers
+with six pitch boundaries), 1048576 transpose steps (all pitch/transpose
+pairs, four banks, delay 0/1/63/255) and 1048576 filter computations (all
+pitch/parameter pairs, four banks and offsets 0/1/127/255). Together with
+modulation/actions there are 3473408 kernel/reference comparisons. Full
+state and write canaries are checked; filter state must remain unchanged.
+
+All five kernels also run with state/tables at either edge of a page
+surrounded by PROT_NONE pages. Tables are read-only; filter source state
+is read-only too. This POSIX mmap/mprotect host test supplements the lack
+of ASan instrumentation inside assembly, including last-byte indices and
+unaligned byte-state placement. It is not an exhaustive memory-safety proof.
+Portable C equivalents remain available through PORTABLE=1; this step
+adds no new decoder family, PCM or native bus timing.
+
+Native and PORTABLE=1 gates pass ASan/UBSan with leak detection. The updated
+NASM path preserves the 602-case original-code comparison (275405 calls,
+including 138236 MPT/MPD engine calls and 1382359 ordered writes). Four local
+modules pass again: three at 10000 calls and MD2 at its explicit 3456-call
+boundary, with sampling disabled. The two MPT modules additionally match
+200000 ordered writes. No shared POKEY/PCM or other format code changes.
+
+### Checked MPT envelope execution in NASM — 2026-12-07
+
+The default x86-64 envelope path now calls `sauti_mpt_envelope_step` in
+`sauti_mpt_envelope.asm` (SysV ABI). It executes all sixteen volume/control
+pairs, byte attenuation/SPRVOL masking, note retrigger, action parameter
+selection, AUDCTL contribution, tail hold/fade, missing instruments and
+original stop semantics. C validates the outer arguments and commits staged
+state/output; the kernel validates the fixed header and used parameter
+before modifying either structure. Missing unused parameters are allowed.
+Failed kernel calls leave state/output unchanged even without the wrapper.
+
+Compile-time checks cover five state-byte offsets after the module pointer
+and all six frame bytes. Assembly preserves the module pointer/padding and
+callee-saved registers, allocates nothing and has a non-executable stack.
+The portable implementation is both a test reference and PORTABLE=1 fallback.
+It does not execute frequency actions, sample triggers or timed POKEY writes.
+
+1704448 differential cases cover attenuation bytes, all control bytes,
+all valid cursors, truncations 0..48, note restart, fade period/counter byte
+wrap, missing instruments and stop. Whole structures and surrounding
+canaries are compared; failures must preserve both original structures.
+13328 additional page-edge cases place state, output and read-only input
+at protected page boundaries, including dynamically missing parameters.
+Together with frequency kernels there are 5177856 differential cases,
+excluding protected-page checks. The assembly itself is not instrumented
+by ASan; the page protections supplement the sanitizer-enabled C tests.
+
+Native and PORTABLE=1 MPT gates pass ASan/UBSan with leak detection. The
+602-case original-code comparison retains 275405 calls, 1101620 envelope
+channel ticks and 1382359 ordered MPT/MPD engine writes. Four local modules
+also pass (three at 10000 calls, MD2 at its explicit 3456-call boundary),
+with sampling disabled. The two MPT modules additionally match 200000
+writes. This step changes no shared POKEY/PCM or other format code; native
+bus timing, sample playback and PCM integration remain outstanding.
+
+### Transactional MPT pattern row parser in NASM — 2026-12-07
+
+The sequence layer now uses `sauti_mpt_pattern.asm` (x86-64 SysV) for row
+command decoding. It handles notes, five-bit instrument selection, spacing,
+attenuation, tempo, break and FE/no-note, retaining command order, byte-wide
+transpose/cursor wrap and pre-existing flags. C still handles reverse channel
+order, order loading, skip timers, global scheduling and end policy. Shared
+pattern suffixes remain bounded by module image end, not the next pointer.
+
+All eleven channel bytes, {row,timer,tempo} and the flag byte are staged on
+the stack. Only a terminating note/FE commits them; an out-of-image read or
+256 nonterminating commands returns BAD_FORMAT/LIMIT with no partial state.
+A terminator on token 256 is valid. An absent pattern returns OK without any
+state access/write. Compile-time checks cover channel layout, event masks
+and result codes. The kernel uses no allocation, external code or callee-saved
+registers. Portable C is the fallback/reference, not the default x86-64 path.
+
+1049600 differential cases cover every two-byte prefix at cursor 0/254/255
+and transpose 0/127/255, all termination lengths/cursors, four prefix types
+with every truncation 0..256, and absence with every flag byte. Tests compare
+whole state and canaries and independently require rollback on error/absence.
+6168 additional page-edge cases protect channel/globals/flags/input bounds;
+patterns are read-only and absent-pattern state is read-only too. Total
+frequency/envelope/pattern differential coverage is 6227456 cases, excluding
+protected-page checks. ASM is not ASan-instrumented; these protections
+supplement the sanitizer-enabled C tests. No PCM or native bus timing is
+introduced by this migration.
+
+Native and PORTABLE=1 gates pass ASan/UBSan with leak detection. The updated
+pattern path retains all 602 original-code cases: 275405 calls, 43601 rows,
+4647 order loads and 1382359 ordered MPT/MPD writes. Four local modules
+pass again (three at 10000 calls, MD2 at its explicit 3456-call boundary),
+with sampling disabled; two MPT modules add 200000 matching writes. This
+step changes no shared core or other format code. Sample playback and
+native cycle scheduling remain separate outstanding work.
+
+### Bounded MPT order/jump resolution in NASM — 2026-12-07
+
+The sequence layer now calls `sauti_mpt_order.asm` (x86-64 SysV) for each
+track in channel order 0..3. The resolved position carries to later channels,
+without reloading earlier ones. It handles pattern numbers 0..63, FF jumps,
+FE stops and FF targets >=128 as stop. Logical and physical byte extents
+are distinct: only a padded save's entry starting beyond physical bytes
+is repaired as FF/FF; an incomplete physical pair is not repaired. No reads
+cross into another track. A 128-bit stack bitmap rejects zero-time cycles.
+
+Normal resolution commits pattern/transpose/order_position and clears skip
+and cursor. Stop only sets an output marker, leaving whole-sequence clearing
+to the wrapper. Errors change neither channel nor position/result bytes.
+Four-channel and combined-engine transaction semantics remain intact. The
+kernel preserves callee-saved registers, allocates nothing and uses no
+external player code. Shared voice layout and result codes are compile-time
+checked. Portable C remains the fallback/reference.
+
+979976 differential cases cover every pattern/argument byte pair at positions
+0/63/127 in both save modes, all chain lengths 1..128 from all positions,
+cycles/stops, logical/physical lengths 0..256, invalid positions, absent data
+and 4096 deterministic mutations. Whole state/canaries and failure/stop
+retention are checked. 61680 further page-edge cases protect channel, result
+and read-only track bounds; stop/error paths also use read-only caller state.
+The frequency/envelope/pattern/order total is 7207432 differential cases,
+excluding page protections. This is native code migration, not sample replay,
+bus timing or PCM integration. Assembly is not ASan-instrumented; guard pages
+supplement the sanitizer-enabled C tests.
+
+Native and PORTABLE=1 gates pass ASan/UBSan with leak detection. The updated
+order path retains all 602 original-code cases: 275405 calls, 4647 order
+loads and 1382359 ordered MPT/MPD writes. Four local modules pass again
+(three at 10000 calls, MD2 at its explicit 3456-call boundary), with sampling
+disabled. The two MPT modules additionally match 200000 writes. No shared
+core or other format code changes; sample playback and native bus timing
+remain outstanding.
+
+### New MD1 packed sample stream — 2026-12-07
+
+`atari8_mpt_md1.h/.c` adds functional one-voice MD1 sample reading.
+Open requires a compatible parsed
+MD1 module and D8/D15 bank, borrowing all immutable inputs. Missing banks
+return NEEDS_SAMPLES; MD2 and unsampled modules are unsupported.
+
+An explicit trigger accepts raw note 0..63 and channel 0..3, selects
+(note-1)&15 (no track transpose), replaces the old voice and starts at the
+upper nibble. A valid bank's unused slot stops the stream while retaining
+channel ownership. Next emits one AUDC write at D201+2*channel and a separate
+0..15 level. Upper nibble comes first; the lower step preserves the entire
+packed byte OR 10, matching original volume-only register writes. Cursor
+advances after the lower nibble, including across page boundaries. The last
+step marks `last`; subsequent EOF preserves output/state. EOF/cancel emits
+no implicit zero write. EOF retains ownership. Errors are transactional.
+
+This component requires caller-triggered instrument-31 events. Automatic
+sequence integration, physical instrument-pointer clearing, cancellation
+by conventional notes, driver startup state, D8/D15 timing, core/PCM mixing
+and MD2's distinct pitch/two-voice engine remain outstanding. The combined
+MPT engine still rejects MD1/MD2. Shared core and existing NASM are unchanged.
+
+Self-contained tests check 393216 writes with own one-/two-page samples,
+every packed byte, all raw notes/channels, replacement mid-byte, empty slots,
+cancel and atomic error/EOF handling. The new optional original-code probe
+calls external N6 and J7, comparing each DAC write and sampler end state.
+Synthetic D8/D15 banks match 1024 triggers and 442368 DAC writes; a local
+barymag.d15 bank adds 64 triggers and 65536 matching writes. It is not a
+native timing or PCM-fidelity comparison. No external bytes are bundled.
+`MPT_MD1_REFERENCE_DIR` enables this probe without rerunning the older
+sequence oracle; `MPT_REFERENCE_DIR` enables both.
+
+The native self-contained gate, PORTABLE=1 gate and the new synthetic/real-bank
+oracle comparisons pass ASan/UBSan with leak detection. Existing native
+kernels and shared core are unchanged, so the older optional 602-case music
+oracle was not rerun in this component step. The current sampler probe
+expects sample addresses >=4000 and outside the I/O window, to avoid
+clobbering its external guest code/header; the native reader does not map
+bank data into guest RAM and has no such placement restriction.
+
+### MD1 sequence/instrument/sample controller — 2026-12-07
+
+`atari8_mpt_md1_player` now combines music sequencing, instruments and the
+sample stream for MD1 with a required D8/D15 bank. Notes run in channel
+order 3..0. Instrument 31 triggers the raw-note sample and clears the live
+instrument pointer. This clearing persists across callbacks; selection
+without a note restores a present pointer without retriggering. A normal
+note releases sample ownership only on its channel and with a live pointer.
+Missing instruments do not cancel. Initial owner is channel 0, matching
+INIT's KANSMP clearing. EOF and empty sample slots retain ownership.
+
+Music writes omit the owner's AUDC even while sampling is inactive. The
+frame exposes trigger/cancel/live-pointer/suppression masks. Its control
+snapshot is sequence intent; the live mask is actual pointer availability.
+The register frame's AUDC contribution for a suppressed channel is not the
+held hardware latch; only the write list should be applied. Explicit stop
+clears live pointers, disables sampling and emits nine descending zero writes.
+Finite music EOF does not add a tick or discard a pending sample.
+
+A step stages sequence, controller and instruments together. Failure after
+a sample trigger rolls everything back, preserving even a half-read old
+sample for retry. `next_sample` is scheduled separately by the caller;
+native read/write timing, automatic sample clock, PCM and MD2 remain pending.
+No existing assembly kernels or shared core change in this step.
+
+Unit coverage includes simultaneous notes, selection without notes, absent
+instruments, ended/empty samples, conventional cancellation, stop, finite
+EOF and missing RANDOM after a pending trigger, with whole-call retries.
+The optional MD1 oracle now executes full PLAY, checks every ordered write,
+active/owner state and instrument pointers, then drains a sample through
+original J7 while comparing DAC writes. Draining is at callback boundaries,
+not an interrupt-accurate sample clock. Guest-only bank relocation avoids
+module/sample overlap; native input bytes remain untouched.
+Four D8/D15 synthetic music scenarios match 68 calls, 626 ordered writes
+and 8192 DAC writes; the earlier 1024 direct triggers and 442368 sample
+writes also remain matched. Real module+bank comparison accepts:
+
+    build/mpt-regression/md1-reference PLAYER.obx LABELS md1 SONG.md1 d15 BANK.d15
+
+Native and PORTABLE=1 gates pass ASan/UBSan with leak detection. The native
+oracle also matches the complete local barymag.md1+barymag.d15 pair for
+1000 PLAY calls, 9336 ordered music writes and 82432 DAC writes, with the
+sampler enabled. Samples are drained between callbacks, so this is not a
+clock/interrupt placement or PCM-fidelity claim. The combined music probe
+currently requires compact module storage and room to relocate its guest
+bank; the native controller imposes no guest-RAM placement requirement.
+Shared core, existing NASM kernels and other format code remain unchanged.

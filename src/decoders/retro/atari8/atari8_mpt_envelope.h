@@ -19,7 +19,8 @@ typedef struct {
  * caller must implement them before treating this as a register renderer.
  * No pitch effects, POKEY writes, sample engine or PCM here.
  * Accesses are bounded by the module image, not inferred object spans.
- * Failed operations leave state/output unchanged. */
+ * Default x86-64 execution uses a checked NASM kernel; C is the portable
+ * fallback/reference. Failed operations leave state/output unchanged. */
 Atari8MptResult atari8_mpt_envelope_open(Atari8MptEnvelope *s,const Atari8Mpt *module);
 Atari8MptResult atari8_mpt_envelope_tick(Atari8MptEnvelope *s,
     const Atari8MptChannel *voice,uint8_t events,bool stopped,Atari8MptEnvelopeFrame *out);

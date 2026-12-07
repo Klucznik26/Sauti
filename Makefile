@@ -175,7 +175,7 @@ test-atari8-vgm:
 	sh tests/run_atari8_vgm_tests.sh
 
 test-atari8-mpt:
-	sh tests/run_atari8_mpt_tests.sh
+	PORTABLE="$(PORTABLE)" NASM="$(NASM)" sh tests/run_atari8_mpt_tests.sh
 
 test-atari8-rmt-sap: test-atari8-pokey-formats
 
@@ -184,7 +184,7 @@ test-atari8-pokey-formats:
 	sh tests/run_atari8_sap_tests.sh
 	sh tests/run_atari8_lzss_tests.sh
 	sh tests/run_atari8_vgm_tests.sh
-	sh tests/run_atari8_mpt_tests.sh
+	PORTABLE="$(PORTABLE)" NASM="$(NASM)" sh tests/run_atari8_mpt_tests.sh
 
 $(OBJDIR):
 	mkdir -p $@

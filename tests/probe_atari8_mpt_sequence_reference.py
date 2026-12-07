@@ -73,17 +73,19 @@ def fixture(rows, tempo, seed, *, padded=False, crossed=False, gap=False, blank=
 
 
 def envelope_fixture(seed, *, action=0, slot=0, volume=0xaf, attenuation=0, fade=2,
-                     switch=False, stop=False):
+                     switch=False, stop=False, mode=0, amount=0, delay_bank=0x10,
+                     transpose=(0, 0, 0, 0), audctl=0x64):
     data = bytearray(fixture(1 if stop else 64, 2 if stop else 6, seed))
     address = struct.unpack_from('<H', data, 6)[0]
     offset = address-0x4000+6
     for step in range(16):
         data[offset+2*step] = volume
         data[offset+2*step+1] = (slot<<5)|0x18|action
-    data[offset+32] = 0  # Frequency/modulation engine is outside this comparison.
-    data[offset+33] = 0x10
+    data[offset+32] = (mode<<4)|amount
+    data[offset+33] = delay_bank
     data[offset+34] = fade
-    data[offset+35] = 0x64
+    data[offset+35] = audctl
+    data[offset+36:offset+40] = bytes(transpose)
     for i in range(8):
         data[offset+40+i] = (i*23+action)&255
     for channel in range(4):
@@ -171,7 +173,20 @@ def main():
         for attenuation in range(16):
             cases.append((f'envelope-volume-{volume}-{attenuation}',
                           envelope_fixture(0x564f4c, volume=volume, attenuation=attenuation), 0))
-    calls = rows = orders = lookups = envelopes = 0
+    for mode in range(8):
+        for amount in (0, 1, 7, 15):
+            for bank in range(4):
+                cases.append((f'frequency-{mode}-{amount}-{bank}', envelope_fixture(
+                    0x46524551, mode=mode, amount=amount, delay_bank=(bank<<4)|3,
+                    transpose=(0, 63, 128, 255), audctl=0x76), 0))
+    for delay in (0, 1, 15):
+        for audctl in (0, 2, 4, 6, 0x10, 0x16, 0xff):
+            cases.append((f'frequency-coupling-{delay}-{audctl}', envelope_fixture(
+                0x434f5550, mode=6, amount=7, delay_bank=delay,
+                transpose=(255, 0, 64, 128), audctl=audctl), 0))
+    cases.append(('frequency-selection-without-note', envelope_fixture(
+        0x53454c, switch=True, mode=7, amount=15, transpose=(255, 128, 63, 0)), 0))
+    calls = rows = orders = lookups = envelopes = engine_calls = writes = 0
     with tempfile.TemporaryDirectory(prefix='sauti-mpt-control-') as name:
         directory = Path(name)
         for i, (label, data, start) in enumerate(cases):
@@ -202,7 +217,12 @@ def main():
             if not match:
                 raise SystemExit(f'{label}: missing envelope comparison summary')
             envelopes += int(match.group(1))
-    print(f'PASS: original MPT control/envelope oracle: cases={len(cases)} calls={calls} rows={rows} orders={orders} tuning_lookups={lookups} envelope_frames={envelopes}, sampler disabled')
+            match = re.search(r'engine_calls=(\d+) ordered_writes=(\d+)', result.stdout)
+            if not match:
+                raise SystemExit(f'{label}: missing ordered-write comparison summary')
+            a, b = map(int, match.groups())
+            engine_calls += a; writes += b
+    print(f'PASS: original MPT control/envelope/frequency oracle: cases={len(cases)} calls={calls} rows={rows} orders={orders} tuning_lookups={lookups} envelope_frames={envelopes} engine_calls={engine_calls} ordered_writes={writes}, sampler disabled')
 
 
 if __name__ == '__main__':

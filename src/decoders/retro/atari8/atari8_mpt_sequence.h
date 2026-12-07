@@ -40,7 +40,9 @@ typedef struct {
 
 /* Music-control layer for the original MPT 2.4 profile, no instruments,
  * sample triggering, POKEY writes or PCM yet. One step = one player call;
- * call_scanlines supplies MPT/MPD scheduling to a future renderer.
+ * call_scanlines supplies MPT/MPD scheduling to a future renderer. Row
+ * commands and per-track order/jump resolution use checked NASM on x86-64,
+ * portable C on other/PORTABLE hosts.
  * MD1/MD2 control parsing alone does not waive their sample-bank requirement.
  * Preserve raw 8-bit timer/transpose/cursor behavior, including wrapping.
  * Mandatory finite call limit. Bounded logical tracks and module image:

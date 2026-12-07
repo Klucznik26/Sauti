@@ -1,5 +1,5 @@
 #!/bin/sh
-# Music ProTracker layout/control/envelope components, not PCM conformance.
+# Music ProTracker layout/control/envelope/frequency components, not PCM conformance.
 set -eu
 cd "$(dirname "$0")/.."
 CC=${CC:-cc}
@@ -7,6 +7,69 @@ ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1}
 export ASAN_OPTIONS
 out=build/mpt-regression
 mkdir -p "$out"
+case "${PORTABLE:-0}:$(uname -m)" in
+    0:x86_64)
+        "${NASM:-nasm}" -f elf64 src/decoders/retro/atari8/sauti_mpt_modulate.asm -o "$out/modulate.o"
+        "${NASM:-nasm}" -f elf64 src/decoders/retro/atari8/sauti_mpt_envelope.asm -o "$out/envelope-kernel.o"
+        "${NASM:-nasm}" -f elf64 src/decoders/retro/atari8/sauti_mpt_pattern.asm -o "$out/pattern-kernel.o"
+        "${NASM:-nasm}" -f elf64 src/decoders/retro/atari8/sauti_mpt_order.asm -o "$out/order-kernel.o"
+        printf '%s\n' 'MPT kernels: NASM x86-64'
+        ;;
+    *)
+        "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+            -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+            -c src/portable/sauti_mpt_modulate_portable.c -o "$out/modulate.o"
+        "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+            -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+            -c src/portable/sauti_mpt_envelope_portable.c -o "$out/envelope-kernel.o"
+        "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+            -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+            -c src/portable/sauti_mpt_pattern_portable.c -o "$out/pattern-kernel.o"
+        "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+            -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+            -c src/portable/sauti_mpt_order_portable.c -o "$out/order-kernel.o"
+        printf '%s\n' 'MPT kernels: portable C'
+        ;;
+esac
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    -Dsauti_mpt_modulate=sauti_mpt_modulate_reference \
+    -Dsauti_mpt_action=sauti_mpt_action_reference \
+    -Dsauti_mpt_note=sauti_mpt_note_reference \
+    -Dsauti_mpt_transpose=sauti_mpt_transpose_reference \
+    -Dsauti_mpt_filter=sauti_mpt_filter_reference \
+    -c src/portable/sauti_mpt_modulate_portable.c -o "$out/modulate-reference.o"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_kernels.c "$out/modulate.o" "$out/modulate-reference.o" -o "$out/kernels"
+"$out/kernels"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    -Dsauti_mpt_envelope_step=sauti_mpt_envelope_reference \
+    -c src/portable/sauti_mpt_envelope_portable.c -o "$out/envelope-reference.o"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_envelope_kernel.c "$out/envelope-kernel.o" \
+    "$out/envelope-reference.o" -o "$out/envelope-kernel"
+"$out/envelope-kernel"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    -Dsauti_mpt_pattern=sauti_mpt_pattern_reference \
+    -c src/portable/sauti_mpt_pattern_portable.c -o "$out/pattern-reference.o"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_pattern_kernel.c "$out/pattern-kernel.o" \
+    "$out/pattern-reference.o" -o "$out/pattern-kernel"
+"$out/pattern-kernel"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    -Dsauti_mpt_order=sauti_mpt_order_reference \
+    -c src/portable/sauti_mpt_order_portable.c -o "$out/order-reference.o"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_order_kernel.c "$out/order-kernel.o" \
+    "$out/order-reference.o" -o "$out/order-kernel"
+"$out/order-kernel"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     tests/test_atari8_mpt.c src/decoders/retro/atari8/atari8_mpt.c -o "$out/layout"
@@ -14,13 +77,43 @@ mkdir -p "$out"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     tests/test_atari8_mpt_sequence.c src/decoders/retro/atari8/atari8_mpt.c \
-    src/decoders/retro/atari8/atari8_mpt_sequence.c -o "$out/sequence"
+    src/decoders/retro/atari8/atari8_mpt_sequence.c "$out/pattern-kernel.o" "$out/order-kernel.o" -o "$out/sequence"
 "$out/sequence"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     tests/test_atari8_mpt_envelope.c src/decoders/retro/atari8/atari8_mpt.c \
-    src/decoders/retro/atari8/atari8_mpt_envelope.c -o "$out/envelope"
+    src/decoders/retro/atari8/atari8_mpt_envelope.c "$out/envelope-kernel.o" -o "$out/envelope"
 "$out/envelope"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_instrument.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_envelope.c \
+    src/decoders/retro/atari8/atari8_mpt_instrument.c "$out/modulate.o" "$out/envelope-kernel.o" -o "$out/instrument"
+"$out/instrument"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_engine.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_sequence.c \
+    src/decoders/retro/atari8/atari8_mpt_envelope.c \
+    src/decoders/retro/atari8/atari8_mpt_instrument.c \
+    src/decoders/retro/atari8/atari8_mpt_engine.c "$out/order-kernel.o" "$out/pattern-kernel.o" "$out/modulate.o" "$out/envelope-kernel.o" -o "$out/engine"
+"$out/engine"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_md1.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_md1.c -o "$out/md1"
+"$out/md1"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_md1_player.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_md1.c \
+    src/decoders/retro/atari8/atari8_mpt_md1_player.c \
+    src/decoders/retro/atari8/atari8_mpt_sequence.c \
+    src/decoders/retro/atari8/atari8_mpt_instrument.c \
+    src/decoders/retro/atari8/atari8_mpt_envelope.c \
+    "$out/order-kernel.o" "$out/pattern-kernel.o" "$out/modulate.o" \
+    "$out/envelope-kernel.o" -o "$out/md1-player"
+"$out/md1-player"
 if [ -n "${MPT_REFERENCE_DIR:-}" ]; then
     "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
         -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
@@ -28,6 +121,8 @@ if [ -n "${MPT_REFERENCE_DIR:-}" ]; then
         src/decoders/retro/atari8/atari8_mpt.c \
         src/decoders/retro/atari8/atari8_mpt_sequence.c \
         src/decoders/retro/atari8/atari8_mpt_envelope.c \
+        src/decoders/retro/atari8/atari8_mpt_instrument.c \
+        src/decoders/retro/atari8/atari8_mpt_engine.c "$out/order-kernel.o" "$out/pattern-kernel.o" "$out/modulate.o" "$out/envelope-kernel.o" \
         src/decoders/retro/atari8/atari8_cpu.c \
         src/decoders/retro/atari8/atari8_machine.c \
         src/decoders/retro/atari8/atari8_core.c \
@@ -36,4 +131,23 @@ if [ -n "${MPT_REFERENCE_DIR:-}" ]; then
     "${PYTHON:-python3}" tests/probe_atari8_mpt_sequence_reference.py \
         "$out/reference" "$MPT_REFERENCE_DIR/mpt.obx" "$MPT_REFERENCE_DIR/mpt.labels"
 fi
-printf '%s\n' 'PASS: self-contained MPT layout/control/envelope suite (no PCM player yet)'
+md1_ref=${MPT_MD1_REFERENCE_DIR:-${MPT_REFERENCE_DIR:-}}
+if [ -n "$md1_ref" ]; then
+    "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+        -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+        tests/probe_atari8_mpt_md1_reference.c \
+        src/decoders/retro/atari8/atari8_mpt.c \
+        src/decoders/retro/atari8/atari8_mpt_md1.c \
+        src/decoders/retro/atari8/atari8_mpt_md1_player.c \
+        src/decoders/retro/atari8/atari8_mpt_sequence.c \
+        src/decoders/retro/atari8/atari8_mpt_instrument.c \
+        src/decoders/retro/atari8/atari8_mpt_envelope.c \
+        "$out/order-kernel.o" "$out/pattern-kernel.o" "$out/modulate.o" "$out/envelope-kernel.o" \
+        src/decoders/retro/atari8/atari8_cpu.c \
+        src/decoders/retro/atari8/atari8_machine.c \
+        src/decoders/retro/atari8/atari8_core.c \
+        src/decoders/retro/atari8/atari8_pokey.c \
+        src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/md1-reference"
+    "$out/md1-reference" "$md1_ref/mpt.obx" "$md1_ref/mpt.labels"
+fi
+printf '%s\n' 'PASS: self-contained MPT layout/control/envelope/frequency suite (no PCM player yet)'

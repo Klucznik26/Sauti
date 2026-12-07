@@ -363,3 +363,97 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
   z samplerem wyłączonym. Testy MPT i porównania przeszły ASan/UBSan z kontrolą
   wycieków. Pełne częstotliwości/modulacja, sampler, PCM i publiczny adapter
   MPT pozostają do dodania; inne rodziny i wspólny model dźwięku są bez zmian.
+
+- 2026-12-07, po wypchnięciu `cb2d6ef`: dodano obliczanie częstotliwości
+  instrumentów MPT 2.4: osiem trybów modulacji, siedem działań, transpozycję,
+  opóźnienie, sprzężenie filtrów, parowanie basu i końcowe AUDF/AUDC/AUDCTL.
+  RANDOM oraz tablice konkretnego drivera są jawnymi danymi wejściowymi.
+  602 przypadki dają 275405 zgodnych wywołań i 1101620 kroków kanałowych
+  względem oryginalnego playera. Cztery lokalne moduły dają kolejne 133824
+  kroki przy wyłączonym samplerze. Bramka MPT i porównania przechodzą
+  ASan/UBSan z wykrywaniem wycieków. Pozostają harmonogram zapisów, sampler,
+  PCM i publiczny adapter; wspólny POKEY/PCM i pozostałe rodziny są bez zmian.
+
+- 2026-12-07: zgodnie z priorytetem ASM osiem trybów modulacji i siedem
+  działań częstotliwości MPT wykonuje teraz NASM x86-64; C pozostaje wzorcem
+  testowym i wariantem PORTABLE. 983040 porównań daje zgodne wyniki.
+  Połączony silnik MPT/MPD zatwierdza sekwencer, instrumenty i zapisy razem,
+  umożliwiając ponowienie całego kroku po uzupełnieniu brakujących wejść.
+  1382359 uporządkowanych zapisów pasuje do oryginalnego kodu; jawny stop
+  ma osobną kolejność zerowania. Natywna/przenośna regresja i porównania
+  oryginalnego kodu przechodzą ASan/UBSan z kontrolą wycieków. MD1/MD2 nie
+  przechodzą przez ten silnik bez implementacji samplera. Dokładne czasy
+  magistrali i PCM pozostają do dodania; inne rodziny i wspólny rdzeń są
+  bez zmian. Zakres nadal obejmuje pięć rodzin.
+
+- 2026-12-07: do NASM przeniesiono też inicjalizację parametrów nuty MPT,
+  transpozycję z opóźnieniem i obliczanie częstotliwości kanału zależnego
+  od filtra. Kontrola granic w C poprzedza wejście do jądra. Łączna liczba
+  porównań ASM z C wzrosła do 3473408; dodano testy przy chronionych stronach
+  pamięci i tablice tylko do odczytu. Natywna/przenośna bramka przechodzi
+  ASan/UBSan z kontrolą wycieków. 602 przypadki oryginalnego kodu nadal
+  daje 275405 zgodnych wywołań i 1382359 zapisów silnika MPT/MPD; cztery
+  lokalne moduły też przechodzą przy wyłączonym samplerze. Zakres nadal
+  obejmuje pięć rodzin; wspólny rdzeń jest bez zmian. Czasowanie magistrali,
+  sampler i PCM MPT pozostają do dodania.
+
+- 2026-12-07: wykonanie obwiedni MPT przeniesiono do NASM x86-64: kroki,
+  tłumienie, restart nuty, deskryptory działań, AUDCTL, podtrzymanie/fade,
+  brak instrumentu i stop. Jądro samo sprawdza długość nagłówka i używany
+  parametr przed zmianą stanu lub wyniku. Dodano 1704448 porównań z C
+  i 13328 przypadków na chronionych stronach pamięci; łącznie arytmetyka
+  częstotliwości i obwiednie mają 5177856 porównań z C. Natywna/przenośna
+  bramka przechodzi ASan/UBSan z kontrolą wycieków. 602 przypadki i cztery
+  lokalne moduły nadal pasują do oryginalnego kodu z samplerem wyłączonym.
+  Pozostałe cztery rodziny i wspólny rdzeń są bez zmian; pozostają dokładne
+  czasy magistrali, sampler i PCM MPT.
+
+- 2026-12-07: parser wiersza patternu MPT przeniesiono do NASM x86-64.
+  Jądro wykonuje polecenia z kontrolą granic, limitem 256 bajtów i lokalnym
+  zatwierdzaniem kanału, wspólnych liczników oraz flag. Dodano 1049600
+  porównań z C i 6168 przypadków na chronionych stronach pamięci; łącznie
+  jądra mają 6227456 porównań z C. Bramka natywna i PORTABLE=1 przechodzą
+  ASan/UBSan z kontrolą wycieków. 602 przypadki zachowują 275405 zgodnych
+  wywołań i 1382359 zapisów MPT/MPD; cztery lokalne moduły również pasują
+  do oryginału przy wyłączonym samplerze. Ładowanie ścieżek i harmonogram
+  pozostają w C. Wspólny rdzeń oraz pozostałe rodziny są bez zmian;
+  czasowanie magistrali, sampler i PCM MPT nadal wymagają pracy.
+
+- 2026-12-07: rozwiązywanie pozycji i skoków pojedynczej ścieżki MPT wykonuje
+  teraz NASM x86-64. Jądro rozróżnia długość logiczną i fizyczną, naprawę
+  historycznego zapisu, jawny stop, nieobsługiwane numery i cykle bez czasu.
+  Błąd nie zmienia kanału ani wyniku; stop przekazuje znacznik do opakowania.
+  Dodano 979976 porównań z C i 61680 przypadków chronionych stron pamięci;
+  jądra mają łącznie 7207432 porównania z C. Bramka natywna i PORTABLE=1
+  przechodzą ASan/UBSan z kontrolą wycieków. 602 przypadki zachowują zgodność
+  275405 wywołań i 1382359 zapisów MPT/MPD; cztery lokalne moduły również
+  pasują do oryginału przy wyłączonym samplerze. Koordynacja kanałów i zegar
+  pozostają w C. Wspólny rdzeń i pozostałe rodziny są bez zmian; pozostają
+  czasowanie magistrali, sampler i PCM MPT.
+
+- 2026-12-07: dodano nową funkcjonalność samplera MD1, bez dalszego
+  przenoszenia istniejącego kodu do ASM. Komponent czyta próbki D8/D15,
+  wybiera slot z surowej nuty, obsługuje ręczne wyzwolenie/wymianę/anulowanie
+  jednego głosu i wystawia kolejne zapisy DAC z poprawną kolejnością
+  półbajtów oraz końcem bez dopisanego zerowania. Brak banku nadal jest
+  błędem. 393216 zapisów sprawdza własny test; nowy oracle oryginalnego
+  samplera daje 1024 zgodne wyzwolenia i 442368 zapisów, a barymag.d15
+  dodatkowe 64 wyzwolenia i 65536 zapisów. Bramka natywna, PORTABLE=1
+  i te porównania przechodzą ASan/UBSan z kontrolą wycieków. Automatyczna
+  integracja poleceń, własność kanału, harmonogram D8/D15, MD2 i PCM
+  pozostają do dodania; połączony engine nadal odrzuca MD1/MD2. Inne rodziny,
+  istniejące jądra ASM i wspólny rdzeń są bez zmian.
+
+- 2026-12-07: dodano kontroler MD1 łączący sekwencer, instrumenty i strumień
+  próbek. Instrument 31 wyzwala próbkę i usuwa rzeczywisty wskaźnik
+  instrumentu; wybór bez nuty przywraca wskaźnik, zwykła nuta z dostępnym
+  instrumentem anuluje próbkę na własnym kanale. Koniec/pusty slot zachowuje
+  własność i pomijanie AUDC. Błędy cofają cały krok także z częściowo
+  odczytaną próbką; jawny stop i skończony EOF mają odrębne zachowanie.
+  Bramka natywna i PORTABLE=1 przechodzą ASan/UBSan z kontrolą wycieków.
+  Nowy oracle pełnego PLAY daje 68 zgodnych wywołań syntetycznych oraz
+  1000 dla barymag.md1+d15, z 9336 zapisami muzycznymi i 82432 zapisami DAC
+  w rzeczywistym zestawie. Sampler jest włączony, ale opróżniany między
+  callbackami: zegar, przerwania w środku próbki i PCM nadal wymagają pracy.
+  Sonda relokuje bank tylko w RAM gościa. MD2 pozostaje osobnym etapem;
+  inne rodziny, istniejące jądra ASM i wspólny rdzeń są bez zmian.
