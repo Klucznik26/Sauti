@@ -28,7 +28,9 @@ typedef struct {
  * hardware latch for a suppressed channel. writes is the ordered write list.
  * No native bus timing, automatic sample clock, PCM, MD2 or public adapter.
  * Caller schedules next_sample between music steps. It can drain a pending
- * sample after finite music EOF; explicit stop instead disables it. */
+ * sample after finite music EOF; explicit stop instead disables it. A clock
+ * interrupted after upper STA can still emit one in-flight lower write:
+ * sampler.active alone is not the clock's event-EOF condition. */
 Atari8MptResult atari8_mpt_md1_player_open(Atari8MptMd1Player *s,
     const Atari8Mpt *module,const Atari8MptBank *bank,unsigned position,uint64_t limit);
 Atari8MptResult atari8_mpt_md1_player_step(Atari8MptMd1Player *s,

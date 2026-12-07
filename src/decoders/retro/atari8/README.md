@@ -5664,3 +5664,162 @@ clock/interrupt placement or PCM-fidelity claim. The combined music probe
 currently requires compact module storage and room to relocate its guest
 bank; the native controller imposes no guest-RAM placement requirement.
 Shared core, existing NASM kernels and other format code remain unchanged.
+
+### Continuous MD1 sample-loop clock — after pushed 8de63ec
+
+`atari8_mpt_md1_clock` adds master-cycle timestamps for an uninterrupted
+original MPT 2.4 J7 sample loop after a fresh trigger. D8 retains two WSYNC
+stores per nibble; D15 replaces the first with three NOPs. AUDC writes land
+five cycles after the scanline boundary, 228/114 cycles apart. First-write
+phase includes loop setup and WSYNC's strictly next boundary; nominal
+8/15 kHz constants are not substituted. `finish_cycle` includes final
+pointer update/RTS or the inactive loop's return without writes.
+
+Open receives the boundary before J7's first instruction, without host JSR
+bookkeeping cycles. Active input must be freshly triggered. Next commits
+the clock and the supplied sample stream together, returning a write's
+bus-completion cycle. Outside changes to the stream are rejected. Restart
+after trigger/cancel/music intervention; interrupted-loop continuation is
+not modeled. Entire-burst timestamp overflow is checked before open, and
+errors/EOF preserve state/output.
+
+This scope excludes interrupts, DMA/refresh stalls, PLAY execution timing,
+POKEY application and PCM. It is not yet a full MD1 playback scheduler.
+The unit test checks 1400832 timed writes across all 114 entry phases,
+both modes/channels, page boundaries, EOF, interruption guards and overflow.
+The external-player oracle now sweeps entry phases and compares every DAC
+write cycle plus J7 return time: 1024 bursts and 442368 writes, with all
+114 phases covered in D8 and D15. This uses Sauti's CPU/WSYNC profile, not
+an independent hardware-accuracy proof. Existing assembly/core are unchanged.
+
+Native and PORTABLE=1 gates pass ASan/UBSan with leak detection. Native
+oracle timing also matches 64 bursts/65536 DAC writes from barymag.d15,
+including multi-page samples and final return times. The 68 synthetic music
+callbacks still match with boundary-drained samples; no music-interrupt
+clock model is claimed. Connecting timed sample events to music/PCM is
+still outstanding. No existing NASM or shared sound code changes here.
+
+### Native PCM audition of one MD1 sample — 2026-12-07
+
+`atari8_mpt_md1_pcm` connects the continuous J7 sample clock to the shared
+mono POKEY and PCM integrator. It requires MD1+D8/D15, accepts raw note and
+DAC channel, and executes no CPU or music callbacks. Clean startup at cycle
+0 makes this a sample audition, not full-song playback. The other channels
+remain silent. Output supports 8000..192000 Hz, PAL/exact 1789772.5 Hz NTSC,
+linear digital sum and optional shared DC blocking, with no added gain or
+analog curve. Inputs are borrowed; there is no allocation or file I/O.
+
+Each cycle integrates the previous level, advances the chip, then applies
+a due DAC write at the end of its bus cycle. Length counts only complete
+PCM frames through J7 return. The last read drains the fractional tail
+without zero/fade writes; a zero-frame inactive burst is drained at open.
+EOF preserves state/output. Open/read/seek errors are transactional, and
+seek replays exactly from clean startup, including backward and after EOF.
+The internal stream cursor is prefetched; it is not the applied hardware
+write position. `cycle` and the pending event define that boundary.
+
+96 self-contained cases cover D8/D15, PAL/exact NTSC, 8/44.1/48/192 kHz,
+DC on/off, channels, one-/two-page samples, empty slots, event-queue rollback,
+tails and seek/reset. Active cases compare 344564 frames with a scalar
+volume-only trace. The external-player probe additionally compares every
+PCM frame and final core/integrator state after executing original J7 from
+the same clean sound state: 96 cases/344572 matched frames including short
+empty bursts. Both sides use Sauti's sound model, so this validates native
+event integration, not independent analog/hardware fidelity.
+No shared core or existing NASM changes. Full-song MD1 still needs music
+callback/interrupt scheduling and continuous instrument mixing; the public
+decoder registry is unchanged.
+
+Native and PORTABLE=1 gates pass ASan/UBSan with leak detection. The native
+PCM oracle also matches 4740 frames from the first barymag.d15 sample at
+PAL/48 kHz with DC blocking, including final sound state. Previous MD1
+sample/clock/music checks still pass. The unchanged older 602-case music
+oracle was not rerun in this component step.
+
+### MD1 J7 checkpoints and music interventions — 2026-12-07
+
+The sample clock now reports the J7 entry after a complete byte: five cycles
+after the low-nibble write normally, eighteen at a nonfinal page boundary.
+There is no checkpoint after the final byte or an upper nibble. A caller
+can reach this point, run music while preserving CPU registers, then resume
+at a supplied absolute cycle. Resume keeps a continuing byte position or
+accepts a retriggered/cancelled stream, rephases WSYNC and validates the whole
+new tail before commit. Continuing J7 takes its shorter path rather than
+repeating note initialization. Fresh open retains its original restrictions.
+
+912 unit cases cover all 114 resumed entry phases, D8/D15, byte positions
+1/255/256/511, 467400 tail writes, retrigger/cancel, EOF and error/overflow
+retention. The optional oracle steps original J7 to a checkpoint, executes
+full PLAY, restores registers while retaining RAM changes, and checks each
+following DAC byte/address/cycle against native control+clock. Synthetic
+cases match 68 intervening music calls, 30 J7 checkpoints and 2100 timed DAC
+writes. With older continuous-drain cases, totals are 136 calls/1252 music
+writes/10292 DAC writes. The original uninterrupted clock's 442368 timed
+writes remain a separate passing check.
+
+Real barymag.md1+d15 additionally matches 1000 intervening music calls,
+663 checkpoints and 5902 timed DAC writes; its older 1000-call continuous
+comparison still passes. Native/PORTABLE=1 gates pass ASan/UBSan with leak
+detection, and all 96 uninterrupted sample-PCM comparisons remain matched
+(344572 frames). No existing NASM or shared sound code changes.
+
+Scope remains explicit: only full-byte J7 checkpoints, with externally
+supplied PLAY elapsed time. Host register saving/restoring has no simulated
+hardware ISR cost. Arbitrary instruction/half-byte interrupt phases, native
+callback-duration modeling and continuous song PCM are still outstanding.
+The API does not move real interrupt deadlines to convenient checkpoints.
+
+### MD1 resume immediately after upper-nibble STA — 2026-12-07
+
+The clock now exposes a second precise checkpoint: after upper STA, before
+the lower-byte LDA. `resume_half` takes the final keep/trigger/cancel action,
+preserves interrupted X/Y and rephases WSYNC. A transient lower write always
+targets the old channel, even after cancellation/stop. A trigger reads the
+new sample at old Y before J7 restarts it. At Y=255, pointer advancement can
+finish a newly triggered one-page sample or skip the first page of a longer
+one. The clock preserves pending fresh initialization across another J7
+intervention; sensitive WSYNC entry phases explicitly test this path.
+
+The transient is emitted by next even if the logical sampler is inactive.
+The clock's remaining count, not sampler.active, governs pending events.
+Clock/stream/output updates remain transactional. For an empty-slot trigger,
+the original lower-byte read is guest zero-page RAM. A supplied unmapped_byte
+is required; missing input returns UNSUPPORTED rather than inventing zero.
+The oracle reads actual guest RAM. Native integration will need that memory
+state or a read callback for this case.
+
+5700 unit cases check 1989300 writes across all entry phases, both modes,
+old positions 0/1/254/255/511, keep/cancel/retrigger/empty, old/new channels,
+page skips, a subsequent fresh J7 and time/overflow failures. Original-code
+scenarios preserve A/X/Y/P, run full PLAY and resume the exact interrupted
+PC. They force retriggers/empty/cancel at Y=255 and explicit stop. Synthetic
+totals: 356 music calls, 3276 music writes, 20628 DAC writes; interventions
+account for 288 calls/12436 timed DAC writes, including 68 half resumes and
+68 transient writes. Continuous-clock and 96 sample-PCM cases still match.
+
+Real barymag.md1+d15 passes 1000 calls in each continuous/J7/upper-STA/mixed
+scenario. Interventions include 3000 calls, 986 half resumes/transient writes
+and 17044 timed DAC writes. Native and PORTABLE=1 gates pass ASan/UBSan with
+leak detection. Existing NASM/shared core remain unchanged.
+At that stage, other instruction checkpoints, native PLAY/ISR duration
+and full-song PCM were still outstanding. This is not a
+model of arbitrary IRQ placement or analog hardware fidelity.
+
+MD1 also supports a post-lower-LDA checkpoint (`clock_loaded_boundary` /
+`clock_resume_loaded`), five cycles after the upper STA. A/X/Y survive the
+callback: the pending write keeps the old packed byte and old channel even
+when music triggers another or empty sample. No guest-memory byte is needed
+for an empty trigger here, since LDA has already completed. Bank bytes must
+remain immutable. Pointer/page/fresh-J7 transitions share the post-STA logic;
+the pre-WSYNC prefix is five cycles shorter (6 D8 / 12 D15).
+The half-byte gate now covers both checkpoints: 11400 cases / 3978600 writes.
+The original-code oracle resumes at the exact post-LDA PC with preserved A.
+Arbitrary IRQ placement, native PLAY/ISR duration and full-song PCM remain
+outstanding; existing ASM kernels and shared sound code are unchanged.
+
+Post-LDA validation: synthetic oracle totals are 466 music calls / 4288
+music writes / 25808 DAC writes, including 40 post-LDA resumes; 17616 DAC
+writes in intervention runs match both value and cycle. Real barymag passes
+five 1000-call runs, including 657 post-LDA resumes; the four intervention
+runs match 22936 timed DAC writes. Native and PORTABLE=1 ASan/UBSan/leak checks pass,
+including the existing isolated-sample PCM comparisons.

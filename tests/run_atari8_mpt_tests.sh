@@ -114,6 +114,34 @@ esac
     "$out/order-kernel.o" "$out/pattern-kernel.o" "$out/modulate.o" \
     "$out/envelope-kernel.o" -o "$out/md1-player"
 "$out/md1-player"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_md1_clock.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_md1.c \
+    src/decoders/retro/atari8/atari8_mpt_md1_clock.c -o "$out/md1-clock"
+"$out/md1-clock"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_md1_pcm.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_md1.c \
+    src/decoders/retro/atari8/atari8_mpt_md1_clock.c \
+    src/decoders/retro/atari8/atari8_mpt_md1_pcm.c \
+    src/decoders/retro/atari8/atari8_core.c \
+    src/decoders/retro/atari8/atari8_pokey.c \
+    src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/md1-pcm"
+"$out/md1-pcm"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_md1_resume.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_md1.c \
+    src/decoders/retro/atari8/atari8_mpt_md1_clock.c -o "$out/md1-resume"
+"$out/md1-resume"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_md1_half.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_md1.c \
+    src/decoders/retro/atari8/atari8_mpt_md1_clock.c -o "$out/md1-half"
+"$out/md1-half"
 if [ -n "${MPT_REFERENCE_DIR:-}" ]; then
     "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
         -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
@@ -138,6 +166,8 @@ if [ -n "$md1_ref" ]; then
         tests/probe_atari8_mpt_md1_reference.c \
         src/decoders/retro/atari8/atari8_mpt.c \
         src/decoders/retro/atari8/atari8_mpt_md1.c \
+        src/decoders/retro/atari8/atari8_mpt_md1_clock.c \
+        src/decoders/retro/atari8/atari8_mpt_md1_pcm.c \
         src/decoders/retro/atari8/atari8_mpt_md1_player.c \
         src/decoders/retro/atari8/atari8_mpt_sequence.c \
         src/decoders/retro/atari8/atari8_mpt_instrument.c \
@@ -150,4 +180,4 @@ if [ -n "$md1_ref" ]; then
         src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/md1-reference"
     "$out/md1-reference" "$md1_ref/mpt.obx" "$md1_ref/mpt.labels"
 fi
-printf '%s\n' 'PASS: self-contained MPT layout/control/envelope/frequency suite (no PCM player yet)'
+printf '%s\n' 'PASS: MPT components and MD1 sample PCM (song PCM pending)'

@@ -457,3 +457,55 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
   callbackami: zegar, przerwania w środku próbki i PCM nadal wymagają pracy.
   Sonda relokuje bank tylko w RAM gościa. MD2 pozostaje osobnym etapem;
   inne rodziny, istniejące jądra ASM i wspólny rdzeń są bez zmian.
+
+- 2026-12-07, po wypchnięciu `8de63ec`: dodano zegar nieprzerwanej pętli
+  samplera MD1. Wystawia cykle zapisów DAC dla D8/D15, fazę pierwszego
+  WSYNC i czas powrotu po końcu próbki. Test własny obejmuje 1400832
+  znaczniki; oracle porównuje 1024 serie i 442368 zapisów dla wszystkich
+  114 faz wejścia w obu trybach. barymag.d15 daje kolejne 65536 zgodnych
+  cykli. Bramka natywna i PORTABLE=1 przechodzą ASan/UBSan z kontrolą
+  wycieków. Zakres nie obejmuje przerwań muzyki, DMA/refresh ani PCM:
+  wznowienie pętli po callbacku i wspólna oś muzyki/dźwięku wymagają pracy.
+  Istniejące jądra ASM, inne rodziny i wspólny rdzeń są bez zmian.
+
+- 2026-12-07: dodano natywne PCM pojedynczej próbki MD1 z banku D8/D15.
+  Zegar pętli steruje wspólnym POKEY/integratorem na końcach cykli zapisu;
+  są PAL/dokładny NTSC, 8..192 kHz, opcjonalny filtr DC i dokładny replay/
+  seek/reset. Odsłuch nie dopisuje zerowania ani dopełnienia końca ciszą.
+  96 przypadków oracle daje 344572 identyczne ramki i końcowy stan dźwięku;
+  barymag.d15 dodaje 4740 ramek rzeczywistej próbki. Bramki natywna
+  i PORTABLE=1 przechodzą ASan/UBSan z kontrolą wycieków. To PCM próbki,
+  nie całego utworu: przerwania muzyki w samplerze, miks instrumentów i
+  publiczny adapter nadal wymagają pracy. Oracle używa tego samego modelu
+  POKEY/PCM, więc nie dowodzi niezależnie analogowego brzmienia sprzętu.
+  Istniejące jądra ASM, inne rodziny i wspólny rdzeń pozostały bez zmian.
+
+- 2026-12-07: zegar MD1 obsługuje punkty J7 po pełnym bajcie i wznowienie
+  po muzyce, z zachowaniem pozycji, obsługą ponownego wyzwolenia/anulowania
+  oraz nową fazą WSYNC. 912 przypadków obejmuje 467400 zapisów ogonów.
+  Oracle pełnego PLAY w toku próbki daje 68 syntetycznych wywołań oraz
+  1000 dla barymag.md1+d15 (663 punkty J7, 5902 zgodne cykle DAC).
+  Bramka natywna i PORTABLE=1 przechodzą ASan/UBSan z kontrolą wycieków;
+  wcześniejsze ciągłe zegary i 96 kontroli PCM również przechodzą.
+  To interwencje tylko na granicy bajtu, z czasem PLAY podanym z zewnątrz,
+  bez kosztu rzeczywistego ISR. Dowolne fazy IRQ, natywny czas callbacków
+  i PCM całego utworu pozostają do wykonania. Istniejące jądra ASM, inne
+  rodziny oraz wspólny rdzeń są bez zmian.
+
+- 2026-12-07: MD1 obsługuje drugi punkt wznowienia: po górnym STA, przed
+  dolnym LDA. Zegar zachowuje stary kanał/X i indeks Y dla zapisu w toku,
+  również po zmianie lub anulowaniu próbki; przy Y=255 odtwarza pominięcie
+  strony albo przedwczesny koniec nowej próbki. Pusty slot wymaga jawnego
+  odczytu zerowej strony RAM, bez zgadywania. 5700 testów obejmuje 1989300
+  zapisów. Oracle sprawdza 356 syntetycznych wywołań i cztery przebiegi
+  barymag po 1000 wywołań, w tym 986 wznowień po górnym STA i 17044 zgodne
+  cykle DAC w przebiegach z interwencjami. Natywna/przenośna bramka przechodzi
+  ASan/UBSan z kontrolą wycieków; wcześniejsze zegary/PCM próbki też pasują.
+  Inne miejsca IRQ, natywny czas PLAY/ISR i PCM całego utworu pozostają do
+  wykonania. Istniejące jądra ASM, inne rodziny i wspólny rdzeń są bez zmian.
+
+- 2026-12-07: trzeci punkt wznowienia MD1, po dolnym LDA, zachowuje już
+  odczytany bajt w A także po wyzwoleniu innej próbki lub pustego slotu.
+  Wspólny test obu punktów półbajtu obejmuje 11400 przypadków i 3978600
+  zapisów; oracle wznawia oryginalny player w dokładnym punkcie po LDA.
+  Dowolne fazy IRQ, natywny czas PLAY/ISR i PCM utworu nadal wymagają pracy.

@@ -21,8 +21,8 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 | --- | --- | --- | --- |
 | MPT | `.mpt`, bez banku | Układ, sterowanie, obwiednie i wartości rejestrów; interwał 312 linii | Harmonogram zapisów, PCM i API |
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam układ i warstwa sterowania, interwał 156 linii | Odtwarzanie i porównanie harmonogramu DoublePlay |
-| MD1 + D15 | `.md1` + `.d15` | Sekwencer, instrumenty, próbki i własność kanału; uporządkowane zapisy | Harmonogram D15, PCM i adapter publiczny |
-| MD1 + D8 | `.md1` + `.d8` | Sekwencer, instrumenty, próbki i własność kanału; uporządkowane zapisy | Harmonogram D8, PCM i walidacja nagrań |
+| MD1 + D15 | `.md1` + `.d15` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i adapter publiczny |
+| MD1 + D8 | `.md1` + `.d8` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i walidacja nagrań |
 | MD2 + D8 | `.md2` + `.d8` | Układ modułu, bank i kontrola zgodności pary | Dwa głosy próbek, harmonogram, miks i walidacja |
 | D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks, głosy MD2; ewentualny samodzielny odsłuch |
 
@@ -261,7 +261,8 @@ bez zmian.
    playerem, oddzielnie dla zwykłego MPT i DoublePlay. Wartości rejestrów,
    modulacja, działania i kolejność zapisów już są; pozostały dokładne
    czasy magistrali i integracja POKEY.
-3. Dodać harmonogram D8/D15, dwa głosy MD2, miks DAC/POKEY i PCM.
+3. Rozszerzyć zegar ciągłej pętli MD1 o przerwania muzyki, dodać dwa głosy
+   MD2, miks DAC/POKEY i PCM całego utworu.
    Kontroler MD1 już łączy zdarzenia sekwencera ze strumieniem próbek
    i własnością kanału. Nie zastępować brakujących banków ciszą.
 4. Dodać subsongi, zakończenie/pętle, dokładny seek/reset, własność wejść
@@ -664,3 +665,256 @@ ani brzmienia PCM. Sonda pełnego MD1 przyjmuje na razie kompaktowy zapis
 modułu i bank mieszczący się w wolnej przestrzeni RAM gościa. Natywny
 kontroler nie wymaga relokacji danych. Inne rodziny, istniejące jądra ASM
 oraz wspólny rdzeń pozostały bez zmian.
+
+## Zegar ciągłej pętli samplera MD1
+
+Po wypchnięciu `8de63ec` dodano `atari8_mpt_md1_clock.h/.c`. Komponent
+planuje znaczniki cykli dla nieprzerwanej pętli J7 oryginalnego MPT 2.4,
+rozpoczynanej świeżo po wyzwoleniu próbki. D8 zachowuje dwa zapisy WSYNC
+na półbajt, D15 zastępuje pierwszy trzema NOP. Zapis AUDC przypada pięć
+cykli po granicy linii; odstępy wynoszą odpowiednio 228 i 114 cykli zegara
+głównego. Nie podstawia się za to idealnych częstotliwości 8/15 kHz.
+
+Pierwszy zapis uwzględnia instrukcje inicjalizacji pętli i fazę wejścia
+w linię. WSYNC czeka do **ściśle następnej** granicy, również gdy zapis
+wypada na samej granicy. `finish_cycle` obejmuje po ostatnim zapisie
+aktualizację wskaźnika i RTS; dla nieaktywnej próbki obejmuje krótki powrót
+bez zapisów. Zwracany `cycle` to granica zakończenia cyklu zapisu do DAC,
+zgodna z obserwatorem magistrali, nie moment początku instrukcji STA.
+
+`clock_open` dostaje aktualny strumień i granicę przed pierwszą instrukcją
+J7; nie dolicza sztucznego kosztu hostowego JSR. Aktywna próbka musi być
+świeżo wyzwolona, przed górnym półbajtem. `clock_next` przesuwa zegar
+**i ten sam strumień** atomowo, zwracając zapis z czasem. Zmiana strumienia
+poza zegarem daje błąd; po nowym wyzwoleniu, anulowaniu lub interwencji
+muzyki trzeba jawnie ustawić zegar ponownie. Niedokończona pętla po
+przerwaniu wymaga osobnego modelu. EOF i błędy nie zmieniają wyjścia ani
+stanu; przed otwarciem sprawdzany jest overflow całej serii i powrotu.
+
+Zakres jest celowo konkretny: ciągłe J7 bez przerwań, dodatkowych zatrzymań
+DMA/odświeżania i czasu wykonania PLAY. To pierwszy natywny zegar samplera,
+nie harmonogram całego MD1. Nowy komponent nie zapisuje jeszcze wspólnego
+POKEY, nie generuje PCM i nie zmienia istniejących jąder. Następny etap
+musi umieścić wywołania muzyki pomiędzy zapisami próbki oraz zachować fazę
+pętli i układu dźwiękowego.
+
+Test własny obejmuje 1400832 znaczniki zapisów: wszystkie 114 faz wejścia,
+D8/D15, cztery kanały, próbki jedno-/dwustronicowe, granice stron, EOF,
+niedozwolone wznowienie, zmianę strumienia i overflow blisko UINT64_MAX.
+Rozszerzony oracle przesuwa oryginalny CPU do zadanej fazy, wywołuje J7
+i porównuje każdy cykl zapisu oraz czas powrotu RTS z nowym zegarem.
+Wszystkie fazy są pokryte w obu wariantach: 1024 serie i 442368 zapisów
+DAC. Jest to zgodność z oryginalnym kodem uruchomionym na maszynie Sauti,
+bez niezależnego dowodu dokładności CPU/WSYNC ani zgodności sprzętowej.
+
+Walidacja zegara: bramki natywna i PORTABLE=1 przechodzą ASan/UBSan
+z wykrywaniem wycieków. Oracle nowego zegara przeszedł na ścieżce natywnej,
+łącznie z czasem powrotu po każdej z 1024 serii. `barymag.d15` daje dodatkowo
+64 serie i 65536 zgodnych cykli zapisów, również przez wielostronicowe
+próbki. Kontrole pełnego PLAY nadal przechodzą w 68 syntetycznych
+wywołaniach, lecz tam próbki są opróżniane między callbackami i nie ma
+natywnego modelu przerwań. Nie zmieniono istniejącego kodu NASM ani
+wspólnego rdzenia; połączenie zegara samplera z muzyką i ciągłym PCM
+pozostaje następnym etapem.
+
+## PCM pojedynczej próbki MD1
+
+`atari8_mpt_md1_pcm.h/.c` łączy nowy zegar pętli J7 ze wspólnym POKEY
+oraz integratorem PCM. Wymaga modułu MD1 i banku D8/D15; surowa nuta
+wybiera próbkę, a kanał adres DAC. To natywny odsłuch jednej próbki,
+bez wykonywania CPU i bez alokacji, jeszcze nie dekoder całego utworu.
+Pozostałe kanały zaczynają wyzerowane i nie grają instrumentów muzycznych.
+
+Otwieranie zaczyna świeżą pętlę od cyklu 0. Podczas każdego cyklu renderer
+integruje dotychczasowy poziom dźwięku, przesuwa POKEY, a dopiero na końcu
+cyklu stosuje zaplanowany zapis DAC. Dzięki temu granica zmiany poziomu
+odpowiada oryginalnej magistrali. Próbki PCM są mono (drugi element ramki
+zerowy), 8000..192000 Hz, z liniową sumą cyfrowych poziomów i opcjonalnym
+wspólnym filtrem DC. NTSC korzysta z dokładnego zegara 1789772,5 Hz.
+Nie dodaje się wyrównywania maksymalnej głośności pojedynczego kanału ani
+własnej krzywej analogowej.
+
+Długość jest liczbą pełnych ramek PCM przez czas powrotu z J7, z dokładnym
+ułamkiem zegara. Końcowy niepełny fragment nie jest dopełniany ciszą.
+Ostatni poprawny odczyt doprowadza stan układu i integratora do końca
+pętli, bez dopisania zerowania/fade. Bardzo krótki nieaktywny przebieg,
+który nie daje żadnej pełnej ramki, jest dokończony przy otwieraniu. EOF
+nie zmienia stanu ani bufora. `seek` odtwarza dokładnie od czystego początku,
+także wstecz i po EOF; błędne otwarcie, seek lub odczyt jest transakcyjny.
+Stan strumienia zawiera wstępnie pobrany przyszły zapis, więc jego kursor
+nie opisuje momentu zastosowania zapisu w sprzęcie; do tego służy `cycle`.
+
+Test własny obejmuje 96 przypadków PAL/NTSC, D8/D15, 8/44,1/48/192 kHz,
+filtr DC włączony/wyłączony, różne kanały oraz próbki jedno-/dwustronicowe.
+Porównuje PCM ze skalarnym śladem poziomów volume-only (344564 ramki
+w przebiegach aktywnych; są też puste sloty), końcowy
+stan integratora, zatrzaśnięty DAC, replay/seek/reset, błędne wejścia i
+wycofanie odczytu po błędzie kolejki zdarzeń.
+
+Nowy oracle wykonuje oryginalny sampler od J7 na jednakowo wyzerowanym
+POKEY/integratorze, porównuje każdą ramkę PCM z nowym rendererem i cały
+końcowy stan dźwiękowy. 96 przypadków daje 344572 identyczne ramki PCM
+(razem z krótkimi pustymi przebiegami). Jest to dowód poprawnego połączenia
+natywnego zegara i odczytu danych z używanym modelem dźwięku; CPU, POKEY
+oraz integrator po stronie oryginału nadal pochodzą z Sauti. Nie jest to
+niezależna walidacja analogowego brzmienia Atari.
+
+Odsłuch dostępny jest przez wewnętrzne `open`/`next`/`seek`. Nie rejestruje
+publicznego kodeka ani nie zmienia `maktabasauti_decoder_open`. Pełny utwór
+nadal potrzebuje zegara wywołań muzyki, przerwań pętli próbek i miksu
+z pozostałymi instrumentami. Istniejące jądra ASM i wspólny rdzeń nie
+zostały zmienione; wykorzystano je w nowym komponencie.
+
+Walidacja odsłuchu: bramki natywna i PORTABLE=1 przechodzą ASan/UBSan
+z wykrywaniem wycieków. Oracle PCM uruchomiono na ścieżce natywnej;
+lokalny `barymag.d15` daje dodatkowo 4740 identycznych ramek PCM pierwszej
+próbki przy PAL/48 kHz z filtrem DC, z identycznym stanem końcowym.
+Dotychczasowe kontrole strumienia, zegara i syntetycznych callbacków MD1
+również przechodzą. Nie powtarzano starego oracle 602 przypadków sterowania,
+którego kod wykonawczy nie zmienił się w tym kroku.
+
+## Wstrzymanie i wznowienie MD1 na wejściu J7
+
+Zegar samplera udostępnia teraz `clock_boundary` i `clock_resume`.
+Po dolnym półbajcie, jeśli próbka trwa, można zaplanować dojście do J7
+po aktualizacji wskaźnika. Dla zwykłego bajtu jest to 5 cykli po zapisie,
+a na granicy strony 18. Ostatni bajt nie tworzy takiego punktu: pętla
+kończy się powrotem. Zapytanie po samym górnym półbajcie jest odrzucane.
+To rzeczywisty punkt programu, nie umowne przesunięcie muzyki do dowolnej
+najbliższej ramki audio.
+
+Wywołujący dochodzi do tej granicy, wykonuje muzykę z zachowaniem rejestrów
+CPU i przekazuje nowy czas wejścia do J7. `resume` wiąże zegar z aktualnym
+strumieniem: może on kontynuować tę samą próbkę, zaczynać nową po nucie
+instrumentu 31 lub zakończyć się po anulowaniu. Kontynuacja zachowuje
+pozycję bajtu i korzysta z krótszej ścieżki J7 (bez LDY #0/INC CZYSMP),
+zamiast powtarzać inicjalizację nowej próbki. Pierwszy zapis po wznowieniu
+ponownie wynika z fazy WSYNC. Długość reszty i overflow są sprawdzane przed
+zmianą zegara. Zbyt wczesny czas wejścia i punkt po górnym półbajcie nie
+zmieniają stanu; zwykłe `open` nadal wymaga świeżego wyzwolenia.
+
+Własny test obejmuje 912 przypadków: wszystkie 114 faz nowego wejścia,
+D8/D15, pozycje 1/255/256/511 w dwustronicowej próbce, 467400 zapisów
+pozostałych ogonów, ponowne wyzwolenie, anulowanie, EOF i błędy czasów.
+Dotychczasowe testy ciągłego zegara i PCM pojedynczej próbki nadal działają.
+
+Rozszerzony oracle zatrzymuje oryginalny CPU dokładnie przed instrukcją
+J7, wykonuje pełne PLAY i przywraca rejestry do miejsca przerwania,
+zachowując zmiany w pamięci. Nowy kontroler wykonuje ten sam krok muzyki,
+a zegar dostaje czas powrotu zmierzony przez oryginalny CPU. Potem każdy
+adres, bajt i cykl DAC jest porównany przy dalszym odczycie. Przypadki
+obejmują wznowienie przez granicę strony, zmianę próbki, wybór instrumentu
+bez nuty, pusty slot, anulowanie i stop.
+
+Cztery syntetyczne przebiegi dają 68 wywołań muzyki w toku próbki,
+30 punktów J7 i 2100 zgodnych zapisów ze znacznikami cykli. Z wcześniejszymi
+ciągłymi odczytami jest to 136 wywołań, 1252 zapisy muzyczne i 10292 DAC;
+nie miesza się ich z 442368 zapisami pierwotnego nieprzerwanego zegara.
+Zestaw barymag.md1+d15 daje dodatkowo 1000 wywołań z interwencjami,
+663 punkty J7 i 5902 zgodne zapisy DAC z czasem. Osobny nieprzerwany
+przebieg 1000 wywołań nadal przechodzi.
+
+Bramki natywna i PORTABLE=1 przechodzą ASan/UBSan z wykrywaniem wycieków.
+Oracle wznowień działa na ścieżce natywnej. Zachowano także 96 przypadków
+porównania PCM pojedynczej próbki (344572 ramek). Nie zmieniano istniejących
+jąder ASM ani wspólnego rdzenia.
+
+To nie jest jeszcze pełna obsługa IRQ: tylko wejście J7 po pełnym bajcie.
+Czas wykonania PLAY jest podany z zewnątrz; sonda nie emuluje tutaj kosztu
+sprzętowego wejścia/wyjścia IRQ ani zapisywania rejestrów przez ISR. Brakuje
+natywnego modelu długości callbacku, wznowienia w środku instrukcji/pary
+półbajtów oraz połączenia wszystkich zdarzeń muzyki i samplera ze wspólnym
+ciągłym PCM. API nie kwantyzuje samoczynnie prawdziwych przerwań do tych
+punktów. MD2 pozostaje osobnym etapem.
+
+## Wznowienie bezpośrednio po górnym półbajcie MD1
+
+`clock_half_boundary` i `clock_resume_half` dodają drugi konkretny punkt
+programu: zaraz po STA górnego półbajtu, przed LDA przygotowującym dolny.
+Nie jest on równoważny J7. Rejestry X/Y przerwanej pętli są zachowane,
+a muzyka może w tym czasie zmienić adres próbki i właściciela kanału.
+Model przyjmuje jawny końcowy rodzaj zmiany: kontynuacja, wyzwolenie lub
+anulowanie (wyzwolenie ma pierwszeństwo przed wcześniejszym anulowaniem).
+
+Po powrocie oryginał zawsze wykonuje jeszcze dolny zapis pod **starym
+adresem kanału**, nawet po anulowaniu lub jawnym stopie. Kontynuacja
+czyta dotychczasowy bajt; wyzwolenie czyta nowy bank pod starym indeksem Y.
+Dopiero następne J7 inicjalizuje nową próbkę. Gdy stary Y=255, aktualizacja
+wskaźnika przed J7 może od razu zakończyć nową próbkę jednostronicową albo
+pominąć pierwszą stronę dłuższej. Nowy zegar zachowuje te efekty, zamiast
+bezwarunkowo zaczynać od pierwszego górnego półbajtu.
+
+Po anulowaniu logiczny sampler jest już nieaktywny, ale `remaining` zegara
+nadal obejmuje zapis pozostający w toku. `clock_next` emituje go i atomowo
+zatwierdza wynikowy stan. Nie wolno kończyć kolejki tylko na podstawie
+`sampler.active`. Czas ostatniego powrotu uwzględnia właściwą ścieżkę:
+bezpośredni koniec strony/próbki, dojście do nieaktywnego J7 lub dalszy odczyt.
+Po przeładowaniu przy Y=255 zegar pamięta oczekującą inicjalizację nowej
+próbki także wtedy, gdy kolejna interwencja nastąpi przed J7. Test ustawia
+wrażliwe fazy WSYNC w obu trybach, aby różnica siedmiu cykli nie została
+przypadkowo zamaskowana przez oczekiwanie do linii.
+
+Wyzwolenie pustego slotu ustawia adres odczytu na zero. Dolny zapis może
+wtedy czytać zerową stronę RAM pod starym Y, a nie dane banku. Takiej
+wartości nie da się ustalić wyłącznie z pliku próbki. API wymaga jawnego
+bajtu `unmapped_byte`; bez niego daje UNSUPPORTED i nie zmienia zegara.
+Sonda dostarcza rzeczywistą wartość RAM oryginalnego CPU. Produkcyjny
+harmonogram będzie potrzebował odpowiedniego stanu/callbacku pamięci;
+nie podstawia się arbitralnego zera.
+
+5700 przypadków własnych obejmuje wszystkie 114 faz wznowienia, D8/D15,
+stare pozycje 0/1/254/255/511, kontynuację, anulowanie, nowe próbki jedno-/
+dwustronicowe i puste sloty, 1989300 zapisów, zmiany kanału, kolejny punkt
+J7, błędne czasy i overflow. Błędy pozostawiają zegar/strumień bez zmian.
+
+Oracle wykonuje PLAY przy zachowaniu A/X/Y/P i wraca do tego samego
+miejsca po górnym STA. Oprócz poprzednich J7 testuje wyłącznie takie punkty
+oraz przebiegi mieszane, w tym świeżą inicjalizację po pominięciu strony.
+Dodatkowe przypadki wymuszają nową nutę przy Y=255 i osiągają jawny stop,
+sprawdzając zapis pozostający w toku również po stopie.
+Syntetycznie sprawdzono 356 wywołań muzyki, 3276 zapisów muzycznych,
+20628 DAC; 288 wywołań odbywa się w przebiegach z interwencjami. Zawierają
+68 wznowień po górnym STA i 68 zgodnych zapisów pozostających w toku.
+Wszystkie 12436 zapisy DAC z interwencji zgadzają się także w cyklach.
+
+Rzeczywisty barymag.md1+d15 przechodzi cztery przebiegi po 1000 wywołań:
+ciągły, J7, po górnym STA i mieszany. W przebiegach z interwencjami jest
+3000 wywołań, 986 wznowień po górnym STA i 986 zapisów pozostających w toku;
+łącznie 17044 zapisy DAC mają zgodne wartości i cykle. Bramka natywna
+oraz PORTABLE=1 przechodzą ASan/UBSan z wykrywaniem wycieków. Pozostają
+też zgodne poprzednie testy ciągłego zegara i 96 kontroli PCM próbki.
+Istniejące jądra ASM i wspólny rdzeń nie zmieniły się.
+
+Na tym etapie nie były modelowane dowolne miejsca IRQ; kolejny punkt
+po LDA dolnego bajtu opisano poniżej.
+Czas PLAY i koszt ISR wciąż są dostarczane z zewnątrz; ciągły natywny
+harmonogram utworu, wszystkie fazy przerwań i PCM całego utworu wymagają
+dalszej pracy. Nowy model nie kwantyzuje rzeczywistych IRQ do wygodnych
+punktów i nie deklaruje zgodności analogowego sprzętu.
+
+### MD1: wznowienie po dolnym LDA
+
+`clock_loaded_boundary` wskazuje punkt pięć cykli po górnym STA,
+bezpośrednio po odczycie bajtu przez dolne LDA. `clock_resume_loaded`
+zachowuje A/X/Y: po wyzwoleniu innej próbki lub pustego slotu zapisuje
+jeszcze stary bajt na starym kanale. Dopiero dalszy przebieg używa zmienionego
+wskaźnika. Dla pustego slotu nie potrzeba tu `unmapped_byte`: odczyt odbył
+się przed wywołaniem muzyki. Bajty banku muszą pozostać niezmienne.
+Przejścia wskaźnika, pominięcie strony przy Y=255 oraz oczekująca świeża
+inicjalizacja J7 są wspólne z punktem po STA. Przed pierwszym WSYNC pozostaje
+6 cykli dla D8 albo 12 dla D15; model uwzględnia to przy ponownym fazowaniu.
+
+Test półbajtów sprawdza teraz oba punkty: 11400 przypadków i 3978600 zapisów,
+wszystkie fazy, pięć starych pozycji i pięć działań. Sonda oryginalnego
+playera wznawia również po dolnym LDA, zachowując rzeczywisty rejestr A.
+To trzeci obsługiwany punkt; dowolne miejsca IRQ, natywny czas PLAY/ISR
+oraz PCM całego utworu pozostają do wykonania. Wspólny rdzeń i istniejące
+jądra ASM nie zmieniły się.
+
+Porównanie syntetyczne przechodzi 466 wywołań muzyki / 4288 zapisów
+muzycznych / 25808 DAC, w tym 40 wznowień po dolnym LDA. Łącznie 17616
+zapisów DAC w przebiegach z interwencjami zgadza się wartością i cyklem.
+Rzeczywisty barymag.md1+d15 przechodzi pięć przebiegów po 1000 wywołań;
+nowy przebieg obejmuje 657 wznowień po LDA. W czterech przebiegach
+z interwencjami zgadza się 22936 zapisów DAC. Bramki natywna i PORTABLE=1
+przechodzą ASan/UBSan z wykrywaniem wycieków, w tym wcześniejsze testy PCM próbki.
