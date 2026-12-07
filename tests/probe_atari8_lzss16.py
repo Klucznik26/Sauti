@@ -52,13 +52,14 @@ def main():
                         data = registers(count, pattern)
                         raw.write_bytes(data)
                         sap.write_bytes(b'SAP\r\nTYPE R\r\n\r\n' + data)
-                        command_encoder = [encoder, flag, '-q'] + (['-x'] if legacy else []) + [sap, packed]
-                        command_decoder = [decoder, packed, raw, bits] + (['legacy'] if legacy else [])
-                        for command in (command_encoder, command_decoder):
-                            result = subprocess.run([str(x) for x in command], capture_output=True, text=True)
-                            if result.returncode:
-                                raise SystemExit(f'bits={bits} legacy={legacy} count={count} pattern={pattern}: {result.stderr}')
-                        cases += 1
+                        for exact in (False, True):
+                            command_encoder = [encoder, flag, '-q'] + (['-x'] if legacy else []) + (['-e'] if exact else []) + [sap, packed]
+                            command_decoder = [decoder, packed, raw, bits, 'legacy' if legacy else 'current'] + (['exact'] if exact else [])
+                            for command in (command_encoder, command_decoder):
+                                result = subprocess.run([str(x) for x in command], capture_output=True, text=True)
+                                if result.returncode:
+                                    raise SystemExit(f'bits={bits} legacy={legacy} exact={exact} count={count} pattern={pattern}: {result.stderr}')
+                            cases += 1
     print(f'PASS: {cases} current/legacy LZSS8/12/16 compressor comparisons, exact registers and EOF')
 
 

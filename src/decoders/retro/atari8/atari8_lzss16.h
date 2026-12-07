@@ -15,12 +15,12 @@ typedef enum {
  * No format autodetection.
  * Input is borrowed and immutable. No allocation, CPU execution or audio
  * timing here; the caller supplies the PAL/NTSC/frame-rate policy.
- * Custom profiles and ambiguous tails without a terminating literal
- * (-e) are outside this API. A finite, nonzero frame limit is mandatory. */
+ * Custom profiles are outside this API. A finite, nonzero frame limit is
+ * mandatory; -e tails require an externally supplied exact frame count. */
 typedef struct {
     const uint8_t *data;
     size_t size, offset;
-    uint64_t frames, frame_limit;
+    uint64_t frames, frame_limit, expected_frames;
     uint8_t history[9][256], values[9], source[9];
     uint16_t remaining[9], history_size;
     uint8_t skip, flags, flag_mask, cursor, profile, half_byte;
@@ -40,5 +40,7 @@ Atari8Lzss16Result atari8_lzss16_open_profile(Atari8Lzss16 *s,
 /* legacy selects the older -x framing, explicitly; neither version has a signature. */
 Atari8Lzss16Result atari8_lzss16_open_version(Atari8Lzss16 *s,
     const uint8_t *data, size_t size, uint64_t frame_limit, unsigned bits, bool legacy);
+/* Set a nonzero exact duration before decoding; it must not exceed the limit. */
+Atari8Lzss16Result atari8_lzss16_set_frames(Atari8Lzss16 *s, uint64_t frames);
 Atari8Lzss16Result atari8_lzss16_next(Atari8Lzss16 *s, uint8_t registers[9]);
 #endif

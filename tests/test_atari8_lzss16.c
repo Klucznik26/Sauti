@@ -195,7 +195,7 @@ static void legacy_bounds(void)
 
 /* Optional local oracle mode: compare with canonical SAP-R register bytes
  * compressed by a separately supplied lzss-sap executable. No music bundled. */
-static void compare_files(const char *compressed, const char *registers, unsigned bits, bool legacy)
+static void compare_files(const char *compressed, const char *registers, unsigned bits, bool legacy, bool exact)
 {
     FILE *f=fopen(compressed,"rb"); CHECK(f);
     CHECK(!fseek(f,0,SEEK_END)); long length=ftell(f);
@@ -205,6 +205,11 @@ static void compare_files(const char *compressed, const char *registers, unsigne
     f=fopen(registers,"rb"); CHECK(f);
     Atari8Lzss16 s={0};
     CHECK(atari8_lzss16_open_version(&s,data,(size_t)length,131072,bits,legacy)==ATARI8_LZSS16_OK);
+    if (exact) {
+        CHECK(!fseek(f,0,SEEK_END)); long raw_length=ftell(f);
+        CHECK(raw_length>0 && raw_length%9==0 && !fseek(f,0,SEEK_SET));
+        CHECK(atari8_lzss16_set_frames(&s,(uint64_t)raw_length/9)==ATARI8_LZSS16_OK);
+    }
     uint8_t expected[9], actual[9];
     size_t n;
     while ((n=fread(expected,1,9,f))!=0) {
@@ -218,7 +223,7 @@ static void compare_files(const char *compressed, const char *registers, unsigne
 
 int main(int argc, char **argv)
 {
-    if (argc>=3 && argc<=5) { compare_files(argv[1],argv[2],argc>=4 ? (unsigned)atoi(argv[3]) : 16u,argc==5 && !strcmp(argv[4],"legacy")); puts("PASS: external LZSS register comparison"); return 0; }
+    if (argc>=3 && argc<=6) { compare_files(argv[1],argv[2],argc>=4 ? (unsigned)atoi(argv[3]) : 16u,argc>=5 && !strcmp(argv[4],"legacy"),argc==6 && !strcmp(argv[5],"exact")); puts("PASS: external LZSS register comparison"); return 0; }
     CHECK(argc==1);
     overlap_and_wrap(); reject_and_bound(); profile12_interleaving(); malformed_streams(); legacy_bounds();
     for (unsigned ntsc=0;ntsc<2;++ntsc)

@@ -43,6 +43,14 @@ static bool byte(Atari8Lzss16 *s, uint8_t *value)
     return true;
 }
 
+Atari8Lzss16Result atari8_lzss16_set_frames(Atari8Lzss16 *s, uint64_t frames)
+{
+    if (!s || !s->data || s->frames || s->terminal!=ATARI8_LZSS16_OK ||
+        !frames || frames>s->frame_limit) return ATARI8_LZSS16_BAD_FORMAT;
+    s->expected_frames=frames;
+    return ATARI8_LZSS16_OK;
+}
+
 static bool decode_frame(Atari8Lzss16 *s)
 {
     /* Skip bit 0 is AUDCTL; AUDF1 is always encoded. All token flags share
@@ -101,7 +109,7 @@ static bool decode_frame(Atari8Lzss16 *s)
     /* A supported encoder terminates at the final register frame. If all
      * bytes are gone with copies pending, duration is ambiguous (-e or a
      * truncated file); do not silently invent the missing tail. */
-    if (s->offset == s->size)
+    if (!s->expected_frames && s->offset == s->size)
         for (unsigned reg = 0; reg < 9; ++reg)
             if (s->remaining[reg]) return false;
     return true;
@@ -112,7 +120,8 @@ Atari8Lzss16Result atari8_lzss16_next(Atari8Lzss16 *s, uint8_t registers[9])
     if (!s || !registers || !s->data)
         return ATARI8_LZSS16_BAD_FORMAT;
     if (s->terminal != ATARI8_LZSS16_OK) return s->terminal;
-    if (s->frames && s->offset == s->size) {
+    if ((s->expected_frames && s->frames==s->expected_frames) ||
+        (!s->expected_frames && s->frames && s->offset==s->size)) {
         s->terminal = ATARI8_LZSS16_EOF;
         return s->terminal;
     }
@@ -126,6 +135,11 @@ Atari8Lzss16Result atari8_lzss16_next(Atari8Lzss16 *s, uint8_t registers[9])
         return s->terminal;
     }
     ++next.frames;
+    if (next.expected_frames && next.frames==next.expected_frames) {
+        if (next.offset!=next.size) { s->terminal=ATARI8_LZSS16_BAD_FORMAT; return s->terminal; }
+        for (unsigned reg=0;reg<9;++reg)
+            if (next.remaining[reg]) { s->terminal=ATARI8_LZSS16_BAD_FORMAT; return s->terminal; }
+    }
     *s = next;
     memcpy(registers, s->values, 9);
     return ATARI8_LZSS16_OK;

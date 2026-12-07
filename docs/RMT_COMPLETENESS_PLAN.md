@@ -871,3 +871,11 @@ oryginalnych playerów ani PCM sprzętowego. Jeden z przetestowanych subsongów
 kończy się po 4000 migawkach; próba dalszej gry poza TIME zwraca błąd danych.
 Jawne `rmt.duration_ms` pozwala aplikacji podać znany czas surowego modułu i
 uzyskać EOF, bez deklarowania, że nieznaną granicę da się wywnioskować z pliku.
+
+LZSS: podanie `lzss.frames` umożliwia końcowe kopie kompresji `-e`
+bez zgadywania czasu. Liczba musi być dodatnia i nie przekraczać limitu;
+walidacja sprawdza zużycie bajtów i zakończenie kopii. Macierz 300 strumieni
+z kompresora obejmuje wersję obecną i `-x`, profile 8/12/16 oraz zakończenia
+normalne i `-e`. Adapter porównuje także PCM i seek z SAP R oraz odrzuca
+błędne liczby ramek dla sześciu własnych przypadków. Brak sumy kontrolnej
+nadal oznacza, że nie każde obcięcie lub błędna długość jest wykrywalna.

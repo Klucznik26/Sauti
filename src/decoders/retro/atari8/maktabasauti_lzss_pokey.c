@@ -80,9 +80,11 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(
     if (version && !legacy && strcmp(version,"current")) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     bool ntsc=!strcmp(clock,"ntsc");
     if (!ntsc && strcmp(clock,"pal")) return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    unsigned limit=DEFAULT_FRAMES, scanlines=ntsc ? 262u : 312u;
+    unsigned limit=DEFAULT_FRAMES, expected=0, scanlines=ntsc ? 262u : 312u;
     const char *text=option(host,"lzss.frame_limit");
     if (text && (!number(text,MAX_FRAMES,&limit) || !limit)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    text=option(host,"lzss.frames");
+    if (text && (!number(text,limit,&expected) || !expected)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     text=option(host,"lzss.fastplay");
     if (text && (!number(text,32767,&scanlines) || !scanlines)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     const uint8_t *data; size_t size;
@@ -92,6 +94,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(
     Atari8Lzss16 decoder={0}; uint8_t registers[9];
     Atari8Lzss16Result r=atari8_lzss16_open_version(&decoder,data,size,limit,bits,legacy);
     if (r!=ATARI8_LZSS16_OK) return compressed_result(r);
+    if (expected && atari8_lzss16_set_frames(&decoder,expected)!=ATARI8_LZSS16_OK) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     while ((r=atari8_lzss16_next(&decoder,registers))==ATARI8_LZSS16_OK) {}
     if (r!=ATARI8_LZSS16_EOF) return compressed_result(r);
     char header[64];
@@ -106,6 +109,9 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(
     r=atari8_lzss16_open_version(&decoder,data,size,limit,bits,legacy);
     if (r!=ATARI8_LZSS16_OK) {
         host->free(host->user,image); return compressed_result(r);
+    }
+    if (expected && atari8_lzss16_set_frames(&decoder,expected)!=ATARI8_LZSS16_OK) {
+        host->free(host->user,image); return MAKTABASAUTI_E_INVALID_ARGUMENT;
     }
     size_t offset=(size_t)h;
     while ((r=atari8_lzss16_next(&decoder,registers))==ATARI8_LZSS16_OK) {

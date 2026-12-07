@@ -113,6 +113,45 @@ static void playback(bool ntsc,bool custom,unsigned bits,bool legacy)
     codec->close(state);
     CHECK(h.allocs==h.frees && reference.allocs==reference.frees);
 }
+static void exact_frames(unsigned bits,bool legacy)
+{
+    uint8_t packed[14],sap[256]; memset(packed,0,sizeof packed);
+    packed[0]=255; packed[8]=0xaf;
+    size_t size;
+    if (legacy) { packed[9]=1; packed[10]=71; }
+    else { packed[9]=71; packed[10]=0; }
+    packed[11]=bits==8 ? (legacy ? 0xfd : 0xed) :
+        bits==12 ? (legacy ? 0xff : 0xfd) : (legacy ? 0xff : 0xfe);
+    if (bits==8) size=12;
+    else { packed[12]=bits==12 ? 6 : 15; size=13; }
+    const char *profile=bits==8 ? "lzss8" : bits==12 ? "lzss12" : "lzss16";
+    maktabasauti_option_t opts[]={{"lzss.profile",profile},{"lzss.clock","pal"},
+        {"lzss.version",legacy ? "legacy" : "current"},{"lzss.frames","16"}};
+    Host h={0},reference={0}; h.data=packed; h.size=size; h.options=opts; h.count=3;
+    reference.data=sap; reference.size=sap_fixture(sap,false,312); sap[reference.size-9]=71;
+    maktabasauti_host_t host=host_for(&h),other=host_for(&reference);
+    maktabasauti_stream_info_t info,ref_info; void *state=NULL,*ref=NULL;
+    const maktabasauti_codec_t *codec=&maktabasauti_lzss_pokey_desc;
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA && !state);
+    h.count=4;
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&other,NULL,&ref_info,&ref)==MAKTABASAUTI_OK);
+    int16_t actual[17000],expected[17000]; size_t got;
+    size_t n=drain(codec,state,actual,17000),m=drain(&maktabasauti_sap_desc,ref,expected,17000);
+    CHECK(n==m && n==info.total_frames && !memcmp(actual,expected,n*sizeof *actual));
+    uint64_t position;
+    CHECK(codec->seek(state,37,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK && position==37);
+    CHECK(codec->read(state,actual,128,&got)==MAKTABASAUTI_OK && got==128 && !memcmp(actual,expected+37,128*sizeof *actual));
+    codec->close(state); state=NULL; maktabasauti_sap_desc.close(ref);
+    for (unsigned i=0;i<2;++i) {
+        opts[3].value=i ? "17" : "15";
+        CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA && !state);
+    }
+    opts[3].value="0";
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    CHECK(h.allocs==h.frees && reference.allocs==reference.frees);
+}
+
 static void failures(void)
 {
     const maktabasauti_codec_t *codec=&maktabasauti_lzss_pokey_desc;
@@ -223,6 +262,8 @@ int main(void)
     for (unsigned i=0;i<3;++i) for (unsigned ntsc=0;ntsc<2;++ntsc)
         for (unsigned fast=0;fast<2;++fast) for (unsigned legacy=0;legacy<2;++legacy)
             playback(ntsc!=0,fast!=0,profiles[i],legacy!=0);
+    for (unsigned i=0;i<3;++i) for (unsigned legacy=0;legacy<2;++legacy)
+        exact_frames(profiles[i],legacy!=0);
     seek_limit_option(); failures(); public_host();
     puts("PASS: explicit LZSS POKEY adapter/host, PCM, seek, reset and allocation failures");
     return 0;
