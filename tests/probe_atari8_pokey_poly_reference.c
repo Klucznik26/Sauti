@@ -2364,6 +2364,62 @@ static int linked_clock_transition_diagnostic(void) {
   printf("DIAGNOSTIC linked clock %s: %u cases (%u mismatches)\n",direction ? "slow to fast" : "fast to slow",cases[direction],bad[direction]);
  return !cases[0] || !cases[1];
 }
+/* Channel 1's independent fast clock must not delay filter 2, whose
+ * source and clock are channels 2 and 4. Align only the reference dividers;
+ * this is a digital comparison, not a physical reset or PCM assertion. */
+static int fast_source_filter_test(bool strict)
+{
+    static const unsigned frequencies[4]={0,1,7,137};
+    uint64_t cases=0,clocks=0,bad=0;
+    unsigned first_slow=0,first_mode=0,first_tick=0,first_toggle=0;
+    for(unsigned slow=0;slow<2u;slow++)for(unsigned fast3=0;fast3<2u;fast3++)
+    for(unsigned mode=0;mode<8u;mode++)for(unsigned source=0;source<4u;source++)
+    for(unsigned clock=0;clock<4u;clock++)for(unsigned toggle=0;toggle<3u;toggle++){
+        ad_pokey reference;Atari8Pokey actual;
+        ad_pokey_init(&reference,1773447u,48000u);atari8_pokey_reset(&actual,false);
+        ad_pokey_write(&reference,W_SKCTL,3);atari8_pokey_write(&actual,15,3);
+        actual.phase28=3u;actual.phase114=30u;actual.experimental_stimer=toggle==2u;
+        uint8_t ctl=(uint8_t)(0x42u|slow|(fast3?0x20u:0u));
+        for(unsigned ch=0;ch<4u;ch++){
+            uint8_t freq=(uint8_t)(ch==1u?frequencies[source]:ch==3u?frequencies[clock]:11u);
+            uint8_t control=(uint8_t)(ch==1u?(mode<<5)|15u:0xafu);
+            ad_pokey_write(&reference,(uint8_t)(2u*ch),freq);
+            ad_pokey_write(&reference,(uint8_t)(2u*ch+1u),control);
+            if(!atari8_pokey_write(&actual,(uint8_t)(2u*ch),freq)||
+               !atari8_pokey_write(&actual,(uint8_t)(2u*ch+1u),control))return 1;
+        }
+        ad_pokey_write(&reference,W_AUDCTL,ctl);atari8_pokey_write(&actual,8,ctl);
+        for(unsigned tick=0;tick<4000u;tick++){
+            unsigned change=1000u+(source*31u+clock*17u+mode)%114u;
+            if(toggle==1u&&(tick==change||tick==change+7u)){
+                ctl^=0x40u;ad_pokey_write(&reference,W_AUDCTL,ctl);
+                if(!atari8_pokey_write(&actual,8,ctl))return 1;
+            }
+            if(toggle==2u&&tick==change){
+                ad_pokey_write(&reference,W_STIMER,0);
+                if(!atari8_pokey_write(&actual,9,0))return 1;
+            }
+            ad_pokey_advance(&reference,1);atari8_pokey_step(&actual,1);
+            /* Warm-up is not counted; source and clock must agree before
+             * a filter mismatch can be attributed to latch timing. */
+            if(tick<1000u)continue;
+            if(actual.output[1]!=reference.out[1]||actual.output[3]!=reference.out[3]){
+                fprintf(stderr,"FAIL fast source filter waveform slow=%u mode=%u tick=%u\n",slow,mode,tick);return 1;
+            }
+            clocks++;
+            if(actual.filter_latch[1]!=reference.highpass_latch[1]){
+                if(!bad){first_slow=slow;first_mode=mode;first_tick=tick;first_toggle=toggle;}
+                bad++;
+            }
+        }
+        cases++;
+    }
+    printf("%s: independent fast channel 1 / filter 2: %llu cases, %llu/%llu clocks differ; first slow=%u mode=%u toggle=%u tick=%u\n",
+        strict?(bad?"FAIL":"PASS"):"DIAGNOSTIC",(unsigned long long)cases,
+        (unsigned long long)bad,(unsigned long long)clocks,first_slow,first_mode,first_toggle,first_tick);
+    return strict&&bad?1:0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc==2 && !strcmp(argv[1],"--linked-clock-transition-diagnostic")) return linked_clock_transition_diagnostic();
@@ -2460,6 +2516,8 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--slow-divider-switch-diagnostic")) return slow_divider_switch_diagnostic(1009u,false);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-switch-test")) return slow_divider_switch_diagnostic(1009u,true);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-rapid-test")) return slow_divider_switch_diagnostic(1u,true);
+    if (argc==2 && !strcmp(argv[1],"--fast-source-filter-test")) return fast_source_filter_test(true);
+    if (argc==2 && !strcmp(argv[1],"--fast-source-filter-diagnostic")) return fast_source_filter_test(false);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-single-diagnostic")) return slow_divider_single_switch(false,false);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-single-test")) return slow_divider_single_switch(true,false);
     if (argc==2 && !strcmp(argv[1],"--slow-divider-stimer-diagnostic")) return slow_divider_single_switch(false,true);

@@ -2508,6 +2508,33 @@ static void test_fast_join_last_slow_pulse(void)
     atari8_pokey_step(&p,4); CHECK(p.output[0]==0u && p.output[1]==1u);
 }
 
+/* Filter 2 connects channels 2 and 4. An independent channel 1 clock
+ * change must leave its source, clock and sample sequence unchanged. */
+static void test_filter_second_pair_clock_independence(void)
+{
+    static const unsigned frequencies[3]={0,7,137};
+    for(unsigned slow=0;slow<2u;slow++)for(unsigned source=0;source<3u;source++)
+    for(unsigned clock=0;clock<3u;clock++)for(unsigned mode=0;mode<8u;mode++){
+        Atari8Pokey normal,fast;
+        atari8_pokey_reset(&normal,false);
+        CHECK(atari8_pokey_write(&normal,15,3));
+        CHECK(atari8_pokey_write(&normal,2,(uint8_t)frequencies[source]));
+        CHECK(atari8_pokey_write(&normal,3,(uint8_t)((mode<<5)|15u)));
+        CHECK(atari8_pokey_write(&normal,6,(uint8_t)frequencies[clock]));
+        CHECK(atari8_pokey_write(&normal,7,0xaf));
+        CHECK(atari8_pokey_write(&normal,8,(uint8_t)(2u|slow)));
+        atari8_pokey_step(&normal,1000);fast=normal;
+        CHECK(atari8_pokey_write(&fast,8,(uint8_t)(0x42u|slow)));
+        for(unsigned tick=0;tick<2000u;tick++){
+            if(tick==997u)CHECK(atari8_pokey_write(&fast,8,(uint8_t)(2u|slow)));
+            atari8_pokey_step(&normal,1);atari8_pokey_step(&fast,1);
+            CHECK(normal.output[1]==fast.output[1]);
+            CHECK(normal.output[3]==fast.output[3]);
+            CHECK(normal.filter_latch[1]==fast.filter_latch[1]);
+        }
+    }
+}
+
 int main(void)
 {
     test_slow_selector_pending_edge();
@@ -2630,6 +2657,7 @@ int main(void)
     test_filter_first_stable_clock();
     test_slow_filter_stimer_sample();
     test_independent_filter_routing();
+    test_filter_second_pair_clock_independence();
     test_fast_filter_interrupted_pulse();
     test_slow_filter_mode_guard();
     test_filter_disable_clock(0); test_filter_disable_clock(1);

@@ -4758,3 +4758,40 @@ difference. No other compared latch worsened in that five-second sample.
 With native reset and default writes, a 59-module PCM A/B changed 67.7% of
 one song's samples; the 100-ms envelope correlations against ASAP changed
 from 0.9992009 to 0.9992044. This does not establish hardware or PCM parity.
+
+### RMT POKEY: independent channel 1 clock and filter 2 — 2026-12-07
+
+The independent fast clock of channel 1 no longer disables early sampling
+of filter 2, whose source and clock are channels 2 and 4. Routing stability
+is checked per filter; changing channel 1's clock invalidates filter 1's
+history only. Linked-pair and experimental slow-IRQ restrictions remain.
+
+The optional `--fast-source-filter-test` compares 1,536 configurations with
+the separately supplied c012294 reference: both slow dividers, both channel
+3 clock modes, all eight source AUDC modes, four source/clock AUDF values,
+steady clocks, a channel 1 clock round-trip and delayed experimental STIMER.
+After a 1,000-clock warm-up, 4,608,000 filter clocks agree exactly; the prior
+code differed on 31,364 clocks. Source and clock waveforms are also checked.
+The ordinary POKEY unit test checks the same wiring independence without
+reference software over 144 configurations and 288,000 paired clocks.
+
+In four local ASMA modules compared for five seconds with manually aligned
+divider phases and staggered writes, no compared latch worsened. A mono
+module's 942 filter-2 differences became zero, leaving all six digital
+outputs equal; a stereo module's second-chip filter-2 differences fell from
+3,339 to zero. That stereo module retains its separate filter-1 differences
+(66,216 and 60,810 clocks). The other two modules retain zero differences.
+These checks compare identical Sauti-produced writes; they do not establish
+physical startup phase, original-player write timing or PCM equivalence.
+
+Leak-enabled host regression also exposed a missing input close in the
+`late_sequence_error` test after an expected failed decoder open. The test
+now releases that caller-owned memory input; decoder ownership rules and
+production allocation code are unchanged.
+
+Validation: the full self-contained RMT suite passes with ASan/UBSan and
+`ASAN_OPTIONS=detect_leaks=1`, including the new independent-clock unit test
+and the corrected host test. The new optional reference test and selected
+existing filter, STIMER and divider-switch checks also pass with sanitizers;
+linked-fast filter diagnostics retain zero differences in their sampled
+cases. Strict C99, shell syntax and whitespace checks pass.

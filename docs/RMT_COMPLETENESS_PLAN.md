@@ -101,3 +101,19 @@ historyczne i polecenia odtworzenia pomiarów znajdują się w
   porównaniu z wyrównanymi fazami; jeden utwór zachowuje osobną różnicę
   filtra. Przy domyślnym starcie zmieniła próbki PCM jednego z 59 utworów,
   ale pomiar sam nie rozstrzyga zgodności sprzętowej ani pełnego PCM.
+
+- 2026-12-07: usunięto zależność dokładniejszego próbkowania drugiego filtra
+  od niezależnego szybkiego zegara kanału 1. Nowy test wobec lokalnego modelu
+  c012294 obejmuje 1536 konfiguracji i 4608000 taktów po rozgrzewce: liczba
+  różnic spadła z 31364 do zera. Samodzielna regresja bez referencji sprawdza
+  niezależność połączeń w 144 konfiguracjach. W pięciosekundowym porównaniu
+  czterech lokalnych modułów z ręcznym wyrównaniem faz nie pogorszył się
+  żaden porównywany zatrzask. Moduł mono ma teraz zero różnic cyfrowych
+  (wcześniej 942 takty drugiego filtra); w stereo zniknęło 3339 różnic drugiego
+  filtra na drugim chipie. Osobne różnice pierwszego filtra w stereo pozostają.
+  To zgodność przebiegu cyfrowego dla tych samych zapisów, nie potwierdzenie
+  całego PCM ani stanu początkowego sprzętu.
+  Pełna samodzielna regresja RMT oraz nowy i wybrane istniejące testy modelu
+  referencyjnego przeszły pod ASan/UBSan z wykrywaniem wycieków. Przy tej
+  kontroli naprawiono brak zamknięcia wejścia w teście hosta po spodziewanym
+  nieudanym otwarciu; reguły własności i alokacje produkcyjne są bez zmian.

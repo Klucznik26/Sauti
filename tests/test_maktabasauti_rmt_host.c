@@ -536,6 +536,8 @@ static void late_sequence_error(const maktabasauti_registry_t *registry)
     CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK);
     params.io=io; params.options=&loops; params.option_count=1;
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_E_CORRUPT_DATA && !decoder);
+    /* A failed open leaves ownership of the input with the caller. */
+    io.close(io.user);
 }
 
 static void real_module(const maktabasauti_registry_t *registry, const char *path)
