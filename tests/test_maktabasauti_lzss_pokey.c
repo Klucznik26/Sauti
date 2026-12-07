@@ -1,5 +1,6 @@
 #include "maktabasauti/maktabasauti_codec.h"
 #include <stdbool.h>
+#include "atari8_codec_read_contract.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,6 +69,7 @@ static void playback(bool ntsc,bool custom)
     maktabasauti_stream_info_t info,ref_info; void *state=NULL,*ref=NULL;
     CHECK(codec->probe(codec,packed,sizeof packed,"song.lz16")==0);
     CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    atari8_codec_bad_reads(codec,state);
     CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&other,NULL,&ref_info,&ref)==MAKTABASAUTI_OK);
     CHECK(info.total_frames==ref_info.total_frames && info.channels==1 && info.sample_rate==ref_info.sample_rate);
     CHECK(!strcmp(info.codec_name,"lzss-pokey-experimental") && !strcmp(info.container_name,"lzss16"));
@@ -150,12 +152,12 @@ static void public_host(void)
     }
     CHECK(found);
 #endif
-    maktabasauti_option_t options[]={{"lzss.profile","lzss16"},{"lzss.clock","pal"}};
+    maktabasauti_option_t options[]={{"lzss.profile","lzss16"},{"lzss.clock","pal"},{"lzss.seek_limit_seconds","0"}};
     for (unsigned forced=0;forced<2;++forced) {
         maktabasauti_open_params_t params={0}; maktabasauti_decoder_t *decoder=NULL;
         params.struct_size=sizeof params; params.abi_version=MAKTABASAUTI_ABI_VERSION;
         params.registry=registry; params.codec=forced ? "lzss-pokey-experimental" : NULL;
-        params.name_hint="song.lz16"; params.options=options; params.option_count=2;
+        params.name_hint="song.lz16"; params.options=options; params.option_count=3;
         CHECK(maktabasauti_io_from_memory(data,sizeof data,NULL,&params.io)==MAKTABASAUTI_OK);
         maktabasauti_result_t r=maktabasauti_decoder_open(&params,&decoder);
         if (!forced) {
@@ -166,15 +168,45 @@ static void public_host(void)
         CHECK(r==MAKTABASAUTI_OK && decoder);
         int16_t pcm[128]; size_t got;
         CHECK(maktabasauti_decoder_read(decoder,pcm,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
+        int16_t first[128]; memcpy(first,pcm,sizeof first); uint64_t actual=77,position;
+        CHECK(maktabasauti_decoder_seek(decoder,1,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_E_OUT_OF_RANGE && actual==77);
+        CHECK(maktabasauti_decoder_tell(decoder,&position)==MAKTABASAUTI_OK && position==128);
+        CHECK(maktabasauti_decoder_read(decoder,pcm,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
+        CHECK(maktabasauti_decoder_reset(decoder)==MAKTABASAUTI_OK);
+        CHECK(maktabasauti_decoder_read(decoder,pcm,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128 && !memcmp(pcm,first,sizeof first));
         maktabasauti_decoder_close(decoder);
     }
     maktabasauti_registry_destroy(registry);
+}
+static void seek_limit_option(void)
+{
+    uint8_t packed[14]; packed_fixture(packed); Host h={0};
+    maktabasauti_option_t opts[]={{"lzss.profile","lzss16"},{"lzss.clock","pal"},
+        {"lzss.seek_limit_seconds","0"},{"sample_rate","8000"}};
+    h.data=packed; h.size=sizeof packed; h.options=opts; h.count=4;
+    maktabasauti_host_t host=host_for(&h); maktabasauti_stream_info_t info; void *state=NULL;
+    const maktabasauti_codec_t *codec=&maktabasauti_lzss_pokey_desc;
+    int16_t expected[256],actual_pcm[128]; size_t got; uint64_t actual=77;
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(codec->read(state,expected,256,&got)==MAKTABASAUTI_OK && got==256);
+    CHECK(codec->reset(state)==MAKTABASAUTI_OK);
+    CHECK(codec->read(state,actual_pcm,128,&got)==MAKTABASAUTI_OK && !memcmp(actual_pcm,expected,sizeof actual_pcm));
+    CHECK(codec->seek(state,1,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_E_OUT_OF_RANGE && actual==77);
+    CHECK(codec->read(state,actual_pcm,128,&got)==MAKTABASAUTI_OK && !memcmp(actual_pcm,expected+128,sizeof actual_pcm));
+    CHECK(codec->reset(state)==MAKTABASAUTI_OK); codec->close(state); state=NULL;
+    const char *values[]={"4294967295","","-1","4294967296"};
+    for (unsigned j=0;j<4;++j) {
+        opts[2].value=values[j]; maktabasauti_result_t r=codec->open(codec,&host,NULL,&info,&state);
+        if (!j) { CHECK(r==MAKTABASAUTI_OK); codec->close(state); state=NULL; }
+        else CHECK(r==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    }
+    CHECK(h.allocs==h.frees);
 }
 int main(void)
 {
     for (unsigned ntsc=0;ntsc<2;++ntsc)
         for (unsigned fast=0;fast<2;++fast) playback(ntsc!=0,fast!=0);
-    failures(); public_host();
+    seek_limit_option(); failures(); public_host();
     puts("PASS: explicit LZSS POKEY adapter/host, PCM, seek, reset and allocation failures");
     return 0;
 }

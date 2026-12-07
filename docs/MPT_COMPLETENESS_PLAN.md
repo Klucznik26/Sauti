@@ -23,8 +23,8 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam układ i warstwa sterowania, interwał 156 linii | Odtwarzanie i porównanie harmonogramu DoublePlay |
 | MD1 + D15 | `.md1` + `.d15` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i adapter publiczny |
 | MD1 + D8 | `.md1` + `.d8` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i walidacja nagrań |
-| MD2 + D8 | `.md2` + `.d8` | Układ, bank, kontrola pary i prywatny rdzeń melodyczny K6 | Perkusja, sterowanie nutą/głośnością, harmonogram, miks i PCM |
-| D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks, głosy MD2; ewentualny samodzielny odsłuch |
+| MD2 + D8 | `.md2` + `.d8` | Układ, bank, rdzenie obu głosów, wspólna para oraz sekwencer nut/głośności | Instrumenty kanałów 0/1, INIT, harmonogram, miks i PCM |
+| D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks całych utworów; ewentualny samodzielny odsłuch |
 
 MD2 + D15 jest odrzucane jako nieobsługiwana para. Bank dostarczony do
 zwykłego MPT/MPD również jest odrzucany. MD1/MD2 bez banku daje osobny wynik
@@ -1058,3 +1058,103 @@ wywołań; bardzo wolne przyrosty przy długiej próbce nie muszą w nim dojść
 do końca. Osobny test fazowy sprawdza samo przekroczenie strony końcowej.
 Wartości wyjściowe i stany są zgodne z oryginalnym kodem na modelu CPU
 Sauti; nie jest to dowód zgodności czasowania ani analogowego PCM.
+
+### MD2: tor perkusyjny w parach bajtu
+
+`atari8_mpt_md2_drum` odwzorowuje nieprzerwane pary K2/K4. Niepusty
+instrument wybiera slot instrument&15, zeruje niski bajt adresu, ustawia
+liczbę stron i włącza zapisy D207. Pusty slot wyłącza zapisy i zeruje
+wyłącznie wysoki bajt adresu: stary niski bajt oraz licznik stron zostają.
+
+Para daje najpierw `(packed>>4)|0x10`, a dolny zapis zachowuje cały
+`packed|0x10`. W ostatnim bajcie oryginał modyfikuje STA na LDA jeszcze
+przed dolnym zapisem, więc ostatni dolny półbajt nie trafia do POKEY.
+Model zwraca osobne flagi write_upper/write_lower i nie dopisuje zerowania.
+Po wyłączeniu adres i 8-bitowy licznik stron nadal ewoluują, także przez
+zawinięcie 64 KiB. Pominięte odczyty RAM/POKEY przy wyłączonych zapisach
+nie są symulowane; wartości ramki mają znaczenie tylko dla ustawionych flag.
+Open jest neutralny i nie emituje inicjalnego zapisu INIT drivera.
+
+Test własny obejmuje 64 wyzwolenia, 27612 zapisów, koniec próbki, puste
+sloty i pełne zawinięcie wyłączonego kursora. Oracle używa rzeczywistych
+ND (wyzwolenie) oraz K2..K5, z neutralnym K6 melodycznym. Porównuje zapisy
+D207, adres, licznik stron oraz zmodyfikowane opkody. `--drum-only` pomija
+już sprawdzoną macierz melodii; w bramce wybiera go MPT_MD2_DRUM_ONLY=1.
+Nadal brakuje wspólnego sterowania obu torów, ich cykli VCOUNT/przerwań,
+pochodzenia przyrostów/map głośności, miksu PCM i publicznego adaptera.
+Nie modeluje się wyzwolenia w połowie pary ani całej maszyny oryginału.
+
+Walidacja perkusji: natywna i PORTABLE=1 bramka MPT przechodzą ASan/UBSan
+z wykrywaniem wycieków. Oracle dwóch własnych banków potwierdza 1632 pary /
+3068 zapisów / 4 zakończenia oraz 12384 / 24544 / 32. Rzeczywista para
+spirit1.md2+d8 daje 19552 pary / 38900 zapisów / 12 zakończeń. Są to ręczne
+wyzwolenia toru perkusyjnego, z neutralną melodią; czas ani sekwencja utworu
+nie są jeszcze porównywane. Zgodność dotyczy oryginalnego kodu na modelu
+CPU/POKEY Sauti, bez deklaracji analogowego brzmienia całego MD2.
+
+### MD2: wspólna nieprzerwana para melodii i perkusji
+
+`atari8_mpt_md2_sampler` łączy istniejące rdzenie w jeden logiczny krok
+K2..K5. Wyjściowa lista zawiera do czterech zapisów w kolejności:
+D207 górny (jeśli włączony), D205 pierwszego K6, D207 dolny (jeśli nadal
+włączony), D205 drugiego K6. Każdy K6 osobno zwiększa ułamkowy adres;
+na końcu perkusji pozostają trzy zapisy, po jej wyłączeniu dwa melodyczne.
+
+Oba głosy i cała lista są zatwierdzane razem. Jeżeli dopiero drugi K6
+potrzebuje brakującego bajtu RAM, pierwszy odczyt, zatrzymanie melodii,
+aktualizacja perkusji i lista zapisów zostają wycofane. Wywołujący dostarcza
+jedną mapę DAC dla pary oraz opcjonalne dwa rzeczywiste bajty RAM dla
+odczytów poza bankiem. Open nadal jest neutralny; melodia wymaga jawnego
+wyzwolenia, także dla pustego slotu. Nie są wykonywane inicjalne zapisy
+oryginalnego INIT, callbacki między półbajtami ani czasowanie.
+
+Oracle porównuje teraz pełną kolejność D205/D207 oryginalnego K2..K5
+z obiema aktywnymi ścieżkami. Instrumenty wyzwalają rzeczywiste NB i ND;
+obserwacje K3/K5 zapisują oba wyniki K6 i ich kursory. Bajty zewnętrzne
+pochodzą z rzeczywistego RAM gościa. Macierz obejmuje pierwszy/ostatni
+slot, alias instrumentu 16, instrument 31 i cztery wysokości. Każdy
+przypadek trwa co najmniej 520 par albo do trzech par po końcu perkusji;
+nie każdy wolny ton długiej próbki musi w tym czasie dojść do końca.
+Nadal pozostają: automatyczne sterowanie muzyką i głośnością, inicjalizacja,
+cykle VCOUNT/przerwań, PCM całego utworu i adapter publiczny.
+
+Walidacja wspólnej pary: dwa własne banki dają po 64 przypadki / 33280 par,
+ze zgodnymi 99280 i 115648 uporządkowanymi zapisami. Rzeczywista para
+spirit1.md2+d8 daje 64 przypadki / 82192 pary / 311792 zgodne zapisy,
+z 25 zatrzymaniami melodii. Porównywane są oba powroty K6, stan perkusji
+oraz kolejność i wartości wszystkich D205/D207. Natywna i PORTABLE=1
+bramka przechodzą ASan/UBSan z wykrywaniem wycieków. To ręczne wyzwolenia
+obu torów na banku, bez sekwencji utworu i bez porównania cykli.
+
+### MD2: sterowanie nutą i głośnością obu torów
+
+Prywatny `atari8_mpt_md2_control` łączy sekwencer ze wspólnym samplerem.
+Obsługuje wyzwolenia w kolejności kanał 3, potem 2. Melodia używa końcowej
+8-bitowej wysokości po transpozycji do odczytu jawnych tablic przyrostu;
+perkusja wybiera wyłącznie instrument&15. Zmiana instrumentu bez nuty
+zachowuje kursor. Każdy przetworzony wiersz kanału 2, również FE i zmiana
+samej głośności, wybiera mapę DAC według attenuation^15. Pominięty wiersz
+nie zmienia mapy. Pierwszy zwykły krok inicjalizuje wiersz DAC 0.
+
+Tablice wysokości i pełna 256-bajtowa tabela DAC są jawnymi danymi drivera.
+Brak wymaganej tablicy lub za krótka tablica wycofuje cały krok: sekwencer,
+oba głosy, mapę i wyjście. Jawny STOP zachowuje stan próbek i DAC; decyzja
+o parze będącej w toku należy do przyszłego harmonogramu. Skończony EOF
+zatwierdza tylko metadane końca sekwencji. Nie dodano instrumentów kanałów
+0/1, pełnego INIT z bezczynną melodią, zegara, PCM utworu ani publicznego
+kodeka. Sampler nadal wymaga jawnego wyzwolenia melodii przed pierwszą parą.
+
+Testy własne sprawdzają nuty, transpozycję, FE, zmianę instrumentu bez nuty,
+puste sloty, kontynuację obu kursorów, STOP/EOF i ponowienia po błędzie.
+Osobny oracle wykonuje oryginalny PLAY: po 8 wywołań dla dwóch własnych
+banków daje po 3 wyzwolenia melodii, 4 perkusji i 6 aktualizacji DAC.
+Pierwsze 1000 wywołań spirit1.md2 daje 82 wyzwolenia melodii, 49 perkusji
+oraz 83 aktualizacje DAC; kursory, przyrost i mapa zgadzają się z oryginałem.
+Ten przebieg ładuje tylko nagłówek banku, ponieważ jego próbki nakładają się
+na obszar modułu. Nie wykonuje K2 ani nie porównuje zwykłych instrumentów;
+próbki są sprawdzane osobnym oracle par, opisanym powyżej. Nie jest to
+porównanie pełnego wykonania utworu ani czasu i PCM.
+
+Cała równoległa bramka pięciu rodzin z ASan/UBSan i kontrolą wycieków
+przeszła ponownie z nowym kontrolerem i syntetycznym oracle PLAY.
+MPT przeszło także PORTABLE=1; rzeczywisty oracle wykonano osobno.

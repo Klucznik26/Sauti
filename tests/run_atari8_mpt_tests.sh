@@ -153,6 +153,28 @@ esac
     tests/test_atari8_mpt_md2_melody.c src/decoders/retro/atari8/atari8_mpt.c \
     src/decoders/retro/atari8/atari8_mpt_md2_melody.c -o "$out/md2-melody"
 "$out/md2-melody"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_md2_drum.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_drum.c -o "$out/md2-drum"
+"$out/md2-drum"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_md2_sampler.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_melody.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_drum.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_sampler.c -o "$out/md2-sampler"
+"$out/md2-sampler"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_md2_control.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_sequence.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_melody.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_drum.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_sampler.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_control.c \
+    "$out/order-kernel.o" "$out/pattern-kernel.o" -o "$out/md2-control"
+"$out/md2-control"
 if [ -n "${MPT_REFERENCE_DIR:-}" ]; then
     "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
         -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
@@ -196,6 +218,11 @@ if [ -n "$md2_ref" ]; then
     "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
         -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
         tests/probe_atari8_mpt_md2_melody_reference.c \
+        src/decoders/retro/atari8/atari8_mpt_sequence.c \
+        src/decoders/retro/atari8/atari8_mpt_md2_control.c \
+        "$out/order-kernel.o" "$out/pattern-kernel.o" \
+        src/decoders/retro/atari8/atari8_mpt_md2_sampler.c \
+        src/decoders/retro/atari8/atari8_mpt_md2_drum.c \
         src/decoders/retro/atari8/atari8_mpt.c \
         src/decoders/retro/atari8/atari8_mpt_md2_melody.c \
         src/decoders/retro/atari8/atari8_cpu.c \
@@ -203,6 +230,10 @@ if [ -n "$md2_ref" ]; then
         src/decoders/retro/atari8/atari8_core.c \
         src/decoders/retro/atari8/atari8_pokey.c \
         src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/md2-melody-reference"
+    if [ "${MPT_MD2_DRUM_ONLY:-0}" = 1 ]; then
+        "$out/md2-melody-reference" "$md2_ref/mpt.obx" "$md2_ref/mpt.labels" --drum-only
+    else
     "$out/md2-melody-reference" "$md2_ref/mpt.obx" "$md2_ref/mpt.labels"
+    fi
 fi
 printf '%s\n' 'PASS: MPT components and MD1 sample PCM (song PCM pending)'

@@ -46,11 +46,13 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     if (!state) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     *state=NULL;
     if (!host || !host->alloc || !host->free || !host->map || !info) return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    unsigned rate=48000,loops=0;
+    unsigned rate=48000,loops=0,seek_seconds=600;
     if (host->option) {
         const char *text=host->option(host->user,"sample_rate");
         if (!text) text=host->option(host->user,"vgm.sample_rate");
         if (text && (!number(text,192000,&rate) || rate<8000)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+        text=host->option(host->user,"vgm.seek_limit_seconds");
+        if (text && !number(text,UINT32_MAX,&seek_seconds)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
         text=host->option(host->user,"vgm.loops");
         if (text && !number(text,1000000,&loops)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
         text=host->option(host->user,"loop");
@@ -63,6 +65,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     Atari8Vgm initial={0};
     Atari8VgmResult r=atari8_vgm_open(&initial,data,size,rate);
     if (r!=ATARI8_VGM_OK) return mapped(r);
+    atari8_vgm_set_seek_limit(&initial,(uint64_t)seek_seconds*rate);
     r=atari8_vgm_set_loops(&initial,loops);
     if (r!=ATARI8_VGM_OK) return mapped(r);
     VgmCodec *s=host->alloc(host->user,sizeof *s);
@@ -82,8 +85,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
 static maktabasauti_result_t MAKTABASAUTI_CALL read_codec(void *state,void *dst,size_t cap,size_t *frames)
 {
     VgmCodec *s=state; int16_t *out=dst;
+    if (frames) *frames=0;
     if (!s || !frames || (cap && !dst) || cap>SIZE_MAX/sizeof *out) return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    *frames=0;
     while (*frames<cap) {
         int16_t sample[2]; Atari8VgmResult r=atari8_vgm_next(&s->player,sample);
         if (r!=ATARI8_VGM_OK) {
@@ -99,7 +102,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL seek_codec(void *state,uint64_t f
     VgmCodec *s=state;
     if (!s || !actual || (flags!=MAKTABASAUTI_SEEK_EXACT && flags!=MAKTABASAUTI_SEEK_APPROX))
         return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    if (frame>s->player.length) return MAKTABASAUTI_E_OUT_OF_RANGE;
+    if (frame>s->player.length || frame>s->player.seek_limit) return MAKTABASAUTI_E_OUT_OF_RANGE;
     Atari8VgmResult r=atari8_vgm_seek(&s->player,frame);
     if (r!=ATARI8_VGM_OK) { s->error="VGM POKEY seek failed"; return mapped(r); }
     *actual=frame; s->error=NULL; return MAKTABASAUTI_OK;

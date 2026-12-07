@@ -123,8 +123,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL sap_open(const maktabasauti_codec
 static maktabasauti_result_t MAKTABASAUTI_CALL sap_read(void *state,void *dst,size_t capacity,size_t *frames)
 {
     SapCodec *codec=state; int16_t *out=dst; int16_t block[128][2];
+    if (frames) *frames=0;
     if (!codec || !frames || (capacity && !dst)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    *frames=0;
     if (capacity>SIZE_MAX/(codec->channels*sizeof(*out))) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     if (!capacity) return MAKTABASAUTI_OK;
     if (codec->terminal!=MAKTABASAUTI_OK) return codec->terminal;

@@ -109,6 +109,7 @@ Atari8VgmResult atari8_vgm_open(Atari8Vgm *s,const uint8_t *p,size_t size,uint32
     Atari8VgmResult r=atari8_vgm_parse(p,size,&next.info);
     if (r!=ATARI8_VGM_OK) return r;
     if (!reset(&next,rate)) return ATARI8_VGM_UNSUPPORTED;
+    next.seek_limit=(uint64_t)rate*600u;
     *s=next; return ATARI8_VGM_OK;
 }
 Atari8VgmResult atari8_vgm_set_loops(Atari8Vgm *s,uint32_t loops)
@@ -150,10 +151,14 @@ Atari8VgmResult atari8_vgm_next(Atari8Vgm *s,int16_t out[2])
         if (ready) { ++s->position; return ATARI8_VGM_OK; }
     }
 }
+void atari8_vgm_set_seek_limit(Atari8Vgm *s,uint64_t max_frames)
+{
+    if (s) s->seek_limit=max_frames;
+}
 Atari8VgmResult atari8_vgm_seek(Atari8Vgm *s,uint64_t position)
 {
     if (!s || !s->info.data || position>s->length) return ATARI8_VGM_BAD_FORMAT;
-    if (position>(uint64_t)s->pcm.rate*600u) return ATARI8_VGM_LIMIT;
+    if (position>s->seek_limit) return ATARI8_VGM_LIMIT;
     Atari8Vgm next=*s;
     if (position<next.position || next.terminal!=ATARI8_VGM_OK)
         if (!reset(&next,s->pcm.rate)) return ATARI8_VGM_UNSUPPORTED;

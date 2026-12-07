@@ -47,6 +47,7 @@ static const char *MAKTABASAUTI_CALL playback_option(void *user, const char *key
         return value ? value : option(s->parent,"lzss.sample_rate");
     }
     if (!strcmp(key,"loop")) return option(s->parent,key);
+    if (!strcmp(key,"sap.seek_limit_seconds")) return option(s->parent,"lzss.seek_limit_seconds");
     return NULL; /* SAP scheduler/subsong options do not apply to LZSS. */
 }
 static int32_t MAKTABASAUTI_CALL probe(const maktabasauti_codec_t *self,

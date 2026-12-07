@@ -22,7 +22,7 @@ typedef struct {
     Atari8Core core;
     Atari8Pcm pcm;
     size_t offset;
-    uint64_t ticks, cycle, until, position, length;
+    uint64_t ticks, cycle, until, position, length,seek_limit;
     uint32_t extra_loops,loops_left;
     Atari8VgmResult terminal;
 } Atari8Vgm;
@@ -41,6 +41,9 @@ Atari8VgmResult atari8_vgm_next(Atari8Vgm *s,int16_t out[2]);
  * by the same 2M-command/one-hour caps; no loop or zero-duration loop cannot
  * be repeated. Failure leaves state unchanged. Seek/reset retain N. */
 Atari8VgmResult atari8_vgm_set_loops(Atari8Vgm *s,uint32_t extra_loops);
-/* Sample-exact replay; seek target is capped at 600 seconds from start. */
+/* Absolute target ceiling, default 600 seconds at the selected PCM rate.
+ * Zero permits reset only. Playback/length are unaffected; reset retains it. */
+void atari8_vgm_set_seek_limit(Atari8Vgm *s,uint64_t max_frames);
+/* Sample-exact replay; over-ceiling targets return LIMIT, state unchanged. */
 Atari8VgmResult atari8_vgm_seek(Atari8Vgm *s,uint64_t position);
 #endif

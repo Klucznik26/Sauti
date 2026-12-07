@@ -1,12 +1,15 @@
 /* Optional K6 oracle. Original player/data remain outside the repository. */
 #include "../src/decoders/retro/atari8/atari8_mpt_md2_melody.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_md2_drum.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_md2_sampler.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_md2_control.h"
 #include "../src/decoders/retro/atari8/atari8_machine.h"
-#include "mpt_md1_fixture.h"
+#include "mpt_md2_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
-enum { CALL,PTR,FRAC,LOW,HIGH,END,VOLUME,PITCH_LOW,PITCH_HIGH,COUNT };
-static const char *const names[]={"K6","ADRS1","LSBMSB","SMPL1Z","SMPL2Z","SMPL3Z","VOLSMP","FRSMPL","FRSMPH"};
+enum { CALL,PTR,FRAC,LOW,HIGH,END,VOLUME,PITCH_LOW,PITCH_HIGH,DRUM,DRUM_PTR,PAGES,UPPER,LOWER,MODE,TRIGGER,INSTR,BANK,FIRST_RETURN,SECOND_RETURN,MELODY_TRIGGER,NOTE,MUSIC_INIT,MUSIC_PLAY,VOL_TABLE,MD2_INIT,COUNT };
+static const char *const names[]={"K6","ADRS1","LSBMSB","SMPL1Z","SMPL2Z","SMPL3Z","VOLSMP","FRSMPL","FRSMPH","K2","ADRS2","LENSMP","DRUM1Z","DRUM2Z","TYPSMP","ND","NUMSMP","ADRSMP","K3","K5","NB","ADCDZW","INIT","PLAY","VOLSTB","INIC8"};
 static unsigned sym[COUNT];
 static unsigned word(const uint8_t *p) { return p[0]|(unsigned)p[1]<<8; }
 static uint8_t *read_file(const char *path,size_t *size)
@@ -38,8 +41,165 @@ static void load(Atari8Machine *m,const uint8_t *p,size_t size)
         CHECK(atari8_machine_load(m,(uint16_t)first,p+off,last-first+1)); off+=last-first+1;
     }
 }
+typedef struct { uint8_t values[2]; unsigned count; } DrumWrites;
+static void observe_drum(void *user,uint64_t cycle,uint16_t address,uint8_t value)
+{
+    DrumWrites *writes=user; (void)cycle;
+    if (address!=0xd207) return;
+    CHECK(writes->count<2); writes->values[writes->count++]=value;
+}
+static void run_drum(Atari8Machine *m,const Atari8Mpt *module,const Atari8MptBank *bank,const uint8_t *bytes)
+{
+    DrumWrites writes={0}; m->observe_pokey_write=observe_drum; m->observer_context=&writes;
+    memcpy(m->ram+0x3100,bytes,32); m->ram[sym[BANK]]=0; m->ram[sym[BANK]+1]=0x31;
+    m->ram[sym[PTR]]=0; m->ram[sym[PTR]+1]=0x20; m->ram[0x2000]=0;
+    m->ram[sym[FRAC]]=m->ram[sym[LOW]+1]=m->ram[sym[HIGH]+1]=0;
+    m->ram[sym[VOLUME]+1]=0; m->ram[sym[VOLUME]+2]=0x30; memset(m->ram+0x3000,0x10,16);
+    uint64_t pairs=0,total=0,ends=0;
+    for (unsigned instrument=0;instrument<32;++instrument) {
+        Atari8MptMd2Drum native; CHECK(atari8_mpt_md2_drum_open(&native,module,bank)==ATARI8_MPT_OK);
+        native.address=0x567b; native.pages=0xa5;
+        m->ram[sym[DRUM_PTR]]=0x7b; m->ram[sym[DRUM_PTR]+1]=0x56; m->ram[sym[PAGES]]=0xa5;
+        m->ram[sym[INSTR]+3]=(uint8_t)instrument; m->cpu.p&=(uint8_t)~8u;
+        CHECK(atari8_mpt_md2_drum_trigger(&native,instrument)==ATARI8_MPT_OK);
+        CHECK(atari8_machine_call(m,(uint16_t)sym[TRIGGER],1000)==ATARI8_MACHINE_OK);
+        CHECK(native.address==word(m->ram+sym[DRUM_PTR]) && native.pages==m->ram[sym[PAGES]]);
+        CHECK(native.enabled==(m->ram[sym[UPPER]]==0x8d) && m->ram[sym[UPPER]]==m->ram[sym[LOWER]]);
+        size_t size=(instrument&15u)<bank->count ? bank->samples[instrument&15u].size : 0;
+        for (size_t j=0;j<size+3;++j) {
+            Atari8MptMd2DrumFrame frame; CHECK(atari8_mpt_md2_drum_next(&native,&frame)==ATARI8_MPT_OK);
+            writes.count=0; m->ram[sym[MODE]]=0; m->cpu.y=0;
+            CHECK(atari8_machine_call(m,(uint16_t)sym[DRUM],2000)==ATARI8_MACHINE_OK);
+            unsigned expected=frame.write_upper+frame.write_lower,index=0;
+            CHECK(writes.count==expected);
+            if (frame.write_upper) CHECK(writes.values[index++]==frame.upper);
+            if (frame.write_lower) CHECK(writes.values[index++]==frame.lower);
+            CHECK(native.address==word(m->ram+sym[DRUM_PTR]) && native.pages==m->ram[sym[PAGES]]);
+            CHECK(native.enabled==(m->ram[sym[LOWER]]==0x8d));
+            ++pairs; total+=writes.count; ends+=frame.ended;
+        }
+    }
+    CHECK(ends);
+    printf("PASS: original MD2 ND/K2/K4 drums: pairs=%llu DAC_writes=%llu ends=%llu; bytes/pointer/pages/patches, no timing claim\n",
+        (unsigned long long)pairs,(unsigned long long)total,(unsigned long long)ends);
+    m->observe_pokey_write=NULL; m->observer_context=NULL;
+}
+typedef struct {
+    Atari8Machine *machine;
+    Atari8MptMd2Write writes[4]; unsigned count;
+    bool seen[2]; uint16_t address[2],step[2]; uint8_t fraction[2],external[2],value[2];
+} PairTrace;
+static void observe_pair_write(void *user,uint64_t cycle,uint16_t address,uint8_t value)
+{
+    PairTrace *t=user; (void)cycle;
+    if (address!=0xd205 && address!=0xd207) return;
+    CHECK(t->count<4); t->writes[t->count++]=(Atari8MptMd2Write){address,value};
+}
+static void observe_pair_return(void *user,const Atari8Trace *instruction)
+{
+    PairTrace *t=user; unsigned half;
+    if (instruction->pc==sym[FIRST_RETURN]) half=0;
+    else if (instruction->pc==sym[SECOND_RETURN]) half=1;
+    else return;
+    if (t->seen[half]) return;
+    Atari8Machine *m=t->machine; t->seen[half]=true;
+    t->address[half]=(uint16_t)word(m->ram+sym[PTR]);
+    t->step[half]=(uint16_t)(m->ram[sym[LOW]+1]|(unsigned)m->ram[sym[HIGH]+1]<<8);
+    t->fraction[half]=m->ram[sym[FRAC]]; t->external[half]=m->ram[t->address[half]];
+    t->value[half]=instruction->a;
+}
+static void run_pair(Atari8Machine *m,const Atari8Mpt *module,const Atari8MptBank *bank,const uint8_t *bytes)
+{
+    PairTrace trace={0}; trace.machine=m;
+    memcpy(m->ram+0x3100,bytes,32); m->ram[sym[BANK]]=0; m->ram[sym[BANK]+1]=0x31;
+    const unsigned instruments[]={0,bank->count-1u,16,31},notes[]={0,23,47,59};
+    uint64_t pairs=0,writes=0,stops=0; unsigned cases=0;
+    for (unsigned a=0;a<4;++a) for (unsigned b=0;b<4;++b) for (unsigned n=0;n<4;++n) {
+        Atari8MptMd2Sampler native; CHECK(atari8_mpt_md2_sampler_open(&native,module,bank)==ATARI8_MPT_OK);
+        uint8_t volume[16]; for (unsigned j=0;j<16;++j) volume[j]=(uint8_t)(0x10u|((j*(n+1u)+7u)&15u));
+        memcpy(m->ram+0x3000,volume,16); m->ram[sym[VOLUME]+1]=0; m->ram[sym[VOLUME]+2]=0x30;
+        uint16_t step=(uint16_t)(m->ram[sym[PITCH_LOW]+notes[n]]|(unsigned)m->ram[sym[PITCH_HIGH]+notes[n]]<<8);
+        CHECK(atari8_mpt_md2_melody_trigger(&native.melody,instruments[a],step)==ATARI8_MPT_OK);
+        m->ram[sym[NOTE]+2]=(uint8_t)notes[n]; m->ram[sym[INSTR]+2]=(uint8_t)instruments[a]; m->cpu.x=2; m->cpu.p&=(uint8_t)~8u;
+        CHECK(atari8_machine_call(m,(uint16_t)sym[MELODY_TRIGGER],1000)==ATARI8_MACHINE_OK);
+        CHECK(native.melody.address==word(m->ram+sym[PTR]) && native.melody.fraction==m->ram[sym[FRAC]]);
+        CHECK(native.melody.step==(uint16_t)(m->ram[sym[LOW]+1]|(unsigned)m->ram[sym[HIGH]+1]<<8));
+        native.drum.address=0x567b; native.drum.pages=0xa5;
+        m->ram[sym[DRUM_PTR]]=0x7b; m->ram[sym[DRUM_PTR]+1]=0x56; m->ram[sym[PAGES]]=0xa5;
+        m->ram[sym[INSTR]+3]=(uint8_t)instruments[b];
+        CHECK(atari8_mpt_md2_drum_trigger(&native.drum,instruments[b])==ATARI8_MPT_OK);
+        CHECK(atari8_machine_call(m,(uint16_t)sym[TRIGGER],1000)==ATARI8_MACHINE_OK);
+        unsigned slot=instruments[b]&15u; size_t length=slot<bank->count ? bank->samples[slot].size : 0;
+        size_t steps=length+3u; if (steps<520u) steps=520u;
+        m->observe_pokey_write=observe_pair_write; m->observe_instruction=observe_pair_return; m->observer_context=&trace;
+        for (size_t j=0;j<steps;++j) {
+            trace.count=0; trace.seen[0]=trace.seen[1]=false;
+            m->ram[sym[MODE]]=0; m->cpu.y=0;
+            CHECK(atari8_machine_call(m,(uint16_t)sym[DRUM],2000)==ATARI8_MACHINE_OK);
+            CHECK(trace.seen[0] && trace.seen[1]);
+            Atari8MptMd2SamplerFrame f;
+            CHECK(atari8_mpt_md2_sampler_next(&native,volume,trace.external,&f)==ATARI8_MPT_OK && f.write_count==trace.count);
+            for (unsigned k=0;k<f.write_count;++k) CHECK(f.writes[k].address==trace.writes[k].address && f.writes[k].value==trace.writes[k].value);
+            for (unsigned half=0;half<2;++half) CHECK(f.melody[half].sample_address==trace.address[half] && f.melody[half].value==trace.value[half]);
+            CHECK(native.melody.address==trace.address[1] && native.melody.fraction==trace.fraction[1] && native.melody.step==trace.step[1]);
+            CHECK(native.drum.address==word(m->ram+sym[DRUM_PTR]) && native.drum.pages==m->ram[sym[PAGES]] && native.drum.enabled==(m->ram[sym[LOWER]]==0x8d));
+            ++pairs; writes+=f.write_count; stops+=f.melody[0].stopped+f.melody[1].stopped;
+        }
+        m->observe_pokey_write=NULL; m->observe_instruction=NULL; ++cases;
+    }
+    m->observer_context=NULL;
+    printf("PASS: original MD2 combined pairs: cases=%u pairs=%llu ordered_writes=%llu melody_stops=%llu; live melody/percussion and both K6 returns, no timing claim\n",
+        cases,(unsigned long long)pairs,(unsigned long long)writes,(unsigned long long)stops);
+}
+static void run_control(const uint8_t *player,size_t player_size,const uint8_t *music,size_t music_size,
+    const uint8_t *bytes,size_t bank_size,unsigned calls)
+{
+    Atari8Mpt module; Atari8MptBank bank; Atari8MptMd2Control native;
+    CHECK(atari8_mpt_parse(music,music_size,ATARI8_MPT_MD2,&module)==ATARI8_MPT_OK && module.load_address>=0x2000);
+    CHECK(atari8_mpt_bank_parse(bytes,bank_size,ATARI8_MPT_D8,&bank)==ATARI8_MPT_OK);
+    CHECK(atari8_mpt_md2_control_open(&native,&module,&bank,0,calls)==ATARI8_MPT_OK);
+    Atari8Machine *m=calloc(1,sizeof *m); CHECK(m);
+    CHECK(atari8_machine_init(m,false,false,8000,true,NULL,NULL)); m->count_only=true;
+    load(m,player,player_size);
+    CHECK(atari8_machine_load(m,module.load_address,module.data+6,module.size-6));
+    unsigned header=0;
+    for (unsigned a=0x2000;a<0xd000;a+=256) if (a+32u<=module.load_address || a>module.end_address) { header=a; break; }
+    /* PLAY needs only the bank header; sample payload/placement is tested
+     * separately by the paired sampler oracle. */
+    CHECK(header && atari8_machine_load(m,(uint16_t)header,bytes,32));
+    m->cpu.a=0; m->cpu.x=(uint8_t)(module.load_address>>8); m->cpu.y=(uint8_t)module.load_address;
+    CHECK(atari8_machine_call(m,(uint16_t)sym[MUSIC_INIT],200000)==ATARI8_MACHINE_OK);
+    m->cpu.a=3; m->cpu.x=(uint8_t)(header>>8); m->cpu.y=(uint8_t)header;
+    CHECK(atari8_machine_call(m,(uint16_t)sym[MUSIC_INIT],10000)==ATARI8_MACHINE_OK);
+    m->cpu.a=2; m->cpu.x=m->cpu.y=0;
+    CHECK(atari8_machine_call(m,(uint16_t)sym[MUSIC_INIT],200000)==ATARI8_MACHINE_OK);
+    /* Run actual MD2 INIT up to (but not into) the blocking sampler loop. */
+    m->cpu.pc=(uint16_t)sym[MD2_INIT];
+    for (unsigned n=0;m->cpu.pc!=sym[DRUM];++n) { CHECK(n<100); CHECK(atari8_machine_step(m)==ATARI8_MACHINE_OK); }
+    Atari8MptMd2Tables tables={m->ram+sym[PITCH_LOW],m->ram+sym[PITCH_HIGH],m->ram+sym[VOL_TABLE],256,256};
+    unsigned steps=0,melody=0,drums=0,volume=0;
+    for (unsigned call=0;call<calls;++call) {
+        CHECK(atari8_machine_call(m,(uint16_t)sym[MUSIC_PLAY],200000)==ATARI8_MACHINE_OK);
+        Atari8MptMd2ControlFrame frame;
+        CHECK(atari8_mpt_md2_control_step(&native,&tables,&frame)==ATARI8_MPT_OK);
+        if (native.sampler.melody.triggered) {
+            CHECK(native.sampler.melody.address==word(m->ram+sym[PTR]) && native.sampler.melody.fraction==m->ram[sym[FRAC]]);
+            CHECK(native.sampler.melody.step==(uint16_t)(m->ram[sym[LOW]+1]|(unsigned)m->ram[sym[HIGH]+1]<<8) && native.sampler.melody.end_page==m->ram[sym[END]+1]);
+        }
+        CHECK(native.sampler.drum.address==word(m->ram+sym[DRUM_PTR]) && native.sampler.drum.pages==m->ram[sym[PAGES]]);
+        CHECK(native.sampler.drum.enabled==(m->ram[sym[LOWER]]==0x8d));
+        if (native.volume_ready) {
+            unsigned pointer=word(m->ram+sym[VOLUME]+1);
+            CHECK(pointer==sym[VOL_TABLE]+(unsigned)native.volume_level*16u && !memcmp(native.volume,m->ram+pointer,16));
+        }
+        ++steps; melody+=frame.melody_triggered; drums+=frame.drum_triggered; volume+=frame.volume_updated;
+        if (frame.music.stopped) { CHECK(!m->ram[sym[MODE]]); break; }
+    }
+    printf("PASS: original MD2 PLAY sample control: calls=%u melody_notes=%u drum_notes=%u volume_rows=%u; cursors/pitch/DAC map, sampler not run and no normal-instrument/PCM claim\n",steps,melody,drums,volume);
+    free(m);
+}
 static void run(const uint8_t *player,size_t player_size,const uint8_t *music,size_t music_size,
-    const uint8_t *bytes,size_t bank_size)
+    const uint8_t *bytes,size_t bank_size,bool drum_only)
 {
     Atari8Mpt module; Atari8MptBank bank; Atari8MptMd2Melody native;
     CHECK(atari8_mpt_parse(music,music_size,ATARI8_MPT_MD2,&module)==ATARI8_MPT_OK);
@@ -53,6 +213,7 @@ static void run(const uint8_t *player,size_t player_size,const uint8_t *music,si
         Atari8MptSpan span=bank.samples[i]; CHECK(span.address>=0x4000 && span.address+span.size<=0xcf00);
         CHECK(atari8_machine_load(m,span.address,span.data,span.size));
     }
+    if (drum_only) { run_drum(m,&module,&bank,bytes); run_pair(m,&module,&bank,bytes); free(m); return; }
     const uint16_t extra[]={0,1,127,128,255,256,384,65535};
     uint64_t calls=0,stops=0,external_reads=0; unsigned cases=0;
     for (unsigned row=0;row<3;++row) for (unsigned instrument=0;instrument<32;++instrument) for (unsigned note=0;note<68;++note) {
@@ -86,18 +247,24 @@ static void run(const uint8_t *player,size_t player_size,const uint8_t *music,si
     }
     CHECK(stops && external_reads);
     printf("PASS: original MD2 K6: cases=%u calls=%llu stops=%llu external_reads=%llu; bytes/cursors/fraction/increments, no music timing or PCM claim\n",cases,(unsigned long long)calls,(unsigned long long)stops,(unsigned long long)external_reads);
-    free(m);
+    run_drum(m,&module,&bank,bytes); run_pair(m,&module,&bank,bytes); free(m);
 }
 int main(int argc,char **argv)
 {
-    CHECK(argc==3 || argc==5); size_t player_size; uint8_t *player=read_file(argv[1],&player_size); labels(argv[2]);
-    if (argc==5) {
+    CHECK(argc>=3 && argc<=6);
+    bool drum_only=argc==4 || argc==6;
+    if (drum_only) CHECK(!strcmp(argv[argc-1],"--drum-only"));
+    size_t player_size; uint8_t *player=read_file(argv[1],&player_size); labels(argv[2]);
+    if (argc>=5) {
         size_t music_size,bank_size; uint8_t *music=read_file(argv[3],&music_size),*bank=read_file(argv[4],&bank_size);
-        run(player,player_size,music,music_size,bank,bank_size); free(music); free(bank);
+        run(player,player_size,music,music_size,bank,bank_size,drum_only);
+        run_control(player,player_size,music,music_size,bank,bank_size,1000); free(music); free(bank);
     } else {
         uint8_t music[4096],bank[8224]; size_t music_size=mpt_md1_fixture_music(music);
         for (unsigned count=2;count<=16;count+=14) {
-            size_t bank_size=mpt_md1_fixture_bank(bank,count); run(player,player_size,music,music_size,bank,bank_size);
+            size_t bank_size=mpt_md1_fixture_bank(bank,count); run(player,player_size,music,music_size,bank,bank_size,drum_only);
+            uint8_t control_music[4096]; size_t control_size=mpt_md2_control_music(control_music);
+            run_control(player,player_size,control_music,control_size,bank,bank_size,128);
         }
     }
     free(player); return 0;

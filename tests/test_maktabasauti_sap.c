@@ -1,5 +1,6 @@
 #include "maktabasauti/maktabasauti_codec.h"
 #include <stdbool.h>
+#include "atari8_codec_read_contract.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,6 +39,7 @@ static void direct(bool reg,bool stereo)
     host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.realloc=realloc_host; host.free=free_host; host.map=map_host; host.option=option_host;
     CHECK(maktabasauti_sap_desc.probe(&maktabasauti_sap_desc,data,h.size,NULL)>0);
     CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && state);
+    atari8_codec_bad_reads(&maktabasauti_sap_desc,state);
     CHECK(info.channels==(stereo?2u:1u) && info.sample_rate==48000 && info.total_frames>128u);
     CHECK(maktabasauti_sap_desc.get_tag(state,"title",tag,sizeof(tag),&needed)==MAKTABASAUTI_OK && !strcmp(tag,"Test"));
     CHECK(maktabasauti_sap_desc.get_tag(state,"sap.type",tag,sizeof(tag),&needed)==MAKTABASAUTI_OK && tag[0]==(reg?'R':'B'));

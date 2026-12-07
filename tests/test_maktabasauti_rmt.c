@@ -1,6 +1,7 @@
 #include "maktabasauti/maktabasauti_codec.h"
 #include "../src/decoders/retro/atari8/atari8_rmt_stream.h"
 #include <stdbool.h>
+#include "atari8_codec_read_contract.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,6 +47,7 @@ static void exercise(bool stereo, unsigned version)
     CHECK(maktabasauti_rmt_desc.probe(&maktabasauti_rmt_desc,data,h.size,NULL)>0);
     CHECK(maktabasauti_rmt_desc.probe(&maktabasauti_rmt_desc,data,9,NULL)==0);
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && state);
+    atari8_codec_bad_reads(&maktabasauti_rmt_desc,state);
     CHECK(info.sample_rate==48000 && info.channels==(stereo ? 2u : 1u) &&
           info.native_format==MAKTABASAUTI_FORMAT_S16 && info.total_frames>100 &&
           info.total_frames!=MAKTABASAUTI_UNKNOWN_LENGTH);

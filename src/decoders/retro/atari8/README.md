@@ -6031,3 +6031,76 @@ slow increments on long samples may not reach the end in that window. The
 separate exhaustive phase test checks end-page transitions directly.
 This verifies output/state against original code on Sauti's CPU model, not
 song timing, full MD2 decoding or analog PCM fidelity.
+
+Five-family follow-up: RMT/SAP/VGM adapters now zero produced-frame counts
+on rejected read arguments; LZSS inherits SAP's contract. One shared test
+covers null state/destination/count, oversized capacity and zero-sized reads
+before checking unchanged normal PCM. LZSS and VGM expose their own
+seek_limit_seconds options (0..UINT32_MAX), default 600 seconds. Zero permits
+reset only; rejection is non-sticky OUT_OF_RANGE, preserves subsequent PCM
+and does not cap normal playback. VGM's internal configurable frame ceiling
+survives reset/loop setup; LZSS forwards only its policy to the SAP backend.
+The five-family Makefile gate now has independent prerequisites, so
+make -j5 test-atari8-pokey-formats actually runs the five suites concurrently.
+Each suite owns its build directory; make test-atari8-rmt is also available.
+
+MD2's new private drum byte-pair core models K2/K4 without intervening music:
+nonempty instrument&15 resets cursor/pages and enables D207 stores; empty
+slots clear only the address high byte and disable stores. Upper writes use
+packed>>4|10, lower writes preserve packed|10. On the final byte, the original
+patches the lower STA into LDA before execution, so no final lower write is
+emitted. Explicit write flags retain that distinction. Disabled cursor/page
+counters still wrap; inactive guest RAM/POKEY reads are not emulated.
+Open is neutral, without the original INIT write. Sixty-four unit triggers
+check 27612 writes and disabled 64-KiB cursor wrap. The optional original-code
+oracle now calls ND and K2..K5 with neutral melody, checking D207 events,
+cursor/pages and opcode patches. --drum-only (MPT_MD2_DRUM_ONLY=1 in the gate)
+skips the existing melodic matrix. Combined control, VCOUNT/IRQ timing and
+song PCM remain outstanding. No common POKEY/PCM or existing ASM changes.
+
+The complete make -j5 five-family gate passes ASan/UBSan with leak checks;
+MPT also passes PORTABLE=1. Original ND/K2/K4 drum comparisons match 27612
+synthetic DAC writes and 38900 writes on spirit1.md2+d8 (19552 real-bank
+pairs / 12 ends). These manually trigger percussion with neutral melody,
+without song sequencing/timing or analog hardware conformance claims.
+
+MD2 now has an untimed combined sampler pair, atari8_mpt_md2_sampler.
+It orders optional upper D207, first K6 D205, optional lower D207, second K6
+D205. Both fractional steps are retained. The whole pair stages both voices
+and up to four writes: missing guest RAM on the second K6 rolls back the
+first step, end-page freeze and percussion tail as well as output. Supply
+one DAC table and two optional actual guest bytes; INIT, music callbacks,
+VCOUNT/IRQ timing and song PCM remain outside this component.
+The oracle now exercises live melody and drums together using original
+NB/ND triggers and K2..K5, recording both K6 returns at K3/K5. Each case
+runs at least 520 pairs or through the drum end +3; slow long melodic
+samples may not end within the trace. No neutral-melody shortcut is used
+for this new combined comparison.
+The shared RMT/SAP/LZSS/VGM codec contract also tests rejected seek flags,
+null state/actual and actual preservation. LZSS/VGM public-host tests verify
+reset-only policy rejection without sticky read failure, tell preservation,
+continued playback and identical reset PCM. This supplements their direct
+adapter tests and the existing SAP/RMT public-host checks.
+
+The complete parallel five-family gate passes ASan/UBSan/leak checks; MPT
+also passes PORTABLE=1. Combined MD2 oracle traces match 99280 and 115648
+ordered writes on two synthetic banks (64 cases / 33280 pairs each), plus
+311792 writes on spirit1.md2+d8 (64 cases / 82192 pairs / 25 melodic stops).
+Both K6 returns and final voice states are checked. These are manually
+triggered paired traces without song sequencing, cycle or analog PCM claims.
+
+MD2 now also has a private note/volume controller, atari8_mpt_md2_control.
+It stages sequence, both voices and DAC together, triggers channel 3 before
+2, uses transposed melody pitch and instrument-only drum selection, and
+retains cursors on instrument-only rows. Every processed channel-2 row,
+including FE, selects attenuation^15; skipped rows retain the map. Driver
+pitch bytes and the full DAC table are explicit inputs. Missing tables roll
+back the whole call. STOP retains sample/DAC state for the future scheduler;
+finite EOF commits only sequence end metadata. Normal channel-0/1 instruments,
+full INIT/idle melody, timing, song PCM and public registration remain pending.
+Original PLAY comparisons match two synthetic traces (8 calls each) and
+1000 spirit1.md2 calls: 82 melody triggers, 49 drum triggers, 83 DAC updates.
+This control-only oracle loads the bank header without overlapping sample
+payload and never runs K2; separate pair traces cover sample data. It does
+not compare normal instrument writes or timed song execution. The parallel
+five-family ASan/UBSan/leak gate and PORTABLE=1 MPT gate both pass.

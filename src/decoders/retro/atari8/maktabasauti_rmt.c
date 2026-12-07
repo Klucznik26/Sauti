@@ -514,8 +514,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_read(void *state, void *dst,
     RmtCodec *codec=state;
     int16_t *out=dst;
     int16_t block[128][2];
+    if (frames) *frames=0;
     if (!codec || !frames || (capacity && !dst)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    *frames=0;
     if (capacity>SIZE_MAX/(codec->channels*sizeof(*out))) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     if (!capacity) return MAKTABASAUTI_OK;
     if (codec->terminal!=MAKTABASAUTI_OK) return codec->terminal;

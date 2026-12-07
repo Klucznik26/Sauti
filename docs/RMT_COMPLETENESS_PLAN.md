@@ -16,13 +16,13 @@ PCM, resetu lub zegarów wymaga kontroli natywnego playera RMT,
 SAP B/C/D/S wykonywanego przez emulowany procesor, strumienia SAP R,
 rozpakowanych ramek LZSS POKEY odtwarzanych przez SAP R oraz harmonogramu
 poleceń VGM w jednostkach 1/44100 sekundy oraz rozpoczętej ścieżki MPT.
-Na obecnym etapie bramka MPT sprawdza układ danych, banki, sterowanie i obwiednie,
-nie PCM;
-odtwarzacz i integracja publiczna MPT pozostają do wykonania.
+Bramka MPT sprawdza układ danych, banki, sterowanie, instrumenty,
+odsłuch PCM pojedynczej próbki MD1 i prywatne rdzenie MD2. PCM całego
+utworu oraz integracja publiczna MPT pozostają do wykonania.
 Zgodność jednego formatu nie stanowi dowodu zgodności drugiego. Osobno
 pozostają sekwencer/instrumenty RMT oraz programy, przerwania i planowanie
 SAP, dekompresja i interpretacja wariantów LZSS oraz kontener/polecenia VGM.
-Wspólne polecenie regresji: `make test-atari8-pokey-formats`; dotychczasowe
+Wspólne polecenie regresji: `make -j5 test-atari8-pokey-formats`; dotychczasowe
 `make test-atari8-rmt-sap` jest aliasem tej bramki pięciu rodzin.
 Osobno: `make test-atari8-sap`, `make test-atari8-lzss`, `make test-atari8-vgm`
 i `make test-atari8-mpt`. Zakres MPT opisuje [plan rodziny MPT](MPT_COMPLETENESS_PLAN.md).
@@ -661,3 +661,52 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
   Dwa własne banki dają 7037976 zgodnych wywołań oryginalnego K6, a bank
   pary spirit1.md2+d8 kolejne 7503570. Są to ręczne wyzwolenia z limitem
   8192 wywołań na przypadek, bez sekwencji i czasowania całego utworu.
+
+- 2026-12-07, po wypchnięciu 0f9640d: wspólny etap pięciu rodzin.
+  Publiczne adaptery RMT/SAP/VGM zerują liczbę wydanych ramek również przy
+  błędnym stanie/buforze/pojemności; LZSS dziedziczy poprawkę z SAP. Wspólny
+  test kontraktu sprawdza te przypadki i odczyt zerowej pojemności przed
+  porównaniem prawidłowego PCM. LZSS i VGM otrzymały własne konfigurowalne
+  limity seeku, z domyślnymi 600 s, reset-only przy zerze, kontrolą liczb
+  i zachowaniem dalszego PCM po odrzuceniu celu. Natywny VGM zachowuje
+  ustawienie przez reset i nie zmienia długości/normalnego odtwarzania.
+  MPT/MD2 otrzymał osobny rdzeń par perkusji: wyłącza dolny zapis końcowego
+  bajtu, zachowuje licznik i niski adres po pustym slocie oraz kontynuuje
+  kursor bez zapisu, zgodnie z oryginałem. Melodia i perkusja nadal czekają
+  na wspólny kontroler i zegar. Makefile rozdziela bramki rodzin i pozwala
+  uruchomić wszystkie przez make -j5; oddzielne katalogi budowania eliminują
+  współdzielenie wynikowych plików. Nie zmieniano wspólnego POKEY/PCM.
+
+  Cała bramka make -j5 test-atari8-pokey-formats przeszła: RMT, SAP,
+  LZSS POKEY, VGM POKEY i MPT z ASan/UBSan oraz kontrolą wycieków.
+  MPT otrzymał też udaną bramkę PORTABLE=1. Oracle perkusji MD2 zgadza się
+  dla 27612 syntetycznych zapisów i 38900 na banku spirit1.d8. Testuje
+  ręczne wyzwolenia/pary bez zegara i odtwarzania sekwencji całego utworu.
+
+- 2026-12-07: pięć rodzin zachowuje wspólną bramkę. Kontrakt adapterów
+  RMT/SAP/LZSS/VGM sprawdza teraz także błędne flagi seeku, NULL state/actual
+  i zachowanie wyjściowego actual. Publiczne hosty LZSS i VGM sprawdzają
+  odrzucony cel przy reset-only, niezmienione tell/actual, dalszy odczyt
+  i powrót do identycznego PCM po resecie. Uzupełnia to wcześniejsze testy
+  bezpośrednich adapterów oraz analogiczne kontrole hosta RMT/SAP.
+  MPT/MD2 otrzymał wspólny krok pary melodii i perkusji: do czterech
+  uporządkowanych zapisów, dwa niezależne kroki K6 i atomowe zatwierdzenie.
+  Test wymusza brak RAM dopiero przy drugim K6 i sprawdza wycofanie obu
+  głosów oraz całego wyjścia. Oracle porównuje oryginalne NB/ND/K2..K5
+  z aktywnymi obiema ścieżkami, bez neutralizowania melodii. Kontroler
+  utworu, rzeczywiste czasy/przerwania i PCM MD2 pozostają do wykonania.
+  Wspólny POKEY/PCM oraz istniejące jądra ASM są bez zmian.
+
+  Równoległa bramka wszystkich pięciu rodzin przeszła ASan/UBSan z kontrolą
+  wycieków; MPT przeszło również PORTABLE=1. Nowy oracle par MD2 potwierdza
+  214928 uporządkowanych zapisów dla dwóch własnych banków i 311792 dla
+  spirit1.md2+d8. Przebiegi obejmują ręczne wyzwolenia, a nie odtwarzanie
+  sekwencji ani czasowanie całego utworu.
+
+- 2026-12-07: kontroler nut/głośności MD2 łączy sekwencer z obiema próbkami,
+  z transakcyjnym wycofaniem przy braku tablic. Oracle oryginalnego PLAY
+  potwierdza dwa syntetyczne przebiegi oraz pierwsze 1000 wywołań spirit1.md2
+  (82 nuty melodii, 49 perkusji, 83 aktualizacje DAC). To sterowanie bez
+  czasowania samplera i instrumentów kanałów 0/1; pełny INIT, zegar i PCM
+  pozostają do dodania. Ponowna równoległa bramka RMT/SAP/LZSS/VGM/MPT
+  przechodzi ASan/UBSan z kontrolą wycieków; MPT również PORTABLE=1.
