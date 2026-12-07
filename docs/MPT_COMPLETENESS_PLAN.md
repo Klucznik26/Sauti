@@ -1227,3 +1227,17 @@ Walidacja wejścia samplera: natywna i PORTABLE=1 bramka MPT przeszły
 ASan/UBSan z wykrywaniem wycieków. Oracle INIC8 i PLAY przeszedł także
 na rzeczywistej parze spirit1.md2+d8. Bez ponawiania niezmienionych bramek
 pozostałych rodzin i bez deklaracji kompletnego czasowania MD2.
+
+### Pomiary czasu zapisów PLAY
+
+Opcjonalny oracle sekwencera zapisuje teraz cykle rzeczywistych zapisów
+POKEY, sprawdza ich ścisłą kolejność i podaje zakresy czasu pierwszego zapisu
+oraz rozpiętości zapisów w wywołaniu. Pomiar zaczyna się przy wejściu do
+PLAY przez funkcję hosta, bez kosztu instrukcji JSR. W przebiegu 570
+syntetycznych przypadków, 18637 wywołań PLAY i wyłączonego samplera pierwszy
+zapis wystąpił po 248–3100 cyklach, a rozpiętość zapisów wyniosła 80–140
+cykli. Przypadki obejmują MPT, MPD, MD1 i MD2; nie są pomiarem pełnego
+wykonania MD1/MD2 z aktywnym samplerem. Zakresy nie dowodzą zgodności
+czasowania natywnego silnika: ten nadal publikuje tylko uporządkowane zapisy.
+Potwierdzają natomiast, że czas pierwszego zapisu zależy od przebiegu PLAY i
+że stosowanie wszystkich zapisów jednocześnie pomija istotną część modelu.

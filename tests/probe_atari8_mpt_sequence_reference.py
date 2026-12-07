@@ -187,6 +187,7 @@ def main():
     cases.append(('frequency-selection-without-note', envelope_fixture(
         0x53454c, switch=True, mode=7, amount=15, transpose=(255, 128, 63, 0)), 0))
     calls = rows = orders = lookups = envelopes = engine_calls = writes = 0
+    timings = []
     with tempfile.TemporaryDirectory(prefix='sauti-mpt-control-') as name:
         directory = Path(name)
         for i, (label, data, start) in enumerate(cases):
@@ -222,7 +223,14 @@ def main():
                 raise SystemExit(f'{label}: missing ordered-write comparison summary')
             a, b = map(int, match.groups())
             engine_calls += a; writes += b
+            match = re.search(r'Reference PLAY timing: first=(\d+)\.\.(\d+) cycles, write span=(\d+)\.\.(\d+) cycles', result.stdout)
+            if match:
+                timings.append(tuple(map(int, match.groups())))
+            elif a:
+                raise SystemExit(f'{label}: missing reference PLAY timing')
     print(f'PASS: original MPT control/envelope/frequency oracle: cases={len(cases)} calls={calls} rows={rows} orders={orders} tuning_lookups={lookups} envelope_frames={envelopes} engine_calls={engine_calls} ordered_writes={writes}, sampler disabled')
+    if timings:
+        print(f'Reference PLAY timing across {len(timings)} cases: first={min(t[0] for t in timings)}..{max(t[1] for t in timings)} cycles, write span={min(t[2] for t in timings)}..{max(t[3] for t in timings)} cycles (host call excludes JSR)')
 
 
 if __name__ == '__main__':

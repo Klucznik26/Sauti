@@ -17,7 +17,7 @@ static unsigned symbols[SYMBOLS];
 typedef struct {
     Atari8Machine *machine;
     bool seen[4]; uint8_t action[4],parameter[4],random[4];
-    Atari8MptWrite writes[16]; unsigned write_count;
+    Atari8MptWrite writes[16]; uint64_t cycles[16]; unsigned write_count;
 } EffectTrace;
 static void observe_effect(void *user,const Atari8Trace *t)
 {
@@ -36,8 +36,9 @@ static void observe_effect(void *user,const Atari8Trace *t)
 static void observe_write(void *user,uint64_t cycle,uint16_t address,uint8_t value)
 {
     EffectTrace *trace=user;
-    (void)cycle; /* Ordering only; native writes do not yet have timestamps. */
     CHECK(trace->write_count<16);
+    if (trace->write_count) CHECK(cycle>trace->cycles[trace->write_count-1]);
+    trace->cycles[trace->write_count]=cycle;
     trace->writes[trace->write_count++]=(Atari8MptWrite){address,value};
 }
 static unsigned word(const uint8_t *p) { return p[0]|(unsigned)p[1]<<8; }
@@ -147,6 +148,7 @@ int main(int argc,char **argv)
         if (finite) CHECK(atari8_mpt_sequence_set_end_policy(&engine.sequence,ATARI8_MPT_END_TRACK0)==ATARI8_MPT_OK);
     }
     uint64_t ordered_writes=0,engine_calls=0;
+    uint64_t first_min=UINT64_MAX,first_max=0,span_min=UINT64_MAX,span_max=0;
     EffectTrace effects={0}; effects.machine=m;
     m->observe_instruction=observe_effect; m->observe_pokey_write=observe_write; m->observer_context=&effects;
     unsigned rows=0,orders=0;
@@ -173,7 +175,17 @@ int main(int argc,char **argv)
             exit(1);
         }
         memset(&effects,0,sizeof effects); effects.machine=m;
+        uint64_t start_cycle=m->master_cycles;
         CHECK(atari8_machine_call(m,(uint16_t)symbols[PLAY],200000)==ATARI8_MACHINE_OK);
+        if (effects.write_count) {
+            CHECK(effects.cycles[0]>start_cycle);
+            uint64_t first=effects.cycles[0]-start_cycle;
+            uint64_t span=effects.cycles[effects.write_count-1]-effects.cycles[0];
+            if (first<first_min) first_min=first;
+            if (first>first_max) first_max=first;
+            if (span<span_min) span_min=span;
+            if (span>span_max) span_max=span;
+        }
         Atari8MptInstrumentFrame registers;
         if (combined) {
             Atari8MptEngineFrame native;
@@ -232,6 +244,10 @@ int main(int argc,char **argv)
         (unsigned)(seq.end_reason==ATARI8_MPT_ENDED_TRACK0),(unsigned)module.padded_tracks,(unsigned long long)seq.calls*4u);
     printf("Ordered write comparison: engine_calls=%llu ordered_writes=%llu\n",
         (unsigned long long)engine_calls,(unsigned long long)ordered_writes);
+    if (first_min!=UINT64_MAX)
+        printf("Reference PLAY timing: first=%llu..%llu cycles, write span=%llu..%llu cycles (host call excludes JSR)\n",
+            (unsigned long long)first_min,(unsigned long long)first_max,
+            (unsigned long long)span_min,(unsigned long long)span_max);
     if (seq.end_reason==ATARI8_MPT_ENDED_TRACK0)
         puts("Finite track boundary: original code beyond the boundary was not executed; no driver-stop claim.");
     free(m); free(player); free(data); return 0;
