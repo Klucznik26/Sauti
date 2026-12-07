@@ -1,4 +1,4 @@
-/* Independent decoder for current dmsc/lzss-sap -8/-2/-6 wire profiles.
+/* Independent decoder for dmsc/lzss-sap -8/-2/-6 and older -x framing.
  * Format reference: https://github.com/dmsc/lzss-sap (compressor and
  * asm/playlzs16.asm). No external implementation is linked or included. */
 #include "atari8_lzss16.h"
@@ -10,21 +10,28 @@ Atari8Lzss16Result atari8_lzss16_open(Atari8Lzss16 *s,
 
 Atari8Lzss16Result atari8_lzss16_open_profile(Atari8Lzss16 *s,
     const uint8_t *data, size_t size, uint64_t frame_limit, unsigned bits)
+{ return atari8_lzss16_open_version(s,data,size,frame_limit,bits,false); }
+
+Atari8Lzss16Result atari8_lzss16_open_version(Atari8Lzss16 *s,
+    const uint8_t *data, size_t size, uint64_t frame_limit, unsigned bits, bool legacy)
 {
-    if (!s || !data || size < 10 || !frame_limit || (bits!=8 && bits!=12 && bits!=16))
+    if (!s || !data || size < (legacy ? 1u : 10u) || !frame_limit || (bits!=8 && bits!=12 && bits!=16))
         return ATARI8_LZSS16_BAD_FORMAT;
     Atari8Lzss16 next = {0};
     next.data = data;
     next.size = size;
-    next.offset = 10;
+    next.offset = 1;
     next.frame_limit = frame_limit;
     next.profile = (uint8_t)bits;
+    next.legacy = legacy;
     next.skip = data[0];
-    for (unsigned i = 0; i < 9; ++i) {
-        next.values[i] = data[9 - i];
-        next.history[i][255] = next.values[i];
+    for (int i = 8; i >= 0; --i) {
+        if (legacy && (!i || !(next.skip & (1u << (8-i))))) continue;
+        if (next.offset==size) return ATARI8_LZSS16_BAD_FORMAT;
+        next.values[i] = data[next.offset++];
+        if (!legacy) next.history[i][255] = next.values[i];
     }
-    next.history_size = 1;
+    next.history_size = legacy ? 0 : 1;
     *s = next;
     return ATARI8_LZSS16_OK;
 }
@@ -114,7 +121,7 @@ Atari8Lzss16Result atari8_lzss16_next(Atari8Lzss16 *s, uint8_t registers[9])
         return s->terminal;
     }
     Atari8Lzss16 next = *s;
-    if (next.frames && !decode_frame(&next)) {
+    if ((next.frames || next.legacy) && !decode_frame(&next)) {
         s->terminal = ATARI8_LZSS16_BAD_FORMAT;
         return s->terminal;
     }

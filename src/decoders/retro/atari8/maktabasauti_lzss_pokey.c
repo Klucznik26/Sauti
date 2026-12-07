@@ -75,6 +75,9 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(
     unsigned bits=!strcmp(profile,"lzss8") ? 8u : !strcmp(profile,"lzss12") ? 12u :
         !strcmp(profile,"lzss16") ? 16u : 0u;
     if (!bits) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+    const char *version=option(host,"lzss.version");
+    bool legacy=version && !strcmp(version,"legacy");
+    if (version && !legacy && strcmp(version,"current")) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     bool ntsc=!strcmp(clock,"ntsc");
     if (!ntsc && strcmp(clock,"pal")) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     unsigned limit=DEFAULT_FRAMES, scanlines=ntsc ? 262u : 312u;
@@ -87,7 +90,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(
     if (result!=MAKTABASAUTI_OK) return result;
     if (size>MAX_INPUT) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     Atari8Lzss16 decoder={0}; uint8_t registers[9];
-    Atari8Lzss16Result r=atari8_lzss16_open_profile(&decoder,data,size,limit,bits);
+    Atari8Lzss16Result r=atari8_lzss16_open_version(&decoder,data,size,limit,bits,legacy);
     if (r!=ATARI8_LZSS16_OK) return compressed_result(r);
     while ((r=atari8_lzss16_next(&decoder,registers))==ATARI8_LZSS16_OK) {}
     if (r!=ATARI8_LZSS16_EOF) return compressed_result(r);
@@ -100,7 +103,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(
     uint8_t *image=host->alloc(host->user,image_size);
     if (!image) return MAKTABASAUTI_E_NO_MEMORY;
     memcpy(image,header,(size_t)h);
-    r=atari8_lzss16_open_profile(&decoder,data,size,limit,bits);
+    r=atari8_lzss16_open_version(&decoder,data,size,limit,bits,legacy);
     if (r!=ATARI8_LZSS16_OK) {
         host->free(host->user,image); return compressed_result(r);
     }

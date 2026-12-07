@@ -150,15 +150,17 @@ static void malformed_streams(void)
 {
     uint32_t random=0x6c7a7373u;
     const unsigned profiles[]={8,12,16};
-    for (unsigned p=0;p<3;++p) for (unsigned trial=0;trial<4096;++trial) {
+    for (unsigned legacy=0;legacy<2;++legacy) for (unsigned p=0;p<3;++p)
+    for (unsigned trial=0;trial<4096;++trial) {
         uint8_t bytes[80], out[9], previous[9];
-        size_t size=10+trial%71;
+        size_t size=legacy ? 1+trial%80 : 10+trial%71;
         for (size_t i=0;i<size;++i) {
             random=random*1664525u+1013904223u;
             bytes[i]=(uint8_t)(random>>24);
         }
         Atari8Lzss16 s={0};
-        CHECK(atari8_lzss16_open_profile(&s,bytes,size,16,profiles[p])==ATARI8_LZSS16_OK);
+        Atari8Lzss16Result opened=atari8_lzss16_open_version(&s,bytes,size,16,profiles[p],legacy!=0);
+        if (opened!=ATARI8_LZSS16_OK) { CHECK(legacy && opened==ATARI8_LZSS16_BAD_FORMAT); continue; }
         memset(out,0xa5,sizeof out);
         Atari8Lzss16Result result;
         unsigned calls=0;
@@ -174,18 +176,35 @@ static void malformed_streams(void)
     }
 }
 
+static void legacy_bounds(void)
+{
+    static const uint8_t short_header[]={0xff};
+    static const uint8_t first_match[]={0,0,0,1};
+    const unsigned profiles[]={8,12,16};
+    for (unsigned i=0;i<3;++i) {
+        Atari8Lzss16 s={0}, before=s;
+        CHECK(atari8_lzss16_open_version(&s,short_header,sizeof short_header,8,profiles[i],true)==ATARI8_LZSS16_BAD_FORMAT);
+        CHECK(!memcmp(&s,&before,sizeof s));
+        CHECK(atari8_lzss16_open_version(&s,first_match,sizeof first_match,8,profiles[i],true)==ATARI8_LZSS16_OK);
+        uint8_t out[9], saved[9]; memset(out,0xa5,sizeof out); memcpy(saved,out,sizeof out);
+        CHECK(atari8_lzss16_next(&s,out)==ATARI8_LZSS16_BAD_FORMAT);
+        CHECK(!memcmp(out,saved,sizeof out));
+        CHECK(atari8_lzss16_next(&s,out)==ATARI8_LZSS16_BAD_FORMAT);
+    }
+}
+
 /* Optional local oracle mode: compare with canonical SAP-R register bytes
  * compressed by a separately supplied lzss-sap executable. No music bundled. */
-static void compare_files(const char *compressed, const char *registers, unsigned bits)
+static void compare_files(const char *compressed, const char *registers, unsigned bits, bool legacy)
 {
     FILE *f=fopen(compressed,"rb"); CHECK(f);
     CHECK(!fseek(f,0,SEEK_END)); long length=ftell(f);
-    CHECK(length>=10 && length<=8*1024*1024 && !fseek(f,0,SEEK_SET));
+    CHECK(length>=1 && length<=8*1024*1024 && !fseek(f,0,SEEK_SET));
     uint8_t *data=malloc((size_t)length); CHECK(data);
     CHECK(fread(data,1,(size_t)length,f)==(size_t)length && !fclose(f));
     f=fopen(registers,"rb"); CHECK(f);
     Atari8Lzss16 s={0};
-    CHECK(atari8_lzss16_open_profile(&s,data,(size_t)length,131072,bits)==ATARI8_LZSS16_OK);
+    CHECK(atari8_lzss16_open_version(&s,data,(size_t)length,131072,bits,legacy)==ATARI8_LZSS16_OK);
     uint8_t expected[9], actual[9];
     size_t n;
     while ((n=fread(expected,1,9,f))!=0) {
@@ -199,9 +218,9 @@ static void compare_files(const char *compressed, const char *registers, unsigne
 
 int main(int argc, char **argv)
 {
-    if (argc==3 || argc==4) { compare_files(argv[1],argv[2],argc==4 ? (unsigned)atoi(argv[3]) : 16u); puts("PASS: external LZSS register comparison"); return 0; }
+    if (argc>=3 && argc<=5) { compare_files(argv[1],argv[2],argc>=4 ? (unsigned)atoi(argv[3]) : 16u,argc==5 && !strcmp(argv[4],"legacy")); puts("PASS: external LZSS register comparison"); return 0; }
     CHECK(argc==1);
-    overlap_and_wrap(); reject_and_bound(); profile12_interleaving(); malformed_streams();
+    overlap_and_wrap(); reject_and_bound(); profile12_interleaving(); malformed_streams(); legacy_bounds();
     for (unsigned ntsc=0;ntsc<2;++ntsc)
         for (unsigned nonlinear=0;nonlinear<2;++nonlinear)
             literals_and_pcm(ntsc!=0,nonlinear!=0);

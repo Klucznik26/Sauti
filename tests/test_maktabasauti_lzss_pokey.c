@@ -53,23 +53,29 @@ static size_t drain(const maktabasauti_codec_t *codec,void *state,int16_t *out,s
         CHECK(r==MAKTABASAUTI_OK && got>0 && got<=257);
     }
 }
-static size_t profile_fixture(uint8_t data[14],unsigned bits)
+static size_t profile_fixture(uint8_t data[14],unsigned bits,bool legacy)
 {
     packed_fixture(data);
+    if (legacy) {
+        data[9]=5; data[10]=71; data[11]=bits==8 ? 0xfc : bits==12 ? 0xfe : 0xff;
+        if (bits==8) { data[12]=93; return 13; }
+        data[12]=bits==12 ? 6 : 14; data[13]=93; return 14;
+    }
     if (bits==8) { data[11]=0xec; data[12]=93; return 13; }
     if (bits==12) { data[11]=0xfc; data[12]=6; data[13]=93; }
     return 14;
 }
-static void playback(bool ntsc,bool custom,unsigned bits)
+static void playback(bool ntsc,bool custom,unsigned bits,bool legacy)
 {
     const maktabasauti_codec_t *codec=&maktabasauti_lzss_pokey_desc;
-    uint8_t packed[14],sap[256]; size_t packed_size=profile_fixture(packed,bits);
+    uint8_t packed[14],sap[256]; size_t packed_size=profile_fixture(packed,bits,legacy);
     const char *profile=bits==8 ? "lzss8" : bits==12 ? "lzss12" : "lzss16";
     maktabasauti_option_t options[]={{"lzss.profile",profile},{"lzss.clock",ntsc ? "ntsc" : "pal"},
-        {"lzss.fastplay","156"},{"lzss.sample_rate",ntsc ? "22050" : "48000"},{"loop","off"}};
+        {"lzss.fastplay","156"},{"lzss.sample_rate",ntsc ? "22050" : "48000"},{"loop","off"},
+        {"lzss.version",legacy ? "legacy" : "current"}};
     unsigned interval=custom ? 156 : (ntsc ? 262 : 312);
     if (!custom) options[2].key="unrelated";
-    Host h={0},reference={0}; h.data=packed; h.size=packed_size; h.options=options; h.count=5;
+    Host h={0},reference={0}; h.data=packed; h.size=packed_size; h.options=options; h.count=6;
     reference.data=sap; reference.size=sap_fixture(sap,ntsc,interval);
     maktabasauti_option_t rate={"sample_rate",ntsc ? "22050" : "48000"};
     reference.options=&rate; reference.count=1;
@@ -98,7 +104,7 @@ static void playback(bool ntsc,bool custom,unsigned bits)
     CHECK(codec->seek(state,n,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK && position==n);
     CHECK(codec->read(state,actual,128,&got)==MAKTABASAUTI_EOF && !got && !codec->last_error(state));
     codec->close(state); maktabasauti_sap_desc.close(ref);
-    profile_fixture(packed,bits); options[4].value="on";
+    profile_fixture(packed,bits,legacy); options[4].value="on";
     CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
     CHECK(info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH);
     CHECK(codec->read(state,actual,n+128,&got)==MAKTABASAUTI_OK && got==n+128);
@@ -114,7 +120,7 @@ static void failures(void)
     maktabasauti_option_t options[]={{"lzss.profile","lzss16"},{"lzss.clock","pal"},{"lzss.frame_limit","16"}};
     Host h={0}; h.data=data; h.size=sizeof data; h.options=options; h.count=3;
     maktabasauti_host_t host=host_for(&h); maktabasauti_stream_info_t info; void *state=NULL;
-    for (unsigned i=0;i<9;++i) {
+    for (unsigned i=0;i<10;++i) {
         h.count=3; h.size=sizeof data; options[0].value="lzss16"; options[1].value="pal";
         options[2].key="lzss.frame_limit"; options[2].value="16";
         maktabasauti_result_t expected=MAKTABASAUTI_E_INVALID_ARGUMENT;
@@ -127,6 +133,7 @@ static void failures(void)
         if (i==6) { options[2].key="lzss.fastplay"; options[2].value="32768"; }
         if (i==7) h.size=13; /* No final literal; copy still pending. */
         if (i==8) { options[2].key="sample_rate"; options[2].value="7999"; }
+        if (i==9) { options[2].key="lzss.version"; options[2].value="unknown"; }
         if (i==1 || i==5) expected=MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
         if (i==7) expected=MAKTABASAUTI_E_CORRUPT_DATA;
         CHECK(codec->open(codec,&host,NULL,&info,&state)==expected && !state);
@@ -214,7 +221,8 @@ int main(void)
 {
     const unsigned profiles[]={8,12,16};
     for (unsigned i=0;i<3;++i) for (unsigned ntsc=0;ntsc<2;++ntsc)
-        for (unsigned fast=0;fast<2;++fast) playback(ntsc!=0,fast!=0,profiles[i]);
+        for (unsigned fast=0;fast<2;++fast) for (unsigned legacy=0;legacy<2;++legacy)
+            playback(ntsc!=0,fast!=0,profiles[i],legacy!=0);
     seek_limit_option(); failures(); public_host();
     puts("PASS: explicit LZSS POKEY adapter/host, PCM, seek, reset and allocation failures");
     return 0;

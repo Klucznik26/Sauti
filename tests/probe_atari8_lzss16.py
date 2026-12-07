@@ -45,18 +45,21 @@ def main():
     with tempfile.TemporaryDirectory(prefix='sauti-lzss16-oracle-') as name:
         root = Path(name)
         for bits, flag in ((8, '-8'), (12, '-2'), (16, '-6')):
-            for count in (2, 9, 257, 800):
-                for pattern in range(5):
-                    raw, sap, packed = (root / leaf for leaf in ('registers.raw', 'source.sapr', 'song.lz16'))
-                    data = registers(count, pattern)
-                    raw.write_bytes(data)
-                    sap.write_bytes(b'SAP\r\nTYPE R\r\n\r\n' + data)
-                    for command in ((encoder, flag, '-q', sap, packed), (decoder, packed, raw, bits)):
-                        result = subprocess.run([str(x) for x in command], capture_output=True, text=True)
-                        if result.returncode:
-                            raise SystemExit(f'bits={bits} count={count} pattern={pattern}: {result.stderr}')
-                    cases += 1
-    print(f'PASS: {cases} synthetic LZSS8/12/16 compressor comparisons, exact registers and EOF')
+            for legacy in (False, True):
+                for count in (1, 2, 9, 257, 800):
+                    for pattern in range(5):
+                        raw, sap, packed = (root / leaf for leaf in ('registers.raw', 'source.sapr', 'song.lz16'))
+                        data = registers(count, pattern)
+                        raw.write_bytes(data)
+                        sap.write_bytes(b'SAP\r\nTYPE R\r\n\r\n' + data)
+                        command_encoder = [encoder, flag, '-q'] + (['-x'] if legacy else []) + [sap, packed]
+                        command_decoder = [decoder, packed, raw, bits] + (['legacy'] if legacy else [])
+                        for command in (command_encoder, command_decoder):
+                            result = subprocess.run([str(x) for x in command], capture_output=True, text=True)
+                            if result.returncode:
+                                raise SystemExit(f'bits={bits} legacy={legacy} count={count} pattern={pattern}: {result.stderr}')
+                        cases += 1
+    print(f'PASS: {cases} current/legacy LZSS8/12/16 compressor comparisons, exact registers and EOF')
 
 
 if __name__ == '__main__':

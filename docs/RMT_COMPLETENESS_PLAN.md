@@ -41,7 +41,7 @@ Rejestry i PCM po rozpakowaniu są porównywane z SAP R. Publiczny dekoder
 `lzss-pokey-experimental` wymaga jawnego wyboru kodeka, profilu i zegara;
 korzysta z SAP R także podczas seeku, resetu i powtarzania. Otwieranie jest
 buforowane i ograniczone liczbą ramek; bieżące rozpakowywanie podczas
-odtwarzania oraz stary `-x` pozostają do wykonania.
+odtwarzania pozostaje do wykonania. Starszy wariant `-x` jest dostępny przez jawne `lzss.version=legacy`.
 Plik nie określa zegara ani profilu; nie wolno odgadywać tych parametrów
 z samego poprawnego rozpakowania. Testy PCM jawnie wybierają PAL/NTSC
 i częstotliwość ramek w otaczającym nagłówku SAP R.
@@ -844,3 +844,10 @@ zdekodowany rejestr; nie jest to dowód zgodności z fizycznym POKEY.
   z `detect_leaks=0` (LeakSanitizer jest niedostępny w tym środowisku).
   Osobna bramka MPT z lokalnym oryginalnym playerem przeszła dla istniejących
   komponentów MPT, MD1 i MD2; nie potwierdza jeszcze PCM całego utworu.
+
+LZSS: wariant `-x` wymaga jawnego `lzss.version=legacy` i działa z profilami
+8/12/16. Jego inicjalne wartości pochodzą tylko ze stałych rejestrów; pozostałe
+strumienie zaczynają się tokenem, bez niejawnej próbki. Oracle kompresora
+porównuje wszystkie rejestry i koniec strumienia; adapter porównuje PCM, seek,
+reset i pętlę z SAP R dla obu wersji, wszystkich trzech profili, PAL/NTSC i
+dwóch częstotliwości ramek. Nie jest to dowód analogowej zgodności ze sprzętem.
