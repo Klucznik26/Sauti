@@ -13,7 +13,7 @@ typedef struct {
     unsigned channels;
     uint64_t seek_limit;
     bool text_latin1, text_atascii;
-    bool explicit_song_line;
+    bool explicit_song_line,has_selected_song;
     uint8_t selected_song, selected_line;
     uint8_t song_lines[256];
     size_t song_count;
@@ -448,6 +448,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     memset(codec,0,sizeof(*codec)); codec->host=host; codec->text_latin1=config.text_latin1;
     codec->text_atascii=config.text_atascii;
     codec->explicit_song_line=config.explicit_start_line && config.explicit_subsong;
+    codec->has_selected_song=!config.explicit_start_line || config.explicit_subsong || config.song_count!=0;
     codec->song_count=config.song_count;
     memcpy(codec->song_lines,config.song_lines,config.song_count);
     codec->selected_song=(uint8_t)config.subsong; codec->selected_line=(uint8_t)config.start_line;
@@ -615,6 +616,13 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
                 text.data=field.value; text.size=field.value_size; break;
             }
         }
+    } else if (word_equal(key,"rmt.subsong.selected") || word_equal(key,"rmt.subsong.start_line")) {
+        bool selected=word_equal(key,"rmt.subsong.selected");
+        if (selected && !codec->has_selected_song) return MAKTABASAUTI_E_OUT_OF_RANGE;
+        unsigned value=selected ? codec->selected_song : codec->selected_line;
+        int n=snprintf(integer_text,sizeof(integer_text),"%u",value);
+        if (n<0 || (size_t)n>=sizeof(integer_text)) return MAKTABASAUTI_E_INTERNAL;
+        text.data=(const uint8_t *)integer_text; text.size=(size_t)n; metadata_key=true;
     } else if (word_equal(key,"rmt.subsong.count") || prefix_equal(key,"rmt.subsong.")) {
         unsigned value;
         if (word_equal(key,"rmt.subsong.count")) {

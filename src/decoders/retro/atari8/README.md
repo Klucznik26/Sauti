@@ -5984,3 +5984,50 @@ comparisons, all under ASan/UBSan with leak detection. The SAP reproducer
 returned the wrong NO_MEMORY before the fix and now preserves CORRUPT_DATA
 for JAM and its valid output prefix. Real required-allocation OOM still
 reports NO_MEMORY and all counted allocations are released.
+
+Selected-song metadata is now visible without inferring playback state.
+SAP exposes sap.time.status (valid/invalid/absent), sap.time.duration_ms and
+sap.time.loop. The latter two require valid TIME; valid zero is distinct
+from missing/invalid declarations. LOOP is declared metadata, independent
+of the repeat option, and SAP R still derives PCM length from payload.
+Eighteen mono/stereo contexts cover per-song TIME, DEFSONG/explicit selection,
+source ownership, small-buffer guards and stability through read/reset.
+RMT exposes rmt.subsong.selected and rmt.subsong.start_line. A raw start_line
+without a song binding has no known song number (OUT_OF_RANGE), while the
+actual line stays available. Ten v1 contexts plus v2 defaults/bindings and
+silent-intro skipping cover selection semantics. Public-host queries are
+also tested. No player, shared synthesis or ASM kernel changes.
+
+RMT adapter and SAP/RMT public-host suites pass ASan/UBSan/leak detection.
+Small buffers remain untouched; unavailable fields preserve needed/output.
+This adds metadata visibility, without expanding playback or hardware
+conformance claims.
+
+MD2 now has a private melodic K6 core, `atari8_mpt_md2_melody`. It accepts
+an explicit instrument (slot &15), 8.8-byte address increment and 16-entry
+DAC map. It advances before reading; fraction bit 7 selects the nibble.
+Crossing the end page clears the increment and returns that raw page byte,
+without a sample read/map lookup. Later calls read the frozen address,
+possibly in the next bank sample. Unmapped guest memory needs an explicit
+external_byte; no invented silence/EOF. Empty slots freeze at address zero.
+Open is neutral and requires a trigger; original driver INIT is not modeled.
+589824 unit phase cases cover all increments, page ends, frozen/next-sample
+reads and atomic failures. The optional K6 oracle compares A, cursor,
+fraction and increment using original code kept outside the repository.
+Set MPT_MD2_REFERENCE_DIR to a directory with mpt.obx/mpt.labels to run it
+alongside the MPT gate. It covers the 60 original pitch increments plus
+eight extra values, 32 instruments and three caller-provided DAC maps.
+Percussion, native pitch/volume derivation, automatic note control, K2..K5
+timing, song PCM and public registration remain outstanding. This core
+returns values for the melodic $D205 path, not timed hardware writes.
+No existing ASM kernel or common POKEY/PCM changes.
+
+MD2 validation passes native and PORTABLE=1 ASan/UBSan/leak gates. Original
+K6 oracle: two synthetic banks each cover 6528 cases, respectively 944472
+calls/792 stops and 6093504 calls/6336 stops. Real spirit1.md2+d8 gives 6528
+cases/7503570 matching calls/2106 stops. This manually triggers the core on
+the real pair's bank, not the song sequence. Each case caps at 8192 calls;
+slow increments on long samples may not reach the end in that window. The
+separate exhaustive phase test checks end-page transitions directly.
+This verifies output/state against original code on Sauti's CPU model, not
+song timing, full MD2 decoding or analog PCM fidelity.

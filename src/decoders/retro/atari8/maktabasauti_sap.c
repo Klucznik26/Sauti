@@ -181,6 +181,15 @@ static maktabasauti_result_t MAKTABASAUTI_CALL sap_tag(const void *state,const c
     else if (word_equal(key,"sap.subsong.count")) { (void)snprintf(value,sizeof(value),"%u",i->songs); t=NULL; }
     else if (word_equal(key,"sap.subsong.default")) { (void)snprintf(value,sizeof(value),"%u",i->default_song); t=NULL; }
     else if (word_equal(key,"sap.subsong.selected")) { (void)snprintf(value,sizeof(value),"%u",i->selected_song); t=NULL; }
+    else if (word_equal(key,"sap.time.status")) {
+        const char *status=i->time.status==ATARI8_SAP_TIME_VALID ? "valid"
+            : i->time.status==ATARI8_SAP_TIME_INVALID ? "invalid" : "absent";
+        (void)snprintf(value,sizeof(value),"%s",status); t=NULL;
+    } else if (word_equal(key,"sap.time.duration_ms") || word_equal(key,"sap.time.loop")) {
+        if (i->time.status!=ATARI8_SAP_TIME_VALID) return MAKTABASAUTI_E_OUT_OF_RANGE;
+        uint32_t number=word_equal(key,"sap.time.loop") ? (i->time.loop ? 1u : 0u) : i->time.duration_ms;
+        (void)snprintf(value,sizeof(value),"%lu",(unsigned long)number); t=NULL;
+    }
     else return MAKTABASAUTI_E_OUT_OF_RANGE;
     if (t) {
         if (!t->present) return MAKTABASAUTI_E_OUT_OF_RANGE;

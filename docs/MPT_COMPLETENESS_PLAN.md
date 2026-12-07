@@ -23,7 +23,7 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam układ i warstwa sterowania, interwał 156 linii | Odtwarzanie i porównanie harmonogramu DoublePlay |
 | MD1 + D15 | `.md1` + `.d15` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i adapter publiczny |
 | MD1 + D8 | `.md1` + `.d8` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i walidacja nagrań |
-| MD2 + D8 | `.md2` + `.d8` | Układ modułu, bank i kontrola zgodności pary | Dwa głosy próbek, harmonogram, miks i walidacja |
+| MD2 + D8 | `.md2` + `.d8` | Układ, bank, kontrola pary i prywatny rdzeń melodyczny K6 | Perkusja, sterowanie nutą/głośnością, harmonogram, miks i PCM |
 | D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks, głosy MD2; ewentualny samodzielny odsłuch |
 
 MD2 + D15 jest odrzucane jako nieobsługiwana para. Bank dostarczony do
@@ -1016,3 +1016,45 @@ w nowym punkcie. Osiem przebiegów z interwencjami potwierdza 46504 zapisy
 DAC wraz z czasem. Poprzednie testy zegara, półbajtów i PCM próbki również
 przechodzą. Oracle korzysta z oryginalnego kodu na modelu CPU/POKEY Sauti;
 nie jest to deklaracja analogowej zgodności ze sprzętem.
+
+### MD2: pierwszy rdzeń toru melodycznego K6
+
+Nowy prywatny `atari8_mpt_md2_melody` obsługuje MD2+D8. Nie jest silnikiem
+utworu: dostaje jawnie numer instrumentu (slot `instrument&15`), 16-bitowy
+przyrost adresu w jednostkach 1/256 bajtu oraz bieżącą 16-bajtową mapę DAC.
+Przyrost częstotliwości i mapa głośności nie są zgadywane. Oryginał wyznacza
+je w sterowaniu nutą i głośnością; tę integrację pozostawiono na kolejny etap.
+
+K6 dodaje przyrost przed odczytem. Bit 7 części ułamkowej wybiera górny
+lub dolny półbajt. Przekroczenie strony końcowej zeruje przyrost, ale ten
+jeden wynik to surowy numer strony końcowej w A, bez odczytu próbki i mapy
+DAC. Nie jest to EOF ani dopisane zerowanie. Następne wywołania czytają
+zamrożony adres, który może już leżeć w kolejnej próbce banku. Dlatego
+odczyt sprawdza cały bank, a brakujący bajt pamięci gościa wymaga jawnego
+`external_byte`. Bez niego zwracane jest UNSUPPORTED, bez zmiany stanu.
+Pusty slot ustawia adres zero i przyrost zero, zamiast wymyślać ciszę.
+Open jest neutralny i wymaga wyzwolenia; nie udaje inicjalizacji drivera.
+
+Własny test obejmuje 589824 kombinacje: wszystkie 65536 przyrostów, trzy
+pozycje i trzy fazy ułamkowe, granice stron, zamrożenie i odczyt następnej
+próbki, puste sloty, jawny RAM i transakcyjne błędy. Opcjonalny oracle
+wykonuje oryginalny K6 i porównuje A, adres, ułamek i wyzerowany przyrost.
+Używa 60 przyrostów z oryginalnych tablic i ośmiu dodatkowych wartości,
+32 instrumentów i trzech jawnych map DAC. Oryginalny player i muzyka są
+poza repozytorium. Uruchomienie: `MPT_MD2_REFERENCE_DIR=/sciezka/do/playera make test-atari8-mpt` (katalog zawiera mpt.obx i mpt.labels).
+
+Pozostają: tor perkusyjny, inicjalizacja i automatyczne sterowanie MD2,
+wyznaczanie przyrostu i mapy DAC, zegar pętli K2..K5, interwencje muzyki,
+miks i PCM oraz adapter publiczny. Wynik K6 nie jest jeszcze czasowanym
+zapisem $D205. Istniejące jądra ASM i wspólny rdzeń POKEY/PCM bez zmian.
+
+Walidacja: bramki natywna i PORTABLE=1 przechodzą ASan/UBSan z wykrywaniem
+wycieków. Oracle dwóch własnych banków daje po 6528 przypadków: 944472
+wywołania K6 / 792 zatrzymania oraz 6093504 / 6336. Rzeczywista para
+spirit1.md2+d8 daje 6528 przypadków / 7503570 zgodnych wywołań / 2106
+zatrzymań. To ręczne wyzwolenia toru na banku rzeczywistej pary, bez
+wykonywania sekwencji utworu. Każdy przebieg jest ograniczony do 8192
+wywołań; bardzo wolne przyrosty przy długiej próbce nie muszą w nim dojść
+do końca. Osobny test fazowy sprawdza samo przekroczenie strony końcowej.
+Wartości wyjściowe i stany są zgodne z oryginalnym kodem na modelu CPU
+Sauti; nie jest to dowód zgodności czasowania ani analogowego PCM.

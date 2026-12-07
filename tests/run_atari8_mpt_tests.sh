@@ -148,6 +148,11 @@ esac
     src/decoders/retro/atari8/atari8_mpt_md1.c \
     src/decoders/retro/atari8/atari8_mpt_md1_clock.c -o "$out/md1-byte"
 "$out/md1-byte"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_md2_melody.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_melody.c -o "$out/md2-melody"
+"$out/md2-melody"
 if [ -n "${MPT_REFERENCE_DIR:-}" ]; then
     "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
         -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
@@ -185,5 +190,19 @@ if [ -n "$md1_ref" ]; then
         src/decoders/retro/atari8/atari8_pokey.c \
         src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/md1-reference"
     "$out/md1-reference" "$md1_ref/mpt.obx" "$md1_ref/mpt.labels"
+fi
+md2_ref=${MPT_MD2_REFERENCE_DIR:-${MPT_REFERENCE_DIR:-}}
+if [ -n "$md2_ref" ]; then
+    "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+        -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+        tests/probe_atari8_mpt_md2_melody_reference.c \
+        src/decoders/retro/atari8/atari8_mpt.c \
+        src/decoders/retro/atari8/atari8_mpt_md2_melody.c \
+        src/decoders/retro/atari8/atari8_cpu.c \
+        src/decoders/retro/atari8/atari8_machine.c \
+        src/decoders/retro/atari8/atari8_core.c \
+        src/decoders/retro/atari8/atari8_pokey.c \
+        src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/md2-melody-reference"
+    "$out/md2-melody-reference" "$md2_ref/mpt.obx" "$md2_ref/mpt.labels"
 fi
 printf '%s\n' 'PASS: MPT components and MD1 sample PCM (song PCM pending)'

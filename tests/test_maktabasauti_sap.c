@@ -61,6 +61,9 @@ static void host_api(bool reg,bool stereo)
     params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION; params.registry=registry; params.io=io;
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
     info.struct_size=sizeof(info); CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.channels==(stereo?2u:1u));
+    char time_tag[24]; size_t tag_needed;
+    CHECK(maktabasauti_decoder_get_tag(decoder,"sap.time.status",time_tag,sizeof time_tag,&tag_needed)==MAKTABASAUTI_OK && !strcmp(time_tag,reg ? "absent" : "valid"));
+    if (!reg) CHECK(maktabasauti_decoder_get_tag(decoder,"sap.time.duration_ms",time_tag,sizeof time_tag,&tag_needed)==MAKTABASAUTI_OK && !strcmp(time_tag,"100"));
     CHECK(maktabasauti_decoder_read(decoder,samples,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
     maktabasauti_decoder_close(decoder); maktabasauti_registry_destroy(registry);
 }
@@ -420,6 +423,54 @@ static void optional_cache_fault(void)
     }
 }
 
+static void time_tags(bool reg,bool stereo)
+{
+    const char *status[]={"valid","invalid","valid","absent"};
+    const char *duration[]={"0",NULL,"25",NULL}; const char *loop[]={"0",NULL,"1",NULL};
+    for (unsigned song=0;song<(reg ? 4u : 5u);++song) {
+        uint8_t data[1024]; size_t size; unsigned selected=song==4 ? 1u : song;
+        if (reg) {
+            char header[256]; const char *times[]={"TIME 00:00\r\n","TIME bad\r\n","TIME 00:00.025 LOOP\r\n",""};
+            int n=snprintf(header,sizeof header,"SAP\r\nTYPE R\r\n%s%s\r\n",stereo ? "STEREO\r\n" : "",times[selected]);
+            CHECK(n>0 && (size_t)n<sizeof header); size=(size_t)n; memcpy(data,header,size);
+            size_t bytes=stereo ? 72u : 36u; memset(data+size,0,bytes); size+=bytes;
+        } else {
+            size=fixture(data,false,stereo); const char *old="TIME 00:00.100\r\n";
+            const char *tags="SONGS 4\r\nDEFSONG 1\r\nTIME 00:00\r\nTIME bad\r\nTIME 00:00.025 LOOP\r\n";
+            size_t pos=0; while (pos+strlen(old)<=size && memcmp(data+pos,old,strlen(old))) ++pos;
+            CHECK(pos+strlen(old)<=size);
+            memmove(data+pos+strlen(tags),data+pos+strlen(old),size-pos-strlen(old));
+            memcpy(data+pos,tags,strlen(tags)); size+=strlen(tags)-strlen(old);
+        }
+        Host h={0}; maktabasauti_host_t host={0}; maktabasauti_stream_info_t info; void *state=NULL;
+        char number[4]; (void)snprintf(number,sizeof number,"%u",selected);
+        maktabasauti_option_t opts[]={{"sample_rate","8000"},{"sap.subsong",number}};
+        h.data=data; h.size=size; h.options=opts; h.count=reg || song==4 ? 1u : 2u;
+        host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.realloc=realloc_host;
+        host.free=free_host; host.map=map_host; host.option=option_host;
+        CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        memset(data,0,size); /* queried fields and source are owned */
+        const char *keys[]={"SAP.TIME.STATUS","sap.time.duration_ms","sap.time.loop"};
+        const char *values[]={status[selected],duration[selected],loop[selected]};
+        for (unsigned pass=0;pass<2;++pass) {
+            for (unsigned k=0;k<3;++k) {
+                char text[24]="guard"; size_t needed=999;
+                maktabasauti_result_t r=maktabasauti_sap_desc.get_tag(state,keys[k],text,1,&needed);
+                if (!values[k]) CHECK(r==MAKTABASAUTI_E_OUT_OF_RANGE && needed==999 && !strcmp(text,"guard"));
+                else {
+                    CHECK(r==MAKTABASAUTI_E_BUFFER_TOO_SMALL && needed==strlen(values[k])+1 && !strcmp(text,"guard"));
+                    CHECK(maktabasauti_sap_desc.get_tag(state,keys[k],text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,values[k]));
+                }
+            }
+            int16_t pcm[2]; size_t got;
+            maktabasauti_result_t r=maktabasauti_sap_desc.read(state,pcm,1,&got);
+            CHECK((!reg && selected==0) ? (r==MAKTABASAUTI_EOF && got==0) : (r==MAKTABASAUTI_OK && got==1));
+            CHECK(maktabasauti_sap_desc.reset(state)==MAKTABASAUTI_OK);
+        }
+        maktabasauti_sap_desc.close(state); CHECK(h.allocs==h.frees);
+    }
+}
+
 int main(int argc,char **argv)
 {
 #ifdef SAP_TEST_DEFAULT
@@ -432,6 +483,7 @@ int main(int argc,char **argv)
     for (unsigned st=0;st<2;++st) for (unsigned r=0;r<2;++r) fault_reset_test(st!=0,r!=0);
     for (unsigned type=0;type<5;++type) for (unsigned st=0;st<2;++st) repeat_seek_test(type,st!=0);
     allocation_read_failure(false); allocation_read_failure(true);
+    for (unsigned r=0;r<2;++r) for (unsigned st=0;st<2;++st) time_tags(r!=0,st!=0);
     optional_cache_fault();
     bool restart=false;
     for (int i=1;i<argc;++i) {

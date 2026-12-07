@@ -628,3 +628,36 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
   PCM po utracie migawki. Reproduktor SAP przed poprawką zwracał błędnie
   E_NO_MEMORY, po niej zachowuje E_CORRUPT_DATA dla JAM i poprawny prefiks.
   Wymuszone rzeczywiste OOM nadal zwracają E_NO_MEMORY bez wycieków.
+
+- 2026-12-07, po wypchnięciu 8aa398d: dodano odczyt informacji o faktycznie
+  wybranym utworze. SAP udostępnia sap.time.status, sap.time.duration_ms
+  i sap.time.loop. Status rozróżnia valid/invalid/absent; poprawny czas zero
+  pozostaje dostępny, a błędny lub brakujący nie zwraca wymyślonej wartości.
+  To deklaracja wybranego TIME, niezależna od loop=on; SAP R nadal wyznacza
+  koniec z payloadu. Testy obejmują 18 kontekstów mono/stereo, wiele TIME,
+  DEFSONG, jawny wybór, ochronę bufora i stabilność po odczycie/resecie oraz
+  nadpisaniu źródła przez wywołującego.
+  RMT udostępnia rmt.subsong.selected i rmt.subsong.start_line. Przy samym
+  ręcznym wierszu numer jest nieznany i daje OUT_OF_RANGE; dostępny pozostaje
+  faktyczny start. Testy obejmują 10 wariantów v1, a dodatkowo domyślne v2,
+  powiązany numer/wiersz v2 i pominięty cichy wstęp. Walidowany jest również
+  odczyt przez publiczny host. Synteza i sterowanie odtwarzaniem są bez zmian.
+
+  Test adaptera RMT oraz testy adaptera/hosta SAP i hosta RMT przechodzą
+  z ASan/UBSan i wykrywaniem wycieków. Zbyt małe bufory nie są nadpisywane,
+  a niedostępne wartości nie zmieniają needed ani bufora. Jest to rozszerzenie
+  informacji API, bez nowej deklaracji kompletności dekoderów czy zgodności
+  sprzętowej PCM.
+
+- 2026-12-07: rozpoczęto sampler MD2 od toru melodycznego K6. Odczyt
+  zmiennej wysokości zachowuje ułamek i wybór półbajtu, surowy wynik końca
+  strony oraz dalsze czytanie zamrożonego adresu. Brakujące dane RAM są
+  jawne, a pusty slot nie jest zastępowany ciszą. 589824 przypadki fazowe
+  i nowy oracle oryginalnego K6 sprawdzają adres/wyjście/przyrost. To nadal
+  prywatny komponent z jawnym przyrostem i mapą DAC: perkusja, kontroler,
+  zegar oraz PCM MD2 pozostają do wykonania. Zakres pięciu rodzin bez zmian.
+
+  MD2: natywna i PORTABLE=1 bramka przechodzą ASan/UBSan z kontrolą wycieków.
+  Dwa własne banki dają 7037976 zgodnych wywołań oryginalnego K6, a bank
+  pary spirit1.md2+d8 kolejne 7503570. Są to ręczne wyzwolenia z limitem
+  8192 wywołań na przypadek, bez sekwencji i czasowania całego utworu.

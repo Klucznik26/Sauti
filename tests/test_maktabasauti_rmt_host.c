@@ -327,6 +327,9 @@ static void exercise(const maktabasauti_registry_t *registry,bool stereo)
     CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK &&
           info.sample_rate==48000 && info.channels==(stereo ? 2u : 1u) &&
           info.total_frames>128 && info.total_frames!=MAKTABASAUTI_UNKNOWN_LENGTH);
+    char selected_tag[16]; size_t tag_needed;
+    CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.subsong.selected",selected_tag,sizeof selected_tag,&tag_needed)==MAKTABASAUTI_OK && !strcmp(selected_tag,"0"));
+    CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.subsong.start_line",selected_tag,sizeof selected_tag,&tag_needed)==MAKTABASAUTI_OK && !strcmp(selected_tag,"0"));
     CHECK(maktabasauti_decoder_read(decoder,native,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
     CHECK(maktabasauti_decoder_tell(decoder,&pos)==MAKTABASAUTI_OK && pos==128);
     CHECK(maktabasauti_decoder_seek(decoder,0,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==0);
