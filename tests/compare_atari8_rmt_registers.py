@@ -21,8 +21,8 @@ def main():
     p.add_argument("--auto-start", action="store_true", help="select the adapter's default entry")
     p.add_argument("--logical", action="store_true", help="skip PCM generation when producing register rows")
     args = p.parse_args()
-    if not 1 <= args.ticks <= 15000:
-        p.error("ticks must be 1..15000")
+    if not 1 <= args.ticks <= 120000:
+        p.error("ticks must be 1..120000")
     if args.compare_cycle is not None and not 1 <= args.compare_cycle < args.ticks:
         p.error("cycle length must be between 1 and ticks-1")
     if args.start_line is not None and not 0 <= args.start_line <= 255:

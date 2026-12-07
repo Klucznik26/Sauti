@@ -17,8 +17,8 @@ def main():
     p.add_argument('--frames',type=int,default=1000)
     p.add_argument('--strict-discovery',action='store_true',help='fail on unknown or different entry counts')
     args=p.parse_args()
-    if not args.corpus.is_dir() or not 1<=args.frames<=15000:
-        p.error('corpus must exist and frames must be 1..15000')
+    if not args.corpus.is_dir() or not 1<=args.frames<=120000:
+        p.error('corpus must exist and frames must be 1..120000')
     files=sorted(path for path in args.corpus.rglob('*') if path.is_file() and path.suffix.lower()=='.rmt')
     if not files: p.error('corpus contains no RMT files')
     comparator=Path(__file__).with_name('compare_atari8_rmt_registers.py')

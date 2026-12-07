@@ -96,7 +96,7 @@ int main(int argc, char **argv)
     uint8_t low_invalid_direct[9];
     if (argc<3 || !*argv[2] || *argv[2]=='-') return 2;
     errno=0; ticks=strtoul(argv[2],&end,10);
-    if (errno || *end || !ticks || ticks>15000) return 2;
+    if (errno || *end || !ticks || ticks>120000) return 2;
     for (int i=3;i<argc;++i) {
         if (!strcmp(argv[i],"--tuning") && !tuning_path && i+1<argc) tuning_path=argv[++i];
         else if (!strcmp(argv[i],"--low-invalid-direct") && !low_invalid_direct_set && i+1<argc) {

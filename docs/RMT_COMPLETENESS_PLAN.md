@@ -851,3 +851,12 @@ strumienie zaczynają się tokenem, bez niejawnej próbki. Oracle kompresora
 porównuje wszystkie rejestry i koniec strumienia; adapter porównuje PCM, seek,
 reset i pętlę z SAP R dla obu wersji, wszystkich trzech profili, PAL/NTSC i
 dwóch częstotliwości ramek. Nie jest to dowód analogowej zgodności ze sprzętem.
+
+RMT: narzędzia porównania dopuszczają teraz 120000 migawek rejestrów zamiast
+15000, a opcja `--min-duration` wybiera moduły według pierwszego TIME z ASAP.
+Na lokalnym korpusie 1533 modułów wybrano 36 z pierwszym utworem dłuższym
+niż 300 sekund. Wszystkie przeszły po 44874 migawek wobec ASAP: 1615464
+zgodnych wierszy. Przy najdłuższym TIME 543,593 s porównanie obejmuje cały
+deklarowany czas pierwszego utworu i dalszy przebieg. Jest to porównanie
+migawek standardowego playera, nie każdego zapisu rejestru, wszystkich
+subsongów, oryginalnych zmodyfikowanych playerów ani PCM sprzętowego.
