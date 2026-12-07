@@ -68,13 +68,13 @@ static void snapshot(const Atari8Sapb *s, const TraceOutput *o)
         printf("%02X\t%02X\t%02X\t%02X",
                (unsigned)p->audctl,(unsigned)p->skctl,
                (unsigned)p->irq_enable,(unsigned)p->irq_pending);
-        printf("\t%u,%u,%u,%u\t%u,%u,%u,%u\t%u,%u,%u,%u",
+        printf("\t%u,%u,%u,%u\t%u,%u,%u,%u\t%u,%u,%u",
                (unsigned)p->counter[0],(unsigned)p->counter[1],
                (unsigned)p->counter[2],(unsigned)p->counter[3],
                (unsigned)p->output[0],(unsigned)p->output[1],
                (unsigned)p->output[2],(unsigned)p->output[3],
                (unsigned)p->poly[0],(unsigned)p->poly[1],
-               (unsigned)p->poly[2],(unsigned)p->poly[3]);
+               (unsigned)p->poly_shared);
     }
     putchar('\n');
 }
@@ -122,6 +122,7 @@ int main(int argc, char **argv)
            s.info.type,s.selected_song,argv[3],(unsigned)s.machine.pcm.clock_hz,
            (unsigned)s.info.interval,(unsigned)s.info.stereo,o.origin,
            (unsigned)s.info.player);
+    puts("# trace_version=2; polys=poly4,poly5,poly9_17_shared");
     puts("# I: interval cycle PC opcode_bytes A X Y SP P IRQ NMI");
     puts("# W: interval cycle address raw_value");
     puts("# B: completed_intervals cycle PCM_frames PC A X Y SP P missed abandoned [AUDF/AUDC/AUDCTL SKCTL IRQEN IRQPENDING counters outputs polys] per chip");

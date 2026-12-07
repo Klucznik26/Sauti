@@ -169,7 +169,11 @@ extern const maktabasauti_codec_t maktabasauti_mod_desc;          /* Amiga MOD: 
 extern const maktabasauti_codec_t maktabasauti_mod_wow_desc;      /* Mod's Grave: ten sam replay, rozszerzenie .wow */
 extern const maktabasauti_codec_t maktabasauti_rmt_desc;          /* RMT v1: experimental Atari 8-bit replay */
 extern const maktabasauti_codec_t maktabasauti_sap_desc;          /* SAP B/C/D/S/R: experimental Atari 8-bit replay */
+extern const maktabasauti_codec_t maktabasauti_lzss_pokey_desc;    /* Explicit LZSS16 profile and clock only. */
+extern const maktabasauti_codec_t maktabasauti_vgm_pokey_desc;     /* Experimental single-POKEY VGM. */
 static const maktabasauti_codec_t *const legacy_ptrs[] = {
+    &maktabasauti_vgm_pokey_desc,
+    &maktabasauti_lzss_pokey_desc,
     &maktabasauti_pcm_wav_desc, &maktabasauti_voc_desc, &maktabasauti_pcm_aiff_desc, &maktabasauti_pcm_au_desc, &maktabasauti_aac_adts_desc /* ADTS: modul strumieniowy (src/decoders/modern/aac/maktabasauti_aac_adts.c) */, &maktabasauti_aac_mp4_desc /* MP4: modul indeksowany */, &maktabasauti_aac_loas_desc /* LOAS: modul strumieniowy */, &maktabasauti_aac_adif_desc /* ADIF: modul strumieniowy */, &maktabasauti_alac_desc, &maktabasauti_tta_desc, &maktabasauti_adpcm_desc, &maktabasauti_mpc_desc,
     &maktabasauti_pcm_rawulaw_desc, &maktabasauti_pcm_rawalaw_desc, &maktabasauti_g726_wav_desc, &maktabasauti_g726_au_desc, &maktabasauti_g726_raw_desc, &maktabasauti_g7111_raw_desc, &maktabasauti_g7111_g192_desc, &maktabasauti_vorbis_desc, &maktabasauti_opus_desc, &codec_midi, &maktabasauti_flac_desc, &maktabasauti_dvs_avr_desc, &maktabasauti_dvs_dvsm_desc, &maktabasauti_svx_desc, &maktabasauti_16sv_desc, &maktabasauti_maud_desc, &maktabasauti_samp_desc, &maktabasauti_mod_desc, &maktabasauti_mod_wow_desc, &maktabasauti_rmt_desc, &maktabasauti_sap_desc, &codec_dtm, &codec_ym, &codec_mp3
 };

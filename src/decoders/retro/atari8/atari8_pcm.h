@@ -19,6 +19,10 @@ typedef struct {
 /* PAL/NTSC master clocks, 8000..192000 Hz, one or two channels. */
 bool atari8_pcm_init(Atari8Pcm *p, uint32_t clock_hz, uint32_t rate,
                      unsigned channels, bool dc_block);
+/* Explicit integer clock (e.g. VGM header). One sample at most per clock:
+ * clock_hz must be >= rate. Existing PAL/NTSC API remains restrictive. */
+bool atari8_pcm_init_clock(Atari8Pcm *p, uint32_t clock_hz, uint32_t rate,
+                          unsigned channels, bool dc_block);
 /* Initialize with the exact 1,789,772.5 Hz NTSC timing. */
 bool atari8_pcm_init_ntsc_exact(Atari8Pcm *p, uint32_t rate,
                                   unsigned channels, bool dc_block);

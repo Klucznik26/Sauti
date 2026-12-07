@@ -1,0 +1,189 @@
+#include "../src/decoders/retro/atari8/atari8_lzss16.h"
+#include "../src/decoders/retro/atari8/atari8_sapr.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
+typedef struct { uint8_t bytes[8192]; size_t size, flag; unsigned bits; } Encoded;
+
+static Encoded initial(uint8_t skip, const uint8_t values[9])
+{
+    Encoded e = {{0}, 10, 0, 0};
+    e.bytes[0] = skip;
+    for (unsigned i=0;i<9;++i) e.bytes[9-i]=values[i];
+    return e;
+}
+
+static void token(Encoded *e, bool literal, uint8_t a, uint8_t b)
+{
+    CHECK(e->size+3 < sizeof e->bytes);
+    if (!e->bits) { e->flag=e->size++; e->bytes[e->flag]=0; }
+    if (literal) e->bytes[e->flag] |= (uint8_t)(1u << e->bits);
+    e->bits=(e->bits+1)%8;
+    e->bytes[e->size++]=a;
+    if (!literal) e->bytes[e->size++]=b;
+}
+
+static void literals_and_pcm(bool ntsc, bool nonlinear)
+{
+    enum { count=32 };
+    uint8_t expected[count][9], decoded[count][9];
+    for (unsigned n=0;n<count;++n)
+        for (unsigned r=0;r<9;++r)
+            expected[n][r]=r==8 ? (n&1 ? 0x64 : 0) :
+                (r&1 ? (uint8_t)(0x10+((n+r)%16)) : (uint8_t)(n*7+r));
+    Encoded e=initial(0,expected[0]);
+    for (unsigned n=1;n<count;++n)
+        for (int r=8;r>=0;--r) token(&e,true,expected[n][r],0);
+    Atari8Lzss16 s={0};
+    CHECK(atari8_lzss16_open(&s,e.bytes,e.size,count)==ATARI8_LZSS16_OK);
+    for (unsigned n=0;n<count;++n) {
+        CHECK(atari8_lzss16_next(&s,decoded[n])==ATARI8_LZSS16_OK);
+        CHECK(!memcmp(decoded[n],expected[n],9));
+    }
+    CHECK(atari8_lzss16_next(&s,decoded[0])==ATARI8_LZSS16_EOF);
+    CHECK(atari8_lzss16_next(&s,decoded[0])==ATARI8_LZSS16_EOF);
+    uint8_t a[512], b[512];
+    const char *header=ntsc ? "SAP\r\nTYPE R\r\nNTSC\r\nFASTPLAY 156\r\n\r\n" :
+                            "SAP\r\nTYPE R\r\n\r\n";
+    size_t h=strlen(header);
+    memcpy(a,header,h); memcpy(b,header,h);
+    memcpy(a+h,expected,sizeof expected); memcpy(b+h,decoded,sizeof decoded);
+    Atari8Sapr original, unpacked;
+    unsigned rate=ntsc ? 22050 : 48000;
+    CHECK(atari8_sapr_open(&original,a,h+sizeof expected,rate)==ATARI8_SAPR_OK);
+    CHECK(atari8_sapr_open(&unpacked,b,h+sizeof decoded,rate)==ATARI8_SAPR_OK);
+    original.nonlinear_mix=unpacked.nonlinear_mix=nonlinear;
+    uint64_t frames=0; bool audible=false;
+    for (;;) {
+        int16_t x[2],y[2];
+        Atari8SaprResult rx=atari8_sapr_next(&original,x), ry=atari8_sapr_next(&unpacked,y);
+        CHECK(rx==ry);
+        if (rx!=ATARI8_SAPR_OK) { CHECK(rx==ATARI8_SAPR_EOF); break; }
+        CHECK(x[0]==y[0] && x[1]==y[1]);
+        audible |= x[0]!=0; ++frames;
+    }
+    CHECK(audible && frames==atari8_sapr_length(&original));
+}
+
+static void overlap_and_wrap(void)
+{
+    uint8_t values[9]={42,0,0,0,0,0,0,0,0};
+    Encoded e=initial(255,values);
+    token(&e,false,254,0); /* seed at 255; overlapping copy of 256 bytes */
+    token(&e,false,255,1); /* full 256-byte distance, after ring wrap */
+    token(&e,true,99,0);
+    Atari8Lzss16 s={0}; uint8_t out[9];
+    CHECK(atari8_lzss16_open(&s,e.bytes,e.size,259)==ATARI8_LZSS16_OK);
+    for (unsigned n=0;n<259;++n) {
+        CHECK(atari8_lzss16_next(&s,out)==ATARI8_LZSS16_OK);
+        CHECK(out[0]==(n==258 ? 99 : 42));
+        for (unsigned r=1;r<9;++r) CHECK(out[r]==0);
+    }
+    CHECK(atari8_lzss16_next(&s,out)==ATARI8_LZSS16_EOF);
+}
+
+static void reject_and_bound(void)
+{
+    uint8_t values[9]={42}, out[9], saved[9];
+    Encoded e=initial(255,values);
+    Atari8Lzss16 s={0}, before=s;
+    CHECK(atari8_lzss16_open(NULL,e.bytes,e.size,10)==ATARI8_LZSS16_BAD_FORMAT);
+    CHECK(atari8_lzss16_open(&s,NULL,e.size,10)==ATARI8_LZSS16_BAD_FORMAT);
+    CHECK(atari8_lzss16_open(&s,e.bytes,e.size,0)==ATARI8_LZSS16_BAD_FORMAT);
+    CHECK(!memcmp(&s,&before,sizeof s));
+    for (size_t size=0;size<10;++size)
+        CHECK(atari8_lzss16_open(&s,e.bytes,size,10)==ATARI8_LZSS16_BAD_FORMAT);
+    CHECK(atari8_lzss16_open(&s,e.bytes,e.size,1)==ATARI8_LZSS16_OK);
+    CHECK(atari8_lzss16_next(&s,out)==ATARI8_LZSS16_OK);
+    CHECK(atari8_lzss16_next(&s,out)==ATARI8_LZSS16_EOF);
+    token(&e,true,17,0);
+    CHECK(atari8_lzss16_open(&s,e.bytes,e.size,1)==ATARI8_LZSS16_OK);
+    CHECK(atari8_lzss16_next(&s,out)==ATARI8_LZSS16_OK);
+    memcpy(saved,out,9);
+    CHECK(atari8_lzss16_next(&s,out)==ATARI8_LZSS16_LIMIT);
+    CHECK(atari8_lzss16_next(&s,out)==ATARI8_LZSS16_LIMIT && !memcmp(saved,out,9));
+    for (unsigned kind=0;kind<3;++kind) {
+        e=initial(255,values);
+        if (kind==0) token(&e,false,0,1); /* references uninitialized history */
+        if (kind==1) token(&e,false,254,0); /* ambiguous EOF with a copy pending */
+        if (kind==2) { token(&e,false,254,1); --e.size; } /* missing match length */
+        CHECK(atari8_lzss16_open(&s,e.bytes,e.size,1000)==ATARI8_LZSS16_OK);
+        CHECK(atari8_lzss16_next(&s,out)==ATARI8_LZSS16_OK);
+        CHECK(atari8_lzss16_next(&s,out)==ATARI8_LZSS16_BAD_FORMAT);
+        CHECK(s.frames==1 && !memcmp(saved,out,9));
+        CHECK(atari8_lzss16_next(&s,out)==ATARI8_LZSS16_BAD_FORMAT);
+    }
+    /* Every prefix is bounded, including prefixes that happen to be valid
+     * shorter songs: this format has no checksum or declared duration. */
+    e=initial(0,values);
+    for (unsigned i=0;i<36;++i) token(&e,true,(uint8_t)i,0);
+    for (size_t size=10;size<=e.size;++size) {
+        CHECK(atari8_lzss16_open(&s,e.bytes,size,10)==ATARI8_LZSS16_OK);
+        unsigned calls=0;
+        while (atari8_lzss16_next(&s,out)==ATARI8_LZSS16_OK) CHECK(++calls<=10);
+    }
+}
+
+static void malformed_streams(void)
+{
+    uint32_t random=0x6c7a7373u;
+    for (unsigned trial=0;trial<4096;++trial) {
+        uint8_t bytes[80], out[9], previous[9];
+        size_t size=10+trial%71;
+        for (size_t i=0;i<size;++i) {
+            random=random*1664525u+1013904223u;
+            bytes[i]=(uint8_t)(random>>24);
+        }
+        Atari8Lzss16 s={0};
+        CHECK(atari8_lzss16_open(&s,bytes,size,16)==ATARI8_LZSS16_OK);
+        memset(out,0xa5,sizeof out);
+        Atari8Lzss16Result result;
+        unsigned calls=0;
+        do {
+            memcpy(previous,out,9);
+            result=atari8_lzss16_next(&s,out);
+            CHECK(++calls<=17 && s.offset<=size && s.frames<=16);
+        } while (result==ATARI8_LZSS16_OK);
+        CHECK(result==ATARI8_LZSS16_BAD_FORMAT || result==ATARI8_LZSS16_LIMIT ||
+              result==ATARI8_LZSS16_EOF);
+        CHECK(!memcmp(out,previous,9));
+        CHECK(atari8_lzss16_next(&s,out)==result);
+    }
+}
+
+/* Optional local oracle mode: compare with canonical SAP-R register bytes
+ * compressed by a separately supplied lzss-sap executable. No music bundled. */
+static void compare_files(const char *compressed, const char *registers)
+{
+    FILE *f=fopen(compressed,"rb"); CHECK(f);
+    CHECK(!fseek(f,0,SEEK_END)); long length=ftell(f);
+    CHECK(length>=10 && length<=8*1024*1024 && !fseek(f,0,SEEK_SET));
+    uint8_t *data=malloc((size_t)length); CHECK(data);
+    CHECK(fread(data,1,(size_t)length,f)==(size_t)length && !fclose(f));
+    f=fopen(registers,"rb"); CHECK(f);
+    Atari8Lzss16 s={0};
+    CHECK(atari8_lzss16_open(&s,data,(size_t)length,131072)==ATARI8_LZSS16_OK);
+    uint8_t expected[9], actual[9];
+    size_t n;
+    while ((n=fread(expected,1,9,f))!=0) {
+        CHECK(n==9 && atari8_lzss16_next(&s,actual)==ATARI8_LZSS16_OK);
+        CHECK(!memcmp(expected,actual,9));
+    }
+    CHECK(!ferror(f) && !fclose(f));
+    CHECK(atari8_lzss16_next(&s,actual)==ATARI8_LZSS16_EOF);
+    free(data);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc==3) { compare_files(argv[1],argv[2]); puts("PASS: external LZSS16 register comparison"); return 0; }
+    CHECK(argc==1);
+    overlap_and_wrap(); reject_and_bound(); malformed_streams();
+    for (unsigned ntsc=0;ntsc<2;++ntsc)
+        for (unsigned nonlinear=0;nonlinear<2;++nonlinear)
+            literals_and_pcm(ntsc!=0,nonlinear!=0);
+    puts("PASS: LZSS16 registers, bounds, overlap and shared SAP-R PCM");
+    return 0;
+}

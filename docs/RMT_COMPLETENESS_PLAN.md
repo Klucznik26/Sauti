@@ -5,19 +5,47 @@ Obecny dekoder jest zarejestrowany jako eksperymentalny. Szczegółowe wyniki
 historyczne i polecenia odtworzenia pomiarów znajdują się w
 [README Atari 8-bit](../src/decoders/retro/atari8/README.md).
 
-## Wspólna praca z SAP
+## Wspólna praca z SAP, LZSS POKEY i VGM
 
-RMT i SAP rozwijamy równolegle. Każda zmiana wspólnego POKEY, PCM,
-resetu lub zegarów wymaga kontroli obu ścieżek: natywnego playera RMT
-oraz SAP B/C/D/S wykonywanego przez emulowany procesor i strumienia SAP R.
+RMT, SAP, LZSS POKEY i VGM POKEY rozwijamy równolegle. Każda zmiana wspólnego POKEY,
+PCM, resetu lub zegarów wymaga kontroli natywnego playera RMT,
+SAP B/C/D/S wykonywanego przez emulowany procesor, strumienia SAP R,
+rozpakowanych ramek LZSS POKEY odtwarzanych przez SAP R oraz harmonogramu
+poleceń VGM w jednostkach 1/44100 sekundy.
 Zgodność jednego formatu nie stanowi dowodu zgodności drugiego. Osobno
 pozostają sekwencer/instrumenty RMT oraz programy, przerwania i planowanie
-SAP. Wspólne polecenie regresji: `make test-atari8-rmt-sap`; sam SAP:
-`make test-atari8-sap`. Wyniki cyfrowe i PCM nadal raportujemy oddzielnie.
+SAP, dekompresja i interpretacja wariantów LZSS oraz kontener/polecenia VGM.
+Wspólne polecenie regresji: `make test-atari8-pokey-formats`; dotychczasowe
+`make test-atari8-rmt-sap` jest aliasem tej bramki czterech formatów.
+Osobno: `make test-atari8-sap`, `make test-atari8-lzss` i `make test-atari8-vgm`.
+Wyniki cyfrowe i PCM nadal raportujemy oddzielnie.
 Nowa samodzielna regresja SAP przeszła na poprawkach filtrów POKEY pod
 ASan/UBSan z wykrywaniem wycieków: B/C/D/S/R, jawny rejestr adaptera/hosta
 i 200 współbieżnych sesji w 10 wątkach. To kontrola działania i niezależności
 instancji, bez deklaracji zgodności PCM rzeczywistych nagrań ani testu TSAN.
+
+LZSS POKEY zaczynamy od jawnie wybranego aktualnego profilu `lzss-sap -6`:
+dziewięć rejestrów mono, początkowe literały i tokeny 16-bitowe. Implementacja
+strumieniowa ma limit liczby ramek i sprawdza poprawność odwołań do historii.
+Rejestry i PCM po rozpakowaniu są porównywane z SAP R. Publiczny dekoder
+`lzss-pokey-experimental` wymaga jawnego wyboru kodeka, profilu i zegara;
+korzysta z SAP R także podczas seeku, resetu i powtarzania. Otwieranie jest
+buforowane i ograniczone liczbą ramek; bieżące rozpakowywanie podczas
+odtwarzania oraz profile 8/12-bitowe i stary `-x` pozostają do wykonania.
+Plik nie określa zegara ani profilu; nie wolno odgadywać tych parametrów
+z samego poprawnego rozpakowania. Testy PCM jawnie wybierają PAL/NTSC
+i częstotliwość ramek w otaczającym nagłówku SAP R.
+
+VGM zaczynamy od nieskompresowanego kontenera 1.61/1.70/1.71 z pojedynczym
+POKEY i jego zegarem z nagłówka. Obsługiwane są zapisy `0xBB`, pauzy
+`0x61/62/63/70..7f` oraz koniec `0x66`. Publiczny dekoder
+`vgm-pokey-experimental` ma automatyczne rozpoznawanie nagłówka. Zegar nie
+jest zaokrąglany do PAL/NTSC; dodatkowe jawne API zegara w integratorze PCM
+zachowuje ograniczenia i wyniki wcześniejszego API PAL/NTSC. VGZ, wiele
+chipów, DAC, bloki danych, dodatkowy nagłówek, korekta głośności i natywne
+zapętlanie pozostają poza pierwszym zakresem. Działają pojedyncze odtworzenie,
+reset i dokładny seek przez odtwarzanie; nie deklarujemy pełnego VGM ani
+zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
 
 ## Standardowy RMT
 
@@ -166,3 +194,96 @@ instancji, bez deklaracji zgodności PCM rzeczywistych nagrań ani testu TSAN.
   z ASAP przy natywnym resecie. Przyczyny wymagają rozdzielenia, nie dobrania
   arbitralnej fazy początkowej. W tym kroku zmieniono narzędzia pomiarowe,
   bez dalszych zmian kodu dekodera; 15 testów diagnostyki PCM przechodzi.
+
+- 2026-12-07: dodano wspólną diagnostykę natywnego RMT i wykonywanego SAP
+  z tego samego utworu. Najpierw wymaga identycznego PCM ASAP z wejściowego
+  RMT i przekonwertowanego SAP; dopiero potem porównuje obie ścieżki Sauti.
+  Cztery lokalne utwory mono/stereo przeszły tę kontrolę na pięciosekundowych
+  fragmentach, dla obu harmonogramów RMT. Trudny moduł mono 06321 ma nadal
+  ujemną korelację obwiedni z ASAP w obu ścieżkach: -0,650272 dla domyślnego
+  RMT i -0,562372 dla SAP. Problem PCM nie ogranicza się więc w tej próbce
+  do natywnego odtwarzacza RMT; przyczyny nadal trzeba rozdzielić. Nie zmieniono
+  resetu ani kodu produkcyjnego. Pięć nowych testów diagnostyki włączono do
+  bramki SAP; player z konwersji, muzyka i PCM pozostają wyłącznie lokalne.
+  Pełna regresja SAP przeszła pod ASan/UBSan z wykrywaniem wycieków; łącznie
+  20 testów sparowanej diagnostyki, A/B i metryk PCM również przechodzi.
+
+- 2026-12-07: kontrola przechwytywania i odtwarzania zapisów rejestrów pozwala
+  porównywać RMT i SAP przy wspólnym stanie po INIT. Naprawiono odczyt poza
+  tablicą w diagnostyce SAP: format śladu v2 pokazuje dwa małe generatory
+  oraz rzeczywisty wspólny stan poly9/17. Dodano przechwytywanie zapisów
+  natywnego RMT bez zmian kodu produkcyjnego i trzy testy syntetyczne:
+  logiczne zapisy obu harmonogramów RMT, migawki mono/stereo SAP oraz
+  identyczność PCM z programu SAP i odtworzonego śladu przy tym samym INIT.
+  Testy włączono do bramki SAP z ASan/UBSan i wykrywaniem wycieków.
+  Lokalny moduł mono 06321 daje identyczny PCM po odtworzeniu 2250 zapisów
+  SAP w pięciu sekundach. Natywny RMT zapisuje te same wartości w tej samej
+  kolejności, ale różnice cykli nie są stałym przesunięciem. Po podstawieniu
+  jego harmonogramu przy wspólnym INIT zmienia się 7,3704% próbek, a korelacja
+  obwiedni z ASAP pozostaje około -0,7113. Nie uzasadnia to strojenia resetu
+  ani globalnego przesunięcia zapisów. Kontrola dotyczy eksperymentalnego
+  frame-restart i odtwarzania mono SAP-B z zapisami D200–D208; nie stanowi
+  walidacji domyślnego startu, stereo ani wszystkich programów SAP.
+  Pełna bramka SAP oraz trzy nowe testy przeszły pod ASan/UBSan z wykrywaniem
+  wycieków; kontrola negatywna potwierdza zmianę PCM po pominięciu zapisów.
+  Przechodzą też 24 istniejące testy diagnostyki PCM RMT oraz kontrole składni
+  Pythona, skryptu powłoki i białych znaków.
+
+- 2026-12-07: do wspólnego rozwoju RMT i SAP dołączono LZSS POKEY.
+  Pierwszy rdzeń dekodowania obsługuje jawnie wybrany aktualny profil
+  `lzss-sap -6`, bez kopiowania ani linkowania zewnętrznego odtwarzacza.
+  Rozpakowywanie jest strumieniowe, bez alokacji, z limitem ramek i kontrolą
+  odwołań do historii. Testy obejmują literały, stałe rejestry, nakładające
+  się kopie, długość i odległość 256, zawinięcie historii, niepełne dane
+  oraz 4096 wygenerowanych strumieni. Dwadzieścia porównań z niezależnym
+  kompresorem daje identyczne rejestry i koniec strumienia. Testy połączenia
+  z SAP R dają identyczny PCM oryginalnych i rozpakowanych ramek, dla
+  PAL/NTSC, FASTPLAY i obu mikserów. Nie oznacza to zgodności sprzętowej.
+  Dodano bramkę `make test-atari8-pokey-formats`, obejmującą wszystkie trzy
+  formaty. Publiczne otwieranie plików LZSS, pozostałe profile oraz seek
+  nadal pozostają do implementacji; parametrów zegara i kompresji nie
+  można odczytać z tego surowego formatu.
+  Pełna bramka RMT + SAP + LZSS POKEY przeszła z ASan/UBSan i wykrywaniem
+  wycieków, razem z opcjonalnymi 20 porównaniami kompresora referencyjnego.
+  Przechodzą też kompilacja C99 z ostrzeżeniami traktowanymi jako błędy,
+  kontrola składni Pythona i powłoki oraz kontrola białych znaków.
+
+- 2026-12-07: dodano publiczny adapter `lzss-pokey-experimental` i wpis
+  w domyślnym rejestrze MaktabaSauti. Otwarcie jest wyłącznie jawne:
+  `params.codec`, `lzss.profile=lzss16` oraz `lzss.clock=pal|ntsc`.
+  Sonda ma zawsze wynik zero, również z rozszerzeniem `.lz16`. Adapter
+  waliduje i rozpakowuje pełne wejście (do 8 MiB, domyślnie 30000 ramek
+  rejestrów, maksymalnie 1000000), po czym przekazuje własną kopię obrazu
+  do istniejącego SAP R. Nie dodano drugiej implementacji POKEY, miksera,
+  generowania PCM, seeku ani resetu. Zegar i FASTPLAY są jawne; opcje
+  schedulera i podutworów SAP nie są przekazywane. Testy adaptera obejmują
+  identyczny PCM z nieskompresowanym SAP R, własność danych, seek po EOF,
+  nieudany seek bez zmiany pozycji, reset, powtarzanie, błędne opcje,
+  uszkodzone dane, limit ramek i sprzątanie przy błędach alokacji. Otwarcie
+  wymuszone i brak automatycznego wykrywania sprawdzono również przez pełny
+  domyślny rejestr (`make test-maktabasauti-lzss`). Nadal brakuje pozostałych
+  profili i bieżącego rozpakowywania przy odczycie PCM.
+  Pełna bramka RMT + SAP + LZSS POKEY, w tym testy powtarzania i 20
+  porównań z niezależnym kompresorem, oraz test domyślnego rejestru przeszły
+  pod ASan/UBSan z wykrywaniem wycieków. Kontrole C99, składni skryptu
+  i białych znaków również przechodzą.
+
+- 2026-12-07: czwartą rodziną jest VGM POKEY. Dodano parser, harmonogram
+  poleceń, odtwarzanie przez wspólny POKEY/PCM oraz publiczny dekoder
+  `vgm-pokey-experimental` z automatycznym rozpoznawaniem i własnością danych.
+  Pierwszy zakres to nieskompresowany VGM 1.61/1.70/1.71, pojedynczy chip,
+  zapisy `0xBB`, standardowe pauzy i koniec `0x66`. Obsługiwane są reset,
+  dokładny seek oraz częstotliwości wyjściowe 8000–192000 Hz. Zegar nagłówka
+  pozostaje jawny; osobne API inicjalizacji PCM nie zmienia wcześniejszych
+  ograniczeń PAL/NTSC. Pauzy mają wspólny licznik 44100 Hz i są przenoszone
+  na skumulowane granice zegara POKEY, bez dryfu od zaokrąglania każdej pauzy.
+  Testy obejmują 16 kombinacji zegara i częstotliwości PCM, zgodność próbek
+  z bezpośrednim wykonaniem znanych zapisów, długie i krótkie pauzy, EOF,
+  seek/reset, 4096 wygenerowanych strumieni, limity i błędy alokacji. Otwarcie
+  automatyczne przeszło przez pełny domyślny rejestr MaktabaSauti. Pozostają
+  VGZ, wiele chipów, pętle, DAC/bloki danych, dodatkowy nagłówek, korekta
+  głośności, metadane oraz walidacja rzeczywistych nagrań względem niezależnego
+  odtwarzacza. Nie deklarujemy kompletnej obsługi VGM ani zgodności sprzętowej.
+  Pełna bramka RMT + SAP + LZSS + VGM oraz test domyślnego rejestru VGM
+  przeszły pod ASan/UBSan z wykrywaniem wycieków. Przechodzą też C99
+  z ostrzeżeniami jako błędami, składnia skryptu i kontrola białych znaków.

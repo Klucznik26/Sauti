@@ -164,13 +164,23 @@ $(OBJDIR)/test_atari8_rmt: tests/test_atari8_rmt.c src/decoders/retro/atari8/ata
 test-atari8-rmt: $(OBJDIR)/test_atari8_rmt
 	./$(OBJDIR)/test_atari8_rmt
 
-.PHONY: test-atari8-sap test-atari8-rmt-sap
+.PHONY: test-atari8-sap test-atari8-rmt-sap test-atari8-lzss test-atari8-vgm test-atari8-pokey-formats
 test-atari8-sap:
 	sh tests/run_atari8_sap_tests.sh
 
-test-atari8-rmt-sap:
+test-atari8-lzss:
+	sh tests/run_atari8_lzss_tests.sh
+
+test-atari8-vgm:
+	sh tests/run_atari8_vgm_tests.sh
+
+test-atari8-rmt-sap: test-atari8-pokey-formats
+
+test-atari8-pokey-formats:
 	ASAN_OPTIONS="$${ASAN_OPTIONS:-detect_leaks=1}" sh tests/run_atari8_rmt_tests.sh
 	sh tests/run_atari8_sap_tests.sh
+	sh tests/run_atari8_lzss_tests.sh
+	sh tests/run_atari8_vgm_tests.sh
 
 $(OBJDIR):
 	mkdir -p $@
@@ -2208,6 +2218,10 @@ MKS_RMT_SRC := src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/
 MKS_LEGACY_SRC += $(MKS_RMT_SRC)
 MKS_SAP_SRC := src/decoders/retro/atari8/atari8_cpu.c src/decoders/retro/atari8/atari8_machine.c src/decoders/retro/atari8/atari8_sapb.c src/decoders/retro/atari8/atari8_sapb_stream.c src/decoders/retro/atari8/atari8_sap_stream.c src/decoders/retro/atari8/atari8_sapr.c src/decoders/retro/atari8/maktabasauti_sap.c
 MKS_LEGACY_SRC += $(MKS_SAP_SRC)
+MKS_LZSS_SRC := src/decoders/retro/atari8/atari8_lzss16.c src/decoders/retro/atari8/maktabasauti_lzss_pokey.c
+MKS_LEGACY_SRC += $(MKS_LZSS_SRC)
+MKS_VGM_SRC := src/decoders/retro/atari8/atari8_vgm.c src/decoders/retro/atari8/maktabasauti_vgm_pokey.c
+MKS_LEGACY_SRC += $(MKS_VGM_SRC)
 MOD_ASM := $(OBJDIR)/maktabasauti_mod_mix.o
 $(MOD_ASM): src/decoders/retro/amiga/maktabasauti_mod_mix.asm | $(OBJDIR)
 	$(call ASM_OBJ,$<)
@@ -2228,6 +2242,18 @@ test-maktabasauti-sap: $(OBJDIR)/test_maktabasauti_sap_default
 	ASAN_OPTIONS=detect_leaks=0 ./$(OBJDIR)/test_maktabasauti_sap_default
 $(OBJDIR)/test_maktabasauti_sap_default: tests/test_maktabasauti_sap.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
 	$(CC) $(CFLAGS) -DSAP_TEST_DEFAULT -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_sap.c $(MKS_DEPS) -lm -lpthread -no-pie
+
+.PHONY: test-maktabasauti-lzss
+test-maktabasauti-lzss: $(OBJDIR)/test_maktabasauti_lzss_default
+	ASAN_OPTIONS="$${ASAN_OPTIONS:-detect_leaks=1}" ./$(OBJDIR)/test_maktabasauti_lzss_default
+$(OBJDIR)/test_maktabasauti_lzss_default: tests/test_maktabasauti_lzss_pokey.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -DLZSS_TEST_DEFAULT -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_lzss_pokey.c $(MKS_DEPS) -lm -lpthread -no-pie
+
+.PHONY: test-maktabasauti-vgm
+test-maktabasauti-vgm: $(OBJDIR)/test_maktabasauti_vgm_default
+	ASAN_OPTIONS="$${ASAN_OPTIONS:-detect_leaks=1}" ./$(OBJDIR)/test_maktabasauti_vgm_default
+$(OBJDIR)/test_maktabasauti_vgm_default: tests/test_maktabasauti_vgm_pokey.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -DVGM_TEST_DEFAULT -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_vgm_pokey.c $(MKS_DEPS) -lm -lpthread -no-pie
 
 # rdzen musi byc C99 bez rozszerzen (poza mostem do starszych dekoderow, ktory wlacza ich naglowki)
 .PHONY: check-maktabasauti-c99

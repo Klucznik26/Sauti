@@ -5,6 +5,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 CC=${CC:-cc}
+PYTHON=${PYTHON:-python3}
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1}
 export ASAN_OPTIONS
 out=build/sap-regression
@@ -33,4 +34,18 @@ done
     src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
     src/decoders/retro/atari8/maktabasauti_sap.c $common -lm -o "$out/host"
 "$out/host"
+"$CC" $flags tests/trace_atari8_sapb.c $common -lm -o "$out/sap-trace"
+"$CC" $flags tests/render_atari8_sapb.c $common -lm -o "$out/sap-render"
+# The native tracer includes core.c under a renamed write entry point.
+"$CC" $flags tests/trace_atari8_rmt_writes.c \
+    src/decoders/retro/atari8/atari8_rmt.c \
+    src/decoders/retro/atari8/atari8_rmt_voice.c \
+    src/decoders/retro/atari8/atari8_rmt_cycle.c \
+    src/decoders/retro/atari8/atari8_rmt_player.c \
+    src/decoders/retro/atari8/atari8_rmt_stream.c \
+    src/decoders/retro/atari8/atari8_pokey.c \
+    src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/rmt-trace"
+"$PYTHON" tests/test_atari8_write_replay.py --rmt-trace "$out/rmt-trace" \
+    --sap-trace "$out/sap-trace" --sap-render "$out/sap-render"
+"$PYTHON" tests/test_atari8_rmt_sap_pcm.py
 printf '%s\n' 'PASS: self-contained SAP regression suite'

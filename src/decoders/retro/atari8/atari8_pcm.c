@@ -4,8 +4,14 @@
 bool atari8_pcm_init(Atari8Pcm *p, uint32_t clock_hz, uint32_t rate,
                      unsigned channels, bool dc_block)
 {
-    if (!p || (clock_hz != 1773447u && clock_hz != 1789773u)
-        || rate < 8000u || rate > 192000u
+    if (clock_hz != 1773447u && clock_hz != 1789773u) return false;
+    return atari8_pcm_init_clock(p,clock_hz,rate,channels,dc_block);
+}
+
+bool atari8_pcm_init_clock(Atari8Pcm *p, uint32_t clock_hz, uint32_t rate,
+                          unsigned channels, bool dc_block)
+{
+    if (!p || clock_hz < rate || rate < 8000u || rate > 192000u
         || (channels != 1 && channels != 2))
         return false;
 

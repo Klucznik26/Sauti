@@ -4908,3 +4908,245 @@ The SAP suite passed on the pending first-filter POKEY correction, whose
 RMT and optional digital-reference regressions also passed. Future shared
 changes should retain this paired gate and record PCM/reference results
 separately for the two formats.
+
+### Paired native RMT / executable SAP PCM diagnostic — 2026-12-07
+
+`probe_atari8_rmt_sap_pcm.py` converts a local RMT to SAP with a separately
+supplied ASAP build. Before running Sauti, it renders both inputs through
+ASAP and requires byte-identical PCM with equal channel count, sample rate
+and duration. A failed conversion check is an error, not a comparison or
+an implied Sauti regression. Only then does it compare native RMT and
+executable SAP against the common reference at 48 kHz.
+
+    python3 tests/probe_atari8_rmt_sap_pcm.py /path/to/song.rmt \
+        /path/to/rmt-raw-renderer /path/to/sap-wav-renderer /path/to/asapconv \
+        --seconds 5 --json /tmp/rmt-sap-paired.json
+
+The renderers are built from `render_atari8_rmt_pcm.c` and
+`render_atari8_sapb.c`. Defaults are preserved. Optional `--timed-writes`
+affects native RMT only; SAP executes the converted guest player and keeps
+its renderer's default scheduler. JSON distinguishes the routes and records
+sample/envelope correlations, RMS, direct RMT/SAP sample correlation and
+the fraction of samples differing between routes. It contains no music,
+player code or audio. These are measurements, not pass thresholds for PCM
+fidelity, initialization or hardware timing.
+
+With core revision `1466622`, four local modules (06321, 00799, 01953 and
+02494, mono and stereo) passed the conversion check for five-second clips,
+with both native-RMT write schedules. The SAP result stayed identical across
+those schedule requests, as required. The difficult mono module 06321 had
+RMS-envelope correlations against ASAP of -0.650272 (native RMT default),
+-0.581366 (native RMT staggered) and -0.562372 (SAP). The RMT/SAP default
+sample correlation was -0.818814. Thus the remaining PCM issue is visible
+through both playback routes; these tests do not isolate its cause to the
+native sequencer, guest CPU, initialization, timebase or mixer.
+
+Five synthetic paired-diagnostic tests cover reference-conversion equality,
+WAV shape rejection, route labels, silence, schedule separation, conversion
+failure before Sauti runs and malformed native PCM. They are part of the
+SAP regression gate. External reference binaries, converted players and
+music remain local and are not linked into the library.
+
+Validation: the full self-contained SAP suite passes with ASan/UBSan and
+leak detection, including B/C/D/S/R, adapter/host and concurrent sessions.
+All 20 paired/A-B/PCM metric, alignment and voice diagnostic tests pass;
+Python compilation, shell syntax and whitespace checks also pass. No
+production RMT/SAP decoder behavior changed in this diagnostic step.
+
+### Playback write capture / same-INIT replay control — 2026-12-07
+
+`trace_atari8_rmt_writes.c` captures successful native-player POKEY writes
+after normal open, with either simultaneous or experimental staggered writes:
+
+    /path/to/rmt-trace /path/to/song.rmt 250 --timed-writes > /tmp/native-events.txt
+
+Rows contain `elapsed_master_clocks hex_address hex_value`. A write at N
+occurs after N clocks and before the next POKEY tick. INIT/reset is excluded;
+the trace is not a hardware-state checkpoint. The tool bounds file size,
+duration (120 seconds) and event count, and reports errors on stderr.
+
+For SAP, use `trace_atari8_sapb.c` with `--writes` and extract the cycle,
+address and value columns from W rows into the same three-column format.
+`render_atari8_sapb.c --frame-restart --replay-writes=PATH` reuses normal
+SAP INIT but bypasses subsequent CPU execution. This existing replay mode
+supports mono SAP-B and D200–D208 writes only; stereo, other registers and
+other timing experiments are rejected. Native captures are therefore not
+universally replayable by this renderer. The frame-restart control is
+distinct from default SAP playback.
+
+The SAP trace snapshot previously read `poly[2]` and `poly[3]` outside the
+two-element array. Trace version 2 reports the actual poly4, poly5 and shared
+poly9/17 state. A synthetic mono/stereo regression checks the snapshot shape;
+another requires bit-identical PCM between guest execution and captured-write
+replay with the same INIT. A native-RMT control checks logical-write equality
+and timestamp ordering for both schedules. All three are in the sanitizer SAP
+gate; they require no external music or emulator. Omitting playback writes
+must change PCM in the synthetic replay control. The full SAP suite and all
+three capture/replay tests pass under ASan/UBSan with leak detection; the
+24 existing RMT PCM diagnostic tests also pass.
+
+Local five-second control for mono module 06321: SAP capture/replay produces
+identical PCM (240000 frames). Native staggered RMT and SAP each emit 2250
+writes with identical address/value order, but their first nine timestamps
+are respectively `37,41,53,57,69,73,85,89,93` and
+`34,39,54,58,70,74,86,90,94`. This is not a uniform phase offset.
+Replaying the native timestamps from the same SAP INIT changes 7.3704% of
+PCM samples, while envelope correlation against ASAP stays approximately
+-0.7113 for both controls. These measurements do not establish hardware
+initialization or general player timing; they provide no basis for changing
+production reset or fitting a global timing offset.
+
+### LZSS POKEY: initial explicit LZSS16 profile — 2026-12-07
+
+RMT, executable SAP, SAP-R, LZSS POKEY and VGM POKEY share a regression gate:
+
+    make test-atari8-pokey-formats
+
+The old `test-atari8-rmt-sap` name aliases this gate. To run only LZSS:
+
+    make test-atari8-lzss
+
+`atari8_lzss16.h/.c` implements an independent streaming decoder for the
+current mono nine-register `-6` profile of
+[dmsc/lzss-sap](https://github.com/dmsc/lzss-sap). Each successful `next`
+returns AUDF1,AUDC1,...,AUDCTL bytes. Input is borrowed; history is fixed-size,
+with no allocation. The caller must impose a nonzero register-frame limit.
+Flag-byte interleaving, constant streams, initial literals, overlapping
+copies, 256-byte matches and history wrap are covered. Invalid history
+references, incomplete tokens and EOF with pending copies fail without
+exposing a partially decoded frame. EOF/errors are sticky; failed open
+leaves the previous state unchanged. A deterministic 4096-input malformed
+stream exercise checks bounded completion and stable error outputs.
+
+This profile has no signature, clock, duration or compression-parameter
+header. Selection is explicit; successful decoding cannot identify a file
+or prove it belongs to this profile. Old `-x`, 8/12-bit/custom profiles,
+stereo and ambiguous `-e` termination are outside the current API. Some
+truncations can look exactly like a valid shorter stream and cannot be
+detected without external length/integrity information.
+
+Synthetic tests reconstruct register frames, wrap them in SAP-R with an
+explicit PAL/NTSC/frame-rate policy, and require sample-for-sample PCM
+equality with the original uncompressed frames. Tests cover 48 kHz PAL,
+22.05 kHz NTSC/FASTPLAY and both mixer settings. The clock, reset and sound
+model are the existing shared implementation. Equality here verifies the
+compression/playback connection, not fidelity against hardware. The public
+adapter described below now reuses this playback path; compressed audio
+streaming and the other wire profiles remain future work.
+
+Optional independent compatibility test (synthetic data only):
+
+    LZSS_SAP_ENCODER=/path/to/lzss make test-atari8-lzss
+
+This generates 20 constant, periodic, long-run, random and mixed register
+sequences (2–800 frames), compresses them with the supplied `-6` encoder,
+and checks every decoded byte and EOF. AUDC inputs are already canonical;
+the reference compressor otherwise rewrites some values. No reference
+source/binary is distributed or linked. Reference source snapshots used
+locally: `src/lzss.c` SHA-256
+`4a5cb226a4510f690f737691276d4686a969b37c5a394d2506ed6499aaf7c6c1`,
+`asm/playlzs16.asm` SHA-256
+`63bb85869b8c0c8cac9607990252fca69bbd6efcbd393d9dfa0031038027a2ad`.
+
+Validation: the full RMT + SAP + LZSS gate passes with ASan/UBSan and leak
+detection, including all 20 optional compressor comparisons. Strict C99,
+Python/shell syntax and whitespace checks pass as well.
+
+### Explicit public LZSS POKEY playback — 2026-12-07
+
+`maktabasauti_lzss_pokey.c` registers `lzss-pokey-experimental` in the default
+MaktabaSauti registry. Its probe always returns zero, including with a
+`.lz16` hint: callers must force the codec and provide the profile and clock.
+
+```c
+maktabasauti_option_t options[] = {
+    {"lzss.profile", "lzss16"},
+    {"lzss.clock", "pal"}
+};
+/* Set params.io, struct_size and abi_version as for other decoders. */
+params.codec = "lzss-pokey-experimental";
+params.options = options;
+params.option_count = sizeof options / sizeof options[0];
+```
+
+Optional `lzss.fastplay` selects 1–32767 scanlines per register frame
+(default 312 PAL / 262 NTSC). `sample_rate` takes precedence over
+`lzss.sample_rate`; both support 8000–192000 Hz. `lzss.frame_limit` is
+1–1000000 register frames, default 30000; it is not a PCM-frame limit.
+Compressed input is limited to 8 MiB. A count/validation pass precedes exact
+allocation and decompression into a temporary SAP-R image. The existing
+SAP adapter then owns a copy; temporary memory is released before open
+returns. This is bounded full-buffer opening, not compressed streaming
+audio. Metadata is unavailable. Unsupported profiles and resource limits
+return UNSUPPORTED_FEATURE, invalid options INVALID_ARGUMENT and malformed
+compressed data CORRUPT_DATA.
+
+PCM reads, sample-exact seek, reset, EOF and `loop=on|off` delegate to the
+same SAP backend. SAP scheduler/subsong options are not forwarded. Seek
+retains the SAP work budget (600 seconds of PCM from the beginning).
+Tests compare full PCM against uncompressed SAP-R for PAL/NTSC and default
+and custom FASTPLAY, including destruction of the original compressed
+input after open. They cover seek after EOF, out-of-range seek preserving
+position, reset, whole-song repeat, zero-size read, option validation,
+corrupt data, frame caps and required-allocation failure cleanup.
+
+The self-contained LZSS gate includes the explicit-registry host test;
+`make test-maktabasauti-lzss` additionally builds the full default registry
+and checks forced opening and rejection of automatic detection.
+
+Validation: the full three-format gate (RMT + SAP + LZSS), including repeat
+and the 20 external-compressor comparisons, and the full default-registry
+test pass with ASan/UBSan and leak detection. Strict C99, shell/Python
+syntax and whitespace checks pass.
+
+### VGM POKEY: initial single-chip playback — 2026-12-07
+
+`atari8_vgm.h/.c` and `maktabasauti_vgm_pokey.c` add a fourth family to the
+shared POKEY/PCM work. The registered experimental codec
+`vgm-pokey-experimental` recognizes uncompressed `Vgm ` headers with a POKEY
+clock. This is a POKEY-only subset, not a general VGM renderer.
+Wire reference: [VGM 1.71 specification](https://github.com/vgmrips/vgmplay-legacy/blob/master/VGMPlay/vgmspec171.txt).
+
+Supported versions are 1.61, 1.70 and 1.71. The parser bounds relative data
+and EOF offsets and scans the complete command stream before opening.
+Supported commands are `BB` register writes, `61`, `62`, `63`, `70..7F`
+waits and `66` end. Header total samples, when nonzero, must agree with the
+parsed waits. Each write must be supported by the existing POKEY model.
+Other declared chip clocks, dual-POKEY flags/writes, extra headers, volume
+modifiers, unknown commands, wait overrides, DAC and data blocks are rejected.
+VGZ/gzip is unsupported. GD3 tags and native loop metadata are not exposed;
+playback is one pass and `loop=on` returns UNSUPPORTED_FEATURE.
+
+Waits use a cumulative 44100 Hz timeline. Each event is applied at the first
+integer POKEY clock boundary at or after its timestamp (less than one master
+clock of quantization), avoiding drift from separately rounding short waits.
+The header's integer clock is preserved, including 1789772 Hz. Output length
+is floor(total VGM ticks * output rate / 44100); the final partial output
+sample is discarded. `atari8_pcm_init_clock` adds explicit-clock integration;
+the existing PAL/NTSC API keeps its original clock restrictions and output.
+
+The adapter owns its input, reports mono S16, and supports exact replay seek
+and reset. `sample_rate` takes precedence over `vgm.sample_rate`; supported
+rates are 8000–192000 Hz, default 48000. Limits are 8 MiB input, two million
+commands, one hour of waits, integer clocks 192000–20000000 Hz and seek
+targets up to 600 seconds from the beginning. Limits and unimplemented
+features return UNSUPPORTED_FEATURE; malformed streams return CORRUPT_DATA.
+Invalid options return INVALID_ARGUMENT. EOF follows the normal valid-prefix
+contract. No reference emulator code or music is bundled.
+
+    make test-atari8-vgm
+    make test-maktabasauti-vgm
+    make test-atari8-pokey-formats
+
+Synthetic tests cover four clocks and four output rates, PCM against direct
+per-cycle execution of known writes, 1000 one-tick waits versus one long
+wait, all supported wait encodings, EOF, exact seek/reset, truncations,
+4096 generated malformed streams, duration/seek limits, required-allocation
+failures, input ownership and public automatic opening. They measure shared
+model consistency and timing, not agreement with a physical POKEY or an
+independent VGM player. Real-file/reference validation remains outstanding.
+
+Validation: the full four-format RMT/SAP/LZSS/VGM gate, including 20 optional
+LZSS compressor comparisons, and the full default-registry VGM test pass
+under ASan/UBSan with leak detection. Strict C99, shell syntax and whitespace
+checks pass. No RMT/SAP/LZSS reset or clock defaults were changed.
