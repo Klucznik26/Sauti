@@ -137,6 +137,11 @@ static void core_reset(dec_t *d) {
         }
         else if (d->er_aot == 103u) {
             d->core.tvq = d->tvq_first ? sauti_aac_twinvq_new(d->rate_index, d->config, d->er_480 ? 960u : 1024u, d->tvq_first) : NULL;
+            if (d->core.tvq && d->tvq_er) {
+                unsigned k;
+                sauti_aac_twinvq_set_er(d->core.tvq);
+                for (k = 1u; k < d->tvq_nunits; k++) if (!sauti_aac_twinvq_add_layer(d->core.tvq, d->tvq_unit_bytes[k])) { sauti_aac_twinvq_free(d->core.tvq); d->core.tvq = NULL; break; }
+            }
         }
         else if (d->er_aot == 102u) {
             d->core.hm = d->hm_ready ? sauti_aac_he_multi_new(&d->lcw_cfg, d->hm_config, d->core_rate, d->sbr_down) : NULL;
@@ -364,6 +369,12 @@ static prod_t decode_er(dec_t *d) {
     if (d->er_aot == 42u) return decode_usac(d);
     if (d->er_aot == 103u) {                                                 /* TwinVQ */
         if (!d->core.tvq || d->crc_present) return d->crc_present ? P_UNSUPPORTED : P_FAIL;
+        if (d->tvq_er) {
+            size_t l0[8], l1[8]; const uint8_t *d0[8], *d1[8]; SautiAacTwinVqUnit u[8]; unsigned k, nu = (unsigned)aac_tvq_unpack(d->frame + 7u, d->frame_len - 7u, l0, l1, d0, d1, 8u);
+            if (nu != d->tvq_nunits) return P_FAIL;
+            for (k = 0; k < nu; k++) { u[k].data = d0[k]; u[k].length = l0[k]; u[k].shape = d1[k]; u[k].shape_length = l1[k]; }
+            r = sauti_aac_twinvq_decode_layers(d->core.tvq, u, nu, d->cache, &reason);
+        } else
         r = sauti_aac_twinvq_decode(d->core.tvq, d->frame + 7u, d->frame_len - 7u, d->cache, &reason);
         if (r == 1 && !all_finite(d->cache, (size_t)d->frame_pcm * d->out_channels)) r = 0;
         return r == 1 ? P_OK : (r < 0 ? P_UNSUPPORTED : P_FAIL);
@@ -561,6 +572,19 @@ static maktabasauti_result_t setup_tvq(dec_t *d, const aac_adts_hdr_t *hd) {
     unsigned block = hd->er_480 ? 960u : 1024u;
     if (hd->crc_present || hd->config < 1u || hd->config > 2u || d->frame_len < 11u) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     d->tvq_first = d->frame_len - 7u;
+    if (d->tvq_er) {                                                                  /* ER TwinVQ: the size of the frame of every layer, from the first frame */
+        size_t l0[8], l1[8]; const uint8_t *d0[8], *d1[8]; unsigned k, nu = (unsigned)aac_tvq_unpack(d->frame + 7u, d->frame_len - 7u, l0, l1, d0, d1, 8u);
+        if (nu == 0u || (d->tvq_ep ? 0 : 1) != (l1[0] == 0u) ) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+        if (nu > 1u && hd->config != 1u) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;       /* enhancement layers: mono */
+        d->tvq_nunits = nu;
+        for (k = 0; k < nu; k++) {
+            if ((l1[k] != 0u) != (d->tvq_ep != 0u)) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+            if (!d->tvq_ep) d->tvq_unit_bytes[k] = l0[k];
+            else if (k == 0u) { d->tvq_unit_bytes[0] = sauti_aac_twinvq_frame_bytes_classes(hd->rate_index, hd->config, hd->er_480 ? 960u : 1024u, d0[0], l0[0], d1[0], l1[0]); if (!d->tvq_unit_bytes[0]) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE; }
+            else { d->tvq_unit_bytes[k] = sauti_aac_twinvq_layer_bytes_classes(d0[0], l1[k]); }
+        }
+        d->tvq_first = d->tvq_unit_bytes[0];
+    }
     if (block * hd->config > d->cache_cap) {
         float *bigger = (float *)d->host->alloc(d->host->user, (size_t)block * hd->config * sizeof(float));
         if (!bigger) return MAKTABASAUTI_E_NO_MEMORY;

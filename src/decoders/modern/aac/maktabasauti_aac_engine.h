@@ -127,6 +127,7 @@ typedef struct {
     size_t cp_max;
     float *cache; size_t cache_cap;                      /* blok PCM ostatnio zdekodowanej ramki; CACHE_FLOATS, wiecej dla ukladow szerokich (lcw) */
     SautiAacLcwConfig lcw_cfg; unsigned lcw_ready, lcw_adts, ssr_adts, sbr_down, hm_ready, hm_config, hm_adts; size_t tvq_first;
+    unsigned tvq_er, tvq_ep, tvq_nunits; size_t tvq_unit_bytes[8];     /* ER TwinVQ (AOT 21): epConfig, number of layers and the size of the frame of every layer (from the first frame) */
     unsigned ssr_bands;                                  /* AAC SSR: option aac.ssr_bands = 1..3 decodes only the lowest bands (scalable sampling rate: a low-passed signal at the full rate); 0 = all four */       /* uklad PCE z ASC (kontener), er_aot 100 / 101 */
     size_t cache_pos, cache_len;                         /* ramki PCM w cache */
     uint64_t position;                                   /* ramki PCM wydane */
@@ -177,6 +178,8 @@ typedef struct aac_container {
 /* Containers that hold raw access units + an AudioSpecificConfig (MP4, Matroska): the pseudo ADTS header and the per-stream configuration of the engine (maktabasauti_aac_mp4.c). */
 void aac_au_wrap(dec_t *d, const SautiAacMp4Info *mi, uint32_t sz);
 void aac_au_setup(dec_t *d, const SautiAacMp4Info *mi);
+/* ER TwinVQ: the access unit handed to the engine is  [number of layers u8] { [length of the first class u16, length of the second class u16 (0: none)] per layer } followed by the data of the layers, in order */
+size_t aac_tvq_unpack(const uint8_t *p, size_t n, size_t *len0, size_t *len1, const uint8_t **d0, const uint8_t **d1, unsigned max);
 
 /* silnik: ogolne funkcje opisu kodeka */
 maktabasauti_result_t aac_eng_open(const maktabasauti_codec_t *self, const aac_container_t *cont, const maktabasauti_host_t *host, maktabasauti_reader_t *rd,

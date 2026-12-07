@@ -31,6 +31,8 @@ typedef struct {
     uint64_t gapless_samples;     /* dlugosc po przycieciu (0 = bez ograniczenia) */
     uint8_t asc[256];             /* AudioSpecificConfig (kopia z esds): USAC (42), BSAC (22), ELD z SBR: konfiguracja przekazywana do silnika */
     unsigned asc_len;
+    unsigned tvq_ep;              /* ER TwinVQ (aot 21): epConfig (0 or 1: 1 = every layer in two tracks, the fields before the shape vectors and the shape vectors) */
+    unsigned tvq_tracks;          /* ER TwinVQ: number of tracks (access units per frame) */
 } SautiAacMp4Info;
 
 /* 1 = zbudowano strumien ADTS (`*adts` z malloc, zwolnic free()), 0 = nie dotyczy / nieobslugiwane / bledne. */
@@ -57,6 +59,9 @@ int sauti_aac_mp4_index_add_moof(SautiAacMp4Index *idx,uint64_t box_start,const 
 uint64_t sauti_aac_mp4_index_count(const SautiAacMp4Index *idx);
 /* pozycja i rozmiar jednostki i; 1 = ok, 0 = poza zakresem */
 int sauti_aac_mp4_index_get(const SautiAacMp4Index *idx,uint64_t i,uint64_t *offset,uint32_t *size);
+/* ER TwinVQ: the frame is spread over several tracks (layers, and two classes per layer with epConfig 1); the sample i of track t */
+unsigned sauti_aac_mp4_index_tracks(const SautiAacMp4Index *idx);
+int sauti_aac_mp4_index_get_track(const SautiAacMp4Index *idx,unsigned track,uint64_t i,uint64_t *offset,uint32_t *size);
 int sauti_aac_mp4_index_has_fragments(const SautiAacMp4Index *idx);   /* moov ma mvex: moga istniec moof */
 /* Zapomina wszystkie dotychczasowe jednostki (indeks zostaje uzyteczny: nastepne moof dopisuja od zera).  Dla wejscia NA ZYWO: pamiec indeksu jest ograniczona rozmiarem jednego
  * fragmentu, a nie dlugoscia strumienia. */

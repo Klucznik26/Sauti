@@ -203,6 +203,14 @@ static int parse_asc(const uint8_t *asc,size_t n,SautiAacMp4Info *info){
         info->aot=3u;info->rate_index=ri;info->sample_rate=rates[ri];info->channel_config=config;info->frame480=0u;
         return 1;
     }
+    if(aot==21u){                                                             /* ER TwinVQ: GASpecificConfig and epConfig 0 or 1 (the error protection tool of epConfig 2 / 3 is not decoded) */
+        const unsigned flag=getbits(asc,n,&bit,1),dep=getbits(asc,n,&bit,1),ext=getbits(asc,n,&bit,1);
+        if(flag==0xffffffffu||cc<1u||cc>2u||dep!=0u||ext!=0u)return 0;
+        const unsigned ep=getbits(asc,n,&bit,2);
+        if(ep>1u)return 0;
+        info->aot=21u;info->rate_index=ri;info->sample_rate=rates[ri];info->channel_config=cc;info->frame480=flag;info->tvq_ep=ep;info->tvq_tracks=1u;
+        return 1;
+    }
     if(aot==7u){                                                              /* TwinVQ: GASpecificConfig, 1 or 2 channels, 1024 or 960 lines; only the base layer is decoded */
         const unsigned flag=getbits(asc,n,&bit,1);
         if(flag==0xffffffffu||cc<1u||cc>2u||(getbits(asc,n,&bit,1)!=0u))return 0;      /* dependsOnCoreCoder = 0 */
@@ -487,6 +495,7 @@ struct SautiAacMp4Index {
     Sample *list; size_t n,cap;
     uint32_t track_id,trex_size;
     int has_mvex;
+    SautiAacMp4Index *next;                              /* ER TwinVQ: the next track of the frame (the layers and classes are separate tracks) */
 };
 static int idx_add(SautiAacMp4Index *x,uint64_t off,uint32_t size){
     if(x->n>=MAX_SAMPLES)return 0;
@@ -505,55 +514,60 @@ void sauti_aac_mp4_index_free(SautiAacMp4Index *x){
     if(!x)return;
     SautiAacMp4Alloc a=x->a;
     if(x->list)a.free(a.user,x->list);
+    if(x->next)sauti_aac_mp4_index_free(x->next);
     a.free(a.user,x);
 }
 uint64_t sauti_aac_mp4_index_count(const SautiAacMp4Index *x){return x?x->n:0u;}
 void sauti_aac_mp4_index_forget_units(SautiAacMp4Index *x){if(x)x->n=0;}
 int sauti_aac_mp4_index_has_fragments(const SautiAacMp4Index *x){return x&&x->has_mvex;}
+static void load_stbl(SautiAacMp4Index *x,View stbl);
+unsigned sauti_aac_mp4_index_tracks(const SautiAacMp4Index *x){unsigned n=0;for(;x;x=x->next)n++;return n;}
+int sauti_aac_mp4_index_get_track(const SautiAacMp4Index *x,unsigned track,uint64_t i,uint64_t *offset,uint32_t *size){
+    while(x&&track--)x=x->next;
+    return sauti_aac_mp4_index_get(x,i,offset,size);
+}
+/* ER TwinVQ: the tracks that carry the rest of the frame, in the order of their dependencies (every track names the previous one in a `dpnd` reference); all must agree with the first in
+ * configuration and in the number of access units.  0 = the file is not one we can decode. */
+static int tvq_collect(const SautiAacMp4Alloc *a,View moov,SautiAacMp4Index *first,const SautiAacMp4Info *inf){
+    SautiAacMp4Index *tail=first;
+    for(;;){
+        size_t pos=0;Box b;int found=0;
+        while(next_box(moov,&pos,&b)&&!found){
+            if(b.type!=FOURCC('t','r','a','k'))continue;
+            View trak={moov.p+b.payload,b.end-b.payload},mdia,hdlr,minf,stbl,stsd,tkhd,tref,dp;
+            if(!find_child(trak,FOURCC('t','r','e','f'),&tref)||!find_child(tref,FOURCC('d','p','n','d'),&dp)||dp.n<4u||be32(dp.p)!=tail->track_id)continue;
+            if(!find_child(trak,FOURCC('m','d','i','a'),&mdia)||!find_child(mdia,FOURCC('h','d','l','r'),&hdlr)||hdlr.n<12u||be32(hdlr.p+8)!=FOURCC('s','o','u','n')||
+               !find_child(mdia,FOURCC('m','i','n','f'),&minf)||!find_child(minf,FOURCC('s','t','b','l'),&stbl)||!find_child(stbl,FOURCC('s','t','s','d'),&stsd)||
+               !find_child(trak,FOURCC('t','k','h','d'),&tkhd)||tkhd.n<24u)return 0;
+            size_t ep=8u;Box e;View ent={stsd.p,stsd.n};
+            if(!next_box(ent,&ep,&e)||e.type!=FOURCC('m','p','4','a')||e.end<e.payload+8u+20u)return 0;
+            const size_t base=e.payload+8u;
+            const unsigned ver=be16(stsd.p+base);
+            const size_t children=base+20u+(ver==1u?16u:(ver==2u?36u:0u));
+            if(children>e.end)return 0;
+            View ep2={stsd.p+children,e.end-children},esds;uint8_t asc[256];size_t asc_len=0;
+            SautiAacMp4Info other;memset(&other,0,sizeof(other));
+            if(!find_child(ep2,FOURCC('e','s','d','s'),&esds)||!parse_esds(esds,asc,&asc_len)||!parse_asc(asc,asc_len,&other))return 0;
+            if(other.aot!=21u||other.rate_index!=inf->rate_index||other.channel_config!=inf->channel_config||other.frame480!=inf->frame480||other.tvq_ep!=inf->tvq_ep)return 0;
+            SautiAacMp4Index *x=(SautiAacMp4Index *)a->alloc(a->user,sizeof(*x));
+            if(!x)return 0;
+            memset(x,0,sizeof(*x));x->a=*a;
+            load_stbl(x,stbl);
+            x->track_id=tkhd.p[0]==1u?(tkhd.n>=28u?be32(tkhd.p+20):0u):be32(tkhd.p+12);
+            tail->next=x;tail=x;found=1;
+        }
+        if(!found)return 1;
+        if(sauti_aac_mp4_index_tracks(first)>16u)return 0;
+    }
+}
 int sauti_aac_mp4_index_get(const SautiAacMp4Index *x,uint64_t i,uint64_t *offset,uint32_t *size){
     if(!x||i>=x->n)return 0;
     *offset=x->list[i].off;*size=x->list[i].size;
     return 1;
 }
-SautiAacMp4Index *sauti_aac_mp4_index_new(const SautiAacMp4Alloc *a,const uint8_t *moov_data,size_t moov_size,SautiAacMp4Info *info){
-    if(!a||!a->alloc||!a->free||!moov_data||!info)return NULL;
-    View moov={moov_data,moov_size};
-    uint32_t movie_timescale=1000;
-    {View mvhd;if(find_child(moov,FOURCC('m','v','h','d'),&mvhd)&&mvhd.n>=20u){
-        movie_timescale=mvhd.p[0]==1u?(mvhd.n>=28u?be32(mvhd.p+20):0u):be32(mvhd.p+12);}}
-    size_t pos=0;Box b;
-    while(next_box(moov,&pos,&b)){
-        if(b.type!=FOURCC('t','r','a','k'))continue;
-        View trak={moov.p+b.payload,b.end-b.payload},mdia,hdlr,minf,stbl,stsd,mdhd;
-        if(!find_child(trak,FOURCC('m','d','i','a'),&mdia)||!find_child(mdia,FOURCC('h','d','l','r'),&hdlr)||hdlr.n<12u||
-           be32(hdlr.p+8)!=FOURCC('s','o','u','n'))continue;
-        if(!find_child(mdia,FOURCC('m','i','n','f'),&minf)||!find_child(minf,FOURCC('s','t','b','l'),&stbl)||
-           !find_child(stbl,FOURCC('s','t','s','d'),&stsd)||!find_child(mdia,FOURCC('m','d','h','d'),&mdhd))continue;
-        uint32_t media_timescale=0;
-        if(mdhd.n>=24u)media_timescale=mdhd.p[0]==1u?(mdhd.n>=32u?be32(mdhd.p+20):0u):be32(mdhd.p+12);
-        if(stsd.n<16u)continue;
-        size_t ep=8u;Box e;View ent={stsd.p,stsd.n};
-        if(!next_box(ent,&ep,&e)||e.type!=FOURCC('m','p','4','a'))continue;
-        const size_t base=e.payload+8u;
-        if(e.end<base+20u)continue;
-        const unsigned ver=be16(stsd.p+base);
-        size_t extra=ver==1u?16u:(ver==2u?36u:0u);
-        const size_t children=base+20u+extra;
-        if(children>e.end)continue;
-        View esds_parent={stsd.p+children,e.end-children},esds;
-        uint8_t asc[256];size_t asc_len=0;
-        int have_esds=find_child(esds_parent,FOURCC('e','s','d','s'),&esds);
-        if(!have_esds){
-            View wave;
-            have_esds=find_child(esds_parent,FOURCC('w','a','v','e'),&wave)&&find_child(wave,FOURCC('e','s','d','s'),&esds);
-        }
-        if(!have_esds||!parse_esds(esds,asc,&asc_len))continue;
-        SautiAacMp4Info inf;memset(&inf,0,sizeof(inf));
-        if(!parse_asc(asc,asc_len,&inf))continue;
-        SautiAacMp4Index *x=(SautiAacMp4Index *)a->alloc(a->user,sizeof(*x));
-        if(!x)return NULL;
-        memset(x,0,sizeof(*x));x->a=*a;
-        {   /* tablice probek stbl */
+/* the sample tables of a track (stsz / stz2, stsc, stco / co64) -> the list of access units of x */
+static void load_stbl(SautiAacMp4Index *x,View stbl){
+    {   /* tablice probek stbl */
             View stsz,stsc,stco;int co64=0;
             uint32_t fixed=0,count=0,field=32;int have_sizes=0;View table={NULL,0};
             if(find_child(stbl,FOURCC('s','t','s','z'),&stsz)&&stsz.n>=12u){
@@ -594,6 +608,46 @@ SautiAacMp4Index *sauti_aac_mp4_index_new(const SautiAacMp4Alloc *a,const uint8_
                 }
             }
         }
+}
+SautiAacMp4Index *sauti_aac_mp4_index_new(const SautiAacMp4Alloc *a,const uint8_t *moov_data,size_t moov_size,SautiAacMp4Info *info){
+    if(!a||!a->alloc||!a->free||!moov_data||!info)return NULL;
+    View moov={moov_data,moov_size};
+    uint32_t movie_timescale=1000;
+    {View mvhd;if(find_child(moov,FOURCC('m','v','h','d'),&mvhd)&&mvhd.n>=20u){
+        movie_timescale=mvhd.p[0]==1u?(mvhd.n>=28u?be32(mvhd.p+20):0u):be32(mvhd.p+12);}}
+    size_t pos=0;Box b;
+    while(next_box(moov,&pos,&b)){
+        if(b.type!=FOURCC('t','r','a','k'))continue;
+        View trak={moov.p+b.payload,b.end-b.payload},mdia,hdlr,minf,stbl,stsd,mdhd;
+        if(!find_child(trak,FOURCC('m','d','i','a'),&mdia)||!find_child(mdia,FOURCC('h','d','l','r'),&hdlr)||hdlr.n<12u||
+           be32(hdlr.p+8)!=FOURCC('s','o','u','n'))continue;
+        if(!find_child(mdia,FOURCC('m','i','n','f'),&minf)||!find_child(minf,FOURCC('s','t','b','l'),&stbl)||
+           !find_child(stbl,FOURCC('s','t','s','d'),&stsd)||!find_child(mdia,FOURCC('m','d','h','d'),&mdhd))continue;
+        uint32_t media_timescale=0;
+        if(mdhd.n>=24u)media_timescale=mdhd.p[0]==1u?(mdhd.n>=32u?be32(mdhd.p+20):0u):be32(mdhd.p+12);
+        if(stsd.n<16u)continue;
+        size_t ep=8u;Box e;View ent={stsd.p,stsd.n};
+        if(!next_box(ent,&ep,&e)||e.type!=FOURCC('m','p','4','a'))continue;
+        const size_t base=e.payload+8u;
+        if(e.end<base+20u)continue;
+        const unsigned ver=be16(stsd.p+base);
+        size_t extra=ver==1u?16u:(ver==2u?36u:0u);
+        const size_t children=base+20u+extra;
+        if(children>e.end)continue;
+        View esds_parent={stsd.p+children,e.end-children},esds;
+        uint8_t asc[256];size_t asc_len=0;
+        int have_esds=find_child(esds_parent,FOURCC('e','s','d','s'),&esds);
+        if(!have_esds){
+            View wave;
+            have_esds=find_child(esds_parent,FOURCC('w','a','v','e'),&wave)&&find_child(wave,FOURCC('e','s','d','s'),&esds);
+        }
+        if(!have_esds||!parse_esds(esds,asc,&asc_len))continue;
+        SautiAacMp4Info inf;memset(&inf,0,sizeof(inf));
+        if(!parse_asc(asc,asc_len,&inf))continue;
+        SautiAacMp4Index *x=(SautiAacMp4Index *)a->alloc(a->user,sizeof(*x));
+        if(!x)return NULL;
+        memset(x,0,sizeof(*x));x->a=*a;
+        load_stbl(x,stbl);
         {   View tkhd,mvex;
             if(find_child(trak,FOURCC('t','k','h','d'),&tkhd)&&tkhd.n>=24u)
                 x->track_id=tkhd.p[0]==1u?(tkhd.n>=28u?be32(tkhd.p+20):0u):be32(tkhd.p+12);
@@ -620,6 +674,14 @@ SautiAacMp4Index *sauti_aac_mp4_index_new(const SautiAacMp4Alloc *a,const uint8_
                 }
             }
             if(!inf.skip_samples&&!inf.duration_samples)gapless_parse(moov,&inf);
+        }
+        if(inf.aot==21u){
+            View mvx;
+            if(find_child(moov,FOURCC('m','v','e','x'),&mvx)||!tvq_collect(a,moov,x,&inf)){sauti_aac_mp4_index_free(x);return NULL;}   /* fragmented ER TwinVQ is not decoded */
+            const unsigned nt=sauti_aac_mp4_index_tracks(x),per=1u+inf.tvq_ep;
+            if(nt%per!=0u||nt/per>8u){sauti_aac_mp4_index_free(x);return NULL;}
+            for(const SautiAacMp4Index *t=x;t;t=t->next)if(t->n!=x->n||!t->n){sauti_aac_mp4_index_free(x);return NULL;}
+            inf.tvq_tracks=nt;
         }
         *info=inf;
         return x;
