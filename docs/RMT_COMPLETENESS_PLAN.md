@@ -1,14 +1,16 @@
 # RMT w Sauti: pozostała praca i kryteria ukończenia
 
-Cel: pełna obsługa RMT w publicznym dekoderze Sauti, potwierdzona testami.
-Obecny dekoder jest zarejestrowany jako eksperymentalny. Szczegółowe wyniki
+Cel: pełna obsługa pięciu rodzin audio Atari 8-bit w Sauti — RMT, SAP,
+LZSS POKEY, VGM POKEY i MPT — wraz z weryfikacją oraz commitem i pushem
+po każdym większym etapie. Rodziny rozwijamy równolegle; gotowość jednej
+nie oznacza ukończenia pozostałych. Dekoder RMT jest obecnie eksperymentalny. Szczegółowe wyniki
 historyczne i polecenia odtworzenia pomiarów znajdują się w
 [README Atari 8-bit](../src/decoders/retro/atari8/README.md).
 
 ## Wspólna praca nad pięcioma rodzinami POKEY
 
-Stały zakres prac: **RMT, SAP, LZSS POKEY, VGM POKEY oraz MPT**. Zgodnie
-z decyzją użytkownika nie dokładamy teraz kolejnych rodzin. MPT obejmuje
+Zakres rozszerzony na polecenie użytkownika z 2026-12-08 obejmuje
+**RMT, SAP, LZSS POKEY, VGM POKEY oraz MPT**. MPT obejmuje
 MPT/MPD/MD1/MD2 i banki D8/D15; banki nie są szóstą rodziną.
 
 Każda zmiana wspólnego POKEY,
@@ -807,3 +809,21 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
   Walidacja: cała równoległa bramka pięciu rodzin przeszła ASan/UBSan
   z wykrywaniem wycieków, w tym nowe testy VGM stereo oraz istniejące
   regresje mono, RMT, SAP, LZSS POKEY i MPT. git diff --check bez błędów.
+
+## Rozszerzenie celu: 2026-12-08
+
+Użytkownik rozszerzył cel o cztery pozostałe rodziny rozwijane dotąd wraz
+z RMT. Prace implementacyjne i weryfikacja obejmują równolegle wszystkie
+pięć rodzin; wcześniejsze wyniki jednej z nich nie dowodzą ukończenia
+pozostałych. Największy brak funkcjonalny według aktualnego planu MPT to
+odtwarzanie PCM całych utworów i publiczny adapter. SAP, LZSS i VGM również
+wymagają zamknięcia wymienionych wyżej ograniczeń oraz osobnych porównań z
+referencją. Wspólna bramka regresyjna: `make -j5 test-atari8-pokey-formats`.
+
+Na aktualnym `d6924a0` osobny test RMT przeszedł pod ASan/UBSan, a cztery
+pozostałe bramki SAP/LZSS/VGM/MPT przeszły równolegle pod ASan/UBSan.
+Pierwsze uruchomienie czterech bramek z LeakSanitizerem zakończyło się
+błędem środowiska `LeakSanitizer does not work under ptrace`; ponowienie
+ustawiło `ASAN_OPTIONS=detect_leaks=0`, więc nie jest testem wycieków.
+Opcjonalne porównania RMT ze źródłem c012294 przeszły dla 18 576 przypadków
+jednoczesnej zmiany dzielnika i szybkiego zegara oraz 9288 z filtrem.
