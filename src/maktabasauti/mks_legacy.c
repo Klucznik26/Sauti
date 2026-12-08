@@ -124,6 +124,68 @@ static void MAKTABASAUTI_CALL legacy_close(void *state) {
     host->free(host->user, s);
 }
 
+/* Text conversion at the public API boundary; synthesis stays unchanged.
+ * YM has no charset marker. Preserve valid UTF-8; otherwise use the same
+ * Atari ST Latin subset as DVSM, substituting '?' for unmapped bytes. */
+static int ym_key(const char *key,const char *want) {
+    for (; *want; ++key,++want) {
+        unsigned c=(unsigned char)*key;
+        if ((c>='A'&&c<='Z'?c+32u:c)!=(unsigned char)*want) return 0;
+    }
+    return !*key;
+}
+static int ym_utf8(const unsigned char *p) {
+    while (*p) {
+        unsigned c=*p++, n, v, min;
+        if(c<0x80u) continue;
+        if(c>=0xc2u&&c<=0xdfu){n=1;v=c&31u;min=0x80u;}
+        else if(c>=0xe0u&&c<=0xefu){n=2;v=c&15u;min=0x800u;}
+        else if(c>=0xf0u&&c<=0xf4u){n=3;v=c&7u;min=0x10000u;}
+        else return 0;
+        while(n--){if((*p&0xc0u)!=0x80u)return 0;v=(v<<6)|(*p++&63u);}
+        if(v<min||v>0x10ffffu||(v>=0xd800u&&v<=0xdfffu))return 0;
+    }
+    return 1;
+}
+static maktabasauti_result_t MAKTABASAUTI_CALL legacy_ym_tag(const void *state,const char *key,char *buf,size_t cap,size_t *needed) {
+    static const uint16_t latin[38]={0x00C7,0x00FC,0x00E9,0x00E2,0x00E4,0x00E0,0x00E5,0x00E7,0x00EA,0x00EB,0x00E8,0x00EF,0x00EE,0x00EC,0x00C4,0x00C5,0x00C9,0x00E6,0x00C6,
+        0x00F4,0x00F6,0x00F2,0x00FB,0x00F9,0x00FF,0x00D6,0x00DC,0x00A2,0x00A3,0x00A5,0x00DF,0x0192,0x00E1,0x00ED,0x00F3,0x00FA,0x00F1,0x00D1};
+    const legacy_state_t *s=state;
+    unsigned index;
+    if(!needed)return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    *needed=0;
+    if(!s||!key||!*key||(!buf&&cap))return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    if(ym_key(key,"title"))index=0;
+    else if(ym_key(key,"artist")||ym_key(key,"author"))index=1;
+    else if(ym_key(key,"comment"))index=2;
+    else return MAKTABASAUTI_E_OUT_OF_RANGE;
+    SautiDecoder d={s->meta->ops,s->state,s->info};
+    const unsigned char *p=(const unsigned char *)sauti_decoder_ym_text(&d,index);
+    if(!p||!*p)return MAKTABASAUTI_E_OUT_OF_RANGE;
+    if(ym_utf8(p)){
+        *needed=strlen((const char *)p)+1u;
+        if(cap<*needed)return MAKTABASAUTI_E_BUFFER_TOO_SMALL;
+        memcpy(buf,p,*needed);
+        return MAKTABASAUTI_OK;
+    }
+    size_t n=1;
+    for(const unsigned char *q=p;*q;++q){
+        size_t add=(*q>=0x80u&&*q<0xa6u)?2u:1u;
+        if(n>SIZE_MAX-add)return MAKTABASAUTI_E_OUT_OF_RANGE;
+        n+=add;
+    }
+    *needed=n;
+    if(cap<n)return MAKTABASAUTI_E_BUFFER_TOO_SMALL;
+    size_t at=0;
+    for(;*p;++p){
+        unsigned c=*p;
+        if(c>=0x80u&&c<0xa6u){unsigned u=latin[c-0x80u];buf[at++]=(char)(0xc0u|(u>>6));buf[at++]=(char)(0x80u|(u&63u));}
+        else buf[at++]=c<0x80u?(char)c:'?';
+    }
+    buf[at]=0;
+    return MAKTABASAUTI_OK;
+}
+
 #define LEGACY(id, symbol, ename, descr, module, codec, container, profile, lossless, flags)                                                                           \
     static const legacy_meta_t meta_##id = { &symbol, codec, container, profile, lossless };                                                                            \
     static const maktabasauti_codec_t codec_##id = {                                                                                                                    \
@@ -134,7 +196,12 @@ static void MAKTABASAUTI_CALL legacy_close(void *state) {
 /* kolejnosc jak w odtwarzaczu: przy remisie wygrywa wczesniejszy */
 LEGACY(midi,   sauti_decoder_midi_ops,              "midi-basic-synth",             "MIDI (basic synthesiser)",             "maktabasauti_legacy", "midi",   "midi",  "",         0, MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL);
 LEGACY(dtm,    sauti_decoder_dtm_ops,               "atari-falcon-digital-tracker", "Atari Falcon Digital Tracker",         "maktabasauti_dvs",    "dtm",    "dtm",   "",         0, 0u);
-LEGACY(ym,     sauti_decoder_ym_ops,                "atari-ym2149-experimental",    "Atari YM2149 music (experimental)",    "maktabasauti_legacy", "ym",     "ym",    "",         0, MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL);
+static const legacy_meta_t meta_ym={&sauti_decoder_ym_ops,"ym","ym","",0};
+static const maktabasauti_codec_t codec_ym={
+    sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,"atari-ym2149-experimental","Atari YM2149 music (experimental)","maktabasauti_legacy",
+    MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL|MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_HAS_TAGS,0u,&meta_ym,
+    legacy_probe,legacy_open,legacy_read,legacy_seek,legacy_reset,NULL,legacy_ym_tag,NULL,NULL,legacy_close,{NULL},{NULL}
+};
 LEGACY(mp3,    sauti_decoder_mp3_ops,               "mp3-minimp3",                  "MPEG audio layer III",                 "maktabasauti_legacy", "mp3",    "mp3",   "",         0, 0u);
 
 extern const maktabasauti_codec_t maktabasauti_aac_adts_desc;
