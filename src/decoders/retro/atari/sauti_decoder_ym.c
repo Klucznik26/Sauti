@@ -23,6 +23,7 @@ static int32_t ym_floor_div_pow2(int32_t value,unsigned bits){
 typedef struct {uint32_t phase,index,attack,alternate,hold,holding;} YmEnvelope;
 typedef struct Ym {
  const uint8_t *data;
+ const char *text[3]; /* borrowed from validated input, immutable */
  uint32_t frames, fps, clock, phase[3],step,noise_phase,noise_rng,noise_step;
  uint64_t pos,total,frame_samples;
  YmEnvelope env;
@@ -92,6 +93,7 @@ static void *open_ym(const uint8_t *p,size_t n,SautiPcmInfo *info){
  uint32_t frames=0,clock=2000000,fps=50,registers=14,drum_count=0,attr=0,loop_index=0;
  const uint8_t *drums[32]={0};
  uint32_t drum_sizes[32]={0};
+ const char *text[3]={0};
  size_t off=4;
  int il=1;
  if(n>=4&&(!memcmp(p,"YM2!",4)||!memcmp(p,"YM3!",4)||!memcmp(p,"YM3b",4))){
@@ -126,7 +128,11 @@ static void *open_ym(const uint8_t *p,size_t n,SautiPcmInfo *info){
    drums[i]=p+off;drum_sizes[i]=bytes;
    off+=(size_t)bytes;
   }
-  for(int i=0;i<3;i++)if(!skip_string(p,n,&off))return NULL;
+  for(unsigned i=0;i<3;i++){
+   if(off>=n)return NULL;
+   text[i]=(const char *)(p+off);
+   if(!skip_string(p,n,&off))return NULL;
+  }
   /* Validate the available tail before computing frame-plane offsets. */
   if(off>n || n-off<4u)return NULL;
   if((size_t)frames>(n-off-4u)/16u)return NULL;
@@ -166,6 +172,7 @@ static void *open_ym(const uint8_t *p,size_t n,SautiPcmInfo *info){
   s->loop_frame=(uint64_t)loop_index*YM_RATE/fps;
  }
  s->is_ym2=(n>=4 && !memcmp(p,"YM2!",4));
+ memcpy(s->text,text,sizeof(text));
  s->drum_count=drum_count;s->drum_attr=attr;
  memcpy(s->drums,drums,sizeof(drums));
  memcpy(s->drum_sizes,drum_sizes,sizeof(drum_sizes));
@@ -428,6 +435,12 @@ static void close_ym(void *p){
 }
 const SautiDecoderOps sauti_decoder_ym_ops={"atari-ym2149-experimental",probe,open_ym,read_ym,seek_ym,close_ym};
  
+const char *sauti_decoder_ym_text(const SautiDecoder *decoder,unsigned index){
+ if(!decoder||decoder->ops!=&sauti_decoder_ym_ops||!decoder->state||index>=3u)return NULL;
+ const Ym *s=decoder->state;
+ return s->text[index];
+}
+
 int sauti_decoder_ym_loop_start(const SautiDecoder *decoder,uint64_t *frame){
  if(!decoder||!frame||decoder->ops!=&sauti_decoder_ym_ops||!decoder->state)return 0;
  const Ym *s=decoder->state;
