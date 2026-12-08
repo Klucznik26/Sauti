@@ -54,3 +54,18 @@ Expected negative archive test message:
 Only reopen YM with reproducible evidence of a genuine compatibility fault.
 Keep tests as regression gates. Prioritize other decoders instead of extending
 YM indefinitely.
+
+## Sprawdzenie 2026-12-08: czy YM jest ukończony
+
+<span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> — **w odtwarzaczu tak (w przyjętym zakresie), w bibliotece MaktabaSauti nie.**
+
+| Sprawdzenie | Wynik |
+|---|---|
+| `make test-ym-extended`, `test-ym-sanitize`, `test-ym-listening-modes`, `test-ym-reference-tools` | PASS |
+| tymczasowy libFuzzer na czytniku YM (4 min) | 192 tys. przebiegów, 0 awarii (cel nie jest jeszcze w repozytorium) |
+| `ANCOOL1.ym` rozpakowany, przez publiczne API biblioteki | gra, 92 s |
+| `ANCOOL1.YM` w archiwum LHA, przez publiczne API biblioteki | **nie otwiera się** (`E_UNSUPPORTED_FORMAT`) |
+
+Przyczyna: rozpakowanie LHA jest w `sauti_ym_archive.c` przez `libarchive` i używa go tylko odtwarzacz okienkowy; biblioteka celowo nie zależy od `libarchive`. Wpis „YM inside LHA archives” w sekcji „Supported paths” dotyczy więc odtwarzacza.
+
+**Do ukończenia w bibliotece:** rozpakowanie LH5 bez zewnętrznej zależności (albo decyzja o opcjonalnej `libarchive`), tagi tytuł/autor/komentarz z YM5/YM6, usunięcie oznaczenia `experimental`, cel fuzzera w repozytorium. Porównanie brzmienia z ST-Sound pozostaje niewykonane.

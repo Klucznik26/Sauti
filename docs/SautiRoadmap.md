@@ -62,7 +62,7 @@ Przy każdej zmianie wpisu: status słowny i data YYYY-MM-DD. Brak danych nie je
 | 29 | MPD | <span style="color: orange;">w toku (wczesny etap) 2026-12-08</span> | wspólny silnik MPT; pełne PCM i publiczny adapter otwarte | [Dokumentacja](MPT_COMPLETENESS_PLAN.md) |
 | 30 | MD1 | <span style="color: orange;">w toku (wczesny etap) 2026-12-08</span> | próbki cyfrowe i model zegara; pełny odbiór odtwarzania | [Dokumentacja](MPT_COMPLETENESS_PLAN.md) |
 | 31 | MD2 | <span style="color: orange;">w toku (wczesny etap) 2026-12-08</span> | melodia, sampler i sterowanie; pełny INIT/czas/PCM otwarte | [Dokumentacja](MPT_COMPLETENESS_PLAN.md) |
-| 32 | YM | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | podstawowy etap formalnie zamknięty 2026-10-27; nie deklarować pełnej dokładności sprzętowej; dalsze prace tylko przy konkretnym błędzie | [Dokumentacja](YM_SUPPORT_STATUS.md) |
+| 32 | YM | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | odtwarzanie podstawowe w odtwarzaczu: zakres przyjęty 2026-10-27, potwierdzony 2026-12-08. **W bibliotece nieukończony:** pliki w archiwum LHA (typowa postać `.ym`) się nie otwierają, brak tagów, oznaczenie `experimental` | [Dokumentacja](YM_SUPPORT_STATUS.md) |
 | 33 | AVR | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | PCM 8/16, rzeczywiste pliki bitowo; 12/14 bit i pętle niepełne | [Dokumentacja](../src/decoders/retro/atari/README.md) |
 | 34 | DVS | <span style="color: #006A4E;">wykonane 2026-12-08</span> | **ukończony** razem z DVSM (jeden format i moduł); granice w dokumentacji | [Dokumentacja](DVS.md) |
 | 35 | DVSM | <span style="color: #006A4E;">wykonane 2026-12-08</span> | **ukończony**: Pack 0/2/4/5, tagi; 39 prawdziwych plików bit w bit; Voice mono i warianty bez próbek przyjęte jako granice | [Dokumentacja](DVS.md) |
@@ -128,3 +128,4 @@ ADTS, ADIF, LOAS/LATM, MP4/M4A/fMP4, Matroska, MPEG-TS, FLV, MPEG-4 AudioVM, Ogg
 - <span style="color: #006A4E;">wykonane 2026-12-08</span> — pierwsza inwentaryzacja 44 pozycji i powiązanie ze źródłami; pozostaje szczegółowy audyt poszczególnych formatów i zatwierdzenie ocen.
 - <span style="color: #006A4E;">wykonane 2026-12-08</span> — Musepack SV7/SV8 zamknięty jako pierwszy dekoder według kryteriów z §7 ([MUSEPACK.md](MUSEPACK.md)).
 - <span style="color: #006A4E;">wykonane 2026-12-08</span> — DVS/DVSM zamknięty ([DVS.md](DVS.md)).
+- <span style="color: navy;">w toku 2026-12-08</span> — sprawdzenie YM: nie można go oznaczyć jako ukończonego dla biblioteki ([YM_SUPPORT_STATUS.md](YM_SUPPORT_STATUS.md)).
