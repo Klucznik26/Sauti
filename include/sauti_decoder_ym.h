@@ -10,4 +10,6 @@ int sauti_decoder_ym2_set_bank(SautiDecoder *decoder,
                               const SautiYm2Sample *bank,size_t count);
 /* YM3b only: sample-frame loop target; callers opt into looping. */
 int sauti_decoder_ym_loop_start(const SautiDecoder *decoder,uint64_t *frame);
+/* Borrowed, NUL-terminated YM5/6 text: 0 title, 1 author, 2 comment. */
+const char *sauti_decoder_ym_text(const SautiDecoder *decoder,unsigned index);
 #endif
