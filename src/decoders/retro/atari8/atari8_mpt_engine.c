@@ -44,17 +44,25 @@ Atari8MptResult atari8_mpt_engine_step(Atari8MptEngine *s,
     *s=next; *out=frame; return ATARI8_MPT_OK;
 }
 
+static unsigned branch_page_cross(uint16_t play,unsigned after,unsigned target)
+{
+    uint16_t a=(uint16_t)(play+after), b=(uint16_t)(play+target);
+    return (a&0xff00u)!=(b&0xff00u);
+}
 Atari8MptResult atari8_mpt_engine_write_offsets(const Atari8MptEngineFrame *frame,
-    uint16_t bass_low_address,uint16_t bass_high_address,uint16_t offsets[10])
+    uint16_t play_address,uint16_t bass_low_address,uint16_t bass_high_address,uint16_t offsets[10])
 {
     if (!frame || !offsets) return ATARI8_MPT_BAD_FORMAT;
     uint16_t result[10]={0};
+    /* Offsets are relative to PLAY=$0503 in the original code: BEQ W1
+     * $0606->$0615, BNE W2 $0639->$063e, BPL K9 $0c3f->$0c39. */
     if (frame->control.stopped) {
         if (frame->write_count!=9) return ATARI8_MPT_BAD_FORMAT;
-        for (unsigned i=0;i<9;++i) result[i]=(uint16_t)(10u*i);
+        unsigned spacing=10u+branch_page_cross(play_address,0x73cu,0x736u);
+        for (unsigned i=0;i<9;++i) result[i]=(uint16_t)(spacing*i);
     } else {
         if (frame->write_count!=10) return ATARI8_MPT_BAD_FORMAT;
-        unsigned first=16;
+        unsigned first=16u+branch_page_cross(play_address,0x103u,0x112u);
         if (frame->registers.envelopes[1].audctl&0x10u) {
             unsigned pitch=frame->bass_pitch;
             first=35u+((bass_low_address&255u)+pitch>255u)+
@@ -62,6 +70,8 @@ Atari8MptResult atari8_mpt_engine_write_offsets(const Atari8MptEngineFrame *fram
         }
         static const uint8_t relative[]={0,8,16,24,43,55,71,83,103};
         for (unsigned i=1;i<10;++i) result[i]=(uint16_t)(first+relative[i-1]);
+        unsigned volume_branch=branch_page_cross(play_address,0x136u,0x13bu);
+        for (unsigned i=5;i<10;++i) result[i]=(uint16_t)(result[i]+volume_branch);
     }
     for (unsigned i=0;i<frame->write_count;++i) offsets[i]=result[i];
     return ATARI8_MPT_OK;

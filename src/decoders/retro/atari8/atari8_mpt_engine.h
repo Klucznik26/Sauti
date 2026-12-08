@@ -36,10 +36,11 @@ Atari8MptResult atari8_mpt_engine_open(Atari8MptEngine *s,
 Atari8MptResult atari8_mpt_engine_step(Atari8MptEngine *s,
     const uint8_t random[4],const Atari8MptBassTable *bass,Atari8MptEngineFrame *out);
 /* Relative bus cycles from the first POKEY write of this call for the
- * canonical MPT 2.4 code layout (PLAY=$0503). Relocating or patching code
- * can change branch timing. Addresses are the paired-bass tables; indexed
- * page crossings affect timing. The first write's PLAY-relative time is unknown.
+ * unmodified MPT 2.4 code layout. play_address is its actual PLAY address;
+ * relocating the code may change branch timing. Paired-bass table addresses
+ * also affect indexed page crossings. Patches that change code layout need a
+ * different model. The first write's PLAY-relative time is unknown.
  * Offsets are transactional on failure and apply only to MPT/MPD engine frames. */
 Atari8MptResult atari8_mpt_engine_write_offsets(const Atari8MptEngineFrame *frame,
-    uint16_t bass_low_address,uint16_t bass_high_address,uint16_t offsets[10]);
+    uint16_t play_address,uint16_t bass_low_address,uint16_t bass_high_address,uint16_t offsets[10]);
 #endif

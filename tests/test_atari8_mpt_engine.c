@@ -97,23 +97,29 @@ static void write_offsets(void)
     Atari8MptEngineFrame frame={0}; uint16_t offsets[10],saved[10];
     frame.write_count=10;
     const uint16_t standard[]={0,16,24,32,40,59,71,87,99,119};
-    CHECK(atari8_mpt_engine_write_offsets(&frame,0x09c6,0x0a05,offsets)==ATARI8_MPT_OK);
+    CHECK(atari8_mpt_engine_write_offsets(&frame,0x0503,0x09c6,0x0a05,offsets)==ATARI8_MPT_OK);
     CHECK(!memcmp(offsets,standard,sizeof standard));
+    CHECK(atari8_mpt_engine_write_offsets(&frame,0x05ee,0x09c6,0x0a05,offsets)==ATARI8_MPT_OK);
+    for (unsigned i=1;i<10;++i) CHECK(offsets[i]==standard[i]+1u);
+    CHECK(atari8_mpt_engine_write_offsets(&frame,0x05c5,0x09c6,0x0a05,offsets)==ATARI8_MPT_OK);
+    for (unsigned i=1;i<10;++i) CHECK(offsets[i]==standard[i]+(i>=5u));
     frame.registers.envelopes[1].audctl=0x10;
     for (unsigned pitch=0;pitch<256;++pitch) {
         frame.bass_pitch=(uint8_t)pitch;
-        CHECK(atari8_mpt_engine_write_offsets(&frame,0x09c6,0x0a05,offsets)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_engine_write_offsets(&frame,0x0503,0x09c6,0x0a05,offsets)==ATARI8_MPT_OK);
         unsigned shift=19u+(0xc6u+pitch>255u)+(5u+pitch>255u);
         CHECK(offsets[0]==0);
         for (unsigned i=1;i<10;++i) CHECK(offsets[i]==standard[i]+shift);
     }
     frame.control.stopped=true; frame.write_count=9;
     offsets[9]=0xbeef;
-    CHECK(atari8_mpt_engine_write_offsets(&frame,0,0,offsets)==ATARI8_MPT_OK);
+    CHECK(atari8_mpt_engine_write_offsets(&frame,0x0503,0,0,offsets)==ATARI8_MPT_OK);
     for (unsigned i=0;i<9;++i) CHECK(offsets[i]==10u*i);
     CHECK(offsets[9]==0xbeef);
+    CHECK(atari8_mpt_engine_write_offsets(&frame,0x05c5,0,0,offsets)==ATARI8_MPT_OK);
+    for (unsigned i=0;i<9;++i) CHECK(offsets[i]==11u*i);
     memcpy(saved,offsets,sizeof saved); frame.write_count=8;
-    CHECK(atari8_mpt_engine_write_offsets(&frame,0,0,offsets)==ATARI8_MPT_BAD_FORMAT);
+    CHECK(atari8_mpt_engine_write_offsets(&frame,0x0503,0,0,offsets)==ATARI8_MPT_BAD_FORMAT);
     CHECK(!memcmp(offsets,saved,sizeof saved));
 }
 int main(void)

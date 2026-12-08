@@ -1245,15 +1245,22 @@ Potwierdzają natomiast, że czas pierwszego zapisu zależy od przebiegu PLAY i
 ### MPT/MPD: względne cykle zapisów POKEY
 
 `atari8_mpt_engine_write_offsets` oblicza odstępy od pierwszego zapisu danej
-klatki dla kanonicznego playera MPT 2.4 z PLAY=$0503. Normalny przebieg ma
-dziesięć zapisów; przy połączonym basie uwzględnia przekroczenia stron 6502
-w obu tablicach pod wskazanymi adresami. STOP ma dziewięć zapisów w odstępach
-10 cykli. Funkcja nie wyznacza czasu pierwszego zapisu względem PLAY; zmiany
-położenia lub kodu playera mogą zmienić czas skoków i wymagają osobnej
-weryfikacji. Względne czasy nie wystarczają jeszcze do odtwarzania PCM.
+klatki dla niezmienionego kodu playera MPT 2.4, także po jego relokacji.
+Normalny przebieg ma dziesięć zapisów; przy połączonym basie uwzględnia
+przekroczenia stron 6502 w obu tablicach pod wskazanymi adresami. Adres PLAY
+pozwala uwzględnić przekroczenia stron przez skoki warunkowe; STOP ma dziewięć
+zapisów w odstępach 10 lub 11 cykli. Funkcja nie wyznacza czasu pierwszego
+zapisu względem PLAY; zmodyfikowany kod wymaga osobnego modelu. Względne
+czasy nie wystarczają jeszcze do odtwarzania PCM.
 
 Oracle oryginalnego playera potwierdził wartości, kolejność i względne cykle
 1402839 zapisów w 140284 wywołaniach silnika MPT/MPD, w 606 przypadkach
 obejmujących także przekroczenia stron obu tablic basu. Osobno 1000 wywołań
 rzeczywistego Komar.mpt zgodziło się dla 10000 zapisów. Bramka MPT przeszła
 ASan/UBSan bez LeakSanitizera, który w tym środowisku nie działa pod ptrace.
+
+Po relokacji oryginalnego kodu pod $05C2 i $05EB powtórzono pełny oracle:
+po 606 przypadków, 140284 wywołania silnika i 1402839 zgodnych czasowanych
+zapisów dla każdego położenia. Sprawdzono także Komar.mpt, przekroczenie
+stron obu tablic basu i STOP z odstępem 11 cykli. To dowód odstępów między
+zapisami, bez czasu pierwszego zapisu i bez PCM całego utworu.

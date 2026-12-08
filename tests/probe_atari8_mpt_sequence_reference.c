@@ -194,15 +194,13 @@ int main(int argc,char **argv)
             CHECK(!memcmp(&native.control,&frame,sizeof frame));
             compare(seq.calls,4,"write-count",native.write_count,effects.write_count);
             uint16_t relative_cycles[10];
-            CHECK(atari8_mpt_engine_write_offsets(&native,(uint16_t)symbols[BASS_LOW],
+            CHECK(atari8_mpt_engine_write_offsets(&native,(uint16_t)symbols[PLAY],(uint16_t)symbols[BASS_LOW],
                 (uint16_t)symbols[BASS_HIGH],relative_cycles)==ATARI8_MPT_OK);
             for (unsigned j=0;j<native.write_count;++j) {
                 compare(seq.calls,j,"write-address",native.writes[j].address,effects.writes[j].address);
                 compare(seq.calls,j,"write-value",native.writes[j].value,effects.writes[j].value);
-                if (symbols[PLAY]==0x0503u) {
-                    CHECK(effects.cycles[j]>=effects.cycles[0]);
-                    compare(seq.calls,j,"relative-cycle",relative_cycles[j],(unsigned)(effects.cycles[j]-effects.cycles[0]));
-                }
+                CHECK(effects.cycles[j]>=effects.cycles[0]);
+                compare(seq.calls,j,"relative-cycle",relative_cycles[j],(unsigned)(effects.cycles[j]-effects.cycles[0]));
             }
             ordered_writes+=native.write_count; ++engine_calls;
             instrument=engine.instrument; registers=native.registers;
