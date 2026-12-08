@@ -64,8 +64,8 @@ Przy każdej zmianie wpisu: status słowny i data YYYY-MM-DD. Brak danych nie je
 | 31 | MD2 | <span style="color: orange;">w toku (wczesny etap) 2026-12-08</span> | melodia, sampler i sterowanie; pełny INIT/czas/PCM otwarte | [Dokumentacja](MPT_COMPLETENESS_PLAN.md) |
 | 32 | YM | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | podstawowy etap formalnie zamknięty 2026-10-27; nie deklarować pełnej dokładności sprzętowej; dalsze prace tylko przy konkretnym błędzie | [Dokumentacja](YM_SUPPORT_STATUS.md) |
 | 33 | AVR | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | PCM 8/16, rzeczywiste pliki bitowo; 12/14 bit i pętle niepełne | [Dokumentacja](../src/decoders/retro/atari/README.md) |
-| 34 | DVS | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | wspólny moduł DVS/DVSM; zakres szczegółowy do odrębnego odbioru | [Dokumentacja](../src/decoders/retro/atari/README.md) |
-| 35 | DVSM | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | Pack 2/4/5, porównania WinRec; niejasne warianty 8-bit Delta | [Dokumentacja](falcon-dvsm-pack5.md) |
+| 34 | DVS | <span style="color: #006A4E;">wykonane 2026-12-08</span> | **ukończony** razem z DVSM (jeden format i moduł); granice w dokumentacji | [Dokumentacja](DVS.md) |
+| 35 | DVSM | <span style="color: #006A4E;">wykonane 2026-12-08</span> | **ukończony**: Pack 0/2/4/5, tagi; 39 prawdziwych plików bit w bit; Voice mono i warianty bez próbek przyjęte jako granice | [Dokumentacja](DVS.md) |
 | 36 | DTM | Do audytu — 2026-12-08 | adapter modułowy istnieje; audyt wariantów i regresji potrzebny | [Dokumentacja](MAKTABASAUTI_API.md) |
 | 37 | IFF 8SVX | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | PCM, delta Fibonacci i wykładnicza, SEQN; PAN/obwiednie otwarte | [Dokumentacja](IFF_8SVX.md) |
 | 38 | IFF 16SV | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | PCM mono/stereo; kompresja delta, quadro i SEQN nieobsługiwane | [Dokumentacja](IFF_16SV.md) |
@@ -127,3 +127,4 @@ ADTS, ADIF, LOAS/LATM, MP4/M4A/fMP4, Matroska, MPEG-TS, FLV, MPEG-4 AudioVM, Ogg
 
 - <span style="color: #006A4E;">wykonane 2026-12-08</span> — pierwsza inwentaryzacja 44 pozycji i powiązanie ze źródłami; pozostaje szczegółowy audyt poszczególnych formatów i zatwierdzenie ocen.
 - <span style="color: #006A4E;">wykonane 2026-12-08</span> — Musepack SV7/SV8 zamknięty jako pierwszy dekoder według kryteriów z §7 ([MUSEPACK.md](MUSEPACK.md)).
+- <span style="color: #006A4E;">wykonane 2026-12-08</span> — DVS/DVSM zamknięty ([DVS.md](DVS.md)).

@@ -17,6 +17,8 @@ Future: DVSM and YM/SNDH need dedicated implementations; YM/SNDH additionally re
 
 ## Falcon030 / WinRec DVSM — phase 1
 
+**Status 2026-12-08: the DVS/DVSM decoder is complete.** Current scope, evidence and accepted limits: [docs/DVS.md](../../../../docs/DVS.md). The notes below are the development history; their "pending" and "experimental" remarks are superseded.
+
 - `sauti_decoder_dvsm.asm`: original NASM conversion of big-endian unpacked PCM to float32.
 - `sauti_decoder_dvsm.c`: strict minimal header parser, sample-rate mapping, state and `SautiDecoderOps` bridge.
 - `tests/test_decoder_dvsm.c`: mono/stereo, 8/16-bit, rate-index, invalid-header regression tests.

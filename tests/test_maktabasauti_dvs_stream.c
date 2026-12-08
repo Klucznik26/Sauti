@@ -281,6 +281,65 @@ static void test_seek_long(unsigned pack, unsigned ch, const char *name) {
     free(buf); free(ref.pcm); free(f.b);
 }
 
+/* Ciasteczka tekstowe TITL/AUTH/INFO -> get_tag (UTF-8, zestaw znakow Atari ST); dzwiek identyczny jak bez nich; wejscie przewijalne i nie. */
+static size_t cookie(uint8_t *p, const char *id, const void *data, size_t n) { memcpy(p, id, 4); put16(p + 4, (unsigned)(n + 6u)); memcpy(p + 6, data, n); return n + 6u; }
+static size_t tagged(uint8_t *out, const uint8_t *file, size_t fn, const uint8_t *cookies, size_t cn) {
+    memcpy(out, file, 16); memcpy(out + 16, cookies, cn); put16(out + 6, (unsigned)(16u + cn)); memcpy(out + 16 + cn, file + 16, fn - 16u); return fn + cn;
+}
+static void test_tags(void) {
+    File f = make_dvsm(2, 1, 16, 600u, 0u, 3, 0); Ref ref = reference(&f); uint8_t cookies[1200], longtext[400]; uint8_t *buf = (uint8_t *)malloc(f.n + sizeof cookies); unsigned mode;
+    float *out = (float *)malloc(4096 * sizeof(float));
+    size_t cn = 0, n;
+    memset(longtext, 'a', sizeof longtext);
+    cn += cookie(cookies + cn, "CLCK", "\0\1", 2);
+    cn += cookie(cookies + cn, "AUTH", "J\x81rgen Gro\x9e\0smieci", 19);
+    cn += cookie(cookies + cn, "INFO", "Pelny tytul\r\nutworu   \0\0", 24);
+    cn += cookie(cookies + cn, "AUTH", "drugi", 5);                                           /* liczy sie pierwsze */
+    cn += cookie(cookies + cn, "KARA", longtext, 300);
+    n = tagged(buf, f.b, f.n, cookies, cn);
+    for (mode = 0; mode < 2; mode++) {
+        Src s; Mem m; maktabasauti_decoder_t *d = NULL; char v[600]; size_t need = 9, got = 0; maktabasauti_result_t r;
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = buf; s.n = n; s.seekable = (int)mode; s.size_known = (int)mode;
+        r = open_src(&s, &m, &d); CHECK(r == MAKTABASAUTI_OK, "tags %u: open (%d)", mode, (int)r); if (r != MAKTABASAUTI_OK) continue;
+        r = maktabasauti_decoder_get_tag(d, "Artist", v, sizeof v, &need); CHECK(r == MAKTABASAUTI_OK && !strcmp(v, "J\xc3\xbcrgen Gro\xc3\x9f") && need == strlen(v) + 1u, "tags %u: artist '%s' (%d)", mode, v, (int)r);
+        r = maktabasauti_decoder_get_tag(d, "author", v, sizeof v, &need); CHECK(r == MAKTABASAUTI_OK && v[0] == 'J', "tags %u: author", mode);
+        r = maktabasauti_decoder_get_tag(d, "title", v, sizeof v, &need); CHECK(r == MAKTABASAUTI_OK && !strcmp(v, "Pelny tytul  utworu"), "tags %u: title from INFO '%s'", mode, v);
+        r = maktabasauti_decoder_get_tag(d, "comment", v, sizeof v, &need); CHECK(r == MAKTABASAUTI_OK && v[0] == 'P', "tags %u: comment", mode);
+        r = maktabasauti_decoder_get_tag(d, "album", v, sizeof v, &need); CHECK(r == MAKTABASAUTI_E_OUT_OF_RANGE && need == 0, "tags %u: album (%d)", mode, (int)r);
+        r = maktabasauti_decoder_get_tag(d, "titl", v, sizeof v, &need); CHECK(r == MAKTABASAUTI_E_OUT_OF_RANGE, "tags %u: prefix key", mode);
+        r = maktabasauti_decoder_get_tag(d, "titles", v, sizeof v, &need); CHECK(r == MAKTABASAUTI_E_OUT_OF_RANGE, "tags %u: longer key", mode);
+        r = maktabasauti_decoder_get_tag(d, "comment", v, 5, &need); CHECK(r == MAKTABASAUTI_E_BUFFER_TOO_SMALL && need > 5u, "tags %u: small buffer (%d)", mode, (int)r);
+        (void)drain(d, out, 1, 4096, 97, &got);
+        CHECK(got == ref.frames && same(out, ref.pcm, got), "tags %u: PCM changed (%zu of %zu)", mode, got, (size_t)ref.frames);
+        maktabasauti_decoder_close(d); CHECK(m.live == 0, "tags %u: leak", mode);
+    }
+    {   /* TITL ma pierwszenstwo; za dlugi tekst obciety do 255; pusty i same spacje = brak; urwane ciasteczko nie psuje otwarcia */
+        Src s; Mem m; maktabasauti_decoder_t *d = NULL; char v[600]; size_t need = 0, got = 0; maktabasauti_result_t r;
+        cn = cookie(cookies, "INFO", "z info", 6); cn += cookie(cookies + cn, "TITL", longtext, 400); cn += cookie(cookies + cn, "AUTH", "   ", 3);
+        n = tagged(buf, f.b, f.n, cookies, cn);
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = buf; s.n = n; s.seekable = 1; s.size_known = 1;
+        r = open_src(&s, &m, &d); CHECK(r == MAKTABASAUTI_OK, "tags long: open (%d)", (int)r);
+        if (r == MAKTABASAUTI_OK) {
+            r = maktabasauti_decoder_get_tag(d, "title", v, sizeof v, &need); CHECK(r == MAKTABASAUTI_OK && strlen(v) == 255u && v[0] == 'a' && need == 256u, "tags long: %zu (%d)", strlen(v), (int)r);
+            r = maktabasauti_decoder_get_tag(d, "artist", v, sizeof v, &need); CHECK(r == MAKTABASAUTI_E_OUT_OF_RANGE, "tags long: blank author (%d)", (int)r);
+            (void)drain(d, out, 1, 4096, 97, &got); CHECK(got == ref.frames && same(out, ref.pcm, got), "tags long: PCM");
+            maktabasauti_decoder_close(d);
+        }
+        CHECK(m.live == 0, "tags long: leak");
+        cn = cookie(cookies, "INFO", "abc", 3); put16(cookies + 4, 60000u);                     /* dlugosc poza naglowek */
+        n = tagged(buf, f.b, f.n, cookies, cn);
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = buf; s.n = n; s.seekable = 1; s.size_known = 1; d = NULL;
+        r = open_src(&s, &m, &d); CHECK(r == MAKTABASAUTI_OK, "tags broken: open (%d)", (int)r);
+        if (r == MAKTABASAUTI_OK) {
+            r = maktabasauti_decoder_get_tag(d, "comment", v, sizeof v, &need); CHECK(r == MAKTABASAUTI_E_OUT_OF_RANGE, "tags broken: %d", (int)r);
+            (void)drain(d, out, 1, 4096, 97, &got); CHECK(got == ref.frames && same(out, ref.pcm, got), "tags broken: PCM");
+            maktabasauti_decoder_close(d);
+        }
+        CHECK(m.live == 0, "tags broken: leak");
+    }
+    free(out); free(buf); free(ref.pcm); free(f.b);
+}
+
 /* Program 525 (Five to Five) zapisuje przy redukcji do mono w naglowku AVR liczbe probek ZRODLA (2x za duzo): przy znanym rozmiarze dlugosc jest przycinana do danych i plik konczy sie czysto (EOF), bez
  * rozmiaru zostaje E_TRUNCATED; stereo i poprawne naglowki sie nie zmieniaja. */
 static void test_avr_overstated(void) {
@@ -347,6 +406,7 @@ int main(void) {
         if (c->pack == 2 && ref.ch == 1) test_memory(&c->f, c->name, c->off);
         free(ref.pcm);
     }
+    test_tags();
     test_avr_overstated();
     test_seek_long(2, 1, "dvsm pack2 mono"); test_seek_long(4, 1, "dvsm pack4 mono"); test_seek_long(2, 2, "dvsm pack2 stereo"); test_seek_long(4, 2, "dvsm pack4 stereo");
     test_hostile();

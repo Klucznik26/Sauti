@@ -162,6 +162,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL avr_flush(void *state) { ((avr_t 
 static void MAKTABASAUTI_CALL avr_close(void *state) { avr_t *a = (avr_t *)state; if (a) a->host->free(a->host->user, a); }
 
 /* =============================================================== DVSM ============================================================== */
+#define DVSM_TAG_MAX 255u
+enum { DVSM_TAG_TITL = 0, DVSM_TAG_AUTH, DVSM_TAG_INFO, DVSM_TAGS };
 typedef struct { uint64_t frame; int32_t acc[2]; uint8_t idx[2]; } cp_t;
 typedef struct {
     const maktabasauti_host_t *host; maktabasauti_reader_t *rd; stage_t st;
@@ -170,6 +172,7 @@ typedef struct {
     int64_t data_off; int seekable, total_known, tail; uint64_t total;
     uint64_t pos; int32_t acc[2]; uint8_t idx[2];         /* nastepna ramka do wydania i akumulatory PO ramce pos-1 (Pack-5: predyktor i indeks kroku IMA ADPCM) */
     int16_t steps[256];
+    uint8_t tag[DVSM_TAGS][DVSM_TAG_MAX]; uint16_t tag_len[DVSM_TAGS];      /* surowe bajty ciasteczek tekstowych (zestaw znakow Atari ST) */
     cp_t *cps; size_t ncp; uint64_t stride;
     maktabasauti_result_t pend;
 } dvsm_t;
@@ -205,7 +208,8 @@ static int32_t ima_nibble(int32_t pred, uint8_t *idx, unsigned nib) {
 }
 
 /* Naglowek DVSM za pierwszymi 16 bajtami: ciasteczka [4 B id][2 B dlugosc = 6 + dane][dane].  'PACK' (512 B = 256 slow big-endian, indeks = bajt ze znakiem + 128) zastepuje tablice Pack-2 (jak w odtwarzaczu Wax);
- * inne ciasteczka (CLCK, PEAK, TITL, AUTH, INFO, DSPE, PARA, KARA, LPKC) nie wplywaja na dekodowanie i sa pomijane.  *pack_bad = 1: ciasteczko PACK o nieznanej dlugosci (nie zgadujemy: odmowa). */
+ * TITL, AUTH i INFO (tekst) sa zapamietywane dla get_tag; pozostale (CLCK, PEAK, DSPE, PARA, KARA, LPKC) nie wplywaja na dekodowanie i sa pomijane.  *pack_bad = 1: ciasteczko PACK o nieznanej
+ * dlugosci (dokumentacja WinReca Pro wymienia takze "128 albo 8": ukladu nie znamy, nie zgadujemy: odmowa). */
 static maktabasauti_result_t read_exact(const maktabasauti_host_t *h, maktabasauti_reader_t *rd, uint8_t *dst, size_t n) {
     while (n) {
         const int64_t m = h->read(h->user, rd, dst, n);
@@ -215,7 +219,7 @@ static maktabasauti_result_t read_exact(const maktabasauti_host_t *h, maktabasau
     }
     return MAKTABASAUTI_OK;
 }
-static maktabasauti_result_t scan_header(const maktabasauti_host_t *h, maktabasauti_reader_t *rd, uint64_t offset, uint8_t *pack_tab, int *has_pack, int *pack_bad) {
+static maktabasauti_result_t scan_header(const maktabasauti_host_t *h, maktabasauti_reader_t *rd, uint64_t offset, uint8_t *pack_tab, int *has_pack, int *pack_bad, dvsm_t *d) {
     uint8_t b[16]; uint64_t at = 16; maktabasauti_result_t r;
     *has_pack = 0; *pack_bad = 0;
     r = read_exact(h, rd, b, 16); if (r != MAKTABASAUTI_OK) return r;
@@ -228,6 +232,16 @@ static maktabasauti_result_t scan_header(const maktabasauti_host_t *h, maktabasa
         if (!memcmp(b, "PACK", 4)) {
             if (data == 512u) { r = read_exact(h, rd, pack_tab, 512u); if (r != MAKTABASAUTI_OK) return r; *has_pack = 1; at += data; continue; }
             *pack_bad = 1;
+        } else {
+            const int t = !memcmp(b, "TITL", 4) ? DVSM_TAG_TITL : !memcmp(b, "AUTH", 4) ? DVSM_TAG_AUTH : !memcmp(b, "INFO", 4) ? DVSM_TAG_INFO : -1;
+            if (t >= 0 && d->tag_len[t] == 0u && data > 0u) {                                      /* pierwsze wystapienie; dluzszy tekst obcinany */
+                const size_t keep = data < DVSM_TAG_MAX ? (size_t)data : DVSM_TAG_MAX;
+                r = read_exact(h, rd, d->tag[t], keep); if (r != MAKTABASAUTI_OK) return r;
+                d->tag_len[t] = (uint16_t)keep;
+                r = skip_input(h, rd, data - keep); if (r != MAKTABASAUTI_OK) return r;
+                at += data;
+                continue;
+            }
         }
         r = skip_input(h, rd, data); if (r != MAKTABASAUTI_OK) return r;
         at += data;
@@ -378,7 +392,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL dvsm_open(const maktabasauti_code
     }
     {   /* przejscie za naglowek razem z ciasteczkami (nieprzewijalne: odczyt; przewijalne: tez, bufor czytnika); PACK zastepuje tablice */
         uint8_t ptab[512]; int has_pack = 0, pack_bad = 0;
-        r = scan_header(h, rd, offset, ptab, &has_pack, &pack_bad);
+        r = scan_header(h, rd, offset, ptab, &has_pack, &pack_bad, d);
         if (r == MAKTABASAUTI_OK && (pack_bad || (has_pack && pack != 2u))) r = MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
         if (r != MAKTABASAUTI_OK) { if (d->cps) h->free(h->user, d->cps); h->free(h->user, d); return r; }
         if (has_pack) for (i = 0; i < 256u; i++) d->steps[i] = (int16_t)be16(ptab + 2u * ((i + 128u) & 255u));
@@ -433,6 +447,39 @@ static void MAKTABASAUTI_CALL dvsm_close(void *state) {
     if (d->cps) d->host->free(d->host->user, d->cps);
     d->host->free(d->host->user, d);
 }
+/* Zestaw znakow Atari ST, pozycje 0x80..0xA5 (litery lacinskie) w Unicode; wyzsze pozycje (ramki, symbole) zastepuje '?'. */
+static const uint16_t atari_latin[38] = { 0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7, 0x00EA, 0x00EB, 0x00E8, 0x00EF, 0x00EE, 0x00EC, 0x00C4, 0x00C5, 0x00C9, 0x00E6, 0x00C6,
+    0x00F4, 0x00F6, 0x00F2, 0x00FB, 0x00F9, 0x00FF, 0x00D6, 0x00DC, 0x00A2, 0x00A3, 0x00A5, 0x00DF, 0x0192, 0x00E1, 0x00ED, 0x00F3, 0x00FA, 0x00F1, 0x00D1 };
+static int tag_name(const char *key, const char *want) {
+    for (; *want; key++, want++) { const unsigned c = (unsigned char)*key; if ((c >= 'A' && c <= 'Z' ? c + 32u : c) != (unsigned)*want) return 0; }
+    return *key == '\0';
+}
+static maktabasauti_result_t MAKTABASAUTI_CALL dvsm_get_tag(const void *state, const char *key, char *buf, size_t cap, size_t *needed) {
+    const dvsm_t *d = (const dvsm_t *)state;
+    char out[2u * DVSM_TAG_MAX + 1u];
+    size_t i, len, n = 0;
+    int t;
+    if (needed) *needed = 0;
+    if (!d || !key || !key[0] || (cap && !buf)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    if (tag_name(key, "title")) t = d->tag_len[DVSM_TAG_TITL] ? DVSM_TAG_TITL : DVSM_TAG_INFO;      /* INFO wg dokumentacji WinReca: "np. pelny tytul" */
+    else if (tag_name(key, "artist") || tag_name(key, "author")) t = DVSM_TAG_AUTH;
+    else if (tag_name(key, "comment") || tag_name(key, "info")) t = DVSM_TAG_INFO;
+    else return MAKTABASAUTI_E_OUT_OF_RANGE;
+    for (len = 0; len < d->tag_len[t] && d->tag[t][len]; len++) {}                                 /* tekst konczy NUL albo koniec ciasteczka */
+    while (len && d->tag[t][len - 1u] == ' ') len--;
+    if (!len) return MAKTABASAUTI_E_OUT_OF_RANGE;
+    for (i = 0; i < len; i++) {
+        const unsigned c = d->tag[t][i];
+        if (c >= 0x80u && c < 0x80u + 38u) { const unsigned u = atari_latin[c - 0x80u]; out[n++] = (char)(0xC0u | (u >> 6)); out[n++] = (char)(0x80u | (u & 63u)); }
+        else out[n++] = (c >= 0x20u && c < 0x7Fu) ? (char)c : (c == '\r' || c == '\n' || c == '\t') ? ' ' : '?';
+    }
+    out[n] = '\0';
+    if (needed) *needed = n + 1u;
+    if (cap < n + 1u) return MAKTABASAUTI_E_BUFFER_TOO_SMALL;
+    memcpy(buf, out, n + 1u);
+    return MAKTABASAUTI_OK;
+}
+
 static const char *MAKTABASAUTI_CALL dvs_last_error(const void *state) { (void)state; return NULL; }
 
 const maktabasauti_codec_t maktabasauti_dvs_avr_desc = {
@@ -442,8 +489,8 @@ const maktabasauti_codec_t maktabasauti_dvs_avr_desc = {
 };
 const maktabasauti_codec_t maktabasauti_dvs_dvsm_desc = {
     sizeof(maktabasauti_codec_t), MAKTABASAUTI_ABI_VERSION, "atari-falcon-dvsm-pcm", "Atari Falcon DVSM (PCM, Pack-2, Pack-4, Pack-5 ADPCM; streaming)", "maktabasauti_dvs",
-    MAKTABASAUTI_CODEC_FLAG_STREAMING | MAKTABASAUTI_CODEC_FLAG_HAS_SEEK, 0u, NULL,
-    dvsm_probe, dvsm_open, dvsm_read, dvsm_seek, dvsm_reset, dvsm_flush, NULL, dvs_last_error, NULL, dvsm_close, { NULL }, { NULL }
+    MAKTABASAUTI_CODEC_FLAG_STREAMING | MAKTABASAUTI_CODEC_FLAG_HAS_SEEK | MAKTABASAUTI_CODEC_FLAG_HAS_TAGS, 0u, NULL,
+    dvsm_probe, dvsm_open, dvsm_read, dvsm_seek, dvsm_reset, dvsm_flush, dvsm_get_tag, dvs_last_error, NULL, dvsm_close, { NULL }, { NULL }
 };
 const maktabasauti_codec_t *maktabasauti_dvs_avr_codec(void) { return &maktabasauti_dvs_avr_desc; }
 const maktabasauti_codec_t *maktabasauti_dvs_dvsm_codec(void) { return &maktabasauti_dvs_dvsm_desc; }

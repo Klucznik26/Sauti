@@ -2960,3 +2960,11 @@ $(OBJDIR)/fuzz_mpc: fuzz/fuzz_mpc.c src/decoders/modern/maktabasauti_mpc.c src/d
 fuzz-mpc: $(OBJDIR)/fuzz_mpc
 	mkdir -p $(OBJDIR)/fuzz_mpc_corpus && cp tests/data/mpc/*.mpc $(OBJDIR)/fuzz_mpc_corpus/
 	./$(OBJDIR)/fuzz_mpc -max_total_time=$(FUZZ_SECONDS) -max_len=16384 -timeout=20 -rss_limit_mb=1500 -artifact_prefix=$(OBJDIR)/ $(OBJDIR)/fuzz_mpc_corpus
+
+# Atari Falcon DVSM: libFuzzer (clang).
+$(OBJDIR)/fuzz_dvs: fuzz/fuzz_dvs.c src/decoders/retro/atari/maktabasauti_dvs.c | $(OBJDIR)
+	clang -std=c11 -O1 -g -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ fuzz/fuzz_dvs.c src/decoders/retro/atari/maktabasauti_dvs.c -lm
+.PHONY: fuzz-dvs
+fuzz-dvs: $(OBJDIR)/fuzz_dvs
+	python3 fuzz/make_dvs_corpus.py $(OBJDIR)/fuzz_dvs_corpus
+	./$(OBJDIR)/fuzz_dvs -max_total_time=$(FUZZ_SECONDS) -max_len=16384 -timeout=20 -rss_limit_mb=1500 -artifact_prefix=$(OBJDIR)/ $(OBJDIR)/fuzz_dvs_corpus
