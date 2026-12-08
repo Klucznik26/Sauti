@@ -316,6 +316,93 @@ static void check_sv8_trim(void){
         }
     }
 }
+/* ---- znaczniki APEv2: doklejane do fixture w pamieci; dzwiek nie moze sie zmienic ---- */
+static void put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
+static size_t ape_item(uint8_t *p, const char *key, const void *val, uint32_t len, uint32_t flags) {
+    size_t k = strlen(key) + 1; put32(p, len); put32(p + 4, flags); memcpy(p + 8, key, k); memcpy(p + 8 + k, val, len); return 8 + k + len;
+}
+static size_t ape_footer(uint8_t *p, uint32_t items_bytes, uint32_t count, uint32_t version, uint32_t flags) {
+    memcpy(p, "APETAGEX", 8); put32(p + 8, version); put32(p + 12, items_bytes + 32u); put32(p + 16, count); put32(p + 20, flags); memset(p + 24, 0, 8); return 32;
+}
+static void check_tags(const char *stem) {
+    char pa[96]; uint8_t *file, *buf; size_t fn = 0, at, items, need = 99; void *st = NULL; Mem mem; maktabasauti_host_t h; maktabasauti_stream_info_t info;
+    char out[64]; float a[4096], b[4096]; size_t got_a = 0, got_b = 0; unsigned variant;
+    snprintf(pa, sizeof pa, "tests/data/mpc/%s.mpc", stem);
+    file = load(pa, &fn); CHECK(file != NULL); if (!file) return;
+    buf = (uint8_t *)malloc(fn + 4096); CHECK(buf != NULL); if (!buf) { free(file); return; }
+    CHECK(do_open(&mem, file, fn, 1, &st, &info, &h) == MAKTABASAUTI_OK);
+    CHECK(maktabasauti_mpc_desc.get_tag(st, "title", out, sizeof out, &need) == MAKTABASAUTI_E_OUT_OF_RANGE && need == 0);   /* bez znacznika */
+    (void)read_all(st, a, 1024, 1024, info.channels, &got_a);
+    maktabasauti_mpc_desc.close(st); CHECK(mem.live == 0);
+    for (variant = 0; variant < 2; variant++) {                    /* sam APEv2 i APEv2 + ID3v1 */
+        memcpy(buf, file, fn); at = fn;
+        items = ape_item(buf + at, "Title", "Pies\0drugi", 10, 0);
+        items += ape_item(buf + at + items, "Cover Art (Front)", "\1\2\3", 3, 1u << 1);
+        items += ape_item(buf + at + items, "Artist", "Zespol", 6, 0);
+        items += ape_item(buf + at + items, "replaygain_track_gain", "-6.50 dB", 8, 0);
+        at += items; at += ape_footer(buf + at, (uint32_t)items, 4, 2000, 0);
+        if (variant) { memset(buf + at, 0, 128); memcpy(buf + at, "TAG", 3); at += 128; }
+        CHECK(do_open(&mem, buf, at, 1, &st, &info, &h) == MAKTABASAUTI_OK);
+        CHECK(maktabasauti_mpc_desc.get_tag(st, "TITLE", out, sizeof out, &need) == MAKTABASAUTI_OK && !strcmp(out, "Pies") && need == 5);
+        CHECK(maktabasauti_mpc_desc.get_tag(st, "artist", out, sizeof out, &need) == MAKTABASAUTI_OK && !strcmp(out, "Zespol"));
+        CHECK(maktabasauti_mpc_desc.get_tag(st, "ReplayGain_Track_Gain", out, sizeof out, &need) == MAKTABASAUTI_OK && !strcmp(out, "-6.50 dB"));
+        CHECK(maktabasauti_mpc_desc.get_tag(st, "artist", out, 6, &need) == MAKTABASAUTI_E_BUFFER_TOO_SMALL && need == 7);
+        CHECK(maktabasauti_mpc_desc.get_tag(st, "artist", out, 7, &need) == MAKTABASAUTI_OK);
+        CHECK(maktabasauti_mpc_desc.get_tag(st, "artis", out, sizeof out, &need) == MAKTABASAUTI_E_OUT_OF_RANGE);
+        CHECK(maktabasauti_mpc_desc.get_tag(st, "artists", out, sizeof out, &need) == MAKTABASAUTI_E_OUT_OF_RANGE);
+        CHECK(maktabasauti_mpc_desc.get_tag(st, "Cover Art (Front)", out, sizeof out, &need) == MAKTABASAUTI_E_OUT_OF_RANGE);   /* binarny */
+        CHECK(maktabasauti_mpc_desc.get_tag(st, "", out, sizeof out, &need) == MAKTABASAUTI_E_INVALID_ARGUMENT);
+        (void)read_all(st, b, 1024, 1024, info.channels, &got_b);
+        CHECK(got_a == got_b && memcmp(a, b, got_a * info.channels * sizeof(float)) == 0);
+        maktabasauti_mpc_desc.close(st); CHECK(mem.live == 0);
+    }
+    /* uszkodzone stopki i pozycje: brak znacznikow albo koniec przegladania, bez wyjscia poza plik (ASan; dokladny rozmiar bufora) */
+    for (variant = 0; variant < 7; variant++) {
+        uint8_t *exact; size_t total; uint32_t isize;
+        memcpy(buf, file, fn); at = fn;
+        items = ape_item(buf + at, "Title", "x", 1, 0);
+        isize = (uint32_t)items;
+        if (variant == 0) put32(buf + at, 0xFFFFFFFFu);                      /* dlugosc wartosci poza plik */
+        if (variant == 1) memset(buf + at + 8, 'A', items - 8);              /* klucz bez NUL */
+        at += items; total = at + ape_footer(buf + at, variant == 2 ? 0xFFFFFF00u : variant == 3 ? 0u - 32u : isize, variant == 4 ? 5000u : 2u,
+                                            variant == 5 ? 3000u : 2000u, variant == 6 ? 0x20000000u : 0u);
+        exact = (uint8_t *)malloc(total); CHECK(exact != NULL); if (!exact) break; memcpy(exact, buf, total);
+        CHECK(do_open(&mem, exact, total, 1, &st, &info, &h) == MAKTABASAUTI_OK);
+        CHECK(maktabasauti_mpc_desc.get_tag(st, "artist", out, sizeof out, &need) == MAKTABASAUTI_E_OUT_OF_RANGE);
+        if (variant != 4) CHECK(maktabasauti_mpc_desc.get_tag(st, "title", out, sizeof out, &need) == MAKTABASAUTI_E_OUT_OF_RANGE);
+        maktabasauti_mpc_desc.close(st); CHECK(mem.live == 0);
+        free(exact);
+    }
+    free(buf); free(file);
+}
+
+/* ---- granice konca: KAZDE obciecie kazdego fixture.  Dekoder albo odmawia, albo wydaje poczatek wzorca i blad, a czysty koniec tylko po wydaniu CALEJ dlugosci. ---- */
+static void check_truncations(const char *stem) {
+    char pa[96], pr[96]; uint8_t *file, *refb; size_t fn = 0, rn = 0, n; unsigned clean = 0, errors = 0, refused = 0;
+    snprintf(pa, sizeof pa, "tests/data/mpc/%s.mpc", stem);
+    snprintf(pr, sizeof pr, "tests/data/mpc/%s.f32", stem);
+    file = load(pa, &fn); refb = load(pr, &rn); CHECK(file && refb); if (!file || !refb) { free(file); free(refb); return; }
+    for (n = 0; n < fn; n++) {
+        uint8_t *cut = (uint8_t *)malloc(n ? n : 1); void *st = NULL; Mem mem; maktabasauti_host_t h; maktabasauti_stream_info_t info;
+        float pcm[1152 * 2]; uint64_t done = 0; maktabasauti_result_t r;
+        CHECK(cut != NULL); if (!cut) break;
+        memcpy(cut, file, n);
+        if (do_open(&mem, cut, n, 1, &st, &info, &h) != MAKTABASAUTI_OK) { CHECK(mem.live == 0); refused++; free(cut); continue; }
+        for (;;) {
+            size_t k = 0;
+            r = maktabasauti_mpc_desc.read(st, pcm, 1152, &k);
+            if (k) { CHECK(done + k <= info.total_frames && (done + k) * info.channels * sizeof(float) <= rn && memcmp(pcm, refb + done * info.channels * sizeof(float), k * info.channels * sizeof(float)) == 0); done += k; }
+            if (r != MAKTABASAUTI_OK) break;
+            CHECK(k > 0); if (!k) break;
+        }
+        if (r == MAKTABASAUTI_EOF) { CHECK(done == info.total_frames); clean++; } else errors++;
+        maktabasauti_mpc_desc.close(st); CHECK(mem.live == 0);
+        free(cut);
+    }
+    printf("obciecia %s: %zu (odmowa %u, blad po poczatku %u, pelne PCM %u)\n", stem, fn, refused, errors, clean);
+    free(file); free(refb);
+}
+
 int main(void) {
     uint8_t *file = NULL, *refb = NULL, *wrap = NULL, bad[32];
     size_t fn = 0, rn = 0, wn = 0, got = 0;
@@ -349,6 +436,7 @@ int main(void) {
     check_file("sv8-mono", 44100u, 2205u, 1, "SV8", 17, 10u);
     check_file("sv8-r32", 32000u, 960u, 2, "SV8", 100, 700u);
     check_file("sv8-noise", 44100u, 5292u, 2, "SV8", 1152, 2000u);
+    check_file("sv8-pns", 44100u, 5292u, 2, "SV8", 1152, 2000u);      /* mpcenc r475 --thumb --pns 4: ~40% pasm to podstawiany szum */
 
     file = load("tests/data/mpc/sv7-short.mpc", &fn);
     refb = load("tests/data/mpc/sv7-short.f32", &rn);
@@ -386,15 +474,15 @@ int main(void) {
         if (r == MAKTABASAUTI_OK) {
             float *tmp = (float *)calloc(882u * 2u, sizeof(float));
             r = read_all(st, tmp, 882, 256, 2, &got);
-            CHECK(r == MAKTABASAUTI_E_CORRUPT_DATA && got < 882u);
+            CHECK(r == MAKTABASAUTI_E_TRUNCATED && got < 882u);
             CHECK(maktabasauti_mpc_desc.last_error(st) != NULL);
             r = maktabasauti_mpc_desc.read(st, pcm, 1, &got);
-            CHECK(r == MAKTABASAUTI_E_CORRUPT_DATA && got == 0);
+            CHECK(r == MAKTABASAUTI_E_TRUNCATED && got == 0);
             CHECK(maktabasauti_mpc_desc.flush(st)==MAKTABASAUTI_OK);
             { uint64_t actual=99;
               CHECK(maktabasauti_mpc_desc.seek(st,0,0,&actual)==MAKTABASAUTI_OK&&actual==0);
               r=maktabasauti_mpc_desc.read(st,pcm,1,&got);
-              CHECK(r==MAKTABASAUTI_E_CORRUPT_DATA&&got==0); }
+              CHECK(r==MAKTABASAUTI_E_TRUNCATED&&got==0); }
             maktabasauti_mpc_desc.close(st); st = NULL;
             free(tmp);
         }
@@ -428,6 +516,8 @@ int main(void) {
 
     check_sv8_packets();
     check_sv8_trim();
+    { static const char *const stems[] = { "sv7-short", "sv7-tone", "sv7-r32", "sv7-mono", "sv7-noise", "sv8-tone", "sv8-mono", "sv8-r32", "sv8-noise", "sv8-pns" };
+      unsigned t; check_tags("sv7-tone"); check_tags("sv8-tone"); for (t = 0; t < 10; t++) check_truncations(stems[t]); }
     if (g_failures) { printf("test_decoder_mpc: %d failures\n", g_failures); return 1; }
     printf("test_decoder_mpc: ok\n");
     return 0;

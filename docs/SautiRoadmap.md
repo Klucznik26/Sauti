@@ -38,7 +38,7 @@ Przy każdej zmianie wpisu: status słowny i data YYYY-MM-DD. Brak danych nie je
 | 5 | TTA | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | TTA1: 15/15 bitowo; brak kontroli CRC, TTA2 i Matroska | [Dokumentacja](TTA.md) |
 | 6 | Vorbis | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | własny; floor 0/1 i residue 0/1/2; cały plik w pamięci, floor 0 bez rzeczywistych próbek | [Dokumentacja](VORBIS.md) |
 | 7 | Opus | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | własny CELT/SILK/hybrid; pozostałe mapowania kanałów, FEC i odporność Ogg wymagają weryfikacji | [Dokumentacja](OPUS_PLAN.md) |
-| 8 | Musepack | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | SV7/SV8: 9/9 bitowo, 2016 skoków; SV4–6 nieobsługiwane, ReplayGain nie stosowany; zweryfikować granice końca | [Dokumentacja](MUSEPACK.md) |
+| 8 | Musepack | <span style="color: #006A4E;">wykonane 2026-12-08</span> | **ukończony**: SV7/SV8 mono i stereo, tagi APEv2; 10 + 13 plików bit w bit z `libmpcdec`; poza zakresem SV4–6, stosowanie ReplayGain i koder | [Dokumentacja](MUSEPACK.md) |
 | 9 | AAC | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | Main/LC/SSR/LTP/HE/ER/LD/ELD; szczegółowy zakres w sekcji 3 | [Dokumentacja](AAC_COMPLETENESS_PLAN.md) |
 | 10 | USAC / xHE-AAC | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | FD, LPD, eSBR, HBE, PVC, MPS; pozostałe kombinacje i narzędzia wg planu | [Dokumentacja](AAC_COMPLETENESS_PLAN.md) |
 | 11 | TwinVQ | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | AOT 7: dekoder bazowy działa; sprawdzić pełny zakres transportów i zgodności | [Dokumentacja](TWINVQ_CONTAINERS.md) |
@@ -108,9 +108,9 @@ ADTS, ADIF, LOAS/LATM, MP4/M4A/fMP4, Matroska, MPEG-TS, FLV, MPEG-4 AudioVM, Ogg
 ## 6. Priorytety i następne kroki
 
 - <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> — domknięcie pięciu rodzin Atari 8-bit: SAP, RMT, LZSS POKEY, VGM POKEY i MPT (w tym MPD/MD1/MD2). Szczegóły w źródłach §2.
-- <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> — Musepack SV7/SV8: kandydat do odbioru uzgodnionego zakresu; starszych wersji nie uznawać za ukończone.
+- <span style="color: #006A4E;">wykonane 2026-12-08</span> — Musepack SV7/SV8: dekoder ukończony i odebrany; wracać tylko przy konkretnym błędzie albo nowej decyzji o zakresie.
 - <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> — kompletność AAC i pokrewnych profili według aktualnego planu; nie utożsamiać parsera z dekoderem PCM.
-- **Propozycja kolejności po bieżących pracach:** audyt i zamykanie istniejących dekoderów (np. G.711, FLAC, Musepack), następnie decyzja o nowych formatach. Nie jest to nowa decyzja o odłożeniu innych modułów.
+- **Propozycja kolejności po bieżących pracach:** audyt i zamykanie istniejących dekoderów (np. G.711, FLAC), następnie decyzja o nowych formatach. Nie jest to nowa decyzja o odłożeniu innych modułów.
 - **Do audytu:** biblioteka, odtwarzacz, kodery, przenośność (AyoOS/Linux/Windows/BSD/ARM), ABI, zależności, licencje i rzeczywisty udział ASM. [Plan biblioteki](BIBLIOTEKA_PLAN.md) ma starsze wpisy — zweryfikować przed zmianą statusów.
 
 ## 7. Kryteria zamknięcia dekodera (proponowane do akceptacji)
@@ -126,3 +126,4 @@ ADTS, ADIF, LOAS/LATM, MP4/M4A/fMP4, Matroska, MPEG-TS, FLV, MPEG-4 AudioVM, Ogg
 ## 8. Historia roadmapy
 
 - <span style="color: #006A4E;">wykonane 2026-12-08</span> — pierwsza inwentaryzacja 44 pozycji i powiązanie ze źródłami; pozostaje szczegółowy audyt poszczególnych formatów i zatwierdzenie ocen.
+- <span style="color: #006A4E;">wykonane 2026-12-08</span> — Musepack SV7/SV8 zamknięty jako pierwszy dekoder według kryteriów z §7 ([MUSEPACK.md](MUSEPACK.md)).

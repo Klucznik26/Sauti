@@ -2923,7 +2923,7 @@ $(OBJDIR)/test_decoder_maud: tests/test_decoder_maud.c src/decoders/retro/amiga/
 .PHONY: test-maud
 test-maud: $(OBJDIR)/test_decoder_maud
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_decoder_maud
-$(OBJDIR)/test_decoder_mpc: tests/test_decoder_mpc.c src/decoders/modern/maktabasauti_mpc.c src/decoders/modern/maktabasauti_mpc_sv8.inc tests/data/mpc/sv7-short.mpc tests/data/mpc/sv7-short.f32 tests/data/mpc/sv7-tone.mpc tests/data/mpc/sv7-tone.f32 tests/data/mpc/sv7-r32.mpc tests/data/mpc/sv7-r32.f32 tests/data/mpc/sv7-mono.mpc tests/data/mpc/sv7-mono.f32 tests/data/mpc/sv7-noise.mpc tests/data/mpc/sv7-noise.f32 tests/data/mpc/sv8-tone.mpc tests/data/mpc/sv8-tone.f32 tests/data/mpc/sv8-mono.mpc tests/data/mpc/sv8-mono.f32 tests/data/mpc/sv8-r32.mpc tests/data/mpc/sv8-r32.f32 tests/data/mpc/sv8-noise.mpc tests/data/mpc/sv8-noise.f32 | $(OBJDIR)
+$(OBJDIR)/test_decoder_mpc: tests/test_decoder_mpc.c src/decoders/modern/maktabasauti_mpc.c src/decoders/modern/maktabasauti_mpc_sv8.inc tests/data/mpc/sv7-short.mpc tests/data/mpc/sv7-short.f32 tests/data/mpc/sv7-tone.mpc tests/data/mpc/sv7-tone.f32 tests/data/mpc/sv7-r32.mpc tests/data/mpc/sv7-r32.f32 tests/data/mpc/sv7-mono.mpc tests/data/mpc/sv7-mono.f32 tests/data/mpc/sv7-noise.mpc tests/data/mpc/sv7-noise.f32 tests/data/mpc/sv8-tone.mpc tests/data/mpc/sv8-tone.f32 tests/data/mpc/sv8-mono.mpc tests/data/mpc/sv8-mono.f32 tests/data/mpc/sv8-r32.mpc tests/data/mpc/sv8-r32.f32 tests/data/mpc/sv8-noise.mpc tests/data/mpc/sv8-noise.f32 tests/data/mpc/sv8-pns.mpc tests/data/mpc/sv8-pns.f32 | $(OBJDIR)
 	$(CC) $(CFLAGS) -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_decoder_mpc.c src/decoders/modern/maktabasauti_mpc.c
 .PHONY: test-mpc
 test-mpc: $(OBJDIR)/test_decoder_mpc
@@ -2951,3 +2951,12 @@ test-usac-xaac: $(OBJDIR)/test_usac_xaac
 .PHONY: test-usac-mc
 test-usac-mc: $(OBJDIR)/test_usac_mc
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_usac_mc
+
+# Musepack: libFuzzer (clang) na dekoderze; korpus startowy z fixture.  FUZZ_SECONDS=... zmienia czas.
+FUZZ_SECONDS ?= 300
+$(OBJDIR)/fuzz_mpc: fuzz/fuzz_mpc.c src/decoders/modern/maktabasauti_mpc.c src/decoders/modern/maktabasauti_mpc_sv8.inc | $(OBJDIR)
+	clang -std=c11 -O1 -g -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ fuzz/fuzz_mpc.c src/decoders/modern/maktabasauti_mpc.c
+.PHONY: fuzz-mpc
+fuzz-mpc: $(OBJDIR)/fuzz_mpc
+	mkdir -p $(OBJDIR)/fuzz_mpc_corpus && cp tests/data/mpc/*.mpc $(OBJDIR)/fuzz_mpc_corpus/
+	./$(OBJDIR)/fuzz_mpc -max_total_time=$(FUZZ_SECONDS) -max_len=16384 -timeout=20 -rss_limit_mb=1500 -artifact_prefix=$(OBJDIR)/ $(OBJDIR)/fuzz_mpc_corpus

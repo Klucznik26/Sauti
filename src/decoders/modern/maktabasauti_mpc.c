@@ -1,7 +1,7 @@
 /* MaktabaSauti, modul maktabasauti_mpc: Musepack SV7 ("MP+") i SV8 ("MPCK"), napisany od zera.
  * Stale liczbowe (Huffmana, requant, okno syntezy, RNG, kombinacje SV8) sa opisem formatu
  * z libmpcdec r475 (Musepack Development Team). SV7 po magii czyta slowa little-endian od MSB.
- * SV8 czyta bajty od MSB i pakiety MPCK. SV4-SV6 i ReplayGain zostaja poza tym modulem.
+ * SV8 czyta bajty od MSB i pakiety MPCK. SV4-SV6 sa poza modulem.  Wzmocnienia ReplayGain dekoder NIE stosuje; znaczniki APEv2 (takze replaygain_*) udostepnia przez get_tag.
  * Intensity stereo SV7 jest w naglowku i referencja je tylko odczytuje: bit jest pomijany.
  * Kanalow innych niz 1 i 2 SV8 nie mapuje. */
 #include "maktabasauti/maktabasauti_codec.h"
@@ -1127,6 +1127,11 @@ static maktabasauti_result_t pull_frame(Mpc *s) {
     stored = bit_read(s, 20);
     if (stored > 34816u) { s->err = "zla dlugosc ramki"; return MAKTABASAUTI_E_CORRUPT_DATA; }
     bit0 = s->bitpos;
+    /* Cala ramka (i 11 bitow po ostatniej) musi byc w pliku w pelnych slowach: le32_pad dopelnia zerami, wiec bez tej kontroli obciety plik dawal na wyjsciu "dzwiek" zdekodowany z zer. */
+    if ((uint64_t)s->bs0 + (bit0 + (uint64_t)stored + (extra11 ? 11u : 0u) + 31u) / 32u * 4u > (uint64_t)s->file_n) {
+        s->err = "obcieta ramka SV7";
+        return MAKTABASAUTI_E_TRUNCATED;
+    }
     r = read_body(s);
     if (r != MAKTABASAUTI_OK) return r;
     requant(s);
@@ -1416,12 +1421,75 @@ static maktabasauti_result_t MAKTABASAUTI_CALL mpc_flush(void *state) {
     return MAKTABASAUTI_OK;
 }
 
+/* ---- znaczniki APEv2 (APEv1 tez): stopka "APETAGEX" na koncu pliku, ewentualnie przed 128-bajtowym ID3v1.  Czytane z kopii pliku w pamieci, bez alokacji; kazde przesuniecie sprawdzane. */
+static uint32_t ape_le32(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+static int ape_key_eq(const uint8_t *a, size_t n, const char *key) {
+    size_t i;
+    for (i = 0; i < n; i++) {
+        unsigned x = a[i], y = (unsigned char)key[i];
+        if (!y) return 0;
+        if (x >= 'A' && x <= 'Z') x += 32u;
+        if (y >= 'A' && y <= 'Z') y += 32u;
+        if (x != y) return 0;
+    }
+    return key[n] == '\0';
+}
+/* Znajduje obszar pozycji znacznika; 0 gdy brak albo uszkodzony (wtedy plik nie ma znacznikow, dzwiek gra dalej). */
+static int ape_find(const Mpc *s, size_t *first, size_t *end, uint32_t *count) {
+    size_t tail = s->file_n, foot;
+    uint32_t version, size, n, flags;
+    if (tail >= 128 && memcmp(s->file + tail - 128, "TAG", 3) == 0) tail -= 128;
+    if (tail < 32) return 0;
+    foot = tail - 32;
+    if (memcmp(s->file + foot, "APETAGEX", 8) != 0) return 0;
+    version = ape_le32(s->file + foot + 8);
+    size = ape_le32(s->file + foot + 12);                    /* pozycje + stopka, bez naglowka */
+    n = ape_le32(s->file + foot + 16);
+    flags = ape_le32(s->file + foot + 20);
+    if ((version != 1000u && version != 2000u) || size < 32u || (size_t)size - 32u > foot || (flags & 0x20000000u) != 0 || n > 4096u) return 0;
+    *first = foot - ((size_t)size - 32u);
+    *end = foot;
+    *count = n;
+    return 1;
+}
+static maktabasauti_result_t MAKTABASAUTI_CALL mpc_get_tag(const void *state, const char *key, char *buf, size_t cap, size_t *needed) {
+    const Mpc *s = (const Mpc *)state;
+    size_t at, end;
+    uint32_t count, i;
+    if (needed) *needed = 0;
+    if (!s || !key || !key[0] || (cap && !buf)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    if (!ape_find(s, &at, &end, &count)) return MAKTABASAUTI_E_OUT_OF_RANGE;
+    for (i = 0; i < count; i++) {
+        uint32_t len, flags;
+        size_t k, klen, val;
+        if (end - at < 9u) break;                            /* 4 + 4 + co najmniej NUL klucza */
+        len = ape_le32(s->file + at);
+        flags = ape_le32(s->file + at + 4);
+        k = at + 8;
+        for (klen = 0; k + klen < end && s->file[k + klen]; klen++) {}
+        if (k + klen >= end) break;                          /* klucz bez NUL */
+        val = k + klen + 1;
+        if ((size_t)len > end - val) break;
+        if (((flags >> 1) & 3u) == 0u && klen && ape_key_eq(s->file + k, klen, key)) {      /* tylko tekst UTF-8 (nie binarne ani odnosniki) */
+            size_t vlen = 0;
+            while (vlen < len && s->file[val + vlen]) vlen++;                                /* lista wartosci rozdzielona NUL: pierwsza */
+            if (needed) *needed = vlen + 1;
+            if (cap < vlen + 1) return MAKTABASAUTI_E_BUFFER_TOO_SMALL;
+            memcpy(buf, s->file + val, vlen);
+            buf[vlen] = '\0';
+            return MAKTABASAUTI_OK;
+        }
+        at = val + len;
+    }
+    return MAKTABASAUTI_E_OUT_OF_RANGE;
+}
+
 static const char *MAKTABASAUTI_CALL mpc_last_error(const void *state) { return ((const Mpc *)state)->err; }
 
 static void MAKTABASAUTI_CALL mpc_close(void *state) { if (state) mpc_state_free((Mpc *)state); }
 
 const maktabasauti_codec_t maktabasauti_mpc_desc = {
     sizeof(maktabasauti_codec_t), MAKTABASAUTI_ABI_VERSION, "musepack", "Musepack SV7/SV8", "maktabasauti_mpc",
-    MAKTABASAUTI_CODEC_FLAG_STREAMING | MAKTABASAUTI_CODEC_FLAG_HAS_SEEK, 0, NULL,
-    mpc_probe, mpc_open, mpc_read, mpc_seek, mpc_reset, mpc_flush, NULL, mpc_last_error, NULL, mpc_close, { NULL }, { NULL }
+    MAKTABASAUTI_CODEC_FLAG_STREAMING | MAKTABASAUTI_CODEC_FLAG_HAS_SEEK | MAKTABASAUTI_CODEC_FLAG_HAS_TAGS, 0, NULL,
+    mpc_probe, mpc_open, mpc_read, mpc_seek, mpc_reset, mpc_flush, mpc_get_tag, mpc_last_error, NULL, mpc_close, { NULL }, { NULL }
 };

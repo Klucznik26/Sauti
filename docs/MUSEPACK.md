@@ -1,8 +1,10 @@
 # Musepack SV7 i SV8 — MaktabaSauti
 
+<span style="color: #006A4E;">wykonane 2026-12-08</span> — **dekoder ukończony** w zakresie SV7 i SV8, mono i stereo (odbiór na polecenie właściciela). Koder nie wchodzi w zakres. Dowody i granice: sekcja „Zamknięcie dekodera”.
+
 Dekoder jest oryginalny. Tablice Huffmana, współczynniki requantyzacji, okno syntezy, generator pasma −1 i liczby kombinatoryczne SV8 są z libmpcdec r475 (zespół Musepack). To jest opis formatu, na który jest zgoda. Ciała funkcji z libmpcdec i z FFmpeg nie są wklejone.
 
-Wzorzec próbek to float z libmpcdec r475, nie synteza stałoprzecinkowa i nie dekoder `mpc7` ani `mpc8` z FFmpeg. Pliki SV7 zakodował mppenc 1.16. Pliki SV8 zakodował mpcenc z tego samego r475 (magia `MPCK`). `tests/data/mpc/*.f32` to surowe float32 z libmpcdec. `make test-mpc` porównuje je bitowo i nie potrzebuje ani kodera, ani libmpcdec. Na pięciu plikach SV7 i czterech SV8 maksymalny moduł różnicy wyniósł 0.
+Wzorzec próbek to float z libmpcdec r475, nie synteza stałoprzecinkowa i nie dekoder `mpc7` ani `mpc8` z FFmpeg. Pliki SV7 zakodował mppenc 1.16. Pliki SV8 zakodował mpcenc z tego samego r475 (magia `MPCK`). `tests/data/mpc/*.f32` to surowe float32 z libmpcdec. `make test-mpc` porównuje je bitowo i nie potrzebuje ani kodera, ani libmpcdec. Na pięciu plikach SV7 i pięciu SV8 maksymalny moduł różnicy wyniósł 0.
 
 ## SV7
 
@@ -30,7 +32,7 @@ Seek SV7/SV8 korzysta z istniejącego stanu dekodera (2026-12-07): cel w aktualn
 
 Licznik `out_pos` zachowuje koniec wyprodukowanego PCM, również gdy seek wskazuje środek bufora. Dzięki temu kolejny skok i przycięcie końca nie traktują kursora odbiorcy jako końca syntezy. Po częściowo nieudanym dekodowaniu ponowne użycie stanu jest wyłączone: kolejny seek odtwarza stan od początku, także jeśli wcześniej wywołano `flush`. Reset również odtwarza stan początkowy.
 
-`make test-mpc` porównuje dziewięć fixture bitowo z niezależnym zapisanym PCM libmpcdec. Rozszerzenie testu obejmuje 2016 gęstych skoków naprzód/wstecz z odczytem kontynuacji, skoki w okolice granic buforów i końca pliku z odczytem aż do EOF, reset oraz seek po błędzie i `flush`. Test przechodzi pod ASan/UBSan i z kontrolą wycieków.
+`make test-mpc` porównuje dziesięć fixture bitowo z niezależnym zapisanym PCM libmpcdec. Rozszerzenie testu obejmuje 2016 gęstych skoków naprzód/wstecz z odczytem kontynuacji, skoki w okolice granic buforów i końca pliku z odczytem aż do EOF, reset oraz seek po błędzie i `flush`. Test przechodzi pod ASan/UBSan i z kontrolą wycieków.
 
 Pomiar pomocniczy na tej maszynie, kompilacja `cc -O2 -std=c11` bez sanitizerów: 20 przejść po `sv7-noise.mpc` albo `sv8-noise.mpc`, cele co 7 próbek, po każdym seek odczyt jednej próbki, reset między przejściami. Każdy wariant wykonuje 15120 skoków. Czas CPU przed/po: SV7 1,467032 / 0,004028 s; SV8 2,519792 / 0,005806 s. Suma odczytanych wartości jest identyczna przed i po dla każdego formatu. To lokalny mikrobenchmark gęstych skoków na krótkich fixture, nie pomiar dowolnego seek ani ogólnej szybkości dekodowania. Skoki wstecz przed aktualny bufor nadal dekodują od początku.
 
@@ -38,9 +40,9 @@ Sonda zwraca 90 dla `MP+` z wersją 7 i dla `MPCK`. Prefiks ID3v2 jest przeskaki
 
 ## Odkładam
 
-* SV4, SV5 i SV6 — inna magia wersji, `E_UNSUPPORTED_FORMAT`. Ta ścieżka ich nie zgaduje.
+* SV4, SV5 i SV6 — inna magia wersji, `E_UNSUPPORTED_FORMAT`. Ta ścieżka ich nie zgaduje. Poza zakresem ukończonego dekodera.
 * Mapę kanałów poza mono i stereo.
-* Wzmocnienie ReplayGain. Zapisane liczby, także zero „nie policzono”, nie są stosowane.
+* Wzmocnienie ReplayGain. Dekoder go nie stosuje (to rola odtwarzacza). Wartości z tagów APEv2 można odczytać; liczby z nagłówka strumienia nie są udostępniane.
 
 ## Granice pakietów SV8 (2026-12-08)
 
@@ -107,3 +109,32 @@ alokacji i brak uchwytu po nieudanym otwarciu.
 Walidacja przycięć: `make test-mpc` — PASS pod ASan/UBSan i z kontrolą
 wycieków, wraz z wcześniejszymi testami SV7/SV8, przewijania i pakietów.
 `git diff --check` bez błędów.
+
+## Zamknięcie dekodera (2026-12-08)
+
+**Zakres.** Strumienie SV7 (`MP+`) i SV8 (`MPCK`), mono i stereo, także z prefiksem ID3v2; PCM `F32`; dokładne przewijanie, reset, długość i przycięcie gapless; tagi APEv2 i APEv1 (także przed ID3v1). Tagi ID3 nie są czytane.
+
+**Naprawiony błąd SV7.** Brakujące bajty obciętego pliku były czytane jako zera, a ramka zdekodowana z zer trafiała na wyjście przed jakimkolwiek błędem. Teraz cała ramka musi być w pliku, inaczej `E_TRUNCATED`.
+
+**Tagi.** `get_tag`: klucz bez rozróżniania wielkości liter, tylko pozycje tekstowe (z listy wartości pierwsza), bez alokacji. Uszkodzona stopka lub pozycja oznacza brak tagów; dźwięk gra normalnie.
+
+**Dowody.**
+
+| Sprawdzenie | Wynik |
+|---|---|
+| 10 plików testowych przeciw PCM `libmpcdec` r475 | bit w bit |
+| nowy `sv8-pns` (`mpcenc --thumb --pns 4`, ok. 40% pasm to podstawiany szum) | bit w bit; zepsuty generator szumu jest wykrywany |
+| 13 obcych plików (SV7 i SV8) z `samples.ffmpeg.org/A-codecs/musepack/` przeciw `libmpcdec` r475 zbudowanemu lokalnie | bit w bit; pliki nie są w repozytorium |
+| obcięcie każdego pliku testowego w każdym miejscu | odmowa albo wierny początek i błąd; czysty koniec tylko po pełnej długości |
+| tagi: poprawne, z ID3v1, siedem rodzajów uszkodzeń | PASS pod ASan/UBSan |
+| libFuzzer (`make fuzz-mpc`) | ok. 483 tys. przebiegów, 0 awarii |
+| `test-maktabasauti-core`, `-probe-audit`, `-hostile-io`, `-regression`, `-headers` | PASS |
+
+**Granice, świadomie przyjęte.**
+
+- Po wydaniu długości z nagłówka dekoder kończy, nie sprawdzając znacznika `SE` ani danych za dźwiękiem.
+- `ffmpeg` daje inne próbki w pasmach z szumem (inny rozkład generatora); wzorcem jest `libmpcdec`.
+- Skok wstecz przed bieżący bufor dekoduje od początku.
+- Sprawdzono na x86-64.
+
+**Odtworzenie wzorca.** Źródła `musepack_src_r475.tar.gz`; w `libmpcdec/requant.h` trzy deklaracje tablic wymagają `extern` (bez tego nowy GCC daje wzorzec zwracający błędne dane).
