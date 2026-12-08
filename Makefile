@@ -2991,3 +2991,17 @@ fuzz-ym: $(OBJDIR)/fuzz_ym
 fuzz-ym-portable: $(OBJDIR)/fuzz_ym_portable
 	python3 fuzz/make_ym_corpus.py $(OBJDIR)/fuzz_ym_portable_corpus
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/fuzz_ym_portable -max_total_time=$(FUZZ_SECONDS) -max_len=16384 -timeout=20 -rss_limit_mb=1500 -artifact_prefix=$(OBJDIR)/ $(OBJDIR)/fuzz_ym_portable_corpus
+
+# Standalone LH5 core: deliberately not linked into player or library yet.
+LH5_SRC := src/decoders/retro/atari/sauti_lh5.c
+$(OBJDIR)/sauti_lh5.o: src/decoders/retro/atari/sauti_lh5.asm | $(OBJDIR)
+	$(NASM) -f elf64 -o $@ $<
+$(OBJDIR)/test_lh5: tests/test_lh5.c $(LH5_SRC) include/sauti_lh5.h $(OBJDIR)/sauti_lh5.o | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) -Iinclude -o $@ tests/test_lh5.c $(LH5_SRC) $(OBJDIR)/sauti_lh5.o -no-pie
+$(OBJDIR)/test_lh5_portable: tests/test_lh5.c $(LH5_SRC) include/sauti_lh5.h | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) -DSAUTI_LH5_PORTABLE -Iinclude -o $@ tests/test_lh5.c $(LH5_SRC) -no-pie
+.PHONY: test-lh5 test-lh5-portable
+test-lh5: $(OBJDIR)/test_lh5
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_lh5
+test-lh5-portable: $(OBJDIR)/test_lh5_portable
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_lh5_portable
