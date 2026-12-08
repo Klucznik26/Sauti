@@ -70,8 +70,8 @@ Przyczyna: rozpakowanie LHA jest w `sauti_ym_archive.c` przez `libarchive` i uż
 
 **Do ukończenia w bibliotece:** rozpakowanie LH5 bez zewnętrznej zależności (albo decyzja o opcjonalnej `libarchive`), tagi tytuł/autor/komentarz z YM5/YM6, usunięcie oznaczenia `experimental`, cel fuzzera w repozytorium. Porównanie brzmienia z ST-Sound pozostaje niewykonane.
 
-## YM metadata — implementation candidate
+## YM metadata — verified (2026-12-09)
 
 The `ym-metadata` branch exposes the three validated YM5/YM6 text fields through the public MaktabaSauti `get_tag` API (`title`, `artist`/`author`, `comment`, case insensitive). Missing/empty tags return `E_OUT_OF_RANGE`; the required size includes the terminating NUL. YM2/YM3/YM3b have no such tags. Valid UTF-8 is preserved; for unmarked non-UTF-8 text the existing DVSM Atari ST Latin subset is used, with unmapped high bytes replaced by `?`. This fallback is a policy, not a claim that every historical YM file uses Atari ST encoding.
 
-No new runtime dependency or change to the assembler synthesis engine. Acceptance pending execution of `make test-maktabasauti-ym-tags test-ym-extended test-ym-sanitize` on the actual build environment. The experimental codec flag remains; native LH5, the permanent fuzzer and reference verification remain separate tasks.
+No new runtime dependency or change to the assembler synthesis engine. User-reported Fedora verification, recorded 2026-12-09: `make test-ym-extended test-ym-sanitize` PASS (including 8482 accepted and 10279 rejected malformed mutations); `make test-maktabasauti-ym-tags` PASS under ASan/UBSan with leak detection enabled after test-only fix `f0c3005`. The original 144-byte leak was caused by the test not closing its two caller-owned memory IO objects after failed opens, not by the YM decoder. Metadata implementation is closed within the scope above. The experimental codec flag remains; native LH5, the permanent fuzzer and reference verification remain separate tasks.
