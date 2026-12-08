@@ -3005,3 +3005,14 @@ test-lh5: $(OBJDIR)/test_lh5
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_lh5
 test-lh5-portable: $(OBJDIR)/test_lh5_portable
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_lh5_portable
+
+# Independent oracle for existing single-member LH5 archives; test only.
+$(OBJDIR)/test_lh5_reference: tests/test_lh5_reference.c $(LH5_SRC) include/sauti_lh5.h $(OBJDIR)/sauti_lh5.o | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) -Iinclude $$(pkg-config --cflags libarchive) -o $@ tests/test_lh5_reference.c $(LH5_SRC) $(OBJDIR)/sauti_lh5.o $$(pkg-config --libs libarchive) -no-pie
+$(OBJDIR)/test_lh5_reference_portable: tests/test_lh5_reference.c $(LH5_SRC) include/sauti_lh5.h | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) -DSAUTI_LH5_PORTABLE -Iinclude $$(pkg-config --cflags libarchive) -o $@ tests/test_lh5_reference.c $(LH5_SRC) $$(pkg-config --libs libarchive) -no-pie
+.PHONY: test-lh5-reference
+test-lh5-reference: $(OBJDIR)/test_lh5_reference $(OBJDIR)/test_lh5_reference_portable
+	@test -n "$(LH5_ARCHIVE)" || { echo "Set LH5_ARCHIVE=/path/to/archive.ym"; exit 2; }
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_lh5_reference "$(LH5_ARCHIVE)"
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_lh5_reference_portable "$(LH5_ARCHIVE)"
