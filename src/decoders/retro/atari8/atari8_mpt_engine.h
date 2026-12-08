@@ -15,6 +15,7 @@ typedef struct {
     Atari8MptInstrumentFrame registers;
     Atari8MptWrite writes[10];
     unsigned write_count;
+    uint8_t bass_pitch; /* Y index used by the optional paired-bass lookup. */
 } Atari8MptEngineFrame;
 
 /* Combined MPT 2.4 step for unsampled MPT/MPD only. Borrows module/image.
@@ -34,4 +35,11 @@ Atari8MptResult atari8_mpt_engine_open(Atari8MptEngine *s,
     const Atari8Mpt *module,unsigned start_position,uint64_t call_limit);
 Atari8MptResult atari8_mpt_engine_step(Atari8MptEngine *s,
     const uint8_t random[4],const Atari8MptBassTable *bass,Atari8MptEngineFrame *out);
+/* Relative bus cycles from the first POKEY write of this call for the
+ * canonical MPT 2.4 code layout (PLAY=$0503). Relocating or patching code
+ * can change branch timing. Addresses are the paired-bass tables; indexed
+ * page crossings affect timing. The first write's PLAY-relative time is unknown.
+ * Offsets are transactional on failure and apply only to MPT/MPD engine frames. */
+Atari8MptResult atari8_mpt_engine_write_offsets(const Atari8MptEngineFrame *frame,
+    uint16_t bass_low_address,uint16_t bass_high_address,uint16_t offsets[10]);
 #endif

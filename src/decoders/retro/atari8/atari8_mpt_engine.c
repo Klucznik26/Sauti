@@ -27,6 +27,7 @@ Atari8MptResult atari8_mpt_engine_step(Atari8MptEngine *s,
     if (r!=ATARI8_MPT_OK) return r;
     r=atari8_mpt_instrument_tick(&next.instrument,&frame.control,random,bass,&frame.registers);
     if (r!=ATARI8_MPT_OK) return r;
+    frame.bass_pitch=next.instrument.channels[1].pitch;
     if (frame.control.stopped) {
         for (unsigned i=0;i<9;++i)
             frame.writes[i]=(Atari8MptWrite){(uint16_t)(0xd208u-i),0};
@@ -41,4 +42,27 @@ Atari8MptResult atari8_mpt_engine_step(Atari8MptEngine *s,
         frame.write_count=10;
     }
     *s=next; *out=frame; return ATARI8_MPT_OK;
+}
+
+Atari8MptResult atari8_mpt_engine_write_offsets(const Atari8MptEngineFrame *frame,
+    uint16_t bass_low_address,uint16_t bass_high_address,uint16_t offsets[10])
+{
+    if (!frame || !offsets) return ATARI8_MPT_BAD_FORMAT;
+    uint16_t result[10]={0};
+    if (frame->control.stopped) {
+        if (frame->write_count!=9) return ATARI8_MPT_BAD_FORMAT;
+        for (unsigned i=0;i<9;++i) result[i]=(uint16_t)(10u*i);
+    } else {
+        if (frame->write_count!=10) return ATARI8_MPT_BAD_FORMAT;
+        unsigned first=16;
+        if (frame->registers.envelopes[1].audctl&0x10u) {
+            unsigned pitch=frame->bass_pitch;
+            first=35u+((bass_low_address&255u)+pitch>255u)+
+                ((bass_high_address&255u)+pitch>255u);
+        }
+        static const uint8_t relative[]={0,8,16,24,43,55,71,83,103};
+        for (unsigned i=1;i<10;++i) result[i]=(uint16_t)(first+relative[i-1]);
+    }
+    for (unsigned i=0;i<frame->write_count;++i) offsets[i]=result[i];
+    return ATARI8_MPT_OK;
 }

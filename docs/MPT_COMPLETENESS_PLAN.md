@@ -1241,3 +1241,19 @@ wykonania MD1/MD2 z aktywnym samplerem. Zakresy nie dowodzą zgodności
 czasowania natywnego silnika: ten nadal publikuje tylko uporządkowane zapisy.
 Potwierdzają natomiast, że czas pierwszego zapisu zależy od przebiegu PLAY i
 że stosowanie wszystkich zapisów jednocześnie pomija istotną część modelu.
+
+### MPT/MPD: względne cykle zapisów POKEY
+
+`atari8_mpt_engine_write_offsets` oblicza odstępy od pierwszego zapisu danej
+klatki dla kanonicznego playera MPT 2.4 z PLAY=$0503. Normalny przebieg ma
+dziesięć zapisów; przy połączonym basie uwzględnia przekroczenia stron 6502
+w obu tablicach pod wskazanymi adresami. STOP ma dziewięć zapisów w odstępach
+10 cykli. Funkcja nie wyznacza czasu pierwszego zapisu względem PLAY; zmiany
+położenia lub kodu playera mogą zmienić czas skoków i wymagają osobnej
+weryfikacji. Względne czasy nie wystarczają jeszcze do odtwarzania PCM.
+
+Oracle oryginalnego playera potwierdził wartości, kolejność i względne cykle
+1402839 zapisów w 140284 wywołaniach silnika MPT/MPD, w 606 przypadkach
+obejmujących także przekroczenia stron obu tablic basu. Osobno 1000 wywołań
+rzeczywistego Komar.mpt zgodziło się dla 10000 zapisów. Bramka MPT przeszła
+ASan/UBSan bez LeakSanitizera, który w tym środowisku nie działa pod ptrace.

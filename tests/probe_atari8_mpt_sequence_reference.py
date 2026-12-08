@@ -186,6 +186,10 @@ def main():
                 transpose=(255, 0, 64, 128), audctl=audctl), 0))
     cases.append(('frequency-selection-without-note', envelope_fixture(
         0x53454c, switch=True, mode=7, amount=15, transpose=(255, 128, 63, 0)), 0))
+    # Cover both paired-bass indexed page crossings in the local reference.
+    for i in range(4):
+        cases.append((f'bass-page-crossing-{i}', envelope_fixture(
+            0x50414745+i, audctl=0x10, transpose=(0, 246, 0, 0)), 0))
     calls = rows = orders = lookups = envelopes = engine_calls = writes = 0
     timings = []
     with tempfile.TemporaryDirectory(prefix='sauti-mpt-control-') as name:
