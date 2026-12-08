@@ -51,7 +51,7 @@ Przy każdej zmianie wpisu: status słowny i data YYYY-MM-DD. Brak danych nie je
 | 18 | MS ADPCM | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | WAV: zgodność z referencją; pełny kontrakt do odbioru | [Dokumentacja](AUDYT_KODEKOW_2026_11_26.md) |
 | 19 | IMA ADPCM | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | WAV: zgodność z referencją; pełny kontrakt do odbioru | [Dokumentacja](AUDYT_KODEKOW_2026_11_26.md) |
 | 20 | Apple IMA4 | <span style="color: orange;">w toku (wczesny etap) 2026-12-08</span> | rozbieżność stanu predyktora po pierwszym pakiecie; brak potwierdzonej naprawy | [Dokumentacja](AUDYT_KODEKOW_2026_11_26.md) |
-| 21 | G.711 | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | A-law i μ-law; 17/17 rzeczywistych plików bitowo; kandydat do odbioru | [Dokumentacja](G711.md) |
+| 21 | G.711 | <span style="color: #006A4E;">wykonane 2026-12-08</span> | **ukończony**: mu-law i A-law w WAV (także extensible), AIFF-C, AU i surowe; 17/17 prawdziwych plików bit w bit z FFmpeg; poza zakresem G.711.1 i G.726 (osobne pozycje), wektory ITU i wyjście 16-bitowe | [Dokumentacja](G711.md) |
 | 22 | G.711.1 | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | R1/R2a/R2b/R3; nieobsługiwane aneksy, osobny audyt licencji danych | [Dokumentacja](G7111.md) |
 | 23 | G.726 | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | WAV/AU/raw, także historyczne warianty G.721/G.723; inne kontenery i wielokanałowość otwarte | [Dokumentacja](G711.md) |
 | 24 | SAP | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | B/C/D/R/S eksperymentalne; 6337 plików we wcześniejszej kampanii; ponowny odbiór po scheduler auto | [Dokumentacja](../src/decoders/retro/atari8/README.md) |
@@ -128,4 +128,5 @@ ADTS, ADIF, LOAS/LATM, MP4/M4A/fMP4, Matroska, MPEG-TS, FLV, MPEG-4 AudioVM, Ogg
 - <span style="color: #006A4E;">wykonane 2026-12-08</span> — pierwsza inwentaryzacja 44 pozycji i powiązanie ze źródłami; pozostaje szczegółowy audyt poszczególnych formatów i zatwierdzenie ocen.
 - <span style="color: #006A4E;">wykonane 2026-12-08</span> — Musepack SV7/SV8 zamknięty jako pierwszy dekoder według kryteriów z §7 ([MUSEPACK.md](MUSEPACK.md)).
 - <span style="color: #006A4E;">wykonane 2026-12-08</span> — DVS/DVSM zamknięty ([DVS.md](DVS.md)).
+- <span style="color: #006A4E;">wykonane 2026-12-08</span> — G.711 zamknięty i odebrany przez właściciela ([G711.md](G711.md)).
 - <span style="color: navy;">w toku 2026-12-08</span> — sprawdzenie YM: nie można go oznaczyć jako ukończonego dla biblioteki ([YM_SUPPORT_STATUS.md](YM_SUPPORT_STATUS.md)).
