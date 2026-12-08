@@ -2975,3 +2975,19 @@ $(OBJDIR)/test_maktabasauti_ym_tags: tests/test_maktabasauti_ym_tags.c $(MKS_DEP
 .PHONY: test-maktabasauti-ym-tags
 test-maktabasauti-ym-tags: $(OBJDIR)/test_maktabasauti_ym_tags
 	ASAN_OPTIONS=allocator_may_return_null=1:detect_leaks=1 ./$(OBJDIR)/test_maktabasauti_ym_tags
+
+# YM fuzzing: production NASM and separately fully instrumented portable C.
+$(OBJDIR)/fuzz_ym: fuzz/fuzz_ym.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) include/sauti_decoder_ym.h include/sauti_decoder.h | $(OBJDIR)
+	clang -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ fuzz/fuzz_ym.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) -no-pie
+
+$(OBJDIR)/fuzz_ym_portable: fuzz/fuzz_ym.c src/sauti_decoder.c $(YM_SRC) src/portable/sauti_decoder_ym_portable.c src/portable/sauti_portable.h include/sauti_decoder_ym.h include/sauti_decoder.h | $(OBJDIR)
+	clang -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ fuzz/fuzz_ym.c src/sauti_decoder.c $(YM_SRC) src/portable/sauti_decoder_ym_portable.c -no-pie
+
+.PHONY: fuzz-ym fuzz-ym-portable
+fuzz-ym: $(OBJDIR)/fuzz_ym
+	python3 fuzz/make_ym_corpus.py $(OBJDIR)/fuzz_ym_corpus
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/fuzz_ym -max_total_time=$(FUZZ_SECONDS) -max_len=16384 -timeout=20 -rss_limit_mb=1500 -artifact_prefix=$(OBJDIR)/ $(OBJDIR)/fuzz_ym_corpus
+
+fuzz-ym-portable: $(OBJDIR)/fuzz_ym_portable
+	python3 fuzz/make_ym_corpus.py $(OBJDIR)/fuzz_ym_portable_corpus
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/fuzz_ym_portable -max_total_time=$(FUZZ_SECONDS) -max_len=16384 -timeout=20 -rss_limit_mb=1500 -artifact_prefix=$(OBJDIR)/ $(OBJDIR)/fuzz_ym_portable_corpus
