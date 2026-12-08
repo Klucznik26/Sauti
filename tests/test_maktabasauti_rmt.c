@@ -299,6 +299,8 @@ static void v2_song_map_time(void)
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.selected",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"1"));
     CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.start_line",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"1"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.discovery",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"unsupported"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.known_count",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"0"));
     maktabasauti_rmt_desc.close(state);
     CHECK(h.allocs==h.frees);
 }
@@ -632,6 +634,8 @@ static void subsong_prefix_test(void)
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.1.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"2"));
     CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",text,sizeof(text),&needed)==MAKTABASAUTI_E_CORRUPT_DATA);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.known_count",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"2"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.discovery",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"partial"));
     CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.2.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_E_CORRUPT_DATA);
     CHECK(maktabasauti_rmt_desc.read(state,pcm,32,&got)==MAKTABASAUTI_OK && got==32);
     maktabasauti_rmt_desc.close(state); state=NULL;
@@ -639,6 +643,8 @@ static void subsong_prefix_test(void)
       h.options=mapped; h.count=2;
       CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
       CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"3"));
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.known_count",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"3"));
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.discovery",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"complete"));
       CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.2.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"5"));
       CHECK(maktabasauti_rmt_desc.read(state,later,32,&got)==MAKTABASAUTI_OK && got==32 && !memcmp(pcm,later,sizeof(pcm)));
       maktabasauti_rmt_desc.close(state); state=NULL;
@@ -1052,6 +1058,7 @@ static void extended_subsongs(bool stereo,bool all_entries)
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
     char tag[24]; size_t needed,got; uint64_t position;
     CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",tag,sizeof tag,&needed)==MAKTABASAUTI_OK && !strcmp(tag,all_entries ? "256" : "2"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.known_count",tag,sizeof tag,&needed)==MAKTABASAUTI_OK && !strcmp(tag,all_entries ? "256" : "2"));
     CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.start_line",tag,sizeof tag,&needed)==MAKTABASAUTI_OK && !strcmp(tag,"255"));
     CHECK(maktabasauti_rmt_desc.get_tag(state,all_entries ? "rmt.subsong.255.start_line" : "rmt.subsong.1.start_line",tag,sizeof tag,&needed)==MAKTABASAUTI_OK && !strcmp(tag,"255"));
     opts[2].key="rmt.start_line"; opts[2].value="255";

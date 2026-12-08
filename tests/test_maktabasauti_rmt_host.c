@@ -67,6 +67,27 @@ static void legacy_v0_test(const maktabasauti_registry_t *registry, bool stereo)
     maktabasauti_decoder_close(decoder);
 }
 
+static void partial_discovery_test(const maktabasauti_registry_t *registry)
+{
+    uint8_t data[128],*m=data+6; fixture(data,false); data[4]=0x46;
+    static const uint8_t sequence[]={0,255,255,255,0xfe,0,0x2b,0x40,
+        0,255,255,255,0xfe,2,0x33,0x40,1,255,255,255,
+        0,255,255,255,0xfe,5,0x3f,0x40};
+    memcpy(m+0x2b,sequence,sizeof sequence);
+    maktabasauti_option_t opt={"rmt.subsong","1"};
+    maktabasauti_open_params_t params={0}; maktabasauti_decoder_t *decoder=NULL;
+    CHECK(maktabasauti_io_from_memory(data,6u+0x47u,NULL,&params.io)==MAKTABASAUTI_OK);
+    params.struct_size=sizeof params; params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.registry=registry; params.options=&opt; params.option_count=1;
+    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    char tag[16]="guard"; size_t needed=0;
+    CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.subsong.discovery",tag,2,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL && needed==8 && !strcmp(tag,"guard"));
+    CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.subsong.discovery",tag,sizeof tag,&needed)==MAKTABASAUTI_OK && !strcmp(tag,"partial"));
+    CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.subsong.known_count",tag,sizeof tag,&needed)==MAKTABASAUTI_OK && !strcmp(tag,"2"));
+    CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.subsong.count",tag,sizeof tag,&needed)==MAKTABASAUTI_E_CORRUPT_DATA);
+    maktabasauti_decoder_close(decoder);
+}
+
 static void explicit_duration_test(const maktabasauti_registry_t *registry)
 {
     uint8_t data[128]; int16_t pcm[256]; size_t got; uint64_t position;
@@ -1219,6 +1240,7 @@ int main(int argc, char **argv)
     exercise(registry,false); exercise(registry,true);
     legacy_v0_test(registry,false); legacy_v0_test(registry,true);
     high_speed_test(registry);
+    partial_discovery_test(registry);
     explicit_duration_test(registry);
     control_loop_option_test(registry);
     write_timing_test(registry,false); write_timing_test(registry,true);

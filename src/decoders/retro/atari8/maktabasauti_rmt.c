@@ -577,6 +577,25 @@ static const char *MAKTABASAUTI_CALL rmt_error(const void *state)
     return state ? ((const RmtCodec *)state)->error : NULL;
 }
 
+/* Preserve the strict count API while exposing the contiguous prefix which
+ * the existing indexed selector can resolve before an ambiguous entry. */
+static void subsong_discovery(const RmtCodec *codec,const Atari8RmtInfo *info,
+    unsigned *count,const char **status)
+{
+    if (codec->song_count) { *count=(unsigned)codec->song_count; *status="complete"; return; }
+    Atari8RmtSubsongs songs;
+    Atari8RmtResult r=atari8_rmt_subsongs(info,&songs);
+    if (r==ATARI8_RMT_OK) { *count=(unsigned)songs.count; *status="complete"; return; }
+    if (r==ATARI8_RMT_UNSUPPORTED) { *count=0; *status="unsupported"; return; }
+    unsigned low=0,high=256;
+    while (low<high) {
+        unsigned middle=low+(high-low)/2; size_t line;
+        r=atari8_rmt_subsong_at(info,middle,&line);
+        if (r==ATARI8_RMT_OK) low=middle+1; else high=middle;
+    }
+    *count=low; *status="partial";
+}
+
 static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
     const char *key, char *buffer, size_t capacity, size_t *needed)
 {
@@ -627,6 +646,13 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
         if (selected && !codec->has_selected_song) return MAKTABASAUTI_E_OUT_OF_RANGE;
         unsigned value=selected ? codec->selected_song : codec->selected_line;
         int n=snprintf(integer_text,sizeof(integer_text),"%u",value);
+        if (n<0 || (size_t)n>=sizeof(integer_text)) return MAKTABASAUTI_E_INTERNAL;
+        text.data=(const uint8_t *)integer_text; text.size=(size_t)n; metadata_key=true;
+    } else if (word_equal(key,"rmt.subsong.known_count") || word_equal(key,"rmt.subsong.discovery")) {
+        unsigned count; const char *status;
+        subsong_discovery(codec,info,&count,&status);
+        int n=snprintf(integer_text,sizeof(integer_text),"%s",status);
+        if (word_equal(key,"rmt.subsong.known_count")) n=snprintf(integer_text,sizeof(integer_text),"%u",count);
         if (n<0 || (size_t)n>=sizeof(integer_text)) return MAKTABASAUTI_E_INTERNAL;
         text.data=(const uint8_t *)integer_text; text.size=(size_t)n; metadata_key=true;
     } else if (word_equal(key,"rmt.subsong.count") || prefix_equal(key,"rmt.subsong.")) {

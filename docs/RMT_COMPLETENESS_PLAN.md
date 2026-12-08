@@ -861,6 +861,13 @@ deklarowany czas pierwszego utworu i dalszy przebieg. Jest to porównanie
 migawek standardowego playera, nie każdego zapisu rejestru, wszystkich
 subsongów, oryginalnych zmodyfikowanych playerów ani PCM sprzętowego.
 
+Tagi `rmt.subsong.known_count` i `rmt.subsong.discovery` pozwalają przedstawić
+wybieralny prefiks, gdy pełna enumeracja kończy się błędem. Dla lokalnego
+`01971.rmt` prefiks obejmuje sześć indeksów (linie 0, 53, 61, 64, 67, 71);
+indeks 5 ma odtwarzalny początek, po którym sekwencja opuszcza dane modułu.
+Nie jest to kompletna lista siedmiu utworów ASAP ani dowód ich wybrzmiewania.
+Jawna mapa użytkownika nadal jest sposobem wskazania późniejszych wejść.
+
 Opcjonalny `probe_atari8_rmt_all_subsongs.py --full-duration` dobiera długość
 każdego porównania z osobnego TIME ASAP, przeliczając go na częstotliwość
 obrazów PAL/NTSC. Na 123 modułach o zgodnej liczbie utworów wszystkie 522
