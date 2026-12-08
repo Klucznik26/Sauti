@@ -21,7 +21,10 @@ static maktabasauti_result_t open_ym(const uint8_t *p,size_t n,maktabasauti_deco
     maktabasauti_open_params_t params={0};
     CHECK(maktabasauti_io_from_memory(p,n,NULL,&io)==MAKTABASAUTI_OK);
     params.struct_size=sizeof(params);params.abi_version=MAKTABASAUTI_ABI_VERSION;params.io=io;
-    return maktabasauti_decoder_open(&params,d);
+    maktabasauti_result_t r=maktabasauti_decoder_open(&params,d);
+    /* Ownership transfers only on success; failed opens leave IO to caller. */
+    if(r!=MAKTABASAUTI_OK && io.close)io.close(io.user);
+    return r;
 }
 static void tag(maktabasauti_decoder_t *d,const char *key,const char *expected){
     char b[128];size_t need=0,n=strlen(expected)+1;
