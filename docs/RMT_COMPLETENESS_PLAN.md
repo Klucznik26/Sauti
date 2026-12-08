@@ -887,3 +887,9 @@ z kompresora obejmuje wersję obecną i `-x`, profile 8/12/16 oraz zakończenia
 normalne i `-e`. Adapter porównuje także PCM i seek z SAP R oraz odrzuca
 błędne liczby ramek dla sześciu własnych przypadków. Brak sumy kontrolnej
 nadal oznacza, że nie każde obcięcie lub błędna długość jest wykrywalna.
+
+VGM POKEY udostępnia pola GD3 v1.00, z bezstratną konwersją UTF-16LE do
+UTF-8 i możliwością odczytu wersji angielskiej lub oryginalnej. Błędne
+metadane są zgłaszane przy próbie odczytu tagu, bez przerywania odtwarzania.
+Testy obejmują parę surogatów, wybór języka, granice bufora i uszkodzone
+nagłówki oraz publiczny interfejs. Format tagu: [opis GD3 v1.00](https://www.smspower.org/forums/1573-PublicizingVGM).

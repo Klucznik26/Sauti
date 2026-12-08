@@ -34,6 +34,55 @@ static maktabasauti_host_t host_for(Host *h)
     maktabasauti_host_t host={0}; host.struct_size=sizeof host; host.user=h;
     host.alloc=alloc_host; host.free=free_host; host.map=map_host; host.option=option_host; return host;
 }
+static void gd3_fixture(Host *h)
+{
+    fixture(h); size_t tag=h->size; memcpy(h->data+tag,"Gd3 ",4);
+    put32(h->data+tag+4,0x100); size_t pos=tag+12;
+    /* Empty English title, Japanese title + supplementary-plane character. */
+    const uint16_t text[][8]={{0},{0x65e5,0xd83c,0xdfb5,0},{'G','a','m','e',0},{0},
+        {'A','t','a','r','i',0},{0},{'A','u','t','h','o','r',0},{0},
+        {'1','9','8','7',0},{'R','i','p',0},{'N','o','t','e',0}};
+    for (unsigned i=0;i<11;++i) for (unsigned j=0;j<8;++j) {
+        uint16_t c=text[i][j]; h->data[pos++]=(uint8_t)c; h->data[pos++]=(uint8_t)(c>>8);
+        if (!c) break;
+    }
+    h->size=pos; put32(h->data+4,(uint32_t)pos-4);
+    put32(h->data+0x14,(uint32_t)tag-0x14); put32(h->data+tag+8,(uint32_t)(pos-tag-12));
+}
+static void gd3_tags(void)
+{
+    Host h; gd3_fixture(&h); maktabasauti_host_t host=host_for(&h);
+    const maktabasauti_codec_t *codec=&maktabasauti_vgm_pokey_desc;
+    maktabasauti_stream_info_t info; void *state=NULL; size_t needed=0,got;
+    char text[64]; int16_t pcm[16];
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    memset(h.data,0,sizeof h.data); /* Tags use the owned source, like playback. */
+    strcpy(text,"guard");
+    CHECK(codec->get_tag(state,"title",text,4,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL && needed==8 && !strcmp(text,"guard"));
+    CHECK(codec->get_tag(state,"title",NULL,0,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL && needed==8);
+    CHECK(codec->get_tag(state,"TITLE",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"\xe6\x97\xa5\xf0\x9f\x8e\xb5"));
+    CHECK(codec->get_tag(state,"vgm.gd3.title.en",text,sizeof text,&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
+    CHECK(codec->get_tag(state,"album",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"Game"));
+    CHECK(codec->get_tag(state,"artist",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"Author"));
+    CHECK(codec->get_tag(state,"vgm.gd3.creator",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"Rip"));
+    CHECK(codec->get_tag(state,"comment",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"Note"));
+    CHECK(codec->get_tag(state,"unknown",text,sizeof text,&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
+    CHECK(codec->read(state,pcm,16,&got)==MAKTABASAUTI_OK && got==16);
+    codec->close(state); state=NULL; CHECK(h.allocs==h.frees);
+    for (unsigned i=0;i<5;++i) {
+        gd3_fixture(&h); size_t tag=264;
+        if (i==0) put32(h.data+0x14,0xffffffffu);
+        if (i==1) h.data[tag]='x';
+        if (i==2) put32(h.data+tag+4,0x200);
+        if (i==3) put32(h.data+tag+8,3);
+        if (i==4) { h.data[tag+14]=0; h.data[tag+15]=0xdc; } /* Unpaired low surrogate. */
+        CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        CHECK(codec->get_tag(state,"title",text,sizeof text,&needed)==
+              (i==2 ? MAKTABASAUTI_E_UNSUPPORTED_FEATURE : MAKTABASAUTI_E_CORRUPT_DATA));
+        CHECK(codec->read(state,pcm,16,&got)==MAKTABASAUTI_OK && got==16);
+        codec->close(state); state=NULL; CHECK(h.allocs==h.frees);
+    }
+}
 static void direct(void)
 {
     Host h; fixture(&h); maktabasauti_host_t host=host_for(&h);
@@ -46,6 +95,8 @@ static void direct(void)
     for (unsigned i=0;i<960;++i) { CHECK(atari8_vgm_next(&oracle,sample)==ATARI8_VGM_OK); expected[i]=sample[0]; }
     maktabasauti_stream_info_t info; void *state=NULL; size_t got=99;
     CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK && state);
+    char tag_text[8]; size_t needed=0;
+    CHECK(codec->get_tag(state,"title",tag_text,sizeof tag_text,&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
     atari8_codec_bad_reads(codec,state);
     CHECK(info.total_frames==960 && info.channels==1 && info.sample_rate==48000);
     CHECK(!strcmp(info.codec_name,"vgm-pokey-experimental"));
@@ -82,7 +133,7 @@ static void direct(void)
 }
 static void public_host(void)
 {
-    Host h; fixture(&h); maktabasauti_registry_t *registry=NULL;
+    Host h; gd3_fixture(&h); maktabasauti_registry_t *registry=NULL;
     put32(h.data+0x1c,259-0x1c); put32(h.data+0x20,882);
 #ifndef VGM_TEST_DEFAULT
     CHECK(maktabasauti_registry_create(NULL,&registry)==MAKTABASAUTI_OK);
@@ -104,6 +155,9 @@ static void public_host(void)
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK && decoder);
     maktabasauti_stream_info_t info={0}; info.struct_size=sizeof info;
     CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.total_frames==1920);
+    char title[32]; size_t needed;
+    CHECK(maktabasauti_decoder_get_tag(decoder,"title",title,sizeof title,&needed)==MAKTABASAUTI_OK &&
+          !strcmp(title,"\xe6\x97\xa5\xf0\x9f\x8e\xb5"));
     int16_t pcm[128]; size_t got;
     CHECK(maktabasauti_decoder_read(decoder,pcm,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
     int16_t first[128]; memcpy(first,pcm,sizeof first); uint64_t actual=77,position;
@@ -272,5 +326,5 @@ static void dual_public_host(void)
 int main(void)
 {
     dual_adapter(false); dual_adapter(true); dual_public_host();
-    seek_limit_option(); direct(); public_host(); loop_options(); puts("PASS: VGM POKEY adapter and host, ownership, finite loops, EOF, seek and OOM"); return 0;
+    seek_limit_option(); gd3_tags(); direct(); public_host(); loop_options(); puts("PASS: VGM POKEY adapter and host, GD3, ownership, finite loops, EOF, seek and OOM"); return 0;
 }
