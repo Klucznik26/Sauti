@@ -2968,3 +2968,10 @@ $(OBJDIR)/fuzz_dvs: fuzz/fuzz_dvs.c src/decoders/retro/atari/maktabasauti_dvs.c 
 fuzz-dvs: $(OBJDIR)/fuzz_dvs
 	python3 fuzz/make_dvs_corpus.py $(OBJDIR)/fuzz_dvs_corpus
 	./$(OBJDIR)/fuzz_dvs -max_total_time=$(FUZZ_SECONDS) -max_len=16384 -timeout=20 -rss_limit_mb=1500 -artifact_prefix=$(OBJDIR)/ $(OBJDIR)/fuzz_dvs_corpus
+
+# YM metadata through the default public registry, with sanitizers.
+$(OBJDIR)/test_maktabasauti_ym_tags: tests/test_maktabasauti_ym_tags.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_ym_tags.c $(MKS_DEPS) -lm -lpthread -no-pie
+.PHONY: test-maktabasauti-ym-tags
+test-maktabasauti-ym-tags: $(OBJDIR)/test_maktabasauti_ym_tags
+	ASAN_OPTIONS=allocator_may_return_null=1:detect_leaks=1 ./$(OBJDIR)/test_maktabasauti_ym_tags
