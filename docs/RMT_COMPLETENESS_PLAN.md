@@ -872,6 +872,14 @@ kończy się po 4000 migawkach; próba dalszej gry poza TIME zwraca błąd danyc
 Jawne `rmt.duration_ms` pozwala aplikacji podać znany czas surowego modułu i
 uzyskać EOF, bez deklarowania, że nieznaną granicę da się wywnioskować z pliku.
 
+Dla lokalnego modułu ASMA `01416.rmt`, wiersza 7 i czasu ASAP 80223 ms
+adapter odtworzył cały określony czas i zgłosił EOF: 641784 ramek przy
+8000 Hz, 3537834 przy 44100 Hz oraz 3850704 przy 48000 Hz. To kontrola
+granicy i ilości PCM Sauti, nie porównanie jego próbek z ASAP. Opcjonalny
+test można powtórzyć przez `RMT_DURATION_FILE=/ścieżka/01416.rmt
+RMT_DURATION_LINE=7 RMT_DURATION_MS=80223 RMT_DURATION_RATE=8000
+make test-atari8-rmt`; plik utworu nie jest częścią repozytorium.
+
 LZSS: podanie `lzss.frames` umożliwia końcowe kopie kompresji `-e`
 bez zgadywania czasu. Liczba musi być dodatnia i nie przekraczać limitu;
 walidacja sprawdza zużycie bajtów i zakończenie kopii. Macierz 300 strumieni

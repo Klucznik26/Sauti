@@ -136,6 +136,13 @@ done
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/test_maktabasauti_rmt.c \
     src/decoders/retro/atari8/maktabasauti_rmt.c $common -o "$out/adapter"
 "$out/adapter"
+if [ -n "${RMT_DURATION_FILE:-}" ]; then
+    : "${RMT_DURATION_LINE:?set RMT_DURATION_LINE}"
+    : "${RMT_DURATION_MS:?set RMT_DURATION_MS}"
+    "$CC" $flags -Iinclude -Isrc/maktabasauti tests/probe_atari8_rmt_duration.c \
+        src/decoders/retro/atari8/maktabasauti_rmt.c $common -o "$out/duration-reference"
+    "$out/duration-reference" "$RMT_DURATION_FILE" "$RMT_DURATION_LINE" "$RMT_DURATION_MS" "${RMT_DURATION_RATE:-8000}"
+fi
 
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/test_maktabasauti_rmt_host.c \
     src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c \
