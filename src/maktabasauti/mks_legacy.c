@@ -14,6 +14,7 @@
 #include "sauti_decoder_dvsm.h"
 #include "sauti_decoder_dtm.h"
 #include "sauti_decoder_ym.h"
+#include "sauti_ym_lha_native.h"
 #include "sauti_decoder_mp3.h"
 #include <string.h>
 
@@ -28,6 +29,7 @@ typedef struct {
     const maktabasauti_host_t *host;
     void *state;
     SautiPcmInfo info;
+    uint8_t *ym_owned; /* host-owned expanded YM; outlives the legacy decoder */
 } legacy_state_t;
 
 static uint64_t default_mask(uint32_t channels) {
@@ -51,6 +53,8 @@ static int32_t MAKTABASAUTI_CALL legacy_probe(const maktabasauti_codec_t *self, 
     const legacy_meta_t *m = (const legacy_meta_t *)self->user_data;
     (void)hint;
     if (!prefix || n == 0u) return 0;
+    if(m->ops==&sauti_decoder_ym_ops && n>=21u && prefix[20]==0 &&
+       (!memcmp(prefix+2,"-lh5-",5)||!memcmp(prefix+2,"-lh0-",5)))return 50;
     return m->ops->probe(prefix, n) ? 50 : 0;           /* remis rozstrzyga kolejnosc w rejestrze, jak w starym API */
 }
 
@@ -71,10 +75,24 @@ static maktabasauti_result_t MAKTABASAUTI_CALL legacy_open(const maktabasauti_co
     memset(s, 0, sizeof *s);
     s->meta = m;
     s->host = host;
+    if(m->ops==&sauti_decoder_ym_ops){
+        size_t raw=0;
+        int lha=sauti_ym_lha_size(data,size,&raw);
+        if(lha<0){host->free(host->user,s);return MAKTABASAUTI_E_CORRUPT_DATA;}
+        if(lha==1){
+            s->ym_owned=host->alloc(host->user,raw);
+            if(!s->ym_owned){host->free(host->user,s);return MAKTABASAUTI_E_NO_MEMORY;}
+            if(sauti_ym_lha_decode(data,size,s->ym_owned,raw)!=1){
+                host->free(host->user,s->ym_owned);host->free(host->user,s);return MAKTABASAUTI_E_CORRUPT_DATA;
+            }
+            data=s->ym_owned;size=raw;
+        }
+    }
     s->state = m->ops->open(data, size, &pcm);
-    if (!s->state) { host->free(host->user, s); return MAKTABASAUTI_E_UNSUPPORTED_FEATURE; }   /* starszy dekoder nie podaje przyczyny */
+    if (!s->state) { if(s->ym_owned)host->free(host->user,s->ym_owned);host->free(host->user, s); return MAKTABASAUTI_E_UNSUPPORTED_FEATURE; }   /* starszy dekoder nie podaje przyczyny */
     if (pcm.sample_rate == 0 || pcm.channels == 0 || pcm.channels > 32) {                      /* te same kontrole co w starym rejestrze */
         m->ops->close(s->state);
+        if(s->ym_owned)host->free(host->user,s->ym_owned);
         host->free(host->user, s);
         return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     }
@@ -121,6 +139,7 @@ static void MAKTABASAUTI_CALL legacy_close(void *state) {
     if (!s) return;
     host = s->host;
     s->meta->ops->close(s->state);
+    if(s->ym_owned)host->free(host->user,s->ym_owned);
     host->free(host->user, s);
 }
 
