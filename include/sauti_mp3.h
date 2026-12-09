@@ -24,11 +24,19 @@ void sauti_mp3_free(SautiMp3 *m);
 int sauti_mp3_decode_mpeg1(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels);
 /* To samo, plus MPEG-2 i MPEG-2.5 Layer III (576 próbek na ramkę). */
 int sauti_mp3_decode_layer3(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels);
-/* MPEG-1 Layer II, 1152 próbek na ramkę (32 / 44,1 / 48 kHz). Jednorazowy
-   odczyt; odtwarzacz i sonda zostają przy Layer III. Słowo CRC jest pomijane,
-   nie sprawdzane. Free format, MPEG-2 i warstwa I są odrzucane.
-   *pcm i *frames jak wyżej. */
+/* Layer II, 1152 próbek na ramkę. MPEG-1: 32 / 44,1 / 48 kHz. MPEG-2: 22,05 /
+   24 / 16 kHz. Jednorazowy odczyt; odtwarzacz i sonda zostają przy Layer III.
+   CRC-16 (11172-3) obejmuje bajty 3–4 nagłówka, alokację i scfsi. Zła suma
+   daje ciszę tej ramki i nie kończy pliku. Free format, MPEG-2.5 i warstwa I
+   są odrzucane. *pcm i *frames jak wyżej. */
 int sauti_mp3_decode_layer2(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels);
+/* Layer I, 384 próbki na ramkę. MPEG-1: 32 / 44,1 / 48 kHz. MPEG-2: 22,05 /
+   24 / 16 kHz. Jednorazowy odczyt; odtwarzacz i sonda zostają przy Layer III.
+   Alokacja ma 4 bity: 0 bez próbek, 1..14 to 2..15 bitów, 15 jest zabronione.
+   CRC-16 obejmuje bajty 3–4 nagłówka i pierwsze 128 (mono) albo 256 bitów
+   audio_data. Zła suma daje ciszę tej ramki. Free format i MPEG-2.5 są
+   odrzucane. *pcm i *frames jak wyżej. */
+int sauti_mp3_decode_layer1(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels);
 
 /* Odczyt z bufora w pamięci. Przewijanie w tył odtwarza stan od pierwszej ramki.
    Znacznik Xing/Info z polami LAME, Lavc albo Lavf obcina ciszę kodera.

@@ -462,6 +462,12 @@ $(OBJDIR)/test_mp2_layer2: tests/test_mp2_layer2.c include/sauti_mp3.h $(MP3_LAY
 .PHONY: test-mp2-layer2
 test-mp2-layer2: $(OBJDIR)/test_mp2_layer2
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_mp2_layer2
+# MPEG-1/2 Layer I. Nie linkuje minimp3 i nie wchodzi w domyślne `all` / `test`.
+$(OBJDIR)/test_mp1_layer1: tests/test_mp1_layer1.c include/sauti_mp3.h $(MP3_LAYER3_SRC) $(MP3_SYNTH_ASM) | $(OBJDIR)
+	$(CC) -O1 -g -std=c11 -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tests/test_mp1_layer1.c $(MP3_LAYER3_SRC) $(MP3_SYNTH_ASM) -lm -no-pie
+.PHONY: test-mp1-layer1
+test-mp1-layer1: $(OBJDIR)/test_mp1_layer1
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_mp1_layer1
 # Ten sam kod idzie do odtwarzacza i do MaktabaSauti. minimp3 nie jest linkowany.
 PORTABLE_SRC += $(MP3_LAYER3_SRC) $(MP3_SYNTH_ASM)
 
