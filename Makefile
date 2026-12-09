@@ -3049,3 +3049,14 @@ fuzz-ym-lha: $(OBJDIR)/fuzz_ym_lha
 fuzz-ym-lha-portable: $(OBJDIR)/fuzz_ym_lha_portable
 	python3 fuzz/make_ym_lha_corpus.py $(OBJDIR)/fuzz_ym_lha_portable_corpus $(if $(YM_LHA_SAMPLES),"$(YM_LHA_SAMPLES)")
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/fuzz_ym_lha_portable -max_total_time=$(FUZZ_SECONDS) -max_len=16384 -timeout=20 -rss_limit_mb=1500 -artifact_prefix=$(OBJDIR)/ $(OBJDIR)/fuzz_ym_lha_portable_corpus
+
+# Isolated resistor-network + DC coupling candidate, not the default decoder.
+$(OBJDIR)/test_ym_listening_analog: tests/test_ym_listening.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) -DSAUTI_YM_LISTEN_ANALOG -Iinclude -o $@ tests/test_ym_listening.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) -no-pie
+
+$(OBJDIR)/render_decoder_ym_analog: tests/render_decoder_ym.c include/sauti_decoder_ym.h include/sauti_decoder.h include/sauti_ym_archive.h src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) | $(OBJDIR)
+	$(CC) $(CFLAGS) -DSAUTI_YM_LISTEN_ANALOG -Iinclude -o $@ tests/render_decoder_ym.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) -lm -no-pie
+
+.PHONY: test-ym-analog
+test-ym-analog: $(OBJDIR)/test_ym_listening_analog
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_listening_analog
