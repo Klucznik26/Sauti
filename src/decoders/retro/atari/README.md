@@ -207,24 +207,21 @@ make build/test_decoder_ym window-pipewire
 make test
 ```
 
-### Automatic LHA/LH5 YM archive loading (experimental)
+### Automatic native LHA/LH5 YM archive loading (experimental)
 
-On Linux SDL/PipeWire builds with `pkg-config --exists libarchive`, Sauti accepts LHA-wrapped `.ym` files (including the original compressed `ANCOOL1.YM`) directly. The bounded reader uses the ISC/BSD-style permissively licensed system `libarchive` API; the file is decompressed into memory and passed to the **unchanged native NASM YM2/3/5/6 decoder**. It never runs a shell, extracts archive paths, creates files, or changes other decoders. Raw YM files still work.
+The Linux SDL/PipeWire player and MaktabaSauti use Sauti's own LHA level-0 reader and LH0/LH5 decompressor. NASM supplies the LH5 bit reader, Huffman symbols, dictionary copies and CRC16; the C portable implementation is available for non-NASM builds. No libarchive is required by these YM paths. The original libarchive is retained solely as an optional reference-test dependency.
 
-Safety checks: LHA magic, at most 16 MiB compressed input, one regular-file member, positive declared uncompressed size at most 32 MiB, exact member length, end of archive and raw YM magic. Unsupported, corrupt, multi-member or excessive archives are rejected. This is limited **LHA** support, not universal LZH decompression.
+The reader accepts a single member, requires the header checksum and member CRC16, limits compressed input to 16 MiB and expanded data to 32 MiB, checks the raw YM signature, and rejects unsupported levels/methods, truncated data and extra members. No archive filename is used to write files.
 
-Fedora setup and verification:
+Verification:
 ```sh
-sudo dnf install libarchive-devel
-cd "/home/marek/AYO Projekty/LAS"
-git pull --ff-only origin feature/sauti-stereo-neon-spectrum
-cd apps/sayari-sauti
-make build/test_ym_archive window-pipewire
-./build/test_ym_archive
-make test
-SDL_VIDEODRIVER=wayland ./build/sauti_window_pw --source monitor --view stereo-bars --software
+make test-ym-extended test-ym-sanitize test-ym-listening-modes
+make test-maktabasauti-ym-lha test-maktabasauti-ym-tags
+make build/probe_ym_archive build/render_decoder_ym window-pipewire
+./build/probe_ym_archive "$HOME/AYO-Narzedzia/StSound/YmSampleFiles/ANCOOL1.YM"
 ```
-Open **original compressed** `$HOME/Pulpit/MUZYKA/Testy/YM/ANCOOL1.YM` in the file browser, not just the previously extracted `ANCOOL1.ym`. An absent `libarchive-devel` causes a build without LHA support and a clear rejection rather than fallback to unsafe external extraction. A successful test requires confirming in the terminal `Sauti: unpacked LHA YM in memory` and hearing the original song in the GUI. This has not yet been tested on Fedora with actual ANCOOL1.
+
+The player integration is a candidate until these build/regression and real playback checks pass. See [YM support status](../../../../docs/YM_SUPPORT_STATUS.md) for tested scope and outstanding limitations.
 
 ## Authentic table, cookies and mono blocks (2026-11-22, fidelity audit against the Wax D2D Pro player)
 
