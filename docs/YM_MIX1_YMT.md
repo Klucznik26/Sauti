@@ -1,6 +1,6 @@
 # MIX1, YMT1 i YMT2 — próbkowe podformaty ST-Sound
 
-<span style="color: navy;">w toku (zaawansowany etap) 2026-12-09</span> — dekoder działa przez publiczne API (surowy plik i LHA LH0/LH5), jest zgodny **bit w bit** z oryginalnym `Ym2Wav` ST-Sound na dwóch prawdziwych plikach (tryb zgodności), przeszedł testy z mutantami, fuzzing i ASan/UBSan. Nie ma jeszcze odbioru właściciela ani prawdziwego pliku YMT2 (tylko fixtury syntetyczne).
+<span style="color: #006A4E;">wykonane 2026-12-09</span> (zamknięte decyzją właściciela; granice niżej pozostają) — dekoder działa przez publiczne API (surowy plik i LHA LH0/LH5), jest zgodny **bit w bit** z oryginalnym `Ym2Wav` ST-Sound na dwóch prawdziwych plikach (tryb zgodności), przeszedł testy z mutantami, fuzzing i ASan/UBSan. Brak prawdziwego pliku YMT2 (tylko fixtury syntetyczne).
 
 ## Zakres
 
