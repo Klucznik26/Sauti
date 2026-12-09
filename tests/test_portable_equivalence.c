@@ -30,6 +30,8 @@ PAIR(void, sauti_dvsm_voice_mono_asm, (const uint8_t *, float *, size_t, const i
 PAIR(void, sauti_dvsm_voice_stereo_block_asm, (const uint8_t *, float *, size_t, const int16_t *))
 PAIR(void, sauti_ym_tone_step_asm, (const uint8_t *, uint32_t *, uint32_t, float *, uint32_t, uint32_t))
 PAIR(void, sauti_ym_tone_counter_asm, (const uint8_t *, uint32_t *, uint32_t))
+PAIR(uint32_t, sauti_ym_mix_levels_asm, (uint32_t, uint32_t, uint32_t))
+PAIR(uint32_t, sauti_ym_mix_node_asm, (const uint8_t *, const uint32_t *, uint32_t, uint32_t))
 PAIR(uint32_t, sauti_ym_noise_step_asm, (uint32_t *, uint32_t *, uint32_t, uint32_t))
 PAIR(void, sauti_ym_env_init_asm, (void *, uint32_t))
 PAIR(uint32_t, sauti_ym_env_step_asm, (void *, uint32_t, uint32_t))
@@ -208,6 +210,15 @@ static void t_ym(void) {
         sauti_ym_tone_counter_asm(regs,a,ticks);
         sauti_ym_tone_counter_asm_c(regs,b,ticks);
         CHECK(memcmp(a,b,sizeof a)==0,"tone counter ticks=%u",ticks);
+    }
+    for(uint32_t a=0;a<32;a++)for(uint32_t b=0;b<32;b++)for(uint32_t c=0;c<32;c++){
+        CHECK(sauti_ym_mix_levels_asm(a,b,c)==sauti_ym_mix_levels_asm_c(a,b,c),"YM node levels %u/%u/%u",a,b,c);
+    }
+    for(it=0;it<60000;it++){
+        uint8_t regs[16]; uint32_t ph[3],noise=rn(2),env=rnd();
+        fillb(regs,sizeof regs);
+        for(unsigned i=0;i<3;i++)ph[i]=rnd();
+        CHECK(sauti_ym_mix_node_asm(regs,ph,noise,env)==sauti_ym_mix_node_asm_c(regs,ph,noise,env),"YM node gate");
     }
     for(shape=0;shape<16;shape++){
         Env a,b; sauti_ym_env_init_asm(&a,shape);sauti_ym_env_init_asm_c(&b,shape);
