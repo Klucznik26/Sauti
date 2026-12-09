@@ -28,6 +28,9 @@ typedef struct Ym {
  uint32_t noise_step_rem,noise_step_carry,tone_tick_remainder;
  uint64_t pos,total,frame_samples;
  YmEnvelope env;
+#ifdef SAUTI_YM_LISTEN_ANALOG
+ double analog_baseline;
+#endif
 #ifdef SAUTI_YM_LISTEN_REFERENCE
  int32_t dc_history[512],dc_total,lp1,lp2;
  uint32_t dc_pos;
@@ -61,6 +64,10 @@ static void checkpoint_save(Ym *s){
  if(s->checkpoints[index])memcpy(s->checkpoints[index],s,YM_STATE_BYTES);
 }
 
+#ifdef SAUTI_YM_LISTEN_ANALOG
+extern uint32_t sauti_ym_mix_node_asm(const uint8_t *,const uint32_t *,uint32_t,uint32_t);
+extern float sauti_ym_dc_block_asm(double *,uint32_t);
+#endif
 extern void sauti_ym_tone_counter_asm(const uint8_t *,uint32_t *,uint32_t);
 extern void sauti_ym_tone_step_asm(const uint8_t *,uint32_t *,uint32_t,float *,uint32_t,uint32_t);
 extern uint32_t sauti_ym_noise_step_asm(uint32_t *,uint32_t *,uint32_t,uint32_t);
@@ -373,7 +380,12 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
   if(s->is_ym2 && s->ym2_active)regs[10]=0;
   /* Sample the current tone gate, then advance whole chip ticks.
    * Keep the master-clock divider across register updates and seeks. */
+#ifdef SAUTI_YM_LISTEN_ANALOG
+  uint32_t node=sauti_ym_mix_node_asm(regs,s->phase,noise_bit,level);
+  samples[i]=sauti_ym_dc_block_asm(&s->analog_baseline,node);
+#else
   sauti_ym_tone_step_asm(regs,s->phase,0,&samples[i],noise_bit,level);
+#endif
   sauti_ym_tone_counter_asm(regs,s->phase,chip_ticks);
   for(unsigned slot=0;slot<2;slot++){
    if(s->sid[slot].active){
@@ -401,6 +413,11 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
     s->ym2_active=NULL;
    }else s->ym2_index+=(uint32_t)ticks;
   }
+#ifdef SAUTI_YM_LISTEN_ANALOG
+  /* Fixed headroom for the PSG node plus legacy signed PCM effects.
+   * Effect routing through the analog network is a separate task. */
+  samples[i]*=0.5f;
+#endif
 #ifdef SAUTI_YM_LISTEN_REFERENCE
   samples[i]=ym_reference_listen_filter(s,samples[i]);
 #endif
@@ -430,6 +447,9 @@ static int seek_ym(void *ctx,uint64_t frame){
  s->noise_step_carry=0;s->tone_tick_remainder=0;
  s->env_shape=UINT32_MAX;s->last_frame=UINT32_MAX;
  memset(&s->env,0,sizeof(s->env));
+#ifdef SAUTI_YM_LISTEN_ANALOG
+ s->analog_baseline=0.0;
+#endif
 #ifdef SAUTI_YM_LISTEN_REFERENCE
  memset(s->dc_history,0,sizeof(s->dc_history));
  s->dc_total=s->lp1=s->lp2=0;s->dc_pos=0;
