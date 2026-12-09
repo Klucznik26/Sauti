@@ -96,7 +96,15 @@ static int compare(const char *path){
         why="native YM LHA output differs from reference";
         if(memcmp(native,ref,raw))goto done;
         printf("PASS: %s native LHA level 0, packed=%zu raw=%zu CRC16=%04x byte-identical\n",path,packed,raw,crc);
-    }else printf("PASS: %s level=%u packed=%zu raw=%zu CRC16=%04x byte-identical (raw LH5 only)\n",path,(unsigned)src[20],packed,raw,crc);
+    }else{
+        printf("PASS: %s level=%u packed=%zu raw=%zu CRC16=%04x byte-identical (raw LH5 only)\n",path,(unsigned)src[20],packed,raw,crc);
+        size_t prefix=raw<16u?raw:16u;
+        printf("  Unpacked prefix hex:");
+        for(size_t i=0;i<prefix;i++)printf(" %02x",(unsigned)ref[i]);
+        printf(" | ASCII: ");
+        for(size_t i=0;i<prefix;i++)putchar(ref[i]>=32u&&ref[i]<=126u?(int)ref[i]:'.');
+        putchar('\n');
+    }
     ok=1;
 done:
     if(!ok)fprintf(stderr,"FAIL: %s: %s\n",path,why);
