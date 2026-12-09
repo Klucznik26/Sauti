@@ -3062,7 +3062,7 @@ test-ym-analog: $(OBJDIR)/test_ym_listening_analog
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_listening_analog
 
 # Offline audit-only 16x synthesis / 1025-tap FIR. Output remains 44.1 kHz.
-$(OBJDIR)/render_decoder_ym_aa: tests/render_decoder_ym.c include/sauti_decoder_ym.h include/sauti_decoder.h include/sauti_ym_archive.h src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) | $(OBJDIR)
+$(OBJDIR)/render_decoder_ym_aa: tests/render_decoder_ym.c include/sauti_decoder_ym.h include/sauti_decoder.h include/sauti_ym_archive.h src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) include/sauti_ym_fir.h | $(OBJDIR)
 	$(CC) $(CFLAGS) -ffp-contract=off -DSAUTI_YM_LISTEN_ANALOG -DSAUTI_YM_AUDIT_16X -Iinclude -o $@ tests/render_decoder_ym.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) -lm -no-pie
 
 .PHONY: test-ym-antialias
@@ -3070,7 +3070,7 @@ test-ym-antialias: $(OBJDIR)/render_decoder_ym_analog $(OBJDIR)/render_decoder_y
 	python3 tools/test_ym_antialias.py --analog $(OBJDIR)/render_decoder_ym_analog --filtered $(OBJDIR)/render_decoder_ym_aa --output $(OBJDIR)/ym-antialias
 
 # Audit-only aperture integration at 16x, with the same output FIR.
-$(OBJDIR)/render_decoder_ym_area: tests/render_decoder_ym.c include/sauti_decoder_ym.h include/sauti_decoder.h include/sauti_ym_archive.h src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) | $(OBJDIR)
+$(OBJDIR)/render_decoder_ym_area: tests/render_decoder_ym.c include/sauti_decoder_ym.h include/sauti_decoder.h include/sauti_ym_archive.h src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) include/sauti_ym_fir.h | $(OBJDIR)
 	$(CC) $(CFLAGS) -ffp-contract=off -DSAUTI_YM_LISTEN_ANALOG -DSAUTI_YM_AUDIT_16X -DSAUTI_YM_AUDIT_AREA -Iinclude -o $@ tests/render_decoder_ym.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) -lm -no-pie
 
 .PHONY: test-ym-antialias-area
@@ -3094,3 +3094,35 @@ $(OBJDIR)/test_ym_area_state_portable: tests/test_ym_area_state.c src/sauti_deco
 test-ym-area-state: $(OBJDIR)/test_ym_area_state $(OBJDIR)/test_ym_area_state_portable
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_area_state
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_area_state_portable
+
+# HQ integration candidate: public 44.1 kHz, private oversampling and FIR.
+YM_HQ_FLAGS := -ffp-contract=off -DSAUTI_YM_HQ
+YM_HQ_HDR := include/sauti_ym_fir.h
+$(OBJDIR)/render_decoder_ym_hq: tests/render_decoder_ym.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) $(YM_HQ_HDR) | $(OBJDIR)
+	$(CC) $(CFLAGS) $(YM_HQ_FLAGS) -Iinclude -o $@ tests/render_decoder_ym.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) -lm -no-pie
+
+$(OBJDIR)/test_ym_hq_state: tests/test_ym_area_state.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_HQ_HDR) | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) $(YM_HQ_FLAGS) -Iinclude -o $@ tests/test_ym_area_state.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) -lm -no-pie
+
+$(OBJDIR)/test_ym_hq_state_portable: tests/test_ym_area_state.c src/sauti_decoder.c $(YM_SRC) src/portable/sauti_decoder_ym_portable.c src/portable/sauti_portable.h $(YM_HQ_HDR) | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) $(YM_HQ_FLAGS) -Iinclude -o $@ tests/test_ym_area_state.c src/sauti_decoder.c $(YM_SRC) src/portable/sauti_decoder_ym_portable.c -lm -no-pie
+
+$(OBJDIR)/test_maktabasauti_ym_hq_lha: tests/test_maktabasauti_ym_lha.c $(MKS_DEPS) $(MKS_THIRD) $(YM_HQ_HDR) | $(OBJDIR)
+	$(CC) $(CFLAGS) $(YM_HQ_FLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_ym_lha.c $(MKS_DEPS) -lm -lpthread -no-pie
+
+$(OBJDIR)/test_maktabasauti_ym_hq_tags: tests/test_maktabasauti_ym_tags.c $(MKS_DEPS) $(MKS_THIRD) $(YM_HQ_HDR) | $(OBJDIR)
+	$(CC) $(CFLAGS) $(YM_HQ_FLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_ym_tags.c $(MKS_DEPS) -lm -lpthread -no-pie
+
+.PHONY: test-ym-hq test-maktabasauti-ym-hq
+test-ym-hq: $(OBJDIR)/test_ym_hq_state $(OBJDIR)/test_ym_hq_state_portable $(OBJDIR)/render_decoder_ym_hq test-ym-antialias-area
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_hq_state
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_hq_state_portable
+	@set -e; for p in 250 5 4 3 2; do \
+	  ./$(OBJDIR)/render_decoder_ym_hq $(OBJDIR)/ym-antialias-area/period-$$p.ym $(OBJDIR)/ym-antialias-area/period-$$p.hq.wav; \
+	  cmp $(OBJDIR)/ym-antialias-area/period-$$p.area.wav $(OBJDIR)/ym-antialias-area/period-$$p.hq.wav; \
+	done
+	@echo "PASS: five HQ WAVs byte-identical to standalone aperture/FIR renderer"
+
+test-maktabasauti-ym-hq: $(OBJDIR)/test_maktabasauti_ym_hq_lha $(OBJDIR)/test_maktabasauti_ym_hq_tags
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_maktabasauti_ym_hq_lha
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_maktabasauti_ym_hq_tags
