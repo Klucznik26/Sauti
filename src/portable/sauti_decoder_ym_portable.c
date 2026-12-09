@@ -3,6 +3,12 @@
 typedef struct { uint32_t phase, index, attack, alternate, hold, holding; } PortYmEnv;
 /* Original nominal logarithmic DAC; same Q16 constants as NASM. */
 static const uint16_t ym_dac[32] = { 0, 362, 431, 512, 609, 724, 861, 1024, 1218, 1448, 1722, 2048, 2435, 2896, 3444, 4096, 4871, 5793, 6889, 8192, 9742, 11585, 13777, 16384, 19484, 23170, 27554, 32768, 38967, 46340, 55108, 65535 };
+float sauti_ym_dc_block_asm(double *baseline,uint32_t node){
+    double x=(double)(node&65535u)*0.00001525902189669642;
+    double y=x-*baseline;
+    *baseline+=y*0.001953125;
+    return (float)y;
+}
 /* Nominal resistor-network candidate; Q16 conductance, no DC removal. */
 static const uint32_t node_g[32]={0,191,227,271,322,383,456,543,647,771,919,1096,1307,1561,1864,2229,2668,3197,3838,4615,5563,6723,8153,9930,12157,14983,18624,23406,29851,38848,52034,72818};
 uint32_t sauti_ym_mix_levels_asm(uint32_t a,uint32_t b,uint32_t c){
