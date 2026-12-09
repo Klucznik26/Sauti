@@ -1,7 +1,8 @@
 /* Layer III (MPEG-1/2/2.5): własny dekoder kontra ffmpeg mp3float.
    libmp3lame i lame tylko kodują pliki testowe. minimp3 nie jest linkowany.
    lame -p dokłada CRC-16. Zła suma ma zmienić PCM i zostawić długość.
-   --freeformat porównujemy ze zwykłym plikiem LAME o tym samym bitrate. */
+   --freeformat porównujemy ze zwykłym plikiem LAME o tym samym bitrate.
+   libmp3lame nie umie dual channel: mode 2 daje natywny lame -m d. */
 #include "sauti_mp3.h"
 
 #include <errno.h>
@@ -379,13 +380,311 @@ static int flip_frame_crc(uint8_t *b, size_t n, int which) {
     return which;
 }
 
+/* Ile różnych indeksów bitrate jest w pliku. VBR i ABR muszą mieć co najmniej dwa. */
+static int distinct_rates(const uint8_t *b, size_t n) {
+    size_t off = 0;
+    int nfr, i, fl, used = 0, kinds = 0;
+    nfr = count_frames(b, n, &off);
+    if (nfr < 2) return -1;
+    for (i = 0; i < nfr; i++) {
+        int bri;
+        fl = hdr_len(b + off, n - off, NULL);
+        if (fl < 6) return -1;
+        bri = (int)((b[off + 2] >> 4) & 15u);
+        used |= 1 << bri;
+        off += (size_t)fl;
+    }
+    for (i = 0; i < 16; i++) {
+        if (used & (1 << i)) kinds++;
+    }
+    return kinds;
+}
+
+/* Wszystkie ramki mają ten mode. -1, gdy któraś jest inna albo plik jest za krótki. */
+static int frames_mode(const uint8_t *b, size_t n, int mode) {
+    size_t off = 0;
+    int nfr, i, got = 0;
+    nfr = count_frames(b, n, &off);
+    if (nfr < 2) return -1;
+    for (i = 0; i < nfr; i++) {
+        int fl = hdr_len(b + off, n - off, NULL);
+        if (fl < 6) return -1;
+        if ((int)((b[off + 3] >> 6) & 3u) == mode) got++;
+        off += (size_t)fl;
+    }
+    return got == nfr ? nfr : -1;
+}
+
+/* Każda ramka ma bit ochrony. */
+static int frames_crc(const uint8_t *b, size_t n) {
+    size_t off = 0;
+    int nfr, i;
+    nfr = count_frames(b, n, &off);
+    if (nfr < 2) return -1;
+    for (i = 0; i < nfr; i++) {
+        int fl, crc = 0;
+        fl = hdr_len(b + off, n - off, &crc);
+        if (fl < 6 || !crc) return -1;
+        off += (size_t)fl;
+    }
+    return nfr;
+}
+
+static double channel_gap(const float *p, size_t frames) {
+    size_t i;
+    double m = 0.0;
+    for (i = 0; i < frames; i++) {
+        double a = fabs((double)p[2 * i] - (double)p[2 * i + 1]);
+        if (a > m) m = a;
+    }
+    return m;
+}
+
+/* Odwrócony bit CRC środkowej ramki zmienia PCM i zostawia długość. */
+static int crc_flip_changes(const char *name, const uint8_t *bytes, size_t nbyte, const float *good, size_t frames,
+                            int sr, int ch, int lsf) {
+    uint8_t *badb;
+    float *bad = NULL;
+    size_t bad_frames = 0, nours, i;
+    int rc, bsr = 0, bch = 0, nfr, which;
+    double dbad;
+    nours = frames * (size_t)ch;
+    badb = (uint8_t *)malloc(nbyte);
+    if (!badb) return -1;
+    memcpy(badb, bytes, nbyte);
+    nfr = count_frames(badb, nbyte, &i);
+    which = nfr / 2;
+    if (which < 2) which = 2;
+    if (flip_frame_crc(badb, nbyte, which) != which) {
+        fprintf(stderr, "%s: brak ramki CRC do zepsucia (ramek %d)\n", name, nfr);
+        free(badb);
+        return -1;
+    }
+    rc = (lsf ? sauti_mp3_decode_layer3 : sauti_mp3_decode_mpeg1)(badb, nbyte, &bad, &bad_frames, &bsr, &bch);
+    if (rc != 0 || !bad || bad_frames != frames || bsr != sr || bch != ch) {
+        fprintf(stderr, "%s: zła CRC zmieniła długość albo odrzuciła plik (%d, %zu)\n", name, rc, bad_frames);
+        free(bad);
+        free(badb);
+        return -1;
+    }
+    for (i = 0; i < nours; i++) {
+        if (!isfinite((double)bad[i])) {
+            fprintf(stderr, "%s: próbka %zu nie jest skończona\n", name, i);
+            free(bad);
+            free(badb);
+            return -1;
+        }
+    }
+    dbad = max_abs(good, bad, nours);
+    if (dbad == 0.0 || check_stream(name, badb, nbyte, bad, bad_frames, bch) != 0) {
+        fprintf(stderr, "%s: zła CRC nie zmieniła PCM albo strumień się rozjechał\n", name);
+        free(bad);
+        free(badb);
+        return -1;
+    }
+    printf("%s: bit CRC ramki %d zmienia PCM (max|d| %.3e), długość %zu\n", name, which, dbad, bad_frames);
+    free(bad);
+    free(badb);
+    return 0;
+}
+
+static int one_vbr(const char *dir, const char *name, int rate, int ch, const char *enc, int lsf) {
+    char mp3[512];
+    uint8_t *bytes = NULL;
+    size_t nbyte = 0;
+    int kinds;
+    if (one_cfg(dir, name, rate, ch, enc, lsf, 1) != 0) return -1;
+    snprintf(mp3, sizeof mp3, "%s/%s.mp3", dir, name);
+    if (load_file(mp3, &bytes, &nbyte) != 0) return -1;
+    kinds = distinct_rates(bytes, nbyte);
+    free(bytes);
+    if (kinds < 2) {
+        fprintf(stderr, "%s: bitrate się nie zmienia (%d)\n", name, kinds);
+        return -1;
+    }
+    printf("  %s: %d różnych bitrate\n", name, kinds);
+    return 0;
+}
+
+/* Mode 2. libmp3lame tego nie koduje. Kanały mają się różnić. */
+static int one_dual(const char *dir, const char *name, int rate, int kbps, int lsf) {
+    char pcm[512], wav[512], mp3[512], ref[512], cmd[1600];
+    uint8_t *bytes = NULL;
+    float *ours = NULL, *theirs = NULL;
+    size_t nbyte = 0, nref = 0, nours, frames = 0;
+    int sr = 0, och = 0, rc, nmode;
+    double d, side;
+    int n = rate * 4 / 10;
+    if (lsf && n < 576 * 12) n = 576 * 12;
+    snprintf(pcm, sizeof pcm, "%s/%s.pcm", dir, name);
+    snprintf(wav, sizeof wav, "%s/%s.wav", dir, name);
+    snprintf(mp3, sizeof mp3, "%s/%s.mp3", dir, name);
+    snprintf(ref, sizeof ref, "%s/%s.f32", dir, name);
+    if (write_pcm(pcm, rate, 2, n) != 0) return -1;
+    snprintf(cmd, sizeof cmd,
+             "ffmpeg -hide_banner -nostdin -loglevel error -y -f s16le -ar %d -ac 2 -i '%s' -f wav '%s'",
+             rate, pcm, wav);
+    if (run(cmd) != 0) return -1;
+    snprintf(cmd, sizeof cmd,
+             "/usr/bin/lame --quiet --noreplaygain --nohist -m d -b %d '%s' '%s'",
+             kbps, wav, mp3);
+    if (run(cmd) != 0) return -1;
+    snprintf(cmd, sizeof cmd,
+             "ffmpeg -hide_banner -nostdin -loglevel error -y -c:a mp3float -i '%s' -f f32le '%s'",
+             mp3, ref);
+    if (run(cmd) != 0) return -1;
+    if (load_file(mp3, &bytes, &nbyte) != 0) return -1;
+    rc = (lsf ? sauti_mp3_decode_layer3 : sauti_mp3_decode_mpeg1)(bytes, nbyte, &ours, &frames, &sr, &och);
+    if (lsf) {
+        float *rejected = (float *)0x1;
+        size_t rf = 3;
+        int rsr = 9, rch = 9;
+        if (sauti_mp3_decode_mpeg1(bytes, nbyte, &rejected, &rf, &rsr, &rch) != -1 || rejected != NULL) {
+            fprintf(stderr, "%s: MPEG-1 przyjął ramkę LSF\n", name);
+            free(rejected);
+            free(bytes);
+            free(ours);
+            return -1;
+        }
+    }
+    if (rc == 0 && ours && check_stream(name, bytes, nbyte, ours, frames, och) != 0) {
+        free(bytes);
+        free(ours);
+        return -1;
+    }
+    if (rc != 0 || !ours) {
+        fprintf(stderr, "%s: dekoder zwrócił %d\n", name, rc);
+        free(bytes);
+        free(ours);
+        return -1;
+    }
+    nmode = frames_mode(bytes, nbyte, 2);
+    theirs = read_f32(ref, &nref);
+    if (!theirs) {
+        free(bytes);
+        free(ours);
+        return -1;
+    }
+    nours = frames * (size_t)och;
+    d = max_abs(ours, theirs, nours < nref ? nours : nref);
+    side = och == 2 ? channel_gap(ours, frames) : 0.0;
+    printf("%s %d Hz lame -m d %dk: nasze %zu wzorzec %zu max|d| %.3e odstęp kanałów %.3e ramek %d\n",
+           name, rate, kbps, nours, nref, d, side, nmode);
+    if (nours != nref || sr != rate || och != 2 || nmode < 2 || side < 1.0e-4 || d > 2.0e-4) {
+        fprintf(stderr, "FAIL %s\n", name);
+        diagnose(ours, theirs, nours, nref);
+        free(bytes);
+        free(ours);
+        free(theirs);
+        return -1;
+    }
+    free(bytes);
+    free(ours);
+    free(theirs);
+    return 0;
+}
+
+/* VBR i CRC w jednym pliku. Przy -p znacznik Xing leży dwa bajty wcześniej.
+   lmode: j joint, s stereo, d dual, m mono. */
+static int one_vbr_crc(const char *dir, const char *name, int rate, int ch, int v, int lsf, char lmode) {
+    char pcm[512], wav[512], mp3[512], ref[512], cmd[1600];
+    uint8_t *bytes = NULL;
+    float *ours = NULL, *theirs = NULL;
+    size_t nbyte = 0, nref = 0, nours, frames = 0;
+    int sr = 0, och = 0, rc, kinds, ncrc, nmode, want;
+    double d, side = 0.0;
+    int n = rate * 4 / 10;
+    if (lmode == 'm') want = 3;
+    else if (lmode == 'j') want = 1;
+    else if (lmode == 'd') want = 2;
+    else if (lmode == 's') want = 0;
+    else return -1;
+    if ((lmode == 'm' && ch != 1) || (lmode == 'd' && ch != 2)) return -1;
+    if (lsf && n < 576 * 12) n = 576 * 12;
+    snprintf(pcm, sizeof pcm, "%s/%s.pcm", dir, name);
+    snprintf(wav, sizeof wav, "%s/%s.wav", dir, name);
+    snprintf(mp3, sizeof mp3, "%s/%s.mp3", dir, name);
+    snprintf(ref, sizeof ref, "%s/%s.f32", dir, name);
+    if (write_pcm(pcm, rate, ch, n) != 0) return -1;
+    snprintf(cmd, sizeof cmd,
+             "ffmpeg -hide_banner -nostdin -loglevel error -y -f s16le -ar %d -ac %d -i '%s' -f wav '%s'",
+             rate, ch, pcm, wav);
+    if (run(cmd) != 0) return -1;
+    snprintf(cmd, sizeof cmd,
+             "/usr/bin/lame --quiet --noreplaygain --nohist -V %d -p -m %c '%s' '%s'",
+             v, lmode, wav, mp3);
+    if (run(cmd) != 0) return -1;
+    snprintf(cmd, sizeof cmd,
+             "ffmpeg -hide_banner -nostdin -loglevel error -y -c:a mp3float -i '%s' -f f32le '%s'",
+             mp3, ref);
+    if (run(cmd) != 0) return -1;
+    if (load_file(mp3, &bytes, &nbyte) != 0) return -1;
+    rc = (lsf ? sauti_mp3_decode_layer3 : sauti_mp3_decode_mpeg1)(bytes, nbyte, &ours, &frames, &sr, &och);
+    if (lsf) {
+        float *rejected = (float *)0x1;
+        size_t rf = 3;
+        int rsr = 9, rch = 9;
+        if (sauti_mp3_decode_mpeg1(bytes, nbyte, &rejected, &rf, &rsr, &rch) != -1 || rejected != NULL) {
+            fprintf(stderr, "%s: MPEG-1 przyjął ramkę LSF\n", name);
+            free(rejected);
+            free(bytes);
+            free(ours);
+            return -1;
+        }
+    }
+    if (rc == 0 && ours && check_stream(name, bytes, nbyte, ours, frames, och) != 0) {
+        free(bytes);
+        free(ours);
+        return -1;
+    }
+    if (rc != 0 || !ours) {
+        fprintf(stderr, "%s: dekoder zwrócił %d\n", name, rc);
+        free(bytes);
+        free(ours);
+        return -1;
+    }
+    theirs = read_f32(ref, &nref);
+    if (!theirs) {
+        free(bytes);
+        free(ours);
+        return -1;
+    }
+    nours = frames * (size_t)och;
+    d = max_abs(ours, theirs, nours < nref ? nours : nref);
+    kinds = distinct_rates(bytes, nbyte);
+    ncrc = frames_crc(bytes, nbyte);
+    nmode = frames_mode(bytes, nbyte, want);
+    if (och == 2) side = channel_gap(ours, frames);
+    printf("%s %d Hz %d kanał(y) lame -V %d -p -m %c: nasze %zu wzorzec %zu max|d| %.3e bitrate %d crc %d mode %d\n",
+           name, rate, ch, v, lmode, nours, nref, d, kinds, ncrc, nmode);
+    if (nours != nref || sr != rate || och != ch || d > 2.0e-4 || kinds < 2 || ncrc < 2 || nmode < 2 ||
+        (lmode == 'd' && side < 1.0e-4)) {
+        fprintf(stderr, "FAIL %s\n", name);
+        diagnose(ours, theirs, nours, nref);
+        free(bytes);
+        free(ours);
+        free(theirs);
+        return -1;
+    }
+    if (crc_flip_changes(name, bytes, nbyte, ours, frames, sr, och, lsf) != 0) {
+        free(bytes);
+        free(ours);
+        free(theirs);
+        return -1;
+    }
+    free(bytes);
+    free(ours);
+    free(theirs);
+    return 0;
+}
+
 static int one_crc(const char *dir, const char *name, int rate, int ch, int kbps, int lsf) {
     char pcm[512], wav[512], mp3[512], ref[512], cmd[1600];
-    uint8_t *bytes = NULL, *badb = NULL;
-    float *ours = NULL, *theirs = NULL, *bad = NULL;
-    size_t nbyte = 0, nref = 0, nours, frames = 0, bad_frames = 0, i;
-    int sr = 0, och = 0, rc, bsr = 0, bch = 0, nfr, which;
-    double d, dbad;
+    uint8_t *bytes = NULL;
+    float *ours = NULL, *theirs = NULL;
+    size_t nbyte = 0, nref = 0, nours, frames = 0;
+    int sr = 0, och = 0, rc;
+    double d;
     int n = rate * 4 / 10;
     if (lsf && n < 576 * 12) n = 576 * 12;
     snprintf(pcm, sizeof pcm, "%s/%s.pcm", dir, name);
@@ -448,59 +747,12 @@ static int one_crc(const char *dir, const char *name, int rate, int ch, int kbps
         free(theirs);
         return -1;
     }
-    badb = (uint8_t *)malloc(nbyte);
-    if (!badb) {
+    if (crc_flip_changes(name, bytes, nbyte, ours, frames, sr, och, lsf) != 0) {
         free(bytes);
         free(ours);
         free(theirs);
         return -1;
     }
-    memcpy(badb, bytes, nbyte);
-    nfr = count_frames(badb, nbyte, &i);
-    which = nfr / 2;
-    if (which < 2) which = 2;
-    if (flip_frame_crc(badb, nbyte, which) != which) {
-        fprintf(stderr, "%s: brak ramki CRC do zepsucia (ramek %d)\n", name, nfr);
-        free(badb);
-        free(bytes);
-        free(ours);
-        free(theirs);
-        return -1;
-    }
-    rc = (lsf ? sauti_mp3_decode_layer3 : sauti_mp3_decode_mpeg1)(badb, nbyte, &bad, &bad_frames, &bsr, &bch);
-    if (rc != 0 || !bad || bad_frames != frames || bsr != sr || bch != och) {
-        fprintf(stderr, "%s: zła CRC zmieniła długość albo odrzuciła plik (%d, %zu)\n", name, rc, bad_frames);
-        free(bad);
-        free(badb);
-        free(bytes);
-        free(ours);
-        free(theirs);
-        return -1;
-    }
-    for (i = 0; i < nours; i++) {
-        if (!isfinite((double)bad[i])) {
-            fprintf(stderr, "%s: próbka %zu nie jest skończona\n", name, i);
-            free(bad);
-            free(badb);
-            free(bytes);
-            free(ours);
-            free(theirs);
-            return -1;
-        }
-    }
-    dbad = max_abs(ours, bad, nours);
-    if (dbad == 0.0 || check_stream(name, badb, nbyte, bad, bad_frames, bch) != 0) {
-        fprintf(stderr, "%s: zła CRC nie zmieniła PCM albo strumień się rozjechał\n", name);
-        free(bad);
-        free(badb);
-        free(bytes);
-        free(ours);
-        free(theirs);
-        return -1;
-    }
-    printf("%s: bit CRC ramki %d zmienia PCM (max|d| %.3e), długość %zu\n", name, which, dbad, bad_frames);
-    free(bad);
-    free(badb);
     free(bytes);
     free(ours);
     free(theirs);
@@ -624,6 +876,173 @@ static int one_free(const char *dir, const char *name, int rate, int ch, int kbp
     return 0;
 }
 
+static int pcm_matches_layer3(const char *name, const uint8_t *b, size_t n, const float *ref, size_t frames, int rate, int ch) {
+    float *pcm = NULL;
+    size_t got = 0;
+    int sr = 0, och = 0;
+    if (sauti_mp3_decode_layer3(b, n, &pcm, &got, &sr, &och) != 0 || !pcm || got != frames || sr != rate || och != ch ||
+        memcmp(pcm, ref, frames * (size_t)ch * sizeof(float)) != 0 || check_stream(name, b, n, pcm, got, och) != 0) {
+        fprintf(stderr, "%s: znacznik zmienił PCM\n", name);
+        free(pcm);
+        return -1;
+    }
+    free(pcm);
+    return 0;
+}
+
+static void put_le32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
+
+static void ape_footer(uint8_t *p, uint32_t version, uint32_t size, uint32_t count, uint32_t flags) {
+    memset(p, 0, 32);
+    memcpy(p, "APETAGEX", 8);
+    put_le32(p + 8, version);
+    put_le32(p + 12, size);
+    put_le32(p + 16, count);
+    put_le32(p + 20, flags);
+}
+
+static uint8_t *append_bytes(const uint8_t *a, size_t na, const uint8_t *b, size_t nb, size_t *nout) {
+    uint8_t *p = (uint8_t *)malloc(na + nb);
+    if (!p) return NULL;
+    memcpy(p, a, na);
+    if (nb) memcpy(p + na, b, nb);
+    *nout = na + nb;
+    return p;
+}
+
+/* Cztery ciche ramki MPEG-1, 48 kHz, mono, 32 kb/s. Fałszywa ramka na początku
+   stopki APEv2 nie może dojść do PCM. Zła stopka zostaje w skanie. */
+static int trailing_tags(void) {
+    enum { FB = 96, NFR = 4, SPF = 1152 };
+    const uint8_t hdr[4] = {0xFF, 0xFB, 0x14, 0xC0};
+    const uint8_t free_hdr[4] = {0xFF, 0xFB, 0x04, 0xC0};
+    uint8_t *plain, *tagged, *pcm_bytes;
+    uint8_t extra[FB + 32], id3[128], foot[32], lone[64 + 128];
+    float *ref = NULL, *pcm = NULL;
+    size_t nplain = 0, ntag = 0, frames = 0, got = 0;
+    int sr = 0, ch = 0, i;
+    static const uint32_t huge[] = {0xFF000000u, 0x80000000u, 0xFFFFFFFFu, 0x7FFFFFFFu};
+    plain = (uint8_t *)calloc((size_t)FB * NFR, 1u);
+    if (!plain) return -1;
+    nplain = (size_t)FB * NFR;
+    for (i = 0; i < NFR; i++) memcpy(plain + (size_t)i * FB, hdr, 4);
+    if (sauti_mp3_decode_layer3(plain, nplain, &ref, &frames, &sr, &ch) != 0 || !ref || frames != (size_t)NFR * SPF ||
+        sr != 48000 || ch != 1) {
+        fprintf(stderr, "znaczniki: ciche ramki\n");
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    memset(id3, 0, sizeof id3);
+    memcpy(id3, "TAG", 3);
+    memcpy(id3 + 3, plain, FB);
+    tagged = append_bytes(plain, nplain, id3, sizeof id3, &ntag);
+    if (!tagged || pcm_matches_layer3("id3v1", tagged, ntag, ref, frames, sr, ch) != 0) {
+        free(tagged);
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    free(tagged);
+    memcpy(extra, plain, FB);
+    ape_footer(extra + FB, 2000u, (uint32_t)FB + 32u, 1u, 0u);
+    tagged = append_bytes(plain, nplain, extra, sizeof extra, &ntag);
+    if (!tagged || pcm_matches_layer3("ape", tagged, ntag, ref, frames, sr, ch) != 0) {
+        free(tagged);
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    free(tagged);
+    pcm_bytes = append_bytes(extra, sizeof extra, id3, sizeof id3, &ntag);
+    tagged = pcm_bytes ? append_bytes(plain, nplain, pcm_bytes, ntag, &ntag) : NULL;
+    free(pcm_bytes);
+    if (!tagged || pcm_matches_layer3("ape+id3v1", tagged, ntag, ref, frames, sr, ch) != 0) {
+        free(tagged);
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    free(tagged);
+    tagged = append_bytes(plain, nplain, plain, FB, &ntag);
+    pcm_bytes = tagged;
+    tagged = pcm_bytes ? append_bytes(pcm_bytes, ntag, id3, sizeof id3, &ntag) : NULL;
+    free(pcm_bytes);
+    if (!tagged) {
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    if (sauti_mp3_decode_layer3(tagged, ntag, &pcm, &got, &sr, &ch) != 0 || !pcm || got != frames + SPF ||
+        memcmp(pcm, ref, frames * sizeof(float)) != 0 || check_stream("przed-tag", tagged, ntag, pcm, got, ch) != 0) {
+        fprintf(stderr, "znaczniki: ramka przed TAG\n");
+        free(pcm);
+        free(tagged);
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    free(pcm);
+    free(tagged);
+    pcm = NULL;
+    ape_footer(extra + FB, 1u, (uint32_t)FB + 32u, 1u, 0u);
+    tagged = append_bytes(plain, nplain, extra, sizeof extra, &ntag);
+    if (!tagged || sauti_mp3_decode_layer3(tagged, ntag, &pcm, &got, &sr, &ch) != 0 || !pcm || got != frames + SPF ||
+        memcmp(pcm, ref, frames * sizeof(float)) != 0 || check_stream("zla-stopka", tagged, ntag, pcm, got, ch) != 0) {
+        fprintf(stderr, "znaczniki: zła stopka została odcięta\n");
+        free(pcm);
+        free(tagged);
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    free(pcm);
+    free(tagged);
+    pcm = NULL;
+    for (i = 0; i < (int)(sizeof huge / sizeof huge[0]); i++) {
+        ape_footer(foot, 2000u, huge[i], 0u, 0u);
+        tagged = append_bytes(plain, nplain, foot, sizeof foot, &ntag);
+        if (!tagged || pcm_matches_layer3("ogromna-stopka", tagged, ntag, ref, frames, 48000, 1) != 0) {
+            free(tagged);
+            free(ref);
+            free(plain);
+            return -1;
+        }
+        free(tagged);
+    }
+    memset(lone, 0, sizeof lone);
+    memcpy(lone, free_hdr, 4);
+    pcm = (float *)0x1;
+    got = 3;
+    if (sauti_mp3_decode_layer3(lone, 64, &pcm, &got, &sr, &ch) != -1 || pcm != NULL) {
+        fprintf(stderr, "znaczniki: sama ramka free format\n");
+        free(pcm);
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    memcpy(lone + 64, "TAG", 3);
+    memcpy(lone + 96, free_hdr, 4);
+    pcm = (float *)0x1;
+    got = 3;
+    if (sauti_mp3_decode_layer3(lone, sizeof lone, &pcm, &got, &sr, &ch) != -1 || pcm != NULL) {
+        fprintf(stderr, "znaczniki: ID3v1 potwierdził samotną ramkę free format\n");
+        free(pcm);
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    free(ref);
+    free(plain);
+    printf("  znaczniki końcowe: PCM bez zmian\n");
+    return 0;
+}
+
 int main(void) {
     const char *dir = "/tmp/sauti-mp3-layer3";
     uint8_t junk[64];
@@ -647,6 +1066,7 @@ int main(void) {
         free(pcm);
         return 1;
     }
+    if (trailing_tags() != 0) return 1;
     if (one_cfg(dir, "m441", 44100, 1, "-b:a 128k", 0, 0) != 0) return 1;
     if (one_cfg(dir, "s441js0", 44100, 2, "-b:a 128k -joint_stereo 0", 0, 0) != 0) return 1;
     if (one_cfg(dir, "s441js", 44100, 2, "-b:a 128k -joint_stereo 1", 0, 0) != 0) return 1;
@@ -668,9 +1088,22 @@ int main(void) {
     if (one_cfg(dir, "g441js", 44100, 2, "-b:a 128k -joint_stereo 1", 0, 1) != 0) return 1;
     if (one_cfg(dir, "g22", 22050, 1, "-b:a 64k", 1, 1) != 0) return 1;
     if (one_cfg(dir, "g8", 8000, 2, "-b:a 32k -joint_stereo 1", 1, 1) != 0) return 1;
+    if (one_vbr(dir, "v441", 44100, 2, "-q:a 4", 0) != 0) return 1;
+    if (one_vbr(dir, "v441m", 44100, 1, "-q:a 2", 0) != 0) return 1;
+    if (one_vbr(dir, "v22", 22050, 1, "-q:a 4", 1) != 0) return 1;
+    if (one_vbr(dir, "v8", 8000, 1, "-q:a 4", 1) != 0) return 1;
+    if (one_vbr(dir, "a441", 44100, 2, "-b:a 128k -abr 1", 0) != 0) return 1;
+    if (one_dual(dir, "d441", 44100, 128, 0) != 0) return 1;
+    if (one_dual(dir, "d22", 22050, 64, 1) != 0) return 1;
+    if (one_dual(dir, "d8", 8000, 32, 1) != 0) return 1;
+    if (one_vbr_crc(dir, "vc441", 44100, 2, 4, 0, 'j') != 0) return 1;
+    if (one_vbr_crc(dir, "vc8", 8000, 1, 4, 1, 'm') != 0) return 1;
+    if (one_vbr_crc(dir, "vd441", 44100, 2, 4, 0, 'd') != 0) return 1;
     if (one_crc(dir, "c441", 44100, 1, 128, 0) != 0) return 1;
     if (one_crc(dir, "c441s", 44100, 2, 128, 0) != 0) return 1;
     if (one_crc(dir, "c22", 22050, 1, 64, 1) != 0) return 1;
+    if (one_crc(dir, "c8", 8000, 1, 32, 1) != 0) return 1;
+    if (one_crc(dir, "c8s", 8000, 2, 40, 1) != 0) return 1;
     {
         uint8_t fr[2000];
         float *pcm = (float *)0x1;

@@ -929,6 +929,101 @@ static int free_alternating(const char *dir) {
     return 0;
 }
 
+static void put_le32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
+
+static uint8_t *append_bytes(const uint8_t *a, size_t na, const uint8_t *b, size_t nb, size_t *nout) {
+    uint8_t *p = (uint8_t *)malloc(na + nb);
+    if (!p) return NULL;
+    memcpy(p, a, na);
+    if (nb) memcpy(p + na, b, nb);
+    *nout = na + nb;
+    return p;
+}
+
+static int pcm_matches_layer1(const char *name, const uint8_t *b, size_t n, const float *ref, size_t frames, int rate, int ch) {
+    float *pcm = NULL;
+    size_t got = 0;
+    int sr = 0, och = 0;
+    if (sauti_mp3_decode_layer1(b, n, &pcm, &got, &sr, &och) != 0 || !pcm || got != frames || sr != rate || och != ch ||
+        memcmp(pcm, ref, frames * (size_t)ch * sizeof(float)) != 0 || check_stream(name, b, n, pcm, got, och) != 0) {
+        fprintf(stderr, "%s: znacznik zmienił PCM\n", name);
+        free(pcm);
+        return -1;
+    }
+    free(pcm);
+    return 0;
+}
+
+/* Cztery ciche ramki MPEG-1, 48 kHz, mono, 32 kb/s. Ramka na początku APEv2 nie wchodzi do PCM. */
+static int trailing_tags(void) {
+    enum { FB = 32, NFR = 4, SPF = 384 };
+    const uint8_t hdr[4] = {0xFF, 0xFF, 0x14, 0xC0};
+    uint8_t *plain, *tagged, *mid;
+    uint8_t extra[FB + 32], id3[128];
+    float *ref = NULL, *pcm = NULL;
+    size_t nplain, ntag = 0, frames = 0, got = 0;
+    int sr = 0, ch = 0, i;
+    plain = (uint8_t *)calloc((size_t)FB * NFR, 1u);
+    if (!plain) return -1;
+    nplain = (size_t)FB * NFR;
+    for (i = 0; i < NFR; i++) memcpy(plain + (size_t)i * FB, hdr, 4);
+    if (sauti_mp3_decode_layer1(plain, nplain, &ref, &frames, &sr, &ch) != 0 || !ref || frames != (size_t)NFR * SPF ||
+        sr != 48000 || ch != 1) {
+        fprintf(stderr, "znaczniki: ciche ramki Layer I\n");
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    memset(id3, 0, sizeof id3);
+    memcpy(id3, "TAG", 3);
+    memcpy(id3 + 3, plain, FB);
+    tagged = append_bytes(plain, nplain, id3, sizeof id3, &ntag);
+    if (!tagged || pcm_matches_layer1("id3v1", tagged, ntag, ref, frames, sr, ch) != 0) {
+        free(tagged);
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    free(tagged);
+    memcpy(extra, plain, FB);
+    memset(extra + FB, 0, 32);
+    memcpy(extra + FB, "APETAGEX", 8);
+    put_le32(extra + FB + 8, 2000u);
+    put_le32(extra + FB + 12, (uint32_t)FB + 32u);
+    put_le32(extra + FB + 16, 1u);
+    tagged = append_bytes(plain, nplain, extra, sizeof extra, &ntag);
+    if (!tagged || pcm_matches_layer1("ape", tagged, ntag, ref, frames, sr, ch) != 0) {
+        free(tagged);
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    free(tagged);
+    mid = append_bytes(plain, nplain, plain, FB, &ntag);
+    tagged = mid ? append_bytes(mid, ntag, id3, sizeof id3, &ntag) : NULL;
+    free(mid);
+    if (!tagged || sauti_mp3_decode_layer1(tagged, ntag, &pcm, &got, &sr, &ch) != 0 || !pcm || got != frames + SPF ||
+        memcmp(pcm, ref, frames * sizeof(float)) != 0 || check_stream("przed-tag", tagged, ntag, pcm, got, ch) != 0) {
+        fprintf(stderr, "znaczniki: ramka przed TAG (Layer I)\n");
+        free(pcm);
+        free(tagged);
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    free(pcm);
+    free(tagged);
+    free(ref);
+    free(plain);
+    printf("  znaczniki końcowe: PCM bez zmian\n");
+    return 0;
+}
+
 int main(void) {
     static const struct Cfg cfgs[] = {
         {"m48", 0, 48000, 1, 3, 0, 384, 12, 0, 0, 1, 384},
@@ -959,6 +1054,7 @@ int main(void) {
         fprintf(stderr, "mkdir\n");
         return 1;
     }
+    if (trailing_tags() != 0) return 1;
     for (i = 0; i < sizeof cfgs / sizeof cfgs[0]; i++) {
         if (one_cfg(dir, &cfgs[i]) != 0) g_fail = 1;
     }

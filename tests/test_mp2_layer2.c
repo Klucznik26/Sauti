@@ -1,6 +1,7 @@
 /* Layer II MPEG-1, MPEG-2 i MPEG-2.5: własny dekoder kontra ffmpeg mp2float.
-   ffmpeg mp2 koduje pliki bez CRC i bez joint stereo. libtwolame dokłada CRC-16
-   albo joint stereo (granica z mode_extension). MPEG-2.5 składa ten test.
+   ffmpeg mp2 koduje pliki bez CRC i bez joint stereo. libtwolame dokłada CRC-16,
+   joint stereo (granica z mode_extension) albo dual channel. MPEG-2.5 składa
+   ten test.
    Strumień ma dać ten sam PCM co odczyt jednorazowy. Free format to ta sama
    ramka z bitrate_index 0, gdy bitrate z listy leży na tej samej tablicy:
    B.2a przy 48 kHz od 56 kb/s na kanał, B.2b przy 44,1 i 32 kHz od 96 kb/s
@@ -725,6 +726,110 @@ static int one_joint(const char *dir, const char *name, int rate, int bps, int w
     return 0;
 }
 
+/* mode 2: dwa niezależne kanały, ta sama składnia co stereo (granica = sblimit). */
+static int count_dual(const uint8_t *b, size_t n) {
+    size_t off = 0;
+    int nfr = 0, dual = 0;
+    while (off + 4 <= n) {
+        uint32_t w;
+        int fb = l2_frame_bytes(b + off, n - off, NULL);
+        if (fb < 6 || off + (size_t)fb > n) break;
+        w = ((uint32_t)b[off] << 24) | ((uint32_t)b[off + 1] << 16) | ((uint32_t)b[off + 2] << 8) | b[off + 3];
+        if (((w >> 6) & 3u) == 2u) dual++;
+        off += (size_t)fb;
+        nfr++;
+    }
+    return dual == nfr && nfr > 1 ? nfr : -1;
+}
+
+static int one_dual(const char *dir, const char *name, int rate, int bps) {
+    char pcm[512], mp2[512], ref[512], cmd[1400];
+    uint8_t *bytes = NULL;
+    float *ours = NULL, *theirs = NULL, *rejected = (float *)0x1;
+    size_t nbyte = 0, nref = 0, frames = 0, rf = 3, i;
+    int sr = 0, och = 0, rc, n, rsr = 9, rch = 9, ndual;
+    double d, side = 0.0;
+    n = rate * 4 / 10;
+    if (n < 1152 * 8) n = 1152 * 8;
+    snprintf(pcm, sizeof pcm, "%s/%s.pcm", dir, name);
+    snprintf(mp2, sizeof mp2, "%s/%s.mp2", dir, name);
+    snprintf(ref, sizeof ref, "%s/%s.f32", dir, name);
+    if (write_pcm(pcm, rate, 2, n) != 0) return -1;
+    snprintf(cmd, sizeof cmd,
+             "ffmpeg -hide_banner -nostdin -loglevel error -y -f s16le -ar %d -ac 2 -i '%s' "
+             "-c:a libtwolame -b:a %d -mode dual_channel -error_protection 0 "
+             "-id3v2_version 0 -write_id3v1 0 '%s'",
+             rate, pcm, bps, mp2);
+    if (run(cmd) != 0) return -1;
+    if (drop_leading_mode_change(mp2) != 0) {
+        fprintf(stderr, "%s: brak dwóch kolejnych ramek o tym samym mode\n", name);
+        return -1;
+    }
+    snprintf(cmd, sizeof cmd,
+             "ffmpeg -hide_banner -nostdin -loglevel error -y -c:a mp2float -i '%s' -f f32le '%s'",
+             mp2, ref);
+    if (run(cmd) != 0) return -1;
+    if (load_file(mp2, &bytes, &nbyte) != 0) return -1;
+    ndual = count_dual(bytes, nbyte);
+    if (ndual < 0) {
+        fprintf(stderr, "%s: enkoder nie dał dual channel\n", name);
+        free(bytes);
+        return -1;
+    }
+    if (sauti_mp3_decode_layer3(bytes, nbyte, &rejected, &rf, &rsr, &rch) != -1 || rejected != NULL) {
+        fprintf(stderr, "%s: Layer III przyjął plik Layer II\n", name);
+        free(rejected);
+        free(bytes);
+        return -1;
+    }
+    rejected = (float *)0x1;
+    if (sauti_mp3_decode_layer1(bytes, nbyte, &rejected, &rf, &rsr, &rch) != -1 || rejected != NULL) {
+        fprintf(stderr, "%s: Layer I przyjął plik Layer II\n", name);
+        free(rejected);
+        free(bytes);
+        return -1;
+    }
+    rc = sauti_mp3_decode_layer2(bytes, nbyte, &ours, &frames, &sr, &och);
+    if (rc != 0 || !ours || sr != rate || och != 2) {
+        fprintf(stderr, "%s: dekoder zwrócił %d sr %d ch %d\n", name, rc, sr, och);
+        free(ours);
+        free(bytes);
+        return -1;
+    }
+    theirs = read_f32(ref, &nref);
+    if (!theirs || nref != frames * 2u) {
+        fprintf(stderr, "%s: długość nasza %zu wzorzec %zu\n", name, frames * 2u, nref);
+        free(ours);
+        free(theirs);
+        free(bytes);
+        return -1;
+    }
+    d = max_abs(ours, theirs, nref);
+    for (i = 0; i + 1 < nref; i += 2) {
+        double dd = fabs((double)ours[i] - (double)ours[i + 1]);
+        if (dd > side) side = dd;
+    }
+    printf("%s %d Hz 2 ch %d b/s dual  próbek %zu  max abs %.3e  ramek %d\n", name, rate, bps, frames, d, ndual);
+    if (!(d < 2e-4) || side < 1e-4) {
+        fprintf(stderr, "FAIL %s (kanały %.3e)\n", name, side);
+        free(ours);
+        free(theirs);
+        free(bytes);
+        return -1;
+    }
+    if (check_stream(name, bytes, nbyte, ours, frames, och) != 0 ||
+        (l2_free_same_table(rate, 2, bps) && check_free_l2(name, bytes, nbyte, ours, frames, och) != 0)) {
+        free(ours);
+        free(theirs);
+        free(bytes);
+        return -1;
+    }
+    free(ours);
+    free(theirs);
+    free(bytes);
+    return 0;
+}
+
 /* MPEG-2.5 nie ma kodera. Ramki idą tablicą 13818-3 B.1, tą samą co MPEG-2. */
 enum { M25_FRAMES = 6, M25_SB = 30 };
 
@@ -1425,6 +1530,101 @@ static int free_l2_alternating(const char *dir) {
     return 0;
 }
 
+static void put_le32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
+
+static uint8_t *append_bytes(const uint8_t *a, size_t na, const uint8_t *b, size_t nb, size_t *nout) {
+    uint8_t *p = (uint8_t *)malloc(na + nb);
+    if (!p) return NULL;
+    memcpy(p, a, na);
+    if (nb) memcpy(p + na, b, nb);
+    *nout = na + nb;
+    return p;
+}
+
+static int pcm_matches_layer2(const char *name, const uint8_t *b, size_t n, const float *ref, size_t frames, int rate, int ch) {
+    float *pcm = NULL;
+    size_t got = 0;
+    int sr = 0, och = 0;
+    if (sauti_mp3_decode_layer2(b, n, &pcm, &got, &sr, &och) != 0 || !pcm || got != frames || sr != rate || och != ch ||
+        memcmp(pcm, ref, frames * (size_t)ch * sizeof(float)) != 0 || check_stream(name, b, n, pcm, got, och) != 0) {
+        fprintf(stderr, "%s: znacznik zmienił PCM\n", name);
+        free(pcm);
+        return -1;
+    }
+    free(pcm);
+    return 0;
+}
+
+/* Cztery ciche ramki MPEG-1, 48 kHz, mono, 32 kb/s. Ramka na początku APEv2 nie wchodzi do PCM. */
+static int trailing_tags(void) {
+    enum { FB = 96, NFR = 4, SPF = 1152 };
+    const uint8_t hdr[4] = {0xFF, 0xFD, 0x14, 0xC0};
+    uint8_t *plain, *tagged, *mid;
+    uint8_t extra[FB + 32], id3[128];
+    float *ref = NULL, *pcm = NULL;
+    size_t nplain, ntag = 0, frames = 0, got = 0;
+    int sr = 0, ch = 0, i;
+    plain = (uint8_t *)calloc((size_t)FB * NFR, 1u);
+    if (!plain) return -1;
+    nplain = (size_t)FB * NFR;
+    for (i = 0; i < NFR; i++) memcpy(plain + (size_t)i * FB, hdr, 4);
+    if (sauti_mp3_decode_layer2(plain, nplain, &ref, &frames, &sr, &ch) != 0 || !ref || frames != (size_t)NFR * SPF ||
+        sr != 48000 || ch != 1) {
+        fprintf(stderr, "znaczniki: ciche ramki Layer II\n");
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    memset(id3, 0, sizeof id3);
+    memcpy(id3, "TAG", 3);
+    memcpy(id3 + 3, plain, FB);
+    tagged = append_bytes(plain, nplain, id3, sizeof id3, &ntag);
+    if (!tagged || pcm_matches_layer2("id3v1", tagged, ntag, ref, frames, sr, ch) != 0) {
+        free(tagged);
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    free(tagged);
+    memcpy(extra, plain, FB);
+    memset(extra + FB, 0, 32);
+    memcpy(extra + FB, "APETAGEX", 8);
+    put_le32(extra + FB + 8, 2000u);
+    put_le32(extra + FB + 12, (uint32_t)FB + 32u);
+    put_le32(extra + FB + 16, 1u);
+    tagged = append_bytes(plain, nplain, extra, sizeof extra, &ntag);
+    if (!tagged || pcm_matches_layer2("ape", tagged, ntag, ref, frames, sr, ch) != 0) {
+        free(tagged);
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    free(tagged);
+    mid = append_bytes(plain, nplain, plain, FB, &ntag);
+    tagged = mid ? append_bytes(mid, ntag, id3, sizeof id3, &ntag) : NULL;
+    free(mid);
+    if (!tagged || sauti_mp3_decode_layer2(tagged, ntag, &pcm, &got, &sr, &ch) != 0 || !pcm || got != frames + SPF ||
+        memcmp(pcm, ref, frames * sizeof(float)) != 0 || check_stream("przed-tag", tagged, ntag, pcm, got, ch) != 0) {
+        fprintf(stderr, "znaczniki: ramka przed TAG (Layer II)\n");
+        free(pcm);
+        free(tagged);
+        free(ref);
+        free(plain);
+        return -1;
+    }
+    free(pcm);
+    free(tagged);
+    free(ref);
+    free(plain);
+    printf("  znaczniki końcowe: PCM bez zmian\n");
+    return 0;
+}
+
 int main(void) {
     const char *dir = "/tmp/sauti-mp2-layer2";
     uint8_t junk[64];
@@ -1442,6 +1642,7 @@ int main(void) {
         free(pcm);
         return 1;
     }
+    if (trailing_tags() != 0) return 1;
     if (free_l2_ceilings() != 0) return 1;
     if (one_cfg(dir, "a48m64", 48000, 1, 64000) != 0) g_fail = 1;
     if (one_cfg(dir, "a48m128", 48000, 1, 128000) != 0) g_fail = 1;
@@ -1477,8 +1678,13 @@ int main(void) {
     if (one_joint(dir, "j22s80", 22050, 80000, 0, 0) != 0) g_fail = 1;
     if (one_joint(dir, "j24s96", 24000, 96000, 0, 1) != 0) g_fail = 1;
     if (one_joint(dir, "j32w160", 32000, 160000, 1, 3) != 0) g_fail = 1;
+    if (one_dual(dir, "d48s192", 48000, 192000) != 0) g_fail = 1;
+    if (one_dual(dir, "d44s192", 44100, 192000) != 0) g_fail = 1;
+    if (one_dual(dir, "d32s192", 32000, 192000) != 0) g_fail = 1;
+    if (one_dual(dir, "d22s80", 22050, 80000) != 0) g_fail = 1;
     if (one_m25(dir, "m11", 11025, 0, 3, 0, 64, 8, 0, 0) != 0) g_fail = 1;
     if (one_m25(dir, "s8", 8000, 2, 0, 0, 160, 14, 0, 0) != 0) g_fail = 1;
+    if (one_m25(dir, "d8", 8000, 2, 2, 0, 160, 14, 0, 0) != 0) g_fail = 1;
     if (one_m25(dir, "j12", 12000, 1, 1, 1, 128, 12, 0, 0) != 0) g_fail = 1;
     if (one_m25(dir, "p11", 11025, 0, 3, 0, 64, 8, 1, 0) != 0) g_fail = 1;
     if (one_m25(dir, "c12", 12000, 1, 3, 0, 96, 10, 0, 1) != 0) g_fail = 1;

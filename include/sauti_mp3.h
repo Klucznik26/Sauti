@@ -21,20 +21,24 @@ void sauti_mp3_free(SautiMp3 *m);
    z następnego nagłówka; sama jedna ramka albo bitrate ponad 640 kb/s
    jest odrzucany. Zła suma CRC-16 (11172-3: dolne 16 bitów nagłówka i side
    info) nie kończy pliku: ta ramka jest ciszą długich bloków, a jej main
-   data wchodzi do zbiornika. */
+   data wchodzi do zbiornika. Końcowy ID3v1 (128 B od „TAG”) i poprawna
+   stopka APEv2 nie wchodzą w ten odczyt; zła albo za duża stopka zostaje. */
 int sauti_mp3_decode_mpeg1(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels);
-/* To samo, plus MPEG-2 i MPEG-2.5 Layer III (576 próbek na ramkę). */
+/* To samo, plus MPEG-2 i MPEG-2.5 Layer III (576 próbek na ramkę).
+   Kolejna ramka może mieć inny bitrate. Częstotliwość i liczba kanałów zostają.
+   Dual channel (mode 2) ma dwa kanały i tę samą informację poboczną co stereo. */
 int sauti_mp3_decode_layer3(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels);
 /* Layer II, 1152 próbek na ramkę. MPEG-1: 32 / 44,1 / 48 kHz. MPEG-2: 22,05 /
    24 / 16 kHz. MPEG-2.5: 11,025 / 12 / 8 kHz, ta sama tablica alokacji co
    MPEG-2. Ten odczyt jest jednorazowy i odrzuca inne warstwy. Strumień
    sauti_mp3_open czyta też Layer II. CRC-16 (11172-3) obejmuje bajty 3–4
    nagłówka, alokację i scfsi. Zła suma daje ciszę tej ramki i nie kończy
-   pliku. Free format bierze długość z następnego nagłówka (slot 1 bajt).
+   pliku. Dual channel ma składnię stereo: dwa kanały, osobna alokacja na całe
+   sblimit. Free format bierze długość z następnego nagłówka (slot 1 bajt).
    W MPEG-1 idzie tablicą B.2a przy 48 kHz i B.2b przy 44,1 oraz 32 kHz,
    a sufit to 384 kb/s. W MPEG-2 i MPEG-2.5 sufit to 160 kb/s.
-   Sama jedna ramka jest odrzucana. Warstwa I jest odrzucana. *pcm i *frames
-   jak wyżej. */
+   Sama jedna ramka jest odrzucana. Warstwa I jest odrzucana. Końcowy ID3v1
+   i poprawna stopka APEv2 nie wchodzą w ten odczyt. *pcm i *frames jak wyżej. */
 int sauti_mp3_decode_layer2(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels);
 /* Layer I, 384 próbki na ramkę. MPEG-1: 32 / 44,1 / 48 kHz. MPEG-2: 22,05 /
    24 / 16 kHz. MPEG-2.5: 11,025 / 12 / 8 kHz, ta sama alokacja 4-bitowa i
@@ -46,6 +50,7 @@ int sauti_mp3_decode_layer2(const uint8_t *data, size_t n, float **pcm, size_t *
    nagłówka tej samej wersji i częstotliwości. Slot ma 4 bajty, padding dodaje
    jeden slot. Szukanie kończy się na ramce najwyższego bitrate tabeli
    (MPEG-1 448 kb/s, MPEG-2 i 2.5 256 kb/s). Sama jedna ramka jest odrzucana.
+   Końcowy ID3v1 i poprawna stopka APEv2 nie wchodzą w ten odczyt.
    *pcm i *frames jak wyżej. */
 int sauti_mp3_decode_layer1(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels);
 
@@ -56,7 +61,8 @@ int sauti_mp3_decode_layer1(const uint8_t *data, size_t n, float **pcm, size_t *
    obcięciu. Zła CRC ramki daje ciszę i nie zmienia tej długości. Free format
    jest w Layer III, Layer I oraz w Layer II. W Layer I slot ma 4 bajty,
    w Layer II jeden bajt. MPEG-1 Layer II free format idzie tablicą B.2a
-   przy 48 kHz i B.2b przy 44,1 oraz 32 kHz. */
+   przy 48 kHz i B.2b przy 44,1 oraz 32 kHz. Indeks ramek pomija końcowy
+   ID3v1 i poprawną stopkę APEv2. */
 typedef struct SautiMp3Stream SautiMp3Stream;
 SautiMp3Stream *sauti_mp3_open(const uint8_t *data, size_t n, int *sample_rate, int *channels, uint64_t *frames);
 size_t sauti_mp3_read(SautiMp3Stream *s, float *dst, size_t frames);

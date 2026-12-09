@@ -6,6 +6,7 @@
    warstwę I, II albo III. Znacznik Xing zostaje przy Layer III. Free format
    jest w Layer III, Layer I oraz w Layer II. W MPEG-1 free format idzie
    tablicą B.2a przy 48 kHz i B.2b przy 44,1 oraz 32 kHz.
+   Końcowy ID3v1 i poprawna stopka APEv2 odpadają przed skanem.
    Gorące sumy syntezy: sauti_mp3_dot_asm i sauti_mp3_stride_sum_asm. */
 #include "sauti_mp3.h"
 
@@ -1050,6 +1051,29 @@ static size_t skip_id3v2(const uint8_t *data, size_t n) {
     return total;
 }
 
+/* Długość audio bez końcowego ID3v1 i bez stopki APEv2.
+   Najpierw 128 B „TAG”, potem stopka: wersja 1000 albo 2000, rozmiar to pola
+   razem ze stopką (bez nagłówka), rozmiar mieści się przed nią, pól jest
+   co najwyżej 4096, bit 0x20000000 zgaszony. Inna stopka nie skraca bufora
+   i nie sięga przed jego początek. */
+static size_t audio_limit(const uint8_t *data, size_t n) {
+    size_t end = n;
+    uint32_t version, size, count, flags;
+    size_t foot;
+    if (!data) return 0;
+    if (end >= 128 && memcmp(data + end - 128, "TAG", 3) == 0) end -= 128;
+    if (end < 32 || memcmp(data + end - 32, "APETAGEX", 8) != 0) return end;
+    foot = end - 32;
+    version = (uint32_t)data[foot + 8] | ((uint32_t)data[foot + 9] << 8) | ((uint32_t)data[foot + 10] << 16) | ((uint32_t)data[foot + 11] << 24);
+    size = (uint32_t)data[foot + 12] | ((uint32_t)data[foot + 13] << 8) | ((uint32_t)data[foot + 14] << 16) | ((uint32_t)data[foot + 15] << 24);
+    count = (uint32_t)data[foot + 16] | ((uint32_t)data[foot + 17] << 8) | ((uint32_t)data[foot + 18] << 16) | ((uint32_t)data[foot + 19] << 24);
+    flags = (uint32_t)data[foot + 20] | ((uint32_t)data[foot + 21] << 8) | ((uint32_t)data[foot + 22] << 16) | ((uint32_t)data[foot + 23] << 24);
+    if ((version == 1000u || version == 2000u) && size >= 32u && count <= 4096u && (flags & 0x20000000u) == 0 &&
+        (size_t)(size - 32u) <= foot)
+        end = foot - (size_t)(size - 32u);
+    return end;
+}
+
 /* 1 = ta pozycja jest ramką do zdekodowania, 0 = przesuń się o bajt, -1 = koniec.
    *free_base to rozmiar ramki free format bez paddingu; 0 dopóki go nie znamy. */
 static int consider_frame(const uint8_t *data, size_t n, size_t off, int any, int allow_lsf, int have_fmt, int sr, int ch, int *free_base, Hdr *h) {
@@ -1140,6 +1164,7 @@ static int decode_layer3(const uint8_t *data, size_t n, float **pcm, size_t *fra
     *sample_rate = 0;
     *channels = 0;
     if (!data || n == 0) return -1;
+    n = audio_limit(data, n);
     m = sauti_mp3_new();
     if (!m) return -1;
     off = skip_id3v2(data, n);
@@ -1312,6 +1337,7 @@ SautiMp3Stream *sauti_mp3_open(const uint8_t *data, size_t n, int *sample_rate, 
         return NULL;
     }
     s->data = data;
+    n = audio_limit(data, n);
     s->n = n;
     off = skip_id3v2(data, n);
     while (off + 4 <= n) {
@@ -1919,6 +1945,7 @@ int sauti_mp3_decode_layer2(const uint8_t *data, size_t n, float **pcm, size_t *
     *sample_rate = 0;
     *channels = 0;
     if (!data || n < 4 || !l2_tables_ok()) return -1;
+    n = audio_limit(data, n);
     m = sauti_mp3_new();
     if (!m) return -1;
     for (i = 0; i < 64; i++) scale[i] = (float)exp2((3.0 - (double)i) / 3.0);
@@ -2254,6 +2281,7 @@ int sauti_mp3_decode_layer1(const uint8_t *data, size_t n, float **pcm, size_t *
     *sample_rate = 0;
     *channels = 0;
     if (!data || n < 4) return -1;
+    n = audio_limit(data, n);
     m = sauti_mp3_new();
     if (!m) return -1;
     for (i = 0; i < 64; i++) scale[i] = (float)exp2((3.0 - (double)i) / 3.0);
