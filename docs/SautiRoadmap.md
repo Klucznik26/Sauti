@@ -27,7 +27,7 @@ Przy każdej zmianie wpisu: status słowny i data YYYY-MM-DD. Brak danych nie je
 
 ## 2. Rejestr formatów i odmian
 
-44 pozycje inwentaryzacyjne, nie 44 niezależne kodeki ani 44 gotowe dekodery. MPT/MPD/MD1/MD2 to jedna rodzina; podobnie AIFF/AIFF-C, DVS/DVSM i MOD/WOW. Profile AAC są rozwinięciem jednego wiersza. Banki D8/D15 nie są osobnymi utworami. WavPack i MIDI nie mają tu potwierdzonej pełnej integracji z domyślnym rejestrem. Własność implementacji i udział ASM/C wymagają odrębnego pomiaru dla każdego modułu.
+47 pozycji inwentaryzacyjnych, nie 47 niezależnych kodeków ani 47 gotowych dekoderów. YMT1/YMT2 to jedna rodzina trackerowa; MIX1 to osobny format próbek. MPT/MPD/MD1/MD2 to jedna rodzina; podobnie AIFF/AIFF-C, DVS/DVSM i MOD/WOW. Profile AAC są rozwinięciem jednego wiersza. Banki D8/D15 nie są osobnymi utworami. WavPack i MIDI nie mają tu potwierdzonej pełnej integracji z domyślnym rejestrem. Własność implementacji i udział ASM/C wymagają odrębnego pomiaru dla każdego modułu.
 
 | # | Format | Status | Zakres i otwarte sprawy | Źródło |
 |---:|---|---|---|---|
@@ -62,7 +62,7 @@ Przy każdej zmianie wpisu: status słowny i data YYYY-MM-DD. Brak danych nie je
 | 29 | MPD | <span style="color: orange;">w toku (wczesny etap) 2026-12-08</span> | wspólny silnik MPT; pełne PCM i publiczny adapter otwarte | [Dokumentacja](MPT_COMPLETENESS_PLAN.md) |
 | 30 | MD1 | <span style="color: orange;">w toku (wczesny etap) 2026-12-08</span> | próbki cyfrowe i model zegara; pełny odbiór odtwarzania | [Dokumentacja](MPT_COMPLETENESS_PLAN.md) |
 | 31 | MD2 | <span style="color: orange;">w toku (wczesny etap) 2026-12-08</span> | melodia, sampler i sterowanie; pełny INIT/czas/PCM otwarte | [Dokumentacja](MPT_COMPLETENESS_PLAN.md) |
-| 32 | YM | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-09</span> | odtwarzanie podstawowe przyjęte 2026-10-27; tagi YM5/YM6 przez publiczne API oraz stały fuzzer surowych YM ukończone i zweryfikowane. **W bibliotece nieukończony:** natywne LHA/LH5 z testami, weryfikacja referencyjna i odbiór; oznaczenie `experimental` | [Dokumentacja](YM_SUPPORT_STATUS.md) |
+| 32 | YM | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-09</span> | YM2/3/3b/5/6; podstawowe odtwarzanie przyjęte 2026-10-27; tagi, natywne LHA poziomu 0 LH0/LH5, publiczne API NASM i stałe fuzzery zweryfikowane. Porównanie ze ST-Sound wykonane, różnice syntezy udokumentowane. Pozostały pełny test API Portable C, odbiór zakresu i odsłuch, decyzja o wyższych poziomach LHA oraz statusie `experimental`. MIX1 i YMT1/2 odrębne pozycje. | [Dokumentacja](YM_SUPPORT_STATUS.md) |
 | 33 | AVR | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | PCM 8/16, rzeczywiste pliki bitowo; 12/14 bit i pętle niepełne | [Dokumentacja](../src/decoders/retro/atari/README.md) |
 | 34 | DVS | <span style="color: #006A4E;">wykonane 2026-12-08</span> | **ukończony** razem z DVSM (jeden format i moduł); granice w dokumentacji | [Dokumentacja](DVS.md) |
 | 35 | DVSM | <span style="color: #006A4E;">wykonane 2026-12-08</span> | **ukończony**: Pack 0/2/4/5, tagi; 39 prawdziwych plików bit w bit; Voice mono i warianty bez próbek przyjęte jako granice | [Dokumentacja](DVS.md) |
@@ -75,6 +75,9 @@ Przy każdej zmianie wpisu: status słowny i data YYYY-MM-DD. Brak danych nie je
 | 42 | WOW | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | 8 kanałów, wspólny replay MOD; odbiór wariantów | [Dokumentacja](../src/decoders/retro/amiga/README.md) |
 | 43 | VOC | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | PCM; Creative ADPCM i powtórzenia odrzucane | [Dokumentacja](../README.md) |
 | 44 | MIDI | Do audytu — 2026-12-08 | adapter istnieje; zakres SMF, syntezy i testów wymaga audytu | [Dokumentacja](MAKTABASAUTI_API.md) |
+| 45 | MIX1 | <span style="color: purple;">pomysł 2026-12-09</span> | ST-Sound, odtwarzanie i miksowanie bloków próbek cyfrowych; sygnatura potwierdzona w Union Tcb 2.ym; dekoder nierozpoczęty; przewidywane współdzielenie natywnego LH5 | [Dokumentacja](YM_SUPPORT_STATUS.md) |
+| 46 | YMT1 | <span style="color: purple;">pomysł 2026-12-09</span> | ST-Sound, tracker próbek; sygnatura potwierdzona w YMKNUCK.YM; zakres głosów, efektów i PCM do audytu; dekoder nierozpoczęty | [Dokumentacja](YM_SUPPORT_STATUS.md) |
+| 47 | YMT2 | <span style="color: purple;">pomysł 2026-12-09</span> | Pokrewna odmiana trackerowa YMT1; specyfikacja i różnice wersji do audytu; dekoder nierozpoczęty | [Dokumentacja](YM_SUPPORT_STATUS.md) |
 
 ## 3. Rodzina MPEG-4 Audio — szczegóły AAC
 
@@ -132,3 +135,6 @@ ADTS, ADIF, LOAS/LATM, MP4/M4A/fMP4, Matroska, MPEG-TS, FLV, MPEG-4 AudioVM, Ogg
 - <span style="color: navy;">w toku 2026-12-08</span> — sprawdzenie YM: nie można go oznaczyć jako ukończonego dla biblioteki ([YM_SUPPORT_STATUS.md](YM_SUPPORT_STATUS.md)).
 - <span style="color: #006A4E;">wykonane 2026-12-09</span> — metadane YM5/YM6 w bibliotece: publiczne API i regresje PASS, w tym ASan/UBSan/LeakSanitizer. Zamknięto tylko etap metadanych ([YM_SUPPORT_STATUS.md](YM_SUPPORT_STATUS.md)).
 - <span style="color: #006A4E;">wykonane 2026-12-09</span> — stały fuzzer surowych YM: NASM i portable C, łącznie 12 625 971 przebiegów bez zgłoszonych awarii i błędów sanitizerów. Nie obejmuje natywnego LHA/LH5 ani pełnego publicznego API ([YM_SUPPORT_STATUS.md](YM_SUPPORT_STATUS.md)).
+
+- <span style="color: navy;">w toku (zaawansowany etap) 2026-12-09</span> — natywny LHA/LH5 poziomu 0: integracja, regresje, 17 152 726 przebiegów długiego fuzzingu i identyczny WAV ANCOOL1 z wejścia surowego i skompresowanego. Porównanie PSG ze ST-Sound udokumentowane; odbiór YM nadal otwarty.
+- <span style="color: purple;">pomysł 2026-12-09</span> — na wniosek właściciela dodano MIX1, YMT1 i YMT2 jako osobne pozycje przyszłych prac, bez rozpoczęcia implementacji. Dwie sygnatury rozpoznano po prawidłowej dekompresji LH5; nie są błędami dekodowania YM2149. Rejestr liczy 47 pozycji.
