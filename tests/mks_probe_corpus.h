@@ -169,26 +169,26 @@ static inline void corpus_add_synthetic(corpus_t *c) {
         size_t k;
         memset(&m, 0, sizeof m);
         for (k = 0; k < 8; k++) { mk_u8(&m, 0xFF); mk_u8(&m, 0xFB); mk_u8(&m, 0x90); mk_u8(&m, 0x00); mk_zero(&m, 413); if (k == 3) m.b[m.n - 413 + 0] = 0; }
-        corpus_add(c, "syn.mp3", "mp3-minimp3", m.b, m.n);
+        corpus_add(c, "syn.mp3", "mp3", m.b, m.n);
         {
             mkbuf_t t; memset(&t, 0, sizeof t);
             mk_str(&t, "ID3"); mk_u8(&t, 3); mk_u8(&t, 0); mk_u8(&t, 0); mk_u8(&t, 0); mk_u8(&t, 0); mk_u8(&t, 0); mk_u8(&t, 20); mk_zero(&t, 20);
             mk_put(&t, m.b, 6 * 417);
-            corpus_add(c, "syn_id3v2.mp3", "mp3-minimp3", t.b, t.n);
+            corpus_add(c, "syn_id3v2.mp3", "mp3", t.b, t.n);
             memset(&t, 0, sizeof t);
             mk_put(&t, m.b, 6 * 417); mk_str(&t, "TAG"); mk_zero(&t, 125);
-            corpus_add(c, "syn_id3v1.mp3", "mp3-minimp3", t.b, t.n);
+            corpus_add(c, "syn_id3v1.mp3", "mp3", t.b, t.n);
             memset(&t, 0, sizeof t);
             for (k = 0; k < 12; k++) { mk_put(&t, m.b + (k % 8) * 417, 417); }
             mk_zero(&t, 40); mk_str(&t, "APETAGEX"); mk_le32(&t, 2000); mk_le32(&t, 40); mk_zero(&t, 12);
-            corpus_add(c, "syn_ape.mp3", "mp3-minimp3", t.b, t.n);
+            corpus_add(c, "syn_ape.mp3", "mp3", t.b, t.n);
             memset(&t, 0, sizeof t);                                                                                          /* APEv2 z rozmiarem >= 2^31 (UB w oryginalnym minimp3) */
             for (k = 0; k < 12; k++) { mk_put(&t, m.b + (k % 8) * 417, 417); }
             mk_zero(&t, 40); mk_str(&t, "APETAGEX"); mk_le32(&t, 2000); mk_le32(&t, 0xFF000000u); mk_zero(&t, 12);
-            corpus_add(c, "syn_ape_huge.mp3", "mp3-minimp3", t.b, t.n);
+            corpus_add(c, "syn_ape_huge.mp3", "mp3", t.b, t.n);
             memset(&t, 0, sizeof t);
             mk_str(&t, "ID3"); mk_u8(&t, 4); mk_zero(&t, 3); mk_u8(&t, 0x7f); mk_u8(&t, 0x7f); mk_u8(&t, 0x7f); mk_u8(&t, 0x7f); mk_zero(&t, 8);   /* tylko etykieta, rozmiar ogromny */
-            corpus_add(c, "syn_id3_only.mp3", "mp3-minimp3", t.b, t.n);
+            corpus_add(c, "syn_id3_only.mp3", "mp3", t.b, t.n);
             memset(&t, 0, sizeof t);                                                                                          /* "free format": bitrate 0 */
             for (k = 0; k < 6; k++) { mk_u8(&t, 0xFF); mk_u8(&t, 0xFB); mk_u8(&t, 0x00); mk_u8(&t, 0x00); mk_zero(&t, 300); }
             corpus_add(c, "syn_freeformat.mp3", NULL, t.b, t.n);
@@ -242,7 +242,7 @@ static inline void corpus_add_synthetic(corpus_t *c) {
 static inline const char *corpus_owner_for(const char *path) {
     static const struct { const char *suffix, *owner; } map[] = {
         { "lc.aac", "aac-adts" }, { "m51.aac", "aac-adts" }, { "lc_mono.aac", "aac-adts" }, { "he1.aac", "aac-adts" }, { "he2.aac", "aac-adts" }, { "he1_mono.aac", "aac-adts" }, { "lc.loas", "aac-loas" }, { "lc_mono.loas", "aac-loas" }, { "he2.loas", "aac-loas" }, { "lc.adif", "aac-adif" }, { "lc_mono.adif", "aac-adif" }, { "lc.m4a", "aac-mp4" }, { "lc_mono.m4a", "aac-mp4" }, { "he2.m4a", "aac-mp4" }, { "lc_frag.m4a", "aac-mp4" }, { "he1.m4a", "aac-mp4" }, { "he1.loas", "aac-loas" }, { "he1.adif", "aac-adif" },
-        { "probe_real.flac", "flac-drflac" }, { "probe_real.ogg", "vorbis" }, { "probe_real.mp3", "mp3-minimp3" }, { "probe_real.wav", "wav-pcm" },
+        { "probe_real.flac", "flac-drflac" }, { "probe_real.ogg", "vorbis" }, { "probe_real.mp3", "mp3" }, { "probe_real.wav", "wav-pcm" },
         { "probe_real.aiff", "aiff-pcm" }, { "probe_real.voc", "creative-voc-pcm" }
     };
     size_t i, n = strlen(path);

@@ -229,7 +229,7 @@ static const maktabasauti_codec_t codec_ym={
     MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL|MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_HAS_TAGS,0u,&meta_ym,
     legacy_probe,legacy_open,legacy_read,legacy_seek,legacy_reset,NULL,legacy_ym_tag,NULL,NULL,legacy_close,{NULL},{NULL}
 };
-LEGACY(mp3,    sauti_decoder_mp3_ops,               "mp3-minimp3",                  "MPEG audio layer III",                 "maktabasauti_legacy", "mp3",    "mp3",   "",         0, 0u);
+LEGACY(mp3,    sauti_decoder_mp3_ops,               "mp3",                          "MPEG audio layers I, II and III",      "maktabasauti_legacy", "mp3",    "mp3",   "",         0, 0u);
 
 extern const maktabasauti_codec_t maktabasauti_aac_adts_desc;
 extern const maktabasauti_codec_t maktabasauti_aac_loas_desc;

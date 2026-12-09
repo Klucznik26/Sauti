@@ -1,5 +1,6 @@
 /* Rownowaznosc przenosnych jader w C (src/portable) z jadrami NASM: te same losowe i brzegowe wejscia, wyniki IDENTYCZNE bit w bit (kod zwrotu, bufory wyjsciowe, parametry wskaznikowe).
  * Wejscia sa deterministyczne (xorshift); kazdy przypadek wykonuje obie wersje na kopiach tych samych danych. */
+#include "sauti_mp3.h"
 #include "sauti_aac_dequant.h"
 #include "sauti_aac_headers.h"
 #include "sauti_aac_huffman.h"
@@ -39,6 +40,11 @@ PAIR(void, sauti_ym_env_init_asm, (void *, uint32_t))
 PAIR(uint32_t, sauti_ym_env_step_asm, (void *, uint32_t, uint32_t))
 PAIR(uint32_t, sauti_ym_env_counter_asm, (void *, uint32_t, uint32_t))
 PAIR(float, sauti_ym_drum_sample_asm, (const uint8_t *, uint32_t))
+CONLY(float, sauti_mp3_dot_asm, (const float *, const float *, size_t))
+CONLY(float, sauti_mp3_stride_sum_asm, (const float *, size_t, size_t))
+CONLY(float, sauti_mp3_imdct_row_asm, (const float *, const float *, size_t))
+CONLY(void, sauti_mp3_overlap18_asm, (float *, const float *, const float *, float *))
+CONLY(void, sauti_mp3_antialias_asm, (float *, const float *, const float *, int))
 
 static int g_fail;
 static long g_cases;
@@ -265,8 +271,128 @@ static void t_ym(void) {
     }
     for (b = 0; b < 256; b++) for (attr = 0; attr < 8; attr++) { uint8_t v = (uint8_t)b; const float x = sauti_ym_drum_sample_asm(&v, attr), y = sauti_ym_drum_sample_asm_c(&v, attr); CHECK(feq(x, y), "drum byte=%u attr=%u: %.9g/%.9g", b, attr, (double)x, (double)y); }
 }
+static void t_mp3(void) {
+    int it;
+    for (it = 0; it < 2000; it++) {
+        float a[64], b[64];
+        size_t n = rn(5) == 0 ? rn(3) : rn(65);
+        size_t stride = 1u + rn(8);
+        size_t ns = rn(5) == 0 ? 0u : 1u + rn(8);
+        float r1, r2;
+        fill(a, 64);
+        fill(b, 64);
+        r1 = sauti_mp3_dot_asm(a, b, n);
+        r2 = sauti_mp3_dot_asm_c(a, b, n);
+        CHECK(feq(r1, r2), "mp3 dot n=%zu", n);
+        r1 = sauti_mp3_stride_sum_asm(a, stride, ns);
+        r2 = sauti_mp3_stride_sum_asm_c(a, stride, ns);
+        CHECK(feq(r1, r2), "mp3 stride n=%zu st=%zu", ns, stride);
+    }
+    CHECK(feq(sauti_mp3_dot_asm(NULL, NULL, 4), sauti_mp3_dot_asm_c(NULL, NULL, 4)), "mp3 dot null");
+    CHECK(feq(sauti_mp3_stride_sum_asm(NULL, 1, 4), sauti_mp3_stride_sum_asm_c(NULL, 1, 4)), "mp3 sum null");
+    {
+        float z[4] = {1.0f, 2.0f, 3.0f, 4.0f};
+        CHECK(feq(sauti_mp3_dot_asm(z, z, 0), sauti_mp3_dot_asm_c(z, z, 0)), "mp3 dot n0");
+        CHECK(feq(sauti_mp3_stride_sum_asm(z, 2, 0), sauti_mp3_stride_sum_asm_c(z, 2, 0)), "mp3 sum n0");
+    }
+    for (it = 0; it < 2000; it++) {
+        float x[64], c[64];
+        size_t n = rn(6) == 0 ? (size_t)rn(4) : (rn(3) == 0 ? 18u : (rn(2) ? 6u : 1u + rn(36)));
+        float r1, r2;
+        fill(x, 64);
+        fill(c, 64);
+        r1 = sauti_mp3_imdct_row_asm(x, c, n);
+        r2 = sauti_mp3_imdct_row_asm_c(x, c, n);
+        CHECK(feq(r1, r2), "mp3 imdct n=%zu", n);
+    }
+    CHECK(feq(sauti_mp3_imdct_row_asm(NULL, NULL, 18), sauti_mp3_imdct_row_asm_c(NULL, NULL, 18)), "mp3 imdct null");
+    {
+        float z[4] = {1.0f, -2.0f, 0.5f, 0.25f};
+        CHECK(feq(sauti_mp3_imdct_row_asm(z, z, 0), sauti_mp3_imdct_row_asm_c(z, z, 0)), "mp3 imdct n0");
+        CHECK(feq(sauti_mp3_imdct_row_asm(z, z, 4), sauti_mp3_imdct_row_asm_c(z, z, 4)), "mp3 imdct n4");
+    }
+    for (it = 0; it < 2000; it++) {
+        float ov1[18], ov2[18], y[36], win[36], t1[18], t2[18];
+        fill(ov1, 18);
+        memcpy(ov2, ov1, sizeof ov1);
+        fill(y, 36);
+        fill(win, 36);
+        fill(t1, 18);
+        memcpy(t2, t1, sizeof t1);
+        sauti_mp3_overlap18_asm(ov1, y, win, t1);
+        sauti_mp3_overlap18_asm_c(ov2, y, win, t2);
+        CHECK(memcmp(ov1, ov2, sizeof ov1) == 0 && memcmp(t1, t2, sizeof t1) == 0, "mp3 overlap");
+    }
+    {
+        float ov[18], y[36], win[36], t[18];
+        float ov0[18], y0[36], win0[36], t0[18];
+        fill(ov, 18);
+        fill(y, 36);
+        fill(win, 36);
+        fill(t, 18);
+        memcpy(ov0, ov, sizeof ov);
+        memcpy(y0, y, sizeof y);
+        memcpy(win0, win, sizeof win);
+        memcpy(t0, t, sizeof t);
+        sauti_mp3_overlap18_asm(NULL, y, win, t);
+        sauti_mp3_overlap18_asm(ov, NULL, win, t);
+        sauti_mp3_overlap18_asm(ov, y, NULL, t);
+        sauti_mp3_overlap18_asm(ov, y, win, NULL);
+        sauti_mp3_overlap18_asm(NULL, NULL, NULL, NULL);
+        sauti_mp3_overlap18_asm_c(NULL, y, win, t);
+        sauti_mp3_overlap18_asm_c(ov, NULL, win, t);
+        sauti_mp3_overlap18_asm_c(ov, y, NULL, t);
+        sauti_mp3_overlap18_asm_c(ov, y, win, NULL);
+        sauti_mp3_overlap18_asm_c(NULL, NULL, NULL, NULL);
+        CHECK(memcmp(ov, ov0, sizeof ov) == 0 && memcmp(y, y0, sizeof y) == 0 &&
+              memcmp(win, win0, sizeof win) == 0 && memcmp(t, t0, sizeof t) == 0,
+              "mp3 overlap null");
+    }
+    for (it = 0; it < 2000; it++) {
+        float xr1[576], xr2[576], cs[8], ca[8];
+        int nsb = (int)rn(32);
+        fill(xr1, 576);
+        memcpy(xr2, xr1, sizeof xr1);
+        fill(cs, 8);
+        fill(ca, 8);
+        sauti_mp3_antialias_asm(xr1, cs, ca, nsb);
+        sauti_mp3_antialias_asm_c(xr2, cs, ca, nsb);
+        CHECK(memcmp(xr1, xr2, sizeof xr1) == 0, "mp3 aa nsb=%d", nsb);
+    }
+    {
+        float xr[576], xr0[576], cs[8], ca[8];
+        fill(xr, 576);
+        memcpy(xr0, xr, sizeof xr);
+        fill(cs, 8);
+        fill(ca, 8);
+        sauti_mp3_antialias_asm(xr, cs, ca, 0);
+        sauti_mp3_antialias_asm(xr, cs, ca, -1);
+        sauti_mp3_antialias_asm_c(xr, cs, ca, 0);
+        sauti_mp3_antialias_asm_c(xr, cs, ca, -5);
+        CHECK(memcmp(xr, xr0, sizeof xr) == 0, "mp3 aa nsb<=0");
+    }
+    {
+        float xr[576], xr0[576], cs[8], ca[8], cs0[8], ca0[8];
+        fill(xr, 576);
+        fill(cs, 8);
+        fill(ca, 8);
+        memcpy(xr0, xr, sizeof xr);
+        memcpy(cs0, cs, sizeof cs);
+        memcpy(ca0, ca, sizeof ca);
+        sauti_mp3_antialias_asm(NULL, cs, ca, 31);
+        sauti_mp3_antialias_asm(xr, NULL, ca, 31);
+        sauti_mp3_antialias_asm(xr, cs, NULL, 31);
+        sauti_mp3_antialias_asm(NULL, NULL, NULL, 31);
+        sauti_mp3_antialias_asm_c(NULL, cs, ca, 31);
+        sauti_mp3_antialias_asm_c(xr, NULL, ca, 31);
+        sauti_mp3_antialias_asm_c(xr, cs, NULL, 31);
+        sauti_mp3_antialias_asm_c(NULL, NULL, NULL, 1);
+        CHECK(memcmp(xr, xr0, sizeof xr) == 0 && memcmp(cs, cs0, sizeof cs) == 0 &&
+              memcmp(ca, ca0, sizeof ca) == 0, "mp3 aa null");
+    }
+}
 int main(void) {
-    t_huffman(); t_dequant(); t_window(); t_imdct(); t_spectral(); t_headers(); t_psmix(); t_avr(); t_dvsm(); t_ym();
+    t_huffman(); t_dequant(); t_window(); t_imdct(); t_spectral(); t_headers(); t_psmix(); t_avr(); t_dvsm(); t_ym(); t_mp3();
     printf("portable kernels vs NASM: %s (%ld cases, %d differences)\n", g_fail ? "FAIL" : "PASS", g_cases, g_fail);
     return g_fail ? 1 : 0;
 }
