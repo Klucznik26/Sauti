@@ -1,7 +1,9 @@
 /* Layer I MPEG-1, MPEG-2 i MPEG-2.5: własny dekoder kontra ffmpeg mp1float.
    Na tej maszynie nie ma kodera warstwy I, więc ramki składa ten test.
    Strumień ma dać ten sam PCM co odczyt jednorazowy. Free format jest tą
-   samą ramką z bitrate_index 0; mp1float takiego pliku nie otwiera. */
+   samą ramką z bitrate_index 0; mp1float takiego pliku nie otwiera.
+   Deemfaza: ta sama złożona ramka z emphasis 1 i 3 ma się zgadzać z filtrem
+   dwuliniowym liczonym w teście. Emphasis 2 zostaje bit w bit. */
 #include "sauti_mp3.h"
 
 #include <errno.h>
@@ -1024,6 +1026,157 @@ static int trailing_tags(void) {
     return 0;
 }
 
+static void stamp_l1(uint8_t *p, int fb, int nframes, int emph) {
+    int fr;
+    for (fr = 0; fr < nframes; fr++) {
+        uint8_t *h = p + (size_t)fr * (size_t)fb;
+        h[3] = (uint8_t)((h[3] & 0xFCu) | (emph & 3));
+    }
+}
+
+/* Ten sam filtr co dekoder: stan w double, próbka zapisana jako float. */
+static void ref_emph(float *pcm, size_t frames, int ch, int sr, int mode) {
+    double tz, tp, g, k, a0, b0, b1, a1;
+    int c;
+    if (mode == 1) {
+        tz = 15e-6;
+        tp = 50e-6;
+        g = 1.0;
+    } else {
+        double w0 = 3000.0;
+        tp = 1.0 / w0;
+        tz = 1.0 / (w0 * sqrt(75.0));
+        g = sqrt(75.0);
+    }
+    k = 2.0 * (double)sr;
+    a0 = 1.0 + tp * k;
+    b0 = g * (1.0 + tz * k) / a0;
+    b1 = g * (1.0 - tz * k) / a0;
+    a1 = (1.0 - tp * k) / a0;
+    for (c = 0; c < ch; c++) {
+        double x1 = 0.0, y1 = 0.0;
+        size_t i;
+        for (i = 0; i < frames; i++) {
+            double x = (double)pcm[i * (size_t)ch + (size_t)c];
+            double y = b0 * x + b1 * x1 - a1 * y1;
+            pcm[i * (size_t)ch + (size_t)c] = (float)y;
+            x1 = x;
+            y1 = y;
+        }
+    }
+}
+
+static int emph_one_l1(const struct Cfg *c, int mode) {
+    uint8_t *bytes = NULL, *copy = NULL;
+    float *plain = NULL, *filt = NULL, *expect = NULL;
+    size_t nbyte = 0, frames = 0, fframes = 0, samples;
+    int sr = 0, ch = 0, salt, built = 0, fsr = 0, fch = 0;
+    int chs = channels_of(c->mode);
+    double d, moved;
+    for (salt = 1; salt <= 80; salt++) {
+        int st = build_file(c, salt, 0, &bytes, &nbyte);
+        if (st == 1) continue;
+        if (st != 0) return -1;
+        built = 1;
+        break;
+    }
+    if (!built) return -1;
+    if (sauti_mp3_decode_layer1(bytes, nbyte, &plain, &frames, &sr, &ch) != 0 || !plain || sr != c->rate || ch != chs ||
+        frames != (size_t)NFRAMES * 384u || peak_abs(plain, frames * (size_t)chs) < 1e-3) {
+        fprintf(stderr, "%s: odczyt emphasis 0\n", c->name);
+        free(plain);
+        free(bytes);
+        return -1;
+    }
+    samples = frames * (size_t)chs;
+    copy = (uint8_t *)malloc(nbyte);
+    expect = (float *)malloc(samples * sizeof(float));
+    if (!copy || !expect) {
+        free(expect);
+        free(copy);
+        free(plain);
+        free(bytes);
+        return -1;
+    }
+    memcpy(copy, bytes, nbyte);
+    stamp_l1(copy, c->expect_fb, NFRAMES, mode);
+    if (sauti_mp3_decode_layer1(copy, nbyte, &filt, &fframes, &fsr, &fch) != 0 || !filt || fframes != frames || fch != ch) {
+        fprintf(stderr, "%s: odczyt emphasis %d\n", c->name, mode);
+        free(filt);
+        free(expect);
+        free(copy);
+        free(plain);
+        free(bytes);
+        return -1;
+    }
+    memcpy(expect, plain, samples * sizeof(float));
+    ref_emph(expect, frames, ch, sr, mode);
+    d = max_abs(filt, expect, samples);
+    moved = max_abs(filt, plain, samples);
+    printf("  deemfaza %s emphasis %d  max|d| %.3e  zmiana %.3e\n", c->name, mode, d, moved);
+    if (!(d < 1e-5) || !(moved > 1e-3) || check_stream(c->name, copy, nbyte, filt, frames, ch) != 0) {
+        fprintf(stderr, "%s: filtr emphasis %d\n", c->name, mode);
+        free(filt);
+        free(expect);
+        free(copy);
+        free(plain);
+        free(bytes);
+        return -1;
+    }
+    free(filt);
+    free(expect);
+    free(copy);
+    free(plain);
+    free(bytes);
+    return 0;
+}
+
+static int emphasis_layer1(void) {
+    struct Cfg c44 = {"e44", 0, 44100, 0, 0, 0, 384, 12, 0, 0, 0, 416};
+    struct Cfg c8 = {"e8", 2, 8000, 2, 3, 0, 160, 10, 0, 0, 0, 960};
+    uint8_t *bytes = NULL, *copy = NULL;
+    float *plain = NULL, *same = NULL;
+    size_t nbyte = 0, frames = 0, sframes = 0;
+    int sr = 0, ch = 0, salt, built = 0, ssr = 0, sch = 0;
+    if (emph_one_l1(&c44, 1) != 0 || emph_one_l1(&c44, 3) != 0 || emph_one_l1(&c8, 1) != 0 || emph_one_l1(&c8, 3) != 0)
+        return -1;
+    for (salt = 1; salt <= 80; salt++) {
+        int st = build_file(&c44, salt, 0, &bytes, &nbyte);
+        if (st == 1) continue;
+        if (st != 0) return -1;
+        built = 1;
+        break;
+    }
+    if (!built) return -1;
+    if (sauti_mp3_decode_layer1(bytes, nbyte, &plain, &frames, &sr, &ch) != 0 || !plain) {
+        free(plain);
+        free(bytes);
+        return -1;
+    }
+    copy = (uint8_t *)malloc(nbyte);
+    if (!copy) {
+        free(plain);
+        free(bytes);
+        return -1;
+    }
+    memcpy(copy, bytes, nbyte);
+    stamp_l1(copy, c44.expect_fb, NFRAMES, 2);
+    if (sauti_mp3_decode_layer1(copy, nbyte, &same, &sframes, &ssr, &sch) != 0 || !same || sframes != frames ||
+        memcmp(same, plain, frames * (size_t)ch * sizeof(float)) != 0) {
+        fprintf(stderr, "e44: emphasis 2 ruszyło próbki\n");
+        free(same);
+        free(copy);
+        free(plain);
+        free(bytes);
+        return -1;
+    }
+    free(same);
+    free(copy);
+    free(plain);
+    free(bytes);
+    return 0;
+}
+
 int main(void) {
     static const struct Cfg cfgs[] = {
         {"m48", 0, 48000, 1, 3, 0, 384, 12, 0, 0, 1, 384},
@@ -1055,6 +1208,7 @@ int main(void) {
         return 1;
     }
     if (trailing_tags() != 0) return 1;
+    if (emphasis_layer1() != 0) return 1;
     for (i = 0; i < sizeof cfgs / sizeof cfgs[0]; i++) {
         if (one_cfg(dir, &cfgs[i]) != 0) g_fail = 1;
     }

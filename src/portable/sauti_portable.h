@@ -30,6 +30,9 @@
 #define maktabasauti_mod_voice_add maktabasauti_mod_voice_add_c
 #define sauti_mp3_dot_asm sauti_mp3_dot_asm_c
 #define sauti_mp3_stride_sum_asm sauti_mp3_stride_sum_asm_c
+#define sauti_mp3_imdct_row_asm sauti_mp3_imdct_row_asm_c
+#define sauti_mp3_overlap18_asm sauti_mp3_overlap18_asm_c
+#define sauti_mp3_antialias_asm sauti_mp3_antialias_asm_c
 #endif
 #include <stddef.h>
 #include <stdint.h>

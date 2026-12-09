@@ -3,11 +3,24 @@
 #include <stddef.h>
 #include <stdint.h>
 /* Własny dekoder MPEG audio (warstwy I, II i III). Nie używa minimp3.
-   Gorące sumy syntezy są w NASM (sauti_mp3_synth.asm); odpowiednik w C jest
-   w src/portable. Odtwarzacz idzie przez sauti_decoder_mp3_ops, które woła
-   odczyt strumieniowy poniżej. */
+   Gorące sumy syntezy, wiersz IMDCT, nakładanie okna długiego bloku
+   i antyaliasing są w NASM (sauti_mp3_synth.asm); odpowiednik w C jest
+   w src/portable.
+   Odtwarzacz idzie przez sauti_decoder_mp3_ops, które woła odczyt
+   strumieniowy poniżej. */
 float sauti_mp3_dot_asm(const float *a, const float *b, size_t n);
 float sauti_mp3_stride_sum_asm(const float *p, size_t stride, size_t n);
+/* Suma wiersza IMDCT: (float)Σ (double)x[k]*(double)coef[k], k od 0. n=0 albo
+   pusty wskaźnik daje 0. */
+float sauti_mp3_imdct_row_asm(const float *x, const float *coef, size_t n);
+/* Nakładanie okna długiego bloku, 18 próbek, float: t[i] = ov[i] + y[i]*win[i],
+   ov[i] = y[18+i]*win[18+i]. Pusty wskaźnik nic nie zapisuje. Okno krótkie
+   zostaje w C. */
+void sauti_mp3_overlap18_asm(float *ov, const float *y, const float *win, float *t);
+/* Motylek antyaliasingu, osiem par na podpasmo. Górna próbka to
+   bu*cs - bd*ca, dolna bd*cs + bu*ca. nsb <= 0 albo pusty wskaźnik
+   nic nie zapisuje. */
+void sauti_mp3_antialias_asm(float *xr, const float *cs, const float *ca, int nsb);
 
 typedef struct SautiMp3 SautiMp3;
 SautiMp3 *sauti_mp3_new(void);
@@ -22,11 +35,14 @@ void sauti_mp3_free(SautiMp3 *m);
    jest odrzucany. Zła suma CRC-16 (11172-3: dolne 16 bitów nagłówka i side
    info) nie kończy pliku: ta ramka jest ciszą długich bloków, a jej main
    data wchodzi do zbiornika. Końcowy ID3v1 (128 B od „TAG”) i poprawna
-   stopka APEv2 nie wchodzą w ten odczyt; zła albo za duża stopka zostaje. */
+   stopka APEv2 nie wchodzą w ten odczyt; zła albo za duża stopka zostaje.
+   Emphasis 1 i 3 filtruje PCM po syntezie (50/15 µs oraz J.17). 0 i 2
+   zostawiają próbki. */
 int sauti_mp3_decode_mpeg1(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels);
 /* To samo, plus MPEG-2 i MPEG-2.5 Layer III (576 próbek na ramkę).
    Kolejna ramka może mieć inny bitrate. Częstotliwość i liczba kanałów zostają.
-   Dual channel (mode 2) ma dwa kanały i tę samą informację poboczną co stereo. */
+   Dual channel (mode 2) ma dwa kanały i tę samą informację poboczną co stereo.
+   Emphasis 1 i 3 filtruje PCM po syntezie. Stan filtra przechodzi między ramkami. */
 int sauti_mp3_decode_layer3(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels);
 /* Layer II, 1152 próbek na ramkę. MPEG-1: 32 / 44,1 / 48 kHz. MPEG-2: 22,05 /
    24 / 16 kHz. MPEG-2.5: 11,025 / 12 / 8 kHz, ta sama tablica alokacji co
@@ -38,7 +54,13 @@ int sauti_mp3_decode_layer3(const uint8_t *data, size_t n, float **pcm, size_t *
    W MPEG-1 idzie tablicą B.2a przy 48 kHz i B.2b przy 44,1 oraz 32 kHz,
    a sufit to 384 kb/s. W MPEG-2 i MPEG-2.5 sufit to 160 kb/s.
    Sama jedna ramka jest odrzucana. Warstwa I jest odrzucana. Końcowy ID3v1
-   i poprawna stopka APEv2 nie wchodzą w ten odczyt. *pcm i *frames jak wyżej. */
+   i poprawna stopka APEv2 nie wchodzą w ten odczyt. Emphasis 1 i 3 filtruje
+   PCM po syntezie. MPEG-1 stereo może nieść w ancillary rozszerzenie
+   13818-3: konfiguracje 3/2, 3/1, 3/0, 2/2 i 2/1, procedury 0, 1 i 3.
+   *channels jest wtedy liczbą kanałów prezentacji (do 5), w kolejności
+   L, R, potem C, potem S albo LS, RS. Zła suma CRC rozszerzenia zostawia
+   zgodne stereo. Odtwarzacz SDL odrzuca więcej niż dwa kanały.
+   *pcm i *frames jak wyżej. */
 int sauti_mp3_decode_layer2(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels);
 /* Layer I, 384 próbki na ramkę. MPEG-1: 32 / 44,1 / 48 kHz. MPEG-2: 22,05 /
    24 / 16 kHz. MPEG-2.5: 11,025 / 12 / 8 kHz, ta sama alokacja 4-bitowa i
@@ -51,17 +73,20 @@ int sauti_mp3_decode_layer2(const uint8_t *data, size_t n, float **pcm, size_t *
    jeden slot. Szukanie kończy się na ramce najwyższego bitrate tabeli
    (MPEG-1 448 kb/s, MPEG-2 i 2.5 256 kb/s). Sama jedna ramka jest odrzucana.
    Końcowy ID3v1 i poprawna stopka APEv2 nie wchodzą w ten odczyt.
-   *pcm i *frames jak wyżej. */
+   Emphasis 1 i 3 filtruje PCM po syntezie. *pcm i *frames jak wyżej. */
 int sauti_mp3_decode_layer1(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels);
 
 /* Odczyt z bufora w pamięci: pierwsza potwierdzona warstwa I, II albo III.
-   Przewijanie w tył odtwarza stan od pierwszej ramki. Znacznik Xing/Info
-   (LAME, Lavc, Lavf) obcina ciszę kodera tylko w Layer III. Przy CRC LAME
+   Przewijanie w tył odtwarza stan od pierwszej ramki, także pamięć deemfazy.
+   Znacznik Xing/Info (LAME, Lavc, Lavf) obcina ciszę kodera tylko w Layer III.
+   Przy CRC LAME
    kładzie ten znacznik dwa bajty wcześniej. *frames to próbki na kanał po
    obcięciu. Zła CRC ramki daje ciszę i nie zmienia tej długości. Free format
    jest w Layer III, Layer I oraz w Layer II. W Layer I slot ma 4 bajty,
    w Layer II jeden bajt. MPEG-1 Layer II free format idzie tablicą B.2a
-   przy 48 kHz i B.2b przy 44,1 oraz 32 kHz. Indeks ramek pomija końcowy
+   przy 48 kHz i B.2b przy 44,1 oraz 32 kHz. W Layer II *channels może być
+   liczbą prezentacji rozszerzenia wielokanałowego (3..5); przewinięcie
+   w tył zeruje też filtry tych kanałów. Indeks ramek pomija końcowy
    ID3v1 i poprawną stopkę APEv2. */
 typedef struct SautiMp3Stream SautiMp3Stream;
 SautiMp3Stream *sauti_mp3_open(const uint8_t *data, size_t n, int *sample_rate, int *channels, uint64_t *frames);

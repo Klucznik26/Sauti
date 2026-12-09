@@ -2,7 +2,9 @@
    libmp3lame i lame tylko kodują pliki testowe. minimp3 nie jest linkowany.
    lame -p dokłada CRC-16. Zła suma ma zmienić PCM i zostawić długość.
    --freeformat porównujemy ze zwykłym plikiem LAME o tym samym bitrate.
-   libmp3lame nie umie dual channel: mode 2 daje natywny lame -m d. */
+   libmp3lame nie umie dual channel: mode 2 daje natywny lame -m d.
+   Deemfaza: lame -t koduje ton bez znacznika, test ustawia emphasis
+   i porównuje stosunek RMS z modułem transmitancji dwuliniowej. */
 #include "sauti_mp3.h"
 
 #include <errno.h>
@@ -1043,6 +1045,520 @@ static int trailing_tags(void) {
     return 0;
 }
 
+static const char *lame_khz(int rate) {
+    if (rate == 44100) return "44.1";
+    if (rate == 22050) return "22.05";
+    if (rate == 8000) return "8";
+    return NULL;
+}
+
+static int write_tone(const char *path, int rate, int ch, int n, double f0, double f1) {
+    FILE *f = fopen(path, "wb");
+    int i, c;
+    if (!f) return -1;
+    for (i = 0; i < n; i++) {
+        for (c = 0; c < ch; c++) {
+            double freq = c == 0 ? f0 : f1;
+            double s = 0.45 * sin(2.0 * 3.14159265358979323846 * freq * (double)i / (double)rate);
+            int16_t s16 = (int16_t)lrint(s * 32767.0);
+            if (fwrite(&s16, 2, 1, f) != 1) {
+                fclose(f);
+                return -1;
+            }
+        }
+    }
+    fclose(f);
+    return 0;
+}
+
+static int stamp_emphasis(uint8_t *b, size_t n, int emph) {
+    size_t off = 0;
+    int nfr, i;
+    nfr = count_frames(b, n, &off);
+    if (nfr < 4) return -1;
+    for (i = 0; i < nfr; i++) {
+        int crc = 0;
+        int fl = hdr_len(b + off, n - off, &crc);
+        if (fl < 6 || crc || (b[off + 3] & 3u) != 0) return -1;
+        b[off + 3] = (uint8_t)((b[off + 3] & 0xFCu) | (emph & 3));
+        off += (size_t)fl;
+    }
+    return nfr;
+}
+
+static void emph_tau(int mode, double *tz, double *tp, double *g) {
+    if (mode == 1) {
+        *tz = 15e-6;
+        *tp = 50e-6;
+        *g = 1.0;
+    } else {
+        double w0 = 3000.0;
+        *tp = 1.0 / w0;
+        *tz = 1.0 / (w0 * sqrt(75.0));
+        *g = sqrt(75.0);
+    }
+}
+
+static double analog_db(double f, double tz, double tp, double g) {
+    double w = 2.0 * 3.14159265358979323846 * f;
+    return 20.0 * log10(g * sqrt((1.0 + (w * tz) * (w * tz)) / (1.0 + (w * tp) * (w * tp))));
+}
+
+static double bilinear_db(double fs, double f, double tz, double tp, double g) {
+    double k = 2.0 * fs;
+    double a0 = 1.0 + tp * k;
+    double b0 = g * (1.0 + tz * k) / a0;
+    double b1 = g * (1.0 - tz * k) / a0;
+    double a1 = (1.0 - tp * k) / a0;
+    double w = 2.0 * 3.14159265358979323846 * f / fs;
+    double c = cos(w), s = sin(w);
+    double br = b0 + b1 * c, bi = -b1 * s;
+    double ar = 1.0 + a1 * c, ai = -a1 * s;
+    return 20.0 * log10(sqrt((br * br + bi * bi) / (ar * ar + ai * ai)));
+}
+
+static double rms_ch(const float *p, size_t frames, int ch, int c, size_t a, size_t b) {
+    double s = 0.0;
+    size_t i, n = 0;
+    if (b > frames) b = frames;
+    for (i = a; i < b; i++) {
+        double x = (double)p[i * (size_t)ch + (size_t)c];
+        s += x * x;
+        n++;
+    }
+    return n ? sqrt(s / (double)n) : 0.0;
+}
+
+static int tone_ratio(const char *name, const float *plain, const float *filt, size_t frames, int ch, int sr, double freq,
+                      int c, int mode, double *worst) {
+    size_t spf = sr >= 32000 ? 1152u : 576u;
+    size_t a = spf * 2u;
+    size_t b = frames > spf ? frames - spf : 0u;
+    double r0, r1, got, want, err, tz, tp, g, curve;
+    if (b < a + spf) {
+        fprintf(stderr, "%s: za krótki ton (%zu)\n", name, frames);
+        return -1;
+    }
+    r0 = rms_ch(plain, frames, ch, c, a, b);
+    r1 = rms_ch(filt, frames, ch, c, a, b);
+    if (r0 < 1e-3 || r1 < 1e-6) {
+        fprintf(stderr, "%s: cichy ton %.3g %.3g\n", name, r0, r1);
+        return -1;
+    }
+    emph_tau(mode, &tz, &tp, &g);
+    got = 20.0 * log10(r1 / r0);
+    want = bilinear_db((double)sr, freq, tz, tp, g);
+    err = fabs(got - want);
+    curve = analog_db(freq, tz, tp, g);
+    if (freq <= 1000.0 && sr >= 32000 && fabs(want - curve) > 0.02) {
+        fprintf(stderr, "%s: dwuliniowa %.3f analog %.3f\n", name, want, curve);
+        return -1;
+    }
+    printf("  deemfaza %s ch%d %.0f Hz emphasis %d  %.3f dB (moduł %.3f, różnica %+.4f)\n", name, c, freq, mode, got, want,
+           got - want);
+    if (err > *worst) *worst = err;
+    return err < 0.05 ? 0 : -1;
+}
+
+/* Ton bez znacznika Xing. Emphasis 1 i 3: stosunek RMS do modułu filtra.
+   Emphasis 2 zostaje bit w bit z odczytem bez filtra. */
+static int one_emphasis(const char *dir) {
+    static const struct {
+        const char *name;
+        int rate;
+        int ch;
+        double f0, f1;
+    } tones[] = {
+        {"e441-100", 44100, 1, 100, 0},  {"e441-1k", 44100, 1, 1000, 0}, {"e441-4k", 44100, 1, 4000, 0},
+        {"e441-8k", 44100, 1, 8000, 0},   {"e441-12k", 44100, 1, 12000, 0}, {"e22-1k", 22050, 1, 1000, 0},
+        {"e22-4k", 22050, 1, 4000, 0},    {"e8-200", 8000, 1, 200, 0},    {"e8-2k", 8000, 1, 2000, 0},
+        {"e441st", 44100, 2, 1000, 4000},
+    };
+    double worst = 0.0;
+    size_t ti;
+    for (ti = 0; ti < sizeof tones / sizeof tones[0]; ti++) {
+        char raw[512], mp3[512], cmd[1600];
+        uint8_t *bytes = NULL, *copy = NULL;
+        float *plain = NULL, *filt = NULL;
+        size_t nbyte = 0, frames = 0, fframes = 0;
+        int sr = 0, ch = 0, kbps, mode, n;
+        const char *khz = lame_khz(tones[ti].rate);
+        if (!khz) return -1;
+        n = tones[ti].rate / 2;
+        if (n < (tones[ti].rate >= 32000 ? 1152 : 576) * 8) n = (tones[ti].rate >= 32000 ? 1152 : 576) * 8;
+        kbps = tones[ti].rate >= 32000 ? 320 : 160;
+        snprintf(raw, sizeof raw, "%s/%s.s16", dir, tones[ti].name);
+        snprintf(mp3, sizeof mp3, "%s/%s.mp3", dir, tones[ti].name);
+        if (write_tone(raw, tones[ti].rate, tones[ti].ch, n, tones[ti].f0, tones[ti].f1) != 0) return -1;
+        snprintf(cmd, sizeof cmd,
+                 "/usr/bin/lame --quiet --noreplaygain --nohist -t -q 0 -m %s -b %d -r -s %s --bitwidth 16 '%s' '%s'",
+                 tones[ti].ch == 1 ? "m" : "s", kbps, khz, raw, mp3);
+        if (run(cmd) != 0) return -1;
+        if (load_file(mp3, &bytes, &nbyte) != 0) return -1;
+        if (sauti_mp3_decode_layer3(bytes, nbyte, &plain, &frames, &sr, &ch) != 0 || !plain || sr != tones[ti].rate ||
+            ch != tones[ti].ch) {
+            fprintf(stderr, "%s: odczyt emphasis 0\n", tones[ti].name);
+            free(plain);
+            free(bytes);
+            return -1;
+        }
+        for (mode = 1; mode <= 3; mode += 2) {
+            int fsr = 0, fch = 0;
+            copy = (uint8_t *)malloc(nbyte);
+            if (!copy) {
+                free(plain);
+                free(bytes);
+                return -1;
+            }
+            memcpy(copy, bytes, nbyte);
+            if (stamp_emphasis(copy, nbyte, mode) < 0) {
+                fprintf(stderr, "%s: znacznik emphasis %d\n", tones[ti].name, mode);
+                free(copy);
+                free(plain);
+                free(bytes);
+                return -1;
+            }
+            if (sauti_mp3_decode_layer3(copy, nbyte, &filt, &fframes, &fsr, &fch) != 0 || !filt || fframes != frames ||
+                fch != ch) {
+                fprintf(stderr, "%s: odczyt emphasis %d\n", tones[ti].name, mode);
+                free(filt);
+                free(copy);
+                free(plain);
+                free(bytes);
+                return -1;
+            }
+            if (tone_ratio(tones[ti].name, plain, filt, frames, ch, sr, tones[ti].f0, 0, mode, &worst) != 0 ||
+                (tones[ti].ch == 2 &&
+                 tone_ratio(tones[ti].name, plain, filt, frames, ch, sr, tones[ti].f1, 1, mode, &worst) != 0)) {
+                free(filt);
+                free(copy);
+                free(plain);
+                free(bytes);
+                return -1;
+            }
+            if (tones[ti].ch == 2) {
+                double a0 = rms_ch(plain, frames, ch, 0, 2304, frames - 1152);
+                double a1 = rms_ch(plain, frames, ch, 1, 2304, frames - 1152);
+                double b0 = rms_ch(filt, frames, ch, 0, 2304, frames - 1152);
+                double b1 = rms_ch(filt, frames, ch, 1, 2304, frames - 1152);
+                if (fabs(20.0 * log10(b0 / a0) - 20.0 * log10(b1 / a1)) < 1.0) {
+                    fprintf(stderr, "%s: kanały dostały to samo wzmocnienie\n", tones[ti].name);
+                    free(filt);
+                    free(copy);
+                    free(plain);
+                    free(bytes);
+                    return -1;
+                }
+            }
+            if (strcmp(tones[ti].name, "e441-1k") == 0 && mode == 1 &&
+                check_stream(tones[ti].name, copy, nbyte, filt, frames, ch) != 0) {
+                free(filt);
+                free(copy);
+                free(plain);
+                free(bytes);
+                return -1;
+            }
+            free(filt);
+            filt = NULL;
+            free(copy);
+            copy = NULL;
+        }
+        copy = (uint8_t *)malloc(nbyte);
+        if (!copy) {
+            free(plain);
+            free(bytes);
+            return -1;
+        }
+        memcpy(copy, bytes, nbyte);
+        {
+            float *same = NULL;
+            size_t sframes = 0;
+            int ssr = 0, sch = 0;
+            if (stamp_emphasis(copy, nbyte, 2) < 0 ||
+                sauti_mp3_decode_layer3(copy, nbyte, &same, &sframes, &ssr, &sch) != 0 || !same || sframes != frames ||
+                memcmp(same, plain, frames * (size_t)ch * sizeof(float)) != 0) {
+                fprintf(stderr, "%s: emphasis 2 ruszyło próbki\n", tones[ti].name);
+                free(same);
+                free(copy);
+                free(plain);
+                free(bytes);
+                return -1;
+            }
+            free(same);
+        }
+        free(copy);
+        free(plain);
+        free(bytes);
+    }
+    printf("  deemfaza: najgorsza różnica modułu %.4f dB\n", worst);
+    return 0;
+}
+
+static void crc16_byte_t(uint16_t *c, unsigned byte) {
+    int b;
+    for (b = 7; b >= 0; b--) {
+        unsigned hi = (*c >> 15) & 1u;
+        *c = (uint16_t)(*c << 1);
+        if (hi ^ ((byte >> b) & 1u)) *c ^= 0x8005u;
+    }
+}
+
+static int l3_side_bytes(const uint8_t *p) {
+    int ver = (p[1] >> 3) & 3;
+    int mono = ((p[3] >> 6) & 3) == 3;
+    if (ver != 3) return mono ? 9 : 17;
+    return mono ? 17 : 32;
+}
+
+/* Suma obejmuje bajty 3–4 nagłówka, więc zmiana emphasis wymaga nowego CRC. */
+static int rewrite_l3_crc(uint8_t *frame, int fl) {
+    int side = l3_side_bytes(frame);
+    uint16_t c = 0xFFFFu;
+    int i;
+    if ((frame[1] & 1u) != 0 || fl < 6 + side) return -1;
+    crc16_byte_t(&c, frame[2]);
+    crc16_byte_t(&c, frame[3]);
+    for (i = 0; i < side; i++) crc16_byte_t(&c, frame[6 + i]);
+    frame[4] = (uint8_t)(c >> 8);
+    frame[5] = (uint8_t)c;
+    return 0;
+}
+
+static int stamp_crc_emphasis(uint8_t *b, size_t n, int emph, int rewrite) {
+    size_t off = 0;
+    int nfr, i;
+    nfr = count_frames(b, n, &off);
+    if (nfr < 4) return -1;
+    for (i = 0; i < nfr; i++) {
+        int crc = 0;
+        int fl = hdr_len(b + off, n - off, &crc);
+        if (fl < 6 || !crc || (b[off + 3] & 3u) != 0) return -1;
+        b[off + 3] = (uint8_t)((b[off + 3] & 0xFCu) | (emph & 3));
+        if (rewrite && rewrite_l3_crc(b + off, fl) != 0) return -1;
+        off += (size_t)fl;
+    }
+    return nfr;
+}
+
+static int clear_bitrate_index(uint8_t *b, size_t n) {
+    size_t off = 0;
+    int nfr, i;
+    nfr = count_frames(b, n, &off);
+    if (nfr < 4) return -1;
+    for (i = 0; i < nfr; i++) {
+        int fl = hdr_len(b + off, n - off, NULL);
+        if (fl < 6) return -1;
+        b[off + 2] = (uint8_t)(b[off + 2] & 0x0Fu);
+        off += (size_t)fl;
+    }
+    return nfr;
+}
+
+static void ref_emph(float *pcm, size_t frames, int ch, int sr, int mode) {
+    double tz, tp, g, k, a0, b0, b1, a1;
+    size_t i;
+    if (mode == 1) {
+        tz = 15e-6;
+        tp = 50e-6;
+        g = 1.0;
+    } else {
+        double w0 = 3000.0;
+        tp = 1.0 / w0;
+        tz = 1.0 / (w0 * sqrt(75.0));
+        g = sqrt(75.0);
+    }
+    k = 2.0 * (double)sr;
+    a0 = 1.0 + tp * k;
+    b0 = g * (1.0 + tz * k) / a0;
+    b1 = g * (1.0 - tz * k) / a0;
+    a1 = (1.0 - tp * k) / a0;
+    {
+        double x1 = 0.0, y1 = 0.0;
+        for (i = 0; i < frames; i++) {
+            double x = (double)pcm[i * (size_t)ch];
+            double y = b0 * x + b1 * x1 - a1 * y1;
+            pcm[i * (size_t)ch] = (float)y;
+            x1 = x;
+            y1 = y;
+        }
+    }
+}
+
+static int encode_1k(const char *dir, const char *name, const char *extra, uint8_t **bytes, size_t *nbyte) {
+    char raw[512], mp3[512], cmd[1600];
+    int n = 44100 / 2;
+    snprintf(raw, sizeof raw, "%s/%s.s16", dir, name);
+    snprintf(mp3, sizeof mp3, "%s/%s.mp3", dir, name);
+    if (write_tone(raw, 44100, 1, n, 1000.0, 0.0) != 0) return -1;
+    snprintf(cmd, sizeof cmd,
+             "/usr/bin/lame --quiet --noreplaygain --nohist -q 0 -m m -b 320 -r -s 44.1 --bitwidth 16 %s '%s' '%s'",
+             extra, raw, mp3);
+    if (run(cmd) != 0) return -1;
+    return load_file(mp3, bytes, nbyte);
+}
+
+/* CRC chroni bity emphasis. Po poprawnej sumie filtr zostaje. Zła suma daje ciszę.
+   Znacznik Xing obcina po filtrze. Free format z tymi bitami jest bit w bit ze zwykłym bitrate. */
+static int emphasis_edges(const char *dir) {
+    uint8_t *bytes = NULL, *goodb = NULL, *badb = NULL, *freeb = NULL;
+    float *plain = NULL, *good = NULL, *bad = NULL, *expect = NULL, *gap = NULL, *gfilt = NULL, *listed = NULL, *ff = NULL;
+    size_t nbyte = 0, frames = 0, gframes = 0, bframes = 0, gap_n = 0, gf_n = 0, lf_n = 0, fn = 0;
+    int sr = 0, ch = 0, gsr = 0, gch = 0, bsr = 0, bch = 0;
+    double worst = 0.0, d;
+    if (encode_1k(dir, "ecrc", "-t -p", &bytes, &nbyte) != 0) return -1;
+    if (sauti_mp3_decode_layer3(bytes, nbyte, &plain, &frames, &sr, &ch) != 0 || !plain || sr != 44100 || ch != 1) {
+        fprintf(stderr, "ecrc: odczyt emphasis 0\n");
+        free(plain);
+        free(bytes);
+        return -1;
+    }
+    goodb = (uint8_t *)malloc(nbyte);
+    badb = (uint8_t *)malloc(nbyte);
+    if (!goodb || !badb) {
+        free(badb);
+        free(goodb);
+        free(plain);
+        free(bytes);
+        return -1;
+    }
+    memcpy(goodb, bytes, nbyte);
+    memcpy(badb, bytes, nbyte);
+    if (stamp_crc_emphasis(goodb, nbyte, 1, 1) < 0 || stamp_crc_emphasis(badb, nbyte, 1, 0) < 0) {
+        fprintf(stderr, "ecrc: znacznik\n");
+        free(badb);
+        free(goodb);
+        free(plain);
+        free(bytes);
+        return -1;
+    }
+    if (sauti_mp3_decode_layer3(goodb, nbyte, &good, &gframes, &gsr, &gch) != 0 || !good || gframes != frames) {
+        fprintf(stderr, "ecrc: odczyt po nowym CRC\n");
+        free(good);
+        free(badb);
+        free(goodb);
+        free(plain);
+        free(bytes);
+        return -1;
+    }
+    if (sauti_mp3_decode_layer3(badb, nbyte, &bad, &bframes, &bsr, &bch) != 0 || !bad || bframes != frames) {
+        fprintf(stderr, "ecrc: zła suma odrzuciła plik\n");
+        free(bad);
+        free(good);
+        free(badb);
+        free(goodb);
+        free(plain);
+        free(bytes);
+        return -1;
+    }
+    expect = (float *)malloc(frames * sizeof(float));
+    if (!expect) {
+        free(bad);
+        free(good);
+        free(badb);
+        free(goodb);
+        free(plain);
+        free(bytes);
+        return -1;
+    }
+    memcpy(expect, plain, frames * sizeof(float));
+    ref_emph(expect, frames, 1, sr, 1);
+    d = max_abs(good, expect, frames);
+    if (tone_ratio("ecrc", plain, good, frames, 1, sr, 1000.0, 0, 1, &worst) != 0 || !(d < 1e-5) ||
+        max_abs(good, bad, frames) < 0.1 || check_stream("ecrc", goodb, nbyte, good, frames, 1) != 0) {
+        fprintf(stderr, "ecrc: filtr %.3e albo zła suma nie wyciszyła\n", d);
+        free(expect);
+        free(bad);
+        free(good);
+        free(badb);
+        free(goodb);
+        free(plain);
+        free(bytes);
+        return -1;
+    }
+    printf("  deemfaza CRC: max|d| do filtra %.3e, zła suma zmienia PCM\n", d);
+    free(expect);
+    free(bad);
+    free(good);
+    free(badb);
+    free(goodb);
+    free(plain);
+    free(bytes);
+    plain = NULL;
+    bytes = NULL;
+    if (encode_1k(dir, "egap", "", &bytes, &nbyte) != 0) return -1;
+    if (sauti_mp3_decode_layer3(bytes, nbyte, &gap, &gap_n, &sr, &ch) != 0 || !gap || sr != 44100 || ch != 1) {
+        fprintf(stderr, "egap: odczyt emphasis 0\n");
+        free(gap);
+        free(bytes);
+        return -1;
+    }
+    goodb = (uint8_t *)malloc(nbyte);
+    if (!goodb) {
+        free(gap);
+        free(bytes);
+        return -1;
+    }
+    memcpy(goodb, bytes, nbyte);
+    if (stamp_emphasis(goodb, nbyte, 1) < 0 ||
+        sauti_mp3_decode_layer3(goodb, nbyte, &gfilt, &gf_n, &gsr, &gch) != 0 || !gfilt || gf_n != gap_n) {
+        fprintf(stderr, "egap: długość po Xing\n");
+        free(gfilt);
+        free(goodb);
+        free(gap);
+        free(bytes);
+        return -1;
+    }
+    if (tone_ratio("egap", gap, gfilt, gap_n, 1, sr, 1000.0, 0, 1, &worst) != 0 ||
+        check_stream("egap", goodb, nbyte, gfilt, gap_n, 1) != 0) {
+        free(gfilt);
+        free(goodb);
+        free(gap);
+        free(bytes);
+        return -1;
+    }
+    printf("  deemfaza Xing: %zu próbek, ta sama długość co bez filtra\n", gap_n);
+    free(gfilt);
+    free(goodb);
+    free(gap);
+    free(bytes);
+    if (encode_1k(dir, "efree", "-t", &bytes, &nbyte) != 0) return -1;
+    goodb = (uint8_t *)malloc(nbyte);
+    freeb = (uint8_t *)malloc(nbyte);
+    if (!goodb || !freeb) {
+        free(freeb);
+        free(goodb);
+        free(bytes);
+        return -1;
+    }
+    memcpy(goodb, bytes, nbyte);
+    if (stamp_emphasis(goodb, nbyte, 1) < 0) {
+        free(freeb);
+        free(goodb);
+        free(bytes);
+        return -1;
+    }
+    memcpy(freeb, goodb, nbyte);
+    if (clear_bitrate_index(freeb, nbyte) < 0 ||
+        sauti_mp3_decode_layer3(goodb, nbyte, &listed, &lf_n, &sr, &ch) != 0 || !listed ||
+        sauti_mp3_decode_layer3(freeb, nbyte, &ff, &fn, &gsr, &gch) != 0 || !ff || fn != lf_n || gch != ch ||
+        memcmp(ff, listed, lf_n * sizeof(float)) != 0 || check_stream("efree", freeb, nbyte, ff, fn, 1) != 0) {
+        fprintf(stderr, "efree: free format z emphasis\n");
+        free(ff);
+        free(listed);
+        free(freeb);
+        free(goodb);
+        free(bytes);
+        return -1;
+    }
+    printf("  deemfaza free format: bit w bit, %zu próbek\n", lf_n);
+    free(ff);
+    free(listed);
+    free(freeb);
+    free(goodb);
+    free(bytes);
+    return 0;
+}
+
 int main(void) {
     const char *dir = "/tmp/sauti-mp3-layer3";
     uint8_t junk[64];
@@ -1104,6 +1620,8 @@ int main(void) {
     if (one_crc(dir, "c22", 22050, 1, 64, 1) != 0) return 1;
     if (one_crc(dir, "c8", 8000, 1, 32, 1) != 0) return 1;
     if (one_crc(dir, "c8s", 8000, 2, 40, 1) != 0) return 1;
+    if (one_emphasis(dir) != 0) return 1;
+    if (emphasis_edges(dir) != 0) return 1;
     {
         uint8_t fr[2000];
         float *pcm = (float *)0x1;
