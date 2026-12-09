@@ -1,5 +1,6 @@
 /* Rownowaznosc przenosnych jader w C (src/portable) z jadrami NASM: te same losowe i brzegowe wejscia, wyniki IDENTYCZNE bit w bit (kod zwrotu, bufory wyjsciowe, parametry wskaznikowe).
  * Wejscia sa deterministyczne (xorshift); kazdy przypadek wykonuje obie wersje na kopiach tych samych danych. */
+#include "sauti_mp3.h"
 #include "sauti_aac_dequant.h"
 #include "sauti_aac_headers.h"
 #include "sauti_aac_huffman.h"
@@ -33,6 +34,8 @@ PAIR(uint32_t, sauti_ym_noise_step_asm, (uint32_t *, uint32_t *, uint32_t, uint3
 PAIR(void, sauti_ym_env_init_asm, (void *, uint32_t))
 PAIR(uint32_t, sauti_ym_env_step_asm, (void *, uint32_t, uint32_t))
 PAIR(float, sauti_ym_drum_sample_asm, (const uint8_t *, uint32_t))
+CONLY(float, sauti_mp3_dot_asm, (const float *, const float *, size_t))
+CONLY(float, sauti_mp3_stride_sum_asm, (const float *, size_t, size_t))
 
 static int g_fail;
 static long g_cases;
@@ -209,8 +212,33 @@ static void t_ym(void) {
     }
     for (b = 0; b < 256; b++) for (attr = 0; attr < 8; attr++) { uint8_t v = (uint8_t)b; const float x = sauti_ym_drum_sample_asm(&v, attr), y = sauti_ym_drum_sample_asm_c(&v, attr); CHECK(feq(x, y), "drum byte=%u attr=%u: %.9g/%.9g", b, attr, (double)x, (double)y); }
 }
+static void t_mp3(void) {
+    int it;
+    for (it = 0; it < 2000; it++) {
+        float a[64], b[64];
+        size_t n = rn(5) == 0 ? rn(3) : rn(65);
+        size_t stride = 1u + rn(8);
+        size_t ns = rn(5) == 0 ? 0u : 1u + rn(8);
+        float r1, r2;
+        fill(a, 64);
+        fill(b, 64);
+        r1 = sauti_mp3_dot_asm(a, b, n);
+        r2 = sauti_mp3_dot_asm_c(a, b, n);
+        CHECK(feq(r1, r2), "mp3 dot n=%zu", n);
+        r1 = sauti_mp3_stride_sum_asm(a, stride, ns);
+        r2 = sauti_mp3_stride_sum_asm_c(a, stride, ns);
+        CHECK(feq(r1, r2), "mp3 stride n=%zu st=%zu", ns, stride);
+    }
+    CHECK(feq(sauti_mp3_dot_asm(NULL, NULL, 4), sauti_mp3_dot_asm_c(NULL, NULL, 4)), "mp3 dot null");
+    CHECK(feq(sauti_mp3_stride_sum_asm(NULL, 1, 4), sauti_mp3_stride_sum_asm_c(NULL, 1, 4)), "mp3 sum null");
+    {
+        float z[4] = {1.0f, 2.0f, 3.0f, 4.0f};
+        CHECK(feq(sauti_mp3_dot_asm(z, z, 0), sauti_mp3_dot_asm_c(z, z, 0)), "mp3 dot n0");
+        CHECK(feq(sauti_mp3_stride_sum_asm(z, 2, 0), sauti_mp3_stride_sum_asm_c(z, 2, 0)), "mp3 sum n0");
+    }
+}
 int main(void) {
-    t_huffman(); t_dequant(); t_window(); t_imdct(); t_spectral(); t_headers(); t_psmix(); t_avr(); t_dvsm(); t_ym();
+    t_huffman(); t_dequant(); t_window(); t_imdct(); t_spectral(); t_headers(); t_psmix(); t_avr(); t_dvsm(); t_ym(); t_mp3();
     printf("portable kernels vs NASM: %s (%ld cases, %d differences)\n", g_fail ? "FAIL" : "PASS", g_cases, g_fail);
     return g_fail ? 1 : 0;
 }

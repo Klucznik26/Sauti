@@ -1,4 +1,4 @@
-/* Przenosne implementacje w C jader NASM (AAC, AVR, DVSM, YM).  Kazde jadro ma TE SAME nazwe, sygnature i wynik co wersja asemblerowa; plik .c w tym katalogu odpowiada plikowi .asm o tej samej
+/* Przenosne implementacje w C jader NASM (AAC, AVR, DVSM, YM, MP3).  Kazde jadro ma TE SAME nazwe, sygnature i wynik co wersja asemblerowa; plik .c w tym katalogu odpowiada plikowi .asm o tej samej
  * nazwie bazowej (sauti_aac_huffman.asm -> sauti_aac_huffman_portable.c).  Uzycie:
  *   - budowa przenosna (make PORTABLE=1): zamiast NASM kompilowany jest ten plik (ARM64, MSan, platformy bez NASM);
  *   - test rownowaznosci (tests/test_portable_equivalence.c): ten sam plik z -DSAUTI_PORTABLE_REF_SUFFIX daje nazwy z przyrostkiem _c, porownywane bit w bit z asemblerem na tych samych wejsciach.
@@ -28,6 +28,8 @@
 #define sauti_ym_env_step_asm sauti_ym_env_step_asm_c
 #define sauti_ym_drum_sample_asm sauti_ym_drum_sample_asm_c
 #define maktabasauti_mod_voice_add maktabasauti_mod_voice_add_c
+#define sauti_mp3_dot_asm sauti_mp3_dot_asm_c
+#define sauti_mp3_stride_sum_asm sauti_mp3_stride_sum_asm_c
 #endif
 #include <stddef.h>
 #include <stdint.h>

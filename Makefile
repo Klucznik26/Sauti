@@ -446,6 +446,17 @@ $(OBJDIR)/test_decoder_vorbis: tests/test_decoder_vorbis.c include/sauti_decoder
 $(OBJDIR)/test_decoder_mp3: tests/test_decoder_mp3.c include/sauti_decoder.h include/sauti_decoder_mp3.h src/sauti_decoder.c src/decoders/modern/sauti_decoder_mp3.c third_party/minimp3/minimp3.h third_party/minimp3/minimp3_ex.h | $(OBJDIR)
 	$(CC) $(CFLAGS) -Iinclude -o $@ tests/test_decoder_mp3.c src/sauti_decoder.c src/decoders/modern/sauti_decoder_mp3.c
 
+# Własny MPEG-1 Layer III. Nie linkuje minimp3 i nie wchodzi w domyślne `all` / `test`.
+MP3_LAYER3_SRC := src/decoders/modern/mp3/sauti_mp3.c src/decoders/modern/mp3/sauti_mp3_tables.c
+MP3_SYNTH_ASM := $(OBJDIR)/sauti_mp3_synth.o
+$(MP3_SYNTH_ASM): src/decoders/modern/mp3/sauti_mp3_synth.asm | $(OBJDIR)
+	$(call ASM_OBJ,$<)
+$(OBJDIR)/test_mp3_layer3: tests/test_mp3_layer3.c include/sauti_mp3.h $(MP3_LAYER3_SRC) $(MP3_SYNTH_ASM) | $(OBJDIR)
+	$(CC) -O1 -g -std=c11 -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tests/test_mp3_layer3.c $(MP3_LAYER3_SRC) $(MP3_SYNTH_ASM) -lm -no-pie
+.PHONY: test-mp3-layer3
+test-mp3-layer3: $(OBJDIR)/test_mp3_layer3
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_mp3_layer3
+
 # AAC family parser is tested independently of the existing FFmpeg decoder.
 # This target does not claim to decode AAC to PCM.
 $(AAC_HEADERS_ASM): src/decoders/modern/aac/sauti_aac_headers.asm | $(OBJDIR)
@@ -2797,7 +2808,7 @@ $(OBJDIR)/fuzz_replay_msan_%: fuzz/fuzz_%.c fuzz/fuzz_common.h fuzz/standalone_m
 test-msan-replay: $(FUZZ_SEEDS)/.stamp $(foreach t,$(MSAN_TARGETS),$(OBJDIR)/fuzz_replay_msan_$(t))
 	@for t in $(MSAN_TARGETS); do echo "== MSan replay: $$t"; ASAN_OPTIONS= MSAN_OPTIONS=allocator_may_return_null=1:halt_on_error=1 ./$(OBJDIR)/fuzz_replay_msan_$$t $(FUZZ_SEEDS)/$$t $$(ls -d fuzz/regression/$$t 2>/dev/null) || exit 1; done
 # jadra w C == jadra NASM, bit w bit (wymaga NASM; ten sam plik z -DSAUTI_PORTABLE_REF_SUFFIX daje nazwy *_c)
-PORTABLE_EQ_ASM := $(AAC_DEQUANT_ASM) $(AAC_DSP_ASM) $(AAC_HEADERS_ASM) $(AAC_HUFFMAN_ASM) $(AAC_IMDCT_ASM) $(AAC_PS_MIX_ASM) $(AAC_SPECTRAL_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM)
+PORTABLE_EQ_ASM := $(AAC_DEQUANT_ASM) $(AAC_DSP_ASM) $(AAC_HEADERS_ASM) $(AAC_HUFFMAN_ASM) $(AAC_IMDCT_ASM) $(AAC_PS_MIX_ASM) $(AAC_SPECTRAL_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MP3_SYNTH_ASM)
 PORTABLE_EQ_SRC := $(filter-out %qmf%,$(MKS_PORTABLE_SRC))
 $(OBJDIR)/test_portable_equivalence: tests/test_portable_equivalence.c $(MKS_PORTABLE_SRC) $(SAUTI_PORTABLE_DIR)/sauti_portable.h $(PORTABLE_EQ_ASM) | $(OBJDIR)
 	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -I$(SAUTI_PORTABLE_DIR) -DSAUTI_PORTABLE_REF_SUFFIX -o $@ tests/test_portable_equivalence.c $(PORTABLE_EQ_SRC) $(PORTABLE_EQ_ASM) -lm -no-pie

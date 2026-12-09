@@ -40,6 +40,18 @@ Dekoder Opus (`src/decoders/modern/opus/`): kod **własny**, pisany wg RFC 6716/
 
 Weryfikacja: libopus 1.5.2 zbudowany lokalnie (`--disable-float-approx`) i `opusdec` 1.6: CELT 130–139 dB, SILK bit-dokładnie, hybryda ≥130 dB, przejścia/redundancja/DTX (generator losowych trybów) ≤1e-4. Kod libopus nie jest w repozytorium.
 
+## 2b. MP3 MPEG-1 Layer III (2026-12-09)
+
+Dekoder `src/decoders/modern/mp3/sauti_mp3.c` jest **własny** (ISO/IEC 11172-3). Nie linkuje minimp3 i nie jest jeszcze `sauti_decoder_mp3_ops`. Adapter `sauti_decoder_mp3.c` (minimp3, CC0) zostaje przy odtwarzaczu, bo ten plik czyta tylko MPEG-1 i nie jest podpięty do odtwarzacza. Na sprawdzonym podzbiorze MPEG-1 (siedem konfiguracji libmp3lame, 2026-12-09) PCM zgadza się z `mp3float`: najgorsza różnica około 1,5e-6, próg testu 2e-4. minimp3 nie jest źródłem tego dekodera.
+
+| plik | zawartość | pochodzenie | działanie |
+|---|---|---|---|
+| `sauti_mp3_tables.c` | węzły ksiąg Huffmana B.7 (układ własny: dziecko bitu 0/1, liść `0x8000\|indeks`) oraz 512 liczb całkowitych okna syntezy B.3 (`D_i = k/65536`) | pary `(długość, słowo)` i liczby okna przepisane z tablic liczbowych `sori-mp3-core` 0.1.1 (MIT OR Apache-2.0, Copyright 2026 Jeff (p14jeffwest)); **kod dekodera tej skrzynki nie wchodzi do repozytorium**; nota `licenses/SORI-MP3-TABLES-MIT.txt` | dane normatywne ISO w układzie Sauti; do oceny prawnej przed wydaniem, jak inne tablice |
+| IMDCT, okna sinus, współczynniki antyaliasingu, macierz kosinusów syntezy, `pow(n, 4/3)` | liczone w czasie działania | wzory | kod własny |
+| `sauti_mp3_synth.asm` | iloczyn skalarny i suma ze skokiem | kod własny; bliźniak w `src/portable/sauti_mp3_synth_portable.c` | jądra NASM |
+
+Wzorzec testowy: CLI `ffmpeg` (`mp3float`, libmp3lame tylko do generowania plików). Nie jest linkowany. Samo porównanie PCM nie przenosi licencji FFmpeg. **To nie jest ocena prawna.**
+
 ## 3. Wzorce testowe (poza wydaniem)
 
 FFmpeg (LGPL; własny klon instrumentowany w `~/Sauti-tools`), FAAD2 (GPL, ładowany przez `dlopen` w `tools/sauti_faad_oracle.c`), libfdk-aac (licencja Fraunhofera; dekoder i enkoder `fdkaac` tylko do generowania strumieni testowych). **Żaden z nich nie może być częścią wydawanego pakietu ani linkowany do biblioteki**; używane są wyłącznie w narzędziach i skryptach testowych, które nie wchodzą do wydania. Wyniki porównań (liczby dB) nie przenoszą na Sauti żadnej licencji.
