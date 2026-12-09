@@ -9,9 +9,27 @@ extern uint32_t sauti_ym_noise_step_asm(uint32_t *,uint32_t *,uint32_t,uint32_t)
 typedef struct {uint32_t phase,index,attack,alternate,hold,holding;} YmEnvelope;
 extern void sauti_ym_env_init_asm(YmEnvelope *,uint32_t);
 extern uint32_t sauti_ym_env_step_asm(YmEnvelope *,uint32_t,uint32_t);
+extern uint32_t sauti_ym_env_counter_asm(YmEnvelope *,uint32_t,uint32_t);
 extern void sauti_ym_tone_counter_asm(const uint8_t *,uint32_t *,uint32_t);
 extern void sauti_ym_tone_step_asm(const uint8_t *,uint32_t *,uint32_t,float *,uint32_t,uint32_t);
 static void w32(unsigned char *p,unsigned v){p[0]=(unsigned char)(v>>24);p[1]=(unsigned char)(v>>16);p[2]=(unsigned char)(v>>8);p[3]=(unsigned char)v;}
+/* Evaluate Yamaha's published ramp/hold diagrams directly as a function
+ * of elapsed envelope edges, without mirroring the production state machine. */
+static unsigned envelope_expected(unsigned shape,unsigned edges){
+ unsigned k=edges%32u;
+ if(shape<4u)return edges<32u?31u-k:0u;
+ if(shape<8u)return edges<32u?k:0u;
+ switch(shape){
+  case 8:return 31u-k;
+  case 9:return edges<32u?31u-k:0u;
+  case 10:return (edges/32u)&1u?k:31u-k;
+  case 11:return edges<32u?31u-k:31u;
+  case 12:return k;
+  case 13:return edges<32u?k:31u;
+  case 14:return (edges/32u)&1u?31u-k:k;
+  default:return edges<32u?k:0u;
+ }
+}
 int main(void){
  unsigned char b[34+3+16*2+4]={0};
  memcpy(b,"YM6!LeOnArD!",12);w32(b+12,2);w32(b+16,0);
@@ -923,6 +941,100 @@ int main(void){
    sauti_legacy_decoder_close(&d);
   }
   puts("PASS: YM hardware tone counters, 60000 states and 2116800 PCM samples");
+ }
+ /* Envelope counter oracle: all 16 shapes, variable period, no tick,
+  * explicit repeated R13 reset, and shortened-period expiration. */
+ {
+  uint32_t random=0xf4513b09u;
+  for(unsigned shape=0;shape<16u;shape++){
+   YmEnvelope env={0};
+   unsigned elapsed=0,edges=0;
+   sauti_ym_env_init_asm(&env,shape);
+   for(unsigned i=0;i<4096u;i++){
+    if(i%257u==0){
+     sauti_ym_env_init_asm(&env,shape);
+     elapsed=edges=0;
+    }
+    random=random*1664525u+1013904223u;
+    unsigned p=(i%5u==0)?(random>>16):(random%33u);
+    random=random*1664525u+1013904223u;
+    unsigned ticks=(random>>16)%65u;
+    unsigned limit=p?p:1u;
+    for(unsigned t=0;t<ticks;t++){
+     if(++elapsed>=limit){elapsed=0;++edges;}
+    }
+    assert(sauti_ym_env_counter_asm(&env,ticks,p)==envelope_expected(shape,edges));
+    assert(env.phase==elapsed);
+   }
+  }
+  YmEnvelope e={0};
+  sauti_ym_env_init_asm(&e,12u);
+  assert(sauti_ym_env_counter_asm(&e,100u,200u)==0u && e.phase==100u);
+  assert(sauti_ym_env_counter_asm(&e,0u,3u)==0u && e.phase==100u);
+  assert(sauti_ym_env_counter_asm(&e,1u,3u)==1u && e.phase==0u);
+  assert(sauti_ym_env_counter_asm(&e,7u,3u)==3u && e.phase==1u);
+  sauti_ym_env_init_asm(&e,12u);
+  assert(sauti_ym_env_counter_asm(&e,0u,3u)==0u && e.phase==0u);
+ }
+ /* Verify envelope-selected PCM levels through the public decoder.
+  * Calibrate amplitudes through the existing mixer separately: this
+  * isolates timing and shape from the pending DAC characterization. */
+ {
+  enum { FRAMES=600, TOTAL=FRAMES*882, BASE=37 };
+  static uint8_t song[BASE+16*FRAMES+4];
+  static float pcm[TOTAL];
+  const uint32_t clocks[]={100000u,1773400u,2000000u,16000000u};
+  float amplitudes[32];
+  uint8_t mix[16]={0};uint32_t phases[3]={0};
+  mix[7]=0x3f;mix[8]=0x10;
+  for(unsigned l=0;l<32u;l++)
+   sauti_ym_tone_step_asm(mix,phases,0,&amplitudes[l],1,l);
+  for(unsigned k=0;k<4u;k++){
+   memset(song,0,sizeof(song));
+   memcpy(song,"YM6!LeOnArD!",12);
+   w32(song+12,FRAMES);w32(song+22,clocks[k]);song[27]=50;
+   for(unsigned f=0;f<FRAMES;f++){
+    uint8_t *r=song+BASE+16u*f;
+    unsigned p=(f%9u==0)?0u:(f%11u==0)?65535u:(f*13u)%257u;
+    r[7]=0x3f;r[8]=0x10;
+    r[11]=(uint8_t)p;r[12]=(uint8_t)(p>>8);
+    r[13]=(f%7u==0)?(uint8_t)((f/14u)%16u):0xff;
+   }
+   memcpy(song+BASE+16*FRAMES,"End!",4);
+   assert(sauti_legacy_decoder_open(&d,registry,1,song,sizeof(song)));
+   unsigned elapsed=0,edges=0,shape=0,at=0;
+   uint64_t rem=0;
+   while(at<TOTAL){
+    unsigned n=293u;
+    if(n>TOTAL-at)n=TOTAL-at;
+    assert(sauti_legacy_decoder_read(&d,pcm+at,n)==n);
+    for(unsigned j=0;j<n;j++){
+     unsigned f=(at+j)/882u;
+     const uint8_t *r=song+BASE+16u*f;
+     if((at+j)%882u==0u && r[13]!=0xff){
+      shape=r[13];elapsed=edges=0;
+     }
+     unsigned p=(unsigned)r[11]|((unsigned)r[12]<<8);
+     if(!p)p=1;
+     rem+=clocks[k];
+     while(rem>=8u*44100u){
+      rem-=8u*44100u;
+      if(++elapsed>=p){elapsed=0;++edges;}
+     }
+     assert(pcm[at+j]==amplitudes[envelope_expected(shape,edges)]);
+    }
+    at+=n;
+   }
+   static const unsigned offsets[]={441001,220499,0,220501,528900};
+   float replay[117];
+   for(unsigned j=0;j<sizeof(offsets)/sizeof(offsets[0]);j++){
+    assert(sauti_legacy_decoder_seek(&d,offsets[j]));
+    assert(sauti_legacy_decoder_read(&d,replay,117)==117);
+    assert(memcmp(replay,pcm+offsets[j],sizeof(replay))==0);
+   }
+   sauti_legacy_decoder_close(&d);
+  }
+  puts("PASS: YM envelope counters, 65536 cases and 2116800 PCM samples");
  }
  /* YM2 ANCOOL1 layout: 64,404 raw bytes -> exactly 4600 VBL frames. */
  {
