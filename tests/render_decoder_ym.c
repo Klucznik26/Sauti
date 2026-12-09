@@ -27,8 +27,8 @@ static int wav_header(FILE *out,uint32_t rate,uint16_t channels,uint32_t bytes){
  * Fixed 16:1 ratio, cutoff 20 kHz, 1025 symmetric taps. Zero padding at
  * the boundaries compensates group delay without altering WAV duration.
  * No intermediate PCM16 quantization; bounded streaming working memory. */
-enum { AA_RATIO=16, AA_TAPS=1025, AA_HALF=512, AA_RATE=705600 };
-extern double sauti_ym_fir_dot_asm(const double *,const float *,size_t);
+#include "sauti_ym_fir.h"
+enum { AA_RATIO=SAUTI_YM_RATIO, AA_TAPS=SAUTI_YM_TAPS, AA_HALF=SAUTI_YM_HALF, AA_RATE=SAUTI_YM_HIGH_RATE };
 typedef struct {
  double coeff[AA_TAPS];
  float ring[AA_TAPS*2],input[2048];
@@ -37,18 +37,8 @@ typedef struct {
  int initialized;
 } Aa;
 static void aa_init(Aa *a,uint64_t total){
- const double pi=3.1415926535897932384626433832795;
- const double fc=20000.0/AA_RATE;
- double sum=0.0;
  memset(a,0,sizeof(*a));a->remaining=total;
- for(unsigned i=0;i<AA_TAPS;i++){
-  int k=(int)i-AA_HALF;
-  double sinc=k?sin(2.0*pi*fc*k)/(pi*k):2.0*fc;
-  double w=0.42-0.5*cos(2.0*pi*i/(AA_TAPS-1))
-                 +0.08*cos(4.0*pi*i/(AA_TAPS-1));
-  a->coeff[i]=sinc*w;sum+=a->coeff[i];
- }
- for(unsigned i=0;i<AA_TAPS;i++)a->coeff[i]/=sum;
+ sauti_ym_fir_coefficients(a->coeff);
 }
 static int aa_push(Aa *a,SautiDecoder *d){
  float x=0.0f;
