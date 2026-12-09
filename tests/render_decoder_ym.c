@@ -28,6 +28,7 @@ static int wav_header(FILE *out,uint32_t rate,uint16_t channels,uint32_t bytes){
  * the boundaries compensates group delay without altering WAV duration.
  * No intermediate PCM16 quantization; bounded streaming working memory. */
 enum { AA_RATIO=16, AA_TAPS=1025, AA_HALF=512, AA_RATE=705600 };
+extern double sauti_ym_fir_dot_asm(const double *,const float *,size_t);
 typedef struct {
  double coeff[AA_TAPS];
  float ring[AA_TAPS*2],input[2048];
@@ -69,9 +70,7 @@ static size_t aa_read(Aa *a,SautiDecoder *d,float *out,size_t count){
   for(unsigned i=0;i<pushes;i++)if(!aa_push(a,d))return n;
   a->initialized=1;
   const float *x=a->ring+a->head;
-  double sum=0.0;
-  for(unsigned i=0;i<AA_TAPS;i++)sum+=a->coeff[i]*(double)x[i];
-  out[n]=(float)sum;
+  out[n]=(float)sauti_ym_fir_dot_asm(a->coeff,x,AA_TAPS);
  }
  return count;
 }
@@ -90,7 +89,14 @@ int main(int argc,char **argv){
    printf("FIR %u Hz: %.3f dB\n",frequencies[j],20*log10(fmax(magnitude,1e-20)));
    if(frequencies[j]<=18000u ? fabs(magnitude-1.0)>0.001 : magnitude>0.00032)return 1;
   }
-  puts("PASS: FIR sampled passband and stopband checks");
+  /* Verify the real convolution kernel, not just its coefficients. */
+  float x[AA_TAPS];double expected=0.0;
+  for(unsigned i=0;i<AA_TAPS;i++){
+   x[i]=(float)((int)(i%83u)-41)/43.0f;
+   expected+=aa.coeff[i]*(double)x[i];
+  }
+  if(sauti_ym_fir_dot_asm(aa.coeff,x,AA_TAPS)!=expected)return 1;
+  puts("PASS: FIR scalar-order convolution, sampled passband and stopband checks");
   return 0;
  }
 #endif
