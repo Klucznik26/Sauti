@@ -40,9 +40,9 @@ Dekoder Opus (`src/decoders/modern/opus/`): kod **własny**, pisany wg RFC 6716/
 
 Weryfikacja: libopus 1.5.2 zbudowany lokalnie (`--disable-float-approx`) i `opusdec` 1.6: CELT 130–139 dB, SILK bit-dokładnie, hybryda ≥130 dB, przejścia/redundancja/DTX (generator losowych trybów) ≤1e-4. Kod libopus nie jest w repozytorium.
 
-## 2b. MP3 MPEG-1 Layer III (2026-12-09)
+## 2b. MP3 Layer III (2026-12-09)
 
-Dekoder `src/decoders/modern/mp3/sauti_mp3.c` jest **własny** (ISO/IEC 11172-3). Nie linkuje minimp3 i nie jest jeszcze `sauti_decoder_mp3_ops`. Adapter `sauti_decoder_mp3.c` (minimp3, CC0) zostaje przy odtwarzaczu, bo ten plik czyta tylko MPEG-1 i nie jest podpięty do odtwarzacza. Na sprawdzonym podzbiorze MPEG-1 (siedem konfiguracji libmp3lame, 2026-12-09) PCM zgadza się z `mp3float`: najgorsza różnica około 1,5e-6, próg testu 2e-4. minimp3 nie jest źródłem tego dekodera.
+Dekoder `src/decoders/modern/mp3/sauti_mp3.c` jest **własny** (ISO/IEC 11172-3 i 13818-3, plus zwykłe pasma MPEG-2.5). `sauti_decoder_mp3_ops` (nazwa `mp3`) woła ten dekoder: odczyt strumieniowy i przewijanie. Nie linkuje minimp3. Pliki w `third_party/minimp3` zostają z notą upstream i nie są włączane do odtwarzacza. Na sprawdzonym Layer III (siedem konfiguracji MPEG-1 i dziesięć MPEG-2/2.5, libmp3lame, 2026-12-09) PCM zgadza się z `mp3float`: najgorsza różnica około 2,7e-6, próg testu 2e-4; strumień daje ten sam bufor co odczyt jednorazowy. Znacznik Xing/Info (`LAME`, `Lavc`, `Lavf`) obcina ciszę kodera: z przodu ramka znacznika plus pola delay i 529 próbek filtra, z tyłu padding minus 529. Stała 529 jest dobrana do `mp3float`, nie jest skopiowanym kodem. Cztery pliki ze znacznikiem Info mają tę samą długość co wzorzec. Free format jest rozpoznawany przez sondę i odrzucany przy otwarciu. minimp3 nie jest źródłem tego dekodera. Granice pasm LSF są przepisane z tej samej transkrypcji liczbowej co księgi Huffmana (`sori-mp3-core` 0.1.1); kod tej skrzynki nie wchodzi do repozytorium.
 
 | plik | zawartość | pochodzenie | działanie |
 |---|---|---|---|

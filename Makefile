@@ -425,8 +425,8 @@ $(OBJDIR)/sauti_levels.o: src/sauti_levels.asm | $(OBJDIR)
 	$(call ASM_OBJ,$<)
 
 # Optional Linux-only end-to-end MP3 -> float PCM -> SDL queued audio smoke test.
-$(OBJDIR)/demo_mp3_playback_sdl: tests/demo_mp3_playback_sdl.c include/sauti_decoder.h include/sauti_decoder_mp3.h include/sauti_pcm_output.h src/sauti_decoder.c src/decoders/modern/sauti_decoder_mp3.c src/sauti_pcm_output.c third_party/minimp3/minimp3.h third_party/minimp3/minimp3_ex.h | $(OBJDIR)
-	$(CC) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags sdl2) -o $@ tests/demo_mp3_playback_sdl.c src/sauti_decoder.c src/decoders/modern/sauti_decoder_mp3.c src/sauti_pcm_output.c $(shell $(PKG_CONFIG) --libs sdl2)
+$(OBJDIR)/demo_mp3_playback_sdl: tests/demo_mp3_playback_sdl.c include/sauti_decoder.h include/sauti_decoder_mp3.h include/sauti_mp3.h include/sauti_pcm_output.h src/sauti_decoder.c src/decoders/modern/sauti_decoder_mp3.c $(MP3_LAYER3_SRC) $(MP3_SYNTH_ASM) src/sauti_pcm_output.c | $(OBJDIR)
+	$(CC) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags sdl2) -o $@ tests/demo_mp3_playback_sdl.c src/sauti_decoder.c src/decoders/modern/sauti_decoder_mp3.c $(MP3_LAYER3_SRC) $(MP3_SYNTH_ASM) src/sauti_pcm_output.c $(shell $(PKG_CONFIG) --libs sdl2) -lm
 
 $(OBJDIR)/test_pcm_output: tests/test_pcm_output.c include/sauti_pcm_output.h src/sauti_pcm_output.c | $(OBJDIR)
 	$(CC) $(CFLAGS) -Iinclude -o $@ tests/test_pcm_output.c src/sauti_pcm_output.c
@@ -443,8 +443,8 @@ $(OBJDIR)/test_decoder_flac: tests/test_decoder_flac.c include/sauti_decoder_fla
 $(OBJDIR)/test_decoder_vorbis: tests/test_decoder_vorbis.c include/sauti_decoder_vorbis.h src/decoders/modern/sauti_decoder_vorbis.c src/sauti_decoder.c third_party/stb/stb_vorbis.c | $(OBJDIR)
 	$(CC) $(CFLAGS) -Iinclude -o $@ tests/test_decoder_vorbis.c src/sauti_decoder.c src/decoders/modern/sauti_decoder_vorbis.c -lm
 
-$(OBJDIR)/test_decoder_mp3: tests/test_decoder_mp3.c include/sauti_decoder.h include/sauti_decoder_mp3.h src/sauti_decoder.c src/decoders/modern/sauti_decoder_mp3.c third_party/minimp3/minimp3.h third_party/minimp3/minimp3_ex.h | $(OBJDIR)
-	$(CC) $(CFLAGS) -Iinclude -o $@ tests/test_decoder_mp3.c src/sauti_decoder.c src/decoders/modern/sauti_decoder_mp3.c
+$(OBJDIR)/test_decoder_mp3: tests/test_decoder_mp3.c include/sauti_decoder.h include/sauti_decoder_mp3.h include/sauti_mp3.h src/sauti_decoder.c src/decoders/modern/sauti_decoder_mp3.c $(MP3_LAYER3_SRC) $(MP3_SYNTH_ASM) | $(OBJDIR)
+	$(CC) $(CFLAGS) -Iinclude -o $@ tests/test_decoder_mp3.c src/sauti_decoder.c src/decoders/modern/sauti_decoder_mp3.c $(MP3_LAYER3_SRC) $(MP3_SYNTH_ASM) -lm
 
 # Własny MPEG-1 Layer III. Nie linkuje minimp3 i nie wchodzi w domyślne `all` / `test`.
 MP3_LAYER3_SRC := src/decoders/modern/mp3/sauti_mp3.c src/decoders/modern/mp3/sauti_mp3_tables.c
@@ -456,6 +456,8 @@ $(OBJDIR)/test_mp3_layer3: tests/test_mp3_layer3.c include/sauti_mp3.h $(MP3_LAY
 .PHONY: test-mp3-layer3
 test-mp3-layer3: $(OBJDIR)/test_mp3_layer3
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_mp3_layer3
+# Ten sam kod idzie do odtwarzacza i do MaktabaSauti. minimp3 nie jest linkowany.
+PORTABLE_SRC += $(MP3_LAYER3_SRC) $(MP3_SYNTH_ASM)
 
 # AAC family parser is tested independently of the existing FFmpeg decoder.
 # This target does not claim to decode AAC to PCM.
@@ -2232,11 +2234,12 @@ MKS_LZSS_SRC := src/decoders/retro/atari8/atari8_lzss16.c src/decoders/retro/ata
 MKS_LEGACY_SRC += $(MKS_LZSS_SRC)
 MKS_VGM_SRC := src/decoders/retro/atari8/atari8_vgm.c src/decoders/retro/atari8/maktabasauti_vgm_pokey.c
 MKS_LEGACY_SRC += $(MKS_VGM_SRC)
+MKS_LEGACY_SRC += $(MP3_LAYER3_SRC)
 MOD_ASM := $(OBJDIR)/maktabasauti_mod_mix.o
 $(MOD_ASM): src/decoders/retro/amiga/maktabasauti_mod_mix.asm | $(OBJDIR)
 	$(call ASM_OBJ,$<)
 AAC_CONTAINERS_SRC := src/decoders/modern/aac/maktabasauti_aac_vm.c src/decoders/modern/aac/maktabasauti_aac_mkv.c src/decoders/modern/aac/maktabasauti_aac_ts.c src/decoders/modern/aac/maktabasauti_aac_flv.c    # AudioVM, Matroska, MPEG-2 TS and FLV containers of the AAC engine
-MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM))
+MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM) $(MP3_SYNTH_ASM))
 # biblioteki zewnetrzne wlaczane do zrodel przez #include: zmiana ich pliku musi przebudowac testy (make nie widzi tego z samej listy zrodel)
 MKS_THIRD := $(wildcard third_party/minimp3/*.h third_party/stb/*.c third_party/dr_libs/*.h third_party/tml/*.h)
 MKS_INC := -Iinclude -Isrc/maktabasauti -Isrc/decoders/modern/opus -Ithird_party -Ithird_party/dr_libs -Ithird_party/stb -Ithird_party/tml
@@ -2303,11 +2306,11 @@ test-maktabasauti-hostile-io: $(OBJDIR)/test_maktabasauti_hostile_io_asan $(OBJD
 	ASAN_OPTIONS=allocator_may_return_null=1 ./$(OBJDIR)/test_maktabasauti_hostile_io_asan tests/data/lc.aac
 	./$(OBJDIR)/test_maktabasauti_hostile_io_plain tests/data/lc.aac
 # regresje bledow w bibliotekach zewnetrznych (stb_vorbis, minimp3) znalezionych przez audyt sond: ASan+UBSan oraz zwykla budowa ze wzorcem w zmiennych automatycznych
-THH_SRC := src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/sauti_decoder_mp3.c
-$(OBJDIR)/test_third_party_hardening_asan: tests/test_third_party_hardening.c $(THH_SRC) $(MKS_THIRD) | $(OBJDIR)
-	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -Ithird_party -o $@ tests/test_third_party_hardening.c $(THH_SRC) -lm
-$(OBJDIR)/test_third_party_hardening_plain: tests/test_third_party_hardening.c $(THH_SRC) $(MKS_THIRD) | $(OBJDIR)
-	$(CC) $(CFLAGS) -O2 -g -ftrivial-auto-var-init=pattern -Iinclude -Ithird_party -o $@ tests/test_third_party_hardening.c $(THH_SRC) -lm
+THH_SRC := src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/sauti_decoder_mp3.c $(MP3_LAYER3_SRC)
+$(OBJDIR)/test_third_party_hardening_asan: tests/test_third_party_hardening.c $(THH_SRC) $(MP3_SYNTH_ASM) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -Ithird_party -o $@ tests/test_third_party_hardening.c $(THH_SRC) $(MP3_SYNTH_ASM) -lm
+$(OBJDIR)/test_third_party_hardening_plain: tests/test_third_party_hardening.c $(THH_SRC) $(MP3_SYNTH_ASM) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -O2 -g -ftrivial-auto-var-init=pattern -Iinclude -Ithird_party -o $@ tests/test_third_party_hardening.c $(THH_SRC) $(MP3_SYNTH_ASM) -lm
 .PHONY: test-third-party-hardening
 test-third-party-hardening: $(OBJDIR)/test_third_party_hardening_asan $(OBJDIR)/test_third_party_hardening_plain
 	ASAN_OPTIONS=allocator_may_return_null=1 ./$(OBJDIR)/test_third_party_hardening_asan tests/data/probe_real.ogg tests/data/probe_real.mp3
