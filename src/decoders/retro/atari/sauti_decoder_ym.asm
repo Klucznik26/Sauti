@@ -23,10 +23,11 @@ section .text
 
 ; uint32_t noise_step(uint32_t *phase_q16, uint32_t *lfsr,
 ;                     uint32_t step_q16, uint32_t period)
-; period in [1,31]. Packed state: bits 0..16 = 17-bit LFSR,
-; bit 17 = output inversion flag (0 => high, 1 => low).
-; ST-Sound reference: feedback = bit0 XOR bit2; on feedback=0,
-; toggle currentNoise. Initial packed state 1 means high output.
+; 17-bit maximal-length LFSR. Right-shift representation:
+; feedback parity of stages 0 and 3, output stage 0.
+; Model supported by published AY/YM hardware observations:
+; https://cpcwiki.eu/index.php/AY-3-8912 (Noise Generator).
+; Seed 1, period zero treated as 1. No separate inversion latch.
 sauti_ym_noise_step_asm:
     test ecx,ecx
     jnz .noise_period
@@ -36,34 +37,26 @@ sauti_ym_noise_step_asm:
     mov eax,[rdi]
     add rax,rdx
     mov r8d,[rsi]
-    test r8d,0x1ffff
+    and r8d,0x1ffff
     jnz .noise_loop
-    or r8d,1
+    mov r8d,1
 .noise_loop:
     cmp rax,rcx
     jb .noise_done
     sub rax,rcx
     mov r9d,r8d
-    shr r9d,2
+    shr r9d,3
     xor r9d,r8d
     and r9d,1
-    mov r10d,r8d
-    and r10d,0x20000
-    and r8d,0x1ffff
     shr r8d,1
     shl r9d,16
     or r8d,r9d
-    or r8d,r10d
-    test r9d,r9d
-    jnz .noise_loop
-    xor r8d,0x20000
     jmp .noise_loop
 .noise_done:
     mov [rdi],eax
     mov [rsi],r8d
     mov eax,r8d
-    shr eax,17
-    xor eax,1
+    and eax,1
     ret
 
 ; void tone_step(regs, phase3, master_clock_div8_q16, out, noise_bit)
