@@ -38,7 +38,12 @@
 #define sauti_mp3_stride_sum_asm sauti_mp3_stride_sum_asm_c
 #define sauti_mp3_imdct_row_asm sauti_mp3_imdct_row_asm_c
 #define sauti_mp3_overlap18_asm sauti_mp3_overlap18_asm_c
+#define sauti_mp3_overlap_short_asm sauti_mp3_overlap_short_asm_c
+#define sauti_mp3_freq_invert_asm sauti_mp3_freq_invert_asm_c
+#define sauti_mp3_scale_asm sauti_mp3_scale_asm_c
 #define sauti_mp3_antialias_asm sauti_mp3_antialias_asm_c
+#define sauti_mp3_huff_walk_asm sauti_mp3_huff_walk_asm_c
+#define sauti_mp3_huff_magnitude_asm sauti_mp3_huff_magnitude_asm_c
 #endif
 #include <stddef.h>
 #include <stdint.h>

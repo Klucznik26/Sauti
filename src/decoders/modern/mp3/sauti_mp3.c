@@ -14,7 +14,12 @@
    Gorące sumy syntezy: sauti_mp3_dot_asm i sauti_mp3_stride_sum_asm.
    Wiersz IMDCT: sauti_mp3_imdct_row_asm (akumulator double, wynik float).
    Nakładanie okna długiego: sauti_mp3_overlap18_asm (float, 18 próbek).
-   Antyaliasing: sauti_mp3_antialias_asm (osiem par na podpasmo, float). */
+   Nakładanie trzech okien krótkich: sauti_mp3_overlap_short_asm (float).
+   Odwrócenie nieparzystych podpasm: sauti_mp3_freq_invert_asm.
+   Iloczyn okna: sauti_mp3_scale_asm (okno krótkie i D[512] filtra polifazowego).
+   Antyaliasing: sauti_mp3_antialias_asm (osiem par na podpasmo, float).
+   Zejście Huffmana: sauti_mp3_huff_walk_asm (co najwyżej 19 bitów).
+   Bity liniowe i znak dużych wartości: sauti_mp3_huff_magnitude_asm. */
 #include "sauti_mp3.h"
 
 #include <math.h>
@@ -600,39 +605,11 @@ found:
 }
 
 static int walk_symbol(Br *b, const uint16_t *base, unsigned nn, size_t end, int *sym) {
-    unsigned node = 0;
-    int step;
-    for (step = 0; step < 19; step++) {
-        int bit = br_get_to(b, 1, end);
-        uint16_t c;
-        if (bit < 0) return -1;
-        if (node >= nn) return -1;
-        c = base[node * 2u + (unsigned)bit];
-        if (c == 0) return -1;
-        if (c & 0x8000u) {
-            *sym = (int)(c & 0x7fffu);
-            return 0;
-        }
-        node = c;
-    }
-    return -1;
+    return sauti_mp3_huff_walk_asm(b->p, &b->bit, b->nbits, end, base, nn, sym);
 }
 
 static int read_magnitude(Br *b, int v, int linbits, size_t end, int *out) {
-    int sign;
-    if (v == 15 && linbits > 0) {
-        int extra = br_get_to(b, linbits, end);
-        if (extra < 0) return -1;
-        v += extra;
-    }
-    if (v < 0 || v > 8206) return -1;
-    if (v != 0) {
-        sign = br_get_to(b, 1, end);
-        if (sign < 0) return -1;
-        if (sign) v = -v;
-    }
-    *out = v;
-    return 0;
+    return sauti_mp3_huff_magnitude_asm(b->p, &b->bit, b->nbits, end, v, linbits, out);
 }
 
 static int huffman_channel(const SautiMp3 *m, Br *b, Gr *g, int sr, float *xr, size_t end) {
@@ -838,33 +815,24 @@ static void imdct36(const SautiMp3 *m, const float *X, float *y) {
 }
 
 static void overlap18(float *ov, const float *y, const float *win, float *t) {
-    /* Długi blok. Krótki zostaje w imdct_short_sb. */
     sauti_mp3_overlap18_asm(ov, y, win, t);
 }
 
 static void imdct_short_sb(const SautiMp3 *m, const float *X, float *ov, float *t) {
     float y[3][12];
     int w, i;
-    /* Trzy okna co 6 próbek. Pierwsze 6 wyjść to sam poprzedni ogon (okno start
-       ma tam zera). Górne 6 poprzedniego ogona zastępuje ten blok, nie dodaje się. */
+    /* Trzy IMDCT-12 razy okno. Pierwsze 6 wyjść to sam poprzedni ogon.
+       Górne 6 poprzedniego ogona ten blok zastępuje. */
     for (w = 0; w < 3; w++) {
         for (i = 0; i < 12; i++)
-            y[w][i] = sauti_mp3_imdct_row_asm(X + w * 6, m->c12[i], 6) * m->win12[i];
+            y[w][i] = sauti_mp3_imdct_row_asm(X + w * 6, m->c12[i], 6);
+        sauti_mp3_scale_asm(y[w], y[w], m->win12, 12);
     }
-    for (i = 0; i < 6; i++) {
-        t[i] = ov[i];
-        t[6 + i] = ov[6 + i] + y[0][i];
-        t[12 + i] = y[0][6 + i] + y[1][i];
-        ov[i] = y[1][6 + i] + y[2][i];
-        ov[6 + i] = y[2][6 + i];
-        ov[12 + i] = 0.0f;
-    }
+    sauti_mp3_overlap_short_asm(ov, y[0], y[1], y[2], t);
 }
 
 static void freq_invert(float *t, int sb) {
-    int i;
-    if ((sb & 1) == 0) return;
-    for (i = 1; i < 18; i += 2) t[i] = -t[i];
+    sauti_mp3_freq_invert_asm(t, sb);
 }
 
 static void imdct_channel(SautiMp3 *m, const Gr *g, float *xr, float ov[32][18], float slots[18][32]) {
@@ -899,7 +867,7 @@ static void synth_slot(SautiMp3 *m, float *fifo, const float *sb, float *pcm) {
             u[i * 64 + 32 + j] = fifo[i * 128 + 96 + j];
         }
     }
-    for (i = 0; i < 512; i++) u[i] *= m->D[i];
+    sauti_mp3_scale_asm(u, u, m->D, 512);
     for (j = 0; j < 32; j++) pcm[j] = sauti_mp3_stride_sum_asm(u + j, 32, 16);
 }
 

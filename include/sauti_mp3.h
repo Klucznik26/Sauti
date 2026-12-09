@@ -3,9 +3,10 @@
 #include <stddef.h>
 #include <stdint.h>
 /* Własny dekoder MPEG audio (warstwy I, II i III). Nie używa minimp3.
-   Gorące sumy syntezy, wiersz IMDCT, nakładanie okna długiego bloku
-   i antyaliasing są w NASM (sauti_mp3_synth.asm); odpowiednik w C jest
-   w src/portable.
+   Gorące sumy syntezy, wiersz IMDCT, nakładanie okna długiego i krótkiego,
+   odwrócenie nieparzystych podpasm, iloczyn okna, antyaliasing
+   i zejście po drzewie Huffmana są w NASM
+   (sauti_mp3_synth.asm); odpowiednik w C jest w src/portable.
    Odtwarzacz idzie przez sauti_decoder_mp3_ops, które woła odczyt
    strumieniowy poniżej. */
 float sauti_mp3_dot_asm(const float *a, const float *b, size_t n);
@@ -14,13 +15,37 @@ float sauti_mp3_stride_sum_asm(const float *p, size_t stride, size_t n);
    pusty wskaźnik daje 0. */
 float sauti_mp3_imdct_row_asm(const float *x, const float *coef, size_t n);
 /* Nakładanie okna długiego bloku, 18 próbek, float: t[i] = ov[i] + y[i]*win[i],
-   ov[i] = y[18+i]*win[18+i]. Pusty wskaźnik nic nie zapisuje. Okno krótkie
-   zostaje w C. */
+   ov[i] = y[18+i]*win[18+i]. Pusty wskaźnik nic nie zapisuje. */
 void sauti_mp3_overlap18_asm(float *ov, const float *y, const float *win, float *t);
+/* Złożenie trzech okien krótkich, float. y0, y1 i y2 mają po 12 próbek
+   (IMDCT już pomnożone przez okno). Dla i od 0 do 5: t[i] = ov[i],
+   t[6+i] = ov[6+i] + y0[i], t[12+i] = y0[6+i] + y1[i],
+   ov[i] = y1[6+i] + y2[i], ov[6+i] = y2[6+i], ov[12+i] = 0.
+   Pusty wskaźnik nic nie zapisuje. */
+void sauti_mp3_overlap_short_asm(float *ov, const float *y0, const float *y1,
+                                 const float *y2, float *t);
+/* Nieparzyste podpasmo: neguje próbki 1, 3, …, 17. Parzyste podpasmo
+   i pusty wskaźnik nic nie zapisują. */
+void sauti_mp3_freq_invert_asm(float *t, int sb);
+/* dst[i] = a[i] * b[i], float, od i = 0. Pusty wskaźnik nic nie zapisuje.
+   n = 0 też. To samo miejsce na dst i a jest dozwolone. */
+void sauti_mp3_scale_asm(float *dst, const float *a, const float *b, size_t n);
 /* Motylek antyaliasingu, osiem par na podpasmo. Górna próbka to
    bu*cs - bd*ca, dolna bd*cs + bu*ca. nsb <= 0 albo pusty wskaźnik
    nic nie zapisuje. */
 void sauti_mp3_antialias_asm(float *xr, const float *cs, const float *ca, int nsb);
+/* Zejście po drzewie Huffmana, co najwyżej 19 bitów, MSB pierwszy.
+   Liść to 0x8000|symbol. 0 zapisuje *sym. -1 zostawia *sym.
+   Pusty wskaźnik zwraca -1 i nie rusza *bit. */
+int sauti_mp3_huff_walk_asm(const uint8_t *p, size_t *bit, size_t nbits, size_t end,
+                            const uint16_t *base, unsigned nn, int *sym);
+/* Bity liniowe i znak dużej wartości. v == 15 i linbits > 0 dokleja linbits
+   bitów (MSB pierwszy). Wynik poza 0..8206 to -1. Niezero czyta bit znaku.
+   0 zapisuje *out. -1 zostawia *out. Pusty wskaźnik zwraca -1 i nie rusza *bit.
+   Brak bitów liniowych nie rusza *bit. Brak samego znaku zostawia już
+   pobrane bity liniowe. */
+int sauti_mp3_huff_magnitude_asm(const uint8_t *p, size_t *bit, size_t nbits, size_t end,
+                                 int v, int linbits, int *out);
 
 typedef struct SautiMp3 SautiMp3;
 SautiMp3 *sauti_mp3_new(void);
