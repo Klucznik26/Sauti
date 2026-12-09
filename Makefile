@@ -220,21 +220,21 @@ $(OBJDIR)/render_decoder_ym_reference_dac: tests/render_decoder_ym.c src/sauti_d
 compare-ym-reference-dac: $(OBJDIR)/render_decoder_ym_reference_dac
 	python3 tools/run_ym_reference.py --sauti ./$(OBJDIR)/render_decoder_ym_reference_dac --stsound "$(STSOUND_YM2WAV)" --output $(OBJDIR)/ym-reference/reference-dac --only envelope_09 envelope_0a envelope_0c envelope_0e envelope_restart tone_a tone_abc
 
-# Offline A/B check on already rendered reference WAVs; no application DSP changes.
+# Offline A/B check; generate reference WAVs first, no application DSP changes.
 .PHONY: compare-ym-filter-gain
-compare-ym-filter-gain:
+compare-ym-filter-gain: compare-ym-reference-dac
 	python3 tools/compare_ym_pcm.py $(OBJDIR)/ym-reference/reference-dac/tone_abc.sauti.wav $(OBJDIR)/ym-reference/reference-dac/tone_abc.stsound.wav --stsound-filter --fit-gain
 	python3 tools/compare_ym_pcm.py $(OBJDIR)/ym-reference/reference-dac/envelope_0e.sauti.wav $(OBJDIR)/ym-reference/reference-dac/envelope_0e.stsound.wav --stsound-filter --fit-gain --envelope-rms
 
-# Candidate gain A/B: same WAVs, no rebuild or modifications to the player.
+# Candidate gain A/B: refresh diagnostic WAVs, no modifications to the player.
 .PHONY: compare-ym-gain-half
-compare-ym-gain-half:
+compare-ym-gain-half: compare-ym-reference-dac
 	python3 tools/compare_ym_pcm.py $(OBJDIR)/ym-reference/reference-dac/tone_abc.sauti.wav $(OBJDIR)/ym-reference/reference-dac/tone_abc.stsound.wav --stsound-filter --candidate-gain 0.5 --fit-gain
 	python3 tools/compare_ym_pcm.py $(OBJDIR)/ym-reference/reference-dac/envelope_0e.sauti.wav $(OBJDIR)/ym-reference/reference-dac/envelope_0e.stsound.wav --stsound-filter --candidate-gain 0.5 --fit-gain --envelope-rms
 
 # Diagnose sample timing of envelope 0E against ST-Sound; no synthesis changes.
 .PHONY: compare-ym-envelope-lag
-compare-ym-envelope-lag:
+compare-ym-envelope-lag: compare-ym-reference-dac
 	python3 tools/compare_ym_pcm.py $(OBJDIR)/ym-reference/reference-dac/envelope_0e.sauti.wav $(OBJDIR)/ym-reference/reference-dac/envelope_0e.stsound.wav --stsound-filter --candidate-gain 0.5 --local-lag-report 250 --max-lag 64 --window 4096
 
 # Isolated pre-tick envelope experiment, using the same ST-Sound DAC curve.
