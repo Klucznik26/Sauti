@@ -1,6 +1,7 @@
-/* Własny dekoder MPEG-1/2/2.5 Layer III (ISO/IEC 11172-3 i 13818-3).
+/* Własny dekoder MPEG-1/2/2.5 Layer III (ISO/IEC 11172-3 i 13818-3)
+   oraz MPEG-1 Layer II (sauti_mp3_decode_layer2).
    minimp3 nie jest źródłem i nie jest linkowany. sauti_decoder_mp3_ops woła
-   sauti_mp3_open/read/seek/close z tego pliku.
+   sauti_mp3_open/read/seek/close z tego pliku i zostaje przy Layer III.
    Gorące sumy syntezy: sauti_mp3_dot_asm i sauti_mp3_stride_sum_asm. */
 #include "sauti_mp3.h"
 
@@ -231,11 +232,11 @@ static int parse_header(const uint8_t *p, size_t n, Hdr *h) {
     else return -1;
     br = (int)((w >> 12) & 0xFu);
     sr = (int)((w >> 10) & 3u);
-    if (br == 0 || br == 15 || sr > 2) return -1;
+    if (br == 15 || sr > 2) return -1;
     h->version = ver;
     h->lsf = ver != 0;
     h->crc = ((w >> 16) & 1u) == 0;
-    h->bitrate = (h->lsf ? br_lsf[br] : br_m1[br]) * 1000;
+    h->bitrate = br == 0 ? 0 : (h->lsf ? br_lsf[br] : br_m1[br]) * 1000;
     h->sample_rate = srs[ver][sr];
     h->sr_index = sr;
     h->band = ver * 3 + sr;
@@ -245,9 +246,62 @@ static int parse_header(const uint8_t *p, size_t n, Hdr *h) {
     h->channels = h->mode == 3 ? 1 : 2;
     h->spf = h->lsf ? 576 : 1152;
     h->side_bytes = h->lsf ? (h->channels == 1 ? 9 : 17) : (h->channels == 1 ? 17 : 32);
+    if (br == 0) {
+        h->frame_bytes = 0;
+        return 0;
+    }
     h->frame_bytes = ((h->lsf ? 72 : 144) * h->bitrate) / h->sample_rate + h->padding;
     if (h->frame_bytes < 4 + h->side_bytes) return -1;
     return 0;
+}
+
+/* Free format: długości nie ma w nagłówku. base to rozmiar bez paddingu.
+   Górna granica 640 kb/s jest limitem LAME, nie normy. */
+static int discover_free(const uint8_t *data, size_t n, size_t off, const Hdr *h, int *base_out) {
+    int hdr = 4 + (h->crc ? 2 : 0);
+    int minb = hdr + h->side_bytes;
+    int max = ((h->lsf ? 72 : 144) * 640000) / h->sample_rate + 1;
+    int d, lim;
+    size_t room;
+    if (minb < 8 || max < minb || off >= n) return 0;
+    room = n - off;
+    lim = max;
+    if ((size_t)lim > room) lim = (int)room;
+    for (d = minb; d <= lim; d++) {
+        Hdr nxt, n3;
+        int base, d2;
+        size_t off2, off3;
+        if (off + (size_t)d + 4 > n) break;
+        if (parse_header(data + off + (size_t)d, n - off - (size_t)d, &nxt) != 0) continue;
+        if (nxt.band != h->band || nxt.bitrate != 0) continue;
+        base = d - h->padding;
+        if (base < minb) continue;
+        d2 = base + nxt.padding;
+        if (d2 < minb) continue;
+        off2 = off + (size_t)d;
+        off3 = off2 + (size_t)d2;
+        if (off3 > n) continue;
+        if (off3 == n || (n - off3 == 128 && memcmp(data + off3, "TAG", 3) == 0) ||
+            (off3 + 4 <= n && parse_header(data + off3, n - off3, &n3) == 0 && n3.band == h->band && n3.bitrate == 0)) {
+            *base_out = base;
+            return d;
+        }
+    }
+    return 0;
+}
+
+static int resolve_free(const uint8_t *data, size_t n, size_t off, int *base, Hdr *h) {
+    int fb;
+    if (*base > 0) {
+        fb = *base + h->padding;
+        if (fb < 4 + h->side_bytes) return 0;
+        h->frame_bytes = fb;
+        return 1;
+    }
+    fb = discover_free(data, n, off, h, base);
+    if (fb < 4 + h->side_bytes) return 0;
+    h->frame_bytes = fb;
+    return 1;
 }
 
 static int region_sizes(Gr *g, int band) {
@@ -901,6 +955,41 @@ static void silence_frame(SautiMp3 *m, Gr g[2][2], int channels, int lsf, float 
     }
 }
 
+static int append_main(SautiMp3 *m, const uint8_t *src, int n) {
+    if (n < 0) return -1;
+    if (m->res_len > RES_KEEP) {
+        memmove(m->res, m->res + m->res_len - RES_KEEP, (size_t)RES_KEEP);
+        m->res_len = RES_KEEP;
+    }
+    if (m->res_len + n > RES_MAX) return -1;
+    if (n) memcpy(m->res + m->res_len, src, (size_t)n);
+    m->res_len += n;
+    return 0;
+}
+
+/* 11172-3: CRC-16, x^16+x^15+x^2+1, start 0xFFFF, od najstarszego bitu.
+   Chronione są dolne 16 bitów nagłówka i bajty side info. */
+static void crc16_byte(uint16_t *c, unsigned byte) {
+    int b;
+    for (b = 7; b >= 0; b--) {
+        unsigned hi = (*c >> 15) & 1u;
+        unsigned bit = (byte >> b) & 1u;
+        *c = (uint16_t)(*c << 1);
+        if (hi ^ bit) *c ^= 0x8005u;
+    }
+}
+
+static int crc_ok(const uint8_t *frame, int side_bytes) {
+    uint16_t c = 0xFFFFu;
+    uint16_t stored;
+    int i;
+    crc16_byte(&c, frame[2]);
+    crc16_byte(&c, frame[3]);
+    for (i = 0; i < side_bytes; i++) crc16_byte(&c, frame[6 + i]);
+    stored = (uint16_t)((frame[4] << 8) | frame[5]);
+    return c == stored;
+}
+
 static int take_frame(SautiMp3 *m, const uint8_t *frame, const Hdr *h, float *dst) {
     int side_bytes = h->side_bytes;
     int hdr_bytes = 4 + (h->crc ? 2 : 0);
@@ -913,21 +1002,24 @@ static int take_frame(SautiMp3 *m, const uint8_t *frame, const Hdr *h, float *ds
     Br side, body;
     const uint8_t *main_ptr;
     if (hdr_bytes + side_bytes > h->frame_bytes) return -1;
+    main_len = h->frame_bytes - hdr_bytes - side_bytes;
+    if (main_len < 0) return -1;
+    main_ptr = frame + hdr_bytes + side_bytes;
+    /* Zła suma nie kończy pliku: ramka jest ciszą długich bloków, a main data
+       i tak wchodzi do zbiornika (następna ramka ma na nie main_data_begin). */
+    if (h->crc && !crc_ok(frame, side_bytes)) {
+        Gr z[2][2];
+        if (append_main(m, main_ptr, main_len) != 0) return -1;
+        memset(z, 0, sizeof z);
+        silence_frame(m, z, h->channels, h->lsf, dst);
+        return 0;
+    }
     side.p = frame + hdr_bytes;
     side.nbits = (size_t)side_bytes * 8u;
     side.bit = 0;
     main_begin = read_side(&side, g, scfsi1, h->channels, ms && !is, h->band, h->lsf);
     if (main_begin < 0) return -1;
-    main_len = h->frame_bytes - hdr_bytes - side_bytes;
-    if (main_len < 0) return -1;
-    main_ptr = frame + hdr_bytes + side_bytes;
-    if (m->res_len > RES_KEEP) {
-        memmove(m->res, m->res + m->res_len - RES_KEEP, (size_t)RES_KEEP);
-        m->res_len = RES_KEEP;
-    }
-    if (m->res_len + main_len > RES_MAX) return -1;
-    if (main_len) memcpy(m->res + m->res_len, main_ptr, (size_t)main_len);
-    m->res_len += main_len;
+    if (append_main(m, main_ptr, main_len) != 0) return -1;
     pos = m->res_len - main_len - main_begin;
     if (pos < 0) {
         silence_frame(m, g, h->channels, h->lsf, dst);
@@ -950,33 +1042,29 @@ static size_t skip_id3v2(const uint8_t *data, size_t n) {
     return total;
 }
 
-/* 1 = ta pozycja jest ramką do zdekodowania, 0 = przesuń się o bajt, -1 = koniec. */
-static int consider_frame(const uint8_t *data, size_t n, size_t off, int any, int allow_lsf, int have_fmt, int sr, int ch, Hdr *h) {
+/* 1 = ta pozycja jest ramką do zdekodowania, 0 = przesuń się o bajt, -1 = koniec.
+   *free_base to rozmiar ramki free format bez paddingu; 0 dopóki go nie znamy. */
+static int consider_frame(const uint8_t *data, size_t n, size_t off, int any, int allow_lsf, int have_fmt, int sr, int ch, int *free_base, Hdr *h) {
     Hdr nxt;
+    int learned = free_base ? *free_base : 0;
     if (parse_header(data + off, n - off, h) != 0 || (!allow_lsf && h->lsf)) return any ? -1 : 0;
+    if (have_fmt && ((learned > 0) != (h->bitrate == 0))) return -1;
+    if (h->bitrate == 0 && !resolve_free(data, n, off, &learned, h)) return any ? -1 : 0;
     if (off + (size_t)h->frame_bytes > n) return any ? -1 : 0;
     if (off + (size_t)h->frame_bytes + 4 <= n &&
         (parse_header(data + off + (size_t)h->frame_bytes, n - off - (size_t)h->frame_bytes, &nxt) != 0 || nxt.band != h->band) &&
         !any)
         return 0;
     if (have_fmt && (h->sample_rate != sr || h->channels != ch)) return -1;
+    if (free_base) *free_base = learned;
     return 1;
 }
 
-/* Pierwsza ramka Xing/Info. lead i tail to próbki na kanał do odcięcia z całego PCM. */
-static int lame_gap(const uint8_t *frame, int nbytes, int *lead, int *tail) {
-    Hdr h;
-    const uint8_t *p, *end;
+/* Znacznik od p. lead i tail to próbki na kanał do odcięcia z całego PCM. */
+static int lame_tag(const uint8_t *end, const uint8_t *p, int spf, int *lead, int *tail) {
     uint32_t flags;
-    int hdr, delay, pad, start, endcut;
-    *lead = 0;
-    *tail = 0;
-    if (!frame || nbytes < 8 || parse_header(frame, (size_t)nbytes, &h) != 0) return 0;
-    if (h.frame_bytes < nbytes) nbytes = h.frame_bytes;
-    hdr = 4 + (h.crc ? 2 : 0);
-    if (hdr + h.side_bytes + 8 > nbytes) return 0;
-    p = frame + hdr + h.side_bytes;
-    end = frame + nbytes;
+    int delay, pad, start, endcut;
+    if (p + 8 > end) return 0;
     if (memcmp(p, "Xing", 4) != 0 && memcmp(p, "Info", 4) != 0) return 0;
     flags = ((uint32_t)p[4] << 24) | ((uint32_t)p[5] << 16) | ((uint32_t)p[6] << 8) | p[7];
     if (flags & ~0xfu) return 0;
@@ -1003,7 +1091,7 @@ static int lame_gap(const uint8_t *frame, int nbytes, int *lead, int *tail) {
     delay = ((int)p[0] << 4) | (p[1] >> 4);
     pad = ((int)(p[1] & 0x0f) << 8) | p[2];
     if (pad < 529) return 0;
-    start = h.spf + delay + 529;
+    start = spf + delay + 529;
     endcut = pad - 529;
     if (start < 0 || endcut < 0) return 0;
     *lead = start;
@@ -1011,12 +1099,33 @@ static int lame_gap(const uint8_t *frame, int nbytes, int *lead, int *tail) {
     return 1;
 }
 
+/* Pierwsza ramka Xing/Info. Przy CRC LAME 3.100 kładzie magic o dwa bajty wcześniej
+   (koniec side info), a słowo CRC jest już liczone z tego układu. */
+static int lame_gap(const uint8_t *frame, int nbytes, int *lead, int *tail) {
+    Hdr h;
+    const uint8_t *end;
+    int hdr, early;
+    *lead = 0;
+    *tail = 0;
+    if (!frame || nbytes < 8 || parse_header(frame, (size_t)nbytes, &h) != 0) return 0;
+    /* Wolny bitrate ma frame_bytes == 0: długość podał już wołający. */
+    if (h.frame_bytes > 0 && h.frame_bytes < nbytes) nbytes = h.frame_bytes;
+    end = frame + nbytes;
+    hdr = 4 + (h.crc ? 2 : 0);
+    if (hdr + h.side_bytes + 8 <= nbytes && lame_tag(end, frame + hdr + h.side_bytes, h.spf, lead, tail)) return 1;
+    early = 4 + h.side_bytes;
+    if (h.crc && early + 8 <= nbytes && lame_tag(end, frame + early, h.spf, lead, tail)) return 1;
+    *lead = 0;
+    *tail = 0;
+    return 0;
+}
+
 static int decode_layer3(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels, int allow_lsf) {
     SautiMp3 *m;
     float *out = NULL;
     const uint8_t *gap_frame = NULL;
     size_t cap = 0, got = 0, off;
-    int sr = 0, ch = 0, any = 0, gap_bytes = 0;
+    int sr = 0, ch = 0, any = 0, gap_bytes = 0, free_base = 0;
     if (!pcm || !frames || !sample_rate || !channels) return -1;
     *pcm = NULL;
     *frames = 0;
@@ -1030,7 +1139,7 @@ static int decode_layer3(const uint8_t *data, size_t n, float **pcm, size_t *fra
         Hdr h;
         float *frame;
         size_t need;
-        int step = consider_frame(data, n, off, any, allow_lsf, any, sr, ch, &h);
+        int step = consider_frame(data, n, off, any, allow_lsf, any, sr, ch, &free_base, &h);
         if (step < 0) break;
         if (step == 0) {
             off += 1;
@@ -1126,7 +1235,7 @@ struct SautiMp3Stream {
 SautiMp3Stream *sauti_mp3_open(const uint8_t *data, size_t n, int *sample_rate, int *channels, uint64_t *frames) {
     SautiMp3Stream *s;
     size_t off, cap = 0;
-    int any = 0, sr = 0, ch = 0;
+    int any = 0, sr = 0, ch = 0, free_base = 0;
     if (sample_rate) *sample_rate = 0;
     if (channels) *channels = 0;
     if (frames) *frames = 0;
@@ -1143,7 +1252,7 @@ SautiMp3Stream *sauti_mp3_open(const uint8_t *data, size_t n, int *sample_rate, 
     off = skip_id3v2(data, n);
     while (off + 4 <= n) {
         Hdr h;
-        int step = consider_frame(data, n, off, any, 1, any, sr, ch, &h);
+        int step = consider_frame(data, n, off, any, 1, any, sr, ch, &free_base, &h);
         uint32_t *no, *nl;
         if (step < 0) break;
         if (step == 0) {
@@ -1214,6 +1323,10 @@ static int pull_frame(SautiMp3Stream *s) {
     Hdr h;
     if (s->fi >= s->nframes) return -1;
     if (parse_header(s->data + s->off[s->fi], s->n - s->off[s->fi], &h) != 0) return -1;
+    if (h.bitrate == 0) {
+        if ((size_t)s->len[s->fi] > s->n - s->off[s->fi]) return -1;
+        h.frame_bytes = (int)s->len[s->fi];
+    }
     if (take_frame(s->dec, s->data + s->off[s->fi], &h, s->pcm) != 0) return -1;
     s->fi++;
     s->have = s->spf * s->ch;
@@ -1287,4 +1400,340 @@ void sauti_mp3_close(SautiMp3Stream *s) {
     free(s->len);
     free(s->pcm);
     free(s);
+}
+
+/* Alokacja Layer II, ISO 11172-3 tablice B.2a–B.2d (nagłówki: bitrate na kanał).
+   Liczby z ETS 300 401 tablice 13 i 14 (B.2a i B.2c przy 48 kHz) oraz z tych
+   samych tablic w przekładzie aneksu. Układ własny: klasa wiersza na podpasmo.
+   Wiersz 0–1 tablicy B.2d w druku powtarza 8191 i gubi 1023; tu jest ten sam
+   ciąg co B.2c (1023 jest, 8191 raz). */
+static const uint16_t L2_LEVELS[6][15] = {
+    {3, 7, 15, 31, 63, 127, 255, 511, 1023, 2047, 4095, 8191, 16383, 32767, 65535},
+    {3, 5, 7, 9, 15, 31, 63, 127, 255, 511, 1023, 2047, 4095, 8191, 65535},
+    {3, 5, 7, 9, 15, 31, 65535},
+    {3, 5, 65535},
+    {3, 5, 9, 15, 31, 63, 127, 255, 511, 1023, 2047, 4095, 8191, 16383, 32767},
+    {3, 5, 9, 15, 31, 63, 127},
+};
+static const uint8_t L2_NLEV[6] = {15, 15, 7, 3, 15, 7};
+static const uint8_t L2_NBAL[6] = {4, 4, 3, 2, 4, 3};
+/* -1 = podpasmo poza sblimit. Wiersze: B.2a, B.2b, B.2c, B.2d. */
+static const int8_t L2_CLASS[4][32] = {
+    {0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, -1, -1, -1, -1, -1},
+    {0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, -1, -1},
+    {4, 4, 5, 5, 5, 5, 5, 5, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
+    {4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
+};
+static const int L2_SBLIMIT[4] = {27, 30, 8, 12};
+
+static int l2_tables_ok(void) {
+    static const int expect_sum[4] = {88, 94, 26, 38};
+    int t, sb;
+    for (t = 0; t < 4; t++) {
+        int sum = 0;
+        for (sb = 0; sb < 32; sb++) {
+            int c = L2_CLASS[t][sb];
+            int nb = c < 0 ? 0 : (int)L2_NBAL[c];
+            if ((sb < L2_SBLIMIT[t]) != (nb != 0)) return 0;
+            sum += nb;
+        }
+        if (sum != expect_sum[t]) return 0;
+    }
+    return 1;
+}
+
+/* Nagłówki tablic B.2: bitrate na kanał. Poza listą ramka nie jest Layer II,
+   który umiemy czytać (w tym free format i bitrate ponad 192 kb/s na kanał). */
+static int l2_table(int sr_index, int kbps_ch) {
+    if (sr_index == 1) {
+        if (kbps_ch == 32 || kbps_ch == 48) return 2;
+        if (kbps_ch == 56 || kbps_ch == 64 || kbps_ch == 80 || kbps_ch == 96 || kbps_ch == 112 || kbps_ch == 128 ||
+            kbps_ch == 160 || kbps_ch == 192)
+            return 0;
+        return -1;
+    }
+    if (sr_index == 0 || sr_index == 2) {
+        if (kbps_ch == 32 || kbps_ch == 48) return sr_index == 2 ? 3 : 2;
+        if (kbps_ch == 56 || kbps_ch == 64 || kbps_ch == 80) return 0;
+        if (kbps_ch == 96 || kbps_ch == 112 || kbps_ch == 128 || kbps_ch == 160 || kbps_ch == 192) return 1;
+        return -1;
+    }
+    return -1;
+}
+
+static int parse_layer2(const uint8_t *p, size_t n, Hdr *h) {
+    static const int br[16] = {0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 0};
+    static const int srs[3] = {44100, 48000, 32000};
+    uint32_t w;
+    int bri, sr, kbps, ch;
+    if (n < 4) return -1;
+    w = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+    if ((w >> 21) != 0x7FFu) return -1;
+    if (((w >> 17) & 3u) != 2u) return -1;
+    if (((w >> 19) & 3u) != 3u) return -1;
+    bri = (int)((w >> 12) & 0xFu);
+    sr = (int)((w >> 10) & 3u);
+    if (bri == 0 || bri == 15 || sr > 2) return -1;
+    kbps = br[bri];
+    ch = ((w >> 6) & 3u) == 3u ? 1 : 2;
+    if (kbps % ch != 0) return -1;
+    if (l2_table(sr, kbps / ch) < 0) return -1;
+    h->crc = ((w >> 16) & 1u) == 0;
+    h->version = 0;
+    h->lsf = 0;
+    h->sample_rate = srs[sr];
+    h->sr_index = sr;
+    h->band = sr;
+    h->bitrate = kbps * 1000;
+    h->padding = (int)((w >> 9) & 1u);
+    h->mode = (int)((w >> 6) & 3u);
+    h->mode_ext = (int)((w >> 4) & 3u);
+    h->channels = ch;
+    h->spf = 1152;
+    h->side_bytes = 0;
+    h->frame_bytes = (144 * h->bitrate) / h->sample_rate + h->padding;
+    if (h->frame_bytes < 4 + (h->crc ? 2 : 0)) return -1;
+    return 0;
+}
+
+static int l2_width(int need) {
+    int nb = 0;
+    while ((1u << nb) < (unsigned)need) {
+        nb++;
+        if (nb > 16) return -1;
+    }
+    return nb;
+}
+
+static int l2_code_bits(int nlevels, int *grouped) {
+    *grouped = nlevels == 3 || nlevels == 5 || nlevels == 9;
+    if (*grouped) return l2_width(nlevels * nlevels * nlevels);
+    return l2_width(nlevels);
+}
+
+/* Szerokość próbki to nb z 2^nb >= nlevels, nie szerokość słowa grupowego.
+   s''' = ułamek dwójkowy po odwróceniu MSB, s'' = C*(s'''+D). C i D z liczby
+   poziomów: dla 3, 5 i 9 D = 1/2, w pozostałych D = 2/(n+1). */
+static float l2_requant(int code, int nlevels) {
+    int nb = l2_width(nlevels);
+    int signbit, v, pow2;
+    double C, D, s;
+    signbit = 1 << (nb - 1);
+    v = code ^ signbit;
+    if (v & signbit) v -= 1 << nb;
+    s = (double)v / (double)signbit;
+    if (nlevels == 3 || nlevels == 5 || nlevels == 9) {
+        pow2 = 1;
+        while (pow2 < nlevels) pow2 <<= 1;
+        C = (double)pow2 / (double)nlevels;
+        D = 0.5;
+    } else {
+        C = (double)(nlevels + 1) / (double)nlevels;
+        D = 2.0 / (double)(nlevels + 1);
+    }
+    return (float)(C * (s + D));
+}
+
+static int l2_read_samples(Br *b, int nlevels, float out[3]) {
+    int grouped = 0;
+    int bits = l2_code_bits(nlevels, &grouped);
+    int i;
+    if (bits < 1) return -1;
+    if (grouped) {
+        int c = br_get(b, bits);
+        if (c < 0) return -1;
+        for (i = 0; i < 3; i++) {
+            out[i] = l2_requant(c % nlevels, nlevels);
+            c /= nlevels;
+        }
+        return c == 0 ? 0 : -1;
+    }
+    for (i = 0; i < 3; i++) {
+        int s = br_get(b, bits);
+        if (s < 0 || s >= nlevels) return -1;
+        out[i] = l2_requant(s, nlevels);
+    }
+    return 0;
+}
+
+static int l2_scf_at(int scfsi, int part, const int scf[3]) {
+    if (scfsi == 2) return scf[0];
+    if (scfsi == 1) return part == 2 ? scf[2] : scf[0];
+    if (scfsi == 3) return part == 0 ? scf[0] : scf[2];
+    return scf[part];
+}
+
+static int decode_layer2_frame(SautiMp3 *m, const uint8_t *frame, const Hdr *h, const float scale[64], float *dst) {
+    int table = l2_table(h->sr_index, (h->bitrate / 1000) / h->channels);
+    int sblimit, bound, sb, ch, gr, s, t;
+    int nlev[2][32];
+    int scfsi[2][32];
+    int scf[2][32][3];
+    Br b;
+    if (table < 0) return -1;
+    sblimit = L2_SBLIMIT[table];
+    bound = sblimit;
+    if (h->mode == 1) {
+        bound = (h->mode_ext + 1) * 4;
+        if (bound > sblimit) bound = sblimit;
+    }
+    b.p = frame;
+    b.bit = (size_t)(4 + (h->crc ? 2 : 0)) * 8u;
+    b.nbits = (size_t)h->frame_bytes * 8u;
+    if (b.bit > b.nbits) return -1;
+    memset(nlev, 0, sizeof nlev);
+    memset(scfsi, 0, sizeof scfsi);
+    memset(scf, 0, sizeof scf);
+    for (sb = 0; sb < bound; sb++) {
+        for (ch = 0; ch < h->channels; ch++) {
+            int cls = L2_CLASS[table][sb];
+            int idx = br_get(&b, (int)L2_NBAL[cls]);
+            if (idx < 0 || (idx > 0 && idx > (int)L2_NLEV[cls])) return -1;
+            if (idx > 0) nlev[ch][sb] = (int)L2_LEVELS[cls][idx - 1];
+        }
+    }
+    for (sb = bound; sb < sblimit; sb++) {
+        int cls = L2_CLASS[table][sb];
+        int idx = br_get(&b, (int)L2_NBAL[cls]);
+        if (idx < 0 || (idx > 0 && idx > (int)L2_NLEV[cls])) return -1;
+        if (idx > 0) {
+            nlev[0][sb] = (int)L2_LEVELS[cls][idx - 1];
+            if (h->channels == 2) nlev[1][sb] = nlev[0][sb];
+        }
+    }
+    for (sb = 0; sb < sblimit; sb++) {
+        for (ch = 0; ch < h->channels; ch++) {
+            if (!nlev[ch][sb]) continue;
+            scfsi[ch][sb] = br_get(&b, 2);
+            if (scfsi[ch][sb] < 0) return -1;
+        }
+    }
+    for (sb = 0; sb < sblimit; sb++) {
+        for (ch = 0; ch < h->channels; ch++) {
+            int si;
+            if (!nlev[ch][sb]) continue;
+            si = scfsi[ch][sb];
+            if (si == 2) {
+                scf[ch][sb][0] = br_get(&b, 6);
+                if (scf[ch][sb][0] < 0) return -1;
+            } else if (si == 1 || si == 3) {
+                scf[ch][sb][0] = br_get(&b, 6);
+                scf[ch][sb][2] = br_get(&b, 6);
+                if (scf[ch][sb][0] < 0 || scf[ch][sb][2] < 0) return -1;
+            } else {
+                scf[ch][sb][0] = br_get(&b, 6);
+                scf[ch][sb][1] = br_get(&b, 6);
+                scf[ch][sb][2] = br_get(&b, 6);
+                if (scf[ch][sb][0] < 0 || scf[ch][sb][1] < 0 || scf[ch][sb][2] < 0) return -1;
+            }
+        }
+    }
+    for (gr = 0; gr < 12; gr++) {
+        float frac[2][32][3];
+        int part = gr / 4;
+        memset(frac, 0, sizeof frac);
+        for (sb = 0; sb < bound; sb++) {
+            for (ch = 0; ch < h->channels; ch++) {
+                if (!nlev[ch][sb]) continue;
+                if (l2_read_samples(&b, nlev[ch][sb], frac[ch][sb]) != 0) return -1;
+            }
+        }
+        for (sb = bound; sb < sblimit; sb++) {
+            if (!nlev[0][sb]) continue;
+            if (l2_read_samples(&b, nlev[0][sb], frac[0][sb]) != 0) return -1;
+            if (h->channels == 2) memcpy(frac[1][sb], frac[0][sb], sizeof frac[0][sb]);
+        }
+        for (s = 0; s < 3; s++) {
+            float pcm[2][32];
+            for (ch = 0; ch < h->channels; ch++) {
+                float sbv[32];
+                for (sb = 0; sb < 32; sb++) {
+                    sbv[sb] = 0.0f;
+                    if (!nlev[ch][sb]) continue;
+                    sbv[sb] = frac[ch][sb][s] * scale[l2_scf_at(scfsi[ch][sb], part, scf[ch][sb])];
+                }
+                synth_slot(m, m->fifo[ch], sbv, pcm[ch]);
+            }
+            for (t = 0; t < 32; t++) {
+                for (ch = 0; ch < h->channels; ch++) *dst++ = pcm[ch][t];
+            }
+        }
+    }
+    return 0;
+}
+
+int sauti_mp3_decode_layer2(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels) {
+    SautiMp3 *m;
+    float *out = NULL;
+    float scale[64];
+    size_t cap = 0, got = 0, off;
+    int sr = 0, ch = 0, any = 0, i;
+    if (!pcm || !frames || !sample_rate || !channels) return -1;
+    *pcm = NULL;
+    *frames = 0;
+    *sample_rate = 0;
+    *channels = 0;
+    if (!data || n < 4 || !l2_tables_ok()) return -1;
+    m = sauti_mp3_new();
+    if (!m) return -1;
+    for (i = 0; i < 64; i++) scale[i] = (float)exp2((3.0 - (double)i) / 3.0);
+    off = skip_id3v2(data, n);
+    while (off + 4 <= n) {
+        Hdr h, nxt;
+        size_t need;
+        float *frame;
+        if (parse_layer2(data + off, n - off, &h) != 0) {
+            if (any) break;
+            off++;
+            continue;
+        }
+        if (off + (size_t)h.frame_bytes > n) {
+            if (any) break;
+            off++;
+            continue;
+        }
+        if (off + (size_t)h.frame_bytes + 4 <= n &&
+            (parse_layer2(data + off + (size_t)h.frame_bytes, n - off - (size_t)h.frame_bytes, &nxt) != 0 ||
+             nxt.sample_rate != h.sample_rate) &&
+            !any) {
+            off++;
+            continue;
+        }
+        if (any && (h.sample_rate != sr || h.channels != ch)) break;
+        need = (got + (size_t)h.spf) * (size_t)h.channels;
+        if (need > cap) {
+            size_t ncap = cap ? cap * 2u : (size_t)h.spf * (size_t)h.channels * 8u;
+            float *p;
+            while (ncap < need) ncap *= 2u;
+            p = (float *)realloc(out, ncap * sizeof(float));
+            if (!p) {
+                free(out);
+                sauti_mp3_free(m);
+                return -1;
+            }
+            out = p;
+            cap = ncap;
+        }
+        frame = out + got * (size_t)h.channels;
+        if (decode_layer2_frame(m, data + off, &h, scale, frame) != 0) {
+            free(out);
+            sauti_mp3_free(m);
+            return -1;
+        }
+        sr = h.sample_rate;
+        ch = h.channels;
+        got += (size_t)h.spf;
+        any = 1;
+        off += (size_t)h.frame_bytes;
+    }
+    sauti_mp3_free(m);
+    if (!any) {
+        free(out);
+        return -1;
+    }
+    *pcm = out;
+    *frames = got;
+    *sample_rate = sr;
+    *channels = ch;
+    return 0;
 }
