@@ -36,6 +36,36 @@ node_scale: dq 0.00001525902189669642 ; 1/65535
 dc_alpha: dq 0.001953125 ; 1/512, nominal DC coupling at 44.1 kHz
 section .text
 
+; double fir_dot(const double *coeff, const float *samples, size_t count)
+; SSE2 multiplies two taps at once, but accumulates in original scalar
+; order to preserve exact rounding. Unaligned loads, no overread/tail.
+global sauti_ym_fir_dot_asm
+sauti_ym_fir_dot_asm:
+    xorpd xmm0,xmm0
+    cmp rdx,2
+    jb .tail
+.pair:
+    movq xmm1,[rsi]
+    cvtps2pd xmm1,xmm1
+    movupd xmm2,[rdi]
+    mulpd xmm1,xmm2
+    addsd xmm0,xmm1
+    unpckhpd xmm1,xmm1
+    addsd xmm0,xmm1
+    add rsi,8
+    add rdi,16
+    sub rdx,2
+    cmp rdx,2
+    jae .pair
+.tail:
+    test rdx,rdx
+    jz .done
+    cvtss2sd xmm1,[rsi]
+    mulsd xmm1,[rdi]
+    addsd xmm0,xmm1
+.done:
+    ret
+
 ; float dc_block(double *baseline, uint32_t node)
 ; x=node/65535; y=x-baseline; baseline+=y/512.
 ; For x in [0,1] and initial baseline 0, y stays in [-1,1].
