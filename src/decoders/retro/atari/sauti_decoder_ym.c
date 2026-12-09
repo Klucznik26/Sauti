@@ -69,7 +69,7 @@ typedef struct Ym {
  const uint8_t *ym2_active;
  uint32_t ym2_size,ym2_index,ym2_timer;
  uint64_t ym2_phase;
- int is_ym2;
+ int is_ym2,is_ym5;
  int interleaved,has_loop;
  struct Ym *checkpoints[8];
  unsigned next_checkpoint;
@@ -162,6 +162,11 @@ static uint32_t mfp_advance(uint64_t *phase,uint64_t denominator){
  return ticks;
 }
 static uint32_t b32(const uint8_t *p){return ((uint32_t)p[0]<<24)|((uint32_t)p[1]<<16)|((uint32_t)p[2]<<8)|p[3];}
+/* YM5 has dedicated slots (SID, drum); YM6 encodes type in both.
+ * Keep parsing and execution in agreement, including YM5 restart bit. */
+static unsigned ym_effect_kind(int ym5,unsigned slot,unsigned code){
+ return ym5?slot:code>>2;
+}
 static int probe(const uint8_t *p,size_t n){
  return p && ((n>=4 && (!memcmp(p,"YM2!",4)||!memcmp(p,"YM3!",4)||!memcmp(p,"YM3b",4))) ||
                (n>=12 && (!memcmp(p,"YM5!LeOnArD!",12)||!memcmp(p,"YM6!LeOnArD!",12))));
@@ -230,14 +235,13 @@ static void *open_ym(const uint8_t *p,size_t n,SautiPcmInfo *info){
    for(unsigned slot=0;slot<2;slot++){
     unsigned er=slot?3u:1u,pr=slot?8u:6u,tr=slot?15u:14u;
     uint8_t code=data[il?(size_t)er*frames+f:(size_t)f*16u+er]>>4;
-    unsigned voice=code&3u,kind=code>>2;
+    unsigned voice=code&3u,kind=ym_effect_kind(p[2]=='5',slot,code);
     if(!voice){
      /* R14/R15 may carry ordinary port/register data. Only an enabled
       * effect voice gives these bytes timer semantics. A disabled effect
       * must not make an otherwise valid YM5/YM6 dump unreadable. */
      continue;
     }
-    if(kind>3u)return NULL; /* Four YM6 timer effect types. */
     uint8_t pre=data[il?(size_t)pr*frames+f:(size_t)f*16u+pr]>>5;
     uint8_t tc=data[il?(size_t)tr*frames+f:(size_t)f*16u+tr];
     uint8_t volume=data[il?(size_t)(7u+voice)*frames+f:(size_t)f*16u+7u+voice];
@@ -257,6 +261,7 @@ static void *open_ym(const uint8_t *p,size_t n,SautiPcmInfo *info){
   s->loop_frame=(uint64_t)loop_index*YM_RATE/fps;
  }
  s->is_ym2=(n>=4 && !memcmp(p,"YM2!",4));
+ s->is_ym5=(n>=4 && !memcmp(p,"YM5!",4));
  memcpy(s->text,text,sizeof(text));
  s->drum_count=drum_count;s->drum_attr=attr;
  memcpy(s->drums,drums,sizeof(drums));
@@ -318,18 +323,30 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
                     (size_t)frame*s->registers+r];
   if(frame!=s->last_frame && s->registers==16u){
    static const uint32_t divs[8]={0,4,10,16,50,64,100,200};
+   /* Timer modulation is commanded per VBL; unlike a drum trigger,
+    * an omitted SID/buzzer command does not keep playing indefinitely.
+    * Keep phase if a subsequent frame renews the same SID voice,
+    * waveform and timer, unless YM5 explicitly requests a restart. */
+   for(unsigned slot=0;slot<2;slot++){
+    unsigned er=slot?3u:1u;
+    unsigned code=regs[er]>>4,kind=ym_effect_kind(s->is_ym5,slot,code);
+    if(!(code&3u)|| (kind!=0u&&kind!=2u))s->sid[slot].active=0;
+    if(!(code&3u)||kind!=3u)s->buzzer[slot].active=0;
+   }
    for(unsigned slot=0;slot<2;slot++){
     unsigned er=slot?3u:1u,pr=slot?8u:6u,tr=slot?15u:14u;
-    unsigned code=regs[er]>>4,voice=code&3u,kind=code>>2;
+    unsigned code=regs[er]>>4,voice=code&3u,kind=ym_effect_kind(s->is_ym5,slot,code);
     if(voice && kind==3u){
      /* Sync-buzzer replaces any previous effect owned by this slot. */
      s->sid[slot].active=0;
      s->drum[slot].active=NULL;
      unsigned pre=regs[pr]>>5,tc=regs[tr];
+     uint64_t step=(uint64_t)divs[pre]*tc*YM_RATE;
+     if(!s->buzzer[slot].active||s->buzzer[slot].step!=step)
+      s->buzzer[slot].phase=0;
      s->buzzer[slot].active=1;
      s->buzzer[slot].shape=regs[7u+voice]&15u;
-     s->buzzer[slot].phase=0;
-     s->buzzer[slot].step=((uint64_t)divs[pre]*tc*YM_RATE);
+     s->buzzer[slot].step=step;
      /* One shared hardware envelope: later sync-buzzer slot wins. */
      s->buzzer[slot^1u].active=0;
     }
@@ -337,13 +354,19 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
      /* The slot has switched away from envelope-retrigger mode. */
      s->buzzer[slot].active=0;
      uint32_t pre=regs[pr]>>5,tc=regs[tr];
+     uint64_t step=(uint64_t)divs[pre]*tc*YM_RATE;
+     int restart=!s->sid[slot].active||s->sid[slot].voice!=voice-1u||
+         s->sid[slot].wave!=(kind==2u)||s->sid[slot].step!=step||
+         (s->is_ym5&&(code&4u));
      s->sid[slot].active=1;
      s->sid[slot].voice=voice-1u;
      s->sid[slot].volume=regs[7u+voice]&15u;
      s->sid[slot].wave=kind==2u;
-     s->sid[slot].step=((uint64_t)divs[pre]*tc*YM_RATE);
-     s->sid[slot].phase=0;
-     s->sid[slot].on=kind==2u?0:1;
+     s->sid[slot].step=step;
+     if(restart){
+      s->sid[slot].phase=0;
+      s->sid[slot].on=kind==2u?0:1;
+     }
      /* New effect owns its voice, regardless of the old effect type. */
      for(unsigned old=0;old<2;old++){
       if(s->drum[old].active && s->drum[old].voice==voice-1u)
