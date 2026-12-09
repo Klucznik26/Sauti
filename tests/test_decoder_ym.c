@@ -778,6 +778,62 @@ int main(void){
   sauti_legacy_decoder_close(&a);
   sauti_legacy_decoder_close(&b);
  }
+ /* Exact rational noise clock: independent integer master-cycle oracle.
+  * For each PCM interval, accumulate clock/44100 without a Q16 step.
+  * Include nonstandard YM6 clocks, period changes, zero period, seeks
+  * across checkpoints and uneven read buffers. */
+ {
+  enum { FRAMES=600, TOTAL=FRAMES*882, BASE=37 };
+  static uint8_t song[BASE+16*FRAMES+4];
+  static float pcm[TOTAL];
+  const uint32_t clocks[]={100000u,1773400u,2000000u,16000000u};
+  for(unsigned k=0;k<sizeof(clocks)/sizeof(clocks[0]);k++){
+   memset(song,0,sizeof(song));
+   memcpy(song,"YM6!LeOnArD!",12);
+   w32(song+12,FRAMES);w32(song+16,0);
+   w32(song+22,clocks[k]);song[27]=50;
+   for(unsigned f=0;f<FRAMES;f++){
+    uint8_t *r=song+BASE+16u*f;
+    r[6]=(f<300u)?8u:(uint8_t)(f%32u);
+    r[7]=0x37;r[8]=15;r[13]=0xff;
+   }
+   memcpy(song+BASE+16*FRAMES,"End!",4);
+   assert(sauti_legacy_decoder_open(&d,registry,1,song,sizeof(song)));
+   uint64_t acc=0;
+   uint32_t lfsr=1;
+   unsigned at=0;
+   while(at<TOTAL){
+    unsigned n=257u;
+    if(n>TOTAL-at)n=TOTAL-at;
+    assert(sauti_legacy_decoder_read(&d,pcm+at,n)==n);
+    for(unsigned j=0;j<n;j++){
+     unsigned f=(at+j)/882u;
+     uint32_t p=song[BASE+16u*f+6u];
+     if(!p)p=1;
+     uint64_t threshold=(uint64_t)16u*44100u*p;
+     acc+=clocks[k];
+     while(acc>=threshold){
+      acc-=threshold;
+      lfsr=(lfsr>>1)|(((lfsr^(lfsr>>3))&1u)<<16);
+     }
+     assert(pcm[at+j]!=0.0f);
+     assert((pcm[at+j]>0.0f)==((lfsr&1u)!=0u));
+    }
+    at+=n;
+   }
+   static const unsigned offsets[]={441001,220499,0,220501,528900};
+   float replay[117];
+   for(unsigned j=0;j<sizeof(offsets)/sizeof(offsets[0]);j++){
+    assert(sauti_legacy_decoder_seek(&d,offsets[j]));
+    assert(sauti_legacy_decoder_read(&d,replay,117)==117);
+    assert(memcmp(replay,pcm+offsets[j],sizeof(replay))==0);
+   }
+   assert(sauti_legacy_decoder_seek(&d,TOTAL));
+   assert(sauti_legacy_decoder_read(&d,replay,1)==0);
+   sauti_legacy_decoder_close(&d);
+  }
+  puts("PASS: YM rational noise clock, 2116800 samples, four clocks, variable periods and seek");
+ }
  /* YM2 ANCOOL1 layout: 64,404 raw bytes -> exactly 4600 VBL frames. */
  {
   static uint8_t ancool_shape[64404];
