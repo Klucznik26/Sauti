@@ -78,6 +78,20 @@ uint32_t sauti_ym_env_step_asm(void *state, uint32_t step, uint32_t period) {
     e->phase = (uint32_t)acc;
     return e->index ^ e->attack;
 }
+/* Whole tick scheduler, using the existing shape stepper only on edges. */
+uint32_t sauti_ym_env_counter_asm(void *state,uint32_t ticks,uint32_t period){
+    PortYmEnv *e=(PortYmEnv *)state;
+    if(!ticks)return e->index^e->attack;
+    if(!period)period=1;
+    uint32_t first=e->phase>=period?1u:period-e->phase;
+    if(ticks<first){e->phase+=ticks;return e->index^e->attack;}
+    uint32_t rest=ticks-first;
+    uint32_t edges=1u+rest/period;
+    e->phase=0;
+    uint32_t level=sauti_ym_env_step_asm(state,edges<<16,1);
+    e->phase=rest%period;
+    return level;
+}
 float sauti_ym_drum_sample_asm(const uint8_t *p, uint32_t attr) {
     const uint32_t v = *p;
     if (attr & 4u) return (float)((int32_t)((v & 15u) * 2u) - 15) * 0.041666666666666664f;
