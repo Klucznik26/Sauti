@@ -229,3 +229,20 @@ User-reported Fedora at 4cea51d: extended and sanitized classic regressions PASS
 YM format author documentation (https://www.lynn3686.com/ym3456_tidy.html) distinguishes native ST four-bit drum data from general PCM. In analog/HQ builds, attr bit 2 now selects the low nibble as a PSG fixed-volume write on the owned voice with its tone and noise gates disabled; it enters the same nonlinear DAC/common-node/DC/FIR path as other voices, rather than adding a linear signed signal after DC coupling. Eight-bit PCM and caller-owned YM2 banks retain their existing approximate additive routing. Classic preserves its previous four-bit approximation. Drum index advancement now checks remaining length before addition, preventing unsigned wrap. Added test-ym-drum-dac: all 16 levels on each voice plus 16 two-drum combinations with other voices contributing, high-nibble masking, seek and bit-exact comparisons to ordinary register-write fixtures, 64 cases / 56448 PCM samples per HQ native and portable build under ASan/UBSan. Pending Fedora execution. Timer events remain high-rate sample-boundary scheduled; no exact analog board fidelity claim.
 
 Sinus-SID reference limitation: the current upstream ST-Sound sidSinStart method is a TODO (https://github.com/arnaud-carre/StSound/blob/main/StSoundLibrary/Ym2149Ex.cpp). Its presence as a named effect in the format description does not specify a verified waveform. The Sauti eight-step rectified-sine approximation remains experimental, not independently validated. Do not copy reference code or declare this effect hardware-faithful without further evidence. Remaining work includes authentic effect-bearing song checks, eight-bit drum routing/headroom, benchmark, portable public API and final fuzz/regression. HQ remains opt-in.
+
+## Final regression and decision on unfinished reference effects (2026-12-09)
+
+**Decision (owner):** formats and effects that the ST-Sound reference itself leaves unfinished or experimental are **not** implemented further. The sinus-SID effect therefore stays as the existing eight-step approximation, explicitly experimental and without a reference waveform; 8-bit DigiDrum routing/headroom stays as is (additive, approximate). Higher LHA levels (1/2/3) stay rejected (fail-closed) until a real archive needs them; `experimental` stays until the owner's listening acceptance and a real YMT2 file.
+
+**Results run locally by the assistant (not user-reported):**
+
+| Check | Result |
+|---|---|
+| `make test-ym-extended test-ym-sanitize` | PASS (including 8482 accepted / 10279 rejected malformed mutations, Mad Max, noise/tone/envelope counters, analog node) |
+| `make test-ym-hq test-ym-effects test-ym-drum-dac test-maktabasauti-ym-hq` | PASS (native and portable HQ, effect lifetime, four-bit drums) |
+| `make test-ymt test-ymt-sanitize test-maktabasauti-ymt`, `PORTABLE=1` public API (`test-maktabasauti-ym-lha`, `-ym-tags`, `-ymt`) | PASS (see [YM_MIX1_YMT.md](YM_MIX1_YMT.md)) |
+| `make fuzz-ym`, `fuzz-ym-portable`, `fuzz-ym-lha`, `fuzz-ym-lha-portable` (45 s each) | 1 101 330 / 462 847 / 2 371 416 / 923 614 runs, no findings |
+| `make fuzz-ymt` (120 s) | 693 038 runs; one real overflow found and fixed earlier in the same session |
+| `make bench-ym` (YM3 synthetic, 120 s song, 44.1 kHz) | cold seek to 110 s 0.2126 s CPU, warm seek 41 µs, backward seek 43 µs, 30 s of streaming 0.0579 s CPU (≈ 0.19 % of real time) |
+
+The full portable public-API build (`PORTABLE=1`) for the YM/LHA/MIX1/YMT tests is now verified, which closes the item "complete portable public API build still to be verified".
