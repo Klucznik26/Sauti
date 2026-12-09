@@ -33,6 +33,7 @@ PAIR(void, sauti_ym_tone_counter_asm, (const uint8_t *, uint32_t *, uint32_t))
 PAIR(uint32_t, sauti_ym_mix_levels_asm, (uint32_t, uint32_t, uint32_t))
 PAIR(uint32_t, sauti_ym_mix_node_asm, (const uint8_t *, const uint32_t *, uint32_t, uint32_t))
 PAIR(float, sauti_ym_dc_block_asm, (double *, uint32_t))
+PAIR(double, sauti_ym_fir_dot_asm, (const double *, const float *, size_t))
 PAIR(uint32_t, sauti_ym_noise_step_asm, (uint32_t *, uint32_t *, uint32_t, uint32_t))
 PAIR(void, sauti_ym_env_init_asm, (void *, uint32_t))
 PAIR(uint32_t, sauti_ym_env_step_asm, (void *, uint32_t, uint32_t))
@@ -227,6 +228,21 @@ static void t_ym(void) {
             uint32_t node=rn(65536);
             float x=sauti_ym_dc_block_asm(&a,node),y=sauti_ym_dc_block_asm_c(&b,node);
             CHECK(memcmp(&x,&y,sizeof x)==0 && memcmp(&a,&b,sizeof a)==0,"YM DC blocker");
+        }
+    }
+    {
+        double coeff[1027];
+        float samples[1027];
+        for(it=0;it<8192;it++){
+            size_t count=it<1026?(size_t)it:rn(1026);
+            unsigned offset=(unsigned)it&1u;
+            for(size_t j=0;j<count+offset;j++){
+                coeff[j]=(double)(int32_t)rnd()/2147483648.0;
+                samples[j]=(float)(int32_t)rnd()/2147483648.0f;
+            }
+            double x=sauti_ym_fir_dot_asm(coeff+offset,samples+offset,count);
+            double y=sauti_ym_fir_dot_asm_c(coeff+offset,samples+offset,count);
+            CHECK(memcmp(&x,&y,sizeof x)==0,"YM FIR count=%zu offset=%u",count,offset);
         }
     }
     for(shape=0;shape<16;shape++){
