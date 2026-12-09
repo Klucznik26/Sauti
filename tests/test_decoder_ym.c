@@ -10,6 +10,8 @@ typedef struct {uint32_t phase,index,attack,alternate,hold,holding;} YmEnvelope;
 extern void sauti_ym_env_init_asm(YmEnvelope *,uint32_t);
 extern uint32_t sauti_ym_env_step_asm(YmEnvelope *,uint32_t,uint32_t);
 extern uint32_t sauti_ym_env_counter_asm(YmEnvelope *,uint32_t,uint32_t);
+extern uint32_t sauti_ym_mix_levels_asm(uint32_t,uint32_t,uint32_t);
+extern uint32_t sauti_ym_mix_node_asm(const uint8_t *,const uint32_t *,uint32_t,uint32_t);
 extern void sauti_ym_tone_counter_asm(const uint8_t *,uint32_t *,uint32_t);
 extern void sauti_ym_tone_step_asm(const uint8_t *,uint32_t *,uint32_t,float *,uint32_t,uint32_t);
 static void w32(unsigned char *p,unsigned v){p[0]=(unsigned char)(v>>24);p[1]=(unsigned char)(v>>16);p[2]=(unsigned char)(v>>8);p[3]=(unsigned char)v;}
@@ -529,6 +531,47 @@ int main(void){
   }
   /* 500 full periods -> about 1000 half-wave crossings. */
   assert(crossings>=997 && crossings<=1002);
+ }
+ /* Independently solve the resistive node using double-precision
+  * voltages and Kirchhoff's current law; no production table copied. */
+ {
+  static const double fractions[4]={1.0,0.8408964152537145,0.7071067811865476,0.5946035575013605};
+  double g[32]={0};
+  for(unsigned l=1;l<32;l++){
+   unsigned gap=31-l;
+   double v=(10.0/19.0)*fractions[gap%4]/(1u<<(gap/4));
+   g[l]=v/(1.0-v);
+  }
+  for(unsigned a=0;a<32;a++)for(unsigned b=0;b<32;b++)for(unsigned c=0;c<32;c++){
+   double sum=g[a]+g[b]+g[c];
+   double expected=65535.0*(13.0/10.0)*sum/(1.0+sum);
+   uint32_t q=sauti_ym_mix_levels_asm(a,b,c);
+   double error=q-expected;
+   if(error<0)error=-error;
+   assert(error<4.0 && q<=65535u);
+   assert(q==sauti_ym_mix_levels_asm(c,a,b));
+   if(a<31u)assert(q<sauti_ym_mix_levels_asm(a+1,b,c));
+  }
+  assert(sauti_ym_mix_levels_asm(0,0,0)==0);
+  assert(sauti_ym_mix_levels_asm(31,31,31)==65535);
+  assert(sauti_ym_mix_levels_asm(31,0,0)==44839u);
+  assert(sauti_ym_mix_levels_asm(31,31,0)==58755u);
+  assert(sauti_ym_mix_levels_asm(63,32,32)==44839u);
+  /* Exhaust all six mixer bits, tone states, noise and envelope levels.
+   * Fixed volume A=15, envelope B, fixed volume C=7. */
+  uint8_t r[16]={0};uint32_t p[3];
+  r[8]=15;r[9]=16;r[10]=7;
+  for(unsigned m=0;m<64;m++)for(unsigned t=0;t<8;t++)
+   for(unsigned n=0;n<2;n++)for(unsigned e=0;e<32;e++){
+    unsigned l[3]={31,e,15};
+    r[7]=(uint8_t)m;
+    for(unsigned ch=0;ch<3;ch++){
+     p[ch]=(t&(1u<<ch))?0:0x80000000u;
+     if(!((m|t)&(1u<<ch)) || (!(m&(8u<<ch))&&!n))l[ch]=0;
+    }
+    assert(sauti_ym_mix_node_asm(r,p,n,e)==sauti_ym_mix_levels_asm(l[0],l[1],l[2]));
+   }
+  puts("PASS: YM analog node, 32768 level combinations and 32768 gate combinations");
  }
  /* Nominal DAC: verify the continuous mathematical curve independently
   * of the rounded table, all fixed volumes and envelope levels. */
