@@ -512,9 +512,10 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
   }
   if(s->ym2_active){
    /* The Mad Max sampler occupies channel C. Synthetic bank bytes are
-    * unsigned 8-bit PCM. MFP_CLOCK/timer determines the sample rate. */
+    * unsigned 8-bit PCM. Mad Max uses MFP prescaler /4, hence
+    * 614400/timer samples per second (rational, without truncation). */
    samples[i]+=((float)s->ym2_active[s->ym2_index]-128.0f)/(128.0f*3.0f);
-   s->ym2_phase+=2457600u;
+   s->ym2_phase+=614400u;
    uint64_t divisor=(uint64_t)s->ym2_timer*YM_RATE;
    uint64_t ticks=s->ym2_phase/divisor;
    s->ym2_phase%=divisor;
