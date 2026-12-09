@@ -8,7 +8,15 @@
 #include <string.h>
 #include <limits.h>
 #include <stddef.h>
+/* High-rate render is an isolated audit build, not a public API mode. */
+#ifdef SAUTI_YM_AUDIT_16X
+#ifndef SAUTI_YM_LISTEN_ANALOG
+#error SAUTI_YM_AUDIT_16X requires the analog candidate
+#endif
+#define YM_RATE (44100u*16u)
+#else
 #define YM_RATE 44100u
+#endif
 #ifdef SAUTI_YM_LISTEN_REFERENCE
 /* Experimental ST-Sound-inspired playback path, isolated to a second binary.
  * Identical processing order to tools/compare_ym_pcm.py stsound_filter()
@@ -382,7 +390,15 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
    * Keep the master-clock divider across register updates and seeks. */
 #ifdef SAUTI_YM_LISTEN_ANALOG
   uint32_t node=sauti_ym_mix_node_asm(regs,s->phase,noise_bit,level);
+#ifdef SAUTI_YM_AUDIT_16X
+  /* Maintain approximately the same coupling time constant at 16x.
+   * Audit-only scalar path; a production resampler needs its own ABI. */
+  double y=(double)node/65535.0-s->analog_baseline;
+  s->analog_baseline+=y/8192.0;
+  samples[i]=(float)y;
+#else
   samples[i]=sauti_ym_dc_block_asm(&s->analog_baseline,node);
+#endif
 #else
   sauti_ym_tone_step_asm(regs,s->phase,0,&samples[i],noise_bit,level);
 #endif
