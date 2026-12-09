@@ -3033,3 +3033,19 @@ $(OBJDIR)/test_maktabasauti_ym_lha: tests/test_maktabasauti_ym_lha.c $(MKS_DEPS)
 .PHONY: test-maktabasauti-ym-lha
 test-maktabasauti-ym-lha: $(OBJDIR)/test_maktabasauti_ym_lha
 	ASAN_OPTIONS=allocator_may_return_null=1:detect_leaks=1 ./$(OBJDIR)/test_maktabasauti_ym_lha
+
+# Native LHA/LH5 fuzzing; bounded outputs, no external reference library.
+YM_LHA_FUZZ_SRC := fuzz/fuzz_ym_lha.c src/decoders/retro/atari/sauti_ym_archive.c $(YM_LHA_NATIVE_SRC) $(LH5_SRC)
+YM_LHA_FUZZ_HDR := $(YM_LHA_NATIVE_HDR) include/sauti_lh5.h include/sauti_ym_archive.h
+YM_LHA_FUZZ_FLAGS := -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined -Iinclude
+$(OBJDIR)/fuzz_ym_lha: $(YM_LHA_FUZZ_SRC) $(YM_LHA_FUZZ_HDR) $(LH5_ASM) | $(OBJDIR)
+	clang $(YM_LHA_FUZZ_FLAGS) -o $@ $(YM_LHA_FUZZ_SRC) $(LH5_ASM) -no-pie
+$(OBJDIR)/fuzz_ym_lha_portable: $(YM_LHA_FUZZ_SRC) $(YM_LHA_FUZZ_HDR) $(LH5_PORTABLE_SRC) | $(OBJDIR)
+	clang $(YM_LHA_FUZZ_FLAGS) -o $@ $(YM_LHA_FUZZ_SRC) $(LH5_PORTABLE_SRC) -no-pie
+.PHONY: fuzz-ym-lha fuzz-ym-lha-portable
+fuzz-ym-lha: $(OBJDIR)/fuzz_ym_lha
+	python3 fuzz/make_ym_lha_corpus.py $(OBJDIR)/fuzz_ym_lha_corpus $(if $(YM_LHA_SAMPLES),"$(YM_LHA_SAMPLES)")
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/fuzz_ym_lha -max_total_time=$(FUZZ_SECONDS) -max_len=16384 -timeout=20 -rss_limit_mb=1500 -artifact_prefix=$(OBJDIR)/ $(OBJDIR)/fuzz_ym_lha_corpus
+fuzz-ym-lha-portable: $(OBJDIR)/fuzz_ym_lha_portable
+	python3 fuzz/make_ym_lha_corpus.py $(OBJDIR)/fuzz_ym_lha_portable_corpus $(if $(YM_LHA_SAMPLES),"$(YM_LHA_SAMPLES)")
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/fuzz_ym_lha_portable -max_total_time=$(FUZZ_SECONDS) -max_len=16384 -timeout=20 -rss_limit_mb=1500 -artifact_prefix=$(OBJDIR)/ $(OBJDIR)/fuzz_ym_lha_portable_corpus
