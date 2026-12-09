@@ -455,8 +455,18 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
   uint32_t level=sauti_ym_env_counter_asm(&s->env,chip_ticks,period);
 #endif
   for(unsigned slot=0;slot<2;slot++){
-   if(s->drum[slot].active && s->drum[slot].pos<s->drum[slot].size)
-    regs[8u+s->drum[slot].voice]=0;
+   if(s->drum[slot].active && s->drum[slot].pos<s->drum[slot].size){
+    unsigned voice=s->drum[slot].voice;
+#ifdef SAUTI_YM_LISTEN_ANALOG
+    if(s->drum_attr&4u){
+     /* Native ST 4-bit sample is a PSG volume write, not linear PCM.
+      * Disable both gates for this voice while the drum owns it. */
+     regs[8u+voice]=s->drum[slot].active[s->drum[slot].pos]&15u;
+     regs[7]|=(uint8_t)(9u<<voice);
+    }else
+#endif
+     regs[8u+voice]=0;
+   }
   }
   for(unsigned slot=0;slot<2;slot++){
    if(s->sid[slot].active){
@@ -505,9 +515,13 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
   }
   for(unsigned slot=0;slot<2;slot++){
    if(s->drum[slot].active && s->drum[slot].pos<s->drum[slot].size){
-    samples[i]+=sauti_ym_drum_sample_asm(s->drum[slot].active+s->drum[slot].pos,s->drum_attr);
-    s->drum[slot].pos+=mfp_advance(&s->drum[slot].phase,s->drum[slot].step);
-    if(s->drum[slot].pos>=s->drum[slot].size)s->drum[slot].active=NULL;
+#ifdef SAUTI_YM_LISTEN_ANALOG
+    if(!(s->drum_attr&4u))
+#endif
+     samples[i]+=sauti_ym_drum_sample_asm(s->drum[slot].active+s->drum[slot].pos,s->drum_attr);
+    uint32_t ticks=mfp_advance(&s->drum[slot].phase,s->drum[slot].step);
+    if(ticks>=s->drum[slot].size-s->drum[slot].pos)s->drum[slot].active=NULL;
+    else s->drum[slot].pos+=ticks;
    }
   }
   if(s->ym2_active){
