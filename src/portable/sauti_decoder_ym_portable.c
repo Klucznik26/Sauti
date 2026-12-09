@@ -3,6 +3,22 @@
 typedef struct { uint32_t phase, index, attack, alternate, hold, holding; } PortYmEnv;
 /* Original nominal logarithmic DAC; same Q16 constants as NASM. */
 static const uint16_t ym_dac[32] = { 0, 362, 431, 512, 609, 724, 861, 1024, 1218, 1448, 1722, 2048, 2435, 2896, 3444, 4096, 4871, 5793, 6889, 8192, 9742, 11585, 13777, 16384, 19484, 23170, 27554, 32768, 38967, 46340, 55108, 65535 };
+/* Nominal resistor-network candidate; Q16 conductance, no DC removal. */
+static const uint32_t node_g[32]={0,191,227,271,322,383,456,543,647,771,919,1096,1307,1561,1864,2229,2668,3197,3838,4615,5563,6723,8153,9930,12157,14983,18624,23406,29851,38848,52034,72818};
+uint32_t sauti_ym_mix_levels_asm(uint32_t a,uint32_t b,uint32_t c){
+    uint64_t g=(uint64_t)node_g[a&31u]+node_g[b&31u]+node_g[c&31u];
+    return (uint32_t)((g*UINT64_C(18611284650))/((g+65536u)*218454u));
+}
+uint32_t sauti_ym_mix_node_asm(const uint8_t *regs,const uint32_t *states,uint32_t noise,uint32_t env){
+    uint32_t levels[3]={0};
+    for(unsigned ch=0;ch<3;ch++){
+        if(!(regs[7]&(1u<<ch)) && (states[ch]&0x80000000u))continue;
+        if(!(regs[7]&(8u<<ch)) && !noise)continue;
+        uint32_t v=regs[8+ch];
+        levels[ch]=(v&16u)?env&31u:(v&15u)?(v&15u)*2u+1u:0u;
+    }
+    return sauti_ym_mix_levels_asm(levels[0],levels[1],levels[2]);
+}
 /* Right-shift representation of the hardware-observed 17-bit LFSR. */
 uint32_t sauti_ym_noise_step_asm(uint32_t *phase, uint32_t *lfsr, uint32_t step, uint32_t period) {
     uint64_t limit, acc; uint32_t s;
