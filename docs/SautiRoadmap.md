@@ -75,9 +75,9 @@ Przy każdej zmianie wpisu: status słowny i data YYYY-MM-DD. Brak danych nie je
 | 42 | WOW | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | 8 kanałów, wspólny replay MOD; odbiór wariantów | [Dokumentacja](../src/decoders/retro/amiga/README.md) |
 | 43 | VOC | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | PCM; Creative ADPCM i powtórzenia odrzucane | [Dokumentacja](../README.md) |
 | 44 | MIDI | Do audytu — 2026-12-08 | adapter istnieje; zakres SMF, syntezy i testów wymaga audytu | [Dokumentacja](MAKTABASAUTI_API.md) |
-| 45 | MIX1 | <span style="color: purple;">pomysł 2026-12-09</span> | ST-Sound, odtwarzanie i miksowanie bloków próbek cyfrowych; sygnatura potwierdzona w Union Tcb 2.ym; dekoder nierozpoczęty; przewidywane współdzielenie natywnego LH5 | [Dokumentacja](YM_SUPPORT_STATUS.md) |
-| 46 | YMT1 | <span style="color: purple;">pomysł 2026-12-09</span> | ST-Sound, tracker próbek; sygnatura potwierdzona w YMKNUCK.YM; zakres głosów, efektów i PCM do audytu; dekoder nierozpoczęty | [Dokumentacja](YM_SUPPORT_STATUS.md) |
-| 47 | YMT2 | <span style="color: purple;">pomysł 2026-12-09</span> | Pokrewna odmiana trackerowa YMT1; specyfikacja i różnice wersji do audytu; dekoder nierozpoczęty | [Dokumentacja](YM_SUPPORT_STATUS.md) |
+| 45 | MIX1 | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-09</span> | dekoder z publicznym API (surowy i LHA LH0/LH5), tagi; w trybie zgodności bit w bit z ST-Sound na Union Tcb 2.ym; 45 mutantów, fuzzing, ASan/UBSan; czeka odbiór właściciela | [Dokumentacja](YM_MIX1_YMT.md) |
+| 46 | YMT1 | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-09</span> | dekoder trackera próbek z publicznym API; w trybie zgodności 99,9997 % próbek identycznych z ST-Sound na YMKNUCK.YM (różni się tylko niezapisany ogon odniesienia); czeka odbiór właściciela | [Dokumentacja](YM_MIX1_YMT.md) |
+| 47 | YMT2 | <span style="color: navy;">w toku (wczesny etap) 2026-12-09</span> | ten sam dekoder co YMT1 z różnicami YMT2 (powtórzenie próbki, przesunięcie częstotliwości); **brak prawdziwego pliku do porównania**, tylko fixtury według opisu formatu | [Dokumentacja](YM_MIX1_YMT.md) |
 
 ## 3. Rodzina MPEG-4 Audio — szczegóły AAC
 
@@ -138,3 +138,4 @@ ADTS, ADIF, LOAS/LATM, MP4/M4A/fMP4, Matroska, MPEG-TS, FLV, MPEG-4 AudioVM, Ogg
 
 - <span style="color: navy;">w toku (zaawansowany etap) 2026-12-09</span> — natywny LHA/LH5 poziomu 0: integracja, regresje, 17 152 726 przebiegów długiego fuzzingu i identyczny WAV ANCOOL1 z wejścia surowego i skompresowanego. Porównanie PSG ze ST-Sound udokumentowane; odbiór YM nadal otwarty.
 - <span style="color: purple;">pomysł 2026-12-09</span> — na wniosek właściciela dodano MIX1, YMT1 i YMT2 jako osobne pozycje przyszłych prac, bez rozpoczęcia implementacji. Dwie sygnatury rozpoznano po prawidłowej dekompresji LH5; nie są błędami dekodowania YM2149. Rejestr liczy 47 pozycji.
+- <span style="color: navy;">w toku (zaawansowany etap) 2026-12-09</span> — MIX1, YMT1 i YMT2 (pozycje 45–47): dekoder, publiczne API, tagi, testy z mutantami, fuzzer, porównanie z `Ym2Wav` na prawdziwych plikach; wcześniej „pomysł”. Opis i granice: [YM_MIX1_YMT.md](YM_MIX1_YMT.md).

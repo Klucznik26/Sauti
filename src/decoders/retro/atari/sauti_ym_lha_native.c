@@ -35,7 +35,8 @@ static int inspect(const uint8_t *p,size_t n,Member *m){
 }
 static int raw_ym(const uint8_t *p,size_t n){
     return n>=4&&(!memcmp(p,"YM2!",4)||!memcmp(p,"YM3!",4)||!memcmp(p,"YM3b",4)||
-        (n>=12&&(!memcmp(p,"YM5!LeOnArD!",12)||!memcmp(p,"YM6!LeOnArD!",12))));
+        (n>=12&&(!memcmp(p,"YM5!LeOnArD!",12)||!memcmp(p,"YM6!LeOnArD!",12)||
+        !memcmp(p,"MIX1LeOnArD!",12)||!memcmp(p,"YMT1LeOnArD!",12)||!memcmp(p,"YMT2LeOnArD!",12))));          /* sample-based ST-Sound sub-formats (decoder: sauti_decoder_ymt.c) */
 }
 int sauti_ym_lha_size(const uint8_t *src,size_t src_size,size_t *raw_size){
     if(!raw_size)return -1;

@@ -14,6 +14,7 @@
 #include "sauti_decoder_dvsm.h"
 #include "sauti_decoder_dtm.h"
 #include "sauti_decoder_ym.h"
+#include "sauti_decoder_ymt.h"
 #include "sauti_ym_lha_native.h"
 #include "sauti_decoder_mp3.h"
 #include <string.h>
@@ -30,6 +31,8 @@ typedef struct {
     void *state;
     SautiPcmInfo info;
     uint8_t *ym_owned; /* host-owned expanded YM; outlives the legacy decoder */
+    const SautiDecoderOps *ops; /* decoder actually opened: the codec's own, or the MIX1/YMT decoder chosen after LHA expansion */
+    const char *profile;        /* codec profile reported in stream info (MIX1/YMT1/YMT2 for the sample-based YM sub-formats) */
 } legacy_state_t;
 
 static uint64_t default_mask(uint32_t channels) {
@@ -55,6 +58,7 @@ static int32_t MAKTABASAUTI_CALL legacy_probe(const maktabasauti_codec_t *self, 
     if (!prefix || n == 0u) return 0;
     if(m->ops==&sauti_decoder_ym_ops && n>=21u && prefix[20]==0 &&
        (!memcmp(prefix+2,"-lh5-",5)||!memcmp(prefix+2,"-lh0-",5)))return 50;
+    if(m->ops==&sauti_decoder_ym_ops&&sauti_decoder_ymt_ops.probe(prefix,n))return 50;     /* surowe MIX1/YMT1/YMT2 (te w LHA wykrywa powyzszy prefiks) */
     return m->ops->probe(prefix, n) ? 50 : 0;           /* remis rozstrzyga kolejnosc w rejestrze, jak w starym API */
 }
 
@@ -75,6 +79,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL legacy_open(const maktabasauti_co
     memset(s, 0, sizeof *s);
     s->meta = m;
     s->host = host;
+    s->ops = m->ops;
+    s->profile = m->profile;
     if(m->ops==&sauti_decoder_ym_ops){
         size_t raw=0;
         int lha=sauti_ym_lha_size(data,size,&raw);
@@ -88,15 +94,17 @@ static maktabasauti_result_t MAKTABASAUTI_CALL legacy_open(const maktabasauti_co
             data=s->ym_owned;size=raw;
         }
     }
-    s->state = m->ops->open(data, size, &pcm);
+    if (m->ops == &sauti_decoder_ym_ops && sauti_decoder_ymt_ops.probe(data, size)) s->ops = &sauti_decoder_ymt_ops;     /* MIX1 / YMT1 / YMT2 (raw or just expanded from LHA) */
+    s->state = s->ops->open(data, size, &pcm);
     if (!s->state) { if(s->ym_owned)host->free(host->user,s->ym_owned);host->free(host->user, s); return MAKTABASAUTI_E_UNSUPPORTED_FEATURE; }   /* starszy dekoder nie podaje przyczyny */
     if (pcm.sample_rate == 0 || pcm.channels == 0 || pcm.channels > 32) {                      /* te same kontrole co w starym rejestrze */
-        m->ops->close(s->state);
+        s->ops->close(s->state);
         if(s->ym_owned)host->free(host->user,s->ym_owned);
         host->free(host->user, s);
         return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     }
     s->info = pcm;
+    if (s->ops == &sauti_decoder_ymt_ops) { SautiDecoder d = { s->ops, s->state, pcm }; s->profile = sauti_decoder_ymt_variant(&d); }
     info->sample_rate = pcm.sample_rate;
     info->channels = pcm.channels;
     info->channel_mask = default_mask(pcm.channels);
@@ -105,7 +113,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL legacy_open(const maktabasauti_co
     info->total_frames = pcm.total_frames ? pcm.total_frames : MAKTABASAUTI_UNKNOWN_LENGTH;
     info->flags = MAKTABASAUTI_STREAM_SEEKABLE | (m->lossless ? MAKTABASAUTI_STREAM_LOSSLESS : 0u);
     copy_name(info->codec_name, sizeof info->codec_name, m->codec);
-    copy_name(info->codec_profile, sizeof info->codec_profile, m->profile);
+    copy_name(info->codec_profile, sizeof info->codec_profile, s->profile);
     copy_name(info->container_name, sizeof info->container_name, m->container);
     *state = s;
     return MAKTABASAUTI_OK;
@@ -113,7 +121,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL legacy_open(const maktabasauti_co
 
 static maktabasauti_result_t MAKTABASAUTI_CALL legacy_read(void *state, void *dst, size_t dst_frames, size_t *frames) {
     legacy_state_t *s = (legacy_state_t *)state;
-    size_t got = s->meta->ops->read(s->state, (float *)dst, dst_frames);
+    size_t got = s->ops->read(s->state, (float *)dst, dst_frames);
     if (got > dst_frames) got = 0;                       /* te same kontrole co w starym API */
     *frames = got;
     return got ? MAKTABASAUTI_OK : MAKTABASAUTI_EOF;
@@ -123,14 +131,14 @@ static maktabasauti_result_t MAKTABASAUTI_CALL legacy_seek(void *state, uint64_t
     legacy_state_t *s = (legacy_state_t *)state;
     (void)flags;
     if (s->info.total_frames && frame > s->info.total_frames) return MAKTABASAUTI_E_OUT_OF_RANGE;
-    if (!s->meta->ops->seek(s->state, frame)) return MAKTABASAUTI_E_NOT_SEEKABLE;   /* starszy dekoder nie podaje przyczyny: przewijanie nie powiodlo sie (np. budzet pracy MIDI), stan bez zmian */
+    if (!s->ops->seek(s->state, frame)) return MAKTABASAUTI_E_NOT_SEEKABLE;   /* starszy dekoder nie podaje przyczyny: przewijanie nie powiodlo sie (np. budzet pracy MIDI), stan bez zmian */
     *actual = frame;                                     /* starsze dekodery przewijaja dokladnie */
     return MAKTABASAUTI_OK;
 }
 
 static maktabasauti_result_t MAKTABASAUTI_CALL legacy_reset(void *state) {
     legacy_state_t *s = (legacy_state_t *)state;
-    return s->meta->ops->seek(s->state, 0) ? MAKTABASAUTI_OK : MAKTABASAUTI_E_NOT_SEEKABLE;
+    return s->ops->seek(s->state, 0) ? MAKTABASAUTI_OK : MAKTABASAUTI_E_NOT_SEEKABLE;
 }
 
 static void MAKTABASAUTI_CALL legacy_close(void *state) {
@@ -138,7 +146,7 @@ static void MAKTABASAUTI_CALL legacy_close(void *state) {
     const maktabasauti_host_t *host;
     if (!s) return;
     host = s->host;
-    s->meta->ops->close(s->state);
+    s->ops->close(s->state);
     if(s->ym_owned)host->free(host->user,s->ym_owned);
     host->free(host->user, s);
 }
@@ -178,8 +186,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL legacy_ym_tag(const void *state,c
     else if(ym_key(key,"artist")||ym_key(key,"author"))index=1;
     else if(ym_key(key,"comment"))index=2;
     else return MAKTABASAUTI_E_OUT_OF_RANGE;
-    SautiDecoder d={s->meta->ops,s->state,s->info};
-    const unsigned char *p=(const unsigned char *)sauti_decoder_ym_text(&d,index);
+    SautiDecoder d={s->ops,s->state,s->info};
+    const unsigned char *p=(const unsigned char *)(s->ops==&sauti_decoder_ymt_ops?sauti_decoder_ymt_text(&d,index):sauti_decoder_ym_text(&d,index));
     if(!p||!*p)return MAKTABASAUTI_E_OUT_OF_RANGE;
     if(ym_utf8(p)){
         *needed=strlen((const char *)p)+1u;

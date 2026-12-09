@@ -2212,7 +2212,7 @@ MKS_CORE_SRC := $(filter-out src/maktabasauti/mks_nolegacy.c,$(wildcard src/makt
 OPUS_MKS_SRC := src/decoders/modern/opus/maktabasauti_opus.c src/decoders/modern/opus/sauti_opus_decoder.c src/decoders/modern/opus/sauti_opus_celt.c src/decoders/modern/opus/sauti_opus_silk.c src/decoders/modern/opus/sauti_opus_range.c src/decoders/modern/opus/sauti_opus_tables.c    # Ogg Opus (RFC 6716, 7845): modul + dekoder
 MKS_LEGACY_SRC := src/decoders/retro/atari/maktabasauti_dvs.c src/decoders/retro/amiga/maktabasauti_svx.c src/decoders/retro/amiga/maktabasauti_16sv.c src/decoders/retro/amiga/maktabasauti_maud.c src/decoders/retro/amiga/maktabasauti_samp.c src/decoders/retro/amiga/maktabasauti_mod.c src/decoders/modern/aac/maktabasauti_aac_engine.c src/decoders/modern/aac/maktabasauti_aac_adts.c src/decoders/modern/aac/maktabasauti_aac_loas.c src/decoders/modern/aac/maktabasauti_aac_adif.c src/decoders/modern/aac/maktabasauti_aac_mp4.c src/decoders/modern/maktabasauti_alac.c src/decoders/modern/maktabasauti_tta.c src/decoders/modern/maktabasauti_adpcm.c src/decoders/modern/maktabasauti_mpc.c src/decoders/modern/maktabasauti_pcm.c src/decoders/modern/maktabasauti_g726.c src/decoders/modern/maktabasauti_g7111.c src/decoders/modern/maktabasauti_g7111_tables.c src/decoders/modern/maktabasauti_flac.c src/decoders/retro/pc/maktabasauti_voc.c src/decoders/modern/sauti_decoder_wav.c src/decoders/retro/pc/sauti_decoder_voc.c src/decoders/modern/sauti_decoder_aiff.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/maktabasauti_vorbis.c $(OPUS_MKS_SRC) \
                   src/decoders/modern/sauti_decoder_midi.c src/decoders/modern/sauti_decoder_flac.c src/decoders/modern/sauti_decoder_mp3.c src/decoders/retro/atari/sauti_decoder_avr.c \
-                  src/decoders/retro/atari/sauti_decoder_dvsm.c src/decoders/retro/atari/sauti_decoder_dtm.c src/decoders/retro/atari/sauti_decoder_ym.c src/sauti_decoder.c
+                  src/decoders/retro/atari/sauti_decoder_dvsm.c src/decoders/retro/atari/sauti_decoder_dtm.c src/decoders/retro/atari/sauti_decoder_ym.c src/decoders/retro/atari/sauti_decoder_ymt.c src/sauti_decoder.c
 MKS_RMT_SRC := src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/atari8_rmt_voice.c src/decoders/retro/atari8/atari8_rmt_player.c src/decoders/retro/atari8/atari8_rmt_stream.c src/decoders/retro/atari8/atari8_rmt_cycle.c src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_core.c src/decoders/retro/atari8/atari8_pcm.c src/decoders/retro/atari8/maktabasauti_rmt.c
 MKS_LEGACY_SRC += $(MKS_RMT_SRC)
 MKS_SAP_SRC := src/decoders/retro/atari8/atari8_cpu.c src/decoders/retro/atari8/atari8_machine.c src/decoders/retro/atari8/atari8_sapb.c src/decoders/retro/atari8/atari8_sapb_stream.c src/decoders/retro/atari8/atari8_sap_stream.c src/decoders/retro/atari8/atari8_sapr.c src/decoders/retro/atari8/maktabasauti_sap.c
@@ -3166,3 +3166,35 @@ $(OBJDIR)/test_ym_drum_dac_portable: tests/test_ym_drum_dac.c src/sauti_decoder.
 test-ym-drum-dac: $(OBJDIR)/test_ym_drum_dac $(OBJDIR)/test_ym_drum_dac_portable
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_drum_dac
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_drum_dac_portable
+
+# MIX1 / YMT1 / YMT2 (sample-based ST-Sound sub-formats): decoder tests, sanitizer run and audit renderer.
+YMT_SRC := src/decoders/retro/atari/sauti_decoder_ymt.c
+$(OBJDIR)/test_decoder_ymt: tests/test_decoder_ymt.c $(YMT_SRC) include/sauti_decoder_ymt.h | $(OBJDIR)
+	$(CC) $(CFLAGS) -Iinclude -o $@ tests/test_decoder_ymt.c $(YMT_SRC)
+$(OBJDIR)/test_decoder_ymt_san: tests/test_decoder_ymt.c $(YMT_SRC) include/sauti_decoder_ymt.h | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) -Iinclude -o $@ tests/test_decoder_ymt.c $(YMT_SRC)
+$(OBJDIR)/render_decoder_ymt: tests/render_decoder_ymt.c $(YMT_SRC) $(YM_LHA_NATIVE_SRC) $(LH5_SRC) $(LH5_ASM) | $(OBJDIR)
+	$(CC) $(CFLAGS) -Iinclude -o $@ tests/render_decoder_ymt.c $(YMT_SRC) $(YM_LHA_NATIVE_SRC) $(LH5_SRC) $(LH5_ASM) -no-pie
+
+.PHONY: test-ymt test-ymt-sanitize test-ymt-mutants
+test-ymt: $(OBJDIR)/test_decoder_ymt
+	./$(OBJDIR)/test_decoder_ymt
+test-ymt-sanitize: $(OBJDIR)/test_decoder_ymt_san
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_decoder_ymt_san
+test-ymt-mutants:
+	bash scripts/test_decoder_ymt_mutants.sh
+
+# MIX1 / YMT1 / YMT2 through the public MaktabaSauti API (raw, LH0, LH5).
+$(OBJDIR)/test_maktabasauti_ymt: tests/test_maktabasauti_ymt.c $(MKS_DEPS) $(MKS_THIRD) $(YM_LHA_NATIVE_HDR) include/sauti_lh5.h | $(OBJDIR)
+	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_ymt.c $(MKS_DEPS) -lm -lpthread -no-pie
+.PHONY: test-maktabasauti-ymt
+test-maktabasauti-ymt: $(OBJDIR)/test_maktabasauti_ymt
+	ASAN_OPTIONS=allocator_may_return_null=1:detect_leaks=1 ./$(OBJDIR)/test_maktabasauti_ymt
+
+# Fuzzing MIX1 / YMT1 / YMT2 (clang libFuzzer, ASan + UBSan).
+$(OBJDIR)/fuzz_ymt: fuzz/fuzz_ymt.c src/sauti_decoder.c $(YMT_SRC) include/sauti_decoder_ymt.h include/sauti_decoder.h | $(OBJDIR)
+	clang -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ fuzz/fuzz_ymt.c src/sauti_decoder.c $(YMT_SRC)
+.PHONY: fuzz-ymt
+fuzz-ymt: $(OBJDIR)/fuzz_ymt
+	python3 fuzz/make_ymt_corpus.py $(OBJDIR)/fuzz_ymt_corpus
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/fuzz_ymt -max_total_time=$(FUZZ_SECONDS) -max_len=16384 -timeout=20 -rss_limit_mb=1500 -artifact_prefix=$(OBJDIR)/ $(OBJDIR)/fuzz_ymt_corpus
