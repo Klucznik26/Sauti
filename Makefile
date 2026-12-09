@@ -3154,3 +3154,15 @@ $(OBJDIR)/test_ym2_hq_timer_portable: tests/test_ym2_hq_timer.c src/sauti_decode
 test-ym2-hq-timer: $(OBJDIR)/test_ym2_hq_timer $(OBJDIR)/test_ym2_hq_timer_portable
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym2_hq_timer
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym2_hq_timer_portable
+
+# Native 4-bit drum routing through the HQ analog node.
+$(OBJDIR)/test_ym_drum_dac: tests/test_ym_drum_dac.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_HQ_HDR) | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) $(YM_HQ_FLAGS) -Iinclude -o $@ tests/test_ym_drum_dac.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) -lm -no-pie
+
+$(OBJDIR)/test_ym_drum_dac_portable: tests/test_ym_drum_dac.c src/sauti_decoder.c $(YM_SRC) src/portable/sauti_decoder_ym_portable.c src/portable/sauti_portable.h $(YM_HQ_HDR) | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) $(YM_HQ_FLAGS) -Iinclude -o $@ tests/test_ym_drum_dac.c src/sauti_decoder.c $(YM_SRC) src/portable/sauti_decoder_ym_portable.c -lm -no-pie
+
+.PHONY: test-ym-drum-dac
+test-ym-drum-dac: $(OBJDIR)/test_ym_drum_dac $(OBJDIR)/test_ym_drum_dac_portable
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_drum_dac
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_drum_dac_portable
