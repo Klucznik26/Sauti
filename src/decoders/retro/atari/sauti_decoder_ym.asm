@@ -22,7 +22,84 @@ ref_gain: dd 0x372aac00 ; approx 1/(3*32767), diagnostic scale
 %else
 gain: dd 0x36aaab55 ; 1/(3*65535)
 %endif
+; Original normalized conductance Q16, derived from a nominal
+; 900 ohm full-level output into a 1k load. Not a calibrated chip.
+align 4
+node_g:
+        dd 0,191,227,271,322,383,456,543
+        dd 647,771,919,1096,1307,1561,1864,2229
+        dd 2668,3197,3838,4615,5563,6723,8153,9930
+        dd 12157,14983,18624,23406,29851,38848,52034,72818
+
 section .text
+
+; uint32_t mix_levels(a,b,c) -> normalized unipolar node voltage Q16.
+; Gsum / (1 + Gsum), scaled so three full levels produce 65535.
+; All arguments masked to 5 bits. Integer division truncates.
+global sauti_ym_mix_levels_asm
+sauti_ym_mix_levels_asm:
+    and edi,31
+    and esi,31
+    and edx,31
+    lea r8,[rel node_g]
+    mov eax,[r8+rdi*4]
+    add eax,[r8+rsi*4]
+    add eax,[r8+rdx*4]
+    lea ecx,[rax+65536]
+    mov r8d,218454
+    imul rcx,r8
+    mov r8,18611284650
+    mul r8
+    div rcx
+    ret
+
+; uint32_t mix_node(regs, tone_states, noise_bit, envelope_level)
+; The gate selects either DAC level zero or the programmed amplitude.
+; Unlike the bipolar diagnostic mixer, a closed gate is level zero.
+global sauti_ym_mix_node_asm
+sauti_ym_mix_node_asm:
+    mov r10d,edx
+    and ecx,31
+    xor r8d,r8d
+    xor r9d,r9d
+.gate:
+    movzx eax,byte [rdi+7]
+    bt eax,r8d
+    jc .noise
+    test dword [rsi+r8*4],0x80000000
+    jnz .zero
+.noise:
+    lea edx,[r8+3]
+    bt eax,edx
+    jc .volume
+    test r10d,r10d
+    jz .zero
+.volume:
+    movzx eax,byte [rdi+r8+8]
+    test eax,16
+    jnz .envelope
+    and eax,15
+    jz .pack
+    lea eax,[rax*2+1]
+    jmp .pack
+.envelope:
+    mov eax,ecx
+    jmp .pack
+.zero:
+    xor eax,eax
+.pack:
+    ; Pack 3 x 5-bit levels, channel C at low end.
+    shl r9d,5
+    or r9d,eax
+    inc r8d
+    cmp r8d,3
+    jb .gate
+    mov edx,r9d
+    mov esi,r9d
+    shr esi,5
+    mov edi,r9d
+    shr edi,10
+    jmp sauti_ym_mix_levels_asm
 
 ; uint32_t noise_step(uint32_t *phase_q16, uint32_t *lfsr,
 ;                     uint32_t step_q16, uint32_t period)
