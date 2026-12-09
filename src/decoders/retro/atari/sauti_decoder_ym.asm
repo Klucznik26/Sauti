@@ -59,6 +59,58 @@ sauti_ym_noise_step_asm:
     and eax,1
     ret
 
+; void tone_counter(regs, states[3], ticks)
+; Each packed state holds count in bits 0..11 and low-output flag in bit 31.
+; One update per eight master cycles. Period writes leave count unchanged.
+; Expire at the next tick reaching/exceeding the period, reset to zero.
+; Hardware observations: https://clarets.org/steve/projects/2021_ym2149_sync_square.html
+global sauti_ym_tone_counter_asm
+sauti_ym_tone_counter_asm:
+    test edx,edx
+    jz .done
+    mov r11d,edx
+    xor r8d,r8d
+.channel:
+    movzx r9d,word [rdi+r8*2]
+    and r9d,4095
+    jnz .period
+    mov r9d,1
+.period:
+    mov r10d,[rsi+r8*4]
+    mov eax,r10d
+    and eax,4095
+    and r10d,0x80000000
+    ; Ticks until the first expiration. A shortened period can already
+    ; be below count; in that case expire on exactly the next tick.
+    mov ecx,r9d
+    sub ecx,eax
+    jg .distance
+    mov ecx,1
+.distance:
+    cmp r11d,ecx
+    jb .no_edge
+    mov eax,r11d
+    sub eax,ecx
+    xor edx,edx
+    div r9d
+    ; First expiration plus quotient further edges.
+    inc eax
+    and eax,1
+    shl eax,31
+    xor r10d,eax
+    mov eax,edx
+    jmp .store
+.no_edge:
+    add eax,r11d
+.store:
+    or eax,r10d
+    mov [rsi+r8*4],eax
+    inc r8d
+    cmp r8d,3
+    jb .channel
+.done:
+    ret
+
 ; void tone_step(regs, phase3, master_clock_div8_q16, out, noise_bit)
 ; Each channel's output gate = (tone_disabled || tone_on) &&
 ;                               (noise_disabled || noise_bit).
@@ -81,7 +133,10 @@ sauti_ym_tone_step_asm:
     jnz .have_period
     mov eax,1
 .have_period:
-    ; ST-Sound: 32-bit free-running phase, with a period-dependent
+    ; A zero step uses only the sign bit of the hardware counter state.
+    test r11d,r11d
+    jz .mix_only
+    ; Legacy diagnostic: 32-bit free-running phase, with a period-dependent
     ; increment. Unlike period-modulo counters, register writes do not
     ; reinterpret or reset the accumulated phase.
     mov r10d,eax
@@ -92,6 +147,10 @@ sauti_ym_tone_step_asm:
     mov r10d,eax               ; increment per sample
     mov eax,[rsi+r8*4]        ; phase BEFORE increment
     add dword [rsi+r8*4],r10d
+    jmp .volume
+.mix_only:
+    mov eax,[rsi+r8*4]
+.volume:
     movzx r9d,byte [rdi+r8+8]
     test r9d,16
     jz .fixed_volume
