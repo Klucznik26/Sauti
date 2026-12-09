@@ -8,7 +8,14 @@
 #include <string.h>
 #include <limits.h>
 #include <stddef.h>
-/* High-rate render is an isolated audit build, not a public API mode. */
+/* HQ candidate keeps the existing public 44.1 kHz ABI. */
+#ifdef SAUTI_YM_HQ
+#define SAUTI_YM_LISTEN_ANALOG 1
+#define SAUTI_YM_AUDIT_16X 1
+#define SAUTI_YM_AUDIT_AREA 1
+#include "sauti_ym_fir.h"
+#endif
+/* High-rate render is otherwise an isolated audit build. */
 #if defined(SAUTI_YM_AUDIT_AREA) && !defined(SAUTI_YM_AUDIT_16X)
 #error SAUTI_YM_AUDIT_AREA requires SAUTI_YM_AUDIT_16X
 #endif
@@ -66,6 +73,15 @@ typedef struct Ym {
  int interleaved,has_loop;
  struct Ym *checkpoints[8];
  unsigned next_checkpoint;
+#ifdef SAUTI_YM_HQ
+ /* Output-side state intentionally excluded from high-rate checkpoints.
+  * Seeking reconstructs the centered FIR window from high-rate state. */
+ double hq_coeff[SAUTI_YM_TAPS];
+ float hq_ring[2*SAUTI_YM_TAPS];
+ uint64_t hq_pos;
+ size_t hq_head;
+ int hq_ready;
+#endif
 } Ym;
 /* Snapshots copy only decoder state, not ownership of the snapshot cache. */
 #define YM_STATE_BYTES offsetof(Ym,checkpoints)
@@ -548,7 +564,66 @@ static void close_ym(void *p){
  for(unsigned i=0;i<8;i++)free(s->checkpoints[i]);
  free(s);
 }
+#ifdef SAUTI_YM_HQ
+static void *open_ym_hq(const uint8_t *p,size_t n,SautiPcmInfo *info){
+ Ym *s=open_ym(p,n,info);
+ if(!s)return NULL;
+ sauti_ym_fir_coefficients(s->hq_coeff);
+ info->sample_rate=44100u;
+ info->total_frames=s->total/SAUTI_YM_RATIO;
+ return s;
+}
+static void hq_append(Ym *s,float v){
+ size_t i=s->hq_head;
+ s->hq_ring[i]=s->hq_ring[i+SAUTI_YM_TAPS]=v;
+ if(++s->hq_head==SAUTI_YM_TAPS)s->hq_head=0;
+}
+/* Read a bounded number of high-rate samples, with right zero extension. */
+static int hq_push(Ym *s,size_t count){
+ float input[SAUTI_YM_TAPS];
+ size_t available=s->total-s->pos<count?(size_t)(s->total-s->pos):count;
+ if(available && read_ym(s,input,available)!=available)return 0;
+ for(size_t i=0;i<count;i++)hq_append(s,i<available?input[i]:0.0f);
+ return 1;
+}
+static int hq_prepare(Ym *s){
+ uint64_t center=s->hq_pos*SAUTI_YM_RATIO;
+ size_t left=center<SAUTI_YM_HALF?(size_t)(SAUTI_YM_HALF-center):0;
+ uint64_t start=center<SAUTI_YM_HALF?0:center-SAUTI_YM_HALF;
+ if(s->pos!=start && !seek_ym(s,start))return 0;
+ s->hq_head=0;
+ for(size_t i=0;i<left;i++)hq_append(s,0.0f);
+ if(!hq_push(s,SAUTI_YM_TAPS-left))return 0;
+ s->hq_ready=1;
+ return 1;
+}
+static size_t read_ym_hq(void *ctx,float *out,size_t count){
+ Ym *s=ctx;
+ if(!s||!out)return 0;
+ uint64_t remain=s->total/SAUTI_YM_RATIO-s->hq_pos;
+ if(count>remain)count=(size_t)remain;
+ for(size_t i=0;i<count;i++){
+  if(!s->hq_ready){
+   if(!hq_prepare(s))return i;
+  }else if(!hq_push(s,SAUTI_YM_RATIO))return i;
+  out[i]=(float)sauti_ym_fir_dot_asm(s->hq_coeff,s->hq_ring+s->hq_head,SAUTI_YM_TAPS);
+  ++s->hq_pos;
+ }
+ return count;
+}
+static int seek_ym_hq(void *ctx,uint64_t frame){
+ Ym *s=ctx;
+ if(!s||frame>s->total/SAUTI_YM_RATIO)return 0;
+ uint64_t center=frame*SAUTI_YM_RATIO;
+ uint64_t start=center<SAUTI_YM_HALF?0:center-SAUTI_YM_HALF;
+ if(!seek_ym(s,start))return 0;
+ s->hq_pos=frame;s->hq_ready=0;
+ return 1;
+}
+const SautiDecoderOps sauti_decoder_ym_ops={"atari-ym2149-experimental",probe,open_ym_hq,read_ym_hq,seek_ym_hq,close_ym};
+#else
 const SautiDecoderOps sauti_decoder_ym_ops={"atari-ym2149-experimental",probe,open_ym,read_ym,seek_ym,close_ym};
+#endif
  
 const char *sauti_decoder_ym_text(const SautiDecoder *decoder,unsigned index){
  if(!decoder||decoder->ops!=&sauti_decoder_ym_ops||!decoder->state||index>=3u)return NULL;
@@ -560,7 +635,11 @@ int sauti_decoder_ym_loop_start(const SautiDecoder *decoder,uint64_t *frame){
  if(!decoder||!frame||decoder->ops!=&sauti_decoder_ym_ops||!decoder->state)return 0;
  const Ym *s=decoder->state;
  if(!s->has_loop||s->loop_frame>=s->total)return 0;
+#ifdef SAUTI_YM_HQ
+ *frame=s->loop_frame/SAUTI_YM_RATIO;
+#else
  *frame=s->loop_frame;
+#endif
  return 1;
 }
 
@@ -570,6 +649,9 @@ int sauti_decoder_ym2_set_bank(SautiDecoder *decoder,
     (count && !bank)||count>128u)return 0;
  Ym *s=decoder->state;
  if(!s->is_ym2 || s->pos!=0)return 0;
+#ifdef SAUTI_YM_HQ
+ if(s->hq_pos!=0||s->hq_ready)return 0;
+#endif
  for(size_t i=0;i<count;i++)
   if((bank[i].size && !bank[i].data))return 0;
  s->ym2_bank=bank;s->ym2_bank_count=count;
