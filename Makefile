@@ -2994,6 +2994,8 @@ fuzz-ym-portable: $(OBJDIR)/fuzz_ym_portable
 
 # Standalone LH5 core: deliberately not linked into player or library yet.
 LH5_SRC := src/decoders/retro/atari/sauti_lh5.c
+YM_LHA_NATIVE_SRC := src/decoders/retro/atari/sauti_ym_lha_native.c
+YM_LHA_NATIVE_HDR := include/sauti_ym_lha_native.h
 $(OBJDIR)/sauti_lh5.o: src/decoders/retro/atari/sauti_lh5.asm | $(OBJDIR)
 	$(NASM) -f elf64 -o $@ $<
 $(OBJDIR)/test_lh5: tests/test_lh5.c $(LH5_SRC) include/sauti_lh5.h $(OBJDIR)/sauti_lh5.o | $(OBJDIR)
@@ -3007,12 +3009,23 @@ test-lh5-portable: $(OBJDIR)/test_lh5_portable
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_lh5_portable
 
 # Independent oracle for existing single-member LH5 archives; test only.
-$(OBJDIR)/test_lh5_reference: tests/test_lh5_reference.c $(LH5_SRC) include/sauti_lh5.h $(OBJDIR)/sauti_lh5.o | $(OBJDIR)
-	$(CC) $(YM_SAN_FLAGS) -Iinclude $$(pkg-config --cflags libarchive) -o $@ tests/test_lh5_reference.c $(LH5_SRC) $(OBJDIR)/sauti_lh5.o $$(pkg-config --libs libarchive) -no-pie
-$(OBJDIR)/test_lh5_reference_portable: tests/test_lh5_reference.c $(LH5_SRC) include/sauti_lh5.h | $(OBJDIR)
-	$(CC) $(YM_SAN_FLAGS) -DSAUTI_LH5_PORTABLE -Iinclude $$(pkg-config --cflags libarchive) -o $@ tests/test_lh5_reference.c $(LH5_SRC) $$(pkg-config --libs libarchive) -no-pie
+$(OBJDIR)/test_lh5_reference: tests/test_lh5_reference.c $(LH5_SRC) $(YM_LHA_NATIVE_SRC) $(YM_LHA_NATIVE_HDR) include/sauti_lh5.h $(OBJDIR)/sauti_lh5.o | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) -Iinclude $$(pkg-config --cflags libarchive) -o $@ tests/test_lh5_reference.c $(LH5_SRC) $(YM_LHA_NATIVE_SRC) $(OBJDIR)/sauti_lh5.o $$(pkg-config --libs libarchive) -no-pie
+$(OBJDIR)/test_lh5_reference_portable: tests/test_lh5_reference.c $(LH5_SRC) $(YM_LHA_NATIVE_SRC) $(YM_LHA_NATIVE_HDR) include/sauti_lh5.h | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) -DSAUTI_LH5_PORTABLE -Iinclude $$(pkg-config --cflags libarchive) -o $@ tests/test_lh5_reference.c $(LH5_SRC) $(YM_LHA_NATIVE_SRC) $$(pkg-config --libs libarchive) -no-pie
 .PHONY: test-lh5-reference
 test-lh5-reference: $(OBJDIR)/test_lh5_reference $(OBJDIR)/test_lh5_reference_portable
 	@test -n "$(LH5_ARCHIVE)" || { echo "Set LH5_ARCHIVE=/path/to/archive.ym"; exit 2; }
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_lh5_reference "$(LH5_ARCHIVE)"
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_lh5_reference_portable "$(LH5_ARCHIVE)"
+
+# Native LHA level 0 framing, no libarchive or external runtime dependency.
+$(OBJDIR)/test_ym_lha_native: tests/test_ym_lha_native.c $(YM_LHA_NATIVE_SRC) $(YM_LHA_NATIVE_HDR) $(LH5_SRC) include/sauti_lh5.h $(OBJDIR)/sauti_lh5.o | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) -Iinclude -o $@ tests/test_ym_lha_native.c $(YM_LHA_NATIVE_SRC) $(LH5_SRC) $(OBJDIR)/sauti_lh5.o -no-pie
+$(OBJDIR)/test_ym_lha_native_portable: tests/test_ym_lha_native.c $(YM_LHA_NATIVE_SRC) $(YM_LHA_NATIVE_HDR) $(LH5_SRC) include/sauti_lh5.h | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) -DSAUTI_LH5_PORTABLE -Iinclude -o $@ tests/test_ym_lha_native.c $(YM_LHA_NATIVE_SRC) $(LH5_SRC) -no-pie
+.PHONY: test-ym-lha-native test-ym-lha-native-portable
+test-ym-lha-native: $(OBJDIR)/test_ym_lha_native
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_lha_native
+test-ym-lha-native-portable: $(OBJDIR)/test_ym_lha_native_portable
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_lha_native_portable
