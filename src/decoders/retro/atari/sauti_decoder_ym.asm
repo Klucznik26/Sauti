@@ -235,6 +235,54 @@ sauti_ym_env_init_asm:
     mov dword [rdi+20],0
     ret
 
+; uint32_t env_counter(Env *state, uint32_t ticks, uint32_t period)
+; Production clock: whole YM master/8 ticks, ticks <= 65535.
+; State.phase stores elapsed integer ticks (not Q16). R13 clears it.
+; A shortened period expires on the next tick, without retroactive
+; catch-up edges. Reuse the existing shape stepper for elapsed edges.
+global sauti_ym_env_counter_asm
+sauti_ym_env_counter_asm:
+    test esi,esi
+    jz .level
+    test edx,edx
+    jnz .period
+    mov edx,1
+.period:
+    mov r8d,[rdi]
+    mov ecx,edx
+    sub ecx,r8d
+    jg .distance
+    mov ecx,1
+.distance:
+    cmp esi,ecx
+    jb .no_edge
+    mov eax,esi
+    sub eax,ecx
+    mov ecx,edx
+    xor edx,edx
+    div ecx
+    inc eax
+    ; Preserve elapsed count and state across the shape call.
+    push rdi
+    sub rsp,16
+    mov [rsp],edx
+    mov dword [rdi],0
+    mov esi,eax
+    shl esi,16
+    mov edx,1
+    call sauti_ym_env_step_asm
+    mov edx,[rsp]
+    add rsp,16
+    pop rdi
+    mov [rdi],edx
+    ret
+.no_edge:
+    add [rdi],esi
+.level:
+    mov eax,[rdi+4]
+    xor eax,[rdi+8]
+    ret
+
 ; uint32_t env_step(Env *state, uint32_t step_q16, uint32_t period)
 ; Each decrement tick is (period * 65536), 32 steps/cycle.
 global sauti_ym_env_step_asm
