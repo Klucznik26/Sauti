@@ -108,6 +108,44 @@ int main(void){
   be32(ext+28,3);
   assert(!sauti_legacy_decoder_open(&d,registry,1,ext,sizeof(ext)));
  }
+#ifdef SAUTI_YM_LISTEN_ANALOG
+ /* Constant full node for six seconds, then silence for six seconds.
+  * Verify both edges, decay, no sustained DC, bounds and checkpoint replay. */
+ {
+  enum { NFR=600, NS=600*882 };
+  uint8_t *raw=calloc(4+14*NFR,1);
+  float *pcm=malloc(NS*sizeof(float));
+  assert(raw&&pcm);
+  memcpy(raw,"YM3!",4);
+  for(unsigned f=0;f<NFR;f++){
+   raw[4+7*NFR+f]=0x3f;
+   for(unsigned ch=0;ch<3;ch++)raw[4+(8+ch)*NFR+f]=f<300?15:0;
+   raw[4+13*NFR+f]=0xff;
+  }
+  assert(sauti_legacy_decoder_open(&d,registry,1,raw,4+14*NFR));
+  assert(sauti_legacy_decoder_read(&d,pcm,NS)==NS);
+  double remaining=0.5;
+  for(unsigned i=0;i<NS;i++){
+   if(i==NS/2)remaining=-0.5;
+   double error=(double)pcm[i]-remaining;
+   if(error<0)error=-error;
+   assert(error<0.000001 && pcm[i]>=-0.5f && pcm[i]<=0.5f);
+   remaining*=511.0/512.0;
+  }
+  assert(pcm[0]==0.5f && pcm[NS/2]<-0.499999f);
+  assert(pcm[44100]<0.000001f && pcm[NS-1]>-0.000001f);
+  const unsigned jumps[]={220501,441001,264599,264600,0,529000,220499};
+  for(unsigned j=0;j<sizeof(jumps)/sizeof(jumps[0]);j++){
+   float replay[96];
+   assert(sauti_legacy_decoder_seek(&d,jumps[j]));
+   assert(sauti_legacy_decoder_read(&d,replay,96)==96);
+   assert(memcmp(replay,pcm+jumps[j],sizeof(replay))==0);
+  }
+  sauti_legacy_decoder_close(&d);
+  free(pcm);free(raw);
+  puts("PASS: YM analog coupling, 529200 PCM samples, DC decay, bounds and checkpoint replay");
+ }
+#endif
  free(replayed);free(baseline);free(song);
  puts("PASS: YM3b/YM5/YM6 loops, VBL restart, chunk-independent playback, rewind/seek");
  return 0;
