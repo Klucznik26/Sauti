@@ -78,6 +78,11 @@ PORTABLE_SRC := src/sauti_playlist.c src/sauti_transport.c src/sauti_app_state.c
 AVR_ASM := $(OBJDIR)/sauti_decoder_avr.o
 DVSM_ASM := $(OBJDIR)/sauti_decoder_dvsm.o
 YM_SRC := src/decoders/retro/atari/sauti_decoder_ym.c
+LH5_SRC := src/decoders/retro/atari/sauti_lh5.c
+YM_LHA_NATIVE_SRC := src/decoders/retro/atari/sauti_ym_lha_native.c
+YM_LHA_NATIVE_HDR := include/sauti_ym_lha_native.h
+LH5_PORTABLE_SRC := src/portable/sauti_lh5_portable.c
+LH5_ASM := $(OBJDIR)/sauti_lh5.o
 YM_ARCHIVE_SRC := src/decoders/retro/atari/sauti_ym_archive.c
 YM_ASM := $(OBJDIR)/sauti_decoder_ym.o
 AAC_HEADERS_ASM := $(OBJDIR)/sauti_aac_headers.o
@@ -2220,12 +2225,12 @@ MKS_LEGACY_SRC += $(MKS_SAP_SRC)
 MKS_LZSS_SRC := src/decoders/retro/atari8/atari8_lzss16.c src/decoders/retro/atari8/maktabasauti_lzss_pokey.c
 MKS_LEGACY_SRC += $(MKS_LZSS_SRC)
 MKS_VGM_SRC := src/decoders/retro/atari8/atari8_vgm.c src/decoders/retro/atari8/maktabasauti_vgm_pokey.c
-MKS_LEGACY_SRC += $(MKS_VGM_SRC)
+MKS_LEGACY_SRC += $(MKS_VGM_SRC) $(LH5_SRC) $(YM_LHA_NATIVE_SRC)
 MOD_ASM := $(OBJDIR)/maktabasauti_mod_mix.o
 $(MOD_ASM): src/decoders/retro/amiga/maktabasauti_mod_mix.asm | $(OBJDIR)
 	$(call ASM_OBJ,$<)
 AAC_CONTAINERS_SRC := src/decoders/modern/aac/maktabasauti_aac_vm.c src/decoders/modern/aac/maktabasauti_aac_mkv.c src/decoders/modern/aac/maktabasauti_aac_ts.c src/decoders/modern/aac/maktabasauti_aac_flv.c    # AudioVM, Matroska, MPEG-2 TS and FLV containers of the AAC engine
-MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM))
+MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM) $(LH5_ASM))
 # biblioteki zewnetrzne wlaczane do zrodel przez #include: zmiana ich pliku musi przebudowac testy (make nie widzi tego z samej listy zrodel)
 MKS_THIRD := $(wildcard third_party/minimp3/*.h third_party/stb/*.c third_party/dr_libs/*.h third_party/tml/*.h)
 MKS_INC := -Iinclude -Isrc/maktabasauti -Isrc/decoders/modern/opus -Ithird_party -Ithird_party/dr_libs -Ithird_party/stb -Ithird_party/tml
@@ -2992,16 +2997,13 @@ fuzz-ym-portable: $(OBJDIR)/fuzz_ym_portable
 	python3 fuzz/make_ym_corpus.py $(OBJDIR)/fuzz_ym_portable_corpus
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/fuzz_ym_portable -max_total_time=$(FUZZ_SECONDS) -max_len=16384 -timeout=20 -rss_limit_mb=1500 -artifact_prefix=$(OBJDIR)/ $(OBJDIR)/fuzz_ym_portable_corpus
 
-# Standalone LH5 core: deliberately not linked into player or library yet.
-LH5_SRC := src/decoders/retro/atari/sauti_lh5.c
-YM_LHA_NATIVE_SRC := src/decoders/retro/atari/sauti_ym_lha_native.c
-YM_LHA_NATIVE_HDR := include/sauti_ym_lha_native.h
-$(OBJDIR)/sauti_lh5.o: src/decoders/retro/atari/sauti_lh5.asm | $(OBJDIR)
-	$(NASM) -f elf64 -o $@ $<
+# LH5 native/portable core, shared by standalone tests and MaktabaSauti.
+$(LH5_ASM): src/decoders/retro/atari/sauti_lh5.asm $(LH5_PORTABLE_SRC) | $(OBJDIR)
+	$(call ASM_OBJ,$<)
 $(OBJDIR)/test_lh5: tests/test_lh5.c $(LH5_SRC) include/sauti_lh5.h $(OBJDIR)/sauti_lh5.o | $(OBJDIR)
 	$(CC) $(YM_SAN_FLAGS) -Iinclude -o $@ tests/test_lh5.c $(LH5_SRC) $(OBJDIR)/sauti_lh5.o -no-pie
-$(OBJDIR)/test_lh5_portable: tests/test_lh5.c $(LH5_SRC) include/sauti_lh5.h | $(OBJDIR)
-	$(CC) $(YM_SAN_FLAGS) -DSAUTI_LH5_PORTABLE -Iinclude -o $@ tests/test_lh5.c $(LH5_SRC) -no-pie
+$(OBJDIR)/test_lh5_portable: tests/test_lh5.c $(LH5_SRC) $(LH5_PORTABLE_SRC) include/sauti_lh5.h | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) -Iinclude -o $@ tests/test_lh5.c $(LH5_SRC) $(LH5_PORTABLE_SRC) -no-pie
 .PHONY: test-lh5 test-lh5-portable
 test-lh5: $(OBJDIR)/test_lh5
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_lh5
@@ -3011,8 +3013,8 @@ test-lh5-portable: $(OBJDIR)/test_lh5_portable
 # Independent oracle for existing single-member LH5 archives; test only.
 $(OBJDIR)/test_lh5_reference: tests/test_lh5_reference.c $(LH5_SRC) $(YM_LHA_NATIVE_SRC) $(YM_LHA_NATIVE_HDR) include/sauti_lh5.h $(OBJDIR)/sauti_lh5.o | $(OBJDIR)
 	$(CC) $(YM_SAN_FLAGS) -Iinclude $$(pkg-config --cflags libarchive) -o $@ tests/test_lh5_reference.c $(LH5_SRC) $(YM_LHA_NATIVE_SRC) $(OBJDIR)/sauti_lh5.o $$(pkg-config --libs libarchive) -no-pie
-$(OBJDIR)/test_lh5_reference_portable: tests/test_lh5_reference.c $(LH5_SRC) $(YM_LHA_NATIVE_SRC) $(YM_LHA_NATIVE_HDR) include/sauti_lh5.h | $(OBJDIR)
-	$(CC) $(YM_SAN_FLAGS) -DSAUTI_LH5_PORTABLE -Iinclude $$(pkg-config --cflags libarchive) -o $@ tests/test_lh5_reference.c $(LH5_SRC) $(YM_LHA_NATIVE_SRC) $$(pkg-config --libs libarchive) -no-pie
+$(OBJDIR)/test_lh5_reference_portable: tests/test_lh5_reference.c $(LH5_SRC) $(LH5_PORTABLE_SRC) $(YM_LHA_NATIVE_SRC) $(YM_LHA_NATIVE_HDR) include/sauti_lh5.h | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) -Iinclude $$(pkg-config --cflags libarchive) -o $@ tests/test_lh5_reference.c $(LH5_SRC) $(LH5_PORTABLE_SRC) $(YM_LHA_NATIVE_SRC) $$(pkg-config --libs libarchive) -no-pie
 .PHONY: test-lh5-reference
 test-lh5-reference: $(OBJDIR)/test_lh5_reference $(OBJDIR)/test_lh5_reference_portable
 	@test -n "$(LH5_ARCHIVE)" || { echo "Set LH5_ARCHIVE=/path/to/archive.ym"; exit 2; }
@@ -3022,10 +3024,17 @@ test-lh5-reference: $(OBJDIR)/test_lh5_reference $(OBJDIR)/test_lh5_reference_po
 # Native LHA level 0 framing, no libarchive or external runtime dependency.
 $(OBJDIR)/test_ym_lha_native: tests/test_ym_lha_native.c $(YM_LHA_NATIVE_SRC) $(YM_LHA_NATIVE_HDR) $(LH5_SRC) include/sauti_lh5.h $(OBJDIR)/sauti_lh5.o | $(OBJDIR)
 	$(CC) $(YM_SAN_FLAGS) -Iinclude -o $@ tests/test_ym_lha_native.c $(YM_LHA_NATIVE_SRC) $(LH5_SRC) $(OBJDIR)/sauti_lh5.o -no-pie
-$(OBJDIR)/test_ym_lha_native_portable: tests/test_ym_lha_native.c $(YM_LHA_NATIVE_SRC) $(YM_LHA_NATIVE_HDR) $(LH5_SRC) include/sauti_lh5.h | $(OBJDIR)
-	$(CC) $(YM_SAN_FLAGS) -DSAUTI_LH5_PORTABLE -Iinclude -o $@ tests/test_ym_lha_native.c $(YM_LHA_NATIVE_SRC) $(LH5_SRC) -no-pie
+$(OBJDIR)/test_ym_lha_native_portable: tests/test_ym_lha_native.c $(YM_LHA_NATIVE_SRC) $(YM_LHA_NATIVE_HDR) $(LH5_SRC) $(LH5_PORTABLE_SRC) include/sauti_lh5.h | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) -Iinclude -o $@ tests/test_ym_lha_native.c $(YM_LHA_NATIVE_SRC) $(LH5_SRC) $(LH5_PORTABLE_SRC) -no-pie
 .PHONY: test-ym-lha-native test-ym-lha-native-portable
 test-ym-lha-native: $(OBJDIR)/test_ym_lha_native
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_lha_native
 test-ym-lha-native-portable: $(OBJDIR)/test_ym_lha_native_portable
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_lha_native_portable
+
+# Compressed YM through the default registry (same test for PORTABLE=1).
+$(OBJDIR)/test_maktabasauti_ym_lha: tests/test_maktabasauti_ym_lha.c $(MKS_DEPS) $(MKS_THIRD) $(YM_LHA_NATIVE_HDR) include/sauti_lh5.h | $(OBJDIR)
+	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_ym_lha.c $(MKS_DEPS) -lm -lpthread -no-pie
+.PHONY: test-maktabasauti-ym-lha
+test-maktabasauti-ym-lha: $(OBJDIR)/test_maktabasauti_ym_lha
+	ASAN_OPTIONS=allocator_may_return_null=1:detect_leaks=1 ./$(OBJDIR)/test_maktabasauti_ym_lha
