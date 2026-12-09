@@ -3076,3 +3076,8 @@ $(OBJDIR)/render_decoder_ym_area: tests/render_decoder_ym.c include/sauti_decode
 .PHONY: test-ym-antialias-area
 test-ym-antialias-area: $(OBJDIR)/render_decoder_ym_analog $(OBJDIR)/render_decoder_ym_aa $(OBJDIR)/render_decoder_ym_area
 	python3 tools/test_ym_antialias.py --analog $(OBJDIR)/render_decoder_ym_analog --filtered $(OBJDIR)/render_decoder_ym_aa --area $(OBJDIR)/render_decoder_ym_area --output $(OBJDIR)/ym-antialias-area
+
+# Check the selected conversion candidate across the accepted YM6 clocks.
+.PHONY: test-ym-antialias-clocks
+test-ym-antialias-clocks: $(OBJDIR)/render_decoder_ym_analog $(OBJDIR)/render_decoder_ym_area
+	python3 tools/test_ym_antialias_clocks.py --point $(OBJDIR)/render_decoder_ym_analog --area $(OBJDIR)/render_decoder_ym_area --output $(OBJDIR)/ym-antialias-clocks
