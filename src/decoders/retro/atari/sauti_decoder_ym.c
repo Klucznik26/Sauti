@@ -24,8 +24,8 @@ typedef struct {uint32_t phase,index,attack,alternate,hold,holding;} YmEnvelope;
 typedef struct Ym {
  const uint8_t *data;
  const char *text[3]; /* borrowed from validated input, immutable */
- uint32_t frames, fps, clock, phase[3],step,noise_phase,noise_rng,noise_step;
- uint32_t step_rem,noise_step_rem,step_carry,noise_step_carry,tone_tick_remainder;
+ uint32_t frames, fps, clock, phase[3],noise_phase,noise_rng,noise_step;
+ uint32_t noise_step_rem,noise_step_carry,tone_tick_remainder;
  uint64_t pos,total,frame_samples;
  YmEnvelope env;
 #ifdef SAUTI_YM_LISTEN_REFERENCE
@@ -65,7 +65,7 @@ extern void sauti_ym_tone_counter_asm(const uint8_t *,uint32_t *,uint32_t);
 extern void sauti_ym_tone_step_asm(const uint8_t *,uint32_t *,uint32_t,float *,uint32_t,uint32_t);
 extern uint32_t sauti_ym_noise_step_asm(uint32_t *,uint32_t *,uint32_t,uint32_t);
 extern void sauti_ym_env_init_asm(YmEnvelope *,uint32_t);
-extern uint32_t sauti_ym_env_step_asm(YmEnvelope *,uint32_t,uint32_t);
+extern uint32_t sauti_ym_env_counter_asm(YmEnvelope *,uint32_t,uint32_t);
 extern float sauti_ym_drum_sample_asm(const uint8_t *,uint32_t);
 /* Distribute the fractional Q16 clock increment over PCM samples.
  * For N samples the total is floor(N * clock * 65536 / denominator),
@@ -193,13 +193,11 @@ static void *open_ym(const uint8_t *p,size_t n,SautiPcmInfo *info){
  s->total=(uint64_t)frames*YM_RATE/fps;
  /* Tone half-wave and 32-step envelope use clock/8; noise uses clock/16. */
  uint64_t clock_q16=(uint64_t)clock*65536u;
- s->step=(uint32_t)(clock_q16/(8u*YM_RATE));
- s->step_rem=(uint32_t)(clock_q16%(8u*YM_RATE));
  s->noise_step=(uint32_t)(clock_q16/(16u*YM_RATE));
  s->noise_step_rem=(uint32_t)(clock_q16%(16u*YM_RATE));
  s->noise_rng=1u;
  s->env_shape=UINT32_MAX;s->last_frame=UINT32_MAX;
- if(!s->step||!s->noise_step||!s->total){free(s);return NULL;}
+ if(!s->noise_step||!s->total){free(s);return NULL;}
  info->channels=1;info->sample_rate=YM_RATE;info->total_frames=s->total;
  return s;
 }
@@ -328,7 +326,9 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
   }
   uint32_t noise_period=regs[6]&31u;
   if(!noise_period)noise_period=1;
-  uint32_t step=ym_clock_advance(s->step,s->step_rem,&s->step_carry,8u*YM_RATE);
+  uint32_t tone_time=s->tone_tick_remainder+s->clock;
+  uint32_t chip_ticks=tone_time/(8u*YM_RATE);
+  s->tone_tick_remainder=tone_time%(8u*YM_RATE);
   uint32_t noise_step=ym_clock_advance(s->noise_step,s->noise_step_rem,&s->noise_step_carry,16u*YM_RATE);
   uint32_t noise_bit=sauti_ym_noise_step_asm(&s->noise_phase,&s->noise_rng,noise_step,noise_period);
   /* YM dumps provide register snapshots, not precise CPU write events. */
@@ -353,7 +353,7 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
     }
    }
   }
-  uint32_t level=sauti_ym_env_step_asm(&s->env,step,period);
+  uint32_t level=sauti_ym_env_counter_asm(&s->env,chip_ticks,period);
   for(unsigned slot=0;slot<2;slot++){
    if(s->drum[slot].active && s->drum[slot].pos<s->drum[slot].size)
     regs[8u+s->drum[slot].voice]=0;
@@ -374,9 +374,7 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
   /* Sample the current tone gate, then advance whole chip ticks.
    * Keep the master-clock divider across register updates and seeks. */
   sauti_ym_tone_step_asm(regs,s->phase,0,&samples[i],noise_bit,level);
-  uint32_t tone_time=s->tone_tick_remainder+s->clock;
-  sauti_ym_tone_counter_asm(regs,s->phase,tone_time/(8u*YM_RATE));
-  s->tone_tick_remainder=tone_time%(8u*YM_RATE);
+  sauti_ym_tone_counter_asm(regs,s->phase,chip_ticks);
   for(unsigned slot=0;slot<2;slot++){
    if(s->sid[slot].active){
     uint32_t ticks=mfp_advance(&s->sid[slot].phase,s->sid[slot].step);
@@ -429,7 +427,7 @@ static int seek_ym(void *ctx,uint64_t frame){
  if(!best){
  memset(s->phase,0,sizeof(s->phase));
  s->noise_phase=0;s->noise_rng=1;
- s->step_carry=0;s->noise_step_carry=0;s->tone_tick_remainder=0;
+ s->noise_step_carry=0;s->tone_tick_remainder=0;
  s->env_shape=UINT32_MAX;s->last_frame=UINT32_MAX;
  memset(&s->env,0,sizeof(s->env));
 #ifdef SAUTI_YM_LISTEN_REFERENCE
