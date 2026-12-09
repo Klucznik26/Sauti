@@ -32,6 +32,7 @@ PAIR(void, sauti_ym_tone_step_asm, (const uint8_t *, uint32_t *, uint32_t, float
 PAIR(void, sauti_ym_tone_counter_asm, (const uint8_t *, uint32_t *, uint32_t))
 PAIR(uint32_t, sauti_ym_mix_levels_asm, (uint32_t, uint32_t, uint32_t))
 PAIR(uint32_t, sauti_ym_mix_node_asm, (const uint8_t *, const uint32_t *, uint32_t, uint32_t))
+PAIR(float, sauti_ym_dc_block_asm, (double *, uint32_t))
 PAIR(uint32_t, sauti_ym_noise_step_asm, (uint32_t *, uint32_t *, uint32_t, uint32_t))
 PAIR(void, sauti_ym_env_init_asm, (void *, uint32_t))
 PAIR(uint32_t, sauti_ym_env_step_asm, (void *, uint32_t, uint32_t))
@@ -219,6 +220,14 @@ static void t_ym(void) {
         fillb(regs,sizeof regs);
         for(unsigned i=0;i<3;i++)ph[i]=rnd();
         CHECK(sauti_ym_mix_node_asm(regs,ph,noise,env)==sauti_ym_mix_node_asm_c(regs,ph,noise,env),"YM node gate");
+    }
+    {
+        double a=0.0,b=0.0;
+        for(it=0;it<60000;it++){
+            uint32_t node=rn(65536);
+            float x=sauti_ym_dc_block_asm(&a,node),y=sauti_ym_dc_block_asm_c(&b,node);
+            CHECK(memcmp(&x,&y,sizeof x)==0 && memcmp(&a,&b,sizeof a)==0,"YM DC blocker");
+        }
     }
     for(shape=0;shape<16;shape++){
         Env a,b; sauti_ym_env_init_asm(&a,shape);sauti_ym_env_init_asm_c(&b,shape);
