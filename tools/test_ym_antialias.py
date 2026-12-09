@@ -36,6 +36,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--analog", type=Path, default=Path("build/render_decoder_ym_analog"))
     p.add_argument("--filtered", type=Path, default=Path("build/render_decoder_ym_aa"))
+    p.add_argument("--area", type=Path, help="optional aperture-integrated renderer")
     p.add_argument("--output", type=Path, default=Path("build/ym-antialias"))
     a = p.parse_args()
     a.output.mkdir(parents=True, exist_ok=True)
@@ -46,7 +47,10 @@ def main():
         values = []
         frequency = 2000000/(16*period)
         print(f"\nPeriod {period}, fundamental {frequency:.3f} Hz", flush=True)
-        for label, renderer in [("point", a.analog), ("filtered", a.filtered)]:
+        modes = [("point", a.analog), ("filtered", a.filtered)]
+        if a.area:
+            modes.append(("area", a.area))
+        for label, renderer in modes:
             out = a.output / f"period-{period}.{label}.wav"
             subprocess.run([str(renderer.resolve()), str(ym.resolve()), str(out.resolve())], check=True)
             values.append(ac_rms(out))
@@ -58,6 +62,16 @@ def main():
             assert abs(db) <= .6, db
         else:
             assert db <= -15, (period, db)
+        if a.area:
+            improvement = 20*math.log10(max(values[2], 1e-12)/max(values[1], 1e-12))
+            total = 20*math.log10(max(values[2], 1e-12)/max(values[0], 1e-12))
+            print(f"AC RMS integrated={values[2]:.8f}, vs filtered={improvement:+.2f} dB, vs point={total:+.2f} dB", flush=True)
+            if period == 250:
+                assert abs(total) <= .6, total
+            else:
+                assert improvement <= -10 and total <= -35, (period, improvement, total)
+    if a.area:
+        print("PASS: aperture integration, in-band control and four residual alias reduction cases")
     print("PASS: 500 Hz control and four out-of-band tone suppression cases")
     print("Finite oversampling leaves residual aliases; this is not hardware calibration.")
 
