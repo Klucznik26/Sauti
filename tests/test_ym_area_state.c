@@ -47,7 +47,12 @@ int main(void){
   uint64_t loop=0;
   assert(sauti_decoder_ym_loop_start(&d,&loop)&&loop==125u*VBL);
   assert(sauti_legacy_decoder_read(&d,baseline,TOTAL)==TOTAL);
-  for(size_t i=0;i<TOTAL;i++)assert(baseline[i]>=-1.0f&&baseline[i]<=1.0f);
+#ifdef SAUTI_YM_HQ
+  const float bound=1.0f; /* FIR can overshoot the pre-filter 0.5 limit. */
+#else
+  const float bound=0.5f;
+#endif
+  for(size_t i=0;i<TOTAL;i++)assert(baseline[i]>=-bound&&baseline[i]<=bound);
   float out[2048];
   assert(sauti_legacy_decoder_read(&d,out,1)==0);
   assert(sauti_legacy_decoder_seek(&d,0));
