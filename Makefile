@@ -3142,3 +3142,15 @@ test-ym-effects: $(OBJDIR)/test_ym_effect_lifetime $(OBJDIR)/test_ym_effect_life
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_effect_lifetime
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_effect_lifetime_hq
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_effect_lifetime_hq_portable
+
+# Mad Max timing through the complete HQ path.
+$(OBJDIR)/test_ym2_hq_timer: tests/test_ym2_hq_timer.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_HQ_HDR) | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) $(YM_HQ_FLAGS) -Iinclude -o $@ tests/test_ym2_hq_timer.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) -lm -no-pie
+
+$(OBJDIR)/test_ym2_hq_timer_portable: tests/test_ym2_hq_timer.c src/sauti_decoder.c $(YM_SRC) src/portable/sauti_decoder_ym_portable.c src/portable/sauti_portable.h $(YM_HQ_HDR) | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) $(YM_HQ_FLAGS) -Iinclude -o $@ tests/test_ym2_hq_timer.c src/sauti_decoder.c $(YM_SRC) src/portable/sauti_decoder_ym_portable.c -lm -no-pie
+
+.PHONY: test-ym2-hq-timer
+test-ym2-hq-timer: $(OBJDIR)/test_ym2_hq_timer $(OBJDIR)/test_ym2_hq_timer_portable
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym2_hq_timer
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym2_hq_timer_portable
