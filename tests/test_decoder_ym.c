@@ -530,13 +530,10 @@ int main(void){
   /* 500 full periods -> about 1000 half-wave crossings. */
   assert(crossings>=997 && crossings<=1002);
  }
- /* YM DAC regression: fixed 16 levels map to odd entries of the
-  * independent emu2149 32-level table; envelope uses all 32 entries. */
+ /* Nominal DAC: verify the continuous mathematical curve independently
+  * of the rounded table, all fixed volumes and envelope levels. */
  {
-  static const unsigned dac[32]={
-   0,1,1,2,2,3,3,4,5,6,7,9,11,13,15,18,
-   22,26,31,37,45,53,63,76,90,106,127,151,180,214,255,255
-  };
+  static const double fractions[4]={1.0,0.8408964152537145,0.7071067811865476,0.5946035575013605};
   uint8_t regs[16]={0};
   uint32_t ph[3]={0};
   regs[0]=0x80;regs[7]=0x3e;
@@ -544,19 +541,34 @@ int main(void){
    float sample=0.0f;
    ph[0]=0;regs[8]=(uint8_t)level;
    sauti_ym_tone_step_asm(regs,ph,65536,&sample,1,0);
-   float expected=level?(float)dac[2*level+1]/765.0f:0.0f;
-   float error=sample-expected;
+   unsigned gap=31u-(2u*level+1u);
+   double expected=level?fractions[gap%4u]/(3u*(1u<<(gap/4u))):0.0;
+   double error=sample-expected;
    if(error<0.0f)error=-error;
-   assert(error<0.000001f);
+   assert(error<0.000003);
   }
   for(unsigned level=0;level<32;level++){
    float sample=0.0f;
    ph[0]=0;regs[8]=0x10;
    sauti_ym_tone_step_asm(regs,ph,65536,&sample,1,level);
-   float expected=(float)dac[level]/765.0f;
-   float error=sample-expected;
+   unsigned gap=31u-level;
+   double expected=level?fractions[gap%4u]/(3u*(1u<<(gap/4u))):0.0;
+   double error=sample-expected;
    if(error<0.0f)error=-error;
-   assert(error<0.000001f);
+   assert(error<0.000003);
+  }
+  /* All envelope levels are strictly increasing; attenuation after
+   * four levels is nominally 1/2, within 16-bit table rounding. */
+  float levels[32];
+  for(unsigned l=0;l<32u;l++){
+   ph[0]=0;
+   sauti_ym_tone_step_asm(regs,ph,0,&levels[l],1,l);
+   if(l)assert(levels[l]>levels[l-1u]);
+   if(l>=5u){
+    double delta=levels[l]*0.5-levels[l-4u];
+    if(delta<0)delta=-delta;
+    assert(delta<0.000004);
+   }
   }
   regs[8]=0x0f;regs[9]=0x0f;regs[10]=0x0f;
   regs[7]=0x3f; /* all tone/noise gates held open */
