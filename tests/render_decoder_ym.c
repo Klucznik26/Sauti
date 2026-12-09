@@ -77,6 +77,23 @@ static size_t aa_read(Aa *a,SautiDecoder *d,float *out,size_t count){
 }
 #endif
 int main(int argc,char **argv){
+#ifdef SAUTI_YM_AUDIT_16X
+ if(argc==2 && !strcmp(argv[1],"--self-test")){
+  Aa aa;aa_init(&aa,0);
+  const double pi=3.1415926535897932384626433832795;
+  const unsigned frequencies[]={0,100,500,1000,10000,18000,22050,25000,31250,50000,125000};
+  for(unsigned j=0;j<sizeof(frequencies)/sizeof(frequencies[0]);j++){
+   double response=0.0;
+   for(unsigned i=0;i<AA_TAPS;i++)
+    response+=aa.coeff[i]*cos(2*pi*frequencies[j]*((int)i-AA_HALF)/AA_RATE);
+   double magnitude=fabs(response);
+   printf("FIR %u Hz: %.3f dB\n",frequencies[j],20*log10(fmax(magnitude,1e-20)));
+   if(frequencies[j]<=18000u ? fabs(magnitude-1.0)>0.001 : magnitude>0.00032)return 1;
+  }
+  puts("PASS: FIR sampled passband and stopband checks");
+  return 0;
+ }
+#endif
  if(argc!=3){fprintf(stderr,"usage: %s YM2-YM3-YM5-YM6-or-LHA output.wav\n",argv[0]);return 2;}
  int ok=0,created=0;
  uint8_t *bytes=NULL,*unpacked=NULL;FILE *out=NULL;
