@@ -3068,3 +3068,11 @@ $(OBJDIR)/render_decoder_ym_aa: tests/render_decoder_ym.c include/sauti_decoder_
 .PHONY: test-ym-antialias
 test-ym-antialias: $(OBJDIR)/render_decoder_ym_analog $(OBJDIR)/render_decoder_ym_aa
 	python3 tools/test_ym_antialias.py --analog $(OBJDIR)/render_decoder_ym_analog --filtered $(OBJDIR)/render_decoder_ym_aa --output $(OBJDIR)/ym-antialias
+
+# Audit-only aperture integration at 16x, with the same output FIR.
+$(OBJDIR)/render_decoder_ym_area: tests/render_decoder_ym.c include/sauti_decoder_ym.h include/sauti_decoder.h include/sauti_ym_archive.h src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) | $(OBJDIR)
+	$(CC) $(CFLAGS) -ffp-contract=off -DSAUTI_YM_LISTEN_ANALOG -DSAUTI_YM_AUDIT_16X -DSAUTI_YM_AUDIT_AREA -Iinclude -o $@ tests/render_decoder_ym.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) -lm -no-pie
+
+.PHONY: test-ym-antialias-area
+test-ym-antialias-area: $(OBJDIR)/render_decoder_ym_analog $(OBJDIR)/render_decoder_ym_aa $(OBJDIR)/render_decoder_ym_area
+	python3 tools/test_ym_antialias.py --analog $(OBJDIR)/render_decoder_ym_analog --filtered $(OBJDIR)/render_decoder_ym_aa --area $(OBJDIR)/render_decoder_ym_area --output $(OBJDIR)/ym-antialias-area
