@@ -39,6 +39,26 @@ int main(int argc,char **argv){
     float samples[4096]={0};
     assert(sauti_legacy_decoder_ops_valid(reg[0]));
     assert(!reg[0]->probe(bad,sizeof(bad)));
+    {
+        const uint8_t l1[]={0xFF,0xFF,0x80,0xC0};
+        const uint8_t l2[]={0xFF,0xFD,0x90,0xC0};
+        const uint8_t l1_25[]={0xFF,0xE7,0x80,0xC0};
+        const uint8_t l2_25[]={0xFF,0xE5,0x80,0xC0};
+        const uint8_t adts[]={0xFF,0xF1,0x50,0x80,0,0,0};
+        const uint8_t reserved[]={0xFF,0xEB,0x90,0x00};
+        const uint8_t br15[]={0xFF,0xFB,0xF0,0x00};
+        const uint8_t sri3[]={0xFF,0xFB,0x0C,0x00};
+        SautiDecoder thin={0};
+        assert(reg[0]->probe(l1,sizeof l1));
+        assert(reg[0]->probe(l2,sizeof l2));
+        assert(reg[0]->probe(l1_25,sizeof l1_25));
+        assert(reg[0]->probe(l2_25,sizeof l2_25));
+        assert(!reg[0]->probe(adts,sizeof adts));
+        assert(!reg[0]->probe(reserved,sizeof reserved));
+        assert(!reg[0]->probe(br15,sizeof br15));
+        assert(!reg[0]->probe(sri3,sizeof sri3));
+        assert(!sauti_legacy_decoder_open(&thin,reg,1,l1,sizeof l1));
+    }
     probe_with_poisoned_stack(reg[0]);
     assert(!sauti_legacy_decoder_open(&dec,reg,1,bad,sizeof(bad)));
     assert(sauti_legacy_decoder_read(&dec,samples,4)==0);

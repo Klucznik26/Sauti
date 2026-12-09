@@ -1,6 +1,7 @@
-/* Layer I MPEG-1 i MPEG-2: własny dekoder kontra ffmpeg mp1float.
+/* Layer I MPEG-1, MPEG-2 i MPEG-2.5: własny dekoder kontra ffmpeg mp1float.
    Na tej maszynie nie ma kodera warstwy I, więc ramki składa ten test.
-   Sonda i odtwarzacz zostają przy Layer III. */
+   Strumień ma dać ten sam PCM co odczyt jednorazowy. Free format jest tą
+   samą ramką z bitrate_index 0; mp1float takiego pliku nie otwiera. */
 #include "sauti_mp3.h"
 
 #include <errno.h>
@@ -78,11 +79,92 @@ static double peak_abs(const float *a, size_t n) {
     return m;
 }
 
-static int kbps_of(int mpeg2, int bri) {
+static int read_all(SautiMp3Stream *s, float *dst, size_t frames, int ch, size_t chunk) {
+    size_t got = 0;
+    if (chunk == 0) return -1;
+    while (got < frames) {
+        size_t want = chunk;
+        size_t n;
+        if (want > frames - got) want = frames - got;
+        n = sauti_mp3_read(s, dst + got * (size_t)ch, want);
+        if (n == 0 || n > want) return -1;
+        got += n;
+    }
+    return 0;
+}
+
+/* Ten sam PCM co jednorazowy odczyt, także po seek w środek ramki. */
+static int check_stream(const char *name, const uint8_t *bytes, size_t nbyte, const float *ours, size_t frames, int ch) {
+    int sr = 0, och = 0;
+    uint64_t total = 0, mid;
+    size_t samples, prefix;
+    SautiMp3Stream *s;
+    float *buf;
+    float one[8];
+    if (frames == 0 || ch < 1) return -1;
+    s = sauti_mp3_open(bytes, nbyte, &sr, &och, &total);
+    if (!s || total != frames || och != ch) {
+        fprintf(stderr, "%s: strumień total %llu ramek %zu ch %d\n", name, (unsigned long long)total, frames, och);
+        sauti_mp3_close(s);
+        return -1;
+    }
+    samples = frames * (size_t)ch;
+    buf = (float *)malloc(samples * sizeof(float));
+    if (!buf) {
+        sauti_mp3_close(s);
+        return -1;
+    }
+    if (read_all(s, buf, frames, ch, 100) != 0 || sauti_mp3_read(s, one, 1) != 0 || memcmp(buf, ours, samples * sizeof(float)) != 0) {
+        fprintf(stderr, "%s: strumień różni się od jednorazowego odczytu\n", name);
+        free(buf);
+        sauti_mp3_close(s);
+        return -1;
+    }
+    if (sauti_mp3_seek(s, frames + 1) != 0 || !sauti_mp3_seek(s, 0)) {
+        fprintf(stderr, "%s: seek za końcem albo na początek\n", name);
+        free(buf);
+        sauti_mp3_close(s);
+        return -1;
+    }
+    if (read_all(s, buf, frames, ch, 577) != 0 || memcmp(buf, ours, samples * sizeof(float)) != 0) {
+        fprintf(stderr, "%s: odczyt po seek(0) różni się\n", name);
+        free(buf);
+        sauti_mp3_close(s);
+        return -1;
+    }
+    mid = (uint64_t)frames / 3u;
+    prefix = 10;
+    if (mid <= prefix) prefix = 0;
+    if (!sauti_mp3_seek(s, 0) || (prefix && sauti_mp3_read(s, buf, prefix) != prefix) ||
+        (prefix && memcmp(buf, ours, prefix * (size_t)ch * sizeof(float)) != 0) || !sauti_mp3_seek(s, mid)) {
+        fprintf(stderr, "%s: seek do %llu\n", name, (unsigned long long)mid);
+        free(buf);
+        sauti_mp3_close(s);
+        return -1;
+    }
+    if (read_all(s, buf, frames - (size_t)mid, ch, 50) != 0 ||
+        memcmp(buf, ours + (size_t)mid * (size_t)ch, (frames - (size_t)mid) * (size_t)ch * sizeof(float)) != 0) {
+        fprintf(stderr, "%s: ogon po seek różni się\n", name);
+        free(buf);
+        sauti_mp3_close(s);
+        return -1;
+    }
+    if (!sauti_mp3_seek(s, frames) || sauti_mp3_read(s, one, 1) != 0) {
+        fprintf(stderr, "%s: seek na koniec\n", name);
+        free(buf);
+        sauti_mp3_close(s);
+        return -1;
+    }
+    free(buf);
+    sauti_mp3_close(s);
+    return 0;
+}
+
+static int kbps_of(int ver, int bri) {
     static const int m1[15] = {0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448};
     static const int m2[15] = {0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256};
     if (bri < 1 || bri > 14) return -1;
-    return mpeg2 ? m2[bri] : m1[bri];
+    return ver ? m2[bri] : m1[bri];
 }
 
 static int frame_bytes(int kbps, int rate, int pad) {
@@ -206,8 +288,9 @@ static unsigned sample_code(int salt, int fr, int s, int sb, int ch, int nb) {
     return x % span;
 }
 
-static int put_header(uint8_t *p, int mpeg2, int crc, int bri, int sri, int pad, int mode, int ext) {
-    uint32_t w = (0x7FFu << 21) | ((uint32_t)(mpeg2 ? 2 : 3) << 19) | (3u << 17);
+static int put_header(uint8_t *p, int ver, int crc, int bri, int sri, int pad, int mode, int ext) {
+    int id = ver == 0 ? 3 : ver == 1 ? 2 : 0;
+    uint32_t w = (0x7FFu << 21) | ((uint32_t)id << 19) | (3u << 17);
     w |= (uint32_t)(crc ? 0u : 1u) << 16;
     w |= (uint32_t)bri << 12;
     w |= (uint32_t)sri << 10;
@@ -222,12 +305,12 @@ static int put_header(uint8_t *p, int mpeg2, int crc, int bri, int sri, int pad,
     return 0;
 }
 
-static int write_frame(uint8_t *dst, int fb, const int nbit[2][32], int chs, int bound, int mpeg2, int crc, int bri,
+static int write_frame(uint8_t *dst, int fb, const int nbit[2][32], int chs, int bound, int ver, int crc, int bri,
                        int sri, int pad, int mode, int ext, int fr, int salt) {
     Bw b;
     int sb, ch, s;
     memset(dst, 0, (size_t)fb);
-    put_header(dst, mpeg2, crc, bri, sri, pad, mode, ext);
+    put_header(dst, ver, crc, bri, sri, pad, mode, ext);
     b.p = dst;
     b.bit = crc ? 48u : 32u;
     b.nbits = (size_t)fb * 8u;
@@ -289,7 +372,7 @@ static int false_sync(const uint8_t *p, size_t n, size_t origin, int fb) {
 
 struct Cfg {
     const char *name;
-    int mpeg2;
+    int ver;
     int rate;
     int sri;
     int mode;
@@ -312,7 +395,7 @@ static int build_file(const struct Cfg *c, int salt, int bad_alloc, uint8_t **ou
     size_t total;
     uint8_t *buf;
     int sb;
-    if (fb != c->expect_fb || kbps_of(c->mpeg2, c->bri) != c->kbps) return -1;
+    if (fb != c->expect_fb || kbps_of(c->ver, c->bri) != c->kbps) return -1;
     budget = fb * 8 - 32 - (c->crc ? 16 : 0);
     memset(nbit, 0, sizeof nbit);
     fill_alloc(nbit, chs, bound, c->mode == 1);
@@ -331,7 +414,7 @@ static int build_file(const struct Cfg *c, int salt, int bad_alloc, uint8_t **ou
         buf[3] = 3;
     }
     for (fr = 0; fr < NFRAMES; fr++) {
-        if (write_frame(buf + origin + (size_t)fr * (size_t)fb, fb, nbit, chs, bound, c->mpeg2, c->crc, c->bri, c->sri,
+        if (write_frame(buf + origin + (size_t)fr * (size_t)fb, fb, nbit, chs, bound, c->ver, c->crc, c->bri, c->sri,
                         c->pad, c->mode, c->ext, fr, salt) != 0) {
             free(buf);
             return -1;
@@ -376,6 +459,44 @@ static int other_layers_reject(const char *name, const uint8_t *bytes, size_t nb
         free(rejected);
         return -1;
     }
+    return 0;
+}
+
+static void force_free_bitrate(uint8_t *p, size_t origin, int fb, int nframes, int crc, int chs) {
+    int fr;
+    for (fr = 0; fr < nframes; fr++) {
+        uint8_t *frame = p + origin + (size_t)fr * (size_t)fb;
+        frame[2] = (uint8_t)(frame[2] & 0x0Fu);
+        if (crc) write_crc(frame, chs);
+    }
+}
+
+/* Ta sama treść z bitrate_index 0. mp1float takiego pliku nie otwiera. */
+static int check_free_copy(const struct Cfg *c, const uint8_t *bytes, size_t nbyte, const float *ours, size_t frames, int ch) {
+    uint8_t *copy;
+    float *pcm = NULL;
+    size_t nfr = 0;
+    int sr = 0, och = 0, rc;
+    size_t origin = c->id3 ? 10u : 0u;
+    copy = (uint8_t *)malloc(nbyte);
+    if (!copy) return -1;
+    memcpy(copy, bytes, nbyte);
+    force_free_bitrate(copy, origin, c->expect_fb, NFRAMES, c->crc, ch);
+    rc = sauti_mp3_decode_layer1(copy, nbyte, &pcm, &nfr, &sr, &och);
+    if (rc != 0 || !pcm || nfr != frames || sr != c->rate || och != ch ||
+        memcmp(pcm, ours, frames * (size_t)ch * sizeof(float)) != 0) {
+        fprintf(stderr, "%s: free format różni się od bitrate z tabeli\n", c->name);
+        free(pcm);
+        free(copy);
+        return -1;
+    }
+    if (other_layers_reject(c->name, copy, nbyte) != 0 || check_stream(c->name, copy, nbyte, pcm, nfr, och) != 0) {
+        free(pcm);
+        free(copy);
+        return -1;
+    }
+    free(pcm);
+    free(copy);
     return 0;
 }
 
@@ -462,6 +583,18 @@ static int one_cfg(const char *dir, const struct Cfg *c) {
         free(bytes);
         return -1;
     }
+    if (check_stream(c->name, bytes, nbyte, ours, frames, och) != 0) {
+        free(theirs);
+        free(ours);
+        free(bytes);
+        return -1;
+    }
+    if (check_free_copy(c, bytes, nbyte, ours, frames, och) != 0) {
+        free(theirs);
+        free(ours);
+        free(bytes);
+        return -1;
+    }
     if (c->crc) {
         size_t origin = c->id3 ? 10u : 0u;
         bytes[origin + 6] ^= 0x80u;
@@ -484,6 +617,13 @@ static int one_cfg(const char *dir, const struct Cfg *c) {
             return -1;
         }
         printf("  %s: odwrócony bit CRC, max abs %.3f, długość %zu\n", c->name, d, bad_frames);
+        if (check_stream(c->name, bytes, nbyte, bad, bad_frames, bch) != 0) {
+            free(bad);
+            free(theirs);
+            free(ours);
+            free(bytes);
+            return -1;
+        }
         free(bad);
     }
     free(theirs);
@@ -524,16 +664,26 @@ static int reject_cases(void) {
     if (expect_reject("layer III", l3, sizeof l3) != 0) return -1;
     memset(m25, 0, sizeof m25);
     m25[0] = 0xFF;
-    m25[1] = 0xE7;
+    m25[1] = 0xEF;
     m25[2] = 0x90;
-    m25[3] = 0xC0;
-    if (expect_reject("MPEG-2.5", m25, sizeof m25) != 0) return -1;
+    m25[3] = 0xC4;
+    if (expect_reject("wersja zastrzeżona", m25, sizeof m25) != 0) return -1;
     memset(freeb, 0, sizeof freeb);
     freeb[0] = 0xFF;
     freeb[1] = 0xFF;
     freeb[2] = 0x00;
     freeb[3] = 0xC4;
-    if (expect_reject("free format", freeb, sizeof freeb) != 0) return -1;
+    if (expect_reject("sam nagłówek free format", freeb, sizeof freeb) != 0) return -1;
+    {
+        int sr = 0, ch = 0;
+        uint64_t total = 1;
+        SautiMp3Stream *s = sauti_mp3_open(freeb, sizeof freeb, &sr, &ch, &total);
+        if (s) {
+            fprintf(stderr, "sam nagłówek free format: strumień przyjął bufor\n");
+            sauti_mp3_close(s);
+            return -1;
+        }
+    }
     memset(tiny, 0, sizeof tiny);
     if (expect_reject("krótki bufor", tiny, sizeof tiny) != 0) return -1;
     for (salt = 1; salt <= 80; salt++) {
@@ -551,7 +701,231 @@ static int reject_cases(void) {
         return -1;
     }
     free(bytes);
-    printf("  odrzucenia: layer II, layer III, MPEG-2.5, free format, alokacja 15\n");
+    printf("  odrzucenia: layer II, layer III, wersja zastrzeżona, sam nagłówek free format, alokacja 15\n");
+    return 0;
+}
+
+/* Dwie ciche ramki free format. accept=0 gdy rozmiar jest ponad sufitem tabeli. */
+static int quiet_pair(int ver, int sri, int rate, int pad, int fb, int accept) {
+    size_t n = (size_t)fb * 2u;
+    uint8_t *buf;
+    float *pcm = NULL;
+    size_t frames = 0;
+    int sr = 0, ch = 0, rc;
+    uint64_t total = 1;
+    SautiMp3Stream *s;
+    buf = (uint8_t *)calloc(n, 1u);
+    if (!buf) return -1;
+    put_header(buf, ver, 0, 0, sri, pad, 3, 0);
+    put_header(buf + fb, ver, 0, 0, sri, pad, 3, 0);
+    rc = sauti_mp3_decode_layer1(buf, n, &pcm, &frames, &sr, &ch);
+    if (!accept) {
+        int bad = rc != -1 || pcm != NULL;
+        free(pcm);
+        if (bad) {
+            fprintf(stderr, "sufit v%d pad %d fb %d: przyjęte\n", ver, pad, fb);
+            free(buf);
+            return -1;
+        }
+        s = sauti_mp3_open(buf, n, &sr, &ch, &total);
+        if (s) {
+            fprintf(stderr, "sufit v%d pad %d fb %d: strumień przyjął\n", ver, pad, fb);
+            sauti_mp3_close(s);
+            free(buf);
+            return -1;
+        }
+        free(buf);
+        printf("  sufit v%d pad %d %d B: odrzucone\n", ver, pad, fb);
+        return 0;
+    }
+    if (rc != 0 || !pcm || frames != 768u || sr != rate || ch != 1 || peak_abs(pcm, frames) != 0.0) {
+        fprintf(stderr, "sufit v%d pad %d fb %d: rc %d sr %d ch %d ramki %zu\n", ver, pad, fb, rc, sr, ch, frames);
+        free(pcm);
+        free(buf);
+        return -1;
+    }
+    if (check_stream("sufit", buf, n, pcm, frames, ch) != 0 || other_layers_reject("sufit", buf, n) != 0) {
+        free(pcm);
+        free(buf);
+        return -1;
+    }
+    free(pcm);
+    pcm = (float *)0x1;
+    frames = 3;
+    if (sauti_mp3_decode_layer1(buf, (size_t)fb, &pcm, &frames, &sr, &ch) != -1 || pcm != NULL) {
+        fprintf(stderr, "sufit v%d: sama ramka została przyjęta\n", ver);
+        free(pcm);
+        free(buf);
+        return -1;
+    }
+    s = sauti_mp3_open(buf, (size_t)fb, &sr, &ch, &total);
+    if (s) {
+        fprintf(stderr, "sufit v%d: strumień przyjął samą ramkę\n", ver);
+        sauti_mp3_close(s);
+        free(buf);
+        return -1;
+    }
+    free(buf);
+    printf("  sufit v%d pad %d %d B: dwie ramki, sama ramka odrzucona\n", ver, pad, fb);
+    return 0;
+}
+
+static int free_ceilings(void) {
+    static const int row[][6] = {
+        {0, 1, 48000, 0, 448, 1}, {0, 1, 48000, 1, 452, 1}, {0, 1, 48000, 0, 452, 0},
+        {1, 0, 22050, 0, 556, 1}, {1, 0, 22050, 1, 560, 1}, {1, 0, 22050, 0, 560, 0},
+        {2, 2, 8000, 0, 1536, 1}, {2, 2, 8000, 1, 1540, 1}, {2, 2, 8000, 0, 1540, 0},
+    };
+    size_t i;
+    for (i = 0; i < sizeof row / sizeof row[0]; i++) {
+        if (quiet_pair(row[i][0], row[i][1], row[i][2], row[i][3], row[i][4], row[i][5]) != 0) return -1;
+    }
+    return 0;
+}
+
+static int sync_outside(const uint8_t *p, size_t n, const size_t *at, int nat) {
+    size_t i;
+    for (i = 0; i + 4 <= n; i++) {
+        int k, skip = 0;
+        uint32_t w;
+        for (k = 0; k < nat; k++) {
+            if (at[k] == i) {
+                skip = 1;
+                break;
+            }
+        }
+        if (skip) continue;
+        w = ((uint32_t)p[i] << 24) | ((uint32_t)p[i + 1] << 16) | ((uint32_t)p[i + 2] << 8) | p[i + 3];
+        if ((w >> 21) == 0x7FFu) return 1;
+    }
+    return 0;
+}
+
+/* Naprzemienny padding. bri 0 i bri z tabeli mają tę samą treść. */
+static int build_alt(int bri, int salt, uint8_t **out, size_t *nbyte) {
+    int chs = 2, bound = 32, kbps = 384, rate = 48000;
+    int fb0 = frame_bytes(kbps, rate, 0);
+    int fb1 = frame_bytes(kbps, rate, 1);
+    int nbit[2][32];
+    int budget, fr, alive = 0, sb;
+    size_t at[NFRAMES], total = 0, cursor = 0;
+    uint8_t *buf;
+    if (fb0 != 384 || fb1 != 388) return -1;
+    budget = fb0 * 8 - 32;
+    memset(nbit, 0, sizeof nbit);
+    fill_alloc(nbit, chs, bound, 0);
+    if (trim_alloc(nbit, chs, bound, budget) != 0) return -1;
+    for (sb = 0; sb < 32; sb++) {
+        if (nbit[0][sb] || nbit[1][sb]) alive = 1;
+    }
+    if (!alive) return -1;
+    for (fr = 0; fr < NFRAMES; fr++) total += (size_t)((fr & 1) ? fb1 : fb0);
+    buf = (uint8_t *)calloc(total, 1u);
+    if (!buf) return -1;
+    for (fr = 0; fr < NFRAMES; fr++) {
+        int pad = fr & 1;
+        int fb = pad ? fb1 : fb0;
+        at[fr] = cursor;
+        if (write_frame(buf + cursor, fb, nbit, chs, bound, 0, 0, bri, 1, pad, 0, 0, fr, salt) != 0) {
+            free(buf);
+            return -1;
+        }
+        cursor += (size_t)fb;
+    }
+    if (sync_outside(buf, total, at, NFRAMES)) {
+        free(buf);
+        return 1;
+    }
+    *out = buf;
+    *nbyte = total;
+    return 0;
+}
+
+static int free_alternating(const char *dir) {
+    char mp1[512], ref[512], cmd[1200];
+    uint8_t *listed = NULL, *freeb = NULL;
+    float *ours = NULL, *theirs = NULL, *ff = NULL;
+    size_t nlist = 0, nfree = 0, frames = 0, nref = 0, fframes = 0;
+    int salt, st = -1, sr = 0, ch = 0, fsr = 0, fch = 0;
+    double d;
+    for (salt = 1; salt <= 80; salt++) {
+        st = build_alt(12, salt, &listed, &nlist);
+        if (st == 1) continue;
+        break;
+    }
+    if (st != 0 || !listed) {
+        fprintf(stderr, "falt: składanie\n");
+        free(listed);
+        return -1;
+    }
+    st = build_alt(0, salt, &freeb, &nfree);
+    if (st != 0 || !freeb || nfree != nlist) {
+        fprintf(stderr, "falt: składanie free format\n");
+        free(listed);
+        free(freeb);
+        return -1;
+    }
+    if (sauti_mp3_decode_layer1(listed, nlist, &ours, &frames, &sr, &ch) != 0 || !ours || sr != 48000 || ch != 2 ||
+        frames != (size_t)NFRAMES * 384u) {
+        fprintf(stderr, "falt: bitrate z tabeli\n");
+        free(ours);
+        free(listed);
+        free(freeb);
+        return -1;
+    }
+    if (sauti_mp3_decode_layer1(freeb, nfree, &ff, &fframes, &fsr, &fch) != 0 || !ff || fframes != frames || fsr != sr ||
+        fch != ch || memcmp(ff, ours, frames * 2u * sizeof(float)) != 0) {
+        fprintf(stderr, "falt: free format różni się\n");
+        free(ff);
+        free(ours);
+        free(listed);
+        free(freeb);
+        return -1;
+    }
+    snprintf(mp1, sizeof mp1, "%s/falt.mp1", dir);
+    snprintf(ref, sizeof ref, "%s/falt.f32", dir);
+    if (save_file(mp1, listed, nlist) != 0) {
+        free(ff);
+        free(ours);
+        free(listed);
+        free(freeb);
+        return -1;
+    }
+    snprintf(cmd, sizeof cmd, "ffmpeg -hide_banner -nostdin -loglevel error -y -f mp3 -c:a mp1float -i '%s' -f f32le '%s'", mp1, ref);
+    if (run(cmd) != 0) {
+        free(ff);
+        free(ours);
+        free(listed);
+        free(freeb);
+        return -1;
+    }
+    theirs = read_f32(ref, &nref);
+    if (!theirs || nref != frames * 2u) {
+        fprintf(stderr, "falt: wzorzec\n");
+        free(theirs);
+        free(ff);
+        free(ours);
+        free(listed);
+        free(freeb);
+        return -1;
+    }
+    d = max_abs(ours, theirs, nref);
+    printf("  falt: padding naprzemiennie, max abs %.3e\n", d);
+    if (d > 2e-4 || check_stream("falt", listed, nlist, ours, frames, ch) != 0 ||
+        check_stream("falt-free", freeb, nfree, ff, frames, ch) != 0 || other_layers_reject("falt-free", freeb, nfree) != 0) {
+        fprintf(stderr, "falt: powyżej progu albo strumień\n");
+        free(theirs);
+        free(ff);
+        free(ours);
+        free(listed);
+        free(freeb);
+        return -1;
+    }
+    free(theirs);
+    free(ff);
+    free(ours);
+    free(listed);
+    free(freeb);
     return 0;
 }
 
@@ -573,6 +947,11 @@ int main(void) {
         {"c44s", 0, 44100, 0, 0, 0, 384, 12, 0, 1, 0, 416},
         {"c32j", 0, 32000, 2, 1, 3, 320, 10, 0, 1, 0, 480},
         {"c16", 1, 16000, 2, 3, 0, 128, 8, 0, 1, 0, 384},
+        {"m11", 2, 11025, 0, 3, 0, 128, 8, 0, 0, 0, 556},
+        {"s8", 2, 8000, 2, 0, 0, 160, 10, 0, 0, 0, 960},
+        {"j12", 2, 12000, 1, 1, 2, 192, 12, 0, 0, 0, 768},
+        {"c11", 2, 11025, 0, 3, 0, 96, 6, 0, 1, 0, 416},
+        {"p8", 2, 8000, 2, 3, 0, 64, 4, 1, 0, 0, 388},
     };
     const char *dir = "/tmp/sauti-mp1-layer1";
     size_t i;
@@ -584,6 +963,8 @@ int main(void) {
         if (one_cfg(dir, &cfgs[i]) != 0) g_fail = 1;
     }
     if (reject_cases() != 0) g_fail = 1;
+    if (free_ceilings() != 0) g_fail = 1;
+    if (free_alternating(dir) != 0) g_fail = 1;
     if (g_fail) {
         fprintf(stderr, "mp1 layer1: FAIL\n");
         return 1;

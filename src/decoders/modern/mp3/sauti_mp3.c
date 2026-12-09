@@ -1,8 +1,11 @@
 /* Własny dekoder MPEG-1/2/2.5 Layer III (ISO/IEC 11172-3 i 13818-3),
-   MPEG-1 i MPEG-2 Layer II (sauti_mp3_decode_layer2) oraz MPEG-1 i MPEG-2
+   MPEG-1/2/2.5 Layer II (sauti_mp3_decode_layer2) oraz MPEG-1/2/2.5
    Layer I (sauti_mp3_decode_layer1).
    minimp3 nie jest źródłem i nie jest linkowany. sauti_decoder_mp3_ops woła
-   sauti_mp3_open/read/seek/close z tego pliku i zostaje przy Layer III.
+   sauti_mp3_open/read/seek/close. Strumień bierze pierwszą potwierdzoną
+   warstwę I, II albo III. Znacznik Xing zostaje przy Layer III. Free format
+   jest w Layer III, Layer I oraz w Layer II. W MPEG-1 free format idzie
+   tablicą B.2a przy 48 kHz i B.2b przy 44,1 oraz 32 kHz.
    Gorące sumy syntezy: sauti_mp3_dot_asm i sauti_mp3_stride_sum_asm. */
 #include "sauti_mp3.h"
 
@@ -110,6 +113,7 @@ typedef struct {
     int frame_bytes;
     int spf;
     int side_bytes;
+    int layer;
 } Hdr;
 
 struct SautiMp3 {
@@ -247,6 +251,7 @@ static int parse_header(const uint8_t *p, size_t n, Hdr *h) {
     h->channels = h->mode == 3 ? 1 : 2;
     h->spf = h->lsf ? 576 : 1152;
     h->side_bytes = h->lsf ? (h->channels == 1 ? 9 : 17) : (h->channels == 1 ? 17 : 32);
+    h->layer = 3;
     if (br == 0) {
         h->frame_bytes = 0;
         return 0;
@@ -1233,7 +1238,63 @@ struct SautiMp3Stream {
     float *pcm;
     int have;
     int at;
+    int layer;
+    float scale[64];
 };
+
+static int parse_layer2(const uint8_t *p, size_t n, Hdr *h);
+static int parse_layer1(const uint8_t *p, size_t n, Hdr *h);
+static int resolve_free_l1(const uint8_t *data, size_t n, size_t off, int *base, Hdr *h);
+static int resolve_free_l2(const uint8_t *data, size_t n, size_t off, int *base, Hdr *h);
+static int l2_tables_ok(void);
+static int decode_layer2_frame(SautiMp3 *m, const uint8_t *frame, const Hdr *h, const float scale[64], float *dst);
+static int decode_layer1_frame(SautiMp3 *m, const uint8_t *frame, const Hdr *h, const float scale[64], float *dst);
+
+/* Warstwa I (bity 11) albo II (bity 10). Przed pierwszą ramką fałszywy sync
+   — brak następnego nagłówka tej warstwy i tej częstotliwości — jest pomijany.
+   Free format warstwy I oraz warstwy II uczy się długości tutaj.
+   *free_base zapisujemy dopiero, gdy ramka zostaje. */
+static int consider_sublayer(const uint8_t *data, size_t n, size_t off, int any, int sr, int ch, int *free_base, Hdr *h, int layer) {
+    Hdr nxt;
+    int pr, nr, learned;
+    if (layer == 1) pr = parse_layer1(data + off, n - off, h);
+    else pr = parse_layer2(data + off, n - off, h);
+    if (pr != 0) return any ? -1 : 0;
+    learned = free_base ? *free_base : 0;
+    if (h->bitrate == 0) {
+        int ok = 0;
+        if (free_base && layer == 1) ok = resolve_free_l1(data, n, off, &learned, h);
+        else if (free_base && layer == 2) ok = resolve_free_l2(data, n, off, &learned, h);
+        if (!ok) return any ? -1 : 0;
+    }
+    if (h->frame_bytes < 4 || off + (size_t)h->frame_bytes > n) return any ? -1 : 0;
+    if (!any && off + (size_t)h->frame_bytes + 4 <= n) {
+        if (layer == 1) nr = parse_layer1(data + off + (size_t)h->frame_bytes, n - off - (size_t)h->frame_bytes, &nxt);
+        else nr = parse_layer2(data + off + (size_t)h->frame_bytes, n - off - (size_t)h->frame_bytes, &nxt);
+        if (nr != 0 || nxt.sample_rate != h->sample_rate) return 0;
+    }
+    if (any && (h->sample_rate != sr || h->channels != ch)) return -1;
+    if (free_base) *free_base = learned;
+    return 1;
+}
+
+/* 1 = ramka, 0 = bajt dalej, -1 = koniec. locked to warstwa pierwszej ramki (1, 2 albo 3). */
+static int consider_stream(const uint8_t *data, size_t n, size_t off, int any, int sr, int ch, int locked, int *free_base, Hdr *h) {
+    uint32_t w;
+    int bits;
+    if (n - off < 4) return any ? -1 : 0;
+    w = ((uint32_t)data[off] << 24) | ((uint32_t)data[off + 1] << 16) | ((uint32_t)data[off + 2] << 8) | data[off + 3];
+    if ((w >> 21) != 0x7FFu) return any ? -1 : 0;
+    bits = (int)((w >> 17) & 3u);
+    if (any) {
+        int want = locked == 1 ? 3 : locked == 2 ? 2 : 1;
+        if (bits != want) return -1;
+    }
+    if (bits == 1) return consider_frame(data, n, off, any, 1, any, sr, ch, free_base, h);
+    if (bits == 2) return consider_sublayer(data, n, off, any, sr, ch, free_base, h, 2);
+    if (bits == 3) return consider_sublayer(data, n, off, any, sr, ch, free_base, h, 1);
+    return any ? -1 : 0;
+}
 
 SautiMp3Stream *sauti_mp3_open(const uint8_t *data, size_t n, int *sample_rate, int *channels, uint64_t *frames) {
     SautiMp3Stream *s;
@@ -1255,7 +1316,7 @@ SautiMp3Stream *sauti_mp3_open(const uint8_t *data, size_t n, int *sample_rate, 
     off = skip_id3v2(data, n);
     while (off + 4 <= n) {
         Hdr h;
-        int step = consider_frame(data, n, off, any, 1, any, sr, ch, &free_base, &h);
+        int step = consider_stream(data, n, off, any, sr, ch, s->layer, &free_base, &h);
         uint32_t *no, *nl;
         if (step < 0) break;
         if (step == 0) {
@@ -1286,9 +1347,18 @@ SautiMp3Stream *sauti_mp3_open(const uint8_t *data, size_t n, int *sample_rate, 
         s->len[s->nframes] = (uint32_t)h.frame_bytes;
         s->nframes++;
         if (!any) {
+            int i;
+            if (h.layer == 2 && !l2_tables_ok()) {
+                sauti_mp3_close(s);
+                return NULL;
+            }
+            if (h.layer == 1 || h.layer == 2) {
+                for (i = 0; i < 64; i++) s->scale[i] = (float)exp2((3.0 - (double)i) / 3.0);
+            }
             sr = h.sample_rate;
             ch = h.channels;
             s->spf = h.spf;
+            s->layer = h.layer;
         }
         any = 1;
         off += (size_t)h.frame_bytes;
@@ -1300,7 +1370,7 @@ SautiMp3Stream *sauti_mp3_open(const uint8_t *data, size_t n, int *sample_rate, 
     s->sr = sr;
     s->ch = ch;
     s->total = (uint64_t)s->nframes * (uint64_t)s->spf;
-    if (s->len[0] <= s->n - s->off[0]) {
+    if (s->layer == 3 && s->len[0] <= s->n - s->off[0]) {
         int lead = 0, tail = 0;
         if (lame_gap(s->data + s->off[0], (int)s->len[0], &lead, &tail)) {
             uint64_t cut = (uint64_t)lead + (uint64_t)tail;
@@ -1324,13 +1394,35 @@ SautiMp3Stream *sauti_mp3_open(const uint8_t *data, size_t n, int *sample_rate, 
 
 static int pull_frame(SautiMp3Stream *s) {
     Hdr h;
+    const uint8_t *p;
+    size_t left;
+    int rc;
     if (s->fi >= s->nframes) return -1;
-    if (parse_header(s->data + s->off[s->fi], s->n - s->off[s->fi], &h) != 0) return -1;
-    if (h.bitrate == 0) {
-        if ((size_t)s->len[s->fi] > s->n - s->off[s->fi]) return -1;
-        h.frame_bytes = (int)s->len[s->fi];
+    p = s->data + s->off[s->fi];
+    left = s->n - s->off[s->fi];
+    if (s->layer == 3) {
+        if (parse_header(p, left, &h) != 0) return -1;
+        if (h.bitrate == 0) {
+            if ((size_t)s->len[s->fi] > left) return -1;
+            h.frame_bytes = (int)s->len[s->fi];
+        }
+        if (h.spf != s->spf || h.channels != s->ch) return -1;
+        if (take_frame(s->dec, p, &h, s->pcm) != 0) return -1;
+    } else if (s->layer == 2 || s->layer == 1) {
+        rc = s->layer == 2 ? parse_layer2(p, left, &h) : parse_layer1(p, left, &h);
+        if (rc != 0) return -1;
+        if ((s->layer == 1 || s->layer == 2) && h.bitrate == 0) {
+            if (s->len[s->fi] < 4 || (size_t)s->len[s->fi] > left) return -1;
+            h.frame_bytes = (int)s->len[s->fi];
+        }
+        if (h.frame_bytes != (int)s->len[s->fi] || h.spf != s->spf || h.channels != s->ch) return -1;
+        if ((size_t)h.frame_bytes > left) return -1;
+        rc = s->layer == 2 ? decode_layer2_frame(s->dec, p, &h, s->scale, s->pcm)
+                           : decode_layer1_frame(s->dec, p, &h, s->scale, s->pcm);
+        if (rc != 0) return -1;
+    } else {
+        return -1;
     }
-    if (take_frame(s->dec, s->data + s->off[s->fi], &h, s->pcm) != 0) return -1;
     s->fi++;
     s->have = s->spf * s->ch;
     s->at = 0;
@@ -1408,6 +1500,7 @@ void sauti_mp3_close(SautiMp3Stream *s) {
 /* Alokacja Layer II. MPEG-1: ISO 11172-3 tablice B.2a–B.2d (bitrate na kanał).
    Liczby z ETS 300 401 tablice 13 i 14 oraz z tych samych tablic w przekładzie
    aneksu. MPEG-2 (16 / 22,05 / 24 kHz): jedna tablica, ISO 13818-3 B.1.
+   MPEG-2.5 (11,025 / 12 / 8 kHz) bierze tę samą tablicę. To nie jest w 13818-3.
    Układ własny: klasa wiersza na podpasmo. Wiersz 0–1 tablicy B.2d w druku
    powtarza 8191 i gubi 1023; tu jest ten sam ciąg co B.2c (1023 jest, 8191 raz). */
 static const uint16_t L2_LEVELS[8][15] = {
@@ -1448,8 +1541,9 @@ static int l2_tables_ok(void) {
     return 1;
 }
 
-/* Nagłówki tablic B.2: bitrate na kanał. Poza listą ramka nie jest Layer II,
-   który umiemy czytać (w tym free format i bitrate ponad 192 kb/s na kanał). */
+/* Nagłówki tablic B.2 dla bitrate z listy, na kanał. Poza tą listą zwraca -1
+   (w tym ponad 192 kb/s na kanał). Free format wybiera l2_free_table.
+   MPEG-2 i 2.5 nie wołają tej funkcji: zawsze tablica o indeksie 4. */
 static int l2_table(int sr_index, int kbps_ch) {
     if (sr_index == 1) {
         if (kbps_ch == 32 || kbps_ch == 48) return 2;
@@ -1467,12 +1561,57 @@ static int l2_table(int sr_index, int kbps_ch) {
     return -1;
 }
 
+/* Free format nie niesie bitrate na kanał. Nagłówki B.2 kładą go na B.2a przy
+   48 kHz i na B.2b przy 44,1 oraz 32 kHz. B.2c i B.2d go nie wymieniają
+   (KR 0181488 streszcza te nagłówki IS11172-3). MPEG-2 i 2.5 zostają przy
+   tablicy B.1 (indeks 4). */
+static int l2_free_table(const Hdr *h) {
+    if (!h || h->version != 0) return 4;
+    if (h->sr_index == 1) return 0;
+    if (h->sr_index == 0 || h->sr_index == 2) return 1;
+    return -1;
+}
+
+/* Bity samej alokacji. scfsi dochodzi tylko przy niezerowym indeksie,
+   więc krótsza ramka i tak nie niesie próbek. */
+static int l2_alloc_bits(const Hdr *h, int table) {
+    int sblimit = L2_SBLIMIT[table];
+    int bound = sblimit;
+    int sb, bits = 0;
+    if (h->mode == 1) {
+        bound = (h->mode_ext + 1) * 4;
+        if (bound > sblimit) bound = sblimit;
+    }
+    for (sb = 0; sb < bound; sb++) bits += (int)L2_NBAL[L2_CLASS[table][sb]] * h->channels;
+    for (sb = bound; sb < sblimit; sb++) bits += (int)L2_NBAL[L2_CLASS[table][sb]];
+    return bits;
+}
+
+static int l2_free_min_bytes(const Hdr *h) {
+    int table = l2_free_table(h);
+    int bits;
+    if (table < 0) return 0;
+    bits = 32 + (h->crc ? 16 : 0) + l2_alloc_bits(h, table);
+    return (bits + 7) / 8;
+}
+
+/* Najwyższy bitrate tabeli plus jeden bajt paddingu. Slot ma jeden bajt.
+   MPEG-1: 384 kb/s. MPEG-2 i 2.5: 160 kb/s. 13818-3 nie wymaga free formatu
+   ponad 160 kb/s przy ID=0. */
+static int l2_free_max_bytes(const Hdr *h) {
+    int top;
+    if (h->sample_rate <= 0) return 0;
+    top = h->version == 0 ? 384000 : 160000;
+    return (144 * top) / h->sample_rate + 1;
+}
+
 static int parse_layer2(const uint8_t *p, size_t n, Hdr *h) {
     static const int br_m1[16] = {0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 0};
     static const int br_m2[16] = {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0};
-    static const int srs[2][3] = {
+    static const int srs[3][3] = {
         {44100, 48000, 32000},
         {22050, 24000, 16000},
+        {11025, 12000, 8000},
     };
     uint32_t w;
     int id, ver, bri, sr, kbps, ch;
@@ -1483,13 +1622,14 @@ static int parse_layer2(const uint8_t *p, size_t n, Hdr *h) {
     id = (int)((w >> 19) & 3u);
     if (id == 3) ver = 0;
     else if (id == 2) ver = 1;
+    else if (id == 0) ver = 2;
     else return -1;
     bri = (int)((w >> 12) & 0xFu);
     sr = (int)((w >> 10) & 3u);
-    if (bri == 0 || bri == 15 || sr > 2) return -1;
-    kbps = ver ? br_m2[bri] : br_m1[bri];
+    if (bri == 15 || sr > 2) return -1;
+    kbps = bri == 0 ? 0 : (ver ? br_m2[bri] : br_m1[bri]);
     ch = ((w >> 6) & 3u) == 3u ? 1 : 2;
-    if (!ver && (kbps % ch != 0 || l2_table(sr, kbps / ch) < 0)) return -1;
+    if (bri != 0 && !ver && (kbps % ch != 0 || l2_table(sr, kbps / ch) < 0)) return -1;
     h->crc = ((w >> 16) & 1u) == 0;
     h->version = ver;
     h->lsf = ver != 0;
@@ -1502,10 +1642,67 @@ static int parse_layer2(const uint8_t *p, size_t n, Hdr *h) {
     h->mode_ext = (int)((w >> 4) & 3u);
     h->channels = ch;
     h->spf = 1152;
+    h->layer = 2;
     h->side_bytes = 0;
+    if (bri == 0) {
+        h->frame_bytes = 0;
+        return 0;
+    }
     h->frame_bytes = (144 * h->bitrate) / h->sample_rate + h->padding;
     if (h->frame_bytes < 4 + (h->crc ? 2 : 0)) return -1;
     return 0;
+}
+
+/* Free format Layer II. base to bajty bez paddingu. Kandydat jest dowolnym
+   odstępem w bajtach (slot ma 1 B). Potwierdza go trzeci nagłówek, koniec
+   bufora albo 128-bajtowy TAG. Sama jedna ramka wraca jako 0. */
+static int discover_free_l2(const uint8_t *data, size_t n, size_t off, const Hdr *h, int *base_out) {
+    int minb = l2_free_min_bytes(h);
+    int maxb = l2_free_max_bytes(h);
+    int d, lim;
+    size_t room;
+    if (minb < 8 || maxb < minb || off >= n) return 0;
+    room = n - off;
+    lim = maxb;
+    if ((size_t)lim > room) lim = (int)room;
+    for (d = minb; d <= lim; d++) {
+        Hdr nxt, n3;
+        int base, d2;
+        size_t off2, off3;
+        if (off + (size_t)d + 4 > n) break;
+        if (parse_layer2(data + off + (size_t)d, n - off - (size_t)d, &nxt) != 0) continue;
+        if (nxt.band != h->band || nxt.bitrate != 0) continue;
+        base = d - h->padding;
+        if (base < 4 || base + 1 > maxb) continue;
+        d2 = base + nxt.padding;
+        if (d2 < l2_free_min_bytes(&nxt) || d2 > maxb) continue;
+        off2 = off + (size_t)d;
+        off3 = off2 + (size_t)d2;
+        if (off3 > n) continue;
+        if (off3 == n || (n - off3 == 128 && memcmp(data + off3, "TAG", 3) == 0) ||
+            (off3 + 4 <= n && parse_layer2(data + off3, n - off3, &n3) == 0 && n3.band == h->band && n3.bitrate == 0)) {
+            *base_out = base;
+            return d;
+        }
+    }
+    return 0;
+}
+
+static int resolve_free_l2(const uint8_t *data, size_t n, size_t off, int *base, Hdr *h) {
+    int fb, minb, maxb;
+    if (!h || h->bitrate != 0) return h && h->bitrate != 0;
+    minb = l2_free_min_bytes(h);
+    maxb = l2_free_max_bytes(h);
+    if (*base > 0) {
+        fb = *base + h->padding;
+        if (fb < minb || fb > maxb) return 0;
+        h->frame_bytes = fb;
+        return 1;
+    }
+    fb = discover_free_l2(data, n, off, h, base);
+    if (fb < minb || fb > maxb) return 0;
+    h->frame_bytes = fb;
+    return 1;
 }
 
 static int l2_width(int need) {
@@ -1607,7 +1804,7 @@ static void l2_silence(SautiMp3 *m, int channels, float *dst) {
 }
 
 static int decode_layer2_frame(SautiMp3 *m, const uint8_t *frame, const Hdr *h, const float scale[64], float *dst) {
-    int table = h->lsf ? 4 : l2_table(h->sr_index, (h->bitrate / 1000) / h->channels);
+    int table = h->bitrate == 0 ? l2_free_table(h) : (h->lsf ? 4 : l2_table(h->sr_index, (h->bitrate / 1000) / h->channels));
     int sblimit, bound, sb, ch, gr, s, t;
     int nlev[2][32];
     int scfsi[2][32];
@@ -1715,7 +1912,7 @@ int sauti_mp3_decode_layer2(const uint8_t *data, size_t n, float **pcm, size_t *
     float *out = NULL;
     float scale[64];
     size_t cap = 0, got = 0, off;
-    int sr = 0, ch = 0, any = 0, i;
+    int sr = 0, ch = 0, any = 0, i, free_base = 0;
     if (!pcm || !frames || !sample_rate || !channels) return -1;
     *pcm = NULL;
     *frames = 0;
@@ -1730,12 +1927,19 @@ int sauti_mp3_decode_layer2(const uint8_t *data, size_t n, float **pcm, size_t *
         Hdr h, nxt;
         size_t need;
         float *frame;
+        int learned;
         if (parse_layer2(data + off, n - off, &h) != 0) {
             if (any) break;
             off++;
             continue;
         }
-        if (off + (size_t)h.frame_bytes > n) {
+        learned = free_base;
+        if (h.bitrate == 0 && !resolve_free_l2(data, n, off, &learned, &h)) {
+            if (any) break;
+            off++;
+            continue;
+        }
+        if (h.frame_bytes < 4 || off + (size_t)h.frame_bytes > n) {
             if (any) break;
             off++;
             continue;
@@ -1748,6 +1952,7 @@ int sauti_mp3_decode_layer2(const uint8_t *data, size_t n, float **pcm, size_t *
             continue;
         }
         if (any && (h.sample_rate != sr || h.channels != ch)) break;
+        free_base = learned;
         need = (got + (size_t)h.spf) * (size_t)h.channels;
         if (need > cap) {
             size_t ncap = cap ? cap * 2u : (size_t)h.spf * (size_t)h.channels * 8u;
@@ -1792,15 +1997,49 @@ static int l1_nb(int idx) {
     return idx == 0 ? 0 : idx + 1;
 }
 
+/* Bity, które muszą się zmieścić: nagłówek, ewentualne CRC i alokacja.
+   Przy CRC chroniony przedrostek bywa dłuższy niż sama alokacja. */
+static int l1_need_bits(const Hdr *h) {
+    int bound = 32;
+    int alloc_bits, need;
+    if (h->mode == 1) bound = (h->mode_ext + 1) * 4;
+    if (bound > 32) bound = 32;
+    if (h->channels == 1) alloc_bits = 128;
+    else if (h->mode == 1) alloc_bits = 4 * bound + 128;
+    else alloc_bits = 256;
+    need = alloc_bits;
+    if (h->crc) {
+        int prot = h->channels == 1 ? 128 : 256;
+        if (prot > need) need = prot;
+    }
+    return 32 + (h->crc ? 16 : 0) + need;
+}
+
+/* Slot warstwy I ma 4 bajty. Ramka jest całkowitą liczbą slotów. */
+static int l1_min_frame_bytes(const Hdr *h) {
+    int bits = l1_need_bits(h);
+    return (bits + 31) / 32 * 4;
+}
+
+/* Najwyższy bitrate tabeli, plus jeden slot na bit paddingu.
+   MPEG-1: 448 kb/s. MPEG-2 i 2.5: 256 kb/s (13818-3 nie wymaga więcej przy ID=0;
+   2.5 bierze ten sam sufit). Free format to bitrate poniżej tego maksimum. */
+static int l1_free_max_bytes(const Hdr *h) {
+    unsigned kbps = h->version == 0 ? 448u : 256u;
+    if (h->sample_rate <= 0) return 0;
+    return (int)(((12u * kbps * 1000u) / (unsigned)h->sample_rate + 1u) * 4u);
+}
+
 static int parse_layer1(const uint8_t *p, size_t n, Hdr *h) {
     static const int br_m1[16] = {0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448, 0};
     static const int br_m2[16] = {0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256, 0};
-    static const int srs[2][3] = {
+    static const int srs[3][3] = {
         {44100, 48000, 32000},
         {22050, 24000, 16000},
+        {11025, 12000, 8000},
     };
     uint32_t w;
-    int id, ver, bri, sr, kbps, ch, bound, alloc_bits, need, min_bits;
+    int id, ver, bri, sr, kbps, ch;
     if (n < 4) return -1;
     w = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
     if ((w >> 21) != 0x7FFu) return -1;
@@ -1808,11 +2047,12 @@ static int parse_layer1(const uint8_t *p, size_t n, Hdr *h) {
     id = (int)((w >> 19) & 3u);
     if (id == 3) ver = 0;
     else if (id == 2) ver = 1;
+    else if (id == 0) ver = 2;
     else return -1;
     bri = (int)((w >> 12) & 0xFu);
     sr = (int)((w >> 10) & 3u);
-    if (bri == 0 || bri == 15 || sr > 2) return -1;
-    kbps = ver ? br_m2[bri] : br_m1[bri];
+    if (bri == 15 || sr > 2) return -1;
+    kbps = bri == 0 ? 0 : (ver ? br_m2[bri] : br_m1[bri]);
     ch = ((w >> 6) & 3u) == 3u ? 1 : 2;
     h->crc = ((w >> 16) & 1u) == 0;
     h->version = ver;
@@ -1826,21 +2066,67 @@ static int parse_layer1(const uint8_t *p, size_t n, Hdr *h) {
     h->mode_ext = (int)((w >> 4) & 3u);
     h->channels = ch;
     h->spf = 384;
+    h->layer = 1;
     h->side_bytes = 0;
-    h->frame_bytes = (int)(((12u * (unsigned)h->bitrate) / (unsigned)h->sample_rate + (unsigned)h->padding) * 4u);
-    bound = 32;
-    if (h->mode == 1) bound = (h->mode_ext + 1) * 4;
-    if (ch == 1) alloc_bits = 128;
-    else if (h->mode == 1) alloc_bits = 4 * bound + 128;
-    else alloc_bits = 256;
-    need = alloc_bits;
-    if (h->crc) {
-        int prot = ch == 1 ? 128 : 256;
-        if (prot > need) need = prot;
+    if (bri == 0) {
+        h->frame_bytes = 0;
+        return 0;
     }
-    min_bits = 32 + (h->crc ? 16 : 0) + need;
-    if (h->frame_bytes < 4 || (size_t)h->frame_bytes * 8u < (size_t)min_bits) return -1;
+    h->frame_bytes = (int)(((12u * (unsigned)h->bitrate) / (unsigned)h->sample_rate + (unsigned)h->padding) * 4u);
+    if (h->frame_bytes < l1_min_frame_bytes(h)) return -1;
     return 0;
+}
+
+/* Free format warstwy I: długości nie ma w nagłówku. base to bajty bez paddingu.
+   Kandydat jest wielokrotnością slotu (4 B). Potwierdza go trzeci nagłówek,
+   koniec bufora albo 128-bajtowy TAG. Sama jedna ramka wraca jako 0. */
+static int discover_free_l1(const uint8_t *data, size_t n, size_t off, const Hdr *h, int *base_out) {
+    int minb = l1_min_frame_bytes(h);
+    int maxb = l1_free_max_bytes(h);
+    int d, lim;
+    size_t room;
+    if (minb < 8 || maxb < minb || off >= n) return 0;
+    room = n - off;
+    lim = maxb;
+    if ((size_t)lim > room) lim = (int)room;
+    for (d = minb; d <= lim; d += 4) {
+        Hdr nxt, n3;
+        int base, d2;
+        size_t off2, off3;
+        if (off + (size_t)d + 4 > n) break;
+        if (parse_layer1(data + off + (size_t)d, n - off - (size_t)d, &nxt) != 0) continue;
+        if (nxt.band != h->band || nxt.bitrate != 0) continue;
+        base = d - h->padding * 4;
+        if (base < 4 || (base & 3) || base + 4 > maxb) continue;
+        d2 = base + nxt.padding * 4;
+        if (d2 < l1_min_frame_bytes(&nxt) || d2 > maxb) continue;
+        off2 = off + (size_t)d;
+        off3 = off2 + (size_t)d2;
+        if (off3 > n) continue;
+        if (off3 == n || (n - off3 == 128 && memcmp(data + off3, "TAG", 3) == 0) ||
+            (off3 + 4 <= n && parse_layer1(data + off3, n - off3, &n3) == 0 && n3.band == h->band && n3.bitrate == 0)) {
+            *base_out = base;
+            return d;
+        }
+    }
+    return 0;
+}
+
+static int resolve_free_l1(const uint8_t *data, size_t n, size_t off, int *base, Hdr *h) {
+    int fb, minb, maxb;
+    if (!h || h->bitrate != 0) return h && h->bitrate != 0;
+    minb = l1_min_frame_bytes(h);
+    maxb = l1_free_max_bytes(h);
+    if (*base > 0) {
+        fb = *base + h->padding * 4;
+        if (fb < minb || (fb & 3) || fb > maxb) return 0;
+        h->frame_bytes = fb;
+        return 1;
+    }
+    fb = discover_free_l1(data, n, off, h, base);
+    if (fb < minb || fb > maxb) return 0;
+    h->frame_bytes = fb;
+    return 1;
 }
 
 /* Dwanaście slotów, nie trzydzieści sześć. Pamięć fifo zostaje. */
@@ -1961,7 +2247,7 @@ int sauti_mp3_decode_layer1(const uint8_t *data, size_t n, float **pcm, size_t *
     float *out = NULL;
     float scale[64];
     size_t cap = 0, got = 0, off;
-    int sr = 0, ch = 0, any = 0, i;
+    int sr = 0, ch = 0, any = 0, i, free_base = 0;
     if (!pcm || !frames || !sample_rate || !channels) return -1;
     *pcm = NULL;
     *frames = 0;
@@ -1976,12 +2262,19 @@ int sauti_mp3_decode_layer1(const uint8_t *data, size_t n, float **pcm, size_t *
         Hdr h, nxt;
         size_t need;
         float *frame;
+        int learned;
         if (parse_layer1(data + off, n - off, &h) != 0) {
             if (any) break;
             off++;
             continue;
         }
-        if (off + (size_t)h.frame_bytes > n) {
+        learned = free_base;
+        if (h.bitrate == 0 && !resolve_free_l1(data, n, off, &learned, &h)) {
+            if (any) break;
+            off++;
+            continue;
+        }
+        if (h.frame_bytes < 4 || off + (size_t)h.frame_bytes > n) {
             if (any) break;
             off++;
             continue;
@@ -1994,6 +2287,7 @@ int sauti_mp3_decode_layer1(const uint8_t *data, size_t n, float **pcm, size_t *
             continue;
         }
         if (any && (h.sample_rate != sr || h.channels != ch)) break;
+        free_base = learned;
         need = (got + (size_t)h.spf) * (size_t)h.channels;
         if (need > cap) {
             size_t ncap = cap ? cap * 2u : (size_t)h.spf * (size_t)h.channels * 8u;

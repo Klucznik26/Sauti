@@ -3,11 +3,13 @@
 
 #include <string.h>
 
-static int layer3_at(const uint8_t *p) {
+/* Warstwy I, II i III. Bity warstwy 00 (w tym ADTS) odpadają. */
+static int mpeg_audio_at(const uint8_t *p) {
     uint32_t w = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
-    int id;
+    int id, layer;
     if ((w >> 21) != 0x7FFu) return 0;
-    if (((w >> 17) & 3u) != 1u) return 0;
+    layer = (int)((w >> 17) & 3u);
+    if (layer == 0) return 0;
     id = (int)((w >> 19) & 3u);
     if (id == 1) return 0;
     if (((w >> 10) & 3u) == 3u) return 0;
@@ -20,7 +22,7 @@ static int mp3_probe(const uint8_t *data, size_t length) {
     if (length >= 12 && memcmp(data, "RIFF", 4) == 0 && memcmp(data + 8, "WAVE", 4) == 0) return 0;
     if (length >= 4 && memcmp(data, "OggS", 4) == 0) return 0;
     if (memcmp(data, "ID3", 3) == 0) return 1;
-    if (length >= 4 && layer3_at(data)) return 1;
+    if (length >= 4 && mpeg_audio_at(data)) return 1;
     return 0;
 }
 

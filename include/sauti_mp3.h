@@ -2,9 +2,10 @@
 #define SAUTI_MP3_H
 #include <stddef.h>
 #include <stdint.h>
-/* Własny dekoder Layer III. Nie używa minimp3. Gorące sumy syntezy są w NASM
-   (sauti_mp3_synth.asm); odpowiednik w C jest w src/portable.
-   Odtwarzacz idzie przez sauti_decoder_mp3_ops, które woła odczyt poniżej. */
+/* Własny dekoder MPEG audio (warstwy I, II i III). Nie używa minimp3.
+   Gorące sumy syntezy są w NASM (sauti_mp3_synth.asm); odpowiednik w C jest
+   w src/portable. Odtwarzacz idzie przez sauti_decoder_mp3_ops, które woła
+   odczyt strumieniowy poniżej. */
 float sauti_mp3_dot_asm(const float *a, const float *b, size_t n);
 float sauti_mp3_stride_sum_asm(const float *p, size_t stride, size_t n);
 
@@ -25,23 +26,37 @@ int sauti_mp3_decode_mpeg1(const uint8_t *data, size_t n, float **pcm, size_t *f
 /* To samo, plus MPEG-2 i MPEG-2.5 Layer III (576 próbek na ramkę). */
 int sauti_mp3_decode_layer3(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels);
 /* Layer II, 1152 próbek na ramkę. MPEG-1: 32 / 44,1 / 48 kHz. MPEG-2: 22,05 /
-   24 / 16 kHz. Jednorazowy odczyt; odtwarzacz i sonda zostają przy Layer III.
-   CRC-16 (11172-3) obejmuje bajty 3–4 nagłówka, alokację i scfsi. Zła suma
-   daje ciszę tej ramki i nie kończy pliku. Free format, MPEG-2.5 i warstwa I
-   są odrzucane. *pcm i *frames jak wyżej. */
+   24 / 16 kHz. MPEG-2.5: 11,025 / 12 / 8 kHz, ta sama tablica alokacji co
+   MPEG-2. Ten odczyt jest jednorazowy i odrzuca inne warstwy. Strumień
+   sauti_mp3_open czyta też Layer II. CRC-16 (11172-3) obejmuje bajty 3–4
+   nagłówka, alokację i scfsi. Zła suma daje ciszę tej ramki i nie kończy
+   pliku. Free format bierze długość z następnego nagłówka (slot 1 bajt).
+   W MPEG-1 idzie tablicą B.2a przy 48 kHz i B.2b przy 44,1 oraz 32 kHz,
+   a sufit to 384 kb/s. W MPEG-2 i MPEG-2.5 sufit to 160 kb/s.
+   Sama jedna ramka jest odrzucana. Warstwa I jest odrzucana. *pcm i *frames
+   jak wyżej. */
 int sauti_mp3_decode_layer2(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels);
 /* Layer I, 384 próbki na ramkę. MPEG-1: 32 / 44,1 / 48 kHz. MPEG-2: 22,05 /
-   24 / 16 kHz. Jednorazowy odczyt; odtwarzacz i sonda zostają przy Layer III.
-   Alokacja ma 4 bity: 0 bez próbek, 1..14 to 2..15 bitów, 15 jest zabronione.
-   CRC-16 obejmuje bajty 3–4 nagłówka i pierwsze 128 (mono) albo 256 bitów
-   audio_data. Zła suma daje ciszę tej ramki. Free format i MPEG-2.5 są
-   odrzucane. *pcm i *frames jak wyżej. */
+   24 / 16 kHz. MPEG-2.5: 11,025 / 12 / 8 kHz, ta sama alokacja 4-bitowa i
+   tabela bitrate co MPEG-2. Ten odczyt jest jednorazowy i odrzuca inne
+   warstwy. Strumień sauti_mp3_open czyta też Layer I. Alokacja: 0 bez
+   próbek, 1..14 to 2..15 bitów, 15 zabronione. CRC-16 obejmuje bajty 3–4
+   nagłówka i pierwsze 128 (mono) albo 256 bitów audio_data. Zła suma daje
+   ciszę tej ramki. Free format (bitrate_index 0) bierze długość z następnego
+   nagłówka tej samej wersji i częstotliwości. Slot ma 4 bajty, padding dodaje
+   jeden slot. Szukanie kończy się na ramce najwyższego bitrate tabeli
+   (MPEG-1 448 kb/s, MPEG-2 i 2.5 256 kb/s). Sama jedna ramka jest odrzucana.
+   *pcm i *frames jak wyżej. */
 int sauti_mp3_decode_layer1(const uint8_t *data, size_t n, float **pcm, size_t *frames, int *sample_rate, int *channels);
 
-/* Odczyt z bufora w pamięci. Przewijanie w tył odtwarza stan od pierwszej ramki.
-   Znacznik Xing/Info z polami LAME, Lavc albo Lavf obcina ciszę kodera.
-   Przy CRC LAME kładzie ten znacznik dwa bajty wcześniej. *frames to próbki
-   na kanał po obcięciu. Zła CRC ramki daje ciszę i nie zmienia tej długości. */
+/* Odczyt z bufora w pamięci: pierwsza potwierdzona warstwa I, II albo III.
+   Przewijanie w tył odtwarza stan od pierwszej ramki. Znacznik Xing/Info
+   (LAME, Lavc, Lavf) obcina ciszę kodera tylko w Layer III. Przy CRC LAME
+   kładzie ten znacznik dwa bajty wcześniej. *frames to próbki na kanał po
+   obcięciu. Zła CRC ramki daje ciszę i nie zmienia tej długości. Free format
+   jest w Layer III, Layer I oraz w Layer II. W Layer I slot ma 4 bajty,
+   w Layer II jeden bajt. MPEG-1 Layer II free format idzie tablicą B.2a
+   przy 48 kHz i B.2b przy 44,1 oraz 32 kHz. */
 typedef struct SautiMp3Stream SautiMp3Stream;
 SautiMp3Stream *sauti_mp3_open(const uint8_t *data, size_t n, int *sample_rate, int *channels, uint64_t *frames);
 size_t sauti_mp3_read(SautiMp3Stream *s, float *dst, size_t frames);
