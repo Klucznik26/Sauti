@@ -33,6 +33,7 @@ PAIR(void, sauti_ym_tone_counter_asm, (const uint8_t *, uint32_t *, uint32_t))
 PAIR(uint32_t, sauti_ym_noise_step_asm, (uint32_t *, uint32_t *, uint32_t, uint32_t))
 PAIR(void, sauti_ym_env_init_asm, (void *, uint32_t))
 PAIR(uint32_t, sauti_ym_env_step_asm, (void *, uint32_t, uint32_t))
+PAIR(uint32_t, sauti_ym_env_counter_asm, (void *, uint32_t, uint32_t))
 PAIR(float, sauti_ym_drum_sample_asm, (const uint8_t *, uint32_t))
 
 static int g_fail;
@@ -207,6 +208,15 @@ static void t_ym(void) {
         sauti_ym_tone_counter_asm(regs,a,ticks);
         sauti_ym_tone_counter_asm_c(regs,b,ticks);
         CHECK(memcmp(a,b,sizeof a)==0,"tone counter ticks=%u",ticks);
+    }
+    for(shape=0;shape<16;shape++){
+        Env a,b; sauti_ym_env_init_asm(&a,shape);sauti_ym_env_init_asm_c(&b,shape);
+        for(it=0;it<4096;it++){
+            if(it%257==0){sauti_ym_env_init_asm(&a,shape);sauti_ym_env_init_asm_c(&b,shape);}
+            uint32_t ticks=rn(65),p=rn(4)?rn(40):rn(65536);
+            uint32_t x=sauti_ym_env_counter_asm(&a,ticks,p),y=sauti_ym_env_counter_asm_c(&b,ticks,p);
+            CHECK(x==y && memcmp(&a,&b,sizeof a)==0,"envelope counter shape=%u ticks=%u period=%u",shape,ticks,p);
+        }
     }
     for (shape = 0; shape < 32; shape++) for (it = 0; it < 300; it++) {
         Env a, b2; uint32_t s, k; memset(&a, 0xcc, sizeof a); memset(&b2, 0xcc, sizeof b2);
