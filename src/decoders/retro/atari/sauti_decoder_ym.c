@@ -25,6 +25,7 @@ typedef struct Ym {
  const uint8_t *data;
  const char *text[3]; /* borrowed from validated input, immutable */
  uint32_t frames, fps, clock, phase[3],step,noise_phase,noise_rng,noise_step;
+ uint32_t step_rem,noise_step_rem,step_carry,noise_step_carry;
  uint64_t pos,total,frame_samples;
  YmEnvelope env;
 #ifdef SAUTI_YM_LISTEN_REFERENCE
@@ -65,6 +66,16 @@ extern uint32_t sauti_ym_noise_step_asm(uint32_t *,uint32_t *,uint32_t,uint32_t)
 extern void sauti_ym_env_init_asm(YmEnvelope *,uint32_t);
 extern uint32_t sauti_ym_env_step_asm(YmEnvelope *,uint32_t,uint32_t);
 extern float sauti_ym_drum_sample_asm(const uint8_t *,uint32_t);
+/* Distribute the fractional Q16 clock increment over PCM samples.
+ * For N samples the total is floor(N * clock * 65536 / denominator),
+ * rather than N times a truncated step. Carry is part of seek state.
+ * Both denominators and twice their value fit uint32_t. */
+static uint32_t ym_clock_advance(uint32_t base,uint32_t rem,uint32_t *carry,uint32_t denominator){
+ uint32_t sum=*carry+rem;
+ if(sum>=denominator){sum-=denominator;++base;}
+ *carry=sum;
+ return base;
+}
 static uint16_t b16(const uint8_t *p){return (uint16_t)((p[0]<<8)|p[1]);}
 /* Accumulate exact MFP clock ticks with a rational remainder.
  * phase is in timer-clock units; step is ticks-per-event denominator.
@@ -180,8 +191,12 @@ static void *open_ym(const uint8_t *p,size_t n,SautiPcmInfo *info){
  s->registers=registers;s->interleaved=il;
  s->total=(uint64_t)frames*YM_RATE/fps;
  /* Tone half-wave and 32-step envelope use clock/8; noise uses clock/16. */
- s->step=(uint32_t)(((uint64_t)clock*65536u)/(8u*YM_RATE));
- s->noise_step=(uint32_t)(((uint64_t)clock*65536u)/(16u*YM_RATE));s->noise_rng=1u;
+ uint64_t clock_q16=(uint64_t)clock*65536u;
+ s->step=(uint32_t)(clock_q16/(8u*YM_RATE));
+ s->step_rem=(uint32_t)(clock_q16%(8u*YM_RATE));
+ s->noise_step=(uint32_t)(clock_q16/(16u*YM_RATE));
+ s->noise_step_rem=(uint32_t)(clock_q16%(16u*YM_RATE));
+ s->noise_rng=1u;
  s->env_shape=UINT32_MAX;s->last_frame=UINT32_MAX;
  if(!s->step||!s->noise_step||!s->total){free(s);return NULL;}
  info->channels=1;info->sample_rate=YM_RATE;info->total_frames=s->total;
@@ -312,7 +327,9 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
   }
   uint32_t noise_period=regs[6]&31u;
   if(!noise_period)noise_period=1;
-  uint32_t noise_bit=sauti_ym_noise_step_asm(&s->noise_phase,&s->noise_rng,s->noise_step,noise_period);
+  uint32_t step=ym_clock_advance(s->step,s->step_rem,&s->step_carry,8u*YM_RATE);
+  uint32_t noise_step=ym_clock_advance(s->noise_step,s->noise_step_rem,&s->noise_step_carry,16u*YM_RATE);
+  uint32_t noise_bit=sauti_ym_noise_step_asm(&s->noise_phase,&s->noise_rng,noise_step,noise_period);
   /* YM dumps provide register snapshots, not precise CPU write events. */
   /* R13 = 0xFF means NO REGISTER WRITE for this VBL.
    * Every explicit 0..15 write retriggers the envelope, even when
@@ -335,7 +352,7 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
     }
    }
   }
-  uint32_t level=sauti_ym_env_step_asm(&s->env,s->step,period);
+  uint32_t level=sauti_ym_env_step_asm(&s->env,step,period);
   for(unsigned slot=0;slot<2;slot++){
    if(s->drum[slot].active && s->drum[slot].pos<s->drum[slot].size)
     regs[8u+s->drum[slot].voice]=0;
@@ -353,7 +370,7 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
   /* Mad Max PCM replaces voice C while its sample is active; without
    * muting the PSG volume, the same voice is heard twice. */
   if(s->is_ym2 && s->ym2_active)regs[10]=0;
-  sauti_ym_tone_step_asm(regs,s->phase,s->step,&samples[i],noise_bit,level);
+  sauti_ym_tone_step_asm(regs,s->phase,step,&samples[i],noise_bit,level);
   for(unsigned slot=0;slot<2;slot++){
    if(s->sid[slot].active){
     uint32_t ticks=mfp_advance(&s->sid[slot].phase,s->sid[slot].step);
@@ -406,6 +423,7 @@ static int seek_ym(void *ctx,uint64_t frame){
  if(!best){
  memset(s->phase,0,sizeof(s->phase));
  s->noise_phase=0;s->noise_rng=1;
+ s->step_carry=0;s->noise_step_carry=0;
  s->env_shape=UINT32_MAX;s->last_frame=UINT32_MAX;
  memset(&s->env,0,sizeof(s->env));
 #ifdef SAUTI_YM_LISTEN_REFERENCE
