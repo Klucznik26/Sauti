@@ -9,6 +9,7 @@ extern uint32_t sauti_ym_noise_step_asm(uint32_t *,uint32_t *,uint32_t,uint32_t)
 typedef struct {uint32_t phase,index,attack,alternate,hold,holding;} YmEnvelope;
 extern void sauti_ym_env_init_asm(YmEnvelope *,uint32_t);
 extern uint32_t sauti_ym_env_step_asm(YmEnvelope *,uint32_t,uint32_t);
+extern void sauti_ym_tone_counter_asm(const uint8_t *,uint32_t *,uint32_t);
 extern void sauti_ym_tone_step_asm(const uint8_t *,uint32_t *,uint32_t,float *,uint32_t,uint32_t);
 static void w32(unsigned char *p,unsigned v){p[0]=(unsigned char)(v>>24);p[1]=(unsigned char)(v>>16);p[2]=(unsigned char)(v>>8);p[3]=(unsigned char)v;}
 int main(void){
@@ -833,6 +834,95 @@ int main(void){
    sauti_legacy_decoder_close(&d);
   }
   puts("PASS: YM rational noise clock, 2116800 samples, four clocks, variable periods and seek");
+ }
+ /* Hardware counter oracle: increment one tick at a time, independent
+  * of the optimized quotient/remainder implementation. */
+ {
+  uint8_t regs[16]={0};
+  uint32_t states[3]={0},count[3]={0},low[3]={0};
+  uint32_t random=0x9a45b013u;
+  for(unsigned i=0;i<60000u;i++){
+   random=random*1664525u+1013904223u;
+   uint32_t ticks=(random>>16)%65u;
+   for(unsigned ch=0;ch<3;ch++){
+    random=random*1664525u+1013904223u;
+    unsigned p=(i%7u==0)?i%5u:(random>>12)&4095u;
+    regs[2*ch]=(uint8_t)p;
+    regs[2*ch+1]=(uint8_t)(p>>8);
+    if(!p)p=1;
+    for(unsigned t=0;t<ticks;t++){
+     if(++count[ch]>=p){count[ch]=0;low[ch]^=0x80000000u;}
+    }
+   }
+   sauti_ym_tone_counter_asm(regs,states,ticks);
+   for(unsigned ch=0;ch<3;ch++)assert(states[ch]==(count[ch]|low[ch]));
+  }
+  /* Period shrink below elapsed count: no immediate edge without a
+   * clock tick; precisely one edge at the next tick, no modulo carry. */
+  states[0]=100;regs[0]=3;regs[1]=0;
+  sauti_ym_tone_counter_asm(regs,states,0);
+  assert(states[0]==100);
+  sauti_ym_tone_counter_asm(regs,states,1);
+  assert(states[0]==0x80000000u);
+  sauti_ym_tone_counter_asm(regs,states,7);
+  assert(states[0]==0x80000001u);
+ }
+ /* End-to-end PCM sign oracle: whole master ticks, register snapshot
+  * boundaries, variable periods, muted channels, and checkpoint replay. */
+ {
+  enum { FRAMES=600, TOTAL=FRAMES*882, BASE=37 };
+  static uint8_t song[BASE+16*FRAMES+4];
+  static float pcm[TOTAL];
+  const uint32_t clocks[]={100000u,1773400u,2000000u,16000000u};
+  for(unsigned k=0;k<4;k++){
+   memset(song,0,sizeof(song));
+   memcpy(song,"YM6!LeOnArD!",12);
+   w32(song+12,FRAMES);w32(song+22,clocks[k]);song[27]=50;
+   for(unsigned f=0;f<FRAMES;f++){
+    uint8_t *r=song+BASE+16u*f;
+    r[7]=0x38;r[13]=0xff;
+    for(unsigned ch=0;ch<3;ch++){
+     unsigned p=(f%17==0)?0:((f*73u+ch*317u)%4096u);
+     r[2*ch]=(uint8_t)p;r[2*ch+1]=(uint8_t)(p>>8);
+    }
+    r[8+f%3u]=15;
+   }
+   memcpy(song+BASE+16*FRAMES,"End!",4);
+   assert(sauti_legacy_decoder_open(&d,registry,1,song,sizeof(song)));
+   uint32_t count[3]={0},low[3]={0};
+   uint64_t rem=0;
+   unsigned at=0;
+   while(at<TOTAL){
+    unsigned n=293u;
+    if(n>TOTAL-at)n=TOTAL-at;
+    assert(sauti_legacy_decoder_read(&d,pcm+at,n)==n);
+    for(unsigned j=0;j<n;j++){
+     unsigned f=(at+j)/882u;
+     const uint8_t *r=song+BASE+16u*f;
+     assert(pcm[at+j]!=0.0f);
+     assert((pcm[at+j]>0.0f)==(!low[f%3u]));
+     rem+=clocks[k];
+     while(rem>=8u*44100u){
+      rem-=8u*44100u;
+      for(unsigned ch=0;ch<3;ch++){
+       unsigned p=(unsigned)r[2*ch]|((unsigned)r[2*ch+1]<<8);
+       if(!p)p=1;
+       if(++count[ch]>=p){count[ch]=0;low[ch]^=1u;}
+      }
+     }
+    }
+    at+=n;
+   }
+   static const unsigned offsets[]={441001,220499,0,220501,528900};
+   float replay[117];
+   for(unsigned j=0;j<sizeof(offsets)/sizeof(offsets[0]);j++){
+    assert(sauti_legacy_decoder_seek(&d,offsets[j]));
+    assert(sauti_legacy_decoder_read(&d,replay,117)==117);
+    assert(memcmp(replay,pcm+offsets[j],sizeof(replay))==0);
+   }
+   sauti_legacy_decoder_close(&d);
+  }
+  puts("PASS: YM hardware tone counters, 60000 states and 2116800 PCM samples");
  }
  /* YM2 ANCOOL1 layout: 64,404 raw bytes -> exactly 4600 VBL frames. */
  {
