@@ -3060,3 +3060,11 @@ $(OBJDIR)/render_decoder_ym_analog: tests/render_decoder_ym.c include/sauti_deco
 .PHONY: test-ym-analog
 test-ym-analog: $(OBJDIR)/test_ym_listening_analog
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_listening_analog
+
+# Offline audit-only 16x synthesis / 1025-tap FIR. Output remains 44.1 kHz.
+$(OBJDIR)/render_decoder_ym_aa: tests/render_decoder_ym.c include/sauti_decoder_ym.h include/sauti_decoder.h include/sauti_ym_archive.h src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) | $(OBJDIR)
+	$(CC) $(CFLAGS) -ffp-contract=off -DSAUTI_YM_LISTEN_ANALOG -DSAUTI_YM_AUDIT_16X -Iinclude -o $@ tests/render_decoder_ym.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) -lm -no-pie
+
+.PHONY: test-ym-antialias
+test-ym-antialias: $(OBJDIR)/render_decoder_ym_analog $(OBJDIR)/render_decoder_ym_aa
+	python3 tools/test_ym_antialias.py --analog $(OBJDIR)/render_decoder_ym_analog --filtered $(OBJDIR)/render_decoder_ym_aa --output $(OBJDIR)/ym-antialias
