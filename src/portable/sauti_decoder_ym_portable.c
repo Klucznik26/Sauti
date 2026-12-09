@@ -2,23 +2,21 @@
 #include "sauti_portable.h"
 typedef struct { uint32_t phase, index, attack, alternate, hold, holding; } PortYmEnv;
 static const uint8_t ym_dac[32] = { 0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 7, 9, 11, 13, 15, 18, 22, 26, 31, 37, 45, 53, 63, 76, 90, 106, 127, 151, 180, 214, 255, 255 };
+/* Right-shift representation of the hardware-observed 17-bit LFSR. */
 uint32_t sauti_ym_noise_step_asm(uint32_t *phase, uint32_t *lfsr, uint32_t step, uint32_t period) {
     uint64_t limit, acc; uint32_t s;
     if (!period) period = 1u;
     limit = (uint64_t)period << 16;
     acc = (uint64_t)*phase + step;
-    s = *lfsr;
-    if (!(s & 0x1ffffu)) s |= 1u;
+    s = *lfsr & 0x1ffffu;
+    if (!s) s = 1u;
     while (acc >= limit) {
-        uint32_t fb, inv;
+        uint32_t feedback = ((s >> 3) ^ s) & 1u;
         acc -= limit;
-        fb = ((s >> 2) ^ s) & 1u;
-        inv = s & 0x20000u;
-        s = ((s & 0x1ffffu) >> 1) | (fb << 16) | inv;
-        if (!fb) s ^= 0x20000u;                                                            /* bez sprzezenia: odwrocenie wyjscia */
+        s = (s >> 1) | (feedback << 16);
     }
     *phase = (uint32_t)acc; *lfsr = s;
-    return (s >> 17) ^ 1u;
+    return s & 1u;
 }
 void sauti_ym_tone_step_asm(const uint8_t *regs, uint32_t *phase, uint32_t step, float *out, uint32_t noise_bit, uint32_t level) {
     float acc = 0.0f; unsigned ch;
