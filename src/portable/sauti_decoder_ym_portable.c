@@ -3,6 +3,12 @@
 typedef struct { uint32_t phase, index, attack, alternate, hold, holding; } PortYmEnv;
 /* Original nominal logarithmic DAC; same Q16 constants as NASM. */
 static const uint16_t ym_dac[32] = { 0, 362, 431, 512, 609, 724, 861, 1024, 1218, 1448, 1722, 2048, 2435, 2896, 3444, 4096, 4871, 5793, 6889, 8192, 9742, 11585, 13777, 16384, 19484, 23170, 27554, 32768, 38967, 46340, 55108, 65535 };
+/* Preserve the scalar accumulation order, even in the native SIMD kernel. */
+double sauti_ym_fir_dot_asm(const double *coeff,const float *samples,size_t count){
+    double sum=0.0;
+    for(size_t i=0;i<count;i++)sum+=coeff[i]*(double)samples[i];
+    return sum;
+}
 float sauti_ym_dc_block_asm(double *baseline,uint32_t node){
     double x=(double)(node&65535u)*0.00001525902189669642;
     double y=x-*baseline;
