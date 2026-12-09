@@ -29,6 +29,7 @@ PAIR(void, sauti_dvsm_delta_stereo_block_asm, (const uint8_t *, float *, size_t,
 PAIR(void, sauti_dvsm_voice_mono_asm, (const uint8_t *, float *, size_t, const int16_t *))
 PAIR(void, sauti_dvsm_voice_stereo_block_asm, (const uint8_t *, float *, size_t, const int16_t *))
 PAIR(void, sauti_ym_tone_step_asm, (const uint8_t *, uint32_t *, uint32_t, float *, uint32_t, uint32_t))
+PAIR(void, sauti_ym_tone_counter_asm, (const uint8_t *, uint32_t *, uint32_t))
 PAIR(uint32_t, sauti_ym_noise_step_asm, (uint32_t *, uint32_t *, uint32_t, uint32_t))
 PAIR(void, sauti_ym_env_init_asm, (void *, uint32_t))
 PAIR(uint32_t, sauti_ym_env_step_asm, (void *, uint32_t, uint32_t))
@@ -197,6 +198,15 @@ static void t_ym(void) {
         for (i = 0; i < 3; i++) ph1[i] = ph2[i] = rnd();
         sauti_ym_tone_step_asm(regs, ph1, step, &o1, nb, lv); sauti_ym_tone_step_asm_c(regs, ph2, step, &o2, nb, lv);
         CHECK(feq(o1, o2) && memcmp(ph1, ph2, sizeof ph1) == 0, "tone step=%u: %.9g/%.9g", step, (double)o1, (double)o2);
+    }
+    for (it = 0; it < 60000; it++) {
+        uint8_t regs[16]; uint32_t a[3], b[3], ticks=rn(5)==0?rnd():rn(65);
+        fillb(regs,sizeof regs);
+        if(rn(4)==0)regs[0]=regs[1]=0;
+        for(unsigned i=0;i<3;i++)a[i]=b[i]=rnd()&0x80000fffu;
+        sauti_ym_tone_counter_asm(regs,a,ticks);
+        sauti_ym_tone_counter_asm_c(regs,b,ticks);
+        CHECK(memcmp(a,b,sizeof a)==0,"tone counter ticks=%u",ticks);
     }
     for (shape = 0; shape < 32; shape++) for (it = 0; it < 300; it++) {
         Env a, b2; uint32_t s, k; memset(&a, 0xcc, sizeof a); memset(&b2, 0xcc, sizeof b2);
