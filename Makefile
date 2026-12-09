@@ -3081,3 +3081,16 @@ test-ym-antialias-area: $(OBJDIR)/render_decoder_ym_analog $(OBJDIR)/render_deco
 .PHONY: test-ym-antialias-clocks
 test-ym-antialias-clocks: $(OBJDIR)/render_decoder_ym_analog $(OBJDIR)/render_decoder_ym_area
 	python3 tools/test_ym_antialias_clocks.py --point $(OBJDIR)/render_decoder_ym_analog --area $(OBJDIR)/render_decoder_ym_area --output $(OBJDIR)/ym-antialias-clocks
+
+# High-rate state audit; separate NASM and fully instrumented C builds.
+YM_AREA_FLAGS := -ffp-contract=off -DSAUTI_YM_LISTEN_ANALOG -DSAUTI_YM_AUDIT_16X -DSAUTI_YM_AUDIT_AREA
+$(OBJDIR)/test_ym_area_state: tests/test_ym_area_state.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) $(YM_AREA_FLAGS) -Iinclude -o $@ tests/test_ym_area_state.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) -no-pie
+
+$(OBJDIR)/test_ym_area_state_portable: tests/test_ym_area_state.c src/sauti_decoder.c $(YM_SRC) src/portable/sauti_decoder_ym_portable.c src/portable/sauti_portable.h | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) $(YM_AREA_FLAGS) -Iinclude -o $@ tests/test_ym_area_state.c src/sauti_decoder.c $(YM_SRC) src/portable/sauti_decoder_ym_portable.c -no-pie
+
+.PHONY: test-ym-area-state
+test-ym-area-state: $(OBJDIR)/test_ym_area_state $(OBJDIR)/test_ym_area_state_portable
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_area_state
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_area_state_portable
