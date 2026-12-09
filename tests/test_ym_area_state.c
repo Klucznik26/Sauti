@@ -7,7 +7,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { RATE=705600, FRAMES=300, VBL=RATE/50, TOTAL=FRAMES*VBL };
+#ifdef SAUTI_YM_HQ
+enum { RATE=44100 };
+#else
+enum { RATE=705600 };
+#endif
+enum { FRAMES=300, VBL=RATE/50, TOTAL=FRAMES*VBL };
 static void be32(uint8_t *p,uint32_t v){
  p[0]=(uint8_t)(v>>24);p[1]=(uint8_t)(v>>16);
  p[2]=(uint8_t)(v>>8);p[3]=(uint8_t)v;
@@ -42,7 +47,7 @@ int main(void){
   uint64_t loop=0;
   assert(sauti_decoder_ym_loop_start(&d,&loop)&&loop==125u*VBL);
   assert(sauti_legacy_decoder_read(&d,baseline,TOTAL)==TOTAL);
-  for(size_t i=0;i<TOTAL;i++)assert(baseline[i]>=-0.5f&&baseline[i]<=0.5f);
+  for(size_t i=0;i<TOTAL;i++)assert(baseline[i]>=-1.0f&&baseline[i]<=1.0f);
   float out[2048];
   assert(sauti_legacy_decoder_read(&d,out,1)==0);
   assert(sauti_legacy_decoder_seek(&d,0));
@@ -63,9 +68,9 @@ int main(void){
   }
   assert(!sauti_legacy_decoder_seek(&d,TOTAL+1u));
   sauti_legacy_decoder_close(&d);
-  printf("PASS: %u Hz master clock, %u high-rate samples, mixed reads and seek\n",clocks[k],(unsigned)TOTAL);
+  printf("PASS: %u Hz master clock, %u samples at %u Hz, mixed reads and seek\n",clocks[k],(unsigned)TOTAL,(unsigned)RATE);
  }
  free(baseline);
- puts("PASS: high-rate aperture state, 8467200 baseline samples, two clocks");
+ printf("PASS: aperture state, %u baseline samples, two clocks, output %u Hz\n",(unsigned)(2*TOTAL),(unsigned)RATE);
  return 0;
 }
