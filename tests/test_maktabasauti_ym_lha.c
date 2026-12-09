@@ -62,6 +62,7 @@ int main(void){
         assert(maktabasauti_decoder_get_info(a,&ia)==MAKTABASAUTI_OK);
         assert(maktabasauti_decoder_get_info(b,&ib)==MAKTABASAUTI_OK);
         assert(ia.total_frames==882&&ib.total_frames==ia.total_frames&&ib.channels==ia.channels&&ib.sample_rate==ia.sample_rate);
+        assert(ia.sample_rate==44100&&ia.channels==1);
         title(a);title(b);
         float x[128],y[128];read_pcm(a,x,128);read_pcm(b,y,128);assert(!memcmp(x,y,sizeof x));
         uint64_t actual=999;
