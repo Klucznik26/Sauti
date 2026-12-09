@@ -1,7 +1,8 @@
-/* C odpowiednik sauti_decoder_ym.asm (patrz sauti_portable.h): wariant produkcyjny (tablica DAC emu2149, bez SAUTI_YM_REFERENCE_DAC / SAUTI_YM_ENV_SAMPLE_BEFORE_TICK). */
+/* C odpowiednik sauti_decoder_ym.asm (patrz sauti_portable.h): wariant produkcyjny (autorska nominalna tablica DAC, bez SAUTI_YM_REFERENCE_DAC / SAUTI_YM_ENV_SAMPLE_BEFORE_TICK). */
 #include "sauti_portable.h"
 typedef struct { uint32_t phase, index, attack, alternate, hold, holding; } PortYmEnv;
-static const uint8_t ym_dac[32] = { 0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 7, 9, 11, 13, 15, 18, 22, 26, 31, 37, 45, 53, 63, 76, 90, 106, 127, 151, 180, 214, 255, 255 };
+/* Original nominal logarithmic DAC; same Q16 constants as NASM. */
+static const uint16_t ym_dac[32] = { 0, 362, 431, 512, 609, 724, 861, 1024, 1218, 1448, 1722, 2048, 2435, 2896, 3444, 4096, 4871, 5793, 6889, 8192, 9742, 11585, 13777, 16384, 19484, 23170, 27554, 32768, 38967, 46340, 55108, 65535 };
 /* Right-shift representation of the hardware-observed 17-bit LFSR. */
 uint32_t sauti_ym_noise_step_asm(uint32_t *phase, uint32_t *lfsr, uint32_t step, uint32_t period) {
     uint64_t limit, acc; uint32_t s;
@@ -47,7 +48,7 @@ void sauti_ym_tone_step_asm(const uint8_t *regs, uint32_t *phase, uint32_t step,
         else { vol &= 15u; if (!vol) continue; vol = vol * 2u + 1u; }
         dac = ym_dac[vol];
         if (!dac) continue;
-        amp = (float)dac * sp_u2f(0x3aab5601u);
+        amp = (float)dac * sp_u2f(0x36aaab55u);
         {   const uint32_t mixer = regs[7];
             tone_on = ((mixer >> ch) & 1u) || !(before & 0x80000000u);                      /* ton wylaczony w mikserze albo polfala dodatnia */
             if (!tone_on) { acc -= amp; continue; }
