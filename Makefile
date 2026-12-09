@@ -3126,3 +3126,19 @@ test-ym-hq: $(OBJDIR)/test_ym_hq_state $(OBJDIR)/test_ym_hq_state_portable $(OBJ
 test-maktabasauti-ym-hq: $(OBJDIR)/test_maktabasauti_ym_hq_lha $(OBJDIR)/test_maktabasauti_ym_hq_tags
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_maktabasauti_ym_hq_lha
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_maktabasauti_ym_hq_tags
+
+# Same effect semantics in the classic and integrated HQ decoder.
+$(OBJDIR)/test_ym_effect_lifetime: tests/test_ym_effect_lifetime.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) -Iinclude -o $@ tests/test_ym_effect_lifetime.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) -no-pie
+
+$(OBJDIR)/test_ym_effect_lifetime_hq: tests/test_ym_effect_lifetime.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) $(YM_HQ_HDR) | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) $(YM_HQ_FLAGS) -Iinclude -o $@ tests/test_ym_effect_lifetime.c src/sauti_decoder.c $(YM_SRC) $(YM_ASM) -lm -no-pie
+
+$(OBJDIR)/test_ym_effect_lifetime_hq_portable: tests/test_ym_effect_lifetime.c src/sauti_decoder.c $(YM_SRC) src/portable/sauti_decoder_ym_portable.c src/portable/sauti_portable.h $(YM_HQ_HDR) | $(OBJDIR)
+	$(CC) $(YM_SAN_FLAGS) $(YM_HQ_FLAGS) -Iinclude -o $@ tests/test_ym_effect_lifetime.c src/sauti_decoder.c $(YM_SRC) src/portable/sauti_decoder_ym_portable.c -lm -no-pie
+
+.PHONY: test-ym-effects
+test-ym-effects: $(OBJDIR)/test_ym_effect_lifetime $(OBJDIR)/test_ym_effect_lifetime_hq $(OBJDIR)/test_ym_effect_lifetime_hq_portable
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_effect_lifetime
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_effect_lifetime_hq
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./$(OBJDIR)/test_ym_effect_lifetime_hq_portable
