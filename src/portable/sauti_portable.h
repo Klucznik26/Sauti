@@ -23,6 +23,7 @@
 #define sauti_dvsm_voice_mono_asm sauti_dvsm_voice_mono_asm_c
 #define sauti_dvsm_voice_stereo_block_asm sauti_dvsm_voice_stereo_block_asm_c
 #define sauti_ym_tone_step_asm sauti_ym_tone_step_asm_c
+#define sauti_ym_tone_counter_asm sauti_ym_tone_counter_asm_c
 #define sauti_ym_noise_step_asm sauti_ym_noise_step_asm_c
 #define sauti_ym_env_init_asm sauti_ym_env_init_asm_c
 #define sauti_ym_env_step_asm sauti_ym_env_step_asm_c
