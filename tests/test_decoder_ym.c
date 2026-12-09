@@ -54,19 +54,29 @@ int main(void){
    assert(phases[0]==reference_phase);
   }
  }
- /* ST-Sound reference: feedback bit0 ^ bit2, separate noise output
-  * toggles only on zero feedback. Verify 65536 ticks, including LFSR wrap. */
- uint32_t phase=0,rng=1,rack=1,output=1;
- for(unsigned i=0;i<65536;i++){
-  unsigned feedback=(rack^(rack>>2))&1u;
+ /* Hardware-observed noise polynomial: one complete nonzero 17-bit
+  * cycle, balanced output, known prefix, period-zero and multi-tick timing. */
+ uint32_t phase=0,rng=1,rack=1,ones=0,prefix=0;
+ for(unsigned i=0;i<131071u;i++){
+  unsigned feedback=((rack&1u)^((rack>>3)&1u));
   rack=(rack>>1)|(feedback<<16);
-  if(!feedback)output^=1u;
   unsigned bit=sauti_ym_noise_step_asm(&phase,&rng,65536,1);
-  assert(bit==output);
-  assert((rng&0x1ffffu)==rack);
-  assert(((rng>>17)&1u)==(output^1u));
+  assert(bit==(rack&1u));
+  assert(rng==rack && rng!=0);
   assert(phase==0);
+  assert((rng==1u)==(i==131070u));
+  ones+=bit;
+  if(i<32u)prefix=(prefix<<1)|bit;
  }
+ assert(ones==65536u && prefix==0x8002u);
+ phase=0;rng=1;
+ assert(sauti_ym_noise_step_asm(&phase,&rng,32768,0)==1u);
+ assert(phase==32768u && rng==1u);
+ assert(sauti_ym_noise_step_asm(&phase,&rng,32768,0)==0u);
+ assert(phase==0 && rng==65536u);
+ phase=0;rng=1;
+ (void)sauti_ym_noise_step_asm(&phase,&rng,3u*65536u+123u,1);
+ assert(phase==123u && rng==16384u);
  /* Noise-only channel A: tone disabled and noise enabled, B/C muted. */
  b[34+3+7]=0x37;b[34+3+6]=1;
  b[34+3+16+7]=0x37;b[34+3+16+6]=1;
