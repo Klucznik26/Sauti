@@ -12,44 +12,15 @@ typedef struct {
     int32_t fixed;
 } Tree;
 
-#ifndef SAUTI_LH5_PORTABLE
+#if defined(__x86_64__) && !defined(_WIN32)
 _Static_assert(sizeof(void *)==8 && sizeof(size_t)==8,"LH5 NASM requires x86-64 ABI");
 _Static_assert(offsetof(Bits,pos)==16 && offsetof(Bits,size)==8,"Bits ABI");
 _Static_assert(offsetof(Tree,first)==68 && offsetof(Tree,base)==136 &&
                offsetof(Tree,symbols)==204 && offsetof(Tree,fixed)==1224,"Tree ABI");
+#endif
 extern int sauti_lh5_bits_asm(Bits *,unsigned);
 extern int sauti_lh5_symbol_asm(Bits *,const Tree *);
 extern void sauti_lh5_match_asm(uint8_t *,size_t,unsigned,unsigned);
-#else
-static int sauti_lh5_bits_asm(Bits *b,unsigned n){
-    if(n>16)return -1;
-    unsigned v=0;size_t p=b->pos;
-    while(n--){
-        if(p/8>=b->size)return -1;
-        v=(v<<1)|((b->src[p/8]>>(7-(p%8)))&1u);++p;
-    }
-    b->pos=p;return (int)v;
-}
-static int sauti_lh5_symbol_asm(Bits *b,const Tree *t){
-    if(t->fixed>=0)return t->fixed;
-    uint32_t code=0;
-    for(unsigned l=1;l<=16;l++){
-        int bit=sauti_lh5_bits_asm(b,1);if(bit<0)return -1;
-        code=(code<<1)|(unsigned)bit;
-        uint32_t k=code-t->first[l];
-        if(k<t->count[l])return t->symbols[t->base[l]+k];
-    }
-    return -1;
-}
-static void sauti_lh5_match_asm(uint8_t *dst,size_t pos,unsigned d,unsigned n){
-    while(n--){dst[pos]=pos<d?32:dst[pos-d];++pos;}
-}
-uint16_t sauti_lha_crc16(const uint8_t *p,size_t n){
-    uint16_t crc=0;
-    while(n--){crc^=*p++;for(unsigned i=0;i<8;i++)crc=(uint16_t)((crc>>1)^((crc&1u)?0xa001u:0));}
-    return crc;
-}
-#endif
 #define bits sauti_lh5_bits_asm
 #define symbol sauti_lh5_symbol_asm
 /* Canonical codes, indexed by length; require a complete prefix tree.
