@@ -31,7 +31,28 @@ node_g:
         dd 2668,3197,3838,4615,5563,6723,8153,9930
         dd 12157,14983,18624,23406,29851,38848,52034,72818
 
+align 8
+node_scale: dq 0.00001525902189669642 ; 1/65535
+dc_alpha: dq 0.001953125 ; 1/512, nominal DC coupling at 44.1 kHz
 section .text
+
+; float dc_block(double *baseline, uint32_t node)
+; x=node/65535; y=x-baseline; baseline+=y/512.
+; For x in [0,1] and initial baseline 0, y stays in [-1,1].
+; Original one-pole coupling model, not measured ST board response.
+global sauti_ym_dc_block_asm
+sauti_ym_dc_block_asm:
+    and esi,65535
+    cvtsi2sd xmm0,esi
+    mulsd xmm0,[rel node_scale]
+    movsd xmm1,[rdi]
+    subsd xmm0,xmm1
+    movapd xmm2,xmm0
+    mulsd xmm2,[rel dc_alpha]
+    addsd xmm1,xmm2
+    movsd [rdi],xmm1
+    cvtsd2ss xmm0,xmm0
+    ret
 
 ; uint32_t mix_levels(a,b,c) -> normalized unipolar node voltage Q16.
 ; Gsum / (1 + Gsum), scaled so three full levels produce 65535.
