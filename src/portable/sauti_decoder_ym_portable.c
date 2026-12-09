@@ -18,6 +18,23 @@ uint32_t sauti_ym_noise_step_asm(uint32_t *phase, uint32_t *lfsr, uint32_t step,
     *phase = (uint32_t)acc; *lfsr = s;
     return s & 1u;
 }
+/* Whole chip ticks, preserving elapsed count across period writes. */
+void sauti_ym_tone_counter_asm(const uint8_t *regs, uint32_t *states, uint32_t ticks) {
+    if (!ticks) return;
+    for (unsigned ch=0;ch<3;ch++) {
+        uint32_t p=(uint32_t)regs[2*ch]|((uint32_t)(regs[2*ch+1]&15u)<<8);
+        if (!p) p=1;
+        uint32_t count=states[ch]&4095u, low=states[ch]&0x80000000u;
+        uint32_t first=count>=p?1u:p-count;
+        if(ticks<first) count+=ticks;
+        else {
+            uint32_t remaining=ticks-first;
+            if(((remaining/p)&1u)==0)low^=0x80000000u;
+            count=remaining%p;
+        }
+        states[ch]=low|count;
+    }
+}
 void sauti_ym_tone_step_asm(const uint8_t *regs, uint32_t *phase, uint32_t step, float *out, uint32_t noise_bit, uint32_t level) {
     float acc = 0.0f; unsigned ch;
     for (ch = 0; ch < 3u; ch++) {
