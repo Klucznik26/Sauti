@@ -3,6 +3,7 @@
  * description at https://psx-spx.consoledev.net/dev/ps1/cdr/cdromfileformats/compression/
  * No files are extracted to disk; no archive filenames are interpreted. */
 #include "sauti_lh5.h"
+#include "sauti_ym_lha_native.h"
 #include <archive.h>
 #include <archive_entry.h>
 #include <stdio.h>
@@ -88,7 +89,14 @@ static int compare(const char *path){
     }
     why="native CRC16 disagrees with archive";
     if(sauti_lha_crc16(native,raw)!=crc)goto done;
-    printf("PASS: %s level=%u packed=%zu raw=%zu CRC16=%04x byte-identical\n",path,(unsigned)src[20],packed,raw,crc);
+    if(src[20]==0 && raw>=4 && (!memcmp(ref,"YM2!",4)||!memcmp(ref,"YM3!",4)||!memcmp(ref,"YM3b",4)||!memcmp(ref,"YM5!",4)||!memcmp(ref,"YM6!",4))){
+        size_t declared=0;
+        why="native YM LHA parser rejected header or payload";
+        if(sauti_ym_lha_size(src,n,&declared)!=1||declared!=raw||sauti_ym_lha_decode(src,n,native,raw)!=1)goto done;
+        why="native YM LHA output differs from reference";
+        if(memcmp(native,ref,raw))goto done;
+        printf("PASS: %s native LHA level 0, packed=%zu raw=%zu CRC16=%04x byte-identical\n",path,packed,raw,crc);
+    }else printf("PASS: %s level=%u packed=%zu raw=%zu CRC16=%04x byte-identical (raw LH5 only)\n",path,(unsigned)src[20],packed,raw,crc);
     ok=1;
 done:
     if(!ok)fprintf(stderr,"FAIL: %s: %s\n",path,why);
