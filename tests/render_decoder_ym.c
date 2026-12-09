@@ -57,7 +57,7 @@ int main(int argc,char **argv){
  if(!out){perror(argv[2]);goto done;}
  uint32_t pcm_bytes=(uint32_t)d.info.total_frames*2u;
  if(!wav_header(out,d.info.sample_rate,1,pcm_bytes))goto done;
- uint64_t total=0;float pcm[2048];int16_t samples[2048];
+ uint64_t total=0,clipped=0;float peak=0.0f;float pcm[2048];int16_t samples[2048];
  while(total<d.info.total_frames){
   size_t want=(d.info.total_frames-total)<2048?
               (size_t)(d.info.total_frames-total):2048;
@@ -66,6 +66,9 @@ int main(int argc,char **argv){
   for(size_t i=0;i<got;i++){
    float v=pcm[i];
    if(!isfinite(v)){fprintf(stderr,"non-finite PCM\n");goto done;}
+   float magnitude=fabsf(v);
+   if(magnitude>peak)peak=magnitude;
+   if(magnitude>1.0f)++clipped;
    if(v>1.0f)v=1.0f;
    if(v< -1.0f)v=-1.0f;
    float scaled=v*32767.0f;
@@ -78,6 +81,7 @@ int main(int argc,char **argv){
  }
  fprintf(stderr,"SAUTI YM: %u Hz, mono, %llu samples, %.2f seconds\n",
  d.info.sample_rate,(unsigned long long)total,(double)total/d.info.sample_rate);
+ fprintf(stderr,"SAUTI YM: pre-quantization peak=%.8f, clipped samples=%llu\n",(double)peak,(unsigned long long)clipped);
  ok=1;
 done:
  if(in)fclose(in);
