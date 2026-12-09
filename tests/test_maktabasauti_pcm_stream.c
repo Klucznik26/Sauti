@@ -8,7 +8,13 @@
  *   4. urwane dane na KAZDEJ dlugosci: ramki sprzed ucięcia identyczne z wzorcem, potem E_TRUNCATED; urwany naglowek = czysty blad;
  *   5. fmt/COMM za danymi: wejscie nieprzewijalne = E_NOT_SEEKABLE, bez zuzycia wejscia; duzy chunk przed danymi dziala bez seek;
  *   6. WAV zapisany strumieniowo (rozmiary 0 / 0xFFFFFFFF), WAV float 32/64 bit (NaN/Inf -> 0), pamiec: ~100 MB bez rozmiaru, szczyt < 64 KiB;
- *   7. mutacje naglowka: wszystko, co przyjmuje dawny adapter, przyjmuje tez modul i daje ten sam PCM; wrogie naglowki = czysty blad, bez wycieku. */
+ *   7. mutacje naglowka: wszystko, co przyjmuje dawny adapter, przyjmuje tez modul i daje ten sam PCM; wrogie naglowki = czysty blad, bez wycieku.
+ *   8. WAVE_FORMAT_EXTENSIBLE dwChannelMask: publikowana, gdy liczba bitow = liczba kanalow; maska 0 i niezgodna liczba bitow = nieokreslone;
+ *      PCM bez przestawiania kanalow; zwykly fmt (takze 18-bajtowy) i AIFF zostaja przy ukladzie domyslnym.
+ *   9. wValidBitsPerSample: PCM calkowity zeruje dolne bity kontenera (wyrownanie do lewej, skala kontenera); float i G.711 bez maski.
+ *      bits_per_sample WAV = precyzja; AIFF zostaje 0.
+ *  10. chunk fact: niezerowa liczba ramek skraca data, a przy nieznanej dlugosci data sama ja ustala. Zero, fact krotszy niz 4 bajty
+ *      i fact dluzszy niz dane nie wydluzaja. Fact za data (gdy fmt jest wczesniej) nie jest czytany. PCM probek bez zmian. */
 #define _POSIX_C_SOURCE 200809L
 #include "maktabasauti/maktabasauti.h"
 #include "maktabasauti/maktabasauti_codec.h"
@@ -734,6 +740,418 @@ static void test_hostile_random(void) {
     }
 }
 
+/* WAVEFORMATEXTENSIBLE: dwChannelMask idzie do info.channel_mask, gdy popcount == channels. Maska 0 i zla liczba bitow zostawiaja 0 (nie uklad domyslny). Probki bez zmian. */
+static void pcm_bytes(uint8_t *p, unsigned format, unsigned ch, unsigned bits, unsigned frames) {
+    unsigned f, c, w = bits / 8u;
+    for (f = 0; f < frames; f++) for (c = 0; c < ch; c++) {
+        if (format == 3u && bits == 32u) {
+            const uint32_t u = (f == 0u && c == 0u) ? 0x7fc00000u : 0x3f800000u;   /* NaN, potem 1.0 */
+            memcpy(p, &u, 4); p += 4;
+        } else if (bits == 16u) {
+            const uint16_t u = (uint16_t)((c + 1u) * 1000u + f);
+            p[0] = (uint8_t)u; p[1] = (uint8_t)(u >> 8); p += 2;
+        } else {
+            unsigned k; for (k = 0; k < w; k++) *p++ = (uint8_t)(3u * f + 5u * c + k + 1u);
+        }
+    }
+}
+static Buf wav_with_mask(unsigned format, unsigned ch, unsigned bits, int ext, uint32_t mask, unsigned extra, int force18, unsigned valid, const uint8_t *pcm, size_t pcm_n) {
+    static const uint8_t guid[12] = { 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71 };
+    Buf x = { 0 }; const unsigned fb = ch * (bits / 8u); unsigned i;
+    const uint32_t fmt_sz = ext ? 40u + extra : (force18 || (format != 1u && format != 3u) ? 18u : 16u);
+    tag(&x, "RIFF"); l32(&x, 0); tag(&x, "WAVE");
+    tag(&x, "fmt "); l32(&x, fmt_sz);
+    l16(&x, ext ? 0xfffeu : format); l16(&x, ch); l32(&x, 48000); l32(&x, 48000u * fb); l16(&x, fb); l16(&x, bits);
+    if (ext) { l16(&x, 22u + extra); l16(&x, valid ? valid : bits); l32(&x, mask); l16(&x, format); l16(&x, 0); bput(&x, guid, 12); for (i = 0; i < extra; i++) b8(&x, 0); }
+    else if (fmt_sz == 18u) l16(&x, 0);
+    tag(&x, "data"); l32(&x, (uint32_t)pcm_n); bput(&x, pcm, pcm_n);
+    if (pcm_n & 1u) b8(&x, 0);
+    patch32le(&x, 4, (uint32_t)(x.n - 8u));
+    return x;
+}
+static int pull_wav(const Buf *file, int seekable, maktabasauti_stream_info_t *info, float *out, size_t frames, size_t *got) {
+    Src s; Mem m; maktabasauti_decoder_t *d = NULL; maktabasauti_result_t r, rr;
+    memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); memset(info, 0, sizeof *info);
+    s.data = file->b; s.n = file->n; s.seekable = seekable; s.size_known = 1;
+    r = open_src(&s, &m, &d);
+    if (r != MAKTABASAUTI_OK) { CHECK(0, "wav mask: open failed (%d)", (int)r); CHECK(!d && s.closed == 0 && m.live == 0, "wav mask: failed open leak"); return -1; }
+    info->struct_size = sizeof *info;
+    if (maktabasauti_decoder_get_info(d, info) != MAKTABASAUTI_OK) { maktabasauti_decoder_close(d); CHECK(0, "wav mask: get_info"); return -1; }
+    rr = drain(d, out, info->channels ? info->channels : 1u, frames + 1u, frames + 1u, got);   /* jedna ramka zapasu, zeby dojsc do EOF */
+    maktabasauti_decoder_close(d);
+    CHECK(rr == MAKTABASAUTI_EOF && *got == frames, "wav mask: end %d, %zu frames", (int)rr, *got);
+    CHECK(s.closed == 1 && m.live == 0 && m.bad == 0, "wav mask: cleanup");
+    return rr == MAKTABASAUTI_EOF && *got == frames ? 0 : -1;
+}
+static void test_wav_channel_mask(void) {
+    const uint32_t side = (uint32_t)(MAKTABASAUTI_CH_FL | MAKTABASAUTI_CH_FR | MAKTABASAUTI_CH_FC | MAKTABASAUTI_CH_LFE | MAKTABASAUTI_CH_SL | MAKTABASAUTI_CH_SR);
+    const struct { const char *name; unsigned format, ch, bits; int ext; uint32_t mask; uint64_t expect; const char *codec; } row[] = {
+        { "classic stereo", 1, 2, 16, 0, 0, MAKTABASAUTI_LAYOUT_STEREO, "pcm" },
+        { "classic mono", 1, 1, 16, 0, 0, MAKTABASAUTI_LAYOUT_MONO, "pcm" },
+        { "classic 5.1", 1, 6, 16, 0, 0, MAKTABASAUTI_LAYOUT_5_1, "pcm" },
+        { "classic 7.1", 1, 8, 16, 0, 0, MAKTABASAUTI_LAYOUT_7_1, "pcm" },
+        { "classic 3ch", 1, 3, 16, 0, 0, 0, "pcm" },
+        { "classic 4ch", 1, 4, 16, 0, 0, 0, "pcm" },
+        { "ext stereo", 1, 2, 16, 1, (uint32_t)MAKTABASAUTI_LAYOUT_STEREO, MAKTABASAUTI_LAYOUT_STEREO, "pcm" },
+        { "ext stereo mask 0", 1, 2, 16, 1, 0, 0, "pcm" },
+        { "ext mono FC", 1, 1, 16, 1, (uint32_t)MAKTABASAUTI_CH_FC, MAKTABASAUTI_LAYOUT_MONO, "pcm" },
+        { "ext mono FL", 1, 1, 16, 1, (uint32_t)MAKTABASAUTI_CH_FL, MAKTABASAUTI_CH_FL, "pcm" },
+        { "ext 5.1", 1, 6, 16, 1, (uint32_t)MAKTABASAUTI_LAYOUT_5_1, MAKTABASAUTI_LAYOUT_5_1, "pcm" },
+        { "ext sides", 1, 6, 16, 1, side, side, "pcm" },
+        { "ext 6 mask 0", 1, 6, 16, 1, 0, 0, "pcm" },
+        { "ext LCR", 1, 3, 16, 1, 7u, 7u, "pcm" },
+        { "ext FR BL BR", 1, 3, 16, 1, 0x32u, 0x32u, "pcm" },
+        { "ext mismatch", 1, 2, 16, 1, 7u, 0, "pcm" },
+        { "ext mono bogus", 1, 1, 16, 1, 3u, 0, "pcm" },
+        { "ext 18 speakers", 1, 18, 16, 1, 0x3ffffu, 0x3ffffu, "pcm" },
+        { "ext 32 bits", 1, 32, 16, 1, 0xffffffffu, 0xffffffffu, "pcm" },
+        { "classic ulaw", 7, 1, 8, 0, 0, MAKTABASAUTI_LAYOUT_MONO, "g711-ulaw" },
+        { "ext ulaw mask 0", 7, 1, 8, 1, 0, 0, "g711-ulaw" },
+        { "ext ulaw FC", 7, 1, 8, 1, (uint32_t)MAKTABASAUTI_CH_FC, MAKTABASAUTI_LAYOUT_MONO, "g711-ulaw" },
+        { "classic alaw", 6, 2, 8, 0, 0, MAKTABASAUTI_LAYOUT_STEREO, "g711-alaw" },
+        { "ext alaw stereo", 6, 2, 8, 1, (uint32_t)MAKTABASAUTI_LAYOUT_STEREO, MAKTABASAUTI_LAYOUT_STEREO, "g711-alaw" },
+        { "classic float", 3, 2, 32, 0, 0, MAKTABASAUTI_LAYOUT_STEREO, "pcm" },
+        { "ext float mask 0", 3, 2, 32, 1, 0, 0, "pcm" },
+    };
+    size_t i;
+    for (i = 0; i < sizeof row / sizeof row[0]; i++) {
+        const unsigned frames = 2, nbytes = frames * row[i].ch * (row[i].bits / 8u);
+        uint8_t raw[256]; Buf file = { 0 }, twin = { 0 }; maktabasauti_stream_info_t info, info2; float out[128], out2[128]; size_t got = 0, got2 = 0;
+        CHECK(nbytes <= sizeof raw && row[i].ch * (frames + 1u) <= 128, "%s: fixture too big", row[i].name);
+        if (nbytes > sizeof raw) continue;
+        pcm_bytes(raw, row[i].format, row[i].ch, row[i].bits, frames);
+        file = wav_with_mask(row[i].format, row[i].ch, row[i].bits, row[i].ext, row[i].mask, 0, 0, 0, raw, nbytes);
+        if (pull_wav(&file, 1, &info, out, frames, &got) == 0) {
+            CHECK(info.channel_mask == row[i].expect && info.channels == row[i].ch && info.sample_rate == 48000u && info.total_frames == frames, "%s: mask 0x%llx ch %u", row[i].name, (unsigned long long)info.channel_mask, info.channels);
+            CHECK(info.bits_per_sample == row[i].bits, "%s: precision %u", row[i].name, info.bits_per_sample);
+            CHECK(strcmp(info.codec_name, row[i].codec) == 0 && strcmp(info.container_name, "wav") == 0, "%s: codec %s container %s", row[i].name, info.codec_name, info.container_name);
+            CHECK((info.flags & MAKTABASAUTI_STREAM_LOSSLESS) ? strcmp(row[i].codec, "pcm") == 0 : strcmp(row[i].codec, "pcm") != 0, "%s: lossless flag", row[i].name);
+            if (row[i].ext) {
+                twin = wav_with_mask(row[i].format, row[i].ch, row[i].bits, 0, 0, 0, 0, 0, raw, nbytes);
+                if (pull_wav(&twin, 1, &info2, out2, frames, &got2) == 0)
+                    CHECK(got2 == got && same(out, out2, got * row[i].ch), "%s: extensible PCM differs from the classic fmt", row[i].name);
+                free(twin.b);
+            }
+        }
+        free(file.b);
+    }
+    {
+        const unsigned ch = 6, frames = 2, nbytes = frames * ch * 2u; uint8_t raw[64]; Buf file, twin; maktabasauti_stream_info_t info, info2; float out[32], out2[32]; size_t got = 0, got2 = 0;
+        pcm_bytes(raw, 1, ch, 16, frames);
+        file = wav_with_mask(1, ch, 16, 1, side, 8, 0, 0, raw, nbytes);          /* cbSize 30, osiem bajtow za GUID */
+        if (pull_wav(&file, 0, &info, out, frames, &got) == 0) {
+            CHECK(info.channel_mask == side && !(info.flags & MAKTABASAUTI_STREAM_SEEKABLE), "ext fmt longer than 40, non-seekable: mask 0x%llx", (unsigned long long)info.channel_mask);
+            twin = wav_with_mask(1, ch, 16, 0, 0, 0, 0, 0, raw, nbytes);
+            if (pull_wav(&twin, 1, &info2, out2, frames, &got2) == 0) CHECK(got2 == got && same(out, out2, got * ch), "long fmt PCM differs");
+            free(twin.b);
+        }
+        free(file.b);
+        pcm_bytes(raw, 1, 2, 16, frames);                                     /* fmt 18 bajtow, cbSize 0, bez maski */
+        file = wav_with_mask(1, 2, 16, 0, 0, 0, 1, 0, raw, 8);
+        twin = wav_with_mask(1, 2, 16, 0, 0, 0, 0, 0, raw, 8);
+        if (pull_wav(&file, 1, &info, out, frames, &got) == 0 && pull_wav(&twin, 1, &info2, out2, frames, &got2) == 0)
+            CHECK(info.channel_mask == MAKTABASAUTI_LAYOUT_STEREO && info.bits_per_sample == 16u && got == got2 && same(out, out2, got * 2), "18-byte fmt: mask 0x%llx prec %u or PCM differs", (unsigned long long)info.channel_mask, info.bits_per_sample);
+        free(file.b); free(twin.b);
+    }
+    {
+        static const uint8_t guid[12] = { 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71 };
+        uint8_t raw[16]; Buf x = { 0 }; Src s; Mem m; maktabasauti_decoder_t *d = NULL; maktabasauti_result_t r; maktabasauti_stream_info_t info; float out[16]; size_t got = 0;
+        pcm_bytes(raw, 1, 3, 16, 2);
+        tag(&x, "RIFF"); l32(&x, 0); tag(&x, "WAVE");
+        tag(&x, "data"); l32(&x, 12); bput(&x, raw, 12);                                          /* 2 ramki x 3 kanaly x 16 bit; align 6 */
+        tag(&x, "fmt "); l32(&x, 40); l16(&x, 0xfffeu); l16(&x, 3); l32(&x, 48000); l32(&x, 48000u * 6u); l16(&x, 6); l16(&x, 16);
+        l16(&x, 22); l16(&x, 16); l32(&x, 0x32u); l16(&x, 1); l16(&x, 0); bput(&x, guid, 12);
+        patch32le(&x, 4, (uint32_t)(x.n - 8u));
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = x.b; s.n = x.n; s.seekable = 0; s.size_known = 1;
+        r = open_src(&s, &m, &d);
+        CHECK(r == MAKTABASAUTI_E_NOT_SEEKABLE && !d && s.closed == 0 && m.live == 0, "fmt after data, non-seekable: %d", (int)r);
+        if (pull_wav(&x, 1, &info, out, 2, &got) == 0) CHECK(info.channel_mask == 0x32u && got == 2, "fmt after data: mask 0x%llx", (unsigned long long)info.channel_mask);
+        free(x.b);
+        x = (Buf){ 0 };
+        tag(&x, "RIFF"); l32(&x, 0); tag(&x, "WAVE"); tag(&x, "fmt "); l32(&x, 40); l16(&x, 0xfffeu); l16(&x, 1); l32(&x, 48000); l32(&x, 96000); l16(&x, 2); l16(&x, 16);
+        l16(&x, 22); l16(&x, 16); l32(&x, 4u); l16(&x, 1); l16(&x, 0); bput(&x, guid, 12); tag(&x, "data"); l32(&x, 2); b8(&x, 0); b8(&x, 0); patch32le(&x, 4, (uint32_t)(x.n - 8u));
+        x.b[20 + 28] ^= 1u;
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = x.b; s.n = x.n; s.seekable = 1; s.size_known = 1;
+        r = open_src(&s, &m, &d);
+        CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FORMAT && !d && s.closed == 0 && m.live == 0, "bad extensible GUID: %d", (int)r);
+        free(x.b);
+    }
+    {
+        const AiffOpt mono = { 1, 16, 44100, 2, 0, 0, 0, 0, 0 }, stereo = { 2, 16, 44100, 2, 0, 0, 0, 0, 0 }; const AiffOpt *o[2] = { &mono, &stereo }; unsigned k;
+        for (k = 0; k < 2; k++) {
+            File f = make_aiff(o[k]); Src s; Mem m; maktabasauti_decoder_t *d = NULL; maktabasauti_stream_info_t info; maktabasauti_result_t r;
+            memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = f.b; s.n = f.n; s.seekable = 1; s.size_known = 1;
+            r = open_src(&s, &m, &d);
+            CHECK(r == MAKTABASAUTI_OK, "aiff mask open %d", (int)r);
+            if (r == MAKTABASAUTI_OK) {
+                memset(&info, 0, sizeof info); info.struct_size = sizeof info;
+                CHECK(maktabasauti_decoder_get_info(d, &info) == MAKTABASAUTI_OK && info.channel_mask == (k ? MAKTABASAUTI_LAYOUT_STEREO : MAKTABASAUTI_LAYOUT_MONO) && info.bits_per_sample == 0u && strcmp(info.container_name, "aiff") == 0, "aiff %u ch mask 0x%llx prec %u", o[k]->ch, (unsigned long long)info.channel_mask, info.bits_per_sample);
+                maktabasauti_decoder_close(d);
+            }
+            CHECK(m.live == 0, "aiff mask leak");
+            free(f.b);
+        }
+    }
+}
+
+static float wav_pcm_ref(uint32_t raw, unsigned bits, unsigned valid) {
+    if (valid < bits) raw &= ~((1u << (bits - valid)) - 1u);
+    if (bits == 8u) return ((float)(raw & 255u) - 128.0f) / 128.0f;
+    return (float)(int32_t)(raw << (32u - bits)) / 2147483648.0f;
+}
+static void put_le(uint8_t *p, uint32_t raw, unsigned width) { unsigned i; for (i = 0; i < width; i++) p[i] = (uint8_t)(raw >> (8u * i)); }
+static void test_wav_valid_bits(void) {
+    const uint32_t s32[3] = { 0x01020304u, 0x800000ffu, 0x7fffffffu };
+    uint8_t raw[16], narrow[16]; float expect[4], out[8], out2[8]; unsigned i;
+    maktabasauti_stream_info_t info, info2; size_t got = 0, got2 = 0; Buf file, other;
+    for (i = 0; i < 3; i++) { put_le(raw + i * 4u, s32[i], 4); expect[i] = wav_pcm_ref(s32[i], 32, 24); }
+    file = wav_with_mask(1, 1, 32, 1, (uint32_t)MAKTABASAUTI_CH_FC, 0, 0, 24, raw, 12);
+    if (pull_wav(&file, 0, &info, out, 3, &got) == 0)
+        CHECK(info.bits_per_sample == 24u && info.channel_mask == MAKTABASAUTI_LAYOUT_MONO && got == 3 && same(out, expect, 3), "s32 valid 24: prec %u", info.bits_per_sample);
+    other = wav_with_mask(1, 1, 32, 0, 0, 0, 0, 0, raw, 12);
+    if (pull_wav(&file, 1, &info, out, 3, &got) == 0 && pull_wav(&other, 1, &info2, out2, 3, &got2) == 0)
+        CHECK(got == 3 && got2 == 3 && info2.bits_per_sample == 32u && !same(out, out2, 3), "s32 valid 24 must ignore the low byte");
+    free(other.b);
+    for (i = 0; i < 3; i++) put_le(narrow + i * 3u, s32[i] >> 8, 3);
+    other = wav_with_mask(1, 1, 24, 0, 0, 0, 0, 0, narrow, 9);
+    if (pull_wav(&other, 1, &info2, out2, 3, &got2) == 0)
+        CHECK(got2 == 3 && info2.bits_per_sample == 24u && same(out2, expect, 3), "s24 of the high 24 bits");
+    free(file.b); free(other.b);
+    put_le(raw, 0x1234u, 2); put_le(raw + 2, 0x123fu, 2);
+    expect[0] = wav_pcm_ref(0x1234u, 16, 12); expect[1] = wav_pcm_ref(0x123fu, 16, 12);
+    file = wav_with_mask(1, 1, 16, 1, (uint32_t)MAKTABASAUTI_CH_FC, 0, 0, 12, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 2, &got) == 0)
+        CHECK(info.bits_per_sample == 12u && got == 2 && out[0] == expect[0] && out[0] == out[1] && out[0] != wav_pcm_ref(0x1234u, 16, 16), "s16 valid 12 keeps 0x%x", 0x1230u);
+    free(file.b);
+    raw[0] = 0xf7; raw[1] = 0x80; raw[2] = 0x0f;
+    file = wav_with_mask(1, 1, 8, 1, (uint32_t)MAKTABASAUTI_CH_FC, 0, 0, 4, raw, 3);
+    if (pull_wav(&file, 1, &info, out, 3, &got) == 0)
+        CHECK(info.bits_per_sample == 4u && got == 3 && out[0] == wav_pcm_ref(0xf7u, 8, 4) && out[1] == 0.0f && out[2] == wav_pcm_ref(0x0fu, 8, 4), "s8 valid 4");
+    free(file.b);
+    put_le(raw, 0x3f800001u, 4);
+    file = wav_with_mask(3, 1, 32, 1, (uint32_t)MAKTABASAUTI_CH_FC, 0, 0, 24, raw, 4);
+    other = wav_with_mask(3, 1, 32, 0, 0, 0, 0, 0, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 1, &got) == 0 && pull_wav(&other, 1, &info2, out2, 1, &got2) == 0) {
+        float kept; memcpy(&kept, raw, 4);
+        CHECK(info.bits_per_sample == 24u && got == 1 && out[0] == kept && out[0] != 1.0f && same(out, out2, 1), "float valid 24 does not mask the mantissa");
+    }
+    free(file.b); free(other.b);
+    put_le(raw, 0x80000000u, 4); put_le(raw + 4, 0x3ff00000u, 4);
+    file = wav_with_mask(3, 1, 64, 1, (uint32_t)MAKTABASAUTI_CH_FC, 0, 0, 32, raw, 8);
+    other = wav_with_mask(3, 1, 64, 0, 0, 0, 0, 0, raw, 8);
+    if (pull_wav(&file, 1, &info, out, 1, &got) == 0 && pull_wav(&other, 1, &info2, out2, 1, &got2) == 0)
+        CHECK(info.bits_per_sample == 32u && got == 1 && out[0] != 1.0f && same(out, out2, 1), "float64 valid 32 keeps bits the cast can see");
+    free(file.b); free(other.b);
+    raw[0] = 0xff; raw[1] = 0x00;
+    file = wav_with_mask(7, 1, 8, 1, (uint32_t)MAKTABASAUTI_CH_FC, 0, 0, 7, raw, 2);
+    other = wav_with_mask(7, 1, 8, 0, 0, 0, 0, 0, raw, 2);
+    if (pull_wav(&file, 1, &info, out, 2, &got) == 0 && pull_wav(&other, 1, &info2, out2, 2, &got2) == 0)
+        CHECK(info.bits_per_sample == 7u && info2.bits_per_sample == 8u && got == 2 && same(out, out2, 2) && strcmp(info.codec_name, "g711-ulaw") == 0, "mu-law valid 7 is not a PCM mask");
+    free(file.b); free(other.b);
+}
+
+static void put_fact(Buf *x, uint32_t samples, unsigned sz) {
+    unsigned i;
+    tag(x, "fact"); l32(x, sz);
+    if (sz >= 4u) l32(x, samples);
+    for (i = sz >= 4u ? 4u : 0u; i < sz; i++) b8(x, 0xff);   /* bajty za liczba ramek nie sa dlugoscia */
+    if (sz & 1u) b8(x, 0);
+}
+/* where: 0 = fact przed data, 1 = fact za data, 2 = fact przed fmt. second dopisuje drugi fact o innej liczbie. */
+static Buf wav_with_fact(unsigned format, unsigned ch, unsigned bits, int ext, uint32_t mask, int where, uint32_t fact, unsigned fact_sz, int second, int stream, uint32_t data_decl, const uint8_t *pcm, size_t pcm_n) {
+    static const uint8_t guid[12] = { 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71 };
+    Buf x = { 0 }; const unsigned fb = ch * (bits / 8u);
+    const uint32_t fmt_sz = ext ? 40u : (format != 1u && format != 3u ? 18u : 16u);
+    tag(&x, "RIFF"); l32(&x, 0); tag(&x, "WAVE");
+    if (where == 2) { put_fact(&x, fact, fact_sz); if (second) put_fact(&x, fact == 1u ? 9u : 1u, 4u); }
+    tag(&x, "fmt "); l32(&x, fmt_sz);
+    l16(&x, ext ? 0xfffeu : format); l16(&x, ch); l32(&x, 48000); l32(&x, 48000u * fb); l16(&x, fb); l16(&x, bits);
+    if (ext) { l16(&x, 22); l16(&x, bits); l32(&x, mask); l16(&x, format); l16(&x, 0); bput(&x, guid, 12); }
+    else if (fmt_sz == 18u) l16(&x, 0);
+    if (where == 0) { put_fact(&x, fact, fact_sz); if (second) put_fact(&x, fact == 1u ? 9u : 1u, 4u); }
+    tag(&x, "data"); l32(&x, data_decl); bput(&x, pcm, pcm_n);
+    if (pcm_n & 1u) b8(&x, 0);
+    if (where == 1) put_fact(&x, fact, fact_sz);
+    patch32le(&x, 4, stream ? 0xffffffffu : (uint32_t)(x.n - 8u));
+    return x;
+}
+static void test_wav_fact(void) {
+    uint8_t raw[32]; float expect[8], out[16], full[16]; unsigned i;
+    maktabasauti_stream_info_t info, info2; size_t got = 0, got2 = 0; Buf file, other;
+    for (i = 0; i < 4; i++) put_le(raw + i * 2u, 0x1000u * (i + 1u), 2);
+    for (i = 0; i < 4; i++) expect[i] = wav_pcm_ref(0x1000u * (i + 1u), 16, 16);
+    file = wav_with_fact(1, 1, 16, 0, 0, 0, 2u, 4u, 0, 0, 8u, raw, 8);
+    other = wav_with_mask(1, 1, 16, 0, 0, 0, 0, 0, raw, 8);
+    if (pull_wav(&file, 0, &info, out, 2, &got) == 0 && pull_wav(&other, 1, &info2, full, 4, &got2) == 0)
+        CHECK(info.total_frames == 2 && info.bits_per_sample == 16u && info.channel_mask == MAKTABASAUTI_LAYOUT_MONO && got == 2 && same(out, expect, 2) && same(out, full, 2) && full[2] != out[0], "fact 2 of 4 s16");
+    free(file.b);
+    file = wav_with_fact(1, 1, 16, 0, 0, 0, 4u, 4u, 0, 0, 8u, raw, 8);
+    if (pull_wav(&file, 1, &info, out, 4, &got) == 0 && pull_wav(&other, 1, &info2, full, 4, &got2) == 0)
+        CHECK(info.total_frames == 4 && got == 4 && same(out, full, 4), "fact equal to data stays the whole file");
+    free(file.b);
+    file = wav_with_fact(1, 1, 16, 0, 0, 0, 0u, 4u, 0, 0, 8u, raw, 8);
+    if (pull_wav(&file, 1, &info, out, 4, &got) == 0)
+        CHECK(info.total_frames == 4 && got == 4 && same(out, expect, 4), "fact 0 is not a mute");
+    free(file.b);
+    file = wav_with_fact(1, 1, 16, 0, 0, 0, 9u, 4u, 0, 0, 8u, raw, 8);
+    if (pull_wav(&file, 1, &info, out, 4, &got) == 0)
+        CHECK(info.total_frames == 4 && got == 4 && same(out, expect, 4), "fact longer than data does not extend");
+    free(file.b);
+    file = wav_with_fact(1, 1, 16, 0, 0, 0, 2u, 8u, 0, 0, 8u, raw, 8);
+    if (pull_wav(&file, 1, &info, out, 2, &got) == 0)
+        CHECK(info.total_frames == 2 && got == 2 && same(out, expect, 2), "fact payload longer than 4 bytes still uses the first dword");
+    free(file.b);
+    file = wav_with_fact(1, 1, 16, 0, 0, 0, 2u, 5u, 0, 0, 8u, raw, 8);
+    if (pull_wav(&file, 1, &info, out, 2, &got) == 0)
+        CHECK(info.total_frames == 2 && got == 2 && same(out, expect, 2), "odd fact chunk");
+    free(file.b);
+    file = wav_with_fact(1, 1, 16, 0, 0, 0, 2u, 2u, 0, 0, 8u, raw, 8);
+    if (pull_wav(&file, 1, &info, out, 4, &got) == 0)
+        CHECK(info.total_frames == 4 && got == 4 && same(out, expect, 4), "fact shorter than 4 bytes is ignored");
+    free(file.b);
+    file = wav_with_fact(1, 1, 16, 0, 0, 0, 2u, 4u, 1, 0, 8u, raw, 8);
+    if (pull_wav(&file, 1, &info, out, 2, &got) == 0)
+        CHECK(info.total_frames == 2 && got == 2 && same(out, expect, 2), "the first fact wins");
+    free(file.b);
+    file = wav_with_fact(1, 1, 16, 0, 0, 0, 0u, 4u, 1, 0, 8u, raw, 8);
+    if (pull_wav(&file, 1, &info, out, 4, &got) == 0)
+        CHECK(info.total_frames == 4 && got == 4, "a zero fact does not let a later fact shorten the file");
+    free(file.b);
+    file = wav_with_fact(1, 1, 16, 0, 0, 1, 2u, 4u, 0, 0, 8u, raw, 8);
+    if (pull_wav(&file, 1, &info, out, 4, &got) == 0)
+        CHECK(info.total_frames == 4 && got == 4 && same(out, expect, 4), "fact after data is not applied");
+    free(file.b);
+    file = wav_with_fact(1, 1, 16, 0, 0, 2, 2u, 4u, 0, 0, 8u, raw, 8);
+    if (pull_wav(&file, 1, &info, out, 2, &got) == 0)
+        CHECK(info.total_frames == 2 && got == 2 && same(out, expect, 2), "fact before fmt");
+    free(file.b);
+    file = wav_with_fact(1, 1, 16, 0, 0, 0, 5u, 4u, 0, 0, 0u, raw, 0);
+    if (pull_wav(&file, 1, &info, out, 0, &got) == 0)
+        CHECK(info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH && got == 0, "fact does not invent frames for an empty data chunk");
+    free(file.b); free(other.b);
+    {
+        uint8_t st[16]; float sex[8];
+        pcm_bytes(st, 1, 2, 16, 4);
+        for (i = 0; i < 4; i++) { sex[i * 2u] = wav_pcm_ref(1000u + i, 16, 16); sex[i * 2u + 1u] = wav_pcm_ref(2000u + i, 16, 16); }
+        file = wav_with_fact(1, 2, 16, 0, 0, 0, 3u, 4u, 0, 0, 16u, st, 16);
+        if (pull_wav(&file, 1, &info, out, 3, &got) == 0)
+            CHECK(info.total_frames == 3 && info.channels == 2 && got == 3 && same(out, sex, 6) && info.channel_mask == MAKTABASAUTI_LAYOUT_STEREO, "fact counts frames, not interleaved samples");
+        free(file.b);
+    }
+    file = wav_with_fact(1, 1, 16, 1, (uint32_t)MAKTABASAUTI_CH_FL, 0, 1u, 4u, 0, 0, 4u, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 1, &got) == 0)
+        CHECK(info.total_frames == 1 && info.channel_mask == MAKTABASAUTI_CH_FL && info.bits_per_sample == 16u && got == 1 && out[0] == expect[0], "fact keeps the extensible mask");
+    free(file.b);
+    put_le(raw, 0x3f800001u, 4); put_le(raw + 4, 0x3f800000u, 4);
+    file = wav_with_fact(3, 1, 32, 0, 0, 0, 1u, 4u, 0, 0, 8u, raw, 8);
+    if (pull_wav(&file, 1, &info, out, 1, &got) == 0) {
+        float kept; memcpy(&kept, raw, 4);
+        CHECK(info.total_frames == 1 && info.bits_per_sample == 32u && got == 1 && out[0] == kept && out[0] != 1.0f, "fact on float does not mask the sample");
+    }
+    free(file.b);
+    raw[0] = 0xff; raw[1] = 0x00; raw[2] = 0x7f; raw[3] = 0x80;
+    file = wav_with_fact(7, 1, 8, 0, 0, 0, 2u, 4u, 0, 0, 4u, raw, 4);
+    other = wav_with_mask(7, 1, 8, 0, 0, 0, 0, 0, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 2, &got) == 0 && pull_wav(&other, 1, &info2, full, 4, &got2) == 0)
+        CHECK(info.total_frames == 2 && info.bits_per_sample == 8u && got == 2 && same(out, full, 2) && strcmp(info.codec_name, "g711-ulaw") == 0, "mu-law fact shortens frames, not codes");
+    free(file.b); free(other.b);
+    for (i = 0; i < 4; i++) put_le(raw + i * 2u, 0x1000u * (i + 1u), 2);
+    file = wav_with_fact(1, 1, 16, 0, 0, 0, 2u, 4u, 0, 1, 0xffffffffu, raw, 8);
+    {
+        Src s; Mem m; maktabasauti_decoder_t *d = NULL; maktabasauti_result_t r, rr; uint64_t act;
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = file.b; s.n = file.n; s.seekable = 0; s.size_known = 0;
+        r = open_src(&s, &m, &d);
+        CHECK(r == MAKTABASAUTI_OK, "stream fact open %d", (int)r);
+        if (r == MAKTABASAUTI_OK) {
+            memset(&info, 0, sizeof info); info.struct_size = sizeof info;
+            CHECK(maktabasauti_decoder_get_info(d, &info) == MAKTABASAUTI_OK && info.total_frames == 2, "unknown data length uses fact (%llu)", (unsigned long long)info.total_frames);
+            rr = drain(d, out, 1, 8, 8, &got);
+            CHECK(rr == MAKTABASAUTI_EOF && got == 2 && same(out, expect, 2), "stream fact end %d, %zu frames", (int)rr, got);
+            maktabasauti_decoder_close(d);
+        }
+        CHECK(m.live == 0 && (r != MAKTABASAUTI_OK || s.closed == 1), "stream fact cleanup");
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = file.b; s.n = file.n; s.seekable = 1; s.size_known = 0;
+        r = open_src(&s, &m, &d);
+        if (r == MAKTABASAUTI_OK) {
+            CHECK(maktabasauti_decoder_seek(d, 3, MAKTABASAUTI_SEEK_EXACT, &act) == MAKTABASAUTI_E_OUT_OF_RANGE, "seek past fact");
+            rr = maktabasauti_decoder_read(d, out, 1, MAKTABASAUTI_FORMAT_F32, &got);
+            CHECK(rr == MAKTABASAUTI_OK && got == 1 && out[0] == expect[0], "failed seek leaves the first frame");
+            CHECK(maktabasauti_decoder_seek(d, 2, MAKTABASAUTI_SEEK_EXACT, &act) == MAKTABASAUTI_OK && act == 2, "seek at the fact length");
+            rr = maktabasauti_decoder_read(d, out, 1, MAKTABASAUTI_FORMAT_F32, &got);
+            CHECK(rr == MAKTABASAUTI_EOF && got == 0, "read at the fact end %d", (int)rr);
+            maktabasauti_decoder_close(d);
+        }
+        CHECK(m.live == 0, "fact seek leak");
+    }
+    free(file.b);
+    file = wav_with_fact(1, 1, 16, 0, 0, 0, 0u, 4u, 0, 1, 0xffffffffu, raw, 8);
+    {
+        Src s; Mem m; maktabasauti_decoder_t *d = NULL; maktabasauti_result_t r, rr;
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = file.b; s.n = file.n; s.seekable = 0; s.size_known = 0;
+        r = open_src(&s, &m, &d);
+        if (r == MAKTABASAUTI_OK) {
+            memset(&info, 0, sizeof info); info.struct_size = sizeof info;
+            CHECK(maktabasauti_decoder_get_info(d, &info) == MAKTABASAUTI_OK && info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH, "fact 0 leaves a stream unbounded");
+            rr = drain(d, out, 1, 8, 8, &got);
+            CHECK(rr == MAKTABASAUTI_EOF && got == 4, "unbounded fact 0 reads the bytes that are there (%d, %zu)", (int)rr, got);
+            maktabasauti_decoder_close(d);
+        }
+        CHECK(m.live == 0, "fact 0 stream leak");
+    }
+    free(file.b);
+    file = wav_with_fact(1, 1, 16, 0, 0, 0, 9u, 4u, 0, 1, 0xffffffffu, raw, 8);
+    {
+        Src s; Mem m; maktabasauti_decoder_t *d = NULL; maktabasauti_result_t r, rr;
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = file.b; s.n = file.n; s.seekable = 0; s.size_known = 0;
+        r = open_src(&s, &m, &d);
+        if (r == MAKTABASAUTI_OK) {
+            memset(&info, 0, sizeof info); info.struct_size = sizeof info;
+            CHECK(maktabasauti_decoder_get_info(d, &info) == MAKTABASAUTI_OK && info.total_frames == 9, "unknown length trusts a longer fact (%llu)", (unsigned long long)info.total_frames);
+            rr = drain(d, out, 1, 16, 16, &got);
+            CHECK(rr == MAKTABASAUTI_E_TRUNCATED && got == 4 && same(out, expect, 4), "stream shorter than fact: %d, %zu frames", (int)rr, got);
+            maktabasauti_decoder_close(d);
+        }
+        CHECK(m.live == 0, "long fact stream leak");
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = file.b; s.n = file.n; s.seekable = 1; s.size_known = 1;
+        r = open_src(&s, &m, &d);
+        if (r == MAKTABASAUTI_OK) {
+            memset(&info, 0, sizeof info); info.struct_size = sizeof info;
+            CHECK(maktabasauti_decoder_get_info(d, &info) == MAKTABASAUTI_OK && info.total_frames == 4, "a known file size beats a longer fact (%llu)", (unsigned long long)info.total_frames);
+            rr = drain(d, out, 1, 8, 8, &got);
+            CHECK(rr == MAKTABASAUTI_EOF && got == 4, "known size end %d, %zu", (int)rr, got);
+            maktabasauti_decoder_close(d);
+        }
+        CHECK(m.live == 0, "known size fact leak");
+    }
+    free(file.b);
+    file = wav_with_fact(1, 1, 16, 0, 0, 0, 3u, 4u, 0, 0, 8u, raw, 8);
+    {
+        size_t at = 0, n; Src s; Mem m; maktabasauti_decoder_t *d = NULL; maktabasauti_result_t r, rr;
+        for (n = 0; n + 4 <= file.n; n++) if (memcmp(file.b + n, "data", 4) == 0) at = n + 8u;
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = file.b; s.n = at + 2u; s.seekable = 1; s.size_known = 1;
+        r = open_src(&s, &m, &d);
+        CHECK(at > 8u && r == MAKTABASAUTI_OK, "cut fact file open %d", (int)r);
+        if (r == MAKTABASAUTI_OK) {
+            memset(&info, 0, sizeof info); info.struct_size = sizeof info;
+            CHECK(maktabasauti_decoder_get_info(d, &info) == MAKTABASAUTI_OK && info.total_frames == 3, "cut file keeps the fact length");
+            rr = drain(d, out, 1, 8, 8, &got);
+            CHECK(rr == MAKTABASAUTI_E_TRUNCATED && got == 1 && out[0] == expect[0], "cut inside fact: %d, %zu", (int)rr, got);
+            maktabasauti_decoder_close(d);
+        }
+        CHECK(m.live == 0, "cut fact leak");
+    }
+    free(file.b);
+    raw[0] = 1; raw[1] = 2; raw[2] = 3; raw[3] = 4; raw[4] = 5;
+    file = wav_with_fact(1, 1, 16, 0, 0, 0, 2u, 4u, 0, 0, 5u, raw, 5);
+    {
+        Src s; Mem m; maktabasauti_decoder_t *d = NULL; maktabasauti_result_t r;
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = file.b; s.n = file.n; s.seekable = 1; s.size_known = 1;
+        r = open_src(&s, &m, &d);
+        CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FORMAT && !d && s.closed == 0 && m.live == 0, "fact does not rescue a data size that is not a whole number of frames (%d)", (int)r);
+    }
+    free(file.b);
+}
+
 typedef struct { char name[64]; File f; size_t hdr; } Case;
 int main(void) {
     static Case cases[128]; size_t nc = 0, i; unsigned bits, ch, k;
@@ -766,7 +1184,7 @@ int main(void) {
         test_mutations(&c->f, c->hdr < 80 ? c->hdr : 80, c->name, 60);
         free(ref.pcm);
     }
-    test_header_matrix(); test_tiny_and_probe(); test_placeholder(); test_float(); test_aiff_float(); test_aiff_raw(); test_big_chunk(); test_memory(); test_hostile_random();
+    test_header_matrix(); test_tiny_and_probe(); test_placeholder(); test_float(); test_aiff_float(); test_aiff_raw(); test_big_chunk(); test_memory(); test_hostile_random(); test_wav_channel_mask(); test_wav_valid_bits(); test_wav_fact();
     for (i = 0; i < nc; i++) free(cases[i].f.b);
     printf("PCM streaming (WAV, AIFF): %s (%d failures)\n", g_failures ? "FAIL" : "PASS", g_failures);
     return g_failures ? 1 : 0;

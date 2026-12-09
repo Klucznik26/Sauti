@@ -16,6 +16,15 @@
  *   - WAV z rozmiarem RIFF 0 / 0xFFFFFFFF albo rozmiarem data 0xFFFFFFFF (zapis strumieniowy, np. potok): dlugosc = reszta wejscia (nieznana, gdy rozmiar wejscia nieznany);
  *   - AU: kodowania 1 (mu-law), 27 (A-law), 2..5 (PCM ze znakiem 8 / 16 / 24 / 32 bit, big-endian); rozmiar danych 0xffffffff = reszta wejscia; niepelna ostatnia ramka jest pomijana;
  *   - WAV IEEE float 32/64 bit (format 3, takze WAVE_FORMAT_EXTENSIBLE): dekoder to czyta; dawny adapter odrzucal te pliki (stala kontrola format == 1).
+ *   - WAVE_FORMAT_EXTENSIBLE: dwChannelMask (bajty 20..23 fmt) jest maska wyjsciowa, gdy liczba ustawionych bitow rowna sie liczbie kanalow.
+ *     Maska 0 albo inna liczba bitow: rozmieszczenie nieokreslone (0), bez ukladu domyslnego. Probki zostaja w kolejnosci pliku (rosnace bity maski).
+ *     Zwykly fmt, AIFF i AU nie maja tej maski i dostaja uklad domyslny (1, 2, 6, 8 kanalow).
+ *   - WAV: bits_per_sample to wValidBitsPerSample (extensible) albo szerokosc kontenera. PCM calkowity jest wyrownany do lewej:
+ *     dolne bity kontenera ponizej precyzji sa zerowane, skala zostaje skala kontenera. Float i G.711 nie sa maskowane. AIFF i AU zostawiaja bits_per_sample = 0.
+ *   - chunk fact (pierwsze 4 bajty: liczba ramek): niezerowy skraca znana dlugosc, gdy jest mniejszy niz data / align.
+ *     Gdy dlugosc data jest nieznana, fact ja ustala. Zero, brak chunku i fact dluzszy niz dane nie wydluzaja.
+ *     Fact krotszy niz 4 bajty jest pomijany. Fact za data nie jest czytany, gdy fmt jest juz przed danymi.
+ *     PCM, float i G.711 dostaja ten sam limit; wartosci probek sie nie zmieniaja.
  *
  * Przewijanie: dokladne z arytmetyki pozycji (wejscie przewijalne).  Bledy sa lepkie (E_TRUNCATED), czyszczone przez seek/reset/flush. */
 #include "maktabasauti/maktabasauti_codec.h"
@@ -56,6 +65,7 @@ static uint64_t default_mask(uint32_t ch) {
     default: return 0;
     }
 }
+static unsigned mask_bits(uint32_t m) { unsigned n = 0; while (m) { n += m & 1u; m >>= 1; } return n; }
 
 /* ---- skaner naglowka: odczyt na bezwzglednych przesunieciach, z prefiksu albo z wejscia ---- */
 typedef struct {
@@ -126,6 +136,8 @@ static int g711_alaw(uint8_t a) {
 typedef struct {
     const maktabasauti_host_t *host; maktabasauti_reader_t *rd; stage_t st;
     uint32_t channels, bits, width; int kind;                         /* kind: 0 = WAV PCM albo AIFF-C raw (8 bit offset-binary), 1 = WAV float, 2 = AIFF / AU big-endian, 3 = AIFF little-endian (sowt), 4 = G.711 mu-law, 5 = G.711 A-law, 6 = AIFF-C fl32 / fl64 */
+    uint64_t channel_mask; int have_mask;                             /* have_mask: WAV extensible podal dwChannelMask (takze 0); inaczej uklad domyslny */
+    uint32_t prec;                                                    /* precyzja WAV do info; 0 = nie raportuj (AIFF, AU). Maska PCM tylko gdy 0 < prec < bits */
     uint64_t data_off, total, pos; int seekable, total_known;
     maktabasauti_result_t pend;
 } pcm_t;
@@ -133,9 +145,9 @@ typedef struct {
 static void fill_info(maktabasauti_stream_info_t *info, const pcm_t *p, uint32_t rate, const char *container) {
     memset(info, 0, sizeof *info);
     info->struct_size = sizeof *info;
-    info->sample_rate = rate; info->channels = p->channels; info->channel_mask = default_mask(p->channels);
+    info->sample_rate = rate; info->channels = p->channels; info->channel_mask = p->have_mask ? p->channel_mask : default_mask(p->channels);
     info->native_format = MAKTABASAUTI_FORMAT_F32;
-    info->bits_per_sample = 0;
+    info->bits_per_sample = p->prec;
     info->total_frames = (p->total_known && p->total) ? p->total : MAKTABASAUTI_UNKNOWN_LENGTH;
     info->flags = (p->seekable ? MAKTABASAUTI_STREAM_SEEKABLE : 0u) | (p->kind == 4 || p->kind == 5 ? 0u : MAKTABASAUTI_STREAM_LOSSLESS);
     strncpy(info->codec_name, p->kind == 4 ? "g711-ulaw" : p->kind == 5 ? "g711-alaw" : "pcm", sizeof info->codec_name - 1u);
@@ -152,11 +164,11 @@ static float sample_value(const pcm_t *p, const uint8_t *v) {
     case 6:
         if (p->bits == 32u) { uint32_t raw = be32(v); float x; memcpy(&x, &raw, 4); return isfinite(x) ? x : 0.0f; }
         else { uint64_t raw = ((uint64_t)be32(v) << 32) | be32(v + 4); double x; memcpy(&x, &raw, 8); return isfinite(x) ? (float)x : 0.0f; }
-    case 0:
-        if (p->bits == 8u) return ((float)v[0] - 128.0f) / 128.0f;
-        { const uint32_t raw = p->bits == 16u ? le16(v) : p->bits == 24u ? ((uint32_t)v[0] | ((uint32_t)v[1] << 8) | ((uint32_t)v[2] << 16)) : le32(v);
-          const int32_t value = (int32_t)(raw << (32u - p->bits));
-          return (float)value / 2147483648.0f; }
+    case 0: {
+        uint32_t raw = p->bits == 8u ? v[0] : p->bits == 16u ? le16(v) : p->bits == 24u ? ((uint32_t)v[0] | ((uint32_t)v[1] << 8) | ((uint32_t)v[2] << 16)) : le32(v);
+        if (p->prec && p->prec < p->bits) raw &= ~((1u << (p->bits - p->prec)) - 1u);             /* wyrownanie do lewej: dolne bity kontenera nie naleza do probki */
+        if (p->bits == 8u) return ((float)raw - 128.0f) / 128.0f;
+        return (float)(int32_t)(raw << (32u - p->bits)) / 2147483648.0f; }
     default: {
         uint32_t raw = 0; unsigned j; const uint64_t sign = UINT64_C(1) << (p->bits - 1u); int64_t value;
         for (j = 0; j < p->width; j++) { if (p->kind == 3) raw |= (uint32_t)v[j] << (8u * j); else raw = (raw << 8) | v[j]; }
@@ -232,7 +244,7 @@ static int32_t MAKTABASAUTI_CALL wav_probe(const maktabasauti_codec_t *self, con
 }
 static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec_t *self, const maktabasauti_host_t *h, maktabasauti_reader_t *rd, maktabasauti_stream_info_t *info, void **state) {
     scan_t s; pcm_t proto; uint8_t hd[12], ch[8], body[40] = { 0 }; maktabasauti_result_t r; uint64_t riff_end, off = 12, data_sz = 0, size_in = 0; unsigned chunks = 0;
-    uint32_t riff_sz, rate = 0, align = 0; unsigned format = 0, channels = 0, bits = 0; int fmt_seen = 0, data_seen = 0, placeholder;
+    uint32_t riff_sz, rate = 0, align = 0, chan_mask = 0, fact_frames = 0; unsigned format = 0, channels = 0, bits = 0, valid = 0; int fmt_seen = 0, data_seen = 0, placeholder, extensible = 0, fact_seen = 0;
     (void)self; *state = NULL;
     r = sc_begin(&s, h, rd);
     if (r != MAKTABASAUTI_OK) return r;
@@ -257,11 +269,17 @@ static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec
             if (format == 0xfffeu) {
                 static const uint8_t guid_tail[12] = { 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71 };
                 if (sz < 40u || le16(body + 16) < 22u || memcmp(body + 28, guid_tail, 12) != 0 || le16(body + 18) == 0u || le16(body + 18) > bits || body[26] != 0 || body[27] != 0) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+                chan_mask = le32(body + 20); valid = le16(body + 18); extensible = 1;                 /* dwChannelMask; probki juz sa w kolejnosci bitow */
                 format = le16(body + 24);
             }
             fmt_seen = 1;
         } else if (is_tag(ch, "data") && !data_seen) {
             proto.data_off = start; data_sz = sz; data_seen = 1;
+        } else if (is_tag(ch, "fact") && !fact_seen && sz >= 4u) {
+            uint8_t fb[4];
+            r = sc_fetch(&s, start, fb, 4);
+            if (r != MAKTABASAUTI_OK) return r;
+            fact_frames = le32(fb); fact_seen = 1;                                     /* 0 nie jest limitem; drugi fact nie nadpisuje pierwszego */
         }
         if (fmt_seen && data_seen) break;
         if (data_seen && !fmt_seen && !s.seekable) return MAKTABASAUTI_E_NOT_SEEKABLE;           /* fmt za danymi: trzeba wrocic */
@@ -274,6 +292,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec
     if (!rate || channels == 0u || channels > 32u || !((format == 1u && (bits == 8u || bits == 16u || bits == 24u || bits == 32u)) || (format == 3u && (bits == 32u || bits == 64u)) || ((format == 6u || format == 7u) && bits == 8u)) ||
         align != channels * (bits / 8u)) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     proto.channels = channels; proto.bits = bits; proto.width = bits / 8u; proto.kind = format == 3u ? 1 : format == 6u ? 5 : format == 7u ? 4 : 0;   /* WAVE_FORMAT_ALAW = 6, WAVE_FORMAT_MULAW = 7 */
+    proto.prec = extensible ? valid : bits;
+    if (extensible) { proto.have_mask = 1; proto.channel_mask = (chan_mask && mask_bits(chan_mask) == channels) ? chan_mask : 0; }
     if (data_sz == 0xffffffffu || (placeholder && data_sz == 0u)) {                              /* dlugosc = reszta wejscia */
         const int64_t sz_in = h->size ? h->size(h->user, rd) : -1;
         if (sz_in >= 0 && (uint64_t)sz_in >= proto.data_off) { size_in = (uint64_t)sz_in - proto.data_off; proto.total = size_in / align; proto.total_known = 1; }
@@ -281,6 +301,10 @@ static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec
     } else {
         if (data_sz % align) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
         proto.total = data_sz / align; proto.total_known = 1;
+    }
+    if (fact_frames) {                                                                 /* fact nie wydluza: krotszy limit, albo jedyna dlugosc gdy data jej nie podala */
+        if (!proto.total_known) { proto.total = fact_frames; proto.total_known = 1; }
+        else if ((uint64_t)fact_frames < proto.total) proto.total = fact_frames;
     }
     return pcm_finish(&s, h, rd, &proto, rate, "wav", info, state);
 }
