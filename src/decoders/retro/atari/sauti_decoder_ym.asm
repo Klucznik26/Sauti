@@ -4,10 +4,13 @@ default rel
 global sauti_ym_tone_step_asm
 global sauti_ym_noise_step_asm
 section .rodata
-; 32 YM2149 amplitudes from emu2149 (Mitsutaka Okazaki).
-; Values rescaled by 1/(3*255) to normalize three summed voices.
-ym_dac: db 0,1,1,2,2,3,3,4,5,6,7,9,11,13,15,18
-        db 22,26,31,37,45,53,63,76,90,106,127,151,180,214,255,255
+; Original nominal DAC: round(65535 * 2^((level-31)/4)), level 0 = 0.
+; Yamaha nominal logarithmic characteristic, independently described in
+; https://d4.princess.ne.jp/msx/psg/ . Not a measured three-channel mixer.
+ym_dac: dw 0,362,431,512,609,724,861,1024
+        dw 1218,1448,1722,2048,2435,2896,3444,4096
+        dw 4871,5793,6889,8192,9742,11585,13777,16384
+        dw 19484,23170,27554,32768,38967,46340,55108,65535
 %ifdef SAUTI_YM_REFERENCE_DAC
 ; Experimental ST-Sound volume curve (16 entries expanded to 32).
 ; For diagnostics only: ST-Sound filtering/DC removal is NOT reproduced.
@@ -17,7 +20,7 @@ ref_dac: dw 62,62,161,161,265,265,377,377
          dw 9330,9330,13187,13187,21220,21220,32767,32767
 ref_gain: dd 0x372aac00 ; approx 1/(3*32767), diagnostic scale
 %else
-gain: dd 0x3aab5601 ; ~1/765
+gain: dd 0x36aaab55 ; 1/(3*65535)
 %endif
 section .text
 
@@ -170,7 +173,7 @@ sauti_ym_tone_step_asm:
     mulss xmm0,[rel ref_gain]
 %else
     lea rdx,[rel ym_dac]
-    movzx r9d,byte [rdx+r9]
+    movzx r9d,word [rdx+r9*2]
     test r9d,r9d
     jz .next
     cvtsi2ss xmm0,r9d
