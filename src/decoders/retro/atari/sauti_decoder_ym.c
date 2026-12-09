@@ -9,6 +9,9 @@
 #include <limits.h>
 #include <stddef.h>
 /* High-rate render is an isolated audit build, not a public API mode. */
+#if defined(SAUTI_YM_AUDIT_AREA) && !defined(SAUTI_YM_AUDIT_16X)
+#error SAUTI_YM_AUDIT_AREA requires SAUTI_YM_AUDIT_16X
+#endif
 #ifdef SAUTI_YM_AUDIT_16X
 #ifndef SAUTI_YM_LISTEN_ANALOG
 #error SAUTI_YM_AUDIT_16X requires the analog candidate
@@ -34,6 +37,9 @@ typedef struct Ym {
  const char *text[3]; /* borrowed from validated input, immutable */
  uint32_t frames, fps, clock, phase[3],noise_phase,noise_rng,noise_step;
  uint32_t noise_step_rem,noise_step_carry,tone_tick_remainder;
+#ifdef SAUTI_YM_AUDIT_AREA
+ uint32_t area_noise_divider;
+#endif
  uint64_t pos,total,frame_samples;
  YmEnvelope env;
 #ifdef SAUTI_YM_LISTEN_ANALOG
@@ -86,12 +92,48 @@ extern float sauti_ym_drum_sample_asm(const uint8_t *,uint32_t);
  * For N samples the total is floor(N * clock * 65536 / denominator),
  * rather than N times a truncated step. Carry is part of seek state.
  * Both denominators and twice their value fit uint32_t. */
+#ifndef SAUTI_YM_AUDIT_AREA
 static uint32_t ym_clock_advance(uint32_t base,uint32_t rem,uint32_t *carry,uint32_t denominator){
  uint32_t sum=*carry+rem;
  if(sum>=denominator){sum-=denominator;++base;}
  *carry=sum;
  return base;
 }
+#else
+/* Average the piecewise-constant PSG node over an entire high-rate
+ * sample aperture. Time units are master cycles multiplied by YM_RATE:
+ * one aperture has clock units, one /8 edge spacing has 8*YM_RATE.
+ * Include simultaneous tone/envelope edges and the shared /16 divider.
+ * Register snapshots and MFP effects are still scheduled at sample edges.
+ * The largest product is 65535*16000000, so uint64_t is sufficient. */
+static double ym_area_node(Ym *s,const uint8_t *regs,uint32_t noise_period,uint32_t period){
+ uint32_t remaining=s->clock;
+ uint32_t phase=s->tone_tick_remainder;
+ const uint32_t spacing=8u*YM_RATE;
+ uint64_t area=0;
+ while(remaining){
+  uint32_t span=spacing-phase;
+  if(span>remaining)span=remaining;
+  uint32_t level=sauti_ym_env_counter_asm(&s->env,0,period);
+  uint32_t node=sauti_ym_mix_node_asm(regs,s->phase,s->noise_rng&1u,level);
+  area+=(uint64_t)node*span;
+  remaining-=span;phase+=span;
+  if(phase==spacing){
+   phase=0;
+   sauti_ym_tone_counter_asm(regs,s->phase,1);
+   (void)sauti_ym_env_counter_asm(&s->env,1,period);
+   s->area_noise_divider^=1u;
+   if(!s->area_noise_divider){
+    /* Exact /16 ticks. Preserve the existing noise period catch-up
+     * convention until noise period-write behavior is separately audited. */
+    (void)sauti_ym_noise_step_asm(&s->noise_phase,&s->noise_rng,65536u,noise_period);
+   }
+  }
+ }
+ s->tone_tick_remainder=phase;
+ return (double)area/((double)s->clock*65535.0);
+}
+#endif
 static uint16_t b16(const uint8_t *p){return (uint16_t)((p[0]<<8)|p[1]);}
 /* Accumulate exact MFP clock ticks with a rational remainder.
  * phase is in timer-clock units; step is ticks-per-event denominator.
@@ -341,11 +383,13 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
   }
   uint32_t noise_period=regs[6]&31u;
   if(!noise_period)noise_period=1;
+#ifndef SAUTI_YM_AUDIT_AREA
   uint32_t tone_time=s->tone_tick_remainder+s->clock;
   uint32_t chip_ticks=tone_time/(8u*YM_RATE);
   s->tone_tick_remainder=tone_time%(8u*YM_RATE);
   uint32_t noise_step=ym_clock_advance(s->noise_step,s->noise_step_rem,&s->noise_step_carry,16u*YM_RATE);
   uint32_t noise_bit=sauti_ym_noise_step_asm(&s->noise_phase,&s->noise_rng,noise_step,noise_period);
+#endif
   /* YM dumps provide register snapshots, not precise CPU write events. */
   /* R13 = 0xFF means NO REGISTER WRITE for this VBL.
    * Every explicit 0..15 write retriggers the envelope, even when
@@ -368,7 +412,9 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
     }
    }
   }
+#ifndef SAUTI_YM_AUDIT_AREA
   uint32_t level=sauti_ym_env_counter_asm(&s->env,chip_ticks,period);
+#endif
   for(unsigned slot=0;slot<2;slot++){
    if(s->drum[slot].active && s->drum[slot].pos<s->drum[slot].size)
     regs[8u+s->drum[slot].voice]=0;
@@ -389,6 +435,11 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
   /* Sample the current tone gate, then advance whole chip ticks.
    * Keep the master-clock divider across register updates and seeks. */
 #ifdef SAUTI_YM_LISTEN_ANALOG
+#ifdef SAUTI_YM_AUDIT_AREA
+  double y=ym_area_node(s,regs,noise_period,period)-s->analog_baseline;
+  s->analog_baseline+=y/8192.0;
+  samples[i]=(float)y;
+#else
   uint32_t node=sauti_ym_mix_node_asm(regs,s->phase,noise_bit,level);
 #ifdef SAUTI_YM_AUDIT_16X
   /* Maintain approximately the same coupling time constant at 16x.
@@ -399,10 +450,13 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
 #else
   samples[i]=sauti_ym_dc_block_asm(&s->analog_baseline,node);
 #endif
+#endif
 #else
   sauti_ym_tone_step_asm(regs,s->phase,0,&samples[i],noise_bit,level);
 #endif
+#ifndef SAUTI_YM_AUDIT_AREA
   sauti_ym_tone_counter_asm(regs,s->phase,chip_ticks);
+#endif
   for(unsigned slot=0;slot<2;slot++){
    if(s->sid[slot].active){
     uint32_t ticks=mfp_advance(&s->sid[slot].phase,s->sid[slot].step);
@@ -461,6 +515,9 @@ static int seek_ym(void *ctx,uint64_t frame){
  memset(s->phase,0,sizeof(s->phase));
  s->noise_phase=0;s->noise_rng=1;
  s->noise_step_carry=0;s->tone_tick_remainder=0;
+#ifdef SAUTI_YM_AUDIT_AREA
+ s->area_noise_divider=0;
+#endif
  s->env_shape=UINT32_MAX;s->last_frame=UINT32_MAX;
  memset(&s->env,0,sizeof(s->env));
 #ifdef SAUTI_YM_LISTEN_ANALOG
