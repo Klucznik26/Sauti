@@ -25,7 +25,7 @@ typedef struct Ym {
  const uint8_t *data;
  const char *text[3]; /* borrowed from validated input, immutable */
  uint32_t frames, fps, clock, phase[3],step,noise_phase,noise_rng,noise_step;
- uint32_t step_rem,noise_step_rem,step_carry,noise_step_carry;
+ uint32_t step_rem,noise_step_rem,step_carry,noise_step_carry,tone_tick_remainder;
  uint64_t pos,total,frame_samples;
  YmEnvelope env;
 #ifdef SAUTI_YM_LISTEN_REFERENCE
@@ -61,6 +61,7 @@ static void checkpoint_save(Ym *s){
  if(s->checkpoints[index])memcpy(s->checkpoints[index],s,YM_STATE_BYTES);
 }
 
+extern void sauti_ym_tone_counter_asm(const uint8_t *,uint32_t *,uint32_t);
 extern void sauti_ym_tone_step_asm(const uint8_t *,uint32_t *,uint32_t,float *,uint32_t,uint32_t);
 extern uint32_t sauti_ym_noise_step_asm(uint32_t *,uint32_t *,uint32_t,uint32_t);
 extern void sauti_ym_env_init_asm(YmEnvelope *,uint32_t);
@@ -370,7 +371,12 @@ static size_t read_ym(void *ctx,float *samples,size_t count){
   /* Mad Max PCM replaces voice C while its sample is active; without
    * muting the PSG volume, the same voice is heard twice. */
   if(s->is_ym2 && s->ym2_active)regs[10]=0;
-  sauti_ym_tone_step_asm(regs,s->phase,step,&samples[i],noise_bit,level);
+  /* Sample the current tone gate, then advance whole chip ticks.
+   * Keep the master-clock divider across register updates and seeks. */
+  sauti_ym_tone_step_asm(regs,s->phase,0,&samples[i],noise_bit,level);
+  uint32_t tone_time=s->tone_tick_remainder+s->clock;
+  sauti_ym_tone_counter_asm(regs,s->phase,tone_time/(8u*YM_RATE));
+  s->tone_tick_remainder=tone_time%(8u*YM_RATE);
   for(unsigned slot=0;slot<2;slot++){
    if(s->sid[slot].active){
     uint32_t ticks=mfp_advance(&s->sid[slot].phase,s->sid[slot].step);
@@ -423,7 +429,7 @@ static int seek_ym(void *ctx,uint64_t frame){
  if(!best){
  memset(s->phase,0,sizeof(s->phase));
  s->noise_phase=0;s->noise_rng=1;
- s->step_carry=0;s->noise_step_carry=0;
+ s->step_carry=0;s->noise_step_carry=0;s->tone_tick_remainder=0;
  s->env_shape=UINT32_MAX;s->last_frame=UINT32_MAX;
  memset(&s->env,0,sizeof(s->env));
 #ifdef SAUTI_YM_LISTEN_REFERENCE
