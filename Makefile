@@ -184,7 +184,7 @@ test-atari8-pokey-formats: test-atari8-rmt test-atari8-sap test-atari8-lzss test
 $(OBJDIR):
 	mkdir -p $@
 
-$(YM_ASM): src/decoders/retro/atari/sauti_decoder_ym.asm | $(OBJDIR)
+$(YM_ASM): src/decoders/retro/atari/sauti_decoder_ym.asm src/portable/sauti_decoder_ym_portable.c src/portable/sauti_portable.h | $(OBJDIR)
 	$(call ASM_OBJ,$<)
 
 $(OBJDIR)/test_decoder_ym: tests/test_decoder_ym.c include/sauti_decoder_ym.h include/sauti_decoder.h src/sauti_decoder.c $(YM_SRC) $(YM_ASM) | $(OBJDIR)
