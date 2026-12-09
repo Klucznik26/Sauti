@@ -4,8 +4,11 @@
 #include <stdint.h>
 /* Własny dekoder MPEG audio (warstwy I, II i III). Nie używa minimp3.
    Gorące sumy syntezy, wiersz IMDCT, nakładanie okna długiego i krótkiego,
-   odwrócenie nieparzystych podpasm, iloczyn okna, antyaliasing
-   i zejście po drzewie Huffmana są w NASM
+   odwrócenie nieparzystych podpasm, iloczyn okna, złożenie okna
+   polifazowego, motylek MS, intensity stereo, przeplot krótkich bloków,
+   antyaliasing, czynnik 2^(q/4)
+   i zejście po drzewie
+   Huffmana są w NASM
    (sauti_mp3_synth.asm); odpowiednik w C jest w src/portable.
    Odtwarzacz idzie przez sauti_decoder_mp3_ops, które woła odczyt
    strumieniowy poniżej. */
@@ -30,6 +33,26 @@ void sauti_mp3_freq_invert_asm(float *t, int sb);
 /* dst[i] = a[i] * b[i], float, od i = 0. Pusty wskaźnik nic nie zapisuje.
    n = 0 też. To samo miejsce na dst i a jest dozwolone. */
 void sauti_mp3_scale_asm(float *dst, const float *a, const float *b, size_t n);
+/* 512 próbek okna z linii 1024. Blok i od 0 do 7, j od 0 do 31:
+   u[i*64+j] = fifo[i*128+j], u[i*64+32+j] = fifo[i*128+96+j].
+   Pusty wskaźnik nic nie zapisuje. */
+void sauti_mp3_gather_asm(float *u, const float *fifo);
+/* Motylek MS, float. L[i] = M+S, R[i] = M−S. Pusty wskaźnik skali nie mnoży.
+   Inaczej oba wyniki są mnożone przez *scale. Pusty L albo R nic nie zapisuje.
+   n = 0 też. */
+void sauti_mp3_ms_asm(float *L, float *R, size_t n, const float *scale);
+/* Intensity stereo, float. L[i] = M*a, R[i] = M*b. M to dotychczasowe L.
+   Stare R nie wchodzi do iloczynu. Pusty L albo R nic nie zapisuje. n = 0 też. */
+void sauti_mp3_is_asm(float *L, float *R, size_t n, float a, float b);
+/* Przeplot krótkich bloków. Najpierw kopia 576 próbek, potem dla pasm
+   od short_start do 12 i okien 0..2: xr[(f/6)*18 + w*6 + f%6] = kopia[pos++],
+   f = bands[pasmo] + k. 0, gdy pos kończy na 576. Inaczej -1.
+   Pusty wskaźnik zwraca -1 i nic nie zapisuje. */
+int sauti_mp3_reorder_asm(float *xr, const int16_t *bands, int switch_samples, int short_start);
+/* 2^(q/4). q dzieli się przez 4 ku zeru, ujemna reszta schodzi do 0..3.
+   Wynik to ldexp wartości qtab[reszta]. Pusty wskaźnik daje 0.
+   Wejście normalne zaokrągla się do parzystej, gdy wynik jest podnormalny. */
+float sauti_mp3_qexp_asm(const float *qtab, int q);
 /* Motylek antyaliasingu, osiem par na podpasmo. Górna próbka to
    bu*cs - bd*ca, dolna bd*cs + bu*ca. nsb <= 0 albo pusty wskaźnik
    nic nie zapisuje. */

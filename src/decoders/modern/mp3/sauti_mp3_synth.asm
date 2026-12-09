@@ -5,7 +5,12 @@
 ; iloczyn okna (mulss, element po elemencie),
 ; motylek antyaliasingu (osiem par, float)
 ; zejście po drzewie Huffmana (co najwyżej 19 bitów, MSB pierwszy)
-; oraz bity liniowe i znak dużych wartości (do 8206, MSB pierwszy).
+; oraz bity liniowe i znak dużych wartości (do 8206, MSB pierwszy)
+; i czynnik 2^(q/4) rekwantyzacji (ldexp float, zaokrąglenie do parzystej),
+; złożenie 512 próbek okna polifazowego z linii 1024,
+; motylek MS (addss/subss, opcjonalnie mulss przez skalę),
+; intensity stereo (L = M*a, R = M*b, mulss),
+; przeplot krótkich bloków (kopia 576, potem trzy okna na podpasma).
 ; Własny NASM, SysV AMD64, SSE2, ta sama kolejność co src/portable/sauti_mp3_synth_portable.c.
 ; float sauti_mp3_dot_asm(const float *a=rdi, const float *b=rsi, size_t n=rdx) -> xmm0
 ; float sauti_mp3_stride_sum_asm(const float *p=rdi, size_t stride=rsi, size_t n=rdx) -> xmm0
@@ -20,6 +25,11 @@
 ;     size_t end=rcx, const uint16_t *base=r8, unsigned nn=r9d, int *sym=[rsp+8])
 ; int sauti_mp3_huff_magnitude_asm(const uint8_t *p=rdi, size_t *bit=rsi, size_t nbits=rdx,
 ;     size_t end=rcx, int v=r8d, int linbits=r9d, int *out=[rsp+8])
+; float sauti_mp3_qexp_asm(const float *qtab=rdi, int q=esi) -> xmm0
+; void sauti_mp3_gather_asm(float *u=rdi, const float *fifo=rsi)
+; void sauti_mp3_ms_asm(float *L=rdi, float *R=rsi, size_t n=rdx, const float *scale=rcx)
+; void sauti_mp3_is_asm(float *L=rdi, float *R=rsi, size_t n=rdx, float a=xmm0, float b=xmm1)
+; int sauti_mp3_reorder_asm(float *xr=rdi, const int16_t *bands=rsi, int switch_samples=edx, int short_start=ecx)
 default rel
 global sauti_mp3_dot_asm
 global sauti_mp3_stride_sum_asm
@@ -31,6 +41,11 @@ global sauti_mp3_scale_asm
 global sauti_mp3_antialias_asm
 global sauti_mp3_huff_walk_asm
 global sauti_mp3_huff_magnitude_asm
+global sauti_mp3_qexp_asm
+global sauti_mp3_gather_asm
+global sauti_mp3_ms_asm
+global sauti_mp3_is_asm
+global sauti_mp3_reorder_asm
 section .text
 sauti_mp3_dot_asm:
     xorps xmm0, xmm0
@@ -379,6 +394,253 @@ sauti_mp3_huff_magnitude_asm:
 .hm_fail:
     mov eax, -1
 .hm_out:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+sauti_mp3_qexp_asm:
+    push rbx
+    push r12
+    xorps xmm0, xmm0
+    test rdi, rdi
+    jz .qe_out
+    mov eax, esi
+    cdq
+    mov ecx, 4
+    idiv ecx
+    test edx, edx
+    jns .qe_rem
+    add edx, 4
+    dec eax
+.qe_rem:
+    mov ebx, eax
+    mov r12d, edx
+    movss xmm0, [rdi+r12*4]
+    movd eax, xmm0
+    mov ecx, eax
+    shr ecx, 23
+    and ecx, 0xff
+    cmp ecx, 0
+    je .qe_out
+    cmp ecx, 255
+    je .qe_out
+    mov r8d, eax
+    and r8d, 0x7fffff
+    mov r9d, eax
+    and r9d, 0x80000000
+    movsxd rcx, ecx
+    movsxd r10, ebx
+    add rcx, r10
+    cmp rcx, 255
+    jge .qe_inf
+    cmp rcx, 0
+    jle .qe_sub
+    shl ecx, 23
+    or ecx, r9d
+    or ecx, r8d
+    movd xmm0, ecx
+    jmp .qe_out
+.qe_inf:
+    mov ecx, r9d
+    or ecx, 0x7f800000
+    movd xmm0, ecx
+    jmp .qe_out
+.qe_sub:
+    or r8d, 0x800000
+    mov r10, 1
+    sub r10, rcx
+    cmp r10, 24
+    jg .qe_zero
+    mov eax, r8d
+    mov ecx, r10d
+    shr eax, cl
+    and eax, 1
+    mov edx, r8d
+    mov ecx, r10d
+    dec ecx
+    shr edx, cl
+    and edx, 1
+    xor ebx, ebx
+    cmp r10d, 2
+    jl .qe_round
+    mov ecx, r10d
+    dec ecx
+    mov ebx, 1
+    shl ebx, cl
+    dec ebx
+    and ebx, r8d
+.qe_round:
+    mov ecx, r10d
+    shr r8d, cl
+    test edx, edx
+    jz .qe_pack
+    test ebx, ebx
+    jnz .qe_up
+    test eax, eax
+    jz .qe_pack
+.qe_up:
+    inc r8d
+.qe_pack:
+    cmp r8d, 0x800000
+    jb .qe_den
+    mov r8d, r9d
+    or r8d, 0x00800000
+    movd xmm0, r8d
+    jmp .qe_out
+.qe_den:
+    or r8d, r9d
+    movd xmm0, r8d
+    jmp .qe_out
+.qe_zero:
+    movd xmm0, r9d
+.qe_out:
+    pop r12
+    pop rbx
+    ret
+sauti_mp3_gather_asm:
+    test rdi, rdi
+    jz .sg_done
+    test rsi, rsi
+    jz .sg_done
+    xor rax, rax
+.sg_blk:
+    cmp rax, 8
+    jae .sg_done
+    mov rcx, rax
+    shl rcx, 6
+    mov rdx, rax
+    shl rdx, 7
+    lea r8, [rdi+rcx*4]
+    lea r9, [rsi+rdx*4]
+    xor rcx, rcx
+.sg_j:
+    cmp rcx, 32
+    jae .sg_next
+    movss xmm0, [r9+rcx*4]
+    movss [r8+rcx*4], xmm0
+    movss xmm0, [r9+rcx*4+384]
+    movss [r8+rcx*4+128], xmm0
+    inc rcx
+    jmp .sg_j
+.sg_next:
+    inc rax
+    jmp .sg_blk
+.sg_done:
+    ret
+sauti_mp3_ms_asm:
+    test rdi, rdi
+    jz .ms_done
+    test rsi, rsi
+    jz .ms_done
+    xor rax, rax
+.ms_loop:
+    cmp rax, rdx
+    jae .ms_done
+    movss xmm0, [rdi+rax*4]
+    movss xmm1, [rsi+rax*4]
+    movss xmm3, xmm0
+    addss xmm3, xmm1
+    subss xmm0, xmm1
+    test rcx, rcx
+    jz .ms_store
+    mulss xmm3, [rcx]
+    mulss xmm0, [rcx]
+.ms_store:
+    movss [rdi+rax*4], xmm3
+    movss [rsi+rax*4], xmm0
+    inc rax
+    jmp .ms_loop
+.ms_done:
+    ret
+sauti_mp3_is_asm:
+    test rdi, rdi
+    jz .is_done
+    test rsi, rsi
+    jz .is_done
+    xor rax, rax
+.is_loop:
+    cmp rax, rdx
+    jae .is_done
+    movss xmm2, [rdi+rax*4]
+    movss xmm3, xmm2
+    mulss xmm3, xmm0
+    mulss xmm2, xmm1
+    movss [rdi+rax*4], xmm3
+    movss [rsi+rax*4], xmm2
+    inc rax
+    jmp .is_loop
+.is_done:
+    ret
+sauti_mp3_reorder_asm:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    test rdi, rdi
+    jz .ro_fail
+    test rsi, rsi
+    jz .ro_fail
+    sub rsp, 2304
+    xor rax, rax
+.ro_copy:
+    cmp rax, 576
+    jae .ro_copied
+    movss xmm0, [rdi+rax*4]
+    movss [rsp+rax*4], xmm0
+    inc rax
+    jmp .ro_copy
+.ro_copied:
+    movsxd rbx, edx
+    movsxd r12, ecx
+.ro_sfb:
+    cmp r12, 13
+    jge .ro_end
+    movsx r13d, word [rsi+r12*2]
+    movsx r14d, word [rsi+r12*2+2]
+    sub r14d, r13d
+    xor r15d, r15d
+.ro_w:
+    cmp r15d, 3
+    jge .ro_next_sfb
+    xor ecx, ecx
+.ro_k:
+    cmp ecx, r14d
+    jge .ro_next_w
+    mov eax, r13d
+    add eax, ecx
+    mov r8d, eax
+    cdq
+    mov r9d, 6
+    idiv r9d
+    imul eax, eax, 18
+    imul r10d, r15d, 6
+    add eax, r10d
+    add eax, edx
+    movss xmm0, [rsp+rbx*4]
+    movsxd r10, eax
+    movss [rdi+r10*4], xmm0
+    inc rbx
+    inc ecx
+    jmp .ro_k
+.ro_next_w:
+    inc r15d
+    jmp .ro_w
+.ro_next_sfb:
+    inc r12
+    jmp .ro_sfb
+.ro_end:
+    add rsp, 2304
+    xor eax, eax
+    cmp rbx, 576
+    je .ro_out
+    mov eax, -1
+    jmp .ro_out
+.ro_fail:
+    mov eax, -1
+.ro_out:
     pop r15
     pop r14
     pop r13

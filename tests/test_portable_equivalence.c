@@ -7,6 +7,7 @@
 #include "sauti_aac_imdct.h"
 #include "sauti_aac_spectral.h"
 #include "sauti_aac_syntax.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,6 +51,11 @@ CONLY(void, sauti_mp3_scale_asm, (float *, const float *, const float *, size_t)
 CONLY(void, sauti_mp3_antialias_asm, (float *, const float *, const float *, int))
 CONLY(int, sauti_mp3_huff_walk_asm, (const uint8_t *, size_t *, size_t, size_t, const uint16_t *, unsigned, int *))
 CONLY(int, sauti_mp3_huff_magnitude_asm, (const uint8_t *, size_t *, size_t, size_t, int, int, int *))
+CONLY(float, sauti_mp3_qexp_asm, (const float *, int))
+CONLY(void, sauti_mp3_gather_asm, (float *, const float *))
+CONLY(void, sauti_mp3_ms_asm, (float *, float *, size_t, const float *))
+CONLY(void, sauti_mp3_is_asm, (float *, float *, size_t, float, float))
+CONLY(int, sauti_mp3_reorder_asm, (float *, const int16_t *, int, int))
 
 static int g_fail;
 static long g_cases;
@@ -276,6 +282,17 @@ static void t_ym(void) {
     }
     for (b = 0; b < 256; b++) for (attr = 0; attr < 8; attr++) { uint8_t v = (uint8_t)b; const float x = sauti_ym_drum_sample_asm(&v, attr), y = sauti_ym_drum_sample_asm_c(&v, attr); CHECK(feq(x, y), "drum byte=%u attr=%u: %.9g/%.9g", b, attr, (double)x, (double)y); }
 }
+/* 2^(q/4) tak jak ldexpf: dzielenie ku zeru, reszta 0..3. */
+static float mp3_qexp_ref(const float *qtab, int q) {
+    int e = q / 4;
+    int r = q - e * 4;
+    if (r < 0) {
+        r += 4;
+        e -= 1;
+    }
+    return ldexpf(qtab[r], e);
+}
+
 static void t_mp3(void) {
     int it;
     for (it = 0; it < 2000; it++) {
@@ -695,6 +712,299 @@ static void t_mp3(void) {
               sauti_mp3_huff_magnitude_asm(z, &bit, 16, 16, 1, 0, NULL) == -1 &&
               sauti_mp3_huff_magnitude_asm_c(z, &bit, 16, 16, 1, 0, NULL) == -1 &&
               bit == 4, "mp3 mag null bit");
+    }
+    for (it = 0; it < 2000; it++) {
+        float tab[4];
+        int mode = (int)rn(4);
+        int q;
+        float a, c;
+        fill(tab, 4);
+        if (mode == 0) q = (int)rn(801) - 400;
+        else if (mode == 1) q = (int)rnd();
+        else if (mode == 2) q = (-2147483647 - 1) + (int)rn(32);
+        else q = 2147483647 - (int)rn(32);
+        a = sauti_mp3_qexp_asm(tab, q);
+        c = sauti_mp3_qexp_asm_c(tab, q);
+        CHECK(feq(a, c), "mp3 qexp q=%d", q);
+    }
+    {
+        static const float qtab[4] = {
+            1.0f,
+            1.1892071150027210f,
+            1.4142135623730951f,
+            1.6817928305074290f
+        };
+        float ntab[4];
+        int q;
+        int i;
+        for (i = 0; i < 4; i++) ntab[i] = -qtab[i];
+        for (q = -1200; q <= 1203; q++) {
+            float a = sauti_mp3_qexp_asm(qtab, q);
+            float c = sauti_mp3_qexp_asm_c(qtab, q);
+            float g = mp3_qexp_ref(qtab, q);
+            float an = sauti_mp3_qexp_asm(ntab, q);
+            float cn = sauti_mp3_qexp_asm_c(ntab, q);
+            float gn = mp3_qexp_ref(ntab, q);
+            CHECK(feq(a, c) && feq(a, g) && feq(an, cn) && feq(an, gn), "mp3 qexp q=%d", q);
+        }
+        q = -2147483647 - 1;
+        CHECK(feq(sauti_mp3_qexp_asm(qtab, q), mp3_qexp_ref(qtab, q)) &&
+              feq(sauti_mp3_qexp_asm_c(qtab, q), mp3_qexp_ref(qtab, q)) &&
+              feq(sauti_mp3_qexp_asm(ntab, q), mp3_qexp_ref(ntab, q)) &&
+              feq(sauti_mp3_qexp_asm_c(ntab, q), mp3_qexp_ref(ntab, q)) &&
+              feq(sauti_mp3_qexp_asm(qtab, 2147483647), mp3_qexp_ref(qtab, 2147483647)) &&
+              feq(sauti_mp3_qexp_asm_c(qtab, 2147483647), mp3_qexp_ref(qtab, 2147483647)) &&
+              feq(sauti_mp3_qexp_asm(ntab, 2147483647), mp3_qexp_ref(ntab, 2147483647)) &&
+              feq(sauti_mp3_qexp_asm_c(ntab, 2147483647), mp3_qexp_ref(ntab, 2147483647)),
+              "mp3 qexp extremes");
+        CHECK(feq(sauti_mp3_qexp_asm(NULL, 5), 0.0f) &&
+              feq(sauti_mp3_qexp_asm_c(NULL, -7), 0.0f), "mp3 qexp null");
+        {
+            float spec[4];
+            uint32_t bits[3] = { 0u, 0x7f800000u, 1u };
+            memcpy(&spec[0], &bits[0], 4);
+            memcpy(&spec[1], &bits[1], 4);
+            memcpy(&spec[2], &bits[2], 4);
+            spec[3] = 1.0f;
+            CHECK(feq(sauti_mp3_qexp_asm(spec, 0), spec[0]) &&
+                  feq(sauti_mp3_qexp_asm_c(spec, 0), spec[0]) &&
+                  feq(sauti_mp3_qexp_asm(spec + 1, 0), spec[1]) &&
+                  feq(sauti_mp3_qexp_asm_c(spec + 1, 0), spec[1]) &&
+                  feq(sauti_mp3_qexp_asm(spec + 2, 0), spec[2]) &&
+                  feq(sauti_mp3_qexp_asm_c(spec + 2, 0), spec[2]),
+                  "mp3 qexp passthrough");
+        }
+    }
+    for (it = 0; it < 2000; it++) {
+        float fifo[1024], u1[512], u2[512], saved[1024];
+        fill(fifo, 1024);
+        memcpy(saved, fifo, sizeof fifo);
+        fill(u1, 512);
+        memcpy(u2, u1, sizeof u1);
+        sauti_mp3_gather_asm(u1, fifo);
+        sauti_mp3_gather_asm_c(u2, fifo);
+        CHECK(memcmp(u1, u2, sizeof u1) == 0 && memcmp(fifo, saved, sizeof fifo) == 0,
+              "mp3 gather");
+    }
+    {
+        float fifo[1024], u1[512], u2[512], exp[512];
+        float keep[512], line[1024], line0[1024];
+        int i, j;
+        for (i = 0; i < 1024; i++) fifo[i] = (float)(i + 1);
+        for (i = 0; i < 8; i++) {
+            for (j = 0; j < 32; j++) {
+                exp[i * 64 + j] = fifo[i * 128 + j];
+                exp[i * 64 + 32 + j] = fifo[i * 128 + 96 + j];
+            }
+        }
+        sauti_mp3_gather_asm(u1, fifo);
+        sauti_mp3_gather_asm_c(u2, fifo);
+        CHECK(memcmp(u1, exp, sizeof exp) == 0 && memcmp(u2, exp, sizeof exp) == 0,
+              "mp3 gather literal");
+        fill(keep, 512);
+        fill(line, 1024);
+        memcpy(line0, line, sizeof line);
+        memcpy(u1, keep, sizeof keep);
+        memcpy(u2, keep, sizeof keep);
+        sauti_mp3_gather_asm(NULL, line);
+        sauti_mp3_gather_asm(u1, NULL);
+        sauti_mp3_gather_asm(NULL, NULL);
+        sauti_mp3_gather_asm_c(NULL, line);
+        sauti_mp3_gather_asm_c(u2, NULL);
+        sauti_mp3_gather_asm_c(NULL, NULL);
+        CHECK(memcmp(u1, keep, sizeof keep) == 0 && memcmp(u2, keep, sizeof keep) == 0 &&
+              memcmp(line, line0, sizeof line) == 0, "mp3 gather null");
+    }
+    for (it = 0; it < 2000; it++) {
+        float L1[64], R1[64], L2[64], R2[64], s, s0;
+        size_t n = rn(5) == 0 ? 0u : 1u + rn(64);
+        int scaled = (int)rn(2);
+        const float *sp;
+        fill(L1, 64);
+        fill(R1, 64);
+        memcpy(L2, L1, sizeof L1);
+        memcpy(R2, R1, sizeof R1);
+        s = rf();
+        s0 = s;
+        sp = scaled ? &s : NULL;
+        sauti_mp3_ms_asm(L1, R1, n, sp);
+        sauti_mp3_ms_asm_c(L2, R2, n, sp);
+        CHECK(memcmp(L1, L2, sizeof L1) == 0 && memcmp(R1, R2, sizeof R1) == 0 &&
+              (!scaled || memcmp(&s, &s0, 4) == 0), "mp3 ms n=%zu", n);
+    }
+    {
+        float L0[4] = {1.5f, 0.0f, -0.0f, -2.0f};
+        float R0[4] = {-0.5f, -0.0f, 0.0f, 3.0f};
+        float L[4], R[4], Ls[4], Rs[4], Lc[4], Rc[4], Le[4], Re[4];
+        float s = 0.7071067811865476f;
+        float bigL[576], bigR[576], bigL2[576], bigR2[576];
+        float keepL[4], keepR[4];
+        int i;
+        for (i = 0; i < 4; i++) {
+            float mid = L0[i], side = R0[i];
+            Le[i] = mid + side;
+            Re[i] = mid - side;
+        }
+        memcpy(L, L0, sizeof L0);
+        memcpy(R, R0, sizeof R0);
+        memcpy(Lc, L0, sizeof L0);
+        memcpy(Rc, R0, sizeof R0);
+        sauti_mp3_ms_asm(L, R, 4, NULL);
+        sauti_mp3_ms_asm_c(Lc, Rc, 4, NULL);
+        CHECK(memcmp(L, Le, sizeof L) == 0 && memcmp(R, Re, sizeof R) == 0 &&
+              memcmp(Lc, Le, sizeof L) == 0 && memcmp(Rc, Re, sizeof R) == 0,
+              "mp3 ms literal");
+        for (i = 0; i < 4; i++) {
+            float mid = L0[i], side = R0[i];
+            Le[i] = (mid + side) * s;
+            Re[i] = (mid - side) * s;
+        }
+        memcpy(Ls, L0, sizeof L0);
+        memcpy(Rs, R0, sizeof R0);
+        memcpy(Lc, L0, sizeof L0);
+        memcpy(Rc, R0, sizeof R0);
+        sauti_mp3_ms_asm(Ls, Rs, 4, &s);
+        sauti_mp3_ms_asm_c(Lc, Rc, 4, &s);
+        CHECK(memcmp(Ls, Le, sizeof Le) == 0 && memcmp(Rs, Re, sizeof Re) == 0 &&
+              memcmp(Lc, Le, sizeof Le) == 0 && memcmp(Rc, Re, sizeof Re) == 0,
+              "mp3 ms scale");
+        fill(bigL, 576);
+        fill(bigR, 576);
+        memcpy(bigL2, bigL, sizeof bigL);
+        memcpy(bigR2, bigR, sizeof bigR);
+        sauti_mp3_ms_asm(bigL, bigR, 576, NULL);
+        sauti_mp3_ms_asm_c(bigL2, bigR2, 576, NULL);
+        CHECK(memcmp(bigL, bigL2, sizeof bigL) == 0 && memcmp(bigR, bigR2, sizeof bigR) == 0,
+              "mp3 ms 576");
+        memcpy(keepL, L, sizeof L);
+        memcpy(keepR, R, sizeof R);
+        sauti_mp3_ms_asm(NULL, R, 4, NULL);
+        sauti_mp3_ms_asm(L, NULL, 4, &s);
+        sauti_mp3_ms_asm(L, R, 0, &s);
+        sauti_mp3_ms_asm(NULL, NULL, 4, NULL);
+        sauti_mp3_ms_asm_c(NULL, R, 4, NULL);
+        sauti_mp3_ms_asm_c(L, NULL, 4, &s);
+        sauti_mp3_ms_asm_c(L, R, 0, &s);
+        sauti_mp3_ms_asm_c(NULL, NULL, 4, NULL);
+        CHECK(memcmp(L, keepL, sizeof L) == 0 && memcmp(R, keepR, sizeof R) == 0,
+              "mp3 ms null");
+    }
+    for (it = 0; it < 2000; it++) {
+        float L1[64], R1[64], L2[64], R2[64];
+        size_t n = rn(5) == 0 ? 0u : 1u + rn(64);
+        float a = rf(), b = rf();
+        fill(L1, 64);
+        fill(R1, 64);
+        memcpy(L2, L1, sizeof L1);
+        memcpy(R2, R1, sizeof R1);
+        sauti_mp3_is_asm(L1, R1, n, a, b);
+        sauti_mp3_is_asm_c(L2, R2, n, a, b);
+        CHECK(memcmp(L1, L2, sizeof L1) == 0 && memcmp(R1, R2, sizeof R1) == 0,
+              "mp3 is n=%zu", n);
+    }
+    {
+        float L0[4] = {2.0f, -0.0f, 1.5f, -4.0f};
+        float R0[4] = {99.0f, 1.0f, -0.0f, 0.0f};
+        float a = 0.5f, b = -2.0f;
+        float L[4], R[4], Lc[4], Rc[4], Le[4], Re[4];
+        float keepL[4], keepR[4];
+        int i;
+        for (i = 0; i < 4; i++) {
+            Le[i] = L0[i] * a;
+            Re[i] = L0[i] * b;
+        }
+        memcpy(L, L0, sizeof L0);
+        memcpy(R, R0, sizeof R0);
+        memcpy(Lc, L0, sizeof L0);
+        memcpy(Rc, R0, sizeof R0);
+        sauti_mp3_is_asm(L, R, 4, a, b);
+        sauti_mp3_is_asm_c(Lc, Rc, 4, a, b);
+        CHECK(memcmp(L, Le, sizeof L) == 0 && memcmp(R, Re, sizeof R) == 0 &&
+              memcmp(Lc, Le, sizeof L) == 0 && memcmp(Rc, Re, sizeof R) == 0,
+              "mp3 is literal");
+        memcpy(keepL, L, sizeof L);
+        memcpy(keepR, R, sizeof R);
+        sauti_mp3_is_asm(NULL, R, 4, a, b);
+        sauti_mp3_is_asm(L, NULL, 4, a, b);
+        sauti_mp3_is_asm(L, R, 0, a, b);
+        sauti_mp3_is_asm_c(NULL, R, 4, a, b);
+        sauti_mp3_is_asm_c(L, NULL, 4, a, b);
+        sauti_mp3_is_asm_c(L, R, 0, a, b);
+        CHECK(memcmp(L, keepL, sizeof L) == 0 && memcmp(R, keepR, sizeof R) == 0,
+              "mp3 is null");
+    }
+    for (it = 0; it < 2000; it++) {
+        int16_t bands[14];
+        int widths[13];
+        float a[576], b[576];
+        int mode = (int)rn(3);
+        int target = mode == 0 ? 192 : (int)rn(193);
+        int sum = 0;
+        int i, short_start, sw, r1, r2;
+        for (i = 0; i < 12; i++) {
+            int room = target - sum;
+            int w = room == 0 ? 0 : (int)rn((unsigned)room + 1);
+            widths[i] = w;
+            sum += w;
+        }
+        widths[12] = target - sum;
+        bands[0] = 0;
+        for (i = 0; i < 13; i++) bands[i + 1] = (int16_t)(bands[i] + widths[i]);
+        if (mode == 2) {
+            short_start = 13;
+            sw = rn(2) ? 576 : (int)rn(577);
+        } else if (mode == 0 && rn(2)) {
+            short_start = 3;
+            sw = 3 * (int)bands[3];
+        } else {
+            short_start = 0;
+            sw = 0;
+        }
+        fill(a, 576);
+        memcpy(b, a, sizeof a);
+        r1 = sauti_mp3_reorder_asm(a, bands, sw, short_start);
+        r2 = sauti_mp3_reorder_asm_c(b, bands, sw, short_start);
+        CHECK(r1 == r2 && memcmp(a, b, sizeof a) == 0, "mp3 reorder sw=%d", sw);
+    }
+    {
+        int16_t bands[14], down[14];
+        float orig[576], xr[576], xc[576], exp[576], keep[576];
+        int i, sfb, w, k, pos, r1, r2;
+        for (i = 0; i < 576; i++) orig[i] = (float)(i + 1);
+        bands[0] = 0;
+        bands[1] = 6;
+        for (i = 2; i <= 13; i++) bands[i] = 192;
+        memcpy(exp, orig, sizeof orig);
+        pos = 0;
+        for (sfb = 0; sfb < 13; sfb++) {
+            int width = (int)bands[sfb + 1] - (int)bands[sfb];
+            for (w = 0; w < 3; w++) {
+                for (k = 0; k < width; k++) {
+                    int freq = (int)bands[sfb] + k;
+                    exp[(freq / 6) * 18 + w * 6 + (freq % 6)] = orig[pos++];
+                }
+            }
+        }
+        memcpy(xr, orig, sizeof orig);
+        memcpy(xc, orig, sizeof orig);
+        r1 = sauti_mp3_reorder_asm(xr, bands, 0, 0);
+        r2 = sauti_mp3_reorder_asm_c(xc, bands, 0, 0);
+        CHECK(r1 == 0 && r2 == 0 && pos == 576 && memcmp(xr, exp, sizeof exp) == 0 &&
+              memcmp(xc, exp, sizeof exp) == 0, "mp3 reorder literal");
+        for (i = 0; i < 14; i++) down[i] = (int16_t)(20 - i);
+        memcpy(keep, orig, sizeof orig);
+        memcpy(xr, orig, sizeof orig);
+        memcpy(xc, orig, sizeof orig);
+        r1 = sauti_mp3_reorder_asm(xr, down, 0, 0);
+        r2 = sauti_mp3_reorder_asm_c(xc, down, 0, 0);
+        CHECK(r1 == -1 && r2 == -1 && memcmp(xr, keep, sizeof keep) == 0 &&
+              memcmp(xc, keep, sizeof keep) == 0, "mp3 reorder down");
+        r1 = sauti_mp3_reorder_asm(NULL, bands, 0, 0);
+        r2 = sauti_mp3_reorder_asm_c(NULL, bands, 0, 0);
+        CHECK(r1 == -1 && r2 == -1 &&
+              sauti_mp3_reorder_asm(keep, NULL, 0, 0) == -1 &&
+              sauti_mp3_reorder_asm_c(keep, NULL, 576, 13) == -1 &&
+              memcmp(keep, orig, sizeof orig) == 0, "mp3 reorder null");
     }
 }
 int main(void) {

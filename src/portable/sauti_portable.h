@@ -44,6 +44,11 @@
 #define sauti_mp3_antialias_asm sauti_mp3_antialias_asm_c
 #define sauti_mp3_huff_walk_asm sauti_mp3_huff_walk_asm_c
 #define sauti_mp3_huff_magnitude_asm sauti_mp3_huff_magnitude_asm_c
+#define sauti_mp3_qexp_asm sauti_mp3_qexp_asm_c
+#define sauti_mp3_gather_asm sauti_mp3_gather_asm_c
+#define sauti_mp3_ms_asm sauti_mp3_ms_asm_c
+#define sauti_mp3_is_asm sauti_mp3_is_asm_c
+#define sauti_mp3_reorder_asm sauti_mp3_reorder_asm_c
 #endif
 #include <stddef.h>
 #include <stdint.h>

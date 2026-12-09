@@ -17,9 +17,14 @@
    Nakładanie trzech okien krótkich: sauti_mp3_overlap_short_asm (float).
    Odwrócenie nieparzystych podpasm: sauti_mp3_freq_invert_asm.
    Iloczyn okna: sauti_mp3_scale_asm (okno krótkie i D[512] filtra polifazowego).
+   Złożenie tych 512 próbek: sauti_mp3_gather_asm (linia 1024, bloki 128).
+   Motylek MS: sauti_mp3_ms_asm. Odjęcie 2 od global_gain zostaje w C.
+   Intensity stereo: sauti_mp3_is_asm. Sprawdzenie zera prawej strony zostaje w C.
+   Przeplot krótkich bloków: sauti_mp3_reorder_asm.
    Antyaliasing: sauti_mp3_antialias_asm (osiem par na podpasmo, float).
    Zejście Huffmana: sauti_mp3_huff_walk_asm (co najwyżej 19 bitów).
-   Bity liniowe i znak dużych wartości: sauti_mp3_huff_magnitude_asm. */
+   Bity liniowe i znak dużych wartości: sauti_mp3_huff_magnitude_asm.
+   Czynnik 2^(q/4): sauti_mp3_qexp_asm. Mnożenie przez |x|^(4/3) zostaje w C. */
 #include "sauti_mp3.h"
 
 #include <math.h>
@@ -525,16 +530,8 @@ static int read_scalefacs_lsf(Br *b, Gr *s, int intensity_right, size_t end) {
 }
 
 static float requant(const SautiMp3 *m, int mag, int q) {
-    int e, r;
-    if (mag <= 0) return 0.0f;
-    if (mag >= POW43_N) return 0.0f;
-    e = q / 4;
-    r = q - e * 4;
-    if (r < 0) {
-        r += 4;
-        e -= 1;
-    }
-    return m->pow43[mag] * ldexpf(QTAB[r], e);
+    if (mag <= 0 || mag >= POW43_N) return 0.0f;
+    return m->pow43[mag] * sauti_mp3_qexp_asm(QTAB, q);
 }
 
 static int sample_q(const Gr *g, int sr, int index, int *q_out) {
@@ -703,14 +700,7 @@ static int short_origin(const Gr *g, int sr, int sfb, int w, int *width) {
 
 static void lsf_is_gain(int scale, int sf, float *kl, float *kr) {
     int e = -(scale + 1) * ((sf + 1) >> 1);
-    int q = e / 4;
-    int r = e - q * 4;
-    float f;
-    if (r < 0) {
-        r += 4;
-        q -= 1;
-    }
-    f = ldexpf(QTAB[r], q);
+    float f = sauti_mp3_qexp_asm(QTAB, e);
     if (sf & 1) {
         *kl = f;
         *kr = 1.0f;
@@ -736,21 +726,13 @@ static void ms_or_is(const SautiMp3 *m, float *L, float *R, int n, int sf, int s
                 a = m->is_kl[sf];
                 b = m->is_kr[sf];
             }
-            for (j = 0; j < n; j++) {
-                float mid = L[j];
-                L[j] = mid * a;
-                R[j] = mid * b;
-            }
+            sauti_mp3_is_asm(L, R, n > 0 ? (size_t)n : 0, a, b);
             return;
         }
     }
     if (ms) {
         const float s = 0.7071067811865476f;
-        for (j = 0; j < n; j++) {
-            float mid = L[j], side = R[j];
-            L[j] = (mid + side) * s;
-            R[j] = (mid - side) * s;
-        }
+        sauti_mp3_ms_asm(L, R, n > 0 ? (size_t)n : 0, &s);
     }
 }
 
@@ -779,30 +761,12 @@ static void stereo(const SautiMp3 *m, float *L, float *R, const Gr *g1, int sr, 
             }
         }
     } else if (ms) {
-        int i;
-        for (i = 0; i < 576; i++) {
-            float mid = L[i], side = R[i];
-            L[i] = mid + side;
-            R[i] = mid - side;
-        }
+        sauti_mp3_ms_asm(L, R, 576, NULL);
     }
 }
 
 static int reorder_short(float *xr, int sr, int switch_samples, int short_start) {
-    const int16_t *S = SFB_SHORT[sr];
-    float tmp[576];
-    int sfb, w, k, pos = switch_samples;
-    memcpy(tmp, xr, sizeof tmp);
-    for (sfb = short_start; sfb < 13; sfb++) {
-        int width = S[sfb + 1] - S[sfb];
-        for (w = 0; w < 3; w++) {
-            for (k = 0; k < width; k++) {
-                int freq = S[sfb] + k;
-                xr[(freq / 6) * 18 + w * 6 + (freq % 6)] = tmp[pos++];
-            }
-        }
-    }
-    return pos == 576 ? 0 : -1;
+    return sauti_mp3_reorder_asm(xr, SFB_SHORT[sr], switch_samples, short_start);
 }
 
 static void antialias(const SautiMp3 *m, float *xr, int nsb) {
@@ -861,12 +825,7 @@ static void synth_slot(SautiMp3 *m, float *fifo, const float *sb, float *pcm) {
     int i, j;
     memmove(fifo + 64, fifo, 960 * sizeof(float));
     for (i = 0; i < 64; i++) fifo[i] = sauti_mp3_dot_asm(m->ncos[i], sb, 32);
-    for (i = 0; i < 8; i++) {
-        for (j = 0; j < 32; j++) {
-            u[i * 64 + j] = fifo[i * 128 + j];
-            u[i * 64 + 32 + j] = fifo[i * 128 + 96 + j];
-        }
-    }
+    sauti_mp3_gather_asm(u, fifo);
     sauti_mp3_scale_asm(u, u, m->D, 512);
     for (j = 0; j < 32; j++) pcm[j] = sauti_mp3_stride_sum_asm(u + j, 32, 16);
 }
