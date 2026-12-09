@@ -64,15 +64,15 @@ int main(void){
   assert(sauti_legacy_decoder_read(&d,a,TOTAL)==TOTAL);
   assert(sauti_legacy_decoder_read(&ctrl,b,TOTAL)==TOTAL);
   assert(memcmp(a,b,5*882*sizeof(float))==0);
-  /* At the trigger sample a short PCM8 bank contributes exactly 127/384.
-   * The next output consumes its final byte before exhaustion. */
-  const float contribution=(255.0f-128.0f)/(128.0f*3.0f);
-  assert(a[5*882]-b[5*882]==contribution);
-  assert(a[5*882+1]-b[5*882+1]==contribution);
-  assert(a[5*882+2]==b[5*882+2]);
-  assert(a[6*882]-b[6*882]==contribution);
-  assert(a[6*882+1]-b[6*882+1]==contribution);
-  assert(a[6*882+2]==b[6*882+2]);
+  /* Independent timer oracle: elapsed PCM intervals * (MFP/4)
+   * divided by timer * output rate. Check all samples of both triggers. */
+  for(unsigned frame=5;frame<=6;frame++){
+   for(unsigned n=0;n<882;n++){
+    unsigned idx=(unsigned)((uint64_t)n*614400u/(20u*44100u));
+    float expected=idx<3?((float)short_pcm[idx]-128.0f)/384.0f:0.0f;
+    assert(a[frame*882+n]-b[frame*882+n]==expected);
+   }
+  }
   /* Unknown index and zero divisor must never start a sample. */
   assert(memcmp(a+7*882,b+7*882,2*882*sizeof(float))==0);
   assert(sauti_legacy_decoder_seek(&d,6*882));
@@ -90,7 +90,7 @@ int main(void){
   uint8_t c_loud[sizeof(ym)],c_quiet[sizeof(ym)];
   fixture(c_loud,1);fixture(c_quiet,1);
   c_loud[4+10*FRAMES+6]=15; /* Volume C during PCM. */
-  c_loud[4+10*FRAMES+7]=15; /* Volume C after PCM expires. */
+  c_loud[4+10*FRAMES+12]=15; /* Volume C after PCM expires (~0.233 s). */
   init(&d,c_loud);init(&ctrl,c_quiet);
   assert(sauti_decoder_ym2_set_bank(&d,bank,2));
   assert(sauti_decoder_ym2_set_bank(&ctrl,bank,2));
@@ -98,10 +98,38 @@ int main(void){
   assert(sauti_legacy_decoder_read(&ctrl,b,TOTAL)==TOTAL);
   assert(memcmp(a+6*882,b+6*882,300*sizeof(float))==0);
   int returns=0;
-  for(unsigned i=7*882;i<8*882;i++)
+  for(unsigned i=12*882;i<13*882;i++)
    if(a[i]!=b[i]){returns=1;break;}
   assert(returns);
   sauti_legacy_decoder_close(&d);sauti_legacy_decoder_close(&ctrl);
+ }
+ /* Check the actual timer law across low, middle and high divisors.
+  * A separate direct-index calculation, not a phase-accumulator copy. */
+ {
+  uint8_t sample[257];
+  const unsigned timers[]={1,2,3,20,127,255};
+  for(unsigned i=0;i<sizeof sample;i++)sample[i]=(uint8_t)(i*73u+17u);
+  const SautiYm2Sample one[]={{sample,sizeof sample}};
+  for(unsigned t=0;t<sizeof timers/sizeof timers[0];t++){
+   fixture(ym,0);
+   ym[4+10*FRAMES+5]=0x80;ym[4+12*FRAMES+5]=(uint8_t)timers[t];
+   init(&d,ym);
+   assert(sauti_decoder_ym2_set_bank(&d,one,1));
+   assert(sauti_legacy_decoder_read(&d,a,TOTAL)==TOTAL);
+   for(unsigned n=0;n<TOTAL;n++){
+    float expected=0;
+    if(n>=5*882){
+     uint64_t idx=(uint64_t)(n-5*882)*614400u/((uint64_t)timers[t]*44100u);
+     if(idx<sizeof sample)expected=((float)sample[idx]-128.0f)/384.0f;
+    }
+    assert(a[n]==expected);
+   }
+   assert(sauti_legacy_decoder_seek(&d,5*882+1));
+   assert(sauti_legacy_decoder_read(&d,replay,1024)==1024);
+   assert(!memcmp(replay,a+5*882+1,sizeof replay));
+   sauti_legacy_decoder_close(&d);
+  }
+  puts("PASS: YM2 Mad Max MFP/4, 264600 PCM samples across six timer divisors");
  }
  free(a);free(b);
  puts("PASS: YM2 Mad Max PCM trigger, exact sample, exhaustion, retrigger, invalid ID/timer, voice C override, seek");
