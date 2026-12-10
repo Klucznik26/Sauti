@@ -1,0 +1,156 @@
+#include "atari8_mpt_control_clock.h"
+static unsigned indexed(uint16_t address,unsigned index)
+{ return (address&255u)+index>255u; }
+static unsigned branch(uint16_t play,unsigned after,unsigned target,bool taken)
+{ return taken ? 3u+(((uint16_t)(play+after)>>8)!=((uint16_t)(play+target)>>8)) : 2u; }
+static unsigned global(uint16_t play,unsigned offset,unsigned ch)
+{ return 4u+indexed((uint16_t)(play+offset),ch); }
+static unsigned indirect(uint16_t address,unsigned index)
+{ return 5u+indexed(address,index); }
+/* Note setup is part of NEWDZW, not the later per-call instrument tick. */
+static Atari8MptResult note_time(const Atari8Mpt *m,Atari8MptChannel *voice,
+    uint16_t play,unsigned ch,uint8_t note,uint8_t *owner,unsigned *cycles)
+{
+    unsigned n=4u+4u+2u+global(play,0x8d2,ch)+5u+4u+branch(play,0x2b2,0x2f4,true);
+    n+=global(play,0x8d6,ch)+3u+global(play,0x8da,ch)+3u+3u;
+    Atari8MptSpan span={0};
+    if(voice->instrument_selected)span=m->instruments[voice->instrument];
+    n+=branch(play,0x302,0x34c,!span.data);
+    if(!span.data)n+=6u;
+    else{
+        size_t available=m->size-(size_t)(span.data-m->data);
+        if(available<=34u)return ATARI8_MPT_BAD_FORMAT;
+        n+=2u+indirect(span.address,32)+2u+5u;
+        n+=indirect(span.address,32)+2u+4u+5u+2u;
+        n+=indirect(span.address,33)+4u+3u+2u+5u+4u+2u+5u+2u;
+        n+=indirect(span.address,34)+5u+5u;
+        n+=2u+4u+5u+5u+5u; /* four variable clears (one zp,X) */
+        n+=global(play,0x8ce,ch)+5u+6u;
+        uint8_t pitch=(uint8_t)(note+voice->transpose);
+        unsigned bank=((unsigned)span.data[33]<<2)&192u;
+        n+=2u+global(play,0x8ca,ch)+2u+4u+indexed((uint16_t)(m->load_address+192u),(pitch&63u)|bank)+6u;
+        n+=5u+4u+branch(play,0x34c,0x34d,ch==*owner);
+        if(ch==*owner){n+=2u+4u+2u+4u+6u;*owner=255;}
+        else n+=6u;
+    }
+    *cycles+=n;return ATARI8_MPT_OK;
+}
+static Atari8MptResult row_time(const Atari8Mpt *m,const Atari8MptChannel *before,
+    uint16_t play,unsigned ch,uint8_t *owner,unsigned *cycles)
+{
+    Atari8MptChannel voice=*before;
+    Atari8MptSpan pattern=m->patterns[voice.pattern];
+    size_t available=m->size-(size_t)(pattern.data-m->data);
+    uint8_t cursor=voice.offset;unsigned n=13u;
+    for(unsigned count=0;count<256;++count){
+        if(cursor>=available)return ATARI8_MPT_BAD_FORMAT;
+        unsigned token=pattern.data[cursor];
+        n+=2u+indirect(pattern.address,cursor)+2u;cursor++;
+        n+=branch(play,0x24b,0x24f,token!=254u);
+        if(token==254u){n+=4u+6u;*cycles+=n;return ATARI8_MPT_OK;}
+        n+=2u+branch(play,0x253,0x25b,token<224u);
+        if(token>=224u){n+=4u+4u+branch(play,0x25b,0x244,true);continue;}
+        n+=2u+branch(play,0x25f,0x269,token<208u);
+        if(token>=208u){n+=2u+4u+4u+branch(play,0x269,0x244,true);continue;}
+        n+=2u+branch(play,0x26d,0x276,token<192u);
+        if(token>=192u){n+=2u+2u+5u+branch(play,0x276,0x244,true);continue;}
+        n+=2u+branch(play,0x27a,0x281,token<128u);
+        if(token>=128u){n+=2u+5u+branch(play,0x281,0x244,true);continue;}
+        n+=2u+branch(play,0x285,0x2a0,token<64u);
+        if(token>=64u){
+            voice.instrument=(uint8_t)(token&31u);voice.instrument_selected=true;
+            unsigned y=voice.instrument*2u;
+            n+=2u+4u+2u+5u+2u+2u;
+            n+=4u+indexed(m->load_address,y)+5u+2u;
+            n+=4u+indexed(m->load_address,y+1u)+5u+3u+13u;
+            continue;
+        }
+        Atari8MptResult r=note_time(m,&voice,play,ch,(uint8_t)token,owner,&n);
+        if(r!=ATARI8_MPT_OK)return r;
+        *cycles+=n;return ATARI8_MPT_OK;
+    }
+    return ATARI8_MPT_LIMIT;
+}
+static Atari8MptResult control_time(const Atari8MptSequence *s,uint16_t play,
+    uint8_t *owner,unsigned *cycles,bool *stop_entry)
+{
+    const Atari8Mpt *m=s->module;unsigned n=4u+branch(play,5,6,true)+20u;
+    uint8_t timer=(uint8_t)(s->timer-1u);
+    bool order=s->row>=m->pattern_rows;
+    n+=branch(play,0x16,0x66,!order);
+    if(order){
+        n+=6u+branch(play,0x1b,0x1e,!timer);
+        if(timer){n+=3u;goto done;}
+        n+=6u;unsigned position=s->next_position;
+        for(unsigned ch=0;ch<4;++ch){
+            Atari8MptSpan track=m->tracks[ch];
+            n+=2u+5u+5u+global(play,0x8b0,ch)+3u+global(play,0x8b4,ch)+3u+4u;
+            for(unsigned jumps=0;;++jumps){
+                if(jumps>=128u)return ATARI8_MPT_LIMIT;
+                size_t offset=position*2u;
+                if(offset+1u>=m->track_length[ch])return ATARI8_MPT_BAD_FORMAT;
+                bool padded=m->padded_tracks&&offset>=track.size;
+                if(!padded && (!track.data||offset+1u>=track.size))return ATARI8_MPT_BAD_FORMAT;
+                unsigned token=padded?255u:track.data[offset],argument=padded?255u:track.data[offset+1u];
+                n+=indirect(track.address,(unsigned)offset)+2u+2u+branch(play,0x3f,0x46,token==255u);
+                if(token==255u){
+                    n+=indirect(track.address,(unsigned)offset+1u)+branch(play,0x4a,0x43,argument>=128u);
+                    if(argument>=128u){n+=3u;*stop_entry=true;goto done;}
+                    n+=2u+2u+4u+3u;position=argument;continue;
+                }
+                n+=2u+branch(play,0x43,0x52,token!=254u);
+                if(token==254u){n+=3u;*stop_entry=true;goto done;}
+                n+=5u+indirect(track.address,(unsigned)offset+1u)+5u;break;
+            }
+            n+=2u+2u+branch(play,0x5f,0x23,ch!=3u);
+        }
+        n+=2u+4u+3u;goto done;
+    }
+    n+=6u+branch(play,0x6b,0xc2,!(timer&128u));
+    if(!(timer&128u))goto done;
+    n+=10u;
+    for(int channel=3;channel>=0;--channel){
+        unsigned ch=(unsigned)channel;const Atari8MptChannel *voice=&s->channels[ch];
+        uint8_t skip=(uint8_t)(voice->skip-1u);
+        n+=7u+branch(play,0x78,0xbc,!(skip&128u));
+        if(skip&128u){
+            unsigned pattern=voice->pattern,y=pattern*2u;
+            n+=global(play,0x8e6,ch)+2u+2u;
+            n+=4u+indexed((uint16_t)(m->load_address+64u),y)+3u+2u;
+            n+=4u+indexed((uint16_t)(m->load_address+64u),y+1u)+3u+3u;
+            bool present=m->patterns[pattern].data!=NULL;
+            n+=branch(play,0x8c,0xbc,!present);
+            if(present){
+                n+=global(play,0x8ea,ch)+4u+6u;
+                Atari8MptResult r=row_time(m,voice,play,ch,owner,&n);
+                if(r!=ATARI8_MPT_OK)return r;
+                n+=4u+2u+2u+5u+global(play,0x8ee,ch)+5u+2u;
+                n+=branch(play,0xa7,0xbc,ch!=2u);
+                if(ch==2u)n+=global(play,0x8c2,ch)+24u;
+            }
+        }
+        n+=2u+branch(play,0xbf,0x73,ch!=0);
+    }
+    n+=6u;
+done:
+    *cycles=n;return ATARI8_MPT_OK;
+}
+Atari8MptResult atari8_mpt_control_clock_step(Atari8MptSequence *sequence,
+    Atari8MptControlClock *clock,uint16_t play,Atari8MptControlTime *out)
+{
+    if(!sequence||!clock||!out||!sequence->module ||
+        (clock->sample_owner>=4u&&clock->sample_owner!=255u))return ATARI8_MPT_BAD_FORMAT;
+    if(sequence->module->variant!=ATARI8_MPT_MPT && sequence->module->variant!=ATARI8_MPT_MPD)
+        return ATARI8_MPT_UNSUPPORTED;
+    Atari8MptSequence next=*sequence;Atari8MptControlClock timing=*clock;Atari8MptControlTime result={0};
+    Atari8MptResult r=atari8_mpt_sequence_step(&next,&result.control);
+    if(r==ATARI8_MPT_EOF){*sequence=next;return r;}
+    if(r!=ATARI8_MPT_OK)return r;
+    unsigned cycles=0;
+    r=control_time(sequence,play,&timing.sample_owner,&cycles,&result.stop_entry);
+    if(r!=ATARI8_MPT_OK)return r;
+    if(result.stop_entry!=result.control.stopped)return ATARI8_MPT_BAD_FORMAT;
+    result.cycles=cycles;
+    if(result.control.stopped)timing.sample_owner=0;
+    *sequence=next;*clock=timing;*out=result;return ATARI8_MPT_OK;
+}

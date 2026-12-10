@@ -1249,3 +1249,27 @@ pętle i EOF oraz dotychczasowe przypadki v0/v1 i diagnostyczne strojenia.
 Osobna kontrola list korpusu 1534 modułów nie wykazała różnic względem
 poprzedniego kodu. Składnia skryptów i git diff --check bez błędów.
 Wspólne CPU, POKEY, integrator PCM oraz pozostałe cztery rodziny nie zmienione.
+
+### MPT/MPD: natywny czas sterowania PLAY (2026-12-10)
+
+Dodano prywatny zegar czasu od wejścia PLAY do R5 albo do stopu INIC2.
+Korzysta z istniejącego sekwencera/NASM, przewiduje ścieżki parsera i
+inicjalizacji nut, przeniesienia odczytów i skoki między stronami. Zachowuje
+KANSMP dla pierwszej dłuższej gałęzi nuty, także w trybie bez sampli.
+Nie wymaga obserwacji CPU do podania tego czasu części sterującej.
+Pozostaje do policzenia część cyklicznego przetwarzania instrumentów;
+czas pierwszego POKEY nadal jest jawny w moście PCM. To nie jest pełny
+harmonogram PLAY ani obsługa IRQ MD1/MD2.
+
+Oracle porównuje dotarcie oryginalnego programu do granic sterowania.
+Dodatkowe 1024 przypadki we wszystkich 256 fazach ORG dają 13312
+wywołań i 3518763 zgodne cykle. Testy API obejmują wycofanie zmian,
+stop i skończony EOF. Szczegóły, ograniczenia i odtworzenie w planie MPT.
+Wspólne CPU/POKEY/PCM i pozostałe cztery rodziny pozostają bez zmian.
+
+Walidacja: MPT natywne i PORTABLE=1 — PASS pod ASan/UBSan/wycieki.
+Szeroki oracle obejmuje 140284 wywołania zegara; przenośny, krótszy
+przebieg z playerem pod $05EB potwierdza 9820 wywołań / 1600648 cykli.
+Sonda wszystkich faz ORG przechodzi w obu wariantach, a 12 konfiguracji
+PCM z interwałami zachowuje 935675 zgodnych próbek. Składnia i git diff
+--check bez błędów. Nadal nie jest to pełna predykcja pierwszego zapisu.

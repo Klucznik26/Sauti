@@ -192,7 +192,7 @@ def main():
             0x50414745+i, audctl=0x10, transpose=(0, 246, 0, 0)), 0))
     calls = rows = orders = lookups = envelopes = engine_calls = writes = 0
     timings = []
-    pcm_frames = pcm_cases = 0
+    pcm_frames = pcm_cases = control_calls = control_cycles = 0
     with tempfile.TemporaryDirectory(prefix='sauti-mpt-control-') as name:
         directory = Path(name)
         for i, (label, data, start) in enumerate(cases):
@@ -228,6 +228,11 @@ def main():
                 raise SystemExit(f'{label}: missing ordered-write comparison summary')
             a, b = map(int, match.groups())
             engine_calls += a; writes += b
+            prefix = re.search(r'native MPT/MPD control prefix: (\d+) calls / (\d+) cycles',result.stdout)
+            if a and (not prefix or int(prefix.group(1)) != a):
+                raise SystemExit(f'{label}: missing/incomplete native control timing check')
+            if prefix:
+                control_calls += int(prefix.group(1)); control_cycles += int(prefix.group(2))
             pcm_match = re.search(r'original MPT/MPD engine PCM: (\d+) frames', result.stdout)
             if a and not pcm_match:
                 raise SystemExit(f'{label}: missing PCM comparison')
@@ -242,6 +247,7 @@ def main():
                 raise SystemExit(f'{label}: missing reference PLAY timing')
     print(f'PASS: original MPT control/envelope/frequency oracle: cases={len(cases)} calls={calls} rows={rows} orders={orders} tuning_lookups={lookups} envelope_frames={envelopes} engine_calls={engine_calls} ordered_writes={writes}, sampler disabled')
     print(f'PASS: original MPT/MPD engine PCM: cases={pcm_cases} frames={pcm_frames}; supplied first-write timestamps, exact core/integrator state')
+    print(f'PASS: original MPT/MPD control prefix: calls={control_calls} cycles={control_cycles}; R5/STOP arrival times')
     if timings:
         print(f'Reference PLAY timing across {len(timings)} cases: first={min(t[0] for t in timings)}..{max(t[1] for t in timings)} cycles, write span={min(t[2] for t in timings)}..{max(t[3] for t in timings)} cycles (host call excludes JSR)')
 

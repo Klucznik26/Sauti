@@ -5,6 +5,7 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_sequence.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_engine_pcm.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_init.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_control_clock.h"
 #include "../src/decoders/retro/atari8/atari8_machine.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,9 +13,9 @@
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
 static const char *const names[]={"INIT","PLAY","TEMPO","ZEGAR","POZSNG","POZPTR","CZYGRC",
     "NUMPTR","PODDZW","PTRWSK","ILESPC","LICSPC","NUMSMP","ADCDZW","ADCVOL","ADRINL","ADRINH","CZEST","FRQWSK",
-    "VOLUME","LICSLP","P3MAX","P3LIC","AUDZER","AKJMPZ","PRZECH","FREQ","NUMDZW","P1LSB","P1LIC","P1POM","P2LIC","BRANCH","TRNLIC","LICZ","BSFRQL","BSFRQH","A8"};
+    "VOLUME","LICSLP","P3MAX","P3LIC","AUDZER","AKJMPZ","PRZECH","FREQ","NUMDZW","P1LSB","P1LIC","P1POM","P2LIC","BRANCH","TRNLIC","LICZ","BSFRQL","BSFRQH","A8","R5","INIC2","KANSMP"};
 enum { INIT,PLAY,TEMPO,TIMER,ORDER,ROW,ACTIVE,PATTERN,TRANSPOSE,CURSOR,SPACING,SKIP,INSTRUMENT,PITCH,VOLUME,INSTR_LO,INSTR_HI,FREQUENCY_LOOKUP,FREQUENCY_BANK,
-    ENV_VOLUME,ENV_POSITION,FADE_PERIOD,FADE_COUNTER,ENV_AUDCTL,ACTION_SITE,TEMP_CONTROL,FREQ,NOTE_PITCH,AMOUNT,PHASE,OFFSET,DELAY,MODE,TRANSPOSE_PHASE,CALL_PHASE,BASS_LOW,BASS_HIGH,RANDOM_SITE,SYMBOLS };
+    ENV_VOLUME,ENV_POSITION,FADE_PERIOD,FADE_COUNTER,ENV_AUDCTL,ACTION_SITE,TEMP_CONTROL,FREQ,NOTE_PITCH,AMOUNT,PHASE,OFFSET,DELAY,MODE,TRANSPOSE_PHASE,CALL_PHASE,BASS_LOW,BASS_HIGH,RANDOM_SITE,CONTROL_END,STOP_ENTRY,SAMPLE_OWNER,SYMBOLS };
 typedef struct { int16_t samples[32768][2];size_t count; } PcmTrace;
 static void capture_pcm(void *user,const int16_t frame[2])
 {
@@ -26,10 +27,14 @@ typedef struct {
     Atari8Machine *machine;
     bool seen[4]; uint8_t action[4],parameter[4],random[4];
     Atari8MptWrite writes[16]; uint64_t cycles[16]; unsigned write_count;
+    uint64_t control_cycle;unsigned control_entries;bool control_stop;
 } EffectTrace;
 static void observe_effect(void *user,const Atari8Trace *t)
 {
     EffectTrace *trace=user;
+    if(t->pc==symbols[CONTROL_END]||t->pc==symbols[STOP_ENTRY]){
+        trace->control_cycle=t->cycle;trace->control_stop=t->pc==symbols[STOP_ENTRY];++trace->control_entries;
+    }
     if (t->pc==symbols[RANDOM_SITE]+3u) {
         CHECK(t->x<4);
         /* Immediately after AND RANDOM: its final bus read just completed. */
@@ -198,9 +203,13 @@ int main(int argc,char **argv)
     m->observe_instruction=observe_effect; m->observe_pokey_write=observe_write; m->observer_context=&effects;
     bool grid=getenv("MPT_ENGINE_PCM_GRID")!=NULL;
     uint64_t deadline=m->master_cycles;
+    Atari8MptControlClock control_clock={0};uint64_t control_cycles=0;
     unsigned rows=0,orders=0;
     for (unsigned i=0;i<count;++i) {
-        Atari8MptSequenceFrame frame; Atari8MptResult r=atari8_mpt_sequence_step(&seq,&frame);
+        Atari8MptSequenceFrame frame;Atari8MptControlTime measured={0};
+        Atari8MptResult r=combined?atari8_mpt_control_clock_step(&seq,&control_clock,(uint16_t)symbols[PLAY],&measured)
+            :atari8_mpt_sequence_step(&seq,&frame);
+        if(combined&&r==ATARI8_MPT_OK)frame=measured.control;
         /* This is an explicit finite-container policy, not a reference CPU
          * stop. Do not execute/compare a call which would cross the boundary. */
         if (r==ATARI8_MPT_EOF && seq.end_reason==ATARI8_MPT_ENDED_TRACK0) {
@@ -224,6 +233,14 @@ int main(int argc,char **argv)
         memset(&effects,0,sizeof effects); effects.machine=m;
         uint64_t start_cycle=m->master_cycles;
         CHECK(atari8_machine_call(m,(uint16_t)symbols[PLAY],200000)==ATARI8_MACHINE_OK);
+        if(combined){
+            CHECK(effects.control_entries==1&&effects.control_stop==measured.stop_entry);
+            if(effects.control_cycle-start_cycle!=measured.cycles)
+                fprintf(stderr,"control call=%u native=%u CPU=%llu order=%u row=%u stop=%u\n",i,measured.cycles,
+                    (unsigned long long)(effects.control_cycle-start_cycle),frame.pattern_started,frame.row_decoded,frame.stopped);
+            CHECK(effects.control_cycle-start_cycle==measured.cycles);
+            CHECK(control_clock.sample_owner==m->ram[symbols[SAMPLE_OWNER]]);control_cycles+=measured.cycles;
+        }
         if (effects.write_count) {
             CHECK(effects.cycles[0]>start_cycle);
             uint64_t first=effects.cycles[0]-start_cycle;
@@ -316,6 +333,8 @@ int main(int argc,char **argv)
             (unsigned long long)span_min,(unsigned long long)span_max);
     if (seq.end_reason==ATARI8_MPT_ENDED_TRACK0)
         puts("Finite track boundary: original code beyond the boundary was not executed; no driver-stop claim.");
+    if(combined)printf("PASS: native MPT/MPD control prefix: %llu calls / %llu cycles, R5/STOP and retained sample-owner branch\n",
+        (unsigned long long)engine_calls,(unsigned long long)control_cycles);
     if(combined)puts("PASS: native MPT/MPD INIT sound: clean start, predicted writes/cycles, no CPU hardware-state import");
     if(combined)printf("PASS: original MPT/MPD engine PCM: %llu frames at %u Hz %s, exact final core/integrator; first-write time supplied by CPU observer\n",
         (unsigned long long)pcm_frames,rate,ntsc?"NTSC":"PAL");

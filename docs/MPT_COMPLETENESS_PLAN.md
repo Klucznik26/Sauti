@@ -1705,3 +1705,69 @@ Różnica względem wcześniejszych liczników PCM wynika z usunięcia fazy
 odziedziczonej po diagnostycznych wywołaniach CPU. Wszystkie porównania
 wewnątrz danego przebiegu są dokładne. Składnia skryptów i git diff --check
 bez błędów; wspólny CPU/POKEY/PCM i pozostałe cztery rodziny nie zmienione.
+
+## Natywny zegar części sterującej PLAY MPT/MPD (2026-12-10)
+
+Prywatny atari8_mpt_control_clock_step łączy istniejący krok sekwencera
+z predykcją czasu od wejścia PLAY do początku R5 (przetwarzania instrumentów)
+albo wejścia INIC2 przy stopie. Uwzględnia ładowanie pozycji, skoki ścieżek,
+liczniki tempa/odstępów, puste patterny, wszystkie klasy poleceń wiersza,
+wybór instrumentu i inicjalizację nowej nuty wraz z wywołaniem CZEST.
+Pozostawia istniejące jądra NASM jako źródło zmian wartości; warstwa czasu
+nie wykonuje ani nie pakuje kodu 6502. Ponownie odczytuje ograniczony
+strumień poleceń, aby zliczyć rzeczywiście wybraną drogę sterowania.
+
+Model bierze adres PLAY z niezmienionego układu oryginalnego MPT 2.4
+oraz adresy danych z modułu. Rozróżnia koszty pobrań indeksowanych i skoków
+przez strony. Nadal zachowuje KANSMP: po INIT wynosi zero i pierwsza
+odpowiednia nuta w kanale 0 wykonuje dłuższą gałąź, mimo wyłączonego
+samplera. Pominięcie tego stanu prowadziłoby do błędnego czasu sterowania.
+Sekwencja, zegar i wynik zatwierdzają się razem. LIMIT, błędne dane i
+nieobsługiwane warianty nie konsumują wywołania. Naturalny skończony EOF
+aktualizuje tylko dotychczasowe metadane końca, bez nowego przebiegu CPU.
+
+To nie jest jeszcze pełny czas PLAY ani czas pierwszego zapisu POKEY.
+Brakuje predykcji części R5..R7 i cyklicznych ticków obwiedni, modulacji,
+akcji/RANDOM oraz dalszego powrotu. MD1/MD2 są jawnie nieobsługiwane przez
+ten zegar, ponieważ ich parser nut prowadzi do innych ścieżek samplera.
+DMA/refresh, wejścia IRQ/NMI i hostowy JSR pozostają poza modelem.
+Natywny renderer nadal dostaje jawny czas pierwszego zapisu PLAY.
+
+Podstawa semantyki: oryginalny
+[6502/mpt.asx](https://github.com/pfusik/asap/blob/master/6502/mpt.asx)
+i jego lokalna niezmieniona kompilacja MPT 2.4. Oracle porównuje przed
+wykonaniem instrukcji chwilę dotarcia do R5/INIC2 oraz końcowy KANSMP.
+Osobny test API sprawdza zgodność wartości ze zwykłym krokiem, stałe
+kontrolne 324 cykle przy pierwszym załadowaniu pozycji i 92 do wejścia
+stopu dla standardowego układu, wyczerpanie limitu, odmowy i skończony EOF.
+
+Dodatkowa sonda składa oryginalny player z jedną zmianą ORG we wszystkich
+256 fazach strony. Cztery własne moduły obejmują STOP, zmianę instrumentu,
+skoki między kanałami oraz dopełniane ścieżki: 1024 przypadki, 13312
+wywołań i 3518763 zgodne cykle części sterującej. Tymczasowe źródła,
+binarne playery i moduły nie są dodawane do repozytorium. To niezależny
+oryginalny program uruchomiony na maszynie Sauti, nie dowód sprzętowego
+PCM ani całego harmonogramu odtwarzania.
+
+Odtworzenie:
+
+```sh
+MPT_SEQUENCE_REFERENCE_DIR=/path/to/player make test-atari8-mpt
+python3 tests/probe_atari8_mpt_control_relocation.py build/mpt-regression/reference /path/to/6502/mpt.asx --xasm /path/to/xasm
+```
+
+Sonda wymaga oryginalnego pojedynczego ORG $0500; rozpoznaje go przed
+złożeniem kopii. Ten test potwierdza przesunięcia stron w obecnym modelu,
+nie zgodność dowolnie zmodyfikowanych driverów.
+
+Walidacja zegara sterowania: bramki MPT natywna i PORTABLE=1 — PASS pod
+ASan/UBSan z wykrywaniem wycieków. Szeroki oracle 606 przypadków potwierdza
+140284 przewidziane wejścia R5/STOP MPT/MPD, zachowując wcześniejsze 715895
+identycznych próbek PCM. Przenośny oracle z playerem pod $05EB obejmuje
+574 przypadki (bez dodatkowej puli losowej, po 32 wywołania poza testami
+skończonego końca): 9820 przewidzianych wejść i 1600648 zgodnych cykli.
+Sonda 256 faz ORG daje identyczny wynik na obu zestawach jąder: 13312
+wywołań / 3518763 cykle. Macierz interwałów na wersji przenośnej potwierdza
+935675 próbek PCM w 12 konfiguracjach, także po włączeniu asercji czasu
+sterowania. Składnia skryptów i git diff --check bez błędów. Wspólne
+algorytmy CPU/POKEY/PCM i pozostałe cztery rodziny nie były zmieniane.

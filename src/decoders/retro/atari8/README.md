@@ -6453,3 +6453,32 @@ channel oracle under ASan/UBSan/leak checks, including new public-host
 PCM/seek/reset/explicit-entry cases and existing loop/EOF, v0/v1 and tuning
 regressions. Corpus list comparison and script/whitespace checks pass.
 Shared CPU/POKEY/PCM and the other four families are unchanged.
+
+### Native MPT/MPD PLAY control-prefix timing — 2026-12-10
+
+The private control_clock advances the existing sequencer and predicts
+cycles from PLAY entry to R5 or INIC2 STOP. It includes order loads/jumps,
+byte timers, row commands, instrument selection and note/CZEST setup,
+indexed page penalties and branch crossings. KANSMP is retained because
+its first-note branch affects time even with samples disabled. Value
+updates still use the existing NASM/portable kernels. Failures are
+transactional; finite EOF publishes only existing sequence-end metadata.
+
+This is not first-POKEY-write or full PLAY timing: cyclic instrument
+processing, RANDOM timing, return and IRQ/DMA remain to be predicted.
+MD1/MD2 are explicitly outside this API. The PCM bridge still takes an
+explicit first-write time. No 6502 driver bytes are bundled or executed
+by the native predictor.
+
+The original-player oracle checks R5/STOP arrival and KANSMP. A separate
+xasm-based probe changes only ORG over all 256 code phases: 1024 cases,
+13312 calls and 3518763 exact control-prefix cycles, covering STOP,
+instrument switching, order jumps and padded tracks. See the MPT plan
+for commands and limits; this does not establish hardware PCM conformance.
+
+Validation passes under ASan/UBSan/leak checks for native and PORTABLE=1
+MPT gates. The broad oracle checks 140284 predicted control-prefix arrivals;
+a shorter portable/$05EB run checks 9820 arrivals / 1600648 cycles. Both
+kernel sets pass the all-ORG-phase matrix, and the portable grid oracle
+still matches 935675 PCM frames in 12 configurations. Script/whitespace
+checks pass. No shared CPU/POKEY/PCM or other-family code changed.
