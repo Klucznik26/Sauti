@@ -5,7 +5,15 @@ RFC 6716 / 7845). The range decoder is NASM (`sauti_opus_range.asm`); CELT
 inverse MDCT / window / OLA and de-emphasis are NASM (`sauti_opus_celt_imdct.asm`);
 the CELT comb / pitch post-filter is NASM (`sauti_opus_celt_comb.asm`); Haar,
 renormalise, denormalise-bands and stereo merge are NASM (`sauti_opus_celt_bands.asm`).
-Remaining CELT, SILK, hybrid, and the Ogg container stay in C beside them. Output is 48 kHz
+Spreading (exp-rotation, Hadamard) is NASM (`sauti_opus_celt_spread.asm`); PLC LPC/autocorr/FIR/IIR
+is NASM (`sauti_opus_celt_plc.asm`); PVQ is NASM (`sauti_opus_celt_pvq.asm`); band-energy
+unquant is NASM (`sauti_opus_celt_energy.asm`); bit allocation and TF are NASM
+(`sauti_opus_celt_alloc.asm`); theta / band-split helpers are NASM
+(`sauti_opus_celt_theta.asm`); band-shape decode is NASM
+(`sauti_opus_celt_qband.asm`); anti-collapse is NASM
+(`sauti_opus_celt_collapse.asm`); pitch search is NASM
+(`sauti_opus_celt_pitch.asm`). Remaining CELT (`quant_all_bands` glue, synthesis),
+SILK, hybrid glue, and the Ogg container stay in C beside them. Output is 48 kHz
 interleaved float PCM.
 
 The old player path `src/decoders/modern/sauti_decoder_opus.c` is still an

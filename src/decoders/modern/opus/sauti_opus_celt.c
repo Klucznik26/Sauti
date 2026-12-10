@@ -6,6 +6,7 @@
 #ifdef SAUTI_OPUS_DEBUG
 #include <stdio.h>
 #endif
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -58,46 +59,24 @@ struct SautiOpusCelt {
 /* ---- helpers ---- */
 static int imin(int a,int b){return a<b?a:b;}
 static int imax(int a,int b){return a>b?a:b;}
-static int ilog32(uint32_t v){int n=0;while(v){++n;v>>=1;}return n;}
-static float fexp2(float x){return (float)exp(0.6931471805599453094*(double)x);}
-static int frac_mul16(int a,int b){return (16384+a*b)>>15;}
-
-static uint32_t isqrt32(uint32_t v){
-    uint32_t r=0;
-    int bshift=(ilog32(v)-1)>>1;
-    uint32_t b=1u<<bshift;
-    do{
-        uint32_t t=((r<<1)+b)<<bshift;
-        if(t<=v){v-=t;r+=b;}
-        b>>=1;
-    }while(bshift-->0);
-    return r;
-}
-
-static int16_t bitexact_cos(int16_t x){
-    int32_t tmp=(4096+((int32_t)x*x))>>13;
-    int16_t x2=(int16_t)tmp;
-    x2=(int16_t)((32767-x2)+frac_mul16(x2,(-7651+frac_mul16(x2,(8277+frac_mul16(-626,x2))))));
-    return (int16_t)(1+x2);
-}
-
-static int bitexact_log2tan(int isin,int icos){
-    int lc=ilog32((uint32_t)icos),ls=ilog32((uint32_t)isin);
-    icos<<=15-lc;
-    isin<<=15-ls;
-    return (ls-lc)*(1<<11)+frac_mul16(isin,frac_mul16(isin,-2597)+7932)-frac_mul16(icos,frac_mul16(icos,-2597)+7932);
-}
-
 static uint32_t lcg_rand(uint32_t seed){return 1664525u*seed+1013904223u;}
 
-/* Inverse MDCT, de-emphasis and comb live in NASM (PORTABLE=1: src/portable). */
+/* Inverse MDCT, de-emphasis, comb, bands, spreading, PLC, PVQ, energy, allocation, theta, quant_band, anti-collapse and pitch search live in NASM (PORTABLE=1: src/portable). */
 void sauti_opus_celt_imdct_asm(const MdctSize *ms,unsigned n,const float *in,float *out,const float *window,int overlap,int stride);
 void sauti_opus_celt_deemph_asm(const float *x,float *pcm,int n,int cc,int c,float *mem);
 void sauti_opus_celt_comb_asm(float *y,const float *x,int T0,int T1,int N,float g0,float g1,int tapset0,int tapset1,const float *window,int overlap);
-void sauti_opus_celt_haar1_asm(float *X,int N0,int stride);
 void sauti_opus_celt_renorm_asm(float *X,int N,float gain);
 void sauti_opus_celt_denorm_asm(const float *X,float *freq,const float *bandLogE,int start,int end,int M,int silence);
-void sauti_opus_celt_stereo_merge_asm(float *X,float *Y,float mid,int N);
+void sauti_opus_celt_lpc_asm(float *lpc,const float *ac,int p);
+void sauti_opus_celt_autocorr_asm(const float *x,float *ac,const float *window,int overlap,int lag,int n);
+void sauti_opus_celt_fir_asm(const float *x,const float *num,float *y,int N,int ord);
+void sauti_opus_celt_iir_asm(const float *x,const float *den,float *y_out,int N,int ord,float *mem);
+void sauti_opus_celt_unquant_coarse_asm(int start,int end,float *old,int intra,SautiOpusRange *rd,int C,int LM);
+void sauti_opus_celt_unquant_fine_asm(int start,int end,float *old,const int *fine_quant,SautiOpusRange *rd,int C);
+void sauti_opus_celt_unquant_finalise_asm(int start,int end,float *old,const int *fine_quant,const int *fine_priority,int bits_left,SautiOpusRange *rd,int C);
+int sauti_opus_celt_compute_allocation_asm(int start,int end,const int *offsets,const int *cap,int alloc_trim,int *intensity,int *dual_stereo,int32_t total,int32_t *balance_out,
+                                           int *pulses,int *ebits,int *fine_priority,int C,int LM,SautiOpusRange *rd);
+void sauti_opus_celt_tf_decode_asm(int start,int end,int isTransient,int *tf_res,int LM,SautiOpusRange *rd);
 static void imdct(const MdctSize *ms,unsigned n,const float *in,float *out,const float *window,int overlap,int stride){
     sauti_opus_celt_imdct_asm(ms,n,in,out,window,overlap,stride);
 }
@@ -118,387 +97,29 @@ static int mdct_init(SautiOpusCelt *st,MdctSize *ms,unsigned n){
     return 1;
 }
 
-/* ---- PVQ (RFC 6716 section 4.3.4.1) ---- */
-static void unext(uint32_t *u,unsigned len,uint32_t u0){
-    unsigned j=1;
-    do{
-        uint32_t u1=u[j]+u[j-1]+u0;
-        u[j-1]=u0;
-        u0=u1;
-    }while(++j<len);
-    u[j-1]=u0;
-}
-static void uprev(uint32_t *u,unsigned n,uint32_t u0){
-    unsigned j=1;
-    do{
-        uint32_t u1=u[j]-u[j-1]-u0;
-        u[j-1]=u0;
-        u0=u1;
-    }while(++j<n);
-    u[j-1]=u0;
-}
-static uint32_t pvq_row(unsigned n,unsigned k,uint32_t *u){
-    unsigned len=k+2;
-    u[0]=0;
-    u[1]=1;
-    for(unsigned i=2;i<len;++i)u[i]=(i<<1)-1;
-    for(unsigned i=2;i<n;++i)unext(u+1,k+1,1);
-    return u[k]+u[k+1];
-}
-/* Decodes the pulse vector with `k` pulses in `n` dimensions; returns the energy sum(y^2). */
-static float pvq_decode(int *y,int n,int k,SautiOpusRange *rd){
-    uint32_t u[160];
-    uint32_t idx=sauti_opus_range_uint(rd,pvq_row((unsigned)n,(unsigned)k,u));
-    float yy=0;
-    int j=0;
-    do{
-        uint32_t p=u[k+1];
-        int s=-(idx>=p);
-        idx-=p&(uint32_t)s;
-        int yj=k;
-        p=u[k];
-        while(p>idx)p=u[--k];
-        idx-=p;
-        yj-=k;
-        int val=(yj+s)^s;
-        y[j]=val;
-        yy+=(float)(val*val);
-        uprev(u,(unsigned)k+2,0);
-    }while(++j<n);
-    return yy;
-}
-
-static void exp_rotation1(float *X,int len,int stride,float c,float s){
-    float ms=-s;
-    float *p=X;
-    for(int i=0;i<len-stride;++i){
-        float x1=p[0],x2=p[stride];
-        p[stride]=c*x2+s*x1;
-        *p++=c*x1+ms*x2;
-    }
-    p=&X[len-2*stride-1];
-    for(int i=len-2*stride-1;i>=0;--i){
-        float x1=p[0],x2=p[stride];
-        p[stride]=c*x2+s*x1;
-        *p--=c*x1+ms*x2;
-    }
-}
-static void exp_rotation(float *X,int len,int dir,int stride,int K,int spread){
-    static const int spread_factor[3]={15,10,5};
-    if(2*K>=len||spread==SPREAD_NONE)return;
-    int factor=spread_factor[spread-1];
-    float gain=(float)len/(float)(len+factor*K);
-    float theta=0.5f*gain*gain;
-    float c=(float)cos(0.5*3.14159265358979323846*theta),s=(float)cos(0.5*3.14159265358979323846*(1.0-theta));
-    int stride2=0;
-    if(len>=8*stride){
-        stride2=1;
-        while((stride2*stride2+stride2)*stride+(stride>>2)<len)stride2++;
-    }
-    len/=stride;
-    for(int i=0;i<stride;++i){
-        if(dir<0){
-            if(stride2)exp_rotation1(X+i*len,len,stride2,s,c);
-            exp_rotation1(X+i*len,len,1,c,s);
-        }else{
-            exp_rotation1(X+i*len,len,1,c,-s);
-            if(stride2)exp_rotation1(X+i*len,len,stride2,s,-c);
-        }
-    }
-}
-static unsigned alg_unquant(float *X,int N,int K,int spread,int B,SautiOpusRange *rd,float gain){
-    int iy[256];
-    float yy=pvq_decode(iy,N,K,rd);
-    float g=gain/sqrtf(yy);
-    for(int i=0;i<N;++i)X[i]=g*(float)iy[i];
-    exp_rotation(X,N,-1,B,K,spread);
-    if(B<=1)return 1;
-    int N0=N/B;
-    unsigned cm=0;
-    for(int i=0;i<B;++i){
-        unsigned tmp=0;
-        for(int j=0;j<N0;++j)tmp|=(unsigned)iy[i*N0+j];
-        cm|=(tmp!=0)<<i;
-    }
-    return cm;
-}
+/* ---- PVQ (RFC 6716 section 4.3.4.1) lives in sauti_opus_celt_pvq.asm ---- */
 static void renormalise_vector(float *X,int N,float gain){
     sauti_opus_celt_renorm_asm(X,N,gain);
 }
 
 /* ---- allocation (RFC 6716 section 4.3.3) ---- */
-static int get_pulses(int i){return i<8?i:(8+(i&7))<<((i>>3)-1);}
 static const int16_t *eb(void){return sauti_opus_eband5ms;}
 static int band_width(int i){return eb()[i+1]-eb()[i];}
 
-static int bits2pulses(int band,int LM,int bits){
-    LM++;
-    const uint8_t *cache=sauti_opus_cache_bits+sauti_opus_cache_index[LM*NBANDS+band];
-    int lo=0,hi=cache[0];
-    bits--;
-    for(int i=0;i<LOG_MAX_PSEUDO;++i){
-        int mid=(lo+hi+1)>>1;
-        if((int)cache[mid]>=bits)hi=mid;else lo=mid;
-    }
-    if(bits-(lo==0?-1:(int)cache[lo])<=(int)cache[hi]-bits)return lo;
-    return hi;
-}
-static int pulses2bits(int band,int LM,int pulses){
-    LM++;
-    const uint8_t *cache=sauti_opus_cache_bits+sauti_opus_cache_index[LM*NBANDS+band];
-    return pulses==0?0:cache[pulses]+1;
-}
-
 static int compute_allocation(int start,int end,const int *offsets,const int *cap,int alloc_trim,int *intensity,int *dual_stereo,int32_t total,int32_t *balance_out,
                               int *pulses,int *ebits,int *fine_priority,int C,int LM,SautiOpusRange *rd){
-    int len=NBANDS;
-    int skip_start=start;
-    int bits1[NBANDS],bits2[NBANDS],thresh[NBANDS],trim_offset[NBANDS];
-    if(total<0)total=0;
-    int skip_rsv=total>=1<<BITRES?1<<BITRES:0;
-    total-=skip_rsv;
-    int intensity_rsv=0,dual_stereo_rsv=0;
-    if(C==2){
-        intensity_rsv=sauti_opus_log2_frac[end-start];
-        if(intensity_rsv>total)intensity_rsv=0;
-        else{
-            total-=intensity_rsv;
-            dual_stereo_rsv=total>=1<<BITRES?1<<BITRES:0;
-            total-=dual_stereo_rsv;
-        }
-    }
-    for(int j=start;j<end;++j){
-        thresh[j]=imax(C<<BITRES,(3*band_width(j)<<LM<<BITRES)>>4);
-        trim_offset[j]=C*band_width(j)*(alloc_trim-5-LM)*(end-j-1)*(1<<(LM+BITRES))>>6;
-        if(band_width(j)<<LM==1)trim_offset[j]-=C<<BITRES;
-    }
-    int lo=1,hi=11-1;
-    do{
-        int done=0,psum=0,mid=(lo+hi)>>1;
-        for(int j=end;j-->start;){
-            int N=band_width(j);
-            int bitsj=C*N*sauti_opus_band_allocation[mid*len+j]<<LM>>2;
-            if(bitsj>0)bitsj=imax(0,bitsj+trim_offset[j]);
-            bitsj+=offsets[j];
-            if(bitsj>=thresh[j]||done){
-                done=1;
-                psum+=imin(bitsj,cap[j]);
-            }else if(bitsj>=C<<BITRES)psum+=C<<BITRES;
-        }
-        if(psum>total)hi=mid-1;else lo=mid+1;
-    }while(lo<=hi);
-    hi=lo--;
-    for(int j=start;j<end;++j){
-        int N=band_width(j);
-        int bits1j=C*N*sauti_opus_band_allocation[lo*len+j]<<LM>>2;
-        int bits2j=hi>=11?cap[j]:C*N*sauti_opus_band_allocation[hi*len+j]<<LM>>2;
-        if(bits1j>0)bits1j=imax(0,bits1j+trim_offset[j]);
-        if(bits2j>0)bits2j=imax(0,bits2j+trim_offset[j]);
-        if(lo>0)bits1j+=offsets[j];
-        bits2j+=offsets[j];
-        if(offsets[j]>0)skip_start=j;
-        bits2j=imax(0,bits2j-bits1j);
-        bits1[j]=bits1j;
-        bits2[j]=bits2j;
-    }
-    /* interpolation between the two allocation vectors */
-    int alloc_floor=C<<BITRES;
-    int stereo=C>1;
-    int logM=LM<<BITRES;
-    int lo2=0,hi2=1<<6;
-    int psum;
-    for(int i=0;i<6;++i){
-        int mid=(lo2+hi2)>>1;
-        psum=0;
-        int done=0;
-        for(int j=end;j-->start;){
-            int tmp=bits1[j]+(mid*bits2[j]>>6);
-            if(tmp>=thresh[j]||done){
-                done=1;
-                psum+=imin(tmp,cap[j]);
-            }else if(tmp>=alloc_floor)psum+=alloc_floor;
-        }
-        if(psum>total)hi2=mid;else lo2=mid;
-    }
-    psum=0;
-    int done=0;
-    for(int j=end;j-->start;){
-        int tmp=bits1[j]+(lo2*bits2[j]>>6);
-        if(tmp<thresh[j]&&!done){
-            if(tmp>=alloc_floor)tmp=alloc_floor;else tmp=0;
-        }else done=1;
-        tmp=imin(tmp,cap[j]);
-        pulses[j]=tmp;
-        psum+=tmp;
-    }
-    int codedBands;
-    for(codedBands=end;;codedBands--){
-        int j=codedBands-1;
-        if(j<=skip_start){
-            total+=skip_rsv;
-            break;
-        }
-        int left=total-psum;
-        int percoeff=left/(eb()[codedBands]-eb()[start]);
-        left-=(eb()[codedBands]-eb()[start])*percoeff;
-        int rem=imax(left-(eb()[j]-eb()[start]),0);
-        int bw=eb()[codedBands]-eb()[j];
-        int band_bits=pulses[j]+percoeff*bw+rem;
-        if(band_bits>=imax(thresh[j],alloc_floor+(1<<BITRES))){
-            if(sauti_opus_range_bit_logp(rd,1))break;
-            psum+=1<<BITRES;
-            band_bits-=1<<BITRES;
-        }
-        psum-=pulses[j]+intensity_rsv;
-        if(intensity_rsv>0)intensity_rsv=sauti_opus_log2_frac[j-start];
-        psum+=intensity_rsv;
-        if(band_bits>=alloc_floor){
-            psum+=alloc_floor;
-            pulses[j]=alloc_floor;
-        }else pulses[j]=0;
-    }
-    if(intensity_rsv>0)*intensity=start+(int)sauti_opus_range_uint(rd,(uint32_t)(codedBands+1-start));
-    else *intensity=0;
-    if(*intensity<=start){
-        total+=dual_stereo_rsv;
-        dual_stereo_rsv=0;
-    }
-    if(dual_stereo_rsv>0)*dual_stereo=sauti_opus_range_bit_logp(rd,1);
-    else *dual_stereo=0;
-    int left=total-psum;
-    int percoeff=left/(eb()[codedBands]-eb()[start]);
-    left-=(eb()[codedBands]-eb()[start])*percoeff;
-    for(int j=start;j<codedBands;++j)pulses[j]+=percoeff*band_width(j);
-    for(int j=start;j<codedBands;++j){
-        int tmp=imin(left,band_width(j));
-        pulses[j]+=tmp;
-        left-=tmp;
-    }
-    int balance=0;
-    int j;
-    for(j=start;j<codedBands;++j){
-        int N0=band_width(j),N=N0<<LM;
-        int bit=pulses[j]+balance;
-        int excess;
-        if(N>1){
-            excess=imax(bit-cap[j],0);
-            pulses[j]=bit-excess;
-            int den=C*N+((C==2&&N>2&&!*dual_stereo&&j<*intensity)?1:0);
-            int NClogN=den*(sauti_opus_logn400[j]+logM);
-            int offset=(NClogN>>1)-den*21;
-            if(N==2)offset+=den<<BITRES>>2;
-            if(pulses[j]+offset<den*2<<BITRES)offset+=NClogN>>2;
-            else if(pulses[j]+offset<den*3<<BITRES)offset+=NClogN>>3;
-            ebits[j]=imax(0,pulses[j]+offset+(den<<(BITRES-1)));
-            ebits[j]=(ebits[j]/den)>>BITRES;
-            if(C*ebits[j]>(pulses[j]>>BITRES))ebits[j]=pulses[j]>>stereo>>BITRES;
-            ebits[j]=imin(ebits[j],MAX_FINE_BITS);
-            fine_priority[j]=ebits[j]*(den<<BITRES)>=pulses[j]+offset;
-            pulses[j]-=C*ebits[j]<<BITRES;
-        }else{
-            excess=imax(0,bit-(C<<BITRES));
-            pulses[j]=bit-excess;
-            ebits[j]=0;
-            fine_priority[j]=1;
-        }
-        if(excess>0){
-            int extra_fine=imin(excess>>(stereo+BITRES),MAX_FINE_BITS-ebits[j]);
-            ebits[j]+=extra_fine;
-            int extra_bits=extra_fine*C<<BITRES;
-            fine_priority[j]=extra_bits>=excess-balance;
-            excess-=extra_bits;
-        }
-        balance=excess;
-    }
-    *balance_out=balance;
-    for(;j<end;++j){
-        ebits[j]=pulses[j]>>stereo>>BITRES;
-        pulses[j]=0;
-        fine_priority[j]=ebits[j]<1;
-    }
-    return codedBands;
+    return sauti_opus_celt_compute_allocation_asm(start,end,offsets,cap,alloc_trim,intensity,dual_stereo,total,balance_out,pulses,ebits,fine_priority,C,LM,rd);
 }
 
-/* ---- band energies (RFC 6716 section 4.3.2) ---- */
-static int laplace_decode(SautiOpusRange *rd,unsigned fs,int decay){
-    int val=0;
-    unsigned fl,fm=sauti_opus_range_decode_bin(rd,15);
-    fl=0;
-    if(fm>=fs){
-        val++;
-        fl=fs;
-        unsigned ft=32768-32-fs;
-        fs=(ft*(uint32_t)(16384-decay)>>15)+1;
-        while(fs>1&&fm>=fl+2*fs){
-            fs*=2;
-            fl+=fs;
-            fs=(((fs-2)*(uint32_t)decay)>>15);
-            fs+=1;
-            val++;
-        }
-        if(fs<=1){
-            int di=(int)((fm-fl)>>1);
-            val+=di;
-            fl+=2*(unsigned)di;
-        }
-        if(fm<fl+fs)val=-val;else fl+=fs;
-    }
-    sauti_opus_range_update(rd,fl,fl+fs<32768?fl+fs:32768,32768);
-    return val;
-}
-
+/* ---- band energies (RFC 6716 section 4.3.2) live in sauti_opus_celt_energy.asm ---- */
 static void unquant_coarse_energy(int start,int end,float *old,int intra,SautiOpusRange *rd,int C,int LM){
-    static const uint8_t small_energy_icdf[3]={2,1,0};
-    static const float pred_coef[4]={29440/32768.f,26112/32768.f,21248/32768.f,16384/32768.f};
-    static const float beta_coef[4]={30147/32768.f,22282/32768.f,12124/32768.f,6554/32768.f};
-    const uint8_t *prob_model=sauti_opus_e_prob_model[LM][intra];
-    float prev[2]={0,0},coef,beta;
-    if(intra){coef=0;beta=4915/32768.f;}
-    else{beta=beta_coef[LM];coef=pred_coef[LM];}
-    int32_t budget=(int32_t)rd->storage*8;
-    for(int i=start;i<end;++i){
-        for(int c=0;c<C;++c){
-            int qi;
-            int32_t tell=sauti_opus_range_tell(rd);
-            if(budget-tell>=15){
-                int pi=2*imin(i,20);
-                qi=laplace_decode(rd,(unsigned)prob_model[pi]<<7,prob_model[pi+1]<<6);
-            }else if(budget-tell>=2){
-                qi=sauti_opus_range_icdf(rd,small_energy_icdf,2);
-                qi=(qi>>1)^-(qi&1);
-            }else if(budget-tell>=1)qi=-sauti_opus_range_bit_logp(rd,1);
-            else qi=-1;
-            float q=(float)qi;
-            float *o=&old[i+c*NBANDS];
-            if(*o<-9.f)*o=-9.f;
-            float tmp=coef*(*o)+prev[c]+q;
-            *o=tmp;
-            prev[c]=prev[c]+q-beta*q;
-        }
-    }
+    sauti_opus_celt_unquant_coarse_asm(start,end,old,intra,rd,C,LM);
 }
 static void unquant_fine_energy(int start,int end,float *old,const int *fine_quant,SautiOpusRange *rd,int C){
-    for(int i=start;i<end;++i){
-        if(fine_quant[i]<=0)continue;
-        for(int c=0;c<C;++c){
-            int q2=(int)sauti_opus_range_bits(rd,(unsigned)fine_quant[i]);
-            float offset=((float)q2+.5f)*(float)(1<<(14-fine_quant[i]))*(1.f/16384)-.5f;
-            old[i+c*NBANDS]+=offset;
-        }
-    }
+    sauti_opus_celt_unquant_fine_asm(start,end,old,fine_quant,rd,C);
 }
 static void unquant_energy_finalise(int start,int end,float *old,const int *fine_quant,const int *fine_priority,int bits_left,SautiOpusRange *rd,int C){
-    for(int prio=0;prio<2;++prio){
-        for(int i=start;i<end&&bits_left>=C;++i){
-            if(fine_quant[i]>=MAX_FINE_BITS||fine_priority[i]!=prio)continue;
-            for(int c=0;c<C;++c){
-                int q2=(int)sauti_opus_range_bits(rd,1);
-                float offset=((float)q2-.5f)*(float)(1<<(14-fine_quant[i]-1))*(1.f/16384);
-                old[i+c*NBANDS]+=offset;
-                bits_left--;
-            }
-        }
-    }
+    sauti_opus_celt_unquant_finalise_asm(start,end,old,fine_quant,fine_priority,bits_left,rd,C);
 }
 
 /* ---- band shapes (RFC 6716 section 4.3.4) ---- */
@@ -510,315 +131,24 @@ typedef struct {
 } BandCtx;
 
 typedef struct {int inv,imid,iside,delta,itheta,qalloc;} SplitCtx;
-
-static void haar1(float *X,int N0,int stride){
-    sauti_opus_celt_haar1_asm(X,N0,stride);
-}
-static void deinterleave_hadamard(float *X,int N0,int stride,int hadamard){
-    float tmp[MAX_N];
-    int N=N0*stride;
-    if(hadamard){
-        const int *ordery=sauti_opus_ordery+stride-2;
-        for(int i=0;i<stride;++i)for(int j=0;j<N0;++j)tmp[ordery[i]*N0+j]=X[j*stride+i];
-    }else for(int i=0;i<stride;++i)for(int j=0;j<N0;++j)tmp[i*N0+j]=X[j*stride+i];
-    memcpy(X,tmp,sizeof(float)*(size_t)N);
-}
-static void interleave_hadamard(float *X,int N0,int stride,int hadamard){
-    float tmp[MAX_N];
-    int N=N0*stride;
-    if(hadamard){
-        const int *ordery=sauti_opus_ordery+stride-2;
-        for(int i=0;i<stride;++i)for(int j=0;j<N0;++j)tmp[j*stride+i]=X[ordery[i]*N0+j];
-    }else for(int i=0;i<stride;++i)for(int j=0;j<N0;++j)tmp[j*stride+i]=X[i*N0+j];
-    memcpy(X,tmp,sizeof(float)*(size_t)N);
-}
-
-static int compute_qn(int N,int b,int offset,int pulse_cap,int stereo){
-    static const int16_t exp2_table8[8]={16384,17866,19483,21247,23170,25267,27554,30048};
-    int N2=2*N-1;
-    if(stereo&&N==2)N2--;
-    int qb=(b+N2*offset)/N2;
-    qb=imin(b-pulse_cap-(4<<BITRES),qb);
-    qb=imin(8<<BITRES,qb);
-    if(qb<(1<<BITRES>>1))return 1;
-    int qn=exp2_table8[qb&7]>>(14-(qb>>BITRES));
-    return (qn+1)>>1<<1;
-}
-
-static void compute_theta(BandCtx *ctx,SplitCtx *sctx,int N,int *b,int B,int B0,int LM,int stereo,int *fill){
-    int qn,itheta=0,delta,imid,iside,inv=0;
-    SautiOpusRange *rd=ctx->rd;
-    int i=ctx->i;
-    int pulse_cap=sauti_opus_logn400[i]+LM*(1<<BITRES);
-    int offset=(pulse_cap>>1)-(stereo&&N==2?QTHETA_OFFSET_TWOPHASE:QTHETA_OFFSET);
-    qn=compute_qn(N,*b,offset,pulse_cap,stereo);
-    if(stereo&&i>=ctx->intensity)qn=1;
-    uint32_t tell=sauti_opus_range_tell_frac(rd);
-    if(qn!=1){
-        if(stereo&&N>2){
-            int p0=3,x,x0=qn/2,ft=p0*(x0+1)+x0;
-            int fs=(int)sauti_opus_range_decode(rd,(unsigned)ft);
-            if(fs<(x0+1)*p0)x=fs/p0;else x=x0+1+(fs-(x0+1)*p0);
-            sauti_opus_range_update(rd,(unsigned)(x<=x0?p0*x:(x-1-x0)+(x0+1)*p0),(unsigned)(x<=x0?p0*(x+1):(x-x0)+(x0+1)*p0),(unsigned)ft);
-            itheta=x;
-        }else if(B0>1||stereo){
-            itheta=(int)sauti_opus_range_uint(rd,(uint32_t)qn+1);
-        }else{
-            int fs,fl,ft=((qn>>1)+1)*((qn>>1)+1);
-            int fm=(int)sauti_opus_range_decode(rd,(unsigned)ft);
-            if(fm<((qn>>1)*((qn>>1)+1)>>1)){
-                itheta=((int)isqrt32(8*(uint32_t)fm+1)-1)>>1;
-                fs=itheta+1;
-                fl=itheta*(itheta+1)>>1;
-            }else{
-                itheta=(2*(qn+1)-(int)isqrt32(8*(uint32_t)(ft-fm-1)+1))>>1;
-                fs=qn+1-itheta;
-                fl=ft-((qn+1-itheta)*(qn+2-itheta)>>1);
-            }
-            sauti_opus_range_update(rd,(unsigned)fl,(unsigned)(fl+fs),(unsigned)ft);
-        }
-        itheta=(int)((int32_t)itheta*16384/qn);
-    }else if(stereo){
-        if(*b>2<<BITRES&&ctx->remaining_bits>2<<BITRES)inv=sauti_opus_range_bit_logp(rd,2);
-        else inv=0;
-        if(ctx->disable_inv)inv=0;
-        itheta=0;
-    }
-    int qalloc=(int)(sauti_opus_range_tell_frac(rd)-tell);
-    *b-=qalloc;
-    if(itheta==0){
-        imid=32767;
-        iside=0;
-        *fill&=(1<<B)-1;
-        delta=-16384;
-    }else if(itheta==16384){
-        imid=0;
-        iside=32767;
-        *fill&=((1<<B)-1)<<B;
-        delta=16384;
-    }else{
-        imid=bitexact_cos((int16_t)itheta);
-        iside=bitexact_cos((int16_t)(16384-itheta));
-        delta=frac_mul16((N-1)<<7,bitexact_log2tan(iside,imid));
-    }
-    sctx->inv=inv;
-    sctx->imid=imid;
-    sctx->iside=iside;
-    sctx->delta=delta;
-    sctx->itheta=itheta;
-    sctx->qalloc=qalloc;
-}
-
-static unsigned quant_band_n1(BandCtx *ctx,float *X,float *Y,float *lowband_out){
-    float *x=X;
-    int stereo=Y!=NULL;
-    for(int c=0;c<1+stereo;++c){
-        int sign=0;
-        if(ctx->remaining_bits>=1<<BITRES){
-            sign=(int)sauti_opus_range_bits(ctx->rd,1);
-            ctx->remaining_bits-=1<<BITRES;
-        }
-        x[0]=sign?-1.f:1.f;
-        x=Y;
-    }
-    if(lowband_out)lowband_out[0]=X[0];
-    return 1;
-}
-
-static unsigned quant_partition(BandCtx *ctx,float *X,int N,int b,int B,float *lowband,int LM,float gain,int fill){
-    int i=ctx->i,B0=B;
-    unsigned cm=0;
-    const uint8_t *cache=sauti_opus_cache_bits+sauti_opus_cache_index[(LM+1)*NBANDS+i];
-    if(LM!=-1&&b>cache[cache[0]]+12&&N>2){
-        SplitCtx sctx;
-        float *Y;
-        N>>=1;
-        Y=X+N;
-        LM-=1;
-        if(B==1)fill=(fill&1)|(fill<<1);
-        B=(B+1)>>1;
-        compute_theta(ctx,&sctx,N,&b,B,B0,LM,0,&fill);
-        float mid=(1.f/32768)*(float)sctx.imid,side=(1.f/32768)*(float)sctx.iside;
-        int delta=sctx.delta,itheta=sctx.itheta;
-        if(B0>1&&(itheta&0x3fff)){
-            if(itheta>8192)delta-=delta>>(4-LM);
-            else delta=imin(0,delta+(N<<BITRES>>(5-LM)));
-        }
-        int mbits=imax(0,imin(b,(b-delta)/2)),sbits=b-mbits;
-        ctx->remaining_bits-=sctx.qalloc;
-        float *next_lowband2=lowband?lowband+N:NULL;
-        int32_t rebalance=ctx->remaining_bits;
-        if(mbits>=sbits){
-            cm=quant_partition(ctx,X,N,mbits,B,lowband,LM,gain*mid,fill);
-            rebalance=mbits-(rebalance-ctx->remaining_bits);
-            if(rebalance>3<<BITRES&&itheta!=0)sbits+=rebalance-(3<<BITRES);
-            cm|=quant_partition(ctx,Y,N,sbits,B,next_lowband2,LM,gain*side,fill>>B)<<(B0>>1);
-        }else{
-            cm=quant_partition(ctx,Y,N,sbits,B,next_lowband2,LM,gain*side,fill>>B)<<(B0>>1);
-            rebalance=sbits-(rebalance-ctx->remaining_bits);
-            if(rebalance>3<<BITRES&&itheta!=16384)mbits+=rebalance-(3<<BITRES);
-            cm|=quant_partition(ctx,X,N,mbits,B,lowband,LM,gain*mid,fill);
-        }
-    }else{
-        int q=bits2pulses(i,LM,b);
-        int curr_bits=pulses2bits(i,LM,q);
-        ctx->remaining_bits-=curr_bits;
-        while(ctx->remaining_bits<0&&q>0){
-            ctx->remaining_bits+=curr_bits;
-            q--;
-            curr_bits=pulses2bits(i,LM,q);
-            ctx->remaining_bits-=curr_bits;
-        }
-#ifdef SAUTI_OPUS_DEBUG
-        if(getenv("OPUSDBG"))fprintf(stderr,"L i=%d N=%d b=%d q=%d LM=%d B=%d gain=%.5f\n",i,N,b,q,LM,B,(double)gain);
-#endif
-        if(q!=0){
-            int K=get_pulses(q);
-            cm=alg_unquant(X,N,K,ctx->spread,B,ctx->rd,gain);
-        }else{
-            unsigned cm_mask=(unsigned)((1UL<<B)-1);
-            fill&=(int)cm_mask;
-#ifdef SAUTI_OPUS_DEBUG
-            if(getenv("OPUSDBG"))fprintf(stderr,"Z fill=%x lb=%d seed=%u lb0=%.5f\n",fill,lowband!=NULL,ctx->seed,lowband?(double)lowband[0]:0.0);
-#endif
-            if(!fill){
-                memset(X,0,sizeof(float)*(size_t)N);
-            }else{
-                if(lowband==NULL){
-                    for(int j=0;j<N;++j){
-                        ctx->seed=lcg_rand(ctx->seed);
-                        X[j]=(float)((int32_t)ctx->seed>>20);
-                    }
-                    cm=cm_mask;
-                }else{
-                    for(int j=0;j<N;++j){
-                        ctx->seed=lcg_rand(ctx->seed);
-                        float tmp=(ctx->seed&0x8000)?(1.0f/256):-(1.0f/256);
-                        X[j]=lowband[j]+tmp;
-                    }
-                    cm=(unsigned)fill;
-                }
-                renormalise_vector(X,N,gain);
-            }
-        }
-    }
-    return cm;
-}
+_Static_assert(offsetof(BandCtx,i)==0,"BandCtx.i");
+_Static_assert(offsetof(BandCtx,intensity)==4,"BandCtx.intensity");
+_Static_assert(offsetof(BandCtx,disable_inv)==16,"BandCtx.disable_inv");
+_Static_assert(offsetof(BandCtx,rd)==24,"BandCtx.rd");
+_Static_assert(offsetof(BandCtx,remaining_bits)==32,"BandCtx.remaining_bits");
+_Static_assert(offsetof(BandCtx,seed)==36,"BandCtx.seed");
+_Static_assert(sizeof(BandCtx)==40,"BandCtx");
+_Static_assert(sizeof(SplitCtx)==24,"SplitCtx");
+unsigned sauti_opus_celt_quant_band_asm(BandCtx *ctx,float *X,int N,int b,int B,float *lowband,int LM,float *lowband_out,float gain,float *lowband_scratch,int fill);
+unsigned sauti_opus_celt_quant_band_stereo_asm(BandCtx *ctx,float *X,float *Y,int N,int b,int B,float *lowband,int LM,float *lowband_out,float *lowband_scratch,int fill);
+void sauti_opus_celt_anti_collapse_asm(float *X_,const uint8_t *collapse_masks,int LM,int C,int size,int start,int end,const float *logE,const float *prev1logE,const float *prev2logE,const int *pulses,uint32_t seed);
 
 static unsigned quant_band(BandCtx *ctx,float *X,int N,int b,int B,float *lowband,int LM,float *lowband_out,float gain,float *lowband_scratch,int fill){
-    static const uint8_t bit_interleave_table[16]={0,1,1,1,2,3,3,3,2,3,3,3,2,3,3,3};
-    static const uint8_t bit_deinterleave_table[16]={0x00,0x03,0x0C,0x0F,0x30,0x33,0x3C,0x3F,0xC0,0xC3,0xCC,0xCF,0xF0,0xF3,0xFC,0xFF};
-    int N0=N,N_B=N,N_B0,B0=B,time_divide=0,recombine=0;
-    unsigned cm;
-    int tf_change=ctx->tf_change;
-    int longBlocks=B0==1;
-    N_B/=B;
-    if(N==1)return quant_band_n1(ctx,X,NULL,lowband_out);
-    if(tf_change>0)recombine=tf_change;
-    if(lowband_scratch&&lowband&&(recombine||((N_B&1)==0&&tf_change<0)||B0>1)){
-        memcpy(lowband_scratch,lowband,sizeof(float)*(size_t)N);
-        lowband=lowband_scratch;
-    }
-    for(int k=0;k<recombine;++k){
-        if(lowband)haar1(lowband,N>>k,1<<k);
-        fill=bit_interleave_table[fill&0xF]|bit_interleave_table[fill>>4]<<2;
-    }
-    B>>=recombine;
-    N_B<<=recombine;
-    while((N_B&1)==0&&tf_change<0){
-        if(lowband)haar1(lowband,N_B,B);
-        fill|=fill<<B;
-        B<<=1;
-        N_B>>=1;
-        time_divide++;
-        tf_change++;
-    }
-    B0=B;
-    N_B0=N_B;
-    if(B0>1){
-        if(lowband)deinterleave_hadamard(lowband,N_B>>recombine,B0<<recombine,longBlocks);
-    }
-    cm=quant_partition(ctx,X,N,b,B,lowband,LM,gain,fill);
-    if(B0>1)interleave_hadamard(X,N_B>>recombine,B0<<recombine,longBlocks);
-    N_B=N_B0;
-    B=B0;
-    for(int k=0;k<time_divide;++k){
-        B>>=1;
-        N_B<<=1;
-        cm|=cm>>B;
-        haar1(X,N_B,B);
-    }
-    for(int k=0;k<recombine;++k){
-        cm=bit_deinterleave_table[cm];
-        haar1(X,N0>>k,1<<k);
-    }
-    B<<=recombine;
-    if(lowband_out){
-        float n=sqrtf((float)N0);
-        for(int j=0;j<N0;++j)lowband_out[j]=n*X[j];
-    }
-    cm&=(1u<<B)-1;
-    return cm;
-}
-
-static void stereo_merge(float *X,float *Y,float mid,int N){
-    sauti_opus_celt_stereo_merge_asm(X,Y,mid,N);
+    return sauti_opus_celt_quant_band_asm(ctx,X,N,b,B,lowband,LM,lowband_out,gain,lowband_scratch,fill);
 }
 
 static unsigned quant_band_stereo(BandCtx *ctx,float *X,float *Y,int N,int b,int B,float *lowband,int LM,float *lowband_out,float *lowband_scratch,int fill){
-    SplitCtx sctx;
-    unsigned cm;
-    int orig_fill,mbits,sbits;
-    if(N==1)return quant_band_n1(ctx,X,Y,lowband_out);
-    orig_fill=fill;
-    compute_theta(ctx,&sctx,N,&b,B,B,LM,1,&fill);
-    int inv=sctx.inv,delta=sctx.delta,itheta=sctx.itheta,qalloc=sctx.qalloc;
-    float mid=(1.f/32768)*(float)sctx.imid,side=(1.f/32768)*(float)sctx.iside;
-    if(N==2){
-        int sign=0;
-        mbits=b;
-        sbits=0;
-        if(itheta!=0&&itheta!=16384)sbits=1<<BITRES;
-        mbits-=sbits;
-        int c=itheta>8192;
-        ctx->remaining_bits-=qalloc+sbits;
-        float *x2=c?Y:X,*y2=c?X:Y;
-        if(sbits)sign=(int)sauti_opus_range_bits(ctx->rd,1);
-        sign=1-2*sign;
-        cm=quant_band(ctx,x2,N,mbits,B,lowband,LM,lowband_out,1.f,lowband_scratch,orig_fill);
-        y2[0]=-sign*x2[1];
-        y2[1]=sign*x2[0];
-        X[0]=mid*X[0];
-        X[1]=mid*X[1];
-        Y[0]=side*Y[0];
-        Y[1]=side*Y[1];
-        float tmp=X[0];
-        X[0]=tmp-Y[0];
-        Y[0]=tmp+Y[0];
-        tmp=X[1];
-        X[1]=tmp-Y[1];
-        Y[1]=tmp+Y[1];
-    }else{
-        int32_t rebalance;
-        mbits=imax(0,imin(b,(b-delta)/2));
-        sbits=b-mbits;
-        ctx->remaining_bits-=qalloc;
-        rebalance=ctx->remaining_bits;
-        if(mbits>=sbits){
-            cm=quant_band(ctx,X,N,mbits,B,lowband,LM,lowband_out,1.f,lowband_scratch,fill);
-            rebalance=mbits-(rebalance-ctx->remaining_bits);
-            if(rebalance>3<<BITRES&&itheta!=0)sbits+=rebalance-(3<<BITRES);
-            cm|=quant_band(ctx,Y,N,sbits,B,NULL,LM,NULL,side,NULL,fill>>B);
-        }else{
-            cm=quant_band(ctx,Y,N,sbits,B,NULL,LM,NULL,side,NULL,fill>>B);
-            rebalance=sbits-(rebalance-ctx->remaining_bits);
-            if(rebalance>3<<BITRES&&itheta!=16384)mbits+=rebalance-(3<<BITRES);
-            cm|=quant_band(ctx,X,N,mbits,B,lowband,LM,lowband_out,1.f,lowband_scratch,fill);
-        }
-        stereo_merge(X,Y,mid,N);
-    }
-    if(inv)for(int j=0;j<N;++j)Y[j]=-Y[j];
-    return cm;
+    return sauti_opus_celt_quant_band_stereo_asm(ctx,X,Y,N,b,B,lowband,LM,lowband_out,lowband_scratch,fill);
 }
 
 static void quant_all_bands(int start,int end,float *X_,float *Y_,uint8_t *collapse_masks,const int *pulses,int shortBlocks,int spread,int dual_stereo,int intensity,
@@ -902,37 +232,7 @@ static void quant_all_bands(int start,int end,float *X_,float *Y_,uint8_t *colla
 
 static void anti_collapse(float *X_,const uint8_t *collapse_masks,int LM,int C,int size,int start,int end,const float *logE,const float *prev1logE,const float *prev2logE,
                           const int *pulses,uint32_t seed){
-    for(int i=start;i<end;++i){
-        int N0=band_width(i);
-        int depth=(1+pulses[i])/N0>>LM;
-        float thresh=.5f*fexp2(-.125f*(float)depth);
-        float sqrt_1=1.f/sqrtf((float)(N0<<LM));
-        for(int c=0;c<C;++c){
-            float prev1=prev1logE[c*NBANDS+i],prev2=prev2logE[c*NBANDS+i];
-            if(C==1){
-                if(prev1logE[NBANDS+i]>prev1)prev1=prev1logE[NBANDS+i];
-                if(prev2logE[NBANDS+i]>prev2)prev2=prev2logE[NBANDS+i];
-            }
-            float Ediff=logE[c*NBANDS+i]-(prev1<prev2?prev1:prev2);
-            if(Ediff<0)Ediff=0;
-            float r=2.f*fexp2(-Ediff);
-            if(LM==3)r*=1.41421356f;
-            if(thresh<r)r=thresh;
-            r=r*sqrt_1;
-            float *X=X_+c*size+(sauti_opus_eband5ms[i]<<LM);
-            int renormalize=0;
-            for(int k=0;k<1<<LM;++k){
-                if(!(collapse_masks[i*C+c]&1<<k)){
-                    for(int j=0;j<N0;++j){
-                        seed=lcg_rand(seed);
-                        X[(j<<LM)+k]=(seed&0x8000)?r:-r;
-                    }
-                    renormalize=1;
-                }
-            }
-            if(renormalize)renormalise_vector(X,N0<<LM,1.f);
-        }
-    }
+    sauti_opus_celt_anti_collapse_asm(X_,collapse_masks,LM,C,size,start,end,logE,prev1logE,prev2logE,pulses,seed);
 }
 
 /* ---- synthesis ---- */
@@ -972,198 +272,33 @@ static void comb_filter(float *y,const float *x,int T0,int T1,int N,float g0,flo
 }
 
 static void tf_decode(int start,int end,int isTransient,int *tf_res,int LM,SautiOpusRange *rd){
-    int curr=0,tf_changed=0,logp=isTransient?2:4;
-    uint32_t budget=rd->storage*8,tell=(uint32_t)sauti_opus_range_tell(rd);
-    int tf_select_rsv=LM>0&&tell+(uint32_t)logp+1<=budget;
-    budget-=(uint32_t)tf_select_rsv;
-    for(int i=start;i<end;++i){
-        if(tell+(uint32_t)logp<=budget){
-            curr^=sauti_opus_range_bit_logp(rd,(unsigned)logp);
-            tell=(uint32_t)sauti_opus_range_tell(rd);
-            tf_changed|=curr;
-        }
-        tf_res[i]=curr;
-        logp=isTransient?4:5;
-    }
-    int tf_select=0;
-    if(tf_select_rsv&&sauti_opus_tf_select[LM][4*isTransient+0+tf_changed]!=sauti_opus_tf_select[LM][4*isTransient+2+tf_changed])tf_select=sauti_opus_range_bit_logp(rd,1);
-    for(int i=start;i<end;++i)tf_res[i]=sauti_opus_tf_select[LM][4*isTransient+2*tf_select+tf_res[i]];
+    sauti_opus_celt_tf_decode_asm(start,end,isTransient,tf_res,LM,rd);
 }
 
 /* ---- packet loss concealment (RFC 6716 section 4.4) ---- */
-#define PLC_PITCH_LAG_MAX 720
-#define PLC_PITCH_LAG_MIN 100
 #define CELT_LPC_ORDER 24
 
 static void celt_lpc(float *lpc,const float *ac,int p){
-    float error=ac[0];
-    memset(lpc,0,sizeof(float)*(size_t)p);
-    if(ac[0]>1e-10f){
-        for(int i=0;i<p;++i){
-            float rr=0;
-            for(int j=0;j<i;++j)rr+=lpc[j]*ac[i-j];
-            rr+=ac[i+1];
-            float r=-rr/error;
-            lpc[i]=r;
-            for(int j=0;j<((i+1)>>1);++j){
-                float t1=lpc[j],t2=lpc[i-1-j];
-                lpc[j]=t1+r*t2;
-                lpc[i-1-j]=t2+r*t1;
-            }
-            error=error-r*r*error;
-            if(error<=.001f*ac[0])break;
-        }
-    }
+    sauti_opus_celt_lpc_asm(lpc,ac,p);
 }
 
 /* autocorrelation of x[0..n) for lags 0..lag, the first and last `overlap` samples weighted by the window.  The sums are split like the reference does (the bulk, then the tail) so that
  * the rounding is the same: the concealment filters are sensitive to it. */
 static void celt_autocorr(const float *x,float *ac,const float *window,int overlap,int lag,int n){
-    float xx[DECODE_BUFFER];
-    const float *xp=x;
-    int fastN=n-lag;
-    if(overlap){
-        for(int i=0;i<n;++i)xx[i]=x[i];
-        for(int i=0;i<overlap;++i){xx[i]=x[i]*window[i];xx[n-i-1]=x[n-i-1]*window[i];}
-        xp=xx;
-    }
-    for(int k=0;k<=lag;++k){
-        float a=0,d=0;
-        for(int j=0;j<fastN;++j)a+=xp[j]*xp[j+k];
-        for(int i=k+fastN;i<n;++i)d+=xp[i]*xp[i-k];
-        ac[k]=a+d;
-    }
+    sauti_opus_celt_autocorr_asm(x,ac,window,overlap,lag,n);
 }
 
 static void celt_fir(const float *x,const float *num,float *y,int N,int ord){
-    for(int i=0;i<N;++i){
-        float sum=x[i];
-        for(int j=0;j<ord;++j)sum+=num[ord-j-1]*x[i+j-ord];
-        y[i]=sum;
-    }
+    sauti_opus_celt_fir_asm(x,num,y,N,ord);
 }
 
 static void celt_iir(const float *x,const float *den,float *y_out,int N,int ord,float *mem){
-    float rden[CELT_LPC_ORDER],y[MAX_N+OVERLAP+CELT_LPC_ORDER];
-    int i;
-    for(i=0;i<ord;++i)rden[i]=den[ord-i-1];
-    for(i=0;i<ord;++i)y[i]=-mem[ord-i-1];
-    for(;i<N+ord;++i)y[i]=0;
-    for(i=0;i<N-3;i+=4){
-        float sum[4];
-        for(int k=0;k<4;++k){
-            sum[k]=x[i+k];
-            for(int j=0;j<ord;++j)sum[k]+=rden[j]*y[i+k+j];
-        }
-        y[i+ord]=-sum[0];
-        y_out[i]=sum[0];
-        sum[1]+=y[i+ord]*den[0];
-        y[i+ord+1]=-sum[1];
-        y_out[i+1]=sum[1];
-        sum[2]+=y[i+ord+1]*den[0];
-        sum[2]+=y[i+ord]*den[1];
-        y[i+ord+2]=-sum[2];
-        y_out[i+2]=sum[2];
-        sum[3]+=y[i+ord+2]*den[0];
-        sum[3]+=y[i+ord+1]*den[1];
-        sum[3]+=y[i+ord]*den[2];
-        y[i+ord+3]=-sum[3];
-        y_out[i+3]=sum[3];
-    }
-    for(;i<N;++i){
-        float sum=x[i];
-        for(int j=0;j<ord;++j)sum-=rden[j]*y[i+j];
-        y[i+ord]=sum;
-        y_out[i]=sum;
-    }
-    for(i=0;i<ord;++i)mem[i]=y_out[N-i-1];
+    sauti_opus_celt_iir_asm(x,den,y_out,N,ord,mem);
 }
 
-static void find_best_pitch(const float *xcorr,const float *y,int len,int max_pitch,int *best_pitch){
-    float Syy=1,best_num[2]={-1,-1},best_den[2]={0,0};
-    best_pitch[0]=0;
-    best_pitch[1]=1;
-    for(int j=0;j<len;++j)Syy+=y[j]*y[j];
-    for(int i=0;i<max_pitch;++i){
-        if(xcorr[i]>0){
-            float x16=xcorr[i]*1e-12f,num=x16*x16;
-            if(num*best_den[1]>best_num[1]*Syy){
-                if(num*best_den[0]>best_num[0]*Syy){
-                    best_num[1]=best_num[0];best_den[1]=best_den[0];best_pitch[1]=best_pitch[0];
-                    best_num[0]=num;best_den[0]=Syy;best_pitch[0]=i;
-                }else{
-                    best_num[1]=num;best_den[1]=Syy;best_pitch[1]=i;
-                }
-            }
-        }
-        Syy+=y[i+len]*y[i+len]-y[i]*y[i];
-        if(Syy<1)Syy=1;
-    }
-}
-
-static void pitch_downsample(float *const x[2],float *x_lp,int len,int C){
-    float ac[5],lpc[4],lpc2[5],tmp=1.f,c1=.8f;
-    for(int i=1;i<len>>1;++i)x_lp[i]=.25f*x[0][2*i-1]+.25f*x[0][2*i+1]+.5f*x[0][2*i];
-    x_lp[0]=.25f*x[0][1]+.5f*x[0][0];
-    if(C==2){
-        for(int i=1;i<len>>1;++i)x_lp[i]+=.25f*x[1][2*i-1]+.25f*x[1][2*i+1]+.5f*x[1][2*i];
-        x_lp[0]+=.25f*x[1][1]+.5f*x[1][0];
-    }
-    celt_autocorr(x_lp,ac,NULL,0,4,len>>1);
-    ac[0]*=1.0001f;
-    for(int i=1;i<=4;++i)ac[i]-=ac[i]*(.008f*(float)i)*(.008f*(float)i);
-    celt_lpc(lpc,ac,4);
-    for(int i=0;i<4;++i){tmp=.9f*tmp;lpc[i]=lpc[i]*tmp;}
-    lpc2[0]=lpc[0]+.8f;
-    lpc2[1]=lpc[1]+c1*lpc[0];
-    lpc2[2]=lpc[2]+c1*lpc[1];
-    lpc2[3]=lpc[3]+c1*lpc[2];
-    lpc2[4]=c1*lpc[3];
-    {
-        float m0=0,m1=0,m2=0,m3=0,m4=0;
-        for(int i=0;i<len>>1;++i){
-            float sum=x_lp[i];
-            sum+=lpc2[0]*m0;sum+=lpc2[1]*m1;sum+=lpc2[2]*m2;sum+=lpc2[3]*m3;sum+=lpc2[4]*m4;
-            m4=m3;m3=m2;m2=m1;m1=m0;m0=x_lp[i];
-            x_lp[i]=sum;
-        }
-    }
-}
-
-static int pitch_search(const float *x_lp,const float *y,int len,int max_pitch){
-    float x_lp4[DECODE_BUFFER/4],y_lp4[DECODE_BUFFER/4+64],xcorr[DECODE_BUFFER/4];
-    int best_pitch[2]={0,0},lag=len+max_pitch,offset;
-    for(int j=0;j<len>>2;++j)x_lp4[j]=x_lp[2*j];
-    for(int j=0;j<lag>>2;++j)y_lp4[j]=y[2*j];
-    for(int i=0;i<max_pitch>>2;++i){
-        float sum=0;
-        for(int j=0;j<len>>2;++j)sum+=x_lp4[j]*y_lp4[i+j];
-        xcorr[i]=sum;
-    }
-    find_best_pitch(xcorr,y_lp4,len>>2,max_pitch>>2,best_pitch);
-    for(int i=0;i<max_pitch>>1;++i){
-        xcorr[i]=0;
-        if(abs(i-2*best_pitch[0])>2&&abs(i-2*best_pitch[1])>2)continue;
-        float sum=0;
-        for(int j=0;j<len>>1;++j)sum+=x_lp[j]*y[i+j];
-        xcorr[i]=sum<-1.f?-1.f:sum;
-    }
-    find_best_pitch(xcorr,y,len>>1,max_pitch>>1,best_pitch);
-    if(best_pitch[0]>0&&best_pitch[0]<(max_pitch>>1)-1){
-        float a=xcorr[best_pitch[0]-1],b=xcorr[best_pitch[0]],c=xcorr[best_pitch[0]+1];
-        if(c-a>.7f*(b-a))offset=1;
-        else if(a-c>.7f*(b-c))offset=-1;
-        else offset=0;
-    }else offset=0;
-    return 2*best_pitch[0]-offset;
-}
-
+int sauti_opus_celt_plc_pitch_search_asm(float *const decode_mem[2],int C);
 static int celt_plc_pitch_search(float *const decode_mem[2],int C){
-    float lp_pitch_buf[DECODE_BUFFER>>1];
-    int pitch_index;
-    pitch_downsample(decode_mem,lp_pitch_buf,DECODE_BUFFER,C);
-    pitch_index=pitch_search(lp_pitch_buf+(PLC_PITCH_LAG_MAX>>1),lp_pitch_buf,DECODE_BUFFER-PLC_PITCH_LAG_MAX,PLC_PITCH_LAG_MAX-PLC_PITCH_LAG_MIN);
-    return PLC_PITCH_LAG_MAX-pitch_index;
+    return sauti_opus_celt_plc_pitch_search_asm(decode_mem,C);
 }
 
 static void prefilter_and_fold(SautiOpusCelt *st,int N){
@@ -1178,7 +313,7 @@ static void prefilter_and_fold(SautiOpusCelt *st,int N){
 
 static void celt_decode_lost(SautiOpusCelt *st,int N,int LM){
     int C=(int)st->channels;
-    float *decode_mem[2],*out_syn[2];
+    float *decode_mem[2]={0},*out_syn[2]={0};
     float *oldBandE=st->old_band_e,*oldLogE=st->old_log_e,*backgroundLogE=st->background_log_e;
     int start=st->start,loss_duration=st->loss_duration,noise_based;
     (void)oldLogE;
@@ -1343,7 +478,7 @@ int sauti_opus_celt_decode(SautiOpusCelt *st,SautiOpusRange *rd,size_t len,int s
     int C=(int)stream_channels,CC=(int)st->channels;
     int M=1<<LM,N=M*SHORT_MDCT;
     int effEnd=end>NBANDS?NBANDS:end;
-    float *decode_mem[2],*out_syn[2];
+    float *decode_mem[2]={0},*out_syn[2]={0};
     st->start=start;
     st->end=end;
     int silence,isTransient=0,shortBlocks;

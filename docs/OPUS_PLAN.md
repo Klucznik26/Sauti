@@ -31,5 +31,14 @@ Koder zakresu (RFC 6716 §4.1) jest w NASM: `src/decoders/modern/opus/sauti_opus
 CELT inverse MDCT (rekurencyjne FFT 2/3/4/5, okno, OLA) i de-emfaza: `sauti_opus_celt_imdct.asm` + `src/portable/sauti_opus_celt_imdct_portable.c`.
 CELT comb / pitch post-filter: `sauti_opus_celt_comb.asm` + `src/portable/sauti_opus_celt_comb_portable.c`.
 CELT Haar, renormalizacja, denormalizacja pasm i stereo merge: `sauti_opus_celt_bands.asm` + `src/portable/sauti_opus_celt_bands_portable.c`.
+CELT spreading (exp-rotation, Hadamard): `sauti_opus_celt_spread.asm` + `src/portable/sauti_opus_celt_spread_portable.c`.
+CELT PLC (LPC, autokorelacja, FIR, IIR): `sauti_opus_celt_plc.asm` + `src/portable/sauti_opus_celt_plc_portable.c`.
+CELT PVQ: `sauti_opus_celt_pvq.asm` + `src/portable/sauti_opus_celt_pvq_portable.c`.
+CELT energia pasm (Laplace, coarse/fine/finalise): `sauti_opus_celt_energy.asm` + `src/portable/sauti_opus_celt_energy_portable.c`.
+CELT alokacja bitów, bits2pulses/pulses2bits i TF: `sauti_opus_celt_alloc.asm` + `src/portable/sauti_opus_celt_alloc_portable.c`.
+CELT theta / compute_qn / bitexact cos-tan: `sauti_opus_celt_theta.asm` + `src/portable/sauti_opus_celt_theta_portable.c`.
+CELT kształt pasm (`quant_band*`, `quant_partition`): `sauti_opus_celt_qband.asm` + `src/portable/sauti_opus_celt_qband_portable.c`.
+CELT anti-collapse: `sauti_opus_celt_collapse.asm` + `src/portable/sauti_opus_celt_collapse_portable.c`.
+CELT pitch search (downsample / 4× i 2× korelacja / PLC): `sauti_opus_celt_pitch.asm` + `src/portable/sauti_opus_celt_pitch_portable.c`.
 Test: `make test-opus` (fixtury `tests/data/opus`, fuzz rdzenia, uszkodzenia). Narzędzia lokalne (poza repo): generator losowych trybów na libopus.
-Zostaje: reszta CELT (energia, PVQ, Haar/Hadamard, PLC LPC) i SILK w NASM; rodzina odwzorowania 1/255 (multistream, samodzielnie ograniczane pakiety są już w parserze), FEC z LBRR przy dziurach w Ogg.
+Zostaje: reszta CELT (`quant_all_bands` jako klej, synteza) i SILK w NASM; rodzina odwzorowania 1/255 (multistream, samodzielnie ograniczane pakiety są już w parserze), FEC z LBRR przy dziurach w Ogg.
