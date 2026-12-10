@@ -182,6 +182,10 @@ done
 if [ -n "${RMT_CLOCK_CORPUS:-}" ]; then
     "$PYTHON" tests/probe_atari8_rmt_clock_corpus.py "$RMT_CLOCK_CORPUS" "$out/registers" --frames "${RMT_CLOCK_CORPUS_FRAMES:-1000}"
 fi
+discovery_asap=${RMT_DISCOVERY_ASAPSCAN:-${RMT_ASAPSCAN:-}}
+if [ -n "$discovery_asap" ]; then
+    "$PYTHON" tests/probe_atari8_rmt_silent_channels.py "$out/atari8_rmt" "$out/registers" "$discovery_asap"
+fi
 "$PYTHON" tests/test_atari8_rmt_empty_resume.py "$out/mono.rmt" "$out/atari8_rmt_cycle" "$out/registers"
 "$PYTHON" tests/test_atari8_rmt_initial_empty.py "$out/registers"
 "$PYTHON" tests/test_atari8_rmt_tables.py "$out/mono.rmt"

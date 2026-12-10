@@ -607,12 +607,14 @@ static size_t legacy_default_line(const Atari8RmtInfo *info)
     return present ? 2u : 0u;
 }
 
-/* A repeating sequence without notes or nonzero track-volume events cannot
- * sound when entered from a fresh player. Keep uncertain layouts as candidates. */
+/* A repeating sequence needs a note and nonzero track-volume evidence in
+ * the same channel to sound from a fresh player. Evidence may span patterns.
+ * Keep uncertain layouts as candidates. */
 static bool silent_sequence_loop(const Atari8RmtInfo *info, size_t offset)
 {
     uint8_t visited[8192]={0};
-    bool pattern_seen=false, note_seen=false, nonzero_volume_seen=false;
+    bool pattern_seen=false;
+    uint8_t note_channels=0,nonzero_volume_channels=0;
     if (!info->track_length || info->track_length>=256u) return false;
     for (unsigned steps=0;steps<256u;++steps) {
         Atari8RmtSequenceLine line;
@@ -620,7 +622,7 @@ static bool silent_sequence_loop(const Atari8RmtInfo *info, size_t offset)
         /* Repeated jumps can be a non-progressing error rather than a
          * playable loop, so only classify a repeated pattern as silent. */
         if (visited[offset/8u]&(1u<<(offset%8u)))
-            return pattern_seen && !line.is_jump && !(note_seen && nonzero_volume_seen);
+            return pattern_seen && !line.is_jump && !(note_channels & nonzero_volume_channels);
         visited[offset/8u]|=(uint8_t)(1u<<(offset%8u));
         if (line.is_jump) {
             /* A jump in a later channel can change earlier channel state. */
@@ -640,9 +642,12 @@ static bool silent_sequence_loop(const Atari8RmtInfo *info, size_t offset)
                 Atari8RmtRow event;
                 if (atari8_rmt_track_next_row(&cursor,&event)!=ATARI8_RMT_OK) return false;
                 if (event.has_event) {
-                    if (event.event.type==ATARI8_RMT_NOTE) note_seen=true;
-                    if (event.event.volume) nonzero_volume_seen=true;
-                    if (note_seen && nonzero_volume_seen) return false;
+                    if (event.event.type==ATARI8_RMT_NOTE) note_channels|=(uint8_t)(1u<<ch);
+                    if (event.event.volume) nonzero_volume_channels|=(uint8_t)(1u<<ch);
+                    /* Track volume belongs to its channel; another channel's
+                     * volume-only event cannot activate this note. Retain the
+                     * masks across patterns for continuing instruments. */
+                    if (note_channels & nonzero_volume_channels) return false;
                 }
                 if (event.ended) break;
             }

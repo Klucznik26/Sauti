@@ -555,6 +555,37 @@ static void test_silent_multi_pattern_loop(void)
           songs.start_lines[1]==2);
 }
 
+/* A note at zero track volume and a volume-only event in another channel
+ * do not form an audible entry. Same-channel events across patterns do. */
+static void test_silent_channel_association(void)
+{
+    unsigned cases=0;
+    for(unsigned stereo=0;stereo<2;++stereo){
+        unsigned channels=stereo?8u:4u;
+        for(unsigned note=0;note<channels;++note)for(unsigned volume=0;volume<channels;++volume){
+            uint8_t p[128],*m=p+6;Atari8RmtInfo info;Atari8RmtSubsongs songs;
+            (void)module(p,stereo!=0,false);m[4]=4;
+            word(m+14,0x4024);word(p+4,0x4024+4u*channels+3u);
+            m[0x14]=0x1a;m[0x15]=0x1d;m[0x16]=0x20;
+            m[0x17]=m[0x18]=m[0x19]=0x40;
+            const uint8_t tracks[]={0,0,255,253,3,255,192,3,255};
+            memcpy(m+0x1a,tracks,sizeof tracks);
+            memset(m+0x24,255,4u*channels+4u);
+            m[0x24+note]=0;m[0x24+channels+volume]=1;
+            uint8_t *jump=m+0x24+2u*channels;jump[0]=254;jump[1]=0;word(jump+2,0x4024);
+            m[0x24+3u*channels]=2;
+            jump=m+0x24+4u*channels;jump[0]=254;jump[1]=3;word(jump+2,0x4024+3u*channels);
+            CHECK(atari8_rmt_parse(p,6u+0x24u+4u*channels+4u,&info)==ATARI8_RMT_OK);
+            CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK);
+            CHECK(songs.count==(note==volume?2u:1u));
+            CHECK(songs.start_lines[0]==(note==volume?0u:3u));
+            CHECK(atari8_rmt_default_line(&info)==songs.start_lines[0]);
+            ++cases;
+        }
+    }
+    printf("PASS: RMT silent entry association: %u mono/stereo channel pairs and multi-pattern loops\n",cases);
+}
+
 static void test_leading_silent_loop(void)
 {
     uint8_t p[128], *m=p+6;
@@ -1304,7 +1335,7 @@ int main(int argc, char **argv)
     test_sequence_address_bounds();
     test_empty_track_resume();
     test_subsongs(); test_extended_subsongs();
-    test_silent_subsong_loop();
+    test_silent_subsong_loop(); test_silent_channel_association();
     test_silent_multi_pattern_loop();
     test_leading_silent_loop();
     test_instruments();

@@ -6423,3 +6423,33 @@ start, the broad oracle matches 715895 PCM frames; the 12-case grid matches
 935675 frames in native/base-player and portable/relocated-player builds.
 This replaces the diagnostic CPU-seeded initial phase, explaining changed
 frame totals from the earlier milestone. Script and whitespace checks pass.
+
+### RMT silent-entry channel association — 2026-12-10
+
+Silent-loop inference now associates note and nonzero track-volume evidence
+within a channel. It previously combined a zero-volume note in one channel
+with a volume-only event in another, retaining a silent candidate. Per-channel
+masks persist across patterns, preserving audible same-channel continuations.
+The 80-pair mono/stereo regression fails on the previous implementation.
+
+An optional original-player oracle checks all 80 channel pairs: 68 silent
+entries omitted, 12 continuations retained, 9472 identical register rows.
+It renders explicit entries through a verified single-song SAP INIT wrapper,
+not ASAP's own song-count heuristic (which can also count the silent entry).
+All AUDC volume bits are zero in the omitted loops. External player code
+is not bundled. Set RMT_DISCOVERY_ASAPSCAN to enable this oracle alone.
+The ordinary RMT_ASAPSCAN also enables it.
+
+Public-host tests cover automatic/explicit entry PCM, count/start-line tags,
+seek/reset, and continued access to the silent entry via explicit start_line.
+No oscillator, mixer or timing algorithm changed. Full entry lists on 1534
+local ASMA modules are unchanged; four enumeration failures remain, including
+04759 (already excluded from the comparable corpus). The two known padding/
+trailing-data count differences 03151/03527 remain unresolved. These list
+checks do not add full-song or hardware PCM conformance evidence.
+
+Validation passes for the complete RMT gate with the original-player
+channel oracle under ASan/UBSan/leak checks, including new public-host
+PCM/seek/reset/explicit-entry cases and existing loop/EOF, v0/v1 and tuning
+regressions. Corpus list comparison and script/whitespace checks pass.
+Shared CPU/POKEY/PCM and the other four families are unchanged.

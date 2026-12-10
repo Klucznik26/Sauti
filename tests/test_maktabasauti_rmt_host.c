@@ -703,6 +703,50 @@ static void leading_silent_subsong_test(const maktabasauti_registry_t *registry)
     maktabasauti_decoder_close(decoder);
 }
 
+static void silent_channel_association_test(const maktabasauti_registry_t *registry,bool stereo)
+{
+    unsigned channels=stereo?8u:4u,lanes=stereo?2u:1u;
+    uint8_t data[128]={0},*m=data+6;
+    size_t size=6u+0x37u+4u*channels+4u;
+    data[0]=data[1]=255;data[3]=0x40;data[4]=(uint8_t)(size-7u);data[5]=0x40;
+    memcpy(m,stereo?"RMT8":"RMT4",4);m[4]=4;m[5]=m[6]=m[7]=1;
+    m[8]=0x10;m[9]=0x40;m[10]=0x12;m[11]=0x40;m[12]=0x15;m[13]=0x40;m[14]=0x37;m[15]=0x40;
+    m[0x10]=0x18;m[0x11]=0x40;
+    const uint8_t tables[]={0x2b,0x2f,0x33,0x40,0x40,0x40};memcpy(m+0x12,tables,sizeof tables);
+    const uint8_t instrument[]={12,12,16,13,0,0,0,0,0,0,0,0,0,255,10,0,255,10,0};
+    const uint8_t tracks[]={0,0,62,3,253,3,62,3,192,3,62,3};
+    memcpy(m+0x18,instrument,sizeof instrument);memcpy(m+0x2b,tracks,sizeof tracks);
+    memset(m+0x37,255,4u*channels+4u);m[0x37]=0;m[0x37+2u*channels-1u]=1;
+    uint8_t *jump=m+0x37+2u*channels;jump[0]=254;jump[1]=0;jump[2]=0x37;jump[3]=0x40;
+    m[0x37+3u*channels]=2;jump=m+0x37+4u*channels;
+    jump[0]=254;jump[1]=3;jump[2]=(uint8_t)(0x37+3u*channels);jump[3]=0x40;
+    maktabasauti_option_t options[]={{"sample_rate","8000"},{"loop","on"},{"rmt.start_line","3"}};
+    maktabasauti_open_params_t params={0};params.struct_size=sizeof params;params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.registry=registry;params.options=options;params.option_count=2;
+    int16_t automatic[1024],explicit_line[1024],silent[1024];size_t got,needed;char text[16];
+    for(unsigned mode=0;mode<3;++mode){
+        maktabasauti_decoder_t *decoder=NULL;params.option_count=mode?3:2;options[2].value=mode==2?"0":"3";
+        CHECK(maktabasauti_io_from_memory(data,size,NULL,&params.io)==MAKTABASAUTI_OK);
+        CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+        if(!mode){
+            CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.subsong.count",text,sizeof text,&needed)==MAKTABASAUTI_OK&&!strcmp(text,"1"));
+            CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.subsong.start_line",text,sizeof text,&needed)==MAKTABASAUTI_OK&&!strcmp(text,"3"));
+        }
+        int16_t *out=mode==0?automatic:mode==1?explicit_line:silent;
+        CHECK(maktabasauti_decoder_read(decoder,out,512,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK&&got==512);
+        if(!mode){
+            CHECK(maktabasauti_decoder_reset(decoder)==MAKTABASAUTI_OK);
+            int16_t reset[128];CHECK(maktabasauti_decoder_read(decoder,reset,64,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK&&got==64&&!memcmp(reset,automatic,64u*lanes*sizeof *reset));
+            uint64_t actual=999;
+            CHECK(maktabasauti_decoder_seek(decoder,37,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK&&actual==37);
+            CHECK(maktabasauti_decoder_read(decoder,reset,64,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK&&got==64&&!memcmp(reset,automatic+37u*lanes,64u*lanes*sizeof *reset));
+        }
+        maktabasauti_decoder_close(decoder);
+    }
+    CHECK(!memcmp(automatic,explicit_line,512u*lanes*sizeof *automatic));
+    bool active=false;for(unsigned i=0;i<512u*lanes;++i){active|=automatic[i]!=0;CHECK(!silent[i]);}CHECK(active);
+}
+
 static void silent_subsong_selection_test(const maktabasauti_registry_t *registry)
 {
     uint8_t data[128], *m=data+6;
@@ -1259,6 +1303,7 @@ int main(int argc, char **argv)
     subsong_test(registry);
     silent_subsong_selection_test(registry);
     leading_silent_subsong_test(registry);
+    silent_channel_association_test(registry,false); silent_channel_association_test(registry,true);
     command7_option_test(registry);
     linked_profile_test(registry);
     tags_test(registry);

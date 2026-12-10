@@ -1192,3 +1192,60 @@ Nowy INIT przeszedł na bazowym oraz relokowanym playerze ($05EB).
 Szerszy oracle potwierdza 715895 próbek od czystego stanu, a interwały
 MPT/MPD kolejne 935675 w obu wariantach. Składnia i git diff --check
 bez błędów. Stan celu nadal aktywny; pełnego dekodera tej rodziny brak.
+
+### RMT: powiązanie nuty i głośności przy wykrywaniu ciszy (2026-12-10)
+
+Analiza zamkniętej cichej pętli łączyła wcześniej dowolną nutę z dowolnym
+niezerowym zdarzeniem głośności, także z innego kanału. Nuta o zerowej
+głośności w kanale A i sama zmiana głośności w kanale B mogły więc utrzymać
+cichy kandydat w liście podutworów i jako domyślny początek. Teraz maski
+nut i głośności są rozdzielone według kanału. Przenoszą się między patternami:
+nuta i późniejsza głośność w tym samym kanale nadal zachowują kandydata.
+Nie wymaga się, by oba zdarzenia były w tym samym wierszu/patternie.
+
+Test natywny obejmuje wszystkie 80 par kanałów RMT4/RMT8 w pętli dwóch
+patternów, także dodatnie przypadki kontynuacji. Przed poprawką odtwarza
+błąd liczby podutworów, a po poprawce przechodzi. Osobny oracle oryginalnego
+standardowego playera potwierdza 68 pominiętych cichych wejść i 12
+zachowanych kontynuacji: 9472 zgodne migawki rejestrów (64 na przebieg).
+Cyfrową ciszę sprawdza się przez młodsze bity wszystkich AUDC:
+pominięta pętla jest cicha, a wybrana późniejsza pozycja odtwarza nuty.
+To dowód cyfrowy dla tych pętli, nie pomiar sprzętowego PCM.
+
+Skaner metadanych ASAP sam zgłasza dodatkowy utwór dla części tych modułów.
+Nie służy więc jako dowód słyszalności. Oracle używa jawnego INIT
+oryginalnego drivera w SAP: podmienia wyłącznie własny moduł i pozycję
+wejściową w sprawdzonym wrapperze, a następnie porównuje rzeczywiste
+rejestry. Kod drivera pochodzi z lokalnego ASAP i pozostaje poza repozytorium.
+Jawne `rmt.start_line=0` nadal pozwala odtwarzać pominiętą cichą pozycję.
+
+Test hosta dla mono/stereo obejmuje count/start_line, automatyczny wybór
+późniejszego słyszalnego wejścia, identyczny PCM z jawną pozycją 3,
+reset i dokładny seek oraz zerowy PCM przy jawnej pozycji 0. Zmiana dotyczy
+wyłącznie wnioskowania o wejściach, bez nowych reguł syntezy lub zegarów.
+
+Porównanie pełnych list wejść przed/po na 1534 lokalnych modułach ASMA
+nie wykazało zmian. Cztery pełne enumeracje nadal odmawiają: 00270, 01971,
+03579 i 04759; ostatni był też wcześniej odrzucony przez ASAP i wyłączony
+z porównywalnego korpusu 1533 modułów. To kontrola list, nie nowe porównanie
+pełnych utworów. Rozbieżności końcowych danych 03151/03527 pozostają
+nierozstrzygnięte — ta poprawka ich nie usuwa i nie ucina danych modułu.
+
+Opcjonalny oracle można odtworzyć bez pozostałych kosztownych sond:
+
+```sh
+RMT_DISCOVERY_ASAPSCAN=/path/to/asapscan make test-atari8-rmt
+```
+
+RMT_ASAPSCAN również włącza ten test jako część szerszej kontroli.
+Niejednoznaczne/niepoprawne układy i pętle 256-wierszowe pozostają
+konserwatywnie wybieralne według istniejących zasad; nie deklarujemy
+kompletnego wykrywania wszystkich historycznych podutworów.
+
+Walidacja poprawki kanałów: pełna bramka RMT z
+RMT_DISCOVERY_ASAPSCAN przeszła ASan/UBSan i wykrywanie wycieków.
+Obejmuje nową macierz, oryginalny player, publiczny host, PCM, seek/reset,
+pętle i EOF oraz dotychczasowe przypadki v0/v1 i diagnostyczne strojenia.
+Osobna kontrola list korpusu 1534 modułów nie wykazała różnic względem
+poprzedniego kodu. Składnia skryptów i git diff --check bez błędów.
+Wspólne CPU, POKEY, integrator PCM oraz pozostałe cztery rodziny nie zmienione.
