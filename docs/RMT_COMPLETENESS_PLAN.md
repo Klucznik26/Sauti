@@ -1021,3 +1021,18 @@ LZSS POKEY, VGM POKEY i MPT. Wcześniejsza osobna bramka LZSS/SAP również
 przeszła, łącznie z macierzą zewnętrznych ramek SAP R i pomiarem alokacji
 100000 ramek. git diff --check bez błędów. Cyfrowy POKEY i integrator PCM
 nie były modyfikowane; kontrola obejmuje zmianę sposobu dostarczania ramek.
+
+### MPT/MD2: wspólny renderer czasowanych zapisów (2026-12-10)
+
+Nowy prywatny atari8_mpt_pcm przyjmuje krótkie listy zdarzeń i renderuje je
+przez istniejący POKEY/integrator, zachowując fazę i DC pomiędzy połowami
+samplera oraz PLAY. Natywna bramka MD2 potwierdza 311024 próbki w 32
+konfiguracjach. Oracle oryginalnego kodu potwierdza PCM pełnych par przy
+8 i 44,1 kHz oraz interwencje PLAY przy 8 i 192 kHz. W tych interwencjach
+czasy zapisów PLAY są jeszcze dostarczane z obserwacji CPU, nie obliczane
+przez natywny silnik. Szczegóły i polecenia w MPT_COMPLETENESS_PLAN.md.
+
+Bramki MPT natywna i PORTABLE=1 oraz dodatkowe oracles przeszły ASan/UBSan
+z wykrywaniem wycieków. Wspólne algorytmy CPU/POKEY/PCM i pozostałe rodziny
+nie były zmieniane. To pierwszy weryfikowany tor PCM z natywnych zdarzeń
+MD2, nadal bez pełnego dekodera utworu, zegara IRQ i publicznego adaptera.

@@ -1422,3 +1422,56 @@ interwencje i 672 czasowane zapisy. To nadal określona granica z zachowaniem
 rejestrów przez wywołującego, nie pełne IRQ ani PCM utworu. Składnia skryptu
 i git diff --check bez błędów; wspólny CPU/POKEY/PCM i pozostałe rodziny
 nie były zmieniane.
+
+### MD2: renderowanie czasowanych zapisów do PCM (2026-12-10)
+
+Nowy wewnętrzny `atari8_mpt_pcm` łączy natywne czasowane zdarzenia MPT/MD2
+ze wspólnym POKEY i integratorem. Przyjmuje do 16 uporządkowanych zdarzeń
+na porcję, a zapis jest stosowany po wskazanym cyklu magistrali. Porcja
+może obejmować połowę/parę samplera, zapisy PLAY albo pustą przerwę.
+Ułamkowa faza, pole integracji, historia blokady DC i stan chipu przechodzą
+między porcjami bez zerowania, dopełniania końca lub sztucznej ciszy.
+To komponent renderujący, bez samodzielnego wyznaczania chwil PLAY/IRQ.
+
+Otwarcie udostępnia czysty mono POKEY w PAL/dokładnym NTSC (1789772,5 Hz),
+8–192 kHz, opcjonalną blokadę DC i wspólną nieliniową krzywą. Seed kopiuje
+już zainicjalizowany stan chipu/integratora z dowolnej granicy czasowej.
+Kolejka kopiuje zdarzenia, sprawdza ich porządek, adresy i zakres czasu oraz
+przepełnienia pozycji PCM przed publikacją. Brak alokacji, I/O i kodu CPU.
+Logika kolejki jest w C; istniejących jąder NASM nie przepisywano.
+
+EOF z odczytu oznacza wyczerpanie danej porcji, nie koniec utworu. Może
+zawierać prefiks PCM. Ostatni odczyt porcji doprowadza zegar do jej granicy,
+również po wydaniu ostatniej pełnej próbki. Częściowa próbka zostaje w
+integratorze dla kolejnej porcji; jej stan nie jest doliczany jako pełna
+ramka PCM. Zapisy przy bieżącym cyklu są stosowane przed następnym feed.
+
+Nowa bramka łączy natywne 520 kolejnych par MD2 na konfigurację z tym
+rendererem. 32 konfiguracje (cztery częstotliwości, PAL/NTSC, DC i model
+mieszania) dają 311024 próbki zgodne z osobnym skalarnym przebiegiem cykli.
+Obejmuje koniec melodii z surowym DAC, późniejsze zamrożone odczyty,
+koniec perkusji, różne rozmiary bufora oraz ułamkowe granice porcji.
+Testy kolejki sprawdzają zdarzenie w cyklu 0, puste przerwy, stan seed,
+zerowy odczyt, błędne kolejki/pojemności oraz atomową odmowę przepełnienia.
+
+Oracle wykonujący oryginalny player porównuje teraz również PCM ze zdarzeń
+natywnego samplera. Dla par sprawdza wszystkie próbki i końcowy stan POKEY
+oraz integratora: 272411 ramek przy 8000 Hz i 1501657 przy 44100 Hz na dwóch
+własnych bankach w PAL/NTSC. Dla PLAY pomiędzy połowami porównano dodatkowo
+700 ramek przy 8000 Hz i 16704 przy 192000 Hz. Czasy zapisów samplera są
+wyznaczane natywnie; czasy normalnych zapisów PLAY w tym sprawdzeniu pochodzą
+z obserwacji oryginalnego CPU. Nie dowodzi to natywnej predykcji czasów PLAY.
+
+```sh
+make test-atari8-mpt
+PORTABLE=1 make test-atari8-mpt
+MPT_MD2_REFERENCE_DIR=/ścieżka MPT_MD2_PAIR_TIMING_ONLY=1 MPT_MD2_PCM_RATE=44100 make test-atari8-mpt
+MPT_MD2_REFERENCE_DIR=/ścieżka MPT_MD2_HALF_PLAY_ONLY=1 MPT_MD2_PCM_RATE=192000 make test-atari8-mpt
+```
+
+Oba warianty bramki i dodatkowe oracles przeszły ASan/UBSan z wykrywaniem
+wycieków. Składnia skryptu i git diff --check bez błędów. Porównanie dotyczy
+wykonania oryginalnego kodu pod modelem Sauti, nie fizycznego DAC Atari ani
+niezależnego modelu analogowego. Nadal brakuje pełnego INIT, harmonogramu
+PLAY/IRQ i obsługi wszystkich miejsc przerwania samplera, a także adaptera
+publicznego i odtwarzania całych utworów tej rodziny.
