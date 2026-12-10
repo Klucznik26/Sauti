@@ -324,15 +324,48 @@ z extra-header i pozostałe chipy nadal nie są obsługiwane. Pętle zachowują
 stan obu układów; seek/reset odtwarzają oba kanały i ustawienia pętli.
 Zapis wyłącznie do drugiego POKEY daje stereo z ciszą na lewym kanale.
 
-**MPT Atari Music ProTracker — prace rozpoczęte.** Piąta rodzina obejmuje MPT, MPD/DoublePlay, MD1 z bankiem D8/D15 oraz MD2 z D8. Wewnętrzny parser `atari8_mpt.h` udostępnia widoki układu modułu i banków, historyczny zapis z dodatkowymi bajtami ścieżek oraz kontrolę par. Działa też warstwa sterowania profilu MPT 2.4: polecenia patternów, pozycje, skoki, stop i liczniki; polecenia wiersza wykonuje transakcyjne jądro NASM x86-64 z kontrolą granic i limitu 256 bajtów, a osobne jądro NASM rozwiązuje pozycje i skoki ścieżek z kontrolą obu długości danych oraz cykli. Dostępne są też cztery banki strojenia zapisane w module oraz jawna polityka skończonego końca ścieżki, odrębna od ścisłego sprawdzania granic i jawnego stopu drivera. Osobny komponent z jądrem NASM x86-64 wykonuje 16 kroków obwiedni głośności i późniejsze wygaszanie, a komponent instrumentów oblicza częstotliwości, osiem trybów modulacji, siedem działań i końcowe AUDF/AUDC/AUDCTL. RANDOM i tablice parowanego basu są jawnymi danymi wejściowymi. Połączony wewnętrzny silnik MPT/MPD zatwierdza sekwencer i instrumenty razem oraz zwraca uporządkowane zapisy, z odrębnym zerowaniem przy stopie. Prywatny most do PCM publikuje teraz krok silnika i kolejkę zapisów razem; oblicza względne czasy, lecz wymaga jawnego czasu pierwszego zapisu, końca interwału, danych RANDOM i tablic basu. Natywny plan dźwiękowy INIT 0/1/2 przewiduje już czasy wszystkich dziewięciu zerowań POKEY i koniec wywołania, bez kopiowania stanu po CPU. Nie wykonuje komend banków sampli 3..7 ani zapisu RAM playera. Prywatny zegar części sterującej PLAY przewiduje też ładowanie pozycji, parser patternów i inicjalizację nut do początku cyklicznego przetwarzania instrumentów lub wejścia stopu. Te komponenty nie zastępują pełnego harmonogramu PLAY/RANDOM/IRQ ani publicznego dekodera. Inicjalizację nuty, transpozycję z opóźnieniem, sprzężenie filtrów, osiem trybów modulacji i siedem działań wykonuje NASM x86-64; C jest wzorcem i wariantem PORTABLE. Nowy wewnętrzny komponent MD1 odczytuje próbki D8/D15 i po ręcznym wyzwoleniu emituje kolejne zapisy DAC, zachowując mapowanie surowej nuty i kolejność półbajtów. Osobny kontroler MD1 łączy już sekwencer, instrumenty i próbki: wyzwala instrument 31, śledzi rzeczywiste wskaźniki, anuluje próbkę po zwykłej nucie i pomija AUDC właściciela kanału. Osobny zegar wystawia już cykle zapisów nieprzerwanej pętli samplera MD1 dla D8/D15. Nowy wewnętrzny odsłuch próbki MD1 generuje już mono PCM 8–192 kHz dla PAL/dokładnego NTSC, z resetem i dokładnym seek. Zegar potrafi już wznowić odczyt na granicy pełnego bajtu oraz tuż po zapisie górnego półbajtu i po następnym LDA oraz ORA przygotowującym bajt DAC, a także po obu instrukcjach zapisu WSYNC, zachowując oczekujące RDY oraz zapis pozostający w toku także po zmianie/anulowaniu próbki. Przed dolnym LDA odczyt spoza banku po wyzwoleniu pustego slotu wymaga jawnego bajtu pamięci gościa; po tym LDA zachowywana jest wartość już odczytana do A. Po drugim WSYNC zegar dopuszcza opóźniony zapis DAC poza fazą scanline i osobno wyrównuje kolejne zapisy. Osobne wznowienie po dolnym STA uwzględnia oczekującą aktualizację wskaźnika również po ostatnim bajcie, bez dodatkowego DAC. Dowolne fazy przerwań, natywne czasowanie callbacków, PCM całego utworu i pełny sampler MD2 pozostają do dodania. MD2 ma już prywatny rdzeń melodyczny K6 z jawnym przyrostem adresu i mapą DAC oraz rdzeń par perkusji K2/K4. Wspólny prywatny krok zatwierdza oba tory i uporządkowane zapisy D205/D207 razem, także przy błędzie drugiego odczytu. Prywatny kontroler MD2 łączy sekwencer z wyzwalaniem obu torów i wyborem jawnej mapy DAC; zachowuje kursory przy zmianie samego instrumentu i wycofuje cały krok przy brakujących tablicach. Osobny prywatny silnik MD2 dołącza instrumenty kanałów 0/1, sprzężenia filtrów i parowany bas oraz listę zapisów PLAY, zatwierdzając całość razem. Nie wykonuje obwiedni próbkowych kanałów 2/3. Jawne wejście samplera MD2 odwzorowuje INIC8 do K2 i umożliwia bezczynne pary przed pierwszą nutą, z rzeczywistymi bajtami RAM poza bankiem. Pełny INIT modułu, zegar i PCM MD2 nadal wymagają pracy. Nie ma jeszcze odtwarzacza PCM całych utworów tej rodziny ani zarejestrowanego publicznego kodeka MPT; format nie jest obecnie otwierany przez `maktabasauti_decoder_open`. Brak banku MD1/MD2 jest zgłaszany jako `NEEDS_SAMPLES` w wewnętrznym API. [Macierz wariantów i zakres dalszej pracy](MPT_COMPLETENESS_PLAN.md). Zakres wspólnego rozwoju jest zamknięty na razie do pięciu rodzin: RMT, SAP, LZSS POKEY, VGM POKEY i MPT.
+**MPT/MPD Atari Music ProTracker (eksperymentalny).** Kodek
+`mpt-experimental` jest dostępny w domyślnym rejestrze. Wymaga jawnego
+`params.codec="mpt-experimental"` i opcji `mpt.profile=mpt24`,
+`mpt.variant=mpt|mpd`, `mpt.clock=pal|ntsc`; nie rozpoznaje automatycznie
+wariantu ani profilu drivera z modułu. Odtwarza natywnie oryginalny profil
+MPT 2.4, bez wykonywania lub dołączania playera 6502. Przechowuje własną
+kopię modułu i danych profilu. Wynik to mono S16, domyślnie 48000 Hz,
+z blokadą DC, liniowym miksem i odświeżaniem pamięci maszyny bez obrazu.
+`sample_rate` lub `mpt.sample_rate` wybiera 8000–192000 Hz; wspólna opcja
+ma pierwszeństwo. Działają reset i dokładny seek przez odtwarzanie.
 
-Od 2026-12-10 prywatny renderer `atari8_mpt_pcm` zamienia czasowane zdarzenia
-natywnego samplera MD2 i dostarczone zapisy PLAY na PCM 8–192 kHz,
-z zachowaniem fazy między porcjami i opcjonalną blokadą DC. Zgodność z
-wykonaniem oryginalnego kodu sprawdzono w modelu Sauti. Nie udostępnia
-jeszcze samodzielnego odtwarzania plików MPT/MD2: pełny INIT, własny
-harmonogram PLAY/IRQ i publiczny adapter pozostają do wykonania.
+| Opcja MPT | Znaczenie |
+| --- | --- |
+| `mpt.start_position=0..127` | Jawna pozycja wejścia; domyślnie 0. Nie jest numerem automatycznie wykrytego podutworu. |
+| `mpt.end=strict|track0` | Domyślnie strict. Track0 wybiera skończoną politykę końca ścieżki 0, bez twierdzenia, że oryginalny driver wykonuje tam STOP. |
+| `mpt.call_limit=1..1000000` | Domyślnie 30000 wywołań PLAY. Przekroczenie daje `E_UNSUPPORTED_FEATURE`, nie EOF. |
+| `mpt.fastplay=0..65535` | Liczba linii po 114 cykli; 0 używa 312 dla MPT, 156 dla MPD, także przy NTSC. Zbyt długie PLAY pomija zajęte terminy. |
+| `mpt.seek_limit_seconds=0..4294967295` | Domyślnie 600 sekund. Przekroczenie daje `E_OUT_OF_RANGE` bez zmiany odtwarzania; zero pozostawia reset i seek do zera. |
+| `mpt.bass_low`, `mpt.bass_high` | Para tablic o tej samej długości 1–256 bajtów, jako tekst hex bez separatorów (2 znaki na bajt). Kopiowane przy otwarciu. |
+| `mpt.play_address` | Adres PLAY oryginalnego układu kodu, domyślnie 1283 (`$0503`). INIT wynika jako PLAY + `$6ca` modulo 65536. |
+| `mpt.bass_low_address`, `mpt.bass_high_address` | Adresy tablic dla czasowania indeksowanych odczytów, domyślnie 2502/2565 (`$09c6/$0a05`). |
 
+Wszystkie opcje liczbowe powyżej używają zapisu dziesiętnego. Profil `mpt24`
+zakłada niezmodyfikowany układ kodu; relokacja wymaga odpowiadających adresów.
+Tablice basu muszą odpowiadać rzeczywistemu driverowi. Sauti ich nie zgaduje
+ani nie dołącza. Pominięcie pary jest dozwolone dla utworów, które jej nie
+używają; pierwsze faktyczne użycie niedostępnego indeksu daje
+`E_UNSUPPORTED_FEATURE`, zachowując wydany poprawny prefiks PCM. Błąd pozostaje
+do resetu lub udanego seeku. `last_error` opisuje błąd; EOF nie jest błędem.
+
+Długość jest na razie `UNKNOWN_LENGTH`. Obsługiwany jest STOP drivera oraz
+jawny koniec track0, bez automatycznego wykrywania podutworów/pętli/długości.
+`loop=off` jest dozwolone; `loop=on` zwraca `E_UNSUPPORTED_FEATURE`.
+Seek poza rzeczywistym końcem nie zmienia stanu. Brak wideo DMA, WSYNC i IRQ
+w natywnym harmonogramie; nie jest to dowód zgodności analogowej POKEY.
+
+MD1/D8/D15 i MD2/D8 pozostają prywatnymi komponentami parsera, sekwencera,
+instrumentów i samplerów. Mają testowane odcinki czasowanych zapisów i PCM,
+ale nadal wymagają pełnej integracji INIT/PLAY/IRQ i odtwarzania całych
+utworów. Publiczny adapter ich nie otwiera. Brak banku jest odróżniany jako
+`NEEDS_SAMPLES` w wewnętrznym API. [Macierz wariantów i zakres dalszej pracy](MPT_COMPLETENESS_PLAN.md).
+Zakres rozwoju pozostaje zamknięty do RMT, SAP, LZSS POKEY, VGM POKEY i MPT.
 
 Opcja `rmt.write_timing=staggered` wybiera eksperymentalny rozłożony w czasie zapis rejestrów POKEY; `simultaneous` jest wartością domyślną. Harmonogram oparto na jednym playerze i może poprawić lub pogorszyć zgodność z innymi nagraniami. Wybrane ustawienie jest zachowywane przy przewijaniu.
 

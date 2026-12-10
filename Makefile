@@ -2246,6 +2246,12 @@ MKS_LZSS_SRC := src/decoders/retro/atari8/atari8_lzss16.c src/decoders/retro/ata
 MKS_LEGACY_SRC += $(MKS_LZSS_SRC)
 MKS_VGM_SRC := src/decoders/retro/atari8/atari8_vgm.c src/decoders/retro/atari8/atari8_vgz.c src/decoders/retro/atari8/maktabasauti_vgm_pokey.c
 MKS_LEGACY_SRC += $(MKS_VGM_SRC) $(LH5_SRC) $(YM_LHA_NATIVE_SRC)
+MKS_MPT_SRC := $(addprefix src/decoders/retro/atari8/,atari8_mpt.c atari8_mpt_sequence.c atari8_mpt_envelope.c atari8_mpt_instrument.c atari8_mpt_engine.c atari8_mpt_pcm.c atari8_mpt_init.c atari8_mpt_control_clock.c atari8_mpt_instrument_clock.c atari8_mpt_play_pcm.c atari8_mpt_player.c maktabasauti_mpt.c)
+MKS_LEGACY_SRC += $(MKS_MPT_SRC)
+MKS_MPT_ASM := $(addprefix $(OBJDIR)/,sauti_mpt_order.o sauti_mpt_pattern.o sauti_mpt_modulate.o sauti_mpt_envelope.o sauti_atari8_cpu_clocks.o)
+MKS_MPT_HEADERS := $(wildcard src/decoders/retro/atari8/atari8_mpt*.h) src/decoders/retro/atari8/atari8_cpu_clock.h
+$(MKS_MPT_ASM): $(OBJDIR)/%.o: src/decoders/retro/atari8/%.asm $(wildcard src/portable/sauti_mpt_*_portable.c) src/portable/sauti_atari8_cpu_clocks_portable.c $(MKS_MPT_HEADERS) | $(OBJDIR)
+	$(call ASM_OBJ,$<)
 MKS_LEGACY_SRC += $(MP3_LAYER3_SRC)
 VGZ_ASM := $(OBJDIR)/sauti_vgz_match.o
 $(VGZ_ASM): src/decoders/retro/atari8/sauti_vgz_match.asm src/portable/sauti_vgz_match_portable.c | $(OBJDIR)
@@ -2254,10 +2260,16 @@ MOD_ASM := $(OBJDIR)/maktabasauti_mod_mix.o
 $(MOD_ASM): src/decoders/retro/amiga/maktabasauti_mod_mix.asm | $(OBJDIR)
 	$(call ASM_OBJ,$<)
 AAC_CONTAINERS_SRC := src/decoders/modern/aac/maktabasauti_aac_vm.c src/decoders/modern/aac/maktabasauti_aac_mkv.c src/decoders/modern/aac/maktabasauti_aac_ts.c src/decoders/modern/aac/maktabasauti_aac_flv.c    # AudioVM, Matroska, MPEG-2 TS and FLV containers of the AAC engine
-MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM) $(LH5_ASM) $(MP3_SYNTH_ASM) $(VGZ_ASM))
+MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM) $(LH5_ASM) $(MP3_SYNTH_ASM) $(VGZ_ASM) $(MKS_MPT_ASM))
 # biblioteki zewnetrzne wlaczane do zrodel przez #include: zmiana ich pliku musi przebudowac testy (make nie widzi tego z samej listy zrodel)
 MKS_THIRD := $(wildcard third_party/minimp3/*.h third_party/stb/*.c third_party/dr_libs/*.h third_party/tml/*.h)
 MKS_INC := -Iinclude -Isrc/maktabasauti -Isrc/decoders/modern/opus -Ithird_party -Ithird_party/dr_libs -Ithird_party/stb -Ithird_party/tml
+
+.PHONY: test-maktabasauti-mpt
+test-maktabasauti-mpt: $(OBJDIR)/test_maktabasauti_mpt_default
+	ASAN_OPTIONS="$${ASAN_OPTIONS:-detect_leaks=1}" $(OBJDIR)/test_maktabasauti_mpt_default
+$(OBJDIR)/test_maktabasauti_mpt_default: tests/test_maktabasauti_mpt.c tests/mpt_sequence_fixture.h tests/atari8_codec_read_contract.h $(MKS_MPT_HEADERS) $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -DMPT_TEST_DEFAULT -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_mpt.c $(MKS_DEPS) -lm -lpthread -no-pie
 
 .PHONY: test-maktabasauti-rmt
 test-maktabasauti-rmt: $(OBJDIR)/test_maktabasauti_rmt_default

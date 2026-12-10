@@ -6718,3 +6718,26 @@ PAL/NTSC, raw/refreshed clocks and 8/44.1/192 kHz. It shares Sauti's hardware
 renderer, so it is not an analog hardware oracle. Public registration,
 automatic subsong/loop/length discovery, real full-song conformance and
 MD1/MD2 sample/IRQ integration remain open. See the MPT plan for commands.
+
+### Public native MPT/MPD adapter (2026-12-10)
+
+`mpt-experimental` is now registered in the default MaktabaSauti registry.
+It requires an explicit codec, `mpt.profile=mpt24`, `mpt.variant=mpt|mpd`
+and `mpt.clock=pal|ntsc`; there is no content-based profile guessing.
+It owns the module and optional paired bass tables (hex host options), uses
+native INIT/PLAY/RANDOM/PCM with headless refresh, and exposes mono S16,
+STOP/explicit track0 EOF, reset and exact replay seek. Missing actually used
+bass data and call-budget exhaustion are errors, never fake EOF or silence.
+Length is still unknown; automatic subsong/loop/length discovery, full driver
+profile management and MD1/MD2 song integration remain open. No player bytes
+or tables are bundled. The standard build links the five existing NASM
+kernels; PORTABLE uses their C counterparts.
+
+The adapter test covers 24 PCM/clock/variant/end-policy configurations,
+owned input/profile data, allocation refusal, errors/limits, seek/reset/EOF,
+and the public host/default registry. Separate real-file oracles compare
+Komar.mpt and the historically padded lifetime.mpt for 20000 PLAY calls each:
+3208937 exact PCM frames and 200000 ordered writes per file at PAL/8 kHz.
+Neither window reaches STOP/track0 EOF; this is not a song-length proof.
+The external-file script reports bounded windows explicitly. Reproduction
+commands and the detailed public options are in the MPT plan and API docs.

@@ -6,21 +6,22 @@ POKEY. Na polecenie użytkownika nie dokładamy teraz kolejnych rodzin.
 
 Są już niezależny parser układu modułów i banków próbek (`atari8_mpt.h/.c`)
 oraz warstwa sterowania muzyką (`atari8_mpt_sequence.h/.c`) dla profilu
-oryginalnego MPT 2.4 komponent obwiedni z jądrem NASM (`atari8_mpt_envelope.h/.c`,
+oryginalnego MPT 2.4, komponent obwiedni z jądrem NASM (`atari8_mpt_envelope.h/.c`,
 `sauti_mpt_envelope.asm`) i obliczanie rejestrów
 instrumentów (`atari8_mpt_instrument.h/.c`). Połączony silnik MPT/MPD
 (`atari8_mpt_engine.h/.c`) publikuje uporządkowane zapisy rejestrów;
 modulację i działania częstotliwości wykonują jądra NASM x86-64.
-**Nie ma jeszcze kompletnej obsługi całej rodziny MPT ani publicznego dekodera
-MaktabaSauti dla tej rodziny.** Powodzenie parsera nie oznacza poprawności
+**Nie ma jeszcze kompletnej obsługi całej rodziny MPT.** Publiczny adapter
+`mpt-experimental` obejmuje już MPT/MPD z jawnym profilem MPT 2.4;
+MD1/MD2 pozostają prywatnymi komponentami. Powodzenie parsera nie oznacza poprawności
 efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 
 ## Zakres wariantów
 
 | Wariant | Elementy zestawu | Warstwa danych i sterowania | Pozostała praca |
 | --- | --- | --- | --- |
-| MPT | `.mpt`, bez banku | Prywatny odtwarzacz całego utworu: INIT/PLAY, własny RANDOM, PCM, reset, seek i jawny koniec | Publiczne API, wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
-| MPD / DoublePlay | `.mpd`, bez banku | Ten sam odtwarzacz; domyślny interwał 156 linii | Publiczne API, wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
+| MPT | `.mpt`, bez banku | Publiczny adapter z jawnym profilem: INIT/PLAY, własny RANDOM, PCM, reset, seek i jawny koniec | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
+| MPD / DoublePlay | `.mpd`, bez banku | Ten sam publiczny adapter; domyślny interwał 156 linii | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
 | MD1 + D15 | `.md1` + `.d15` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i adapter publiczny |
 | MD1 + D8 | `.md1` + `.d8` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i walidacja nagrań |
 | MD2 + D8 | `.md2` + `.d8` | Układ, bank, oba głosy, wspólna para i sterowanie z instrumentami kanałów 0/1 | Pełny INIT, harmonogram, miks i PCM |
@@ -2021,3 +2022,81 @@ wycieków, zarówno obowiązkowe komponenty/odtwarzacz, jak i oryginalny player
 oraz nowa macierz 144 przypadków. Końcowy oracle NASM także sprawdza
 seek/reset. Składnia skryptów i `git diff --check` bez błędów. Nie uruchamiano
 ponownie wspólnej bramki pięciu rodzin, ponieważ ich wspólny kod nie zmienił się.
+
+## Publiczny adapter MPT/MPD i rzeczywiste pliki (2026-12-10)
+
+`maktabasauti_mpt.c` udostępnia natywny odtwarzacz jako `mpt-experimental`
+w domyślnym rejestrze MaktabaSauti. Rozpoznawanie pozostaje jawne:
+`params.codec="mpt-experimental"`, `mpt.profile=mpt24`, `mpt.variant=mpt|mpd`
+i `mpt.clock=pal|ntsc`. Warianty nie są rozróżniane przez zgadywanie treści.
+Adapter kopiuje moduł i opcjonalną parę tablic basu do własnego stanu przez
+alokator hosta; odczyt, reset i seek nie alokują. Domyślna ścieżka używa
+istniejących pięciu jąder NASM, a PORTABLE odpowiadających jąder C.
+
+Nie dołączono kodu drivera ani jego danych. `mpt.bass_low/high` przyjmują
+parę jednakowo długich tablic 1–256 bajtów jako tekst hex. Brak danych
+nie zastępuje użytego basu ciszą: właściwy indeks daje wtedy
+E_UNSUPPORTED_FEATURE z poprawnym wcześniejszym prefiksem PCM i trwałym
+błędem do resetu/udanego seeku. Profile relokowane mają jawne adresy PLAY
+oraz obu tablic; domyślne wartości dotyczą oryginalnego MPT 2.4.
+Wszystkie opcje i ograniczenia opisuje [API](MAKTABASAUTI_API.md).
+
+PCM jest mono S16, domyślnie 48 kHz, z blokadą DC, liniowym miksem i
+headless refresh. Długość na razie UNKNOWN_LENGTH. Działają STOP i jawna
+polityka track0, wybór pozycji, reset oraz dokładny seek przez odtwarzanie.
+Domyślny limit 30000 wywołań PLAY jest zabezpieczeniem, nie końcem utworu;
+LIMIT mapuje na E_UNSUPPORTED_FEATURE. `loop=on` jest jawnie nieobsługiwane.
+Domyślny seek jest ograniczony do 600 sekund i można go skonfigurować.
+
+Test adaptera porównuje cały PCM z natywnym odtwarzaczem w 24
+konfiguracjach MPT/MPD × PAL/NTSC × 8/44.1/192 kHz × STOP/track0,
+łącznie z pozycją startową 1 dla track0. Sprawdza własność modułu/tablic po
+zmianie danych wejściowych, błędne opcje, niepełny profil, obie odmowy
+alokacji, limit wywołań, limit seeku, końce z prefiksem, seek/reset i
+zachowanie błędnych odczytów. Osobna ścieżka przez publiczny host wykonuje
+słyszalny fragment i dokładny seek/reset; cel Make sprawdza także domyślny
+rejestr całej biblioteki.
+
+Dostępne lokalnie rzeczywiste `Komar.mpt` i `lifetime.mpt` porównano
+z oryginalnym MPT 2.4 przez po 20000 wywołań PLAY przy PAL/8000 Hz i
+headless refresh. Każdy dał 3208937 identycznych ramek PCM i zgodny końcowy
+stan POKEY/integratora oraz wszystkie 200000 uporządkowanych zapisów.
+`lifetime.mpt` używa historycznego dopełnienia ścieżek. W tych oknach nie
+wystąpił STOP ani skończona granica track0: to ok. 401 sekund na plik,
+nie dowód pełnej długości, podutworów ani końca pętli. Kod muzyki/playera
+pozostaje poza repozytorium. Nowy skrypt raportuje wyraźnie window-only
+w takim przypadku, zamiast uznawać wyczerpanie budżetu za EOF.
+
+Odtworzenie:
+
+```sh
+make test-atari8-mpt
+make test-maktabasauti-mpt
+make PORTABLE=1 OBJDIR=build/mpt-public-portable test-maktabasauti-mpt
+# Po zbudowaniu sondy przez MPT_SEQUENCE_REFERENCE_DIR:
+python3 tests/probe_atari8_mpt_files_reference.py build/mpt-regression/reference /path/to/mpt.obx /path/to/mpt.labels /path/to/Komar.mpt /path/to/lifetime.mpt
+```
+
+Nadal pozostają automatyczne podutwory/pętle/długości, wygodniejsze
+zarządzanie pełnymi profilami driverów, dalszy korpus i niezależna weryfikacja
+sprzętowa oraz pełna integracja samplerów/INIT/PLAY/IRQ i adapter MD1/MD2.
+Ten etap nie zmienia wspólnego CPU, POKEY ani PCM.
+
+Następny punkt integracji samplerów: komenda INIT 3 (`INIC5`) ustawia
+wskaźnik banku bez uruchamiania pętli. Komenda 5 (`INIC7`) włącza pętlę MD1,
+komenda 6 (`INIC8`) włącza pętlę MD2, a 7 (`INIC9`) ją wyłącza.
+Komend 5/6 nie wolno modelować jako zwykłego krótkiego wywołania z RTS:
+pozostają w pętli samplera do zmiany trybu. Kolejny etap musi zachować te
+przejścia oraz momenty przerwań pomiędzy zapisami DAC/WSYNC, korzystając
+z istniejących kontrolerów i zegarów zamiast odtwarzać próbki niezależnie
+od muzyki. Źródło: zewnętrzny oryginalny `6502/mpt.asx`, tablice INIADL/H
+oraz ścieżki INIC5/7/8/9.
+
+Walidacja końcowa adaptera: 24 konfiguracje i publiczny host — PASS zarówno
+z NASM, jak i pięcioma przenośnymi jądrami C. Domyślny rejestr całej biblioteki
+przechodzi `test-maktabasauti-mpt` w oddzielnych kompilacjach NASM i PORTABLE,
+także z bezwzględnym OBJDIR. Pełna bramka `make -j5 test-atari8-pokey-formats`
+przeszła dla RMT, SAP, LZSS POKEY, VGM POKEY i MPT. Wszystko pod ASan/UBSan
+z wykrywaniem wycieków. Rzeczywiste okna obu plików przeszły z przenośnymi
+jądrami oraz powtarzalnym skryptem z NASM: łącznie 6417874 identyczne ramki
+PCM w każdej z tych wersji. Składnia skryptów i `git diff --check` bez błędów.

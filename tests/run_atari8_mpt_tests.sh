@@ -134,6 +134,20 @@ esac
     src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_pcm.c \
     "$out/order-kernel.o" "$out/pattern-kernel.o" "$out/modulate.o" "$out/envelope-kernel.o" -lm -o "$out/player"
 "$out/player"
+"$CC" -Iinclude -Isrc/maktabasauti -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c \
+    src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c \
+    src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
+    tests/test_maktabasauti_mpt.c src/decoders/retro/atari8/maktabasauti_mpt.c src/decoders/retro/atari8/atari8_mpt_player.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_sequence.c src/decoders/retro/atari8/atari8_mpt_envelope.c \
+    src/decoders/retro/atari8/atari8_mpt_instrument.c src/decoders/retro/atari8/atari8_mpt_engine.c \
+    src/decoders/retro/atari8/atari8_mpt_play_pcm.c src/decoders/retro/atari8/atari8_mpt_control_clock.c \
+    src/decoders/retro/atari8/atari8_mpt_instrument_clock.c src/decoders/retro/atari8/atari8_mpt_init.c "$out/bus-clock.o" \
+    src/decoders/retro/atari8/atari8_mpt_pcm.c src/decoders/retro/atari8/atari8_core.c \
+    src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_pcm.c \
+    "$out/order-kernel.o" "$out/pattern-kernel.o" "$out/modulate.o" "$out/envelope-kernel.o" -lm -o "$out/host"
+"$out/host"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     tests/test_atari8_mpt_md1.c src/decoders/retro/atari8/atari8_mpt.c \
