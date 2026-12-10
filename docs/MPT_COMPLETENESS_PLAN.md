@@ -2176,3 +2176,74 @@ również publiczny adapter MPT/MPD, reset/seek/EOF oraz istniejące MD1/MD2.
 Składnia skryptów i `git diff --check` bez błędów. Wspólna bramka pięciu
 rodzin została wykonana przy poprzednim etapie adaptera; ponieważ wspólny
 sprzęt i pozostałe rodziny nie zmieniły się, nie powtarzano jej tutaj.
+
+## MD2: połączenie kontrolera INIT i par z PCM (2026-12-10)
+
+Prywatny `atari8_mpt_md2_pcm` zatwierdza zmianę kontrolera i kolejkę PCM
+razem. `pcm_init` łączy natywne INIC8 z czasowanym prefiksem INIT 6:
+ustawia bezczynną melodię z przyrostem zero, wyłącza zapisy perkusji,
+zachowuje ułamek/końce/kursor i dotychczasową mapę DAC przy ponownym wejściu,
+a jednocześnie kolejkuje D207=$18 aż do początku K2. Brak świeżej mapy DAC,
+przepełnienie albo zajęta kolejka nie mogą zmienić tylko jednej części stanu.
+
+`pcm_pair` wykonuje istniejący zegar nieprzerwanej pary K2/K6 na kopii
+samplera, używa skopiowanego w kontrolerze wiersza DAC i kolejkuje zapisy
+D205/D207 do następnego K2 lub RTS. Dopiero powodzenie kolejki publikuje
+zmiany obu głosów. Nie posuwa sekwencera ani normalnych instrumentów.
+Profil jawnie dostarcza INIT i adres aktualnego wiersza DAC; K2, K6 oraz
+adres bajtu bezczynnego wynikają z niezmodyfikowanego układu MPT 2.4.
+
+W przeciwieństwie do ogólnego komponentu samplera most może sam rozwiązać
+wyłącznie znany rezydentny bajt $18 pod adresem RESSMP+1 (INIT+$144).
+Inne odczyty spoza banku nadal wymagają dokładnych bajtów gościa; nie są
+zastępowane tym bajtem ani ciszą. Błąd drugiego odczytu lub przepełnienia
+licznika wyjściowego PCM wycofuje całą parę, kolejkę i wynik. Brak alokacji,
+CPU, kodu drivera i importu stanu sprzętu.
+
+To połączenie korzysta z **surowego czasu par bez refresh/DMA/IRQ**.
+Odświeżane prefiksy INIT są nadal dostępne osobno, lecz nie wolno podłączać
+ich do tego nieodświeżanego modelu par jako kompletnego odtwarzacza.
+Pełne MD2 wymaga jeszcze wspólnego harmonogramu PLAY/IRQ, interwencji we
+wszystkich potrzebnych fazach i odświeżania pętli. Nie dodano publicznego
+adaptera MD2, automatycznego końca, resetu ani seeku całego utworu.
+
+Test obowiązkowy: 24 konfiguracje i 259916 ramek PCM. PAL/NTSC,
+8/44.1/192 kHz, miks liniowy/nieliniowy, świeże i ponowne wejście. Sprawdza
+520 kolejnych par na konfigurację, początkowy idle, późniejsze obie próbki
+z banku, końce próbek i zatrzymane kursory, odczyt dokładnych bajtów spoza
+banku, porcje 1/17 ramek i odmowy bez częściowej zmiany stanu.
+
+Nowy zewnętrzny oracle rozpoczyna obie ścieżki od czystego sprzętu.
+Oryginalny player wykonuje INIT 0/3/2/6, a natywna ścieżka używa własnych
+planów i kontrolera. Nie seeduje POKEY/integratora z CPU i nie przekazuje
+jego czasów zapisów. Po każdym odcinku porównuje całe PCM i stan sprzętu,
+a po 260 kolejnych bezczynnych parach także dokładne zapisy, wskaźniki,
+ułamek, wyzerowany przyrost i zawijanie kursora wyłączonej perkusji.
+Test ponownego wejścia jawnie ustawia odpowiadające sobie początkowe stany
+samplerów/map DAC; nie kopiuje pomiędzy nimi sprzętu ani wyniku odtwarzania.
+Wartości map DAC pochodzą z jawnych danych zewnętrznego profilu drivera.
+
+Wynik dla oryginalnego położenia kodu: 96 konfiguracji, 24960 par i 531084
+identyczne ramki PCM. Dodatkowo dwa oryginalne playery z ORG $05eb/$05c2:
+po 96 konfiguracji / 24960 par, odpowiednio 531084 i 531094 ramek. Różnica
+liczby ramek między relokacjami wynika z ich czasów INIT i przekroczeń stron,
+a nie tolerancji porównania — w każdej konfiguracji PCM jest identyczne
+z jej własnym oryginalnym wykonaniem. Obejmuje cztery fazy startu, PAL/NTSC,
+trzy częstotliwości wyjścia, oba miksy i świeże/ponowne wejście.
+To wzorzec wykonania playera ze wspólnym POKEY/PCM, nie pomiar analogowy.
+
+```sh
+MPT_INIT_REFERENCE_DIR=/path/to/original-player make test-atari8-mpt
+PORTABLE=1 MPT_INIT_REFERENCE_DIR=/path/to/original-player make test-atari8-mpt
+build/mpt-regression/md2-init-pcm-reference /path/to/relocated/mpt.obx /path/to/relocated/mpt.labels
+```
+
+Wspólne CPU/POKEY/PCM i pozostałe cztery rodziny pozostają bez zmian.
+
+Walidacja końcowa: pełna bramka pięciu rodzin RMT/SAP/LZSS/VGM/MPT — PASS;
+pełna przenośna bramka MPT z zewnętrznymi oryginalnymi INIT i nowym
+oracle INIT→pary MD2 — PASS. Testy obowiązkowe oraz dodatkowe odmowy
+brakującego dopiero drugiego odczytu i przepełnienia licznika PCM przeszły
+z NASM i C. Końcowy oracle NASM także potwierdza pełną mapę DAC i dwa
+relokowane playery. ASan/UBSan z wykrywaniem wycieków bez błędów; składnia
+skryptu i `git diff --check` bez błędów. Kod AyoOS nie był zmieniany.

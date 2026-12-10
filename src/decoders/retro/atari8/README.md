@@ -6761,3 +6761,26 @@ relocation through xasm checks all 256 code phases: 14336 cases / 19968 exact
 PCM frames. These tests cover PAL/NTSC and raw/refreshed clocks; hardware PCM
 is shared with the oracle, so analog fidelity is outside the claim. See the
 MPT completeness plan for reproduction and remaining controller/IRQ work.
+
+### MD2 controller INIT/pair PCM bridge (2026-12-10)
+
+Private `atari8_mpt_md2_pcm` atomically joins native controller INIC8 state
+with the timed INIT-6 sound prefix, then joins uninterrupted K2/K6 pairs with
+PCM queues. Sequence/instruments are not advanced. A copied DAC row and
+explicit original INIT/current DAC address profile are used; known resident
+idle $18 is resolved only at RESSMP+1. Other unmapped reads require exact
+external guest bytes. Failed controller/PCM publication rolls back the entire
+operation, including late frame-counter overflow. No allocation or imported
+CPU hardware state. This is RAW pair timing: refresh/DMA/IRQ, automatic
+PLAY scheduling and whole-song MD2 reset/seek/EOF/public registration remain
+open. Refreshed INIT prefixes alone cannot make this raw loop refreshed.
+
+Mandatory tests cover 24 configurations / 259916 frames, fresh/warm entry,
+idle then both mapped samples, end cursors, exact external reads, chunking
+and transactional errors. An original-player oracle starts hardware clean,
+executes INIT 0/3/2/6 and 260 idle pairs per case without seeding native
+hardware from CPU. It compares all writes, PCM and final hardware/sample
+state: 96 cases / 24960 pairs / 531084 exact frames at the standard layout;
+two relocated layouts also pass (531084 / 531094 frames). PAL/NTSC, three
+rates, both mixes, four start phases and warm DAC/fraction/cursor retention
+are included. Hardware renderer is shared; analog fidelity is not claimed.
