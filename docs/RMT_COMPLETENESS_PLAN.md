@@ -937,3 +937,20 @@ pod ASan/UBSan z wykrywaniem wycieków dla RMT, SAP, LZSS POKEY, VGM POKEY
 i MPT. Osobna bramka z `MPT_MD2_REFERENCE_DIR` potwierdziła cykle K6,
 a krótszy oracle sprawdził wszystkie fazy relokacji. Macierz natywna K6
 i `git diff --check` także przechodzą. Nie jest to dowód PCM całego MD2.
+
+### MD2: czasowane zapisy nieprzerwanej pary (2026-12-10)
+
+Nowy krok samplera łączy K6 z K2..K5 i oczekiwaniem na VCOUNT PAL/NTSC.
+Zwraca bezwzględne czasy uporządkowanych zapisów i wejścia następnej pary
+lub końca RTS, zachowując wyłączenie dolnego zapisu na końcu perkusji.
+Oracle oryginalnego kodu potwierdził 133120 kolejnych par / 429856 zapisów
+oraz 16384 dodatkowe relokowane pary na granicach stron i fazach VCOUNT.
+Nadal brakuje przerwań/PLAY wewnątrz pary, pełnego INIT i PCM całego utworu.
+Szczegóły kontraktu i odtwarzalne polecenia: MPT_COMPLETENESS_PLAN.md.
+
+Walidacja czasowanej pary: natywna i `PORTABLE=1` bramka
+`make test-atari8-mpt` — PASS pod ASan/UBSan z wykrywaniem wycieków.
+Osobny oracle oryginalnego kodu także przeszedł pod sanitizerami.
+`sh -n tests/run_atari8_mpt_tests.sh` i `git diff --check` bez błędów.
+Wspólny CPU/POKEY/PCM i pozostałe cztery rodziny nie były zmieniane;
+ich ostatnia pełna wspólna bramka jest opisana przy poprzednim etapie.

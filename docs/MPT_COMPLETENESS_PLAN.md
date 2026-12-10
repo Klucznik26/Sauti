@@ -1301,3 +1301,57 @@ pod ASan/UBSan z wykrywaniem wycieków dla RMT, SAP, LZSS POKEY, VGM POKEY
 i MPT. Osobna bramka z `MPT_MD2_REFERENCE_DIR` potwierdziła cykle K6,
 a krótszy oracle sprawdził wszystkie fazy relokacji. Macierz natywna K6
 i `git diff --check` także przechodzą. Nie jest to dowód PCM całego MD2.
+
+### MD2: nieprzerwana czasowana para K2..K5 (2026-12-10)
+
+`atari8_mpt_md2_sampler_next_timed` łączy istniejące kroki melodii i perkusji
+z modelem K6 oraz pętlami CPX VCOUNT/BEQ. Zwraca kompletną parę wartości,
+bezwzględne cykle zakończenia zapisów D205/D207 i cykl następnego wejścia K2
+albo końca RTS. Tryb repeat odpowiada niezerowemu TYPSMP; nie zeruje stanu
+próbek pomiędzy parami. Wywołujący podaje początek pary na globalnej osi
+ANTIC, PAL/NTSC, adres K2, K6 i aktualnej tablicy DAC. Zachowany jest
+odczyt VCOUNT na końcu cyklu magistrali oraz koszt skoków przez strony.
+Wygaszenie ostatniej strony perkusji wyłącza dolny STA przed jego wykonaniem.
+Wyłączone zapisy stają się LDA z takim samym kosztem, a kursor nadal rośnie.
+
+Długość oczekiwania na zmianę VCOUNT jest ograniczona liczbą iteracji jednej
+zmiany licznika (228 cykli), niezależnie od długości utworu. Arytmetyka
+cykli jest sprawdzana bez zawijania uint64_t. Stan i wszystkie wyniki są
+zatwierdzane razem po powodzeniu; brak drugiego odczytu RAM albo przepełnienie
+nie konsumuje żadnej części pary. Zwykły i czasowany interfejs współdzielą
+wykonanie próbki, bez powielonego kroku ani nowych alokacji. Logika
+harmonogramu jest w C; istniejących jąder NASM nie przepisywano.
+
+Test natywny obejmuje 1824 pary: wszystkie 228 faz, PAL/NTSC, zwykły krok,
+przekroczenie strony perkusji, końcowy bajt i wyłączony tor. Porównuje stan
+oraz wartości ze zwykłym krokiem, kolejność i granice czasów oraz atomowe
+odmowy przy braku RAM i przepełnieniu. Oracle oryginalnego kodu porównał
+133120 kolejnych par na dwóch własnych bankach w PAL i NTSC: 429856 zgodnych
+wartości i cykli zapisów. W co drugiej parze sprawdzany jest powrót do K2,
+w pozostałych RTS, z porównaniem czasu końca wykonania.
+
+Dodatkowo oracle przenosi w RAM gościa 121 bajtów oryginalnej pętli i K6,
+relokując JSR, adresy samomodyfikacji i tablicę DAC. Przechodzi 16384 pary:
+wszystkie 256 faz położenia kodu, PAL/NTSC, cztery fazy wejścia (w tym
+koniec klatki), oba sposoby powrotu, koniec strony/próbki oraz wyłączona
+perkusja. Porównywane są czasy i wartości każdego zapisu, końcowy cykl
+oraz kursory. Kod playera nie jest przechowywany w repozytorium. Polecenia:
+
+```sh
+MPT_MD2_REFERENCE_DIR=/ścieżka MPT_MD2_PAIR_TIMING_ONLY=1 make test-atari8-mpt
+# Po zbudowaniu oracle:
+build/mpt-regression/md2-melody-reference /ścieżka/mpt.obx /ścieżka/mpt.labels --pair-timing-only
+```
+
+Założenia: oryginalny układ MPT 2.4, binarna arytmetyka, Y=0, stała mapa
+DAC i brak IRQ, DMA, PLAY lub modyfikacji RAM w środku pary. Diagnostyczna
+macierz ustawia fazę licznika master_cycles przed wykonaniem, nie dowodzi
+faz analogowego POKEY. To model czasu pary, nadal bez pełnego INIT utworu,
+interwencji wewnątrz pary, integracji PLAY z samplerem ani PCM całego MD2.
+
+Walidacja czasowanej pary: natywna i `PORTABLE=1` bramka
+`make test-atari8-mpt` — PASS pod ASan/UBSan z wykrywaniem wycieków.
+Osobny oracle oryginalnego kodu także przeszedł pod sanitizerami.
+`sh -n tests/run_atari8_mpt_tests.sh` i `git diff --check` bez błędów.
+Wspólny CPU/POKEY/PCM i pozostałe cztery rodziny nie były zmieniane;
+ich ostatnia pełna wspólna bramka jest opisana przy poprzednim etapie.
