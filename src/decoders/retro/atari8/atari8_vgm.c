@@ -2,6 +2,7 @@
  * Independent implementation; common Sauti POKEY/PCM, no reference code. */
 #include "atari8_vgm.h"
 #include <string.h>
+#include <math.h>
 
 static uint32_t le32(const uint8_t *p)
 { return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24; }
@@ -53,14 +54,14 @@ Atari8VgmResult atari8_vgm_parse(const uint8_t *p,size_t size,Atari8VgmInfo *out
         0xd0,0xd8,0xdc,0xe0};
     for (size_t i=0;i<sizeof clocks/sizeof clocks[0];++i)
         if (field(p,(size_t)start,clocks[i])) return ATARI8_VGM_UNSUPPORTED;
-    if (field(p,(size_t)start,0xbc) || p[0x7c]) return ATARI8_VGM_UNSUPPORTED;
+    if (field(p,(size_t)start,0xbc)) return ATARI8_VGM_UNSUPPORTED;
     uint64_t loop=le32(p+0x1c);
     if (loop) {
         loop+=0x1c;
         if (loop<start || loop>=end) return ATARI8_VGM_BAD_FORMAT;
     }
     Atari8VgmInfo info={.data=p,.start=(size_t)start,.end=(size_t)end,
-        .clock_hz=clock,.version=version,.loop=(size_t)loop,.dual_pokey=dual};
+        .clock_hz=clock,.version=version,.loop=(size_t)loop,.dual_pokey=dual,.volume_modifier=p[0x7c]};
     Atari8Core validation; atari8_core_reset(&validation,false,dual);
     size_t pos=info.start; bool wrote=false,loop_found=false;
     uint64_t loop_start=0; unsigned loop_command=0;
@@ -100,6 +101,10 @@ static bool reset(Atari8Vgm *s,uint32_t rate)
     atari8_core_reset(&s->core,false,s->info.dual_pokey);
     s->core.pokey[0].clock_hz=s->core.pokey[1].clock_hz=s->info.clock_hz;
     s->offset=s->info.start;
+    int modifier=s->info.volume_modifier;
+    if(modifier>192)modifier-=256;
+    if(modifier==-63)modifier=-64;
+    s->gain=exp2((double)modifier/32.0);
     s->ticks=s->cycle=s->until=s->position=0; s->terminal=ATARI8_VGM_OK;
     s->loops_left=s->extra_loops;
     s->length=s->infinite ? UINT64_MAX :
@@ -164,7 +169,7 @@ Atari8VgmResult atari8_vgm_next(Atari8Vgm *s,int16_t out[2])
         }
         uint8_t level[2]; atari8_core_levels(&s->core,level);
         uint16_t analog[2]={atari8_pokey_curve[level[0]],s->info.dual_pokey ? atari8_pokey_curve[level[1]] : 0};
-        bool ready=atari8_pcm_feed_u16(&s->pcm,analog,out);
+        bool ready=atari8_pcm_feed_u16_gain(&s->pcm,analog,s->gain,out);
         atari8_core_step(&s->core,1); ++s->cycle;
         if (ready) { ++s->position; return ATARI8_VGM_OK; }
     }

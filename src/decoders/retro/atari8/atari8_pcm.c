@@ -46,7 +46,7 @@ static int16_t signed_sample(double x)
 }
 
 static bool feed_scaled(Atari8Pcm *p, const uint16_t levels[2],
-                        unsigned scale, int16_t frame[2])
+                        unsigned scale, double gain, int16_t frame[2])
 {
     /* Use integer time units; cycle_units per cycle and clock_units per
      * frame support fractional clocks without rounding. Split a cycle at
@@ -69,9 +69,10 @@ static bool feed_scaled(Atari8Pcm *p, const uint16_t levels[2],
             double y = p->alpha * (p->dc_state[ch] + x - p->previous[ch]);
             p->previous[ch] = x;
             p->dc_state[ch] = y;
-            frame[ch] = signed_sample(y);
+            frame[ch] = signed_sample(y * gain);
         } else {
-            frame[ch] = (int16_t)((scaled + denominator / 2u) / denominator);
+            frame[ch] = gain==1.0 ? (int16_t)((scaled + denominator / 2u) / denominator)
+                : signed_sample((double)scaled / (double)denominator * gain);
         }
         p->area[ch] = (uint64_t)levels[ch] * tail;
     }
@@ -85,13 +86,17 @@ static bool feed_scaled(Atari8Pcm *p, const uint16_t levels[2],
 bool atari8_pcm_feed(Atari8Pcm *p, const uint8_t levels[2], int16_t frame[2])
 {
     uint16_t wide[2]={levels[0],p->channels==2 ? levels[1] : 0};
-    return feed_scaled(p,wide,60u,frame);
+    return feed_scaled(p,wide,60u,1.0,frame);
 }
 
 bool atari8_pcm_feed_u16(Atari8Pcm *p, const uint16_t levels[2], int16_t frame[2])
 {
-    return feed_scaled(p,levels,65535u,frame);
+    return feed_scaled(p,levels,65535u,1.0,frame);
 }
+
+bool atari8_pcm_feed_u16_gain(Atari8Pcm *p, const uint16_t levels[2],
+    double gain, int16_t frame[2])
+{ return feed_scaled(p,levels,65535u,gain,frame); }
 
 /* Original quantized approximation to the hardware transfer curve
  * documented by Avery Lee, Altirra Hardware Reference Manual, E.2.

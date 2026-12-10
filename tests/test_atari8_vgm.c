@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
 static void put32(uint8_t *p,uint32_t v)
 { for (unsigned i=0;i<4;++i) p[i]=(uint8_t)(v>>(i*8)); }
@@ -91,7 +92,7 @@ static void invalid(void)
         if (i==1) put32(p+0xb0,0x80000000u|1789772u);
         if (i==2) put32(p+0x0c,3579545);
         if (i==3) put32(p+0xbc,4);
-        if (i==4) p[0x7c]=1;
+        if (i==4) put32(p+0x38,1);
         if (i==5) p[256]=0x67;
         if (i==6) p[257]=0x81;
         if (i==7) p[256]=0x64;
@@ -316,11 +317,64 @@ static void dual_pokey(uint32_t clock,uint32_t rate)
     put32(data+0xb0,0x40000000u); CHECK(atari8_vgm_parse(data,size,&parsed)==ATARI8_VGM_UNSUPPORTED);
 }
 
+static int16_t volume_sample(double value)
+{
+    if(value>=32767)return 32767;
+    if(value<=-32768)return -32768;
+    return (int16_t)(value<0?ceil(value-0.5):floor(value+0.5));
+}
+static void volume_modifiers(void)
+{
+    const uint8_t body[]={0xbb,1,0x1f,0xbb,0x81,0x17,0x61,37,0,
+        0xbb,1,0x10,0xbb,0x81,0x1f,0x61,19,0,0x66};
+    const unsigned rates[]={8000,44100,48000,192000};
+    unsigned cases=0,clips=0;uint64_t frames=0;
+    for(unsigned dual=0;dual<2;++dual)for(unsigned r=0;r<4;++r)for(unsigned modifier=0;modifier<256;++modifier){
+        uint8_t data[512],plain[512],code[sizeof body];memcpy(code,body,sizeof code);
+        if(!dual){code[4]=1;code[13]=1;}
+        uint32_t clock=dual?1789773u:1773447u;
+        size_t n=image(data,code,sizeof code,clock|(dual?0x40000000u:0));
+        put32(data+0x1c,256-0x1c);memcpy(plain,data,n);data[0x7c]=(uint8_t)modifier;
+        Atari8Vgm s,unity;CHECK(atari8_vgm_open(&s,data,n,rates[r])==ATARI8_VGM_OK);
+        CHECK(atari8_vgm_open(&unity,plain,n,rates[r])==ATARI8_VGM_OK);
+        CHECK(s.info.volume_modifier==modifier&&atari8_vgm_set_loops(&s,2)==ATARI8_VGM_OK);
+        CHECK(atari8_vgm_set_loops(&unity,2)==ATARI8_VGM_OK&&s.length==unity.length);
+        /* Independent formula and rounding, using the unrounded unity DC
+         * output, so a post-S16 gain would fail on fractional/clip cases. */
+        int exponent=modifier<=192?(int)modifier:(int)modifier-256;
+        double gain=pow(2.0,(exponent==-63?-64:exponent)/32.0);
+        CHECK(fabs(s.gain-gain)<1e-12);
+        int16_t expected[1024][2];uint64_t count=0;
+        for(;;){
+            int16_t actual[2],base[2];Atari8VgmResult result=atari8_vgm_next(&s,actual);
+            CHECK(atari8_vgm_next(&unity,base)==result);
+            if(result!=ATARI8_VGM_OK){CHECK(result==ATARI8_VGM_EOF);break;}
+            CHECK(count<1024);
+            for(unsigned ch=0;ch<2;++ch){
+                int16_t value=ch>=(dual?2u:1u)?0:volume_sample(unity.pcm.dc_state[ch]*gain);
+                CHECK(actual[ch]==value);expected[count][ch]=value;
+                if(modifier==0)CHECK(actual[ch]==base[ch]);
+                clips+=value==32767||value==-32768;
+            }
+            CHECK(!memcmp(&s.pcm,&unity.pcm,sizeof s.pcm)&&!memcmp(&s.core,&unity.core,sizeof s.core));
+            ++count;
+        }
+        CHECK(count==s.length);
+        uint64_t target=count/2;CHECK(atari8_vgm_seek(&s,target)==ATARI8_VGM_OK);
+        for(uint64_t j=target;j<count;++j){int16_t out[2];CHECK(atari8_vgm_next(&s,out)==ATARI8_VGM_OK&&!memcmp(out,expected[j],sizeof out));}
+        CHECK(atari8_vgm_seek(&s,0)==ATARI8_VGM_OK&&s.gain==unity.gain*gain);
+        int16_t out[2];CHECK(atari8_vgm_next(&s,out)==ATARI8_VGM_OK&&!memcmp(out,expected[0],sizeof out));
+        frames+=count;++cases;
+    }
+    CHECK(clips);
+    printf("PASS: VGM header volume: %u configurations, %llu frames, %u clipped samples; all 256 modifiers, pre-S16 rounding, unity hardware/filter invariance, mono/dual, loops, seek/reset\n",cases,(unsigned long long)frames,clips);
+}
+
 int main(void)
 {
     const unsigned clocks[]={1773447,1789772,1789773,1512000};
     const unsigned rates[]={8000,44100,48000,192000};
     for (unsigned c=0;c<4;++c) for (unsigned r=0;r<4;++r) { timeline(clocks[c],rates[r]); dual_pokey(clocks[c],rates[r]); }
-    clock_api(); waits(); invalid(); budgets(); native_loops(); sub_sample_loops();
+    volume_modifiers(); clock_api(); waits(); invalid(); budgets(); native_loops(); sub_sample_loops();
     puts("PASS: VGM POKEY parse, rational timing, shared PCM, seek and malformed input"); return 0;
 }

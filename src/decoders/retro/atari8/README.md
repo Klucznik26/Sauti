@@ -6947,3 +6947,42 @@ reverse AUDCTL transition and 128 subsequent clocks are checked against an
 uninterrupted copy. The old core fails the initial full-state assertion.
 This verifies the API rollback contract, not external hardware PCM or new
 serial/two-tone support.
+
+### VGM/VGZ header volume modifier (2026-12-11)
+
+VGM POKEY now accepts header byte 7C rather than rejecting nonzero volume
+modifiers. Encoding follows the original
+[VGM 1.71 specification](https://github.com/vgmrips/vgmplay-legacy/blob/master/VGMPlay/vgmspec171.txt):
+00..C0 encode 0..192; C1..FF encode -63..-1, with -63 replaced by -64.
+The resulting `2^(modifier/32)` gain ranges from 0.25 to 64 and applies
+equally to both chips. It changes neither event timing nor stream length.
+
+Gain is calculated once at reset and applied to the unrounded PCM output
+after the existing DC filter, before S16 rounding/clipping. Applying gain
+to already quantized S16 would lose fractional values and clipping headroom.
+`atari8_pcm_feed_u16_gain` shares the current integrator/filter; its unity
+path retains existing PCM. Filter/core state remains independent of gain.
+Other callers retain their existing unity feed APIs. No C-to-NASM rewrite
+or hardware calibration is involved; this is the file's presentation gain.
+
+Mandatory native tests cover all 256 modifier bytes in mono/dual at four
+sample rates, finite loops and seek/reset: 2048 configurations / 568832
+frames / 428189 clipped samples. The reference applies an independent power
+formula and S16 rounding to the unity path's unrounded filter output, checking
+both signs, clipping and full hardware/filter-state equality. This proves
+the gain transform, not independent analog POKEY fidelity. PCM tests also
+cover gain with DC disabled. Public adapter cases check owned header data,
+chunking, EOF and exact seek/reset at unity, boost and attenuation, including
+the special minimum. VGZ vectors additionally exercise mono/dual gain headers
+through independent Python gzip encoding and the public adapter.
+
+Limits remain: full buffered input/expanded VGZ, explicit supported command
+subset, no other chips/data blocks/extra header, and the previously documented
+POKEY/hardware fidelity gaps. LZSS input/profile/length rules are unchanged.
+
+Validation: VGM/VGZ gates passed with NASM and PORTABLE under ASan/UBSan
+and leak checking, including 132 independent gzip vectors / 13 invalid cases.
+The other four family gates passed with the new shared PCM code; SAP also
+ran original AcidSAP fastirqst/slowinit/fastdispatch. Existing default unity
+PCM, timing, seek/reset and EOF regressions remain green. Shell syntax and
+`git diff --check` passed. Parallel Opus changes are outside this stage.

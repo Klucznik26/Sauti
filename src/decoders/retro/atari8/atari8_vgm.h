@@ -13,6 +13,7 @@ typedef struct {
     size_t start, end;
     uint32_t clock_hz, version;
     bool dual_pokey;
+    uint8_t volume_modifier; /* header 7C: -63..192, special -63 means -64 */
     uint64_t ticks; /* 44100 Hz timeline; calculated from commands. */
     size_t loop;
     uint64_t loop_ticks;
@@ -26,6 +27,7 @@ typedef struct {
     uint64_t ticks, cycle, until, position, length,seek_limit;
     uint32_t extra_loops,loops_left;
     bool infinite;
+    double gain; /* header presentation gain, after DC filter before clipping */
     Atari8VgmResult terminal;
 } Atari8Vgm;
 
@@ -35,6 +37,8 @@ typedef struct {
  * Sauti routes chip 1 left and chip 2 right (mono with one chip). This is
  * an Atari rendering policy, not panning metadata supplied by VGM.
  * This native API requires an expanded image; the public adapter handles VGZ.
+ * Header 7C volume modifier is applied after DC filtering before S16
+ * clipping; zero preserves the existing unity rendering.
  * DAC/data blocks, extra-header and other chips are unsupported.
  * Limits: 8 MiB, 2M commands, one hour of waits.
  * Explicit header clock: 192000..20000000 Hz. All source commands are

@@ -393,9 +393,37 @@ static void gzip_file(const char *packed_path,const char *plain_path)
     CHECK(maktabasauti_decoder_read(decoder,pcm,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK&&got==128);
     maktabasauti_decoder_close(decoder);maktabasauti_registry_destroy(registry);free(data);
 }
+static void header_volume(void)
+{
+    const unsigned modifiers[]={0,0x20,0xc0,0xc1,0xe0,0xff};
+    for(unsigned v=0;v<6;++v){
+        Host h;fixture(&h);h.data[0x7c]=(uint8_t)modifiers[v];
+        maktabasauti_host_t host=host_for(&h);maktabasauti_stream_info_t info;void *state=NULL;
+        const maktabasauti_codec_t *codec=&maktabasauti_vgm_pokey_desc;
+        Atari8Vgm native;CHECK(atari8_vgm_open(&native,h.data,h.size,48000)==ATARI8_VGM_OK);
+        CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK&&info.total_frames==960);
+        memset(h.data,0,sizeof h.data); /* Owned header must retain gain. */
+        int16_t expected[960],actual[960];size_t count=0;
+        /* Restore the external native fixture independently of ownership. */
+        Host original;fixture(&original);original.data[0x7c]=(uint8_t)modifiers[v];
+        CHECK(atari8_vgm_open(&native,original.data,original.size,48000)==ATARI8_VGM_OK);
+        for(unsigned j=0;j<960;++j){int16_t out[2];CHECK(atari8_vgm_next(&native,out)==ATARI8_VGM_OK);expected[j]=out[0];}
+        while(count<960){size_t got;size_t chunk=960-count>17?17:960-count;
+            CHECK(codec->read(state,actual+count,chunk,&got)==MAKTABASAUTI_OK&&got==chunk);count+=got;}
+        CHECK(!memcmp(actual,expected,sizeof actual));size_t got;uint64_t position;
+        CHECK(codec->read(state,actual,1,&got)==MAKTABASAUTI_EOF&&!got);
+        CHECK(codec->seek(state,319,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK&&position==319);
+        CHECK(codec->read(state,actual,128,&got)==MAKTABASAUTI_OK&&got==128&&!memcmp(actual,expected+319,128*sizeof *actual));
+        CHECK(codec->reset(state)==MAKTABASAUTI_OK);
+        CHECK(codec->read(state,actual,128,&got)==MAKTABASAUTI_OK&&got==128&&!memcmp(actual,expected,128*sizeof *actual));
+        codec->close(state);CHECK(h.allocs==h.frees);
+    }
+    puts("PASS: VGM header volume through owned adapter: unity/boost/attenuation/special minimum, chunking, EOF, seek/reset");
+}
+
 int main(int argc,char **argv)
 {
     if(argc==3){gzip_file(argv[1],argv[2]);return 0;}CHECK(argc==1);
-    dual_adapter(false); dual_adapter(true); dual_public_host();
+    header_volume(); dual_adapter(false); dual_adapter(true); dual_public_host();
     seek_limit_option(); gd3_tags(); direct(); public_host(); loop_options(); puts("PASS: VGM POKEY adapter and host, GD3, ownership, finite loops, EOF, seek and OOM"); return 0;
 }

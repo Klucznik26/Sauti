@@ -101,6 +101,11 @@ def main():
     struct.pack_into('<I', dual, 4, len(dual)-4)
     for level in (0, 6, 9):
         good.append((gzip.compress(dual, compresslevel=level, mtime=0), bytes(dual)))
+    for modifier in (0x20, 0xc0, 0xc1, 0xe0, 0xff):
+        for original in (raw_vgm, dual):
+            volume = bytearray(original)
+            volume[0x7c] = modifier
+            good.append((gzip.compress(volume, mtime=0), bytes(volume)))
     bad = []
     base = bytearray(gzip.compress(b'bad checksum'*100, mtime=0))
     for pos in (2, 3, len(base)-8, len(base)-4):

@@ -157,6 +157,23 @@ static void test_exact_ntsc(void)
     CHECK(!atari8_pcm_init_ntsc_exact(&p,0,1,false));
 }
 
+static void test_presentation_gain(void)
+{
+    const uint16_t levels[]={0,1,12345,32768,65535};
+    const double gains[]={0.25,0.5,1.0,2.0,64.0};
+    for(unsigned stereo=0;stereo<2;++stereo)for(unsigned i=0;i<5;++i)for(unsigned g=0;g<5;++g){
+        Atari8Pcm p;CHECK(atari8_pcm_init_clock(&p,8000,8000,stereo?2:1,false));
+        uint16_t input[2]={levels[i],levels[4-i]};int16_t out[2];
+        CHECK(atari8_pcm_feed_u16_gain(&p,input,gains[g],out));
+        for(unsigned ch=0;ch<2;++ch){
+            double raw=(double)input[ch]*32767.0/65535.0*gains[g];
+            int expected=ch>=(stereo?2u:1u)?0:raw>=32767?32767:(int)(raw+0.5);
+            CHECK(out[ch]==expected);
+        }
+        CHECK(!p.phase&&!p.area[0]&&!p.previous[0]&&!p.dc_state[0]);
+    }
+}
+
 int main(void)
 {
     Atari8Pcm p;
@@ -175,7 +192,7 @@ int main(void)
     test_wide_endpoints(1789773u,192000u,true);
     test_wide_constant();
     test_fractional_boundary();
-    test_dc();
+    test_dc(); test_presentation_gain();
     test_core_audio();
     puts("PASS: experimental Atari8 PCM");
     return 0;
