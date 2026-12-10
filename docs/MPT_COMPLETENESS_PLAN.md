@@ -19,8 +19,8 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 
 | Wariant | Elementy zestawu | Warstwa danych i sterowania | Pozostała praca |
 | --- | --- | --- | --- |
-| MPT | `.mpt`, bez banku | Sterowanie, instrumenty, dźwiękowy INIT, natywny harmonogram PLAY i PCM z własnym RANDOM | Automatyczne planowanie INIT/PLAY, seek/EOF i publiczne API |
-| MPD / DoublePlay | `.mpd`, bez banku | Ten sam natywny PLAY i PCM; jawny interwał 156 linii | Automatyczne planowanie DoublePlay, seek/EOF i API |
+| MPT | `.mpt`, bez banku | Prywatny odtwarzacz całego utworu: INIT/PLAY, własny RANDOM, PCM, reset, seek i jawny koniec | Publiczne API, wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
+| MPD / DoublePlay | `.mpd`, bez banku | Ten sam odtwarzacz; domyślny interwał 156 linii | Publiczne API, wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
 | MD1 + D15 | `.md1` + `.d15` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i adapter publiczny |
 | MD1 + D8 | `.md1` + `.d8` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i walidacja nagrań |
 | MD2 + D8 | `.md2` + `.d8` | Układ, bank, oba głosy, wspólna para i sterowanie z instrumentami kanałów 0/1 | Pełny INIT, harmonogram, miks i PCM |
@@ -1946,3 +1946,78 @@ INIT/PLAY, relokacja 256 faz i macierz PCM — PASS pod ASan/UBSan z kontrolą
 wycieków. Końcowe sondy dodatkowo potwierdzają niezerowe postoje odświeżania
 rzeczywistej maszyny referencyjnej, a test NASM uwzględnia UINT32_MAX w
 każdej fazie. Składnia skryptów i `git diff --check` bez błędów.
+
+## Natywny odtwarzacz całego MPT/MPD (2026-12-10)
+
+Prywatny `atari8_mpt_player` łączy dźwiękowy INIT 0/2, silnik instrumentów,
+zegar PLAY z własnym RANDOM i renderer PCM. Nie wykonuje CPU ani nie
+przyjmuje obserwowanych czasów lub stanu POKEY od programu referencyjnego.
+Konfiguracja jawnie dostarcza profil adresów oryginalnego MPT 2.4, tablice
+basu, pozycję startową, limit wywołań, zegar i politykę końca. Obraz modułu
+oraz tablice są pożyczone i muszą pozostać niezmienne. Nie ma alokacji.
+Istniejące jądra NASM nadal wykonują obliczenia nut, instrumentów i refresh;
+nowa warstwa w C zarządza kolejnością wywołań i odczytem.
+
+PCM INIT jest odrzucany z zachowaniem całej fazy sprzętu i integratora.
+Pozycja utworu zaczyna się od zera; pierwsze PLAY następuje bezpośrednio po
+powrocie INIT 2. Następne wywołania mają stałą siatkę 312/156 linii z modułu
+lub jawnie podaną inną liczbę linii. NTSC zmienia zegar POKEY/PCM, ale nie
+przestawia automatycznie tej siatki na 262/131. To jawny kontrakt planowania,
+nie wykrywanie ustawień historycznego programu odtwarzającego. Zbyt długie
+PLAY pomija zajęte terminy i raportuje ich liczbę; wywołania nie nakładają się.
+
+STOP kończy PCM na RTS ostatniego wywołania, bez dodatkowego interwału ciszy.
+Polityka TRACK0 kończy na dotychczasowej jawnej granicy sekwencera, bez
+wykonania kolejnego PLAY. Pętla w trybie STRICT dochodzi do LIMIT, a nie do
+fikcyjnego EOF. Późny błąd może zwrócić poprawny prefiks PCM i pozostaje
+zapamiętany do resetu/seeku. Błędne planowanie nie publikuje częściowego
+stanu silnika, zegara ani kolejki. Zero pojemności nie zmienia stanu.
+
+Reset ponownie wykonuje INIT. Seek odtwarza od początku dokładnie do ramki
+PCM, również do końca; za końcem zwraca OUT_OF_RANGE. Nieudany seek zachowuje
+poprzedni odtwarzacz. Nie ma jeszcze przyspieszenia przez checkpointy.
+Pozycja startowa jest wybierana jawnie, bez deklaracji automatycznego
+wykrywania podutworów, długości lub pętli.
+
+Test obowiązkowy sprawdza 96 konfiguracji i 315647 ramek PCM: oba warianty,
+PAL/NTSC, 8/44.1/192 kHz, surowy/odświeżany czas oraz normalną i przeciążoną
+siatkę. Porównuje odczyty po 1/113/257 ramek, STOP i skończony koniec,
+start od pozycji 1, seek do początku/środka/ostatniej ramki/dokładnego końca,
+reset, odmowę seeku za końcem i zapamiętywanie błędu limitu.
+
+Opcjonalny oracle `probe_atari8_mpt_player_reference.py` używa oryginalnego
+zewnętrznego MPT 2.4 wykonywanego przez maszynę SAP. Maszyna niezależnie
+wykonuje kod INIT/PLAY i wyznacza pominięte terminy; natywny odtwarzacz
+otrzymuje tylko konfigurację oraz żądania PCM. Porównywane są próbki PCM,
+stan POKEY/integratora, silnika i właściciela kanału, a także PCM po seeku
+i resecie. Przypadki obejmują STOP, zmianę instrumentu, RANDOM, połączony bas,
+skończoną politykę TRACK0 i inną pozycję startową. Wzorzec wykonania playera
+jest niezależny od natywnego sekwencera, lecz używa tego samego POKEY/PCM;
+nie dowodzi analogowej zgodności ze sprzętem.
+
+Polecenia odtworzenia:
+
+```sh
+MPT_SEQUENCE_REFERENCE_DIR=/path/to/original-player make test-atari8-mpt
+PORTABLE=1 MPT_SEQUENCE_REFERENCE_DIR=/path/to/original-player make test-atari8-mpt
+python3 tests/probe_atari8_mpt_player_reference.py build/mpt-regression/reference /path/to/mpt.obx /path/to/mpt.labels
+```
+
+Pozostają publiczny adapter MaktabaSauti, wybór/dostarczanie profili driverów,
+automatyczne podutwory/pętle/długości, pełne rzeczywiste nagrania oraz osobna
+integracja INIT/PLAY/samplerów/IRQ MD1 i MD2. Ten odtwarzacz jawnie odrzuca
+MD1/MD2. Nie modeluje obrazu, WSYNC ani IRQ. Wspólne CPU/POKEY/PCM i pozostałe
+cztery rodziny nie zostały zmienione w tym etapie.
+
+Wynik oracle całego odtwarzacza: 144 przypadki, 1234570 identycznych ramek
+PCM i 11004 pominięte terminy przeciążonej siatki. Obejmuje także porównania
+PCM/stanu po seeku i resecie. Osobna dotychczasowa bramka oryginalnego
+sekwencera nadal przechodzi 606 przypadków / 279501 wywołań, w tym 140284
+wywołania połączonego silnika MPT/MPD. Test odtwarzacza dodatkowo sprawdza
+atomową odmowę przepełnienia czasu i licznika pominiętych terminów.
+
+Walidacja końcowa: NASM i PORTABLE=1 — PASS pod ASan/UBSan z wykrywaniem
+wycieków, zarówno obowiązkowe komponenty/odtwarzacz, jak i oryginalny player
+oraz nowa macierz 144 przypadków. Końcowy oracle NASM także sprawdza
+seek/reset. Składnia skryptów i `git diff --check` bez błędów. Nie uruchamiano
+ponownie wspólnej bramki pięciu rodzin, ponieważ ich wspólny kod nie zmienił się.

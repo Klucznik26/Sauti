@@ -6697,3 +6697,24 @@ INIT/PLAY probes assert actual machine refresh stalls, not only oracle
 mode selection; final NASM tests cover UINT32_MAX at every entry phase.
 Script syntax and whitespace checks pass. Shared CPU/POKEY/PCM code is
 unchanged in this milestone.
+
+### Native MPT/MPD whole-song player (2026-12-10)
+
+Private `atari8_mpt_player` now joins INIT 0/2, timed PLAY with its own
+RANDOM, PCM reads, STOP/explicit finite EOF, reset and exact replay seek.
+It borrows module/bass data and requires the original MPT 2.4 address profile;
+no driver bytes, CPU or allocation. Initial silent INIT retains hardware and
+resampler phase. The first PLAY follows INIT; subsequent calls use an explicit
+scanline grid (module default 312/156, also with NTSC). Overlong calls skip
+expired entries without reentrancy. Late errors retain a valid PCM prefix and
+remain sticky; failed seeks preserve the previous player. Seek is linear.
+Existing NASM kernels remain in use; the new C code coordinates their work.
+
+The mandatory test covers 96 configurations / 315647 frames, chunk invariance,
+start positions, STOP/finite EOF, exact seek/reset, call limits and overflow.
+An optional external-original-player oracle compares independently scheduled
+whole-player PCM/state, including seek/reset, regular/overrun grids,
+PAL/NTSC, raw/refreshed clocks and 8/44.1/192 kHz. It shares Sauti's hardware
+renderer, so it is not an analog hardware oracle. Public registration,
+automatic subsong/loop/length discovery, real full-song conformance and
+MD1/MD2 sample/IRQ integration remain open. See the MPT plan for commands.

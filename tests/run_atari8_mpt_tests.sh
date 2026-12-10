@@ -125,6 +125,17 @@ esac
 "$out/play-pcm"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_player.c src/decoders/retro/atari8/atari8_mpt_player.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_sequence.c src/decoders/retro/atari8/atari8_mpt_envelope.c \
+    src/decoders/retro/atari8/atari8_mpt_instrument.c src/decoders/retro/atari8/atari8_mpt_engine.c \
+    src/decoders/retro/atari8/atari8_mpt_play_pcm.c src/decoders/retro/atari8/atari8_mpt_control_clock.c \
+    src/decoders/retro/atari8/atari8_mpt_instrument_clock.c src/decoders/retro/atari8/atari8_mpt_init.c "$out/bus-clock.o" \
+    src/decoders/retro/atari8/atari8_mpt_pcm.c src/decoders/retro/atari8/atari8_core.c \
+    src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_pcm.c \
+    "$out/order-kernel.o" "$out/pattern-kernel.o" "$out/modulate.o" "$out/envelope-kernel.o" -lm -o "$out/player"
+"$out/player"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     tests/test_atari8_mpt_md1.c src/decoders/retro/atari8/atari8_mpt.c \
     src/decoders/retro/atari8/atari8_mpt_md1.c -o "$out/md1"
 "$out/md1"
@@ -259,6 +270,7 @@ if [ -n "$sequence_ref" ]; then
     "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
         -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
         tests/probe_atari8_mpt_sequence_reference.c \
+        src/decoders/retro/atari8/atari8_mpt_player.c \
         src/decoders/retro/atari8/atari8_mpt.c \
         src/decoders/retro/atari8/atari8_mpt_sequence.c \
         src/decoders/retro/atari8/atari8_mpt_envelope.c \
@@ -273,6 +285,8 @@ if [ -n "$sequence_ref" ]; then
         src/decoders/retro/atari8/atari8_pokey.c \
         src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/reference"
     "${PYTHON:-python3}" tests/probe_atari8_mpt_sequence_reference.py \
+        "$out/reference" "$sequence_ref/mpt.obx" "$sequence_ref/mpt.labels"
+    "${PYTHON:-python3}" tests/probe_atari8_mpt_player_reference.py \
         "$out/reference" "$sequence_ref/mpt.obx" "$sequence_ref/mpt.labels"
 fi
 md1_ref=${MPT_MD1_REFERENCE_DIR:-${MPT_REFERENCE_DIR:-}}
@@ -328,4 +342,4 @@ if [ -n "$md2_ref" ]; then
     "$out/md2-melody-reference" "$md2_ref/mpt.obx" "$md2_ref/mpt.labels"
     fi
 fi
-printf '%s\n' 'PASS: MPT components, MD1 audition and native MD2 timed PCM (song decoding pending)'
+printf '%s\n' 'PASS: native MPT/MPD song player, MD1 audition and MD2 timed PCM (public family decoder pending)'

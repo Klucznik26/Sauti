@@ -19,8 +19,10 @@ SAP B/C/D/S wykonywanego przez emulowany procesor, strumienia SAP R,
 rozpakowanych ramek LZSS POKEY odtwarzanych przez SAP R oraz harmonogramu
 poleceń VGM w jednostkach 1/44100 sekundy oraz rozpoczętej ścieżki MPT.
 Bramka MPT sprawdza układ danych, banki, sterowanie, instrumenty,
-odsłuch PCM pojedynczej próbki MD1 i prywatne rdzenie MD2. PCM całego
-utworu oraz integracja publiczna MPT pozostają do wykonania.
+odsłuch PCM pojedynczej próbki MD1 i prywatne rdzenie MD2. Prywatny
+odtwarzacz MPT/MPD łączy już INIT/PLAY/PCM, reset, seek i jawny koniec.
+Pełne rzeczywiste nagrania, integracja samplerów MD1/MD2 oraz publiczny
+adapter rodziny MPT pozostają do wykonania.
 Zgodność jednego formatu nie stanowi dowodu zgodności drugiego. Osobno
 pozostają sekwencer/instrumenty RMT oraz programy, przerwania i planowanie
 SAP, dekompresja i interpretacja wariantów LZSS oraz kontener/polecenia VGM.
