@@ -41,5 +41,6 @@ CELT kształt pasm (`quant_band*`, `quant_partition`): `sauti_opus_celt_qband.as
 CELT anti-collapse: `sauti_opus_celt_collapse.asm` + `src/portable/sauti_opus_celt_collapse_portable.c`.
 CELT pitch search (downsample / 4× i 2× korelacja / PLC): `sauti_opus_celt_pitch.asm` + `src/portable/sauti_opus_celt_pitch_portable.c`.
 SILK NLSF/LPC (nlsf_decode, nlsf2a, bwexpander, filtr analizy, inverse pred gain, sum_sqr_shift): `sauti_opus_silk_nlsf.asm` + `src/portable/sauti_opus_silk_nlsf_portable.c`.
+SILK pulse shell (decode_pulses, shell decoder, znaki): `sauti_opus_silk_pulses.asm` + `src/portable/sauti_opus_silk_pulses_portable.c`.
 Test: `make test-opus` (fixtury `tests/data/opus`, fuzz rdzenia, uszkodzenia). Narzędzia lokalne (poza repo): generator losowych trybów na libopus.
-Zostaje: reszta CELT (`quant_all_bands` jako klej, synteza) i reszta SILK w NASM (pulses/shell, resampler, stereo M/S, decode_core/PLC/CNG); rodzina odwzorowania 1/255 (multistream, samodzielnie ograniczane pakiety są już w parserze), FEC z LBRR przy dziurach w Ogg.
+Zostaje: reszta CELT (`quant_all_bands` jako klej, synteza) i reszta SILK w NASM (resampler, stereo M/S, decode_core/PLC/CNG); rodzina odwzorowania 1/255 (multistream, samodzielnie ograniczane pakiety są już w parserze), FEC z LBRR przy dziurach w Ogg.

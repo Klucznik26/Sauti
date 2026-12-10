@@ -14,8 +14,10 @@ unquant is NASM (`sauti_opus_celt_energy.asm`); bit allocation and TF are NASM
 (`sauti_opus_celt_collapse.asm`); pitch search is NASM
 (`sauti_opus_celt_pitch.asm`). SILK NLSF/LPC (nlsf_decode, nlsf2a, bwexpander,
 analysis filter, inverse prediction gain, sum_sqr_shift) is NASM
-(`sauti_opus_silk_nlsf.asm`). Remaining CELT (`quant_all_bands` glue, synthesis),
-the rest of SILK, hybrid glue, and the Ogg container stay in C beside them. Output is 48 kHz
+(`sauti_opus_silk_nlsf.asm`). SILK pulse shell coding (decode_pulses, shell
+decoder, signs) is NASM (`sauti_opus_silk_pulses.asm`). Remaining CELT
+(`quant_all_bands` glue, synthesis), the rest of SILK, hybrid glue, and the
+Ogg container stay in C beside them. Output is 48 kHz
 interleaved float PCM.
 
 The old player path `src/decoders/modern/sauti_decoder_opus.c` is still an
