@@ -303,6 +303,14 @@ static void test_empty_track_resume(void)
           row.channel[0].has_event && row.channel[0].stale_event &&
           row.channel[0].event.note==0 && row.channel[0].event.instrument==20 &&
           row.channel[0].event.volume==8);
+    /* A numbered null pointer uses the same known address-zero bytes
+     * immediately, unlike the delayed $FF channel above. */
+    m[0x10]=0; m[0x25]=0;
+    CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK &&
+          atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+          row.channel[0].has_event && !row.channel[0].stale_event &&
+          row.channel[0].event.note==0 && row.channel[0].event.instrument==20 &&
+          row.channel[0].event.volume==8);
     { Atari8RmtTrackCursor stale={0}; Atari8RmtRow empty;
       stale.track.data=m+0x16; stale.track.size=8; stale.offset=8; stale.stale=true;
       CHECK(atari8_rmt_track_next_row(&stale,&empty)==ATARI8_RMT_OK &&

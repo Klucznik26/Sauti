@@ -1273,3 +1273,67 @@ przebieg z playerem pod $05EB potwierdza 9820 wywołań / 1600648 cykli.
 Sonda wszystkich faz ORG przechodzi w obu wariantach, a 12 konfiguracji
 PCM z interwałami zachowuje 935675 zgodnych próbek. Składnia i git diff
 --check bez błędów. Nadal nie jest to pełna predykcja pierwszego zapisu.
+
+### Numerowany track ze wskaźnikiem $0000 (2026-12-10)
+
+Przegląd niejednoznacznych końców sekwencji ujawnił błąd odtwarzania,
+odrębny od heurystyki liczby podutworów. Numer tracka z zerowym adresem
+był traktowany jak brak danych. Oryginalny `GetSongLine` odczytuje tablicę
+wskaźników dla każdego numeru poniżej $FE, ustawia indeks zero i licznik
+pauzy jeden: adres $0000 zostaje więc odczytany natychmiast. $FF zachowuje
+poprzedni wskaźnik i ustawia licznik zero, czekając na jego zawinięcie.
+Zamiana grającego tracka na numer o wskaźniku zero mogła w Sauti zachować
+starą nutę i głośność zamiast odczytać wyciszoną nutę/instrument spod zera.
+
+`song_load_pattern` rozróżnia teraz te ścieżki. Numerowany zerowy wskaźnik
+korzysta z tego samego znanego początkowego RAM co istniejący przypadek
+pierwszego pustego kanału, ale bez opóźnienia i bez flagi starego kursora.
+Przy typowym ładowaniu powyżej $00CB są to zera do początku workspace;
+przy niskich adresach 0/1 pozostają dotychczasowe jawne widoki danych.
+Odczyt jawnego zerowego tracka poza znanym zakresem zwraca błąd, nie
+wymyśla dalszej ciszy. Nie dodano modelu dowolnego RAM hosta ani zmian
+workspace. Publiczna inspekcja `atari8_rmt_track` nadal pokazuje zerowy
+wskaźnik jako brak obiektu w pliku; tylko widok odtwarzania rozwiązuje RAM.
+
+Nowy test `test_atari8_rmt_null_tracks.py` obejmuje wszystkie kanały RMT4
+i RMT8, wejście od zera oraz zastąpienie grającego tracka. 24 przypadki
+przechodzą 3072 identyczne migawki rejestrów z oryginalnym playerem.
+Pozostawiony drugi grający kanał sprawdza, że wyciszenie nie obejmuje
+całego układu. Długi zerowy track potwierdza odmowę przed nieznanym RAM.
+Test parsera dodatkowo sprawdza natychmiastowy odczyt przy ładowaniu pod
+adresem 1, z nutą 0, instrumentem 20 i głośnością 8 pochodzącymi z bajtów
+$00 i `R`, bez flagi starego kursora.
+
+Opcja `--host` sprawdza te 24 wejścia także przez publiczny adapter:
+PCM, dokładny seek wstecz oraz odtworzenie początku. Własne pliki hosta
+mają wolniejsze tempo, aby przejście do zerowego tracka mieściło się
+wewnątrz badanego nagrania. Porównanie PCM/seek oznacza powtarzalność
+Sauti; niezależny oryginał porównuje rejestry, nie sprzętowe PCM.
+
+Dwa rzeczywiste pliki ASMA, `03151.rmt` (wejście 26) i `03527.rmt`
+(wejście 38), po poprawce zgadzają się z oryginalnym playerem po 200
+migawek każdy. Ich rozbieżności liczby podutworów nadal pozostają otwarte:
+odtwarzalny prefiks końcowych danych nie dowodzi kompletnego utworu.
+Nie zmieniono granic sekwencji ani reguł enumeracji na podstawie samego
+wyniku ASAP. Odmowy 00270/01971/03579/04759 również nie są zamykane przez
+tę poprawkę. Badane 00270 ma dalszy nagłówek RMT w pierwszym segmencie,
+a 03579 dodatkowe dane tracków/sekwencji za początkową pętlą — nie są to
+podstawy do automatycznego ucinania całego regionu.
+
+Odtworzenie:
+
+```sh
+ASAN_OPTIONS=detect_leaks=1 RMT_DISCOVERY_ASAPSCAN=/path/to/asapscan make test-atari8-rmt
+python3 tests/test_atari8_rmt_null_tracks.py build/rmt-regression/registers --asapscan /path/to/asapscan --host build/rmt-regression/host
+```
+
+Zmiana dotyczy sterowania odczytem RMT. Jądra obliczeniowe, wspólne
+CPU/POKEY/PCM i pozostałe cztery rodziny pozostają bez zmian.
+
+Walidacja: pełna bramka RMT z oracle zerowych tracków i dotychczasowym
+oracle 80 par kanałów przechodzi ASan/UBSan z wykrywaniem wycieków.
+Osobny końcowy test 24 wejść publicznego PCM/seek oraz test parsera pod
+niskim adresem również przechodzą pod sanitizerami. Porównanie starych
+i nowych pełnych list dla 1534 lokalnych modułów ASMA nie wykazuje żadnej
+zmiany; cztery dotychczasowe odmowy pozostają jawne. Składnia skryptów
+i `git diff --check` bez błędów.

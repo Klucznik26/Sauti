@@ -6545,3 +6545,30 @@ MPT/MPD calls / 717716 exact PCM frames and finite EOF through the new API.
 Both kernel sets pass the all-ORG-phase matrix, 935675-frame PCM grid and
 final transactional contract test, including a late too-short interval.
 Script syntax and whitespace checks pass.
+
+### RMT numbered null tracks versus empty channels — 2026-12-10
+
+Playback now distinguishes a numbered track pointing at $0000 from $FF.
+Original GetSongLine resets the former's pointer/index and decodes it
+immediately; $FF retains the pointer and waits for countdown wrap. Skipping
+the zero pointer could leave a previous audible note/volume running.
+Playback uses the existing known startup-RAM view, without the stale flag
+or initial $FF delay. It fails at unknown RAM instead of fabricating silence.
+Track inspection still reports the absent file object; arbitrary host RAM
+and mutable workspace are not modeled.
+
+New tests cover all mono/stereo channels, initial and replacement cases:
+24 fixtures / 3072 exact original-player register rows, a surviving second
+voice, known-RAM boundary refusal and the load-at-one control event. The
+optional host check verifies PCM and exact backward/start seek on all 24
+inputs. Actual ASMA 03151 entry 26 and 03527 entry 38 now match 200 original
+register rows each; this does not resolve their inferred song counts or
+prove complete songs at those trailing-data entries. See the
+[RMT plan](../../../../docs/RMT_COMPLETENESS_PLAN.md) for reproduction and
+limits. No common CPU/POKEY/PCM or other-family implementation changes.
+
+The full RMT gate passes ASan/UBSan/leak checks, including original-player
+null-track and silent-channel oracles. Final host PCM/seek checks and the
+low-load-address parser test pass separately. Full discovery lists are
+unchanged across 1534 local ASMA modules, retaining the four known refusals.
+Script syntax and whitespace checks pass.

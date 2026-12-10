@@ -1004,6 +1004,22 @@ static const uint8_t initial_empty_track[203]={0};
 /* A module loaded at $0001 contributes the second byte of the first event. */
 static const uint8_t initial_empty_track_at_one[2]={0,'R'};
 
+static void initial_zero_track(const Atari8RmtInfo *info, Atari8RmtTrack *track)
+{
+    memset(track,0,sizeof(*track));
+    if (!info->load_address) {
+        track->data=info->segment;
+        track->size=info->segment_size<256u ? info->segment_size : 256u;
+    } else if (info->load_address==1u) {
+        track->data=initial_empty_track_at_one;
+        track->size=sizeof(initial_empty_track_at_one);
+    } else {
+        track->data=initial_empty_track;
+        track->size=info->load_address<sizeof(initial_empty_track) ?
+            info->load_address : sizeof(initial_empty_track);
+    }
+}
+
 static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
 {
     Atari8RmtSequenceLine line;
@@ -1026,19 +1042,7 @@ static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
                 Atari8RmtTrack track={0};
                 if (line.tracks[ch]==0xffu && !song->channel[ch].track.data &&
                     !song->channel[ch].stale) {
-                    Atari8RmtTrack *initial=&song->channel[ch].track;
-                    if (!song->info.load_address) {
-                        initial->data=song->info.segment;
-                        initial->size=song->info.segment_size<256u ? song->info.segment_size : 256u;
-                    } else if (song->info.load_address==1u) {
-                        initial->data=initial_empty_track_at_one;
-                        initial->size=sizeof(initial_empty_track_at_one);
-                    } else {
-                        initial->data=initial_empty_track;
-                        initial->size=song->info.load_address<sizeof(initial_empty_track) ?
-                            song->info.load_address : sizeof(initial_empty_track);
-                    }
-                    initial->address=0;
+                    initial_zero_track(&song->info,&song->channel[ch].track);
                     song->channel[ch].pause_remaining=255u;
                     song->channel[ch].ended=false;
                     song->channel[ch].stale=true;
@@ -1071,6 +1075,11 @@ static Atari8RmtResult song_load_pattern(Atari8RmtSong *song)
                 if (line.tracks[ch]!=0xffu) {
                     r=track_at(&song->info,line.tracks[ch],&track,true);
                     if (r!=ATARI8_RMT_OK) return r;
+                    /* A numbered track whose pointer is zero is not $FF.
+                     * The driver immediately decodes address zero, starting
+                     * at index zero, instead of holding the previous voice.
+                     * Reuse only known startup RAM, stopping at workspace. */
+                    if (!track.data) initial_zero_track(&song->info,&track);
                 }
                 atari8_rmt_track_cursor_init(&song->channel[ch],&track);
             }

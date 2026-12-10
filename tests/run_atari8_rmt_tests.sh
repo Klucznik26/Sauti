@@ -184,6 +184,11 @@ if [ -n "${RMT_CLOCK_CORPUS:-}" ]; then
 fi
 discovery_asap=${RMT_DISCOVERY_ASAPSCAN:-${RMT_ASAPSCAN:-}}
 if [ -n "$discovery_asap" ]; then
+    "$PYTHON" tests/test_atari8_rmt_null_tracks.py "$out/registers" --host "$out/host" --asapscan "$discovery_asap"
+else
+    "$PYTHON" tests/test_atari8_rmt_null_tracks.py "$out/registers" --host "$out/host"
+fi
+if [ -n "$discovery_asap" ]; then
     "$PYTHON" tests/probe_atari8_rmt_silent_channels.py "$out/atari8_rmt" "$out/registers" "$discovery_asap"
 fi
 "$PYTHON" tests/test_atari8_rmt_empty_resume.py "$out/mono.rmt" "$out/atari8_rmt_cycle" "$out/registers"
