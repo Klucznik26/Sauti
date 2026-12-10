@@ -63,3 +63,46 @@ Atari8MptResult atari8_mpt_init_queue_refresh(Atari8MptPcm *audio,unsigned comma
     if(r!=ATARI8_MPT_OK)return r;
     *audio=next;*out=frame;return ATARI8_MPT_OK;
 }
+Atari8MptResult atari8_mpt_sampler_init_plan(unsigned command,uint8_t x,
+    uint16_t init,uint64_t entry,bool refresh,Atari8MptSamplerInitFrame *out)
+{
+    if(!out)return ATARI8_MPT_BAD_FORMAT;
+    if(command!=3&&command!=5&&command!=6&&command!=7)return ATARI8_MPT_UNSUPPORTED;
+    unsigned dispatch=31u+indexed((uint16_t)(init-16u),command)+indexed((uint16_t)(init-8u),command);
+    unsigned cycles=dispatch;Atari8MptSamplerInitFrame result={0};
+    if(command==3)cycles+=20u; /* Load/store bank pointer, RTS. */
+    else if(command==7)cycles+=22u; /* Clear mode/active, owner=$ff, RTS. */
+    else if(command==5){
+        /* Clear active; X>>1 carries D8/D15 into NOPY; set MD1; JSR J7.
+         * NOPY's taken BCC crosses a page in some relocated layouts. */
+        cycles+=18u+((x&1u)?34u:39u+cross(init,0xf3,0x108))+6u+6u;
+        result.boundary=ATARI8_MPT_INIT_MD1_J7;
+        result.next_address=(uint16_t)(init+0xb3u);
+    }else{
+        cycles+=46u; /* Mode/owner, D207, idle pointer, patches, zero step. */
+        result.boundary=ATARI8_MPT_INIT_MD2_K2;
+        result.next_address=(uint16_t)(init+0x160u);
+        result.write_count=1;result.write.address=0xd207;result.write.value=0x18;
+    }
+    uint32_t phase=(uint32_t)(entry%114u);
+    uint64_t duration=refresh?sauti_atari8_cpu_clocks(phase,cycles):cycles;
+    if(entry>UINT64_MAX-duration)return ATARI8_MPT_LIMIT;
+    result.end_cycle=entry+duration;
+    if(result.write_count){
+        unsigned offset=dispatch+16u;
+        result.write.cycle=entry+(refresh?sauti_atari8_cpu_clocks(phase,offset):offset);
+    }
+    *out=result;return ATARI8_MPT_OK;
+}
+Atari8MptResult atari8_mpt_sampler_init_queue(Atari8MptPcm *audio,unsigned command,
+    uint8_t x,uint16_t init,uint64_t entry,bool refresh,Atari8MptSamplerInitFrame *out)
+{
+    if(!audio||!out||entry<audio->cycle)return ATARI8_MPT_BAD_FORMAT;
+    Atari8MptSamplerInitFrame frame;
+    Atari8MptResult r=atari8_mpt_sampler_init_plan(command,x,init,entry,refresh,&frame);
+    if(r!=ATARI8_MPT_OK)return r;
+    Atari8MptPcm next=*audio;
+    r=atari8_mpt_pcm_queue(&next,&frame.write,frame.write_count,frame.end_cycle);
+    if(r!=ATARI8_MPT_OK)return r;
+    *audio=next;*out=frame;return ATARI8_MPT_OK;
+}

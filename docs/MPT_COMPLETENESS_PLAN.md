@@ -2100,3 +2100,79 @@ przeszła dla RMT, SAP, LZSS POKEY, VGM POKEY i MPT. Wszystko pod ASan/UBSan
 z wykrywaniem wycieków. Rzeczywiste okna obu plików przeszły z przenośnymi
 jądrami oraz powtarzalnym skryptem z NASM: łącznie 6417874 identyczne ramki
 PCM w każdej z tych wersji. Składnia skryptów i `git diff --check` bez błędów.
+
+## Czasowane wejście i wyjście samplerów MD1/MD2 (2026-12-10)
+
+`atari8_mpt_sampler_init_plan/queue` rozszerzają prywatną inicjalizację o
+komendy oryginalnego dispatchera INIT: 3 (ustawienie wskaźnika banku),
+5 (wejście MD1), 6 (wejście MD2) i 7 (wyłączenie samplera). Nie zmieniają
+kontraktu wcześniejszych komend 0/1/2. Oddzielny wynik rozróżnia pełny RTS
+od granicy pierwszej instrukcji ciągłej pętli. Komenda 5 kończy plan na J7,
+po wykonanym JSR z K1; komenda 6 na K2. Nie symulujemy fikcyjnego powrotu
+z pętli ani nie włączamy jej do zwykłego harmonogramu MPT/MPD.
+
+| INIT | Koniec planowanego odcinka | Zapisy POKEY | Surowe cykle przy INIT=$0bcd |
+| --- | --- | --- | --- |
+| 3 | RTS po ustawieniu wskaźnika banku | Brak | 51 |
+| 5, parzyste X (D8) | Pierwsza instrukcja J7 | Brak | 100 |
+| 5, nieparzyste X (D15) | Pierwsza instrukcja J7 | Brak | 95 |
+| 6 | Pierwsza instrukcja K2 | D207=$18 w cyklu 47 | 77 |
+| 7 | RTS po wyłączeniu | Brak | 53 |
+
+Są to czasy od początku INIT, bez hostowego JSR. Relokacja może dodać
+cykle indeksowanych odczytów tablic dispatchera i skoku BCC wybierającego
+łatę D8/D15. Opcjonalny headless refresh przelicza czas przez istniejące
+jądro NASM, osobno dla zapisu i granicy. Kolejka odtwarza cały prefiks PCM,
+łącznie z czasem bez zapisów, zachowując istniejące latches i fazę. Nie ma
+sztucznego zerowania po ustawieniu banku lub wyłączeniu samplera. Odmowa
+przy przepełnieniu, niedokończonej poprzedniej kolejce lub wejściu w
+przeszłości nie publikuje częściowych zmian audio ani wyniku.
+
+Plan dotyczy czasu i dźwięku: nie wiąże sam banku, nie zapisuje RAM gościa,
+nie zmienia kontrolera i nie wykonuje pętli próbek. Wywołujący musi połączyć
+odpowiadającą zmianę stanu kontrolera z tym planem oraz uruchomić istniejący
+zegar J7/K2 od uzyskanej granicy. Komenda 4 (odsłuch wskazanej próbki)
+pozostaje nieobsługiwana. Pełny utwór MD1/MD2 nadal wymaga harmonogramu
+PLAY/IRQ i poprawnych punktów wznowienia samplera; publiczny adapter nadal
+obsługuje MPT/MPD.
+
+Test obowiązkowy sprawdza 262144 kombinacje fazy adresu INIT, całego X i
+komend, w tym dokładny skraj uint64_t i odmowę przepełnienia. Osobno
+sprawdza granice J7/K2/RTS, brak niezamówionego zerowania POKEY, raw/refresh,
+ciągłość kolejek i odmowy bez zmiany stanu.
+
+Nowy zewnętrzny oracle wykonuje oryginalny MPT 2.4 od INIT aż do RTS albo
+rzeczywistego PC J7/K2. Porównuje czasy, zapisy POKEY, dokładny PCM i cały
+końcowy stan POKEY/integratora. Kontroluje też skutki RAM oryginalnego kodu:
+wskaźnik banku, tryb, aktywność, właściciela kanału, obie łaty D8/D15,
+wskaźnik bezczynnej melodii i wyzerowany przyrost MD2, zachowane ułamki,
+końce i kursor perkusji. Obserwacje CPU nie są wejściem natywnego planu.
+Bazuje na zewnętrznym playerze i wspólnym rendererze sprzętu Sauti,
+nie na niezależnym analogowym wzorcu PCM.
+
+Wyniki: 7768 przypadków oryginalnej inicjalizacji, 6523 zgodne ramki PCM;
+relokacja całego playera we wszystkich 256 fazach przez zewnętrzny xasm:
+14336 przypadków i 19968 zgodnych ramek PCM. Macierze obejmują PAL/NTSC,
+raw/refresh, parzyste/nieparzyste X i 8/44.1/192 kHz. Źródło i kod playera
+pozostają poza repozytorium; skrypt relokacji zmienia wyłącznie ORG kopii
+oryginału w katalogu tymczasowym.
+
+```sh
+MPT_INIT_REFERENCE_DIR=/path/to/original-player make test-atari8-mpt
+PORTABLE=1 MPT_INIT_REFERENCE_DIR=/path/to/original-player make test-atari8-mpt
+python3 tests/probe_atari8_mpt_sampler_init_relocation.py build/mpt-regression/sampler-init-reference /path/to/6502/mpt.asx
+```
+
+Wspólne CPU/POKEY/PCM, publiczne API i pozostałe cztery rodziny pozostają
+bez zmian. Następny etap: połączenie planu wejścia z kontrolerem MD2 i
+pierwszą parą K2/K6, a dla MD1 z kontrolerem i zegarem J7, następnie pełny
+harmonogram muzyki/przerwań.
+
+Walidacja końcowa tego etapu: pełna bramka MPT z oryginalnymi INIT 0/1/2
+oraz nowymi 3/5/6/7 — PASS w NASM i PORTABLE pod ASan/UBSan z wykrywaniem
+wycieków. Relokacja wszystkich 256 faz także przechodzi w obu wersjach
+z tymi samymi 14336 przypadkami / 19968 ramkami. Obowiązkowa bramka obejmuje
+również publiczny adapter MPT/MPD, reset/seek/EOF oraz istniejące MD1/MD2.
+Składnia skryptów i `git diff --check` bez błędów. Wspólna bramka pięciu
+rodzin została wykonana przy poprzednim etapie adaptera; ponieważ wspólny
+sprzęt i pozostałe rodziny nie zmieniły się, nie powtarzano jej tutaj.

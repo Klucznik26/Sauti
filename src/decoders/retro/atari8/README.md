@@ -6741,3 +6741,23 @@ Komar.mpt and the historically padded lifetime.mpt for 20000 PLAY calls each:
 Neither window reaches STOP/track0 EOF; this is not a song-length proof.
 The external-file script reports bounded windows explicitly. Reproduction
 commands and the detailed public options are in the MPT plan and API docs.
+
+### Sampler INIT boundaries for MD1/MD2 (2026-12-10)
+
+Private `atari8_mpt_sampler_init_plan/queue` predicts original INIT commands
+3 (bank pointer), 5 (MD1 entry), 6 (MD2 entry), 7 (disable). It distinguishes
+RTS from blocking-loop entry: command 5 ends before J7, after K1's JSR;
+command 6 ends before K2. Only command 6 emits a POKEY write (D207=$18).
+Other commands retain hardware latches while PCM advances. Relocated branch/
+dispatch timing and optional NASM headless refresh are included. Errors do
+not partially publish audio or output. This is a timed sound-side prefix,
+not guest RAM mutation, bank binding, controller transition, sample-loop
+execution or full MD1/MD2 song playback; audition command 4 is unsupported.
+
+Mandatory timing/overflow/queue tests cover 262144 cases. An external-original
+CPU oracle verifies 7768 initialization cases / 6523 exact PCM frames, warm
+state retention, D8/D15 patches and the real RTS/J7/K2 boundaries. Whole-player
+relocation through xasm checks all 256 code phases: 14336 cases / 19968 exact
+PCM frames. These tests cover PAL/NTSC and raw/refreshed clocks; hardware PCM
+is shared with the oracle, so analog fidelity is outside the claim. See the
+MPT completeness plan for reproduction and remaining controller/IRQ work.

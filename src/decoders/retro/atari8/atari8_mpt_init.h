@@ -28,4 +28,35 @@ Atari8MptResult atari8_mpt_init_queue(Atari8MptPcm *audio,unsigned command,
 Atari8MptResult atari8_mpt_init_queue_refresh(Atari8MptPcm *audio,unsigned command,
     uint16_t module_address,uint16_t init_address,uint64_t entry_cycle,
     Atari8MptInitFrame *out);
+typedef enum {
+    ATARI8_MPT_INIT_RETURN, ATARI8_MPT_INIT_MD1_J7, ATARI8_MPT_INIT_MD2_K2
+} Atari8MptSamplerInitBoundary;
+typedef struct {
+    Atari8MptPcmEvent write; /* Only command 6 emits a POKEY write. */
+    uint64_t end_cycle;
+    uint16_t next_address; /* 0 after RTS, otherwise first loop opcode. */
+    unsigned write_count;
+    Atari8MptSamplerInitBoundary boundary;
+} Atari8MptSamplerInitFrame;
+/* Original INIT dispatch commands 3 (set borrowed bank pointer), 5 (MD1
+ * loop entry), 6 (MD2 loop entry), 7 (disable sampler). x is original X:
+ * command 5 selects D8 when even, D15 when odd. Commands 3/7 end after RTS;
+ * command 5 stops BEFORE J7's first opcode, after K1's JSR, and command 6
+ * BEFORE K2's first opcode. They are blocking loops, not completed calls.
+ * Predicts sound-side time/write only: no guest RAM, bank binding, controller
+ * mode mutation, sample execution, interrupts or WSYNC. Command 6 writes
+ * D207=$18; other commands retain all POKEY latches. Command 4 (audition)
+ * and other commands are unsupported. Optional headless refresh uses the
+ * shared NASM clock. INIT address describes the unmodified MPT 2.4 layout.
+ * All timing starts at INIT, excluding host JSR. Errors preserve output. */
+Atari8MptResult atari8_mpt_sampler_init_plan(unsigned command,uint8_t x,
+    uint16_t init_address,uint64_t entry_cycle,bool refresh,
+    Atari8MptSamplerInitFrame *out);
+/* Queue only the initialization prefix up to the boundary above. Requires
+ * drained audio; queue/output commit together, with disjoint storage. Caller
+ * must apply corresponding native controller changes and schedule the loop
+ * from end_cycle; draining this queue alone does not play an MD1/MD2 song. */
+Atari8MptResult atari8_mpt_sampler_init_queue(Atari8MptPcm *audio,unsigned command,
+    uint8_t x,uint16_t init_address,uint64_t entry_cycle,bool refresh,
+    Atari8MptSamplerInitFrame *out);
 #endif
