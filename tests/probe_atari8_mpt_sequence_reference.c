@@ -6,6 +6,7 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_engine_pcm.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_init.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_control_clock.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_instrument_clock.h"
 #include "../src/decoders/retro/atari8/atari8_machine.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,7 +28,7 @@ typedef struct {
     Atari8Machine *machine;
     bool seen[4]; uint8_t action[4],parameter[4],random[4];
     Atari8MptWrite writes[16]; uint64_t cycles[16]; unsigned write_count;
-    uint64_t control_cycle;unsigned control_entries;bool control_stop;
+    uint64_t control_cycle,random_cycles[4];unsigned control_entries;bool control_stop;
 } EffectTrace;
 static void observe_effect(void *user,const Atari8Trace *t)
 {
@@ -36,7 +37,7 @@ static void observe_effect(void *user,const Atari8Trace *t)
         trace->control_cycle=t->cycle;trace->control_stop=t->pc==symbols[STOP_ENTRY];++trace->control_entries;
     }
     if (t->pc==symbols[RANDOM_SITE]+3u) {
-        CHECK(t->x<4);
+        CHECK(t->x<4);trace->random_cycles[t->x]=t->cycle;
         /* Immediately after AND RANDOM: its final bus read just completed. */
         CHECK(atari8_core_read(&trace->machine->core,0xd20a,&trace->random[t->x]));
     }
@@ -258,6 +259,13 @@ int main(int argc,char **argv)
         }
         Atari8MptInstrumentFrame registers;
         if (combined) {
+            if(!frame.stopped){
+                Atari8MptInstrumentTime predicted;
+                CHECK(atari8_mpt_instrument_clock(&engine.instrument,&frame,(uint16_t)symbols[PLAY],&predicted)==ATARI8_MPT_OK);
+                compare(i,4,"instrument-first-write",predicted.first_write_cycle,(unsigned)(effects.cycles[0]-effects.control_cycle));
+                for(unsigned ch=0;ch<4;++ch)compare(i,ch,"random-cycle",predicted.random_cycle[ch],
+                    effects.random_cycles[ch]?(unsigned)(effects.random_cycles[ch]-effects.control_cycle):0);
+            }
             Atari8MptEngineFrame native;
             CHECK(effects.write_count>0);
             Atari8MptEngineTiming timing={effects.cycles[0],m->master_cycles,
@@ -333,6 +341,7 @@ int main(int argc,char **argv)
             (unsigned long long)span_min,(unsigned long long)span_max);
     if (seq.end_reason==ATARI8_MPT_ENDED_TRACK0)
         puts("Finite track boundary: original code beyond the boundary was not executed; no driver-stop claim.");
+    if(combined)puts("PASS: native MPT/MPD instrument clock: first SKCTL and RANDOM read times");
     if(combined)printf("PASS: native MPT/MPD control prefix: %llu calls / %llu cycles, R5/STOP and retained sample-owner branch\n",
         (unsigned long long)engine_calls,(unsigned long long)control_cycles);
     if(combined)puts("PASS: native MPT/MPD INIT sound: clean start, predicted writes/cycles, no CPU hardware-state import");

@@ -6482,3 +6482,34 @@ a shorter portable/$05EB run checks 9820 arrivals / 1600648 cycles. Both
 kernel sets pass the all-ORG-phase matrix, and the portable grid oracle
 still matches 935675 PCM frames in 12 configurations. Script/whitespace
 checks pass. No shared CPU/POKEY/PCM or other-family code changed.
+
+### Native MPT/MPD instrument clock — 2026-12-10
+
+Private `atari8_mpt_instrument_clock` predicts R5-to-first-SKCTL-write
+cycles and the end of each channel's AND RANDOM read. It uses pre-call
+instrument state plus the decoded control frame, without RANDOM values,
+CPU execution or mutation. It includes envelopes/fade, all seven actions,
+eight modulation modes, delay, transpose, filter coupling and relocated
+indexed/branch page penalties. Existing NASM/portable value kernels remain
+in use. STOP and MD1/MD2 are explicitly outside this component.
+
+The original-player oracle compares first-write and RANDOM timestamps
+separately, alongside existing state/write/PCM checks. Native validation:
+606 cases including 140284 MPT/MPD calls (instrument timing on non-STOP
+calls), 715895 exact PCM frames; all 256 ORG phases (1024 cases / 13312
+calls); and 12 PAL/NTSC/rate/grid configurations / 935675 exact PCM frames.
+The contract test checks the empty-channel timing anchor, ordered RANDOM
+reads across 256 phases, invalid/unsupported inputs and state preservation.
+
+The PCM bridge still takes explicit first-write/end times and the oracle
+supplies RANDOM values from the original-program execution. Autonomous
+PLAY scheduling, STOP/return integration, native timed RANDOM sampling,
+refresh/DMA/IRQ and the public song decoder remain unfinished. See the
+[MPT plan](../../../../docs/MPT_COMPLETENESS_PLAN.md) for reproduction and
+scope. No shared CPU/POKEY/PCM or other-family implementation changes.
+
+Both NASM and PORTABLE=1 MPT gates pass ASan/UBSan/leak checks. The
+portable broad oracle at relocated PLAY also checks 606 cases / 140284
+MPT/MPD calls and 717716 exact PCM frames (different page penalties change
+call durations). Both kernel sets pass the all-ORG-phase and 935675-frame
+PCM-grid matrices. Script syntax and whitespace checks pass.

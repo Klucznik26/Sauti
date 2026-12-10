@@ -19,8 +19,8 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 
 | Wariant | Elementy zestawu | Warstwa danych i sterowania | Pozostała praca |
 | --- | --- | --- | --- |
-| MPT | `.mpt`, bez banku | Sterowanie, instrumenty, dźwiękowy INIT i most PCM z jawnym czasem pierwszego zapisu PLAY | Natywny harmonogram całego PLAY, INIT/IRQ i API |
-| MPD / DoublePlay | `.mpd`, bez banku | Ten sam silnik, dźwiękowy INIT i most PCM; interwał 156 linii | Pełna predykcja harmonogramu DoublePlay i API |
+| MPT | `.mpt`, bez banku | Sterowanie, instrumenty, dźwiękowy INIT, zegary sterowania/instrumentów i most PCM z jawnym czasem pierwszego zapisu PLAY | Natywny harmonogram całego PLAY, INIT/IRQ i API |
+| MPD / DoublePlay | `.mpd`, bez banku | Ten sam silnik, INIT i zegary sterowania/instrumentów; most PCM, interwał 156 linii | Pełna predykcja harmonogramu DoublePlay i API |
 | MD1 + D15 | `.md1` + `.d15` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i adapter publiczny |
 | MD1 + D8 | `.md1` + `.d8` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i walidacja nagrań |
 | MD2 + D8 | `.md2` + `.d8` | Układ, bank, oba głosy, wspólna para i sterowanie z instrumentami kanałów 0/1 | Pełny INIT, harmonogram, miks i PCM |
@@ -1771,3 +1771,56 @@ wywołań / 3518763 cykle. Macierz interwałów na wersji przenośnej potwierdza
 935675 próbek PCM w 12 konfiguracjach, także po włączeniu asercji czasu
 sterowania. Składnia skryptów i git diff --check bez błędów. Wspólne
 algorytmy CPU/POKEY/PCM i pozostałe cztery rodziny nie były zmieniane.
+
+## Zegar instrumentów MPT/MPD i odczytów RANDOM (2026-12-10)
+
+Prywatny `atari8_mpt_instrument_clock` przyjmuje stan instrumentów sprzed
+wywołania oraz gotową ramkę sterowania. Zwraca czas od wejścia R5 do końca
+pierwszego STA SKCTL i względne chwile końca AND RANDOM dla kanałów 3..0.
+Zero w harmonogramie RANDOM oznacza brak odczytu. Do przewidzenia czasu
+nie potrzebuje wartości RANDOM, tablic basu ani wykonania CPU. Stan wejścia
+pozostaje bez zmian; odmowa zachowuje wynik. STOP i MD1/MD2 są jawnie
+nieobsługiwane przez ten komponent.
+
+Model obejmuje puste instrumenty, ponowne wyzwolenie nuty, kroki obwiedni,
+zanikanie głośności, siedem działań, opóźnienie i osiem trybów modulacji,
+transpozycję oraz sprzężenia filtrów. Koszty pobrań indeksowanych i skoków
+zależą od rzeczywistych adresów instrumentów, tablic i PLAY. Źródłem
+semantyki pozostaje oryginalny MPT 2.4 (`6502/mpt.asx`); stałe adresowe
+opisują jego układ, nie przechowują instrukcji playera. Istniejące jądra
+NASM lub ich przenośne odpowiedniki wyliczają potrzebny stan nuty/modulacji.
+Nowa warstwa zlicza ścieżki sterowania w C; nie przepisuje działających jąder.
+
+Oracle porównuje osobno moment końca każdego AND RANDOM i pierwszego
+zapisu POKEY względem R5. Dotychczasowe porównania wartości, kolejności
+zapisów i PCM pozostają aktywne. Szeroki przebieg natywny przechodzi 606
+przypadków, w tym 140284 wywołania MPT/MPD (zegar instrumentów sprawdzany
+na wywołaniach bez STOP), oraz 715895 identycznych ramek PCM. Relokacja
+oryginalnego playera przez wszystkie 256 faz strony przechodzi 1024
+przypadki / 13312 wywołań z asercjami nowego zegara. Macierz PAL/NTSC,
+MPT/MPD i 8/44,1/192 kHz daje 935675 zgodnych ramek PCM. Test kontraktu
+obejmuje pusty instrument, cztery uporządkowane odczyty RANDOM we wszystkich
+256 fazach, błędne stany, nieobsługiwane tryby i zachowanie wejść/wyniku.
+
+Odtworzenie: polecenia z poprzedniego etapu uruchamiają również nowe
+asercje; skrypty odrzucają sondę bez potwierdzenia zegara instrumentów.
+Macierz PCM: `python3 tests/probe_atari8_mpt_engine_pcm_grid.py
+build/mpt-regression/reference /path/to/mpt.obx /path/to/mpt.labels`.
+
+To nadal nie jest autonomiczny harmonogram utworu. Most PCM otrzymuje
+jawny czas pierwszego zapisu i końca interwału, a wartości RANDOM w oracle
+pochodzą z maszyny referencyjnej. Pozostaje połączyć oba zegary, ścieżkę
+STOP, końcowe zapisy i powrót, pobierać RANDOM z własnego POKEY w
+przewidzianych chwilach oraz wdrożyć planowanie INIT/PLAY/IRQ i publiczne API.
+Refresh/DMA/IRQ pozostają poza liczeniem cykli tej funkcji. Porównanie
+oryginalnego programu na maszynie Sauti nie dowodzi zgodności sprzętowej
+POKEY. Wspólny CPU/POKEY/PCM i pozostałe cztery rodziny nie są zmieniane.
+
+Walidacja końcowa: bramki MPT z NASM i PORTABLE=1 przechodzą pod
+ASan/UBSan z wykrywaniem wycieków. Przenośny szeroki oracle także obejmuje
+606 przypadków i 140284 wywołania MPT/MPD, z playerem pod $05EB:
+717716 dokładnie zgodnych ramek PCM. Liczba ramek różni się od bazowego
+ORG wskutek kosztów przejść stron; zgodność jest sprawdzana osobno w każdym
+przebiegu. Oba zestawy jąder przechodzą relokację 256 faz i macierz PCM
+935675 ramek. Końcowy test kontraktu przechodzi na obu zestawach jąder;
+kontrola składni skryptów i `git diff --check` bez błędów.

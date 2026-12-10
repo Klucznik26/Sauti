@@ -231,6 +231,8 @@ def main():
             prefix = re.search(r'native MPT/MPD control prefix: (\d+) calls / (\d+) cycles',result.stdout)
             if a and (not prefix or int(prefix.group(1)) != a):
                 raise SystemExit(f'{label}: missing/incomplete native control timing check')
+            if a and 'PASS: native MPT/MPD instrument clock:' not in result.stdout:
+                raise SystemExit(f'missing native instrument timing check:\n{result.stdout}')
             if prefix:
                 control_calls += int(prefix.group(1)); control_cycles += int(prefix.group(2))
             pcm_match = re.search(r'original MPT/MPD engine PCM: (\d+) frames', result.stdout)

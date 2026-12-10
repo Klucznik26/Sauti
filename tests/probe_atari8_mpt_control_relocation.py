@@ -42,6 +42,8 @@ def main():
                 match = re.search(r'native MPT/MPD control prefix: (\d+) calls / (\d+) cycles',result.stdout)
                 if not match:
                     raise SystemExit(f'missing native control timing check:\n{result.stdout}')
+                if 'PASS: native MPT/MPD instrument clock:' not in result.stdout:
+                    raise SystemExit(f'missing native instrument timing check:\n{result.stdout}')
                 calls += int(match.group(1)); cycles += int(match.group(2)); cases += 1
     print(f'PASS: original MPT/MPD control relocation: {cases} cases / {calls} calls / {cycles} prefix cycles, '
           'all 256 code phases, STOP, instrument switching, order jumps and padded tracks')
