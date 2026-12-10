@@ -2247,3 +2247,74 @@ brakującego dopiero drugiego odczytu i przepełnienia licznika PCM przeszły
 z NASM i C. Końcowy oracle NASM także potwierdza pełną mapę DAC i dwa
 relokowane playery. ASan/UBSan z wykrywaniem wycieków bez błędów; składnia
 skryptu i `git diff --check` bez błędów. Kod AyoOS nie był zmieniany.
+
+## MD2: odświeżanie pamięci w pętli par i PCM (2026-12-10)
+
+Pary K2/K6, ich podział begin/resume oraz most `atari8_mpt_md2_pcm`
+obsługują teraz jawny tryb `refresh`. Przeliczanie odcinków CPU wykonuje
+istniejące jądro NASM `sauti_atari8_cpu_clocks` (PORTABLE: odpowiednik C).
+Dziewięć postojów na 114 cykli wynika z modelu maszyny bez obrazu,
+wspólnego z SAP; nie dodano osobnego przybliżonego zegara dla MD2.
+
+Każdy odcinek CPU dochodzi do rzeczywistej krawędzi odczytu VCOUNT,
+następnie warunek pętli jest ponownie sprawdzany. Dotyczy to obu LDX i
+wszystkich CPX, zapisów D205/D207, K6 oraz końcowej gałęzi K2/RTS. Nie
+rozciągamy gotowej surowej pary. Test znajduje 1904 kontrprzykłady takiej
+metody: dodatkowe postoje zmieniają liczbę iteracji oczekiwania na VCOUNT,
+więc przeskalowany dawny koniec nie jest końcem prawdziwej odświeżanej pary.
+
+`Atari8MptMd2PairTiming.refresh=false` zachowuje dotychczasowe surowe
+czasy. Granica pierwszej połowy zapisuje wybrany tryb; wznowienie nie może
+zmienić go w trakcie pary. Most PCM przenosi `profile.refresh` do INIT 6 i
+każdej pary. Dzięki temu odświeżane prefiksy inicjalizacji można już połączyć
+z odświeżaną pętlą. Pozostają wideo DMA, arbitralne IRQ i pełny automatyczny
+harmonogram PLAY oraz końce/seek/reset/publiczny adapter całych MD2.
+
+Obowiązkowa macierz rozszerzona do 3808 przypadków surowych/odświeżanych:
+pełne fazy VCOUNT i granice ramki, PAL/NTSC, obie gałęzie końca perkusji,
+RTS/powrót do K2, zachowanie stanu i odmowy przepełnienia. Podział pary ma
+768 przypadków interwencji; kontroluje też odmowę zmiany trybu refresh bez
+częściowego zużycia granicy. Most INIT→pary PCM sprawdza 48 konfiguracji
+oraz 519832 ramek, porcje, odczyty banku/idle/pamięci zewnętrznej i odmowy.
+
+Zewnętrzny oracle od czystego startu sprzętu przechodzi 192 konfiguracje,
+49920 par i 1063176 identycznych ramek PCM. Obejmuje zarówno surowy, jak
+i odświeżany przebieg wszystkich INIT 0/3/2/6 i kolejnych bezczynnych par,
+PAL/NTSC, trzy częstotliwości wyjścia, oba miksy i ponowne wejście z
+zachowaną mapą DAC oraz ułamkiem. Nie importuje stanu sprzętu z CPU.
+
+Osobna opcja sondy `MPT_MD2_REFRESH=1` włącza odświeżanie rzeczywistej
+maszyny oryginalnego playera dla `--pair-timing-only` lub `--half-play-only`.
+Każda porównana para/połowa musi faktycznie zawierać postoje refresh.
+Przechodzą 133120 par z próbkami (banki 2/16 slotów, oba zegary, nuty,
+puste sloty, końce melodii/perkusji, RTS/K2) i 40960 przypadków relokacji
+we wszystkich 256 fazach kodu, w tym odczyty przy granicy ramki i tabel DAC.
+PCM próbkowych par: 272396 identycznych ramek przy 8 kHz, z pełną zgodnością
+końcowego POKEY/integratora. To porównanie wykonania oryginalnego drivera
+ze wspólnym modelem dźwięku, nie pomiar sprzętu analogowego.
+
+Test PLAY między połówkami pary również przechodzi w trybie odświeżanym:
+rzeczywisty PLAY zmienia nuty/perkusję/DAC, po czym sampler wznawia się z
+zachowanymi rejestrami CPU. Moment interwencji i czas PLAY nadal dostarcza
+ta sonda; nie jest to jeszcze natywny harmonogram IRQ ani całego utworu.
+
+```sh
+MPT_INIT_REFERENCE_DIR=/path/to/player MPT_MD2_REFERENCE_DIR=/path/to/player MPT_MD2_PAIR_TIMING_ONLY=1 MPT_MD2_REFRESH=1 make test-atari8-mpt
+PORTABLE=1 MPT_INIT_REFERENCE_DIR=/path/to/player MPT_MD2_REFERENCE_DIR=/path/to/player MPT_MD2_PAIR_TIMING_ONLY=1 MPT_MD2_REFRESH=1 make test-atari8-mpt
+MPT_MD2_REFERENCE_DIR=/path/to/player MPT_MD2_HALF_PLAY_ONLY=1 MPT_MD2_REFRESH=1 make test-atari8-mpt
+```
+
+Wspólne CPU/POKEY/PCM, publiczny MPT/MPD i pozostałe cztery rodziny pozostają
+bez zmian. Zmienione struktury zegara/profilu są prywatne, bez zmiany ABI.
+
+Walidacja końcowa: pełne bramki MPT NASM i PORTABLE z oryginalnymi INIT,
+odświeżanym INIT→pary PCM oraz odświeżaną macierzą próbek/relokacji — PASS.
+Końcowe sondy z NASM i C sprawdzają też rzeczywiste nowe postoje podczas
+obu połówek pary rozdzielonych PLAY: po 724 zgodne ramki PCM przy 8 kHz.
+Regresja oryginalnych par bez refresh nadal przechodzi: 133120 par,
+40960 relokacji i 272413 zgodnych ramek PCM. Różne liczby ramek między
+surowym i odświeżanym przebiegiem są porównywane z odpowiadającym im
+oryginalnym wykonaniem, nigdy wzajemnie uznawane za tolerancję.
+ASan/UBSan z wykrywaniem wycieków, składnia skryptu i `git diff --check`
+bez błędów. Wspólna bramka pięciu rodzin przeszła przy poprzednim etapie;
+w tym etapie nie zmieniono wspólnego sprzętu ani SAP/RMT/LZSS/VGM.

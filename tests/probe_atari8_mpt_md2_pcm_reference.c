@@ -42,7 +42,7 @@ static void compare_audio(Atari8MptPcm *audio,Atari8Machine *m,Trace *trace)
     CHECK(audio->cycle==m->master_cycles&&!memcmp(&audio->core,&m->core,sizeof m->core)&&!memcmp(&audio->pcm,&m->pcm,sizeof m->pcm));
     frames+=total;memset(trace,0,sizeof *trace);
 }
-static void run(bool ntsc,unsigned rate,bool nonlinear,unsigned phase,bool warm)
+static void run(bool ntsc,unsigned rate,bool nonlinear,unsigned phase,bool warm,bool refresh)
 {
     uint8_t music[4096],bytes[8224];size_t ms=mpt_md1_fixture_music(music),bs=mpt_md1_fixture_bank(bytes,2);
     Atari8Mpt module;Atari8MptBank bank;Atari8MptMd2Player player;Atari8MptPcm audio;
@@ -52,7 +52,7 @@ static void run(bool ntsc,unsigned rate,bool nonlinear,unsigned phase,bool warm)
     CHECK(atari8_mpt_pcm_open(&audio,rate,ntsc,true,nonlinear)==ATARI8_MPT_OK);
     Atari8Machine m;Trace trace={0};CHECK(atari8_machine_init(&m,ntsc,false,rate,true,capture,&trace));
     if(ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m.pcm,rate,1,true));
-    m.nonlinear_mix=nonlinear;
+    m.nonlinear_mix=nonlinear;m.sap_host_scheduled=refresh;
     memcpy(m.ram,image,sizeof image);
     CHECK(atari8_machine_load(&m,module.load_address,music+6,ms-6));
     CHECK(atari8_machine_load(&m,0x3000,bytes,32));
@@ -64,16 +64,16 @@ static void run(bool ntsc,unsigned rate,bool nonlinear,unsigned phase,bool warm)
     for(unsigned i=0;i<3;++i){
         unsigned command=commands[i];
         if(command==3){Atari8MptSamplerInitFrame out;
-            CHECK(atari8_mpt_sampler_init_queue(&audio,3,0x30,(uint16_t)symbols[INIT],audio.cycle,false,&out)==ATARI8_MPT_OK);
+            CHECK(atari8_mpt_sampler_init_queue(&audio,3,0x30,(uint16_t)symbols[INIT],audio.cycle,refresh,&out)==ATARI8_MPT_OK);
         }else{Atari8MptInitFrame out;
-            CHECK(atari8_mpt_init_queue(&audio,command,module.load_address,(uint16_t)symbols[INIT],audio.cycle,&out)==ATARI8_MPT_OK);}
+            CHECK((refresh?atari8_mpt_init_queue_refresh:atari8_mpt_init_queue)(&audio,command,module.load_address,(uint16_t)symbols[INIT],audio.cycle,&out)==ATARI8_MPT_OK);}
         m.cpu.a=(uint8_t)command;m.cpu.x=command==3?0x30:command==0?(uint8_t)(module.load_address>>8):0;
         m.cpu.y=command==0?(uint8_t)module.load_address:0;
         CHECK(atari8_machine_call(&m,(uint16_t)symbols[INIT],5000)==ATARI8_MACHINE_OK);
         CHECK(trace.count==(command==3?0u:9u));compare_audio(&audio,&m,&trace);
     }
     Atari8MptMd2Tables tables={NULL,NULL,image+symbols[DAC],0,256};
-    Atari8MptMd2PcmProfile profile={(uint16_t)symbols[INIT],(uint16_t)symbols[DAC]};
+    Atari8MptMd2PcmProfile profile={(uint16_t)symbols[INIT],(uint16_t)symbols[DAC],refresh};
     if(warm){
         player.control.volume_ready=true;player.control.volume_level=7;memcpy(player.control.volume,image+symbols[DAC]+112,16);
         profile.volume_address=(uint16_t)(symbols[DAC]+112);
@@ -104,6 +104,7 @@ static void run(bool ntsc,unsigned rate,bool nonlinear,unsigned phase,bool warm)
         CHECK(!player.control.sampler.melody.step&&!m.ram[symbols[STEP1]+1]&&!m.ram[symbols[STEP2]+1]);
         CHECK(player.control.sampler.drum.address==word(m.ram+symbols[DRUM_PTR])&&player.control.sampler.drum.pages==m.ram[symbols[END]]);
         CHECK(!player.control.sampler.drum.enabled&&out.pair.melody[0].external&&out.pair.melody[1].external);
+        CHECK(!refresh||m.refresh_stalls>0);
         compare_audio(&audio,&m,&trace);++pairs;
     }
     ++configurations;
@@ -112,7 +113,7 @@ int main(int argc,char **argv)
 {
     CHECK(argc==3);load(argv[1],argv[2]);const unsigned rates[]={8000,44100,192000},phases[]={0,25,57,113};
     for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned rate=0;rate<3;++rate)
-    for(unsigned mix=0;mix<2;++mix)for(unsigned phase=0;phase<4;++phase)for(unsigned warm=0;warm<2;++warm)
-        run(ntsc!=0,rates[rate],mix!=0,phases[phase],warm!=0);
-    printf("PASS: original MD2 INIT-to-pair PCM: %u configurations, %u pairs, %llu exact frames; clean hardware start, fresh/warm controller, idle DAC, raw PAL/NTSC and fractional continuity\n",configurations,pairs,(unsigned long long)frames);return 0;
+    for(unsigned mix=0;mix<2;++mix)for(unsigned phase=0;phase<4;++phase)for(unsigned warm=0;warm<2;++warm)for(unsigned refresh=0;refresh<2;++refresh)
+        run(ntsc!=0,rates[rate],mix!=0,phases[phase],warm!=0,refresh!=0);
+    printf("PASS: original MD2 INIT-to-pair PCM: %u configurations, %u pairs, %llu exact frames; clean hardware start, fresh/warm controller, idle DAC, raw/refreshed PAL/NTSC and fractional continuity\n",configurations,pairs,(unsigned long long)frames);return 0;
 }

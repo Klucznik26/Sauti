@@ -1,4 +1,5 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_md2_sampler.h"
+#include "../src/decoders/retro/atari8/atari8_cpu_clock.h"
 #include "mpt_md1_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,13 +10,13 @@ static void split_pairs(const Atari8Mpt *module,const Atari8MptBank *bank)
     uint8_t volume[16],changed[16];for(unsigned i=0;i<16;i++){volume[i]=(uint8_t)(0x10u|i);changed[i]=(uint8_t)(0x10u|(15u-i));}
     unsigned cases=0;
     for(unsigned ntsc=0;ntsc<2;ntsc++)for(unsigned phase=0;phase<4;phase++)
-        for(unsigned melody=0;melody<3;melody++)for(unsigned drum=0;drum<4;drum++)for(unsigned d=0;d<4;d++){
+        for(unsigned melody=0;melody<3;melody++)for(unsigned drum=0;drum<4;drum++)for(unsigned d=0;d<4;d++)for(unsigned refresh=0;refresh<2;refresh++){
             Atari8MptMd2Sampler s;CHECK(atari8_mpt_md2_sampler_open(&s,module,bank)==ATARI8_MPT_OK);
             CHECK(atari8_mpt_md2_melody_trigger(&s.melody,0,128)==ATARI8_MPT_OK);
             CHECK(atari8_mpt_md2_drum_trigger(&s.drum,0)==ATARI8_MPT_OK);
             s.drum.address=0x90ff;s.drum.pages=1;
             Atari8MptMd2Sampler original=s;
-            Atari8MptMd2PairTiming timing={phase*113u,0x32e5,0x332d,0x3000,ntsc!=0,true};
+            Atari8MptMd2PairTiming timing={phase*113u,0x32e5,0x332d,0x3000,ntsc!=0,true,refresh!=0};
             Atari8MptMd2TimedHalf first,last,guard;memset(&guard,0xa5,sizeof guard);
             Atari8MptMd2PairBoundary boundary;
             CHECK(atari8_mpt_md2_sampler_begin(&s,volume,&external,&timing,&boundary,&first)==ATARI8_MPT_OK);
@@ -34,11 +35,12 @@ static void split_pairs(const Atari8Mpt *module,const Atari8MptBank *bank)
             CHECK(atari8_mpt_md2_sampler_resume(&s,changed,&external,&timing,&boundary,&last)==ATARI8_MPT_BAD_FORMAT);
             CHECK(!memcmp(&s,&saved,sizeof s)&&!memcmp(&boundary,&kept,sizeof boundary)&&!memcmp(&last,&guard,sizeof last));
             timing.entry_cycle=first.next_cycle;
-            for(unsigned invalid=0;invalid<3;invalid++) {
+            for(unsigned invalid=0;invalid<4;invalid++) {
                 Atari8MptMd2PairTiming wrong=timing;
                 if(invalid==0)++wrong.pair_address;
                 else if(invalid==1)++wrong.melody_address;
-                else wrong.ntsc=!wrong.ntsc;
+                else if(invalid==2)wrong.ntsc=!wrong.ntsc;
+                else wrong.refresh=!wrong.refresh;
                 CHECK(atari8_mpt_md2_sampler_resume(&s,changed,&external,&wrong,&boundary,&last)==ATARI8_MPT_BAD_FORMAT);
                 CHECK(!memcmp(&s,&saved,sizeof s)&&!memcmp(&boundary,&kept,sizeof boundary)&&!memcmp(&last,&guard,sizeof last));
             }
@@ -67,7 +69,7 @@ static void split_pairs(const Atari8Mpt *module,const Atari8MptBank *bank)
         CHECK(atari8_mpt_md2_drum_trigger(&s.drum,0)==ATARI8_MPT_OK);
         s.melody.address=0x92ff;s.drum.address=0x90ff;s.drum.pages=1;
         Atari8MptMd2Sampler saved=s;
-        Atari8MptMd2PairTiming timing={0,0x3200,0x3248,0x3000,false,true};
+        Atari8MptMd2PairTiming timing={0,0x3200,0x3248,0x3000,false,true,false};
         Atari8MptMd2TimedPair pair,guard;memset(&guard,0xa5,sizeof guard);pair=guard;
         CHECK(atari8_mpt_md2_sampler_next_timed(&s,volume,NULL,&timing,&pair)==ATARI8_MPT_UNSUPPORTED);
         CHECK(!memcmp(&s,&saved,sizeof s)&&!memcmp(&pair,&guard,sizeof pair));
@@ -117,9 +119,9 @@ int main(void)
     const uint8_t empty[]={0xab,0xcd};
     CHECK(atari8_mpt_md2_sampler_next(&s,volume,empty,&f)==ATARI8_MPT_OK && f.write_count==2);
     CHECK(f.writes[0].address==0xd205 && f.writes[0].value==0x1a && f.writes[1].address==0xd205 && f.writes[1].value==0x1c);
-    unsigned timed_cases=0;
+    unsigned timed_cases=0,stretched_mismatches=0;
     for (unsigned ntsc=0;ntsc<2;ntsc++) for(unsigned phase=0;phase<238;phase++)
-        for(unsigned path=0;path<4;path++) {
+        for(unsigned path=0;path<4;path++) for(unsigned refresh=0;refresh<2;refresh++) {
             CHECK(atari8_mpt_md2_sampler_open(&s,&module,&bank)==ATARI8_MPT_OK);
             CHECK(atari8_mpt_md2_melody_trigger(&s.melody,0,0x180)==ATARI8_MPT_OK);
             CHECK(atari8_mpt_md2_drum_trigger(&s.drum,0)==ATARI8_MPT_OK);
@@ -129,7 +131,8 @@ int main(void)
             Atari8MptMd2Sampler expected=s;
             CHECK(atari8_mpt_md2_sampler_next(&expected,volume,empty,&f)==ATARI8_MPT_OK);
             uint64_t entry=phase<228u?phase:(ntsc?262u:312u)*114u-10u+(phase-228u);
-            Atari8MptMd2PairTiming timing={entry,0x32e5,0x33f1,0x30ff,ntsc!=0,(phase&1u)!=0};
+            Atari8MptMd2PairTiming timing={entry,0x32e5,0x33f1,0x30ff,ntsc!=0,(phase&1u)!=0,refresh!=0};
+            Atari8MptMd2Sampler raw=s;
             Atari8MptMd2TimedPair timed,guarded;memset(&guarded,0xa5,sizeof guarded);timed=guarded;
             CHECK(atari8_mpt_md2_sampler_next_timed(&s,volume,empty,&timing,&timed)==ATARI8_MPT_OK);
             CHECK(!memcmp(&s,&expected,sizeof s) && timed.pair.write_count==f.write_count);
@@ -139,6 +142,16 @@ int main(void)
                 if(k)CHECK(timed.cycles[k]>timed.cycles[k-1]);
             }
             CHECK(timed.next_cycle>entry && timed.next_cycle<entry+1024u);
+            if(refresh){
+                Atari8MptMd2PairTiming raw_time=timing;raw_time.refresh=false;
+                Atari8MptMd2TimedPair raw_frame;
+                CHECK(atari8_mpt_md2_sampler_next_timed(&raw,volume,empty,&raw_time,&raw_frame)==ATARI8_MPT_OK);
+                CHECK(!memcmp(&s,&raw,sizeof raw));
+                /* Stretching timestamps after a raw VCOUNT loop cannot
+                 * replace polling at the actual refreshed bus-read edges. */
+                uint64_t stretched=entry+sauti_atari8_cpu_clocks((uint32_t)(entry%114u),(uint32_t)(raw_frame.next_cycle-entry));
+                stretched_mismatches+=stretched!=timed.next_cycle;
+            }
             saved=s;timing.entry_cycle=UINT64_MAX;timed=guarded;
             CHECK(atari8_mpt_md2_sampler_next_timed(&s,volume,empty,&timing,&timed)==ATARI8_MPT_LIMIT);
             CHECK(!memcmp(&s,&saved,sizeof s) && !memcmp(&timed,&guarded,sizeof timed));
@@ -146,10 +159,11 @@ int main(void)
         }
     CHECK(atari8_mpt_md2_melody_trigger(&s.melody,31,0)==ATARI8_MPT_OK);
     saved=s;Atari8MptMd2TimedPair timed,guarded;memset(&guarded,0xa5,sizeof guarded);timed=guarded;
-    Atari8MptMd2PairTiming timing={0,0x3200,0x3248,0x3000,false,true};
+    Atari8MptMd2PairTiming timing={0,0x3200,0x3248,0x3000,false,true,false};
     CHECK(atari8_mpt_md2_sampler_next_timed(&s,volume,NULL,&timing,&timed)==ATARI8_MPT_UNSUPPORTED);
     CHECK(!memcmp(&s,&saved,sizeof s) && !memcmp(&timed,&guarded,sizeof timed));
-    printf("PASS: MD2 timed pairs: %u PAL/NTSC phases, ordinary-step equality, write order, overflow/missing RAM rollback\n",timed_cases);
+    CHECK(stretched_mismatches);
+    printf("PASS: MD2 timed pairs: %u raw/refreshed PAL/NTSC phases, %u raw-stretch counterexamples, ordinary-step equality, write order, overflow/missing RAM rollback\n",timed_cases,stretched_mismatches);
     split_pairs(&module,&bank);
     s.drum.bank=NULL; saved=s; f=guard;
     CHECK(atari8_mpt_md2_sampler_next(&s,volume,empty,&f)==ATARI8_MPT_BAD_FORMAT && !memcmp(&s,&saved,sizeof s) && !memcmp(&f,&guard,sizeof f));

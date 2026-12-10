@@ -1,5 +1,6 @@
 #include "atari8_mpt_md2_sampler.h"
 #include "atari8_antic.h"
+#include "atari8_cpu_clock.h"
 Atari8MptResult atari8_mpt_md2_sampler_open(Atari8MptMd2Sampler *s,
     const Atari8Mpt *module,const Atari8MptBank *bank)
 {
@@ -34,8 +35,9 @@ Atari8MptResult atari8_mpt_md2_sampler_next(Atari8MptMd2Sampler *s,
 
 static unsigned page_cross(uint16_t code,unsigned after,unsigned target)
 { return ((uint16_t)(code+after)>>8)!=((uint16_t)(code+target)>>8); }
-static bool advance(uint64_t *cycle,unsigned amount)
+static bool advance(uint64_t *cycle,unsigned cpu,bool refresh)
 {
+    uint64_t amount=refresh?sauti_atari8_cpu_clocks((uint32_t)(*cycle%114u),cpu):cpu;
     if (*cycle>UINT64_MAX-amount) return false;
     *cycle+=amount;return true;
 }
@@ -43,12 +45,12 @@ static unsigned vcount(uint64_t cycle,bool ntsc)
 { return atari8_antic_vcount(cycle-1u,ntsc); }
 /* CPX samples VCOUNT on its last bus cycle; each equal test loops via BEQ.
  * Bound is independent of song duration (one VCOUNT step is 228 cycles). */
-static bool wait_vcount(uint64_t *cycle,unsigned held,bool ntsc,unsigned crossing)
+static bool wait_vcount(uint64_t *cycle,unsigned held,bool ntsc,unsigned crossing,bool refresh)
 {
     for (unsigned i=0;i<64u;i++) {
-        if (!advance(cycle,4u)) return false;
-        if (vcount(*cycle,ntsc)!=held) return advance(cycle,2u);
-        if (!advance(cycle,3u+crossing)) return false;
+        if (!advance(cycle,4u,refresh)) return false;
+        if (vcount(*cycle,ntsc)!=held) return advance(cycle,2u,refresh);
+        if (!advance(cycle,3u+crossing,refresh)) return false;
     }
     return false;
 }
@@ -70,21 +72,21 @@ Atari8MptResult atari8_mpt_md2_sampler_begin(Atari8MptMd2Sampler *s,
         timing->melody_address,timing->volume_address,&frame.melody,&duration);
     if (r!=ATARI8_MPT_OK) return r;
     uint64_t cycle=timing->entry_cycle;
-    if (!advance(&cycle,4u)) return ATARI8_MPT_LIMIT;
+    if (!advance(&cycle,4u,timing->refresh)) return ATARI8_MPT_LIMIT;
     unsigned held=vcount(cycle,timing->ntsc);
-    if (!advance(&cycle,19u)) return ATARI8_MPT_LIMIT;
+    if (!advance(&cycle,19u,timing->refresh)) return ATARI8_MPT_LIMIT;
     if (drum.write_upper) {
         frame.cycles[frame.write_count]=cycle;
         frame.writes[frame.write_count++]=(Atari8MptMd2Write){0xd207,drum.upper};
     }
-    if (!advance(&cycle,6u+duration) ||
-        !wait_vcount(&cycle,held,timing->ntsc,page_cross(timing->pair_address,22u,17u)) ||
-        !advance(&cycle,4u)) return ATARI8_MPT_LIMIT;
+    if (!advance(&cycle,6u+duration,timing->refresh) ||
+        !wait_vcount(&cycle,held,timing->ntsc,page_cross(timing->pair_address,22u,17u),timing->refresh) ||
+        !advance(&cycle,4u,timing->refresh)) return ATARI8_MPT_LIMIT;
     frame.cycles[frame.write_count]=cycle;
     frame.writes[frame.write_count++]=(Atari8MptMd2Write){0xd205,frame.melody.value};
     frame.next_cycle=cycle;
     Atari8MptMd2PairBoundary saved={s->melody.module,s->melody.bank,cycle,
-        timing->pair_address,timing->melody_address,timing->ntsc,true};
+        timing->pair_address,timing->melody_address,timing->ntsc,true,timing->refresh};
     *s=next;*boundary=saved;*out=frame;return ATARI8_MPT_OK;
 }
 Atari8MptResult atari8_mpt_md2_sampler_resume(Atari8MptMd2Sampler *s,
@@ -96,7 +98,7 @@ Atari8MptResult atari8_mpt_md2_sampler_resume(Atari8MptMd2Sampler *s,
         s->melody.module!=boundary->module || s->drum.module!=boundary->module ||
         s->melody.bank!=boundary->bank || s->drum.bank!=boundary->bank ||
         timing->entry_cycle<boundary->cycle || timing->pair_address!=boundary->pair_address ||
-        timing->melody_address!=boundary->melody_address || timing->ntsc!=boundary->ntsc)
+        timing->melody_address!=boundary->melody_address || timing->ntsc!=boundary->ntsc || timing->refresh!=boundary->refresh)
         return ATARI8_MPT_BAD_FORMAT;
     Atari8MptMd2Sampler next=*s;Atari8MptMd2TimedHalf frame={0};
     Atari8MptResult r=atari8_mpt_md2_drum_next(&next.drum,&frame.drum);
@@ -106,22 +108,22 @@ Atari8MptResult atari8_mpt_md2_sampler_resume(Atari8MptMd2Sampler *s,
         timing->melody_address,timing->volume_address,&frame.melody,&duration);
     if (r!=ATARI8_MPT_OK) return r;
     uint64_t cycle=timing->entry_cycle;uint16_t code=timing->pair_address;
-    if (!advance(&cycle,4u)) return ATARI8_MPT_LIMIT;
+    if (!advance(&cycle,4u,timing->refresh)) return ATARI8_MPT_LIMIT;
     unsigned held=vcount(cycle,timing->ntsc),prefix;
     if (s->drum.address%256u!=255u) prefix=13u+page_cross(code,34u,50u);
     else if (s->drum.pages!=1u) prefix=25u+page_cross(code,40u,50u);
     else prefix=36u;
-    if (!advance(&cycle,prefix+6u)) return ATARI8_MPT_LIMIT;
+    if (!advance(&cycle,prefix+6u,timing->refresh)) return ATARI8_MPT_LIMIT;
     if (frame.drum.write_lower) {
         frame.cycles[frame.write_count]=cycle;
         frame.writes[frame.write_count++]=(Atari8MptMd2Write){0xd207,frame.drum.lower};
     }
-    if (!advance(&cycle,6u+duration) ||
-        !wait_vcount(&cycle,held,timing->ntsc,page_cross(code,63u,58u)) ||
-        !advance(&cycle,4u)) return ATARI8_MPT_LIMIT;
+    if (!advance(&cycle,6u+duration,timing->refresh) ||
+        !wait_vcount(&cycle,held,timing->ntsc,page_cross(code,63u,58u),timing->refresh) ||
+        !advance(&cycle,4u,timing->refresh)) return ATARI8_MPT_LIMIT;
     frame.cycles[frame.write_count]=cycle;
     frame.writes[frame.write_count++]=(Atari8MptMd2Write){0xd205,frame.melody.value};
-    if (!advance(&cycle,timing->repeat ? 7u+page_cross(code,71u,0u) : 12u)) return ATARI8_MPT_LIMIT;
+    if (!advance(&cycle,timing->repeat ? 7u+page_cross(code,71u,0u) : 12u,timing->refresh)) return ATARI8_MPT_LIMIT;
     frame.next_cycle=cycle;
     *s=next;boundary->pending=false;*out=frame;return ATARI8_MPT_OK;
 }

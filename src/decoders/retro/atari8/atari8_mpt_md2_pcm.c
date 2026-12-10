@@ -16,7 +16,7 @@ Atari8MptResult atari8_mpt_md2_pcm_init(Atari8MptMd2Player *player,
     Atari8MptResult r=atari8_mpt_md2_player_init_sampler(&next,
         (uint16_t)(profile->init_address+0x144u),tables,&write);
     if(r!=ATARI8_MPT_OK)return r;
-    r=atari8_mpt_sampler_init_queue(&queued,6,0,profile->init_address,entry,false,&frame);
+    r=atari8_mpt_sampler_init_queue(&queued,6,0,profile->init_address,entry,profile->refresh,&frame);
     if(r!=ATARI8_MPT_OK)return r;
     *player=next;*audio=queued;*out=frame;return ATARI8_MPT_OK;
 }
@@ -32,7 +32,7 @@ Atari8MptResult atari8_mpt_md2_pcm_pair(Atari8MptMd2Player *player,
     Atari8MptMd2Sampler next=player->control.sampler;Atari8MptMd2TimedPair frame;
     const uint8_t idle[2]={0x18,0x18};
     Atari8MptMd2PairTiming timing={audio->cycle,(uint16_t)(profile->init_address+0x160u),
-        (uint16_t)(profile->init_address+0x1a8u),profile->volume_address,clock==1789773u,repeat};
+        (uint16_t)(profile->init_address+0x1a8u),profile->volume_address,clock==1789773u,repeat,profile->refresh};
     Atari8MptResult r=atari8_mpt_md2_sampler_next_timed(&next,player->control.volume,
         external_bytes?external_bytes:idle,&timing,&frame);
     if(r!=ATARI8_MPT_OK)return r;

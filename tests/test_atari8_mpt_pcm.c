@@ -47,7 +47,7 @@ static void md2_pcm(void)
             CHECK(atari8_mpt_md2_drum_trigger(&sample.drum,1)==ATARI8_MPT_OK);
             Atari8MptPcm pcm;CHECK(atari8_mpt_pcm_open(&pcm,rates[rate],ntsc!=0,dc!=0,nonlinear!=0)==ATARI8_MPT_OK);
             Atari8Core core=pcm.core;Atari8Pcm scalar=pcm.pcm;
-            Atari8MptMd2PairTiming timing={0,0x32f1,0x3339,0x30ff,ntsc!=0,true};
+            Atari8MptMd2PairTiming timing={0,0x32f1,0x3339,0x30ff,ntsc!=0,true,false};
             unsigned stops=0,drum_ends=0;bool audible=false;
             for(unsigned pair=0;pair<520;pair++){
                 Atari8MptMd2TimedPair f;CHECK(atari8_mpt_md2_sampler_next_timed(&sample,volume,NULL,&timing,&f)==ATARI8_MPT_OK);

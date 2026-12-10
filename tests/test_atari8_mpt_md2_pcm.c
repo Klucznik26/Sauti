@@ -17,10 +17,11 @@ int main(void)
     CHECK(atari8_mpt_bank_parse(bytes,bs,ATARI8_MPT_D8,&bank)==ATARI8_MPT_OK);
     for(unsigned i=0;i<256;++i)dac[i]=(uint8_t)(0x10|(i&15u));
     Atari8MptMd2Tables tables={NULL,NULL,dac,0,256};
-    Atari8MptMd2PcmProfile profile={0xbcd,0xaff};
+    Atari8MptMd2PcmProfile profile={0xbcd,0xaff,false};
     const unsigned rates[]={8000,44100,192000};unsigned configs=0;uint64_t frames=0;
     for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned rate=0;rate<3;++rate)
-    for(unsigned nonlinear=0;nonlinear<2;++nonlinear)for(unsigned warm=0;warm<2;++warm){
+    for(unsigned nonlinear=0;nonlinear<2;++nonlinear)for(unsigned warm=0;warm<2;++warm)for(unsigned refresh=0;refresh<2;++refresh){
+        profile.refresh=refresh!=0;
         Atari8MptMd2Player s[2];Atari8MptPcm audio[2];
         for(unsigned j=0;j<2;++j){
             CHECK(atari8_mpt_md2_player_open(&s[j],&module,&bank,0,128)==ATARI8_MPT_OK);
@@ -40,7 +41,7 @@ int main(void)
         CHECK(!memcmp(&s[0],&before,sizeof before)&&!memcmp(&audio[0],&saved,sizeof saved)&&!memcmp(&out,&guard,sizeof out));
         for(unsigned j=0;j<2;++j){
             CHECK(atari8_mpt_md2_pcm_init(&s[j],&audio[j],warm?NULL:&tables,&profile,13,&out)==ATARI8_MPT_OK);
-            CHECK(out.end_cycle==90&&s[j].control.sampler.melody.address==0xd11&&s[j].control.sampler.melody.fraction==(warm?0x80:0));
+            CHECK((refresh?out.end_cycle>90:out.end_cycle==90)&&s[j].control.sampler.melody.address==0xd11&&s[j].control.sampler.melody.fraction==(warm?0x80:0));
             CHECK(!s[j].control.sampler.drum.enabled&&!s[j].control.sampler.melody.step);
         }
         Atari8MptMd2TimedPair pair[2],pair_guard;memset(&pair_guard,0xa5,sizeof pair_guard);pair[0]=pair_guard;

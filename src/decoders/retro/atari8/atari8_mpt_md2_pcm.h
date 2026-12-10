@@ -4,6 +4,7 @@
 #include "atari8_mpt_init.h"
 typedef struct {
     uint16_t init_address,volume_address;
+    bool refresh;
 } Atari8MptMd2PcmProfile;
 /* Private original MPT 2.4 MD2 controller/timed-PCM bridge. INIT 6 changes
  * native idle melody/drum state and queues D207=$18 through the first K2
@@ -12,8 +13,8 @@ typedef struct {
  * audio is required, with entry >= its cycle. No CPU state is imported.
  * init_address describes the unmodified layout, including resident idle $18
  * at INIT+$144. No guest RAM mutation or bank binding is performed.
- * This bridge uses RAW time, without refresh/DMA/IRQ/WSYNC. Refreshed INIT
- * prefixes remain available separately, but cannot feed this raw pair model.
+ * Optional headless refresh applies to both INIT and all pair CPU segments.
+ * No video DMA/IRQ/WSYNC. Keep one consistent refresh mode across the stream.
  * All mutable objects and outputs must occupy disjoint storage; failed
  * operations leave player, audio and output unchanged. No allocation. */
 Atari8MptResult atari8_mpt_md2_pcm_init(Atari8MptMd2Player *player,

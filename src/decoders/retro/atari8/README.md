@@ -6784,3 +6784,25 @@ state: 96 cases / 24960 pairs / 531084 exact frames at the standard layout;
 two relocated layouts also pass (531084 / 531094 frames). PAL/NTSC, three
 rates, both mixes, four start phases and warm DAC/fraction/cursor retention
 are included. Hardware renderer is shared; analog fidelity is not claimed.
+
+### MD2 refreshed pair clock (2026-12-10)
+
+Private pair timing and PCM profiles now accept `refresh`. The existing NASM
+CPU-clock kernel maps each executed CPU segment onto the headless machine's
+nine refresh stalls per line; each VCOUNT read is sampled at its physical
+edge before deciding whether to loop. A completed raw pair is never simply
+stretched. The mandatory matrix contains 1904 counterexamples to that method.
+Raw mode remains available. A split-pair boundary remembers refresh mode;
+resume rejects a switch without consuming state. The PCM bridge applies the
+same mode to INIT and subsequent pairs. No video DMA/arbitrary IRQ or whole
+song scheduler/public MD2 adapter is claimed.
+
+Mandatory coverage: 3808 raw/refreshed phase/path cases, 768 split interventions,
+and 48 PCM configurations / 519832 frames. The original clean-start oracle
+now checks both modes: 192 configurations / 49920 pairs / 1063176 exact frames.
+`MPT_MD2_REFRESH=1` enables original-machine refresh in the optional pair and
+split/PLAY/resume oracles, asserting actual stalls in every pair/half. Sampled
+pairs pass 133120 cases plus 40960 relocated timing cases; 272396 exact PCM
+frames at 8 kHz retain identical hardware/integrator state. These compare
+original execution, sharing Sauti's hardware renderer, not analog hardware.
+See the MPT plan for commands, scope and remaining PLAY/IRQ work.

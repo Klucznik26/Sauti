@@ -33,6 +33,7 @@ typedef struct {
     uint64_t entry_cycle; /* first opcode of K2 on the global ANTIC timeline */
     uint16_t pair_address,melody_address,volume_address;
     bool ntsc,repeat; /* repeat: return to K2; false: return through RTS */
+    bool refresh; /* Display-disabled ANTIC refresh, nine stalls per line. */
 } Atari8MptMd2PairTiming;
 typedef struct {
     Atari8MptMd2SamplerFrame pair;
@@ -43,10 +44,13 @@ typedef struct {
  * VCOUNT is sampled at the last physical bus slot of each LDX/CPX,
  * including the early h=111 transition and one-slot frame-end value.
  * Addresses describe the unmodified MPT 2.4 code layout and DAC table.
- * Assumes Y=0, decimal clear, fixed volume, no IRQ/DMA/PLAY intervention,
+ * Assumes Y=0, decimal clear, fixed volume, no IRQ/video DMA/PLAY intervention,
  * and no code/zero-page changes during the pair. Disabled drum loads still
  * consume their original cycles. End-of-sample suppresses the lower store.
- * All state/output commit together, including on overflow/missing RAM.
+ * Optional refresh advances CPU segments through the shared NASM clock and
+ * resamples VCOUNT after each physical read, rather than stretching a raw
+ * pair's final timestamps. All state/output commit together, including on
+ * overflow/missing RAM.
  * This is a timed pair primitive, not a complete song scheduler or PCM. */
 Atari8MptResult atari8_mpt_md2_sampler_next_timed(Atari8MptMd2Sampler *s,
     const uint8_t volume[16],const uint8_t external_bytes[2],
@@ -57,6 +61,7 @@ typedef struct {
     uint64_t cycle; /* immediately after first D205, before second LDX VCOUNT */
     uint16_t pair_address,melody_address;
     bool ntsc,pending;
+    bool refresh;
 } Atari8MptMd2PairBoundary;
 typedef struct {
     Atari8MptMd2Write writes[2];
@@ -71,7 +76,7 @@ typedef struct {
  * drum byte, advances drum, and uses current melody/volume/return policy.
  * Caller preserves CPU registers/flags across the intervention; no IRQ entry
  * or PLAY cost is inferred. Resume entry must be >= boundary.cycle, with
- * unchanged module/bank, K2/K6 addresses and clock; DAC base may change.
+ * unchanged module/bank, K2/K6 addresses, clock and refresh mode; DAC base may change.
  * Begin/resume each commit state, boundary and output atomically. Resume
  * consumes boundary.pending only on success, so missing RAM can be retried.
  * Do not substitute the full-pair API for the pending second half. Begin's
