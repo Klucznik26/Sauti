@@ -28,7 +28,7 @@ int main(void)
             CHECK(atari8_mpt_md1_clock_resume(&clock,&stream,entry)==ATARI8_MPT_OK);
             CHECK(clock.remaining==(bank.samples[1].size-pauses[p])*2u);
             Atari8MptMd1 expected=stream; uint64_t first=clock.next_cycle,n=0;
-            CHECK(first>entry && first%114u==5);
+            CHECK(first>entry && first%114u==109);
             while (clock.remaining) {
                 Atari8MptMd1Frame frame;
                 CHECK(atari8_mpt_md1_next(&expected,&frame)==ATARI8_MPT_OK);

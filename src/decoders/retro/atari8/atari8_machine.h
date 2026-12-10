@@ -74,6 +74,9 @@ typedef struct {
     /* SAP-B compatibility: recognized legacy VBI chain tails only. */
     uint8_t sap_vbi_tails[8192];
     uint64_t sap_vbi_returns;
+    /* Two NMOS consecutive WSYNC writes can have distinct RDY windows. */
+    uint64_t wsync_start[2], wsync_end[2];
+    unsigned wsync_next;
     uint64_t refresh_stalls; /* CPU-only DRAM refresh delays in SAP profile */
     uint8_t antic_nmien, antic_nmist;
     Atari8Trace trace[ATARI8_TRACE_SIZE], first_zero;
@@ -96,8 +99,8 @@ Atari8MachineResult atari8_machine_idle(Atari8Machine *m, uint32_t cycles);
 /* Host subroutine call with a synthetic RTS return address ($FFFF).
  * Preserves CPU registers except PC and stack during call. Stack setup
  * is host bookkeeping, not emulated JSR cycles. Budget is checked at
- * instruction boundaries; WSYNC can add up to 114 master cycles per
- * write, so a final instruction can overshoot by more than CPU cycles.
+ * instruction boundaries; WSYNC can add up to 114 master cycles at a
+ * pending read, so a final instruction can overshoot by more than CPU cycles.
  * Faults and budget exhaustion latch status until reinitialization. */
 Atari8MachineResult atari8_machine_call(Atari8Machine *m, uint16_t entry,
                                         uint64_t cycle_budget);

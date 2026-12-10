@@ -4,6 +4,37 @@ static bool same_stream(const Atari8MptMd1 *a,const Atari8MptMd1 *b)
     return a->module==b->module && a->bank==b->bank && a->position==b->position &&
         a->sample==b->sample && a->channel==b->channel && a->low==b->low && a->active==b->active;
 }
+/* NMOS WSYNC bus windows, no display/refresh DMA in the native sampler.
+ * end is the ending edge of STA WSYNC. A second STA reads three cycles;
+ * indexed STA AUDC,X reads four cycles and writes on its fifth cycle. */
+static bool sync_window(uint64_t end,uint64_t *start,uint64_t *release)
+{
+    if (!end || end==UINT64_MAX) return false;
+    uint64_t write=end-1u,base=write-write%114u;
+    uint64_t delta=105u+(write%114u>=104u?114u:0u);
+    if (base>UINT64_MAX-delta) return false;
+    *start=end+1u; *release=base+delta; return true;
+}
+static bool store_after(uint64_t *cycle,unsigned reads,uint64_t start,uint64_t release)
+{
+    for (unsigned i=0;i<reads;++i) {
+        if (*cycle>=start && *cycle<release) *cycle=release;
+        if (*cycle==UINT64_MAX) return false;
+        ++*cycle;
+    }
+    if (*cycle==UINT64_MAX) return false;
+    ++*cycle; return true;
+}
+static bool sync_dac(uint64_t end,bool two,uint64_t *dac)
+{
+    uint64_t start,release;
+    if (!sync_window(end,&start,&release)) return false;
+    if (two) {
+        if (!store_after(&end,3,start,release) || !sync_window(end,&start,&release)) return false;
+    }
+    if (!store_after(&end,4,start,release)) return false;
+    *dac=end; return true;
+}
 static Atari8MptResult initialize(Atari8MptMd1Clock *s,
     const Atari8MptMd1 *stream,uint64_t entry,bool continuing,bool fresh)
 {
@@ -25,10 +56,7 @@ static Atari8MptResult initialize(Atari8MptMd1Clock *s,
         /* A continuing J7 entry skips LDY #0 / INC CZYSMP, but takes BNE. */
         uint64_t prefix=(variant==ATARI8_MPT_D8 ? 41u : 47u)-(stream->position && !fresh ? 7u : 0u);
         if (entry>UINT64_MAX-prefix) return ATARI8_MPT_LIMIT;
-        uint64_t sync=entry+prefix,wait=114u-sync%114u;
-        uint64_t tail=variant==ATARI8_MPT_D8 ? 119u : 5u;
-        if (sync>UINT64_MAX-wait-tail) return ATARI8_MPT_LIMIT;
-        next.next_cycle=sync+wait+tail;
+        if (!sync_dac(entry+prefix,variant==ATARI8_MPT_D8,&next.next_cycle)) return ATARI8_MPT_LIMIT;
         next.remaining=(span.size-stream->position)*2u;
         uint64_t duration=(next.remaining-1u)*next.period+27u;
         if (next.next_cycle>UINT64_MAX-duration) return ATARI8_MPT_LIMIT;
@@ -91,8 +119,8 @@ Atari8MptResult atari8_mpt_md1_clock_half_boundary(const Atari8MptMd1Clock *s,
 enum { AFTER_PATCH=8, BEFORE_DAC=9 };
 static uint64_t checkpoint_offset(const Atari8MptMd1Clock *s,unsigned point)
 {
-    if (point==AFTER_PATCH) return s->period==228 ? 109u : 13u;
-    if (point==BEFORE_DAC) return s->period-5u;
+    if (point==AFTER_PATCH) return s->period==228 ? 11u : 13u;
+    if (point==BEFORE_DAC) return s->period==228 ? 113u : 17u;
     return point;
 }
 static Atari8MptResult read_boundary(const Atari8MptMd1Clock *s,
@@ -157,16 +185,25 @@ static Atari8MptResult resume_half(Atari8MptMd1Clock *s,
         }
         next.tail_fresh=next.tail_stream.active;
     } else return ATARI8_MPT_BAD_FORMAT;
-    if (elapsed==BEFORE_DAC) {
-        if (entry>UINT64_MAX-5u) return ATARI8_MPT_LIMIT;
-        next.next_cycle=entry+5u;
+    if (elapsed==AFTER_PATCH || elapsed==BEFORE_DAC) {
+        uint64_t cycle=entry,start=0,release=0;
+        /* The checkpoint is after the store, before its RDY wait. Music
+         * can consume that wait; a short/zero intervention must retain it. */
+        if (elapsed==BEFORE_DAC || next.period==228) {
+            uint64_t delta=checkpoint_offset(s,elapsed);
+            if (s->half_cycle>UINT64_MAX-delta ||
+                !sync_window(s->half_cycle+delta,&start,&release)) return ATARI8_MPT_LIMIT;
+        }
+        if (elapsed==AFTER_PATCH) {
+            if (!store_after(&cycle,3,start,release) || !sync_dac(cycle,false,&next.next_cycle)) return ATARI8_MPT_LIMIT;
+        } else {
+            if (!store_after(&cycle,4,start,release)) return ATARI8_MPT_LIMIT;
+            next.next_cycle=cycle;
+        }
     } else {
-        uint64_t prefix=elapsed==AFTER_PATCH ? 4u : (next.period==228 ? 11u : 17u)-elapsed;
-        if (entry>UINT64_MAX-prefix) return ATARI8_MPT_LIMIT;
-        uint64_t sync=entry+prefix,wait=114u-sync%114u;
-        uint64_t tail=elapsed==AFTER_PATCH ? 5u : (next.period==228 ? 119u : 5u);
-        if (sync>UINT64_MAX-wait-tail) return ATARI8_MPT_LIMIT;
-        next.next_cycle=sync+wait+tail;
+        uint64_t prefix=(next.period==228 ? 11u : 17u)-elapsed;
+        if (entry>UINT64_MAX-prefix ||
+            !sync_dac(entry+prefix,next.period==228,&next.next_cycle)) return ATARI8_MPT_LIMIT;
     }
     next.remaining=1;
     if (next.tail_stream.active) {

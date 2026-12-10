@@ -21,8 +21,8 @@ typedef struct {
  * entry_cycle is the first LDA CZYSMP cycle boundary, without host JSR cost.
  * Active input must be freshly triggered (position 0, upper nibble next).
  * D8 retains both WSYNC stores; D15 replaces the first with three NOPs.
- * Writes occur five cycles after a scanline boundary, spaced 228/114 cycles.
- * First-write phase includes loop setup and WSYNC's strictly next boundary.
+ * Writes end at scanline phase 109, spaced 228/114 cycles.
+ * First-write phase includes loop setup, RDY delay and the 103/104 deadline.
  * finish_cycle includes the final pointer update and RTS (or inactive return).
  * No refresh/DMA stalls, arbitrary IRQ placement, native PLAY timing or PCM.
  * Use boundary/resume below for external interventions at J7; otherwise
@@ -88,15 +88,16 @@ Atari8MptResult atari8_mpt_md1_clock_prepared_boundary(const Atari8MptMd1Clock *
 Atari8MptResult atari8_mpt_md1_clock_resume_prepared(Atari8MptMd1Clock *s,
     const Atari8MptMd1 *stream,uint64_t entry_cycle,Atari8MptMd1HalfChange change);
 typedef enum {
-    ATARI8_MD1_SYNC_AFTER_PATCH, /* D8: first WSYNC done; D15: three NOPs done. */
-    ATARI8_MD1_SYNC_BEFORE_DAC   /* Second WSYNC done; next instruction is STA AUDC,X. */
+    ATARI8_MD1_SYNC_AFTER_PATCH, /* D8: first WSYNC store done; D15: three NOPs done. */
+    ATARI8_MD1_SYNC_BEFORE_DAC   /* Second WSYNC store done; next instruction is STA AUDC,X. */
 } Atari8MptMd1SyncPoint;
 /* Later checkpoints with the DAC byte already in A. The caller must reach
  * the exact PC, preserve A/X/Y/P and keep bank bytes immutable.
  * AFTER_PATCH has one remaining WSYNC in both modes. BEFORE_DAC has none:
- * its pending write is entry_cycle+5, potentially off the scanline grid.
+ * its pending write is entry_cycle+5 only after the pending RDY window ends.
  * The following J7 entry realigns future writes, without repeating a WSYNC
- * which completed before music. No interrupts during a WSYNC stall modeled.
+ * store which completed before music. Pending RDY can still delay the next
+ * read. No interrupts inside an already suspended CPU read are modeled.
  * Same transient byte/channel/page rules and transactional errors as above. */
 Atari8MptResult atari8_mpt_md1_clock_sync_boundary(const Atari8MptMd1Clock *s,
     const Atari8MptMd1 *stream,Atari8MptMd1SyncPoint point,uint64_t *cycle);

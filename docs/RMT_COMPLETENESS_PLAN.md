@@ -1066,3 +1066,28 @@ hostem domyślnego rejestru — PASS, w tym jawny EOF po skończonych pętlach.
 `make -j5 test-atari8-pokey-formats` — PASS dla wszystkich pięciu rodzin
 pod ASan/UBSan z wykrywaniem wycieków. Składnia skryptów i git diff --check
 bez błędów. Wspólne CPU, POKEY i integrator PCM nie były modyfikowane.
+
+### SAP i MD1: sprzętowe oczekiwanie WSYNC (2026-12-10)
+
+Zastąpiono oczekiwanie do granicy linii oknami RDY, w tym dla dwóch
+zapisów RMW. Do bramki SAP dołączono test całej maszyny: 458 przypadków
+STA/RMW i odświeżania PAL/NTSC. Opcjonalny oracle AcidSAP sprawdza
+niezmienioną sekcję pomiarową zewnętrznego programu w 228 fazach PAL/NTSC
+z sześcioma odczytami RANDOM zgodnymi z oczekiwaniami autora.
+
+Przeniesiono poprawkę do zegara MD1: nowa faza DAC oraz zachowanie
+oczekującego RDY w punktach wznowienia po WSYNC. Wszystkie wcześniejsze
+punkty interwencji i PCM pojedynczych próbek są ponownie porównywane
+z oryginalnym playerem. Szczegóły, ograniczenia i polecenia w
+[MPT_COMPLETENESS_PLAN.md](MPT_COMPLETENESS_PLAN.md#korekta-wsyncrdy-w-md1-i-maszynie-sap-2026-12-10).
+
+Dwie rozbieżności liczby subsongów RMT (03151/03527) pozostają otwarte:
+dodatkowe kandydaty leżą w końcowych danych bez jednoznacznej długości
+sekwencji. Nie usunięto ich tylko na podstawie innej liczby zgłaszanej przez
+ASAP. Wspólna poprawka WSYNC nie zmienia natywnego sekwencera RMT.
+
+Walidacja WSYNC: pełna bramka pięciu rodzin z AcidSAP — PASS pod
+ASan/UBSan i wykrywaniem wycieków. Po dostosowaniu MD1 przeszły dodatkowo
+bramki MPT natywna i PORTABLE=1 z bazowym oraz relokowanym playerem
+referencyjnym ($05EB). Składnia i git diff --check bez błędów. RMT, SAP R,
+LZSS oraz VGM/VGZ nie zmieniają własnych sekwencerów ani dekoderów danych.

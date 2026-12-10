@@ -3,6 +3,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
+/* Hardware phase equation: WSYNC write deadline 103, release at 105.
+ * Argument is the ending edge of the first store, not its physical slot. */
+static uint64_t expected_dac(uint64_t end,bool two)
+{ return ((end+9u)/114u)*114u+105u+(two?118u:4u); }
 int main(void)
 {
     uint8_t music[4096],bytes[8224]; size_t size=mpt_md1_fixture_music(music);
@@ -42,7 +46,7 @@ int main(void)
             if (action==4) CHECK(!stream.active && stream.position==0);
             if (stream.active) {
                 uint64_t sync=entry+(page ? 18u : 5u)+(mode==ATARI8_MPT_D8 ? 41u : 47u)-(action>=2 ? 0u : 7u);
-                uint64_t first=sync+114u-sync%114u+(mode==ATARI8_MPT_D8 ? 119u : 5u),n=0;
+                uint64_t first=expected_dac(sync,mode==ATARI8_MPT_D8),n=0;
                 CHECK(clock.next_cycle==first);
                 Atari8MptMd1 expected=stream;
                 while (clock.remaining) {

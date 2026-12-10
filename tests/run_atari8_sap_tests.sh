@@ -22,10 +22,15 @@ src/decoders/retro/atari8/atari8_sapr.c"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 
 # Deliberate splitting of fixed source/flag lists, as in the RMT suite.
-for test in atari8_sapb atari8_sapr; do
+for test in atari8_machine atari8_sapb atari8_sapr; do
     "$CC" $flags "tests/test_$test.c" $common -lm -o "$out/$test"
     "$out/$test"
 done
+# Optional separately obtained AcidSAP binary; no upstream code is bundled.
+if [ -n "${ACIDSAP_WSYNC_FILE:-}" ]; then
+    "$CC" $flags tests/probe_atari8_wsync_acid.c $common -lm -o "$out/wsync-acid"
+    "$out/wsync-acid" "$ACIDSAP_WSYNC_FILE"
+fi
 "$CC" $flags -pthread tests/test_atari8_sap_threads.c $common -lm -o "$out/threads"
 "$out/threads"
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/test_maktabasauti_sap.c \

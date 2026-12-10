@@ -67,14 +67,24 @@ static void tick(Atari8Machine *m)
  * 25,29,...,57 of each 114-cycle scanline. This first model stalls
  * both bus directions; real write-cycle deferral is not modeled.
  * Idle time and WSYNC already advance master time. */
-static void cpu_bus_tick(Atari8Machine *m)
+static void cpu_bus_tick(Atari8Machine *m, bool reading)
 {
-    if (m->sap_host_scheduled) {
+    /* RDY takes effect one cycle after a WSYNC write and only on reads.
+     * Preserve both windows of an NMOS RMW, including writes at 103/104.
+     * Tick sound/IRQs during the wait, without consuming CPU cycles. */
+    for (;;) {
+        bool held=false;
+        if (reading) for (unsigned i=0;i<2;++i)
+            if (m->master_cycles>=m->wsync_start[i] && m->master_cycles<m->wsync_end[i]) held=true;
+        if (held) { tick(m); continue; }
+        if (!m->sap_host_scheduled) break;
         unsigned h = (unsigned)(m->master_cycles % 114u);
         if (h >= 25u && h <= 57u && (h - 25u) % 4u == 0) {
             tick(m);
             ++m->refresh_stalls;
+            continue; /* Refresh can consume the one free WSYNC cycle. */
         }
+        break;
     }
     tick(m);
 }
@@ -92,7 +102,7 @@ static void io_fault(Atari8Machine *m, uint16_t a, bool writing)
 static uint8_t bus_read(void *context, uint16_t a)
 {
     Atari8Machine *m = context;
-    cpu_bus_tick(m);
+    cpu_bus_tick(m,true);
     if (m->status != ATARI8_MACHINE_OK)
         return 0xff;
     if (!io_address(a))
@@ -152,7 +162,7 @@ static uint8_t bus_read(void *context, uint16_t a)
 static void bus_write(void *context, uint16_t a, uint8_t value)
 {
     Atari8Machine *m = context;
-    cpu_bus_tick(m);
+    cpu_bus_tick(m,false);
     if (m->status != ATARI8_MACHINE_OK)
         return;
     if (!io_address(a)) {
@@ -212,10 +222,14 @@ static void bus_write(void *context, uint16_t a, uint8_t value)
             return;
         }
         if (reg == 10) {
-            /* Approximate WSYNC: suspend the CPU until the next
-             * scanline boundary, keeping audio/master time running. */
-            unsigned wait = 114u - (unsigned)(m->master_cycles % 114u);
-            while (wait--) tick(m);
+            /* Bus accesses commit after tick; physical write cycle is -1.
+             * Altirra Hardware Reference 4.9: deadline 103, release 105,
+             * one more available CPU cycle, and writes ignore RDY. */
+            uint64_t cycle=m->master_cycles-1u;
+            unsigned h=(unsigned)(cycle%114u),slot=m->wsync_next;
+            m->wsync_start[slot]=m->master_cycles+1u;
+            m->wsync_end[slot]=cycle-h+105u+(h>=104u?114u:0u);
+            m->wsync_next=slot^1u;
             return;
         }
         if (reg == 11) return; /* VCOUNT is read-only */

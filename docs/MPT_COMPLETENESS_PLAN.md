@@ -668,6 +668,10 @@ oraz wspólny rdzeń pozostały bez zmian.
 
 ## Zegar ciągłej pętli samplera MD1
 
+Poniższy pierwszy etap używał przybliżonej granicy WSYNC. Korekta RDY
+z 2026-12-10, opisana na końcu dokumentu, zastępuje tę fazę i aktualizuje
+punkty po zapisach WSYNC; okresy D8/D15 pozostają takie same.
+
 Po wypchnięciu `8de63ec` dodano `atari8_mpt_md1_clock.h/.c`. Komponent
 planuje znaczniki cykli dla nieprzerwanej pętli J7 oryginalnego MPT 2.4,
 rozpoczynanej świeżo po wyzwoleniu próbki. D8 zachowuje dwa zapisy WSYNC
@@ -1475,3 +1479,48 @@ wykonania oryginalnego kodu pod modelem Sauti, nie fizycznego DAC Atari ani
 niezależnego modelu analogowego. Nadal brakuje pełnego INIT, harmonogramu
 PLAY/IRQ i obsługi wszystkich miejsc przerwania samplera, a także adaptera
 publicznego i odtwarzania całych utworów tej rodziny.
+
+## Korekta WSYNC/RDY w MD1 i maszynie SAP (2026-12-10)
+
+Wspólna maszyna nie wykonuje już całego oczekiwania wewnątrz zapisu WSYNC.
+Zachowuje okna RDY dla obu zapisów RMW i wstrzymuje późniejszy odczyt CPU.
+Wzorzec to rozdział 4.9 [Altirra Hardware Reference Manual](https://virtualdub.org/downloads/Altirra%20Hardware%20Reference%20Manual.pdf).
+Test zewnętrzny AcidSAP potwierdza sześć wyników RANDOM w 228 kombinacjach
+PAL/NTSC i fazy wejścia; uruchamiana jest sekcja pomiarowa, bez ekranu i OS.
+Nie jest to zaliczenie całego Acid800 ani pomiar analogowego dźwięku.
+
+Natywny zegar MD1 jest dostosowany do tego zachowania: zapisy AUDC kończą
+się w fazie 109 linii, zamiast dawnej fazy 5. Odstępy nadal wynoszą
+228/114 cykli. AFTER_PATCH D8 i BEFORE_DAC są teraz punktami po instrukcji
+zapisu, w których RDY może nadal oczekiwać. Zegar zachowuje to okno przy
+krótkiej interwencji; BEFORE_DAC nie oznacza bezwarunkowo entry+5. Osobny
+test pokrywa powrót bez opóźnienia oraz po jednym cyklu. Reset, seek i EOF
+odsłuchu próbki wynikają z poprawionego czasu i pozostają deterministyczne.
+
+Oracle oryginalnego playera sprawdza ponownie 1024 serie / 442368
+czasowanych zapisów, 96 przypadków PCM oraz wszystkie wcześniejsze punkty
+interwencji J7, półbajtu, LDA, ORA, WSYNC i dolnego STA. Na bazowym położeniu
+playera daje 344542 identyczne próbki PCM i zgodny końcowy stan dźwięku.
+Natywna macierz odsłuchu ma 344534 próbki (96 konfiguracji).
+To kontrola samplera, nie PCM pełnego utworu ani kompletny zegar IRQ.
+Odświeżanie nadal ma przybliżoną obsługę zapisów CPU; DMA obrazu,
+powtarzane skutki uboczne odczytu podczas RDY i pełne NMI pozostają otwarte.
+
+Odtworzenie zewnętrznych kontroli (pliki referencyjne spoza repozytorium):
+
+```sh
+ACIDSAP_WSYNC_FILE=/path/to/AcidSAP/standalone/antic_wsync.sap make test-atari8-sap
+MPT_MD1_REFERENCE_DIR=/path/to/player make test-atari8-mpt
+PORTABLE=1 MPT_MD1_REFERENCE_DIR=/path/to/relocated-player make test-atari8-mpt
+```
+
+Katalog playera musi zawierać mpt.obx oraz mpt.labels. Sonda AcidSAP oczekuje
+układu kodu z lokalnego wydania Acid800: pomiar $200D..2075 oraz wyniki
+$C8..CD; sprawdza wejście i zatrzymuje się przed makrami raportującymi.
+
+Walidacja: po zmianie maszyny pełna bramka pięciu rodzin z opcjonalnym
+AcidSAP przeszła ASan/UBSan i wykrywanie wycieków. Następnie bramka MPT
+po dostosowaniu natywnego MD1 przeszła z bazowym playerem; PORTABLE=1
+przeszło także po relokacji playera pod $05EB, z identycznymi licznikami
+oryginalnego oracle. Nowe krótkie wznowienia również przeszły. Składnia
+skryptu i git diff --check bez błędów.

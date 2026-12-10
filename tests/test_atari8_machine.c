@@ -122,13 +122,13 @@ static void test_headless_video(void)
     CHECK(atari8_machine_load(&m,0x2000,sync,sizeof(sync)));
     CHECK(atari8_machine_idle(&m,114)==ATARI8_MACHINE_OK);
     CHECK(atari8_machine_call(&m,0x2000,200)==ATARI8_MACHINE_OK);
-    CHECK(m.cpu.cycles==14 && m.master_cycles==238 && m.cpu.a==1);
-    CHECK(m.frames==238u*48000u/1773447u);
+    CHECK(m.cpu.cycles==14 && m.master_cycles==228 && m.cpu.a==0);
+    CHECK(m.frames==228u*48000u/1773447u);
     CHECK(atari8_machine_init(&m,true,false,48000,false,NULL,NULL));
     CHECK(atari8_machine_load(&m,0x2000,sync,sizeof(sync)));
     CHECK(atari8_machine_idle(&m,261u*114u)==ATARI8_MACHINE_OK);
     CHECK(atari8_machine_call(&m,0x2000,200)==ATARI8_MACHINE_OK);
-    CHECK(m.cpu.a==0);
+    CHECK(m.cpu.a==130);
     static const uint8_t nmi[]={0xa9,0x40,0x8d,0x0e,0xd4,0x60};
     CHECK(atari8_machine_init(&m,false,false,48000,false,NULL,NULL));
     CHECK(atari8_machine_load(&m,0x2000,nmi,sizeof(nmi)));
@@ -217,11 +217,59 @@ static void test_observers(void)
     CHECK(o.instructions==3 && o.writes==1 && m.master_cycles==24);
 }
 
+/* Timing oracle: Altirra Hardware Reference 4.9 (no display DMA).
+ * Cycle labels are physical bus slots; observers report their ending edge.
+ * These expected positions are independent of the RDY implementation. */
+static void test_wsync_rdy(void)
+{
+    const uint8_t store[]={0x8d,0x0a,0xd4,0x8d,0x01,0xd2};
+    const uint8_t rmw[]={0xee,0x0a,0xd4,0x8d,0x01,0xd2};
+    unsigned cases=0;
+    for(unsigned ntsc=0;ntsc<2;++ntsc) for(unsigned w=0;w<114;++w) {
+        Atari8Machine m;
+        CHECK(atari8_machine_init(&m,ntsc,false,48000,false,NULL,NULL));
+        CHECK(atari8_machine_load(&m,0x2000,store,sizeof store));
+        CHECK(atari8_machine_idle(&m,114u+w-3u)==ATARI8_MACHINE_OK);
+        m.cpu.pc=0x2000;m.cpu.a=0x1f;
+        CHECK(atari8_machine_step(&m)==ATARI8_MACHINE_OK);
+        CHECK(m.master_cycles==114u+w+1u && m.cpu.cycles==4);
+        CHECK(atari8_machine_step(&m)==ATARI8_MACHINE_OK);
+        CHECK(m.master_cycles==114u+(w<=103?108u:222u));
+        CHECK(m.cpu.cycles==8 && m.cpu.pc==0x2006 && m.core.pokey[0].audc[0]==0x1f);
+        CHECK(m.frames==m.master_cycles*48000u/m.pcm.clock_hz);
+        /* Both writes of INC execute without RDY suspension. */
+        CHECK(atari8_machine_init(&m,ntsc,false,48000,false,NULL,NULL));
+        CHECK(atari8_machine_load(&m,0x2000,rmw,sizeof rmw));
+        CHECK(atari8_machine_idle(&m,114u+w-4u)==ATARI8_MACHINE_OK);
+        m.cpu.pc=0x2000;m.cpu.a=0x1f;
+        CHECK(atari8_machine_step(&m)==ATARI8_MACHINE_OK);
+        CHECK(m.master_cycles==114u+w+2u && m.cpu.cycles==6);
+        CHECK(atari8_machine_step(&m)==ATARI8_MACHINE_OK);
+        CHECK(m.master_cycles==114u+(w<=102?109u:w==103?222u:223u));
+        CHECK(m.cpu.cycles==10 && m.cpu.pc==0x2006 && m.core.pokey[0].audc[0]==0x1f);
+        cases+=2;
+    }
+    /* A refresh slot consumes the one free post-STA cycle: opcode waits. */
+    for(unsigned ntsc=0;ntsc<2;++ntsc) {
+        Atari8Machine m;
+        CHECK(atari8_machine_init(&m,ntsc,false,48000,false,NULL,NULL));
+        m.sap_host_scheduled=true;
+        CHECK(atari8_machine_load(&m,0x2000,store,sizeof store));
+        CHECK(atari8_machine_idle(&m,21)==ATARI8_MACHINE_OK);
+        m.cpu.pc=0x2000;
+        CHECK(atari8_machine_step(&m)==ATARI8_MACHINE_OK && m.master_cycles==25);
+        CHECK(atari8_machine_step(&m)==ATARI8_MACHINE_OK && m.master_cycles==109);
+        CHECK(m.refresh_stalls==1 && m.cpu.cycles==8);
+        ++cases;
+    }
+    printf("PASS: WSYNC RDY: %u PAL/NTSC STA/RMW phase and refresh cases\n",cases);
+}
+
 int main(void)
 {
     test_audio(false); test_audio(true); test_bus_cycle(); test_faults();
     test_indexed_pokey_store(); test_headless_video(); test_absent_expansion();
-    test_trace(); test_observers();
+    test_trace(); test_observers(); test_wsync_rdy();
     puts("PASS: experimental Atari8 CPU/RAM/POKEY machine");
     return 0;
 }

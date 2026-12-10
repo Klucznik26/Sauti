@@ -6295,3 +6295,25 @@ Validation passes for the native and PORTABLE=1 VGM gates, the default
 registry host (including the generated VGZ fixtures), and the complete
 five-family gate under ASan/UBSan with leak detection. Script syntax and
 whitespace checks pass. No shared CPU/POKEY/PCM algorithms changed.
+
+### SAP WSYNC and native MD1 timing correction — 2026-12-10
+
+The shared machine now retains RDY windows instead of advancing to a line
+boundary inside the WSYNC store. A 458-case phase matrix covers STA/RMW
+and refresh. The optional external AcidSAP measurement section matches all
+six RANDOM results at 228 PAL/NTSC entry phases. Set ACIDSAP_WSYNC_FILE when
+running the SAP gate; the external binary is not bundled.
+
+The native MD1 clock now ends DAC writes at phase 109, with unchanged
+228/114-cycle spacing. Its store checkpoints preserve pending RDY, including
+zero/one-cycle interventions. All original-player checks were renewed:
+1024 bursts / 442368 timed writes, 96 PCM cases, plus J7/half/LDA/ORA/WSYNC
+and lower-STA interventions. The base-player run compares 344542 identical
+PCM samples. This supersedes historical claims of phase 5 and a strictly
+next-line WSYNC boundary. See docs/MPT_COMPLETENESS_PLAN.md for reproduction
+and remaining DMA/IRQ/full-song limitations.
+
+Validation: the five-family gate with AcidSAP passes ASan/UBSan/leak checks.
+After porting MD1, both native/base-player and portable/$05EB-player MPT
+gates pass, including the new short-RDY resumes. Script and whitespace
+checks pass. No POKEY oscillator or PCM integration algorithms changed.

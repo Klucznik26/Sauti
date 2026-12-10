@@ -12,6 +12,10 @@ static Atari8MptResult resume(Atari8MptMd1Clock *clock,const Atari8MptMd1 *strea
     if (stage==1) return atari8_mpt_md1_clock_resume_loaded(clock,stream,entry,change);
     return atari8_mpt_md1_clock_resume_half(clock,stream,entry,change,unmapped);
 }
+/* Hardware phase equation: WSYNC write deadline 103, release at 105.
+ * Argument is the ending edge of the first store, not its physical slot. */
+static uint64_t expected_dac(uint64_t end,bool two)
+{ return ((end+9u)/114u)*114u+105u+(two?118u:4u); }
 int main(void)
 {
     uint8_t music[4096],bytes[8224]; size_t size=mpt_md1_fixture_music(music);
@@ -20,6 +24,20 @@ int main(void)
     for (unsigned variant=ATARI8_MPT_D8;variant<=ATARI8_MPT_D15;++variant) {
         Atari8MptBank bank; size_t bs=mpt_md1_fixture_bank(bytes,2);
         CHECK(atari8_mpt_bank_parse(bytes,bs,(Atari8MptVariant)variant,&bank)==ATARI8_MPT_OK);
+        /* A store checkpoint can still carry RDY. No music, or one idle
+         * cycle, must preserve that window rather than issuing another store. */
+        for(unsigned point=0;point<2;++point) for(unsigned delay=0;delay<2;++delay) {
+            Atari8MptMd1 stream; Atari8MptMd1Clock clock; Atari8MptMd1TimedFrame out;
+            CHECK(atari8_mpt_md1_open(&stream,&module,&bank)==ATARI8_MPT_OK);
+            CHECK(atari8_mpt_md1_trigger(&stream,2,0)==ATARI8_MPT_OK);
+            CHECK(atari8_mpt_md1_clock_open(&clock,&stream,0)==ATARI8_MPT_OK);
+            CHECK(atari8_mpt_md1_clock_next(&clock,&stream,&out)==ATARI8_MPT_OK);
+            uint64_t high=out.cycle,checkpoint;
+            Atari8MptMd1SyncPoint stage=point?ATARI8_MD1_SYNC_BEFORE_DAC:ATARI8_MD1_SYNC_AFTER_PATCH;
+            CHECK(atari8_mpt_md1_clock_sync_boundary(&clock,&stream,stage,&checkpoint)==ATARI8_MPT_OK);
+            CHECK(atari8_mpt_md1_clock_resume_sync(&clock,&stream,checkpoint+delay,ATARI8_MD1_HALF_KEEP,stage)==ATARI8_MPT_OK);
+            CHECK(clock.next_cycle==high+clock.period+(point&&delay?1u:0u));
+        }
         for (unsigned loaded=0;loaded<5;++loaded) for (unsigned phase=0;phase<114;++phase) for (unsigned p=0;p<5;++p) for (unsigned action=0;action<5;++action) {
             Atari8MptMd1 stream; Atari8MptMd1Clock clock;
             CHECK(atari8_mpt_md1_open(&stream,&module,&bank)==ATARI8_MPT_OK);
@@ -33,8 +51,8 @@ int main(void)
                     loaded==3 ? ATARI8_MD1_SYNC_AFTER_PATCH : ATARI8_MD1_SYNC_BEFORE_DAC,&checkpoint)
                 : loaded==2 ? atari8_mpt_md1_clock_prepared_boundary(&clock,&stream,&checkpoint)
                 : loaded ? atari8_mpt_md1_clock_loaded_boundary(&clock,&stream,&checkpoint)
-                : atari8_mpt_md1_clock_half_boundary(&clock,&stream,&checkpoint))==ATARI8_MPT_OK && checkpoint==out.cycle+(loaded==4 ? clock.period-5u
-                    : loaded==3 ? (variant==ATARI8_MPT_D8 ? 109u : 13u)
+                : atari8_mpt_md1_clock_half_boundary(&clock,&stream,&checkpoint))==ATARI8_MPT_OK && checkpoint==out.cycle+(loaded==4 ? (variant==ATARI8_MPT_D8 ? 113u : 17u)
+                    : loaded==3 ? (variant==ATARI8_MPT_D8 ? 11u : 13u)
                     : loaded==2 ? 7u : (loaded ? 5u : 0u)));
             uint8_t y=(uint8_t)positions[p],packed=bank.samples[1].data[positions[p]],unmapped=0xab;
             Atari8MptMd1HalfChange change=ATARI8_MD1_HALF_KEEP;
@@ -61,7 +79,7 @@ int main(void)
             else {
                 uint64_t sync=entry+(loaded==3 ? 4u : (variant==ATARI8_MPT_D8 ? 11u : 17u)
                     -(loaded==2 ? 7u : (loaded ? 5u : 0u)));
-                CHECK(low_cycle==sync+114u-sync%114u+(loaded==3 ? 5u : (variant==ATARI8_MPT_D8 ? 119u : 5u)));
+                CHECK(low_cycle==expected_dac(sync,loaded!=3 && variant==ATARI8_MPT_D8));
             }
             CHECK(atari8_mpt_md1_clock_next(&clock,&stream,&out)==ATARI8_MPT_OK);
             CHECK(out.cycle==low_cycle && out.write.address==0xd201+2*owner && out.write.value==(uint8_t)(packed|0x10u)); ++writes;
@@ -81,8 +99,8 @@ int main(void)
                 CHECK(atari8_mpt_md1_clock_boundary(&clock,&stream,&boundary)==ATARI8_MPT_OK);
                 CHECK(boundary==low_cycle+(y==255 ? 18u : 5u));
                 uint64_t sync=boundary+(variant==ATARI8_MPT_D8 ? 41u : 47u)-(action>=2 ? 0u : 7u);
-                CHECK(clock.next_cycle==sync+114u-sync%114u+(variant==ATARI8_MPT_D8 ? 119u : 5u));
-                CHECK(clock.next_cycle%114u==5u);
+                CHECK(clock.next_cycle==expected_dac(sync,variant==ATARI8_MPT_D8));
+                CHECK(clock.next_cycle%114u==109u);
                 if (action>=2) {
                     CHECK(clock.fresh_entry);
                     unsigned sensitive=variant==ATARI8_MPT_D8 ? 74 : 68;

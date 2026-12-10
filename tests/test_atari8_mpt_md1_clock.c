@@ -19,7 +19,7 @@ int main(void)
                 CHECK(atari8_mpt_md1_clock_open(&clock,&stream,phase)==ATARI8_MPT_OK);
                 CHECK(clock.period==(variant==ATARI8_MPT_D8 ? 228 : 114));
                 uint64_t total=bank.samples[note-1].size*2u,first=clock.next_cycle;
-                CHECK(first>phase && first%114u==5 && clock.finish_cycle==first+(total-1)*clock.period+27u);
+                CHECK(first>phase && first%114u==109 && clock.finish_cycle==first+(total-1)*clock.period+27u);
                 for (uint64_t i=0;i<total;++i) {
                     Atari8MptMd1TimedFrame frame;
                     CHECK(atari8_mpt_md1_clock_next(&clock,&stream,&frame)==ATARI8_MPT_OK);
