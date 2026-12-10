@@ -9,6 +9,7 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_control_clock.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_instrument_clock.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_md2_play_pcm.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_md2_pcm.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_init.h"
 #include "../src/decoders/retro/atari8/atari8_cpu_clock.h"
 #include "mpt_md2_fixture.h"
@@ -295,13 +296,28 @@ static void compare_half(const Atari8MptMd2TimedHalf *out,const PairTrace *trace
     for(unsigned i=0;i<out->write_count;i++)CHECK(out->writes[i].address==trace->writes[i].address &&
         out->writes[i].value==trace->writes[i].value && out->cycles[i]==trace->cycles[i]);
 }
-static void begin_before_play(Atari8Machine *m,Atari8MptMd2Control *native,HalfPlay *half)
+static void drain_native_play(Atari8MptPcm *audio,PcmTrace *trace,Atari8Machine *m);
+/* This fixture's unloaded zero page 0 is known startup RAM. Resolve it from
+ * the native cursor, never from a trace of the original sampler's read. */
+static const uint8_t *known_guest(const Atari8MptMd2Control *native,const uint8_t *zero)
 {
-    memset(half,0,sizeof *half);half->trace.machine=m;
-    CHECK(atari8_mpt_pcm_seed(&half->audio,&m->core,&m->pcm,m->master_cycles,m->nonlinear_mix)==ATARI8_MPT_OK);
+    const Atari8MptMd2Melody *s=&native->sampler.melody;
+    unsigned carry=((unsigned)s->fraction+(s->step&255u))>>8;
+    uint16_t address=(uint16_t)(s->address+(s->step>>8)+carry);
+    return address==0?zero:NULL;
+}
+static void begin_before_play(Atari8Machine *m,Atari8MptMd2Player *player,
+    const Atari8MptPcm *previous,HalfPlay *half)
+{
+    Atari8MptMd2Control *native=&player->control;
+    memset(half,0,sizeof *half);half->trace.machine=m;half->audio=*previous;
+    CHECK(half->audio.cycle==m->master_cycles);
     m->sink=capture_pcm;m->sink_context=&half->capture;
     half->timing=(Atari8MptMd2PairTiming){m->master_cycles,(uint16_t)sym[DRUM],(uint16_t)sym[CALL],
-        (uint16_t)word(m->ram+sym[VOLUME]+1),m->ntsc,true,pair_refresh};
+        (uint16_t)(sym[VOL_TABLE]+native->volume_level*16u),m->ntsc,true,pair_refresh};
+    Atari8MptMd2PcmProfile profile={(uint16_t)sym[MUSIC_INIT],half->timing.volume_address,pair_refresh};
+    const uint8_t zero=0;Atari8MptMd2TimedHalf result;
+    CHECK(atari8_mpt_md2_pcm_begin(player,&half->audio,&profile,known_guest(native,&zero),&half->boundary,&result)==ATARI8_MPT_OK);
     m->observe_pokey_write=observe_pair_write;m->observe_instruction=observe_pair_return;m->observer_context=&half->trace;
     m->cpu.pc=(uint16_t)sym[DRUM];m->cpu.y=0;m->cpu.p&=(uint8_t)~8u;
     uint64_t stalls=m->refresh_stalls;
@@ -310,25 +326,25 @@ static void begin_before_play(Atari8Machine *m,Atari8MptMd2Control *native,HalfP
     while(m->cpu.pc!=sym[DRUM]+25u);
     CHECK(half->trace.seen[0]);
     CHECK(!pair_refresh||m->refresh_stalls>stalls);
-    Atari8MptMd2TimedHalf result;
-    CHECK(atari8_mpt_md2_sampler_begin(&native->sampler,native->volume,half->trace.external,
-        &half->timing,&half->boundary,&result)==ATARI8_MPT_OK);
+
     compare_half(&result,&half->trace);CHECK(result.next_cycle==m->master_cycles);
-    Atari8MptPcmEvent events[2];for(unsigned k=0;k<result.write_count;k++)
-        events[k]=(Atari8MptPcmEvent){result.cycles[k],result.writes[k].address,result.writes[k].value};
-    compare_pcm(&half->audio,&half->capture,events,result.write_count,m);
+    drain_native_play(&half->audio,&half->capture,m);
     CHECK(native->sampler.drum.address==word(m->ram+sym[DRUM_PTR]) && native->sampler.drum.pages==m->ram[sym[PAGES]]);
     half->a=m->cpu.a;half->x=m->cpu.x;half->y=m->cpu.y;half->p=m->cpu.p;
     half->writes=result.write_count;
 }
-static void resume_after_play(Atari8Machine *m,Atari8MptMd2Control *native,HalfPlay *half)
+static void resume_after_play(Atari8Machine *m,Atari8MptMd2Player *player,HalfPlay *half)
 {
+    Atari8MptMd2Control *native=&player->control;
     /* Model a caller preserving CPU registers around its PLAY intervention.
-     * Actual PLAY cycles elapsed above; no IRQ prologue is invented. */
+     * Native PLAY determined the current time; no IRQ prologue is invented. */
     m->cpu.a=half->a;m->cpu.x=half->x;m->cpu.y=half->y;m->cpu.p=half->p;
-    half->timing.entry_cycle=m->master_cycles;
-    half->timing.volume_address=(uint16_t)word(m->ram+sym[VOLUME]+1);
-    half->timing.repeat=m->ram[sym[MODE]]!=0;
+    half->timing.entry_cycle=half->audio.cycle;CHECK(half->audio.cycle==m->master_cycles);
+    half->timing.volume_address=(uint16_t)(sym[VOL_TABLE]+native->volume_level*16u);
+    half->timing.repeat=native->sequence.playing;CHECK(half->timing.repeat==(m->ram[sym[MODE]]!=0));
+    Atari8MptMd2PcmProfile profile={(uint16_t)sym[MUSIC_INIT],half->timing.volume_address,pair_refresh};
+    const uint8_t zero=0;Atari8MptMd2TimedHalf result;
+    CHECK(atari8_mpt_md2_pcm_resume(player,&half->audio,&profile,known_guest(native,&zero),half->timing.repeat,&half->boundary,&result)==ATARI8_MPT_OK);
     half->trace.count=0;half->trace.seen[0]=half->trace.seen[1]=false;
     uint64_t stalls=m->refresh_stalls;
     m->observe_pokey_write=observe_pair_write;m->observe_instruction=observe_pair_return;m->observer_context=&half->trace;
@@ -340,13 +356,9 @@ static void resume_after_play(Atari8Machine *m,Atari8MptMd2Control *native,HalfP
     }
     CHECK(half->trace.seen[1]);
     CHECK(!pair_refresh||m->refresh_stalls>stalls);
-    Atari8MptMd2TimedHalf result;
-    CHECK(atari8_mpt_md2_sampler_resume(&native->sampler,native->volume,half->trace.external+1,
-        &half->timing,&half->boundary,&result)==ATARI8_MPT_OK);
+
     compare_half(&result,&half->trace);CHECK(result.next_cycle==m->master_cycles && !half->boundary.pending);
-    Atari8MptPcmEvent events[2];for(unsigned k=0;k<result.write_count;k++)
-        events[k]=(Atari8MptPcmEvent){result.cycles[k],result.writes[k].address,result.writes[k].value};
-    compare_pcm(&half->audio,&half->capture,events,result.write_count,m);
+    drain_native_play(&half->audio,&half->capture,m);
     m->sink=NULL;m->sink_context=NULL;
     CHECK(native->sampler.melody.address==word(m->ram+sym[PTR]) && native->sampler.melody.fraction==m->ram[sym[FRAC]]);
     CHECK(native->sampler.melody.step==(uint16_t)(m->ram[sym[LOW]+1]|(unsigned)m->ram[sym[HIGH]+1]<<8));
@@ -421,7 +433,7 @@ static void run_control(const uint8_t *player,size_t player_size,const uint8_t *
     unsigned steps=0,melody=0,drums=0,volume=0,total_writes=0,sample_writes=0,instrument_frames=0,random_reads=0;
     for (unsigned call=0;call<calls;++call) {
         HalfPlay half;
-        if(half_play_only)begin_before_play(m,native,&half);
+        if(half_play_only)begin_before_play(m,&player_state,&play_audio,&half);
         m->observe_pokey_write=observe_play_write;m->observe_instruction=observe_play_instruction;m->observer_context=&trace;
         trace.count=0;trace.prefix_entries=0;memset(trace.random,0,4);memset(trace.random_cycles,0,sizeof trace.random_cycles);
         Atari8MptSequence clock_sequence=native->sequence;Atari8MptMd2ControlTime predicted;
@@ -491,7 +503,7 @@ static void run_control(const uint8_t *player,size_t player_size,const uint8_t *
         ++steps; melody+=frame.melody_triggered; drums+=frame.drum_triggered; volume+=frame.volume_updated;
         if(half_play_only){
             half.audio=planned;drain_native_play(&half.audio,&half.capture,m);
-            resume_after_play(m,native,&half);sample_writes+=half.writes;
+            resume_after_play(m,&player_state,&half);play_audio=half.audio;sample_writes+=half.writes;
         }else{play_audio=planned;drain_native_play(&play_audio,&play_capture,m);}
         if (frame.music.stopped) { CHECK(!m->ram[sym[MODE]]); break; }
     }
@@ -500,6 +512,7 @@ static void run_control(const uint8_t *player,size_t player_size,const uint8_t *
     puts("PASS: native MD2 control clock: predicted R5/STOP and early drum write, no observed timing input");
     printf("PASS: original MD2 PLAY: calls=%u melody_notes=%u drum_notes=%u volume_rows=%u ordered_writes=%u; %s\n",steps,melody,drums,volume,total_writes,
         half_play_only ? "native timed PLAY between sampler halves, no full IRQ/song scheduler claim" : "native timed PLAY/PCM, sampler not run, no whole-song duration claim");
+    if(half_play_only)puts("PASS: native MD2 continuous split/PLAY PCM: native INIT through all halves/PLAY/STOP, no CPU hardware seeds or observed sample bytes/timestamps");
     if(half_play_only)printf("PASS: original MD2 split/PLAY/resume: %u interventions, %u timed sampler writes; preserved registers, live note/drum/DAC and STOP\n",steps,sample_writes);
     free(m);
 }

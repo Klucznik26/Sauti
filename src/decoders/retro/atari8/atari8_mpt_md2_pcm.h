@@ -34,4 +34,26 @@ Atari8MptResult atari8_mpt_md2_pcm_init(Atari8MptMd2Player *player,
 Atari8MptResult atari8_mpt_md2_pcm_pair(Atari8MptMd2Player *player,
     Atari8MptPcm *audio,const Atari8MptMd2PcmProfile *profile,
     const uint8_t external_bytes[2],bool repeat,Atari8MptMd2TimedPair *out);
+/* Split the same pair immediately after its first D205 write. Initialize
+ * boundary to zero; beginning over a pending half is rejected. Drain this
+ * queue, then a caller may execute native PLAY (or a known delay), retaining
+ * boundary. Resume rereads the current controller's drum/melody/DAC state
+ * and consumes boundary only when its PCM queue also succeeds. It preserves
+ * the first write already emitted even if PLAY retriggered/stopped a voice.
+ * STOP may still have an in-flight second D205: repeat=false ends after its
+ * RTS, not before that write. A pending half must be resumed before pair/begin
+ * is used again. The caller preserves the original CPU register/flag context
+ * around PLAY; no IRQ prologue, arbitrary-PC suspension or scheduling is
+ * inferred. Refresh/addresses/bank must remain consistent; DAC base may change
+ * with the copied volume row. NULL guest byte has the same idle-only resolver
+ * as pair. All mutable objects/output/boundary must be disjoint; late failure
+ * preserves boundary for retry and never commits only one side of the queue. */
+Atari8MptResult atari8_mpt_md2_pcm_begin(Atari8MptMd2Player *player,
+    Atari8MptPcm *audio,const Atari8MptMd2PcmProfile *profile,
+    const uint8_t *external_byte,Atari8MptMd2PairBoundary *boundary,
+    Atari8MptMd2TimedHalf *out);
+Atari8MptResult atari8_mpt_md2_pcm_resume(Atari8MptMd2Player *player,
+    Atari8MptPcm *audio,const Atari8MptMd2PcmProfile *profile,
+    const uint8_t *external_byte,bool repeat,Atari8MptMd2PairBoundary *boundary,
+    Atari8MptMd2TimedHalf *out);
 #endif

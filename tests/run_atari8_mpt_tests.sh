@@ -275,6 +275,23 @@ esac
 "$out/md2-play-pcm"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_md2_split_pcm.c src/decoders/retro/atari8/atari8_mpt_md2_play_pcm.c src/decoders/retro/atari8/atari8_mpt_control_clock.c src/decoders/retro/atari8/atari8_mpt_instrument_clock.c src/decoders/retro/atari8/atari8_mpt_md2_pcm.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_sequence.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_melody.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_drum.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_sampler.c "$out/bus-clock.o" \
+    src/decoders/retro/atari8/atari8_mpt_md2_control.c \
+    src/decoders/retro/atari8/atari8_mpt_md2_player.c \
+    src/decoders/retro/atari8/atari8_mpt_instrument.c \
+    src/decoders/retro/atari8/atari8_mpt_envelope.c \
+    src/decoders/retro/atari8/atari8_mpt_init.c \
+    src/decoders/retro/atari8/atari8_mpt_pcm.c src/decoders/retro/atari8/atari8_core.c \
+    src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_pcm.c \
+    "$out/order-kernel.o" "$out/pattern-kernel.o" "$out/modulate.o" \
+    "$out/envelope-kernel.o" -lm -o "$out/md2-split-pcm"
+"$out/md2-split-pcm"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     tests/test_atari8_mpt_pcm.c src/decoders/retro/atari8/atari8_mpt.c \
     src/decoders/retro/atari8/atari8_mpt_pcm.c \
     src/decoders/retro/atari8/atari8_mpt_md2_sampler.c "$out/bus-clock.o" \
@@ -399,7 +416,7 @@ md2_ref=${MPT_MD2_REFERENCE_DIR:-${MPT_REFERENCE_DIR:-}}
 if [ -n "$md2_ref" ]; then
     "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
         -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
-        tests/probe_atari8_mpt_md2_melody_reference.c src/decoders/retro/atari8/atari8_mpt_md2_play_pcm.c src/decoders/retro/atari8/atari8_mpt_init.c src/decoders/retro/atari8/atari8_mpt_control_clock.c src/decoders/retro/atari8/atari8_mpt_instrument_clock.c \
+        tests/probe_atari8_mpt_md2_melody_reference.c src/decoders/retro/atari8/atari8_mpt_md2_pcm.c src/decoders/retro/atari8/atari8_mpt_md2_play_pcm.c src/decoders/retro/atari8/atari8_mpt_init.c src/decoders/retro/atari8/atari8_mpt_control_clock.c src/decoders/retro/atari8/atari8_mpt_instrument_clock.c \
         src/decoders/retro/atari8/atari8_mpt_pcm.c \
         src/decoders/retro/atari8/atari8_mpt_sequence.c \
         src/decoders/retro/atari8/atari8_mpt_md2_control.c \

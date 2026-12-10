@@ -6869,3 +6869,27 @@ contract. Relocation checks 49152 calls / 289103 exact PCM frames across all
 256 code/header phases. Real spirit1.md2 checks 1000 refreshed calls / 8049
 writes / 1607 frames at 8 kHz. These are execution-time PCM windows without
 song-period gaps/sampler work between PLAY calls, not full-song recordings.
+
+### MD2 continuous split/PLAY PCM bridge (2026-12-10)
+
+Private `atari8_mpt_md2_pcm_begin/resume` queues each sampler half around
+native PLAY or an explicit delay, retaining one native audio state. The caller
+owns a zero-initialized checkpoint and drains each interval before continuing.
+Resume reads current note/drum/DAC state; STOP still emits an in-flight second
+D205 before RTS. Sampler/audio/checkpoint/output commit together, including
+late queue failures; failed resume can be retried. Unknown external guest
+bytes require explicit data, with only resident idle `$18` resolved by default.
+
+Mandatory tests cover 96 configurations / 2996 frames, 24 STOP tails and
+24 missing-byte retries, whole-pair equality, retrigger/DAC/delay, checkpoint
+consumption and overflow rollback. The original-player half/PLAY oracle now
+keeps native audio continuously from clean INIT through both halves and STOP,
+without CPU hardware seeds or observed sample bytes/timestamps. Optional
+`tests/probe_atari8_mpt_md2_split_pcm_reference.py` checks three code/header
+layouts at 8/44.1/192 kHz, raw/refresh, PAL/NTSC and bank 2/16 slots.
+
+This explicitly intervenes after the first D205 with caller-preserved CPU
+registers/flags. It does not choose automatic PLAY deadlines, suspend arbitrary
+instructions or execute IRQ prologue/epilogue. Whole-song MD1/MD2 scheduling,
+public adapters and seek/reset/subsongs/duration remain open. The oracle uses
+the shared hardware renderer, not an independent hardware PCM recording.

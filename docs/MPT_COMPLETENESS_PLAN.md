@@ -2555,3 +2555,55 @@ dodatkowo wymaga zgodności tej chwili z CPU, a nie seeduje jej z obserwacji.
 Stan audio/integratora standalone pozostaje natywny od czystego INIT.
 ASan/UBSan z wykrywaniem wycieków, składnia skryptów i `git diff --check`
 bez błędów. Wspólnego sprzętu ani kodu AyoOS nie zmieniono.
+
+### MD2: ciągłe PCM przez połówki samplera i PLAY (2026-12-10)
+
+Most `atari8_mpt_md2_pcm_begin/resume` łączy istniejące czasowane połówki
+samplera z kolejką PCM. Wywołujący przechowuje checkpoint, opróżnia kolejkę
+pierwszej połówki, wykonuje pełne natywne PLAY lub znane opóźnienie i wznawia
+drugą połówkę. Wznowienie korzysta z aktualnych nut, perkusji i skopiowanej
+tabeli DAC. STOP nie usuwa oczekującego drugiego zapisu D205: `repeat=false`
+kończy parę dopiero po nim i RTS. Stan samplera, audio, wynik i checkpoint
+są publikowane razem; odmowa kolejki zachowuje checkpoint do ponowienia.
+Podwójne begin/resume oraz zmiana kodu, banku lub trybu refresh są odrzucane.
+NULL zewnętrznego bajtu rozwiązuje wyłącznie znane rezydentne idle `$18`;
+inne odczyty spoza banku wymagają jawnych danych pamięci gościa.
+
+Test obowiązkowy: 96 konfiguracji / 2996 ramek, w tym 24 ogony STOP i
+24 ponowienia po brakującym bajcie. Obejmuje PAL/NTSC, raw/refresh,
+8/44.1/192 kHz, oba miksy, zgodność całej pary z połówkami bez interwencji,
+retrigger, zmianę DAC, opóźnienie, jednokrotne zużycie checkpointu oraz
+atomowe odmowy przepełnienia czasu i licznika PCM.
+
+Sonda oryginalnego playera zachowuje teraz **ten sam natywny stan audio od
+czystego INIT 0/3/2/6 przez wszystkie połówki, PLAY i STOP**. Obie połówki
+są planowane przed CPU. Nie seeduje POKEY/integratora na granicach i nie
+pobiera obserwowanych bajtów próbki ani czasów do kolejki natywnej. Jawny
+resolver zero-page `$0000` pochodzi ze znanej inicjalizacji RAM fixture,
+a adres DAC z natywnego poziomu głośności. Porównuje też końcowy sprzęt i
+integrator; POKEY/PCM pozostają wspólne dla obu ścieżek, więc wynik nie
+dowodzi zgodności analogowej ze sprzętem.
+
+Powtarzalna macierz trzech relokacji kodu/nagłówka (`$0500/$05c2/$05eb`),
+trzech częstotliwości i raw/refresh wymaga znaczników ciągłego PCM oraz
+pełnego PLAY dla wszystkich 12 przypadków PAL/NTSC i banków 2/16 slotów:
+
+Wynik NASM i PORTABLE (każdy osobno): 216 przypadków / 1728 interwencji PLAY / 6048 zapisów samplera /
+129697 identycznych ramek PCM. Nie są to pełne utwory: PLAY jest wywoływane
+przy jawnie wybranej granicy połówki, bez okresowego kalendarza przerwań.
+
+```sh
+python3 tests/probe_atari8_mpt_md2_split_pcm_reference.py build/mpt-regression/md2-melody-reference /path/to/6502/mpt.asx
+```
+
+To usuwa zależność połączonego PCM od obserwowanego stanu CPU. Nadal jest
+to **jawna interwencja po pierwszym D205**, z zachowaniem rejestrów i flag
+przez wywołującego. Nie wybiera automatycznie terminów PLAY ani dowolnego
+punktu przerwania, nie modeluje prologu/epilogu IRQ. Cały scheduler utworu,
+adapter MD2, seek/reset/podutwory/długość pozostają do wykonania; analogiczna
+integracja MD1 pozostaje osobnym zadaniem. Istniejące jądra NASM są używane
+bez mechanicznego przepisywania C. Pozostałe rodziny i AyoOS bez zmian.
+
+Pełna bramka MPT z oryginalnym INIT i odświeżanym split/PLAY oraz powyższa
+macierz przeszły z NASM i PORTABLE przy ASan/UBSan i wykrywaniu wycieków.
+Składnia skryptu bramki i `git diff --check` bez błędów.
