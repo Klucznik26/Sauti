@@ -27,5 +27,9 @@ Razem rząd 2 – 3 tygodni pracy; pierwszy użyteczny etap (CELT-only) po tygod
 ## Stan 2026-11-28 (wykonanie)
 
 Zrobione: koder zakresu, CELT (mono/stereo, 2,5–20 ms, wszystkie pasma, PLC wysokościowe i szumowe, post-filtr, anty-kolaps), SILK (8/12/16 kHz, 10–60 ms, mid/side, LBRR, PLC, CNG, resampler do 48 kHz), hybryda, przejścia z kolejnością jak w libopus, redundancja, DTX, moduł Ogg Opus (łańcuchy, pre-skip, końcowe przycięcie z granule, wzmocnienie z nagłówka, tagi, seek: preroll 0,5 s dla CELT i 10 s gdy są pakiety SILK, bo zimny start SILK zbiega do bitowej równości nawet po ponad 1 s).
+Koder zakresu (RFC 6716 §4.1) jest w NASM: `src/decoders/modern/opus/sauti_opus_range.asm`. C w `sauti_opus_range.c` zostawia allocatory; `src/portable/sauti_opus_range_portable.c` jest dla `PORTABLE=1` / MSan.
+CELT inverse MDCT (rekurencyjne FFT 2/3/4/5, okno, OLA) i de-emfaza: `sauti_opus_celt_imdct.asm` + `src/portable/sauti_opus_celt_imdct_portable.c`.
+CELT comb / pitch post-filter: `sauti_opus_celt_comb.asm` + `src/portable/sauti_opus_celt_comb_portable.c`.
+CELT Haar, renormalizacja, denormalizacja pasm i stereo merge: `sauti_opus_celt_bands.asm` + `src/portable/sauti_opus_celt_bands_portable.c`.
 Test: `make test-opus` (fixtury `tests/data/opus`, fuzz rdzenia, uszkodzenia). Narzędzia lokalne (poza repo): generator losowych trybów na libopus.
-Zostaje: rodzina odwzorowania 1/255 (multistream, samodzielnie ograniczane pakiety są już w parserze), FEC z LBRR przy dziurach w Ogg, dokładne FFT jak kiss (CELT jest dziś na poziomie szumu float).
+Zostaje: reszta CELT (energia, PVQ, Haar/Hadamard, PLC LPC) i SILK w NASM; rodzina odwzorowania 1/255 (multistream, samodzielnie ograniczane pakiety są już w parserze), FEC z LBRR przy dziurach w Ogg.

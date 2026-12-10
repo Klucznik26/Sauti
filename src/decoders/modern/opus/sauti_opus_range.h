@@ -1,7 +1,8 @@
 #ifndef SAUTI_OPUS_RANGE_H
 #define SAUTI_OPUS_RANGE_H
 /* Range decoder of Opus (RFC 6716 section 4.1): a byte oriented arithmetic decoder that reads symbols from the front of the frame and raw bits from the back.  It is the same for the
- * SILK and CELT layers.  Reading past the end of the frame yields zero bytes (the normative behaviour); `error` is set when a value is out of range. */
+ * SILK and CELT layers.  Reading past the end of the frame yields zero bytes (the normative behaviour); `error` is set when a value is out of range.
+ * Bodies are NASM (`sauti_opus_range.asm`); C glue is allocators only. PORTABLE=1 uses src/portable/sauti_opus_range_portable.c. */
 #include <stddef.h>
 #include <stdint.h>
 

@@ -1,8 +1,16 @@
-# Opus in Sayari Sauti
+# Opus in Sauti
 
-The portable audio decoder interface now includes an **optional** Opusfile backend
-(`src/sauti_decoder_opus.c`). This is an Ogg Opus decoder, not an OS audio
-API. Its output is 48 kHz interleaved float PCM, downmixed to stereo.
+MaktabaSauti has an in-house Ogg Opus decoder (`src/decoders/modern/opus/`,
+RFC 6716 / 7845). The range decoder is NASM (`sauti_opus_range.asm`); CELT
+inverse MDCT / window / OLA and de-emphasis are NASM (`sauti_opus_celt_imdct.asm`);
+the CELT comb / pitch post-filter is NASM (`sauti_opus_celt_comb.asm`); Haar,
+renormalise, denormalise-bands and stereo merge are NASM (`sauti_opus_celt_bands.asm`).
+Remaining CELT, SILK, hybrid, and the Ogg container stay in C beside them. Output is 48 kHz
+interleaved float PCM.
+
+The old player path `src/decoders/modern/sauti_decoder_opus.c` is still an
+optional `opusfile` adapter (`SAUTI_HAVE_OPUSFILE`) for the SDL window. The
+native module does not link libopus, libogg, or opusfile.
 
 - Linux: `pkg-config opusfile` is checked by the Makefile. If found, Opus
   decoding is compiled into the regular Sauti window with
