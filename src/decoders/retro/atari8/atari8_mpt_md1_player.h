@@ -26,7 +26,8 @@ typedef struct {
  * music.control retains sequence intent; live_instruments describes actual
  * pointers. music.registers.audc is an envelope contribution, not the held
  * hardware latch for a suppressed channel. writes is the ordered write list.
- * No native bus timing, automatic sample clock, PCM, MD2 or public adapter.
+ * This step is untimed; write_time below predicts its raw write tail.
+ * No automatic sample clock, PCM, MD2 or public adapter.
  * Caller schedules next_sample between music steps. It can drain a pending
  * sample after finite music EOF; explicit stop instead disables it. A clock
  * interrupted after upper STA can still emit one in-flight lower write:
@@ -36,4 +37,18 @@ Atari8MptResult atari8_mpt_md1_player_open(Atari8MptMd1Player *s,
 Atari8MptResult atari8_mpt_md1_player_step(Atari8MptMd1Player *s,
     const uint8_t random[4],const Atari8MptBassTable *bass,Atari8MptMd1PlayerFrame *out);
 Atari8MptResult atari8_mpt_md1_player_next_sample(Atari8MptMd1Player *s,Atari8MptMd1Frame *out);
+typedef struct {
+    uint16_t offsets[10]; /* Ending bus edges relative to this call's first write. */
+    uint16_t return_offset; /* RTS completion relative to the first write. */
+    uint16_t stop_first_cycle; /* INIC2->first clear; zero for normal PLAY. */
+} Atari8MptMd1WriteTime;
+/* Original mode-1 write tail, including owner-dependent AUDC suppression,
+ * paired-bass indexed penalties, branch relocation and STOP clears/RTS.
+ * Normal first write is SKCTL: obtain PLAY->SKCTL from the control and
+ * instrument clocks. STOP first write follows INIC2 by stop_first_cycle.
+ * Raw CPU cycles only; no refresh/RDY/IRQ, RANDOM, PCM or state mutation.
+ * Requires a genuine MD1 player frame; invalid lists/masks preserve output. */
+Atari8MptResult atari8_mpt_md1_player_write_time(const Atari8MptMd1PlayerFrame *frame,
+    uint16_t play_address,uint16_t bass_low_address,uint16_t bass_high_address,
+    Atari8MptMd1WriteTime *out);
 #endif

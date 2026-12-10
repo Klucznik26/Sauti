@@ -7069,3 +7069,38 @@ ASan/UBSan/leak checking. The final NASM and earlier portable relocation
 matrices both confirm the 16002420 raw cycles / 34816 original calls.
 Shell syntax and `git diff --check` pass. Other families and shared
 CPU/POKEY/PCM remain unchanged; parallel Opus changes are excluded.
+
+### MD1 complete write-tail and RTS timing (2026-12-11)
+
+Private `atari8_mpt_md1_player_write_time` predicts every relative POKEY
+write edge and RTS completion. STOP additionally reports INIC2→first clear,
+including the variable-clear loop's relocation penalty. Normal mode-1 timing
+includes four AUDF, paired-bass table page crossings, KANSMP selection and
+the owner-dependent skipped AUDC, then AUDCTL. A finished sample retains
+ownership; only cancellation restores all four AUDC stores. The native frame
+now records the actual `music.bass_pitch` lookup index, with no change to
+register values or playback state.
+
+The plan validates write order/count, a single suppressed owner (or none),
+and STOP zeros; failure preserves frame/output. Raw cycles only, no CPU,
+allocation, RANDOM acquisition or PCM. Combine it with control/instrument
+clocks and the known native RDY-entry contribution. Golden tests cover all
+owners/free owner, bass page penalties, branch relocation, STOP/RTS and
+malformed-frame rollback.
+
+The original oracle now predicts all write/RTS edges before CPU execution,
+without observed first-write or return times: 906 calls / 8336 timed writes
+across controller/checkpoint cases, including 60 pending WSYNC windows.
+Real barymag.md1/D15 adds 1000 calls / 9336 writes. The 256-code/header-phase
+relocation matrix requires the full write-tail/RTS marker as well as prefix
+and instrument timing. Value comparison still uses observed RANDOM, so this
+completes one-call timing, not a self-contained PCM/IRQ/song player. Native
+timed RANDOM acquisition, PCM integration, automatic scheduling and public
+MD1/MD2 seek/subsongs/EOF work remain open.
+
+Validation: full NASM/PORTABLE MPT gates with original MD1 and refreshed
+MD2 split/PLAY/PCM pass under ASan/UBSan and leak checking. Both relocation
+matrices confirm 34816 RTS edges / 320512 timed POKEY writes, including
+STOP and free-owner paths. Existing value, sampler/checkpoint and PCM
+comparisons remain green. `git diff --check` passes; shared CPU/POKEY/PCM,
+other families and parallel Opus work are unchanged by this stage.

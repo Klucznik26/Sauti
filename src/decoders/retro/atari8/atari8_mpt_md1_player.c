@@ -49,6 +49,7 @@ Atari8MptResult atari8_mpt_md1_player_step(Atari8MptMd1Player *s,
     r=atari8_mpt_instrument_tick(&next.instrument,&pokey,random,bass,&frame.music.registers);
     if (r!=ATARI8_MPT_OK) return r;
     Atari8MptEngineFrame *music=&frame.music;
+    music->bass_pitch=next.instrument.channels[1].pitch;
     if (pokey.stopped) {
         for (unsigned i=0;i<9;++i) music->writes[music->write_count++]=(Atari8MptWrite){(uint16_t)(0xd208u-i),0};
     } else {
@@ -66,4 +67,54 @@ Atari8MptResult atari8_mpt_md1_player_next_sample(Atari8MptMd1Player *s,Atari8Mp
 {
     if (!s) return ATARI8_MPT_BAD_FORMAT;
     return atari8_mpt_md1_next(&s->sampler,out);
+}
+static unsigned cross(uint16_t play,unsigned after,unsigned target)
+{return ((uint16_t)(play+after)>>8)!=((uint16_t)(play+target)>>8);}
+static bool timed_write(const Atari8MptEngineFrame *frame,Atari8MptMd1WriteTime *time,
+    unsigned *count,unsigned cycle,uint16_t address)
+{
+    if(*count>=frame->write_count||frame->writes[*count].address!=address)return false;
+    time->offsets[(*count)++]=(uint16_t)cycle;return true;
+}
+Atari8MptResult atari8_mpt_md1_player_write_time(const Atari8MptMd1PlayerFrame *frame,
+    uint16_t play,uint16_t bass_low,uint16_t bass_high,Atari8MptMd1WriteTime *out)
+{
+    if(!frame||!out)return ATARI8_MPT_BAD_FORMAT;
+    const Atari8MptEngineFrame *music=&frame->music;unsigned mask=frame->suppressed_audc;
+    Atari8MptMd1WriteTime time={0};unsigned count=0,n;
+    if(music->control.stopped){
+        if(mask||music->write_count!=9)return ATARI8_MPT_BAD_FORMAT;
+        time.stop_first_cycle=(uint16_t)(1004u+98u*cross(play,0x734,0x72e));
+        unsigned spacing=10u+cross(play,0x73c,0x736);
+        for(unsigned i=0;i<9;++i){
+            if(music->writes[i].value||!timed_write(music,&time,&count,i*spacing,(uint16_t)(0xd208u-i)))return ATARI8_MPT_BAD_FORMAT;
+        }
+        time.return_offset=(uint16_t)(8u*spacing+10u);
+    }else{
+        if(mask>8u||(mask&&(mask&(mask-1u)))||music->write_count!=10u-(mask!=0))return ATARI8_MPT_BAD_FORMAT;
+        if(!timed_write(music,&time,&count,0,0xd20f))return ATARI8_MPT_BAD_FORMAT;
+        unsigned first=16u+cross(play,0x103,0x112);
+        if(music->registers.envelopes[1].audctl&0x10u){
+            unsigned pitch=music->bass_pitch;
+            first=35u+((bass_low&255u)+pitch>255u)+((bass_high&255u)+pitch>255u);
+        }
+        for(unsigned ch=0;ch<4;++ch)
+            if(!timed_write(music,&time,&count,first+8u*ch,(uint16_t)(0xd200u+2u*ch)))return ATARI8_MPT_BAD_FORMAT;
+        n=first+24u+4u+2u+4u+2u+2u+4u; /* LDA volume, LDX, LDY, CPY, BNE, LDX owner */
+        if(mask&1u)n+=3u+cross(play,0x13b,0x13e);
+        else{n+=2u+4u;if(!timed_write(music,&time,&count,n,0xd201))return ATARI8_MPT_BAD_FORMAT;}
+        n+=4u+2u; /* LDA volume+1, CPX #1 */
+        if(mask&2u)n+=3u+cross(play,0x145,0x148);
+        else{n+=2u+4u;if(!timed_write(music,&time,&count,n,0xd203))return ATARI8_MPT_BAD_FORMAT;}
+        n+=2u+2u+4u+2u; /* CPY #2, untaken BEQ, LDA volume+2, CPX #2 */
+        if(mask&4u)n+=3u+cross(play,0x153,0x156);
+        else{n+=2u+4u;if(!timed_write(music,&time,&count,n,0xd205))return ATARI8_MPT_BAD_FORMAT;}
+        n+=4u+2u; /* LDA volume+3, CPX #3 */
+        if(mask&8u)n+=3u+cross(play,0x15d,0x160);
+        else{n+=2u+4u;if(!timed_write(music,&time,&count,n,0xd207))return ATARI8_MPT_BAD_FORMAT;}
+        n+=20u;
+        if(!timed_write(music,&time,&count,n,0xd208)||count!=music->write_count)return ATARI8_MPT_BAD_FORMAT;
+        time.return_offset=(uint16_t)(n+6u);
+    }
+    *out=time;return ATARI8_MPT_OK;
 }

@@ -2745,3 +2745,54 @@ Końcowa macierz NASM oraz wcześniejsza przenośna potwierdzają 16002420
 cykli prefiksu w 34816 wywołaniach oryginału. Składnia skryptu i
 `git diff --check` bez błędów. Wspólne CPU/POKEY/PCM i pozostałe rodziny
 bez zmian; równoległy Opus pozostawiono poza commitem.
+
+### MD1: wszystkie zapisy po SKCTL i powrót z PLAY (2026-12-11)
+
+`atari8_mpt_md1_player_write_time` uzupełnia prefiks i zegar instrumentów
+o czas końcowej części wywołania. Zwraca krawędzie magistrali względem
+pierwszego zapisu, końcowe RTS oraz dla STOP czas od INIC2 do pierwszego
+zerowania. Obsługuje cztery AUDF, opcjonalny paired-bass z przeniesieniami
+stron obu tabel, maskowanie AUDC właściciela samplera, AUDCTL i dziewięć
+malejących zapisów STOP. Relokacja zmienia również krawędzie pomijających
+AUDC skoków BEQ i pętli zerującej zmienne/rejestry.
+
+W MD1 tryb=1 wykonuje dodatkowy odczyt KANSMP i pomija tylko AUDC bieżącego
+właściciela; pozostałe ścieżki różnią się od MPT/MPD i MD2. Własność
+pozostaje po zakończeniu sampla, więc sam `sampler.active` nie wybiera
+zapisów. Po anulowaniu właściciela maska=0 publikuje wszystkie cztery AUDC.
+Natywny player udostępnia teraz rzeczywisty indeks `music.bass_pitch`,
+potrzebny do obliczenia stron przy paired-bass. Nie zmieniono wartości
+rejestrów ani stanu odtwarzania.
+
+Plan wymaga prawdziwej ramki MD1 i adresów oryginalnego PLAY/tabel. Sprawdza
+liczbę/kolejność adresów, pojedynczą maskę lub brak właściciela i zera STOP.
+Odmowa nie zmienia ramki ani wyniku. Nie wykonuje CPU, nie pobiera RANDOM,
+nie przydziela pamięci i nie renderuje PCM; liczy surowe cykle. Początek
+zapisów daje wcześniej gotowy prefiks + zegar instrumentów, z osobnym
+natywnym postojem RDY tam, gdzie jest wymagany.
+
+Testy zawierają jawne złote czasy dla wszystkich właścicieli i braku
+właściciela, basu z przeniesieniami obu tabel, granic stron odpowiednich
+BEQ i obu pętli STOP, RTS oraz atomowych odmów błędnych ramek.
+Oracle oryginalnego playera planuje teraz **wszystkie zapisy i koniec RTS
+przed wykonaniem CPU**, bez importowania pierwszej krawędzi ani czasu
+powrotu. Nadal niezależnie porównuje wartości przy obserwowanych RANDOM.
+Pełny zestaw daje 906 wywołań / 8336 zgodnych czasów zapisów, również przy
+60 oczekujących oknach WSYNC. Rzeczywisty barymag.md1/D15 daje 1000 wywołań
+i 9336 czasowanych zapisów.
+
+Macierz `probe_atari8_mpt_md1_instrument_relocation.py` wymaga również
+znacznika sprawdzenia całego write-tail/RTS. Obejmuje wszystkie 256 faz
+kodu/nagłówka, D8/D15 i banki 2/16 slotów. To kompletne czasowanie
+pojedynczego PLAY w zweryfikowanym profilu, **nie autonomiczny odtwarzacz**:
+pozostają własne wartości RANDOM w przewidzianych chwilach, kolejka PCM
+i automatyczne terminy INIT/PLAY/przerwań MD1/MD2, a dalej publiczne
+adaptery i odbiór seek/reset/podutworów/końców utworów.
+
+Walidacja: NASM i PORTABLE przeszły pełne bramki MPT z oryginalnym MD1
+oraz odświeżanym split/PLAY/PCM MD2 pod ASan/UBSan i kontrolą wycieków.
+Obie macierze relokacji potwierdzają 34816 powrotów RTS i 320512 czasów
+zapisów POKEY, w tym STOP i ścieżkę bez właściciela. Wcześniejsze porównania
+wartości, samplera/checkpointów i PCM pozostają zielone. `git diff --check`
+bez błędów; wspólne CPU/POKEY/PCM, pozostałe rodziny i równoległy Opus
+pozostały poza zmianami tego etapu.

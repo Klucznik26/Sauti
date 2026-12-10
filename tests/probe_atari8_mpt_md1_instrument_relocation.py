@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Original MD1 R5-relative instrument clock over all 256 code phases.
+"""Original MD1 PLAY timing over all 256 code/header phases.
 
 External player source only; no player/music bytes are bundled. The C probe
 stages native pointer liveness before CPU execution and compares SKCTL/RANDOM
-edges. Also verifies the native PLAY->R5/STOP prefix and pointer/owner state.
+edges, every POKEY write/RTS, and the native PLAY->R5/STOP prefix with
+pointer/owner state. No observed timestamps are supplied to native plans.
 No arbitrary sampler/IRQ scheduling.
 """
 import argparse
@@ -38,9 +39,11 @@ def main():
             result = subprocess.run([str(args.probe.resolve()), str(binary), str(labels)],
                                     env=env, capture_output=True, text=True)
             clock = re.search(r'original MD1 instrument clock: (\d+) SKCTL edges, (\d+) RANDOM reads', result.stdout)
+            tail = re.search(r'original MD1 write tail: (\d+) calls, (\d+) timed writes', result.stdout)
             prefix = re.search(r'original MD1 control prefix: (\d+) calls, (\d+) cycles', result.stdout)
             music = re.search(r'original MD1 music\+sampler: calls=(\d+) ordered_writes=(\d+)', result.stdout)
             if (result.returncode or not clock or not music or
+                    not tail or int(tail[1]) != 136 or int(tail[2]) != 1252 or
                     not prefix or int(prefix[1]) != 136 or not int(prefix[2]) or
                     int(clock[1]) != 128 or int(clock[2]) != 88 or int(music[1]) != 136):
                 raise SystemExit(f'phase={phase:02x}:\n{result.stdout}{result.stderr}')
@@ -51,9 +54,11 @@ def main():
             writes += int(music[2])
     print(f'PASS: original MD1 instrument relocation: {calls} PLAY calls, {writes} ordered writes, '
           f'{skctl} SKCTL edges, {random_reads} RANDOM reads; all 256 code phases, '
-          'D8/D15, bank 2/16 slots; R5-relative timing, no whole-PLAY/IRQ claim')
+          'D8/D15, bank 2/16 slots; instrument timing, no PCM/IRQ scheduler claim')
     print(f'PASS: original MD1 control prefix relocation: {calls} calls, {prefix_cycles} exact CPU cycles; '
           'all 256 code/header phases, native sequence/owner/live pointers, PLAY-to-R5/STOP')
+    print(f'PASS: original MD1 write-tail relocation: {calls} RTS edges, {writes} timed POKEY writes; '
+          'owner/free-owner AUDC paths and STOP, predicted before CPU')
 
 
 if __name__ == '__main__':

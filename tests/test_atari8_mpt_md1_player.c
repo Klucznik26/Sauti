@@ -78,4 +78,57 @@ static void retry(void)
     CHECK(atari8_mpt_md1_player_open(&s,&m,NULL,0,100)==ATARI8_MPT_NEEDS_SAMPLES && !memcmp(&s,&saved,sizeof s));
     puts("PASS: MD1 whole-call rollback preserves partial sample; retry commits pending trigger");
 }
-int main(void) { ownership(); retry(); return 0; }
+static void time_failure(const Atari8MptMd1PlayerFrame *frame)
+{
+    Atari8MptMd1PlayerFrame saved=*frame;Atari8MptMd1WriteTime out,guard;
+    memset(&out,0xa5,sizeof out);guard=out;
+    CHECK(atari8_mpt_md1_player_write_time(frame,0x503,0x3000,0x3100,&out)==ATARI8_MPT_BAD_FORMAT);
+    CHECK(!memcmp(&out,&guard,sizeof out)&&!memcmp(frame,&saved,sizeof saved));
+}
+static void write_timing(void)
+{
+    static const unsigned phases[]={0,0xbf,0xb5,0xa7,0x9d,0xeb};
+    static const uint16_t golden[5][10]={
+        {0,16,24,32,40,73,89,101,121}, {0,16,24,32,40,64,89,101,121},
+        {0,16,24,32,40,64,76,101,121}, {0,16,24,32,40,64,76,92,121},
+        {0,16,24,32,40,64,76,92,104,124}};
+    unsigned cases=0;
+    for(unsigned owner=0;owner<5;++owner)for(unsigned bass=0;bass<2;++bass)for(unsigned p=0;p<6;++p){
+        Atari8MptMd1PlayerFrame frame={0};unsigned count=0;
+        frame.suppressed_audc=owner<4?(uint8_t)(1u<<owner):0;
+        frame.music.registers.envelopes[1].audctl=bass?0x10:0;frame.music.bass_pitch=255;
+        frame.music.writes[count++]=(Atari8MptWrite){0xd20f,3};
+        for(unsigned ch=0;ch<4;++ch)frame.music.writes[count++]=(Atari8MptWrite){(uint16_t)(0xd200+2u*ch),0};
+        for(unsigned ch=0;ch<4;++ch)if(ch!=owner)frame.music.writes[count++]=(Atari8MptWrite){(uint16_t)(0xd201+2u*ch),0};
+        frame.music.writes[count++]=(Atari8MptWrite){0xd208,0};frame.music.write_count=count;
+        Atari8MptMd1PlayerFrame saved=frame;Atari8MptMd1WriteTime time;
+        CHECK(atari8_mpt_md1_player_write_time(&frame,(uint16_t)(0x503+phases[p]),0x30ff,0x3101,&time)==ATARI8_MPT_OK);
+        unsigned first_delta=bass?21u:(p==5?1u:0u);
+        bool owner_cross=owner<4&&p==owner+1u;
+        for(unsigned j=0;j<count;++j){
+            unsigned expected=golden[owner][j]+(j?first_delta:0);
+            uint16_t a=frame.music.writes[j].address;
+            if(owner_cross&&(a==0xd208||(a>=0xd201&&a<=0xd207&&(a&1u)&&(a-0xd201)/2u>owner)))++expected;
+            CHECK(time.offsets[j]==expected);
+        }
+        CHECK(!time.stop_first_cycle&&time.return_offset==golden[owner][count-1]+first_delta+owner_cross+6u);
+        CHECK(!memcmp(&frame,&saved,sizeof frame));++cases;
+        frame.music.writes[0].address=0xd200;time_failure(&frame);frame=saved;
+        ++frame.music.write_count;time_failure(&frame);frame=saved;
+        frame.suppressed_audc=3;time_failure(&frame);
+    }
+    const unsigned stop_phases[]={0,0xc1,0xc9};
+    for(unsigned p=0;p<3;++p){
+        Atari8MptMd1PlayerFrame frame={0};frame.music.control.stopped=true;frame.music.write_count=9;
+        for(unsigned i=0;i<9;++i)frame.music.writes[i]=(Atari8MptWrite){(uint16_t)(0xd208-i),0};
+        Atari8MptMd1WriteTime time;CHECK(atari8_mpt_md1_player_write_time(&frame,(uint16_t)(0x503+stop_phases[p]),0,0,&time)==ATARI8_MPT_OK);
+        unsigned spacing=p==1?11u:10u;
+        CHECK(time.stop_first_cycle==(p==2?1102u:1004u)&&time.return_offset==8u*spacing+10u);
+        for(unsigned i=0;i<9;++i)CHECK(time.offsets[i]==i*spacing);
+        frame.music.writes[8].value=1;time_failure(&frame);
+    }
+    puts("PASS: MD1 write timing: all owners/free owner, bass page penalties, golden branch-relocation edges, STOP clear/RTS and atomic malformed-frame refusal");
+    CHECK(cases==60);
+}
+
+int main(void) { ownership(); retry(); write_timing(); return 0; }
