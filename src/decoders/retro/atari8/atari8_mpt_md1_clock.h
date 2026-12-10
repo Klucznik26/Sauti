@@ -91,6 +91,15 @@ typedef enum {
     ATARI8_MD1_SYNC_AFTER_PATCH, /* D8: first WSYNC store done; D15: three NOPs done. */
     ATARI8_MD1_SYNC_BEFORE_DAC   /* Second WSYNC store done; next instruction is STA AUDC,X. */
 } Atari8MptMd1SyncPoint;
+/* Known checkpoint RDY contribution to an immediate PLAY call. PLAY starts
+ * with consecutive reads: the first may use WSYNC's one free cycle, then
+ * the outstanding window stalls its next read. Returns only the extra
+ * master cycles to add to raw PLAY timing, from native checkpoint state.
+ * entry_cycle must be at/after this checkpoint. AFTER_PATCH in D15 has no
+ * pending WSYNC. No generic IRQ/arbitrary-PC/HALT model. Errors preserve out. */
+Atari8MptResult atari8_mpt_md1_clock_play_stall(const Atari8MptMd1Clock *s,
+    const Atari8MptMd1 *stream,Atari8MptMd1SyncPoint point,
+    uint64_t entry_cycle,uint32_t *out);
 /* Later checkpoints with the DAC byte already in A. The caller must reach
  * the exact PC, preserve A/X/Y/P and keep bank bytes immutable.
  * AFTER_PATCH has one remaining WSYNC in both modes. BEFORE_DAC has none:

@@ -2672,3 +2672,76 @@ potwierdza także relokację `$05EB` (128 SKCTL / 88 RANDOM). ASan/UBSan,
 wykrywanie wycieków, składnia skryptu i `git diff --check` bez błędów.
 Wspólnego CPU/POKEY/PCM, pozostałych rodzin i AyoOS nie zmieniono;
 równoległe zmiany Opus pozostawiono poza tym etapem.
+
+### MD1: prefiks sterowania PLAY→R5/INIC2 (2026-12-11)
+
+`atari8_mpt_md1_control_clock_step` przewiduje czas od wejścia PLAY do R5,
+a dla STOP do INIC2. Współdzieli odczyt orderów/patternów ze sprawdzonym
+zegarem MPT/MPD/MD2, dodając gałąź trybu 1, wybór sampla `(raw_note-1)&15`,
+odczyty nagłówka D8/D15, puste sloty, kasowanie fizycznego wskaźnika oraz
+zmianę właściciela. Zwykła nuta kasuje własność tylko na kanale właściciela
+z niezerowym wskaźnikiem instrumentu; wskaźnik po nucie samplowej pozostaje
+zerowy do jawnego wyboru instrumentu. Sama intencja sekwencera nie wystarcza.
+
+Stan zegara przechowuje właściciela i maskę fizycznych wskaźników niezależnie
+od sekwencera. Początek po INIT 0/2: owner=0, maska=0. Profil wymaga banku
+D8/D15 i rzeczywistego adresu jego nagłówka w pamięci gościa; wartości
+próbek i tabel częstotliwości nie są potrzebne. Zliczane są rzeczywiste
+cykle CPU i przeniesienia stron/skoków. Nie ma wykonania CPU, przydziałów,
+POKEY/PCM, refresh, JSR hosta ani prologu/epilogu IRQ. Odmowa zachowuje
+sekwencer, zegar i wynik; skończony EOF publikuje tylko metadane końca.
+STOP zeruje maskę i właściciela, nie dodając wywołania samplera.
+
+Obowiązkowy test krzyżuje wszystkie 256 faz kodu i 256 faz nagłówka banku.
+Porównuje ramki sekwencera, właściciela i liveness z oddzielnym natywnym
+kontrolerem MD1: D8/D15, banki 2/16 slotów, puste sample, transpozycje
+8-bitowe i banki lookup przy inicjalizacji zwykłej nuty. Sprawdza też
+STOP, finite TRACK0 EOF, limity oraz atomowość odmów.
+
+Oracle oryginalnego playera utrzymuje teraz osobny natywny sekwencer i zegar
+od początku utworu. Przed CPU przewiduje R5/INIC2 oraz sprawdza własny
+stan względem natywnego kontrolera. Potem porównuje przewidziane absolutne
+wejście z oryginalnym CPU. Początek zegara instrumentów jest już podany
+przez natywny prefiks; nie jest seedowany z obserwowanego R5. Porównywane
+są też dotychczasowe SKCTL/RANDOM, wartości i checkpointy samplera.
+Sonda przyjmuje `MPT_MD1_BANK_LOW=0..255`; macierz relokacji używa tego
+do porównania wszystkich faz kodu i nagłówka z oryginalnym programem.
+
+```sh
+MPT_MD1_REFERENCE_DIR=/path/to/player make test-atari8-mpt
+python3 tests/probe_atari8_mpt_md1_instrument_relocation.py build/mpt-regression/md1-reference /path/to/6502/mpt.asx
+MPT_MD1_BANK_LOW=255 MPT_MD1_INSTRUMENT_CLOCK_ONLY=1 build/mpt-regression/md1-reference /path/to/mpt.obx /path/to/mpt.labels
+```
+
+To domyka czasowanie sterowania nutami, nie cały PLAY: pozostają zapisy
+po SKCTL, RTS, własne czasowane RANDOM/PCM oraz automatyczny harmonogram
+INIT/PLAY/przerwań MD1/MD2. Publiczne adaptery, pełne seek/reset, podutwory
+i odbiór końców utworów nadal wymagają dalszej pracy. Dotychczasowe jądra
+NASM są używane dalej; nie przepisano działającego C na asembler.
+
+Integracja z istniejącymi checkpointami ujawniła istotny postój wejścia:
+po zakończeniu zapisu WSYNC pending RDY może jeszcze opóźnić drugi odczyt
+rozpoczynającego się PLAY. Surowy zegar CPU nie powinien doliczać tego jako
+kosztu instrukcji. `atari8_mpt_md1_clock_play_stall` wylicza osobno ten
+postój z natywnego checkpointu AFTER_PATCH/BEFORE_DAC i czasu wejścia.
+Uwzględnia jeden wolny cykl po WSYNC, wygaśnięcie okna oraz brak WSYNC
+po trzech NOP w D15. Nie odczytuje pól WSYNC ani czasów z maszyny CPU.
+Wywołujący dodaje wynik do prefiksu; nie jest to model dowolnego HALT/IRQ.
+
+Pełny oracle potwierdza 906 prefiksów / 597348 surowych cykli, a osobno
+60 oczekujących okien / 6000 cykli postoju. Bez doliczenia natywnego RDY
+sonda wykrywa różnicę 98 cykli przy pierwszym odpowiednim checkpointcie.
+Wersja bez interwencji na rzeczywistym barymag.md1/D15 potwierdza 1000
+prefiksów / 126643 cykle. Macierz kodu/nagłówka potwierdza 34816 wywołań /
+16002420 surowych cykli oraz dotychczasowe SKCTL/RANDOM. W tej macierzy
+sampler jest opróżniany między wywołaniami, więc okna RDY sprawdza osobny
+pełny oracle checkpointów, a nie sam przebieg relokacji.
+
+Walidacja końcowa: pełne bramki MPT z NASM i PORTABLE, oryginalnym MD1
+oraz odświeżanym split/PLAY/PCM MD2 — PASS pod ASan/UBSan i kontrolą
+wycieków. Obowiązkowy MD1 sprawdza 1114112 wywołań, 262144 wywołania
+z triggerem, 98304 anulowania i 65536 STOP; osobno 58368 przypadków RDY.
+Końcowa macierz NASM oraz wcześniejsza przenośna potwierdzają 16002420
+cykli prefiksu w 34816 wywołaniach oryginału. Składnia skryptu i
+`git diff --check` bez błędów. Wspólne CPU/POKEY/PCM i pozostałe rodziny
+bez zmian; równoległy Opus pozostawiono poza commitem.

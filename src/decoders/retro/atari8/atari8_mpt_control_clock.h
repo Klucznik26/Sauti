@@ -41,4 +41,18 @@ typedef struct {
 Atari8MptResult atari8_mpt_md2_control_clock_step(Atari8MptSequence *sequence,
     uint16_t play_address,const Atari8MptMd2ControlProfile *profile,
     Atari8MptMd2ControlTime *out);
+typedef struct { uint8_t sample_owner,live_instruments; } Atari8MptMd1ControlClock;
+typedef struct { const Atari8MptBank *bank; uint16_t bank_address; } Atari8MptMd1ControlProfile;
+/* MD1 mode-1 PLAY->R5/INIC2 prefix. Start with owner=0, live mask=0 after
+ * INIT 0/2. Tracks physical instrument pointers independently of sequence
+ * intent: sample notes clear a pointer and change owner, instrument-only
+ * selections restore it, conventional owner notes cancel ownership only
+ * with a live pointer. Requires actual D8/D15 bank/header address; sample
+ * selection uses the raw note, not transposed pitch. Counts raw CPU cycles
+ * and page crossings, not refresh/IRQ, sample playback, or POKEY writes.
+ * Returns post-prefix liveness for md1_instrument_clock. Inputs/output must
+ * be disjoint; errors preserve all, finite EOF commits only sequence end. */
+Atari8MptResult atari8_mpt_md1_control_clock_step(Atari8MptSequence *sequence,
+    Atari8MptMd1ControlClock *clock,uint16_t play_address,
+    const Atari8MptMd1ControlProfile *profile,Atari8MptControlTime *out);
 #endif

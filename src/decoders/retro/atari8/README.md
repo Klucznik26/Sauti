@@ -7022,3 +7022,50 @@ Portable relocated 05EB also passes (128 SKCTL / 88 RANDOM), as does its
 original refreshed MD2 split/PLAY PCM oracle. ASan/UBSan, leak checks, shell
 syntax and `git diff --check` pass. Other families and shared CPU/POKEY/PCM
 remain unchanged; parallel Opus work is excluded.
+
+### MD1 PLAY control-prefix clock (2026-12-11)
+
+Private `atari8_mpt_md1_control_clock_step` predicts PLAY→R5 or STOP→INIC2
+entry cycles. It shares order/pattern timing with MPT/MPD/MD2, adding mode-1
+sample selection, bank header page crossings, empty slots, pointer clearing
+and owner changes. A conventional note cancels sample ownership only when
+its physical instrument pointer is live on the owner channel. The clock
+retains owner and a separate four-bit physical-pointer mask from INIT 0/2
+(both zero); raw sample notes ignore transposition. It requires the actual
+D8/D15 bank/header address, not sample bytes or pitch-table values.
+
+Errors preserve sequence/clock/output; finite EOF publishes only sequence end
+metadata. STOP clears clock liveness/owner. Raw CPU cycles only: no refresh,
+host JSR, IRQ prologue, allocation, hardware writes or PCM. The mandatory test
+crosses all 256 code/header phases with D8/D15, 2/16-slot banks, transpose and
+setup-bank changes, comparing sequence/owner/liveness with the separate MD1
+controller, plus STOP/finite EOF/limit/atomic-error checks.
+
+The original-player oracle predicts R5/INIC2 before CPU execution with its
+own persistent native sequence/clock. It feeds the predicted R5 to the
+instrument-clock checks instead of importing the observed entry time.
+`MPT_MD1_BANK_LOW=0..255` varies the actual guest header low address; the
+relocation matrix checks all code/header phases. This closes prefix timing,
+not the remaining writes/RTS, self-timed RANDOM/PCM or full IRQ/song scheduler.
+Public MD1/MD2 and whole-song seek/subsongs/EOF work remains open.
+
+`atari8_mpt_md1_clock_play_stall` separately predicts the pending WSYNC RDY
+contribution from native AFTER_PATCH/BEFORE_DAC checkpoint state and PLAY
+entry time. It preserves the one free read cycle, handles expiry, and returns
+zero for D15's NOP-only AFTER_PATCH. The oracle adds this to the raw prefix;
+no observed machine WSYNC state/duration is imported. It is not generic HALT
+or arbitrary IRQ timing. The full original oracle confirms 906 prefixes /
+597348 raw cycles plus 60 pending windows / 6000 stall cycles; omitting the
+stall exposes a 98-cycle discrepancy at the first affected checkpoint.
+The drained-sampler relocation matrix confirms 34816 prefixes / 16002420 raw
+cycles over all 256 code/header phases. Real barymag.md1/D15 checks 1000
+prefixes / 126643 raw cycles. Pending RDY is covered by the separate full
+checkpoint oracle, not inferred from the drained relocation runs.
+
+Validation: mandatory MD1 checks cover 1114112 calls (262144 trigger calls,
+98304 cancellations, 65536 STOP) and 58368 entry-RDY cases. NASM/PORTABLE
+MPT gates with original MD1 and refreshed MD2 split/PLAY/PCM pass under
+ASan/UBSan/leak checking. The final NASM and earlier portable relocation
+matrices both confirm the 16002420 raw cycles / 34816 original calls.
+Shell syntax and `git diff --check` pass. Other families and shared
+CPU/POKEY/PCM remain unchanged; parallel Opus changes are excluded.

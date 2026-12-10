@@ -3,7 +3,8 @@
 
 External player source only; no player/music bytes are bundled. The C probe
 stages native pointer liveness before CPU execution and compares SKCTL/RANDOM
-edges. This does not predict PLAY->R5 or arbitrary sampler/IRQ scheduling.
+edges. Also verifies the native PLAY->R5/STOP prefix and pointer/owner state.
+No arbitrary sampler/IRQ scheduling.
 """
 import argparse
 import os
@@ -25,21 +26,25 @@ def main():
         parser.error('expected one original ORG $0500')
     env = os.environ.copy()
     env['MPT_MD1_INSTRUMENT_CLOCK_ONLY'] = '1'
-    skctl = random_reads = calls = writes = 0
+    skctl = random_reads = calls = writes = prefix_cycles = 0
     with tempfile.TemporaryDirectory(prefix='sauti-md1-instrument-') as name:
         root = Path(name)
         assembly, binary, labels = (root / f'mpt.{ext}' for ext in ('asx', 'obx', 'labels'))
         for phase in range(256):
+            env['MPT_MD1_BANK_LOW'] = str(phase)
             assembly.write_text(re.sub(pattern, f' org ${0x500+phase:04X}', source))
             subprocess.run([args.xasm, str(assembly), '-q', '-o', str(binary), '-t', str(labels)],
                            check=True, capture_output=True)
             result = subprocess.run([str(args.probe.resolve()), str(binary), str(labels)],
                                     env=env, capture_output=True, text=True)
             clock = re.search(r'original MD1 instrument clock: (\d+) SKCTL edges, (\d+) RANDOM reads', result.stdout)
+            prefix = re.search(r'original MD1 control prefix: (\d+) calls, (\d+) cycles', result.stdout)
             music = re.search(r'original MD1 music\+sampler: calls=(\d+) ordered_writes=(\d+)', result.stdout)
             if (result.returncode or not clock or not music or
+                    not prefix or int(prefix[1]) != 136 or not int(prefix[2]) or
                     int(clock[1]) != 128 or int(clock[2]) != 88 or int(music[1]) != 136):
                 raise SystemExit(f'phase={phase:02x}:\n{result.stdout}{result.stderr}')
+            prefix_cycles += int(prefix[2])
             skctl += int(clock[1])
             random_reads += int(clock[2])
             calls += int(music[1])
@@ -47,6 +52,8 @@ def main():
     print(f'PASS: original MD1 instrument relocation: {calls} PLAY calls, {writes} ordered writes, '
           f'{skctl} SKCTL edges, {random_reads} RANDOM reads; all 256 code phases, '
           'D8/D15, bank 2/16 slots; R5-relative timing, no whole-PLAY/IRQ claim')
+    print(f'PASS: original MD1 control prefix relocation: {calls} calls, {prefix_cycles} exact CPU cycles; '
+          'all 256 code/header phases, native sequence/owner/live pointers, PLAY-to-R5/STOP')
 
 
 if __name__ == '__main__':

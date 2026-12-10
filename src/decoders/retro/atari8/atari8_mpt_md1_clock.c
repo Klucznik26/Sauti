@@ -140,6 +140,22 @@ Atari8MptResult atari8_mpt_md1_clock_loaded_boundary(const Atari8MptMd1Clock *s,
 Atari8MptResult atari8_mpt_md1_clock_prepared_boundary(const Atari8MptMd1Clock *s,
     const Atari8MptMd1 *stream,uint64_t *cycle)
 { return read_boundary(s,stream,cycle,7u); }
+Atari8MptResult atari8_mpt_md1_clock_play_stall(const Atari8MptMd1Clock *s,
+    const Atari8MptMd1 *stream,Atari8MptMd1SyncPoint point,uint64_t entry,uint32_t *out)
+{
+    if(!out||(point!=ATARI8_MD1_SYNC_AFTER_PATCH&&point!=ATARI8_MD1_SYNC_BEFORE_DAC))return ATARI8_MPT_BAD_FORMAT;
+    uint64_t cycle;Atari8MptResult r=read_boundary(s,stream,&cycle,
+        point==ATARI8_MD1_SYNC_AFTER_PATCH?AFTER_PATCH:BEFORE_DAC);
+    if(r!=ATARI8_MPT_OK)return r;
+    if(entry<cycle)return ATARI8_MPT_BAD_FORMAT;
+    uint32_t stall=0;
+    if(point==ATARI8_MD1_SYNC_BEFORE_DAC||s->period==228){
+        uint64_t start,release;if(!sync_window(cycle,&start,&release))return ATARI8_MPT_LIMIT;
+        uint64_t held=entry<start?start:entry;
+        if(held<release)stall=(uint32_t)(release-held);
+    }
+    *out=stall;return ATARI8_MPT_OK;
+}
 static Atari8MptResult resume_half(Atari8MptMd1Clock *s,
     const Atari8MptMd1 *stream,uint64_t entry,Atari8MptMd1HalfChange change,
     const uint8_t *unmapped,unsigned elapsed)

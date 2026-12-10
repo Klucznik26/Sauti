@@ -4,17 +4,18 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_md1_clock.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_md1_pcm.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_instrument_clock.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_control_clock.h"
 #include "../src/decoders/retro/atari8/atari8_machine.h"
 #include "mpt_md1_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
-enum { INIT,TRIGGER,STREAM,NOPY,POINTER,END,ACTIVE,WRITE_OFFSET,OWNER,INSTR_LO,INSTR_HI,PLAY,MODE,BASS_LOW,BASS_HIGH,RANDOM_SITE,HIGH_SYNC,INSTRUMENT_ENTRY,SYMBOLS };
-static const char *const names[]={"INIT","N6","J7","NOPY","ADRS2","LENSMP","CZYSMP","WSKSMP","KANSMP","ADRINL","ADRINH","PLAY","TYPSMP","BSFRQL","BSFRQH","A8","K15H1Z","R5"};
+enum { INIT,TRIGGER,STREAM,NOPY,POINTER,END,ACTIVE,WRITE_OFFSET,OWNER,INSTR_LO,INSTR_HI,PLAY,MODE,BASS_LOW,BASS_HIGH,RANDOM_SITE,HIGH_SYNC,INSTRUMENT_ENTRY,STOP_ENTRY,SYMBOLS };
+static const char *const names[]={"INIT","N6","J7","NOPY","ADRS2","LENSMP","CZYSMP","WSKSMP","KANSMP","ADRINL","ADRINH","PLAY","TYPSMP","BSFRQL","BSFRQH","A8","K15H1Z","R5","INIC2"};
 static unsigned symbols[SYMBOLS];
 static uint64_t writes,triggers,music_calls,music_writes,music_dac,timed_writes,timed_calls;
 static bool phases[2][114],fresh_edges[2];
-static uint64_t instrument_calls,instrument_random_reads;
+static uint64_t instrument_calls,instrument_random_reads,prefix_calls,prefix_cycles,play_stalls,play_stall_cycles;
 static uint64_t half_points,half_resumes,half_tails,loaded_points,loaded_resumes,prepared_points,prepared_resumes,sync_points[2],sync_resumes[2],byte_points,byte_resumes;
 static uint64_t interrupted_calls,resumed_boundaries,resumed_timed_writes;
 static uint64_t pcm_cases,pcm_frames;
@@ -27,13 +28,21 @@ typedef struct {
     uint8_t random[4],random_seen;
     Atari8MptInstrumentTime instrument_time;
     uint64_t instrument_entry;
-    bool instrument_seen,skctl_seen;
+    bool instrument_seen,skctl_seen,prefix_seen,prefix_stop;
+    uint64_t prefix_cycle;
 } Comparison;
 static void observe_instruction(void *user,const Atari8Trace *t)
 {
     Comparison *comparison=user;
+    if(comparison->collecting&&(t->pc==symbols[INSTRUMENT_ENTRY]||t->pc==symbols[STOP_ENTRY])){
+        CHECK(!comparison->prefix_seen&&t->pc==symbols[comparison->prefix_stop?STOP_ENTRY:INSTRUMENT_ENTRY]);
+        if(t->cycle!=comparison->prefix_cycle){
+            fprintf(stderr,"MD1 prefix: predicted=%llu CPU=%llu PC=%04x\n",(unsigned long long)comparison->prefix_cycle,(unsigned long long)t->cycle,t->pc);exit(1);
+        }
+        comparison->prefix_seen=true;
+    }
     if(comparison->collecting&&t->pc==symbols[INSTRUMENT_ENTRY]){
-        CHECK(!comparison->instrument_seen);comparison->instrument_seen=true;comparison->instrument_entry=t->cycle;
+        CHECK(!comparison->instrument_seen&&t->cycle==comparison->instrument_entry);comparison->instrument_seen=true;
     }
     if (t->pc==symbols[RANDOM_SITE]+3u) {
         CHECK(t->x<4);
@@ -236,10 +245,12 @@ static void run_music(const uint8_t *player,size_t player_size,const uint8_t *mu
         Atari8MptSpan span=bank.samples[i];
         CHECK(atari8_machine_load(m,(uint16_t)((span.address/256u-first+target)*256u),span.data,span.size));
     }
-    CHECK(atari8_machine_load(m,0x3000,header,32));
+    unsigned header_address=0x3000;const char *low=getenv("MPT_MD1_BANK_LOW");
+    if(low){char *end;unsigned long value=strtoul(low,&end,10);CHECK(*low&&!*end&&value<=255);header_address+=(unsigned)value;}
+    CHECK(atari8_machine_load(m,(uint16_t)header_address,header,32));
     m->cpu.a=0; m->cpu.x=(uint8_t)(module.load_address>>8); m->cpu.y=(uint8_t)module.load_address;
     CHECK(atari8_machine_call(m,(uint16_t)symbols[INIT],200000)==ATARI8_MACHINE_OK);
-    m->cpu.a=3; m->cpu.x=0x30; m->cpu.y=0;
+    m->cpu.a=3; m->cpu.x=(uint8_t)(header_address>>8); m->cpu.y=(uint8_t)header_address;
     CHECK(atari8_machine_call(m,(uint16_t)symbols[INIT],10000)==ATARI8_MACHINE_OK);
     m->cpu.a=2; m->cpu.x=m->cpu.y=0;
     CHECK(atari8_machine_call(m,(uint16_t)symbols[INIT],200000)==ATARI8_MACHINE_OK);
@@ -250,6 +261,8 @@ static void run_music(const uint8_t *player,size_t player_size,const uint8_t *mu
     Atari8MptBassTable bass={m->ram+symbols[BASS_LOW],m->ram+symbols[BASS_HIGH],256};
     Comparison comparison={0}; comparison.native=&native.sampler; comparison.machine=m; comparison.music=true;
     m->observe_pokey_write=observe; m->observe_instruction=observe_instruction; m->observer_context=&comparison;
+    Atari8MptSequence timed_sequence=native.sequence;Atari8MptMd1ControlClock control_clock={0};
+    Atari8MptMd1ControlProfile profile={&bank,(uint16_t)header_address};
     Atari8MptMd1Clock clock; bool running=false,page_pause=false; unsigned paused_half=0; uint8_t stream_sp=0;
     for (unsigned call=0;call<calls;++call) {
         Atari8Cpu preserved=m->cpu;
@@ -257,11 +270,22 @@ static void run_music(const uint8_t *player,size_t player_size,const uint8_t *mu
         comparison.instrument_seen=comparison.skctl_seen=false;comparison.random_seen=0;
         Atari8MptMd1Player staged=native;Atari8MptMd1PlayerFrame staged_frame;const uint8_t dummy_random[4]={0};
         CHECK(atari8_mpt_md1_player_step(&staged,dummy_random,&bass,&staged_frame)==ATARI8_MPT_OK);
+        Atari8MptControlTime prefix;
+        CHECK(atari8_mpt_md1_control_clock_step(&timed_sequence,&control_clock,(uint16_t)symbols[PLAY],&profile,&prefix)==ATARI8_MPT_OK);
+        CHECK(!memcmp(&prefix.control,&staged_frame.music.control,sizeof prefix.control)&&!memcmp(&timed_sequence,&staged.sequence,sizeof timed_sequence));
+        CHECK(control_clock.sample_owner==staged.sampler.channel&&control_clock.live_instruments==staged_frame.live_instruments);
+        uint32_t stall=0;
+        if(running&&(paused_half==4||paused_half==5))CHECK(atari8_mpt_md1_clock_play_stall(&clock,&native.sampler,
+            paused_half==4?ATARI8_MD1_SYNC_AFTER_PATCH:ATARI8_MD1_SYNC_BEFORE_DAC,m->master_cycles,&stall)==ATARI8_MPT_OK);
+        if(stall){++play_stalls;play_stall_cycles+=stall;}
+        comparison.prefix_seen=false;comparison.prefix_stop=prefix.stop_entry;comparison.prefix_cycle=m->master_cycles+stall+prefix.cycles;comparison.instrument_entry=comparison.prefix_cycle;
+        ++prefix_calls;prefix_cycles+=prefix.cycles;
         if(!staged_frame.music.control.stopped)CHECK(atari8_mpt_md1_instrument_clock(&native.instrument,
             &staged_frame.music.control,staged_frame.live_instruments,(uint16_t)symbols[PLAY],&comparison.instrument_time)==ATARI8_MPT_OK);
         CHECK(atari8_machine_call(m,(uint16_t)symbols[PLAY],200000)==ATARI8_MACHINE_OK);
         Atari8MptMd1PlayerFrame frame;
         CHECK(atari8_mpt_md1_player_step(&native,comparison.random,&bass,&frame)==ATARI8_MPT_OK);
+        CHECK(comparison.prefix_seen);
         CHECK(frame.music.write_count==comparison.write_count);
         for (unsigned i=0;i<frame.music.write_count;++i) {
             if (frame.music.writes[i].address!=comparison.writes[i].address || frame.music.writes[i].value!=comparison.writes[i].value) {
@@ -514,5 +538,7 @@ int main(int argc,char **argv)
         (unsigned long long)byte_points,(unsigned long long)byte_resumes);
     printf("PASS: original MD1 instrument clock: %llu SKCTL edges, %llu RANDOM reads; predicted R5-relative timing with native physical-pointer mask\n",
         (unsigned long long)instrument_calls,(unsigned long long)instrument_random_reads);
+    printf("PASS: original MD1 control prefix: %llu calls, %llu cycles; predicted PLAY-to-R5/STOP and native owner/live-pointer state\n",(unsigned long long)prefix_calls,(unsigned long long)prefix_cycles);
+    printf("PASS: original MD1 native PLAY entry RDY: %llu pending windows, %llu stall cycles; derived from native sampler checkpoints\n",(unsigned long long)play_stalls,(unsigned long long)play_stall_cycles);
     free(player); return 0;
 }
