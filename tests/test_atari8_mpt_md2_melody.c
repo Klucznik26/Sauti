@@ -48,6 +48,31 @@ int main(void)
     CHECK(atari8_mpt_md2_melody_next(&s,volume,&external,&frame)==ATARI8_MPT_OK && frame.external && frame.value==volume[11]);
     saved=s;
     CHECK(atari8_mpt_md2_melody_trigger(&s,32,1)==ATARI8_MPT_OUT_OF_RANGE && !memcmp(&s,&saved,sizeof s));
+    /* Timing matrix exercises taken branches across every code page phase,
+     * upper/lower nibble paths and indexed DAC lookup page crossings. */
+    const uint16_t addresses[]={0x9101,0x91ff,0x92ff};
+    const uint8_t phases[]={0,128};
+    unsigned timed=0;
+    for (unsigned code=0;code<256;code++) for(unsigned a=0;a<3;a++)
+        for(unsigned f=0;f<2;f++) for(unsigned vol=240;vol<256;vol++) {
+            CHECK(atari8_mpt_md2_melody_trigger(&s,17,0x100)==ATARI8_MPT_OK);
+            s.address=addresses[a];s.fraction=phases[f];
+            Atari8MptMd2Melody ordinary=s;
+            Atari8MptMd2MelodyFrame expected;
+            CHECK(atari8_mpt_md2_melody_next(&ordinary,volume,&external,&expected)==ATARI8_MPT_OK);
+            uint16_t cycles=0;
+            CHECK(atari8_mpt_md2_melody_next_timed(&s,volume,&external,(uint16_t)(0x1000u+code),
+                (uint16_t)(0x3000u+vol),&frame,&cycles)==ATARI8_MPT_OK);
+            CHECK(!memcmp(&s,&ordinary,sizeof s) && !memcmp(&frame,&expected,sizeof frame));
+            CHECK(expected.stopped ? cycles==46u : cycles>=48u && cycles<=69u);
+            ++timed;
+        }
+    saved=s;frame=guard;uint16_t untouched=0xa55a;
+    s.triggered=false;saved=s;
+    CHECK(atari8_mpt_md2_melody_next_timed(&s,volume,&external,0x10ff,0x30ff,&frame,&untouched)==ATARI8_MPT_UNSUPPORTED);
+    CHECK(!memcmp(&s,&saved,sizeof s) && !memcmp(&frame,&guard,sizeof frame) && untouched==0xa55a);
+    CHECK(atari8_mpt_md2_melody_next_timed(&s,volume,&external,0,0,&frame,NULL)==ATARI8_MPT_BAD_FORMAT);
+    printf("PASS: MD2 K6 timing matrix: %u relocated/page-lookup cases and atomic failures\n",timed);
     bank.variant=ATARI8_MPT_D15;
     CHECK(atari8_mpt_md2_melody_open(&s,&module,&bank)==ATARI8_MPT_UNSUPPORTED && !memcmp(&s,&saved,sizeof s));
     printf("PASS: MD2 melodic core: %lu phase cases, full increment range, end-page DAC, frozen reads, next-sample/empty/external memory, atomic failures\n",cases);

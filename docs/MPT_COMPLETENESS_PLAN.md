@@ -1264,3 +1264,40 @@ po 606 przypadków, 140284 wywołania silnika i 1402839 zgodnych czasowanych
 zapisów dla każdego położenia. Sprawdzono także Komar.mpt, przekroczenie
 stron obu tablic basu i STOP z odstępem 11 cykli. To dowód odstępów między
 zapisami, bez czasu pierwszego zapisu i bez PCM całego utworu.
+
+### MD2: czas wykonania melodii K6 (2026-12-10)
+
+Wewnętrzna funkcja `atari8_mpt_md2_melody_next_timed` wykonuje istniejący
+krok melodii i zwraca liczbę cykli jego oryginalnej procedury K6, łącznie
+z RTS, bez kosztu JSR wywołującego. Uwzględnia przeniesienie przyrostu
+adresu, koniec próbki, wybór półbajtu oraz przekroczenia stron przez trzy
+skoki warunkowe i indeksowaną tablicę DAC. Wywołujący podaje rzeczywisty
+adres K6 i tablicy. Model dotyczy niezmienionego układu MPT 2.4, binarnej
+arytmetyki, Y=0 i dostępów RAM bez IRQ, DMA oraz stanów oczekiwania.
+Kod C jedynie dobiera sumę cykli do istniejącego kroku; nie przepisywano
+jąder obliczeniowych ani dotychczasowego asemblera. Brak nowych alokacji.
+Stan, wynik kroku i licznik cykli są publikowane dopiero po powodzeniu.
+
+Test natywny obejmuje 24576 układów adresu kodu/tablicy DAC i dróg wykonania,
+z porównaniem stanu i wartości do dotychczasowego kroku oraz atomową odmową.
+Opcjonalny oracle porównał czas wykonania 7037976 wywołań oryginalnego K6
+na dwóch własnych bankach. Osobna macierz przenosi 49 bajtów oryginalnego
+kodu w RAM gościa i poprawia jego dwa samomodyfikujące adresy: łącznie
+6144 zgodne przebiegi dla wszystkich 256 faz położenia kodu, obu półbajtów,
+przeniesienia, zatrzymania i przekroczenia strony tablicy DAC. Bajtów
+playera nie zapisano w repozytorium. Krótszą macierz można uruchomić jako:
+
+```sh
+build/mpt-regression/md2-melody-reference /ścieżka/mpt.obx /ścieżka/mpt.labels --timing-pages-only
+```
+
+To czas samego K6, nie chwila zapisu D205 ani zegar całej pary. Nadal trzeba
+połączyć go z instrukcjami K2..K5, oczekiwaniem na VCOUNT, wywołaniami PLAY,
+przerwaniami, pełnym INIT i rendererem PCM całego utworu. Nie deklarujemy
+jeszcze kompletnego MD2 ani zgodności analogowego dźwięku.
+
+Walidacja etapu 2026-12-10: `make -j5 test-atari8-pokey-formats` — PASS
+pod ASan/UBSan z wykrywaniem wycieków dla RMT, SAP, LZSS POKEY, VGM POKEY
+i MPT. Osobna bramka z `MPT_MD2_REFERENCE_DIR` potwierdziła cykle K6,
+a krótszy oracle sprawdził wszystkie fazy relokacji. Macierz natywna K6
+i `git diff --check` także przechodzą. Nie jest to dowód PCM całego MD2.

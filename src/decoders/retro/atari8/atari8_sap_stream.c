@@ -46,6 +46,14 @@ struct Atari8SapStream {
     uint64_t r_last_seek_replayed;
 };
 
+bool atari8_sap_stream_song_time(const Atari8SapStream *s,unsigned song,Atari8SapTime *time)
+{
+    if (!s || !time || song>=s->info.songs) return false;
+    if (s->exec) *time=atari8_sapb_stream_info(s->exec)->time[song];
+    else *time=s->info.time;
+    return true;
+}
+
 static Atari8SapbResult map_r(Atari8SaprResult r)
 {
     switch(r) {

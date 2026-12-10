@@ -12,6 +12,7 @@
 enum { CALL,PTR,FRAC,LOW,HIGH,END,VOLUME,PITCH_LOW,PITCH_HIGH,DRUM,DRUM_PTR,PAGES,UPPER,LOWER,MODE,TRIGGER,INSTR,BANK,FIRST_RETURN,SECOND_RETURN,MELODY_TRIGGER,NOTE,MUSIC_INIT,MUSIC_PLAY,VOL_TABLE,MD2_INIT,BASS_LOW,BASS_HIGH,RANDOM_SITE,IDLE,COUNT };
 static const char *const names[]={"K6","ADRS1","LSBMSB","SMPL1Z","SMPL2Z","SMPL3Z","VOLSMP","FRSMPL","FRSMPH","K2","ADRS2","LENSMP","DRUM1Z","DRUM2Z","TYPSMP","ND","NUMSMP","ADRSMP","K3","K5","NB","ADCDZW","INIT","PLAY","VOLSTB","INIC8","BSFRQL","BSFRQH","A8","RESSMP"};
 static unsigned sym[COUNT];
+static bool timing_pages_only;
 static unsigned word(const uint8_t *p) { return p[0]|(unsigned)p[1]<<8; }
 static uint8_t *read_file(const char *path,size_t *size)
 {
@@ -288,6 +289,40 @@ static void run_control(const uint8_t *player,size_t player_size,const uint8_t *
     printf("PASS: original MD2 PLAY: calls=%u melody_notes=%u drum_notes=%u volume_rows=%u ordered_writes=%u; normal instruments/cursors/pitch/DAC map, sampler not run and no timing/PCM claim\n",steps,melody,drums,volume,total_writes);
     free(m);
 }
+/* Relocate only the original K6 bytes in guest RAM, including its two
+ * self-modifying operands. No reference player bytes live in this source. */
+static void run_timing_pages(Atari8Machine *m,const Atari8Mpt *module,const Atari8MptBank *bank)
+{
+    uint8_t original[49];memcpy(original,m->ram+sym[CALL],sizeof original);
+    uint8_t volume[16];for(unsigned i=0;i<16;i++)volume[i]=(uint8_t)(0x10u|i);
+    unsigned cases=0;
+    for(unsigned phase=0;phase<256;phase++)for(unsigned path=0;path<3;path++)
+        for(unsigned half=0;half<2;half++)for(unsigned page=0;page<2;page++){
+            uint16_t code=(uint16_t)(0x3200u+phase),lookup=page?0x30ffu:0x3000u;
+            memcpy(m->ram+code,original,sizeof original);
+            m->ram[code+24]=(uint8_t)(code+4);m->ram[code+25]=(uint8_t)((code+4)>>8);
+            m->ram[code+27]=(uint8_t)(code+10);m->ram[code+28]=(uint8_t)((code+10)>>8);
+            m->ram[code+44]=(uint8_t)lookup;m->ram[code+45]=(uint8_t)(lookup>>8);
+            memcpy(m->ram+lookup,volume,16);
+            Atari8MptMd2Melody native;
+            CHECK(atari8_mpt_md2_melody_open(&native,module,bank)==ATARI8_MPT_OK);
+            CHECK(atari8_mpt_md2_melody_trigger(&native,0,0x100)==ATARI8_MPT_OK);
+            native.address=path?0x20ffu:0x2000u;native.fraction=(uint8_t)(half*128u);
+            native.end_page=path==2?0x21u:0x30u;
+            m->ram[sym[PTR]]=(uint8_t)native.address;m->ram[sym[PTR]+1]=(uint8_t)(native.address>>8);
+            m->ram[sym[FRAC]]=native.fraction;m->ram[code+4]=0;m->ram[code+10]=1;m->ram[code+20]=native.end_page;
+            m->ram[(uint16_t)(native.address+1u)]=0xab;
+            m->cpu.y=0;m->cpu.p&=(uint8_t)~8u;
+            uint64_t before=m->master_cycles;
+            CHECK(atari8_machine_call(m,code,1000)==ATARI8_MACHINE_OK);
+            uint64_t elapsed=m->master_cycles-before;
+            uint8_t external=0xab;Atari8MptMd2MelodyFrame frame;uint16_t duration=0;
+            CHECK(atari8_mpt_md2_melody_next_timed(&native,volume,&external,code,lookup,&frame,&duration)==ATARI8_MPT_OK);
+            CHECK(duration==elapsed && frame.value==m->cpu.a && native.address==word(m->ram+sym[PTR]));
+            ++cases;
+        }
+    printf("PASS: original K6 timing relocation: %u cases, all 256 code phases, carry/end/nibble and DAC lookup crossings\n",cases);
+}
 static void run(const uint8_t *player,size_t player_size,const uint8_t *music,size_t music_size,
     const uint8_t *bytes,size_t bank_size,bool drum_only)
 {
@@ -303,6 +338,7 @@ static void run(const uint8_t *player,size_t player_size,const uint8_t *music,si
         Atari8MptSpan span=bank.samples[i]; CHECK(span.address>=0x4000 && span.address+span.size<=0xcf00);
         CHECK(atari8_machine_load(m,span.address,span.data,span.size));
     }
+    if (timing_pages_only) { run_timing_pages(m,&module,&bank); free(m); return; }
     if (drum_only) { run_drum(m,&module,&bank,bytes); run_pair(m,&module,&bank,bytes); run_entry(m,&module,&bank); free(m); return; }
     const uint16_t extra[]={0,1,127,128,255,256,384,65535};
     uint64_t calls=0,stops=0,external_reads=0; unsigned cases=0;
@@ -323,10 +359,16 @@ static void run(const uint8_t *player,size_t player_size,const uint8_t *music,si
         for (uint64_t j=0;j<steps;++j) {
             uint16_t old_step=(uint16_t)(m->ram[sym[LOW]+1]|(unsigned)m->ram[sym[HIGH]+1]<<8);
             m->cpu.y=0; m->cpu.p&=(uint8_t)~8u;
+            uint64_t before=m->master_cycles;
             CHECK(atari8_machine_call(m,(uint16_t)sym[CALL],1000)==ATARI8_MACHINE_OK);
+            uint64_t elapsed=m->master_cycles-before;
             uint16_t address=(uint16_t)word(m->ram+sym[PTR]); uint8_t external=m->ram[address];
             Atari8MptMd2MelodyFrame frame;
-            CHECK(atari8_mpt_md2_melody_next(&native,volume,&external,&frame)==ATARI8_MPT_OK);
+            uint16_t duration=0;
+            CHECK(atari8_mpt_md2_melody_next_timed(&native,volume,&external,
+                (uint16_t)sym[CALL],0x3000,&frame,&duration)==ATARI8_MPT_OK);
+            if (duration!=elapsed) fprintf(stderr,"K6 duration native=%u ref=%llu carry/stop=%d\n",duration,(unsigned long long)elapsed,frame.stopped);
+            CHECK(duration==elapsed);
             uint16_t increment=(uint16_t)(m->ram[sym[LOW]+1]|(unsigned)m->ram[sym[HIGH]+1]<<8);
             CHECK(frame.value==m->cpu.a && frame.sample_address==address && native.address==address);
             CHECK(native.fraction==m->ram[sym[FRAC]] && native.step==increment && m->cpu.y==0);
@@ -336,13 +378,15 @@ static void run(const uint8_t *player,size_t player_size,const uint8_t *music,si
         ++cases;
     }
     CHECK(stops && external_reads);
-    printf("PASS: original MD2 K6: cases=%u calls=%llu stops=%llu external_reads=%llu; bytes/cursors/fraction/increments, no music timing or PCM claim\n",cases,(unsigned long long)calls,(unsigned long long)stops,(unsigned long long)external_reads);
+    run_timing_pages(m,&module,&bank);
+    printf("PASS: original MD2 K6: cases=%u calls=%llu stops=%llu external_reads=%llu; bytes/cursors/fraction/increments and K6 execution cycles, no music timing or PCM claim\n",cases,(unsigned long long)calls,(unsigned long long)stops,(unsigned long long)external_reads);
     run_drum(m,&module,&bank,bytes); run_pair(m,&module,&bank,bytes); run_entry(m,&module,&bank); free(m);
 }
 int main(int argc,char **argv)
 {
     CHECK(argc>=3 && argc<=6);
-    bool drum_only=argc==4 || argc==6;
+    timing_pages_only=argc==4 && !strcmp(argv[3],"--timing-pages-only");
+    bool drum_only=(argc==4 && !timing_pages_only) || argc==6;
     if (drum_only) CHECK(!strcmp(argv[argc-1],"--drum-only"));
     size_t player_size; uint8_t *player=read_file(argv[1],&player_size); labels(argv[2]);
     if (argc>=5) {

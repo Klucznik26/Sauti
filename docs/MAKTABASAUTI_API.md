@@ -232,6 +232,15 @@ utworu. Dwa ostatnie są dostępne tylko przy poprawnym TIME; zero jest
 prawidłowym czasem, a LOOP to znacznik metadanych. Dla SAP R czas pozostaje
 informacyjny — długość PCM wynika z danych rejestrów.
 
+Od 2026-12-10 tagi `sap.subsong.N.time.status`,
+`sap.subsong.N.time.duration_ms` i `sap.subsong.N.time.loop` udostępniają
+te same pola dla dowolnego podutworu N (numeracja od zera), bez zmiany
+wybranego utworu, pozycji ani stanu odtwarzania. Odczyt nie alokuje pamięci
+ani nie uruchamia INIT/preflightu kolejnego utworu. N spoza SONGS, błędna
+nazwa pola oraz czas/pętla przy niepoprawnym lub brakującym TIME zwracają
+`E_OUT_OF_RANGE`. Status pozostaje dostępny także dla `invalid` i `absent`.
+SAP R ma tylko indeks 0. Nazwy tagów nie rozróżniają wielkości liter.
+
 SAP udostępnia `sap.scheduler=standard|frame-restart|auto` (domyślnie
 `standard`, wartości bez rozróżniania wielkości liter). `auto` wykonuje przy
 otwarciu synchroniczny przebieg sprawdzający cały zadeklarowany TIME, bez

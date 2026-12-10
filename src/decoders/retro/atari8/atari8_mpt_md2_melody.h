@@ -33,4 +33,15 @@ Atari8MptResult atari8_mpt_md2_melody_trigger(Atari8MptMd2Melody *s,
     unsigned instrument,uint16_t step);
 Atari8MptResult atari8_mpt_md2_melody_next(Atari8MptMd2Melody *s,
     const uint8_t volume[16],const uint8_t *external_byte,Atari8MptMd2MelodyFrame *out);
+/* Same uninterrupted K6 step with its 6502 execution duration (including
+ * RTS, excluding caller JSR). code_address is K6 and volume_address is the
+ * actual VOLSMP lookup base for the unmodified MPT 2.4 layout. Accounts for
+ * taken-branch and indexed lookup page crossings, including relocation.
+ * Assumes binary arithmetic, Y=0, RAM accesses, no IRQ/DMA/wait states.
+ * Not the time of a D205 write: caller still models VCOUNT waits and stores.
+ * All outputs and state remain unchanged on failure; must be disjoint. */
+Atari8MptResult atari8_mpt_md2_melody_next_timed(Atari8MptMd2Melody *s,
+    const uint8_t volume[16],const uint8_t *external_byte,
+    uint16_t code_address,uint16_t volume_address,
+    Atari8MptMd2MelodyFrame *out,uint16_t *cycles);
 #endif

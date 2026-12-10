@@ -68,6 +68,8 @@ static void host_api(bool reg,bool stereo,bool automatic)
     char time_tag[24]; size_t tag_needed;
     CHECK(maktabasauti_decoder_get_tag(decoder,"sap.time.status",time_tag,sizeof time_tag,&tag_needed)==MAKTABASAUTI_OK && !strcmp(time_tag,reg ? "absent" : "valid"));
     if (!reg) CHECK(maktabasauti_decoder_get_tag(decoder,"sap.time.duration_ms",time_tag,sizeof time_tag,&tag_needed)==MAKTABASAUTI_OK && !strcmp(time_tag,"100"));
+    CHECK(maktabasauti_decoder_get_tag(decoder,"sap.subsong.0.time.status",time_tag,sizeof time_tag,&tag_needed)==MAKTABASAUTI_OK && !strcmp(time_tag,reg ? "absent" : "valid"));
+    if (!reg) CHECK(maktabasauti_decoder_get_tag(decoder,"sap.subsong.0.time.duration_ms",time_tag,sizeof time_tag,&tag_needed)==MAKTABASAUTI_OK && !strcmp(time_tag,"100"));
     CHECK(maktabasauti_decoder_get_tag(decoder,"sap.scheduler.selected",time_tag,sizeof time_tag,&tag_needed)==MAKTABASAUTI_OK && !strcmp(time_tag,reg ? "none" : "standard"));
     CHECK(maktabasauti_decoder_read(decoder,samples,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128);
     maktabasauti_decoder_close(decoder); maktabasauti_registry_destroy(registry);
@@ -478,6 +480,32 @@ static void time_tags(bool reg,bool stereo)
                     CHECK(maktabasauti_sap_desc.get_tag(state,keys[k],text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,values[k]));
                 }
             }
+            unsigned attempts=h.attempts;
+            for (unsigned index=0;index<(reg ? 1u : 4u);index++) {
+                unsigned expected=reg ? selected : index;
+                const char *fields[]={"status","duration_ms","loop"};
+                const char *want[]={status[expected],duration[expected],loop[expected]};
+                for (unsigned k=0;k<3;k++) {
+                    char key[64],text[24]="guard"; size_t needed=999;
+                    (void)snprintf(key,sizeof key,"SAP.SUBSONG.%u.TIME.%s",index,fields[k]);
+                    maktabasauti_result_t result=maktabasauti_sap_desc.get_tag(state,key,NULL,0,&needed);
+                    if (!want[k]) CHECK(result==MAKTABASAUTI_E_OUT_OF_RANGE && needed==999);
+                    else {
+                        CHECK(result==MAKTABASAUTI_E_BUFFER_TOO_SMALL && needed==strlen(want[k])+1u);
+                        CHECK(maktabasauti_sap_desc.get_tag(state,key,text,needed-1u,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL && !strcmp(text,"guard"));
+                        CHECK(maktabasauti_sap_desc.get_tag(state,key,text,needed,&needed)==MAKTABASAUTI_OK && !strcmp(text,want[k]));
+                    }
+                }
+            }
+            const char *bad_keys[]={"sap.subsong.256.time.status","sap.subsong.999999999999999999999.time.status",
+                "sap.subsong.-1.time.status","sap.subsong..time.status","sap.subsong.0.time.",
+                "sap.subsong.0.time.other","sap.subsong.0.time.status.extra","sap.subsong.4.time.status",
+                "sap.subsong.0.tim","sap.subsong.0","s",""};
+            for (size_t k=0;k<sizeof bad_keys/sizeof bad_keys[0];k++) {
+                char text[24]="guard"; size_t needed=999;
+                CHECK(maktabasauti_sap_desc.get_tag(state,bad_keys[k],text,sizeof text,&needed)==MAKTABASAUTI_E_OUT_OF_RANGE && needed==999 && !strcmp(text,"guard"));
+            }
+            CHECK(h.attempts==attempts);
             int16_t pcm[2]; size_t got;
             maktabasauti_result_t r=maktabasauti_sap_desc.read(state,pcm,1,&got);
             CHECK((!reg && selected==0) ? (r==MAKTABASAUTI_EOF && got==0) : (r==MAKTABASAUTI_OK && got==1));

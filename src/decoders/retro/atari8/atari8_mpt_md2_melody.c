@@ -58,3 +58,31 @@ Atari8MptResult atari8_mpt_md2_melody_next(Atari8MptMd2Melody *s,
     frame.level=frame.value&15u;
     *s=next; *out=frame; return ATARI8_MPT_OK;
 }
+
+static unsigned branch_page(uint16_t code,unsigned after,unsigned target)
+{
+    return ((uint16_t)(code+after)>>8)!=((uint16_t)(code+target)>>8);
+}
+Atari8MptResult atari8_mpt_md2_melody_next_timed(Atari8MptMd2Melody *s,
+    const uint8_t volume[16],const uint8_t *external_byte,
+    uint16_t code_address,uint16_t volume_address,
+    Atari8MptMd2MelodyFrame *out,uint16_t *cycles)
+{
+    if (!s || !out || !cycles) return ATARI8_MPT_BAD_FORMAT;
+    Atari8MptMd2Melody next=*s; Atari8MptMd2MelodyFrame frame;
+    Atari8MptResult r=atari8_mpt_md2_melody_next(&next,volume,external_byte,&frame);
+    if (r!=ATARI8_MPT_OK) return r;
+    unsigned fraction=(unsigned)s->fraction+(s->step&255u);
+    bool carry=(s->address&255u)+(s->step>>8)+(fraction>>8)>255u;
+    unsigned duration;
+    if (frame.stopped) duration=46u;
+    else {
+        /* Common prefix through BCC/BNE to K7, then sample and DAC lookup. */
+        duration=carry ? 33u+branch_page(code_address,23u,30u)
+            : 21u+branch_page(code_address,15u,30u);
+        duration+=next.fraction&128u ? 27u+branch_page(code_address,36u,40u) : 34u;
+        duration+=((volume_address&255u)+frame.nibble)>255u;
+    }
+    *s=next; *out=frame; *cycles=(uint16_t)duration;
+    return ATARI8_MPT_OK;
+}

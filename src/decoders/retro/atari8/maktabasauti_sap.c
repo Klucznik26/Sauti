@@ -175,6 +175,30 @@ static maktabasauti_result_t MAKTABASAUTI_CALL sap_reset(void *state)
 { uint64_t actual; return sap_seek(state,0,MAKTABASAUTI_SEEK_EXACT,&actual); }
 static const char *MAKTABASAUTI_CALL sap_error(const void *state)
 { return state ? ((const SapCodec *)state)->error : NULL; }
+/* Indexed tag syntax is case-insensitive, like the existing flat tags. */
+static bool song_time_key(const char *key,unsigned *song,const char **field)
+{
+    const char prefix[]="sap.subsong.";
+    for (size_t i=0;i<sizeof(prefix)-1u;i++) {
+        unsigned char c=(unsigned char)*key++;
+        if (c>='A' && c<='Z') c=(unsigned char)(c-'A'+'a');
+        if (c!=(unsigned char)prefix[i]) return false;
+    }
+    unsigned n=0,digits=0;
+    while (*key>='0' && *key<='9') {
+        unsigned d=(unsigned)(*key++-'0');
+        if (n>(255u-d)/10u) return false;
+        n=n*10u+d; ++digits;
+    }
+    if (!digits || *key++!='.') return false;
+    const char time_prefix[]="time.";
+    for (size_t i=0;i<sizeof(time_prefix)-1u;i++) {
+        unsigned char c=(unsigned char)*key++;
+        if (c>='A' && c<='Z') c=(unsigned char)(c-'A'+'a');
+        if (c!=(unsigned char)time_prefix[i]) return false;
+    }
+    *song=n; *field=key; return true;
+}
 static maktabasauti_result_t MAKTABASAUTI_CALL sap_tag(const void *state,const char *key,char *buffer,size_t cap,size_t *needed)
 {
     const SapCodec *codec=state; const Atari8SapText *t; const Atari8SapStreamInfo *i; char value[24];
@@ -199,7 +223,20 @@ static maktabasauti_result_t MAKTABASAUTI_CALL sap_tag(const void *state,const c
         uint32_t number=word_equal(key,"sap.time.loop") ? (i->time.loop ? 1u : 0u) : i->time.duration_ms;
         (void)snprintf(value,sizeof(value),"%lu",(unsigned long)number); t=NULL;
     }
-    else return MAKTABASAUTI_E_OUT_OF_RANGE;
+    else {
+        unsigned song; const char *field; Atari8SapTime time;
+        if (!song_time_key(key,&song,&field) ||
+            !atari8_sap_stream_song_time(codec->stream,song,&time)) return MAKTABASAUTI_E_OUT_OF_RANGE;
+        if (word_equal(field,"status")) {
+            (void)snprintf(value,sizeof(value),"%s",time.status==ATARI8_SAP_TIME_VALID ? "valid"
+                : time.status==ATARI8_SAP_TIME_INVALID ? "invalid" : "absent");
+        } else if (word_equal(field,"duration_ms") || word_equal(field,"loop")) {
+            if (time.status!=ATARI8_SAP_TIME_VALID) return MAKTABASAUTI_E_OUT_OF_RANGE;
+            uint32_t v=word_equal(field,"loop") ? (time.loop ? 1u : 0u) : time.duration_ms;
+            (void)snprintf(value,sizeof(value),"%lu",(unsigned long)v);
+        } else return MAKTABASAUTI_E_OUT_OF_RANGE;
+        t=NULL;
+    }
     if (t) {
         if (!t->present) return MAKTABASAUTI_E_OUT_OF_RANGE;
         if (t->truncated) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;

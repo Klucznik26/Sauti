@@ -52,6 +52,9 @@ Atari8SapbResult atari8_sap_stream_open_cached(Atari8SapStream **out,
     uint32_t rate,uint32_t max_ms,bool *frame_restart,bool *cache_hit);
 void atari8_sap_stream_close(Atari8SapStream *s);
 const Atari8SapStreamInfo *atari8_sap_stream_info(const Atari8SapStream *s);
+/* Metadata only; does not initialize another song or change playback.
+ * False for an invalid index; leaves *time unchanged on failure. */
+bool atari8_sap_stream_song_time(const Atari8SapStream *s,unsigned song,Atari8SapTime *time);
 bool atari8_sap_stream_length(const Atari8SapStream *s, uint64_t *frames);
 uint64_t atari8_sap_stream_tell(const Atari8SapStream *s);
 /* Default seek budget: 600 seconds of PCM from the beginning, even

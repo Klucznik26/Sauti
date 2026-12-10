@@ -900,3 +900,40 @@ UTF-8 i możliwością odczytu wersji angielskiej lub oryginalnej. Błędne
 metadane są zgłaszane przy próbie odczytu tagu, bez przerywania odtwarzania.
 Testy obejmują parę surogatów, wybór języka, granice bufora i uszkodzone
 nagłówki oraz publiczny interfejs. Format tagu: [opis GD3 v1.00](https://www.smspower.org/forums/1573-PublicizingVGM).
+
+### SAP: czasy wszystkich podutworów bez ponownego otwierania (2026-12-10)
+
+Publiczne tagi sap.subsong.N.time.status/duration_ms/loop czytają TIME
+z zachowanych metadanych backendu. Nie wybierają innego utworu i nie
+wykonują INIT, preflightu ani seeku. Wewnętrzny interfejs song_time zwraca
+kopię pojedynczego rekordu; błędny indeks pozostawia wynik nietknięty.
+Nie dodano buforów, alokacji, nowych zasad długości ani pętli odtwarzania.
+RMT i pozostałe rodziny zachowują dotychczasowe działanie.
+
+Test adaptera sprawdza wszystkie cztery wpisy TIME (zero, błędny, LOOP,
+brak) niezależnie od wybranego/defaultowego utworu, w mono i stereo.
+SAP R sprawdza własny indeks 0. Źródło zostaje nadpisane przed zapytaniami;
+sprawdzane są brak alokacji, zapytanie o rozmiar, bufor za krótki i dokładny,
+niezmienione wyjścia przy odmowie oraz odczyt/reset pomiędzy zapytaniami.
+Publiczny host sprawdza nowe nazwy przy ręcznym i automatycznym schedulerze.
+Nie dowodzi to poprawności czasu deklarowanego przez autora pliku.
+
+Walidacja: `make test-atari8-sap` — PASS pod ASan/UBSan z kontrolą
+wycieków. Przechodzą SAP B/C/D/S/R, adapter/publiczny host, auto scheduler,
+200 współbieżnych sesji i regresje porównań zapisów/PCM zawarte w bramce.
+`git diff --check` bez błędów. Wspólny CPU/POKEY/PCM nie był zmieniany.
+
+### MD2: pierwszy element modelu czasu samplera (2026-12-10)
+
+Dodano czas wykonania K6 z adresami kodu i mapy DAC podanymi przez aplikację,
+bez zgadywania relokacji. Oracle oryginalnego playera potwierdził 7037976
+wywołań i 6144 osobne przypadki relokacji oraz przekroczeń stron. K6 nadal
+nie określa czasu zapisu D205: VCOUNT, reszta pętli, interwencje PLAY i PCM
+całego MD2 pozostają do połączenia. Zakres, warunki modelu i odtwarzalne
+polecenie krótkiej macierzy opisuje MPT_COMPLETENESS_PLAN.md.
+
+Walidacja etapu 2026-12-10: `make -j5 test-atari8-pokey-formats` — PASS
+pod ASan/UBSan z wykrywaniem wycieków dla RMT, SAP, LZSS POKEY, VGM POKEY
+i MPT. Osobna bramka z `MPT_MD2_REFERENCE_DIR` potwierdziła cykle K6,
+a krótszy oracle sprawdził wszystkie fazy relokacji. Macierz natywna K6
+i `git diff --check` także przechodzą. Nie jest to dowód PCM całego MD2.
