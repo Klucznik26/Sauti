@@ -1,0 +1,78 @@
+/* Optional external AcidSAP hardware assertions by Avery Lee. No upstream
+ * code/binary is bundled. Run the unmodified measurement section after
+ * screen/OS setup, including original assertions and the supplied IRQ stub.
+ * firstirqst is a diagnostic of the first exact Acid800 XEX assertion;
+ * the legacy default currently fails it (early IRQST after STIMER). */
+#include "../src/decoders/retro/atari8/atari8_sapb.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
+static unsigned word(const uint8_t *p){return p[0]|(unsigned)p[1]<<8;}
+int main(int argc,char **argv)
+{
+    CHECK(argc==3&&(!strcmp(argv[2],"timers")||!strcmp(argv[2],"granularity")||!strcmp(argv[2],"firstirqst")));
+    bool firstirqst=!strcmp(argv[2],"firstirqst");
+    bool granularity=!strcmp(argv[2],"granularity");
+    FILE *f=fopen(argv[1],"rb");CHECK(f&&!fseek(f,0,SEEK_END));long n=ftell(f);
+    CHECK(n>=2&&n<65536&&!fseek(f,0,SEEK_SET));uint8_t *data=malloc((size_t)n);
+    CHECK(data&&fread(data,1,(size_t)n,f)==(size_t)n&&!fclose(f));
+    Atari8SapbInfo info={0};
+    if(firstirqst)CHECK(word(data)==65535); /* Original Acid800 XEX, not AcidSAP. */
+    else{
+        CHECK(atari8_sapb_parse(data,(size_t)n,&info)==ATARI8_SAPB_OK);
+        CHECK(info.type=='D'&&info.init==0x2000);
+    }
+    unsigned cases=0,minimum=255,maximum=0;uint64_t total_handlers=0;
+    for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned phase=0;phase<114;++phase){
+        Atari8Machine m;CHECK(atari8_machine_init(&m,ntsc,false,48000,false,NULL,NULL));
+        size_t pos=info.binary_offset;
+        while(pos<(size_t)n){
+            CHECK((size_t)n-pos>=4);unsigned first=word(data+pos),last=word(data+pos+2);pos+=4;
+            if(first==65535){pos-=2;continue;}
+            CHECK(last>=first&&(size_t)n-pos>=last+1u-first);
+            CHECK(atari8_machine_load(&m,(uint16_t)first,data+pos,last+1u-first));pos+=last+1u-first;
+        }
+        /* Identify the separately built original layout, not arbitrary SAPs.
+         * $430D/$4322/$4349 are original library pass/failure entry points. */
+        if(firstirqst)CHECK(m.ram[0x201d]==0xa9&&m.ram[0x201e]==0x40&&
+            m.ram[0x204c]==0xc9&&m.ram[0x204d]==1&&m.ram[0x204e]==0xf0&&m.ram[0x204f]==0x38);
+        else CHECK(m.ram[0x200d]==0xa9&&m.ram[0x200e]==(granularity?0x40:0)&&
+            m.ram[0x200f]==0x8d&&m.ram[0x2010]==(granularity?8:1)&&m.ram[0x2011]==0xd2&&
+            m.ram[0x430d]==0x20&&m.ram[0x4322]==0x20);
+        if(granularity){
+            static const uint8_t stub[]={0xd8,0x6c,0x16,0x02};
+            CHECK(!memcmp(m.ram+0x4430,stub,sizeof stub)&&m.ram[0x2085]==0xa9&&m.ram[0x2090]==0x40);
+            /* _testInit normally installs this original CLD/JMP(VIMIRQ)
+             * stub. Bypass its screen setup, not the IRQ dispatch code. */
+            m.ram[0xfffe]=0x30;m.ram[0xffff]=0x44;
+        }else if(!firstirqst)CHECK(m.ram[0x20e6]==0xa0&&m.ram[0x20e7]==0x20);
+        m.sap_host_scheduled=true;m.sap_continuous=true;m.count_only=true;
+        m.cpu.pc=firstirqst?0x201d:0x200d;m.cpu.p|=ATARI8_CPU_I;
+        CHECK(atari8_machine_idle(&m,phase)==ATARI8_MACHINE_OK);
+        unsigned handlers=0;
+        while(m.cpu.pc!=(firstirqst?0x2088:0x430d)){
+            if(firstirqst?(m.cpu.pc==0x1e0d||m.cpu.pc==0x1e34):(m.cpu.pc==0x4322||m.cpu.pc==0x4349)){
+                fprintf(stderr,"Acid %s ntsc=%u phase=%u A=%02x X=%u handlers=%u cycle=%llu\n",
+                    argv[2],ntsc,phase,m.cpu.a,m.cpu.x,handlers,(unsigned long long)m.master_cycles);
+                CHECK(false);
+            }
+            CHECK(m.master_cycles<2000000);
+            if(granularity&&m.cpu.pc==0x2085)++handlers;
+            CHECK(atari8_machine_step(&m)==ATARI8_MACHINE_OK);
+        }
+        if(granularity){
+            CHECK(handlers==m.cpu.x&&handlers>=39u&&handlers<49u);
+            if(handlers<minimum)minimum=handlers;
+            if(handlers>maximum)maximum=handlers;
+            total_handlers+=handlers;
+        }
+        ++cases;
+    }
+    free(data);
+    if(firstirqst)printf("PASS: original Acid800 first fast IRQST assertion: %u PAL/NTSC entry phases, not asserted at STIMER+23 clocks\n",cases);
+    else if(granularity)printf("PASS: original AcidSAP fast timer granularity: %u PAL/NTSC entry phases, %u..%u IRQs per window / %llu total, original IRQ dispatch and assertions\n",
+        cases,minimum,maximum,(unsigned long long)total_handlers);
+    else printf("PASS: original AcidSAP timer IRQ flags: %u PAL/NTSC entry phases, three original assertions each (timers 1/2 and no stray IRQs)\n",cases);
+    return 0;
+}

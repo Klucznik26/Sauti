@@ -6572,3 +6572,35 @@ null-track and silent-channel oracles. Final host PCM/seek checks and the
 low-load-address parser test pass separately. Full discovery lists are
 unchanged across 1534 local ASMA modules, retaining the four known refusals.
 Script syntax and whitespace checks pass.
+
+### SAP original timer IRQ and granularity assertions — 2026-12-10
+
+Optional `probe_atari8_pokey_irq_acid.c` runs separately supplied AcidSAP
+`pokey_timerirq.sap` and `pokey_timergranularity.sap`. It bypasses screen/OS
+setup, preserving measurement instructions, original assertions, handler
+and CLD/JMP(VIMIRQ) dispatch. Only the IRQ vector normally installed by the
+skipped test initialization is seeded. No upstream code/binaries are bundled.
+
+Timer flag tests pass all three assertions in 228 PAL/NTSC entry phases.
+Granularity gives 44 handler entries in each phase (10032 total), within
+the original 39..48 acceptance range; handler entries also equal final X.
+A temporary machine copy suppressing CPU IRQ delivery correctly fails
+with X=0 / no handler entries. Production CPU/POKEY/PCM are unchanged.
+Use `ACIDSAP_TIMER_IRQ_FILE` and `ACIDSAP_TIMER_GRANULARITY_FILE` with
+`make test-atari8-sap` to enable these external oracles.
+
+A finer known failure is preserved as a diagnostic: run the probe with
+original Acid800 `pokey_timertiming.xex firstirqst`. The legacy default
+fails its first assertion: IRQST is already asserted at STIMER+23 clocks
+for AUDF1=16/AUDCTL=$40, when the original expects it inactive. This mode
+runs only that assertion after skipping screen/OS initialization. It is
+not a passing gate or complete timertiming/serial/two-tone verification.
+The coarse IRQ oracles do not establish cycle-exact IRQST/STIMER, CPU
+CLI/SEI/PLP polling, or hardware PCM. See the [five-family plan](../../../../docs/RMT_COMPLETENESS_PLAN.md)
+for commands, evidence and remaining work.
+
+The full SAP gate with timer/WSYNC/VCOUNT/CPU oracles passes ASan/UBSan/leak
+checks, including 200 concurrent playback/seek sessions and public adapter
+tests. Suppressed IRQ delivery and the diagnostic firstirqst fail as
+expected above. Script syntax and whitespace checks pass. This milestone
+changes tests/documentation only and leaves the five-family goal open.

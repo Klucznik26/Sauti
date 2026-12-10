@@ -1337,3 +1337,61 @@ niskim adresem również przechodzą pod sanitizerami. Porównanie starych
 i nowych pełnych list dla 1534 lokalnych modułów ASMA nie wykazuje żadnej
 zmiany; cztery dotychczasowe odmowy pozostają jawne. Składnia skryptów
 i `git diff --check` bez błędów.
+
+### SAP: oryginalne testy timerów i dostarczania IRQ (2026-12-10)
+
+Do opcjonalnej bramki SAP dodano `probe_atari8_pokey_irq_acid.c`, korzystający
+z osobno zbudowanych programów Avery'ego Lee z Acid800/AcidSAP. Nie dodano
+ich kodu ani binariów. Sonda omija inicjalizację ekranu/OS, wykonuje
+niezmienioną część pomiarową i oryginalne asercje, zatrzymując się przed
+bibliotecznym raportowaniem wyniku. Sprawdza rozpoznany układ instrukcji;
+nie obsługuje dowolnie przebudowanych adresów tych programów.
+
+- `pokey_timerirq.sap`: flagi IRQ timerów 1 i 2, ich kasowanie przez IRQEN
+  i brak przedwczesnych IRQ przy długim okresie. 228 faz PAL/NTSC, po trzy
+  oryginalne asercje. Timer 4 nie jest objęty tym programem.
+- `pokey_timergranularity.sap`: timer 1 przy zegarze 1,79 MHz i okresie
+  50 cykli. Oryginał dopuszcza 39..48 wykonań handlera w oknie VCOUNT;
+  Sauti daje 44 w każdej z 228 faz, łącznie 10032 wykonania. Sonda zachowuje
+  oryginalny handler i CLD/JMP(VIMIRQ); ustawia tylko wektor, który normalnie
+  instaluje pominięty `_testInit`. Liczba wejść do handlera musi zgadzać się
+  z końcowym X. Wszystkie 228 przebiegów przechodzą oryginalne warunki.
+
+Próba kontrolna z tymczasową kopią maszyny, w której `sync_irq` przestaje
+podawać linię procesorowi, poprawnie kończy się błędem oryginalnej asercji:
+X=0 i zero wejść do handlera. Produkcyjny CPU, POKEY i renderer nie są
+modyfikowane. To dowód działania testu dostarczania IRQ, nie tylko odczytów
+IRQST. Do drzewa nie dodano zmodyfikowanej maszyny.
+
+Odtworzenie:
+
+```sh
+ACIDSAP_TIMER_IRQ_FILE=/path/to/pokey_timerirq.sap ACIDSAP_TIMER_GRANULARITY_FILE=/path/to/pokey_timergranularity.sap make test-atari8-sap
+```
+
+Ważne ograniczenie potwierdzone osobną próbą: dokładne IRQST po STIMER
+nadal nie przechodzi pierwszej asercji oryginalnego `pokey_timertiming.xex`
+z Acid800. Przy AUDF1=16, AUDCTL=$40 autor oczekuje nieaktywnej flagi
+23 cykle po STIMER; domyślny model daje już aktywną (A=0 zamiast 1).
+Sonda udostępnia reproducer tej rozbieżności, pomijając wyłącznie wstęp
+screen/OS i zatrzymując się po pierwszej asercji:
+
+```sh
+build/sap-regression/timer-irq-acid /path/to/Acid800/standalone/pokey_timertiming.xex firstirqst
+```
+
+Na obecnym domyślnym modelu polecenie **ma zwrócić błąd** już dla PAL,
+fazy zero (wejście do raportowania błędu przy cyklu 329). Nie jest wywoływane
+jako zaliczona bramka. Nie uruchamia całego testu timertiming ani jego
+późniejszych prób serial/two-tone. Zaliczone testy timerirq/granularity nie
+usuwają tej rozbieżności, nie dowodzą precyzyjnego opóźnienia IRQ po
+CLI/SEI/PLP i nie stanowią porównania PCM ze sprzętem. Kolejnym etapem
+pozostaje dokładne STIMER/IRQST i jego wpływ na wspólne POKEY oraz SAP D/S.
+
+Walidacja etapu: pełna bramka SAP z dwoma nowymi oracle oraz wcześniejszymi
+WSYNC/VCOUNT/CPU — PASS pod ASan/UBSan i wykrywaniem wycieków. Przechodzą
+również 200 równoległych sesji odtwarzania/seek w 10 wątkach i testy
+publicznego adaptera. Próba bez dostarczania IRQ i dokładny diagnostyczny
+`firstirqst` kończą się oczekiwanymi błędami opisanymi wyżej. Składnia
+skryptu i `git diff --check` bez błędów. Ten etap zmienia wyłącznie testy
+i dokumentację; nie dodaje obsługi nowych rodzin ani nie zamyka celu.

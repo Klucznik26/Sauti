@@ -33,6 +33,11 @@ if [ -n "${ACIDSAP_WSYNC_FILE:-}${ACIDSAP_VCOUNT_FILE:-}${ACIDSAP_CPU_TIMING_FIL
     if [ -n "${ACIDSAP_VCOUNT_FILE:-}" ]; then "$out/wsync-acid" "$ACIDSAP_VCOUNT_FILE" vcount; fi
     if [ -n "${ACIDSAP_CPU_TIMING_FILE:-}" ]; then "$out/wsync-acid" "$ACIDSAP_CPU_TIMING_FILE" cpu; fi
 fi
+if [ -n "${ACIDSAP_TIMER_IRQ_FILE:-}${ACIDSAP_TIMER_GRANULARITY_FILE:-}" ]; then
+    "$CC" $flags tests/probe_atari8_pokey_irq_acid.c $common -lm -o "$out/timer-irq-acid"
+    if [ -n "${ACIDSAP_TIMER_IRQ_FILE:-}" ]; then "$out/timer-irq-acid" "$ACIDSAP_TIMER_IRQ_FILE" timers; fi
+    if [ -n "${ACIDSAP_TIMER_GRANULARITY_FILE:-}" ]; then "$out/timer-irq-acid" "$ACIDSAP_TIMER_GRANULARITY_FILE" granularity; fi
+fi
 "$CC" $flags -pthread tests/test_atari8_sap_threads.c $common -lm -o "$out/threads"
 "$out/threads"
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/test_maktabasauti_sap.c \
