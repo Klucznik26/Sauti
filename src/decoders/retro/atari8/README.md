@@ -6806,3 +6806,23 @@ pairs pass 133120 cases plus 40960 relocated timing cases; 272396 exact PCM
 frames at 8 kHz retain identical hardware/integrator state. These compare
 original execution, sharing Sauti's hardware renderer, not analog hardware.
 See the MPT plan for commands, scope and remaining PLAY/IRQ work.
+
+### Native MD2 PLAY control-prefix clock (2026-12-10)
+
+`atari8_mpt_md2_control_clock_step` predicts PLAY→R5/INIC2 CPU cycles and
+the earlier D207=$18 percussion-write edge. It shares order/pattern timing
+with MPT/MPD, with separate MD2 NB/ND note paths, empty-bank branches,
+8-bit transposition and code/header/pitch page crossings. An explicit D8
+bank/header/pitch-address profile is required. No pitch values, observed
+CPU times, sample cursor changes, hardware writes or allocation. Refresh
+maps each predicted offset from the same PLAY entry using the NASM clock.
+
+Mandatory coverage: 524288 sequence-equal calls / 262144 drum edges, all
+code/header/pitch phases and transpositions, STOP/finite EOF/limits and
+atomic refusal. Original-player relocation checks 6144 cases / 49152 calls /
+24576 drum edges across all 256 code/header phases, raw/refresh, PAL/NTSC
+and 2/16-slot banks. A real spirit1.md2 + D8 window passes 1000 refreshed
+PLAY calls, including 82 melodic notes, 49 drum triggers and 8049 writes.
+This verifies the control prefix and early drum edge, not the remaining
+instrument bus timing, whole-song PCM, IRQ scheduler, duration or subsongs.
+See the MPT plan for commands and remaining full-PLAY/sample integration.

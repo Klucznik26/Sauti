@@ -6,14 +6,16 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_md2_player.h"
 #include "../src/decoders/retro/atari8/atari8_machine.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_pcm.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_control_clock.h"
+#include "../src/decoders/retro/atari8/atari8_cpu_clock.h"
 #include "mpt_md2_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
-enum { CALL,PTR,FRAC,LOW,HIGH,END,VOLUME,PITCH_LOW,PITCH_HIGH,DRUM,DRUM_PTR,PAGES,UPPER,LOWER,MODE,TRIGGER,INSTR,BANK,FIRST_RETURN,SECOND_RETURN,MELODY_TRIGGER,NOTE,MUSIC_INIT,MUSIC_PLAY,VOL_TABLE,MD2_INIT,BASS_LOW,BASS_HIGH,RANDOM_SITE,IDLE,COUNT };
-static const char *const names[]={"K6","ADRS1","LSBMSB","SMPL1Z","SMPL2Z","SMPL3Z","VOLSMP","FRSMPL","FRSMPH","K2","ADRS2","LENSMP","DRUM1Z","DRUM2Z","TYPSMP","ND","NUMSMP","ADRSMP","K3","K5","NB","ADCDZW","INIT","PLAY","VOLSTB","INIC8","BSFRQL","BSFRQH","A8","RESSMP"};
+enum { CALL,PTR,FRAC,LOW,HIGH,END,VOLUME,PITCH_LOW,PITCH_HIGH,DRUM,DRUM_PTR,PAGES,UPPER,LOWER,MODE,TRIGGER,INSTR,BANK,FIRST_RETURN,SECOND_RETURN,MELODY_TRIGGER,NOTE,MUSIC_INIT,MUSIC_PLAY,VOL_TABLE,MD2_INIT,BASS_LOW,BASS_HIGH,RANDOM_SITE,IDLE,CONTROL_END,STOP_ENTRY,COUNT };
+static const char *const names[]={"K6","ADRS1","LSBMSB","SMPL1Z","SMPL2Z","SMPL3Z","VOLSMP","FRSMPL","FRSMPH","K2","ADRS2","LENSMP","DRUM1Z","DRUM2Z","TYPSMP","ND","NUMSMP","ADRSMP","K3","K5","NB","ADCDZW","INIT","PLAY","VOLSTB","INIC8","BSFRQL","BSFRQH","A8","RESSMP","R5","INIC2"};
 static unsigned sym[COUNT];
-static bool timing_pages_only,pair_timing_only,half_play_only,half_play_ntsc;
+static bool timing_pages_only,pair_timing_only,half_play_only,half_play_ntsc,control_clock_only;
 static bool pair_refresh;
 static uint32_t oracle_pcm_rate=8000;
 static unsigned word(const uint8_t *p) { return p[0]|(unsigned)p[1]<<8; }
@@ -259,6 +261,7 @@ typedef struct {
     Atari8Machine *machine;
     Atari8MptWrite writes[9]; unsigned count;uint64_t cycles[9];
     uint8_t random[4];
+    uint64_t prefix_cycle;unsigned prefix_entries;bool prefix_stop;
 } PlayTrace;
 static void observe_play_write(void *user,uint64_t cycle,uint16_t address,uint8_t value)
 {
@@ -268,6 +271,8 @@ static void observe_play_write(void *user,uint64_t cycle,uint16_t address,uint8_
 static void observe_play_instruction(void *user,const Atari8Trace *instruction)
 {
     PlayTrace *t=user;
+    if(instruction->pc==sym[CONTROL_END]||instruction->pc==sym[STOP_ENTRY]){
+        t->prefix_cycle=instruction->cycle;++t->prefix_entries;t->prefix_stop=instruction->pc==sym[STOP_ENTRY];}
     if (instruction->pc==sym[RANDOM_SITE]+3u) {
         CHECK(instruction->x<2);
         CHECK(atari8_core_read(&t->machine->core,0xd20a,&t->random[instruction->x]));
@@ -361,7 +366,10 @@ static void run_control(const uint8_t *player,size_t player_size,const uint8_t *
     load(m,player,player_size);
     CHECK(atari8_machine_load(m,module.load_address,module.data+6,module.size-6));
     unsigned header=0;
-    for (unsigned a=0x2000;a<0xd000;a+=256) if (a+32u<=module.load_address || a>module.end_address) { header=a; break; }
+    unsigned low=0;const char *bank_low=getenv("MPT_MD2_BANK_LOW");
+    if(bank_low){char *end;unsigned long value=strtoul(bank_low,&end,10);CHECK(*bank_low&&!*end&&value<=255);low=(unsigned)value;}
+    for (unsigned a=0x2000;a+low+32u<=0xd000;a+=256)
+        if (a+low+32u<=module.load_address || a+low>module.end_address) { header=a+low; break; }
     if(half_play_only)for(unsigned i=0;i<bank.count;i++){
         Atari8MptSpan span=bank.samples[i];
         CHECK(span.address>module.end_address || span.address+span.size<=module.load_address);
@@ -391,10 +399,22 @@ static void run_control(const uint8_t *player,size_t player_size,const uint8_t *
         HalfPlay half;
         if(half_play_only)begin_before_play(m,native,&half);
         m->observe_pokey_write=observe_play_write;m->observe_instruction=observe_play_instruction;m->observer_context=&trace;
-        trace.count=0; memset(trace.random,0,4);
+        trace.count=0;trace.prefix_entries=0;memset(trace.random,0,4);
+        Atari8MptSequence clock_sequence=native->sequence;Atari8MptMd2ControlTime predicted;
+        Atari8MptMd2ControlProfile clock_profile={&bank,(uint16_t)header,(uint16_t)sym[PITCH_LOW],(uint16_t)sym[PITCH_HIGH]};
+        CHECK(atari8_mpt_md2_control_clock_step(&clock_sequence,(uint16_t)sym[MUSIC_PLAY],&clock_profile,&predicted)==ATARI8_MPT_OK);
+        uint64_t play_entry=m->master_cycles,play_stalls=m->refresh_stalls;
         CHECK(atari8_machine_call(m,(uint16_t)sym[MUSIC_PLAY],200000)==ATARI8_MACHINE_OK);
+        CHECK(!pair_refresh||m->refresh_stalls>play_stalls);
         Atari8MptMd2PlayerFrame result;
         CHECK(atari8_mpt_md2_player_step(&player_state,&tables,trace.random,&bass,&result)==ATARI8_MPT_OK);
+        CHECK(trace.prefix_entries==1&&trace.prefix_stop==predicted.prefix.stop_entry);
+        uint64_t prefix=pair_refresh?sauti_atari8_cpu_clocks((uint32_t)(play_entry%114u),predicted.prefix.cycles):predicted.prefix.cycles;
+        if(trace.prefix_cycle!=play_entry+prefix)fprintf(stderr,"MD2 prefix call=%u predicted=%llu CPU=%llu\n",call,(unsigned long long)prefix,(unsigned long long)(trace.prefix_cycle-play_entry));
+        CHECK(trace.prefix_cycle==play_entry+prefix&&!memcmp(&clock_sequence,&native->sequence,sizeof clock_sequence));
+        CHECK((predicted.drum_write_cycle!=0)==result.samples.drum_triggered);
+        if(predicted.drum_write_cycle){uint64_t edge=pair_refresh?sauti_atari8_cpu_clocks((uint32_t)(play_entry%114u),predicted.drum_write_cycle):predicted.drum_write_cycle;
+            CHECK(trace.count&&trace.writes[0].address==0xd207&&trace.cycles[0]==play_entry+edge);}
         if (result.write_count!=trace.count) {
             fprintf(stderr,"MD2 PLAY count call=%u stopped=%u native=%u original=%u mode=%u\n",call+1,result.samples.music.stopped,result.write_count,trace.count,m->ram[sym[MODE]]);
             for (unsigned j=0;j<trace.count;++j) fprintf(stderr," %04x:%02x",trace.writes[j].address,trace.writes[j].value);
@@ -429,6 +449,7 @@ static void run_control(const uint8_t *player,size_t player_size,const uint8_t *
         }
         if (frame.music.stopped) { CHECK(!m->ram[sym[MODE]]); break; }
     }
+    puts("PASS: native MD2 control clock: predicted R5/STOP and early drum write, no observed timing input");
     printf("PASS: original MD2 PLAY: calls=%u melody_notes=%u drum_notes=%u volume_rows=%u ordered_writes=%u; %s\n",steps,melody,drums,volume,total_writes,
         half_play_only ? "PLAY between timed sampler halves, no full IRQ/song PCM claim" : "normal instruments/cursors/pitch/DAC map, sampler not run and no timing/PCM claim");
     if(half_play_only)printf("PASS: original MD2 split/PLAY/resume: %u interventions, %u timed sampler writes; preserved registers, live note/drum/DAC and STOP\n",steps,sample_writes);
@@ -538,7 +559,7 @@ static void run(const uint8_t *player,size_t player_size,const uint8_t *music,si
         Atari8MptSpan span=bank.samples[i]; CHECK(span.address>=0x4000 && span.address+span.size<=0xcf00);
         CHECK(atari8_machine_load(m,span.address,span.data,span.size));
     }
-    if (half_play_only) { free(m);return; }
+    if (half_play_only||control_clock_only) { free(m);return; }
     if (pair_timing_only) {
         run_pair(m,&module,&bank,bytes);m->ntsc=true;
         run_pair(m,&module,&bank,bytes);run_pair_pages(m,&module,&bank);free(m);return;
@@ -596,8 +617,9 @@ int main(int argc,char **argv)
     pair_refresh=getenv("MPT_MD2_REFRESH")!=NULL;
     pair_timing_only=argc==4 && !strcmp(argv[3],"--pair-timing-only");
     half_play_only=argc==4 && !strcmp(argv[3],"--half-play-only");
-    CHECK(!pair_refresh||pair_timing_only||half_play_only);
-    bool drum_only=(argc==4 && !timing_pages_only && !pair_timing_only && !half_play_only) || argc==6;
+    control_clock_only=(argc==4||argc==6)&&!strcmp(argv[argc-1],"--control-clock-only");
+    CHECK(!pair_refresh||pair_timing_only||half_play_only||control_clock_only);
+    bool drum_only=(argc==4 && !timing_pages_only && !pair_timing_only && !half_play_only && !control_clock_only) || (argc==6&&!control_clock_only);
     if (drum_only) CHECK(!strcmp(argv[argc-1],"--drum-only"));
     size_t player_size; uint8_t *player=read_file(argv[1],&player_size); labels(argv[2]);
     if (argc>=5) {
@@ -608,7 +630,7 @@ int main(int argc,char **argv)
         uint8_t music[4096],bank[8224]; size_t music_size=mpt_md1_fixture_music(music);
         for (unsigned count=2;count<=16;count+=14) {
             size_t bank_size=mpt_md1_fixture_bank(bank,count); run(player,player_size,music,music_size,bank,bank_size,drum_only);
-            for(unsigned clock=0;clock<(half_play_only?2u:1u);clock++){
+            for(unsigned clock=0;clock<((half_play_only||control_clock_only)?2u:1u);clock++){
                 half_play_ntsc=clock!=0;
                 uint8_t control_music[4096]; size_t control_size=mpt_md2_control_music(control_music);
                 run_control(player,player_size,control_music,control_size,bank,bank_size,128);
@@ -619,7 +641,8 @@ int main(int argc,char **argv)
             }
         }
     }
-    if(pair_refresh)puts("PASS: original MD2 refreshed pair clock: physical VCOUNT reads, writes and repeat/RTS");
+    if(pair_refresh&&control_clock_only)puts("PASS: original MD2 refreshed control clock: real refresh stalls, predicted R5/STOP and drum edges");
+    else if(pair_refresh)puts("PASS: original MD2 refreshed pair clock: physical VCOUNT reads, writes and repeat/RTS");
     if(oracle_pcm_frames)printf("PASS: native timed PCM vs original MD2 execution: %llu complete frames at %u Hz and identical POKEY/integrator states; no hardware PCM claim\n",(unsigned long long)oracle_pcm_frames,oracle_pcm_rate);
     free(player); return 0;
 }

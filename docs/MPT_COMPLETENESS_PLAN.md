@@ -2318,3 +2318,78 @@ oryginalnym wykonaniem, nigdy wzajemnie uznawane za tolerancję.
 ASan/UBSan z wykrywaniem wycieków, składnia skryptu i `git diff --check`
 bez błędów. Wspólna bramka pięciu rodzin przeszła przy poprzednim etapie;
 w tym etapie nie zmieniono wspólnego sprzętu ani SAP/RMT/LZSS/VGM.
+
+## MD2: natywny zegar sterującej części PLAY (2026-12-10)
+
+`atari8_mpt_md2_control_clock_step` przewiduje surowy czas od pierwszej
+instrukcji PLAY do R5 (przetwarzania instrumentów) albo INIC2 przy STOP.
+Współdzieli istniejący zegar parsera pozycji/wierszy z MPT/MPD, ale modeluje
+odrębne ścieżki nut MD2. Kanały 0/1 inicjalizują zwykłe instrumenty;
+kanał 2 wykonuje NB i odczyty pitch/banku, a kanał 3 wykonuje ND i zapis
+D207=$18. Zapis perkusji występuje **przed R5**: wynik zawiera jego własną
+krawędź czasową `drum_write_cycle`, również dla pustego slotu. Zero oznacza
+brak tego zapisu, nie zapis w chwili początku PLAY.
+
+Profil pożycza rzeczywisty bank D8 i podaje adresy jego nagłówka oraz obu
+tablic pitch. Zawartość tablic pitch nie jest potrzebna do liczenia czasu;
+są potrzebne ich adresy i końcowy 8-bitowy indeks nuty. Obecność slotu z
+banku wybiera oryginalną gałąź pustego/zapełnionego sampla. Uwzględnione są
+przekroczenia stron tablic i skoków, wybór instrumentu w tym samym wierszu,
+transpozycja modulo 256, kolejne kanały, część sterowania DAC oraz STOP.
+Tryb MD2 zakłada wejście po INIT samplera z właścicielem kanału 2.
+
+Funkcja zmienia wyłącznie kopię sekwencera i publikuje ją po powodzeniu.
+Nie wyzwala sampli, nie zmienia map DAC/kursora samplera i nie aplikuje
+zapisów do POKEY. Błąd pozostawia stan i wynik bez zmian; skończony EOF może
+opublikować wyłącznie metadane końca, bez nowego PLAY. Surowe offsety można
+przeliczyć istniejącym zegarem NASM z tej samej chwili wejścia PLAY, osobno
+dla R5 i wcześniejszego zapisu perkusji. Nie trzeba importować chwil CPU.
+
+To nie jest jeszcze predykcja pozostałej części PLAY, wejść IRQ, przełączeń
+samplera ani automatyczny odtwarzacz całych MD2. Wcześniejszy publiczny
+adapter nadal obsługuje MPT/MPD; pełna integracja MD1 pozostaje osobną pracą.
+
+Test obowiązkowy: 524288 porównań z sekwencerem, 262144 wczesne zapisy
+perkusji, 196608 nut melodycznych i 65536 STOP. Obejmuje wszystkie 256 faz
+adresów kodu, nagłówka banku i tablic oraz wszystkie surowe transpozycje,
+limit wywołań, odmowy i EOF, także skończony track0 bez dodatkowej ramki.
+
+Oracle oryginalnego playera sprawdza każdorazowo dojście do rzeczywistego
+PC R5/INIC2 i krawędź pierwszego zapisu D207. Działa również podczas
+odświeżanego PLAY wstawionego między połówki pary; rzeczywiste postoje
+maszyny są kontrolowane. Nie przekazuje czasów obserwowanych CPU do zegara.
+Relokacja całego playera we wszystkich 256 fazach oraz przesunięcie nagłówka
+banku dały 6144 przypadki / 49152 wywołania / 24576 zapisów perkusji bez
+różnic. Macierz obejmuje surowy/odświeżany czas, PAL/NTSC, banki 2/16 slotów,
+puste i pełne sloty, zwykłe oraz próbkowe kanały, zmianę głośności i STOP.
+
+Rzeczywisty lokalny `spirit1.md2` z `spirit1.d8` przechodzi 1000 wywołań
+odświeżanego oryginalnego PLAY: 82 nuty melodii, 49 nut perkusji i 8049
+zgodnych zapisów. Zegar niezależnie przewiduje granicę prefiksu i 49 krawędzi
+D207. To kontrola ograniczonego okna sterowania, nie PCM samplera, pełny
+utwór, długość ani automatyczne podutwory. Dane i kod playera pozostają
+poza repozytorium.
+
+```sh
+MPT_SEQUENCE_REFERENCE_DIR=/path/to/player MPT_MD2_REFERENCE_DIR=/path/to/player MPT_MD2_HALF_PLAY_ONLY=1 MPT_MD2_REFRESH=1 make test-atari8-mpt
+PORTABLE=1 MPT_INIT_REFERENCE_DIR=/path/to/player MPT_MD2_REFERENCE_DIR=/path/to/player MPT_MD2_HALF_PLAY_ONLY=1 MPT_MD2_REFRESH=1 make test-atari8-mpt
+python3 tests/probe_atari8_mpt_md2_control_relocation.py build/mpt-regression/md2-melody-reference /path/to/6502/mpt.asx
+MPT_MD2_REFRESH=1 build/mpt-regression/md2-melody-reference /path/to/mpt.obx /path/to/mpt.labels /path/to/spirit1.md2 /path/to/spirit1.d8 --control-clock-only
+```
+
+Następny element natywnego PLAY MD2 to czas R5→SKCTL, odczytów RANDOM i
+pozostałych zapisów instrumentów kanałów 0/1, połączenie z wczesnym D207,
+a następnie planowanie PLAY względem wykonywanej pętli samplera i IRQ.
+Wspólne CPU/POKEY/PCM i pozostałe cztery rodziny pozostają bez zmian.
+
+Walidacja końcowa: pełna natywna bramka MPT z oryginalnym MPT/MPD
+(606 przypadków / 279501 wywołań, w tym 140284 połączone MPT/MPD),
+144 przypadkami całego odtwarzacza oraz odświeżanym MD2 między połówkami
+pary — PASS. Pełna bramka PORTABLE z oryginalnymi INIT, INIT→pary MD2 i
+odświeżanym PLAY między połówkami także przechodzi. Końcowe obowiązkowe
+kontrole, macierz relokacji 6144/49152/24576 oraz okno spirit1.md2 przechodzą
+zarówno z NASM, jak i C. Końcowe orakle jawnie sprawdzają nowe rzeczywiste
+postoje refresh w każdym PLAY. ASan/UBSan z wykrywaniem wycieków, składnia
+skryptów i `git diff --check` bez błędów. Wspólnego sprzętu ani pozostałych
+czterech rodzin nie zmieniono; ich ostatnia pełna bramka przeszła przy etapie
+mostu INIT→PCM MD2.

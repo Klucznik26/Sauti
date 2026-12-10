@@ -7,11 +7,42 @@ static unsigned global(uint16_t play,unsigned offset,unsigned ch)
 { return 4u+indexed((uint16_t)(play+offset),ch); }
 static unsigned indirect(uint16_t address,unsigned index)
 { return 5u+indexed(address,index); }
+static unsigned sample_note_time(const Atari8MptMd2ControlProfile *profile,
+    const Atari8MptChannel *voice,uint16_t play,unsigned ch,uint8_t note)
+{
+    unsigned slot=voice->instrument&15u;
+    bool present=slot<profile->bank->count;
+    unsigned n=2u+branch(play,0x35b,0x38e,ch!=2u);
+    if(ch==2u){
+        uint8_t pitch=(uint8_t)(note+voice->transpose);
+        n+=4u+4u+indexed(profile->pitch_low_address,pitch)+4u;
+        n+=4u+indexed(profile->pitch_high_address,pitch)+4u;
+        n+=2u+3u+3u+4u+2u+2u+indirect(profile->bank_address,slot)+3u+2u+2u+2u;
+        n+=indirect(profile->bank_address,slot+16u)+4u+3u+branch(play,0x387,0x38d,present);
+        if(!present)n+=8u;
+    }else{
+        n+=4u+2u+2u+indirect(profile->bank_address,slot)+3u+2u+2u+2u;
+        n+=indirect(profile->bank_address,slot+16u)+3u+branch(play,0x3a2,0x3b1,!present);
+        if(present)n+=indirect(profile->bank_address,slot+16u)+2u+3u+3u+2u+3u+2u+branch(play,0x3b1,0x3b3,true);
+        else n+=2u;
+        n+=4u+4u+2u+4u; /* Patches, LDA #$18, STA D207. */
+    }
+    return n+6u;
+}
 /* Note setup is part of NEWDZW, not the later per-call instrument tick. */
 static Atari8MptResult note_time(const Atari8Mpt *m,Atari8MptChannel *voice,
-    uint16_t play,unsigned ch,uint8_t note,uint8_t *owner,unsigned *cycles)
+    uint16_t play,unsigned ch,uint8_t note,uint8_t *owner,unsigned *cycles,
+    const Atari8MptMd2ControlProfile *md2,unsigned origin,uint32_t *drum_write)
 {
-    unsigned n=4u+4u+2u+global(play,0x8d2,ch)+5u+4u+branch(play,0x2b2,0x2f4,true);
+    unsigned n=4u+4u+2u+global(play,0x8d2,ch)+5u+4u+branch(play,0x2b2,0x2f4,!md2);
+    if(md2){
+        n+=2u+branch(play,0x2b6,0x2f0,true)+2u+branch(play,0x2f4,0x357,ch>=2u);
+        if(ch>=2u){
+            n+=sample_note_time(md2,voice,play,ch,note);
+            if(ch==3u)*drum_write=origin+*cycles+n-6u;
+            *cycles+=n;return ATARI8_MPT_OK;
+        }
+    }
     n+=global(play,0x8d6,ch)+3u+global(play,0x8da,ch)+3u+3u;
     Atari8MptSpan span={0};
     if(voice->instrument_selected)span=m->instruments[voice->instrument];
@@ -36,7 +67,8 @@ static Atari8MptResult note_time(const Atari8Mpt *m,Atari8MptChannel *voice,
     *cycles+=n;return ATARI8_MPT_OK;
 }
 static Atari8MptResult row_time(const Atari8Mpt *m,const Atari8MptChannel *before,
-    uint16_t play,unsigned ch,uint8_t *owner,unsigned *cycles)
+    uint16_t play,unsigned ch,uint8_t *owner,unsigned *cycles,
+    const Atari8MptMd2ControlProfile *md2,uint32_t *drum_write)
 {
     Atari8MptChannel voice=*before;
     Atari8MptSpan pattern=m->patterns[voice.pattern];
@@ -65,14 +97,15 @@ static Atari8MptResult row_time(const Atari8Mpt *m,const Atari8MptChannel *befor
             n+=4u+indexed(m->load_address,y+1u)+5u+3u+13u;
             continue;
         }
-        Atari8MptResult r=note_time(m,&voice,play,ch,(uint8_t)token,owner,&n);
+        Atari8MptResult r=note_time(m,&voice,play,ch,(uint8_t)token,owner,&n,md2,*cycles,drum_write);
         if(r!=ATARI8_MPT_OK)return r;
         *cycles+=n;return ATARI8_MPT_OK;
     }
     return ATARI8_MPT_LIMIT;
 }
 static Atari8MptResult control_time(const Atari8MptSequence *s,uint16_t play,
-    uint8_t *owner,unsigned *cycles,bool *stop_entry)
+    uint8_t *owner,unsigned *cycles,bool *stop_entry,
+    const Atari8MptMd2ControlProfile *md2,uint32_t *drum_write)
 {
     const Atari8Mpt *m=s->module;unsigned n=4u+branch(play,5,6,true)+20u;
     uint8_t timer=(uint8_t)(s->timer-1u);
@@ -122,7 +155,7 @@ static Atari8MptResult control_time(const Atari8MptSequence *s,uint16_t play,
             n+=branch(play,0x8c,0xbc,!present);
             if(present){
                 n+=global(play,0x8ea,ch)+4u+6u;
-                Atari8MptResult r=row_time(m,voice,play,ch,owner,&n);
+                Atari8MptResult r=row_time(m,voice,play,ch,owner,&n,md2,drum_write);
                 if(r!=ATARI8_MPT_OK)return r;
                 n+=4u+2u+2u+5u+global(play,0x8ee,ch)+5u+2u;
                 n+=branch(play,0xa7,0xbc,ch!=2u);
@@ -147,10 +180,27 @@ Atari8MptResult atari8_mpt_control_clock_step(Atari8MptSequence *sequence,
     if(r==ATARI8_MPT_EOF){*sequence=next;return r;}
     if(r!=ATARI8_MPT_OK)return r;
     unsigned cycles=0;
-    r=control_time(sequence,play,&timing.sample_owner,&cycles,&result.stop_entry);
+    r=control_time(sequence,play,&timing.sample_owner,&cycles,&result.stop_entry,NULL,NULL);
     if(r!=ATARI8_MPT_OK)return r;
     if(result.stop_entry!=result.control.stopped)return ATARI8_MPT_BAD_FORMAT;
     result.cycles=cycles;
     if(result.control.stopped)timing.sample_owner=0;
     *sequence=next;*clock=timing;*out=result;return ATARI8_MPT_OK;
+}
+Atari8MptResult atari8_mpt_md2_control_clock_step(Atari8MptSequence *sequence,
+    uint16_t play,const Atari8MptMd2ControlProfile *profile,Atari8MptMd2ControlTime *out)
+{
+    if(!sequence||!sequence->module||!profile||!profile->bank||!out)return ATARI8_MPT_BAD_FORMAT;
+    if(sequence->module->variant!=ATARI8_MPT_MD2)return ATARI8_MPT_UNSUPPORTED;
+    Atari8MptBundle checked;Atari8MptResult r=atari8_mpt_bind(sequence->module,profile->bank,&checked);
+    if(r!=ATARI8_MPT_OK)return r;
+    Atari8MptSequence next=*sequence;Atari8MptMd2ControlTime result={0};
+    r=atari8_mpt_sequence_step(&next,&result.prefix.control);
+    if(r==ATARI8_MPT_EOF){*sequence=next;return r;}
+    if(r!=ATARI8_MPT_OK)return r;
+    uint8_t owner=2;unsigned cycles=0;
+    r=control_time(sequence,play,&owner,&cycles,&result.prefix.stop_entry,profile,&result.drum_write_cycle);
+    if(r!=ATARI8_MPT_OK)return r;
+    if(result.prefix.stop_entry!=result.prefix.control.stopped)return ATARI8_MPT_BAD_FORMAT;
+    result.prefix.cycles=cycles;*sequence=next;*out=result;return ATARI8_MPT_OK;
 }
