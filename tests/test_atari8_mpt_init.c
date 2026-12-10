@@ -31,22 +31,26 @@ int main(void)
         CHECK(atari8_mpt_init_plan(command,0x4000,0x0bcd,0,&out)==ATARI8_MPT_OK);
         CHECK(out.writes[0].cycle==first[command]&&out.end_cycle==end[command]);
     }
-    Atari8MptPcm audio;CHECK(atari8_mpt_pcm_open(&audio,48000,false,true,false)==ATARI8_MPT_OK);
-    Atari8MptPcm before=audio;out=guard;
-    CHECK(atari8_mpt_init_queue(&audio,9,0x4000,0x0bcd,0,&out)==ATARI8_MPT_UNSUPPORTED);
-    CHECK(!memcmp(&audio,&before,sizeof audio)&&!memcmp(&out,&guard,sizeof out));
-    CHECK(atari8_mpt_init_queue(&audio,0,0x4000,0x0bcd,UINT64_MAX,&out)==ATARI8_MPT_LIMIT);
-    CHECK(!memcmp(&audio,&before,sizeof audio)&&!memcmp(&out,&guard,sizeof out));
-    CHECK(atari8_mpt_init_queue(&audio,0,0x4000,0x0bcd,0,&out)==ATARI8_MPT_OK);
-    before=audio;out=guard;
-    CHECK(atari8_mpt_init_queue(&audio,2,0x4000,0x0bcd,2000,&out)==ATARI8_MPT_BAD_FORMAT);
-    CHECK(!memcmp(&audio,&before,sizeof audio)&&!memcmp(&out,&guard,sizeof out));
-    int16_t pcm[512][2];size_t n;
-    CHECK(atari8_mpt_pcm_read(&audio,pcm,512,&n)==ATARI8_MPT_EOF&&n>0);
-    before=audio;
-    CHECK(atari8_mpt_init_queue(&audio,2,0x4000,0x0bcd,0,&out)==ATARI8_MPT_BAD_FORMAT);
-    CHECK(!memcmp(&audio,&before,sizeof audio)&&!memcmp(&out,&guard,sizeof out));
-    CHECK(atari8_mpt_init_queue(&audio,2,0x4000,0x0bcd,audio.cycle,&out)==ATARI8_MPT_OK);
-    CHECK(atari8_mpt_pcm_read(&audio,pcm,512,&n)==ATARI8_MPT_EOF);
+    for(unsigned refresh=0;refresh<2;++refresh){
+        Atari8MptResult (*queue)(Atari8MptPcm *,unsigned,uint16_t,uint16_t,uint64_t,Atari8MptInitFrame *)=
+            refresh?atari8_mpt_init_queue_refresh:atari8_mpt_init_queue;
+        Atari8MptPcm audio;CHECK(atari8_mpt_pcm_open(&audio,48000,false,true,false)==ATARI8_MPT_OK);
+        Atari8MptPcm before=audio;out=guard;
+        CHECK(queue(&audio,9,0x4000,0x0bcd,0,&out)==ATARI8_MPT_UNSUPPORTED);
+        CHECK(!memcmp(&audio,&before,sizeof audio)&&!memcmp(&out,&guard,sizeof out));
+        CHECK(queue(&audio,0,0x4000,0x0bcd,UINT64_MAX,&out)==ATARI8_MPT_LIMIT);
+        CHECK(!memcmp(&audio,&before,sizeof audio)&&!memcmp(&out,&guard,sizeof out));
+        CHECK(queue(&audio,0,0x4000,0x0bcd,0,&out)==ATARI8_MPT_OK);
+        before=audio;out=guard;
+        CHECK(queue(&audio,2,0x4000,0x0bcd,2000,&out)==ATARI8_MPT_BAD_FORMAT);
+        CHECK(!memcmp(&audio,&before,sizeof audio)&&!memcmp(&out,&guard,sizeof out));
+        int16_t pcm[512][2];size_t n;
+        CHECK(atari8_mpt_pcm_read(&audio,pcm,512,&n)==ATARI8_MPT_EOF&&n>0);
+        before=audio;
+        CHECK(queue(&audio,2,0x4000,0x0bcd,0,&out)==ATARI8_MPT_BAD_FORMAT);
+        CHECK(!memcmp(&audio,&before,sizeof audio)&&!memcmp(&out,&guard,sizeof out));
+        CHECK(queue(&audio,2,0x4000,0x0bcd,audio.cycle,&out)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_pcm_read(&audio,pcm,512,&n)==ATARI8_MPT_EOF);
+    }
     printf("PASS: native MPT INIT: %u timing/overflow cases, standard call times, queue ownership and rollback\n",cases);return 0;
 }

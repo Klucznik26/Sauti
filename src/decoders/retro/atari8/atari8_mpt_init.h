@@ -23,4 +23,9 @@ Atari8MptResult atari8_mpt_init_plan(unsigned command,uint16_t module_address,
 Atari8MptResult atari8_mpt_init_queue(Atari8MptPcm *audio,unsigned command,
     uint16_t module_address,uint16_t init_address,uint64_t entry_cycle,
     Atari8MptInitFrame *out);
+/* As queue above, but each bus write and return includes the headless
+ * machine's nine refresh slots per 114 master clocks. No video DMA/IRQ. */
+Atari8MptResult atari8_mpt_init_queue_refresh(Atari8MptPcm *audio,unsigned command,
+    uint16_t module_address,uint16_t init_address,uint64_t entry_cycle,
+    Atari8MptInitFrame *out);
 #endif

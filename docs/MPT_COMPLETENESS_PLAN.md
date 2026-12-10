@@ -19,8 +19,8 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 
 | Wariant | Elementy zestawu | Warstwa danych i sterowania | Pozostała praca |
 | --- | --- | --- | --- |
-| MPT | `.mpt`, bez banku | Sterowanie, instrumenty, dźwiękowy INIT, natywny harmonogram PLAY i PCM z własnym RANDOM | Planowanie utworu z INIT/IRQ/refresh i publiczne API |
-| MPD / DoublePlay | `.mpd`, bez banku | Ten sam natywny PLAY i PCM; jawny interwał 156 linii | Automatyczne planowanie DoublePlay, IRQ/refresh i API |
+| MPT | `.mpt`, bez banku | Sterowanie, instrumenty, dźwiękowy INIT, natywny harmonogram PLAY i PCM z własnym RANDOM | Automatyczne planowanie INIT/PLAY, seek/EOF i publiczne API |
+| MPD / DoublePlay | `.mpd`, bez banku | Ten sam natywny PLAY i PCM; jawny interwał 156 linii | Automatyczne planowanie DoublePlay, seek/EOF i API |
 | MD1 + D15 | `.md1` + `.d15` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i adapter publiczny |
 | MD1 + D8 | `.md1` + `.d8` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i walidacja nagrań |
 | MD2 + D8 | `.md2` + `.d8` | Układ, bank, oba głosy, wspólna para i sterowanie z instrumentami kanałów 0/1 | Pełny INIT, harmonogram, miks i PCM |
@@ -1883,3 +1883,66 @@ i końcowy test kontraktu z późnym błędem zbyt krótkiego interwału.
 Różne liczby ramek między układami kodu wynikają z kosztów stron;
 każde porównanie wewnątrz przebiegu jest dokładne. Składnia skryptów
 i `git diff --check` bez błędów.
+
+## MPT/MPD: czas magistrali z odświeżaniem ANTIC (2026-12-10)
+
+Natywny harmonogram INIT/PLAY może teraz uwzględniać odświeżanie pamięci
+w modelu bez aktywnego obrazu. Nowe jądro NASM x86-64
+`sauti_atari8_cpu_clocks` przelicza cykle CPU na czas POKEY, pomijając
+sloty 25,29,...,57 każdej linii 114-cyklowej. W linii zostaje 105 slotów
+CPU. Obliczenie wybiera ostatni wykonany slot: nie dodaje odświeżania
+następującego dopiero po nim, a zerowa liczba cykli nie przesuwa czasu.
+Równolegle dostępny jest przenośny wariant C. To nowe jądro arytmetyczne;
+nie przepisywano działających jąder instrumentów.
+
+`Atari8MptPlaySchedule.refresh=true` przelicza każdy zapis, koniec AND
+RANDOM i RTS od wspólnego początku PLAY. Nie dodaje osobno zaokrąglanych
+odstępów. RANDOM nadal pochodzi z własnego POKEY, przesuwanego do
+przewidzianego cyklu. STOP używa tego samego zegara. Nowe
+`atari8_mpt_init_queue_refresh` obejmuje wszystkie dziewięć zapisów i koniec
+INIT 0/1/2. Dawne API surowych cykli pozostają dostępne do diagnostyki.
+Błędy i EOF zachowują dotychczasowe zasady zatwierdzania stanu.
+
+Test jądra obejmuje 7671104 przypadki: skalarny przebieg 1..65536 cykli
+dla każdej ze 114 faz, porównanie ASM/C oraz 200000 dużych wartości,
+łącznie z UINT32_MAX we wszystkich fazach. Sprawdza też liczbę faktycznie
+wykonanych slotów CPU i składanie dwóch odcinków czasu. Kontrakt PLAY
+obejmuje teraz oba tryby: 48 konfiguracji / 409528 ramek PCM / 960
+skalarnie sprawdzonych odczytów RANDOM, porcje 1/257 ramek, ponowne
+otwarcie, odstępy, STOP/EOF, błędy interwału i overflow. INIT sprawdza
+wycofanie kolejki w obu trybach.
+
+Oracle włącza rzeczywiste odświeżanie w maszynie wykonującej oryginalny
+MPT 2.4, nie tylko przesuwa oczekiwane liczby. Porównuje wszystkie zapisy,
+RANDOM, czasy powrotu, POKEY, integrator i PCM. 606 przypadków obejmuje
+140284 wywołania MPT/MPD: 777161 identycznych ramek PCM na NASM i bazowym
+układzie kodu, 779304 na PORTABLE=1 z playerem pod $05EB. Różnice liczby
+ramek między układami wynikają z kosztów stron; każde porównanie wewnątrz
+przebiegu jest dokładne. INIT przechodzi 6912 relokowanych przypadków,
+684 dodatkowe fazy wejścia PAL/NTSC i 36 konfiguracji PCM (2162 ramki).
+
+Oba zestawy jąder przechodzą wszystkie 256 faz ORG: 1024 przypadki /
+13312 wywołań / 3819498 cykli części sterującej z odświeżaniem. Macierz
+12 konfiguracji PAL/NTSC, MPT/MPD, 8/44,1/192 kHz i jawnych interwałów
+312/156 linii daje 935672 zgodne ramki PCM na obu zestawach. Test bez
+odświeżania nadal przechodzi 574 przypadki / 9820 wywołań MPT/MPD.
+
+```sh
+MPT_ENGINE_PCM_REFRESH=1 MPT_SEQUENCE_REFERENCE_DIR=/path/to/player make test-atari8-mpt
+PORTABLE=1 MPT_ENGINE_PCM_REFRESH=1 MPT_SEQUENCE_REFERENCE_DIR=/path/to/player make test-atari8-mpt
+MPT_ENGINE_PCM_REFRESH=1 python3 tests/probe_atari8_mpt_control_relocation.py build/mpt-regression/reference /path/to/6502/mpt.asx
+MPT_ENGINE_PCM_REFRESH=1 python3 tests/probe_atari8_mpt_engine_pcm_grid.py build/mpt-regression/reference /path/to/mpt.obx /path/to/mpt.labels
+```
+
+Są to testy istniejącego modelu odświeżania maszyny Sauti (HALT dla obu
+kierunków magistrali), a nie dowód wszystkich faz fizycznego arbitrażu DMA.
+Nie modelują obrazu, WSYNC ani IRQ. MD1/MD2 wymagają własnego planowania
+samplerów/przerwań. Pozostają automatyczny harmonogram całego utworu,
+publiczny adapter, seek/podutwory/długości na jego poziomie i porównania
+pełnych nagrań. Nie zmieniono wspólnych CPU/POKEY/PCM ani pozostałych rodzin.
+
+Walidacja końcowa: bramki MPT NASM i PORTABLE=1, oryginalne odświeżane
+INIT/PLAY, relokacja 256 faz i macierz PCM — PASS pod ASan/UBSan z kontrolą
+wycieków. Końcowe sondy dodatkowo potwierdzają niezerowe postoje odświeżania
+rzeczywistej maszyny referencyjnej, a test NASM uwzględnia UINT32_MAX w
+każdej fazie. Składnia skryptów i `git diff --check` bez błędów.

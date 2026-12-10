@@ -52,20 +52,21 @@ static void observe(void *user,uint64_t cycle,uint16_t address,uint8_t value)
 {Trace *t=user;CHECK(t->count<9);t->events[t->count++]=(Atari8MptPcmEvent){cycle,address,value};}
 static void capture(void *user,const int16_t pcm[2])
 {Trace *t=user;CHECK(t->frames<512);memcpy(t->pcm[t->frames++],pcm,2*sizeof *pcm);}
-static uint64_t frames;
-static void run(unsigned code,unsigned module,unsigned command,bool ntsc,unsigned rate,bool nonlinear,bool pcm)
+static uint64_t frames;static bool refresh;
+static void run(unsigned code,unsigned module,unsigned command,bool ntsc,unsigned rate,bool nonlinear,bool pcm,unsigned entry)
 {
     Atari8Machine m;Trace trace={0};CHECK(atari8_machine_init(&m,ntsc,false,rate,true,pcm?capture:NULL,&trace));
     if(ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m.pcm,rate,1,true));
-    m.count_only=!pcm;m.nonlinear_mix=nonlinear;relocate(&m,code);
+    m.sap_host_scheduled=refresh;m.count_only=!pcm;m.nonlinear_mix=nonlinear;relocate(&m,code);
     for(unsigned i=0;i<10;++i)m.ram[(uint16_t)(module+448u+i)]=(uint8_t)(17u+i);
     CHECK(atari8_core_write(&m.core,0xd200,7)&&atari8_core_write(&m.core,0xd201,0xaf)&&atari8_core_write(&m.core,0xd20f,3));
-    CHECK(atari8_machine_idle(&m,71)==ATARI8_MACHINE_OK);trace.frames=0;
+    CHECK(atari8_machine_idle(&m,refresh?entry:71u)==ATARI8_MACHINE_OK);trace.frames=0;
     Atari8MptPcm audio;CHECK(atari8_mpt_pcm_seed(&audio,&m.core,&m.pcm,m.master_cycles,nonlinear)==ATARI8_MPT_OK);
-    Atari8MptInitFrame plan;CHECK(atari8_mpt_init_queue(&audio,command,(uint16_t)module,(uint16_t)code,m.master_cycles,&plan)==ATARI8_MPT_OK);
+    Atari8MptInitFrame plan;CHECK((refresh?atari8_mpt_init_queue_refresh:atari8_mpt_init_queue)(&audio,command,(uint16_t)module,(uint16_t)code,m.master_cycles,&plan)==ATARI8_MPT_OK);
     m.observe_pokey_write=observe;m.observer_context=&trace;m.cpu.a=(uint8_t)command;
     m.cpu.x=(uint8_t)(module>>8);m.cpu.y=(uint8_t)module;
     CHECK(atari8_machine_call(&m,(uint16_t)code,5000)==ATARI8_MACHINE_OK);
+    CHECK(!refresh||m.refresh_stalls>0);
     if(m.master_cycles!=plan.end_cycle){fprintf(stderr,"init=%04X module=%04X command=%u native=%llu cpu=%llu\n",code,module,command,(unsigned long long)plan.end_cycle,(unsigned long long)m.master_cycles);CHECK(false);}
     CHECK(trace.count==9);
     for(unsigned i=0;i<9;++i)CHECK(trace.events[i].cycle==plan.writes[i].cycle&&trace.events[i].address==plan.writes[i].address&&!trace.events[i].value);
@@ -75,12 +76,16 @@ static void run(unsigned code,unsigned module,unsigned command,bool ntsc,unsigne
 }
 int main(int argc,char **argv)
 {
-    CHECK(argc==3);load(argv[1],argv[2]);unsigned cases=0;
+    CHECK(argc==3);refresh=getenv("MPT_ENGINE_PCM_REFRESH")!=NULL;load(argv[1],argv[2]);unsigned cases=0;
     const unsigned lows[]={0,0x36,0x37,0x3f,0x40,0x7f,0xbf,0xc0,0xff};
     for(unsigned phase=0;phase<256;++phase)for(unsigned j=0;j<sizeof lows/sizeof lows[0];++j)for(unsigned command=0;command<3;++command){
-        run(0x3200+phase,0x6000+lows[j],command,false,8000,false,false);++cases;}
+        run(0x3200+phase,0x6000+lows[j],command,false,8000,false,false,(phase+j+command)%114u);++cases;}
     const unsigned rates[]={8000,44100,192000};unsigned pcm_cases=0;
     for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned rate=0;rate<3;++rate)for(unsigned mix=0;mix<2;++mix)for(unsigned command=0;command<3;++command){
-        run(original,0x60ff,command,ntsc!=0,rates[rate],mix!=0,true);++pcm_cases;}
+        run(original,0x60ff,command,ntsc!=0,rates[rate],mix!=0,true,71);++pcm_cases;}
+    unsigned entry_cases=0;
+    if(refresh)for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned phase=0;phase<114;++phase)for(unsigned command=0;command<3;++command){
+        run(original,0x60ff,command,ntsc!=0,8000,false,false,phase);++entry_cases;}
+    if(refresh)printf("PASS: original MPT refreshed INIT: %u additional PAL/NTSC entry-phase cases\n",entry_cases);
     printf("PASS: original MPT INIT: %u relocated timing cases, commands 0/1/2, carries and page crossings; %u PCM cases / %llu exact frames and final sound state\n",cases,pcm_cases,(unsigned long long)frames);return 0;
 }

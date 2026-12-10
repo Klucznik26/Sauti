@@ -13,6 +13,7 @@ case "${PORTABLE:-0}:$(uname -m)" in
         "${NASM:-nasm}" -f elf64 src/decoders/retro/atari8/sauti_mpt_envelope.asm -o "$out/envelope-kernel.o"
         "${NASM:-nasm}" -f elf64 src/decoders/retro/atari8/sauti_mpt_pattern.asm -o "$out/pattern-kernel.o"
         "${NASM:-nasm}" -f elf64 src/decoders/retro/atari8/sauti_mpt_order.asm -o "$out/order-kernel.o"
+        "${NASM:-nasm}" -f elf64 src/decoders/retro/atari8/sauti_atari8_cpu_clocks.asm -o "$out/bus-clock.o"
         printf '%s\n' 'MPT kernels: NASM x86-64'
         ;;
     *)
@@ -28,9 +29,20 @@ case "${PORTABLE:-0}:$(uname -m)" in
         "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
             -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
             -c src/portable/sauti_mpt_order_portable.c -o "$out/order-kernel.o"
+        "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+            -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+            -c src/portable/sauti_atari8_cpu_clocks_portable.c -o "$out/bus-clock.o"
         printf '%s\n' 'MPT kernels: portable C'
         ;;
 esac
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    -Dsauti_atari8_cpu_clocks=sauti_atari8_cpu_clocks_reference \
+    -c src/portable/sauti_atari8_cpu_clocks_portable.c -o "$out/bus-clock-reference.o"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_cpu_clock.c "$out/bus-clock.o" "$out/bus-clock-reference.o" -o "$out/bus-clock"
+"$out/bus-clock"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     -Dsauti_mpt_modulate=sauti_mpt_modulate_reference \
@@ -106,7 +118,7 @@ esac
     src/decoders/retro/atari8/atari8_mpt_sequence.c src/decoders/retro/atari8/atari8_mpt_envelope.c \
     src/decoders/retro/atari8/atari8_mpt_instrument.c src/decoders/retro/atari8/atari8_mpt_engine.c \
     src/decoders/retro/atari8/atari8_mpt_play_pcm.c src/decoders/retro/atari8/atari8_mpt_control_clock.c \
-    src/decoders/retro/atari8/atari8_mpt_instrument_clock.c src/decoders/retro/atari8/atari8_mpt_init.c \
+    src/decoders/retro/atari8/atari8_mpt_instrument_clock.c src/decoders/retro/atari8/atari8_mpt_init.c "$out/bus-clock.o" \
     src/decoders/retro/atari8/atari8_mpt_pcm.c src/decoders/retro/atari8/atari8_core.c \
     src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_pcm.c \
     "$out/order-kernel.o" "$out/pattern-kernel.o" "$out/modulate.o" "$out/envelope-kernel.o" -lm -o "$out/play-pcm"
@@ -215,7 +227,7 @@ esac
 "$out/timed-pcm"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
-    tests/test_atari8_mpt_init.c src/decoders/retro/atari8/atari8_mpt_init.c \
+    tests/test_atari8_mpt_init.c src/decoders/retro/atari8/atari8_mpt_init.c "$out/bus-clock.o" \
     src/decoders/retro/atari8/atari8_mpt_pcm.c src/decoders/retro/atari8/atari8_core.c \
     src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/init"
 "$out/init"
@@ -236,7 +248,7 @@ init_ref=${MPT_INIT_REFERENCE_DIR:-${MPT_SEQUENCE_REFERENCE_DIR:-${MPT_REFERENCE
 if [ -n "$init_ref" ]; then
     "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
         -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
-        tests/probe_atari8_mpt_init_reference.c src/decoders/retro/atari8/atari8_mpt_init.c \
+        tests/probe_atari8_mpt_init_reference.c src/decoders/retro/atari8/atari8_mpt_init.c "$out/bus-clock.o" \
         src/decoders/retro/atari8/atari8_mpt_pcm.c src/decoders/retro/atari8/atari8_machine.c \
         src/decoders/retro/atari8/atari8_cpu.c src/decoders/retro/atari8/atari8_core.c \
         src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/init-reference"
@@ -251,7 +263,7 @@ if [ -n "$sequence_ref" ]; then
         src/decoders/retro/atari8/atari8_mpt_sequence.c \
         src/decoders/retro/atari8/atari8_mpt_envelope.c \
         src/decoders/retro/atari8/atari8_mpt_instrument.c \
-        src/decoders/retro/atari8/atari8_mpt_init.c src/decoders/retro/atari8/atari8_mpt_control_clock.c \
+        src/decoders/retro/atari8/atari8_mpt_init.c "$out/bus-clock.o" src/decoders/retro/atari8/atari8_mpt_control_clock.c \
         src/decoders/retro/atari8/atari8_mpt_instrument_clock.c src/decoders/retro/atari8/atari8_mpt_play_pcm.c \
         src/decoders/retro/atari8/atari8_mpt_engine_pcm.c src/decoders/retro/atari8/atari8_mpt_pcm.c \
         src/decoders/retro/atari8/atari8_mpt_engine.c "$out/order-kernel.o" "$out/pattern-kernel.o" "$out/modulate.o" "$out/envelope-kernel.o" \

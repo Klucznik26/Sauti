@@ -30,7 +30,7 @@ int main(void)
     for(unsigned i=0;i<32;i+=2){p[i]=0xaf;p[i+1]=7;}p[40]=255;
     unsigned configurations=0,reads=0,stops=0;uint64_t frames=0;
     const unsigned rates[]={8000,44100,192000};
-    for(unsigned variant=0;variant<2;++variant)for(unsigned ntsc=0;ntsc<2;++ntsc)
+    for(unsigned refresh=0;refresh<2;++refresh)for(unsigned variant=0;variant<2;++variant)for(unsigned ntsc=0;ntsc<2;++ntsc)
     for(unsigned rate=0;rate<3;++rate)for(unsigned nonlinear=0;nonlinear<2;++nonlinear){
         module.variant=(Atari8MptVariant)variant;
         Atari8MptEngine e[2];Atari8MptControlClock clocks[2]={{0},{0}};Atari8MptPcm audio[2];
@@ -38,7 +38,7 @@ int main(void)
             CHECK(atari8_mpt_engine_open(&e[j],&module,0,100)==ATARI8_MPT_OK);
             CHECK(atari8_mpt_pcm_open(&audio[j],rates[rate],ntsc,true,nonlinear)==ATARI8_MPT_OK);
         }
-        Atari8MptPlaySchedule schedule={0,1,0x503,0x9c6,0xa05};
+        Atari8MptPlaySchedule schedule={0,1,0x503,0x9c6,0xa05,refresh!=0};
         failure(&e[0],&clocks[0],&audio[0],&schedule,ATARI8_MPT_BAD_FORMAT);
         for(unsigned call=0;;++call){
             CHECK(call<100);

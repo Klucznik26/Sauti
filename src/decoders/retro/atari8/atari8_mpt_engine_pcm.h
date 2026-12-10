@@ -8,7 +8,8 @@ typedef struct {
 } Atari8MptEngineTiming;
 /* Private MPT/MPD engine-to-PCM bridge. The caller supplies the first bus
  * write's absolute ending edge, end of the interval, original PLAY layout
- * and RANDOM/bass inputs. Relative write timing is computed natively.
+ * and RANDOM/bass inputs. Relative write timing is raw CPU time, without
+ * refresh. Use the autonomous PLAY scheduler for refreshed bus timing.
  * Does NOT predict first-write latency, INIT, IRQ or RANDOM read times.
  * Drain audio before the next call via atari8_mpt_pcm_read. Successful calls
  * publish engine, queue and frame together. Failures leave all unchanged;

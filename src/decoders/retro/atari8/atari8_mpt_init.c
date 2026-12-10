@@ -1,4 +1,5 @@
 #include "atari8_mpt_init.h"
+#include "atari8_cpu_clock.h"
 static unsigned cross(uint16_t base,int after,int target)
 { return ((uint16_t)(base+after)>>8)!=((uint16_t)(base+target)>>8); }
 static unsigned indexed(uint16_t address,unsigned index)
@@ -39,6 +40,24 @@ Atari8MptResult atari8_mpt_init_queue(Atari8MptPcm *audio,unsigned command,
     Atari8MptInitFrame frame;
     Atari8MptResult r=atari8_mpt_init_plan(command,module_address,init_address,entry,&frame);
     if(r!=ATARI8_MPT_OK)return r;
+    Atari8MptPcm next=*audio;
+    r=atari8_mpt_pcm_queue(&next,frame.writes,9,frame.end_cycle);
+    if(r!=ATARI8_MPT_OK)return r;
+    *audio=next;*out=frame;return ATARI8_MPT_OK;
+}
+Atari8MptResult atari8_mpt_init_queue_refresh(Atari8MptPcm *audio,unsigned command,
+    uint16_t module_address,uint16_t init_address,uint64_t entry,Atari8MptInitFrame *out)
+{
+    if(!audio||!out||entry<audio->cycle)return ATARI8_MPT_BAD_FORMAT;
+    Atari8MptInitFrame frame;
+    Atari8MptResult r=atari8_mpt_init_plan(command,module_address,init_address,0,&frame);
+    if(r!=ATARI8_MPT_OK)return r;
+    uint32_t phase=(uint32_t)(entry%114u);
+    uint64_t end=sauti_atari8_cpu_clocks(phase,(uint32_t)frame.end_cycle);
+    if(entry>UINT64_MAX-end)return ATARI8_MPT_LIMIT;
+    for(unsigned i=0;i<9;++i)
+        frame.writes[i].cycle=entry+sauti_atari8_cpu_clocks(phase,(uint32_t)frame.writes[i].cycle);
+    frame.end_cycle=entry+end;
     Atari8MptPcm next=*audio;
     r=atari8_mpt_pcm_queue(&next,frame.writes,9,frame.end_cycle);
     if(r!=ATARI8_MPT_OK)return r;

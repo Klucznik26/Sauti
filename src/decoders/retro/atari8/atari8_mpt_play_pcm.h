@@ -5,6 +5,7 @@
 typedef struct {
     uint64_t entry_cycle,interval_end; /* interval_end=0: drain through RTS. */
     uint16_t play_address,bass_low_address,bass_high_address;
+    bool refresh; /* Display-disabled ANTIC refresh, nine stalls per line. */
 } Atari8MptPlaySchedule;
 typedef struct {
     Atari8MptEngineFrame frame;
@@ -18,7 +19,9 @@ typedef struct {
  * plus optional idle tail. interval_end must cover RTS; entry may follow the
  * previous interval. Drain via atari8_mpt_pcm_read before calling again.
  * Inputs/output must be disjoint; all changes commit together. EOF may only
- * publish finite sequence-end metadata. No refresh/DMA/IRQ/host JSR, automatic
+ * publish finite sequence-end metadata. Optional headless refresh maps every
+ * write/read/RTS independently from entry, without accumulating rounding.
+ * No video DMA/WSYNC/IRQ/host JSR, automatic
  * INIT, whole-song scheduling, seek API or MD1/MD2 support. */
 Atari8MptResult atari8_mpt_play_pcm_step(Atari8MptEngine *engine,
     Atari8MptControlClock *clock,Atari8MptPcm *audio,

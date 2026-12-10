@@ -1,8 +1,13 @@
 #include "atari8_mpt_play_pcm.h"
 #include "atari8_mpt_instrument_clock.h"
 #include "atari8_mpt_init.h"
+#include "atari8_cpu_clock.h"
 static unsigned indexed(uint16_t address,unsigned index)
 { return (address&255u)+index>255u; }
+static uint64_t elapsed(const Atari8MptPlaySchedule *schedule,uint32_t cycles)
+{
+    return schedule->refresh?sauti_atari8_cpu_clocks((uint32_t)(schedule->entry_cycle%114u),cycles):cycles;
+}
 static void advance(Atari8Core *core,uint64_t cycles)
 {
     while(cycles){
@@ -40,13 +45,15 @@ Atari8MptResult atari8_mpt_play_pcm_step(Atari8MptEngine *engine,
         if(r!=ATARI8_MPT_OK)return r;
         latency+=instrument.first_write_cycle;
     }
-    if(schedule->entry_cycle>UINT64_MAX-latency)return ATARI8_MPT_LIMIT;
-    result.first_write_cycle=schedule->entry_cycle+latency;
+    if(latency>UINT32_MAX)return ATARI8_MPT_LIMIT;
+    uint64_t first=elapsed(schedule,(uint32_t)latency);
+    if(schedule->entry_cycle>UINT64_MAX-first)return ATARI8_MPT_LIMIT;
+    result.first_write_cycle=schedule->entry_cycle+first;
     /* All RANDOM reads precede this call's first POKEY write. A copy can
      * predict polynomial state without consuming PCM or changing live audio. */
     Atari8Core random_core=audio->core;uint64_t cursor=audio->cycle;
     for(int ch=3;ch>=0;--ch)if(instrument.random_cycle[ch]){
-        uint64_t cycle=schedule->entry_cycle+control.cycles+instrument.random_cycle[ch];
+        uint64_t cycle=schedule->entry_cycle+elapsed(schedule,control.cycles+instrument.random_cycle[ch]);
         if(cycle<cursor||cycle>=result.first_write_cycle)return ATARI8_MPT_BAD_FORMAT;
         advance(&random_core,cycle-cursor);cursor=cycle;
         result.random_cycle[ch]=cycle;
@@ -60,14 +67,16 @@ Atari8MptResult atari8_mpt_play_pcm_step(Atari8MptEngine *engine,
         schedule->bass_low_address,schedule->bass_high_address,offsets);
     if(r!=ATARI8_MPT_OK)return r;
     unsigned last=result.frame.write_count-1u;
-    uint64_t tail=offsets[last]+(control.stop_entry?10u:6u);
-    if(result.first_write_cycle>UINT64_MAX-tail)return ATARI8_MPT_LIMIT;
-    result.return_cycle=result.first_write_cycle+tail;
+    uint64_t cpu_end=latency+offsets[last]+(control.stop_entry?10u:6u);
+    if(cpu_end>UINT32_MAX)return ATARI8_MPT_LIMIT;
+    uint64_t duration=elapsed(schedule,(uint32_t)cpu_end);
+    if(schedule->entry_cycle>UINT64_MAX-duration)return ATARI8_MPT_LIMIT;
+    result.return_cycle=schedule->entry_cycle+duration;
     uint64_t end=schedule->interval_end?schedule->interval_end:result.return_cycle;
     if(end<result.return_cycle)return ATARI8_MPT_BAD_FORMAT;
     Atari8MptPcmEvent events[10];
     for(unsigned i=0;i<result.frame.write_count;++i)
-        events[i]=(Atari8MptPcmEvent){result.first_write_cycle+offsets[i],
+        events[i]=(Atari8MptPcmEvent){schedule->entry_cycle+elapsed(schedule,(uint32_t)(latency+offsets[i])),
             result.frame.writes[i].address,result.frame.writes[i].value};
     Atari8MptPcm queued=*audio;
     r=atari8_mpt_pcm_queue(&queued,events,result.frame.write_count,end);

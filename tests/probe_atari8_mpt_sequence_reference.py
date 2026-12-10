@@ -5,6 +5,7 @@ No external player/music bytes are bundled. Assemble the original mpt.asx
 separately with xasm -o mpt.obx -t mpt.labels. Sampler stays disabled.
 """
 import argparse
+import os
 from pathlib import Path
 import random
 import re
@@ -235,6 +236,8 @@ def main():
                 raise SystemExit(f'missing native instrument timing check:\n{result.stdout}')
             if a and 'PASS: native MPT/MPD PLAY PCM:' not in result.stdout:
                 raise SystemExit(f'missing native PLAY PCM/RANDOM check:\n{result.stdout}')
+            if a and 'MPT_ENGINE_PCM_REFRESH' in os.environ and 'PASS: native MPT/MPD refresh clock:' not in result.stdout:
+                raise SystemExit(f'missing native refresh timing check:\n{result.stdout}')
             if prefix:
                 control_calls += int(prefix.group(1)); control_cycles += int(prefix.group(2))
             pcm_match = re.search(r'original MPT/MPD engine PCM: (\d+) frames', result.stdout)

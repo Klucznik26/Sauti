@@ -5,6 +5,7 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_sequence.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_play_pcm.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_init.h"
+#include "../src/decoders/retro/atari8/atari8_cpu_clock.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_control_clock.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_instrument_clock.h"
 #include "../src/decoders/retro/atari8/atari8_machine.h"
@@ -24,6 +25,8 @@ static void capture_pcm(void *user,const int16_t frame[2])
     t->samples[t->count][0]=frame[0];t->samples[t->count++][1]=frame[1];
 }
 static unsigned symbols[SYMBOLS];
+static uint64_t elapsed(bool refresh,uint64_t entry,uint32_t cpu)
+{return refresh?sauti_atari8_cpu_clocks((uint32_t)(entry%114u),cpu):cpu;}
 typedef struct {
     Atari8Machine *machine;
     bool seen[4]; uint8_t action[4],parameter[4],random[4];
@@ -128,9 +131,10 @@ static void native_init_sound(Atari8Machine *m,Atari8MptPcm *audio,
     EffectTrace trace={0};trace.machine=m;
     m->observe_pokey_write=observe_write;m->observer_context=&trace;
     Atari8MptInitFrame plan;
-    CHECK(atari8_mpt_init_queue(audio,command,module,(uint16_t)symbols[INIT],m->master_cycles,&plan)==ATARI8_MPT_OK);
+    CHECK((m->sap_host_scheduled?atari8_mpt_init_queue_refresh:atari8_mpt_init_queue)(audio,command,module,(uint16_t)symbols[INIT],m->master_cycles,&plan)==ATARI8_MPT_OK);
     m->cpu.a=(uint8_t)command;m->cpu.x=(uint8_t)x;m->cpu.y=(uint8_t)y;
     CHECK(atari8_machine_call(m,(uint16_t)symbols[INIT],200000)==ATARI8_MACHINE_OK);
+    CHECK(!m->sap_host_scheduled||m->refresh_stalls>0);
     CHECK(plan.end_cycle==m->master_cycles&&trace.write_count==9);
     for(unsigned i=0;i<9;++i)CHECK(plan.writes[i].cycle==trace.cycles[i]&&
         plan.writes[i].address==trace.writes[i].address&&!trace.writes[i].value);
@@ -151,6 +155,7 @@ int main(int argc,char **argv)
     size_t size,player_size; uint8_t *data=read_file(argv[4],&size),*player=read_file(argv[1],&player_size);
     labels(argv[2]);
     Atari8Mpt module; CHECK(atari8_mpt_parse(data,size,variant,&module)==ATARI8_MPT_OK);
+    bool refresh=getenv("MPT_ENGINE_PCM_REFRESH")!=NULL;
     bool combined=variant==ATARI8_MPT_MPT || variant==ATARI8_MPT_MPD;
     Atari8MptSequence seq; CHECK(atari8_mpt_sequence_open(&seq,&module,start,count)==ATARI8_MPT_OK);
     if (finite) CHECK(atari8_mpt_sequence_set_end_policy(&seq,ATARI8_MPT_END_TRACK0)==ATARI8_MPT_OK);
@@ -179,6 +184,7 @@ int main(int argc,char **argv)
          * Start both renderers clean, then predict INIT's sound natively. */
         CHECK(atari8_machine_init(m,ntsc,false,rate,true,NULL,NULL));
         if(ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m->pcm,rate,1,true));
+        m->sap_host_scheduled=refresh;
         load_player(m,player,player_size);load_music(m,&module);
         CHECK(atari8_mpt_pcm_open(&audio,rate,ntsc,true,false)==ATARI8_MPT_OK);
         native_init_sound(m,&audio,0,module.load_address>>8,module.load_address&255u,module.load_address);
@@ -216,7 +222,7 @@ int main(int argc,char **argv)
         if (r==ATARI8_MPT_EOF && seq.end_reason==ATARI8_MPT_ENDED_TRACK0) {
             if (combined) {
                 Atari8MptPlayFrame end_frame;
-                Atari8MptPlaySchedule end_schedule={audio.cycle,0,(uint16_t)symbols[PLAY],0,0};
+                Atari8MptPlaySchedule end_schedule={audio.cycle,0,(uint16_t)symbols[PLAY],0,0,refresh};
                 CHECK(atari8_mpt_play_pcm_step(&engine,&play_clock,&audio,NULL,&end_schedule,&end_frame)==ATARI8_MPT_EOF);
                 CHECK(!memcmp(&engine.sequence,&seq,sizeof seq));
             }
@@ -235,13 +241,15 @@ int main(int argc,char **argv)
         memset(&effects,0,sizeof effects); effects.machine=m;
         uint64_t start_cycle=m->master_cycles;
         CHECK(atari8_machine_call(m,(uint16_t)symbols[PLAY],200000)==ATARI8_MACHINE_OK);
+        CHECK(!combined||!refresh||m->refresh_stalls>0);
         if(combined){
             CHECK(effects.control_entries==1&&effects.control_stop==measured.stop_entry);
-            if(effects.control_cycle-start_cycle!=measured.cycles)
+            uint64_t prefix=elapsed(refresh,start_cycle,measured.cycles);
+            if(effects.control_cycle-start_cycle!=prefix)
                 fprintf(stderr,"control call=%u native=%u CPU=%llu order=%u row=%u stop=%u\n",i,measured.cycles,
                     (unsigned long long)(effects.control_cycle-start_cycle),frame.pattern_started,frame.row_decoded,frame.stopped);
-            CHECK(effects.control_cycle-start_cycle==measured.cycles);
-            CHECK(control_clock.sample_owner==m->ram[symbols[SAMPLE_OWNER]]);control_cycles+=measured.cycles;
+            CHECK(effects.control_cycle-start_cycle==prefix);
+            CHECK(control_clock.sample_owner==m->ram[symbols[SAMPLE_OWNER]]);control_cycles+=prefix;
         }
         if (effects.write_count) {
             CHECK(effects.cycles[0]>start_cycle);
@@ -264,14 +272,14 @@ int main(int argc,char **argv)
             if(!frame.stopped){
                 Atari8MptInstrumentTime predicted;
                 CHECK(atari8_mpt_instrument_clock(&engine.instrument,&frame,(uint16_t)symbols[PLAY],&predicted)==ATARI8_MPT_OK);
-                compare(i,4,"instrument-first-write",predicted.first_write_cycle,(unsigned)(effects.cycles[0]-effects.control_cycle));
-                for(unsigned ch=0;ch<4;++ch)compare(i,ch,"random-cycle",predicted.random_cycle[ch],
+                compare(i,4,"instrument-first-write",(unsigned)elapsed(refresh,effects.control_cycle,predicted.first_write_cycle),(unsigned)(effects.cycles[0]-effects.control_cycle));
+                for(unsigned ch=0;ch<4;++ch)compare(i,ch,"random-cycle",(unsigned)elapsed(refresh,effects.control_cycle,predicted.random_cycle[ch]),
                     effects.random_cycles[ch]?(unsigned)(effects.random_cycles[ch]-effects.control_cycle):0);
             }
             Atari8MptEngineFrame native;
             CHECK(effects.write_count>0);
             Atari8MptPlaySchedule schedule={start_cycle,grid?deadline:0,
-                (uint16_t)symbols[PLAY],(uint16_t)symbols[BASS_LOW],(uint16_t)symbols[BASS_HIGH]};
+                (uint16_t)symbols[PLAY],(uint16_t)symbols[BASS_LOW],(uint16_t)symbols[BASS_HIGH],refresh};
             Atari8MptPlayFrame played;
             CHECK(atari8_mpt_play_pcm_step(&engine,&play_clock,&audio,&bass,&schedule,&played)==ATARI8_MPT_OK);
             CHECK(played.first_write_cycle==effects.cycles[0]&&played.return_cycle==original_return);
@@ -296,7 +304,7 @@ int main(int argc,char **argv)
                 compare(seq.calls,j,"write-address",native.writes[j].address,effects.writes[j].address);
                 compare(seq.calls,j,"write-value",native.writes[j].value,effects.writes[j].value);
                 CHECK(effects.cycles[j]>=effects.cycles[0]);
-                compare(seq.calls,j,"relative-cycle",relative_cycles[j],(unsigned)(effects.cycles[j]-effects.cycles[0]));
+                compare(seq.calls,j,"relative-cycle",(unsigned)elapsed(refresh,effects.cycles[0],relative_cycles[j]),(unsigned)(effects.cycles[j]-effects.cycles[0]));
             }
             ordered_writes+=native.write_count; ++engine_calls;
             instrument=engine.instrument; registers=native.registers;
@@ -351,6 +359,7 @@ int main(int argc,char **argv)
             (unsigned long long)span_min,(unsigned long long)span_max);
     if (seq.end_reason==ATARI8_MPT_ENDED_TRACK0)
         puts("Finite track boundary: original code beyond the boundary was not executed; no driver-stop claim.");
+    if(combined&&refresh)puts("PASS: native MPT/MPD refresh clock: INIT/PLAY/STOP, writes, own RANDOM and return on refreshed machine");
     if(combined)puts("PASS: native MPT/MPD PLAY PCM: predicted writes/RTS, own timed RANDOM, no observed timing inputs");
     if(combined)puts("PASS: native MPT/MPD instrument clock: first SKCTL and RANDOM read times");
     if(combined)printf("PASS: native MPT/MPD control prefix: %llu calls / %llu cycles, R5/STOP and retained sample-owner branch\n",

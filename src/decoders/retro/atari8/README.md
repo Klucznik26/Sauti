@@ -6664,3 +6664,36 @@ sessions and adapter PCM/seek/reset/EOF. The original MD1/MD2 sampler gate
 also passes, including 136832 exact MD2 PCM frames. Final PLP/RTI/reset
 edge tests pass separately; old-CPU assertion 2 remains a verified negative
 control. Script syntax and whitespace checks pass.
+
+### Native MPT/MPD headless refresh timing — 2026-12-10
+
+New NASM `sauti_atari8_cpu_clocks` and portable C kernels map CPU cycles to
+master time, skipping the machine's nine refresh slots per 114 clocks.
+They select the final consumed CPU slot, without trailing stalls. Private
+PLAY `schedule.refresh` maps writes, RANDOM reads, STOP and RTS from one
+entry time; `atari8_mpt_init_queue_refresh` does the same for INIT 0/1/2.
+Raw-clock APIs remain for diagnostics. Core/PCM scheduling still commits
+transactionally; native RANDOM values are sampled at the mapped times.
+
+The kernel passes 7671104 scalar/differential/rank/composition cases,
+including every entry phase and large uint32 counts. PLAY's two-mode
+contract covers 48 configurations / 409528 PCM frames / 960 scalar RANDOM
+reads, chunking, reopen, gaps, STOP/EOF and failures. The refreshed original
+player oracle checks 606 cases / 140284 MPT/MPD calls / 777161 exact PCM
+frames on NASM, or 779304 with portable kernels and relocated code. INIT
+passes 6912 relocated and 684 additional PAL/NTSC entry-phase cases plus
+2162 PCM frames. Both kernel sets pass all 256 ORG phases (1024 cases /
+13312 calls) and a 12-configuration / 935672-frame PCM grid. A 574-case raw
+clock regression also passes.
+
+Set `MPT_ENGINE_PCM_REFRESH=1` with the existing MPT reference/grid/ORG
+commands; scripts require the refresh oracle marker. This verifies the
+shared headless machine model, not physical video-DMA arbitration or IRQ/
+WSYNC. MD1/MD2 sample scheduling, automatic whole-song/API/seek work remain.
+See the [MPT plan](../../../../docs/MPT_COMPLETENESS_PLAN.md) for reproduction.
+
+Both native and PORTABLE=1 MPT gates pass ASan/UBSan/leak checks. Final
+INIT/PLAY probes assert actual machine refresh stalls, not only oracle
+mode selection; final NASM tests cover UINT32_MAX at every entry phase.
+Script syntax and whitespace checks pass. Shared CPU/POKEY/PCM code is
+unchanged in this milestone.
