@@ -1567,3 +1567,31 @@ Walidacja: pełna bramka SAP z fastdispatch, fastirqst i slowinit — PASS
 pod ASan/UBSan i kontrolą wycieków, w tym 200 równoległych sesji oraz
 publiczny adapter PCM/seek/reset/repeat. Składnia skryptu i
 `git diff --check` bez błędów. Ten etap zmienia tylko testy i dokumentację.
+
+### Wspólny POKEY: atomowa odmowa SKCTL na granicy zmiany trybu (2026-12-11)
+
+Kontrola interakcji trybów ujawniła naruszenie kontraktu prywatnego API:
+odrzucony zapis SKCTL kasował `same_clock_join` przed walidacją wartości.
+Stan ten przechowuje wcześniejsze liczniki po przejściu wolnych niezależnych
+timerów na szybką połączoną parę i jest potrzebny przy zmianie AUDCTL w tym
+samym cyklu. Zapis zakończony `false` zmieniał zatem stan sterowania,
+mimo pozostawienia samych rejestrów audio bez zmian. Kasowanie przeniesiono
+za walidację, bez zmian zachowania akceptowanych zapisów i zegarów.
+
+Test obejmuje 3704 odmowy IRQEN/SKCTL: obie pary timerów, oba wolne dzielniki,
+PAL/NTSC i wszystkie niedozwolone wartości obu rejestrów. Stan graniczny
+powstaje przez zwykłe zapisy i taktowanie, bez wstrzykiwania prywatnych flag.
+Po odmowie porównuje cały stan z kopią bez zapisu, wykonuje odwrotne
+przełączenie AUDCTL i porównuje kolejne 128 cykli. Stary rdzeń zawodzi
+na porównaniu stanu tuż po odmowie; poprawiony przechodzi pod ASan/UBSan.
+
+To poprawka atomowości prywatnego rdzenia, nie dodanie serial IRQ/two-tone
+ani dowód dokładnego sprzętowego czasowania zmiany trybu. Nie promuje
+eksperymentalnych flag STIMER/slow IRQ. Nadal obowiązują wcześniej opisane
+ograniczenia pełnych utworów, sprzętowego PCM i MD1/MD2.
+
+Walidacja: pełna równoległa bramka pięciu rodzin z oryginalnymi AcidSAP
+fastirqst/slowinit/fastdispatch — PASS pod ASan/UBSan i kontrolą wycieków.
+Dodatkowo 24 przypadki RMT dały 3072 zgodne migawki z oryginalnym playerem
+oraz 24 wejścia publicznego PCM/seek. `git diff --check` dla plików etapu
+bez błędów. Równoległe zmiany Opus pozostawiono poza tym etapem.

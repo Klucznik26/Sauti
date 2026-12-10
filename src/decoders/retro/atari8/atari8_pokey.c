@@ -765,7 +765,6 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         return true;
     }
     if (reg == 15) {
-        p->same_clock_join=0;
         /* Support the force-break two-tone mode with the serial clock
          * disabled. Other serial modes remain unsupported. */
         /* $20 selects a serial clock but also holds the keyboard/slow
@@ -777,6 +776,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         if ((value & 0x78u) != 0 && (value & 0xf8u) != 0x88u &&
             (value & 0x78u) != 0x10u && value != 0x20u)
             return false;
+        p->same_clock_join=0;
         bool was_initializing=!(p->skctl&3u);
         if (!was_initializing && !(value&3u) && !p->experimental_slow_irq) {
             /* Slow pulses due within two raw clocks, as well as pulses

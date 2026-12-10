@@ -1,6 +1,7 @@
 #include "../src/decoders/retro/atari8/atari8_pokey.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #expr); \
@@ -44,6 +45,45 @@ static void test_volume_and_rejection(void)
     CHECK(atari8_pokey_level(&p) == 45);
     atari8_pokey_reset(&p, true);
     CHECK(atari8_pokey_level(&p) == 0);
+}
+
+/* A rejected mode must preserve pending same-clock join state as well as
+ * audible registers. Exercise real phase transitions, without injecting
+ * internal flags, then continue both machines through the reverse switch. */
+static void test_rejected_mode_transition(void)
+{
+    unsigned cases=0;
+    for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned slow=0;slow<2;++slow)
+    for(unsigned pair=0;pair<2;++pair){
+        Atari8Pokey joined;atari8_pokey_reset(&joined,ntsc!=0);
+        unsigned divider=slow?114u:28u,low=pair*2u;
+        uint8_t ctl=(uint8_t)(slow|(pair?0x28u:0x50u));
+        CHECK(atari8_pokey_write(&joined,8,(uint8_t)slow));
+        for(unsigned ch=0;ch<4;++ch){
+            CHECK(atari8_pokey_write(&joined,(uint8_t)(ch*2u),ch==low?6:2));
+            CHECK(atari8_pokey_write(&joined,(uint8_t)(ch*2u+1u),0xaf));
+        }
+        CHECK(atari8_pokey_write(&joined,9,0));
+        atari8_pokey_step(&joined,divider-1u);
+        CHECK(atari8_pokey_write(&joined,8,ctl));
+        CHECK(joined.same_clock_join==(1u<<pair));
+        for(unsigned reg=14;reg<=15;++reg)for(unsigned value=0;value<256;++value){
+            bool rejected=reg==14?(value&0xf8u)!=0:
+                ((value&0x78u)!=0&&(value&0xf8u)!=0x88u&&(value&0x78u)!=0x10u&&value!=0x20u);
+            if(!rejected)continue;
+            Atari8Pokey actual=joined,reference=joined;
+            CHECK(!atari8_pokey_write(&actual,(uint8_t)reg,(uint8_t)value));
+            CHECK(!memcmp(&actual,&reference,sizeof actual));
+            CHECK(atari8_pokey_write(&actual,8,(uint8_t)slow));
+            CHECK(atari8_pokey_write(&reference,8,(uint8_t)slow));
+            for(unsigned tick=0;tick<128;++tick){
+                atari8_pokey_step(&actual,1);atari8_pokey_step(&reference,1);
+                CHECK(!memcmp(&actual,&reference,sizeof actual));
+            }
+            ++cases;
+        }
+    }
+    printf("PASS: POKEY rejected IRQEN/SKCTL: %u natural pending-join cases, complete state and reverse-transition continuity\n",cases);
 }
 
 /* Volume-only writes must not reset the oscillator or its divider.
@@ -2650,7 +2690,7 @@ int main(void)
     test_short_pattern(1, "1000001110010001010111101101001", 31);
     test_waveforms();
     test_mixed_clocks();
-    test_volume_and_rejection();
+    test_volume_and_rejection(); test_rejected_mode_transition();
     test_mute_phase();
     test_audctl_independent_channels();
     test_linked_transition_output();

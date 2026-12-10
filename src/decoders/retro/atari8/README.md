@@ -6931,3 +6931,19 @@ IRQEN section, restoring its required SKCTL=3 and original library IRQ vector.
 Screen/OS setup and serial IRQ tests are not run. It verifies interrupt
 delivery beyond IRQST observation; it does not promote the experimental timing
 profile or claim serial IRQ, complete mode-switch timing or hardware PCM.
+
+### Atomic SKCTL rejection during timer mode changes (2026-12-11)
+
+Rejected SKCTL writes now preserve the pending same-clock join state as
+promised by `atari8_pokey_write`. Previously the join marker was cleared
+before validating serial-mode bits, affecting a subsequent same-cycle AUDCTL
+change. Clearing now occurs only after acceptance; accepted writes and
+default/experimental clock profiles retain their behavior.
+
+Mandatory tests exercise 3704 IRQEN/SKCTL rejections over both timer pairs,
+28/114 dividers, PAL/NTSC and all rejected values. Pending state is reached
+through normal register writes/clocks. Full-state equality after refusal,
+reverse AUDCTL transition and 128 subsequent clocks are checked against an
+uninterrupted copy. The old core fails the initial full-state assertion.
+This verifies the API rollback contract, not external hardware PCM or new
+serial/two-tone support.
