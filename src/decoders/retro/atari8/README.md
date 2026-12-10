@@ -6846,3 +6846,26 @@ The real spirit1.md2 window verifies 1000 refreshed SKCTL edges; it contains
 no RANDOM reads. Optional `MPT_MD2_INSTRUMENT_MATRIX=1` adds every action,
 modulation mode and parameters 0/7/15 to the original-player comparison.
 The existing NASM value kernels are reused without rewriting them.
+
+### Native full MD2 PLAY-to-PCM predictor (2026-12-10)
+
+Private `atari8_mpt_md2_play_pcm_step` now predicts the complete PLAY call:
+early percussion, SKCTL, four AUDF, AUDC0/1, AUDCTL and RTS, or the nine
+STOP clears. It samples its own POKEY copy at predicted RANDOM edges after
+applying any early drum write, without consuming live PCM. Actual profile
+addresses/tables are explicit; all player/audio/output changes commit together.
+Raw/headless refresh, optional idle tail and finite EOF metadata are supported.
+No observed write times, external RANDOM or imported CPU hardware state is
+needed. No allocation, automatic song INIT/PLAY/IRQ/sample interruption,
+whole-song seek/duration/subsongs or public MD2 adapter is claimed.
+
+Mandatory coverage: 48 configurations / 25108 PCM frames / 288 RANDOM reads,
+chunk invariance, gaps/tails, STOP/finite EOF, limits and transactional errors.
+The original-player oracle starts standalone playback audio clean through
+INIT 0/3/2/6, plans native PLAY before executing the CPU, and compares all
+writes/RTS/RANDOM/player state/PCM/hardware. Interleaved-half tests now use
+predicted PLAY timestamps, retaining their explicit intervention/input-state
+contract. Relocation checks 49152 calls / 289103 exact PCM frames across all
+256 code/header phases. Real spirit1.md2 checks 1000 refreshed calls / 8049
+writes / 1607 frames at 8 kHz. These are execution-time PCM windows without
+song-period gaps/sampler work between PLAY calls, not full-song recordings.

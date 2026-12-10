@@ -24,7 +24,7 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam publiczny adapter; domyślny interwał 156 linii | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
 | MD1 + D15 | `.md1` + `.d15` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i adapter publiczny |
 | MD1 + D8 | `.md1` + `.d8` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i walidacja nagrań |
-| MD2 + D8 | `.md2` + `.d8` | Układ, bank, oba głosy, wspólna para i sterowanie z instrumentami kanałów 0/1 | Pełny INIT, harmonogram, miks i PCM |
+| MD2 + D8 | `.md2` + `.d8` | Układ/bank, czasowane pary, natywny PLAY z własnym RANDOM i PCM, obie próbki oraz instrumenty 0/1 | Automatyczny harmonogram INIT/PLAY/IRQ, PCM całego utworu i publiczny adapter |
 | D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks całych utworów; ewentualny samodzielny odsłuch |
 
 MD2 + D15 jest odrzucane jako nieobsługiwana para. Bank dostarczony do
@@ -2464,3 +2464,94 @@ macierz instrumentów w każdej wersji przechodzi po 192 przypadki raw oraz
 ASan/UBSan z wykrywaniem wycieków, składnia skryptów i `git diff --check`
 bez błędów. Wspólnego sprzętu ani SAP/RMT/LZSS/VGM nie zmieniono; ich
 ostatnia wspólna bramka przeszła przy etapie mostu INIT→PCM MD2.
+
+## MD2: pełne natywne PLAY, własny RANDOM i PCM (2026-12-10)
+
+Prywatny `atari8_mpt_md2_play_pcm_step` łączy zegary sterowania/instrumentów,
+kontroler MD2 i renderer PCM. Przewiduje wszystkie zapisy PLAY i powrót RTS,
+łącznie z wcześniejszym D207=$18 przy wyzwoleniu perkusji, SKCTL, czterema
+AUDF, AUDC0/1 oraz AUDCTL. W MD2 pomija normalne zapisy AUDC2/3, ponieważ
+należą do samplera; uwzględnia inną gałąź zapisu AUDCTL. STOP korzysta z
+oryginalnego czasu INIC2 i dziewięciu malejących zerowań, z końcem na RTS.
+
+Nie przyjmuje czasów zapisów ani RANDOM z CPU. Kopia własnego POKEY dochodzi
+do przewidzianego wczesnego zapisu perkusji, aplikuje go, a następnie pobiera
+RANDOM na rzeczywistych przewidzianych krawędziach kanałów 1/0. Oryginalny
+stan audio/integratora nie jest przy tym konsumowany. Dopiero powodzenie
+kontrolera i całej kolejki publikuje razem player, próbki, instrumenty,
+audio oraz wynik. Brak danych pitch/DAC/basu, za krótki interwał, przepełnienie
+lub zajęta kolejka nie mogą opublikować części pierwszej nuty/zapisu.
+
+Profil jawnie dostarcza oryginalny PLAY, adresy nagłówka banku, tablic pitch
+i basu oraz same dane tablic. Bank musi odpowiadać obu głosom playera.
+Pozycja wejścia i opcjonalny koniec interwału pochodzą od wywołującego;
+zero końca oznacza RTS, dodatni może dodać bezczynny ogon. Refresh mapuje
+każdy odczyt/zapis/RTS z tej samej chwili wejścia, przez istniejący zegar NASM.
+Skończony EOF publikuje wyłącznie metadane końca sekwencji, bez kolejnego
+PLAY, zmiany próbek/instrumentów lub nowej kolejki PCM. Brak alokacji i CPU.
+
+To kompletne czasowane **wywołanie PLAY**, nadal nie automatyczny odtwarzacz
+całego MD2. Nie wybiera terminów PLAY ani miejsc przerwania samplera,
+nie wykonuje prologu/epilogu IRQ i wideo DMA, nie oferuje jeszcze seeku,
+długości/podutworów ani publicznego adaptera MD2. Wywołujący zachowuje i
+wznawia osobno model samplera wokół wywołania.
+
+Test obowiązkowy: 48 konfiguracji / 25108 ramek PCM / 288 odczytów RANDOM.
+Obejmuje obie ścieżki instrumentów (RANDOM/bas+filtry), raw/refresh,
+PAL/NTSC, 8/44.1/192 kHz i oba miksy. Sprawdza zapisy/RTS, przerwy,
+bezczynny ogon, porcje 1/257 ramek, STOP, skończony track0, limit, odmowę
+przepełnienia czasu/licznika PCM i brakujących danych oraz zachowanie
+stanu/wyniku przy odmowie. Testy startują po jawnym natywnym INIT samplera.
+
+Oracle oryginalnego playera wykonuje teraz pełny dispatcher INIT 6 zamiast
+bezpośredniego wejścia INIC8. Osobna natywna ścieżka audio rozpoczyna od
+czystego stanu i odtwarza dźwiękowe INIT 0/3/2/6, bez importowania POKEY lub
+integratora z CPU. Dla każdego PLAY natywny scheduler planuje całość PRZED
+wykonaniem oryginalnego kodu. Dopiero potem porównywane są wszystkie czasy,
+wartości i kolejność zapisów, RTS, własne odczyty RANDOM, cały stan playera,
+PCM oraz końcowy POKEY/integrator. Dotychczasowy oddzielny kontroler z
+obserwowanym RANDOM pozostaje dodatkowym wzorcem wartości.
+
+W trybie interwencji między połówkami pary używa wcześniejszej diagnostyki
+samplera z zadanym stanem wejścia i momentem interwencji, ale PLAY jest już
+przewidywane samodzielnie. Usunięto przekazywanie obserwowanych czasów PLAY
+do jego kolejki PCM. Rzeczywiste koszty prologu IRQ i automatyczny wybór
+miejsca przerwania pozostają poza tym testem.
+
+Macierz relokacji wymaga znacznika pełnego natywnego PLAY, nie tylko zegarów
+prefiksu: 6144 przypadki / 49152 wywołania / 24576 zapisów perkusji,
+43008 SKCTL i 24576 odczytów RANDOM, 289103 identyczne ramki PCM.
+Wszystkie 256 faz kodu/nagłówka, raw/refresh, PAL/NTSC i banki 2/16 slotów.
+Kontroluje też wszystkie końce RTS i dziewięć zapisów każdego STOP.
+
+Rzeczywisty spirit1.md2 + D8 przechodzi 1000 odświeżanych PLAY, 8049 zapisów
+oraz 1607 ramek PCM przy 8 kHz. To PCM czasu wykonywania samych wywołań,
+bez ramkowych przerw i samplera pomiędzy nimi; nie jest nagraniem całego
+utworu ani deklaracją jego długości. Wzorzec wykonania playera jest
+niezależny od natywnego schedulera, lecz używa wspólnego POKEY/PCM, więc
+nie dowodzi analogowej zgodności ze sprzętem.
+
+```sh
+MPT_INIT_REFERENCE_DIR=/path/to/player MPT_MD2_REFERENCE_DIR=/path/to/player MPT_MD2_HALF_PLAY_ONLY=1 MPT_MD2_REFRESH=1 make test-atari8-mpt
+PORTABLE=1 MPT_INIT_REFERENCE_DIR=/path/to/player MPT_MD2_REFERENCE_DIR=/path/to/player MPT_MD2_HALF_PLAY_ONLY=1 MPT_MD2_REFRESH=1 make test-atari8-mpt
+python3 tests/probe_atari8_mpt_md2_control_relocation.py build/mpt-regression/md2-melody-reference /path/to/6502/mpt.asx
+MPT_MD2_REFRESH=1 build/mpt-regression/md2-melody-reference /path/to/mpt.obx /path/to/mpt.labels /path/to/spirit1.md2 /path/to/spirit1.d8 --control-clock-only
+```
+
+Wspólne CPU/POKEY/PCM i pozostałe cztery rodziny pozostają bez zmian.
+
+Walidacja końcowa: pełna bramka pięciu rodzin RMT/SAP/LZSS/VGM/MPT z
+odświeżanym oryginalnym MD2 oraz pełna bramka MPT PORTABLE — PASS.
+Końcowe obowiązkowe przypadki, relokacja 49152 wywołań / 289103 ramek,
+rzeczywisty moduł i rozszerzone działania/modulacje przechodzą z NASM i C.
+Macierz działań daje 9580 zgodnych ramek raw / 10381 refresh. Interwencje
+PLAY między połówkami par sprawdzono przy 8/44.1/192 kHz: odpowiednio
+726/3981/17343 identyczne ramki w obu wersjach. Zmienione pełne wejście
+INIT 6 przesuwa fazę względem wcześniejszych sond wchodzących w INIC8
+bez dispatchera; nie jest to tolerancja błędu PCM.
+
+Końcowa sonda bierze moment wejścia PLAY z własnego `planned.cycle`;
+dodatkowo wymaga zgodności tej chwili z CPU, a nie seeduje jej z obserwacji.
+Stan audio/integratora standalone pozostaje natywny od czystego INIT.
+ASan/UBSan z wykrywaniem wycieków, składnia skryptów i `git diff --check`
+bez błędów. Wspólnego sprzętu ani kodu AyoOS nie zmieniono.
