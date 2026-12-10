@@ -31,7 +31,9 @@ void atari8_cpu_init(Atari8Cpu *c, Atari8CpuRead read, Atari8CpuWrite write,
 /* IRQ is level-sensitive and the instruction's sampled request is latched.
  * Bus callbacks supply timed edges. A rising request between steps is an
  * untimed boundary request (accepted immediately when I is clear).
- * NMI latches a rising assertion edge. */
+ * NMI latches a rising assertion edge. During BRK/IRQ entry it can select
+ * the NMI vector before the status-stack write; later edges remain pending.
+ * This is not a full pin-level NMI sampling/HALT model. */
 void atari8_cpu_set_irq(Atari8Cpu *c, bool asserted);
 void atari8_cpu_set_nmi(Atari8Cpu *c, bool asserted);
 /* Execute one instruction or service one interrupt. Returns cycles, or

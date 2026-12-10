@@ -128,9 +128,9 @@ valid BCD tests exhaust 40000 combinations, with selected NMOS flag and
 invalid-digit cases. Full invalid-BCD external validation is pending.
 All 151 official opcodes are now implemented, including ASL/LSR/ROL/ROR,
 INC/DEC, BRK and RTI. NMOS memory RMW emits old and new bus writes.
-IRQ level and NMI assertion edges are serviced at instruction boundaries;
-precise interrupt polling delays, vector hijacking, hardware RESET,
-undocumented opcodes and Atari bus integration remain pending.
+See the later CPU updates below for IRQ polling, NMI vector selection,
+undocumented opcodes and Atari bus integration. Full pin-level NMI timing
+and hardware RESET remain pending.
 No copied CPU code.
 Reference: https://www.dusted.dk/pages/c64/C64-programming/files/6502%20Instruction%20Set.html
 Tests use original synthetic instructions and bus traces. An external
@@ -6641,7 +6641,8 @@ checking the current line/I only at the next boundary. It handles old I
 for CLI/SEI/PLP, restored I for RTI and the earlier same-page taken-branch
 poll. A sampled request survives a later falling edge. Timed bus edges
 use this default CPU behavior; untimed external boundary requests retain
-the documented API. NMI boundary delivery/vector-hijack limitations remain.
+the documented API. Full pin-level NMI sampling remains outside the model;
+the later NMI vector-selection update below adds BRK/IRQ redirection.
 Semantics were checked against MAME's original NMOS opcode definitions and
 interrupt-sampling generator; no reference code is bundled.
 
@@ -6893,3 +6894,24 @@ registers/flags. It does not choose automatic PLAY deadlines, suspend arbitrary
 instructions or execute IRQ prologue/epilogue. Whole-song MD1/MD2 scheduling,
 public adapters and seek/reset/subsongs/duration remain open. The oracle uses
 the shared hardware renderer, not an independent hardware PCM recording.
+
+### NMOS NMI vector selection during BRK/IRQ (2026-12-10)
+
+The shared CPU now allows an edge-latched NMI during BRK/IRQ entry to
+redirect both vector reads to FFFA/FFFB. Selection occurs after pushing
+PC low and before pushing status, following MAME's Visual6502-verified
+[NMOS instruction sequence](https://github.com/mamedev/mame/blob/master/src/devices/cpu/m6502/om6502.lst).
+The original return PC and BRK B bit remain on the stack. Entry still takes
+seven bus cycles; no timer, PCM or instruction arithmetic changes.
+
+The mandatory SAP gate includes 112 cycle-injection cases across BRK/IRQ,
+NMI pulses/held lines and D/C flag combinations. Tests assert all seven bus
+addresses, writes, status/return PC, vector consistency, RTI and consumption
+of early NMI; late edges retain the existing boundary-delivery semantics.
+An already pending NMI wins over IRQ, a held line does not retrigger, and
+lowering/reasserting the line and reset are checked. The pre-change CPU
+fails this test at the vector-selection assertion.
+
+This improves the shared CPU's explicit NMI API. The SAP machine still
+does not deliver ANTIC NMI, and no new VBI/DLI support is claimed. Full
+pin-level NMI sampling, late-edge latency and HALT interactions remain open.

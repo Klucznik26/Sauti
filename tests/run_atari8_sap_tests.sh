@@ -22,7 +22,7 @@ src/decoders/retro/atari8/atari8_sapr.c"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 
 # Deliberate splitting of fixed source/flag lists, as in the RMT suite.
-for test in atari8_cpu atari8_cpu_irq atari8_machine atari8_sapb atari8_sapr; do
+for test in atari8_cpu atari8_cpu_irq atari8_cpu_nmi atari8_machine atari8_sapb atari8_sapr; do
     "$CC" $flags "tests/test_$test.c" $common -lm -o "$out/$test"
     "$out/$test"
 done

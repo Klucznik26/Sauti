@@ -1502,3 +1502,32 @@ i resetu również przechodzi osobno. Dodatkowa bramka MPT z oryginalnymi
 playerami MD1/MD2 potwierdza istniejące punkty przerwania i czasowanie
 samplerów, w tym 136832 zgodne ramki PCM MD2. Stary CPU nadal zawodzi na
 opisanej drugiej asercji. Składnia skryptu i `git diff --check` bez błędów.
+
+### SAP/wspólny CPU: przejęcie wektora BRK/IRQ przez NMI (2026-12-10)
+
+Domknięto część wcześniejszego ograniczenia CPU: NMI zatrzaśnięte podczas
+wejścia BRK/IRQ może teraz wybrać FFFA/FFFB zamiast FFFE/FFFF. Punkt wyboru
+jest po zapisie młodszego PC i przed zapisem statusu. Semantykę oparto na
+[sekwencji NMOS MAME](https://github.com/mamedev/mame/blob/master/src/devices/cpu/m6502/om6502.lst)
+zweryfikowanej z Visual6502. Nie skopiowano kodu referencyjnego. Pozostaje
+siedem cykli magistrali, oryginalny adres powrotu i bit B odpowiedni do
+BRK albo IRQ. Oba bajty wektora pochodzą z tego samego źródła.
+
+Nowy obowiązkowy `test_atari8_cpu_nmi.c` obejmuje 112 wstrzyknięć NMI
+na każdym z siedmiu cykli BRK/IRQ, impulsy i utrzymaną linię, kombinacje
+D/C. Sprawdza pełny ślad adresów i zapisów, stos/status, powrót RTI,
+jednokrotne zużycie wczesnego żądania i zachowanie późnego, priorytet
+NMI nad IRQ, nowe zbocze po obniżeniu linii i reset. Stary CPU zawodzi
+na asercji wyboru wektora; nowy test przechodzi pod ASan/UBSan.
+
+To poprawka jawnego API wspólnego CPU, a nie dodanie ANTIC NMI do SAP:
+maszyna SAP nadal nie dostarcza VBI/DLI. Późne zbocza zachowują dotychczasowe
+dostarczanie na granicy instrukcji. Dokładne próbkowanie NMI na pinach,
+opóźnienia późnych zboczy i interakcje HALT pozostają otwarte. Nie zmieniono
+POKEY, PCM, parserów ani harmonogramów poszczególnych rodzin.
+
+Walidacja: pełna równoległa bramka pięciu rodzin z oryginalnymi AcidSAP
+CPU timing, timerirq/granularity, fastirqst i slowinit — PASS pod
+ASan/UBSan i kontrolą wycieków. Przeszło także 24 porównania RMT
+z oryginalnym playerem (3072 migawki rejestrów) i 24 wejścia publicznego
+adaptera PCM/seek. `git diff --check` i składnia skryptu bez błędów.

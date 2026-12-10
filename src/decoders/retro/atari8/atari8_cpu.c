@@ -263,6 +263,13 @@ static void interrupt_vector(Atari8Cpu *c, uint16_t vector, bool brk)
 {
     push(c, (uint8_t)(c->pc >> 8));
     push(c, (uint8_t)c->pc);
+    /* NMOS chooses the vector before the status-stack write. An NMI
+     * captured during BRK/IRQ entry redirects both vector reads, while
+     * retaining the original return PC and BRK flag on the stack. */
+    if (vector==0xfffeu && c->nmi_pending) {
+        vector=0xfffa;
+        c->nmi_pending=false;
+    }
     push(c, (uint8_t)((c->p & ~ATARI8_CPU_B) | ATARI8_CPU_U |
                       (brk ? ATARI8_CPU_B : 0)));
     c->p |= ATARI8_CPU_I;
@@ -319,7 +326,7 @@ unsigned atari8_cpu_step(Atari8Cpu *c)
     c->stepping=true;c->irq_history=0;
     /* NMOS polls IRQ before the final cycle. This also sees the old I
      * flag for CLI/SEI/PLP and the restored flag for RTI. NMI retains
-     * edge-latched boundary delivery; vector hijacking is not modeled. */
+     * edge-latched boundary delivery and can redirect BRK/IRQ entry. */
     if (c->nmi_pending || c->irq_accepted) {
         uint16_t vector = c->nmi_pending ? 0xfffa : 0xfffe;
         c->nmi_pending = false;c->irq_accepted=false;
