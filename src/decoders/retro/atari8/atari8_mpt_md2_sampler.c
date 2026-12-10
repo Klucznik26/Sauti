@@ -1,4 +1,5 @@
 #include "atari8_mpt_md2_sampler.h"
+#include "atari8_antic.h"
 Atari8MptResult atari8_mpt_md2_sampler_open(Atari8MptMd2Sampler *s,
     const Atari8Mpt *module,const Atari8MptBank *bank)
 {
@@ -39,7 +40,7 @@ static bool advance(uint64_t *cycle,unsigned amount)
     *cycle+=amount;return true;
 }
 static unsigned vcount(uint64_t cycle,bool ntsc)
-{ return (unsigned)((cycle/114u%(ntsc ? 262u : 312u))/2u); }
+{ return atari8_antic_vcount(cycle-1u,ntsc); }
 /* CPX samples VCOUNT on its last bus cycle; each equal test loops via BEQ.
  * Bound is independent of song duration (one VCOUNT step is 228 cycles). */
 static bool wait_vcount(uint64_t *cycle,unsigned held,bool ntsc,unsigned crossing)

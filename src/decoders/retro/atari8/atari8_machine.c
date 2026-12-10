@@ -1,4 +1,5 @@
 #include "atari8_machine.h"
+#include "atari8_antic.h"
 #include <string.h>
 
 static bool io_address(uint16_t a)
@@ -141,8 +142,7 @@ static uint8_t bus_read(void *context, uint16_t a)
         if (m->sap_continuous && (reg==12u || reg==13u))
             return 0xff; /* deterministic idle approximation */
         if (reg == 11)
-            return (uint8_t)((m->master_cycles / 114u %
-                              (m->ntsc ? 262u : 312u)) / 2u);
+            return atari8_antic_vcount(m->master_cycles-1u,m->ntsc);
         if (reg == 15 && m->sap_host_scheduled)
             return (uint8_t)(m->antic_nmist | 0x1fu);
         if (reg == 10 || reg == 14)

@@ -1091,3 +1091,23 @@ ASan/UBSan i wykrywaniem wycieków. Po dostosowaniu MD1 przeszły dodatkowo
 bramki MPT natywna i PORTABLE=1 z bazowym oraz relokowanym playerem
 referencyjnym ($05EB). Składnia i git diff --check bez błędów. RMT, SAP R,
 LZSS oraz VGM/VGZ nie zmieniają własnych sekwencerów ani dekoderów danych.
+
+### SAP/MD2: wczesny VCOUNT i jednocyklowy koniec ramki (2026-12-10)
+
+Usunięto przybliżenie VCOUNT przez zwykłe dzielenie czasu na linie.
+Maszyna i sampler MD2 współdzielą fazę odczytu magistrali: przejście h=111,
+jednocyklowe 156 PAL / 131 NTSC i reset h=112. Test własny sprawdza
+130872 odczyty przez wszystkie lustra i dwa pełne przebiegi obu zegarów;
+niezależny AcidSAP sprawdza sześć wyników w 228 fazach PAL/NTSC. Na starym
+kodzie ten sam oracle odtwarza błąd d2=02 zamiast 03.
+
+MD2 otrzymał rozszerzone przypadki przy granicach ramki, zachowując
+transakcyjność i ograniczenia istniejących API. Szczegóły wzorca, wyników
+i odtworzenia w planie MPT. Natywny sekwencer RMT, dane SAP R, dekodery
+LZSS oraz VGM/VGZ i wspólny algorytm POKEY/PCM nie są zmieniane.
+
+Walidacja: pełna bramka pięciu rodzin z AcidSAP WSYNC/VCOUNT i oryginalnym
+MD2 — PASS (ASan/UBSan/wycieki). Dodatkowo po 40960 relokowanych przypadków
+par MD2 na wariancie natywnym i PORTABLE=1, z porównaniem odpowiednio
+272413 i 272405 próbek PCM; test PLAY pomiędzy połówkami potwierdza 16704
+próbki przy 192 kHz. Są to dowody fragmentów toru, nie pełnego utworu MD2.

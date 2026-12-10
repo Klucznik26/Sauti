@@ -40,6 +40,8 @@ typedef struct {
     uint64_t next_cycle; /* next K2 entry, or completion of final RTS */
 } Atari8MptMd2TimedPair;
 /* Uninterrupted original K2..K5 with K6 and VCOUNT polling, PAL/NTSC.
+ * VCOUNT is sampled at the last physical bus slot of each LDX/CPX,
+ * including the early h=111 transition and one-slot frame-end value.
  * Addresses describe the unmodified MPT 2.4 code layout and DAC table.
  * Assumes Y=0, decimal clear, fixed volume, no IRQ/DMA/PLAY intervention,
  * and no code/zero-page changes during the pair. Disabled drum loads still

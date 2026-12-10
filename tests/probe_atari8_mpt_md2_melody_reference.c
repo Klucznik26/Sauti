@@ -467,7 +467,7 @@ static void run_pair_pages(Atari8Machine *m,const Atari8Mpt *module,const Atari8
     PairTrace trace={0};m->observer_context=&trace;m->observe_pokey_write=observe_pair_write;
     unsigned cases=0;
     for(unsigned ntsc=0;ntsc<2;ntsc++)for(unsigned phase=0;phase<256;phase++)
-        for(unsigned path=0;path<4;path++)for(unsigned start=0;start<4;start++){
+        for(unsigned path=0;path<4;path++)for(unsigned start=0;start<10;start++){
             uint16_t code=(uint16_t)(0x3200u+phase),k6=(uint16_t)(code+72u);
             uint16_t lookup=(phase&1u)?0x30ffu:0x3000u;
             memcpy(m->ram+code,original,sizeof original);
@@ -492,7 +492,8 @@ static void run_pair_pages(Atari8Machine *m,const Atari8Mpt *module,const Atari8
             bool repeat=(start&1u)!=0;m->ram[sym[MODE]]=repeat?2:0;
             /* Isolate beam phase: CPU execution is counted normally after
              * this diagnostic timestamp seed; no analog/IRQ claim is made. */
-            const uint64_t entries[]={0,113,227,(ntsc?262u:312u)*114u-1u};
+            uint64_t frame=(ntsc?262u:312u)*114u;
+            const uint64_t entries[]={0,113,221,222,223,227,frame-7u,frame-6u,frame-5u,frame-1u};
             m->ntsc=ntsc!=0;m->master_cycles=entries[start];m->cpu.y=0;m->cpu.p&=(uint8_t)~8u;
             trace.count=0;uint64_t entry=m->master_cycles;
             if(!repeat)CHECK(atari8_machine_call(m,code,2000)==ATARI8_MACHINE_OK);

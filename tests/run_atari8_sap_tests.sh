@@ -27,9 +27,10 @@ for test in atari8_machine atari8_sapb atari8_sapr; do
     "$out/$test"
 done
 # Optional separately obtained AcidSAP binary; no upstream code is bundled.
-if [ -n "${ACIDSAP_WSYNC_FILE:-}" ]; then
+if [ -n "${ACIDSAP_WSYNC_FILE:-}${ACIDSAP_VCOUNT_FILE:-}" ]; then
     "$CC" $flags tests/probe_atari8_wsync_acid.c $common -lm -o "$out/wsync-acid"
-    "$out/wsync-acid" "$ACIDSAP_WSYNC_FILE"
+    if [ -n "${ACIDSAP_WSYNC_FILE:-}" ]; then "$out/wsync-acid" "$ACIDSAP_WSYNC_FILE"; fi
+    if [ -n "${ACIDSAP_VCOUNT_FILE:-}" ]; then "$out/wsync-acid" "$ACIDSAP_VCOUNT_FILE" vcount; fi
 fi
 "$CC" $flags -pthread tests/test_atari8_sap_threads.c $common -lm -o "$out/threads"
 "$out/threads"

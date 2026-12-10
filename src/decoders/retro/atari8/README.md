@@ -6317,3 +6317,31 @@ Validation: the five-family gate with AcidSAP passes ASan/UBSan/leak checks.
 After porting MD1, both native/base-player and portable/$05EB-player MPT
 gates pass, including the new short-RDY resumes. Script and whitespace
 checks pass. No POKEY oscillator or PCM integration algorithms changed.
+
+### Hardware VCOUNT phase in SAP and MD2 — 2026-12-10
+
+The shared headless ANTIC helper now exposes the next scanline value from
+physical slot 111, including the one-slot 156 PAL / 131 NTSC at frame end
+and reset on slot 112. Both machine bus reads and native MD2 polling use
+this rule, converting ending-edge timestamps to physical bus slots.
+The reference is [Altirra Hardware Reference 4.10](https://www.atari800xl.eu/docs/reference/altirra-hardware-reference-manual.pdf).
+
+Machine tests cover 130872 bus reads, all mirrors, two complete PAL/NTSC
+frames and large timestamps. The external AcidSAP VCOUNT measurement
+matches six hardware expectations at 228 entry phases; the same oracle
+fails the previous code with d2=02 instead of 03. Set ACIDSAP_VCOUNT_FILE
+to the separately obtained antic_vcount.sap when running the SAP gate.
+No external binary is bundled; only its measurement sections are run.
+
+MD2 phase tests now include 1904 native cases, and the relocated original
+pair oracle samples both sides of the early transition and frame rollover.
+The native PCM matrix now covers 311012 frames across 32 configurations.
+Whole-song INIT/IRQ scheduling and independent analog PCM remain open.
+This supersedes historical descriptions of VCOUNT as simple line division.
+
+Validation passes under ASan/UBSan/leak checks: the five-family gate with
+both AcidSAP probes, 40960 original relocated MD2 pair cases on native and
+portable builds, and exact PCM within each layout (272413 native / 272405
+portable-$05C2 frames at 8 kHz). Split/PLAY/resume also matches 16704 frames
+at 192 kHz; PLAY event times still come from the CPU observer. Script and
+whitespace checks pass. This remains a partial execution/PCM oracle.

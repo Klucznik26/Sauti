@@ -1524,3 +1524,54 @@ po dostosowaniu natywnego MD1 przeszła z bazowym playerem; PORTABLE=1
 przeszło także po relokacji playera pod $05EB, z identycznymi licznikami
 oryginalnego oracle. Nowe krótkie wznowienia również przeszły. Składnia
 skryptu i git diff --check bez błędów.
+
+## Faza VCOUNT wspólna dla SAP i MD2 (2026-12-10)
+
+Maszyna SAP oraz natywny sampler MD2 korzystają teraz z jednego prywatnego
+atari8_antic_vcount. Argumentem jest fizyczny slot magistrali; wywołania
+z granicy zakończenia LDX/CPX odejmują jeden cykl. Nowa wartość licznika
+jest widoczna od h=111, trzy cykle przed kolejną linią. Na ostatniej linii
+ramki h=111 zwraca jednorazowo 156 PAL / 131 NTSC, a h=112 już zero.
+Wcześniejszy model dzielenia czasu przez 228 pomijał oba zachowania.
+Reguła pochodzi z rozdziału 4.10
+[Altirra Hardware Reference Manual](https://www.atari800xl.eu/docs/reference/altirra-hardware-reference-manual.pdf).
+Obliczenie najpierw redukuje czas modulo ramki, bez przepełnienia uint64_t.
+
+Test maszyny odczytuje wszystkie 16 luster VCOUNT przez dwa pełne przebiegi
+PAL i NTSC: 130872 rzeczywiste odczyty callbacku magistrali. Osobny wzorzec
+przedziałów 228-cyklowych oraz kontrola wielkich timestampów sprawdzają
+fazę i zawijanie. Zewnętrzny AcidSAP potwierdza cztery wartości w środku
+ramki i dwie przy rollover dla 228 faz wejścia PAL/NTSC. Sekcje $200A..2043
+i $20DF..2113 są wykonywane bez zmiany instrukcji, z pominięciem wyłącznie
+inicjalizacji ekranu/OS i makr raportujących. Stary kod z commita c96deef1
+odtwarza błąd już w pierwszym przypadku: d2=02 zamiast oczekiwanego 03.
+Nie jest to tylko test zgodności nowej implementacji z własnym wzorcem.
+
+Natywna macierz par MD2 obejmuje teraz 1904 przypadki: pełne 228 faz oraz
+10 kolejnych wejść przy końcu ramki. Rozszerzony oracle przenosi oryginalną
+pętlę we wszystkie 256 faz położenia kodu i sprawdza dodatkowe początki
+wokół wczesnego przejścia oraz jednocyklowej wartości końca ramki. Zmiana
+wpływa na momenty DAC i PCM, bez zmiany wartości próbek ani kroku nuty.
+Macierz natywnego renderera potwierdza 311012 próbek w 32 konfiguracjach.
+Pełny INIT/IRQ, harmonogram PLAY i PCM całych utworów nadal wymagają pracy.
+
+Opcjonalny oracle sprzętowy jest dostępny przez:
+
+```sh
+ACIDSAP_VCOUNT_FILE=/path/to/AcidSAP/standalone/antic_vcount.sap make test-atari8-sap
+MPT_MD2_REFERENCE_DIR=/path/to/player MPT_MD2_PAIR_TIMING_ONLY=1 make test-atari8-mpt
+```
+
+Pliki referencyjne pozostają poza repozytorium. Obsługa DMA obrazu,
+pełnych przerwań ANTIC i różnic analogowych nie wynika z tej kontroli.
+
+Walidacja fazy VCOUNT: pełna bramka pięciu rodzin z obiema sondami AcidSAP
+i oryginalnym MD2 — PASS pod ASan/UBSan z wykrywaniem wycieków. Rozszerzony
+oracle par potwierdził 40960 relokowanych przypadków na dwóch bankach oraz
+272413 identycznych próbek PCM przy 8 kHz. Osobny test PLAY pomiędzy
+połówkami potwierdził 16704 próbki przy 192 kHz i końcowy stan POKEY/PCM.
+PORTABLE=1 z playerem pod $05C2 potwierdził ponownie 40960 przypadków i
+272405 próbek przy 8 kHz; inna liczba wynika z położenia kodu i czasu
+wykonania. PCM porównywano osobno w każdym położeniu, nie między nimi.
+Czasy zapisów PLAY nadal pochodzą z obserwatora CPU, nie z natywnej predykcji.
+Składnia skryptu i git diff --check bez błędów.

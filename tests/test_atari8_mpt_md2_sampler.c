@@ -118,7 +118,7 @@ int main(void)
     CHECK(atari8_mpt_md2_sampler_next(&s,volume,empty,&f)==ATARI8_MPT_OK && f.write_count==2);
     CHECK(f.writes[0].address==0xd205 && f.writes[0].value==0x1a && f.writes[1].address==0xd205 && f.writes[1].value==0x1c);
     unsigned timed_cases=0;
-    for (unsigned ntsc=0;ntsc<2;ntsc++) for(unsigned phase=0;phase<228;phase++)
+    for (unsigned ntsc=0;ntsc<2;ntsc++) for(unsigned phase=0;phase<238;phase++)
         for(unsigned path=0;path<4;path++) {
             CHECK(atari8_mpt_md2_sampler_open(&s,&module,&bank)==ATARI8_MPT_OK);
             CHECK(atari8_mpt_md2_melody_trigger(&s.melody,0,0x180)==ATARI8_MPT_OK);
@@ -128,7 +128,8 @@ int main(void)
             if(path==2){s.melody.address=0x90ff;s.melody.step=0x100;s.melody.end_page=0x91;}
             Atari8MptMd2Sampler expected=s;
             CHECK(atari8_mpt_md2_sampler_next(&expected,volume,empty,&f)==ATARI8_MPT_OK);
-            Atari8MptMd2PairTiming timing={phase,0x32e5,0x33f1,0x30ff,ntsc!=0,(phase&1u)!=0};
+            uint64_t entry=phase<228u?phase:(ntsc?262u:312u)*114u-10u+(phase-228u);
+            Atari8MptMd2PairTiming timing={entry,0x32e5,0x33f1,0x30ff,ntsc!=0,(phase&1u)!=0};
             Atari8MptMd2TimedPair timed,guarded;memset(&guarded,0xa5,sizeof guarded);timed=guarded;
             CHECK(atari8_mpt_md2_sampler_next_timed(&s,volume,empty,&timing,&timed)==ATARI8_MPT_OK);
             CHECK(!memcmp(&s,&expected,sizeof s) && timed.pair.write_count==f.write_count);
@@ -137,7 +138,7 @@ int main(void)
                 CHECK(timed.cycles[k]>timing.entry_cycle && timed.cycles[k]<timed.next_cycle);
                 if(k)CHECK(timed.cycles[k]>timed.cycles[k-1]);
             }
-            CHECK(timed.next_cycle>phase && timed.next_cycle<phase+1024u);
+            CHECK(timed.next_cycle>entry && timed.next_cycle<entry+1024u);
             saved=s;timing.entry_cycle=UINT64_MAX;timed=guarded;
             CHECK(atari8_mpt_md2_sampler_next_timed(&s,volume,empty,&timing,&timed)==ATARI8_MPT_LIMIT);
             CHECK(!memcmp(&s,&saved,sizeof s) && !memcmp(&timed,&guarded,sizeof timed));

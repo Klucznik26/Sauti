@@ -1,6 +1,8 @@
 #include "../src/decoders/retro/atari8/atari8_machine.h"
+#include "../src/decoders/retro/atari8/atari8_antic.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 
 typedef struct { uint64_t count; unsigned left, right; } Capture;
@@ -265,11 +267,37 @@ static void test_wsync_rdy(void)
     printf("PASS: WSYNC RDY: %u PAL/NTSC STA/RMW phase and refresh cases\n",cases);
 }
 
+static void test_vcount_phase(void)
+{
+    unsigned reads=0;
+    for(unsigned ntsc=0;ntsc<2;++ntsc) {
+        unsigned lines=ntsc?262u:312u,frame=lines*114u;
+        uint8_t expected[312u*114u]={0};
+        /* Independent reference waveform: 228 slots per value, transition
+         * three slots before the corresponding even scanline starts. */
+        for(unsigned value=1;value<lines/2u;++value)
+            memset(expected+value*228u-3u,(int)value,228u);
+        expected[frame-3u]=(uint8_t)(lines/2u);
+        expected[frame-2u]=expected[frame-1u]=0;
+        Atari8Machine m;CHECK(atari8_machine_init(&m,ntsc,false,48000,false,NULL,NULL));
+        for(unsigned cycle=0;cycle<frame*2u;++cycle) {
+            uint16_t address=(uint16_t)(0xd40bu+16u*(cycle%16u));
+            CHECK(m.cpu.read(m.cpu.bus,address)==expected[cycle%frame]);
+            CHECK(m.master_cycles==cycle+1u && m.status==ATARI8_MACHINE_OK);
+            ++reads;
+        }
+        const uint64_t edges[]={UINT64_MAX,UINT64_MAX-1u,UINT64_MAX-114u};
+        for(unsigned i=0;i<3;++i)CHECK(atari8_antic_vcount(edges[i],ntsc)!=255u &&
+            atari8_antic_vcount(edges[i],ntsc)==expected[edges[i]%frame]);
+    }
+    printf("PASS: VCOUNT: %u bus reads, all mirrors, PAL/NTSC full-frame phases and rollover\n",reads);
+}
+
 int main(void)
 {
     test_audio(false); test_audio(true); test_bus_cycle(); test_faults();
     test_indexed_pokey_store(); test_headless_video(); test_absent_expansion();
-    test_trace(); test_observers(); test_wsync_rdy();
+    test_trace(); test_observers(); test_wsync_rdy(); test_vcount_phase();
     puts("PASS: experimental Atari8 CPU/RAM/POKEY machine");
     return 0;
 }
