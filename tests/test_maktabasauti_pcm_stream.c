@@ -14,7 +14,9 @@
  *   9. wValidBitsPerSample: PCM calkowity zeruje dolne bity kontenera (wyrownanie do lewej, skala kontenera); float i G.711 bez maski.
  *      bits_per_sample WAV = precyzja; AIFF zostaje 0.
  *  10. chunk fact: niezerowa liczba ramek skraca data, a przy nieznanej dlugosci data sama ja ustala. Zero, fact krotszy niz 4 bajty
- *      i fact dluzszy niz dane nie wydluzaja. Fact za data (gdy fmt jest wczesniej) nie jest czytany. PCM probek bez zmian. */
+ *      i fact dluzszy niz dane nie wydluzaja. Fact za data (gdy fmt jest wczesniej) nie jest czytany. PCM probek bez zmian.
+ *  11. RF64 i BW64: ds64 podaje 64-bitowe rozmiary (0xFFFFFFFF) i sampleCount jak fact. Bez ds64 plik odpada. RIFF bez ds64
+ *      przy 0xFFFFFFFF zostaje strumieniem. Pole 32-bitowe data, gdy nie jest 0xFFFFFFFF, wygrywa z dataSize. */
 #define _POSIX_C_SOURCE 200809L
 #include "maktabasauti/maktabasauti.h"
 #include "maktabasauti/maktabasauti_codec.h"
@@ -86,11 +88,13 @@ static void bput(Buf *x, const void *p, size_t n) {
 static void b8(Buf *x, unsigned v) { uint8_t c = (uint8_t)v; bput(x, &c, 1); }
 static void l16(Buf *x, unsigned v) { b8(x, v & 255u); b8(x, (v >> 8) & 255u); }
 static void l32(Buf *x, uint32_t v) { l16(x, v & 0xffffu); l16(x, v >> 16); }
+static void l64(Buf *x, uint64_t v) { l32(x, (uint32_t)v); l32(x, (uint32_t)(v >> 32)); }
 static void bb16(Buf *x, unsigned v) { b8(x, (v >> 8) & 255u); b8(x, v & 255u); }
 static void bb32(Buf *x, uint32_t v) { bb16(x, v >> 16); bb16(x, v & 0xffffu); }
 static void tag(Buf *x, const char *t) { bput(x, t, 4); }
 static void rbytes(Buf *x, size_t n) { size_t i; for (i = 0; i < n; i++) b8(x, rnd()); }
 static void patch32le(Buf *x, size_t at, uint32_t v) { x->b[at] = (uint8_t)v; x->b[at + 1] = (uint8_t)(v >> 8); x->b[at + 2] = (uint8_t)(v >> 16); x->b[at + 3] = (uint8_t)(v >> 24); }
+static void patch64le(Buf *x, size_t at, uint64_t v) { patch32le(x, at, (uint32_t)v); patch32le(x, at + 4, (uint32_t)(v >> 32)); }
 static void patch32be(Buf *x, size_t at, uint32_t v) { x->b[at] = (uint8_t)(v >> 24); x->b[at + 1] = (uint8_t)(v >> 16); x->b[at + 2] = (uint8_t)(v >> 8); x->b[at + 3] = (uint8_t)v; }
 
 typedef struct { uint8_t *b; size_t n, data_off; unsigned ch, fb; uint64_t frames; int needs_seek; int aiff; const SautiDecoderOps *ops; } File;
@@ -623,6 +627,7 @@ static void test_header_matrix(void) {
     static const unsigned chs[] = { 0, 1, 2, 31, 32, 33 }, bitsv[] = { 0, 7, 8, 12, 16, 24, 32, 40 }; static const uint32_t rates[] = { 0, 1, 44100 };
     static const uint32_t arates[] = { 0, 500, 999, 1000, 1001, 44100, 383999, 384000, 384001, 1000000 }; static const unsigned achs[] = { 0, 1, 2, 3 }, abits[] = { 0, 8, 12, 16, 24, 32, 33 };
     size_t a, b, c, d, e; long agree = 0; unsigned v;
+    static unsigned char two_ch[sizeof abits / sizeof *abits][sizeof arates / sizeof *arates][4][3];
     for (a = 0; a < sizeof chs / sizeof *chs; a++) for (b = 0; b < sizeof bitsv / sizeof *bitsv; b++) for (c = 0; c < 3; c++) for (d = 0; d < 2; d++) for (e = 0; e < 4; e++) {
         const unsigned ch = chs[a], bits = bitsv[b]; File f; Buf x = { 0 }; const unsigned good_align = ch * (bits / 8u), align = good_align + d; const size_t data = (good_align ? good_align : 8u) * 4u + (e == 1 ? 1u : 0u);
         char what[96];
@@ -645,7 +650,14 @@ static void test_header_matrix(void) {
         patch32be(&x, 4, (uint32_t)(x.n - 8u));
         f.b = x.b; f.n = x.n; f.ops = &sauti_decoder_aiff_ops;
         snprintf(what, sizeof what, "AIFF matrix ch=%u bits=%u rate=%u kind=%zu data-case=%zu", ch, bits, (unsigned)arates[c], d, e);
-        agree_on(&f, what, 0, &agree);
+        if (ch <= 2u) {
+            agree_on(&f, what, 0, &agree);
+            if (ch == 2u) two_ch[b][c][d][e] = (unsigned char)new_accepts(&f);
+        } else {
+            /* wiecej niz 2 kanaly (od 3bef5b6f): dawny adapter odmawia zawsze (1-2 kanaly), modul przyjmuje dokladnie to, co przyjal dla tego samego naglowka z 2 kanalami */
+            const int o1 = old_accepts(&f), n1 = new_accepts(&f);
+            CHECK(!o1 && n1 == two_ch[b][c][d][e], "%s: old %d (expected 0), module %d (2-channel twin %d)", what, o1, n1, two_ch[b][c][d][e]);
+        }
         free(x.b);
     }
     for (v = 0; v <= 10; v++) { File f = aiff_variant(v, 44100.0, 0, 0, 0); char what[48]; snprintf(what, sizeof what, "AIFF variant %u", v); agree_on(&f, what, v == 0 || v == 7 || v == 8, &agree); free(f.b); }
@@ -673,6 +685,8 @@ static void test_tiny_and_probe(void) {
     }
     {   const maktabasauti_codec_t *w = &maktabasauti_pcm_wav_desc, *a = &maktabasauti_pcm_aiff_desc; static const uint8_t riff_avi[13] = "RIFF\0\0\0\0AVI ", riff_wave[13] = "RIFF\0\0\0\0WAVE", form_8svx[13] = "FORM\0\0\0\0" "8SVX", form_aiff[13] = "FORM\0\0\0\0" "AIFF", form_aifc[13] = "FORM\0\0\0\0" "AIFC";
         CHECK(w->probe(w, riff_wave, 12, NULL) > 0 && w->probe(w, riff_wave, 11, NULL) == 0 && w->probe(w, riff_avi, 12, NULL) == 0 && w->probe(w, form_aiff, 12, NULL) == 0 && w->probe(w, NULL, 12, NULL) == 0, "WAV probe");
+        {   static const uint8_t rf64[12] = { 'R','F','6','4', 0xff,0xff,0xff,0xff, 'W','A','V','E' }, bw64[12] = { 'B','W','6','4', 0xff,0xff,0xff,0xff, 'W','A','V','E' }, rf_avi[12] = { 'R','F','6','4', 0xff,0xff,0xff,0xff, 'A','V','I',' ' };
+            CHECK(w->probe(w, rf64, 12, NULL) > 0 && w->probe(w, bw64, 12, NULL) > 0 && w->probe(w, rf64, 11, NULL) == 0 && w->probe(w, rf_avi, 12, NULL) == 0, "RF64/BW64 probe"); }
         CHECK(a->probe(a, form_aiff, 12, NULL) > 0 && a->probe(a, form_aifc, 12, NULL) > 0 && a->probe(a, form_aiff, 11, NULL) == 0 && a->probe(a, form_8svx, 12, NULL) == 0 && a->probe(a, riff_wave, 12, NULL) == 0, "AIFF probe");
     }
 }
@@ -1152,6 +1166,153 @@ static void test_wav_fact(void) {
     free(file.b);
 }
 
+/* data_field 0xFFFFFFFF bierze dlugosc z ds64. junk: nieparzysty chunk 0xFFFFFFFF przed fmt (5 B + bajt wyrownania), wpisany w tabeli ds64. */
+static Buf wav_rf64(const char *form, unsigned format, unsigned ch, unsigned bits, int ext, uint32_t mask, uint64_t data_size, uint64_t sample_count, uint32_t data_field, int with_fact, uint32_t fact_value, int junk, unsigned tail, const uint8_t *pcm, size_t pcm_n) {
+    static const uint8_t guid[12] = { 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71 };
+    Buf x = { 0 }; const unsigned fb = ch * (bits / 8u); size_t riff_at; unsigned i;
+    const uint32_t fmt_sz = ext ? 40u : (format != 1u && format != 3u ? 18u : 16u);
+    tag(&x, form); l32(&x, 0xffffffffu); tag(&x, "WAVE");
+    tag(&x, "ds64"); l32(&x, 28u + (junk ? 12u : 0u));
+    riff_at = x.n; l64(&x, 0); l64(&x, data_size); l64(&x, sample_count); l32(&x, junk ? 1u : 0u);
+    if (junk) { tag(&x, "junk"); l64(&x, 5); }
+    if (with_fact) put_fact(&x, fact_value, 4u);
+    if (junk) { tag(&x, "junk"); l32(&x, 0xffffffffu); rbytes(&x, 5); b8(&x, 0); }
+    tag(&x, "fmt "); l32(&x, fmt_sz);
+    l16(&x, ext ? 0xfffeu : format); l16(&x, ch); l32(&x, 48000); l32(&x, 48000u * fb); l16(&x, fb); l16(&x, bits);
+    if (ext) { l16(&x, 22); l16(&x, bits); l32(&x, mask); l16(&x, format); l16(&x, 0); bput(&x, guid, 12); }
+    else if (fmt_sz == 18u) l16(&x, 0);
+    tag(&x, "data"); l32(&x, data_field); bput(&x, pcm, pcm_n);
+    if (pcm_n & 1u) b8(&x, 0);
+    for (i = 0; i < tail; i++) b8(&x, 0x11);
+    patch64le(&x, riff_at, x.n - 8u);
+    return x;
+}
+static void test_wav_rf64(void) {
+    uint8_t raw[16]; float expect[4], out[8], full[8]; unsigned i;
+    maktabasauti_stream_info_t info, info2; size_t got = 0, got2 = 0; Buf file, other; SautiPcmInfo oldi; void *st;
+    for (i = 0; i < 2; i++) put_le(raw + i * 2u, 0x1000u * (i + 1u), 2);
+    for (i = 0; i < 2; i++) expect[i] = wav_pcm_ref(0x1000u * (i + 1u), 16, 16);
+    file = wav_rf64("RF64", 1, 1, 16, 0, 0, 4, 0, 0xffffffffu, 0, 0, 0, 0, raw, 4);
+    other = wav_with_mask(1, 1, 16, 0, 0, 0, 0, 0, raw, 4);
+    st = sauti_decoder_wav_ops.open(file.b, file.n, &oldi);
+    CHECK(st == NULL, "the old adapter rejects RF64");
+    if (st) sauti_decoder_wav_ops.close(st);
+    if (pull_wav(&file, 0, &info, out, 2, &got) == 0 && pull_wav(&other, 1, &info2, full, 2, &got2) == 0)
+        CHECK(info.total_frames == 2 && info.bits_per_sample == 16u && info.channel_mask == MAKTABASAUTI_LAYOUT_MONO && strcmp(info.container_name, "wav") == 0 && strcmp(info.codec_name, "pcm") == 0 && got == 2 && same(out, expect, 2) && same(out, full, 2), "RF64 PCM matches classic RIFF");
+    free(file.b); free(other.b);
+    file = wav_rf64("BW64", 1, 1, 16, 0, 0, 4, 0, 0xffffffffu, 0, 0, 0, 0, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 2, &got) == 0)
+        CHECK(info.total_frames == 2 && got == 2 && same(out, expect, 2) && strcmp(info.container_name, "wav") == 0, "BW64 uses the same ds64");
+    free(file.b);
+    file = wav_rf64("RF64", 1, 1, 16, 0, 0, 4, 0, 4u, 0, 0, 0, 0, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 2, &got) == 0)
+        CHECK(info.total_frames == 2 && got == 2 && same(out, expect, 2), "a 32-bit data size in RF64 is the length");
+    free(file.b);
+    file = wav_rf64("RF64", 1, 1, 16, 0, 0, 6, 0, 4u, 0, 0, 0, 2, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 2, &got) == 0)
+        CHECK(info.total_frames == 2 && got == 2 && same(out, expect, 2), "32-bit data size wins over a longer ds64 dataSize");
+    free(file.b);
+    file = wav_rf64("RIFF", 1, 1, 16, 0, 0, 4, 0, 0xffffffffu, 0, 0, 0, 2, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 2, &got) == 0)
+        CHECK(info.total_frames == 2 && got == 2 && same(out, expect, 2), "RIFF with ds64 does not treat 0xFFFFFFFF as the rest of the file");
+    free(file.b);
+    file = wav_rf64("RF64", 1, 1, 16, 0, 0, 4, 1, 0xffffffffu, 0, 0, 0, 0, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 1, &got) == 0)
+        CHECK(info.total_frames == 1 && got == 1 && out[0] == expect[0], "ds64 sampleCount shortens");
+    free(file.b);
+    file = wav_rf64("RF64", 1, 1, 16, 0, 0, 4, 9, 0xffffffffu, 0, 0, 0, 0, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 2, &got) == 0)
+        CHECK(info.total_frames == 2 && got == 2 && same(out, expect, 2), "sampleCount longer than data does not extend");
+    free(file.b);
+    file = wav_rf64("RF64", 1, 1, 16, 0, 0, 4, 0, 0xffffffffu, 0, 0, 0, 0, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 2, &got) == 0)
+        CHECK(info.total_frames == 2 && got == 2, "sampleCount 0 is not a mute");
+    free(file.b);
+    file = wav_rf64("RF64", 1, 1, 16, 0, 0, 4, 4, 0xffffffffu, 1, 1u, 0, 0, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 1, &got) == 0)
+        CHECK(info.total_frames == 1 && got == 1 && out[0] == expect[0], "the shorter of fact and sampleCount wins");
+    free(file.b);
+    file = wav_rf64("RF64", 1, 1, 16, 0, 0, 4, 1, 0xffffffffu, 1, 4u, 0, 0, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 1, &got) == 0)
+        CHECK(info.total_frames == 1 && got == 1 && out[0] == expect[0], "sampleCount shorter than fact wins");
+    free(file.b);
+    file = wav_rf64("RF64", 1, 1, 16, 1, (uint32_t)MAKTABASAUTI_CH_FL, 4, 0, 0xffffffffu, 0, 0, 0, 0, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 2, &got) == 0)
+        CHECK(info.total_frames == 2 && info.channel_mask == MAKTABASAUTI_CH_FL && info.bits_per_sample == 16u && got == 2 && same(out, expect, 2), "RF64 keeps the extensible mask");
+    free(file.b);
+    file = wav_rf64("RF64", 1, 1, 16, 0, 0, 4, 0, 0xffffffffu, 0, 0, 1, 0, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 2, &got) == 0)
+        CHECK(info.total_frames == 2 && got == 2 && same(out, expect, 2), "ds64 table skips a chunk whose 32-bit size is 0xFFFFFFFF");
+    free(file.b);
+    put_le(raw, 0x3f800001u, 4);
+    file = wav_rf64("RF64", 3, 1, 32, 0, 0, 4, 0, 0xffffffffu, 0, 0, 0, 0, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 1, &got) == 0) {
+        float kept; memcpy(&kept, raw, 4);
+        CHECK(info.total_frames == 1 && info.bits_per_sample == 32u && got == 1 && out[0] == kept && out[0] != 1.0f, "RF64 float is not masked");
+    }
+    free(file.b);
+    raw[0] = 0xff; raw[1] = 0x00; raw[2] = 0x7f; raw[3] = 0x80;
+    file = wav_rf64("RF64", 7, 1, 8, 0, 0, 4, 0, 0xffffffffu, 0, 0, 0, 0, raw, 4);
+    other = wav_with_mask(7, 1, 8, 0, 0, 0, 0, 0, raw, 4);
+    if (pull_wav(&file, 1, &info, out, 4, &got) == 0 && pull_wav(&other, 1, &info2, full, 4, &got2) == 0)
+        CHECK(info.total_frames == 4 && info.bits_per_sample == 8u && got == 4 && same(out, full, 4) && strcmp(info.codec_name, "g711-ulaw") == 0, "RF64 mu-law matches classic RIFF");
+    free(file.b); free(other.b);
+    for (i = 0; i < 2; i++) put_le(raw + i * 2u, 0x1000u * (i + 1u), 2);
+    file = wav_rf64("RF64", 1, 1, 16, 0, 0, 4, 0, 0xffffffffu, 0, 0, 0, 0, raw, 4);
+    {
+        Src s; Mem m; maktabasauti_decoder_t *d = NULL; maktabasauti_result_t r, rr; uint64_t act;
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = file.b; s.n = file.n; s.seekable = 1; s.size_known = 1;
+        r = open_src(&s, &m, &d);
+        if (r == MAKTABASAUTI_OK) {
+            CHECK(maktabasauti_decoder_seek(d, 1, MAKTABASAUTI_SEEK_EXACT, &act) == MAKTABASAUTI_OK && act == 1, "RF64 seek");
+            rr = maktabasauti_decoder_read(d, out, 1, MAKTABASAUTI_FORMAT_F32, &got);
+            CHECK(rr == MAKTABASAUTI_OK && got == 1 && out[0] == expect[1], "RF64 PCM after seek");
+            CHECK(maktabasauti_decoder_seek(d, 3, MAKTABASAUTI_SEEK_EXACT, &act) == MAKTABASAUTI_E_OUT_OF_RANGE, "RF64 seek past the end");
+            maktabasauti_decoder_close(d);
+        }
+        CHECK(m.live == 0, "RF64 seek leak");
+    }
+    free(file.b);
+    file = wav_rf64("RF64", 1, 1, 16, 0, 0, 0, 5, 0u, 0, 0, 0, 0, raw, 0);
+    if (pull_wav(&file, 1, &info, out, 0, &got) == 0)
+        CHECK(info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH && got == 0, "sampleCount does not invent frames for empty data");
+    free(file.b);
+    {
+        Buf x = { 0 }; Src s; Mem m; maktabasauti_decoder_t *d = NULL; maktabasauti_result_t r;
+        tag(&x, "RF64"); l32(&x, 0xffffffffu); tag(&x, "WAVE");
+        tag(&x, "fmt "); l32(&x, 16); l16(&x, 1); l16(&x, 1); l32(&x, 48000); l32(&x, 96000); l16(&x, 2); l16(&x, 16);
+        tag(&x, "data"); l32(&x, 0xffffffffu); l16(&x, 0x1000);
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = x.b; s.n = x.n; s.seekable = 1; s.size_known = 1;
+        r = open_src(&s, &m, &d);
+        CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FORMAT && !d && s.closed == 0 && m.live == 0, "RF64 without ds64: %d", (int)r);
+        free(x.b);
+        file = wav_rf64("RF64", 1, 1, 16, 0, 0, 4, 0, 0xffffffffu, 0, 0, 0, 0, raw, 4);
+        patch32le(&file, 16, 20u);                                                                          /* ds64 krotszy niz 28 bajtow */
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = file.b; s.n = file.n; s.seekable = 1; s.size_known = 1;
+        r = open_src(&s, &m, &d);
+        CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FORMAT && !d && s.closed == 0 && m.live == 0, "short ds64: %d", (int)r);
+        free(file.b);
+        file = wav_rf64("RF64", 1, 1, 16, 0, 0, 4, 0, 0xffffffffu, 0, 0, 0, 0, raw, 4);
+        patch32le(&file, 44, 1u);                                                                           /* tableLength 1, a w chunku nie ma wpisu */
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = file.b; s.n = file.n; s.seekable = 1; s.size_known = 1;
+        r = open_src(&s, &m, &d);
+        CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FORMAT && !d && s.closed == 0 && m.live == 0, "ds64 table longer than the chunk: %d", (int)r);
+        free(file.b);
+        file = wav_rf64("RF64", 1, 1, 16, 0, 0, 4, 0, 0xffffffffu, 0, 0, 1, 0, raw, 4);
+        patch32le(&file, 44, 0u);                                                                           /* chunk junk ma 0xFFFFFFFF, tabeli brak */
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = file.b; s.n = file.n; s.seekable = 1; s.size_known = 1;
+        r = open_src(&s, &m, &d);
+        CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FORMAT && !d && s.closed == 0 && m.live == 0, "unlisted 0xFFFFFFFF chunk: %d", (int)r);
+        free(file.b);
+        raw[0] = 1; raw[1] = 2; raw[2] = 3;
+        file = wav_rf64("RF64", 1, 1, 16, 0, 0, 3, 0, 0xffffffffu, 0, 0, 0, 0, raw, 3);
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = file.b; s.n = file.n; s.seekable = 1; s.size_known = 1;
+        r = open_src(&s, &m, &d);
+        CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FORMAT && !d && s.closed == 0 && m.live == 0, "ds64 dataSize must be a whole number of frames: %d", (int)r);
+        free(file.b);
+    }
+}
+
 typedef struct { char name[64]; File f; size_t hdr; } Case;
 int main(void) {
     static Case cases[128]; size_t nc = 0, i; unsigned bits, ch, k;
@@ -1184,7 +1345,7 @@ int main(void) {
         test_mutations(&c->f, c->hdr < 80 ? c->hdr : 80, c->name, 60);
         free(ref.pcm);
     }
-    test_header_matrix(); test_tiny_and_probe(); test_placeholder(); test_float(); test_aiff_float(); test_aiff_raw(); test_big_chunk(); test_memory(); test_hostile_random(); test_wav_channel_mask(); test_wav_valid_bits(); test_wav_fact();
+    test_header_matrix(); test_tiny_and_probe(); test_placeholder(); test_float(); test_aiff_float(); test_aiff_raw(); test_big_chunk(); test_memory(); test_hostile_random(); test_wav_channel_mask(); test_wav_valid_bits(); test_wav_fact(); test_wav_rf64();
     for (i = 0; i < nc; i++) free(cases[i].f.b);
     printf("PCM streaming (WAV, AIFF): %s (%d failures)\n", g_failures ? "FAIL" : "PASS", g_failures);
     return g_failures ? 1 : 0;

@@ -18,13 +18,25 @@
  *   - WAV IEEE float 32/64 bit (format 3, takze WAVE_FORMAT_EXTENSIBLE): dekoder to czyta; dawny adapter odrzucal te pliki (stala kontrola format == 1).
  *   - WAVE_FORMAT_EXTENSIBLE: dwChannelMask (bajty 20..23 fmt) jest maska wyjsciowa, gdy liczba ustawionych bitow rowna sie liczbie kanalow.
  *     Maska 0 albo inna liczba bitow: rozmieszczenie nieokreslone (0), bez ukladu domyslnego. Probki zostaja w kolejnosci pliku (rosnace bity maski).
- *     Zwykly fmt, AIFF i AU nie maja tej maski i dostaja uklad domyslny (1, 2, 6, 8 kanalow).
+ *     Zwykly fmt i AU nie maja tej maski i dostaja uklad domyslny (1, 2, 6, 8 kanalow).
  *   - WAV: bits_per_sample to wValidBitsPerSample (extensible) albo szerokosc kontenera. PCM calkowity jest wyrownany do lewej:
  *     dolne bity kontenera ponizej precyzji sa zerowane, skala zostaje skala kontenera. Float i G.711 nie sa maskowane. AIFF i AU zostawiaja bits_per_sample = 0.
  *   - chunk fact (pierwsze 4 bajty: liczba ramek): niezerowy skraca znana dlugosc, gdy jest mniejszy niz data / align.
  *     Gdy dlugosc data jest nieznana, fact ja ustala. Zero, brak chunku i fact dluzszy niz dane nie wydluzaja.
  *     Fact krotszy niz 4 bajty jest pomijany. Fact za data nie jest czytany, gdy fmt jest juz przed danymi.
  *     PCM, float i G.711 dostaja ten sam limit; wartosci probek sie nie zmieniaja.
+ *   - RF64 i BW64 (EBU Tech 3306 / 3285): obowiazkowy chunk ds64. Pole 0xFFFFFFFF w naglowku, w data i w chunku
+ *     wpisanym do tabeli ds64 (do 8 pozycji, wpis 12 B: identyfikator i rozmiar 64-bit) jest rozmiarem 64-bitowym.
+ *     sampleCount jest limitem ramek jak fact; gdy sa oba, wygrywa krotszy niezerowy. Bez ds64 plik jest odrzucany.
+ *     Zwykly RIFF 0 / 0xFFFFFFFF bez ds64 zostaje zapisem strumieniowym. RIFF, ktory ds64 ma, bierze z niego rozmiary
+ *     tam, gdzie pole 32-bitowe jest 0xFFFFFFFF. Kontener w opisie strumienia zostaje "wav".
+ *   - AIFF CHAN (AudioChannelLayout, big-endian): bitmapa UseChannelBitmap i etykiety 1..18 juz ulozone
+ *     rosnaco wedlug bitow WAVE, oraz znaczniki o tej samej kolejnosci (mono, stereo, sluchawki L R,
+ *     quadro, MPEG 3.0 A, 4.0 A, 5.0 A, 5.1 A, 6.1 A, 7.1 A). Liczba bitow musi rownac sie liczbie kanalow.
+ *     Inny odczytany CHAN (inna kolejnosc, nieznany znacznik, opis ktory sie nie miesci) daje 0, bez ukladu
+ *     domyslnego i bez przestawiania probek. Brak CHAN zostawia uklad domyslny. CHAN krotszy niz 12 B jest
+ *     pomijany. Pierwszy pelny CHAN wygrywa. CHAN za SSND, gdy COMM jest juz wczesniej, nie jest czytany.
+ *     bits_per_sample AIFF zostaje 0.
  *
  * Przewijanie: dokladne z arytmetyki pozycji (wejscie przewijalne).  Bledy sa lepkie (E_TRUNCATED), czyszczone przez seek/reset/flush. */
 #include "maktabasauti/maktabasauti_codec.h"
@@ -53,6 +65,7 @@ static void st_clear(stage_t *s) { s->at = s->have = 0; }
 
 static uint16_t le16(const uint8_t *p) { return (uint16_t)((unsigned)p[0] | ((unsigned)p[1] << 8)); }
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+static uint64_t le64(const uint8_t *p) { return (uint64_t)le32(p) | ((uint64_t)le32(p + 4) << 32); }
 static uint16_t be16(const uint8_t *p) { return (uint16_t)(((unsigned)p[0] << 8) | p[1]); }
 static uint32_t be32(const uint8_t *p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
 static int is_tag(const uint8_t *p, const char *tag) { return memcmp(p, tag, 4) == 0; }
@@ -136,7 +149,7 @@ static int g711_alaw(uint8_t a) {
 typedef struct {
     const maktabasauti_host_t *host; maktabasauti_reader_t *rd; stage_t st;
     uint32_t channels, bits, width; int kind;                         /* kind: 0 = WAV PCM albo AIFF-C raw (8 bit offset-binary), 1 = WAV float, 2 = AIFF / AU big-endian, 3 = AIFF little-endian (sowt), 4 = G.711 mu-law, 5 = G.711 A-law, 6 = AIFF-C fl32 / fl64 */
-    uint64_t channel_mask; int have_mask;                             /* have_mask: WAV extensible podal dwChannelMask (takze 0); inaczej uklad domyslny */
+    uint64_t channel_mask; int have_mask;                             /* have_mask: WAV extensible albo AIFF CHAN podal maske (takze 0); inaczej uklad domyslny */
     uint32_t prec;                                                    /* precyzja WAV do info; 0 = nie raportuj (AIFF, AU). Maska PCM tylko gdy 0 < prec < bits */
     uint64_t data_off, total, pos; int seekable, total_known;
     maktabasauti_result_t pend;
@@ -238,29 +251,42 @@ static maktabasauti_result_t pcm_finish(scan_t *s, const maktabasauti_host_t *h,
 }
 
 /* ====================================================================== WAV ====================================================================== */
+static int wave_form(const uint8_t *p) { return is_tag(p, "RIFF") || is_tag(p, "RF64") || is_tag(p, "BW64"); }
 static int32_t MAKTABASAUTI_CALL wav_probe(const maktabasauti_codec_t *self, const uint8_t *p, size_t n, const char *hint) {
     (void)self; (void)hint;
-    return (p && n >= 12u && !memcmp(p, "RIFF", 4) && !memcmp(p + 8, "WAVE", 4)) ? 50 : 0;
+    return (p && n >= 12u && wave_form(p) && is_tag(p + 8, "WAVE")) ? 50 : 0;
 }
 static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec_t *self, const maktabasauti_host_t *h, maktabasauti_reader_t *rd, maktabasauti_stream_info_t *info, void **state) {
-    scan_t s; pcm_t proto; uint8_t hd[12], ch[8], body[40] = { 0 }; maktabasauti_result_t r; uint64_t riff_end, off = 12, data_sz = 0, size_in = 0; unsigned chunks = 0;
-    uint32_t riff_sz, rate = 0, align = 0, chan_mask = 0, fact_frames = 0; unsigned format = 0, channels = 0, bits = 0, valid = 0; int fmt_seen = 0, data_seen = 0, placeholder, extensible = 0, fact_seen = 0;
+    scan_t s; pcm_t proto; uint8_t hd[12], ch[8], body[40] = { 0 }, over_id[8][4]; maktabasauti_result_t r;
+    uint64_t riff_end, off = 12, data_sz = 0, size_in = 0, ds64_data = 0, frame_limit = 0, over_sz[8]; unsigned chunks = 0, over_n = 0;
+    uint32_t riff_sz, rate = 0, align = 0, chan_mask = 0; unsigned format = 0, channels = 0, bits = 0, valid = 0;
+    int fmt_seen = 0, data_seen = 0, data_unbounded = 0, placeholder, extensible = 0, fact_seen = 0, rf64 = 0, ds64_seen = 0;
     (void)self; *state = NULL;
     r = sc_begin(&s, h, rd);
     if (r != MAKTABASAUTI_OK) return r;
-    if (s.pre_n < sizeof hd || memcmp(s.pre, "RIFF", 4) != 0 || memcmp(s.pre + 8, "WAVE", 4) != 0) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+    if (s.pre_n < sizeof hd || !wave_form(s.pre) || !is_tag(s.pre + 8, "WAVE")) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     memcpy(hd, s.pre, sizeof hd);
+    rf64 = !is_tag(hd, "RIFF");
     riff_sz = le32(hd + 4);
-    placeholder = riff_sz == 0u || riff_sz == 0xffffffffu;                                       /* zapis strumieniowy: rozmiar RIFF nieznany */
+    placeholder = riff_sz == 0u || riff_sz == 0xffffffffu;                                       /* RIFF 0 / 0xFFFFFFFF: zapis strumieniowy, chyba ze ds64 poda rozmiar */
     riff_end = placeholder ? UINT64_MAX : (uint64_t)riff_sz + 8u;
     if (!placeholder && riff_end < 12u) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     memset(&proto, 0, sizeof proto);
+    memset(over_id, 0, sizeof over_id);
     while (off <= riff_end && riff_end - off >= 8u && chunks++ < MAX_CHUNKS) {
-        uint32_t sz; uint64_t start, step;
+        uint32_t sz32; uint64_t sz, start, step;
         r = sc_fetch(&s, off, ch, sizeof ch);
         if (r != MAKTABASAUTI_OK) return r;
-        sz = le32(ch + 4); start = off + 8u;
-        if (!placeholder && (uint64_t)sz > riff_end - start) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+        sz32 = le32(ch + 4); start = off + 8u; sz = sz32;
+        if (sz32 == 0xffffffffu && ds64_seen) {
+            if (is_tag(ch, "data")) sz = ds64_data;                                              /* rozmiar data jest polem ds64, nie wpisem tabeli */
+            else {
+                unsigned k; int found = 0;
+                for (k = 0; k < over_n; k++) if (memcmp(over_id[k], ch, 4) == 0) { sz = over_sz[k]; found = 1; break; }
+                if (!found) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+            }
+        } else if (sz32 == 0xffffffffu && rf64) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;       /* RF64/BW64 bez wczesniejszego ds64 */
+        if (!placeholder && sz > riff_end - start) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
         if (is_tag(ch, "fmt ")) {
             if (sz < 16u || fmt_seen) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
             r = sc_fetch(&s, start, body, sz >= 40u ? 40u : 16u);
@@ -274,27 +300,50 @@ static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec
             }
             fmt_seen = 1;
         } else if (is_tag(ch, "data") && !data_seen) {
-            proto.data_off = start; data_sz = sz; data_seen = 1;
+            proto.data_off = start; data_sz = sz; data_seen = 1; data_unbounded = sz32 == 0xffffffffu && !ds64_seen;
         } else if (is_tag(ch, "fact") && !fact_seen && sz >= 4u) {
-            uint8_t fb[4];
+            uint8_t fb[4]; uint32_t n;
             r = sc_fetch(&s, start, fb, 4);
             if (r != MAKTABASAUTI_OK) return r;
-            fact_frames = le32(fb); fact_seen = 1;                                     /* 0 nie jest limitem; drugi fact nie nadpisuje pierwszego */
+            n = le32(fb); fact_seen = 1;                                                       /* 0 nie jest limitem; drugi fact nie nadpisuje pierwszego */
+            if (n && (!frame_limit || (uint64_t)n < frame_limit)) frame_limit = n;
+        } else if (is_tag(ch, "ds64") && !ds64_seen) {
+            uint8_t db[28]; uint64_t riff64, samples, fit; uint32_t ntab; unsigned keep, k;
+            if (sz32 < 28u) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+            r = sc_fetch(&s, start, db, 28);
+            if (r != MAKTABASAUTI_OK) return r;
+            riff64 = le64(db); ds64_data = le64(db + 8); samples = le64(db + 16); ntab = le32(db + 24);
+            fit = (sz - 28u) / 12u;                                                            /* wpis tabeli: 4 B identyfikatora i 8 B rozmiaru */
+            if ((uint64_t)ntab > fit) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+            if (samples && (!frame_limit || samples < frame_limit)) frame_limit = samples;
+            keep = ntab > 8u ? 8u : ntab;
+            for (k = 0; k < keep; k++) {
+                uint8_t row[12];
+                r = sc_fetch(&s, start + 28u + (uint64_t)k * 12u, row, 12);
+                if (r != MAKTABASAUTI_OK) return r;
+                memcpy(over_id[k], row, 4); over_sz[k] = le64(row + 4);
+            }
+            over_n = keep; ds64_seen = 1;
+            if (rf64 || placeholder) {                                                         /* rozmiar 32-bitowy nie niesie dlugosci pliku */
+                if (riff64 < 4u || riff64 > UINT64_MAX - 8u) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+                riff_end = riff64 + 8u; placeholder = 0;
+            }
         }
         if (fmt_seen && data_seen) break;
         if (data_seen && !fmt_seen && !s.seekable) return MAKTABASAUTI_E_NOT_SEEKABLE;           /* fmt za danymi: trzeba wrocic */
-        if (sz == 0xffffffffu && placeholder) break;                                             /* chunk bez konca: nic za nim */
-        step = (uint64_t)sz + (sz & 1u);
+        if (sz32 == 0xffffffffu && placeholder) break;                                           /* chunk bez konca: nic za nim */
+        step = sz + (sz & 1u);
         if (!placeholder && step > riff_end - start) break;
         off = start + step;
     }
+    if (rf64 && !ds64_seen) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     if (!fmt_seen || !data_seen) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     if (!rate || channels == 0u || channels > 32u || !((format == 1u && (bits == 8u || bits == 16u || bits == 24u || bits == 32u)) || (format == 3u && (bits == 32u || bits == 64u)) || ((format == 6u || format == 7u) && bits == 8u)) ||
         align != channels * (bits / 8u)) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     proto.channels = channels; proto.bits = bits; proto.width = bits / 8u; proto.kind = format == 3u ? 1 : format == 6u ? 5 : format == 7u ? 4 : 0;   /* WAVE_FORMAT_ALAW = 6, WAVE_FORMAT_MULAW = 7 */
     proto.prec = extensible ? valid : bits;
     if (extensible) { proto.have_mask = 1; proto.channel_mask = (chan_mask && mask_bits(chan_mask) == channels) ? chan_mask : 0; }
-    if (data_sz == 0xffffffffu || (placeholder && data_sz == 0u)) {                              /* dlugosc = reszta wejscia */
+    if (data_unbounded || (placeholder && data_sz == 0u)) {                                     /* dlugosc = reszta wejscia; 0xFFFFFFFF po ds64 jest prawdziwym rozmiarem */
         const int64_t sz_in = h->size ? h->size(h->user, rd) : -1;
         if (sz_in >= 0 && (uint64_t)sz_in >= proto.data_off) { size_in = (uint64_t)sz_in - proto.data_off; proto.total = size_in / align; proto.total_known = 1; }
         else { proto.total = 0; proto.total_known = 0; }
@@ -302,9 +351,9 @@ static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec
         if (data_sz % align) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
         proto.total = data_sz / align; proto.total_known = 1;
     }
-    if (fact_frames) {                                                                 /* fact nie wydluza: krotszy limit, albo jedyna dlugosc gdy data jej nie podala */
-        if (!proto.total_known) { proto.total = fact_frames; proto.total_known = 1; }
-        else if ((uint64_t)fact_frames < proto.total) proto.total = fact_frames;
+    if (frame_limit) {                                                                 /* fact / sampleCount nie wydluzaja: krotszy limit, albo jedyna dlugosc */
+        if (!proto.total_known) { proto.total = frame_limit; proto.total_known = 1; }
+        else if (frame_limit < proto.total) proto.total = frame_limit;
     }
     return pcm_finish(&s, h, rd, &proto, rate, "wav", info, state);
 }
@@ -321,13 +370,57 @@ static uint32_t parse_rate(const uint8_t *p) {
     rounded = (uint32_t)(rate + 0.5);
     return fabs(rate - (double)rounded) < 0.01 ? rounded : 0;
 }
+/* Znacznik AudioChannelLayout, ktorego udokumentowana kolejnosc jest rosnaca kolejnosc bitow WAVE. 0 = nie publikowac tej maski. */
+static uint32_t aiff_layout_mask(uint32_t tag) {
+    switch (tag) {
+    case (100u << 16) | 1u: return (uint32_t)MAKTABASAUTI_CH_FC;                                                                 /* mono: Center */
+    case (101u << 16) | 2u: return (uint32_t)MAKTABASAUTI_LAYOUT_STEREO;                                                       /* L R */
+    case (102u << 16) | 2u: return (uint32_t)MAKTABASAUTI_LAYOUT_STEREO;                                                       /* sluchawki: L R, bez osobnego bitu */
+    case (108u << 16) | 4u: return (uint32_t)(MAKTABASAUTI_CH_FL | MAKTABASAUTI_CH_FR | MAKTABASAUTI_CH_BL | MAKTABASAUTI_CH_BR); /* L R Ls Rs */
+    case (113u << 16) | 3u: return (uint32_t)(MAKTABASAUTI_CH_FL | MAKTABASAUTI_CH_FR | MAKTABASAUTI_CH_FC);                     /* L R C */
+    case (115u << 16) | 4u: return (uint32_t)(MAKTABASAUTI_CH_FL | MAKTABASAUTI_CH_FR | MAKTABASAUTI_CH_FC | MAKTABASAUTI_CH_BC); /* L R C Cs */
+    case (117u << 16) | 5u: return (uint32_t)(MAKTABASAUTI_CH_FL | MAKTABASAUTI_CH_FR | MAKTABASAUTI_CH_FC | MAKTABASAUTI_CH_BL | MAKTABASAUTI_CH_BR); /* L R C Ls Rs */
+    case (121u << 16) | 6u: return (uint32_t)MAKTABASAUTI_LAYOUT_5_1;                                                           /* L R C LFE Ls Rs; ten sam numer: AudioUnit 5.1, WAVE 5.1 A */
+    case (125u << 16) | 7u: return (uint32_t)(MAKTABASAUTI_LAYOUT_5_1 | MAKTABASAUTI_CH_BC);                                    /* L R C LFE Ls Rs Cs */
+    case (126u << 16) | 8u: return 0xffu;                                                                                       /* L R C LFE Ls Rs Lc Rc */
+    default: return 0;
+    }
+}
+/* 1: *mask do sprawdzenia z liczba kanalow. 2: CHAN odczytany, maska 0. -1: blad wejscia w *err. */
+static int aiff_chan_take(scan_t *s, uint64_t at, uint32_t size, uint32_t *mask, maktabasauti_result_t *err) {
+    uint8_t hb[12]; maktabasauti_result_t r; uint32_t tag, nd, i, acc, prev;
+    r = sc_fetch(s, at, hb, 12);
+    if (r != MAKTABASAUTI_OK) { *err = r; return -1; }
+    tag = be32(hb); nd = be32(hb + 8);
+    if (nd > 32u || (uint64_t)nd * 20u > (uint64_t)size - 12u) return 2;                         /* opis 20 B: etykieta, flagi, trzy floaty */
+    if (tag == 0x00010000u) {                                                                   /* UseChannelBitmap: kolejnosc bitow, QA1638 */
+        if (nd) return 2;
+        *mask = be32(hb + 4); return 1;
+    }
+    if (tag == 0u) {                                                                            /* UseChannelDescriptions: etykiety 1..18 to bity 0..17 */
+        if (!nd) return 2;
+        acc = 0; prev = 0;
+        for (i = 0; i < nd; i++) {
+            uint8_t d[20]; uint32_t label, flags;
+            r = sc_fetch(s, at + 12u + (uint64_t)i * 20u, d, 20);
+            if (r != MAKTABASAUTI_OK) { *err = r; return -1; }
+            label = be32(d); flags = be32(d + 4);
+            if (flags || label < 1u || label > 18u || (i && label <= prev)) return 2;           /* inna kolejnosc: nie przestawiamy probek */
+            prev = label; acc |= 1u << (label - 1u);
+        }
+        *mask = acc; return 1;
+    }
+    acc = aiff_layout_mask(tag);
+    if (!acc || nd) return 2;
+    *mask = acc; return 1;
+}
 static int32_t MAKTABASAUTI_CALL aiff_probe(const maktabasauti_codec_t *self, const uint8_t *p, size_t n, const char *hint) {
     (void)self; (void)hint;
     return (p && n >= 12u && is_tag(p, "FORM") && (is_tag(p + 8, "AIFF") || is_tag(p + 8, "AIFC"))) ? 50 : 0;
 }
 static maktabasauti_result_t MAKTABASAUTI_CALL aiff_open(const maktabasauti_codec_t *self, const maktabasauti_host_t *h, maktabasauti_reader_t *rd, maktabasauti_stream_info_t *info, void **state) {
     scan_t s; pcm_t proto; uint8_t ch[8], body[22] = { 0 }; maktabasauti_result_t r; uint64_t end, off = 12, pcm_bytes = 0; unsigned chunks = 0;
-    uint32_t form_size, frames = 0, rate = 0, channels = 0, bits = 0; int aifc, saw_comm = 0, saw_ssnd = 0, little = 0, law = 0, flt = 0, raw8 = 0;
+    uint32_t form_size, frames = 0, rate = 0, channels = 0, bits = 0, chan_mask = 0; int aifc, saw_comm = 0, saw_ssnd = 0, little = 0, law = 0, flt = 0, raw8 = 0, chan_mode = 0;
     (void)self; *state = NULL;
     r = sc_begin(&s, h, rd);
     if (r != MAKTABASAUTI_OK) return r;
@@ -367,6 +460,10 @@ static maktabasauti_result_t MAKTABASAUTI_CALL aiff_open(const maktabasauti_code
             if ((uint64_t)offset > (uint64_t)size - 8u) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
             proto.data_off = body_at + 8u + offset;
             pcm_bytes = (uint64_t)size - 8u - offset;
+        } else if (is_tag(ch, "CHAN") && !chan_mode && size >= 12u) {
+            maktabasauti_result_t err = MAKTABASAUTI_OK; const int took = aiff_chan_take(&s, body_at, size, &chan_mask, &err);
+            if (took < 0) return err;
+            chan_mode = took;
         }
         if (saw_comm && saw_ssnd) break;
         if (saw_ssnd && !saw_comm && !s.seekable) return MAKTABASAUTI_E_NOT_SEEKABLE;            /* COMM za danymi: trzeba wrocic */
@@ -382,6 +479,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL aiff_open(const maktabasauti_code
     if (!flt && bits != 8u && bits != 16u && bits != 24u && bits != 32u) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     if ((uint64_t)frames > pcm_bytes / ((uint64_t)(bits / 8u) * channels)) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     proto.channels = channels; proto.bits = bits; proto.width = bits / 8u; proto.kind = raw8 ? 0 : flt ? 6 : law ? law : little ? 3 : 2; proto.total = frames; proto.total_known = 1;
+    if (chan_mode) { proto.have_mask = 1; proto.channel_mask = (chan_mode == 1 && chan_mask && mask_bits(chan_mask) == channels) ? chan_mask : 0; }
     return pcm_finish(&s, h, rd, &proto, rate, "aiff", info, state);
 }
 
