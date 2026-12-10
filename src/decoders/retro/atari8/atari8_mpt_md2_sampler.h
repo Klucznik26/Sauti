@@ -49,4 +49,39 @@ typedef struct {
 Atari8MptResult atari8_mpt_md2_sampler_next_timed(Atari8MptMd2Sampler *s,
     const uint8_t volume[16],const uint8_t external_bytes[2],
     const Atari8MptMd2PairTiming *timing,Atari8MptMd2TimedPair *out);
+typedef struct {
+    const Atari8Mpt *module;
+    const Atari8MptBank *bank;
+    uint64_t cycle; /* immediately after first D205, before second LDX VCOUNT */
+    uint16_t pair_address,melody_address;
+    bool ntsc,pending;
+} Atari8MptMd2PairBoundary;
+typedef struct {
+    Atari8MptMd2Write writes[2];
+    uint64_t cycles[2],next_cycle;
+    uint8_t write_count;
+    Atari8MptMd2MelodyFrame melody;
+    Atari8MptMd2DrumFrame drum;
+} Atari8MptMd2TimedHalf;
+/* Split at the instruction boundary immediately after the first STA D205.
+ * Begin advances melody once, but leaves drum pointer/pages unchanged.
+ * Resume may follow a caller-scheduled PLAY or delay: it rereads the current
+ * drum byte, advances drum, and uses current melody/volume/return policy.
+ * Caller preserves CPU registers/flags across the intervention; no IRQ entry
+ * or PLAY cost is inferred. Resume entry must be >= boundary.cycle, with
+ * unchanged module/bank, K2/K6 addresses and clock; DAC base may change.
+ * Begin/resume each commit state, boundary and output atomically. Resume
+ * consumes boundary.pending only on success, so missing RAM can be retried.
+ * Do not substitute the full-pair API for the pending second half. Begin's
+ * drum output contains only sample_address/upper/write_upper; resume's drum
+ * output describes the freshly read pair byte (only its lower write emits).
+ * All objects and outputs must be distinct. */
+Atari8MptResult atari8_mpt_md2_sampler_begin(Atari8MptMd2Sampler *s,
+    const uint8_t volume[16],const uint8_t *external_byte,
+    const Atari8MptMd2PairTiming *timing,Atari8MptMd2PairBoundary *boundary,
+    Atari8MptMd2TimedHalf *out);
+Atari8MptResult atari8_mpt_md2_sampler_resume(Atari8MptMd2Sampler *s,
+    const uint8_t volume[16],const uint8_t *external_byte,
+    const Atari8MptMd2PairTiming *timing,Atari8MptMd2PairBoundary *boundary,
+    Atari8MptMd2TimedHalf *out);
 #endif

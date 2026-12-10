@@ -248,7 +248,9 @@ if [ -n "$md2_ref" ]; then
         src/decoders/retro/atari8/atari8_core.c \
         src/decoders/retro/atari8/atari8_pokey.c \
         src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/md2-melody-reference"
-    if [ "${MPT_MD2_PAIR_TIMING_ONLY:-0}" = 1 ]; then
+    if [ "${MPT_MD2_HALF_PLAY_ONLY:-0}" = 1 ]; then
+        "$out/md2-melody-reference" "$md2_ref/mpt.obx" "$md2_ref/mpt.labels" --half-play-only
+    elif [ "${MPT_MD2_PAIR_TIMING_ONLY:-0}" = 1 ]; then
         "$out/md2-melody-reference" "$md2_ref/mpt.obx" "$md2_ref/mpt.labels" --pair-timing-only
     elif [ "${MPT_MD2_DRUM_ONLY:-0}" = 1 ]; then
         "$out/md2-melody-reference" "$md2_ref/mpt.obx" "$md2_ref/mpt.labels" --drum-only

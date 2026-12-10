@@ -12,7 +12,7 @@
 enum { CALL,PTR,FRAC,LOW,HIGH,END,VOLUME,PITCH_LOW,PITCH_HIGH,DRUM,DRUM_PTR,PAGES,UPPER,LOWER,MODE,TRIGGER,INSTR,BANK,FIRST_RETURN,SECOND_RETURN,MELODY_TRIGGER,NOTE,MUSIC_INIT,MUSIC_PLAY,VOL_TABLE,MD2_INIT,BASS_LOW,BASS_HIGH,RANDOM_SITE,IDLE,COUNT };
 static const char *const names[]={"K6","ADRS1","LSBMSB","SMPL1Z","SMPL2Z","SMPL3Z","VOLSMP","FRSMPL","FRSMPH","K2","ADRS2","LENSMP","DRUM1Z","DRUM2Z","TYPSMP","ND","NUMSMP","ADRSMP","K3","K5","NB","ADCDZW","INIT","PLAY","VOLSTB","INIC8","BSFRQL","BSFRQH","A8","RESSMP"};
 static unsigned sym[COUNT];
-static bool timing_pages_only,pair_timing_only;
+static bool timing_pages_only,pair_timing_only,half_play_only,half_play_ntsc;
 static unsigned word(const uint8_t *p) { return p[0]|(unsigned)p[1]<<8; }
 static uint8_t *read_file(const char *path,size_t *size)
 {
@@ -237,6 +237,65 @@ static void observe_play_instruction(void *user,const Atari8Trace *instruction)
         CHECK(atari8_core_read(&t->machine->core,0xd20a,&t->random[instruction->x]));
     }
 }
+typedef struct {
+    PairTrace trace;
+    Atari8MptMd2PairTiming timing;
+    Atari8MptMd2PairBoundary boundary;
+    uint8_t a,x,y,p;
+    unsigned writes;
+} HalfPlay;
+static void compare_half(const Atari8MptMd2TimedHalf *out,const PairTrace *trace)
+{
+    CHECK(out->write_count==trace->count);
+    for(unsigned i=0;i<out->write_count;i++)CHECK(out->writes[i].address==trace->writes[i].address &&
+        out->writes[i].value==trace->writes[i].value && out->cycles[i]==trace->cycles[i]);
+}
+static void begin_before_play(Atari8Machine *m,Atari8MptMd2Control *native,HalfPlay *half)
+{
+    memset(half,0,sizeof *half);half->trace.machine=m;
+    half->timing=(Atari8MptMd2PairTiming){m->master_cycles,(uint16_t)sym[DRUM],(uint16_t)sym[CALL],
+        (uint16_t)word(m->ram+sym[VOLUME]+1),m->ntsc,true};
+    m->observe_pokey_write=observe_pair_write;m->observe_instruction=observe_pair_return;m->observer_context=&half->trace;
+    m->cpu.pc=(uint16_t)sym[DRUM];m->cpu.y=0;m->cpu.p&=(uint8_t)~8u;
+    unsigned instructions=0;
+    do{CHECK(atari8_machine_step(m)==ATARI8_MACHINE_OK);CHECK(++instructions<1000u);}
+    while(m->cpu.pc!=sym[DRUM]+25u);
+    CHECK(half->trace.seen[0]);
+    Atari8MptMd2TimedHalf result;
+    CHECK(atari8_mpt_md2_sampler_begin(&native->sampler,native->volume,half->trace.external,
+        &half->timing,&half->boundary,&result)==ATARI8_MPT_OK);
+    compare_half(&result,&half->trace);CHECK(result.next_cycle==m->master_cycles);
+    CHECK(native->sampler.drum.address==word(m->ram+sym[DRUM_PTR]) && native->sampler.drum.pages==m->ram[sym[PAGES]]);
+    half->a=m->cpu.a;half->x=m->cpu.x;half->y=m->cpu.y;half->p=m->cpu.p;
+    half->writes=result.write_count;
+}
+static void resume_after_play(Atari8Machine *m,Atari8MptMd2Control *native,HalfPlay *half)
+{
+    /* Model a caller preserving CPU registers around its PLAY intervention.
+     * Actual PLAY cycles elapsed above; no IRQ prologue is invented. */
+    m->cpu.a=half->a;m->cpu.x=half->x;m->cpu.y=half->y;m->cpu.p=half->p;
+    half->timing.entry_cycle=m->master_cycles;
+    half->timing.volume_address=(uint16_t)word(m->ram+sym[VOLUME]+1);
+    half->timing.repeat=m->ram[sym[MODE]]!=0;
+    half->trace.count=0;half->trace.seen[0]=half->trace.seen[1]=false;
+    m->observe_pokey_write=observe_pair_write;m->observe_instruction=observe_pair_return;m->observer_context=&half->trace;
+    if(!half->timing.repeat)CHECK(atari8_machine_call(m,(uint16_t)(sym[DRUM]+25u),2000)==ATARI8_MACHINE_OK);
+    else{
+        m->cpu.pc=(uint16_t)(sym[DRUM]+25u);unsigned instructions=0;
+        do{CHECK(atari8_machine_step(m)==ATARI8_MACHINE_OK);CHECK(++instructions<1000u);}
+        while(m->cpu.pc!=sym[DRUM]);
+    }
+    CHECK(half->trace.seen[1]);
+    Atari8MptMd2TimedHalf result;
+    CHECK(atari8_mpt_md2_sampler_resume(&native->sampler,native->volume,half->trace.external+1,
+        &half->timing,&half->boundary,&result)==ATARI8_MPT_OK);
+    compare_half(&result,&half->trace);CHECK(result.next_cycle==m->master_cycles && !half->boundary.pending);
+    CHECK(native->sampler.melody.address==word(m->ram+sym[PTR]) && native->sampler.melody.fraction==m->ram[sym[FRAC]]);
+    CHECK(native->sampler.melody.step==(uint16_t)(m->ram[sym[LOW]+1]|(unsigned)m->ram[sym[HIGH]+1]<<8));
+    CHECK(native->sampler.drum.address==word(m->ram+sym[DRUM_PTR]) && native->sampler.drum.pages==m->ram[sym[PAGES]]);
+    CHECK(native->sampler.drum.enabled==(m->ram[sym[LOWER]]==0x8d));
+    half->writes+=result.write_count;
+}
 static void run_control(const uint8_t *player,size_t player_size,const uint8_t *music,size_t music_size,
     const uint8_t *bytes,size_t bank_size,unsigned calls)
 {
@@ -246,13 +305,18 @@ static void run_control(const uint8_t *player,size_t player_size,const uint8_t *
     CHECK(atari8_mpt_bank_parse(bytes,bank_size,ATARI8_MPT_D8,&bank)==ATARI8_MPT_OK);
     CHECK(atari8_mpt_md2_player_open(&player_state,&module,&bank,0,calls)==ATARI8_MPT_OK);
     Atari8Machine *m=calloc(1,sizeof *m); CHECK(m);
-    CHECK(atari8_machine_init(m,false,false,8000,true,NULL,NULL)); m->count_only=true;
+    CHECK(atari8_machine_init(m,half_play_ntsc,false,8000,true,NULL,NULL)); m->count_only=true;
     load(m,player,player_size);
     CHECK(atari8_machine_load(m,module.load_address,module.data+6,module.size-6));
     unsigned header=0;
     for (unsigned a=0x2000;a<0xd000;a+=256) if (a+32u<=module.load_address || a>module.end_address) { header=a; break; }
-    /* PLAY needs only the bank header; sample payload/placement is tested
-     * separately by the paired sampler oracle. */
+    if(half_play_only)for(unsigned i=0;i<bank.count;i++){
+        Atari8MptSpan span=bank.samples[i];
+        CHECK(span.address>module.end_address || span.address+span.size<=module.load_address);
+        CHECK(atari8_machine_load(m,span.address,span.data,span.size));
+    }
+    /* PLAY alone needs only the bank header. The interleaved mode above
+     * also loads the real sample bytes used by both halves. */
     CHECK(header && atari8_machine_load(m,(uint16_t)header,bytes,32));
     m->cpu.a=0; m->cpu.x=(uint8_t)(module.load_address>>8); m->cpu.y=(uint8_t)module.load_address;
     CHECK(atari8_machine_call(m,(uint16_t)sym[MUSIC_INIT],200000)==ATARI8_MACHINE_OK);
@@ -270,8 +334,11 @@ static void run_control(const uint8_t *player,size_t player_size,const uint8_t *
     Atari8MptBassTable bass={m->ram+sym[BASS_LOW],m->ram+sym[BASS_HIGH],256};
     PlayTrace trace={0}; trace.machine=m;
     m->observe_pokey_write=observe_play_write; m->observe_instruction=observe_play_instruction; m->observer_context=&trace;
-    unsigned steps=0,melody=0,drums=0,volume=0,total_writes=0;
+    unsigned steps=0,melody=0,drums=0,volume=0,total_writes=0,sample_writes=0;
     for (unsigned call=0;call<calls;++call) {
+        HalfPlay half;
+        if(half_play_only)begin_before_play(m,native,&half);
+        m->observe_pokey_write=observe_play_write;m->observe_instruction=observe_play_instruction;m->observer_context=&trace;
         trace.count=0; memset(trace.random,0,4);
         CHECK(atari8_machine_call(m,(uint16_t)sym[MUSIC_PLAY],200000)==ATARI8_MACHINE_OK);
         Atari8MptMd2PlayerFrame result;
@@ -300,9 +367,12 @@ static void run_control(const uint8_t *player,size_t player_size,const uint8_t *
             CHECK(pointer==sym[VOL_TABLE]+(unsigned)native->volume_level*16u && !memcmp(native->volume,m->ram+pointer,16));
         }
         ++steps; melody+=frame.melody_triggered; drums+=frame.drum_triggered; volume+=frame.volume_updated;
+        if(half_play_only){resume_after_play(m,native,&half);sample_writes+=half.writes;}
         if (frame.music.stopped) { CHECK(!m->ram[sym[MODE]]); break; }
     }
-    printf("PASS: original MD2 PLAY: calls=%u melody_notes=%u drum_notes=%u volume_rows=%u ordered_writes=%u; normal instruments/cursors/pitch/DAC map, sampler not run and no timing/PCM claim\n",steps,melody,drums,volume,total_writes);
+    printf("PASS: original MD2 PLAY: calls=%u melody_notes=%u drum_notes=%u volume_rows=%u ordered_writes=%u; %s\n",steps,melody,drums,volume,total_writes,
+        half_play_only ? "PLAY between timed sampler halves, no full IRQ/song PCM claim" : "normal instruments/cursors/pitch/DAC map, sampler not run and no timing/PCM claim");
+    if(half_play_only)printf("PASS: original MD2 split/PLAY/resume: %u interventions, %u timed sampler writes; preserved registers, live note/drum/DAC and STOP\n",steps,sample_writes);
     free(m);
 }
 /* Relocate only the original K6 bytes in guest RAM, including its two
@@ -407,6 +477,7 @@ static void run(const uint8_t *player,size_t player_size,const uint8_t *music,si
         Atari8MptSpan span=bank.samples[i]; CHECK(span.address>=0x4000 && span.address+span.size<=0xcf00);
         CHECK(atari8_machine_load(m,span.address,span.data,span.size));
     }
+    if (half_play_only) { free(m);return; }
     if (pair_timing_only) {
         run_pair(m,&module,&bank,bytes);m->ntsc=true;
         run_pair(m,&module,&bank,bytes);run_pair_pages(m,&module,&bank);free(m);return;
@@ -460,7 +531,8 @@ int main(int argc,char **argv)
     CHECK(argc>=3 && argc<=6);
     timing_pages_only=argc==4 && !strcmp(argv[3],"--timing-pages-only");
     pair_timing_only=argc==4 && !strcmp(argv[3],"--pair-timing-only");
-    bool drum_only=(argc==4 && !timing_pages_only && !pair_timing_only) || argc==6;
+    half_play_only=argc==4 && !strcmp(argv[3],"--half-play-only");
+    bool drum_only=(argc==4 && !timing_pages_only && !pair_timing_only && !half_play_only) || argc==6;
     if (drum_only) CHECK(!strcmp(argv[argc-1],"--drum-only"));
     size_t player_size; uint8_t *player=read_file(argv[1],&player_size); labels(argv[2]);
     if (argc>=5) {
@@ -471,11 +543,14 @@ int main(int argc,char **argv)
         uint8_t music[4096],bank[8224]; size_t music_size=mpt_md1_fixture_music(music);
         for (unsigned count=2;count<=16;count+=14) {
             size_t bank_size=mpt_md1_fixture_bank(bank,count); run(player,player_size,music,music_size,bank,bank_size,drum_only);
-            uint8_t control_music[4096]; size_t control_size=mpt_md2_control_music(control_music);
-            run_control(player,player_size,control_music,control_size,bank,bank_size,128);
-            for (unsigned mode=0;mode<2;++mode) {
-                control_size=mpt_md2_player_music(control_music,mode!=0);
+            for(unsigned clock=0;clock<(half_play_only?2u:1u);clock++){
+                half_play_ntsc=clock!=0;
+                uint8_t control_music[4096]; size_t control_size=mpt_md2_control_music(control_music);
                 run_control(player,player_size,control_music,control_size,bank,bank_size,128);
+                for (unsigned mode=0;mode<2;++mode) {
+                    control_size=mpt_md2_player_music(control_music,mode!=0);
+                    run_control(player,player_size,control_music,control_size,bank,bank_size,128);
+                }
             }
         }
     }

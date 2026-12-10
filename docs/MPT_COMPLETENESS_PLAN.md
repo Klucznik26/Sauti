@@ -1355,3 +1355,70 @@ Osobny oracle oryginalnego kodu także przeszedł pod sanitizerami.
 `sh -n tests/run_atari8_mpt_tests.sh` i `git diff --check` bez błędów.
 Wspólny CPU/POKEY/PCM i pozostałe cztery rodziny nie były zmieniane;
 ich ostatnia pełna wspólna bramka jest opisana przy poprzednim etapie.
+
+### MD2: PLAY pomiędzy połowami pary (2026-12-10)
+
+Nowe `atari8_mpt_md2_sampler_begin` kończy się bezpośrednio po pierwszym
+STA D205, przed kolejnym LDX VCOUNT. Wykonuje pierwszy krok melodii, lecz
+zachowuje kursor i licznik stron perkusji: oryginalny kod zwiększa je
+dopiero po drugim odczycie bajtu. Zwrócona granica zawiera czas oraz
+identyfikację modułu, banku, położenia K2/K6 i zegara.
+
+`atari8_mpt_md2_sampler_resume` zaczyna od tej granicy albo późniejszego
+czasu podanego przez wywołującego. Odczytuje aktualny bajt perkusji, zwiększa
+jej kursor i wykonuje drugi krok aktualnej melodii z aktualną mapą DAC.
+Pozwala zatem wywołać kontroler PLAY pomiędzy połowami: nowa nuta, pusty
+instrument, zmiana samej głośności lub STOP dotyczą dalszych instrukcji,
+a pierwsze wyemitowane zapisy pozostają przeszłością. Można zmienić adres
+mapy DAC i wybór powrotu do K2/RTS. Moduł/bank, K2/K6 i PAL/NTSC muszą
+pozostać zgodne, a czas nie może poprzedzać granicy.
+
+Każda połowa zatwierdza stan i wyniki razem. Błąd wznowienia nie konsumuje
+granicy; brak RAM można uzupełnić i ponowić. Sukces zużywa granicę, więc
+powtórne wznowienie jest odrzucane. Dotychczasowy pełny czasowany krok
+korzysta z begin/resume na stanie roboczym i nadal wycofuje całą parę przy
+błędzie drugiej połowy. Nie dodano buforów ani alokacji, nie przenoszono
+istniejącego kodu C do asemblera.
+
+Macierz natywna ma 384 interwencje: PAL/NTSC, cztery fazy, zachowanie lub
+ponowne wyzwolenie melodii, podmianę/pusty slot/wyłączony tor perkusji,
+zmienioną mapę DAC i cztery opóźnienia do 1140 cykli. Sprawdza brak
+przedwczesnego zwiększenia kursora perkusji, wartości względem zwykłych
+kroków, granice czasów, atomowe odmowy zbyt wczesnego wejścia/przepełnienia,
+ponowienie brakującego RAM i jednokrotne zużycie granicy.
+
+Oracle wykonuje oryginalny player aż do granicy, rzeczywiste PLAY, a potem
+resztę pary. A/X/Y/P są zachowane przez diagnostycznego wywołującego wokół
+PLAY, zaś faktyczny czas jego wykonania zwiększa oś cykli. Na dwóch własnych
+bankach i trzech modułach sterowania dla PAL/NTSC potwierdzono 96 interwencji
+oraz 336 zgodnych czasowanych zapisów samplera, z normalnymi zapisami PLAY
+sprawdzanymi osobno. Obejmuje nuty, perkusję, wiersze głośności, puste
+instrumenty i STOP. Polecenie dodatkowego przebiegu:
+
+```sh
+MPT_MD2_REFERENCE_DIR=/ścieżka MPT_MD2_HALF_PLAY_ONLY=1 make test-atari8-mpt
+# Oracle po zbudowaniu:
+build/mpt-regression/md2-melody-reference /ścieżka/mpt.obx /ścieżka/mpt.labels --half-play-only
+```
+
+Granica jest jedna, ściśle określona instrukcjami. Nie obsługuje jeszcze
+interwencji wewnątrz K6, przed pierwszym zapisem D205 ani pozostałych faz
+pętli. Kod nie wyznacza chwili IRQ ani jego prologu/epilogu, nie gwarantuje
+zgodności modyfikowanych playerów i nie odtwarza jeszcze całego MD2 jako PCM.
+Odwołania wyłączonej perkusji do zewnętrznego RAM/urządzeń zachowują
+ograniczenia poprzedniego modelu. Pełny INIT i integracja zegara PLAY z
+samplerem pozostają do wykonania.
+
+Walidacja wznowienia: natywna i PORTABLE=1 bramka MPT przeszły ASan/UBSan
+z wykrywaniem wycieków. Końcowy test połówek dodatkowo sprawdza błędny adres
+K2/K6, zmianę zegara i odczyt RAM brakujący dopiero w drugiej połowie;
+poprzedni pełny krok nadal cofa wtedy całą parę. Ponowiono oracle pełnych
+par: 133120 par i 16384 przypadki relokacji pozostają zgodne po przełączeniu
+pełnego kroku na begin/resume.
+
+Oracle PLAY powtórzono na relokowanej wersji pod $05C2: ponownie 96
+interwencji / 336 zapisów. Łącznie dwa położenia kodu potwierdziły 192
+interwencje i 672 czasowane zapisy. To nadal określona granica z zachowaniem
+rejestrów przez wywołującego, nie pełne IRQ ani PCM utworu. Składnia skryptu
+i git diff --check bez błędów; wspólny CPU/POKEY/PCM i pozostałe rodziny
+nie były zmieniane.

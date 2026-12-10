@@ -954,3 +954,28 @@ Osobny oracle oryginalnego kodu także przeszedł pod sanitizerami.
 `sh -n tests/run_atari8_mpt_tests.sh` i `git diff --check` bez błędów.
 Wspólny CPU/POKEY/PCM i pozostałe cztery rodziny nie były zmieniane;
 ich ostatnia pełna wspólna bramka jest opisana przy poprzednim etapie.
+
+### MD2: wznowienie po pierwszym zapisie melodii (2026-12-10)
+
+Czasowaną parę można teraz rozdzielić po pierwszym STA D205 i wznowić
+po PLAY. Pierwsza połowa nie zwiększa jeszcze kursora perkusji; druga
+korzysta z aktualnego instrumentu, nuty i DAC. Nowy oracle oryginalnego
+playera potwierdził 96 interwencji / 336 czasowanych zapisów dla PAL/NTSC,
+a macierz natywna 384 warianty i transakcyjne ponawianie. Stary pełny krok
+pozostaje atomowy dzięki użyciu obu połówek na stanie roboczym. Szczegóły
+kontraktu i ograniczeń w MPT_COMPLETENESS_PLAN.md; inne fazy interwencji,
+pełny harmonogram IRQ i PCM całego MD2 nadal są otwarte.
+
+Walidacja wznowienia: natywna i PORTABLE=1 bramka MPT przeszły ASan/UBSan
+z wykrywaniem wycieków. Końcowy test połówek dodatkowo sprawdza błędny adres
+K2/K6, zmianę zegara i odczyt RAM brakujący dopiero w drugiej połowie;
+poprzedni pełny krok nadal cofa wtedy całą parę. Ponowiono oracle pełnych
+par: 133120 par i 16384 przypadki relokacji pozostają zgodne po przełączeniu
+pełnego kroku na begin/resume.
+
+Oracle PLAY powtórzono na relokowanej wersji pod $05C2: ponownie 96
+interwencji / 336 zapisów. Łącznie dwa położenia kodu potwierdziły 192
+interwencje i 672 czasowane zapisy. To nadal określona granica z zachowaniem
+rejestrów przez wywołującego, nie pełne IRQ ani PCM utworu. Składnia skryptu
+i git diff --check bez błędów; wspólny CPU/POKEY/PCM i pozostałe rodziny
+nie były zmieniane.
