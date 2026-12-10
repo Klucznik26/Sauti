@@ -10,7 +10,8 @@ typedef enum {
     ATARI8_SAPR_OK = 0,
     ATARI8_SAPR_BAD_FORMAT,
     ATARI8_SAPR_UNSUPPORTED,
-    ATARI8_SAPR_EOF
+    ATARI8_SAPR_EOF,
+    ATARI8_SAPR_NEEDS_FRAME /* externally supplied register input only */
 } Atari8SaprResult;
 
 /* Borrowed immutable input: keep it alive until playback ends. */
@@ -38,6 +39,14 @@ Atari8SaprResult atari8_sapr_parse(const uint8_t *data, size_t size,
                                    Atari8SaprInfo *info);
 Atari8SaprResult atari8_sapr_open(Atari8Sapr *s, const uint8_t *data,
                                   size_t size, uint32_t rate);
+/* External register source, same renderer/timeline as ordinary SAP R.
+ * next returns NEEDS_FRAME at each interval boundary without touching output.
+ * Queue exactly 9 mono or 18 stereo bytes then retry next. No callback or
+ * borrowed frame buffer is retained, so renderer snapshots remain copyable.
+ * External providers implement their own replay; ordinary seek is unsupported. */
+Atari8SaprResult atari8_sapr_open_frames(Atari8Sapr *s,size_t count,
+    uint32_t cycles_per_frame,bool ntsc,bool stereo,uint32_t rate);
+Atari8SaprResult atari8_sapr_queue_frame(Atari8Sapr *s,const uint8_t *registers,size_t size);
 Atari8SaprResult atari8_sapr_next(Atari8Sapr *s, int16_t frame[2]);
 /* Successful open required for these functions. Seek is sample-exact:
  * forward playback discards PCM; backwards replay resets all state.

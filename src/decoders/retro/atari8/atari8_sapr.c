@@ -108,15 +108,9 @@ Atari8SaprResult atari8_sapr_parse(const uint8_t *data, size_t size,
     return ATARI8_SAPR_OK;
 }
 
-Atari8SaprResult atari8_sapr_open(Atari8Sapr *s, const uint8_t *data,
-                                  size_t size, uint32_t rate)
+static Atari8SaprResult open_info(Atari8Sapr *s,const Atari8SaprInfo *input,uint32_t rate)
 {
-    Atari8SaprInfo info;
-    if (!s)
-        return ATARI8_SAPR_BAD_FORMAT;
-    Atari8SaprResult r = atari8_sapr_parse(data, size, &info);
-    if (r != ATARI8_SAPR_OK)
-        return r;
+    Atari8SaprInfo info=*input;
     memset(s, 0, sizeof(*s));
     s->info = info;
     s->nonlinear_mix = true;
@@ -147,6 +141,26 @@ Atari8SaprResult atari8_sapr_open(Atari8Sapr *s, const uint8_t *data,
     return ATARI8_SAPR_OK;
 }
 
+Atari8SaprResult atari8_sapr_open(Atari8Sapr *s, const uint8_t *data,
+                                  size_t size, uint32_t rate)
+{
+    Atari8SaprInfo info;
+    if (!s)
+        return ATARI8_SAPR_BAD_FORMAT;
+    Atari8SaprResult r = atari8_sapr_parse(data, size, &info);
+    if (r != ATARI8_SAPR_OK)
+        return r;
+    return open_info(s,&info,rate);
+}
+Atari8SaprResult atari8_sapr_open_frames(Atari8Sapr *s,size_t count,
+    uint32_t cycles_per_frame,bool ntsc,bool stereo,uint32_t rate)
+{
+    if (!s || !count || !cycles_per_frame) return ATARI8_SAPR_BAD_FORMAT;
+    Atari8SaprInfo info={0};info.frame_count=count;info.cycles_per_frame=cycles_per_frame;
+    info.ntsc=ntsc;info.stereo=stereo;
+    return open_info(s,&info,rate);
+}
+
 /* Frame writes are atomic with respect to playback; no artificial STIMER. */
 static bool apply(Atari8Core *core, const uint8_t *data)
 {
@@ -168,6 +182,16 @@ static bool apply(Atari8Core *core, const uint8_t *data)
     return true;
 }
 
+Atari8SaprResult atari8_sapr_queue_frame(Atari8Sapr *s,const uint8_t *registers,size_t size)
+{
+    if (!s || !registers || s->info.data || !s->pcm.rate || s->remaining ||
+        s->terminal!=ATARI8_SAPR_OK || s->next_frame>=s->info.frame_count ||
+        size!=(s->info.stereo ? 18u : 9u)) return ATARI8_SAPR_BAD_FORMAT;
+    if (!apply(&s->core,registers)) return ATARI8_SAPR_UNSUPPORTED;
+    ++s->next_frame;s->remaining=s->info.cycles_per_frame;
+    return ATARI8_SAPR_OK;
+}
+
 Atari8SaprResult atari8_sapr_next(Atari8Sapr *s, int16_t frame[2])
 {
     if (!s || !frame)
@@ -180,6 +204,7 @@ Atari8SaprResult atari8_sapr_next(Atari8Sapr *s, int16_t frame[2])
                 s->terminal = ATARI8_SAPR_EOF;
                 return s->terminal;
             }
+            if (!s->info.data) return ATARI8_SAPR_NEEDS_FRAME;
             size_t stride = s->info.stereo ? 18u : 9u;
             if (!apply(&s->core, s->info.data + s->next_frame * stride)) {
                 s->terminal = ATARI8_SAPR_UNSUPPORTED;
@@ -221,6 +246,7 @@ Atari8SaprResult atari8_sapr_seek(Atari8Sapr *s, uint64_t position)
 {
     if (!s || position > s->total_frames || !s->pcm.rate)
         return ATARI8_SAPR_BAD_FORMAT;
+    if (!s->info.data) return ATARI8_SAPR_UNSUPPORTED; /* provider owns replay */
     /* Core and PCM contain no self-referencing pointers. Replay on a
      * private copy so unsupported register writes cannot corrupt the
      * caller's current playback state. */

@@ -39,9 +39,10 @@ LZSS POKEY obsługuje jawnie wybrane aktualne profile `lzss-sap -8`, `-2` i
 strumieniowa ma limit liczby ramek i sprawdza poprawność odwołań do historii.
 Rejestry i PCM po rozpakowaniu są porównywane z SAP R. Publiczny dekoder
 `lzss-pokey-experimental` wymaga jawnego wyboru kodeka, profilu i zegara;
-korzysta z SAP R także podczas seeku, resetu i powtarzania. Otwieranie jest
-buforowane i ograniczone liczbą ramek; bieżące rozpakowywanie podczas
-odtwarzania pozostaje do wykonania. Starszy wariant `-x` jest dostępny przez jawne `lzss.version=legacy`.
+korzysta ze wspólnego renderera SAP R. Od 2026-12-10 rozpakowuje ramki
+podczas odtwarzania, bez pełnego obrazu rejestrów. Pełne skompresowane wejście
+nadal jest buforowane i walidowane przy otwarciu, z limitem liczby ramek;
+przyrostowy odczyt skompresowanych bajtów z wejścia pozostaje do wykonania. Starszy wariant `-x` jest dostępny przez jawne `lzss.version=legacy`.
 Plik nie określa zegara ani profilu; nie wolno odgadywać tych parametrów
 z samego poprawnego rozpakowania. Testy PCM jawnie wybierają PAL/NTSC
 i częstotliwość ramek w otaczającym nagłówku SAP R.
@@ -979,3 +980,44 @@ interwencje i 672 czasowane zapisy. To nadal określona granica z zachowaniem
 rejestrów przez wywołującego, nie pełne IRQ ani PCM utworu. Składnia skryptu
 i git diff --check bez błędów; wspólny CPU/POKEY/PCM i pozostałe rodziny
 nie były zmieniane.
+
+### LZSS POKEY: rejestry rozpakowywane na żądanie (2026-12-10)
+
+Usunięto materializację całego SAP R i przekazywanie jego kopii do adaptera
+SAP. LZSS zachowuje jedynie skompresowane wejście i kopialny stan dekodera
+oraz renderer SAP R. Jeden wstępny przebieg nadal sprawdza poprawność
+całości i dokładną długość, aby zachować dotychczasowe wczesne odmowy.
+Podczas odczytu ramki rejestrów są pobierane dopiero na granicach odstępów
+FASTPLAY. Zmiana obejmuje trzy profile i wersję legacy oraz jawne długości
+-e; nie dodano zgadywania wersji/profilu ani obsługi wejścia sieciowego.
+
+Renderer SAP R otrzymał wewnętrzny tryb zewnętrznych ramek: NEEDS_FRAME
+zatrzymuje się na granicy bez zmiany bufora wyjściowego, a queue_frame
+atomowo stosuje 9/18 bajtów i uruchamia kolejny odstęp. Zwykła ścieżka
+SAP R ma ten sam krok POKEY i integrator. Macierz 24 kombinacji mono/stereo,
+PAL/NTSC, szybkości i odstępów daje identyczne PCM oraz sprawdza błędy
+kolejkowania. Zewnętrzny dostawca realizuje własny replay; zwykły seek
+renderera bez źródła jest jawnie nieobsługiwany.
+
+Adapter LZSS nadal ma dokładny seek, reset, pętle i limit celu 600 sekund
+z możliwością konfiguracji. Replay używa prywatnej kopii stanu i publikuje
+ją dopiero po powodzeniu. Nie korzysta z punktów kontrolnych dawnego mostu
+SAP: odległe skoki wstecz ponownie renderują od początku. Wszystkie
+wymagane alokacje to stan i własne skompresowane dane, bez realloc i bez
+alokacji podczas odczytu, resetu, seeku lub powtarzania.
+
+Test 100000 ramek ze stałymi rejestrami ma 842 skompresowane bajty,
+dwie wymagane alokacje i największe żądanie 3936 bajtów na tej maszynie;
+wcześniej sam obraz rejestrów miałby 900000 bajtów plus kopię. Test nadpisuje
+źródło po otwarciu i sprawdza PCM po resecie, seek oraz brak nowych alokacji.
+Istniejąca macierz 24 odtworzeń porównuje adapter z SAP R (trzy profile,
+legacy/current, PAL/NTSC i FASTPLAY), a dalsze testy obejmują końce -e,
+publiczny host, pętle, odrzucenia opcji i każdą wymaganą awarię alokacji.
+To spójność cyfrowego modelu Sauti, nie nowy pomiar dźwięku fizycznego Atari.
+
+Walidacja rozpakowywania na żądanie: `make -j5 test-atari8-pokey-formats`
+— PASS pod ASan/UBSan z wykrywaniem wycieków dla RMT, SAP B/C/D/S/R,
+LZSS POKEY, VGM POKEY i MPT. Wcześniejsza osobna bramka LZSS/SAP również
+przeszła, łącznie z macierzą zewnętrznych ramek SAP R i pomiarem alokacji
+100000 ramek. git diff --check bez błędów. Cyfrowy POKEY i integrator PCM
+nie były modyfikowane; kontrola obejmuje zmianę sposobu dostarczania ramek.

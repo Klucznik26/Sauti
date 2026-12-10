@@ -8,13 +8,13 @@
 extern const maktabasauti_codec_t maktabasauti_lzss_pokey_desc, maktabasauti_sap_desc;
 typedef struct {
     const uint8_t *data; size_t size;
-    unsigned attempts,fail_on,allocs,frees;
+    unsigned attempts,fail_on,allocs,frees; size_t max_request;
     const maktabasauti_option_t *options; size_t count;
 } Host;
 static void *MAKTABASAUTI_CALL alloc_host(void *u,size_t n)
-{ Host *h=u; if (++h->attempts==h->fail_on) return NULL; void *p=malloc(n); if (p) ++h->allocs; return p; }
+{ Host *h=u; if(n>h->max_request)h->max_request=n; if (++h->attempts==h->fail_on) return NULL; void *p=malloc(n); if (p) ++h->allocs; return p; }
 static void *MAKTABASAUTI_CALL realloc_host(void *u,void *p,size_t n)
-{ Host *h=u; if (++h->attempts==h->fail_on) return NULL; bool fresh=!p; void *q=realloc(p,n); if (q && fresh) ++h->allocs; return q; }
+{ Host *h=u; if(n>h->max_request)h->max_request=n; if (++h->attempts==h->fail_on) return NULL; bool fresh=!p; void *q=realloc(p,n); if (q && fresh) ++h->allocs; return q; }
 static void MAKTABASAUTI_CALL free_host(void *u,void *p)
 { Host *h=u; CHECK(p); ++h->frees; free(p); }
 static maktabasauti_result_t MAKTABASAUTI_CALL map_host(void *u,maktabasauti_reader_t *r,const uint8_t **data,size_t *size)
@@ -256,6 +256,39 @@ static void seek_limit_option(void)
     }
     CHECK(h.allocs==h.frees);
 }
+static void bounded_storage(void)
+{
+    /* 100000 constant register frames in <1 KiB, with normal final literal.
+     * Only AUDF1 varies in the bitstream; the initial AUDC1 stays audible. */
+    uint8_t data[1024]={255};data[8]=0xaf;data[9]=71;
+    size_t n=10;unsigned produced=1,token=0;size_t flags=0;
+    while(produced<100000u){
+        if(!(token&7u)){flags=n;data[n++]=0;}
+        unsigned left=100000u-produced;
+        if(left==1){data[flags]|=(uint8_t)(1u<<(token&7u));data[n++]=71;++produced;}
+        else{
+            unsigned count=left-1u;if(count>256u)count=256u;
+            data[n++]=(uint8_t)(produced-3u);data[n++]=(uint8_t)count;produced+=count;
+        }
+        ++token;CHECK(n<sizeof data);
+    }
+    Host h={0};h.data=data;h.size=n;
+    maktabasauti_option_t opts[]={{"lzss.profile","lzss16"},{"lzss.clock","pal"},
+        {"lzss.frame_limit","100000"},{"lzss.fastplay","1"},{"sample_rate","8000"}};
+    h.options=opts;h.count=5;maktabasauti_host_t host=host_for(&h);
+    maktabasauti_stream_info_t info;void *state=NULL;
+    CHECK(maktabasauti_lzss_pokey_desc.open(&maktabasauti_lzss_pokey_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(h.attempts==2 && h.max_request<65536u && info.total_frames>128u);
+    unsigned attempts=h.attempts;memset(data,0,sizeof data);
+    int16_t first[128],again[128];size_t got;uint64_t actual=999;
+    CHECK(maktabasauti_lzss_pokey_desc.read(state,first,128,&got)==MAKTABASAUTI_OK&&got==128);
+    CHECK(maktabasauti_lzss_pokey_desc.reset(state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_lzss_pokey_desc.read(state,again,128,&got)==MAKTABASAUTI_OK&&!memcmp(first,again,sizeof first));
+    CHECK(maktabasauti_lzss_pokey_desc.seek(state,37,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK&&actual==37);
+    CHECK(h.attempts==attempts);
+    maktabasauti_lzss_pokey_desc.close(state);CHECK(h.allocs==h.frees);
+    printf("PASS: LZSS 100000 frames: %zu compressed bytes, max allocation %zu, two owned allocations and no playback allocation\n",n,h.max_request);
+}
 int main(void)
 {
     const unsigned profiles[]={8,12,16};
@@ -264,6 +297,7 @@ int main(void)
             playback(ntsc!=0,fast!=0,profiles[i],legacy!=0);
     for (unsigned i=0;i<3;++i) for (unsigned legacy=0;legacy<2;++legacy)
         exact_frames(profiles[i],legacy!=0);
+    bounded_storage();
     seek_limit_option(); failures(); public_host();
     puts("PASS: explicit LZSS POKEY adapter/host, PCM, seek, reset and allocation failures");
     return 0;

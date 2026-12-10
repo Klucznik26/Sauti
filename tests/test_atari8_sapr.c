@@ -188,12 +188,55 @@ static void test_seek(bool stereo, bool nonlinear)
     CHECK(atari8_sapr_next(&s,sample)==ATARI8_SAPR_EOF);
 }
 
+static void external_frames(void)
+{
+    const unsigned scanlines[]={1,156,312},rates[]={8000,44100};unsigned cases=0;
+    for(unsigned stereo=0;stereo<2;stereo++)for(unsigned ntsc=0;ntsc<2;ntsc++)
+        for(unsigned speed=0;speed<3;speed++)for(unsigned rate=0;rate<2;rate++){
+            uint8_t data[256];int h=snprintf((char *)data,sizeof data,"SAP\r\nTYPE R\r\n%s%sFASTPLAY %u\r\n\r\n",
+                stereo?"STEREO\r\n":"",ntsc?"NTSC\r\n":"",scanlines[speed]);CHECK(h>0);
+            size_t stride=stereo?18u:9u;memset(data+h,0,3u*stride);
+            for(unsigned frame=0;frame<3;frame++)for(unsigned ch=0;ch<(stereo?2u:1u);ch++){
+                data[h+frame*stride+ch*9u]=(uint8_t)(71u+frame*19u+ch*7u);
+                data[h+frame*stride+ch*9u+1u]=(uint8_t)(0xafu-frame*2u);
+            }
+            Atari8Sapr ordinary,external;
+            CHECK(atari8_sapr_open(&ordinary,data,(size_t)h+3u*stride,rates[rate])==ATARI8_SAPR_OK);
+            CHECK(atari8_sapr_open_frames(&external,3,scanlines[speed]*114u,ntsc!=0,stereo!=0,rates[rate])==ATARI8_SAPR_OK);
+            CHECK(external.total_frames==ordinary.total_frames);
+            for(;;){
+                int16_t expected[2],actual[2]={1234,5678};Atari8SaprResult result;
+                do{
+                    result=atari8_sapr_next(&external,actual);
+                    if(result==ATARI8_SAPR_NEEDS_FRAME){
+                        CHECK(actual[0]==1234&&actual[1]==5678);
+                        Atari8Sapr saved=external;
+                        CHECK(atari8_sapr_queue_frame(&external,data+h,stride-1u)==ATARI8_SAPR_BAD_FORMAT);
+                        CHECK(!memcmp(&external,&saved,sizeof saved));
+                        CHECK(atari8_sapr_seek(&external,0)==ATARI8_SAPR_UNSUPPORTED&&!memcmp(&external,&saved,sizeof saved));
+                        CHECK(atari8_sapr_queue_frame(&external,data+h+external.next_frame*stride,stride)==ATARI8_SAPR_OK);
+                        saved=external;
+                        CHECK(atari8_sapr_queue_frame(&external,data+h,stride)==ATARI8_SAPR_BAD_FORMAT&&!memcmp(&external,&saved,sizeof saved));
+                    }
+                }while(result==ATARI8_SAPR_NEEDS_FRAME);
+                Atari8SaprResult reference=atari8_sapr_next(&ordinary,expected);
+                CHECK(result==reference);
+                if(result==ATARI8_SAPR_EOF)break;
+                CHECK(result==ATARI8_SAPR_OK&&actual[0]==expected[0]&&actual[1]==expected[1]);
+            }
+            CHECK(external.position==external.total_frames&&external.next_frame==3);
+            CHECK(atari8_sapr_queue_frame(&external,data+h,stride)==ATARI8_SAPR_BAD_FORMAT);
+            ++cases;
+        }
+    printf("PASS: SAP R external register source: %u mono/stereo/PAL/NTSC/rate/interval cases, identical PCM and queue guards\n",cases);
+}
 int main(void)
 {
     test_seek(false,false);
     test_seek(false,true);
     test_seek(true,false);
     test_seek(true,true);
+    external_frames();
     test_text_metadata();
     test_time_metadata();
     CHECK(atari8_pokey_curve[0]==0 && atari8_pokey_curve[60]==65535u);

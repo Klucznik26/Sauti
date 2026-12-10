@@ -6244,3 +6244,28 @@ Length is unknown and the configured seek limit remains in force. Source
 validation retains the original input and duration bounds. Tests compare
 several loops with an expanded finite file, exercise seek/reset, and check
 the public host's unknown-length and ongoing-read behavior.
+
+### LZSS register frames on demand — 2026-12-10
+
+The public LZSS adapter no longer expands all register frames into a SAP-R
+image and a second owned copy. Open still maps the entire compressed source
+and runs one bounded validation/count pass for early errors and exact length.
+Playback keeps its own compressed bytes, LZSS history and the common SAP-R
+renderer. The new external-frame renderer handshake queues exactly one
+9/18-byte interval without retaining the caller buffer; ordinary SAP-R
+playback uses the same apply/mix/cycle path.
+
+Current/legacy 8/12/16-bit profiles, explicit -e frame counts, PAL/NTSC,
+FASTPLAY, repeat and exact seek retain their behavior. Forward seeks continue
+current state; backward seeks replay from zero without the former SAP bridge's
+optional checkpoints. No playback/seek/reset allocation is needed. The input
+is still fully buffered, so NEEDS_FULL_BUFFER remains accurate; this is not
+yet incremental network input. A 100000-frame fixture uses 842 compressed
+bytes and two allocations, largest request 3936 bytes on this build. Adapter
+PCM is compared to SAP R and the renderer handshake is tested separately in
+24 mono/stereo/clock/rate/interval combinations.
+
+Validation: the full five-family gate passes ASan/UBSan with leak detection,
+including ordinary SAP B/C/D/S/R, RMT, LZSS, VGM and MPT. The separate
+LZSS/SAP gate also passes. Whitespace validation is clean; no POKEY or PCM
+integrator algorithms changed.
