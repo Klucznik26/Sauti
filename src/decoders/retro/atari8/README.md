@@ -6369,3 +6369,31 @@ checks. The broad original-player oracle compares 715972 PCM frames in
 matches 935677 frames in 12 configurations. The portable engine with the
 original player relocated to $05EB passes the same grid matrix. Script and
 whitespace checks pass; no shared sound or other-family code changed.
+
+### Original AcidSAP CPU timing assertions — 2026-12-10
+
+The optional AcidSAP probe accepts `cpu` with an external cpu_timing.sap.
+It skips screen/OS setup, executes all 16 original loop assertions from
+$200D, and stops before pass/failure reporting. Reaching either failure
+entry or the bounded cycle limit fails the check. All 228 PAL/NTSC entry
+phases pass: 3648 assertions covering DEX/BNE, NOP, loads, stores, INC,
+indexed/indirect/zero-page addressing and page crossings. This exercises
+WSYNC, refresh and VCOUNT together; it is not an analog PCM check or proof
+of every individual bus write phase. No emulation algorithm changed.
+
+A diagnostic-only machine copy without refresh fails the original NOP loop
+with X=06 instead of 07. HALT-based ANTIC DMA must not be conflated with
+WSYNC RDY. The result supports retaining the current refresh model for
+these cases, while finer DMA/interrupt validation remains open.
+
+Set ACIDSAP_CPU_TIMING_FILE=/path/to/AcidSAP/standalone/cpu_timing.sap for
+the SAP gate. The source and binary are not bundled. The tested layout's
+SHA-256 and exact entry addresses are recorded in docs/RMT_COMPLETENESS_PLAN.md;
+other AcidSAP releases need address verification. Existing WSYNC and VCOUNT
+modes remain available and were checked again after this extension.
+
+Validation passes with ASan/UBSan for the CPU timing oracle, both earlier
+AcidSAP modes and the ordinary SAP gate with leak detection (including
+seek/reset/repeat, public host and 200 concurrent sessions). Script and
+whitespace checks pass. The production edit only clarifies a comment;
+shared CPU/POKEY/PCM behavior and other families are unchanged.

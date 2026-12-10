@@ -65,9 +65,10 @@ static void tick(Atari8Machine *m)
 }
 
 /* ANTIC with display DMA disabled still refreshes DRAM at cycles
- * 25,29,...,57 of each 114-cycle scanline. This first model stalls
- * both bus directions; real write-cycle deferral is not modeled.
- * Idle time and WSYNC already advance master time. */
+ * 25,29,...,57 of each 114-cycle scanline. This headless model stalls
+ * both bus directions for DMA/HALT, distinct from read-only WSYNC RDY.
+ * AcidSAP CPU loop timing is checked; finer bus arbitration and display
+ * DMA are not claimed. Idle time and WSYNC already advance master time. */
 static void cpu_bus_tick(Atari8Machine *m, bool reading)
 {
     /* RDY takes effect one cycle after a WSYNC write and only on reads.

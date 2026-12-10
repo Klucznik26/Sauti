@@ -1128,3 +1128,50 @@ z wykrywaniem wycieków. Oracle potwierdza 715972 próbki w szerokiej macierzy
 oraz 935677 próbek z przerwami 312/156 linii. Macierz przerw przeszła też
 na przenośnym silniku z playerem pod $05EB. Składnia i git diff --check
 bez błędów; pozostają jawne dane czasu pierwszego zapisu, RANDOM i INIT.
+
+### SAP: niezależny oracle pętli czasowania CPU (2026-12-10)
+
+Sonda AcidSAP otrzymała tryb `cpu` oraz opcjonalne wejście bramki
+ACIDSAP_CPU_TIMING_FILE. Wykonuje niezmienioną część pomiarową
+zewnętrznego cpu_timing.sap, od $200D do wejścia _testPassed; wszystkie
+16 oryginalnych asercji jest wykonywanych przez CPU. Wejście _testFailed
+lub _testFailed2 jest błędem. Pomija jedynie ekran/OS i kod wyświetlania
+wyniku. Limit dwóch milionów cykli na przypadek uniemożliwia uznanie
+zawieszenia za sukces. PAL i NTSC oraz 114 faz wejścia każdego zegara dają
+228 przypadków / 3648 oryginalnych asercji.
+
+Zakres obejmuje DEX/BNE, NOP, odczyty LDA, zapisy STA abs,X, RMW INC,
+tryby zero page/absolute/indexed/indirect i przekroczenia stron. Czas jest
+sprawdzany odczytem VCOUNT po pętli 210 instrukcji z rzeczywistym WSYNC
+i odświeżaniem ANTIC. W aktualnej implementacji cały zestaw przechodzi.
+Negatywna kontrola z wyłączonym refresh w kopii maszyny poza repozytorium
+odtwarza błąd testu NOP: X=06 zamiast oczekiwanego 07.
+
+Ta kontrola nie potwierdziła potrzeby zmiany modelu refresh. HALT przy DMA
+nie jest tym samym co RDY przy WSYNC; nie zmieniono algorytmu magistrali
+na podstawie samego komentarza o przybliżeniu. Wynik dowodzi zgodności
+tych pętli i odczytów, nie każdego cyklu zapisu, pełnego DMA ekranu,
+przerwań ani PCM. Count-only w sondzie nie jest testem audio.
+
+Odtworzenie (oryginalny plik pozostaje poza repozytorium):
+
+```sh
+ACIDSAP_CPU_TIMING_FILE=/path/to/AcidSAP/standalone/cpu_timing.sap make test-atari8-sap
+```
+
+Weryfikowany plik ma SHA-256
+`8a7b72d8d4225f8d2e520ebc0460797b9cdb772ce8d054f31189a6061fef534b`.
+Sonda wymaga układu $200D, _testPassed=$430D, _testFailed=$4322 oraz
+_testFailed2=$4349. Inne wydanie wymaga sprawdzenia adresów i aktualizacji
+sondy. Źródło testu: Avery Lee,
+[Acid800/AcidSAP](https://virtualdub.org/altirra.html#acid800).
+Kontekst HALT i DMA: rozdziały 2.1 i 4.14
+[Altirra Hardware Reference Manual](https://www.atari800xl.eu/docs/reference/altirra-hardware-reference-manual.pdf).
+
+Walidacja rozszerzonej sondy: oryginalny CPU timing 228/228 — PASS pod
+ASan/UBSan; kontrola negatywna bez refresh wykrywa błąd. Ponownie WSYNC
+i VCOUNT po 228/228 — PASS. Zwykła bramka SAP przeszła ASan/UBSan i
+wykrywanie wycieków, w tym B/C/D/S/R, seek/reset/powtórzenia, host oraz
+200 współbieżnych sesji. Składnia skryptu i git diff --check bez błędów.
+Zmiana produkcyjna ogranicza się do doprecyzowania komentarza; CPU,
+POKEY/PCM i pozostałe rodziny nie zmieniają zachowania.
