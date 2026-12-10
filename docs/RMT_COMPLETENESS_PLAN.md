@@ -1531,3 +1531,39 @@ CPU timing, timerirq/granularity, fastirqst i slowinit — PASS pod
 ASan/UBSan i kontrolą wycieków. Przeszło także 24 porównania RMT
 z oryginalnym playerem (3072 migawki rejestrów) i 24 wejścia publicznego
 adaptera PCM/seek. `git diff --check` i składnia skryptu bez błędów.
+
+### SAP: oryginalny test momentu obsługi szybkiego IRQ (2026-12-10)
+
+Opcjonalna sonda `fastdispatch` wykonuje część timerową oryginalnego
+`pokey_irqtiming.sap` AcidSAP: dwa ciągi INX z przesunięciem jednego cyklu,
+oryginalny CLD/JMP(VIMIRQ), oba handlery, powroty i dwie asercje autora.
+Wymaga po kolei obu etykiet zaliczenia i handlerów oraz dokładnie dwóch
+wejść IRQ. Dodatkowo mierzy pierwszy cykl acknowledge względem zakończenia
+oryginalnego zapisu STIMER: +19 w pierwszej ścieżce i +18 lub +20 w drugiej,
+zgodnie z dopuszczoną przez autora zmiennością pomiędzy modelami Atari.
+Nie podmienia instrukcji pomiaru ani oczekiwanych wartości.
+
+Sonda zaczyna pod `$20FA`, po poprzedzających testach serial-complete IRQEN,
+których nie wykonuje (serial IRQ nadal nieobsługiwane). Odtwarza wymagany
+stan SKCTL=3 i wektor na oryginalny stub biblioteki, pomijając ekran/OS.
+Jawnie włącza `experimental_stimer`; nie zmienia domyślnego POKEY ani
+istniejącego próbkowania IRQ przez CPU. Weryfikuje obsługę zgłoszenia,
+uzupełniając wcześniejsze pomiary samego IRQST.
+
+```sh
+ACIDSAP_FAST_DISPATCH_FILE=/path/to/pokey_irqtiming.sap make test-atari8-sap
+build/sap-regression/timer-irq-acid /path/to/pokey_irqtiming.sap fastdispatch
+```
+
+228 faz PAL/NTSC daje 456 oryginalnych asercji i 456 wejść do handlera.
+To test cyfrowego wykonania programu, nie pomiar sprzętowego PCM ani
+pełna zgodność wszystkich źródeł IRQ. Promocja opóźnionego STIMER,
+serial/two-tone, interakcje trybów i PCM całych utworów nadal otwarte.
+
+Próba kontrolna z wyłączonym opóźnionym STIMER zawodzi na pomiarze
+pierwszego cyklu acknowledge, potwierdzając czułość sondy na profil legacy.
+
+Walidacja: pełna bramka SAP z fastdispatch, fastirqst i slowinit — PASS
+pod ASan/UBSan i kontrolą wycieków, w tym 200 równoległych sesji oraz
+publiczny adapter PCM/seek/reset/repeat. Składnia skryptu i
+`git diff --check` bez błędów. Ten etap zmienia tylko testy i dokumentację.

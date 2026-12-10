@@ -6915,3 +6915,19 @@ fails this test at the vector-selection assertion.
 This improves the shared CPU's explicit NMI API. The SAP machine still
 does not deliver ANTIC NMI, and no new VBI/DLI support is claimed. Full
 pin-level NMI sampling, late-edge latency and HALT interactions remain open.
+
+### Original fast-timer IRQ dispatch oracle (2026-12-10)
+
+Optional `ACIDSAP_FAST_DISPATCH_FILE=/path/to/pokey_irqtiming.sap` in the
+SAP gate executes the original AcidSAP timer-based section, both INX sleds,
+CLD/JMP(VIMIRQ) stub, handlers, return paths and assertions. It checks ordered
+pass labels/handler entries and the first acknowledge cycle relative to each
+STIMER write: +19 for the even path, +18 or +20 for the odd path as allowed
+by the author's hardware observations. 228 PAL/NTSC phases yield 456 original
+assertions and 456 handler entries. No measurement/assertion code is patched.
+
+This explicitly enables delayed STIMER and begins at 20FA, after the serial
+IRQEN section, restoring its required SKCTL=3 and original library IRQ vector.
+Screen/OS setup and serial IRQ tests are not run. It verifies interrupt
+delivery beyond IRQST observation; it does not promote the experimental timing
+profile or claim serial IRQ, complete mode-switch timing or hardware PCM.
