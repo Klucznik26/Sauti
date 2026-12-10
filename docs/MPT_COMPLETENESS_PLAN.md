@@ -2607,3 +2607,68 @@ bez mechanicznego przepisywania C. Pozostałe rodziny i AyoOS bez zmian.
 Pełna bramka MPT z oryginalnym INIT i odświeżanym split/PLAY oraz powyższa
 macierz przeszły z NASM i PORTABLE przy ASan/UBSan i wykrywaniu wycieków.
 Składnia skryptu bramki i `git diff --check` bez błędów.
+
+### MD1: zegar instrumentów R5→SKCTL/RANDOM (2026-12-11)
+
+`atari8_mpt_md1_instrument_clock` współdzieli istniejący zegar obwiedni,
+akcji, modulacji i filtrów. Tryb MD1=1 wykonuje tę samą czterokanałową
+ścieżkę R5/R6 co MPT/MPD=0; nie stosuje dwukanałowego skrótu MD2=2.
+Aktualny właściciel samplera również przechodzi normalną pętlę DZWIEK:
+o aktywności decyduje fizyczny wskaźnik instrumentu, nie numer kanału.
+
+Wejściem jest stan instrumentów sprzed tego ticku, bieżąca ramka sterowania
+oraz maska `Atari8MptMd1PlayerFrame.live_instruments` po obsłużeniu nut.
+Zegar ustawia z niej widok `instrument_selected`, nie zmieniając ramki
+wywołującego. Nuta samplowa kasuje wskaźnik mimo zachowanej intencji
+sekwencera; wybór instrumentu bez nuty może go przywrócić. Pomylenie tych
+stanów doliczałoby nieistniejące obwiednie/modulacje i odczyty RANDOM.
+Nie potrzeba wartości RANDOM ani obserwowanych czasów CPU do predykcji.
+STOP jest osobną ścieżką i pozostaje nieobsługiwany przez ten zegar.
+Odmowy zachowują wejścia i wynik; dotychczasowe API MPT/MPD/MD2 bez zmian.
+
+Obowiązkowy test: 4096 masek wskaźników/faz kodu (16 × 256), uporządkowane
+odczyty RANDOM tylko dla aktywnych wskaźników, zgodność ścieżek trybu 0/1,
+niezmienność wejść oraz atomowe odmowy. Wspólne jądra NASM nadal obliczają
+stan nut/modulacji; nie przepisano ich ani C na asembler.
+
+Sonda oryginalnego MD1 planuje zegar **przed wykonaniem PLAY przez CPU**:
+etapuje kopię natywnego kontrolera, by otrzymać maskę wskaźników. Do tej
+pomocniczej kopii podaje zerowe wartości RANDOM, które nie wpływają na maskę;
+sam zegar ich nie przyjmuje. Następnie sprawdza pierwszą krawędź SKCTL
+i każdy odczyt RANDOM względem zaobserwowanego wejścia R5. To oracle
+**relatywnego odcinka R5**, nie predykcja chwili wejścia R5 od PLAY.
+Dotychczasowe niezależne porównanie wartości używa obserwowanych RANDOM.
+
+Pełny oracle MD1 obejmuje 906 wywołań muzycznych, w tym 828 krawędzi SKCTL
+i 284 odczyty RANDOM, również wokół wszystkich istniejących punktów
+zawieszenia samplera. Zachowuje porównania wartości, checkpointów i PCM
+(96 przypadków / 344542 ramek); nowy zegar nie emituje PCM. Rzeczywisty
+`barymag.md1` + D15 przechodzi 1000 krawędzi SKCTL, bez odczytów RANDOM.
+
+Opcja `MPT_MD1_INSTRUMENT_CLOCK_ONLY=1` ogranicza zewnętrzną sondę do
+wywołań PLAY z ciągłym opróżnianiem samplera. Dla fixture sprawdza oba
+banki D8/D15, 2/16 slotów i normalne/RANDOM instrumenty. Dla rzeczywistego
+modułu pomija dodatkowe interwencje, zachowując oryginalne porównanie PLAY.
+Nie pomija asercji zegara ani wartości. Macierz relokacji składa oryginalny
+zewnętrzny player we wszystkich 256 fazach i wymaga obu liczników zegara:
+
+```sh
+MPT_MD1_REFERENCE_DIR=/path/to/player make test-atari8-mpt
+python3 tests/probe_atari8_mpt_md1_instrument_relocation.py build/mpt-regression/md1-reference /path/to/6502/mpt.asx
+MPT_MD1_INSTRUMENT_CLOCK_ONLY=1 build/mpt-regression/md1-reference /path/to/mpt.obx /path/to/mpt.labels md1 /path/to/barymag.md1 d15 /path/to/barymag.d15
+```
+
+Nadal pozostają: prefiks sterowania PLAY z gałęziami nut MD1 i zmianą
+KANSMP, pozostałe zapisy AUDF/AUDC/AUDCTL z pomijaniem AUDC właściciela,
+RTS, własne czasowane RANDOM i połączone PCM. Potem potrzebny jest pełny
+harmonogram INIT/PLAY/przerwań MD1/MD2 oraz publiczne adaptery, seek/reset,
+podutwory i końce utworów. Ten etap nie deklaruje pełnego PLAY ani IRQ.
+
+Walidacja: NASM i PORTABLE przeszły pełną bramkę MPT z oryginalnym MD1;
+PORTABLE dodatkowo oryginalny odświeżany split/PLAY/PCM MD2. Macierz MD1
+dała 34816 wywołań PLAY / 320512 uporządkowanych zapisów, 32768 SKCTL
+i 22528 odczytów RANDOM, we wszystkich 256 fazach kodu. Wersja przenośna
+potwierdza także relokację `$05EB` (128 SKCTL / 88 RANDOM). ASan/UBSan,
+wykrywanie wycieków, składnia skryptu i `git diff --check` bez błędów.
+Wspólnego CPU/POKEY/PCM, pozostałych rodzin i AyoOS nie zmieniono;
+równoległe zmiany Opus pozostawiono poza tym etapem.

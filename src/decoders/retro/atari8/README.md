@@ -6986,3 +6986,39 @@ The other four family gates passed with the new shared PCM code; SAP also
 ran original AcidSAP fastirqst/slowinit/fastdispatch. Existing default unity
 PCM, timing, seek/reset and EOF regressions remain green. Shell syntax and
 `git diff --check` passed. Parallel Opus changes are outside this stage.
+
+### MD1 physical-pointer instrument clock (2026-12-11)
+
+Private `atari8_mpt_md1_instrument_clock` predicts raw R5→SKCTL and RANDOM
+read offsets. Mode 1 executes all four normal instrument paths, including
+the sample owner, unlike MD2's two-channel mode. It requires the native
+post-note physical pointer mask (`frame.live_instruments`), not sequence
+selection intent: sample notes clear pointers and instrument-only selection
+may restore them. The original control frame and pre-tick instrument state
+remain immutable; unsupported STOP/invalid input preserves output.
+
+It reuses the established envelope/action/modulation/filter clock and NASM
+value kernels. Mandatory tests cover all 16 masks over 256 code phases,
+ordered RANDOM only on live instruments, mode-0/1 equivalence and refusal.
+The original MD1 oracle stages pointer liveness before CPU execution and
+checks 828 SKCTL edges / 284 RANDOM reads across its existing controller and
+sampler-checkpoint tests. R5 is the observed origin of this relative clock;
+PLAY→R5 is not predicted. Register-value comparison still uses observed
+RANDOM; the timing model itself takes no RANDOM bytes or observed durations.
+Real barymag.md1/D15 additionally checks 1000 SKCTL edges, without RANDOM.
+
+`MPT_MD1_INSTRUMENT_CLOCK_ONLY=1` selects focused external PLAY/controller
+checks for relocation and real-module probes. Optional
+`tests/probe_atari8_mpt_md1_instrument_relocation.py` assembles an external
+original player at all 256 code phases with D8/D15 and 2/16-slot banks.
+No original player or music bytes are bundled. MD1 control-prefix, writes
+after SKCTL, complete timed PLAY/PCM and automatic IRQ/song scheduling remain
+open, along with public MD1/MD2 adapters and whole-song seek/subsongs/EOF.
+
+Validation: NASM and PORTABLE MPT gates with the original MD1 pass, including
+the existing 96 PCM cases / 344542 frames. The 256-phase matrix checks 34816
+PLAY calls / 320512 ordered writes / 32768 SKCTL / 22528 RANDOM reads.
+Portable relocated 05EB also passes (128 SKCTL / 88 RANDOM), as does its
+original refreshed MD2 split/PLAY PCM oracle. ASan/UBSan, leak checks, shell
+syntax and `git diff --check` pass. Other families and shared CPU/POKEY/PCM
+remain unchanged; parallel Opus work is excluded.

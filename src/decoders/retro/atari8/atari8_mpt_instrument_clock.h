@@ -17,4 +17,15 @@ typedef struct {
 Atari8MptResult atari8_mpt_instrument_clock(const Atari8MptInstrument *before,
     const Atari8MptSequenceFrame *control,uint16_t play_address,
     Atari8MptInstrumentTime *out);
+/* MD1 mode-1 R5->SKCTL/RANDOM timing. Unlike MD2, all four channels execute
+ * the normal loop, including the current sample owner. live_instruments is
+ * the low-four-bit physical pointer mask AFTER processing this PLAY's notes
+ * (Atari8MptMd1PlayerFrame.live_instruments), not sequence selection intent.
+ * A sample note clears that pointer; instrument-only selection restores it.
+ * before is the instrument state before this tick. STOP is unsupported.
+ * No control-prefix, AUDC suppression, sampler, IRQ or whole-PLAY timing.
+ * Inputs are immutable and failed calls preserve output. */
+Atari8MptResult atari8_mpt_md1_instrument_clock(const Atari8MptInstrument *before,
+    const Atari8MptSequenceFrame *control,uint8_t live_instruments,
+    uint16_t play_address,Atari8MptInstrumentTime *out);
 #endif

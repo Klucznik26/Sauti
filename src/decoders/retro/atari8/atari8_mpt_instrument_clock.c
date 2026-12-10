@@ -53,14 +53,15 @@ static unsigned modulation(const Atari8Mpt *m,uint16_t play,unsigned ch,
             lookup(m,play,ch,s,(uint8_t)(pitch+phase),true)+5u+6u+3u;
     }}
 }
-Atari8MptResult atari8_mpt_instrument_clock(const Atari8MptInstrument *before,
-    const Atari8MptSequenceFrame *control,uint16_t play,Atari8MptInstrumentTime *out)
+static Atari8MptResult instrument_clock(const Atari8MptInstrument *before,
+    const Atari8MptSequenceFrame *control,uint16_t play,Atari8MptInstrumentTime *out,bool md1)
 {
     if(!before||!before->module||!before->module->data||!before->module->frequency_tables||!control||!out)
         return ATARI8_MPT_BAD_FORMAT;
     const Atari8Mpt *m=before->module;
     bool md2=m->variant==ATARI8_MPT_MD2;
-    if(control->stopped||(m->variant!=ATARI8_MPT_MPT&&m->variant!=ATARI8_MPT_MPD&&!md2))return ATARI8_MPT_UNSUPPORTED;
+    if(control->stopped||(md1?m->variant!=ATARI8_MPT_MD1:
+        (m->variant!=ATARI8_MPT_MPT&&m->variant!=ATARI8_MPT_MPD&&!md2)))return ATARI8_MPT_UNSUPPORTED;
     Atari8MptInstrumentTime result={0};
     unsigned n=2u+4u+2u+b(play,0x5ce,0x5d0,md2)+(md2?0u:2u);
     for(int channel=md2?1:3;channel>=0;--channel){
@@ -139,4 +140,17 @@ channel_end:
         n+=2u+b(play,0x5fb,0x5d0,ch!=0);
     }
     result.first_write_cycle=n+2u+4u;*out=result;return ATARI8_MPT_OK;
+}
+
+Atari8MptResult atari8_mpt_instrument_clock(const Atari8MptInstrument *before,
+    const Atari8MptSequenceFrame *control,uint16_t play,Atari8MptInstrumentTime *out)
+{return instrument_clock(before,control,play,out,false);}
+
+Atari8MptResult atari8_mpt_md1_instrument_clock(const Atari8MptInstrument *before,
+    const Atari8MptSequenceFrame *control,uint8_t live,uint16_t play,Atari8MptInstrumentTime *out)
+{
+    if(!control||live>15u)return ATARI8_MPT_BAD_FORMAT;
+    Atari8MptSequenceFrame physical=*control;
+    for(unsigned ch=0;ch<4;++ch)physical.channels[ch].instrument_selected=(live&(1u<<ch))!=0;
+    return instrument_clock(before,&physical,play,out,true);
 }

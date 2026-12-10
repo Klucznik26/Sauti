@@ -395,7 +395,7 @@ md1_ref=${MPT_MD1_REFERENCE_DIR:-${MPT_REFERENCE_DIR:-}}
 if [ -n "$md1_ref" ]; then
     "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
         -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
-        tests/probe_atari8_mpt_md1_reference.c \
+        tests/probe_atari8_mpt_md1_reference.c src/decoders/retro/atari8/atari8_mpt_instrument_clock.c \
         src/decoders/retro/atari8/atari8_mpt.c \
         src/decoders/retro/atari8/atari8_mpt_md1.c \
         src/decoders/retro/atari8/atari8_mpt_md1_clock.c \
