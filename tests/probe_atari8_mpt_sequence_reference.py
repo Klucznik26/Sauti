@@ -231,6 +231,8 @@ def main():
             pcm_match = re.search(r'original MPT/MPD engine PCM: (\d+) frames', result.stdout)
             if a and not pcm_match:
                 raise SystemExit(f'{label}: missing PCM comparison')
+            if pcm_match and 'PASS: native MPT/MPD INIT sound:' not in result.stdout:
+                raise SystemExit(f'{label}: missing native INIT sound comparison')
             if pcm_match:
                 pcm_frames += int(pcm_match.group(1)); pcm_cases += 1
             match = re.search(r'Reference PLAY timing: first=(\d+)\.\.(\d+) cycles, write span=(\d+)\.\.(\d+) cycles', result.stdout)

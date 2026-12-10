@@ -6397,3 +6397,29 @@ AcidSAP modes and the ordinary SAP gate with leak detection (including
 seek/reset/repeat, public host and 200 concurrent sessions). Script and
 whitespace checks pass. The production edit only clarifies a comment;
 shared CPU/POKEY/PCM behavior and other families are unchanged.
+
+### Native MPT INIT sound plan — 2026-12-10
+
+The private init planner predicts all nine descending POKEY clears and
+complete call time for original MPT 2.4 commands 0/1/2, including dispatch
+lookup crossings, module-pointer carries, track reads and clear-loop branch
+pages. No first-write timestamp is imported. Queueing is transactional.
+This initializes the sound timeline, not player RAM or sample-bank commands
+3..7. Fresh MPT/MPD control/instrument state still uses engine_open.
+
+The sequence PCM oracle now starts clean and renders INIT 0/2 natively,
+checking original CPU write times and final sound state instead of importing
+that state. PLAY first-write timing and RANDOM still come from observations.
+The separate INIT oracle covers 6912 relocated code/module/command cases,
+36 PCM configurations starting with a tone (1994 exact frames), and final
+sound state. Native arithmetic/overflow tests cover 196608 cases. Set
+MPT_INIT_REFERENCE_DIR for the INIT oracle alone; MPT_SEQUENCE_REFERENCE_DIR
+also exercises its use before MPT/MPD playback. See the MPT plan for full
+scope, reproduction and remaining INIT/IRQ/public-adapter limitations.
+
+Validation passes for native and PORTABLE=1 MPT gates with ASan/UBSan/leak
+checks, including INIT with the original player at $05EB. From a clean
+start, the broad oracle matches 715895 PCM frames; the 12-case grid matches
+935675 frames in native/base-player and portable/relocated-player builds.
+This replaces the diagnostic CPU-seeded initial phase, explaining changed
+frame totals from the earlier milestone. Script and whitespace checks pass.

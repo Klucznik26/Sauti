@@ -41,6 +41,8 @@ def main():
                     match = re.search(r'original MPT/MPD engine PCM: (\d+) frames', result.stdout)
                     if not match:
                         raise SystemExit(f'missing PCM comparison:\n{result.stdout}')
+                    if 'PASS: native MPT/MPD INIT sound:' not in result.stdout:
+                        raise SystemExit(f'missing native INIT sound comparison:\n{result.stdout}')
                     total += int(match.group(1))
                     print(f'PASS: {variant} ntsc={ntsc} rate={rate} frames={match.group(1)}', flush=True)
     print(f'PASS: MPT/MPD PCM grid: 12 configurations, 768 PLAY calls, {total} exact frames, '

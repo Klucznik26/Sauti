@@ -1175,3 +1175,20 @@ wykrywanie wycieków, w tym B/C/D/S/R, seek/reset/powtórzenia, host oraz
 200 współbieżnych sesji. Składnia skryptu i git diff --check bez błędów.
 Zmiana produkcyjna ogranicza się do doprecyzowania komentarza; CPU,
 POKEY/PCM i pozostałe rodziny nie zmieniają zachowania.
+
+### MPT/MPD: dźwiękowy INIT bez kopiowania stanu CPU (2026-12-10)
+
+Dodano natywny plan i kolejkę dźwiękowej części INIT 0/1/2: dziewięć
+czasowanych zerowań oraz pełny czas wywołania, z przeniesieniami adresów
+i skokami przez strony. Oracle silnika MPT/MPD zaczyna teraz od czystego
+stanu i wykonuje INIT 0/2 natywnie zamiast seedować PCM wynikiem CPU.
+Oddzielny oracle potwierdza 6912 relokowanych przypadków i 36 konfiguracji
+PCM z początkowym tonem. Test arytmetyki obejmuje 196608 przypadków.
+Szczegóły i granice w planie MPT: to część dźwiękowa, bez komend sampli
+3..7, pełnej predykcji PLAY/RANDOM/IRQ ani publicznego dekodera.
+
+Walidacja: MPT natywne i PORTABLE=1 przeszły ASan/UBSan/wycieki.
+Nowy INIT przeszedł na bazowym oraz relokowanym playerze ($05EB).
+Szerszy oracle potwierdza 715895 próbek od czystego stanu, a interwały
+MPT/MPD kolejne 935675 w obu wariantach. Składnia i git diff --check
+bez błędów. Stan celu nadal aktywny; pełnego dekodera tej rodziny brak.

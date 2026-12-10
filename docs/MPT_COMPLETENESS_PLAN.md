@@ -19,8 +19,8 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 
 | Wariant | Elementy zestawu | Warstwa danych i sterowania | Pozostała praca |
 | --- | --- | --- | --- |
-| MPT | `.mpt`, bez banku | Sterowanie, instrumenty, zapisy i most PCM z jawnym czasem pierwszego zapisu | Natywny harmonogram całego PLAY, INIT/IRQ i API |
-| MPD / DoublePlay | `.mpd`, bez banku | Ten sam silnik i most PCM; interwał 156 linii | Pełna predykcja harmonogramu DoublePlay i API |
+| MPT | `.mpt`, bez banku | Sterowanie, instrumenty, dźwiękowy INIT i most PCM z jawnym czasem pierwszego zapisu PLAY | Natywny harmonogram całego PLAY, INIT/IRQ i API |
+| MPD / DoublePlay | `.mpd`, bez banku | Ten sam silnik, dźwiękowy INIT i most PCM; interwał 156 linii | Pełna predykcja harmonogramu DoublePlay i API |
 | MD1 + D15 | `.md1` + `.d15` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i adapter publiczny |
 | MD1 + D8 | `.md1` + `.d8` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i walidacja nagrań |
 | MD2 + D8 | `.md2` + `.d8` | Układ, bank, oba głosy, wspólna para i sterowanie z instrumentami kanałów 0/1 | Pełny INIT, harmonogram, miks i PCM |
@@ -1638,3 +1638,70 @@ silniku z oryginalnym playerem relokowanym pod $05EB: ponownie 935677
 identycznych próbek i zgodne stany w każdej konfiguracji. Składnia skryptów
 i git diff --check bez błędów. Wspólne CPU, POKEY, integrator oraz SAP,
 RMT, LZSS i VGM/VGZ nie były modyfikowane w tym etapie.
+
+## Natywna dźwiękowa część INIT (2026-12-10)
+
+Prywatny atari8_mpt_init planuje komendy oryginalnego MPT 2.4:
+0 (ustawienie modułu), 1 (stop) i 2 (start). Zwraca dziewięć zerowań
+D208..D200 z pełnymi czasami oraz koniec wywołania. Nie korzysta z czasu
+pierwszego zapisu dostarczonego przez CPU. Model uwzględnia dwa odczyty
+tablic dispatch, przeniesienia adresu modułu, indeksowane ładowanie tablic
+ścieżek, zerowanie 99 bajtów zmiennych i skoki między stronami. Punktem
+odniesienia jest adres INIT z niezmienionego układu oryginalnego playera;
+inna struktura drivera wymaga osobnego modelu. Nie dolicza hostowego JSR,
+DMA/refresh ani IRQ.
+
+Dla standardowego INIT=$0BCD i modułu=$4000 pierwszy zapis i koniec
+wywołania wynoszą odpowiednio: komenda 0 — 1254/1344 cykli, komenda 1 —
+1035/1125, komenda 2 — 1041/1165. Czas jest granicą zakończenia cyklu
+magistrali. Prywatne init_queue zatwierdza plan i kolejkę renderera razem;
+przepełnienie, kolejka w toku lub wejście przed aktualną pozycją nie
+zmieniają stanu ani wyjścia. Po opróżnieniu kolejki można wykonać następny
+etap inicjalizacji, zachowując POKEY, fazę ułamkową i historię DC.
+
+Zakres jest dźwiękowy. Komponent nie emuluje ani nie modyfikuje RAM playera,
+nie dostarcza banku sampli i nie inicjalizuje komend 3..7. Świeży stan
+sekwencera i instrumentów MPT/MPD nadal tworzy engine_open, zweryfikowany
+na wcześniejszych porównaniach. Pełny INIT samplerów MD1/MD2, predykcja
+pierwszego czasu PLAY, RANDOM/IRQ oraz publiczny adapter pozostają otwarte.
+
+Oracle sekwencera/PCM startuje teraz oba tory z czystego stanu. Po testach
+tablic częstotliwości ponownie ładuje player/moduł, a tor natywny wykonuje
+INIT 0 i 2 przez model dźwiękowy zamiast kopiować stan po oryginalnym CPU.
+Dla obu komend porównuje dziewięć zapisów, koniec wywołania i końcowy stan
+POKEY/integratora przed pierwszym PLAY. Zastępuje to wcześniejszy seed
+z CPU; czas pierwszego zapisu PLAY i RANDOM nadal są jawne.
+
+Osobny oracle przenosi oryginalne 156 bajtów tablic/inicjalizacji w RAM
+przez wszystkie 256 faz położenia. Relokuje odwołania wewnętrzne, nie
+przepisuje programu. Dziewięć adresów modułu obejmuje obie strony przeniesień
+i indeksowane odczyty przez stronę: 6912 porównań z oryginalnym wykonaniem.
+Dodatkowe 36 konfiguracji PCM (komendy 0/1/2, PAL/dokładny NTSC,
+8/44,1/192 kHz i oba miksy) zaczyna od żywego tonu, a nie od samej ciszy:
+1994 identyczne próbki i zgodne końcowe stany. Macierz natywna ma 196608
+przypadków fazy/adresu/komendy, kontrole granicy uint64_t i odmowy kolejki.
+To porównanie oryginalnego kodu na maszynie Sauti, nie niezależny model
+analogowy. Wspólny CPU/POKEY/PCM pozostaje bez zmian.
+
+Odtworzenie:
+
+```sh
+MPT_INIT_REFERENCE_DIR=/path/to/player make test-atari8-mpt
+MPT_SEQUENCE_REFERENCE_DIR=/path/to/player make test-atari8-mpt
+```
+
+Pierwsza zmienna wybiera tylko nowy oracle INIT; druga także szersze
+porównanie silnika/PCM. Wymagane są zewnętrzne mpt.obx i mpt.labels,
+bez dodawania kodu oryginalnego playera do produkcyjnej biblioteki.
+
+Walidacja natywnego INIT: bramki MPT natywna i PORTABLE=1 — PASS pod
+ASan/UBSan z wykrywaniem wycieków. Oracle INIT przeszedł także z playerem
+pod $05EB (6912 przypadków oraz 36 konfiguracji PCM). Szersza macierz
+606 przypadków sterowania/instrumentów obejmuje 304 przypadki MPT/MPD
+od czystego stanu: 715895 zgodnych próbek PCM. Macierz 12 konfiguracji
+z interwałami 312/156 linii potwierdza 935675 próbek, zarówno na natywnych
+jądrach i bazowym playerze, jak i PORTABLE=1 z playerem pod $05EB.
+Różnica względem wcześniejszych liczników PCM wynika z usunięcia fazy
+odziedziczonej po diagnostycznych wywołaniach CPU. Wszystkie porównania
+wewnątrz danego przebiegu są dokładne. Składnia skryptów i git diff --check
+bez błędów; wspólny CPU/POKEY/PCM i pozostałe cztery rodziny nie zmienione.

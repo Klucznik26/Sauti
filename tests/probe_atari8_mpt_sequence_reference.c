@@ -4,6 +4,7 @@
  * first-write timestamps and RANDOM values come from CPU observations. */
 #include "../src/decoders/retro/atari8/atari8_mpt_sequence.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_engine_pcm.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_init.h"
 #include "../src/decoders/retro/atari8/atari8_machine.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -115,6 +116,23 @@ static void load_music(Atari8Machine *m,const Atari8Mpt *module)
         CHECK(atari8_machine_load(m,(uint16_t)first,module->data+off,module->end_address+1u-first));
     }
 }
+static void native_init_sound(Atari8Machine *m,Atari8MptPcm *audio,
+    unsigned command,unsigned x,unsigned y,uint16_t module)
+{
+    EffectTrace trace={0};trace.machine=m;
+    m->observe_pokey_write=observe_write;m->observer_context=&trace;
+    Atari8MptInitFrame plan;
+    CHECK(atari8_mpt_init_queue(audio,command,module,(uint16_t)symbols[INIT],m->master_cycles,&plan)==ATARI8_MPT_OK);
+    m->cpu.a=(uint8_t)command;m->cpu.x=(uint8_t)x;m->cpu.y=(uint8_t)y;
+    CHECK(atari8_machine_call(m,(uint16_t)symbols[INIT],200000)==ATARI8_MACHINE_OK);
+    CHECK(plan.end_cycle==m->master_cycles&&trace.write_count==9);
+    for(unsigned i=0;i<9;++i)CHECK(plan.writes[i].cycle==trace.cycles[i]&&
+        plan.writes[i].address==trace.writes[i].address&&!trace.writes[i].value);
+    int16_t pcm[512][2];size_t produced;
+    CHECK(atari8_mpt_pcm_read(audio,pcm,512,&produced)==ATARI8_MPT_EOF);
+    CHECK(!memcmp(&audio->core,&m->core,sizeof audio->core)&&!memcmp(&audio->pcm,&m->pcm,sizeof audio->pcm));
+    m->observe_pokey_write=NULL;m->observer_context=NULL;
+}
 int main(int argc,char **argv)
 {
     bool finite=argc>1 && !strcmp(argv[argc-1],"--track-end");
@@ -149,8 +167,20 @@ int main(int argc,char **argv)
         CHECK(atari8_machine_call(m,(uint16_t)symbols[FREQUENCY_LOOKUP],1000)==ATARI8_MACHINE_OK);
         compare(0,ch,"frequency-table",expected,m->cpu.a);
     }
-    m->cpu.a=2; m->cpu.x=(uint8_t)start; m->cpu.y=0;
-    CHECK(atari8_machine_call(m,(uint16_t)symbols[INIT],200000)==ATARI8_MACHINE_OK);
+    Atari8MptPcm audio={0};
+    if(combined){
+        /* Frequency-table diagnostics above must not seed playback phase.
+         * Start both renderers clean, then predict INIT's sound natively. */
+        CHECK(atari8_machine_init(m,ntsc,false,rate,true,NULL,NULL));
+        if(ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m->pcm,rate,1,true));
+        load_player(m,player,player_size);load_music(m,&module);
+        CHECK(atari8_mpt_pcm_open(&audio,rate,ntsc,true,false)==ATARI8_MPT_OK);
+        native_init_sound(m,&audio,0,module.load_address>>8,module.load_address&255u,module.load_address);
+        native_init_sound(m,&audio,2,start,0,module.load_address);
+    }else{
+        m->cpu.a=2;m->cpu.x=(uint8_t)start;m->cpu.y=0;
+        CHECK(atari8_machine_call(m,(uint16_t)symbols[INIT],200000)==ATARI8_MACHINE_OK);
+    }
     Atari8MptInstrument instrument;
     CHECK(atari8_mpt_instrument_open(&instrument,&module)==ATARI8_MPT_OK);
     CHECK(symbols[BASS_LOW]+256<=65536 && symbols[BASS_HIGH]+256<=65536);
@@ -160,8 +190,7 @@ int main(int argc,char **argv)
         CHECK(atari8_mpt_engine_open(&engine,&module,start,count)==ATARI8_MPT_OK);
         if (finite) CHECK(atari8_mpt_sequence_set_end_policy(&engine.sequence,ATARI8_MPT_END_TRACK0)==ATARI8_MPT_OK);
     }
-    Atari8MptPcm audio;PcmTrace pcm_trace={0};uint64_t pcm_frames=0;
-    CHECK(atari8_mpt_pcm_seed(&audio,&m->core,&m->pcm,m->master_cycles,false)==ATARI8_MPT_OK);
+    PcmTrace pcm_trace={0};uint64_t pcm_frames=0;
     if(combined){m->sink=capture_pcm;m->sink_context=&pcm_trace;}
     uint64_t ordered_writes=0,engine_calls=0;
     uint64_t first_min=UINT64_MAX,first_max=0,span_min=UINT64_MAX,span_max=0;
@@ -287,6 +316,7 @@ int main(int argc,char **argv)
             (unsigned long long)span_min,(unsigned long long)span_max);
     if (seq.end_reason==ATARI8_MPT_ENDED_TRACK0)
         puts("Finite track boundary: original code beyond the boundary was not executed; no driver-stop claim.");
+    if(combined)puts("PASS: native MPT/MPD INIT sound: clean start, predicted writes/cycles, no CPU hardware-state import");
     if(combined)printf("PASS: original MPT/MPD engine PCM: %llu frames at %u Hz %s, exact final core/integrator; first-write time supplied by CPU observer\n",
         (unsigned long long)pcm_frames,rate,ntsc?"NTSC":"PAL");
     free(m); free(player); free(data); return 0;
