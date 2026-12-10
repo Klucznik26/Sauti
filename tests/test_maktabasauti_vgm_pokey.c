@@ -7,7 +7,7 @@
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
 extern const maktabasauti_codec_t maktabasauti_vgm_pokey_desc;
 typedef struct {
-    uint8_t data[512]; size_t size;
+    uint8_t data[512]; size_t size; const uint8_t *input;
     unsigned attempts,fail_on,allocs,frees;
     const char *rate,*loop,*loops,*seek;
 } Host;
@@ -26,7 +26,7 @@ static void *MAKTABASAUTI_CALL alloc_host(void *u,size_t n)
 static void MAKTABASAUTI_CALL free_host(void *u,void *p)
 { Host *h=u; CHECK(p); ++h->frees; free(p); }
 static maktabasauti_result_t MAKTABASAUTI_CALL map_host(void *u,maktabasauti_reader_t *r,const uint8_t **data,size_t *size)
-{ Host *h=u; (void)r; *data=h->data; *size=h->size; return MAKTABASAUTI_OK; }
+{ Host *h=u; (void)r; *data=h->input?h->input:h->data; *size=h->size; return MAKTABASAUTI_OK; }
 static const char *MAKTABASAUTI_CALL option_host(void *u,const char *key)
 { Host *h=u; if (!strcmp(key,"vgm.seek_limit_seconds")) return h->seek; if (!strcmp(key,"vgm.sample_rate")) return h->rate; if (!strcmp(key,"loop")) return h->loop; if (!strcmp(key,"vgm.loops")) return h->loops; return NULL; }
 static maktabasauti_host_t host_for(Host *h)
@@ -323,8 +323,79 @@ static void dual_public_host(void)
     CHECK(maktabasauti_decoder_read(decoder,actual,480,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && !memcmp(actual,expected,sizeof actual));
     maktabasauti_decoder_close(decoder); maktabasauti_registry_destroy(registry);
 }
-int main(void)
+static uint8_t *load_file(const char *path,size_t *size)
 {
+    FILE *f=fopen(path,"rb");CHECK(f&&!fseek(f,0,SEEK_END));long n=ftell(f);CHECK(n>=0&&!fseek(f,0,SEEK_SET));
+    uint8_t *p=malloc((size_t)n+1u);CHECK(p&&fread(p,1,(size_t)n,f)==(size_t)n&&!fclose(f));*size=(size_t)n;return p;
+}
+static void gzip_file(const char *packed_path,const char *plain_path)
+{
+    const maktabasauti_codec_t *codec=&maktabasauti_vgm_pokey_desc;
+    if(plain_path[0]=='-'){
+        Host h={0};uint8_t *p=load_file(packed_path,&h.size);h.input=p;
+        maktabasauti_host_t host=host_for(&h);maktabasauti_stream_info_t info;void *state=NULL;
+        maktabasauti_result_t r=codec->open(codec,&host,NULL,&info,&state);
+        CHECK(!state&&h.allocs==h.frees);
+        if(!strcmp(plain_path,"-unsupported"))CHECK(r==MAKTABASAUTI_E_UNSUPPORTED_FORMAT);
+        else CHECK(r!=MAKTABASAUTI_OK);
+        free(p);return;
+    }
+    uint64_t base_length=0;
+    for(unsigned mode=0;mode<3;mode++){
+        Host packed={0},plain={0};uint8_t *a=load_file(packed_path,&packed.size),*b=load_file(plain_path,&plain.size);
+        packed.input=a;plain.input=b;packed.loops=plain.loops=mode==1?"2":mode==2?"infinite":NULL;
+        maktabasauti_host_t ah=host_for(&packed),bh=host_for(&plain);
+        maktabasauti_stream_info_t ai,bi;void *as=NULL,*bs=NULL;
+        CHECK(codec->probe(codec,a,packed.size,"music.vgz")>0);
+        CHECK(codec->open(codec,&ah,NULL,&ai,&as)==MAKTABASAUTI_OK);
+        CHECK(codec->open(codec,&bh,NULL,&bi,&bs)==MAKTABASAUTI_OK);
+        CHECK(ai.total_frames==bi.total_frames&&ai.channels==bi.channels&&ai.sample_rate==bi.sample_rate);
+        CHECK(!strcmp(ai.container_name,"vgz")&&!strcmp(bi.container_name,"vgm"));
+        if(!mode)base_length=ai.total_frames;
+        size_t n=(size_t)(mode==2?base_length*3u+128u:ai.total_frames),ch=ai.channels;CHECK(n>256u&&n<65536u);
+        int16_t *actual=malloc((n+128u)*ch*sizeof *actual),*expected=malloc((n+128u)*ch*sizeof *expected);CHECK(actual&&expected);
+        memset(a,0,packed.size);memset(b,0,plain.size);
+        size_t got=0;CHECK(codec->read(as,actual,n,&got)==MAKTABASAUTI_OK&&got==n);
+        CHECK(codec->read(bs,expected,n,&got)==MAKTABASAUTI_OK&&got==n&&!memcmp(actual,expected,n*ch*sizeof *actual));
+        if(mode!=2){
+            CHECK(codec->read(as,actual+n*ch,128,&got)==MAKTABASAUTI_EOF&&got==0);
+            CHECK(codec->read(bs,expected+n*ch,128,&got)==MAKTABASAUTI_EOF&&got==0);
+        }
+        char at[128],bt[128];size_t an=999,bn=999;
+        maktabasauti_result_t ar=codec->get_tag(as,"title",at,sizeof at,&an),br=codec->get_tag(bs,"title",bt,sizeof bt,&bn);
+        CHECK(ar==br&&ar==MAKTABASAUTI_OK&&an==bn&&!strcmp(at,bt));
+        uint64_t target=mode==2?base_length*2u+37u:37u,position=999;
+        CHECK(codec->seek(as,target,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK&&position==target);
+        CHECK(codec->read(as,actual+n*ch,128,&got)==MAKTABASAUTI_OK&&got==128);
+        CHECK(!memcmp(actual+n*ch,expected+target*ch,128u*ch*sizeof *actual));
+        CHECK(codec->reset(as)==MAKTABASAUTI_OK);
+        CHECK(codec->read(as,actual+n*ch,128,&got)==MAKTABASAUTI_OK&&got==128&&!memcmp(actual+n*ch,expected,128u*ch*sizeof *actual));
+        codec->close(as);codec->close(bs);CHECK(packed.allocs==packed.frees&&plain.allocs==plain.frees);
+        free(a);free(b);free(actual);free(expected);
+    }
+    Host h={0};uint8_t *data=load_file(packed_path,&h.size);h.input=data;
+    maktabasauti_host_t host=host_for(&h);maktabasauti_stream_info_t info;
+    for(unsigned fail=1;fail<=3;fail++){
+        h.fail_on=fail;h.attempts=0;void *state=NULL;
+        CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_NO_MEMORY&&!state&&h.allocs==h.frees);
+    }
+    maktabasauti_registry_t *registry=NULL;
+#ifndef VGM_TEST_DEFAULT
+    CHECK(maktabasauti_registry_create(NULL,&registry)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_registry_add(registry,codec)==MAKTABASAUTI_OK);
+#endif
+    maktabasauti_open_params_t params={0};params.struct_size=sizeof params;params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.registry=registry;params.name_hint="music.vgz";
+    CHECK(maktabasauti_io_from_memory(data,h.size,NULL,&params.io)==MAKTABASAUTI_OK);
+    maktabasauti_decoder_t *decoder=NULL;CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    info.struct_size=sizeof info;CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK&&!strcmp(info.container_name,"vgz"));
+    int16_t pcm[256];size_t got;
+    CHECK(maktabasauti_decoder_read(decoder,pcm,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK&&got==128);
+    maktabasauti_decoder_close(decoder);maktabasauti_registry_destroy(registry);free(data);
+}
+int main(int argc,char **argv)
+{
+    if(argc==3){gzip_file(argv[1],argv[2]);return 0;}CHECK(argc==1);
     dual_adapter(false); dual_adapter(true); dual_public_host();
     seek_limit_option(); gd3_tags(); direct(); public_host(); loop_options(); puts("PASS: VGM POKEY adapter and host, GD3, ownership, finite loops, EOF, seek and OOM"); return 0;
 }

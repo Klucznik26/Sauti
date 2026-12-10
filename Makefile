@@ -2244,14 +2244,17 @@ MKS_SAP_SRC := src/decoders/retro/atari8/atari8_cpu.c src/decoders/retro/atari8/
 MKS_LEGACY_SRC += $(MKS_SAP_SRC)
 MKS_LZSS_SRC := src/decoders/retro/atari8/atari8_lzss16.c src/decoders/retro/atari8/maktabasauti_lzss_pokey.c
 MKS_LEGACY_SRC += $(MKS_LZSS_SRC)
-MKS_VGM_SRC := src/decoders/retro/atari8/atari8_vgm.c src/decoders/retro/atari8/maktabasauti_vgm_pokey.c
+MKS_VGM_SRC := src/decoders/retro/atari8/atari8_vgm.c src/decoders/retro/atari8/atari8_vgz.c src/decoders/retro/atari8/maktabasauti_vgm_pokey.c
 MKS_LEGACY_SRC += $(MKS_VGM_SRC) $(LH5_SRC) $(YM_LHA_NATIVE_SRC)
 MKS_LEGACY_SRC += $(MP3_LAYER3_SRC)
+VGZ_ASM := $(OBJDIR)/sauti_vgz_match.o
+$(VGZ_ASM): src/decoders/retro/atari8/sauti_vgz_match.asm src/portable/sauti_vgz_match_portable.c | $(OBJDIR)
+	$(call ASM_OBJ,$<)
 MOD_ASM := $(OBJDIR)/maktabasauti_mod_mix.o
 $(MOD_ASM): src/decoders/retro/amiga/maktabasauti_mod_mix.asm | $(OBJDIR)
 	$(call ASM_OBJ,$<)
 AAC_CONTAINERS_SRC := src/decoders/modern/aac/maktabasauti_aac_vm.c src/decoders/modern/aac/maktabasauti_aac_mkv.c src/decoders/modern/aac/maktabasauti_aac_ts.c src/decoders/modern/aac/maktabasauti_aac_flv.c    # AudioVM, Matroska, MPEG-2 TS and FLV containers of the AAC engine
-MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM) $(LH5_ASM) $(MP3_SYNTH_ASM))
+MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM) $(LH5_ASM) $(MP3_SYNTH_ASM) $(VGZ_ASM))
 # biblioteki zewnetrzne wlaczane do zrodel przez #include: zmiana ich pliku musi przebudowac testy (make nie widzi tego z samej listy zrodel)
 MKS_THIRD := $(wildcard third_party/minimp3/*.h third_party/stb/*.c third_party/dr_libs/*.h third_party/tml/*.h)
 MKS_INC := -Iinclude -Isrc/maktabasauti -Isrc/decoders/modern/opus -Ithird_party -Ithird_party/dr_libs -Ithird_party/stb -Ithird_party/tml

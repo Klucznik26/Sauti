@@ -34,7 +34,8 @@ typedef struct {
  * loops. Clock bit 30 enables two POKEYs; BB register bit 7 selects chip 2.
  * Sauti routes chip 1 left and chip 2 right (mono with one chip). This is
  * an Atari rendering policy, not panning metadata supplied by VGM.
- * VGZ, DAC/data blocks, extra-header and other chips are unsupported.
+ * This native API requires an expanded image; the public adapter handles VGZ.
+ * DAC/data blocks, extra-header and other chips are unsupported.
  * Limits: 8 MiB, 2M commands, one hour of waits.
  * Explicit header clock: 192000..20000000 Hz. All source commands are
  * validated at open; failed open/seek leaves caller state unchanged. */

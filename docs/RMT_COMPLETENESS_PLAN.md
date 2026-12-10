@@ -47,13 +47,13 @@ Plik nie określa zegara ani profilu; nie wolno odgadywać tych parametrów
 z samego poprawnego rozpakowania. Testy PCM jawnie wybierają PAL/NTSC
 i częstotliwość ramek w otaczającym nagłówku SAP R.
 
-VGM obsługuje nieskompresowany kontener 1.61/1.70/1.71 z jednym lub dwoma
+VGM obsługuje kontener 1.61/1.70/1.71, także opakowany gzip jako VGZ, z jednym lub dwoma
 POKEY i wspólnym zegarem z nagłówka. Drugi układ daje prawy kanał PCM,
 pierwszy lewy; przy pojedynczym układzie wynik pozostaje mono. Obsługiwane są zapisy `0xBB`, pauzy
 `0x61/62/63/70..7f` oraz koniec `0x66`. Publiczny dekoder
 `vgm-pokey-experimental` ma automatyczne rozpoznawanie nagłówka. Zegar nie
 jest zaokrąglany do PAL/NTSC; dodatkowe jawne API zegara w integratorze PCM
-zachowuje ograniczenia i wyniki wcześniejszego API PAL/NTSC. VGZ, inne
+zachowuje ograniczenia i wyniki wcześniejszego API PAL/NTSC. Inne
 rodziny chipów, DAC, bloki danych, dodatkowy nagłówek i korekta głośności pozostają poza zakresem. Działają
 pętle skończone `vgm.loops=N` i nieskończone `vgm.loops=infinite` lub `loop=on`,
 reset i dokładny seek przez odtwarzanie; nie deklarujemy pełnego VGM ani
@@ -1036,3 +1036,33 @@ Bramki MPT natywna i PORTABLE=1 oraz dodatkowe oracles przeszły ASan/UBSan
 z wykrywaniem wycieków. Wspólne algorytmy CPU/POKEY/PCM i pozostałe rodziny
 nie były zmieniane. To pierwszy weryfikowany tor PCM z natywnych zdarzeń
 MD2, nadal bez pełnego dekodera utworu, zegara IRQ i publicznego adaptera.
+
+### VGM POKEY: opakowanie VGZ (2026-12-10)
+
+Publiczny adapter rozpakowuje gzip własnym ograniczonym dekoderem według
+[RFC 1951](https://www.rfc-editor.org/rfc/rfc1951) i
+[RFC 1952](https://www.rfc-editor.org/rfc/rfc1952), bez zależności od zlib.
+Obsługuje trzy typy bloków, puste/jednoelementowe dopuszczalne alfabety,
+opcjonalne pola nagłówka i połączone człony. FHCRC, CRC32 i ISIZE każdego
+członu są weryfikowane; historia dopasowań nie przechodzi między członami.
+Limit 8 MiB dotyczy osobno skompresowanego wejścia i sumy rozpakowanych
+członów. Bajty poza członami są odrzucane. To pełny bufor wejścia i obrazu
+VGM, nie odczyt sieciowy ani nowa rodzina chipów. Prywatne API VGM nadal
+przyjmuje wyłącznie rozpakowany obraz.
+
+Nowe jądro NASM kopiuje nakładające się dopasowania w oknie 32 KiB;
+ma odpowiednik przenośny. Test porównuje 21504 kombinacje dystansu,
+długości i zawijania z kopią skalarną i wartownikami. Generatory Python
+gzip/zlib oraz ręczne przypadki RFC dostarczają 122 poprawne i 13 błędnych
+wektorów, w tym przekroczenie limitu sumą członów. Są to niezależne
+wzorce dekompresji, nie niezależny model dźwięku POKEY. Adapter porównuje
+PCM VGZ z tym samym rozpakowanym VGM: mono/stereo, GD3, skończone
+oraz nieskończone pętle, dokładny seek/reset, własność danych i awarie
+alokacji. Nie rozszerzono obsługi poleceń ani innych chipów VGM.
+
+Walidacja VGZ: `make test-atari8-vgm` oraz `PORTABLE=1 make test-atari8-vgm`
+— PASS. `make test-maktabasauti-vgm` i ponowne wektory Python z binarnym
+hostem domyślnego rejestru — PASS, w tym jawny EOF po skończonych pętlach.
+`make -j5 test-atari8-pokey-formats` — PASS dla wszystkich pięciu rodzin
+pod ASan/UBSan z wykrywaniem wycieków. Składnia skryptów i git diff --check
+bez błędów. Wspólne CPU, POKEY i integrator PCM nie były modyfikowane.

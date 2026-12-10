@@ -1,5 +1,6 @@
 #include "maktabasauti/maktabasauti_codec.h"
 #include "atari8_vgm.h"
+#include "atari8_vgz.h"
 #include <string.h>
 
 typedef struct {
@@ -15,6 +16,8 @@ static int32_t MAKTABASAUTI_CALL probe(const maktabasauti_codec_t *self,
     const uint8_t *p,size_t n,const char *hint)
 {
     (void)self; (void)hint;
+    /* Low-confidence gzip candidate: open verifies the inner POKEY header. */
+    if(p && n>=4 && p[0]==31 && p[1]==139 && p[2]==8 && !(p[3]&224u)) return 40;
     return p && n>=0xb4 && !memcmp(p,"Vgm ",4) && le32(p+0xb0) &&
         (uint64_t)le32(p+0x34)+0x34>=0xb4 ? 95 : 0;
 }
@@ -67,25 +70,51 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     const uint8_t *data; size_t size;
     maktabasauti_result_t result=host->map(host->user,reader,&data,&size);
     if (result!=MAKTABASAUTI_OK) return result;
+    bool compressed=data && size>=2 && data[0]==31 && data[1]==139;
+    uint8_t *expanded=NULL;
+    if(compressed){
+        if(size>8u*1024u*1024u) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+        uint8_t *work=host->alloc(host->user,ATARI8_VGZ_WORKSPACE);
+        if(!work)return MAKTABASAUTI_E_NO_MEMORY;
+        size_t length=0;
+        Atari8VgzResult gr=atari8_vgz_decode(data,size,NULL,0,8u*1024u*1024u,work,ATARI8_VGZ_WORKSPACE,&length);
+        if(gr==ATARI8_VGZ_OK && length>=0xb4u){
+            expanded=host->alloc(host->user,length);
+            if(!expanded){host->free(host->user,work);return MAKTABASAUTI_E_NO_MEMORY;}
+            gr=atari8_vgz_decode(data,size,expanded,length,length,work,ATARI8_VGZ_WORKSPACE,&length);
+        }
+        host->free(host->user,work);
+        if(gr!=ATARI8_VGZ_OK){
+            if(expanded)host->free(host->user,expanded);
+            return gr==ATARI8_VGZ_LIMIT ? MAKTABASAUTI_E_UNSUPPORTED_FEATURE
+                : gr==ATARI8_VGZ_TRUNCATED ? MAKTABASAUTI_E_TRUNCATED : MAKTABASAUTI_E_CORRUPT_DATA;
+        }
+        if(!expanded || memcmp(expanded,"Vgm ",4) || !le32(expanded+0xb0)){
+            if(expanded)host->free(host->user,expanded);
+            return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+        }
+        data=expanded;size=length;
+    }
     Atari8Vgm initial={0};
     Atari8VgmResult r=atari8_vgm_open(&initial,data,size,rate);
-    if (r!=ATARI8_VGM_OK) return mapped(r);
+    if (r!=ATARI8_VGM_OK) {if(expanded)host->free(host->user,expanded);return mapped(r);}
     atari8_vgm_set_seek_limit(&initial,(uint64_t)seek_seconds*rate);
     r=infinite ? atari8_vgm_set_infinite(&initial) : atari8_vgm_set_loops(&initial,loops);
-    if (r!=ATARI8_VGM_OK) return mapped(r);
+    if (r!=ATARI8_VGM_OK) {if(expanded)host->free(host->user,expanded);return mapped(r);}
     VgmCodec *s=host->alloc(host->user,sizeof *s);
-    if (!s) return MAKTABASAUTI_E_NO_MEMORY;
+    if (!s) {if(expanded)host->free(host->user,expanded);return MAKTABASAUTI_E_NO_MEMORY;}
     memset(s,0,sizeof *s); s->host=host;
-    s->source=host->alloc(host->user,size);
+    s->source=expanded ? expanded : host->alloc(host->user,size);
     if (!s->source) { host->free(host->user,s); return MAKTABASAUTI_E_NO_MEMORY; }
-    memcpy(s->source,data,size); s->source_size=size; s->player=initial; s->player.info.data=s->source;
+    if(!expanded)memcpy(s->source,data,size);
+    s->source_size=size; s->player=initial; s->player.info.data=s->source;
     memset(info,0,sizeof *info); info->struct_size=sizeof *info;
     info->sample_rate=rate; info->channels=s->player.info.dual_pokey ? 2u : 1u;
     info->channel_mask=info->channels==2 ? MAKTABASAUTI_LAYOUT_STEREO : MAKTABASAUTI_LAYOUT_MONO;
     info->native_format=MAKTABASAUTI_FORMAT_S16; info->bits_per_sample=16;
     info->total_frames=s->player.length; info->flags=MAKTABASAUTI_STREAM_SEEKABLE;
     memcpy(info->codec_name,"vgm-pokey-experimental",sizeof "vgm-pokey-experimental");
-    memcpy(info->container_name,"vgm",sizeof "vgm");
+    memcpy(info->container_name,compressed?"vgz":"vgm",sizeof "vgm");
     *state=s; return MAKTABASAUTI_OK;
 }
 static maktabasauti_result_t MAKTABASAUTI_CALL read_codec(void *state,void *dst,size_t cap,size_t *frames)

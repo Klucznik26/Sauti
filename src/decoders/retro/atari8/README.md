@@ -6269,3 +6269,29 @@ Validation: the full five-family gate passes ASan/UBSan with leak detection,
 including ordinary SAP B/C/D/S/R, RMT, LZSS, VGM and MPT. The separate
 LZSS/SAP gate also passes. Whitespace validation is clean; no POKEY or PCM
 integrator algorithms changed.
+
+### VGZ wrapper for VGM POKEY — 2026-12-10
+
+The public VGM adapter accepts gzip-wrapped VGM (VGZ), reports container
+`vgz`, and retains ordinary VGM PCM, GD3, loops, seek and reset behavior.
+The private VGM API still requires an expanded image. The independent
+bounded decoder implements [DEFLATE](https://www.rfc-editor.org/rfc/rfc1951)
+and [gzip](https://www.rfc-editor.org/rfc/rfc1952), with no production zlib
+dependency. It checks header/trailer checksums and member sizes, supports
+stored/fixed/dynamic blocks, optional headers and concatenated members,
+and rejects trailing junk. Compressed input and combined expansion each
+have an 8 MiB bound. Open validates twice using a 32 KiB window and retains
+the entire expanded image; incremental input is still unsupported.
+
+A new NASM overlap-copy kernel has a portable counterpart. The tests cover
+21504 ring-copy cases, 122 valid vectors from Python gzip/zlib and explicit
+RFC edge alphabets, plus 13 invalid/over-limit inputs. Six mono/stereo VGZ
+fixtures compare PCM and metadata with their expanded VGM in three loop
+modes, including ownership, seek/reset and allocation failures. These are
+independent decompression checks and shared-model PCM checks, not hardware
+or VGMPlay audio conformance. Other VGM command/chip restrictions remain.
+
+Validation passes for the native and PORTABLE=1 VGM gates, the default
+registry host (including the generated VGZ fixtures), and the complete
+five-family gate under ASan/UBSan with leak detection. Script syntax and
+whitespace checks pass. No shared CPU/POKEY/PCM algorithms changed.
