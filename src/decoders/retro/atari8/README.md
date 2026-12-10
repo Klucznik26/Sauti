@@ -6513,3 +6513,35 @@ portable broad oracle at relocated PLAY also checks 606 cases / 140284
 MPT/MPD calls and 717716 exact PCM frames (different page penalties change
 call durations). Both kernel sets pass the all-ORG-phase and 935675-frame
 PCM-grid matrices. Script syntax and whitespace checks pass.
+
+### Native MPT/MPD PLAY-to-PCM scheduling — 2026-12-10
+
+Private `atari8_mpt_play_pcm_step` joins control/instrument clocks, the
+native engine and PCM queue. Only entry time, original layout, bass tables
+and an optional interval end are supplied. It predicts first/remaining
+writes, STOP clear and RTS; timed RANDOM bytes come from a copy of its own
+POKEY state, without advancing live PCM. All reads precede this call's
+first POKEY write. Engine, retained control clock, audio queue and result
+commit together. Errors preserve them; finite EOF may only publish sequence
+end metadata. Read PCM before the next step. A zero interval end selects
+predicted RTS; explicit intervals must cover it and may include idle gaps.
+
+The original-player oracle now uses native timing and RANDOM, checking
+observations only as assertions. Native checks pass: 606 cases / 140284
+MPT/MPD calls / 715895 exact PCM frames, all 256 ORG phases (1024 cases /
+13312 calls), and 12 PAL/NTSC/rate/grid configurations / 935675 exact frames.
+The contract gate checks 24 configurations / 204764 frames / 480 scalar
+RANDOM reads, chunking, reopen, gaps, STOP/EOF, limits and transaction errors.
+The explicit-timing bridge remains available for diagnostics.
+
+This is a private call scheduler for original MPT 2.4 without DMA/refresh,
+IRQ or host JSR. Whole-song INIT/PLAY scheduling, sampler integration,
+seek/subsong/public adapter work remain. No shared CPU/POKEY/PCM changes.
+See the [MPT plan](../../../../docs/MPT_COMPLETENESS_PLAN.md) for reproduction.
+
+Final validation passes ASan/UBSan/leak checks on NASM and PORTABLE=1.
+The portable broad oracle at relocated PLAY checks 606 cases / 140284
+MPT/MPD calls / 717716 exact PCM frames and finite EOF through the new API.
+Both kernel sets pass the all-ORG-phase matrix, 935675-frame PCM grid and
+final transactional contract test, including a late too-short interval.
+Script syntax and whitespace checks pass.

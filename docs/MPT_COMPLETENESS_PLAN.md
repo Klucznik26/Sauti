@@ -11,7 +11,7 @@ oryginalnego MPT 2.4 komponent obwiedni z jądrem NASM (`atari8_mpt_envelope.h/.
 instrumentów (`atari8_mpt_instrument.h/.c`). Połączony silnik MPT/MPD
 (`atari8_mpt_engine.h/.c`) publikuje uporządkowane zapisy rejestrów;
 modulację i działania częstotliwości wykonują jądra NASM x86-64.
-**Nie ma jeszcze kompletnej syntezy MPT ani publicznego dekodera
+**Nie ma jeszcze kompletnej obsługi całej rodziny MPT ani publicznego dekodera
 MaktabaSauti dla tej rodziny.** Powodzenie parsera nie oznacza poprawności
 efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 
@@ -19,8 +19,8 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 
 | Wariant | Elementy zestawu | Warstwa danych i sterowania | Pozostała praca |
 | --- | --- | --- | --- |
-| MPT | `.mpt`, bez banku | Sterowanie, instrumenty, dźwiękowy INIT, zegary sterowania/instrumentów i most PCM z jawnym czasem pierwszego zapisu PLAY | Natywny harmonogram całego PLAY, INIT/IRQ i API |
-| MPD / DoublePlay | `.mpd`, bez banku | Ten sam silnik, INIT i zegary sterowania/instrumentów; most PCM, interwał 156 linii | Pełna predykcja harmonogramu DoublePlay i API |
+| MPT | `.mpt`, bez banku | Sterowanie, instrumenty, dźwiękowy INIT, natywny harmonogram PLAY i PCM z własnym RANDOM | Planowanie utworu z INIT/IRQ/refresh i publiczne API |
+| MPD / DoublePlay | `.mpd`, bez banku | Ten sam natywny PLAY i PCM; jawny interwał 156 linii | Automatyczne planowanie DoublePlay, IRQ/refresh i API |
 | MD1 + D15 | `.md1` + `.d15` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i adapter publiczny |
 | MD1 + D8 | `.md1` + `.d8` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i walidacja nagrań |
 | MD2 + D8 | `.md2` + `.d8` | Układ, bank, oba głosy, wspólna para i sterowanie z instrumentami kanałów 0/1 | Pełny INIT, harmonogram, miks i PCM |
@@ -1824,3 +1824,62 @@ ORG wskutek kosztów przejść stron; zgodność jest sprawdzana osobno w każdy
 przebiegu. Oba zestawy jąder przechodzą relokację 256 faz i macierz PCM
 935675 ramek. Końcowy test kontraktu przechodzi na obu zestawach jąder;
 kontrola składni skryptów i `git diff --check` bez błędów.
+
+## Natywny PLAY MPT/MPD połączony z PCM (2026-12-10)
+
+Prywatny `atari8_mpt_play_pcm_step` łączy zegary sterowania i instrumentów
+z silnikiem oraz kolejką PCM. Przyjmuje czas wejścia do PLAY, oryginalny
+układ adresowy, jawne tablice basu i opcjonalny koniec interwału. Nie wymaga
+czasu pierwszego zapisu, końca wykonania PLAY ani bajtów RANDOM z zewnątrz.
+`interval_end=0` kończy interwał na przewidzianym RTS; jawny koniec musi
+obejmować cały PLAY i może dodawać ciszę magistrali przed następnym wejściem.
+Również odstęp między opróżnionym audio a wejściem jest renderowany.
+
+Wszystkie odczyty RANDOM następują przed pierwszym zapisem POKEY tego
+wywołania. Harmonogram przesuwa kopię własnego rdzenia do końca każdego
+AND RANDOM, pobiera bajt i używa go do obliczenia rzeczywistych rejestrów.
+Żywy rdzeń i integrator PCM przesuwają się dopiero podczas opróżniania
+kolejki. STOP używa tego samego modelu zerowania co INIT, z pominięciem
+kosztu dyspozycji polecenia. Końcowe zapisy i RTS są liczone natywnie.
+Sekwencja, ukryty stan KANSMP, instrumenty, kolejka i wynik zatwierdzają się
+razem; błędy niczego nie konsumują. Skończony EOF może opublikować tylko
+metadane granicy sekwencji, bez dodatkowego wywołania i PCM.
+
+Oracle przekazuje wyłącznie czas wejścia i opcjonalny ustalony interwał
+312/156 linii. Obserwacje CPU służą tylko asercjom: pierwszego zapisu,
+wszystkich czasów i wartości RANDOM, powrotu, wartości/kolejności zapisów,
+pełnego stanu POKEY/integratora oraz PCM. Natywny przebieg 606 przypadków
+obejmuje 140284 wywołania MPT/MPD i 715895 zgodnych ramek PCM. Relokacja
+256 faz strony przechodzi 1024 przypadki / 13312 wywołań, w tym STOP.
+Macierz 12 konfiguracji PAL/NTSC, MPT/MPD i 8/44,1/192 kHz daje 935675
+identycznych ramek PCM z natywnymi czasami i własnym RANDOM.
+
+Nowy test kontraktu obejmuje 24 konfiguracje (także liniowy/nieliniowy
+miks), 204764 ramek PCM, 480 odczytów RANDOM sprawdzonych skalarnie cykl
+po cyklu, odstępy przed/po PLAY, porcje PCM 1 i 257 ramek, ponowne otwarcie,
+STOP/EOF, limit wywołań, overflow oraz wycofanie całego kroku przy błędzie.
+Test nie zastępuje niezależnego oryginalnego programu; uzupełnia oracle
+kontrolą kolejki i kontraktu API. Dotychczasowy most z jawnym czasem i
+zewnętrznym RANDOM pozostaje dostępny do diagnostyki.
+
+Odtworzenie: bramka `make test-atari8-mpt` uruchamia test kontraktu;
+`MPT_SEQUENCE_REFERENCE_DIR=/path/to/player make test-atari8-mpt` dodaje
+oracle, a wcześniej opisane skrypty relokacji i macierzy PCM wymagają teraz
+potwierdzenia autonomicznego PLAY. Wariant przenośny: `PORTABLE=1`.
+
+Pozostaje automatyczne planowanie całego utworu i dźwiękowego INIT,
+refresh/DMA oraz IRQ/ISR, seek/podutwory/długości na poziomie dekodera,
+publiczny adapter i pełna integracja samplerów MD1/MD2. Natywny harmonogram
+opisuje niezmieniony MPT 2.4 bez kradzieży cykli i przerwań; wynik oracle
+na maszynie Sauti nie stanowi dowodu sprzętowej zgodności POKEY/PCM.
+Wspólne CPU/POKEY/PCM i pozostałe cztery rodziny pozostają bez zmian.
+
+Walidacja końcowa tego etapu: bramki MPT z NASM i PORTABLE=1 przechodzą
+ASan/UBSan z wykrywaniem wycieków. Przenośny szeroki oracle z playerem
+pod $05EB także sprawdza 606 przypadków / 140284 wywołania MPT/MPD,
+717716 dokładnie zgodnych ramek PCM i skończony EOF przez nowe API.
+Oba zestawy jąder przechodzą relokację 256 faz, macierz PCM 935675 ramek
+i końcowy test kontraktu z późnym błędem zbyt krótkiego interwału.
+Różne liczby ramek między układami kodu wynikają z kosztów stron;
+każde porównanie wewnątrz przebiegu jest dokładne. Składnia skryptów
+i `git diff --check` bez błędów.

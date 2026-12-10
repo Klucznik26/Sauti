@@ -44,6 +44,8 @@ def main():
                     raise SystemExit(f'missing native control timing check:\n{result.stdout}')
                 if 'PASS: native MPT/MPD instrument clock:' not in result.stdout:
                     raise SystemExit(f'missing native instrument timing check:\n{result.stdout}')
+                if 'PASS: native MPT/MPD PLAY PCM:' not in result.stdout:
+                    raise SystemExit(f'missing native PLAY PCM/RANDOM check:\n{result.stdout}')
                 calls += int(match.group(1)); cycles += int(match.group(2)); cases += 1
     print(f'PASS: original MPT/MPD control relocation: {cases} cases / {calls} calls / {cycles} prefix cycles, '
           'all 256 code phases, STOP, instrument switching, order jumps and padded tracks')

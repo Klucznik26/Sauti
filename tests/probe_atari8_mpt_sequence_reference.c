@@ -1,9 +1,9 @@
 /* Optional local oracle: externally supplied original MPT player + labels.
  * No player bytes are included. CPU execution uses Sauti's SAP machine.
  * Sampler disabled. MPT/MPD compares native engine PCM with CPU execution;
- * first-write timestamps and RANDOM values come from CPU observations. */
+ * native PLAY timestamps and RANDOM come from its own clock/POKEY. */
 #include "../src/decoders/retro/atari8/atari8_mpt_sequence.h"
-#include "../src/decoders/retro/atari8/atari8_mpt_engine_pcm.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_play_pcm.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_init.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_control_clock.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_instrument_clock.h"
@@ -204,7 +204,7 @@ int main(int argc,char **argv)
     m->observe_instruction=observe_effect; m->observe_pokey_write=observe_write; m->observer_context=&effects;
     bool grid=getenv("MPT_ENGINE_PCM_GRID")!=NULL;
     uint64_t deadline=m->master_cycles;
-    Atari8MptControlClock control_clock={0};uint64_t control_cycles=0;
+    Atari8MptControlClock play_clock={0},control_clock={0};uint64_t control_cycles=0;
     unsigned rows=0,orders=0;
     for (unsigned i=0;i<count;++i) {
         Atari8MptSequenceFrame frame;Atari8MptControlTime measured={0};
@@ -215,8 +215,9 @@ int main(int argc,char **argv)
          * stop. Do not execute/compare a call which would cross the boundary. */
         if (r==ATARI8_MPT_EOF && seq.end_reason==ATARI8_MPT_ENDED_TRACK0) {
             if (combined) {
-                Atari8MptEngineFrame end_frame;
-                CHECK(atari8_mpt_engine_step(&engine,NULL,NULL,&end_frame)==ATARI8_MPT_EOF);
+                Atari8MptPlayFrame end_frame;
+                Atari8MptPlaySchedule end_schedule={audio.cycle,0,(uint16_t)symbols[PLAY],0,0};
+                CHECK(atari8_mpt_play_pcm_step(&engine,&play_clock,&audio,NULL,&end_schedule,&end_frame)==ATARI8_MPT_EOF);
                 CHECK(!memcmp(&engine.sequence,&seq,sizeof seq));
             }
             break;
@@ -251,6 +252,7 @@ int main(int argc,char **argv)
             if (span<span_min) span_min=span;
             if (span>span_max) span_max=span;
         }
+        uint64_t original_return=m->master_cycles;
         if(combined&&grid){
             uint64_t interval=(uint64_t)(variant==ATARI8_MPT_MPD?156u:312u)*114u;
             CHECK(deadline<=UINT64_MAX-interval);deadline+=interval;
@@ -268,9 +270,17 @@ int main(int argc,char **argv)
             }
             Atari8MptEngineFrame native;
             CHECK(effects.write_count>0);
-            Atari8MptEngineTiming timing={effects.cycles[0],m->master_cycles,
+            Atari8MptPlaySchedule schedule={start_cycle,grid?deadline:0,
                 (uint16_t)symbols[PLAY],(uint16_t)symbols[BASS_LOW],(uint16_t)symbols[BASS_HIGH]};
-            CHECK(atari8_mpt_engine_pcm_step(&engine,&audio,effects.random,&bass,&timing,&native)==ATARI8_MPT_OK);
+            Atari8MptPlayFrame played;
+            CHECK(atari8_mpt_play_pcm_step(&engine,&play_clock,&audio,&bass,&schedule,&played)==ATARI8_MPT_OK);
+            CHECK(played.first_write_cycle==effects.cycles[0]&&played.return_cycle==original_return);
+            CHECK(play_clock.sample_owner==control_clock.sample_owner);
+            for(unsigned ch=0;ch<4;++ch){
+                CHECK(played.random_cycle[ch]==effects.random_cycles[ch]);
+                CHECK(played.random[ch]==effects.random[ch]);
+            }
+            native=played.frame;
             int16_t actual[32768][2];size_t produced=0;
             CHECK(atari8_mpt_pcm_read(&audio,actual,32768,&produced)==ATARI8_MPT_EOF);
             CHECK(produced==pcm_trace.count&&!memcmp(actual,pcm_trace.samples,produced*sizeof actual[0]));
@@ -341,6 +351,7 @@ int main(int argc,char **argv)
             (unsigned long long)span_min,(unsigned long long)span_max);
     if (seq.end_reason==ATARI8_MPT_ENDED_TRACK0)
         puts("Finite track boundary: original code beyond the boundary was not executed; no driver-stop claim.");
+    if(combined)puts("PASS: native MPT/MPD PLAY PCM: predicted writes/RTS, own timed RANDOM, no observed timing inputs");
     if(combined)puts("PASS: native MPT/MPD instrument clock: first SKCTL and RANDOM read times");
     if(combined)printf("PASS: native MPT/MPD control prefix: %llu calls / %llu cycles, R5/STOP and retained sample-owner branch\n",
         (unsigned long long)engine_calls,(unsigned long long)control_cycles);

@@ -233,6 +233,8 @@ def main():
                 raise SystemExit(f'{label}: missing/incomplete native control timing check')
             if a and 'PASS: native MPT/MPD instrument clock:' not in result.stdout:
                 raise SystemExit(f'missing native instrument timing check:\n{result.stdout}')
+            if a and 'PASS: native MPT/MPD PLAY PCM:' not in result.stdout:
+                raise SystemExit(f'missing native PLAY PCM/RANDOM check:\n{result.stdout}')
             if prefix:
                 control_calls += int(prefix.group(1)); control_cycles += int(prefix.group(2))
             pcm_match = re.search(r'original MPT/MPD engine PCM: (\d+) frames', result.stdout)
@@ -248,7 +250,7 @@ def main():
             elif a:
                 raise SystemExit(f'{label}: missing reference PLAY timing')
     print(f'PASS: original MPT control/envelope/frequency oracle: cases={len(cases)} calls={calls} rows={rows} orders={orders} tuning_lookups={lookups} envelope_frames={envelopes} engine_calls={engine_calls} ordered_writes={writes}, sampler disabled')
-    print(f'PASS: original MPT/MPD engine PCM: cases={pcm_cases} frames={pcm_frames}; supplied first-write timestamps, exact core/integrator state')
+    print(f'PASS: original MPT/MPD engine PCM: cases={pcm_cases} frames={pcm_frames}; predicted PLAY timestamps, own RANDOM, exact core/integrator state')
     print(f'PASS: original MPT/MPD control prefix: calls={control_calls} cycles={control_cycles}; R5/STOP arrival times')
     if timings:
         print(f'Reference PLAY timing across {len(timings)} cases: first={min(t[0] for t in timings)}..{max(t[1] for t in timings)} cycles, write span={min(t[2] for t in timings)}..{max(t[3] for t in timings)} cycles (host call excludes JSR)')

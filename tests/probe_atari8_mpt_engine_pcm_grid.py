@@ -47,10 +47,12 @@ def main():
                         raise SystemExit(f'missing native control timing comparison:\n{result.stdout}')
                     if 'PASS: native MPT/MPD instrument clock:' not in result.stdout:
                         raise SystemExit(f'missing native instrument timing check:\n{result.stdout}')
+                    if 'PASS: native MPT/MPD PLAY PCM:' not in result.stdout:
+                        raise SystemExit(f'missing native PLAY PCM/RANDOM check:\n{result.stdout}')
                     total += int(match.group(1))
                     print(f'PASS: {variant} ntsc={ntsc} rate={rate} frames={match.group(1)}', flush=True)
     print(f'PASS: MPT/MPD PCM grid: 12 configurations, 768 PLAY calls, {total} exact frames, '
-          'paired bass and 312/156-line intervals; first-write time supplied')
+          'paired bass and 312/156-line intervals; native write/return timing and own RANDOM')
 
 
 if __name__ == '__main__':
