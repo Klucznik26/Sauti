@@ -6345,3 +6345,27 @@ portable builds, and exact PCM within each layout (272413 native / 272405
 portable-$05C2 frames at 8 kHz). Split/PLAY/resume also matches 16704 frames
 at 192 kHz; PLAY event times still come from the CPU observer. Script and
 whitespace checks pass. This remains a partial execution/PCM oracle.
+
+### Native MPT/MPD engine to timed PCM — 2026-12-10
+
+The private engine_pcm bridge atomically advances the native music engine
+and queues its writes to the shared timed renderer. Relative write timing
+is native; first-write time, end of interval, original code/table layout
+and RANDOM bytes are explicit caller inputs. This is not a full native
+PLAY/INIT/IRQ predictor or public song decoder. STOP and finite-container
+EOF retain their distinct semantics. Queue errors roll back the music step.
+
+Tests cover 24 format/clock/rate/mixer configurations, single-frame reads,
+STOP/EOF, missing input, queue refusal and overflow. The external original
+MPT oracle now compares exact PCM and final POKEY/integrator state after
+native MPT/MPD calls, using observed first-write and RANDOM inputs. It
+supports optional 312/156-line grid spacing, exact NTSC and 8..192 kHz.
+Set MPT_SEQUENCE_REFERENCE_DIR for this oracle alone. Full scheduling,
+hardware/analog conformance and a public adapter remain future work.
+
+Validation passes for native and PORTABLE=1 MPT gates with ASan/UBSan/leak
+checks. The broad original-player oracle compares 715972 PCM frames in
+304 MPT/MPD cases (within 606 control/instrument cases); the grid oracle
+matches 935677 frames in 12 configurations. The portable engine with the
+original player relocated to $05EB passes the same grid matrix. Script and
+whitespace checks pass; no shared sound or other-family code changed.

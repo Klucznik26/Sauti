@@ -19,8 +19,8 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 
 | Wariant | Elementy zestawu | Warstwa danych i sterowania | Pozostała praca |
 | --- | --- | --- | --- |
-| MPT | `.mpt`, bez banku | Układ, sterowanie, obwiednie i wartości rejestrów; interwał 312 linii | Harmonogram zapisów, PCM i API |
-| MPD / DoublePlay | `.mpd`, bez banku | Ten sam układ i warstwa sterowania, interwał 156 linii | Odtwarzanie i porównanie harmonogramu DoublePlay |
+| MPT | `.mpt`, bez banku | Sterowanie, instrumenty, zapisy i most PCM z jawnym czasem pierwszego zapisu | Natywny harmonogram całego PLAY, INIT/IRQ i API |
+| MPD / DoublePlay | `.mpd`, bez banku | Ten sam silnik i most PCM; interwał 156 linii | Pełna predykcja harmonogramu DoublePlay i API |
 | MD1 + D15 | `.md1` + `.d15` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i adapter publiczny |
 | MD1 + D8 | `.md1` + `.d8` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i walidacja nagrań |
 | MD2 + D8 | `.md2` + `.d8` | Układ, bank, oba głosy, wspólna para i sterowanie z instrumentami kanałów 0/1 | Pełny INIT, harmonogram, miks i PCM |
@@ -1575,3 +1575,66 @@ PORTABLE=1 z playerem pod $05C2 potwierdził ponownie 40960 przypadków i
 wykonania. PCM porównywano osobno w każdym położeniu, nie między nimi.
 Czasy zapisów PLAY nadal pochodzą z obserwatora CPU, nie z natywnej predykcji.
 Składnia skryptu i git diff --check bez błędów.
+
+## Połączenie silnika MPT/MPD z PCM (2026-12-10)
+
+Prywatny atari8_mpt_engine_pcm_step łączy krok sekwencera, instrumentów
+i obwiedni z kolejką atari8_mpt_pcm. Natywnie oblicza względne cykle
+wszystkich dziesięciu zapisów zwykłego PLAY albo dziewięciu zerowań STOP.
+Uwzględnia położenie PLAY i tablic parowanego basu. Silnik i kolejka są
+zatwierdzane razem; odmowa kolejki, przepełnienie lub brak danych RANDOM
+nie konsumują nuty. Najpierw należy opróżnić poprzednią kolejkę. Jawny
+STOP zachowuje kolejność i odstępy; skończony koniec ścieżki publikuje tylko
+metadane końca bez dodatkowego wyciszania i bez przesunięcia instrumentów.
+Odczyt PCM zachowuje historię fazy, częściową próbkę i DC między kolejkami.
+
+To nie jest jeszcze autonomiczny odtwarzacz utworu. Wywołujący nadal podaje
+bezwzględny czas pierwszego zapisu, koniec interwału, kod-layout PLAY,
+tablice basu i bajty RANDOM właściwe ich chwilom odczytu. Nowa funkcja nie
+wykonuje INIT ani nie przewiduje czasu od wejścia PLAY do pierwszego STA,
+przerwań lub odczytów RANDOM. Nie należy wszystkich zapisów przesuwać na
+początek ramki ani traktować tego jawnego czasu jako ukończonego zegara.
+Następny brak to predykcja całego wykonania PLAY i źródła RANDOM oraz
+inicjalizacja i publiczny adapter. MD1/MD2 pozostają oddzielnymi torami.
+
+Test natywny obejmuje 24 kombinacje MPT/MPD, PAL/dokładnego NTSC,
+8/44,1/192 kHz i miksu liniowego/nieliniowego, odczyt po jednej próbce,
+uporządkowany STOP, EOF i transakcyjne ponawianie. Osobno sprawdza
+skończony koniec ścieżki bez zmiany kolejki ani obwiedni.
+Oracle oryginalnego MPT 2.4 porównuje także PCM i pełny końcowy stan
+POKEY/integratora po każdym wywołaniu MPT/MPD. Czas pierwszego zapisu oraz
+RANDOM pochodzą z obserwacji CPU, a dalsze czasy i wartości z silnika Sauti.
+To porównanie oryginalnego programu wykonywanego na maszynie Sauti,
+nie niezależny model analogowy ani sprzętowy pomiar pełnego utworu.
+
+Samodzielną kontrolę tylko sekwencera/PCM (bez powtarzania oracle sampli)
+uruchamia MPT_SEQUENCE_REFERENCE_DIR. Dotychczasowe MPT_REFERENCE_DIR
+nadal wybiera wszystkie oracles. Sonda obsługuje MPT_ENGINE_PCM_RATE,
+MPT_ENGINE_PCM_NTSC=1 i MPT_ENGINE_PCM_GRID=1. Ta ostatnia opcja dodaje
+przerwy do granic interwałów 312/156 linii, zachowując obie historie PCM.
+Nie modeluje opóźnień VBI/IRQ. Zewnętrzny player i muzyka nie są pakowane
+z repozytorium; używane są oryginalny player i własne wygenerowane moduły.
+
+Odtworzenie kontroli silnika/PCM:
+
+```sh
+MPT_SEQUENCE_REFERENCE_DIR=/path/to/player make test-atari8-mpt
+python3 tests/probe_atari8_mpt_engine_pcm_grid.py build/mpt-regression/reference /path/to/player/mpt.obx /path/to/player/mpt.labels
+```
+
+Bramka natywna z oryginalnym playerem potwierdziła 606 przypadków
+sterowania/instrumentów, w tym 304 przypadki MPT/MPD, 140284 wywołania
+połączonego silnika i 715972 identyczne próbki PCM przy 8 kHz.
+Macierz odstępów ramkowych obejmuje 12 konfiguracji i 768 wywołań:
+MPT/MPD, PAL/dokładny NTSC, 8/44,1/192 kHz i parowany bas. Na bazowym
+położeniu oryginalnego playera daje 935677 identycznych próbek PCM.
+Obie strony zaczynają z tym samym stanem po INIT; sam INIT jest jeszcze
+wykonywany przez CPU i nie stanowi dowodu natywnej inicjalizacji.
+
+Walidacja mostu: bramki MPT natywna i PORTABLE=1 — PASS pod ASan/UBSan
+z wykrywaniem wycieków. Wariant przenośny obejmuje także skończony EOF
+bez zmiany PCM/obwiedni. Sonda odstępów PCM przeszła na przenośnym
+silniku z oryginalnym playerem relokowanym pod $05EB: ponownie 935677
+identycznych próbek i zgodne stany w każdej konfiguracji. Składnia skryptów
+i git diff --check bez błędów. Wspólne CPU, POKEY, integrator oraz SAP,
+RMT, LZSS i VGM/VGZ nie były modyfikowane w tym etapie.

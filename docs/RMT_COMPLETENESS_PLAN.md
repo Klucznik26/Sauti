@@ -1111,3 +1111,20 @@ MD2 — PASS (ASan/UBSan/wycieki). Dodatkowo po 40960 relokowanych przypadków
 par MD2 na wariancie natywnym i PORTABLE=1, z porównaniem odpowiednio
 272413 i 272405 próbek PCM; test PLAY pomiędzy połówkami potwierdza 16704
 próbki przy 192 kHz. Są to dowody fragmentów toru, nie pełnego utworu MD2.
+
+### MPT/MPD: silnik instrumentów połączony z PCM (2026-12-10)
+
+Nowy prywatny most zatwierdza krok silnika i kolejkę czasowanych zapisów
+razem. Względne czasy zapisów są natywne, ale pierwszy czas i RANDOM
+pozostają jawne. Oracle dostarcza je z oryginalnego CPU i porównuje PCM
+oraz końcowy stan POKEY/integratora. Test 24 konfiguracji sprawdza też
+STOP, EOF, krótkie odczyty, brak danych, przepełnienia i ponawianie.
+Pełna predykcja PLAY/INIT/IRQ oraz publiczny adapter nadal wymagają pracy;
+nie jest to deklaracja kompletnego odtwarzania MPT. Szczegóły w planie MPT.
+Wspólne CPU/POKEY/PCM i pozostałe cztery rodziny pozostają bez zmian.
+
+Walidacja mostu MPT/MPD: bramki natywna i PORTABLE=1 przeszły ASan/UBSan
+z wykrywaniem wycieków. Oracle potwierdza 715972 próbki w szerokiej macierzy
+oraz 935677 próbek z przerwami 312/156 linii. Macierz przerw przeszła też
+na przenośnym silniku z playerem pod $05EB. Składnia i git diff --check
+bez błędów; pozostają jawne dane czasu pierwszego zapisu, RANDOM i INIT.

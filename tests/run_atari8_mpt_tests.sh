@@ -96,6 +96,8 @@ esac
     src/decoders/retro/atari8/atari8_mpt_sequence.c \
     src/decoders/retro/atari8/atari8_mpt_envelope.c \
     src/decoders/retro/atari8/atari8_mpt_instrument.c \
+    src/decoders/retro/atari8/atari8_mpt_engine_pcm.c src/decoders/retro/atari8/atari8_mpt_pcm.c \
+    src/decoders/retro/atari8/atari8_core.c src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_pcm.c \
     src/decoders/retro/atari8/atari8_mpt_engine.c "$out/order-kernel.o" "$out/pattern-kernel.o" "$out/modulate.o" "$out/envelope-kernel.o" -o "$out/engine"
 "$out/engine"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
@@ -200,7 +202,8 @@ esac
     src/decoders/retro/atari8/atari8_pokey.c \
     src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/timed-pcm"
 "$out/timed-pcm"
-if [ -n "${MPT_REFERENCE_DIR:-}" ]; then
+sequence_ref=${MPT_SEQUENCE_REFERENCE_DIR:-${MPT_REFERENCE_DIR:-}}
+if [ -n "$sequence_ref" ]; then
     "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
         -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
         tests/probe_atari8_mpt_sequence_reference.c \
@@ -208,6 +211,7 @@ if [ -n "${MPT_REFERENCE_DIR:-}" ]; then
         src/decoders/retro/atari8/atari8_mpt_sequence.c \
         src/decoders/retro/atari8/atari8_mpt_envelope.c \
         src/decoders/retro/atari8/atari8_mpt_instrument.c \
+        src/decoders/retro/atari8/atari8_mpt_engine_pcm.c src/decoders/retro/atari8/atari8_mpt_pcm.c \
         src/decoders/retro/atari8/atari8_mpt_engine.c "$out/order-kernel.o" "$out/pattern-kernel.o" "$out/modulate.o" "$out/envelope-kernel.o" \
         src/decoders/retro/atari8/atari8_cpu.c \
         src/decoders/retro/atari8/atari8_machine.c \
@@ -215,7 +219,7 @@ if [ -n "${MPT_REFERENCE_DIR:-}" ]; then
         src/decoders/retro/atari8/atari8_pokey.c \
         src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/reference"
     "${PYTHON:-python3}" tests/probe_atari8_mpt_sequence_reference.py \
-        "$out/reference" "$MPT_REFERENCE_DIR/mpt.obx" "$MPT_REFERENCE_DIR/mpt.labels"
+        "$out/reference" "$sequence_ref/mpt.obx" "$sequence_ref/mpt.labels"
 fi
 md1_ref=${MPT_MD1_REFERENCE_DIR:-${MPT_REFERENCE_DIR:-}}
 if [ -n "$md1_ref" ]; then
