@@ -19,6 +19,8 @@ typedef struct {
     void *bus;
     bool stopped, jammed;
     bool irq_line, nmi_line, nmi_pending;
+    bool irq_accepted, stepping;
+    uint8_t irq_history; /* unmasked IRQ at the end of recent CPU bus cycles */
     uint8_t bad_opcode;
 } Atari8Cpu;
 
@@ -26,7 +28,10 @@ typedef struct {
  * Callbacks must be non-null and remain valid. */
 void atari8_cpu_init(Atari8Cpu *c, Atari8CpuRead read, Atari8CpuWrite write,
                      void *bus, uint16_t entry);
-/* IRQ is level-sensitive; NMI latches a rising assertion edge. */
+/* IRQ is level-sensitive and the instruction's sampled request is latched.
+ * Bus callbacks supply timed edges. A rising request between steps is an
+ * untimed boundary request (accepted immediately when I is clear).
+ * NMI latches a rising assertion edge. */
 void atari8_cpu_set_irq(Atari8Cpu *c, bool asserted);
 void atari8_cpu_set_nmi(Atari8Cpu *c, bool asserted);
 /* Execute one instruction or service one interrupt. Returns cycles, or

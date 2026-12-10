@@ -22,7 +22,7 @@ src/decoders/retro/atari8/atari8_sapr.c"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 
 # Deliberate splitting of fixed source/flag lists, as in the RMT suite.
-for test in atari8_machine atari8_sapb atari8_sapr; do
+for test in atari8_cpu atari8_cpu_irq atari8_machine atari8_sapb atari8_sapr; do
     "$CC" $flags "tests/test_$test.c" $common -lm -o "$out/$test"
     "$out/$test"
 done
@@ -33,11 +33,12 @@ if [ -n "${ACIDSAP_WSYNC_FILE:-}${ACIDSAP_VCOUNT_FILE:-}${ACIDSAP_CPU_TIMING_FIL
     if [ -n "${ACIDSAP_VCOUNT_FILE:-}" ]; then "$out/wsync-acid" "$ACIDSAP_VCOUNT_FILE" vcount; fi
     if [ -n "${ACIDSAP_CPU_TIMING_FILE:-}" ]; then "$out/wsync-acid" "$ACIDSAP_CPU_TIMING_FILE" cpu; fi
 fi
-if [ -n "${ACIDSAP_TIMER_IRQ_FILE:-}${ACIDSAP_TIMER_GRANULARITY_FILE:-}${ACIDSAP_FAST_IRQST_FILE:-}" ]; then
+if [ -n "${ACIDSAP_TIMER_IRQ_FILE:-}${ACIDSAP_TIMER_GRANULARITY_FILE:-}${ACIDSAP_FAST_IRQST_FILE:-}${ACIDSAP_SLOW_INIT_FILE:-}" ]; then
     "$CC" $flags tests/probe_atari8_pokey_irq_acid.c $common -lm -o "$out/timer-irq-acid"
     if [ -n "${ACIDSAP_TIMER_IRQ_FILE:-}" ]; then "$out/timer-irq-acid" "$ACIDSAP_TIMER_IRQ_FILE" timers; fi
     if [ -n "${ACIDSAP_TIMER_GRANULARITY_FILE:-}" ]; then "$out/timer-irq-acid" "$ACIDSAP_TIMER_GRANULARITY_FILE" granularity; fi
     if [ -n "${ACIDSAP_FAST_IRQST_FILE:-}" ]; then "$out/timer-irq-acid" "$ACIDSAP_FAST_IRQST_FILE" fastirqst; fi
+    if [ -n "${ACIDSAP_SLOW_INIT_FILE:-}" ]; then "$out/timer-irq-acid" "$ACIDSAP_SLOW_INIT_FILE" slowinit; fi
 fi
 "$CC" $flags -pthread tests/test_atari8_sap_threads.c $common -lm -o "$out/threads"
 "$out/threads"

@@ -3,13 +3,16 @@
 static uint8_t rd(Atari8Cpu *c, uint16_t a)
 {
     ++c->cycles;
-    return c->read(c->bus, a);
+    uint8_t value=c->read(c->bus, a);
+    c->irq_history=(uint8_t)((c->irq_history<<1)|(c->irq_line&&!(c->p&ATARI8_CPU_I)));
+    return value;
 }
 
 static void wr(Atari8Cpu *c, uint16_t a, uint8_t v)
 {
     ++c->cycles;
     c->write(c->bus, a, v);
+    c->irq_history=(uint8_t)((c->irq_history<<1)|(c->irq_line&&!(c->p&ATARI8_CPU_I)));
 }
 
 static uint8_t fetch(Atari8Cpu *c)
@@ -269,6 +272,9 @@ static void interrupt_vector(Atari8Cpu *c, uint16_t vector, bool brk)
 
 void atari8_cpu_set_irq(Atari8Cpu *c, bool asserted)
 {
+    /* A request supplied between steps has no timed bus edge. Preserve
+     * that deterministic API; bus-driven edges use the instruction poll. */
+    if(asserted&&!c->irq_line&&!c->stepping&&!(c->p&ATARI8_CPU_I))c->irq_accepted=true;
     c->irq_line = asserted;
 }
 
@@ -310,14 +316,17 @@ unsigned atari8_cpu_step(Atari8Cpu *c)
     if (c->stopped)
         return 0;
     uint64_t before = c->cycles;
-    /* Instruction-boundary IRQ sampling; exact CLI/SEI/PLP timing and
-     * NMI vector hijacking are not modeled at this milestone. */
-    if (c->nmi_pending || (c->irq_line && !(c->p & ATARI8_CPU_I))) {
+    c->stepping=true;c->irq_history=0;
+    /* NMOS polls IRQ before the final cycle. This also sees the old I
+     * flag for CLI/SEI/PLP and the restored flag for RTI. NMI retains
+     * edge-latched boundary delivery; vector hijacking is not modeled. */
+    if (c->nmi_pending || c->irq_accepted) {
         uint16_t vector = c->nmi_pending ? 0xfffa : 0xfffe;
-        c->nmi_pending = false;
+        c->nmi_pending = false;c->irq_accepted=false;
         (void)rd(c, c->pc);
         (void)rd(c, c->pc);
         interrupt_vector(c, vector, false);
+        c->stepping=false;
         return (unsigned)(c->cycles - before);
     }
     uint8_t op = fetch(c);
@@ -616,12 +625,18 @@ unsigned atari8_cpu_step(Atari8Cpu *c)
         --c->pc;
         c->bad_opcode = op;
         c->stopped = true;
+        c->stepping=false;
         return 0;
     default:
         --c->pc;
         c->bad_opcode = op;
         c->stopped = true;
+        c->stepping=false;
         return 0;
     }
+    /* A taken branch within the page skips the ordinary late poll. */
+    unsigned poll=((op&31u)==16u&&c->cycles-before==3u)?4u:2u;
+    c->irq_accepted=(c->irq_history&poll)!=0;
+    c->stepping=false;
     return (unsigned)(c->cycles - before);
 }

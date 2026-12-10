@@ -1442,3 +1442,61 @@ wycieków. Przechodzą testy PCM, seek/reset i EOF poszczególnych adapterów,
 porównania fali C012294 również przechodzą pod sanitizerami. Próba starego
 rdzenia i jawny test legacy zawodzą w opisanych miejscach. Składnia skryptu
 i `git diff --check` bez błędów; nie zmieniono domyślnych flag czasowania.
+
+### SAP/6502: próbkowanie IRQ i dokładne testy wolnych timerów (2026-12-10)
+
+Weryfikacja inicjalizacji timerów ujawniła niezależny błąd CPU: wcześniej
+IRQ było sprawdzane dopiero na granicy instrukcji, z bieżącym I i linią,
+co pozwalało rozpocząć obsługę o instrukcję za wcześnie. Rdzeń przechowuje
+teraz próbki niezamaskowanego IRQ z cykli magistrali i zatrzaskuje żądanie
+przed ostatnim cyklem instrukcji. Uwzględnia stare I w CLI/SEI/PLP,
+wcześniej przywrócone I w RTI i wcześniejszy punkt próbkowania skoku
+wykonanego w obrębie strony. Próbka może zostać obsłużona, mimo że linia
+opadnie później. Oparcie semantyki: pierwotna implementacja NMOS MAME,
+[opisy instrukcji](https://github.com/mamedev/mame/blob/master/src/devices/cpu/m6502/om6502.lst)
+i [generator próbkowania](https://github.com/mamedev/mame/blob/master/src/devices/cpu/m6502/m6502make.py),
+weryfikowane przez autorów z Visual6502; nie dodano ich kodu do Sauti.
+
+Zmiana próbkowania obowiązuje w zwykłym rdzeniu CPU, bez nowej flagi.
+Dotychczasowe nietaktowane podanie żądania między wywołaniami `step`
+zachowuje semantykę żądania na granicy, jeśli I jest wyzerowane; krawędzie
+czasowe należy podawać z callbacków magistrali. Zasada jest jawna w API.
+NMI nadal ma dotychczasowe dostarczanie na granicy instrukcji, bez
+przechwytywania wektora przez NMI w trakcie BRK/IRQ. Nie deklarujemy
+kompletnej zgodności pinowej 6502 ani dowolnego zachowania podczas HALT.
+
+Nowy test CPU obejmuje 1044 wstrzyknięcia IRQ na cyklach 243 kodów
+instrukcji (poza BRK/JAM), osobne przypadki obu zmian I przez PLP/RTI,
+CLI/SEI, późną krawędź, zanikającą próbkę, skok w obrębie strony i reset.
+Do zwykłej bramki SAP włączono także istniejący pełny test kodów CPU.
+Nie zmieniono liczby cykli ani wyników operacji arytmetycznych instrukcji.
+
+Sonda `slowinit` wykonuje oryginalny `pokey_inittiming.sap`: inicjalizację
+runway, cztery pomiary obsługi IRQ na naprzemiennych NOP/BIT i cztery
+asercje IRQST po wyjściu z init, dla zegarów 15/64 kHz. Włącza istniejące
+opóźnione STIMER i slow IRQ, ustawia oryginalny CLD/JMP(VIMIRQ) i pomija
+wyłącznie wywołania konfigurujące ekran/OS. Oryginalny handler, wartości
+oczekiwane i obie dopuszczane przez autora odmiany czasu pozostają.
+228 faz PAL/NTSC daje 1824 zgodne asercje oraz 912 wywołań handlera.
+Stary CPU z tą samą sondą zawodzi na asercji 2 (PAL/faza 0, A=$1E,
+oczekiwane $1F, ostatnie JSR $2089); nie zmieniano okresu timera, by
+ukryć rozbieżność procesora.
+
+```sh
+ACIDSAP_SLOW_INIT_FILE=/path/to/pokey_inittiming.sap make test-atari8-sap
+build/sap-regression/timer-irq-acid /path/to/pokey_inittiming.sap slowinit
+```
+
+Te wyniki nie przełączają domyślnego modelu POKEY: STIMER/slow IRQ nadal
+są jawnie włączane. Przed promocją pozostają interakcje zmiany trybów,
+serial/two-tone, pozostałe przypadki CPU/NMI i PCM pełnych utworów.
+Rodziny RMT, LZSS i VGM nie zmieniają parserów ani własnych harmonogramów.
+
+Walidacja: pełna równoległa bramka pięciu rodzin z oryginalnymi CPU timing,
+timerirq/granularity, fastirqst i slowinit — PASS pod ASan/UBSan i kontrolą
+wycieków. Przechodzą 200 równoległych sesji SAP, testy publicznych adapterów,
+PCM, seek/reset i EOF. Końcowy test IRQ z dodatkowymi przypadkami PLP/RTI
+i resetu również przechodzi osobno. Dodatkowa bramka MPT z oryginalnymi
+playerami MD1/MD2 potwierdza istniejące punkty przerwania i czasowanie
+samplerów, w tym 136832 zgodne ramki PCM MD2. Stary CPU nadal zawodzi na
+opisanej drugiej asercji. Składnia skryptu i `git diff --check` bez błędów.

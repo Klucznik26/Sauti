@@ -3,7 +3,8 @@
  * screen/OS setup, including original assertions and the supplied IRQ stub.
  * firstirqst is a diagnostic of the first exact Acid800 XEX assertion;
  * the legacy default currently fails it (early IRQST after STIMER).
- * fastirqst runs all 28 non-serial assertions with delayed STIMER enabled. */
+ * fastirqst runs all 28 non-serial assertions with delayed STIMER enabled.
+ * slowinit preserves the runway/IRQ tests and four IRQST checks after init. */
 #include "../src/decoders/retro/atari8/atari8_sapb.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,7 +13,8 @@
 static unsigned word(const uint8_t *p){return p[0]|(unsigned)p[1]<<8;}
 int main(int argc,char **argv)
 {
-    CHECK(argc==3&&(!strcmp(argv[2],"timers")||!strcmp(argv[2],"granularity")||!strcmp(argv[2],"firstirqst")||!strcmp(argv[2],"fastirqst")));
+    CHECK(argc==3&&(!strcmp(argv[2],"timers")||!strcmp(argv[2],"granularity")||!strcmp(argv[2],"firstirqst")||!strcmp(argv[2],"fastirqst")||!strcmp(argv[2],"slowinit")));
+    bool slowinit=!strcmp(argv[2],"slowinit");
     bool fastirqst=!strcmp(argv[2],"fastirqst");
     bool firstirqst=fastirqst||!strcmp(argv[2],"firstirqst");
     bool granularity=!strcmp(argv[2],"granularity");
@@ -37,28 +39,34 @@ int main(int argc,char **argv)
         }
         /* Identify the separately built original layout, not arbitrary SAPs.
          * $430D/$4322/$4349 are original library pass/failure entry points. */
+        if(slowinit)CHECK(m.ram[0x2007]==0xa2&&m.ram[0x2009]==0xa9&&m.ram[0x200a]==0xea&&
+            m.ram[0x201b]==0x20&&m.ram[0x201e]==0x20&&m.ram[0x212e]==0xa9&&m.ram[0x212f]==1);
         if(fastirqst)CHECK(m.ram[0x2bed]==0xc9&&!m.ram[0x2bee]&&m.ram[0x2c28]==0xa0);
         if(firstirqst)CHECK(m.ram[0x201d]==0xa9&&m.ram[0x201e]==0x40&&
             m.ram[0x204c]==0xc9&&m.ram[0x204d]==1&&m.ram[0x204e]==0xf0&&m.ram[0x204f]==0x38);
-        else CHECK(m.ram[0x200d]==0xa9&&m.ram[0x200e]==(granularity?0x40:0)&&
+        else if(!slowinit)CHECK(m.ram[0x200d]==0xa9&&m.ram[0x200e]==(granularity?0x40:0)&&
             m.ram[0x200f]==0x8d&&m.ram[0x2010]==(granularity?8:1)&&m.ram[0x2011]==0xd2&&
             m.ram[0x430d]==0x20&&m.ram[0x4322]==0x20);
-        if(granularity){
+        if(granularity||slowinit){
             static const uint8_t stub[]={0xd8,0x6c,0x16,0x02};
-            CHECK(!memcmp(m.ram+0x4430,stub,sizeof stub)&&m.ram[0x2085]==0xa9&&m.ram[0x2090]==0x40);
+            CHECK(!memcmp(m.ram+0x4430,stub,sizeof stub));
+            if(granularity)CHECK(m.ram[0x2085]==0xa9&&m.ram[0x2090]==0x40);
+            else CHECK(m.ram[0x2329]==0x48&&m.ram[0x233a]==0x40);
             /* _testInit normally installs this original CLD/JMP(VIMIRQ)
              * stub. Bypass its screen setup, not the IRQ dispatch code. */
             m.ram[0xfffe]=0x30;m.ram[0xffff]=0x44;
         }else if(!firstirqst)CHECK(m.ram[0x20e6]==0xa0&&m.ram[0x20e7]==0x20);
+        if(slowinit){m.core.pokey[0].experimental_stimer=true;m.core.pokey[0].experimental_slow_irq=true;}
         if(fastirqst)m.core.pokey[0].experimental_stimer=true;
         m.sap_host_scheduled=true;m.sap_continuous=true;m.count_only=true;
-        m.cpu.pc=firstirqst?0x201d:0x200d;m.cpu.p|=ATARI8_CPU_I;
+        m.cpu.pc=slowinit?0x2007:(firstirqst?0x201d:0x200d);m.cpu.p|=ATARI8_CPU_I;
         CHECK(atari8_machine_idle(&m,phase)==ATARI8_MACHINE_OK);
         static const uint16_t passed[]={
             0x2088,0x20e5,0x2142,0x219e,0x2203,0x2264,0x22c5,0x2325,
             0x2388,0x23ec,0x244d,0x24b5,0x253b,0x25b2,0x262d,0x26a9,
             0x2730,0x27b1,0x282d,0x28aa,0x293e,0x29c7,0x2a46,0x2ac6,
             0x2b20,0x2b7a,0x2bcb,0x2c28};
+        static const uint16_t init_passed[]={0x2081,0x20b3,0x20f8,0x212e,0x219b,0x21fd,0x226e,0x22cd};
         unsigned handlers=0,assertions=0;
         while(m.cpu.pc!=(firstirqst?(fastirqst?0x2c28:0x2088):0x430d)){
             if(firstirqst?(m.cpu.pc==0x1e0d||m.cpu.pc==0x1e34):(m.cpu.pc==0x4322||m.cpu.pc==0x4349)){
@@ -67,11 +75,14 @@ int main(int argc,char **argv)
                 fprintf(stderr,"assertion=%u last PC=%04x\n",assertions+1u,
                     m.trace[(m.trace_next+ATARI8_TRACE_SIZE-1u)%ATARI8_TRACE_SIZE].pc);CHECK(false);
             }
+            if(slowinit&&m.cpu.pc==0x201b)m.cpu.pc=0x2021; /* screen/OS calls only */
             CHECK(m.master_cycles<2000000);
-            if(granularity&&m.cpu.pc==0x2085)++handlers;
+            if((granularity&&m.cpu.pc==0x2085)||(slowinit&&m.cpu.pc==0x2329))++handlers;
             CHECK(atari8_machine_step(&m)==ATARI8_MACHINE_OK);
             if(firstirqst&&assertions<28u&&m.cpu.pc==passed[assertions])++assertions;
+            if(slowinit&&assertions<8u&&m.cpu.pc==init_passed[assertions])++assertions;
         }
+        if(slowinit){CHECK(assertions==8u&&handlers==4u);total_handlers+=handlers;}
         if(firstirqst)CHECK(assertions==(fastirqst?28u:1u));
         if(granularity){
             CHECK(handlers==m.cpu.x&&handlers>=39u&&handlers<49u);
@@ -82,7 +93,8 @@ int main(int argc,char **argv)
         ++cases;
     }
     free(data);
-    if(fastirqst)printf("PASS: original Acid800 fast IRQST: %u PAL/NTSC entry phases, %u original assertions, delayed STIMER, AUDF capture and retrigger cancellation\n",cases,cases*28u);
+    if(slowinit)printf("PASS: original AcidSAP slow init: %u PAL/NTSC entry phases, %u original IRQ/IRQST assertions, %llu IRQ dispatches, delayed STIMER/slow IRQ\n",cases,cases*8u,(unsigned long long)total_handlers);
+    else if(fastirqst)printf("PASS: original Acid800 fast IRQST: %u PAL/NTSC entry phases, %u original assertions, delayed STIMER, AUDF capture and retrigger cancellation\n",cases,cases*28u);
     else if(firstirqst)printf("PASS: original Acid800 first fast IRQST assertion: %u PAL/NTSC entry phases, not asserted at STIMER+23 clocks\n",cases);
     else if(granularity)printf("PASS: original AcidSAP fast timer granularity: %u PAL/NTSC entry phases, %u..%u IRQs per window / %llu total, original IRQ dispatch and assertions\n",
         cases,minimum,maximum,(unsigned long long)total_handlers);

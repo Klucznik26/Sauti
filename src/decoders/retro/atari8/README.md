@@ -6633,3 +6633,34 @@ granularity oracles passes ASan/UBSan/leak checks, including adapter PCM,
 seek/reset and EOF tests. The three independent waveform comparisons also
 pass under sanitizers. Old-core assertion 25 and legacy assertion 1 remain
 verified negative controls. Script syntax and whitespace checks pass.
+
+### NMOS IRQ polling and original slow-timer init checks — 2026-12-10
+
+The CPU now latches unmasked IRQ at the instruction poll instead of
+checking the current line/I only at the next boundary. It handles old I
+for CLI/SEI/PLP, restored I for RTI and the earlier same-page taken-branch
+poll. A sampled request survives a later falling edge. Timed bus edges
+use this default CPU behavior; untimed external boundary requests retain
+the documented API. NMI boundary delivery/vector-hijack limitations remain.
+Semantics were checked against MAME's original NMOS opcode definitions and
+interrupt-sampling generator; no reference code is bundled.
+
+The default SAP gate includes the existing all-opcode CPU suite and new
+1044 timed-edge cases over 243 non-BRK/non-JAM encodings, plus flag, branch,
+pulse and reset cases. New external `slowinit` mode executes original
+AcidSAP `pokey_inittiming.sap` runway/handler/IRQST assertions with delayed
+STIMER/slow IRQ enabled: 228 phases / 1824 assertions / 912 IRQ dispatches.
+The old CPU fails original assertion 2 ($1E instead of $1F). Only screen/OS
+setup is skipped; original dispatch, measurement and acceptance values run.
+Use `ACIDSAP_SLOW_INIT_FILE` in the SAP/five-family gate to enable it.
+
+POKEY timing defaults are unchanged. Remaining mode-change, serial,
+NMI/pin-level and whole-song PCM work is explicit in the
+[five-family plan](../../../../docs/RMT_COMPLETENESS_PLAN.md).
+
+Final validation passes ASan/UBSan/leak checks for the parallel five-family
+gate with original CPU/timer/fastirqst/slowinit assertions, concurrent SAP
+sessions and adapter PCM/seek/reset/EOF. The original MD1/MD2 sampler gate
+also passes, including 136832 exact MD2 PCM frames. Final PLP/RTI/reset
+edge tests pass separately; old-CPU assertion 2 remains a verified negative
+control. Script syntax and whitespace checks pass.
