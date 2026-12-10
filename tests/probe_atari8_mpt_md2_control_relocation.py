@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Original MPT 2.4 MD2 control timing over code/bank-header phases.
+"""Original MPT 2.4 MD2 control/instrument timing over code/bank-header phases.
 
 External source/player only. Changes ORG in a temporary copy. Compares native
 R5/STOP and early drum timestamps; no observed CPU timing is fed to the clock.
@@ -22,7 +22,7 @@ def main():
     pattern = r'(?mi)^\s*org\s+\$0500\s*$'
     if len(re.findall(pattern, source)) != 1:
         p.error('expected one original ORG $0500')
-    cases = calls = drums = 0
+    cases = calls = drums = instruments = random_reads = 0
     with tempfile.TemporaryDirectory(prefix='sauti-md2-control-clock-') as name:
         root = Path(name)
         assembly, binary, labels = (root / f'mpt.{ext}' for ext in ('asx', 'obx', 'labels'))
@@ -39,16 +39,21 @@ def main():
                 result = subprocess.run([str(args.probe.resolve()), str(binary), str(labels), '--control-clock-only'],
                                         env=env, capture_output=True, text=True)
                 checks = result.stdout.count('PASS: native MD2 control clock:')
+                instrument_checks = result.stdout.count('PASS: native MD2 instrument clock:')
+                instrument_counts = re.findall(r'native MD2 instrument clock: (\d+) SKCTL edges, (\d+) RANDOM reads', result.stdout)
                 matches = re.findall(r'original MD2 PLAY: calls=(\d+).*drum_notes=(\d+)', result.stdout)
-                if result.returncode or checks != 12 or len(matches) != 12:
+                if result.returncode or checks != 12 or instrument_checks != 12 or len(instrument_counts) != 12 or len(matches) != 12:
                     raise SystemExit(f'phase={phase:02x} refresh={refresh}:\n{result.stdout}{result.stderr}')
                 if refresh and 'PASS: original MD2 refreshed control clock:' not in result.stdout:
                     raise SystemExit(f'missing real refreshed control check: phase={phase:02x}\n{result.stdout}')
                 calls += sum(int(m[0]) for m in matches)
                 drums += sum(int(m[1]) for m in matches)
+                instruments += sum(int(m[0]) for m in instrument_counts)
+                random_reads += sum(int(m[1]) for m in instrument_counts)
                 cases += checks
     print(f'PASS: original MD2 control clock relocation: {cases} cases, {calls} calls, {drums} drum edges; '
-          '256 code/header phases, raw/refresh, PAL/NTSC, bank 2/16 slots and normal/sample instruments')
+          f'{instruments} SKCTL edges, {random_reads} RANDOM reads; '
+          '256 code/header phases, raw/refresh, PAL/NTSC, bank 2/16 slots')
 
 
 if __name__ == '__main__':

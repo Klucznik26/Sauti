@@ -6826,3 +6826,23 @@ PLAY calls, including 82 melodic notes, 49 drum triggers and 8049 writes.
 This verifies the control prefix and early drum edge, not the remaining
 instrument bus timing, whole-song PCM, IRQ scheduler, duration or subsongs.
 See the MPT plan for commands and remaining full-PLAY/sample integration.
+
+### MD2 normal-instrument and RANDOM clock (2026-12-10)
+
+The shared instrument clock now models original MD2 R5/R6: channels 1/0,
+owner 2, no normal instrument ticks or RANDOM reads on sample channels 2/3.
+It predicts R5→SKCTL and AND RANDOM completion offsets without RANDOM values,
+CPU observations or mutable input. Control-prefix plus instrument offsets
+are mapped from the same PLAY entry using the NASM refresh clock.
+Writes after SKCTL, full RTS/PLAY/sample IRQ scheduling and public whole-song
+MD2 remain open; MD1/STOP are unsupported by this clock.
+
+Mandatory tests cover empty anchors (MPT/MPD 209 CPU cycles, MD2 122),
+four/two RANDOM ordering over 256 code phases, ignored sample workspace and
+error/input preservation. The original MD2 relocation oracle now requires
+both control and instrument checks: 6144 cases / 49152 calls, 43008 SKCTL
+edges and 24576 RANDOM reads, raw/refresh, PAL/NTSC and 2/16-slot banks.
+The real spirit1.md2 window verifies 1000 refreshed SKCTL edges; it contains
+no RANDOM reads. Optional `MPT_MD2_INSTRUMENT_MATRIX=1` adds every action,
+modulation mode and parameters 0/7/15 to the original-player comparison.
+The existing NASM value kernels are reused without rewriting them.

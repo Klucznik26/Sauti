@@ -2393,3 +2393,74 @@ postoje refresh w każdym PLAY. ASan/UBSan z wykrywaniem wycieków, składnia
 skryptów i `git diff --check` bez błędów. Wspólnego sprzętu ani pozostałych
 czterech rodzin nie zmieniono; ich ostatnia pełna bramka przeszła przy etapie
 mostu INIT→PCM MD2.
+
+## MD2: zegar instrumentów i RANDOM do pierwszego SKCTL (2026-12-10)
+
+Wspólny `atari8_mpt_instrument_clock` obsługuje teraz oryginalny tryb MD2:
+R5 rozpoczyna od kanału 1, pomija zmianę indeksu na 3 i przechodzi przez
+właściwe porównania właściciela kanału 2 w R6. Wykonuje normalne obwiednie,
+działania, modulację i filtry tylko dla kanałów 1/0. Kanały samplera 2/3
+nie konsumują workspace instrumentów ani odczytów RANDOM. Dotychczasowy
+przebieg czterech kanałów MPT/MPD pozostaje zachowany.
+
+Funkcja zwraca surowy offset pierwszego STA SKCTL i końce odczytów AND
+RANDOM względem wejścia R5. Nie potrzebuje wartości RANDOM ani obserwowanych
+czasów CPU, nie zmienia stanu instrumentów i nie aplikuje zapisów. Zegar
+sterowania dostarcza PLAY→R5; suma obu offsetów jest przeliczana z chwili
+wejścia PLAY przez istniejący zegar NASM, osobno dla każdego zdarzenia.
+Wcześniejszy D207 z nuty perkusji pozostaje osobnym wynikiem zegara sterowania.
+
+To nadal nie obejmuje czasów zapisów po SKCTL ani końca RTS całego PLAY,
+nie wykonuje automatycznego planowania PLAY/IRQ i nie stanowi kompletnego
+odtwarzacza MD2. Zegar zakłada tryb MD2 po INIC8 z właścicielem kanału 2;
+MD1 i STOP pozostają jawnie nieobsługiwane przez tę funkcję.
+
+Test obowiązkowy sprawdza kotwicę pustych instrumentów: 209 surowych cykli
+R5→SKCTL dla czterech kanałów MPT/MPD i 122 dla dwóch kanałów MD2.
+We wszystkich 256 fazach kodu sprawdza kolejność czterech/dwóch odczytów
+RANDOM i brak odczytów kanałów samplera, także z nieużywanym workspace 2/3.
+Sprawdza też brak mutacji wejść/wyniku przy odmowie.
+
+Rozszerzony oracle MD2 porównuje przed wykonaniem następnego PLAY
+natywną predykcję z rzeczywistymi zapisami SKCTL i odczytami RANDOM
+oryginalnego kodu. Kontrola działa również z PLAY między odświeżanymi
+połówkami pary. Macierz relokacji wymaga teraz obu niezależnych kontroli:
+sterowania i instrumentów, a nie samego znacznika starego zegara.
+Przechodzi 6144 przypadki / 49152 wywołania, w tym 43008 krawędzi SKCTL
+oraz 24576 odczytów RANDOM, wszystkie 256 faz kodu/nagłówka banku,
+PAL/NTSC, raw/refresh i banki 2/16 slotów. Wartości instrumentów nadal
+wykonują dotychczasowe jądra NASM; ich implementacji nie przepisywano.
+
+Rzeczywisty spirit1.md2 z D8 przechodzi 1000 odświeżanych PLAY, w tym
+1000 przewidzianych zapisów SKCTL. W tym oknie nie wystąpił RANDOM;
+odczyty tego rejestru są weryfikowane osobno na własnych utworach testowych.
+To ograniczone okno, nie dowód pełnego PCM, długości lub podutworów.
+
+Opcja `MPT_MD2_INSTRUMENT_MATRIX=1` w trybie `--control-clock-only`
+rozszerza własne przypadki o siedem działań, osiem trybów modulacji i
+parametry 0/7/15. Działania kończą przetwarzanie przed modulacją, więc
+nie generuje się pozornych kombinacji obu wykonywanych jednocześnie.
+Tryb ten porównuje wartości, stan oraz rzeczywiste czasy z playerem.
+
+```sh
+MPT_SEQUENCE_REFERENCE_DIR=/path/to/player MPT_MD2_REFERENCE_DIR=/path/to/player MPT_MD2_HALF_PLAY_ONLY=1 MPT_MD2_REFRESH=1 make test-atari8-mpt
+PORTABLE=1 MPT_INIT_REFERENCE_DIR=/path/to/player MPT_MD2_REFERENCE_DIR=/path/to/player MPT_MD2_HALF_PLAY_ONLY=1 MPT_MD2_REFRESH=1 make test-atari8-mpt
+python3 tests/probe_atari8_mpt_md2_control_relocation.py build/mpt-regression/md2-melody-reference /path/to/6502/mpt.asx
+MPT_MD2_INSTRUMENT_MATRIX=1 MPT_MD2_REFRESH=1 build/mpt-regression/md2-melody-reference /path/to/mpt.obx /path/to/mpt.labels --control-clock-only
+```
+
+Wspólne CPU/POKEY/PCM, publiczne API i pozostałe cztery rodziny pozostają
+bez zmian. Następny krok: pozostałe zapisy i koniec PLAY MD2, własne pobranie
+RANDOM na przewidzianych krawędziach oraz połączenie z pętlą samplera/IRQ.
+
+Walidacja końcowa: pełna natywna bramka MPT z oryginalnym MPT/MPD
+(606 przypadków, 279501 wywołań, w tym 140284 połączone MPT/MPD),
+144 przypadkami całego odtwarzacza oraz odświeżanym MD2 między połówkami
+pary — PASS. Pełna bramka PORTABLE z oryginalnymi INIT, INIT→pary MD2
+i odświeżanym PLAY między połówkami również przechodzi. Końcowe orakle
+NASM i C potwierdzają wszystkie relokacje i okno spirit1.md2. Dodatkowa
+macierz instrumentów w każdej wersji przechodzi po 192 przypadki raw oraz
+192 refresh: po 1344 krawędzie SKCTL i 192 odczyty RANDOM na tryb.
+ASan/UBSan z wykrywaniem wycieków, składnia skryptów i `git diff --check`
+bez błędów. Wspólnego sprzętu ani SAP/RMT/LZSS/VGM nie zmieniono; ich
+ostatnia wspólna bramka przeszła przy etapie mostu INIT→PCM MD2.

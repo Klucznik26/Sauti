@@ -22,6 +22,9 @@ int main(void)
     /* Four empty instrument pointers: no envelope/modulation or RANDOM. */
     CHECK(time.first_write_cycle==209);
     for(unsigned ch=0;ch<4;++ch)CHECK(!time.random_cycle[ch]);
+    module.variant=ATARI8_MPT_MD2;
+    CHECK(atari8_mpt_instrument_clock(&s,&c,0x503,&time)==ATARI8_MPT_OK&&time.first_write_cycle==122);
+    module.variant=ATARI8_MPT_MPT;
     /* Every active channel performs action 7. Timing needs no RANDOM input. */
     uint8_t *instrument=bytes+(module.instruments[0].data-bytes);
     instrument[1]=7;
@@ -33,7 +36,19 @@ int main(void)
             time.random_cycle[2]<time.random_cycle[1]&&time.random_cycle[1]<time.random_cycle[0]&&
             time.random_cycle[0]<time.first_write_cycle);
         CHECK(!memcmp(&s,&saved,sizeof s)&&!memcmp(&c,&frame,sizeof c));
+        module.variant=ATARI8_MPT_MD2;
+        CHECK(atari8_mpt_instrument_clock(&s,&c,(uint16_t)(0x503+phase),&time)==ATARI8_MPT_OK);
+        CHECK(!time.random_cycle[3]&&!time.random_cycle[2]&&time.random_cycle[1]>0&&
+            time.random_cycle[1]<time.random_cycle[0]&&time.random_cycle[0]<time.first_write_cycle);
+        CHECK(!memcmp(&s,&saved,sizeof s)&&!memcmp(&c,&frame,sizeof c));
+        module.variant=ATARI8_MPT_MPT;
     }
+    /* Sample channels retain unrelated instrument workspace in MD2. */
+    module.variant=ATARI8_MPT_MD2;Atari8MptInstrument md2=s;
+    md2.envelopes[2].module=md2.envelopes[3].module=NULL;
+    md2.envelopes[2].offset=md2.envelopes[3].offset=33;
+    CHECK(atari8_mpt_instrument_clock(&md2,&c,0x503,&time)==ATARI8_MPT_OK);
+    CHECK(!time.random_cycle[2]&&!time.random_cycle[3]);module.variant=ATARI8_MPT_MPT;
     c.stopped=true;failure(&s,&c,ATARI8_MPT_UNSUPPORTED);c.stopped=false;
     module.variant=ATARI8_MPT_MD1;failure(&s,&c,ATARI8_MPT_UNSUPPORTED);module.variant=ATARI8_MPT_MPT;
     c.channels[2].instrument=32;failure(&s,&c,ATARI8_MPT_BAD_FORMAT);c.channels[2].instrument=0;
@@ -42,5 +57,5 @@ int main(void)
     CHECK(atari8_mpt_instrument_clock(NULL,&c,0x503,&time)==ATARI8_MPT_BAD_FORMAT);
     CHECK(atari8_mpt_instrument_clock(&s,NULL,0x503,&time)==ATARI8_MPT_BAD_FORMAT);
     CHECK(atari8_mpt_instrument_clock(&s,&c,0x503,NULL)==ATARI8_MPT_BAD_FORMAT);
-    puts("PASS: MPT instrument clock empty-channel anchor, four RANDOM read ordering across 256 phases, unsupported modes, bad state and input/output preservation");return 0;
+    puts("PASS: MPT/MPD/MD2 instrument clock: empty anchors, four/two RANDOM read ordering across 256 phases, ignored sample workspace, unsupported modes, bad state and input/output preservation");return 0;
 }

@@ -59,16 +59,21 @@ Atari8MptResult atari8_mpt_instrument_clock(const Atari8MptInstrument *before,
     if(!before||!before->module||!before->module->data||!before->module->frequency_tables||!control||!out)
         return ATARI8_MPT_BAD_FORMAT;
     const Atari8Mpt *m=before->module;
-    if(control->stopped||(m->variant!=ATARI8_MPT_MPT&&m->variant!=ATARI8_MPT_MPD))return ATARI8_MPT_UNSUPPORTED;
+    bool md2=m->variant==ATARI8_MPT_MD2;
+    if(control->stopped||(m->variant!=ATARI8_MPT_MPT&&m->variant!=ATARI8_MPT_MPD&&!md2))return ATARI8_MPT_UNSUPPORTED;
     Atari8MptInstrumentTime result={0};
-    unsigned n=2u+4u+2u+b(play,0x5ce,0x5d0,false)+2u;
-    for(int channel=3;channel>=0;--channel){
+    unsigned n=2u+4u+2u+b(play,0x5ce,0x5d0,md2)+(md2?0u:2u);
+    for(int channel=md2?1:3;channel>=0;--channel){
         unsigned ch=(unsigned)channel;const Atari8MptChannel *voice=&control->channels[ch];
         Atari8MptEnvelope env=before->envelopes[ch];Atari8MptEnvelopeFrame frame;
         if(env.module!=m)return ATARI8_MPT_BAD_FORMAT;
         Atari8MptResult r=atari8_mpt_envelope_tick(&env,voice,control->flags[ch],false,&frame);
         if(r!=ATARI8_MPT_OK)return r;
-        n+=4u+2u+b(play,0x5d7,0x5dc,true)+3u; /* R6/R7 */
+        n+=4u+2u+b(play,0x5d7,0x5dc,!md2);
+        /* MD2 owner remains channel 2 after INIC8; channels 1/0 take
+         * CPX KANSMP / untaken BEQ before the shared DZWIEK jump. */
+        if(md2)n+=4u+b(play,0x5dc,0x5df,false);
+        n+=3u; /* R7: JMP DZWIEK */
         n+=g(play,0xdd9,ch)+3u+g(play,0xddd,ch)+3u+3u+b(play,0x684,0x68c,frame.active);
         if(!frame.active){n+=5u+4u+3u;goto channel_end;}
         Atari8MptSpan span=m->instruments[voice->instrument];const uint8_t *p=span.data;

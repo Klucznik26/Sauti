@@ -7,6 +7,7 @@
 #include "../src/decoders/retro/atari8/atari8_machine.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_pcm.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_control_clock.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_instrument_clock.h"
 #include "../src/decoders/retro/atari8/atari8_cpu_clock.h"
 #include "mpt_md2_fixture.h"
 #include <stdio.h>
@@ -261,7 +262,7 @@ typedef struct {
     Atari8Machine *machine;
     Atari8MptWrite writes[9]; unsigned count;uint64_t cycles[9];
     uint8_t random[4];
-    uint64_t prefix_cycle;unsigned prefix_entries;bool prefix_stop;
+    uint64_t prefix_cycle,random_cycles[4];unsigned prefix_entries;bool prefix_stop;
 } PlayTrace;
 static void observe_play_write(void *user,uint64_t cycle,uint16_t address,uint8_t value)
 {
@@ -274,7 +275,7 @@ static void observe_play_instruction(void *user,const Atari8Trace *instruction)
     if(instruction->pc==sym[CONTROL_END]||instruction->pc==sym[STOP_ENTRY]){
         t->prefix_cycle=instruction->cycle;++t->prefix_entries;t->prefix_stop=instruction->pc==sym[STOP_ENTRY];}
     if (instruction->pc==sym[RANDOM_SITE]+3u) {
-        CHECK(instruction->x<2);
+        CHECK(instruction->x<2);t->random_cycles[instruction->x]=instruction->cycle;
         CHECK(atari8_core_read(&t->machine->core,0xd20a,&t->random[instruction->x]));
     }
 }
@@ -394,15 +395,17 @@ static void run_control(const uint8_t *player,size_t player_size,const uint8_t *
     Atari8MptBassTable bass={m->ram+sym[BASS_LOW],m->ram+sym[BASS_HIGH],256};
     PlayTrace trace={0}; trace.machine=m;
     m->observe_pokey_write=observe_play_write; m->observe_instruction=observe_play_instruction; m->observer_context=&trace;
-    unsigned steps=0,melody=0,drums=0,volume=0,total_writes=0,sample_writes=0;
+    unsigned steps=0,melody=0,drums=0,volume=0,total_writes=0,sample_writes=0,instrument_frames=0,random_reads=0;
     for (unsigned call=0;call<calls;++call) {
         HalfPlay half;
         if(half_play_only)begin_before_play(m,native,&half);
         m->observe_pokey_write=observe_play_write;m->observe_instruction=observe_play_instruction;m->observer_context=&trace;
-        trace.count=0;trace.prefix_entries=0;memset(trace.random,0,4);
+        trace.count=0;trace.prefix_entries=0;memset(trace.random,0,4);memset(trace.random_cycles,0,sizeof trace.random_cycles);
         Atari8MptSequence clock_sequence=native->sequence;Atari8MptMd2ControlTime predicted;
         Atari8MptMd2ControlProfile clock_profile={&bank,(uint16_t)header,(uint16_t)sym[PITCH_LOW],(uint16_t)sym[PITCH_HIGH]};
         CHECK(atari8_mpt_md2_control_clock_step(&clock_sequence,(uint16_t)sym[MUSIC_PLAY],&clock_profile,&predicted)==ATARI8_MPT_OK);
+        Atari8MptInstrumentTime instrument_time={0};
+        if(!predicted.prefix.control.stopped)CHECK(atari8_mpt_instrument_clock(&player_state.instrument,&predicted.prefix.control,(uint16_t)sym[MUSIC_PLAY],&instrument_time)==ATARI8_MPT_OK);
         uint64_t play_entry=m->master_cycles,play_stalls=m->refresh_stalls;
         CHECK(atari8_machine_call(m,(uint16_t)sym[MUSIC_PLAY],200000)==ATARI8_MACHINE_OK);
         CHECK(!pair_refresh||m->refresh_stalls>play_stalls);
@@ -415,6 +418,20 @@ static void run_control(const uint8_t *player,size_t player_size,const uint8_t *
         CHECK((predicted.drum_write_cycle!=0)==result.samples.drum_triggered);
         if(predicted.drum_write_cycle){uint64_t edge=pair_refresh?sauti_atari8_cpu_clocks((uint32_t)(play_entry%114u),predicted.drum_write_cycle):predicted.drum_write_cycle;
             CHECK(trace.count&&trace.writes[0].address==0xd207&&trace.cycles[0]==play_entry+edge);}
+        if(!predicted.prefix.control.stopped){
+            ++instrument_frames;
+            unsigned skctl=predicted.drum_write_cycle?1u:0u;
+            uint32_t cpu=predicted.prefix.cycles+instrument_time.first_write_cycle;
+            uint64_t edge=pair_refresh?sauti_atari8_cpu_clocks((uint32_t)(play_entry%114u),cpu):cpu;
+            CHECK(trace.count>skctl&&trace.writes[skctl].address==0xd20f&&trace.cycles[skctl]==play_entry+edge);
+            for(unsigned ch=0;ch<4;++ch){
+                uint64_t random=0;
+                if(instrument_time.random_cycle[ch]){cpu=predicted.prefix.cycles+instrument_time.random_cycle[ch];
+                    ++random_reads;
+                    random=play_entry+(pair_refresh?sauti_atari8_cpu_clocks((uint32_t)(play_entry%114u),cpu):cpu);}
+                CHECK(trace.random_cycles[ch]==random);
+            }
+        }
         if (result.write_count!=trace.count) {
             fprintf(stderr,"MD2 PLAY count call=%u stopped=%u native=%u original=%u mode=%u\n",call+1,result.samples.music.stopped,result.write_count,trace.count,m->ram[sym[MODE]]);
             for (unsigned j=0;j<trace.count;++j) fprintf(stderr," %04x:%02x",trace.writes[j].address,trace.writes[j].value);
@@ -449,6 +466,7 @@ static void run_control(const uint8_t *player,size_t player_size,const uint8_t *
         }
         if (frame.music.stopped) { CHECK(!m->ram[sym[MODE]]); break; }
     }
+    printf("PASS: native MD2 instrument clock: %u SKCTL edges, %u RANDOM reads, sample channels excluded\n",instrument_frames,random_reads);
     puts("PASS: native MD2 control clock: predicted R5/STOP and early drum write, no observed timing input");
     printf("PASS: original MD2 PLAY: calls=%u melody_notes=%u drum_notes=%u volume_rows=%u ordered_writes=%u; %s\n",steps,melody,drums,volume,total_writes,
         half_play_only ? "PLAY between timed sampler halves, no full IRQ/song PCM claim" : "normal instruments/cursors/pitch/DAC map, sampler not run and no timing/PCM claim");
@@ -637,6 +655,21 @@ int main(int argc,char **argv)
                 for (unsigned mode=0;mode<2;++mode) {
                     control_size=mpt_md2_player_music(control_music,mode!=0);
                     run_control(player,player_size,control_music,control_size,bank,bank_size,128);
+                }
+                if(control_clock_only&&getenv("MPT_MD2_INSTRUMENT_MATRIX")){
+                    const unsigned amounts[]={0,7,15};
+                    for(unsigned action=0;action<8;++action)for(unsigned mode=0;mode<8;++mode){
+                        if(action&&mode)continue; /* Actions skip the modulation path. */
+                        for(unsigned a=0;a<3;++a){
+                            control_size=mpt_md2_player_music(control_music,false);
+                            unsigned off=word(control_music+6)-0x4000u+6u;
+                            for(unsigned step=0;step<16;++step)control_music[off+2u*step+1u]=(uint8_t)action;
+                            control_music[off+32]=(uint8_t)(mode*16u+amounts[a]);
+                            control_music[off+33]=0; /* Immediate modulation, bank 0. */
+                            control_music[off+34]=3;
+                            run_control(player,player_size,control_music,control_size,bank,bank_size,128);
+                        }
+                    }
                 }
             }
         }
