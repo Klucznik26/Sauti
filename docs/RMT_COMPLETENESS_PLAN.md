@@ -1395,3 +1395,50 @@ publicznego adaptera. Próba bez dostarczania IRQ i dokładny diagnostyczny
 `firstirqst` kończą się oczekiwanymi błędami opisanymi wyżej. Składnia
 skryptu i `git diff --check` bez błędów. Ten etap zmienia wyłącznie testy
 i dokumentację; nie dodaje obsługi nowych rodzin ani nie zamyka celu.
+
+### SAP/POKEY: anulowanie szybkiego IRQ na przeładowaniu STIMER (2026-12-10)
+
+W istniejącym modelu `experimental_stimer` przeładowanie licznika w T+4
+musi wygrać ze zgłoszeniem IRQST na tym samym cyklu. Zdarzenie fali może
+być już zatwierdzone i nadal zmienić zatrzask; nie wolno anulować go razem
+z IRQ. Poprawiono priorytet szybkiego IRQ w tym modelu bez zmiany zegarów
+ani obliczania fali. Oryginalny Acid800 AUDF1=8 potwierdza granicę:
+ponowny STIMER przy +12 cyklach anuluje IRQ, przy +13 już go zachowuje.
+
+Sonda `fastirqst` wykonuje teraz wszystkie 28 oryginalnych asercji części
+przed serial/two-tone w `pokey_timertiming.xex`, od $201D do $2C28.
+Śledzi po kolei dotarcie do każdej oryginalnej etykiety zaliczenia; żadna
+asercja ani instrukcja pomiarowa nie jest podmieniana. Włącza istniejący
+opóźniony STIMER. 228 faz PAL/NTSC daje 6384 zgodne asercje: pierwsze i
+kolejne okresy 8/16-bit, pobranie nowych AUDF przy przeładowaniu oraz
+ponowny STIMER. Stary rdzeń z tą samą sondą zawodzi na asercji 25
+(PAL, faza 0, A=0 zamiast 1, ostatnie JSR $2AF5), potwierdzając czułość
+na poprawiony błąd. Domyślna sonda `firstirqst` nadal sprawdza profil legacy.
+
+```sh
+ACIDSAP_FAST_IRQST_FILE=/path/to/Acid800/standalone/pokey_timertiming.xex make -j5 test-atari8-pokey-formats
+build/sap-regression/timer-irq-acid /path/to/Acid800/standalone/pokey_timertiming.xex fastirqst
+```
+
+Nowy test jednostkowy sprawdza 36 konfiguracji: PAL/NTSC, timery IRQ
+1/2/4 i sześć faz ponownego resetu. Zdarzenie fali na granicy T+4 zostaje
+zachowane mimo anulowanego IRQ, a IRQEN nadal kasuje wcześniejsze zgłoszenie.
+Niezależny rdzeń C012294 potwierdza brak różnic fali w 14592 przypadkach
+powtórzonego STIMER oraz 3840/1920 przypadkach oczekującego zdarzenia i
+zmiany trybu, także dla par połączonych. To porównanie cyfrowej fali,
+nie sprzętowego analogowego PCM ani pełnej obsługi zmian trybów IRQ.
+
+Profil opóźnionego STIMER nadal wymaga jawnego włączenia (wewnętrzny
+`ATARI8_TIMING_STIMER`). Ten etap nie przełącza domyślnego legacy:
+jego dokładny `firstirqst` nadal zawodzi. Do ukończenia pozostają
+weryfikacja wolnych źródeł i interakcji IRQ przy zmianach trybów, serial/
+two-tone, próbkowanie IRQ przez CPU oraz promowanie zweryfikowanego
+czasowania do zwykłego odtwarzania i kontrola PCM całych utworów.
+
+Walidacja: pełna równoległa bramka pięciu rodzin z `ACIDSAP_FAST_IRQST_FILE`
+oraz oryginalnymi timerirq/granularity — PASS pod ASan/UBSan i wykrywaniem
+wycieków. Przechodzą testy PCM, seek/reset i EOF poszczególnych adapterów,
+36 nowych przypadków oraz 6384 asercje Acid800. Trzy wyżej wymienione
+porównania fali C012294 również przechodzą pod sanitizerami. Próba starego
+rdzenia i jawny test legacy zawodzą w opisanych miejscach. Składnia skryptu
+i `git diff --check` bez błędów; nie zmieniono domyślnych flag czasowania.

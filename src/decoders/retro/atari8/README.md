@@ -6604,3 +6604,32 @@ checks, including 200 concurrent playback/seek sessions and public adapter
 tests. Suppressed IRQ delivery and the diagnostic firstirqst fail as
 expected above. Script syntax and whitespace checks pass. This milestone
 changes tests/documentation only and leaves the five-family goal open.
+
+### Delayed STIMER fast IRQ cancellation — 2026-12-10
+
+The existing opt-in delayed STIMER model now gives the counter reset
+priority over IRQST on its T+4 reload clock. A committed waveform event
+still clocks; waveform and IRQ cancellation are distinct. Original
+Acid800 AUDF1=8 preemption at +12/+13 clocks now passes.
+
+`probe_atari8_pokey_irq_acid ... fastirqst` executes all 28 original
+non-serial timing assertions in order, enabling delayed STIMER: 228
+PAL/NTSC phases / 6384 passes. The old core fails assertion 25 with the
+same probe. Set `ACIDSAP_FAST_IRQST_FILE` to separately obtained
+`pokey_timertiming.xex` when running the five-family gate. No reference
+instructions or binaries are bundled. Unit tests cover 36 timer/phase
+configurations, including the surviving waveform and IRQEN acknowledgement.
+Independent C012294 comparisons pass 14592 repeated-STIMER and 3840/1920
+pending-event mode-change waveform cases.
+
+The legacy playback default is unchanged and still fails `firstirqst`.
+Delayed STIMER remains explicit (`ATARI8_TIMING_STIMER`); promotion needs
+remaining slow/mode/serial/CPU IRQ validation and full-song PCM checks.
+These 28 assertions stop before serial/two-tone preparation. See the
+[five-family plan](../../../../docs/RMT_COMPLETENESS_PLAN.md) for scope.
+
+The parallel five-family gate with the original fastirqst/timer IRQ/
+granularity oracles passes ASan/UBSan/leak checks, including adapter PCM,
+seek/reset and EOF tests. The three independent waveform comparisons also
+pass under sanitizers. Old-core assertion 25 and legacy assertion 1 remain
+verified negative controls. Script syntax and whitespace checks pass.

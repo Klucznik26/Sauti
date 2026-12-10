@@ -1155,7 +1155,12 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 if (timer_irq[ch])
                     p->slow_irq_delay[ch]=(uint8_t)(((ch&1u) &&
                         linked(p->audctl,ch))?6u:3u);
-            } else
+            } else if (!(p->experimental_stimer && p->stimer_delay==1u &&
+                         fast_timer(p->audctl,ch)))
+                /* The fast counter reset wins an IRQST event on its reload
+                 * clock (STIMER+4), even if the waveform event was already
+                 * committed. Acid800 AUDF1=8: +12 cancels, +13 survives.
+                 * Do not cancel the independently observed waveform edge. */
                 p->irq_pending |= p->irq_enable & timer_irq[ch];
             if (ch == 1) timer2_pulse = true;
             clock_waveform(p, ch);

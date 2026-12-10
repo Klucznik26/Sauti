@@ -962,6 +962,33 @@ static void test_slow_audf_capture(void)
     }
 }
 
+/* Acid800 STIMER preemption: the reset cancels IRQ on T+4 while an
+ * already committed waveform edge can still clock on that same cycle. */
+static void test_fast_irq_stimer_preemption(void)
+{
+    for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned timer=0;timer<3;++timer)
+    for(unsigned remaining=1;remaining<=6;++remaining){
+        Atari8Pokey p;atari8_pokey_reset(&p,ntsc!=0);p.experimental_stimer=true;
+        unsigned ch=timer==0?0u:(timer==1?1u:3u),low=ch==3?2u:0u;
+        uint8_t mask=(uint8_t)(1u<<timer),ctl=timer==0?0x40u:(timer==1?0x50u:0x28u);
+        CHECK(atari8_pokey_write(&p,8,ctl));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(low*2u),8));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(ch*2u+1u),0xaf));
+        CHECK(atari8_pokey_write(&p,14,mask));
+        CHECK(atari8_pokey_write(&p,9,0));
+        unsigned period=timer==0?12u:15u;
+        atari8_pokey_step(&p,4u+period-remaining);
+        CHECK(p.counter[ch]==remaining);
+        CHECK(atari8_pokey_write(&p,14,0)&&atari8_pokey_write(&p,14,mask));
+        CHECK(atari8_pokey_write(&p,9,0));
+        atari8_pokey_step(&p,remaining);
+        CHECK((p.irq_pending&mask)==(remaining<4u?mask:0u));
+        if(remaining==4u)CHECK(p.output[ch]==0u); /* waveform survives, IRQ does not */
+        /* IRQEN acknowledgement still clears a surviving earlier edge. */
+        CHECK(atari8_pokey_write(&p,14,0));check_irq(&p,0xff);
+    }
+}
+
 static void test_irq_fast_and_linked(void)
 {
     Atari8Pokey p;
@@ -2600,6 +2627,7 @@ int main(void)
     test_irq_latches(28);
     test_irq_latches(114);
     test_irq_fast_and_linked();
+    test_fast_irq_stimer_preemption();
     test_stimer_pipeline();
     test_slow_irq_pipeline();
     test_slow_audf_capture();
