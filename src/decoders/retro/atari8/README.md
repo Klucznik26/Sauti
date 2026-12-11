@@ -7472,3 +7472,15 @@ Image and focused original-MD1 gates pass under ASan/UBSan/LSan in NASM and
 portable. This mapping evidence does not establish whole-song playback
 through the remaining unknown memory regions. Exact scope is in
 [the MPT plan](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-fizyczne-odczyty-posiadanych-obrazów-wejścia-2026-12-11).
+
+### 2026-12-12: ostatni takt wolnego borrow przy rozłączeniu pary
+
+<span style="color: #006A4E;">wykonane 2026-12-12 — korekta, nowe odciski, bramki pięciu rodzin i skupiony wzorzec zweryfikowane.</span>
+
+Wspólny POKEY zachowuje końcowe zawinięcie niskiego licznika przy
+rozłączaniu wolnej pary, zamiast przeładować go z niezależnego AUDF.
+Nowa regresja i bezpośredni lokalny wzorzec obejmują waveform, oba
+zatrzaski i ważony poziom cyfrowy, nie potwierdzają naprawienia IRQ.
+Szersza macierz zachowuje także niezgodne sąsiednie fazy i błędy prefiksu.
+Wyniki i zakres: [plan RMT, etap 2026-12-12](../../../../docs/RMT_COMPLETENESS_PLAN.md#saprmtpokey-zachowanie-końcowego-borrow-przy-rozłączeniu-wolnej-pary-2026-12-12).
+Żadna z pięciu rodzin nie jest przez ten etap ogłaszana ukończoną.

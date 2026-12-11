@@ -2589,3 +2589,93 @@ Dodatkowe logi: `/tmp/sauti-clock-stimer-irq-final-acid.log`,
 `/tmp/sauti-clock-stimer-irq-final-wide-{clock,join}.log`.
 Końcowy snapshot z dokumentacją:
 `/tmp/sauti-clock-stimer-irq-final-validated-inputs.json`.
+
+### SAP/RMT/POKEY: zachowanie końcowego borrow przy rozłączeniu wolnej pary (2026-12-12)
+
+<span style="color: #006A4E;">wykonane 2026-12-12 — poprawka, niezależne pomiary i bramki pięciu rodzin zweryfikowane.</span>
+
+Z szerokiej diagnostyki powtarzanych zapisów AUDCTL wyodrębniono
+przykład redukujący się do jednego rozłączenia pary. Rejestrowy INIT,
+STIMER i odczekanie fazy wystarczają do odtworzenia; nie trzeba wstrzykiwać
+liczników. Na ostatnim takcie propagacji niski borrow przeszedł już etap
+przeładowania pary. Rozłączenie musi zachować jego zaplanowane zawinięcie
+8-bitowego licznika, zamiast zastąpić je niezależnym reloadem z AUDF.
+Wcześniejsze takty nadal mogą dostać reload pary — rozszerzenie korekty
+na całe okno 1–4 taktów powodowało nowe rozbieżności i zostało odrzucone.
+
+Korekta jest w `relink_slow_timers`, korzysta z istniejącego stanu
+`unjoin_wrap_low`, zachowuje dotychczasowe warunki stabilnej fazy i nie
+zmienia reprezentacji ani publicznego ABI. To warunek sterowania w C;
+nie dodano jądra obliczeniowego ani mechanicznej konwersji do asemblera.
+
+Nowa obowiązkowa regresja `test_atari8_pokey_slow_unjoin.c` używa
+odcisków osobnego C012294: 13 profili powtórzonych w PAL/NTSC,
+16 096 taktów po rozłączeniu, cztery surowe wyjścia, oba zatrzaski
+filtrów i ważony poziom cyfrowy. Stary rdzeń kompiluje się i wykrywalnie
+zawodzi w tej regresji. Opcjonalny
+`probe_atari8_pokey_slow_unjoin_reference.c --regression` porównuje te
+sygnały na każdym takcie, w tym zgodny prefiks. Obie kontrole przeszły
+z ASan/UBSan/LSan; przebieg IRQ nie jest zaliczany przez te odciski.
+
+Szeroka nowa macierz jest **diagnostyką**, nie zieloną bramką:
+
+| Pomiar | Przed → po, stan 2026-12-12 |
+| --- | --- |
+| Zgodne prefiksy, potem rozłączenie | 21 888 przypadków i 89 038 560 taktów po zapisie; obie pary, dzielniki 28/114, osiem trybów, AUDF low 0/1/7/31/255, high 0/1, po 114 faz. |
+| Przypadki z różnicą raw | 212 → 199. |
+| Przypadki z różnicą filtru | 159 → 127. |
+| Przypadki z różnicą wybranych IRQST | 304 → 304; nadal otwarte. |
+| Takty z różnicą raw | 82 736 → 69 356. |
+| Takty z różnicą filtru | 58 044 → 48 484. |
+| Takty z różnicą IRQST | 11 040 → 11 040. |
+| Kontrola każdego porównanego taktu | Zero nowych różnic raw, filtrów i wybranych IRQST; usunięto odpowiednio 13 380 i 9560 rozbieżnych taktów waveform/filtrów. |
+| Niezgodny prefiks przed samym rozłączeniem | Nadal 128 konfiguracji drugiej pary; różnice zatrzasków filtrów. Nie są włączane do liczby post-switch i nie są zaliczane. |
+
+`--diagnostic` wypisuje każdą niezgodną konfigurację, pierwsze takty
+trzech rodzajów rozjazdu i osobne błędy prefiksu. `--strict` tej samej
+macierzy ma kończyć się niepowodzeniem, dopóki którakolwiek różnica
+pozostaje. Nie usuwa się sąsiednich faz, aby zaliczyć zakres poprawki.
+`--golden` wypisuje odciski wyłącznie z niezależnego wzorca.
+
+W runnerze `tests/run_atari8_pokey_clock_tests.sh` nowy test jest
+obowiązkowy; ustawienie `RMT_POKEY_REFERENCE_DIR` dodaje porównanie
+bezpośrednie, a `RMT_POKEY_SLOW_UNJOIN_DIAGNOSTIC=1` także szeroką
+diagnostykę. C012294 pozostaje lokalnym narzędziem testowym poza produktem.
+Ta macierz i starsze 210 804/1 560 000 rozjazdów przy powtarzanych zmianach
+AUDCTL są różnymi eksperymentami; wyniku jednego nie podstawia się za drugi.
+Ponowiony pomiar starszego eksperymentu na bieżącym rdzeniu daje
+182 540/1 560 000 rozjazdów waveform; zastępuje historyczny wynik
+210 804 z poprzedniego etapu, ale pozostaje diagnostyką, nie odbiorem.
+Jego ścisły wariant zmian samego zegara nadal ma 0/1 560 000.
+Logi: `build/slow-unjoin-audit/legacy-wide-{join,clock}.log`.
+
+Materiały: `build/slow-unjoin-audit/per-clock-comparison.json`,
+`/tmp/sauti-slow-unjoin-{regression,wide-before,wide-after,negative}.log`.
+Pomiar optymalizowany i pomiar po poprawce pod sanitizerami dają te same
+liczby. Logi końcowych bramek są uzupełniane po zakończeniu procesów.
+Pełna obsługa IRQ, filtry drugiej pary, dowolne sekwencje zapisów,
+analogowy PCM, całe nagrania oraz publiczne MD1/MD2 nadal pozostają
+poza odbiorem. Cel pięciu rodzin jest nadal aktywny; równoległy Opus
+pozostaje poza zmianą.
+
+Końcowy wynik 2026-12-12: RMT, SAP, LZSS POKEY i VGM POKEY przeszły
+pełne samowystarczalne bramki; MPT/MPD/MD1/MD2 przeszło oddzielnie
+w NASM i portable. Wszystko pod ASan/UBSan/LSan. Uruchomienie zbiorcze
+miało kod 2 wyłącznie przez limit zapisu kompilatora MPT w `/tmp`;
+powtórzona bramka MPT z `TMPDIR` w `build/slow-unjoin-audit/tmp`
+zakończyła się kodem 0 w obu wariantach. Wcześniejszy błąd LSan pod
+sandboxowym ptrace także był środowiskowy; odbiory wykonano poza nim.
+Nie zaliczono nieukończonych uruchomień jako PASS.
+
+Skupiona bramka `run_atari8_pokey_clock_tests.sh` z lokalnym C012294
+zakończyła się kodem 0. Obejmuje także dotychczasowe impulsy, STIMER,
+terminalną propagację, uchwycone AUDF oraz ścisły powrót zegara w obu
+kierunkach. Opcji rozszerzonego długiego powrotu ani osobnej szerokiej
+macierzy clock→STIMER nie włączano w tym etapie. Nowe `--strict` szerokiej
+macierzy rozłączeń zweryfikowano osobno: wymagany kod 1, nie pozorny sukces.
+Wszystkie 369 zamrożonych wejść źródeł, testów i wzorca pozostało
+niezmienionych podczas końcowych kontroli. Manifest i logi:
+`build/slow-unjoin-audit/inputs.json`, `focused-reference.log`,
+`mpt-{nasm,portable}.log`; zbiorczy log pozostałych rodzin:
+`/tmp/sauti-slow-unjoin-family-verified.log` (także skopiowany do katalogu
+materiałów). Jest to odbiór tej korekty, nie pełne ukończenie pięciu rodzin.

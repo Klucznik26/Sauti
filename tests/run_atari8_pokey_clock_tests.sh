@@ -26,10 +26,19 @@ flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefi
 "$out/clock-stimer"
 "$CC" $flags tests/test_atari8_pokey_clock_stimer_irq.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/clock-stimer-irq"
 "$out/clock-stimer-irq"
+"$CC" $flags tests/test_atari8_pokey_slow_unjoin.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/slow-unjoin"
+"$out/slow-unjoin"
 if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_clock_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/reference"
+    "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_slow_unjoin_reference.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
+        -lm -o "$out/slow-unjoin-reference"
+    "$out/slow-unjoin-reference" --regression
+    if [ "${RMT_POKEY_SLOW_UNJOIN_DIAGNOSTIC:-0}" = 1 ]; then
+        "$out/slow-unjoin-reference" --diagnostic
+    fi
     "$out/reference" --captured-audf
     "$out/reference" --mux-filter
     "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_linked_pulse_reference.c \

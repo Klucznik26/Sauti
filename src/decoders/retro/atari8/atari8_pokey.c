@@ -132,7 +132,7 @@ static bool relink_slow_timers(Atari8Pokey *p, unsigned low, uint8_t old, bool j
     unsigned distance=slow_edge_distance(p,old);
     /* The physical slow pulse precedes the modeled edge by four clocks.
      * Only convert a nonterminal pulse with stable clock/pipeline state. */
-    bool counted=distance>0u&&distance<=4u&&lo>1u&&
+    bool pending=distance>0u&&distance<=4u&&
         !((old^p->audctl)&1u)&&(p->skctl&3u)&&(p->skctl&0x88u)!=0x88u&&
         !p->initial_poly_delay&&!p->mux_active&&!p->borrow_skip_slow[low]&&
         !p->borrow_skip_slow[low+1]&&!p->slow_high_delay[low+1]&&!p->slow_pair_event[low+1];
@@ -140,7 +140,8 @@ static bool relink_slow_timers(Atari8Pokey *p, unsigned low, uint8_t old, bool j
         if(p->slow_reload_delay[ch]||p->deferred_join_event[ch]||p->unjoin_delayed_high[ch]||
             p->join_pending_borrow[ch]||p->join_preserve_low[ch]||p->join_late_low[ch]||
             p->join_last_low[ch]||p->slow_fast_capture[ch]||p->unjoin_last_low[ch]||
-            p->unjoin_wrap_low[ch])counted=false;
+            p->unjoin_wrap_low[ch])pending=false;
+    bool counted=pending&&lo>1u;
     if (joining) {
         if (hi>256u) return false;
         p->counter[low+1]=(hi-1u)*256u+lo;
@@ -150,6 +151,11 @@ static bool relink_slow_timers(Atari8Pokey *p, unsigned low, uint8_t old, bool j
     } else {
         if (hi<lo || (hi-lo)%256u || (hi-lo)/256u>=256u) return false;
         p->counter[low+1]=(hi-lo)/256u+1u;
+        /* On the last propagation clock the low borrow has already
+         * passed the pair reload stage. Separating the timers must not
+         * replace its committed 8-bit wrap with an independent AUDF
+         * reload. Earlier borrow clocks can still receive a pair reload. */
+        if(pending&&distance==1u&&lo==1u)p->unjoin_wrap_low[low]=true;
         /* The old joined pulse did not count the high byte independently;
          * do not give it that pulse after separating the timers. */
         if(counted)p->borrow_skip_slow[low+1]=true;
