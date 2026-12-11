@@ -2280,6 +2280,27 @@ $(OPUS_SILK_NLSF_ASM): src/decoders/modern/opus/sauti_opus_silk_nlsf.asm src/por
 OPUS_SILK_PULSES_ASM := $(OBJDIR)/sauti_opus_silk_pulses.o
 $(OPUS_SILK_PULSES_ASM): src/decoders/modern/opus/sauti_opus_silk_pulses.asm src/portable/sauti_opus_silk_pulses_portable.c | $(OBJDIR)
 	$(call ASM_OBJ,$<)
+OPUS_SILK_RESAMPLE_ASM := $(OBJDIR)/sauti_opus_silk_resample.o
+$(OPUS_SILK_RESAMPLE_ASM): src/decoders/modern/opus/sauti_opus_silk_resample.asm src/portable/sauti_opus_silk_resample_portable.c | $(OBJDIR)
+	$(call ASM_OBJ,$<)
+OPUS_SILK_STEREO_ASM := $(OBJDIR)/sauti_opus_silk_stereo.o
+$(OPUS_SILK_STEREO_ASM): src/decoders/modern/opus/sauti_opus_silk_stereo.asm src/portable/sauti_opus_silk_stereo_portable.c | $(OBJDIR)
+	$(call ASM_OBJ,$<)
+OPUS_SILK_CORE_ASM := $(OBJDIR)/sauti_opus_silk_core.o
+$(OPUS_SILK_CORE_ASM): src/decoders/modern/opus/sauti_opus_silk_core.asm src/portable/sauti_opus_silk_core_portable.c | $(OBJDIR)
+	$(call ASM_OBJ,$<)
+OPUS_SILK_PLC_ASM := $(OBJDIR)/sauti_opus_silk_plc.o
+$(OPUS_SILK_PLC_ASM): src/decoders/modern/opus/sauti_opus_silk_plc.asm src/portable/sauti_opus_silk_plc_portable.c | $(OBJDIR)
+	$(call ASM_OBJ,$<)
+OPUS_SILK_PARAMS_ASM := $(OBJDIR)/sauti_opus_silk_params.o
+$(OPUS_SILK_PARAMS_ASM): src/decoders/modern/opus/sauti_opus_silk_params.asm src/portable/sauti_opus_silk_params_portable.c | $(OBJDIR)
+	$(call ASM_OBJ,$<)
+OPUS_SILK_FRAME_ASM := $(OBJDIR)/sauti_opus_silk_frame.o
+$(OPUS_SILK_FRAME_ASM): src/decoders/modern/opus/sauti_opus_silk_frame.asm src/portable/sauti_opus_silk_frame_portable.c | $(OBJDIR)
+	$(call ASM_OBJ,$<)
+OPUS_SILK_DECODE_ASM := $(OBJDIR)/sauti_opus_silk_decode.o
+$(OPUS_SILK_DECODE_ASM): src/decoders/modern/opus/sauti_opus_silk_decode.asm src/portable/sauti_opus_silk_decode_portable.c | $(OBJDIR)
+	$(call ASM_OBJ,$<)
 MKS_LEGACY_SRC := src/decoders/retro/atari/maktabasauti_dvs.c src/decoders/retro/amiga/maktabasauti_svx.c src/decoders/retro/amiga/maktabasauti_16sv.c src/decoders/retro/amiga/maktabasauti_maud.c src/decoders/retro/amiga/maktabasauti_samp.c src/decoders/retro/amiga/maktabasauti_mod.c src/decoders/modern/aac/maktabasauti_aac_engine.c src/decoders/modern/aac/maktabasauti_aac_adts.c src/decoders/modern/aac/maktabasauti_aac_loas.c src/decoders/modern/aac/maktabasauti_aac_adif.c src/decoders/modern/aac/maktabasauti_aac_mp4.c src/decoders/modern/maktabasauti_alac.c src/decoders/modern/maktabasauti_tta.c src/decoders/modern/maktabasauti_adpcm.c src/decoders/modern/maktabasauti_mpc.c src/decoders/modern/maktabasauti_pcm.c src/decoders/modern/maktabasauti_g726.c src/decoders/modern/maktabasauti_g7111.c src/decoders/modern/maktabasauti_g7111_tables.c src/decoders/modern/maktabasauti_flac.c src/decoders/retro/pc/maktabasauti_voc.c src/decoders/modern/sauti_decoder_wav.c src/decoders/retro/pc/sauti_decoder_voc.c src/decoders/modern/sauti_decoder_aiff.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/maktabasauti_vorbis.c $(OPUS_MKS_SRC) \
                   src/decoders/modern/sauti_decoder_midi.c src/decoders/modern/sauti_decoder_flac.c src/decoders/modern/sauti_decoder_mp3.c src/decoders/retro/atari/sauti_decoder_avr.c \
                   src/decoders/retro/atari/sauti_decoder_dvsm.c src/decoders/retro/atari/sauti_decoder_dtm.c src/decoders/retro/atari/sauti_decoder_ym.c src/decoders/retro/atari/sauti_decoder_ymt.c src/sauti_decoder.c
@@ -2305,7 +2326,7 @@ MOD_ASM := $(OBJDIR)/maktabasauti_mod_mix.o
 $(MOD_ASM): src/decoders/retro/amiga/maktabasauti_mod_mix.asm | $(OBJDIR)
 	$(call ASM_OBJ,$<)
 AAC_CONTAINERS_SRC := src/decoders/modern/aac/maktabasauti_aac_vm.c src/decoders/modern/aac/maktabasauti_aac_mkv.c src/decoders/modern/aac/maktabasauti_aac_ts.c src/decoders/modern/aac/maktabasauti_aac_flv.c    # AudioVM, Matroska, MPEG-2 TS and FLV containers of the AAC engine
-MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM) $(LH5_ASM) $(MP3_SYNTH_ASM) $(VGZ_ASM) $(MKS_MPT_ASM) $(OPUS_RANGE_ASM) $(OPUS_CELT_IMDCT_ASM) $(OPUS_CELT_COMB_ASM) $(OPUS_CELT_BANDS_ASM) $(OPUS_CELT_SPREAD_ASM) $(OPUS_CELT_PLC_ASM) $(OPUS_CELT_PVQ_ASM) $(OPUS_CELT_ENERGY_ASM) $(OPUS_CELT_ALLOC_ASM) $(OPUS_CELT_THETA_ASM) $(OPUS_CELT_QBAND_ASM) $(OPUS_CELT_COLLAPSE_ASM) $(OPUS_CELT_PITCH_ASM) $(OPUS_SILK_NLSF_ASM) $(OPUS_SILK_PULSES_ASM))
+MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM) $(LH5_ASM) $(MP3_SYNTH_ASM) $(VGZ_ASM) $(MKS_MPT_ASM) $(OPUS_RANGE_ASM) $(OPUS_CELT_IMDCT_ASM) $(OPUS_CELT_COMB_ASM) $(OPUS_CELT_BANDS_ASM) $(OPUS_CELT_SPREAD_ASM) $(OPUS_CELT_PLC_ASM) $(OPUS_CELT_PVQ_ASM) $(OPUS_CELT_ENERGY_ASM) $(OPUS_CELT_ALLOC_ASM) $(OPUS_CELT_THETA_ASM) $(OPUS_CELT_QBAND_ASM) $(OPUS_CELT_COLLAPSE_ASM) $(OPUS_CELT_PITCH_ASM) $(OPUS_SILK_NLSF_ASM) $(OPUS_SILK_PULSES_ASM) $(OPUS_SILK_RESAMPLE_ASM) $(OPUS_SILK_STEREO_ASM) $(OPUS_SILK_CORE_ASM) $(OPUS_SILK_PLC_ASM) $(OPUS_SILK_PARAMS_ASM) $(OPUS_SILK_FRAME_ASM) $(OPUS_SILK_DECODE_ASM))
 # biblioteki zewnetrzne wlaczane do zrodel przez #include: zmiana ich pliku musi przebudowac testy (make nie widzi tego z samej listy zrodel)
 MKS_THIRD := $(wildcard third_party/minimp3/*.h third_party/stb/*.c third_party/dr_libs/*.h third_party/tml/*.h)
 MKS_INC := -Iinclude -Isrc/maktabasauti -Isrc/decoders/modern/opus -Ithird_party -Ithird_party/dr_libs -Ithird_party/stb -Ithird_party/tml
@@ -2884,7 +2905,7 @@ test-msan-replay: $(FUZZ_SEEDS)/.stamp $(foreach t,$(MSAN_TARGETS),$(OBJDIR)/fuz
 	@for t in $(MSAN_TARGETS); do echo "== MSan replay: $$t"; ASAN_OPTIONS= MSAN_OPTIONS=allocator_may_return_null=1:halt_on_error=1 ./$(OBJDIR)/fuzz_replay_msan_$$t $(FUZZ_SEEDS)/$$t $$(ls -d fuzz/regression/$$t 2>/dev/null) || exit 1; done
 # jadra w C == jadra NASM, bit w bit (wymaga NASM; ten sam plik z -DSAUTI_PORTABLE_REF_SUFFIX daje nazwy *_c)
 PORTABLE_EQ_ASM := $(AAC_DEQUANT_ASM) $(AAC_DSP_ASM) $(AAC_HEADERS_ASM) $(AAC_HUFFMAN_ASM) $(AAC_IMDCT_ASM) $(AAC_PS_MIX_ASM) $(AAC_SPECTRAL_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MP3_SYNTH_ASM)
-PORTABLE_EQ_SRC := $(filter-out %qmf% %opus_range% %celt_imdct% %celt_comb% %celt_bands% %celt_spread% %celt_plc% %celt_pvq% %celt_energy% %celt_alloc% %celt_theta% %celt_qband% %celt_collapse% %celt_pitch% %silk_nlsf% %silk_pulses%,$(MKS_PORTABLE_SRC))
+PORTABLE_EQ_SRC := $(filter-out %qmf% %opus_range% %celt_imdct% %celt_comb% %celt_bands% %celt_spread% %celt_plc% %celt_pvq% %celt_energy% %celt_alloc% %celt_theta% %celt_qband% %celt_collapse% %celt_pitch% %silk_nlsf% %silk_pulses% %silk_resample% %silk_stereo% %silk_core% %silk_plc% %silk_params% %silk_frame% %silk_decode%,$(MKS_PORTABLE_SRC))
 $(OBJDIR)/test_portable_equivalence: tests/test_portable_equivalence.c $(MKS_PORTABLE_SRC) $(SAUTI_PORTABLE_DIR)/sauti_portable.h $(PORTABLE_EQ_ASM) | $(OBJDIR)
 	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -I$(SAUTI_PORTABLE_DIR) -DSAUTI_PORTABLE_REF_SUFFIX -o $@ tests/test_portable_equivalence.c $(PORTABLE_EQ_SRC) $(PORTABLE_EQ_ASM) -lm -no-pie
 .PHONY: test-portable-equivalence
@@ -3016,8 +3037,8 @@ test-mpc: $(OBJDIR)/test_decoder_mpc
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_decoder_mpc
 $(OBJDIR)/test_decoder_mks_vorbis: tests/test_decoder_mks_vorbis.c src/decoders/modern/maktabasauti_vorbis.c src/decoders/modern/maktabasauti_vorbis_floor1.inc | $(OBJDIR)
 	$(CC) $(CFLAGS) -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_decoder_mks_vorbis.c src/decoders/modern/maktabasauti_vorbis.c -lm
-$(OBJDIR)/test_decoder_mks_opus: tests/test_decoder_mks_opus.c $(OPUS_MKS_SRC) $(OPUS_RANGE_ASM) $(OPUS_CELT_IMDCT_ASM) $(OPUS_CELT_COMB_ASM) $(OPUS_CELT_BANDS_ASM) $(OPUS_CELT_SPREAD_ASM) $(OPUS_CELT_PLC_ASM) $(OPUS_CELT_PVQ_ASM) $(OPUS_CELT_ENERGY_ASM) $(OPUS_CELT_ALLOC_ASM) $(OPUS_CELT_THETA_ASM) $(OPUS_CELT_QBAND_ASM) $(OPUS_CELT_COLLAPSE_ASM) $(OPUS_CELT_PITCH_ASM) $(OPUS_SILK_NLSF_ASM) $(OPUS_SILK_PULSES_ASM) src/decoders/modern/opus/sauti_opus_decoder.h src/decoders/modern/opus/sauti_opus_celt.h src/decoders/modern/opus/sauti_opus_silk.h src/decoders/modern/opus/sauti_opus_range.h src/decoders/modern/opus/sauti_opus_tables.h | $(OBJDIR)
-	$(CC) $(CFLAGS) -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_decoder_mks_opus.c $(OPUS_MKS_SRC) $(OPUS_RANGE_ASM) $(OPUS_CELT_IMDCT_ASM) $(OPUS_CELT_COMB_ASM) $(OPUS_CELT_BANDS_ASM) $(OPUS_CELT_SPREAD_ASM) $(OPUS_CELT_PLC_ASM) $(OPUS_CELT_PVQ_ASM) $(OPUS_CELT_ENERGY_ASM) $(OPUS_CELT_ALLOC_ASM) $(OPUS_CELT_THETA_ASM) $(OPUS_CELT_QBAND_ASM) $(OPUS_CELT_COLLAPSE_ASM) $(OPUS_CELT_PITCH_ASM) $(OPUS_SILK_NLSF_ASM) $(OPUS_SILK_PULSES_ASM) -lm -no-pie
+$(OBJDIR)/test_decoder_mks_opus: tests/test_decoder_mks_opus.c $(OPUS_MKS_SRC) $(OPUS_RANGE_ASM) $(OPUS_CELT_IMDCT_ASM) $(OPUS_CELT_COMB_ASM) $(OPUS_CELT_BANDS_ASM) $(OPUS_CELT_SPREAD_ASM) $(OPUS_CELT_PLC_ASM) $(OPUS_CELT_PVQ_ASM) $(OPUS_CELT_ENERGY_ASM) $(OPUS_CELT_ALLOC_ASM) $(OPUS_CELT_THETA_ASM) $(OPUS_CELT_QBAND_ASM) $(OPUS_CELT_COLLAPSE_ASM) $(OPUS_CELT_PITCH_ASM) $(OPUS_SILK_NLSF_ASM) $(OPUS_SILK_PULSES_ASM) $(OPUS_SILK_RESAMPLE_ASM) $(OPUS_SILK_STEREO_ASM) $(OPUS_SILK_CORE_ASM) $(OPUS_SILK_PLC_ASM) $(OPUS_SILK_PARAMS_ASM) $(OPUS_SILK_FRAME_ASM) $(OPUS_SILK_DECODE_ASM) src/decoders/modern/opus/sauti_opus_decoder.h src/decoders/modern/opus/sauti_opus_celt.h src/decoders/modern/opus/sauti_opus_silk.h src/decoders/modern/opus/sauti_opus_range.h src/decoders/modern/opus/sauti_opus_tables.h | $(OBJDIR)
+	$(CC) $(CFLAGS) -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_decoder_mks_opus.c $(OPUS_MKS_SRC) $(OPUS_RANGE_ASM) $(OPUS_CELT_IMDCT_ASM) $(OPUS_CELT_COMB_ASM) $(OPUS_CELT_BANDS_ASM) $(OPUS_CELT_SPREAD_ASM) $(OPUS_CELT_PLC_ASM) $(OPUS_CELT_PVQ_ASM) $(OPUS_CELT_ENERGY_ASM) $(OPUS_CELT_ALLOC_ASM) $(OPUS_CELT_THETA_ASM) $(OPUS_CELT_QBAND_ASM) $(OPUS_CELT_COLLAPSE_ASM) $(OPUS_CELT_PITCH_ASM) $(OPUS_SILK_NLSF_ASM) $(OPUS_SILK_PULSES_ASM) $(OPUS_SILK_RESAMPLE_ASM) $(OPUS_SILK_STEREO_ASM) $(OPUS_SILK_CORE_ASM) $(OPUS_SILK_PLC_ASM) $(OPUS_SILK_PARAMS_ASM) $(OPUS_SILK_FRAME_ASM) $(OPUS_SILK_DECODE_ASM) -lm -no-pie
 .PHONY: test-opus
 test-opus: $(OBJDIR)/test_decoder_mks_opus
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_decoder_mks_opus

@@ -42,5 +42,12 @@ CELT anti-collapse: `sauti_opus_celt_collapse.asm` + `src/portable/sauti_opus_ce
 CELT pitch search (downsample / 4× i 2× korelacja / PLC): `sauti_opus_celt_pitch.asm` + `src/portable/sauti_opus_celt_pitch_portable.c`.
 SILK NLSF/LPC (nlsf_decode, nlsf2a, bwexpander, filtr analizy, inverse pred gain, sum_sqr_shift): `sauti_opus_silk_nlsf.asm` + `src/portable/sauti_opus_silk_nlsf_portable.c`.
 SILK pulse shell (decode_pulses, shell decoder, znaki): `sauti_opus_silk_pulses.asm` + `src/portable/sauti_opus_silk_pulses_portable.c`.
+SILK resampler do 48 kHz (up2 HQ IIR + 12-fazowy FIR): `sauti_opus_silk_resample.asm` + `src/portable/sauti_opus_silk_resample_portable.c`.
+SILK stereo M/S (decode predyktora, mid/side → L/R): `sauti_opus_silk_stereo.asm` + `src/portable/sauti_opus_silk_stereo_portable.c`.
+SILK decode_core (ekscytacja, LTP, synteza LPC): `sauti_opus_silk_core.asm` + `src/portable/sauti_opus_silk_core_portable.c`.
+SILK PLC i CNG (reset, conceal, glue, comfort noise): `sauti_opus_silk_plc.asm` + `src/portable/sauti_opus_silk_plc_portable.c`.
+SILK indices i parameters (gains, pitch, interpolacja NLSF, LTP VQ): `sauti_opus_silk_params.asm` + `src/portable/sauti_opus_silk_params_portable.c`.
+SILK decode_frame, set_fs i dec_reset: `sauti_opus_silk_frame.asm` + `src/portable/sauti_opus_silk_frame_portable.c`.
+SILK decode pakietu (kanały, stereo, resample) i reset: `sauti_opus_silk_decode.asm` + `src/portable/sauti_opus_silk_decode_portable.c`.
 Test: `make test-opus` (fixtury `tests/data/opus`, fuzz rdzenia, uszkodzenia). Narzędzia lokalne (poza repo): generator losowych trybów na libopus.
-Zostaje: reszta CELT (`quant_all_bands` jako klej, synteza) i reszta SILK w NASM (resampler, stereo M/S, decode_core/PLC/CNG); rodzina odwzorowania 1/255 (multistream, samodzielnie ograniczane pakiety są już w parserze), FEC z LBRR przy dziurach w Ogg.
+Zostaje: reszta CELT (`quant_all_bands` jako klej, synteza); klej SILK `sauti_opus_silk_new`/`free`; rodzina odwzorowania 1/255 (multistream, samodzielnie ograniczane pakiety są już w parserze), FEC z LBRR przy dziurach w Ogg.

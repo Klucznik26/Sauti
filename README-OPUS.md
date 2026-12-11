@@ -15,8 +15,16 @@ unquant is NASM (`sauti_opus_celt_energy.asm`); bit allocation and TF are NASM
 (`sauti_opus_celt_pitch.asm`). SILK NLSF/LPC (nlsf_decode, nlsf2a, bwexpander,
 analysis filter, inverse prediction gain, sum_sqr_shift) is NASM
 (`sauti_opus_silk_nlsf.asm`). SILK pulse shell coding (decode_pulses, shell
-decoder, signs) is NASM (`sauti_opus_silk_pulses.asm`). Remaining CELT
-(`quant_all_bands` glue, synthesis), the rest of SILK, hybrid glue, and the
+decoder, signs) is NASM (`sauti_opus_silk_pulses.asm`). SILK resampler to
+48 kHz (up2 HQ IIR + 12-phase FIR) is NASM (`sauti_opus_silk_resample.asm`).
+SILK stereo M/S (predictor decode, mid/side to L/R) is NASM
+(`sauti_opus_silk_stereo.asm`). SILK decode_core (excitation, LTP, LPC
+synthesis) is NASM (`sauti_opus_silk_core.asm`). SILK PLC and CNG
+(reset, conceal, glue, comfort noise) are NASM (`sauti_opus_silk_plc.asm`).
+SILK indices and parameters (gains, pitch, NLSF interp, LTP VQ) are NASM
+(`sauti_opus_silk_params.asm`). SILK decode_frame, set_fs and dec_reset are NASM
+(`sauti_opus_silk_frame.asm`). SILK packet decode and reset are NASM
+(`sauti_opus_silk_decode.asm`). Remaining CELT (`quant_all_bands` glue, synthesis), hybrid glue, and the
 Ogg container stay in C beside them. Output is 48 kHz
 interleaved float PCM.
 
