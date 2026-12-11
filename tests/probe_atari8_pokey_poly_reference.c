@@ -1837,7 +1837,7 @@ static int linked_clock_pending_filter_test(void)
         cases,(unsigned long long)clocks);return cases?0:1;
 }
 
-static int rmt_reset_linked_clock_diagnostic(bool joining, bool init_hold)
+static int rmt_reset_linked_clock_diagnostic(bool joining, bool init_hold, bool strict)
 {
     uint64_t compared=0, mismatch=0;
     for (unsigned pair=0;pair<2u;++pair) for (unsigned voice=0;voice<2u;++voice)
@@ -1878,10 +1878,10 @@ static int rmt_reset_linked_clock_diagnostic(bool joining, bool init_hold)
             if (tick>=1000u) { ++compared; mismatch+=actual.output[ch]!=reference.out[ch]; }
         }
     }
-    printf("DIAGNOSTIC: RMT reset, aligned slow phases, %s%s: %llu/%llu waveform clocks differ\n",
-           joining ? "join switch" : "linked-clock switch",init_hold ? " and SKCTL init" : "",
+    printf("%s: RMT reset, aligned slow phases, %s%s: %llu/%llu waveform clocks differ\n",
+           strict?(mismatch?"FAIL":"PASS"):"DIAGNOSTIC",joining ? "join switch" : "linked-clock switch",init_hold ? " and SKCTL init" : "",
            (unsigned long long)mismatch,(unsigned long long)compared);
-    return 0;
+    return strict&&(!compared||mismatch)?1:0;
 }
 
 /* A settled Init hold gives each shared slow clock a reproducible phase.
@@ -2730,7 +2730,8 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--linked-slow-fast-pending-write-test")) return linked_slow_pending_unjoin_test(true,false,true,true,true,false);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-fast-filter-pending-test")) return linked_slow_pending_unjoin_test(true,false,true,true,false,true);
     if (argc==2 && !strcmp(argv[1],"--linked-slow-fast-filter-pending-write-test")) return linked_slow_pending_unjoin_test(true,false,true,true,true,true);
-    if (argc==2 && !strcmp(argv[1],"--rmt-reset-linked-clock-diagnostic")) return rmt_reset_linked_clock_diagnostic(false,false);
+    if (argc==2 && !strcmp(argv[1],"--rmt-reset-linked-clock-test")) return rmt_reset_linked_clock_diagnostic(false,false,true);
+    if (argc==2 && !strcmp(argv[1],"--rmt-reset-linked-clock-diagnostic")) return rmt_reset_linked_clock_diagnostic(false,false,false);
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-silent-start-test")) return rmt_reset_silent_start_test();
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-start-modes-test")) return rmt_reset_start_modes_test();
     if (argc==2 && !strcmp(argv[1],"--rmt-reset-fast-join-test")) return rmt_reset_fast_join_test(false);
@@ -2769,8 +2770,8 @@ int main(int argc, char **argv)
     if (argc==2 && !strcmp(argv[1],"--fast-join-pending-slow-return-write-test")) return fast_join_pending_slow_return_test(true);
     if (argc==2 && !strcmp(argv[1],"--simultaneous-fast-divider-pending-test")) return simultaneous_fast_divider_pending_test(false);
     if (argc==2 && !strcmp(argv[1],"--simultaneous-fast-divider-pending-filter-test")) return simultaneous_fast_divider_pending_test(true);
-    if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,false);
-    if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-init-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,true);
+    if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,false,false);
+    if (argc==2 && !strcmp(argv[1],"--rmt-reset-join-init-diagnostic")) return rmt_reset_linked_clock_diagnostic(true,true,false);
     if (argc==2 && !strcmp(argv[1],"--long-init-waveform-test")) return long_init_waveform_test();
     if (argc==2 && !strcmp(argv[1],"--init-pending-waveform-test")) return init_pending_waveform_test();
     if (argc==2 && !strcmp(argv[1],"--repeated-settled-init-test")) return repeated_settled_init_test();

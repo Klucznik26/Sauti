@@ -3294,3 +3294,13 @@ nie zmienia wyboru profilu ani API MD1/MD2. Zakres nowych regresji oraz
 pozostałe błędy opisuje
 [plan RMT/SAP](RMT_COMPLETENESS_PLAN.md#rmtsappokey-minimalny-okres-i-powtarzany-stimer-2026-12-11).
 Pełna integracja MD1/MD2 i wcześniejsze ograniczenia rodziny MPT pozostają otwarte.
+
+
+### Wspólny POKEY: terminalne borrow przy zmianie zegara (2026-12-11)
+
+Poprawiono zachowanie terminalnych zdarzeń i pobranego AUDF podczas
+przełączania zegara połączonej pary w obu kierunkach. Zakres dowodów,
+regresji i nadal błędnych kombinacji STIMER/szybkiego powrotu zegara opisuje
+[plan RMT/SAP](RMT_COMPLETENESS_PLAN.md#rmtsappokey-propagacja-terminalnego-borrow-przy-zmianie-zegara-2026-12-11).
+Nie zmieniono API ani własności wejść MD1; pełna integracja MD1/MD2
+oraz wcześniejsze ograniczenia rodziny MPT pozostają otwarte.

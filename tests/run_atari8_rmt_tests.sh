@@ -84,7 +84,7 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$out/pokey-poly-reference" --linked-slow-fast-pending-write-test
     "$out/pokey-poly-reference" --linked-slow-fast-filter-pending-test
     "$out/pokey-poly-reference" --linked-slow-fast-filter-pending-write-test
-    "$out/pokey-poly-reference" --rmt-reset-linked-clock-diagnostic
+    "$out/pokey-poly-reference" --rmt-reset-linked-clock-test
     "$out/pokey-poly-reference" --rmt-reset-silent-start-test
     "$out/pokey-poly-reference" --rmt-reset-start-modes-test
     "$out/pokey-poly-reference" --rmt-reset-fast-join-test

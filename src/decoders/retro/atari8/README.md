@@ -7349,3 +7349,18 @@ strobes. The former minimum-period failure is now a strict regression.
 Default profile selection is unchanged. Exact scope, five-family evidence
 and broad AUDCTL limitations remain in
 [the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-minimalny-okres-i-powtarzany-stimer-2026-12-11).
+
+
+### Linked-clock terminal borrow propagation (2026-12-11)
+
+Clock-only switches preserve committed low/high events and previously
+sampled AUDF values in both directions. Separate counters continue while
+pending outputs and pair reloads retire once. Independent mandatory
+fingerprints and external C012294 sweeps cover both pairs/dividers, raw
+outputs, latches, selected IRQ bits and digital levels. The broad aligned
+reset clock-switch diagnostic now has zero waveform differences.
+
+Rapid return switches and STIMER intersecting filter sampling still have
+explicit failing diagnostics; broad pair-joining remains incomplete. Exact
+scope and five-family evidence are in
+[the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-propagacja-terminalnego-borrow-przy-zmianie-zegara-2026-12-11).

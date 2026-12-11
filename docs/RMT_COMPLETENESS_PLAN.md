@@ -2067,11 +2067,13 @@ ani dowodem poprawności wszystkich kombinacji zmian routingu/zegara w
 trakcie resetu. Wysoki bit IRQST jest sprawdzany oddzielnie; nie deklarujemy
 kompletnej latencji IRQEN na pinach, wszystkich źródeł IRQ ani analogowego PCM.
 
-<span style="color: red;">błąd 2026-12-11 — szerokie sekwencje AUDCTL
-nadal nie przechodzą.</span> Diagnostyki od resetu bez STIMER pozostają
-na 210 804/1 560 000 różnic dla łączenia oraz 799 698/1 560 000 dla
-przełączania zegara połączonej pary. Nie jest to ukończenie wspólnego POKEY,
-całych nagrań, pętli i podutworów ani celu pięciu rodzin.
+<span style="color: red;">błąd 2026-12-11 — szerokie łączenie par
+nadal nie przechodzi.</span> Wynik od resetu bez STIMER pozostaje
+na 210 804/1 560 000 różnic. Historyczna diagnostyka przełączania zegara
+w tym etapie dawała 799 698/1 560 000;
+[naprawę clock-only opisuje następny etap](#rmtsappokey-propagacja-terminalnego-borrow-przy-zmianie-zegara-2026-12-11).
+Nie jest to ukończenie wspólnego POKEY, całych nagrań, pętli i podutworów
+ani celu pięciu rodzin.
 
 Nowy obowiązkowy `tests/test_atari8_pokey_linked_stimer.c` i opcjonalny
 `tests/probe_atari8_pokey_linked_stimer_reference.c` są częścią bramki
@@ -2086,3 +2088,85 @@ Logi: `/tmp/sauti-linked-stimer-final-*.log`,
 `/tmp/sauti-linked-stimer-pending-filter.log` oraz
 `/tmp/sauti-linked-stimer-repeated.log`. Manifest wejść:
 `/tmp/sauti-linked-stimer-inputs.json`. Równoległy Opus pozostaje poza etapem.
+
+
+### RMT/SAP/POKEY: propagacja terminalnego borrow przy zmianie zegara (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — pojedyncze zmiany zegara połączonej pary zachowują terminalne borrow i pobrane AUDF; szeroka diagnostyka clock-only od resetu daje zero różnic. Pełne AUDCTL i złożone zmiany w locie nadal otwarte.</span>
+
+`convert_linked_clock` rozdziela teraz fizyczny licznik od impulsów, które
+już trafiły do pipeline. Przy slow→fast z niskim licznikiem 1 surowy bajt
+jest już po obrocie; odliczanie trwa niezależnie od zachowanej krawędzi
+niskiego wyjścia, a terminalny wysoki carry dociera trzy cykle później.
+Gdy niska krawędź już minęła, zachowany wysoki borrow kończy się raz,
+z pobraniem obu AUDF na swoim pierwotnym przedostatnim cyklu. Nie zaczyna
+się drugi pełny okres od bieżącego AUDF.
+
+Przy fast→slow model obsługuje także ostatnie trzy cykle wysokiego borrow
+po niskiej krawędzi. Wartości pobrane na przedostatnim cyklu są zachowane;
+nie czyta się ponownie AUDF na ostatnim cyklu. Oczekujący wolny impuls
+jest maskowany podczas reloadu. Zwykła konwersja liczników uwzględnia już
+zaczęty impuls również przy odległości 1…4. Zachowane krawędzie niskiego
+borrow korzystają z wcześniejszych momentów anulowania IRQ przez STIMER.
+Pozostają warunki ochronne odrębnych pipeline, routingu, serial i
+`experimental_slow_irq`. Zmiany dotyczą stanu C, bez mechanicznego
+przepisywania istniejących jąder na NASM.
+
+| Kontrola | Wynik / zakres |
+| --- | --- |
+| Obowiązkowe golden profiles | 512 konfiguracji PAL/NTSC, obie pary i kierunki, oba dzielniki, AUDF niskiego/wysokiego 0/1 i osiem operacyjnych faz. Odcisk obejmuje na każdym z 2048 cykli cztery surowe wyjścia, oba zatrzaski, wybrane bity IRQST i ważony poziom cyfrowy. Oczekiwane wartości pochodzą z osobnego C012294; faza preambuły i okno wynikają ze stałych wejścia, nie natywnych liczników. |
+| Pojedyncze przełączenia slow→fast | 36 480 przypadków / 56 033 280 cykli po przełączeniu; 114 kolejnych faz po dwukrotnym okresie źródła, osiem zniekształceń, niski AUDF 0/1/7/31/255 i wysoki 0/1. Porównywane cztery wyjścia, oba zatrzaski oraz IRQ 1/2 dla pierwszej pary lub IRQ4 dla drugiej. |
+| Pojedyncze przełączenia fast→slow | Analogiczne 36 480 przypadków / 56 033 280 cykli. Okno 1536 cykli sprawdza propagację; nie obejmuje każdego pełnego wolnego okresu wysokiego bajtu. |
+| AUDF i wyłączenie filtru | Slow→fast: 72 960 przypadków / 149 422 080 cykli, czysty ton, zapis niskiego lub wysokiego AUDF do 31/1 przy +0…+4 albo wyłączenie filtru przy zachowaniu nowego zegara. Okno 2048 cykli; inne rejestry/routing i STIMER po przełączeniu mają osobny zakres poniżej. Osobna zoptymalizowana próba fast→slow z tymi samymi zapisami także przeszła; nie jest dodatkowym przebiegiem sanitizerów. |
+| Dawna diagnostyka pojedynczych zmian | 7296 operacyjnych preambuł i 512 cykli po jednym zapisie: 176 błędnych przypadków przed zmianą, zero po niej. To zakres pojedynczych zmian; nie zastępuje testu utworów. |
+| Szeroka sekwencja clock-only | Diagnostyka od resetu bez STIMER, wyrównanie dzielników 3/30, losowe zapisy AUDF i przełączenie co 137 cykli: 0/1 560 000 różnic wyjścia wobec 799 698 przed zmianą. Pozostaje testem cyfrowym, bez analogowego PCM ani dowodu pełnego AUDCTL. |
+| Pobrane AUDF | Osobne 1392 przypadki / 2 138 112 cykli: oba rejestry zmieniają się po pobraniu wartości, przed zmianą fast→slow na ostatnim cyklu wysokiego borrow. Cztery wyjścia, oba zatrzaski i wybrane IRQ pozostają zgodne. Sam golden test bez takich zapisów nie dowodzi zachowania pobranej wartości. |
+| Poprzednie macierze | Pending-borrow z AUDF i ze STIMER: po 5378 przypadków / 1 075 999 504 cykli; pending-filter: 675 808 / 21 625 856; preservation: 2000 / 131 425 408 — PASS w oddzielnych zoptymalizowanych porównaniach. Nie powtarzano wszystkich dawnych wielomiliardowych macierzy. |
+| Sanitizery i integracja | Nowe golden profiles i trzy macierze przełączeń oraz próba pobranych AUDF — PASS pod ASan/UBSan/LSan. Pełne bramki RMT, SAP, LZSS POKEY, VGM POKEY oraz MPT NASM/portable przeszły. |
+| Rzeczywiste RMT i Acid | Te same 59 prefiksów po 1 773 447 cykli PAL, ręczne wyrównanie 3/30: przed i po 59 zerowych wektorów różnic wyjść i zatrzasków względem C012294. Osobno osiem oryginalnych prób AcidSAP/Acid800 po 228 faz PAL/NTSC — PASS z sanitizerami. Nie jest to dowód poprawności całych utworów ani analogowego PCM. |
+| Kontrole ujemne | Kompilujące się wersje ze starym rdzeniem, odrzuceniem niskiego borrow 1 oraz pominięciem zachowanego wysokiego carry zawodzą w nowym golden teście. Zamianę pobranego AUDF na bieżący wykrywa osobna próba pobranych rejestrów; sam golden bez zmiany AUDF jej nie wykrywa. |
+
+<span style="color: red;">błąd 2026-12-11 — szybki powrót zegara podczas
+trwającej propagacji nadal może dawać błędny surowy przebieg.</span>
+Odtworzenie nowym oracle: Init 64, AUDCTL=`16`, AUDF pary 1/2=`0/0`,
+pozostałe AUDF=`7`, AUDC=`AF`, wyjście z Init i STIMER, preambuła 1058.
+Przejście na `56`, powrót do `16` przed czwartym cyklem; pierwsza różnica
+kanału 2 występuje przy +6. Opcja `--return-diagnostic` zachowuje ten
+przypadek jako diagnostykę, bez zaliczania go do pozytywnej macierzy.
+
+<span style="color: red;">błąd 2026-12-11 — STIMER przecinający trwającą
+próbkę filtru 2 po slow→fast nadal wymaga osobnej obsługi.</span>
+Odtworzenie: Init 64, AUDCTL=`0A`, AUDF pary 3/4=`0/0`, pozostałe=`7`,
+AUDC=`AF`, wyjście z Init i STIMER, preambuła 1117, przejście na `2A`,
+STIMER przed pierwszym cyklem. Opcja `--stimer-diagnostic` ujawnia różnicę
+zatrzasku przy +5. Nie zalicza się tego przypadku do zielonej macierzy przełączania.
+Zwykły STIMER bez zmiany zegara nadal ma poprzednią pozytywną bramkę.
+
+<span style="color: red;">błąd 2026-12-11 — osobna szeroka diagnostyka
+łączenia par od resetu nadal daje 210 804/1 560 000 różnic.</span>
+Zmiana zamyka wskazane pojedyncze clock-only przypadki i ich szeroką
+sekwencję, nie cały routing AUDCTL, serial/two-tone, wszystkie IRQ ani
+pełne nagrania/pętle/podutwory pięciu rodzin.
+
+Nowe `tests/test_atari8_pokey_linked_terminal.c` i opcjonalne
+`tests/probe_atari8_pokey_linked_terminal_reference.c` oraz osobna próba
+`tests/probe_atari8_pokey_linked_capture_reference.c` wchodzą do bramki
+`tests/run_atari8_pokey_clock_tests.sh`, już uruchamianej przez RMT.
+Dawna szeroka diagnostyka ma dodatkowy tryb ścisły
+`tests/probe_atari8_pokey_poly_reference.c --rmt-reset-linked-clock-test`,
+wybrany w opcjonalnej bramce referencyjnej RMT zamiast dawnej diagnostyki.
+Przeszedł osobno pod sanitizerami; ze starym rdzeniem zwraca FAIL i 799 698
+różnic. Nie ukrywa różnic za obserwacyjnym kodem wyjścia. Zewnętrzne źródła C012294
+i muzyka pozostają poza produktem.
+Logi: `/tmp/sauti-terminal-final-*.log`, `/tmp/sauti-terminal-corpus.{log,json}`,
+`/tmp/sauti-terminal-acid-final.log`, `/tmp/sauti-terminal-wide-{clock,join}.log`,
+`/tmp/sauti-terminal-capture-final.log`, `/tmp/sauti-terminal-coupled-{return,stimer}.log`,
+`/tmp/sauti-terminal-pending*.log` i `/tmp/sauti-terminal-preservation.log`.
+Pełna bramka focused/RMT przeszła przed dodaniem osobno sprawdzonej
+komendy próby pobranych AUDF oraz wyborem osobno sprawdzonego strict zamiast
+diagnostic; po ich dopięciu sprawdzono składnię runnerów, bez powtarzania
+długich niezmienionych macierzy. Końcowy kod produkcyjny jest identyczny
+ze sprawdzonym prototypem po usunięciu komentarzy i białych znaków.
+Manifest wejść: `/tmp/sauti-terminal-inputs.json`; początkowa migawka:
+`/tmp/sauti-terminal-initial-inputs.json`. Równoległe zmiany Opus
+pozostają poza tym etapem.
