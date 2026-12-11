@@ -3362,3 +3362,100 @@ MPT NASM/portable i pozostałe cztery rodziny przeszły z sanitizerami;
 zakres oraz nadal otwarte łączenie par opisuje
 [plan RMT/SAP](RMT_COMPLETENESS_PLAN.md#rmtsappokey-anulowanie-irq-stimer-po-przejściu-na-wolny-zegar-2026-12-11).
 Pełna integracja MD1/MD2, pamięć gościa i wcześniejsze ograniczenia pozostają otwarte.
+
+
+### MD1: własna strona zerowa i żywy workspace (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — prywatny obraz strony zerowej i żywy workspace MD1 zweryfikowane bez zewnętrznego śladu RAM; pełna pamięć i publiczna integracja pozostają otwarte.</span>
+
+Prywatny strumień MD1 z pustym `guest_read` rekonstruuje teraz stronę
+zerową zimnego profilu MPT 2.4. Opcjonalne `initial_low_ram` wskazuje 236
+bajtów `$00…$EB`, kopiowanych przy otwarciu; brak wejścia oznacza zimny
+początek z zerami tego obszaru. Reset i liniowy seek korzystają z własnej
+kopii. Jawny callback zachowuje wcześniejsze pierwszeństwo i kontrakt
+czystego odczytu `(kontekst, adres, cykl)` — nie zmieniono jego semantyki.
+Adresy poza stroną zerową, których nie obsługuje bank ani jawny callback,
+nadal dają UNSUPPORTED, bez podstawiania zer.
+
+| Obszar | Stan odtwarzany natywnie |
+| --- | --- |
+| `$EC/$ED` | Ostatni wskaźnik instrumentu kanału 0 po normalnym PLAY; po STOP wskaźnik ścieżki, która go wywołała. |
+| `$EE/$EF` | Wskaźnik ostatniej zwykłej nuty, zachowany przez sample-trigger i późniejsze odtwarzanie. |
+| `$F0…$F3`, `$F4…$F7` | Fizyczne cache AUDZER i pozycje obwiedni; STOP zachowuje wcześniejsze bajty. |
+| `$F8`, `$FC/$FD` | Żywy koniec sampla, zerowy dolny bajt i bieżąca strona wskaźnika samplera. |
+| `$F9…$FB` | Zimny stan MD1, nieużywany przez jego pętlę samplera. Nie jest to model MD2. |
+| `$FE/$FF` | Adres nagłówka banku użyty przez INIT 3. |
+
+Sekwencer publikuje prywatne `stop_channel`, ważne tylko przy jawnym STOP.
+To potrzebne do zachowania rzeczywistego scratch-pointer; wcześniejszy
+prototyp zatrzymał się na `$EC` po STOP, zamiast zakładać, że zostaje tam
+ostatni instrument. Dodano testy STOP z czterech ścieżek, w czterech
+wariantach rodziny i przez bezpośrednie FE oraz FF z ujemną pozycją.
+Nowe funkcje w `atari8_mpt_md1_run.c` projektują stan z zakończonych
+natywnych callbacków i żywego samplera; nie wykonują ani nie dołączają
+oryginalnego kodu playera. Sterowanie jest w C; dotychczasowe odpowiednie
+jądra muzyki i czasu pozostają w NASM/portable, bez mechanicznej konwersji.
+
+Audyt oryginału potwierdził, że wcześniejsze 306 profili trafiło na 256
+odczytów poza bankiem z dziewięciu adresów, wszystkie równe zero.
+Kontrolowany niezerowy początek `$00…$EB` dał 254 niezerowe odczyty.
+Dalsze odstępy 250/256/266 linii ujawniły także niezerowe `$EF/$F5/$FF`
+aktywnego workspace. Dlatego zwykłe zerowanie brakującej pamięci nie
+stanowi rozwiązania. Audyt: `/tmp/sauti-md1-guest-audit/{summary,workspace-cases}.json`.
+
+Nowy tryb zewnętrznego oracle `run-memory` obejmuje 64 konfiguracje:
+D8/D15, PAL/dokładne NTSC, raw/refresh, zimne/niezerowe początkowe RAM
+oraz okresy 37/250/256/266 z pierwszym wywołaniem po 74 cyklach.
+Oryginał otrzymuje taki sam kanoniczny adres nagłówka banku jak własny
+strumień; wcześniejsze przypadki z jawnym callbackiem zachowano.
+Wartości wszystkich 20 bajtów workspace są porównywane po każdej
+instrukcji. Własny strumień działa w tym trybie bez callbacka i bez
+odtwarzania zapisanych odczytów RAM. Porównuje cały PCM oraz reset po
+nadpisaniu wejściowej pamięci. Zoptymalizowany test przeszedł: 1088
+wywołań, 643 352 ramki, 16 odczytów gościa/14 niezerowych, w tym 12
+niezerowych odczytów workspace. Końcowe testy pod ASan/UBSan/LSan potwierdziły te wyniki
+w NASM i portable.
+
+Samowystarczalne próby obejmują 32 konfiguracje własnej strony zerowej,
+319 300 ramek, porcji 1/37, reset i seek/EOF; dwa przypadki rzeczywiście
+zmieniają PCM po zmianie początkowego RAM. Jawna odmowa callbacka nadal
+sprawdza sticky UNSUPPORTED. Granice odczytów i nieudana aktualizacja
+workspace zachowują wyjście/stan. Dotychczasowe testy strumienia pozostają.
+
+To nie jest pełna pamięć Atari: stos, obraz kodu drivera, I/O i odczyty
+innych adresów nadal wymagają dalszego modelu lub jawnego dostawcy.
+Publiczny adapter MD1 i integracja MD2 pozostają otwarte. SAP/RMT,
+LZSS POKEY, VGM POKEY i wspólny POKEY nie zmieniają się w tym etapie;
+nie powtarzano ich szerokich macierzy. Równoległy Opus pozostaje poza zmianą.
+
+Runner: `tests/run_atari8_mpt_md1_exec_tests.sh`, już część bramki MPT;
+opcjonalny oryginał wymaga `MPT_MD1_REFERENCE_DIR` lub `MPT_REFERENCE_DIR`.
+Logi: `/tmp/sauti-md1-zero-page-final-{nasm,portable}.log` (PASS),
+`/tmp/sauti-md1-guest-audit/owned.log` (optymalizowany oracle).
+Manifest źródeł, testów i wzorców: `/tmp/sauti-md1-zero-page-inputs.json`.
+
+
+Skupione bramki MD1 z oryginalnym odtwarzaczem i rzeczywistym prefiksem
+przeszły w NASM i portable pod ASan/UBSan/LSan. Nowe 64 profile bez
+replay RAM mają taki sam wynik jak test zoptymalizowany powyżej;
+dotychczasowe 306 profili zachowuje jawną ścieżkę callbacka i także
+sprawdza już wszystkie 20 bajtów workspace. Barymag MD1+D15 nadal
+przechodzi ograniczony prefiks 1000 callbacków / 962 762 ramek.
+To osobny test z dotychczasowym jawnym profilem gościa, nie odbiór całego utworu.
+Pełna bramka rodziny MPT/MPD/MD1/MD2 przeszła sekwencyjnie
+w NASM i portable pod ASan/UBSan/LSan; logi `/tmp/sauti-md1-zero-page-family-{nasm,portable}.log`.
+
+Trzy kompilujące się kontrole ujemne zawodzą: podstawianie zer za stronę
+zerową w strumieniu nie zgadza się z oryginalnym PCM; pominięcie kopii
+początkowego RAM usuwa wymagany wpływ seeda na PCM; zgłaszanie zawsze
+ścieżki 0 jako źródła STOP łamie test czterech źródeł. Logi:
+`/tmp/sauti-md1-zero-page-{zero,seed,stop}-mutant.log`.
+
+
+Końcowa weryfikacja tego etapu: skupione bramki z oryginałem i pełne
+bramki rodziny MPT w obu wariantach — PASS pod ASan/UBSan/LSan.
+Wszystkie 374 zamrożone wejścia źródeł, testów i wzorców pozostały
+niezmienione podczas końcowych pomiarów. Porównanie oryginalnego CPU
+z natywnym playerem używa wspólnego POKEY; nie jest wzorcem analogowego
+DAC. Nie zaliczamy stosu, kodu drivera, I/O ani publicznych MD1/MD2.
+Końcowy snapshot z dokumentacją: `/tmp/sauti-md1-zero-page-final-inputs.json`.

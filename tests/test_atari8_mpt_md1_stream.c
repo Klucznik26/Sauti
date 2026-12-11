@@ -6,6 +6,8 @@
 #define CAPACITY 200000u
 static bool guest(void *context,uint16_t address,uint64_t cycle,uint8_t *out)
 {(void)context;*out=(uint8_t)(address^(cycle>>5)^0x9bu);return address<256u;}
+static bool reject_guest(void *context,uint16_t address,uint64_t cycle,uint8_t *out)
+{(void)context;(void)address;(void)cycle;(void)out;return false;}
 typedef struct {unsigned calls,fail,live;} Alloc;
 static void *allocate(void *context,size_t size)
 {Alloc *a=context;if(++a->calls==a->fail)return NULL;void *p=malloc(size);if(p)++a->live;return p;}
@@ -84,6 +86,10 @@ int main(void)
     CHECK(atari8_mpt_md1_stream_reset(s)==ATARI8_MPT_OK&&render(s,b,1,ATARI8_MPT_EOF)==length&&!memcmp(a,b,length*sizeof *a));
     atari8_mpt_md1_stream_close(s);c=config();c.guest_read=NULL;c.scanlines=37;c.first_play_delay=74;
     CHECK(atari8_mpt_md1_stream_open(&s,&module,&bank,&c,NULL)==ATARI8_MPT_OK);
+    length=render(s,a,37,ATARI8_MPT_EOF);CHECK(length>0);
+    CHECK(atari8_mpt_md1_stream_reset(s)==ATARI8_MPT_OK&&render(s,b,1,ATARI8_MPT_EOF)==length&&!memcmp(a,b,length*sizeof *a));
+    atari8_mpt_md1_stream_close(s);c.guest_read=reject_guest;
+    CHECK(atari8_mpt_md1_stream_open(&s,&module,&bank,&c,NULL)==ATARI8_MPT_OK);
     length=render(s,a,37,ATARI8_MPT_UNSUPPORTED);
     CHECK(atari8_mpt_md1_stream_seek(s,UINT64_MAX)==ATARI8_MPT_UNSUPPORTED&&atari8_mpt_md1_stream_tell(s)==length);
     atari8_mpt_md1_stream_close(s);
@@ -102,6 +108,44 @@ int main(void)
     CHECK(atari8_mpt_md1_stream_reset(s)==ATARI8_MPT_OK&&render(s,b,1,ATARI8_MPT_EOF)==length&&!memcmp(a,b,length*sizeof *a));
     compare_seek(s,(const int16_t (*)[2])a,length,length);
     atari8_mpt_md1_stream_close(s);
+    const unsigned periods[]={37,250,256,266};unsigned owned_cases=0,seed_sensitive=0;uint64_t owned_frames=0;
+    for(unsigned variant=ATARI8_MPT_D8;variant<=ATARI8_MPT_D15;++variant)
+    for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned refresh=0;refresh<2;++refresh)
+    for(unsigned pi=0;pi<4;++pi){
+        uint8_t seed[0xec];for(unsigned i=0;i<sizeof seed;++i)seed[i]=(uint8_t)(i*73u+19u);
+        ms=mpt_md1_control_music(music,false);bs=mpt_md1_fixture_bank(bytes,2);
+        CHECK(atari8_mpt_parse(music,ms,ATARI8_MPT_MD1,&module)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_bank_parse(bytes,bs,(Atari8MptVariant)variant,&bank)==ATARI8_MPT_OK);
+        c=config();c.guest_read=NULL;c.initial_low_ram=seed;c.ntsc=ntsc!=0;c.refresh=refresh!=0;
+        c.scanlines=periods[pi];c.first_play_delay=74;
+        Atari8MptMd1Stream *other=NULL;
+        CHECK(atari8_mpt_md1_stream_open(&s,&module,&bank,&c,NULL)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_md1_stream_open(&other,&module,&bank,&c,NULL)==ATARI8_MPT_OK);
+        length=render(s,a,37,ATARI8_MPT_EOF);CHECK(length>0);
+        memset(seed,0xa5,sizeof seed);
+        CHECK(render(other,b,1,ATARI8_MPT_EOF)==length&&!memcmp(a,b,length*sizeof *a));
+        CHECK(atari8_mpt_md1_stream_reset(s)==ATARI8_MPT_OK&&render(s,b,37,ATARI8_MPT_EOF)==length&&!memcmp(a,b,length*sizeof *a));
+        compare_seek(s,(const int16_t (*)[2])a,length,length/2);
+        compare_seek(s,(const int16_t (*)[2])a,length,length);
+        atari8_mpt_md1_stream_close(s);atari8_mpt_md1_stream_close(other);
+        c.initial_low_ram=NULL;
+        CHECK(atari8_mpt_md1_stream_open(&s,&module,&bank,&c,NULL)==ATARI8_MPT_OK);
+        CHECK(render(s,b,37,ATARI8_MPT_EOF)==length);
+        seed_sensitive+=memcmp(a,b,length*sizeof *a)!=0;
+        atari8_mpt_md1_stream_close(s);++owned_cases;owned_frames+=length;
+    }
+    CHECK(seed_sensitive>0);
+    printf("PASS: owned MD1 zero page: %u configurations, %llu frames; D8/D15, PAL/NTSC, raw/refresh, copied nonzero low RAM, live workspace, STOP, chunks/reset/seek/EOF; %u seed-sensitive cases\n",owned_cases,(unsigned long long)owned_frames,seed_sensitive);
+    Atari8MptMd1ZeroPage page,previous;Atari8MptMd1Exec sampler={0};uint8_t marker=0x5a;
+    CHECK(atari8_mpt_md1_zero_page_open(&page,NULL,0x8fe0)==ATARI8_MPT_OK);
+    previous=page;
+    CHECK(!atari8_mpt_md1_zero_page_read(&page,&sampler,256,&marker)&&marker==0x5a);
+    CHECK(!atari8_mpt_md1_zero_page_read(&page,NULL,0,&marker)&&marker==0x5a);
+    CHECK(!memcmp(&page,&previous,sizeof page));
+    Atari8MptMd1Player player;Atari8MptMd1PlayerFrame bad_frame={0};
+    CHECK(atari8_mpt_md1_player_open(&player,&module,&bank,0,64)==ATARI8_MPT_OK);
+    bad_frame.music.control.stopped=true;bad_frame.music.control.stop_channel=4;
+    CHECK(atari8_mpt_md1_zero_page_play(&page,&player,&bad_frame)==ATARI8_MPT_BAD_FORMAT&&!memcmp(&page,&previous,sizeof page));
     atari8_mpt_md1_stream_close(NULL);free(a);free(b);
     printf("PASS: owning MD1 stream: %u configurations, %llu frames; copied images/tables, D8/D15, PAL/exact NTSC, raw/refresh, nonlinear, chunks 1/37, reset/seek/STOP/TRACK0 EOF, allocation failures, sticky LIMIT/missing RAM\n",cases,(unsigned long long)frames);
     return 0;

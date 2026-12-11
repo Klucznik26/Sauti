@@ -40,7 +40,7 @@ static Atari8MptResult order(Atari8MptSequence *s,Atari8MptSequenceFrame *frame)
         Atari8MptResult r=sauti_mpt_order(voice,track.data,track.size,
             s->module->track_length[ch],s->module->padded_tracks,io);
         if (r!=ATARI8_MPT_OK) return r;
-        if (io[1]) { stop(s,frame); return ATARI8_MPT_OK; }
+        if (io[1]) { frame->stop_channel=(uint8_t)ch; stop(s,frame); return ATARI8_MPT_OK; }
         position=io[0];
     }
     s->next_position=(uint8_t)((position+1u)&127u);

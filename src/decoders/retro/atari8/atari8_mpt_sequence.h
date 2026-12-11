@@ -33,6 +33,7 @@ typedef struct {
 typedef struct {
     uint64_t call;
     bool pattern_started,row_decoded,stopped;
+    uint8_t stop_channel; /* Valid on explicit stopped: track whose command stopped PLAY. */
     uint8_t row,tempo;
     uint8_t flags[4];
     Atari8MptChannel channels[4]; /* Final snapshots, not ordered command logs. */

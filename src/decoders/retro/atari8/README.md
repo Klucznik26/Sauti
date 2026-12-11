@@ -7437,3 +7437,21 @@ MPT NASM/portable and original Acid checks pass under ASan/UBSan/LSan.
 Broad pair-joining and the other whole-song/analog/integration limits remain.
 Exact evidence and scope are in
 [the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-anulowanie-irq-stimer-po-przejściu-na-wolny-zegar-2026-12-11).
+
+
+### MD1 owned zero page and live workspace (2026-12-11)
+
+The private MD1 stream can now run without an external guest reader for
+zero-page accesses. It owns the cold $00..$EB seed and reconstructs $EC..$FF
+from completed native PLAY and the live sampler, including the track pointer
+left by explicit STOP. Existing explicit callbacks retain priority.
+Reset/seek restore the owned seed and dynamic state. Unknown non-bank
+addresses outside zero page remain unsupported; stack, driver code and I/O
+are not inferred. Public MD1 and MD2 integration remain open.
+
+Independent original-player checks validate all 20 workspace bytes after
+every instruction. A new 64-profile PCM/reset oracle uses matching canonical
+bank headers and the native stream without a guest replay trace, including
+nonzero workspace reads. Focused original-player and full MPT-family gates pass under
+ASan/UBSan/LSan in NASM and portable. Exact scope and limitations are in
+[the MPT plan](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-własna-strona-zerowa-i-żywy-workspace-2026-12-11).

@@ -271,9 +271,26 @@ static void finite_short_side_track(void)
     CHECK(!memcmp(&s,&before,sizeof s) && !memcmp(&f,&saved,sizeof f));
     CHECK(s.playing && s.end_reason==ATARI8_MPT_ENDED_NONE);
 }
+static void stop_origin(void)
+{
+    const uint8_t bytes[]={0xfe},*patterns[]={bytes,bytes,bytes,bytes};
+    const size_t sizes[]={1,1,1,1};
+    for(unsigned variant=0;variant<4;++variant)for(unsigned ch=0;ch<4;++ch)
+    for(unsigned indirect=0;indirect<2;++indirect){
+        uint8_t tracks[4][8]={{0}};tracks[ch][0]=indirect?0xff:0xfe;tracks[ch][1]=indirect?0x80:0;
+        uint8_t data[4096];size_t size=mpt_sequence_fixture(data,patterns,sizes,(const uint8_t (*)[8])tracks,1,2);
+        Atari8Mpt module;Atari8MptSequence state;Atari8MptSequenceFrame frame;
+        CHECK(atari8_mpt_parse(data,size,(Atari8MptVariant)variant,&module)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_sequence_open(&state,&module,0,8)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_sequence_step(&state,&frame)==ATARI8_MPT_OK&&frame.stopped&&frame.stop_channel==ch);
+        CHECK(!state.playing&&state.end_reason==ATARI8_MPT_ENDED_STOP);
+        Atari8MptSequenceFrame saved=frame;
+        CHECK(atari8_mpt_sequence_step(&state,&frame)==ATARI8_MPT_EOF&&!memcmp(&saved,&frame,sizeof frame));
+    }
+}
 int main(void)
 {
-    row_commands(); jumps_and_limits(); prefixes(); raw_timers(); shared_tail(); padded_gap();
+    stop_origin(); row_commands(); jumps_and_limits(); prefixes(); raw_timers(); shared_tail(); padded_gap();
     finite_track_end(); finite_index_wrap(); finite_short_side_track();
     puts("PASS: MPT control sequencing, commands, jumps, byte timers and transactional limits"); return 0;
 }

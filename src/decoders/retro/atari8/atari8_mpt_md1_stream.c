@@ -6,6 +6,7 @@ typedef struct {
     Atari8MptMd1Run run;
     Atari8MptMd1Player player;
     Atari8MptPcm audio;
+    Atari8MptMd1ZeroPage zero_page;
     uint64_t position;
     Atari8MptResult status;
     bool eof;
@@ -16,7 +17,7 @@ struct Atari8MptMd1Stream {
     Atari8MptLoadPlan plan;
     Atari8Mpt module;
     Atari8MptBank bank;
-    uint8_t *module_image,*bank_image,low[256],high[256];
+    uint8_t *module_image,*bank_image,low[256],high[256],initial_low_ram[0xec];
     Playback playback;
 };
 static void *allocate(void *context,size_t size){(void)context;return malloc(size);}
@@ -59,6 +60,8 @@ static Atari8MptResult initialize(const Atari8MptMd1Stream *s,Playback *out)
     r=atari8_mpt_md1_run_open(&next.run,&s->bank,c->init_address,next.audio.cycle,
         next.audio.cycle+c->first_play_delay,c->scanlines,c->refresh);
     if(r!=ATARI8_MPT_OK)return r;
+    r=atari8_mpt_md1_zero_page_open(&next.zero_page,s->initial_low_ram,s->plan.bank_address);
+    if(r!=ATARI8_MPT_OK)return r;
     *out=next;return ATARI8_MPT_OK;
 }
 Atari8MptResult atari8_mpt_md1_stream_open(Atari8MptMd1Stream **out,
@@ -78,6 +81,8 @@ Atari8MptResult atari8_mpt_md1_stream_open(Atari8MptMd1Stream **out,
     Atari8MptMd1Allocator a={NULL,allocate,release};if(allocator)a=*allocator;
     Atari8MptMd1Stream *s=a.alloc(a.context,sizeof *s);if(!s)return ATARI8_MPT_LIMIT;
     memset(s,0,sizeof *s);s->allocator=a;s->plan=plan;s->config=*config;
+    if(config->initial_low_ram)memcpy(s->initial_low_ram,config->initial_low_ram,0xecu);
+    s->config.initial_low_ram=s->initial_low_ram;
     memcpy(s->low,config->bass.low,config->bass.count);memcpy(s->high,config->bass.high,config->bass.count);
     s->config.bass.low=s->low;s->config.bass.high=s->high;
     s->module_image=a.alloc(a.context,plan.module_file_size);
@@ -95,6 +100,14 @@ Atari8MptResult atari8_mpt_md1_stream_open(Atari8MptMd1Stream **out,
 fail:
     atari8_mpt_md1_stream_close(s);return r;
 }
+typedef struct {const Atari8MptMd1Stream *stream;const Playback *playback;} Guest;
+static bool read_guest(void *context,uint16_t address,uint64_t cycle,uint8_t *out)
+{
+    const Guest *g=context;const Atari8MptMd1StreamConfig *c=&g->stream->config;
+    if(c->guest_read)return c->guest_read(c->guest_context,address,cycle,out);
+    return atari8_mpt_md1_zero_page_read(&g->playback->zero_page,
+        &g->playback->run.sampler,address,out);
+}
 static Atari8MptResult read_frames(const Atari8MptMd1Stream *s,Playback *p,
     int16_t (*out)[2],size_t capacity,size_t *produced)
 {
@@ -110,8 +123,11 @@ static Atari8MptResult read_frames(const Atari8MptMd1Stream *s,Playback *p,
         if(*produced==capacity)return ATARI8_MPT_OK;
         if(r==ATARI8_MPT_EOF){
             Atari8MptMd1RunFrame frame;
+            Guest guest={s,p};
             r=atari8_mpt_md1_run_next(&p->run,&p->player,&p->audio,&c->bass,&profile,
-                c->guest_read,c->guest_context,&frame);
+                read_guest,&guest,&frame);
+            if(r==ATARI8_MPT_OK&&frame.is_music)
+                r=atari8_mpt_md1_zero_page_play(&p->zero_page,&p->player,&frame.music.frame);
             if(r==ATARI8_MPT_EOF){p->eof=true;break;}
             if(r!=ATARI8_MPT_OK){p->status=r;return r;}
         }

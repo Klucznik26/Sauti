@@ -18,6 +18,7 @@ typedef struct {
     bool ntsc,dc_block,nonlinear,refresh;
     Atari8MptMd1GuestRead guest_read;
     void *guest_context;
+    const uint8_t *initial_low_ram; /* Optional 236 bytes for $00..$EB, copied. */
 } Atari8MptMd1StreamConfig;
 /* Private owning stream for the explicit MPT 2.4 MD1 callback profile.
  * Copies/canonicalizes parsed module, bank and bass tables. Original images
@@ -27,11 +28,14 @@ typedef struct {
  * INIT 0/3/2/5 is rendered silently, preserving hardware/fractional state;
  * position zero starts at J7. first_play_delay is relative to that boundary,
  * and scanlines (1..65535) is explicit, also on NTSC.
- * Out-of-bank reads still require an external pure, deterministic callback
- * of (context,address,absolute cycle). Its context and allocator context
- * must outlive the stream; replay must not observe mutable external state.
- * This does not reconstruct guest workspace/stack RAM. NULL never fills
- * missing RAM with zero. Inputs/output must not alias. Open failures leave
+ * With no guest_read callback, cold MD1 zero page is owned: $00..$EB
+ * copies initial_low_ram (or zero on cold start); $EC..$FF follows PLAY
+ * and the live sampler. Other out-of-bank addresses remain unsupported.
+ * An explicit guest_read overrides this profile, with the old pure,
+ * deterministic (context,address,absolute cycle) contract. Its context
+ * and allocator context must outlive the stream, also during reset/seek.
+ * Stack, driver code and I/O RAM are not reconstructed; missing addresses
+ * are never silently zero-filled. Inputs/output must not alias. Open failures leave
  * *out unchanged; allocation failure is LIMIT. NULL allocator uses malloc.
  */
 Atari8MptResult atari8_mpt_md1_stream_open(Atari8MptMd1Stream **out,

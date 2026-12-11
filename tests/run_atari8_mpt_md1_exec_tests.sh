@@ -48,6 +48,7 @@ if [ -n "$reference" ]; then
         $objects -lm -o "$out/reference"
     "$out/reference" "$reference/mpt.obx" "$reference/mpt.labels"
     "$out/reference" "$reference/mpt.obx" "$reference/mpt.labels" run
+    "$out/reference" "$reference/mpt.obx" "$reference/mpt.labels" run-memory
     if [ -n "${MPT_MD1_EXEC_MODULE:-}${MPT_MD1_EXEC_BANK:-}" ]; then
         : "${MPT_MD1_EXEC_MODULE:?MD1 module required}" "${MPT_MD1_EXEC_BANK:?D8/D15 bank required}"
         "$out/reference" "$reference/mpt.obx" "$reference/mpt.labels" song \
