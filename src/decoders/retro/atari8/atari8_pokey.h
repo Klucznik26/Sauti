@@ -50,6 +50,8 @@ typedef struct {
     bool experimental_stimer;
     bool stimer_fast_pending[4]; /* event already in the fast timer pipeline */
     uint8_t stimer_delay;
+    uint8_t stimer_irq_reset; /* IRQ reset deadlines, including overwritten STIMER strobes */
+    bool stimer_fresh; /* first clock before an accepted strobe has begun holding timers */
     uint32_t stimer_reload[4];
     /* Experimental slow timer IRQ timing, in bridge-observed cycles.
      * Does not yet model the IRQEN enable/disable pipeline. */

@@ -818,6 +818,11 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                         for (unsigned ch=0;ch<4;++ch)
                             if (!fast_timer(p->audctl,ch)) p->borrow_skip_slow[ch]=true;
                 }
+                /* A retrigger extends the counter reset, but cannot erase
+                 * the earlier strobe's write+4 IRQ cancellation edge.
+                 * Repeated writes on this same clock coalesce. */
+                p->stimer_irq_reset|=8u;
+                p->stimer_fresh=!p->stimer_delay||p->stimer_fresh;
                 p->stimer_delay=4;
                 p->stimer_high_from_linked[0]=p->stimer_high_from_linked[1]=false;
                 p->stimer_pair_mode_change[0]=p->stimer_pair_mode_change[1]=false;
@@ -1246,6 +1251,12 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 !p->experimental_slow_irq && !completed_fast_borrow) {
                 /* The linked high borrow reaches the waveform and IRQ
                  * three clocks after the low timer event. */
+                /* Its raw high borrow starts one clock before the low
+                 * waveform edge. Only the first clock of a fresh STIMER
+                 * can carry a borrow committed before the reset. A later
+                 * low waveform survives, but cannot start a new high one. */
+                if(p->experimental_stimer&&p->stimer_delay&&
+                    !(p->stimer_delay==4u&&p->stimer_fresh))continue;
                 p->slow_high_delay[ch]=4u;
                 if (ch==3u && filter_enabled(p->audctl,1) && (p->filter_enabled_history[1]&1u))
                     p->slow_filter_capture[ch]=2u;
@@ -1256,12 +1267,12 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 if (timer_irq[ch])
                     p->slow_irq_delay[ch]=(uint8_t)(((ch&1u) &&
                         linked(p->audctl,ch))?6u:3u);
-            } else if (!(p->experimental_stimer && p->stimer_delay==1u &&
+            } else if (!(p->experimental_stimer && (p->stimer_delay==1u||(p->stimer_irq_reset&1u)) &&
                          fast_timer(p->audctl,ch)))
-                /* The fast counter reset wins an IRQST event on its reload
-                 * clock (STIMER+4), even if the waveform event was already
-                 * committed. Acid800 AUDF1=8: +12 cancels, +13 survives.
-                 * Do not cancel the independently observed waveform edge. */
+                /* Each accepted reset wins its write+4 IRQ edge, even
+                 * if a later strobe extends the counter reset. A committed
+                 * waveform still survives. Acid800 AUDF1=8: +12 cancels,
+                 * +13 survives. */
                 p->irq_pending |= p->irq_enable & timer_irq[ch];
             if (ch == 1) timer2_pulse = true;
             clock_waveform(p, ch);
@@ -1275,8 +1286,9 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         }
         for (unsigned ch=1;ch<4;ch+=2) {
             if (!p->slow_high_delay[ch] || --p->slow_high_delay[ch]) continue;
-            /* Reset wins an IRQ on this clock, but not the committed wave. */
-            if(!(p->experimental_stimer&&p->stimer_delay==1u))
+            /* Every accepted STIMER wins its write+4 IRQ edge, including
+             * a strobe superseded by a retrigger. The committed wave remains. */
+            if(!(p->experimental_stimer&&(p->stimer_delay==1u||(p->stimer_irq_reset&1u))))
                 p->irq_pending |= p->irq_enable & (ch==1u ? 2u : 4u);
             if (ch==1u) timer2_pulse=true;
             clock_waveform(p,ch);
@@ -1356,7 +1368,9 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
          * This still approximates pending borrow/IRQ cancellation,
          * linked reloads, slow-clock edge ordering and two-tone. */
         memcpy(p->previous_audf,p->audf,sizeof(p->previous_audf));
+        p->stimer_irq_reset>>=1;
         if (p->stimer_delay) {
+            p->stimer_fresh=false;
             --p->stimer_delay;
             if (p->stimer_delay==1) {
                 for (unsigned ch=0;ch<4;++ch)

@@ -14,6 +14,8 @@ flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefi
 "$out/linked-pulse"
 "$CC" $flags tests/test_atari8_pokey_joined_source.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/joined-source"
 "$out/joined-source"
+"$CC" $flags tests/test_atari8_pokey_linked_stimer.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/linked-stimer"
+"$out/linked-stimer"
 if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_clock_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
@@ -29,5 +31,10 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/joined-source-reference"
     "$out/joined-source-reference"
+    "$out/joined-source-reference" --minimum-stimer-test
+    "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_linked_stimer_reference.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
+        -lm -o "$out/linked-stimer-reference"
+    "$out/linked-stimer-reference"
 fi
 printf '%s\n' 'PASS: focused POKEY clock-boundary regression suite'

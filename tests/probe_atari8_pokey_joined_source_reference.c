@@ -2,7 +2,8 @@
  * C012294 is supplied externally, never bundled. Steady traces cover two
  * source periods; routing windows cover 256 clocks, with a separate full
  * initial-countdown/two-reload sweep for both pairs. Event STIMER profiles
- * use AUDF=1/1; minimum-period raw timer failures have a separate diagnostic.
+ * include all four AUDF=0/1 pairs; the former minimum-period failure is
+ * also available as a strict standalone regression.
  * All positive paths compare four raw outputs and, where applicable, both
  * filter latches. They do not prove analog PCM or complete AUDCTL support. */
 #include "c012294.h"
@@ -67,7 +68,6 @@ for(unsigned mode=0;mode<8;mode++)for(unsigned low=0;low<2;low++)for(unsigned hi
   if(!raw(&br,&bp)||bp.filter_latch[0]!=br.highpass_latch[0]||bp.filter_latch[1]!=br.highpass_latch[1]){fprintf(stderr,"FAIL preamble\n");return 1;}
   if(pre<1026)continue;
   for(unsigned action=0;action<15;action++){
-   if(!action&&(!low||!high))continue;
    ad_pokey r=br;Atari8Pokey p=bp;unsigned off=action?1u<<(1u+(action-1u)/4u):0;
    if(action>0&&action<=12)wr(&r,&p,8,ctl&~(off==8?6:off));
    if(!action)wr(&r,&p,9,0);
@@ -108,7 +108,7 @@ for(unsigned slow=0;slow<2;slow++)for(unsigned low=0;low<4;low+=2)for(unsigned j
 }
 printf("PASS long %u cases %llu clocks\n",cases,clocks);return 0;}
 
-static int minimum_stimer(void)
+static int minimum_stimer(bool strict)
 {
     ad_pokey r;Atari8Pokey p;ad_pokey_init(&r,1773447,48000);atari8_pokey_reset(&p,false);p.experimental_stimer=true;
     wr(&r,&p,15,0);ad_pokey_advance(&r,64);atari8_pokey_step(&p,64);wr(&r,&p,8,0x16);
@@ -117,12 +117,13 @@ static int minimum_stimer(void)
     for(unsigned i=0;i<1085u;++i){ad_pokey_advance(&r,1);atari8_pokey_step(&p,1);if(!raw(&r,&p))return 2;}
     wr(&r,&p,9,0);
     for(unsigned t=1;t<=128u;++t){ad_pokey_advance(&r,1);atari8_pokey_step(&p,1);
-        if(!raw(&r,&p)){printf("DIAGNOSTIC: minimum joined slow source + STIMER: raw outputs first differ at +%u; Init 64, AUDCTL=16, all AUDF=0, source AUDC=0F, clock AUDC=AF, prelude 1085; not a filter acceptance test\n",t);return 0;}}
-    puts("DIAGNOSTIC: minimum joined slow source + STIMER: no raw differences in 128 clocks");return 0;
+        if(!raw(&r,&p)){printf("DIAGNOSTIC: minimum joined slow source + STIMER: raw outputs first differ at +%u; Init 64, AUDCTL=16, all AUDF=0, source AUDC=0F, clock AUDC=AF, prelude 1085; not a filter acceptance test\n",t);return strict?1:0;}}
+    puts("PASS: minimum joined slow source + STIMER: no raw differences in 128 clocks");return 0;
 }
 int main(int argc,char **argv)
 {
-    if(argc==2&&!strcmp(argv[1],"--minimum-stimer-diagnostic"))return minimum_stimer();
+    if(argc==2&&!strcmp(argv[1],"--minimum-stimer-diagnostic"))return minimum_stimer(false);
+    if(argc==2&&!strcmp(argv[1],"--minimum-stimer-test"))return minimum_stimer(true);
     if(argc!=1)return 2;
     if(steady()||routing()||events()||long_relink())return 1;
     puts("PASS: joined-source filter and nonterminal slow-relink reference suites");return 0;

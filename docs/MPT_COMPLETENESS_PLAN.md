@@ -3283,3 +3283,14 @@ nadal niepoprawne przypadki opisuje
 [plan RMT/SAP](RMT_COMPLETENESS_PLAN.md#rmtsappokey-zegar-filtru-niezależny-od-połączenia-źródła-2026-12-11).
 Nie zmieniono API ani własności wejść MD1; pełne MD1/MD2 i wcześniejsze
 pozostałe ograniczenia rodziny MPT są nadal otwarte.
+
+
+### Wspólny POKEY: minimalne okresy i powtórzenia STIMER (2026-12-11)
+
+Poprawiono tworzenie wysokiego borrow połączonej wolnej pary podczas
+resetu oraz zachowanie wcześniejszych momentów anulowania IRQ przy
+powtórzeniach STIMER. Dotyczy istniejącego precyzyjnego profilu;
+nie zmienia wyboru profilu ani API MD1/MD2. Zakres nowych regresji oraz
+pozostałe błędy opisuje
+[plan RMT/SAP](RMT_COMPLETENESS_PLAN.md#rmtsappokey-minimalny-okres-i-powtarzany-stimer-2026-12-11).
+Pełna integracja MD1/MD2 i wcześniejsze ograniczenia rodziny MPT pozostają otwarte.

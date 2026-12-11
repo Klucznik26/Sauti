@@ -2000,13 +2000,14 @@ jest PASS. Osobna diagnostyka przełączania zegara połączonej pary pozostaje
 na 799 698/1 560 000. To nie jest poprawność całego POKEY ani odbiór
 analogowego PCM, pełnych nagrań, pętli i podutworów.
 
-<span style="color: red;">błąd 2026-12-11 — źródło połączonej pary na
-minimalnym okresie i późniejszy STIMER nadal daje błędny surowy przebieg.</span>
+<span style="color: #006A4E;">wykonane 2026-12-11 — wcześniejszy błąd
+minimalnego okresu połączonej pary przy STIMER naprawiono w następnym etapie.</span>
+[Zakres naprawy](#rmtsappokey-minimalny-okres-i-powtarzany-stimer-2026-12-11).
 Próba: Init 64, AUDCTL=`16`, wszystkie AUDF=`0`, AUDC źródła=`0F`, zegarów
 =`AF`, wyjście z Init i STIMER, preambuła 1085, drugi STIMER. Pierwsza różnica
-surowych wyjść jest przy +7 zarówno przed, jak i po tym etapie. Opcja
-`--minimum-stimer-diagnostic` nowego oracle zachowuje ten przypadek; nie
-jest zaliczana do pozytywnej akceptacji filtru.
+surowych wyjść była przy +7 zarówno przed, jak i po tamtym etapie.
+Opcja `--minimum-stimer-diagnostic` zachowuje obserwacyjną próbę; aktualnie
+`--minimum-stimer-test` jest ścisłą, pozytywnie przechodzącą regresją.
 
 Testy: `tests/test_atari8_pokey_joined_source.c` (obowiązkowe) oraz
 `tests/probe_atari8_pokey_joined_source_reference.c` (osobno dostarczony
@@ -2018,3 +2019,70 @@ do produkcji. Logi: `/tmp/sauti-joined-source-final-*.log`,
 `/tmp/sauti-joined-source-clock-wide.log` oraz
 `/tmp/sauti-joined-source-minimum-{before,after}.log`.
 Manifest wejść: `/tmp/sauti-joined-source-inputs.json`.
+
+
+### RMT/SAP/POKEY: minimalny okres i powtarzany STIMER (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — minimalne okresy połączonych wolnych timerów oraz powtórzenia STIMER zweryfikowane dla przebiegu, filtrów i wybranego wysokiego IRQ; pełne AUDCTL i wszystkie ścieżki IRQ nadal otwarte.</span>
+
+Zakres dotyczy istniejącego precyzyjnego profilu `experimental_stimer`;
+wybór domyślnego profilu nie ulega zmianie. Wcześniejszy niski borrow może
+jeszcze dotrzeć do wyjścia po zapisie STIMER. Nie oznacza to jednak, że
+wysoki licznik może rozpocząć wtedy nowy borrow: po rozpoczęciu resetu
+jest już zatrzymany. Nowy guard zachowuje zmianę niskiego wyjścia, lecz
+nie tworzy fałszywego wysokiego impulsu ani próbki filtru. Pierwszy cykl
+świeżego resetu ma osobną kwalifikację, bo może przenieść borrow rozpoczęty
+jeszcze przed zapisem.
+
+Powtórzony STIMER może przedłużyć reset, ale nie może odtworzyć tej
+pierwszej kwalifikacji. `stimer_fresh` rozróżnia nowy reset od kontynuacji;
+zapisy na tym samym cyklu są łączone, a pochłonięty zapis przy +1 nie
+tworzy nowego strobowania. `stimer_irq_reset` zachowuje wcześniejsze
+momenty anulowania IRQ przy write+4, nawet po zastąpieniu ostatniego
+terminu resetu przez następny zapis. To istotne zarówno dla szybkiej
+ścieżki IRQ, jak i opóźnionego wysokiego wyjścia połączonej wolnej pary.
+Zakończony borrow nadal może zmienić dźwięk mimo anulowania IRQ; maskowanie
+całego okresu resetu usuwałoby również prawidłowe przerwania.
+
+Stan jest lokalny dla POKEY, podlega resetowi i istniejącym kopiom stanu.
+Nie zmieniono publicznego ABI dekoderów ani nie przepisano C na NASM;
+to sterowanie propagacją istniejących zdarzeń, nie nowe jądro obliczeniowe.
+
+| Kontrola | Wynik / zakres |
+| --- | --- |
+| Obowiązkowe golden profiles | 1024 konfiguracje PAL/NTSC: obie pary i dzielniki, AUDF 0/0 oraz 1/1, osiem operacyjnych faz wokół borrow i osiem wariantów STIMER. Każdy z 128 cykli zawiera cztery surowe wyjścia, oba zatrzaski, wybrany wysoki bit IRQST i ważony poziom cyfrowy. Oczekiwane odciski pochodzą z osobnego C012294, bez wstrzykiwania natywnych liczników. |
+| Wolna para | 291 840 przypadków, 37 355 520 cykli; 114 kolejnych faz preambuły, osiem zniekształceń, niski AUDF 0/1/7/31/255 i wysoki 0/1. STIMER pojedynczy, ponowny na tym samym cyklu lub przy +1/+2/+3/+4/+7/+8; cztery wyjścia i wysoki IRQST porównywane na każdym cyklu. |
+| Szybka para | Taka sama macierz 291 840 przypadków / 37 355 520 cykli — sprawdza zachowanie wcześniejszych momentów anulowania IRQ także przy szybkich zegarach. |
+| AUDF wokół przeładowania | 583 680 przypadków / 74 711 040 cykli; czysty ton, zapis niskiego, wysokiego lub obu AUDF przy +0…+4, z tymi samymi powtórzeniami STIMER. |
+| Filtry | Dodatkowe 291 840 przypadków / 37 355 520 cykli dla wolnych par, z porównaniem zatrzasków. Oba filtry przy połączonym źródle 1/2 oraz filtr 2 przy połączonym zegarze 3/4. |
+| Dawniej wyłączone minimum | Macierz zdarzeń połączonego źródła obejmuje już wszystkie pary AUDF 0/1 przy STIMER: 875 520 przypadków / 112 066 560 cykli, zamiast wcześniejszego ograniczenia resetu do 1/1. Dawna konkretna próba przy +7 przechodzi 128 cykli ścisłego porównania. |
+| Integracja i sanitizery | Pełne bramki RMT, SAP, LZSS POKEY, VGM POKEY i MPT NASM/portable — PASS pod ASan/UBSan/LSan; nowe macierze również przeszły z sanitizerami. Osiem oryginalnych prób AcidSAP/Acid800 po 228 faz PAL/NTSC — PASS. |
+| Rzeczywiste RMT | Te same 59 prefiksów po 1 773 447 cykli PAL, ręczne wyrównanie 3/30: przed i po 59 zerowych wektorów różnic wyjść i zatrzasków względem C012294. Nie jest to odbiór całych nagrań ani analogowego PCM. |
+| Kontrole ujemne | Kompilujące się wersje ze starym rdzeniem, przywróceniem nowego wysokiego borrow podczas resetu, utratą kwalifikacji świeżego strobowania, utratą wcześniejszego terminu IRQ lub maskowaniem wszystkich IRQ podczas resetu zawodzą w nowym golden teście. |
+
+Dotychczasowe pending-filter (675 808 przypadków / 21 625 856 cykli) i repeated-STIMER (14 592 przypadki) również przeszły w osobnych zoptymalizowanych porównaniach. Nie powtarzano wszystkich dawnych wielomiliardowych macierzy.
+
+Macierze mają jawne 128-cyklowe okna po STIMER; nie są pełnymi utworami
+ani dowodem poprawności wszystkich kombinacji zmian routingu/zegara w
+trakcie resetu. Wysoki bit IRQST jest sprawdzany oddzielnie; nie deklarujemy
+kompletnej latencji IRQEN na pinach, wszystkich źródeł IRQ ani analogowego PCM.
+
+<span style="color: red;">błąd 2026-12-11 — szerokie sekwencje AUDCTL
+nadal nie przechodzą.</span> Diagnostyki od resetu bez STIMER pozostają
+na 210 804/1 560 000 różnic dla łączenia oraz 799 698/1 560 000 dla
+przełączania zegara połączonej pary. Nie jest to ukończenie wspólnego POKEY,
+całych nagrań, pętli i podutworów ani celu pięciu rodzin.
+
+Nowy obowiązkowy `tests/test_atari8_pokey_linked_stimer.c` i opcjonalny
+`tests/probe_atari8_pokey_linked_stimer_reference.c` są częścią bramki
+`tests/run_atari8_pokey_clock_tests.sh`, wywoływanej przez RMT.
+`tests/probe_atari8_pokey_joined_source_reference.c --minimum-stimer-test`
+zachowuje ścisłą próbę wcześniejszego błędu. C012294 i oryginalna muzyka
+są dostarczane osobno; nie dołączono ich do produktu.
+
+Logi: `/tmp/sauti-linked-stimer-final-*.log`,
+`/tmp/sauti-linked-stimer-corpus.{log,json}`, `/tmp/sauti-linked-stimer-acid-final.log`,
+`/tmp/sauti-linked-stimer-wide-{join,clock}.log`,
+`/tmp/sauti-linked-stimer-pending-filter.log` oraz
+`/tmp/sauti-linked-stimer-repeated.log`. Manifest wejść:
+`/tmp/sauti-linked-stimer-inputs.json`. Równoległy Opus pozostaje poza etapem.

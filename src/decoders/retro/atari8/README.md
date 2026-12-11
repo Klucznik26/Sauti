@@ -7334,3 +7334,18 @@ The former joined-source filter-1 preamble is now a strict regression.
 Minimum-period joined STIMER and broad AUDCTL sequences still fail; exact
 scope and five-family validation are in
 [the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-zegar-filtru-niezależny-od-połączenia-źródła-2026-12-11).
+
+
+### Minimum-period linked STIMER and retriggers (2026-12-11)
+
+In the existing precise STIMER profile, a retained low waveform no longer
+starts a new linked high borrow after reset has begun. Fresh and repeated
+strobes are distinguished, and earlier write+4 IRQ cancellation edges survive
+retriggering. Already committed sound remains distinct from IRQ cancellation.
+Mandatory independent fingerprints and external C012294 sweeps cover both
+pairs/dividers, slow/fast timers, AUDF writes, filters and repeated/absorbed
+strobes. The former minimum-period failure is now a strict regression.
+
+Default profile selection is unchanged. Exact scope, five-family evidence
+and broad AUDCTL limitations remain in
+[the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-minimalny-okres-i-powtarzany-stimer-2026-12-11).
