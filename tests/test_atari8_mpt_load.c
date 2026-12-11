@@ -21,9 +21,53 @@ static void kernel(void)
     }
     printf("PASS: MPT pointer rebasing kernel: %u vector/tail/alignment/canary cases, all word values and null/sentinel distinction\n",cases);
 }
+static void memory_images(void)
+{
+    uint8_t input[4096],module[4096],bank_data[4096],bank_image[4096];
+    uint8_t *ram=malloc(65536u),*mapped=malloc(65536u);CHECK(ram&&mapped);
+    unsigned cases=0;uint64_t reads=0;
+    for(unsigned variant=0;variant<4;++variant)for(unsigned padded=0;padded<2;++padded)
+    for(unsigned extended=0;extended<2;++extended){
+        size_t size=mpt_load_fixture(input,padded!=0,extended!=0),bank_size=mpt_load_bank(bank_data);
+        for(unsigned i=0;i<37u;++i)bank_data[bank_size+i]=(uint8_t)(0xd5u^i);
+        bank_size+=37u;Atari8Mpt source;Atari8MptBank bank;Atari8MptLoadPlan plan;
+        CHECK(atari8_mpt_parse(input,size,(Atari8MptVariant)variant,&source)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_bank_parse(bank_data,bank_size,variant==ATARI8_MPT_MD1?ATARI8_MPT_D15:ATARI8_MPT_D8,&bank)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_load_plan(&source,variant>=ATARI8_MPT_MD1?&bank:NULL,&plan)==ATARI8_MPT_OK);
+        size_t count;CHECK(atari8_mpt_module_image(&source,plan.module_address,module,sizeof module,&count)==ATARI8_MPT_OK&&count==plan.module_file_size);
+        memset(ram,0xa5,65536u);memset(mapped,0,65536u);
+        memcpy(ram+plan.module_address,module+6,count-6u);memset(mapped+plan.module_address,1,count-6u);
+        if(plan.has_bank){
+            CHECK(atari8_mpt_bank_image(&bank,plan.bank_page,bank_image,sizeof bank_image,&count)==ATARI8_MPT_OK&&count==plan.bank_file_size);
+            memcpy(ram+plan.bank_address,bank_image,count);memset(mapped+plan.bank_address,1,count);
+        }
+        for(unsigned address=0;address<65536u;++address){uint8_t value=0x3c;
+            bool present=atari8_mpt_image_read(&plan,module,plan.has_bank?bank_image:NULL,(uint16_t)address,&value);
+            CHECK(present==(mapped[address]!=0));CHECK(value==(present?ram[address]:0x3c));++reads;}
+        uint8_t value=0x3c;Atari8MptLoadPlan bad=plan;bad.module_file_size=65543u;
+        CHECK(!atari8_mpt_image_read(&bad,module,bank_image,plan.module_address,&value)&&value==0x3c);
+        if(plan.has_bank){
+            bad=plan;bad.bank_address=plan.module_address;
+            CHECK(!atari8_mpt_image_read(&bad,module,bank_image,plan.module_address,&value)&&value==0x3c);
+            bad=plan;bad.bank_address=65535;bad.bank_file_size=2;
+            CHECK(!atari8_mpt_image_read(&bad,module,bank_image,65535,&value)&&value==0x3c);
+            CHECK(!atari8_mpt_image_read(&plan,module,NULL,plan.module_address,&value)&&value==0x3c);
+        }
+        ++cases;
+    }
+    size_t size=mpt_load_fixture(input,false,false),written;Atari8Mpt source;
+    CHECK(atari8_mpt_parse(input,size,ATARI8_MPT_MPT,&source)==ATARI8_MPT_OK);
+    uint16_t address=(uint16_t)(65536u-(source.end_address-source.load_address+1u));
+    CHECK(atari8_mpt_module_image(&source,address,module,sizeof module,&written)==ATARI8_MPT_OK);
+    Atari8MptLoadPlan top={0};top.module_address=address;top.module_file_size=written;uint8_t value=0;
+    CHECK(atari8_mpt_image_read(&top,module,NULL,65535,&value)&&value==module[written-1u]);
+    value=0x3c;CHECK(!atari8_mpt_image_read(&top,module,NULL,0,&value)&&value==0x3c);
+    free(ram);free(mapped);
+    printf("PASS: MPT physical images: %u layouts, %llu address checks; module payload, bank headers/samples/trailing bytes, all holes, no-bank, overlap/wrap/missing inputs and FFFF boundary\n",cases,(unsigned long long)reads);
+}
 int main(void)
 {
-    kernel();uint8_t source[4096],copy[4096],expected[4096],inplace[4096],bank_data[4096],bank_out[4096];
+    kernel();memory_images();uint8_t source[4096],copy[4096],expected[4096],inplace[4096],bank_data[4096],bank_out[4096];
     size_t bs=mpt_load_bank(bank_data);unsigned cases=0;
     for(unsigned kind=0;kind<4;++kind)for(unsigned padded=0;padded<2;++padded)
     for(unsigned extended=0;extended<2;++extended){

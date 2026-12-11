@@ -105,8 +105,10 @@ static bool read_guest(void *context,uint16_t address,uint64_t cycle,uint8_t *ou
 {
     const Guest *g=context;const Atari8MptMd1StreamConfig *c=&g->stream->config;
     if(c->guest_read)return c->guest_read(c->guest_context,address,cycle,out);
-    return atari8_mpt_md1_zero_page_read(&g->playback->zero_page,
-        &g->playback->run.sampler,address,out);
+    if(atari8_mpt_md1_zero_page_read(&g->playback->zero_page,
+        &g->playback->run.sampler,address,out))return true;
+    return atari8_mpt_image_read(&g->stream->plan,g->stream->module_image,
+        g->stream->bank_image,address,out);
 }
 static Atari8MptResult read_frames(const Atari8MptMd1Stream *s,Playback *p,
     int16_t (*out)[2],size_t capacity,size_t *produced)

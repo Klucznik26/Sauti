@@ -31,6 +31,15 @@ Atari8MptResult atari8_mpt_module_image(const Atari8Mpt *source,uint16_t address
     uint8_t *destination,size_t capacity,size_t *written);
 Atari8MptResult atari8_mpt_bank_image(const Atari8MptBank *source,uint8_t first_page,
     uint8_t *destination,size_t capacity,size_t *written);
+/* Physical read from complete canonical file images at the plan's addresses.
+ * Module payload excludes its six-byte file header. The complete bank image
+ * includes its 32-byte sample header and trailing input bytes. Images remain
+ * immutable/borrowed and must contain the plan's stated sizes. Reject range
+ * wrap, overlap, missing images and holes without modifying *value. No CPU,
+ * zero page, implicit RAM, stack or I/O model is added here. */
+bool atari8_mpt_image_read(const Atari8MptLoadPlan *plan,
+    const uint8_t *module_image,const uint8_t *bank_image,
+    uint16_t address,uint8_t *value);
 /* Internal LE word kernel. Nulls remain zero; nonzero words add delta
  * modulo 65536. The caller validates the actual relocation range. */
 void sauti_mpt_relocate_words(uint8_t *words,size_t count,uint16_t delta);

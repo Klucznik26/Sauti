@@ -59,6 +59,26 @@ Atari8MptResult atari8_mpt_bank_image(const Atari8MptBank *source,uint8_t page,
     for(unsigned i=0;i<32;++i)if(out[i])out[i]=(uint8_t)(out[i]-b.first_page+page);
     *written=size;return ATARI8_MPT_OK;
 }
+bool atari8_mpt_image_read(const Atari8MptLoadPlan *p,
+    const uint8_t *module,const uint8_t *bank,uint16_t address,uint8_t *value)
+{
+    if(!p||!module||!value||p->module_file_size<6u)return false;
+    size_t payload=p->module_file_size-6u;
+    if(payload>65536u-p->module_address)return false;
+    if(p->has_bank){
+        if(!bank||!p->bank_file_size||p->bank_file_size>65536u-p->bank_address)return false;
+        if(payload&&p->module_address<(uint32_t)p->bank_address+p->bank_file_size&&
+            p->bank_address<(uint32_t)p->module_address+payload)return false;
+    }
+    if(address>=p->module_address&&(size_t)(address-p->module_address)<payload){
+        *value=module[6u+address-p->module_address];return true;
+    }
+    if(p->has_bank&&address>=p->bank_address&&
+        (size_t)(address-p->bank_address)<p->bank_file_size){
+        *value=bank[address-p->bank_address];return true;
+    }
+    return false;
+}
 static bool bank_fits(unsigned page,unsigned pages,size_t size,unsigned module,unsigned end)
 {
     if(page<16u||page+pages>255u)return false;

@@ -30,7 +30,9 @@ typedef struct {
  * and scanlines (1..65535) is explicit, also on NTSC.
  * With no guest_read callback, cold MD1 zero page is owned: $00..$EB
  * copies initial_low_ram (or zero on cold start); $EC..$FF follows PLAY
- * and the live sampler. Other out-of-bank addresses remain unsupported.
+ * and the live sampler. Complete owned module payload/bank images also
+ * supply physical reads (including bank header/trailing bytes). Other
+ * addresses remain unsupported.
  * An explicit guest_read overrides this profile, with the old pure,
  * deterministic (context,address,absolute cycle) contract. Its context
  * and allocator context must outlive the stream, also during reset/seek.

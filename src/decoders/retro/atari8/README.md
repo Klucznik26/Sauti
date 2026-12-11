@@ -7455,3 +7455,20 @@ bank headers and the native stream without a guest replay trace, including
 nonzero workspace reads. Focused original-player and full MPT-family gates pass under
 ASan/UBSan/LSan in NASM and portable. Exact scope and limitations are in
 [the MPT plan](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-własna-strona-zerowa-i-żywy-workspace-2026-12-11).
+
+
+### MD1 physical reads from owned input images (2026-12-11)
+
+The default private MD1 guest reader now maps the owned canonical module
+payload and the complete bank image after zero page. The module's six-byte
+file header is excluded; the bank's descriptors, sample data and trailing
+bytes are included. Explicit callbacks retain priority. Missing regions
+still fail without modifying the output byte; stack, driver code and I/O
+remain open. Public MD1/MD2 integration is still pending.
+
+Tests cover every address for 16 layouts plus wrap/overlap/FFFF boundaries.
+An external ASAP comparison verifies 2204928 payload bytes over 4176 images.
+Image and focused original-MD1 gates pass under ASan/UBSan/LSan in NASM and
+portable. This mapping evidence does not establish whole-song playback
+through the remaining unknown memory regions. Exact scope is in
+[the MPT plan](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-fizyczne-odczyty-posiadanych-obrazów-wejścia-2026-12-11).

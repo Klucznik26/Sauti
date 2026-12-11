@@ -13,7 +13,7 @@ int main(void)
 {
     const char *names[]={"fixture.mpt","fixture.mpd","fixture.md1","fixture.md2"};
     const unsigned bases[]={0,0x1000,0x4000,0x9000,0xf000};
-    uint8_t input[4096],output[4096];unsigned cases=0;
+    uint8_t input[4096],output[4096];unsigned cases=0;uint64_t reads=0;
     for(unsigned variant=0;variant<4;++variant)for(unsigned padded=0;padded<2;++padded)
     for(unsigned extended=0;extended<2;++extended){
         size_t size=mpt_load_fixture(input,padded!=0,extended!=0);Atari8Mpt module;
@@ -30,9 +30,16 @@ int main(void)
                 fprintf(stderr,"ASAP transfer mismatch variant=%u padded=%u extended=%u address=%04x size=%zu expected=%d\n",
                     variant,padded,extended,address,written,ASAPWriter_GetOutputLength(writer));return 1;
             }
+            Atari8MptLoadPlan plan={0};plan.module_address=(uint16_t)address;plan.module_file_size=written;
+            for(size_t byte=0;byte<written-6u;++byte){uint8_t value=0;
+                CHECK(atari8_mpt_image_read(&plan,output,NULL,(uint16_t)(address+byte),&value)&&value==expected[6u+byte]);++reads;}
+            uint8_t value=0xa5;
+            if(address)CHECK(!atari8_mpt_image_read(&plan,output,NULL,(uint16_t)(address-1u),&value)&&value==0xa5);
+            if(address+written-6u<65536u)CHECK(!atari8_mpt_image_read(&plan,output,NULL,(uint16_t)(address+written-6u),&value)&&value==0xa5);
             ASAPWriter_Delete(writer);ASAPInfo_Delete(info);++cases;
         }
     }
     printf("PASS: native MPT-family relocation vs ASAP: %u byte-identical images; four variants, compact/padded and missing-row cases, shared/null pointers and 256 address phases\n",cases);
+    printf("PASS: physical module reads vs ASAP serialized payload: %llu bytes; file header excluded and gaps unchanged\n",(unsigned long long)reads);
     return 0;
 }

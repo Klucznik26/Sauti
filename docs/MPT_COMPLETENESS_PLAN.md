@@ -3459,3 +3459,52 @@ niezmienione podczas końcowych pomiarów. Porównanie oryginalnego CPU
 z natywnym playerem używa wspólnego POKEY; nie jest wzorcem analogowego
 DAC. Nie zaliczamy stosu, kodu drivera, I/O ani publicznych MD1/MD2.
 Końcowy snapshot z dokumentacją: `/tmp/sauti-md1-zero-page-final-inputs.json`.
+
+
+### MD1: fizyczne odczyty posiadanych obrazów wejścia (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — mapa posiadanych obrazów modułu i banku zweryfikowana z ASAP oraz konsumentem MD1 w NASM i portable; pozostała pamięć i integracja publiczna nadal otwarte.</span>
+
+Domyślny dostawca pamięci prywatnego strumienia MD1 po stronie zerowej
+korzysta teraz także z własnych kanonicznych obrazów modułu i banku.
+Moduł mapuje sam payload pod adresem załadowania — sześć bajtów nagłówka
+pliku nie należy do pamięci Atari. Bank mapuje cały plik od adresu
+nagłówka: 32 bajty deskryptorów, dane sampli i zachowane końcowe bajty.
+Jawny callback nadal ma wcześniejsze pierwszeństwo. Luki w mapie,
+stos, obraz drivera i I/O pozostają nieodtworzone, bez podstawiania zer.
+To dalsza prywatna integracja MD1, nie pełna pamięć Atari ani publiczny dekoder.
+
+`atari8_mpt_image_read` jest wspólnym, niemutującym czytnikiem obrazów
+rodziny MPT. Odrzuca zawijanie zakresu, nakładanie obrazów, brak wymaganych
+buforów i odczyty luk, zachowując bajt wyjściowy przy odmowie. Korzysta
+z rozmiarów plików planu; nie ogranicza banku do logicznych sampli.
+Nie alokuje pamięci ani nie zmienia mapy podczas odtwarzania. Strumień
+korzysta z obrazów skopiowanych już przy otwarciu, również po reset/seek.
+Sterowanie mapą pozostaje w C; odpowiednie dotychczasowe jądra muzyki
+pozostają w NASM/portable, bez mechanicznego przepisywania C.
+
+| Kontrola | Wynik / zakres |
+| --- | --- |
+| Mapa całej przestrzeni adresowej | 16 układów czterech wariantów rodziny, compact/padded i missing-row; 1 048 576 odczytów, wszystkie luki, brak banku, nagłówki/dane/trailing, ostatni bajt FFFF, odrzucenie kolizji/wrap/braku wejścia — PASS w NASM i portable pod ASan/UBSan/LSan. |
+| Niezależny ASAP | 4176 zgodnych obrazów; dodatkowo 2 204 928 bajtów fizycznego payloadu zgadza się z osobnym serializerem ASAP przy tych adresach. Sprawdza też granice luk i wyłączenie nagłówka pliku. PASS z sanitizerami w obu wariantach; ASAP i jego player nie są dołączone do produktu. |
+| Kontrole ujemne | Kompilujące się mutacje mapujące nagłówek pliku zamiast payloadu albo dopuszczające bajt za końcem modułu zawodzą w nowej jednostce. |
+| Własny strumień i oryginał MD1 | Skupiona bramka NASM z oryginałem przeszła, w tym 64 profile własnej pamięci bez replay. Portable również przeszło pod ASan/UBSan/LSan. To zachowanie wcześniejszego zakresu PCM; nowa mapa statycznych obrazów nie jest dowodem całych utworów przechodzących przez nieznany stos lub kod. |
+
+Nie zmieniono wspólnego POKEY/CPU/PCM, SAP/RMT, LZSS ani VGM. Ostatnia
+pełna bramka rodziny MPT dotyczy poprzedniego etapu; w tym etapie właściwe
+kontrole obejmują zmieniony loader i jego konsumenta MD1. Publiczne MD1/MD2,
+pełne pamięci i rzeczywiste całe utwory nadal pozostają otwarte.
+Równoległy Opus pozostaje poza zmianą.
+
+Logi: `/tmp/sauti-md1-image-memory-load-{nasm,portable}.log`,
+`/tmp/sauti-md1-image-memory-md1-{nasm,portable}.log`,
+`/tmp/sauti-md1-image-memory-{file-header,end}-mutant.log`.
+Manifest źródeł, testów i wzorców: `/tmp/sauti-md1-image-memory-inputs.json`.
+
+
+Końcowe bramki obrazów z ASAP i skupione MD1 z oryginalnym odtwarzaczem
+przeszły w NASM i portable pod ASan/UBSan/LSan. Wszystkie 376 zamrożonych
+wejść źródeł, testów i wzorców pozostały niezmienione podczas pomiarów.
+Próba FFFF sprawdza granicę czytnika obrazów; standardowy plan odtwarzania
+nadal rezerwuje I/O/ROM od D000 i nie emuluje urządzeń tym odczytem.
+Końcowy snapshot z dokumentacją: `/tmp/sauti-md1-image-memory-final-inputs.json`.
