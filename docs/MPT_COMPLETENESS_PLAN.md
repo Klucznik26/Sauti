@@ -3304,3 +3304,13 @@ regresji i nadal błędnych kombinacji STIMER/szybkiego powrotu zegara opisuje
 [plan RMT/SAP](RMT_COMPLETENESS_PLAN.md#rmtsappokey-propagacja-terminalnego-borrow-przy-zmianie-zegara-2026-12-11).
 Nie zmieniono API ani własności wejść MD1; pełna integracja MD1/MD2
 oraz wcześniejsze ograniczenia rodziny MPT pozostają otwarte.
+
+
+### Wspólny POKEY: diagnostyka szybkiego powrotu zegara (2026-12-11)
+
+Dodano osobną, nadal nieprzechodzącą macierz dwóch zmian zegara połączonej
+pary z odstępem 0…8 cykli. Osobno mierzy przebieg, zatrzaski i wybrane IRQST;
+wyniki i odrzucony prototyp opisuje
+[plan RMT/SAP](RMT_COMPLETENESS_PLAN.md#rmtsappokey-macierz-szybkiego-powrotu-zegara-2026-12-11).
+Kod produkcyjny i wcześniejsze dowody MPT nie zmieniły się w tym etapie;
+pełna integracja MD1/MD2 oraz pozostałe ograniczenia są nadal otwarte.

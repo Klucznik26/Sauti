@@ -7364,3 +7364,15 @@ Rapid return switches and STIMER intersecting filter sampling still have
 explicit failing diagnostics; broad pair-joining remains incomplete. Exact
 scope and five-family evidence are in
 [the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-propagacja-terminalnego-borrow-przy-zmianie-zegara-2026-12-11).
+
+
+### Rapid linked-clock return diagnostic (2026-12-11)
+
+The separate external-reference probe `probe_atari8_pokey_clock_return_reference`
+measures both return directions after 0..8 intervening clocks. It reports
+raw outputs, filter latches and selected IRQST differences separately over
+fixed windows, including writes without an intervening clock. Diagnostic
+mode is observational; strict mode currently fails. No product code changed.
+
+Exact profiles, evidence, remaining failures and the rejected prototype are in
+[the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-macierz-szybkiego-powrotu-zegara-2026-12-11).

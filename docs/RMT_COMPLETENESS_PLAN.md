@@ -2170,3 +2170,91 @@ ze sprawdzonym prototypem po usunięciu komentarzy i białych znaków.
 Manifest wejść: `/tmp/sauti-terminal-inputs.json`; początkowa migawka:
 `/tmp/sauti-terminal-initial-inputs.json`. Równoległe zmiany Opus
 pozostają poza tym etapem.
+
+
+### RMT/SAP/POKEY: macierz szybkiego powrotu zegara (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — powtarzalna diagnostyka obu kierunków powrotu zegara, osobne pomiary przebiegu/filtrów/IRQ i tryb ścisły. Naprawa tych przełączeń nadal otwarta; rdzeń produkcyjny nie zmienił się w tym etapie.</span>
+
+`tests/probe_atari8_pokey_clock_return_reference.c` obejmuje po 328 320
+przypadków slow→fast→slow i fast→slow→fast. Każdy ma 512 cykli po pierwszym
+przełączeniu, także po wykryciu różnicy, łącznie 336 199 680 porównanych
+cykli. Preambuła używa tylko zapisów rejestrów: Init 64, konfiguracja
+połączonej pary/filtrów, wyjście z Init i STIMER, rozgrzanie przez dwa
+wolne okresy źródła z dodatkowym zapasem. Nie wstrzykuje liczników ani
+innych stanów wewnętrznych z referencji do Sauti.
+
+Zakres: obie pary i dzielniki, osiem zniekształceń, niski AUDF
+0/1/7/31/255, wysoki 0/1, 114 kolejnych faz preambuły oraz powrót po
+0…8 cyklach. **Zero oznacza dwa zapisy AUDCTL bez wykonania cyklu między
+nimi**, nie powrót na następnej krawędzi. Para pozostaje połączona, dzielnik
+wolny się nie zmienia, a między przełączeniami nie zapisuje się AUDF ani
+STIMER. To osobny zakres od błędnej kombinacji STIMER/filtru 2 opisanej
+wyżej. Wszystkie cztery surowe wyjścia i oba zatrzaski są sprawdzane na
+każdym cyklu. IRQST porównuje bity 1/2 dla pierwszej pary albo IRQ4 dla
+drugiej; nie jest to dowód wszystkich źródeł IRQ ani latencji IRQEN na pinie.
+
+| Kierunek | Przypadki z różnicą surowego przebiegu | Z różnicą zatrzasku | Z różnicą wybranego IRQST |
+| --- | --- | --- | --- |
+| slow→fast→slow | 1670 | 1043 | 2768 |
+| fast→slow→fast | 9841 | 3349 | 8296 |
+| slow→fast→slow, tylko zerowy odstęp | 430 | 289 | 640 |
+| fast→slow→fast, tylko zerowy odstęp | 3690 | 1185 | 3320 |
+
+Każdy z dwóch pierwszych wierszy dotyczy 328 320 prób; podzbiór zerowego
+odstępu ma po 36 480. Kolumny są niezależne, mogą dotyczyć tych samych
+przypadków i nie wolno sumować ich jako liczby błędnych wejść. Liczba
+opisuje przypadki z co najmniej jedną różnicą, nie liczbę błędnych cykli.
+Długie wolne okresy wysokiego bajtu nie zawsze mieszczą się w oknie 512
+cykli; wynik nie jest akceptacją pełnych utworów ani analogowego PCM.
+
+<span style="color: red;">błąd 2026-12-11 — szybki powrót zegara nadal
+narusza przebieg, próbki filtrów i wybrane momenty IRQST w zakresie powyższej
+macierzy, także bez odstępu cyklu między zapisami.</span> Dwie różne
+sytuacje wymagają zachowania: niski impuls może jeszcze oczekiwać na wyjście,
+a wysoki carry może już czekać na swój własny reload/pobranie AUDF. Po
+powrocie trzeba zachować obie zależności oraz wiedzę, czy minął cykl od
+poprzedniego zapisu. Nie wystarcza zresetowanie timerów lub jedno wspólne
+przesunięcie licznika.
+
+Prototyp poza drzewem produkcyjnym rozpoznający dodatkowe stany carry
+zmniejszył liczby slow→fast→slow do 464/423/464, a podzbioru zerowego
+odstępu do 176/151/176; odwrotny kierunek pozostał bez poprawy. To wynik
+pełnej tej samej macierzy w zoptymalizowanym porównaniu, nie zatwierdzona
+implementacja. Pierwsze błędy nadal występują dla AUDF=1/0 przy zerowym
+odstępie, a poprawienie wyjścia nie dowodzi właściwego IRQ. Prototyp nie
+został włączony do produktu ani użyty jako wzorzec testu. Dalsza praca
+powinna rozdzielić powrót bez cyklu od powrotu z rozpoczętym borrow/reload,
+z porównaniem próbek AUDF i IRQST obok waveform. To kierunek diagnozy,
+nie deklaracja ukończonego rozwiązania.
+
+`--diagnostic` raportuje różnice i zwraca zero po poprawnie wykonanej
+obserwacji; **nie oznacza PASS**. `--strict` wykonuje identyczny zakres i
+zwraca 1, jeśli występuje choć jedna różnica. Oba tryby raportują pierwszą
+różnicę każdej kategorii i kierunku wraz z kompletnym profilem wejścia.
+Preambuła niezgodna przed przełączeniem, nieobsługiwany zapis albo błędne
+argumenty kończą próbę kodem 2. Pełny przebieg diagnostyczny przeszedł pod
+ASan/UBSan/LSan bez błędów narzędziowych i daje identyczne raporty jak
+zoptymalizowana kompilacja; to potwierdza wykonanie pomiaru, nie poprawność
+błędnych przełączeń. Tryb strict zwrócił oczekiwany kod 1 i te same liczby. Ta znana, nieprzechodząca macierz jest
+uruchamiana osobno, nie dopisana jako zielona pozycja standardowej bramki.
+Przykład kompilacji z osobno dostarczonym C012294, z katalogu projektu:
+
+```sh
+cc -std=c11 -pedantic -Wall -Wextra -Werror -O2 \
+  -I"$RMT_POKEY_REFERENCE_DIR" \
+  tests/probe_atari8_pokey_clock_return_reference.c \
+  "$RMT_POKEY_REFERENCE_DIR/c012294.c" \
+  src/decoders/retro/atari8/atari8_pokey.c -lm -o /tmp/sauti-clock-return
+/tmp/sauti-clock-return --diagnostic
+/tmp/sauti-clock-return --strict
+```
+
+Nie zmieniono źródeł dekoderów, wspólnego POKEY/CPU/PCM ani dotychczasowych
+runnerów. Nie powtarzano bramek pięciu rodzin dla samej nowej diagnostyki;
+wyniki `2f7b3781` pozostają dowodami niezmienionego produktu. C012294 nie
+jest dołączony do projektu. Logi: `/tmp/sauti-clock-return-baseline.log`,
+`/tmp/sauti-clock-return-strict.log`, `/tmp/sauti-clock-return-asan.log`
+oraz osobny odrzucony prototyp `/tmp/sauti-clock-return-prototype-audit.log`.
+Manifest: `/tmp/sauti-clock-return-inputs.json`. Równoległy Opus pozostaje
+poza etapem. Cel pięciu rodzin jest nadal aktywny.
