@@ -1927,14 +1927,15 @@ dowodzi poprawności całej sekwencji. Ten pomiar pozostaje jawny obok
 węższych pozytywnych dowodów. Terminalne borrow, inne zmiany routingu,
 serial/two-tone i wcześniejsze ograniczenia pełnych nagrań nadal wymagają pracy.
 
-<span style="color: red;">błąd 2026-12-11 — osobna preambuła filtru 1
-z połączonym źródłem rozchodzi się już przed przełączeniem zegara.</span>
-Odtworzenie: Init 64, AUDCTL=`14`, AUDF pary 1/2=`1/0`, pozostałe AUDF=`7`,
+<span style="color: #006A4E;">wykonane 2026-12-11 — wcześniejszy błąd
+preambuły filtru 1 z połączonym źródłem naprawiono w następnym etapie.</span>
+[Zakres naprawy](#rmtsappokey-zegar-filtru-niezależny-od-połączenia-źródła-2026-12-11).
+Historyczna próba odtworzenia: Init 64, AUDCTL=`14`, AUDF pary 1/2=`1/0`, pozostałe AUDF=`7`,
 AUDC kanału 1=`0F`, pozostałych=`AF`, wyjście z Init i dokładny STIMER.
-Pierwsza różnica zatrzasku występuje na 444. cyklu (`1/0`). Opcja
-`--joined-filter1-diagnostic` nowego oracle ujawnia ten przypadek;
-nie jest zaliczana do zielonej macierzy przełączania. Filtr 2 ma odrębne
-pozytywne pokrycie opisane w tabeli.
+Pierwsza różnica zatrzasku występowała na 444. cyklu (`1/0`). Opcja
+`--joined-filter1-diagnostic` zachowuje obserwacyjną próbę, a nowa
+`--joined-filter1-test` jest ścisłą regresją. W powyższym historycznym etapie
+przypadek był poza zieloną macierzą; następny etap obejmuje już oba filtry.
 
 Nowy test `tests/test_atari8_pokey_linked_pulse.c` jest obowiązkową częścią
 `tests/run_atari8_pokey_clock_tests.sh`, już wywoływanej przez bramkę RMT.
@@ -1949,3 +1950,71 @@ Logi: `/tmp/sauti-linked-pulse-final-*.log`, końcowy oracle
 `/tmp/sauti-linked-pulse-diagnostic.json`, `/tmp/sauti-linked-pulse-wide-final.log`
 i `/tmp/sauti-linked-pulse-filter1-final.log`. Manifest wejść:
 `/tmp/sauti-linked-pulse-inputs.json`. Równoległy Opus pozostaje poza etapem.
+
+
+### RMT/SAP/POKEY: zegar filtru niezależny od połączenia źródła (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — filtry z niezależnym zegarem kanałów 3/4 zachowują próbkowanie przy połączonym źródle 1/2, zmianie połączenia i STIMER; nieterminalne wolne impulsy zachowane w obu kierunkach łączenia obu par. Pełne AUDCTL nadal otwarte.</span>
+
+`independent_filter_timing` bada teraz połączenie **zegara** filtru, czyli
+pary 3/4. Połączenie źródła 1/2 nie wyłącza próbkowania ani nie kasuje
+historii zegara. Także STIMER nie unieważnia tej historii zależnie od
+szybkiego/wolnego trybu źródła. Dotychczasowy wybór próbki sprzed resetu
+na krawędzi STIMER oraz wykluczenie końcowego reloadu pozostają. Połączony
+zegar 3/4, eksperymentalny slow IRQ i two-tone zachowują osobne ścieżki;
+nie zadeklarowano ich pełnej poprawności.
+
+Test zmiany źródła ujawnił ponadto brak impulsu w `relink_slow_timers`.
+Gdy nieterminalny wolny impuls już fizycznie zadziałał, a do modelowanej
+krawędzi pozostało 1…4 cykle, przed połączeniem zmniejszył też niezależny
+wysoki bajt. Po połączeniu trzeba uwzględnić to jako dodatkowe odliczenie 256
+jednostek; po rozdzieleniu ten stary impuls nie może ponownie zmniejszyć
+wysokiego licznika. Reguła dotyczy obu par. Jest ograniczona do stabilnego
+zegara i pipeline, bez jednoczesnej zmiany dzielnika, Init, STIMER, two-tone
+lub zachowanych zdarzeń borrow/reload. Terminalne przypadki nie są objęte
+tą korektą. To zmiany sterowania stanem w C; nie przepisywano istniejącego
+C na NASM.
+
+| Kontrola | Wynik / zakres |
+| --- | --- |
+| Obowiązkowe golden profiles | 352 konfiguracje PAL/NTSC, 32 121 600 porównanych cykli. Niezależne odciski C012294 obejmują na każdym cyklu cztery surowe wyjścia, oba zatrzaski i ważony poziom cyfrowy: stałe połączone źródło, zmianę jego połączenia, STIMER z szybkim zegarem filtru oraz długie ogony łączenia/rozdzielania obu par. Ogony mają horyzont wyznaczony ze stałych wejścia, nie z przewidywanego stanu natywnego. |
+| Steady source | 2560 konfiguracji, 37 252 096 cykli; oba dzielniki, szybkie/wolne źródło i zegar kanału 3, osiem zniekształceń, niski AUDF 0/1/7/31/255, wysoki 0/1, zegary 0/1/7/31. Okno obejmuje dwa okresy źródła i zapas. |
+| Zmiana źródła | 103 296 przypadków po 256 cykli: łączenie i rozdzielanie, 114 kolejnych faz preambuły, oba dzielniki i tryby zegara filtru, osiem zniekształceń. Wyjściowy stan wyklucza terminalne/liczone już borrow; porównywane są cztery wyjścia i oba zatrzaski. To ograniczone okno propagacji, nie pełne utwory. |
+| Pełne ogony relink | Osobne 706 przypadków obu par i kierunków, 87 779 840 cykli: pełne początkowe odliczanie oraz dwa późniejsze przeładowania wysokiego bajtu. Czysty ton ujawnia każdą krawędź timera. |
+| STIMER, filtr, AUDF | 831 744 przypadki, 106 463 232 cykle; 114 faz, wyłączenie pojedynczego lub obu filtrów i ponowne włączenie po 1/2/4/7 cyklach, zapisy AUDF zegarów oraz STIMER. AUDF źródła 0/1 i wysoki bajt 0/1; STIMER jest pozytywnie sprawdzany dla źródła 1/1. Minimalny przypadek 0/0 ma osobną nadal niepoprawną diagnostykę poniżej. |
+| Rozszerzenie poprzedniej bramki | Dawniej wyłączony filtr 1 w macierzy slow→fast jest teraz objęty: 5824 preambuły, 267 904 przypadki i 411 500 544 cykle — PASS. Dokładna dawna preambuła błędu przechodzi 1114 cykli ścisłego porównania. |
+| Regresje i sanitizery | Pełne samowystarczalne bramki RMT, SAP, LZSS POKEY, VGM POKEY oraz MPT NASM i portable — PASS pod ASan/UBSan/LSan. Nowe golden profiles i wszystkie cztery dodatkowe macierze również przeszły z sanitizerami. Nie powtarzano wszystkich dawnych wielomiliardowych macierzy. |
+| Rzeczywiste RMT i Acid | Te same 59 prefiksów po 1 773 447 cykli PAL, ręczne wyrównanie 3/30: przed i po 59 zerowych wektorów surowych wyjść i zatrzasków względem C012294. Osobno osiem oryginalnych prób AcidSAP/Acid800 po 228 faz PAL/NTSC — PASS z sanitizerami. Prefiksy nie są dowodem poprawności całych utworów ani analogowego PCM. |
+| Kontrole ujemne | Kompilujące się wersje ze starym rdzeniem, kasowaniem historii przy połączeniu źródła, dawnym guardem STIMER oraz osobno utratą impulsu przy łączeniu/rozdzielaniu zawodzą w odpowiednich grupach golden testu. |
+
+Dodatkowo na końcowym rdzeniu przeszły dotychczasowe pending-filter
+(675 808 przypadków / 21 625 856 cykli) i fast-source STIMER-phase
+(14 592 przypadki / 7 296 000 cykli). Osobne zoptymalizowane powtórzenie
+macierzy zdarzeń dla niepołączonego źródła także daje 831 744 zgodne
+przypadki; nie jest liczone jako dodatkowy przebieg ASan.
+
+<span style="color: red;">błąd 2026-12-11 — pełne sekwencje zmian AUDCTL
+nadal nie są poprawne.</span> Szeroka diagnostyka łączenia od resetu bez
+STIMER poprawiła się z 308 430 do 210 804/1 560 000 różnic, lecz nadal nie
+jest PASS. Osobna diagnostyka przełączania zegara połączonej pary pozostaje
+na 799 698/1 560 000. To nie jest poprawność całego POKEY ani odbiór
+analogowego PCM, pełnych nagrań, pętli i podutworów.
+
+<span style="color: red;">błąd 2026-12-11 — źródło połączonej pary na
+minimalnym okresie i późniejszy STIMER nadal daje błędny surowy przebieg.</span>
+Próba: Init 64, AUDCTL=`16`, wszystkie AUDF=`0`, AUDC źródła=`0F`, zegarów
+=`AF`, wyjście z Init i STIMER, preambuła 1085, drugi STIMER. Pierwsza różnica
+surowych wyjść jest przy +7 zarówno przed, jak i po tym etapie. Opcja
+`--minimum-stimer-diagnostic` nowego oracle zachowuje ten przypadek; nie
+jest zaliczana do pozytywnej akceptacji filtru.
+
+Testy: `tests/test_atari8_pokey_joined_source.c` (obowiązkowe) oraz
+`tests/probe_atari8_pokey_joined_source_reference.c` (osobno dostarczony
+C012294). Oba są w bramce `tests/run_atari8_pokey_clock_tests.sh`, już
+wywoływanej z bramki RMT. Binariów referencji ani muzyki nie dołączono
+do produkcji. Logi: `/tmp/sauti-joined-source-final-*.log`,
+`/tmp/sauti-joined-source-corpus.{log,json}`, `/tmp/sauti-joined-source-acid-final.log`,
+`/tmp/sauti-joined-source-wide-{before,after}.log`,
+`/tmp/sauti-joined-source-clock-wide.log` oraz
+`/tmp/sauti-joined-source-minimum-{before,after}.log`.
+Manifest wejść: `/tmp/sauti-joined-source-inputs.json`.

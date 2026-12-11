@@ -3272,3 +3272,14 @@ niepoprawnych diagnostyk opisuje
 [plan RMT/SAP](RMT_COMPLETENESS_PLAN.md#rmtsappokey-impuls-slow-fast-w-połączonej-parze-2026-12-11).
 Nie zmieniono własności wejść, harmonogramu ani API prywatnego strumienia
 MD1; otwarte zadania MD1/MD2 i całych nagrań pozostają aktualne.
+
+
+### Wspólny POKEY: połączone źródło i zegar filtru (2026-12-11)
+
+Poprawiono próbkowanie filtru przy połączonym źródle, historię jego zegara
+podczas zmiany połączenia/STIMER oraz zachowanie nieterminalnych impulsów
+podczas łączenia i rozdzielania wolnych par. Zakres nowych regresji oraz
+nadal niepoprawne przypadki opisuje
+[plan RMT/SAP](RMT_COMPLETENESS_PLAN.md#rmtsappokey-zegar-filtru-niezależny-od-połączenia-źródła-2026-12-11).
+Nie zmieniono API ani własności wejść MD1; pełne MD1/MD2 i wcześniejsze
+pozostałe ograniczenia rodziny MPT są nadal otwarte.

@@ -1,8 +1,7 @@
 /* Optional independent clock-only switch matrix. C012294 is supplied
  * separately, not bundled. Standard Init/STIMER preambles, no injected
  * counters. Covers nonterminal pulses in flight; terminal borrows remain
- * separate. Filter 2 is included for pair 3/4. The joined-source filter-1
- * preamble is a known independent limitation and is not accepted here. */
+ * separate. Both filters are included for their respective pairs. */
 #include "c012294.h"
 #include "../src/decoders/retro/atari8/atari8_pokey.h"
 #include <stdlib.h>
@@ -12,12 +11,12 @@ static void write_both(ad_pokey *r,Atari8Pokey *p,unsigned reg,unsigned value){a
 static int equal(const ad_pokey *r,const Atari8Pokey *p,unsigned low,unsigned filter){return r->out[low]==p->output[low]&&r->out[low+1]==p->output[low+1]&&(!filter||r->highpass_latch[filter-1]==p->filter_latch[filter-1]);}
 int main(int argc,char **argv){
 int diagnostic=argc==2&&!strcmp(argv[1],"--joined-filter1-diagnostic");
-if(argc!=1&&!diagnostic)return 2;
+int single=diagnostic||(argc==2&&!strcmp(argv[1],"--joined-filter1-test"));
+if(argc!=1&&!single)return 2;
 unsigned freq[]={0,1,7,31,255},changed[]={0,1,7,255},cases=0,bases=0;unsigned long long clocks=0;
 for(unsigned slow=0;slow<2;slow++)for(unsigned low=0;low<4;low+=2)for(unsigned mode=0;mode<8;mode++)
 for(unsigned f=0;f<5;f++)for(unsigned high=0;high<2;high++)for(unsigned filter=0;filter<2;filter++){
- if(diagnostic&&(slow||low||mode||f!=1u||high||!filter))continue;
- if(filter&&!low&&!diagnostic)continue;
+ if(single&&(slow||low||mode||f!=1u||high||!filter))continue;
  ad_pokey br;Atari8Pokey bp;ad_pokey_init(&br,1773447,48000);atari8_pokey_reset(&bp,0);bp.experimental_stimer=1;
  write_both(&br,&bp,15,0);ad_pokey_advance(&br,64);atari8_pokey_step(&bp,64);
  unsigned ctl=(low?8:16)|slow|(filter?(low?2:4):0),latch=filter?(low?2:1):0;
@@ -29,7 +28,7 @@ for(unsigned f=0;f<5;f++)for(unsigned high=0;high<2;high++)for(unsigned filter=0
   if(!equal(&br,&bp,low,latch)){
    if(diagnostic){printf("DIAGNOSTIC: joined-source filter 1 preamble: first mismatch at clock %u (no clock switch); Init 64, AUDF=1/0, AUDCTL=0x14, AUDC=0x0F/0xAF, source/clock AUDF=7; latch=%u/%u\n",t+1u,bp.filter_latch[0],br.highpass_latch[0]);return 0;}
    fprintf(stderr,"preamble fail low%u slow%u mode%u f%u high%u filter%u t%u\n",low,slow,mode,freq[f],high,filter,t);return 2;}
-  if(t<1000)continue;
+  if(single||t<1000)continue;
   unsigned period=slow?114:28,phase=slow?bp.phase114:bp.phase28,d=(period-phase)%period;
   if(d<1||d>4||bp.counter[low]<=1||bp.counter[low]>256||bp.counter[low+1]<bp.counter[low]||(bp.counter[low+1]-bp.counter[low])%256||bp.fast_borrow[low]||bp.fast_borrow[low+1]||bp.slow_high_delay[low+1]||bp.slow_pair_event[low+1])continue;
   ++bases;
@@ -45,4 +44,6 @@ for(unsigned f=0;f<5;f++)for(unsigned high=0;high<2;high++)for(unsigned filter=0
   }
  }
 }
+if(single){puts("PASS: former joined-source filter 1 preamble: 1114 clocks, exact waveform/latch comparison");return 0;}
+if(!bases||!cases)return 2;
 printf("PASS: linked slow-to-fast pulse preservation: %u preambles, %u cases, %llu waveform/latch clocks; both pairs/dividers, eight distortions, AUDF writes and STIMER; terminal low borrows excluded\n",bases,cases,clocks);return 0;}

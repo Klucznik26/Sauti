@@ -7319,3 +7319,18 @@ The broad reset diagnostic still fails and its aggregate mismatch count
 increased; this change does not establish full AUDCTL correctness. Exact
 scope, five-family verification and outstanding errors are recorded in
 [the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-impuls-slow-fast-w-połączonej-parze-2026-12-11).
+
+
+### Joined source with independent filter clocks (2026-12-11)
+
+Joining source channels 1/2 no longer disables early sampling driven by
+independent clock channels 3/4. Source routing and STIMER preserve clock
+history. Stable nonterminal slow pulses are also preserved when joining or
+separating either timer pair. Mandatory independent fingerprints and optional
+C012294 sweeps cover raw waveforms, latches, digital levels, source changes,
+STIMER, filter cancellation and long relink tails.
+
+The former joined-source filter-1 preamble is now a strict regression.
+Minimum-period joined STIMER and broad AUDCTL sequences still fail; exact
+scope and five-family validation are in
+[the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-zegar-filtru-niezależny-od-połączenia-źródła-2026-12-11).

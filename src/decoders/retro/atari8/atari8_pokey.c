@@ -65,11 +65,11 @@ static bool filter_enabled(uint8_t ctl, unsigned ch)
     return (ctl & (ch == 0 ? 4u : 2u)) != 0;
 }
 
-/* Independent source clocks do not disable early filter sampling.
- * Linked pairs retain their separate timing paths. */
+/* Filter clocks are channels 3/4. Linking source channels 1/2 does not
+ * change that clock pipeline. Linked clock channels retain separate paths. */
 static bool independent_filter_timing(const Atari8Pokey *p)
 {
-    return !(p->audctl&0x18u) && !p->experimental_slow_irq &&
+    return !(p->audctl&0x08u) && !p->experimental_slow_irq &&
         (p->skctl&3u) && (p->skctl&0x88u)!=0x88u;
 }
 
@@ -118,19 +118,37 @@ static void restart_timers(Atari8Pokey *p)
 
 /* Convert the aggregate slow linked countdown to or from the two
  * independent 8-bit countdowns, preserving both timer phases. */
-static bool relink_slow_timers(Atari8Pokey *p, unsigned low, bool joining)
+static bool relink_slow_timers(Atari8Pokey *p, unsigned low, uint8_t old, bool joining)
 {
     uint32_t lo=p->counter[low], hi=p->counter[low+1];
     if (p->experimental_slow_irq || p->stimer_delay || p->fast_borrow[low] ||
         p->fast_borrow[low+1] || (low==2u && (p->skctl&0x10u)) ||
         !lo || lo>256u || !hi)
         return false;
+    unsigned distance=slow_edge_distance(p,old);
+    /* The physical slow pulse precedes the modeled edge by four clocks.
+     * Only convert a nonterminal pulse with stable clock/pipeline state. */
+    bool counted=distance>0u&&distance<=4u&&lo>1u&&
+        !((old^p->audctl)&1u)&&(p->skctl&3u)&&(p->skctl&0x88u)!=0x88u&&
+        !p->initial_poly_delay&&!p->mux_active&&!p->borrow_skip_slow[low]&&
+        !p->borrow_skip_slow[low+1]&&!p->slow_high_delay[low+1]&&!p->slow_pair_event[low+1];
+    for(unsigned ch=low;ch<=low+1u;++ch)
+        if(p->slow_reload_delay[ch]||p->deferred_join_event[ch]||p->unjoin_delayed_high[ch]||
+            p->join_pending_borrow[ch]||p->join_preserve_low[ch]||p->join_late_low[ch]||
+            p->join_last_low[ch]||p->slow_fast_capture[ch]||p->unjoin_last_low[ch]||
+            p->unjoin_wrap_low[ch])counted=false;
     if (joining) {
         if (hi>256u) return false;
         p->counter[low+1]=(hi-1u)*256u+lo;
+        /* Before joining, this pulse counted the independent high byte
+         * too. The delayed joined edge will only count the low byte. */
+        if(counted&&hi>1u)p->counter[low+1]-=256u;
     } else {
         if (hi<lo || (hi-lo)%256u || (hi-lo)/256u>=256u) return false;
         p->counter[low+1]=(hi-lo)/256u+1u;
+        /* The old joined pulse did not count the high byte independently;
+         * do not give it that pulse after separating the timers. */
+        if(counted)p->borrow_skip_slow[low+1]=true;
     }
     return true;
 }
@@ -307,7 +325,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
             p->audctl = value;
             /* Channel 3 clocks filter 1; changing its clock invalidates
              * that pipeline. Source clock changes preserve filter samples. */
-            if (changed&0x18u) p->filter_timing_history[0]=p->filter_timing_history[1]=0;
+            if (changed&0x08u) p->filter_timing_history[0]=p->filter_timing_history[1]=0;
             else if (changed&0x20u) p->filter_timing_history[0]=0;
             /* STIMER has captured AUDF at T+3; its T+4 reload uses the
              * clock mode selected on that final clock. */
@@ -345,7 +363,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 uint8_t link_bit=ch ? 0x08u : 0x10u;
                 if ((changed&link_bit) &&
                     (((old|value)&clock_bit) ||
-                     !relink_slow_timers(p,ch,(value&link_bit)!=0))) {
+                     !relink_slow_timers(p,ch,old,(value&link_bit)!=0))) {
                     unsigned distance=slow_edge_distance(p,old);
                     if ((value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
                         !p->experimental_slow_irq && !p->stimer_delay &&
@@ -974,13 +992,11 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         /* An early latch sample belongs only to the next timer event. */
         uint8_t filter_early=p->filter_early;
         p->filter_early=0;
-        /* Track routing stability separately for the two filter pairs.
-         * A slow timer's routing stays stable through STIMER. A fast
-         * filter clock retains its guard when the source timer is slow. */
+        /* Track filter-clock routing stability. STIMER and changes to
+         * source channels do not invalidate a committed filter pulse. */
         for (unsigned low=0;low<2u;++low)
             p->filter_timing_history[low]=(p->filter_timing_history[low]<<1) |
-                (independent_filter_timing(p) &&
-                 (!p->stimer_delay || !fast_timer(p->audctl,low+2u) || fast_timer(p->audctl,low)));
+                independent_filter_timing(p);
         /* A disabled filter forces its latch high on the next clock.
          * Otherwise approximate filter propagation by two full cycles. */
         for (unsigned ch = 0; ch < 2; ++ch) {
@@ -1318,9 +1334,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             for (unsigned ch=0;ch<2u;++ch) {
                 if (!independent_filter_timing(p)) continue;
                 unsigned high=ch+2u;
-                /* Two independent fast timers retain their committed sample
-                 * through STIMER; a slow source keeps the existing guard. */
-                if (p->stimer_delay && fast_timer(p->audctl,high) && !fast_timer(p->audctl,ch)) continue;
+                /* An independent clock retains its committed sample through
+                 * STIMER, regardless of the source clock or pairing. */
                 bool committed=p->fast_borrow[high]==1u && p->fast_borrow_real[high];
                 bool next=committed || (!p->fast_borrow[high] && (fast_timer(p->audctl,high) ?
                     p->counter[high]==1u : ((p->mux_active ? (p->mux_pipeline&1u)!=0u :
