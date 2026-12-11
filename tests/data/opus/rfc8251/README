@@ -1,0 +1,14 @@
+RFC 8251 Opus decoder test vectors (bitstream only)
+====================================================
+
+Source: https://opus-codec.org/docs/opus_testvectors-rfc8251.tar.gz
+(IETF: materials-98-codec-opus-newvectors-00.tar.gz)
+
+The `.bit` files are the opus_demo packet dump (big-endian length +
+range, then payload; length 0 is PLC). The matching `.dec` / `m.dec`
+16-bit PCM is not vendored (about 120 MiB). `make test-opus` decodes
+every packet with the in-house decoder and, when `libopus.so.0` is
+present, compares float PCM to libopus.
+
+SHA-1 of the `.bit` files matches RFC 8251 §11 for testvector01–05;
+the rest match the same archive.

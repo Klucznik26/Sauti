@@ -60,7 +60,7 @@ void sauti_opus_celt_pitch_downsample_asm(float *const x[2],float *x_lp,int len,
 }
 
 int sauti_opus_celt_pitch_search_asm(const float *x_lp,const float *y,int len,int max_pitch){
-    float x_lp4[DECODE_BUFFER/4],y_lp4[DECODE_BUFFER/4+64],xcorr[DECODE_BUFFER/4];
+    float x_lp4[DECODE_BUFFER/4]={0},y_lp4[DECODE_BUFFER/4+64]={0},xcorr[DECODE_BUFFER/4]={0};
     int best_pitch[2]={0,0},lag=len+max_pitch,offset;
     for(int j=0;j<len>>2;++j)x_lp4[j]=x_lp[2*j];
     for(int j=0;j<lag>>2;++j)y_lp4[j]=y[2*j];

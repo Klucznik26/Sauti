@@ -255,6 +255,7 @@ extern const maktabasauti_codec_t maktabasauti_tta_desc;          /* The True Au
 extern const maktabasauti_codec_t maktabasauti_mpc_desc;          /* Musepack SV7: modul strumieniowy (src/decoders/modern/maktabasauti_mpc.c) */
 extern const maktabasauti_codec_t maktabasauti_vorbis_desc;       /* Ogg Vorbis I: modul strumieniowy (src/decoders/modern/maktabasauti_vorbis.c) */
 extern const maktabasauti_codec_t maktabasauti_opus_desc;         /* Ogg Opus: modul (src/decoders/modern/opus/maktabasauti_opus.c) */
+extern const maktabasauti_codec_t maktabasauti_opus_webm_desc;    /* Opus in WebM/Matroska (A_OPUS) */
 extern const maktabasauti_codec_t maktabasauti_svx_desc;          /* Amiga IFF 8SVX: modul strumieniowy (src/decoders/retro/amiga/maktabasauti_svx.c) */
 extern const maktabasauti_codec_t maktabasauti_16sv_desc;         /* Amiga IFF 16SV: modul strumieniowy (src/decoders/retro/amiga/maktabasauti_16sv.c) */
 extern const maktabasauti_codec_t maktabasauti_maud_desc;         /* Amiga IFF MAUD: modul strumieniowy (src/decoders/retro/amiga/maktabasauti_maud.c) */
@@ -271,7 +272,7 @@ static const maktabasauti_codec_t *const legacy_ptrs[] = {
     &maktabasauti_mpt_desc,
     &maktabasauti_lzss_pokey_desc,
     &maktabasauti_pcm_wav_desc, &maktabasauti_voc_desc, &maktabasauti_pcm_aiff_desc, &maktabasauti_pcm_au_desc, &maktabasauti_aac_adts_desc /* ADTS: modul strumieniowy (src/decoders/modern/aac/maktabasauti_aac_adts.c) */, &maktabasauti_aac_mp4_desc /* MP4: modul indeksowany */, &maktabasauti_aac_loas_desc /* LOAS: modul strumieniowy */, &maktabasauti_aac_adif_desc /* ADIF: modul strumieniowy */, &maktabasauti_alac_desc, &maktabasauti_tta_desc, &maktabasauti_adpcm_desc, &maktabasauti_mpc_desc,
-    &maktabasauti_pcm_rawulaw_desc, &maktabasauti_pcm_rawalaw_desc, &maktabasauti_g726_wav_desc, &maktabasauti_g726_au_desc, &maktabasauti_g726_raw_desc, &maktabasauti_g7111_raw_desc, &maktabasauti_g7111_g192_desc, &maktabasauti_vorbis_desc, &maktabasauti_opus_desc, &codec_midi, &maktabasauti_flac_desc, &maktabasauti_dvs_avr_desc, &maktabasauti_dvs_dvsm_desc, &maktabasauti_svx_desc, &maktabasauti_16sv_desc, &maktabasauti_maud_desc, &maktabasauti_samp_desc, &maktabasauti_mod_desc, &maktabasauti_mod_wow_desc, &maktabasauti_rmt_desc, &maktabasauti_sap_desc, &codec_dtm, &codec_ym, &codec_mp3
+    &maktabasauti_pcm_rawulaw_desc, &maktabasauti_pcm_rawalaw_desc, &maktabasauti_g726_wav_desc, &maktabasauti_g726_au_desc, &maktabasauti_g726_raw_desc, &maktabasauti_g7111_raw_desc, &maktabasauti_g7111_g192_desc, &maktabasauti_vorbis_desc, &maktabasauti_opus_desc, &maktabasauti_opus_webm_desc, &codec_midi, &maktabasauti_flac_desc, &maktabasauti_dvs_avr_desc, &maktabasauti_dvs_dvsm_desc, &maktabasauti_svx_desc, &maktabasauti_16sv_desc, &maktabasauti_maud_desc, &maktabasauti_samp_desc, &maktabasauti_mod_desc, &maktabasauti_mod_wow_desc, &maktabasauti_rmt_desc, &maktabasauti_sap_desc, &codec_dtm, &codec_ym, &codec_mp3
 };
 
 const maktabasauti_codec_t *const *mks_legacy_codecs(size_t *count) {

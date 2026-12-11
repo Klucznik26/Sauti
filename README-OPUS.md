@@ -79,6 +79,9 @@ A host without `input_flags`, or with `MAKTABASAUTI_INPUT_SEEKABLE`, still
 slurps the file at open. A live host (flags present and not seekable) pulls
 Ogg pages on demand: `total_frames` is `UNKNOWN_LENGTH`, `STREAM_LIVE` is set,
 `seek`/`reset` return `E_NOT_SEEKABLE`, and `E_WOULD_BLOCK` is retryable.
+Demuxed Ogg bytes and consumed packet payloads are dropped, so `file` and
+`blob` stay O(page) on a long stream (`live_long` is 16 s). Packet metadata
+is kept (payload length set to 0) so granule accounting still works.
 
 Host option `opus.downmix` (`stereo` / `on` / `1` / `2`) folds family 1
 surround (Vorbis 3–8 channel order, ITU-R BS.775 coefficients: center and
@@ -87,5 +90,22 @@ Family 255 uses an even/odd equal-power fold of non-silent map entries.
 Default is off, so `surr_*` tests stay full-channel. `fill_info` then
 reports 2 channels and `LAYOUT_STEREO`.
 
-Outstanding work: bundle the portable library stack for OS-independent
-builds, and validate real-world Opus files.
+`make PORTABLE=1 OBJDIR=build_portable test-opus` (also `make test-opus-portable`)
+builds the same suite from the C twins in `src/portable/` with no NASM.
+`real_st` is a 0.5 s stereo mix encoded with default `opusenc --bitrate 96`
+(CELT FB); `real_speech` is 0.5 s mono `opusenc --speech --bitrate 24` (hybrid).
+References are `opusdec --float --rate 48000`.
+
+RFC 8251 decoder vectors live in `tests/data/opus/rfc8251/` (the 12 `.bit`
+opus_demo dumps; PCM `.dec` is not vendored). `make test-opus` decodes all of
+them and, when `libopus.so.0` is present, compares float output to libopus.
+
+WebM / Matroska Opus (`A_OPUS`) is a separate module (`maktabasauti_opus_webm_desc`,
+`sauti_opus_webm.asm`). CodecPrivate is OpusHead, CodecDelay is pre-skip in
+nanoseconds, DiscardPadding trims the end. SimpleBlock / Block packets (with
+Xiph, EBML and fixed lacing) feed the same decoder core. Fixtures are ffmpeg
+`-c:a copy` remuxes of the Ogg files (`celt_*`, `silk_*`, `hybrid_fb_st_10`,
+`real_st`, `surr_3`/`4`/`51`/`71`/`255`/`3_sil`); PCM is compared to the
+matching Ogg `.f32`. Probe score 90 when the prefix has EBML and `A_OPUS`
+(above AAC Matroska's 55). Live cluster pull is not in this slice: open slurps
+through `host->read`.

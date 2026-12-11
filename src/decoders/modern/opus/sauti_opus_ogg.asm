@@ -605,6 +605,140 @@ oerr:
     mov eax,esi
     ret
 
+; rdi=o. Live: drop demuxed file bytes and consumed blob payloads.
+trim_live:
+    push rbp
+    mov rbp,rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r13,rdi
+    cmp dword [r13+O_LIVE],0
+    je .leave
+    mov r14,[r13+O_DX_POS]
+    test r14,r14
+    jz .blob
+    mov r15,[r13+O_FILEN]
+    cmp r14,r15
+    jbe .fok
+    mov r14,r15
+.fok:
+    test r14,r14
+    jz .blob
+    mov rcx,r15
+    sub rcx,r14
+    mov rdi,[r13+O_FILE]
+    test rdi,rdi
+    jz .fset
+    mov rsi,rdi
+    add rsi,r14
+    test rcx,rcx
+    jz .fset
+    cld
+    rep movsb
+.fset:
+    sub r15,r14
+    mov [r13+O_FILEN],r15
+    mov qword [r13+O_DX_POS],0
+.blob:
+    mov r12,[r13+O_BLOBN]
+    cmp dword [r13+O_DX_ACC],0
+    je .noacc
+    cmp qword [r13+O_DX_ACCLEN],0
+    je .noacc
+    mov rax,[r13+O_DX_ACCOFF]
+    cmp rax,r12
+    jae .noacc
+    mov r12,rax
+.noacc:
+    mov rbx,[r13+O_PKT_I]
+.bloop:
+    cmp rbx,[r13+O_PKTN]
+    jae .bdone
+    mov rax,rbx
+    mov ecx,PKT_SIZE
+    mul rcx
+    add rax,[r13+O_PKTS]
+    cmp dword [rax+P_LEN],0
+    je .bnxt
+    mov rdx,[rax+P_OFF]
+    cmp rdx,r12
+    jae .bnxt
+    mov r12,rdx
+.bnxt:
+    inc rbx
+    jmp .bloop
+.bdone:
+    mov r14,[r13+O_BLOBN]
+    test r12,r12
+    jz .zcons
+    cmp r12,r14
+    jb .shift
+    mov qword [r13+O_BLOBN],0
+    cmp dword [r13+O_DX_ACC],0
+    je .zcons
+    mov qword [r13+O_DX_ACCOFF],0
+    jmp .zcons
+.shift:
+    mov rcx,r14
+    sub rcx,r12
+    mov rdi,[r13+O_BLOB]
+    test rdi,rdi
+    jz .setbn
+    mov rsi,rdi
+    add rsi,r12
+    test rcx,rcx
+    jz .setbn
+    cld
+    rep movsb
+.setbn:
+    sub r14,r12
+    mov [r13+O_BLOBN],r14
+    cmp dword [r13+O_DX_ACC],0
+    je .adj
+    sub qword [r13+O_DX_ACCOFF],r12
+.adj:
+    mov rbx,[r13+O_PKT_I]
+.aloop:
+    cmp rbx,[r13+O_PKTN]
+    jae .zcons
+    mov rax,rbx
+    mov ecx,PKT_SIZE
+    mul rcx
+    add rax,[r13+O_PKTS]
+    mov rdx,[rax+P_OFF]
+    cmp rdx,r12
+    jb .anxt
+    sub rdx,r12
+    mov [rax+P_OFF],rdx
+.anxt:
+    inc rbx
+    jmp .aloop
+.zcons:
+    xor ebx,ebx
+.zloop:
+    cmp rbx,[r13+O_PKT_I]
+    jae .leave
+    mov rax,rbx
+    mov ecx,PKT_SIZE
+    mul rcx
+    add rax,[r13+O_PKTS]
+    mov qword [rax+P_OFF],0
+    mov dword [rax+P_LEN],0
+    inc rbx
+    jmp .zloop
+.leave:
+    lea rsp,[rbp-40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
 ; rdi=o -> eax result
 sauti_opus_ogg_demux_asm:
     push rbp
@@ -1122,6 +1256,11 @@ sauti_opus_ogg_demux_asm:
     inc ebx
     jmp .svign
 .svignd:
+    cmp dword [r13+O_LIVE],0
+    je .svdone
+    mov rdi,r13
+    call trim_live
+.svdone:
     xor eax,eax
 .leave:
     lea rsp,[rbp-40]
@@ -1511,6 +1650,16 @@ sauti_opus_ogg_parse_link_asm:
     mul rcx
     mov r15,[r13+O_PKTS]
     add r15,rax
+    cmp dword [r15+P_LEN],0
+    jne .meta
+    mov rax,[r15+P_START]
+    mov ecx,[r15+P_HOLE]
+    add rax,rcx
+    mov ecx,[r15+P_DUR]
+    add rax,rcx
+    mov [r12],rax
+    jmp .hasg
+.meta:
     mov rdi,[r13+O_BLOB]
     add rdi,[r15+P_OFF]
     mov esi,[r15+P_LEN]
@@ -1528,6 +1677,7 @@ sauti_opus_ogg_parse_link_asm:
     add [r12],rax
     mov eax,[r15+P_LEN]
     add [r12+32],rax
+.hasg:
     cmp dword [r15+P_HASG],0
     je .next
     cmp qword [r12+16],0
@@ -2578,6 +2728,11 @@ sauti_opus_ogg_produce_asm:
     mov r12,rsp
     mov r13,rdi
 .loop:
+    cmp dword [r13+O_LIVE],0
+    je .ntrim
+    mov rdi,r13
+    call trim_live
+.ntrim:
     mov eax,[r13+O_LINK]
     imul eax,eax,LINK_SIZE
     movsxd rax,eax

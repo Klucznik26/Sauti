@@ -187,6 +187,46 @@ static void dx_save(Opus *o,size_t pos,int link,int expect_bos,int acc,int skipp
     o->dx_cut=cut;
 }
 
+/* Live streams drop demuxed Ogg bytes and consumed packet payloads so file/blob
+ * stay O(page) instead of growing with the whole input. Packet metadata is kept
+ * (len=0) so parse_link can still walk granules. */
+static void trim_live(Opus *o){
+    size_t i,keep,min_off,n;
+    if(!o->live)return;
+    if(o->demux_pos){
+        size_t pos=o->demux_pos;
+        if(pos>o->file_n)pos=o->file_n;
+        n=o->file_n-pos;
+        if(pos&&o->file){
+            if(n)memmove(o->file,o->file+pos,n);
+            o->file_n=n;
+            o->demux_pos=0;
+        }
+    }
+    keep=o->pkt_i;
+    min_off=o->blob_n;
+    if(o->dx_acc&&o->dx_acc_len&&o->dx_acc_off<min_off)min_off=o->dx_acc_off;
+    for(i=keep;i<o->pkt_n;i++){
+        if(o->pkts[i].len&&o->pkts[i].off<min_off)min_off=o->pkts[i].off;
+    }
+    if(min_off>=o->blob_n){
+        o->blob_n=0;
+        if(o->dx_acc)o->dx_acc_off=0;
+    }else if(min_off>0&&o->blob){
+        n=o->blob_n-min_off;
+        if(n)memmove(o->blob,o->blob+min_off,n);
+        o->blob_n=n;
+        if(o->dx_acc)o->dx_acc_off-=min_off;
+        for(i=keep;i<o->pkt_n;i++){
+            if(o->pkts[i].off>=min_off)o->pkts[i].off-=min_off;
+        }
+    }
+    for(i=0;i<keep&&i<o->pkt_n;i++){
+        o->pkts[i].off=0;
+        o->pkts[i].len=0;
+    }
+}
+
 maktabasauti_result_t sauti_opus_ogg_demux_asm(Opus *o){
     size_t pos=o->demux_pos;
     int link=o->dx_link,expect_bos=o->dx_expect_bos,acc=o->dx_acc,skipping=o->dx_skipping;
@@ -195,7 +235,7 @@ maktabasauti_result_t sauti_opus_ogg_demux_asm(Opus *o){
     int nign=o->dx_nign,cut=o->dx_cut;
     if(nign>0)memcpy(ign,o->dx_ign,(size_t)nign*sizeof(uint32_t));
     if(o->file_n<4){
-        if(o->live&&!o->pull_eof){dx_save(o,pos,link,expect_bos,acc,skipping,serial,seq,nign,ign,acc_off,acc_len,cut);return MAKTABASAUTI_OK;}
+        if(o->live&&!o->pull_eof){dx_save(o,pos,link,expect_bos,acc,skipping,serial,seq,nign,ign,acc_off,acc_len,cut);trim_live(o);return MAKTABASAUTI_OK;}
         return oerr(o,MAKTABASAUTI_E_UNSUPPORTED_FORMAT,"to nie Ogg");
     }
     if(pos==0&&memcmp(o->file,"OggS",4)!=0)return oerr(o,MAKTABASAUTI_E_UNSUPPORTED_FORMAT,"to nie Ogg");
@@ -209,7 +249,7 @@ maktabasauti_result_t sauti_opus_ogg_demux_asm(Opus *o){
             size_t q=pos+1;
             while(q+4<=o->file_n&&memcmp(o->file+q,"OggS",4)!=0)q++;
             if(q+4>o->file_n){
-                if(o->live&&!o->pull_eof){dx_save(o,pos,link,expect_bos,acc,skipping,serial,seq,nign,ign,acc_off,acc_len,cut);return MAKTABASAUTI_OK;}
+                if(o->live&&!o->pull_eof){dx_save(o,pos,link,expect_bos,acc,skipping,serial,seq,nign,ign,acc_off,acc_len,cut);trim_live(o);return MAKTABASAUTI_OK;}
                 if(link>=0&&!expect_bos){acc=0;skipping=0;o->links[link].holes=1;}
                 break;
             }
@@ -223,13 +263,13 @@ maktabasauti_result_t sauti_opus_ogg_demux_asm(Opus *o){
         segs=pg[26];
         header=27u+segs;
         if(pos+header>o->file_n){
-            if(o->live&&!o->pull_eof){dx_save(o,pos,link,expect_bos,acc,skipping,serial,seq,nign,ign,acc_off,acc_len,cut);return MAKTABASAUTI_OK;}
+            if(o->live&&!o->pull_eof){dx_save(o,pos,link,expect_bos,acc,skipping,serial,seq,nign,ign,acc_off,acc_len,cut);trim_live(o);return MAKTABASAUTI_OK;}
             cut=1;break;
         }
         for(k=0;k<segs;k++)body+=pg[27+k];
         page_n=header+body;
         if(pos+page_n>o->file_n){
-            if(o->live&&!o->pull_eof){dx_save(o,pos,link,expect_bos,acc,skipping,serial,seq,nign,ign,acc_off,acc_len,cut);return MAKTABASAUTI_OK;}
+            if(o->live&&!o->pull_eof){dx_save(o,pos,link,expect_bos,acc,skipping,serial,seq,nign,ign,acc_off,acc_len,cut);trim_live(o);return MAKTABASAUTI_OK;}
             if(link>=0&&!expect_bos)o->links[link].holes=1;
             cut=1;
             break;
@@ -312,7 +352,7 @@ maktabasauti_result_t sauti_opus_ogg_demux_asm(Opus *o){
     }
     dx_save(o,pos,link,expect_bos,acc,skipping,serial,seq,nign,ign,acc_off,acc_len,cut);
     if(link<0){
-        if(o->live&&!o->pull_eof)return MAKTABASAUTI_OK;
+        if(o->live&&!o->pull_eof){trim_live(o);return MAKTABASAUTI_OK;}
         return cut||o->file_n<27u?oerr(o,MAKTABASAUTI_E_TRUNCATED,"urwana strona"):oerr(o,MAKTABASAUTI_E_UNSUPPORTED_FORMAT,"brak strumienia Opus");
     }
     if(!expect_bos){
@@ -320,6 +360,7 @@ maktabasauti_result_t sauti_opus_ogg_demux_asm(Opus *o){
         o->links[link].missing_eos=1;
     }
     o->nlinks=link+1;
+    if(o->live)trim_live(o);
     return MAKTABASAUTI_OK;
 }
 
@@ -420,8 +461,18 @@ duration:
         Pkt *p=&o->pkts[i];
         unsigned d=0;
         int silk=0,s,n_out=-1;
-        const uint8_t *q=o->blob+p->off;
-        size_t rem=p->len;
+        const uint8_t *q;
+        size_t rem;
+        if(!p->len){
+            pos=p->start+(uint64_t)p->hole+(uint64_t)p->dur;
+            if(p->has_g){
+                if(first_g<0){first_g=p->granule;first_g_pos=pos;}
+                last_g=p->granule;
+            }
+            continue;
+        }
+        q=o->blob+p->off;
+        rem=p->len;
         for(s=0;s<L->streams;s++){
             SautiOpusPacket pk;
             int n,self=s<L->streams-1;
@@ -850,6 +901,7 @@ maktabasauti_result_t sauti_opus_ogg_produce_asm(Opus *o){
         SautiOpusPacket pk;
         int n;
         size_t skip;
+        if(o->live)trim_live(o);
         if(o->pkt_i>=L->pkt0+L->npkt){
             if(o->live&&!o->pull_eof){
                 maktabasauti_result_t r=live_more(o);

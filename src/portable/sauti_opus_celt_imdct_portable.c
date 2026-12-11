@@ -1,4 +1,5 @@
 /* C equivalent of sauti_opus_celt_imdct.asm. PORTABLE=1 and MSan. */
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct { float r,i; } Cx;
