@@ -75,6 +75,11 @@ typedef struct {
     uint32_t poly_shared; /* combined 9/17-bit generator */
     uint8_t poly_select_delay, poly_feedback_delay;
     uint8_t noise_history[3]; /* channel delays; poly5 gate has one extra stage */
+    /* State before a joined clock-only write, valid only until a clock or
+     * another accepted write. Capacity is checked against the state prefix. */
+    uint8_t clock_undo[256];
+    uint8_t clock_undo_ctl,clock_undo_bit,clock_undo_profile;
+    bool clock_undo_valid;
 } Atari8Pokey;
 
 void atari8_pokey_reset(Atari8Pokey *p, bool ntsc);

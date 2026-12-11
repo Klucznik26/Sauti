@@ -370,11 +370,53 @@ static void volume_modifiers(void)
     printf("PASS: VGM header volume: %u configurations, %llu frames, %u clipped samples; all 256 modifiers, pre-S16 rounding, unity hardware/filter invariance, mono/dual, loops, seek/reset\n",cases,(unsigned long long)frames,clips);
 }
 
+/* BB commands without a wait share one timestamp. Inverse AUDCTL writes
+ * must retain PCM, including after seek/reset and on either dual chip. */
+static void inverse_clock_commands(void)
+{
+    const uint32_t clocks[]={1773447,1789772},rates[]={44100,48000};
+    unsigned cases=0;uint64_t total=0;
+    for(unsigned ci=0;ci<2;++ci)for(unsigned ri=0;ri<2;++ri)
+    for(unsigned routing=0;routing<3;++routing)for(unsigned low=0;low<4;low+=2)
+    for(unsigned fast=0;fast<2;++fast)for(unsigned phase=0;phase<24;++phase){
+        uint8_t chip=routing==2u?0x80u:0u;
+        uint8_t ctl=(uint8_t)((low?8u:16u)|(fast?(low?0x20u:0x40u):0u));
+        uint8_t body[]={0xbb,(uint8_t)(chip|15u),0,0x61,8,0,
+            0xbb,(uint8_t)(chip|8u),ctl,0xbb,(uint8_t)(chip|2u*low),(uint8_t)(phase&1u),
+            0xbb,(uint8_t)(chip|(2u*low+2u)),0,
+            0xbb,(uint8_t)(chip|(2u*low+1u)),0xaf,
+            0xbb,(uint8_t)(chip|(2u*low+3u)),0xaf,
+            0xbb,(uint8_t)(chip|15u),3,0xbb,(uint8_t)(chip|9u),0,0x61,(uint8_t)(27u+phase),0};
+        uint8_t a[512],b[512],control[128],changed[128];
+        size_t n=sizeof body;memcpy(control,body,n);memcpy(changed,body,n);
+        uint8_t tail[]={0x61,0xe8,3,0x66};
+        memcpy(control+n,tail,sizeof tail);
+        uint8_t inverse[]={0xbb,(uint8_t)(chip|8u),(uint8_t)(ctl^(low?0x20u:0x40u)),
+            0xbb,(uint8_t)(chip|8u),ctl};
+        memcpy(changed+n,inverse,sizeof inverse);memcpy(changed+n+sizeof inverse,tail,sizeof tail);
+        uint32_t clock=clocks[ci]|(routing?0x40000000u:0u);
+        size_t na=image(a,control,n+sizeof tail,clock),nb=image(b,changed,n+sizeof inverse+sizeof tail,clock);
+        Atari8Vgm x={0},y={0};CHECK(atari8_vgm_open(&x,a,na,rates[ri])==ATARI8_VGM_OK);
+        CHECK(atari8_vgm_open(&y,b,nb,rates[ri])==ATARI8_VGM_OK&&x.length==y.length&&x.length<2048u);
+        int16_t expected[2048][2];uint64_t count=0;
+        while(count<x.length){int16_t actual[2];
+            CHECK(atari8_vgm_next(&x,expected[count])==ATARI8_VGM_OK);
+            CHECK(atari8_vgm_next(&y,actual)==ATARI8_VGM_OK&&!memcmp(actual,expected[count],sizeof actual));++count;}
+        int16_t out[2];CHECK(atari8_vgm_next(&y,out)==ATARI8_VGM_EOF);
+        CHECK(atari8_vgm_seek(&y,count/2u)==ATARI8_VGM_OK);
+        for(uint64_t j=count/2u;j<count;++j)CHECK(atari8_vgm_next(&y,out)==ATARI8_VGM_OK&&!memcmp(out,expected[j],sizeof out));
+        CHECK(atari8_vgm_seek(&y,0)==ATARI8_VGM_OK);
+        for(uint64_t j=0;j<count;++j)CHECK(atari8_vgm_next(&y,out)==ATARI8_VGM_OK&&!memcmp(out,expected[j],sizeof out));
+        total+=count;++cases;
+    }
+    printf("PASS: VGM zero-wait inverse AUDCTL: %u configurations, %llu frames; mono/dual chips, both pairs/directions, PAL/NTSC clocks, PCM/seek/reset/EOF\n",cases,(unsigned long long)total);
+}
+
 int main(void)
 {
     const unsigned clocks[]={1773447,1789772,1789773,1512000};
     const unsigned rates[]={8000,44100,48000,192000};
     for (unsigned c=0;c<4;++c) for (unsigned r=0;r<4;++r) { timeline(clocks[c],rates[r]); dual_pokey(clocks[c],rates[r]); }
-    volume_modifiers(); clock_api(); waits(); invalid(); budgets(); native_loops(); sub_sample_loops();
+    inverse_clock_commands(); volume_modifiers(); clock_api(); waits(); invalid(); budgets(); native_loops(); sub_sample_loops();
     puts("PASS: VGM POKEY parse, rational timing, shared PCM, seek and malformed input"); return 0;
 }

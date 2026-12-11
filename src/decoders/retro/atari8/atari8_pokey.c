@@ -1,5 +1,9 @@
 #include "atari8_pokey.h"
 #include <string.h>
+#include <stddef.h>
+/* Source and destination of the prefix copy are disjoint by construction. */
+typedef char ClockUndoCapacity[(offsetof(Atari8Pokey,clock_undo)<=
+    sizeof(((Atari8Pokey *)0)->clock_undo))?1:-1];
 
 /* Each linked pair uses the low byte in the first channel. */
 static bool linked(uint8_t ctl, unsigned ch)
@@ -322,7 +326,37 @@ void atari8_pokey_reset(Atari8Pokey *p, bool ntsc)
         p->counter[ch] = 1;
 }
 
+static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value);
 bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
+{
+    uint8_t profile=(uint8_t)(p->experimental_stimer|(p->experimental_slow_irq<<1));
+    if(p->clock_undo_valid&&reg==8u&&value==p->clock_undo_ctl&&
+        profile==p->clock_undo_profile&&(p->audctl^value)==p->clock_undo_bit){
+        /* No timer, polynomial or filter clock occurred between inverse
+         * writes. Restore the exact previous representation, including
+         * committed borrow/reload/capture state, rather than converting
+         * the already converted countdown a second time. */
+        memcpy(p,p->clock_undo,offsetof(Atari8Pokey,clock_undo));
+        p->clock_undo_valid=false;
+        return true;
+    }
+    unsigned changed=p->audctl^value;
+    bool save=reg==8u&&!p->initial_poly_delay&&!p->stimer_delay&&
+        !p->experimental_slow_irq&&(p->skctl&3u)&&!(p->skctl&0xf8u)&&
+        ((changed==0x40u&&(p->audctl&0x10u))||
+         (changed==0x20u&&(p->audctl&0x08u)));
+    if(save){
+        memcpy(p->clock_undo,p,offsetof(Atari8Pokey,clock_undo));
+        p->clock_undo_ctl=p->audctl;p->clock_undo_bit=(uint8_t)changed;
+        p->clock_undo_profile=profile;
+    }
+    bool ok=write_register(p,reg,value);
+    /* A rejected write has no effect, including on the pending inverse.
+     * An accepted intervening write invalidates it even if its value repeats. */
+    if(ok)p->clock_undo_valid=save;
+    return ok;
+}
+static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
 {
     if (reg < 8) {
         unsigned ch = reg / 2;
@@ -1023,6 +1057,7 @@ bool atari8_pokey_irq(const Atari8Pokey *p)
 void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
 {
     while (cycles--) {
+        p->clock_undo_valid=false;
         if (p->filter_unjoin_arm) {
             /* An immediate re-enable keeps the committed sample; a full
              * clock with the filter disabled cancels that sample. */

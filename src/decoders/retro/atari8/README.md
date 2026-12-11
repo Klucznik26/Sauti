@@ -7376,3 +7376,18 @@ mode is observational; strict mode currently fails. No product code changed.
 
 Exact profiles, evidence, remaining failures and the rejected prototype are in
 [the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-macierz-szybkiego-powrotu-zegara-2026-12-11).
+
+
+### Inverse joined-clock writes without a cycle (2026-12-11)
+
+An exact clock-only change and reversal on an already joined pair restores
+its previous timer representation if no clock or accepted intervening write
+occurred. Reset, a real clock, another accepted write or profile change
+invalidates that restoration. A bounded owned prefix copy preserves pending
+borrow/reload/AUDF capture state, including in independently copied streams.
+Mandatory external golden fingerprints and a strict zero-delay oracle cover
+this scope; returns after elapsed clocks still fail separately.
+
+Memory cost, exclusions, five-family evidence and the full still-failing
+return matrix are recorded in
+[the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-odwrotne-zapisy-zegara-bez-cyklu-2026-12-11).

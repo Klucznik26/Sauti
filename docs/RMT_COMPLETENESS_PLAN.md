@@ -2201,6 +2201,8 @@ drugiej; nie jest to dowód wszystkich źródeł IRQ ani latencji IRQEN na pinie
 | slow→fast→slow, tylko zerowy odstęp | 430 | 289 | 640 |
 | fast→slow→fast, tylko zerowy odstęp | 3690 | 1185 | 3320 |
 
+Powyższe liczby opisują historyczny stan `31cfc232`; naprawę podzbioru
+zerowego odstępu opisuje [następny etap](#rmtsappokey-odwrotne-zapisy-zegara-bez-cyklu-2026-12-11).
 Każdy z dwóch pierwszych wierszy dotyczy 328 320 prób; podzbiór zerowego
 odstępu ma po 36 480. Kolumny są niezależne, mogą dotyczyć tych samych
 przypadków i nie wolno sumować ich jako liczby błędnych wejść. Liczba
@@ -2209,8 +2211,9 @@ Długie wolne okresy wysokiego bajtu nie zawsze mieszczą się w oknie 512
 cykli; wynik nie jest akceptacją pełnych utworów ani analogowego PCM.
 
 <span style="color: red;">błąd 2026-12-11 — szybki powrót zegara nadal
-narusza przebieg, próbki filtrów i wybrane momenty IRQST w zakresie powyższej
-macierzy, także bez odstępu cyklu między zapisami.</span> Dwie różne
+narusza przebieg, próbki filtrów i wybrane momenty IRQST przy odstępie
+co najmniej jednego cyklu. Historyczne błędy zerowego odstępu z powyższej
+macierzy naprawiono w następnym etapie.</span> Dwie różne
 sytuacje wymagają zachowania: niski impuls może jeszcze oczekiwać na wyjście,
 a wysoki carry może już czekać na swój własny reload/pobranie AUDF. Po
 powrocie trzeba zachować obie zależności oraz wiedzę, czy minął cykl od
@@ -2258,3 +2261,87 @@ jest dołączony do projektu. Logi: `/tmp/sauti-clock-return-baseline.log`,
 oraz osobny odrzucony prototyp `/tmp/sauti-clock-return-prototype-audit.log`.
 Manifest: `/tmp/sauti-clock-return-inputs.json`. Równoległy Opus pozostaje
 poza etapem. Cel pięciu rodzin jest nadal aktywny.
+
+
+### RMT/SAP/POKEY: odwrotne zapisy zegara bez cyklu (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — dokładny powrót zegara połączonej pary bez wykonania cyklu lub innego skutecznego zapisu zachowuje stan timerów. Przejścia z upływem czasu i pozostałe błędy AUDCTL nadal otwarte.</span>
+
+Osobna próba samego C012294 porównała zmianę zegara i natychmiastowy
+powrót z brakiem obu zapisów. W 72 960 przypadkach (oba kierunki/pary,
+dzielniki, osiem zniekształceń i fazy dotychczasowej macierzy) nie wystąpiła
+różnica surowego przebiegu, filtrów ani wybranych IRQST. Na tej własności
+opiera się poprawka: bez wykonania zegara dokładny zapis odwrotny
+przywraca wcześniejszą reprezentację stanu, zamiast przeliczać drugi raz
+liczniki, które zawierają już opóźnione impulsy, pobrane AUDF i terminy reloadu.
+Nie zastosowano tej reguły do powrotów po upływie cykli.
+
+`atari8_pokey_write` zapisuje stan przed zmianą wyłącznie bitu szybkiego
+zegara jednej już połączonej pary. Po dokładnym zapisie odwrotnym odbudowuje
+ten stan, o ile nie wykonano cyklu ani innego zaakceptowanego zapisu
+do tego samego układu POKEY. Zegar zerowej długości i odczyty nie zmieniają kwalifikacji; zapis
+odrzucony jako nieobsługiwany także jej nie narusza. Każdy skuteczny
+inny zapis tego układu (także powtórzenie wartości), pierwszy cykl i reset kończą
+kwalifikację. Zmiana flag profilu `experimental_stimer/experimental_slow_irq`
+uniemożliwia odtworzenie starego profilu. Wyłączone są Init, trwający
+precyzyjny STIMER, eksperymentalny slow IRQ i serial/two-tone. To jawny
+zakres, nie obietnica dowolnego grupowania wszystkich zapisów AUDCTL.
+
+Przechowywany prefiks jest własną, skończoną kopią stanu POKEY; nie wymaga
+alokacji ani wskaźnika do innego obiektu, więc kopie strumienia/checkpointy
+pozostają niezależne. Bufor ma 256 bajtów, a kompilacja sprawdza, że prefiks
+mieści się w nim i nie nakłada się na źródło kopiowania. W bieżącym ABI
+x86-64 prefiks ma 241 bajtów, a wewnętrzny `Atari8Pokey` rośnie z 244 do
+504 bajtów. Nie zmieniono położenia dawnych pól ani publicznego ABI dekoderów;
+to koszt pamięci wewnętrznego stanu, który trzeba uwzględniać w kopiach.
+Nie przepisano C na NASM; kopiowanie i kwalifikacja zapisów pozostają w C.
+
+| Kontrola | Wynik / zakres |
+| --- | --- |
+| Obowiązkowe golden profiles | 512 konfiguracji PAL/NTSC, obie pary/kierunki i dzielniki, AUDF 0/1 i osiem operacyjnych faz. Oczekiwane odciski z osobnego C012294 obejmują na każdym z 2048 cykli cztery wyjścia, oba zatrzaski, wybrane IRQST i ważony poziom cyfrowy. Każda zmiana zegara jest odwracana bez upływu cyklu. |
+| Unieważnianie i własność | Oddzielne próby AUDF, AUDC, IRQEN i STIMER zachowują skuteczny zapis między przełączeniami. Nieobsługiwane zapisy zachowują cały stan, step(0) jest bez efektu, step(1) unieważnia kwalifikację, reset i zmiana profilu nie odtwarzają starego stanu. Niezależne kopie dają identyczne dalsze poziomy. |
+| Ścisły zerowy odstęp | `--zero-delay` nowego oracle wykonuje po 36 480 przypadków obu kierunków, po 512 cykli, z porównaniem czterech wyjść, obu zatrzasków i wybranych IRQST. Oba kierunki mają zero różnic. Tryb jest w opcjonalnej bramce referencyjnej POKEY. |
+| VGM: komendy bez oczekiwania | 1152 konfiguracje, 1 258 584 ramek; mono i oba układy dual, obie pary/kierunki, zegary 1773447/1789772 Hz, 44,1/48 kHz, AUDF 0/1 i 24 fazy wejścia. Dwa BB/AUDCTL bez wait dają PCM identyczne jak strumień bez tych zapisów, również po seek do środka, resecie i przy EOF. Test ze starym rdzeniem kompiluje się i zawodzi na porównaniu PCM. |
+| Integracja i sanitizery | Pełne bramki RMT, SAP, LZSS POKEY, VGM POKEY i MPT NASM/portable — PASS pod ASan/UBSan/LSan. Nowe golden profiles i strict zero-delay także przeszły. Po dodaniu faz komend VGM ponownie przeszła sama bramka VGM; produkt i pozostałe testy nie zmieniły się podczas pomiarów. Pełne 656 640 powrotów zmierzono również z sanitizerami. |
+| Rzeczywiste RMT i Acid | Te same 59 prefiksów po 1 773 447 cykli PAL, ręczne wyrównanie 3/30: przed i po 59 zerowych wektorów różnic wyjść i zatrzasków względem C012294. Osobno osiem oryginalnych prób AcidSAP/Acid800 po 228 faz PAL/NTSC — PASS z sanitizerami. To nie jest odbiór całych nagrań ani analogowego PCM. |
+| Kontrole ujemne | Kompilujące się wersje ze starym rdzeniem, zachowaniem kwalifikacji po cyklu, zachowaniem jej po skutecznym zapisie albo ignorowaniem zmiany profilu zawodzą odpowiednio w golden lub kontrolach efektów. |
+
+Pełna macierz powrotów 0…8 ma nadal 328 320 przypadków na kierunek;
+poprawka dotyczy jej zerowego podzbioru, a nie zmiany zakresu macierzy.
+
+| Kierunek | Przypadki z różnicą raw | Filtr | Wybrane IRQST |
+| --- | --- | --- | --- |
+| slow→fast→slow, pełne 0…8 | 1240 | 754 | 2128 |
+| fast→slow→fast, pełne 0…8 | 6151 | 2164 | 4976 |
+| Każdy kierunek, odstęp 0 | 0 | 0 | 0 |
+
+Spadek pełnych liczb jest dokładnie równy usuniętym błędom zerowego
+odstępu; liczby błędnych przypadków dla odstępu 1…8 pozostają bez zmian. Kolumny są
+niezależne, opisują przypadki z co najmniej jedną różnicą i nie sumują się
+na liczbę błędnych wejść. Okno 512 cykli nie obejmuje wszystkich pełnych
+wolnych okresów wysokiego bajtu. Nie jest to dowód pełnych utworów,
+analogowego PCM, wszystkich IRQ ani gotowości pięciu rodzin.
+
+<span style="color: red;">błąd 2026-12-11 — szybki powrót z upływem co
+najmniej jednego cyklu nadal wymaga naprawy propagacji borrow/reload,
+próbek filtrów i wybranych IRQST.</span> Pozostają także znany konflikt
+STIMER/filtru 2 po zmianie zegara i szeroka diagnostyka łączenia par
+210 804/1 560 000. Szeroki test pojedynczych zmian zegara nadal daje
+0/1 560 000 i nie jest dowodem poprawności pozostałych kombinacji.
+
+Nowa próba rzeczywistych komend VGM jest w `tests/test_atari8_vgm.c`
+i standardowej bramce VGM. `tests/test_atari8_pokey_clock_undo.c` jest
+obowiązkową częścią bramki
+`tests/run_atari8_pokey_clock_tests.sh`, już wywoływanej przez RMT.
+`tests/probe_atari8_pokey_clock_return_reference.c --zero-delay` jest
+trybem ścisłym zielonego podzbioru. `--diagnostic` nadal raportuje całość,
+a `--strict` dla pełnego 0…8 nadal kończy się błędem zgodności, nie PASS.
+C012294 i muzyka są dostarczane osobno; nie dołączono ich do produktu.
+Logi: `/tmp/sauti-clock-undo-final-*.log`,
+`/tmp/sauti-clock-undo-corpus.{log,json}`, `/tmp/sauti-clock-undo-acid-final.log`,
+`/tmp/sauti-clock-undo-full-asan.log`, `/tmp/sauti-clock-undo-final-vgm-input.log`,
+`/tmp/sauti-clock-return-reference-identity.log`,
+`/tmp/sauti-clock-undo-wide-{clock,join}.log` i `/tmp/sauti-clock-undo-pending-filter.log`.
+Manifest: `/tmp/sauti-clock-undo-inputs.json`; początkowa migawka przed
+rozszerzeniem samego testu VGM: `/tmp/sauti-clock-undo-initial-inputs.json`.
+Równoległy Opus pozostaje poza etapem.

@@ -3314,3 +3314,13 @@ wyniki i odrzucony prototyp opisuje
 [plan RMT/SAP](RMT_COMPLETENESS_PLAN.md#rmtsappokey-macierz-szybkiego-powrotu-zegara-2026-12-11).
 Kod produkcyjny i wcześniejsze dowody MPT nie zmieniły się w tym etapie;
 pełna integracja MD1/MD2 oraz pozostałe ograniczenia są nadal otwarte.
+
+
+### Wspólny POKEY: odwrotne zapisy bez upływu cyklu (2026-12-11)
+
+Dokładna zmiana i powrót bitu zegara jednej połączonej pary, bez cyklu
+lub innego skutecznego zapisu, zachowują wcześniejszy stan timerów.
+Zakres, koszty wewnętrznego stanu i wciąż błędne powroty po upływie czasu
+opisuje [plan RMT/SAP](RMT_COMPLETENESS_PLAN.md#rmtsappokey-odwrotne-zapisy-zegara-bez-cyklu-2026-12-11).
+Nie zmieniono API MD1/MD2; pełna integracja samplerów i pozostałe
+ograniczenia rodziny MPT nadal są otwarte.

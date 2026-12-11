@@ -2,6 +2,7 @@
  * C012294 is supplied externally, never bundled. Register-driven preambles;
  * no injected counters. --diagnostic reports incomplete support; --strict
  * fails on any raw/latch/selected-IRQ difference. Neither infers analog PCM.
+ * --zero-delay strictly checks only the operational no-clock return.
  * Return delay 0 means no intervening master clock. The window is bounded,
  * not complete playback of a long slow high-byte period. */
 #include "c012294.h"
@@ -27,7 +28,8 @@ static unsigned difference(ad_pokey *r,const Atari8Pokey *p,unsigned mask)
 }
 int main(int argc,char **argv)
 {
-    bool strict=argc==2&&!strcmp(argv[1],"--strict");
+    bool zero=argc==2&&!strcmp(argv[1],"--zero-delay");
+    bool strict=zero||(argc==2&&!strcmp(argv[1],"--strict"));
     if(argc!=2||(!strict&&strcmp(argv[1],"--diagnostic")))return 2;
     const unsigned frequencies[]={0,1,7,31,255};
     uint64_t cases[2]={0},bad[2][3]={{0}},zero_delay[2][3]={{0}},clocks=0;
@@ -53,7 +55,7 @@ int main(int argc,char **argv)
                     direction,slow,low,mode,frequencies[fi],high,pre);return 2;
             }
             if(pre<base)continue;
-            for(unsigned delay=0;delay<9;++delay){
+            for(unsigned delay=0;delay<(zero?1u:9u);++delay){
                 ad_pokey r=br;Atari8Pokey p=bp;unsigned seen=0;
                 wr(&r,&p,14,0);wr(&r,&p,14,mask);wr(&r,&p,8,ctl^bit);++cases[direction];
                 for(unsigned t=0;t<512u;++t){
