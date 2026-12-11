@@ -1856,3 +1856,13 @@ Pozostają wcześniejsze ograniczenia AUDCTL, dokładnego STIMER/slow IRQ,
 serial/two-tone, całych utworów i publicznych MD1/MD2. Cały cel jest aktywny.
 Przegląd ASAP i konkretne zastosowania do dalszej integracji MD1/MD2 opisano
 w [planie MPT](MPT_COMPLETENESS_PLAN.md#przegląd-asap-dla-dalszej-integracji-md1md2-2026-12-11).
+
+
+### MD1: automatyczny profil callbacków przy ciągłym samplerze (2026-12-11)
+
+Własny pełny wykonawca instrukcji samplera umożliwia prywatny profil
+okresowego PLAY/PCM bez ręcznego wyboru checkpointów. Zakres, oryginalny
+wzorzec i ograniczenia mają jedno źródło w
+[planie MPT](MPT_COMPLETENESS_PLAN.md#md1-wykonanie-całej-pętli-i-automatyczny-profil-playpcm-2026-12-11).
+Wspólny CPU/POKEY/PCM oraz źródła SAP/RMT/LZSS/VGM nie zostały zmienione;
+wcześniejsze otwarte kwestie czasowania RMT/POKEY pozostają aktualne.

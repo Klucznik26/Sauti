@@ -7257,3 +7257,21 @@ whole-song or analog PCM acceptance.
 
 Integration status, exact validation scope and outstanding broad clock-switch
 limitations are recorded in [the RMT plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-końcowa-integracja-granic-zegara-2026-12-11).
+
+
+### Native MD1 instruction loop and automatic callback PCM (2026-12-11)
+
+`atari8_mpt_md1_exec` represents the complete MPT 2.4 J7/K1 sampler loop,
+including D15 NOPs, registers, page tails and pending WSYNC. The private
+`atari8_mpt_md1_run` schedules preserving callbacks at actual instruction
+boundaries on an explicit first-deadline/scanline grid. It uses native PLAY,
+existing NASM clock/music kernels and continuous PCM; no observed CPU times
+or RANDOM values drive the automatic predictor. Optional guest reads still
+require explicitly supplied RAM outside the bank.
+
+The focused runner is part of the MPT gate. Original-code comparisons cover
+306 automatic profiles and a bounded real MD1+D15 prefix; NASM and portable
+sanitizer runs passed. This remains private, with an explicit host profile,
+not hardware IRQ or public whole-song/seek/subsong acceptance. Exact counts,
+RAM placement, finite-EOF policy and remaining work are in
+[the MPT plan](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-wykonanie-całej-pętli-i-automatyczny-profil-playpcm-2026-12-11).

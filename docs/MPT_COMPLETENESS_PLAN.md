@@ -22,8 +22,8 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 | --- | --- | --- | --- |
 | MPT | `.mpt`, bez banku | Publiczny adapter z jawnym profilem: INIT/PLAY, własny RANDOM, PCM, reset, seek i jawny koniec | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam publiczny adapter; domyślny interwał 156 linii | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
-| MD1 + D15 | `.md1` + `.d15` | Prywatne ciągłe INIT/sampler/PLAY i siedem checkpointów z/bez refresh, własny RANDOM i PCM | Automatyczne przerwania/wywołania, seek/reset/podutwory całych utworów i adapter publiczny |
-| MD1 + D8 | `.md1` + `.d8` | Ten sam prywatny bridge, dwie instrukcje WSYNC na półbajt | Automatyczne przerwania/wywołania, pełne utwory i adapter publiczny |
+| MD1 + D15 | `.md1` + `.d15` | Prywatny pełny wykonawca pętli samplera i automatyczny profil PLAY na granicy instrukcji; własny RANDOM, WSYNC/refresh i PCM | Dobór standardowego profilu/ładowanie, własna pamięć gościa poza bankiem, pełne seek/reset/podutwory i adapter publiczny |
+| MD1 + D8 | `.md1` + `.d8` | Ten sam wykonawca i profil callbacków; dwie instrukcje WSYNC na półbajt | Jak D15; pełne utwory, standardowy profil i adapter publiczny |
 | MD2 + D8 | `.md2` + `.d8` | Układ/bank, czasowane pary, natywny PLAY z własnym RANDOM i PCM, obie próbki oraz instrumenty 0/1 | Automatyczny harmonogram INIT/PLAY/IRQ, PCM całego utworu i publiczny adapter |
 | D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks całych utworów; ewentualny samodzielny odsłuch |
 
@@ -253,22 +253,23 @@ przeszły ASan/UBSan z wykrywaniem wycieków. Instrumenty, sampler i PCM nadal
 nie są implementowane; wspólne POKEY/PCM i pozostałe cztery rodziny pozostają
 bez zmian.
 
-## Następne etapy
+## Następne etapy (stan 2026-12-11)
 
 1. Rozszerzyć dowody warstwy sterowania o dalsze warianty playerów i ustalić
    automatyczne długości oraz subsongi; podstawowe komendy patternów,
    sterowanie MPT 2.4 i jawna polityka skończonego końca już działają.
-2. Odtworzyć instrumenty i zapisy rejestrów POKEY. Porównać je z oryginalnym
-   playerem, oddzielnie dla zwykłego MPT i DoublePlay. Wartości rejestrów,
-   modulacja, działania i kolejność zapisów już są; pozostały dokładne
-   czasy magistrali i integracja POKEY.
-3. Rozszerzyć zegar ciągłej pętli MD1 o przerwania muzyki, dodać dwa głosy
-   MD2, miks DAC/POKEY i PCM całego utworu.
-   Kontroler MD1 już łączy zdarzenia sekwencera ze strumieniem próbek
-   i własnością kanału. Nie zastępować brakujących banków ciszą.
-4. Dodać subsongi, zakończenie/pętle, dokładny seek/reset, własność wejść
-   i publiczny adapter. Automatyczne rozpoznawanie musi uwzględnić brak
-   niezawodnego rozróżnienia wariantów w samych danych.
+2. Domknąć porównania całych MPT/MPD i niestandardowych driverów. Instrumenty,
+   modulacja, działania, uporządkowane i czasowane zapisy, POKEY/integrator
+   oraz publiczny profil MPT/MPD już działają; pozostają automatyczne długości,
+   pętle i szerszy odbiór nagrań.
+3. Związać prywatny instrukcyjny MD1 i automatyczny profil PLAY z domyślnym
+   ładowaniem/harmonogramem całego utworu. Odtwarzanie dwóch głosów MD2 ma
+   oddzielne natywne komponenty; wymaga pełnej integracji. Nie zastępować
+   brakujących banków ani brakujących odczytów pamięci ciszą/zerami.
+4. Rozszerzyć publiczny adapter MPT/MPD o pełną politykę podutworów/pętli,
+   a MD1/MD2 o publiczny adapter, dokładny seek/reset i własność par wejść.
+   Rozpoznawanie musi uwzględnić brak niezawodnego rozróżnienia wariantów
+   w samych danych.
 5. Zweryfikować rzeczywiste utwory i niecodzienne warianty driverów dla
    wszystkich obsługiwanych zestawów. Wyniki układu, rejestrów, PCM i
    zgodności sprzętowej raportować osobno.
@@ -3067,3 +3068,81 @@ ma też `TODO: TickCycles` przy AUDCTL. Dlatego ASAP przyspiesza głównie
 integrację formatów/playerów i testy funkcjonalne; dokładne granice
 POKEY/RDY zachowują osobne wzorce. Ten przegląd nie zmienia statusu
 publicznych MD1/MD2 ani nie dodaje kolejnej rodziny formatów.
+
+
+### MD1: wykonanie całej pętli i automatyczny profil PLAY/PCM (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — prywatny pełny wykonawca i jawny automatyczny profil PLAY/PCM zweryfikowane; publiczna integracja MD1 pozostaje otwarta.</span>
+
+Nowe `atari8_mpt_md1_exec.h/.c` opisują własnym stanem pełną pętlę J7/K1
+profilu MPT 2.4: rejestry A/X/Y i używane N/Z/C, fizyczny wskaźnik i koniec
+próbki, CZYSMP, kanał zapisu, D8/D15, ogon strony i nieaktywne odpytywanie.
+Wejście odpowiada kanonicznemu INIT 5 z X=0/1 dla D8/D15 i wejściowym Y=0;
+dispatcher pozostawia Y=5. Każdy krok kończy się na rzeczywistej granicy instrukcji. Trzy NOP-y D15
+są oddzielnymi instrukcjami. Dwa okna NMOS WSYNC i opcjonalne odświeżanie
+obsługują również czas po powrocie z callbacku. Nie wybiera się już jednego
+z siedmiu dogodnych checkpointów. Dotychczasowy bridge pozostaje dostępny.
+
+`atari8_mpt_md1_run.h/.c` łączy wykonawcę z natywnym PLAY i rendererem PCM.
+Wywołujący podaje pierwszy termin i okres w liniach. Żądanie czeka na
+zakończenie aktualnej instrukcji, wraz z RDY; kolejne terminy pozostają
+na pierwotnej siatce, bez dryfu o długość callbacku. Zaległe terminy są
+obsługiwane przed następną instrukcją samplera. Profil jawnie modeluje
+zachowujący rejestry wrapper PHP/PHA/TXA/PHA/TYA/PHA/JSR oraz
+PLA/TAY/PLA/TAX/PLA/RTI, po 22 cykle CPU z uwzględnieniem WSYNC/refresh.
+Hostowy zapis powrotnego PC nie zużywa w tym profilu cykli CPU.
+
+Każde `run_next` kolejkuje całą instrukcję lub wrapper/PLAY do PCM;
+odbiorca opróżnia kolejkę przed kolejnym krokiem. RANDOM i czasy zapisów
+wylicza natywny PLAY. STOP pozwala kodowi w locie dojść do RTS K1.
+Naturalne EOF polityki TRACK0 publikuje wyłącznie koniec sekwencji przy
+zachowanym checkpointcie; dalszym opróżnianiem samplera zarządza odbiorca.
+Limit liczby wywołań nadal daje LIMIT, nie jest zamieniany na koniec utworu.
+Błędy i brak danych RAM nie konsumują stanu ani wyjścia.
+
+Arytmetyka zegara oraz jądra sterowania/instrumentów nadal używają
+istniejącego NASM x86-64, z testowanym wariantem portable. Nowe C opisuje
+sterowanie wykonaniem i transakcje; nie przepisano działających jąder C
+na asembler ani nie dołączono binarnego playera do produkcji.
+
+| Kontrola | Wynik / zakres |
+| --- | --- |
+| Obowiązkowy wykonawca | 912 burstów, 8 062 992 instrukcje, 700 416 zgodnych krawędzi DAC względem wcześniej zweryfikowanego zegara burstu; D8/D15, wszystkie fazy raw/refresh, koniec próbki i STOP. |
+| Obowiązkowy automatyczny PCM | 8 konfiguracji, 136 wywołań, 5126 zapisów DAC, 69 826 ramek; identyczność chunków 1/37 i ponownego otwarcia, siatka bez dryfu, STOP, naturalny TRACK0 EOF i transakcyjne błędy/kolejki/przepełnienia. |
+| Oryginał: instrukcje | 456 konfiguracji, 9 122 280 instrukcji, 293 664 dokładne krawędzie DAC; porównanie PC, A/X/Y, N/Z/C i fizycznego RAM samplera. 2280 jawnych interwencji z czasem podanym przez host; to osobny test, nie dowód automatycznego harmonogramu. |
+| Oryginał: automatyczne callbacki i PCM | 306 konfiguracji, 5202 wywołania, 255 828 zapisów DAC, 2 386 438 identycznych ramek; D8/D15, PAL/dokładne NTSC, liniowy/nieliniowy miks, raw/refresh, własny RANDOM; okresy 1/37/156/262/312 linii, wszystkie 114 faz jednego profilu, 29 PC callbacku i 4440 opóźnionych wejść. |
+| Niezależność siatki | Oracle utrzymuje własny termin na podstawie oryginalnego CPU i okresu; nie bierze decyzji o wywołaniu z wyniku natywnego run. Prefiks/RTS/suffix, kolejność i wartości zapisów, PCM i stan integratora są porównywane oddzielnie. |
+| Rzeczywisty `barymag.md1` + D15 | 1000 automatycznych wywołań, 76 948 zapisów DAC, 962 762 identyczne ramki; PAL/refresh, okres 312 linii, pierwszy termin J7+111 cykli, limit 1000 kończy próbę transakcyjnie. To ograniczony prefiks, nie długość całego utworu. |
+| Kontrole ujemne | Mutacja zakotwiczająca termin w końcu callbacku zamiast w siatce zawodzi w teście obowiązkowym. Mutacja początkowego Y=0 zamiast Y=5 zawodzi na pierwszej instrukcji oracle oryginału. Kompilacja obu przechodzi. |
+| Sanitizery i integracja | Skupiona bramka z oryginałem i rzeczywistym prefiksem — PASS w NASM i portable pod ASan/UBSan i kontrolą wycieków. Pełna samowystarczalna bramka MPT z dołączonym nowym runnerem — PASS. |
+
+Próba rzeczywista relokuje własną kopię nagłówka banku do wspólnego,
+niekolidującego położenia dla modelu natywnego i oryginalnego CPU.
+Surowy bank `.d15` nakłada się na moduł `$A000…$B5A2`; jego bezpośrednie
+wczytanie niszczyłoby moduł. Ten test potwierdza potrzebę planowania mapy
+pamięci przy przyszłym loaderze, zgodnie z regułami omawianymi w ASAP.
+Sama biblioteka run nie wybiera ani nie relokuje plików.
+
+Runner: `tests/run_atari8_mpt_md1_exec_tests.sh`, dołączony do bramki MPT.
+Opcjonalne `MPT_MD1_REFERENCE_DIR` wskazuje oryginalne `mpt.obx/mpt.labels`;
+`MPT_MD1_EXEC_MODULE`, `MPT_MD1_EXEC_BANK` (opcjonalnie
+`MPT_MD1_EXEC_BANK_VARIANT`) dodają próbę rzeczywistego prefiksu.
+Logi: `/tmp/sauti-md1-exec-final-{nasm,portable}.log` oraz końcowa bramka
+`/tmp/sauti-md1-exec-mpt-full.log`; manifest źródeł:
+`/tmp/sauti-md1-exec-final-inputs.json`.
+
+To własny wykonawca określonej pętli, nie ogólny interpreter 6502 ani
+pinowy model IRQ. Oba końce porównania PCM korzystają ze wspólnego POKEY;
+oryginalny player/CPU sprawdza tu natywne sterowanie i czasowanie, nie
+analogowy dźwięk sprzętu. Dostęp poza bankiem wymaga jawnego callbacka
+pamięci gościa; nie rekonstruujemy jeszcze całego workspace/stack RAM.
+Nie ustalono standardowej zgodności pierwszego wywołania z pełnym
+dyspozytorem zdarzeń ASAP, automatycznej mapy plików i banków, publicznych
+MD1, pełnego seek/reset/podutworów ani końców całych nagrań. MD2 pozostaje
+oddzielnym zadaniem. Wcześniejsze wzmianki o braku automatycznych wywołań
+opisują historię; obecny profil ma wyżej określony zakres i ograniczenia.
+
+Nie zmieniono wspólnego CPU/POKEY/PCM ani SAP, RMT, LZSS POKEY i VGM POKEY.
+Ich wyniki z `02b7ff2a` pozostają wynikami niezmienionych źródeł; nie
+powtarzano dużych macierzy innych rodzin dla tej izolowanej zmiany MD1.
+Równoległe zmiany Opus pozostają poza etapem.

@@ -5,6 +5,8 @@ cd "$(dirname "$0")/.."
 CC=${CC:-cc}
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1}
 export ASAN_OPTIONS
+sh tests/run_atari8_mpt_md1_exec_tests.sh
+
 out=build/mpt-regression
 mkdir -p "$out"
 case "${PORTABLE:-0}:$(uname -m)" in
