@@ -7104,3 +7104,39 @@ matrices confirm 34816 RTS edges / 320512 timed POKEY writes, including
 STOP and free-owner paths. Existing value, sampler/checkpoint and PCM
 comparisons remain green. `git diff --check` passes; shared CPU/POKEY/PCM,
 other families and parallel Opus work are unchanged by this stage.
+
+### MD1 one-call PLAY with native RANDOM and PCM (2026-12-11)
+
+Private `atari8_mpt_md1_play_pcm_step` combines the control, instrument and
+write-tail clocks, reads its own POKEY copy at predicted RANDOM edges and
+queues every write through RTS (plus an optional explicit idle tail).
+Player/audio/output commit together; errors preserve all three, while
+finite EOF publishes only sequence end metadata. It requires drained mono
+audio, initialized native state and explicit player/bank/bass addresses.
+No CPU, observed RANDOM/timestamps or allocation. Existing NASM kernels
+remain in use; the new C code coordinates state rather than replacing them.
+
+Raw clocks with known checkpoint entry RDY and refreshed clocks without
+entry RDY are supported. Refresh combined with entry RDY is explicitly
+unsupported until MD1 sampler refresh checkpoints are modeled. Mandatory
+coverage: 144 D8/D15, PAL/exact-NTSC, 8/44.1/192-kHz, linear/nonlinear,
+ordinary/RANDOM, raw/refresh/RDY configurations; 123596 frames and 1584
+scalar-checked own RANDOM reads. Includes chunk sizes 1/257, STOP, finite
+TRACK0 EOF, idle tails and atomic late queue/time overflow errors.
+
+The original-player oracle compares exact PCM, final hardware/integrator,
+own RANDOM and write/RTS edges for each call; the 256 code/header-phase
+matrix requires these checks too. Each call uses a diagnostic hardware and
+integrator seed from the CPU oracle. This verifies one whole PLAY, not
+continuous native INIT/sampler/PLAY or whole-song fidelity. Both paths use
+the same POKEY/PCM model, so this is not independent analog hardware proof.
+Automatic MD1/MD2 IRQ/call scheduling, refreshed MD1 sampler checkpoints,
+public adapters and full seek/reset/subsong/end acceptance remain open.
+
+Validation: full NASM/PORTABLE MPT gates pass under ASan/UBSan/leak
+checking with original MD1 and refreshed MD2 split/PLAY/PCM. Full MD1
+oracle: 906 calls / 30212 exact frames, including 60 pending RDY windows;
+real barymag.md1/D15: 1000 calls / 25800 frames. Each 256-phase matrix
+confirms 34816 calls / 972531 exact frames, 320512 timed writes and 22528
+RANDOM reads. Shell syntax and `git diff --check` pass. Other families,
+shared CPU/POKEY/PCM and parallel Opus changes are outside this stage.

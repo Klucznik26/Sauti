@@ -5,6 +5,7 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_md1_pcm.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_instrument_clock.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_control_clock.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_md1_play_pcm.h"
 #include "../src/decoders/retro/atari8/atari8_machine.h"
 #include "mpt_md1_fixture.h"
 #include <stdio.h>
@@ -15,6 +16,11 @@ static const char *const names[]={"INIT","N6","J7","NOPY","ADRS2","LENSMP","CZYS
 static unsigned symbols[SYMBOLS];
 static uint64_t writes,triggers,music_calls,music_writes,music_dac,timed_writes,timed_calls;
 static bool phases[2][114],fresh_edges[2];
+static uint64_t play_pcm_frames;
+typedef struct {int16_t frames[8192][2];size_t count;} PlayPcm;
+static void capture_play_pcm(void *user,const int16_t frame[2])
+{PlayPcm *p=user;CHECK(p->count<8192);memcpy(p->frames[p->count++],frame,sizeof p->frames[0]);}
+
 static uint64_t instrument_calls,instrument_random_reads,prefix_calls,prefix_cycles,play_stalls,play_stall_cycles,tail_calls,tail_writes;
 static uint64_t half_points,half_resumes,half_tails,loaded_points,loaded_resumes,prepared_points,prepared_resumes,sync_points[2],sync_resumes[2],byte_points,byte_resumes;
 static uint64_t interrupted_calls,resumed_boundaries,resumed_timed_writes;
@@ -290,11 +296,28 @@ static void run_music(const uint8_t *player,size_t player_size,const uint8_t *mu
         comparison.first_write_cycle=comparison.prefix_cycle+(prefix.stop_entry?
             comparison.write_time.stop_first_cycle:comparison.instrument_time.first_write_cycle);
         comparison.return_cycle=comparison.first_write_cycle+comparison.write_time.return_offset;
+        Atari8MptPcm planned;CHECK(atari8_mpt_pcm_seed(&planned,&m->core,&m->pcm,m->master_cycles,m->nonlinear_mix)==ATARI8_MPT_OK);
+        Atari8MptMd1Player played=native;Atari8MptMd1PlayFrame play_frame;
+        Atari8MptMd1PlaySchedule schedule={{m->master_cycles,0,(uint16_t)symbols[PLAY],(uint16_t)symbols[BASS_LOW],(uint16_t)symbols[BASS_HIGH],false},profile,stall};
+        CHECK(atari8_mpt_md1_play_pcm_step(&played,&planned,&bass,&schedule,&play_frame)==ATARI8_MPT_OK);
+        CHECK(play_frame.first_write_cycle==comparison.first_write_cycle&&play_frame.return_cycle==comparison.return_cycle);
+        PlayPcm capture={0};m->sink=capture_play_pcm;m->sink_context=&capture;m->count_only=false;
         CHECK(atari8_machine_call(m,(uint16_t)symbols[PLAY],200000)==ATARI8_MACHINE_OK);
+        m->sink=NULL;m->sink_context=NULL;m->count_only=true;
         CHECK(m->master_cycles==comparison.return_cycle);++tail_calls;
+        size_t total=0,n;int16_t pcm[37][2];Atari8MptResult audio_result;
+        do{audio_result=atari8_mpt_pcm_read(&planned,pcm,37,&n);CHECK(total+n<=capture.count);
+            CHECK(!memcmp(pcm,capture.frames+total,n*sizeof pcm[0]));total+=n;}while(audio_result==ATARI8_MPT_OK);
+        CHECK(audio_result==ATARI8_MPT_EOF&&total==capture.count&&planned.cycle==m->master_cycles);
+        CHECK(!memcmp(&planned.core,&m->core,sizeof m->core)&&!memcmp(&planned.pcm,&m->pcm,sizeof m->pcm));play_pcm_frames+=total;
+        for(unsigned ch=0;ch<4;++ch){
+            CHECK(play_frame.random[ch]==comparison.random[ch]);
+            CHECK(play_frame.random_cycle[ch]==(comparison.instrument_time.random_cycle[ch]&&!prefix.stop_entry?
+                comparison.instrument_entry+comparison.instrument_time.random_cycle[ch]:0));
+        }
         Atari8MptMd1PlayerFrame frame;
         CHECK(atari8_mpt_md1_player_step(&native,comparison.random,&bass,&frame)==ATARI8_MPT_OK);
-        CHECK(comparison.prefix_seen);
+        CHECK(comparison.prefix_seen&&!memcmp(&played,&native,sizeof native)&&!memcmp(&play_frame.frame,&frame,sizeof frame));
         CHECK(frame.music.write_count==comparison.write_count);
         for (unsigned i=0;i<frame.music.write_count;++i) {
             if (frame.music.writes[i].address!=comparison.writes[i].address || frame.music.writes[i].value!=comparison.writes[i].value) {
@@ -550,5 +573,6 @@ int main(int argc,char **argv)
     printf("PASS: original MD1 control prefix: %llu calls, %llu cycles; predicted PLAY-to-R5/STOP and native owner/live-pointer state\n",(unsigned long long)prefix_calls,(unsigned long long)prefix_cycles);
     printf("PASS: original MD1 native PLAY entry RDY: %llu pending windows, %llu stall cycles; derived from native sampler checkpoints\n",(unsigned long long)play_stalls,(unsigned long long)play_stall_cycles);
     printf("PASS: original MD1 write tail: %llu calls, %llu timed writes; all POKEY edges and RTS predicted before CPU, owner suppression and STOP\n",(unsigned long long)tail_calls,(unsigned long long)tail_writes);
+    printf("PASS: original MD1 native PLAY PCM: %llu calls, %llu exact frames; own timed RANDOM/write/RTS, diagnostic hardware seed per call, no whole-song claim\n",(unsigned long long)tail_calls,(unsigned long long)play_pcm_frames);
     free(player); return 0;
 }

@@ -2796,3 +2796,51 @@ zapisów POKEY, w tym STOP i ścieżkę bez właściciela. Wcześniejsze porówn
 wartości, samplera/checkpointów i PCM pozostają zielone. `git diff --check`
 bez błędów; wspólne CPU/POKEY/PCM, pozostałe rodziny i równoległy Opus
 pozostały poza zmianami tego etapu.
+
+### MD1: pełne pojedyncze PLAY z własnym RANDOM i PCM (2026-12-11)
+
+Prywatny `atari8_mpt_md1_play_pcm_step` łączy natywny prefiks,
+instrumenty i write-tail. Pobiera RANDOM z kopii własnego POKEY w
+przewidzianych chwilach, wylicza wszystkie zapisy oraz RTS i kolejkuje
+PCM do końca wywołania lub jawnego końca bezczynnej przerwy. Wymaga
+opróżnionej kolejki mono, zainicjalizowanego playera i jawnych adresów
+PLAY, tabel basu oraz nagłówka banku. Nie pobiera czasów ani wartości
+RANDOM z wykonania CPU. Używa istniejących jąder NASM i ich odpowiedników
+przenośnych; nowy kod to koordynacja stanu, bez przepisywania działającego C.
+
+Player, kolejka i wynik są zatwierdzane razem. Błędy, także limit liczby
+ramek wykryty po odczytach RANDOM, pozostawiają wszystkie trzy bez zmian.
+Skończone EOF publikuje wyłącznie stan końca sekwencji. Czasy końca są
+sprawdzane przed przesuwaniem kopii POKEY przez przerwę wejściową.
+Obsługiwane są surowe cykle z jawnym postojem RDY z natywnego checkpointu
+oraz refresh bez postoju. **Refresh razem z postojem RDY jest jawnie
+odrzucany** do czasu modelowania odświeżanych checkpointów samplera MD1.
+
+Obowiązkowy test obejmuje 144 konfiguracje D8/D15, PAL/dokładne NTSC,
+8/44,1/192 kHz, miks liniowy/nieliniowy, zwykłe instrumenty i RANDOM,
+surowe cykle/refresh/postój RDY: 123596 ramek i 1584 własne odczyty RANDOM
+sprawdzone osobnym krokiem po jednym cyklu. Sprawdza porcje PCM 1/257,
+STOP, skończone TRACK0 EOF, bezczynny ogon i atomowe odmowy, w tym
+przepełnienia czasu z zachowaniem fazy refresh.
+
+Oracle oryginalnego MD1 porównuje teraz dokładne PCM i końcowy stan
+POKEY/integratora, własne RANDOM oraz wszystkie krawędzie zapisu/RTS.
+**Każde PLAY dostaje diagnostyczny stan sprzętu i integratora z oracle**;
+to sprawdzenie pełnego pojedynczego wywołania, a nie ciągłego utworu od
+natywnego INIT. Skrypt relokacji wymaga tego porównania dla wszystkich
+256 faz kodu/nagłówka. Oryginalny player jest niezależnym wzorcem
+sterowania, ale oba przebiegi korzystają ze wspólnego modelu POKEY/PCM;
+zgodność nie dowodzi dokładności analogowej względem sprzętu Atari.
+
+Nadal pozostają: ciągłe MD1 INIT/sampler/PLAY bez diagnostycznych seedów,
+automatyczne terminy wywołań/przerwań MD1/MD2, odświeżane checkpointy MD1,
+publiczne adaptery MD1/MD2 oraz odbiór seek/reset/podutworów/końców utworów.
+Nie zmieniono wspólnego CPU/POKEY/PCM ani innych rodzin Atari.
+
+Walidacja NASM i PORTABLE: pełne bramki MPT pod ASan/UBSan i kontrolą
+wycieków z oryginalnym MD1 oraz odświeżanym split/PLAY/PCM MD2 — PASS.
+Pełny oracle MD1 daje 906 wywołań / 30212 dokładnych ramek, z 60 oknami
+RDY; barymag.md1/D15 daje 1000 wywołań / 25800 ramek. Obie macierze
+256 faz potwierdzają po 34816 wywołań / 972531 dokładnych ramek,
+320512 czasowanych zapisów i 22528 odczytów RANDOM. Składnia skryptu
+oraz `git diff --check` bez błędów. Równoległy Opus poza commitem.
