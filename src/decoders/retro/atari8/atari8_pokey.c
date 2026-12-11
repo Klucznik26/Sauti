@@ -173,6 +173,79 @@ static bool convert_linked_clock(Atari8Pokey *p,unsigned low,uint8_t old,uint8_t
     if((old^value)!=clock_bit || !linked(old,low) || !(p->skctl&3u) ||
         p->experimental_slow_irq || p->stimer_delay || p->mux_active || p->initial_poly_delay ||
         (low==2u&&(p->skctl&0x10u)))return false;
+    /* These paths change only the source clock of an already joined pair;
+     * independent borrows and routing changes keep their separate handling. */
+    for(unsigned ch=low;ch<=low+1u;++ch)
+        if(p->fast_borrow[ch]||p->slow_reload_delay[ch]||p->join_pending_borrow[ch]||
+           p->join_preserve_low[ch]||p->join_late_low[ch]||p->join_last_low[ch]||
+           p->unjoin_last_low[ch]||p->unjoin_wrap_low[ch]||p->unjoin_capture_high[ch])return false;
+    if(p->slow_high_delay[low]||p->slow_pair_event[low]||p->deferred_join_event[low+1u]||
+       p->unjoin_delayed_high[low]||p->slow_fast_capture[low])return false;
+    if(!fast(old,low)&&p->borrow_skip_slow[low]&&p->borrow_skip_slow[low+1u]&&
+        !p->slow_high_delay[low+1u]&&!p->deferred_join_event[low]&&
+        !p->slow_pair_event[low+1u]&&!p->unjoin_delayed_high[low+1u]&&!p->slow_fast_capture[low+1u]&&
+        lo>=1u&&lo<=256u&&hi>=lo&&(hi-lo)%256u==0u){
+        /* Reload already masked the queued slow pulse. Convert the held
+         * counts, without counting that pulse again or restarting the pair. */
+        p->counter[low]=lo+4u;p->counter[low+1u]=hi+7u;
+        p->borrow_skip_slow[low]=p->borrow_skip_slow[low+1u]=false;
+        return true;
+    }
+    /* A retained high borrow has equal waveform/reload countdowns. A
+     * native slow carry below uses a one-clock offset instead; do not
+     * reinterpret it as a carry retained across an earlier clock write. */
+    unsigned slow_carry=p->slow_high_delay[low+1u];
+    if(!fast(old,low)&&(p->deferred_join_event[low]||
+        (slow_carry&&p->slow_pair_event[low+1u]==slow_carry))&&
+        lo>=1u&&lo<=256u&&slow_carry<=7u&&
+        !p->unjoin_delayed_high[low+1u]&&!p->slow_fast_capture[low+1u]&&
+        !p->fast_borrow[low]&&!p->fast_borrow[low+1u]&&
+        (!slow_carry?(hi>=lo&&(hi-lo)%256u==0u):
+         (slow_carry!=1u||(hi>=lo&&(hi-lo)%256u==0u)))){
+        p->counter[low]=lo+4u;
+        p->counter[low+1u]=slow_carry?slow_carry:hi+7u;
+        if(slow_carry==1u){
+            /* The penultimate clock already sampled both AUDF bytes. */
+            p->fast_reload_capture[low+1u]=(uint8_t)(lo-1u);
+            p->fast_reload_high[low+1u]=(uint8_t)((hi-lo)/256u);
+            p->fast_reload_valid[low+1u]=true;
+        }
+        p->slow_high_delay[low+1u]=0;p->slow_pair_event[low+1u]=0;
+        p->borrow_skip_slow[low]=p->borrow_skip_slow[low+1u]=false;
+        p->stimer_fast_pending[low+1u]=p->counter[low+1u]<=4u;
+        return true;
+    }
+    /* Return to slow while a previously retained high event is still due.
+     * Its reload must stay on the original sampling/output clocks. */
+    unsigned retained=p->unjoin_delayed_high[low+1u];
+    if(fast(old,low)&&!slow_carry&&!p->slow_pair_event[low+1u]&&
+        !p->deferred_join_event[low]&&retained>=1u&&retained<=3u&&lo>=4u&&hi>=lo+3u&&
+        (hi-lo-3u)%256u==0u){
+        p->counter[low]=lo-4u;p->counter[low+1u]=hi-7u;
+        p->slow_high_delay[low+1u]=(uint8_t)retained;
+        p->slow_pair_event[low+1u]=p->slow_fast_capture[low+1u]?(uint8_t)retained:0;
+        p->unjoin_delayed_high[low+1u]=0;p->slow_fast_capture[low+1u]=false;
+        if(low==2u)p->filter_unjoin_early=false;
+        if(distance<=4u)p->borrow_skip_slow[low]=p->borrow_skip_slow[low+1u]=true;
+        return true;
+    }
+    /* The low byte wrapped before fast selection, but its output is still
+     * pending. Fast clocks since selection reduce the wrapped count without
+     * changing that output deadline; a terminal high carry follows it. */
+    unsigned delayed=p->deferred_join_event[low];
+    if(fast(old,low)&&!slow_carry&&!p->slow_pair_event[low+1u]&&!retained&&
+        !p->slow_fast_capture[low+1u]&&delayed>=1u&&delayed<=4u&&
+        lo>=delayed+256u&&lo<=delayed+259u&&
+        hi>=delayed+3u&&(hi-delayed-3u)%256u==0u){
+        p->counter[low]=lo-4u;
+        p->counter[low+1u]=hi>7u?hi-7u:65536u-(7u-hi);
+        if(distance<=4u)p->borrow_skip_slow[low]=p->borrow_skip_slow[low+1u]=true;
+        if(hi==delayed+3u){
+            p->slow_high_delay[low+1u]=(uint8_t)hi;p->slow_pair_event[low+1u]=(uint8_t)hi;
+            if(low==2u&&hi==4u&&filter_enabled(old,1))p->slow_filter_capture[3]=2u;
+        }
+        return true;
+    }
     unsigned carry=p->slow_high_delay[low+1u];
     bool resume=!fast(old,low)&&carry>=1u&&carry<=3u&&
         p->slow_pair_event[low+1u]==carry-1u&&lo>=1u&&lo<=256u&&
@@ -197,7 +270,9 @@ static bool convert_linked_clock(Atari8Pokey *p,unsigned low,uint8_t old,uint8_t
     if(fast(old,low)){
         /* Low output has retired, high borrow is still in flight. Its
          * sampled bytes (at one clock remaining) must not be read again. */
-        if(hi>=1u&&hi<=3u&&lo==hi+253u&&(hi!=1u||p->fast_reload_valid[low+1u])){
+        /* The low byte may have spent fewer fast clocks in the borrow
+         * pipeline after a short slow-clock excursion. */
+        if(hi>=1u&&hi<=3u&&(lo>=hi+253u&&lo<=hi+256u)&&(hi!=1u||p->fast_reload_valid[low+1u])){
             if(hi==1u){
                 p->counter[low]=(uint32_t)p->fast_reload_capture[low+1u]+1u;
                 p->counter[low+1u]=((uint32_t)p->fast_reload_high[low+1u]<<8)+p->fast_reload_capture[low+1u]+1u;

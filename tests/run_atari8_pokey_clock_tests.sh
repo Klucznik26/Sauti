@@ -20,6 +20,8 @@ flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefi
 "$out/linked-terminal"
 "$CC" $flags tests/test_atari8_pokey_clock_undo.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/clock-undo"
 "$out/clock-undo"
+"$CC" $flags tests/test_atari8_pokey_clock_return.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/clock-return"
+"$out/clock-return"
 if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_clock_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
@@ -51,6 +53,13 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_clock_return_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/clock-return-reference"
-    "$out/clock-return-reference" --zero-delay
+    "$out/clock-return-reference" --strict
+    if [ "${RMT_POKEY_LONG_RETURN:-0}" = 1 ]; then
+        "$out/clock-return-reference" --extended
+        "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_clock_return_tail_reference.c \
+            "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
+            -lm -o "$out/clock-return-tail-reference"
+        "$out/clock-return-tail-reference"
+    fi
 fi
 printf '%s\n' 'PASS: focused POKEY clock-boundary regression suite'

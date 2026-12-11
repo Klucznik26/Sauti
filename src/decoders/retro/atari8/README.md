@@ -7391,3 +7391,19 @@ this scope; returns after elapsed clocks still fail separately.
 Memory cost, exclusions, five-family evidence and the full still-failing
 return matrix are recorded in
 [the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-odwrotne-zapisy-zegara-bez-cyklu-2026-12-11).
+
+
+### Linked-clock returns after elapsed cycles (2026-12-11)
+
+Returns to either source clock now preserve masked slow pulses, delayed low
+outputs, terminal high borrows, sampled AUDF values and filter sampling
+in the existing joined-pair conversion. No additional state storage is used.
+The original 0..8-clock return matrix now has zero raw/latch/selected-IRQ
+mismatches in both directions. Mandatory independent golden fingerprints,
+extended selected return delays and full high-byte countdown tails cover
+this scope. Earlier failing return counts above are historical.
+
+The separate STIMER/filter-2 failure and broad pair-joining diagnostic remain
+open. Whole-song analog PCM and arbitrary interleaved writes are not inferred.
+Exact evidence and integration status are in
+[the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-powrót-zegara-po-upływie-cykli-2026-12-11).

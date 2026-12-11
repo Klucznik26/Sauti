@@ -1,7 +1,8 @@
 /* Optional diagnostic of a clock-only switch followed by a rapid return.
  * C012294 is supplied externally, never bundled. Register-driven preambles;
- * no injected counters. --diagnostic reports incomplete support; --strict
- * fails on any raw/latch/selected-IRQ difference. Neither infers analog PCM.
+ * no injected counters. --diagnostic reports differences; --strict
+ * fails on any raw/latch/selected-IRQ difference. --extended is strict and
+ * also checks selected delays at and beyond both divider boundaries. Neither infers analog PCM.
  * --zero-delay strictly checks only the operational no-clock return.
  * Return delay 0 means no intervening master clock. The window is bounded,
  * not complete playback of a long slow high-byte period. */
@@ -29,7 +30,8 @@ static unsigned difference(ad_pokey *r,const Atari8Pokey *p,unsigned mask)
 int main(int argc,char **argv)
 {
     bool zero=argc==2&&!strcmp(argv[1],"--zero-delay");
-    bool strict=zero||(argc==2&&!strcmp(argv[1],"--strict"));
+    bool extended=argc==2&&!strcmp(argv[1],"--extended");
+    bool strict=zero||extended||(argc==2&&!strcmp(argv[1],"--strict"));
     if(argc!=2||(!strict&&strcmp(argv[1],"--diagnostic")))return 2;
     const unsigned frequencies[]={0,1,7,31,255};
     uint64_t cases[2]={0},bad[2][3]={{0}},zero_delay[2][3]={{0}},clocks=0;
@@ -55,7 +57,9 @@ int main(int argc,char **argv)
                     direction,slow,low,mode,frequencies[fi],high,pre);return 2;
             }
             if(pre<base)continue;
-            for(unsigned delay=0;delay<(zero?1u:9u);++delay){
+            const unsigned delays[]={0,1,2,3,4,5,6,7,8,16,27,28,29,113,114,115,228};
+            for(unsigned index=0;index<(zero?1u:extended?17u:9u);++index){
+                unsigned delay=delays[index];
                 ad_pokey r=br;Atari8Pokey p=bp;unsigned seen=0;
                 wr(&r,&p,14,0);wr(&r,&p,14,mask);wr(&r,&p,8,ctl^bit);++cases[direction];
                 for(unsigned t=0;t<512u;++t){

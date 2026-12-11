@@ -3324,3 +3324,15 @@ Zakres, koszty wewnętrznego stanu i wciąż błędne powroty po upływie czasu
 opisuje [plan RMT/SAP](RMT_COMPLETENESS_PLAN.md#rmtsappokey-odwrotne-zapisy-zegara-bez-cyklu-2026-12-11).
 Nie zmieniono API MD1/MD2; pełna integracja samplerów i pozostałe
 ograniczenia rodziny MPT nadal są otwarte.
+
+
+### Wspólny POKEY: powrót zegara po upływie cykli (2026-12-11)
+
+Poprawiono konwersję oczekujących borrow, reload i próbek filtru przy
+powrocie zegara już połączonej pary. Dawna macierz odstępów 0…8 jest teraz
+zgodna w obu kierunkach; zakres rozszerzonych i długich prób oraz osobne
+nadal błędne kombinacje STIMER/łączenia par opisuje
+[plan RMT/SAP](RMT_COMPLETENESS_PLAN.md#rmtsappokey-powrót-zegara-po-upływie-cykli-2026-12-11).
+Pełna bramka MPT przeszła w NASM i portable pod ASan/UBSan/LSan.
+Nie zmieniono API MD1/MD2; pamięć gościa, domyślne profile, integracja
+publiczna i wcześniejsze ograniczenia samplerów pozostają otwarte.

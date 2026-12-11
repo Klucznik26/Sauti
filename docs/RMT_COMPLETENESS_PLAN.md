@@ -2345,3 +2345,62 @@ Logi: `/tmp/sauti-clock-undo-final-*.log`,
 Manifest: `/tmp/sauti-clock-undo-inputs.json`; początkowa migawka przed
 rozszerzeniem samego testu VGM: `/tmp/sauti-clock-undo-initial-inputs.json`.
 Równoległy Opus pozostaje poza etapem.
+
+
+### RMT/SAP/POKEY: powrót zegara po upływie cykli (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — zachowanie oczekujących borrow/reload podczas powrotu zegara już połączonej pary; dawna macierz powrotów 0…8 ma zero różnic. Pełny cel pięciu rodzin pozostaje w toku.</span>
+
+Poprawka dotyczy konwersji reprezentacji licznika w `convert_linked_clock`.
+Uwzględnia przeładowanie, które już zamaskowało wolny impuls, oczekujące
+wyjście niskiego licznika, terminalne wysokie borrow i wartości AUDF pobrane
+w przedostatnim cyklu. Powrót do wolnego zegara przenosi istniejący termin
+zdarzenia zamiast go zgubić lub rozpocząć ponownie. Zachowuje także wcześniejsze
+próbkowanie filtru 2, gdy terminalne wyjście ma nastąpić za cztery cykle.
+Odróżnia natywne wolne carry od carry zachowanego przez wcześniejszy zapis;
+ich terminy waveform/reload mają różny wzajemny odstęp. Osobne borrow i
+zmiany routingu nadal podlegają własnej obsłudze. Nie dodano pól, alokacji,
+nowego profilu ani mechanicznej konwersji C na NASM; rozmiar stanu nie rośnie
+ponownie względem poprzedniego etapu.
+
+| Kontrola | Wynik / zakres |
+| --- | --- |
+| Obowiązkowe golden profiles | 4096 konfiguracji PAL/NTSC, obie pary/kierunki i dzielniki, AUDF 0/1, osiem faz, odstęp 1…8. Odciski z osobnego C012294 obejmują cztery wyjścia, oba zatrzaski, wybrane IRQST i ważony poziom cyfrowy na każdym z 512 cykli. Wejścia i długości wynikają z rejestrów, bez wstrzykiwania liczników. |
+| Dawna pełna macierz 0…8 | Po 328 320 przypadków na kierunek, 336 199 680 cykli łącznie; raw=0, filtr=0, wybrane IRQST=0 w obu kierunkach. Nie zmniejszono dawnego zakresu. |
+| Rozszerzone odstępy | Ścisły `--extended`: 0…8, 16, 27, 28, 29, 113, 114, 115 i 228; po 620 160 przypadków na kierunek, 635 043 840 cykli łącznie, zero wszystkich trzech kategorii. To wybrane granice dzielników, nie wszystkie możliwe sekwencje zapisów. |
+| Długie wysokie liczniki | 96 konfiguracji, 349 131 840 cykli; AUDF low 0/255, high 7/255, obie pary/kierunki/dzielniki i odstęp 1/4/8, pure-tone. Wejściowo wyznaczone okna obejmują początkowy ogon i co najmniej dwa kolejne przeładowania wysokiego licznika. Cztery wyjścia, oba zatrzaski i wybrane IRQST — zero różnic. |
+| Zachowanie wcześniejszych przebiegów | Dwa testy preservation po 2000 przypadków, 131 425 408 i 233 996 320 cykli waveform, drugi ze zmianami AUDF — PASS. Szeroki test pojedynczej zmiany zegara nadal 0/1 560 000. |
+| Rzeczywiste RMT | Te same 59 prefiksów po 1 773 447 cykli PAL, ręczne wyrównanie 3/30: 59 zerowych wektorów różnic przed i po. Porównanie dotyczy cyfrowego POKEY przy zapisach natywnego playera, nie niezależności całego sterowania RMT ani analogowego PCM. |
+| Oryginalny Acid | Osiem prób AcidSAP/Acid800 po 228 faz PAL/NTSC — PASS pod ASan/UBSan/LSan; WSYNC, VCOUNT, CPU, timer IRQ, granularity, fast IRQST, slow Init i fast dispatch. |
+| Kontrole ujemne | Stary rdzeń i cztery kompilujące się mutacje pomijające maskowany impuls, zachowanie wysokiego borrow, zakres opóźnionego low albo próbkę filtru zawodzą w nowym golden teście. |
+| Integracja | Pełne bramki RMT, SAP, LZSS POKEY, VGM POKEY i MPT NASM/portable — PASS pod ASan/UBSan/LSan. Skupiona bramka referencyjna POKEY także PASS, w tym pełne strict 0…8, rozszerzone 17 odstępów i długie wysokie liczniki. Wejścia produktu/testów/wzorca pozostały niezmienione podczas pomiarów. |
+
+Powyższe wyniki zastępują jako bieżący stan historyczne liczby błędów
+powrotów 0…8 z dwóch wcześniejszych etapów. Nie są dowodem dowolnych
+przeplatanych zapisów AUDF/STIMER/routingu, całych podutworów ani analogowego
+PCM. Domyślne profile dekoderów i ich API pozostają bez zmian.
+
+<span style="color: red;">błąd 2026-12-11 — osobna diagnostyka STIMER
+po zmianie zegara nadal różni filtr 2 po +5 cyklach (pre=1117, AUDF=0/0).
+Szeroka diagnostyka łączenia par nadal daje 210 804/1 560 000 różniących
+się cykli waveform.</span> Oba wyniki ponownie zmierzono na obecnym kodzie;
+nie są zaliczane przez diagnostyczny kod wyjścia zero. Pozostają także
+serial/two-tone, odbiór całych nagrań/podutworów i pełna publiczna integracja
+MD1/MD2. ASAP pozostaje wzorcem formatów/playerów; jego uproszczone granice
+POKEY nie zastępują osobnych porównań z C012294.
+
+Nowy obowiązkowy `tests/test_atari8_pokey_clock_return.c` jest w bramce
+`tests/run_atari8_pokey_clock_tests.sh`. Opcjonalny oracle z
+`RMT_POKEY_REFERENCE_DIR` wykonuje teraz pełny ścisły `--strict`, zamiast
+samego `--zero-delay`. `RMT_POKEY_LONG_RETURN=1` dodaje `--extended` oraz
+`tests/probe_atari8_pokey_clock_return_tail_reference.c`. Źródeł C012294
+ani muzyki nie dołączono do produktu.
+
+Dowody: `/tmp/sauti-running-return-final-*.log`,
+`/tmp/sauti-running-return-corpus.{log,json}`, `/tmp/sauti-running-return-acid.log`,
+`/tmp/sauti-running-return-preservation.log`,
+`/tmp/sauti-running-return-wide-{clock,join}.log`,
+`/tmp/sauti-running-return-pending-filter.log` oraz
+`/tmp/sauti-running-return-negative-*.log`.
+Początkowy manifest niezmienionych wejść produktu/testów/wzorca:
+`/tmp/sauti-running-return-inputs.json`. Równoległy Opus pozostaje poza etapem.
