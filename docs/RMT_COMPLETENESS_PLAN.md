@@ -2522,3 +2522,70 @@ walidacja pięciu rodzin z poprawką IRQ. Następny etap musi wdrożyć wyłącz
 jej różnicę i przeprowadzić właściwe bramki, zachowując korektę filtru v2.
 Końcowy manifest tego etapu z dokumentacją:
 `/tmp/sauti-clock-stimer-v2-final-inputs.json`.
+
+
+### RMT/SAP/POKEY: anulowanie IRQ STIMER po przejściu na wolny zegar (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — poprawka IRQ wdrożona, pełna macierz STIMER oraz końcowe bramki pięciu rodzin przeszły.</span>
+
+Końcowy takt resetu STIMER anuluje IRQ niezależnie od aktualnego źródła
+zegara timera. Dawny warunek wymagał nadal szybkiego zegara, więc po
+fast→slow zdarzenie waveform zachowane na granicy resetu mogło błędnie
+ustawić nowe IRQ. Usunięto wyłącznie to wymaganie. Odrębny profil
+`experimental_slow_irq` pozostaje w swojej wcześniejszej gałęzi;
+nie zmieniono wyboru profili, publicznego ABI, stanu ani waveform.
+Korekta filtru i routingu z `696a2880` pozostaje zachowana.
+
+Nowy obowiązkowy `test_atari8_pokey_clock_stimer_irq.c` ma 1152
+konfiguracje PAL/NTSC: obie pary/kierunki i dzielniki, AUDF=0/0,
+preambuły 1076…1083 i STIMER po 0…8 cyklach. Odciski z osobnego C012294
+obejmują na każdym z 512 cykli cztery wyjścia, oba zatrzaski, wybrane
+IRQST i ważony poziom cyfrowy, bez wstrzykiwania natywnych liczników.
+Wersja ze starym rdzeniem kompiluje się i wykrywalnie zawodzi; nowa
+przechodzi. To celowe fazy wykrywające dawny błąd, nie zastąpienie szerokiej
+macierzy; wcześniejsze odciski wokół końca wolnego okresu go nie wykrywały.
+
+Opcja `RMT_POKEY_CLOCK_STIMER_REFERENCE=1` uruchamia teraz `--strict`,
+zamiast jawnie ograniczonego `--waveform-filter-test`. Całe 656 640
+przypadków musi mieć zero różnic raw, obu filtrów i wybranych IRQST.
+Tryby diagnostyczne pozostają dostępne do badania przyszłych błędów;
+nie osłabiono oczekiwań i nie usunięto z macierzy dawnych 224 przypadków.
+Na dokładnie zgodnym z produkcją prototypie macierz przeszła już pod
+ASan/UBSan/LSan; po integracji jest powtarzana razem z bramkami rodzin.
+Nie traktujemy wcześniejszego prototypu jako pełnego odbioru produktu.
+
+Brak nowego jądra obliczeniowego: to korekta warunku sterowania w C,
+bez mechanicznego przepisywania działającego C na NASM. Cel pięciu rodzin
+pozostaje aktywny: szeroka diagnostyka łączenia par, całe nagrania i
+podutwory, serial/two-tone, analogowy PCM oraz pełne publiczne MD1/MD2
+nadal wymagają dalszej pracy. Żadna nowa rodzina nie została dodana.
+
+Manifest wejść: `/tmp/sauti-clock-stimer-irq-final-inputs.json`.
+Logi: `/tmp/sauti-clock-stimer-irq-final-{rmt,sap,lzss,vgm,mpt-nasm,mpt-portable,reference}.log`.
+Kontrola ujemna: `/tmp/sauti-clock-stimer-irq-final-negative.log`.
+Wyniki trwających bramek nie są zaliczone przed zakończeniem.
+Równoległy Opus pozostaje poza zmianą.
+
+
+Końcowy wynik tego etapu: pełne RMT, SAP, LZSS POKEY, VGM POKEY oraz
+MPT NASM/portable przeszły pod ASan/UBSan/LSan na niezmienionych wejściach.
+Ścisła macierz STIMER 656 640 przypadków / 336 199 680 cykli ma w obu
+kierunkach raw=0, filtr=0 i wybrane IRQST=0; wszystkie dawne 224 przypadki
+IRQ pozostają w sprawdzanym zakresie i są zgodne. Nowe 1152 odciski są
+obowiązkową częścią RMT. Osiem oryginalnych prób AcidSAP/Acid800 po 228
+faz PAL/NTSC także przeszło z sanitizerami. Wcześniejsze wzmianki o bramkach
+w toku i o produkcyjnych 224 błędach IRQ są historyczne, zastąpione tym
+wynikiem. Nie rozszerzamy go na dowolne przeplatane sekwencje zapisów.
+
+Szeroki test pojedynczych zmian zegara nadal ma 0/1 560 000 różnic
+waveform. Szeroka diagnostyka łączenia par nadal ma 210 804/1 560 000;
+nie została naprawiona ani zaliczona przez kod wyjścia diagnostyki.
+Oba wyniki ponownie zmierzono na produkcyjnej poprawce IRQ. Nie ponawiano
+w tym etapie 59 prefiksów RMT ani nie przeprowadzono odbioru całych nagrań
+lub analogowego PCM. Pozostałe ograniczenia celu pięciu rodzin pozostają
+aktualne. Nie zmieniono równoległego Opus.
+
+Dodatkowe logi: `/tmp/sauti-clock-stimer-irq-final-acid.log`,
+`/tmp/sauti-clock-stimer-irq-final-wide-{clock,join}.log`.
+Końcowy snapshot z dokumentacją:
+`/tmp/sauti-clock-stimer-irq-final-validated-inputs.json`.

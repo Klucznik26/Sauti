@@ -7424,3 +7424,16 @@ failures remain open; this is not full STIMER acceptance.
 
 Scope and current evidence are in
 [the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-stimer-po-zmianie-zegara-a-filtr-2-2026-12-11).
+
+
+### STIMER IRQ cancellation after fast-to-slow selection (2026-12-11)
+
+The final STIMER reset clock cancels the IRQ even if its timer has switched
+to the slow source; the committed waveform remains separate. All 656640
+clock-switch/STIMER cases now match raw outputs, both filter latches and
+selected IRQST, including the former 224 IRQ failures. A new mandatory set
+of 1152 independent fingerprints detects the old bug. Five-family gates,
+MPT NASM/portable and original Acid checks pass under ASan/UBSan/LSan.
+Broad pair-joining and the other whole-song/analog/integration limits remain.
+Exact evidence and scope are in
+[the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-anulowanie-irq-stimer-po-przejściu-na-wolny-zegar-2026-12-11).

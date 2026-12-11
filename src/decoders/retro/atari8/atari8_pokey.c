@@ -1417,8 +1417,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 if (timer_irq[ch])
                     p->slow_irq_delay[ch]=(uint8_t)(((ch&1u) &&
                         linked(p->audctl,ch))?6u:3u);
-            } else if (!(p->experimental_stimer && (p->stimer_delay==1u||(p->stimer_irq_reset&1u)) &&
-                         fast_timer(p->audctl,ch)))
+            } else if (!(p->experimental_stimer && (p->stimer_delay==1u||(p->stimer_irq_reset&1u))))
                 /* Each accepted reset wins its write+4 IRQ edge, even
                  * if a later strobe extends the counter reset. A committed
                  * waveform still survives. Acid800 AUDF1=8: +12 cancels,

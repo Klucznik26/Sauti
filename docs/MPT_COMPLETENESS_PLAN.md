@@ -3351,3 +3351,14 @@ Końcowa wersja v2 zachowuje próbki przy zmianach routingu podczas STIMER;
 pełne MPT NASM/portable i pozostałe cztery rodziny przeszły z sanitizerami.
 224 błędy wybranych IRQ po fast→slow pozostają osobnym etapem, a pełna
 integracja MD1/MD2 nadal jest otwarta.
+
+
+### Wspólny POKEY: końcowy takt STIMER i IRQ wolnego zegara (2026-12-11)
+
+Poprawiono anulowanie IRQ po fast→slow: końcowy takt STIMER nie wymaga
+już, aby timer nadal używał szybkiego zegara. Obowiązkowe odciski i pełna
+macierz 656 640 przypadków sprawdzają także wszystkie dawne 224 błędy IRQ.
+MPT NASM/portable i pozostałe cztery rodziny przeszły z sanitizerami;
+zakres oraz nadal otwarte łączenie par opisuje
+[plan RMT/SAP](RMT_COMPLETENESS_PLAN.md#rmtsappokey-anulowanie-irq-stimer-po-przejściu-na-wolny-zegar-2026-12-11).
+Pełna integracja MD1/MD2, pamięć gościa i wcześniejsze ograniczenia pozostają otwarte.
