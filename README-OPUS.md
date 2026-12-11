@@ -34,9 +34,16 @@ are NASM (`sauti_opus_silk_decode.asm`). Opus packet parse, hybrid glue, fade
 and decoder `new` / `free` / `reset` / `decode` / `conceal` are NASM
 (`sauti_opus_decoder.asm`). Ogg CRC, ident, probe, header gain, page demux,
 OpusTags, link parse, load, produce, fill_info, read and seek are NASM
-(`sauti_opus_ogg.asm`). Remaining C is the MaktabaSauti callback table
-(probe remaps arguments; the rest are thin wrappers). Output is 48 kHz
-interleaved float PCM.
+(`sauti_opus_ogg.asm`), including RFC 7845 mapping family 1 and 255
+(multistream, RFC 6716 App B self-delimited packets, channel map, 255 =
+silence). Packet duration walks every stream so a fat concatenated packet
+does not look like one 1275-byte frame. A skipped Ogg page (`L->holes`)
+inserts `Pkt.hole` from the granule gap; `produce` plays SILK LBRR of the
+next packet once (`decode_fec`), then PLC, then the packet. Remaining C is
+the MaktabaSauti callback table (probe remaps arguments; the rest are thin
+wrappers).
+Output is 48 kHz interleaved float PCM. Surround files keep
+`channel_mask = 0` because the buffer order is the Opus/Vorbis map, not WAVE.
 
 The old player path `src/decoders/modern/sauti_decoder_opus.c` is still an
 optional `opusfile` adapter (`SAUTI_HAVE_OPUSFILE`) for the SDL window. The

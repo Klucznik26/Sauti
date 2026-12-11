@@ -7,6 +7,7 @@ global sauti_opus_decoder_new_asm
 global sauti_opus_decoder_free_asm
 global sauti_opus_decoder_reset_asm
 global sauti_opus_decoder_decode_asm
+global sauti_opus_decoder_decode_fec_asm
 global sauti_opus_decoder_conceal_asm
 extern sauti_opus_mem_zalloc
 extern sauti_opus_mem_free
@@ -1511,6 +1512,11 @@ sauti_opus_decoder_conceal_asm:
 
 ; rdi=dec rsi=pkt rdx=pcm -> eax
 sauti_opus_decoder_decode_asm:
+    xor eax,eax
+    jmp decode_pkt
+sauti_opus_decoder_decode_fec_asm:
+    mov eax,1
+decode_pkt:
     push rbp
     mov rbp,rsp
     push rbx
@@ -1518,7 +1524,9 @@ sauti_opus_decoder_decode_asm:
     push r13
     push r14
     push r15
+    sub rsp,16
     and rsp,-16
+    mov [rsp],eax
     mov r12,rdi
     mov r13,rsi
     mov r14,rdx
@@ -1551,7 +1559,7 @@ sauti_opus_decoder_decode_asm:
     imul r8d,[r13+P_FSAMP]
     sub r8d,r15d
     mov rdi,r12
-    xor r9d,r9d
+    mov r9d,[rsp]
     call decode_frame
     cmp eax,0
     jl .z

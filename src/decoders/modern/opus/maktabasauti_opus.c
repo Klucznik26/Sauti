@@ -9,7 +9,7 @@
 #define O_MAX_FILE ((size_t)1 << 31)
 #define O_MAX_PKT 2000000u
 #define O_MAX_LINKS 256
-#define O_MAX_PKT_BYTES (1275u * 48u + 4096u)
+#define O_MAX_PKT_BYTES (1275u * 255u + 4096u)
 #define O_PREROLL_CELT 24000u       /* RFC 7845 asks for 80 ms; the energy prediction and the post-filter of CELT converge only to a few 1e-3 in that time, 500 ms gives the continuous result */
 #define O_PREROLL_SILK 480000u      /* SILK keeps state much longer (cold starts were measured to need up to 1.3 s of 60 ms packets before the output is bit exact): 10 s, decoding runs at 200 - 1000 x real time */
 
@@ -18,6 +18,7 @@ typedef struct {
     uint32_t len;
     int64_t granule;
     int has_g;
+    uint32_t hole;           /* samples to conceal before this packet (granule gap); offset 28 */
     uint64_t start;          /* samples (48 kHz) before this packet within the link, from the TOC durations */
     uint32_t dur;            /* samples in the packet, 0 = invalid */
 } Pkt;
@@ -25,7 +26,7 @@ typedef struct {
 typedef struct {
     size_t pkt0, npkt;       /* first packet after the headers is pkt0 + 2 */
     int channels, family, streams, coupled;
-    uint8_t map[255];
+    uint8_t map[255];   /* RFC 7845: decoded stream order (Vorbis), 255 = silence */
     uint32_t preskip, input_rate;
     int32_t gain_q8;
     int missing_eos, holes;
@@ -60,6 +61,10 @@ typedef struct {
     float gain;
     maktabasauti_result_t pend;
     const char *err;
+    SautiOpusDecoder **decs;
+    float *pcm_ms;
+    unsigned nstreams;
+    unsigned fec_used;       /* hole remaining, or 0xFFFFFFFFu after the hole of the current packet */
 } Opus;
 
 int32_t sauti_opus_ogg_probe_asm(const uint8_t *prefix, size_t n);
@@ -79,6 +84,7 @@ _Static_assert(offsetof(Pkt, off) == 0, "P.off");
 _Static_assert(offsetof(Pkt, len) == 8, "P.len");
 _Static_assert(offsetof(Pkt, granule) == 16, "P.gran");
 _Static_assert(offsetof(Pkt, has_g) == 24, "P.hasg");
+_Static_assert(offsetof(Pkt, hole) == 28, "P.hole");
 _Static_assert(offsetof(Pkt, start) == 32, "P.start");
 _Static_assert(offsetof(Pkt, dur) == 40, "P.dur");
 _Static_assert(sizeof(Link) == 368, "Link");
@@ -86,6 +92,8 @@ _Static_assert(offsetof(Link, pkt0) == 0, "L.pkt0");
 _Static_assert(offsetof(Link, npkt) == 8, "L.npkt");
 _Static_assert(offsetof(Link, channels) == 16, "L.ch");
 _Static_assert(offsetof(Link, family) == 20, "L.fam");
+_Static_assert(offsetof(Link, streams) == 24, "L.streams");
+_Static_assert(offsetof(Link, coupled) == 28, "L.coupled");
 _Static_assert(offsetof(Link, map) == 32, "L.map");
 _Static_assert(offsetof(Link, preskip) == 288, "L.preskip");
 _Static_assert(offsetof(Link, input_rate) == 292, "L.rate");
@@ -124,7 +132,11 @@ _Static_assert(offsetof(Opus, pcm_i) == 94368, "o.pcmi");
 _Static_assert(offsetof(Opus, gain) == 94376, "o.gain");
 _Static_assert(offsetof(Opus, pend) == 94380, "o.pend");
 _Static_assert(offsetof(Opus, err) == 94384, "o.err");
-_Static_assert(sizeof(Opus) == 94392, "Opus");
+_Static_assert(offsetof(Opus, decs) == 94392, "o.decs");
+_Static_assert(offsetof(Opus, pcm_ms) == 94400, "o.pcm_ms");
+_Static_assert(offsetof(Opus, nstreams) == 94408, "o.nstreams");
+_Static_assert(offsetof(Opus, fec_used) == 94412, "o.fec");
+_Static_assert(sizeof(Opus) == 94416, "Opus");
 _Static_assert(offsetof(maktabasauti_host_t, user) == 8, "host.user");
 _Static_assert(offsetof(maktabasauti_host_t, alloc) == 16, "host.alloc");
 _Static_assert(offsetof(maktabasauti_host_t, realloc) == 24, "host.realloc");

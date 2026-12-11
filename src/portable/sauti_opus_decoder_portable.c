@@ -367,16 +367,24 @@ int sauti_opus_decoder_conceal_asm(SautiOpusDecoder *dec,int samples,float *pcm)
     return count;
 }
 
-int sauti_opus_decoder_decode_asm(SautiOpusDecoder *dec,const SautiOpusPacket *pkt,float *pcm){
+static int decode_pkt(SautiOpusDecoder *dec,const SautiOpusPacket *pkt,float *pcm,int decode_fec){
     int total=0;
     dec->mode=pkt->mode;
     dec->bandwidth=pkt->bandwidth;
     dec->frame_size=pkt->frame_samples;
     dec->stream_channels=pkt->stereo?2:1;
     for(int f=0;f<pkt->frames;++f){
-        int ret=decode_frame(dec,pkt->frame[f],pkt->size[f],pcm+(size_t)total*dec->channels,pkt->frames*pkt->frame_samples-total,0);
+        int ret=decode_frame(dec,pkt->frame[f],pkt->size[f],pcm+(size_t)total*dec->channels,pkt->frames*pkt->frame_samples-total,decode_fec);
         if(ret<0)return 0;
         total+=ret;
     }
     return total;
+}
+
+int sauti_opus_decoder_decode_asm(SautiOpusDecoder *dec,const SautiOpusPacket *pkt,float *pcm){
+    return decode_pkt(dec,pkt,pcm,0);
+}
+
+int sauti_opus_decoder_decode_fec_asm(SautiOpusDecoder *dec,const SautiOpusPacket *pkt,float *pcm){
+    return decode_pkt(dec,pkt,pcm,1);
 }

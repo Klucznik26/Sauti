@@ -6,13 +6,14 @@
 
 #define O_MAX_PKT 2000000u
 #define O_MAX_LINKS 256
-#define O_MAX_PKT_BYTES (1275u * 48u + 4096u)
+#define O_MAX_PKT_BYTES (1275u * 255u + 4096u)
 
 typedef struct {
     size_t off;
     uint32_t len;
     int64_t granule;
     int has_g;
+    uint32_t hole;
     uint64_t start;
     uint32_t dur;
 } Pkt;
@@ -51,6 +52,10 @@ typedef struct {
     float gain;
     maktabasauti_result_t pend;
     const char *err;
+    SautiOpusDecoder **decs;
+    float *pcm_ms;
+    unsigned nstreams;
+    unsigned fec_used;
 } Opus;
 
 uint32_t sauti_opus_ogg_crc_update_asm(uint32_t crc, const uint8_t *p, size_t n){
@@ -275,6 +280,7 @@ maktabasauti_result_t sauti_opus_ogg_demux_asm(Opus *o){
 }
 
 unsigned sauti_opus_packet_samples_asm(const uint8_t *data,size_t len);
+int sauti_opus_packet_parse_asm(const uint8_t *data,size_t len,int self_delimited,SautiOpusPacket *out);
 
 static char *dup_n(Opus *o,const uint8_t *s,size_t n){
     char *d=(char*)o->host->alloc(o->host->user,n+1u);
@@ -345,15 +351,46 @@ maktabasauti_result_t sauti_opus_ogg_parse_link_asm(Opus *o,int idx){
         L->coupled=L->channels==2;
         L->map[0]=0;
         L->map[1]=1;
+    }else if(L->family==1||L->family==255){
+        int mi,nch=L->channels,nb;
+        if(L->family==1&&nch>8)return oerr(o,MAKTABASAUTI_E_UNSUPPORTED_FEATURE,"odwzorowanie kanalow rodziny 1/255");
+        if(hp->len<(size_t)(21+nch))return oerr(o,MAKTABASAUTI_E_UNSUPPORTED_FORMAT,"brak OpusHead");
+        L->streams=h[19];
+        L->coupled=h[20];
+        memcpy(L->map,h+21,(size_t)nch);
+        if(L->streams<1||L->coupled>L->streams||L->streams+L->coupled>255)
+            return oerr(o,MAKTABASAUTI_E_UNSUPPORTED_FEATURE,"odwzorowanie kanalow rodziny 1/255");
+        nb=L->streams+L->coupled;
+        for(mi=0;mi<nch;mi++){
+            if(L->map[mi]==255)continue;
+            if(L->map[mi]>=(unsigned)nb)
+                return oerr(o,MAKTABASAUTI_E_UNSUPPORTED_FEATURE,"odwzorowanie kanalow rodziny 1/255");
+        }
     }else{
         return oerr(o,MAKTABASAUTI_E_UNSUPPORTED_FEATURE,"odwzorowanie kanalow rodziny 1/255");
     }
     if(parse_tags(o,L,o->blob+o->pkts[L->pkt0+1].off,o->pkts[L->pkt0+1].len)!=MAKTABASAUTI_OK)return MAKTABASAUTI_E_NO_MEMORY;
     for(i=L->pkt0+2;i<L->pkt0+L->npkt;i++){
         Pkt *p=&o->pkts[i];
-        unsigned d=sauti_opus_packet_samples_asm(o->blob+p->off,p->len);
+        unsigned d=0;
+        int silk=0,s,n_out=-1;
+        const uint8_t *q=o->blob+p->off;
+        size_t rem=p->len;
+        for(s=0;s<L->streams;s++){
+            SautiOpusPacket pk;
+            int n,self=s<L->streams-1;
+            if(!sauti_opus_packet_parse_asm(q,rem,self,&pk)){n_out=-1;break;}
+            n=pk.frames*pk.frame_samples;
+            if(n_out<0)n_out=n;
+            else if(n!=n_out){n_out=-1;break;}
+            if((pk.toc>>3)<16)silk=1;
+            if(pk.consumed>rem){n_out=-1;break;}
+            q+=pk.consumed;
+            rem-=pk.consumed;
+        }
+        d=n_out<0?0u:(unsigned)n_out;
         p->dur=d;
-        if(d&&((o->blob+p->off)[0]>>3)<16)L->has_silk=1;
+        if(silk)L->has_silk=1;
         p->start=pos;
         pos+=d;
         bytes+=p->len;
@@ -376,6 +413,44 @@ maktabasauti_result_t sauti_opus_ogg_parse_link_asm(Opus *o,int idx){
         L->total=total;
     }
     L->bitrate=L->total?(uint32_t)((bytes*8u*48000u)/(L->dur_total?L->dur_total:1u)):0;
+    if(L->holes){
+        int64_t last_end=L->gp_start;
+        uint64_t page_dur=0,pos2=0;
+        Pkt *page_first=NULL;
+        for(i=L->pkt0+2;i<L->pkt0+L->npkt;i++){
+            Pkt *p=&o->pkts[i];
+            if(!p->dur)continue;
+            if(page_dur==0)page_first=p;
+            page_dur+=p->dur;
+            if(p->has_g){
+                int64_t page_begin=p->granule-(int64_t)page_dur;
+                if(page_first&&page_begin>last_end){
+                    uint64_t h=(uint64_t)(page_begin-last_end);
+                    if(h>0xFFFFFFFFu)h=0xFFFFFFFFu;
+                    page_first->hole=(uint32_t)h;
+                }
+                last_end=p->granule;
+                page_dur=0;
+                page_first=NULL;
+            }
+        }
+        for(i=L->pkt0+2;i<L->pkt0+L->npkt;i++){
+            Pkt *p=&o->pkts[i];
+            p->start=pos2;
+            pos2+=(uint64_t)p->hole+(uint64_t)p->dur;
+        }
+        L->dur_total=pos2;
+        {
+            uint64_t avail=pos2>L->preskip?pos2-L->preskip:0;
+            uint64_t total=avail;
+            if(last_g>=0){
+                int64_t t=last_g-L->gp_start-(int64_t)L->preskip;
+                if(t<0)t=0;
+                if((uint64_t)t<avail)total=(uint64_t)t;
+            }
+            L->total=total;
+        }
+    }
     return MAKTABASAUTI_OK;
 }
 
@@ -388,6 +463,8 @@ SautiOpusDecoder *sauti_opus_decoder_new_asm(unsigned channels,const SautiOpusMe
 void sauti_opus_decoder_free_asm(SautiOpusDecoder *dec);
 void sauti_opus_decoder_reset_asm(SautiOpusDecoder *dec);
 int sauti_opus_decoder_decode_asm(SautiOpusDecoder *dec,const SautiOpusPacket *pkt,float *pcm);
+int sauti_opus_decoder_decode_fec_asm(SautiOpusDecoder *dec,const SautiOpusPacket *pkt,float *pcm);
+int sauti_opus_decoder_conceal_asm(SautiOpusDecoder *dec,int samples,float *pcm);
 
 maktabasauti_result_t sauti_opus_ogg_load_file_asm(Opus *o,maktabasauti_reader_t *rd){
     const maktabasauti_host_t *h=o->host;
@@ -418,39 +495,177 @@ maktabasauti_result_t sauti_opus_ogg_load_file_asm(Opus *o,maktabasauti_reader_t
 
 void sauti_opus_ogg_rewind_asm(Opus *o,size_t first_pkt,uint64_t skip){
     Link *L=&o->links[o->link];
-    if(o->dec)sauti_opus_decoder_reset_asm(o->dec);
+    if(o->decs){
+        unsigned i;
+        for(i=0;i<o->nstreams;i++)if(o->decs[i])sauti_opus_decoder_reset_asm(o->decs[i]);
+    }else if(o->dec)sauti_opus_decoder_reset_asm(o->dec);
     o->pkt_i=first_pkt;
     o->skip_left=skip;
     o->pcm_n=o->pcm_i=0;
     o->pend=MAKTABASAUTI_OK;
+    o->fec_used=0;
     o->gain=sauti_opus_ogg_gain_of_asm(L->gain_q8);
 }
 
 maktabasauti_result_t sauti_opus_ogg_setup_link_asm(Opus *o){
     Link *L=&o->links[o->link];
-    if(!o->dec||o->dec_channels!=(unsigned)L->channels){
-        if(o->dec)sauti_opus_decoder_free_asm(o->dec);
-        o->dec=sauti_opus_decoder_new_asm((unsigned)L->channels,&o->mem);
-        o->dec_channels=(unsigned)L->channels;
-        if(!o->dec)return oerr(o,MAKTABASAUTI_E_NO_MEMORY,"brak pamieci");
+    unsigned sig=((unsigned)L->streams<<16)|(unsigned)L->coupled;
+    int s;
+    if(!o->decs||o->dec_channels!=sig){
+        if(o->decs){
+            unsigned i;
+            for(i=0;i<o->nstreams;i++)if(o->decs[i])sauti_opus_decoder_free_asm(o->decs[i]);
+            o->host->free(o->host->user,o->decs);
+            o->decs=NULL;
+            o->dec=NULL;
+        }
+        if(L->streams<1)return oerr(o,MAKTABASAUTI_E_NO_MEMORY,"brak pamieci");
+        o->nstreams=(unsigned)L->streams;
+        o->decs=(SautiOpusDecoder**)o->host->alloc(o->host->user,sizeof(SautiOpusDecoder*)*(size_t)L->streams);
+        if(!o->decs)return oerr(o,MAKTABASAUTI_E_NO_MEMORY,"brak pamieci");
+        memset(o->decs,0,sizeof(SautiOpusDecoder*)*(size_t)L->streams);
+        for(s=0;s<L->streams;s++){
+            o->decs[s]=sauti_opus_decoder_new_asm(s<L->coupled?2u:1u,&o->mem);
+            if(!o->decs[s])return oerr(o,MAKTABASAUTI_E_NO_MEMORY,"brak pamieci");
+        }
+        o->dec=o->decs[0];
+        o->dec_channels=sig;
     }
     o->out_pos=0;
     sauti_opus_ogg_rewind_asm(o,L->pkt0+2,L->preskip);
     return MAKTABASAUTI_OK;
 }
 
+static void mix_stream(Opus *o,const Link *L,int s,int n,int sch){
+    int c,t;
+    for(c=0;c<L->channels;c++){
+        unsigned idx=L->map[c];
+        int stream,ch;
+        if(idx==255)continue;
+        if(idx<(unsigned)(L->coupled*2)){stream=(int)(idx/2u);ch=(int)(idx%2u);}
+        else{stream=L->coupled+(int)(idx-(unsigned)(L->coupled*2));ch=0;}
+        if(stream!=s)continue;
+        for(t=0;t<n;t++)o->pcm[t*L->channels+c]=o->pcm_ms[t*sch+ch];
+    }
+}
+
+static int decode_ms(Opus *o,const uint8_t *data,size_t len,int fec){
+    Link *L=&o->links[o->link];
+    const uint8_t *p=data;
+    size_t remain=len;
+    int n_out=-1;
+    int s;
+    if(!o->decs||!o->pcm_ms||!o->pcm)return 0;
+    for(s=0;s<L->streams;s++){
+        SautiOpusPacket pk;
+        int n,self=s<L->streams-1,sch=s<L->coupled?2:1;
+        if(!sauti_opus_packet_parse_asm(p,remain,self,&pk))return 0;
+        n=fec?sauti_opus_decoder_decode_fec_asm(o->decs[s],&pk,o->pcm_ms)
+             :sauti_opus_decoder_decode_asm(o->decs[s],&pk,o->pcm_ms);
+        if(n<=0)return 0;
+        if(n_out<0){
+            n_out=n;
+            memset(o->pcm,0,(size_t)n*(size_t)L->channels*sizeof(float));
+        }else if(n!=n_out)return 0;
+        mix_stream(o,L,s,n_out,sch);
+        if(pk.consumed>remain)return 0;
+        p+=pk.consumed;
+        remain-=pk.consumed;
+    }
+    return n_out<0?0:n_out;
+}
+
+static int conceal_ms(Opus *o,int samples){
+    Link *L=&o->links[o->link];
+    int n_out=-1;
+    int s;
+    if(!o->decs||!o->pcm_ms||!o->pcm||samples<=0)return 0;
+    for(s=0;s<L->streams;s++){
+        int n,sch=s<L->coupled?2:1;
+        n=sauti_opus_decoder_conceal_asm(o->decs[s],samples,o->pcm_ms);
+        if(n<=0)return 0;
+        if(n_out<0){
+            n_out=n;
+            memset(o->pcm,0,(size_t)n*(size_t)L->channels*sizeof(float));
+        }else if(n!=n_out)return 0;
+        mix_stream(o,L,s,n_out,sch);
+    }
+    return n_out<0?0:n_out;
+}
+
+static int emit_hole(Opus *o,const Pkt *p){
+    Link *L=&o->links[o->link];
+    int n=0;
+    uint32_t left;
+    if(!o->fec_used){
+        o->fec_used=p->hole;
+        if(L->family!=0)n=decode_ms(o,o->blob+p->off,p->len,1);
+        else{
+            SautiOpusPacket pk;
+            if(sauti_opus_packet_parse_asm(o->blob+p->off,p->len,0,&pk))
+                n=sauti_opus_decoder_decode_fec_asm(o->dec,&pk,o->pcm);
+        }
+        if(n>0){
+            if((uint32_t)n>o->fec_used)n=(int)o->fec_used;
+            o->fec_used-=(uint32_t)n;
+            return n;
+        }
+    }
+    left=o->fec_used;
+    if(!left)return 0;
+    n=(int)(left>960u?960u:left);
+    n-=n%120;
+    if(n<=0){
+        int c=(int)left;
+        if(c%120)c+=120-c%120;
+        if(L->family!=0)n=conceal_ms(o,c);
+        else n=sauti_opus_decoder_conceal_asm(o->dec,c,o->pcm);
+        if(n<=0)return 0;
+        n=(int)left;
+        o->fec_used=0;
+        return n;
+    }
+    if(L->family!=0)n=conceal_ms(o,n);
+    else n=sauti_opus_decoder_conceal_asm(o->dec,n,o->pcm);
+    if(n<=0)return 0;
+    if((uint32_t)n>o->fec_used)n=(int)o->fec_used;
+    o->fec_used-=(uint32_t)n;
+    return n;
+}
+
 maktabasauti_result_t sauti_opus_ogg_produce_asm(Opus *o){
     Link *L=&o->links[o->link];
     for(;;){
-        const Pkt *p;
+        Pkt *p;
         SautiOpusPacket pk;
         int n;
         size_t skip;
         if(o->pkt_i>=L->pkt0+L->npkt)return MAKTABASAUTI_EOF;
-        p=&o->pkts[o->pkt_i++];
-        if(!p->dur)continue;
-        if(!sauti_opus_packet_parse_asm(o->blob+p->off,p->len,0,&pk))continue;
-        n=sauti_opus_decoder_decode_asm(o->dec,&pk,o->pcm);
+        p=&o->pkts[o->pkt_i];
+        if(!p->dur&&!p->hole){o->pkt_i++;o->fec_used=0;continue;}
+        if(p->hole&&o->fec_used!=0xFFFFFFFFu){
+            n=emit_hole(o,p);
+            if(n>0){
+                if(!o->fec_used)o->fec_used=0xFFFFFFFFu;
+                sauti_opus_ogg_apply_gain_asm(o->pcm,(size_t)n*(size_t)L->channels,o->gain);
+                skip=(size_t)n<o->skip_left?(size_t)n:(size_t)o->skip_left;
+                o->skip_left-=skip;
+                o->pcm_i=skip;
+                o->pcm_n=(size_t)n;
+                if(o->pcm_i<o->pcm_n)return MAKTABASAUTI_OK;
+                continue;
+            }
+            o->fec_used=0xFFFFFFFFu;
+        }
+        if(!p->dur){o->pkt_i++;o->fec_used=0;continue;}
+        o->pkt_i++;
+        o->fec_used=0;
+        if(L->family!=0){
+            n=decode_ms(o,o->blob+p->off,p->len,0);
+        }else{
+            if(!sauti_opus_packet_parse_asm(o->blob+p->off,p->len,0,&pk))continue;
+            n=sauti_opus_decoder_decode_asm(o->dec,&pk,o->pcm);
+        }
         if(n<=0)return oerr(o,MAKTABASAUTI_E_CORRUPT_DATA,"pakiet Opus nie daje sie zdekodowac");
         sauti_opus_ogg_apply_gain_asm(o->pcm,(size_t)n*(size_t)L->channels,o->gain);
         skip=(size_t)n<o->skip_left?(size_t)n:(size_t)o->skip_left;
@@ -468,7 +683,7 @@ void sauti_opus_ogg_fill_info_asm(const Opus *o,maktabasauti_stream_info_t *info
     info->sample_rate=48000;
     info->channels=(uint32_t)L->channels;
     info->flags=MAKTABASAUTI_STREAM_SEEKABLE|MAKTABASAUTI_STREAM_VBR|MAKTABASAUTI_STREAM_GAPLESS_TRIMMED;
-    info->channel_mask=L->channels==1?MAKTABASAUTI_LAYOUT_MONO:MAKTABASAUTI_LAYOUT_STEREO;
+    info->channel_mask=L->channels==1?MAKTABASAUTI_LAYOUT_MONO:L->channels==2?MAKTABASAUTI_LAYOUT_STEREO:0;
     info->native_format=MAKTABASAUTI_FORMAT_F32;
     info->total_frames=L->total;
     info->priming_frames=L->preskip;
@@ -584,7 +799,12 @@ void sauti_opus_ogg_free_all_asm(Opus *o){
         for(k=0;k<L->ncmt;k++)if(L->cmt[k])h->free(h->user,L->cmt[k]);
         if(L->cmt)h->free(h->user,L->cmt);
     }
-    if(o->dec)sauti_opus_decoder_free_asm(o->dec);
+    if(o->decs){
+        unsigned di;
+        for(di=0;di<o->nstreams;di++)if(o->decs[di])sauti_opus_decoder_free_asm(o->decs[di]);
+        h->free(h->user,o->decs);
+    }else if(o->dec)sauti_opus_decoder_free_asm(o->dec);
+    if(o->pcm_ms)h->free(h->user,o->pcm_ms);
     if(o->pcm)h->free(h->user,o->pcm);
     if(o->file)h->free(h->user,o->file);
     if(o->blob)h->free(h->user,o->blob);
@@ -615,8 +835,15 @@ maktabasauti_result_t sauti_opus_ogg_open_asm(const maktabasauti_codec_t *self,c
         r=sauti_opus_ogg_parse_link_asm(o,i);
         if(r!=MAKTABASAUTI_OK){sauti_opus_ogg_free_all_asm(o);return r;}
     }
-    o->pcm=(float *)host->alloc(host->user,sizeof(float)*5760u*2u);
-    if(!o->pcm){sauti_opus_ogg_free_all_asm(o);return MAKTABASAUTI_E_NO_MEMORY;}
+    {
+        int maxch=0;
+        for(i=0;i<o->nlinks;i++)if(o->links[i].channels>maxch)maxch=o->links[i].channels;
+        if(maxch<1){sauti_opus_ogg_free_all_asm(o);return MAKTABASAUTI_E_NO_MEMORY;}
+        o->pcm=(float *)host->alloc(host->user,sizeof(float)*5760u*(unsigned)maxch);
+        if(!o->pcm){sauti_opus_ogg_free_all_asm(o);return MAKTABASAUTI_E_NO_MEMORY;}
+        o->pcm_ms=(float *)host->alloc(host->user,sizeof(float)*5760u*2u);
+        if(!o->pcm_ms){sauti_opus_ogg_free_all_asm(o);return MAKTABASAUTI_E_NO_MEMORY;}
+    }
     o->link=0;
     r=sauti_opus_ogg_setup_link_asm(o);
     if(r!=MAKTABASAUTI_OK){sauti_opus_ogg_free_all_asm(o);return r;}

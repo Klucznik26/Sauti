@@ -37,5 +37,7 @@ void sauti_opus_decoder_reset(SautiOpusDecoder *dec);
 /* Decodes a parsed packet into `pcm` (room for pkt->frames * pkt->frame_samples * channels floats).  Returns the number of samples per channel, 0 on error (unsupported mode or invalid
  * data; the state is then undefined until the next reset).  A packet with a frame of 0 or 1 bytes (DTX) or `pkt == NULL` (lost packet, `lost_samples` of them) is concealed. */
 int sauti_opus_decoder_decode(SautiOpusDecoder *dec,const SautiOpusPacket *pkt,float *pcm);
+/* SILK LBRR of this packet as the previous (lost) frame; CELT conceals.  Same return as decode. */
+int sauti_opus_decoder_decode_fec(SautiOpusDecoder *dec,const SautiOpusPacket *pkt,float *pcm);
 int sauti_opus_decoder_conceal(SautiOpusDecoder *dec,int samples,float *pcm);
 #endif

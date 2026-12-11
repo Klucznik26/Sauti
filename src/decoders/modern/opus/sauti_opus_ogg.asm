@@ -28,19 +28,20 @@ global sauti_opus_ogg_get_tag_asm
 global sauti_opus_ogg_last_error_asm
 global sauti_opus_ogg_get_info_asm
 global sauti_opus_ogg_close_asm
-extern sauti_opus_packet_samples_asm
 extern sauti_opus_packet_parse_asm
 extern sauti_opus_decoder_new_asm
 extern sauti_opus_decoder_free_asm
 extern sauti_opus_decoder_reset_asm
 extern sauti_opus_decoder_decode_asm
+extern sauti_opus_decoder_decode_fec_asm
+extern sauti_opus_decoder_conceal_asm
 
 OGGS            equ 0x5367674F
 OPUSHEAD        equ 0x646165487375704F
 CRC_POLY        equ 0x04C11DB7
 O_MAX_LINKS     equ 256
 O_MAX_PKT       equ 2000000
-O_MAX_PKT_BYTES equ 65200
+O_MAX_PKT_BYTES equ 329221
 PKT_SIZE        equ 48
 LINK_SIZE       equ 368
 
@@ -55,9 +56,14 @@ E_BUF           equ -12
 E_FMTCHG        equ -17
 OK              equ 0
 EOF_OK          equ 1
-OPUS_SIZE       equ 94392
-OPUS_QWORDS     equ 11799
+OPUS_SIZE       equ 94416
+OPUS_QWORDS     equ 11802
 PCM_BYTES       equ 46080
+PCM_MS_BYTES    equ 46080
+P_CONS          equ 512
+PK_TOC          equ 0
+PK_FRAMES       equ 16
+PK_FSAMP        equ 20
 OPUSTAGS        equ 0x736761547375704F
 O_MAX_FILE      equ 0x80000000
 O_PREROLL_CELT  equ 24000
@@ -96,6 +102,11 @@ O_PCM_I         equ 94368
 O_GAIN          equ 94376
 O_PEND          equ 94380
 O_ERR           equ 94384
+O_DECS          equ 94392
+O_PCM_MS        equ 94400
+O_NSTREAMS      equ 94408
+O_FEC_USED      equ 94412
+O_FEC_DONE      equ 0xFFFFFFFF
 
 H_USER          equ 8
 H_ALLOC         equ 16
@@ -142,6 +153,7 @@ P_OFF           equ 0
 P_LEN           equ 8
 P_GRAN          equ 16
 P_HASG          equ 24
+P_HOLE          equ 28
 P_START         equ 32
 P_DUR           equ 40
 
@@ -1117,6 +1129,85 @@ parse_tags:
     pop rbp
     ret
 
+; rdi=data rsi=len edx=streams -> eax duration, edx silk (0/1)
+; First N-1 streams are RFC 6716 App B self-delimited; last is undelimited.
+pkt_meta:
+    push rbp
+    mov rbp,rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp,PK_SIZE+32
+    and rsp,-16
+    mov r12,rsp
+    mov r13,rdi
+    mov r14,rsi
+    mov r15d,edx
+    xor ebx,ebx
+    mov dword [r12+PK_SIZE],-1
+    mov dword [r12+PK_SIZE+8],0
+    test r15d,r15d
+    jle .fail
+.sloop:
+    cmp ebx,r15d
+    jge .sdone
+    mov edx,1
+    mov eax,r15d
+    dec eax
+    cmp ebx,eax
+    jb .self
+    xor edx,edx
+.self:
+    mov rdi,r13
+    mov rsi,r14
+    mov rcx,r12
+    call sauti_opus_packet_parse_asm wrt ..plt
+    test eax,eax
+    jz .fail
+    mov eax,[r12+PK_FRAMES]
+    imul eax,[r12+PK_FSAMP]
+    cmp dword [r12+PK_SIZE],-1
+    jne .chk
+    mov [r12+PK_SIZE],eax
+    jmp .silk
+.chk:
+    cmp eax,[r12+PK_SIZE]
+    jne .fail
+.silk:
+    movzx eax,byte [r12+PK_TOC]
+    shr eax,3
+    cmp eax,16
+    jae .adv
+    mov dword [r12+PK_SIZE+8],1
+.adv:
+    mov rax,[r12+P_CONS]
+    cmp r14,rax
+    jb .fail
+    add r13,rax
+    sub r14,rax
+    inc ebx
+    jmp .sloop
+.sdone:
+    mov eax,[r12+PK_SIZE]
+    cmp eax,-1
+    je .fail
+    mov edx,[r12+PK_SIZE+8]
+    jmp .leave
+.fail:
+    xor eax,eax
+    xor edx,edx
+.leave:
+    lea rsp,[rbp-40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
 ; rdi=o esi=idx -> eax
 sauti_opus_ogg_parse_link_asm:
     push rbp
@@ -1171,8 +1262,10 @@ sauti_opus_ogg_parse_link_asm:
     mov [r14+L_FAMILY],eax
     cmp dword [r14+L_CHANNELS],1
     jl .zeroch
+    mov eax,[r15+P_LEN]
+    mov [r12+48],rax
     cmp dword [r14+L_FAMILY],0
-    jne .map
+    jne .famx
     cmp dword [r14+L_CHANNELS],2
     jg .fam0
     mov dword [r14+L_STREAMS],1
@@ -1182,6 +1275,57 @@ sauti_opus_ogg_parse_link_asm:
     mov [r14+L_COUPLED],eax
     mov byte [r14+L_MAP],0
     mov byte [r14+L_MAP+1],1
+    jmp .tags
+.famx:
+    mov eax,[r14+L_FAMILY]
+    cmp eax,1
+    je .fam1
+    cmp eax,255
+    jne .map
+    jmp .need
+.fam1:
+    cmp dword [r14+L_CHANNELS],8
+    jg .map
+.need:
+    mov ecx,[r14+L_CHANNELS]
+    add ecx,21
+    cmp [r12+48],rcx
+    jb .nohead
+    mov rdi,[r13+O_BLOB]
+    add rdi,[r15+P_OFF]
+    movzx eax,byte [rdi+19]
+    mov [r14+L_STREAMS],eax
+    movzx eax,byte [rdi+20]
+    mov [r14+L_COUPLED],eax
+    mov ecx,[r14+L_CHANNELS]
+    lea rsi,[rdi+21]
+    lea rdi,[r14+L_MAP]
+    cld
+    rep movsb
+    mov eax,[r14+L_STREAMS]
+    test eax,eax
+    jz .map
+    mov ecx,[r14+L_COUPLED]
+    cmp ecx,eax
+    ja .map
+    add eax,ecx
+    cmp eax,255
+    ja .map
+    xor ebx,ebx
+.mchk:
+    cmp ebx,[r14+L_CHANNELS]
+    jge .tags
+    movzx eax,byte [r14+L_MAP+rbx]
+    cmp al,255
+    je .mnxt
+    mov ecx,[r14+L_STREAMS]
+    add ecx,[r14+L_COUPLED]
+    cmp eax,ecx
+    jae .map
+.mnxt:
+    inc ebx
+    jmp .mchk
+.tags:
     mov rax,[r14+L_PKT0]
     inc rax
     mov ecx,PKT_SIZE
@@ -1211,16 +1355,11 @@ sauti_opus_ogg_parse_link_asm:
     mov rdi,[r13+O_BLOB]
     add rdi,[r15+P_OFF]
     mov esi,[r15+P_LEN]
-    call sauti_opus_packet_samples_asm wrt ..plt
+    mov edx,[r14+L_STREAMS]
+    call pkt_meta
     mov [r15+P_DUR],eax
-    test eax,eax
+    test edx,edx
     jz .nosilk
-    mov rdi,[r13+O_BLOB]
-    add rdi,[r15+P_OFF]
-    movzx ecx,byte [rdi]
-    shr ecx,3
-    cmp ecx,16
-    jae .nosilk
     mov dword [r14+L_HAS_SILK],1
 .nosilk:
     mov rax,[r12]
@@ -1293,9 +1432,112 @@ sauti_opus_ogg_parse_link_asm:
 .div:
     div r8
     mov [r14+L_BITRATE],eax
-    jmp .ok
+    jmp .holes
 .nobr:
     mov dword [r14+L_BITRATE],0
+.holes:
+    cmp dword [r14+L_HOLES],0
+    je .ok
+    mov rax,[r14+L_GP_START]
+    mov [r12],rax
+    xor eax,eax
+    mov [r12+16],rax
+    mov [r12+24],rax
+    mov rbx,[r14+L_PKT0]
+    add rbx,2
+.hloop:
+    mov rax,[r14+L_PKT0]
+    add rax,[r14+L_NPKT]
+    cmp rbx,rax
+    jae .hstarts
+    mov rax,rbx
+    mov ecx,PKT_SIZE
+    mul rcx
+    mov r15,[r13+O_PKTS]
+    add r15,rax
+    cmp dword [r15+P_DUR],0
+    je .hnext
+    cmp qword [r12+16],0
+    jne .hacc
+    mov [r12+24],r15
+.hacc:
+    mov eax,[r15+P_DUR]
+    add [r12+16],rax
+    cmp dword [r15+P_HASG],0
+    je .hnext
+    mov rax,[r15+P_GRAN]
+    sub rax,[r12+16]
+    cmp rax,[r12]
+    jle .hsetend
+    mov rdx,rax
+    sub rdx,[r12]
+    mov eax,0xFFFFFFFF
+    cmp rdx,rax
+    jbe .hfit
+    mov edx,eax
+.hfit:
+    mov rcx,[r12+24]
+    test rcx,rcx
+    jz .hsetend
+    mov [rcx+P_HOLE],edx
+.hsetend:
+    mov rax,[r15+P_GRAN]
+    mov [r12],rax
+    xor eax,eax
+    mov [r12+16],rax
+    mov [r12+24],rax
+.hnext:
+    inc rbx
+    jmp .hloop
+.hstarts:
+    xor eax,eax
+    mov [r12+32],rax
+    mov rbx,[r14+L_PKT0]
+    add rbx,2
+.hsloop:
+    mov rax,[r14+L_PKT0]
+    add rax,[r14+L_NPKT]
+    cmp rbx,rax
+    jae .hsdone
+    mov rax,rbx
+    mov ecx,PKT_SIZE
+    mul rcx
+    mov r15,[r13+O_PKTS]
+    add r15,rax
+    mov rax,[r12+32]
+    mov [r15+P_START],rax
+    mov eax,[r15+P_HOLE]
+    add rax,[r15+P_DUR]
+    add [r12+32],rax
+    inc rbx
+    jmp .hsloop
+.hsdone:
+    mov rax,[r12+32]
+    mov [r14+L_DUR_TOTAL],rax
+    mov ecx,[r14+L_PRESKIP]
+    cmp rax,rcx
+    ja .hsubps
+    xor eax,eax
+    jmp .hgotav
+.hsubps:
+    sub rax,rcx
+.hgotav:
+    mov [r12+40],rax
+    cmp qword [r12+8],0
+    jl .hsettot
+    mov rax,[r12+8]
+    sub rax,[r14+L_GP_START]
+    mov ecx,[r14+L_PRESKIP]
+    sub rax,rcx
+    jns .htpos
+    xor eax,eax
+.htpos:
+    cmp rax,[r12+40]
+    jae .hsettot
+    mov [r12+40],rax
+.hsettot:
+    mov rax,[r12+40]
+    mov [r14+L_TOTAL],rax
 .ok:
     xor eax,eax
     jmp .leave
@@ -1471,6 +1713,21 @@ sauti_opus_ogg_rewind_asm:
     mov r12,rdi
     mov r13,rsi
     mov r14,rdx
+    mov r15,[r12+O_DECS]
+    test r15,r15
+    jz .onedec
+    xor ebx,ebx
+.rloop:
+    cmp ebx,[r12+O_NSTREAMS]
+    jge .nodec
+    mov rdi,[r15+rbx*8]
+    test rdi,rdi
+    jz .rnext
+    call sauti_opus_decoder_reset_asm wrt ..plt
+.rnext:
+    inc ebx
+    jmp .rloop
+.onedec:
     mov rax,[r12+O_DEC]
     test rax,rax
     jz .nodec
@@ -1483,6 +1740,7 @@ sauti_opus_ogg_rewind_asm:
     mov [r12+O_PCM_N],rax
     mov [r12+O_PCM_I],rax
     mov dword [r12+O_PEND],0
+    mov dword [r12+O_FEC_USED],0
     mov eax,[r12+O_LINK]
     imul eax,eax,LINK_SIZE
     movsxd rax,eax
@@ -1516,28 +1774,79 @@ sauti_opus_ogg_setup_link_asm:
     movsxd rax,eax
     lea r14,[r12+O_LINKS]
     add r14,rax
-    mov rax,[r12+O_DEC]
-    test rax,rax
-    jz .new
-    mov eax,[r12+O_DEC_CH]
-    cmp eax,[r14+L_CHANNELS]
+    mov eax,[r14+L_STREAMS]
+    shl eax,16
+    or eax,[r14+L_COUPLED]
+    cmp qword [r12+O_DECS],0
+    je .rebuild
+    cmp eax,[r12+O_DEC_CH]
     je .ready
-    mov rdi,[r12+O_DEC]
+.rebuild:
+    mov r13,[r12+O_DECS]
+    test r13,r13
+    jz .freed
+    xor ebx,ebx
+.fold:
+    cmp ebx,[r12+O_NSTREAMS]
+    jge .farr
+    mov rdi,[r13+rbx*8]
+    test rdi,rdi
+    jz .fnxt
     call sauti_opus_decoder_free_asm wrt ..plt
-.new:
-    mov edi,[r14+L_CHANNELS]
+.fnxt:
+    inc ebx
+    jmp .fold
+.farr:
+    mov r11,[r12+O_HOST]
+    mov rdi,[r11+H_USER]
+    mov rsi,r13
+    call [r11+H_FREE]
+    xor eax,eax
+    mov [r12+O_DECS],rax
+    mov [r12+O_DEC],rax
+.freed:
+    mov eax,[r14+L_STREAMS]
+    test eax,eax
+    jz .nomem
+    mov [r12+O_NSTREAMS],eax
+    shl eax,3
+    mov r11,[r12+O_HOST]
+    mov rdi,[r11+H_USER]
+    mov esi,eax
+    call [r11+H_ALLOC]
+    test rax,rax
+    jz .nomem
+    mov [r12+O_DECS],rax
+    mov rdi,rax
+    mov ecx,[r12+O_NSTREAMS]
+    xor eax,eax
+    cld
+    rep stosq
+    xor r15d,r15d
+.mk:
+    cmp r15d,[r14+L_STREAMS]
+    jge .mkd
+    mov edi,1
+    cmp r15d,[r14+L_COUPLED]
+    jae .m1
+    mov edi,2
+.m1:
     lea rsi,[r12+O_MEM]
     call sauti_opus_decoder_new_asm wrt ..plt
-    mov [r12+O_DEC],rax
-    mov ecx,[r14+L_CHANNELS]
-    mov [r12+O_DEC_CH],ecx
+    mov rcx,[r12+O_DECS]
+    mov [rcx+r15*8],rax
     test rax,rax
-    jnz .ready
-    mov rdi,r12
-    mov esi,E_NOMEM
-    lea rdx,[rel msg_nomem]
-    call oerr
-    jmp .leave
+    jz .nomem
+    inc r15d
+    jmp .mk
+.mkd:
+    mov rcx,[r12+O_DECS]
+    mov rax,[rcx]
+    mov [r12+O_DEC],rax
+    mov eax,[r14+L_STREAMS]
+    shl eax,16
+    or eax,[r14+L_COUPLED]
+    mov [r12+O_DEC_CH],eax
 .ready:
     xor eax,eax
     mov [r12+O_OUT_POS],rax
@@ -1547,6 +1856,12 @@ sauti_opus_ogg_setup_link_asm:
     mov edx,[r14+L_PRESKIP]
     call sauti_opus_ogg_rewind_asm
     xor eax,eax
+    jmp .leave
+.nomem:
+    mov rdi,r12
+    mov esi,E_NOMEM
+    lea rdx,[rel msg_nomem]
+    call oerr
 .leave:
     lea rsp,[rbp-40]
     pop r15
@@ -1581,13 +1896,45 @@ sauti_opus_ogg_produce_asm:
     cmp [r13+O_PKT_I],rax
     jae .eof
     mov rax,[r13+O_PKT_I]
-    inc qword [r13+O_PKT_I]
     mov ecx,PKT_SIZE
     mul rcx
     mov r15,[r13+O_PKTS]
     add r15,rax
     cmp dword [r15+P_DUR],0
-    je .loop
+    jne .use
+    cmp dword [r15+P_HOLE],0
+    jne .use
+    inc qword [r13+O_PKT_I]
+    mov dword [r13+O_FEC_USED],0
+    jmp .loop
+.use:
+    cmp dword [r15+P_HOLE],0
+    je .pkt
+    cmp dword [r13+O_FEC_USED],O_FEC_DONE
+    je .pkt
+    mov rdi,r13
+    mov rsi,r15
+    call emit_hole
+    test eax,eax
+    jle .holenone
+    mov ebx,eax
+    cmp dword [r13+O_FEC_USED],0
+    jne .gotn
+    mov dword [r13+O_FEC_USED],O_FEC_DONE
+    jmp .gotn
+.holenone:
+    mov dword [r13+O_FEC_USED],O_FEC_DONE
+.pkt:
+    cmp dword [r15+P_DUR],0
+    jne .dec
+    inc qword [r13+O_PKT_I]
+    mov dword [r13+O_FEC_USED],0
+    jmp .loop
+.dec:
+    inc qword [r13+O_PKT_I]
+    mov dword [r13+O_FEC_USED],0
+    cmp dword [r14+L_FAMILY],0
+    jne .ms
     mov rdi,[r13+O_BLOB]
     add rdi,[r15+P_OFF]
     mov esi,[r15+P_LEN]
@@ -1603,6 +1950,18 @@ sauti_opus_ogg_produce_asm:
     test eax,eax
     jle .bad
     mov ebx,eax
+    jmp .gotn
+.ms:
+    mov rdi,r13
+    mov rsi,[r13+O_BLOB]
+    add rsi,[r15+P_OFF]
+    mov edx,[r15+P_LEN]
+    xor ecx,ecx
+    call decode_ms
+    test eax,eax
+    jle .bad
+    mov ebx,eax
+.gotn:
     mov rdi,[r13+O_PCM]
     movsxd rsi,ebx
     movsxd rax,dword [r14+L_CHANNELS]
@@ -1642,6 +2001,431 @@ sauti_opus_ogg_produce_asm:
     pop rbp
     ret
 
+; rdi=o rsi=data rdx=len ecx=fec -> eax samples (0 = fail)
+decode_ms:
+    push rbp
+    mov rbp,rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp,PK_SIZE+64
+    and rsp,-16
+    mov r12,rsp
+    mov r13,rdi
+    mov [r12+PK_SIZE],rsi
+    mov [r12+PK_SIZE+8],rdx
+    mov qword [r12+PK_SIZE+16],-1
+    mov [r12+PK_SIZE+24],ecx
+    mov eax,[r13+O_LINK]
+    imul eax,eax,LINK_SIZE
+    movsxd rax,eax
+    lea r14,[r13+O_LINKS]
+    add r14,rax
+    xor r15d,r15d
+.sloop:
+    cmp r15d,[r14+L_STREAMS]
+    jge .sdone
+    mov edx,1
+    mov eax,[r14+L_STREAMS]
+    dec eax
+    cmp r15d,eax
+    jb .self
+    xor edx,edx
+.self:
+    mov rdi,[r12+PK_SIZE]
+    mov rsi,[r12+PK_SIZE+8]
+    mov rcx,r12
+    call sauti_opus_packet_parse_asm wrt ..plt
+    test eax,eax
+    jz .fail
+    mov rax,[r13+O_DECS]
+    test rax,rax
+    jz .fail
+    mov rdi,[rax+r15*8]
+    test rdi,rdi
+    jz .fail
+    mov rsi,r12
+    mov rdx,[r13+O_PCM_MS]
+    test rdx,rdx
+    jz .fail
+    cmp dword [r12+PK_SIZE+24],0
+    jne .dofec
+    call sauti_opus_decoder_decode_asm wrt ..plt
+    jmp .gotd
+.dofec:
+    call sauti_opus_decoder_decode_fec_asm wrt ..plt
+.gotd:
+    test eax,eax
+    jle .fail
+    cmp qword [r12+PK_SIZE+16],-1
+    jne .chk
+    movsxd rax,eax
+    mov [r12+PK_SIZE+16],rax
+    mov rdi,[r13+O_PCM]
+    test rdi,rdi
+    jz .fail
+    mov ecx,[r14+L_CHANNELS]
+    imul ecx,eax
+    xor eax,eax
+    cld
+    rep stosd
+    jmp .mix
+.chk:
+    movsxd rax,eax
+    cmp rax,[r12+PK_SIZE+16]
+    jne .fail
+.mix:
+    mov eax,1
+    cmp r15d,[r14+L_COUPLED]
+    jae .sch
+    mov eax,2
+.sch:
+    mov [r12+PK_SIZE+32],eax
+    xor ebx,ebx
+.clp:
+    cmp ebx,[r14+L_CHANNELS]
+    jge .cadv
+    movzx eax,byte [r14+L_MAP+rbx]
+    cmp al,255
+    je .cnxt
+    mov ecx,[r14+L_COUPLED]
+    add ecx,ecx
+    cmp eax,ecx
+    jae .mono
+    mov edx,eax
+    shr edx,1
+    and eax,1
+    jmp .got
+.mono:
+    sub eax,ecx
+    add eax,[r14+L_COUPLED]
+    mov edx,eax
+    xor eax,eax
+.got:
+    cmp edx,r15d
+    jne .cnxt
+    mov [r12+PK_SIZE+40],eax
+    mov r8,[r13+O_PCM_MS]
+    mov r9,[r13+O_PCM]
+    mov r10,[r12+PK_SIZE+16]
+    xor ecx,ecx
+.tlp:
+    cmp rcx,r10
+    jge .cnxt
+    mov esi,ecx
+    imul esi,[r12+PK_SIZE+32]
+    add esi,[r12+PK_SIZE+40]
+    movss xmm0,[r8+rsi*4]
+    mov esi,ecx
+    imul esi,[r14+L_CHANNELS]
+    add esi,ebx
+    movss [r9+rsi*4],xmm0
+    inc ecx
+    jmp .tlp
+.cnxt:
+    inc ebx
+    jmp .clp
+.cadv:
+    mov rax,[r12+P_CONS]
+    cmp [r12+PK_SIZE+8],rax
+    jb .fail
+    add [r12+PK_SIZE],rax
+    sub [r12+PK_SIZE+8],rax
+    inc r15d
+    jmp .sloop
+.sdone:
+    mov eax,[r12+PK_SIZE+16]
+    cmp qword [r12+PK_SIZE+16],-1
+    je .fail
+    jmp .leave
+.fail:
+    xor eax,eax
+.leave:
+    lea rsp,[rbp-40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
+; rdi=o esi=samples -> eax
+conceal_ms:
+    push rbp
+    mov rbp,rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp,64
+    and rsp,-16
+    mov r13,rdi
+    movsxd rax,esi
+    mov [rsp],rax
+    mov qword [rsp+8],-1
+    mov eax,[r13+O_LINK]
+    imul eax,eax,LINK_SIZE
+    movsxd rax,eax
+    lea r14,[r13+O_LINKS]
+    add r14,rax
+    xor r15d,r15d
+.sloop:
+    cmp r15d,[r14+L_STREAMS]
+    jge .sdone
+    mov rax,[r13+O_DECS]
+    test rax,rax
+    jz .fail
+    mov rdi,[rax+r15*8]
+    test rdi,rdi
+    jz .fail
+    mov esi,[rsp]
+    mov rdx,[r13+O_PCM_MS]
+    test rdx,rdx
+    jz .fail
+    call sauti_opus_decoder_conceal_asm wrt ..plt
+    test eax,eax
+    jle .fail
+    cmp qword [rsp+8],-1
+    jne .chk
+    movsxd rax,eax
+    mov [rsp+8],rax
+    mov rdi,[r13+O_PCM]
+    test rdi,rdi
+    jz .fail
+    mov ecx,[r14+L_CHANNELS]
+    imul ecx,eax
+    xor eax,eax
+    cld
+    rep stosd
+    jmp .mix
+.chk:
+    movsxd rax,eax
+    cmp rax,[rsp+8]
+    jne .fail
+.mix:
+    mov eax,1
+    cmp r15d,[r14+L_COUPLED]
+    jae .sch
+    mov eax,2
+.sch:
+    mov [rsp+16],eax
+    xor ebx,ebx
+.clp:
+    cmp ebx,[r14+L_CHANNELS]
+    jge .cadv
+    movzx eax,byte [r14+L_MAP+rbx]
+    cmp al,255
+    je .cnxt
+    mov ecx,[r14+L_COUPLED]
+    add ecx,ecx
+    cmp eax,ecx
+    jae .mono
+    mov edx,eax
+    shr edx,1
+    and eax,1
+    jmp .got
+.mono:
+    sub eax,ecx
+    add eax,[r14+L_COUPLED]
+    mov edx,eax
+    xor eax,eax
+.got:
+    cmp edx,r15d
+    jne .cnxt
+    mov [rsp+24],eax
+    mov r8,[r13+O_PCM_MS]
+    mov r9,[r13+O_PCM]
+    mov r10,[rsp+8]
+    xor ecx,ecx
+.tlp:
+    cmp rcx,r10
+    jge .cnxt
+    mov esi,ecx
+    imul esi,[rsp+16]
+    add esi,[rsp+24]
+    movss xmm0,[r8+rsi*4]
+    mov esi,ecx
+    imul esi,[r14+L_CHANNELS]
+    add esi,ebx
+    movss [r9+rsi*4],xmm0
+    inc ecx
+    jmp .tlp
+.cnxt:
+    inc ebx
+    jmp .clp
+.cadv:
+    inc r15d
+    jmp .sloop
+.sdone:
+    mov eax,[rsp+8]
+    cmp qword [rsp+8],-1
+    je .fail
+    jmp .leave
+.fail:
+    xor eax,eax
+.leave:
+    lea rsp,[rbp-40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
+; rdi=o rsi=p -> eax samples of this hole chunk
+emit_hole:
+    push rbp
+    mov rbp,rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp,PK_SIZE+32
+    and rsp,-16
+    mov r12,rdi
+    mov r13,rsi
+    mov r15,rsp
+    mov eax,[r12+O_LINK]
+    imul eax,eax,LINK_SIZE
+    movsxd rax,eax
+    lea r14,[r12+O_LINKS]
+    add r14,rax
+    cmp dword [r12+O_FEC_USED],0
+    jne .plc
+    mov eax,[r13+P_HOLE]
+    mov [r12+O_FEC_USED],eax
+    cmp dword [r14+L_FAMILY],0
+    jne .msfec
+    mov rdi,[r12+O_BLOB]
+    add rdi,[r13+P_OFF]
+    mov esi,[r13+P_LEN]
+    xor edx,edx
+    mov rcx,r15
+    call sauti_opus_packet_parse_asm wrt ..plt
+    test eax,eax
+    jz .plc
+    mov rdi,[r12+O_DEC]
+    mov rsi,r15
+    mov rdx,[r12+O_PCM]
+    call sauti_opus_decoder_decode_fec_asm wrt ..plt
+    test eax,eax
+    jle .plc
+    jmp .takefec
+.msfec:
+    mov rdi,r12
+    mov rsi,[r12+O_BLOB]
+    add rsi,[r13+P_OFF]
+    mov edx,[r13+P_LEN]
+    mov ecx,1
+    call decode_ms
+    test eax,eax
+    jle .plc
+.takefec:
+    mov ebx,eax
+    mov eax,[r12+O_FEC_USED]
+    cmp ebx,eax
+    jbe .fecok
+    mov ebx,eax
+.fecok:
+    sub [r12+O_FEC_USED],ebx
+    mov eax,ebx
+    jmp .leave
+.plc:
+    mov eax,[r12+O_FEC_USED]
+    test eax,eax
+    jz .z
+    mov ebx,eax
+    cmp ebx,960
+    jbe .ncap
+    mov ebx,960
+.ncap:
+    mov eax,ebx
+    xor edx,edx
+    mov ecx,120
+    div ecx
+    imul eax,eax,120
+    mov ebx,eax
+    test ebx,ebx
+    jz .odd
+    cmp dword [r14+L_FAMILY],0
+    jne .msplc
+    mov rdi,[r12+O_DEC]
+    mov esi,ebx
+    mov rdx,[r12+O_PCM]
+    call sauti_opus_decoder_conceal_asm wrt ..plt
+    test eax,eax
+    jle .z
+    mov ebx,eax
+    jmp .takeplc
+.msplc:
+    mov rdi,r12
+    mov esi,ebx
+    call conceal_ms
+    test eax,eax
+    jle .z
+    mov ebx,eax
+.takeplc:
+    mov eax,[r12+O_FEC_USED]
+    cmp ebx,eax
+    jbe .plcok
+    mov ebx,eax
+.plcok:
+    sub [r12+O_FEC_USED],ebx
+    mov eax,ebx
+    jmp .leave
+.odd:
+    mov ebx,[r12+O_FEC_USED]
+    test ebx,ebx
+    jz .z
+    mov r15d,ebx
+    mov eax,ebx
+    xor edx,edx
+    mov ecx,120
+    div ecx
+    test edx,edx
+    jz .oddn
+    mov eax,r15d
+    add eax,120
+    sub eax,edx
+    mov ebx,eax
+.oddn:
+    cmp dword [r14+L_FAMILY],0
+    jne .msodd
+    mov rdi,[r12+O_DEC]
+    mov esi,ebx
+    mov rdx,[r12+O_PCM]
+    call sauti_opus_decoder_conceal_asm wrt ..plt
+    test eax,eax
+    jle .z
+    jmp .oddok
+.msodd:
+    mov rdi,r12
+    mov esi,ebx
+    call conceal_ms
+    test eax,eax
+    jle .z
+.oddok:
+    mov dword [r12+O_FEC_USED],0
+    mov eax,r15d
+    jmp .leave
+.z:
+    xor eax,eax
+.leave:
+    lea rsp,[rbp-40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
 ; rdi=o rsi=info
 sauti_opus_ogg_fill_info_asm:
     push rbx
@@ -1665,6 +2449,11 @@ sauti_opus_ogg_fill_info_asm:
     mov dword [rdi+I_FLAGS],STREAM_FLAGS
     cmp eax,1
     je .mono
+    cmp eax,2
+    je .st
+    mov qword [rdi+I_MASK],0
+    jmp .maskd
+.st:
     mov qword [rdi+I_MASK],LAYOUT_STEREO
     jmp .maskd
 .mono:
@@ -2077,11 +2866,37 @@ sauti_opus_ogg_free_all_asm:
     inc r14d
     jmp .ilink
 .ldone:
+    mov r15,[r12+O_DECS]
+    test r15,r15
+    jz .onedec
+    xor ebx,ebx
+.dloop:
+    cmp ebx,[r12+O_NSTREAMS]
+    jge .darr
+    mov rdi,[r15+rbx*8]
+    test rdi,rdi
+    jz .dnxt
+    call sauti_opus_decoder_free_asm wrt ..plt
+.dnxt:
+    inc ebx
+    jmp .dloop
+.darr:
+    mov rdi,[r13+H_USER]
+    mov rsi,r15
+    call [r13+H_FREE]
+    jmp .nodec
+.onedec:
     mov rdi,[r12+O_DEC]
     test rdi,rdi
     jz .nodec
     call sauti_opus_decoder_free_asm wrt ..plt
 .nodec:
+    mov rsi,[r12+O_PCM_MS]
+    test rsi,rsi
+    jz .noms
+    mov rdi,[r13+H_USER]
+    call [r13+H_FREE]
+.noms:
     mov rsi,[r12+O_PCM]
     test rsi,rsi
     jz .nopcm
@@ -2186,12 +3001,39 @@ sauti_opus_ogg_open_asm:
     inc r14d
     jmp .plink
 .pldone:
+    xor r14d,r14d
+    xor ecx,ecx
+.mch:
+    cmp ecx,[r12+O_NLINKS]
+    jge .gotch
+    mov eax,ecx
+    imul eax,eax,LINK_SIZE
+    movsxd rax,eax
+    lea rdx,[r12+O_LINKS]
+    add rdx,rax
+    mov eax,[rdx+L_CHANNELS]
+    cmp eax,r14d
+    cmovg r14d,eax
+    inc ecx
+    jmp .mch
+.gotch:
+    test r14d,r14d
+    jz .fail_pcm
+    mov eax,5760
+    imul eax,r14d
+    shl eax,2
     mov rdi,[r13+H_USER]
-    mov esi,PCM_BYTES
+    mov esi,eax
     call [r13+H_ALLOC]
     test rax,rax
     jz .fail_pcm
     mov [r12+O_PCM],rax
+    mov rdi,[r13+H_USER]
+    mov esi,PCM_MS_BYTES
+    call [r13+H_ALLOC]
+    test rax,rax
+    jz .fail_pcm
+    mov [r12+O_PCM_MS],rax
     xor eax,eax
     mov [r12+O_LINK],eax
     mov rdi,r12

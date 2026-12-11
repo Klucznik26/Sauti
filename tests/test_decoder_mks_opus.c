@@ -99,6 +99,9 @@ static void check_file(const char *name, size_t step, double tol) {
     ref_frames = rn / (sizeof(float) * ch);
     CHECK(info.sample_rate == 48000);
     CHECK(info.total_frames == ref_frames);
+    if (ch == 1u) CHECK(info.channel_mask == MAKTABASAUTI_LAYOUT_MONO);
+    else if (ch == 2u) CHECK(info.channel_mask == MAKTABASAUTI_LAYOUT_STEREO);
+    else CHECK(info.channel_mask == 0u);
     pcm = (float *)malloc((ref_frames + 8) * ch * sizeof(float));
     r = read_all(st, pcm, ref_frames + 8, step, ch, &got);
     if (r != MAKTABASAUTI_EOF) printf("  %s: read ended with %d (got %zu of %zu)\n", name, (int)r, got, ref_frames);
@@ -164,6 +167,31 @@ static void check_damage(void) {
 }
 
 
+/* RFC 6716 App B: the first N-1 streams of a multistream Ogg packet are self-delimited.  Duration
+ * must come from that parse, because an undelimited parse of the concatenation treats leftover
+ * streams as one huge frame and rejects last_size > 1275. */
+static void check_ms_framing(void) {
+    uint8_t buf[16];
+    SautiOpusPacket a, b, p;
+    uint8_t fat[1300];
+    buf[0] = 0xF8; /* CELT FB 20 ms mono, code 0 */
+    buf[1] = 3;
+    buf[2] = 0; buf[3] = 0; buf[4] = 0;
+    buf[5] = 0xF8;
+    buf[6] = 1; buf[7] = 2; buf[8] = 3;
+    CHECK(sauti_opus_packet_parse(buf, sizeof buf, 1, &a) == 1);
+    CHECK(a.frames == 1 && a.frame_samples == 960 && a.consumed == 5);
+    CHECK(sauti_opus_packet_parse(buf + a.consumed, sizeof buf - a.consumed, 0, &b) == 1);
+    CHECK(b.frames == 1 && b.frame_samples == 960);
+    CHECK(b.consumed == sizeof buf - a.consumed);
+    memset(fat, 0, sizeof fat);
+    fat[0] = 0xF8;
+    fat[1] = 3;
+    CHECK(sauti_opus_packet_parse(fat, sizeof fat, 1, &p) == 1);
+    CHECK(p.frames * p.frame_samples == 960 && p.consumed == 5);
+    CHECK(sauti_opus_packet_samples(fat, sizeof fat) == 0);
+}
+
 /* The decoder core on garbage: random packets (any TOC, any payload) and real packets with flipped bits, decoded in sequence by one decoder (so the state carries over), mono and
  * stereo output.  No crash, no sanitizer report, and the output stays finite. */
 static uint32_t g_rng = 12345;
@@ -202,8 +230,12 @@ int main(void) {
     static const struct { const char *name; double tol; } files[] = {
         {"celt_st_20", 2e-6}, {"celt_mo_20", 2e-6}, {"celt_st_10", 2e-6}, {"celt_st_5", 2e-6}, {"celt_mo_2_5", 2e-6}, {"celt_st_20_lowrate", 2e-6}, {"celt_st_20_wb", 2e-6}, {"celt_st_20_nb", 2e-6},
         {"silk_nb_mo_20", 1e-9}, {"silk_mb_st_20", 1e-9}, {"silk_wb_mo_60", 1e-9}, {"silk_wb_st_10", 1e-9}, {"hybrid_swb_mo_20", 2e-6}, {"hybrid_fb_st_10", 2e-6},
-        {"torture_21", 1e-4}, {"torture_22", 1e-4}, {"torture_23", 1e-4}, {"torture_mono", 1e-4}};
+        {"torture_21", 1e-4}, {"torture_22", 1e-4}, {"torture_23", 1e-4}, {"torture_mono", 1e-4},
+        {"surr_3", 2e-6}, {"surr_51", 2e-6}, {"surr_4", 2e-6}, {"surr_71", 2e-6},
+        {"surr_255", 2e-6}, {"surr_3_sil", 2e-6},
+        {"silk_hole", 1e-4}};
     size_t i;
+    check_ms_framing();
     for (i = 0; i < sizeof files / sizeof files[0]; i++) {
         check_file(files[i].name, 1000 + 777 * i, files[i].tol);
         printf("%s done\n", files[i].name);

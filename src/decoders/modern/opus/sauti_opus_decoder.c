@@ -45,6 +45,7 @@ SautiOpusDecoder *sauti_opus_decoder_new_asm(unsigned channels,const SautiOpusMe
 void sauti_opus_decoder_free_asm(SautiOpusDecoder *dec);
 void sauti_opus_decoder_reset_asm(SautiOpusDecoder *dec);
 int sauti_opus_decoder_decode_asm(SautiOpusDecoder *dec,const SautiOpusPacket *pkt,float *pcm);
+int sauti_opus_decoder_decode_fec_asm(SautiOpusDecoder *dec,const SautiOpusPacket *pkt,float *pcm);
 int sauti_opus_decoder_conceal_asm(SautiOpusDecoder *dec,int samples,float *pcm);
 
 int sauti_opus_packet_parse(const uint8_t *data,size_t len,int self_delimited,SautiOpusPacket *out){
@@ -64,6 +65,9 @@ void sauti_opus_decoder_reset(SautiOpusDecoder *dec){
 }
 int sauti_opus_decoder_decode(SautiOpusDecoder *dec,const SautiOpusPacket *pkt,float *pcm){
     return sauti_opus_decoder_decode_asm(dec,pkt,pcm);
+}
+int sauti_opus_decoder_decode_fec(SautiOpusDecoder *dec,const SautiOpusPacket *pkt,float *pcm){
+    return sauti_opus_decoder_decode_fec_asm(dec,pkt,pcm);
 }
 int sauti_opus_decoder_conceal(SautiOpusDecoder *dec,int samples,float *pcm){
     return sauti_opus_decoder_conceal_asm(dec,samples,pcm);
