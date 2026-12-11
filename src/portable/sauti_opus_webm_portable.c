@@ -46,6 +46,10 @@ typedef struct {
     unsigned nstreams, dec_channels;
     uint64_t ts_scale, track_no;
     int encoded, have_track;
+    int live, pull_eof;
+    size_t demux_pos, done_pkts;
+    char **cmt;
+    int ncmt;
 } Webm;
 
 void *sauti_opus_ogg_host_alloc(void *user, size_t n);
@@ -370,6 +374,124 @@ static maktabasauti_result_t take_block(Webm *w, const uint8_t *p, size_t n) {
     return block_frames(w, p + tl, n - tl);
 }
 
+static int fold_ascii(unsigned char c) {
+    return (c >= 'A' && c <= 'Z') ? (int)(c - 'A' + 'a') : (int)c;
+}
+
+static int field_is(const char *field, const char *key) {
+    size_t i = 0;
+    if (!key || !key[0] || !field) return 0;
+    for (; key[i]; i++)
+        if (fold_ascii((unsigned char)field[i]) != fold_ascii((unsigned char)key[i])) return 0;
+    return field[i] == '=';
+}
+
+static int has_field(const Webm *w, const char *key) {
+    int i;
+    if (!w->cmt) return 0;
+    for (i = 0; i < w->ncmt; i++)
+        if (w->cmt[i] && field_is(w->cmt[i], key)) return 1;
+    return 0;
+}
+
+static maktabasauti_result_t write_tag(char *buf, size_t cap, size_t *needed, const char *s) {
+    size_t n = strlen(s) + 1u;
+    if (needed) *needed = n;
+    if (!buf || cap < n) return MAKTABASAUTI_E_BUFFER_TOO_SMALL;
+    memcpy(buf, s, n);
+    return MAKTABASAUTI_OK;
+}
+
+static maktabasauti_result_t add_cmt(Webm *w, const uint8_t *name, size_t nlen, const uint8_t *val, size_t vlen) {
+    const maktabasauti_host_t *h = w->host;
+    char *s;
+    size_t tot;
+    while (nlen && name[nlen - 1u] == 0) nlen--;
+    while (vlen && val[vlen - 1u] == 0) vlen--;
+    if (!nlen) return MAKTABASAUTI_OK;
+    if (nlen > 256u * 1024u || vlen > 256u * 1024u || nlen + 1u + vlen >= 256u * 1024u) return MAKTABASAUTI_OK;
+    if (w->ncmt >= 4096) return MAKTABASAUTI_OK;
+    if (!w->cmt) {
+        w->cmt = (char **)h->alloc(h->user, 8u * sizeof(char *));
+        if (!w->cmt) return oerr(w, MAKTABASAUTI_E_NO_MEMORY, "brak pamieci");
+        memset(w->cmt, 0, 8u * sizeof(char *));
+    } else if (w->ncmt >= 8 && (w->ncmt & (w->ncmt - 1)) == 0) {
+        char **grown = (char **)h->realloc(h->user, w->cmt, (size_t)w->ncmt * 2u * sizeof(char *));
+        if (!grown) return oerr(w, MAKTABASAUTI_E_NO_MEMORY, "brak pamieci");
+        w->cmt = grown;
+    }
+    tot = nlen + 1u + vlen + 1u;
+    s = (char *)h->alloc(h->user, tot);
+    if (!s) return oerr(w, MAKTABASAUTI_E_NO_MEMORY, "brak pamieci");
+    memcpy(s, name, nlen);
+    s[nlen] = '=';
+    if (vlen) memcpy(s + nlen + 1u, val, vlen);
+    s[nlen + 1u + vlen] = 0;
+    w->cmt[w->ncmt++] = s;
+    return MAKTABASAUTI_OK;
+}
+
+static maktabasauti_result_t parse_simple(Webm *w, const uint8_t *p, size_t n) {
+    mm_t m;
+    uint32_t id;
+    const uint8_t *dp, *name = NULL, *str = NULL;
+    size_t ds, nlen = 0, slen = 0;
+    int unk;
+    maktabasauti_result_t r;
+    m.p = p;
+    m.n = n;
+    m.at = 0;
+    while (m.at < m.n) {
+        if (!mm_next(&m, &id, &dp, &ds, &unk) || unk) break;
+        if (id == 0x45A3u) {
+            name = dp;
+            nlen = ds;
+        } else if (id == 0x4487u) {
+            str = dp;
+            slen = ds;
+        }
+    }
+    if (name && nlen && str) {
+        r = add_cmt(w, name, nlen, str, slen);
+        if (r != MAKTABASAUTI_OK) return r;
+    }
+    m.at = 0;
+    while (m.at < m.n) {
+        if (!mm_next(&m, &id, &dp, &ds, &unk) || unk) break;
+        if (id == 0x67C8u) {
+            r = parse_simple(w, dp, ds);
+            if (r != MAKTABASAUTI_OK) return r;
+        }
+    }
+    return MAKTABASAUTI_OK;
+}
+
+static maktabasauti_result_t parse_mkv_tags(Webm *w, const uint8_t *p, size_t n) {
+    mm_t m;
+    uint32_t id;
+    const uint8_t *dp;
+    size_t ds;
+    int unk;
+    m.p = p;
+    m.n = n;
+    m.at = 0;
+    while (m.at < m.n) {
+        maktabasauti_result_t r;
+        if (!mm_next(&m, &id, &dp, &ds, &unk) || unk) break;
+        if (id == 0x67C8u) {
+            r = parse_simple(w, dp, ds);
+            if (r != MAKTABASAUTI_OK) return r;
+        } else if (id == 0x7373u) {
+            r = parse_mkv_tags(w, dp, ds);
+            if (r != MAKTABASAUTI_OK) return r;
+        }
+    }
+    return MAKTABASAUTI_OK;
+}
+
+static void trim_live(Webm *w);
+static maktabasauti_result_t live_more(Webm *w);
+
 static maktabasauti_result_t demux(Webm *w) {
     mm_t m;
     uint32_t id;
@@ -378,11 +500,22 @@ static maktabasauti_result_t demux(Webm *w) {
     int unk;
     m.p = w->file;
     m.n = w->file_n;
-    m.at = 0;
-    w->ts_scale = 1000000ull;
+    m.at = w->demux_pos;
+    if (!w->ts_scale) w->ts_scale = 1000000ull;
     while (m.at < m.n) {
         size_t saved = m.at;
         if (!mm_next(&m, &id, &dp, &ds, &unk)) {
+            mm_t h;
+            uint64_t hid, hsz;
+            m.at = saved;
+            h = m;
+            if (mm_vint(&h, &hid, 1) && mm_vint(&h, &hsz, 0)
+                && (hid == 0x18538067ull || hid == 0x1F43B675ull || hid == 0x1549A966ull)) {
+                m.at = h.at;
+                continue;
+            }
+            w->demux_pos = saved;
+            if (w->live && !w->pull_eof) { trim_live(w); return MAKTABASAUTI_OK; }
             if (w->have_track && w->pkt_n) break;
             return oerr(w, MAKTABASAUTI_E_TRUNCATED, "urwany EBML");
         }
@@ -427,20 +560,44 @@ static maktabasauti_result_t demux(Webm *w) {
             if (d > 0) w->discard = (uint32_t)ns_to_samp((uint64_t)d);
             continue;
         }
-        (void)saved;
+        if (id == 0x7BA9) {
+            if (!has_field(w, "TITLE")) {
+                maktabasauti_result_t r = add_cmt(w, (const uint8_t *)"TITLE", 5, dp, ds);
+                if (r != MAKTABASAUTI_OK) return r;
+            }
+            continue;
+        }
+        if (id == 0x1254C367u) {
+            maktabasauti_result_t r = parse_mkv_tags(w, dp, ds);
+            if (r != MAKTABASAUTI_OK) return r;
+            continue;
+        }
     }
-    if (!w->have_track || !w->pkt_n) return oerr(w, MAKTABASAUTI_E_UNSUPPORTED_FORMAT, "brak sciezki A_OPUS");
+    w->demux_pos = m.at;
+    if (w->live) trim_live(w);
+    if (!w->live && (!w->have_track || !w->pkt_n)) return oerr(w, MAKTABASAUTI_E_UNSUPPORTED_FORMAT, "brak sciezki A_OPUS");
     return MAKTABASAUTI_OK;
 }
 
 static maktabasauti_result_t finish_pkts(Webm *w) {
-    size_t i;
+    size_t i, i0 = w->done_pkts;
     uint64_t pos = 0;
-    for (i = 0; i < w->pkt_n; i++) {
+    if (i0 && i0 <= w->pkt_n) {
+        WPkt *prev = &w->pkts[i0 - 1u];
+        pos = prev->start + (uint64_t)prev->dur;
+    } else if (!i0 && w->dur_total)
+        pos = w->dur_total;
+    for (i = i0; i < w->pkt_n; i++) {
         WPkt *p = &w->pkts[i];
-        const uint8_t *q = w->blob + p->off;
-        size_t rem = p->len;
+        const uint8_t *q;
+        size_t rem;
         int silk = 0, s, n_out = -1;
+        if (!p->len) {
+            pos = p->start + (uint64_t)p->dur;
+            continue;
+        }
+        q = w->blob + p->off;
+        rem = p->len;
         for (s = 0; s < w->streams; s++) {
             SautiOpusPacket pk;
             int n, self = s < w->streams - 1;
@@ -458,10 +615,12 @@ static maktabasauti_result_t finish_pkts(Webm *w) {
         pos += p->dur;
         if (silk) w->has_silk = 1;
     }
+    w->done_pkts = w->pkt_n;
     w->dur_total = pos;
     {
         uint64_t trim = (uint64_t)w->preskip + (uint64_t)w->discard;
-        w->total = pos > trim ? pos - trim : 0;
+        if (w->live && !w->pull_eof && !w->discard) w->total = MAKTABASAUTI_UNKNOWN_LENGTH;
+        else w->total = pos > trim ? pos - trim : 0;
     }
     return MAKTABASAUTI_OK;
 }
@@ -603,7 +762,16 @@ maktabasauti_result_t sauti_opus_webm_produce_asm(Webm *w) {
         SautiOpusPacket pk;
         int n;
         size_t skip;
-        if (w->pkt_i >= w->pkt_n) return MAKTABASAUTI_EOF;
+        if (w->live) trim_live(w);
+        if (w->pkt_i >= w->pkt_n) {
+            if (w->live && !w->pull_eof) {
+                maktabasauti_result_t r = live_more(w);
+                if (r == MAKTABASAUTI_E_WOULD_BLOCK) return r;
+                if (r != MAKTABASAUTI_OK && r != MAKTABASAUTI_EOF) return r;
+                continue;
+            }
+            return MAKTABASAUTI_EOF;
+        }
         p = &w->pkts[w->pkt_i];
         if (!p->dur) { w->pkt_i++; continue; }
         w->pkt_i++;
@@ -628,17 +796,109 @@ void sauti_opus_webm_fill_info_asm(const Webm *w, maktabasauti_stream_info_t *in
     info->struct_size = sizeof *info;
     info->sample_rate = 48000;
     info->channels = out_ch(w);
-    info->flags = MAKTABASAUTI_STREAM_SEEKABLE | MAKTABASAUTI_STREAM_VBR | MAKTABASAUTI_STREAM_GAPLESS_TRIMMED;
+    info->flags = w->live
+        ? (MAKTABASAUTI_STREAM_LIVE | MAKTABASAUTI_STREAM_VBR | MAKTABASAUTI_STREAM_GAPLESS_TRIMMED)
+        : (MAKTABASAUTI_STREAM_SEEKABLE | MAKTABASAUTI_STREAM_VBR | MAKTABASAUTI_STREAM_GAPLESS_TRIMMED);
     info->channel_mask = info->channels == 1 ? MAKTABASAUTI_LAYOUT_MONO : info->channels == 2 ? MAKTABASAUTI_LAYOUT_STEREO : 0;
     info->native_format = MAKTABASAUTI_FORMAT_F32;
-    info->total_frames = w->total;
+    info->total_frames = w->live ? MAKTABASAUTI_UNKNOWN_LENGTH : w->total;
     info->priming_frames = w->preskip;
-    info->end_padding_frames = w->discard;
-    if (w->dur_total && w->file_n)
+    info->end_padding_frames = w->live ? 0u : w->discard;
+    if (!w->live && w->dur_total && w->file_n)
         info->bitrate = (uint32_t)((w->file_n * 8ull * 48000ull) / w->dur_total);
     memcpy(info->codec_name, "opus", 5);
     memcpy(info->codec_profile, "Opus", 5);
     memcpy(info->container_name, "webm", 5);
+}
+
+static void trim_live(Webm *w) {
+    size_t i, keep, min_off, n;
+    if (!w->live) return;
+    if (w->demux_pos) {
+        size_t pos = w->demux_pos;
+        if (pos > w->file_n) pos = w->file_n;
+        n = w->file_n - pos;
+        if (pos && w->file) {
+            if (n) memmove(w->file, w->file + pos, n);
+            w->file_n = n;
+            w->demux_pos = 0;
+        }
+    }
+    keep = w->pkt_i;
+    min_off = w->blob_n;
+    for (i = keep; i < w->pkt_n; i++) {
+        if (w->pkts[i].len && w->pkts[i].off < min_off) min_off = w->pkts[i].off;
+    }
+    if (min_off >= w->blob_n) w->blob_n = 0;
+    else if (min_off > 0 && w->blob) {
+        n = w->blob_n - min_off;
+        if (n) memmove(w->blob, w->blob + min_off, n);
+        w->blob_n = n;
+        for (i = keep; i < w->pkt_n; i++) {
+            if (w->pkts[i].off >= min_off) w->pkts[i].off -= min_off;
+        }
+    }
+    for (i = 0; i < keep && i < w->pkt_n; i++) {
+        w->pkts[i].off = 0;
+        w->pkts[i].len = 0;
+    }
+    /* Drop consumed WPkt rows so the live table stays O(cluster). */
+    if (w->pkt_i && w->pkts) {
+        size_t drop = w->pkt_i, rest = w->pkt_n > drop ? w->pkt_n - drop : 0;
+        if (rest) memmove(w->pkts, w->pkts + drop, rest * sizeof(WPkt));
+        w->pkt_n = rest;
+        w->pkt_i = 0;
+        if (w->done_pkts >= drop) w->done_pkts -= drop;
+        else w->done_pkts = 0;
+    }
+}
+
+static int is_live(const maktabasauti_host_t *h, maktabasauti_reader_t *rd) {
+    uint32_t fl;
+    if (!h || h->struct_size < 112u || !h->input_flags) return 0;
+    fl = h->input_flags(h->user, rd);
+    return (fl & MAKTABASAUTI_INPUT_SEEKABLE) == 0;
+}
+
+static maktabasauti_result_t pull(Webm *w) {
+    const maktabasauti_host_t *h = w->host;
+    uint8_t *buf = w->file;
+    size_t cap = w->file_cap, len = w->file_n;
+    int64_t n;
+    if (w->pull_eof) return MAKTABASAUTI_EOF;
+    if (!buf) {
+        cap = 4096;
+        buf = (uint8_t *)h->alloc(h->user, cap);
+        if (!buf) return oerr(w, MAKTABASAUTI_E_NO_MEMORY, "brak pamieci");
+        w->file = buf;
+        w->file_cap = cap;
+    }
+    if (len == cap) {
+        size_t ncap = cap * 2u;
+        uint8_t *grown;
+        if (len >= W_MAX_FILE || ncap < cap) return oerr(w, MAKTABASAUTI_E_UNSUPPORTED_FEATURE, "plik ponad limit");
+        grown = (uint8_t *)h->realloc(h->user, buf, ncap);
+        if (!grown) return oerr(w, MAKTABASAUTI_E_NO_MEMORY, "brak pamieci");
+        w->file = buf = grown;
+        w->file_cap = cap = ncap;
+    }
+    n = h->read(h->user, w->rd, buf + len, cap - len);
+    if (n < 0) {
+        if ((maktabasauti_result_t)n == MAKTABASAUTI_E_WOULD_BLOCK) return MAKTABASAUTI_E_WOULD_BLOCK;
+        return oerr(w, (maktabasauti_result_t)n, "odczyt");
+    }
+    if (n == 0) { w->pull_eof = 1; return MAKTABASAUTI_EOF; }
+    w->file_n = len + (size_t)n;
+    return MAKTABASAUTI_OK;
+}
+
+static maktabasauti_result_t live_more(Webm *w) {
+    maktabasauti_result_t r = pull(w);
+    if (r == MAKTABASAUTI_E_WOULD_BLOCK) return r;
+    if (r != MAKTABASAUTI_OK && r != MAKTABASAUTI_EOF) return r;
+    r = demux(w);
+    if (r != MAKTABASAUTI_OK) return r;
+    return finish_pkts(w);
 }
 
 static maktabasauti_result_t load_file(Webm *w, maktabasauti_reader_t *rd) {
@@ -679,7 +939,7 @@ maktabasauti_result_t sauti_opus_webm_read_asm(void *state, void *dst, size_t ds
         size_t have, take, ch = (size_t)out_ch(w);
         if (w->pcm_i >= w->pcm_n) {
             maktabasauti_result_t r;
-            if (w->out_pos >= w->total) {
+            if (w->total != MAKTABASAUTI_UNKNOWN_LENGTH && w->out_pos >= w->total) {
                 if (done) { *frames = done; return MAKTABASAUTI_OK; }
                 return MAKTABASAUTI_EOF;
             }
@@ -689,6 +949,10 @@ maktabasauti_result_t sauti_opus_webm_read_asm(void *state, void *dst, size_t ds
                 return r;
             }
             if (r != MAKTABASAUTI_OK) {
+                if (r == MAKTABASAUTI_E_WOULD_BLOCK) {
+                    if (done) { *frames = done; return MAKTABASAUTI_OK; }
+                    return r;
+                }
                 w->pend = r;
                 if (done) { *frames = done; return MAKTABASAUTI_OK; }
                 return r;
@@ -696,14 +960,15 @@ maktabasauti_result_t sauti_opus_webm_read_asm(void *state, void *dst, size_t ds
             continue;
         }
         have = w->pcm_n - w->pcm_i;
-        if ((uint64_t)have > w->total - w->out_pos) have = (size_t)(w->total - w->out_pos);
+        if (w->total != MAKTABASAUTI_UNKNOWN_LENGTH && (uint64_t)have > w->total - w->out_pos)
+            have = (size_t)(w->total - w->out_pos);
         take = dst_frames - done;
         if (take > have) take = have;
         memcpy(out + done * ch, w->pcm + w->pcm_i * ch, take * ch * sizeof(float));
         w->pcm_i += take;
         w->out_pos += take;
         done += take;
-        if (w->out_pos >= w->total) w->pcm_i = w->pcm_n;
+        if (w->total != MAKTABASAUTI_UNKNOWN_LENGTH && w->out_pos >= w->total) w->pcm_i = w->pcm_n;
     }
     *frames = done;
     return MAKTABASAUTI_OK;
@@ -714,6 +979,7 @@ maktabasauti_result_t sauti_opus_webm_seek_asm(void *state, uint64_t frame, uint
     uint64_t target, from;
     size_t lo, hi, i0;
     (void)flags;
+    if (w->live) return MAKTABASAUTI_E_NOT_SEEKABLE;
     if (frame > w->total) return MAKTABASAUTI_E_OUT_OF_RANGE;
     target = frame + w->preskip;
     {
@@ -749,6 +1015,11 @@ void sauti_opus_webm_free_all_asm(Webm *w) {
     if (w->file) h->free(h->user, w->file);
     if (w->blob) h->free(h->user, w->blob);
     if (w->pkts) h->free(h->user, w->pkts);
+    if (w->cmt) {
+        int i;
+        for (i = 0; i < w->ncmt; i++) if (w->cmt[i]) h->free(h->user, w->cmt[i]);
+        h->free(h->user, w->cmt);
+    }
     h->free(h->user, w);
 }
 
@@ -768,16 +1039,27 @@ maktabasauti_result_t sauti_opus_webm_open_asm(const maktabasauti_codec_t *self,
     w->mem.release = sauti_opus_ogg_host_free;
     w->mem.user = (void *)host;
     w->rd = reader;
+    w->live = is_live(host, reader);
     if (host->struct_size >= 96u && host->option) {
         const char *v = host->option(host->user, "opus.downmix");
         if (v && (!strcmp(v, "stereo") || !strcmp(v, "on") || !strcmp(v, "1") || !strcmp(v, "2"))) w->downmix = 1;
     }
-    r = load_file(w, reader);
-    if (r != MAKTABASAUTI_OK) { host->free(host->user, w); return r; }
-    r = demux(w);
-    if (r != MAKTABASAUTI_OK) { sauti_opus_webm_free_all_asm(w); return r; }
-    r = finish_pkts(w);
-    if (r != MAKTABASAUTI_OK) { sauti_opus_webm_free_all_asm(w); return r; }
+    if (w->live) {
+        for (;;) {
+            r = live_more(w);
+            if (r == MAKTABASAUTI_E_WOULD_BLOCK) { sauti_opus_webm_free_all_asm(w); return r; }
+            if (r != MAKTABASAUTI_OK && r != MAKTABASAUTI_EOF) { sauti_opus_webm_free_all_asm(w); return r; }
+            if (w->have_track && w->pkt_n) break;
+            if (w->pull_eof) { sauti_opus_webm_free_all_asm(w); return oerr(w, MAKTABASAUTI_E_TRUNCATED, "brak sciezki A_OPUS"); }
+        }
+    } else {
+        r = load_file(w, reader);
+        if (r != MAKTABASAUTI_OK) { host->free(host->user, w); return r; }
+        r = demux(w);
+        if (r != MAKTABASAUTI_OK) { sauti_opus_webm_free_all_asm(w); return r; }
+        r = finish_pkts(w);
+        if (r != MAKTABASAUTI_OK) { sauti_opus_webm_free_all_asm(w); return r; }
+    }
     maxch = w->channels;
     if (maxch < 1) { sauti_opus_webm_free_all_asm(w); return MAKTABASAUTI_E_NO_MEMORY; }
     w->pcm = (float *)host->alloc(host->user, sizeof(float) * 5760u * (unsigned)maxch);
@@ -793,6 +1075,7 @@ maktabasauti_result_t sauti_opus_webm_open_asm(const maktabasauti_codec_t *self,
 
 maktabasauti_result_t sauti_opus_webm_reset_asm(void *state) {
     Webm *w = (Webm *)state;
+    if (w->live) return MAKTABASAUTI_E_NOT_SEEKABLE;
     w->out_pos = 0;
     rewind_w(w, 0, w->preskip);
     return MAKTABASAUTI_OK;
@@ -804,11 +1087,17 @@ maktabasauti_result_t sauti_opus_webm_flush_asm(void *state) {
 }
 
 maktabasauti_result_t sauti_opus_webm_get_tag_asm(const void *state, const char *key, char *buf, size_t cap, size_t *needed) {
-    (void)state;
-    (void)key;
-    (void)buf;
-    (void)cap;
-    if (needed) *needed = 0;
+    const Webm *w = (const Webm *)state;
+    int i;
+    if (!w || !key) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    if (!w->cmt) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+    for (i = 0; i < w->ncmt; i++) {
+        const char *eq;
+        if (!w->cmt[i]) continue;
+        eq = strchr(w->cmt[i], '=');
+        if (!eq || !field_is(w->cmt[i], key)) continue;
+        return write_tag(buf, cap, needed, eq + 1);
+    }
     return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
 }
 

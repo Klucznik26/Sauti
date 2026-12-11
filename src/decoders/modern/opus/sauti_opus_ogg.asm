@@ -720,7 +720,9 @@ trim_live:
     xor ebx,ebx
 .zloop:
     cmp rbx,[r13+O_PKT_I]
-    jae .leave
+    jae .compact
+    cmp rbx,[r13+O_PKTN]
+    jae .compact
     mov rax,rbx
     mov ecx,PKT_SIZE
     mul rcx
@@ -729,6 +731,79 @@ trim_live:
     mov dword [rax+P_LEN],0
     inc rbx
     jmp .zloop
+.compact:
+    cmp dword [r13+O_NLINKS],1
+    jl .leave
+    cmp qword [r13+O_PKTS],0
+    je .leave
+    mov eax,[r13+O_LINK]
+    movsxd rax,eax
+    imul rax,rax,LINK_SIZE
+    lea r14,[r13+O_LINKS]
+    add r14,rax
+    mov r12,[r14+L_PKT0]
+    add r12,2
+    mov rbx,[r13+O_PKT_I]
+    cmp rbx,r12
+    jbe .leave
+    mov r8,r12
+    mov r9,r12
+.findg:
+    cmp r9,rbx
+    jae .gotk
+    mov rax,r9
+    mov ecx,PKT_SIZE
+    mul rcx
+    add rax,[r13+O_PKTS]
+    cmp dword [rax+P_HASG],0
+    je .fnxt
+    mov r8,r9
+.fnxt:
+    inc r9
+    jmp .findg
+.gotk:
+    cmp r8,r12
+    jbe .leave
+    mov r15,r8
+    sub r15,r12
+    mov rcx,[r13+O_PKTN]
+    sub rcx,r8
+    jz .noslide
+    mov r9,rcx
+    mov rdi,[r13+O_PKTS]
+    imul rax,r12,PKT_SIZE
+    add rdi,rax
+    mov rsi,[r13+O_PKTS]
+    imul rax,r8,PKT_SIZE
+    add rsi,rax
+    imul rcx,r9,PKT_SIZE
+    cld
+    rep movsb
+    mov rcx,r9
+.noslide:
+    lea rax,[r12+rcx]
+    mov [r13+O_PKTN],rax
+    sub rax,[r14+L_PKT0]
+    mov [r14+L_NPKT],rax
+    sub rbx,r15
+    mov [r13+O_PKT_I],rbx
+    mov eax,[r13+O_LINK]
+    inc eax
+    movsxd r12,eax
+.liloop:
+    cmp r12d,[r13+O_NLINKS]
+    jge .leave
+    imul rax,r12,LINK_SIZE
+    lea rdx,[r13+O_LINKS]
+    add rdx,rax
+    mov rax,[rdx+L_PKT0]
+    cmp rax,r8
+    jb .linxt
+    sub rax,r15
+    mov [rdx+L_PKT0],rax
+.linxt:
+    inc r12
+    jmp .liloop
 .leave:
     lea rsp,[rbp-40]
     pop r15
@@ -1640,6 +1715,24 @@ sauti_opus_ogg_parse_link_asm:
 .dur:
     mov rbx,[r14+L_PKT0]
     add rbx,2
+    cmp dword [r13+O_LIVE],0
+    je .loop
+    mov rax,[r14+L_PKT0]
+    add rax,[r14+L_NPKT]
+    cmp rbx,rax
+    jae .seeddur
+    mov rax,rbx
+    mov ecx,PKT_SIZE
+    mul rcx
+    add rax,[r13+O_PKTS]
+    cmp dword [rax+P_DUR],0
+    je .seeddur
+    mov rax,[rax+P_START]
+    mov [r12],rax
+    jmp .loop
+.seeddur:
+    mov rax,[r14+L_DUR_TOTAL]
+    mov [r12],rax
 .loop:
     mov rax,[r14+L_PKT0]
     add rax,[r14+L_NPKT]
@@ -1651,7 +1744,14 @@ sauti_opus_ogg_parse_link_asm:
     mov r15,[r13+O_PKTS]
     add r15,rax
     cmp dword [r15+P_LEN],0
-    jne .meta
+    je .keep
+    cmp dword [r13+O_LIVE],0
+    je .meta
+    cmp dword [r15+P_DUR],0
+    jne .keep
+    cmp dword [r15+P_HOLE],0
+    je .meta
+.keep:
     mov rax,[r15+P_START]
     mov ecx,[r15+P_HOLE]
     add rax,rcx
@@ -1753,6 +1853,21 @@ sauti_opus_ogg_parse_link_asm:
     xor eax,eax
     mov [r12+16],rax
     mov [r12+24],rax
+    cmp dword [r13+O_LIVE],0
+    je .hfrom
+    mov rax,[r14+L_PKT0]
+    add rax,[r14+L_NPKT]
+    mov rbx,[r14+L_PKT0]
+    add rbx,2
+    cmp rbx,rax
+    jae .hfrom
+    mov rax,rbx
+    mov ecx,PKT_SIZE
+    mul rcx
+    add rax,[r13+O_PKTS]
+    mov rax,[rax+P_START]
+    add [r12],rax
+.hfrom:
     mov rbx,[r14+L_PKT0]
     add rbx,2
 .hloop:
@@ -1802,6 +1917,20 @@ sauti_opus_ogg_parse_link_asm:
 .hstarts:
     xor eax,eax
     mov [r12+32],rax
+    cmp dword [r13+O_LIVE],0
+    je .hsrbx
+    mov rax,[r14+L_PKT0]
+    add rax,2
+    mov rcx,[r14+L_PKT0]
+    add rcx,[r14+L_NPKT]
+    cmp rax,rcx
+    jae .hsrbx
+    mov ecx,PKT_SIZE
+    mul rcx
+    add rax,[r13+O_PKTS]
+    mov rax,[rax+P_START]
+    mov [r12+32],rax
+.hsrbx:
     mov rbx,[r14+L_PKT0]
     add rbx,2
 .hsloop:

@@ -31,11 +31,14 @@ E_UNSUP_FEAT    equ -5
 E_CORRUPT       equ -6
 E_TRUNC         equ -7
 E_OUT_RANGE     equ -9
+E_NOT_SEEK      equ -8
+E_WOULD_BLOCK   equ -13
+E_BUF           equ -12
 E_UNSUP_FEAT2   equ -5
 OK              equ 0
 EOF_OK          equ 1
-WEB_SIZE        equ 544
-WEB_QWORDS      equ 68
+WEB_SIZE        equ 584
+WEB_QWORDS      equ 73
 PKT_SIZE        equ 24
 PK_SIZE         equ 520
 P_CONS          equ 512
@@ -49,16 +52,22 @@ W_PREROLL_CELT  equ 24000
 W_PREROLL_SILK  equ 480000
 INFO_SIZE       equ 160
 STREAM_FLAGS    equ 25
+STREAM_LIVE_FL  equ 26
 FMT_F32         equ 5
 LAYOUT_MONO     equ 4
 LAYOUT_STEREO   equ 3
+H_SIZE          equ 0
 H_USER          equ 8
 H_ALLOC         equ 16
 H_REALLOC       equ 24
 H_FREE          equ 32
 H_READ          equ 40
 H_OPTION        equ 88
+H_INPUT_FLAGS   equ 104
 HOST_OPT_MIN    equ 96
+HOST_MIN        equ 112
+INPUT_SEEKABLE  equ 1
+UNKNOWN_LEN     equ 0xFFFFFFFFFFFFFFFF
 
 W_HOST          equ 0
 W_RD            equ 8
@@ -103,6 +112,12 @@ W_TSCALE        equ 520
 W_TNO           equ 528
 W_ENC           equ 536
 W_HAVE          equ 540
+W_LIVE          equ 544
+W_PULLEOF       equ 548
+W_DXPOS         equ 552
+W_DONE          equ 560
+W_CMT           equ 568
+W_NCMT          equ 576
 
 P_OFF           equ 0
 P_LEN           equ 8
@@ -126,6 +141,12 @@ ID_CODECID      equ 0x86
 ID_CODECPRIV    equ 0x63A2
 ID_ENCODINGS    equ 0x6D80
 ID_CODECDELAY   equ 0x56AA
+ID_TAGS         equ 0x1254C367
+ID_TAG          equ 0x7373
+ID_SIMPLETAG    equ 0x67C8
+ID_TAGNAME      equ 0x45A3
+ID_TAGSTRING    equ 0x4487
+ID_TITLE        equ 0x7BA9
 
 section .rodata
 s_opushead: db 'OpusHead'
@@ -133,6 +154,7 @@ s_aopus:    db 'A_OPUS'
 s_downmix:  db 'opus.downmix',0
 s_stereo:   db 'stereo',0
 s_on:       db 'on',0
+s_title:    db 'TITLE',0
 err_nomem:  db 'brak pamieci',0
 err_fmt:    db 'brak sciezki A_OPUS',0
 err_head:   db 'brak OpusHead',0
@@ -297,6 +319,256 @@ opt_on:
 .yes:
     pop rbx
     mov eax, 1
+    ret
+
+; rdi=field rsi=key -> eax 0/1
+field_is:
+    test rsi, rsi
+    jz .no
+    cmp byte [rsi], 0
+    je .no
+    test rdi, rdi
+    jz .no
+.lp:
+    movzx eax, byte [rsi]
+    test al, al
+    jz .endk
+    movzx ecx, byte [rdi]
+    cmp al, 'A'
+    jb .fa
+    cmp al, 'Z'
+    ja .fa
+    add al, 32
+.fa:
+    cmp cl, 'A'
+    jb .fb
+    cmp cl, 'Z'
+    ja .fb
+    add cl, 32
+.fb:
+    cmp al, cl
+    jne .no
+    inc rdi
+    inc rsi
+    jmp .lp
+.endk:
+    cmp byte [rdi], '='
+    jne .no
+    mov eax, 1
+    ret
+.no:
+    xor eax, eax
+    ret
+
+; rdi=buf rsi=cap rdx=needed rcx=s -> eax
+write_tag:
+    push rbp
+    mov rbp, rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    and rsp, -16
+    mov r12, rdi
+    mov r13, rsi
+    mov r14, rdx
+    mov r15, rcx
+    xor ecx, ecx
+.sl:
+    cmp byte [r15 + rcx], 0
+    je .sld
+    inc rcx
+    jmp .sl
+.sld:
+    inc rcx
+    mov rbx, rcx
+    test r14, r14
+    jz .nn
+    mov [r14], rbx
+.nn:
+    test r12, r12
+    jz .small
+    cmp r13, rbx
+    jb .small
+    mov rdi, r12
+    mov rsi, r15
+    mov rcx, rbx
+    cld
+    rep movsb
+    xor eax, eax
+    jmp .lv
+.small:
+    mov eax, E_BUF
+.lv:
+    lea rsp, [rbp - 40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
+; rdi=w rsi=key -> eax
+has_field:
+    push rbp
+    mov rbp, rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    and rsp, -16
+    mov r12, rdi
+    mov r13, rsi
+    xor r14d, r14d
+.lp:
+    cmp r14d, [r12 + W_NCMT]
+    jge .no
+    mov rax, [r12 + W_CMT]
+    test rax, rax
+    jz .no
+    mov rdi, [rax + r14 * 8]
+    test rdi, rdi
+    jz .n
+    mov rsi, r13
+    call field_is
+    test eax, eax
+    jnz .yes
+.n:
+    inc r14d
+    jmp .lp
+.yes:
+    mov eax, 1
+    jmp .lv
+.no:
+    xor eax, eax
+.lv:
+    lea rsp, [rbp - 40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
+; rdi=w rsi=name rdx=nlen rcx=val r8=vlen -> eax
+add_cmt:
+    push rbp
+    mov rbp, rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp, 8
+    mov rbx, rdi
+    mov r12, rsi
+    mov r13, rdx
+    mov r14, rcx
+    mov r15, r8
+.stripn:
+    test r13, r13
+    jz .stripv
+    cmp byte [r12 + r13 - 1], 0
+    jne .stripv
+    dec r13
+    jmp .stripn
+.stripv:
+    test r15, r15
+    jz .chk
+    cmp byte [r14 + r15 - 1], 0
+    jne .chk
+    dec r15
+    jmp .stripv
+.chk:
+    test r13, r13
+    jz .ok
+    mov rax, r13
+    add rax, r15
+    inc rax
+    cmp rax, 256 * 1024
+    jae .ok
+    cmp dword [rbx + W_NCMT], 4096
+    jge .ok
+    mov rax, [rbx + W_CMT]
+    test rax, rax
+    jz .first
+    mov ecx, [rbx + W_NCMT]
+    cmp ecx, 8
+    jl .slot
+    mov edx, ecx
+    dec edx
+    test ecx, edx
+    jnz .slot
+    mov r11, [rbx + W_HOST]
+    mov rdi, [r11 + H_USER]
+    mov rsi, [rbx + W_CMT]
+    mov edx, ecx
+    shl rdx, 4
+    call [r11 + H_REALLOC]
+    test rax, rax
+    jz .nomem
+    mov [rbx + W_CMT], rax
+    jmp .slot
+.first:
+    mov r11, [rbx + W_HOST]
+    mov rdi, [r11 + H_USER]
+    mov esi, 64
+    call [r11 + H_ALLOC]
+    test rax, rax
+    jz .nomem
+    mov [rbx + W_CMT], rax
+.slot:
+    mov rax, r13
+    add rax, r15
+    add rax, 2
+    mov r11, [rbx + W_HOST]
+    mov rdi, [r11 + H_USER]
+    mov rsi, rax
+    call [r11 + H_ALLOC]
+    test rax, rax
+    jz .nomem
+    mov rdi, rax
+    mov rsi, r12
+    mov rcx, r13
+    test rcx, rcx
+    jz .eq
+    cld
+    rep movsb
+.eq:
+    mov byte [rdi], '='
+    inc rdi
+    mov rsi, r14
+    mov rcx, r15
+    test rcx, rcx
+    jz .z
+    cld
+    rep movsb
+.z:
+    mov byte [rdi], 0
+    mov ecx, [rbx + W_NCMT]
+    mov rdx, [rbx + W_CMT]
+    mov [rdx + rcx * 8], rax
+    inc dword [rbx + W_NCMT]
+.ok:
+    xor eax, eax
+    jmp .leave
+.nomem:
+    mov rdi, rbx
+    mov esi, E_NOMEM
+    lea rdx, [rel err_nomem]
+    call oerr
+.leave:
+    lea rsp, [rbp - 40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
     ret
 
 ; rdi=mm esi=is_id -> rax value or -1. mm: p@0 n@8 at@16
@@ -737,9 +1009,7 @@ block_frames:
     mov rdx, r8
     push r8
     push r9
-    sub rsp, 8
     call add_frame
-    add rsp, 8
     pop r9
     pop r8
     test eax, eax
@@ -862,9 +1132,7 @@ block_frames:
     mov rdx, [rsp + 8 + r9 * 8]
     push r9
     push r10
-    sub rsp, 8
     call add_frame
-    add rsp, 8
     pop r10
     pop r9
     test eax, eax
@@ -1025,6 +1293,185 @@ parse_head:
     ret
 
 ; rdi=w rsi=p rdx=n -> eax 1 found, 0 skip, -1 error
+; rdi=w rsi=p rdx=n -> eax
+parse_simple:
+    push rbp
+    mov rbp, rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp, 72
+    mov rbx, rdi
+    mov [rsp], rsi
+    mov [rsp + 8], rdx
+    mov qword [rsp + 16], 0
+    mov qword [rsp + 24], 0
+    mov qword [rsp + 32], 0
+    mov qword [rsp + 40], 0
+    mov qword [rsp + 48], 0
+.p1:
+    mov rax, [rsp + 16]
+    cmp rax, [rsp + 8]
+    jae .p1d
+    sub rsp, 32
+    lea rdi, [rsp + 32]
+    lea rsi, [rsp]
+    lea rdx, [rsp + 8]
+    lea rcx, [rsp + 16]
+    lea r8, [rsp + 24]
+    call mm_next
+    test eax, eax
+    jz .p1pop
+    cmp dword [rsp + 24], 0
+    jne .p1pop
+    mov eax, [rsp]
+    mov r12, [rsp + 8]
+    mov r13, [rsp + 16]
+    add rsp, 32
+    cmp eax, ID_TAGNAME
+    je .name
+    cmp eax, ID_TAGSTRING
+    je .str
+    jmp .p1
+.name:
+    mov [rsp + 24], r12
+    mov [rsp + 32], r13
+    jmp .p1
+.str:
+    mov [rsp + 40], r12
+    mov [rsp + 48], r13
+    jmp .p1
+.p1pop:
+    add rsp, 32
+.p1d:
+    mov rsi, [rsp + 24]
+    test rsi, rsi
+    jz .p2s
+    cmp qword [rsp + 32], 0
+    je .p2s
+    cmp qword [rsp + 40], 0
+    je .p2s
+    mov rdi, rbx
+    mov rdx, [rsp + 32]
+    mov rcx, [rsp + 40]
+    mov r8, [rsp + 48]
+    call add_cmt
+    test eax, eax
+    jnz .leave
+.p2s:
+    mov qword [rsp + 16], 0
+.p2:
+    mov rax, [rsp + 16]
+    cmp rax, [rsp + 8]
+    jae .ok
+    sub rsp, 32
+    lea rdi, [rsp + 32]
+    lea rsi, [rsp]
+    lea rdx, [rsp + 8]
+    lea rcx, [rsp + 16]
+    lea r8, [rsp + 24]
+    call mm_next
+    test eax, eax
+    jz .p2pop
+    cmp dword [rsp + 24], 0
+    jne .p2pop
+    mov eax, [rsp]
+    mov r12, [rsp + 8]
+    mov r13, [rsp + 16]
+    add rsp, 32
+    cmp eax, ID_SIMPLETAG
+    jne .p2
+    mov rdi, rbx
+    mov rsi, r12
+    mov rdx, r13
+    call parse_simple
+    test eax, eax
+    jnz .leave
+    jmp .p2
+.p2pop:
+    add rsp, 32
+.ok:
+    xor eax, eax
+.leave:
+    lea rsp, [rbp - 40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
+; rdi=w rsi=p rdx=n -> eax
+parse_mkv_tags:
+    push rbp
+    mov rbp, rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp, 40
+    mov rbx, rdi
+    mov [rsp], rsi
+    mov [rsp + 8], rdx
+    mov qword [rsp + 16], 0
+.lp:
+    mov rax, [rsp + 16]
+    cmp rax, [rsp + 8]
+    jae .ok
+    sub rsp, 32
+    lea rdi, [rsp + 32]
+    lea rsi, [rsp]
+    lea rdx, [rsp + 8]
+    lea rcx, [rsp + 16]
+    lea r8, [rsp + 24]
+    call mm_next
+    test eax, eax
+    jz .popok
+    cmp dword [rsp + 24], 0
+    jne .popok
+    mov eax, [rsp]
+    mov r12, [rsp + 8]
+    mov r13, [rsp + 16]
+    add rsp, 32
+    cmp eax, ID_SIMPLETAG
+    je .simple
+    cmp eax, ID_TAG
+    je .tag
+    jmp .lp
+.simple:
+    mov rdi, rbx
+    mov rsi, r12
+    mov rdx, r13
+    call parse_simple
+    test eax, eax
+    jnz .leave
+    jmp .lp
+.tag:
+    mov rdi, rbx
+    mov rsi, r12
+    mov rdx, r13
+    call parse_mkv_tags
+    test eax, eax
+    jnz .leave
+    jmp .lp
+.popok:
+    add rsp, 32
+.ok:
+    xor eax, eax
+.leave:
+    lea rsp, [rbp - 40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
 parse_track:
     push rbp
     mov rbp, rsp
@@ -1252,6 +1699,315 @@ take_block:
     ret
 
 ; rdi=w
+trim_live:
+    push rbp
+    mov rbp, rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r13, rdi
+    cmp dword [r13 + W_LIVE], 0
+    je .leave
+    mov r14, [r13 + W_DXPOS]
+    test r14, r14
+    jz .blob
+    mov r15, [r13 + W_FILEN]
+    cmp r14, r15
+    jbe .fok
+    mov r14, r15
+.fok:
+    test r14, r14
+    jz .blob
+    mov rdi, [r13 + W_FILE]
+    test rdi, rdi
+    jz .blob
+    mov rcx, r15
+    sub rcx, r14
+    mov rsi, rdi
+    add rsi, r14
+    test rcx, rcx
+    jz .fset
+    cld
+    rep movsb
+.fset:
+    sub r15, r14
+    mov [r13 + W_FILEN], r15
+    mov qword [r13 + W_DXPOS], 0
+.blob:
+    mov r12, [r13 + W_BLOBN]
+    mov rbx, [r13 + W_PKTI]
+.bloop:
+    cmp rbx, [r13 + W_PKTN]
+    jae .bdone
+    imul rax, rbx, PKT_SIZE
+    add rax, [r13 + W_PKTS]
+    cmp dword [rax + P_LEN], 0
+    je .bnxt
+    mov rdx, [rax + P_OFF]
+    cmp rdx, r12
+    jae .bnxt
+    mov r12, rdx
+.bnxt:
+    inc rbx
+    jmp .bloop
+.bdone:
+    mov r14, [r13 + W_BLOBN]
+    test r12, r12
+    jz .zcons
+    cmp r12, r14
+    jb .shift
+    mov qword [r13 + W_BLOBN], 0
+    jmp .zcons
+.shift:
+    mov rcx, r14
+    sub rcx, r12
+    mov rdi, [r13 + W_BLOB]
+    test rdi, rdi
+    jz .setbn
+    mov rsi, rdi
+    add rsi, r12
+    test rcx, rcx
+    jz .setbn
+    cld
+    rep movsb
+.setbn:
+    sub r14, r12
+    mov [r13 + W_BLOBN], r14
+    mov rbx, [r13 + W_PKTI]
+.aloop:
+    cmp rbx, [r13 + W_PKTN]
+    jae .zcons
+    imul rax, rbx, PKT_SIZE
+    add rax, [r13 + W_PKTS]
+    mov rdx, [rax + P_OFF]
+    cmp rdx, r12
+    jb .anxt
+    sub rdx, r12
+    mov [rax + P_OFF], rdx
+.anxt:
+    inc rbx
+    jmp .aloop
+.zcons:
+    xor ebx, ebx
+.zloop:
+    cmp rbx, [r13 + W_PKTI]
+    jae .compact
+    cmp rbx, [r13 + W_PKTN]
+    jae .compact
+    imul rax, rbx, PKT_SIZE
+    add rax, [r13 + W_PKTS]
+    mov qword [rax + P_OFF], 0
+    mov dword [rax + P_LEN], 0
+    inc rbx
+    jmp .zloop
+.compact:
+    mov rbx, [r13 + W_PKTI]
+    test rbx, rbx
+    jz .leave
+    mov rax, [r13 + W_PKTS]
+    test rax, rax
+    jz .leave
+    mov r12, [r13 + W_PKTN]
+    xor r14, r14
+    cmp r12, rbx
+    jbe .setn
+    mov r14, r12
+    sub r14, rbx
+    mov rdi, rax
+    mov rsi, rax
+    imul rcx, rbx, PKT_SIZE
+    add rsi, rcx
+    imul rcx, r14, PKT_SIZE
+    test rcx, rcx
+    jz .setn
+    cld
+    rep movsb
+.setn:
+    mov [r13 + W_PKTN], r14
+    mov qword [r13 + W_PKTI], 0
+    mov rax, [r13 + W_DONE]
+    cmp rax, rbx
+    jb .done0
+    sub rax, rbx
+    mov [r13 + W_DONE], rax
+    jmp .leave
+.done0:
+    mov qword [r13 + W_DONE], 0
+.leave:
+    lea rsp, [rbp - 40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
+; rdi=host rsi=rd -> eax 0/1
+is_live:
+    push rbp
+    mov rbp, rsp
+    push rbx
+    push r12
+    and rsp, -16
+    mov r12, rdi
+    cmp dword [r12 + H_SIZE], HOST_MIN
+    jb .no
+    mov rax, [r12 + H_INPUT_FLAGS]
+    test rax, rax
+    jz .no
+    mov rdi, [r12 + H_USER]
+    call rax
+    test eax, INPUT_SEEKABLE
+    jnz .no
+    mov eax, 1
+    jmp .leave
+.no:
+    xor eax, eax
+.leave:
+    lea rsp, [rbp - 16]
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
+; rdi=w -> eax
+pull:
+    push rbp
+    mov rbp, rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    and rsp, -16
+    mov r12, rdi
+    cmp dword [r12 + W_PULLEOF], 0
+    jne .eof
+    mov r14, [r12 + W_FILE]
+    mov r15, [r12 + W_FILECAP]
+    mov rbx, [r12 + W_FILEN]
+    test r14, r14
+    jnz .have
+    mov r15, 4096
+    mov r11, [r12 + W_HOST]
+    mov rdi, [r11 + H_USER]
+    mov rsi, r15
+    call [r11 + H_ALLOC]
+    test rax, rax
+    jz .nomem
+    mov r14, rax
+    mov [r12 + W_FILE], rax
+    mov [r12 + W_FILECAP], r15
+.have:
+    cmp rbx, r15
+    jne .rd
+    mov eax, W_MAX_FILE
+    cmp rbx, rax
+    jae .lim
+    mov rax, r15
+    add rax, rax
+    jc .lim
+    mov r15, rax
+    mov r11, [r12 + W_HOST]
+    mov rdi, [r11 + H_USER]
+    mov rsi, r14
+    mov rdx, r15
+    call [r11 + H_REALLOC]
+    test rax, rax
+    jz .nomem
+    mov r14, rax
+    mov [r12 + W_FILE], rax
+    mov [r12 + W_FILECAP], r15
+.rd:
+    mov r11, [r12 + W_HOST]
+    mov rdi, [r11 + H_USER]
+    mov rsi, [r12 + W_RD]
+    mov rdx, r14
+    add rdx, rbx
+    mov rcx, r15
+    sub rcx, rbx
+    call [r11 + H_READ]
+    test rax, rax
+    js .rderr
+    jz .gotend
+    add rbx, rax
+    mov [r12 + W_FILEN], rbx
+    xor eax, eax
+    jmp .leave
+.gotend:
+    mov dword [r12 + W_PULLEOF], 1
+.eof:
+    mov eax, EOF_OK
+    jmp .leave
+.lim:
+    mov rdi, r12
+    mov esi, E_UNSUP_FEAT
+    lea rdx, [rel err_file]
+    call oerr
+    jmp .leave
+.nomem:
+    mov rdi, r12
+    mov esi, E_NOMEM
+    lea rdx, [rel err_nomem]
+    call oerr
+    jmp .leave
+.rderr:
+    cmp eax, E_WOULD_BLOCK
+    je .leave
+    mov r15, rax
+    mov rdi, r12
+    mov esi, r15d
+    lea rdx, [rel err_read]
+    call oerr
+.leave:
+    lea rsp, [rbp - 40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
+; rdi=w -> eax
+live_more:
+    push rbp
+    mov rbp, rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    and rsp, -16
+    mov r12, rdi
+    call pull
+    cmp eax, E_WOULD_BLOCK
+    je .leave
+    test eax, eax
+    jz .dx
+    cmp eax, EOF_OK
+    jne .leave
+.dx:
+    mov rdi, r12
+    call demux
+    test eax, eax
+    jnz .leave
+    mov rdi, r12
+    call finish_pkts
+.leave:
+    lea rsp, [rbp - 40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
+; rdi=w
 demux:
     push rbp
     mov rbp, rsp
@@ -1267,12 +2023,16 @@ demux:
     mov [rsp], rax
     mov rax, [rbx + W_FILEN]
     mov [rsp + 8], rax
-    mov qword [rsp + 16], 0
+    mov rax, [rbx + W_DXPOS]
+    mov [rsp + 16], rax
+    cmp qword [rbx + W_TSCALE], 0
+    jne .lp
     mov qword [rbx + W_TSCALE], 1000000
 .lp:
     mov rax, [rsp + 16]
     cmp rax, [rsp + 8]
     jae .end
+    mov r12, rax
     sub rsp, 32
     lea rdi, [rsp + 32]
     lea rsi, [rsp]
@@ -1307,6 +2067,10 @@ demux:
     je .blk
     cmp r12d, ID_DISCARD
     je .disc
+    cmp r12d, ID_TITLE
+    je .title
+    cmp r12d, ID_TAGS
+    je .tags
     jmp .lp
 .nest:
     mov rax, [rsp]
@@ -1389,8 +2153,65 @@ demux:
     call ns_to_samp
     mov [rbx + W_DISCARD], eax
     jmp .lp
+.title:
+    mov rdi, rbx
+    lea rsi, [rel s_title]
+    call has_field
+    test eax, eax
+    jnz .lp
+    mov rdi, rbx
+    lea rsi, [rel s_title]
+    mov edx, 5
+    mov rcx, r13
+    mov r8, r14
+    call add_cmt
+    test eax, eax
+    jnz .leave
+    jmp .lp
+.tags:
+    mov rdi, rbx
+    mov rsi, r13
+    mov rdx, r14
+    call parse_mkv_tags
+    test eax, eax
+    jnz .leave
+    jmp .lp
 .truncpop:
     add rsp, 32
+    mov [rsp + 16], r12
+    lea rdi, [rsp]
+    mov esi, 1
+    call mm_vint
+    cmp rax, -1
+    je .wait
+    cmp eax, ID_SEGMENT
+    je .enter
+    cmp eax, ID_CLUSTER
+    je .enter
+    cmp eax, ID_INFO
+    je .enter
+    mov [rsp + 16], r12
+    jmp .wait
+.enter:
+    lea rdi, [rsp]
+    xor esi, esi
+    call mm_vint
+    cmp rax, -1
+    je .entfail
+    jmp .lp
+.entfail:
+    mov [rsp + 16], r12
+.wait:
+    mov [rbx + W_DXPOS], r12
+    cmp dword [rbx + W_LIVE], 0
+    je .tseek
+    cmp dword [rbx + W_PULLEOF], 0
+    jne .tseek
+    mov rdi, rbx
+    call trim_live
+    xor eax, eax
+    jmp .leave
+.tseek:
     cmp dword [rbx + W_HAVE], 0
     je .trunc
     cmp qword [rbx + W_PKTN], 0
@@ -1417,6 +2238,15 @@ demux:
     call oerr
     jmp .leave
 .end:
+    mov rax, [rsp + 16]
+    mov [rbx + W_DXPOS], rax
+    cmp dword [rbx + W_LIVE], 0
+    je .endchk
+    mov rdi, rbx
+    call trim_live
+    xor eax, eax
+    jmp .leave
+.endchk:
     cmp dword [rbx + W_HAVE], 0
     je .nofmt
     cmp qword [rbx + W_PKTN], 0
@@ -1450,18 +2280,39 @@ finish_pkts:
     sub rsp, 64 + PK_SIZE + 16
     and rsp, -16
     mov rbx, rdi
-    xor r12, r12                  ; i
-    xor r13, r13                  ; pos
+    mov r12, [rbx + W_DONE]
+    xor r13, r13
+    test r12, r12
+    jz .seed
+    cmp r12, [rbx + W_PKTN]
+    ja .lp
+    mov rax, r12
+    dec rax
+    imul rax, rax, PKT_SIZE
+    add rax, [rbx + W_PKTS]
+    mov r13, [rax + P_START]
+    mov ecx, [rax + P_DUR]
+    add r13, rcx
+    jmp .lp
+.seed:
+    mov r13, [rbx + W_DURT]
 .lp:
     cmp r12, [rbx + W_PKTN]
     jae .done
-    mov eax, PKT_SIZE
-    mul r12d
+    imul rax, r12, PKT_SIZE
     add rax, [rbx + W_PKTS]
     mov r14, rax                  ; pkt
+    mov ecx, [r14 + P_LEN]
+    test ecx, ecx
+    jnz .doparse
+    mov r13, [r14 + P_START]
+    mov eax, [r14 + P_DUR]
+    add r13, rax
+    inc r12
+    jmp .lp
+.doparse:
     mov r15, [rbx + W_BLOB]
     add r15, [r14 + P_OFF]
-    mov ecx, [r14 + P_LEN]
     mov [rsp], r15                ; q
     mov [rsp + 8], rcx            ; rem
     xor r8d, r8d                  ; silk
@@ -1541,7 +2392,20 @@ finish_pkts:
     inc r12
     jmp .lp
 .done:
+    mov rax, [rbx + W_PKTN]
+    mov [rbx + W_DONE], rax
     mov [rbx + W_DURT], r13
+    cmp dword [rbx + W_LIVE], 0
+    je .calc
+    cmp dword [rbx + W_PULLEOF], 0
+    jne .calc
+    cmp dword [rbx + W_DISCARD], 0
+    jne .calc
+    mov rax, -1
+    mov [rbx + W_TOTAL], rax
+    xor eax, eax
+    jmp .ret
+.calc:
     mov eax, [rbx + W_PRESKIP]
     add eax, [rbx + W_DISCARD]
     mov ecx, eax
@@ -1555,6 +2419,7 @@ finish_pkts:
 .setw:
     mov [rbx + W_TOTAL], rax
     xor eax, eax
+.ret:
     lea rsp, [rbp - 40]
     pop r15
     pop r14
@@ -2030,6 +2895,11 @@ sauti_opus_webm_produce_asm:
     and rsp, -16
     mov rbx, rdi
 .loop:
+    cmp dword [rbx + W_LIVE], 0
+    je .ntrim
+    mov rdi, rbx
+    call trim_live
+.ntrim:
     mov rax, [rbx + W_PKTI]
     cmp rax, [rbx + W_PKTN]
     jae .eof
@@ -2091,6 +2961,20 @@ sauti_opus_webm_produce_asm:
     xor eax, eax
     jmp .leave
 .eof:
+    cmp dword [rbx + W_LIVE], 0
+    je .realeof
+    cmp dword [rbx + W_PULLEOF], 0
+    jne .realeof
+    mov rdi, rbx
+    call live_more
+    cmp eax, E_WOULD_BLOCK
+    je .leave
+    test eax, eax
+    jz .loop
+    cmp eax, EOF_OK
+    je .loop
+    jmp .leave
+.realeof:
     mov eax, EOF_OK
     jmp .leave
 .bad:
@@ -2126,7 +3010,13 @@ sauti_opus_webm_fill_info_asm:
     mov eax, 2
 .ch:
     mov [r12 + 8], eax
+    cmp dword [rbx + W_LIVE], 0
+    je .seekfl
+    mov dword [r12 + 12], STREAM_LIVE_FL
+    jmp .mask0
+.seekfl:
     mov dword [r12 + 12], STREAM_FLAGS
+.mask0:
     cmp eax, 1
     je .mono
     cmp eax, 2
@@ -2141,6 +3031,15 @@ sauti_opus_webm_fill_info_asm:
 .mask:
     mov [r12 + 16], rdx
     mov dword [r12 + 24], FMT_F32
+    cmp dword [rbx + W_LIVE], 0
+    je .tot
+    mov rax, -1
+    mov [r12 + 32], rax
+    mov eax, [rbx + W_PRESKIP]
+    mov [r12 + 40], rax
+    mov qword [r12 + 48], 0
+    jmp .nbr
+.tot:
     mov rax, [rbx + W_TOTAL]
     mov [r12 + 32], rax
     mov eax, [rbx + W_PRESKIP]
@@ -2209,7 +3108,13 @@ sauti_opus_webm_read_asm:
     je .peof
     test eax, eax
     jz .loop
+    cmp eax, E_WOULD_BLOCK
+    je .wb
     mov [rbx + W_PEND], eax
+    test r15, r15
+    jz .leave
+    jmp .ok
+.wb:
     test r15, r15
     jz .leave
     jmp .ok
@@ -2289,6 +3194,11 @@ sauti_opus_webm_seek_asm:
     mov rbx, rdi
     mov r12, rsi                  ; frame
     mov r15, rcx                  ; actual
+    cmp dword [rbx + W_LIVE], 0
+    je .skok
+    mov eax, E_NOT_SEEK
+    jmp .leave
+.skok:
     cmp r12, [rbx + W_TOTAL]
     ja .oor
     mov r13, r12
@@ -2436,6 +3346,30 @@ sauti_opus_webm_free_all_asm:
     call rax
 .p5:
     mov rsi, [rbx + W_PKTS]
+    test rsi, rsi
+    jz .pcmt
+    mov rax, [r12 + H_FREE]
+    mov rdi, [r12 + H_USER]
+    call rax
+.pcmt:
+    xor r13d, r13d
+.fc:
+    cmp r13d, [rbx + W_NCMT]
+    jge .fcd
+    mov rax, [rbx + W_CMT]
+    test rax, rax
+    jz .fcd
+    mov rsi, [rax + r13 * 8]
+    test rsi, rsi
+    jz .fcn
+    mov rax, [r12 + H_FREE]
+    mov rdi, [r12 + H_USER]
+    call rax
+.fcn:
+    inc r13d
+    jmp .fc
+.fcd:
+    mov rsi, [rbx + W_CMT]
     test rsi, rsi
     jz .p6
     mov rax, [r12 + H_FREE]
@@ -2624,6 +3558,35 @@ sauti_opus_webm_open_asm:
     call opt_on
     mov [rbx + W_DOWNMIX], eax
 .nodm:
+    mov rdi, r12
+    mov rsi, r13
+    call is_live
+    mov [rbx + W_LIVE], eax
+    test eax, eax
+    jz .slurp
+.livelp:
+    mov rdi, rbx
+    call live_more
+    cmp eax, E_WOULD_BLOCK
+    je .fail
+    test eax, eax
+    jz .lchk
+    cmp eax, EOF_OK
+    jne .fail
+.lchk:
+    cmp dword [rbx + W_HAVE], 0
+    je .lneed
+    cmp qword [rbx + W_PKTN], 0
+    jne .got
+.lneed:
+    cmp dword [rbx + W_PULLEOF], 0
+    je .livelp
+    mov rdi, rbx
+    mov esi, E_TRUNC
+    lea rdx, [rel err_fmt]
+    call oerr
+    jmp .fail
+.slurp:
     mov rdi, rbx
     mov rsi, r13
     call load_file
@@ -2645,6 +3608,7 @@ sauti_opus_webm_open_asm:
     call finish_pkts
     test eax, eax
     jnz .fail
+.got:
     mov eax, [rbx + W_CH]
     test eax, eax
     jle .failnomem
@@ -2704,6 +3668,12 @@ sauti_opus_webm_open_asm:
 sauti_opus_webm_reset_asm:
     push rbx
     mov rbx, rdi
+    cmp dword [rbx + W_LIVE], 0
+    je .go
+    mov eax, E_NOT_SEEK
+    pop rbx
+    ret
+.go:
     mov qword [rbx + W_OUT], 0
     mov rdi, rbx
     xor esi, esi
@@ -2718,12 +3688,77 @@ sauti_opus_webm_flush_asm:
     xor eax, eax
     ret
 
+; rdi=state rsi=key rdx=buf rcx=cap r8=needed -> eax
 sauti_opus_webm_get_tag_asm:
-    test r8, r8
-    jz .n
-    mov qword [r8], 0
-.n:
+    push rbp
+    mov rbp, rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp, 64
+    and rsp, -16
+    mov r12, rsp
+    mov r13, rdi
+    mov r14, rsi
+    mov [r12], rdx
+    mov [r12 + 8], rcx
+    mov [r12 + 16], r8
+    test r13, r13
+    jz .inv
+    test r14, r14
+    jz .inv
+    xor ebx, ebx
+.cmtlp:
+    cmp ebx, [r13 + W_NCMT]
+    jge .notag
+    mov rax, [r13 + W_CMT]
+    test rax, rax
+    jz .notag
+    mov rcx, [rax + rbx * 8]
+    test rcx, rcx
+    jz .cnext
+    mov [r12 + 24], rcx
+    mov rdi, rcx
+.find:
+    movzx eax, byte [rdi]
+    test al, al
+    jz .cnext
+    cmp al, '='
+    je .got
+    inc rdi
+    jmp .find
+.got:
+    mov [r12 + 32], rdi
+    mov rdi, [r12 + 24]
+    mov rsi, r14
+    call field_is
+    test eax, eax
+    jz .cnext
+    mov rdi, [r12]
+    mov rsi, [r12 + 8]
+    mov rdx, [r12 + 16]
+    mov rcx, [r12 + 32]
+    inc rcx
+    call write_tag
+    jmp .leave
+.cnext:
+    inc ebx
+    jmp .cmtlp
+.notag:
     mov eax, E_UNSUP_FEAT
+    jmp .leave
+.inv:
+    mov eax, E_INVARG
+.leave:
+    lea rsp, [rbp - 40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
     ret
 
 sauti_opus_webm_last_error_asm:

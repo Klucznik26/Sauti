@@ -225,6 +225,31 @@ static void trim_live(Opus *o){
         o->pkts[i].off=0;
         o->pkts[i].len=0;
     }
+    /* Keep OpusHead/OpusTags at pkt0/pkt0+1 and the last consumed has_g
+     * (granule anchor) plus the current incomplete page so hole accounting
+     * still sees a full page. */
+    if(o->nlinks>=1&&o->pkts){
+        Link *L=&o->links[o->link];
+        size_t audio0=L->pkt0+2u;
+        if(o->pkt_i>audio0){
+            size_t keep_from=audio0, j, drop, rest, old_i=o->pkt_i;
+            int li;
+            for(j=audio0;j<o->pkt_i;j++){
+                if(o->pkts[j].has_g)keep_from=j;
+            }
+            if(keep_from>audio0){
+                drop=keep_from-audio0;
+                rest=o->pkt_n-keep_from;
+                if(rest)memmove(o->pkts+audio0,o->pkts+keep_from,rest*sizeof(Pkt));
+                o->pkt_n=audio0+rest;
+                L->npkt=o->pkt_n-L->pkt0;
+                o->pkt_i=old_i-drop;
+                for(li=o->link+1;li<o->nlinks;li++){
+                    if(o->links[li].pkt0>=keep_from)o->links[li].pkt0-=drop;
+                }
+            }
+        }
+    }
 }
 
 maktabasauti_result_t sauti_opus_ogg_demux_asm(Opus *o){
@@ -457,13 +482,18 @@ maktabasauti_result_t sauti_opus_ogg_parse_link_asm(Opus *o,int idx){
     }
     if(parse_tags(o,L,o->blob+o->pkts[L->pkt0+1].off,o->pkts[L->pkt0+1].len)!=MAKTABASAUTI_OK)return MAKTABASAUTI_E_NO_MEMORY;
 duration:
+    if(o->live){
+        size_t a=L->pkt0+2u;
+        if(a<L->pkt0+(size_t)L->npkt&&o->pkts[a].dur)pos=o->pkts[a].start;
+        else if(L->dur_total)pos=L->dur_total;
+    }
     for(i=L->pkt0+2;i<L->pkt0+L->npkt;i++){
         Pkt *p=&o->pkts[i];
         unsigned d=0;
         int silk=0,s,n_out=-1;
         const uint8_t *q;
         size_t rem;
-        if(!p->len){
+        if(!p->len||(o->live&&(p->dur||p->hole))){
             pos=p->start+(uint64_t)p->hole+(uint64_t)p->dur;
             if(p->has_g){
                 if(first_g<0){first_g=p->granule;first_g_pos=pos;}
@@ -516,6 +546,13 @@ duration:
         int64_t last_end=L->gp_start;
         uint64_t page_dur=0,pos2=0;
         Pkt *page_first=NULL;
+        if(o->live){
+            size_t a=L->pkt0+2u;
+            if(a<L->pkt0+(size_t)L->npkt){
+                pos2=o->pkts[a].start;
+                last_end=L->gp_start+(int64_t)pos2;
+            }
+        }
         for(i=L->pkt0+2;i<L->pkt0+L->npkt;i++){
             Pkt *p=&o->pkts[i];
             if(!p->dur)continue;

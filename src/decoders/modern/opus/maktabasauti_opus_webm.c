@@ -1,8 +1,13 @@
 /* MaktabaSauti module: Opus in WebM / Matroska (EBML, CodecID A_OPUS).  CodecPrivate is OpusHead
  * (RFC 7845); CodecDelay is pre-skip in nanoseconds; DiscardPadding trims the end.  SimpleBlock /
  * Block payloads are Opus packets (Xiph / EBML / fixed lacing).  Fail-closed on ContentEncodings.
- * The decoder core is sauti_opus_decoder; this file is the container ABI (probe remaps, thin wrappers,
- * desc table).  Kernels live in sauti_opus_webm.asm. */
+ * Seekable hosts slurp at open.  A host that reports input_flags without MAKTABASAUTI_INPUT_SEEKABLE
+ * is live: clusters are pulled incrementally, total is UNKNOWN_LENGTH, seek/reset return
+ * E_NOT_SEEKABLE, and WOULD_BLOCK is retryable.  Demuxed EBML bytes, consumed packet payloads
+ * and consumed WPkt rows are dropped so the live buffers stay O(cluster).  SimpleTag Name+String comments (plus Info/Title
+ * as TITLE) are exposed through get_tag like Ogg Vorbis comments.  The decoder core is
+ * sauti_opus_decoder; this file is the container ABI (probe remaps, thin wrappers, desc table).
+ * Kernels live in sauti_opus_webm.asm. */
 #include "maktabasauti/maktabasauti_codec.h"
 #include "sauti_opus_decoder.h"
 #include <stddef.h>
@@ -43,6 +48,10 @@ typedef struct {
     unsigned nstreams, dec_channels;
     uint64_t ts_scale, track_no;
     int encoded, have_track;
+    int live, pull_eof;
+    size_t demux_pos, done_pkts;
+    char **cmt;
+    int ncmt;
 } Webm;
 
 int32_t sauti_opus_webm_probe_asm(const uint8_t *prefix, size_t n);
@@ -105,7 +114,13 @@ _Static_assert(offsetof(Webm, ts_scale) == 520, "w.ts");
 _Static_assert(offsetof(Webm, track_no) == 528, "w.tno");
 _Static_assert(offsetof(Webm, encoded) == 536, "w.enc");
 _Static_assert(offsetof(Webm, have_track) == 540, "w.have");
-_Static_assert(sizeof(Webm) == 544, "Webm");
+_Static_assert(offsetof(Webm, live) == 544, "w.live");
+_Static_assert(offsetof(Webm, pull_eof) == 548, "w.pull_eof");
+_Static_assert(offsetof(Webm, demux_pos) == 552, "w.dxpos");
+_Static_assert(offsetof(Webm, done_pkts) == 560, "w.done");
+_Static_assert(offsetof(Webm, cmt) == 568, "w.cmt");
+_Static_assert(offsetof(Webm, ncmt) == 576, "w.ncmt");
+_Static_assert(sizeof(Webm) == 584, "Webm");
 
 static int32_t MAKTABASAUTI_CALL webm_probe(const maktabasauti_codec_t *self, const uint8_t *prefix, size_t n, const char *name_hint) {
     (void)self;
@@ -152,7 +167,7 @@ static void MAKTABASAUTI_CALL webm_close(void *state) {
 
 const maktabasauti_codec_t maktabasauti_opus_webm_desc = {
     sizeof(maktabasauti_codec_t), MAKTABASAUTI_ABI_VERSION, "opus-webm", "Opus in WebM/Matroska (RFC 6716, A_OPUS)", "maktabasauti_opus",
-    MAKTABASAUTI_CODEC_FLAG_STREAMING | MAKTABASAUTI_CODEC_FLAG_HAS_SEEK, 0, NULL,
+    MAKTABASAUTI_CODEC_FLAG_STREAMING | MAKTABASAUTI_CODEC_FLAG_HAS_SEEK | MAKTABASAUTI_CODEC_FLAG_HAS_TAGS, 0, NULL,
     webm_probe, webm_open, webm_read, webm_seek, webm_reset, webm_flush,
     webm_get_tag, webm_last_error, webm_get_info, webm_close, { NULL }, { NULL }
 };

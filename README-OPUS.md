@@ -79,9 +79,10 @@ A host without `input_flags`, or with `MAKTABASAUTI_INPUT_SEEKABLE`, still
 slurps the file at open. A live host (flags present and not seekable) pulls
 Ogg pages on demand: `total_frames` is `UNKNOWN_LENGTH`, `STREAM_LIVE` is set,
 `seek`/`reset` return `E_NOT_SEEKABLE`, and `E_WOULD_BLOCK` is retryable.
-Demuxed Ogg bytes and consumed packet payloads are dropped, so `file` and
-`blob` stay O(page) on a long stream (`live_long` is 16 s). Packet metadata
-is kept (payload length set to 0) so granule accounting still works.
+Demuxed Ogg bytes, consumed packet payloads and consumed Pkt rows are dropped,
+so `file`, `blob` and the packet table stay O(page) on a long stream
+(`live_long` is 16 s). Granule accounting continues from the remaining
+packets' `start` (or `dur_total` when the finished prefix is empty).
 
 Host option `opus.downmix` (`stereo` / `on` / `1` / `2`) folds family 1
 surround (Vorbis 3–8 channel order, ITU-R BS.775 coefficients: center and
@@ -106,6 +107,16 @@ nanoseconds, DiscardPadding trims the end. SimpleBlock / Block packets (with
 Xiph, EBML and fixed lacing) feed the same decoder core. Fixtures are ffmpeg
 `-c:a copy` remuxes of the Ogg files (`celt_*`, `silk_*`, `hybrid_fb_st_10`,
 `real_st`, `surr_3`/`4`/`51`/`71`/`255`/`3_sil`); PCM is compared to the
-matching Ogg `.f32`. Probe score 90 when the prefix has EBML and `A_OPUS`
-(above AAC Matroska's 55). Live cluster pull is not in this slice: open slurps
-through `host->read`.
+matching Ogg `.f32`. `check_webm_lacing` builds Xiph / EBML / fixed SimpleBlocks
+in memory from `celt_mo_20.opus` (last BlockGroup + DiscardPadding) and checks
+the same `.f32`. `check_webm_reject` covers ContentEncodings, missing `A_OPUS`,
+empty CodecPrivate, and a truncated prefix. Probe score 90 when the prefix has EBML and `A_OPUS`
+(above AAC Matroska's 55). Seekable hosts slurp at open. A host without
+`INPUT_SEEKABLE` pulls clusters incrementally (`UNKNOWN_LENGTH`, `STREAM_LIVE`,
+seek/reset `E_NOT_SEEKABLE`, retryable `E_WOULD_BLOCK`); demuxed EBML,
+consumed payloads and consumed WPkt rows are dropped so `file`/`blob` and
+the packet table stay O(cluster).
+Matroska SimpleTags (`TagName` + `TagString`) plus Segment Info `Title`
+(ffmpeg writes `-metadata title=` there, not as a TITLE SimpleTag) are
+`get_tag` comments, case-insensitive like Ogg. Missing key is
+`E_UNSUPPORTED_FEATURE`. Fixture `celt_mo_20_tags.webm`.

@@ -1,6 +1,6 @@
 /* MaktabaSauti module: Ogg Opus (RFC 7845) decoding to 48 kHz float PCM.  The Opus decoder itself (RFC 6716) is sauti_opus_decoder.c and friends; this file is the container: Ogg
  * pages (tolerant like libogg + opusfile: damaged or foreign pages are skipped), OpusHead / OpusTags, chained streams, pre-skip and end trimming from the granule positions, the output
- * gain of the header and seeking with the 80 ms pre-roll.  Seekable hosts still slurp at open. A host that reports input_flags without MAKTABASAUTI_INPUT_SEEKABLE is live: pages are pulled on demand, length is unknown, seek/reset return E_NOT_SEEKABLE, and E_WOULD_BLOCK is retryable. Demuxed Ogg bytes and consumed packet payloads are dropped so the live buffers stay O(page). */
+ * gain of the header and seeking with the 80 ms pre-roll.  Seekable hosts still slurp at open. A host that reports input_flags without MAKTABASAUTI_INPUT_SEEKABLE is live: pages are pulled on demand, length is unknown, seek/reset return E_NOT_SEEKABLE, and E_WOULD_BLOCK is retryable. Demuxed Ogg bytes, consumed packet payloads and consumed Pkt rows are dropped so the live buffers stay O(page). */
 #include "maktabasauti/maktabasauti_codec.h"
 #include "sauti_opus_decoder.h"
 #include <stddef.h>

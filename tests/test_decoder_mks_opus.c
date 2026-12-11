@@ -385,16 +385,18 @@ static void check_stream(const char *name, double tol) {
     printf("%s stream done\n", name);
 }
 
-/* Live file/blob stay O(page): demuxed Ogg bytes and consumed payloads are dropped. */
+/* Live file/blob stay O(page): demuxed Ogg bytes and consumed payloads are dropped.
+ * Consumed Pkt rows are compacted so the packet table stays O(page) too. */
 #define O_FILEN_OFF 16
 #define O_BLOBN_OFF 32
+#define O_PKTN_OFF 56
 static size_t ogg_field(const void *st, size_t off) {
     return *(const size_t *)((const unsigned char *)st + off);
 }
 
 static void check_live_trim(void) {
     uint8_t *file;
-    size_t fn = 0, got = 0, max_file = 0, max_blob = 0, total_seek = 0, k;
+    size_t fn = 0, got = 0, max_file = 0, max_blob = 0, max_pkt = 0, total_seek = 0, k;
     void *st = NULL;
     Mem mem;
     maktabasauti_host_t h;
@@ -433,15 +435,18 @@ static void check_live_trim(void) {
         got += k;
         f = ogg_field(st, O_FILEN_OFF);
         b = ogg_field(st, O_BLOBN_OFF);
+        k = ogg_field(st, O_PKTN_OFF);
         if (f > max_file) max_file = f;
         if (b > max_blob) max_blob = b;
+        if (k > max_pkt) max_pkt = k;
         if (r != MAKTABASAUTI_OK) break;
     }
     CHECK(r == MAKTABASAUTI_EOF && got == total_seek);
     CHECK(max_file <= 65536u);
     CHECK(max_blob <= 65536u);
-    printf("live_long trim file_n<=%zu blob_n<=%zu frames=%zu of %zu\n",
-           max_file, max_blob, got, total_seek);
+    CHECK(max_pkt <= 256u);
+    printf("live_long trim file_n<=%zu blob_n<=%zu pkt_n<=%zu frames=%zu of %zu\n",
+           max_file, max_blob, max_pkt, got, total_seek);
     maktabasauti_opus_desc.close(st);
     free(file);
     CHECK(mem.live == 0 && mem.bad == 0);
@@ -722,6 +727,465 @@ static void check_webm(const char *name, double tol) {
     printf("%s webm done\n", name);
 }
 
+static maktabasauti_result_t read_all_block_webm(void *st, float *dst, size_t cap, size_t step, unsigned ch, size_t *got) {
+    size_t n = 0;
+    unsigned spins = 0;
+    while (n < cap) {
+        size_t k = 0, ask = cap - n;
+        maktabasauti_result_t r;
+        if (ask > step) ask = step;
+        r = maktabasauti_opus_webm_desc.read(st, dst + n * ch, ask, &k);
+        n += k;
+        if (r == MAKTABASAUTI_E_WOULD_BLOCK) {
+            if (++spins > 100000u) { *got = n; return MAKTABASAUTI_E_INTERNAL; }
+            continue;
+        }
+        spins = 0;
+        if (r != MAKTABASAUTI_OK) { *got = n; return r; }
+    }
+    *got = n;
+    return MAKTABASAUTI_OK;
+}
+
+static void check_webm_stream(const char *name, double tol) {
+    char path[256], refp[256];
+    uint8_t *file = NULL, *refb = NULL;
+    size_t fn = 0, rn = 0, got = 0, ref_frames;
+    float *pcm = NULL, *ref;
+    void *st = NULL;
+    Mem mem;
+    maktabasauti_host_t h;
+    maktabasauti_stream_info_t info;
+    maktabasauti_result_t r;
+    unsigned ch;
+    double d;
+    snprintf(path, sizeof path, "tests/data/opus/%s.webm", name);
+    snprintf(refp, sizeof refp, "tests/data/opus/%s.f32", name);
+    file = load(path, &fn); refb = load(refp, &rn);
+    CHECK(file && refb);
+    if (!file || !refb) { free(file); free(refb); return; }
+    memset(&mem, 0, sizeof mem);
+    mem.p = file; mem.n = fn; mem.seekable = 0; mem.chunk = 7;
+    host_of(&h, &mem);
+    r = maktabasauti_opus_webm_desc.open(&maktabasauti_opus_webm_desc, &h, NULL, &info, &st);
+    CHECK(r == MAKTABASAUTI_OK && st);
+    if (r != MAKTABASAUTI_OK) { free(file); free(refb); CHECK(mem.live == 0); return; }
+    ch = info.channels;
+    CHECK(info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH);
+    CHECK((info.flags & MAKTABASAUTI_STREAM_SEEKABLE) == 0);
+    CHECK(info.flags & MAKTABASAUTI_STREAM_LIVE);
+    CHECK(maktabasauti_opus_webm_desc.seek(st, 0, 0, NULL) == MAKTABASAUTI_E_NOT_SEEKABLE);
+    CHECK(maktabasauti_opus_webm_desc.reset(st) == MAKTABASAUTI_E_NOT_SEEKABLE);
+    ref_frames = rn / (sizeof(float) * (size_t)ch);
+    pcm = (float *)calloc(ref_frames * (size_t)ch + 8u, sizeof(float));
+    CHECK(pcm);
+    mem.armed = 1; mem.block_every = 5;
+    r = read_all_block_webm(st, pcm, ref_frames, 333, ch, &got);
+    CHECK(r == MAKTABASAUTI_OK && got == ref_frames);
+    ref = (float *)refb;
+    d = max_diff(pcm, ref, got * (size_t)ch);
+    if (d > tol) printf("  %s webm stream max diff %.3g\n", name, d);
+    CHECK(d <= tol);
+    r = maktabasauti_opus_webm_desc.read(st, pcm, 1, &got);
+    while (r == MAKTABASAUTI_E_WOULD_BLOCK) r = maktabasauti_opus_webm_desc.read(st, pcm, 1, &got);
+    CHECK(r == MAKTABASAUTI_EOF && got == 0);
+    maktabasauti_opus_webm_desc.close(st);
+    free(pcm); free(file); free(refb);
+    CHECK(mem.live == 0 && mem.bad == 0);
+    printf("%s webm stream done\n", name);
+}
+
+#define W_FILEN_OFF 24
+#define W_BLOBN_OFF 48
+#define W_PKTN_OFF 72
+static void check_webm_live_trim(void) {
+    uint8_t *file;
+    size_t fn = 0, got = 0, max_file = 0, max_blob = 0, max_pkt = 0, total_seek = 0, k;
+    void *st = NULL;
+    Mem mem;
+    maktabasauti_host_t h;
+    maktabasauti_stream_info_t info;
+    maktabasauti_result_t r;
+    float pcm[5760];
+    unsigned ch, spins = 0;
+    file = load("tests/data/opus/live_long.webm", &fn);
+    CHECK(file && fn > 65536u);
+    if (!file) return;
+    memset(&mem, 0, sizeof mem);
+    mem.p = file; mem.n = fn; mem.seekable = 1;
+    host_of(&h, &mem);
+    r = maktabasauti_opus_webm_desc.open(&maktabasauti_opus_webm_desc, &h, NULL, &info, &st);
+    CHECK(r == MAKTABASAUTI_OK && st);
+    if (r != MAKTABASAUTI_OK) { free(file); CHECK(mem.live == 0); return; }
+    total_seek = (size_t)info.total_frames;
+    ch = info.channels;
+    CHECK(ch == 1 && total_seek > 0);
+    maktabasauti_opus_webm_desc.close(st);
+    CHECK(mem.live == 0 && mem.bad == 0);
+    memset(&mem, 0, sizeof mem);
+    mem.p = file; mem.n = fn; mem.seekable = 0; mem.chunk = 11;
+    host_of(&h, &mem);
+    r = maktabasauti_opus_webm_desc.open(&maktabasauti_opus_webm_desc, &h, NULL, &info, &st);
+    CHECK(r == MAKTABASAUTI_OK && st);
+    if (r != MAKTABASAUTI_OK) { free(file); CHECK(mem.live == 0); return; }
+    CHECK(info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH);
+    CHECK(info.flags & MAKTABASAUTI_STREAM_LIVE);
+    for (;;) {
+        size_t f, b;
+        k = 0;
+        r = maktabasauti_opus_webm_desc.read(st, pcm, 960, &k);
+        if (r == MAKTABASAUTI_E_WOULD_BLOCK) {
+            if (++spins > 100000u) break;
+            continue;
+        }
+        spins = 0;
+        got += k;
+        f = ogg_field(st, W_FILEN_OFF);
+        b = ogg_field(st, W_BLOBN_OFF);
+        k = ogg_field(st, W_PKTN_OFF);
+        if (f > max_file) max_file = f;
+        if (b > max_blob) max_blob = b;
+        if (k > max_pkt) max_pkt = k;
+        if (r != MAKTABASAUTI_OK) break;
+    }
+    CHECK(r == MAKTABASAUTI_EOF && got == total_seek);
+    CHECK(max_file <= 65536u);
+    CHECK(max_blob <= 65536u);
+    CHECK(max_pkt <= 256u);
+    printf("live_long.webm trim file_n<=%zu blob_n<=%zu pkt_n<=%zu frames=%zu of %zu\n",
+           max_file, max_blob, max_pkt, got, total_seek);
+    maktabasauti_opus_webm_desc.close(st);
+    free(file);
+    CHECK(mem.live == 0 && mem.bad == 0);
+}
+
+/* Synthetic WebM with Xiph / EBML / fixed SimpleBlock lacing.  Packets come from
+ * celt_mo_20.opus; PCM is the existing opusdec .f32 (preskip + DiscardPadding). */
+enum { WL_NONE = 0, WL_XIPH = 1, WL_FIXED = 2, WL_EBML = 3 };
+typedef struct { uint8_t *p; size_t n, cap; } WBuf;
+typedef struct { uint8_t *p; size_t n; } WSlice;
+static void wb_put(WBuf *b, const void *d, size_t n) {
+    if (b->n + n > b->cap) {
+        size_t nc = b->cap ? b->cap : 256u;
+        uint8_t *g;
+        while (nc < b->n + n) nc *= 2u;
+        g = (uint8_t *)realloc(b->p, nc);
+        if (!g) return;
+        b->p = g; b->cap = nc;
+    }
+    if (d && n) memcpy(b->p + b->n, d, n);
+    b->n += n;
+}
+static void wb_u8(WBuf *b, unsigned v) { uint8_t x = (uint8_t)v; wb_put(b, &x, 1); }
+static void wb_id(WBuf *b, uint32_t id) {
+    if (id > 0xffffffu) wb_u8(b, id >> 24);
+    if (id > 0xffffu) wb_u8(b, id >> 16);
+    if (id > 0xffu) wb_u8(b, id >> 8);
+    wb_u8(b, id);
+}
+static void wb_sz(WBuf *b, uint64_t s) {
+    int i;
+    wb_u8(b, 0x01);
+    for (i = 6; i >= 0; i--) wb_u8(b, (unsigned)(s >> (8 * i)));
+}
+static void wb_el(WBuf *b, uint32_t id, const void *d, size_t n) { wb_id(b, id); wb_sz(b, n); wb_put(b, d, n); }
+static void wb_u(WBuf *b, uint32_t id, uint64_t v) {
+    uint8_t t[8]; int i;
+    for (i = 0; i < 8; i++) t[i] = (uint8_t)(v >> (56 - 8 * i));
+    wb_el(b, id, t, 8);
+}
+static void wb_block(WBuf *out, const WSlice *pk, size_t n, int lace, int group, uint64_t discard_ns) {
+    WBuf b = { 0 }; size_t i;
+    wb_u8(&b, 0x81);
+    wb_u8(&b, 0); wb_u8(&b, 0);
+    if (n <= 1u || lace == WL_NONE) {
+        wb_u8(&b, 0x80);
+        if (n) wb_put(&b, pk[0].p, pk[0].n);
+    } else {
+        wb_u8(&b, 0x80u | (unsigned)(lace << 1));
+        wb_u8(&b, (unsigned)n - 1u);
+        if (lace == WL_XIPH) {
+            for (i = 0; i + 1u < n; i++) {
+                size_t s = pk[i].n;
+                while (s >= 255u) { wb_u8(&b, 255); s -= 255u; }
+                wb_u8(&b, (unsigned)s);
+            }
+        } else if (lace == WL_EBML) {
+            int64_t prev = 0;
+            for (i = 0; i + 1u < n; i++) {
+                if (i == 0) {
+                    wb_u8(&b, 0x40u | (unsigned)(pk[0].n >> 8));
+                    wb_u8(&b, (unsigned)(pk[0].n & 0xffu));
+                    prev = (int64_t)pk[0].n;
+                } else {
+                    const int64_t diff = (int64_t)pk[i].n - prev;
+                    const unsigned v = (unsigned)(diff + 8191);
+                    wb_u8(&b, 0x40u | (v >> 8));
+                    wb_u8(&b, v & 0xffu);
+                    prev = (int64_t)pk[i].n;
+                }
+            }
+        }
+        for (i = 0; i < n; i++) wb_put(&b, pk[i].p, pk[i].n);
+    }
+    if (group) {
+        WBuf g = { 0 };
+        wb_el(&g, 0xA1, b.p, b.n);
+        if (discard_ns) wb_u(&g, 0x75A2, discard_ns);
+        wb_el(out, 0xA0, g.p, g.n);
+        free(g.p);
+    } else wb_el(out, 0xA3, b.p, b.n);
+    free(b.p);
+}
+static int ogg_pkts(const uint8_t *f, size_t fn, WSlice **out, size_t *no) {
+    size_t i = 0, n = 0, cap = 0, cn = 0, cc = 0;
+    uint8_t *cur = NULL;
+    WSlice *pk = NULL;
+    while (i + 27u <= fn) {
+        unsigned segs, k, acc;
+        size_t body;
+        if (memcmp(f + i, "OggS", 4) != 0) { i++; continue; }
+        segs = f[i + 26];
+        if (i + 27u + segs > fn) break;
+        body = i + 27u + segs; acc = 0;
+        for (k = 0; k < segs; k++) {
+            unsigned s = f[i + 27u + k];
+            uint8_t *g;
+            if (body + acc + s > fn) goto done;
+            if (cn + s > cc) {
+                size_t nc = cc ? cc * 2u : 256u;
+                while (nc < cn + s) nc *= 2u;
+                g = (uint8_t *)realloc(cur, nc);
+                if (!g) goto done;
+                cur = g; cc = nc;
+            }
+            memcpy(cur + cn, f + body + acc, s); cn += s; acc += s;
+            if (s < 255u) {
+                if (n == cap) {
+                    WSlice *np;
+                    cap = cap ? cap * 2u : 8u;
+                    np = (WSlice *)realloc(pk, cap * sizeof *pk);
+                    if (!np) goto done;
+                    pk = np;
+                }
+                pk[n].p = (uint8_t *)malloc(cn ? cn : 1u);
+                if (!pk[n].p) goto done;
+                memcpy(pk[n].p, cur, cn); pk[n].n = cn; n++;
+                cn = 0;
+            }
+        }
+        i = body + acc;
+    }
+done:
+    free(cur);
+    *out = pk; *no = n;
+    return n >= 3u;
+}
+enum { WX_OK = 0, WX_ENC = 1, WX_VORBIS = 2, WX_NOPRIV = 3 };
+static uint8_t *build_laced_webm(const WSlice *head, const WSlice *au, size_t na, int lace, int extra, size_t *out_n) {
+    WBuf f = { 0 }, seg = { 0 }, tr = { 0 }, te = { 0 }, cl = { 0 };
+    uint32_t preskip;
+    uint64_t delay, discard;
+    size_t i;
+    static const uint8_t ebml[] = { 0x42, 0x82, 0x84, 'w', 'e', 'b', 'm' };
+    if (!head || head->n < 19u || !au || !na) return NULL;
+    preskip = (uint32_t)head->p[10] | ((uint32_t)head->p[11] << 8);
+    delay = (uint64_t)preskip * 1000000000ull / 48000ull;
+    discard = 840ull * 1000000000ull / 48000ull;
+    wb_el(&f, 0x1A45DFA3, ebml, sizeof ebml);
+    wb_u(&te, 0xD7, 1); wb_u(&te, 0x83, 2);
+    if (extra == WX_VORBIS) wb_el(&te, 0x86, "A_VORBIS", 8);
+    else wb_el(&te, 0x86, "A_OPUS", 6);
+    if (extra != WX_NOPRIV) wb_el(&te, 0x63A2, head->p, head->n);
+    if (extra == WX_ENC) { static const uint8_t enc[1] = { 0 }; wb_el(&te, 0x6D80, enc, 1); }
+    wb_u(&te, 0x56AA, delay);
+    wb_el(&tr, 0xAE, te.p, te.n);
+    wb_el(&seg, 0x1654AE6B, tr.p, tr.n);
+    wb_u(&cl, 0xE7, 0);
+    if (lace == WL_FIXED) {
+        for (i = 0; i < na; ) {
+            int last;
+            if (i + 1u < na && au[i].n == au[i + 1u].n && au[i].n) {
+                last = (i + 2u >= na);
+                wb_block(&cl, au + i, 2, WL_FIXED, last, last ? discard : 0);
+                i += 2u;
+            } else {
+                last = (i + 1u >= na);
+                wb_block(&cl, au + i, 1, WL_NONE, last, last ? discard : 0);
+                i++;
+            }
+        }
+    } else {
+        for (i = 0; i < na; ) {
+            size_t take = (i + 3u <= na) ? 3u : 1u;
+            int last = (i + take >= na);
+            wb_block(&cl, au + i, take, take > 1u ? lace : WL_NONE, last, last ? discard : 0);
+            i += take;
+        }
+    }
+    wb_id(&seg, 0x1F43B675); wb_sz(&seg, cl.n); wb_put(&seg, cl.p, cl.n);
+    wb_id(&f, 0x18538067); wb_sz(&f, seg.n); wb_put(&f, seg.p, seg.n);
+    free(seg.p); free(tr.p); free(te.p); free(cl.p);
+    *out_n = f.n;
+    return f.p;
+}
+static void check_webm_lacing_one(const char *label, int lace, const WSlice *head, const WSlice *au, size_t na,
+                                  const float *ref, size_t ref_frames, unsigned ch) {
+    uint8_t *file; size_t fn = 0, got = 0;
+    float *pcm; void *st = NULL;
+    Mem mem; maktabasauti_host_t h; maktabasauti_stream_info_t info;
+    maktabasauti_result_t r; double d;
+    file = build_laced_webm(head, au, na, lace, WX_OK, &fn);
+    CHECK(file && fn > 64u);
+    if (!file) return;
+    CHECK(maktabasauti_opus_webm_desc.probe(&maktabasauti_opus_webm_desc, file, fn > 4096u ? 4096u : fn, NULL) == 90);
+    memset(&mem, 0, sizeof mem);
+    mem.p = file; mem.n = fn; mem.seekable = 1;
+    host_of(&h, &mem);
+    r = maktabasauti_opus_webm_desc.open(&maktabasauti_opus_webm_desc, &h, NULL, &info, &st);
+    CHECK(r == MAKTABASAUTI_OK && st);
+    if (r != MAKTABASAUTI_OK) { free(file); CHECK(mem.live == 0); return; }
+    CHECK(info.total_frames == ref_frames);
+    pcm = (float *)malloc((ref_frames + 8u) * ch * sizeof(float));
+    CHECK(pcm);
+    r = read_all_webm(st, pcm, ref_frames + 8u, 777, ch, &got);
+    CHECK(r == MAKTABASAUTI_EOF && got == ref_frames);
+    if (got == ref_frames) {
+        d = max_diff(pcm, ref, got * ch);
+        if (d > 2e-6) printf("  webm lace %s max diff %.3g\n", label, d);
+        CHECK(d <= 2e-6);
+    }
+    maktabasauti_opus_webm_desc.close(st);
+    free(pcm); free(file);
+    CHECK(mem.live == 0 && mem.bad == 0);
+    printf("webm lace %s done\n", label);
+}
+static void check_webm_lacing(void) {
+    uint8_t *ogg = NULL, *refb = NULL;
+    size_t on = 0, rn = 0, np = 0, i;
+    WSlice *pk = NULL;
+    float *ref;
+    unsigned ch;
+    ogg = load("tests/data/opus/celt_mo_20.opus", &on);
+    refb = load("tests/data/opus/celt_mo_20.f32", &rn);
+    CHECK(ogg && refb);
+    if (!ogg || !refb) { free(ogg); free(refb); return; }
+    CHECK(ogg_pkts(ogg, on, &pk, &np) && np >= 3u);
+    if (!pk || np < 3u) { free(ogg); free(refb); return; }
+    ch = pk[0].p[9];
+    CHECK(ch == 1u && rn % (sizeof(float) * ch) == 0);
+    ref = (float *)refb;
+    check_webm_lacing_one("xiph", WL_XIPH, &pk[0], pk + 2, np - 2u, ref, rn / (sizeof(float) * ch), ch);
+    check_webm_lacing_one("ebml", WL_EBML, &pk[0], pk + 2, np - 2u, ref, rn / (sizeof(float) * ch), ch);
+    check_webm_lacing_one("fixed", WL_FIXED, &pk[0], pk + 2, np - 2u, ref, rn / (sizeof(float) * ch), ch);
+    for (i = 0; i < np; i++) free(pk[i].p);
+    free(pk); free(ogg); free(refb);
+}
+
+static void webm_must_fail(const uint8_t *file, size_t fn, maktabasauti_result_t want, int32_t probe_want) {
+    Mem mem; maktabasauti_host_t h; maktabasauti_stream_info_t info; void *st = NULL;
+    maktabasauti_result_t r;
+    int32_t pr;
+    CHECK(file && fn);
+    if (!file) return;
+    pr = maktabasauti_opus_webm_desc.probe(&maktabasauti_opus_webm_desc, file, fn > 4096u ? 4096u : fn, NULL);
+    CHECK(pr == probe_want);
+    memset(&mem, 0, sizeof mem);
+    mem.p = file; mem.n = fn; mem.seekable = 1;
+    host_of(&h, &mem);
+    r = maktabasauti_opus_webm_desc.open(&maktabasauti_opus_webm_desc, &h, NULL, &info, &st);
+    CHECK(r == want && st == NULL);
+    CHECK(mem.live == 0 && mem.bad == 0);
+}
+
+static void check_webm_reject(void) {
+    uint8_t *ogg = NULL, *file;
+    size_t on = 0, np = 0, fn = 0, i;
+    WSlice *pk = NULL;
+    ogg = load("tests/data/opus/celt_mo_20.opus", &on);
+    CHECK(ogg && ogg_pkts(ogg, on, &pk, &np) && np >= 3u);
+    if (!ogg || !pk || np < 3u) { free(ogg); return; }
+    file = build_laced_webm(&pk[0], pk + 2, np - 2u, WL_NONE, WX_ENC, &fn);
+    webm_must_fail(file, fn, MAKTABASAUTI_E_UNSUPPORTED_FEATURE, 90);
+    free(file);
+    file = build_laced_webm(&pk[0], pk + 2, np - 2u, WL_NONE, WX_VORBIS, &fn);
+    webm_must_fail(file, fn, MAKTABASAUTI_E_UNSUPPORTED_FORMAT, 0);
+    free(file);
+    file = build_laced_webm(&pk[0], pk + 2, np - 2u, WL_NONE, WX_NOPRIV, &fn);
+    webm_must_fail(file, fn, MAKTABASAUTI_E_UNSUPPORTED_FEATURE, 90);
+    free(file);
+    file = build_laced_webm(&pk[0], pk + 2, np - 2u, WL_NONE, WX_OK, &fn);
+    CHECK(file && fn > 128u);
+    if (file) {
+        size_t cut = 0, k;
+        for (k = 0; k + 4u < fn; k++)
+            if (file[k] == 0x1Fu && file[k + 1] == 0x43u && file[k + 2] == 0xB6u && file[k + 3] == 0x75u) {
+                cut = k;
+                break;
+            }
+        CHECK(cut > 64u);
+        webm_must_fail(file, cut, MAKTABASAUTI_E_UNSUPPORTED_FORMAT, 90);
+        webm_must_fail(file, 32u, MAKTABASAUTI_E_TRUNCATED, 0);
+        free(file);
+    }
+    for (i = 0; i < np; i++) free(pk[i].p);
+    free(pk); free(ogg);
+    printf("webm reject done\n");
+}
+
+static void check_webm_tags(void) {
+    uint8_t *file = NULL, *refb = NULL;
+    size_t fn = 0, rn = 0, got = 0, needed = 0;
+    float *pcm = NULL, *ref;
+    void *st = NULL;
+    Mem mem;
+    maktabasauti_host_t h;
+    maktabasauti_stream_info_t info;
+    char tag[64];
+    maktabasauti_result_t r;
+    unsigned ch;
+    double d;
+    file = load("tests/data/opus/celt_mo_20_tags.webm", &fn);
+    refb = load("tests/data/opus/celt_mo_20.f32", &rn);
+    CHECK(file && refb);
+    if (!file || !refb) { free(file); free(refb); return; }
+    CHECK(maktabasauti_opus_webm_desc.flags & MAKTABASAUTI_CODEC_FLAG_HAS_TAGS);
+    memset(&mem, 0, sizeof mem);
+    mem.p = file; mem.n = fn; mem.seekable = 1;
+    host_of(&h, &mem);
+    r = maktabasauti_opus_webm_desc.open(&maktabasauti_opus_webm_desc, &h, NULL, &info, &st);
+    CHECK(r == MAKTABASAUTI_OK && st);
+    if (r != MAKTABASAUTI_OK) { free(file); free(refb); CHECK(mem.live == 0); return; }
+    CHECK(maktabasauti_opus_webm_desc.get_tag(st, "title", tag, sizeof tag, &needed) == MAKTABASAUTI_OK);
+    CHECK(needed == 12 && strcmp(tag, "Sauti Title") == 0);
+    CHECK(maktabasauti_opus_webm_desc.get_tag(st, "TITLE", tag, sizeof tag, &needed) == MAKTABASAUTI_OK);
+    CHECK(strcmp(tag, "Sauti Title") == 0);
+    CHECK(maktabasauti_opus_webm_desc.get_tag(st, "artist", tag, sizeof tag, &needed) == MAKTABASAUTI_OK);
+    CHECK(strcmp(tag, "Klucznik") == 0);
+    CHECK(maktabasauti_opus_webm_desc.get_tag(st, "ALBUM", tag, sizeof tag, &needed) == MAKTABASAUTI_OK);
+    CHECK(strcmp(tag, "Opus Album") == 0);
+    CHECK(maktabasauti_opus_webm_desc.get_tag(st, "comment", tag, sizeof tag, &needed) == MAKTABASAUTI_OK);
+    CHECK(strcmp(tag, "Hello WebM") == 0);
+    memcpy(tag, "XXXX", 4);
+    CHECK(maktabasauti_opus_webm_desc.get_tag(st, "title", tag, 4, &needed) == MAKTABASAUTI_E_BUFFER_TOO_SMALL);
+    CHECK(needed == 12 && tag[0] == 'X');
+    CHECK(maktabasauti_opus_webm_desc.get_tag(st, "nosuch", tag, sizeof tag, &needed) == MAKTABASAUTI_E_UNSUPPORTED_FEATURE);
+    ch = info.channels;
+    pcm = (float *)malloc((rn / sizeof(float) + 8u) * sizeof(float));
+    CHECK(pcm);
+    r = read_all_webm(st, pcm, rn / (sizeof(float) * (size_t)ch) + 8u, 777, ch, &got);
+    CHECK(r == MAKTABASAUTI_EOF);
+    CHECK(got == rn / (sizeof(float) * (size_t)ch));
+    ref = (float *)refb;
+    d = max_diff(pcm, ref, got * (size_t)ch);
+    if (d > 2e-6) printf("  celt_mo_20_tags pcm max diff %.3g\n", d);
+    CHECK(d <= 2e-6);
+    maktabasauti_opus_webm_desc.close(st);
+    free(pcm); free(file); free(refb);
+    CHECK(mem.live == 0 && mem.bad == 0);
+    printf("celt_mo_20_tags webm tags done\n");
+}
+
 int main(void) {
     /* tolerance: a few float epsilons; the files with mode changes conceal the previous CELT frame for the cross fade, and that concealment filter amplifies rounding differences */
     static const struct { const char *name; double tol; } files[] = {
@@ -752,6 +1216,13 @@ int main(void) {
         unsigned k;
         for (k = 0; k < sizeof webm / sizeof webm[0]; k++)
             check_webm(webm[k].name, webm[k].tol);
+        check_webm_stream("celt_mo_20", 2e-6);
+        check_webm_stream("silk_nb_mo_20", 1e-9);
+        check_webm_stream("surr_3", 2e-6);
+        check_webm_live_trim();
+        check_webm_lacing();
+        check_webm_reject();
+        check_webm_tags();
     }
     {
         static const uint8_t map255[3] = {0, 2, 1};
