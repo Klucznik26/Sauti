@@ -7304,3 +7304,18 @@ standard ASAP dispatcher is inferred. This is not a public MD1 decoder.
 
 Validation scope and remaining work are in
 [the MPT plan](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-własność-strumienia-reset-i-seek-2026-12-11).
+
+
+### Linked-pair nonterminal slow-to-fast pulse (2026-12-11)
+
+A clock-only AUDCTL write now retains the decrement from an in-flight slow
+pulse when the low count is greater than one. Both pairs/dividers share the
+conversion; low-byte borrows still require separate propagation handling.
+Mandatory independent golden traces and an optional external C012294 matrix
+cover subsequent waveform changes, AUDF writes and STIMER. The joined-source
+filter-1 preamble is exposed as a separate diagnostic, not silently accepted.
+
+The broad reset diagnostic still fails and its aggregate mismatch count
+increased; this change does not establish full AUDCTL correctness. Exact
+scope, five-family verification and outstanding errors are recorded in
+[the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-impuls-slow-fast-w-połączonej-parze-2026-12-11).

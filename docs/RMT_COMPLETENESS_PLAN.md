@@ -1885,3 +1885,67 @@ oraz jawne ograniczenia profilu i pamięci gościa zapisano w
 [planie MPT](MPT_COMPLETENESS_PLAN.md#md1-własność-strumienia-reset-i-seek-2026-12-11).
 Nie zmieniono SAP/RMT ani wspólnego CPU/POKEY/PCM; pozostają ich wcześniejsze
 otwarte kwestie i dowody z niezmienionych źródeł.
+
+
+### RMT/SAP/POKEY: impuls slow-fast w połączonej parze (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — zachowanie nieterminalnego impulsu przy przejściu slow→fast; nie jest to ukończenie wszystkich przełączeń AUDCTL.</span>
+
+`convert_linked_clock` zachowuje teraz zmniejszenie licznika przez impuls
+wolnego dzielnika, który fizycznie już zadziałał, ale nie dotarł jeszcze do
+opóźnionej krawędzi modelu. Przy odległości 1…4 i niskim liczniku większym
+od 1, połączone liczniki przechodzą z `lo/hi` do `lo+3/hi+6`, zamiast
+restartować parę od bieżącego AUDF. Obie pary i oba dzielniki korzystają
+z tej samej reguły. Pozostałe warunki ochronne pipeline, STIMER, mux,
+serial i eksperymentalnego slow IRQ pozostają. Przejście fast→slow zachowuje
+wcześniejszą ścieżkę. To zmiana sterowania stanem w C; nie przepisano
+istniejącego kodu na asembler.
+
+`lo==1` oznacza rzeczywisty borrow niskiego bajtu, z osobną propagacją
+i przeładowaniem. Nie jest objęte tym przeliczeniem. Prototyp rozszerzający
+regułę na ten przypadek zawodził m.in. dla AUDF=0/1 po dalszym obrocie
+niskiego bajtu oraz dla terminalnej pary z późniejszym STIMER; nie włączono
+go do produktu. Brakującej obsługi nie zastąpiono korektą dobraną do jednego
+krótkiego przebiegu.
+
+| Kontrola | Wynik / zakres |
+| --- | --- |
+| Obowiązkowe golden traces | 96 przebiegów PAL/NTSC, obie pary/dzielniki i wszystkie cztery odległości impulsu; osiem kolejnych zmian pary, z oryginalnymi długimi odliczaniami i następnymi wspólnymi reloadami. Bez zmiany, AUDF po jednym cyklu i STIMER po dwóch. Wektory pochodzą z osobnego C012294, bez wstrzykiwania wewnętrznych liczników. |
+| Niezależna macierz | 4368 preambuł, 200 928 przypadków i 308 625 408 cykli po przełączeniu; osiem zniekształceń, AUDF=0/1/7/31/255, wysoki bajt 0/1, zapis obu AUDF do 0/1/7/255 lub STIMER przy +0…+4. Każdy wariant trwa 1536 cykli, obejmując pierwsze długie odliczanie i dalsze reloady. Filtr 2 jest sprawdzany dla pary 3/4; terminalne borrow i wadliwa preambuła filtru 1 są wyłączone jawnie. |
+| Poprzednie mechanizmy | Dotychczasowe bramki pobranego AUDF i mux/filtru — PASS. Oddzielne macierze zachowania połączonego zegara: 2000 przypadków / 131 425 408 cykli oraz pending-filter: 675 808 przypadków / 21 625 856 cykli — PASS w zoptymalizowanym porównaniu. Nie powtarzano wszystkich dawnych wielomiliardowych macierzy. |
+| Diagnostyka pojedynczych przełączeń | 7296 operacyjnych preambuł od Init/STIMER i 512 cykli po jednym zapisie. Przed zmianą 528 błędnych przypadków, po 176; 352 naprawione, zero nowych błędnych przypadków w tym zbiorze. To diagnostyka, nie PASS całego zegara. |
+| Rzeczywiste RMT | Te same 59 prefiksów po 1 773 447 cykli PAL, ręczne wyrównanie dzielników 3/30, natywne zapisy RMT i osobny C012294: przed i po 59 zerowych wektorów różnic wyjść i zatrzasków. Nie jest to odbiór całych utworów, niezależnej warstwy sterowania RMT ani analogowego PCM. |
+| Regresje pięciu rodzin | Pełne samowystarczalne bramki RMT, SAP, LZSS POKEY, VGM POKEY oraz MPT NASM i portable — PASS pod ASan/UBSan/LSan; obejmują istniejące próby PCM, reset/seek, końców i wariantów. Nowy oracle 200 928 przypadków również przeszedł na końcowych źródłach z sanitizerami. Nie oznacza to pełnej zgodności wszystkich rodzin. |
+| Osobny AcidSAP/Acid800 | Osiem oryginalnych prób — WSYNC, VCOUNT, CPU timing, timer IRQ, granularity, fast IRQST, slow init i fast dispatch — PASS pod ASan/UBSan/LSan. Każda obejmuje 228 faz PAL/NTSC; XEX fast IRQST pochodzi z katalogu Acid800, pozostałe z AcidSAP. |
+| Kontrola ujemna | Kompilująca się wersja nowego golden testu ze starym rdzeniem zawodzi; nowy test nie przechodzi wyłącznie dlatego, że dawny kod niczego nie emituje. |
+
+<span style="color: red;">błąd 2026-12-11 — szeroka diagnostyka linked-clock
+od resetu bez STIMER nadal nie jest poprawna: 799 698/1 560 000 różnic,
+wobec wcześniejszych 773 372. Wynik zbiorczy pogorszył się i nie jest PASS.</span>
+Poprawienie fazy pojedynczego impulsu zmienia dalszy przebieg, lecz nie
+dowodzi poprawności całej sekwencji. Ten pomiar pozostaje jawny obok
+węższych pozytywnych dowodów. Terminalne borrow, inne zmiany routingu,
+serial/two-tone i wcześniejsze ograniczenia pełnych nagrań nadal wymagają pracy.
+
+<span style="color: red;">błąd 2026-12-11 — osobna preambuła filtru 1
+z połączonym źródłem rozchodzi się już przed przełączeniem zegara.</span>
+Odtworzenie: Init 64, AUDCTL=`14`, AUDF pary 1/2=`1/0`, pozostałe AUDF=`7`,
+AUDC kanału 1=`0F`, pozostałych=`AF`, wyjście z Init i dokładny STIMER.
+Pierwsza różnica zatrzasku występuje na 444. cyklu (`1/0`). Opcja
+`--joined-filter1-diagnostic` nowego oracle ujawnia ten przypadek;
+nie jest zaliczana do zielonej macierzy przełączania. Filtr 2 ma odrębne
+pozytywne pokrycie opisane w tabeli.
+
+Nowy test `tests/test_atari8_pokey_linked_pulse.c` jest obowiązkową częścią
+`tests/run_atari8_pokey_clock_tests.sh`, już wywoływanej przez bramkę RMT.
+`RMT_POKEY_REFERENCE_DIR` dodaje osobne źródła C012294 i macierz
+`tests/probe_atari8_pokey_linked_pulse_reference.c`. Źródeł referencji ani
+muzyki nie dołączono do produktu.
+
+Logi: `/tmp/sauti-linked-pulse-final-*.log`, końcowy oracle
+`/tmp/sauti-linked-pulse-reference-final.log`, AcidSAP
+`/tmp/sauti-linked-pulse-acid-final.log`, prefiksy
+`/tmp/sauti-linked-pulse-corpus.log` i `.json`, diagnostyki
+`/tmp/sauti-linked-pulse-diagnostic.json`, `/tmp/sauti-linked-pulse-wide-final.log`
+i `/tmp/sauti-linked-pulse-filter1-final.log`. Manifest wejść:
+`/tmp/sauti-linked-pulse-inputs.json`. Równoległy Opus pozostaje poza etapem.

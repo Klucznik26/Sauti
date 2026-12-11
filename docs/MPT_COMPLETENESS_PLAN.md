@@ -3262,3 +3262,13 @@ oraz `/tmp/sauti-md1-stream-{nasm,portable}.log` (końcowa próba własności
 z aktywnym paired-bass). Kontrole ujemne: `/tmp/sauti-md1-stream-{borrowed-bass,seek}-mutant.log`. Manifest: `/tmp/sauti-md1-stream-inputs.json`.
 Wspólne CPU/POKEY/PCM, SAP, RMT, LZSS POKEY, VGM POKEY i równoległy Opus
 pozostały poza zmianą; dla tej integracji nie powtarzano ich dużych macierzy.
+
+
+### Wspólny POKEY: nieterminalny impuls slow-fast (2026-12-11)
+
+Zachowanie impulsu wolnego dzielnika w połączonej parze poprawiono we
+wspólnym POKEY. Zakres nowych macierzy, regresji pięciu rodzin i nadal
+niepoprawnych diagnostyk opisuje
+[plan RMT/SAP](RMT_COMPLETENESS_PLAN.md#rmtsappokey-impuls-slow-fast-w-połączonej-parze-2026-12-11).
+Nie zmieniono własności wejść, harmonogramu ani API prywatnego strumienia
+MD1; otwarte zadania MD1/MD2 i całych nagrań pozostają aktualne.

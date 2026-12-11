@@ -10,11 +10,17 @@ mkdir -p "$out"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 "$CC" $flags tests/test_atari8_pokey_clock.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/golden"
 "$out/golden"
+"$CC" $flags tests/test_atari8_pokey_linked_pulse.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/linked-pulse"
+"$out/linked-pulse"
 if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_clock_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/reference"
     "$out/reference" --captured-audf
     "$out/reference" --mux-filter
+    "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_linked_pulse_reference.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
+        -lm -o "$out/linked-pulse-reference"
+    "$out/linked-pulse-reference"
 fi
 printf '%s\n' 'PASS: focused POKEY clock-boundary regression suite'

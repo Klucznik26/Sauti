@@ -152,7 +152,7 @@ static bool convert_linked_clock(Atari8Pokey *p,unsigned low,uint8_t old,uint8_t
     if(!distance)distance=(value&1u)?114u:28u;
     if((old^value)!=clock_bit || !linked(old,low) || !(p->skctl&3u) ||
         p->experimental_slow_irq || p->stimer_delay || p->mux_active || p->initial_poly_delay ||
-        distance<=4u || (low==2u&&(p->skctl&0x10u)))return false;
+        (low==2u&&(p->skctl&0x10u)))return false;
     for(unsigned ch=low;ch<=low+1u;++ch)
         if(p->fast_borrow[ch]||p->slow_high_delay[ch]||p->slow_reload_delay[ch]||
             p->borrow_skip_slow[ch]||p->deferred_join_event[ch]||p->unjoin_delayed_high[ch]||
@@ -160,6 +160,7 @@ static bool convert_linked_clock(Atari8Pokey *p,unsigned low,uint8_t old,uint8_t
             p->join_last_low[ch]||p->slow_pair_event[ch]||p->slow_fast_capture[ch]||
             p->unjoin_last_low[ch]||p->unjoin_wrap_low[ch])return false;
     if(fast(old,low)){
+        if(distance<=4u)return false;
         if(lo>=1u&&lo<=4u&&hi>=lo+3u&&(hi-lo-3u)%256u==0u&&
             (hi-lo-3u)/256u<256u&&distance>7u){
             /* The raw low byte has already wrapped and counted during
@@ -185,6 +186,14 @@ static bool convert_linked_clock(Atari8Pokey *p,unsigned low,uint8_t old,uint8_t
         p->counter[low]=lo-4u;p->counter[low+1u]=hi-7u;
     }else{
         if(!lo||lo>256u||hi<lo||(hi-lo)%256u||(hi-lo)/256u>=256u)return false;
+        if(distance<=4u){
+            /* This slow pulse has already counted in the physical pair,
+             * but has not reached our delayed slow edge. Switching to fast
+             * must keep that decrement. A low-byte borrow (lo==1) also has
+             * propagation/reload state and retains its separate path. */
+            if(lo==1u)return false;
+            --lo;--hi;
+        }
         p->counter[low]=lo+4u;p->counter[low+1u]=hi+7u;
     }
     return true;
