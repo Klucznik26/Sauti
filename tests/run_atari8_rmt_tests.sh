@@ -20,6 +20,8 @@ src/decoders/retro/atari8/atari8_pokey.c
 src/decoders/retro/atari8/atari8_pcm.c"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 
+sh tests/run_atari8_pokey_clock_tests.sh
+
 "$CC" $flags tests/test_atari8_pcm.c src/decoders/retro/atari8/atari8_pcm.c \
     src/decoders/retro/atari8/atari8_core.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/pcm"
 "$CC" $flags tests/test_atari8_pokey.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/pokey"

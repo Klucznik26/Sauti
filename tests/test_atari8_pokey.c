@@ -2708,28 +2708,33 @@ static void test_linked_clock_pending(void)
 
 /* Independent C012294 digital traces, using register-driven Init/STIMER.
  * Encoded bits: filter-2 latch, source 2, low 3, high 4, latched IRQ4.
- * The four preambles reach each retained terminal carry phase. */
+ * Four preambles reach each retained terminal carry phase; two more
+ * exercise a just-completed slow pulse (phase zero). */
 static void test_linked_clock_pending_filter(void)
 {
-    static const char *gold[2][4][7]={
+    static const char *gold[2][6][7]={
     {
         {"fffbbbjhhhhh","fffbbbjhhhhh","fffbbbjhhhhh","fffbbbjhhhhh","fffbbbbbbbbb","fffbbbbbbbbb","fffbff777777"},
         {"11554sssssss","11555ttttttt","11554sssssss","11554sssssss","1fbbbbbbbbbb","115ff7777777","1155emmmmmmm"},
         {"1554ssssssss","1555tttttttt","1554ssssssss","1555tttttttt","1bbbbbbbbbbb","155fnnnnnnnn","1554mmmmmmmm"},
-        {"554sssssssss","555ttttttttt","555ttttttttt","555ttttttttt","5ff777777777","554nnnnnnnnn","554suuuuuuuu"}
+        {"554sssssssss","555ttttttttt","555ttttttttt","555ttttttttt","5ff777777777","554nnnnnnnnn","554suuuuuuuu"},
+        {"333777vvvvvv","333777vvvvvv","333777vvvvvv","333777vvvvvv","3ffbbbbbbbbb","333bbbbbbbbb","3337ff777777"},
+        {"fffbbbjjjjjj","fffbbbjjjjjj","fffbbbjjjjjj","fffbbbjjjjjj","fffbbbbbbbbb","fffbbbbbbbbb","fffbff777777"}
     },
     {
         {"fffbbbjjjjjj","fffbbbjjjjjj","fffbbbjjjjjj","fffbbbjjjjjj","fffbbbbbbbbb","fffbbbbbbbbb","fffbff777777"},
         {"33777vvvvvvv","33777vvvvvvv","33777vvvvvvv","33777vvvvvvv","3fbbbbbbbbbb","337ff7777777","3377fnnnnnnn"},
         {"3777vvvvvvvv","3777vvvvvvvv","3777vvvvvvvv","3777vvvvvvvv","3bbbbbbbbbbb","377fnnnnnnnn","3777nnnnnnnn"},
-        {"777vvvvvvvvv","777vvvvvvvvv","777vvvvvvvvv","777vvvvvvvvv","7ff777777777","777nnnnnnnnn","777vvvvvvvvv"}
+        {"777vvvvvvvvv","777vvvvvvvvv","777vvvvvvvvv","777vvvvvvvvv","7ff777777777","777nnnnnnnnn","777vvvvvvvvv"},
+        {"ffbbbjjjjjjj","ffbbbjjjjjjj","ffbbbjjjjjjj","ffbbbjjjjjjj","ffbbbbbbbbbb","ffbff7777777","ffbbfnnnnnnn"},
+        {"bbbjjjjjjjjj","bbbjjjjjjjjj","bbbjjjjjjjjj","bbbjjjjjjjjj","bff777777777","bbbnnnnnnnnn","bbbjvvvvvvvv"}
     }
     };
-    static const unsigned pre[]={113,122,123,124};
+    static const unsigned pre[2][6]={{113,122,123,124,9,65},{113,122,123,124,98,212}};
     const char *alphabet="0123456789abcdefghijklmnopqrstuv";
     unsigned cases=0;
     for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned slow=0;slow<2;++slow)
-    for(unsigned phase=0;phase<4;++phase)for(unsigned scenario=0;scenario<7;++scenario){
+    for(unsigned phase=0;phase<6;++phase)for(unsigned scenario=0;scenario<7;++scenario){
         Atari8Pokey p;atari8_pokey_reset(&p,ntsc!=0);p.experimental_stimer=true;
         uint8_t ctl=(uint8_t)(0x28u|slow|((scenario==2||scenario==3)?0u:2u));
         CHECK(atari8_pokey_write(&p,15,0));atari8_pokey_step(&p,64);
@@ -2738,7 +2743,8 @@ static void test_linked_clock_pending_filter(void)
         CHECK(atari8_pokey_write(&p,4,1));CHECK(atari8_pokey_write(&p,5,0xaf));
         CHECK(atari8_pokey_write(&p,6,0));CHECK(atari8_pokey_write(&p,7,0xaf));
         CHECK(atari8_pokey_write(&p,15,3));CHECK(atari8_pokey_write(&p,9,0));
-        atari8_pokey_step(&p,100u+pre[phase]);
+        atari8_pokey_step(&p,100u+pre[slow][phase]);
+        if(phase>=4u)CHECK((slow?p.phase114:p.phase28)==0u);
         CHECK(atari8_pokey_write(&p,14,0));CHECK(atari8_pokey_write(&p,14,4));
         ctl^=0x20u;CHECK(atari8_pokey_write(&p,8,ctl));
         for(unsigned tick=0;tick<12;++tick){

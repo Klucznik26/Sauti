@@ -1,0 +1,20 @@
+#!/bin/sh
+# Focused clock-boundary gate; optional independent reference stays external.
+set -eu
+cd "$(dirname "$0")/.."
+CC=${CC:-cc}
+ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0}
+export ASAN_OPTIONS
+out=build/pokey-clock-regression
+mkdir -p "$out"
+flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
+"$CC" $flags tests/test_atari8_pokey_clock.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/golden"
+"$out/golden"
+if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
+    "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_clock_reference.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
+        -lm -o "$out/reference"
+    "$out/reference" --captured-audf
+    "$out/reference" --mux-filter
+fi
+printf '%s\n' 'PASS: focused POKEY clock-boundary regression suite'

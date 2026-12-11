@@ -146,9 +146,13 @@ static bool convert_linked_clock(Atari8Pokey *p,unsigned low,uint8_t old,uint8_t
 {
     uint8_t clock_bit=low?0x20u:0x40u;
     uint32_t lo=p->counter[low],hi=p->counter[low+1u];
+    unsigned distance=slow_edge_distance(p,value);
+    /* Phase zero is just after the selected pulse. The step loop advances
+     * the phase before testing the next edge, one full period away. */
+    if(!distance)distance=(value&1u)?114u:28u;
     if((old^value)!=clock_bit || !linked(old,low) || !(p->skctl&3u) ||
         p->experimental_slow_irq || p->stimer_delay || p->mux_active || p->initial_poly_delay ||
-        slow_edge_distance(p,value)<=4u || (low==2u&&(p->skctl&0x10u)))return false;
+        distance<=4u || (low==2u&&(p->skctl&0x10u)))return false;
     for(unsigned ch=low;ch<=low+1u;++ch)
         if(p->fast_borrow[ch]||p->slow_high_delay[ch]||p->slow_reload_delay[ch]||
             p->borrow_skip_slow[ch]||p->deferred_join_event[ch]||p->unjoin_delayed_high[ch]||
@@ -157,7 +161,7 @@ static bool convert_linked_clock(Atari8Pokey *p,unsigned low,uint8_t old,uint8_t
             p->unjoin_last_low[ch]||p->unjoin_wrap_low[ch])return false;
     if(fast(old,low)){
         if(lo>=1u&&lo<=4u&&hi>=lo+3u&&(hi-lo-3u)%256u==0u&&
-            (hi-lo-3u)/256u<256u&&slow_edge_distance(p,value)>7u){
+            (hi-lo-3u)/256u<256u&&distance>7u){
             /* The raw low byte has already wrapped and counted during
              * part of the four-clock borrow-to-output pipeline. */
             p->counter[low]=256u-(4u-lo);
@@ -483,6 +487,8 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 }
                 if (changed&(link_bit|clock_bit)) p->slow_pair_event[ch+1u]=0;
                 if (!(changed&clock_bit)) continue;
+                bool old_capture_valid=p->fast_reload_valid[ch];
+                uint8_t old_capture=p->fast_reload_capture[ch];
                 p->fast_reload_valid[ch]=false;
                 if ((old|value)&link_bit) {
                     if((same_clock&(1u<<(ch/2u))) || !convert_linked_clock(p,ch,old,value))
@@ -514,7 +520,7 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                          * clock, completes even after selecting slow. */
                         p->fast_borrow[ch]=(uint8_t)p->counter[ch];
                         p->fast_borrow_real[ch]=!p->experimental_stimer || !p->stimer_delay || p->stimer_fast_pending[ch];
-                        p->fast_borrow_capture[ch]=p->audf[ch];
+                        p->fast_borrow_capture[ch]=p->counter[ch]==1u&&old_capture_valid ? old_capture : p->audf[ch];
                         p->counter[ch]=1u; /* replaced at borrow completion */
                     }
                 }
@@ -1308,7 +1314,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 if (p->stimer_delay && fast_timer(p->audctl,high) && !fast_timer(p->audctl,ch)) continue;
                 bool committed=p->fast_borrow[high]==1u && p->fast_borrow_real[high];
                 bool next=committed || (!p->fast_borrow[high] && (fast_timer(p->audctl,high) ?
-                    p->counter[high]==1u : (((p->audctl&1u) ? p->phase114==113u : p->phase28==27u) &&
+                    p->counter[high]==1u : ((p->mux_active ? (p->mux_pipeline&1u)!=0u :
+                    ((p->audctl&1u) ? p->phase114==113u : p->phase28==27u)) &&
                     p->counter[high]==1u && !p->borrow_skip_slow[high])));
                 /* A disable at any point in the in-flight filter pulse
                  * cancels that pulse, even if it is re-enabled in time. */

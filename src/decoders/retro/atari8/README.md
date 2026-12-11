@@ -7242,3 +7242,18 @@ it. Coverage now includes 112 mandatory golden traces and a separate C012294
 matrix of 660,128 cases checking routing changes and STIMER. The five-family
 regression gates passed; exact scope and remaining limitations are recorded
 in [the follow-up](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-filtr-przy-zachowanym-terminalnym-carry-2026-12-11).
+
+
+### POKEY clock boundaries and real RMT prefixes (2026-12-11)
+
+The joined clock conversion handles a just-completed slow pulse (phase zero).
+Independent fast-to-slow transitions retain AUDF sampled before the write;
+filter sampling also sees queued slow-divider pulses. A focused clock gate
+is part of the RMT runner, with 208 mandatory golden PAL/NTSC traces and
+optional separately supplied C012294 comparisons. Verification
+removed the two remaining mismatches in the measured 59 one-second RMT
+prefixes, and the final five-family sanitizer gates passed. This is not
+whole-song or analog PCM acceptance.
+
+Integration status, exact validation scope and outstanding broad clock-switch
+limitations are recorded in [the RMT plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-końcowa-integracja-granic-zegara-2026-12-11).

@@ -1761,3 +1761,98 @@ RMT bez STIMER nadal daje 767 210/1 560 000 rozbieżności, identycznie jak
 przed naprawą filtru. Wcześniejsze ograniczenia AUDCTL, serial/two-tone,
 pełnych utworów/podutworów i publicznych MD1/MD2 pozostają otwarte; cały
 cel pięciu rodzin jest nadal aktywny.
+
+
+### RMT/SAP/POKEY: faza zero po impulsie dzielnika (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — konwersja fazy zero zweryfikowana; pełna bramka RMT z C012294 i pozostałe cztery rodziny przeszły.</span>
+
+`slow_edge_distance()` zwraca zero na właśnie zakończonym impulsie.
+Konwersja clock-only błędnie traktowała to jako impuls nadchodzący natychmiast
+i restartowała liczniki. W tej ścieżce zero oznacza teraz pełny okres 28/114
+cykli: pętla najpierw zwiększa fazę, potem sprawdza następny impuls.
+Nie zmieniono mechanicznie innych użytkowników helpera.
+
+Konkretny rozjazd diagnostyki bez STIMER: `pair=0`, `voice=0`, `slow=0`,
+`seed=1`, AUDCTL na cyklu 137, `counter=2/5`, `phase28=0`, AUDF=19/0.
+Pierwsza różnica fali przesuwa się z cyklu 139 do 293, po następnym,
+nadal niepoprawnym przełączeniu przy fazie 25. To wydzielenie przyczyny,
+nie zaliczenie całej diagnostyki.
+
+Złote ślady filtru rozszerzono ze 112 do 168 przypadków PAL/NTSC; dodatkowe
+preambuły kończą się naturalnie w fazie zero. Obowiązkowy test i wydzielony
+oracle zawodzą na poprzednim rdzeniu, po poprawnej kompilacji.
+Macierze nie pomijają już fazy zero wskutek operacji modulo:
+
+| Macierz C012294 | Przypadki | Porównania stanów / cykle |
+| --- | ---: | ---: |
+| Clock-only, oba kierunki/pary/dzielniki | 2000 | 131 425 408 stanów wyjść |
+| Clock-only i późniejsze AUDF | 2000 | 233 996 320 stanów wyjść |
+| Pending borrow i AUDF | 5378 | 1 075 999 504 stanów wyjść |
+| Pending borrow i STIMER | 5378 | 1 075 999 504 stanów wyjść |
+| Pending carry i filtr | 675 808 | 21 625 856 cykli |
+
+Pełna bramka RMT z C012294, playerem, PCM, seek/reset, hostem i porównaniami
+playera z lokalnym ASAP `466f966` — PASS pod ASan/UBSan i kontrolą wycieków.
+Także SAP z AcidSAP, LZSS POKEY, VGM POKEY oraz MPT NASM/portable z oryginalnymi
+referencjami MD1/MD2 — PASS. Logi: `/tmp/sauti-clock-zero-final-*.log`.
+Niezmienny skrypt `build/clock-zero-final.bj03t_4h/rmt.sh` i jego `inputs.json`
+rejestrują wejścia; po zakończeniu sprawdzono brak zmian hashy.
+59 prefiksów RMT przed/po zachowuje wszystkie wektory różnic: 57 zerowych,
+dwa wcześniejsze rozjazdy (`/tmp/sauti-clock-zero-corpus.json`).
+
+**Nadal otwarte:** szeroka diagnostyka linked-clock bez STIMER daje
+773 372/1 560 000 rozbieżności zamiast wcześniejszych 767 210; łączny wynik
+się pogorszył. Nie jest to PASS ani dowód poprawy całego RMT/POKEY.
+Prawidłowa faza pierwszego przełączenia zmienia dalszy błędny przebieg.
+Przejścia slow→fast z impulsem w locie nadal wymagają osobnej obsługi borrow;
+proste odjęcie cyklu zawodzi dla AUDF=0/0, `pre=148`, fazy 27 i `lo=hi=1`.
+Tego niesprawdzonego rozszerzenia nie włączono do produktu.
+
+
+### RMT/SAP/POKEY: końcowa integracja granic zegara (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — dwie poprawki i trwałe testy w produkcie; końcowe bramki pięciu rodzin przeszły.</span>
+
+Dwa rzeczywiste moduły ujawniły dodatkowe usterki:
+
+| Przypadek | Przyczyna i poprawka |
+| --- | --- |
+| `01907.rmt`, AUDF0=30 i AUDCTL 0x41→0x01 na cyklu 853 632 | Szybki licznik ma już `counter=1`, ważne pobranie AUDF=0. Ścieżka fast→slow traciła tę wartość na rzecz nowego AUDF. Teraz zachowuje pobranie przed wyczyszczeniem ważności i wykorzystuje je na ostatnim cyklu. Pierwszy dawny rozjazd występował na cyklu 853 715. |
+| `02427.rmt`, AUDCTL 0x00→0x05 na cyklu 960 336 | Filtr jest włączany podczas zmiany dzielnika, gdy impuls starego źródła jest już w kolejce. Przewidywanie próbki sprawdza teraz `mux_pipeline` przy aktywnej kolejce; poza nią nadal sprawdza fazę dzielnika. Dawny rozjazd zatrzasku występował na cyklu 960 339. |
+
+Zachowano ABI/układ stanu i domyślne flagi czasowania. Nowy runner
+`tests/run_atari8_pokey_clock_tests.sh` jest częścią bramki RMT i może działać
+osobno. Bez zewnętrznej referencji uruchamia 208 złotych śladów; opcjonalny
+`RMT_POKEY_REFERENCE_DIR` dodaje dwie macierze. Kod/model referencyjny pozostaje
+zewnętrzny; jego SHA-256 podano w poprzednim etapie.
+
+| Weryfikacja | Zakres i wynik |
+| --- | --- |
+| Obowiązkowe złote ślady | 80 przebiegów pobranego AUDF i 128 filtru: PAL/NTSC, oba szybkie kanały/filtry i dzielniki; fala, zatrzask i poziom cyfrowy — PASS. |
+| Nowy oracle AUDF | 8904 przypadki / 50 279 440 cykli, osiem zniekształceń, pięć poprzednich i siedem nowych AUDF, oba ustawienia STIMER przy samym przejściu — PASS. Preambuła zawsze używa opóźnionego STIMER. |
+| Dodatkowe granice AUDF | 219 072 przypadki / 3 214 457 040 cykli: odliczania 1…4 i kolejne AUDF przy +0…+4 oraz bez późniejszego zapisu — PASS na identycznym prototypie; ta duża macierz pozostała lokalnym eksperymentem. |
+| Nowy oracle filtru | 44 320 przypadków / 70 912 000 cykli: oba filtry, kierunki zmiany dzielnika, osiem zniekształceń, pięć AUDF; brak STIMER lub +0/+1/+2/+3/+4/+6/+8 — PASS. |
+| Kontrole ujemne | Poprzedni rdzeń zawodzi na obu nowych oracle. Osobne usunięcie każdej naprawy powoduje błąd odpowiedniego złotego śladu; kompilacja przechodzi. |
+| Pozostałe filtry | 30 istniejących ścisłych macierzy routingu/filtru — PASS na identycznym prototypie. |
+| Sanitizery nowych granic | Obowiązkowe ślady i dwie nowe macierze — PASS pod ASan/UBSan z kontrolą wycieków na źródłach produktu. |
+| Końcowe bramki rodzin | RMT z porównaniami playera ASAP, SAP z oryginalnymi Acid800/AcidSAP fastirqst/slowinit/fastdispatch, LZSS POKEY, VGM POKEY oraz MPT NASM i portable z oryginalnymi referencjami MD1/MD2 — PASS pod ASan/UBSan i kontrolą wycieków. |
+| 59 rzeczywistych prefiksów RMT | Przed naprawą 57 zerowych wektorów, po obu naprawach 59; zmieniają się tylko dwa powyższe moduły. Każdy prefiks ma 1 773 447 cykli PAL. ASan/UBSan i kontrola wycieków — PASS. |
+
+Wynik korpusu z SHA-256 każdego wejścia: `/tmp/sauti-mux-filter-corpus.json`.
+To porównanie POKEY przy natywnych zapisach, z ręcznym wyrównaniem faz 3/30,
+nie niezależny odbiór sterowania RMT ani analogowego PCM, pełnych utworów
+lub podutworów. Końcowy rdzeń jest identyczną kopią sprawdzonego prototypu.
+Manifest: `/tmp/sauti-clock-boundaries-final-inputs.json`; nowe logi:
+`/tmp/sauti-clock-boundaries-final-{focused,rmt,sap,lzss,vgm,mpt-nasm,mpt-portable}.log`.
+Pełna duża macierz historyczna przeszła na etapie fazy zero; dla dwóch ostatnich
+poprawek wykonano osobno ukierunkowane kontrole i bramki pięciu rodzin.
+Nie deklarujemy ponownego wykonania całej dużej macierzy na końcowym rdzeniu.
+Po zakończeniu potwierdzono niezmienione hashe końcowych źródeł, testów i runnerów.
+Równoległe zmiany Opus pozostały poza tym etapem.
+
+Szeroka diagnostyka linked-clock nadal daje 773 372/1 560 000 różnic.
+Pozostają wcześniejsze ograniczenia AUDCTL, dokładnego STIMER/slow IRQ,
+serial/two-tone, całych utworów i publicznych MD1/MD2. Cały cel jest aktywny.
+Przegląd ASAP i konkretne zastosowania do dalszej integracji MD1/MD2 opisano
+w [planie MPT](MPT_COMPLETENESS_PLAN.md#przegląd-asap-dla-dalszej-integracji-md1md2-2026-12-11).

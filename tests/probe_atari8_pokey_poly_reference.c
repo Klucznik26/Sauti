@@ -1690,7 +1690,7 @@ static int linked_clock_preservation_test(bool writes)
             if(a.output[low]!=r.out[low]||a.output[low+1u]!=r.out[low+1u])return 1;}
         unsigned period=slow?114u:28u,phase=slow?a.phase114:a.phase28;
         uint32_t lo=a.counter[low],hi=a.counter[low+1u];
-        if((period-phase)%period<=4u)continue;
+        if(period-phase<=4u)continue;
         if(direction){if(!lo||lo>256u||hi<lo||(hi-lo)%256u)continue;}
         else if(lo<=4u||lo>260u||hi<lo+3u||(hi-lo-3u)%256u)continue;
         ctl^=clock_bit;ad_pokey_write(&r,8,ctl);if(!atari8_pokey_write(&a,8,ctl))return 1;
@@ -1734,7 +1734,7 @@ static int linked_clock_pending_test(bool stimer)
             if(a.output[low]!=r.out[low]||a.output[low+1u]!=r.out[low+1u])return 1;}
         unsigned period=slow?114u:28u,phase=slow?a.phase114:a.phase28;
         uint32_t lo=a.counter[low],hi=a.counter[low+1u];
-        if((period-phase)%period<=7u||lo<1u||lo>4u||hi<lo+3u||(hi-lo-3u)%256u)continue;
+        if(period-phase<=7u||lo<1u||lo>4u||hi<lo+3u||(hi-lo-3u)%256u)continue;
         uint8_t irqmask=pair?4u:3u;
         ad_pokey_write(&r,14,0);ad_pokey_write(&r,14,irqmask);
         if(!atari8_pokey_write(&a,14,0)||!atari8_pokey_write(&a,14,irqmask))return 1;
@@ -1797,7 +1797,7 @@ static int linked_clock_pending_filter_test(void)
         }
         unsigned period=slow?114u:28u,phase=slow?base_a.phase114:base_a.phase28;
         uint32_t lo=base_a.counter[2],hi=base_a.counter[3];
-        if((period-phase)%period<=7u||lo<1u||lo>4u||hi!=lo+3u)continue;
+        if(period-phase<=7u||lo<1u||lo>4u||hi!=lo+3u)continue;
         for(unsigned route=0;route<4;++route){
             /* 0: unchanged on; 1: off->on; 2: on->off;
              * 3: on->off for one complete clock, then on again. */

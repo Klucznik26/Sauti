@@ -3043,3 +3043,27 @@ Logi: `/tmp/sauti-md1-resume-final-{nasm,portable}.log`,
 `/tmp/sauti-md1-resume-four.log`, `/tmp/sauti-md1-resume-reloc-{05c2,05eb}.log`
 oraz `/tmp/sauti-md1-resume-{tail,play}-mutant.log`.
 Równoległe zmiany Opus pozostają poza tym etapem i commitem.
+
+
+### Przegląd ASAP dla dalszej integracji MD1/MD2 (2026-12-11)
+
+<span style="color: gray;">plan 2026-12-11 — wykorzystać istniejący ASAP szerzej jako wzorzec uruchamiania i testów całych podutworów.</span>
+
+Na prośbę użytkownika ponownie sprawdzono lokalny ASAP `466f966`;
+śledzone źródła są niezmienione (lokalny `asapscan` jest plikiem
+nieśledzonym). Nie przeniesiono kodu ASAP do Sauti.
+
+| Obszar | Konkretne źródło ASAP | Zastosowanie w dalszej pracy |
+| --- | --- | --- |
+| Banki towarzyszące | `asap.fu`: `ASAPMptSamples.Load/DoLoad/Relocate` | Zestawy testowe nazw i par: MD1 najpierw D15, potem D8; MD2 D8; granice i relokacja banku, zachowanie przy braku pliku. Sam loader zależy od callbacka dostawcy plików. |
+| Uruchomienie MD1/MD2 | `asap.fu`: inicjalizacja playera MPT/MD1/MD2 | Kolejność funkcji oryginału: INIT 0, bank 3, pozycja 2, następnie pętla 5 dla MD1 lub 6 dla MD2; tryb banku w X. Wzorzec do testu spójnego otwierania całego utworu. |
+| Ciągły sampler i muzyka | `Call6502Player`, `Call6502PreservingRegisters`, `HandleEvent` | MD1/MD2 zachowują rejestry przy okresowym wywołaniu PLAY+3. Harmonogram przechowuje następny termin i dodaje `114 * GetPlayerRateScanlines()`. To materiał do niezależnego porównania automatycznych wywołań zamiast dalszego ręcznego dobierania checkpointów. |
+| Podutwory i seek | `asapinfo.fu`: `ParseMptSong`; `asap.fu`: `PlaySong/SeekSample` | Porównanie pozycji startowych, liczby podutworów i restartu; wyniki nadal należy sprawdzić na rzeczywistych modułach i własnym PCM. |
+
+ASAP w `HandleEvent` dodaje zagregowane dziewięć cykli odświeżania na
+linię z wyjątkiem rozpoznanego WSYNC. Nie jest to dowód zgodności każdego
+odczytu RDY w naszym natywnym, odświeżanym samplerze. Jego `pokey.fu`
+ma też `TODO: TickCycles` przy AUDCTL. Dlatego ASAP przyspiesza głównie
+integrację formatów/playerów i testy funkcjonalne; dokładne granice
+POKEY/RDY zachowują osobne wzorce. Ten przegląd nie zmienia statusu
+publicznych MD1/MD2 ani nie dodaje kolejnej rodziny formatów.
