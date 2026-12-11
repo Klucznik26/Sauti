@@ -192,6 +192,65 @@ static void check_ms_framing(void) {
     CHECK(sauti_opus_packet_samples(fat, sizeof fat) == 0);
 }
 
+/* After the last frame of a link the next read returns 0 frames and FORMAT_CHANGED,
+ * matching Vorbis chained Ogg.  Reset returns to the first link. */
+static void check_chain(const char *path, const char *a_f32, const char *b_f32, double tola, double tolb, int same) {
+    uint8_t *file, *ab, *bb;
+    size_t fn = 0, an = 0, bn = 0, got = 0;
+    void *st = NULL;
+    Mem mem;
+    maktabasauti_host_t h;
+    maktabasauti_stream_info_t info, info2;
+    maktabasauti_result_t r;
+    float *pcm;
+    unsigned ch;
+    double d;
+    file = load(path, &fn); ab = load(a_f32, &an); bb = load(b_f32, &bn);
+    CHECK(file && ab && bb);
+    if (!file || !ab || !bb) { free(file); free(ab); free(bb); return; }
+    r = do_open(&mem, &h, file, fn, &st, &info);
+    CHECK(r == MAKTABASAUTI_OK && st);
+    if (r != MAKTABASAUTI_OK) { free(file); free(ab); free(bb); CHECK(mem.live == 0); return; }
+    ch = info.channels;
+    pcm = (float *)calloc((an > bn ? an : bn) / sizeof(float) + 8u, sizeof(float));
+    CHECK(pcm);
+    if (pcm && ch) {
+        size_t af = an / (sizeof(float) * (size_t)ch);
+        CHECK(info.total_frames == af);
+        r = read_all(st, pcm, af, 100, ch, &got);
+        CHECK(r == MAKTABASAUTI_OK && got == af);
+        d = max_diff(pcm, (float *)ab, got * (size_t)ch);
+        if (d > tola) printf("  %s chain-a max diff %.3g\n", path, d);
+        CHECK(d <= tola);
+        r = maktabasauti_opus_desc.read(st, pcm, 8, &got);
+        CHECK(r == MAKTABASAUTI_E_FORMAT_CHANGED && got == 0);
+        CHECK(maktabasauti_opus_desc.get_info(st, &info2) == MAKTABASAUTI_OK);
+        printf("%s chain-b rate=%u ch=%u frames=%llu\n", path, info2.sample_rate, info2.channels,
+               (unsigned long long)info2.total_frames);
+        if (same) CHECK(info2.sample_rate == info.sample_rate && info2.channels == info.channels);
+        else CHECK(info2.channels != info.channels);
+        ch = info2.channels;
+        if (ch) {
+            size_t bf = bn / (sizeof(float) * (size_t)ch);
+            CHECK(info2.total_frames == bf);
+            r = read_all(st, pcm, bf, 64, ch, &got);
+            CHECK(r == MAKTABASAUTI_OK && got == bf);
+            d = max_diff(pcm, (float *)bb, got * (size_t)ch);
+            if (d > tolb) printf("  %s chain-b max diff %.3g\n", path, d);
+            CHECK(d <= tolb);
+            r = maktabasauti_opus_desc.read(st, pcm, 1, &got);
+            CHECK(r == MAKTABASAUTI_EOF && got == 0);
+        }
+        CHECK(maktabasauti_opus_desc.reset(st) == MAKTABASAUTI_OK);
+        CHECK(maktabasauti_opus_desc.get_info(st, &info2) == MAKTABASAUTI_OK);
+        CHECK(info2.channels == info.channels && info2.sample_rate == info.sample_rate);
+        CHECK(info2.total_frames == info.total_frames);
+    }
+    maktabasauti_opus_desc.close(st);
+    free(pcm); free(file); free(ab); free(bb);
+    CHECK(mem.live == 0 && mem.bad == 0);
+}
+
 /* The decoder core on garbage: random packets (any TOC, any payload) and real packets with flipped bits, decoded in sequence by one decoder (so the state carries over), mono and
  * stereo output.  No crash, no sanitizer report, and the output stays finite. */
 static uint32_t g_rng = 12345;
@@ -233,15 +292,39 @@ int main(void) {
         {"torture_21", 1e-4}, {"torture_22", 1e-4}, {"torture_23", 1e-4}, {"torture_mono", 1e-4},
         {"surr_3", 2e-6}, {"surr_51", 2e-6}, {"surr_4", 2e-6}, {"surr_71", 2e-6},
         {"surr_255", 2e-6}, {"surr_3_sil", 2e-6},
-        {"silk_hole", 1e-4}};
+        {"silk_hole", 1e-4}, {"silk_st_hole", 1e-4}, {"hybrid_st_hole", 1e-4}, {"hybrid_mo_hole", 1e-4},
+        {"r128_track", 1e-5}, {"r128_album", 1e-5}, {"r128_both", 1e-5}, {"r128_combo", 1e-5}};
     size_t i;
     check_ms_framing();
+    check_chain("tests/data/opus/chain_same.opus", "tests/data/opus/celt_st_20.f32", "tests/data/opus/silk_mb_st_20.f32", 2e-6, 1e-9, 1);
+    check_chain("tests/data/opus/chain_diff.opus", "tests/data/opus/celt_mo_20.f32", "tests/data/opus/celt_st_20.f32", 2e-6, 2e-6, 0);
+    check_chain("tests/data/opus/chain_surr.opus", "tests/data/opus/surr_3.f32", "tests/data/opus/celt_st_20.f32", 2e-6, 2e-6, 0);
     for (i = 0; i < sizeof files / sizeof files[0]; i++) {
         check_file(files[i].name, 1000 + 777 * i, files[i].tol);
         printf("%s done\n", files[i].name);
     }
     check_damage();
     check_core_fuzz();
+    {
+        char tag[32];
+        size_t needed = 0, fn = 0;
+        uint8_t *file = load("tests/data/opus/r128_both.opus", &fn);
+        void *st = NULL;
+        Mem mem;
+        maktabasauti_host_t h;
+        maktabasauti_stream_info_t info;
+        CHECK(file);
+        if (file) {
+            CHECK(do_open(&mem, &h, file, fn, &st, &info) == MAKTABASAUTI_OK);
+            CHECK(maktabasauti_opus_desc.get_tag(st, "R128_TRACK_GAIN", tag, sizeof tag, &needed) == MAKTABASAUTI_OK);
+            CHECK(needed == 6 && strcmp(tag, "-1536") == 0);
+            CHECK(maktabasauti_opus_desc.get_tag(st, "r128_album_gain", tag, sizeof tag, &needed) == MAKTABASAUTI_OK);
+            CHECK(strcmp(tag, "1536") == 0);
+            maktabasauti_opus_desc.close(st);
+            CHECK(mem.live == 0 && mem.bad == 0);
+            free(file);
+        }
+    }
     if (g_failures) { printf("%d FAILURES\n", g_failures); return 1; }
     printf("ALL OK\n");
     return 0;

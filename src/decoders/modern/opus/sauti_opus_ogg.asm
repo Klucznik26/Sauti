@@ -219,6 +219,8 @@ str_Opus:       db "Opus",0
 str_ogg:        db "ogg",0
 str_vendor:     db "vendor",0
 str_empty:      db 0
+str_r128_track: db "R128_TRACK_GAIN",0
+str_r128_album: db "R128_ALBUM_GAIN",0
 
 section .text
 
@@ -1700,6 +1702,142 @@ sauti_opus_ogg_load_file_asm:
     pop rbp
     ret
 
+; rdi=decimal after '=' -> eax value, edx 1 if a signed Q7.8 decimal, else 0
+parse_r128:
+    xor eax,eax
+    xor edx,edx
+    xor r9d,r9d
+    cmp byte [rdi],'-'
+    jne .p
+    mov edx,1
+    inc rdi
+    jmp .d
+.p:
+    cmp byte [rdi],'+'
+    jne .d
+    inc rdi
+.d:
+    movzx ecx,byte [rdi]
+    test cl,cl
+    jz .end
+    sub cl,'0'
+    cmp cl,9
+    ja .bad
+    inc r9d
+    imul eax,10
+    add eax,ecx
+    cmp eax,32768
+    ja .bad
+    inc rdi
+    jmp .d
+.end:
+    test r9d,r9d
+    jz .bad
+    test edx,edx
+    jnz .neg
+    cmp eax,32767
+    ja .bad
+    mov edx,1
+    ret
+.neg:
+    neg eax
+    mov edx,1
+    ret
+.bad:
+    xor eax,eax
+    xor edx,edx
+    ret
+
+; rdi=L -> eax extra Q7.8 from R128_TRACK_GAIN, else R128_ALBUM_GAIN, else 0
+r128_extra:
+    push rbp
+    mov rbp,rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    and rsp,-16
+    mov r12,rdi
+    xor r13d,r13d
+    xor r14d,r14d
+    xor r15d,r15d
+    xor ebx,ebx
+    mov r10,[r12+L_CMT]
+    test r10,r10
+    jz .done
+.loop:
+    cmp ebx,[r12+L_NCMT]
+    jge .done
+    mov rdi,[r10+rbx*8]
+    test rdi,rdi
+    jz .next
+    lea rsi,[rel str_r128_track]
+    call field_is
+    test eax,eax
+    jz .album
+    test r15d,1
+    jnz .next
+    mov rdi,[r10+rbx*8]
+.skt:
+    cmp byte [rdi],'='
+    je .eqt
+    inc rdi
+    jmp .skt
+.eqt:
+    inc rdi
+    call parse_r128
+    test edx,edx
+    jz .next
+    mov r13d,eax
+    or r15d,1
+    jmp .next
+.album:
+    mov rdi,[r10+rbx*8]
+    lea rsi,[rel str_r128_album]
+    call field_is
+    test eax,eax
+    jz .next
+    test r15d,2
+    jnz .next
+    mov rdi,[r10+rbx*8]
+.ska:
+    cmp byte [rdi],'='
+    je .eqa
+    inc rdi
+    jmp .ska
+.eqa:
+    inc rdi
+    call parse_r128
+    test edx,edx
+    jz .next
+    mov r14d,eax
+    or r15d,2
+.next:
+    inc ebx
+    jmp .loop
+.done:
+    test r15d,1
+    jz .trya
+    mov eax,r13d
+    jmp .leave
+.trya:
+    test r15d,2
+    jz .zero
+    mov eax,r14d
+    jmp .leave
+.zero:
+    xor eax,eax
+.leave:
+    lea rsp,[rbp-40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
 ; rdi=o rsi=first_pkt rdx=skip
 sauti_opus_ogg_rewind_asm:
     push rbp
@@ -1746,7 +1884,11 @@ sauti_opus_ogg_rewind_asm:
     movsxd rax,eax
     lea rdx,[r12+O_LINKS]
     add rdx,rax
-    mov edi,[rdx+L_GAIN_Q8]
+    mov r13,rdx
+    mov rdi,r13
+    call r128_extra
+    add eax,[r13+L_GAIN_Q8]
+    mov edi,eax
     call sauti_opus_ogg_gain_of_asm
     movss [r12+O_GAIN],xmm0
     lea rsp,[rbp-40]
@@ -2512,21 +2654,12 @@ sauti_opus_ogg_end_link_asm:
     inc eax
     cmp eax,[r12+O_NLINKS]
     jge .last
-    mov ebx,[r14+L_CHANNELS]
     mov [r12+O_LINK],eax
     mov rdi,r12
     call sauti_opus_ogg_setup_link_asm
     test eax,eax
     jnz .leave
-    mov eax,[r12+O_LINK]
-    imul eax,eax,LINK_SIZE
-    movsxd rax,eax
-    lea rdx,[r12+O_LINKS]
-    add rdx,rax
     mov eax,E_FMTCHG
-    cmp [rdx+L_CHANNELS],ebx
-    jne .leave
-    xor eax,eax
     jmp .leave
 .last:
     cmp dword [r14+L_MISSING],0

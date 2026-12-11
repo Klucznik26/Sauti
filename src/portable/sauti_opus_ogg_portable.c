@@ -493,6 +493,55 @@ maktabasauti_result_t sauti_opus_ogg_load_file_asm(Opus *o,maktabasauti_reader_t
     return MAKTABASAUTI_OK;
 }
 
+static int field_is(const char *field,const char *key);
+
+static int parse_r128_q8(const char *s,int32_t *out){
+    int neg=0,digits=0;
+    uint32_t v=0;
+    if(!s)return 0;
+    if(*s=='-'){neg=1;s++;}
+    else if(*s=='+')s++;
+    for(; *s; s++){
+        unsigned d=(unsigned char)*s-'0';
+        if(d>9u)return 0;
+        digits=1;
+        v=v*10u+d;
+        if(v>32768u)return 0;
+    }
+    if(!digits)return 0;
+    if(neg){
+        *out=-(int32_t)v;
+        return 1;
+    }
+    if(v>32767u)return 0;
+    *out=(int32_t)v;
+    return 1;
+}
+
+/* RFC 7845 §5.2: R128 tags are Q7.8 added to the ID header output gain.
+ * Isolated playback uses TRACK; ALBUM is the fallback when TRACK is absent. */
+static int32_t r128_extra(const Link *L){
+    int32_t track=0,album=0;
+    int have_track=0,have_album=0,i;
+    for(i=0;i<L->ncmt;i++){
+        const char *c=L->cmt[i];
+        int32_t v;
+        if(!c)continue;
+        if(field_is(c,"R128_TRACK_GAIN")){
+            const char *eq=c;
+            while(*eq&&*eq!='=')eq++;
+            if(*eq=='='&&parse_r128_q8(eq+1,&v)&&!have_track){have_track=1;track=v;}
+        }else if(field_is(c,"R128_ALBUM_GAIN")){
+            const char *eq=c;
+            while(*eq&&*eq!='=')eq++;
+            if(*eq=='='&&parse_r128_q8(eq+1,&v)&&!have_album){have_album=1;album=v;}
+        }
+    }
+    if(have_track)return track;
+    if(have_album)return album;
+    return 0;
+}
+
 void sauti_opus_ogg_rewind_asm(Opus *o,size_t first_pkt,uint64_t skip){
     Link *L=&o->links[o->link];
     if(o->decs){
@@ -504,7 +553,7 @@ void sauti_opus_ogg_rewind_asm(Opus *o,size_t first_pkt,uint64_t skip){
     o->pcm_n=o->pcm_i=0;
     o->pend=MAKTABASAUTI_OK;
     o->fec_used=0;
-    o->gain=sauti_opus_ogg_gain_of_asm(L->gain_q8);
+    o->gain=sauti_opus_ogg_gain_of_asm(L->gain_q8+r128_extra(L));
 }
 
 maktabasauti_result_t sauti_opus_ogg_setup_link_asm(Opus *o){
@@ -697,12 +746,11 @@ void sauti_opus_ogg_fill_info_asm(const Opus *o,maktabasauti_stream_info_t *info
 maktabasauti_result_t sauti_opus_ogg_end_link_asm(Opus *o){
     Link *L=&o->links[o->link];
     if(o->link+1<o->nlinks){
-        int prev_ch=L->channels;
         maktabasauti_result_t r;
         o->link++;
         r=sauti_opus_ogg_setup_link_asm(o);
         if(r!=MAKTABASAUTI_OK)return r;
-        return o->links[o->link].channels!=prev_ch?MAKTABASAUTI_E_FORMAT_CHANGED:MAKTABASAUTI_OK;
+        return MAKTABASAUTI_E_FORMAT_CHANGED;
     }
     if(L->missing_eos)return oerr(o,MAKTABASAUTI_E_TRUNCATED,"brak EOS");
     return MAKTABASAUTI_EOF;

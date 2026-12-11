@@ -39,7 +39,13 @@ OpusTags, link parse, load, produce, fill_info, read and seek are NASM
 silence). Packet duration walks every stream so a fat concatenated packet
 does not look like one 1275-byte frame. A skipped Ogg page (`L->holes`)
 inserts `Pkt.hole` from the granule gap; `produce` plays SILK LBRR of the
-next packet once (`decode_fec`), then PLC, then the packet. Remaining C is
+next packet once (`decode_fec`), then PLC, then the packet. Hole fixtures
+cover NB mono, WB stereo SILK, and hybrid (mono and stereo). Chained Ogg
+(RFC 7845) is a sequence of complete links: after the last frame of a link
+the next `read` returns 0 frames and `E_FORMAT_CHANGED`, `get_info` describes
+the new link, and `reset` returns to the first. RFC 7845 `R128_TRACK_GAIN`
+and `R128_ALBUM_GAIN` (signed Q7.8 decimal comments) are added to the
+OpusHead output gain; track wins when both are present. Remaining C is
 the MaktabaSauti callback table (probe remaps arguments; the rest are thin
 wrappers).
 Output is 48 kHz interleaved float PCM. Surround files keep
@@ -70,5 +76,5 @@ only decoder API validity and rejection of malformed input. It does **not**
 demonstrate that Opus decoding works.
 
 Outstanding work: bundle the portable library stack for OS-independent
-builds, validate real-world Opus files, improve streaming file reads, and test
-seeking, chained streams, and multichannel downmix.
+builds, validate real-world Opus files, improve streaming file reads, and
+multichannel downmix.
