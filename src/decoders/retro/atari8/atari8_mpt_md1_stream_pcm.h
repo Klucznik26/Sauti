@@ -19,7 +19,7 @@ typedef struct {
     uint64_t end_cycle;
     bool has_write;
 } Atari8MptMd1PcmSlice;
-/* Private continuous raw-clock mono bridge. INIT 5 clears sample activity,
+/* Private continuous mono bridge; default init uses raw clocks. INIT 5 clears sample activity,
  * selects the bank's D8/D15 patch and parks before the first J7 opcode.
  * Start with an initialized player and drained audio. No CPU/hardware import.
  * next queues one DAC edge, or the final no-write tail through J7 RTS.
@@ -28,8 +28,9 @@ typedef struct {
  * play runs native PLAY and rebinds the interrupted sampler in one commit,
  * deriving pending WSYNC RDY and trigger/cancel/keep from native state.
  * schedule.entry_stall must be zero; interval_end may add an explicit delay
- * before resumption. All refresh is unsupported here until MD1 sampler
- * refresh checkpoints exist. Only HALF can require an exact guest byte for
+ * before resumption. init_timed selects optional headless refresh; every
+ * PLAY must match that profile. All seven checkpoints, K1 loops and pending
+ * entry RDY preserve it. Only HALF can require an exact guest byte for
  * an unmapped read after an empty trigger; NULL never fabricates that byte.
  * loop queues the original mode-1 K1 backedge/JSR after a drained J7 RTS
  * and parks at the next J7 entry. Caller must retain mode 1 in guest code.
@@ -41,6 +42,9 @@ typedef struct {
 Atari8MptResult atari8_mpt_md1_stream_pcm_init(Atari8MptMd1PcmStream *s,
     Atari8MptMd1Player *player,Atari8MptPcm *audio,uint16_t init_address,
     uint64_t entry,Atari8MptSamplerInitFrame *out);
+Atari8MptResult atari8_mpt_md1_stream_pcm_init_timed(Atari8MptMd1PcmStream *s,
+    Atari8MptMd1Player *player,Atari8MptPcm *audio,uint16_t init_address,
+    uint64_t entry,bool refresh,Atari8MptSamplerInitFrame *out);
 Atari8MptResult atari8_mpt_md1_stream_pcm_next(Atari8MptMd1PcmStream *s,
     Atari8MptMd1Player *player,Atari8MptPcm *audio,Atari8MptMd1PcmSlice *out);
 Atari8MptResult atari8_mpt_md1_stream_pcm_loop(Atari8MptMd1PcmStream *s,

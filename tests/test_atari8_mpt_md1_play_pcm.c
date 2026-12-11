@@ -24,7 +24,7 @@ int main(void)
     Atari8MptBassTable bass={lo,hi,256};const unsigned rates[]={8000,44100,192000};
     unsigned configs=0,stops=0,reads=0;uint64_t frames=0;
     for(unsigned variant=0;variant<2;++variant)for(unsigned mode=0;mode<2;++mode)
-    for(unsigned timing=0;timing<3;++timing)for(unsigned ntsc=0;ntsc<2;++ntsc)
+    for(unsigned timing=0;timing<4;++timing)for(unsigned ntsc=0;ntsc<2;++ntsc)
     for(unsigned rate=0;rate<3;++rate)for(unsigned nonlinear=0;nonlinear<2;++nonlinear){
         Atari8MptBank bank;Atari8Mpt module;size_t ms=mpt_md1_control_music(music,mode!=0);
         CHECK(atari8_mpt_bank_parse(bytes,bs,variant?ATARI8_MPT_D15:ATARI8_MPT_D8,&bank)==ATARI8_MPT_OK);
@@ -34,15 +34,13 @@ int main(void)
         CHECK(atari8_mpt_pcm_open(&audio[0],rates[rate],ntsc!=0,true,nonlinear!=0)==ATARI8_MPT_OK);
         Atari8MptMd1Player initial=player[0];Atari8MptPcm initial_audio=audio[0];
         player[1]=player[0];audio[1]=audio[0];
-        Atari8MptMd1PlaySchedule schedule={{0,0,0x503,0x9ff,0xaff,timing==2},{&bank,0x30ff},timing==1?98u:0u};
+        Atari8MptMd1PlaySchedule schedule={{0,0,0x503,0x9ff,0xaff,timing>=2},{&bank,0x30ff},(timing&1u)?98u:0u};
         for(unsigned call=0;;++call){
             CHECK(call<64);schedule.play.entry_cycle=audio[0].cycle+13;
             if(player[0].sequence.playing){
                 Atari8MptMd1PlaySchedule bad=schedule;bad.play.interval_end=schedule.play.entry_cycle+1;
                 failure(&player[0],&audio[0],&bass,&bad,ATARI8_MPT_BAD_FORMAT);
                 bad=schedule;bad.entry_stall=115;failure(&player[0],&audio[0],&bass,&bad,ATARI8_MPT_BAD_FORMAT);
-                bad=schedule;bad.play.refresh=true;bad.entry_stall=1;
-                failure(&player[0],&audio[0],&bass,&bad,ATARI8_MPT_UNSUPPORTED);
             }
             Atari8MptMd1Player before_player=player[0];Atari8MptPcm before_audio=audio[0];
             Atari8Core random_core=audio[0].core;uint64_t cursor=audio[0].cycle;

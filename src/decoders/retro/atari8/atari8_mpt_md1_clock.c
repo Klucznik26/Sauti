@@ -16,7 +16,7 @@ static bool sync_window(uint64_t end,uint64_t *start,uint64_t *release)
     if (base>UINT64_MAX-delta) return false;
     *start=end+1u; *release=base+delta; return true;
 }
-static bool store_after(uint64_t *cycle,unsigned reads,uint64_t start,uint64_t release,bool refresh)
+static bool reads_after(uint64_t *cycle,unsigned reads,uint64_t start,uint64_t release,bool refresh)
 {
     for (unsigned i=0;i<reads;++i) {
         for (;;) {
@@ -31,9 +31,17 @@ static bool store_after(uint64_t *cycle,unsigned reads,uint64_t start,uint64_t r
         if (*cycle==UINT64_MAX) return false;
         ++*cycle;
     }
-    uint64_t delta=refresh?sauti_atari8_cpu_clocks((uint32_t)(*cycle%114u),1):1;
+    return true;
+}
+static bool advance(uint64_t *cycle,unsigned cpu,bool refresh)
+{
+    uint64_t delta=refresh?sauti_atari8_cpu_clocks((uint32_t)(*cycle%114u),cpu):cpu;
     if (*cycle>UINT64_MAX-delta) return false;
     *cycle+=delta; return true;
+}
+static bool store_after(uint64_t *cycle,unsigned reads,uint64_t start,uint64_t release,bool refresh)
+{
+    return reads_after(cycle,reads,start,release,refresh)&&advance(cycle,1,refresh);
 }
 static bool sync_dac(uint64_t end,bool two,uint64_t *dac,bool refresh)
 {
@@ -101,16 +109,18 @@ Atari8MptResult atari8_mpt_md1_clock_next(Atari8MptMd1Clock *s,
         if (r!=ATARI8_MPT_OK) return r;
     }
     frame.cycle=next.next_cycle; --next.remaining; next.expected=sample;
-    next.byte_valid=!next.refresh && !tail && !sample.low;
+    next.byte_valid=!tail && !sample.low;
     next.byte_cycle=next.byte_valid ? frame.cycle : 0;
-    next.half_valid=!next.refresh && !tail && sample.low;
+    next.half_valid=!tail && sample.low;
     next.half_cycle=next.half_valid ? frame.cycle : 0;
     next.fresh_entry=fresh;
-    next.boundary_valid=!next.refresh && !sample.low && sample.active;
+    next.boundary_valid=!sample.low && sample.active;
     bool page=tail ? next.tail_y==255 : !(sample.position&255u);
-    next.boundary_cycle=next.boundary_valid ? frame.cycle+(page ? 18u : 5u) : 0;
+    next.boundary_cycle=next.boundary_valid?frame.cycle:0;
+    if(next.boundary_valid&&!advance(&next.boundary_cycle,page?18u:5u,next.refresh))return ATARI8_MPT_LIMIT;
     if (next.remaining) {
-        if (next.refresh) {
+        if(tail) next.next_cycle=next.tail_next_cycle;
+        else if (next.refresh) {
             /* Upper -> lower: LDA/ORA, D8 STA or D15 NOP patch, WSYNC.
              * Lower -> upper: INY/page update and continuing J7 prefix.
              * D15 refresh can consume the free read on ordinary byte
@@ -139,7 +149,7 @@ Atari8MptResult atari8_mpt_md1_clock_resume(Atari8MptMd1Clock *s,
     if (!s || !stream) return ATARI8_MPT_BAD_FORMAT;
     if (!s->boundary_valid || entry<s->boundary_cycle) return ATARI8_MPT_UNSUPPORTED;
     bool fresh=s->fresh_entry && same_stream(stream,&s->expected);
-    return initialize(s,stream,entry,true,fresh,false);
+    return initialize(s,stream,entry,true,fresh,s->refresh);
 }
 Atari8MptResult atari8_mpt_md1_clock_half_boundary(const Atari8MptMd1Clock *s,
     const Atari8MptMd1 *stream,uint64_t *cycle)
@@ -184,8 +194,11 @@ Atari8MptResult atari8_mpt_md1_clock_play_stall(const Atari8MptMd1Clock *s,
     uint32_t stall=0;
     if(point==ATARI8_MD1_SYNC_BEFORE_DAC||s->period==228){
         uint64_t start,release;if(!sync_window(cycle,&start,&release))return ATARI8_MPT_LIMIT;
-        uint64_t held=entry<start?start:entry;
-        if(held<release)stall=(uint32_t)(release-held);
+        if(entry>=release){*out=0;return ATARI8_MPT_OK;}
+        uint64_t end=entry,baseline=s->refresh?sauti_atari8_cpu_clocks((uint32_t)(entry%114u),2):2;
+        if(!reads_after(&end,2,start,release,s->refresh))return ATARI8_MPT_LIMIT;
+        if(end-entry<baseline||end-entry-baseline>114u)return ATARI8_MPT_LIMIT;
+        stall=(uint32_t)(end-entry-baseline);
     }
     *out=stall;return ATARI8_MPT_OK;
 }
@@ -201,7 +214,7 @@ static Atari8MptResult resume_half(Atari8MptMd1Clock *s,
         old->sample>=old->bank->count || old->sample>=16) return ATARI8_MPT_BAD_FORMAT;
     Atari8MptSpan previous=old->bank->samples[old->sample];
     if (!previous.data || old->position>=previous.size) return ATARI8_MPT_BAD_FORMAT;
-    Atari8MptMd1Clock next={0}; next.expected=*stream; next.period=s->period;
+    Atari8MptMd1Clock next={0}; next.expected=*stream; next.period=s->period; next.refresh=s->refresh;
     next.tail_stream=*stream; next.tail_y=(uint8_t)old->position; uint8_t packed;
     bool direct_end=false;
     if (change==ATARI8_MD1_HALF_KEEP) {
@@ -244,29 +257,30 @@ static Atari8MptResult resume_half(Atari8MptMd1Clock *s,
                 !sync_window(s->half_cycle+delta,&start,&release)) return ATARI8_MPT_LIMIT;
         }
         if (elapsed==AFTER_PATCH) {
-            if (!store_after(&cycle,3,start,release,false) || !sync_dac(cycle,false,&next.next_cycle,false)) return ATARI8_MPT_LIMIT;
+            if (!store_after(&cycle,3,start,release,next.refresh) || !sync_dac(cycle,false,&next.next_cycle,next.refresh)) return ATARI8_MPT_LIMIT;
         } else {
-            if (!store_after(&cycle,4,start,release,false)) return ATARI8_MPT_LIMIT;
+            if (!store_after(&cycle,4,start,release,next.refresh)) return ATARI8_MPT_LIMIT;
             next.next_cycle=cycle;
         }
     } else {
         uint64_t prefix=(next.period==228 ? 11u : 17u)-elapsed;
-        if (entry>UINT64_MAX-prefix ||
-            !sync_dac(entry+prefix,next.period==228,&next.next_cycle,false)) return ATARI8_MPT_LIMIT;
+        uint64_t cycle=entry;
+        if (!advance(&cycle,(unsigned)prefix,next.refresh) ||
+            !sync_dac(cycle,next.period==228,&next.next_cycle,next.refresh)) return ATARI8_MPT_LIMIT;
     }
     next.remaining=1;
     if (next.tail_stream.active) {
-        uint64_t advance=next.tail_y==255 ? 18u : 5u;
-        if (next.next_cycle>UINT64_MAX-advance) return ATARI8_MPT_LIMIT;
+        uint64_t entry_next=next.next_cycle;
+        if(!advance(&entry_next,next.tail_y==255?18u:5u,next.refresh))return ATARI8_MPT_LIMIT;
         Atari8MptMd1Clock following;
-        Atari8MptResult r=initialize(&following,&next.tail_stream,next.next_cycle+advance,true,next.tail_fresh,false);
+        Atari8MptResult r=initialize(&following,&next.tail_stream,entry_next,true,next.tail_fresh,next.refresh);
         if (r!=ATARI8_MPT_OK) return r;
         next.remaining+=following.remaining; next.tail_next_cycle=following.next_cycle;
         next.finish_cycle=following.finish_cycle;
     } else {
-        uint64_t duration=direct_end ? 27u : (next.tail_y==255 ? 31u : 18u);
-        if (next.next_cycle>UINT64_MAX-duration) return ATARI8_MPT_LIMIT;
-        next.finish_cycle=next.next_cycle+duration;
+        unsigned duration=direct_end ? 27u : (next.tail_y==255 ? 31u : 18u);
+        next.finish_cycle=next.next_cycle;
+        if(!advance(&next.finish_cycle,duration,next.refresh))return ATARI8_MPT_LIMIT;
     }
     next.tail_pending=true;
     next.tail_write=(Atari8MptMd1Frame){(uint16_t)(0xd201u+old->channel*2u),
@@ -338,13 +352,13 @@ Atari8MptResult atari8_mpt_md1_clock_resume_byte(Atari8MptMd1Clock *s,
     } else return ATARI8_MPT_BAD_FORMAT;
     Atari8MptMd1Clock next;
     if (direct_end) {
-        if (entry>UINT64_MAX-27u) return ATARI8_MPT_LIMIT;
-        next=(Atari8MptMd1Clock){0}; next.expected=sample; next.period=s->period;
-        next.next_cycle=entry; next.finish_cycle=entry+27u;
+        next=(Atari8MptMd1Clock){0}; next.expected=sample; next.period=s->period;next.refresh=s->refresh;
+        next.next_cycle=entry; next.finish_cycle=entry;
+        if(!advance(&next.finish_cycle,27u,next.refresh))return ATARI8_MPT_LIMIT;
     } else {
-        uint64_t advance=page ? 18u : 5u;
-        if (entry>UINT64_MAX-advance) return ATARI8_MPT_LIMIT;
-        Atari8MptResult r=initialize(&next,&sample,entry+advance,true,fresh,false);
+        uint64_t entry_next=entry;
+        if(!advance(&entry_next,page?18u:5u,s->refresh))return ATARI8_MPT_LIMIT;
+        Atari8MptResult r=initialize(&next,&sample,entry_next,true,fresh,s->refresh);
         if (r!=ATARI8_MPT_OK) return r;
     }
     *s=next; *stream=sample; return ATARI8_MPT_OK;

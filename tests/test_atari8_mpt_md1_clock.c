@@ -38,10 +38,15 @@ int main(void)
                     CHECK(frame.write.last==(i+1==total)); ++writes;
                     if(refresh && i+1<total){
                         uint64_t checkpoint=UINT64_MAX;
-                        CHECK(atari8_mpt_md1_clock_boundary(&clock,&stream,&checkpoint)==ATARI8_MPT_UNSUPPORTED);
-                        CHECK(atari8_mpt_md1_clock_half_boundary(&clock,&stream,&checkpoint)==ATARI8_MPT_UNSUPPORTED);
-                        CHECK(atari8_mpt_md1_clock_byte_boundary(&clock,&stream,&checkpoint)==ATARI8_MPT_UNSUPPORTED);
-                        CHECK(checkpoint==UINT64_MAX);
+                        if(stream.low){
+                            CHECK(atari8_mpt_md1_clock_half_boundary(&clock,&stream,&checkpoint)==ATARI8_MPT_OK);
+                            CHECK(checkpoint==frame.cycle);
+                        }else{
+                            CHECK(atari8_mpt_md1_clock_byte_boundary(&clock,&stream,&checkpoint)==ATARI8_MPT_OK);
+                            CHECK(checkpoint==frame.cycle);
+                            CHECK(atari8_mpt_md1_clock_boundary(&clock,&stream,&checkpoint)==ATARI8_MPT_OK);
+                            CHECK(checkpoint==frame.cycle+((stream.position&255u)?5u:18u));
+                        }
                     }
                 }
                 Atari8MptMd1Clock saved=clock; Atari8MptMd1 before=stream;

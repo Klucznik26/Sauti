@@ -4,7 +4,18 @@
 static bool edge(const Atari8MptMd1PlaySchedule *s,uint64_t cpu,uint64_t *cycle)
 {
     if(cpu>UINT32_MAX)return false;
-    uint64_t delta=s->play.refresh?sauti_atari8_cpu_clocks((uint32_t)(s->play.entry_cycle%114u),(uint32_t)cpu):cpu+s->entry_stall;
+    uint64_t delta=cpu+s->entry_stall;
+    if(s->play.refresh){
+        /* Known checkpoint RDY acts during PLAY's first two reads. Map
+         * that prefix first, then restart refresh rank at its actual end.
+         * All predicted observations occur after those initial reads. */
+        if(s->entry_stall){
+            if(cpu<2)return false;
+            uint64_t prefix=sauti_atari8_cpu_clocks((uint32_t)(s->play.entry_cycle%114u),2)+s->entry_stall;
+            if(s->play.entry_cycle>UINT64_MAX-prefix)return false;
+            delta=prefix+sauti_atari8_cpu_clocks((uint32_t)((s->play.entry_cycle+prefix)%114u),(uint32_t)cpu-2u);
+        }else delta=sauti_atari8_cpu_clocks((uint32_t)(s->play.entry_cycle%114u),(uint32_t)cpu);
+    }
     if(s->play.entry_cycle>UINT64_MAX-delta)return false;
     *cycle=s->play.entry_cycle+delta;return true;
 }
@@ -20,7 +31,6 @@ Atari8MptResult atari8_mpt_md1_play_pcm_step(Atari8MptMd1Player *player,
         audio->cycle!=audio->end_cycle||audio->index!=audio->count||s->play.entry_cycle<audio->cycle||s->entry_stall>114u||
         !player->sequence.module||player->sequence.module!=player->instrument.module||player->sequence.module!=player->sampler.module||
         s->control.bank!=player->sampler.bank)return ATARI8_MPT_BAD_FORMAT;
-    if(s->play.refresh&&s->entry_stall)return ATARI8_MPT_UNSUPPORTED;
     Atari8MptSequence seq=player->sequence;Atari8MptMd1ControlClock clock={player->sampler.channel,0};
     for(unsigned ch=0;ch<4;++ch)if(player->instrument_live[ch])clock.live_instruments|=(uint8_t)(1u<<ch);
     Atari8MptControlTime control;

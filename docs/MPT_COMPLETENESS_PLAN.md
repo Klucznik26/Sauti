@@ -22,8 +22,8 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 | --- | --- | --- | --- |
 | MPT | `.mpt`, bez banku | Publiczny adapter z jawnym profilem: INIT/PLAY, własny RANDOM, PCM, reset, seek i jawny koniec | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam publiczny adapter; domyślny interwał 156 linii | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
-| MD1 + D15 | `.md1` + `.d15` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i adapter publiczny |
-| MD1 + D8 | `.md1` + `.d8` | Sekwencer, własność, zegar/PCM próbki, punkty J7 i po górnym STA | Pozostałe fazy IRQ, PCM całego utworu i walidacja nagrań |
+| MD1 + D15 | `.md1` + `.d15` | Prywatne ciągłe INIT/sampler/PLAY i siedem checkpointów z/bez refresh, własny RANDOM i PCM | Automatyczne przerwania/wywołania, seek/reset/podutwory całych utworów i adapter publiczny |
+| MD1 + D8 | `.md1` + `.d8` | Ten sam prywatny bridge, dwie instrukcje WSYNC na półbajt | Automatyczne przerwania/wywołania, pełne utwory i adapter publiczny |
 | MD2 + D8 | `.md2` + `.d8` | Układ/bank, czasowane pary, natywny PLAY z własnym RANDOM i PCM, obie próbki oraz instrumenty 0/1 | Automatyczny harmonogram INIT/PLAY/IRQ, PCM całego utworu i publiczny adapter |
 | D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks całych utworów; ewentualny samodzielny odsłuch |
 
@@ -2964,3 +2964,82 @@ Logi: `/tmp/sauti-md1-refresh-final-{nasm,portable}.log`,
 `/tmp/sauti-md1-refresh-four.log`, `/tmp/sauti-md1-refresh-reloc-{05c2,05eb}.log`
 i `/tmp/sauti-md1-refresh-acid-{fast,slow,dispatch}.log`.
 Równoległe prace Opus pozostają poza tym etapem i commitem.
+
+
+### MD1: odświeżane wznowienia INIT/sampler/PLAY (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — siedem checkpointów i ciągły prywatny bridge MD1 z opcjonalnym headless refresh.</span>
+
+Zegar zachowuje profil refresh przy wznowieniu J7, po górnym STA,
+po LDA, po ORA, po patchu WSYNC/NOP, po drugim WSYNC i po dolnym STA.
+Czasuje również pojedynczy zapis pozostający w locie po anulowaniu,
+przejście strony, ponowny trigger (także pusty slot) i ogon do RTS.
+Oczekujące okno WSYNC pozostaje przypisane do zakończonego store;
+krótka interwencja nie powtarza tego store ani nie pomija jego RDY.
+
+`clock_play_stall` mierzy teraz dodatkowe oczekiwanie względem pierwszych
+dwóch odczytów CPU w wybranym profilu. PLAY mapuje te odczyty i RDY,
+a pozostałe cykle CPU liczy od uzyskanej fazy refresh. Samo dodanie
+stałego postoju **po** przeliczeniu całego PLAY nie jest równoważne.
+Wszystkie własne odczyty RANDOM, zapisy POKEY i RTS korzystają z tej samej
+osi czasu; predykcja nadal nie pobiera obserwowanych czasów z CPU.
+
+`atari8_mpt_md1_stream_pcm_init_timed` wybiera profil; dotychczasowe INIT
+zachowuje surowy zegar. INIT 5, kolejne DAC, siedem park/resume, PLAY
+oraz powrót K1/JSR utrzymują ten wybór. PLAY z innym profilem zostaje
+odrzucony bez zmiany playera, zegara, audio ani wyniku. Nie dodano
+obserwatora CPU ani importu stanu sprzętu do modelu. Warstwa koordynuje
+istniejące jądra NASM; wspólne CPU/POKEY/PCM pozostają bez zmian.
+
+Obowiązkowy `test_atari8_mpt_md1_refresh_resume.c` sprawdza **18 560**
+przypadków siedmiu checkpointów przez osobne skalarne zliczanie slotów
+magistrali, odczytów RDY i zapisów WSYNC (bez użycia jądra zegara w
+referencji). Obejmuje wszystkie fazy 0..113, zerową/jednocyklową przerwę,
+keep/cancel/retrigger/empty, Y=255, ostatni bajt, końcowe RTS, wartości
+DAC i atomowe przepełnienie. Osobna referencja arbitrażu sprawdza
+**116 736** wejść PLAY D8/D15 z/bez refresh, oba checkpointy WSYNC oraz
+wygaśnięcie okna przy opóźnieniu 0..127.
+
+Test bridge rozszerzono do **28** konfiguracji, **224** parkowań,
+**224** powrotów K1 i **4** odmów/ponowień po pustym triggerze. Test
+całego pojedynczego PLAY obejmuje **192** konfiguracje i **169 428**
+ramek, w tym łączne refresh/RDY, porcje PCM 1/257, STOP, skończone EOF
+i atomowe błędy kolejki/czasu. Nie zastępuje to publicznego seek całego utworu.
+
+Oryginalny player porównuje ciągły dźwięk od zimnego resetu przez natywne
+INIT 0/3/2/5, PLAY przeplatane samplerem, page-end i STOP w obu profilach:
+**336** konfiguracji / **5712** PLAY / **175 056** zapisów DAC /
+**1 692 829** dokładnych ramek PCM. PAL/dokładne NTSC, 8/44,1/192 kHz,
+D8/D15, zwykłe i RANDOM instrumenty oraz oba miksy. Porównywany jest każdy
+przedział PCM i końcowy POKEY/integrator. Nie ma diagnostycznego seedowania
+sprzętu ani przekazywania zaobserwowanych RANDOM/czasów z CPU do modelu.
+Host zachowuje A/X/Y/P i wywołuje PLAY w jawnych checkpointach.
+Muzyka i banki w tej macierzy są syntetycznymi fixturami; oryginalny jest
+kod playera. To nie jest nowy odbiór korpusu rzeczywistych nagrań.
+
+Dwie kontrolne mutacje zostały wykryte: potraktowanie odświeżanego ogona
+jako surowych cykli zawodzi na skalarnym czasie RTS; dodanie RDY po
+przeliczeniu całego PLAY zawodzi na długości ciągłego przedziału PCM.
+Błąd kompilacji ani sanitizer crash nie były liczone jako wykrycie.
+
+Ten etap zastępuje wcześniejszą odmowę refresh w prywatnym bridge;
+historyczne opisy tej granicy powyżej dotyczą starszych commitów.
+**Nadal otwarte:** automatyczny harmonogram rzeczywistych przerwań/wywołań,
+IRQ w dowolnym miejscu programu, publiczne MD1/MD2, pełne seek/reset,
+podutwory i końce całych utworów oraz niezależny odbiór sprzętowego PCM.
+Obie strony oracle współdzielą model POKEY/PCM; zgodność z oryginalnym
+programem nie jest dowodem dokładności analogowej Atari.
+
+
+Walidacja końcowa: pełne bramki MPT **NASM i PORTABLE — PASS** pod
+ASan/UBSan i kontrolą wycieków, z oryginalnym MD1 oraz odświeżanym
+split/PLAY/PCM MD2. Oba warianty potwierdzają powyższy bazowy wynik
+ciągłego PCM. Oracle NASM przechodzi także ORG $05c2 (1 692 953 ramki)
+i ORG $05eb (1 692 860 ramek), przy tej samej liczbie konfiguracji,
+PLAY i DAC. Pełne bramki SAP, RMT, LZSS POKEY i VGM POKEY — PASS;
+SAP obejmuje dodatkowo oryginalne fastirqst/slowinit/fastdispatch.
+Składnia skryptu i `git diff --check` bez błędów.
+Logi: `/tmp/sauti-md1-resume-final-{nasm,portable}.log`,
+`/tmp/sauti-md1-resume-four.log`, `/tmp/sauti-md1-resume-reloc-{05c2,05eb}.log`
+oraz `/tmp/sauti-md1-resume-{tail,play}-mutant.log`.
+Równoległe zmiany Opus pozostają poza tym etapem i commitem.

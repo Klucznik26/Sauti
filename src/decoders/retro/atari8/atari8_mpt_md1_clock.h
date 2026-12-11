@@ -36,8 +36,9 @@ Atari8MptResult atari8_mpt_md1_clock_open(Atari8MptMd1Clock *s,
  * CPU-clock kernel for the first burst prefix and WSYNC bus accesses.
  * D15 may lose the free read to refresh: upper DAC writes can end at
  * h=110; lower writes re-lock to h=109. Per-half timing includes page ends.
- * Fresh uninterrupted bursts only: intervention checkpoints are unavailable
- * in this profile until their refreshed resume paths are modeled. */
+ * Open requires a fresh burst; all boundary/resume APIs retain its profile.
+ * Refreshed pointer tails, in-flight writes and pending WSYNC are included.
+ * No arbitrary-PC interrupt entry or automatic IRQ scheduling. */
 Atari8MptResult atari8_mpt_md1_clock_open_timed(Atari8MptMd1Clock *s,
     const Atari8MptMd1 *stream,uint64_t entry_cycle,bool refresh);
 Atari8MptResult atari8_mpt_md1_clock_next(Atari8MptMd1Clock *s,
@@ -102,7 +103,9 @@ typedef enum {
 /* Known checkpoint RDY contribution to an immediate PLAY call. PLAY starts
  * with consecutive reads: the first may use WSYNC's one free cycle, then
  * the outstanding window stalls its next read. Returns only the extra
- * master cycles to add to raw PLAY timing, from native checkpoint state.
+ * master cycles beyond the selected profile's first two CPU reads.
+ * PLAY must map those two reads first, add this delay, then map its remaining
+ * CPU cycles from the resulting phase (not add a stall after full refresh).
  * entry_cycle must be at/after this checkpoint. AFTER_PATCH in D15 has no
  * pending WSYNC. No generic IRQ/arbitrary-PC/HALT model. Errors preserve out. */
 Atari8MptResult atari8_mpt_md1_clock_play_stall(const Atari8MptMd1Clock *s,

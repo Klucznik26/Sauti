@@ -194,6 +194,12 @@ esac
 "$out/md1-half"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_md1_refresh_resume.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_md1.c \
+    src/decoders/retro/atari8/atari8_mpt_md1_clock.c "$out/bus-clock.o" -o "$out/md1-refresh-resume"
+"$out/md1-refresh-resume"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     tests/test_atari8_mpt_md1_byte.c src/decoders/retro/atari8/atari8_mpt.c \
     src/decoders/retro/atari8/atari8_mpt_md1.c \
     src/decoders/retro/atari8/atari8_mpt_md1_clock.c "$out/bus-clock.o" -o "$out/md1-byte"

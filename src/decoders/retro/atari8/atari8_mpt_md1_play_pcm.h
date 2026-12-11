@@ -5,7 +5,7 @@
 typedef struct {
     Atari8MptPlaySchedule play;
     Atari8MptMd1ControlProfile control;
-    uint32_t entry_stall; /* Known native checkpoint WSYNC delay, 0..114. */
+    uint32_t entry_stall; /* Extra WSYNC delay beyond first two profile reads, 0..114. */
 } Atari8MptMd1PlaySchedule;
 typedef struct {
     Atari8MptMd1PlayerFrame frame;
@@ -19,9 +19,10 @@ typedef struct {
  * RTS. Queues the call and optional idle tail. Player/audio/output commit
  * together; failures preserve all, finite EOF only publishes sequence end.
  * entry_stall comes from native clock_play_stall at a known checkpoint;
- * arbitrary IRQ/HALT/RDY are not inferred. Refresh without RDY is supported;
- * refresh+entry_stall is explicitly unsupported until the sampler's refresh
- * checkpoints are modeled. No observed timestamps/RANDOM, allocation, CPU,
+ * arbitrary IRQ/HALT/RDY are not inferred. Raw and headless refresh profiles
+ * support this known entry RDY: map the first two reads and their delay,
+ * then map remaining CPU cycles from the resulting refresh phase.
+ * No observed timestamps/RANDOM, allocation, CPU,
  * automatic INIT/call grid/sampler interruption, whole-song seek/subsongs or
  * public decoder. Objects must be disjoint; borrowed inputs must outlive them. */
 Atari8MptResult atari8_mpt_md1_play_pcm_step(Atari8MptMd1Player *player,

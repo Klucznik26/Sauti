@@ -33,18 +33,19 @@ int main(void)
     for(unsigned i=0;i<256;++i){lo[i]=(uint8_t)(i+1);hi[i]=(uint8_t)(255u-i);}
     Atari8MptBassTable bass={lo,hi,256};unsigned cases=0,parks=0,loops=0,stops=0,late_retries=0;
     for(unsigned variant=ATARI8_MPT_D8;variant<=ATARI8_MPT_D15;++variant)
-    for(unsigned point=ATARI8_MD1_PCM_J7;point<=ATARI8_MD1_PCM_BYTE;++point){
+    for(unsigned point=ATARI8_MD1_PCM_J7;point<=ATARI8_MD1_PCM_BYTE;++point)
+    for(unsigned refresh=0;refresh<2;++refresh){
         Atari8Mpt module;Atari8MptBank bank;Atari8MptMd1Player player;Atari8MptPcm audio;Atari8MptMd1PcmStream state={0};
         CHECK(atari8_mpt_parse(music,ms,ATARI8_MPT_MD1,&module)==ATARI8_MPT_OK);
         CHECK(atari8_mpt_bank_parse(bytes,bs,(Atari8MptVariant)variant,&bank)==ATARI8_MPT_OK);
         CHECK(atari8_mpt_md1_player_open(&player,&module,&bank,0,64)==ATARI8_MPT_OK);
         CHECK(atari8_mpt_pcm_open(&audio,192000,false,true,false)==ATARI8_MPT_OK);
-        Atari8MptSamplerInitFrame init;CHECK(atari8_mpt_md1_stream_pcm_init(&state,&player,&audio,0xbcd,0,&init)==ATARI8_MPT_OK);
+        Atari8MptSamplerInitFrame init;CHECK(atari8_mpt_md1_stream_pcm_init_timed(&state,&player,&audio,0xbcd,0,refresh!=0,&init)==ATARI8_MPT_OK);
         reject(0,ATARI8_MPT_BAD_FORMAT,&state,&player,&audio,&bass,NULL,(Atari8MptMd1PcmPoint)point);drain(&audio);
         bool stop=false;
         for(unsigned call=0;!stop;++call){
-            CHECK(call<64);Atari8MptMd1PlaySchedule schedule={{audio.cycle,0,0x503,0x9ff,0xaff,false},{&bank,0x3000},0};
-            Atari8MptMd1PlaySchedule bad=schedule;bad.play.refresh=true;
+            CHECK(call<64);Atari8MptMd1PlaySchedule schedule={{audio.cycle,0,0x503,0x9ff,0xaff,refresh!=0},{&bank,0x3000},0};
+            Atari8MptMd1PlaySchedule bad=schedule;bad.play.refresh=!schedule.play.refresh;
             reject(2,ATARI8_MPT_UNSUPPORTED,&state,&player,&audio,&bass,&bad,(Atari8MptMd1PcmPoint)point);
             bad=schedule;bad.entry_stall=1;
             reject(2,ATARI8_MPT_BAD_FORMAT,&state,&player,&audio,&bass,&bad,(Atari8MptMd1PcmPoint)point);
@@ -57,6 +58,7 @@ int main(void)
             }
             Atari8MptMd1PlayFrame frame;const uint8_t guest=0x9b;
             CHECK(atari8_mpt_md1_stream_pcm_play(&state,&player,&audio,&bass,&schedule,&guest,&frame)==ATARI8_MPT_OK);
+            CHECK(state.clock.refresh==(refresh!=0));
             stop=frame.frame.music.control.stopped;stops+=stop;drain(&audio);
             reject(2,ATARI8_MPT_BAD_FORMAT,&state,&player,&audio,&bass,&schedule,(Atari8MptMd1PcmPoint)point);
             for(unsigned step=0;;++step){
@@ -82,11 +84,11 @@ int main(void)
             }
         }
         uint64_t cycle;CHECK(atari8_mpt_md1_stream_pcm_loop(&state,&player,&audio,0xbcd,&cycle)==ATARI8_MPT_OK);drain(&audio);
-        Atari8MptMd1PlaySchedule ended={{audio.cycle,0,0x503,0x9ff,0xaff,false},{&bank,0x3000},0};
+        Atari8MptMd1PlaySchedule ended={{audio.cycle,0,0x503,0x9ff,0xaff,refresh!=0},{&bank,0x3000},0};
         reject(2,ATARI8_MPT_EOF,&state,&player,&audio,&bass,&ended,(Atari8MptMd1PcmPoint)point);
         ++cases;
     }
     CHECK(stops==cases&&parks&&loops&&late_retries);
-    printf("PASS: native MD1 stream PCM: %u configurations, %u checkpoints, %u K1 loops, %u missing-byte retries; INIT, all seven resume points, STOP tails, queue ownership and atomic late queue/argument failures\n",cases,parks,loops,late_retries);
+    printf("PASS: native MD1 stream PCM: %u configurations, %u checkpoints, %u K1 loops, %u missing-byte retries; INIT, raw/refresh, all seven resume points, STOP tails, queue ownership and atomic late queue/argument failures\n",cases,parks,loops,late_retries);
     return 0;
 }

@@ -1608,3 +1608,14 @@ mają jedno źródło w
 SAP i RMT przeszły swoje pełne bramki, podobnie LZSS POKEY i VGM POKEY;
 SAP sprawdzono również oryginalnymi testami fastirqst/slowinit/fastdispatch.
 Nie zmieniono wspólnego CPU/POKEY/PCM ani statusu ukończenia tych rodzin.
+
+
+### MD1: refresh przez INIT/sampler/PLAY (2026-12-11)
+
+Prywatny bridge MD1 obejmuje już odświeżane wznowienia wszystkich siedmiu
+checkpointów, z własnym RANDOM i zachowaniem oczekującego WSYNC.
+Dokładny zakres i wyniki mają jedno źródło w
+[planie MPT](MPT_COMPLETENESS_PLAN.md#md1-odświeżane-wznowienia-initsamplerplay-2026-12-11).
+To usuwa wcześniejszą granicę refresh, lecz nadal nie oznacza automatycznych
+przerwań, publicznych MD1/MD2 ani odbioru pełnych utworów. SAP, RMT,
+LZSS POKEY i VGM POKEY pozostają osobnymi częściami aktywnego celu.

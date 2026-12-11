@@ -7200,3 +7200,21 @@ Refreshed intervention checkpoints, continuous INIT/sampler/PLAY refresh,
 automatic IRQ scheduling and public MD1/MD2 remain open. This is not analog
 hardware conformance. Shared CPU/POKEY/PCM and other format families are
 unchanged.
+
+
+### MD1 refreshed INIT/sampler/PLAY checkpoint bridge (2026-12-11)
+
+All seven MD1 boundary/resume paths now retain optional headless refresh,
+including in-flight lower writes, page/retrigger/empty/STOP tails and K1
+looping. `stream_pcm_init_timed` selects the profile; PLAY must match it.
+Known WSYNC RDY is applied during PLAY's first two CPU reads, then the
+remaining cycles are mapped from their resulting refresh phase. Native
+RANDOM, write edges and PCM use that one timeline. Original code is compared
+from cold INIT through interleaved sampler/PLAY and STOP without hardware
+seeds or observed timestamp/RANDOM inputs. Existing NASM kernels remain in use.
+
+Coverage, mutation controls and remaining whole-song/public/IRQ limitations:
+[MPT plan](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-odświeżane-wznowienia-initsamplerplay-2026-12-11).
+Earlier statements that refreshed checkpoints/bridge are unsupported describe
+historical stages. This remains explicit host-managed checkpoint playback,
+not an automatic arbitrary-PC IRQ scheduler or independent analog PCM proof.

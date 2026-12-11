@@ -13,23 +13,39 @@ static void failure(Atari8MptSequence *seq,Atari8MptMd1ControlClock *clock,
     CHECK(atari8_mpt_md1_control_clock_step(seq,clock,0x503,profile,&out)==expected);
     CHECK(!memcmp(seq,&saved,sizeof saved)&&!memcmp(clock,&old,sizeof old)&&!memcmp(&out,&guard,sizeof out));
 }
+static uint64_t scalar_reads(uint64_t at,bool refresh,bool pending,uint64_t start,uint64_t release)
+{
+    for(unsigned read=0;read<2;++read){
+        for(;;){
+            unsigned h=(unsigned)(at%114u);
+            if((pending&&at>=start&&at<release)||
+                (refresh&&h>=25u&&h<=57u&&(h-25u)%4u==0)){++at;continue;}
+            break;
+        }
+        ++at;
+    }
+    return at;
+}
 static void entry_stalls(const Atari8Mpt *module,const Atari8MptBank *bank)
 {
     unsigned cases=0;
-    for(unsigned variant=0;variant<2;++variant)for(unsigned phase=0;phase<114;++phase){
+    for(unsigned variant=0;variant<2;++variant)for(unsigned phase=0;phase<114;++phase)
+    for(unsigned refresh=0;refresh<2;++refresh){
         Atari8MptBank selected=*bank;selected.variant=variant?ATARI8_MPT_D15:ATARI8_MPT_D8;
         Atari8MptMd1 stream;Atari8MptMd1Clock clock;Atari8MptMd1TimedFrame write;
         CHECK(atari8_mpt_md1_open(&stream,module,&selected)==ATARI8_MPT_OK);
         CHECK(atari8_mpt_md1_trigger(&stream,1,2)==ATARI8_MPT_OK);
-        CHECK(atari8_mpt_md1_clock_open(&clock,&stream,phase)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_md1_clock_open_timed(&clock,&stream,phase,refresh!=0)==ATARI8_MPT_OK);
         CHECK(atari8_mpt_md1_clock_next(&clock,&stream,&write)==ATARI8_MPT_OK);
         for(unsigned point=0;point<2;++point){
             uint64_t boundary;CHECK(atari8_mpt_md1_clock_sync_boundary(&clock,&stream,(Atari8MptMd1SyncPoint)point,&boundary)==ATARI8_MPT_OK);
             uint64_t h=(boundary-1u)%114u;
             uint64_t start=boundary+1u,release=boundary-1u-h+105u+(h>=104u?114u:0u);
             for(unsigned delay=0;delay<128;++delay){
-                uint32_t out=999;uint64_t entry=boundary+delay,held=entry<start?start:entry;
-                uint32_t expected=point==0&&variant?0:held<release?(uint32_t)(release-held):0;
+                uint32_t out=999;uint64_t entry=boundary+delay;
+                uint64_t actual=scalar_reads(entry,refresh!=0,!(point==0&&variant),start,release);
+                uint64_t baseline=scalar_reads(entry,refresh!=0,false,0,0);
+                uint32_t expected=(uint32_t)(actual-baseline);
                 CHECK(atari8_mpt_md1_clock_play_stall(&clock,&stream,(Atari8MptMd1SyncPoint)point,entry,&out)==ATARI8_MPT_OK&&out==expected);++cases;
             }
             uint32_t out=999;
@@ -38,7 +54,7 @@ static void entry_stalls(const Atari8Mpt *module,const Atari8MptBank *bank)
             CHECK(atari8_mpt_md1_clock_play_stall(NULL,&stream,(Atari8MptMd1SyncPoint)point,boundary,&out)==ATARI8_MPT_BAD_FORMAT&&out==999);
         }
     }
-    printf("PASS: MD1 PLAY entry RDY: %u D8/D15 phase/checkpoint/delay cases, one free read and window expiry, atomic errors\n",cases);
+    printf("PASS: MD1 PLAY entry RDY: %u D8/D15 raw/refresh phase/checkpoint/delay cases, scalar bus arbitration, one free read and window expiry, atomic errors\n",cases);
 }
 
 int main(void)

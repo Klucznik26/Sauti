@@ -1,25 +1,29 @@
 #include "atari8_mpt_md1_stream_pcm.h"
+#include "atari8_cpu_clock.h"
 static bool ready(const Atari8MptMd1Player *p,const Atari8MptPcm *a)
 {
     return p&&a&&p->sequence.module&&p->sequence.module==p->instrument.module&&
         p->sequence.module==p->sampler.module&&p->sampler.bank&&a->pcm.clock_units&&
         a->pcm.channels==1&&!a->core.stereo&&a->cycle==a->end_cycle&&a->index==a->count;
 }
-Atari8MptResult atari8_mpt_md1_stream_pcm_init(Atari8MptMd1PcmStream *s,
-    Atari8MptMd1Player *p,Atari8MptPcm *a,uint16_t init,uint64_t entry,Atari8MptSamplerInitFrame *out)
+Atari8MptResult atari8_mpt_md1_stream_pcm_init_timed(Atari8MptMd1PcmStream *s,
+    Atari8MptMd1Player *p,Atari8MptPcm *a,uint16_t init,uint64_t entry,bool refresh,Atari8MptSamplerInitFrame *out)
 {
     if(!s||!out||!ready(p,a))return ATARI8_MPT_BAD_FORMAT;
     Atari8MptMd1Player next=*p;Atari8MptPcm audio=*a;Atari8MptMd1PcmStream state={0};
     Atari8MptSamplerInitFrame frame;
     next.sampler.active=false;
     Atari8MptResult r=atari8_mpt_sampler_init_queue(&audio,5,
-        next.sampler.bank->variant==ATARI8_MPT_D15?1u:0u,init,entry,false,&frame);
+        next.sampler.bank->variant==ATARI8_MPT_D15?1u:0u,init,entry,refresh,&frame);
     if(r!=ATARI8_MPT_OK)return r;
-    r=atari8_mpt_md1_clock_open(&state.clock,&next.sampler,frame.end_cycle);
+    r=atari8_mpt_md1_clock_open_timed(&state.clock,&next.sampler,frame.end_cycle,refresh);
     if(r!=ATARI8_MPT_OK)return r;
     state.parked=true;state.point=ATARI8_MD1_PCM_ENTRY;state.checkpoint_cycle=frame.end_cycle;
     *s=state;*p=next;*a=audio;*out=frame;return ATARI8_MPT_OK;
 }
+Atari8MptResult atari8_mpt_md1_stream_pcm_init(Atari8MptMd1PcmStream *s,
+    Atari8MptMd1Player *p,Atari8MptPcm *a,uint16_t init,uint64_t entry,Atari8MptSamplerInitFrame *out)
+{return atari8_mpt_md1_stream_pcm_init_timed(s,p,a,init,entry,false,out);}
 Atari8MptResult atari8_mpt_md1_stream_pcm_next(Atari8MptMd1PcmStream *s,
     Atari8MptMd1Player *p,Atari8MptPcm *a,Atari8MptMd1PcmSlice *out)
 {
@@ -56,7 +60,8 @@ Atari8MptResult atari8_mpt_md1_stream_pcm_loop(Atari8MptMd1PcmStream *s,
         a->cycle!=s->clock.finish_cycle)return ATARI8_MPT_BAD_FORMAT;
     Atari8MptMd1Clock checked=s->clock;Atari8MptMd1 sample=p->sampler;Atari8MptMd1TimedFrame ignored;
     if(atari8_mpt_md1_clock_next(&checked,&sample,&ignored)!=ATARI8_MPT_EOF)return ATARI8_MPT_BAD_FORMAT;
-    unsigned duration=13u+(((uint16_t)(init+0x13au)>>8)!=((uint16_t)(init+0x132u)>>8));
+    uint64_t duration=13u+(((uint16_t)(init+0x13au)>>8)!=((uint16_t)(init+0x132u)>>8));
+    if(s->clock.refresh)duration=sauti_atari8_cpu_clocks((uint32_t)(a->cycle%114u),(uint32_t)duration);
     if(a->cycle>UINT64_MAX-duration)return ATARI8_MPT_LIMIT;
     uint64_t cycle=a->cycle+duration;Atari8MptPcm audio=*a;
     Atari8MptResult r=atari8_mpt_pcm_queue(&audio,NULL,0,cycle);
@@ -80,7 +85,7 @@ Atari8MptResult atari8_mpt_md1_stream_pcm_play(Atari8MptMd1PcmStream *s,
 {
     if(!s||!schedule||!out||!ready(p,a)||!s->parked||schedule->entry_stall||
         a->cycle<s->checkpoint_cycle)return ATARI8_MPT_BAD_FORMAT;
-    if(schedule->play.refresh)return ATARI8_MPT_UNSUPPORTED;
+    if(schedule->play.refresh!=s->clock.refresh)return ATARI8_MPT_UNSUPPORTED;
     if(s->point==ATARI8_MD1_PCM_ENTRY){
         Atari8MptMd1Clock check=s->clock;Atari8MptMd1 sample=p->sampler;Atari8MptMd1TimedFrame ignored;
         if(atari8_mpt_md1_clock_next(&check,&sample,&ignored)!=ATARI8_MPT_EOF)return ATARI8_MPT_BAD_FORMAT;
@@ -104,7 +109,7 @@ Atari8MptResult atari8_mpt_md1_stream_pcm_play(Atari8MptMd1PcmStream *s,
         (frame.frame.cancelled||frame.frame.music.control.stopped?ATARI8_MD1_HALF_CANCEL:ATARI8_MD1_HALF_KEEP);
     uint64_t entry=audio.end_cycle;
     switch(s->point){
-    case ATARI8_MD1_PCM_ENTRY:r=atari8_mpt_md1_clock_open(&next.clock,&player.sampler,entry);break;
+    case ATARI8_MD1_PCM_ENTRY:r=atari8_mpt_md1_clock_open_timed(&next.clock,&player.sampler,entry,s->clock.refresh);break;
     case ATARI8_MD1_PCM_J7:r=atari8_mpt_md1_clock_resume(&next.clock,&player.sampler,entry);break;
     case ATARI8_MD1_PCM_HALF:r=atari8_mpt_md1_clock_resume_half(&next.clock,&player.sampler,entry,change,unmapped);break;
     case ATARI8_MD1_PCM_LOADED:r=atari8_mpt_md1_clock_resume_loaded(&next.clock,&player.sampler,entry,change);break;
