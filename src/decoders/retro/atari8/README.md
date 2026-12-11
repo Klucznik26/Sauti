@@ -7236,7 +7236,9 @@ mode-switch, late slow IRQ and whole-song PCM limits are recorded in
 The broad reset-without-STIMER diagnostic remains nonzero and is not a PASS.
 This does not establish full POKEY or analog hardware conformance.
 
-This is a work-in-progress checkpoint: the new pending terminal carry has a
-known filter-2 latch timing error, recorded with reproduction details in the
-plan above. The waveform/IRQ matrices do not cover that latch comparison;
-the complete RMT regression was still running when this checkpoint was saved.
+The filter-2 latch error found in checkpoint `ea19232f` is fixed: retained
+terminal carries clock the pending sample, and disabling the filter cancels
+it. Coverage now includes 112 mandatory golden traces and a separate C012294
+matrix of 660,128 cases checking routing changes and STIMER. The five-family
+regression gates passed; exact scope and remaining limitations are recorded
+in [the follow-up](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-filtr-przy-zachowanym-terminalnym-carry-2026-12-11).

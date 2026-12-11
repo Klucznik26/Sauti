@@ -169,6 +169,10 @@ static bool convert_linked_clock(Atari8Pokey *p,unsigned low,uint8_t old,uint8_t
                  * penultimate clock, independently of the low event. */
                 p->slow_high_delay[low+1u]=(uint8_t)hi;
                 p->slow_pair_event[low+1u]=(uint8_t)hi;
+                /* At four clocks remaining the raw high borrow has
+                 * already started; its filter sample is still owed. */
+                if(low==2u && hi==4u && filter_enabled(old,1))
+                    p->slow_filter_capture[3]=2u;
             }
             return true;
         }
@@ -947,6 +951,10 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             if (filter_enabled(p->audctl,1)) p->slow_filter_capture[3]=2u;
             p->filter_unjoin_arm=false;
         }
+        /* A retained high carry enters its raw borrow on this clock.
+         * Sample two clocks later, then latch one before the waveform. */
+        if(p->slow_pair_event[3] && p->slow_high_delay[3]==5u && filter_enabled(p->audctl,1))
+            p->slow_filter_capture[3]=3u;
         p->same_clock_join=0;
         /* An early latch sample belongs only to the next timer event. */
         uint8_t filter_early=p->filter_early;
@@ -964,6 +972,9 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             if (!filter_enabled(p->audctl,ch)) {
                 p->filter_latch[ch]=1;
                 p->filter_delay[ch]=0;
+                /* Disabling cancels a sample still in the borrow pipeline,
+                 * even if the filter is re-enabled before its deadline. */
+                if(ch==1u)p->slow_filter_capture[3]=0;
             } else if (p->filter_delay[ch] && --p->filter_delay[ch] == 0)
                 p->filter_latch[ch] = p->filter_sample[ch];
         }

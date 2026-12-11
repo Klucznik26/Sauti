@@ -2706,8 +2706,68 @@ static void test_linked_clock_pending(void)
     printf("PASS: linked clock pending borrow: %u golden wave/IRQ/STIMER traces, reset cancels IRQ without discarding committed wave\n",cases);
 }
 
+/* Independent C012294 digital traces, using register-driven Init/STIMER.
+ * Encoded bits: filter-2 latch, source 2, low 3, high 4, latched IRQ4.
+ * The four preambles reach each retained terminal carry phase. */
+static void test_linked_clock_pending_filter(void)
+{
+    static const char *gold[2][4][7]={
+    {
+        {"fffbbbjhhhhh","fffbbbjhhhhh","fffbbbjhhhhh","fffbbbjhhhhh","fffbbbbbbbbb","fffbbbbbbbbb","fffbff777777"},
+        {"11554sssssss","11555ttttttt","11554sssssss","11554sssssss","1fbbbbbbbbbb","115ff7777777","1155emmmmmmm"},
+        {"1554ssssssss","1555tttttttt","1554ssssssss","1555tttttttt","1bbbbbbbbbbb","155fnnnnnnnn","1554mmmmmmmm"},
+        {"554sssssssss","555ttttttttt","555ttttttttt","555ttttttttt","5ff777777777","554nnnnnnnnn","554suuuuuuuu"}
+    },
+    {
+        {"fffbbbjjjjjj","fffbbbjjjjjj","fffbbbjjjjjj","fffbbbjjjjjj","fffbbbbbbbbb","fffbbbbbbbbb","fffbff777777"},
+        {"33777vvvvvvv","33777vvvvvvv","33777vvvvvvv","33777vvvvvvv","3fbbbbbbbbbb","337ff7777777","3377fnnnnnnn"},
+        {"3777vvvvvvvv","3777vvvvvvvv","3777vvvvvvvv","3777vvvvvvvv","3bbbbbbbbbbb","377fnnnnnnnn","3777nnnnnnnn"},
+        {"777vvvvvvvvv","777vvvvvvvvv","777vvvvvvvvv","777vvvvvvvvv","7ff777777777","777nnnnnnnnn","777vvvvvvvvv"}
+    }
+    };
+    static const unsigned pre[]={113,122,123,124};
+    const char *alphabet="0123456789abcdefghijklmnopqrstuv";
+    unsigned cases=0;
+    for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned slow=0;slow<2;++slow)
+    for(unsigned phase=0;phase<4;++phase)for(unsigned scenario=0;scenario<7;++scenario){
+        Atari8Pokey p;atari8_pokey_reset(&p,ntsc!=0);p.experimental_stimer=true;
+        uint8_t ctl=(uint8_t)(0x28u|slow|((scenario==2||scenario==3)?0u:2u));
+        CHECK(atari8_pokey_write(&p,15,0));atari8_pokey_step(&p,64);
+        CHECK(atari8_pokey_write(&p,8,ctl));
+        CHECK(atari8_pokey_write(&p,2,7));CHECK(atari8_pokey_write(&p,3,0xaf));
+        CHECK(atari8_pokey_write(&p,4,1));CHECK(atari8_pokey_write(&p,5,0xaf));
+        CHECK(atari8_pokey_write(&p,6,0));CHECK(atari8_pokey_write(&p,7,0xaf));
+        CHECK(atari8_pokey_write(&p,15,3));CHECK(atari8_pokey_write(&p,9,0));
+        atari8_pokey_step(&p,100u+pre[phase]);
+        CHECK(atari8_pokey_write(&p,14,0));CHECK(atari8_pokey_write(&p,14,4));
+        ctl^=0x20u;CHECK(atari8_pokey_write(&p,8,ctl));
+        for(unsigned tick=0;tick<12;++tick){
+            if((scenario==1&&tick==1)||(scenario==5&&tick==3)){
+                ctl&=(uint8_t)~2u;CHECK(atari8_pokey_write(&p,8,ctl));
+            }
+            if((scenario==1&&tick==2)||(scenario==2&&tick==0)||
+               (scenario==3&&tick==1)||(scenario==5&&tick==4)){
+                ctl|=2u;CHECK(atari8_pokey_write(&p,8,ctl));
+            }
+            if((scenario==4&&tick==0)||(scenario==5&&tick==2)||(scenario==6&&tick==3))
+                CHECK(atari8_pokey_write(&p,9,0));
+            atari8_pokey_step(&p,1);uint8_t irq;
+            CHECK(atari8_pokey_read(&p,14,&irq));
+            unsigned observed=p.filter_latch[1]|(p.output[1]<<1)|(p.output[2]<<2)|
+                (p.output[3]<<3)|((~irq&4u)?16u:0u);
+            CHECK(alphabet[observed]==gold[slow][phase][scenario][tick]);
+            unsigned expected=(unsigned)(strchr(alphabet,gold[slow][phase][scenario][tick])-alphabet);
+            CHECK(atari8_pokey_level(&p)==15u*((((expected>>1)^expected)&1u)+
+                ((expected>>2)&1u)+((expected>>3)&1u)));
+        }
+        ++cases;
+    }
+    printf("PASS: linked clock pending filter: %u golden PAL/NTSC latch/wave/IRQ/digital-level traces\n",cases);
+}
+
 int main(void)
 {
+    test_linked_clock_pending_filter();
     test_linked_clock_preservation();
     test_linked_clock_pending();
     test_slow_selector_pending_edge();

@@ -1761,6 +1761,82 @@ static int linked_clock_pending_test(bool stimer)
         stimer?" with STIMER":" with AUDF",cases,(unsigned long long)compared);return cases?0:1;
 }
 
+/* Fork only register-driven warmed states, never inject private clock phases.
+ * C012294 instances have no host callbacks in this probe; value copies retain
+ * the complete independent reference state, including pending audio events. */
+static int linked_clock_pending_filter_test(void)
+{
+    static const int reset_at[]={-1,0,2,3,4,6,8};
+    unsigned cases=0;uint64_t clocks=0;
+    for(unsigned slow=0;slow<2;++slow)for(unsigned mode=0;mode<8;++mode)
+    for(unsigned freq=0;freq<2;++freq)for(unsigned high=0;high<2;++high)
+    for(unsigned pre=0;pre<400;++pre)for(unsigned enabled=0;enabled<2;++enabled){
+        ad_pokey base_r;Atari8Pokey base_a;unsigned n=freq?31u:1u;
+        uint8_t initial=(uint8_t)(0x28u|slow|(enabled?2u:0u));
+        ad_pokey_init(&base_r,1773447,48000);atari8_pokey_reset(&base_a,false);
+        base_a.experimental_stimer=true;
+        ad_pokey_write(&base_r,15,0);if(!atari8_pokey_write(&base_a,15,0))return 1;
+        ad_pokey_advance(&base_r,64);atari8_pokey_step(&base_a,64);
+        ad_pokey_write(&base_r,8,initial);if(!atari8_pokey_write(&base_a,8,initial))return 1;
+        ad_pokey_write(&base_r,2,7);ad_pokey_write(&base_r,3,0xaf);
+        if(!atari8_pokey_write(&base_a,2,7)||!atari8_pokey_write(&base_a,3,0xaf))return 1;
+        for(unsigned voice=0;voice<2;++voice){
+            uint8_t reg=(uint8_t)(4u+2u*voice),v=(uint8_t)(voice?high:n),audc=(uint8_t)((mode<<5)|15u);
+            ad_pokey_write(&base_r,reg,v);ad_pokey_write(&base_r,(uint8_t)(reg+1u),audc);
+            if(!atari8_pokey_write(&base_a,reg,v)||!atari8_pokey_write(&base_a,(uint8_t)(reg+1u),audc))return 1;
+        }
+        ad_pokey_write(&base_r,15,3);ad_pokey_write(&base_r,9,0);
+        if(!atari8_pokey_write(&base_a,15,3)||!atari8_pokey_write(&base_a,9,0))return 1;
+        for(unsigned tick=0;tick<100u+pre;++tick){
+            ad_pokey_advance(&base_r,1);atari8_pokey_step(&base_a,1);
+            if(base_a.output[1]!=base_r.out[1]||base_a.output[2]!=base_r.out[2]||
+               base_a.output[3]!=base_r.out[3]||base_a.filter_latch[1]!=base_r.highpass_latch[1]){
+                fprintf(stderr,"FAIL linked pending filter preamble: slow=%u mode=%u freq=%u high=%u pre=%u enabled=%u tick=%u\n",
+                    slow,mode,n,high,pre,enabled,tick+1u);return 1;
+            }
+        }
+        unsigned period=slow?114u:28u,phase=slow?base_a.phase114:base_a.phase28;
+        uint32_t lo=base_a.counter[2],hi=base_a.counter[3];
+        if((period-phase)%period<=7u||lo<1u||lo>4u||hi!=lo+3u)continue;
+        for(unsigned route=0;route<4;++route){
+            /* 0: unchanged on; 1: off->on; 2: on->off;
+             * 3: on->off for one complete clock, then on again. */
+            if(enabled!=(unsigned)(route!=1u))continue;
+            for(unsigned change=0;change<(route?9u:1u);++change)for(unsigned reset=0;reset<7;++reset){
+                ad_pokey r=base_r;Atari8Pokey a=base_a;uint8_t ctl=(uint8_t)(initial^0x20u);
+                ad_pokey_write(&r,14,0);ad_pokey_write(&r,14,4);
+                if(!atari8_pokey_write(&a,14,0)||!atari8_pokey_write(&a,14,4))return 1;
+                ad_pokey_write(&r,8,ctl);if(!atari8_pokey_write(&a,8,ctl))return 1;
+                for(unsigned tick=0;tick<32;++tick){
+                    if(route && tick==change){
+                        ctl=route==1?(uint8_t)(ctl|2u):(uint8_t)(ctl&~2u);
+                        ad_pokey_write(&r,8,ctl);if(!atari8_pokey_write(&a,8,ctl))return 1;
+                    }
+                    if(route==3 && tick==change+1u){
+                        ctl|=2u;ad_pokey_write(&r,8,ctl);if(!atari8_pokey_write(&a,8,ctl))return 1;
+                    }
+                    if((int)tick==reset_at[reset]){
+                        ad_pokey_write(&r,9,0);if(!atari8_pokey_write(&a,9,0))return 1;
+                    }
+                    ad_pokey_advance(&r,1);atari8_pokey_step(&a,1);++clocks;
+                    uint8_t irq=0xffu;
+                    if(!atari8_pokey_read(&a,14,&irq))return 1;
+                    unsigned level=15u*((r.out[1]^r.highpass_latch[1])+r.out[2]+r.out[3]);
+                    if(a.output[1]!=r.out[1]||a.output[2]!=r.out[2]||a.output[3]!=r.out[3]||
+                       a.filter_latch[1]!=r.highpass_latch[1]||atari8_pokey_level(&a)!=level||
+                       (tick<7u&&((irq^ad_pokey_read(&r,14))&4u))){
+                        fprintf(stderr,"FAIL linked pending filter: slow=%u mode=%u freq=%u high=%u pre=%u route=%u change=%u reset=%d tick=%u lo=%u hi=%u latch=%u/%u\n",
+                            slow,mode,n,high,pre,route,change,reset_at[reset],tick+1u,lo,hi,a.filter_latch[1],r.highpass_latch[1]);return 1;
+                    }
+                }
+                ++cases;
+            }
+        }
+    }
+    printf("PASS: linked clock pending filter: %u cases, %llu clocks; three raw outputs, latch and digital level, IRQ4 prefix; both dividers, eight distortions, routing changes and STIMER; no later IRQ/analog claim\n",
+        cases,(unsigned long long)clocks);return cases?0:1;
+}
+
 static int rmt_reset_linked_clock_diagnostic(bool joining, bool init_hold)
 {
     uint64_t compared=0, mismatch=0;
@@ -2519,6 +2595,7 @@ static int fast_source_filter_test(bool strict, unsigned low, bool reset_sweep)
 
 int main(int argc, char **argv)
 {
+    if(argc==2&&!strcmp(argv[1],"--linked-clock-pending-filter-test"))return linked_clock_pending_filter_test();
     if(argc==2&&!strcmp(argv[1],"--linked-clock-pending-test"))return linked_clock_pending_test(false);
     if(argc==2&&!strcmp(argv[1],"--linked-clock-pending-stimer-test"))return linked_clock_pending_test(true);
     if(argc==2&&!strcmp(argv[1],"--linked-clock-preservation-test"))return linked_clock_preservation_test(false);

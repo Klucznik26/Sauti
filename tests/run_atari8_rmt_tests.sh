@@ -34,6 +34,7 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$out/pokey-poly-reference" --linked-clock-preservation-write-test
     "$out/pokey-poly-reference" --linked-clock-pending-test
     "$out/pokey-poly-reference" --linked-clock-pending-stimer-test
+    "$out/pokey-poly-reference" --linked-clock-pending-filter-test
     "$out/pokey-poly-reference" --linked-switch-stimer-test
     "$out/pokey-poly-reference" --stimer-pending-mode-test
     "$out/pokey-poly-reference" --repeated-stimer-test

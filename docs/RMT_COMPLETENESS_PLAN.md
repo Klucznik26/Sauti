@@ -1623,7 +1623,7 @@ LZSS POKEY i VGM POKEY pozostają osobnymi częściami aktywnego celu.
 
 ### RMT/SAP/POKEY: zachowanie fazy połączonej pary przy zmianie zegara (2026-12-11)
 
-<span style="color: navy;">w toku (zaawansowany etap) 2026-12-11 — poprawione wybrane przejścia clock-only i rozpoczęte borrow; commit roboczy; otwarty błąd filtru i końcowa regresja RMT w toku.</span>
+<span style="color: navy;">w toku (zaawansowany etap) 2026-12-11 — poprawione wybrane przejścia clock-only i rozpoczęte borrow; wybrane przejścia zweryfikowane, błąd filtru naprawiony; szersze ograniczenia poniżej.</span>
 
 Zapis AUDCTL zmieniający sam bit szybkiego zegara przy zachowanym łączeniu
 pary trafiał do ścieżki ponownego załadowania liczników. Nowe AUDF nie są
@@ -1704,8 +1704,9 @@ POKEY z C012294 przy zapisach wygenerowanych przez natywny RMT, z ręcznym
 wyrównaniem faz 3/30. Nie weryfikuje niezależnie sterowania RMT, pełnych
 utworów, podutworów ani analogowego PCM.
 
-<span style="color: red;">błąd 2026-12-11 — rozpoczęty terminalny carry
-w nowej ścieżce fast→slow nie taktuje prawidłowo zatrzasku filtru 2.</span>
+**Historyczne znalezisko w commicie roboczym `ea19232f` (naprawa poniżej):**
+rozpoczęty terminalny carry w nowej ścieżce fast→slow nie taktował
+prawidłowo zatrzasku filtru 2.
 Dodatkowy eksperyment różnicowy rozszerzający `linked_clock_pending_test`
 o porównanie `filter_latch[1]` z `highpass_latch[1]` wykrył rozbieżność
 przy parze 3+4, dzielniku 28, AUDC=0xaf, AUDF=1/0, `pre=122`, bez
@@ -1713,8 +1714,50 @@ późniejszego zapisu AUDF, na piątym cyklu po przełączeniu (`lo=3`, `hi=6`).
 Filtr 2 był stale włączony, a jego źródło miało AUDF=7/AUDC=0xaf;
 przed przełączeniem porównanie przechodziło. Fala i siedmiocyklowy prefiks
 IRQ nie wykrywają tego błędu. Eksperyment wykonano osobnym prywatnym probe;
-obecne macierze w repozytorium nie obejmują tego dodatkowego porównania
-zatrzasku. Następny krok: zachować termin próbkowania filtru dla carry,
+ówczesne macierze w repozytorium nie obejmowały tego dodatkowego porównania
+zatrzasku. Ustalony wtedy następny krok: zachować termin próbkowania filtru dla carry,
 sprawdzić wyłączanie/ponowne włączanie wokół zdarzenia i STIMER oraz dodać
 trwały test regresji. Do tego czasu commit jest punktem zachowania pracy,
 a nie odbiorem poprawności całej nowej ścieżki.
+
+
+### RMT/SAP/POKEY: filtr przy zachowanym terminalnym carry (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — naprawiony termin próbkowania filtru 2 dla zachowanego carry w opisanej ścieżce clock-only.</span>
+
+Zachowany carry pary 3+4 uruchamia teraz próbkowanie filtru 2 w chwili
+wejścia surowego wysokiego borrow do potoku. Jeśli borrow rozpoczął się
+przed zapisem AUDCTL (cztery cykle do wyjścia), zachowuje należne
+próbkowanie. Zatrzask odbiera stan źródła przed wysoką krawędzią fali.
+Wyłączenie filtru przez pełny cykl anuluje oczekującą próbkę, również
+przy ponownym włączeniu przed jej dawnym terminem. Nie dodano pól stanu,
+nie zmieniono ABI ani domyślnych flag eksperymentalnego czasowania.
+
+| Kontrola | Wynik / zakres |
+| --- | --- |
+| Obowiązkowe złote ślady | 112 przypadków PAL/NTSC, czterech faz terminalnego carry i obu dzielników; 12 cykli trzech wyjść, zatrzasku, IRQ4 i poziomu cyfrowego. Oczekiwania wygenerowane osobno przez C012294, bez wstrzykiwania faz prywatnych. |
+| Nowa macierz `--linked-clock-pending-filter-test` | 660 128 przypadków, 21 124 096 cykli po przełączeniu; oba dzielniki, osiem zniekształceń, AUDF=1/31 i wysoki bajt 0/1 w preambule, kwalifikacja terminalnego carry, stale włączony filtr oraz włączenie/wyłączenie/wyłączenie na jeden cykl i ponowne włączenie przy +0…+8. STIMER: brak lub +0/+2/+3/+4/+6/+8. |
+| Co porównuje nowa macierz | Trzy surowe wyjścia, zatrzask filtru 2 i wynik cyfrowego sumatora przez 32 cykle; IRQ4 tylko w pierwszych siedmiu. Każda preambuła porównana przed skopiowaniem pełnych stanów do wariantów zapisów. |
+| Kontrole ujemne | Nowy test obowiązkowy zawodzi na rdzeniu z `ea19232f`, po usunięciu anulowania próbki oraz po usunięciu obsługi już rozpoczętego wysokiego borrow. Każdy wariant kompiluje się i zawodzi na asercji złotego śladu. |
+| Istniejące macierze filtru | 30 ścisłych macierzy routingu/filtru uruchomionych osobno — PASS; pełna bramka RMT dodatkowo obejmuje wcześniejsze macierze clock-only, AUDF, borrow/STIMER i pozostałe ścisłe testy. |
+| Pięć rodzin | RMT, SAP, LZSS POKEY, VGM POKEY, MPT/MPD/MD1/MD2: bramki PASS pod ASan/UBSan i kontrolą wycieków. MPT w wariantach NASM oraz portable z lokalnymi oryginalnymi referencjami MD1/MD2. SAP także oryginalne Acid800 fastirqst i AcidSAP slowinit/fastdispatch. |
+| Rzeczywiste RMT przed/po | 59 tych samych prefiksów po 1 773 447 cykli; wszystkie wektory różnic niezmienione, 57 zerowych. Dwa wcześniejsze rozjazdy opisane wyżej pozostają. Wynik nie stanowi odbioru pełnych utworów. |
+
+Niezmienny skrypt końcowej bramki znajduje się lokalnie w
+`build/filter-carry-final.0y_iivqn/rmt.sh`, a `inputs.json` zawiera SHA-256
+źródeł i testów; po zakończeniu potwierdzono brak zmian tych wejść.
+Logi: `/tmp/sauti-filter-carry-final-{rmt,sap,lzss,vgm,mpt-nasm,mpt-portable}.log`.
+Wyniki 59 modułów z SHA-256 każdego wejścia:
+`/tmp/sauti-filter-carry-corpus.json`. Artefakty te są lokalne, nie są
+wymaganymi plikami projektu. Nowa macierz i złote ślady są w repozytorium;
+C012294 pozostaje opcjonalną referencją zewnętrzną o tożsamości podanej wyżej.
+Wcześniejszy przebieg `linked-clock-final.s2l7q1le` również zakończył się
+pełnym PASS RMT, po zapisie commitu roboczego; nie obejmował jeszcze tej naprawy.
+
+Zakres ukończenia dotyczy tej poprawki. Macierz używa kontrolowanego
+Init/STIMER i eksperymentalnego opóźnionego STIMER, bez slow IRQ. Nie
+weryfikuje analogowego PCM ani późniejszych wolnych IRQ. Szeroka diagnostyka
+RMT bez STIMER nadal daje 767 210/1 560 000 rozbieżności, identycznie jak
+przed naprawą filtru. Wcześniejsze ograniczenia AUDCTL, serial/two-tone,
+pełnych utworów/podutworów i publicznych MD1/MD2 pozostają otwarte; cały
+cel pięciu rodzin jest nadal aktywny.
