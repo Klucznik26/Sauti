@@ -1462,7 +1462,12 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             p->irq_pending |= p->irq_enable & (ch==1u ? 2u : 4u);
             if (ch==1u) timer2_pulse=true;
             clock_waveform(p,ch);
-            if (ch==3u && !p->filter_unjoin_early && !(filter_early&2u) && filter_enabled(p->audctl,1)) {
+            /* A high waveform retained by a clock switch survives STIMER,
+             * but the reset masks its new filter-clock borrow. A routing
+             * change during reset retains its separately committed sample. */
+            if (ch==3u && !p->filter_unjoin_early &&
+                (!p->stimer_delay || p->stimer_pair_mode_change[1]) &&
+                !(filter_early&2u) && filter_enabled(p->audctl,1)) {
                 p->filter_sample[1]=before_output[1];
                 p->filter_delay[1]=2;
             }

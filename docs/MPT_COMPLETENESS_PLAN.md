@@ -3336,3 +3336,18 @@ nadal błędne kombinacje STIMER/łączenia par opisuje
 Pełna bramka MPT przeszła w NASM i portable pod ASan/UBSan/LSan.
 Nie zmieniono API MD1/MD2; pamięć gościa, domyślne profile, integracja
 publiczna i wcześniejsze ograniczenia samplerów pozostają otwarte.
+
+
+### Wspólny POKEY: STIMER i zachowany zegar filtru (2026-12-11)
+
+Zweryfikowano zawężoną poprawkę drugiej, spóźnionej próbki filtru 2 po STIMER
+przecinającym zachowane wysokie zdarzenie po slow→fast. Wyniki przed/po,
+owe obowiązkowe odciski, otwarte 224 przypadki IRQ w przeciwnym kierunku
+i stan bramek są w
+[planie RMT/SAP](RMT_COMPLETENESS_PLAN.md#rmtsappokey-stimer-po-zmianie-zegara-a-filtr-2-2026-12-11).
+API, profil i pamięć gościa MD1/MD2 pozostają poza tą zmianą.
+
+Końcowa wersja v2 zachowuje próbki przy zmianach routingu podczas STIMER;
+pełne MPT NASM/portable i pozostałe cztery rodziny przeszły z sanitizerami.
+224 błędy wybranych IRQ po fast→slow pozostają osobnym etapem, a pełna
+integracja MD1/MD2 nadal jest otwarta.

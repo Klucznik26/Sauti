@@ -7407,3 +7407,20 @@ The separate STIMER/filter-2 failure and broad pair-joining diagnostic remain
 open. Whole-song analog PCM and arbitrary interleaved writes are not inferred.
 Exact evidence and integration status are in
 [the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-powrót-zegara-po-upływie-cykli-2026-12-11).
+
+
+### STIMER intersecting a retained linked filter clock (2026-12-11)
+
+A pending high waveform survives STIMER without creating a second, late
+filter-2 sample during reset. The original filter-2 diagnostic now agrees
+through its full 128-clock window. Independent broad comparison removes
+144 filter failures without new raw/latch/IRQ category failures; 224 existing
+selected-IRQ cases after fast-to-slow remain open. Mandatory fingerprints
+check 2304 PAL/NTSC slow-to-fast/STIMER profiles, including selected IRQ.
+The final narrowed filter fix preserves samples from routing changes during
+STIMER. All five-family gates, MPT NASM/portable and the explicit
+waveform/filter reference gate pass under ASan/UBSan/LSan. The selected-IRQ
+failures remain open; this is not full STIMER acceptance.
+
+Scope and current evidence are in
+[the RMT/SAP plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-stimer-po-zmianie-zegara-a-filtr-2-2026-12-11).

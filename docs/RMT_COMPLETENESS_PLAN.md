@@ -2404,3 +2404,121 @@ Dowody: `/tmp/sauti-running-return-final-*.log`,
 `/tmp/sauti-running-return-negative-*.log`.
 Początkowy manifest niezmienionych wejść produktu/testów/wzorca:
 `/tmp/sauti-running-return-inputs.json`. Równoległy Opus pozostaje poza etapem.
+
+
+### RMT/SAP/POKEY: STIMER po zmianie zegara a filtr 2 (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — zawężona poprawka filtru wdrożona i końcowe bramki v2 przeszły; osobne błędy IRQ pozostają otwarte.</span>
+
+Zachowane wysokie zdarzenie po slow→fast mogło po STIMER uruchamiać
+spóźnioną, drugą próbkę filtru 2. Jego waveform pozostaje ważny, ale
+reset blokuje nowy borrow zegara filtru. Warunek w obsłudze
+`unjoin_delayed_high` nie tworzy teraz takiej próbki podczas trwającego
+STIMER, o ile po strobowaniu nie zaszła zmiana routingu pary. Zdarzenie
+zachowane przy łączeniu/rozdzielaniu pary podczas resetu nadal tworzy
+swoją próbkę; wcześniejsza zatwierdzona próbka zachowuje własny termin.
+Nie zmieniono struktury stanu, API ani profili domyślnych.
+Znany przypadek pre=1117, AUDF=0/0 nie różni już filtru po +5;
+całe jego okno 128 cykli jest zgodne z C012294.
+
+Nowa niezależna macierz `probe_atari8_pokey_clock_stimer_reference`
+zapisuje STIMER po zmianie wyłącznie bitu zegara już połączonej pary.
+Obejmuje obie pary/kierunki/dzielniki, osiem zniekształceń, low AUDF
+0/1/7/31/255, high 0/1, 114 faz i odstępy 0…8. Każdy z 656 640
+przypadków wykonuje 512 cykli, niezależnie od pierwszej różnicy.
+Porównanie przed/po: raw 0→0, filtr 144→0, wybrane IRQST 224→224.
+Porównano także wektor kategorii każdego przypadku: zero nowych błędów
+kategorii, 144 całkowicie naprawione przypadki. Wyniki optymalizowane;
+nie są jeszcze zaliczeniem trwającej bramki z sanitizerami.
+
+<span style="color: red;">błąd 2026-12-11 — 224 przypadki IRQST po
+fast→slow i późnym STIMER pozostają otwarte. Pierwszy: para 1/2,
+dzielnik 28, mode=0, AUDF=0/0, pre=1079, odstęp 6, cykl +10.</span>
+Szeroka diagnostyka łączenia par i inne ograniczenia poprzedniego etapu
+pozostają otwarte; ta zmiana nie dowodzi pełnej obsługi AUDCTL/STIMER.
+
+`--strict` wymaga zgodności wszystkich trzech kategorii i nadal zawodzi.
+`--diagnostic` raportuje wszystkie. Jawny `--waveform-filter-test`
+sprawdza tylko raw i oba zatrzaski, drukując IRQ jako diagnostykę;
+nie należy jego PASS interpretować jako poprawnych IRQ.
+`RMT_POKEY_CLOCK_STIMER_REFERENCE=1` w opcjonalnej zewnętrznej bramce
+POKEY uruchamia właśnie ten jawnie ograniczony test.
+
+Obowiązkowy `test_atari8_pokey_clock_stimer.c` obejmuje 2304 konfiguracje
+PAL/NTSC dla slow→fast, obu par/dzielników, AUDF 0/1, ośmiu faz i STIMER
+po 0…8 cyklach. Niezależne odciski C012294 sprawdzają każdy z 512 cykli:
+cztery wyjścia, oba zatrzaski, wybrane IRQST i ważony poziom cyfrowy.
+Test przechodzi; kompilująca się wersja ze starym rdzeniem zawodzi.
+Szeroki oracle nadal mierzy także przeciwny kierunek i otwarte IRQ.
+
+Dowody: `/tmp/sauti-clock-stimer-{before,after}.{log,flags}`,
+`/tmp/sauti-clock-stimer-comparison.json`, `/tmp/sauti-clock-stimer-negative.log`.
+Manifest: `/tmp/sauti-clock-stimer-inputs.json`. Końcowe logi bramek:
+`/tmp/sauti-clock-stimer-final-*.log` (obecnie w toku).
+Źródeł C012294 ani muzyki nie dołączono do produktu. Równoległy Opus
+pozostaje poza etapem; nie dodano nowej rodziny formatów.
+
+
+Badanie kolejnego kroku: osobny prototyp poza źródłami produktu anuluje
+IRQ na końcowym takcie STIMER także wtedy, gdy timer zdążył przejść na
+wolny zegar. Optymalizowana pełna macierz powyżej ma na nim zero różnic
+raw/filtr/IRQ; osobne powtórzenie bez przełączenia zegara także ma zero.
+Przeszły istniejące próby pending mode, repeated STIMER, independent slow
+filter, pending linked borrow i slow-divider/STIMER. Nowe 1152 odciski
+PAL/NTSC dla AUDF=0/0, pre=1076…1083 i odstępów 0…8 wykrywają błąd
+produkcyjnych IRQ i przechodzą na prototypie. Wcześniejsza próba odcisków
+przy fazach wokół końca wolnego okresu nie wykrywała tego błędu i nie jest
+dowodem jego naprawy. Prototyp wymaga jeszcze końcowej integracji i pełnych
+bramek; stan czerwonej pozycji produkcyjnych IRQ powyżej pozostaje aktualny.
+Dowody badania: `/tmp/sauti-clock-stimer-irq-{prototype,existing,wide,no-switch}.log`,
+`/tmp/sauti-clock-stimer-irq-target-unit-before.log`.
+Manifest: `/tmp/sauti-clock-stimer-irq-prototype-inputs.json`;
+ścisłe porównanie wszystkich 656 640 przypadków oraz 1152 nowych odcisków przeszło także pod ASan/UBSan/LSan. Osobna optymalizowana macierz 656 640 przypadków z niezależnymi timerami, bez zmiany zegara, również ma zero różnic raw/filtr/wybrane IRQ. Końcowy manifest prototypu: `/tmp/sauti-clock-stimer-irq-prototype-final-inputs.json`. Osiem oryginalnych prób AcidSAP/Acid800 po 228 faz PAL/NTSC także przeszło na prototypie pod ASan/UBSan/LSan (`/tmp/sauti-clock-stimer-irq-acid.log`). Wciąż nie jest to wdrożona poprawka produktu ani pełna regresja pięciu rodzin na prototypie.
+
+
+Korekta zakresu przed zatwierdzeniem: pełna bramka RMT zatrzymała pierwszą
+wersję na `test_deferred_filter_mode_changes`, linia 762. Ta wersja była
+zbyt szeroka: blokowała także próbkę zdarzenia zachowanego przez łączenie
+pary podczas STIMER. Istniejącego testu nie zmieniono ani nie wyłączono.
+Warunek produkcyjny wykorzystuje teraz istniejące `stimer_pair_mode_change[1]`,
+aby zachować tę odrębną ścieżkę. Pełny test jednostkowy POKEY i nowe 2304
+odciski przechodzą na zawężonej wersji; ponowna regresja pięciu rodzin i
+macierz referencyjna są uruchomione. Żaden wcześniejszy PASS pięciu rodzin
+nie jest traktowany jako walidacja tej nowej wersji. Logi i manifest v1
+pozostają historyczne. Nowy manifest: `/tmp/sauti-clock-stimer-v2-inputs.json`,
+logi: `/tmp/sauti-clock-stimer-v2-*.log`.
+
+Badany prototyp IRQ i jego dotychczasowe dowody dotyczą pierwszej wersji
+warunku filtru. Przed integracją trzeba przenieść wyłącznie poprawkę IRQ
+na aktualny kod, zachować korektę routingu i powtórzyć jej właściwe testy.
+
+
+Na zawężonej wersji v2 przeszły także niezależne próby pending mode
+3840/1920 oraz joined pending reload 196 752/221 120 przypadków.
+Log: `/tmp/sauti-clock-stimer-v2-routing.log`.
+Prototyp IRQ przeniesiono na v2 bez usuwania korekty routingu; 1152 nowych
+odcisków i pełny jednostkowy test POKEY przechodzą. Ścisła macierz pod
+sanitizerami jest ponownie uruchomiona, nie zaliczamy jej z wyprzedzeniem.
+Prototyp nadal pozostaje poza produkcją. Manifest:
+`/tmp/sauti-clock-stimer-v2-irq-inputs.json`; logi:
+`/tmp/sauti-clock-stimer-v2-irq-{unit,core,reference}.log`.
+
+
+Końcowa weryfikacja v2: pełne RMT, SAP, LZSS POKEY, VGM POKEY oraz MPT
+NASM/portable przeszły pod ASan/UBSan/LSan na niezmienionych wejściach.
+Macierz STIMER 656 640 przypadków / 336 199 680 cykli także przeszła
+jawny waveform/filter gate pod sanitizerami: oba kierunki raw=0 i filtr=0;
+wybrane IRQ nadal 0/224, a nie zaliczone jako poprawne. Ponownie przeszło
+osiem oryginalnych prób AcidSAP/Acid800 po 228 faz PAL/NTSC.
+Nowe 2304 golden profiles oraz istniejący test, który odrzucił v1,
+są w pełnym RMT. Logi v1 i wcześniej opisane oczekiwanie na v2 są historią,
+nie bieżącym wynikiem. Nie ponawiano na v2 59 rzeczywistych prefiksów;
+wcześniejszy wynik tej próby dotyczy v1. Nie rozszerzamy go na całe utwory.
+
+Przeniesiony na v2, nadal prywatny prototyp IRQ zakończył ścisłą macierz
+656 640 przypadków pod ASan/UBSan/LSan z zerem wszystkich trzech kategorii
+(`/tmp/sauti-clock-stimer-v2-irq-reference.log`). Nie jest to jeszcze
+walidacja pięciu rodzin z poprawką IRQ. Następny etap musi wdrożyć wyłącznie
+jej różnicę i przeprowadzić właściwe bramki, zachowując korektę filtru v2.
+Końcowy manifest tego etapu z dokumentacją:
+`/tmp/sauti-clock-stimer-v2-final-inputs.json`.
