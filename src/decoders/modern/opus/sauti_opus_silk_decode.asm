@@ -3,6 +3,10 @@
 default rel
 global sauti_opus_silk_decode_asm
 global sauti_opus_silk_reset_asm
+global sauti_opus_silk_new_asm
+global sauti_opus_silk_free_asm
+extern sauti_opus_mem_zalloc
+extern sauti_opus_mem_free
 extern sauti_opus_silk_dec_reset_asm
 extern sauti_opus_silk_set_fs_asm
 extern sauti_opus_silk_decode_frame_asm
@@ -31,6 +35,8 @@ SILK_LOST       equ 1
 SILK_LBRR       equ 2
 TYPE_NO_VAD     equ 0
 
+SILK_SIZE       equ 8328
+S_HAS_MEM       equ 24
 S_CH0           equ 32
 S_CH1           equ 4168
 S_PRED          equ 8304
@@ -81,6 +87,86 @@ SV_COND         equ 3932
 FRAME_DC        equ 3968
 
 section .text
+
+; rdi=mem -> rax
+sauti_opus_silk_new_asm:
+    push rbp
+    mov rbp,rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    and rsp,-16
+    mov r14,rdi
+    mov esi,SILK_SIZE
+    call sauti_opus_mem_zalloc wrt ..plt
+    test rax,rax
+    jz .fail
+    mov r13,rax
+    test r14,r14
+    jz .nomem
+    mov rax,[r14]
+    mov [r13],rax
+    mov rax,[r14+8]
+    mov [r13+8],rax
+    mov rax,[r14+16]
+    mov [r13+16],rax
+    mov dword [r13+S_HAS_MEM],1
+.nomem:
+    mov rdi,r13
+    call sauti_opus_silk_reset_asm
+    mov rax,r13
+    jmp .leave
+.fail:
+    xor eax,eax
+.leave:
+    lea rsp,[rbp-40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
+; rdi=s
+sauti_opus_silk_free_asm:
+    push rbp
+    mov rbp,rsp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp,32
+    and rsp,-16
+    test rdi,rdi
+    jz .leave
+    mov r12,rdi
+    xor r13,r13
+    cmp dword [r12+S_HAS_MEM],0
+    je .am
+    mov rax,[r12]
+    mov [rsp],rax
+    mov rax,[r12+8]
+    mov [rsp+8],rax
+    mov rax,[r12+16]
+    mov [rsp+16],rax
+    mov r13,rsp
+.am:
+    mov rdi,r13
+    mov rsi,r12
+    call sauti_opus_mem_free wrt ..plt
+.leave:
+    lea rsp,[rbp-40]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
 
 ; rdi=s
 sauti_opus_silk_reset_asm:

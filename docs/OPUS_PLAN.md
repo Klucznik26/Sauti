@@ -49,5 +49,12 @@ SILK PLC i CNG (reset, conceal, glue, comfort noise): `sauti_opus_silk_plc.asm` 
 SILK indices i parameters (gains, pitch, interpolacja NLSF, LTP VQ): `sauti_opus_silk_params.asm` + `src/portable/sauti_opus_silk_params_portable.c`.
 SILK decode_frame, set_fs i dec_reset: `sauti_opus_silk_frame.asm` + `src/portable/sauti_opus_silk_frame_portable.c`.
 SILK decode pakietu (kanały, stereo, resample) i reset: `sauti_opus_silk_decode.asm` + `src/portable/sauti_opus_silk_decode_portable.c`.
+CELT `quant_all_bands`: `sauti_opus_celt_allbands.asm` + `src/portable/sauti_opus_celt_allbands_portable.c`.
+CELT synteza (denormalizacja + pętla IMDCT + nasycenie) i prefilter fold: `sauti_opus_celt_synth.asm` + `src/portable/sauti_opus_celt_synth_portable.c`.
+CELT PLC-lost (`celt_decode_lost`): `sauti_opus_celt_lost.asm` + `src/portable/sauti_opus_celt_lost_portable.c`.
+CELT decode pakietu (`celt_decode`): `sauti_opus_celt_decode.asm` + `src/portable/sauti_opus_celt_decode_portable.c`.
+CELT stan (`new` / `free` / `reset` / okno / conceal / tabele MDCT): `sauti_opus_celt_state.asm` + `src/portable/sauti_opus_celt_state_portable.c`.
+SILK `new` / `free`: `sauti_opus_silk_decode.asm` (razem z packet decode / reset).
+Opus packet parse, hybrid, fade i dekoder `new` / `free` / `reset` / `decode` / `conceal`: `sauti_opus_decoder.asm` + `src/portable/sauti_opus_decoder_portable.c`.
 Test: `make test-opus` (fixtury `tests/data/opus`, fuzz rdzenia, uszkodzenia). Narzędzia lokalne (poza repo): generator losowych trybów na libopus.
-Zostaje: reszta CELT (`quant_all_bands` jako klej, synteza); klej SILK `sauti_opus_silk_new`/`free`; rodzina odwzorowania 1/255 (multistream, samodzielnie ograniczane pakiety są już w parserze), FEC z LBRR przy dziurach w Ogg.
+Zostaje: Ogg (`maktabasauti_opus.c`); rodzina odwzorowania 1/255 (multistream, samodzielnie ograniczane pakiety są już w parserze), FEC z LBRR przy dziurach w Ogg.

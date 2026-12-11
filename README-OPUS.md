@@ -24,8 +24,15 @@ synthesis) is NASM (`sauti_opus_silk_core.asm`). SILK PLC and CNG
 SILK indices and parameters (gains, pitch, NLSF interp, LTP VQ) are NASM
 (`sauti_opus_silk_params.asm`). SILK decode_frame, set_fs and dec_reset are NASM
 (`sauti_opus_silk_frame.asm`). SILK packet decode and reset are NASM
-(`sauti_opus_silk_decode.asm`). Remaining CELT (`quant_all_bands` glue, synthesis), hybrid glue, and the
-Ogg container stay in C beside them. Output is 48 kHz
+(`sauti_opus_silk_decode.asm`). CELT `quant_all_bands` is NASM
+(`sauti_opus_celt_allbands.asm`); CELT synthesis (denormalise + IMDCT loop + sat)
+and the PLC prefilter fold are NASM (`sauti_opus_celt_synth.asm`). CELT packet-loss
+concealment glue is NASM (`sauti_opus_celt_lost.asm`); CELT packet decode is NASM
+(`sauti_opus_celt_decode.asm`). CELT state (`new` / `free` / `reset` / window /
+conceal / MDCT tables) is NASM (`sauti_opus_celt_state.asm`). SILK `new` / `free`
+are NASM (`sauti_opus_silk_decode.asm`). Opus packet parse, hybrid glue, fade
+and decoder `new` / `free` / `reset` / `decode` / `conceal` are NASM
+(`sauti_opus_decoder.asm`). Remaining C is the Ogg container. Output is 48 kHz
 interleaved float PCM.
 
 The old player path `src/decoders/modern/sauti_decoder_opus.c` is still an

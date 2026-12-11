@@ -254,23 +254,18 @@ void sauti_opus_silk_decode_frame_asm(Dec *d,SautiOpusRange *rd,i16 *out,int los
 void sauti_opus_silk_dec_reset_asm(Dec *d);
 int sauti_opus_silk_set_fs_asm(Dec *d,int fs_khz,i32 fs_api_hz);
 void sauti_opus_silk_reset_asm(SautiOpusSilk *s);
+SautiOpusSilk *sauti_opus_silk_new_asm(const SautiOpusMem *mem);
+void sauti_opus_silk_free_asm(SautiOpusSilk *s);
 int sauti_opus_silk_decode_asm(SautiOpusSilk *s,const SautiSilkControl *ctl,int lost_flag,int new_packet,SautiOpusRange *rd,i16 *pcm,int *samples);
 
 
 
 /* ---- API ---- */
 SautiOpusSilk *sauti_opus_silk_new(const SautiOpusMem *mem){
-    SautiOpusSilk *s=sauti_opus_mem_zalloc(mem,sizeof(*s));
-    if(!s)return NULL;
-    if(mem){s->mem=*mem;s->has_mem=1;}
-    sauti_opus_silk_reset(s);
-    return s;
+    return sauti_opus_silk_new_asm(mem);
 }
 void sauti_opus_silk_free(SautiOpusSilk *s){
-    if(!s)return;
-    SautiOpusMem m=s->mem;
-    int hm=s->has_mem;
-    sauti_opus_mem_free(hm?&m:NULL,s);
+    sauti_opus_silk_free_asm(s);
 }
 void sauti_opus_silk_reset(SautiOpusSilk *s){
     sauti_opus_silk_reset_asm(s);

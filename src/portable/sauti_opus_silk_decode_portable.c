@@ -124,6 +124,21 @@ void sauti_opus_silk_reset_asm(Silk *s){
     s->channels_api=s->channels_internal=0;
 }
 
+Silk *sauti_opus_silk_new_asm(const SautiOpusMem *mem){
+    Silk *s=sauti_opus_mem_zalloc(mem,sizeof(*s));
+    if(!s)return NULL;
+    if(mem){s->mem=*mem;s->has_mem=1;}
+    sauti_opus_silk_reset_asm(s);
+    return s;
+}
+
+void sauti_opus_silk_free_asm(Silk *s){
+    if(!s)return;
+    SautiOpusMem m=s->mem;
+    int hm=s->has_mem;
+    sauti_opus_mem_free(hm?&m:NULL,s);
+}
+
 int sauti_opus_silk_decode_asm(Silk *s,const SautiSilkControl *ctl,int lost_flag,int new_packet,SautiOpusRange *rd,i16 *pcm,int *samples){
     int n,i,decode_only_middle=0,has_side,stereo_to_mono,nch=ctl->channels_internal;
     i32 ms_pred_q13[2]={0,0},ns_dec=0;
