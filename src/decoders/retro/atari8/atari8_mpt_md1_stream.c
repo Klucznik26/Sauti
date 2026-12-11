@@ -1,0 +1,146 @@
+#include "atari8_mpt_md1_stream.h"
+#include "atari8_mpt_init.h"
+#include <stdlib.h>
+#include <string.h>
+typedef struct {
+    Atari8MptMd1Run run;
+    Atari8MptMd1Player player;
+    Atari8MptPcm audio;
+    uint64_t position;
+    Atari8MptResult status;
+    bool eof;
+} Playback;
+struct Atari8MptMd1Stream {
+    Atari8MptMd1Allocator allocator;
+    Atari8MptMd1StreamConfig config;
+    Atari8MptLoadPlan plan;
+    Atari8Mpt module;
+    Atari8MptBank bank;
+    uint8_t *module_image,*bank_image,low[256],high[256];
+    Playback playback;
+};
+static void *allocate(void *context,size_t size){(void)context;return malloc(size);}
+static void release(void *context,void *p){(void)context;free(p);}
+void atari8_mpt_md1_stream_close(Atari8MptMd1Stream *s)
+{
+    if(!s)return;
+    Atari8MptMd1Allocator a=s->allocator;
+    if(s->module_image)a.free(a.context,s->module_image);
+    if(s->bank_image)a.free(a.context,s->bank_image);
+    a.free(a.context,s);
+}
+static Atari8MptResult initialize(const Atari8MptMd1Stream *s,Playback *out)
+{
+    Playback next={0};const Atari8MptMd1StreamConfig *c=&s->config;
+    Atari8MptResult r=atari8_mpt_md1_player_open(&next.player,&s->module,&s->bank,c->start_position,c->call_limit);
+    if(r!=ATARI8_MPT_OK)return r;
+    r=atari8_mpt_sequence_set_end_policy(&next.player.sequence,c->end_policy);
+    if(r!=ATARI8_MPT_OK)return r;
+    r=atari8_mpt_pcm_open(&next.audio,c->rate,c->ntsc,c->dc_block,c->nonlinear);
+    if(r!=ATARI8_MPT_OK)return r;
+    const unsigned commands[]={0,3,2,5};
+    for(unsigned i=0;i<4;++i){
+        unsigned cmd=commands[i];
+        if(cmd==3||cmd==5){
+            Atari8MptSamplerInitFrame frame;
+            uint8_t x=cmd==3?(uint8_t)(s->plan.bank_address>>8):(s->bank.variant==ATARI8_MPT_D15);
+            r=atari8_mpt_sampler_init_queue(&next.audio,cmd,x,c->init_address,next.audio.cycle,c->refresh,&frame);
+        }else{
+            Atari8MptInitFrame frame;
+            r=(c->refresh?atari8_mpt_init_queue_refresh:atari8_mpt_init_queue)(
+                &next.audio,cmd,s->module.load_address,c->init_address,next.audio.cycle,&frame);
+        }
+        if(r!=ATARI8_MPT_OK)return r;
+        int16_t scratch[256][2];size_t n;
+        do{r=atari8_mpt_pcm_read(&next.audio,scratch,256,&n);}while(r==ATARI8_MPT_OK);
+        if(r!=ATARI8_MPT_EOF)return r;
+    }
+    if(c->first_play_delay>UINT64_MAX-next.audio.cycle)return ATARI8_MPT_LIMIT;
+    r=atari8_mpt_md1_run_open(&next.run,&s->bank,c->init_address,next.audio.cycle,
+        next.audio.cycle+c->first_play_delay,c->scanlines,c->refresh);
+    if(r!=ATARI8_MPT_OK)return r;
+    *out=next;return ATARI8_MPT_OK;
+}
+Atari8MptResult atari8_mpt_md1_stream_open(Atari8MptMd1Stream **out,
+    const Atari8Mpt *module,const Atari8MptBank *bank,
+    const Atari8MptMd1StreamConfig *config,const Atari8MptMd1Allocator *allocator)
+{
+    if(!out||!module||!config||!config->bass.low||!config->bass.high||
+       !config->bass.count||config->bass.count>256u||!config->scanlines||config->scanlines>65535u||
+       (allocator&&(!allocator->alloc||!allocator->free)))return ATARI8_MPT_BAD_FORMAT;
+    if(module->variant!=ATARI8_MPT_MD1)return ATARI8_MPT_UNSUPPORTED;
+    if((uint32_t)config->play_address+0x6cau!=config->init_address||
+       (uint32_t)config->init_address+0x13cu>0xf00u||
+       (uint32_t)config->bass_low_address+256u>0xf00u||
+       (uint32_t)config->bass_high_address+256u>0xf00u)return ATARI8_MPT_UNSUPPORTED;
+    Atari8MptLoadPlan plan;Atari8MptResult r=atari8_mpt_load_plan(module,bank,&plan);
+    if(r!=ATARI8_MPT_OK)return r;
+    Atari8MptMd1Allocator a={NULL,allocate,release};if(allocator)a=*allocator;
+    Atari8MptMd1Stream *s=a.alloc(a.context,sizeof *s);if(!s)return ATARI8_MPT_LIMIT;
+    memset(s,0,sizeof *s);s->allocator=a;s->plan=plan;s->config=*config;
+    memcpy(s->low,config->bass.low,config->bass.count);memcpy(s->high,config->bass.high,config->bass.count);
+    s->config.bass.low=s->low;s->config.bass.high=s->high;
+    s->module_image=a.alloc(a.context,plan.module_file_size);
+    if(!s->module_image){r=ATARI8_MPT_LIMIT;goto fail;}
+    s->bank_image=a.alloc(a.context,plan.bank_file_size);
+    if(!s->bank_image){r=ATARI8_MPT_LIMIT;goto fail;}
+    size_t size;
+    r=atari8_mpt_module_image(module,plan.module_address,s->module_image,plan.module_file_size,&size);
+    if(r!=ATARI8_MPT_OK)goto fail;
+    r=atari8_mpt_parse(s->module_image,size,ATARI8_MPT_MD1,&s->module);if(r!=ATARI8_MPT_OK)goto fail;
+    r=atari8_mpt_bank_image(bank,plan.bank_page,s->bank_image,plan.bank_file_size,&size);if(r!=ATARI8_MPT_OK)goto fail;
+    r=atari8_mpt_bank_parse(s->bank_image,size,bank->variant,&s->bank);if(r!=ATARI8_MPT_OK)goto fail;
+    r=initialize(s,&s->playback);if(r!=ATARI8_MPT_OK)goto fail;
+    *out=s;return ATARI8_MPT_OK;
+fail:
+    atari8_mpt_md1_stream_close(s);return r;
+}
+static Atari8MptResult read_frames(const Atari8MptMd1Stream *s,Playback *p,
+    int16_t (*out)[2],size_t capacity,size_t *produced)
+{
+    *produced=0;if(!capacity)return ATARI8_MPT_OK;
+    if(p->status!=ATARI8_MPT_OK)return p->status;
+    const Atari8MptMd1StreamConfig *c=&s->config;
+    Atari8MptMd1PlaySchedule profile={{0,0,c->play_address,c->bass_low_address,
+        c->bass_high_address,c->refresh},{&s->bank,s->plan.bank_address},0};
+    while(!p->eof){
+        size_t n;Atari8MptResult r=atari8_mpt_pcm_read(&p->audio,out+*produced,capacity-*produced,&n);
+        *produced+=n;p->position+=n;
+        if(r!=ATARI8_MPT_OK&&r!=ATARI8_MPT_EOF){p->status=r;return r;}
+        if(*produced==capacity)return ATARI8_MPT_OK;
+        if(r==ATARI8_MPT_EOF){
+            Atari8MptMd1RunFrame frame;
+            r=atari8_mpt_md1_run_next(&p->run,&p->player,&p->audio,&c->bass,&profile,
+                c->guest_read,c->guest_context,&frame);
+            if(r==ATARI8_MPT_EOF){p->eof=true;break;}
+            if(r!=ATARI8_MPT_OK){p->status=r;return r;}
+        }
+    }
+    return ATARI8_MPT_EOF;
+}
+Atari8MptResult atari8_mpt_md1_stream_read(Atari8MptMd1Stream *s,
+    int16_t (*out)[2],size_t capacity,size_t *produced)
+{
+    if(produced)*produced=0;
+    if(!s||!produced||(capacity&&!out)||capacity>SIZE_MAX/sizeof(*out))return ATARI8_MPT_BAD_FORMAT;
+    return read_frames(s,&s->playback,out,capacity,produced);
+}
+uint64_t atari8_mpt_md1_stream_tell(const Atari8MptMd1Stream *s){return s?s->playback.position:0;}
+Atari8MptResult atari8_mpt_md1_stream_reset(Atari8MptMd1Stream *s)
+{
+    if(!s)return ATARI8_MPT_BAD_FORMAT;
+    Playback next;Atari8MptResult r=initialize(s,&next);if(r==ATARI8_MPT_OK)s->playback=next;return r;
+}
+Atari8MptResult atari8_mpt_md1_stream_seek(Atari8MptMd1Stream *s,uint64_t frame)
+{
+    if(!s)return ATARI8_MPT_BAD_FORMAT;
+    Playback next;Atari8MptResult r=initialize(s,&next);if(r!=ATARI8_MPT_OK)return r;
+    int16_t scratch[512][2];
+    while(next.position<frame){
+        uint64_t left=frame-next.position;size_t n;
+        r=read_frames(s,&next,scratch,left>512u?512u:(size_t)left,&n);
+        if(r!=ATARI8_MPT_OK&&r!=ATARI8_MPT_EOF)return r;
+        if(r==ATARI8_MPT_EOF&&next.position<frame)return ATARI8_MPT_OUT_OF_RANGE;
+    }
+    s->playback=next;return ATARI8_MPT_OK;
+}

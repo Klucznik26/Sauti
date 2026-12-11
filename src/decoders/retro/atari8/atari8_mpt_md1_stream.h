@@ -1,0 +1,54 @@
+#ifndef ATARI8_MPT_MD1_STREAM_H
+#define ATARI8_MPT_MD1_STREAM_H
+#include "atari8_mpt_md1_run.h"
+#include "atari8_mpt_load.h"
+typedef struct Atari8MptMd1Stream Atari8MptMd1Stream;
+typedef struct {
+    void *context;
+    void *(*alloc)(void *context,size_t size);
+    void (*free)(void *context,void *pointer);
+} Atari8MptMd1Allocator;
+typedef struct {
+    Atari8MptBassTable bass;
+    uint64_t call_limit,first_play_delay;
+    uint32_t rate;
+    unsigned start_position,scanlines;
+    uint16_t init_address,play_address,bass_low_address,bass_high_address;
+    Atari8MptEndPolicy end_policy;
+    bool ntsc,dc_block,nonlinear,refresh;
+    Atari8MptMd1GuestRead guest_read;
+    void *guest_context;
+} Atari8MptMd1StreamConfig;
+/* Private owning stream for the explicit MPT 2.4 MD1 callback profile.
+ * Copies/canonicalizes parsed module, bank and bass tables. Original images
+ * may be freed after success. No player binary, filesystem or default host
+ * profile. Standard placement reserves driver RAM below $0F00 and I/O/ROM
+ * from $D000; code/bass addresses must fit the former. INIT=PLAY+$6CA.
+ * INIT 0/3/2/5 is rendered silently, preserving hardware/fractional state;
+ * position zero starts at J7. first_play_delay is relative to that boundary,
+ * and scanlines (1..65535) is explicit, also on NTSC.
+ * Out-of-bank reads still require an external pure, deterministic callback
+ * of (context,address,absolute cycle). Its context and allocator context
+ * must outlive the stream; replay must not observe mutable external state.
+ * This does not reconstruct guest workspace/stack RAM. NULL never fills
+ * missing RAM with zero. Inputs/output must not alias. Open failures leave
+ * *out unchanged; allocation failure is LIMIT. NULL allocator uses malloc.
+ */
+Atari8MptResult atari8_mpt_md1_stream_open(Atari8MptMd1Stream **out,
+    const Atari8Mpt *module,const Atari8MptBank *bank,
+    const Atari8MptMd1StreamConfig *config,const Atari8MptMd1Allocator *allocator);
+void atari8_mpt_md1_stream_close(Atari8MptMd1Stream *s);
+/* Two samples per frame, second zero (mono). INIT frames are excluded.
+ * Partial output is valid on EOF or a sticky late error. Zero capacity is
+ * always a no-op on an open stream. Explicit STOP drains through K1 RTS;
+ * TRACK0 cuts at the sequence-end checkpoint, without fabricated tail/fade.
+ * A call limit remains LIMIT, never EOF. No inferred length/subsongs. */
+Atari8MptResult atari8_mpt_md1_stream_read(Atari8MptMd1Stream *s,
+    int16_t (*out)[2],size_t capacity,size_t *produced);
+uint64_t atari8_mpt_md1_stream_tell(const Atari8MptMd1Stream *s);
+/* Deterministic linear replay from INIT. Failed reset/seek preserves current
+ * playback, including queued interval/fractional phase and sticky status.
+ * Exactly EOF is seekable; beyond finite EOF returns OUT_OF_RANGE. */
+Atari8MptResult atari8_mpt_md1_stream_reset(Atari8MptMd1Stream *s);
+Atari8MptResult atari8_mpt_md1_stream_seek(Atari8MptMd1Stream *s,uint64_t frame);
+#endif

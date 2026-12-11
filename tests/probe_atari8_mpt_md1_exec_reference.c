@@ -4,6 +4,7 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_md1_exec.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_md1_run.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_load.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_md1_stream.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_init.h"
 #include "../src/decoders/retro/atari8/atari8_machine.h"
 #include "mpt_md1_fixture.h"
@@ -36,8 +37,34 @@ static void load(Atari8Machine *m,const uint8_t *p,size_t size)
 typedef struct {unsigned count;uint64_t cycle;uint16_t address;uint8_t value;} Write;
 static void observe(void *context,uint64_t cycle,uint16_t address,uint8_t value)
 {Write *w=context;++w->count;w->cycle=cycle;w->address=address;w->value=value;}
+typedef struct {uint64_t cycle;uint16_t address;uint8_t value;} GuestRead;
+static GuestRead *guest_reads;
+static size_t guest_count,guest_capacity;
+static bool record_guest,hash_pcm;
+static uint64_t expected_hash,expected_frames;
+static uint64_t hash_frame(uint64_t hash,const int16_t pcm[2])
+{for(unsigned i=0;i<2;++i){hash^=(uint16_t)pcm[i];hash*=UINT64_C(1099511628211);}return hash;}
 static bool guest(void *context,uint16_t address,uint64_t cycle,uint8_t *out)
-{Atari8Machine *m=context;(void)cycle;*out=m->ram[address];return true;}
+{
+    Atari8Machine *m=context;*out=m->ram[address];
+    if(record_guest){
+        if(guest_count==guest_capacity){size_t capacity=guest_capacity?guest_capacity*2u:256u;
+            GuestRead *next=realloc(guest_reads,capacity*sizeof *next);CHECK(next);guest_reads=next;guest_capacity=capacity;}
+        guest_reads[guest_count++]=(GuestRead){cycle,address,*out};
+    }
+    return true;
+}
+/* Replay only the original guest's out-of-bank byte reads. No observed
+ * callback timing or RANDOM drives the stream's scheduler. Pure lookup
+ * lets reset/seek reproduce the explicitly supplied guest-memory profile. */
+static bool recorded_guest(void *context,uint16_t address,uint64_t cycle,uint8_t *out)
+{
+    (void)context;size_t first=0,last=guest_count;
+    while(first<last){size_t mid=first+(last-first)/2u;
+        if(guest_reads[mid].cycle<cycle)first=mid+1u;else last=mid;}
+    if(first==guest_count||guest_reads[first].cycle!=cycle||guest_reads[first].address!=address)return false;
+    *out=guest_reads[first].value;return true;
+}
 static void compare(const Atari8MptMd1Exec *s,const Atari8Machine *m,unsigned step)
 {
     if(s->pc!=m->cpu.pc||s->cycle!=m->master_cycles||s->a!=m->cpu.a||s->x!=m->cpu.x||s->y!=m->cpu.y||
@@ -59,7 +86,9 @@ static void window(Atari8MptPcm *audio,Atari8Machine *m,Capture *c,uint64_t *tot
 {
     int16_t pcm[37][2];size_t count,index=0;Atari8MptResult r;
     do{r=atari8_mpt_pcm_read(audio,pcm,37,&count);CHECK(index+count<=c->count);
-        CHECK(!memcmp(pcm,c->frames+index,count*sizeof pcm[0]));index+=count;}while(r==ATARI8_MPT_OK);
+        CHECK(!memcmp(pcm,c->frames+index,count*sizeof pcm[0]));
+        if(hash_pcm){for(size_t i=0;i<count;++i)expected_hash=hash_frame(expected_hash,c->frames[index+i]);expected_frames+=count;}
+        index+=count;}while(r==ATARI8_MPT_OK);
     CHECK(r==ATARI8_MPT_EOF&&index==c->count&&audio->cycle==m->master_cycles);
     CHECK(!memcmp(&audio->core,&m->core,sizeof audio->core)&&!memcmp(&audio->pcm,&m->pcm,sizeof audio->pcm));
     *total+=index;c->count=0;c->writes=0;
@@ -75,6 +104,7 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
     for(unsigned random=0;random<2;++random)for(unsigned grid=0;grid<5;++grid)
     for(unsigned phase=0;phase<((grid==2u&&random&&refresh&&!ntsc)?114u:1u);++phase){
         if(real_music&&(!refresh||ntsc||random||grid!=4u))continue;
+        hash_pcm=false;record_guest=false;guest_count=0;
         uint8_t music[4096],bytes[8224];size_t ms=real_music?real_ms:mpt_md1_control_music(music,random!=0);
         size_t bs=real_bank?real_bs:mpt_md1_fixture_bank(bytes,2);
         const uint8_t *music_data=real_music?real_music:music,*bank_data=real_bank?real_bank:bytes;
@@ -108,6 +138,14 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
         Atari8MptBassTable bass={m->ram+sym[BASS_LOW],m->ram+sym[BASS_HIGH],256};
         Atari8MptMd1PlaySchedule profile={{0,0,(uint16_t)sym[PLAY],(uint16_t)sym[BASS_LOW],(uint16_t)sym[BASS_HIGH],refresh!=0},{&bank,(uint16_t)header_address},0};
         uint64_t reference_deadline=first,reference_period=(uint64_t)periods[grid]*114u;
+        Atari8MptMd1StreamConfig stream_config={0};stream_config.bass=bass;
+        stream_config.call_limit=real_music?1000u:64u;stream_config.first_play_delay=first-audio.cycle;
+        stream_config.rate=48000;stream_config.scanlines=periods[grid];stream_config.init_address=(uint16_t)sym[INIT];
+        stream_config.play_address=(uint16_t)sym[PLAY];stream_config.bass_low_address=(uint16_t)sym[BASS_LOW];
+        stream_config.bass_high_address=(uint16_t)sym[BASS_HIGH];stream_config.ntsc=ntsc!=0;
+        stream_config.dc_block=true;stream_config.nonlinear=random!=0;stream_config.refresh=refresh!=0;
+        stream_config.guest_read=recorded_guest;
+        hash_pcm=true;record_guest=true;expected_hash=UINT64_C(14695981039346656037);expected_frames=0;
         bool reference_stopped=false;
         for(unsigned step=0;;++step){
             CHECK(step<(real_music?25000000u:1000000u));Atari8MptMd1RunFrame predicted;uint16_t saved_pc=m->cpu.pc;uint8_t saved_sp=m->cpu.sp;
@@ -156,10 +194,24 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
             if(!run.sampler.returned)compare(&run.sampler,m,step);
             window(&audio,m,&capture,&total_frames);
         }
-        ++cases;free(m);
+        hash_pcm=false;record_guest=false;
+        Atari8MptMd1Stream *stream=NULL;
+        CHECK(atari8_mpt_md1_stream_open(&stream,&module,&bank,&stream_config,NULL)==ATARI8_MPT_OK);
+        uint64_t actual_hash=UINT64_C(14695981039346656037),actual_frames=0;
+        while(actual_frames<expected_frames){
+            int16_t pcm[37][2];size_t n;uint64_t left=expected_frames-actual_frames;
+            CHECK(atari8_mpt_md1_stream_read(stream,pcm,left>37u?37u:(size_t)left,&n)==ATARI8_MPT_OK&&n);
+            for(size_t i=0;i<n;++i){actual_hash=hash_frame(actual_hash,pcm[i]);}
+            actual_frames+=n;
+        }
+        CHECK(actual_hash==expected_hash&&atari8_mpt_md1_stream_tell(stream)==expected_frames);
+        int16_t tail[1][2];size_t n;
+        CHECK(atari8_mpt_md1_stream_read(stream,tail,1,&n)==(real_music?ATARI8_MPT_LIMIT:ATARI8_MPT_EOF)&&!n);
+        atari8_mpt_md1_stream_close(stream);++cases;free(m);
     }
+    free(guest_reads);guest_reads=NULL;guest_capacity=guest_count=0;
     CHECK(calls&&(real_music||(samples&&late)));unsigned pcs=seen_j5;for(unsigned i=0;i<136;++i)pcs+=seen[i];
-    printf("PASS: original MD1 automatic callback grid/PCM%s: %u configurations, %llu calls, %llu DAC writes, %llu exact frames, %llu delayed entries, %u callback PCs; cold native INIT, D8/D15, PAL/exact NTSC, raw/refresh, own RANDOM, preserving wrapper, instruction-boundary grid; fixture STOP or bounded real prefix; explicit profile, no pin-level IRQ/public decoder claim\n",
+    printf("PASS: original MD1 automatic callback grid/PCM%s: %u configurations, %llu calls, %llu DAC writes, %llu exact frames, %llu delayed entries, %u callback PCs; cold native INIT, D8/D15, PAL/exact NTSC, raw/refresh, own RANDOM, preserving wrapper, instruction-boundary grid; fixture STOP or bounded real prefix; owning stream PCM hash/EOF/LIMIT also verified with explicit guest-read trace; explicit profile, no pin-level IRQ/public decoder claim\n",
         real_music?" (bounded real module)":"",cases,(unsigned long long)calls,(unsigned long long)samples,(unsigned long long)total_frames,(unsigned long long)late,pcs);
 }
 

@@ -22,7 +22,7 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 | --- | --- | --- | --- |
 | MPT | `.mpt`, bez banku | Publiczny adapter z jawnym profilem: INIT/PLAY, własny RANDOM, PCM, reset, seek i jawny koniec | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam publiczny adapter; domyślny interwał 156 linii | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
-| MD1 + D15 | `.md1` + `.d15` | Prywatny pełny wykonawca pętli samplera i automatyczny profil PLAY na granicy instrukcji; własny RANDOM, WSYNC/refresh i PCM | Dobór standardowego profilu/ładowanie, własna pamięć gościa poza bankiem, pełne seek/reset/podutwory i adapter publiczny |
+| MD1 + D15 | `.md1` + `.d15` | Prywatny strumień z własnymi obrazami, reset/seek; pełny wykonawca samplera i jawny profil PLAY, własny RANDOM, WSYNC/refresh i PCM | Dobór standardowego profilu, własna pamięć gościa poza bankiem, podutwory i adapter publiczny; prywatny strumień ma reset/seek dla jawnego profilu |
 | MD1 + D8 | `.md1` + `.d8` | Ten sam wykonawca i profil callbacków; dwie instrukcje WSYNC na półbajt | Jak D15; pełne utwory, standardowy profil i adapter publiczny |
 | MD2 + D8 | `.md2` + `.d8` | Układ/bank, czasowane pary, natywny PLAY z własnym RANDOM i PCM, obie próbki oraz instrumenty 0/1 | Automatyczny harmonogram INIT/PLAY/IRQ, PCM całego utworu i publiczny adapter |
 | D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks całych utworów; ewentualny samodzielny odsłuch |
@@ -264,12 +264,13 @@ bez zmian.
    pętle i szerszy odbiór nagrań.
 3. Związać prywatny instrukcyjny MD1 i automatyczny profil PLAY z domyślnym
    ładowaniem/harmonogramem całego utworu. Planowanie mapy i kanonizacja
-   obrazów już działają jako prywatne komponenty; pozostaje właściciel wejść
-   i pamięci gościa. Odtwarzanie dwóch głosów MD2 ma
+   obrazów oraz właściciel wejść z reset/seek już działają prywatnie; pozostaje
+   rekonstrukcja pamięci gościa i domyślny profil. Odtwarzanie dwóch głosów MD2 ma
    oddzielne natywne komponenty; wymaga pełnej integracji. Nie zastępować
    brakujących banków ani brakujących odczytów pamięci ciszą/zerami.
 4. Rozszerzyć publiczny adapter MPT/MPD o pełną politykę podutworów/pętli,
-   a MD1/MD2 o publiczny adapter, dokładny seek/reset i własność par wejść.
+   a MD1/MD2 o publiczny adapter. MD1 ma prywatną własność par wejść i liniowy
+   seek/reset dla jawnego profilu; MD2 wymaga analogicznej integracji.
    Rozpoznawanie musi uwzględnić brak niezawodnego rozróżnienia wariantów
    w samych danych.
 5. Zweryfikować rzeczywiste utwory i niecodzienne warianty driverów dla
@@ -3204,3 +3205,60 @@ MD1/MD2, pełne seek/reset, podutwory i weryfikacja całych nagrań. Oba końce
 porównań PCM nadal współdzielą POKEY: oracle sprawdza sterowanie i czas,
 nie analogowy dźwięk sprzętu. CPU/POKEY/PCM i pozostałe cztery rodziny
 nie zmieniły się; równoległy Opus pozostaje poza tym etapem.
+
+
+### MD1: własność strumienia, reset i seek (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — prywatny strumień MD1 dla jawnego profilu, z kopiami wejść i liniowym reset/seek; domyślny profil, pamięć gościa i adapter publiczny nadal otwarte.</span>
+
+`atari8_mpt_md1_stream.h/.c` łączy plan mapy i kanonizację z wykonawcą
+instrukcji, natywnym PLAY i PCM. Strumień posiada kopie modułu, banku i tablic
+bass; pierwotne obrazy można zwolnić po otwarciu. Opcjonalny alokator obsługuje
+wszystkie trzy alokacje, także sprzątanie przy nieudanym otwarciu. Błąd
+alokacji daje LIMIT i zachowuje wskaźnik wyjściowy. Nie dodano binarnego
+playera, tablic ASAP ani nowej rodziny formatów.
+
+Otwarcie wykonuje i odrzuca PCM INIT 0/3/2/5, zachowując fazę sprzętu,
+ułamkową całkę i historię DC. Pozycja zero oznacza J7, nie początek INIT.
+Pierwszy termin jest podawany względem J7, a okres jawnie w liniach,
+również dla NTSC. Profil wymaga oryginalnego układu MPT 2.4 poniżej `$0F00`
+oraz jawnych adresów/tablic. Nie jest to jeszcze domyślny dyspozytor ASAP.
+
+Reset odtwarza początek bez nowych alokacji. Seek odtwarza od INIT do
+żądanej ramki, zachowując fragment aktualnej kolejki, stan instrumentów,
+rejestry samplera, RANDOM, fazę PCM i filtr DC. Koszt jest liniowy, bez
+cache. Nieudany seek nie zmienia dotychczasowego odtwarzania ani jego
+błędu. Dokładne EOF jest poprawnym celem, dalszy cel daje OUT_OF_RANGE.
+Zwracany prefiks pozostaje ważny także przy późnym błędzie; błąd jest trwały
+do reset/seek. Odczyt zerowej pojemności nie konsumuje stanu.
+
+Jawny STOP opróżnia kod do RTS K1. TRACK0 pozostaje wybraną polityką cięcia
+na checkpointcie końca sekwencji, bez sztucznego ogona ani wyciszania.
+Limit wywołań daje LIMIT, nigdy EOF. Pozycja startowa jest jawna;
+nie dodano automatycznego wykrywania podutworów ani długości.
+
+| Kontrola | Wynik / zakres |
+| --- | --- |
+| Własny strumień | 16 podstawowych konfiguracji, 137 859 ramek; D8/D15, PAL/dokładne NTSC, raw/refresh, miks liniowy/nieliniowy, aktywny paired-bass, zgodność chunków 1/37 i resetu. Wzorzec powstaje przed nadpisaniem wejściowych modułu, banku i tablic. |
+| Seek i końce | Początek, wnętrze, ostatnia ramka i dokładne EOF; porównanie PCM po seek z nieprzerwanym renderem. Nieudany seek za EOF lub do LIMIT zachowuje stan, co sprawdza następny odczyt. Osobne STOP, TRACK0 i wybór pozycji startowej 1. |
+| Odmowy | Każdy punkt alokacji, przepełnienie pierwszego terminu, nieobsługiwany układ kodu; późny LIMIT oraz rzeczywisty odczyt brakującej pamięci, bez podstawiania zer. |
+| Kontrole ujemne | Kompilujące się mutacje pozostawiające pożyczone tablice bass albo pomijające zastosowanie stanu po seek są wykrywane przez końcowy test. |
+| Sanitizery | Skupiona bramka MD1 z oryginałem i rzeczywistym prefiksem — PASS w NASM i portable pod ASan/UBSan/LSan; po wzmocnieniu fixture paired-bass ponownie przeszła sama jednostka strumienia w obu wariantach. |
+| Oryginał | Rozszerzony oracle porównuje skrót całego PCM po INIT z właścicielem strumienia w 306 profilach oraz dla ograniczonego rzeczywistego prefiksu MD1+D15 opisanego wyżej. Sprawdza też końcowe EOF/LIMIT. Brakujące odczyty RAM są zapisane z oryginalnego gościa i odtwarzane według adresu/cyklu, nie zastępują przewidywania callbacków ani RANDOM. |
+
+Pozostaje ważne ograniczenie: strumień nie rekonstruuje całego workspace
+ani stosu Atari. Odczyty poza bankiem wymagają jawnego, czystego callbacka
+z deterministycznym kontekstem ważnym aż do zamknięcia, także podczas
+powtórnego seek. Oracle z zapisem odczytów nie dowodzi samodzielności
+tej pamięci. Wspólny POKEY obu końców nadal nie stanowi wzorca analogowego.
+Nowy komponent jest prywatny i nie jest dołączony do publicznego adaptera
+MPT/MPD. MD2 wymaga własnej integracji. Sterowanie nowym strumieniem jest
+w C; obliczenia czasu i muzyki nadal wykonują istniejące odpowiednie jądra
+NASM/portable, bez mechanicznego przepisywania działającego C.
+
+Runner: `tests/run_atari8_mpt_md1_exec_tests.sh`, już część bramki MPT.
+Logi: `/tmp/sauti-md1-stream-final-{nasm,portable}.log` (z oryginałem)
+oraz `/tmp/sauti-md1-stream-{nasm,portable}.log` (końcowa próba własności
+z aktywnym paired-bass). Kontrole ujemne: `/tmp/sauti-md1-stream-{borrowed-bass,seek}-mutant.log`. Manifest: `/tmp/sauti-md1-stream-inputs.json`.
+Wspólne CPU/POKEY/PCM, SAP, RMT, LZSS POKEY, VGM POKEY i równoległy Opus
+pozostały poza zmianą; dla tej integracji nie powtarzano ich dużych macierzy.

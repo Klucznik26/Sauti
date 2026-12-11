@@ -1875,3 +1875,13 @@ ręczne przygotowanie wejść w próbie MD1. Zakres weryfikacji i ograniczenia
 opisuje [plan MPT](MPT_COMPLETENESS_PLAN.md#mptmd1md2-kanoniczne-obrazy-i-planowanie-pamięci-2026-12-11).
 Nie zmieniono SAP/RMT ani wspólnego CPU/POKEY/PCM; ich otwarte kwestie
 pozostają aktualne.
+
+
+### MD1: prywatny strumień z reset/seek (2026-12-11)
+
+Integracja właściciela modułu, banku i tablic z wykonawcą samplera ma już
+prywatny strumień, deterministyczny reset i liniowy seek. Zakres dowodów
+oraz jawne ograniczenia profilu i pamięci gościa zapisano w
+[planie MPT](MPT_COMPLETENESS_PLAN.md#md1-własność-strumienia-reset-i-seek-2026-12-11).
+Nie zmieniono SAP/RMT ani wspólnego CPU/POKEY/PCM; pozostają ich wcześniejsze
+otwarte kwestie i dowody z niezmienionych źródeł.

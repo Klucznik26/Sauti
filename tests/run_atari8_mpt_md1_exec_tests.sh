@@ -16,7 +16,8 @@ for kernel in atari8_cpu_clocks mpt_order mpt_pattern mpt_modulate mpt_envelope 
     esac
     objects="$objects $out/$kernel.o"
 done
-common="src/decoders/retro/atari8/atari8_mpt_load.c
+common="src/decoders/retro/atari8/atari8_mpt_md1_stream.c
+src/decoders/retro/atari8/atari8_mpt_load.c
 src/decoders/retro/atari8/atari8_mpt_md1_exec.c
 src/decoders/retro/atari8/atari8_mpt_md1_run.c
 src/decoders/retro/atari8/atari8_mpt_md1_play_pcm.c
@@ -38,6 +39,8 @@ src/decoders/retro/atari8/atari8_pcm.c"
 "$out/unit"
 "$CC" $flags tests/test_atari8_mpt_md1_run.c $common $objects -lm -o "$out/run"
 "$out/run"
+"$CC" $flags tests/test_atari8_mpt_md1_stream.c $common $objects -lm -o "$out/stream"
+"$out/stream"
 reference=${MPT_MD1_REFERENCE_DIR:-${MPT_REFERENCE_DIR:-}}
 if [ -n "$reference" ]; then
     "$CC" $flags tests/probe_atari8_mpt_md1_exec_reference.c $common \

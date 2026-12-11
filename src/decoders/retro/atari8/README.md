@@ -7290,3 +7290,17 @@ These components remain outside the public MPT/MPD adapter. Owned streams,
 guest workspace, standard MD1 scheduling, public MD1/MD2 and full seek/subsong
 acceptance remain open. Exact scope and results are in
 [the MPT plan](../../../../docs/MPT_COMPLETENESS_PLAN.md#mptmd1md2-kanoniczne-obrazy-i-planowanie-pamięci-2026-12-11).
+
+
+### Owning MD1 stream and replay seek (2026-12-11)
+
+Private `atari8_mpt_md1_stream` owns canonical module/bank images and bass
+tables, runs silent INIT and exposes PCM reads, reset and transactional
+linear seek for the explicit callback profile. Late errors retain the valid
+prefix and remain sticky; a call limit is not EOF. STOP drains K1, while
+TRACK0 is an explicit sequence-boundary cut. Pure deterministic external
+guest reads remain necessary outside the bank; no guest workspace or
+standard ASAP dispatcher is inferred. This is not a public MD1 decoder.
+
+Validation scope and remaining work are in
+[the MPT plan](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-własność-strumienia-reset-i-seek-2026-12-11).
