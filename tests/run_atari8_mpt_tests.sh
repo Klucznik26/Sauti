@@ -168,7 +168,7 @@ esac
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     tests/test_atari8_mpt_md1_clock.c src/decoders/retro/atari8/atari8_mpt.c \
     src/decoders/retro/atari8/atari8_mpt_md1.c \
-    src/decoders/retro/atari8/atari8_mpt_md1_clock.c -o "$out/md1-clock"
+    src/decoders/retro/atari8/atari8_mpt_md1_clock.c "$out/bus-clock.o" -o "$out/md1-clock"
 "$out/md1-clock"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
@@ -178,25 +178,25 @@ esac
     src/decoders/retro/atari8/atari8_mpt_md1_pcm.c \
     src/decoders/retro/atari8/atari8_core.c \
     src/decoders/retro/atari8/atari8_pokey.c \
-    src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/md1-pcm"
+    src/decoders/retro/atari8/atari8_pcm.c -lm "$out/bus-clock.o" -o "$out/md1-pcm"
 "$out/md1-pcm"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     tests/test_atari8_mpt_md1_resume.c src/decoders/retro/atari8/atari8_mpt.c \
     src/decoders/retro/atari8/atari8_mpt_md1.c \
-    src/decoders/retro/atari8/atari8_mpt_md1_clock.c -o "$out/md1-resume"
+    src/decoders/retro/atari8/atari8_mpt_md1_clock.c "$out/bus-clock.o" -o "$out/md1-resume"
 "$out/md1-resume"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     tests/test_atari8_mpt_md1_half.c src/decoders/retro/atari8/atari8_mpt.c \
     src/decoders/retro/atari8/atari8_mpt_md1.c \
-    src/decoders/retro/atari8/atari8_mpt_md1_clock.c -o "$out/md1-half"
+    src/decoders/retro/atari8/atari8_mpt_md1_clock.c "$out/bus-clock.o" -o "$out/md1-half"
 "$out/md1-half"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     tests/test_atari8_mpt_md1_byte.c src/decoders/retro/atari8/atari8_mpt.c \
     src/decoders/retro/atari8/atari8_mpt_md1.c \
-    src/decoders/retro/atari8/atari8_mpt_md1_clock.c -o "$out/md1-byte"
+    src/decoders/retro/atari8/atari8_mpt_md1_clock.c "$out/bus-clock.o" -o "$out/md1-byte"
 "$out/md1-byte"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
@@ -353,7 +353,7 @@ esac
     src/decoders/retro/atari8/atari8_mpt_sequence.c src/decoders/retro/atari8/atari8_mpt_control_clock.c \
     src/decoders/retro/atari8/atari8_mpt_md1.c src/decoders/retro/atari8/atari8_mpt_md1_player.c \
     src/decoders/retro/atari8/atari8_mpt_instrument.c src/decoders/retro/atari8/atari8_mpt_envelope.c \
-    "$out/order-kernel.o" "$out/pattern-kernel.o" "$out/modulate.o" "$out/envelope-kernel.o" -o "$out/md1-control-clock"
+    "$out/order-kernel.o" "$out/pattern-kernel.o" "$out/modulate.o" "$out/envelope-kernel.o" "$out/bus-clock.o" -o "$out/md1-control-clock"
 "$out/md1-control-clock"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \

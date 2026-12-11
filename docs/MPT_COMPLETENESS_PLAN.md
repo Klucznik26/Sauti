@@ -2901,3 +2901,66 @@ wycieków. Obie wersje potwierdzają 839489 ramek ciągłego PCM w bazowym
 układzie; dwie dodatkowe relokacje sprawdzono końcową sondą NASM.
 Składnia skryptu i `git diff --check` bez błędów. Równoległy Opus poza
 zakresem tego etapu i commitem.
+
+
+### MD1: ciągły sampler z odświeżaniem ANTIC (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — prywatny zegar nieprzerwanego samplera i odsłuch pojedynczej próbki z opcjonalnym headless refresh.</span>
+
+`atari8_mpt_md1_clock_open_timed` uwzględnia postoje odświeżania w slotach
+25,29,…,57 linii ANTIC, używając istniejącego jądra NASM
+`sauti_atari8_cpu_clocks` (z odpowiednikiem PORTABLE). Dotychczasowe `open`
+zachowuje profil bez refresh. Zegar obejmuje początek J7, obie połówki
+bajtów, przejścia stron, pusty slot i końcowy RTS. Nowe
+`atari8_mpt_md1_pcm_open_timed` udostępnia ten profil w prywatnym odsłuchu
+próbki; seek/reset zachowuje wybór i odtwarza stan od czystego początku.
+Nie przepisywano działającego C na asembler; nowa warstwa korzysta
+z istniejącego jądra obliczania zegarów.
+
+Oracle ujawnił dwie granice: refresh może zużyć wolny cykl po WSYNC,
+a opóźnienie powtarza się przy górnych połówkach kolejnych bajtów D15,
+nie tylko przy pierwszym zapisie. Górna połówka może kończyć się w fazie
+110 zamiast 109, dolna wraca do 109; wejście po zmianie strony ma osobną
+ścieżkę. Dlatego zegar wyznacza każdy następny zapis przez odcinek CPU
+i oczekiwanie WSYNC, zamiast przyjmować stały odstęp DAC dla D15.
+Stan/wyjście pozostają atomowe przy odmowie i przepełnieniu czasu.
+
+Obowiązkowy test zegara obejmuje 2 801 664 zapisy, wszystkie 114 faz,
+D8/D15, cztery kanały i próbki jedno-/dwustronicowe z/bez refresh.
+Dwa jawne wektory D15 utrwalają fazy graniczne; test obejmuje również
+puste wywołania i przepełnienie czasu. Test PCM daje 192 konfiguracje /
+689 068 ramek z osobnym skalarnym śladem poziomów, PAL/dokładnym NTSC,
+8/44,1/48/192 kHz, DC, seek/reset i EOF. Dwie kontrolne mutacje —
+nieuwzględnienie refresh przed wolnym odczytem WSYNC oraz przywrócenie
+stałego odstępu — zawodzą na asercji rzeczywistych czasów DAC.
+
+Oryginalny player MPT sprawdza 2048 burstów / 884 736 czasowanych zapisów
+oraz 192 przypadki / 689 084 dokładne ramki PCM, łącznie dla obu profili.
+Weryfikowane są wartości i kolejność zapisów, czas RTS i końcowy
+POKEY/integrator. Sonda wykonuje oryginalny kod CPU; oba renderery nadal
+używają wspólnego modelu POKEY/PCM. To niezależny wzorzec wykonania playera,
+nie pomiar analogowego sprzętu Atari. Użyty `mpt.obx` ma SHA-256
+`f77c242313282af0383be8887a2cbea4b7f2a4560c1e65f95da31b6c8a9cb4ab`;
+plik pozostaje lokalnym wejściem opcjonalnego oracle.
+
+**Granica:** nowy profil dotyczy nieprzerwanego samplera/odsłuchu.
+Checkpointy interwencji są w nim niedostępne, a ciągły bridge
+INIT/sampler/PLAY nadal odrzuca refresh. Odbiór jego odświeżanych wznowień,
+automatycznych przerwań/wywołań, publicznych MD1/MD2, całych podutworów
+i ich końców pozostaje otwarty. Nie promowano eksperymentalnych flag POKEY,
+nie zmieniono wspólnych CPU/POKEY/PCM ani innych rodzin Atari.
+
+
+Walidacja etapu: pełne bramki NASM i PORTABLE MPT z oryginalnymi MD1
+i MD2 — PASS pod ASan/UBSan i kontrolą wycieków. Obie wersje potwierdzają
+nowe czasy DAC, PCM i zachowanie profilu przy seek/reset. Pełne bramki SAP, RMT, LZSS POKEY i VGM POKEY — PASS. Dodatkowe
+oryginalne kontrole SAP fastirqst/slowinit/fastdispatch — PASS po wskazaniu
+właściwych wejść: odpowiednio Acid800 `pokey_timertiming.xex`, AcidSAP
+`pokey_inittiming.sap` i `pokey_irqtiming.sap`. Wcześniejsze ręczne wskazanie
+innego pliku zostało odrzucone przez strażnika formatu/układu przed pomiarem;
+nie był to wynik wykonania testu IRQ. Obie relokacje MD1 ORG $05c2/$05eb
+przechodzą pełny oracle, również nowy profil refresh.
+Logi: `/tmp/sauti-md1-refresh-final-{nasm,portable}.log`,
+`/tmp/sauti-md1-refresh-four.log`, `/tmp/sauti-md1-refresh-reloc-{05c2,05eb}.log`
+i `/tmp/sauti-md1-refresh-acid-{fast,slow,dispatch}.log`.
+Równoległe prace Opus pozostają poza tym etapem i commitem.

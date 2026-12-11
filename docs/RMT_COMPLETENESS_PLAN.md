@@ -1595,3 +1595,16 @@ fastirqst/slowinit/fastdispatch — PASS pod ASan/UBSan i kontrolą wycieków.
 Dodatkowo 24 przypadki RMT dały 3072 zgodne migawki z oryginalnym playerem
 oraz 24 wejścia publicznego PCM/seek. `git diff --check` dla plików etapu
 bez błędów. Równoległe zmiany Opus pozostawiono poza tym etapem.
+
+
+### MD1: odświeżany sampler, dalsza regresja pięciu rodzin (2026-12-11)
+
+Prywatny zegar nieprzerwanego samplera MD1 oraz odsłuch pojedynczej próbki
+obsługują opcjonalne odświeżanie ANTIC. Wykonanie oryginału ujawniło
+powtarzające się przesunięcie górnych zapisów D15 przez interakcję
+refresh/WSYNC. Zakres, wyniki i nadal otwarte odświeżane wznowienia PLAY
+mają jedno źródło w
+[planie MPT](MPT_COMPLETENESS_PLAN.md#md1-ciągły-sampler-z-odświeżaniem-antic-2026-12-11).
+SAP i RMT przeszły swoje pełne bramki, podobnie LZSS POKEY i VGM POKEY;
+SAP sprawdzono również oryginalnymi testami fastirqst/slowinit/fastdispatch.
+Nie zmieniono wspólnego CPU/POKEY/PCM ani statusu ukończenia tych rodzin.

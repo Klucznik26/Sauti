@@ -27,6 +27,10 @@ typedef struct {
 Atari8MptResult atari8_mpt_md1_pcm_open(Atari8MptMd1Pcm *s,
     const Atari8Mpt *module,const Atari8MptBank *bank,uint8_t note,unsigned channel,
     uint32_t rate,bool ntsc,bool dc_block);
+/* Same audition with optional headless refresh. Seek retains this profile. */
+Atari8MptResult atari8_mpt_md1_pcm_open_timed(Atari8MptMd1Pcm *s,
+    const Atari8Mpt *module,const Atari8MptBank *bank,uint8_t note,unsigned channel,
+    uint32_t rate,bool ntsc,bool dc_block,bool refresh);
 Atari8MptResult atari8_mpt_md1_pcm_next(Atari8MptMd1Pcm *s,int16_t out[2]);
 Atari8MptResult atari8_mpt_md1_pcm_seek(Atari8MptMd1Pcm *s,uint64_t position);
 #endif

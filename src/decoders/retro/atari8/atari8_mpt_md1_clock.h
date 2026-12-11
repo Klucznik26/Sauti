@@ -6,7 +6,7 @@ typedef struct {
     uint64_t next_cycle,finish_cycle,remaining;
     uint64_t boundary_cycle;
     uint16_t period;
-    bool boundary_valid;
+    bool boundary_valid,refresh;
     uint64_t half_cycle,tail_next_cycle,byte_cycle;
     bool half_valid,fresh_entry,tail_pending,tail_fresh,byte_valid;
     uint8_t tail_y;
@@ -32,6 +32,14 @@ typedef struct {
  * before open succeeds. No allocation, I/O or changes to shared sound code. */
 Atari8MptResult atari8_mpt_md1_clock_open(Atari8MptMd1Clock *s,
     const Atari8MptMd1 *stream,uint64_t entry_cycle);
+/* Optional headless ANTIC refresh (slots 25,29,...,57). Uses the shared
+ * CPU-clock kernel for the first burst prefix and WSYNC bus accesses.
+ * D15 may lose the free read to refresh: upper DAC writes can end at
+ * h=110; lower writes re-lock to h=109. Per-half timing includes page ends.
+ * Fresh uninterrupted bursts only: intervention checkpoints are unavailable
+ * in this profile until their refreshed resume paths are modeled. */
+Atari8MptResult atari8_mpt_md1_clock_open_timed(Atari8MptMd1Clock *s,
+    const Atari8MptMd1 *stream,uint64_t entry_cycle,bool refresh);
 Atari8MptResult atari8_mpt_md1_clock_next(Atari8MptMd1Clock *s,
     Atari8MptMd1 *stream,Atari8MptMd1TimedFrame *out);
 /* After a complete byte, report the next J7 entry (after INY and any page

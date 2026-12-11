@@ -7184,3 +7184,19 @@ checking with original MD1 and refreshed MD2 split/PLAY/PCM. Both confirm
 839489 continuous frames in the base layout; the final NASM probe also
 passes both extra relocations. Shell syntax and `git diff --check` pass.
 Parallel Opus changes are excluded from this stage and commit.
+
+
+### MD1 uninterrupted sampler with headless refresh (2026-12-11)
+
+Private `atari8_mpt_md1_clock_open_timed` adds optional ANTIC refresh to
+fresh uninterrupted D8/D15 bursts, using the existing NASM CPU-clock kernel.
+The model covers WSYNC's free read being consumed by refresh, per-half D15
+write timing, page transitions and RTS. Private sample PCM audition exposes
+the same option; seek retains it. Existing entry points stay raw-clock.
+Original player execution verifies write edges and exact sample PCM.
+Coverage counts, oracle identity and limitations are recorded in
+[the MPT plan](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-ciągły-sampler-z-odświeżaniem-antic-2026-12-11).
+Refreshed intervention checkpoints, continuous INIT/sampler/PLAY refresh,
+automatic IRQ scheduling and public MD1/MD2 remain open. This is not analog
+hardware conformance. Shared CPU/POKEY/PCM and other format families are
+unchanged.
