@@ -7140,3 +7140,47 @@ real barymag.md1/D15: 1000 calls / 25800 frames. Each 256-phase matrix
 confirms 34816 calls / 972531 exact frames, 320512 timed writes and 22528
 RANDOM reads. Shell syntax and `git diff --check` pass. Other families,
 shared CPU/POKEY/PCM and parallel Opus changes are outside this stage.
+
+### MD1 continuous INIT/sampler/PLAY bridge (2026-12-11)
+
+Private `atari8_mpt_md1_stream_pcm` queues native INIT 5 through J7 entry,
+individual DAC writes and final RTS tails, parks at all seven instruction
+checkpoints and resumes around native PLAY in one transaction. It derives
+pending WSYNC entry RDY and the final trigger/cancel/keep action itself.
+Old X/Y, loaded A, in-flight writes after STOP and empty-trigger guest reads
+retain the existing clock semantics. Failed PLAY/queue/resume preserves
+player, clock, audio and output together. `loop` queues the original mode-1
+K1 backedge/JSR, including branch relocation, then parks at the next J7.
+Every interval must be drained before proceeding. No allocation, CPU or
+imported hardware/RANDOM/PCM phase is required.
+
+Mandatory coverage: 14 D8/D15/checkpoint configurations, 112 resumes and
+112 K1 loops; STOP tails, EOF, queue ownership and atomic late queue errors.
+The original-player oracle adds 168 continuous cold-reset configurations:
+INIT 0/3/2/5, explicit PLAY between sampler checkpoints, first sample/page-end,
+STOP, PAL/exact NTSC, 8/44.1/192 kHz, ordinary/RANDOM and linear/nonlinear.
+It compares every PCM interval and final POKEY/integrator without hardware
+seeds or observed read/timestamp inputs. Exact NTSC is configured on both
+cold integrators rather than using the machine's rounded default.
+
+This is continuous playback at explicit host-managed checkpoints, not an
+automatic hardware IRQ scheduler. The host preserves A/X/Y/P around PLAY;
+mode must remain MD1 for K1 looping. All refresh is explicitly unsupported
+by this bridge until refreshed MD1 sampler checkpoints exist. Automatic
+IRQ/call scheduling, public MD1/MD2 adapters and complete song seek/reset,
+subsong/end acceptance remain open. Both oracle paths share POKEY/PCM, so
+this does not establish independent analog hardware fidelity. Shared sound
+code, other Atari families and parallel Opus changes remain outside scope.
+
+Final continuous original-code comparison: base layout, 168 configurations /
+2856 PLAY calls / 87528 DAC writes / 839489 exact frames; ORG $05c2,
+839566 frames; ORG $05eb, 839520 frames with the same case/call/write counts.
+Relocations cover both K1 branch durations and changed PLAY page crossings.
+Mandatory tests also cover two late missing-byte refusals/retries after
+empty triggers and PLAY EOF retaining the parked checkpoint.
+
+Validation: full NASM/PORTABLE MPT gates pass under ASan/UBSan/leak
+checking with original MD1 and refreshed MD2 split/PLAY/PCM. Both confirm
+839489 continuous frames in the base layout; the final NASM probe also
+passes both extra relocations. Shell syntax and `git diff --check` pass.
+Parallel Opus changes are excluded from this stage and commit.

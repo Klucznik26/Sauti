@@ -2844,3 +2844,60 @@ RDY; barymag.md1/D15 daje 1000 wywołań / 25800 ramek. Obie macierze
 256 faz potwierdzają po 34816 wywołań / 972531 dokładnych ramek,
 320512 czasowanych zapisów i 22528 odczytów RANDOM. Składnia skryptu
 oraz `git diff --check` bez błędów. Równoległy Opus poza commitem.
+
+### MD1: ciągłe INIT/sampler/PLAY i atomowe wznowienia (2026-12-11)
+
+Prywatny `atari8_mpt_md1_stream_pcm` spina dotychczasowe zegary i kolejkę
+PCM bez diagnostycznych seedów. INIT 5 wykonuje natywne wyłączenie aktywności
+samplera, dobiera D8/D15 z banku i zatrzymuje przed pierwszym opcode J7.
+`next` kolejkuje pojedynczy DAC lub końcowy ogon do RTS, `park` zatrzymuje
+na jednym z siedmiu checkpointów: J7, po górnym STA, po LDA, po ORA,
+po pierwszym patchu WSYNC/NOP, po drugim WSYNC, po dolnym STA. Każdy
+przedział trzeba opróżnić przed następną operacją.
+
+`play` pobiera własne RANDOM, wylicza postój wejściowy z oczekującego WSYNC,
+wykonuje kontroler i wznawia sampler zgodnie z końcowym trigger/cancel/keep.
+Uwzględnia stary X/Y i bajt już załadowany przed PLAY; STOP może pozostawić
+jeden zapis DAC w locie. Dopiero powodzenie wznowienia i kolejki zatwierdza
+player, zegar, audio oraz wynik. Brak dokładnego bajtu dla niemapowanego
+odczytu po pustym triggerze pozostaje jawną odmową, nie sztucznym zerem.
+`loop` modeluje odczyt trybu, skok K1 z ewentualnym przekroczeniem strony
+oraz JSR po zakończonym J7 i parkuje na następnym wejściu. Wymaga dalszego
+trybu MD1; nie modeluje przełączenia do innego trybu przez obcy kod.
+
+Obowiązkowy test bez zewnętrznych plików przechodzi 14 konfiguracji D8/D15
+× siedem checkpointów, w tym 112 wznowień i 112 przejść K1. Sprawdza
+własność kolejki, STOP/ogon/EOF i odmowy bez zmiany wszystkich obiektów,
+również przy limicie PCM po przeliczeniu PLAY lub kroku samplera.
+Oracle oryginału dodaje 168 ciągłych konfiguracji D8/D15, PAL/dokładne NTSC,
+8/44,1/192 kHz, zwykłych/RANDOM instrumentów i miksu liniowego/nieliniowego.
+Prowadzi obie strony od zimnego resetu przez natywne plany INIT 0/3/2/5,
+przeplatane PLAY i sampler, pełny pierwszy sample/page-end oraz STOP.
+Porównuje każdy przedział PCM i końcowy stan POKEY/integratora, bez kopiowania
+sprzętu, fazy PCM, obserwowanych RANDOM ani czasów magistrali z CPU do modelu.
+Dla NTSC oba zimne integratory są jawnie inicjalizowane dokładnym zegarem;
+domyślny zaokrąglony zegar maszyny nie jest właściwym wzorcem tego profilu.
+
+To ciągła ścieżka przy **jawnych checkpointach i wywołaniach hosta**.
+Host zachowuje A/X/Y/P wokół PLAY; nie jest to dowód automatycznego wejścia
+IRQ w dowolnym miejscu programu. Cały refresh jest w tym bridge jawnie
+odrzucany do czasu odświeżanych checkpointów MD1. Nadal pozostają harmonogram
+rzeczywistych przerwań/wywołań, publiczne MD1/MD2, odbiór seek/reset,
+podutworów i końców utworów oraz szersza zgodność sprzętowa POKEY.
+Nowa warstwa koordynuje istniejące jądra NASM; nie przepisuje działającego C.
+Wspólne CPU/POKEY/PCM, SAP, RMT i pozostałe rodziny bez zmian.
+
+Końcowe porównanie ciągłego PCM z oryginałem: układ bazowy — 168 konfiguracji,
+2856 PLAY, 87528 zapisów DAC i 839489 dokładnych ramek; ORG $05c2 — 839566
+ramek; ORG $05eb — 839520 ramek, przy tych samych liczbach konfiguracji,
+wywołań i zapisów. Relokacje sprawdzają oba czasy skoku K1 oraz zmienione
+strony PLAY. Test obowiązkowy sprawdza dodatkowo dwie późne odmowy po pustym
+triggerze bez bajtu guest RAM, skuteczne ponowienie z tym bajtem i PLAY EOF
+pozostawiające checkpoint zaparkowany.
+
+Walidacja końcowa: pełne bramki MPT z NASM i PORTABLE, oryginalnym MD1
+oraz odświeżanym split/PLAY/PCM MD2 — PASS pod ASan/UBSan i kontrolą
+wycieków. Obie wersje potwierdzają 839489 ramek ciągłego PCM w bazowym
+układzie; dwie dodatkowe relokacje sprawdzono końcową sondą NASM.
+Składnia skryptu i `git diff --check` bez błędów. Równoległy Opus poza
+zakresem tego etapu i commitem.

@@ -6,6 +6,7 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_instrument_clock.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_control_clock.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_md1_play_pcm.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_md1_stream_pcm.h"
 #include "../src/decoders/retro/atari8/atari8_machine.h"
 #include "mpt_md1_fixture.h"
 #include <stdio.h>
@@ -450,6 +451,92 @@ static void run_pcm(const uint8_t *player,size_t player_size,const uint8_t *byte
     CHECK(atari8_mpt_md1_pcm_next(&native,out)==ATARI8_MPT_EOF && out[0]==1234 && out[1]==-2345);
     pcm_frames+=comparison.frames; ++pcm_cases; free(m);
 }
+static uint64_t continuous_frames,continuous_calls,continuous_writes;
+static unsigned continuous_cases;
+static void stream_window(Atari8MptPcm *audio,Atari8Machine *m,PlayPcm *capture)
+{
+    size_t total=0,n;int16_t frames[37][2];Atari8MptResult r;
+    do{r=atari8_mpt_pcm_read(audio,frames,37,&n);CHECK(total+n<=capture->count);
+        CHECK(!memcmp(frames,capture->frames+total,n*sizeof frames[0]));total+=n;}while(r==ATARI8_MPT_OK);
+    CHECK(r==ATARI8_MPT_EOF&&total==capture->count&&audio->cycle==m->master_cycles);
+    if(memcmp(&audio->core,&m->core,sizeof m->core)||memcmp(&audio->pcm,&m->pcm,sizeof m->pcm)){
+        fprintf(stderr,"continuous state cycle=%llu pc=%04x core=%d pcm=%d\n",(unsigned long long)m->master_cycles,m->cpu.pc,
+            memcmp(&audio->core,&m->core,sizeof m->core),memcmp(&audio->pcm,&m->pcm,sizeof m->pcm));
+        const unsigned char *a=(const unsigned char *)&audio->core,*b=(const unsigned char *)&m->core;
+        for(size_t i=0;i<sizeof m->core;++i)if(a[i]!=b[i]){fprintf(stderr,"core byte %zu native=%u original=%u\n",i,a[i],b[i]);break;}
+        CHECK(false);
+    }
+    continuous_frames+=total;capture->count=0;
+}
+static void stream_until(Atari8Machine *m,uint64_t cycle)
+{
+    while(m->master_cycles<cycle)CHECK(atari8_machine_step(m)==ATARI8_MACHINE_OK);
+    CHECK(m->master_cycles==cycle);
+}
+/* Continuous hardware/integrator from cold reset and native INIT plans.
+ * CPU registers are preserved by the test host around explicit callbacks;
+ * this deliberately does not pretend to be an automatic hardware IRQ grid. */
+static void run_stream_pcm(const uint8_t *code,size_t code_size,Atari8MptVariant variant,
+    Atari8MptMd1PcmPoint point,uint32_t rate,bool ntsc,bool random)
+{
+    uint8_t music[4096],bytes[8224];size_t ms=mpt_md1_control_music(music,random),bs=mpt_md1_fixture_bank(bytes,2);
+    Atari8Mpt module;Atari8MptBank bank;Atari8MptMd1Player player;Atari8MptPcm audio;Atari8MptMd1PcmStream stream;
+    CHECK(atari8_mpt_parse(music,ms,ATARI8_MPT_MD1,&module)==ATARI8_MPT_OK);
+    CHECK(atari8_mpt_bank_parse(bytes,bs,variant,&bank)==ATARI8_MPT_OK);
+    CHECK(atari8_mpt_md1_player_open(&player,&module,&bank,0,64)==ATARI8_MPT_OK);
+    CHECK(atari8_mpt_pcm_open(&audio,rate,ntsc,true,random)==ATARI8_MPT_OK);
+    Atari8Machine *m=calloc(1,sizeof *m);CHECK(m);PlayPcm capture={0};
+    CHECK(atari8_machine_init(m,ntsc,false,rate,true,capture_play_pcm,&capture));m->nonlinear_mix=random;
+    if(ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m->pcm,rate,1,true));
+    load_player(m,code,code_size);CHECK(atari8_machine_load(m,module.load_address,music+6,ms-6));
+    CHECK(atari8_machine_load(m,0x3000,bytes,32));
+    for(unsigned i=0;i<bank.count;++i)CHECK(atari8_machine_load(m,bank.samples[i].address,bank.samples[i].data,bank.samples[i].size));
+    const unsigned commands[]={0,3,2};
+    for(unsigned i=0;i<3;++i){
+        unsigned cmd=commands[i];m->cpu.a=(uint8_t)cmd;
+        m->cpu.x=cmd==3?0x30:(cmd==0?(uint8_t)(module.load_address>>8):0);
+        m->cpu.y=cmd==0?(uint8_t)module.load_address:0;
+        if(cmd==3){Atari8MptSamplerInitFrame frame;CHECK(atari8_mpt_sampler_init_queue(&audio,3,m->cpu.x,
+            (uint16_t)symbols[INIT],audio.cycle,false,&frame)==ATARI8_MPT_OK);}
+        else{Atari8MptInitFrame frame;CHECK(atari8_mpt_init_queue(&audio,cmd,module.load_address,
+            (uint16_t)symbols[INIT],audio.cycle,&frame)==ATARI8_MPT_OK);}
+        CHECK(atari8_machine_call(m,(uint16_t)symbols[INIT],200000)==ATARI8_MACHINE_OK);stream_window(&audio,m,&capture);
+    }
+    Atari8MptSamplerInitFrame init;
+    CHECK(atari8_mpt_md1_stream_pcm_init(&stream,&player,&audio,(uint16_t)symbols[INIT],audio.cycle,&init)==ATARI8_MPT_OK);
+    (void)start_stream(m);m->cpu.pc=(uint16_t)symbols[INIT];m->cpu.a=5;m->cpu.x=variant==ATARI8_MPT_D15?1:0;m->cpu.y=0;
+    stream_until(m,init.end_cycle);CHECK(m->cpu.pc==symbols[STREAM]);stream_window(&audio,m,&capture);
+    Atari8MptBassTable bass={m->ram+symbols[BASS_LOW],m->ram+symbols[BASS_HIGH],256};
+    bool stopped=false,page_tested=false;
+    for(unsigned call=0;!stopped;++call){
+        CHECK(call<64);Atari8Cpu saved=m->cpu;Atari8MptMd1PlayFrame frame;
+        Atari8MptMd1PlaySchedule schedule={{audio.cycle,0,(uint16_t)symbols[PLAY],(uint16_t)symbols[BASS_LOW],
+            (uint16_t)symbols[BASS_HIGH],false},{&bank,0x3000},0};
+        uint8_t unmapped=m->ram[(uint8_t)stream.clock.expected.position];
+        CHECK(atari8_mpt_md1_stream_pcm_play(&stream,&player,&audio,&bass,&schedule,&unmapped,&frame)==ATARI8_MPT_OK);
+        CHECK(atari8_machine_call(m,(uint16_t)symbols[PLAY],200000)==ATARI8_MACHINE_OK);
+        CHECK(m->cpu.sp==saved.sp);m->cpu.pc=saved.pc;m->cpu.a=saved.a;m->cpu.x=saved.x;m->cpu.y=saved.y;m->cpu.p=saved.p;
+        stream_window(&audio,m,&capture);++continuous_calls;stopped=frame.frame.music.control.stopped;
+        unsigned minimum=!page_tested&&player.sampler.active?511u:1u;page_tested|=player.sampler.active;
+        for(unsigned step=0;;++step){
+            CHECK(step<2048);Atari8MptMd1PcmSlice slice;
+            Atari8MptResult r=atari8_mpt_md1_stream_pcm_next(&stream,&player,&audio,&slice);
+            if(r==ATARI8_MPT_EOF){
+                CHECK(!stream.clock.remaining&&m->master_cycles==stream.clock.finish_cycle);
+                if(stopped)break;
+                uint64_t cycle;CHECK(atari8_mpt_md1_stream_pcm_loop(&stream,&player,&audio,(uint16_t)symbols[INIT],&cycle)==ATARI8_MPT_OK);
+                stream_until(m,cycle);CHECK(m->cpu.pc==symbols[STREAM]);stream_window(&audio,m,&capture);break;
+            }
+            CHECK(r==ATARI8_MPT_OK);continuous_writes+=slice.has_write;stream_until(m,slice.end_cycle);stream_window(&audio,m,&capture);
+            if(!stopped&&slice.has_write&&step+1u>=minimum){
+                uint64_t cycle;r=atari8_mpt_md1_stream_pcm_park(&stream,&player,&audio,point,&cycle);
+                if(r==ATARI8_MPT_OK){stream_until(m,cycle);stream_window(&audio,m,&capture);break;}
+                CHECK(r==ATARI8_MPT_UNSUPPORTED||r==ATARI8_MPT_EOF);
+            }
+        }
+    }
+    ++continuous_cases;free(m);
+}
 /* Fast row fixtures restore a positive timer before their final note so
  * the explicit stop is reached, instead of testing a 256-call timer wrap. */
 static size_t finish_fast_fixture(uint8_t music[4096],size_t size)
@@ -495,6 +582,11 @@ int main(int argc,char **argv)
             run_music(player,player_size,music,music_size,bytes,bank_size,(Atari8MptVariant)variant,128,0);
         }
     } else {
+        const uint32_t stream_rates[]={8000,44100,192000};
+        for(unsigned variant=ATARI8_MPT_D8;variant<=ATARI8_MPT_D15;++variant)
+        for(unsigned point=ATARI8_MD1_PCM_J7;point<=ATARI8_MD1_PCM_BYTE;++point)
+        for(unsigned rate=0;rate<3;++rate)for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned random=0;random<2;++random)
+            run_stream_pcm(player,player_size,(Atari8MptVariant)variant,(Atari8MptMd1PcmPoint)point,stream_rates[rate],ntsc!=0,random!=0);
         uint8_t bytes[8224];
         for (unsigned count=2;count<=16;count+=14) for (unsigned variant=ATARI8_MPT_D8;variant<=ATARI8_MPT_D15;++variant) {
             size_t size=mpt_md1_fixture_bank(bytes,count);
@@ -574,5 +666,6 @@ int main(int argc,char **argv)
     printf("PASS: original MD1 native PLAY entry RDY: %llu pending windows, %llu stall cycles; derived from native sampler checkpoints\n",(unsigned long long)play_stalls,(unsigned long long)play_stall_cycles);
     printf("PASS: original MD1 write tail: %llu calls, %llu timed writes; all POKEY edges and RTS predicted before CPU, owner suppression and STOP\n",(unsigned long long)tail_calls,(unsigned long long)tail_writes);
     printf("PASS: original MD1 native PLAY PCM: %llu calls, %llu exact frames; own timed RANDOM/write/RTS, diagnostic hardware seed per call, no whole-song claim\n",(unsigned long long)tail_calls,(unsigned long long)play_pcm_frames);
+    if(continuous_cases)printf("PASS: original MD1 continuous INIT/sampler/PLAY PCM: %u configurations, %llu calls, %llu DAC writes, %llu exact frames; cold native INIT, all seven checkpoints, own RANDOM/RDY, no CPU hardware seeds or automatic IRQ claim\n",continuous_cases,(unsigned long long)continuous_calls,(unsigned long long)continuous_writes,(unsigned long long)continuous_frames);
     free(player); return 0;
 }
