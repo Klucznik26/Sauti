@@ -263,7 +263,9 @@ bez zmian.
    oraz publiczny profil MPT/MPD już działają; pozostają automatyczne długości,
    pętle i szerszy odbiór nagrań.
 3. Związać prywatny instrukcyjny MD1 i automatyczny profil PLAY z domyślnym
-   ładowaniem/harmonogramem całego utworu. Odtwarzanie dwóch głosów MD2 ma
+   ładowaniem/harmonogramem całego utworu. Planowanie mapy i kanonizacja
+   obrazów już działają jako prywatne komponenty; pozostaje właściciel wejść
+   i pamięci gościa. Odtwarzanie dwóch głosów MD2 ma
    oddzielne natywne komponenty; wymaga pełnej integracji. Nie zastępować
    brakujących banków ani brakujących odczytów pamięci ciszą/zerami.
 4. Rozszerzyć publiczny adapter MPT/MPD o pełną politykę podutworów/pętli,
@@ -3146,3 +3148,59 @@ Nie zmieniono wspólnego CPU/POKEY/PCM ani SAP, RMT, LZSS POKEY i VGM POKEY.
 Ich wyniki z `02b7ff2a` pozostają wynikami niezmienionych źródeł; nie
 powtarzano dużych macierzy innych rodzin dla tej izolowanej zmiany MD1.
 Równoległe zmiany Opus pozostają poza etapem.
+
+
+### MPT/MD1/MD2: kanoniczne obrazy i planowanie pamięci (2026-12-11)
+
+<span style="color: #006A4E;">wykonane 2026-12-11 — prywatna kanonizacja modułów, relokacja banków i plan mapy pamięci; integracja publicznych MD1/MD2 nadal otwarta.</span>
+
+Przegląd lokalnego ASAP `466f966` przełożył się na własne
+`atari8_mpt_load.h/.c`. Komponenty przyjmują parsowane, pożyczone obrazy;
+nie czytają plików, nie alokują pamięci ani nie inicjalizują RAM gościa.
+Kopia modułu zachowuje 256 bajtów tablic częstotliwości, aliasy instrumentów
+i patternów oraz zerowe wskaźniki. Pozostałe wskaźniki, także niezerowe
+`FFFF`, są relokowane modulo 65536. Historyczne równo zapisane ścieżki
+są składane do długości logicznych bez utraty ostatniego wiersza. Jeśli
+logiczna ścieżka wykracza poza fizycznie zapisaną długość, brakujące bajty
+otrzymują `FF`, zgodnie z konwersją ASAP. To normalizacja formatu, nie
+dowód poprawności muzycznej takiego wejścia.
+
+Nowe jądro `sauti_mpt_relocate.asm` wykonuje relokację słów LE w SSE2,
+z zachowaniem nulli, niewyrównanymi wektorami i dokładnym ogonem skalarnym.
+Ma osobny wariant portable; nie przepisano istniejącego kodu C.
+Obrazy obsługują dokładną operację w miejscu lub rozłączne bufory;
+częściowe nakładanie jest odrzucane. Walidacja poprzedza zapis, więc błędy
+zachowują wyjście i licznik zapisanych bajtów.
+
+Plan standardowego MPT 2.4 rezerwuje `$0000…$0EFF` dla playera/workspace
+oraz `$D000…$FFFF` dla I/O/ROM. Zachowuje bezpieczne adresy albo przenosi
+moduł do `$1000`, a bank wybiera w oryginalnym, niskim lub wysokim położeniu.
+Nagłówek banku ma 32 bajty przed pierwszą stroną danych. Sprawdzenie kolizji
+obejmuje też bajty końcowe pliku banku; brak miejsca daje LIMIT, bez
+nadpisywania modułu. Nadal obowiązują pary MPT/MPD bez banku, MD1+D8/D15
+i MD2+D8; MD2+D15 jest odrzucane.
+
+| Kontrola | Wynik / zakres |
+| --- | --- |
+| Jądro NASM kontra portable | 405 696 prób, wszystkie wartości słowa, sześć przesunięć, wyrównania, ogony i wartowniki. |
+| Własne obrazy i plan mapy | 80 prób relokacji/normalizacji czterech wariantów; zwarte/padded i brakujące wiersze, aliasy/nulle, operacja w miejscu, kolizje z końcówką banku, brak miejsca i transakcyjne błędy. |
+| Niezależny transfer ASAP | 4176 identycznych bajtowo obrazów; cztery warianty, oba układy ścieżek, brakujące wiersze i 256 faz adresu. Opcjonalny oracle korzysta z osobno dostarczonego `asap.c`; źródeł/playera ASAP nie dołączono do produktu. |
+| Oryginalny player MD1 | Test rzeczywistego `barymag.md1`+D15 korzysta teraz z tych komponentów zamiast ręcznej relokacji. Moduł pozostaje `$A000…$B5A2`, bank zaczyna dane od `$1000`, nagłówek od `$0FE0`. Wynik ograniczonego prefiksu i profili syntetycznych jest zgodny z tabelą poprzedniego etapu w NASM i portable. |
+| Kontrole ujemne | Kompilujące się mutacje usuwające ochronę nulli albo dwa rzeczywiste bajty ścieżki są wykrywane przez testy. |
+| Sanitizery | Skupione bramki obrazów (z ASAP) i MD1 (z oryginałem i rzeczywistym prefiksem) przeszły w NASM i portable pod ASan/UBSan/LSan. Pełna samowystarczalna bramka MPT z nowym runnerem również przeszła. |
+
+Runner `tests/run_atari8_mpt_load_tests.sh` jest częścią bramki MPT;
+`MPT_ASAP_REFERENCE_DIR` opcjonalnie wskazuje katalog lokalnego ASAP.
+Logi: `/tmp/sauti-mpt-load-final-{nasm,portable}.log`,
+`/tmp/sauti-mpt-load-md1-{nasm,portable}.log` oraz
+`/tmp/sauti-mpt-load-full.log`. Manifest wejść:
+`/tmp/sauti-mpt-load-inputs.json`.
+
+Ten etap zastępuje testową relokację opisaną wyżej, lecz nie buduje jeszcze
+właściciela strumienia ani pełnego workspace/stack RAM. Nowe prywatne
+komponenty są budowane przez bramki MPT, nie dołączone do publicznego
+adaptera MPT/MPD. Nadal potrzebne są standardowy harmonogram, publiczne
+MD1/MD2, pełne seek/reset, podutwory i weryfikacja całych nagrań. Oba końce
+porównań PCM nadal współdzielą POKEY: oracle sprawdza sterowanie i czas,
+nie analogowy dźwięk sprzętu. CPU/POKEY/PCM i pozostałe cztery rodziny
+nie zmieniły się; równoległy Opus pozostaje poza tym etapem.

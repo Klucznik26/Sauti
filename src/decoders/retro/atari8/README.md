@@ -7275,3 +7275,18 @@ sanitizer runs passed. This remains private, with an explicit host profile,
 not hardware IRQ or public whole-song/seek/subsong acceptance. Exact counts,
 RAM placement, finite-EOF policy and remaining work are in
 [the MPT plan](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-wykonanie-całej-pętli-i-automatyczny-profil-playpcm-2026-12-11).
+
+
+### Canonical MPT-family images and memory placement (2026-12-11)
+
+Private `atari8_mpt_load` components normalize historical tracks, rebase
+module pointers and place sample banks without overlapping the module or
+reserved standard-player memory. A new NASM/SSE2 kernel handles nonzero LE
+pointers, with a portable fallback. The real MD1 reference test now uses
+these components. Optional external ASAP transfer comparisons validate the
+canonical module bytes; no ASAP source is bundled into the product.
+
+These components remain outside the public MPT/MPD adapter. Owned streams,
+guest workspace, standard MD1 scheduling, public MD1/MD2 and full seek/subsong
+acceptance remain open. Exact scope and results are in
+[the MPT plan](../../../../docs/MPT_COMPLETENESS_PLAN.md#mptmd1md2-kanoniczne-obrazy-i-planowanie-pamięci-2026-12-11).

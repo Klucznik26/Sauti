@@ -9,14 +9,15 @@ out=build/md1-exec-regression-${PORTABLE:-0}
 mkdir -p "$out"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 objects=""
-for kernel in atari8_cpu_clocks mpt_order mpt_pattern mpt_modulate mpt_envelope; do
+for kernel in atari8_cpu_clocks mpt_order mpt_pattern mpt_modulate mpt_envelope mpt_relocate; do
     case "${PORTABLE:-0}:$(uname -m)" in
         0:x86_64) "${NASM:-nasm}" -f elf64 "src/decoders/retro/atari8/sauti_$kernel.asm" -o "$out/$kernel.o" ;;
         *) "$CC" $flags -c "src/portable/sauti_${kernel}_portable.c" -o "$out/$kernel.o" ;;
     esac
     objects="$objects $out/$kernel.o"
 done
-common="src/decoders/retro/atari8/atari8_mpt_md1_exec.c
+common="src/decoders/retro/atari8/atari8_mpt_load.c
+src/decoders/retro/atari8/atari8_mpt_md1_exec.c
 src/decoders/retro/atari8/atari8_mpt_md1_run.c
 src/decoders/retro/atari8/atari8_mpt_md1_play_pcm.c
 src/decoders/retro/atari8/atari8_mpt_md1_player.c

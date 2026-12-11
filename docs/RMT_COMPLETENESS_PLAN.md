@@ -1866,3 +1866,12 @@ wzorzec i ograniczenia mają jedno źródło w
 [planie MPT](MPT_COMPLETENESS_PLAN.md#md1-wykonanie-całej-pętli-i-automatyczny-profil-playpcm-2026-12-11).
 Wspólny CPU/POKEY/PCM oraz źródła SAP/RMT/LZSS/VGM nie zostały zmienione;
 wcześniejsze otwarte kwestie czasowania RMT/POKEY pozostają aktualne.
+
+
+### Wykorzystanie ASAP przy ładowaniu rodziny MPT (2026-12-11)
+
+Prywatne komponenty kanonizacji i planowania mapy modułów/banków zastąpiły
+ręczne przygotowanie wejść w próbie MD1. Zakres weryfikacji i ograniczenia
+opisuje [plan MPT](MPT_COMPLETENESS_PLAN.md#mptmd1md2-kanoniczne-obrazy-i-planowanie-pamięci-2026-12-11).
+Nie zmieniono SAP/RMT ani wspólnego CPU/POKEY/PCM; ich otwarte kwestie
+pozostają aktualne.

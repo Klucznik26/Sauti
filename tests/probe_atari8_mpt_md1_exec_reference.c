@@ -3,6 +3,7 @@
  * not a periodic music grid or hardware interrupt timing. */
 #include "../src/decoders/retro/atari8/atari8_mpt_md1_exec.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_md1_run.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_load.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_init.h"
 #include "../src/decoders/retro/atari8/atari8_machine.h"
 #include "mpt_md1_fixture.h"
@@ -66,7 +67,7 @@ static void window(Atari8MptPcm *audio,Atari8Machine *m,Capture *c,uint64_t *tot
 static void until(Atari8Machine *m,uint64_t end)
 {while(m->master_cycles<end)CHECK(atari8_machine_step(m)==ATARI8_MACHINE_OK);CHECK(m->master_cycles==end);}
 static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,size_t real_ms,
-    const uint8_t *real_bank,size_t real_bs,Atari8MptVariant real_variant)
+    const uint8_t *real_bank,size_t real_bs,Atari8MptVariant real_variant,unsigned header_address)
 {
     unsigned cases=0;uint64_t total_frames=0,calls=0,samples=0,late=0;bool seen[136]={0},seen_j5=false;const unsigned periods[]={1,37,156,262,312};
     for(unsigned variant=real_music?real_variant:ATARI8_MPT_D8;variant<=(unsigned)(real_music?real_variant:ATARI8_MPT_D15);++variant)
@@ -87,11 +88,11 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
         m->sap_host_scheduled=refresh!=0;m->nonlinear_mix=random!=0;
         if(ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m->pcm,48000,1,true));
         m->observe_pokey_write=capture_write;m->observer_context=&capture;load(m,code,size);
-        CHECK(atari8_machine_load(m,module.load_address,music_data+6,ms-6));CHECK(atari8_machine_load(m,0x3000,bank_data,32));
+        CHECK(atari8_machine_load(m,module.load_address,music_data+6,ms-6));CHECK(atari8_machine_load(m,(uint16_t)header_address,bank_data,32));
         for(unsigned i=0;i<bank.count;++i)CHECK(atari8_machine_load(m,bank.samples[i].address,bank.samples[i].data,bank.samples[i].size));
         const unsigned commands[]={0,3,2};
         for(unsigned i=0;i<3;++i){unsigned cmd=commands[i];m->cpu.a=(uint8_t)cmd;
-            m->cpu.x=cmd==3?0x30:(cmd==0?(uint8_t)(module.load_address>>8):0);m->cpu.y=cmd==0?(uint8_t)module.load_address:0;
+            m->cpu.x=cmd==3?(uint8_t)(header_address>>8):(cmd==0?(uint8_t)(module.load_address>>8):0);m->cpu.y=cmd==0?(uint8_t)module.load_address:(cmd==3?(uint8_t)header_address:0);
             if(cmd==3){Atari8MptSamplerInitFrame frame;CHECK(atari8_mpt_sampler_init_queue(&audio,3,m->cpu.x,(uint16_t)sym[INIT],audio.cycle,refresh!=0,&frame)==ATARI8_MPT_OK);}
             else{Atari8MptInitFrame frame;CHECK((refresh?atari8_mpt_init_queue_refresh:atari8_mpt_init_queue)(&audio,cmd,module.load_address,(uint16_t)sym[INIT],audio.cycle,&frame)==ATARI8_MPT_OK);}
             CHECK(atari8_machine_call(m,(uint16_t)sym[INIT],200000)==ATARI8_MACHINE_OK);window(&audio,m,&capture,&total_frames);
@@ -105,7 +106,7 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
         Atari8MptMd1Run run;uint64_t first=audio.cycle+(real_music?111u:((grid==2u&&random&&refresh&&!ntsc)?phase:(grid*37u)%114u));
         CHECK(atari8_mpt_md1_run_open(&run,&bank,(uint16_t)sym[INIT],audio.cycle,first,periods[grid],refresh!=0)==ATARI8_MPT_OK);
         Atari8MptBassTable bass={m->ram+sym[BASS_LOW],m->ram+sym[BASS_HIGH],256};
-        Atari8MptMd1PlaySchedule profile={{0,0,(uint16_t)sym[PLAY],(uint16_t)sym[BASS_LOW],(uint16_t)sym[BASS_HIGH],refresh!=0},{&bank,0x3000},0};
+        Atari8MptMd1PlaySchedule profile={{0,0,(uint16_t)sym[PLAY],(uint16_t)sym[BASS_LOW],(uint16_t)sym[BASS_HIGH],refresh!=0},{&bank,(uint16_t)header_address},0};
         uint64_t reference_deadline=first,reference_period=(uint64_t)periods[grid]*114u;
         bool reference_stopped=false;
         for(unsigned step=0;;++step){
@@ -166,26 +167,20 @@ int main(int argc,char **argv)
 {
     CHECK(argc==3||argc==4||argc==7);size_t size;uint8_t *code=file(argv[1],&size);labels(argv[2]);
     CHECK(sym[J7]==sym[INIT]+0xb3u);
-    if(argc==4){CHECK(!strcmp(argv[3],"run"));run_pcm(code,size,NULL,0,NULL,0,ATARI8_MPT_D8);free(code);return 0;}
+    if(argc==4){CHECK(!strcmp(argv[3],"run"));run_pcm(code,size,NULL,0,NULL,0,ATARI8_MPT_D8,0x3000);free(code);return 0;}
     if(argc==7){
         CHECK(!strcmp(argv[3],"song"));Atari8MptVariant variant;CHECK(atari8_mpt_variant(argv[5],&variant)==ATARI8_MPT_OK);
         size_t ms,bs;uint8_t *music=file(argv[4],&ms),*bank=file(argv[6],&bs);
         Atari8Mpt module;Atari8MptBank parsed;
         CHECK(atari8_mpt_parse(music,ms,ATARI8_MPT_MD1,&module)==ATARI8_MPT_OK);
         CHECK(atari8_mpt_bank_parse(bank,bs,variant,&parsed)==ATARI8_MPT_OK&&parsed.count);
-        Atari8MptSpan last=parsed.samples[parsed.count-1u];
-        unsigned pages=(unsigned)((last.address+last.size)/256u)-parsed.first_page,target=0;
-        /* Put the same bank at a non-overlapping physical address in BOTH
-         * native and guest views. The real source bank overlaps this module. */
-        for(unsigned page=0x10;page+pages<=0xd0;++page){
-            unsigned begin=page*256u,end=(page+pages)*256u;
-            if(!(end<=module.load_address||begin>module.end_address))continue;
-            if(!(end<=0x3000u||begin>=0x3100u))continue;
-            target=page;break;
-        }
-        CHECK(target);
-        for(unsigned i=0;i<32;++i)if(bank[i])bank[i]=(uint8_t)(bank[i]-parsed.first_page+target);
-        run_pcm(code,size,music,ms,bank,bs,variant);free(music);free(bank);free(code);return 0;
+        Atari8MptLoadPlan plan;CHECK(atari8_mpt_load_plan(&module,&parsed,&plan)==ATARI8_MPT_OK);
+        uint8_t *module_image=malloc(plan.module_file_size),*bank_image=malloc(plan.bank_file_size);CHECK(module_image&&bank_image);
+        size_t module_size,bank_size;
+        CHECK(atari8_mpt_module_image(&module,plan.module_address,module_image,plan.module_file_size,&module_size)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_bank_image(&parsed,plan.bank_page,bank_image,plan.bank_file_size,&bank_size)==ATARI8_MPT_OK);
+        run_pcm(code,size,module_image,module_size,bank_image,bank_size,variant,plan.bank_address);
+        free(module_image);free(bank_image);free(music);free(bank);free(code);return 0;
     }
     unsigned cases=0;uint64_t instructions=0,writes=0,callbacks=0;
     for(unsigned variant=ATARI8_MPT_D8;variant<=ATARI8_MPT_D15;++variant)
