@@ -56,5 +56,6 @@ CELT decode pakietu (`celt_decode`): `sauti_opus_celt_decode.asm` + `src/portabl
 CELT stan (`new` / `free` / `reset` / okno / conceal / tabele MDCT): `sauti_opus_celt_state.asm` + `src/portable/sauti_opus_celt_state_portable.c`.
 SILK `new` / `free`: `sauti_opus_silk_decode.asm` (razem z packet decode / reset).
 Opus packet parse, hybrid, fade i dekoder `new` / `free` / `reset` / `decode` / `conceal`: `sauti_opus_decoder.asm` + `src/portable/sauti_opus_decoder_portable.c`.
+Ogg CRC, ident, probe, wzmocnienie z nagłówka, demux stron, OpusTags, parse_link, load, produce, fill_info, read, seek, open/close/tagi: `sauti_opus_ogg.asm` + `src/portable/sauti_opus_ogg_portable.c`. C w `maktabasauti_opus.c` zostawia tablicę callbacków MaktabaSauti (probe z innym ABI).
 Test: `make test-opus` (fixtury `tests/data/opus`, fuzz rdzenia, uszkodzenia). Narzędzia lokalne (poza repo): generator losowych trybów na libopus.
-Zostaje: Ogg (`maktabasauti_opus.c`); rodzina odwzorowania 1/255 (multistream, samodzielnie ograniczane pakiety są już w parserze), FEC z LBRR przy dziurach w Ogg.
+Zostaje: rodzina odwzorowania 1/255 (multistream, samodzielnie ograniczane pakiety są już w parserze), FEC z LBRR przy dziurach w Ogg.

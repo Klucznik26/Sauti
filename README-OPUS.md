@@ -32,7 +32,10 @@ concealment glue is NASM (`sauti_opus_celt_lost.asm`); CELT packet decode is NAS
 conceal / MDCT tables) is NASM (`sauti_opus_celt_state.asm`). SILK `new` / `free`
 are NASM (`sauti_opus_silk_decode.asm`). Opus packet parse, hybrid glue, fade
 and decoder `new` / `free` / `reset` / `decode` / `conceal` are NASM
-(`sauti_opus_decoder.asm`). Remaining C is the Ogg container. Output is 48 kHz
+(`sauti_opus_decoder.asm`). Ogg CRC, ident, probe, header gain, page demux,
+OpusTags, link parse, load, produce, fill_info, read and seek are NASM
+(`sauti_opus_ogg.asm`). Remaining C is the MaktabaSauti callback table
+(probe remaps arguments; the rest are thin wrappers). Output is 48 kHz
 interleaved float PCM.
 
 The old player path `src/decoders/modern/sauti_decoder_opus.c` is still an
