@@ -2630,8 +2630,86 @@ static void test_fast_first_filter_trace(void)
     }
 }
 
+/* Golden digital edges from the separately supplied C012294 core. The
+ * complete optional differential matrix covers distortion and AUDF writes.
+ * Start/end are public register operations; no private phase injection. */
+static void test_linked_clock_preservation(void)
+{
+    static const struct {unsigned initial;uint32_t at[8];uint8_t bits[8];} gold[2][2]={
+        {{2,{5329,5332,6225,13393,13396,14289,21457,21460},{3,1,0,1,3,2,3,1}},
+         {2,{21758,21761,25406,54590,54593,58238,87422,87425},{3,1,0,1,3,2,3,1}}},
+        {{3,{33,289,292,327,583,586,621,877},{2,3,1,0,1,3,2,3}},
+         {3,{35,291,294,329,585,588,623,879},{2,3,1,0,1,3,2,3}}}};
+    unsigned cases=0;
+    for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned pair=0;pair<2;++pair)
+    for(unsigned direction=0;direction<2;++direction)for(unsigned slow=0;slow<2;++slow){
+        Atari8Pokey p;atari8_pokey_reset(&p,ntsc!=0);p.experimental_stimer=true;
+        unsigned low=pair*2u;uint8_t clock_bit=pair?0x20u:0x40u;
+        uint8_t ctl=(uint8_t)((pair?8u:16u)|slow|(direction?0u:clock_bit));
+        CHECK(atari8_pokey_write(&p,15,0));atari8_pokey_step(&p,64);
+        CHECK(atari8_pokey_write(&p,8,ctl));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low),31));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low+2u),1));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low+1u),0xaf));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low+3u),0xaf));
+        CHECK(atari8_pokey_write(&p,15,3));CHECK(atari8_pokey_write(&p,9,0));atari8_pokey_step(&p,100);
+        unsigned bits=p.output[low]|((unsigned)p.output[low+1u]<<1),event=0;
+        CHECK(bits==gold[direction][slow].initial);
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)(ctl^clock_bit)));
+        for(unsigned t=1;t<=gold[direction][slow].at[7];++t){
+            atari8_pokey_step(&p,1);
+            if(event<8&&t==gold[direction][slow].at[event])bits=gold[direction][slow].bits[event++];
+            CHECK((p.output[low]|((unsigned)p.output[low+1u]<<1))==bits);
+            /* Disabled filters hold their latches high: channels 0/1
+             * are inverted downstream of their raw waveform flip-flops. */
+            unsigned audible=bits^(pair?0u:3u);
+            CHECK(atari8_pokey_level(&p)==15u*((audible&1u)+(audible>>1)));
+        }
+        CHECK(event==8);++cases;
+    }
+    printf("PASS: linked clock preservation: %u golden PAL/NTSC pair/direction/divider wave and digital level traces\n",cases);
+}
+
+/* Original independent C012294 traces: SKCTL Init, fast joined AUDF=1/0,
+ * STIMER, 101 clocks, clock-only fast->slow, then a later STIMER. Characters
+ * encode raw low/high output bits and latched IRQ1/2 for the first 12 clocks. */
+static void test_linked_clock_pending(void)
+{
+    static const int delay[]={-1,0,2,3,4,6,8};
+    static const char *wave[]={"333222000000","333222222222","333222222222","333233111111",
+        "333223111111","333222033333","333222000333"};
+    static const char *irq[]={"000111333333","000000000000","000111111111","000111111111",
+        "000111333333","000111333333","000111333333"};
+    unsigned cases=0;
+    for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned pair=0;pair<2;++pair)
+    for(unsigned slow=0;slow<2;++slow)for(unsigned reset=0;reset<7;++reset){
+        Atari8Pokey p;atari8_pokey_reset(&p,ntsc!=0);p.experimental_stimer=true;
+        unsigned low=pair*2u;uint8_t ctl=(uint8_t)((pair?0x28u:0x50u)|slow),mask=pair?4u:3u;
+        CHECK(atari8_pokey_write(&p,15,0));atari8_pokey_step(&p,64);
+        CHECK(atari8_pokey_write(&p,8,ctl));CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low),1));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low+2u),0));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low+1u),0xaf));
+        CHECK(atari8_pokey_write(&p,(uint8_t)(2u*low+3u),0xaf));
+        CHECK(atari8_pokey_write(&p,15,3));CHECK(atari8_pokey_write(&p,9,0));atari8_pokey_step(&p,101);
+        CHECK(atari8_pokey_write(&p,14,0));CHECK(atari8_pokey_write(&p,14,mask));
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)(ctl^(pair?0x20u:0x40u))));
+        for(unsigned t=0;t<12;++t){
+            if((int)t==delay[reset])CHECK(atari8_pokey_write(&p,9,0));
+            atari8_pokey_step(&p,1);uint8_t status;
+            CHECK((p.output[low]|((unsigned)p.output[low+1u]<<1))==(unsigned)(wave[reset][t]-'0'));
+            CHECK(atari8_pokey_read(&p,14,&status));unsigned expected=(unsigned)(irq[reset][t]-'0');
+            if(pair)expected=(expected&2u)?4u:0u;
+            CHECK(((unsigned)~status&mask)==expected);
+        }
+        ++cases;
+    }
+    printf("PASS: linked clock pending borrow: %u golden wave/IRQ/STIMER traces, reset cancels IRQ without discarding committed wave\n",cases);
+}
+
 int main(void)
 {
+    test_linked_clock_preservation();
+    test_linked_clock_pending();
     test_slow_selector_pending_edge();
     test_slow_selector_settled_init();
     test_short_init_15khz_phase();

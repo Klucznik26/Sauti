@@ -30,6 +30,10 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/pokey-poly-reference"
     "$out/pokey-poly-reference"
+    "$out/pokey-poly-reference" --linked-clock-preservation-test
+    "$out/pokey-poly-reference" --linked-clock-preservation-write-test
+    "$out/pokey-poly-reference" --linked-clock-pending-test
+    "$out/pokey-poly-reference" --linked-clock-pending-stimer-test
     "$out/pokey-poly-reference" --linked-switch-stimer-test
     "$out/pokey-poly-reference" --stimer-pending-mode-test
     "$out/pokey-poly-reference" --repeated-stimer-test

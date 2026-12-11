@@ -7218,3 +7218,25 @@ Coverage, mutation controls and remaining whole-song/public/IRQ limitations:
 Earlier statements that refreshed checkpoints/bridge are unsupported describe
 historical stages. This remains explicit host-managed checkpoint playback,
 not an automatic arbitrary-PC IRQ scheduler or independent analog PCM proof.
+
+
+### Joined-pair clock phase and pending borrow (2026-12-11)
+
+A clock-only AUDCTL change now preserves the raw joined counter phase in
+unambiguous cases instead of reloading from AUDF. Fast-to-slow low borrows
+retain their wrapped count/output deadline and any terminal high carry.
+Late pair reloads mask old source pulses; STIMER suppresses a future high
+borrow and wins coincident IRQ latching while committed waveform edges remain.
+Mandatory golden wave/IRQ tests and separate C012294 differential matrices
+cover these boundaries. Default experimental timing flags are unchanged.
+
+Exact coverage, reference identity, negative controls and still-open reset,
+mode-switch, late slow IRQ and whole-song PCM limits are recorded in
+[the RMT plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmtsappokey-zachowanie-fazy-połączonej-pary-przy-zmianie-zegara-2026-12-11).
+The broad reset-without-STIMER diagnostic remains nonzero and is not a PASS.
+This does not establish full POKEY or analog hardware conformance.
+
+This is a work-in-progress checkpoint: the new pending terminal carry has a
+known filter-2 latch timing error, recorded with reproduction details in the
+plan above. The waveform/IRQ matrices do not cover that latch comparison;
+the complete RMT regression was still running when this checkpoint was saved.

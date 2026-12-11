@@ -135,6 +135,53 @@ static bool relink_slow_timers(Atari8Pokey *p, unsigned low, bool joining)
     return true;
 }
 
+/* A clock-only write does not restart a joined pair. Away from the slow
+ * source's four-clock pipeline, both countdowns encode the same raw 16-bit
+ * state. Fast low/high counts include four/seven propagation clocks;
+ * slow counts are source ticks, with the high output delay kept separately.
+ * A low fast borrow can also finish after selecting slow clock; retain its
+ * wrapped raw counts and separate waveform deadline. Other pending events
+ * and routing changes retain their dedicated paths below. */
+static bool convert_linked_clock(Atari8Pokey *p,unsigned low,uint8_t old,uint8_t value)
+{
+    uint8_t clock_bit=low?0x20u:0x40u;
+    uint32_t lo=p->counter[low],hi=p->counter[low+1u];
+    if((old^value)!=clock_bit || !linked(old,low) || !(p->skctl&3u) ||
+        p->experimental_slow_irq || p->stimer_delay || p->mux_active || p->initial_poly_delay ||
+        slow_edge_distance(p,value)<=4u || (low==2u&&(p->skctl&0x10u)))return false;
+    for(unsigned ch=low;ch<=low+1u;++ch)
+        if(p->fast_borrow[ch]||p->slow_high_delay[ch]||p->slow_reload_delay[ch]||
+            p->borrow_skip_slow[ch]||p->deferred_join_event[ch]||p->unjoin_delayed_high[ch]||
+            p->join_pending_borrow[ch]||p->join_preserve_low[ch]||p->join_late_low[ch]||
+            p->join_last_low[ch]||p->slow_pair_event[ch]||p->slow_fast_capture[ch]||
+            p->unjoin_last_low[ch]||p->unjoin_wrap_low[ch])return false;
+    if(fast(old,low)){
+        if(lo>=1u&&lo<=4u&&hi>=lo+3u&&(hi-lo-3u)%256u==0u&&
+            (hi-lo-3u)/256u<256u&&slow_edge_distance(p,value)>7u){
+            /* The raw low byte has already wrapped and counted during
+             * part of the four-clock borrow-to-output pipeline. */
+            p->counter[low]=256u-(4u-lo);
+            p->counter[low+1u]=hi>7u?hi-7u:65536u-(7u-hi);
+            p->deferred_join_event[low]=(uint8_t)lo;
+            p->deferred_preserve_reset[low]=true;
+            if(hi==lo+3u){
+                /* The terminal high carry samples the pair on its
+                 * penultimate clock, independently of the low event. */
+                p->slow_high_delay[low+1u]=(uint8_t)hi;
+                p->slow_pair_event[low+1u]=(uint8_t)hi;
+            }
+            return true;
+        }
+        if(lo<=4u||lo>260u||hi<lo+3u||(hi-lo-3u)%256u||
+            (hi-lo-3u)/256u>=256u)return false;
+        p->counter[low]=lo-4u;p->counter[low+1u]=hi-7u;
+    }else{
+        if(!lo||lo>256u||hi<lo||(hi-lo)%256u||(hi-lo)/256u>=256u)return false;
+        p->counter[low]=lo+4u;p->counter[low+1u]=hi+7u;
+    }
+    return true;
+}
+
 /* Right-shifting representations of the documented polynomial sequences.
  * The long generator shares its state between both selectable lengths. */
 static void clock_noise(Atari8Pokey *p, bool initializing)
@@ -434,7 +481,8 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
                 if (!(changed&clock_bit)) continue;
                 p->fast_reload_valid[ch]=false;
                 if ((old|value)&link_bit) {
-                    affected|=3u<<ch; /* linked transitions remain approximate */
+                    if((same_clock&(1u<<(ch/2u))) || !convert_linked_clock(p,ch,old,value))
+                        affected|=3u<<ch; /* pending/routing transitions remain separate */
                 } else if (!p->fast_borrow[ch]) {
                     unsigned distance=slow_edge_distance(p,value);
                     if ((changed&1u) && (value&clock_bit)) {
@@ -718,6 +766,11 @@ bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
         /* A timer reset replaces the counter state that owed this edge. */
         if (!(p->skctl&3u)) p->mux_init_credit=false;
         if (p->experimental_stimer) {
+            /* A retained future high carry is not yet a committed borrow.
+             * STIMER suppresses it; the final four output clocks survive. */
+            for(unsigned ch=1;ch<4;ch+=2)if(p->slow_high_delay[ch]>4u){
+                p->slow_high_delay[ch]=0;p->slow_pair_event[ch]=0;
+            }
             /* A write on the following cycle hits the same reset strobe. */
             if (p->stimer_delay!=3u) {
                 if (p->stimer_delay && !p->experimental_slow_irq) {
@@ -935,6 +988,12 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 !p->stimer_delay && linked(p->audctl,ch) && !fast_timer(p->audctl,ch)) {
                 p->counter[ch-1u]=(uint32_t)p->audf[ch-1u]+1u;
                 p->counter[ch]=((uint32_t)p->audf[ch]<<8)+p->audf[ch-1u]+1u;
+                /* Do not apply a source pulse already in flight to the
+                 * newly captured count. Capture runs before this tick, so
+                 * five positions include the reload's coincident pulse. */
+                unsigned distance=slow_edge_distance(p,p->audctl);
+                if(distance>0u&&distance<=5u)
+                    p->borrow_skip_slow[ch-1u]=p->borrow_skip_slow[ch]=true;
             }
             if (p->slow_pair_event[ch]) --p->slow_pair_event[ch];
         }
@@ -1174,7 +1233,9 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         }
         for (unsigned ch=1;ch<4;ch+=2) {
             if (!p->slow_high_delay[ch] || --p->slow_high_delay[ch]) continue;
-            p->irq_pending |= p->irq_enable & (ch==1u ? 2u : 4u);
+            /* Reset wins an IRQ on this clock, but not the committed wave. */
+            if(!(p->experimental_stimer&&p->stimer_delay==1u))
+                p->irq_pending |= p->irq_enable & (ch==1u ? 2u : 4u);
             if (ch==1u) timer2_pulse=true;
             clock_waveform(p,ch);
         }
@@ -1183,7 +1244,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
             p->filter_sample[1]=p->output[1]; p->filter_delay[1]=1u;
         }
         for (unsigned ch=0;ch<4;ch+=2) if (deferred[ch]) {
-            if (ch==0) p->irq_pending |= p->irq_enable & 1u;
+            if (ch==0 && !(p->experimental_stimer&&p->stimer_delay==1u))
+                p->irq_pending |= p->irq_enable & 1u;
             /* STIMER wins when its latch reset coincides with this event. */
             if (p->stimer_delay!=3u || p->deferred_preserve_reset[ch]) clock_waveform(p,ch);
             p->deferred_preserve_reset[ch]=false;

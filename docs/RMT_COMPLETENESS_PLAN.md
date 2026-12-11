@@ -1619,3 +1619,102 @@ Dokładny zakres i wyniki mają jedno źródło w
 To usuwa wcześniejszą granicę refresh, lecz nadal nie oznacza automatycznych
 przerwań, publicznych MD1/MD2 ani odbioru pełnych utworów. SAP, RMT,
 LZSS POKEY i VGM POKEY pozostają osobnymi częściami aktywnego celu.
+
+
+### RMT/SAP/POKEY: zachowanie fazy połączonej pary przy zmianie zegara (2026-12-11)
+
+<span style="color: navy;">w toku (zaawansowany etap) 2026-12-11 — poprawione wybrane przejścia clock-only i rozpoczęte borrow; commit roboczy; otwarty błąd filtru i końcowa regresja RMT w toku.</span>
+
+Zapis AUDCTL zmieniający sam bit szybkiego zegara przy zachowanym łączeniu
+pary trafiał do ścieżki ponownego załadowania liczników. Nowe AUDF nie są
+przy takim zapisie podstawą do restartu. Dla pary bez zdarzeń w locie
+zachowywany jest surowy stan obu liczników, z uwzględnieniem czterech/siedmiu
+cykli propagacji w szybkiej reprezentacji. W kontrolowanym przypadku
+AUDF=31/1 stary rdzeń generował niewłaściwą krawędź już po 877 cyklach;
+właściwe dalsze krawędzie po przełączeniu potwierdza niezależny C012294.
+
+Dla rozpoczętego niskiego borrow fast→slow model zachowuje zawinięty bajt,
+cykle, które już odliczył, oraz termin zdarzenia fali. Terminalny wysoki
+carry pobiera oba AUDF na przedostatnim cyklu. Impuls wolnego źródła,
+który był już w potoku podczas przeładowania, nie może pomniejszyć nowo
+pobranej wartości. STIMER anuluje przyszły, jeszcze nierozpoczęty wysoki
+borrow; rozpoczęte zdarzenie fali pozostaje. Gdy jego IRQ wypada dokładnie
+na cyklu przeładowania STIMER, reset wygrywa z IRQ niezależnie od fali.
+Nie przełączono domyślnych flag opóźnionego STIMER/slow IRQ.
+
+Zakres nowej ścieżki jest jawny: pojedynczy bit zegara, niezmienione
+łączenie pary, poza Init i aktywnym resetem, bez `experimental_slow_irq`
+i innych niejednoznacznych zdarzeń. Konwersja spokojnej pary wymaga
+modelowanej odległości od wolnego impulsu >4 cykli; zachowanie rozpoczętego
+niskiego borrow wymaga >7 cykli. Inne fazy, sam wysoki borrow, zmiany kilku bitów naraz,
+łączenie/rozdzielanie i szybkie powroty w trakcie potoku zachowują wcześniejsze
+ścieżki i ograniczenia — ta poprawka nie zamyka całego AUDCTL.
+
+| Kontrola | Wynik / zakres |
+| --- | --- |
+| Obowiązkowe złote przebiegi | 16 śladów obu par, kierunków i dzielników w PAL/NTSC; wszystkie cykle między ośmioma ustalonymi krawędziami oraz cyfrowy poziom wyjścia. Bez wstrzykiwania prywatnej fazy. |
+| Obowiązkowe borrow/STIMER/IRQ | 56 śladów PAL/NTSC, obu par i dzielników; 12 cykli fali/IRQ dla braku resetu i zapisów STIMER przy +0/+2/+3/+4/+6/+8. Oczekiwania pochodzą z osobnego C012294. |
+| C012294: clock-only | 1932 przypadki / 128 987 904 porównania stanów wyjść; oba kierunki, pary, dzielniki i osiem zniekształceń. |
+| C012294: późniejsze AUDF | 1932 przypadki / 229 707 456 porównań stanów wyjść; zmiana obu bajtów nie zastępuje zachowanego odliczania. |
+| C012294: rozpoczęty borrow + AUDF | 5258 przypadków / 1 061 630 416 porównań stanów wyjść, późne zapisy wokół pobrania AUDF. |
+| C012294: rozpoczęty borrow + STIMER | 5258 przypadków / 1 061 630 416 porównań stanów wyjść, rozdzielenie fali, resetu i IRQ. |
+| IRQ w obu ostatnich macierzach | Maskowane IRQST jest sprawdzane przez pierwszych siedem cykli po przełączeniu, przed pierwszym wolnym impulsem. To nie jest odbiór późniejszych wolnych IRQ. |
+| Kontrole ujemne | Pierwotny rdzeń zawodzi na nowym złotym przebiegu fali i różnicowym oracle. Mutacja usuwająca priorytet STIMER dla odroczonego IRQ zawodzi na złotym IRQ. Błędy kompilacji/sanitizera nie liczą się jako wykrycie. |
+
+Macierze różnicowe zaczynają od kontrolowanego Init/STIMER, jawnie włączają
+`experimental_stimer` i pozostawiają `experimental_slow_irq` wyłączone.
+Porównują oprogramowanie z niezależnym modelem cyfrowym, nie analogowe PCM
+sprzętu.
+Użyty zewnętrzny `c012294.c` ma SHA-256
+`4d74730bdab1dddae9b870176051aac290df6d0528766bb5d8c26b659428dd5a`
+(nagłówek `03eb6b6c984eb8598fddb412b26b2a686be6d15d07caa876270c79cf97c0c32d`).
+Nie dodano kodu referencyjnego do projektu. Liczniki „waveform clocks”
+są porównaniami dwóch zatrzasków na cykl, nie liczbą wyrenderowanych próbek PCM.
+
+**Nadal otwarte:** szeroka diagnostyka RMT od resetu bez STIMER, z ręcznym
+wyrównaniem faz wolnych źródeł, daje 767 210 rozbieżnych stanów na
+1 560 000 porównań, wobec wcześniejszych 767 126. Ten niezaliczony pomiar
+obejmuje także nadal niepoprawne przejścia i stan startowy; nie traktujemy
+go jako PASS ani dowodu poprawy całego RMT/POKEY. Pozostają pozostałe fazy
+AUDCTL, promocja dokładnego STIMER/slow IRQ, serial/two-tone oraz PCM
+pełnych utworów i podutworów według wcześniejszych bramek ukończenia.
+
+Pierwszy długi przebieg `/tmp/sauti-linked-clock-rmt.log` zakończył się
+błędem uruchomienia skryptu po jego edycji w trakcie działania (fragment
+polecenia odczytany ze zmienionej pozycji). Nie jest pełnym PASS. Końcowy
+przebieg korzysta z niezmiennej kopii w
+`build/linked-clock-final.s2l7q1le/rmt.sh`; `inputs.json` zapisuje hashe
+oryginalnego skryptu, testów i źródeł POKEY.
+
+
+**Stan przy zapisie commitu roboczego (2026-12-11):** nowe cztery macierze
+C012294 oraz złote testy POKEY przeszły. Pełne bramki SAP (także oryginalne
+AcidSAP fastirqst/slowinit/fastdispatch), LZSS POKEY, VGM POKEY oraz MPT
+w wariantach NASM i portable przeszły pod ASan/UBSan z kontrolą wycieków.
+Bramka MPT obejmowała oryginalne referencje MD1/MD2. Niezmienny długi
+przebieg RMT pozostaje uruchomiony; ostatni potwierdzony punkt to prywatny
+player PCM, nie końcowy komunikat całego skryptu. Nie deklarujemy pełnego
+PASS RMT ani ukończenia tego etapu.
+
+Dodatkowe porównanie przed/po dla 59 rzeczywistych modułów RMT, po
+1 773 447 cykli (około sekundy PAL), zachowało wszystkie wektory różnic.
+57 prefiksów ma zero rozbieżności; 01907.rmt zachowuje 182 970 różnic
+wyjścia voice0, a 02427.rmt trzy różnice filter0. To porównanie zegara
+POKEY z C012294 przy zapisach wygenerowanych przez natywny RMT, z ręcznym
+wyrównaniem faz 3/30. Nie weryfikuje niezależnie sterowania RMT, pełnych
+utworów, podutworów ani analogowego PCM.
+
+<span style="color: red;">błąd 2026-12-11 — rozpoczęty terminalny carry
+w nowej ścieżce fast→slow nie taktuje prawidłowo zatrzasku filtru 2.</span>
+Dodatkowy eksperyment różnicowy rozszerzający `linked_clock_pending_test`
+o porównanie `filter_latch[1]` z `highpass_latch[1]` wykrył rozbieżność
+przy parze 3+4, dzielniku 28, AUDC=0xaf, AUDF=1/0, `pre=122`, bez
+późniejszego zapisu AUDF, na piątym cyklu po przełączeniu (`lo=3`, `hi=6`).
+Filtr 2 był stale włączony, a jego źródło miało AUDF=7/AUDC=0xaf;
+przed przełączeniem porównanie przechodziło. Fala i siedmiocyklowy prefiks
+IRQ nie wykrywają tego błędu. Eksperyment wykonano osobnym prywatnym probe;
+obecne macierze w repozytorium nie obejmują tego dodatkowego porównania
+zatrzasku. Następny krok: zachować termin próbkowania filtru dla carry,
+sprawdzić wyłączanie/ponowne włączanie wokół zdarzenia i STIMER oraz dodać
+trwały test regresji. Do tego czasu commit jest punktem zachowania pracy,
+a nie odbiorem poprawności całej nowej ścieżki.
