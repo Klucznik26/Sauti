@@ -75,6 +75,17 @@ build time. With that optional library missing, the no-argument test checks
 only decoder API validity and rejection of malformed input. It does **not**
 demonstrate that Opus decoding works.
 
+A host without `input_flags`, or with `MAKTABASAUTI_INPUT_SEEKABLE`, still
+slurps the file at open. A live host (flags present and not seekable) pulls
+Ogg pages on demand: `total_frames` is `UNKNOWN_LENGTH`, `STREAM_LIVE` is set,
+`seek`/`reset` return `E_NOT_SEEKABLE`, and `E_WOULD_BLOCK` is retryable.
+
+Host option `opus.downmix` (`stereo` / `on` / `1` / `2`) folds family 1
+surround (Vorbis 3–8 channel order, ITU-R BS.775 coefficients: center and
+surround × 1/√2, LFE × 1/2) to stereo after mix and header/R128 gain.
+Family 255 uses an even/odd equal-power fold of non-silent map entries.
+Default is off, so `surr_*` tests stay full-channel. `fill_info` then
+reports 2 channels and `LAYOUT_STEREO`.
+
 Outstanding work: bundle the portable library stack for OS-independent
-builds, validate real-world Opus files, improve streaming file reads, and
-multichannel downmix.
+builds, and validate real-world Opus files.

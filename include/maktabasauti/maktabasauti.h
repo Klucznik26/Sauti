@@ -205,7 +205,7 @@ typedef struct maktabasauti_stream_info {
 } maktabasauti_stream_info_t;
 
 /* ---- opcje, logowanie ---------------------------------------------------------------------------------------------------------------------------------- */
-/* Opcje to pary tekstowe; klucze kodekowo-specyficzne maja przedrostek nazwy kodeka ("aac.downmix").  Nieznane klucze sa ignorowane (z ostrzezeniem w logu), zeby ten sam
+/* Opcje to pary tekstowe; klucze kodekowo-specyficzne maja przedrostek nazwy kodeka ("aac.downmix", "opus.downmix").  Nieznane klucze sa ignorowane (z ostrzezeniem w logu), zeby ten sam
  * zestaw opcji dzialal z roznymi kodekami.  Opcje wspolne: "dither" = "none"|"tpdf" (domyslnie wg maktabasauti_decoder_read), "gapless" = "on"|"off" (domyslnie on),
  * "sample_rate" = liczba Hz (zrodla syntezowane bez wlasnej czestotliwosci, np. MIDI i chiptune: zadana czestotliwosc wyjscia), "loop" = "off"|"on" (zrodla ze zdefiniowana petla). */
 typedef struct maktabasauti_option {

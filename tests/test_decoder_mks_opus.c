@@ -13,14 +13,16 @@ static int g_failures;
 #define CHECK(cond) do { if (!(cond)) { g_failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
 
 
-typedef struct { const uint8_t *p; size_t n, pos; int seekable; long live; int bad; } Mem;
+typedef struct { const uint8_t *p; size_t n, pos; int seekable; long live; int bad; size_t chunk; int block_every, armed; unsigned calls; const char *opt; } Mem;
 static void *H_alloc(void *user, size_t n) { Mem *m = user; void *p = malloc(n ? n : 1); if (p) m->live++; return p; }
 static void H_free(void *user, void *p) { Mem *m = user; if (!p) { m->bad++; return; } free(p); m->live--; }
 static void *H_realloc(void *user, void *p, size_t n) { (void)user; return realloc(p, n ? n : 1); }
 static int64_t H_read(void *user, maktabasauti_reader_t *rd, void *buf, size_t n) {
     Mem *m = user; size_t k; (void)rd;
+    if (m->armed && m->block_every && (++m->calls % (unsigned)m->block_every) == 0) return MAKTABASAUTI_E_WOULD_BLOCK;
     if (m->pos >= m->n) return 0;
     k = m->n - m->pos; if (k > n) k = n;
+    if (m->chunk && k > m->chunk) k = m->chunk;
     memcpy(buf, m->p + m->pos, k); m->pos += k; return (int64_t)k;
 }
 static int64_t H_seek(void *user, maktabasauti_reader_t *rd, int64_t off, int whence) {
@@ -29,10 +31,21 @@ static int64_t H_seek(void *user, maktabasauti_reader_t *rd, int64_t off, int wh
     if (off < 0 || (size_t)off > m->n) return MAKTABASAUTI_E_OUT_OF_RANGE;
     m->pos = (size_t)off; return off;
 }
+static uint32_t H_flags(void *user, maktabasauti_reader_t *rd) {
+    Mem *m = user; (void)rd;
+    return m->seekable ? MAKTABASAUTI_INPUT_SEEKABLE : 0u;
+}
+static const char *H_option(void *user, const char *key) {
+    Mem *m = user;
+    if (!m->opt || !key) return NULL;
+    if (strcmp(key, "opus.downmix") == 0) return m->opt;
+    return NULL;
+}
 static void host_of(maktabasauti_host_t *h, Mem *m) {
     memset(h, 0, sizeof *h);
     h->struct_size = sizeof *h; h->user = m;
     h->alloc = H_alloc; h->realloc = H_realloc; h->free = H_free; h->read = H_read; h->seek = H_seek;
+    h->option = H_option; h->input_flags = H_flags;
 }
 
 static uint8_t *load(const char *path, size_t *n) {
@@ -70,6 +83,115 @@ static double max_diff(const float *a, const float *b, size_t n) {
     double m = 0; size_t i;
     for (i = 0; i < n; i++) { double d = fabs((double)a[i] - (double)b[i]); if (d > m) m = d; }
     return m;
+}
+
+static const float k_dm[6][8][2] = {
+    {{1.f,0.f},{0.7071067811865476f,0.7071067811865476f},{0.f,1.f},{0,0},{0,0},{0,0},{0,0},{0,0}},
+    {{1.f,0.f},{0.f,1.f},{0.7071067811865476f,0.f},{0.f,0.7071067811865476f},{0,0},{0,0},{0,0},{0,0}},
+    {{1.f,0.f},{0.7071067811865476f,0.7071067811865476f},{0.f,1.f},{0.7071067811865476f,0.f},{0.f,0.7071067811865476f},{0,0},{0,0},{0,0}},
+    {{1.f,0.f},{0.7071067811865476f,0.7071067811865476f},{0.f,1.f},{0.7071067811865476f,0.f},{0.f,0.7071067811865476f},{0.5f,0.5f},{0,0},{0,0}},
+    {{1.f,0.f},{0.7071067811865476f,0.7071067811865476f},{0.f,1.f},{0.7071067811865476f,0.f},{0.f,0.7071067811865476f},{0.7071067811865476f,0.f},{0.f,0.7071067811865476f},{0,0}},
+    {{1.f,0.f},{0.7071067811865476f,0.7071067811865476f},{0.f,1.f},{0.7071067811865476f,0.f},{0.f,0.7071067811865476f},{0.7071067811865476f,0.f},{0.f,0.7071067811865476f},{0.5f,0.5f}}
+};
+
+static void fold_ref(const float *in, float *out, size_t frames, int ch, int family, const uint8_t *map) {
+    size_t t;
+    int c;
+    if (ch <= 2) {
+        memcpy(out, in, frames * (size_t)ch * sizeof(float));
+        return;
+    }
+    if (family == 1 && ch >= 3 && ch <= 8) {
+        const float (*cf)[2] = k_dm[ch - 3];
+        for (t = 0; t < frames; t++) {
+            float l = 0.f, r = 0.f;
+            for (c = 0; c < ch; c++) {
+                float x = in[t * (size_t)ch + (size_t)c];
+                l += x * cf[c][0];
+                r += x * cf[c][1];
+            }
+            out[t * 2] = l;
+            out[t * 2 + 1] = r;
+        }
+        return;
+    }
+    {
+        int nL = 0, nR = 0;
+        float sL, sR;
+        for (c = 0; c < ch; c++) {
+            if (map && map[c] == 255) continue;
+            if (c & 1) nR++; else nL++;
+        }
+        sL = nL ? 1.f / sqrtf((float)nL) : 0.f;
+        sR = nR ? 1.f / sqrtf((float)nR) : 0.f;
+        for (t = 0; t < frames; t++) {
+            float l = 0.f, r = 0.f;
+            for (c = 0; c < ch; c++) {
+                float x;
+                if (map && map[c] == 255) continue;
+                x = in[t * (size_t)ch + (size_t)c];
+                if (c & 1) r += x * sR; else l += x * sL;
+            }
+            out[t * 2] = l;
+            out[t * 2 + 1] = r;
+        }
+    }
+}
+
+static void check_downmix(const char *name, int family, int native_ch, const uint8_t *map, double tol) {
+    char path[256];
+    uint8_t *file = NULL, *refb = NULL;
+    size_t fn = 0, rn = 0, got = 0, ref_frames;
+    float *pcm = NULL, *ref, *folded = NULL;
+    void *st = NULL;
+    Mem mem;
+    maktabasauti_host_t h;
+    maktabasauti_stream_info_t info;
+    maktabasauti_result_t r;
+    uint64_t actual = 0;
+    double d;
+    snprintf(path, sizeof path, "tests/data/opus/%s.opus", name);
+    file = load(path, &fn);
+    snprintf(path, sizeof path, "tests/data/opus/%s.f32", name);
+    refb = load(path, &rn);
+    CHECK(file && refb);
+    if (!file || !refb) { free(file); free(refb); return; }
+    ref = (float *)refb;
+    ref_frames = rn / (sizeof(float) * (size_t)native_ch);
+    folded = (float *)malloc(ref_frames * 2u * sizeof(float));
+    fold_ref(ref, folded, ref_frames, native_ch, family, map);
+    memset(&mem, 0, sizeof mem);
+    mem.p = file; mem.n = fn; mem.seekable = 1; mem.opt = "stereo";
+    host_of(&h, &mem);
+    r = maktabasauti_opus_desc.open(&maktabasauti_opus_desc, &h, NULL, &info, &st);
+    CHECK(r == MAKTABASAUTI_OK && st);
+    if (r != MAKTABASAUTI_OK) { free(folded); free(file); free(refb); CHECK(mem.live == 0); return; }
+    if (native_ch > 2) {
+        CHECK(info.channels == 2);
+        CHECK(info.channel_mask == MAKTABASAUTI_LAYOUT_STEREO);
+    } else {
+        CHECK(info.channels == (uint32_t)native_ch);
+    }
+    pcm = (float *)malloc((ref_frames + 8) * 2u * sizeof(float));
+    r = read_all(st, pcm, ref_frames + 8, 777, info.channels, &got);
+    CHECK(r == MAKTABASAUTI_EOF);
+    CHECK(got == ref_frames);
+    if (got == ref_frames) {
+        d = max_diff(pcm, folded, got * info.channels);
+        if (d > tol) printf("  %s downmix: max diff %.3g\n", name, d);
+        CHECK(d <= tol);
+    }
+    if (native_ch > 2) {
+        size_t want = ref_frames < 3000u ? ref_frames : 3000u, g = 0;
+        r = maktabasauti_opus_desc.seek(st, 0, 0, &actual);
+        CHECK(r == MAKTABASAUTI_OK && actual == 0);
+        r = read_all(st, pcm, want, 700, 2, &g);
+        CHECK(g == want);
+        CHECK(max_diff(pcm, folded, g * 2) <= tol);
+    }
+    maktabasauti_opus_desc.close(st);
+    CHECK(mem.live == 0 && mem.bad == 0);
+    free(pcm); free(folded); free(file); free(refb);
 }
 
 static void check_file(const char *name, size_t step, double tol) {
@@ -192,6 +314,74 @@ static void check_ms_framing(void) {
     CHECK(sauti_opus_packet_samples(fat, sizeof fat) == 0);
 }
 
+static maktabasauti_result_t read_all_block(void *st, float *dst, size_t cap, size_t step, unsigned ch, size_t *got) {
+    size_t n = 0;
+    unsigned spins = 0;
+    while (n < cap) {
+        size_t k = 0, ask = cap - n;
+        maktabasauti_result_t r;
+        if (ask > step) ask = step;
+        r = maktabasauti_opus_desc.read(st, dst + n * ch, ask, &k);
+        n += k;
+        if (r == MAKTABASAUTI_E_WOULD_BLOCK) {
+            if (++spins > 100000u) { *got = n; return MAKTABASAUTI_E_INTERNAL; }
+            continue;
+        }
+        spins = 0;
+        if (r != MAKTABASAUTI_OK) { *got = n; return r; }
+    }
+    *got = n;
+    return MAKTABASAUTI_OK;
+}
+
+static void check_stream(const char *name, double tol) {
+    char path[256], refp[256];
+    uint8_t *file = NULL, *refb = NULL;
+    size_t fn = 0, rn = 0, got = 0, ref_frames;
+    float *pcm = NULL, *ref;
+    void *st = NULL;
+    Mem mem;
+    maktabasauti_host_t h;
+    maktabasauti_stream_info_t info;
+    maktabasauti_result_t r;
+    unsigned ch;
+    double d;
+    snprintf(path, sizeof path, "tests/data/opus/%s.opus", name);
+    snprintf(refp, sizeof refp, "tests/data/opus/%s.f32", name);
+    file = load(path, &fn); refb = load(refp, &rn);
+    CHECK(file && refb);
+    if (!file || !refb) { free(file); free(refb); return; }
+    memset(&mem, 0, sizeof mem);
+    mem.p = file; mem.n = fn; mem.seekable = 0; mem.chunk = 7;
+    host_of(&h, &mem);
+    r = maktabasauti_opus_desc.open(&maktabasauti_opus_desc, &h, NULL, &info, &st);
+    CHECK(r == MAKTABASAUTI_OK && st);
+    if (r != MAKTABASAUTI_OK) { free(file); free(refb); CHECK(mem.live == 0); return; }
+    ch = info.channels;
+    CHECK(info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH);
+    CHECK((info.flags & MAKTABASAUTI_STREAM_SEEKABLE) == 0);
+    CHECK(info.flags & MAKTABASAUTI_STREAM_LIVE);
+    CHECK(maktabasauti_opus_desc.seek(st, 0, 0, NULL) == MAKTABASAUTI_E_NOT_SEEKABLE);
+    CHECK(maktabasauti_opus_desc.reset(st) == MAKTABASAUTI_E_NOT_SEEKABLE);
+    ref_frames = rn / (sizeof(float) * (size_t)ch);
+    pcm = (float *)calloc(ref_frames * (size_t)ch + 8u, sizeof(float));
+    CHECK(pcm);
+    mem.armed = 1; mem.block_every = 5;
+    r = read_all_block(st, pcm, ref_frames, 333, ch, &got);
+    CHECK(r == MAKTABASAUTI_OK && got == ref_frames);
+    ref = (float *)refb;
+    d = max_diff(pcm, ref, got * (size_t)ch);
+    if (d > tol) printf("  %s stream max diff %.3g\n", name, d);
+    CHECK(d <= tol);
+    r = maktabasauti_opus_desc.read(st, pcm, 1, &got);
+    while (r == MAKTABASAUTI_E_WOULD_BLOCK) r = maktabasauti_opus_desc.read(st, pcm, 1, &got);
+    CHECK(r == MAKTABASAUTI_EOF && got == 0);
+    maktabasauti_opus_desc.close(st);
+    free(pcm); free(file); free(refb);
+    CHECK(mem.live == 0 && mem.bad == 0);
+    printf("%s stream done\n", name);
+}
+
 /* After the last frame of a link the next read returns 0 frames and FORMAT_CHANGED,
  * matching Vorbis chained Ogg.  Reset returns to the first link. */
 static void check_chain(const char *path, const char *a_f32, const char *b_f32, double tola, double tolb, int same) {
@@ -296,6 +486,20 @@ int main(void) {
         {"r128_track", 1e-5}, {"r128_album", 1e-5}, {"r128_both", 1e-5}, {"r128_combo", 1e-5}};
     size_t i;
     check_ms_framing();
+    check_stream("celt_mo_20", 2e-6);
+    check_stream("silk_nb_mo_20", 1e-9);
+    check_stream("surr_3", 2e-6);
+    {
+        static const uint8_t map255[3] = {0, 2, 1};
+        check_downmix("surr_3", 1, 3, NULL, 2e-6);
+        check_downmix("surr_4", 1, 4, NULL, 2e-6);
+        check_downmix("surr_51", 1, 6, NULL, 2e-6);
+        check_downmix("surr_71", 1, 8, NULL, 2e-6);
+        check_downmix("surr_3_sil", 1, 3, NULL, 2e-6);
+        check_downmix("surr_255", 255, 3, map255, 2e-6);
+        check_downmix("celt_st_20", 0, 2, NULL, 2e-6);
+        printf("downmix done\n");
+    }
     check_chain("tests/data/opus/chain_same.opus", "tests/data/opus/celt_st_20.f32", "tests/data/opus/silk_mb_st_20.f32", 2e-6, 1e-9, 1);
     check_chain("tests/data/opus/chain_diff.opus", "tests/data/opus/celt_mo_20.f32", "tests/data/opus/celt_st_20.f32", 2e-6, 2e-6, 0);
     check_chain("tests/data/opus/chain_surr.opus", "tests/data/opus/surr_3.f32", "tests/data/opus/celt_st_20.f32", 2e-6, 2e-6, 0);

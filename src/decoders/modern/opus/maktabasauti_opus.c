@@ -1,6 +1,6 @@
 /* MaktabaSauti module: Ogg Opus (RFC 7845) decoding to 48 kHz float PCM.  The Opus decoder itself (RFC 6716) is sauti_opus_decoder.c and friends; this file is the container: Ogg
  * pages (tolerant like libogg + opusfile: damaged or foreign pages are skipped), OpusHead / OpusTags, chained streams, pre-skip and end trimming from the granule positions, the output
- * gain of the header and seeking with the 80 ms pre-roll.  The whole file is read at open (like the Vorbis module). */
+ * gain of the header and seeking with the 80 ms pre-roll.  Seekable hosts still slurp at open. A host that reports input_flags without MAKTABASAUTI_INPUT_SEEKABLE is live: pages are pulled on demand, length is unknown, seek/reset return E_NOT_SEEKABLE, and E_WOULD_BLOCK is retryable. */
 #include "maktabasauti/maktabasauti_codec.h"
 #include "sauti_opus_decoder.h"
 #include <stddef.h>
@@ -65,6 +65,17 @@ typedef struct {
     float *pcm_ms;
     unsigned nstreams;
     unsigned fec_used;       /* hole remaining, or 0xFFFFFFFFu after the hole of the current packet */
+    maktabasauti_reader_t *rd;
+    int live, pull_eof;
+    size_t demux_pos;
+    int dx_expect_bos, dx_acc, dx_skipping;
+    uint32_t dx_serial, dx_seq;
+    int dx_nign;
+    uint32_t dx_ign[16];
+    size_t dx_acc_off, dx_acc_len;
+    int dx_cut, dx_link;
+    size_t file_cap;
+    int downmix;             /* host option opus.downmix: fold >2ch to stereo after mix */
 } Opus;
 
 int32_t sauti_opus_ogg_probe_asm(const uint8_t *prefix, size_t n);
@@ -136,12 +147,32 @@ _Static_assert(offsetof(Opus, decs) == 94392, "o.decs");
 _Static_assert(offsetof(Opus, pcm_ms) == 94400, "o.pcm_ms");
 _Static_assert(offsetof(Opus, nstreams) == 94408, "o.nstreams");
 _Static_assert(offsetof(Opus, fec_used) == 94412, "o.fec");
-_Static_assert(sizeof(Opus) == 94416, "Opus");
+_Static_assert(offsetof(Opus, rd) == 94416, "o.rd");
+_Static_assert(offsetof(Opus, live) == 94424, "o.live");
+_Static_assert(offsetof(Opus, pull_eof) == 94428, "o.pulleof");
+_Static_assert(offsetof(Opus, demux_pos) == 94432, "o.dxpos");
+_Static_assert(offsetof(Opus, dx_expect_bos) == 94440, "o.dxexp");
+_Static_assert(offsetof(Opus, dx_acc) == 94444, "o.dxacc");
+_Static_assert(offsetof(Opus, dx_skipping) == 94448, "o.dxskip");
+_Static_assert(offsetof(Opus, dx_serial) == 94452, "o.dxser");
+_Static_assert(offsetof(Opus, dx_seq) == 94456, "o.dxseq");
+_Static_assert(offsetof(Opus, dx_nign) == 94460, "o.dxnign");
+_Static_assert(offsetof(Opus, dx_ign) == 94464, "o.dxign");
+_Static_assert(offsetof(Opus, dx_acc_off) == 94528, "o.dxaccoff");
+_Static_assert(offsetof(Opus, dx_acc_len) == 94536, "o.dxacclen");
+_Static_assert(offsetof(Opus, dx_cut) == 94544, "o.dxcut");
+_Static_assert(offsetof(Opus, dx_link) == 94548, "o.dxlink");
+_Static_assert(offsetof(Opus, file_cap) == 94552, "o.filecap");
+_Static_assert(offsetof(Opus, downmix) == 94560, "o.downmix");
+_Static_assert(sizeof(Opus) == 94568, "Opus");
 _Static_assert(offsetof(maktabasauti_host_t, user) == 8, "host.user");
 _Static_assert(offsetof(maktabasauti_host_t, alloc) == 16, "host.alloc");
 _Static_assert(offsetof(maktabasauti_host_t, realloc) == 24, "host.realloc");
 _Static_assert(offsetof(maktabasauti_host_t, free) == 32, "host.free");
 _Static_assert(offsetof(maktabasauti_host_t, read) == 40, "host.read");
+_Static_assert(offsetof(maktabasauti_host_t, option) == 88, "host.option");
+_Static_assert(offsetof(maktabasauti_host_t, input_flags) == 104, "host.flags");
+_Static_assert(sizeof(maktabasauti_host_t) == 112, "host");
 _Static_assert(sizeof(maktabasauti_stream_info_t) == 160, "info");
 _Static_assert(offsetof(maktabasauti_stream_info_t, codec_name) == 64, "info.name");
 _Static_assert(sizeof(SautiOpusPacket) == 520, "SautiOpusPacket");
