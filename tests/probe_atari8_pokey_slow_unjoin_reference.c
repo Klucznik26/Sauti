@@ -1,9 +1,8 @@
 /* Optional C012294 oracle; reference implementation is never bundled.
- * --golden derives waveform/filter/linear-level fingerprints solely from
+ * --golden derives waveform/filter/linear-level/IRQ fingerprints solely from
  * the reference. --regression requires matching four raw outputs, both
- * latches and the weighted level; selected IRQ differences are reported
- * separately and NOT accepted as fixed. --diagnostic/--strict sweep both
- * pairs and all neighboring phases, including still failing preambles.
+ * latches, the weighted level and selected timer IRQ status.
+ * --diagnostic/--strict sweep both pairs and all neighboring phases, including still failing preambles.
  * No counters or pipeline fields are injected into either implementation. */
 #include "c012294.h"
 #include "../src/decoders/retro/atari8/atari8_pokey.h"
@@ -38,7 +37,7 @@ static unsigned reference_level(const ad_pokey *r)
 {return 15u*((r->out[0]^r->highpass_latch[0])+(r->out[1]^r->highpass_latch[1])+r->out[2]+r->out[3]);}
 static int regression(bool golden)
 {
-    unsigned cases=0,irq_bad=0;uint64_t clocks=0;
+    unsigned cases=0;uint64_t clocks=0;
     for(unsigned ntsc=0;ntsc<(golden?1u:2u);++ntsc)
     for(unsigned i=0;i<sizeof slow_unjoin_cases/sizeof slow_unjoin_cases[0];++i){
         const unsigned *c=slow_unjoin_cases[i];ad_pokey r;Atari8Pokey p;
@@ -49,22 +48,23 @@ static int regression(bool golden)
             if(!golden&&difference(&r,&p,0)){fprintf(stderr,"FAIL preamble case=%u t=%u\n",i,t);return 1;}
         }
         wr(&r,&p,14,0);wr(&r,&p,14,3);wr(&r,&p,8,c[0]|6u);
-        uint64_t h=UINT64_C(14695981039346656037);unsigned seen=0;
+        uint64_t h=UINT64_C(14695981039346656037);
         unsigned span=(c[2]+1u)*period+512u;
         for(unsigned t=0;t<span;++t){
             ad_pokey_advance(&r,1);atari8_pokey_step(&p,1);++clocks;
-            unsigned d=difference(&r,&p,3);seen|=d;
-            if(!golden&&((d&3u)||reference_level(&r)!=atari8_pokey_level(&p))){
-                fprintf(stderr,"FAIL slow unjoin case=%u ntsc=%u t=%u raw/filter=%u\n",i,ntsc,t+1u,d&3u);return 1;
+            unsigned d=difference(&r,&p,3);
+            if(!golden&&(d||reference_level(&r)!=atari8_pokey_level(&p))){
+                fprintf(stderr,"FAIL slow unjoin case=%u ntsc=%u t=%u raw/filter/irq=%u\n",i,ntsc,t+1u,d);return 1;
             }
             unsigned bits=0;for(unsigned ch=0;ch<4;++ch)bits|=r.out[ch]<<ch;
             bits|=r.highpass_latch[0]<<4;bits|=r.highpass_latch[1]<<5;
             h^=bits;h*=UINT64_C(1099511628211);h^=reference_level(&r);h*=UINT64_C(1099511628211);
+            h^=ad_pokey_read(&r,14)&3u;h*=UINT64_C(1099511628211);
         }
-        ++cases;irq_bad+=(seen&4u)!=0;
+        ++cases;
         if(golden)printf("UINT64_C(0x%016llx),\n",(unsigned long long)h);
     }
-    if(!golden)printf("PASS waveform/filter/level: %u cases, %llu clocks; IRQ DIAGNOSTIC: %u cases differ (not fixed)\n",cases,(unsigned long long)clocks,irq_bad);
+    if(!golden)printf("PASS waveform/filter/level/selected IRQ: %u cases, %llu clocks\n",cases,(unsigned long long)clocks);
     return 0;
 }
 static int wide(bool strict)

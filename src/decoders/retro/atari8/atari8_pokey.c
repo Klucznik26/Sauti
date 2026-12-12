@@ -159,6 +159,20 @@ static bool relink_slow_timers(Atari8Pokey *p, unsigned low, uint8_t old, bool j
         /* The old joined pulse did not count the high byte independently;
          * do not give it that pulse after separating the timers. */
         if(counted)p->borrow_skip_slow[low+1]=true;
+        /* A committed low borrow loses its carry when the pair is split.
+         * On the last propagation clock the high byte has already counted
+         * that carry: preserve its terminal event (four clocks to IRQ/output)
+         * or its decrement, but never count the old source pulse twice. */
+        if(pending&&lo==1u) {
+            p->borrow_skip_slow[low+1]=true;
+            if(distance==1u) {
+                if(p->counter[low+1]>1u)--p->counter[low+1];
+                else {
+                    p->counter[low+1]=(uint32_t)p->audf[low+1]+1u;
+                    p->unjoin_delayed_high[low+1]=4u;
+                }
+            }
+        }
     }
     return true;
 }

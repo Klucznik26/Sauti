@@ -7484,3 +7484,14 @@ zatrzaski i ważony poziom cyfrowy, nie potwierdzają naprawienia IRQ.
 Szersza macierz zachowuje także niezgodne sąsiednie fazy i błędy prefiksu.
 Wyniki i zakres: [plan RMT, etap 2026-12-12](../../../../docs/RMT_COMPLETENESS_PLAN.md#saprmtpokey-zachowanie-końcowego-borrow-przy-rozłączeniu-wolnej-pary-2026-12-12).
 Żadna z pięciu rodzin nie jest przez ten etap ogłaszana ukończoną.
+
+
+### 2026-12-12: wysoki licznik i IRQ po rozłączeniu wolnej pary
+
+Wspólny POKEY zachowuje już zatwierdzone zdarzenie wysokiego licznika
+oraz pomija stary impuls źródła po rozłączeniu pary. Obowiązkowa regresja
+obejmuje teraz także wybrane IRQ: 38 przebiegów PAL/NTSC i 23 092 takty.
+Szeroki wzorzec ma zgodne wyjścia/filtry/wybrane IRQ w 21 888 przypadkach
+po zgodnym prefiksie, ale nadal 128 konfiguracji z błędem prefiksu.
+Nie jest to pełny odbiór IRQ ani ukończenie pięciu rodzin.
+Dokładny zakres i walidacja: [plan RMT](../../../../docs/RMT_COMPLETENESS_PLAN.md#saprmtpokey-propagacja-wysokiego-licznika-i-irq-po-rozłączeniu-wolnej-pary-2026-12-12).

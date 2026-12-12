@@ -2679,3 +2679,63 @@ niezmienionych podczas końcowych kontroli. Manifest i logi:
 `mpt-{nasm,portable}.log`; zbiorczy log pozostałych rodzin:
 `/tmp/sauti-slow-unjoin-family-verified.log` (także skopiowany do katalogu
 materiałów). Jest to odbiór tej korekty, nie pełne ukończenie pięciu rodzin.
+
+
+### SAP/RMT/POKEY: propagacja wysokiego licznika i IRQ po rozłączeniu wolnej pary (2026-12-12)
+
+Korekta `relink_slow_timers` dotyczy rozłączenia pary podczas już
+rozpoczętego borrow niskiego licznika. Rozłączenie gubi jego dalsze
+przeniesienie do wysokiego licznika. Wysoki licznik nie może ponownie
+policzyć starego impulsu źródła. Na ostatnim takcie propagacji trzeba
+natomiast zachować już wykonane zmniejszenie wysokiego licznika albo
+jego terminalne zdarzenie z czterotaktowym opóźnieniem IRQ/wyjścia.
+Wykorzystano istniejące `borrow_skip_slow` i `unjoin_delayed_high`, bez
+nowych pól, alokacji, ABI ani mechanicznej konwersji C do asemblera.
+To wspólny rdzeń pięciu rozwijanych rodzin, w tym SAP i RMT.
+
+Obowiązkowy `test_atari8_pokey_slow_unjoin.c` zachowuje dotychczasowe
+13 profili i dodaje po trzy sąsiednie fazy dla dzielników 28 i 114.
+Odciski wyliczono ponownie wyłącznie z lokalnego C012294: obejmują
+cztery wyjścia, oba zatrzaski filtrów, ważony poziom cyfrowy oraz
+IRQST bitów 0/1 po każdym takcie. Łącznie 19 profili × PAL/NTSC,
+38 przypadków, 23 092 takty po rozłączeniu. Opcjonalny wzorzec
+`--regression` wymaga teraz także zgodności wybranych IRQ, zamiast
+jedynie raportować je diagnostycznie. Kontrola negatywna ze źródłem
+rdzenia z `1ebb78c9` kompiluje się i odrzuca pierwszy nowy przypadek.
+
+Szerokie `--strict` porównuje obie pary, osiem dystorsji, oba wolne
+zegary, pięć niskich AUDF i dwa wysokie AUDF. W 21 888 przypadkach,
+które osiągają zgodny prefiks, oraz 89 038 560 taktach po rozłączeniu
+uzyskano 0 rozbieżności raw/filter/wybranego IRQ. Poprzednio było
+199/127/304 przypadków z rozbieżnościami. Nadal 128 konfiguracji
+odpada wcześniej z powodu rozbieżności prefiksu filtrów drugiej pary;
+`--strict` prawidłowo kończy się kodem 1. Nie usunięto ich z macierzy
+ani nie zaliczono całej macierzy jako PASS.
+
+Materiały lokalne: `build/slow-unjoin-irq-audit/strict.log`,
+`goldens.txt`, `before.c` oraz binarny test `negative`.
+Zakres nie obejmuje dowolnych kolejnych zapisów STIMER/AUDF/IRQEN,
+pełnej zgodności analogowego PCM ani ukończenia publicznych MD1/MD2.
+Pozostałe ograniczenia pięciu rodzin nadal obowiązują. Historycznych
+diagnostyk wielokrotnych zmian AUDCTL ani szerokiego clock→STIMER nie
+uruchamiano ponownie w tym etapie. Cel nie jest ukończony. Równoległe
+zmiany Opus pozostają poza tym etapem.
+
+
+Odbiór zakończony: samowystarczalne bramki RMT, SAP, LZSS POKEY,
+VGM POKEY oraz MPT/MPD/MD1/MD2 (oddzielnie NASM i portable) zakończyły
+się kodem 0 pod ASan/UBSan/LSan. Skupiona bramka POKEY z lokalnym
+C012294 również zakończyła się kodem 0, w tym dotychczasowe impulsy,
+filtry, STIMER, terminalna propagacja, uchwycone AUDF i ścisły powrót
+zegara. Nie włączano opcji długiego powrotu ani szerokiego clock→STIMER.
+Pierwsze próby RMT/skupionej bramki pod sandboxowym ptrace odrzucił
+LSan; pełne powtórki wykonano poza ptrace, z włączonym wykrywaniem
+wycieków. Nie zaliczono tych nieudanych prób jako PASS.
+
+Logi: `build/slow-unjoin-irq-audit/{rmt-verified,sap,lzss,vgm,mpt-nasm,mpt-portable,focused-verified}.log`.
+Wszystkie 356 zamrożonych wejść Atari i lokalnego wzorca pozostało
+niezmienionych podczas końcowych kontroli (`inputs.json`). Negatywna
+kontrola ma kod 1 (`negative.log`), podobnie jak celowo nieprzechodząca
+szeroka macierz z 128 błędami prefiksu (`strict.log`). Są to dwa różne
+wyniki: pierwszy potwierdza wykrywanie usuniętego błędu, drugi dokumentuje
+nadal niepełną zgodność poza odebranym zakresem.
