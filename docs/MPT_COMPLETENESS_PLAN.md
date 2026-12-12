@@ -24,7 +24,7 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam publiczny adapter; domyślny interwał 156 linii | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
 | MD1 + D15 | `.md1` + `.d15` | Prywatny strumień z własnymi obrazami, reset/seek; pełny wykonawca samplera i jawny profil PLAY, własny RANDOM, WSYNC/refresh i PCM | Dobór standardowego profilu, własna pamięć gościa poza bankiem, podutwory i adapter publiczny; prywatny strumień ma reset/seek dla jawnego profilu |
 | MD1 + D8 | `.md1` + `.d8` | Ten sam wykonawca i profil callbacków; dwie instrukcje WSYNC na półbajt | Jak D15; pełne utwory, standardowy profil i adapter publiczny |
-| MD2 + D8 | `.md2` + `.d8` | Układ/bank, czasowane pary, natywny PLAY z własnym RANDOM i PCM, obie próbki oraz instrumenty 0/1 | Automatyczny harmonogram INIT/PLAY/IRQ, PCM całego utworu i publiczny adapter |
+| MD2 + D8 | `.md2` + `.d8` | Układ/bank, czasowane pary, wykonawca instrukcji samplera K2–K8, natywny PLAY z własnym RANDOM i PCM, obie próbki oraz instrumenty 0/1 | Automatyczny harmonogram INIT/PLAY/IRQ, PCM całego utworu i publiczny adapter |
 | D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks całych utworów; ewentualny samodzielny odsłuch |
 
 MD2 + D15 jest odrzucane jako nieobsługiwana para. Bank dostarczony do
@@ -3508,3 +3508,123 @@ wejść źródeł, testów i wzorców pozostały niezmienione podczas pomiarów.
 Próba FFFF sprawdza granicę czytnika obrazów; standardowy plan odtwarzania
 nadal rezerwuje I/O/ROM od D000 i nie emuluje urządzeń tym odczytem.
 Końcowy snapshot z dokumentacją: `/tmp/sauti-md1-image-memory-final-inputs.json`.
+
+
+### MD2: sampler zatrzymywany pomiędzy dowolnymi instrukcjami K2–K8 (2026-12-12)
+
+Dotychczasowe begin/resume dzieliło parę tylko po pierwszym zapisie
+AUDC3. To nie wystarcza do pełnego harmonogramu MD2: PLAY może wejść
+pomiędzy instrukcje dodawania kursora, odczyt próbki, pętlę VCOUNT lub
+oddzielne modyfikacje obu opkodów perkusji. Nowy prywatny
+`atari8_mpt_md2_exec.h/.c` zachowuje taki częściowy stan.
+
+Wykonawca obejmuje wszystkie 32 pozycje instrukcji K2–K5 i 27 K6–K8.
+W trakcie jego działania nie wolno używać na tym samym stanie funkcji
+całej pary ani begin/resume; częściowe flagi i rejestry należą do wykonawcy.
+Końcowy RTS pętli oznacza `returned` i znacznik PC=FFFFh; pamięć stosu
+nie jest przez ten model odtwarzana.
+Przechowuje A/X/Y, pełny rejestr P w trybie binarnym, PC, wewnętrzny
+adres powrotu K6, ułamkowy kursor melodii, kursor/licznik stron perkusji,
+obie osobne flagi STA/LDA i tryb powtarzania. ADC aktualizuje również
+V; BIT zmienia N/V/Z. Ma to znaczenie dla przyszłego wrappera zachowującego
+P, nawet gdy bieżąca pętla nie rozgałęzia się od V. Tryb dziesiętny jest
+jawnie odrzucany. Każde wywołanie wykonuje jedną pełną instrukcję.
+
+VCOUNT jest odczytywany na ostatnim fizycznym takcie instrukcji.
+Rozgałęzienia uwzględniają przekroczenie strony kodu, lookup — strony
+tablicy, a adresowanie pośrednie — strony danych. Opóźnienia refresh
+korzystają z istniejącego jądra NASM / portable `sauti_atari8_cpu_clocks`.
+Sterowanie instrukcjami pozostaje w C; nie przepisywano mechanicznie
+działających jąder. Nie dodano alokacji, ABI publicznego ani binarnego
+playera do produktu.
+
+Odczyt sampla szuka najpierw w niemutowalnych obszarach banku. Brakujący
+bajt wymaga jawnego callbacka z adresem i fizycznym czasem odczytu.
+Dotyczy to także odczytu D207 po zamianie STA na LDA, mimo że nie emituje
+on DAC. Nie podstawia się zera. Pauza zachowuje rejestry i częściowo
+zmieniony stan; sam czas wywołania PLAY pozostaje jawny. Trigger perkusji
+ustawia obie flagi zapisu, ale jej naturalny koniec zmienia je oddzielnie,
+tak jak dwie instrukcje oryginału. Błędy, nieznany PC, brak RAM i overflow
+zachowują stan oraz wyjście.
+
+Otwarcie wymaga już zainicjalizowanego/wyzwolonego samplera, adresów
+K2/K6/DAC oraz jawnego zegara. Zaczyna na K2 z Y=0, neutralnymi A/X i
+P=20h; wywołujący może podać znane rejestry rzeczywistego wejścia.
+To nie jest natywny INIT 6, automatyczny harmonogram PLAY, emulacja stosu
+ani publiczny adapter. Moduł/bank i kontekst callbacka są pożyczone.
+
+Weryfikacja obejmuje:
+
+| Kontrola | Zakres |
+| --- | --- |
+| Samowystarczalny test | 13 680 pary, 1 447 632 instrukcje i 41 040 zapisów DAC zgodnych z dotychczasowym modelem czasowanej pary; PAL/NTSC, raw/refresh, wszystkie 114 faz linii, początek i koniec ramki obrazu, trzy układy kodu, crossing tablicy, końce próbek, puste sloty, zawinięcie kursora FFFF→0000 i licznika stron 0→255; krok 01C1h sprawdza także ustawienie V przez BIT/ADC. Testuje też transakcyjność błędów, odmowę brakującego RAM i ponowienie odczytu D207. |
+| Oryginalny player 6502 | W podstawowym układzie 6384 konfiguracje, 1 306 372 instrukcje, 35 568 zapisów DAC i 218 880 jawnych pauz. Po każdej instrukcji porównuje PC, A/X/Y, pełny P, czas, oba kursory, ułamek, inkrementy, końce stron i osobne opkody perkusji. Osiągnięcie wszystkich 32+27 pozycji jest wymagane, nie tylko raportowane. |
+| PCM przez kolejkę | 63 686 dokładnie zgodne ramki w podstawowym układzie, przy 8/48/192 kHz, PAL/exact NTSC, mieszaniu liniowym/nieliniowym i raw/refresh, także po pauzach i zmianach próbki/lookupu. Porównuje też stan integratora; oba tory używają wspólnego POKEY, więc nie jest to niezależny wzorzec analogowego DAC. |
+| Kontrola ujemna | Wariant kasujący obie flagi perkusji już przy pierwszej instrukcji STA nadal przechodzi test całych par. Wzorzec instrukcyjny odrzuca go przy różnicy `8D/AD` kontra `AD/AD`, zanim doszedłby do kolejnego DAC. To sprawdza dodatkową obserwowalność stanów pomiędzy instrukcjami. |
+
+Źródłem semantyki był lokalny ASAP `466f96690aefeb09e51706b793f62a16f87644f0`,
+`6502/mpt.asx` oraz `Call6502PreservingRegisters` w `asap.fu`. Oryginał,
+jego dwie relokacje i etykiety pozostają zewnętrzne. Native nie otrzymuje
+zaobserwowanych czasów CPU; jawne odczyty poza bankiem w tym teście
+korzystają jednak z pamięci/POKEY maszyny wzorcowej. Nie jest to dowód
+własnej pełnej pamięci gościa ani zgodności pełnego dispatchera ASAP.
+Pauzy i zmiany stanu są jawnie wstawiane w obu torach; ten test nie
+zastępuje niezależnego odbioru całego PLAY/IRQ.
+
+Nowa skupiona bramka `tests/run_atari8_mpt_md2_exec_tests.sh` jest częścią
+`tests/run_atari8_mpt_tests.sh`. Opcjonalny wzorzec wymaga
+`MPT_REFERENCE_DIR` (mpt.obx/mpt.labels); `ATARI8_MPT_MD2_EXEC_OUT` pozwala
+izolować jej wyniki. Zwykła bramka nie potrzebuje zewnętrznego playera.
+Następny brak to połączenie INIT, wrappera i automatycznego PLAY z tym
+wykonawcą oraz własną pamięcią gościa; potem publiczny dekoder,
+podutwory i pełne utwory. Nie dodano nowej rodziny formatów.
+
+Wstępny audyt MD1 wykonał również ograniczony rzeczywisty prefiks bez
+replay RAM. Porównanie strumienia przeszło, lecz tymczasowy test zakończył
+się kodem 1 na końcowym warunku pokrycia odczytów workspace (ten utwór
+nie wygenerował wymaganych odczytów). Nie zaliczamy tej próby jako PASS
+ani ukończenia pamięci MD1. Log: `build/md1-public-audit/real-owned.log`.
+To nie ujawniło nowej podstawy do zastępowania brakujących adresów zerami.
+
+
+Audyt adaptera publicznego: `maktabasauti_mpt.c` nadal przyjmuje wyłącznie
+warianty MPT/MPD. `maktabasauti_host_t` mapuje jeden reader i nie ma jeszcze
+interfejsu zasobów towarzyszących dla banku D8/D15. Oprócz samplera i
+harmonogramu konieczna będzie więc jawna ścieżka dostarczenia banku przez
+hosta, zgodna z zasadą wejścia wyłącznie przez usługi hosta. W tym etapie
+nie rozszerzono tego ABI ani nie dodano operacji plikowych do kodeka.
+
+
+Końcowy odbiór: pełna bramka MPT/MPD/MD1/MD2 oraz skupiona MD2 z
+oryginałem zakończyły się kodem 0 pod ASan/UBSan/LSan w NASM i portable.
+Po ostatnim rozszerzeniu wektorów wszystkie kontrole końcowe powtórzono
+na niezmienionych źródłach. Wzorzec instrukcyjny wymaga obu wyników BCC,
+BNE i BMI w K6. Jeśli dane położenie kodu przecina stronę, wymaga też
+rzeczywiście wykonanego skoku przez tę granicę. Przypadek kontynuacji
+sampla przez stronę jest oddzielny od jego końca; zawinięcie FFFF→0000
+sprawdza ścieżkę zakończenia.
+
+Dwa dodatkowe układy złożono lokalnym xasm 3.3.0 bezpośrednio ze źródła
+ASAP, zmieniając wyłącznie ORG. Świeży wariant 0500h jest bajtowo
+identyczny z dotychczasowym mpt.obx. Każdy poniższy wynik jest taki sam
+w NASM i portable; każdy obejmuje 6384 konfiguracje i 39 216 zapisów DAC.
+
+| ORG playera | Instrukcje oryginału/native | Dokładne ramki PCM | Szczególny zakres |
+| --- | ---: | ---: | --- |
+| 0500h | 1 306 372 | 63 686 | układ bazowy |
+| 05c2h | 1 305 060 | 63 688 | crossing gałęzi pary |
+| 05ebh | 1 306 372 | 63 686 | druga relokacja całego playera |
+| 0564h | 1 304 536 | 63 697 | K6=DD9h  wykonany BMI przez stronę |
+| 0570h | 1 301 424 | 63 698 | K6=DE5h  wykonane BCC i BNE przez stronę |
+
+Materiały: `build/md1-public-audit/accepted-{0,1}.log`,
+`accepted-{0,1}-{05c2,05eb,0564,0570}.log`,
+`accepted-family-{0,1}.log`, `mutant-{unit,reference}.log` oraz
+`inputs.json`. Wszystkie 389 zamrożonych wejść źródeł, testów, jąder
+NASM/portable i wzorców pozostało niezmienionych podczas końcowego odbioru.
+Źródła, wyniki i obrazy zewnętrznego playera nie są pakowane do produktu.
+SAP, RMT, LZSS POKEY, VGM POKEY i ich wspólny rdzeń nie zmieniły się
+w tym etapie; ostatni ich pełny odbiór pozostaje w etapie `8dfecdb5`.
+Nie powtarzano ich szerokich macierzy bez zmiany konsumenta lub rdzenia.
+Równoległy Opus i AyoOS pozostają poza zmianą. Cel pięciu rodzin jest
+nadal otwarty, a nowy wykonawca MD2 pozostaje komponentem prywatnym.

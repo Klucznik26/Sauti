@@ -7507,3 +7507,15 @@ Obowiązkowe odciski obejmują też prefiksy i obie pary: 122 przebiegi
 PAL/NTSC. Sterownik ASAP potwierdza ponadto 1728 wierszy rejestrów
 stereo RMT; nie jest to dowód zgodności analogowego PCM.
 [Zakres i odbiór w planie RMT](../../../../docs/RMT_COMPLETENESS_PLAN.md#saprmtpokey-filtry-wolnej-pary-34-i-pełne-prefiksy-rozłączeń-2026-12-12).
+
+
+### 2026-12-12: instrukcyjny sampler MD2
+
+Nowy prywatny `atari8_mpt_md2_exec` zachowuje częściowo wykonane K2–K8
+pomiędzy dowolnymi instrukcjami: rejestry, pełny binarny P, kursory,
+wewnętrzny powrót i osobne opkody perkusji. Obsługuje VCOUNT, koniec
+ramki, fizyczne odczyty, jawne pauzy i clock NASM/portable. Nie jest
+jeszcze automatycznym INIT/PLAY ani publicznym dekoderem.
+Samowystarczalna regresja jest w pełnej bramce MPT; opcjonalny oryginał
+porównuje każdą instrukcję i wybrane przebiegi PCM.
+[Zakres i odbiór](../../../../docs/MPT_COMPLETENESS_PLAN.md#md2-sampler-zatrzymywany-pomiędzy-dowolnymi-instrukcjami-k2k8-2026-12-12).
