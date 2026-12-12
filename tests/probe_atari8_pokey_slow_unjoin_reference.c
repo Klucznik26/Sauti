@@ -35,31 +35,40 @@ static void initialize(ad_pokey *r,Atari8Pokey *p,unsigned low,unsigned slow,
 }
 static unsigned reference_level(const ad_pokey *r)
 {return 15u*((r->out[0]^r->highpass_latch[0])+(r->out[1]^r->highpass_latch[1])+r->out[2]+r->out[3]);}
+static uint64_t hash_reference(uint64_t h,ad_pokey *r,unsigned mask)
+{
+    unsigned bits=0;for(unsigned ch=0;ch<4;++ch)bits|=r->out[ch]<<ch;
+    bits|=r->highpass_latch[0]<<4;bits|=r->highpass_latch[1]<<5;
+    h^=bits;h*=UINT64_C(1099511628211);
+    h^=reference_level(r);h*=UINT64_C(1099511628211);
+    h^=ad_pokey_read(r,14)&mask;h*=UINT64_C(1099511628211);
+    return h;
+}
 static int regression(bool golden)
 {
     unsigned cases=0;uint64_t clocks=0;
     for(unsigned ntsc=0;ntsc<(golden?1u:2u);++ntsc)
     for(unsigned i=0;i<sizeof slow_unjoin_cases/sizeof slow_unjoin_cases[0];++i){
         const unsigned *c=slow_unjoin_cases[i];ad_pokey r;Atari8Pokey p;
-        initialize(&r,&p,0,c[0],c[1],c[2],0,ntsc!=0);
-        unsigned period=c[0]?114u:28u,pre=1000u+2u*(c[2]+1u)*period+c[3]+1u;
+        initialize(&r,&p,c[4],c[0],c[1],c[2],c[5],ntsc!=0);
+        unsigned period=c[0]?114u:28u;
+        unsigned pre=1000u+2u*((c[5]<<8)+c[2]+1u)*period+c[3]+1u;
+        unsigned mask=c[4]?4u:3u;
+        uint64_t h=UINT64_C(14695981039346656037);
         for(unsigned t=0;t<pre;++t){
             ad_pokey_advance(&r,1);atari8_pokey_step(&p,1);
-            if(!golden&&difference(&r,&p,0)){fprintf(stderr,"FAIL preamble case=%u t=%u\n",i,t);return 1;}
+            if(!golden&&(difference(&r,&p,0)||reference_level(&r)!=atari8_pokey_level(&p))){fprintf(stderr,"FAIL preamble case=%u t=%u\n",i,t);return 1;}
+            h=hash_reference(h,&r,0);
         }
-        wr(&r,&p,14,0);wr(&r,&p,14,3);wr(&r,&p,8,c[0]|6u);
-        uint64_t h=UINT64_C(14695981039346656037);
+        wr(&r,&p,14,0);wr(&r,&p,14,mask);wr(&r,&p,8,c[0]|6u);
         unsigned span=(c[2]+1u)*period+512u;
         for(unsigned t=0;t<span;++t){
             ad_pokey_advance(&r,1);atari8_pokey_step(&p,1);++clocks;
-            unsigned d=difference(&r,&p,3);
+            unsigned d=difference(&r,&p,mask);
             if(!golden&&(d||reference_level(&r)!=atari8_pokey_level(&p))){
                 fprintf(stderr,"FAIL slow unjoin case=%u ntsc=%u t=%u raw/filter/irq=%u\n",i,ntsc,t+1u,d);return 1;
             }
-            unsigned bits=0;for(unsigned ch=0;ch<4;++ch)bits|=r.out[ch]<<ch;
-            bits|=r.highpass_latch[0]<<4;bits|=r.highpass_latch[1]<<5;
-            h^=bits;h*=UINT64_C(1099511628211);h^=reference_level(&r);h*=UINT64_C(1099511628211);
-            h^=ad_pokey_read(&r,14)&3u;h*=UINT64_C(1099511628211);
+            h=hash_reference(h,&r,mask);
         }
         ++cases;
         if(golden)printf("UINT64_C(0x%016llx),\n",(unsigned long long)h);

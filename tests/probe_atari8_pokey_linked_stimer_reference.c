@@ -14,7 +14,7 @@ for(unsigned slow=0;slow<2;slow++)for(unsigned low=0;low<4;low+=2)for(unsigned m
  if(writes&&mode!=5u)continue;
  ad_pokey br;Atari8Pokey bp;ad_pokey_init(&br,1773447,48000);atari8_pokey_reset(&bp,0);bp.experimental_stimer=1;
  wr(&br,&bp,15,0);ad_pokey_advance(&br,64);atari8_pokey_step(&bp,64);
- unsigned ctl=(low?8u:16u)|slow|(fast?(low?0x20u:0x40u):0u)|(filters?(low?2u:6u):0u);wr(&br,&bp,8,ctl);
+ unsigned ctl=(low?8u:16u)|slow|(fast?(low?0x20u:0x40u):0u)|(filters?6u:0u);wr(&br,&bp,8,ctl);
  for(unsigned ch=0;ch<4;ch++){wr(&br,&bp,2*ch,ch==low?freq[lf]:ch==low+1?high:7);wr(&br,&bp,2*ch+1,(mode<<5)|15);}
  wr(&br,&bp,15,3);wr(&br,&bp,9,0);
  for(unsigned pre=0;pre<1140;pre++){

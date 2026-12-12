@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 CC=${CC:-cc}
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0}
 export ASAN_OPTIONS
-out=build/pokey-clock-regression
+out=${ATARI8_POKEY_CLOCK_OUT:-build/pokey-clock-regression}
 mkdir -p "$out"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 "$CC" $flags tests/test_atari8_pokey_clock.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/golden"

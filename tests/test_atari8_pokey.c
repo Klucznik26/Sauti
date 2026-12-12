@@ -1118,15 +1118,23 @@ static void test_linked_filter(void)
 {
     Atari8Pokey p;
     atari8_pokey_reset(&p, false);
+    p.experimental_stimer=true;
+    CHECK(atari8_pokey_write(&p, 15, 0));
+    atari8_pokey_step(&p, 64);
     CHECK(atari8_pokey_write(&p, 8, 0x0c));
     CHECK(atari8_pokey_write(&p, 0, 1));
     CHECK(atari8_pokey_write(&p, 1, 0xaf));
     CHECK(atari8_pokey_write(&p, 4, 2));
     CHECK(atari8_pokey_write(&p, 6, 1));
+    CHECK(atari8_pokey_write(&p, 15, 3));
     CHECK(atari8_pokey_write(&p, 9, 0));
-    atari8_pokey_step(&p, 84);
+    /* Register-only Init/STIMER preamble checked independently against
+     * C012294: the linked low borrow clocks filter 1 before its output,
+     * sampling channel 1 on clock 80, not after the low waveform edge. */
+    atari8_pokey_step(&p, 79);
     CHECK(atari8_pokey_level(&p) == 15);
-    atari8_pokey_step(&p, 2);
+    CHECK(p.filter_latch[0] == 1);
+    atari8_pokey_step(&p, 1);
     CHECK(atari8_pokey_level(&p) == 0);
     CHECK(p.filter_latch[0] == 0);
     CHECK(atari8_pokey_write(&p, 8, 0x0e)); /* both filters with linked pair */

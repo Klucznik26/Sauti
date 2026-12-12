@@ -7495,3 +7495,15 @@ Szeroki wzorzec ma zgodne wyjścia/filtry/wybrane IRQ w 21 888 przypadkach
 po zgodnym prefiksie, ale nadal 128 konfiguracji z błędem prefiksu.
 Nie jest to pełny odbiór IRQ ani ukończenie pięciu rodzin.
 Dokładny zakres i walidacja: [plan RMT](../../../../docs/RMT_COMPLETENESS_PLAN.md#saprmtpokey-propagacja-wysokiego-licznika-i-irq-po-rozłączeniu-wolnej-pary-2026-12-12).
+
+
+### 2026-12-12: filtry wolnej pary 3–4
+
+Wolny niski licznik zachowuje bezpośrednią drogę do filtra 1 także
+w parze; zatwierdzony wysoki borrow zachowuje wcześniejszą próbkę
+filtra 2 po rozłączeniu. Szeroka macierz ma teraz zgodne wszystkie
+prefiksy oraz 36 480 przypadków po rozłączeniu (173 564 544 takty).
+Obowiązkowe odciski obejmują też prefiksy i obie pary: 122 przebiegi
+PAL/NTSC. Sterownik ASAP potwierdza ponadto 1728 wierszy rejestrów
+stereo RMT; nie jest to dowód zgodności analogowego PCM.
+[Zakres i odbiór w planie RMT](../../../../docs/RMT_COMPLETENESS_PLAN.md#saprmtpokey-filtry-wolnej-pary-34-i-pełne-prefiksy-rozłączeń-2026-12-12).

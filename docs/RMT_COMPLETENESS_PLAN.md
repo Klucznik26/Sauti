@@ -2739,3 +2739,98 @@ kontrola ma kod 1 (`negative.log`), podobnie jak celowo nieprzechodząca
 szeroka macierz z 128 błędami prefiksu (`strict.log`). Są to dwa różne
 wyniki: pierwszy potwierdza wykrywanie usuniętego błędu, drugi dokumentuje
 nadal niepełną zgodność poza odebranym zakresem.
+
+
+### SAP/RMT/POKEY: filtry wolnej pary 3–4 i pełne prefiksy rozłączeń (2026-12-12)
+
+W poprzednim etapie pozostawało 128 konfiguracji z błędem prefiksu.
+Pierwszy rozjazd dla AUDF3=AUDF4=0 to filtr 1 na takcie 248 po
+ustabilizowanym Init/STIMER: C012294 już próbkuje kanał 1, Sauti dopiero
+na takcie 251. Samo wyjście kanału 3 zmienia się zgodnie w obu modelach
+na takcie 249. Niski licznik wolnej pary 3–4 nadal zegaruje filtr 1
+bezpośrednio; powiązanie liczników nie uzasadnia późniejszej próbki.
+
+`direct_filter_timing` rozróżnia teraz oba zegary filtrów. Dla niskiego
+wolnego licznika dopuszcza próbkę sprzed wyjścia również w parze.
+Zmiana samego parowania wolnych liczników zachowuje historię tego
+zegara. Szybka para i wysoki zegar zachowują oddzielne drogi propagacji.
+Po usunięciu błędów prefiksu ujawniło się 80 rozbieżnych przebiegów po
+rozłączeniu. Zatwierdzony wysoki borrow musi próbkować filtr 2 jeden
+takt przed swoim wyjściem; użyto istniejących `slow_filter_capture`
+i `filter_unjoin_early`, aby zachować tę próbkę i nie powtórzyć jej
+po zdarzeniu wyjściowym. Brak nowych pól stanu, ABI i alokacji.
+
+Obowiązkowa regresja zachowuje 19 wcześniejszych profili, dodaje 42
+dla drugiej pary (wszystkie dystorsje, oba dzielniki, sąsiednie fazy,
+także wysoki AUDF i niski AUDF=255). Odciski z C012294 obejmują teraz
+cały działający prefiks, nie tylko końcowy stan po rozłączeniu.
+Łącznie: 61 profili × PAL/NTSC, 122 przebiegi, 409 184 takty prefiksu
+oraz 128 532 po rozłączeniu. Cztery wyjścia, oba zatrzaski i ważony
+poziom cyfrowy są haszowane w obu częściach; wybrane IRQST po rozłączeniu.
+Negatywna kontrola z rdzeniem `828e3b88` odrzuca pierwszy przypadek
+drugiej pary (indeks 19). Stary jednostkowy `test_linked_filter` miał
+oczekiwanie późnej próbki; zastąpiono je rejestrowym Init/STIMER oraz
+sprawdzoną niezależnie granicą 79/80 taktów, bez osłabiania asercji.
+Opcjonalne filtry w macierzy linked-STIMER włączają teraz oba filtry
+także dla pary 3–4, zamiast sprawdzać tam tylko filtr 2.
+
+Pełna dotychczasowa szeroka macierz `--strict` kończy się kodem 0:
+36 480 przypadków, 173 564 544 takty po rozłączeniu, 0 rozbieżności
+raw/filter/wybranego IRQ i 0 błędów prefiksu. Nie wykluczono wcześniej
+niezgodnych konfiguracji. Wzrost względem 21 888 przypadków wynika z tego,
+że wszystkie prefiksy pozwalają już dotrzeć do właściwego pomiaru.
+Jest to odbiór tej macierzy, a nie dowolnych sekwencji zapisów czy
+pełnego modelu analogowego.
+
+Zgodnie ze wskazówką użytkownika przejrzano również lokalne ASAP:
+`/home/marek/Sauti-tools/atari8/asap`, rewizja
+`466f96690aefeb09e51706b793f62a16f87644f0`. `pokey.fu` opisuje oddzielne
+zegary kanałów 3/4, filtrację przy ich zdarzeniach i przeładowanie niskiej
+połówki przy wysokim zdarzeniu. Przy AUDCTL nadal zawiera `TODO: TickCycles`;
+ten model nie zastępuje niezależnego pomiaru propagacji takt po takcie.
+Nie importowano jego kodu do produktu. Wykonano porównanie RMT ze
+sterownikiem 6502 ASAP w opakowaniu SAP: 72 układy stereo filtr/bas,
+1728 zgodnych wierszy rejestrów. Sam analizator wejść RMT w lokalnym ASAP
+odrzuca część syntetycznych prędkości 3/4; pierwsza próba tym torem
+nie jest zaliczana jako PASS. Powtórka używa istniejącego
+`--reference-sap`, sterownika wygenerowanego przez ASAP i jawnego
+FASTPLAY dla każdej prędkości. Ten wynik potwierdza rejestry sterownika,
+nie bitową zgodność PCM.
+
+Materiały: `build/slow-filter-audit/{strict-final,negative,legacy-filter,asap-stereo-sap}.log`,
+`goldens.txt`, `inputs.json`. Zewnętrzny wzorzec nie jest dołączany do
+produktu. `ATARI8_POKEY_CLOCK_OUT` pozwala uruchomić skupioną bramkę
+w osobnym katalogu, bez nadpisywania wyników równoległej bramki RMT.
+Pozostałe ograniczenia pięciu rodzin, w tym publiczne MD1/MD2, pełne
+nagrania i analogowy PCM, nadal obowiązują. Nie dodano nowej rodziny
+ani nie naruszono równoległego Opus.
+
+
+Dodatkowa diagnostyka SAP/ASAP: ten sam syntetyczny stereo SAP-B
+wyrenderowano przez Sauti (`--experimental-stimer`, domyślne mieszanie
+nieliniowe) i ASAP w 48 kHz przez 2 s. Oba wyniki mają dokładnie
+96 000 ramek stereo; Sauti wykonało 100 wywołań playera, bez pominiętych
+terminów ani powrotów legacy VBI. RMS Sauti/ASAP: L 9018,37/9526,18
+(−0,476 dB), R 9018,37/9529,09 (−0,478 dB). Korelacje obwiedni 100 ms
+wynoszą odpowiednio 0,744409 i 0,742210; brak próbek na krańcach skali.
+To pojedynczy, symetryczny sygnał testowy, bez dowodu separacji kanałów,
+bitowej zgodności ani wierności całych nagrań. Wynik i skróty PCM:
+`build/slow-filter-audit/sap-asap-pcm.log`; polecenia renderowania i
+liczniki wykonania: `sap-asap-{native,reference}.log`.
+
+
+Końcowy odbiór etapu: samowystarczalne bramki RMT, SAP, LZSS POKEY,
+VGM POKEY oraz MPT/MPD/MD1/MD2 (NASM i portable) zakończyły się kodem 0
+pod ASan/UBSan/LSan. Pełna skupiona bramka z lokalnym C012294 także ma
+kod 0, w tym rozszerzony linked-STIMER z oboma filtrami i dotychczasowe
+ścisłe powroty zegara w obu kierunkach. Opcji długiego powrotu ani
+szerokiego clock→STIMER nie włączano. Szerokie rozłączenia potwierdzono
+oddzielnie w zoptymalizowanym `--strict`, bez osłabiania jego kryteriów.
+Pierwszy RMT (`rmt.log`) miał kod 1 przez dawne oczekiwanie jednostkowe;
+pełna powtórka po niezależnej kalibracji (`rmt-verified.log`) ma kod 0.
+Nie zaliczono pierwszej próby jako PASS.
+
+Logi: `build/slow-filter-audit/{rmt-verified,sap,lzss,vgm,mpt-nasm,mpt-portable,focused}.log`.
+Po końcowym odbiorze wszystkie 361 zamrożonych wejść Atari oraz wzorców
+C012294/ASAP pozostało niezmienionych (`inputs.json`). To odbiór korekty
+filtrów, nie zakończenie celu pełnej obsługi pięciu rodzin.
