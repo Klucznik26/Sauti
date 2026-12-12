@@ -24,7 +24,7 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam publiczny adapter; domyślny interwał 156 linii | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
 | MD1 + D15 | `.md1` + `.d15` | Prywatny strumień z własnymi obrazami, reset/seek; pełny wykonawca samplera i jawny profil PLAY, własny RANDOM, WSYNC/refresh i PCM | Dobór standardowego profilu, własna pamięć gościa poza bankiem, podutwory i adapter publiczny; prywatny strumień ma reset/seek dla jawnego profilu |
 | MD1 + D8 | `.md1` + `.d8` | Ten sam wykonawca i profil callbacków; dwie instrukcje WSYNC na półbajt | Jak D15; pełne utwory, standardowy profil i adapter publiczny |
-| MD2 + D8 | `.md2` + `.d8` | Układ/bank, wykonawca K2–K8, jawna siatka PLAY, własna strona zerowa, RANDOM/I/O i PCM; obie próbki oraz instrumenty 0/1 | Integracja INIT, pełnego dispatchera i własnej pamięci gościa; utwory, seek/reset/podutwory i publiczny adapter |
+| MD2 + D8 | `.md2` + `.d8` | Układ/bank, wykonawca K2–K8, jawna siatka PLAY, własna strona zerowa i stos, RANDOM/I/O i PCM; obie próbki oraz instrumenty 0/1 | Integracja INIT, pełnego dispatchera i własnej pamięci gościa; utwory, seek/reset/podutwory i publiczny adapter |
 | D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks całych utworów; ewentualny samodzielny odsłuch |
 
 MD2 + D15 jest odrzucane jako nieobsługiwana para. Bank dostarczony do
@@ -3813,3 +3813,105 @@ Materiały: `build/md2-memory-audit/accepted-{0,1}.log`,
 `mutant-{unit,reference}.log`, `goldens.txt` i `inputs.json`.
 Zakres tego PASS jest komponentowy; opisany wyżej niezaliczony audyt
 `spirit1` pozostaje ograniczeniem pełnego dekodera.
+
+
+### MD2: własna historia stosu i pozostałości po PLAY (2026-12-12)
+
+Prywatny `atari8_mpt_md2_stack` modeluje 256 bajtów strony 0100h i 8-bitowy
+SP. Samo odtworzenie SP po powrocie nie wystarcza: bajty zapisane przez
+JSR/PHA/PHP pozostają danymi, które sampler może później odczytać.
+Komponent przyjmuje jawny początkowy obraz (NULL = określony zimny obraz
+zerowy). Nie importuje stosu ani bajtów RAM z oryginalnej maszyny.
+
+Obsługiwane są jawne hostowe ramki RTS, zakończone INIT 0/3/2 (w tym
+wewnętrzny JSR INIT 2), JSR/RTS K6, końcowy RTS oraz kompletne interwały
+wrappera zachowującego rejestry i PLAY. Wrapper zapisuje PC, P z bitem B,
+A/X/Y i własny adres powrotu. Właściwy adres wrappera jest parametrem;
+test używa 0200h, a nie lokalizacji dispatchera ASAP. Wejście do K6
+zachowuje drugi poziom ramki. SP i adresy zawijają się w obrębie strony.
+RTS sprawdza zgodność zapisanej destynacji; błędna historia jest odrzucana.
+
+Po zakończonym PLAY model odtwarza bajty pozostawione przez NEWDZW,
+setup nuty, CZEST, funkcje akcji 1–7, modulację 0–7 i filtr. Tymczasowe
+PHA w setup nuty zostaje później nadpisane przez JSR tego samego wywołania;
+model publikuje stan na końcu PLAY, nie przebieg każdej jego instrukcji.
+Wewnątrz PLAY sampler pozostaje zatrzymany. Ostatnie nadpisanie na danym
+poziomie stosu ma znaczenie także wtedy, gdy później inna gałąź nie wykona
+już zagnieżdżonego wywołania. STOP i finite EOF nie tworzą fikcyjnych
+kolejnych ramek. Nie zmieniono planowania/czasu PCM ani publicznego ABI.
+
+Semantyka pochodzi z lokalnego ASAP
+`466f96690aefeb09e51706b793f62a16f87644f0`, `6502/mpt.asx` i wrappera w
+`asap.fu`. Świeży listing xasm 3.3.0 posłużył do sprawdzenia adresów
+powrotów. Produkt używa arytmetyki adresów i własnego stanu, bez ładowania
+binarnego playera. Sterowanie historią pozostaje w C; istniejące jądra
+NASM/portable nadal wykonują obliczenia nut, wzorców i taktów.
+
+| Kontrola | Zakres |
+| --- | --- |
+| Dziesięć niezależnych hashy stosu | Generator `--stack-golden` wykonuje wyłącznie oryginalny CPU. Hash obejmuje wszystkie 256 bajtów i SP po każdym interwale. Test jednostkowy sprawdza te wartości obok dotychczasowych niezmienionych wzorców PCM/zdarzeń/stanu, bloków 1/37 i reopen. |
+| Każda granica | Sonda porównuje całą stronę stosu i SP po każdej instrukcji samplera oraz każdym PLAY; porównanie strony zerowej, rejestrów i dokładnego PCM pozostaje aktywne. |
+| Dane próbek | 1024 rzeczywiste instrukcje LDA: każdy adres 0000..01FF osobno przez wskaźnik perkusji i melodii. Są to próby pojedynczych odczytów, nie pełne dodatkowe utwory. |
+| Zawinięcie SP | Niezerowy obraz i wszystkie 256 początkowych SP, JSR/RTS K6 oraz 768 wrapperów PLAY, także z zagnieżdżonym setup nuty. Sprawdza pełne bajty obu stron, SP, kontekst CPU i PCM, a nie wyłącznie licznik głębokości. |
+| Akcje i modulacja | Macierz powiększona ze 170 do 266 konfiguracji: akcje 0–7 w PAL/NTSC i raw/refresh oraz modulacja 0–7 z opóźnieniem i filtrem. Bazowy układ: 2128 PLAY, 5 141 998 instrukcji samplera, 576 119 dokładnych ramek, 1652 spóźnione wejścia i 37 PC callbacków. |
+| Odmowy | Jawny zimny/niezerowy obraz, wszystkie SP, in-place open, błędna ramka instrukcji, uszkodzony adres powrotu, nieobsługiwany INIT i błąd wewnątrz planu PLAY zachowują cały stos przy odmowie. |
+
+Prywatny wykonawca nadal nie wykonuje dowolnego kodu playera; klient
+aktualizuje model historii po udanej instrukcji/PLAY i musi stosować
+spójny stan. Zmiana historii i odtwarzacza wymaga wspólnego stagingu w
+przyszłym strumieniu. Ten etap nie jest publicznym adapterem ani pełnym
+modelem pamięci. Nie dodano asemblerowego przepisywania działającego C.
+
+Audyt rzeczywistego `spirit1.md2` + D8 usunął poprzednią odmowę 0100h.
+Przy samych dwóch stronach następny nieobsługiwany odczyt nastąpił pod
+0200h po siedmiu PLAY. Osobny lokalny callback podał następnie własny
+jawny obraz 0200h–04FFh: zdefiniowany wrapper i zimne, niezmieniane bajty.
+Każda granica sprawdza ten cały obraz z RAM oryginału, lecz callback
+nie pobiera z niego danych. Ten wariant doszedł do 17 porównanych PLAY;
+krok 174 431 odmówił odczytu 0500h, początku rezydentnego playera.
+Zamierzone 32 PLAY nadal nie zostały ukończone. Próba kończy się kodem 1;
+nie zaliczamy jej jako PASS, pełnego utworu ani pełnej pamięci.
+
+Audyt zachowuje muzykę/próbki, przenosi bank oficjalnym helperem na stronę
+31h i używa oryginalnych tablic jako jawnych wejść. Jest diagnostyką O2
+poza bramką sanitizowaną: `build/md2-stack-audit/real-prefix.{py,c}`,
+`real-prefix.log` (odmowa 0200h) i `real-host-prefix.log` (odmowa 0500h).
+Kolejny brak to własny rezydentny obraz kodu/danych i workspace, a potem
+pełna integracja INIT/dispatchera, utwory, podutwory, seek/reset i adapter
+MD1/MD2 z zasobami D8/D15. PCM obu torów korzysta ze wspólnego POKEY;
+nie jest niezależnym pomiarem analogowego sprzętu.
+
+SAP, RMT, LZSS POKEY, VGM POKEY i wspólny rdzeń nie zostały zmienione;
+ostatni pełny odbiór tych rodzin to `8dfecdb5`. Opus i AyoOS pozostają
+poza zmianą. Pełny cel pięciu rodzin pozostaje otwarty.
+
+
+Końcowy odbiór komponentu: pełna bramka MPT i skupiona RUN w pięciu
+układach oryginalnego kodu przeszły pod ASan/UBSan/LSan w NASM i portable
+(kody wyjścia 0). Każdy układ obejmuje dodatkowe 1024 odczyty obu stron,
+256 pozycji SP / 768 wrapperów oraz macierz 266 konfiguracji / 2128 PLAY.
+Wyniki obu implementacji są identyczne:
+
+| ORG playera | Instrukcje samplera w macierzy | Dokładne ramki PCM | Spóźnione wejścia | Różne PC callbacków |
+| --- | ---: | ---: | ---: | ---: |
+| 0500h | 5 141 998 | 576 119 | 1 652 | 37 |
+| 05c2h | 5 123 086 | 576 192 | 1 547 | 35 |
+| 05ebh | 5 141 098 | 576 108 | 1 575 | 37 |
+| 0564h | 5 130 122 | 576 152 | 1 601 | 38 |
+| 0570h | 5 117 300 | 576 129 | 1 551 | 39 |
+
+Kontrola ujemna przesuwająca zapisany adres JSR o jeden bajt jest
+odrzucana przez unit oraz oryginalny CPU (`3E` zamiast `3D` na stosie).
+Generator dziesięciu hashy `--stack-golden` daje identyczne wartości
+również po zastąpieniu otwarcia natywnego stosu odmową. Nie wyprowadza
+zatem oczekiwań z tego modelu. 280 zamrożonych wejść źródeł, testów,
+jąder i wzorców pozostało niezmienionych podczas końcowego odbioru.
+`sh -n` i `git diff --check` także przechodzą.
+
+Materiały: `build/md2-stack-audit/accepted-{0,1}.log`,
+`accepted-{0,1}-{05c2,05eb,0564,0570}.log`, `accepted-family-{0,1}.log`,
+`negative-return-{unit,reference}.log`, `negative-disabled-golden.log`,
+`stack-goldens.txt` i `inputs.json`. Diagnostyczny audyt `spirit1` ponowiono
+z końcowymi źródłami: `real-host-prefix-final.log` potwierdza odmowę 0500h
+po 17 PLAY, kod 1. `real-inputs.json` identyfikuje te dodatkowe materiały.
+Ta niezaliczona próba pozostaje ograniczeniem pełnego dekodera.

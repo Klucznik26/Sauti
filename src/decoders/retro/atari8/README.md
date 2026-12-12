@@ -7547,3 +7547,17 @@ sample data melodii i perkusji, w tym własne wskaźniki. Dotychczasowe
 wzorce PCM pozostają identyczne. Nie jest to jeszcze model stosu,
 rezydentnego workspace ani całej pamięci; adapter MD1/MD2 pozostaje otwarty.
 [Zakres i odbiór](../../../../docs/MPT_COMPLETENESS_PLAN.md#md2-własna-strona-zerowa-jako-dane-próbek-2026-12-12).
+
+
+### 2026-12-12: własny stos MD2
+
+`atari8_mpt_md2_stack` odtwarza SP i bajty pozostawione przez INIT,
+JSR/RTS K6 i zachowujący rejestry wrapper/PLAY, także zagnieżdżone
+akcje/modulację i zawinięcie SP. Sonda porównuje cały stos po każdej
+granicy; test jednostkowy ma dziesięć hashy wygenerowanych wyłącznie
+przez oryginalny CPU. Dodatkowe kontrole obejmują 1024 odczyty obu
+niskich stron i wszystkie 256 SP. Macierz RUN ma teraz 266 konfiguracji.
+Diagnostyczny `spirit1` dochodzi z jawną własną pamięcią hosta do 17 PLAY,
+ale zatrzymuje się na brakującym rezydentnym bajcie 0500h. To nadal
+niezaliczony audyt pełnego utworu; publiczne MD1/MD2 pozostaje otwarte.
+[Zakres i odbiór](../../../../docs/MPT_COMPLETENESS_PLAN.md#md2-własna-historia-stosu-i-pozostałości-po-play-2026-12-12).
