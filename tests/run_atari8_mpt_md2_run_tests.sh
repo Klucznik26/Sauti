@@ -20,6 +20,7 @@ for kernel in atari8_cpu_clocks mpt_order mpt_pattern mpt_modulate mpt_envelope 
     objects="$objects $out/$kernel.o"
 done
 common="src/decoders/retro/atari8/atari8_mpt_md2_run.c
+src/decoders/retro/atari8/atari8_mpt_md2_stream.c
 src/decoders/retro/atari8/atari8_mpt_load.c
 src/decoders/retro/atari8/atari8_mpt_md2_resident.c
 src/decoders/retro/atari8/atari8_mpt_md2_stack.c
@@ -45,14 +46,19 @@ src/decoders/retro/atari8/atari8_pokey.c
 src/decoders/retro/atari8/atari8_pcm.c"
 "$CC" $flags tests/test_atari8_mpt_md2_run.c $common $objects -lm -o "$out/unit"
 "$out/unit"
+"$CC" $flags tests/test_atari8_mpt_md2_stream.c $common $objects -lm -o "$out/stream"
+"$out/stream"
 if [ -n "${MPT_REFERENCE_DIR:-}" ]; then
     "$CC" $flags tests/probe_atari8_mpt_md2_run_reference.c $common \
         src/decoders/retro/atari8/atari8_machine.c src/decoders/retro/atari8/atari8_cpu.c \
         $objects -lm -o "$out/reference"
     "$out/reference" "$MPT_REFERENCE_DIR/mpt.obx" "$MPT_REFERENCE_DIR/mpt.labels"
+    "$out/reference" "$MPT_REFERENCE_DIR/mpt.obx" "$MPT_REFERENCE_DIR/mpt.labels" --stream
     if [ -n "${MPT_MD2_RUN_MODULE:-}" ] || [ -n "${MPT_MD2_RUN_BANK:-}" ]; then
         : "${MPT_MD2_RUN_MODULE:?provide the MD2 module}" "${MPT_MD2_RUN_BANK:?provide its D8 bank}"
-        "$out/reference" "$MPT_REFERENCE_DIR/mpt.obx" "$MPT_REFERENCE_DIR/mpt.labels" --song \
+        song_mode=--song
+        if [ "${MPT_MD2_RUN_STREAM:-0}" = 1 ]; then song_mode=--song-stream; fi
+        "$out/reference" "$MPT_REFERENCE_DIR/mpt.obx" "$MPT_REFERENCE_DIR/mpt.labels" "$song_mode" \
             "$MPT_MD2_RUN_MODULE" "$MPT_MD2_RUN_BANK" "${MPT_MD2_RUN_MAX_CALLS:-10000}"
     fi
 fi

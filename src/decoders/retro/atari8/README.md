@@ -7580,3 +7580,21 @@ Końcowy odbiór rzeczywistego `spirit1` osiąga TRACK0 po 3456 PLAY:
 w NASM i portable pod ASan/UBSan/LSan. Dotyczy jednej pozycji i jawnego
 profilu/siatki; nie oznacza gotowego publicznego dekodera ani niezależnego
 pomiaru analogowego POKEY.
+
+
+### 2026-12-12: własny strumień MD2 i seek/reset
+
+`atari8_mpt_md2_stream` posiada kanoniczny moduł/D8, profil i pamięć;
+łączy RUN/PCM ze stroną zerową, stosem i rezydentem w jednym zatwierdzanym
+stanie. Ma reset, liniowy seek, STOP/TRACK0 i sticky błędy. Próby z CPU
+oryginału obejmują 43 konfiguracje / 261 884 ramki oraz reset/seek do
+zapamiętanego PCM wzorca. Fizyczne wpisy wysokości 60..255 korzystają
+ze zainicjalizowanego rezydenta, także z operandów po INIT. Opcjonalny
+`--song-stream` sprawdza EOF według RAM oryginalnego CPU. Profil pozostaje
+zewnętrzny; nie dodano domyślnego/publicznego dekodera.
+[Zakres i odbiór](../../../../docs/MPT_COMPLETENESS_PLAN.md#md2-strumień-z-własnością-wejść-resetem-i-seek-2026-12-12).
+
+Końcowy odbiór własnego strumienia przechodzi pełny `spirit1` do TRACK0
+po 3456 PLAY: 3 327 026 dokładne ramki PAL i 2 768 365 NTSC, raw/refresh,
+w NASM i portable pod ASan/UBSan/LSan. Testy seek/reset kontra niezależny
+PCM obejmują krótsze konfiguracje; nie wszystkie pozycje całego utworu.

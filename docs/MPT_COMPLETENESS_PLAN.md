@@ -24,7 +24,7 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam publiczny adapter; domyślny interwał 156 linii | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
 | MD1 + D15 | `.md1` + `.d15` | Prywatny strumień z własnymi obrazami, reset/seek; pełny wykonawca samplera i jawny profil PLAY, własny RANDOM, WSYNC/refresh i PCM | Dobór standardowego profilu, własna pamięć gościa poza bankiem, podutwory i adapter publiczny; prywatny strumień ma reset/seek dla jawnego profilu |
 | MD1 + D8 | `.md1` + `.d8` | Ten sam wykonawca i profil callbacków; dwie instrukcje WSYNC na półbajt | Jak D15; pełne utwory, standardowy profil i adapter publiczny |
-| MD2 + D8 | `.md2` + `.d8` | Układ/bank, wykonawca K2–K8, jawna siatka PLAY, własna strona zerowa, stos i rezydentny profil pamięci, RANDOM/I/O i PCM; obie próbki oraz instrumenty 0/1 | Domyślny profil, zintegrowany strumień/dispatcher, szerszy korpus, seek/reset/podutwory i publiczny adapter |
+| MD2 + D8 | `.md2` + `.d8` | Układ/bank, wykonawca K2–K8, jawna siatka PLAY, własna strona zerowa, stos i rezydentny profil pamięci, strumień z reset/seek, RANDOM/I/O i PCM; obie próbki oraz instrumenty 0/1 | Domyślny profil i dispatcher/adapter, szerszy korpus i odkrywanie podutworów |
 | D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks całych utworów; ewentualny samodzielny odsłuch |
 
 MD2 + D15 jest odrzucane jako nieobsługiwana para. Bank dostarczony do
@@ -4035,3 +4035,132 @@ PASS. Końcowe odbiory wykonano od początku na zamrożonych źródłach i każd
 zakończył się kodem 0; ich wyniki powyżej nie pochodzą z tego logu.
 Wstępny `real-full.log` zatrzymał się na D000h po 3001 PLAY, przed dodaniem
 jawnego profilu odczytów I/O. Ta odmowa nie jest maskowana zerami.
+
+
+### MD2: strumień z własnością wejść, resetem i seek (2026-12-12)
+
+Prywatny `atari8_mpt_md2_stream` łączy natywny harmonogram/PCM, stronę
+zerową, stos i rezydenta. Po udanym open posiada kanoniczny moduł, D8,
+zimny profil i początkowe 236 bajtów niskiej RAM. Oryginalne wejścia można
+zwolnić lub zmienić; reset i seek nadal korzystają z kopii. Domyślnego
+profilu i publicznego adaptera nadal nie ma. Profil jest jawnym wejściem,
+nie dołączonym playerem. Nie rozszerzono ABI ani listy rodzin formatów.
+
+Otwarcie używa istniejącego planu ładowania, odrzuca kolizje rezydenta
+lub wrappera z modułem/bankiem i wyprowadza adresy/tablice z tego samego
+profilu MPT 2.4. INIT 0/3/2/6 jest wykonywany natywnie i cicho drenowany,
+z zachowaniem zegara, fazy PCM i DC. Pozycja strumienia zero zaczyna się
+na K2. Odtwarzacz posiada cały stan stron zerowej/stosu/rezydenta;
+pozostała RAM ma jawny zimny obraz zerowy i znany wrapper. To określony
+profil pamięci, nie zastępowanie nieznanych obrazów bajtem zero.
+
+Każda instrukcja/PLAY pracuje na kandydującym stanie. RUN, kolejka PCM,
+strona zerowa, rezydent i stos są publikowane dopiero po powodzeniu
+wszystkich etapów. Błąd zostaje sticky, a już zwrócony prefiks PCM jest
+ważny. Limit wywołań daje LIMIT, nie EOF. STOP drenuje sampler przez RTS;
+TRACK0 kończy na należnym checkpointcie bez kolejnego PLAY ani wymuszonej
+ciszy. Odczyt zerowej pojemności jest no-op. Strumień nie wykonuje operacji
+plikowych; opcjonalny allocator/context pozostaje własnością klienta.
+
+Reset oraz liniowy seek odtwarzają stan od własnego INIT. Nieudany seek
+zachowuje poprzednią pozycję, kolejkę, fazę i sticky status. Dokładna
+granica EOF jest seekowalna; dalej jest OUT_OF_RANGE. Jawna pozycja
+startowa jest obsługiwana, ale nie jest odkrywaniem/listowaniem podutworów.
+Konwencja wejścia odpowiada dotychczasowemu sprawdzonemu hostowi: INIT
+calls przy SP=FDh, pending RTS=FFFFh przed samplerem przy SP=FDh oraz
+jawne P=24h, X=Y=0 na wejściu INIT 6. To nie cały dispatcher ASAP.
+
+Tablice wysokości zawierają 256 rzeczywistych bajtów z **zainicjalizowanego**
+rezydenta, nie tylko podstawowe 60 wpisów. Wyjście poza podstawową tablicę
+czyta także instrukcje i operandy zmienione przez INIT (m.in. INIC1 i J4).
+Użycie zimnych bajtów w tych miejscach dałoby błędny krok próbki.
+DAC i widoki basowe pochodzą z tej samej własnej kopii profilu.
+Istniejące jądra NASM/portable nadal wykonują obliczenia nut, wzorców,
+modulacji i taktów; własność/buforowanie pozostają logiką C.
+
+| Kontrola | Zakres |
+| --- | --- |
+| Samowystarczalny test strumienia | 16 konfiguracji / 60 664 ramki: PAL/NTSC, raw/refresh, dwa okresy, liniowe/nieliniowe mieszanie, odczyt blokami 1/37, reset i seek, STOP/TRACK0. Dodatkowo mutacja wszystkich wejść po open, niezerowa kopiowana RAM i jej wpływ na PCM, pozycja startowa 1/odmowa 128, kolizje wrappera, awarie wszystkich trzech alokacji, sticky LIMIT i nieudany seek bez zmiany dalszego PCM. |
+| Oryginalny CPU kontra nieprzezroczysty strumień | 43 konfiguracje / 261 884 dokładne ramki. Strumień nie udostępnia stanu; PCM i tell porównywane są w oknach wyznaczonych przez oryginalny CPU. Kod bezpośredniego RUN nie generuje oczekiwanego PCM w tej ścieżce. |
+| Seek/reset kontra wzorzec | PCM oryginalnego CPU zostaje zachowany. Reset, seek do początku, 1, 37, środka, ostatniej ramki i EOF, a także kontynuacja po nieudanym seek, porównują się z właściwym fragmentem tego wzorca, nie tylko z drugim przebiegiem Sauti. |
+| Rzadkie wysokości | Próby obejmują m.in. fizyczne indeksy 60, 98/99, 127, 158/159, 200, 218/219, 255 i zawinięcie transpozycji. Sprawdzają podstawowe granice oraz operandowe obszary po INIT, nie wyłącznie losowy odczyt poza 60 wpisami. |
+
+Sonda ma nowy `--stream` dla powyższych krótkich przebiegów oraz
+`--song-stream moduł.md2 bank.d8 limit` dla rzeczywistego pliku. W tym
+drugim trybie granica TRACK0 wynika niezależnie ze stanu RAM oryginalnego
+CPU (załadowany order, POZSNG, POZPTR i ZEGAR), a nie z decyzji natywnej
+sekwencji. Na tej granicy strumień musi zwrócić EOF bez kolejnej ramki.
+Oryginalny CPU nadal sam wykonuje instrukcje i generuje oczekiwany PCM.
+Wspólny model POKEY oznacza jednak, że nie jest to niezależny pomiar
+analogowego sprzętu ani porównanie z waveformem biblioteki ASAP.
+
+Dotychczasowy runner dołącza test własnego strumienia do pełnej bramki
+MPT. Przy `MPT_REFERENCE_DIR` wykonuje także `--stream`. Dla całego pliku:
+
+```sh
+MPT_REFERENCE_DIR=/katalog/z/playerem \
+MPT_MD2_RUN_MODULE=/katalog/spirit1.md2 \
+MPT_MD2_RUN_BANK=/katalog/spirit1.d8 \
+MPT_MD2_RUN_STREAM=1 \
+sh tests/run_atari8_mpt_md2_run_tests.sh
+```
+
+Bez `MPT_MD2_RUN_STREAM=1` zachowano poprzednią sondę bezpośredniego RUN.
+Źródłem semantyki jest lokalny ASAP
+`466f96690aefeb09e51706b793f62a16f87644f0`, `6502/mpt.asx`, mapowanie
+`PeekHardware`/`Peek` oraz wcześniejsze własne modele Sauti. Wejścia playera,
+utwory i banki pozostają poza produktem/repozytorium.
+
+Pozostają domyślny profil, publiczny adapter MD1/MD2 z zasobami D8/D15,
+pełny dispatcher oraz szerszy korpus i podutwory. Nowy strumień jest
+prywatny i nie jest deklaracją ukończenia rodziny. SAP, RMT, LZSS POKEY,
+VGM POKEY i ich wspólny rdzeń nie zostały zmienione; ostatni ich pełny
+odbiór to `8dfecdb5`. Opus i AyoOS pozostają poza zmianą.
+
+
+Końcowy odbiór: pełna bramka MPT i skupiony runner ze strumieniem,
+oryginalnym CPU oraz całym `spirit1` przeszły pod ASan/UBSan/LSan w
+NASM i portable (kody wyjścia 0). Wszystkie 286 zamrożonych wejść
+źródeł, testów, jąder i wzorców pozostały niezmienione podczas odbioru.
+`sh -n` oraz `git diff --check` także przechodzą.
+
+Dla każdej relokacji wykonano 266 konfiguracji bezpośredniego RUN,
+kontrole obu stron/stosu i 43 konfiguracje nieprzezroczystego strumienia
+z reset/seek do PCM oryginalnego CPU. Poniższe wyniki strumienia są
+identyczne w obu implementacjach:
+
+| ORG playera | Konfiguracje strumienia | Dokładne ramki wzorca (bez ponownego liczenia replay seek) |
+| --- | ---: | ---: |
+| 0500h | 43 | 261 884 |
+| 05c2h | 43 | 261 942 |
+| 05ebh | 43 | 261 884 |
+| 0564h | 43 | 261 885 |
+| 0570h | 43 | 261 889 |
+
+Rzeczywisty plik `spirit1.md2`/D8 z przykładów ASAP w bazowym układzie
+0500h przeszedł w nieprzezroczystym strumieniu do niezależnego checkpointu
+TRACK0 CPU wzorcowego po 3456 PLAY:
+
+| Konfiguracja | Dokładne ramki PCM | Wynik |
+| --- | ---: | --- |
+| PAL, raw, 312 linii | 3 327 026 | PASS |
+| PAL, refresh, 312 linii | 3 327 026 | PASS |
+| NTSC, raw, 262 linie | 2 768 365 | PASS |
+| NTSC, refresh, 262 linie | 2 768 365 | PASS |
+
+Każdy wynik uzyskano z ASan/UBSan/LSan zarówno w NASM, jak i portable.
+To jedna pozycja startowa i zadany profil/siatka; nie jest to szerszy
+korpus, pełny dispatcher ani automatyczna długość wyznaczona przez ASAP.
+Całe rzeczywiste pliki sprawdzają odczyt/EOF/tell. Seek/reset kontra
+niezależny zapis PCM sprawdzają krótsze 43 konfiguracje, a nie wszystkie
+pozycje tej pełnej melodii.
+
+Kontrola ujemna zastępująca zainicjalizowaną tablicę wysokości zimnymi
+bajtami jest odrzucana przez wzorzec PCM. Mutant publikujący kandydata
+po nieudanym seek jest odrzucany przez unit i oryginalny CPU; kontrole
+obejmują pozycję i dalszy PCM, nie wyłącznie kod błędu.
+
+Materiały: `build/md2-stream-audit/accepted-{0,1}.log`,
+`accepted-{0,1}-{05c2,05eb,0564,0570}.log`, `accepted-family-{0,1}.log`,
+`negative-cold-pitch-reference.log`, `negative-failed-seek-{unit,reference}.log`
+i `inputs.json`. Zewnętrzny player/utwór nie zostały dodane do produktu.
