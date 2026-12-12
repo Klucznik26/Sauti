@@ -4,11 +4,15 @@ cd "$(dirname "$0")/.."
 CC=${CC:-cc}
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1}
 export ASAN_OPTIONS
+if { [ -n "${MPT_MD2_RUN_MODULE:-}" ] || [ -n "${MPT_MD2_RUN_BANK:-}" ]; } && [ -z "${MPT_REFERENCE_DIR:-}" ]; then
+    printf '%s\n' 'MPT_REFERENCE_DIR is required for the optional MD2 song oracle' >&2
+    exit 1
+fi
 out=${ATARI8_MPT_MD2_RUN_OUT:-build/md2-run-regression-${PORTABLE:-0}}
 mkdir -p "$out"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 objects=""
-for kernel in atari8_cpu_clocks mpt_order mpt_pattern mpt_modulate mpt_envelope; do
+for kernel in atari8_cpu_clocks mpt_order mpt_pattern mpt_modulate mpt_envelope mpt_relocate; do
     case "${PORTABLE:-0}:$(uname -m)" in
         0:x86_64) "${NASM:-nasm}" -f elf64 "src/decoders/retro/atari8/sauti_$kernel.asm" -o "$out/$kernel.o" ;;
         *) "$CC" $flags -c "src/portable/sauti_${kernel}_portable.c" -o "$out/$kernel.o" ;;
@@ -16,6 +20,8 @@ for kernel in atari8_cpu_clocks mpt_order mpt_pattern mpt_modulate mpt_envelope;
     objects="$objects $out/$kernel.o"
 done
 common="src/decoders/retro/atari8/atari8_mpt_md2_run.c
+src/decoders/retro/atari8/atari8_mpt_load.c
+src/decoders/retro/atari8/atari8_mpt_md2_resident.c
 src/decoders/retro/atari8/atari8_mpt_md2_stack.c
 src/decoders/retro/atari8/atari8_mpt_md2_memory.c
 src/decoders/retro/atari8/atari8_mpt_md2_exec.c
@@ -44,5 +50,10 @@ if [ -n "${MPT_REFERENCE_DIR:-}" ]; then
         src/decoders/retro/atari8/atari8_machine.c src/decoders/retro/atari8/atari8_cpu.c \
         $objects -lm -o "$out/reference"
     "$out/reference" "$MPT_REFERENCE_DIR/mpt.obx" "$MPT_REFERENCE_DIR/mpt.labels"
+    if [ -n "${MPT_MD2_RUN_MODULE:-}" ] || [ -n "${MPT_MD2_RUN_BANK:-}" ]; then
+        : "${MPT_MD2_RUN_MODULE:?provide the MD2 module}" "${MPT_MD2_RUN_BANK:?provide its D8 bank}"
+        "$out/reference" "$MPT_REFERENCE_DIR/mpt.obx" "$MPT_REFERENCE_DIR/mpt.labels" --song \
+            "$MPT_MD2_RUN_MODULE" "$MPT_MD2_RUN_BANK" "${MPT_MD2_RUN_MAX_CALLS:-10000}"
+    fi
 fi
 printf '%s\n' 'PASS: focused automatic MD2 grid/PCM suite'

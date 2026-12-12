@@ -24,7 +24,7 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam publiczny adapter; domyślny interwał 156 linii | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
 | MD1 + D15 | `.md1` + `.d15` | Prywatny strumień z własnymi obrazami, reset/seek; pełny wykonawca samplera i jawny profil PLAY, własny RANDOM, WSYNC/refresh i PCM | Dobór standardowego profilu, własna pamięć gościa poza bankiem, podutwory i adapter publiczny; prywatny strumień ma reset/seek dla jawnego profilu |
 | MD1 + D8 | `.md1` + `.d8` | Ten sam wykonawca i profil callbacków; dwie instrukcje WSYNC na półbajt | Jak D15; pełne utwory, standardowy profil i adapter publiczny |
-| MD2 + D8 | `.md2` + `.d8` | Układ/bank, wykonawca K2–K8, jawna siatka PLAY, własna strona zerowa i stos, RANDOM/I/O i PCM; obie próbki oraz instrumenty 0/1 | Integracja INIT, pełnego dispatchera i własnej pamięci gościa; utwory, seek/reset/podutwory i publiczny adapter |
+| MD2 + D8 | `.md2` + `.d8` | Układ/bank, wykonawca K2–K8, jawna siatka PLAY, własna strona zerowa, stos i rezydentny profil pamięci, RANDOM/I/O i PCM; obie próbki oraz instrumenty 0/1 | Domyślny profil, zintegrowany strumień/dispatcher, szerszy korpus, seek/reset/podutwory i publiczny adapter |
 | D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks całych utworów; ewentualny samodzielny odsłuch |
 
 MD2 + D15 jest odrzucane jako nieobsługiwana para. Bank dostarczony do
@@ -3915,3 +3915,123 @@ Materiały: `build/md2-stack-audit/accepted-{0,1}.log`,
 z końcowymi źródłami: `real-host-prefix-final.log` potwierdza odmowę 0500h
 po 17 PLAY, kod 1. `real-inputs.json` identyfikuje te dodatkowe materiały.
 Ta niezaliczona próba pozostaje ograniczeniem pełnego dekodera.
+
+
+### MD2: własna rezydentna pamięć profilu MPT 2.4 (2026-12-12)
+
+Prywatny `atari8_mpt_md2_resident` obejmuje obraz od PLAY−3 do
+PLAY−3+0920h (kod, tablice i workspace oryginalnego układu MPT 2.4).
+Jest to model pamięci dla natywnego wykonawcy, nie interpreter playera.
+Zimny obraz profilu jest jawnym zewnętrznym wejściem, kopiowanym przed
+INIT. Produkt nie zawiera binarnego playera ani domyślnego obrazu.
+Profil musi mieć oryginalny układ instrukcji/danych i wspólną relokację;
+sprawdzana sygnatura wejścia nie dowodzi zgodności dowolnie zmienionego kodu.
+Usunięcie tej zależności zewnętrznej pozostaje częścią przyszłej integracji.
+
+Otwarcie wylicza modyfikacje INIT 0/3/2/6: wskaźniki instrumentów,
+wzorców i tablic częstotliwości, adresy ścieżek, tempo, czyszczenie
+workspace, początkową pozycję i cel dispatchera INIT. Po PLAY aktualizuje
+zmienne kanałów, obwiednie, modulację, transpozycję, zegary, kursory wzorców,
+scratch PRZECH/LICPTR oraz samomodyfikowane skoki akcji i modulacji.
+STOP czyści dokładnie 99 bajtów workspace i CZYGRC; zachowuje pozostałe
+modyfikacje kodu. Nie pobiera zmian z RAM oryginalnego CPU.
+
+Odczyt nakłada osiem dynamicznych bajtów pochodzących z bieżącego samplera:
+osobne opkody perkusji, oba bajty przyrostu melodii, stronę końca próbki,
+wskaźnik DAC i tryb samplera. Zachowuje to stan pomiędzy pojedynczymi
+instrukcjami zapisującymi operand. Pozostałe bajty pochodzą z własnej
+kopii zimnego obrazu lub własnych aktualizacji PLAY. Odmowa i nieznany
+adres pozostawiają stan/wyjście bez zmian. Brak alokacji, operacji plikowych
+i rozszerzenia publicznego ABI; wspólny rdzeń POKEY/CPU nie zmienia się.
+
+Źródło semantyki: lokalny ASAP
+`466f96690aefeb09e51706b793f62a16f87644f0`, `6502/mpt.asx`,
+`LoadWithExtraFiles`/`PeekHardware` w `asap.fu` i `Peek` w `cpu6502.fu`.
+Istniejące jądra NASM/portable nadal wykonują obliczenia nut, wzorców,
+modulacji i taktów; nowy komponent opisuje pamięć w C.
+
+| Kontrola | Zakres |
+| --- | --- |
+| Samowystarczalny test | Własny deklarowany obraz, kopiowanie i in-place open, sygnatura/rozmiar, brak adresu, początkowe patche INIT, osiem nakładanych bajtów, błąd aktualizacji i STOP. Nie jest to wykonywanie losowo zmienionego kodu. |
+| Cały rezydent po każdej granicy | Sonda porównuje wszystkie 2336 bajtów, obok pełnej strony zerowej, stosu/SP, rejestrów i dokładnego PCM. Dotychczasowa macierz ma 266 konfiguracji, 2128 PLAY i 576 119 zgodnych ramek w bazowym układzie. |
+| Kontrola ujemna | Pominięcie zapisu celu AKJMPZ jest wykrywane po drugim PLAY: własne FFFF kontra oryginalne 09C0. Nowe porównanie sprawdza więc także zmienione bajty kodu, które w krótkiej próbce nie muszą jeszcze wpłynąć na PCM. |
+| Niezależność wzorców | Odmowa otwarcia natywnego rezydenta nie zmienia żadnego z dziesięciu hashy generatora oryginalnego PCM/stanu ani dziesięciu hashy stosu. Nie dopasowano oczekiwań do implementacji. |
+
+Sonda ma nowy tryb `--song moduł.md2 bank.d8 limit_wywołań`. Używa
+istniejącego planu ładowania i kanonicznych obrazów modułu/banku, a następnie
+wykonuje utwór do STOP lub granicy TRACK0. Limit jest ochroną pracy testu;
+osiągnięcie go nie daje zaliczonego końca utworu. Natywne EOF sprawdza się
+przed wykonaniem następnego wrappera we wzorcu — skończona polityka hosta
+nie jest fikcyjną instrukcją 6502 ani dodatkowym wyciszeniem.
+
+Dla prawdziwego utworu callback ma zadany zimny obraz pozostałej pamięci,
+moduł, bank, wrapper i własne modele obu niskich stron/rezydenta.
+Odczyty sprawdzają zgodność z oryginałem, ale zwracają własny bajt.
+Nieużywane adresy I/O mają jawny profil RAM według mapowania ASAP;
+GTIA PAL/NTSC/CONSOL są jawne, a POKEY, fizyczny VCOUNT i status NMIST
+pozostają modelem Sauti. To określony profil headless, nie uniwersalny
+model sprzętu Atari ani ścisła zgodność całego dispatchera ASAP.
+Oba tory używają POKEY/PCM Sauti, więc zgodność PCM nie jest niezależnym
+pomiarem analogowego sprzętu ani porównaniem z wyjściem biblioteki ASAP.
+
+Uruchomienie zewnętrznego odbioru:
+
+```sh
+MPT_REFERENCE_DIR=/katalog/z/playerem \
+MPT_MD2_RUN_MODULE=/katalog/spirit1.md2 \
+MPT_MD2_RUN_BANK=/katalog/spirit1.d8 \
+sh tests/run_atari8_mpt_md2_run_tests.sh
+```
+
+Katalog playera zawiera `mpt.obx` i `mpt.labels`. `MPT_MD2_RUN_MAX_CALLS`
+(domyślnie 10000) ogranicza wywołania. Bez plików zewnętrznych zwykły
+runner pozostaje samowystarczalny. `PORTABLE=1` wybiera jądra C;
+`ATARI8_MPT_MD2_RUN_OUT` izoluje wyniki. Nie skopiowano utworu, banku
+ani zewnętrznego kodu do repozytorium lub produktu.
+
+Pozostają: domyślny profil bez zewnętrznego playera, własny zintegrowany
+strumień/hostowy adapter MD2, szerszy korpus utworów i podutworów,
+seek/reset oraz publiczny interfejs zasobów D8/D15 dla MD1/MD2.
+Nie należy utożsamiać zgodności modelu z gotowym publicznym dekoderem.
+SAP, RMT, LZSS POKEY, VGM POKEY i ich wspólny rdzeń nie zostały zmienione;
+ostatni pełny odbiór tych rodzin to `8dfecdb5`. Opus i AyoOS pozostają
+poza zmianą. Pełny cel pięciu rodzin pozostaje otwarty.
+
+
+Końcowy odbiór: pełna bramka MPT i macierz komponentowa z całym rezydentem
+w pięciu układach kodu przeszły pod ASan/UBSan/LSan w NASM i portable
+(kody wyjścia 0). Każdy układ obejmuje 266 konfiguracji / 2128 PLAY,
+1024 odczyty obu niskich stron i 256 SP / 768 wrapperów. Wyniki liczby
+instrukcji/PCM są takie jak w poprzednim etapie stosu; doszło sprawdzanie
+wszystkich bajtów rezydenta na każdej granicy.
+
+Rzeczywisty przykład ASAP `spirit1.md2` + `spirit1.d8` przeszedł do
+skończonej granicy TRACK0 w bazowym układzie 0500h. To polityka końca
+kontenera hosta, nie naturalny RTS/STOP oryginalnego zapętlonego playera.
+Granica została osiągnięta po oczekiwanych 3456 PLAY; wzorzec nie wykonuje
+kolejnego wywołania. Wynik obejmuje końcowy interwał samplera do należnego
+checkpointu EOF. Jedna melodia/pozycja startowa, jawny profil pamięci i siatka;
+nie jest to szerszy korpus, odkrywanie podutworów ani publiczny seek/reset.
+Każdy wynik poniżej jest identyczny w NASM i portable, z ASan/UBSan/LSan:
+
+| Konfiguracja | PLAY | Dokładne ramki PCM | Własne odczyty pamięci poza próbkami |
+| --- | ---: | ---: | ---: |
+| PAL, raw, 312 linii | 3456 | 3 327 026 | 177 994 |
+| PAL, refresh, 312 linii | 3456 | 3 327 026 | 177 553 |
+| NTSC, raw, 262 linie | 3456 | 2 768 365 | 150 261 |
+| NTSC, refresh, 262 linie | 3456 | 2 768 365 | 150 101 |
+
+283 zamrożone wejścia źródeł, testów, jąder i zewnętrznych wzorców pozostały
+niezmienione podczas końcowego odbioru. `sh -n` i `git diff --check` także
+przechodzą. Materiały: `build/md2-resident-audit/accepted-{0,1}.log`,
+`accepted-{0,1}-{05c2,05eb,0564,0570}.log`, `accepted-family-{0,1}.log`,
+`negative-stale-action-reference.log`, `negative-disabled-{golden,stack-golden}.log`
+i `inputs.json`.
+
+Wcześniejszy diagnostyczny `song.log` zawiera cztery zgodne przebiegi,
+lecz jego runner zakończył się kodem 2: edycja działającego skryptu zmieniła
+położenie jego końcówki w odczytywanym pliku. Nie zaliczamy tej bramki jako
+PASS. Końcowe odbiory wykonano od początku na zamrożonych źródłach i każdy
+zakończył się kodem 0; ich wyniki powyżej nie pochodzą z tego logu.
+Wstępny `real-full.log` zatrzymał się na D000h po 3001 PLAY, przed dodaniem
+jawnego profilu odczytów I/O. Ta odmowa nie jest maskowana zerami.

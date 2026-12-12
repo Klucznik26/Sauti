@@ -7561,3 +7561,22 @@ Diagnostyczny `spirit1` dochodzi z jawną własną pamięcią hosta do 17 PLAY,
 ale zatrzymuje się na brakującym rezydentnym bajcie 0500h. To nadal
 niezaliczony audyt pełnego utworu; publiczne MD1/MD2 pozostaje otwarte.
 [Zakres i odbiór](../../../../docs/MPT_COMPLETENESS_PLAN.md#md2-własna-historia-stosu-i-pozostałości-po-play-2026-12-12).
+
+
+### 2026-12-12: rezydentna pamięć MD2
+
+`atari8_mpt_md2_resident` kopiuje zadany zimny profil MPT 2.4 i wylicza
+zmiany INIT/PLAY z własnego stanu, także patche skoków i osiem operandów
+samplera odczytywanych pomiędzy instrukcjami. Sonda porównuje cały obszar
+2336 bajtów po każdej granicy. Nowy opcjonalny `--song` przyjmuje rzeczywiste
+MD2/D8 i sprawdza STOP/naturalny TRACK0, ze zdefiniowaną zimną pamięcią
+oraz profilem odczytów I/O. Produkt nadal nie ma domyślnego obrazu
+rezydentnego ani publicznego adaptera MD2; zewnętrzny player jest wejściem
+sondy/profilu, nie dołączonym kodem produktu.
+[Zakres i odbiór](../../../../docs/MPT_COMPLETENESS_PLAN.md#md2-własna-rezydentna-pamięć-profilu-mpt-24-2026-12-12).
+
+Końcowy odbiór rzeczywistego `spirit1` osiąga TRACK0 po 3456 PLAY:
+3 327 026 zgodnych ramek PAL i 2 768 365 NTSC, zarówno raw jak i refresh,
+w NASM i portable pod ASan/UBSan/LSan. Dotyczy jednej pozycji i jawnego
+profilu/siatki; nie oznacza gotowego publicznego dekodera ani niezależnego
+pomiaru analogowego POKEY.
