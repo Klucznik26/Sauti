@@ -24,7 +24,7 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam publiczny adapter; domyślny interwał 156 linii | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
 | MD1 + D15 | `.md1` + `.d15` | Prywatny strumień z własnymi obrazami, reset/seek; pełny wykonawca samplera i jawny profil PLAY, własny RANDOM, WSYNC/refresh i PCM | Dobór standardowego profilu, własna pamięć gościa poza bankiem, podutwory i adapter publiczny; prywatny strumień ma reset/seek dla jawnego profilu |
 | MD1 + D8 | `.md1` + `.d8` | Ten sam wykonawca i profil callbacków; dwie instrukcje WSYNC na półbajt | Jak D15; pełne utwory, standardowy profil i adapter publiczny |
-| MD2 + D8 | `.md2` + `.d8` | Układ/bank, wykonawca K2–K8 i automatyczna jawna siatka PLAY z zachowaniem rejestrów, własnym RANDOM/I/O i PCM; obie próbki oraz instrumenty 0/1 | Integracja INIT, pełnego dispatchera i własnej pamięci gościa; utwory, seek/reset/podutwory i publiczny adapter |
+| MD2 + D8 | `.md2` + `.d8` | Układ/bank, wykonawca K2–K8, jawna siatka PLAY, własna strona zerowa, RANDOM/I/O i PCM; obie próbki oraz instrumenty 0/1 | Integracja INIT, pełnego dispatchera i własnej pamięci gościa; utwory, seek/reset/podutwory i publiczny adapter |
 | D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks całych utworów; ewentualny samodzielny odsłuch |
 
 MD2 + D15 jest odrzucane jako nieobsługiwana para. Bank dostarczony do
@@ -3713,3 +3713,103 @@ pozostało niezmienionych podczas końcowych testów. Manifest obejmuje też
 README, uzupełniany osobno dokumentacją wyników. `sh -n` i
 `git diff --check` przechodzą. Nie powtarzano szerokich macierzy pozostałych
 rodzin bez zmiany ich kodu lub wspólnego rdzenia.
+
+
+### MD2: własna strona zerowa jako dane próbek (2026-12-12)
+
+Prywatny `atari8_mpt_md2_memory` usuwa zależność od RAM maszyny wzorcowej
+w dotychczasowym przebiegu RUN. Audyt adresów oryginału pokazał, że jego
+30 539 dodatkowych odczytów w bazowej macierzy trafia w stronę zerową.
+Nie należy zastępować ich ogólnym zerem: samplery mogą czytać także własne
+wskaźniki, ułamek i zmienne po wywołaniu PLAY.
+
+Model utrzymuje jawne 256 bajtów początkowej strony zerowej. NULL przy
+otwarciu oznacza określony zimny obraz wypełniony zerami, zgodnie z ładowaniem
+ASAP, a nie fallback dla dowolnego nieznanego adresu. FE/FF zawiera rzeczywisty
+adres nagłówka banku. Dynamiczne F8..FD są odczytywane z bieżącego wykonawcy:
+licznik stron perkusji, ułamek melodii i oba wskaźniki. Także pomiędzy dolnym
+i górnym zapisem kursora odczyt pokazuje aktualny częściowy stan.
+Inicjalizacja stanu muzycznego/samplera pozostaje obowiązkiem wywołującego.
+
+Po udanym PLAY aktualizuje się EC/ED (ostatni wskaźnik), EE/EF (ostatni
+normalny note setup), AUDZER i LICSLP dla kanałów 0/1. Kanały samplera 2/3
+nie wykonują tej ścieżki instrumentów. Brak aktywnego instrumentu nie
+zapisuje LICSLP. STOP zachowuje workspace strony zerowej oprócz wskaźnika
+ścieżki, która go wywołała; finite EOF nie stosuje kolejnej ramki PLAY.
+Odmowa aktualizacji zachowuje cały model, a nieznany adres nie zmienia
+wyniku odczytu. Komponent nie alokuje pamięci ani nie rozszerza ABI.
+
+Źródło semantyki: lokalny ASAP
+`466f96690aefeb09e51706b793f62a16f87644f0`, `Load`/`PlaySong` w `asap.fu`
+oraz `newdzw`, `dzwiek`, `INIC2`, `INIC8` i K2–K8 w `6502/mpt.asx`.
+Istniejące obliczenia wzorców, obwiedni i taktów nadal używają jąder NASM
+lub portable; nowa reprezentacja pamięci jest logiką sterującą w C.
+
+Weryfikacja nowego modelu:
+
+| Kontrola | Zakres |
+| --- | --- |
+| Zapisane wzorce | Dotychczasowe dziesięć hashy PCM/zdarzeń/stanu nie zmieniło się: 45 720 ramek i 6986 zapisów, odczyt blokami 1/37, reopen, STOP i finite EOF. Callback jednostkowy korzysta teraz z własnej strony zerowej. |
+| Wszystkie bajty po każdej granicy | Sonda oryginału porównuje całą stronę zerową po każdej instrukcji samplera i każdym PLAY, obok rejestrów, kursorów, POKEY i PCM. Niezmienny prefiks sprawdza blokowo, workspace bajtowo. |
+| Odczyty strony zerowej jako sampla | Dodatkowe 512 rzeczywistych instrukcji LDA: każdy adres 00..FF osobno przez wskaźnik perkusji i melodii. Sprawdza również odczyt bajtów własnego wskaźnika, pełną stronę zerową, flagi CPU i PCM. To ograniczone próby instrukcji, nie dodatkowe pełne utwory. |
+| Własny callback RAM | Sonda odczytuje wyłącznie nowy model. Nieznany adres zwraca odmowę; nie ma pobierania bajtu z maszyny wzorcowej. Dla bazowych 170 konfiguracji wszystkie 30 539 odczytów przechodzą tą ścieżką. |
+| Błędy i zimna pamięć | Własny jawny niezerowy obraz, FE/FF, sześć dynamicznych bajtów, in-place open, odrzucenie adresu spoza strony, brak argumentów, błędny instrument/STOP i zachowanie pozostałych bajtów. |
+
+Tablice wymagane przez istniejący profil są nadal jawnymi danymi wejściowymi;
+sonda opcjonalna bierze część niezmiennych tablic basowych z zewnętrznego
+playera. Nie oznacza to dostarczania dynamicznych bajtów RAM przez oracle.
+Oba tory używają modelu POKEY Sauti, więc PCM nie jest niezależnym pomiarem
+analogowego sprzętu. Obcy player nie jest pakowany do produktu.
+
+Pozostają: rezydentny kod/workspace poza stroną zerową, stos i pozostałe
+obszary RAM, integracja domyślnego INIT/dispatchera, pełne rzeczywiste
+utwory, podutwory/seek/reset oraz adapter MD1/MD2 z zasobami D8/D15.
+Nowy komponent nie deklaruje pełnego obrazu pamięci ani pełnego MD2.
+SAP, RMT, LZSS POKEY, VGM POKEY i wspólny rdzeń nie zmieniły się; ostatni
+pełny odbiór tych rodzin to `8dfecdb5`. Opus i AyoOS pozostają poza zmianą.
+
+
+Audyt rzeczywistego MD2: osobna lokalna próba `spirit1.md2` + `spirit1.d8`
+z przykładów ASAP, z oryginalnymi tablicami, nie ukończyła zamierzonych
+32 wywołań. Pierwszy wariant (PAL, raw, jawny okres 312 linii) doszedł do
+czterech porównanych PLAY; przy kroku 35 018 następny odczyt danych
+perkusji pod 0100h zwrócił `UNSUPPORTED`. To strona stosu, której nowy
+komponent nie modeluje. Nie podstawiono zera, nie pominięto odczytu i nie
+zaliczamy tej próby jako PASS ani odbioru rzeczywistego utworu. Dalsze
+warianty nie zostały uruchomione po tej odmowie.
+
+Próba zachowała muzykę i zawartość próbek, przenosząc bank oficjalnym
+`atari8_mpt_bank_image` na stronę 31h z nagłówkiem 30E0h, aby usunąć jego
+kolizję z modułem A000h. Używała tego samego jawnego wrappera testowego,
+a nie całego dispatchera ASAP. Materiały diagnostyczne (poza bramką
+regresyjną): `build/md2-memory-audit/real-prefix.{py,c,log}` oraz
+`real-prefix-inputs.json`. Własna zgodna historia stosu i dalszej pamięci
+jest zatem następnym wymaganiem przed weryfikacją całego tego utworu.
+
+
+Końcowy odbiór komponentu: pełna bramka MPT i skupiona RUN z zewnętrznym
+oryginałem w pięciu układach kodu przeszły pod ASan/UBSan/LSan w NASM i
+portable (wszystkie kody wyjścia 0). Każdy układ obejmuje dodatkowe 512
+odczytów strony zerowej oraz macierz 170 konfiguracji / 1360 PLAY.
+W obu implementacjach wyniki są identyczne:
+
+| ORG playera | Instrukcje samplera w macierzy | Dokładne ramki PCM | Własne odczyty strony zerowej |
+| --- | ---: | ---: | ---: |
+| 0500h | 4 606 796 | 495 760 | 30 539 |
+| 05c2h | 4 590 044 | 495 771 | 30 467 |
+| 05ebh | 4 606 338 | 495 759 | 30 532 |
+| 0564h | 4 596 380 | 495 781 | 30 517 |
+| 0570h | 4 585 254 | 495 759 | 30 509 |
+
+Kontrola ujemna z zamrożonym dolnym bajtem wskaźnika perkusji jest odrzucana
+zarówno przez test jednostkowy, jak i oryginalny wzorzec strony zerowej.
+Generator oryginału `--golden` nadal daje identyczne dziesięć zapisanych
+wzorców. Nie zmieniano danych oczekiwanych, aby dopasować je do nowego modelu.
+276 zamrożonych wejść źródeł, testów, jąder i wzorców pozostało niezmienionych
+podczas końcowego odbioru. `sh -n` i `git diff --check` także przechodzą.
+
+Materiały: `build/md2-memory-audit/accepted-{0,1}.log`,
+`accepted-{0,1}-{05c2,05eb,0564,0570}.log`, `accepted-family-{0,1}.log`,
+`mutant-{unit,reference}.log`, `goldens.txt` i `inputs.json`.
+Zakres tego PASS jest komponentowy; opisany wyżej niezaliczony audyt
+`spirit1` pozostaje ograniczeniem pełnego dekodera.

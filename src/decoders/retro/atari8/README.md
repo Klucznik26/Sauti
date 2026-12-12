@@ -7534,3 +7534,16 @@ opkody/Y, finite EOF i błędy bez zmiany stanu. Opcjonalny oryginał daje
 170 konfiguracji i 495 760 zgodnych ramek w układzie bazowym. To jawny
 harmonogram, bez pełnego dispatchera ASAP, własnej RAM czy adaptera MD2.
 [Zakres i odbiór](../../../../docs/MPT_COMPLETENESS_PLAN.md#md2-automatyczna-siatka-play-z-zachowaniem-częściowego-samplera-2026-12-12).
+
+
+### 2026-12-12: własna strona zerowa MD2
+
+`atari8_mpt_md2_memory` dostarcza jawny zimny obraz strony zerowej,
+zmienne po PLAY i dynamiczne bajty F8..FD z wykonawcy instrukcyjnego.
+Sonda RUN nie pobiera już RAM z oryginalnej maszyny: bazowe 30 539 odczytów
+obsługuje własny model. Po każdej instrukcji/PLAY porównuje wszystkie
+256 bajtów. Dodatkowe 512 instrukcji sprawdza każdy adres strony jako
+sample data melodii i perkusji, w tym własne wskaźniki. Dotychczasowe
+wzorce PCM pozostają identyczne. Nie jest to jeszcze model stosu,
+rezydentnego workspace ani całej pamięci; adapter MD1/MD2 pozostaje otwarty.
+[Zakres i odbiór](../../../../docs/MPT_COMPLETENESS_PLAN.md#md2-własna-strona-zerowa-jako-dane-próbek-2026-12-12).
