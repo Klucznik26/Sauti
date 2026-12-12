@@ -7519,3 +7519,18 @@ jeszcze automatycznym INIT/PLAY ani publicznym dekoderem.
 Samowystarczalna regresja jest w pełnej bramce MPT; opcjonalny oryginał
 porównuje każdą instrukcję i wybrane przebiegi PCM.
 [Zakres i odbiór](../../../../docs/MPT_COMPLETENESS_PLAN.md#md2-sampler-zatrzymywany-pomiędzy-dowolnymi-instrukcjami-k2k8-2026-12-12).
+
+
+### 2026-12-12: automatyczna siatka PLAY/PCM MD2
+
+Prywatny `atari8_mpt_md2_run` planuje PLAY na jawnej siatce linii,
+czeka na granicę instrukcji i zachowuje pełny kontekst samplera przez
+wrapper 22+22 cykle CPU z istniejącym zegarem NASM/portable. Zachowuje
+oddzielne STA/LDA bez nowego triggera, aktualizuje DAC i kończy STOP
+przez pozostałe instrukcje oraz RTS. Ma własne czasowane odczyty POKEY
+i VCOUNT; pozostała pamięć spoza banku nadal wymaga callbacka.
+Regresja obejmuje dziesięć wzorców oryginału (45 720 ramek), częściowe
+opkody/Y, finite EOF i błędy bez zmiany stanu. Opcjonalny oryginał daje
+170 konfiguracji i 495 760 zgodnych ramek w układzie bazowym. To jawny
+harmonogram, bez pełnego dispatchera ASAP, własnej RAM czy adaptera MD2.
+[Zakres i odbiór](../../../../docs/MPT_COMPLETENESS_PLAN.md#md2-automatyczna-siatka-play-z-zachowaniem-częściowego-samplera-2026-12-12).

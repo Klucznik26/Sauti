@@ -24,7 +24,7 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam publiczny adapter; domyślny interwał 156 linii | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
 | MD1 + D15 | `.md1` + `.d15` | Prywatny strumień z własnymi obrazami, reset/seek; pełny wykonawca samplera i jawny profil PLAY, własny RANDOM, WSYNC/refresh i PCM | Dobór standardowego profilu, własna pamięć gościa poza bankiem, podutwory i adapter publiczny; prywatny strumień ma reset/seek dla jawnego profilu |
 | MD1 + D8 | `.md1` + `.d8` | Ten sam wykonawca i profil callbacków; dwie instrukcje WSYNC na półbajt | Jak D15; pełne utwory, standardowy profil i adapter publiczny |
-| MD2 + D8 | `.md2` + `.d8` | Układ/bank, czasowane pary, wykonawca instrukcji samplera K2–K8, natywny PLAY z własnym RANDOM i PCM, obie próbki oraz instrumenty 0/1 | Automatyczny harmonogram INIT/PLAY/IRQ, PCM całego utworu i publiczny adapter |
+| MD2 + D8 | `.md2` + `.d8` | Układ/bank, wykonawca K2–K8 i automatyczna jawna siatka PLAY z zachowaniem rejestrów, własnym RANDOM/I/O i PCM; obie próbki oraz instrumenty 0/1 | Integracja INIT, pełnego dispatchera i własnej pamięci gościa; utwory, seek/reset/podutwory i publiczny adapter |
 | D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks całych utworów; ewentualny samodzielny odsłuch |
 
 MD2 + D15 jest odrzucane jako nieobsługiwana para. Bank dostarczony do
@@ -3628,3 +3628,88 @@ w tym etapie; ostatni ich pełny odbiór pozostaje w etapie `8dfecdb5`.
 Nie powtarzano ich szerokich macierzy bez zmiany konsumenta lub rdzenia.
 Równoległy Opus i AyoOS pozostają poza zmianą. Cel pięciu rodzin jest
 nadal otwarty, a nowy wykonawca MD2 pozostaje komponentem prywatnym.
+
+
+### MD2: automatyczna siatka PLAY z zachowaniem częściowego samplera (2026-12-12)
+
+Prywatny `atari8_mpt_md2_run` łączy wykonawcę instrukcyjnego z czasowanym
+PLAY i kolejką PCM. Przyjmuje zainicjalizowany stan na granicy instrukcji,
+pierwszy termin oraz okres w liniach po 114 taktów. Termin przesuwa się
+od poprzedniego terminu, a nie od końca PLAY. Wywołanie czeka na koniec
+bieżącej instrukcji; zaległe wywołania wykonują się przed następną.
+To jawna siatka hosta, nie sprzętowy IRQ ani kompletny dispatcher ASAP.
+
+Wrapper odpowiada `Call6502PreservingRegisters`: 22 cykle CPU wejścia
+PHP/PHA/TXA/PHA/TYA/PHA/JSR i 22 wyjścia PLA/TAY/PLA/TAX/PLA/RTI.
+Refresh oblicza istniejące jądro NASM/portable. A/X/Y, pełny binarny P,
+PC i wewnętrzny powrót K6 pozostają zachowane; do PLAY trafiają aktualne
+kursory samplera. Nowy trigger aktualizuje próbkę, ale PLAY bez triggera
+zachowuje osobne opkody perkusji, także mieszaną parę STA/LDA. Nowy
+wiersz DAC zaczyna obowiązywać dopiero po PLAY. Logika sterująca pozostaje
+w C; nie przepisywano działających jąder na asembler.
+
+STOP wyłącza kolejne wywołania PLAY i kończy pozostałe instrukcje samplera,
+wraz z zapisami DAC i końcowym RTS. Polityka skończonego końca TRACK0
+publikuje wyłącznie metadane końca sekwencji przy należnym PLAY, bez
+wykonania kolejnego interwału. Inne błędy zachowują cały stan, PCM,
+termin i wyjście. Brak tablic/RAM, niedrenowana kolejka, przekroczenie
+limitu wywołań oraz overflow czasu/pozycji są testowane oddzielnie.
+
+Odczyty POKEY korzystają z kopii własnego rdzenia przesuniętej do końca
+fizycznego taktu odczytu. VCOUNT i jego lustra używają rzeczywistej fazy
+PAL/NTSC, w tym pojedynczego slotu końca ramki. Znany bezczynny bajt
+playera ma jawną wartość. Pozostałe odczyty spoza banku wymagają czystego
+callbacka pamięci; nie są zastępowane zerami. Nie odtworzono stosu,
+workspace ani pełnego obrazu pamięci gościa.
+
+Źródłem semantyki są lokalne `asap.fu` i `6502/mpt.asx` ASAP
+`466f96690aefeb09e51706b793f62a16f87644f0`. Sonda oryginału samodzielnie
+wykonuje INIT oraz wrapper i PLAY na CPU 6502; terminy i rejestry nie
+pochodzą z native. Zewnętrzny player otrzymuje własne syntetyczne utwory,
+bank, tablice wysokości i DAC. Nie dołączono obcych bajtów do produktu.
+
+| Kontrola | Wynik i ograniczenie |
+| --- | --- |
+| Dziesięć zapisanych wzorców | 45 720 ramek PCM i 6986 zapisów, hashe zdarzeń i stanu; 8/44,1/48/192 kHz, PAL/NTSC, raw/refresh, liniowe/nieliniowe mieszanie, odczyt blokami 1/37 i ponowne otwarcie. Jawna zimna mapa testowej RAM obejmuje wyłącznie określone obszary, bez stosu i workspace playera. |
+| Częściowy stan przy PLAY | Osobny przypadek STA/LDA po zakończeniu dolnej połowy perkusji oraz K6 po TAY z Y różnym od zera; sprawdzany powrót wewnętrzny, kursory, rejestry i PCM. |
+| Opcjonalny oryginał | Układ bazowy: 170 konfiguracji, 1360 wywołań PLAY, 4 606 796 instrukcji samplera i 495 760 dokładnych ramek PCM. 1071 opóźnionych wejść i 34 różne PC przy callbackach; nie wszystkie 59 pozycji wykonawcy. Pozostała RAM jest w tej sondzie pobierana z maszyny wzorcowej (30 539 odczytów), więc nie dowodzi własnej kompletnej pamięci. |
+| Ujemne kontrole | Wymuszone resetowanie obu opkodów przy każdym PLAY odrzuca wzorzec nr 8. Cofnięcie odczytu POKEY o takt odrzuca test POTGO. Generator `--golden` daje identyczne dziesięć wzorców także po zastąpieniu wszystkich wywołań native RUN odmową: wartości nie pochodzą z natywnego harmonogramu. |
+
+PCM oryginału i native korzysta ze wspólnego modelu POKEY Sauti;
+porównanie nie jest pomiarem analogowego sprzętu. Nie obejmuje pełnych
+rzeczywistych nagrań, własnej pamięci, podutworów ani publicznego seek/reset.
+Test nie zastępuje pełnego dispatchera ASAP. MD1 nie zmienia się w tym etapie.
+
+Skupiony runner `tests/run_atari8_mpt_md2_run_tests.sh` jest włączony do
+pełnej bramki MPT. `MPT_REFERENCE_DIR` wskazuje zewnętrzne mpt.obx/mpt.labels;
+`ATARI8_MPT_MD2_RUN_OUT` izoluje wyniki, a `PORTABLE=1` wybiera jądra C.
+Bez tych plików uruchamia się samowystarczalny test zapisanych wzorców.
+
+Pozostają: integracja INIT i domyślnego harmonogramu, własna pamięć gościa,
+pełne utwory/banki, seek/reset/podutwory oraz adapter publiczny MD1/MD2.
+ABI hosta nadal wymaga osobnego rozwiązania dostarczania banków D8/D15;
+nie zmieniono go tutaj. SAP, RMT, LZSS POKEY, VGM POKEY i wspólny rdzeń
+nie zostały zmienione; ostatni ich pełny odbiór to `8dfecdb5`.
+Równoległy Opus i AyoOS pozostają poza zmianą. Cel pięciu rodzin jest otwarty.
+
+Końcowy odbiór: pełna bramka MPT oraz skupiony RUN z oryginałem w pięciu
+układach przeszły pod ASan/UBSan/LSan w NASM i portable (kody wyjścia 0).
+Każdy układ obejmuje 170 konfiguracji i 1360 wywołań; wyniki obu jąder
+są identyczne:
+
+| ORG playera | Instrukcje samplera | Dokładne ramki PCM | Różne PC callbacków |
+| --- | ---: | ---: | ---: |
+| 0500h | 4 606 796 | 495 760 | 34 |
+| 05c2h | 4 590 044 | 495 771 | 33 |
+| 05ebh | 4 606 338 | 495 759 | 35 |
+| 0564h | 4 596 380 | 495 781 | 36 |
+| 0570h | 4 585 254 | 495 759 | 38 |
+
+Materiały lokalne: `build/md2-grid-audit/accepted-{0,1}.log`,
+`accepted-{0,1}-{05c2,05eb,0564,0570}.log`, `accepted-family-{0,1}.log`,
+`negative-{flags,io,disabled}.log`, `goldens-final.txt` i `inputs.json`.
+395 wejść innych niż dokumentacja (źródła, testy, jądra i wzorce)
+pozostało niezmienionych podczas końcowych testów. Manifest obejmuje też
+README, uzupełniany osobno dokumentacją wyników. `sh -n` i
+`git diff --check` przechodzą. Nie powtarzano szerokich macierzy pozostałych
+rodzin bez zmiany ich kodu lub wspólnego rdzenia.
