@@ -26,6 +26,10 @@ for test in atari8_cpu atari8_cpu_irq atari8_cpu_nmi atari8_machine atari8_sapb 
     "$CC" $flags "tests/test_$test.c" $common -lm -o "$out/$test"
     "$out/$test"
 done
+# Optional instruction-local COVOX write-time oracle from external ASAP C.
+if [ -n "${SAP_ASAP_SOURCE_DIR:-}" ]; then
+    sh tests/run_atari8_covox_cpu_reference.sh
+fi
 # Optional separately obtained AcidSAP binary; no upstream code is bundled.
 if [ -n "${ACIDSAP_WSYNC_FILE:-}${ACIDSAP_VCOUNT_FILE:-}${ACIDSAP_CPU_TIMING_FILE:-}" ]; then
     "$CC" $flags tests/probe_atari8_wsync_acid.c $common -lm -o "$out/wsync-acid"

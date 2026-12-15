@@ -7957,3 +7957,79 @@ passes (exit 0) with ASan/UBSan/LeakSanitizer and the optional ASAP renderer:
 RMT, SAP, LZSS POKEY, VGM POKEY and MPT/MPD/MD1/MD2. This broader regression
 is separate from the COVOX renderer scope above and does not establish
 complete analog or real-corpus fidelity.
+
+
+## COVOX instruction-local write timing versus ASAP (2026-12-16)
+
+The optional `run_atari8_covox_cpu_reference.sh` gate compares native COVOX
+bus writes with the original CPU in externally supplied ASAP C sources.
+A disposable copy renames only the hardware-write implementation and adds
+an observer at its original call entry; CPU execution code is unchanged.
+The device is a test-only write observer, not ASAP's audio renderer. RAM
+readback remains independent from the DAC latches. No source tree outside
+Sauti is modified and no upstream implementation is bundled in the product.
+
+This is a raw, no-refresh, IRQ-masked, binary-mode, single-instruction
+profile with silent POKEYs. The observer suppresses the unrelated ASAP
+scheduler and reconstruction filter. The native CPU executes the same
+encoded inputs independently; no reference timing drives native execution.
+Native final PC/A/X/Y/SP, write values/addresses/times and unchanged backing
+RAM are compared. The 51 forms cover STA/STX/STY, stable SAX and legal/stable
+undocumented memory RMW operations reaching COVOX. The five unstable
+high-byte store opcodes are excluded, as are decimal ALU and interrupts.
+
+| Matrix | Cases and scope |
+| --- | --- |
+| Mirror/address/input sweep | 626688 cases: all 256 D600-page addresses, 51 forms, four boundary RAM bytes, both carry inputs, indices 0/1/255 and both machine clocks; entry phases distributed over 0..113 |
+| Dedicated phase sweep | 93024 cases: all 114 entry phases for four selected addresses covering every DAC, every form, both carries and both machine clocks; data/index values distributed across phases |
+| Total | 719712 cases, 127008 stores and 592704 RMW operations; indexed page crossings, zero-page pointer wrap and instruction fetch near a page boundary |
+
+All 719712 final writes agree with ASAP in timestamp, address and value.
+Native execution additionally emits 592704 NMOS intermediate RMW writes,
+for 1312416 native writes versus 719712 in this ASAP profile. The original
+ASAP `Cpu6502_PeekReadModifyWrite` explicitly models the intermediate write
+for POKEY ($D2xx), but not COVOX. We retain the NMOS bus write at final−1,
+with the old backing byte, followed by the modified value at final. This
+is a known reference limitation, not a reason to remove the native edge.
+A future reference which also models that write must match both events.
+
+Every native callback also checks the cached left/right level after the
+write. A scalar timeline consumes the old level during the write's full
+bus slot and then one slot of the final latch; pending PCM area, fractional
+phase and any emitted sample must match. This checks device commit timing,
+not just the timestamp printed by the observer. The signed PCM integrator
+has its own independent area model from the preceding COVOX stage; this
+CPU oracle does not compare the two renderers' PCM.
+
+Two disposable negative controls are rejected: replacing the NMOS old-value
+write with a read preserves cycle count/final value but loses the required
+DAC write; applying a latch before its bus tick preserves logged write
+timestamps but changes pending PCM. Production sources remain unchanged.
+The complete SAP gate, including the optional reference, passes with
+ASan/UBSan/LeakSanitizer for both the native code and external CPU object.
+The external generated source needs POSIX strdup declarations; its warning
+policy is separate from native -Werror, without editing the original tree.
+
+A local inventory examined 6337 ASMA SAP headers and found no COVOX tag
+(including case-insensitive detection). This is only the available local
+collection, not a claim that real COVOX SAP files do not exist. Current
+COVOX evidence therefore uses the original synthetic fixtures and the
+independent instruction oracle. Real recordings, complete scheduler/refresh
+phase, WSYNC/interrupt interactions, unstable stores and analog calibration
+remain open parts of the full five-family objective.
+
+Run the focused oracle with:
+
+```sh
+SAP_ASAP_SOURCE_DIR=/path/to/asap sh tests/run_atari8_covox_cpu_reference.sh
+```
+
+Or set the same variable for `make test-atari8-sap`; it supplements the
+existing native tests. It does not replace the separately obtained
+`SAP_ASAPCONV` renderer oracle. Inputs use ASAP revision
+`466f96690aefeb09e51706b793f62a16f87644f0`; the exact generated C/header
+hashes are recorded by the build. Unknown hardware-write definitions fail
+before compilation instead of being patched heuristically.
+Artifacts: `build/covox-cpu-audit/sap-accepted.log`,
+`accepted/reference-inputs.json`, `negative-{dummy,early}.log`,
+`asma-inventory.json`, `inputs.json` and `tools.json`.

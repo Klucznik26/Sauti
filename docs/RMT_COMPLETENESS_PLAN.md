@@ -3352,3 +3352,40 @@ LeakSanitizer oraz SAP_ASAPCONV przeszła w całości (exit 0): RMT, SAP,
 LZSS POKEY, VGM POKEY i rodzina MPT/MPD/MD1/MD2. Wynik zapisuje osobno
 `build/sap-covox-audit/five-family.log`; nie zastępuje to pełnych dowodów
 sprzętowych lub zgodności wszystkich rzeczywistych nagrań.
+
+
+## SAP/COVOX: czasy zapisów instrukcji a ASAP — 2026-12-16
+
+<span style="color: #006A4E;">wykonane — niezależna weryfikacja zapisów
+COVOX na poziomie instrukcji, 2026-12-16</span>. Nie zmieniono kodu
+produkcyjnego ani zakresu rodzin. Cały cel pozostaje otwarty.
+
+Oryginalny CPU z zewnętrznego ASAP porównano z natywnym CPU/urządzeniem:
+719712 przypadków, 51 postaci instrukcji, wszystkie 256 adresów strony D600,
+przekroczenia stron, zawijanie wskaźnika ZP, dane graniczne i wejściowy carry.
+Osobna macierz obejmuje wszystkie 114 faz wejścia dla czterech wybranych
+adresów/DAC. Czas, adres i wartość każdego końcowego zapisu są zgodne;
+porównano również końcowe PC/A/X/Y/SP i brak zmiany backing RAM.
+
+ASAP emituje tylko końcowy zapis COVOX przy RMW, choć pośredni zapis POKEY
+ma osobno zaimplementowany. Sauti zachowuje dwa zapisy NMOS: stary bajt na
+cyklu final−1 i nowy na final. Macierz obejmuje 592704 takie przypadki:
+1312416 zapisów natywnych wobec 719712 ASAP. Dodatkowo sprawdza aktualizację
+obu sum DAC i oczekującego pola PCM w rzeczywistym slocie magistrali.
+Wykryto mutanty pomijające pośredni zapis bez zmiany czasu oraz zmieniające
+zatrzask przed zamiast po ticku. Nie dopasowano dekodera do uproszczenia
+zewnętrznego wzorca.
+
+To profil jednej instrukcji, **bez refreshu, przerwań, decimal ALU i pięciu
+niestabilnych instrukcji store-high**. POKEY jest cichy, a urządzenie we
+wzorcu jest obserwatorem zapisów; nie uruchamia renderera ani dispatchera
+ASAP. Nie jest to dowód zgodności globalnej fazy SAP lub analogowego PCM.
+W lokalnym ASMA znaleziono 6337 plików SAP i zero deklaracji COVOX, więc
+nadal brakuje dowodu z rzeczywistych nagrań COVOX. To nie blokuje dalszych
+prac nad pozostałymi warstwami ani rodzinami.
+
+Pełna bramka SAP z nowym opcjonalnym wzorcem przeszła (exit 0) pod
+ASan/UBSan/LeakSanitizer, w tym obiekt z oryginalnym CPU ASAP. Kod upstream
+nie został dołączony do produktu. Odtworzenie:
+`SAP_ASAP_SOURCE_DIR=/path/to/asap make test-atari8-sap`.
+[Dokładny zakres macierzy i materiały](../src/decoders/retro/atari8/README.md#covox-instruction-local-write-timing-versus-asap-2026-12-16).
