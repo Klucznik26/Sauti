@@ -11,6 +11,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
+#ifdef MD2_PUBLIC_ORACLE
+#include "mpt_md2_public_oracle.h"
+#endif
 enum {INIT,PLAY,K2,K6,PTR,FRAC,DRUM,PAGES,STEP1,STEP2,END,UPPER,LOWER,MODE,VOLUME,DAC,LOW,HIGH,BL,BH,SYMS};
 static const char *names[]={"INIT","PLAY","K2","K6","ADRS1","LSBMSB","ADRS2","LENSMP","SMPL1Z","SMPL2Z","SMPL3Z","DRUM1Z","DRUM2Z","TYPSMP","VOLSMP","VOLSTB","FRSMPL","FRSMPH","BSFRQL","BSFRQH"};
 static bool check_stream;static unsigned stream_pitch_bias;
@@ -301,8 +304,15 @@ static Md2RunStats run(const Md2RunCase *c,unsigned mode,bool golden)
 int main(int argc,char **argv)
 {
  CHECK(argc==3||argc==4||argc==7);load(argv[1],argv[2]);
+#ifdef MD2_PUBLIC_ORACLE
+ puts("Oracle target: public MD2 registry/decoder API; refreshed nonlinear profile");
+#endif
  if(argc==7){CHECK(!strcmp(argv[3],"--song")||!strcmp(argv[3],"--song-stream"));check_stream=!strcmp(argv[3],"--song-stream");song_path=argv[4];bank_path=argv[5];char *end;song_limit=strtoull(argv[6],&end,10);CHECK(!*end&&song_limit&&song_limit<=1000000u);
-  for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned refresh=0;refresh<2;++refresh){Md2RunCase c={ntsc,refresh,ntsc?262:312,0,48000,1,0,0};uint64_t own=total_own;Md2RunStats stats=run(&c,0,false);
+  for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned refresh=0;refresh<2;++refresh){
+#ifdef MD2_PUBLIC_ORACLE
+   if(!refresh)continue;
+#endif
+   Md2RunCase c={ntsc,refresh,ntsc?262:312,0,48000,1,0,0};uint64_t own=total_own;Md2RunStats stats=run(&c,0,false);
    if(check_stream)printf("PASS: original owning MD2 song through STOP/finite EOF: ntsc=%u refresh=%u, %llu calls, %llu frames; opaque owning stream, independent CPU EOF checkpoint, exact PCM/tell\n",ntsc,refresh,(unsigned long long)stats.calls,(unsigned long long)stats.frames);
    else printf("PASS: original MD2 song through STOP/finite EOF: ntsc=%u refresh=%u, %llu calls, %llu frames, %llu own memory reads; explicit profile/grid, full resident/stack/context/PCM, no oracle RAM\n",ntsc,refresh,(unsigned long long)stats.calls,(unsigned long long)stats.frames,(unsigned long long)(total_own-own));
    fflush(stdout);}
@@ -310,7 +320,11 @@ int main(int argc,char **argv)
  }
  if(argc==4&&!strcmp(argv[3],"--stream")){check_stream=true;
   for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned refresh=0;refresh<2;++refresh)for(unsigned mode=0;mode<2;++mode)
-  for(unsigned rate=0;rate<2;++rate)for(unsigned grid=0;grid<2;++grid){Md2RunCase c={ntsc,refresh,grid?312:37,17,rate?192000:8000,mode,0,0};run(&c,mode,false);}
+  for(unsigned rate=0;rate<2;++rate)for(unsigned grid=0;grid<2;++grid){
+#ifdef MD2_PUBLIC_ORACLE
+   if(!refresh||!mode)continue;
+#endif
+   Md2RunCase c={ntsc,refresh,grid?312:37,17,rate?192000:8000,mode,0,0};run(&c,mode,false);}
   const unsigned pitches[]={59,97,98,126,157,158,199,217,218,254,255};for(unsigned i=0;i<sizeof pitches/sizeof pitches[0];++i){stream_pitch_bias=pitches[i];Md2RunCase c={0,1,37,74,48000,1,0,0};run(&c,0,false);}
   printf("PASS: original owning MD2 stream: %u configurations, %llu exact frames; chunks per CPU window, reset/seek/failed seek vs original PCM, STOP, physical pitch spill, owned profile/canonical images, no direct native executor in oracle path\n",configurations,(unsigned long long)total_frames);return 0;
  }stack_golden=argc==4&&!strcmp(argv[3],"--stack-golden");bool golden=stack_golden||(argc==4&&!strcmp(argv[3],"--golden"));CHECK(argc==3||golden);

@@ -7627,3 +7627,44 @@ input names and local evidence paths. No external player or music is bundled.
 The complete self-contained RMT suite passed with ASan, UBSan and leak detection.
 The final oracle-classification tests also passed. Other family gates were not
 repeated for this test/documentation-only change; the shared core was unchanged.
+
+### MD2: public explicit-resource decoder — 2026-12-15
+
+`maktabasauti/maktabasauti_md2.h` exports `maktabasauti_md2_codec_init`.
+It fills an application-owned `md2-experimental` descriptor for a custom
+registry, using existing `user_data` without extending the host/open ABI.
+Supply a complete D8 file, the 2336-byte original-layout cold resident at
+PLAY-3 (not the whole OBX), PLAY/wrapper addresses, explicit scanlines and
+first-PLAY delay; optionally supply 236 cold low-RAM bytes. Register the
+descriptor and use the standard decoder open/read/seek/reset/close API.
+Active decoders copy all resource images and never revisit descriptor
+resource pointers on reset/seek. Descriptors must outlive registries/decoders;
+resource definitions/bytes must remain valid for future opens.
+
+`mpt.clock=pal|ntsc` is required. Rate is 8000–192000 Hz; start position,
+PLAY limit, seek limit and strict/track0 endings use the MPT options documented
+in `docs/MPT_COMPLETENESS_PLAN.md`. Refresh, nonlinear mixing and DC blocking
+are enabled. No default resident, automatic sample-file lookup, loop mode,
+subsong inference or full ASAP dispatcher is introduced. The default registry
+still cannot auto-open a raw MD2 without its resources. All allocation uses
+the host, with allocation refusal reported separately from the PLAY limit.
+Production builds include this adapter and the existing NASM relocation
+kernel; no new CPU interpreter, external source or driver binary is shipped.
+
+Final ASan/UBSan/leak acceptance passed for NASM and portable MD2. The public
+API matched the original CPU in 57 configurations / 217,150 initial PCM frames
+per backend across ORG $0500/$0564/$0570, with reset/seek/failed-seek checks.
+The entire local `spirit1` start 0 also matched through independently observed
+TRACK0/EOF: PAL 3,327,026 frames and NTSC 2,768,365, 3456 PLAY calls each, on
+both backends. Whole-song seeking was not exhaustively checked; original-PCM
+seek comparison covers the shorter cases. A wrong-public-channel negative
+control failed as intended. The original CPU oracle shares Sauti POKEY/PCM;
+this is not a hardware or full-ASAP-dispatcher fidelity claim.
+
+The full MPT NASM gate and the main default-registry MPT/MPD build/test passed.
+Allocation tests cover the adapter/stream and successive host allocation
+failures; two active decoders survive destruction of original resource inputs.
+Evidence and reproduction commands are in `docs/MPT_COMPLETENESS_PLAN.md`
+and ignored `build/md2-public-audit/`; no profile or music was added to the
+product. Default profiles/dispatch, broader MD2 corpus/subsongs and the MD1
+public decoder remain work toward the complete five-family goal.

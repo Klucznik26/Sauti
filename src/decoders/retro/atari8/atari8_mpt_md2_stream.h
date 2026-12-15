@@ -20,7 +20,7 @@ typedef struct {
     bool ntsc,dc_block,nonlinear,refresh;
 } Atari8MptMd2StreamConfig;
 /* Private owning original-layout MD2/D8 stream with an explicit resident
- * profile, not a default/public decoder. Copies and canonicalizes module,
+ * profile, also used by the explicit-resource public MD2 adapter. Copies and canonicalizes module,
  * bank, cold resident and low RAM. No borrowed input survives successful
  * open. No driver binary, filesystem or default resident is provided.
  * Tables/addresses derive from this same profile; all 256 physical pitch

@@ -13,7 +13,9 @@ instrumentów (`atari8_mpt_instrument.h/.c`). Połączony silnik MPT/MPD
 modulację i działania częstotliwości wykonują jądra NASM x86-64.
 **Nie ma jeszcze kompletnej obsługi całej rodziny MPT.** Publiczny adapter
 `mpt-experimental` obejmuje już MPT/MPD z jawnym profilem MPT 2.4;
-MD1/MD2 pozostają prywatnymi komponentami. Powodzenie parsera nie oznacza poprawności
+MD2 ma również publiczny adapter `md2-experimental` z jawnie dostarczonym
+profilem i bankiem D8 w prywatnym rejestrze aplikacji; MD1 pozostaje prywatnym
+komponentem. Powodzenie parsera nie oznacza poprawności
 efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 
 ## Zakres wariantów
@@ -24,7 +26,7 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam publiczny adapter; domyślny interwał 156 linii | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
 | MD1 + D15 | `.md1` + `.d15` | Prywatny strumień z własnymi obrazami, reset/seek; pełny wykonawca samplera i jawny profil PLAY, własny RANDOM, WSYNC/refresh i PCM | Dobór standardowego profilu, własna pamięć gościa poza bankiem, podutwory i adapter publiczny; prywatny strumień ma reset/seek dla jawnego profilu |
 | MD1 + D8 | `.md1` + `.d8` | Ten sam wykonawca i profil callbacków; dwie instrukcje WSYNC na półbajt | Jak D15; pełne utwory, standardowy profil i adapter publiczny |
-| MD2 + D8 | `.md2` + `.d8` | Układ/bank, wykonawca K2–K8, jawna siatka PLAY, własna strona zerowa, stos i rezydentny profil pamięci, strumień z reset/seek, RANDOM/I/O i PCM; obie próbki oraz instrumenty 0/1 | Domyślny profil i dispatcher/adapter, szerszy korpus i odkrywanie podutworów |
+| MD2 + D8 | `.md2` + `.d8` | Publiczny adapter z jawnym profilem/D8: wykonawca K2–K8, siatka PLAY, własna strona zerowa, stos i rezydentna pamięć, reset/seek, RANDOM/I/O i PCM; obie próbki oraz instrumenty 0/1 | Domyślny profil i pełny dispatcher, szerszy korpus i odkrywanie podutworów |
 | D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks całych utworów; ewentualny samodzielny odsłuch |
 
 MD2 + D15 jest odrzucane jako nieobsługiwana para. Bank dostarczony do
@@ -4164,3 +4166,108 @@ Materiały: `build/md2-stream-audit/accepted-{0,1}.log`,
 `accepted-{0,1}-{05c2,05eb,0564,0570}.log`, `accepted-family-{0,1}.log`,
 `negative-cold-pitch-reference.log`, `negative-failed-seek-{unit,reference}.log`
 i `inputs.json`. Zewnętrzny player/utwór nie zostały dodane do produktu.
+
+### MD2: publiczne API z jawnym profilem i bankiem D8 (2026-12-15)
+
+Nowy `include/maktabasauti/maktabasauti_md2.h` udostępnia
+`maktabasauti_md2_codec_init()`. Aplikacja tworzy opis `md2-experimental`
+z własnym `maktabasauti_md2_resources_t`, dodaje go przez istniejące
+`maktabasauti_registry_add()`, a następnie korzysta ze zwykłego
+`maktabasauti_decoder_open/read/seek/reset/close`. Wspólne ABI hosta i
+parametrów otwarcia nie zmieniło się. Konfiguracja zasobów wykorzystuje
+istniejące `codec.user_data`; nie dodano globalnego magazynu ani dostępu
+kodeka do plików. Domyślny rejestr nie otrzymał bezwarunkowego rozpoznawania
+MD2: sam moduł nie dostarcza wymaganego profilu i banku.
+
+Zasoby zawierają cały plik D8 (nagłówek 32 B, dane i końcowe bajty), zimny
+obraz oryginalnego układu MPT 2.4 o długości 2336 B od `PLAY-3`, adresy
+PLAY i wrappera oraz jawną siatkę wywołań (liczba linii i opóźnienie pierwszego
+PLAY względem K2). Obraz musi już odpowiadać wskazanemu adresowi PLAY;
+cały plik `.obx` nie jest tym samym co wycięty obraz rezydentny. Opcjonalne
+236 B inicjalizują zimną stronę zerową `$00..$EB`; ich brak oznacza zera.
+Opis i konfiguracja muszą pozostać poprawne dla przyszłych otwarć; po udanym
+otwarciu aktywny dekoder nie odczytuje ich ponownie, także przy reset/seek.
+Moduł, bank, profil i niska RAM są kopiowane przez alokator hosta. Sam opis
+kodeka musi żyć dłużej niż rejestr i dekodery, zgodnie z kontraktem rejestru.
+
+Wymagana opcja `mpt.clock=pal|ntsc` nie jest odgadywana z banku.
+`sample_rate` / `mpt.sample_rate` przyjmuje 8000–192000 Hz;
+`mpt.start_position` 0–127, `mpt.call_limit` 1–1000000 (domyślnie 30000),
+`mpt.seek_limit_seconds` domyślnie 600, `mpt.end=strict|track0`.
+Włączone są refresh, nieliniowy miks POKEY i filtr DC. `loop=on` jest nadal
+nieobsługiwane, a samo TIME lub limit wywołań nie tworzy sztucznego EOF.
+Limit PLAY jest raportowany jako nieobsługiwana granica wykonania, natomiast
+odmowa alokatora przy otwarciu jako `E_NO_MEMORY`. Nierozpoznany układ profilu
+jest `E_UNSUPPORTED_FEATURE`; uszkodzony bank/moduł jest `E_CORRUPT_DATA`.
+
+Read wystawia mono S16 i zachowuje poprawny częściowy wynik na EOF/błędzie.
+Niepełny ostatni odczyt zwraca OK, kolejny EOF z zerem ramek.
+Reset i seek odtwarzają własne zimne wejścia; nieudany seek zachowuje kolejkę,
+pozycję i dalsze PCM. Nadal nie ma automatycznego wykrywania podutworów ani
+pełnego planowania ASAP. Jest to integracja zweryfikowanego jawnego strumienia,
+nie deklaracja obsługi wszystkich historycznych modyfikacji MD2.
+
+Szkielet konfiguracji (aplikacja samodzielnie wczytuje i utrzymuje zasoby):
+
+```c
+maktabasauti_md2_resources_t resources = {0};
+resources.struct_size = sizeof resources;
+resources.resident = cold_image; resources.resident_size = 2336;
+resources.bank = d8_file; resources.bank_size = d8_size;
+resources.play_address = 0x0503; resources.wrapper_address = 0x0200;
+resources.scanlines = 312; resources.first_play_delay = 0;
+/* Siatka powyżej jest jawnym wyborem, nie wykrytym domyślnym dispatcherem. */
+maktabasauti_codec_t codec;
+/* Sprawdź każdy zwrot; codec/resources muszą żyć odpowiednio długo. */
+maktabasauti_md2_codec_init(&codec, &resources);
+maktabasauti_registry_add(registry, &codec);
+/* params.registry = registry; params.codec = "md2-experimental";
+   params.options musi zawierać mpt.clock; params.io dostarcza plik MD2. */
+```
+
+Odbiór końcowy (zamrożone wejścia, oba tory NASM/portable):
+
+| Kontrola | Wynik i granica dowodu |
+|---|---|
+| Publiczny adapter i rejestr | 12 konfiguracji PAL/NTSC × 8/44,1/192 kHz × STOP/TRACK0; mono PCM, różne porcje odczytu, EOF, reset, seek i zachowanie PCM po nieudanym seek; kopiowanie modułu, banku, profilu, niskiej RAM i konfiguracji, dwa niezależne dekodery. |
+| Odmowa pamięci i kontrakt | Wszystkie cztery alokacje adaptera/strumienia oraz kolejne punkty alokacji całego hosta; błędy otwarcia nie przejmują wejścia. Testowane także niepoprawne zasoby, bank, profil, opcje, zerowy odczyt, limit PLAY i limit seek. |
+| Publiczne API wobec oryginalnego CPU | Po **57 konfiguracji / 217 150 identycznych ramek PCM** na każdy tor: ORG `$0500/$0564/$0570`, po 19 konfiguracji na profil. Obejmuje PAL/NTSC, siatki 37/312 linii, 8/48/192 kHz, fizyczne indeksy strojenia poza 60, STOP oraz reset/seek/nieudany seek do zachowanej referencji oryginalnego CPU. |
+| Cały `spirit1.md2` + `spirit1.d8` przez publiczne API | ORG `$0500`, jawna siatka PAL 312 / NTSC 262 linii, refresh, start 0; po 3456 PLAY, **3 327 026 / 2 768 365 ramek PCM**, bez różnic do niezależnego punktu TRACK0 oryginalnego CPU i EOF. Oba tory. Nie wykonywano seek do wszystkich pozycji tego długiego nagrania. |
+| Prywatna ścieżka | Dotychczasowe 266 konfiguracji bezpośrednich i 43 konfiguracje strumienia przeszły na obu torach. Powtórzono też cały `spirit1` dla PAL/NTSC z refresh i bez; to dodatkowa regresja prywatnego strumienia. |
+| Wykrywanie błędnego PCM | Osobny build podający zerowy drugi kanał zamiast mono został odrzucony przy porównaniu próbek z oryginalnym CPU. Nie zmieniano wersji odbieranej. |
+| Integracja | Pełna bramka rodziny MPT z NASM; główna kompilacja `build/test_maktabasauti_mpt_default` i test MPT/MPD; obecność eksportowanej funkcji oraz jądra relokacji. Publiczny nagłówek przechodzi C++11, adapter ścisły C99. |
+
+Końcowe bramki MD2 obu torów i cała bramka MPT/NASM przeszły z
+ASan/UBSan oraz wykrywaniem wycieków. Główny duży test rejestru wykonano
+z wyłączonym LSan; nie rozszerza to powyższej deklaracji LSan na cały projekt.
+Nie powtarzano bramek pozostałych czterech rodzin: ich wykonawcy i wspólne
+POKEY/PCM/6502 nie zmieniły się w tym etapie.
+
+Wzorzec to oryginalny `6502/mpt.asx` z lokalnego ASAP
+`466f96690aefeb09e51706b793f62a16f87644f0`, ponownie złożony XASM;
+SHA-256 OBX: `f77c242313282af0383be8887a2cbea4b7f2a4560c1e65f95da31b6c8a9cb4ab`.
+Kod 6502 wytwarza referencję; nie pobiera PCM z natywnego MD2.
+Model 6502 i POKEY/PCM pochodzi z Sauti, dlatego jest to porównanie natywnego
+playera z oryginalnym programem, nie niezależny analogowy renderer, fizyczny
+POKEY ani pełny dispatcher biblioteki ASAP.
+
+Dowody lokalne: `build/md2-public-audit/accepted-{0,1}.log`,
+`accepted-{0,1}-{0564,0570}.log`, `family-0.log`, `main-build*.log`,
+`negative-reference.log`; `inputs.json` zawiera 216 niezmienionych wejść,
+a `tools.json` wersje narzędzi. Muzyka, profile i kopia kontrolna błędnego
+adaptera pozostają poza wersjonowanym produktem.
+Odtworzenie rozszerzonego odbioru:
+
+```sh
+MPT_REFERENCE_DIR=/katalog/oryginalnego-playera \
+MPT_MD2_RUN_MODULE=/katalog/spirit1.md2 \
+MPT_MD2_RUN_BANK=/katalog/spirit1.d8 MPT_MD2_RUN_STREAM=1 \
+PORTABLE=0 ATARI8_MPT_MD2_RUN_OUT=build/md2-odbior-0 \
+sh tests/run_atari8_mpt_md2_run_tests.sh
+```
+
+Drugi tor używa `PORTABLE=1` i innego katalogu wyników. Bez zewnętrznych
+wejść pozostają samodzielne testy MD2 oraz nowy test publicznego adaptera.
+Nadal wymagane są domyślny profil/dispatcher, szerszy korpus i podutwory MD2
+oraz dokończenie pamięci i publicznego odtwarzacza MD1/D8/D15. Ten etap nie
+zamyka celu pięciu rodzin.
