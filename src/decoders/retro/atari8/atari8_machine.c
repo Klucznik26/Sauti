@@ -25,8 +25,8 @@ static void tick(Atari8Machine *m)
     } else {
     uint8_t levels[2];
     atari8_core_levels(&m->core, levels);
-    /* CONSOL bit 3 drives the one-bit speaker (active low). D-only
-     * experimental mix; relative analog gain needs reference testing.
+    /* CONSOL bit 3 drives the one-bit speaker (active low) for every
+     * executable SAP type. Relative analog gain needs reference testing.
      * Keep the PCM input within its documented 0..60 range. */
     if (m->nonlinear_mix) {
         uint16_t analog[2]={0,0};
@@ -34,13 +34,13 @@ static void tick(Atari8Machine *m)
             unsigned value=atari8_pokey_curve[levels[ch]];
             /* GTIA is downstream of POKEY saturation; retain the
              * provisional speaker gain, not a calibrated analog path. */
-            if (m->sap_continuous && !(m->console_latch & 8u))
+            if ((m->sap_host_scheduled || m->sap_continuous) && !(m->console_latch & 8u))
                 value+=8738u;
             analog[ch]=(uint16_t)(value>65535u ? 65535u : value);
         }
         ready=atari8_pcm_feed_u16(&m->pcm,analog,frame);
     } else {
-    if (m->sap_continuous && !(m->console_latch & 8u)) {
+    if ((m->sap_host_scheduled || m->sap_continuous) && !(m->console_latch & 8u)) {
         for (unsigned ch=0; ch<(m->core.stereo ? 2u : 1u); ++ch) {
             unsigned level = levels[ch] + 8u;
             levels[ch] = (uint8_t)(level > 60u ? 60u : level);
@@ -174,7 +174,7 @@ static void bus_write(void *context, uint16_t a, uint8_t value)
         unsigned reg = a & 31u;
         /* No display or collision hardware in this music runtime. */
         if (reg == 31) {
-            if (m->sap_continuous) {
+            if (m->sap_host_scheduled || m->sap_continuous) {
                 ++m->sap_consol_writes;
                 if ((m->console_latch ^ value) & 8u) ++m->sap_consol_edges;
             }

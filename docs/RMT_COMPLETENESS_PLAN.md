@@ -3019,3 +3019,48 @@ ATARI8_VGM_OUT=build/vgm-odbior-0 PORTABLE=0 make test-atari8-vgm
 ATARI8_VGM_OUT=build/vgm-odbior-1 PORTABLE=1 make test-atari8-vgm
 make test-maktabasauti-vgm
 ```
+
+## SAP-B/C: głośnik GTIA według zachowania ASAP — 2026-12-15
+
+<span style="color: #006A4E;">wykonane — włączenie istniejącego toru GTIA
+w SAP-B/C, 2026-12-15</span>. Pełna zgodność pięciu rodzin pozostaje w toku.
+
+Przegląd lokalnego ASAP (`466f96690aefeb09e51706b793f62a16f87644f0`,
+[`PokeHardware` w asap.fu](https://github.com/pfusik/asap/blob/466f96690aefeb09e51706b793f62a16f87644f0/asap.fu))
+wykazał, że jego głośnik CONSOL działa niezależnie od typu wykonywalnego
+SAP. Sauti aktualizował zatrzask w B/C, ale mieszał go tylko w ciągłym
+profilu D/S. Teraz istniejący tor i liczniki zapisów/zboczy obejmują również
+B/C. Bit 3 jest aktywny w stanie niskim, a lustra `$D01F + 32*n` zachowują
+się tak samo. Nowy poziom zaczyna działać po cyklu magistrali zapisu.
+
+Nie zmieniono wzmocnienia: liniowo jest to 8 z 60 jednostek, a w torze
+nieliniowym 8738 z 65535, dodane po krzywej POKEY i ograniczone do pełnej
+skali. Jest to nadal przybliżony model, bez kalibracji analogowej. Zmiana
+nie wprowadza COVOX ani nowej rodziny formatów, nie zmienia ABI i nie
+zawiera kodu ASAP. Zwykła maszyna bez profilu SAP zachowuje poprzednie
+zachowanie; D/S korzystają z tego samego dotychczasowego toru.
+
+| Odbiór | Faktyczny zakres |
+|---|---|
+| Magistrala i miks | 96 konfiguracji, 172800 zegarów: profile zwykły/SAP host/ciągły/oba, PAL/NTSC, mono/stereo, miks liniowy/nieliniowy i POKEY o sumie 0/30/60. Niezależnie całkowany poziom, cykl zapisu na starym poziomie, lustra, pozostałe bity i nasycenie. |
+| Strumień SAP | 64 konfiguracje B/C × mono/stereo × PAL/NTSC × przełączanie bitu 3/kontrola ciszy × 8/44,1/48/192 kHz. Pełne 80 ms, dokładny EOF, DEFSONG 1, pięć pozycji seek i reset porównane z liniowym odtworzeniem. |
+| Publiczny adapter | 16 konfiguracji przy 48 kHz: dźwięk/cisza, oba kanały, własność obrazu wejściowego, EOF i pięć dokładnych pozycji seek. |
+| Niezależny ASAP | Te same 16 syntetycznych SAP, każdy po 3840 ramek przy 48 kHz w obu rendererach. Dodatnie pliki mają dźwięk wyłącznie z GTIA, kontrole pozostają ciche, stereo jest identyczne w obu kanałach. To test aktywności i routingu, **nie bitowa zgodność PCM, amplitudy lub fazy z ASAP**. |
+| Kontrola negatywna | Nowy test odrzucił poprzednią implementację maszyny, która nie mieszała GTIA w B/C. |
+
+Przeszła pełna bramka SAP z ASan/UBSan/LeakSanitizer: CPU/IRQ/NMI,
+maszyna, B/C/D/S/R, 200 równoległych sesji w 10 wątkach, adapter,
+replay zapisów i porównanie RMT–SAP PCM. Rozszerzony test miksu także
+przeszedł z tymi sanitizerami. Przeszedł również test adaptera w głównym
+domyślnym rejestrze z ASan/UBSan/LeakSanitizer (`main-accepted.log`).
+Wspólne jądro POKEY, integrator PCM i zegary
+pozostały bez zmian; pozostałych pełnych bramek rodzin nie powtarzano.
+
+Dowody lokalne: `build/sap-gtia-audit/accepted.log`,
+`focused-accepted.log`, `reference/report.json`, `negative.log`;
+manifest wejść i przypiętego ASAP w `inputs.json` i `tools.json`.
+Opcjonalne porównanie z ASAP można odtworzyć bez dołączania jego kodu:
+
+```sh
+SAP_ASAPCONV=/sciezka/do/asapconv sh tests/run_atari8_sap_tests.sh
+```

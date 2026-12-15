@@ -2371,7 +2371,7 @@ $(OBJDIR)/test_maktabasauti_rmt_default: tests/test_maktabasauti_rmt_host.c $(MK
 .PHONY: test-maktabasauti-sap
 test-maktabasauti-sap: $(OBJDIR)/test_maktabasauti_sap_default
 	ASAN_OPTIONS=detect_leaks=0 ./$(OBJDIR)/test_maktabasauti_sap_default
-$(OBJDIR)/test_maktabasauti_sap_default: tests/test_maktabasauti_sap.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+$(OBJDIR)/test_maktabasauti_sap_default: tests/test_maktabasauti_sap.c tests/sap_gtia_fixture.h $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
 	$(CC) $(CFLAGS) -DSAP_TEST_DEFAULT -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_sap.c $(MKS_DEPS) -lm -lpthread -no-pie
 
 .PHONY: test-maktabasauti-lzss

@@ -7722,3 +7722,23 @@ new conformance test. The shared renderer and other family engines were
 unchanged. See `docs/RMT_COMPLETENESS_PLAN.md` for the pinned wire reference,
 precise test scope and local evidence. `ATARI8_VGM_OUT` selects an isolated
 output directory for the standalone VGM suite.
+
+### SAP-B/C GTIA speaker coverage — 2026-12-15
+
+The existing active-low CONSOL speaker mix now covers host-scheduled
+SAP-B/C as well as continuous D/S. Previously B/C latched GTIA writes but
+omitted them from PCM. Mirrors and low-bit isolation remain unchanged;
+write/edge counters now include B/C. The ordinary non-SAP machine profile
+keeps its existing behavior. No COVOX or external player code is added.
+Speaker gain remains provisional, with the existing post-POKEY saturation
+and shared DC blocker; hardware-calibrated amplitude is not claimed.
+
+Tests cover 96 bus/mix configurations (172800 clocks, including POKEY
+sums 0/30/60), 64 native PCM/EOF/seek/reset configurations and 16 public
+adapter configurations. An optional external ASAP gate renders the same
+16 GTIA-only positive/negative fixtures with both players: audible bit-3
+transitions, silence when only other bits change, and equal stereo channels.
+This verifies activity/routing, not exact reference PCM or timing.
+Set `SAP_ASAPCONV` when running `tests/run_atari8_sap_tests.sh`.
+The previous B/C implementation fails the new negative control.
+Full evidence and remaining limits: [five-family plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#sap-bc-głośnik-gtia-według-zachowania-asap--2026-12-15).
