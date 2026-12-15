@@ -1,10 +1,24 @@
 #include "../src/decoders/retro/atari8/atari8_lzss16.h"
+#include "../src/decoders/retro/atari8/atari8_lzss_pull.h"
 #include "../src/decoders/retro/atari8/atari8_sapr.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
+typedef struct {const uint8_t *data;size_t size,position,chunk;unsigned calls;bool block;} PullInput;
+static int64_t pull_read(void *context,uint8_t *bytes,size_t capacity)
+{
+    PullInput *p=context;if(p->block&&++p->calls%7u==3u)return -1;
+    size_t n=p->size-p->position;if(n>capacity)n=capacity;if(n>p->chunk)n=p->chunk;
+    memcpy(bytes,p->data+p->position,n);p->position+=n;return (int64_t)n;
+}
+static Atari8LzssPullResult pull_next(Atari8LzssPull *s,PullInput *input,uint8_t out[9])
+{
+    uint8_t saved[9];memcpy(saved,out,9);Atari8LzssPullResult r;unsigned attempts=0;
+    while((r=atari8_lzss_pull_next(s,pull_read,input,out))==ATARI8_LZSS_PULL_WOULD_BLOCK){CHECK(++attempts<100&&!memcmp(saved,out,9));}
+    return r;
+}
 typedef struct { uint8_t bytes[8192]; size_t size, flag; unsigned bits; } Encoded;
 
 static Encoded initial(uint8_t skip, const uint8_t values[9])
@@ -126,6 +140,41 @@ static void reject_and_bound(void)
     }
 }
 
+static int64_t broken_read(void *context,uint8_t *bytes,size_t capacity)
+{(void)bytes;return *(unsigned *)context?(int64_t)capacity+1:-2;}
+static void pull_lookahead(void)
+{
+    uint8_t values[9],out[9]={0};for(unsigned r=0;r<9;++r)values[r]=(uint8_t)(42u+r);
+    Encoded e=initial(0,values);
+    for(unsigned r=0;r<9;++r)token(&e,false,254,2);
+    for(int r=8;r>=0;--r)token(&e,true,(uint8_t)(99+r),0);
+    Atari8LzssPull pull;PullInput input={e.bytes,e.size,0,21,0,false};
+    CHECK(atari8_lzss_pull_open(&pull,4,100,16,false,0)==ATARI8_LZSS_PULL_OK);
+    for(unsigned frame=0;frame<4;++frame){CHECK(atari8_lzss_pull_next(&pull,pull_read,&input,out)==ATARI8_LZSS_PULL_OK);
+        for(unsigned r=0;r<9;++r)CHECK(out[r]==(frame==3?99u+r:42u+r));}
+    CHECK(atari8_lzss_pull_next(&pull,pull_read,&input,out)==ATARI8_LZSS_PULL_EOF);
+}
+static void pull_boundaries(void)
+{
+    uint8_t values[9]={42},out[9]={0},saved[9];Encoded e=initial(255,values);
+    for(unsigned i=0;i<32;++i)token(&e,true,(uint8_t)i,0);
+    for(unsigned shortfall=0;shortfall<2;++shortfall){
+        Atari8LzssPull pull;PullInput input={e.bytes,e.size,0,1,0,false};
+        CHECK(atari8_lzss_pull_open(&pull,100,e.size-shortfall,16,false,0)==ATARI8_LZSS_PULL_OK);
+        Atari8LzssPullResult r;do{memcpy(saved,out,9);r=atari8_lzss_pull_next(&pull,pull_read,&input,out);}while(r==ATARI8_LZSS_PULL_OK);
+        CHECK(r==(shortfall?ATARI8_LZSS_PULL_LIMIT:ATARI8_LZSS_PULL_EOF)&&!memcmp(saved,out,9));
+        CHECK(input.position==e.size&&pull.input_bytes==e.size);
+        unsigned calls=input.calls;CHECK(atari8_lzss_pull_next(&pull,pull_read,&input,out)==r&&input.calls==calls);
+    }
+    for(unsigned over=0;over<2;++over){Atari8LzssPull pull;CHECK(atari8_lzss_pull_open(&pull,100,100,16,false,0)==ATARI8_LZSS_PULL_OK);
+        memcpy(saved,out,9);CHECK(atari8_lzss_pull_next(&pull,broken_read,&over,out)==ATARI8_LZSS_PULL_IO&&!memcmp(out,saved,9));}
+    Atari8LzssPull pull;PullInput input={e.bytes,e.size,0,3,0,false};CHECK(atari8_lzss_pull_open(&pull,100,100,16,false,0)==ATARI8_LZSS_PULL_OK);
+    CHECK(atari8_lzss_pull_next(&pull,pull_read,&input,out)==ATARI8_LZSS_PULL_OK&&out[0]==42);
+    Atari8LzssPull copy=pull;PullInput other=input;memset(pull.bytes,0,sizeof pull.bytes);
+    for(unsigned i=0;i<32;++i)CHECK(atari8_lzss_pull_next(&copy,pull_read,&other,out)==ATARI8_LZSS_PULL_OK&&out[0]==i);
+    CHECK(atari8_lzss_pull_next(&copy,pull_read,&other,out)==ATARI8_LZSS_PULL_EOF);
+}
+
 /* Canonical -2 compressor output with interleaved literals, matches and
  * shared half-bytes across four changing register streams. */
 static void profile12_interleaving(void)
@@ -158,15 +207,19 @@ static void malformed_streams(void)
             random=random*1664525u+1013904223u;
             bytes[i]=(uint8_t)(random>>24);
         }
-        Atari8Lzss16 s={0};
+        Atari8Lzss16 s={0};memset(out,0xa5,sizeof out);Atari8LzssPull pull;PullInput input={bytes,size,0,1u+trial%21u,0,true};
+        CHECK(atari8_lzss_pull_open(&pull,16,1024,profiles[p],legacy!=0,0)==ATARI8_LZSS_PULL_OK);
         Atari8Lzss16Result opened=atari8_lzss16_open_version(&s,bytes,size,16,profiles[p],legacy!=0);
-        if (opened!=ATARI8_LZSS16_OK) { CHECK(legacy && opened==ATARI8_LZSS16_BAD_FORMAT); continue; }
+        if (opened!=ATARI8_LZSS16_OK) { CHECK(legacy && opened==ATARI8_LZSS16_BAD_FORMAT); CHECK(pull_next(&pull,&input,out)==ATARI8_LZSS_PULL_BAD_FORMAT); continue; }
         memset(out,0xa5,sizeof out);
         Atari8Lzss16Result result;
         unsigned calls=0;
         do {
             memcpy(previous,out,9);
             result=atari8_lzss16_next(&s,out);
+            uint8_t streamed[9];memcpy(streamed,previous,9);Atari8LzssPullResult pr=pull_next(&pull,&input,streamed);
+            CHECK(pr==(result==ATARI8_LZSS16_OK?ATARI8_LZSS_PULL_OK:result==ATARI8_LZSS16_EOF?ATARI8_LZSS_PULL_EOF:result==ATARI8_LZSS16_LIMIT?ATARI8_LZSS_PULL_LIMIT:ATARI8_LZSS_PULL_BAD_FORMAT));
+            CHECK(!memcmp(out,streamed,9));
             CHECK(++calls<=17 && s.offset<=size && s.frames<=16);
         } while (result==ATARI8_LZSS16_OK);
         CHECK(result==ATARI8_LZSS16_BAD_FORMAT || result==ATARI8_LZSS16_LIMIT ||
@@ -210,14 +263,18 @@ static void compare_files(const char *compressed, const char *registers, unsigne
         CHECK(raw_length>0 && raw_length%9==0 && !fseek(f,0,SEEK_SET));
         CHECK(atari8_lzss16_set_frames(&s,(uint64_t)raw_length/9)==ATARI8_LZSS16_OK);
     }
-    uint8_t expected[9], actual[9];
+    Atari8LzssPull pull;PullInput input={data,(size_t)length,0,1,0,true};
+    CHECK(atari8_lzss_pull_open(&pull,131072,8u*1024u*1024u,bits,legacy,exact?s.expected_frames:0)==ATARI8_LZSS_PULL_OK);
+    uint8_t expected[9], actual[9], streamed[9]={0};
     size_t n;
     while ((n=fread(expected,1,9,f))!=0) {
         CHECK(n==9 && atari8_lzss16_next(&s,actual)==ATARI8_LZSS16_OK);
         CHECK(!memcmp(expected,actual,9));
+        CHECK(pull_next(&pull,&input,streamed)==ATARI8_LZSS_PULL_OK&&!memcmp(expected,streamed,9));
     }
     CHECK(!ferror(f) && !fclose(f));
     CHECK(atari8_lzss16_next(&s,actual)==ATARI8_LZSS16_EOF);
+    CHECK(pull_next(&pull,&input,streamed)==ATARI8_LZSS_PULL_EOF);
     free(data);
 }
 
@@ -225,7 +282,7 @@ int main(int argc, char **argv)
 {
     if (argc>=3 && argc<=6) { compare_files(argv[1],argv[2],argc>=4 ? (unsigned)atoi(argv[3]) : 16u,argc>=5 && !strcmp(argv[4],"legacy"),argc==6 && !strcmp(argv[5],"exact")); puts("PASS: external LZSS register comparison"); return 0; }
     CHECK(argc==1);
-    overlap_and_wrap(); reject_and_bound(); profile12_interleaving(); malformed_streams(); legacy_bounds();
+    pull_lookahead(); pull_boundaries(); overlap_and_wrap(); reject_and_bound(); profile12_interleaving(); malformed_streams(); legacy_bounds();
     for (unsigned ntsc=0;ntsc<2;++ntsc)
         for (unsigned nonlinear=0;nonlinear<2;++nonlinear)
             literals_and_pcm(ntsc!=0,nonlinear!=0);

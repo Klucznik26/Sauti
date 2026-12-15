@@ -2332,7 +2332,7 @@ MKS_RMT_SRC := src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/
 MKS_LEGACY_SRC += $(MKS_RMT_SRC)
 MKS_SAP_SRC := src/decoders/retro/atari8/atari8_cpu.c src/decoders/retro/atari8/atari8_machine.c src/decoders/retro/atari8/atari8_sapb.c src/decoders/retro/atari8/atari8_sapb_stream.c src/decoders/retro/atari8/atari8_sap_stream.c src/decoders/retro/atari8/atari8_sapr.c src/decoders/retro/atari8/maktabasauti_sap.c
 MKS_LEGACY_SRC += $(MKS_SAP_SRC)
-MKS_LZSS_SRC := src/decoders/retro/atari8/atari8_lzss16.c src/decoders/retro/atari8/maktabasauti_lzss_pokey.c
+MKS_LZSS_SRC := src/decoders/retro/atari8/atari8_lzss16.c src/decoders/retro/atari8/maktabasauti_lzss_pokey.c src/decoders/retro/atari8/atari8_lzss_pull.c src/decoders/retro/atari8/maktabasauti_lzss_stream.c
 MKS_LEGACY_SRC += $(MKS_LZSS_SRC)
 MKS_VGM_SRC := src/decoders/retro/atari8/atari8_vgm.c src/decoders/retro/atari8/atari8_vgz.c src/decoders/retro/atari8/maktabasauti_vgm_pokey.c
 MKS_LEGACY_SRC += $(MKS_VGM_SRC) $(LH5_SRC) $(YM_LHA_NATIVE_SRC)
@@ -3333,3 +3333,9 @@ $(OBJDIR)/fuzz_ymt: fuzz/fuzz_ymt.c src/sauti_decoder.c $(YMT_SRC) include/sauti
 fuzz-ymt: $(OBJDIR)/fuzz_ymt
 	python3 fuzz/make_ymt_corpus.py $(OBJDIR)/fuzz_ymt_corpus
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/fuzz_ymt -max_total_time=$(FUZZ_SECONDS) -max_len=16384 -timeout=20 -rss_limit_mb=1500 -artifact_prefix=$(OBJDIR)/ $(OBJDIR)/fuzz_ymt_corpus
+
+.PHONY: test-maktabasauti-lzss-stream
+test-maktabasauti-lzss-stream: $(OBJDIR)/test_maktabasauti_lzss_stream_default
+	ASAN_OPTIONS="$${ASAN_OPTIONS:-detect_leaks=1}" $(OBJDIR)/test_maktabasauti_lzss_stream_default
+$(OBJDIR)/test_maktabasauti_lzss_stream_default: tests/test_maktabasauti_lzss_stream.c tests/test_maktabasauti_lzss_pokey.c src/decoders/retro/atari8/atari8_lzss_pull.h $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -DLZSS_STREAM_TEST_DEFAULT -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_lzss_stream.c $(MKS_DEPS) -lm -lpthread -no-pie

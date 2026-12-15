@@ -7668,3 +7668,38 @@ Evidence and reproduction commands are in `docs/MPT_COMPLETENESS_PLAN.md`
 and ignored `build/md2-public-audit/`; no profile or music was added to the
 product. Default profiles/dispatch, broader MD2 corpus/subsongs and the MD1
 public decoder remain work toward the complete five-family goal.
+
+### LZSS POKEY: bounded compressed-input streaming — 2026-12-15
+
+The default registry now includes the explicitly selected codec
+`lzss-pokey-stream-experimental`. It uses `host.read` without mapping/copying
+the entire compressed input. Current/legacy LZSS8/12/16 share the existing
+token decoder through a 21-byte real input window: at most 20 token/flag bytes
+per frame plus one lookahead byte. No input-sized or expanded-register image
+is allocated. The measured adapter state is one 4536-byte allocation on x86-64,
+with no read/seek/reset allocations. Generic SDK reader/probe buffers are
+additional fixed storage; normal SDK open still requires its probe prefix.
+
+Profile/clock options are explicit. Unknown-size, nonseekable inputs work;
+WOULD_BLOCK during read is resumable and may accompany valid PCM. Optional
+`lzss.frames` supplies an exact duration, checked during playback; otherwise
+length remains unknown. Limits remain 8 MiB of compressed input and up to
+one million register frames. Late corrupt data/I/O/limit errors retain the
+valid PCM prefix and are not EOF. Seek/reset/loop require seekable input.
+Failed seek restores the old reader/audio state; failed reader restoration
+becomes sticky I/O. The SDK's existing sticky-seek-error policy requires a
+successful seek/reset before further read after WOULD_BLOCK on seek.
+
+ASan/UBSan/leak acceptance passed: 36 profile/version/clock/rate PCM cases
+against SAP R, source fragmentation/stalls, exact and invalid lengths,
+loop/seek/reset, reader rollback and recovery, allocation refusal and the full
+public default-registry path. A 41,472-byte input opened in the adapter after
+31 bytes and reproduced 2106 PCM frames through 8289 temporary stalls. The
+full SDK path checked independent bytewise inputs larger than its 16 KiB
+probe prefix, both with and without seek support. 300 external lzss-sap cases
+(64,140 register frames) matched contiguous and pull paths; 24,576 bounded
+malformed-input trials agreed. A deliberately shortened 20-byte window failed
+the nine-copy boundary case. Shared POKEY/PCM and other family engines were
+unchanged. See `docs/RMT_COMPLETENESS_PLAN.md` for precise scope and evidence.
+The existing `lzss-pokey-experimental` retains full upfront validation and
+owned compressed input; callers choose the input policy explicitly.

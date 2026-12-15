@@ -10,7 +10,7 @@ mkdir -p "$out"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     tests/test_atari8_lzss16.c \
-    src/decoders/retro/atari8/atari8_lzss16.c \
+    src/decoders/retro/atari8/atari8_lzss16.c src/decoders/retro/atari8/atari8_lzss_pull.c \
     src/decoders/retro/atari8/atari8_sapr.c \
     src/decoders/retro/atari8/atari8_core.c \
     src/decoders/retro/atari8/atari8_pokey.c \
@@ -24,7 +24,7 @@ mkdir -p "$out"
     src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
     src/decoders/retro/atari8/maktabasauti_lzss_pokey.c \
     src/decoders/retro/atari8/maktabasauti_sap.c \
-    src/decoders/retro/atari8/atari8_lzss16.c \
+    src/decoders/retro/atari8/atari8_lzss16.c src/decoders/retro/atari8/atari8_lzss_pull.c \
     src/decoders/retro/atari8/atari8_sap_stream.c \
     src/decoders/retro/atari8/atari8_sapb_stream.c \
     src/decoders/retro/atari8/atari8_sapb.c \
@@ -34,7 +34,26 @@ mkdir -p "$out"
     src/decoders/retro/atari8/atari8_core.c \
     src/decoders/retro/atari8/atari8_pokey.c \
     src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/host"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    -Iinclude -Isrc/maktabasauti tests/test_maktabasauti_lzss_stream.c \
+    src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c \
+    src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c \
+    src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
+    src/decoders/retro/atari8/maktabasauti_lzss_pokey.c \
+    src/decoders/retro/atari8/maktabasauti_sap.c \
+    src/decoders/retro/atari8/maktabasauti_lzss_stream.c src/decoders/retro/atari8/atari8_lzss16.c src/decoders/retro/atari8/atari8_lzss_pull.c \
+    src/decoders/retro/atari8/atari8_sap_stream.c \
+    src/decoders/retro/atari8/atari8_sapb_stream.c \
+    src/decoders/retro/atari8/atari8_sapb.c \
+    src/decoders/retro/atari8/atari8_sapr.c \
+    src/decoders/retro/atari8/atari8_machine.c \
+    src/decoders/retro/atari8/atari8_cpu.c \
+    src/decoders/retro/atari8/atari8_core.c \
+    src/decoders/retro/atari8/atari8_pokey.c \
+    src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/stream"
 "$out/host"
+"$out/stream"
 if [ -n "${LZSS_SAP_ENCODER:-}" ]; then
     "${PYTHON:-python3}" tests/probe_atari8_lzss16.py "$LZSS_SAP_ENCODER" "$out/lzss16"
 fi

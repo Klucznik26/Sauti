@@ -44,9 +44,14 @@ strumieniowa ma limit liczby ramek i sprawdza poprawność odwołań do historii
 Rejestry i PCM po rozpakowaniu są porównywane z SAP R. Publiczny dekoder
 `lzss-pokey-experimental` wymaga jawnego wyboru kodeka, profilu i zegara;
 korzysta ze wspólnego renderera SAP R. Od 2026-12-10 rozpakowuje ramki
-podczas odtwarzania, bez pełnego obrazu rejestrów. Pełne skompresowane wejście
-nadal jest buforowane i walidowane przy otwarciu, z limitem liczby ramek;
-przyrostowy odczyt skompresowanych bajtów z wejścia pozostaje do wykonania. Starszy wariant `-x` jest dostępny przez jawne `lzss.version=legacy`.
+podczas odtwarzania, bez pełnego obrazu rejestrów. Wariant
+`lzss-pokey-experimental` nadal buforuje i waliduje całe
+skompresowane wejście przy otwarciu. Nowy `lzss-pokey-stream-experimental`
+czyta je przyrostowo przez stałe okno 21 B, obsługuje nieznaną długość,
+źródła nieprzewijalne oraz `WOULD_BLOCK` podczas odczytu. Seek/reset i pętla
+są dostępne dla źródeł przewijalnych; bez `lzss.frames` długość pozostaje
+nieznana, a błędy dalszych danych są zgłaszane podczas odtwarzania.
+Starszy wariant `-x` jest dostępny przez jawne `lzss.version=legacy`.
 Plik nie określa zegara ani profilu; nie wolno odgadywać tych parametrów
 z samego poprawnego rozpakowania. Testy PCM jawnie wybierają PAL/NTSC
 i częstotliwość ramek w otaczającym nagłówku SAP R.
@@ -2892,3 +2897,79 @@ sekwencer, strumień, transakcyjny seek, adapter i testy diagnostyczne.
 Po końcowym rozdzieleniu klasyfikacji ponownie przeszedł test samej bramki;
 sprawdzono składnię skryptu uruchomieniowego. Nie powtarzano bramek pozostałych
 czterech rodzin, ponieważ ich kod i wspólny rdzeń nie uległy zmianie.
+
+## 2026-12-15 — przyrostowy odczyt skompresowanego LZSS POKEY
+
+W domyślnym rejestrze dostępny jest jawnie wybierany kodek
+`lzss-pokey-stream-experimental`. Obsługuje te same profile `lzss8/12/16`
+i wersje `current/legacy`, co wariant z pełną walidacją przy otwarciu.
+Dekoder strumieniowy używa wyłącznie `host.read`; nie wywołuje `map`,
+nie kopiuje całego wejścia i nie tworzy rozwiniętego obrazu rejestrów.
+Wspólne ABI, algorytm tokenów `atari8_lzss16.c` i renderer SAP R nie zmieniły się.
+
+Nowa warstwa `atari8_lzss_pull` utrzymuje okno **21 bajtów**: ramka potrzebuje
+najwyżej dziewięciu dwubajtowych tokenów i dwóch bajtów flag, a jeden rzeczywisty
+bajt wyprzedzenia odróżnia granicę porcji danych od EOF. Bufor nie jest
+uzupełniany fikcyjnym bajtem. Pozostaje historia 9×256 B oraz stały stan
+rendererów. W pomiarze x86-64 adapter zajmował jeden blok **4536 B**, bez
+kolejnych alokacji podczas read/seek/reset. Osobno SDK utrzymuje swój stały
+bufor czytnika 16 KiB i prefiks sondowania do 16 KiB przy otwarciu.
+
+Samo otwarcie adaptera pobiera najwyżej 31 B (nagłówek i okno). Zwykłe
+`maktabasauti_decoder_open` nadal pobiera prefiks sondowania SDK; ten istniejący
+warunek rozruchu dotyczy również nowego kodeka. `WOULD_BLOCK` podczas read
+zachowuje odebrane bajty, historię i poprawnie wydane PCM; klient uwzględnia
+również niezerowy `frames_read` zwrócony z tym statusem. Otwarcie nie jest
+wznawialnym uchwytem: po błędzie obowiązuje ogólny kontrakt SDK, w tym
+nieokreślona pozycja wejścia i brak jego przejęcia.
+
+Opcje profilu/zegara pozostają obowiązkowe. Działają `lzss.fastplay`,
+`sample_rate` / `lzss.sample_rate`, `lzss.frame_limit` (domyślnie 30000,
+nie więcej niż 1000000), `lzss.frames`, `lzss.seek_limit_seconds` (600)
+i `loop=on|off`. Limit wejścia wynosi 8 MiB; pojedynczy bajt próby rozróżnia
+EOF od przekroczenia limitu. Bez `lzss.frames` metadane zwracają
+`UNKNOWN_LENGTH`. Dokładna zadeklarowana liczba ramek jest weryfikowana
+podczas odczytu i umożliwia obsługę ogonów `-e`; nie zastępuje walidacji danych.
+Błąd formatu/I/O/limitu może wystąpić po poprawnym prefiksie PCM i pozostaje
+błędem, nie sztucznym EOF.
+
+Seek/reset i powtarzanie wymagają przewijalnego wejścia. Seek odtwarza dane
+prywatnie, a przy błędzie cofa czytnik do zapamiętanej pozycji i zachowuje
+stary stan audio. Jeśli cofnięcie samego czytnika zawiedzie, zgłaszany jest
+lepki `E_IO`, aby nie odtwarzać z niezgodnej pozycji. Po błędzie seek innym niż
+`OUT_OF_RANGE/INVALID_ARGUMENT/NOT_SEEKABLE` wspólne SDK wymaga ponownego
+udanego seek/reset przed wznowieniem read; test obejmuje retry po
+`E_WOULD_BLOCK`. Pętla odtwarza identyczny początek; seek przez wielokrotne
+okrążenia wykorzystuje resztę z długości poznanej przy pierwszym EOF.
+
+| Odbiór | Wynik |
+|---|---|
+| Profile i PCM | 36 konfiguracji: 3 profile × 2 wersje × PAL/NTSC × 8/48/192 kHz; identyczne PCM z SAP R, EOF, seek/reset, nieudany seek, pętla i seek w pętli; osobno dokładna długość i zbyt krótka/długa deklaracja. |
+| Rzeczywisty odczyt przyrostowy | 41472 B skompresowanego wejścia / 4096 ramek rejestrów / 2106 ramek PCM; otwarcie adaptera po 31 B, 8289 chwilowych przerw, bez mapowania i dalszych alokacji. |
+| Źródła i błędy I/O | Odczyty po jednym bajcie, nieznana długość, źródło nieprzewijalne, odmowa alokacji, zachowanie prefiksu po błędzie; rollback po I/O i WOULD_BLOCK oraz jawne zatrzymanie po błędzie odtworzenia pozycji. |
+| Pełne SDK / domyślny rejestr | Przewijalne i nieprzewijalne źródło >16 KiB; otwarcie przed końcem źródła, PCM/tell podczas kolejnych WOULD_BLOCK, EOF/close, seek przez okno czytnika i retry po zablokowanym seek. |
+| Format wobec kompresora | 300 zewnętrznych porównań z `lzss-sap`: 6 profili/wariantów, pięć długości i pięć wzorców, z `-e` i bez; 64140 ramek rejestrów, identyczne dla pełnego bufora i pull po jednym bajcie z chwilowymi przerwami. |
+| Granice i błędne dane | 24576 krótkich wejść różnicowych z limitem 16 ramek i porcjami 1–21 B; zgodne wyniki z dotychczasowym dekoderem. Także limity bajtów, nadmiarowy wynik callbacka, kopiowanie snapshotu i sticky EOF/error. |
+| Próba negatywna | Wariant odczytujący tylko 20 B został odrzucony na poprawnej ramce z dziewięcioma kopiami; wersja odbierana z rzeczywistym bajtem wyprzedzenia przechodzi ten przypadek. |
+
+Cała samodzielna bramka LZSS, dotychczasowy buforowany adapter i nowy test
+w głównym domyślnym rejestrze przeszły z ASan/UBSan i wykrywaniem wycieków.
+Nie powtarzano bramek pozostałych rodzin: ich wykonawcy i wspólne POKEY/PCM
+pozostały bez zmian. Porównanie PCM z SAP R potwierdza transport i czasowanie
+tego samego renderera, nie analogową zgodność fizycznego układu.
+
+Zewnętrzny kompresor: `https://github.com/dmsc/lzss-sap`, rewizja
+`64d3542163a52899c1f4d3a23185f3f5395b7e92`; pozostaje narzędziem testowym poza
+produktem. Lokalne dowody: `build/lzss-stream-audit/accepted.log`,
+`main-accepted.log`, `negative-window.log`, manifest 142 niezmienionych wejść
+w `inputs.json` i wersje narzędzi w `tools.json`.
+
+```sh
+LZSS_SAP_ENCODER=/katalog/lzss-sap/bin/lzss make test-atari8-lzss
+make test-maktabasauti-lzss-stream
+```
+
+Wybór przez API: `params.codec="lzss-pokey-stream-experimental"`,
+`lzss.profile=lzss16`, `lzss.clock=pal` (analogicznie pozostałe profile/zegary).
+Wariant `lzss-pokey-experimental` nadal zapewnia pełną wstępną walidację,
+własną kopię wejścia i dokładną długość wyliczoną przy otwarciu.
