@@ -20,6 +20,8 @@ src/decoders/retro/atari8/atari8_pokey.c
 src/decoders/retro/atari8/atari8_pcm.c"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 
+"$PYTHON" tests/test_atari8_rmt_full_duration_probe.py
+
 sh tests/run_atari8_pokey_clock_tests.sh
 
 "$CC" $flags tests/test_atari8_pcm.c src/decoders/retro/atari8/atari8_pcm.c \
@@ -287,9 +289,14 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
     "$PYTHON" tests/probe_atari8_rmt_stereo_multispeed.py "$out/registers" "$RMT_ASAPSCAN" --retrigger
     if [ -n "${RMT_REFERENCE_CORPUS:-}" ]; then
         "$PYTHON" tests/probe_atari8_rmt_corpus.py "$RMT_REFERENCE_CORPUS" "$RMT_ASAPSCAN" "$out/registers" --auto-start
-        if [ "${RMT_REFERENCE_ALL_SUBSONGS:-0}" = 1 ]; then
+        if [ "${RMT_REFERENCE_ALL_SUBSONGS:-0}" = 1 ] || [ "${RMT_REFERENCE_FULL_DURATION:-0}" = 1 ]; then
             "$CC" $flags tests/list_atari8_rmt_subsongs.c src/decoders/retro/atari8/atari8_rmt.c -o "$out/list-subsongs"
-            "$PYTHON" tests/probe_atari8_rmt_all_subsongs.py "$RMT_REFERENCE_CORPUS" "$RMT_ASAPSCAN" "$out/registers" "$out/list-subsongs"
+            set --
+            if [ "${RMT_REFERENCE_FULL_DURATION:-0}" = 1 ]; then
+                set -- --full-duration --include-single --strict-discovery
+            fi
+            "$PYTHON" tests/probe_atari8_rmt_all_subsongs.py "$RMT_REFERENCE_CORPUS" "$RMT_ASAPSCAN" "$out/registers" "$out/list-subsongs" \
+                --report-json "$out/asap-subsongs.json" "$@"
         fi
     fi
     if [ "${RMT_ASAP_EFFECTS:-0}" = 1 ]; then

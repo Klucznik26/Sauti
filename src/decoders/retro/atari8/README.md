@@ -7598,3 +7598,32 @@ Końcowy odbiór własnego strumienia przechodzi pełny `spirit1` do TRACK0
 po 3456 PLAY: 3 327 026 dokładne ramki PAL i 2 768 365 NTSC, raw/refresh,
 w NASM i portable pod ASan/UBSan/LSan. Testy seek/reset kontra niezależny
 PCM obejmują krótsze konfiguracje; nie wszystkie pozycje całego utworu.
+
+### RMT: full-duration ASAP reference gate — 2026-12-15
+
+The external subsong probe now accepts `--include-single` and `--report-json`.
+It records per-input/tool SHA-256, entry lines, requested lengths and comparison
+results. An empty comparison range fails. The self-contained gate test rejects
+a difference appearing only in the final row, absent TIME and rejected
+references. ASAP conversion and Sauti enumeration failures are recorded
+separately, including rejection by both tools.
+
+A local ASAP/ASMA checkpoint compared every declared TIME in 1528 RMT modules:
+1927 entries, including 1405 single-song modules and 522 subsongs from 123
+multi-song modules, with 9,708,684 exact register rows and no playback failures.
+Six additional inputs remain unresolved: three enumeration failures, two entry
+count differences, and one extracted module rejected by both tools. After
+adjusting failure classification, those six and a complete single-song control
+(8920 exact rows) were checked again; strict discovery correctly failed.
+The decoder and register comparison algorithm were unchanged. This measures
+video-frame register snapshots of the standard ASAP player through metadata
+TIME, not intervening writes, original modified drivers, PCM or physical endings.
+
+Set `RMT_REFERENCE_FULL_DURATION=1` with `RMT_REFERENCE_CORPUS` and `RMT_ASAPSCAN`
+for the optional strict gate, including single-song inputs and the report
+`build/rmt-regression/asap-subsongs.json`. Known discovery gaps fail this gate.
+See `docs/RMT_COMPLETENESS_PLAN.md` for scope, reference revision, unresolved
+input names and local evidence paths. No external player or music is bundled.
+The complete self-contained RMT suite passed with ASan, UBSan and leak detection.
+The final oracle-classification tests also passed. Other family gates were not
+repeated for this test/documentation-only change; the shared core was unchanged.

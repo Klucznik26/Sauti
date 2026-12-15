@@ -2834,3 +2834,59 @@ Logi: `build/slow-filter-audit/{rmt-verified,sap,lzss,vgm,mpt-nasm,mpt-portable,
 Po końcowym odbiorze wszystkie 361 zamrożonych wejść Atari oraz wzorców
 C012294/ASAP pozostało niezmienionych (`inputs.json`). To odbiór korekty
 filtrów, nie zakończenie celu pełnej obsługi pięciu rodzin.
+
+## 2026-12-15 — pełne czasy RMT wobec ASAP, także utwory pojedyncze
+
+Rozszerzono `probe_atari8_rmt_all_subsongs.py` o `--include-single`,
+`--report-json` i postęp. Raport zapisuje SHA-256 modułów, narzędzi i skryptów,
+linie startowe, żądane długości oraz wynik każdego porównania. Brak faktycznych
+porównań jest teraz błędem; dawniej korpus zawierający wyłącznie pojedyncze
+utwory mógł zakończyć się sukcesem przy zerowej liczbie sprawdzonych wpisów.
+Samodzielny test bramki obejmuje różnicę dopiero w ostatniej migawce,
+brak TIME, pusty zakres oraz odrzucenie przez jeden lub oba odtwarzacze.
+Konwersja ASAP jest sprawdzana również wtedy, gdy enumeracja Sauti zawodzi.
+
+| Zakres lokalnego pomiaru | Wynik |
+|---|---|
+| Wejście | 1534 moduły RMT odzyskane przez zewnętrzny `asapconv` z lokalnego ASMA; bez dodawania muzyki lub playerów do repozytorium. |
+| Pełne zadeklarowane czasy TIME | 1528 modułów, 1927 utworów/podutworów, **9 708 684 zgodne migawki rejestrów**, zero błędów odtwarzania i różnic rejestrów; w tym 1405 utworów pojedynczych i 522 wpisy z 123 modułów wieloutworowych. |
+| Enumeracja Sauti | Trzy nierozstrzygnięte moduły: `At_Arion_Line_Title`, `Perplexity`, `Pang_Ingame_4`. |
+| Różna liczba wpisów | `Flatfish` i `Firstie`: Sauti 2, ASAP 1. |
+| Odrzucony wzorzec | Wyodrębniony `Dimos_Quest_Ingame` odrzucają oba narzędzia; nie zaliczono go jako zgodnego ani jako porównywalnego błędu odtwarzania Sauti. |
+
+Wzorzec: lokalny ASAP, źródła w rewizji
+`466f96690aefeb09e51706b793f62a16f87644f0`, standardowy player RMT.
+Szeroki pomiar obejmował dotychczasową kolejność sprawdzania referencji.
+Po rozdzieleniu klasyfikacji ponownie sprawdzono sześć nierozstrzygniętych
+modułów oraz cały pojedynczy utwór kontrolny (8920 zgodnych migawek).
+`--strict-discovery` prawidłowo zwróciło błąd z powodu sześciu braków;
+nie jest to pełne zaliczenie korpusu. Zmiana klasyfikacji nie zmieniła dekodera
+ani sposobu porównywania rejestrów.
+
+Lokalne raporty: `build/asap-full-song-audit/report.json`, `extraction.json`,
+`classification.json`, manifest `inputs.json` i zachowany skrypt szerokiego
+pomiaru `probe-measurement.py`. Długości przeliczono z TIME na pełne obrazy
+PAL/NTSC, z zaokrągleniem w górę. Są to migawki dziewięciu rejestrów na chip
+na granicach obrazu, także przy szybszych wywołaniach playera. Nie obejmują
+wszystkich zapisów pomiędzy migawkami, oryginalnych zmodyfikowanych playerów,
+PCM ani sprzętowego końca utworu. ASAP pozostaje zewnętrznym wzorcem
+rozwojowym. Kod produkcyjny pięciu rodzin nie został w tym etapie zmieniony.
+
+Opcjonalna bramka pełnych czasów (wymaga lokalnych narzędzi i korpusu):
+
+```sh
+RMT_ASAPSCAN=/sciezka/asap/asapscan \
+RMT_REFERENCE_CORPUS=/sciezka/korpus-rmt \
+RMT_REFERENCE_FULL_DURATION=1 make test-atari8-rmt
+```
+
+Włącza również utwory pojedyncze, ścisłą kontrolę wykrywania wpisów i raport
+`build/rmt-regression/asap-subsongs.json`. Zestaw ze znanymi sześcioma brakami
+ma zakończyć się błędem, zachowując wyniki poprawnych porównań.
+
+Samodzielna regresja RMT na tym etapie przeszła w całości z ASan/UBSan
+oraz wykrywaniem wycieków (`rmt-regression.log`): POKEY, PCM, parser,
+sekwencer, strumień, transakcyjny seek, adapter i testy diagnostyczne.
+Po końcowym rozdzieleniu klasyfikacji ponownie przeszedł test samej bramki;
+sprawdzono składnię skryptu uruchomieniowego. Nie powtarzano bramek pozostałych
+czterech rodzin, ponieważ ich kod i wspólny rdzeń nie uległy zmianie.
