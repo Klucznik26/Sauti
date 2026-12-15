@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import struct
+import re
 import subprocess
 import tempfile
 
@@ -26,13 +27,27 @@ def module(channels, channel, replace):
     return b'\xff\xff' + struct.pack('<HH', 0x4000, 0x4000+len(m)-1) + m
 
 
+def null_prefix_module(channels, channel):
+    m=bytearray(module(channels,channel,False)[6:6+0x37])
+    for line in range(5):
+        entry=bytearray([255]*channels)
+        if line in (1,4):
+            target=0 if line==1 else 2
+            entry[:4]=bytes((254,target))+struct.pack('<H',0x4037+target*channels)
+        else:
+            entry[0 if line==0 else channel]=1 if line==2 else 2
+        m.extend(entry)
+    return b'\xff\xff'+struct.pack('<HH',0x4000,0x4000+len(m)-1)+m
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('dump', type=Path)
     p.add_argument('--asapscan', type=Path)
     p.add_argument('--host', type=Path, help='also check public PCM and seek/reopen on generated inputs')
+    p.add_argument('--list-subsongs',type=Path,help='also verify native discovery of audible null-prefix entries')
     args = p.parse_args()
-    cases = reference_rows = 0
+    cases = reference_rows = null_prefix_cases = 0
     host_paths = []
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-null-track-') as name:
         root = Path(name); path = root/'fixture.rmt'; sap = root/'reference.sap'
@@ -70,6 +85,33 @@ def main():
                             raise RuntimeError(f'{channels}/{channel}/{replace}: original register mismatch')
                         reference_rows += len(rows)
                     cases += 1
+            for channel in range(channels):
+                data=null_prefix_module(channels,channel); path.write_bytes(data)
+                if args.list_subsongs:
+                    listed=subprocess.run([str(args.list_subsongs.resolve()),str(path)],
+                                          check=True,capture_output=True,text=True)
+                    if listed.stdout.split()!=['2','0','2']:
+                        raise RuntimeError('native discovery lost an audible null-prefix entry')
+                run=subprocess.run([str(args.dump.resolve()),str(path),'64','--logical','--start-line','2'],
+                                   check=True,capture_output=True,text=True)
+                rows=[[int(x,16) for x in line.split()[1:]] for line in run.stdout.splitlines()]
+                control=(channel//4)*9+(channel%4)*2+1
+                if len(rows)!=64 or not any(row[control]&15 for row in rows):
+                    raise RuntimeError('null-prefix fixture never activated its later instrument')
+                if args.asapscan:
+                    converted=root/'metadata.sap'
+                    subprocess.run([str(args.asapscan.resolve().with_name('asapconv')),'-o',str(converted),str(path)],
+                                   check=True,capture_output=True)
+                    header=converted.read_bytes().split(b'\xff\xff',1)[0]
+                    counts=re.findall(rb'(?m)^SONGS ([0-9]+)\r?$',header)
+                    if counts and counts!=[b'1']:
+                        raise RuntimeError('ASAP metadata behavior changed; audit null-prefix fixture')
+                    sap.write_bytes(player_sap(template,data,2))
+                    reference=read_reference(args.asapscan.resolve(),sap,64)
+                    if reference!=rows:
+                        raise RuntimeError('null-prefix playback differs from the original player')
+                    reference_rows+=64
+                null_prefix_cases+=1
         # A long explicit null track must stop before unmodelled workspace,
         # rather than treating its unknown contents as an empty channel.
         data = bytearray(module(4, 0, False)); data[10] = 0
@@ -84,7 +126,7 @@ def main():
                            check=True, capture_output=True, text=True)
     print(f'PASS: RMT numbered null tracks: {cases} mono/stereo initial/replacement cases, '
           f'{reference_rows} original register rows, {len(host_paths)} public PCM/seek inputs, '
-          'separate $FF behavior and bounded zero RAM')
+          f'{null_prefix_cases} audible null-prefix entries, separate $FF behavior and bounded zero RAM')
 
 
 if __name__ == '__main__':

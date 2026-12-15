@@ -500,6 +500,34 @@ static void test_extended_subsongs(void)
     }
 }
 
+static void test_null_prefix_subsongs(void)
+{
+    /* A null pointer does not make the entire reachable song silent.
+     * The original player's next pattern can activate a real instrument. */
+    for (unsigned channels=4;channels<=8;channels+=4)
+    for (unsigned channel=0;channel<channels;++channel) {
+        uint8_t p[128],*m=p+6; Atari8RmtInfo info; Atari8RmtSubsongs songs;
+        (void)module(p,channels==8,false); m[4]=4;
+        m[0x14]=m[0x16]=0x1a; m[0x17]=m[0x19]=0x40;
+        m[0x15]=m[0x18]=0;
+        m[0x1a]=0xc0; m[0x1b]=3; m[0x1c]=0xff;
+        for (unsigned line=0;line<5;++line) {
+            uint8_t *entry=m+0x20+line*channels;
+            memset(entry,255,channels);
+            if (line==1 || line==4) {
+                entry[0]=254; entry[1]=(uint8_t)(line==1?0:2);
+                word(entry+2,0x4020+(line==1?0:2*channels));
+            } else entry[line==0?0:channel]=(uint8_t)(line==2?1:2);
+        }
+        size_t size=6+0x20+5*channels; word(p+4,0x4000+(unsigned)size-7);
+        CHECK(atari8_rmt_parse(p,size,&info)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_subsongs(&info,&songs)==ATARI8_RMT_OK && songs.count==2 &&
+              songs.start_lines[0]==0 && songs.start_lines[1]==2);
+        size_t selected=999;
+        CHECK(atari8_rmt_subsong_at(&info,1,&selected)==ATARI8_RMT_OK && selected==2);
+    }
+}
+
 static void test_silent_subsong_loop(void)
 {
     uint8_t p[128], *m=p+6;
@@ -1343,7 +1371,7 @@ int main(int argc, char **argv)
     test_sequence_address_bounds();
     test_empty_track_resume();
     test_subsongs(); test_extended_subsongs();
-    test_silent_subsong_loop(); test_silent_channel_association();
+    test_silent_subsong_loop(); test_null_prefix_subsongs(); test_silent_channel_association();
     test_silent_multi_pattern_loop();
     test_leading_silent_loop();
     test_instruments();

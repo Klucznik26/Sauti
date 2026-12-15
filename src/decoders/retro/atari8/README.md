@@ -7742,3 +7742,27 @@ This verifies activity/routing, not exact reference PCM or timing.
 Set `SAP_ASAPCONV` when running `tests/run_atari8_sap_tests.sh`.
 The previous B/C implementation fails the new negative control.
 Full evidence and remaining limits: [five-family plan](../../../../docs/RMT_COMPLETENESS_PLAN.md#sap-bc-głośnik-gtia-według-zachowania-asap--2026-12-15).
+
+### RMT: independent ASAP entry maps — 2026-12-15
+
+The full-duration reference gate now checks the INIT wrapper emitted by
+external ASAP and obtains its entry map independently of native discovery.
+It can compare playback even when native enumeration fails or counts differ;
+strict discovery still fails, and equal counts with different start mappings
+also fail. Unknown wrappers, changed module images and overlapping critical
+segments are rejected. No decoder fallback or external player is introduced.
+
+The complete local corpus now covers 1533 ASAP-accepted modules, 1938 entries
+and 9739879 exact logical register snapshots through all declared TIME.
+This adds 11 entries / 31195 snapshots in five formerly skipped modules.
+Three enumeration failures, two count differences and one file rejected by
+both tools remain visible; the strict gate returns failure.
+
+ASAP metadata is not the final authority on playable entries: its scanner
+can abandon a song at a numbered zero track, while its original player can
+later activate an instrument. Twelve synthetic mono/stereo cases preserve
+this distinction (768 additional exact snapshots). Firstie's explicit entry
+38 also matches the original player for 300 snapshots, including 108 with
+nonzero channel volume. It must not be dropped just to match ASAP's count.
+These are register observations, not bit-exact PCM or hardware validation.
+See the [full evidence and open cases](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmt-niezależne-mapy-wejść-asap-i-pełny-korpus--2026-12-15).

@@ -8,6 +8,45 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from probe_atari8_rmt_driver_tuning import segments
+
+
+def reference_entries(sap, module, count):
+    """Decode only the two checked INIT wrappers emitted by pinned ASAP.
+
+    This is test evidence from the original player, never a native discovery
+    fallback. Reject unknown code instead of guessing its entry mapping.
+    """
+    if len(module)<22 or module[6:9]!=b'RMT' or module[13]!=1:
+        raise ValueError('reference mapping requires a classic v1 module')
+    base=int.from_bytes(module[2:4],'little')
+    end=int.from_bytes(module[4:6],'little')
+    if end<base or len(module)<end-base+7 or not 1<=count<=256:
+        raise ValueError('invalid reference module span/count')
+    blocks=segments(sap)
+    header=sap[:blocks[0][1]].removesuffix(b'\xff\xff')
+    if (re.findall(rb'(?m)^TYPE ([^\r\n]+)\r?$',header)!=[b'B'] or
+        re.findall(rb'(?m)^INIT ([^\r\n]+)\r?$',header)!=[b'0C80'] or
+        re.findall(rb'(?m)^PLAYER ([^\r\n]+)\r?$',header)!=[b'0603']):
+        raise ValueError('unrecognized reference player entries')
+    images=[sap[start+4:finish] for address,start,finish in blocks if address==base]
+    wrappers=[sap[start+4:finish] for address,start,finish in blocks if address==0xc80]
+    if len(images)!=1 or images[0]!=module[6:7+end-base] or len(wrappers)!=1:
+        raise ValueError('reference module image/wrapper differs')
+    wrapper=wrappers[0]
+    for address,start,finish in blocks:
+        length=finish-start-4
+        if address!=base and address<end+1 and address+length>base:
+            raise ValueError('overlapping reference module image')
+        if address!=0xc80 and address<0xc80+len(wrapper) and address+length>0xc80:
+            raise ValueError('overlapping reference INIT wrapper')
+    tail=bytes((0xa2,base&255,0xa0,base>>8,0x4c,0,6))
+    if count==1 and len(wrapper)==9 and wrapper[0]==0xa9 and wrapper[2:]==tail:
+        return [wrapper[1]]
+    if (len(wrapper)==11+count and wrapper[:4]==b'\xa8\xb9\x8b\x0c' and
+        wrapper[4:11]==tail):
+        return list(wrapper[11:])
+    raise ValueError('unrecognized reference INIT instructions/map')
 
 
 def main():
@@ -22,13 +61,15 @@ def main():
     p.add_argument('--progress-every',type=int,default=0,help='report progress every N modules')
     p.add_argument('--full-duration',action='store_true',help='compare through each ASAP TIME')
     p.add_argument('--strict-discovery',action='store_true',help='fail on unknown or different entry counts')
+    p.add_argument('--asap-entry-map',action='store_true',
+                   help='also compare playback using checked ASAP INIT mappings; discovery failures still fail strict mode')
     args=p.parse_args()
     if not args.corpus.is_dir() or not 1<=args.frames<=120000 or args.progress_every<0:
         p.error('corpus must exist and frames must be 1..120000')
     files=sorted(path for path in args.corpus.rglob('*') if path.is_file() and path.suffix.lower()=='.rmt')
     if not files: p.error('corpus contains no RMT files')
     comparator=Path(__file__).with_name('compare_atari8_rmt_registers.py')
-    checked=entries=errors=mismatched=unknown=duration_unknown=sampled=0
+    checked=entries=errors=mismatched=unknown=duration_unknown=sampled=mapping_differences=0
     records=[]
     converter=args.asapscan.resolve().with_name('asapconv')
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-subsongs-') as tmp:
@@ -49,35 +90,52 @@ def main():
                               sauti_diagnostic=listed.stderr)
                 print(f'UNKNOWN {path.relative_to(args.corpus)}: ASAP cannot convert',flush=True)
                 continue
-            if listed.returncode:
-                unknown+=1
-                record.update(status='sauti-enumeration-failed',diagnostic=listed.stderr)
-                print(f'UNKNOWN {path.relative_to(args.corpus)}: Sauti enumeration failed',flush=True)
-                continue
-            try:
-                values=[int(value) for value in listed.stdout.split()]
-                if not values or values[0]!=len(values)-1 or not 1<=values[0]<=256 or any(not 0<=value<=255 for value in values[1:]):
-                    raise ValueError
-            except ValueError:
-                raise RuntimeError(f'invalid enumeration output for {path}') from None
-            record['start_lines']=values[1:]
             header=sap.read_bytes().split(b'\xff\xff',1)[0]
             matches=re.findall(rb'(?m)^SONGS ([0-9]+)\r?$',header)
             if len(matches)>1: raise RuntimeError(f'duplicate SONGS in reference for {path}')
             count=int(matches[0]) if matches else 1
             record['asap_song_count']=count
-            if count!=values[0]:
+            values=None
+            if listed.returncode:
+                unknown+=1
+                record.update(status='sauti-enumeration-failed',diagnostic=listed.stderr)
+                print(f'UNKNOWN {path.relative_to(args.corpus)}: Sauti enumeration failed',flush=True)
+                if not args.asap_entry_map: continue
+            else:
+                try:
+                    values=[int(value) for value in listed.stdout.split()]
+                    if not values or values[0]!=len(values)-1 or not 1<=values[0]<=256 or any(not 0<=value<=255 for value in values[1:]):
+                        raise ValueError
+                except ValueError:
+                    raise RuntimeError(f'invalid enumeration output for {path}') from None
+                record['start_lines']=values[1:]
+            if values is not None and count!=values[0]:
                 record['status']='count-difference'
                 mismatched+=1
                 print(f'COUNT {path.relative_to(args.corpus)}: Sauti={values[0]} ASAP={count}',flush=True)
-                continue
+                if not args.asap_entry_map: continue
+            if args.asap_entry_map:
+                try:
+                    starts=reference_entries(sap.read_bytes(),path.read_bytes(),count)
+                except ValueError as error:
+                    if not listed.returncode: unknown+=1
+                    record.update(reference_mapping_status='unsupported',reference_mapping_diagnostic=str(error))
+                    print(f'UNKNOWN {path.relative_to(args.corpus)}: {error}',flush=True)
+                    continue
+                record.update(reference_start_lines=starts,playback_basis='checked-asap-init')
+                if values is not None and count==values[0] and starts!=values[1:]:
+                    mapping_differences+=1
+                    record['status']='entry-map-difference'
+                    print(f'MAP {path.relative_to(args.corpus)}: Sauti={values[1:]} ASAP={starts}',flush=True)
+            else:
+                starts=values[1:]
             if count<2 and not args.include_single:
-                record['status']='single-song-skipped'
+                record.setdefault('status','single-song-skipped')
                 continue
-            record['status']='compared'
+            record.setdefault('status','compared')
             durations=re.findall(rb'(?m)^TIME ([0-9]+):([0-9]{2})(?:\.([0-9]{1,3}))?(?: LOOP)?\r?$',header)
             checked+=1
-            for song,line in enumerate(values[1:]):
+            for song,line in enumerate(starts):
                 evidence={'song':song,'start_line':line}
                 record['songs'].append(evidence)
                 frames=args.frames
@@ -110,11 +168,13 @@ def main():
                     print(f'FAIL {path.relative_to(args.corpus)} song={song} line={line}\n{run.stdout}{run.stderr}',flush=True)
     summary=dict(checked_modules=checked,entries=entries,requested_rows=sampled,
                  playback_failures=errors,count_differences=mismatched,
-                 unknown_modules=unknown,unknown_durations=duration_unknown)
+                 unknown_modules=unknown,unknown_durations=duration_unknown,
+                 entry_mapping_differences=mapping_differences)
     if args.report_json:
         def fingerprint(path):
             return {'path':str(path.resolve()),'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}
         report=dict(summary=summary,full_duration=args.full_duration,include_single=args.include_single,
+                    asap_entry_map=args.asap_entry_map,
                     tools={name:fingerprint(path) for name,path in
                            [('asapscan',args.asapscan),('asapconv',converter),
                             ('registers',args.registers),('list_subsongs',args.list_subsongs),
@@ -122,7 +182,8 @@ def main():
         args.report_json.write_text(json.dumps(report,indent=2)+'\n')
     print(f'Checked {checked} modules, {entries} entries, {sampled} sampled rows; '
           f'{errors} playback failures, {mismatched} count differences, {unknown} unknown modules, {duration_unknown} unknown durations')
-    if not entries or errors or duration_unknown or (args.strict_discovery and (mismatched or unknown)): raise SystemExit(1)
+    if args.asap_entry_map: print(f'Checked ASAP INIT maps; {mapping_differences} entry mapping differences')
+    if not entries or errors or duration_unknown or (args.strict_discovery and (mismatched or unknown or mapping_differences)): raise SystemExit(1)
 
 
 if __name__=='__main__':

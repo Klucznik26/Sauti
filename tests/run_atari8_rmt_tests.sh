@@ -293,7 +293,7 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
             "$CC" $flags tests/list_atari8_rmt_subsongs.c src/decoders/retro/atari8/atari8_rmt.c -o "$out/list-subsongs"
             set --
             if [ "${RMT_REFERENCE_FULL_DURATION:-0}" = 1 ]; then
-                set -- --full-duration --include-single --strict-discovery
+                set -- --full-duration --include-single --strict-discovery --asap-entry-map
             fi
             "$PYTHON" tests/probe_atari8_rmt_all_subsongs.py "$RMT_REFERENCE_CORPUS" "$RMT_ASAPSCAN" "$out/registers" "$out/list-subsongs" \
                 --report-json "$out/asap-subsongs.json" "$@"

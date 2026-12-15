@@ -3064,3 +3064,55 @@ Opcjonalne porównanie z ASAP można odtworzyć bez dołączania jego kodu:
 ```sh
 SAP_ASAPCONV=/sciezka/do/asapconv sh tests/run_atari8_sap_tests.sh
 ```
+
+## RMT: niezależne mapy wejść ASAP i pełny korpus — 2026-12-15
+
+<span style="color: #006A4E;">wykonane — rozszerzenie bramki referencyjnej
+oraz klasyfikacja rozbieżności, 2026-12-15</span>. Dekoder i pełna obsługa
+pięciu rodzin pozostają w toku; ten etap nie zmienia kodu odtwarzania.
+
+Dotychczasowa bramka pomijała porównanie odtwarzania, jeśli Sauti nie
+potrafił wyliczyć wszystkich wejść albo zwracał inną liczbę niż ASAP.
+Opcja `--asap-entry-map` odczytuje teraz mapę startów z dwóch sprawdzonych
+postaci INIT emitowanych przez ASAP: bezpośredniego `LDA #start` oraz
+indeksowania tablicy pozycji. Sprawdza wersję i niezmienność obrazu RMT,
+adresy INIT/PLAYER, instrukcje wrappera, długość mapy oraz brak nakładania
+segmentów na obraz i INIT. Nieznana postać jest błędem wzorca. Nie wykonuje
+kodu w narzędziu analizującym mapę i nie stanowi mechanizmu zastępczego w
+dekoderze. ASAP pozostaje zewnętrznym narzędziem testowym.
+
+Pełnoczasowa bramka `RMT_REFERENCE_FULL_DURATION=1` włącza ten tryb.
+Błędy wykrywania są zachowywane w raporcie i nadal powodują niepowodzenie
+`--strict-discovery`, mimo niezależnego sprawdzenia odtwarzania. Kontrolowana
+jest również różna kolejność startów przy takiej samej liczbie podutworów.
+
+| Odbiór | Wynik i ograniczenie |
+|---|---|
+| Cały dostępny korpus | 1534 pliki wejściowe; ASAP przyjął 1533. Porównano wszystkie 1938 jego podutworów przez pełne TIME: **9739879 identycznych zestawów rejestrów**, bez błędów odtwarzania i bez różnic map przy zgodnych licznikach. |
+| Wcześniej pomijane przypadki | Pięć modułów, 11 podutworów i 31195 zestawów rejestrów więcej niż w poprzednim pomiarze. `Perplexity`: wejścia 0/53/61/64/67/74/138, wszystkie zgodne przez TIME. Pozostałe: `At_Arion_Line_Title`, `Flatfish`, `Firstie`, `Pang_Ingame_4`, wejście 0. |
+| Wykrywanie pozostaje otwarte | Pełna enumeracja nadal zawodzi dla `At_Arion_Line_Title`, `Perplexity` i `Pang_Ingame_4`. `Flatfish` i `Firstie`: Sauti podaje dwa wejścia, ASAP jedno. `Dimos_Quest_Ingame` odrzucają oba narzędzia. Bramka strict kończy się kodem 1, zgodnie z oczekiwaniem. |
+| Oryginalny player a metadane | W ASAP `ParseRmtSong` może zakończyć analizę metadanych przy zerowym wskaźniku tracka. To nie jest równoważne z zachowaniem odtwarzacza. 12 własnych syntetycznych przypadków mono/stereo: Sauti zachowuje drugie wejście z zerowym trackiem na początku, oryginalny player później aktywuje instrument, a metadane ASAP podają tylko jeden podutwór. Wszystkie 768 dodatkowych zestawów rejestrów są identyczne; razem z dotychczasową próbą zerowych tracków 3840. |
+| Rzeczywisty kontrprzykład | `Firstie`, wejście 38: 300 identycznych zestawów rejestrów w Sauti i oryginalnym playerze uruchomionym z jawnym startem; w 108 zestawach niezerowe bity głośności AUDC. Samego licznika ASAP nie można użyć do usunięcia tego wejścia. Dla `Flatfish`, wejście 26, zgodne 300 zestawów ma zerową głośność; nie dowodzi to ciszy całego wejścia. |
+| Kontrole bramki | 58 przypadków poprawnych i błędnych wrapperów, obrazów, obcięć i nakładania segmentów. Osobne kontrole błędu ostatniej ramki, nieznanej mapy, innej kolejności, różnych liczników i błędu enumeracji potwierdzają, że szersze porównanie nie zamienia tych problemów w zaliczenie strict. |
+
+Źródło zachowania: ASAP `466f96690aefeb09e51706b793f62a16f87644f0`,
+[`ParseRmtSong` / `ParseRmt` w asapinfo.fu](https://github.com/pfusik/asap/blob/466f96690aefeb09e51706b793f62a16f87644f0/asapinfo.fu).
+Dowód dotyczy logicznych rejestrów standardowego playera w granicach TIME;
+nie dowodzi identycznego PCM, sprzętowego czasowania zapisów, seek ani
+zachowania po TIME. Nowe próby natywne przeszły z ASan/UBSan/LeakSanitizer,
+a 35 plików źródłowych/nagłówków zależności narzędzia RMT zachowało hashe
+z poprzedniego pomiaru. Pełnych bramek pozostałych rodzin nie powtarzano:
+kod odtwarzania, wspólne POKEY/PCM oraz ABI pozostają bez zmian.
+
+Dowody lokalne: `build/rmt-discovery-audit/corpus-report.json`, `corpus.log`,
+`full-report.json` (problemowe pliki i kontrola), `extra-entries.json`,
+`native-unit.log`, `null-tracks.log`, `gate-tests.log`, `native-inputs.json`
+i `tools.json`. Stan wykrywania należy poprawiać na podstawie zachowania
+oryginalnego playera i własnych testów, a nie samej zgodności z metadanymi
+ASAP. W szczególności nie zatwierdzono usuwania dodatkowego wejścia Firstie.
+
+```sh
+python3 tests/probe_atari8_rmt_all_subsongs.py CORPUS ASAPSCAN NATIVE_DUMP NATIVE_LIST \
+  --include-single --full-duration --asap-entry-map --strict-discovery \
+  --report-json raport.json
+```
