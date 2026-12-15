@@ -2,10 +2,12 @@
  * i stalosci wartosci wyliczen (czesc ABI).  Nie linkuje sie z biblioteka. */
 #include "maktabasauti/maktabasauti.h"
 #include "maktabasauti/maktabasauti_codec.h"
+#include "maktabasauti/maktabasauti_md1.h"
 #include <stddef.h>
 #include <stdio.h>
 
 #define FIRST(type) _Static_assert(offsetof(type, struct_size) == 0, #type ": struct_size musi byc pierwszym polem")
+FIRST(maktabasauti_md1_resources_t);
 FIRST(maktabasauti_allocator_t);
 FIRST(maktabasauti_io_t);
 FIRST(maktabasauti_io_writer_t);

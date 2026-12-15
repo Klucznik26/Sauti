@@ -13,6 +13,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
+#ifdef MD1_PUBLIC_ORACLE
+#include "mpt_md1_public_oracle.h"
+static const bool public_oracle=true;
+#else
+static const bool public_oracle=false;
+#endif
 enum {INIT,TRIGGER,J7,POINTER,END,ACTIVE,OFFSET,MODE,PLAY,BASS_LOW,BASS_HIGH,SYMS};
 static const char *names[]={"INIT","N6","J7","ADRS2","LENSMP","CZYSMP","WSKSMP","TYPSMP","PLAY","BSFRQL","BSFRQH"};
 static unsigned sym[SYMS];
@@ -243,6 +249,7 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
     for(unsigned refresh=0;refresh<2;++refresh)for(unsigned ntsc=0;ntsc<2;++ntsc)
     for(unsigned random=0;random<2;++random)for(unsigned grid=0;grid<5;++grid)
     for(unsigned phase=0;phase<((grid==2u&&random&&refresh&&!ntsc)?114u:1u);++phase){
+        if(public_oracle&&(!refresh||(phase!=0u&&phase!=1u&&phase!=37u&&phase!=113u)))continue;
         if(real_music&&(!refresh||ntsc||random||grid!=4u))continue;
         if(memory_mode&&(grid==0u||random))continue;
         hash_pcm=false;record_guest=false;guest_count=0;
@@ -253,7 +260,7 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
         CHECK(atari8_mpt_parse(music_data,ms,ATARI8_MPT_MD1,&module)==ATARI8_MPT_OK);
         CHECK(atari8_mpt_bank_parse(bank_data,bs,(Atari8MptVariant)variant,&bank)==ATARI8_MPT_OK);
         unsigned guest_header=header_address;uint8_t initial_low_ram[0xec]={0};
-        if(memory_mode){
+        if(memory_mode||public_oracle){
             Atari8MptLoadPlan plan;CHECK(atari8_mpt_load_plan(&module,&bank,&plan)==ATARI8_MPT_OK);
             CHECK(plan.module_address==module.load_address&&plan.bank_page==(bank.samples[0].address>>8));
             guest_header=plan.bank_address;
@@ -262,10 +269,10 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
         }
 
         CHECK(atari8_mpt_md1_player_open(&player,&module,&bank,0,real_music?1000u:64u)==ATARI8_MPT_OK);
-        CHECK(atari8_mpt_pcm_open(&audio,48000,ntsc!=0,true,random!=0)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_pcm_open(&audio,48000,ntsc!=0,true,public_oracle||random!=0)==ATARI8_MPT_OK);
         Capture capture={0};Atari8Machine *m=calloc(1,sizeof *m);
         CHECK(m&&atari8_machine_init(m,ntsc!=0,false,48000,true,capture_pcm,&capture));
-        m->sap_host_scheduled=refresh!=0;m->nonlinear_mix=random!=0;
+        m->sap_host_scheduled=refresh!=0;m->nonlinear_mix=public_oracle||random!=0;
         if(ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m->pcm,48000,1,true));
         m->observe_pokey_write=capture_write;m->observer_context=&capture;load(m,code,size);
         uint8_t cold[ATARI8_MPT_MD1_RESIDENT_SIZE];memcpy(cold,m->ram+sym[PLAY]-3u,sizeof cold);
@@ -307,7 +314,7 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
         stream_config.rate=48000;stream_config.scanlines=periods[grid];stream_config.init_address=(uint16_t)sym[INIT];
         stream_config.play_address=(uint16_t)sym[PLAY];stream_config.bass_low_address=(uint16_t)sym[BASS_LOW];
         stream_config.bass_high_address=(uint16_t)sym[BASS_HIGH];stream_config.ntsc=ntsc!=0;
-        stream_config.dc_block=true;stream_config.nonlinear=random!=0;stream_config.refresh=refresh!=0;
+        stream_config.dc_block=true;stream_config.nonlinear=public_oracle||random!=0;stream_config.refresh=refresh!=0;
         stream_config.guest_read=memory_mode?NULL:recorded_guest;
         stream_config.initial_low_ram=memory_mode?initial_low_ram:NULL;
         hash_pcm=true;record_guest=true;expected_hash=UINT64_C(14695981039346656037);expected_frames=0;
@@ -377,16 +384,22 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
         CHECK(atari8_mpt_md1_stream_open(&stream,&module,&bank,&stream_config,NULL)==ATARI8_MPT_OK);
         if(memory_mode)memset(initial_low_ram,0xa5,sizeof initial_low_ram);
         uint64_t actual_hash=UINT64_C(14695981039346656037),actual_frames=0;
+#ifdef MD1_PUBLIC_ORACLE
+        int16_t last_frame[2]={0};
+#endif
         while(actual_frames<expected_frames){
             int16_t pcm[37][2];size_t n;uint64_t left=expected_frames-actual_frames;
             CHECK(atari8_mpt_md1_stream_read(stream,pcm,left>37u?37u:(size_t)left,&n)==ATARI8_MPT_OK&&n);
             for(size_t i=0;i<n;++i){actual_hash=hash_frame(actual_hash,pcm[i]);}
             actual_frames+=n;
+#ifdef MD1_PUBLIC_ORACLE
+            memcpy(last_frame,pcm[n-1u],sizeof last_frame);
+#endif
         }
         CHECK(actual_hash==expected_hash&&atari8_mpt_md1_stream_tell(stream)==expected_frames);
         int16_t tail[1][2];size_t n;
         CHECK(atari8_mpt_md1_stream_read(stream,tail,1,&n)==(real_music?ATARI8_MPT_LIMIT:ATARI8_MPT_EOF)&&!n);
-        if(memory_mode){
+        if(memory_mode||public_oracle){
             CHECK(atari8_mpt_md1_stream_reset(stream)==ATARI8_MPT_OK);
             actual_hash=UINT64_C(14695981039346656037);actual_frames=0;
             while(actual_frames<expected_frames){int16_t pcm[37][2];size_t produced;uint64_t left=expected_frames-actual_frames;
@@ -395,17 +408,24 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
                 actual_frames+=produced;}
             CHECK(actual_hash==expected_hash);
         }
+#ifdef MD1_PUBLIC_ORACLE
+        CHECK(expected_frames&&atari8_mpt_md1_stream_seek(stream,expected_frames-1u)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_md1_stream_tell(stream)==expected_frames-1u);
+        CHECK(atari8_mpt_md1_stream_read(stream,tail,1,&n)==ATARI8_MPT_OK&&n==1u&&!memcmp(tail[0],last_frame,sizeof last_frame));
+        CHECK(atari8_mpt_md1_stream_read(stream,tail,1,&n)==(real_music?ATARI8_MPT_LIMIT:ATARI8_MPT_EOF)&&!n);
+#endif
         guest_resident=NULL;guest_sampler=NULL;atari8_mpt_md1_stream_close(stream);++cases;free(m);
     }
+    if(public_oracle)puts("Oracle target: public MD1 registry/decoder API, owned memory without guest replay, refreshed nonlinear profile");
     free(guest_reads);guest_reads=NULL;guest_capacity=guest_count=0;
     CHECK(calls&&(real_music||(samples&&late)));unsigned pcs=seen_j5;for(unsigned i=0;i<136;++i)pcs+=seen[i];
     printf("PASS: original MD1 full stack: %u configurations, %llu complete 256-byte/SP comparisons at INIT/instruction/PLAY boundaries\n",cases,(unsigned long long)stack_checks);
     printf("PASS: original MD1 resident: %u configurations, %llu complete 2336-byte comparisons at INIT/PLAY, live sampler fields every instruction, %llu own resident reads\n",cases,(unsigned long long)resident_checks,(unsigned long long)resident_reads);
     if(memory_mode){
-        CHECK(memory_reads&&memory_nonzero&&workspace_reads&&workspace_nonzero);
+        if(!public_oracle)CHECK(memory_reads&&memory_nonzero&&workspace_reads&&workspace_nonzero);
         printf("PASS: original MD1 owned zero page: %u configurations, %llu calls, %llu exact frames, %llu guest reads/%llu nonzero, %llu workspace reads/%llu nonzero; complete live workspace every instruction, matching canonical bank header, cold/nonzero initial RAM, copied seed, native stream PCM/reset without guest replay\n",cases,(unsigned long long)calls,(unsigned long long)total_frames,(unsigned long long)memory_reads,(unsigned long long)memory_nonzero,(unsigned long long)workspace_reads,(unsigned long long)workspace_nonzero);
     }else
-    printf("PASS: original MD1 automatic callback grid/PCM%s: %u configurations, %llu calls, %llu DAC writes, %llu exact frames, %llu delayed entries, %u callback PCs; cold native INIT, D8/D15, PAL/exact NTSC, raw/refresh, own RANDOM, preserving wrapper, instruction-boundary grid; fixture STOP or bounded real prefix; owning stream PCM hash/EOF/LIMIT also verified with explicit guest-read trace; explicit profile, no pin-level IRQ/public decoder claim\n",
+    printf("PASS: original MD1 automatic callback grid/PCM%s: %u configurations, %llu calls, %llu DAC writes, %llu exact frames, %llu delayed entries, %u callback PCs; cold native INIT, D8/D15, PAL/exact NTSC, raw/refresh, own RANDOM, preserving wrapper, instruction-boundary grid; fixture STOP or bounded real prefix; owning stream PCM hash/EOF/LIMIT also verified; external guest trace only for private target; explicit profile, no pin-level IRQ/full dispatcher claim\n",
         real_music?" (bounded real module)":"",cases,(unsigned long long)calls,(unsigned long long)samples,(unsigned long long)total_frames,(unsigned long long)late,pcs);
 }
 

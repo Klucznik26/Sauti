@@ -48,6 +48,12 @@ src/decoders/retro/atari8/atari8_pcm.c"
 "$out/run"
 "$CC" $flags tests/test_atari8_mpt_md1_stream.c $common $objects -lm -o "$out/stream"
 "$out/stream"
+sdk="src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c
+src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c
+src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c"
+adapter=src/decoders/retro/atari8/maktabasauti_md1.c
+"$CC" $flags -Iinclude -Isrc/maktabasauti tests/test_maktabasauti_md1.c $adapter $common $sdk $objects -lm -o "$out/host"
+"$out/host"
 reference=${MPT_MD1_REFERENCE_DIR:-${MPT_REFERENCE_DIR:-}}
 if [ -n "$reference" ]; then
     "$CC" $flags tests/probe_atari8_mpt_md1_exec_reference.c $common \
@@ -60,9 +66,17 @@ if [ -n "$reference" ]; then
         src/decoders/retro/atari8/atari8_machine.c src/decoders/retro/atari8/atari8_cpu.c \
         $objects -lm -o "$out/stack-actions-reference"
     "$out/stack-actions-reference" "$reference/mpt.obx" "$reference/mpt.labels"
+    "$CC" $flags -DMD1_PUBLIC_ORACLE -Iinclude -Isrc/maktabasauti \
+        tests/probe_atari8_mpt_md1_exec_reference.c $adapter $common $sdk \
+        src/decoders/retro/atari8/atari8_machine.c src/decoders/retro/atari8/atari8_cpu.c \
+        $objects -lm -o "$out/public-reference"
+    "$out/public-reference" "$reference/mpt.obx" "$reference/mpt.labels" run
+    "$out/public-reference" "$reference/mpt.obx" "$reference/mpt.labels" run-memory
     if [ -n "${MPT_MD1_EXEC_MODULE:-}${MPT_MD1_EXEC_BANK:-}" ]; then
         : "${MPT_MD1_EXEC_MODULE:?MD1 module required}" "${MPT_MD1_EXEC_BANK:?D8/D15 bank required}"
         "$out/reference" "$reference/mpt.obx" "$reference/mpt.labels" song \
+            "$MPT_MD1_EXEC_MODULE" "${MPT_MD1_EXEC_BANK_VARIANT:-${MPT_MD1_EXEC_BANK##*.}}" "$MPT_MD1_EXEC_BANK"
+        "$out/public-reference" "$reference/mpt.obx" "$reference/mpt.labels" song \
             "$MPT_MD1_EXEC_MODULE" "${MPT_MD1_EXEC_BANK_VARIANT:-${MPT_MD1_EXEC_BANK##*.}}" "$MPT_MD1_EXEC_BANK"
     fi
 fi

@@ -7828,3 +7828,32 @@ MD1 volume-operand patch is detected by the original CPU oracle.
 MD2 private/public regression and the main MPT/MPD registry pass with
 ASan/UBSan/LeakSanitizer. Public MD1, remaining RAM/I/O, dispatcher and
 broader corpus coverage remain open. See [MPT evidence and limits](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-własny-obraz-rezydentny-i-wspólna-projekcja-md1md2--2026-12-15).
+
+
+## MD1 explicit-resource public API (2026-12-15)
+
+`maktabasauti_md1_codec_init()` creates an application-owned
+`md1-experimental` descriptor for a custom registry. Resources specify the
+cold resident, complete bank, optional low RAM, PLAY/wrapper addresses,
+grid/delay and explicit D8/D15 selection. Active decoders own all resource
+bytes for read/reset/seek. Existing registry ABI and default discovery are
+unchanged. Missing memory outside the strict owned profile is unsupported;
+this is not a complete cold-machine or ASAP dispatcher implementation.
+
+Both NASM and portable pass public SDK comparisons against the original
+MPT 2.4 player from pinned ASAP: 46 configurations/357083 exact frames,
+32 cold/nonzero-seed configurations/321804 frames, and the bounded
+barymag.md1/D15 prefix of 1000 PLAY/962762 frames. Reset and the final PCM
+frame after seek match too. The real prefix ends at LIMIT, not natural EOF.
+The seeded public cases naturally perform zero out-of-bank sampler reads;
+forced memory vectors and raw-profile evidence remain separate. The CPU,
+POKEY and PCM machinery is shared by the test oracle, so this is not
+independent ASAP-renderer or analog hardware equivalence.
+
+Adapter ownership/PCM is checked in 24 D8/D15, clock, rate and end-policy
+configurations. Additional NASM profiles cover ORG $0564/$0570. Allocation
+failures, malformed resources/options, SDK state isolation, EOF/LIMIT,
+failed seeks, main MPT/MPD linkage, C99/C++17 headers and ASan/UBSan/LSan
+pass. A test-only adapter forcing D15 through D8 is rejected by PCM.
+Run `make test-atari8-md1`; the existing MPT/five-family gate includes it.
+See [MPT evidence, use and remaining limits](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-publiczny-adapter-z-jawnymi-zasobami-d8d15--2026-12-15).

@@ -14,8 +14,9 @@ modulację i działania częstotliwości wykonują jądra NASM x86-64.
 **Nie ma jeszcze kompletnej obsługi całej rodziny MPT.** Publiczny adapter
 `mpt-experimental` obejmuje już MPT/MPD z jawnym profilem MPT 2.4;
 MD2 ma również publiczny adapter `md2-experimental` z jawnie dostarczonym
-profilem i bankiem D8 w prywatnym rejestrze aplikacji; MD1 pozostaje prywatnym
-komponentem. Powodzenie parsera nie oznacza poprawności
+profilem i bankiem D8 w prywatnym rejestrze aplikacji; MD1 udostępnia
+analogiczny adapter `md1-experimental` z jawnym wyborem D8/D15 i rygorystycznym
+profilem własnej pamięci. Powodzenie parsera nie oznacza poprawności
 efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 
 ## Zakres wariantów
@@ -24,8 +25,8 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 | --- | --- | --- | --- |
 | MPT | `.mpt`, bez banku | Publiczny adapter z jawnym profilem: INIT/PLAY, własny RANDOM, PCM, reset, seek i jawny koniec | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
 | MPD / DoublePlay | `.mpd`, bez banku | Ten sam publiczny adapter; domyślny interwał 156 linii | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
-| MD1 + D15 | `.md1` + `.d15` | Prywatny strumień z własnymi obrazami, reset/seek; pełny wykonawca samplera i jawny profil PLAY, własny RANDOM, WSYNC/refresh i PCM | Dobór standardowego profilu, własna pamięć gościa poza bankiem, podutwory i adapter publiczny; prywatny strumień ma reset/seek dla jawnego profilu |
-| MD1 + D8 | `.md1` + `.d8` | Ten sam wykonawca i profil callbacków; dwie instrukcje WSYNC na półbajt | Jak D15; pełne utwory, standardowy profil i adapter publiczny |
+| MD1 + D15 | `.md1` + `.d15` | Publiczny adapter z jawnym profilem i własnymi obrazami, reset/seek; pełny wykonawca samplera, własny RANDOM, WSYNC/refresh i PCM | Pozostałe RAM/I/O, standardowy dispatcher, podutwory i pełne nagrania szerszego korpusu |
+| MD1 + D8 | `.md1` + `.d8` | Ten sam publiczny adapter; jawny wybór D8 i dwie instrukcje WSYNC na półbajt | Jak D15; zachowana oddzielna weryfikacja obu wariantów |
 | MD2 + D8 | `.md2` + `.d8` | Publiczny adapter z jawnym profilem/D8: wykonawca K2–K8, siatka PLAY, własna strona zerowa, stos i rezydentna pamięć, reset/seek, RANDOM/I/O i PCM; obie próbki oraz instrumenty 0/1 | Domyślny profil i pełny dispatcher, szerszy korpus i odkrywanie podutworów |
 | D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks całych utworów; ewentualny samodzielny odsłuch |
 
@@ -4434,3 +4435,126 @@ czterech rodzin nie powtarzano. Muzyka, banki i driver nie są dołączane.
 Dowody: `build/md1-resident-audit/accepted-{0,1}.log`,
 `actions-{0564,0570}.log`, `md2-{0,1}.log`, `negative-operand.log`,
 `main-{build,accepted}.log`, `inputs.json` i `tools.json`.
+
+
+## MD1: publiczny adapter z jawnymi zasobami D8/D15 — 2026-12-15
+
+<span style="color: #006A4E;">wykonane — publiczne API MD1 dla
+rygorystycznego profilu MPT 2.4, 2026-12-15</span>. Pozostałe RAM/I/O,
+pełny dispatcher, podutwory i szerszy korpus nadal wymagają pracy.
+
+`include/maktabasauti/maktabasauti_md1.h` udostępnia
+`maktabasauti_md1_codec_init()`. Aplikacja rejestruje własny deskryptor
+`md1-experimental` przez istniejące `maktabasauti_registry_add` i wybiera
+go jawnie w open. Główny build biblioteki zawiera adapter; nie dopisano
+niedookreślonego profilu do automatycznego wykrywania. ABI istniejących
+struktur, funkcji i rejestru pozostaje bez zmian.
+
+Zasoby obejmują 2336 B zimnej rezydencji od PLAY−3, pełny bank z nagłówkiem
+i końcowymi bajtami, opcjonalne 236 B zimnego $00..$EB, adresy PLAY/wrappera,
+siatkę scanlines i pierwsze opóźnienie PLAY. Wymagane `bank_format=8` lub
+`15` wybiera D8/D15; rozszerzenie nazwy ani zawartość nie zgadują wariantu.
+Tablice basu i INIT wynikają z jawnego układu MPT 2.4. Otwarcie kopiuje
+wszystkie potrzebne bajty. Odczyt, reset i seek nie odwołują się później
+do zasobów aplikacji ani `user_data`; deskryptor musi nadal żyć według
+reguł rejestru. Są cztery alokacje adaptera/strumienia i brak alokacji read.
+Nie przenoszono działających obliczeń z C do asemblera; adapter korzysta
+z istniejących jąder NASM lub ich przenośnych odpowiedników.
+
+Opcja `mpt.clock=pal|ntsc` jest obowiązkowa. Pozostałe: sample_rate lub
+mpt.sample_rate 8000..192000 (domyślnie 48000), mpt.start_position 0..127,
+mpt.call_limit 1..1000000 (domyślnie 30000), mpt.seek_limit_seconds
+(domyślnie 600), mpt.end=strict|track0 i loop=off. Refresh, nieliniowy
+miks i filtr DC są włączone. Wyjście to mono S16, długość nieznana,
+seek przez deterministyczne odtworzenie od INIT. STOP/TRACK0 daje EOF;
+limit PLAY daje błąd z komunikatem, nigdy pozorny koniec utworu. Częściowy
+PCM przy późnym błędzie pozostaje poprawnym prefiksem. Nieudany seek
+zachowuje poprzednią pozycję i dalszy PCM.
+
+Profil używa wyłącznie własnej strony zerowej, stosu, aktualizowanej
+rezydencji, wrappera i kanonicznych obrazów modułu/banku. Publiczny adapter
+nie przyjmuje callbacku RAM. Pozostały RAM/I/O nadal zwraca unsupported;
+publiczny dostęp nie jest deklaracją pełnej maszyny, dispatchera ani
+kompletności MD1. Jawny callback starego prywatnego API zachowano.
+
+### Jak wykorzystano ASAP
+
+Podstawą jest lokalna rewizja ASAP
+`466f96690aefeb09e51706b793f62a16f87644f0`, oryginalny `6502/mpt.asx`
+i przykład `barymag.md1`/D15. Kod `asap.fu` potwierdza zerowanie zimnej
+pamięci oraz INIT 0/3/2/5, ale `PeekHardware` obsługuje m.in. RANDOM,
+IRQST, VCOUNT i NMIST według własnego modelu czasowania. Nie skopiowano
+samego zerowego fallbacku do profilu Sauti bez modelu tych odczytów.
+To osobny następny zakres, razem z pełnym dispatcherem ASAP.
+
+Wzorzec testowy wykonuje oryginalny odtwarzacz na emulowanym CPU Sauti;
+most publiczny przekazuje tylko zasoby i parametry otwarcia. Nie przekazuje
+PCM ani śladu odczytów pamięci dekoderowi. Porównanie całego początkowego
+PCM, ponownego resetu i ostatniej ramki po seek sprawdza SDK, a nie tylko
+prywatny strumień. Wspólne CPU/POKEY/PCM ograniczają niezależność wzorca:
+nie jest to porównanie z rendererem audio ASAP ani analogowym sprzętem.
+Rzeczywisty plik ma w tej bramce limit 1000 PLAY; nie opisujemy go jako
+pełnego nagrania lub naturalnego EOF.
+
+Przykład konfiguracji z zasobami dostarczonymi przez aplikację:
+
+```c
+maktabasauti_md1_resources_t resources = {0};
+resources.struct_size = sizeof resources;
+resources.resident = cold_resident;
+resources.resident_size = 2336;
+resources.bank = bank_file;
+resources.bank_size = bank_file_size;
+resources.bank_format = 15; /* jawnie D15; dla D8: 8 */
+resources.play_address = 0x503;
+resources.wrapper_address = 0x200;
+resources.scanlines = 312;
+resources.first_play_delay = 111;
+maktabasauti_codec_t codec;
+maktabasauti_md1_codec_init(&codec, &resources);
+maktabasauti_registry_add(registry, &codec);
+/* params.registry = registry; params.codec = "md1-experimental";
+ * options: mpt.clock=pal; pozostałe parametry według aplikacji.
+ * Kod aplikacji musi sprawdzać wyniki obu funkcji. */
+```
+
+Adresy/siatka przykładu są jawne i nie stanowią uniwersalnych parametrów
+każdego pliku MD1. Bajty zasobów muszą odpowiadać tym adresom.
+
+Odbiór bazowy wykonano osobno na NASM i portable z ASan, UBSan i
+LeakSanitizer. Liczby poniżej dotyczą jednego backendu, nie sumy powtórzeń
+po reset/seek:
+
+| Kontrola | Wynik i granica dowodu |
+| --- | --- |
+| Adapter wobec prywatnego strumienia | 24 konfiguracje D8/D15 × PAL/NTSC × 8/44,1/192 kHz × STOP/TRACK0; dokładny PCM, zniszczone zasoby po open, reset/seek/nieudany seek/EOF — PASS |
+| SDK/rejestr | Dwa niezależne dekodery, niepoprawne opcje/zasoby, wszystkie cztery alokacje adaptera/strumienia i kolejne odmowy alokatora SDK, limit PLAY i komunikat błędu — PASS |
+| Oryginalny player → publiczny SDK | 46 konfiguracji, 357083 początkowe ramki PCM; D8/D15, PAL/NTSC, pięć siatek, działania RANDOM, wybrane fazy 0/1/37/113, tylko refresh — PASS |
+| Oryginalny player → publiczny SDK, zimny/niezerowy seed RAM | 32 konfiguracje, 321804 początkowe ramki PCM; cztery siatki, reset i ostatnia ramka po seek — PASS |
+| Rzeczywisty barymag.md1/D15 przez publiczny SDK | PAL, 48 kHz, refresh, siatka 312, 1000 PLAY i 962762 ramki PCM; reset i seek do ostatniej ramki, następnie poprawny LIMIT — PASS; ograniczony prefiks, nie naturalny EOF |
+| Dodatkowe relokacje NASM $0564/$0570 | Po 32 konfiguracje i 321804 ramki, publiczny SDK, zimny/niezerowy seed, reset/seek/EOF — PASS |
+| Niezależna kontrola wyboru D15 | Kopia adaptera celowo otwierająca D15 jako D8 odrzucona przez porównanie PCM (exit 1); źródło produktu niezmienione |
+| Regresja prywatnego MD1 | Pełne wektory instrukcji/flag/stosu/rezydencji, 306 konfiguracji callbacków, 64 konfiguracje własnego RAM, 1024 konfiguracje PLAY/akcji oraz dotychczasowe stream/reset/seek — PASS |
+| Główna biblioteka MPT/MPD | Build z adapterem MD1 i dotychczasowy test domyślnego rejestru z ASan/UBSan/LSan — PASS |
+| Publiczne nagłówki | C99 pedantic i C++17 — PASS |
+
+W publicznych 32 konfiguracjach z seedem, także po relokacji, wystąpiło
+**0 naturalnych odczytów samplera poza bankiem**, w tym 0 z workspace.
+To dowód całego PCM/reset/seek z przyjętymi zasobami, nie funkcjonalny
+wektor każdego bajtu RAM. W prywatnych 64 konfiguracjach raw/refresh
+pozostaje 16 takich odczytów (14 niezerowych), w tym 12 niezerowych
+workspace. Asercja wymagająca ich także w ograniczonym publicznym profilu
+refresh została poprawiona; liczniki nadal jawnie pokazują zerowe pokrycie.
+Wymuszone wejścia stosu/rezydencji nadal sprawdzają osobne testy wykonawcy,
+bez przedstawiania ich jako naturalnie osiągniętej ścieżki utworu.
+
+Odtworzenie podstawowej bramki: `make test-atari8-md1`; jest ona również
+częścią `make test-atari8-mpt` i bramki pięciu rodzin. Opcjonalny wzorzec
+wymaga katalogu MPT_REFERENCE_DIR z mpt.obx/mpt.labels, zbudowanego ze
+wskazanego zewnętrznego źródła. Rzeczywisty prefiks dodają
+MPT_MD1_EXEC_MODULE, MPT_MD1_EXEC_BANK i jawny wariant
+MPT_MD1_EXEC_BANK_VARIANT=d15. Dla drugiego backendu PORTABLE=1.
+Logi: `build/md1-sdk-audit/accepted-{0,1}.log`,
+`accepted-{0564,0570}.log`, `negative-d15.log`, `main-build.log`,
+`main-accepted.log`, `headers.log`; `inputs.json` obejmuje 165 wejść,
+a `tools.json` wersje kompilatora, NASM i ASAP.

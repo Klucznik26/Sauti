@@ -22,9 +22,10 @@ Bramka MPT sprawdza układ danych, banki, sterowanie, instrumenty,
 odsłuch PCM pojedynczej próbki MD1 i prywatne rdzenie MD2. Prywatny
 odtwarzacz MPT/MPD łączy już INIT/PLAY/PCM, reset, seek i jawny koniec;
 udostępnia go eksperymentalny publiczny adapter z jawnym profilem MPT 2.4.
-MD2 udostępnia też eksperymentalny adapter z jawnymi zasobami profilu/D8
-i własnym rejestrem aplikacji. Pełny dispatcher, szerszy korpus i publiczna
-integracja MD1 pozostają do wykonania.
+MD2 udostępnia też eksperymentalny adapter z jawnymi zasobami profilu/D8,
+a MD1 analogiczny adapter z jawnym wyborem D8/D15 i rygorystycznym profilem
+własnej pamięci, oba we własnym rejestrze aplikacji. Pełny dispatcher,
+pozostałe RAM/I/O MD1 i szerszy korpus pozostają do wykonania.
 Zgodność jednego formatu nie stanowi dowodu zgodności drugiego. Osobno
 pozostają sekwencer/instrumenty RMT oraz programy, przerwania i planowanie
 SAP, dekompresja i interpretacja wariantów LZSS oraz kontener/polecenia VGM.
@@ -3180,3 +3181,29 @@ pomijającą operand aktualizowany przez PLAY także w MD1.
 [Zakres i dowody](MPT_COMPLETENESS_PLAN.md#md1-własny-obraz-rezydentny-i-wspólna-projekcja-md1md2--2026-12-15).
 Pozostałe RAM/I/O, publiczny MD1, pełny dispatcher i szerszy korpus wciąż
 wymagają pracy; to nie zamyka celu pięciu rodzin.
+
+
+## MD1: publiczny profil D8/D15 — 2026-12-15
+
+<span style="color: #006A4E;">wykonane — publiczny adapter MD1 z jawnymi
+zasobami, 2026-12-15</span>. `md1-experimental` udostępnia prywatny
+odtwarzacz przez istniejący rejestr/SDK, z własnymi kopiami zasobów,
+jawnym wyborem D8/D15, reset/seek i rozróżnieniem EOF od limitu PLAY.
+Nie zmieniono istniejącego ABI ani wspólnych CPU/POKEY/PCM.
+
+Na każdym backendzie NASM/portable publiczny tor porównano z oryginalnym
+playerem MPT 2.4 z ASAP: 46 konfiguracji (357083 ramki) oraz 32 konfiguracje
+z seedem RAM (321804 ramki), ponowny reset i ostatnia ramka po seek.
+Rzeczywisty barymag.md1/D15 przeszedł prefiks 1000 PLAY/962762 ramki;
+to nie pełne nagranie. Dodatkowo przeszły 24 konfiguracje adaptera,
+alokacje/błędne opcje, główna biblioteka MPT/MPD, nagłówki C99/C++17,
+relokacje NASM $0564/$0570 i sanitizery. Celowo błędny wybór D8 zamiast
+D15 jest wykrywany przez PCM. Publiczne konfiguracje z seedem nie sięgają
+naturalnie poza bank — nie deklarujemy pokrycia każdego odczytu RAM.
+
+[Zakres i odtworzenie pomiarów](MPT_COMPLETENESS_PLAN.md#md1-publiczny-adapter-z-jawnymi-zasobami-d8d15--2026-12-15).
+Następne kroki MD1 to pozostały RAM/I/O i pełny dispatcher oparty o ASAP.
+RMT nadal wymaga naprawy trzech błędów natywnego odkrywania podutworów;
+pełny test odkrywania pozostaje czerwony. SAP/COVOX i kalibracja miksera,
+pozostałe ograniczenia VGM/LZSS oraz dowody szerszego korpusu pozostają
+oddzielnymi zadaniami celu pięciu rodzin.

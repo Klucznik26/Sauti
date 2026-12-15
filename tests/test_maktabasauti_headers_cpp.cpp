@@ -1,8 +1,11 @@
 // Naglowki publiczne MaktabaSauti w C++17: musza sie kompilowac bez ostrzezen i dawac sie uzywac z C++ (extern "C", brak slow kluczowych C++ jako nazw).
 #include "maktabasauti/maktabasauti.h"
 #include "maktabasauti/maktabasauti_codec.h"
+#include "maktabasauti/maktabasauti_md1.h"
 #include <cstdio>
+#include <cstddef>
 
+static_assert(offsetof(maktabasauti_md1_resources_t, struct_size) == 0, "MD1 resource layout");
 static_assert(sizeof(maktabasauti_result_t) == 4, "result");
 static_assert(MAKTABASAUTI_E_IO == -3, "io");
 
