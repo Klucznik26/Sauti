@@ -106,6 +106,20 @@ def main():
             volume = bytearray(original)
             volume[0x7c] = modifier
             good.append((gzip.compress(volume, mtime=0), bytes(volume)))
+    # Reserved-command operands are opaque even across gzip-member boundaries.
+    reserved = bytearray()
+    for first,last,operands in ((0x32,0x3e,1),(0x40,0x4e,2),(0xc9,0xcf,3),(0xd7,0xdf,3),(0xe2,0xff,4)):
+        for opcode in range(first,last+1):
+            reserved.extend(bytes([opcode])+bytes([0x66,0xbb,0x61,0xff])[:operands])
+    for original in (raw_vgm,dual):
+        extended=bytearray(original)
+        gd3=struct.unpack_from('<I',extended,0x14)[0]+0x14
+        extended[256:256]=reserved
+        struct.pack_into('<I',extended,0x14,gd3+len(reserved)-0x14)
+        struct.pack_into('<I',extended,4,len(extended)-4)
+        for level in (0,6):good.append((gzip.compress(extended,compresslevel=level,mtime=0),bytes(extended)))
+        split=256+13*2+2  # between the two 0x40 operands, after payload EOF
+        good.append((gzip.compress(extended[:split],mtime=0)+gzip.compress(extended[split:],mtime=0),bytes(extended)))
     bad = []
     base = bytearray(gzip.compress(b'bad checksum'*100, mtime=0))
     for pos in (2, 3, len(base)-8, len(base)-4):

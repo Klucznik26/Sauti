@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 CC=${CC:-cc}
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1}
 export ASAN_OPTIONS
-out=build/vgm-regression
+out=${ATARI8_VGM_OUT:-build/vgm-regression}
 mkdir -p "$out"
 case "${PORTABLE:-0}:$(uname -m)" in
     0:x86_64) "${NASM:-nasm}" -f elf64 src/decoders/retro/atari8/sauti_vgz_match.asm -o "$out/vgz-match.o" ;;

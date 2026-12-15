@@ -33,7 +33,8 @@ typedef struct {
 
 /* POKEY-only uncompressed VGM 1.61/1.70/1.71 subset.
  * Supports BB writes, 61/62/63 and 70..7F waits, 66 end and finite native
- * loops. Clock bit 30 enables two POKEYs; BB register bit 7 selects chip 2.
+ * loops. Version-defined reserved command ranges are skipped with bounded
+ * operand lengths. Clock bit 30 enables two POKEYs; BB register bit 7 selects chip 2.
  * Sauti routes chip 1 left and chip 2 right (mono with one chip). This is
  * an Atari rendering policy, not panning metadata supplied by VGM.
  * This native API requires an expanded image; the public adapter handles VGZ.

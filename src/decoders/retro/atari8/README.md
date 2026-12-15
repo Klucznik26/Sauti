@@ -7703,3 +7703,22 @@ the nine-copy boundary case. Shared POKEY/PCM and other family engines were
 unchanged. See `docs/RMT_COMPLETENESS_PLAN.md` for precise scope and evidence.
 The existing `lzss-pokey-experimental` retains full upfront validation and
 owned compressed input; callers choose the input policy explicitly.
+
+### VGM: defined reserved command widths — 2026-12-15
+
+VGM 1.61/1.70/1.71 now skips the specified reserved ranges 32–3E (one operand),
+40–4E (two), C9–CF and D7–DF (three), E2–FF (four). Operand bytes do not become
+POKEY writes, waits or EOF. Truncated operands fail; loop points inside them
+remain invalid. Reserved commands count toward parser/finite-loop budgets.
+Other chip/undefined commands retain explicit unsupported results.
+
+ASan/UBSan/leak acceptance passed on NASM and portable: 222 opcode/version
+cases, 633 operand truncations, 144 PCM/core/timeline comparisons (76,620
+frames) with mono/dual chips, two clocks, four rates, finite/infinite loops,
+seek/reset. The public adapter checks all 74 codes; the main default-registry
+suite also passed. Six added VGZ cases include gzip-member splits inside an
+operand, with GD3 and loop/seek checks. A deliberately short skip failed the
+new conformance test. The shared renderer and other family engines were
+unchanged. See `docs/RMT_COMPLETENESS_PLAN.md` for the pinned wire reference,
+precise test scope and local evidence. `ATARI8_VGM_OUT` selects an isolated
+output directory for the standalone VGM suite.

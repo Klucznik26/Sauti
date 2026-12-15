@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include "vgm_reserved_fixture.h"
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
 static void put32(uint8_t *p,uint32_t v)
 { for (unsigned i=0;i<4;++i) p[i]=(uint8_t)(v>>(i*8)); }
@@ -412,11 +413,72 @@ static void inverse_clock_commands(void)
     printf("PASS: VGM zero-wait inverse AUDCTL: %u configurations, %llu frames; mono/dual chips, both pairs/directions, PAL/NTSC clocks, PCM/seek/reset/EOF\n",cases,(unsigned long long)total);
 }
 
+static void reserved_validation(void)
+{
+    unsigned cases=0,truncations=0;
+    const unsigned versions[]={0x161,0x170,0x171};
+    for(unsigned version=0;version<3;++version)
+    for(unsigned range=0;range<5;++range)for(unsigned op=vgm_reserved_ranges[range][0];op<=vgm_reserved_ranges[range][1];++op){
+        unsigned operands=vgm_reserved_ranges[range][2];uint8_t body[16]={0xbb,1,0x1f},data[512];
+        body[3]=(uint8_t)op;const uint8_t payload[]={0x66,0xbb,0x61,0xff};memcpy(body+4,payload,operands);
+        body[4+operands]=0x70;body[5+operands]=0x66;
+        size_t size=image(data,body,6+operands,1773447);put32(data+8,versions[version]);
+        put32(data+0x1c,259-0x1c);put32(data+0x18,1);put32(data+0x20,1);
+        Atari8Vgm player;CHECK(atari8_vgm_open(&player,data,size,8000)==ATARI8_VGM_OK);
+        CHECK(player.info.ticks==1&&player.info.loop_ticks==1&&player.info.commands==4&&player.info.loop_commands==3);
+        CHECK(atari8_vgm_set_loops(&player,666665)==ATARI8_VGM_OK);
+        Atari8Vgm saved=player;CHECK(atari8_vgm_set_loops(&player,666666)==ATARI8_VGM_LIMIT&&!memcmp(&saved,&player,sizeof player));
+        for(unsigned byte=0;byte<operands;++byte){put32(data+0x1c,260+byte-0x1c);Atari8VgmInfo info;
+            CHECK(atari8_vgm_parse(data,size,&info)==ATARI8_VGM_BAD_FORMAT);}
+        put32(data+0x1c,0);put32(data+0x18,0);put32(data+0x20,0);
+        for(unsigned present=0;present<operands;++present){put32(data+4,256+4+present-4);Atari8VgmInfo info;
+            CHECK(atari8_vgm_parse(data,256+4+present,&info)==ATARI8_VGM_BAD_FORMAT);++truncations;}
+        ++cases;
+    }
+    const uint8_t unsupported[]={0x30,0x31,0x3f,0x4f,0x64,0xc8,0xd6,0xe1};
+    for(unsigned i=0;i<sizeof unsupported;++i){uint8_t body[16]={0xbb,1,0x1f},data[512];body[3]=unsupported[i];body[8]=0x70;body[9]=0x66;
+        size_t size=image(data,body,10,1773447);Atari8VgmInfo info;CHECK(atari8_vgm_parse(data,size,&info)==ATARI8_VGM_UNSUPPORTED);}
+    printf("PASS: VGM reserved commands: %u opcode/version cases, %u truncated operands; control bytes in payload, loop boundaries and command budgets\n",cases,truncations);
+}
+static void reserved_pcm(void)
+{
+    const unsigned versions[]={0x161,0x170,0x171},clocks[]={1512000,1789773},rates[]={8000,44100,48000,192000};
+    unsigned cases=0;uint64_t total=0;
+    for(unsigned version=0;version<3;++version)for(unsigned dual=0;dual<2;++dual)
+    for(unsigned clock=0;clock<2;++clock)for(unsigned rate=0;rate<4;++rate)for(unsigned mode=0;mode<3;++mode){
+        uint8_t a[2048],b[2048],plain[64],decorated[1600];size_t na=0,nb=0;
+        const uint8_t intro[]={0xbb,0,71,0xbb,1,0xaf,0x61,17,0};
+        const uint8_t loop[]={0xbb,0,93,0x61,37,0,0xbb,1,0xa7,0x61,41,0};
+        memcpy(plain,intro,sizeof intro);na+=sizeof intro;
+        nb+=vgm_reserved_bytes(decorated+nb);memcpy(decorated+nb,intro,sizeof intro);nb+=sizeof intro;
+        if(dual){const uint8_t right[]={0xbb,0x80,39,0xbb,0x81,0xa9};memcpy(plain+na,right,sizeof right);na+=sizeof right;memcpy(decorated+nb,right,sizeof right);nb+=sizeof right;}
+        size_t la=na,lb=nb;nb+=vgm_reserved_bytes(decorated+nb);
+        memcpy(plain+na,loop,sizeof loop);na+=sizeof loop;
+        memcpy(decorated+nb,loop,sizeof loop);nb+=sizeof loop;nb+=vgm_reserved_bytes(decorated+nb);
+        plain[na++]=0x66;decorated[nb++]=0x66;
+        na=image(a,plain,na,clocks[clock]|(dual?0x40000000u:0u));nb=image(b,decorated,nb,clocks[clock]|(dual?0x40000000u:0u));
+        put32(a+8,versions[version]);put32(b+8,versions[version]);put32(a+0x1c,(uint32_t)(256+la-0x1c));put32(b+0x1c,(uint32_t)(256+lb-0x1c));
+        put32(a+0x18,95);put32(b+0x18,95);put32(a+0x20,78);put32(b+0x20,78);
+        Atari8Vgm x,y;CHECK(atari8_vgm_open(&x,a,na,rates[rate])==ATARI8_VGM_OK&&atari8_vgm_open(&y,b,nb,rates[rate])==ATARI8_VGM_OK);
+        CHECK(x.info.ticks==y.info.ticks&&x.info.loop_ticks==y.info.loop_ticks);
+        if(mode==2){CHECK(atari8_vgm_set_infinite(&x)==ATARI8_VGM_OK&&atari8_vgm_set_infinite(&y)==ATARI8_VGM_OK);}
+        else CHECK(atari8_vgm_set_loops(&x,mode?2:0)==ATARI8_VGM_OK&&atari8_vgm_set_loops(&y,mode?2:0)==ATARI8_VGM_OK);
+        size_t frames=mode==2?1024u:(size_t)x.length;CHECK(frames&&frames<2048);int16_t expected[2048][2],out[2];
+        for(size_t i=0;i<frames;++i){CHECK(atari8_vgm_next(&x,expected[i])==ATARI8_VGM_OK&&atari8_vgm_next(&y,out)==ATARI8_VGM_OK);
+            CHECK(!memcmp(out,expected[i],sizeof out)&&!memcmp(&x.core,&y.core,sizeof x.core)&&x.ticks==y.ticks&&x.cycle==y.cycle);}
+        if(mode!=2)CHECK(atari8_vgm_next(&x,out)==ATARI8_VGM_EOF&&atari8_vgm_next(&y,out)==ATARI8_VGM_EOF);
+        uint64_t targets[]={frames/2u,0,frames-1u};for(unsigned t=0;t<3;++t){CHECK(atari8_vgm_seek(&y,targets[t])==ATARI8_VGM_OK);
+            size_t count=frames-targets[t];if(count>17)count=17;for(size_t i=0;i<count;++i)CHECK(atari8_vgm_next(&y,out)==ATARI8_VGM_OK&&!memcmp(out,expected[targets[t]+i],sizeof out));}
+        ++cases;total+=frames;
+    }
+    printf("PASS: VGM reserved-command neutrality: %u configurations, %llu frames; exact PCM/core/timeline, mono/dual, finite/infinite loops, seek/reset\n",cases,(unsigned long long)total);
+}
+
 int main(void)
 {
     const unsigned clocks[]={1773447,1789772,1789773,1512000};
     const unsigned rates[]={8000,44100,48000,192000};
     for (unsigned c=0;c<4;++c) for (unsigned r=0;r<4;++r) { timeline(clocks[c],rates[r]); dual_pokey(clocks[c],rates[r]); }
-    inverse_clock_commands(); volume_modifiers(); clock_api(); waits(); invalid(); budgets(); native_loops(); sub_sample_loops();
+    reserved_validation(); reserved_pcm(); inverse_clock_commands(); volume_modifiers(); clock_api(); waits(); invalid(); budgets(); native_loops(); sub_sample_loops();
     puts("PASS: VGM POKEY parse, rational timing, shared PCM, seek and malformed input"); return 0;
 }

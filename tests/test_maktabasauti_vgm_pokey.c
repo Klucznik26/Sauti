@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "vgm_reserved_fixture.h"
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
 extern const maktabasauti_codec_t maktabasauti_vgm_pokey_desc;
 typedef struct {
@@ -421,9 +422,32 @@ static void header_volume(void)
     puts("PASS: VGM header volume through owned adapter: unity/boost/attenuation/special minimum, chunking, EOF, seek/reset");
 }
 
+static void reserved_adapter(void)
+{
+    const maktabasauti_codec_t *codec=&maktabasauti_vgm_pokey_desc;
+    unsigned cases=0;
+    for(unsigned range=0;range<5;++range)for(unsigned op=vgm_reserved_ranges[range][0];op<=vgm_reserved_ranges[range][1];++op){
+        Host plain,decorated;fixture(&plain);fixture(&decorated);plain.rate=decorated.rate="8000";plain.loops=decorated.loops="2";
+        unsigned operands=vgm_reserved_ranges[range][2];uint8_t *p=decorated.data+262;size_t extra=1u+operands;
+        memmove(p+extra,p,decorated.size-262);p[0]=(uint8_t)op;const uint8_t bytes[]={0x66,0xbb,0x61,0xff};memcpy(p+1,bytes,operands);
+        decorated.size+=extra;put32(decorated.data+4,(uint32_t)decorated.size-4);
+        put32(plain.data+0x1c,262-0x1c);put32(decorated.data+0x1c,262-0x1c);put32(plain.data+0x20,882);put32(decorated.data+0x20,882);
+        maktabasauti_host_t ah=host_for(&plain),bh=host_for(&decorated);void *a=NULL,*b=NULL;maktabasauti_stream_info_t ai,bi;
+        CHECK(codec->open(codec,&ah,NULL,&ai,&a)==MAKTABASAUTI_OK&&codec->open(codec,&bh,NULL,&bi,&b)==MAKTABASAUTI_OK&&ai.total_frames==bi.total_frames);
+        int16_t expected[512],actual[512];size_t na=0,nb=0;CHECK(ai.total_frames<512);
+        CHECK(codec->read(a,expected,512,&na)==MAKTABASAUTI_OK&&codec->read(b,actual,512,&nb)==MAKTABASAUTI_OK&&na==nb&&!memcmp(actual,expected,na*sizeof *actual));
+        CHECK(codec->read(b,actual,1,&nb)==MAKTABASAUTI_EOF&&!nb);uint64_t at=999;
+        CHECK(codec->seek(b,37,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_OK&&at==37);
+        CHECK(codec->read(b,actual,37,&nb)==MAKTABASAUTI_OK&&nb==37&&!memcmp(actual,expected+37,nb*sizeof *actual));
+        CHECK(codec->reset(b)==MAKTABASAUTI_OK&&codec->read(b,actual,37,&nb)==MAKTABASAUTI_OK&&!memcmp(actual,expected,nb*sizeof *actual));
+        codec->close(a);codec->close(b);CHECK(plain.allocs==plain.frees&&decorated.allocs==decorated.frees);++cases;
+    }
+    printf("PASS: VGM reserved commands through owned adapter: %u opcodes, PCM, finite loops, seek/reset/EOF\n",cases);
+}
+
 int main(int argc,char **argv)
 {
     if(argc==3){gzip_file(argv[1],argv[2]);return 0;}CHECK(argc==1);
-    header_volume(); dual_adapter(false); dual_adapter(true); dual_public_host();
+    reserved_adapter(); header_volume(); dual_adapter(false); dual_adapter(true); dual_public_host();
     seek_limit_option(); gd3_tags(); direct(); public_host(); loop_options(); puts("PASS: VGM POKEY adapter and host, GD3, ownership, finite loops, EOF, seek and OOM"); return 0;
 }

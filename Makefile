@@ -2383,7 +2383,7 @@ $(OBJDIR)/test_maktabasauti_lzss_default: tests/test_maktabasauti_lzss_pokey.c $
 .PHONY: test-maktabasauti-vgm
 test-maktabasauti-vgm: $(OBJDIR)/test_maktabasauti_vgm_default
 	ASAN_OPTIONS="$${ASAN_OPTIONS:-detect_leaks=1}" ./$(OBJDIR)/test_maktabasauti_vgm_default
-$(OBJDIR)/test_maktabasauti_vgm_default: tests/test_maktabasauti_vgm_pokey.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+$(OBJDIR)/test_maktabasauti_vgm_default: tests/test_maktabasauti_vgm_pokey.c tests/vgm_reserved_fixture.h $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
 	$(CC) $(CFLAGS) -DVGM_TEST_DEFAULT -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_vgm_pokey.c $(MKS_DEPS) -lm -lpthread -no-pie
 
 # rdzen musi byc C99 bez rozszerzen (poza mostem do starszych dekoderow, ktory wlacza ich naglowki)

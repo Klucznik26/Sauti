@@ -9,8 +9,8 @@ static uint32_t le32(const uint8_t *p)
 static uint32_t field(const uint8_t *p,size_t header,size_t offset)
 { return offset+4<=header ? le32(p+offset) : 0; }
 
-/* Decode only bounded, understood commands. Never guess lengths of unknown
- * commands and then silently continue as if a missing chip were rendered. */
+/* Decode bounded POKEY/timing commands and skip only version-defined
+ * reserved ranges. Other chip/undefined commands remain unsupported. */
 static Atari8VgmResult command(const Atari8VgmInfo *info,size_t *pos,
     uint32_t *wait,unsigned *address,uint8_t *value)
 {
@@ -32,7 +32,17 @@ static Atari8VgmResult command(const Atari8VgmInfo *info,size_t *pos,
     } else if (op==0x62) *wait=735;
     else if (op==0x63) *wait=882;
     else if (op>=0x70 && op<=0x7f) *wait=(op&15u)+1u;
-    else return ATARI8_VGM_UNSUPPORTED;
+    else {
+        /* VGM 1.61..1.71 reserved operand sizes, vgmspec171.txt. Payload
+         * bytes have no command meaning, including BB, waits and EOF. */
+        unsigned operands=op>=0x32&&op<=0x3e?1u:
+            op>=0x40&&op<=0x4e?2u:
+            ((op>=0xc9&&op<=0xcf)||(op>=0xd7&&op<=0xdf))?3u:
+            op>=0xe2?4u:0u;
+        if(!operands)return ATARI8_VGM_UNSUPPORTED;
+        if(info->end-*pos<operands)return ATARI8_VGM_BAD_FORMAT;
+        *pos+=operands;
+    }
     return ATARI8_VGM_OK;
 }
 

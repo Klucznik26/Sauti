@@ -59,11 +59,13 @@ i częstotliwość ramek w otaczającym nagłówku SAP R.
 VGM obsługuje kontener 1.61/1.70/1.71, także opakowany gzip jako VGZ, z jednym lub dwoma
 POKEY i wspólnym zegarem z nagłówka. Drugi układ daje prawy kanał PCM,
 pierwszy lewy; przy pojedynczym układzie wynik pozostaje mono. Obsługiwane są zapisy `0xBB`, pauzy
-`0x61/62/63/70..7f` oraz koniec `0x66`. Publiczny dekoder
+`0x61/62/63/70..7f` oraz koniec `0x66`. Zarezerwowane zakresy poleceń
+są pomijane zgodnie ze zdefiniowaną długością argumentów dla tych wersji. Publiczny dekoder
 `vgm-pokey-experimental` ma automatyczne rozpoznawanie nagłówka. Zegar nie
 jest zaokrąglany do PAL/NTSC; dodatkowe jawne API zegara w integratorze PCM
 zachowuje ograniczenia i wyniki wcześniejszego API PAL/NTSC. Inne
-rodziny chipów, DAC, bloki danych, dodatkowy nagłówek i korekta głośności pozostają poza zakresem. Działają
+rodziny chipów, DAC, bloki danych i dodatkowy nagłówek pozostają poza zakresem.
+Modyfikator głośności nagłówka jest obsługiwany. Działają
 pętle skończone `vgm.loops=N` i nieskończone `vgm.loops=infinite` lub `loop=on`,
 reset i dokładny seek przez odtwarzanie; nie deklarujemy pełnego VGM ani
 zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
@@ -2973,3 +2975,47 @@ Wybór przez API: `params.codec="lzss-pokey-stream-experimental"`,
 `lzss.profile=lzss16`, `lzss.clock=pal` (analogicznie pozostałe profile/zegary).
 Wariant `lzss-pokey-experimental` nadal zapewnia pełną wstępną walidację,
 własną kopię wejścia i dokładną długość wyliczoną przy otwarciu.
+
+## 2026-12-15 — zarezerwowane polecenia VGM POKEY
+
+Parser i odtwarzacz pomijają teraz 74 kody z zakresów zarezerwowanych przez
+[specyfikację VGM 1.71](https://raw.githubusercontent.com/vgmrips/vgmplay-legacy/8262c68570d65bf2f41aee11b833552c388d149a/VGMPlay/vgmspec171.txt):
+`32..3E` (1 bajt argumentu), `40..4E` (2), `C9..CF` i `D7..DF` (3),
+`E2..FF` (4). Dla przyjmowanych wersji 1.61/1.70/1.71 rozmiary te są
+jednoznaczne; starszy wariant rozmiaru `40..4E` nie dotyczy przyjmowanych plików.
+
+Argumenty są nieinterpretowane, również gdy zawierają `66`, `BB`, `61` lub
+`FF`. Pominięcie nie wystawia zapisu rejestru ani pauzy. Najpierw sprawdzana
+jest pełna długość argumentu; ucięty argument daje `BAD_FORMAT`. Punkt pętli
+musi nadal wskazywać początek polecenia, a nie argument. Polecenia te liczą
+się do limitu parsowania i rozwiniętej pętli skończonej. Pozostałe polecenia
+niezdefiniowane oraz znane operacje nieobsługiwanych chipów nadal mają
+wynik `UNSUPPORTED`.
+
+| Odbiór | Wynik |
+|---|---|
+| Wszystkie kody / wersje | 222 przypadki (74 × 3 wersje), 633 ucięcia argumentów; bajty sterujące w argumentach, prawidłowy punkt pętli, odrzucenie punktów wewnątrz argumentów i limitu poleceń pętli. |
+| Neutralność odtwarzania | 144 konfiguracje / 76620 ramek PCM: trzy wersje, mono/dual, dwa zegary, 8/44,1/48/192 kHz, brak powtórzeń, skończona i nieskończona pętla. Identyczne PCM, pełny stan POKEY, ticki i cykle wobec ręcznej wersji bez zarezerwowanych poleceń; także seek/reset. |
+| Publiczny adapter | Każdy z 74 kodów: własny obraz wejścia, PCM, skończone powtórzenia, EOF, seek i reset. Testy przeszły także w głównym domyślnym rejestrze. |
+| VGZ | Sześć dodatkowych przypadków mono/dual: gzip na poziomach 0/6 oraz połączone człony gzip rozdzielone wewnątrz dwubajtowego argumentu. Łącznie 138 dodatnich wektorów gzip i 13 ujemnych w dotychczasowej bramce. |
+| Kontrola negatywna | Wariant pomijający argument o jeden bajt za krótko został odrzucony przez nową próbę zgodności. |
+
+Cała bramka VGM/VGZ przeszła z NASM i portable, z ASan/UBSan i wykrywaniem
+wycieków. Przeszedł też `make test-maktabasauti-vgm` z tymi sanitizerami.
+Do testów dodano tablicę zakresów z dokumentu, niezależną od klasyfikatora
+w kodzie; testy PCM porównują plik z dodatkowymi poleceniami z plikiem
+zawierającym tylko dotychczasowe operacje. Jest to dowód zgodności transportu
+poleceń i zachowania wspólnego renderera, nie pomiar sprzętowego POKEY.
+Wspólne POKEY/PCM i pozostałe cztery rodziny nie zmieniły się; ich bramek
+nie powtarzano. Testy nie rozszerzają zakresu na inne wersje lub chipy VGM.
+
+Dowody lokalne: `build/vgm-reserved-audit/accepted-{0,1}.log`,
+`main-accepted.log`, `negative-length.log`; manifest 144 niezmienionych wejść
+w `inputs.json`, przypięty dokument i SHA-256 w `reference.json`.
+Zmiana dotyczy wewnętrznego dekodera VGM; wspólne ABI pozostaje bez zmian.
+
+```sh
+ATARI8_VGM_OUT=build/vgm-odbior-0 PORTABLE=0 make test-atari8-vgm
+ATARI8_VGM_OUT=build/vgm-odbior-1 PORTABLE=1 make test-atari8-vgm
+make test-maktabasauti-vgm
+```
