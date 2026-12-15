@@ -7882,3 +7882,78 @@ register snapshot per reference entry; a separate seven-module subset covers
 entries match explicit-line PCM/reset/seek and EOF at an explicit 500 ms
 limit, not a natural ending. A premature null-is-silent mutant is detected.
 See [recovery use, evidence and limits](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmt-jawne-odzyskiwanie-map-podutworów--2026-12-15).
+
+
+## SAP COVOX D600 (2026-12-15)
+
+Executable SAP B/C/D/S now accepts `COVOX D600`. Like pinned ASAP, the tag
+implies stereo without requiring STEREO. Other addresses are unsupported;
+malformed/duplicate tags fail atomically. SAP-R is unchanged: its register
+stream does not carry COVOX sample writes. No external player code, filter
+or lookup table is bundled.
+
+The explicitly enabled device decodes the complete D600–D6FF page, with
+four latches selected by address & 3. DACs 0/3 sum on the left and 1/2 on
+the right. All four cold latches are 128. Writes commit after the old level
+has occupied the write's full modeled bus cycle, including dummy/RMW
+accesses handled by the shared CPU. A repeated value counts as a write but
+not an edge. Reads expose the independent backing image, following ASAP's
+software profile; writing a DAC does not change those RAM bytes. Without
+the declaration the existing expansion-write behavior is retained.
+
+Signed external levels are cached only when a latch changes. For each side,
+`sum = DACa + DACb - 256`, and the normalized contribution is the symmetric
+nearest integer to `sum * 131070 / 1023`. This follows ASAP's relative
+COVOX/POKEY delta scale (2 units per DAC step versus peak compressed POKEY
+1023), normalized to Sauti's 65535 peak. It is not a measurement of analog
+hardware gain. POKEY retains Sauti's own transfer curve. COVOX and the
+existing provisional GTIA contribution add after that curve, before final
+S16 clipping and with the normal DC filter; negative external levels can
+cancel a positive peak without being lost to an earlier saturation stage.
+The declared-COVOX path uses signed input consistently from INIT/reset.
+
+`atari8_pcm_feed_s32` adds a signed normalized input to the existing
+fractional-time area integrator. Signed areas use defined modulo-2^64
+storage and an explicit conversion avoiding implementation-defined casts.
+Clipping happens after integration/DC filtering. Legacy unsigned feeds
+retain their arithmetic and the PCM state remains 88 bytes on the tested
+x86-64 build. The private machine grows from 75928 to 75960 bytes (+32 per
+state); existing allocation counts are unchanged and there is no read-time
+allocation for COVOX. These size figures are platform-specific, not public
+ABI guarantees. Existing NASM kernels are unchanged.
+
+Verification with ASan/UBSan/LeakSanitizer:
+
+| Check | Evidence and scope |
+| --- | --- |
+| Signed integrator | 24 configurations, 432000 clocks; independent area/DC model, full int32 endpoints, mono/stereo, 8/44.1/192 kHz, PAL/integer and exact fractional NTSC, clipping |
+| Device bus and mixed levels | 32 configurations, 384000 clocks plus 8192 backing-image reads; all mirrors, both DAC sums, repeated values, old-level write slot, POKEY/GTIA peaks, linear/nonlinear mix and undeclared-device isolation |
+| Native streams | 128 B/C/D/S × DAC × clock × silence/sound × rate configurations; implied stereo, midpoint silence, channel isolation, reset, seek, failed seek and TIME EOF |
+| Public adapter | 64 configurations; owned source after input destruction, stereo PCM, TIME EOF and exact seeks at start/middle/last frame/end |
+| Independent ASAP renderer | 64 original synthetic programs; 128 WAV renders, 3840 frames at 48 kHz each; implied stereo, midpoint silence, activity, routing and within-renderer equality of paired DACs |
+| Negative controls | Wrong DAC routing and clipping the POKEY/GTIA peak before adding negative COVOX are both rejected (exit 1); only disposable source copies are changed |
+
+The ASAP comparison is **not bit-exact PCM equivalence, calibrated gain,
+or independent proof of every write's phase**. ASAP uses a different
+reconstruction filter; Sauti retains the existing SAP clock profiles,
+including rounded NTSC timing. The new signed integrator separately tests
+exact rational NTSC capability; this does not change SAP's clock selection.
+The 80 ms fixtures end according to their TIME headers, not inferred guest
+silence. Real COVOX recordings, finer CPU/DMA phase and analog calibration
+remain open parts of the five-family goal.
+
+Sources: external ASAP revision `466f96690aefeb09e51706b793f62a16f87644f0`,
+`asap.fu` (initial state, address decoding/routing/delta scale), `asapinfo.fu`
+(COVOX header/stereo) and `pokey.fu` (relative POKEY scale). Reproduce with
+`SAP_ASAPCONV=/path/to/asapconv make test-atari8-sap`; the five-family gate
+also includes the new checks. Optional reference artifacts live in
+`build/sap-regression/covox-reference/`.
+
+Stage artifacts: `build/sap-covox-audit/accepted-unit.log`, `reference.log`,
+`reference/report.json`, `negative-{route,clip}.log`, `sizes.json`,
+`five-family.log`, `inputs.json` (172 unchanged source/reference inputs)
+and `tools.json`. The complete `make -j5 test-atari8-pokey-formats` gate
+passes (exit 0) with ASan/UBSan/LeakSanitizer and the optional ASAP renderer:
+RMT, SAP, LZSS POKEY, VGM POKEY and MPT/MPD/MD1/MD2. This broader regression
+is separate from the COVOX renderer scope above and does not establish
+complete analog or real-corpus fidelity.

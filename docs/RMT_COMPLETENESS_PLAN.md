@@ -3314,3 +3314,41 @@ i `tools.json`. Pełna regresja ASan/UBSan/LeakSanitizer przeszła bez błędów
 (exit 0), łącznie z nowym adapterem i budową kontroli SDK; wynik zapisuje
 `final-accepted.log`. Wcześniejszy przebieg `accepted.log` został
 przerwany przez zmianę skryptu w trakcie pracy i nie jest pełnym PASS.
+
+
+## SAP: COVOX D600 i tor PCM ze znakiem — 2026-12-15
+
+<span style="color: #006A4E;">wykonane — COVOX dla SAP B/C/D/S,
+2026-12-15</span>. Tag COVOX D600 włącza stereo, cztery zatrzaski z
+zimnym środkiem 128 i odbicia całej strony D600. DAC 0/3 sumują się w lewo,
+1/2 w prawo. Błędne/zdublowane tagi są odrzucane; inne adresy nie są
+zgadywane. Odczyty zachowują backing image, odrębny od zatrzasków DAC.
+Profile bez deklaracji i SAP-R zachowują dotychczasowe zachowanie.
+
+Nowy integrator ze znakiem przyjmuje dodatnie/ujemne poziomy COVOX przed
+filtrem DC i końcowym obcięciem S16. Nie obcina wcześniejszego szczytu
+POKEY/GTIA, który ujemny COVOX może skompensować. Względny gain wynika z
+modelu ASAP, a krzywa POKEY pozostaje własna; nie jest to kalibracja
+analogowego sprzętu. Stare unsigned feedy PCM i ABI rejestru nie zmieniły
+zachowania. Nowy stan maszyny kosztuje 32 B na badanej platformie, bez
+nowych alokacji podczas read; rozmiar stanu PCM nie wzrósł.
+
+Przeszły: niezależny model całkowania signed PCM (24 konfiguracje), bus/mix
+(32), prywatne strumienie (128) i publiczny adapter (64). Sprawdzono cold
+midpoint, wszystkie DAC/odbicia, kanały, stan po zniszczeniu wejścia,
+reset/seek/nieudany seek i EOF według TIME. Wykrywane są mutanty zamieniające
+routing i wprowadzające przedwczesne obcięcie sumy.
+
+Zewnętrzny ASAP i Sauti odtworzyły 64 własne programy B/C/D/S. Zgadzały się
+stereo bez tagu STEREO, cisza przy 128, aktywność, routing i identyczność
+przebiegów par DAC w obrębie każdego renderera. **Nie deklarujemy równości
+PCM między rendererami, zgodności fazy wszystkich zapisów ani zmierzonego
+gainu.** Pozostają realny korpus COVOX, dokładniejsze czasowanie SAP/NTSC,
+DMA i kalibracja analogowa. To kolejny etap SAP, nie ukończenie celu.
+
+[Model, liczby i odtworzenie testów](../src/decoders/retro/atari8/README.md#sap-covox-d600-2026-12-15).
+Wspólna bramka `make -j5 test-atari8-pokey-formats` z ASan, UBSan i
+LeakSanitizer oraz SAP_ASAPCONV przeszła w całości (exit 0): RMT, SAP,
+LZSS POKEY, VGM POKEY i rodzina MPT/MPD/MD1/MD2. Wynik zapisuje osobno
+`build/sap-covox-audit/five-family.log`; nie zastępuje to pełnych dowodów
+sprzętowych lub zgodności wszystkich rzeczywistych nagrań.

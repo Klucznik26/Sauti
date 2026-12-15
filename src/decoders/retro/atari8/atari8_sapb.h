@@ -18,7 +18,7 @@ typedef struct {
     char type; /* B, C, D or S; PLAYER is ignored for S. */
     unsigned songs, default_song;
     uint32_t interval;
-    bool ntsc, stereo, has_player;
+    bool ntsc, stereo, has_player, covox;
     Atari8SapTime time[256]; /* indexed by zero-based subsong */
     Atari8SapMetadata metadata;
 } Atari8SapbInfo;

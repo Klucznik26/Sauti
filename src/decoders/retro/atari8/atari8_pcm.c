@@ -98,6 +98,33 @@ bool atari8_pcm_feed_u16_gain(Atari8Pcm *p, const uint16_t levels[2],
     double gain, int16_t frame[2])
 { return feed_scaled(p,levels,65535u,gain,frame); }
 
+/* Alternate signed input path. Legacy unsigned feeds retain their exact
+ * integer arithmetic above. int32 level * uint32 clock fits signed 64 bits. */
+static int64_t decode_signed_area(uint64_t value)
+{
+    /* Avoid implementation-defined uint64-to-int64 conversion. */
+    return value<=INT64_MAX ? (int64_t)value : -1-(int64_t)(UINT64_MAX-value);
+}
+bool atari8_pcm_feed_s32(Atari8Pcm *p, const int32_t levels[2], int16_t frame[2])
+{
+    uint32_t remaining=p->clock_units-p->phase;
+    if(p->cycle_units<remaining){
+        for(unsigned ch=0;ch<p->channels;++ch)p->area[ch]=(uint64_t)(decode_signed_area(p->area[ch])+(int64_t)levels[ch]*p->cycle_units);
+        p->phase+=p->cycle_units;return false;
+    }
+    uint32_t tail=p->cycle_units-remaining;
+    for(unsigned ch=0;ch<p->channels;++ch){
+        int64_t integral=decode_signed_area(p->area[ch])+(int64_t)levels[ch]*remaining;
+        double x=(double)integral*32767.0/((double)p->clock_units*65535.0);
+        double y=x;
+        if(p->dc_block){y=p->alpha*(p->dc_state[ch]+x-p->previous[ch]);p->previous[ch]=x;p->dc_state[ch]=y;}
+        frame[ch]=signed_sample(y);
+        p->area[ch]=(uint64_t)((int64_t)levels[ch]*tail);
+    }
+    if(p->channels==1)frame[1]=0;
+    p->phase=tail;return true;
+}
+
 /* Original quantized approximation to the hardware transfer curve
  * documented by Avery Lee, Altirra Hardware Reference Manual, E.2.
  * Uniform digital DAC weights for now. Normalize at total level 60;

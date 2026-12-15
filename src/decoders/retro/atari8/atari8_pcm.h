@@ -37,6 +37,11 @@ bool atari8_pcm_feed(Atari8Pcm *p, const uint8_t levels[2], int16_t frame[2]);
 /* Same integrator with unsigned 16-bit normalized input. Do not switch
  * input scale midstream; select a single feed function after init. */
 bool atari8_pcm_feed_u16(Atari8Pcm *p, const uint16_t levels[2], int16_t frame[2]);
+/* Signed normalized levels, 65535 == positive full scale. Allows external
+ * DACs to cancel a positive POKEY level before final S16 clipping. The area
+ * accumulator uses modulo-2^64 storage for this path. Use this feed
+ * consistently from init/reset; do not interleave with unsigned feeds. */
+bool atari8_pcm_feed_s32(Atari8Pcm *p, const int32_t levels[2], int16_t frame[2]);
 /* Presentation gain after integration/DC filtering, before S16 rounding and
  * clipping. Caller supplies a finite positive gain; hardware/filter state is
  * independent of gain. Unity is identical to feed_u16. */

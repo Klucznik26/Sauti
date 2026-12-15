@@ -94,7 +94,7 @@ Atari8SapbResult atari8_sapb_parse(const uint8_t *data, size_t size,
     x.songs = 1;
     unsigned seen = 0, fast = 0, times = 0;
     size_t pos = 5;
-    enum { TYPE=1, INIT=2, PLAYER=4, FAST=8, SONGS=16, DEF=32, STEREO=64, NTSC=128, MUSIC=256 };
+    enum { TYPE=1, INIT=2, PLAYER=4, FAST=8, SONGS=16, DEF=32, STEREO=64, NTSC=128, MUSIC=256, COVOX=512 };
     while (pos < 16384u && pos < size) {
         if (size - pos >= 2 && le16(data + pos) == 0xffffu) {
             x.binary_offset = pos;
@@ -131,6 +131,11 @@ Atari8SapbResult atari8_sapb_parse(const uint8_t *data, size_t size,
             if (bit == INIT) x.init = (uint16_t)v;
             else if (bit == PLAYER) x.player = (uint16_t)v;
             else x.music = (uint16_t)v;
+        } else if (eq(line,k,"COVOX")) {
+            bit=COVOX;
+            if(!num(a,n,16,65535u,&v))return ATARI8_SAPB_BAD_FORMAT;
+            if(v!=0xd600u)return ATARI8_SAPB_UNSUPPORTED;
+            x.covox=true;x.stereo=true;
         } else if (eq(line,k,"FASTPLAY")) {
             bit = FAST;
             if (!num(a,n,10,32767u,&fast) || !fast) return ATARI8_SAPB_BAD_FORMAT;
@@ -226,6 +231,7 @@ Atari8SapbResult atari8_sapb_open_model(Atari8Sapb *s, const uint8_t *data,
     if (!atari8_machine_init(&s->machine,info.ntsc,info.stereo,rate,true,NULL,NULL))
         return s->status = ATARI8_SAPB_UNSUPPORTED;
     s->machine.sap_host_scheduled = true;
+    s->machine.sap_covox=info.covox;
     for (unsigned ch=0;ch<(info.stereo?2u:1u);++ch) {
         s->machine.core.pokey[ch].experimental_stimer=(timing_flags&ATARI8_TIMING_STIMER)!=0;
         s->machine.core.pokey[ch].experimental_slow_irq=(timing_flags&ATARI8_TIMING_SLOW_IRQ)!=0;

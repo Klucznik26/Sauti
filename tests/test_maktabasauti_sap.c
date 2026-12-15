@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include "atari8_codec_read_contract.h"
 #include "sap_gtia_fixture.h"
+#include "sap_covox_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -648,11 +649,52 @@ static void gtia_host(void)
     }
     printf("PASS: public SAP-B/C GTIA adapter: %u configurations, PCM, EOF and exact seeks\n",cases);
 }
+static void covox_host(void)
+{
+    unsigned cases=0;
+    for (unsigned type=0;type<4;++type)
+    for (unsigned dac=0;dac<4;++dac)
+    for (unsigned ntsc=0;ntsc<2;++ntsc)
+    for (unsigned sound=0;sound<2;++sound) {
+        uint8_t data[512];
+        Host h={0}; maktabasauti_host_t host={0};
+        maktabasauti_stream_info_t info; void *state=NULL;
+        int16_t pcm[3840*2],again[97*2]; size_t got=0,total=0; uint64_t actual=0;
+        h.size=sap_covox_fixture(data,"BCDS"[type],dac,ntsc,sound); h.data=data;
+        host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host;
+        host.realloc=realloc_host; host.free=free_host; host.map=map_host; host.option=option_host;
+        CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        CHECK(info.total_frames==3840 && info.channels==2u);
+        memset(data,0,h.size); /* the decoder must own its program image */
+        while (total<3840) {
+            size_t wanted=3840-total<97 ? 3840-total : 97;
+            CHECK(maktabasauti_sap_desc.read(state,pcm+total*info.channels,wanted,&got)==MAKTABASAUTI_OK && got==wanted);
+            total+=got;
+        }
+        CHECK(maktabasauti_sap_desc.read(state,again,97,&got)==MAKTABASAUTI_EOF && got==0);
+        unsigned nonzero=0;
+        for (size_t i=0;i<3840;++i) {
+            unsigned side=(dac==0||dac==3)?0u:1u;
+            nonzero+=pcm[2*i+side]!=0;CHECK(pcm[2*i+1u-side]==0);
+        }
+        CHECK(sound ? nonzero>1920 : nonzero==0);
+        const uint64_t positions[]={0,17,1920,3839,3840};
+        for (unsigned i=0;i<5;++i) {
+            CHECK(maktabasauti_sap_desc.seek(state,positions[i],MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==positions[i]);
+            maktabasauti_result_t r=maktabasauti_sap_desc.read(state,again,97,&got);
+            CHECK(r==(positions[i]==3840 ? MAKTABASAUTI_EOF : MAKTABASAUTI_OK));
+            CHECK(got==(3840-positions[i]<97 ? 3840-positions[i] : 97));
+            CHECK(!memcmp(again,pcm+positions[i]*info.channels,got*info.channels*sizeof(int16_t)));
+        }
+        maktabasauti_sap_desc.close(state); CHECK(h.allocs==h.frees); ++cases;
+    }
+    printf("PASS: public SAP-B/C/D/S COVOX adapter: %u configurations, PCM, EOF and exact seeks\n",cases);
+}
 int main(int argc,char **argv)
 {
     bool files_only=argc>1 && !strcmp(argv[1],"--files-only");
     if (!files_only) {
-    gtia_host();
+    gtia_host(); covox_host();
 #ifdef SAP_TEST_DEFAULT
     default_registry();
 #endif

@@ -28,7 +28,17 @@ static void tick(Atari8Machine *m)
     /* CONSOL bit 3 drives the one-bit speaker (active low) for every
      * executable SAP type. Relative analog gain needs reference testing.
      * Keep the PCM input within its documented 0..60 range. */
-    if (m->nonlinear_mix) {
+    if (m->sap_covox) {
+        int32_t mixed[2]={0,0};
+        for(unsigned ch=0;ch<(m->core.stereo?2u:1u);++ch){
+            int32_t base=m->nonlinear_mix ? atari8_pokey_curve[levels[ch]] : (int32_t)levels[ch]*65535/60;
+            if((m->sap_host_scheduled||m->sap_continuous)&&!(m->console_latch&8u))base+=8738;
+            mixed[ch]=base+m->covox_level[ch];
+        }
+        /* External DACs add after the POKEY curve. Do not clip away a
+         * peak before a negative COVOX contribution can cancel it. */
+        ready=atari8_pcm_feed_s32(&m->pcm,mixed,frame);
+    } else if (m->nonlinear_mix) {
         uint16_t analog[2]={0,0};
         for (unsigned ch=0; ch<(m->core.stereo ? 2u : 1u); ++ch) {
             unsigned value=atari8_pokey_curve[levels[ch]];
@@ -109,6 +119,7 @@ static uint8_t bus_read(void *context, uint16_t a)
         return 0xff;
     if (!io_address(a))
         return m->ram[a];
+    if (m->sap_covox && (a & 0xff00u)==0xd600u) return m->ram[a];
     if ((a & 0xff00u) == 0xd000u) {
         unsigned reg = a & 31u;
         if (reg < 16) return 0; /* no video collisions in headless mode */
@@ -168,6 +179,19 @@ static void bus_write(void *context, uint16_t a, uint8_t value)
         return;
     if (!io_address(a)) {
         m->ram[a] = value;
+        return;
+    }
+    if(m->sap_covox && (a & 0xff00u)==0xd600u){
+        unsigned dac=a&3u,ch=(dac==0u||dac==3u)?0u:1u;
+        ++m->sap_covox_writes;
+        if(m->covox[dac]!=value){
+            ++m->sap_covox_edges;m->covox[dac]=value;
+            int sum=(int)m->covox[ch==0u?0u:1u]+m->covox[ch==0u?3u:2u]-256;
+            /* ASAP's documented delta ratio: 2 units per DAC step versus
+             * a POKEY peak of 1023. Round the normalized sum symmetrically.
+             * This relative gain is not analog hardware calibration. */
+            int scaled=sum*131070;m->covox_level[ch]=(scaled+(scaled<0?-511:511))/1023;
+        }
         return;
     }
     if ((a & 0xff00u) == 0xd000u) {
@@ -308,6 +332,7 @@ bool atari8_machine_init(Atari8Machine *m, bool ntsc, bool stereo,
         return false;
     }
     m->ntsc = ntsc;
+    memset(m->covox,128,sizeof m->covox);
     m->console_latch = 8; /* OS-style idle console */
     /* Virtual XL-style port B with all RAM visible and no peripherals. */
     m->pia_pactl = 0x3c;

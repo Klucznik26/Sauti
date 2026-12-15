@@ -22,7 +22,7 @@ src/decoders/retro/atari8/atari8_sapr.c"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 
 # Deliberate splitting of fixed source/flag lists, as in the RMT suite.
-for test in atari8_cpu atari8_cpu_irq atari8_cpu_nmi atari8_machine atari8_sapb atari8_sapr atari8_sap_gtia; do
+for test in atari8_cpu atari8_cpu_irq atari8_cpu_nmi atari8_machine atari8_sapb atari8_sapr atari8_sap_gtia atari8_sap_covox; do
     "$CC" $flags "tests/test_$test.c" $common -lm -o "$out/$test"
     "$out/$test"
 done
@@ -53,6 +53,10 @@ fi
 "$CC" $flags tests/render_atari8_sapb.c $common -lm -o "$out/sap-render"
 # Optional independent activity/routing oracle; ASAP stays external.
 if [ -n "${SAP_ASAPCONV:-}" ]; then
+    mkdir -p "$out/covox-fixtures"
+    "$out/atari8_sap_covox" "$out/covox-fixtures"
+    "$PYTHON" tests/probe_atari8_sap_covox_reference.py "$out/covox-fixtures" \
+        "$SAP_ASAPCONV" "$out/sap-render" "$out/covox-reference"
     mkdir -p "$out/gtia-fixtures"
     "$out/atari8_sap_gtia" "$out/gtia-fixtures"
     "$PYTHON" tests/probe_atari8_sap_gtia_reference.py "$out/gtia-fixtures" \

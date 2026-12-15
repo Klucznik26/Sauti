@@ -57,6 +57,10 @@ typedef struct {
     uint16_t fault_address;
     bool fault_write, ntsc;
     uint8_t console_latch, fault_value;
+    bool sap_covox; /* Explicit SAP COVOX D600 profile; four mirrored DACs. */
+    uint8_t covox[4]; /* Cold midpoint 128. 0/3 left, 1/2 right. */
+    int32_t covox_level[2]; /* Signed normalized sum, cached on writes. */
+    uint64_t sap_covox_writes,sap_covox_edges;
     /* Set only by SAP host-scheduled playback before guest execution. */
     bool sap_host_scheduled;
     bool nonlinear_mix; /* experimental, selected before output begins */
