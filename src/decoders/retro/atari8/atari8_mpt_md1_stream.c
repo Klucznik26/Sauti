@@ -1,5 +1,6 @@
 #include "atari8_mpt_md1_stream.h"
 #include "atari8_mpt_init.h"
+#include "atari8_mpt_md1_stack.h"
 #include <stdlib.h>
 #include <string.h>
 typedef struct {
@@ -7,6 +8,7 @@ typedef struct {
     Atari8MptMd1Player player;
     Atari8MptPcm audio;
     Atari8MptMd1ZeroPage zero_page;
+    Atari8MptMd1Stack stack;
     uint64_t position;
     Atari8MptResult status;
     bool eof;
@@ -39,6 +41,7 @@ static Atari8MptResult initialize(const Atari8MptMd1Stream *s,Playback *out)
     if(r!=ATARI8_MPT_OK)return r;
     r=atari8_mpt_pcm_open(&next.audio,c->rate,c->ntsc,c->dc_block,c->nonlinear);
     if(r!=ATARI8_MPT_OK)return r;
+    r=atari8_mpt_md1_stack_open(&next.stack,NULL,0xfd);if(r!=ATARI8_MPT_OK)return r;
     const unsigned commands[]={0,3,2,5};
     for(unsigned i=0;i<4;++i){
         unsigned cmd=commands[i];
@@ -55,6 +58,9 @@ static Atari8MptResult initialize(const Atari8MptMd1Stream *s,Playback *out)
         int16_t scratch[256][2];size_t n;
         do{r=atari8_mpt_pcm_read(&next.audio,scratch,256,&n);}while(r==ATARI8_MPT_OK);
         if(r!=ATARI8_MPT_EOF)return r;
+        r=cmd==5?atari8_mpt_md1_stack_sampler(&next.stack,c->init_address,0xffff):
+            atari8_mpt_md1_stack_init_call(&next.stack,cmd,c->init_address,0xffff);
+        if(r!=ATARI8_MPT_OK)return r;
     }
     if(c->first_play_delay>UINT64_MAX-next.audio.cycle)return ATARI8_MPT_LIMIT;
     r=atari8_mpt_md1_run_open(&next.run,&s->bank,c->init_address,next.audio.cycle,
@@ -72,7 +78,9 @@ Atari8MptResult atari8_mpt_md1_stream_open(Atari8MptMd1Stream **out,
        !config->bass.count||config->bass.count>256u||!config->scanlines||config->scanlines>65535u||
        (allocator&&(!allocator->alloc||!allocator->free)))return ATARI8_MPT_BAD_FORMAT;
     if(module->variant!=ATARI8_MPT_MD1)return ATARI8_MPT_UNSUPPORTED;
-    if((uint32_t)config->play_address+0x6cau!=config->init_address||
+    if(config->play_address<0x203u||config->wrapper_address<0x200u||
+       (uint32_t)config->wrapper_address+15u>config->play_address-3u||
+       (uint32_t)config->play_address+0x6cau!=config->init_address||
        (uint32_t)config->init_address+0x13cu>0xf00u||
        (uint32_t)config->bass_low_address+256u>0xf00u||
        (uint32_t)config->bass_high_address+256u>0xf00u)return ATARI8_MPT_UNSUPPORTED;
@@ -107,6 +115,7 @@ static bool read_guest(void *context,uint16_t address,uint64_t cycle,uint8_t *ou
     if(c->guest_read)return c->guest_read(c->guest_context,address,cycle,out);
     if(atari8_mpt_md1_zero_page_read(&g->playback->zero_page,
         &g->playback->run.sampler,address,out))return true;
+    if(atari8_mpt_md1_stack_read(&g->playback->stack,address,out))return true;
     return atari8_mpt_image_read(&g->stream->plan,g->stream->module_image,
         g->stream->bank_image,address,out);
 }
@@ -125,13 +134,19 @@ static Atari8MptResult read_frames(const Atari8MptMd1Stream *s,Playback *p,
         if(*produced==capacity)return ATARI8_MPT_OK;
         if(r==ATARI8_MPT_EOF){
             Atari8MptMd1RunFrame frame;
-            Guest guest={s,p};
-            r=atari8_mpt_md1_run_next(&p->run,&p->player,&p->audio,&c->bass,&profile,
+            Playback next=*p;Guest guest={s,&next};
+            r=atari8_mpt_md1_run_next(&next.run,&next.player,&next.audio,&c->bass,&profile,
                 read_guest,&guest,&frame);
-            if(r==ATARI8_MPT_OK&&frame.is_music)
-                r=atari8_mpt_md1_zero_page_play(&p->zero_page,&p->player,&frame.music.frame);
-            if(r==ATARI8_MPT_EOF){p->eof=true;break;}
+            if(r==ATARI8_MPT_OK){
+                if(frame.is_music){
+                    r=atari8_mpt_md1_zero_page_play(&next.zero_page,&next.player,&frame.music.frame);
+                    if(r==ATARI8_MPT_OK)r=atari8_mpt_md1_stack_play(&next.stack,&p->run.sampler,
+                        &p->player,&frame.music.frame,c->play_address,c->wrapper_address);
+                }else r=atari8_mpt_md1_stack_step(&next.stack,&p->run.sampler,&frame.instruction);
+            }
+            if(r==ATARI8_MPT_EOF){next.eof=true;*p=next;break;}
             if(r!=ATARI8_MPT_OK){p->status=r;return r;}
+            *p=next;
         }
     }
     return ATARI8_MPT_EOF;

@@ -3136,3 +3136,25 @@ z ASan/UBSan/LeakSanitizer. Kontrola kasująca I/V w LSR została odrzucona.
 Pełny zakres, profil i dowody: [plan rodziny MPT](MPT_COMPLETENESS_PLAN.md#md1-pełny-binarny-rejestr-p-przed-własnym-obrazem-stosu--2026-12-15).
 Własny stos, rezydentna pamięć i publiczny adapter MD1 nadal wymagają pracy.
 Wspólne POKEY/PCM, CPU, jądra ASM i ABI nie zmieniły się w tym etapie.
+
+## MD1: własny stos samplera i PLAY — 2026-12-15
+
+<span style="color: #006A4E;">wykonane — własna strona stosu MD1 i jej
+integracja ze strumieniem, 2026-12-15</span>. Model przechowuje 256 bajtów
+oraz SP, obejmuje INIT, K1/J7/J5 i zachowane ślady wrappera/PLAY.
+Odczyty gościa mogą korzystać z własnego stosu; reset i seek odtwarzają
+jego stan. Wymagany prywatny `wrapper_address` jest walidowany. Aktualizacja
+samplera, audio, PLAY, strony zerowej i stosu zatwierdza się wspólnie.
+
+Na każdym torze NASM/portable porównano całe strony i SP po ponad 21 mln
+granic instrukcji/callbacków w trzech grupach, 233472 wymuszone odczyty
+samplera z własnego stosu i 1024 konfiguracje wszystkich akcji/trybów PLAY.
+Dwa adresy wrappera i dodatkowe relokacje playera sprawdzają fizyczne bajty
+powrotów. PCM/reset/seek/EOF nadal przechodzą; regresja MD2 obejmuje też
+jego publiczny adapter. Odbiór z ASan/UBSan/LeakSanitizer, z wykrytą kontrolą
+błędnego PHP. Wzorzec to oryginalny program ASAP na CPU Sauti; pomiary nie
+stanowią dowodu analogowej zgodności ze sprzętem.
+
+[Zakres i dowody rodziny MPT](MPT_COMPLETENESS_PLAN.md#md1-własna-strona-stosu-wrapper-i-odczyty-gościa--2026-12-15).
+Pamięć rezydentna i publiczny adapter MD1 nadal są otwarte. Wspólne
+CPU/POKEY/PCM i ABI pozostają bez zmian.

@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 CC=${CC:-cc}
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1}
 export ASAN_OPTIONS
-out=build/md1-exec-regression-${PORTABLE:-0}
+out=${ATARI8_MPT_MD1_EXEC_OUT:-build/md1-exec-regression-${PORTABLE:-0}}
 mkdir -p "$out"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 objects=""
@@ -16,7 +16,8 @@ for kernel in atari8_cpu_clocks mpt_order mpt_pattern mpt_modulate mpt_envelope 
     esac
     objects="$objects $out/$kernel.o"
 done
-common="src/decoders/retro/atari8/atari8_mpt_md1_stream.c
+common="src/decoders/retro/atari8/atari8_mpt_md1_stack.c
+src/decoders/retro/atari8/atari8_mpt_md1_stream.c
 src/decoders/retro/atari8/atari8_mpt_load.c
 src/decoders/retro/atari8/atari8_mpt_md1_exec.c
 src/decoders/retro/atari8/atari8_mpt_md1_run.c
@@ -37,6 +38,8 @@ src/decoders/retro/atari8/atari8_pcm.c"
 # Intentional splitting supplies fixed source/object/flag lists.
 "$CC" $flags tests/test_atari8_mpt_md1_exec.c $common src/decoders/retro/atari8/atari8_mpt_md1_clock.c $objects -lm -o "$out/unit"
 "$out/unit"
+"$CC" $flags tests/test_atari8_mpt_md1_stack.c $common $objects -lm -o "$out/stack"
+"$out/stack"
 "$CC" $flags tests/test_atari8_mpt_md1_run.c $common $objects -lm -o "$out/run"
 "$out/run"
 "$CC" $flags tests/test_atari8_mpt_md1_stream.c $common $objects -lm -o "$out/stream"
@@ -49,6 +52,10 @@ if [ -n "$reference" ]; then
     "$out/reference" "$reference/mpt.obx" "$reference/mpt.labels"
     "$out/reference" "$reference/mpt.obx" "$reference/mpt.labels" run
     "$out/reference" "$reference/mpt.obx" "$reference/mpt.labels" run-memory
+    "$CC" $flags tests/probe_atari8_mpt_md1_stack_actions.c $common \
+        src/decoders/retro/atari8/atari8_machine.c src/decoders/retro/atari8/atari8_cpu.c \
+        $objects -lm -o "$out/stack-actions-reference"
+    "$out/stack-actions-reference" "$reference/mpt.obx" "$reference/mpt.labels"
     if [ -n "${MPT_MD1_EXEC_MODULE:-}${MPT_MD1_EXEC_BANK:-}" ]; then
         : "${MPT_MD1_EXEC_MODULE:?MD1 module required}" "${MPT_MD1_EXEC_BANK:?D8/D15 bank required}"
         "$out/reference" "$reference/mpt.obx" "$reference/mpt.labels" song \

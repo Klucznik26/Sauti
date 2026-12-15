@@ -4318,3 +4318,61 @@ Nie powtarzano pełnych bramek innych rodzin: wspólne CPU/POKEY/PCM,
 zegary i jądra NASM/portable nie zmieniły się. Przed publiczną integracją
 MD1 pozostają własny stos, rezydentne bajty i patche drivera oraz pozostałe
 fizyczne odczyty gościa; tego etapu nie należy utożsamiać z ich ukończeniem.
+
+## MD1: własna strona stosu, wrapper i odczyty gościa — 2026-12-15
+
+<span style="color: #006A4E;">wykonane — stos prywatnego profilu MD1 i
+integracja ze strumieniem, 2026-12-15</span>. Pamięć rezydentna i publiczny
+adapter MD1 nadal pozostają w toku.
+
+`atari8_mpt_md1_stack` przechowuje wszystkie 256 bajtów `$0100..$01FF`
+i SP. Odtwarza ślady INIT 0/3/2, wejście host-call INIT 5 do pierwszego
+J7, JSR K1 i powroty J7/J5/outer RTS oraz zachowane bajty po całym wrapperze
+PHP/PHA/TXA/PHA/TYA/PHA/JSR–PLAY–restore/RTI. Uwzględnia wewnętrzne
+wywołania przy dekodowaniu wiersza, inicjalizacji instrumentu, akcjach,
+modulacji i filtrze, w kolejności kanałów 3→0. Zakończenie wywołania
+przywraca SP, ale nie zeruje bajtów zapisanych poniżej niego. Stos opisuje
+stan na granicach instrukcji/callbacków, nie pośredni ślad instrukcji PLAY.
+
+Proste operacje przechowywania bajtów, słów, odczytów i śladów powrotów są
+wspólne z MD2 w `atari8_mpt_stack.h`. Każdy tryb zachowuje własną logikę
+wywołań; nie zastąpiono jej ogólnym interpreterem ani kodem ASAP.
+
+Prywatny strumień MD1 inicjalizuje własny zimny stos z zerami i SP=$FD.
+Do `Atari8MptMd1StreamConfig` dodano wymagany `wrapper_address`, np. `$0200`:
+15 bajtów wrappera musi leżeć od `$0200` do PLAY−3, bez nakładania na
+driver. Nie odgaduje się tego adresu. Odczyty gościa bez zewnętrznego
+callbacku korzystają teraz także z własnej strony stosu. Jawny `guest_read`
+zachowuje poprzednie pierwszeństwo i kontrakt czasu życia. Reset/seek
+odtwarzają zimne wejścia i cały stos; nieudany seek zachowuje dotychczasowe
+odtwarzanie. Krok publikuje sampler, PLAY, audio, stronę zerową i stos
+wspólnie; błąd aktualizacji nie zatwierdza częściowego stanu. Nie dodano
+alokacji podczas odczytu ani dodatkowych alokacji podczas otwierania.
+
+Odbiór z ASan/UBSan/LeakSanitizer, dla NASM i portable:
+
+| Kontrola | Wynik i granica dowodu |
+|---|---|
+| Cała strona i SP względem oryginalnego CPU | Na każdy tor: 306 konfiguracji / **11833286 porównań**, 64 konfiguracje własnej niskiej RAM / **3600880 porównań** oraz rzeczywisty prefiks MD1/D15 / **6226456 porównań**. Porównywano wszystkie 256 bajtów i SP po INIT, instrukcji samplera lub całym callbacku PLAY. |
+| Fizyczne wejście samplera | **233472 zgodne stany instrukcji**: wszystkie 256 adresów stosu przez oba miejsca LDA `(ADRS2),Y`, D8/D15, raw/refresh i 114 faz. Oryginalny CPU czyta swój RAM, natywny wykonawca własny stos. Są to wymuszone przypadki fizycznego odczytu, nie deklaracja osiągnięcia każdego adresu przez rzeczywisty utwór. |
+| Zawijanie i błędy | Wszystkie 256 początkowych SP, 65536 odczytów, niezerowy obraz początkowy, INIT/K1/RTS, niepoprawny zakres czasu kroku, uszkodzony adres powrotu i odczyty spoza strony. Błędy zachowują bajty, SP i wyjściowy znacznik. Terminalny profil samplera wymaga powrotu `$FFFF`. |
+| Wewnętrzne ślady PLAY | 1024 konfiguracje / 4096 porównań na każdy tor: cztery kanały × osiem trybów modulacji × osiem akcji × zerowe/niezerowe opóźnienie × filtr. Dodatkowo NASM: te same przypadki po relokacji oryginalnego playera na ORG `$0564` i `$0570`. Test utrzymuje sampler na jawnym checkpointcie; nie jest testem siatki ani PCM. |
+| Wrapper i PCM | Adresy `$0200` i `$02F8` w porównaniach własnej pamięci; także odmowa adresu zerowego, stosu, nakładania na driver i przepełnienia zakresu. Nadal zgodne 2386438 ramek w 306 konfiguracjach callbacków oraz 643352 ramki w 64 konfiguracjach własnej strony zerowej na każdy tor. |
+| Strumień i rzeczywisty moduł | Przeszły porcje, reset/seek/nieudany seek, STOP/TRACK0, EOF, limity, odmowy pamięci i kopiowanie wejść. `barymag.md1`/D15: kontrolowane 1000 PLAY / 962762 zgodne ramki PCM na każdy tor; dalszy LIMIT nie jest naturalnym końcem utworu. |
+| Kontrola negatywna | Wariant zmieniający bit V bajtu zapisanego przez PHP został wykryty: stos `$01F7` zawierał `$74` zamiast `$34`. Odbierana implementacja pozostała niezmieniona. |
+| Regresja MD2 | NASM: oryginalne odczyty strony zerowej/stosu, 256 SP, 266 konfiguracji callbacków, 43 konfiguracje własnego strumienia i 19 publicznego adaptera względem CPU. NASM i portable: własny/publiczny strumień, 10 oryginalnych goldenów, PCM, reset/seek, EOF i limity. |
+
+Referencja: zewnętrzny `mpt.asx` ASAP
+`466f96690aefeb09e51706b793f62a16f87644f0`, wykonywany przez CPU Sauti ze
+wspólnym POKEY/PCM; nie jest to niezależny analogowy renderer ani fizyczny
+pomiar sprzętu. Kod 6502 i muzyka pozostają poza wersjonowanym produktem.
+Wspólne CPU/POKEY/PCM i jądra ASM nie zmieniły się; pełnych bramek pozostałych
+czterech rodzin nie powtarzano. Publiczne ABI pozostaje bez zmian.
+
+Dowody: `build/md1-stack-audit/accepted-{0,1}.log`,
+`{stack,stream,actions}-accepted-{0,1}.log`, `actions-{0564,0570}.log`,
+`md2-regression.log`, `md2-portable.log`, `negative-php.log`,
+`inputs.json` i `tools.json`. Bramka MD1 przyjmuje teraz
+`ATARI8_MPT_MD1_EXEC_OUT` do odseparowania wyników. Otwarty zakres MD1 to
+nadal rezydentny obraz i patche drivera, pozostałe odczyty RAM/I/O oraz
+publiczna integracja, korpus, podutwory i pełny dispatcher.

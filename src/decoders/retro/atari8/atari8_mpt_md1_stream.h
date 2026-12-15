@@ -19,6 +19,7 @@ typedef struct {
     Atari8MptMd1GuestRead guest_read;
     void *guest_context;
     const uint8_t *initial_low_ram; /* Optional 236 bytes for $00..$EB, copied. */
+    uint16_t wrapper_address; /* Explicit 15-byte preserving PLAY wrapper. */
 } Atari8MptMd1StreamConfig;
 /* Private owning stream for the explicit MPT 2.4 MD1 callback profile.
  * Copies/canonicalizes parsed module, bank and bass tables. Original images
@@ -30,13 +31,16 @@ typedef struct {
  * and scanlines (1..65535) is explicit, also on NTSC.
  * With no guest_read callback, cold MD1 zero page is owned: $00..$EB
  * copies initial_low_ram (or zero on cold start); $EC..$FF follows PLAY
- * and the live sampler. Complete owned module payload/bank images also
+ * and the live sampler. The complete cold stack page and SP are owned:
+ * INIT, sampler JSR/RTS and wrapper/PLAY update its physical bytes.
+ * wrapper_address must be >=$0200 and its 15 bytes below PLAY-3.
+ * Complete owned module payload/bank images also
  * supply physical reads (including bank header/trailing bytes). Other
  * addresses remain unsupported.
  * An explicit guest_read overrides this profile, with the old pure,
  * deterministic (context,address,absolute cycle) contract. Its context
  * and allocator context must outlive the stream, also during reset/seek.
- * Stack, driver code and I/O RAM are not reconstructed; missing addresses
+ * Driver code and I/O RAM are not reconstructed; missing addresses
  * are never silently zero-filled. Inputs/output must not alias. Open failures leave
  * *out unchanged; allocation failure is LIMIT. NULL allocator uses malloc.
  */

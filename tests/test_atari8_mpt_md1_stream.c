@@ -17,7 +17,7 @@ static Atari8MptMd1StreamConfig config(void)
     static uint8_t low[256],high[256];for(unsigned i=0;i<256;++i){low[i]=(uint8_t)(i+1u);high[i]=(uint8_t)(255u-i);}
     Atari8MptMd1StreamConfig c={0};c.bass=(Atari8MptBassTable){low,high,256};
     c.call_limit=64;c.first_play_delay=17;c.rate=48000;c.scanlines=312;c.init_address=0xbcd;
-    c.play_address=0x503;c.bass_low_address=0x9ff;c.bass_high_address=0xaff;c.dc_block=true;c.guest_read=guest;return c;
+    c.play_address=0x503;c.wrapper_address=0x200;c.bass_low_address=0x9ff;c.bass_high_address=0xaff;c.dc_block=true;c.guest_read=guest;return c;
 }
 static size_t render(Atari8MptMd1Stream *s,int16_t (*pcm)[2],size_t chunk,Atari8MptResult expected)
 {
@@ -96,6 +96,11 @@ int main(void)
     c=config();c.first_play_delay=UINT64_MAX;s=NULL;
     CHECK(atari8_mpt_md1_stream_open(&s,&module,&bank,&c,NULL)==ATARI8_MPT_LIMIT&&!s);
     c=config();c.init_address++;CHECK(atari8_mpt_md1_stream_open(&s,&module,&bank,&c,NULL)==ATARI8_MPT_UNSUPPORTED&&!s);
+    const uint16_t bad_wrappers[]={0,0x1ff,0x4f2,0xffff};
+    for(unsigned i=0;i<sizeof bad_wrappers/sizeof bad_wrappers[0];++i){
+        c=config();c.wrapper_address=bad_wrappers[i];
+        CHECK(atari8_mpt_md1_stream_open(&s,&module,&bank,&c,NULL)==ATARI8_MPT_UNSUPPORTED&&!s);
+    }
     const uint8_t row[]={0x7f,1,0xfe},*patterns[]={row,row,row,row};
     const size_t sizes[]={sizeof row,sizeof row,sizeof row,sizeof row};
     const uint8_t tracks[4][8]={{0,0,0,0,0,0,0,0},{1,0,1,0,1,0,1,0},

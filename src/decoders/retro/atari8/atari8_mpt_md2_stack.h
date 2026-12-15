@@ -1,7 +1,8 @@
 #ifndef ATARI8_MPT_MD2_STACK_H
 #define ATARI8_MPT_MD2_STACK_H
 #include "atari8_mpt_md2_run.h"
-typedef struct {uint8_t bytes[256],sp;} Atari8MptMd2Stack;
+#include "atari8_mpt_stack.h"
+typedef Atari8MptStack Atari8MptMd2Stack;
 /* Private original MPT 2.4 stack history at instruction/callback boundaries.
  * Explicit initial stack image; NULL selects a defined zero cold image.
  * This does not initialize the CPU or invent the host's calling convention. */

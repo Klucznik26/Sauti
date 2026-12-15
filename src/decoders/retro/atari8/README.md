@@ -7784,3 +7784,24 @@ ASan/UBSan/LeakSanitizer pass on both paths. A mutant losing I/V in LSR
 while retaining valid U is detected by the independent original-CPU probe.
 Owned stack/resident memory and public MD1 integration remain unfinished.
 See the [MPT evidence and limits](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-pełny-binarny-rejestr-p-przed-własnym-obrazem-stosu--2026-12-15).
+
+### MD1 owned stack and preserving PLAY wrapper — 2026-12-15
+
+The private MD1 stream now owns all 256 stack bytes and SP. Native INIT,
+K1/J7/J5 JSR/RTS and complete preserving PLAY calls update the retained
+physical bytes, including nested instrument/action/modulation calls.
+Read/seek/reset preserve the stack with audio and guest workspace; instruction
+and PLAY updates commit together. The explicit `wrapper_address` is required
+in private stream configuration (15 bytes, >=$0200, below PLAY-3).
+An external guest-read callback retains its existing override contract.
+MD1/MD2 share byte-storage helpers while retaining separate driver semantics.
+
+Both NASM and portable pass whole-page/SP comparison against the original
+program at over 21 million instruction/callback boundaries across three
+groups, 233472 forced physical stack-load states and 1024 PLAY action/mode
+configurations. Additional NASM action tests cover ORG $0564/$0570.
+PCM/seek/reset/end tests and the bounded 1000-PLAY real MD1/D15 prefix still
+match. ASan/UBSan/LeakSanitizer pass; an altered PHP status byte is detected.
+Shared storage also passes MD2 private/public regression tests.
+Resident driver bytes/patches, remaining guest memory and public MD1
+integration remain unfinished. See [MPT evidence and limits](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-własna-strona-stosu-wrapper-i-odczyty-gościa--2026-12-15).
