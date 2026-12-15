@@ -19,7 +19,8 @@ for kernel in atari8_cpu_clocks mpt_order mpt_pattern mpt_modulate mpt_envelope 
     esac
     objects="$objects $out/$kernel.o"
 done
-common="src/decoders/retro/atari8/atari8_mpt_md2_run.c
+common="src/decoders/retro/atari8/atari8_mpt_resident.c
+src/decoders/retro/atari8/atari8_mpt_md2_run.c
 src/decoders/retro/atari8/atari8_mpt_md2_stream.c
 src/decoders/retro/atari8/atari8_mpt_load.c
 src/decoders/retro/atari8/atari8_mpt_md2_resident.c

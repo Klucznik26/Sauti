@@ -1,6 +1,14 @@
 #ifndef MPT_MD1_FIXTURE_H
 #define MPT_MD1_FIXTURE_H
 #include "mpt_sequence_fixture.h"
+/* Synthetic storage/ownership fixture, not an executable driver. The
+ * external oracle supplies real cold bytes for behavioral validation. */
+static inline void mpt_md1_fixture_resident(uint8_t cold[0x920],uint16_t play)
+{
+    for(unsigned i=0;i<0x920;++i)cold[i]=(uint8_t)(i*37u+11u);
+    uint16_t init=(uint16_t)(play+0x6cau);
+    cold[0]=0x4c;cold[1]=(uint8_t)init;cold[2]=(uint8_t)(init>>8);cold[3]=0xad;
+}
 static inline size_t mpt_md1_fixture_music(uint8_t p[4096])
 {
     const uint8_t row[]={0xfe},*patterns[]={row,row,row,row};

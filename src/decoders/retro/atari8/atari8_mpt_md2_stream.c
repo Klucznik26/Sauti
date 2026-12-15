@@ -113,10 +113,7 @@ static bool read_guest(void *context,uint16_t a,uint64_t cycle,uint8_t *value)
     if(atari8_mpt_md2_zero_page_read(&p->zero_page,&p->run.sampler,a,value)||
        atari8_mpt_md2_stack_read(&p->stack,a,value)||atari8_mpt_md2_resident_read(&p->resident,&p->run.sampler,a,value)||
        atari8_mpt_image_read(&s->plan,s->module_image,s->bank_image,a,value))return true;
-    if(a>=s->config.wrapper_address&&(unsigned)(a-s->config.wrapper_address)<15u){
-        const uint8_t wrapper[]={0x08,0x48,0x8a,0x48,0x98,0x48,0x20,(uint8_t)s->config.play_address,(uint8_t)(s->config.play_address>>8),0x68,0xa8,0x68,0xaa,0x68,0x40};
-        *value=wrapper[a-s->config.wrapper_address];return true;
-    }
+    if(atari8_mpt_wrapper_read(s->config.play_address,s->config.wrapper_address,a,value))return true;
     switch(a&0xff1fu){
     case 0xd014:*value=s->config.ntsc?15:1;break;
     case 0xd01f:*value=7;break;

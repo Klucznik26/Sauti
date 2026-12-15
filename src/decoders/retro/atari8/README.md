@@ -7805,3 +7805,26 @@ match. ASan/UBSan/LeakSanitizer pass; an altered PHP status byte is detected.
 Shared storage also passes MD2 private/public regression tests.
 Resident driver bytes/patches, remaining guest memory and public MD1
 integration remain unfinished. See [MPT evidence and limits](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-własna-strona-stosu-wrapper-i-odczyty-gościa--2026-12-15).
+
+### MD1 owned resident image — 2026-12-15
+
+The private MD1 stream accepts an optional explicit 2336-byte cold resident
+image at PLAY-3, copies it and projects original INIT/PLAY state. MD1 and MD2
+share the layout projection; MD1 retains four-channel instrument pointers,
+sample ownership, D8/D15 WSYNC/NOP patches and instruction-owned live fields.
+The channel-2 decoder also updates the volume-table operand in MD1, even
+though MD1 does not run the paired melody. This side effect is now included.
+Resident mode requires matching physical 256-byte bass tables/addresses.
+NULL/0 retains the profile without a resident image. Reset/seek own the cold
+resources; missing RAM/I/O remains unsupported. No external code is executed.
+
+Both NASM and portable pass whole-image comparison after INIT/PLAY,
+2130432 forced resident-load states, 1024 action/mode configurations and
+existing PCM/end/reset/seek tests. Additional NASM profiles cover ORG
+$0564/$0570. Observed real prefixes did not naturally read the resident
+range; forced vectors check that input path. Freed cold/bass resources,
+three allocation failures and malformed profiles are covered. Omitting the
+MD1 volume-operand patch is detected by the original CPU oracle.
+MD2 private/public regression and the main MPT/MPD registry pass with
+ASan/UBSan/LeakSanitizer. Public MD1, remaining RAM/I/O, dispatcher and
+broader corpus coverage remain open. See [MPT evidence and limits](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-własny-obraz-rezydentny-i-wspólna-projekcja-md1md2--2026-12-15).

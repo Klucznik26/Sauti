@@ -3158,3 +3158,25 @@ stanowią dowodu analogowej zgodności ze sprzętem.
 [Zakres i dowody rodziny MPT](MPT_COMPLETENESS_PLAN.md#md1-własna-strona-stosu-wrapper-i-odczyty-gościa--2026-12-15).
 Pamięć rezydentna i publiczny adapter MD1 nadal są otwarte. Wspólne
 CPU/POKEY/PCM i ABI pozostają bez zmian.
+
+## MD1: pamięć rezydentna drivera — 2026-12-15
+
+<span style="color: #006A4E;">wykonane — jawny własny obraz rezydentny
+MD1, 2026-12-15</span>. Wspólna projekcja MPT 2.4 obsługuje MD1/MD2,
+a osobne reguły MD1 obejmują cztery instrumenty, właściciela próbki,
+patche D8/D15 i pola zmieniane przez sampler. Odczyty gościa korzystają
+z własnej kopii obrazu oraz bajtów jawnego wrappera. Reset/seek odtwarzają własne zasoby, a aktualizacje
+pamięci, PLAY i PCM zatwierdzają się wspólnie. Nie zmieniono publicznego ABI.
+
+Na każdym torze NASM/portable sprawdzono 2336 bajtów po INIT/PLAY w trzech
+grupach oraz 2130432 wymuszone odczyty samplera ze wszystkich adresów.
+1024 konfiguracje akcji/trybów i dodatkowe relokacje porównują cały obraz
+z oryginalnym CPU. Przeszły PCM, własność zwalnianych zasobów, reset/seek,
+EOF/limity, sanitizery oraz regresja MD2 i głównej biblioteki MPT/MPD.
+W badanych prefiksach nie wystąpiły naturalne odczyty z rezydencji; ścieżkę
+wejściową sprawdzają osobne wymuszone wektory. Wykryto też negatywną kontrolę
+pomijającą operand aktualizowany przez PLAY także w MD1.
+
+[Zakres i dowody](MPT_COMPLETENESS_PLAN.md#md1-własny-obraz-rezydentny-i-wspólna-projekcja-md1md2--2026-12-15).
+Pozostałe RAM/I/O, publiczny MD1, pełny dispatcher i szerszy korpus wciąż
+wymagają pracy; to nie zamyka celu pięciu rodzin.

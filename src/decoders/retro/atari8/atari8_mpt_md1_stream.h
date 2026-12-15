@@ -20,6 +20,8 @@ typedef struct {
     void *guest_context;
     const uint8_t *initial_low_ram; /* Optional 236 bytes for $00..$EB, copied. */
     uint16_t wrapper_address; /* Explicit 15-byte preserving PLAY wrapper. */
+    const uint8_t *resident; /* Optional cold [PLAY-3, PLAY-3+$920), copied. */
+    size_t resident_size;
 } Atari8MptMd1StreamConfig;
 /* Private owning stream for the explicit MPT 2.4 MD1 callback profile.
  * Copies/canonicalizes parsed module, bank and bass tables. Original images
@@ -40,7 +42,11 @@ typedef struct {
  * An explicit guest_read overrides this profile, with the old pure,
  * deterministic (context,address,absolute cycle) contract. Its context
  * and allocator context must outlive the stream, also during reset/seek.
- * Driver code and I/O RAM are not reconstructed; missing addresses
+ * Optional resident bytes enable owned original-layout driver memory and
+ * patches. Bass must then match its physical 256-byte tables and addresses.
+ * An absent image preserves the legacy callback-only resident profile.
+ * Explicit wrapper bytes are available in either profile. I/O RAM and
+ * addresses outside the owned images are not reconstructed; missing addresses
  * are never silently zero-filled. Inputs/output must not alias. Open failures leave
  * *out unchanged; allocation failure is LIMIT. NULL allocator uses malloc.
  */

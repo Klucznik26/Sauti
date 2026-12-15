@@ -1,8 +1,9 @@
 #ifndef ATARI8_MPT_MD2_RESIDENT_H
 #define ATARI8_MPT_MD2_RESIDENT_H
 #include "atari8_mpt_md2_run.h"
-#define ATARI8_MPT_MD2_RESIDENT_SIZE 0x920u
-typedef struct {uint8_t bytes[ATARI8_MPT_MD2_RESIDENT_SIZE];uint16_t address;} Atari8MptMd2Resident;
+#include "atari8_mpt_resident.h"
+#define ATARI8_MPT_MD2_RESIDENT_SIZE ATARI8_MPT_RESIDENT_SIZE
+typedef Atari8MptResident Atari8MptMd2Resident;
 /* Private original MPT 2.4 resident-memory profile, not a CPU interpreter.
  * Supply the explicit cold image [PLAY-3, PLAY-3+$920), including declared
  * initial workspace. No driver binary/tables are bundled or synthesized.

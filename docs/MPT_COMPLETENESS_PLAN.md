@@ -4376,3 +4376,61 @@ Dowody: `build/md1-stack-audit/accepted-{0,1}.log`,
 `ATARI8_MPT_MD1_EXEC_OUT` do odseparowania wyników. Otwarty zakres MD1 to
 nadal rezydentny obraz i patche drivera, pozostałe odczyty RAM/I/O oraz
 publiczna integracja, korpus, podutwory i pełny dispatcher.
+
+## MD1: własny obraz rezydentny i wspólna projekcja MD1/MD2 — 2026-12-15
+
+<span style="color: #006A4E;">wykonane — pamięć rezydentna prywatnego
+profilu MD1 i integracja ze strumieniem, 2026-12-15</span>. Pozostałe RAM/I/O,
+publiczny adapter, pełny dispatcher i szerszy korpus pozostają w toku.
+
+`atari8_mpt_resident` współdzieli układ oryginalnego MPT 2.4 między MD1 i
+MD2. Przyjmuje jawny zimny obraz 2336 B od PLAY−3, kopiuje go i projektuje
+INIT oraz zakończone PLAY. Nie zawiera drivera ani nie wykonuje dostarczonych
+bajtów jako kodu. Sprawdza podstawową sygnaturę/adres INIT, nie dowolną
+zgodność binarną z MPT 2.4. Osobne adaptery zachowują różnice trybów.
+
+Dla MD1 model obejmuje cztery kanały instrumentów, rzeczywiste aktywne
+wskaźniki po wyzwoleniu/anulowaniu próbki, jej właściciela, zmienne robocze,
+patche dekodera, akcji i modulacji oraz sześć bajtów WSYNC/NOP dla D8/D15.
+WSKSMP/CZYSMP/TYPSMP są odczytywane z bieżącego samplera, także między
+instrukcjami. Pełne porównanie wykryło dodatkowy wymagany efekt PLAY:
+operand VOLSMP jest aktualizowany przez dekodowanie kanału 2 także w MD1,
+mimo że ten tryb nie wykonuje pętli melodii MD2. Zostało to odwzorowane.
+
+Prywatny `Atari8MptMd1StreamConfig` ma opcjonalne `resident/resident_size`.
+Para NULL/0 zachowuje profil bez obrazu; podany obraz musi mieć dokładnie
+2336 B, nie nakładać się na moduł/bank i odpowiadać adresowi PLAY. W tym
+trybie wymagane są fizyczne 256-bajtowe tablice basu i ich adresy zgodne z
+obrazem (`PLAY+$4C3` / `PLAY+$502`). Zimne bajty są kopiowane podczas open;
+aktywne strumienie, reset i seek nie odczytują później zasobów wywołującego.
+Nie dodano alokacji ponad dotychczasowe trzy ani alokacji podczas read.
+Obraz rezydentny zatwierdza się wspólnie z PLAY, audio, stroną zerową i
+stosem. Jawny callback gościa zachowuje dotychczasowe pierwszeństwo.
+
+Oba strumienie korzystają też ze wspólnego odczytu 15 bajtów zadeklarowanego
+wrappera. Pozostałe nieopisane adresy MD1 nadal są nieobsługiwane; nie
+uzupełniano ich fikcyjnymi zerami. Rozszerzenie prywatnej konfiguracji nie
+zmienia publicznego ABI i nie rejestruje automatycznie nowego kodeka.
+
+Odbiór z ASan/UBSan/LeakSanitizer:
+
+| Kontrola | Wynik i granica dowodu |
+|---|---|
+| Obraz wobec oryginalnego CPU | Na każdy tor NASM/portable: 306 konfiguracji / **5508 pełnych porównań 2336 B** po INIT/PLAY; 64 konfiguracje własnej niskiej RAM / **1152 porównania**; rzeczywisty prefiks MD1/D15 / **1001 porównań**. Trzy pola samplera sprawdzano także po każdej instrukcji. |
+| Fizyczne wejście samplera | **2130432 identyczne stany instrukcji** na każdy tor: wszystkie 2336 adresów przez oba miejsca LDA `(ADRS2),Y`, D8/D15, raw/refresh i 114 faz. Oryginalny CPU czyta swój RAM, wykonawca natywny własny obraz. To wymuszone wektory; w badanych prefiksach utworów licznik naturalnych odczytów z rezydencji pozostał zerowy. |
+| Akcje i relokacja | 1024 konfiguracje / 4096 porównań całego obrazu i stosu na każdy tor: cztery kanały, osiem trybów/akcji, opóźnienie i filtr. Dodatkowo NASM ORG $0564/$0570. W izolowanej próbie akcji RANDOM jest maskowany zerem; niezerowe maski mają osobny czasowany wzorzec z własnym RANDOM w bramce callbacków. |
+| Własność i błędy zasobów | Osiem konfiguracji D8/D15 × PAL/NTSC × raw/refresh: po open zwalniano wejściowy obraz wraz z tablicami basu i kasowano konfigurację. Dwa strumienie, reset/seek/EOF i odmowy wszystkich trzech alokacji przeszły. Błędne rozmiary, adres/tablice i sygnatura są odrzucane bez częściowego wyniku. Syntetyczny obraz służy wyłącznie testowi kontraktu; wzorzec zachowania korzysta z rzeczywistych bajtów oryginalnego programu. |
+| PCM i końce | Nadal zgodne 2386438 ramek w 306 konfiguracjach callbacków oraz 643352 ramki w 64 konfiguracjach własnej pamięci. `barymag.md1`/D15: 1000 PLAY / 962762 zgodne ramki; dalszy LIMIT nie jest naturalnym końcem utworu. Przeszły też dotychczasowe seek/reset, STOP/TRACK0 i późne błędy prywatnego strumienia. |
+| Kontrola negatywna | Pominięcie zmiany operandu kanału 2 zostało wykryte na $0DA1: $45 zamiast $35. Odbierana implementacja pozostała niezmieniona. |
+| MD2 i biblioteka | NASM: oryginalne odczyty stosu/ZP, 256 SP, 266 konfiguracji callbacków, 43 własnego i 19 publicznego strumienia. NASM/portable: własny/publiczny MD2, PCM i 10 goldenów. Główna biblioteka skompilowała wspólny moduł; domyślny rejestr MPT/MPD przeszedł także z sanitizerami. |
+
+Referencja: `6502/mpt.asx` ASAP
+`466f96690aefeb09e51706b793f62a16f87644f0`, zewnętrzne profile XASM ORG
+$0500/$0564/$0570. Kod oryginalny wykonuje CPU Sauti ze wspólnym POKEY/PCM;
+nie jest to niezależny analogowy renderer ani fizyczny pomiar sprzętu.
+Wspólne CPU/POKEY/PCM i jądra ASM nie zmieniły się; pełnych bramek innych
+czterech rodzin nie powtarzano. Muzyka, banki i driver nie są dołączane.
+
+Dowody: `build/md1-resident-audit/accepted-{0,1}.log`,
+`actions-{0564,0570}.log`, `md2-{0,1}.log`, `negative-operand.log`,
+`main-{build,accepted}.log`, `inputs.json` i `tools.json`.

@@ -1,4 +1,5 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_md1_stream.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_md1_resident.h"
 #include "mpt_md1_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -141,6 +142,37 @@ int main(void)
     }
     CHECK(seed_sensitive>0);
     printf("PASS: owned MD1 zero page: %u configurations, %llu frames; D8/D15, PAL/NTSC, raw/refresh, copied nonzero low RAM, live workspace, STOP, chunks/reset/seek/EOF; %u seed-sensitive cases\n",owned_cases,(unsigned long long)owned_frames,seed_sensitive);
+    unsigned resident_cases=0;
+    for(unsigned d15=0;d15<2;++d15)for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned refresh=0;refresh<2;++refresh){
+        uint8_t *cold=malloc(ATARI8_MPT_MD1_RESIDENT_SIZE);CHECK(cold);mpt_md1_fixture_resident(cold,0x503);
+        ms=mpt_md1_control_music(music,false);bs=mpt_md1_fixture_bank(bytes,2);
+        CHECK(atari8_mpt_parse(music,ms,ATARI8_MPT_MD1,&module)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_bank_parse(bytes,bs,d15?ATARI8_MPT_D15:ATARI8_MPT_D8,&bank)==ATARI8_MPT_OK);
+        c=config();c.guest_read=NULL;c.ntsc=ntsc!=0;c.refresh=refresh!=0;c.scanlines=37;c.first_play_delay=74;
+        c.resident=cold;c.resident_size=ATARI8_MPT_MD1_RESIDENT_SIZE;
+        c.bass=(Atari8MptBassTable){cold+0x4c6,cold+0x505,256};c.bass_low_address=0x9c6;c.bass_high_address=0xa05;
+        s=NULL;Atari8MptMd1StreamConfig bad=c;--bad.resident_size;
+        CHECK(atari8_mpt_md1_stream_open(&s,&module,&bank,&bad,NULL)==ATARI8_MPT_BAD_FORMAT&&!s);
+        bad=c;bad.resident=NULL;
+        CHECK(atari8_mpt_md1_stream_open(&s,&module,&bank,&bad,NULL)==ATARI8_MPT_BAD_FORMAT&&!s);
+        bad=c;bad.bass_low_address++;
+        CHECK(atari8_mpt_md1_stream_open(&s,&module,&bank,&bad,NULL)==ATARI8_MPT_UNSUPPORTED&&!s);
+        bad=c;bad.bass.low=c.bass.high;
+        CHECK(atari8_mpt_md1_stream_open(&s,&module,&bank,&bad,NULL)==ATARI8_MPT_UNSUPPORTED&&!s);
+        for(unsigned fail=1;fail<=3;++fail){Alloc counters={0,fail,0};Atari8MptMd1Allocator allocator={&counters,allocate,release};
+            CHECK(atari8_mpt_md1_stream_open(&s,&module,&bank,&c,&allocator)==ATARI8_MPT_LIMIT&&!s&&!counters.live);}
+        Atari8MptMd1Stream *other=NULL;
+        CHECK(atari8_mpt_md1_stream_open(&s,&module,&bank,&c,NULL)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_md1_stream_open(&other,&module,&bank,&c,NULL)==ATARI8_MPT_OK);
+        free(cold);memset(&c,0,sizeof c);
+        length=render(s,a,37,ATARI8_MPT_EOF);CHECK(length>0);
+        CHECK(render(other,b,1,ATARI8_MPT_EOF)==length&&!memcmp(a,b,length*sizeof *a));
+        CHECK(atari8_mpt_md1_stream_reset(s)==ATARI8_MPT_OK&&render(s,b,37,ATARI8_MPT_EOF)==length&&!memcmp(a,b,length*sizeof *a));
+        compare_seek(s,(const int16_t (*)[2])a,length,length/2);compare_seek(s,(const int16_t (*)[2])a,length,length);
+        CHECK(atari8_mpt_md1_stream_seek(s,length+1)==ATARI8_MPT_OUT_OF_RANGE&&atari8_mpt_md1_stream_tell(s)==length);
+        atari8_mpt_md1_stream_close(s);atari8_mpt_md1_stream_close(other);++resident_cases;
+    }
+    printf("PASS: owned MD1 resident: %u configurations, freed cold/bass/config resources, two instances, reset/seek/EOF, shape/table/address and allocation failures\n",resident_cases);
     Atari8MptMd1ZeroPage page,previous;Atari8MptMd1Exec sampler={0};uint8_t marker=0x5a;
     CHECK(atari8_mpt_md1_zero_page_open(&page,NULL,0x8fe0)==ATARI8_MPT_OK);
     previous=page;
