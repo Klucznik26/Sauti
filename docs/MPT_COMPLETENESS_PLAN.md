@@ -4271,3 +4271,50 @@ wejść pozostają samodzielne testy MD2 oraz nowy test publicznego adaptera.
 Nadal wymagane są domyślny profil/dispatcher, szerszy korpus i podutwory MD2
 oraz dokończenie pamięci i publicznego odtwarzacza MD1/D8/D15. Ten etap nie
 zamyka celu pięciu rodzin.
+
+## MD1: pełny binarny rejestr P przed własnym obrazem stosu — 2026-12-15
+
+<span style="color: #006A4E;">wykonane — zachowanie pełnego binarnego P
+w prywatnym wykonawcy MD1, 2026-12-15</span>. Publiczny adapter MD1 i pełna
+pamięć gościa pozostają w toku.
+
+Dotychczasowy wykonawca J7/K1 przechowywał wyłącznie N/Z/C, wystarczające
+do swoich rozgałęzień. Odtworzenie fizycznych bajtów stosu wrappera
+PHP/PHA/JSR wymaga również rzeczywistych I/V/U. Wykonawca zachowuje teraz
+pełny P w jawnym profilu binarnym: U ustawione, B/D wyzerowane, I i V
+zachowywane przez instrukcje, które ich nie zmieniają. Aktualizacja N/Z oraz
+LSR nie kasuje pozostałych bitów. CMP nadal zmienia wyłącznie N/Z/C.
+
+Kanoniczny zimny profil INIT 5 zaczyna J7 z P=$24 dla D8 i $25 dla D15.
+Wywołujący korzystający z innego znanego I/V może ustawić je w prywatnym
+stanie przed wykonaniem. Nie jest to obsługa trybu dziesiętnego ani
+wykrywanie dowolnego historycznego dispatchera. Wcześniejszy częściowy zapis
+N/Z/C bez U jest teraz odrzucany. Prywatna struktura zachowuje układ;
+wspólne ABI biblioteki i publiczne kodeki pozostają bez zmian.
+
+Końcowy odbiór, osobno NASM i portable, z ASan/UBSan/LeakSanitizer:
+
+| Kontrola | Wynik na każdy tor |
+|---|---|
+| Kontrakt P | Wszystkie 256 bajtów: 32 poprawne stany binarne zachowane przez NOP, 224 niepoprawne odrzucone atomowo. |
+| Instrukcje oryginalnego programu | **122880 identycznych stanów** PC/A/X/Y/P, cyklu i pól RAM: 11 pozycji instrukcji, wszystkie 32 poprawne wejściowe P, wszystkie wartości bajtu i pięć operandów CMP. Oczekiwane flagi wylicza CPU wykonujący oryginalne instrukcje, nie skopiowana formuła testowa. |
+| Ciągły sampler | 456 konfiguracji D8/D15, raw/refresh i wszystkich 114 faz; **9122280 instrukcji**, 293664 identyczne zbocza DAC i 2280 jawnych callbacków. Dotychczasowa maska N/Z/C we wzorcu została usunięta: porównywany jest cały P. |
+| Siatka PLAY i PCM | 306 konfiguracji, 5202 PLAY, **2386438 identycznych ramek PCM**; także 64 konfiguracje własnej strony zerowej / 643352 identyczne ramki. Obejmuje zachowanie pełnego P po powrocie z wrappera, PAL/exact NTSC, D8/D15 i granice odświeżania. |
+| Własny strumień | Przeszły dotychczasowe 16 konfiguracji / 137859 ramek oraz 32 konfiguracje zimnej niskiej RAM / 319300 ramek: porcje, reset/seek, STOP/TRACK0, EOF, limity, odmowy pamięci i zachowanie po błędzie. To regresja prywatnego strumienia, nie publiczny adapter. |
+| Rzeczywisty moduł | `barymag.md1` + `barymag.d15`, PAL, refresh, 48 kHz: kontrolowany prefiks 1000 PLAY i **962762 identyczne ramki PCM**. Dalej test oczekuje LIMIT; nie jest to dowód naturalnego końca całego nagrania. |
+| Kontrola negatywna | Wariant kasujący I/V w LSR przy zachowaniu poprawnego binarnego U został odrzucony. Stan $22 zamiast $26 wykryto w wektorze 16384; odbierana wersja nie była modyfikowana. |
+
+Referencją jest zewnętrzny `6502/mpt.asx` ASAP
+`466f96690aefeb09e51706b793f62a16f87644f0`, ORG $0500, SHA-256 OBX
+`f77c242313282af0383be8887a2cbea4b7f2a4560c1e65f95da31b6c8a9cb4ab`.
+Oryginalny program wykonuje silnik 6502 Sauti ze wspólnym POKEY/PCM.
+Dowodzi to zgodności z programem w jawnym profilu; nie jest niezależnym
+pomiarem analogowego POKEY ani pełnym dispatcherem ASAP. Kod playera,
+muzyka i bank nie są dołączane do produktu.
+
+Dowody: `build/md1-flags-audit/accepted-{0,1}.log`, `real-0.log`,
+`negative-flags.log`, `inputs.json` (105 wejść) i `tools.json`.
+Nie powtarzano pełnych bramek innych rodzin: wspólne CPU/POKEY/PCM,
+zegary i jądra NASM/portable nie zmieniły się. Przed publiczną integracją
+MD1 pozostają własny stos, rezydentne bajty i patche drivera oraz pozostałe
+fizyczne odczyty gościa; tego etapu nie należy utożsamiać z ich ukończeniem.

@@ -7,7 +7,9 @@
  * Complete D8/D15 J7 and K1 paths, including page tails and inactive polling.
  * The bank is immutable and borrowed. Missing physical reads require a pure
  * guest callback; NULL never supplies fabricated RAM. No CPU/ROM import.
- * Flags retain only N/Z/C, the flags used by this sampler. PLAY must preserve
+ * Flags retain full binary-mode P (U set, B/D clear). Cold INIT 5 uses
+ * P=$24 for D8 / $25 for D15; a caller with another known I/V state
+ * must set it explicitly before execution. PLAY must preserve
  * A/X/Y/flags/PC; trigger/cancel/stop update the shared driver RAM separately.
  * pause advances host-owned callback time without executing the sampler and
  * keeps pending WSYNC windows. All failures preserve state and output;

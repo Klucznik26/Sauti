@@ -7766,3 +7766,21 @@ this distinction (768 additional exact snapshots). Firstie's explicit entry
 nonzero channel volume. It must not be dropped just to match ASAP's count.
 These are register observations, not bit-exact PCM or hardware validation.
 See the [full evidence and open cases](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmt-niezależne-mapy-wejść-asap-i-pełny-korpus--2026-12-15).
+
+### MD1 full binary P before owned stack memory — 2026-12-15
+
+The private J7/K1 executor now retains full binary-mode P instead of only
+N/Z/C. Loads, CMP, shifts and index updates preserve unrelated I/V/U;
+canonical INIT 5 starts with P=$24/$25 for D8/D15. U must be set and B/D
+clear; a caller with another known I/V state sets it explicitly before
+execution. Invalid states are rejected atomically. No public ABI changes.
+
+Both NASM and portable pass 122880 exact original-opcode flag vectors,
+456 continuous sampler configurations / 9122280 instructions, and 306
+callback configurations / 2386438 exact PCM frames. Existing owning-stream
+reset/seek/end/limit tests pass. The real barymag.md1/D15 prefix matches
+for 1000 PLAY calls / 962762 frames; this is a bounded prefix, not its EOF.
+ASan/UBSan/LeakSanitizer pass on both paths. A mutant losing I/V in LSR
+while retaining valid U is detected by the independent original-CPU probe.
+Owned stack/resident memory and public MD1 integration remain unfinished.
+See the [MPT evidence and limits](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-pełny-binarny-rejestr-p-przed-własnym-obrazem-stosu--2026-12-15).

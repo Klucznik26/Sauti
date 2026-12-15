@@ -1,8 +1,8 @@
 #include "atari8_mpt_md1_exec.h"
 #include "atari8_cpu_clock.h"
-enum { C=1,Z=2,N=128 };
+enum { C=1,Z=2,I=4,D=8,B=16,U=32,N=128 };
 static void nz(Atari8MptMd1Exec *s,uint8_t value)
-{s->flags=(uint8_t)((s->flags&C)|(value&N)|(value?0u:Z));}
+{s->flags=(uint8_t)((s->flags&~(N|Z))|(value&N)|(value?0u:Z));}
 static bool tick(Atari8MptMd1Exec *s,bool reading)
 {
     for(;;){
@@ -38,14 +38,14 @@ static bool bank_valid(const Atari8MptBank *b)
 static bool valid(const Atari8MptMd1Exec *s)
 {return s&&s->bank&&s->bank->count<=16u&&
     (s->bank->variant==ATARI8_MPT_D8||s->bank->variant==ATARI8_MPT_D15)&&
-    !(s->flags&~(C|Z|N))&&s->active<=2u&&s->mode<=1u&&s->write_offset<=6u&&!(s->write_offset&1u);}
+    (s->flags&(D|B|U))==U&&s->active<=2u&&s->mode<=1u&&s->write_offset<=6u&&!(s->write_offset&1u);}
 Atari8MptResult atari8_mpt_md1_exec_open(Atari8MptMd1Exec *s,
     const Atari8MptBank *bank,uint16_t init,uint64_t entry,bool refresh)
 {
     if(!s||!bank_valid(bank))return ATARI8_MPT_BAD_FORMAT;
     Atari8MptMd1Exec next={0};next.bank=bank;next.init_address=init;next.pc=(uint16_t)(init+0xb3u);
     next.cycle=entry;next.refresh=refresh;next.a=1;next.x=bank->variant==ATARI8_MPT_D15;next.y=5;
-    next.flags=next.x?C:0;next.mode=1;*s=next;return ATARI8_MPT_OK;
+    next.flags=(uint8_t)(U|I|(next.x?C:0));next.mode=1;*s=next;return ATARI8_MPT_OK;
 }
 Atari8MptResult atari8_mpt_md1_exec_trigger(Atari8MptMd1Exec *s,uint8_t note,unsigned channel)
 {
@@ -145,7 +145,7 @@ Atari8MptResult atari8_mpt_md1_exec_step(Atari8MptMd1Exec *s,
     case 14:case 34:{Atari8MptResult r=sample_read(&next,read,context);if(r!=ATARI8_MPT_OK)return r;break;}
     case 16:next.x=next.write_offset;nz(&next,next.x);break;
     case 19:case 20:case 21:case 22:
-        next.flags=(uint8_t)(next.a&C);next.a>>=1;nz(&next,next.a);break;
+        next.flags=(uint8_t)((next.flags&~C)|(next.a&C));next.a>>=1;nz(&next,next.a);break;
     case 23:case 36:next.a|=0x10;nz(&next,next.a);break;
     case 25:case 38:if(d15)break; /* D8 WSYNC, D15 first NOP */
         /* fall through */

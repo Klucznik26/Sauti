@@ -3116,3 +3116,23 @@ python3 tests/probe_atari8_rmt_all_subsongs.py CORPUS ASAPSCAN NATIVE_DUMP NATIV
   --include-single --full-duration --asap-entry-map --strict-discovery \
   --report-json raport.json
 ```
+
+## MD1: pełny stan flag jako podstawa obrazu stosu — 2026-12-15
+
+<span style="color: #006A4E;">wykonane — pełny binarny P samplera MD1,
+2026-12-15</span>. Wykonawca zachowuje teraz I/V/U poza używanymi N/Z/C;
+wcześniejsze aktualizacje flag usuwały te bity. Jest to niezbędne do
+odtworzenia bajtów zapisywanych przez PHP w wrapperze PLAY. Zimny profil
+D8/D15 ma P=$24/$25; niepoprawny stan binarny jest odrzucany atomowo.
+
+Na każdym torze NASM/portable przeszły 122880 wektorów pełnego P względem
+oryginalnych instrukcji ASAP, ponad 9,1 mln instrukcji ciągłego samplera,
+306 konfiguracji callbacków z 2386438 identycznymi ramkami PCM oraz
+regresja prywatnego strumienia, reset/seek, STOP/TRACK0 i limitów.
+`barymag.md1`/D15 zgadza się przez kontrolowane 1000 PLAY / 962762 ramki
+PCM; test nie obejmuje naturalnego końca całego utworu. Oba tory przeszły
+z ASan/UBSan/LeakSanitizer. Kontrola kasująca I/V w LSR została odrzucona.
+
+Pełny zakres, profil i dowody: [plan rodziny MPT](MPT_COMPLETENESS_PLAN.md#md1-pełny-binarny-rejestr-p-przed-własnym-obrazem-stosu--2026-12-15).
+Własny stos, rezydentna pamięć i publiczny adapter MD1 nadal wymagają pracy.
+Wspólne POKEY/PCM, CPU, jądra ASM i ABI nie zmieniły się w tym etapie.

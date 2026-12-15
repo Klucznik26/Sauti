@@ -73,14 +73,53 @@ static bool recorded_guest(void *context,uint16_t address,uint64_t cycle,uint8_t
 static void compare(const Atari8MptMd1Exec *s,const Atari8Machine *m,unsigned step)
 {
     if(s->pc!=m->cpu.pc||s->cycle!=m->master_cycles||s->a!=m->cpu.a||s->x!=m->cpu.x||s->y!=m->cpu.y||
-       s->flags!=(m->cpu.p&131u)||s->active!=m->ram[sym[ACTIVE]]||s->pointer_page!=m->ram[sym[POINTER]+1u]||
+       s->flags!=m->cpu.p||s->active!=m->ram[sym[ACTIVE]]||s->pointer_page!=m->ram[sym[POINTER]+1u]||
        s->end_page!=m->ram[sym[END]]||s->write_offset!=m->ram[sym[OFFSET]]||s->mode!=m->ram[sym[MODE]]){
         fprintf(stderr,"step=%u native pc=%04x cycle=%llu AXYF=%02x/%02x/%02x/%02x RAM=%u/%u/%u/%u/%u\n",
             step,s->pc,(unsigned long long)s->cycle,s->a,s->x,s->y,s->flags,s->active,s->pointer_page,s->end_page,s->write_offset,s->mode);
         fprintf(stderr,"original pc=%04x cycle=%llu AXYF=%02x/%02x/%02x/%02x RAM=%u/%u/%u/%u/%u\n",
-            m->cpu.pc,(unsigned long long)m->master_cycles,m->cpu.a,m->cpu.x,m->cpu.y,m->cpu.p&131u,
+            m->cpu.pc,(unsigned long long)m->master_cycles,m->cpu.a,m->cpu.x,m->cpu.y,m->cpu.p,
             m->ram[sym[ACTIVE]],m->ram[sym[POINTER]+1u],m->ram[sym[END]],m->ram[sym[OFFSET]],m->ram[sym[MODE]]);exit(1);
     }
+}
+/* Independent original opcodes, with all binary P inputs and complete byte
+ * inputs. This detects losing I/V/U at loads, shifts, CMP and index updates;
+ * the original CPU computes the expected flags, not a copied formula. */
+static void flag_vectors(const uint8_t *code,size_t size)
+{
+    static const unsigned offsets[]={5,9,14,16,19,23,47,50,52,54,130};
+    static const uint8_t operands[]={0,1,127,128,255};
+    uint8_t bytes[8224];Atari8MptBank bank;
+    size_t bs=mpt_md1_fixture_bank(bytes,2);
+    CHECK(atari8_mpt_bank_parse(bytes,bs,ATARI8_MPT_D8,&bank)==ATARI8_MPT_OK);
+    Atari8Machine *m=calloc(1,sizeof *m);
+    CHECK(m&&atari8_machine_init(m,false,false,48000,true,NULL,NULL));
+    m->count_only=true;load(m,code,size);unsigned cases=0;
+    for(unsigned flags=0;flags<256;++flags){
+        if((flags&0x38u)!=0x20u)continue;
+        for(unsigned op=0;op<sizeof offsets/sizeof offsets[0];++op)
+        for(unsigned value=0;value<256;++value)
+        for(unsigned operand=0;operand<(offsets[op]==54u?5u:1u);++operand){
+            Atari8MptMd1Exec state;Atari8MptMd1ExecFrame frame;
+            CHECK(atari8_mpt_md1_exec_open(&state,&bank,(uint16_t)sym[INIT],0,false)==ATARI8_MPT_OK);
+            state.pc=(uint16_t)(sym[J7]+offsets[op]);state.flags=(uint8_t)flags;
+            state.a=(uint8_t)value;state.x=(uint8_t)(value^0x55u);
+            state.y=offsets[op]==14u?5u:(uint8_t)value;
+            state.pointer_page=offsets[op]==14u?0u:(uint8_t)value;
+            state.end_page=operands[operand];state.write_offset=(uint8_t)(2u*(value%4u));state.mode=(uint8_t)(value&1u);
+            m->ram[sym[POINTER]]=0;m->ram[sym[POINTER]+1u]=state.pointer_page;
+            m->ram[sym[END]]=state.end_page;m->ram[sym[ACTIVE]]=state.active;
+            m->ram[sym[OFFSET]]=state.write_offset;m->ram[sym[MODE]]=state.mode;m->ram[5]=(uint8_t)value;
+            atari8_cpu_init(&m->cpu,m->cpu.read,m->cpu.write,m,state.pc);
+            m->cpu.a=state.a;m->cpu.x=state.x;m->cpu.y=state.y;m->cpu.p=state.flags;
+            m->master_cycles=0;
+            CHECK(atari8_mpt_md1_exec_step(&state,guest,m,&frame)==ATARI8_MPT_OK);
+            CHECK(atari8_machine_step(m)==ATARI8_MACHINE_OK);
+            compare(&state,m,cases);++cases;
+        }
+    }
+    free(m);
+    printf("PASS: original MD1 full-P instruction vectors: %u exact register/flag/cycle/RAM states, 32 binary P inputs, all byte inputs and five CMP operands\n",cases);
 }
 typedef struct {int16_t frames[8192][2];size_t count;Atari8MptPcmEvent events[16];unsigned writes;} Capture;
 static void capture_pcm(void *context,const int16_t pcm[2])
@@ -273,6 +312,7 @@ int main(int argc,char **argv)
         free(module_image);free(bank_image);free(music);free(bank);free(code);return 0;
     }
     unsigned cases=0;uint64_t instructions=0,writes=0,callbacks=0;
+    flag_vectors(code,size);
     for(unsigned variant=ATARI8_MPT_D8;variant<=ATARI8_MPT_D15;++variant)
     for(unsigned refresh=0;refresh<2;++refresh)for(unsigned phase=0;phase<114;++phase){
         uint8_t bytes[8224];size_t bs=mpt_md1_fixture_bank(bytes,2);Atari8MptBank bank;

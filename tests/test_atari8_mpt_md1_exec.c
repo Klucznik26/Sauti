@@ -51,6 +51,20 @@ int main(void)
     state=saved;state.cycle=UINT64_MAX;reject(&state,ATARI8_MPT_LIMIT);
     state=saved;state.pc++;reject(&state,ATARI8_MPT_BAD_FORMAT);
     state=saved;state.flags=4;reject(&state,ATARI8_MPT_BAD_FORMAT);
+    /* Full binary P is needed by preserving callbacks and future stack
+     * reads. NOP must preserve every valid bit; no partial flag encoding. */
+    Atari8MptBank d15=bank;d15.variant=ATARI8_MPT_D15;
+    unsigned valid_flags=0;
+    for(unsigned flags=0;flags<256;++flags){
+        Atari8MptMd1Exec check=saved;check.bank=&d15;check.flags=(uint8_t)flags;
+        check.pc=(uint16_t)(check.init_address+0xb3u+25u);
+        if((flags&0x38u)!=0x20u)reject(&check,ATARI8_MPT_BAD_FORMAT);
+        else{
+            CHECK(atari8_mpt_md1_exec_step(&check,NULL,NULL,&frame)==ATARI8_MPT_OK);
+            CHECK(check.flags==flags);++valid_flags;
+        }
+    }
+    CHECK(valid_flags==32);
     state=saved;state.pc=(uint16_t)(state.init_address+0xb3u+31u);state.x=7;reject(&state,ATARI8_MPT_BAD_FORMAT);
     state=saved;state.cycle=12;saved=state;
     CHECK(atari8_mpt_md1_exec_pause(&state,11)==ATARI8_MPT_BAD_FORMAT&&!memcmp(&saved,&state,sizeof state));
