@@ -500,6 +500,46 @@ static void test_extended_subsongs(void)
     }
 }
 
+static void test_recovered_subsongs(void)
+{
+    uint8_t p[256],*m=p+6;Atari8RmtInfo info;Atari8RmtSubsongs got,before;
+    (void)module(p,false,false);m[4]=4;
+    m[0x14]=m[0x15]=0x1a;m[0x17]=m[0x18]=0x40;
+    m[0x1a]=0xc0;m[0x1b]=3;m[0x1c]=0xff;
+    /* The failed path through unaligned offset 17 covers byte 20. Recovery
+     * must not commit that coverage and hide the independent entry at 20. */
+    const uint8_t seq[]={0,255,255,255,254,0,0x20,0x40,
+        1,255,255,255,254,0,0x31,0x40,3,255,255,255,
+        1,255,255,255,254,0,0x34,0x40};
+    memcpy(m+0x20,seq,sizeof seq);word(p+4,0x403b);
+    CHECK(atari8_rmt_parse(p,6u+0x3cu,&info)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_subsongs(&info,&got)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_OK&&got.count==2&&
+        got.start_lines[0]==0&&got.start_lines[1]==5);
+    memset(&before,0xa5,sizeof before);got=before;m[0x20]=3;
+    CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_BAD_FORMAT&&!memcmp(&got,&before,sizeof got));
+    unsigned cases=0;
+    for(unsigned stereo=0;stereo<2;++stereo)for(unsigned length=101;length<=102;++length){
+        unsigned channels=stereo?8u:4u;
+        (void)module(p,stereo!=0,false);m[4]=(uint8_t)length;
+        m[0x14]=0x1a;m[0x17]=0x40; /* track 1 remains NULL */
+        m[0x1a]=0xc0;m[0x1b]=3;m[0x1c]=0xff;
+        memset(m+0x20,255,4u*channels);m[0x20]=0;
+        m[0x20+channels]=254;word(m+0x22+channels,0x4020);
+        memset(m+0x20+2u*channels,1,2u*channels);
+        size_t size=6u+0x20+4u*channels;word(p+4,(unsigned)(0x4000+size-7u));
+        CHECK(atari8_rmt_parse(p,size,&info)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_subsongs(&info,&got)==ATARI8_RMT_OK&&got.count==2);
+        CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_OK&&got.count==(length==101?1u:2u));
+        /* A null prefix reaching a real sounding pattern is retained. */
+        m[0x20+3u*channels]=0;
+        CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_OK&&got.count==2);
+        ++cases;
+    }
+    puts("PASS: RMT recovery: atomic candidate coverage, malformed first path, finite null tails, known-RAM boundary and later sounding patterns");
+    CHECK(cases==4);
+}
+
 static void test_null_prefix_subsongs(void)
 {
     /* A null pointer does not make the entire reachable song silent.
@@ -1370,7 +1410,7 @@ int main(int argc, char **argv)
     test_sequence();
     test_sequence_address_bounds();
     test_empty_track_resume();
-    test_subsongs(); test_extended_subsongs();
+    test_subsongs(); test_extended_subsongs(); test_recovered_subsongs();
     test_silent_subsong_loop(); test_null_prefix_subsongs(); test_silent_channel_association();
     test_silent_multi_pattern_loop();
     test_leading_silent_loop();

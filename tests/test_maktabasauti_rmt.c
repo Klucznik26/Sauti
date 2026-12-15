@@ -655,6 +655,22 @@ static void subsong_prefix_test(void)
       }
       mapped[0].value="0,255";
       CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_OUT_OF_RANGE && !state);
+      mapped[0].value="AuTo";mapped[1].value="2";
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.discovery",text,sizeof text,&needed)==MAKTABASAUTI_OK&&!strcmp(text,"recovered"));
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",text,sizeof text,&needed)==MAKTABASAUTI_OK&&!strcmp(text,"3"));
+      CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.2.start_line",text,sizeof text,&needed)==MAKTABASAUTI_OK&&!strcmp(text,"5"));
+      CHECK(maktabasauti_rmt_desc.read(state,later,32,&got)==MAKTABASAUTI_OK&&got==32&&!memcmp(pcm,later,sizeof pcm));
+      CHECK(maktabasauti_rmt_desc.reset(state)==MAKTABASAUTI_OK);
+      CHECK(maktabasauti_rmt_desc.read(state,later,32,&got)==MAKTABASAUTI_OK&&got==32&&!memcmp(pcm,later,sizeof pcm));
+      uint64_t seek_at=999;
+      CHECK(maktabasauti_rmt_desc.seek(state,1,MAKTABASAUTI_SEEK_EXACT,&seek_at)==MAKTABASAUTI_OK&&seek_at==1);
+      CHECK(maktabasauti_rmt_desc.read(state,later,31,&got)==MAKTABASAUTI_OK&&got==31&&!memcmp(pcm+1,later,31*sizeof pcm[0]));
+      maktabasauti_rmt_desc.close(state);state=NULL;
+      mapped[1].value="3";
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_OUT_OF_RANGE&&!state);
+      mapped[1]=(maktabasauti_option_t){"rmt.start_line","5"};
+      CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT&&!state);
       h.options=&opt; h.count=1; }
     opt.value="2";
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA && !state);

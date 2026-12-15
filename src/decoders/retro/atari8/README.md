@@ -4267,8 +4267,11 @@ measurements per tone; it does not verify intermediate register writes.
 When sequence bytes are ambiguous, the caller can supply a complete mapping
 with `rmt.subsong.lines=0,2,5`. The list contains 1–256 comma-separated
 start lines (0–255, no spaces); every line must be within the sequence.
+`rmt.subsong.lines=auto` instead opts into checked sequence-path recovery;
+its discovery tag is `recovered`. See the recovery evidence below.
 `rmt.subsong=N` selects an entry and the subsong tags report this mapping
-without structural inference. It cannot be combined with `rmt.start_line`.
+without further structural inference during tag lookup. The mapping option
+cannot be combined with `rmt.start_line`.
 For metadata-bearing v2 the number of entries must equal SONGS; the selected
 song uses its corresponding TIME and defaults to DEFSONG. The caller is
 responsible for supplying meaningful entries; a valid line may still produce
@@ -7857,3 +7860,25 @@ failed seeks, main MPT/MPD linkage, C99/C++17 headers and ASan/UBSan/LSan
 pass. A test-only adapter forcing D15 through D8 is rejected by PCM.
 Run `make test-atari8-md1`; the existing MPT/five-family gate includes it.
 See [MPT evidence, use and remaining limits](../../../../docs/MPT_COMPLETENESS_PLAN.md#md1-publiczny-adapter-z-jawnymi-zasobami-d8d15--2026-12-15).
+
+
+## Opt-in RMT subsong recovery (2026-12-15)
+
+`rmt.subsong.lines=auto` builds and owns a recovered map during open.
+Strict inspection and playable-prefix selection remain available unchanged;
+this is an explicit numbering policy. Preflight uses separate coverage so a
+malformed candidate cannot hide later aligned entries. Invalid first paths
+still fail atomically. Finite silent/null tails are excluded only with known
+cold RAM below $CB and the 101-event bound; later real patterns preserve an
+entry. This checks inference paths, not every instrument or natural ending.
+
+Fresh checked ASAP INIT maps agree for 1532 of 1533 accepted corpus modules.
+At Arion Line Title, Perplexity and Pang Ingame 4 recover the reference maps;
+Flatfish's silent extra candidate disappears. Firstie's independently active
+extra entry remains, and ASAP rejects Dimos Quest Ingame. Strict discovery
+therefore still exits 1. Corpus playback checking in this stage covers one
+register snapshot per reference entry; a separate seven-module subset covers
+40115 register snapshots through full ASAP TIME values. Nine recovered SDK
+entries match explicit-line PCM/reset/seek and EOF at an explicit 500 ms
+limit, not a natural ending. A premature null-is-silent mutant is detected.
+See [recovery use, evidence and limits](../../../../docs/RMT_COMPLETENESS_PLAN.md#rmt-jawne-odzyskiwanie-map-podutworów--2026-12-15).

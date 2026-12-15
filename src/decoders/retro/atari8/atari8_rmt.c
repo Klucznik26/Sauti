@@ -610,7 +610,7 @@ static size_t legacy_default_line(const Atari8RmtInfo *info)
 /* A repeating sequence needs a note and nonzero track-volume evidence in
  * the same channel to sound from a fresh player. Evidence may span patterns.
  * Keep uncertain layouts as candidates. */
-static bool silent_sequence_loop(const Atari8RmtInfo *info, size_t offset)
+static bool silent_sequence_loop(const Atari8RmtInfo *info, size_t offset, size_t end)
 {
     uint8_t visited[8192]={0};
     bool pattern_seen=false;
@@ -635,8 +635,15 @@ static bool silent_sequence_loop(const Atari8RmtInfo *info, size_t offset)
             Atari8RmtTrack track;
             Atari8RmtTrackCursor cursor;
             if (line.tracks[ch]==0xffu) continue;
-            if (atari8_rmt_track(info,line.tracks[ch],&track)!=ATARI8_RMT_OK || !track.data)
-                return false;
+            if (atari8_rmt_track(info,line.tracks[ch],&track)!=ATARI8_RMT_OK) return false;
+            if (!track.data) {
+                /* Recovery may prove a fresh null pattern silent only while
+                 * every two-byte event fits known cold RAM below $CB.
+                 * Continue following the sequence: a later real pattern can
+                 * still activate a voice (e.g. Firstie). */
+                if (!end || info->load_address<203u || info->track_length>101u) return false;
+                continue;
+            }
             atari8_rmt_track_cursor_init(&cursor,&track);
             for (unsigned row=0;row<info->track_length;++row) {
                 Atari8RmtRow event;
@@ -652,6 +659,8 @@ static bool silent_sequence_loop(const Atari8RmtInfo *info, size_t offset)
                 if (event.ended) break;
             }
         }
+        if (end && offset<end && offset+info->channels>=end)
+            return !(note_channels & nonzero_volume_channels);
         offset=(offset+info->channels)&65535u;
     }
     return false;
@@ -662,13 +671,30 @@ size_t atari8_rmt_default_line(const Atari8RmtInfo *info)
     Atari8RmtSubsongs songs;
     size_t legacy=legacy_default_line(info);
     if (!info || (info->version==2u && info->metadata) ||
-        !silent_sequence_loop(info,legacy*info->channels)) return legacy;
+        !silent_sequence_loop(info,legacy*info->channels,0)) return legacy;
     if (atari8_rmt_subsongs(info,&songs)!=ATARI8_RMT_OK || !songs.count) return legacy;
     return songs.start_lines[0];
 }
 
+/* Preflight before committing coverage. Invalid unreachable candidates must
+ * not hide later entries by leaving marks in the shared visited bitmaps. */
+static Atari8RmtResult complete_sequence_path(const Atari8RmtInfo *info,size_t offset,
+                                             size_t end,const uint8_t known[8192])
+{
+    uint8_t seen[8192]={0};
+    while (!((known[offset/8u]|seen[offset/8u])&(1u<<(offset%8u)))) {
+        Atari8RmtSequenceLine entry;
+        Atari8RmtResult r=sequence_offset(info,offset,false,&entry);
+        if (r!=ATARI8_RMT_OK) return r;
+        seen[offset/8u]|=(uint8_t)(1u<<(offset%8u));
+        if (!entry.is_jump && offset<end && offset+info->channels>=end) break;
+        offset=entry.is_jump ? entry.target_offset : (offset+info->channels)&65535u;
+    }
+    return ATARI8_RMT_OK;
+}
+
 static Atari8RmtResult scan_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs *result,
-                                    size_t limit)
+                                    size_t limit, bool recover)
 {
     Atari8RmtSubsongs found={0};
     uint8_t visited[8192]={0}, covered[8192]={0};
@@ -733,7 +759,14 @@ static Atari8RmtResult scan_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsong
         for (size_t i=0;i<info->channels && offset+i<info->sequence_size;++i)
             if (covered[(offset+i)/8u]&(1u<<((offset+i)%8u))) overlaps=true;
         if (overlaps) continue;
-        if (!silent_sequence_loop(info,offset))
+        if (recover) {
+            Atari8RmtResult r=complete_sequence_path(info,offset,lines*info->channels,visited);
+            if (r!=ATARI8_RMT_OK) {
+                if (start==legacy) return r;
+                continue;
+            }
+        }
+        if (!silent_sequence_loop(info,offset,recover ? lines*info->channels : 0))
             found.start_lines[found.count++]=(uint8_t)start;
         /* Explicit jumps can enter bytes shared with a later data region.
          * Follow those reachable lines even past the candidate-entry bound;
@@ -774,7 +807,12 @@ static Atari8RmtResult scan_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsong
 
 Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs *result)
 {
-    return scan_subsongs(info,result,0);
+    return scan_subsongs(info,result,0,false);
+}
+
+Atari8RmtResult atari8_rmt_subsongs_recover(const Atari8RmtInfo *info, Atari8RmtSubsongs *result)
+{
+    return scan_subsongs(info,result,0,true);
 }
 
 Atari8RmtResult atari8_rmt_subsong_at(const Atari8RmtInfo *info, size_t index, size_t *start_line)
@@ -782,7 +820,7 @@ Atari8RmtResult atari8_rmt_subsong_at(const Atari8RmtInfo *info, size_t index, s
     Atari8RmtSubsongs found;
     Atari8RmtResult r;
     if (!start_line || index>255u) return ATARI8_RMT_BAD_FORMAT;
-    r=scan_subsongs(info,&found,index+1u);
+    r=scan_subsongs(info,&found,index+1u,false);
     if (r!=ATARI8_RMT_OK) return r;
     if (index>=found.count) return ATARI8_RMT_EOF;
     *start_line=found.start_lines[index];

@@ -3207,3 +3207,110 @@ RMT nadal wymaga naprawy trzech błędów natywnego odkrywania podutworów;
 pełny test odkrywania pozostaje czerwony. SAP/COVOX i kalibracja miksera,
 pozostałe ograniczenia VGM/LZSS oraz dowody szerszego korpusu pozostają
 oddzielnymi zadaniami celu pięciu rodzin.
+
+
+## RMT: jawne odzyskiwanie map podutworów — 2026-12-15
+
+<span style="color: #006A4E;">wykonane — opt-in `rmt.subsong.lines=auto`
+i weryfikacja map z ASAP, 2026-12-15</span>. Domyślna rygorystyczna
+inspekcja i wybór poprawnego prefiksu pozostają bez zmian. Nie oznacza to
+ukończenia wykrywania wszystkich podutworów ani celu pięciu rodzin.
+
+### Przyczyna i zakres zmiany
+
+Trzy błędy pełnego skanowania dotyczyły nieosiągalnych kandydatów w dalszych
+bajtach segmentu. W At Arion Line Title po głównej sekwencji znajdują się
+m.in. bajty kolejnego nagłówka RMT; Perplexity ma również późniejsze dobre
+wejścia za błędnymi kandydatami; stereo Pang Ingame 4 zawiera dalsze dane
+i zerowy ogon. Samo pomijanie błędnych wierszy dodawało Pang wejście 87.
+Oryginalny player z ASAP dał dla niego 300 zgodnych snapshotów bez niezerowej
+głośności; ten krótki pomiar sam nie wystarczał do uznania całego ogona
+za cichy.
+
+`atari8_rmt_subsongs_recover()` najpierw sprawdza ścieżkę kandydata w osobnej
+mapie bitowej. Dopiero poprawna ścieżka zatwierdza wspólne visited/covered.
+Błędny niezależny kandydat nie zasłania późniejszych wejść, także przy
+nieosiowych nakładających się bajtach. Błędna pierwsza ścieżka nadal zwraca
+błąd, bez publikacji częściowego wyniku. Granica heurystyki pozostaje taka
+jak w starszym skanerze; jawne skoki są śledzone także poza nią.
+
+Odzyskiwanie pomija również skończone ciche ogony. NULL w tablicy ścieżek
+jest dowodem ciszy tylko przy znanym zimnym RAM poniżej $CB: moduł musi
+zaczynać się od $00CB lub wyżej, a najwyżej 101 dwubajtowych zdarzeń musi
+zmieścić się przed workspace. Skanowanie nadal idzie do kolejnych patternów;
+późniejszy rzeczywisty dźwięk zachowuje cały kandydat. Dla 102 wierszy,
+niskiego adresu ładowania i innych niepewnych przypadków pozostaje kandydat,
+a nie zgadywana cisza. Istniejąca analiza noty i niezerowej głośności wymaga
+ich w tym samym kanale. Moduł całkowicie cichy zachowuje pierwsze wejście.
+To heurystyka numeracji; nie jest dowodem poprawnego wykonania wszystkich
+patternów/instrumentów ani naturalnego końca utworu.
+
+Publiczny adapter przyjmuje `rmt.subsong.lines=auto` niezależnie od wielkości
+liter i zapisuje odzyskaną mapę podczas open, używając istniejącej tablicy
+maksymalnie 256 wejść. `rmt.subsong=N`, count/known_count i start_line
+odwołują się następnie do tej samej mapy, także po reset/seek. Tag
+`rmt.subsong.discovery` zwraca **recovered**, odróżniając tę politykę od
+jawnej listy. Auto nie łączy się z `rmt.start_line`; jawne listy linii oraz
+starsze API strict/prefix pozostają dostępne. Wiele deklarowanych utworów
+v2 nadal wymaga jawnego mapowania. Nie zmieniono ABI rejestru ani jąder
+PCM/POKEY. Nowa kontrola struktury nie jest jądrem obliczeniowym do
+mechanicznego przepisywania na asembler; nie dodano alokacji podczas read.
+
+### Dowody i ograniczenia
+
+Wzorzec: lokalny ASAP `466f96690aefeb09e51706b793f62a16f87644f0`,
+`asapinfo.fu`/`asap.fu`, konwersja oryginalnym playerem i sprawdzane wrappery
+INIT. Nowy tryb pozostaje niezależną implementacją w Sauti; nie używa map
+ASAP jako danych sterujących produkcyjnym skanerem.
+
+| Moduł | Rygorystyczny skan | Odzyskana mapa | Mapa ASAP |
+| --- | --- | --- | --- |
+| At Arion Line Title | błąd | 0 | 0 |
+| Perplexity | błąd | 0,53,61,64,67,74,138 | 0,53,61,64,67,74,138 |
+| Pang Ingame 4 | błąd | 0 | 0 |
+| Flatfish | 0,26 | 0 | 0 |
+| Firstie | 0,38 | 0,38 | 0 |
+| Dimos Quest Ingame | błąd | 0 — tylko wynik heurystyki | odrzucony; brak dowodu zgodności odtwarzania |
+
+Świeży przegląd 1534 plików: ASAP przyjął 1533, a 1532 mapy odzyskane były
+identyczne ze sprawdzonymi wrapperami INIT. Pozostaje Firstie; jego dodatkowe
+wejście 38 ma wcześniejszy dowód 300 zgodnych snapshotów oryginalnego playera,
+w tym 108 z niezerową głośnością. Nie usunięto go dla zgodności z metadanymi.
+Przegląd porównał także **pierwszy** snapshot każdego z 1938 wejść ASAP:
+zero błędów odtwarzania i zero różnic map przy zgodnych liczbach wejść.
+To kontrola map/INIT, nie ponowny pełny odbiór PCM całego korpusu.
+
+Osobny podzbiór siedmiu problematycznych/porównawczych modułów przeszedł
+pełne TIME ASAP dla sześciu przyjętych plików: 12 wejść, 40115 zgodnych
+snapshotów rejestrów i zero błędów odtwarzania. Obie rygorystyczne bramki
+kończą się **exit 1**, ponieważ raportują różnicę Firstie oraz odrzucony
+Dimos Quest Ingame. Domyślna inspekcja nadal raportuje trzy stare błędy;
+nowa funkcja rozwiązuje je w jawnie wybranym trybie odzyskiwania.
+
+Nowa kontrola publicznego SDK porównała dziewięć wejść trzech naprawianych
+plików z jawnym start_line: 36000 dokładnych ramek PCM przy 8 kHz, porcje
+37 ramek, reset, seek, nieudany seek bez utraty pozycji i EOF po jawnych
+500 ms. **To zadany limit czasu, nie naturalny koniec utworu**. Wzorzec
+PCM tej kontroli współdzieli silnik audio Sauti; niezależnym dowodem pracy
+oryginalnego playera jest osobne porównanie rejestrów z ASAP.
+
+Unit obejmuje niezależne wejście za nakładającym się błędnym kandydatem,
+atomowy błąd pierwszej ścieżki, mono/stereo, granicę 101/102 wierszy,
+NULL poprzedzający dźwięk, publiczną mapę/tagi i reset/seek. Kopia kodu
+celowo uznająca pierwszy NULL za ciszę całego podutworu została odrzucona
+przez kontrolę późniejszego dźwięku (exit 1). Źródło produktu niezmienione.
+
+Odtworzenie: `make test-atari8-rmt`. Opcjonalny skaner przyjmuje
+`list-subsongs MODULE --recover`, a `probe_atari8_rmt_all_subsongs.py`
+przyjmuje `--recover-discovery`; JSON jawnie zapisuje tę politykę.
+Pełna bramka buduje też `build/rmt-regression/recovery-host`:
+`recovery-host MODULE 0 53 61 64 67 74 138` sprawdza np. niezależnie
+podaną mapę Perplexity. Nie zastępuje testu długości ani korpusu.
+
+Materiały: `build/rmt-discovery-fix/corpus.{json,log}`, `full.{json,log}`,
+`public-perplexity-accepted.log`, `public-arion.log`, `public-pang.log`,
+`negative-null.log`, `Pang-extra-87.json`, `inputs.json` (163 wejścia)
+i `tools.json`. Pełna regresja ASan/UBSan/LeakSanitizer przeszła bez błędów
+(exit 0), łącznie z nowym adapterem i budową kontroli SDK; wynik zapisuje
+`final-accepted.log`. Wcześniejszy przebieg `accepted.log` został
+przerwany przez zmianę skryptu w trakcie pracy i nie jest pełnym PASS.

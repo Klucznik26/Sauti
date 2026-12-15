@@ -61,6 +61,7 @@ def main():
     p.add_argument('--progress-every',type=int,default=0,help='report progress every N modules')
     p.add_argument('--full-duration',action='store_true',help='compare through each ASAP TIME')
     p.add_argument('--strict-discovery',action='store_true',help='fail on unknown or different entry counts')
+    p.add_argument('--recover-discovery',action='store_true',help='use the opt-in complete-sequence recovery map; keep strict inspection separate')
     p.add_argument('--asap-entry-map',action='store_true',
                    help='also compare playback using checked ASAP INIT mappings; discovery failures still fail strict mode')
     args=p.parse_args()
@@ -80,7 +81,7 @@ def main():
             records.append(record)
             if args.progress_every and index%args.progress_every==0:
                 print(f'Progress {index}/{len(files)} modules; {entries} entries, {errors} playback failures',flush=True)
-            listed=subprocess.run([str(args.list_subsongs.resolve()),str(path)],capture_output=True,text=True)
+            listed=subprocess.run([str(args.list_subsongs.resolve()),str(path)]+(['--recover'] if args.recover_discovery else []),capture_output=True,text=True)
             converted=subprocess.run([str(converter),'-o',str(sap),str(path)],capture_output=True,text=True)
             record['sauti_enumeration_exit']=listed.returncode
             record['asap_conversion_exit']=converted.returncode
@@ -174,7 +175,7 @@ def main():
         def fingerprint(path):
             return {'path':str(path.resolve()),'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}
         report=dict(summary=summary,full_duration=args.full_duration,include_single=args.include_single,
-                    asap_entry_map=args.asap_entry_map,
+                    asap_entry_map=args.asap_entry_map,recover_discovery=args.recover_discovery,
                     tools={name:fingerprint(path) for name,path in
                            [('asapscan',args.asapscan),('asapconv',converter),
                             ('registers',args.registers),('list_subsongs',args.list_subsongs),

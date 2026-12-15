@@ -159,6 +159,12 @@ fi
     src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
     src/decoders/retro/atari8/maktabasauti_rmt.c $common -lm -o "$out/host"
 "$out/host"
+# Optional external map probe: recovery-host MODULE LINE [LINE ...].
+"$CC" $flags -Iinclude -Isrc/maktabasauti tests/probe_atari8_rmt_recovered_host.c \
+    src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c \
+    src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c \
+    src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
+    src/decoders/retro/atari8/maktabasauti_rmt.c $common -lm -o "$out/recovery-host"
 if [ -n "${RMT_HOST_CORPUS:-}" ]; then
     find "$RMT_HOST_CORPUS" -type f \( -iname '*.rmt' \) -exec "$out/host" {} +
 fi

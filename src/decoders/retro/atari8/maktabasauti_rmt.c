@@ -13,7 +13,7 @@ typedef struct {
     unsigned channels;
     uint64_t seek_limit;
     bool text_latin1, text_atascii;
-    bool explicit_song_line,has_selected_song;
+    bool explicit_song_line,has_selected_song,recovered_songs;
     uint8_t selected_song, selected_line;
     uint8_t song_lines[256];
     size_t song_count;
@@ -25,7 +25,7 @@ typedef struct {
     uint32_t rate, loops, start_line, subsong, fastplay,seek_seconds,duration_ms;
     bool explicit_seek_limit, explicit_duration;
     bool ntsc, explicit_clock, infinite, explicit_loops, explicit_rmt_loops, text_latin1, text_atascii;
-    bool explicit_start_line, explicit_subsong, timed_writes, control_loop;
+    bool explicit_start_line, explicit_subsong, timed_writes, control_loop,auto_song_lines;
     uint8_t song_lines[256];
     size_t song_count;
     Atari8RmtTuning tuning;
@@ -194,7 +194,8 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     if (s && !index_number(s,&out->subsong)) return false;
     out->explicit_subsong=s!=NULL;
     s=host->option(host->user,"rmt.subsong.lines");
-    if (s && !song_line_map(s,out->song_lines,&out->song_count)) return false;
+    out->auto_song_lines=s && word_equal(s,"auto");
+    if (s && !out->auto_song_lines && !song_line_map(s,out->song_lines,&out->song_count)) return false;
     s=host->option(host->user,"rmt.text_encoding");
     if (s && !word_equal(s,"utf8") && !word_equal(s,"latin1") && !word_equal(s,"atascii")) return false;
     if (s) out->text_latin1=word_equal(s,"latin1");
@@ -406,7 +407,15 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
         Atari8RmtInfo module;
         result=atari8_rmt_parse(data,size,&module);
         if (result!=ATARI8_RMT_OK) return map_result(result);
-        if (config.song_count && config.explicit_start_line) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+        if ((config.song_count || config.auto_song_lines) && config.explicit_start_line)
+            return MAKTABASAUTI_E_INVALID_ARGUMENT;
+        if (config.auto_song_lines) {
+            Atari8RmtSubsongs recovered;
+            result=atari8_rmt_subsongs_recover(&module,&recovered);
+            if (result!=ATARI8_RMT_OK) return map_result(result);
+            config.song_count=recovered.count;
+            memcpy(config.song_lines,recovered.start_lines,recovered.count);
+        }
         if (config.explicit_start_line && config.explicit_subsong &&
             !(module.version==2u && module.metadata))
             return MAKTABASAUTI_E_INVALID_ARGUMENT;
@@ -453,7 +462,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     codec->text_atascii=config.text_atascii;
     codec->explicit_song_line=config.explicit_start_line && config.explicit_subsong;
     codec->has_selected_song=!config.explicit_start_line || config.explicit_subsong || config.song_count!=0;
-    codec->song_count=config.song_count;
+    codec->song_count=config.song_count;codec->recovered_songs=config.auto_song_lines;
     memcpy(codec->song_lines,config.song_lines,config.song_count);
     codec->selected_song=(uint8_t)config.subsong; codec->selected_line=(uint8_t)config.start_line;
     allocator=(Atari8RmtAllocator){(void *)host,host_alloc,host_free};
@@ -582,7 +591,7 @@ static const char *MAKTABASAUTI_CALL rmt_error(const void *state)
 static void subsong_discovery(const RmtCodec *codec,const Atari8RmtInfo *info,
     unsigned *count,const char **status)
 {
-    if (codec->song_count) { *count=(unsigned)codec->song_count; *status="complete"; return; }
+    if (codec->song_count) { *count=(unsigned)codec->song_count; *status=codec->recovered_songs ? "recovered" : "complete"; return; }
     Atari8RmtSubsongs songs;
     Atari8RmtResult r=atari8_rmt_subsongs(info,&songs);
     if (r==ATARI8_RMT_OK) { *count=(unsigned)songs.count; *status="complete"; return; }
