@@ -67,6 +67,13 @@ Atari8MptResult atari8_mpt_md1_run_next(Atari8MptMd1Run *s,
         return ATARI8_MPT_BAD_FORMAT;
     if(profile->play.refresh!=s->sampler.refresh)return ATARI8_MPT_UNSUPPORTED;
     if(s->sampler.returned)return ATARI8_MPT_EOF;
+    if(s->stop_before_outer_rts&&s->music_stopped&&!s->sampler.mode&&
+       !p->sequence.playing&&p->sequence.end_reason==ATARI8_MPT_ENDED_STOP&&
+       s->sampler.pc==(uint16_t)(s->sampler.init_address+0x13au)){
+        Atari8MptMd1Exec checked=s->sampler;
+        Atari8MptResult status=atari8_mpt_md1_exec_pause(&checked,checked.cycle);
+        return status==ATARI8_MPT_OK?ATARI8_MPT_EOF:status;
+    }
     Atari8MptMd1Run next=*s;Atari8MptMd1Player player=*p;Atari8MptPcm audio=*a;Atari8MptMd1RunFrame frame={0};
     Atari8MptResult r;
     if(!s->music_stopped&&s->sampler.cycle>=s->next_play){

@@ -5170,3 +5170,71 @@ Logi: `build/mpt-periodic-startup-audit/mpt-accepted.log`,
 `asap-accepted.log`, `asap-accepted/md{1,2}-startup.txt`,
 `negative-{anchor,irq-flag,drift}.log`, `inputs.json`, `tools.json`.
 Artefakty lokalnego odbioru pozostają w ignorowanym build.
+
+
+## STOP bez zewnętrznej ramki RTS — 2026-12-16
+
+<span style="color: #006A4E;">ukończone — prywatna ramkowa ścieżka
+MD1/MD2 kończy jawny STOP na granicy przed zewnętrznym RTS, po oddaniu
+PCM rozpoczętych instrukcji. Nie wykonuje powrotu przez niezainicjalizowany
+stos. Publiczna promocja, reset/seek i podutwory nowej ścieżki pozostają
+otwarte.</span>
+
+Oryginalny sampler po wyzerowaniu TYPSMP przez STOP wychodzi z J7/K1
+lub K2. Ostatni RTS oczekuje zewnętrznej ramki, której rozruch ASAP
+nie zakłada. Zimny stos tego profilu ma SP=$FF i zera pod $0100/$0101;
+wykonanie instrukcji skierowałoby CPU pod $0001. Nie wolno dopisywać
+na potrzeby samplera fikcyjnego adresu $FFFF do rzeczywistej historii
+stosu. Dodatkowy krok oryginalnego CPU we wzorcu potwierdza ten skok,
+lecz jest wykonywany dopiero po porównaniu logicznego końca, poza
+zakresem PCM produktu.
+
+Pętle MD1/MD2 mają prywatną opcję `stop_before_outer_rts`. Nowe
+konstruktory ramkowego rozruchu włączają ją; istniejące konstruktory
+zostawiają wyłączoną, zachowując poprzedni profil ze sztucznym powrotem.
+Po jawnym STOP wywołania muzyki ustają, ale wykonywany jest rozpoczęty
+fragment samplera, w tym wewnętrzne powroty ze stosu i ewentualne
+pozostałe zapisy DAC. EOF pojawia się dopiero przed zewnętrznym RTS:
+MD1 przy `INIT+$13A`, MD2 przy `K2+71`, poza K6. Wymaga logicznego
+STOP sekwencji, TYPSMP=0 i opróżnionej kolejki audio. Stan wykonawcy
+nie udaje wykonanego RTS: `returned` pozostaje false, PC/stos/sprzęt
+pozostają na tej granicy. Ponowny EOF nie zmienia stanu ani wyniku.
+Nie dopisuje się sześciu cykli RTS, próbek ciszy ani ramki powrotu.
+
+Weryfikacja obejmuje także odrzucenie żądania EOF przy nieodebranym
+PCM lub nieprawidłowych flagach oraz zachowanie starego profilu:
+po wyłączeniu opcji ten sam wykonawca nadal wykonuje terminalny RTS.
+Opcja nie zmienia znaczenia istniejącego TRACK0, które jest skończoną
+polityką hosta przy kolejnym terminie PLAY, a nie fizycznym STOP playera.
+Nie jest to twierdzenie o naturalnym końcu dowolnego zapętlonego utworu
+ani o dalszej pracy CPU ASAP po STOP. Pierwszy PLAY będący już STOP
+przed INIT 5/6 nadal wymaga obsługi przez przyszłego właściciela strumienia.
+
+Wariant `probe_atari8_mpt_framed_reference --stop` idzie od zimnego
+rozruchu przez nuty, aktywne próbki i następny rozkaz STOP w tracku.
+Porównuje każdą instrukcję i każdy PLAY z oryginalnym playerem na
+CPU/POKEY Sauti: PC/A/X/Y/P, cykle, cały stos i stronę zerową, rezydent
+po PLAY, zapisy POKEY, PCM i stan sprzętu/integratora. Nie dopuszcza
+przedwczesnego EOF w chwili STOP. Weryfikuje powtarzalność EOF oraz
+osobno diagnozuje skok oryginalnego RTS pod $0001. Nie rozszerza to
+wcześniejszych dowodów na pełny dispatcher lub renderer audio ASAP.
+
+Odbiór: NASM i portable, relokacje $0500/$0564/$0570, MD1/D8,
+MD1/D15 i MD2/D8, PAL/NTSC, moduł z V=0/V=1, 8 kHz. Łącznie
+**72 zakończenia STOP, 1 152 kolejnych PLAY,
+7 381 574 porównań instrukcji samplera, 129 608 zapisów DAC,
+169 740 ramek PCM i 1 893 079 040 porównań bajtów pamięci**.
+Po STOP wykonano jeszcze 286 rozpoczętych instrukcji łącznie, bez
+wykonania zewnętrznego RTS w produkcie. Macierz i pełna bramka MPT
+przeszły ASan/UBSan/LSan; poprzednie testy profili ze sztucznym powrotem,
+TRACK0, reset/seek i błędów pozostały zgodne. Trzy kontrole negatywne
+wykrywają wykonanie zewnętrznego RTS oraz przedwczesny EOF po STOP
+osobno dla MD1/MD2; te odmiany uruchomiono bez LSan.
+
+Odtworzenie: dotychczasowe `make test-atari8-mpt` z
+`MPT_STARTUP_REFERENCE_DIR=/katalog/z/mpt.obx/i/mpt.labels` uruchamia
+teraz także `--stop`; `PORTABLE=1` wybiera alternatywne jądra.
+Logi: `build/mpt-unframed-stop-audit/mpt-accepted.log`,
+`nasm-{0564,0570}-accepted.log`, `portable-{0500,0564,0570}-accepted.log`,
+`negative-{outer-rts,md1-early,md2-early}.log`, `inputs.json`, `tools.json`.
+Artefakty odbioru pozostają w ignorowanym build.

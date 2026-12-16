@@ -41,4 +41,5 @@ if [ -n "$reference" ]; then
         -lm -o "$out/framed-reference"
     "$out/framed-reference" "$reference/mpt.obx" "$reference/mpt.labels"
     "$out/framed-reference" "$reference/mpt.obx" "$reference/mpt.labels" --periodic
+    "$out/framed-reference" "$reference/mpt.obx" "$reference/mpt.labels" --stop
 fi

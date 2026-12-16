@@ -75,6 +75,53 @@ static void stack_startup(void)
     }
     printf("PASS: mode-0 stack: %u SP/flag contexts, wrapper residue, direct ASAP INIT vectors, INIT 5/6 without outer frame, late errors and decimal refusal\n",cases);
 }
+static void stop_policy(const Atari8MptStartup *source,const Atari8MptStartupFrame *boot,
+    const Atari8MptBank *bank,bool ntsc,bool md2)
+{
+    Atari8MptPcm audio=source->audio;unsigned scanlines=ntsc?262u:312u;
+    uint16_t play=(uint16_t)(source->resident.address+3u);
+    if(!md2){
+        Atari8MptMd1Player player;Atari8MptMd1Run run;Atari8MptMd1RunFrame frame,guard;
+        CHECK(atari8_mpt_startup_md1_run(&player,&run,source,boot,bank,scanlines)==ATARI8_MPT_OK&&run.stop_before_outer_rts);
+        run.music_stopped=true;run.sampler.mode=run.sampler.active=run.sampler.write_offset=0;
+        run.sampler.pc=(uint16_t)(run.sampler.init_address+0x13au);
+        player.sequence.playing=false;player.sequence.end_reason=ATARI8_MPT_ENDED_STOP;
+        Atari8MptMd1Run saved=run;Atari8MptMd1Player held=player;Atari8MptPcm old=audio;
+        memset(&frame,0xa5,sizeof frame);guard=frame;
+        Atari8MptMd1PlaySchedule profile={{0,0,play,0,0,true},{bank,0x20e0},0};
+        audio.end_cycle++;
+        CHECK(atari8_mpt_md1_run_next(&run,&player,&audio,NULL,&profile,NULL,NULL,&frame)==ATARI8_MPT_BAD_FORMAT);
+        CHECK(!memcmp(&run,&saved,sizeof run)&&!memcmp(&player,&held,sizeof held)&&!memcmp(&frame,&guard,sizeof frame));audio=old;
+        run.sampler.flags|=8;
+        CHECK(atari8_mpt_md1_run_next(&run,&player,&audio,NULL,&profile,NULL,NULL,&frame)==ATARI8_MPT_BAD_FORMAT);run=saved;
+        for(unsigned n=0;n<2;++n){
+            CHECK(atari8_mpt_md1_run_next(&run,&player,&audio,NULL,&profile,NULL,NULL,&frame)==ATARI8_MPT_EOF);
+            CHECK(!memcmp(&run,&saved,sizeof run)&&!memcmp(&player,&held,sizeof held)&&!memcmp(&audio,&old,sizeof old)&&!memcmp(&frame,&guard,sizeof frame));
+        }
+        run.stop_before_outer_rts=false;
+        CHECK(atari8_mpt_md1_run_next(&run,&player,&audio,NULL,&profile,NULL,NULL,&frame)==ATARI8_MPT_OK&&run.sampler.returned&&audio.end_cycle>old.cycle);
+    }else{
+        Atari8MptMd2Player player;Atari8MptMd2Run run;Atari8MptMd2RunFrame frame,guard;
+        CHECK(atari8_mpt_startup_md2_run(&player,&run,source,boot,bank,scanlines,ntsc)==ATARI8_MPT_OK&&run.stop_before_outer_rts);
+        run.music_stopped=true;run.sampler.mode=0;run.sampler.in_melody=false;
+        run.sampler.pc=(uint16_t)(run.sampler.pair_address+71u);
+        player.control.sequence.playing=false;player.control.sequence.end_reason=ATARI8_MPT_ENDED_STOP;
+        Atari8MptMd2Run saved=run;Atari8MptMd2Player held=player;Atari8MptPcm old=audio;
+        memset(&frame,0xa5,sizeof frame);guard=frame;
+        Atari8MptMd2PlaySchedule profile={{0,0,play,0,0,true},{bank,0x20e0,0,0}};
+        audio.end_cycle++;
+        CHECK(atari8_mpt_md2_run_next(&run,&player,&audio,NULL,NULL,&profile,NULL,NULL,&frame)==ATARI8_MPT_BAD_FORMAT);
+        CHECK(!memcmp(&run,&saved,sizeof run)&&!memcmp(&player,&held,sizeof held)&&!memcmp(&frame,&guard,sizeof frame));audio=old;
+        run.sampler.flags|=8;
+        CHECK(atari8_mpt_md2_run_next(&run,&player,&audio,NULL,NULL,&profile,NULL,NULL,&frame)==ATARI8_MPT_BAD_FORMAT);run=saved;
+        for(unsigned n=0;n<2;++n){
+            CHECK(atari8_mpt_md2_run_next(&run,&player,&audio,NULL,NULL,&profile,NULL,NULL,&frame)==ATARI8_MPT_EOF);
+            CHECK(!memcmp(&run,&saved,sizeof run)&&!memcmp(&player,&held,sizeof held)&&!memcmp(&audio,&old,sizeof old)&&!memcmp(&frame,&guard,sizeof frame));
+        }
+        run.stop_before_outer_rts=false;
+        CHECK(atari8_mpt_md2_run_next(&run,&player,&audio,NULL,NULL,&profile,NULL,NULL,&frame)==ATARI8_MPT_OK&&run.sampler.returned&&audio.end_cycle>old.cycle);
+    }
+}
 static void framed_prefix(void)
 {
     uint8_t music[4096],cold[ATARI8_MPT_RESIDENT_SIZE];size_t size=mpt_startup_music(music);
@@ -154,6 +201,7 @@ static void framed_prefix(void)
         int16_t one[1][2];size_t n;Atari8MptResult r;uint64_t total=0;
         do{r=atari8_mpt_pcm_read(&out.audio,one,1,&n);total+=n;}while(r==ATARI8_MPT_OK);
         CHECK(r==ATARI8_MPT_EOF&&out.audio.cycle==ready&&out.audio.position==total&&total>0);
+        stop_policy(&out,&boot,&bank,ntsc!=0,profile==2);
     }
     Atari8MptPcm audio;CHECK(atari8_mpt_pcm_open(&audio,8000,false,true,false)==ATARI8_MPT_OK);
     Atari8MptPcm saved=audio;Atari8MptFramedInitFrame frame,guard;memset(&frame,0xa5,sizeof frame);guard=frame;

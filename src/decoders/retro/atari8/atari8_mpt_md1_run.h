@@ -17,6 +17,7 @@ typedef struct {
     Atari8MptMd1Exec sampler;
     uint64_t next_play,period;
     bool music_stopped;
+    bool stop_before_outer_rts; /* Logical STOP boundary; legacy default false. */
 } Atari8MptMd1Run;
 typedef struct {
     Atari8MptMd1ExecFrame instruction;
@@ -35,7 +36,9 @@ typedef struct {
  * drain it before the next operation. template entry/interval/stall must be
  * zero; refresh and bank must match. Only this run owns the physical sampler:
  * do not use player_next_sample or the seven-checkpoint bridge concurrently.
- * Explicit STOP drains in-flight sampler code through K1 RTS. Finite music
+ * Explicit STOP drains in-flight sampler code through K1 RTS by default.
+ * stop_before_outer_rts selects logical EOF before that final RTS instead;
+ * all prior sampler instructions/PCM must still be drained. Finite music
  * EOF only publishes sequence EOF and returns at the current checkpoint;
  * caller controls further sampler draining. Immutable inputs are borrowed.
  * Guest reads have the exec contract. Errors preserve all mutable objects

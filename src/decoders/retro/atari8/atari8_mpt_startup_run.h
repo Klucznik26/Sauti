@@ -7,7 +7,12 @@
  * anchored to that origin, not to admission or completion of the first call.
  * This composes the existing instruction-boundary grid, not ASAP's coarse
  * scanline-event scheduler. Stack/RAM projection and audio draining remain
- * the owner's responsibility. No new terminal RTS or EOF policy. */
+ * the owner's responsibility. Explicit STOP drains through the sampler's
+ * internal calls and stops before its unframed outer RTS; that instruction
+ * and any target outside the known player are not executed. TRACK0 remains
+ * the existing finite-policy checkpoint, not a physical driver STOP. Legacy
+ * run constructors retain their synthetic outer-return profile. No tail
+ * silence or invented return frame is appended. */
 static inline Atari8MptResult atari8_mpt_startup_next_play(
     const Atari8MptStartup *s,unsigned scanlines,uint64_t *out)
 {
@@ -31,6 +36,7 @@ static inline Atari8MptResult atari8_mpt_startup_md1_run(Atari8MptMd1Player *pla
     if(status==ATARI8_MPT_OK)status=atari8_mpt_startup_md1_sampler(&p,&e,s,frame,bank);
     if(status==ATARI8_MPT_OK)status=atari8_mpt_md1_run_open_entry(&r,&e,first,scanlines);
     if(status!=ATARI8_MPT_OK)return status;
+    r.stop_before_outer_rts=true;
     *player=p;*run=r;return ATARI8_MPT_OK;
 }
 static inline Atari8MptResult atari8_mpt_startup_md2_run(Atari8MptMd2Player *player,
@@ -44,6 +50,7 @@ static inline Atari8MptResult atari8_mpt_startup_md2_run(Atari8MptMd2Player *pla
     if(status==ATARI8_MPT_OK)status=atari8_mpt_md2_run_open(&r,&e,
         (uint16_t)(s->resident.address+0x545u),first,scanlines);
     if(status!=ATARI8_MPT_OK)return status;
+    r.stop_before_outer_rts=true;
     *player=p;*run=r;return ATARI8_MPT_OK;
 }
 #endif

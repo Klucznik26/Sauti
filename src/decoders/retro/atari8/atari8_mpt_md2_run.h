@@ -7,6 +7,7 @@ typedef struct {
     uint64_t next_play,period;
     uint16_t dac_address;
     bool music_stopped;
+    bool stop_before_outer_rts; /* Logical STOP boundary; legacy default false. */
 } Atari8MptMd2Run;
 typedef struct {
     Atari8MptMd2ExecFrame instruction;
@@ -34,7 +35,9 @@ Atari8MptResult atari8_mpt_md2_run_open(Atari8MptMd2Run *s,
  * code/bank/refresh/clock must match the sampler. Own current cursors feed
  * PLAY, whose note triggers/DAC row update resume the saved CPU context.
  * Separate drum opcodes survive non-triggering PLAY, including mixed STA/LDA.
- * STOP stops further callbacks but drains the current code through K2 RTS;
+ * STOP stops further callbacks and by default drains through K2 RTS;
+ * stop_before_outer_rts instead returns logical EOF before that final RTS
+ * after all earlier instruction/PCM queues have drained;
  * finite EOF publishes only sequence end metadata at the due checkpoint.
  * Other errors preserve all state/output, including the grid and PCM queue.
  * The known idle byte, POKEY reads and VCOUNT mirrors are resolved internally

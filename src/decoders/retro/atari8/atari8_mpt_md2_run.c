@@ -78,6 +78,10 @@ Atari8MptResult atari8_mpt_md2_run_next(Atari8MptMd2Run *s,
     Atari8MptMd2RunFrame frame={0};Atari8MptResult r;
     r=atari8_mpt_md2_exec_pause(&next.sampler,next.sampler.cycle);
     if(r!=ATARI8_MPT_OK)return r;
+    if(s->stop_before_outer_rts&&s->music_stopped&&!s->sampler.mode&&
+       !s->sampler.in_melody&&!player.control.sequence.playing&&
+       player.control.sequence.end_reason==ATARI8_MPT_ENDED_STOP&&
+       s->sampler.pc==(uint16_t)(s->sampler.pair_address+71u))return ATARI8_MPT_EOF;
     if(!s->music_stopped&&s->sampler.cycle>=s->next_play){
         if(s->next_play>UINT64_MAX-s->period)return ATARI8_MPT_LIMIT;
         Atari8MptMd2PlaySchedule call=*profile;call.play.entry_cycle=s->sampler.cycle;
