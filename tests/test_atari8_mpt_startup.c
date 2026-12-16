@@ -4,7 +4,7 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_resident.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_memory.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_stack_play.h"
-#include "../src/decoders/retro/atari8/atari8_mpt_startup_sampler.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_startup_run.h"
 #include <stdio.h>
 #include <stdlib.h>
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
@@ -120,6 +120,37 @@ static void framed_prefix(void)
             ready=exec.cycle;Atari8MptMd2Player held=player;Atari8MptMd2Exec old=exec;
             CHECK(atari8_mpt_startup_md2_sampler(&player,&exec,&out,&boot,&bank,ntsc==0)==ATARI8_MPT_UNSUPPORTED&&!memcmp(&player,&held,sizeof held)&&!memcmp(&exec,&old,sizeof old));
         }
+        uint64_t deadline=0;unsigned scanlines=ntsc?262u:312u;
+        CHECK(atari8_mpt_startup_next_play(&out,scanlines,&deadline)==ATARI8_MPT_OK);
+        CHECK(deadline==4u*scanlines*114u&&deadline!=out.first_service+scanlines*114u);
+        if(profile!=2){
+            Atari8MptMd1Player player;Atari8MptMd1Run run;
+            CHECK(atari8_mpt_startup_md1_run(&player,&run,&out,&boot,&bank,scanlines)==ATARI8_MPT_OK);
+            CHECK(run.next_play==deadline&&run.period==scanlines*114u&&!(run.sampler.flags&4u));
+            Atari8MptMd1Player held=player;Atari8MptMd1Run prior=run;
+            CHECK(atari8_mpt_startup_md1_run(&player,&run,&out,&boot,&bank,1)==ATARI8_MPT_BAD_FORMAT);
+            CHECK(!memcmp(&held,&player,sizeof held)&&!memcmp(&prior,&run,sizeof prior));
+            for(unsigned flags=0;flags<256;++flags)if((flags&0x38u)==0x20u){
+                Atari8MptMd1Exec entry=prior.sampler;entry.flags=(uint8_t)flags;
+                entry.wsync_start[0]=entry.cycle;entry.wsync_end[0]=entry.cycle+80;
+                entry.wsync_start[1]=entry.cycle+100;entry.wsync_end[1]=entry.cycle+194;
+                entry.a=0x9b;entry.x=0xf3;entry.y=0x75;
+                CHECK(atari8_mpt_md1_run_open_entry(&run,&entry,deadline,scanlines)==ATARI8_MPT_OK);
+                CHECK(!memcmp(&run.sampler,&entry,sizeof entry));
+                Atari8MptMd1Run saved_run=run;entry.flags|=8;
+                CHECK(atari8_mpt_md1_run_open_entry(&run,&entry,deadline,scanlines)==ATARI8_MPT_BAD_FORMAT&&!memcmp(&run,&saved_run,sizeof run));
+            }
+        }else{
+            Atari8MptMd2Player player;Atari8MptMd2Run run;
+            CHECK(atari8_mpt_startup_md2_run(&player,&run,&out,&boot,&bank,scanlines,ntsc!=0)==ATARI8_MPT_OK);
+            CHECK(run.next_play==deadline&&run.period==scanlines*114u&&!(run.sampler.flags&4u));
+            Atari8MptMd2Player held=player;Atari8MptMd2Run prior=run;
+            CHECK(atari8_mpt_startup_md2_run(&player,&run,&out,&boot,&bank,1,ntsc!=0)==ATARI8_MPT_BAD_FORMAT);
+            CHECK(!memcmp(&held,&player,sizeof held)&&!memcmp(&prior,&run,sizeof prior));
+        }
+        Atari8MptStartup far=out;far.first_service=UINT64_MAX;uint64_t untouched=deadline;
+        CHECK(atari8_mpt_startup_next_play(&far,scanlines,&untouched)==ATARI8_MPT_LIMIT&&untouched==deadline);
+        CHECK(atari8_mpt_startup_next_play(&out,0,&untouched)==ATARI8_MPT_BAD_FORMAT&&untouched==deadline);
         int16_t one[1][2];size_t n;Atari8MptResult r;uint64_t total=0;
         do{r=atari8_mpt_pcm_read(&out.audio,one,1,&n);total+=n;}while(r==ATARI8_MPT_OK);
         CHECK(r==ATARI8_MPT_EOF&&out.audio.cycle==ready&&out.audio.position==total&&total>0);

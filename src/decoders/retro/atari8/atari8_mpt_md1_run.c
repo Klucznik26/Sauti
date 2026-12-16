@@ -42,6 +42,17 @@ Atari8MptResult atari8_mpt_md1_run_open(Atari8MptMd1Run *s,
     if(r!=ATARI8_MPT_OK)return r;
     next.next_play=first;next.period=(uint64_t)scanlines*114u;*s=next;return ATARI8_MPT_OK;
 }
+Atari8MptResult atari8_mpt_md1_run_open_entry(Atari8MptMd1Run *s,
+    const Atari8MptMd1Exec *entry,uint64_t first,unsigned scanlines)
+{
+    if(!s||!entry||!scanlines||scanlines>65535u||first<entry->cycle||entry->mode!=1u)
+        return ATARI8_MPT_BAD_FORMAT;
+    Atari8MptMd1Run next={0};next.sampler=*entry;
+    Atari8MptResult r=atari8_mpt_md1_exec_pause(&next.sampler,entry->cycle);
+    if(r!=ATARI8_MPT_OK)return r;
+    next.next_play=first;next.period=(uint64_t)scanlines*114u;
+    *s=next;return ATARI8_MPT_OK;
+}
 Atari8MptResult atari8_mpt_md1_run_next(Atari8MptMd1Run *s,
     Atari8MptMd1Player *p,Atari8MptPcm *a,const Atari8MptBassTable *bass,
     const Atari8MptMd1PlaySchedule *profile,Atari8MptMd1GuestRead read,void *context,

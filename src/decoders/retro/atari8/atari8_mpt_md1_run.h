@@ -43,6 +43,11 @@ typedef struct {
 Atari8MptResult atari8_mpt_md1_run_open(Atari8MptMd1Run *s,
     const Atari8MptBank *bank,uint16_t init,uint64_t entry,
     uint64_t first_play,unsigned scanlines,bool refresh);
+/* Adopt a live instruction boundary without rebuilding registers, pending
+ * WSYNC windows, sample cursors or flags. Same explicit host grid as open;
+ * first_play must not precede entry. Both source and output are disjoint. */
+Atari8MptResult atari8_mpt_md1_run_open_entry(Atari8MptMd1Run *s,
+    const Atari8MptMd1Exec *entry,uint64_t first_play,unsigned scanlines);
 Atari8MptResult atari8_mpt_md1_run_next(Atari8MptMd1Run *s,
     Atari8MptMd1Player *player,Atari8MptPcm *audio,const Atari8MptBassTable *bass,
     const Atari8MptMd1PlaySchedule *profile,Atari8MptMd1GuestRead read,void *context,

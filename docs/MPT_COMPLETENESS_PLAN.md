@@ -5089,3 +5089,84 @@ Odtworzenie: `make test-atari8-mpt` z
 `negative-{discard,irq-flag,overflow-flag,epilogue}.log`,
 `inputs.json`, `tools.json`. Są to lokalne artefakty odbioru w ignorowanym
 katalogu build, nie dodatkowe zasoby wymagane przez bibliotekę.
+
+
+## Siatka PLAY po ramkowym rozruchu MD1/MD2 — 2026-12-16
+
+<span style="color: #006A4E;">ukończone — prywatne połączenie ramkowego
+rozruchu z istniejącą siatką instrukcyjną i kolejnymi zachowującymi PLAY,
+także podczas aktywnego samplowania. Publiczna ścieżka rozruchu i polityka
+końca utworu pozostają otwarte.</span>
+
+`atari8_mpt_startup_run.h` wiąże pierwszy PLAY/INIT z istniejącą pętlą
+MD1 albo MD2. Termin następnego PLAY wynosi **początek ramki po INIT
+plus okres**, a nie czas pierwszego dopuszczenia (początek +9) ani jego
+powrotu. Dalsze terminy zwiększają się o stały okres bez dryfu.
+Pętla dopuszcza wywołanie na pierwszej ukończonej granicy instrukcji
+po terminie, z dotychczasową obsługą WSYNC. Nie zmieniono publicznych
+adapterów ani starego konstruktora pętli MD1.
+
+Nowy `atari8_mpt_md1_run_open_entry` przyjmuje gotowy stan wykonawcy:
+kopiuje jego rejestry, flagi, PC, wskaźniki i oba okna WSYNC, zamiast
+budować świeży stan z domyślnym I=1. MD2 korzysta z istniejącego
+konstruktora przyjmującego wykonawcę. Konstruktor rozruchu zatwierdza
+player i pętlę wspólnie; nie zmienia źródła, nie konsumuje audio ani
+nie przydziela pamięci. Zbyt wczesny termin, poprzedzający wejście
+samplera, jest jawnie odrzucany. Błędy wejścia i przepełnienie czasu
+pozostawiają wyniki bez zmian. Test sprawdza m.in. zachowanie pełnego
+stanu MD1 z oknami WSYNC dla wszystkich 32 dozwolonych kombinacji
+binarnych flag w czterech profilach rozruchu MD1.
+
+Właściciel nadal odpowiada za opróżnianie kolejki PCM i spójne projekcje
+rezydenta, strony zerowej i stosu po instrukcjach i PLAY. Nie powstaje
+obraz całego RAM ani nowa polityka odczytów nieznanych obszarów.
+Nie zmieniono istniejącego terminalnego RTS do $FFFF: ramkowy rozruch
+ASAP nie ma takiej zewnętrznej ramki, więc nie wolno traktować starej
+polityki zakończenia jako rozwiązanej dla nowej ścieżki.
+
+Nowy wariant wzorca `probe_atari8_mpt_framed_reference --periodic`
+wykonuje zimny INIT 0/3/2, pierwszy PLAY i INIT 5/6, a potem osiem
+**kolejnych** PLAY z wykonywaniem samplera między nimi. Używa własnego
+pełnego banku 16 próbek, dzięki czemu sprawdza faktyczne zapisy DAC,
+a nie tylko początkowe bezczynne pętle. Każda instrukcja i każde
+wywołanie porównują PC/A/X/Y/P, cykl, stos, stronę zerową, zapisy
+POKEY, PCM i stan sprzętu/integratora; po PLAY porównywany jest też
+cały rezydent z nakładkami bieżącego samplera. Wzorzec to oryginalne
+instrukcje MPT z ASAP wykonywane na CPU/POKEY Sauti. Macierz obejmuje
+MD1/D8, MD1/D15 i MD2/D8, PAL/NTSC, adresy modułu z V=0/V=1 i 8 kHz.
+Dotychczasowy test rozruchu zachowuje szerszą macierz 8/44,1/192 kHz.
+
+Osobny pasywny obserwator oryginalnego ASAP zapisuje teraz osiem
+pierwszych dopuszczeń z ich absolutnymi terminami i cyklami wejścia.
+Dla rzeczywistych `barymag.md1` i `spirit1.md2` potwierdza terminy
+0, 35 568, 71 136, … względem początku odtwarzania po trzech INIT,
+z wejściem CPU przy terminie lub później w tej samej linii. Dotyczy
+to tych dwóch przykładów PAL. Nie zrównujemy zgrubnych zdarzeń linii
+ASAP z krawędziami ANTIC Sauti ani ich rendererów PCM.
+
+Odbiór siatki po rozruchu: NASM i portable, relokacje $0500/$0564/$0570,
+łącznie **72 konfiguracje, 576 kolejnych PLAY,
+3 182 832 granice instrukcji, 93 752 zapisy samplera,
+84 958 ramek PCM i 816 708 096 porównań bajtów pamięci**.
+Macierz i pełna bramka MPT przeszły z ASan/UBSan/LSan; dotychczasowe
+strumienie zachowują wyniki reset/seek/STOP/TRACK0 i błędów. Trzy kontrole
+negatywne wykrywają przesunięcie początku siatki o 9 cykli, wymuszenie I=1
+i dryf terminu po powrocie PLAY; te odmiany uruchomiono bez LSan.
+Obserwator oryginalnego ASAP przeszedł z sanitizerami z dotychczasowym
+wyjątkiem wyłącznie `shift-base` dla jego inicjalizacji sinc.
+
+Nie jest to odbiór całych utworów, ich naturalnego końca ani kompletnego
+planera zdarzeń ASAP. Przed promocją pozostają właściciel nowej ścieżki,
+jej reset/seek i podutwory oraz poprawna polityka końca bez sztucznej
+ramki $FFFF. Ta macierz nie rozszerza dowodu na te obszary.
+
+Odtworzenie: dotychczasowe `make test-atari8-mpt` z
+`MPT_STARTUP_REFERENCE_DIR=/katalog/z/mpt.obx/i/mpt.labels` uruchamia
+teraz także wariant okresowy; `PORTABLE=1` wybiera alternatywne jądra.
+Pasywny pomiar ASAP nadal uruchamia `probe_atari8_mpt_asap_startup.py`
+z katalogiem ASAP, katalogiem wyjścia oraz plikami MD1/MD2 z sidecarami.
+Logi: `build/mpt-periodic-startup-audit/mpt-accepted.log`,
+`nasm-{0564,0570}-accepted.log`, `portable-{0500,0564,0570}-accepted.log`,
+`asap-accepted.log`, `asap-accepted/md{1,2}-startup.txt`,
+`negative-{anchor,irq-flag,drift}.log`, `inputs.json`, `tools.json`.
+Artefakty lokalnego odbioru pozostają w ignorowanym build.
