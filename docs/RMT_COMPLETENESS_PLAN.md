@@ -3620,3 +3620,58 @@ wzorce instrukcji COVOX/wrappera. Logi i hashe:
 `build/sap-buffered-service-audit/sap-accepted.log`, `negative-model.log`,
 `inputs.json`, `tools.json`. Lokalny build i zewnętrzna muzyka nie są
 zasobami dołączanymi do biblioteki. Cel pięciu rodzin pozostaje otwarty.
+
+
+## SAP-D: rzeczywiste podutwory w buforowanym wariancie (2026-12-16)
+
+<span style="color: #006A4E;">Rozszerzono wzorzec prywatnego strumienia
+SAP-D o jawny podutwór i częstotliwość PCM.</span> Nie zmieniono kodu
+produkcyjnego ani domyślnego wyboru modelu. Poprzedni wzorzec zakładał
+zerową liczbę wywołań, które nie wróciły przed następnym terminem;
+było to prawdziwe dla Das Omen, lecz nie dla Microx song 3. Wariant
+stosowy zachowuje ramki takich wywołań zgodnie ze swoim dotychczasowym
+kontraktem. Test porównuje je teraz zamiast wykluczać plik: wynik musi
+mieć pełny PCM, właściwy podutwór i deterministyczny seek. Liczby
+pominiętych terminów oraz niedokończonych wywołań są jawnie raportowane.
+Nie należy interpretować ich jako dowodu poprawnego czasowania względem
+ASAP ani usuwać tylko po to, żeby otrzymać zerowe liczniki.
+
+Nowy runner `probe_atari8_sap_service_corpus.py` przyjmuje zewnętrzny
+manifest CSV z `file,song`, katalog korpusu, skompilowany wzorzec i katalog
+wyników. Wymaga jawnych indeksów podutworów 0..255, sprawdza czy ścieżka
+jest wewnątrz korpusu, zapisuje hashe źródeł i log osobno dla każdego
+przypadku. Domyślne stawki PCM to 8000 i 48000. Weryfikuje pełną długość
+11-sekundowego prefiksu i zgodność identyfikatora oraz częstotliwości.
+Błąd lub brak końcowego raportu jest błędem odbioru, nie pominięciem pliku.
+
+W każdej konfiguracji porównujemy całe PCM bezpośredniego wariantu
+stosowego i buforowanego strumienia. Po zwolnieniu wejścia sprawdzane
+są seek do 10 s +1 próbka (z kopii stanu), dokładnie 10 s, początku,
+próbki 1 oraz końca prefiksu. Strumień nie pożycza źródła i zachowuje
+wybrany podutwór przy świeżym odtworzeniu. Prefiks jest limitem wzorca,
+a nie TIME ani naturalnym EOF. Porównanie korzysta z dwóch interfejsów
+natywnego Sauti, nie z niezależnego renderera audio. Wcześniejsze wyniki
+ASAP pozostają osobnym dowodem o ograniczonym zakresie.
+
+Odbiór zakończony: **18 konfiguracji, 5 544 000 identycznych ramek
+PCM**, oba przebiegi z ASan/UBSan/LSan i kodem 0. Żaden przypadek nie
+pominął terminu. Liczba wywołań niedokończonych przed następnym terminem
+jest taka sama przy obu częstotliwościach: Das Omen 0, Lemmings 59,
+Microx 3/4 odpowiednio 14/30, pięć Vaxeen odpowiednio 31/23/42/23/41.
+Są to liczniki wariantu diagnostycznego, nie błędy ukryte przez test
+ani dowód zgodności z ASAP. Zastąpienie żądanego Microx 3 domyślnym
+podutworem jest wykrywane przez niezgodność PCM (kontrola negatywna
+ASan/UBSan bez LSan). Nie powtarzano pełnej bramki rodzin dla rozszerzenia
+samego wzorca; kod produkcyjny jest identyczny z poprzednim pełnym
+odbiorem SAP i jego niezależnymi testami ASAP.
+
+Odtworzenie po kompilacji opcjonalnego wzorca w bramce SAP:
+`python3 tests/probe_atari8_sap_service_corpus.py build/sap-regression/service-stream /katalog/korpusu tests/sap_service_subsongs.csv /katalog/wyników`.
+Sam wzorzec zachowuje dotychczasowe wywołanie z jednym plikiem
+(domysł DEFSONG, 8 kHz); dodatkowe argumenty to `song rate`.
+Odebrano manifest obejmujący Das Omen, Lemmings Intro, Microx 3/4 i pięć
+Vaxeen: Cygnus Lyrae, Photographic, Poison, Star Pawns, Vaxeen 4U.
+Logi: `build/sap-service-subsongs-audit/rate{8000,48000}-accepted.log`,
+`rate{8000,48000}/report.json`, `negative-default-song.log`,
+`selected.csv`, `inputs.json`, `tools.json`. Muzyka pozostaje zewnętrzna.
+Cel pięciu rodzin i zgodność całego odtwarzania pozostają otwarte.
