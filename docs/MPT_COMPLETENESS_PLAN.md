@@ -4717,3 +4717,72 @@ Logi: `build/mpt-handoff-audit/mpt-accepted.log`,
 `legacy-accepted.log`, `negative-{owner,volume,audctl}.log` oraz
 `inputs.json` i `tools.json`. Bramka nie wymaga zewnętrznych playerów
 przy zwykłym uruchomieniu; opcjonalny wzorzec nie jest dołączony do repo.
+
+
+## Fizyczny rezydent przed samplerem — 2026-12-16
+
+<span style="color: #006A4E;">ukończone — prywatny obraz rezydenta
+po INIT 0/3/2, po PLAY w trybie 0 i po INIT 5/6. Strona zerowa, stos
+i siatka wywołań całego startu nadal wymagają osobnej integracji.</span>
+
+`atari8_mpt_resident_open_mode0` odtwarza stan oryginalnego MPT 2.4
+przed włączeniem samplera. Zachowuje zimne instrukcje samplera,
+TYPSMP=0 i KANSMP=0, docelowy adres INIT 2 oraz zapisany numer pozycji
+startowej. Nie udaje gotowego trybu MD1/MD2 na podstawie rozszerzenia
+modułu. Nadal wymaga jawnego obrazu zimnego rezydenta o rozmiarze
+2336 bajtów; player nie został dołączony do produktu.
+
+`atari8_mpt_resident_mode0_play` aktualizuje pamięć po udanym PLAY.
+Uwzględnia wszystkie cztery kanały także dla modułu MD2, łącznie
+z operandami efektów, modyfikacją skoku modulacji, VOLSMP i właścicielem.
+Pozostawienie tu dwukanałowego modelu aktywnego MD2 gubiłoby fizyczne
+bajty zmienione przez zwykłe instrumenty kanałów 2/3 przed INIT 6.
+
+`atari8_mpt_resident_mode0_sampler_init` stosuje rzeczywiste zmiany
+INIT 5/6 przy jawnym Y=0. Dla MD1 zachowuje KANSMP i wynik wcześniejszego
+PLAY, czyści aktywność oraz ustawia sześć bajtów NOP/WSYNC według
+bitu 0 zapisanego X. Dla MD2 ustawia tryb/właściciela, zmienia opkody
+zapisów drum na LDA i zeruje operandy kroku melody. Zachowuje VOLSMP
+oraz pozostałą historię instrumentów. Nie wykonuje instrukcji, nie
+aktualizuje strony zerowej/stosu i nie kolejkuje audio; te warstwy
+muszą zastosować to samo zdarzenie osobno.
+
+Współdzielony model zachowuje dotychczasowe funkcje dla już uruchomionych
+samplerów. Nowe operacje nie alokują pamięci ani nie zwiększają rozmiaru
+rezydenta; błąd nie publikuje częściowo zmienionych bajtów. Nie dodano
+publicznego ABI ani nowego profilu adaptera. Obliczenia instrumentów
+nadal wykonują istniejące jądra NASM/portable.
+
+Domyślna bramka startu obejmuje nowe operacje, oba warianty, wszystkie
+256 wartości X, zachowanie niezwiązanych bajtów, wybraną pozycję
+startową, odrzucenie ponownego INIT z niewłaściwego stanu i błędne
+wywołania. Opcjonalny wzorzec MPT 2.4 rozszerzono o odczyt i porównanie
+**wszystkich 2336 bajtów** po INIT 0/3/2, każdym PLAY prefiksu i przy
+pierwszym J7/K2 po INIT samplera. Macierz zawiera także efekty
+wykonywane wyłącznie na zwykłych instrumentach kanałów 2/3.
+Dla podstawowej relokacji jest to 180 przypadków i 2 186 496 zgodnych
+porównań fizycznych bajtów, obok kontroli czasów zapisów i PCM.
+
+Granice dowodu pozostają takie jak w poprzednim etapie: oryginalny
+player działa na CPU/POKEY Sauti, bez samplera pomiędzy kolejnymi PLAY;
+testuje pamięć rezydenta i przekazanie stanu, nie cały dispatcher ani
+niezależny renderer. Prefiksy dłuższe niż pierwszy PLAY wymuszają
+niezerowe stany. Pamięć poza rezydentem, żywa strona zerowa i stos nie
+są objęte tym porównaniem. Integracja z posiadanymi strumieniami oraz
+publicznymi adapterami nadal pozostaje otwarta.
+
+
+Odbiór etapu: NASM i portable, relokacje INIT=$0500/$0564/$0570,
+łącznie **1 080 przypadków i 13 118 976 zgodnych porównań bajtów
+rezydenta**. Rozszerzone warianty efektów dały również 18 360 PLAY,
+191 448 zgodnych zapisów i 1 193 958 identycznych ramek PCM. Pełna
+bramka MPT wraz z opcjonalnym wzorcem przejścia zakończona kodem 0
+z ASan/UBSan/LSan. Kontrole negatywne wykryły pominięcie kanałów 2/3
+w trybie 0 (operand pod $071E) oraz błędne wyzerowanie właściciela
+MD1 przy INIT 5 ($0E19: 0 zamiast $FF).
+
+Odtworzenie: `make test-atari8-mpt`; zewnętrzny player dołącza
+`MPT_STARTUP_REFERENCE_DIR=/katalog/z/mpt.obx/i/mpt.labels`.
+Artefakty: `build/mpt-startup-memory-audit/mpt-accepted.log`,
+`nasm-{0564,0570}-accepted.log`, `portable-{0500,0564,0570}-accepted.log`,
+`negative-{channels,owner}.log`, `inputs.json`, `tools.json`.

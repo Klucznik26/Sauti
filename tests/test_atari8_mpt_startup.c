@@ -1,6 +1,7 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_md1_player.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_md2_player.h"
 #include "mpt_startup_fixture.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_resident.h"
 #include <stdio.h>
 #include <stdlib.h>
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
@@ -20,10 +21,18 @@ int main(void)
         CHECK(atari8_mpt_bank_parse(bytes,bs,ATARI8_MPT_D8,&bank)==ATARI8_MPT_OK);
         CHECK(atari8_mpt_engine_open_mode0(&source,&module,0,100)==ATARI8_MPT_OK);
         CHECK(atari8_mpt_sequence_set_end_policy(&source.sequence,ATARI8_MPT_END_TRACK0)==ATARI8_MPT_OK);
+        uint8_t cold[ATARI8_MPT_RESIDENT_SIZE];mpt_md1_fixture_resident(cold,0x503);
+        cold[0x8a1]=0x45;cold[0x8a2]=0x0a;
+        Atari8MptResident resident;
+        CHECK(atari8_mpt_resident_open_mode0(&resident,cold,sizeof cold,0x503,&source.sequence)==ATARI8_MPT_OK);
+        CHECK(!resident.bytes[0x91b]&&!resident.bytes[0x919]&&resident.bytes[0x6e3]==0x40&&resident.bytes[0x6e4]==0x0c);
+        CHECK(!memcmp(resident.bytes+0x799,cold+0x799,3));
         for(unsigned n=0;n<prefixes[p];++n){
             Atari8MptSequence seq=source.sequence;Atari8MptControlTime time;Atari8MptEngineFrame frame;
             CHECK(atari8_mpt_mode0_control_clock_step(&seq,&clock,0x503,&time)==ATARI8_MPT_OK);
+            Atari8MptEngine entry=source;
             CHECK(atari8_mpt_engine_step(&source,random,&bass,&frame)==ATARI8_MPT_OK);
+            CHECK(atari8_mpt_resident_mode0_play(&resident,&entry,&source,&frame,&clock)==ATARI8_MPT_OK);
             CHECK(!memcmp(&source.sequence,&seq,sizeof seq));
         }
         CHECK(clock.sample_owner==(prefixes[p]>=3?255:0));
@@ -63,8 +72,36 @@ int main(void)
                 for(unsigned ch=0;ch<4;++ch)CHECK(!out.instrument.envelopes[ch].volume&&out.instrument.envelopes[ch].audctl==held.envelopes[ch].audctl&&!out.instrument.channels[ch].frequency);
             }
         }
-        CHECK(!memcmp(&source,&saved,sizeof source));++cases;
+        CHECK(!memcmp(&source,&saved,sizeof source));
+        Atari8MptResident guard=resident;
+        CHECK(atari8_mpt_resident_mode0_sampler_init(&resident,3,0)==ATARI8_MPT_UNSUPPORTED);
+        CHECK(!memcmp(&resident,&guard,sizeof resident));
+        for(unsigned x=0;x<256;++x){
+            resident=guard;
+            CHECK(atari8_mpt_resident_mode0_sampler_init(&resident,variant==ATARI8_MPT_MD1?5:6,(uint8_t)x)==ATARI8_MPT_OK);
+            CHECK(resident.bytes[0x232]==x&&resident.bytes[0x236]==0);
+            CHECK(resident.bytes[0x91b]==(variant==ATARI8_MPT_MD1?1:2));
+            CHECK(resident.bytes[0x919]==(variant==ATARI8_MPT_MD1?clock.sample_owner:2));
+            CHECK(resident.bytes[0x8a1]==guard.bytes[0x8a1]&&resident.bytes[0x8a2]==guard.bytes[0x8a2]);
+            CHECK(resident.bytes[0x100]==cold[0x100]);
+            if(variant==ATARI8_MPT_MD1){
+                const uint8_t nop[]={0xea,0xea,0xea},wsync[]={0x8d,0x0a,0xd4};
+                CHECK(!memcmp(resident.bytes+0x799,(x&1u)?nop:wsync,3));
+                CHECK(!memcmp(resident.bytes+0x7a6,(x&1u)?nop:wsync,3));
+            }else CHECK(resident.bytes[0x838]==0xad&&resident.bytes[0x861]==0xad&&!resident.bytes[0x879]&&!resident.bytes[0x87f]);
+            Atari8MptResident before=resident;
+            CHECK(atari8_mpt_resident_mode0_sampler_init(&resident,5,0)==ATARI8_MPT_BAD_FORMAT);
+            CHECK(!memcmp(&resident,&before,sizeof resident));
+        }
+        if(prefixes[p]){
+            CHECK(atari8_mpt_resident_open_mode0(&resident,cold,sizeof cold,0x503,&source.sequence)==ATARI8_MPT_BAD_FORMAT);
+        }
+        Atari8MptEngine fresh;
+        CHECK(atari8_mpt_engine_open_mode0(&fresh,&module,1,100)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_resident_open_mode0(&resident,cold,sizeof cold,0x503,&fresh.sequence)==ATARI8_MPT_OK);
+        CHECK(resident.bytes[0x232]==1&&resident.bytes[0x916]==2);
+        ++cases;
     }
-    printf("PASS: mode-0 to MD1/MD2 handoff: %u histories, owner/live pointers, VOLSMP, held AUDCTL, STOP, policy/limit retention, source immutability and atomic errors\n",cases);
+    printf("PASS: mode-0 to MD1/MD2 handoff: %u histories, owner/live pointers, VOLSMP, held AUDCTL, STOP, policy/limit retention, source immutability and atomic errors; mode-0 resident/INIT patches for all 256 X values\n",cases);
     return 0;
 }

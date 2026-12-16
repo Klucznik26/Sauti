@@ -5,8 +5,8 @@ static void word(Atari8MptResident *s,unsigned address,uint16_t value)
 {put(s,address,(uint8_t)value);put(s,address+1u,(uint8_t)(value>>8));}
 static uint16_t relocated(const Atari8MptResident *s,unsigned address)
 {return (uint16_t)(s->address+address-0x500u);}
-Atari8MptResult atari8_mpt_resident_open(Atari8MptResident *s,
-    const uint8_t *cold,size_t size,uint16_t play,const Atari8MptSequence *fresh,bool d15)
+static Atari8MptResult resident_open(Atari8MptResident *s,
+    const uint8_t *cold,size_t size,uint16_t play,const Atari8MptSequence *fresh,bool d15,bool mode0)
 {
     if(!s||!cold||!fresh||!fresh->module||play<0x203u||
        size!=ATARI8_MPT_RESIDENT_SIZE||(uint32_t)play-3u+size>0xd000u||
@@ -25,18 +25,46 @@ Atari8MptResult atari8_mpt_resident_open(Atari8MptResident *s,
     put(&next,0xdbb,module->pattern_rows);put(&next,0xdbc,(uint8_t)(module->tempo-1u));
     memset(next.bytes+0x8bd,0,99);
     put(&next,0x72e,1);put(&next,0xe15,1);put(&next,0xe16,(uint8_t)(fresh->next_position*2u));put(&next,0xe17,module->pattern_rows);
-    put(&next,0xe19,md1?0:2);put(&next,0xe1b,md1?1:2);put(&next,0x732,(uint8_t)(md1&&d15));put(&next,0x736,0);
-    word(&next,0xbe3,relocated(&next,md1?0xcee:0xd08));
-    if(md1){
+    put(&next,0xe19,mode0?0:md1?0:2);put(&next,0xe1b,mode0?0:md1?1:2);
+    put(&next,0x732,mode0?fresh->next_position:(uint8_t)(md1&&d15));put(&next,0x736,0);
+    word(&next,0xbe3,relocated(&next,mode0?0xc40:md1?0xcee:0xd08));
+    if(md1&&!mode0){
         const uint8_t nops[]={0xea,0xea,0xea},wsync[]={0x8d,0x0a,0xd4};
         memcpy(next.bytes+0x799,d15?nops:wsync,3);memcpy(next.bytes+0x7a6,d15?nops:wsync,3);
     }
     *s=next;return ATARI8_MPT_OK;
 }
-Atari8MptResult atari8_mpt_resident_play(Atari8MptResident *s,
+Atari8MptResult atari8_mpt_resident_open(Atari8MptResident *s,
+    const uint8_t *cold,size_t size,uint16_t play,const Atari8MptSequence *fresh,bool d15)
+{return resident_open(s,cold,size,play,fresh,d15,false);}
+Atari8MptResult atari8_mpt_resident_open_mode0(Atari8MptResident *s,
+    const uint8_t *cold,size_t size,uint16_t play,const Atari8MptSequence *fresh)
+{return resident_open(s,cold,size,play,fresh,false,true);}
+Atari8MptResult atari8_mpt_resident_mode0_sampler_init(Atari8MptResident *s,
+    unsigned command,uint8_t x)
+{
+    if(!s||!s->address||(uint32_t)s->address+ATARI8_MPT_RESIDENT_SIZE>0xd000u||
+       s->bytes[0x91b]!=0)return ATARI8_MPT_BAD_FORMAT;
+    if(command!=5&&command!=6)return ATARI8_MPT_UNSUPPORTED;
+    Atari8MptResident next=*s;
+    put(&next,0x732,x);put(&next,0x736,0);
+    word(&next,0xbe3,relocated(&next,command==5?0xcee:0xd08));
+    if(command==5){
+        const uint8_t nops[]={0xea,0xea,0xea},wsync[]={0x8d,0x0a,0xd4};
+        memcpy(next.bytes+0x799,(x&1u)?nops:wsync,3);
+        memcpy(next.bytes+0x7a6,(x&1u)?nops:wsync,3);
+        put(&next,0xe1a,0);put(&next,0xe1b,1);
+    }else{
+        put(&next,0xe19,2);put(&next,0xe1b,2);
+        put(&next,0xd38,0xad);put(&next,0xd61,0xad);
+        put(&next,0xd79,0);put(&next,0xd7f,0);
+    }
+    *s=next;return ATARI8_MPT_OK;
+}
+static Atari8MptResult resident_play(Atari8MptResident *s,
     const Atari8MptSequence *before,const Atari8MptInstrument *before_instrument,
     const Atari8MptSequence *after,const Atari8MptInstrument *after_instrument,
-    const Atari8MptSequenceFrame *control,const Atari8MptInstrumentFrame *registers,uint8_t live)
+    const Atari8MptSequenceFrame *control,const Atari8MptInstrumentFrame *registers,uint8_t live,bool mode0)
 {
     if(!s||!before||!after||!before_instrument||!after_instrument||!control||!registers||!before->module||
        before->module!=after->module||before->module!=before_instrument->module||after->module!=after_instrument->module||
@@ -44,7 +72,7 @@ Atari8MptResult atari8_mpt_resident_play(Atari8MptResident *s,
        !after->module->data||!s->address||live>15u||
        (uint32_t)s->address+ATARI8_MPT_RESIDENT_SIZE>0xd000u)return ATARI8_MPT_BAD_FORMAT;
     const Atari8Mpt *module=after->module;
-    unsigned channels=module->variant==ATARI8_MPT_MD1?4u:2u;
+    unsigned channels=mode0||module->variant==ATARI8_MPT_MD1?4u:2u;
     Atari8MptResident next=*s;
     if(control->stopped){memset(next.bytes+0x8bd,0,99);put(&next,0x72e,0);}
     else{
@@ -97,6 +125,31 @@ Atari8MptResult atari8_mpt_resident_play(Atari8MptResident *s,
         put(&next,0xe16,(uint8_t)(after->next_position*2u));put(&next,0xe17,after->row);
         put(&next,0xe1c,extra);put(&next,0xe1d,after_instrument->call_phase);
     }
+    *s=next;return ATARI8_MPT_OK;
+}
+Atari8MptResult atari8_mpt_resident_play(Atari8MptResident *s,
+    const Atari8MptSequence *before,const Atari8MptInstrument *before_instrument,
+    const Atari8MptSequence *after,const Atari8MptInstrument *after_instrument,
+    const Atari8MptSequenceFrame *control,const Atari8MptInstrumentFrame *registers,uint8_t live)
+{return resident_play(s,before,before_instrument,after,after_instrument,control,registers,live,false);}
+Atari8MptResult atari8_mpt_resident_mode0_play(Atari8MptResident *s,
+    const Atari8MptEngine *before,const Atari8MptEngine *after,
+    const Atari8MptEngineFrame *frame,const Atari8MptControlClock *clock)
+{
+    if(!s||!before||!after||!frame||!clock||s->bytes[0x91b]!=0||
+       !after->sequence.module||clock->volume_level>15u||
+       (clock->sample_owner!=0&&clock->sample_owner!=255))return ATARI8_MPT_BAD_FORMAT;
+    uint8_t live=0;
+    for(unsigned ch=0;ch<4;++ch){
+        const Atari8MptChannel *voice=&after->sequence.channels[ch];
+        if(voice->instrument>=32u)return ATARI8_MPT_BAD_FORMAT;
+        if(voice->instrument_selected&&after->sequence.module->instruments[voice->instrument].data)live|=(uint8_t)(1u<<ch);
+    }
+    Atari8MptResident next=*s;
+    Atari8MptResult r=resident_play(&next,&before->sequence,&before->instrument,
+        &after->sequence,&after->instrument,&frame->control,&frame->registers,live,true);
+    if(r!=ATARI8_MPT_OK)return r;
+    put(&next,0xe19,clock->sample_owner);
     *s=next;return ATARI8_MPT_OK;
 }
 bool atari8_mpt_resident_read(const Atari8MptResident *s,uint16_t address,uint8_t *value)
