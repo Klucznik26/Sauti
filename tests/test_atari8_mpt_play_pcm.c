@@ -30,12 +30,12 @@ int main(void)
     for(unsigned i=0;i<32;i+=2){p[i]=0xaf;p[i+1]=7;}p[40]=255;
     unsigned configurations=0,reads=0,stops=0;uint64_t frames=0;
     const unsigned rates[]={8000,44100,192000};
-    for(unsigned refresh=0;refresh<2;++refresh)for(unsigned variant=0;variant<2;++variant)for(unsigned ntsc=0;ntsc<2;++ntsc)
+    for(unsigned refresh=0;refresh<2;++refresh)for(unsigned variant=0;variant<4;++variant)for(unsigned ntsc=0;ntsc<2;++ntsc)
     for(unsigned rate=0;rate<3;++rate)for(unsigned nonlinear=0;nonlinear<2;++nonlinear){
         module.variant=(Atari8MptVariant)variant;
         Atari8MptEngine e[2];Atari8MptControlClock clocks[2]={{0},{0}};Atari8MptPcm audio[2];
         for(unsigned j=0;j<2;++j){
-            CHECK(atari8_mpt_engine_open(&e[j],&module,0,100)==ATARI8_MPT_OK);
+            CHECK(atari8_mpt_engine_open_mode0(&e[j],&module,0,100)==ATARI8_MPT_OK);
             CHECK(atari8_mpt_pcm_open(&audio[j],rates[rate],ntsc,true,nonlinear)==ATARI8_MPT_OK);
         }
         Atari8MptPlaySchedule schedule={0,1,0x503,0x9c6,0xa05,refresh!=0};
@@ -43,7 +43,7 @@ int main(void)
         for(unsigned call=0;;++call){
             CHECK(call<100);
             schedule.entry_cycle=audio[0].cycle+13u;
-            schedule.interval_end=schedule.entry_cycle+(variant?156u:312u)*114u;
+            schedule.interval_end=schedule.entry_cycle+(variant==ATARI8_MPT_MPD?156u:312u)*114u;
             if(e[0].sequence.playing){
                 Atari8MptPlaySchedule short_interval=schedule;
                 short_interval.interval_end=schedule.entry_cycle+1u;
@@ -71,18 +71,18 @@ int main(void)
         /* Reopen after STOP/EOF reproduces the first queued call exactly. */
         Atari8MptPlayFrame first[2];schedule.entry_cycle=0;schedule.interval_end=0;
         for(unsigned j=0;j<2;++j){
-            CHECK(atari8_mpt_engine_open(&e[j],&module,0,1)==ATARI8_MPT_OK);clocks[j].sample_owner=0;
+            CHECK(atari8_mpt_engine_open_mode0(&e[j],&module,0,1)==ATARI8_MPT_OK);clocks[j].sample_owner=0;
             CHECK(atari8_mpt_pcm_open(&audio[j],rates[rate],ntsc,true,nonlinear)==ATARI8_MPT_OK);
             CHECK(atari8_mpt_play_pcm_step(&e[j],&clocks[j],&audio[j],NULL,&schedule,&first[j])==ATARI8_MPT_OK);
             int16_t pcm[8192][2];(void)drain(&audio[j],pcm,257);
         }
         CHECK(!memcmp(first,first+1,sizeof first[0]));
         schedule.entry_cycle=audio[0].cycle;failure(&e[0],&clocks[0],&audio[0],&schedule,ATARI8_MPT_LIMIT);
-        CHECK(atari8_mpt_engine_open(&e[0],&module,0,1)==ATARI8_MPT_OK);clocks[0].sample_owner=0;
+        CHECK(atari8_mpt_engine_open_mode0(&e[0],&module,0,1)==ATARI8_MPT_OK);clocks[0].sample_owner=0;
         audio[0].cycle=audio[0].end_cycle=UINT64_MAX-8u;schedule.entry_cycle=audio[0].cycle;
         failure(&e[0],&clocks[0],&audio[0],&schedule,ATARI8_MPT_LIMIT);
     }
     CHECK(reads&&stops==configurations);
-    printf("PASS: native MPT/MPD PLAY PCM: %u configurations, %llu frames, %u scalar-checked RANDOM reads, grid gaps, chunk/reset/STOP/EOF, rollback and overflow\n",
+    printf("PASS: native MPT/MPD/MD1/MD2 mode-0 PLAY PCM: %u configurations, %llu frames, %u scalar-checked RANDOM reads, grid gaps, chunk/reset/STOP/EOF, rollback and overflow\n",
         configurations,(unsigned long long)frames,reads);return 0;
 }

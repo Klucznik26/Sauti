@@ -26,7 +26,7 @@ Atari8MptResult atari8_mpt_play_pcm_step(Atari8MptEngine *engine,
         engine->sequence.module!=engine->instrument.module)return ATARI8_MPT_BAD_FORMAT;
     Atari8MptSequence seq=engine->sequence;Atari8MptControlClock next_clock=*clock;
     Atari8MptControlTime control;
-    Atari8MptResult r=atari8_mpt_control_clock_step(&seq,&next_clock,schedule->play_address,&control);
+    Atari8MptResult r=atari8_mpt_mode0_control_clock_step(&seq,&next_clock,schedule->play_address,&control);
     if(r==ATARI8_MPT_EOF){engine->sequence=seq;return r;}
     if(r!=ATARI8_MPT_OK)return r;
     Atari8MptPlayFrame result={0};uint64_t latency=control.cycles;
@@ -41,7 +41,7 @@ Atari8MptResult atari8_mpt_play_pcm_step(Atari8MptEngine *engine,
         unsigned dispatch=31u+indexed((uint16_t)(init-16u),1)+indexed((uint16_t)(init-8u),1);
         latency+=clear.writes[0].cycle-dispatch;
     }else{
-        r=atari8_mpt_instrument_clock(&engine->instrument,&control.control,schedule->play_address,&instrument);
+        r=atari8_mpt_mode0_instrument_clock(&engine->instrument,&control.control,schedule->play_address,&instrument);
         if(r!=ATARI8_MPT_OK)return r;
         latency+=instrument.first_write_cycle;
     }

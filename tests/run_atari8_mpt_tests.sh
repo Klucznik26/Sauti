@@ -429,6 +429,8 @@ if [ -n "$sequence_ref" ]; then
         src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/reference"
     "${PYTHON:-python3}" tests/probe_atari8_mpt_sequence_reference.py \
         "$out/reference" "$sequence_ref/mpt.obx" "$sequence_ref/mpt.labels"
+    "${PYTHON:-python3}" tests/probe_atari8_mpt_mode0_reference.py \
+        "$out/reference" "$sequence_ref/mpt.obx" "$sequence_ref/mpt.labels"
     "${PYTHON:-python3}" tests/probe_atari8_mpt_player_reference.py \
         "$out/reference" "$sequence_ref/mpt.obx" "$sequence_ref/mpt.labels"
 fi

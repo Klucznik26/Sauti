@@ -18,6 +18,10 @@ typedef struct {
  * No CPU execution, allocation, RANDOM input, POKEY application or PCM. */
 Atari8MptResult atari8_mpt_control_clock_step(Atari8MptSequence *sequence,
     Atari8MptControlClock *clock,uint16_t play_address,Atari8MptControlTime *out);
+/* Same timing/state contract, explicitly TYPSMP=0, also for MD1/MD2
+ * before INIT 5/6. No sample-note branches or bank reads in this mode. */
+Atari8MptResult atari8_mpt_mode0_control_clock_step(Atari8MptSequence *sequence,
+    Atari8MptControlClock *clock,uint16_t play_address,Atari8MptControlTime *out);
 typedef struct {
     const Atari8MptBank *bank;
     uint16_t bank_address,pitch_low_address,pitch_high_address;

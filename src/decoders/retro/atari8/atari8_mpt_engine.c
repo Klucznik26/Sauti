@@ -1,10 +1,11 @@
 #include "atari8_mpt_engine.h"
 
-Atari8MptResult atari8_mpt_engine_open(Atari8MptEngine *s,
+Atari8MptResult atari8_mpt_engine_open_mode0(Atari8MptEngine *s,
     const Atari8Mpt *module,unsigned start_position,uint64_t call_limit)
 {
     if (!s || !module) return ATARI8_MPT_BAD_FORMAT;
-    if (module->variant!=ATARI8_MPT_MPT && module->variant!=ATARI8_MPT_MPD)
+    if (module->variant!=ATARI8_MPT_MPT && module->variant!=ATARI8_MPT_MPD &&
+        module->variant!=ATARI8_MPT_MD1 && module->variant!=ATARI8_MPT_MD2)
         return ATARI8_MPT_UNSUPPORTED;
     Atari8MptEngine next={0};
     Atari8MptResult r=atari8_mpt_sequence_open(&next.sequence,module,start_position,call_limit);
@@ -12,6 +13,14 @@ Atari8MptResult atari8_mpt_engine_open(Atari8MptEngine *s,
     r=atari8_mpt_instrument_open(&next.instrument,module);
     if (r!=ATARI8_MPT_OK) return r;
     *s=next; return ATARI8_MPT_OK;
+}
+Atari8MptResult atari8_mpt_engine_open(Atari8MptEngine *s,
+    const Atari8Mpt *module,unsigned start_position,uint64_t call_limit)
+{
+    if (!s || !module) return ATARI8_MPT_BAD_FORMAT;
+    if (module->variant!=ATARI8_MPT_MPT && module->variant!=ATARI8_MPT_MPD)
+        return ATARI8_MPT_UNSUPPORTED;
+    return atari8_mpt_engine_open_mode0(s,module,start_position,call_limit);
 }
 Atari8MptResult atari8_mpt_engine_step(Atari8MptEngine *s,
     const uint8_t random[4],const Atari8MptBassTable *bass,Atari8MptEngineFrame *out)

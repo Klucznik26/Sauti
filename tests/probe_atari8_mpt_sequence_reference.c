@@ -157,8 +157,9 @@ int main(int argc,char **argv)
     labels(argv[2]);
     Atari8Mpt module; CHECK(atari8_mpt_parse(data,size,variant,&module)==ATARI8_MPT_OK);
     bool refresh=getenv("MPT_ENGINE_PCM_REFRESH")!=NULL;
-    bool combined=variant==ATARI8_MPT_MPT || variant==ATARI8_MPT_MPD;
-    bool automatic=combined&&getenv("MPT_AUTOMATIC_PLAYER")!=NULL;
+    bool mode0=getenv("MPT_MODE0_STARTUP")!=NULL;
+    bool combined=mode0 || variant==ATARI8_MPT_MPT || variant==ATARI8_MPT_MPD;
+    bool automatic=combined&&!mode0&&getenv("MPT_AUTOMATIC_PLAYER")!=NULL;
     unsigned scanlines=variant==ATARI8_MPT_MPD?156u:312u;
     const char *lines_text=getenv("MPT_AUTOMATIC_SCANLINES");
     if(automatic&&lines_text){char *tail;unsigned long value=strtoul(lines_text,&tail,10);
@@ -218,7 +219,7 @@ int main(int argc,char **argv)
     }
     Atari8MptEngine engine;
     if (combined) {
-        CHECK(atari8_mpt_engine_open(&engine,&module,start,count)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_engine_open_mode0(&engine,&module,start,count)==ATARI8_MPT_OK);
         if (finite) CHECK(atari8_mpt_sequence_set_end_policy(&engine.sequence,ATARI8_MPT_END_TRACK0)==ATARI8_MPT_OK);
     }
     PcmTrace pcm_trace={0};uint64_t pcm_frames=0;
@@ -234,7 +235,7 @@ int main(int argc,char **argv)
     unsigned rows=0,orders=0;
     for (unsigned i=0;i<count;++i) {
         Atari8MptSequenceFrame frame;Atari8MptControlTime measured={0};
-        Atari8MptResult r=combined?atari8_mpt_control_clock_step(&seq,&control_clock,(uint16_t)symbols[PLAY],&measured)
+        Atari8MptResult r=combined?atari8_mpt_mode0_control_clock_step(&seq,&control_clock,(uint16_t)symbols[PLAY],&measured)
             :atari8_mpt_sequence_step(&seq,&frame);
         if(combined&&r==ATARI8_MPT_OK)frame=measured.control;
         /* This is an explicit finite-container policy, not a reference CPU
@@ -295,7 +296,7 @@ int main(int argc,char **argv)
         if (combined) {
             if(!frame.stopped){
                 Atari8MptInstrumentTime predicted;
-                CHECK(atari8_mpt_instrument_clock(&engine.instrument,&frame,(uint16_t)symbols[PLAY],&predicted)==ATARI8_MPT_OK);
+                CHECK(atari8_mpt_mode0_instrument_clock(&engine.instrument,&frame,(uint16_t)symbols[PLAY],&predicted)==ATARI8_MPT_OK);
                 compare(i,4,"instrument-first-write",(unsigned)elapsed(refresh,effects.control_cycle,predicted.first_write_cycle),(unsigned)(effects.cycles[0]-effects.control_cycle));
                 for(unsigned ch=0;ch<4;++ch)compare(i,ch,"random-cycle",(unsigned)elapsed(refresh,effects.control_cycle,predicted.random_cycle[ch]),
                     effects.random_cycles[ch]?(unsigned)(effects.random_cycles[ch]-effects.control_cycle):0);
@@ -420,5 +421,7 @@ int main(int argc,char **argv)
     if(combined)puts("PASS: native MPT/MPD INIT sound: clean start, predicted writes/cycles, no CPU hardware-state import");
     if(combined)printf("PASS: original MPT/MPD engine PCM: %llu frames at %u Hz %s, exact final core/integrator; first-write time supplied by CPU observer\n",
         (unsigned long long)pcm_frames,rate,ntsc?"NTSC":"PAL");
+    if(mode0)printf("PASS: explicit pre-sampler mode-0 %s: %llu calls, %llu exact PCM frames; no sampler INIT or dispatcher claim\n",
+        argv[3],(unsigned long long)engine_calls,(unsigned long long)pcm_frames);
     free(m); free(player); free(data); return 0;
 }

@@ -4558,3 +4558,81 @@ Logi: `build/md1-sdk-audit/accepted-{0,1}.log`,
 `accepted-{0564,0570}.log`, `negative-d15.log`, `main-build.log`,
 `main-accepted.log`, `headers.log`; `inputs.json` obejmuje 165 wejść,
 a `tools.json` wersje kompilatora, NASM i ASAP.
+
+
+## Start MD1/MD2 przed samplerem — 2026-12-16
+
+<span style="color: #006A4E;">ukończone — prywatny silnik i zegary PLAY
+w jawnym trybie TYPSMP=0 dla MD1/MD2. Pełny dispatcher ASAP i przejście
+przez przerywalne INIT 5/6 pozostają do wykonania.</span>
+
+ASAP nie kończy INIT 5/6 przed pierwszym PLAY. W `ASAP_RestartSong`
+po INIT 0/3/2 ustawia PC=INIT, A=5/6 i SP=$FF, następnie zeruje
+`nextPlayerCycle`. Pierwszy `ASAP_HandleEvent` obsługuje PLAY przy cyklu 9,
+zanim CPU wykona pierwszą instrukcję tego INIT. `TYPSMP` nadal wynosi 0:
+wszystkie cztery kanały wykonują zwykłe instrumenty, także instrument 31.
+Dotychczasowe prywatne strumienie MD1/MD2 zaczynają po ukończeniu INIT
+samplera i **nadal nie odwzorowują tej kolejności**.
+
+Dodane `atari8_mpt_engine_open_mode0`,
+`atari8_mpt_mode0_control_clock_step` i
+`atari8_mpt_mode0_instrument_clock` wybierają jawnie ten stan, zachowując
+oryginalny wariant i obraz modułu. Scheduler `atari8_mpt_play_pcm_step`
+używa teraz tych zegarów. Oblicza zapisy, własne odczyty RANDOM i powrót
+RTS również dla MD1/MD2 w trybie 0, bez banku i bez uruchamiania CPU.
+Współdzieli istniejące jądra NASM sterowania, obwiedni i częstotliwości;
+nie powstała kopia algorytmów ani mechaniczna konwersja C do asemblera.
+Dotychczasowe zwykłe `engine_open` i `control_clock_step` nadal odrzucają
+MD1/MD2. Zegary aktywnych samplerów i publiczne API nie zmieniają kontraktu.
+
+Weryfikacja obejmuje dwie odrębne rzeczy:
+
+| Wzorzec | Co sprawdza | Granica wniosku |
+| --- | --- | --- |
+| Oryginalny, zewnętrzny ASAP: Barymag MD1/D15 i Spirit1 MD2/D8 | Pasywny obserwator pierwszych dwóch wywołań: PC=INIT, A=5/6, SP=255, cykl=9, tryb 0 przy pierwszym PLAY oraz 1/2 przy drugim | Niezależny CPU i dispatcher ASAP; nie porównanie jego PCM z Sauti |
+| Zewnętrzny binarny MPT 2.4 wykonywany na CPU/POKEY Sauti | Tryb 0: oryginalne instrukcje kontra natywny silnik, zapisy z czasami, stan sterowania/instrumentów, RANDOM, RTS, PCM oraz końcowy stan POKEY/integratora | CPU i PCM wzorca współdzielą implementację Sauti; brak dowodu zgodności analogowej z ASAP lub sprzętem |
+| Domyślna regresja MPT | Cztery warianty w trybie 0, podział odczytów, ponowne otwarcie, STOP/EOF, błędne harmonogramy, limity i przepełnienia | Nie jest testem całego dispatchera ani naturalnych końców rzeczywistych MD1/MD2 |
+
+Macierz oryginalnego playera zawiera 96 przypadków: MD1/MD2, PAL/NTSC,
+raw/refresh, 8/44,1/192 kHz, instrument 31, RANDOM, paired bass/filter i STOP.
+Dla podstawowej relokacji daje **3 859 644 identyczne ramki PCM**.
+Natywna macierz ma 96 konfiguracji, 955 512 ramek i 1 920 odczytów
+RANDOM sprawdzonych skalarnie. Osobna regresja pełnego odtwarzania MPT/MPD
+względem oryginalnego playera przeszła 144 przypadki i 1 234 570 ramek,
+w tym seek/reset, STOP, granicę TRACK0 oraz 11 004 pominięte wejścia
+przy celowo zbyt gęstej siatce. Kontrola negatywna przywracająca błędny
+wybór dwóch kanałów MD2 na podstawie rozszerzenia została odrzucona już
+na pierwszym PLAY: R5→SKCTL 122 zamiast 209 cykli.
+
+To test samego trybu 0, celowo dłuższy niż rzeczywisty początkowy PLAY;
+nie jest przedstawiany jako pełne odtworzenie tych ścieżek w ASAP.
+
+Odtworzenie: domyślne `make test-atari8-mpt`; opcjonalnie
+`MPT_SEQUENCE_REFERENCE_DIR=/katalog/z/mpt.obx/i/mpt.labels`
+włącza także `tests/probe_atari8_mpt_mode0_reference.py`.
+Niezależna obserwacja dispatchera:
+`python3 tests/probe_atari8_mpt_asap_startup.py ASAP_DIR OUTPUT_DIR MODULE.md1 MODULE.md2`.
+Sidecary D8/D15 muszą pozostać przy modułach. Obserwator wymaga SHA-256
+`asap.c` = `08a7227cfd8d35ae2d508bde26b193049f54519838630071c389761d5863ab72`
+(rewizja ASAP `466f96690aefeb09e51706b793f62a16f87644f0`).
+Nie importuje kodu ani playera do produktu. W oryginalnej jednostce ASAP
+wyłącza wyłącznie kontrolę `shift-base`, ponieważ inicjalizacja sinc zawiera
+`j << 10` dla ujemnych j; natywny kod Sauti zachowuje pełny UBSan.
+
+Następny krok: zachować stan sekwencji, instrumentów, pamięci i POKEY
+z tego pierwszego PLAY podczas rzeczywistego przejścia przez INIT 5/6,
+z prawidłowym wrapperem, stosem oraz granicami przerwania i refresh.
+Ponowne otwarcie utworu w chwili włączenia samplera utraciłoby wykonany
+PLAY i nie zastąpi takiego przejścia. Domyślne profile, cały dispatcher,
+szerszy korpus, podutwory i naturalne końce pozostają otwarte.
+
+Odbiór etapu: pełna domyślna bramka MPT z ASan/UBSan/LSan zakończona
+kodem 0; macierz trybu 0 przeszła również backend portable. Zewnętrzny
+player sprawdzono w relokacjach INIT=$0500/$0564/$0570 na NASM oraz
+$0500 na portable: łącznie **384 przypadki i 15 438 576 identycznych ramek**.
+Osobna obserwacja oryginalnego ASAP również zakończyła się kodem 0.
+Logi, identyfikatory wejść i kontrola negatywna:
+`build/mpt-mode0-audit/{mpt-accepted.log,asap-accepted.log,
+nasm-0500-accepted.log,nasm-0564-accepted.log,nasm-0570-accepted.log,
+portable-0500-accepted.log,portable-unit-accepted.log,
+mpt-mpd-player-accepted.log,negative.log,inputs.json}`.

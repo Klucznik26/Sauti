@@ -12,7 +12,7 @@ typedef struct {
     uint64_t first_write_cycle,return_cycle,random_cycle[4];
     uint8_t random[4]; /* Zero for channels without a RANDOM read. */
 } Atari8MptPlayFrame;
-/* Private original MPT 2.4 MPT/MPD native PLAY-to-PCM scheduler. No CPU,
+/* Private original MPT 2.4 mode-0 native PLAY-to-PCM scheduler. No CPU,
  * observed timestamps or external RANDOM bytes. Pass drained audio, clock
  * initialized to zero after INIT 0/2, live explicit bass tables and original
  * code layout. Predicts writes, RANDOM reads and RTS, queues the whole call
@@ -22,7 +22,9 @@ typedef struct {
  * publish finite sequence-end metadata. Optional headless refresh maps every
  * write/read/RTS independently from entry, without accumulating rounding.
  * No video DMA/WSYNC/IRQ/host JSR, automatic
- * INIT, whole-song scheduling, seek API or MD1/MD2 support. */
+ * INIT, whole-song scheduling, seek API or active MD1/MD2 sampler support.
+ * Explicit engine_open_mode0 also permits MD1/MD2 BEFORE sampler INIT 5/6;
+ * it does not schedule those INITs or infer their interruption/transition. */
 Atari8MptResult atari8_mpt_play_pcm_step(Atari8MptEngine *engine,
     Atari8MptControlClock *clock,Atari8MptPcm *audio,
     const Atari8MptBassTable *bass,const Atari8MptPlaySchedule *schedule,

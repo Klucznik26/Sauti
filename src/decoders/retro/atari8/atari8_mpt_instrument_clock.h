@@ -17,6 +17,11 @@ typedef struct {
 Atari8MptResult atari8_mpt_instrument_clock(const Atari8MptInstrument *before,
     const Atari8MptSequenceFrame *control,uint16_t play_address,
     Atari8MptInstrumentTime *out);
+/* Explicit TYPSMP=0, all four voices, including MD1/MD2 before INIT 5/6.
+ * Otherwise the same transactional/raw-cycle contract as above. */
+Atari8MptResult atari8_mpt_mode0_instrument_clock(const Atari8MptInstrument *before,
+    const Atari8MptSequenceFrame *control,uint16_t play_address,
+    Atari8MptInstrumentTime *out);
 /* MD1 mode-1 R5->SKCTL/RANDOM timing. Unlike MD2, all four channels execute
  * the normal loop, including the current sample owner. live_instruments is
  * the low-four-bit physical pointer mask AFTER processing this PLAY's notes

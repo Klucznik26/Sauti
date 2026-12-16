@@ -54,13 +54,15 @@ static unsigned modulation(const Atari8Mpt *m,uint16_t play,unsigned ch,
     }}
 }
 static Atari8MptResult instrument_clock(const Atari8MptInstrument *before,
-    const Atari8MptSequenceFrame *control,uint16_t play,Atari8MptInstrumentTime *out,bool md1)
+    const Atari8MptSequenceFrame *control,uint16_t play,Atari8MptInstrumentTime *out,bool md1,bool mode0)
 {
     if(!before||!before->module||!before->module->data||!before->module->frequency_tables||!control||!out)
         return ATARI8_MPT_BAD_FORMAT;
     const Atari8Mpt *m=before->module;
-    bool md2=m->variant==ATARI8_MPT_MD2;
-    if(control->stopped||(md1?m->variant!=ATARI8_MPT_MD1:
+    bool md2=!mode0&&m->variant==ATARI8_MPT_MD2;
+    if(control->stopped||(mode0?
+        (m->variant!=ATARI8_MPT_MPT&&m->variant!=ATARI8_MPT_MPD&&
+         m->variant!=ATARI8_MPT_MD1&&m->variant!=ATARI8_MPT_MD2):md1?m->variant!=ATARI8_MPT_MD1:
         (m->variant!=ATARI8_MPT_MPT&&m->variant!=ATARI8_MPT_MPD&&!md2)))return ATARI8_MPT_UNSUPPORTED;
     Atari8MptInstrumentTime result={0};
     unsigned n=2u+4u+2u+b(play,0x5ce,0x5d0,md2)+(md2?0u:2u);
@@ -144,7 +146,7 @@ channel_end:
 
 Atari8MptResult atari8_mpt_instrument_clock(const Atari8MptInstrument *before,
     const Atari8MptSequenceFrame *control,uint16_t play,Atari8MptInstrumentTime *out)
-{return instrument_clock(before,control,play,out,false);}
+{return instrument_clock(before,control,play,out,false,false);}
 
 Atari8MptResult atari8_mpt_md1_instrument_clock(const Atari8MptInstrument *before,
     const Atari8MptSequenceFrame *control,uint8_t live,uint16_t play,Atari8MptInstrumentTime *out)
@@ -152,5 +154,9 @@ Atari8MptResult atari8_mpt_md1_instrument_clock(const Atari8MptInstrument *befor
     if(!control||live>15u)return ATARI8_MPT_BAD_FORMAT;
     Atari8MptSequenceFrame physical=*control;
     for(unsigned ch=0;ch<4;++ch)physical.channels[ch].instrument_selected=(live&(1u<<ch))!=0;
-    return instrument_clock(before,&physical,play,out,true);
+    return instrument_clock(before,&physical,play,out,true,false);
 }
+
+Atari8MptResult atari8_mpt_mode0_instrument_clock(const Atari8MptInstrument *before,
+    const Atari8MptSequenceFrame *control,uint16_t play,Atari8MptInstrumentTime *out)
+{return instrument_clock(before,control,play,out,false,true);}

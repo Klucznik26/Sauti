@@ -19,7 +19,7 @@ typedef struct {
 } Atari8MptEngineFrame;
 
 /* Combined MPT 2.4 step for unsampled MPT/MPD only. Borrows module/image.
- * MD1/MD2 require a sample-aware engine and are explicitly unsupported.
+ * The default open rejects MD1/MD2; see the explicit mode-0 open below.
  * Sequence, envelopes, frequency state and ordered writes commit together.
  * Missing RANDOM/bass inputs or malformed data leave state/output unchanged;
  * callers may supply inputs and retry the very same call. RANDOM bytes must
@@ -33,6 +33,13 @@ typedef struct {
  * as though it were a cycle-accurate renderer. */
 Atari8MptResult atari8_mpt_engine_open(Atari8MptEngine *s,
     const Atari8Mpt *module,unsigned start_position,uint64_t call_limit);
+/* Explicit TYPSMP=0 engine, including MD1/MD2 before sampler INIT 5/6.
+ * Does NOT enable samples or perform the transition into mode 1/2. All four
+ * voices and instrument 31 are ordinary instruments in this state. Borrows
+ * the original module unchanged; callers must preserve state when building
+ * a future interruptible INIT/dispatcher, not reopen the song at transition. */
+Atari8MptResult atari8_mpt_engine_open_mode0(Atari8MptEngine *s,
+    const Atari8Mpt *module,unsigned start_position,uint64_t call_limit);
 Atari8MptResult atari8_mpt_engine_step(Atari8MptEngine *s,
     const uint8_t random[4],const Atari8MptBassTable *bass,Atari8MptEngineFrame *out);
 /* Relative bus cycles from the first POKEY write of this call for the
@@ -40,7 +47,7 @@ Atari8MptResult atari8_mpt_engine_step(Atari8MptEngine *s,
  * relocating the code may change branch timing. Paired-bass table addresses
  * also affect indexed page crossings. Patches that change code layout need a
  * different model. The first write's PLAY-relative time is unknown.
- * Offsets are transactional on failure and apply only to MPT/MPD engine frames. */
+ * Offsets are transactional on failure and apply only to mode-0 engine frames. */
 Atari8MptResult atari8_mpt_engine_write_offsets(const Atari8MptEngineFrame *frame,
     uint16_t play_address,uint16_t bass_low_address,uint16_t bass_high_address,uint16_t offsets[10]);
 #endif

@@ -192,12 +192,13 @@ static Atari8MptResult control_time(const Atari8MptSequence *s,uint16_t play,
 done:
     *cycles=n;return ATARI8_MPT_OK;
 }
-Atari8MptResult atari8_mpt_control_clock_step(Atari8MptSequence *sequence,
+Atari8MptResult atari8_mpt_mode0_control_clock_step(Atari8MptSequence *sequence,
     Atari8MptControlClock *clock,uint16_t play,Atari8MptControlTime *out)
 {
     if(!sequence||!clock||!out||!sequence->module ||
         (clock->sample_owner>=4u&&clock->sample_owner!=255u))return ATARI8_MPT_BAD_FORMAT;
-    if(sequence->module->variant!=ATARI8_MPT_MPT && sequence->module->variant!=ATARI8_MPT_MPD)
+    if(sequence->module->variant!=ATARI8_MPT_MPT && sequence->module->variant!=ATARI8_MPT_MPD &&
+        sequence->module->variant!=ATARI8_MPT_MD1 && sequence->module->variant!=ATARI8_MPT_MD2)
         return ATARI8_MPT_UNSUPPORTED;
     Atari8MptSequence next=*sequence;Atari8MptControlClock timing=*clock;Atari8MptControlTime result={0};
     Atari8MptResult r=atari8_mpt_sequence_step(&next,&result.control);
@@ -210,6 +211,15 @@ Atari8MptResult atari8_mpt_control_clock_step(Atari8MptSequence *sequence,
     result.cycles=cycles;
     if(result.control.stopped)timing.sample_owner=0;
     *sequence=next;*clock=timing;*out=result;return ATARI8_MPT_OK;
+}
+Atari8MptResult atari8_mpt_control_clock_step(Atari8MptSequence *sequence,
+    Atari8MptControlClock *clock,uint16_t play,Atari8MptControlTime *out)
+{
+    if(!sequence||!sequence->module||!clock||!out||
+        (clock->sample_owner>=4u&&clock->sample_owner!=255u))return ATARI8_MPT_BAD_FORMAT;
+    if(sequence->module->variant!=ATARI8_MPT_MPT && sequence->module->variant!=ATARI8_MPT_MPD)
+        return ATARI8_MPT_UNSUPPORTED;
+    return atari8_mpt_mode0_control_clock_step(sequence,clock,play,out);
 }
 Atari8MptResult atari8_mpt_md2_control_clock_step(Atari8MptSequence *sequence,
     uint16_t play,const Atari8MptMd2ControlProfile *profile,Atari8MptMd2ControlTime *out)
