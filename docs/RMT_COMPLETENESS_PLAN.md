@@ -3675,3 +3675,68 @@ Logi: `build/sap-service-subsongs-audit/rate{8000,48000}-accepted.log`,
 `rate{8000,48000}/report.json`, `negative-default-song.log`,
 `selected.csv`, `inputs.json`, `tools.json`. Muzyka pozostaje zewnętrzna.
 Cel pięciu rodzin i zgodność całego odtwarzania pozostają otwarte.
+
+
+## RMT: dłuższy odbiór odzyskanych podutworów (2026-12-16)
+
+<span style="color: #006A4E;">Rozszerzono wzorzec publicznego wyboru
+podutworów o jawne dłuższe odtwarzanie i seek końcówki.</span> Kod
+produkcyjny, polityki odkrywania i model PCM nie zostały zmienione.
+Dotychczasowy wzorzec miał stałe bufory ograniczające go do 500 ms.
+`probe_atari8_rmt_recovered_host` przyjmuje teraz `--duration-ms N`
+(500..600000 ms), z buforami zależnymi od długości i liczby kanałów.
+Wszystkie odczyty referencyjnej pozycji i jawnego auto są porcjowane,
+zamiast zakładać pojedynczy odczyt dowolnie dużego strumienia.
+Domyślne 500 ms i dotychczasowe `--prefix` 16 ms pozostają obsługiwane.
+
+Runner `probe_atari8_rmt_default_corpus.py` otrzymał tę samą opcję;
+raport zapisuje rzeczywistą długość i liczbę ramek na wejście. Każdy
+podutwór jest porównywany przez domyślne odzyskiwanie, jawne auto i
+ręczny start_line pochodzący z mapy INIT świeżej konwersji ASAP.
+Kontrolowane są całe PCM, odczyty po 37 ramek, reset, seek do ćwiartki
+i końcowego okna, nieudany seek bez zmiany pozycji oraz dokładny EOF
+jawnego limitu. Dodatkowy seek końcówki działa także w krótkiej macierzy.
+
+To nadal dowód zgodności wyboru i odtwarzania trzech wejść publicznego
+SDK Sauti, **nie porównanie PCM z rendererem ASAP**. Jawny limit nie
+jest naturalnym końcem ani pełną długością utworu. Firstie [0,38] wobec
+ASAP [0] i odrzucany przez ASAP Dimos Quest pozostają wyjątkami
+przypisanymi do dokładnych hashy; w nich PCM dowodzi tylko spójności SDK.
+Nie zamieniono tych wyjątków w zgodność z referencją.
+
+**Wynik długiego odbioru jest niepełny: Firstie ujawnił błąd
+odzyskiwania.** Krótka macierz całego korpusu nadal przechodzi:
+1534 moduły, 1940 wejść SDK, mapy 1532 modułów/1937 wejść zgodne z ASAP,
+plus dwa wcześniej znane wyjątki. Wybrane siedem modułów/14 wejść
+sprawdzono z limitem 11 s. Sześć modułów przechodzi; Firstie jest
+raportowany jako `sdk-pcm-error`, a runner kończy się kodem 1. Nie dodano
+wyjątku zmieniającego ten błąd w sukces ani nie skrócono limitu testu.
+Korpus krótki przeszedł ASan/UBSan/LSan; przebieg długi pod tymi samymi
+sanitizerami nie zaliczył wymaganego pełnego odtwarzania.
+
+Dokładna diagnoza: publiczny indeks 1 Firstie, start_line=38, daje
+61 611 poprawnych ramek przy 8 kHz, po czym ręczny start także zwraca
+`MAKTABASAUTI_E_CORRUPT_DATA` (-6). To 7,701375 s. Osobna obserwacja
+natywnych ticków pokazuje BAD_FORMAT przy ticku 384, line=40,
+sequence_offset=160, pattern_row=64, speed=3. Odczyt sekwencji odmawia
+w `sequence_offset`, ponieważ na końcu segmentu zostały mniej niż cztery
+bajty. Linie 38/39 oraz krótki ogon 40 zawierają ASCII `Noname song`.
+Krótki test dowodził tylko grywalnego początku fałszywego kandydata.
+ASAP nie zgłasza tego wejścia, co pozostaje zgodne z jego mapą [0].
+
+Preflight odzyskiwania `complete_sequence_path` akceptuje dojście do
+heurystycznego końca regionu kandydatów jako ukończoną ścieżkę, zanim
+odczyta krótki fizyczny ogon. Następny etap musi rozróżnić takie końcowe
+bajty od poprawnych skończonych/sekwencyjnie współdzielonych danych.
+Nie należy naprawiać tego przez wyciszanie błędu playback ani wyjątek
+według nazwy pliku. Zmiana tej reguły wymaga ponownego odbioru map całego
+korpusu oraz zachowania wcześniejszych przypadków skończonych null tails,
+częściowych prefiksów i współdzielonych obszarów. Obecny commit dodaje
+wzorzec i diagnozę, **nie naprawia jeszcze tego fałszywego podutworu**.
+
+Odtworzenie po zbudowaniu `build/rmt-regression/recovery-host`:
+`python3 tests/probe_atari8_rmt_default_corpus.py /katalog/rmt build/rmt-regression/recovery-host /katalog/asapconv raport.json --duration-ms 11000 --jobs 2`.
+Bez opcji runner używa dotychczasowego krótkiego limitu 16 ms.
+Logi: `build/rmt-long-recovery-audit/corpus-short-accepted.log/.json`,
+`selected-long-accepted.log/.json`, `inputs.json`, `tools.json`.
+Zewnętrzne moduły i narzędzia nie są dodawane do biblioteki.

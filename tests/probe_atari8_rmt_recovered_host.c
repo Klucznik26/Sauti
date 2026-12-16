@@ -24,7 +24,12 @@ int main(int argc,char **argv)
 {
     bool prefix=argc>1&&!strcmp(argv[1],"--prefix");if(prefix){++argv;--argc;}
     bool list=argc>1&&!strcmp(argv[1],"--list");if(list){++argv;--argc;}
-    const char *duration=prefix?"16":"500";size_t total=prefix?128u:4000u,window=prefix?16u:257u;
+    const char *duration=prefix?"16":"500";
+    if(argc>3&&!strcmp(argv[1],"--duration-ms")){
+        char *end;unsigned long ms=strtoul(argv[2],&end,10);CHECK(!*end&&ms>=500&&ms<=600000);
+        duration=argv[2];argv+=2;argc-=2;
+    }
+    size_t total=(size_t)strtoul(duration,NULL,10)*8u,window=prefix?16u:257u;
     uint64_t target=total/4u;
     CHECK(argc>=(list?2:3));FILE *file=fopen(argv[1],"rb");CHECK(file&&!fseek(file,0,SEEK_END));
     long length=ftell(file);CHECK(length>0&&length<8*1024*1024&&!fseek(file,0,SEEK_SET));
@@ -51,13 +56,18 @@ int main(int argc,char **argv)
         CHECK(maktabasauti_decoder_get_tag(d,"rmt.subsong.start_line",tag,sizeof tag,&needed)==MAKTABASAUTI_OK&&!strcmp(tag,argv[song+2]));
         maktabasauti_stream_info_t info={0};info.struct_size=sizeof info;
         CHECK(maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK&&info.channels<=2&&info.total_frames==total);
-        int16_t expected[8192],actual[8192];
-        CHECK(maktabasauti_decoder_read(ref,expected,4096,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK&&n==total);
+        CHECK(info.channels&&total<=SIZE_MAX/(info.channels*sizeof(int16_t)));
+        int16_t *expected=malloc(total*info.channels*sizeof *expected),*actual=malloc(total*info.channels*sizeof *actual);CHECK(expected&&actual);
+        size_t baseline=0;
+        while(baseline<total){size_t want=total-baseline;if(want>4096)want=4096;
+            CHECK(maktabasauti_decoder_read(ref,expected+baseline*info.channels,want,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK&&n==want);baseline+=n;}
         size_t used=0;
         while(used<total){size_t want=total-used;if(want>37)want=37;
             CHECK(maktabasauti_decoder_read(d,actual+used*info.channels,want,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK&&n==want);used+=n;}
         CHECK(!memcmp(expected,actual,total*info.channels*sizeof *actual));
-        CHECK(maktabasauti_decoder_read(explicit_auto,actual,4096,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK&&n==total);
+        used=0;
+        while(used<total){size_t want=total-used;if(want>4096)want=4096;
+            CHECK(maktabasauti_decoder_read(explicit_auto,actual+used*info.channels,want,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK&&n==want);used+=n;}
         CHECK(!memcmp(expected,actual,total*info.channels*sizeof *actual));
         CHECK(maktabasauti_decoder_read(d,actual,1,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_EOF&&!n);
         CHECK(maktabasauti_decoder_reset(d)==MAKTABASAUTI_OK);
@@ -68,6 +78,11 @@ int main(int argc,char **argv)
         CHECK(maktabasauti_decoder_read(d,actual,window,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK&&n==window&&!memcmp(actual,expected+(target+window)*info.channels,n*info.channels*sizeof *actual));
         CHECK(maktabasauti_decoder_seek(d,total,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_OK&&at==total);
         CHECK(maktabasauti_decoder_read(d,actual,1,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_EOF&&!n);
+        /* Exercise late playback as well as the early quarter seek. */
+        CHECK(maktabasauti_decoder_seek(d,total-window,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_OK&&at==total-window);
+        CHECK(maktabasauti_decoder_read(d,actual,window,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK&&n==window&&!memcmp(actual,expected+(total-window)*info.channels,n*info.channels*sizeof *actual));
+        CHECK(maktabasauti_decoder_read(d,actual,1,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_EOF&&!n);
+        free(actual);free(expected);
         maktabasauti_decoder_close(d);maktabasauti_decoder_close(ref);maktabasauti_decoder_close(explicit_auto);
     }
     maktabasauti_registry_destroy(registry);free(data);

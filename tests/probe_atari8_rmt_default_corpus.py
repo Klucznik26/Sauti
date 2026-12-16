@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Audit default SDK discovery against separately obtained ASAP INIT maps.
 
-Short PCM checks use an explicit 16 ms duration: no natural-end or external
-PCM claim. Known Firstie/Dimos differences remain explicit, never counted
+PCM checks use an explicit duration (16 ms by default; optional longer
+checks): no natural-end or external PCM claim. Known Firstie/Dimos differences remain explicit, never counted
 as reference agreement. No reference bytes enter the production decoder.
 """
 import argparse
@@ -27,7 +27,10 @@ def main():
     parser.add_argument('asapconv', type=Path)
     parser.add_argument('report', type=Path)
     parser.add_argument('--jobs', type=int, default=4)
+    parser.add_argument('--duration-ms', type=int, default=16)
     args = parser.parse_args()
+    if args.duration_ms != 16 and not 500 <= args.duration_ms <= 600000:
+        parser.error('duration must be 16 or 500..600000 ms')
     if not 1 <= args.jobs <= 16:
         parser.error('jobs must be 1..16')
     files = sorted(args.corpus.rglob('*.rmt'))
@@ -77,7 +80,8 @@ def main():
         if record['status'] != 'reference-map-match':
             expected = actual
         record['pcm_map_basis'] = 'asap-init' if record['status'] == 'reference-map-match' else 'native-consistency-only'
-        checked = subprocess.run([probe, '--prefix', str(path.resolve()), *map(str, expected)], capture_output=True, text=True)
+        duration_args = ['--prefix'] if args.duration_ms == 16 else ['--duration-ms', str(args.duration_ms)]
+        checked = subprocess.run([probe, *duration_args, str(path.resolve()), *map(str, expected)], capture_output=True, text=True)
         record.update(pcm_exit=checked.returncode, pcm_diagnostic=checked.stdout+checked.stderr)
         if checked.returncode:
             record['status'] = 'sdk-pcm-error'
@@ -96,8 +100,8 @@ def main():
     summary['modules'] = len(records)
     summary['sdk_entries'] = sum(len(r.get('sdk_start_lines', [])) for r in records)
     summary['reference_matching_entries'] = sum(len(r['asap_start_lines']) for r in records if r['status'] == 'reference-map-match')
-    summary['pcm_frames_per_entry'] = 128
-    report = {'summary': summary, 'explicit_duration_ms': 16, 'sample_rate': 8000,
+    summary['pcm_frames_per_entry'] = args.duration_ms*8
+    report = {'summary': summary, 'explicit_duration_ms': args.duration_ms, 'sample_rate': 8000,
               'tools': {str(p): digest(p) for p in (args.probe, args.asapconv, Path(__file__))}, 'modules': records}
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2)+'\n')
