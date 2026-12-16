@@ -3740,3 +3740,69 @@ Bez opcji runner używa dotychczasowego krótkiego limitu 16 ms.
 Logi: `build/rmt-long-recovery-audit/corpus-short-accepted.log/.json`,
 `selected-long-accepted.log/.json`, `inputs.json`, `tools.json`.
 Zewnętrzne moduły i narzędzia nie są dodawane do biblioteki.
+
+
+## RMT: odrzucanie niekompletnego fizycznego ogona (2026-12-16)
+
+<span style="color: #006A4E;">Poprawiono preflight odzyskiwania
+podutworów z niekompletnym fizycznym ogonem sekwencji.</span>
+`complete_sequence_path` nie uznaje już dojścia do zaokrąglonej granicy
+kandydatów za kompletną ścieżkę, jeżeli dalszy fizyczny ogon ma tylko
+1–3 bajty i nie może zawierać minimalnego czterobajtowego wpisu.
+Reguła nie zależy od tekstu, tytułu ani nazwy pliku. Zmiana dotyczy
+wyłącznie preflight odzyskiwania; odtwarzanie ręcznej pozycji, stare
+częściowe wykrywanie, model głosu/PCM i publiczne ABI pozostają bez zmian.
+
+Dokładne skończone granice bez takiego ogona zachowują poprzednią
+politykę. Zamknięta ścieżka ze skokiem, która nie dochodzi do fizycznego
+ogona, nadal jest poprawna. Heurystyczna granica przed innymi danymi
+wewnątrz segmentu nie jest utożsamiana z fizycznym ucięciem. Nowe
+syntetyczne testy mono/stereo obejmują ogony 0/1/2/3 bajty, skończone
+ścieżki, zamknięte skoki i jawny wybór prefiksu przez legacy. Powrót do
+poprzedniego preflight powoduje niepowodzenie nowego testu.
+
+Firstie po poprawce ma tylko start_line=0, zgodnie z ASAP. Fałszywy
+start 38 interpretujący `Noname song` nie jest już oferowany jako odzyskany
+podutwór. Jawny `rmt.start_line=38` nadal ma wcześniejszą semantykę:
+grywalny początek, a następnie błąd po 61 611 ramkach; nie zamieniono go
+w ciszę, zapętlenie ani EOF. To rozwiązanie dotyczy kompletności kandydatów,
+a nie dekodowania dowolnej pamięci poza obrazem.
+
+Pełny korpus ujawnił drugi przypadek tej klasy: Koza Fighter, SHA256
+`b847170923c8cbc225a251f36e3cf10e248b7051a112be97f62c95280f998833`.
+Po właściwej sekwencji jego wejście 7 zaczyna `Montezuma new main theme`
+i dalsze nazwy instrumentów. Stary dekoder przechodzi 11-sekundowy
+prefiks tego wejścia, lecz natywna kontrola logicznych ticków kończy się
+BAD_FORMAT przy ticku 4000, line=31, sequence_offset=124, row=32,
+speed=5: następna linia ma tylko dwa fizyczne bajty. Ten wynik jest
+niezależny od nowego filtra, który obserwowano na poprzednim kodzie.
+
+ASAP eksponuje Koza jako [0,7]; nowa polityka Sauti daje [0]. To jawna
+rozbieżność `known-asap-data-tail-entry`, przypisana do SHA256 oraz obu
+dokładnych map, **nie zgodność z referencją**. Nie przywrócono fałszywego
+kandydata tylko dla zgodności z metadanymi ASAP. Firstie nie ma już wyjątku
+w runnerze — ponowne pojawienie się [0,38] jest błędem porównania. Dimos
+Quest nadal jest osobnym, wcześniejszym odrzuceniem konwersji ASAP.
+Pozostałe nowe rozbieżności kończą odbiór błędem.
+
+Odbiór map i krótkiego PCM: 1534 moduły, **1938 wejść SDK**,
+128 ramek na wejście przy 8 kHz, domyślny wybór/auto/ręczna pozycja,
+reset, seek i EOF jawnego limitu. 1532 moduły/1936 wejść mają identyczne
+mapy z ASAP; pozostałe dwa przypadki to jawne Koza Fighter i Dimos Quest.
+Dłuższy odbiór obejmuje osiem modułów i 14 rzeczywistych wejść nowej
+mapy: **1 232 000 ramek PCM**, po 11 s na wejście, z reset, seek końcówki
+i nieudanym seek. Obie macierze przeszły ASan/UBSan/LSan, kod 0.
+Zgodność PCM dotyczy trzech wyborów w SDK Sauti; nie z rendererem ASAP.
+Kontrole negatywne wykrywają zarówno usunięcie nowej reguły w teście
+syntetycznym, jak i powrót [0,38] dla Firstie w audycie map; te odmiany
+uruchomiono bez LSan. Pełna bramka RMT przeszła ASan/UBSan/LSan.
+
+Odtworzenie: pełna bramka `sh tests/run_atari8_rmt_tests.sh`; mapy i PCM
+sprawdza dotychczasowe `probe_atari8_rmt_default_corpus.py` z katalogiem
+zewnętrznych modułów, wzorcem `recovery-host`, ASAPCONV i raportem JSON.
+Dłuższy limit wybiera `--duration-ms 11000`. Logi lokalne:
+`build/rmt-short-tail-fix-audit/rmt-accepted.log`, `corpus-final.log/.json`,
+`long-final.log/.json`, `negative-before.log`, `koza-before-long.log`,
+`koza-ticks.log`, `inputs.json`, `tools.json`. Pierwszy audyt
+`corpus-accepted.json` zachowuje wykrytą początkowo rozbieżność Koza;
+nie był odbiorem końcowym. Cel pięciu rodzin pozostaje otwarty.

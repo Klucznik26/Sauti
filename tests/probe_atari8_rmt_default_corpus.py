@@ -2,7 +2,7 @@
 """Audit default SDK discovery against separately obtained ASAP INIT maps.
 
 PCM checks use an explicit duration (16 ms by default; optional longer
-checks): no natural-end or external PCM claim. Known Firstie/Dimos differences remain explicit, never counted
+checks): no natural-end or external PCM claim. Known ASAP differences remain explicit, never counted
 as reference agreement. No reference bytes enter the production decoder.
 """
 import argparse
@@ -70,10 +70,14 @@ def main():
                 if actual == expected:
                     record['status'] = 'reference-map-match'
                 else:
-                    known = (path.name == 'Composers__Radecki_Michal__Firstie.sap.rmt'
-                             and record['sha256'] == '806335cf91a05a5b97259c5b85f2e6225367737a8aeaee933f721c80316ccc85'
-                             and actual == [0, 38] and expected == [0])
-                    record['status'] = 'known-extra-active-entry' if known else 'unexpected-map-difference'
+                    # ASAP exposes the Koza Fighter title/instrument-name
+                    # tail as entry 7. Native logical playback reaches its
+                    # short physical suffix at tick 4000; it is not a complete
+                    # independent sequence. Keep this disagreement explicit.
+                    known = (path.name == 'Composers__Husak_Jakub__Koza_Fighter.sap.rmt'
+                             and record['sha256'] == 'b847170923c8cbc225a251f36e3cf10e248b7051a112be97f62c95280f998833'
+                             and actual == [0] and expected == [0, 7])
+                    record['status'] = 'known-asap-data-tail-entry' if known else 'unexpected-map-difference'
         # Matching cases use the independent map. Exceptions intentionally
         # check SDK consistency only and retain the reference discrepancy.
         expected = record.get('asap_start_lines', actual)
@@ -106,7 +110,7 @@ def main():
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2)+'\n')
     print(json.dumps(summary, sort_keys=True), flush=True)
-    allowed = {'reference-map-match', 'known-asap-rejection', 'known-extra-active-entry'}
+    allowed = {'reference-map-match', 'known-asap-rejection', 'known-asap-data-tail-entry'}
     return int(any(r['status'] not in allowed for r in records))
 
 

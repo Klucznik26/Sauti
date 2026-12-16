@@ -687,7 +687,17 @@ static Atari8RmtResult complete_sequence_path(const Atari8RmtInfo *info,size_t o
         Atari8RmtResult r=sequence_offset(info,offset,false,&entry);
         if (r!=ATARI8_RMT_OK) return r;
         seen[offset/8u]|=(uint8_t)(1u<<(offset%8u));
-        if (!entry.is_jump && offset<end && offset+info->channels>=end) break;
+        if (!entry.is_jump && offset<end && offset+info->channels>=end) {
+            /* Candidate enumeration rounds a physical short suffix down.
+             * Reaching that bound is not a complete path if the following
+             * bytes cannot form even the minimum four-byte jump entry.
+             * Exact finite boundaries retain their existing policy; a
+             * heuristic boundary before other loaded data is not truncated. */
+            size_t following=offset+info->channels;
+            if (following<info->sequence_size && info->sequence_size-following<4u)
+                return ATARI8_RMT_BAD_FORMAT;
+            break;
+        }
         offset=entry.is_jump ? entry.target_offset : (offset+info->channels)&65535u;
     }
     return ATARI8_RMT_OK;

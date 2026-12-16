@@ -536,7 +536,26 @@ static void test_recovered_subsongs(void)
         CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_OK&&got.count==2);
         ++cases;
     }
-    puts("PASS: RMT recovery: atomic candidate coverage, malformed first path, finite null tails, known-RAM boundary and later sounding patterns");
+    for(unsigned stereo=0;stereo<2;++stereo)for(unsigned suffix=0;suffix<4;++suffix){
+        unsigned channels=stereo?8u:4u;
+        (void)module(p,stereo!=0,false);m[4]=4;
+        m[0x14]=0x1a;m[0x17]=0x40;
+        m[0x1a]=0xc0;m[0x1b]=3;m[0x1c]=0xff;
+        memset(m+0x20,255,4u*channels);m[0x20]=0;
+        m[0x20+channels]=254;word(m+0x22+channels,0x4020);
+        m[0x20+2u*channels]=m[0x20+3u*channels]=0;
+        size_t size=6u+0x20+4u*channels+suffix;memset(p+size-suffix,0x41,suffix);
+        word(p+4,(unsigned)(0x4000+size-7u));
+        CHECK(atari8_rmt_parse(p,size,&info)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_OK&&got.count==(suffix?1u:2u));
+        /* Legacy prefix selection and exact finite boundaries are retained. */
+        size_t selected=999;
+        CHECK(atari8_rmt_subsong_at(&info,1,&selected)==ATARI8_RMT_OK&&selected==2);
+        /* A closed independent path never reads the short physical suffix. */
+        m[0x20+3u*channels]=254;word(m+0x22+3u*channels,(unsigned)(0x4020+2u*channels));
+        CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_OK&&got.count==2);
+    }
+    puts("PASS: RMT recovery: atomic coverage, malformed paths, finite/null tails, short physical suffix refusal, closed paths and legacy prefix retention");
     CHECK(cases==4);
 }
 
