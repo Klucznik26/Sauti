@@ -20,7 +20,8 @@ sources=""
 for name in mpt mpt_sequence mpt_envelope mpt_instrument mpt_engine mpt_control_clock \
     mpt_resident mpt_instrument_clock mpt_play_pcm mpt_init mpt_pcm mpt_md1 mpt_md1_player \
     mpt_md1_play_pcm mpt_md2_melody mpt_md2_drum mpt_md2_sampler mpt_md2_control \
-    mpt_md2_player mpt_md2_play_pcm core pokey pcm; do
+    mpt_md2_player mpt_md2_play_pcm mpt_md1_exec mpt_md1_run mpt_md1_stack \
+    mpt_md1_resident mpt_md2_exec mpt_md2_memory mpt_md2_stack mpt_md2_resident core pokey pcm; do
     sources="$sources src/decoders/retro/atari8/atari8_$name.c"
 done
 "$CC" $flags tests/test_atari8_mpt_startup.c $sources $objects -lm -o "$out/startup"

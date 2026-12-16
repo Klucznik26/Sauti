@@ -4,6 +4,8 @@
 #include "atari8_mpt_memory.h"
 #include "atari8_mpt_resident.h"
 #include "atari8_mpt_stack_play.h"
+#include "atari8_mpt_play_pcm.h"
+#include "atari8_cpu_clock.h"
 typedef struct {
     Atari8MptEngine mode0;
     Atari8MptControlClock clock;
@@ -79,5 +81,67 @@ static inline Atari8MptResult atari8_mpt_startup_prefix_open(Atari8MptStartup *s
         (uint8_t)(c->bank_variant==ATARI8_MPT_D15),2,(uint8_t)(0x20u|(low>=128u?0x40u:0))};
     next.first_service=next.audio.cycle+9u;
     *s=next;return ATARI8_MPT_OK;
+}
+typedef struct {
+    Atari8MptPlayFrame music;
+    Atari8MptSamplerInitFrame sampler;
+    Atari8MptStackContext sampler_context;
+    uint64_t wrapper_end;
+    bool music_stopped;
+} Atari8MptStartupFrame;
+static inline bool atari8_mpt_startup_clock(uint64_t entry,uint32_t cycles,uint64_t *out)
+{
+    uint64_t delta=sauti_atari8_cpu_clocks((uint32_t)(entry%114u),cycles);
+    if(entry>UINT64_MAX-delta)return false;
+    *out=entry+delta;return true;
+}
+/* Queue the user-visible first preserving PLAY and direct INIT 5/6 in one
+ * transaction. Leaves the audio undrained for the caller; no initial PCM is
+ * discarded. Known RAM/stack/control state is already projected to J7/K2,
+ * but instruction execution must wait until the entire queue drains.
+ * pending retains the original interrupted INIT context; sampler_context
+ * describes the new boundary, including the inherited I/V and actual Y.
+ * This is a one-shot transition, not the subsequent periodic-call grid. */
+static inline Atari8MptResult atari8_mpt_startup_first_queue(Atari8MptStartup *s,
+    const Atari8MptBassTable *bass,Atari8MptStartupFrame *out)
+{
+    if(!s||!out||!s->mode0.sequence.module||s->mode0.sequence.calls||
+       s->audio.cycle!=s->audio.end_cycle||s->audio.index!=s->audio.count||
+       s->pending.pc!=s->resident.address||s->pending.y!=2||s->stack.sp!=255||
+       (s->pending.flags!=0x20&&s->pending.flags!=0x60)||s->pending.x>1u)
+        return ATARI8_MPT_BAD_FORMAT;
+    bool md1=s->mode0.sequence.module->variant==ATARI8_MPT_MD1;
+    if((!md1&&s->mode0.sequence.module->variant!=ATARI8_MPT_MD2)||
+       s->pending.a!=(md1?5:6)||(!md1&&s->pending.x))return ATARI8_MPT_UNSUPPORTED;
+    if(s->audio.cycle>UINT64_MAX-9u)return ATARI8_MPT_LIMIT;
+    if(s->first_service!=s->audio.cycle+9u)return ATARI8_MPT_BAD_FORMAT;
+    Atari8MptStartup next=*s;Atari8MptStartupFrame result={0};uint64_t entry;
+    if(!atari8_mpt_startup_clock(s->first_service,22,&entry))return ATARI8_MPT_LIMIT;
+    uint16_t play=(uint16_t)(s->resident.address+3u),init=(uint16_t)(s->resident.address+0x6cdu);
+    Atari8MptPlaySchedule schedule={entry,0,play,(uint16_t)(play+0x4c3u),(uint16_t)(play+0x502u),true};
+    Atari8MptResult r=atari8_mpt_play_pcm_step(&next.mode0,&next.clock,&next.audio,bass,&schedule,&result.music);
+    if(r!=ATARI8_MPT_OK)return r;
+    if(!atari8_mpt_startup_clock(result.music.return_cycle,22,&result.wrapper_end))return ATARI8_MPT_LIMIT;
+    uint64_t dispatch;if(!atari8_mpt_startup_clock(result.wrapper_end,3,&dispatch))return ATARI8_MPT_LIMIT;
+    r=atari8_mpt_sampler_init_plan(s->pending.a,s->pending.x,init,dispatch,true,&result.sampler);
+    if(r!=ATARI8_MPT_OK)return r;
+    Atari8MptPcmEvent events[ATARI8_MPT_PCM_EVENTS];unsigned count=next.audio.count;
+    if(count+result.sampler.write_count>ATARI8_MPT_PCM_EVENTS)return ATARI8_MPT_LIMIT;
+    memcpy(events,next.audio.events,count*sizeof events[0]);
+    if(result.sampler.write_count)events[count++]=result.sampler.write;
+    next.audio=s->audio;r=atari8_mpt_pcm_queue(&next.audio,events,count,result.sampler.end_cycle);
+    if(r!=ATARI8_MPT_OK)return r;
+    r=atari8_mpt_stack_mode0_play(&next.stack,&s->pending,&s->mode0,&result.music.frame,play,0xd200);
+    if(r==ATARI8_MPT_OK)r=atari8_mpt_zero_page_mode0_play(&next.zero_page,&next.mode0,&result.music.frame);
+    if(r==ATARI8_MPT_OK)r=atari8_mpt_resident_mode0_play(&next.resident,&s->mode0,&next.mode0,&result.music.frame,&next.clock);
+    if(r==ATARI8_MPT_OK)r=atari8_mpt_resident_mode0_sampler_init_regs(&next.resident,s->pending.a,s->pending.x,s->pending.y);
+    if(r==ATARI8_MPT_OK)r=atari8_mpt_zero_page_mode0_sampler_init(&next.zero_page,s->pending.a,(uint16_t)(s->resident.address+0x811u));
+    if(r==ATARI8_MPT_OK)r=atari8_mpt_stack_mode0_sampler_init(&next.stack,s->pending.a,init);
+    if(r!=ATARI8_MPT_OK)return r;
+    result.sampler_context=(Atari8MptStackContext){result.sampler.next_address,
+        (uint8_t)(md1?1:0xad),s->pending.x,(uint8_t)(md1?5:0),
+        (uint8_t)((s->pending.flags&0x44u)|0x20u|(md1?s->pending.x:2u))};
+    result.music_stopped=result.music.frame.control.stopped;
+    *s=next;*out=result;return ATARI8_MPT_OK;
 }
 #endif

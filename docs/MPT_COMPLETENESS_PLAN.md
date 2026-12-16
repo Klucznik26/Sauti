@@ -5028,3 +5028,64 @@ Odtworzenie: `make test-atari8-mpt`; zewnętrzny player dodaje
 `nasm-{0564,0570}-accepted.log`, `portable-{0500,0564,0570}-accepted.log`,
 `asap-accepted.log`, `negative-{pcm-origin,pending-y,vector-jmp,frame-wait}.log`,
 `inputs.json`, `tools.json`.
+
+
+## Pierwszy PLAY i wejście wykonawcy samplera — 2026-12-16
+
+<span style="color: #006A4E;">ukończone — prywatna produkcyjna kolejka
+pierwszego zachowującego PLAY i INIT 5/6 oraz przekazanie do wykonawców
+instrukcji MD1/MD2. Kolejne dopuszczenia muzyki i publiczne adaptery
+pozostają otwarte.</span>
+
+`atari8_mpt_startup_first_queue` zastępuje ręczne składanie pierwszego
+PLAY/INIT w teście. Uwzględnia prolog i epilog wrappera, wektor JMP,
+oryginalny kontekst pending INIT oraz projekcję rezydenta, strony zerowej
+i stosu. Zdarzenia PLAY i INIT tworzą jedną kolejkę PCM. Nie odrzuca
+początku dźwięku: klient odbiera próbki od pozycji zero, po czym dopiero
+może wykonywać instrukcje samplera. Operacja jest jednorazowa;
+błąd także po części obliczeń pozostawia stan i wynik bez zmian.
+
+Nowy prywatny nagłówek `atari8_mpt_startup_sampler.h` wiąże ten stan
+z istniejącymi wykonawcami MD1 albo MD2. Zachowuje rzeczywiste PC,
+A/X/Y/P i czas wejścia do J7/K2, w tym I=0 oraz V odziedziczone z INIT 0,
+zamiast domyślnych flag dawnego konstruktora wykonawcy. Oba wyniki
+(player i executor) zatwierdza razem. Dane banku są pożyczone;
+nie dodaje alokacji, całego obrazu RAM ani zastępczych zer dla nieznanych
+odczytów. Właściciel nadal dostarcza znane obszary pamięci i musi
+opróżnić kolejkę audio do cyklu wejścia przed krokiem CPU.
+
+Wzorzec uruchamia oryginalny player MPT z ASAP na CPU/POKEY Sauti,
+a następnie porównuje wynik produkcyjnego rozruchu i **128 kolejnych
+instrukcji samplera**: PC, rejestry, flagi, czasy, cały stos i stronę
+zerową, zapisy POKEY, PCM oraz stan sprzętu i integratora. Dla każdej
+instrukcji korzysta z bieżących projekcji pamięci, bez importowania
+rejestrów i sprzętu ze wzorca do produktu. Odrębne testy sprawdzają
+późny błąd bez częściowego zapisu, ponowne wywołanie, niezgodne flagi
+lub zegar oraz odbiór PCM po jednej próbce.
+
+Odbiór: NASM i portable, relokacje $0500/$0564/$0570, łącznie
+**1728 konfiguracji, 221 184 granice instrukcji, 134 448 ramek PCM
+i 66 465 792 porównania znanych bajtów pamięci**. Pełna bramka MPT
+oraz sześć konfiguracji backend/relokacja zakończone kodem 0 pod
+ASan/UBSan/LSan. Cztery kontrole negatywne wykrywają odrzucenie
+początkowego PCM, wymuszenie I=1, zgubienie V i brak epilogu wrappera.
+Kontrole negatywne uruchomiono z ASan/UBSan bez sprawdzania wycieków.
+
+**Zakres dowodu:** początek samplera w tej macierzy jest w dużej części
+nieaktywny lub bezczynny. Nie dowodzi to jeszcze odgrywania kolejnych
+nut, siatki okresowych PLAY, pełnych utworów ani naturalnego końca.
+Nadal obowiązuje rozróżnienie modeli czasowania ASAP/Sauti z poprzedniego
+etapu: oryginalne instrukcje są wzorcem wykonanym na sprzęcie Sauti;
+nie jest to deklaracja bitowej zgodności z rendererem audio ASAP.
+Publiczne strumienie i ich wcześniejsze profile pozostają bez zmian.
+Następny krok to zakotwiczenie kolejnych dopuszczeń PLAY do siatki ramek,
+z zachowaniem żywego kontekstu samplera i jawnej polityki końca.
+
+Odtworzenie: `make test-atari8-mpt` z
+`MPT_STARTUP_REFERENCE_DIR=/katalog/z/mpt.obx/i/mpt.labels`;
+`PORTABLE=1` wybiera alternatywne jądra. Logi i identyfikatory wejść:
+`build/mpt-bootstrap-audit/mpt-accepted.log`,
+`nasm-{0564,0570}-accepted.log`, `portable-{0500,0564,0570}-accepted.log`,
+`negative-{discard,irq-flag,overflow-flag,epilogue}.log`,
+`inputs.json`, `tools.json`. Są to lokalne artefakty odbioru w ignorowanym
+katalogu build, nie dodatkowe zasoby wymagane przez bibliotekę.
