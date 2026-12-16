@@ -3901,3 +3901,98 @@ Artefakty lokalne: `build/sap-service-time-audit/group{0,1,2}-accepted/`
 `source-inputs.json`, `tools.json`, `totals.json` i kody wyjścia.
 Zewnętrzne moduły, kopie źródeł kontroli negatywnych i narzędzia pozostają
 poza wersjonowanymi danymi biblioteki.
+
+## SAP-D: jawny service-stack w publicznym SDK (2026-12-17)
+
+<span style="color: #006A4E;">ukończone — publiczny adapter SAP
+udostępnia jawny `service-stack` dla D z PLAYER; pełna regresja SAP,
+ABI stosu i zaakceptowane IRQ wobec ASAP oraz odbiór rzeczywistych
+TIME przez SDK zakończyły się powodzeniem.</span>
+
+`sap.scheduler=service-stack` łączy istniejącego wykonawcę stosu i jego
+własny strumień z warstwą wspólną SAP oraz publicznym adapterem. Opcję
+rozpoznaje ten sam mechanizm parametrów hosta, bez rozróżniania wielkości
+liter. Jest przyjmowana tylko dla SAP-D z PLAYER. B/C/S/R i D bez PLAYER
+są jawnie odrzucane. Tag `sap.scheduler.selected` podaje `service-stack`
+również po seek, resecie i przejściu kolejnej repetycji.
+
+Dodano prywatne `atari8_sap_stream_open_model[_alloc]`; wcześniejsze
+open/open_alloc są wrapperami z timing_flags=0. Auto nadal korzysta
+wyłącznie z dwóch poprzednich modeli. Własny backend wykonawczy zachowuje
+już wybraną flagę przy świeżych i sklonowanych stanach, więc nie dodano
+kolejnego bufora, magazynu kopii ani globalnego stanu. Używane są obecne
+alokatory hosta, deklarowane EOF, limit seek, cache i powtarzanie całego
+utworu. Rozmiary publicznych struktur, funkcje i numer ABI pozostają
+bez zmian. Kod CPU, model POKEY i fizyczne czasowanie nie są zmieniane.
+
+Nowy test `test_maktabasauti_sap_service.c` porównuje cały PCM publicznego
+SDK z bezpośrednim wykonaniem `SERVICE_STACK`, przy zachowanym I,
+PLAYER zmieniającym rejestry/znaczniki, obu zegarach, mono/stereo
+oraz 8/48/192 kHz. Obejmuje posiadanie wejścia po jego nadpisaniu,
+autodetekcję SAP w rejestrze aplikacji, domyślny podutwór 1,
+reset, seek/EOF i `loop=on`. Dwa dłuższe przypadki przechodzą przez
+checkpoint 10 s. Osobne kontrole sprawdzają pięć wymaganych alokacji,
+nieudany seek bez utraty poprzedniego PCM, reset po błędzie, TIME 0,
+brak TIME, nieznane flagi modelu i odmowę nieobsługiwanych typów.
+
+`probe_maktabasauti_sap_service.c` jest oddzielnym rzeczywistym wzorcem
+publicznego SDK. Jego baseline wykonuje wybrany podutwór do TIME przez
+natywny push, a drugi tor przechodzi przez rejestr, IO, publiczne opcje,
+read/get_info/get_tag/seek/reset. Po otwarciu nadpisuje wejście. Porównuje
+cały PCM, ostatnią ramkę, dokładny EOF, powtarzany EOF, seek przez
+checkpoint i świeży stan oraz odmowę seek za końcem bez zmiany pozycji.
+Runner `--public-sdk` wymaga jawnego potwierdzenia tej ścieżki;
+nie zalicza zamiast niej poprzedniego prywatnego wzorca.
+
+Ta opcja udostępnia dokładnie opisany model eksperymentalny. Nie stanowi
+promocji do domyślnego ani automatycznego planera. Nie deklaruje zgodności
+przebiegu PCM, faz IRQ, zgrupowanego refresh i obsługi zdarzeń z ASAP.
+Zewnętrzne rendery ASAP potwierdzają wybór TIME i liczbę ramek; sam PCM
+jest porównywany między dwiema ścieżkami CPU/POKEY Sauti. Ograniczenia
+wcześniejszych audytów nadal obowiązują, w tym odróżnienie końca TIME od
+naturalnego zakończenia i od punktu pętli.
+
+Odbiór publicznej ścieżki:
+
+| Zestaw | Build i częstotliwość | Konfiguracje | Porównane ramki PCM |
+| --- | --- | ---: | ---: |
+| Syntetyczne SDK: zegary/kanały/rate, reset/seek/EOF/repeat | ASan/UBSan/LSan, 8/48/192 kHz | 26 | 641 600 |
+| Pełne TIME wszystkich pozycji `sap_service_subsongs.csv` przez SDK | -O2, 8 kHz | 9 | 13 507 920 |
+| Pełne TIME Microx 3/4 przez SDK | ASan/UBSan/LSan, 8/48 kHz | 4 | 2 568 160 |
+
+Pierwsza liczba PCM obejmuje baseline każdego z 26 przypadków, nie
+sumuje dodatkowych odczytów repeat/seek. Cztery konfiguracje Microx
+powtarzają dwie konfiguracje 8 kHz z osobnego builda.
+Osiem rzeczywistych plików dostarcza dziewięć
+wybranych podutworów. Vaxeen Poison przechodzi 388,56 s oraz wymianę
+checkpointów. Każde pełne TIME ma niezależny render ASAP bez -t i zgodną
+liczbę ramek. Nie jest to porównanie jego przebiegu dźwięku.
+Wzorzec rzeczywistych plików wymaga materiału dłuższego niż 10 s z oknem
+38 ramek; sam adapter nie ma tego ograniczenia i testuje także TIME 0
+oraz brak TIME. Bezpośrednie baseline pełnych TIME rejestrują te same
+84 193 PLAYER, 5045 niedokończonych obsług i zero pominiętych terminów,
+co wcześniejszy prywatny odbiór.
+
+Pełna bramka SAP przeszła ASan/UBSan/LSan, w tym dotychczasowe B/C/D/S/R,
+standard/frame-restart/auto, GTIA/COVOX, wątki oraz replay RMT/SAP.
+Opcjonalne wzorce oryginalnego ASAP potwierdziły 65 536 pełnych usług
+stosowych i 32 768 granic zaakceptowanego IRQ. Nowa kontrola negatywna
+pozostawia publiczny tag `service-stack`, lecz przekazuje flagę 0 do
+wykonawcy. Rzeczywisty Microx 3 wtedy odpada na porównaniu PCM, a nie
+samym tagu. Kontrola została wykonana na -O2 bez sanitizerów.
+Źródła, testy i wzorce pozostały zamrożone podczas odbioru.
+
+Odtworzenie pełnej bramki:
+`SAP_ASAP_SOURCE_DIR=/katalog/asap sh tests/run_atari8_sap_tests.sh`.
+Opcjonalny publiczny wzorzec z tego skryptu wybierają
+`SAP_PUBLIC_SERVICE_STREAM_FILE`, `SAP_PUBLIC_SERVICE_SONG` (domyślnie 0)
+i `SAP_PUBLIC_SERVICE_RATE` (domyślnie 8000). Jego binarium można przekazać
+runnerowi z `--declared-time --public-sdk --asapconv /ścieżka/asapconv`.
+Pozostałe argumenty i manifest są takie same jak w poprzednim etapie.
+
+Logi i hashe: `build/sap-public-service-audit/sap-accepted.log`,
+`group{0,1,2}-accepted/`, `microx-accepted/`, `negative-results.json`,
+`source-inputs.json`, `inputs.json`, `tools.json`, `totals.json`.
+Wzorce, kopie playerów i nagrania ASAP pozostają zewnętrzne; artefakty
+odbioru są w ignorowanym build. Cel pełnej obsługi pięciu rodzin jest
+nadal otwarty.

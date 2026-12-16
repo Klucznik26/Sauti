@@ -241,7 +241,7 @@ nazwa pola oraz czas/pętla przy niepoprawnym lub brakującym TIME zwracają
 `E_OUT_OF_RANGE`. Status pozostaje dostępny także dla `invalid` i `absent`.
 SAP R ma tylko indeks 0. Nazwy tagów nie rozróżniają wielkości liter.
 
-SAP udostępnia `sap.scheduler=standard|frame-restart|auto` (domyślnie
+SAP udostępnia `sap.scheduler=standard|frame-restart|service-stack|auto` (domyślnie
 `standard`, wartości bez rozróżniania wielkości liter). `auto` wykonuje przy
 otwarciu synchroniczny przebieg sprawdzający cały zadeklarowany TIME, bez
 publikowania PCM. `sap.preflight_limit_ms=0..4294967295`, domyślnie 600000,
@@ -253,10 +253,30 @@ Alternatywa `frame-restart` jest próbowana tylko dla B lub D z PLAYER po
 wyczerpaniu budżetu wykonania podczas odtwarzania; błędy INIT, JAM i I/O nie
 uruchamiają ponowienia. Wybrany tryb obowiązuje przez read/seek/reset/repeat;
 nie ma automatycznego przełączania w trakcie odtwarzania ani globalnego cache.
-Tag `sap.scheduler.selected` podaje `standard`, `frame-restart` lub `none`
+Tag `sap.scheduler.selected` podaje `standard`, `frame-restart`,
+`service-stack` lub `none`
 (dla R), również przy ręcznie wybranym trybie. Domyślne otwieranie nie
 wykonuje preflightu. Wszystkie wymagane alokacje, także stan tymczasowy,
 korzystają z hosta; błąd pamięci daje `E_NO_MEMORY`.
+
+`service-stack` jest jawnym, eksperymentalnym wyborem tylko dla SAP-D
+z PLAYER. Inne typy i D bez PLAYER zwracają `E_UNSUPPORTED_FEATURE`.
+Nie wymaga preflightu ani poprawnego TIME; bez TIME długość jest nieznana,
+a poprawne TIME, także 0, korzysta z istniejącego deklarowanego EOF.
+Tryb wykonuje instrukcje wrappera zachowującego rejestry/znaczniki przez
+rzeczywisty stos 6502. Zachowuje odziedziczony I i żywy stan niedokończonej
+obsługi; kolejny termin może dodać następną ramkę. Zaakceptowane IRQ jest
+obsługiwane przed przechwyceniem kontekstu. Zasoby pozostają własnością
+strumienia; ten sam model obowiązuje przy seek, reset i `loop=on`
+(powtórzenie całego utworu, nie wykrywanie natywnej pętli).
+`auto` nadal wybiera wyłącznie dotychczasowe `standard` lub `frame-restart`.
+Nowa opcja i wartość tagu nie zmieniają struktur ani numeru ABI.
+
+Model stosu jest zgodny z obserwowanym ABI usługi ASAP, lecz pozostawia
+natywne czasowanie instrukcji, refresh, IRQ i renderer POKEY Sauti.
+Nie jest deklaracją zgodności PCM ani pełnego planera zdarzeń ASAP.
+Pełne TIME sprawdza granicę wyjścia zadeklarowaną przez metadane,
+nie naturalny koniec. Domyślne `standard` zachowuje wcześniejsze działanie.
 
 Tagi RMT `rmt.subsong.selected` i `rmt.subsong.start_line` podają wybrany
 numer utworu i faktyczny wiersz startowy. Samo `rmt.start_line` ustala tylko

@@ -26,6 +26,17 @@ Atari8SapbResult atari8_sap_stream_open(Atari8SapStream **out,
 Atari8SapbResult atari8_sap_stream_open_alloc(Atari8SapStream **out,
     const uint8_t *data, size_t size, int song, uint32_t rate,
     bool declared_eof, bool frame_restart, const Atari8SapAllocator *allocator);
+/* Explicit model selection; only SERVICE_STACK is accepted and requires
+ * frame_restart plus SAP-D with PLAYER. The executable backend retains it
+ * across cached/fresh seek, reset and whole-song repeat. Zero preserves
+ * existing open/open_alloc behavior; auto selection never chooses it. */
+Atari8SapbResult atari8_sap_stream_open_model(Atari8SapStream **out,
+    const uint8_t *data,size_t size,int song,uint32_t rate,
+    bool declared_eof,bool frame_restart,unsigned timing_flags);
+Atari8SapbResult atari8_sap_stream_open_model_alloc(Atari8SapStream **out,
+    const uint8_t *data,size_t size,int song,uint32_t rate,
+    bool declared_eof,bool frame_restart,unsigned timing_flags,
+    const Atari8SapAllocator *allocator);
 /* Optional offline auto selection for finite executable SAP. See
  * atari8_sapb_select_mode. Always uses declared EOF; SAP-R bypasses
  * scheduler preflight because it has no executable player.

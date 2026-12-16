@@ -1,0 +1,62 @@
+/* Real complete declared SAP-D TIME: native push versus public SDK.
+ * ASAP frame counts are checked by the external Python runner, not here. */
+#include "maktabasauti/maktabasauti_codec.h"
+#include "../src/decoders/retro/atari8/atari8_sapb.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
+extern const maktabasauti_codec_t maktabasauti_sap_desc;
+typedef struct {int16_t (*pcm)[2];size_t n,length;} Output;
+static void capture(void *context,const int16_t pcm[2])
+{Output *o=context;CHECK(o->n<o->length);memcpy(o->pcm[o->n++],pcm,sizeof o->pcm[0]);}
+static void compare(const int16_t *pcm,const Output *o,size_t at,size_t count,unsigned channels)
+{CHECK(at+count<=o->length);for(size_t j=0;j<count;++j)for(unsigned ch=0;ch<channels;++ch)CHECK(pcm[j*channels+ch]==o->pcm[at+j][ch]);}
+static void tag(maktabasauti_decoder_t *d,unsigned song)
+{
+ char text[24],selected[16];size_t needed;snprintf(selected,sizeof selected,"%u",song);
+ CHECK(maktabasauti_decoder_get_tag(d,"sap.scheduler.selected",text,sizeof text,&needed)==MAKTABASAUTI_OK&&!strcmp(text,"service-stack"));
+ CHECK(maktabasauti_decoder_get_tag(d,"sap.subsong.selected",text,sizeof text,&needed)==MAKTABASAUTI_OK&&!strcmp(text,selected));
+}
+int main(int argc,char **argv)
+{
+ CHECK(argc==5&&!strcmp(argv[4],"--declared-time"));char *end;long song=strtol(argv[2],&end,10);CHECK(!*end&&song>=0&&song<=255);
+ unsigned long rate=strtoul(argv[3],&end,10);CHECK(!*end&&rate>=8000&&rate<=192000);
+ FILE *f=fopen(argv[1],"rb");CHECK(f&&!fseek(f,0,SEEK_END));long bytes=ftell(f);CHECK(bytes>0&&bytes<=1024*1024&&!fseek(f,0,SEEK_SET));
+ uint8_t *input=malloc((size_t)bytes);CHECK(input&&fread(input,1,(size_t)bytes,f)==(size_t)bytes&&!fclose(f));
+ Atari8SapbInfo info;CHECK(atari8_sapb_parse(input,(size_t)bytes,&info)==ATARI8_SAPB_OK&&(unsigned)song<info.songs);
+ Atari8SapTime time=info.time[song];CHECK(time.status==ATARI8_SAP_TIME_VALID&&time.duration_ms<=3600000u);
+ uint64_t count=(uint64_t)rate*time.duration_ms/1000u;CHECK(count>=10u*rate+38u&&count<=SIZE_MAX/sizeof(int16_t[2]));
+ size_t length=(size_t)count;Output o={calloc(length,sizeof *o.pcm),0,length};CHECK(o.pcm);
+ Atari8Sapb *push=malloc(sizeof *push);CHECK(push&&atari8_sapb_open_model(push,input,(size_t)bytes,(int)song,(uint32_t)rate,capture,&o,true,ATARI8_TIMING_SERVICE_STACK)==ATARI8_SAPB_OK&&atari8_sapb_enable_declared_eof(push));
+ Atari8SapbResult result;do{result=atari8_sapb_interval(push);}while(result==ATARI8_SAPB_OK);
+ CHECK(result==ATARI8_SAPB_EOF&&o.n==length);
+ maktabasauti_registry_t *registry=NULL;CHECK(maktabasauti_registry_create(NULL,&registry)==MAKTABASAUTI_OK&&maktabasauti_registry_add(registry,&maktabasauti_sap_desc)==MAKTABASAUTI_OK);
+ maktabasauti_option_t options[]={{"sample_rate",argv[3]},{"sap.subsong",argv[2]},{"sap.scheduler","service-stack"}};
+ maktabasauti_open_params_t params={0};params.struct_size=sizeof params;params.abi_version=MAKTABASAUTI_ABI_VERSION;
+ params.registry=registry;params.options=options;params.option_count=3;
+ CHECK(maktabasauti_io_from_memory(input,(size_t)bytes,NULL,&params.io)==MAKTABASAUTI_OK);
+ maktabasauti_decoder_t *d=NULL;CHECK(maktabasauti_decoder_open(&params,&d)==MAKTABASAUTI_OK);tag(d,(unsigned)song);
+ maktabasauti_stream_info_t stream={0};stream.struct_size=sizeof stream;
+ CHECK(maktabasauti_decoder_get_info(d,&stream)==MAKTABASAUTI_OK&&stream.sample_rate==rate&&stream.channels==(info.stereo?2u:1u)&&stream.total_frames==length);
+ memset(input,0xcc,(size_t)bytes);int16_t pcm[257*2];size_t at=0,n;
+ while(at<length){size_t want=length-at;if(want>257)want=257;
+  CHECK(maktabasauti_decoder_read(d,pcm,want,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK&&n==want);compare(pcm,&o,at,n,stream.channels);at+=n;}
+ CHECK(maktabasauti_decoder_read(d,pcm,1,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_EOF&&!n);
+ const size_t checkpoint=(length-38u)/(10u*rate)*(10u*rate);
+ const size_t targets[]={checkpoint+1u,checkpoint,1,0,length-37u,length-1u,length};
+ for(unsigned k=0;k<sizeof targets/sizeof targets[0];++k){uint64_t actual=999;
+  CHECK(maktabasauti_decoder_seek(d,targets[k],MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK&&actual==targets[k]);tag(d,(unsigned)song);
+  maktabasauti_result_t r=maktabasauti_decoder_read(d,pcm,37,MAKTABASAUTI_FORMAT_S16,&n);
+  size_t want=length-targets[k];if(want>37)want=37;
+  CHECK(n==want&&r==(want?MAKTABASAUTI_OK:MAKTABASAUTI_EOF));compare(pcm,&o,targets[k],n,stream.channels);
+ }
+ CHECK(maktabasauti_decoder_read(d,pcm,1,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_EOF&&!n);
+ uint64_t actual=999;CHECK(maktabasauti_decoder_seek(d,31,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK&&actual==31);
+ actual=999;CHECK(maktabasauti_decoder_seek(d,length+1u,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_E_OUT_OF_RANGE&&actual==999);
+ CHECK(maktabasauti_decoder_read(d,pcm,37,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK&&n==37);compare(pcm,&o,31,n,stream.channels);
+ CHECK(maktabasauti_decoder_reset(d)==MAKTABASAUTI_OK);tag(d,(unsigned)song);
+ CHECK(maktabasauti_decoder_read(d,pcm,37,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK&&n==37);compare(pcm,&o,0,n,stream.channels);
+ printf("PASS: real SAP-D public service-stack: song=%ld rate=%lu, %zu exact PCM frames, %llu PLAYER calls, %llu missed deadlines, %llu unfinished services, owned input, registry/tags, checkpoint/fresh seek, reset and EOF; duration_ms=%u declared_eof=1 loop=%u; complete declared TIME, no ASAP waveform claim\n",song,rate,length,(unsigned long long)push->continuous_player_calls,(unsigned long long)push->missed_intervals,(unsigned long long)push->abandoned_calls,time.duration_ms,time.loop);
+ maktabasauti_decoder_close(d);maktabasauti_registry_destroy(registry);free(input);free(push);free(o.pcm);return 0;
+}

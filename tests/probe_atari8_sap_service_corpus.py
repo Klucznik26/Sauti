@@ -24,7 +24,10 @@ def main():
     p.add_argument('--rates', default='8000,48000')
     p.add_argument('--declared-time', action='store_true', help='render the complete selected TIME and verify its EOF boundary')
     p.add_argument('--asapconv', type=Path, help='independently verify TIME frame count with external ASAP WAV output')
+    p.add_argument('--public-sdk', action='store_true', help='require public service-stack SDK evidence from probe_maktabasauti_sap_service')
     args = p.parse_args()
+    if args.public_sdk and not args.declared_time:
+        p.error('--public-sdk requires --declared-time')
     if args.asapconv and not args.declared_time:
         p.error('--asapconv requires --declared-time')
     rates = [int(x) for x in args.rates.split(',')]
@@ -53,6 +56,8 @@ def main():
             log = args.output / f'{index:03d}-{rate}.log'
             log.write_text(result.stdout + result.stderr)
             match = re.search(r'song=(\d+) rate=(\d+), (\d+) exact PCM frames, (\d+) PLAYER calls, (\d+) missed deadlines, (\d+) unfinished services', result.stdout)
+            if args.public_sdk and 'PASS: real SAP-D public service-stack:' not in result.stdout:
+                raise SystemExit(f'missing public SDK evidence: {log}')
             if result.returncode or not match:
                 raise SystemExit(f'failed {source.name} song {song} rate {rate}; see {log}')
             selected, actual_rate, frames, calls, missed, unfinished = map(int, match.groups())
@@ -78,6 +83,7 @@ def main():
             report.append({'file': row['file'], 'sha256': digest, 'song': song,
                            'rate': rate, 'frames': frames, 'calls': calls,
                            'missed_deadlines': missed, 'unfinished_services': unfinished,
+                           'public_sdk': 'PASS: real SAP-D public service-stack:' in result.stdout,
                            'duration_ms': duration, 'declared_eof': bool(declared), 'loop': bool(loop), 'asap_time_reference': reference})
             print(f'PASS: {source.name} song={song} rate={rate} frames={frames}', flush=True)
             (args.output / 'report.json').write_text(json.dumps(report, indent=2) + '\n')

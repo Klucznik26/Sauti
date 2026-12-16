@@ -64,15 +64,17 @@ static Atari8SapbResult map_r(Atari8SaprResult r)
     }
 }
 
-Atari8SapbResult atari8_sap_stream_open_alloc(Atari8SapStream **out,
+Atari8SapbResult atari8_sap_stream_open_model_alloc(Atari8SapStream **out,
     const uint8_t *data, size_t size, int song, uint32_t rate,
-    bool declared_eof, bool frame_restart, const Atari8SapAllocator *allocator)
+    bool declared_eof, bool frame_restart, unsigned timing_flags,
+    const Atari8SapAllocator *allocator)
 {
     if (!out) return ATARI8_SAPB_BAD_FORMAT;
     *out=NULL;
     if (!allocator || !allocator->alloc || !allocator->realloc || !allocator->free) return ATARI8_SAPB_BAD_FORMAT;
     if (!data || !size || size>64u*1024u*1024u)
         return ATARI8_SAPB_BAD_FORMAT;
+    if (timing_flags&~ATARI8_TIMING_SERVICE_STACK) return ATARI8_SAPB_UNSUPPORTED;
     Atari8SaprInfo ri;
     Atari8SaprResult rr=atari8_sapr_parse(data,size,&ri);
     Atari8SapStream *s=allocator->alloc(allocator->user,sizeof(*s));
@@ -81,7 +83,7 @@ Atari8SapbResult atari8_sap_stream_open_alloc(Atari8SapStream **out,
     Atari8SapbResult r;
     if (rr==ATARI8_SAPR_OK) {
         if (song < -1 || song > 0) r=ATARI8_SAPB_BAD_FORMAT;
-        else if (frame_restart) r=ATARI8_SAPB_UNSUPPORTED;
+        else if (frame_restart || timing_flags) r=ATARI8_SAPB_UNSUPPORTED;
         else {
             s->source=allocator->alloc(allocator->user,size);
             if (!s->source) r=ATARI8_SAPB_NO_MEMORY;
@@ -98,7 +100,7 @@ Atari8SapbResult atari8_sap_stream_open_alloc(Atari8SapStream **out,
             }
         }
     } else {
-        r=atari8_sapb_stream_open_alloc(&s->exec,data,size,song,rate,declared_eof,frame_restart,allocator);
+        r=atari8_sapb_stream_open_model_alloc(&s->exec,data,size,song,rate,declared_eof,frame_restart,timing_flags,allocator);
         if (r==ATARI8_SAPB_OK) {
             const Atari8SapbInfo *i=atari8_sapb_stream_info(s->exec);
             s->info.type=i->type;
@@ -120,6 +122,14 @@ Atari8SapbResult atari8_sap_stream_open_alloc(Atari8SapStream **out,
     return ATARI8_SAPB_OK;
 }
 
+Atari8SapbResult atari8_sap_stream_open_alloc(Atari8SapStream **out,
+    const uint8_t *data,size_t size,int song,uint32_t rate,
+    bool declared_eof,bool frame_restart,const Atari8SapAllocator *allocator)
+{
+    return atari8_sap_stream_open_model_alloc(out,data,size,song,rate,
+        declared_eof,frame_restart,0,allocator);
+}
+
 static void *default_alloc(void *user,size_t size) { (void)user; return malloc(size); }
 static void *default_realloc(void *user,void *ptr,size_t size) { (void)user; return realloc(ptr,size); }
 static void default_free(void *user,void *ptr) { (void)user; free(ptr); }
@@ -129,6 +139,15 @@ Atari8SapbResult atari8_sap_stream_open(Atari8SapStream **out,
 {
     const Atari8SapAllocator a={NULL,default_alloc,default_realloc,default_free};
     return atari8_sap_stream_open_alloc(out,data,size,song,rate,declared_eof,frame_restart,&a);
+}
+
+Atari8SapbResult atari8_sap_stream_open_model(Atari8SapStream **out,
+    const uint8_t *data,size_t size,int song,uint32_t rate,
+    bool declared_eof,bool frame_restart,unsigned timing_flags)
+{
+    const Atari8SapAllocator a={NULL,default_alloc,default_realloc,default_free};
+    return atari8_sap_stream_open_model_alloc(out,data,size,song,rate,
+        declared_eof,frame_restart,timing_flags,&a);
 }
 
 Atari8SapbResult atari8_sap_stream_open_auto_alloc(Atari8SapStream **out,

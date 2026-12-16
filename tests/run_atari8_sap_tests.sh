@@ -59,6 +59,20 @@ fi
     src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
     src/decoders/retro/atari8/maktabasauti_sap.c $common -lm -o "$out/host"
 "$out/host"
+"$CC" $flags -Iinclude -Isrc/maktabasauti tests/test_maktabasauti_sap_service.c \
+    src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c \
+    src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c \
+    src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
+    src/decoders/retro/atari8/maktabasauti_sap.c $common -lm -o "$out/service-host"
+"$out/service-host"
+if [ -n "${SAP_PUBLIC_SERVICE_STREAM_FILE:-}" ]; then
+    "$CC" $flags -Iinclude -Isrc/maktabasauti tests/probe_maktabasauti_sap_service.c \
+        src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c \
+        src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c \
+        src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
+        src/decoders/retro/atari8/maktabasauti_sap.c $common -lm -o "$out/public-service-stream"
+    "$out/public-service-stream" "$SAP_PUBLIC_SERVICE_STREAM_FILE" "${SAP_PUBLIC_SERVICE_SONG:-0}" "${SAP_PUBLIC_SERVICE_RATE:-8000}" --declared-time
+fi
 "$CC" $flags tests/trace_atari8_sapb.c $common -lm -o "$out/sap-trace"
 "$CC" $flags tests/render_atari8_sapb.c $common -lm -o "$out/sap-render"
 # Optional independent activity/routing oracle; ASAP stays external.

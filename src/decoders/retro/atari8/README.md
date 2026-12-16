@@ -8528,3 +8528,19 @@ Reproduce: `sh tests/run_atari8_vgm_tests.sh`. Artifacts under
 `build/vgm-nop-audit/`: `accepted.log/.exit`, `negative-before.log`,
 `separate-lanes-accepted.log`, `inputs.json`, `tools.json`. External/reference
 resources and generated images are not bundled in the library.
+
+## Explicit public SAP-D service-stack profile (2026-12-17)
+
+The experimental SAP SDK adapter accepts `sap.scheduler=service-stack`
+(case insensitive), only for D with PLAYER. `sap.scheduler.selected`
+reports the same value after seek/reset and whole-song repeat. This routes
+through the existing instruction-backed stack-service engine and owned
+buffered states; it adds no CPU/POKEY timing model or default selection.
+The default, frame-restart and auto profiles retain their previous rules;
+auto does not select service-stack. Public ABI layouts/version are unchanged.
+
+See `docs/MAKTABASAUTI_API.md` for the option contract and
+`docs/RMT_COMPLETENESS_PLAN.md` for acceptance evidence and remaining limits.
+Native instruction timing/refresh, IRQ phases and POKEY rendering are not
+claimed bitwise equal to ASAP. TIME remains a declared output boundary,
+including TIME LOOP; `loop=on` restarts the complete selected stream.
