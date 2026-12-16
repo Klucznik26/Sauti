@@ -3563,3 +3563,60 @@ ostatnich dziesięć binów ma jednak r=0,543437. To nie jest zgodność próbek
 naturalnego końca ani pełny odbiór wariantu jako domyślnego. Pozostałe
 różnice fazy/PCM nadal wymagają pracy. Cel pięciu rodzin pozostaje otwarty.
 [Szczegóły i odtworzenie](../src/decoders/retro/atari8/README.md#sap-d-accepted-irq-before-service-injection-2026-12-16).
+
+
+## SAP-D: buforowany wariant stosowy i seek (2026-12-16)
+
+<span style="color: #006A4E;">Dodano prywatny jawny wybór wariantu
+stosowego do właściciela strumienia SAP-D.</span> Nowe
+`atari8_sapb_stream_open_model` i `_open_model_alloc` przekazują
+`ATARI8_TIMING_SERVICE_STACK` do istniejącego dekodera także podczas
+świeżego odtworzenia przy seek. Zwykłe `open`/`open_alloc` nadal oznaczają
+flagi 0. Nie zmieniono automatycznego wyboru ani publicznego SDK.
+W tej warstwie dopuszczona jest tylko flaga SERVICE_STACK lub zero;
+eksperymentalne STIMER/SLOW_IRQ i nieznane bity są odrzucane. Wariant
+stosowy nadal wymaga frame_restart i SAP-D z PLAYER.
+
+Strumień korzysta z istniejącego właściciela źródła, kolejki PCM,
+transakcyjnego seek i maksymalnie 32 kopii stanu co 10 sekund. Kopie
+zachowują rzeczywisty stos, kontekst procesora, zatrzask przyjętego IRQ,
+planer wywołań, fazę integratora i nieodebrane próbki. Istniejące
+przepięcie wskaźnika magistrali CPU oraz kontekstu odbiornika PCM
+pozostaje obowiązkowe po klonowaniu. Nie dodano innego cache ani nowego
+modelu CPU/POKEY. Reset diagnostycznego strumienia to istniejące seek(0).
+
+Test syntetyczny odtwarza 10,04 s programu ze zmiennymi zapisami DAC:
+PAL/NTSC, 8/48 kHz, mono/stereo — cztery konfiguracje i 1 124 480 ramek
+PCM zgodnych z bezpośrednim odtwarzaniem tego samego wariantu. Sprawdza
+własność źródła, odtworzenie z kopii stanu przy 10 s (jedna próbka replay),
+świeży reset/seek, dokładny EOF z TIME, powtarzalność końca, odczyty
+1/37/257 i zachowanie pozycji po odmowie alokacji podczas seek.
+Kontrole wejścia odrzucają nieobsługiwane flagi, brak frame_restart
+i SAP-B. Wszystko pozostaje w istniejącym teście usługi SAP.
+
+Osobny opcjonalny `probe_atari8_sap_service_stream.c` porównuje
+11-sekundowy prefiks rzeczywistego SAP-D z bezpośrednim wariantem
+stosowym: 88 000 ramek przy 8 kHz, reset i seek z kopii stanu oraz ze
+świeżego początku. Nie importuje stanu do strumienia i zwalnia wejście
+po otwarciu. To porównanie interfejsów Sauti, **nie nowy wzorzec
+bitowej zgodności z rendererem ASAP**. Prefiks nie dowodzi naturalnego
+końca ani jakości całego utworu. Wcześniejsze ograniczenia fazy i końca
+Das Omen nadal obowiązują; nie promujemy wariantu do domyślnego.
+
+Odbiór rzeczywistego Das Omen: 88 000 identycznych ramek PCM i 549
+wywołań PLAYER, bez pominiętych terminów ani porzuconych wywołań,
+łącznie z odtworzeniem po seek. Kontrola negatywna wymuszająca flagi 0
+podczas tworzenia stanu wykrywa różnicę PCM; uruchomiono ją z ASan/UBSan
+bez LSan. Pełna bramka SAP przeszła ASan/UBSan/LSan, w tym 200
+równoległych sesji, publiczny adapter oraz niezależne dotychczasowe
+wzorce ASAP: 65 536 wrapperów i 32 768 granic RTI/IRQ/PLAYER.
+Nie powtarzano bramek pozostałych rodzin dla lokalnej zmiany właściciela
+SAP; wspólne CPU, maszyna, POKEY i PCM pozostały bez zmian.
+
+Odtworzenie: `sh tests/run_atari8_sap_tests.sh`; opcjonalnie
+`SAP_SERVICE_STREAM_FILE=/katalog/Das_Omen_Intro.sap` włącza rzeczywisty
+prefiks, a `SAP_ASAP_SOURCE_DIR=/katalog/asap` niezależne dotychczasowe
+wzorce instrukcji COVOX/wrappera. Logi i hashe:
+`build/sap-buffered-service-audit/sap-accepted.log`, `negative-model.log`,
+`inputs.json`, `tools.json`. Lokalny build i zewnętrzna muzyka nie są
+zasobami dołączanymi do biblioteki. Cel pięciu rodzin pozostaje otwarty.

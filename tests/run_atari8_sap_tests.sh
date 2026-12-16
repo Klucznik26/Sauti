@@ -26,6 +26,11 @@ for test in atari8_cpu atari8_cpu_irq atari8_cpu_nmi atari8_machine atari8_sapb 
     "$CC" $flags "tests/test_$test.c" $common -lm -o "$out/$test"
     "$out/$test"
 done
+# Optional real SAP-D push/pull/checkpoint oracle for the explicit model.
+if [ -n "${SAP_SERVICE_STREAM_FILE:-}" ]; then
+    "$CC" $flags tests/probe_atari8_sap_service_stream.c $common -lm -o "$out/service-stream"
+    "$out/service-stream" "$SAP_SERVICE_STREAM_FILE"
+fi
 # Optional instruction-local COVOX write-time oracle from external ASAP C.
 if [ -n "${SAP_ASAP_SOURCE_DIR:-}" ]; then
     sh tests/run_atari8_covox_cpu_reference.sh

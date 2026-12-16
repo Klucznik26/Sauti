@@ -19,6 +19,17 @@ Atari8SapbResult atari8_sapb_stream_open(Atari8SapbStream **out,
 Atari8SapbResult atari8_sapb_stream_open_alloc(Atari8SapbStream **out,
     const uint8_t *data, size_t size, int song, uint32_t rate,
     bool declared_eof, bool frame_restart, const Atari8SapAllocator *allocator);
+/* Explicit private diagnostic model, retained across fresh replay and cached
+ * seek states. timing_flags currently accepts SERVICE_STACK only, requiring
+ * frame_restart and SAP-D with PLAYER; zero is the legacy stream contract.
+ * Does not enable auto-selection or change the registered/public decoder. */
+Atari8SapbResult atari8_sapb_stream_open_model(Atari8SapbStream **out,
+    const uint8_t *data,size_t size,int song,uint32_t rate,
+    bool declared_eof,bool frame_restart,unsigned timing_flags);
+Atari8SapbResult atari8_sapb_stream_open_model_alloc(Atari8SapbStream **out,
+    const uint8_t *data,size_t size,int song,uint32_t rate,
+    bool declared_eof,bool frame_restart,unsigned timing_flags,
+    const Atari8SapAllocator *allocator);
 void atari8_sapb_stream_close(Atari8SapbStream *s);
 
 /* Read up to capacity frames. If less than requested, return EOF or an

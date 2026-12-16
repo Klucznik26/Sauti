@@ -1,4 +1,5 @@
 #include "../src/decoders/retro/atari8/atari8_sapb.h"
+#include "../src/decoders/retro/atari8/atari8_sapb_stream.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -81,6 +82,64 @@ static void accepted_boundaries(Atari8Sapb *s,Output *out)
     printf("PASS: accepted IRQ before SAP service: %u RTI/SEI, held/pulse, all-SP cases, inherited flags, source preservation, guest acknowledgement and complete return\n",cases);
 }
 
+typedef struct {int16_t (*frames)[2];size_t n,capacity;} LongOutput;
+static void capture_long(void *context,const int16_t pcm[2])
+{LongOutput *s=context;CHECK(s->n<s->capacity);memcpy(s->frames[s->n++],pcm,sizeof s->frames[0]);}
+typedef struct {unsigned calls,fail,live;} Alloc;
+static void *stream_alloc(void *context,size_t size)
+{Alloc *a=context;if(++a->calls==a->fail)return NULL;void *p=malloc(size);if(p)++a->live;return p;}
+static void *stream_realloc(void *context,void *pointer,size_t size)
+{Alloc *a=context;if(++a->calls==a->fail)return NULL;void *p=realloc(pointer,size);if(p&&!pointer)++a->live;return p;}
+static void stream_free(void *context,void *p)
+{Alloc *a=context;CHECK(a->live&&p);--a->live;free(p);}
+static void buffered_service(void)
+{
+    unsigned cases=0;uint64_t total=0;
+    for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned high=0;high<2;++high){
+        uint32_t rate=high?48000:8000;size_t length=(size_t)rate*10040u/1000u;
+        uint8_t input[512];size_t size=fixture(input,'D',ntsc!=0,high!=0,true);
+        /* Same-width header edit leaves the executable segments intact. */
+        char *time=strstr((char *)input,"00:00.040");CHECK(time);memcpy(time,"00:10.040",9);
+        for(size_t n=0;n+4<size;++n)if(input[n]==0&&input[n+1]==0x21&&input[n+3]==0x21){
+            static const uint8_t body[]={0xe6,0x80,0xa5,0x80,0x09,0x10,0x8d,1,0xd2,0xf8,0x38,0x60};
+            memcpy(input+n+4,body,sizeof body);break;
+        }
+        LongOutput reference={calloc(length,sizeof *reference.frames),0,length};CHECK(reference.frames);
+        Atari8Sapb *direct=malloc(sizeof *direct);CHECK(direct);
+        CHECK(atari8_sapb_open_model(direct,input,size,0,rate,capture_long,&reference,true,ATARI8_TIMING_SERVICE_STACK)==ATARI8_SAPB_OK);
+        CHECK(atari8_sapb_enable_declared_eof(direct));Atari8SapbResult result;
+        do{result=atari8_sapb_interval(direct);}while(result==ATARI8_SAPB_OK);
+        CHECK(result==ATARI8_SAPB_EOF&&reference.n==length&&!direct->abandoned_calls);
+        free(direct);
+        Alloc a={0};Atari8SapAllocator allocator={&a,stream_alloc,stream_realloc,stream_free};Atari8SapbStream *s;
+        CHECK(atari8_sapb_stream_open_model_alloc(&s,input,size,0,rate,true,true,ATARI8_TIMING_SERVICE_STACK,&allocator)==ATARI8_SAPB_OK);
+        memset(input,0xcc,sizeof input);int16_t pcm[257][2];size_t at=0,n;
+        do{result=atari8_sapb_stream_read(s,pcm,257,&n);CHECK(at+n<=length&&!memcmp(pcm,reference.frames+at,n*sizeof pcm[0]));at+=n;}while(result==ATARI8_SAPB_OK);
+        CHECK(result==ATARI8_SAPB_EOF&&at==length&&atari8_sapb_stream_tell(s)==length);
+        size_t targets[]={10u*rate+1u,10u*rate,1,0,length-1,length};
+        for(unsigned j=0;j<sizeof targets/sizeof targets[0];++j){
+            CHECK(atari8_sapb_stream_seek(s,targets[j])==ATARI8_SAPB_OK);
+            if(j==0)CHECK(atari8_sapb_stream_last_seek_replayed(s)==1);
+            result=atari8_sapb_stream_read(s,pcm,37,&n);size_t expected=length-targets[j];if(expected>37)expected=37;
+            CHECK(n==expected&&!memcmp(pcm,reference.frames+targets[j],n*sizeof pcm[0])&&result==(expected<37?ATARI8_SAPB_EOF:ATARI8_SAPB_OK));
+        }
+        CHECK(atari8_sapb_stream_seek(s,31)==ATARI8_SAPB_OK);
+        CHECK(atari8_sapb_stream_seek(s,length+1)==ATARI8_SAPB_BAD_FORMAT&&atari8_sapb_stream_tell(s)==31);
+        a.fail=a.calls+1;
+        CHECK(atari8_sapb_stream_seek(s,0)==ATARI8_SAPB_NO_MEMORY&&atari8_sapb_stream_tell(s)==31);
+        a.fail=0;CHECK(atari8_sapb_stream_read(s,pcm,1,&n)==ATARI8_SAPB_OK&&n==1&&!memcmp(pcm,reference.frames+31,sizeof pcm[0]));
+        CHECK(atari8_sapb_stream_seek(s,0)==ATARI8_SAPB_OK);
+        CHECK(atari8_sapb_stream_read(s,NULL,0,&n)==ATARI8_SAPB_OK&&!n);
+        CHECK(atari8_sapb_stream_read(s,pcm,37,&n)==ATARI8_SAPB_OK&&n==37&&!memcmp(pcm,reference.frames,n*sizeof pcm[0]));
+        atari8_sapb_stream_close(s);CHECK(!a.live);free(reference.frames);total+=length;++cases;
+    }
+    uint8_t input[512];size_t size=fixture(input,'D',false,false,true);Atari8SapbStream *s=(void *)1;
+    CHECK(atari8_sapb_stream_open_model(&s,input,size,0,8000,true,true,8)==ATARI8_SAPB_UNSUPPORTED&&!s);
+    CHECK(atari8_sapb_stream_open_model(&s,input,size,0,8000,true,false,ATARI8_TIMING_SERVICE_STACK)==ATARI8_SAPB_UNSUPPORTED&&!s);
+    size=fixture(input,'B',false,false,true);
+    CHECK(atari8_sapb_stream_open_model(&s,input,size,0,8000,true,true,ATARI8_TIMING_SERVICE_STACK)==ATARI8_SAPB_UNSUPPORTED&&!s);
+    printf("PASS: buffered diagnostic SAP-D service: %u configurations, %llu PCM frames; owned input, push equality, ten-second cloned checkpoint, fresh reset/seek/EOF, allocation-failed seek rollback and explicit model guards\n",cases,(unsigned long long)total);
+}
 int main(void)
 {
     uint8_t p[512];Atari8Sapb *s=malloc(sizeof *s),*again=malloc(sizeof *again);Output *a=malloc(sizeof *a),*b=malloc(sizeof *b);CHECK(s&&again&&a&&b);
@@ -122,6 +181,7 @@ int main(void)
     n=fixture(p,'D',false,false,false);CHECK(atari8_sapb_open_model(s,p,n,0,48000,NULL,NULL,true,ATARI8_TIMING_SERVICE_STACK)==ATARI8_SAPB_UNSUPPORTED);
     CHECK(!atari8_machine_sap_service(NULL,0x2100));
     accepted_boundaries(s,a);
+    buffered_service();
     free(s);free(again);free(a);free(b);
     printf("PASS: experimental SAP-D stack service: %u configurations, %llu PCM frames, trace bytes, actual IRQ, I inheritance, live stacks, fresh replay/EOF and device isolation\n",cases,(unsigned long long)frames);return 0;
 }
