@@ -44,7 +44,13 @@ static Atari8MptResult instrument_tick(Atari8MptInstrument *s,
     if (!s || !s->module || !control || !out) return ATARI8_MPT_BAD_FORMAT;
     Atari8MptInstrument next=*s; Atari8MptInstrumentFrame frame={0};
     next.call_phase=control->stopped ? 0 : (uint8_t)(next.call_phase+1u);
-    if (control->stopped) memset(next.channels,0,sizeof next.channels);
+    if (control->stopped) { memset(next.channels,0,sizeof next.channels); highest=3; }
+    /* In mode 2, skipped normal voices keep physical VOLUME/AUDZER latches
+     * left by mode-0 PLAY. AUDCTL still ORs all four AUDZER bytes. */
+    for(unsigned ch=highest+1u;ch<4;++ch){
+        frame.envelopes[ch].volume=next.envelopes[ch].volume;
+        frame.envelopes[ch].audctl=next.envelopes[ch].audctl;
+    }
     for (int ch=(int)highest;ch>=0;--ch) {
         const Atari8MptChannel *voice=&control->channels[ch];
         Atari8MptResult r=atari8_mpt_envelope_tick(&next.envelopes[ch],voice,control->flags[ch],control->stopped,&frame.envelopes[ch]);

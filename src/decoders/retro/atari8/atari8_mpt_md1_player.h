@@ -2,6 +2,7 @@
 #define ATARI8_MPT_MD1_PLAYER_H
 #include "atari8_mpt_engine.h"
 #include "atari8_mpt_md1.h"
+#include "atari8_mpt_control_clock.h"
 typedef struct {
     Atari8MptSequence sequence;
     Atari8MptInstrument instrument;
@@ -34,6 +35,16 @@ typedef struct {
  * sampler.active alone is not the clock's event-EOF condition. */
 Atari8MptResult atari8_mpt_md1_player_open(Atari8MptMd1Player *s,
     const Atari8Mpt *module,const Atari8MptBank *bank,unsigned position,uint64_t limit);
+/* Complete cold INIT 5 after explicit mode-0 PLAYs, without reopening the
+ * song. Retains sequence/end policy/limits, all instruments and live pointers,
+ * and KANSMP from the corresponding mode-0 clock. Sampling starts inactive.
+ * Borrows source module and bank; source/clock/output must be disjoint and
+ * describe the same mode-0 history. This does not schedule instructions,
+ * patch resident RAM/stack, queue audio, or copy/advance the POKEY state.
+ * Errors leave output/source unchanged. Not a warm mode-1 re-entry API. */
+Atari8MptResult atari8_mpt_md1_player_from_mode0(Atari8MptMd1Player *s,
+    const Atari8MptEngine *source,const Atari8MptControlClock *clock,
+    const Atari8MptBank *bank);
 Atari8MptResult atari8_mpt_md1_player_step(Atari8MptMd1Player *s,
     const uint8_t random[4],const Atari8MptBassTable *bass,Atari8MptMd1PlayerFrame *out);
 Atari8MptResult atari8_mpt_md1_player_next_sample(Atari8MptMd1Player *s,Atari8MptMd1Frame *out);

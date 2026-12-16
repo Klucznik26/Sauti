@@ -2,6 +2,7 @@
 #define ATARI8_MPT_MD2_PLAYER_H
 #include "atari8_mpt_md2_control.h"
 #include "atari8_mpt_engine.h"
+#include "atari8_mpt_control_clock.h"
 typedef struct {
     Atari8MptMd2Control control;
     Atari8MptInstrument instrument;
@@ -25,6 +26,17 @@ typedef struct {
  * cycle timing or song PCM. */
 Atari8MptResult atari8_mpt_md2_player_open(Atari8MptMd2Player *s,
     const Atari8Mpt *module,const Atari8MptBank *bank,unsigned position,uint64_t limit);
+/* Complete cold INIT 6 after explicit mode-0 PLAYs. Preserves sequence,
+ * instruments and the VOLSMP row retained by the matching mode-0 clock.
+ * Initializes the idle voice/disabled drum and returns D207=18, as below.
+ * Does not reopen the song, render/queue audio, patch RAM/stack, or schedule
+ * the dispatcher. Borrows module/bank; inputs/output must be disjoint.
+ * Missing DAC data or bad inputs leave source, output and write unchanged.
+ * Cold sample RAM is zero; warm mode-2 re-entry uses init_sampler instead. */
+Atari8MptResult atari8_mpt_md2_player_from_mode0(Atari8MptMd2Player *s,
+    const Atari8MptEngine *source,const Atari8MptControlClock *clock,
+    const Atari8MptBank *bank,uint16_t idle_address,
+    const Atari8MptMd2Tables *tables,Atari8MptWrite *write);
 Atari8MptResult atari8_mpt_md2_player_step(Atari8MptMd2Player *s,
     const Atari8MptMd2Tables *tables,const uint8_t random[4],
     const Atari8MptBassTable *bass,Atari8MptMd2PlayerFrame *out);

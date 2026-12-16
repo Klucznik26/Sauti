@@ -4636,3 +4636,84 @@ Logi, identyfikatory wejść i kontrola negatywna:
 nasm-0500-accepted.log,nasm-0564-accepted.log,nasm-0570-accepted.log,
 portable-0500-accepted.log,portable-unit-accepted.log,
 mpt-mpd-player-accepted.log,negative.log,inputs.json}`.
+
+
+## Zachowanie stanu przy włączeniu MD1/MD2 — 2026-12-16
+
+<span style="color: #006A4E;">ukończone — prywatne przekazanie stanu
+z trybu 0 przez INIT 5/6 do kolejnych PLAY, z zachowaniem historii
+instrumentów i wskaźnika głośności. Pełny dispatcher, stos i projekcja
+RAM tego startu w strumieniach nadal wymagają integracji.</span>
+
+`atari8_mpt_md1_player_from_mode0` oraz
+`atari8_mpt_md2_player_from_mode0` przejmują istniejącą sekwencję,
+licznik wywołań, limit, politykę końca i wszystkie cztery instrumenty.
+Nie otwierają utworu ponownie. MD1 zachowuje KANSMP=0/$FF z zegara
+trybu 0 oraz fizyczną obecność wskaźników instrumentów; po INIT 5
+sampler jest nieaktywny. MD2 przygotowuje głos idle i wyłączony drum,
+zwraca zapis D207=$18, a mapę DAC pobiera z rzeczywiście wybranego
+wiersza VOLSMP. Brak danych DAC lub błędne wejścia nie zmieniają
+źródła, wyniku ani zwracanego zapisu. Dane modułu i banku pozostają
+pożyczone; przejście nie alokuje pamięci.
+
+Oryginalny `mpt.asx` ujawnił cztery istotne szczegóły:
+
+| Stan | Zachowanie oryginalnego playera | Zmiana w Sauti |
+| --- | --- | --- |
+| VOLSMP | Każdy rzeczywiście przetworzony wiersz kanału 2, także FE i także przed INIT 6, zmienia wskaźnik DAC na `(ADCVol XOR 15)*16`; INIT 6 go zachowuje | Zegar trybu 0 przechowuje `volume_level`, początkowo 0; przekazanie do MD2 kopiuje właściwy wiersz DAC |
+| KANSMP i ADRIN | Zwykła nuta kanału 0 może ustawić KANSMP=$FF jeszcze w trybie 0; INIT 5 nie resetuje go ani wskaźników instrumentów | MD1 przejmuje właściciela i rzeczywistą obecność instrumentów, zamiast wymuszać ponownie kanał 0 i puste wskaźniki |
+| VOLUME/AUDZER kanałów 2/3 | R5 w trybie 2 nie tyka ich obwiedni, lecz końcowy zapis AUDCTL nadal OR-uje wszystkie cztery AUDZER | MD2 zachowuje ich zapamiętane wkłady, zamiast zastępować je zerami w wyniku ticka |
+| STOP | INIC2 zeruje wszystkie cztery VOLUME oraz stan częstotliwości; AUDZER i kursory obwiedni w stronie zerowej pozostają | MD2 czyści również odziedziczone głośności kanałów 2/3, zachowując wskazane bajty strony zerowej |
+
+Cały `Atari8MptControlClock` należy wyzerować przy zimnym starcie.
+Ciepłe INIT 0/2 resetuje właściciela, lecz nie resetuje fizycznego
+wskaźnika VOLSMP; model nie zeruje go przy STOP. Nie jest to zmiana
+publicznego ABI. Obliczenia instrumentów nadal korzystają z istniejących
+jąder NASM/portable, a przekazanie strukturalnego stanu pozostaje w C.
+
+Nowa domyślna bramka `tests/run_atari8_mpt_startup_tests.sh` jest częścią
+`make test-atari8-mpt`. Sprawdza przekazanie po 0/1/3/5/7 wywołaniach,
+zachowanie źródła, polityki i limitu, mapy DAC, właściciela, wskaźników,
+zapamiętanego AUDCTL, STOP i odmowy bez częściowego zapisu.
+Opcjonalne `MPT_STARTUP_REFERENCE_DIR` (lub `MPT_REFERENCE_DIR`)
+zawierające `mpt.obx` i `mpt.labels` uruchamia również oryginalny player.
+`PORTABLE=1` wybiera alternatywne jądra.
+
+Wzorzec wykonuje oryginalne instrukcje MPT 2.4 na CPU/POKEY Sauti.
+Przewidywania natywne mają własne czasy i RANDOM; nie importują stanu
+sprzętu ani czasów z obserwatora. Porównanie obejmuje początkowe
+INIT 0/3/2, zwykłe PLAY, pełny INIT 5 do J7 lub INIT 6 do K2,
+a następnie kolejne PLAY aż do prawdziwego STOP playera. Sprawdza każdy
+zapis z czasem, PCM, końcowy stan POKEY/integratora oraz wszystkie cztery
+VOLUME, AUDZER, kursory obwiedni i częstotliwości. Podstawowa macierz:
+180 przypadków MD1/D8, MD1/D15 i MD2/D8, PAL/NTSC, raw/refresh,
+8/44,1/192 kHz; 3 060 PLAY, 31 908 zapisów i 200 680 identycznych ramek PCM.
+
+**Granica odbioru:** to test przekazania stanu, nie całego dispatchera.
+Między PLAY celowo nie wykonuje pętli samplera. Prefiksy dłuższe niż
+pierwszy PLAY służą wymuszeniu niezerowych stanów; nie są przedstawiane
+jako rzeczywisty harmonogram startu ASAP. CPU i renderer wzorca są
+wspólne z Sauti, więc zgodność bitowa nie dowodzi zgodności analogowej
+z ASAP lub sprzętem. Obserwacja samej kolejności startu na niezależnym
+CPU ASAP pozostaje opisana w poprzednim etapie.
+
+Prywatne strumienie i publiczne adaptery nadal rozpoczynają po INIT
+samplera. Przed zmianą ich profilu trzeba przenieść wynik początkowego
+PLAY do żywej strony zerowej, rezydenta i stosu oraz odtworzyć wrapper,
+ramkowe oczekiwanie po INIT i siatkę wywołań ASAP. Samo przeniesienie
+sekwencji i instrumentów nie zastąpi tych mechanizmów.
+
+Odbiór: pełna domyślna bramka MPT z opcjonalnym wzorcem przejścia,
+backendy NASM i portable oraz relokacje INIT=$0500/$0564/$0570
+zakończone z ASan/UBSan/LSan kodem 0. Łącznie **1 080 przypadków,
+18 360 PLAY, 191 448 zapisów i 1 205 546 identycznych ramek PCM**.
+Osobna regresja pełnego odtwarzania MPT/MPD nadal daje 144 przypadki
+i 1 234 570 ramek, z seek/reset, STOP, TRACK0 i pomijaniem spóźnionych
+wywołań. Trzy kopie kontrolne odrzuciły osobno utratę właściciela MD1,
+reset VOLSMP w MD2 i pominięcie odziedziczonego AUDCTL.
+
+Logi: `build/mpt-handoff-audit/mpt-accepted.log`,
+`nasm-{0564,0570}-accepted.log`, `portable-{0500,0564,0570}-accepted.log`,
+`legacy-accepted.log`, `negative-{owner,volume,audctl}.log` oraz
+`inputs.json` i `tools.json`. Bramka nie wymaga zewnętrznych playerów
+przy zwykłym uruchomieniu; opcjonalny wzorzec nie jest dołączony do repo.

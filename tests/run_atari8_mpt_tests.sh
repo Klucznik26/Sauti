@@ -6,6 +6,7 @@ CC=${CC:-cc}
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1}
 export ASAN_OPTIONS
 sh tests/run_atari8_mpt_load_tests.sh
+sh tests/run_atari8_mpt_startup_tests.sh
 sh tests/run_atari8_mpt_md1_exec_tests.sh
 sh tests/run_atari8_mpt_md2_exec_tests.sh
 sh tests/run_atari8_mpt_md2_run_tests.sh

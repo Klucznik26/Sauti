@@ -71,14 +71,14 @@ int main(void)
         /* Reopen after STOP/EOF reproduces the first queued call exactly. */
         Atari8MptPlayFrame first[2];schedule.entry_cycle=0;schedule.interval_end=0;
         for(unsigned j=0;j<2;++j){
-            CHECK(atari8_mpt_engine_open_mode0(&e[j],&module,0,1)==ATARI8_MPT_OK);clocks[j].sample_owner=0;
+            CHECK(atari8_mpt_engine_open_mode0(&e[j],&module,0,1)==ATARI8_MPT_OK);clocks[j]=(Atari8MptControlClock){0};
             CHECK(atari8_mpt_pcm_open(&audio[j],rates[rate],ntsc,true,nonlinear)==ATARI8_MPT_OK);
             CHECK(atari8_mpt_play_pcm_step(&e[j],&clocks[j],&audio[j],NULL,&schedule,&first[j])==ATARI8_MPT_OK);
             int16_t pcm[8192][2];(void)drain(&audio[j],pcm,257);
         }
         CHECK(!memcmp(first,first+1,sizeof first[0]));
         schedule.entry_cycle=audio[0].cycle;failure(&e[0],&clocks[0],&audio[0],&schedule,ATARI8_MPT_LIMIT);
-        CHECK(atari8_mpt_engine_open_mode0(&e[0],&module,0,1)==ATARI8_MPT_OK);clocks[0].sample_owner=0;
+        CHECK(atari8_mpt_engine_open_mode0(&e[0],&module,0,1)==ATARI8_MPT_OK);clocks[0]=(Atari8MptControlClock){0};
         audio[0].cycle=audio[0].end_cycle=UINT64_MAX-8u;schedule.entry_cycle=audio[0].cycle;
         failure(&e[0],&clocks[0],&audio[0],&schedule,ATARI8_MPT_LIMIT);
     }

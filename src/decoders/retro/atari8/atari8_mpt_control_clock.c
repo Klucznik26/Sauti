@@ -196,7 +196,7 @@ Atari8MptResult atari8_mpt_mode0_control_clock_step(Atari8MptSequence *sequence,
     Atari8MptControlClock *clock,uint16_t play,Atari8MptControlTime *out)
 {
     if(!sequence||!clock||!out||!sequence->module ||
-        (clock->sample_owner>=4u&&clock->sample_owner!=255u))return ATARI8_MPT_BAD_FORMAT;
+        (clock->sample_owner>=4u&&clock->sample_owner!=255u)||clock->volume_level>15u)return ATARI8_MPT_BAD_FORMAT;
     if(sequence->module->variant!=ATARI8_MPT_MPT && sequence->module->variant!=ATARI8_MPT_MPD &&
         sequence->module->variant!=ATARI8_MPT_MD1 && sequence->module->variant!=ATARI8_MPT_MD2)
         return ATARI8_MPT_UNSUPPORTED;
@@ -210,13 +210,14 @@ Atari8MptResult atari8_mpt_mode0_control_clock_step(Atari8MptSequence *sequence,
     if(result.stop_entry!=result.control.stopped)return ATARI8_MPT_BAD_FORMAT;
     result.cycles=cycles;
     if(result.control.stopped)timing.sample_owner=0;
+    else if(result.control.flags[2])timing.volume_level=result.control.channels[2].attenuation^15u;
     *sequence=next;*clock=timing;*out=result;return ATARI8_MPT_OK;
 }
 Atari8MptResult atari8_mpt_control_clock_step(Atari8MptSequence *sequence,
     Atari8MptControlClock *clock,uint16_t play,Atari8MptControlTime *out)
 {
     if(!sequence||!sequence->module||!clock||!out||
-        (clock->sample_owner>=4u&&clock->sample_owner!=255u))return ATARI8_MPT_BAD_FORMAT;
+        (clock->sample_owner>=4u&&clock->sample_owner!=255u)||clock->volume_level>15u)return ATARI8_MPT_BAD_FORMAT;
     if(sequence->module->variant!=ATARI8_MPT_MPT && sequence->module->variant!=ATARI8_MPT_MPD)
         return ATARI8_MPT_UNSUPPORTED;
     return atari8_mpt_mode0_control_clock_step(sequence,clock,play,out);

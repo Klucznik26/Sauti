@@ -14,6 +14,26 @@ Atari8MptResult atari8_mpt_md1_player_open(Atari8MptMd1Player *s,
     next.sampler.channel=0; /* Original INIT clears KANSMP before MD1 starts. */
     *s=next; return ATARI8_MPT_OK;
 }
+Atari8MptResult atari8_mpt_md1_player_from_mode0(Atari8MptMd1Player *s,
+    const Atari8MptEngine *source,const Atari8MptControlClock *clock,
+    const Atari8MptBank *bank)
+{
+    if(!s||!source||!clock||!source->sequence.module||
+       source->sequence.module!=source->instrument.module||clock->volume_level>15u||
+       (clock->sample_owner!=0u&&clock->sample_owner!=255u))return ATARI8_MPT_BAD_FORMAT;
+    Atari8MptMd1Player next={0};
+    Atari8MptResult r=atari8_mpt_md1_open(&next.sampler,source->sequence.module,bank);
+    if(r!=ATARI8_MPT_OK)return r;
+    next.sequence=source->sequence;next.instrument=source->instrument;
+    next.sampler.channel=clock->sample_owner;
+    for(unsigned ch=0;ch<4;++ch){
+        const Atari8MptChannel *voice=&source->sequence.channels[ch];
+        if(voice->instrument>=32u)return ATARI8_MPT_BAD_FORMAT;
+        next.instrument_live[ch]=voice->instrument_selected&&
+            source->sequence.module->instruments[voice->instrument].data!=NULL;
+    }
+    *s=next;return ATARI8_MPT_OK;
+}
 Atari8MptResult atari8_mpt_md1_player_step(Atari8MptMd1Player *s,
     const uint8_t random[4],const Atari8MptBassTable *bass,Atari8MptMd1PlayerFrame *out)
 {

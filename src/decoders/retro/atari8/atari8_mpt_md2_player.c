@@ -11,6 +11,27 @@ Atari8MptResult atari8_mpt_md2_player_open(Atari8MptMd2Player *s,
     if (r!=ATARI8_MPT_OK) return r;
     *s=next; return ATARI8_MPT_OK;
 }
+Atari8MptResult atari8_mpt_md2_player_from_mode0(Atari8MptMd2Player *s,
+    const Atari8MptEngine *source,const Atari8MptControlClock *clock,
+    const Atari8MptBank *bank,uint16_t idle_address,
+    const Atari8MptMd2Tables *tables,Atari8MptWrite *write)
+{
+    if(!s||!source||!clock||!write||!source->sequence.module||
+       source->sequence.module!=source->instrument.module||clock->volume_level>15u||
+       (clock->sample_owner!=0u&&clock->sample_owner!=255u))return ATARI8_MPT_BAD_FORMAT;
+    Atari8MptMd2Player next={0};
+    Atari8MptResult r=atari8_mpt_md2_sampler_open(&next.control.sampler,source->sequence.module,bank);
+    if(r!=ATARI8_MPT_OK)return r;
+    if(!tables||!tables->dac||tables->dac_size<256u)return ATARI8_MPT_UNSUPPORTED;
+    next.control.sequence=source->sequence;next.instrument=source->instrument;
+    next.control.volume_level=clock->volume_level;
+    memcpy(next.control.volume,tables->dac+(unsigned)clock->volume_level*16u,16);
+    next.control.volume_ready=true;
+    Atari8MptWrite init;
+    r=atari8_mpt_md2_player_init_sampler(&next,idle_address,tables,&init);
+    if(r!=ATARI8_MPT_OK)return r;
+    *s=next;*write=init;return ATARI8_MPT_OK;
+}
 Atari8MptResult atari8_mpt_md2_player_step(Atari8MptMd2Player *s,
     const Atari8MptMd2Tables *tables,const uint8_t random[4],
     const Atari8MptBassTable *bass,Atari8MptMd2PlayerFrame *out)
