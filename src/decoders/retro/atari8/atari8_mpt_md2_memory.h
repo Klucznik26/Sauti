@@ -1,7 +1,8 @@
 #ifndef ATARI8_MPT_MD2_MEMORY_H
 #define ATARI8_MPT_MD2_MEMORY_H
 #include "atari8_mpt_md2_run.h"
-typedef struct { uint8_t bytes[256]; } Atari8MptMd2ZeroPage;
+#include "atari8_mpt_memory.h"
+typedef Atari8MptZeroPage Atari8MptMd2ZeroPage;
 /* Private MPT 2.4 MD2 zero page after fresh INIT 0/3/2/6. Copy the
  * explicit cold RAM image (NULL means a defined all-zero cold image).
  * Musical/executor initialization remains the caller's responsibility and

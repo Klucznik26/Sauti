@@ -4786,3 +4786,82 @@ Odtworzenie: `make test-atari8-mpt`; zewnętrzny player dołącza
 Artefakty: `build/mpt-startup-memory-audit/mpt-accepted.log`,
 `nasm-{0564,0570}-accepted.log`, `portable-{0500,0564,0570}-accepted.log`,
 `negative-{channels,owner}.log`, `inputs.json`, `tools.json`.
+
+
+## Żywa strona zerowa początkowego PLAY — 2026-12-16
+
+<span style="color: #006A4E;">ukończone — współdzielona projekcja
+strony zerowej dla trybu 0, MD1 i MD2 oraz zachowanie workspace przy
+INIT samplera. Stos, ramkowe oczekiwanie po INIT i harmonogram całego
+startu w strumieniach nadal wymagają integracji.</span>
+
+`atari8_mpt_memory.h` zawiera wspólny, 256-bajtowy obraz i projekcję
+pamięci. Dotychczasowe funkcje MD1/MD2 korzystają teraz z tego samego
+mechanizmu, z jawnym wyborem trybu, zastępując dwie odrębne ścieżki.
+Typy prywatne pozostają 256-bajtowe, a publiczne API i profile adapterów
+nie zmieniają się. MD1 nadal kopiuje tylko zadeklarowaną początkową
+pamięć $00–$EB, MD2 zachowuje dotychczasowe zasady własnego obrazu.
+Nakładanie pól żywego wykonawcy samplera na F8–FD pozostaje w
+istniejących funkcjach odczytu MD1/MD2.
+
+Nowy zimny konstruktor trybu 0 przyjmuje jawny obraz strony zerowej
+(NULL oznacza zadeklarowane zera) i ustawia rzeczywisty adres banku
+w FE/FF. Nie inicjalizuje instrumentów ani wykonawców: ich stan musi
+zgadzać się z przekazanym workspace. Po udanym PLAY aktualizuje ADDR,
+WORD, AUDZER i kursory obwiedni wszystkich czterech zwykłych kanałów.
+W tym trybie instrument 31 jest zwykłym instrumentem i może zmienić
+WORD. Dopiero w aktywnym MD1 jego nuta jest próbką i pomija tę zmianę.
+
+| Zdarzenie | Zmiana strony zerowej |
+| --- | --- |
+| INIT 0/3/2 przed pierwszym PLAY | Zachowanie jawnego zimnego obrazu; INIT 3 zapisuje FE/FF |
+| PLAY w trybie 0 | Cztery kanały instrumentów, także 31; nieaktywna obwiednia zachowuje fizyczny kursor |
+| INIT 5 | Brak zmian strony zerowej; zachowanie wyniku wcześniejszego PLAY |
+| INIT 6 | Wyłącznie ADRS1 (FA/FB) wskazuje rzeczywisty bajt idle rezydenta; brak resetu frakcji, stron drum i workspace |
+| Dalszy PLAY MD1 | Cztery kanały z rzeczywistymi wskaźnikami; nuta próbki nie zmienia WORD |
+| Dalszy PLAY MD2 | Aktualizacja instrumentów 1/0; zachowanie odziedziczonych bajtów kanałów 2/3 |
+
+Operacje nie alokują pamięci. Zmiany po błędnym PLAY są odrzucane
+łącznie, także po późnym błędzie kanału 0. Domyślna bramka sprawdza
+kopię i obraz in-place, wszystkie 65 536 adresów idle, zachowanie
+pozostałych bajtów, bank, surowe odczyty i niepublikowanie częściowego
+wyniku. Kod strukturalnej projekcji pozostaje w C; obliczenia instrumentów
+nadal wykonują istniejące jądra NASM/portable.
+
+Opcjonalny wzorzec MPT 2.4 porównuje wszystkie 256 bajtów po
+INIT 0/3/2, każdym PLAY prefiksu i INIT 5/6. Pamięć $00–$EB ma
+niezerowy, znany wzorzec, więc test nie sprowadza się do porównania
+pustych obrazów. Dodatkowy wariant ma nuty tylko na wysokich kanałach
+z instrumentem 31 i wykrywa mylenie trybu 0 z aktywnym MD1.
+Po dalszych PLAY aż do STOP porównywane jest również 250 bajtów
+workspace. **F8–FD są w tej części wyłączone**, ponieważ należą do
+wykonawcy samplera, który w tym wzorcu nie pracuje między PLAY;
+nie są zastępowane wymyśloną pamięcią.
+
+Podstawowa macierz daje 239 616 porównań całej strony zerowej oraz
+621 000 porównań workspace po włączeniu samplera, obok sprawdzania
+pełnego rezydenta, zapisów POKEY, PCM i stanu instrumentów.
+To nadal test pierwotnego playera na CPU/POKEY Sauti, bez kompletnego
+dispatchera ASAP ani niezależnego wzorca analogowego. Profile publicznych adapterów nadal zaczynają po INIT samplera;
+przełączenie ich na pełny start pozostaje otwarte.
+
+
+Odbiór: NASM i portable, relokacje INIT=$0500/$0564/$0570,
+łącznie **1 080 przypadków, 1 437 696 porównań całej strony zerowej
+na starcie i 3 726 000 porównań workspace po włączeniu samplera**.
+Równolegle sprawdzono 13 118 976 bajtów rezydenta, 18 360 PLAY,
+191 448 zapisów i 1 189 380 identycznych ramek PCM. Pełna bramka MPT
+zakończona kodem 0 z ASan/UBSan/LSan; obejmuje także dotychczasowe
+strumienie i publiczne adaptery, reset/seek, EOF oraz błędy pamięci.
+Zachowano również kontrakt projekcji opartej na samych metadanych
+adresowych i migawce klatki: obraz modułu nie jest w niej odczytywany.
+
+Kontrole negatywne wykryły błędne pominięcie instrumentu 31 w trybie 0
+(WORD: $EE, 0 zamiast $4A) i zerowanie workspace podczas INIT 6
+(AUDZER kanału 2: $F2, 0 zamiast $60).
+Odtworzenie: `make test-atari8-mpt`; zewnętrzny player dodaje
+`MPT_STARTUP_REFERENCE_DIR=/katalog/z/mpt.obx/i/mpt.labels`;
+`PORTABLE=1` wybiera alternatywne jądra.
+Logi: `build/mpt-startup-zp-audit/mpt-accepted.log`,
+`nasm-{0564,0570}-accepted.log`, `portable-{0500,0564,0570}-accepted.log`,
+`negative-{instrument31,workspace}.log`, `inputs.json`, `tools.json`.

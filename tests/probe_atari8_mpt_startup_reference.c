@@ -6,6 +6,7 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_init.h"
 #include "../src/decoders/retro/atari8/atari8_machine.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_resident.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_memory.h"
 #include "mpt_startup_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,7 +14,7 @@
 enum {INIT,PLAY,J7,K2,BASS_LO,BASS_HI,PITCH_LO,PITCH_HI,DAC,IDLE,OWNER,INSTR_LO,INSTR_HI,VOLUME,ENV_AUDCTL,ENV_VOLUME,FREQ,CURSOR,COUNT};
 static const char *const names[]={"INIT","PLAY","J7","K2","BSFRQL","BSFRQH","FRSMPL","FRSMPH","VOLSTB","RESSMP","KANSMP","ADRINL","ADRINH","VOLSMP","AUDZER","VOLUME","FREQ","LICSLP"};
 static unsigned sym[COUNT];
-static uint64_t frames,writes,calls,resident_checks;static unsigned cases;
+static uint64_t frames,writes,calls,resident_checks,zero_page_checks,workspace_checks;static unsigned cases;
 typedef struct {
     Atari8MptPcmEvent events[16];unsigned count;
     int16_t pcm[8192][2];size_t samples;
@@ -83,6 +84,18 @@ static void compare_resident(const Atari8MptResident *resident,const Atari8Machi
         ++resident_checks;
     }
 }
+static void compare_zero_page(const Atari8MptZeroPage *s,const Atari8Machine *m,bool full)
+{
+    for(unsigned address=0;address<256;++address){
+        if(!full&&address>=0xf8u&&address<=0xfdu)continue;
+        uint8_t value;CHECK(atari8_mpt_zero_page_read(s,(uint16_t)address,&value));
+        if(value!=m->ram[address]){
+            fprintf(stderr,"zero-page address=%02x native=%02x original=%02x calls=%llu\n",
+                address,value,m->ram[address],(unsigned long long)calls);exit(1);
+        }
+        if(full)++zero_page_checks;else ++workspace_checks;
+    }
+}
 static void run(const uint8_t *original,size_t original_size,unsigned variant,
     unsigned bank_variant,unsigned prefix,bool ntsc,bool refresh,unsigned rate)
 {
@@ -92,6 +105,10 @@ static void run(const uint8_t *original,size_t original_size,unsigned variant,
     if(prefix==5||prefix==7){
         unsigned high=word(music+68)-0x4000u+6u;
         for(unsigned i=0;i<32;i+=2)music[high+i+1]=(uint8_t)(prefix==5?4:3);
+    }
+    if(prefix==5)for(unsigned ch=0;ch<2;++ch){
+        unsigned pattern=word(music+0x46+ch*2u)-0x4000u+6u;
+        music[pattern+2u]=0xfe; /* Only the high instrument-31 voices have notes. */
     }
     Atari8Mpt module;Atari8MptBank bank;Atari8MptEngine mode0;Atari8MptControlClock clock={0};
     CHECK(atari8_mpt_parse(music,size,(Atari8MptVariant)variant,&module)==ATARI8_MPT_OK);
@@ -106,6 +123,10 @@ static void run(const uint8_t *original,size_t original_size,unsigned variant,
     Atari8MptResident resident;
     CHECK(atari8_mpt_resident_open_mode0(&resident,cold,sizeof cold,(uint16_t)sym[PLAY],&mode0.sequence)==ATARI8_MPT_OK);
     const uint16_t header=0x20e0;
+    for(unsigned a=0;a<0xecu;++a)m->ram[a]=(uint8_t)(a*29u+prefix);
+    uint8_t initial_zero_page[256];memcpy(initial_zero_page,m->ram,256);
+    Atari8MptZeroPage zero_page;
+    CHECK(atari8_mpt_zero_page_open_mode0(&zero_page,initial_zero_page,header)==ATARI8_MPT_OK);
     CHECK(atari8_machine_load(m,header,bytes,32));
     Atari8MptPcm audio;CHECK(atari8_mpt_pcm_open(&audio,rate,ntsc,true,false)==ATARI8_MPT_OK);
     const unsigned commands[]={0,3,2};
@@ -120,7 +141,7 @@ static void run(const uint8_t *original,size_t original_size,unsigned variant,
         m->cpu.y=command==0?(uint8_t)module.load_address:command==3?(uint8_t)header:0;
         CHECK(atari8_machine_call(m,(uint16_t)sym[INIT],200000)==ATARI8_MACHINE_OK);compare(m,&audio,&trace);
     }
-    compare_resident(&resident,m);
+    compare_resident(&resident,m);compare_zero_page(&zero_page,m,true);
     Atari8MptBassTable bass={m->ram+sym[BASS_LO],m->ram+sym[BASS_HI],256};
     Atari8MptMd2Tables tables={m->ram+sym[PITCH_LO],m->ram+sym[PITCH_HI],m->ram+sym[DAC],256,256};
     for(unsigned i=0;i<prefix;++i){
@@ -128,8 +149,9 @@ static void run(const uint8_t *original,size_t original_size,unsigned variant,
         Atari8MptEngine before=mode0;
         Atari8MptPlayFrame f;CHECK(atari8_mpt_play_pcm_step(&mode0,&clock,&audio,&bass,&s,&f)==ATARI8_MPT_OK);
         CHECK(atari8_mpt_resident_mode0_play(&resident,&before,&mode0,&f.frame,&clock)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_zero_page_mode0_play(&zero_page,&mode0,&f.frame)==ATARI8_MPT_OK);
         CHECK(atari8_machine_call(m,(uint16_t)sym[PLAY],200000)==ATARI8_MACHINE_OK);compare(m,&audio,&trace);++calls;
-        compare_resident(&resident,m);
+        compare_resident(&resident,m);compare_zero_page(&zero_page,m,true);
         CHECK(clock.sample_owner==m->ram[sym[OWNER]]);
         CHECK(word(m->ram+sym[VOLUME]+1)==sym[DAC]+16u*clock.volume_level);
     }
@@ -143,11 +165,12 @@ static void run(const uint8_t *original,size_t original_size,unsigned variant,
     }
     unsigned command=variant==ATARI8_MPT_MD1?5:6;
     CHECK(atari8_mpt_resident_mode0_sampler_init(&resident,command,bank_variant==ATARI8_MPT_D15)==ATARI8_MPT_OK);
+    CHECK(atari8_mpt_zero_page_mode0_sampler_init(&zero_page,command,(uint16_t)(sym[IDLE]+1u))==ATARI8_MPT_OK);
     Atari8MptSamplerInitFrame init;
     CHECK(atari8_mpt_sampler_init_queue(&audio,command,bank_variant==ATARI8_MPT_D15,(uint16_t)sym[INIT],audio.cycle,refresh,&init)==ATARI8_MPT_OK);
     m->cpu.a=(uint8_t)command;m->cpu.x=bank_variant==ATARI8_MPT_D15;m->cpu.y=0;m->cpu.pc=(uint16_t)sym[INIT];
     for(unsigned steps=0;m->cpu.pc!=init.next_address;++steps){CHECK(steps<100);CHECK(atari8_machine_step(m)==ATARI8_MACHINE_OK);}
-    compare(m,&audio,&trace);compare_resident(&resident,m);
+    compare(m,&audio,&trace);compare_resident(&resident,m);compare_zero_page(&zero_page,m,true);
     CHECK(word(m->ram+sym[VOLUME]+1)==sym[DAC]+16u*clock.volume_level);
     if(variant==ATARI8_MPT_MD1){
         CHECK(md1.sampler.channel==m->ram[sym[OWNER]]);
@@ -159,11 +182,16 @@ static void run(const uint8_t *original,size_t original_size,unsigned variant,
         if(variant==ATARI8_MPT_MD1){
             Atari8MptMd1PlaySchedule profile={s,{&bank,header},0};Atari8MptMd1PlayFrame f;
             CHECK(atari8_mpt_md1_play_pcm_step(&md1,&audio,&bass,&profile,&f)==ATARI8_MPT_OK);stopped=f.frame.music.control.stopped;
+            uint8_t live=0;for(unsigned ch=0;ch<4;++ch)if(md1.instrument_live[ch])live|=(uint8_t)(1u<<ch);
+            CHECK(atari8_mpt_zero_page_play_state(&zero_page,&module,&md1.instrument,&f.frame.music.control,&f.frame.music.registers,live,1)==ATARI8_MPT_OK);
         }else{
             Atari8MptMd2PlaySchedule profile={s,{&bank,header,(uint16_t)sym[PITCH_LO],(uint16_t)sym[PITCH_HI]}};Atari8MptMd2PlayFrame f;
             CHECK(atari8_mpt_md2_play_pcm_step(&md2,&audio,&tables,&bass,&profile,&f)==ATARI8_MPT_OK);stopped=f.frame.samples.music.stopped;
+            uint8_t live=0;for(unsigned ch=0;ch<4;++ch)if(md2.control.sequence.channels[ch].instrument_selected)live|=(uint8_t)(1u<<ch);
+            CHECK(atari8_mpt_zero_page_play_state(&zero_page,&module,&md2.instrument,&f.frame.samples.music,&f.frame.registers,live,2)==ATARI8_MPT_OK);
         }
         CHECK(atari8_machine_call(m,(uint16_t)sym[PLAY],200000)==ATARI8_MACHINE_OK);compare(m,&audio,&trace);++calls;
+        compare_zero_page(&zero_page,m,false);
         const Atari8MptInstrument *instrument=variant==ATARI8_MPT_MD1?&md1.instrument:&md2.instrument;
         for(unsigned ch=0;ch<4;++ch){
             CHECK(instrument->envelopes[ch].volume==m->ram[sym[ENV_VOLUME]+ch]);
@@ -183,6 +211,7 @@ int main(int argc,char **argv)
         fprintf(stderr,"case=%u profile=%u prefix=%u ntsc=%u refresh=%u rate=%u\n",cases,profile,prefixes[p],ntsc,refresh,rates[r]);
         run(player,size,profile==2?ATARI8_MPT_MD2:ATARI8_MPT_MD1,profile==1?ATARI8_MPT_D15:ATARI8_MPT_D8,prefixes[p],ntsc,refresh,rates[r]);
     }
+    printf("PASS: mode-0/INIT zero page: %llu physical byte comparisons; resumed PLAY workspace: %llu byte comparisons excluding live sampler F8..FD\n",(unsigned long long)zero_page_checks,(unsigned long long)workspace_checks);
     printf("PASS: complete mode-0/INIT resident: %llu physical byte comparisons\n",(unsigned long long)resident_checks);
     free(player);printf("PASS: original MPT mode-0/INIT5/6/resumed-PLAY handoff: %u cases, %llu calls, %llu writes, %llu exact PCM frames; no sampler interleaving or dispatcher claim\n",cases,(unsigned long long)calls,(unsigned long long)writes,(unsigned long long)frames);return 0;
 }

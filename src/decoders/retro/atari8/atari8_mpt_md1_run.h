@@ -1,11 +1,12 @@
 #ifndef ATARI8_MPT_MD1_RUN_H
 #define ATARI8_MPT_MD1_RUN_H
 #include "atari8_mpt_md1_exec.h"
+#include "atari8_mpt_memory.h"
 #include "atari8_mpt_md1_play_pcm.h"
 /* Private cold MPT 2.4 MD1 zero page. Initial low RAM $00..$EB is
  * immutable and owned. $EC..$FF is projected from completed native PLAY
  * and the live sampler; this does not model stack, driver code or I/O. */
-typedef struct { uint8_t bytes[256]; } Atari8MptMd1ZeroPage;
+typedef Atari8MptZeroPage Atari8MptMd1ZeroPage;
 Atari8MptResult atari8_mpt_md1_zero_page_open(Atari8MptMd1ZeroPage *s,
     const uint8_t *initial_low_ram,uint16_t bank_header);
 Atari8MptResult atari8_mpt_md1_zero_page_play(Atari8MptMd1ZeroPage *s,

@@ -2,11 +2,45 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_md2_player.h"
 #include "mpt_startup_fixture.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_resident.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_memory.h"
 #include <stdio.h>
 #include <stdlib.h>
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
+static void zero_page_storage(void)
+{
+    uint8_t initial[256];for(unsigned i=0;i<256;++i)initial[i]=(uint8_t)(i*17u+37u);
+    Atari8MptZeroPage page;
+    CHECK(atari8_mpt_zero_page_open_mode0(&page,initial,0x20e0)==ATARI8_MPT_OK);
+    for(unsigned i=0;i<254;++i)CHECK(page.bytes[i]==initial[i]);
+    CHECK(page.bytes[0xfe]==0xe0&&page.bytes[0xff]==0x20);
+    Atari8MptZeroPage saved=page;
+    CHECK(atari8_mpt_zero_page_mode0_sampler_init(&page,5,0xffff)==ATARI8_MPT_OK&&!memcmp(&page,&saved,sizeof page));
+    CHECK(atari8_mpt_zero_page_mode0_sampler_init(&page,3,0)==ATARI8_MPT_UNSUPPORTED&&!memcmp(&page,&saved,sizeof page));
+    for(unsigned idle=0;idle<65536;++idle){
+        page=saved;uint8_t expected[256];memcpy(expected,saved.bytes,256);
+        expected[0xfa]=(uint8_t)idle;expected[0xfb]=(uint8_t)(idle>>8);
+        CHECK(atari8_mpt_zero_page_mode0_sampler_init(&page,6,(uint16_t)idle)==ATARI8_MPT_OK);
+        CHECK(!memcmp(page.bytes,expected,256));
+    }
+    CHECK(atari8_mpt_zero_page_open_mode0(&page,page.bytes,0x80ff)==ATARI8_MPT_OK);
+    CHECK(page.bytes[0xfe]==0xff&&page.bytes[0xff]==0x80);
+    uint8_t value=0xa5;
+    CHECK(!atari8_mpt_zero_page_read(&page,0x100,&value)&&value==0xa5);
+    CHECK(!atari8_mpt_zero_page_read(&page,0xffff,&value)&&value==0xa5);
+    CHECK(!atari8_mpt_zero_page_read(&page,0,NULL));
+    CHECK(atari8_mpt_zero_page_open_mode0(&page,NULL,0x1234)==ATARI8_MPT_OK);
+    for(unsigned i=0;i<254;++i)CHECK(!page.bytes[i]);
+    Atari8Mpt metadata={0};metadata.instruments[31].address=0x4567;
+    Atari8MptInstrument values={0};values.envelopes[0].audctl=0x60;values.envelopes[0].offset=12;
+    Atari8MptSequenceFrame control={0};control.channels[0].instrument=31;control.flags[0]=ATARI8_MPT_EVENT_NOTE;
+    Atari8MptInstrumentFrame registers={0};registers.envelopes[0].active=true;
+    CHECK(atari8_mpt_zero_page_play_state(&page,&metadata,&values,&control,&registers,1,0)==ATARI8_MPT_OK);
+    CHECK(page.bytes[0xee]==0x67&&page.bytes[0xef]==0x45&&page.bytes[0xf0]==0x60&&page.bytes[0xf4]==12);
+    puts("PASS: mode-0 zero page: copied/in-place cold image, 65536 idle pointers, all retained bytes, bank address, raw reads and atomic refusal");
+}
 int main(void)
 {
+    zero_page_storage();
     uint8_t music[4096],bytes[8224],dac[256],low[256]={0},high[256]={0};
     size_t size=mpt_startup_music(music),bs=mpt_md1_fixture_bank(bytes,2);
     for(unsigned i=0;i<256;++i)dac[i]=(uint8_t)(i^0xa5u);
@@ -23,6 +57,8 @@ int main(void)
         CHECK(atari8_mpt_sequence_set_end_policy(&source.sequence,ATARI8_MPT_END_TRACK0)==ATARI8_MPT_OK);
         uint8_t cold[ATARI8_MPT_RESIDENT_SIZE];mpt_md1_fixture_resident(cold,0x503);
         cold[0x8a1]=0x45;cold[0x8a2]=0x0a;
+        Atari8MptZeroPage zero_page;
+        CHECK(atari8_mpt_zero_page_open_mode0(&zero_page,NULL,0x20e0)==ATARI8_MPT_OK);
         Atari8MptResident resident;
         CHECK(atari8_mpt_resident_open_mode0(&resident,cold,sizeof cold,0x503,&source.sequence)==ATARI8_MPT_OK);
         CHECK(!resident.bytes[0x91b]&&!resident.bytes[0x919]&&resident.bytes[0x6e3]==0x40&&resident.bytes[0x6e4]==0x0c);
@@ -33,11 +69,24 @@ int main(void)
             Atari8MptEngine entry=source;
             CHECK(atari8_mpt_engine_step(&source,random,&bass,&frame)==ATARI8_MPT_OK);
             CHECK(atari8_mpt_resident_mode0_play(&resident,&entry,&source,&frame,&clock)==ATARI8_MPT_OK);
+            CHECK(atari8_mpt_zero_page_mode0_play(&zero_page,&source,&frame)==ATARI8_MPT_OK);
             CHECK(!memcmp(&source.sequence,&seq,sizeof seq));
         }
         CHECK(clock.sample_owner==(prefixes[p]>=3?255:0));
         CHECK(clock.volume_level==(prefixes[p]==3?7:prefixes[p]>=5?15:0));
         Atari8MptEngine saved=source;Atari8MptControlClock bad=clock;bad.volume_level=16;
+        Atari8MptZeroPage zp_saved=zero_page;Atari8MptEngineFrame invalid={0};
+        invalid.control.channels[0].instrument=32; /* Late failure after channels 3..1. */
+        CHECK(atari8_mpt_zero_page_mode0_play(&zero_page,&source,&invalid)==ATARI8_MPT_BAD_FORMAT);
+        CHECK(!memcmp(&zero_page,&zp_saved,sizeof zero_page));
+        if(variant==ATARI8_MPT_MD1){
+            CHECK(atari8_mpt_zero_page_mode0_sampler_init(&zero_page,5,0xd11)==ATARI8_MPT_OK);
+            CHECK(!memcmp(&zero_page,&zp_saved,sizeof zero_page));
+        }else{
+            CHECK(atari8_mpt_zero_page_mode0_sampler_init(&zero_page,6,0xd11)==ATARI8_MPT_OK);
+            CHECK(zero_page.bytes[0xfa]==0x11&&zero_page.bytes[0xfb]==0x0d);
+            CHECK(zero_page.bytes[0xf9]==zp_saved.bytes[0xf9]&&zero_page.bytes[0xfc]==zp_saved.bytes[0xfc]);
+        }
         if(variant==ATARI8_MPT_MD1){
             Atari8MptMd1Player out,guard;memset(&out,0xa5,sizeof out);guard=out;
             CHECK(atari8_mpt_md1_player_from_mode0(&out,&source,&bad,&bank)==ATARI8_MPT_BAD_FORMAT);
