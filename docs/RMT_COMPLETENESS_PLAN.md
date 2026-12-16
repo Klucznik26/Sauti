@@ -58,14 +58,16 @@ z samego poprawnego rozpakowania. Testy PCM jawnie wybierają PAL/NTSC
 i częstotliwość ramek w otaczającym nagłówku SAP R.
 
 VGM obsługuje kontener 1.61/1.70/1.71, także opakowany gzip jako VGZ, z jednym lub dwoma
-POKEY i wspólnym zegarem z nagłówka. Drugi układ daje prawy kanał PCM,
+POKEY, z zegarem głównym i opcjonalnym zegarem drugiego POKEY
+z nagłówka rozszerzonego 1.70/1.71. Drugi układ daje prawy kanał PCM,
 pierwszy lewy; przy pojedynczym układzie wynik pozostaje mono. Obsługiwane są zapisy `0xBB`, pauzy
 `0x61/62/63/70..7f` oraz koniec `0x66`. Zarezerwowane zakresy poleceń
 są pomijane zgodnie ze zdefiniowaną długością argumentów dla tych wersji. Publiczny dekoder
 `vgm-pokey-experimental` ma automatyczne rozpoznawanie nagłówka. Zegar nie
 jest zaokrąglany do PAL/NTSC; dodatkowe jawne API zegara w integratorze PCM
 zachowuje ograniczenia i wyniki wcześniejszego API PAL/NTSC. Inne
-rodziny chipów, DAC, bloki danych i dodatkowy nagłówek pozostają poza zakresem.
+rodziny chipów, DAC i bloki danych pozostają poza zakresem. Dodatkowy
+nagłówek obsługuje zegar drugiego POKEY i osobne głośności obu układów.
 Modyfikator głośności nagłówka jest obsługiwany. Działają
 pętle skończone `vgm.loops=N` i nieskończone `vgm.loops=infinite` lub `loop=on`,
 reset i dokładny seek przez odtwarzanie; nie deklarujemy pełnego VGM ani
@@ -3434,3 +3436,49 @@ libvgm potwierdzono również przez Git blob; wygenerowany obserwator jest
 identyczny bajtowo z użytym w pełnej bramce. Pozostałe rodziny i wspólne
 jądra obliczeniowe nie zostały zmienione, więc nie powtarzano ich ostatniej
 pełnej bramki wyłącznie z powodu zmian lokalnych VGM.
+
+## Domyślna mapa RMT z kontrolowanym odzyskiwaniem (2026-12-16)
+
+<span style="color: #006A4E;">Zaimplementowano i zweryfikowano</span>
+wykorzystanie wcześniejszego odzyskiwania sekwencji przy zwykłym otwieraniu
+RMT przez publiczny adapter. At Arion Line Title, Perplexity i Pang Ingame 4
+nie wymagają już znajomości opcji `auto`, aby uzyskać pełną sprawdzoną mapę.
+
+Domyślnie udane odzyskanie zapisuje mapę raz podczas open; wybór indeksu i
+tagi korzystają z tej samej kopii. Jeśli pierwsza ścieżka nie pozwala na
+pełne rozpoznanie, zachowane jest poprzednie odtwarzanie poprawnego początku,
+a błąd dalszych danych pozostaje błędem read. Jawne `auto` nadal wymaga
+powodzenia rozpoznania. Nowe `rmt.subsong.lines=legacy` przywraca poprzednią
+numerację i częściową inferencję. Ręczne mapy i `rmt.start_line` zachowują
+swoje znaczenie. Nie odgaduje się przypisania wielu utworów metadanych v2.
+
+Zmiana domyślnej numeracji jest zamierzona dla układów, w których stare
+rozpoznanie zatrzymywało się na błędnym niezależnym kandydacie lub przyjmowało
+udowodnioną ciszę jako osobny utwór. Zapisane indeksy wymagające poprzedniego
+układu można odtwarzać w `legacy` albo z jawną mapą. Publiczne ABI, liczba
+alokacji i kod playera, CPU, POKEY oraz PCM nie uległy zmianie; nowy kod
+sterujący nie wymagał nowego jądra asemblerowego.
+
+Świeże konwersje oryginalnym ASAP zestawiono z tagami **publicznego SDK**:
+1532 moduły i 1937 wejść mają identyczne mapy. Dwa wyjątki pozostają jawne:
+Firstie ma [0,38] wobec ASAP [0], a Dimos Quest Ingame jest odrzucany przez
+ASAP. Wyjątki są przypisane do konkretnych SHA256 i map; inne różnice
+powodują niepowodzenie audytu. Cały korpus to 1534 moduły i 1940 wejść SDK.
+
+Wszystkie wejścia przeszły porównanie 128 ramek PCM przy 8 kHz: domyślny
+wybór i jawne auto kontra ręczna pozycja, porcjowanie, reset, seek, błędny
+seek i EOF jawnego limitu 16 ms. Siedem wybranych modułów (14 wejść) przeszło
+tę samą kontrolę dla 4000 ramek z limitem 500 ms. To zgodność wyboru i
+odtwarzania Sauti, **bez deklaracji zgodności PCM ASAP ani naturalnego końca
+całych utworów**. Dwa wyjątki mają w tym odbiorze tylko dowód spójności SDK.
+
+Regresje adaptera i hosta przeszły ASan/UBSan/LeakSanitizer. Negatywne
+kontrole wykrywają wyłączenie domyślnego odzyskiwania oraz odrzucanie open
+zamiast zachowania poprawnego początku. Testy dotychczasowej częściowej
+inferencji nadal działają przez jawny `legacy`. Pełna bramka sprzętowego
+POKEY/SAP nie była powtarzana dla zmiany ograniczonej do polityki adaptera.
+[Zakres i odtworzenie](../src/decoders/retro/atari8/README.md#default-checked-rmt-subsong-discovery-2026-12-16).
+
+Pozostałe prace nad SAP, cyfrowym/analogowym PCM, historycznymi wariantami
+RMT, naturalnymi końcami oraz pełnym zakresem MPT/MD1/MD2 nadal obowiązują;
+ten etap nie oznacza ukończenia celu pięciu rodzin.

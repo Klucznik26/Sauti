@@ -4267,11 +4267,17 @@ measurements per tone; it does not verify intermediate register writes.
 When sequence bytes are ambiguous, the caller can supply a complete mapping
 with `rmt.subsong.lines=0,2,5`. The list contains 1–256 comma-separated
 start lines (0–255, no spaces); every line must be within the sequence.
-`rmt.subsong.lines=auto` instead opts into checked sequence-path recovery;
-its discovery tag is `recovered`. See the recovery evidence below.
+Ordinary opening now first tries checked sequence-path recovery; its
+discovery tag is `recovered`. `rmt.subsong.lines=auto` explicitly requires
+that recovery to succeed, whereas the default retains legacy prefix
+selection if the first path cannot be completely inferred.
+`rmt.subsong.lines=legacy` restores the previous structural discovery and
+numbering, including partial counts. Policy words are case-insensitive.
+See the recovery and default-policy evidence below.
 `rmt.subsong=N` selects an entry and the subsong tags report this mapping
-without further structural inference during tag lookup. The mapping option
-cannot be combined with `rmt.start_line`.
+without further structural inference during tag lookup. An explicit mapping or `auto`
+cannot be combined with `rmt.start_line`; a direct line bypasses implicit
+discovery, and may be combined with the `legacy` policy.
 For metadata-bearing v2 the number of entries must equal SONGS; the selected
 song uses its corresponding TIME and defaults to DEFSONG. The caller is
 responsible for supplying meaningful entries; a valid line may still produce
@@ -8120,3 +8126,81 @@ Artifacts: `build/vgm-extra-audit/accepted.log`,
 `canonical-reference.log`, `mono-accepted.log`, `negative-{rounding,clock}.log`
 and `inputs.json`. The focused mono and canonical-input checks supplement
 the full gate without repeating its unchanged dual PCM matrix.
+
+## Default checked RMT subsong discovery (2026-12-16)
+
+<span style="color: #006A4E;">Implemented and verified</span>: the public
+RMT adapter now tries the previously opt-in complete-sequence recovery at
+ordinary open. Users can select the checked later entries of At Arion Line
+Title, Perplexity and Pang Ingame 4 without knowing a recovery option. The
+owned map is calculated once at open; tags and indexed selection use that
+same map. This changes neither the RMT player nor its audio kernels.
+
+| Selection policy | Behavior |
+| --- | --- |
+| Default, no explicit map/line | Use checked recovery if successful; otherwise retain the previous prefix/partial selectors and their eventual playback errors |
+| `rmt.subsong.lines=auto` | Require successful recovery, including validation of the first sequence path; failure remains an open error |
+| `rmt.subsong.lines=legacy` | Preserve previous discovery/numbering, including ambiguous partial counts and previously selectable silent entries |
+| Comma-separated map | Retain caller-supplied ordering and metadata-song associations |
+| `rmt.start_line=N` | Retain direct selection; bypass implicit discovery |
+
+`auto` and `legacy` are case-insensitive. An explicit map/auto still cannot
+be combined with `rmt.start_line`. Default recovery is attempted even for a
+host with no option callback. Recovery does not derive multiple v2 metadata
+songs' sequence associations; that case still needs an explicit map.
+Successful structural discovery is tagged `recovered`, not a claim that
+all instrument/player variants or whole-song playback are proven. If the
+first path is malformed, ordinary opening can still play its valid prefix
+and reports the error when reached. It does not silently finish the song.
+The low-level strict/limited/recovery discovery APIs are unchanged.
+
+The default can legitimately change counts/indices when the old inference
+stopped at an invalid independent candidate or admitted a proved-silent
+loop. Persisted song indices needing that exact ordering can select
+`legacy` or an explicit map. No extra heap allocation or public ABI change
+was introduced: the adapter already owns space for a 256-entry map. The
+additional work is bounded structural inference at open, not PCM replay.
+
+Validation uses the actual public SDK rather than feeding native parser
+results into the reference. `probe_atari8_rmt_default_corpus.py` obtains a
+fresh SAP conversion from external ASAP and decodes its checked INIT wrapper
+using the existing independent entry-map reader. It compares that map with
+tags from ordinary SDK opening. Known differences are admitted only for
+the exact previously audited module SHA256 and exact maps, never by filename
+alone. All other errors or differences fail the audit.
+
+| Evidence | Result |
+| --- | --- |
+| Public default map versus ASAP INIT | 1532 matching modules, 1937 matching entries |
+| Firstie | SDK [0,38], ASAP [0]; extra active line 38 retained; reference-map mismatch remains explicit |
+| Dimos Quest Ingame | SDK [0]; ASAP rejects conversion; native consistency evidence only |
+| Whole local corpus | 1534 modules, 1940 SDK entries; no unexpected discovery or SDK playback errors |
+| Short SDK PCM matrix | 128 frames per entry at 8 kHz, explicit 16 ms duration; default and explicit auto match explicit line PCM; chunking, reset, seek, failed seek, duration EOF |
+| Longer selected SDK matrix | Seven modules, 14 entries, 4000 frames each at 8 kHz, explicit 500 ms duration; same checks, including all seven Perplexity entries and both Firstie entries |
+| Adapter and host regressions | PASS with ASan/UBSan/LeakSanitizer; metadata, mono/stereo, v0/v1/v2, all 256 starts, allocation failures, manual tuning, loops and late errors |
+| Negative controls | Disabling implicit recovery fails the default-map assertion; turning failed implicit recovery into an open error fails prefix compatibility |
+
+These PCM comparisons use Sauti on both sides, with independently checked
+selection where ASAP is comparable. They do not compare ASAP PCM, and the
+explicit duration EOF is not proof of natural song termination. The two
+exceptions remain outside reference-map agreement. The earlier full-TIME
+register evidence is retained; no sequencer/CPU/POKEY/PCM implementation was
+changed here, so it was not rerun solely for adapter-policy changes.
+
+Reproduce the corpus audit after the normal RMT gate has built
+`build/rmt-regression/recovery-host`:
+
+```sh
+ASAN_OPTIONS=detect_leaks=1 python3 tests/probe_atari8_rmt_default_corpus.py \
+    /path/to/extracted-rmt build/rmt-regression/recovery-host \
+    /path/to/asapconv build/rmt-default-corpus.json --jobs 4
+```
+
+The standalone probe also accepts `--list MODULE` for SDK tags, or
+`[--prefix] MODULE LINE [LINE ...]` to check a caller-supplied map at 500 ms
+(default) or 16 ms (prefix). External ASAP remains a separately obtained
+test resource. Artifacts: `build/rmt-default-discovery-audit/` contains
+`corpus-final.json`, `adapter-accepted.log`, `host-accepted.log`,
+`selected-accepted.log`, `negative-{disabled,reject-prefix}.log` and
+`inputs.json`. SAP and the other families' prior limitations remain open;
+the five-family objective is not complete.

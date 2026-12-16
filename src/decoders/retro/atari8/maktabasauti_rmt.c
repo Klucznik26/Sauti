@@ -25,7 +25,7 @@ typedef struct {
     uint32_t rate, loops, start_line, subsong, fastplay,seek_seconds,duration_ms;
     bool explicit_seek_limit, explicit_duration;
     bool ntsc, explicit_clock, infinite, explicit_loops, explicit_rmt_loops, text_latin1, text_atascii;
-    bool explicit_start_line, explicit_subsong, timed_writes, control_loop,auto_song_lines;
+    bool explicit_start_line, explicit_subsong, timed_writes, control_loop,auto_song_lines,legacy_song_lines;
     uint8_t song_lines[256];
     size_t song_count;
     Atari8RmtTuning tuning;
@@ -195,7 +195,9 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     out->explicit_subsong=s!=NULL;
     s=host->option(host->user,"rmt.subsong.lines");
     out->auto_song_lines=s && word_equal(s,"auto");
-    if (s && !out->auto_song_lines && !song_line_map(s,out->song_lines,&out->song_count)) return false;
+    out->legacy_song_lines=s && word_equal(s,"legacy");
+    if (s && !out->auto_song_lines && !out->legacy_song_lines &&
+        !song_line_map(s,out->song_lines,&out->song_count)) return false;
     s=host->option(host->user,"rmt.text_encoding");
     if (s && !word_equal(s,"utf8") && !word_equal(s,"latin1") && !word_equal(s,"atascii")) return false;
     if (s) out->text_latin1=word_equal(s,"latin1");
@@ -409,12 +411,19 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
         if (result!=ATARI8_RMT_OK) return map_result(result);
         if ((config.song_count || config.auto_song_lines) && config.explicit_start_line)
             return MAKTABASAUTI_E_INVALID_ARGUMENT;
-        if (config.auto_song_lines) {
+        /* Prefer the checked map for ordinary opening as well as explicit
+         * auto. A failed first path must not forbid a playable prefix:
+         * implicit discovery falls back to the existing partial selectors.
+         * Explicit auto still requires successful complete-path inference. */
+        if (config.auto_song_lines || (!config.song_count &&
+            !config.explicit_start_line && !config.legacy_song_lines)) {
             Atari8RmtSubsongs recovered;
             result=atari8_rmt_subsongs_recover(&module,&recovered);
-            if (result!=ATARI8_RMT_OK) return map_result(result);
-            config.song_count=recovered.count;
-            memcpy(config.song_lines,recovered.start_lines,recovered.count);
+            if (result==ATARI8_RMT_OK) {
+                config.song_count=recovered.count;
+                memcpy(config.song_lines,recovered.start_lines,recovered.count);
+                config.auto_song_lines=true;
+            } else if (config.auto_song_lines) return map_result(result);
         }
         if (config.explicit_start_line && config.explicit_subsong &&
             !(module.version==2u && module.metadata))

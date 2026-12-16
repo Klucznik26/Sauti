@@ -16,6 +16,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL map_host(void *u,maktabasauti_rea
 { Host *h=u; (void)r; *data=h->data; *size=h->size; return MAKTABASAUTI_OK; }
 static const char *MAKTABASAUTI_CALL option_host(void *u,const char *key)
 { Host *h=u; for (size_t i=0;i<h->count;++i) if (!strcmp(h->options[i].key,key)) return h->options[i].value; return NULL; }
+static const char *MAKTABASAUTI_CALL legacy_option_host(void *u,const char *key)
+{ const char *s=option_host(u,key);return s?s:!strcmp(key,"rmt.subsong.lines")?"LeGaCy":NULL; }
 
 static size_t fixture(uint8_t *f,bool stereo)
 {
@@ -630,7 +632,7 @@ static void subsong_prefix_test(void)
       memcpy(m+0x2b,sequence,sizeof(sequence)); }
     h.data=data; h.size=6u+0x47u; h.options=&opt; h.count=1;
     host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host;
-    host.map=map_host; host.option=option_host;
+    host.map=map_host; host.option=legacy_option_host;
     CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.1.start_line",text,sizeof(text),&needed)==MAKTABASAUTI_OK && !strcmp(text,"2"));
     CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",text,sizeof(text),&needed)==MAKTABASAUTI_E_CORRUPT_DATA);
@@ -694,6 +696,58 @@ static void subsong_prefix_test(void)
     CHECK(h.allocs==h.frees);
 }
 
+static void default_recovery_test(void)
+{
+    uint8_t data[128],saved[128],*m=data+6;
+    fixture(data,false);data[4]=0x46;
+    { static const uint8_t sequence[]={0,255,255,255,0xfe,0,0x2b,0x40,
+                                      0,255,255,255,0xfe,2,0x33,0x40,
+                                      1,255,255,255,
+                                      0,255,255,255,0xfe,5,0x3f,0x40};
+      memcpy(m+0x2b,sequence,sizeof sequence); }
+    memcpy(saved,data,sizeof data);
+    Host h={0};h.data=data;h.size=6+0x47;
+    maktabasauti_host_t host={0};host.struct_size=sizeof host;host.user=&h;
+    host.alloc=alloc_host;host.free=free_host;host.map=map_host;
+    maktabasauti_stream_info_t info;void *state=NULL;size_t needed,got;char tag[32];
+    int16_t actual[128],expected[128];
+    /* No option callback at all must select the checked default map. */
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.discovery",tag,sizeof tag,&needed)==MAKTABASAUTI_OK&&!strcmp(tag,"recovered"));
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",tag,sizeof tag,&needed)==MAKTABASAUTI_OK&&!strcmp(tag,"3"));
+    /* The owned map must survive destruction of the original source. */
+    memset(data,0,sizeof data);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.2.start_line",tag,sizeof tag,&needed)==MAKTABASAUTI_OK&&!strcmp(tag,"5"));
+    CHECK(maktabasauti_rmt_desc.read(state,actual,128,&got)==MAKTABASAUTI_OK&&got==128);
+    maktabasauti_rmt_desc.close(state);state=NULL;memcpy(data,saved,sizeof data);
+    maktabasauti_option_t opt={"rmt.start_line","0"};h.options=&opt;h.count=1;host.option=option_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,expected,128,&got)==MAKTABASAUTI_OK&&got==128&&!memcmp(actual,expected,sizeof actual));
+    maktabasauti_rmt_desc.close(state);state=NULL;
+    opt=(maktabasauti_option_t){"rmt.subsong","2"};
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.start_line",tag,sizeof tag,&needed)==MAKTABASAUTI_OK&&!strcmp(tag,"5"));
+    CHECK(maktabasauti_rmt_desc.read(state,actual,128,&got)==MAKTABASAUTI_OK&&got==128);
+    maktabasauti_rmt_desc.close(state);state=NULL;
+    opt=(maktabasauti_option_t){"rmt.start_line","5"};
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.read(state,expected,128,&got)==MAKTABASAUTI_OK&&got==128&&!memcmp(actual,expected,sizeof actual));
+    maktabasauti_rmt_desc.close(state);state=NULL;
+    opt=(maktabasauti_option_t){"rmt.subsong","2"};host.option=legacy_option_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA&&!state);
+    /* Failure in the first path falls back to the existing playable prefix.
+     * Recovery must neither reject open nor suppress the later read error. */
+    memcpy(data,saved,sizeof data);m[0x2f]=1;m[0x30]=m[0x31]=m[0x32]=255;
+    h.count=0;host.option=option_host;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.discovery",tag,sizeof tag,&needed)==MAKTABASAUTI_OK&&!strcmp(tag,"partial"));
+    int16_t prefix[5000];CHECK(maktabasauti_rmt_desc.read(state,prefix,5000,&got)==MAKTABASAUTI_E_CORRUPT_DATA&&got>0&&got<5000);
+    maktabasauti_rmt_desc.close(state);state=NULL;
+    opt=(maktabasauti_option_t){"rmt.subsong.lines","auto"};h.count=1;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA&&!state);
+    CHECK(h.allocs==h.frees);
+    puts("PASS: default RMT checked discovery, no-options host, owned maps, indexed/manual/legacy selection, first-path prefix fallback and late error");
+}
 static void tuning_options_test(void)
 {
     uint8_t data[128];
@@ -1127,6 +1181,7 @@ static void explicit_duration_test(bool stereo)
 
 int main(void)
 {
+    default_recovery_test();
     explicit_duration_test(false); explicit_duration_test(true);
     for (unsigned st=0;st<2;++st) for (unsigned all=0;all<2;++all) extended_subsongs(st!=0,all!=0);
     selected_song_tags(false); selected_song_tags(true);

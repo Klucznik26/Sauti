@@ -74,11 +74,11 @@ static void partial_discovery_test(const maktabasauti_registry_t *registry)
         0,255,255,255,0xfe,2,0x33,0x40,1,255,255,255,
         0,255,255,255,0xfe,5,0x3f,0x40};
     memcpy(m+0x2b,sequence,sizeof sequence);
-    maktabasauti_option_t opt={"rmt.subsong","1"};
+    maktabasauti_option_t opts[]={{"rmt.subsong","1"},{"rmt.subsong.lines","legacy"}};
     maktabasauti_open_params_t params={0}; maktabasauti_decoder_t *decoder=NULL;
     CHECK(maktabasauti_io_from_memory(data,6u+0x47u,NULL,&params.io)==MAKTABASAUTI_OK);
     params.struct_size=sizeof params; params.abi_version=MAKTABASAUTI_ABI_VERSION;
-    params.registry=registry; params.options=&opt; params.option_count=1;
+    params.registry=registry; params.options=opts; params.option_count=2;
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
     char tag[16]="guard"; size_t needed=0;
     CHECK(maktabasauti_decoder_get_tag(decoder,"rmt.subsong.discovery",tag,2,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL && needed==8 && !strcmp(tag,"guard"));
