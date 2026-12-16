@@ -31,6 +31,7 @@ typedef struct {
     unsigned selected_song;
     uint64_t intervals, missed_intervals;
     bool frame_restart;
+    bool stack_service;
     uint64_t next_deadline, abandoned_calls, continuous_player_calls;
 } Atari8Sapb;
 
@@ -52,10 +53,13 @@ Atari8SapbResult atari8_sapb_open_mode(Atari8Sapb *s, const uint8_t *data,
                                   bool frame_restart);
 enum {
     ATARI8_TIMING_STIMER=1u,
-    ATARI8_TIMING_SLOW_IRQ=2u
+    ATARI8_TIMING_SLOW_IRQ=2u,
+    /* D with PLAYER and frame_restart=true only; real CPU stack wrapper,
+     * inherited I, instruction-level register save/restore. Diagnostic. */
+    ATARI8_TIMING_SERVICE_STACK=4u
 };
-/* Diagnostic-only alternate POKEY timing selected before INIT.
- * Production callers retain atari8_sapb_open_mode (legacy timing). */
+/* Diagnostic-only POKEY timing and/or the explicit D service-stack model,
+ * selected before INIT. Production callers retain atari8_sapb_open_mode. */
 Atari8SapbResult atari8_sapb_open_model(Atari8Sapb *s, const uint8_t *data,
                                   size_t size, int song, uint32_t rate,
                                   Atari8MachineSink sink, void *context,

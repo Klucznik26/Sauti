@@ -8204,3 +8204,134 @@ test resource. Artifacts: `build/rmt-default-discovery-audit/` contains
 `selected-accepted.log`, `negative-{disabled,reject-prefix}.log` and
 `inputs.json`. SAP and the other families' prior limitations remain open;
 the five-family objective is not complete.
+
+## SAP-D instruction-backed service diagnostic (2026-12-16)
+
+<span style="color: #006A4E;">Implemented and verified at the call-ABI
+level</span>. An explicit diagnostic model executes preserved PLAYER calls
+through 6502 instructions instead of saving architectural registers in host
+C variables. This isolates an existing difference from ASAP; it is **not a
+replacement for the default scheduler or a fidelity-complete SAP-D mode**.
+The ordinary SDK, automatic scheduler choice, stream seek/reset and existing
+standard/frame-restart policies keep their current behavior. No public SDK
+option was added for this model.
+
+The private machine helper pushes the interrupted PC without clocking host
+bookkeeping, then executes a PHP/PHA/TXA/PHA/TYA/PHA/JSR prologue and
+PLA/TAY/PLA/TAX/PLA/RTI epilogue at a virtual D200..D20E instruction window.
+The emulated CPU performs all register/flag saves, stack accesses and their
+bus cycles. The interrupted I bit is inherited rather than forced on.
+Unfinished services retain live CPU/stack state; subsequent FASTPLAY entries
+can nest, with ordinary 8-bit stack wrap. No registers are silently restored
+when a call has not returned. JAM and I/O faults remain errors.
+
+Only sequential instruction and dummy fetches at the trampoline's current
+PC see host bytes. POKEY data reads and all writes keep their normal device
+semantics; no executable code is loaded over guest RAM or device registers.
+Instruction traces expose the fetched virtual bytes. Per-machine enable and
+target fields fit existing padding on x86-64: machine size remains 75960 B,
+SAP state 79896 B, with no new heap allocation or global production state.
+This is host-dispatched code, not a physical ANTIC NMI or vector-entry model.
+
+Select the diagnostic with `atari8_sapb_open_model(..., true,
+ATARI8_TIMING_SERVICE_STACK)` for D with PLAYER only. The existing diagnostic
+renderer/tracer expose it explicitly:
+
+```sh
+build/sap-regression/sap-render INPUT.sap OUTPUT.wav 3 0 \
+    --frame-restart --stack-service
+build/sap-regression/sap-trace INPUT.sap 0 frame-restart 0 2 \
+    --events --stack-service
+```
+
+The existing comparison tool also accepts `--frame-restart --stack-service`.
+It remains separate from the experimental STIMER/slow-IRQ flags, which can
+be combined at the renderer/tracer for diagnosis. The default grid starts
+at zero; matching the call wrapper does not match ASAP's event/refresh grid.
+
+### Independent original-ASAP call oracle
+
+The reference is the separately obtained original
+[ASAP service implementation](https://github.com/pfusik/asap/blob/466f96690aefeb09e51706b793f62a16f87644f0/asap.fu)
+(`Call6502PreservingRegisters`), executed by its generated CPU. Its generated
+`asap.c` SHA256 is
+`08a7227cfd8d35ae2d508bde26b193049f54519838630071c389761d5863ab72`.
+A disposable copy gains a passive instruction observer and test bridge;
+the original CPU and service injector remain intact. No reference code is
+committed or linked into Sauti.
+
+The raw/no-refresh/no-IRQ oracle checks **65536 complete calls**: all 64
+combinations of N/V/D/I/Z/C, every SP value, four bodies mutating registers,
+flags and stack, and distributed initial cycle phases. Entry and returned
+PC/A/X/Y/SP/P, all 256 stack bytes and total CPU cycles agree exactly. The
+observer compares the state before PLAYER's first instruction as well as
+the state after the real RTI, rather than just the final restored registers.
+This proves the stated ABI/instruction profile, not full scheduler timing,
+IRQ/DMA arbitration or analog PCM. The SAP specification itself does not
+prescribe PLAYER's entry I; this experiment follows original ASAP's wrapper.
+
+```sh
+SAP_ASAP_SOURCE_DIR=/path/to/asap \
+    sh tests/run_atari8_sap_service_reference.sh
+```
+
+The optional reference is also part of `make test-atari8-sap` when that
+variable is set, alongside the prior COVOX write-slot oracle.
+Native integration covers 24 PAL/NTSC, mono/stereo, rate/I combinations,
+79360 PCM frames with declared TIME EOF and fresh replay, virtual trace
+bytes, acknowledging IRQ delivery, pending source preservation, ordinary
+POKEY data reads/writes, unfinished stacks, mode guards and JAM. This is
+fresh replay, not an added public seek API for the diagnostic profile.
+Negative controls forcing I or exposing host code to all device reads fail.
+
+### Real-file pilot rejects default promotion
+
+Nine selected D subsongs (eight existing compatibility cases plus Das Omen
+Intro) were compared with external ASAP over three seconds at 48 kHz.
+All produced exact requested WAV lengths and no runtime faults, but that
+is not playback agreement. The wrapper profile leaves Das Omen silent in
+seconds 1 and 2, while ASAP and the existing standard/legacy frame-restart
+policies remain active. Examples of three-bin RMS correlations:
+
+| Subsong | Legacy frame-restart | Stack-service experiment |
+| --- | ---: | ---: |
+| Das Omen Intro | 0.999974 | 0.680583; two silent bins |
+| Microx, song 3 | 0.998049 | -0.811342 |
+| Vaxeen Photographic | -0.024257 | -0.551854 |
+| Vaxeen Star Pawns | 0.600669 | 0.937717 |
+
+Only three RMS bins are involved; these are diagnostic observations, not
+waveform-equivalence or quality scores. Some cases improve and others
+regress. No gain, polarity or lag fitting was used to conceal differences.
+Adding the existing experimental STIMER/slow-IRQ models did not remove the
+Das Omen silence in this bounded pilot.
+
+A passive three-second call-injection trace of Das Omen recorded 150 calls
+in each renderer. ASAP inherited I=1 at 148 calls and I=0 at two; the native
+stack experiment inherited I=1 at six and I=0 at 144. The native trace was
+stuck at D200 at 141 injections. These are **interrupted states before the
+wrapper**, not direct proof of which upstream timing event is incorrect.
+ASAP's first injection is at cycle 9 versus native zero. A disposable
+nine-cycle grid variant still gave 140 D200 injections and only seven
+I=1 calls. Merely shifting the grid does not resolve the divergence.
+
+The next required investigation is complete timer IRQ/CPU/event phase and
+handler progress, while retaining independent hardware tests; copying the
+ASAP wrapper alone is insufficient. Default promotion and public profile
+exposure are explicitly rejected at this checkpoint. The full five-family
+objective, including SAP fidelity and natural end/loop criteria, remains open.
+
+Artifacts under `build/sap-service-audit/`: `five-family-accepted.log`,
+`rmt-mpt-accepted.log`, `stack-pilot.log`, `legacy-pilot.log`,
+`standard-omen.log`, `stack-{slow,timing}-omen.log`,
+`{asap,native}-omen-entry.tsv`, `omen-entry-summary.json`,
+`native-phase9-omen-entry.tsv`, `negative-{mask,device}.log` and `inputs.json`.
+The temporary trace observers and phase variant are build artifacts only;
+no external source or music is bundled.
+
+Acceptance: all five family gates pass with ASan/UBSan/LeakSanitizer. SAP,
+LZSS and VGM finished the first parallel run; RMT/MPT were interrupted and
+their complete rerun exited 0 (`rmt-mpt-accepted.exit`). The raw original-ASAP
+oracle and native stack-service matrix pass in the SAP gate. This acceptance
+covers implementation/regression checks; it does not override the rejected
+real-file fidelity pilot or make the diagnostic a public playback policy.

@@ -155,6 +155,7 @@ def main():
     p.add_argument("--stats",action="store_true",help="print per-second PCM peak and RMS")
     mode=p.add_mutually_exclusive_group()
     mode.add_argument("--frame-restart",action="store_true",help="opt in to experimental Sauti scheduler for all rows")
+    p.add_argument("--stack-service",action="store_true",help="explicit D PLAYER CPU-stack service experiment; requires --frame-restart")
     mode.add_argument("--report-mode",action="store_true",help="use each row\u0027s recorded Sauti scheduler")
     mode.add_argument("--switch-after",type=int,help="diagnostic SAP-B transition after N successful standard intervals; select exactly one row")
     p.add_argument("--pokey-profile",action="store_true",help="print Sauti playback register write histogram")
@@ -164,6 +165,8 @@ def main():
     p.add_argument("--sample",type=int,help="deterministic sample of matching rows (seed 6502)")
     p.add_argument("--stereo-only",action="store_true",help="filter to SAP headers with STEREO before deterministic sampling")
     a=p.parse_args()
+    if a.stack_service and not a.frame_restart:
+        p.error("--stack-service requires --frame-restart")
     if a.sample is not None and a.sample<1:
         p.error("--sample must be positive")
     if not a.asap.is_file() or not a.renderer.is_file():
@@ -237,6 +240,8 @@ def main():
                         cmd.append("--linear-mix")
                     if a.switch_after is not None:
                         cmd.append(f"--switch-after={a.switch_after}")
+                    if a.stack_service:
+                        cmd.append("--stack-service")
                 else:
                     cmd=[str(exe.resolve()),"-o",str(output),"-t",
                          (f"{ms//60000:02d}:{ms//1000%60:02d}.{ms%1000:03d}" if a.declared_duration else f"{a.seconds//60:02d}:{a.seconds%60:02d}"),"-R","48000"]

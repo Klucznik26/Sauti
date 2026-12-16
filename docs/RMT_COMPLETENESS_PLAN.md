@@ -3482,3 +3482,47 @@ POKEY/SAP nie była powtarzana dla zmiany ograniczonej do polityki adaptera.
 Pozostałe prace nad SAP, cyfrowym/analogowym PCM, historycznymi wariantami
 RMT, naturalnymi końcami oraz pełnym zakresem MPT/MD1/MD2 nadal obowiązują;
 ten etap nie oznacza ukończenia celu pięciu rodzin.
+
+## SAP-D: rzeczywisty stos wywołań i granica zgodności z ASAP (2026-12-16)
+
+<span style="color: #006A4E;">Zaimplementowano i zweryfikowano ABI</span>
+jawnego modelu diagnostycznego zachowywania rejestrów SAP-D. Emulowany 6502
+wykonuje kod PHP/PHA/TXA/PHA/TYA/PHA/JSR oraz PLA/TAY/PLA/TAX/PLA/RTI, ze
+stosem gościa i odziedziczonym I. Domyślne tryby, publiczny SDK i wybór auto
+nie zostały zastąpione. Model wymaga jawnego `ATARI8_TIMING_SERVICE_STACK`
+w prywatnym API albo `--frame-restart --stack-service` w diagnostyce.
+
+Oryginalny CPU i injector ASAP wykonały 65536 pełnych wywołań: wszystkie
+64 kombinacje flag, 256 wartości SP i cztery procedury zmieniające stan.
+Zgadzały się rejestry przy wejściu/powrocie, cała strona stosu oraz cykle CPU.
+To profil bez refreshu, IRQ i DMA, bez deklaracji zgodności globalnego
+planowania lub PCM. Osobne testy modelu SAP obejmują 24 konfiguracje i
+79360 ramek PCM, ponowne otwarcie, TIME EOF, IRQ, stan I, stosy niezakończonych
+wywołań, ślady instrukcji, normalną magistralę POKEY oraz błędy JAM/trybu.
+Mutanty wymuszające I i podmieniające dane POKEY kodem hosta zostały wykryte.
+
+Pilot dziewięciu rzeczywistych podutworów po 3 s wyklucza zmianę domyślnego
+trybu. Das Omen w nowym modelu ma dwie nieme sekundy wobec aktywnego ASAP
+oraz dotychczasowych trybów Sauti. Inne przypadki również dają mieszane
+wyniki; korelacja trzech wartości RMS nie jest dowodem jakości ani zgodności
+próbek. Nie zastosowano korekcji gain/polarity/lag w celu ukrycia różnic.
+
+W śladzie 150 wywołań Das Omen ASAP dziedziczy I=1 aż 148 razy, a wariant
+Sauti tylko sześć razy; w 141 wejściach wariant Sauti pozostaje przy D200.
+To różnica stanu przerwanego **przed** wykonaniem zgodnego wrappera.
+Przesunięcie startu do cyklu 9 i istniejące modele STIMER/slow IRQ nie
+rozwiązały tej rozbieżności w pilocie. Następna praca dotyczy fazy IRQ,
+postępu procedury obsługi i planowania zdarzeń. Nie należy usuwać niezależnych
+testów sprzętowych ani dopasowywać całego POKEY do uproszczeń ASAP.
+
+Nowe pola mieszczą się w istniejącym wyrównaniu prywatnego stanu x86-64;
+maszyna pozostaje 75960 B, a stan SAP 79896 B. Brak nowych alokacji,
+zmian publicznego ABI i przepisywania działającego C na NASM. Sekwencję
+zachowania rejestrów wykonują rzeczywiste instrukcje emulowanego 6502.
+[Szczegóły, źródło ASAP i odtworzenie](../src/decoders/retro/atari8/README.md#sap-d-instruction-backed-service-diagnostic-2026-12-16).
+
+Odbiór implementacji/regresji: wszystkie pięć bramek rodzin przeszło
+ASan/UBSan/LeakSanitizer. SAP/LZSS/VGM zakończyły pierwszy przebieg;
+przerwane RMT/MPT powtórzono w całości, exit 0. Zgodność całego odtwarzania
+SAP-D nadal jest niepotwierdzona; negatywny pilot pozostaje wiążącym
+powodem odrzucenia zmiany domyślnego trybu.

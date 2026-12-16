@@ -69,6 +69,8 @@ typedef struct {
     bool count_only;
     /* Continuous SAP-D headless hardware profile. */
     bool sap_continuous;
+    bool sap_service_fetch; /* Experimental executable host trampoline. */
+    uint16_t sap_service_player;
     uint8_t pia_pactl, pia_pbctl, pia_portb, pia_ddrb;
     uint8_t pia_porta, pia_ddra, antic_dmactl;
     uint8_t antic_video[16]; /* write-only headless video register latches */
@@ -98,6 +100,14 @@ bool atari8_machine_load(Atari8Machine *m, uint16_t address,
                          const uint8_t *data, size_t size);
 /* Execute one instruction or interrupt, with cycle-synchronous sound. */
 Atari8MachineResult atari8_machine_step(Atari8Machine *m);
+/* Explicit continuous-SAP experiment: push the interrupted PC and execute
+ * a PHP/PHA/TXA/PHA/TYA/PHA/JSR/PLA/TAY/PLA/TAX/PLA/RTI trampoline at D200.
+ * Only sequential CPU instruction/dummy fetches see the host code; device
+ * data reads and all writes retain their ordinary bus behavior. Setup is
+ * host bookkeeping without cycles, as in the external ASAP dispatcher.
+ * The trampoline stays available for unfinished/nested service returns.
+ * Caller must advance the CPU and apply its own scheduling/watchdog. */
+bool atari8_machine_sap_service(Atari8Machine *m,uint16_t player);
 /* Advance sound with CPU parked (host-scheduled player). */
 Atari8MachineResult atari8_machine_idle(Atari8Machine *m, uint32_t cycles);
 /* Host subroutine call with a synthetic RTS return address ($FFFF).

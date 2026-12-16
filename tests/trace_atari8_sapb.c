@@ -83,8 +83,10 @@ int main(int argc, char **argv)
 {
     long song,first,count;
     unsigned timing_flags=0;
-    if (argc>1 && !strcmp(argv[argc-1],"--experimental-slow-irq")) {
-        timing_flags=ATARI8_TIMING_SLOW_IRQ;
+    while (argc>1) {
+        if (!strcmp(argv[argc-1],"--experimental-slow-irq")) timing_flags|=ATARI8_TIMING_SLOW_IRQ;
+        else if (!strcmp(argv[argc-1],"--stack-service")) timing_flags|=ATARI8_TIMING_SERVICE_STACK;
+        else break;
         --argc;
     }
     bool events=argc==7 && !strcmp(argv[6],"--events");
@@ -92,7 +94,7 @@ int main(int argc, char **argv)
     if ((argc!=6 && !events && !writes) || !number(argv[2],-1,255,&song) ||
         (strcmp(argv[3],"standard") && strcmp(argv[3],"frame-restart")) ||
         !number(argv[4],0,1000000,&first) || !number(argv[5],1,100000,&count)) {
-        fprintf(stderr,"Usage: %s INPUT.sap SONG standard|frame-restart FIRST_INTERVAL COUNT [--events|--writes] [--experimental-slow-irq]\n",argv[0]);
+        fprintf(stderr,"Usage: %s INPUT.sap SONG standard|frame-restart FIRST_INTERVAL COUNT [--events|--writes] [--experimental-slow-irq] [--stack-service]\n",argv[0]);
         return 2;
     }
     FILE *f=fopen(argv[1],"rb");
@@ -122,6 +124,7 @@ int main(int argc, char **argv)
            s.info.type,s.selected_song,argv[3],(unsigned)s.machine.pcm.clock_hz,
            (unsigned)s.info.interval,(unsigned)s.info.stereo,o.origin,
            (unsigned)s.info.player);
+    printf("# stack_service=%u\n",(unsigned)s.stack_service);
     puts("# trace_version=2; polys=poly4,poly5,poly9_17_shared");
     puts("# I: interval cycle PC opcode_bytes A X Y SP P IRQ NMI");
     puts("# W: interval cycle address raw_value");

@@ -222,11 +222,15 @@ Atari8SapbResult atari8_sapb_open_model(Atari8Sapb *s, const uint8_t *data,
         return s->status = ATARI8_SAPB_BAD_FORMAT;
     if (frame_restart && info.type!='B' &&
         !(info.type=='D' && info.has_player)) return s->status=ATARI8_SAPB_UNSUPPORTED;
+    if ((timing_flags&ATARI8_TIMING_SERVICE_STACK) &&
+        (!frame_restart || info.type!='D' || !info.has_player))
+        return s->status=ATARI8_SAPB_UNSUPPORTED;
     s->info = info;
     s->selected_song = song < 0 ? info.default_song : (unsigned)song;
     s->intervals = 0;
     s->missed_intervals = 0;
     s->frame_restart = frame_restart;
+    s->stack_service=(timing_flags&ATARI8_TIMING_SERVICE_STACK)!=0;
     s->next_deadline = s->abandoned_calls = s->continuous_player_calls = 0;
     if (!atari8_machine_init(&s->machine,info.ntsc,info.stereo,rate,true,NULL,NULL))
         return s->status = ATARI8_SAPB_UNSUPPORTED;
@@ -433,6 +437,31 @@ static Atari8SapbResult continuous_restart_interval(Atari8Sapb *s)
     return ATARI8_SAPB_OK;
 }
 
+/* Explicit instruction-backed service experiment. Unlike the legacy host
+ * snapshots, the running guest saves/restores registers and flags through
+ * its actual stack, with the interrupted I bit left intact. An unfinished
+ * service keeps its live stack/CPU; the next deadline injects a new frame.
+ * This follows ASAP's service ABI, not its grouped-refresh event timing. */
+static Atari8SapbResult continuous_stack_interval(Atari8Sapb *s)
+{
+    Atari8Machine *m=&s->machine;
+    uint16_t pc=m->cpu.pc;uint8_t sp=m->cpu.sp;
+    if (!atari8_machine_sap_service(m,s->info.player))
+        return s->status=ATARI8_SAPB_RUNTIME;
+    ++s->continuous_player_calls;s->next_deadline+=s->info.interval;
+    bool returned=false;
+    while (m->master_cycles<s->next_deadline) {
+        if (atari8_machine_step(m)!=ATARI8_MACHINE_OK)
+            return s->status=ATARI8_SAPB_RUNTIME;
+        if (!returned && m->cpu.pc==pc && m->cpu.sp==sp) returned=true;
+    }
+    if (!returned) ++s->abandoned_calls;
+    while (m->master_cycles>=s->next_deadline+s->info.interval) {
+        s->next_deadline+=s->info.interval;++s->missed_intervals;
+    }
+    ++s->intervals;return ATARI8_SAPB_OK;
+}
+
 /* SoftSynth uses a host-driven RAM clock instead of a PLAYER call.
  * First tick is on the initial FASTPLAY grid point, as for D.
  * Unsigned byte arithmetic deliberately wraps at 0 and 255.
@@ -455,7 +484,8 @@ static Atari8SapbResult run_interval(Atari8Sapb *s)
     if (!s) return ATARI8_SAPB_BAD_FORMAT;
     if (s->status != ATARI8_SAPB_OK) return s->status;
     if (s->info.type=='S') return softsynth_interval(s);
-    if (s->info.type=='D') return s->frame_restart ? continuous_restart_interval(s) : continuous_interval(s);
+    if (s->info.type=='D') return s->stack_service ? continuous_stack_interval(s) :
+        s->frame_restart ? continuous_restart_interval(s) : continuous_interval(s);
     if (s->frame_restart) return restart_interval(s);
     uint64_t start = s->machine.master_cycles;
     /* Compatibility policy: finish an overlong call, never reenter it.

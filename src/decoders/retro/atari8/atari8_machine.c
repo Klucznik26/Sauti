@@ -109,6 +109,16 @@ static void io_fault(Atari8Machine *m, uint16_t a, bool writing)
     m->fault_value = 0;
 }
 
+static uint8_t service_byte(const Atari8Machine *m,uint16_t a)
+{
+    static const uint8_t code[]={0x08,0x48,0x8a,0x48,0x98,0x48,0x20,0,0,
+        0x68,0xa8,0x68,0xaa,0x68,0x40};
+    if (!m->sap_service_fetch || a<0xd200u || a>0xd20eu) return m->ram[a];
+    unsigned offset=a-0xd200u;
+    return offset==7u ? (uint8_t)m->sap_service_player :
+        offset==8u ? (uint8_t)(m->sap_service_player>>8) : code[offset];
+}
+
 /* Sample/read or commit/write at the end of the modeled bus cycle.
  * Every real or dummy CPU access advances POKEY and the PCM integrator. */
 static uint8_t bus_read(void *context, uint16_t a)
@@ -117,6 +127,8 @@ static uint8_t bus_read(void *context, uint16_t a)
     cpu_bus_tick(m,true);
     if (m->status != ATARI8_MACHINE_OK)
         return 0xff;
+    if (m->sap_service_fetch && a==m->cpu.pc && a>=0xd200u && a<=0xd20eu)
+        return service_byte(m,a);
     if (!io_address(a))
         return m->ram[a];
     if (m->sap_covox && (a & 0xff00u)==0xd600u) return m->ram[a];
@@ -368,9 +380,9 @@ Atari8MachineResult atari8_machine_step(Atari8Machine *m)
     sync_irq(m);
     Atari8Trace *t = &m->trace[m->trace_next];
     *t = (Atari8Trace){
-        .pc = m->cpu.pc, .opcode = m->ram[m->cpu.pc],
-        .operand1 = m->ram[(uint16_t)(m->cpu.pc + 1u)],
-        .operand2 = m->ram[(uint16_t)(m->cpu.pc + 2u)],
+        .pc = m->cpu.pc, .opcode = service_byte(m,m->cpu.pc),
+        .operand1 = service_byte(m,(uint16_t)(m->cpu.pc + 1u)),
+        .operand2 = service_byte(m,(uint16_t)(m->cpu.pc + 2u)),
         .a = m->cpu.a, .x = m->cpu.x, .y = m->cpu.y,
         .sp = m->cpu.sp, .p = m->cpu.p,
         .irq = m->cpu.irq_line, .nmi = m->cpu.nmi_pending,
@@ -392,6 +404,17 @@ Atari8MachineResult atari8_machine_step(Atari8Machine *m)
     if (!cycles && m->status == ATARI8_MACHINE_OK)
         m->status = ATARI8_MACHINE_CPU_STOP;
     return m->status;
+}
+
+bool atari8_machine_sap_service(Atari8Machine *m,uint16_t player)
+{
+    if (!m || m->status!=ATARI8_MACHINE_OK || !m->sap_continuous ||
+        m->cpu.stopped || io_address(player)) return false;
+    m->sap_service_fetch=true; m->sap_service_player=player;
+    m->ram[0x100u|m->cpu.sp--]=(uint8_t)(m->cpu.pc>>8);
+    m->ram[0x100u|m->cpu.sp--]=(uint8_t)m->cpu.pc;
+    m->cpu.pc=0xd200u;
+    return true;
 }
 
 Atari8MachineResult atari8_machine_idle(Atari8Machine *m, uint32_t cycles)

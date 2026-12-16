@@ -22,13 +22,14 @@ src/decoders/retro/atari8/atari8_sapr.c"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 
 # Deliberate splitting of fixed source/flag lists, as in the RMT suite.
-for test in atari8_cpu atari8_cpu_irq atari8_cpu_nmi atari8_machine atari8_sapb atari8_sapr atari8_sap_gtia atari8_sap_covox; do
+for test in atari8_cpu atari8_cpu_irq atari8_cpu_nmi atari8_machine atari8_sapb atari8_sapr atari8_sap_gtia atari8_sap_covox atari8_sap_service; do
     "$CC" $flags "tests/test_$test.c" $common -lm -o "$out/$test"
     "$out/$test"
 done
 # Optional instruction-local COVOX write-time oracle from external ASAP C.
 if [ -n "${SAP_ASAP_SOURCE_DIR:-}" ]; then
     sh tests/run_atari8_covox_cpu_reference.sh
+    sh tests/run_atari8_sap_service_reference.sh
 fi
 # Optional separately obtained AcidSAP binary; no upstream code is bundled.
 if [ -n "${ACIDSAP_WSYNC_FILE:-}${ACIDSAP_VCOUNT_FILE:-}${ACIDSAP_CPU_TIMING_FILE:-}" ]; then
