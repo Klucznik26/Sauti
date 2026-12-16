@@ -3,6 +3,7 @@
 #include "mpt_startup_fixture.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_resident.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_memory.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_stack_play.h"
 #include <stdio.h>
 #include <stdlib.h>
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
@@ -38,9 +39,44 @@ static void zero_page_storage(void)
     CHECK(page.bytes[0xee]==0x67&&page.bytes[0xef]==0x45&&page.bytes[0xf0]==0x60&&page.bytes[0xf4]==12);
     puts("PASS: mode-0 zero page: copied/in-place cold image, 65536 idle pointers, all retained bytes, bank address, raw reads and atomic refusal");
 }
+static void stack_startup(void)
+{
+    uint8_t music[4096];size_t size=mpt_startup_music(music);Atari8Mpt module;Atari8MptEngine engine;
+    CHECK(atari8_mpt_parse(music,size,ATARI8_MPT_MD1,&module)==ATARI8_MPT_OK);
+    CHECK(atari8_mpt_engine_open_mode0(&engine,&module,0,100)==ATARI8_MPT_OK);
+    const uint8_t masks[]={1,2,4,64,128};unsigned cases=0;
+    for(unsigned sp=0;sp<256;++sp)for(unsigned bits=0;bits<32;++bits){
+        uint8_t initial[256];for(unsigned i=0;i<256;++i)initial[i]=(uint8_t)(i*13u+sp+bits);
+        Atari8MptStack s;CHECK(atari8_mpt_stack_seed(&s,initial,(uint8_t)sp));
+        Atari8MptStackContext c={0x500,5,(uint8_t)bits,(uint8_t)sp,0x20};
+        for(unsigned b=0;b<5;++b)if(bits&(1u<<b))c.flags|=masks[b];
+        Atari8MptEngineFrame frame={0};Atari8MptStack expected=s;
+        const uint8_t pushed[]={5,0,(uint8_t)(c.flags|0x30u),c.a,c.x,c.y,0xd2,8};
+        for(unsigned i=0;i<sizeof pushed;++i)expected.bytes[(uint8_t)(sp-i)]=pushed[i];
+        CHECK(atari8_mpt_stack_mode0_play(&s,&c,&engine,&frame,0x503,0xd200)==ATARI8_MPT_OK);
+        CHECK(!memcmp(&s,&expected,sizeof s));
+        Atari8MptStack saved=s;frame.registers.envelopes[0].active=true;frame.registers.envelopes[0].action=8;
+        CHECK(atari8_mpt_stack_mode0_play(&s,&c,&engine,&frame,0x503,0xd200)==ATARI8_MPT_BAD_FORMAT&&!memcmp(&s,&saved,sizeof s));
+        c.flags|=8;frame.registers.envelopes[0].active=false;
+        CHECK(atari8_mpt_stack_mode0_play(&s,&c,&engine,&frame,0x503,0xd200)==ATARI8_MPT_BAD_FORMAT&&!memcmp(&s,&saved,sizeof s));
+        for(unsigned command=0;command<=3;++command){
+            s=saved;
+            if(command==1){CHECK(atari8_mpt_stack_asap_init(&s,command,0xbcd)==ATARI8_MPT_UNSUPPORTED&&!memcmp(&s,&saved,sizeof s));continue;}
+            expected=s;expected.bytes[0xfe]=0xff;expected.bytes[0xff]=0xd1;expected.sp=0xff;
+            if(command==2){expected.bytes[0xfc]=0x42;expected.bytes[0xfd]=0x0c;}
+            CHECK(atari8_mpt_stack_asap_init(&s,command,0xbcd)==ATARI8_MPT_OK&&!memcmp(&s,&expected,sizeof s));
+        }
+        s=saved;expected=s;expected.bytes[sp]=0x0d;expected.bytes[(uint8_t)(sp-1u)]=1;expected.sp=(uint8_t)(sp-2u);
+        CHECK(atari8_mpt_stack_mode0_sampler_init(&s,5,0xbcd)==ATARI8_MPT_OK&&!memcmp(&s,&expected,sizeof s));
+        s=saved;CHECK(atari8_mpt_stack_mode0_sampler_init(&s,6,0xbcd)==ATARI8_MPT_OK&&!memcmp(&s,&saved,sizeof s));
+        CHECK(atari8_mpt_stack_mode0_sampler_init(&s,3,0xbcd)==ATARI8_MPT_UNSUPPORTED&&!memcmp(&s,&saved,sizeof s));
+        ++cases;
+    }
+    printf("PASS: mode-0 stack: %u SP/flag contexts, wrapper residue, direct ASAP INIT vectors, INIT 5/6 without outer frame, late errors and decimal refusal\n",cases);
+}
 int main(void)
 {
-    zero_page_storage();
+    zero_page_storage();stack_startup();
     uint8_t music[4096],bytes[8224],dac[256],low[256]={0},high[256]={0};
     size_t size=mpt_startup_music(music),bs=mpt_md1_fixture_bank(bytes,2);
     for(unsigned i=0;i<256;++i)dac[i]=(uint8_t)(i^0xa5u);

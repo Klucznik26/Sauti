@@ -31,4 +31,8 @@ if [ -n "$reference" ]; then
         src/decoders/retro/atari8/atari8_cpu.c src/decoders/retro/atari8/atari8_machine.c \
         -lm -o "$out/reference"
     "$out/reference" "$reference/mpt.obx" "$reference/mpt.labels"
+    "$CC" $flags tests/probe_atari8_mpt_startup_stack_reference.c $sources $objects \
+        src/decoders/retro/atari8/atari8_cpu.c src/decoders/retro/atari8/atari8_machine.c \
+        -lm -o "$out/stack-reference"
+    "$out/stack-reference" "$reference/mpt.obx" "$reference/mpt.labels"
 fi

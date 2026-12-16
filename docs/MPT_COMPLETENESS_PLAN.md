@@ -4865,3 +4865,83 @@ Odtworzenie: `make test-atari8-mpt`; zewnętrzny player dodaje
 Logi: `build/mpt-startup-zp-audit/mpt-accepted.log`,
 `nasm-{0564,0570}-accepted.log`, `portable-{0500,0564,0570}-accepted.log`,
 `negative-{instrument31,workspace}.log`, `inputs.json`, `tools.json`.
+
+
+## Stos początkowego PLAY i bezpośredniego INIT — 2026-12-16
+
+<span style="color: #006A4E;">ukończone — prywatna projekcja stosu
+trybu 0, bezpośredniego INIT ASAP i wejścia INIT 5/6 do samplera.
+Ramkowy czas inicjalizacji i harmonogram startu strumieni nadal otwarte.</span>
+
+`atari8_mpt_stack_play.h` współdzieli projekcję zachowującego rejestry
+wrappera oraz zagnieżdżonych JSR przez tryb 0, MD1 i MD2. Wybiera
+rzeczywisty tryb, zamiast wnioskować go z rozszerzenia modułu. Dla
+trybu 0 uwzględnia zwykłe nuty instrumentu 31 i instrumenty czterech
+kanałów; aktywny MD1/MD2 zachowuje dotychczasowe reguły próbek.
+Dotychczasowe funkcje stosu delegują do tego samego mechanizmu.
+
+Stan wejściowy PC/A/X/Y/P i adres wrappera są jawne. Projekcja zapisuje
+przerwany PC, PHP/PHA/TXA/PHA/TYA/PHA, powrót JSR i rzeczywiste ślady
+wewnętrznych wywołań playera, po czym przywraca SP. Nie zgaduje
+rejestrów z inicjalizacji i nie wykonuje CPU ani zegara. Przy błędzie
+zachowuje wszystkie bajty i SP; D=1 pozostaje poza profilem playera.
+
+Nowe operacje w `atari8_mpt_stack.h` rozróżniają dwa wejścia:
+
+| Etap | Zachowanie stosu |
+| --- | --- |
+| Zakończone ASAP INIT 0/3/2 | Jawne $D1FF w $1FE/$1FF, wymuszone SP=$FD przed INIT, po RTS SP=$FF; INIT 2 pozostawia również powrót własnego JSR INIC2 w $1FC/$1FD |
+| Pending INIT 5 po pierwszym PLAY | Brak zewnętrznej ramki hosta; JSR K1→J7 nadpisuje tymczasowy powrót NOPY na tej samej głębokości i pozostawia SP pomniejszone o 2 |
+| Pending INIT 6 do K2 | Brak zapisu stosu i brak zmiany SP; zachowanie wcześniejszego wrappera/PLAY |
+
+Stare profile prywatnych strumieni z zewnętrznym powrotem $FFFF nadal
+korzystają z dotychczasowych funkcji wejścia. Operacje bezpośredniego
+INIT nie zastępują ich automatycznie. Typ stosu i publiczne API
+pozostają bez zmian, bez alokacji. Logika strukturalna jest w C,
+a rekonstrukcja parametrów instrumentów używa istniejącego jądra NASM
+lub portable, bez mechanicznego przepisywania działającego kodu.
+
+Domyślna bramka sprawdza 8192 kombinacje wszystkich SP oraz 32 zestawów
+flag C/Z/I/V/N przy D=0: pełną zawartość, zawijanie strony, wrapper,
+INIT, odmowę D=1 i błędnego efektu bez częściowego zapisu.
+Opcjonalny nowy wzorzec wykonuje oryginalne MPT 2.4 na CPU Sauti:
+3840 przypadków MD1/D8, MD1/D15 i MD2/D8, prefiksy 0/1/3/5/7,
+wszystkie SP, zmienne flagi i rejestry, efekty, modulacje, filtry i bass.
+Porównuje SP i wszystkie 256 bajtów po INIT, każdym zachowującym PLAY
+i wejściu do J7/K2 — 12 288 PLAY i 7 077 888 porównań bajtów dla
+jednej relokacji/backendu. Konteksty są wejściem własnego testu;
+porównanie nie importuje obserwowanych rejestrów do modelu.
+
+Osobny pasywny obserwator **oryginalnego CPU i dispatchera ASAP**
+sprawdza wszystkie 256 bajtów zimnego stosu przed pierwszym PLAY
+rzeczywistych Barymag MD1/D15 i Spirit1 MD2/D8. Potwierdza cztery
+zmienione bajty oraz zerową resztę strony przy SP=$FF. Nadal używa
+przypiętego SHA `asap.c` z poprzednich etapów. Oryginalny ASAP ma
+wyłączoną wyłącznie kontrolę `shift-base` dla znanego ujemnego
+przesunięcia w inicjalizacji sinc; Sauti ma pełny UBSan.
+
+Granice: duża macierz stosu korzysta z CPU Sauti, bez PCM i bez
+przeplatania samplera między PLAY. Niezależny ASAP potwierdza zimny
+punkt wejścia, nie całą tę macierz. Nie dowodzi to jeszcze pełnego
+startu adaptera: pozostają czas całych ramek oczekiwania po INIT,
+wejście przez wektor playera oraz zachowanie ciągłej siatki wywołań.
+
+
+Odbiór etapu: NASM i portable, relokacje INIT=$0500/$0564/$0570,
+łącznie **23 040 przypadków, 73 728 zachowujących PLAY i 42 467 328
+zgodnych porównań bajtów stosu**. Pełna bramka MPT i obserwacja
+oryginalnego ASAP zakończone kodem 0 z sanitizerami. Stare strumienie
+MD1/MD2 zachowują swoje złote wyniki stosu, PCM, reset/seek i EOF.
+Kontrole negatywne odrzuciły pominięcie zwykłego instrumentu 31
+w trybie 0, użycie wektora $FFFF zamiast $D200 oraz dodatkową
+zewnętrzną ramkę przed INIT 5.
+
+Odtworzenie: `make test-atari8-mpt`; zewnętrzny player dodaje
+`MPT_STARTUP_REFERENCE_DIR=/katalog/z/mpt.obx/i/mpt.labels`;
+`PORTABLE=1` wybiera alternatywne jądra. Osobną obserwację ASAP
+uruchamia dotychczasowe `probe_atari8_mpt_asap_startup.py` z katalogiem
+ASAP, katalogiem wyjścia i plikami MD1/MD2 z sidecarami.
+Logi: `build/mpt-startup-stack-audit/mpt-accepted.log`,
+`nasm-{0564,0570}-accepted.log`, `portable-{0500,0564,0570}-accepted.log`,
+`asap-accepted.log`, `negative-{instrument31,init-vector,outer-frame}.log`,
+`inputs.json`, `tools.json`.

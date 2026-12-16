@@ -1,6 +1,5 @@
 #include "atari8_mpt_md1_stack.h"
-#include "atari8_mpt_kernels.h"
-static uint16_t relocated(uint16_t play,unsigned address){return (uint16_t)(play+address-0x503u);}
+#include "atari8_mpt_stack_play.h"
 Atari8MptResult atari8_mpt_md1_stack_open(Atari8MptMd1Stack *s,const uint8_t initial[256],uint8_t sp)
 {return atari8_mpt_stack_seed(s,initial,sp)?ATARI8_MPT_OK:ATARI8_MPT_BAD_FORMAT;}
 Atari8MptResult atari8_mpt_md1_stack_init_call(Atari8MptMd1Stack *s,unsigned cmd,uint16_t init,uint16_t ret)
@@ -41,54 +40,10 @@ Atari8MptResult atari8_mpt_md1_stack_play(Atari8MptMd1Stack *s,
        before->sequence.module->variant!=ATARI8_MPT_MD1||
        (uint32_t)play+0x6cau!=entry->init_address||wrapper>65521u||
        (entry->flags&0x38u)!=0x20u||entry->returned)return ATARI8_MPT_BAD_FORMAT;
-    const Atari8Mpt *module=before->sequence.module;const Atari8MptSequenceFrame *control=&frame->music.control;
-    Atari8MptMd1Stack next=*s;
-    atari8_mpt_stack_word(&next,entry->pc);atari8_mpt_stack_push(&next,(uint8_t)(entry->flags|0x30u));
-    atari8_mpt_stack_push(&next,entry->a);atari8_mpt_stack_push(&next,entry->x);atari8_mpt_stack_push(&next,entry->y);
-    atari8_mpt_stack_word(&next,(uint16_t)(wrapper+8u));
-    if(!control->stopped){
-        if(control->row_decoded)for(int ch=3;ch>=0;--ch){
-            const Atari8MptChannel *old=&before->sequence.channels[ch],*voice=&control->channels[ch];
-            if(old->pattern>=64u||voice->instrument>=32u)return ATARI8_MPT_BAD_FORMAT;
-            if(((uint8_t)(old->skip-1u)&128u)&&module->patterns[old->pattern].data){
-                atari8_mpt_stack_residue(&next,0,relocated(play,0x597));
-                if((control->flags[ch]&ATARI8_MPT_EVENT_NOTE)&&voice->instrument!=31u&&
-                   (frame->live_instruments&(1u<<ch)))
-                    atari8_mpt_stack_residue(&next,2,relocated(play,0x846));
-            }
-        }
-        for(int ch=3;ch>=0;--ch){
-            const Atari8MptChannel *voice=&control->channels[ch];
-            const Atari8MptEnvelopeFrame *env=&frame->music.registers.envelopes[ch];
-            if(voice->instrument>=32u)return ATARI8_MPT_BAD_FORMAT;
-            if(!env->active)continue;
-            Atari8MptFrequency frequency=before->instrument.channels[ch];
-            if(control->flags[ch]&ATARI8_MPT_EVENT_NOTE){
-                Atari8MptSpan span=module->instruments[voice->instrument];
-                if(!span.data||span.data<module->data||(size_t)(span.data-module->data)>module->size||
-                   module->size-(size_t)(span.data-module->data)<34u||!module->frequency_tables)return ATARI8_MPT_BAD_FORMAT;
-                sauti_mpt_note(&frequency,module->frequency_tables,voice->pitch,
-                    (uint16_t)(span.data[32]|((unsigned)span.data[33]<<8)));
-            }
-            if(env->action){
-                if(env->action>7u)return ATARI8_MPT_BAD_FORMAT;
-                atari8_mpt_stack_residue(&next,0,relocated(play,0x6cc));
-                if(env->action==3u)atari8_mpt_stack_residue(&next,2,relocated(play,0x9a0));
-            }else{
-                atari8_mpt_stack_residue(&next,0,relocated(play,0x708));
-                if(frequency.mode>7u)return ATARI8_MPT_BAD_FORMAT;
-                if(!frequency.delay)switch(frequency.mode){
-                case 3:case 5:atari8_mpt_stack_residue(&next,0,relocated(play,0x921));break;
-                case 6:atari8_mpt_stack_residue(&next,0,relocated(play,0x944));break;
-                case 7:atari8_mpt_stack_residue(&next,0,relocated(play,0x951));
-                    atari8_mpt_stack_residue(&next,2,relocated(play,0x9a0));break;
-                default:break;
-                }
-                if(ch<2&&(env->audctl&(ch==0?4u:2u)))atari8_mpt_stack_residue(&next,0,relocated(play,0x5f0));
-            }
-        }
-    }
-    next.sp=s->sp;*s=next;return ATARI8_MPT_OK;
+    Atari8MptStackContext context={entry->pc,entry->a,entry->x,entry->y,entry->flags};
+    return atari8_mpt_stack_project_play(s,&context,&before->sequence,&before->instrument,
+        &frame->music.control,&frame->music.registers,frame->live_instruments,play,wrapper,1);
 }
+
 bool atari8_mpt_md1_stack_read(const Atari8MptMd1Stack *s,uint16_t address,uint8_t *out)
 {return atari8_mpt_stack_read(s,address,out);}

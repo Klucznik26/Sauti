@@ -18,6 +18,16 @@ ANCHOR = '''\tcase ASAPModuleType_MD1:
 OBSERVER = '''\tcase ASAPModuleType_MD1:
 \tcase ASAPModuleType_MD2:
         if (startup_seen < 2) {
+            if (startup_seen == 0) for (int i = 0; i < 256; ++i) {
+                int expected = i == 252 ? ((player + 0x742) & 255)
+                    : i == 253 ? ((player + 0x742) >> 8)
+                    : i == 254 ? 255 : i == 255 ? 209 : 0;
+                if (self->cpu.memory[256 + i] != expected) {
+                    fprintf(stderr, "INIT stack %d: %d != %d\\n", i,
+                        self->cpu.memory[256 + i], expected);
+                    startup_stack_bad = true;
+                }
+            }
             printf("%d %d %d %d %d %d %d\\n", startup_seen,
                 self->cpu.pc, self->cpu.a, self->cpu.s,
                 self->cpu.memory[player + 0x91b], player, self->cpu.cycle);
@@ -52,8 +62,9 @@ int main(int argc, char **argv)
             ASAP_Delete(s); return 5;
         }
     }
+    int result = startup_stack_bad ? 6 : 0;
     ASAP_Delete(s);
-    return 0;
+    return result;
 }
 '''
 
@@ -74,7 +85,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     generated = args.output / 'asap-startup.c'
     generated.write_text(source.replace(ANCHOR, OBSERVER).replace(
-        '#include "asap.h"', '#include "asap.h"\nstatic unsigned startup_seen;') + RUNNER)
+        '#include "asap.h"', '#include "asap.h"\nstatic unsigned startup_seen;\nstatic bool startup_stack_bad;') + RUNNER)
     binary = args.output / 'asap-startup'
     # Original ASAP's sinc setup shifts negative j (j << 10); retain source
     # bytes and disable only shift-base checking for this external TU.
@@ -97,7 +108,8 @@ def main():
                 0, first[5], mode+4, 255, 0, 9) or second[4] != mode:
             raise SystemExit(f'unexpected ASAP startup: {result.stdout}')
         print(f'PASS: original ASAP MD{mode}: first PLAY before INIT {mode+4}, '
-              f'TYPSMP=0, PC=INIT, SP=255, cycle=9; second PLAY mode={mode}')
+              f'TYPSMP=0, PC=INIT, SP=255, cycle=9; second PLAY mode={mode}; '
+              'all 256 cold INIT stack bytes exact')
 
 
 if __name__ == '__main__':
