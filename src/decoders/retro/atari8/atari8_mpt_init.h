@@ -59,4 +59,17 @@ Atari8MptResult atari8_mpt_sampler_init_plan(unsigned command,uint8_t x,
 Atari8MptResult atari8_mpt_sampler_init_queue(Atari8MptPcm *audio,unsigned command,
     uint8_t x,uint16_t init_address,uint64_t entry_cycle,bool refresh,
     Atari8MptSamplerInitFrame *out);
+typedef struct {
+    Atari8MptPcmEvent writes[9];
+    uint64_t return_cycle,end_cycle;
+    unsigned write_count;
+} Atari8MptFramedInitFrame;
+/* Cold framed INIT 0/3/2 entered through the player-base JMP vector.
+ * Own headless ANTIC bus clock, not ASAP's coarser instruction refresh.
+ * Includes native RTS, then parked hardware time to the PAL/NTSC frame end.
+ * entry must be an absolute frame boundary; no CPU, RAM/stack changes,
+ * implicit muting or PCM-origin reset. Queue/output commit together. */
+Atari8MptResult atari8_mpt_framed_init_queue(Atari8MptPcm *audio,unsigned command,
+    uint16_t module_address,uint16_t player_address,uint64_t entry_cycle,bool ntsc,
+    Atari8MptFramedInitFrame *out);
 #endif

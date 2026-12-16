@@ -106,3 +106,37 @@ Atari8MptResult atari8_mpt_sampler_init_queue(Atari8MptPcm *audio,unsigned comma
     if(r!=ATARI8_MPT_OK)return r;
     *audio=next;*out=frame;return ATARI8_MPT_OK;
 }
+Atari8MptResult atari8_mpt_framed_init_queue(Atari8MptPcm *audio,unsigned command,
+    uint16_t module,uint16_t player,uint64_t entry,bool ntsc,Atari8MptFramedInitFrame *out)
+{
+    if(!audio||!out||entry<audio->cycle||player<0x200u||
+       (uint32_t)player+0x920u>0xd000u)return ATARI8_MPT_BAD_FORMAT;
+    uint64_t period=(ntsc?262u:312u)*114u;
+    if(entry%period)return ATARI8_MPT_BAD_FORMAT;
+    if(command!=0&&command!=2&&command!=3)return ATARI8_MPT_UNSUPPORTED;
+    if(entry>UINT64_MAX-period)return ATARI8_MPT_LIMIT;
+    uint16_t init=(uint16_t)(player+0x6cdu);
+    Atari8MptFramedInitFrame frame={0};uint64_t raw_end;
+    if(command==3){
+        Atari8MptSamplerInitFrame raw;
+        Atari8MptResult r=atari8_mpt_sampler_init_plan(3,0,init,0,false,&raw);
+        if(r!=ATARI8_MPT_OK)return r;
+        raw_end=raw.end_cycle;
+    }else{
+        Atari8MptInitFrame raw;
+        Atari8MptResult r=atari8_mpt_init_plan(command,module,init,0,&raw);
+        if(r!=ATARI8_MPT_OK)return r;
+        frame.write_count=9;raw_end=raw.end_cycle;
+        for(unsigned i=0;i<9;++i){
+            frame.writes[i]=raw.writes[i];
+            frame.writes[i].cycle=entry+sauti_atari8_cpu_clocks(0,(uint32_t)raw.writes[i].cycle+3u);
+        }
+    }
+    frame.return_cycle=entry+sauti_atari8_cpu_clocks(0,(uint32_t)raw_end+3u);
+    frame.end_cycle=entry+period;
+    if(frame.return_cycle>frame.end_cycle)return ATARI8_MPT_UNSUPPORTED;
+    Atari8MptPcm next=*audio;
+    Atari8MptResult r=atari8_mpt_pcm_queue(&next,frame.writes,frame.write_count,frame.end_cycle);
+    if(r!=ATARI8_MPT_OK)return r;
+    *audio=next;*out=frame;return ATARI8_MPT_OK;
+}

@@ -4945,3 +4945,86 @@ Logi: `build/mpt-startup-stack-audit/mpt-accepted.log`,
 `nasm-{0564,0570}-accepted.log`, `portable-{0500,0564,0570}-accepted.log`,
 `asap-accepted.log`, `negative-{instrument31,init-vector,outer-frame}.log`,
 `inputs.json`, `tools.json`.
+
+
+## Ramkowy prefiks sprzętu i początek PCM — 2026-12-16
+
+<span style="color: #006A4E;">ukończone — prywatna kompozycja zimnego
+INIT 0/3/2 z pełnym oczekiwaniem ramek, pamięcią, sprzętem, świeżym
+początkiem PCM i kontekstem pending INIT. Ciągła siatka samplera oraz
+przełączenie publicznych adapterów nadal otwarte.</span>
+
+`atari8_mpt_startup_prefix_open` zwraca stan **przed pierwszym PLAY**:
+połączony silnik trybu 0, zegar, rezydent, stronę zerową, stos i POKEY,
+a także PC/A/X/Y/P pending INIT 5/6 oraz czas pierwszego dopuszczenia
+wrappera. Kopiuje zimny rezydent i znane obrazy pamięci; pożycza
+sparsowany moduł. Adres i format banku są jawne, a jego ładowanie
+i wiązanie pozostają zadaniem właściciela strumienia. Konstruktor
+odrzuca kolizję modułu z niezmodyfikowanym playerem i obszary poza
+zadeklarowaną RAM $0200–$CFFF; warstwa ładowania może wcześniej
+przenieść moduł. Brak alokacji, błędy pozostawiają wynik bez zmian.
+
+Nowa `atari8_mpt_framed_init_queue` uwzględnia wejście przez wektor
+JMP playera, właściwy INIT, RTS oraz zaparkowany czas sprzętu do
+końca całej ramki. Zimny prefiks wykonuje kolejno 0/3/2: PAL daje
+3×35 568 cykli, NTSC 3×29 868. Dotychczasowe planery bez oczekiwania
+ramek zachowują swoje kontrakty i pozostają w starych profilach.
+
+Po tej inicjalizacji sprzęt jest już przesunięty o trzy ramki,
+lecz integrator użytkowego PCM jest świeży: pozycja i faza próbek
+zaczynają się od zera. Próbki INIT są odrzucone. Samo odrzucenie
+buforów przy zachowaniu starej fazy integratora dawałoby inny początek
+strumienia. Obserwacja oryginalnego ASAP potwierdza trzy ramki CPU
+przy nadal zerowym `sampleOffset` przed pierwszym PLAY.
+
+Pierwszy wrapper jest dopuszczany w cyklu 9 kolejnej ramki. Jego
+pending kontekst ma A=5/6, X według D8/D15, SP=$FF, **Y=2** oraz
+zachowane V z INIT 0; pozostałe flagi to U, z C/I/D/Z/N wyzerowanymi.
+V wynika z drugiego ADC w INIT 0, przed przejęciem rejestrów przez hosta.
+Dotychczasowe testy INIT 5/6 miały jawne Y=0, co nie opisywało tego
+konkretnego wejścia ASAP. Nowa funkcja rezydenta z jawnym Y zachowuje
+zapisany bajt 2; stary interfejs nadal oznacza Y=0. Oryginalny ASAP
+potwierdza Y=2 na pierwszym wejściu i zapisany Y=2 po aktywacji samplera.
+
+**Dwa poziomy czasowania:** granice ramek i pierwsze dopuszczenie
+hosta pochodzą z ASAP. Krawędzie instrukcji i zapisów używają własnego
+modelu ANTIC Sauti (sloty refresh 25,29,…,57), a nie zgrubnego dodawania
+9 cykli przez ASAP przy zdarzeniu linii. Nie przedstawiamy tych dwóch
+modeli jako identycznych co do każdej krawędzi ani PCM jako bitowo
+zgodnego z rendererem ASAP.
+
+Nowy wzorzec wykonuje oryginalne MPT na CPU/POKEY Sauti: trzy pełne
+INIT z parkowaniem, zerowanie fazy użytkowego integratora, pierwszy
+zachowujący PLAY i pending INIT 5/6 do J7/K2. Porównuje czasy RTS,
+każdy zapis POKEY, PCM, cały stan sprzętu/integratora oraz wszystkie
+znane bajty rezydenta, strony zerowej i stosu. Nie importuje stanu
+sprzętu ani rejestrów CPU do konstruktora. Macierz podstawowa ma
+288 przypadków: MD1/D8, MD1/D15, MD2/D8; PAL/NTSC; 8/44,1/192 kHz;
+pozycje 0/1 i osiem przesunięć adresu modułu obejmujących obie strony
+granic ADC i stron pamięci. Sprawdza też STOP jako pierwszy PLAY.
+Konstruktor produktu zatrzymuje się przed tym PLAY; dalsze przejście
+jest na tym etapie składane w teście z istniejących komponentów.
+
+Pozostaje produkcyjne połączenie pierwszego PLAY i INIT samplera
+z wykonawcą instrukcji oraz zakotwiczenie kolejnych dopuszczeń do
+właściwej siatki. Publiczne adaptery nadal używają swoich jawnych
+poprzednich profili; ten etap nie promuje nowego domyślnego odtwarzania.
+
+
+Odbiór etapu: NASM i portable, relokacje playera $0500/$0564/$0570,
+łącznie **1728 konfiguracji, 90 768 identycznych początkowych ramek PCM
+i 14 764 032 zgodne porównania znanych bajtów pamięci**. Dotyczy to
+prefiksu i pierwszego PLAY/INIT samplera, z dużą częścią ciszy INIT/STOP,
+a nie odbioru całych utworów. Cała dotychczasowa bramka MPT i niezależna
+obserwacja oryginalnego ASAP zakończone kodem 0 z sanitizerami.
+Kontrole negatywne wykryły zachowanie starej fazy PCM z INIT,
+zgubienie Y=2, pominięcie JMP wektora oraz pominięcie pełnego oczekiwania
+ramkowego. Stare wywołania INIT i domyślne profile zachowują zachowanie.
+
+Odtworzenie: `make test-atari8-mpt`; zewnętrzny player dodaje
+`MPT_STARTUP_REFERENCE_DIR=/katalog/z/mpt.obx/i/mpt.labels`;
+`PORTABLE=1` wybiera alternatywne jądra. Logi i identyfikatory wejść:
+`build/mpt-framed-init-audit/mpt-accepted.log`,
+`nasm-{0564,0570}-accepted.log`, `portable-{0500,0564,0570}-accepted.log`,
+`asap-accepted.log`, `negative-{pcm-origin,pending-y,vector-jmp,frame-wait}.log`,
+`inputs.json`, `tools.json`.

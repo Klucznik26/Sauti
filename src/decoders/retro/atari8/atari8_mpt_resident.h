@@ -27,6 +27,10 @@ Atari8MptResult atari8_mpt_resident_mode0_play(Atari8MptResident *s,
  * stack, CPU or audio. A failed operation preserves every byte. */
 Atari8MptResult atari8_mpt_resident_mode0_sampler_init(Atari8MptResident *s,
     unsigned command,uint8_t x);
+/* Same physical transition with explicit saved Y (ASAP retains Y=2 from
+ * INIT 2). The legacy entry above keeps its declared Y=0 contract. */
+Atari8MptResult atari8_mpt_resident_mode0_sampler_init_regs(Atari8MptResident *s,
+    unsigned command,uint8_t x,uint8_t y);
 /* Successful completed PLAY only. live describes the actual instrument
  * pointers, independently of sequence selection (MD1 sample ownership).
  * Objects must be disjoint; errors preserve the resident image. */

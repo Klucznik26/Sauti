@@ -40,14 +40,14 @@ Atari8MptResult atari8_mpt_resident_open(Atari8MptResident *s,
 Atari8MptResult atari8_mpt_resident_open_mode0(Atari8MptResident *s,
     const uint8_t *cold,size_t size,uint16_t play,const Atari8MptSequence *fresh)
 {return resident_open(s,cold,size,play,fresh,false,true);}
-Atari8MptResult atari8_mpt_resident_mode0_sampler_init(Atari8MptResident *s,
-    unsigned command,uint8_t x)
+Atari8MptResult atari8_mpt_resident_mode0_sampler_init_regs(Atari8MptResident *s,
+    unsigned command,uint8_t x,uint8_t y)
 {
     if(!s||!s->address||(uint32_t)s->address+ATARI8_MPT_RESIDENT_SIZE>0xd000u||
        s->bytes[0x91b]!=0)return ATARI8_MPT_BAD_FORMAT;
     if(command!=5&&command!=6)return ATARI8_MPT_UNSUPPORTED;
     Atari8MptResident next=*s;
-    put(&next,0x732,x);put(&next,0x736,0);
+    put(&next,0x732,x);put(&next,0x736,y);
     word(&next,0xbe3,relocated(&next,command==5?0xcee:0xd08));
     if(command==5){
         const uint8_t nops[]={0xea,0xea,0xea},wsync[]={0x8d,0x0a,0xd4};
@@ -61,6 +61,9 @@ Atari8MptResult atari8_mpt_resident_mode0_sampler_init(Atari8MptResident *s,
     }
     *s=next;return ATARI8_MPT_OK;
 }
+Atari8MptResult atari8_mpt_resident_mode0_sampler_init(Atari8MptResident *s,
+    unsigned command,uint8_t x)
+{return atari8_mpt_resident_mode0_sampler_init_regs(s,command,x,0);}
 static Atari8MptResult resident_play(Atari8MptResident *s,
     const Atari8MptSequence *before,const Atari8MptInstrument *before_instrument,
     const Atari8MptSequence *after,const Atari8MptInstrument *after_instrument,
