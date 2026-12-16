@@ -39,9 +39,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('encoder', type=Path)
     parser.add_argument('decoder_test', type=Path)
+    parser.add_argument('--stream-test', type=Path)
     args = parser.parse_args()
     encoder, decoder = args.encoder.resolve(), args.decoder_test.resolve()
     cases = 0
+    pcm_cases = 0
     with tempfile.TemporaryDirectory(prefix='sauti-lzss16-oracle-') as name:
         root = Path(name)
         for bits, flag in ((8, '-8'), (12, '-2'), (16, '-6')):
@@ -59,7 +61,15 @@ def main():
                                 result = subprocess.run([str(x) for x in command], capture_output=True, text=True)
                                 if result.returncode:
                                     raise SystemExit(f'bits={bits} legacy={legacy} exact={exact} count={count} pattern={pattern}: {result.stderr}')
+                            if args.stream_test and count in (9, 257, 800) and pattern in (0, 1, 3, 4):
+                                command = [str(args.stream_test.resolve()), str(packed), str(raw), str(bits), 'legacy' if legacy else 'current']
+                                result = subprocess.run(command, capture_output=True, text=True)
+                                if result.returncode:
+                                    raise SystemExit(f'PCM bits={bits} legacy={legacy} exact={exact} count={count} pattern={pattern}: {result.stderr}')
+                                pcm_cases += 2  # PAL and NTSC in the C probe.
                             cases += 1
+    if args.stream_test:
+        print(f'PASS: {pcm_cases} external compressed PCM profiles, PAL/NTSC at 8 kHz, FASTPLAY 1, one-byte input, reset/seek/EOF')
     print(f'PASS: {cases} current/legacy LZSS8/12/16 compressor comparisons, exact registers and EOF')
 
 

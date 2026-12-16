@@ -55,6 +55,6 @@ mkdir -p "$out"
 "$out/host"
 "$out/stream"
 if [ -n "${LZSS_SAP_ENCODER:-}" ]; then
-    "${PYTHON:-python3}" tests/probe_atari8_lzss16.py "$LZSS_SAP_ENCODER" "$out/lzss16"
+    "${PYTHON:-python3}" tests/probe_atari8_lzss16.py "$LZSS_SAP_ENCODER" "$out/lzss16" --stream-test "$out/stream"
 fi
 printf '%s\n' 'PASS: self-contained LZSS POKEY regression suite'

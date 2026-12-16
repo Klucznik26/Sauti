@@ -178,5 +178,45 @@ static void stream_public_host(void)
 int64_t MAKTABASAUTI_CALL lzss_test_io_read(void *u,void *bytes,size_t n){return input_read(u,NULL,bytes,n);}
 int64_t MAKTABASAUTI_CALL lzss_test_io_seek(void *u,int64_t p,int w){return input_seek(u,NULL,p,w);}
 void MAKTABASAUTI_CALL lzss_test_io_close(void *u){++((Input *)u)->closes;}
-int main(void)
-{small_profiles();incremental_and_failures();stream_public_host();puts("PASS: public streaming LZSS profiles/current/legacy, unknown nonseekable input, loop/seek/reset and bounded storage");return 0;}
+static uint8_t *external_file(const char *path,size_t *size)
+{
+    FILE *f=fopen(path,"rb");CHECK(f&&!fseek(f,0,SEEK_END));long n=ftell(f);CHECK(n>0&&n<=8*1024*1024&&!fseek(f,0,SEEK_SET));
+    uint8_t *p=malloc((size_t)n);CHECK(p&&fread(p,1,(size_t)n,f)==(size_t)n&&!fclose(f));*size=(size_t)n;return p;
+}
+static void external_pcm(const char *packed_path,const char *raw_path,unsigned bits,bool legacy)
+{
+    size_t bytes,raw_size;uint8_t *packed=external_file(packed_path,&bytes),*raw=external_file(raw_path,&raw_size);
+    CHECK(raw_size%9u==0&&raw_size/9u<=1000000u);char frames_text[32];snprintf(frames_text,sizeof frames_text,"%zu",raw_size/9u);
+    const char *profile=bits==8?"lzss8":bits==12?"lzss12":"lzss16";CHECK(bits==8||bits==12||bits==16);
+    for(unsigned ntsc=0;ntsc<2;++ntsc){
+        uint8_t *sap=malloc(raw_size+128u);CHECK(sap);size_t header=(size_t)sprintf((char *)sap,"SAP\r\nTYPE R\r\n%sFASTPLAY 1\r\n\r\n",ntsc?"NTSC\r\n":"");memcpy(sap+header,raw,raw_size);
+        Atari8Sapr reference;CHECK(atari8_sapr_open(&reference,sap,header+raw_size,8000)==ATARI8_SAPR_OK);
+        CHECK(reference.total_frames<=SIZE_MAX/sizeof(int16_t));size_t length=(size_t)reference.total_frames;
+        int16_t *baseline=malloc((length?length:1)*sizeof *baseline);CHECK(baseline);size_t count=0;
+        for(;;){int16_t frame[2];Atari8SaprResult result=atari8_sapr_next(&reference,frame);if(result==ATARI8_SAPR_EOF)break;CHECK(result==ATARI8_SAPR_OK&&count<length);baseline[count++]=frame[0];}CHECK(count==length);
+        maktabasauti_option_t opts[]={{"lzss.profile",profile},{"lzss.clock",ntsc?"ntsc":"pal"},{"lzss.version",legacy?"legacy":"current"},{"sample_rate","8000"},{"lzss.fastplay","1"},{"lzss.frames",frames_text}};
+        Input input={0};input.base.data=packed;input.base.size=bytes;input.base.options=opts;input.base.count=6;
+        input.available=bytes;input.eof=true;input.chunk=1;input.seekable=true;
+        maktabasauti_host_t host=stream_host(&input);maktabasauti_stream_info_t info;void *state=NULL;const maktabasauti_codec_t *codec=&maktabasauti_lzss_stream_desc;
+        CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK&&info.total_frames==length);
+        int16_t pcm[37];size_t at=0,n;maktabasauti_result_t result;
+        do{result=codec->read(state,pcm,37,&n);CHECK(at+n<=length&&!memcmp(pcm,baseline+at,n*sizeof *pcm));at+=n;}while(result==MAKTABASAUTI_OK);
+        CHECK(result==MAKTABASAUTI_EOF&&at==length);
+        const size_t targets[]={0,length/2,length?length-1:0,length};
+        for(unsigned j=0;j<sizeof targets/sizeof targets[0];++j){uint64_t actual=999;
+            CHECK(codec->seek(state,targets[j],MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK&&actual==targets[j]);
+            size_t expected=length-targets[j];if(expected>37)expected=37;
+            result=codec->read(state,pcm,37,&n);CHECK(n==expected&&!memcmp(pcm,baseline+targets[j],n*sizeof *pcm)&&result==(expected?MAKTABASAUTI_OK:MAKTABASAUTI_EOF));
+        }
+        uint64_t actual=999;CHECK(codec->seek(state,length+1,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_E_OUT_OF_RANGE&&actual==999);
+        CHECK(codec->reset(state)==MAKTABASAUTI_OK);size_t expected=length>37?37:length;
+        result=codec->read(state,pcm,37,&n);CHECK(n==expected&&!memcmp(pcm,baseline,n*sizeof *pcm)&&result==(expected?MAKTABASAUTI_OK:MAKTABASAUTI_EOF));
+        CHECK(input.base.attempts==1&&!input.maps);codec->close(state);CHECK(input.base.allocs==input.base.frees);free(baseline);free(sap);
+    }
+    free(raw);free(packed);puts("PASS: external LZSS compressed stream PCM: PAL/NTSC, exact SAP-R samples/EOF, one-byte reads, reset/seek/failed seek and fixed allocation");
+}
+int main(int argc,char **argv)
+{
+    if(argc==5){external_pcm(argv[1],argv[2],(unsigned)atoi(argv[3]),!strcmp(argv[4],"legacy"));return 0;}
+    CHECK(argc==1);small_profiles();incremental_and_failures();stream_public_host();puts("PASS: public streaming LZSS profiles/current/legacy, unknown nonseekable input, loop/seek/reset and bounded storage");return 0;
+}

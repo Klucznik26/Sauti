@@ -8427,3 +8427,52 @@ for bounded or full-header-TIME playback. Artifacts under
 `selected-15s.log`, `omen-full.log`, `pcm-report.json`,
 `native-omen-entry.tsv`, `negative-{order,level,reference}.log`, and
 `inputs.json`. The five-family goal is still active.
+
+
+## External LZSS compressed-stream PCM oracle (2026-12-16)
+
+<span style="color: #006A4E;">Added an optional end-to-end compressed
+input/PCM/seek oracle using a separately built dmsc/lzss-sap encoder.</span>
+No production source, default selection, format family or public ABI changed.
+The existing external register oracle can now also invoke the owning stream
+probe with `--stream-test`. `LZSS_SAP_ENCODER=/path/to/lzss sh tests/run_atari8_lzss_tests.sh`
+enables both checks; without that variable, the self-contained gate retains
+its previous behavior. No encoder source/binary or music is bundled.
+
+The external compressor generates LZSS8/12/16, current/legacy, normal/exact
+(-e) streams from canonical synthetic SAP-R register data. In addition to
+checking every decompressed register and EOF, selected 9/257/800-row cases
+are decoded through the streaming codec descriptor with one-byte input
+reads. Constant, periodic, random and mixed patterns exercise copy/literal
+transitions and history-ring wrapping. Each case renders PAL and NTSC at
+8 kHz, FASTPLAY 1; exact frame counts are supplied for both encoder modes.
+The reference PCM comes from the original uncompressed SAP-R rows through
+Sauti's existing SAP-R renderer. The independent evidence concerns the
+compressed representation: this is **not** an independent POKEY analog or
+ASAP waveform oracle. Earlier hardware/PCM fidelity limitations remain.
+
+The probe compares all PCM and tests reset, middle/last-frame/exact-end seek,
+failed beyond-end seek, the final partial read and EOF. It verifies one
+fixed owning allocation and no mapping/full compressed-input copy. A final
+nonempty read returns OK according to the existing streaming contract; EOF
+appears on the next empty read. The new test initially expected EOF with the
+partial prefix and was corrected to this established contract; no playback
+change was necessary. Existing WOULD_BLOCK/I/O rollback and unknown-length
+cases remain in the ordinary self-contained gate.
+
+Acceptance: the complete LZSS gate passes ASan/UBSan/LeakSanitizer,
+including **300 external register/EOF comparisons and 288 compressed-stream
+PCM/seek configurations**. The latter cover six wire profiles, both encoder
+termination modes, three lengths, four data patterns and two clocks. Removing
+the correct renderer clock is rejected at the PCM-length guard by the new
+oracle (negative control with ASan/UBSan and leak checking disabled).
+No other family gates were repeated for this test-only change; production
+sources are unchanged from their previous acceptance.
+
+External reference: dmsc/lzss-sap revision
+`64d3542163a52899c1f4d3a23185f3f5395b7e92`, `src/lzss.c` SHA256
+`4a5cb226a4510f690f737691276d4686a969b37c5a394d2506ed6499aaf7c6c1`.
+Artifacts: `build/lzss-external-pcm-audit/accepted.log`,
+`negative-clock.log`, `inputs.json`, `tools.json`. External tools and generated
+data remain outside versioned library resources. No full-real-song,
+subsong-discovery or new container-framing claim is made by this matrix.
