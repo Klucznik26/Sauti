@@ -5389,3 +5389,107 @@ Logi: `build/mpt-framed-song-audit/mpt-accepted.log`,
 `unmapped.log`, `negative-ram-refusal.log`, `inputs.json`, `tools.json`.
 Artefakty odbioru oraz oryginalne zewnętrzne zasoby pozostają poza
 wersjonowanymi danymi biblioteki.
+
+## Jawny ramkowy rozruch MD1/MD2 w SDK — 2026-12-17
+
+<span style="color: #006A4E;">ukończone — publiczne adaptery MD1/MD2
+udostępniają opcjonalny rozruch ramkowy, bez zmiany ABI i domyślnego
+profilu legacy; macierz PCM, reset/seek/STOP i pełna regresja MPT
+przeszły ASan/UBSan/LSan.</span>
+
+Adaptery `md1-experimental` i `md2-experimental` udostępniają sprawdzony
+prywatny rozruch przez **`mpt.startup=framed`**. Dotyczy to MD1 z D8/D15
+oraz MD2 z D8. Nadal trzeba dostarczyć zimny rezydent oryginalnego MPT 2.4,
+bank, adres PLAY i okres w liniach. Nie dołączamy binarnego playera,
+nie dodajemy automatycznego wykrywania profilu, wyszukiwania banków ani
+rejestracji domyślnej. Wzorcowy kod playera i dwa przykłady utworów
+pochodzą z przypiętego ASAP `466f96690aefeb09e51706b793f62a16f87644f0`.
+
+| Wybór | Wymagania zasobów | Zachowanie |
+| --- | --- | --- |
+| Brak opcji lub `mpt.startup=legacy` | Dotychczasowy wrapper: 15 bajtów od co najmniej $0200, przed bazą playera PLAY−3; jawne opóźnienie pierwszego PLAY | Dotychczasowy profil od wejścia samplera, z jego kontraktem pamięci i siatki |
+| `mpt.startup=framed` | Wrapper $D200, first_play_delay=0, jawny okres scanlines | INIT 0/3/2 po pełnej ramce, zachowujący pierwszy PLAY i INIT 5/6; PCM od nowego początku po trzech ramkach; dalsze PLAY zakotwiczone w początku ramki |
+| Inna wartość lub niespójny wrapper/opóźnienie | — | INVALID_ARGUMENT, bez otwartego strumienia |
+
+**Rozmiar struktur zasobów, funkcje i numer ABI nie zmieniają się.**
+Pole tekstowej opcji korzysta z istniejącego mechanizmu SDK. Walidacja
+zasobów przy tworzeniu deskryptora dopuszcza teraz także $D200/zerowe
+opóźnienie; otwarcie sprawdza jego zgodność z wybranym profilem. Samo
+utworzenie deskryptora z nowymi zasobami nie włącza rozruchu ramkowego.
+Dotychczasowe zasoby bez nowej opcji zachowują poprzednie działanie.
+
+Właściciel nadal kopiuje moduł, bank, rezydent, tabele i opcjonalne 236
+bajtów niskiej RAM. Reset/seek nie potrzebują ponownego dostępu do
+oryginalnych zasobów. Ramkowy profil wykorzystuje istniejące projekcje
+strony zerowej, stosu i rezydenta; nietknięta RAM $0200–$CFFF jest jawnie
+zerowa po sprawdzeniu załadowanych obrazów i projekcji. Nie alokuje to
+osobnego bufora 64 KiB. I/O nie jest częścią tej zerowej RAM. Pierwsza
+kolejka PCM pozostaje do odczytu, także gdy pierwszy PLAY zatrzymuje
+utwór; naturalny STOP kończy się przed RTS bez zewnętrznej ramki stosu.
+
+Limit PLAY pozostaje ograniczeniem pracy, **nie długością ani EOF**.
+Adapter zwraca przy nim istniejący UNSUPPORTED_FEATURE i komunikat
+`PLAY call limit reached`, także z poprawnymi ramkami przed błędem.
+SDK zapamiętuje ten błąd. Seek, który ponownie przekroczy limit, zachowuje
+pozycję i nie zapisuje actual, lecz pozostawia SDK w stanie błędu do
+udanego seek/reset. OUT_OF_RANGE, np. przekroczenie limitu czasu seek,
+pozostaje nielepki; można kontynuować od poprzedniej pozycji. Testy
+rozróżniają te ścieżki zamiast traktować LIMIT jako zwykły EOF.
+
+Nowa odmiana `probe_atari8_mpt_framed_reference --public-owned` otwiera
+strumień przez SDK i prywatny rejestr aplikacji. Porównuje cały nieliniowo
+miksowany PCM z oryginalnymi instrukcjami playera wykonywanymi przez CPU
+Sauti. Sprawdza trzy profile banku/samplera, PAL/NTSC, dwa położenia
+modułu i dwie pozycje startowe, w tym STOP na pierwszym PLAY. Po otwarciu
+nadpisuje moduł, bank, rezydent i struktury zasobów. Obejmuje reset,
+wycinki seek, ostatnią ramkę, dokładny EOF, odmowę seek za końcem i
+ponowny odczyt EOF. Jednostkowe testy adapterów sprawdzają też wybór
+profilu i odmowę czterech kolejnych alokacji bez wycieków. Istniejące
+porównania PCM legacy obejmują zarówno brak opcji, jak i jawne `legacy`.
+
+`probe_atari8_mpt_framed_song --public` obejmuje `barymag.md1`/D15
+oraz `spirit1.md2`/D8, PAL/NTSC i 8/48 kHz, po 128 PLAY. Przechodzi
+przez SDK i rejestr, porównuje cały nieliniowy PCM prefiksu, reset,
+seek oraz lepkie błędy limitu i odzyskanie po udanym seek. Poprzedni
+prywatny wariant z liniowym miksem pozostaje osobną regresją.
+**To nadal wzorzec oryginalnych instrukcji na CPU/POKEY Sauti, nie dowód
+bitowej zgodności z osobnym rendererem ani planerem zdarzeń ASAP.**
+Odbiór nie deklaruje pełnych utworów, ich długości ani odkrywania
+podutworów. Obowiązują wcześniejsze ograniczenia profilu MPT 2.4.
+
+Odtworzenie podstawowego odbioru:
+`MPT_STARTUP_REFERENCE_DIR=/katalog/z/playerem`
+`MPT_FRAMED_SONG_DIR=/katalog/asap/examples sh tests/run_atari8_mpt_tests.sh`.
+Dla alternatywnych jąder: `PORTABLE=1` oraz
+`sh tests/run_atari8_mpt_startup_tests.sh` z tymi samymi zmiennymi.
+Bez jawnych katalogów zewnętrzne porównania pozostają opcjonalne;
+jednostkowe testy adapterów i rozruchu działają bez tych zasobów.
+
+Macierz publicznego profilu: NASM i portable, relokacje playera
+$0500/$0564/$0570, ASan/UBSan/LSan:
+
+| Zestaw | Konfiguracje | Identyczne ramki PCM |
+| --- | ---: | ---: |
+| Syntetyczne MD1/D8, MD1/D15, MD2/D8 do STOP lub STOP na pierwszym PLAY | 144 | 170 172 |
+| Rzeczywiste prefiksy dwóch plików, po 128 PLAY | 48 | 3 160 560 |
+
+Syntetyczny licznik obejmuje dodatkowo 1152 kolejnych zachowujących
+callbacków PLAY (bez pierwszych PLAY rozruchu). Rzeczywisty wzorzec
+wykonał 6144 PLAY i 47 999 772 granice samplera. Liczby nie doliczają
+odtworzeń na potrzeby reset/seek. Cała macierz zakończyła się kodem 0.
+Kontrola negatywna wyłączająca przekazanie `framed_startup` z adapterów
+została wykryta osobno przez publiczny test MD1 i MD2 (obie odmowy
+otwarcia; ASan/UBSan, bez LSan).
+
+Artefakty w `build/md-public-framed-audit/`: `mpt-accepted.log`,
+`portable-accepted.log`, `{nasm,portable}-{0564,0570}-accepted.log`,
+`{nasm,portable}-song-{0564,0570}-accepted.log`, `negative-results.json`,
+`source-inputs.json`, `tools.json`, `totals.json`. Zawierają także hashe
+zewnętrznych playerów, źródeł ASAP i dwóch zestawów moduł/bank.
+Źródła, testy i wzorce pozostały zamrożone podczas odbioru.
+
+Pełna bramka `tests/run_atari8_mpt_tests.sh` również zakończyła się
+kodem 0 pod ASan/UBSan/LSan, w tym dotychczasowe MPT/MPD, MD1/MD2,
+wykonawcy, pamięć, PCM, reset/seek, limity i profile legacy. Odbiór
+portable obejmował pełny skrypt rozruchu oraz dodatkowe relokacje
+publicznego profilu, nie ponowne wykonanie całej bramki MPT.

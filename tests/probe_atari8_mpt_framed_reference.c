@@ -12,12 +12,14 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_md1_stream.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_md2_stream.h"
 #include "mpt_startup_fixture.h"
+#include "maktabasauti/maktabasauti_md1.h"
+#include "maktabasauti/maktabasauti_md2.h"
 #include <stdio.h>
 #include <stdlib.h>
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
 enum {INIT,PLAY,J7,K2,IDLE,BASS_LO,BASS_HI,COUNT};
 static const char *const names[]={"INIT","PLAY","J7","K2","RESSMP","BSFRQL","BSFRQH"};
-static bool periodic,to_stop,owned,collect;static int16_t golden[8192][2];static size_t golden_count;static uint64_t callbacks,sample_writes,stops,tail_instructions;
+static bool periodic,to_stop,owned,collect,public_target;static int16_t golden[8192][2];static size_t golden_count;static uint64_t callbacks,sample_writes,stops,tail_instructions;
 static unsigned sym[COUNT],cases;static uint64_t pcm_frames,byte_checks,instructions,music_rts;
 typedef struct {Atari8MptPcmEvent events[16];unsigned count;int16_t pcm[8192][2];size_t n;} Trace;
 static unsigned word(const uint8_t *p){return p[0]|(unsigned)p[1]<<8;}
@@ -269,17 +271,52 @@ static void owning_stream(Atari8Mpt *module,Atari8MptBank *bank,uint8_t *cold,
     CHECK(a.calls==3&&a.live==3);
     if(s.md1)atari8_mpt_md1_stream_close(s.md1);else atari8_mpt_md2_stream_close(s.md2);CHECK(!a.live);
 }
+static void public_stream(Atari8Mpt *module,const Atari8MptBank *bank,uint8_t *cold,
+    uint8_t *music,uint8_t *bytes,unsigned profile,bool ntsc,unsigned position)
+{
+    size_t bank_size=32u+bank->trailing_bytes;for(unsigned i=0;i<bank->count;++i)bank_size+=bank->samples[i].size;
+    maktabasauti_md1_resources_t r1={sizeof r1,cold,ATARI8_MPT_RESIDENT_SIZE,bytes,bank_size,NULL,0,(uint16_t)sym[PLAY],0xd200,ntsc?262:312,0,profile==1?15:8};
+    maktabasauti_md2_resources_t r2={sizeof r2,cold,ATARI8_MPT_RESIDENT_SIZE,bytes,bank_size,NULL,0,(uint16_t)sym[PLAY],0xd200,ntsc?262:312,0};
+    maktabasauti_codec_t codec;
+    CHECK((profile!=2?maktabasauti_md1_codec_init(&codec,&r1):maktabasauti_md2_codec_init(&codec,&r2))==MAKTABASAUTI_OK);
+    maktabasauti_registry_t *registry=NULL;CHECK(maktabasauti_registry_create(NULL,&registry)==MAKTABASAUTI_OK&&maktabasauti_registry_add(registry,&codec)==MAKTABASAUTI_OK);
+    char pos[8];snprintf(pos,sizeof pos,"%u",position);
+    maktabasauti_option_t options[]={{"mpt.clock",ntsc?"ntsc":"pal"},{"sample_rate","8000"},{"mpt.call_limit","100"},{"mpt.start_position",pos},{"mpt.startup","framed"}};
+    maktabasauti_open_params_t params={0};params.struct_size=sizeof params;params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.registry=registry;params.codec=profile!=2?"md1-experimental":"md2-experimental";params.options=options;params.option_count=5;
+    CHECK(maktabasauti_io_from_memory(module->data,module->size,NULL,&params.io)==MAKTABASAUTI_OK);
+    maktabasauti_decoder_t *decoder=NULL;CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    memset(music,0xcc,4096);memset(bytes,0xcc,8224);memset(cold,0xcc,ATARI8_MPT_RESIDENT_SIZE);memset(&r1,0,sizeof r1);memset(&r2,0,sizeof r2);
+    maktabasauti_stream_info_t info={0};info.struct_size=sizeof info;
+    CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK&&info.channels==1&&info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH);
+    int16_t pcm[37];size_t at=0,n;maktabasauti_result_t result;
+    do{result=maktabasauti_decoder_read(decoder,pcm,37,MAKTABASAUTI_FORMAT_S16,&n);CHECK(at+n<=golden_count);
+        for(size_t j=0;j<n;++j)CHECK(pcm[j]==golden[at+j][0]);
+        at+=n;
+    }while(result==MAKTABASAUTI_OK);
+    CHECK(result==MAKTABASAUTI_EOF&&at==golden_count);
+    CHECK(maktabasauti_decoder_reset(decoder)==MAKTABASAUTI_OK);
+    const size_t targets[]={0,1,golden_count/2,golden_count-1,golden_count};
+    for(unsigned i=0;i<sizeof targets/sizeof targets[0];++i){uint64_t actual=999;
+        CHECK(maktabasauti_decoder_seek(decoder,targets[i],MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK&&actual==targets[i]);
+        result=maktabasauti_decoder_read(decoder,pcm,37,MAKTABASAUTI_FORMAT_S16,&n);size_t count=golden_count-targets[i];if(count>37)count=37;
+        CHECK(n==count&&result==(count?MAKTABASAUTI_OK:MAKTABASAUTI_EOF));for(size_t j=0;j<n;++j)CHECK(pcm[j]==golden[targets[i]+j][0]);
+    }
+    uint64_t actual=999;CHECK(maktabasauti_decoder_seek(decoder,golden_count+1,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_E_OUT_OF_RANGE&&actual==999);
+    CHECK(maktabasauti_decoder_read(decoder,pcm,1,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_EOF&&!n);
+    maktabasauti_decoder_close(decoder);maktabasauti_registry_destroy(registry);
+}
 static void run(const uint8_t *code,size_t size,unsigned profile,unsigned low,unsigned position,bool ntsc,unsigned rate)
 {
     golden_count=0;uint8_t music[4096];size_t length=mpt_startup_music(music);rebase(music,low);Atari8Mpt module;
     CHECK(atari8_mpt_parse(music,length,profile==2?ATARI8_MPT_MD2:ATARI8_MPT_MD1,&module)==ATARI8_MPT_OK);
     Atari8Machine *m=calloc(1,sizeof *m);CHECK(m&&atari8_machine_init(m,ntsc,false,rate,true,NULL,NULL));
     if(ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m->pcm,rate,1,true));
-    m->sap_host_scheduled=true;m->sap_continuous=true;m->cpu.p=0x20;music_rts=0;
+    m->nonlinear_mix=public_target;m->sap_host_scheduled=true;m->sap_continuous=true;m->cpu.p=0x20;music_rts=0;
     load(m,code,size);CHECK(atari8_machine_load(m,module.load_address,music+6,length-6));
     uint8_t cold[ATARI8_MPT_RESIDENT_SIZE];memcpy(cold,m->ram+sym[PLAY]-3u,sizeof cold);
     Atari8MptStartupConfig cfg={&module,cold,sizeof cold,100,rate,(uint16_t)(sym[PLAY]-3u),(uint16_t)(owned?0x8fe0:0x20e0),position,
-        profile==1?ATARI8_MPT_D15:ATARI8_MPT_D8,ATARI8_MPT_END_STRICT,ntsc,true,false};
+        profile==1?ATARI8_MPT_D15:ATARI8_MPT_D8,ATARI8_MPT_END_STRICT,ntsc,true,public_target};
     Atari8MptStartup s;CHECK(atari8_mpt_startup_prefix_open(&s,&cfg)==ATARI8_MPT_OK);
     const unsigned commands[]={0,3,2};Trace t={0};m->observe_pokey_write=capture_write;m->observer_context=&t;
     Atari8MptPcm stages;CHECK(atari8_mpt_pcm_open(&stages,rate,ntsc,true,false)==ATARI8_MPT_OK);
@@ -320,7 +357,8 @@ static void run(const uint8_t *code,size_t size,unsigned profile,unsigned low,un
     if(periodic){
         if(!owned||!position)periodic_run(&s,&boot,&bank,&bass,m,&t,profile,ntsc);
         else{CHECK(boot.music_stopped);collect=false;}
-        if(owned)owning_stream(&module,&bank,cold,music,bytes,profile,ntsc,position);
+        if(public_target)public_stream(&module,&bank,cold,music,bytes,profile,ntsc,position);
+        else if(owned)owning_stream(&module,&bank,cold,music,bytes,profile,ntsc,position);
         free(m);++cases;return;
     }
     Atari8MptMd1Player md1;Atari8MptMd1Exec e1;Atari8MptMd2Player md2;Atari8MptMd2Exec e2;
@@ -355,12 +393,13 @@ static void run(const uint8_t *code,size_t size,unsigned profile,unsigned low,un
 }
 int main(int argc,char **argv)
 {
-    CHECK(argc==3||(argc==4&&(!strcmp(argv[3],"--periodic")||!strcmp(argv[3],"--stop")||!strcmp(argv[3],"--owned"))));owned=argc==4&&!strcmp(argv[3],"--owned");periodic=argc==4;to_stop=owned||(argc==4&&!strcmp(argv[3],"--stop"));size_t size;uint8_t *code=read_file(argv[1],&size);labels(argv[2]);
+    CHECK(argc==3||(argc==4&&(!strcmp(argv[3],"--periodic")||!strcmp(argv[3],"--stop")||!strcmp(argv[3],"--owned")||!strcmp(argv[3],"--public-owned"))));public_target=argc==4&&!strcmp(argv[3],"--public-owned");owned=public_target||(argc==4&&!strcmp(argv[3],"--owned"));periodic=argc==4;to_stop=owned||(argc==4&&!strcmp(argv[3],"--stop"));size_t size;uint8_t *code=read_file(argv[1],&size);labels(argv[2]);
     const unsigned lows[]={0,63,64,127,128,191,192,255},rates[]={8000,44100,192000};
     if(periodic){
         for(unsigned p=0;p<3;++p)for(unsigned low=0;low<=64;low+=64)for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned pos=0;pos<(owned?2u:1u);++pos)
             run(code,size,p,low,pos,ntsc!=0,8000);
-        if(owned)printf("PASS: owned framed MD streams: 24 cases, copied/overwritten inputs, PCM to STOP/initial STOP, reset, seek slices/exact EOF/failed seek, chunks 1/37, bad profiles, sticky LIMIT, three allocation failures and no hot allocations\n");
+        if(public_target)puts("PASS: public framed MD1/MD2: 24 original-player configurations, nonlinear PCM/STOP/initial STOP, copied resources, registry, reset/seek/failed seek/EOF");
+        else if(owned)printf("PASS: owned framed MD streams: 24 cases, copied/overwritten inputs, PCM to STOP/initial STOP, reset, seek slices/exact EOF/failed seek, chunks 1/37, bad profiles, sticky LIMIT, three allocation failures and no hot allocations\n");
         if(to_stop){CHECK(stops==12);printf("PASS: unframed STOP: %llu endings, %llu in-flight instructions drained, no outer RTS/extra PCM, repeated EOF preserves state; original RTS goes to $0001\n",(unsigned long long)stops,(unsigned long long)tail_instructions);}
         free(code);printf("PASS: framed startup + periodic PLAY: %u cases, %llu callbacks, %llu instructions, %llu sampler writes, %llu PCM frames, %llu memory byte checks; native instruction-boundary grid, not ASAP event timing/EOF\n",cases,(unsigned long long)callbacks,(unsigned long long)instructions,(unsigned long long)sample_writes,(unsigned long long)pcm_frames,(unsigned long long)byte_checks);return 0;
     }

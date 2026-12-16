@@ -16,8 +16,9 @@ static bool valid_resources(const maktabasauti_md1_resources_t *r)
     return r&&r->struct_size>=offsetof(maktabasauti_md1_resources_t,bank_format)+sizeof r->bank_format&&
         r->resident&&r->resident_size==ATARI8_MPT_MD1_RESIDENT_SIZE&&r->bank&&r->bank_size>=32u&&
         ((r->low_ram&&r->low_ram_size==236u)||(!r->low_ram&&!r->low_ram_size))&&
-        r->play_address>=0x203u&&r->wrapper_address>=0x200u&&
-        (uint32_t)r->wrapper_address+15u<=r->play_address-3u&&
+        r->play_address>=0x203u&&
+        ((r->wrapper_address>=0x200u&&(uint32_t)r->wrapper_address+15u<=r->play_address-3u)||
+         (r->wrapper_address==0xd200u&&!r->first_play_delay))&&
         r->scanlines&&r->scanlines<=65535u&&(r->bank_format==8u||r->bank_format==15u);
 }
 static void *allocate(void *context,size_t size)
@@ -62,6 +63,11 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     if(!self||!valid_resources(self->user_data)||!host||!host->alloc||!host->free||!host->map||!info)
         return MAKTABASAUTI_E_INVALID_ARGUMENT;
     const maktabasauti_md1_resources_t *resources=self->user_data;
+    const char *startup=option(host,"mpt.startup");
+    bool framed=startup&&!strcmp(startup,"framed");
+    if(startup&&!framed&&strcmp(startup,"legacy"))return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    if(framed?(resources->wrapper_address!=0xd200u||resources->first_play_delay):
+        ((uint32_t)resources->wrapper_address+15u>resources->play_address-3u))return MAKTABASAUTI_E_INVALID_ARGUMENT;
     const char *clock=option(host,"mpt.clock");if(!clock)return MAKTABASAUTI_E_INVALID_ARGUMENT;
     bool ntsc=!strcmp(clock,"ntsc");if(!ntsc&&strcmp(clock,"pal"))return MAKTABASAUTI_E_INVALID_ARGUMENT;
     unsigned rate=48000,start=0,limit=30000,seek_seconds=600;
@@ -88,7 +94,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     c.init_address=(uint16_t)(c.play_address+0x6cau);
     c.bass=(Atari8MptBassTable){resources->resident+0x4c6,resources->resident+0x505,256};
     c.bass_low_address=(uint16_t)(c.play_address+0x4c3u);c.bass_high_address=(uint16_t)(c.play_address+0x502u);
-    c.wrapper_address=resources->wrapper_address;c.end_policy=end;c.ntsc=ntsc;c.dc_block=true;c.nonlinear=true;c.refresh=true;
+    c.wrapper_address=resources->wrapper_address;c.end_policy=end;c.ntsc=ntsc;c.dc_block=true;c.nonlinear=true;c.refresh=true;c.framed_startup=framed;
     Atari8MptMd1Allocator a={s,allocate,release};r=atari8_mpt_md1_stream_open(&s->stream,&module,&bank,&c,&a);
     if(r!=ATARI8_MPT_OK){result=s->allocation_failed?MAKTABASAUTI_E_NO_MEMORY:mapped(r);host->free(host->user,s);return result;}
     memset(info,0,sizeof *info);info->struct_size=sizeof *info;info->sample_rate=rate;info->channels=1;

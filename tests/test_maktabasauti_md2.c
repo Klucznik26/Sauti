@@ -37,6 +37,7 @@ static int16_t expected[80000],actual[80000];
 static void playback(unsigned ntsc,unsigned rate,bool finite)
 {
     Fixture f;fixture(&f,finite);f.options[0].value=ntsc?"ntsc":"pal";char rate_text[16];snprintf(rate_text,sizeof rate_text,"%u",rate);f.options[1].value=rate_text;
+    if(finite)f.options[f.count++]=(maktabasauti_option_t){"mpt.startup","legacy"};
     Atari8Mpt m;Atari8MptBank b;CHECK(atari8_mpt_parse(f.music,f.ms,ATARI8_MPT_MD2,&m)==ATARI8_MPT_OK&&atari8_mpt_bank_parse(f.bank,f.bs,ATARI8_MPT_D8,&b)==ATARI8_MPT_OK);
     Atari8MptMd2StreamConfig c={0};c.resident=f.cold;c.resident_size=sizeof f.cold;c.initial_low_ram=f.low;c.call_limit=64;c.first_play_delay=17;
     c.rate=rate;c.scanlines=37;c.play_address=0x503;c.wrapper_address=0x200;c.end_policy=finite?ATARI8_MPT_END_TRACK0:ATARI8_MPT_END_STRICT;
@@ -113,9 +114,34 @@ static void public_host(void)
     }
     CHECK(succeeded);maktabasauti_registry_destroy(registry);
 }
+static void startup_guards(void)
+{
+    Fixture f;fixture(&f,false);maktabasauti_codec_t codec;maktabasauti_stream_info_t info;void *state=NULL;
+    maktabasauti_host_t h=host(&f);
+    f.options[f.count++]=(maktabasauti_option_t){"mpt.startup","unknown"};
+    CHECK(maktabasauti_md2_codec_init(&codec,&f.resources)==MAKTABASAUTI_OK);
+    CHECK(codec.open(&codec,&h,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT&&!state&&!f.live);
+    f.options[f.count-1].value="framed";
+    CHECK(codec.open(&codec,&h,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT&&!state&&!f.live);
+    f.resources.wrapper_address=0xd200;
+    CHECK(maktabasauti_md2_codec_init(&codec,&f.resources)==MAKTABASAUTI_E_INVALID_ARGUMENT);
+    f.resources.first_play_delay=0;
+    CHECK(maktabasauti_md2_codec_init(&codec,&f.resources)==MAKTABASAUTI_OK);
+    f.options[f.count-1].value="legacy";
+    CHECK(codec.open(&codec,&h,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT&&!state&&!f.live);
+    --f.count;
+    CHECK(codec.open(&codec,&h,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT&&!state&&!f.live);
+    ++f.count;f.options[f.count-1].value="framed";
+    for(unsigned fail=1;fail<=4;++fail){f.attempts=0;f.fail=fail;
+        CHECK(codec.open(&codec,&h,NULL,&info,&state)==MAKTABASAUTI_E_NO_MEMORY&&!state&&!f.live);}
+    f.attempts=f.fail=0;
+    CHECK(codec.open(&codec,&h,NULL,&info,&state)==MAKTABASAUTI_OK&&f.live==4);
+    codec.close(state);CHECK(!f.live);
+    puts("PASS: public MD2 startup selection: explicit framed resources, default/legacy compatibility, invalid profile refusal and four allocation failures");
+}
 int main(void)
 {
     const unsigned rates[]={8000,44100,192000};
     for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned rate=0;rate<3;++rate)for(unsigned finite=0;finite<2;++finite)playback(ntsc,rates[rate],finite!=0);
-    failures();public_host();puts("PASS: public MD2 adapter/registry: PCM, owned D8/resident/low RAM, STOP/TRACK0, reset/seek/failed seek/EOF, all four allocation failures, limits and independent decoders");return 0;
+    failures();startup_guards();public_host();puts("PASS: public MD2 adapter/registry: PCM, owned D8/resident/low RAM, STOP/TRACK0, reset/seek/failed seek/EOF, all four allocation failures, limits and independent decoders");return 0;
 }

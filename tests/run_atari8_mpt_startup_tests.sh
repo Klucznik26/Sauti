@@ -11,7 +11,7 @@ if [ -n "${MPT_FRAMED_SONG_DIR:-}" ] && [ -z "${MPT_STARTUP_REFERENCE_DIR:-${MPT
 fi
 out="build/mpt-startup-regression/${PORTABLE:-0}"
 mkdir -p "$out"
-flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
+flags="-Iinclude -Isrc/maktabasauti -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 objects=""
 for name in mpt_order mpt_pattern mpt_modulate mpt_envelope mpt_relocate atari8_cpu_clocks; do
     case "${PORTABLE:-0}:$(uname -m)" in
@@ -27,6 +27,10 @@ for name in mpt mpt_sequence mpt_envelope mpt_instrument mpt_engine mpt_control_
     mpt_md2_player mpt_md2_play_pcm mpt_md1_exec mpt_md1_run mpt_md1_stack \
     mpt_md1_resident mpt_md1_stream mpt_md2_stream mpt_load mpt_md2_pcm mpt_md2_exec mpt_md2_run mpt_md2_memory mpt_md2_stack mpt_md2_resident core pokey pcm; do
     sources="$sources src/decoders/retro/atari8/atari8_$name.c"
+done
+sources="$sources src/decoders/retro/atari8/maktabasauti_md1.c src/decoders/retro/atari8/maktabasauti_md2.c"
+for name in mks_alloc mks_pcm mks_reader mks_io mks_core mks_nolegacy mks_registry mks_decoder; do
+    sources="$sources src/maktabasauti/$name.c"
 done
 "$CC" $flags tests/test_atari8_mpt_startup.c $sources $objects -lm -o "$out/startup"
 "$out/startup"
@@ -47,6 +51,7 @@ if [ -n "$reference" ]; then
     "$out/framed-reference" "$reference/mpt.obx" "$reference/mpt.labels" --periodic
     "$out/framed-reference" "$reference/mpt.obx" "$reference/mpt.labels" --stop
     "$out/framed-reference" "$reference/mpt.obx" "$reference/mpt.labels" --owned
+    "$out/framed-reference" "$reference/mpt.obx" "$reference/mpt.labels" --public-owned
     if [ -n "${MPT_FRAMED_SONG_DIR:-}" ]; then
         "$CC" $flags tests/probe_atari8_mpt_framed_song.c $sources $objects \
             src/decoders/retro/atari8/atari8_cpu.c src/decoders/retro/atari8/atari8_machine.c \
@@ -55,6 +60,10 @@ if [ -n "$reference" ]; then
             "$MPT_FRAMED_SONG_DIR/barymag.md1" d15 "$MPT_FRAMED_SONG_DIR/barymag.d15" "${MPT_FRAMED_SONG_CALLS:-128}"
         "$out/framed-song" "$reference/mpt.obx" "$reference/mpt.labels" md2 \
             "$MPT_FRAMED_SONG_DIR/spirit1.md2" d8 "$MPT_FRAMED_SONG_DIR/spirit1.d8" "${MPT_FRAMED_SONG_CALLS:-128}"
+        "$out/framed-song" "$reference/mpt.obx" "$reference/mpt.labels" md1 \
+            "$MPT_FRAMED_SONG_DIR/barymag.md1" d15 "$MPT_FRAMED_SONG_DIR/barymag.d15" "${MPT_FRAMED_SONG_CALLS:-128}" --public
+        "$out/framed-song" "$reference/mpt.obx" "$reference/mpt.labels" md2 \
+            "$MPT_FRAMED_SONG_DIR/spirit1.md2" d8 "$MPT_FRAMED_SONG_DIR/spirit1.d8" "${MPT_FRAMED_SONG_CALLS:-128}" --public
     fi
 
 fi

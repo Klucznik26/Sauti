@@ -16,7 +16,8 @@ extern "C" {
  * Owned zero page, stack, resident, wrapper and canonical module/bank bytes
  * supply memory reads. Other RAM/I/O reads return unsupported; this strict
  * profile does not invent a complete cold machine image. No external memory
- * callback is needed or accepted by this adapter.
+ * callback is needed or accepted by this adapter. The opt-in framed profile
+ * below additionally declares untouched $0200..$CFFF as zero cold RAM.
  * No implicit subsongs, loop count, sample-bank lookup or default profile. */
 typedef struct maktabasauti_md1_resources {
     uint32_t struct_size;
@@ -39,6 +40,13 @@ typedef struct maktabasauti_md1_resources {
  * Options: mpt.clock=pal|ntsc (required); sample_rate/mpt.sample_rate=8000..192000,
  * mpt.start_position=0..127, mpt.call_limit=1..1000000 (default 30000),
  * mpt.seek_limit_seconds (default 600), mpt.end=strict|track0, loop=off.
+ * mpt.startup=legacy|framed (default legacy). Framed requires resources
+ * wrapper_address=$D200 and first_play_delay=0; scanlines still supplies the
+ * explicit period anchored to the frame origin after three full INIT frames.
+ * It retains first PLAY/INIT PCM, uses owned cold RAM $0200..$CFFF after
+ * loaded/dynamic overlays and ends STOP before the unframed outer RTS.
+ * Legacy requires its wrapper below PLAY-3 and retains its prior behavior.
+ * No struct layout/version change; older callers keep the same default.
  * Refresh timing, nonlinear POKEY mix and DC blocking are enabled. The grid
  * scanlines/delay is explicit: this is not the complete ASAP dispatcher. */
 MAKTABASAUTI_API maktabasauti_result_t MAKTABASAUTI_CALL maktabasauti_md1_codec_init(
