@@ -8476,3 +8476,55 @@ Artifacts: `build/lzss-external-pcm-audit/accepted.log`,
 `negative-clock.log`, `inputs.json`, `tools.json`. External tools and generated
 data remain outside versioned library resources. No full-real-song,
 subsong-discovery or new container-framing claim is made by this matrix.
+
+
+## VGM zero-byte NOP command (2026-12-16)
+
+<span style="color: #006A4E;">Added the defined one-byte 0x00 NOP to
+the existing POKEY command subset.</span>
+The [VGM 1.71 wire specification](https://github.com/vgmrips/vgmplay-legacy/blob/master/VGMPlay/vgmspec171.txt)
+defines 0x00 as a no-operation which players should skip. The shared
+command reader now consumes that byte without a register write or elapsed
+time. This works for the already accepted declared versions 1.61/1.70/1.71;
+it does not enable VGM 1.72, new chips, data blocks or undefined opcodes.
+NOP operands do not exist; zero bytes inside another command's operands
+remain part of that command. An undefined 0x01 still fails atomically.
+
+NOPs count towards the existing two-million-command budget. Native tests
+check the exact accepted boundary and refusal of one extra command, zero
+waits and a native-loop pointer landing on NOP. The PCM/control matrix
+compares padded and unpadded data through mono/dual rendering, two clocks,
+four rates, finite/infinite loop policies, reset and sample-exact seek.
+It contains 144 NOP configurations plus the retained 144 reserved-command
+configurations, with 153240 identical PCM/core/timeline frames in total.
+
+New `test_atari8_vgm_nop_vgz.py` independently builds both padded and plain
+images, adjusts loop/GD3 pointers and compresses the padded one through
+Python gzip. The existing public host oracle compares both owned decoders,
+all PCM, tags, finite/infinite loops, reset, seek and EOF. Three declared
+versions and mono/dual variants use stored/compressed and concatenated gzip
+members (the first member ends after a NOP prefix). This adds 24 VGZ/plain
+pairs to the ordinary VGM gate. The compressed side contains NOPs; the plain
+reference does not, so agreement is not merely decompression of identical
+command bytes. Existing malformed-VGZ and allocation tests remain active.
+
+Acceptance: the complete VGM/VGZ gate passes ASan/UBSan/LeakSanitizer,
+including the retained extra-header PCM and malformed-gzip coverage. The
+288 combined neutrality configurations contain 144 NOP cases; the new
+24 public VGZ/plain pairs pass alongside the earlier 145 gzip vectors.
+Eight additional public comparisons with extra-header independent clocks
+1773447/1512000 Hz also pass for 1.70/1.71, finite/infinite loops, reset,
+seek and GD3. The old parser is rejected by the NOP validation test
+(negative control with ASan/UBSan, leak checking disabled).
+No other family gates were repeated for this local parser addition.
+
+No POKEY/PCM kernel, public ABI, allocator count or production state size
+changed. The new operation is parser control flow; no useful arithmetic
+kernel was added or mechanically converted to assembler. These tests prove
+command neutrality through Sauti, not independent analog waveform accuracy.
+The external PCM oracle and the wider five-family objective remain open.
+
+Reproduce: `sh tests/run_atari8_vgm_tests.sh`. Artifacts under
+`build/vgm-nop-audit/`: `accepted.log/.exit`, `negative-before.log`,
+`separate-lanes-accepted.log`, `inputs.json`, `tools.json`. External/reference
+resources and generated images are not bundled in the library.

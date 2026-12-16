@@ -74,6 +74,7 @@ static Atari8VgmResult command(const Atari8VgmInfo *info,size_t *pos,
     if (*pos>=info->end) return ATARI8_VGM_BAD_FORMAT;
     const uint8_t *p=info->data; uint8_t op=p[(*pos)++];
     *wait=0; *address=0;
+    if (op==0x00) return ATARI8_VGM_OK; /* Defined one-byte NOP, no time/write. */
     if (op==0x66) return ATARI8_VGM_EOF;
     if (op==0xbb) {
         if (info->end-*pos<2) return ATARI8_VGM_BAD_FORMAT;

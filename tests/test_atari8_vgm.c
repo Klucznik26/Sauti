@@ -440,21 +440,43 @@ static void reserved_validation(void)
         size_t size=image(data,body,10,1773447);Atari8VgmInfo info;CHECK(atari8_vgm_parse(data,size,&info)==ATARI8_VGM_UNSUPPORTED);}
     printf("PASS: VGM reserved commands: %u opcode/version cases, %u truncated operands; control bytes in payload, loop boundaries and command budgets\n",cases,truncations);
 }
+static size_t padding_bytes(uint8_t *p,bool nop)
+{if(!nop)return vgm_reserved_bytes(p);memset(p,0,128);return 128;}
+static void nop_validation(void)
+{
+    const uint8_t body[]={0,0xbb,0,71,0,0xbb,1,0xaf,0,0x61,0,0,0,0x70,0,0x66};
+    const unsigned versions[]={0x161,0x170,0x171};
+    for(unsigned version=0;version<3;++version){
+        uint8_t data[512];size_t size=image(data,body,sizeof body,1773447);put32(data+8,versions[version]);
+        put32(data+0x1c,256+12-0x1c);put32(data+0x18,1);put32(data+0x20,1);
+        Atari8Vgm player;CHECK(atari8_vgm_open(&player,data,size,44100)==ATARI8_VGM_OK);
+        CHECK(player.info.commands==10&&player.info.loop_commands==4&&player.info.ticks==1&&player.info.loop_ticks==1);
+        Atari8Vgm saved=player;data[256]=0x01;
+        CHECK(atari8_vgm_open(&player,data,size,44100)==ATARI8_VGM_UNSUPPORTED&&!memcmp(&saved,&player,sizeof saved));
+    }
+    /* NOPs count towards the command budget even though they advance no time. */
+    uint8_t *data=calloc(2000260u,1);CHECK(data);const uint8_t first[]={0xbb,1,0x1f};
+    size_t size=image(data,first,sizeof first,1773447);size+=1999998u;data[size++]=0x66;put32(data+4,(uint32_t)size-4);
+    Atari8VgmInfo info;CHECK(atari8_vgm_parse(data,size,&info)==ATARI8_VGM_OK&&info.commands==2000000u);
+    data[size-1]=0;data[size++]=0x66;put32(data+4,(uint32_t)size-4);
+    CHECK(atari8_vgm_parse(data,size,&info)==ATARI8_VGM_LIMIT);free(data);
+    puts("PASS: VGM NOP validation: three versions, zero waits, loop on NOP, atomic undefined-command refusal and exact 2M-command budget");
+}
 static void reserved_pcm(void)
 {
     const unsigned versions[]={0x161,0x170,0x171},clocks[]={1512000,1789773},rates[]={8000,44100,48000,192000};
     unsigned cases=0;uint64_t total=0;
     for(unsigned version=0;version<3;++version)for(unsigned dual=0;dual<2;++dual)
-    for(unsigned clock=0;clock<2;++clock)for(unsigned rate=0;rate<4;++rate)for(unsigned mode=0;mode<3;++mode){
+    for(unsigned clock=0;clock<2;++clock)for(unsigned rate=0;rate<4;++rate)for(unsigned mode=0;mode<3;++mode)for(unsigned nop=0;nop<2;++nop){
         uint8_t a[2048],b[2048],plain[64],decorated[1600];size_t na=0,nb=0;
         const uint8_t intro[]={0xbb,0,71,0xbb,1,0xaf,0x61,17,0};
         const uint8_t loop[]={0xbb,0,93,0x61,37,0,0xbb,1,0xa7,0x61,41,0};
         memcpy(plain,intro,sizeof intro);na+=sizeof intro;
-        nb+=vgm_reserved_bytes(decorated+nb);memcpy(decorated+nb,intro,sizeof intro);nb+=sizeof intro;
+        nb+=padding_bytes(decorated+nb,nop!=0);memcpy(decorated+nb,intro,sizeof intro);nb+=sizeof intro;
         if(dual){const uint8_t right[]={0xbb,0x80,39,0xbb,0x81,0xa9};memcpy(plain+na,right,sizeof right);na+=sizeof right;memcpy(decorated+nb,right,sizeof right);nb+=sizeof right;}
-        size_t la=na,lb=nb;nb+=vgm_reserved_bytes(decorated+nb);
+        size_t la=na,lb=nb;nb+=padding_bytes(decorated+nb,nop!=0);
         memcpy(plain+na,loop,sizeof loop);na+=sizeof loop;
-        memcpy(decorated+nb,loop,sizeof loop);nb+=sizeof loop;nb+=vgm_reserved_bytes(decorated+nb);
+        memcpy(decorated+nb,loop,sizeof loop);nb+=sizeof loop;nb+=padding_bytes(decorated+nb,nop!=0);
         plain[na++]=0x66;decorated[nb++]=0x66;
         na=image(a,plain,na,clocks[clock]|(dual?0x40000000u:0u));nb=image(b,decorated,nb,clocks[clock]|(dual?0x40000000u:0u));
         put32(a+8,versions[version]);put32(b+8,versions[version]);put32(a+0x1c,(uint32_t)(256+la-0x1c));put32(b+0x1c,(uint32_t)(256+lb-0x1c));
@@ -471,7 +493,7 @@ static void reserved_pcm(void)
             size_t count=frames-targets[t];if(count>17)count=17;for(size_t i=0;i<count;++i)CHECK(atari8_vgm_next(&y,out)==ATARI8_VGM_OK&&!memcmp(out,expected[targets[t]+i],sizeof out));}
         ++cases;total+=frames;
     }
-    printf("PASS: VGM reserved-command neutrality: %u configurations, %llu frames; exact PCM/core/timeline, mono/dual, finite/infinite loops, seek/reset\n",cases,(unsigned long long)total);
+    printf("PASS: VGM reserved/NOP command neutrality: %u configurations, %llu frames; exact PCM/core/timeline, mono/dual, finite/infinite loops, seek/reset\n",cases,(unsigned long long)total);
 }
 
 int main(void)
@@ -479,6 +501,6 @@ int main(void)
     const unsigned clocks[]={1773447,1789772,1789773,1512000};
     const unsigned rates[]={8000,44100,48000,192000};
     for (unsigned c=0;c<4;++c) for (unsigned r=0;r<4;++r) { timeline(clocks[c],rates[r]); dual_pokey(clocks[c],rates[r]); }
-    reserved_validation(); reserved_pcm(); inverse_clock_commands(); volume_modifiers(); clock_api(); waits(); invalid(); budgets(); native_loops(); sub_sample_loops();
+    reserved_validation(); nop_validation(); reserved_pcm(); inverse_clock_commands(); volume_modifiers(); clock_api(); waits(); invalid(); budgets(); native_loops(); sub_sample_loops();
     puts("PASS: VGM POKEY parse, rational timing, shared PCM, seek and malformed input"); return 0;
 }
