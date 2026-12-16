@@ -11,7 +11,8 @@ typedef enum {
 typedef struct {
     const uint8_t *data; /* Borrowed immutable image. */
     size_t start, end;
-    uint32_t clock_hz, version;
+    uint32_t clock_hz, second_clock_hz, version;
+    uint16_t chip_volume[2]; /* Effective Q8 values; default 256 / chip count. */
     bool dual_pokey;
     uint8_t volume_modifier; /* header 7C: -63..192, special -63 means -64 */
     uint64_t ticks; /* 44100 Hz timeline; calculated from commands. */
@@ -19,6 +20,12 @@ typedef struct {
     uint64_t loop_ticks;
     uint32_t commands,loop_commands;
 } Atari8VgmInfo;
+typedef struct {
+    Atari8Pcm pcm;
+    size_t offset;
+    uint64_t ticks, cycle, until;
+    uint32_t loops_left;
+} Atari8VgmLane;
 typedef struct {
     Atari8VgmInfo info;
     Atari8Core core;
@@ -28,6 +35,9 @@ typedef struct {
     uint32_t extra_loops,loops_left;
     bool infinite;
     double gain; /* header presentation gain, after DC filter before clipping */
+    Atari8VgmLane lane[2]; /* Independent clocks/filters when dual settings differ. */
+    double lane_gain[2];
+    bool separate;
     Atari8VgmResult terminal;
 } Atari8Vgm;
 
@@ -40,7 +50,10 @@ typedef struct {
  * This native API requires an expanded image; the public adapter handles VGZ.
  * Header 7C volume modifier is applied after DC filtering before S16
  * clipping; zero preserves the existing unity rendering.
- * DAC/data blocks, extra-header and other chips are unsupported.
+ * VGM 1.70/1.71 extra-header second-chip clock and per-chip volumes are
+ * supported. Volumes scale the existing separated-channel rendering relative
+ * to its default (128 dual, 256 mono); no global libvgm mix normalization.
+ * DAC/data blocks and other chips are unsupported.
  * Limits: 8 MiB, 2M commands, one hour of waits.
  * Explicit header clock: 192000..20000000 Hz. All source commands are
  * validated at open; failed open/seek leaves caller state unchanged. */

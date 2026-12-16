@@ -8033,3 +8033,90 @@ before compilation instead of being patched heuristically.
 Artifacts: `build/covox-cpu-audit/sap-accepted.log`,
 `accepted/reference-inputs.json`, `negative-{dummy,early}.log`,
 `asma-inventory.json`, `inputs.json` and `tools.json`.
+
+## VGM POKEY extra-header clock and volume (2026-12-16)
+
+The native parser and owned VGM/VGZ adapter now accept the POKEY-relevant
+extra header in VGM 1.70/1.71. The main header ends at the extra header;
+nonzero metadata bytes beyond that boundary are not foreign-chip clocks.
+The extra-header size, field-relative offsets and complete counted tables
+must fit before command data. Malformed unused entries' table extents are
+also rejected. Earlier dated statements that extra headers are unsupported
+are historical. VGM 1.61 still rejects a nonzero extra-header pointer;
+accepted file versions remain 1.61, 1.70 and 1.71.
+
+Clock entries for type 0x1E override only an already enabled second POKEY.
+The first matching entry wins; unused-chip entries do not enable devices.
+Active clocks retain the 192000..20000000 Hz bounds and reject bit 31;
+bit 30 is removed from the effective clock. Volume entries match POKEY and
+chip flag bit 0; unknown flag bits are ignored, linked-part entries do not
+match POKEY. Relative Q8 volumes are rounded before presentation scaling;
+absolute values and zero/mute are supported. Defaults are 256 for mono
+and 128 per chip for dual. Each effective volume scales Sauti's existing
+channel level relative to that default, together with the existing header
+7C modifier after DC filtering and before S16 rounding/clipping. This
+preserves legacy unity output and separated left/right routing. It does
+not implement libvgm's overall mix normalization or claim identical gain
+or PCM to a different renderer.
+
+Dual files with different clocks or gains use two independent command
+cursors, POKEYs and mono sample integrators. Each lane quantizes cumulative
+44100 Hz command time to its own clock, then interleaves one output frame
+with the other lane. Native loops retain both oscillator/filter histories;
+reset and staged replay seek reconstruct both lanes. The legacy shared
+clock/gain path is retained for equal settings. No CPU/PCM arithmetic or
+other format implementation changes; no new allocation during playback.
+
+The specification is the primary
+[VGM 1.71 wire description](https://github.com/vgmrips/vgmplay-legacy/blob/master/VGMPlay/vgmspec171.txt).
+The independent metadata reference uses separately obtained
+[libvgm vgmplayer.cpp at b27cbcd54955513c4a4d88b5f5ebd9e853acca0d](https://github.com/ValleyBell/libvgm/blob/b27cbcd54955513c4a4d88b5f5ebd9e853acca0d/player/vgmplayer.cpp).
+`generate_vgm_extra_reference.py` verifies its SHA256
+`f1661f89171fea9e674b90e99747236970f89a843bfad9d928e567030f9cdb54`
+and extracts the original list parsers, clock/count/volume selection,
+fixed-point multiplication, endian helpers and volume table verbatim into
+a test-only observer. The stub supplies bytes, file size and the base
+POKEY clock; it derives extra offsets independently of native parse results.
+No external code is linked into the product or committed in this repository.
+The downloaded source also matches Git blob
+`08c606108cc7dc68cd65a40ccfc39b7e584aea17`.
+This oracle compares valid metadata, not malformed-input recovery policy or
+PCM. Native malformed-table rejection is deliberately stricter than the
+upstream parser which can truncate lists at file EOF.
+
+Run the focused native/SDK/VGZ regression and optional metadata reference:
+
+```sh
+sh tests/run_atari8_vgm_tests.sh
+VGM_LIBVGM_SOURCE_FILE=/path/to/pinned/player/vgmplayer.cpp \
+    sh tests/run_atari8_vgm_extra_reference.sh
+```
+
+The external PCM oracle remains an open item: projected mono comparisons
+exercise independent execution and clock domains but share Sauti POKEY and
+PCM primitives. They do not prove analog waveform agreement. Other-chip
+commands, DAC/data blocks, undefined commands and VGM 1.72 remain outside
+this accepted subset. The full five-family objective remains open, including
+RMT discovery exceptions, SAP scheduler/analog coverage and MD1/MD2 dispatcher
+and resource completeness described in the preceding entries.
+
+Validation for this stage passes with ASan/UBSan/LeakSanitizer:
+
+| Check | Evidence |
+| --- | --- |
+| Full VGM/VGZ regression | exit 0; legacy native/SDK/GD3/loops/reserved-command/volume tests, owned extra-header playback and 145 independent gzip vectors, 13 invalid streams |
+| Extra-header metadata | 131072 exhaustive mono/dual volume combinations; maximum 255-entry tables, first-match/unknown/linked/absent chips, pointer bounds and atomic failure |
+| Dual PCM | 300 configurations and 1210050 frames versus separately projected mono streams; five clock pairs, four rates, five gain pairs and three loop policies; seek/reset/finite EOF |
+| Focused mono PCM follow-up | 36 configurations and 65088 frames; absolute/relative volumes, mute/clipping, four rates, EOF/reset |
+| Canonical libvgm observer | 131072 metadata combinations agree; generated observer is byte-identical to the observer exercised by the full gate; reference invocation skips the redundant native PCM matrix |
+| Disposable negative controls | truncated rather than rounded Q8 volume fails metadata; primary-clock timing of the secondary lane fails PCM |
+
+The private x86-64 state grows from 1264 to 1544 bytes, with two 128-byte
+lanes included. Public ABI and allocator count remain unchanged. CPU/POKEY
+and PCM implementation arithmetic are unchanged; the PCM header now also
+states that a zero presentation gain is allowed. No mechanical C-to-ASM
+conversion was made for parsing/control work.
+Artifacts: `build/vgm-extra-audit/accepted.log`,
+`canonical-reference.log`, `mono-accepted.log`, `negative-{rounding,clock}.log`
+and `inputs.json`. The focused mono and canonical-input checks supplement
+the full gate without repeating its unchanged dual PCM matrix.

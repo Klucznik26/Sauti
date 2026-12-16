@@ -3389,3 +3389,48 @@ ASan/UBSan/LeakSanitizer, w tym obiekt z oryginalnym CPU ASAP. Kod upstream
 nie został dołączony do produktu. Odtworzenie:
 `SAP_ASAP_SOURCE_DIR=/path/to/asap make test-atari8-sap`.
 [Dokładny zakres macierzy i materiały](../src/decoders/retro/atari8/README.md#covox-instruction-local-write-timing-versus-asap-2026-12-16).
+
+## VGM: rozszerzony nagłówek POKEY (2026-12-16)
+
+<span style="color: #006A4E;">Zaimplementowano</span> zegar drugiego
+POKEY i osobne głośności z nagłówka rozszerzonego VGM 1.70/1.71. To etap
+rodziny VGM/VGZ w ramach obecnego celu pięciu rodzin. Ostatnie etapy SAP
+(COVOX oraz niezależny wzorzec slotów zapisów CPU ASAP) i RMT (odzyskiwanie
+map podutworów przez jawne `rmt.subsong.lines=auto`) opisano wyżej; ich
+ograniczenia pozostają aktualne.
+
+Parser rozgranicza nagłówek główny i rozszerzony, sprawdza względne offsety,
+rozmiary i pełne listy. Obsługuje pierwszy pasujący wpis, ignoruje metadane
+nieobecnych układów i odróżnia głośność absolutną od względnej Q8 z
+zaokrągleniem. Dwa różne zegary/głośności otrzymują niezależne kursory
+poleceń, POKEY i integratory PCM; końcowe ramki są przeplatane stereo.
+Identyczne ustawienia zachowują poprzedni tor. Prywatny stan x86-64 rośnie
+z 1264 do 1544 bajtów (+280), bez alokacji podczas odtwarzania i bez zmian
+publicznego ABI. Nowy kod dotyczy parsowania/sterowania; wspólne jądra
+obliczeniowe POKEY/PCM i assemblera nie zostały przepisane.
+
+Testy obejmują 131072 kombinacje pełnego słowa głośności mono/dual,
+maksymalne listy po 255 wpisów, przesunięcie nagłówka, puste listy,
+duplikaty, flagi, błędne wskaźniki i brak publikacji częściowego wyniku.
+Metadane ważnych obrazów są porównywane z oryginalnymi funkcjami zewnętrznego
+libvgm; ASAP nie obsługuje VGM. Macierz PCM porównuje dual z dwiema osobnymi
+projekcjami mono: 300 konfiguracji, 1210050 ramek, zegary graniczne
+192000/20000000 Hz i PAL/NTSC, cztery częstotliwości wyjściowe, mute,
+zaokrąglenie, przesterowanie, krótkie waity, pętle skończone i prefiks
+nieskończonej pętli, seek/reset i EOF skończonych utworów. To dokładna
+zgodność torów Sauti, **nie niezależny wzorzec analogowego PCM**.
+Osobno adapter sprawdza własność danych, porcjowanie i odtwarzanie po seek;
+VGZ obejmuje rozszerzone nagłówki podzielone między członkami gzip.
+
+Mutanty obcinające względną głośność oraz używające pierwszego zegara do
+czasowania drugiej ścieżki zostały wykryte. Wersja 1.72, inne układy,
+DAC/data blocks i niezdefiniowane polecenia nadal pozostają poza przyjętym
+podzbiorem. Nie jest to ukończenie VGM ani całego celu.
+[Szczegóły, źródła i odtworzenie testów](../src/decoders/retro/atari8/README.md#vgm-pokey-extra-header-clock-and-volume-2026-12-16).
+
+Odbiór: pełna bramka VGM/VGZ i dodatkowy przebieg mono (36 konfiguracji,
+65088 ramek) — PASS, exit 0, ASan/UBSan/LeakSanitizer. Kanoniczny plik
+libvgm potwierdzono również przez Git blob; wygenerowany obserwator jest
+identyczny bajtowo z użytym w pełnej bramce. Pozostałe rodziny i wspólne
+jądra obliczeniowe nie zostały zmienione, więc nie powtarzano ich ostatniej
+pełnej bramki wyłącznie z powodu zmian lokalnych VGM.

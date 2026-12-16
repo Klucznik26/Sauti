@@ -43,7 +43,7 @@ bool atari8_pcm_feed_u16(Atari8Pcm *p, const uint16_t levels[2], int16_t frame[2
  * consistently from init/reset; do not interleave with unsigned feeds. */
 bool atari8_pcm_feed_s32(Atari8Pcm *p, const int32_t levels[2], int16_t frame[2]);
 /* Presentation gain after integration/DC filtering, before S16 rounding and
- * clipping. Caller supplies a finite positive gain; hardware/filter state is
+ * clipping. Caller supplies a finite nonnegative gain; hardware/filter state is
  * independent of gain. Unity is identical to feed_u16. */
 bool atari8_pcm_feed_u16_gain(Atari8Pcm *p, const uint16_t levels[2],
     double gain, int16_t frame[2]);

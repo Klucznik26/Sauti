@@ -106,6 +106,16 @@ def main():
             volume = bytearray(original)
             volume[0x7c] = modifier
             good.append((gzip.compress(volume, mtime=0), bytes(volume)))
+    # Extra-header pointers/entries can straddle independently compressed
+    # members. Compare public packed playback with its expanded input.
+    extra = bytearray(dual)
+    struct.pack_into('<IIII', extra, 0xbc, 4, 12, 8, 10)
+    extra[0xcc:0xd2] = bytes([1, 0x1e])+struct.pack('<I', 1773447)
+    extra[0xd2:0xdb] = bytes([2, 0x1e, 0])+struct.pack('<H', 64)+bytes([0x1e, 1])+struct.pack('<H', 0x8001)
+    for level in (0, 6, 9):
+        good.append((gzip.compress(extra, compresslevel=level, mtime=0), bytes(extra)))
+    for split in (0xbf, 0xc5, 0xd0, 0xd6):
+        good.append((gzip.compress(extra[:split], mtime=0)+gzip.compress(extra[split:], mtime=0), bytes(extra)))
     # Reserved-command operands are opaque even across gzip-member boundaries.
     reserved = bytearray()
     for first,last,operands in ((0x32,0x3e,1),(0x40,0x4e,2),(0xc9,0xcf,3),(0xd7,0xdf,3),(0xe2,0xff,4)):

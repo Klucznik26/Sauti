@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "vgm_reserved_fixture.h"
+#include "vgm_extra_fixture.h"
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
 extern const maktabasauti_codec_t maktabasauti_vgm_pokey_desc;
 typedef struct {
@@ -422,6 +423,33 @@ static void header_volume(void)
     puts("PASS: VGM header volume through owned adapter: unity/boost/attenuation/special minimum, chunking, EOF, seek/reset");
 }
 
+static void extra_adapter(void)
+{
+    const maktabasauti_codec_t *codec=&maktabasauti_vgm_pokey_desc;
+    for(unsigned profile=0;profile<4;++profile){
+        Host h={0};h.size=vgm_extra_fixture(h.data,1789772,profile&1?1773447:1789772,
+            profile&2?0:64,profile&2?0x8001:256);h.loops="2";
+        uint8_t original[512];memcpy(original,h.data,h.size);
+        Atari8Vgm native;CHECK(atari8_vgm_open(&native,original,h.size,48000)==ATARI8_VGM_OK);
+        CHECK(atari8_vgm_set_loops(&native,2)==ATARI8_VGM_OK);
+        CHECK(native.length<4096);int16_t expected[8192],actual[8192];
+        for(uint64_t j=0;j<native.length;++j)CHECK(atari8_vgm_next(&native,expected+j*2)==ATARI8_VGM_OK);
+        maktabasauti_host_t host=host_for(&h);void *state=NULL;maktabasauti_stream_info_t info;
+        CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        CHECK(info.total_frames==native.length&&info.channels==2);memset(h.data,0,sizeof h.data);
+        size_t count=0,got;
+        while(count<native.length){size_t chunk=native.length-count>17?17:(size_t)native.length-count;
+            CHECK(codec->read(state,actual+count*2,chunk,&got)==MAKTABASAUTI_OK&&got==chunk);count+=got;}
+        CHECK(!memcmp(actual,expected,count*2*sizeof *actual));
+        CHECK(codec->read(state,actual,1,&got)==MAKTABASAUTI_EOF&&!got);uint64_t at;
+        CHECK(codec->seek(state,319,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_OK&&at==319);
+        CHECK(codec->read(state,actual,128,&got)==MAKTABASAUTI_OK&&got==128&&!memcmp(actual,expected+638,256*sizeof *actual));
+        CHECK(codec->reset(state)==MAKTABASAUTI_OK);
+        CHECK(codec->read(state,actual,128,&got)==MAKTABASAUTI_OK&&got==128&&!memcmp(actual,expected,256*sizeof *actual));
+        codec->close(state);CHECK(h.allocs==h.frees);
+    }
+    puts("PASS: VGM extra header through owned adapter: 4 clock/volume profiles, chunked stereo, native loops, seek/reset/EOF");
+}
 static void reserved_adapter(void)
 {
     const maktabasauti_codec_t *codec=&maktabasauti_vgm_pokey_desc;
@@ -448,6 +476,6 @@ static void reserved_adapter(void)
 int main(int argc,char **argv)
 {
     if(argc==3){gzip_file(argv[1],argv[2]);return 0;}CHECK(argc==1);
-    reserved_adapter(); header_volume(); dual_adapter(false); dual_adapter(true); dual_public_host();
+    extra_adapter(); reserved_adapter(); header_volume(); dual_adapter(false); dual_adapter(true); dual_public_host();
     seek_limit_option(); gd3_tags(); direct(); public_host(); loop_options(); puts("PASS: VGM POKEY adapter and host, GD3, ownership, finite loops, EOF, seek and OOM"); return 0;
 }

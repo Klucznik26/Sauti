@@ -1,0 +1,30 @@
+#ifndef VGM_EXTRA_FIXTURE_H
+#define VGM_EXTRA_FIXTURE_H
+/* Original fixture: distinct oscillators and volume-only transitions, with
+ * sub-sample waits and a loop after oscillator initialization. */
+static void vgm_x32(uint8_t *p,uint32_t v)
+{ for(unsigned i=0;i<4;++i)p[i]=(uint8_t)(v>>(i*8)); }
+static size_t vgm_extra_fixture(uint8_t *p,uint32_t first,uint32_t second,
+    uint16_t left,uint16_t right)
+{
+    static const uint8_t body[]={
+        0xbb,0,13,0xbb,1,0xaf,0xbb,0x80,37,0xbb,0x81,0xa9,
+        0x70,0xbb,1,0x1f,0xbb,0x81,0xa5,0x61,37,0,
+        0xbb,1,0xa7,0xbb,0x81,0x1c,0x7f,0x70,
+        0xbb,0,19,0xbb,0x80,23,0x61,0x0d,4,0x66};
+    memset(p,0,256);memcpy(p,"Vgm ",4);
+    vgm_x32(p+4,256+sizeof body-4);vgm_x32(p+8,0x171);
+    vgm_x32(p+0x34,256-0x34);vgm_x32(p+0xb0,first|0x40000000u);
+    vgm_x32(p+0x1c,256+12-0x1c);
+    vgm_x32(p+0xbc,4);vgm_x32(p+0xc0,12);
+    vgm_x32(p+0xc4,8);vgm_x32(p+0xc8,20);
+    p[0xcc]=3;p[0xcd]=0xff;vgm_x32(p+0xce,123);
+    p[0xd2]=0x1e;vgm_x32(p+0xd3,second);
+    p[0xd7]=0x1e;vgm_x32(p+0xd8,0); /* First matching entry wins. */
+    p[0xdc]=4;p[0xdd]=0x9e;p[0xde]=0; /* Ignore linked-part metadata. */
+    p[0xe1]=0x1e;p[0xe2]=0xfd;p[0xe3]=(uint8_t)right;p[0xe4]=(uint8_t)(right>>8);
+    p[0xe5]=0x1e;p[0xe6]=0xfe;p[0xe7]=(uint8_t)left;p[0xe8]=(uint8_t)(left>>8);
+    p[0xe9]=0x1e;p[0xea]=0;p[0xeb]=0xff;p[0xec]=0x7f;
+    memcpy(p+256,body,sizeof body);return 256+sizeof body;
+}
+#endif

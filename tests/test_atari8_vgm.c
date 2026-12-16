@@ -92,7 +92,7 @@ static void invalid(void)
         if (i==0) put32(p+8,0x172);
         if (i==1) put32(p+0xb0,0x80000000u|1789772u);
         if (i==2) put32(p+0x0c,3579545);
-        if (i==3) put32(p+0xbc,4);
+        if (i==3) { put32(p+0xbc,4); expected=ATARI8_VGM_BAD_FORMAT; }
         if (i==4) put32(p+0x38,1);
         if (i==5) p[256]=0x67;
         if (i==6) p[257]=0x81;
