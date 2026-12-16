@@ -9,7 +9,7 @@ out="build/mpt-startup-regression/${PORTABLE:-0}"
 mkdir -p "$out"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 objects=""
-for name in mpt_order mpt_pattern mpt_modulate mpt_envelope atari8_cpu_clocks; do
+for name in mpt_order mpt_pattern mpt_modulate mpt_envelope mpt_relocate atari8_cpu_clocks; do
     case "${PORTABLE:-0}:$(uname -m)" in
         0:x86_64) "${NASM:-nasm}" -f elf64 "src/decoders/retro/atari8/sauti_$name.asm" -o "$out/$name.o" ;;
         *) "$CC" $flags -c "src/portable/sauti_${name}_portable.c" -o "$out/$name.o" ;;
@@ -21,7 +21,7 @@ for name in mpt mpt_sequence mpt_envelope mpt_instrument mpt_engine mpt_control_
     mpt_resident mpt_instrument_clock mpt_play_pcm mpt_init mpt_pcm mpt_md1 mpt_md1_player \
     mpt_md1_play_pcm mpt_md2_melody mpt_md2_drum mpt_md2_sampler mpt_md2_control \
     mpt_md2_player mpt_md2_play_pcm mpt_md1_exec mpt_md1_run mpt_md1_stack \
-    mpt_md1_resident mpt_md2_exec mpt_md2_run mpt_md2_memory mpt_md2_stack mpt_md2_resident core pokey pcm; do
+    mpt_md1_resident mpt_md1_stream mpt_md2_stream mpt_load mpt_md2_pcm mpt_md2_exec mpt_md2_run mpt_md2_memory mpt_md2_stack mpt_md2_resident core pokey pcm; do
     sources="$sources src/decoders/retro/atari8/atari8_$name.c"
 done
 "$CC" $flags tests/test_atari8_mpt_startup.c $sources $objects -lm -o "$out/startup"
@@ -42,4 +42,5 @@ if [ -n "$reference" ]; then
     "$out/framed-reference" "$reference/mpt.obx" "$reference/mpt.labels"
     "$out/framed-reference" "$reference/mpt.obx" "$reference/mpt.labels" --periodic
     "$out/framed-reference" "$reference/mpt.obx" "$reference/mpt.labels" --stop
+    "$out/framed-reference" "$reference/mpt.obx" "$reference/mpt.labels" --owned
 fi

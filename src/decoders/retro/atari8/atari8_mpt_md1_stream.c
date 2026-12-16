@@ -2,6 +2,7 @@
 #include "atari8_mpt_init.h"
 #include "atari8_mpt_md1_stack.h"
 #include "atari8_mpt_md1_resident.h"
+#include "atari8_mpt_startup_run.h"
 #include <stdlib.h>
 #include <string.h>
 typedef struct {
@@ -13,7 +14,7 @@ typedef struct {
     Atari8MptMd1Resident resident;
     uint64_t position;
     Atari8MptResult status;
-    bool eof;
+    bool eof,bootstrap_stopped;
 } Playback;
 struct Atari8MptMd1Stream {
     Atari8MptMd1Allocator allocator;
@@ -38,6 +39,24 @@ void atari8_mpt_md1_stream_close(Atari8MptMd1Stream *s)
 static Atari8MptResult initialize(const Atari8MptMd1Stream *s,Playback *out)
 {
     Playback next={0};const Atari8MptMd1StreamConfig *c=&s->config;
+    if(c->framed_startup){
+        Atari8MptStartupConfig config={&s->module,s->cold,sizeof s->cold,c->call_limit,
+            c->rate,(uint16_t)(c->play_address-3u),s->plan.bank_address,c->start_position,
+            s->bank.variant,c->end_policy,c->ntsc,c->dc_block,c->nonlinear};
+        Atari8MptStartup startup;Atari8MptStartupFrame first;
+        Atari8MptResult r=atari8_mpt_startup_prefix_open(&startup,&config);
+        if(r!=ATARI8_MPT_OK)return r;
+        memcpy(startup.zero_page.bytes,s->initial_low_ram,0xecu);
+        Atari8MptBassTable bass={s->cold+0x4c6u,s->cold+0x505u,256};
+        r=atari8_mpt_startup_first_queue(&startup,&bass,&first);
+        if(r!=ATARI8_MPT_OK)return r;
+        r=atari8_mpt_startup_md1_run(&next.player,&next.run,&startup,&first,&s->bank,c->scanlines);
+        if(r!=ATARI8_MPT_OK)return r;
+        next.audio=startup.audio;next.resident=startup.resident;
+        next.zero_page=startup.zero_page;next.stack=startup.stack;
+        next.bootstrap_stopped=first.music_stopped;
+        *out=next;return ATARI8_MPT_OK;
+    }
     Atari8MptResult r=atari8_mpt_md1_player_open(&next.player,&s->module,&s->bank,c->start_position,c->call_limit);
     if(r!=ATARI8_MPT_OK)return r;
     r=atari8_mpt_sequence_set_end_policy(&next.player.sequence,c->end_policy);
@@ -84,12 +103,15 @@ Atari8MptResult atari8_mpt_md1_stream_open(Atari8MptMd1Stream **out,
        (allocator&&(!allocator->alloc||!allocator->free))||
        (config->resident?config->resident_size!=ATARI8_MPT_MD1_RESIDENT_SIZE:config->resident_size!=0))return ATARI8_MPT_BAD_FORMAT;
     if(module->variant!=ATARI8_MPT_MD1)return ATARI8_MPT_UNSUPPORTED;
-    if(config->play_address<0x203u||config->wrapper_address<0x200u||
-       (uint32_t)config->wrapper_address+15u>config->play_address-3u||
+    if(config->play_address<0x203u||
+       (config->framed_startup?config->wrapper_address!=0xd200u:
+        (config->wrapper_address<0x200u||(uint32_t)config->wrapper_address+15u>config->play_address-3u))||
        (uint32_t)config->play_address+0x6cau!=config->init_address||
        (uint32_t)config->init_address+0x13cu>0xf00u||
        (uint32_t)config->bass_low_address+256u>0xf00u||
        (uint32_t)config->bass_high_address+256u>0xf00u)return ATARI8_MPT_UNSUPPORTED;
+    if(config->framed_startup&&(!config->resident||!config->refresh||
+       config->first_play_delay||config->guest_read))return ATARI8_MPT_UNSUPPORTED;
     Atari8MptLoadPlan plan;Atari8MptResult r=atari8_mpt_load_plan(module,bank,&plan);
     if(r!=ATARI8_MPT_OK)return r;
     if(config->resident){
@@ -134,7 +156,13 @@ static bool read_guest(void *context,uint16_t address,uint64_t cycle,uint8_t *ou
     if(atari8_mpt_md1_stack_read(&g->playback->stack,address,out))return true;
     if(c->resident&&atari8_mpt_md1_resident_read(&g->playback->resident,
         &g->playback->run.sampler,address,out))return true;
-    if(atari8_mpt_wrapper_read(c->play_address,c->wrapper_address,address,out))return true;
+    if(c->framed_startup&&(address&0xff00u)==0xd200u){
+        if(cycle<g->playback->audio.cycle||cycle==UINT64_MAX)return false;
+        Atari8Core core=g->playback->audio.core;uint64_t left=cycle+1u-g->playback->audio.cycle;
+        while(left){uint32_t n=left>UINT32_MAX?UINT32_MAX:(uint32_t)left;atari8_core_step(&core,n);left-=n;}
+        return atari8_core_read(&core,address,out);
+    }
+    if(!c->framed_startup&&atari8_mpt_wrapper_read(c->play_address,c->wrapper_address,address,out))return true;
     return atari8_mpt_image_read(&g->stream->plan,g->stream->module_image,
         g->stream->bank_image,address,out);
 }
@@ -152,6 +180,7 @@ static Atari8MptResult read_frames(const Atari8MptMd1Stream *s,Playback *p,
         if(r!=ATARI8_MPT_OK&&r!=ATARI8_MPT_EOF){p->status=r;return r;}
         if(*produced==capacity)return ATARI8_MPT_OK;
         if(r==ATARI8_MPT_EOF){
+            if(p->bootstrap_stopped){p->eof=true;break;}
             Atari8MptMd1RunFrame frame;
             Playback next=*p;Guest guest={s,&next};
             r=atari8_mpt_md1_run_next(&next.run,&next.player,&next.audio,&c->bass,&profile,

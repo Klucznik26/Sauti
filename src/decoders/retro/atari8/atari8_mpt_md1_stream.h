@@ -22,6 +22,7 @@ typedef struct {
     uint16_t wrapper_address; /* Explicit 15-byte preserving PLAY wrapper. */
     const uint8_t *resident; /* Optional cold [PLAY-3, PLAY-3+$920), copied. */
     size_t resident_size;
+    bool framed_startup; /* Opt-in framed INIT + first mode-0 PLAY; see below. */
 } Atari8MptMd1StreamConfig;
 /* Private owning stream for the explicit MPT 2.4 MD1 callback profile.
  * Copies/canonicalizes parsed module, bank and bass tables. Original images
@@ -50,6 +51,14 @@ typedef struct {
  * are never silently zero-filled. Inputs/output must not alias. Open failures leave
  * *out unchanged; allocation failure is LIMIT. NULL allocator uses malloc.
  */
+/* framed_startup requires cold resident, refresh=true, wrapper=$D200,
+ * first_play_delay=0 (grid derives from frame origin). INIT frames are
+ * excluded; first PLAY/INIT samples are retained with fresh user PCM phase.
+ * Owns exact cold RAM/stack projections; unknown RAM is not fabricated.
+ * MD1 guest_read override is unavailable in this owned framed profile.
+ * STOP ends before the unframed outer RTS; initial mode-0 STOP ends after
+ * its queued bootstrap interval. Other config fields retain their meaning.
+ * Default false preserves the existing explicit callback profile. */
 Atari8MptResult atari8_mpt_md1_stream_open(Atari8MptMd1Stream **out,
     const Atari8Mpt *module,const Atari8MptBank *bank,
     const Atari8MptMd1StreamConfig *config,const Atari8MptMd1Allocator *allocator);

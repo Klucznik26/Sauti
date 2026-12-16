@@ -5238,3 +5238,81 @@ Logi: `build/mpt-unframed-stop-audit/mpt-accepted.log`,
 `nasm-{0564,0570}-accepted.log`, `portable-{0500,0564,0570}-accepted.log`,
 `negative-{outer-rts,md1-early,md2-early}.log`, `inputs.json`, `tools.json`.
 Artefakty odbioru pozostają w ignorowanym build.
+
+
+## Właściciel ramkowego odtwarzania, reset i seek — 2026-12-16
+
+<span style="color: #006A4E;">ukończone — prywatne strumienie MD1/MD2
+przyjmują jawny profil ramkowego rozruchu, kopiują jego zasoby i obsługują
+odczyt PCM, reset, seek oraz STOP. Publiczny wybór tego profilu i szerszy
+odbiór rzeczywistych utworów pozostają otwarte.</span>
+
+Opcja `framed_startup` w prywatnych konfiguracjach istniejących strumieni
+włącza sprawdzone INIT 0/3/2, pierwszy PLAY w trybie 0, pending INIT 5/6
+i siatkę samplera. Domyślne false zachowuje wcześniejszy profil; publiczny
+SDK nadal wybiera dotychczasowe zachowanie. Nie zmieniono publicznego
+ABI, rejestru formatów ani wspólnych jąder POKEY/CPU. Nowy profil wymaga
+zimnego rezydenta, refresh=true, wrappera $D200 i first_play_delay=0:
+terminy wynikają z początku ramki, nie z dowolnej zwłoki po INIT.
+MD1 nie przyjmuje tu zastępującego pamięć callbacku guest_read.
+
+Moduł, bank, rezydent, tabele i opcjonalny obraz niskiej RAM pozostają
+kopiowane do właściciela. Pierwsza kolejka audio nie jest opróżniana
+przy otwarciu: użytkownik otrzymuje PCM od świeżej pozycji zero, bez
+próbek trzech ramek INIT. Player, pętla, strona zerowa, stos i rezydent
+pochodzą z jednego rozruchu. Reset odtwarza go z zachowanych kopii;
+seek liniowo odgrywa do żądanej próbki i zatwierdza wynik dopiero po
+powodzeniu. W odczycie, reset i seek nie ma nowych alokacji. Otwarcie
+nadal ma trzy miejsca alokacji: właściciela oraz obrazy modułu i banku.
+Kontekst własnego alokatora musi jak dotąd żyć do zamknięcia strumienia.
+
+Zwykły STOP korzysta z granicy przed zewnętrznym RTS. Jeśli już pierwszy
+PLAY był STOP, właściciel oddaje całą kolejkę pierwszego PLAY/INIT,
+a następnie zwraca EOF bez wykonywania samplera i kolejnego PLAY.
+To jawna polityka końca hosta, nie deklaracja dalszej pracy CPU ASAP
+po tym STOP. Dokładny EOF jest przewijalny; seek poza nim pozostawia
+bieżące odtwarzanie bez zmian. LIMIT pozostaje trwałym błędem odczytu,
+a nie EOF; również nieudany seek z takim błędem nie zmienia pozycji.
+
+W nowym profilu $D200 jest adresem wirtualnego pobierania instrukcji
+wrappera, a odczyty danych POKEY zachowują znaczenie sprzętowe. Nie
+zwracamy przy nich syntetycznych bajtów kodu wrappera. W MD2 wyłączono
+dla tego profilu stary ogólny fallback zerowej RAM: poza własnymi obrazami,
+projekcjami i zdefiniowanymi odczytami I/O brak danych pozostaje błędem.
+Stary jawny profil MD2 zachowuje swoją zadeklarowaną zimną RAM.
+
+Wariant wzorca `probe_atari8_mpt_framed_reference --owned` porównuje
+cały PCM do STOP z oryginalnym MPT na CPU/POKEY Sauti, a potem sprawdza
+odczyty strumienia, reset, seek do początku/środka/ostatniej próbki/EOF,
+nieudany seek poza końcem, porcje 1/37, trzy błędy alokacji, błędne
+konfiguracje, trwały LIMIT i brak alokacji po otwarciu. Nadpisuje oryginalne
+moduł, bank i rezydent po sukcesie open. Macierz obejmuje też pozycję 1,
+gdzie pierwszy PLAY od razu wykonuje STOP. Nie rozszerzamy tej zgodności
+na bitowy PCM renderera ASAP ani pełny dispatcher zdarzeń.
+
+Odbiór: NASM i portable w relokacjach $0500/$0564/$0570, MD1/D8,
+MD1/D15 i MD2/D8, PAL/NTSC, adresy modułu z V=0/V=1, start 0/1 i 8 kHz.
+Łącznie **144 konfiguracje strumienia**, każda z porównaniem PCM,
+reset, seek i próbami błędów; wzorzec obejmuje 170 172 ramek PCM,
+7 381 574 instrukcje samplera i 1 893 489 152 porównania bajtów
+pamięci. Liczniki dotyczą wzorca oryginalnego CPU i nie doliczają
+wielokrotnych odtworzeń podczas testów seek. Pełna bramka MPT oraz
+macierz nowych strumieni przeszły ASan/UBSan/LSan; dotychczasowe złote
+wyniki publicznych adapterów i starych profili zostały zachowane.
+Trzy kontrole negatywne wykrywają odrzucenie początkowego PCM,
+pominięcie pierwszego STOP i częściowe zatwierdzenie nieudanego seek;
+negatywne odmiany uruchomiono bez LSan.
+
+Odtworzenie: dotychczasowe `make test-atari8-mpt` z
+`MPT_STARTUP_REFERENCE_DIR=/katalog/z/mpt.obx/i/mpt.labels` uruchamia
+teraz także `--owned`; `PORTABLE=1` wybiera alternatywne jądra.
+Logi: `build/mpt-owned-framed-audit/mpt-accepted.log`,
+`nasm-{0564,0570}-accepted.log`, `portable-{0500,0564,0570}-accepted.log`,
+`negative-{pcm-drop,initial-stop,seek-rollback}.log`, `inputs.json`, `tools.json`.
+Artefakty odbioru pozostają w ignorowanym build.
+
+Do promocji pozostają publiczna konfiguracja profilu, szersze rzeczywiste
+MD1/MD2, podutwory i odbiór skończonych polityk innych niż jawny STOP na
+tej nowej ścieżce. Wzorzec obejmuje dwa jawne start_position; nie dowodzi
+jeszcze automatycznego wykrywania wszystkich podutworów. Nadal wymagane
+są jawne zasoby oryginalnego układu playera, bez dołączania jego binariów.

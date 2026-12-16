@@ -18,6 +18,7 @@ typedef struct {
     uint16_t play_address,wrapper_address;
     Atari8MptEndPolicy end_policy;
     bool ntsc,dc_block,nonlinear,refresh;
+    bool framed_startup; /* Opt-in framed INIT + first mode-0 PLAY; see below. */
 } Atari8MptMd2StreamConfig;
 /* Private owning original-layout MD2/D8 stream with an explicit resident
  * profile, also used by the explicit-resource public MD2 adapter. Copies and canonicalizes module,
@@ -37,6 +38,14 @@ typedef struct {
  * No full ASAP dispatcher, arbitrary player modifications or subsong scan.
  * Inputs/output must not alias; failed open preserves *out. NULL allocator
  * uses malloc/free; its context must outlive the stream. */
+/* framed_startup requires cold resident, refresh=true, wrapper=$D200,
+ * first_play_delay=0 (grid derives from frame origin). INIT frames are
+ * excluded; first PLAY/INIT samples are retained with fresh user PCM phase.
+ * Owns exact cold RAM/stack projections; unknown RAM is not fabricated.
+ * MD1 guest_read override is unavailable in this owned framed profile.
+ * STOP ends before the unframed outer RTS; initial mode-0 STOP ends after
+ * its queued bootstrap interval. Other config fields retain their meaning.
+ * Default false preserves the existing explicit callback profile. */
 Atari8MptResult atari8_mpt_md2_stream_open(Atari8MptMd2Stream **out,
     const Atari8Mpt *module,const Atari8MptBank *bank,
     const Atari8MptMd2StreamConfig *config,const Atari8MptMd2Allocator *allocator);

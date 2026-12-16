@@ -9,13 +9,15 @@
 #include "../src/decoders/retro/atari8/atari8_cpu_clock.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_play_pcm.h"
 #include "../src/decoders/retro/atari8/atari8_machine.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_md1_stream.h"
+#include "../src/decoders/retro/atari8/atari8_mpt_md2_stream.h"
 #include "mpt_startup_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
 enum {INIT,PLAY,J7,K2,IDLE,BASS_LO,BASS_HI,COUNT};
 static const char *const names[]={"INIT","PLAY","J7","K2","RESSMP","BSFRQL","BSFRQH"};
-static bool periodic,to_stop;static uint64_t callbacks,sample_writes,stops,tail_instructions;
+static bool periodic,to_stop,owned,collect;static int16_t golden[8192][2];static size_t golden_count;static uint64_t callbacks,sample_writes,stops,tail_instructions;
 static unsigned sym[COUNT],cases;static uint64_t pcm_frames,byte_checks,instructions,music_rts;
 typedef struct {Atari8MptPcmEvent events[16];unsigned count;int16_t pcm[8192][2];size_t n;} Trace;
 static unsigned word(const uint8_t *p){return p[0]|(unsigned)p[1]<<8;}
@@ -42,7 +44,8 @@ static void load(Atari8Machine *m,const uint8_t *p,size_t size)
 static void capture_write(void *context,uint64_t cycle,uint16_t address,uint8_t value)
 {Trace *t=context;CHECK(t->count<16);t->events[t->count++]=(Atari8MptPcmEvent){cycle,address,value};}
 static void capture_pcm(void *context,const int16_t pcm[2])
-{Trace *t=context;CHECK(t->n<8192);memcpy(t->pcm[t->n++],pcm,sizeof t->pcm[0]);}
+{Trace *t=context;CHECK(t->n<8192);memcpy(t->pcm[t->n++],pcm,sizeof t->pcm[0]);
+ if(collect){CHECK(golden_count<8192);memcpy(golden[golden_count++],pcm,sizeof golden[0]);}}
 static void until(Atari8Machine *m,uint16_t pc,uint8_t sp)
 {
     for(unsigned n=0;n<100000;++n){CHECK(atari8_machine_step(m)==ATARI8_MACHINE_OK);if(m->cpu.pc==0xd209)music_rts=m->master_cycles;if(m->cpu.pc==pc&&m->cpu.sp==sp)return;}
@@ -92,7 +95,7 @@ static bool read_guest(void *context,uint16_t address,uint64_t cycle,uint8_t *ou
  * been checked. This is outside the product PCM interval. */
 static void unframed_return(Atari8Machine *m,unsigned tail)
 {
-    CHECK(m->cpu.sp==255&&m->ram[m->cpu.pc]==0x60&&tail>0);
+    collect=false;CHECK(m->cpu.sp==255&&m->ram[m->cpu.pc]==0x60&&tail>0);
     uint16_t target=(uint16_t)((m->ram[0x100u]|(unsigned)m->ram[0x101u]<<8)+1u);
     CHECK(target==1&&atari8_machine_step(m)==ATARI8_MACHINE_OK&&m->cpu.pc==target&&m->cpu.sp==1);
     ++stops;tail_instructions+=tail;
@@ -106,8 +109,8 @@ static void periodic_run(Atari8MptStartup *s,const Atari8MptStartupFrame *boot,
     if(profile!=2)CHECK(atari8_mpt_startup_md1_run(&p1,&r1,s,boot,bank,scanlines)==ATARI8_MPT_OK);
     else CHECK(atari8_mpt_startup_md2_run(&p2,&r2,s,boot,bank,scanlines,ntsc)==ATARI8_MPT_OK);
     uint16_t play=(uint16_t)sym[PLAY];
-    Atari8MptMd1PlaySchedule profile1={{0,0,play,(uint16_t)sym[BASS_LO],(uint16_t)sym[BASS_HI],true},{bank,0x20e0},0};
-    Atari8MptMd2PlaySchedule profile2={{0,0,play,(uint16_t)sym[BASS_LO],(uint16_t)sym[BASS_HI],true},{bank,0x20e0,(uint16_t)(s->resident.address+0x645u),(uint16_t)(s->resident.address+0x681u)}};
+    Atari8MptMd1PlaySchedule profile1={{0,0,play,(uint16_t)sym[BASS_LO],(uint16_t)sym[BASS_HI],true},{bank,(uint16_t)(s->zero_page.bytes[0xfe]|(unsigned)s->zero_page.bytes[0xff]<<8)},0};
+    Atari8MptMd2PlaySchedule profile2={{0,0,play,(uint16_t)sym[BASS_LO],(uint16_t)sym[BASS_HI],true},{bank,(uint16_t)(s->zero_page.bytes[0xfe]|(unsigned)s->zero_page.bytes[0xff]<<8),(uint16_t)(s->resident.address+0x645u),(uint16_t)(s->resident.address+0x681u)}};
     Atari8MptMd2Tables tables={s->resident.bytes+0x645u,s->resident.bytes+0x681u,s->resident.bytes+0x545u,256,256};
     uint64_t deadline=3u*scanlines*114u+scanlines*114u;unsigned calls=0,writes=0,tail=0;bool stopped=false;
     for(unsigned step=0;to_stop||calls<8;++step){
@@ -183,16 +186,99 @@ static void periodic_run(Atari8MptStartup *s,const Atari8MptStartupFrame *boot,
     }
     CHECK(writes>0);sample_writes+=writes;
 }
+typedef struct {unsigned calls,fail,live;} Alloc;
+static void *owned_alloc(void *context,size_t size)
+{Alloc *a=context;if(++a->calls==a->fail)return NULL;void *p=malloc(size);if(p)++a->live;return p;}
+static void owned_free(void *context,void *p){Alloc *a=context;CHECK(p&&a->live);--a->live;free(p);}
+typedef struct {Atari8MptMd1Stream *md1;Atari8MptMd2Stream *md2;} Stream;
+static Atari8MptResult stream_read(Stream s,int16_t (*pcm)[2],size_t n,size_t *made)
+{return s.md1?atari8_mpt_md1_stream_read(s.md1,pcm,n,made):atari8_mpt_md2_stream_read(s.md2,pcm,n,made);}
+static Atari8MptResult stream_seek(Stream s,uint64_t n)
+{return s.md1?atari8_mpt_md1_stream_seek(s.md1,n):atari8_mpt_md2_stream_seek(s.md2,n);}
+static uint64_t stream_tell(Stream s)
+{return s.md1?atari8_mpt_md1_stream_tell(s.md1):atari8_mpt_md2_stream_tell(s.md2);}
+static void stream_compare(Stream s,size_t target,size_t chunk)
+{
+    CHECK(stream_seek(s,target)==ATARI8_MPT_OK&&stream_tell(s)==target);
+    int16_t pcm[37][2];size_t n;Atari8MptResult r=stream_read(s,pcm,chunk,&n);
+    size_t count=golden_count-target;if(count>chunk)count=chunk;
+    CHECK(n==count&&!memcmp(pcm,golden+target,n*sizeof pcm[0]));
+    CHECK(r==(count<chunk?ATARI8_MPT_EOF:ATARI8_MPT_OK)&&stream_tell(s)==target+n);
+}
+static void owning_stream(Atari8Mpt *module,Atari8MptBank *bank,uint8_t *cold,
+    uint8_t *music,uint8_t *bytes,unsigned profile,bool ntsc,unsigned position)
+{
+    Stream s={0};Alloc a={0};Atari8MptMd1Allocator a1={&a,owned_alloc,owned_free};
+    Atari8MptMd2Allocator a2={&a,owned_alloc,owned_free};
+    Atari8MptMd1StreamConfig c1={0};Atari8MptMd2StreamConfig c2={0};
+    c1.bass=(Atari8MptBassTable){cold+0x4c6u,cold+0x505u,256};
+    c1.resident=c2.resident=cold;c1.resident_size=c2.resident_size=ATARI8_MPT_RESIDENT_SIZE;
+    c1.start_position=c2.start_position=position;c1.call_limit=c2.call_limit=100;c1.rate=c2.rate=8000;c1.scanlines=c2.scanlines=ntsc?262:312;
+    c1.play_address=c2.play_address=(uint16_t)sym[PLAY];c1.init_address=(uint16_t)sym[INIT];
+    c1.bass_low_address=(uint16_t)sym[BASS_LO];c1.bass_high_address=(uint16_t)sym[BASS_HI];
+    c1.wrapper_address=c2.wrapper_address=0xd200;c1.dc_block=c2.dc_block=true;
+    c1.refresh=c2.refresh=c1.framed_startup=c2.framed_startup=true;c1.ntsc=c2.ntsc=ntsc;
+    for(unsigned bad=0;bad<4;++bad){
+        Atari8MptMd1StreamConfig b1=c1;Atari8MptMd2StreamConfig b2=c2;
+        if(!bad)b1.refresh=b2.refresh=false;
+        else if(bad==1)b1.first_play_delay=b2.first_play_delay=1;
+        else if(bad==2)b1.wrapper_address=b2.wrapper_address=0x200;
+        else b1.resident=b2.resident=NULL;
+        if(profile!=2){Atari8MptMd1Stream *guard=(void *)1;CHECK(atari8_mpt_md1_stream_open(&guard,module,bank,&b1,&a1)!=ATARI8_MPT_OK&&guard==(void *)1);}
+        else{Atari8MptMd2Stream *guard=(void *)1;CHECK(atari8_mpt_md2_stream_open(&guard,module,bank,&b2,&a2)!=ATARI8_MPT_OK&&guard==(void *)1);}
+        CHECK(!a.live&&!a.calls);
+    }
+    if(!position){
+        Stream limited={0};c1.call_limit=c2.call_limit=1;
+        if(profile!=2)CHECK(atari8_mpt_md1_stream_open(&limited.md1,module,bank,&c1,NULL)==ATARI8_MPT_OK);
+        else CHECK(atari8_mpt_md2_stream_open(&limited.md2,module,bank,&c2,NULL)==ATARI8_MPT_OK);
+        int16_t pcm[37][2];size_t n,total=0;Atari8MptResult r;
+        do{r=stream_read(limited,pcm,37,&n);CHECK(total+n<=golden_count&&!memcmp(pcm,golden+total,n*sizeof pcm[0]));total+=n;}while(r==ATARI8_MPT_OK);
+        CHECK(r==ATARI8_MPT_LIMIT&&total>0&&total<golden_count);
+        CHECK(stream_read(limited,pcm,37,&n)==ATARI8_MPT_LIMIT&&!n);
+        CHECK(stream_seek(limited,UINT64_MAX)==ATARI8_MPT_LIMIT&&stream_tell(limited)==total);
+        if(limited.md1)atari8_mpt_md1_stream_close(limited.md1);else atari8_mpt_md2_stream_close(limited.md2);
+        c1.call_limit=c2.call_limit=100;
+    }
+    for(unsigned fail=1;fail<=3;++fail){
+        a=(Alloc){0,fail,0};
+        if(profile!=2){Atari8MptMd1Stream *guard=(void *)1;CHECK(atari8_mpt_md1_stream_open(&guard,module,bank,&c1,&a1)==ATARI8_MPT_LIMIT&&guard==(void *)1);}
+        else{Atari8MptMd2Stream *guard=(void *)1;CHECK(atari8_mpt_md2_stream_open(&guard,module,bank,&c2,&a2)==ATARI8_MPT_LIMIT&&guard==(void *)1);}
+        CHECK(!a.live);
+    }
+    a=(Alloc){0};
+    if(profile!=2)CHECK(atari8_mpt_md1_stream_open(&s.md1,module,bank,&c1,&a1)==ATARI8_MPT_OK);
+    else CHECK(atari8_mpt_md2_stream_open(&s.md2,module,bank,&c2,&a2)==ATARI8_MPT_OK);
+    CHECK(a.calls==3&&a.live==3);
+    /* Owned inputs must survive reuse/free by caller after successful open. */
+    memset(cold,0xcc,ATARI8_MPT_RESIDENT_SIZE);memset(music,0xcc,4096);memset(bytes,0xcc,8224);
+    int16_t pcm[37][2];size_t offset=0,n;Atari8MptResult r;
+    do{r=stream_read(s,pcm,37,&n);CHECK(offset+n<=golden_count&&!memcmp(pcm,golden+offset,n*sizeof pcm[0]));offset+=n;CHECK(stream_tell(s)==offset);}while(r==ATARI8_MPT_OK);
+    CHECK(r==ATARI8_MPT_EOF&&offset==golden_count);
+    CHECK(stream_read(s,NULL,0,&n)==ATARI8_MPT_OK&&!n&&stream_tell(s)==offset);
+    CHECK(stream_read(s,pcm,1,&n)==ATARI8_MPT_EOF&&!n);
+    if(s.md1)CHECK(atari8_mpt_md1_stream_reset(s.md1)==ATARI8_MPT_OK);else CHECK(atari8_mpt_md2_stream_reset(s.md2)==ATARI8_MPT_OK);
+    CHECK(!stream_tell(s));CHECK(stream_read(s,pcm,1,&n)==ATARI8_MPT_OK&&n==1&&!memcmp(pcm,golden,sizeof pcm[0]));
+    stream_compare(s,0,37);stream_compare(s,1,1);stream_compare(s,golden_count/2,37);
+    stream_compare(s,golden_count-1,37);stream_compare(s,golden_count,37);
+    CHECK(stream_seek(s,golden_count+1)==ATARI8_MPT_OUT_OF_RANGE&&stream_tell(s)==golden_count);
+    size_t target=golden_count>70?31:0;stream_compare(s,target,1);
+    CHECK(stream_seek(s,UINT64_MAX)==ATARI8_MPT_OUT_OF_RANGE&&stream_tell(s)==target+1);
+    r=stream_read(s,pcm,37,&n);size_t expected=golden_count-target-1;if(expected>37)expected=37;
+    CHECK(n==expected&&!memcmp(pcm,golden+target+1,n*sizeof pcm[0])&&r==(expected<37?ATARI8_MPT_EOF:ATARI8_MPT_OK));
+    CHECK(a.calls==3&&a.live==3);
+    if(s.md1)atari8_mpt_md1_stream_close(s.md1);else atari8_mpt_md2_stream_close(s.md2);CHECK(!a.live);
+}
 static void run(const uint8_t *code,size_t size,unsigned profile,unsigned low,unsigned position,bool ntsc,unsigned rate)
 {
-    uint8_t music[4096];size_t length=mpt_startup_music(music);rebase(music,low);Atari8Mpt module;
+    golden_count=0;uint8_t music[4096];size_t length=mpt_startup_music(music);rebase(music,low);Atari8Mpt module;
     CHECK(atari8_mpt_parse(music,length,profile==2?ATARI8_MPT_MD2:ATARI8_MPT_MD1,&module)==ATARI8_MPT_OK);
     Atari8Machine *m=calloc(1,sizeof *m);CHECK(m&&atari8_machine_init(m,ntsc,false,rate,true,NULL,NULL));
     if(ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m->pcm,rate,1,true));
     m->sap_host_scheduled=true;m->sap_continuous=true;m->cpu.p=0x20;music_rts=0;
     load(m,code,size);CHECK(atari8_machine_load(m,module.load_address,music+6,length-6));
     uint8_t cold[ATARI8_MPT_RESIDENT_SIZE];memcpy(cold,m->ram+sym[PLAY]-3u,sizeof cold);
-    Atari8MptStartupConfig cfg={&module,cold,sizeof cold,100,rate,(uint16_t)(sym[PLAY]-3u),0x20e0,position,
+    Atari8MptStartupConfig cfg={&module,cold,sizeof cold,100,rate,(uint16_t)(sym[PLAY]-3u),(uint16_t)(owned?0x8fe0:0x20e0),position,
         profile==1?ATARI8_MPT_D15:ATARI8_MPT_D8,ATARI8_MPT_END_STRICT,ntsc,true,false};
     Atari8MptStartup s;CHECK(atari8_mpt_startup_prefix_open(&s,&cfg)==ATARI8_MPT_OK);
     const unsigned commands[]={0,3,2};Trace t={0};m->observe_pokey_write=capture_write;m->observer_context=&t;
@@ -201,8 +287,8 @@ static void run(const uint8_t *code,size_t size,unsigned profile,unsigned low,un
         unsigned command=commands[i];Atari8MptFramedInitFrame f;
         CHECK(atari8_mpt_framed_init_queue(&stages,command,module.load_address,cfg.player_address,stages.cycle,ntsc,&f)==ATARI8_MPT_OK);
         m->ram[0x1fe]=0xff;m->ram[0x1ff]=0xd1;m->cpu.sp=0xfd;m->cpu.pc=cfg.player_address;
-        m->cpu.a=(uint8_t)command;m->cpu.x=command==0?(uint8_t)(module.load_address>>8):command==3?0x20:(uint8_t)position;
-        m->cpu.y=command==0?(uint8_t)module.load_address:command==3?0xe0:0;
+        m->cpu.a=(uint8_t)command;m->cpu.x=command==0?(uint8_t)(module.load_address>>8):command==3?(uint8_t)(cfg.bank_header>>8):(uint8_t)position;
+        m->cpu.y=command==0?(uint8_t)module.load_address:command==3?(uint8_t)cfg.bank_header:0;
         until(m,0xd200,0xff);CHECK(m->master_cycles==f.return_cycle);
         CHECK(atari8_machine_idle(m,(uint32_t)(f.end_cycle-m->master_cycles))==ATARI8_MACHINE_OK);
         /* Discard silent INIT samples independently on both sides. */
@@ -223,7 +309,7 @@ static void run(const uint8_t *code,size_t size,unsigned profile,unsigned low,un
     Atari8MptBassTable bass={cold+0x4c6,cold+0x505,256};Atari8MptStartupFrame boot;
     CHECK(atari8_mpt_startup_first_queue(&s,&bass,&boot)==ATARI8_MPT_OK);
     CHECK(s.audio.position==0&&s.audio.cycle==3u*(ntsc?262u:312u)*114u);
-    m->sink=capture_pcm;m->sink_context=&t;
+    collect=owned;m->sink=capture_pcm;m->sink_context=&t;
     CHECK(atari8_machine_idle(m,9)==ATARI8_MACHINE_OK&&atari8_machine_sap_service(m,(uint16_t)sym[PLAY]));
     until(m,s.pending.pc,255);
     CHECK(m->master_cycles==boot.wrapper_end&&music_rts==boot.music.return_cycle);
@@ -231,7 +317,12 @@ static void run(const uint8_t *code,size_t size,unsigned profile,unsigned low,un
     until(m,boot.sampler.next_address,s.stack.sp);check_audio(&s.audio,m,&t);check_memory(&s,m);
     CHECK(boot.sampler_context.pc==m->cpu.pc&&boot.sampler_context.a==m->cpu.a&&boot.sampler_context.x==m->cpu.x&&
           boot.sampler_context.y==m->cpu.y&&boot.sampler_context.flags==m->cpu.p);
-    if(periodic){periodic_run(&s,&boot,&bank,&bass,m,&t,profile,ntsc);free(m);++cases;return;}
+    if(periodic){
+        if(!owned||!position)periodic_run(&s,&boot,&bank,&bass,m,&t,profile,ntsc);
+        else{CHECK(boot.music_stopped);collect=false;}
+        if(owned)owning_stream(&module,&bank,cold,music,bytes,profile,ntsc,position);
+        free(m);++cases;return;
+    }
     Atari8MptMd1Player md1;Atari8MptMd1Exec e1;Atari8MptMd2Player md2;Atari8MptMd2Exec e2;
     if(profile!=2)CHECK(atari8_mpt_startup_md1_sampler(&md1,&e1,&s,&boot,&bank)==ATARI8_MPT_OK);
     else CHECK(atari8_mpt_startup_md2_sampler(&md2,&e2,&s,&boot,&bank,ntsc)==ATARI8_MPT_OK);
@@ -264,11 +355,12 @@ static void run(const uint8_t *code,size_t size,unsigned profile,unsigned low,un
 }
 int main(int argc,char **argv)
 {
-    CHECK(argc==3||(argc==4&&(!strcmp(argv[3],"--periodic")||!strcmp(argv[3],"--stop"))));periodic=argc==4;to_stop=argc==4&&!strcmp(argv[3],"--stop");size_t size;uint8_t *code=read_file(argv[1],&size);labels(argv[2]);
+    CHECK(argc==3||(argc==4&&(!strcmp(argv[3],"--periodic")||!strcmp(argv[3],"--stop")||!strcmp(argv[3],"--owned"))));owned=argc==4&&!strcmp(argv[3],"--owned");periodic=argc==4;to_stop=owned||(argc==4&&!strcmp(argv[3],"--stop"));size_t size;uint8_t *code=read_file(argv[1],&size);labels(argv[2]);
     const unsigned lows[]={0,63,64,127,128,191,192,255},rates[]={8000,44100,192000};
     if(periodic){
-        for(unsigned p=0;p<3;++p)for(unsigned low=0;low<=64;low+=64)for(unsigned ntsc=0;ntsc<2;++ntsc)
-            run(code,size,p,low,0,ntsc!=0,8000);
+        for(unsigned p=0;p<3;++p)for(unsigned low=0;low<=64;low+=64)for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned pos=0;pos<(owned?2u:1u);++pos)
+            run(code,size,p,low,pos,ntsc!=0,8000);
+        if(owned)printf("PASS: owned framed MD streams: 24 cases, copied/overwritten inputs, PCM to STOP/initial STOP, reset, seek slices/exact EOF/failed seek, chunks 1/37, bad profiles, sticky LIMIT, three allocation failures and no hot allocations\n");
         if(to_stop){CHECK(stops==12);printf("PASS: unframed STOP: %llu endings, %llu in-flight instructions drained, no outer RTS/extra PCM, repeated EOF preserves state; original RTS goes to $0001\n",(unsigned long long)stops,(unsigned long long)tail_instructions);}
         free(code);printf("PASS: framed startup + periodic PLAY: %u cases, %llu callbacks, %llu instructions, %llu sampler writes, %llu PCM frames, %llu memory byte checks; native instruction-boundary grid, not ASAP event timing/EOF\n",cases,(unsigned long long)callbacks,(unsigned long long)instructions,(unsigned long long)sample_writes,(unsigned long long)pcm_frames,(unsigned long long)byte_checks);return 0;
     }
