@@ -3806,3 +3806,98 @@ Dłuższy limit wybiera `--duration-ms 11000`. Logi lokalne:
 `koza-ticks.log`, `inputs.json`, `tools.json`. Pierwszy audyt
 `corpus-accepted.json` zachowuje wykrytą początkowo rozbieżność Koza;
 nie był odbiorem końcowym. Cel pięciu rodzin pozostaje otwarty.
+
+## SAP-D: pełne zadeklarowane TIME, końce i checkpointy (2026-12-17)
+
+<span style="color: #006A4E;">ukończone — wzorce prywatnego SAP-D
+obejmują pełne zadeklarowane TIME, końcowe ramki, EOF i seek;
+zewnętrzny ASAP potwierdza liczbę ramek, bez deklaracji zgodności
+przebiegu PCM.</span>
+
+`probe_atari8_sap_service_stream` przyjmuje teraz opcjonalne
+`--declared-time` po ścieżce, numerze podutworu i częstotliwości.
+Dotychczasowe wywołania zachowują 11-sekundowy prefiks z nieznaną
+długością strumienia. Nowy tryb włącza istniejący mechanizm deklarowanego
+EOF zarówno w bezpośrednim wykonawcy, jak i w prywatnym buforowanym
+strumieniu `SERVICE_STACK`. Nie zmienia kodu dekodera, jego domyślnego
+planera, ABI ani publicznej rejestracji formatów.
+
+Porównanie obejmuje cały PCM od początku do TIME wybranego podutworu,
+a nie tylko początek utworu. Następnie sprawdza długość, ostatnią ramkę,
+częściowy odczyt kończący się EOF, powtarzany pusty EOF, seek dokładnie
+do końca, odrzucenie seek za końcem bez zmiany pozycji oraz reset z EOF
+i identyczny początek PCM. Pozostają testy seek przez checkpoint,
+świeży stan i końcowe okno po zwolnieniu wejścia.
+
+Wybór checkpointu jest teraz zależny od długości: ostatnia pełna granica
+10 sekund z miejscem na porównywane okno. Seek do następnej ramki musi
+odtworzyć dokładnie jedną ramkę. Nie zakładamy, że pierwszy checkpoint
+10 s nadal istnieje po długim odtwarzaniu: cache mieści 32 takie stany.
+Wybrane pełne nagranie dłuższe niż 320 s sprawdza także wymianę tych
+stanów. Ten zewnętrzny wzorzec wymaga materiału dłuższego niż 10 s z
+miejscem na 38 ramek; krótsze i zerowe TIME mają osobne testy syntetyczne.
+
+Runner `probe_atari8_sap_service_corpus.py --declared-time` zapisuje
+wybraną długość, flagę LOOP, liczniki wywołań i niedokończonych obsług.
+Opcjonalne `--asapconv /ścieżka/asapconv` renderuje ten sam podutwór
+zewnętrznym ASAP, przy tej samej częstotliwości. **Bez wymuszania czasu
+opcją -t** liczba ramek WAV musi być identyczna z pełnym wynikiem Sauti;
+raport zachowuje parametry i SHA256 WAV. Potwierdza to niezależny wybór
+TIME i granicę liczby ramek, **nie zgodność przebiegu PCM z ASAP**.
+Całe PCM jest porównywane między bezpośrednim i buforowanym wykonaniem
+CPU/POKEY Sauti, które współdzielą model sprzętu.
+
+Zgodnie z `ASAP_Call6502Player` i `ASAP_Call6502PreservingRegisters`
+przypiętego ASAP `466f96690aefeb09e51706b793f62a16f87644f0`, kolejny
+PLAYER dostaje ramkę na rzeczywistym stosie, także jeżeli poprzednia
+obsługa jeszcze nie wróciła. Nie wolno traktować samego licznika
+niedokończonych obsług jako awarii ani zerować stosu, by go ukryć.
+Nie dowodzi to zgodności faz IRQ, zgrupowanego refresh ani zdarzeń
+obu emulatorów. Jawny `SERVICE_STACK` pozostaje profilem diagnostycznym.
+
+TIME z LOOP również kończy wyjście tylko dlatego, że wywołujący włączył
+istniejące `declared_eof`. **To koniec zadeklarowanego czasu, a nie
+wykrycie naturalnego zakończenia lub pętli.** Nie promujemy automatycznie
+tego modelu do publicznego SDK i nie deklarujemy pełnej obsługi SAP-D.
+
+Odbiór tego etapu:
+
+| Zestaw | Build i częstotliwość | Konfiguracje | Porównane ramki PCM |
+| --- | --- | ---: | ---: |
+| Wszystkie pozycje `tests/sap_service_subsongs.csv`, pełne TIME | Zoptymalizowany -O2, 8 kHz | 9 | 13 507 920 |
+| Microx 3 i 4, pełne TIME | ASan/UBSan/LSan, 8/48 kHz | 4 | 2 568 160 |
+| Dotychczasowe wywołanie Das Omen, prefiks 11 s | ASan/UBSan/LSan, 8 kHz | 1 | 88 000 |
+
+Każde z pełnych TIME ma też niezależny render ASAP i identyczną liczbę
+ramek WAV. Dziewięć wejść to osiem plików i dwa różne podutwory Microx;
+dwie konfiguracje 8 kHz Microx powtarzają się celowo w osobnym buildzie
+z sanitizerami. Nie sumujemy tych wierszy jako unikalnego korpusu.
+Najkrótszy pełny wybór ma 13,83 s, najdłuższy 388,56 s (Vaxeen Poison),
+co obejmuje wymianę checkpointów po przekroczeniu 320 s. Bezpośredni
+wykonawca dziewięciu pełnych TIME wykonał 84 193 PLAYER, zarejestrował
+5045 niedokończonych obsług i zero pominiętych terminów. Odtworzenia
+wykonywane podczas seek nie są doliczane do tych liczników.
+
+Obie kontrole negatywne zmieniają rzeczywisty limit wyjścia o jedną ramkę,
+ale zachowują pozornie poprawną raportowaną długość. Krótsza odmiana
+odpada na całym odczycie PCM, dłuższa na ostatniej ramce/EOF. Oba testy
+kończą się kodem 1, nie tylko rozbieżnością metadanych. Kontrole wykonano
+na -O2 bez sanitizerów. Pierwszą, słabszą kontrolę samej zgłaszanej długości
+również zachowano w artefaktach. Wszystkie pozytywne przebiegi skończyły
+się kodem 0; źródła dekodera nie zostały zmienione. Nie powtarzano całej
+bramki SAP po zmianie wyłącznie tych zewnętrznych wzorców; stary interfejs
+wzorca sprawdzono wskazanym powyżej odczytem pod sanitizerami.
+
+Odtworzenie po zbudowaniu `probe_atari8_sap_service_stream.c` z tym samym
+zestawem źródeł co opcjonalny test `service-stream` w
+`tests/run_atari8_sap_tests.sh`:
+`python3 tests/probe_atari8_sap_service_corpus.py /ścieżka/probe /katalog/ASMA tests/sap_service_subsongs.csv /katalog/wyników --rates 8000 --declared-time --asapconv /ścieżka/asapconv`.
+Bez `--declared-time` pozostaje poprzedni prefiks; `--asapconv` wymaga
+pełnego trybu TIME i nie używa wymuszonej długości renderowania.
+
+Artefakty lokalne: `build/sap-service-time-audit/group{0,1,2}-accepted/`
+(raporty, logi oraz WAV ASAP), `microx-accepted/`, `prefix-accepted.log`,
+`negative-{early,late}.log`, `negative-results.json`, `inputs.json`,
+`source-inputs.json`, `tools.json`, `totals.json` i kody wyjścia.
+Zewnętrzne moduły, kopie źródeł kontroli negatywnych i narzędzia pozostają
+poza wersjonowanymi danymi biblioteki.
