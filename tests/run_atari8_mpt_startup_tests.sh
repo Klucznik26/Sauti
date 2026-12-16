@@ -5,6 +5,10 @@ cd "$(dirname "$0")/.."
 CC=${CC:-cc}
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1}
 export ASAN_OPTIONS
+if [ -n "${MPT_FRAMED_SONG_DIR:-}" ] && [ -z "${MPT_STARTUP_REFERENCE_DIR:-${MPT_REFERENCE_DIR:-}}" ]; then
+    printf '%s\n' 'MPT_STARTUP_REFERENCE_DIR is required for the optional framed song oracle' >&2
+    exit 1
+fi
 out="build/mpt-startup-regression/${PORTABLE:-0}"
 mkdir -p "$out"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
@@ -43,4 +47,14 @@ if [ -n "$reference" ]; then
     "$out/framed-reference" "$reference/mpt.obx" "$reference/mpt.labels" --periodic
     "$out/framed-reference" "$reference/mpt.obx" "$reference/mpt.labels" --stop
     "$out/framed-reference" "$reference/mpt.obx" "$reference/mpt.labels" --owned
+    if [ -n "${MPT_FRAMED_SONG_DIR:-}" ]; then
+        "$CC" $flags tests/probe_atari8_mpt_framed_song.c $sources $objects \
+            src/decoders/retro/atari8/atari8_cpu.c src/decoders/retro/atari8/atari8_machine.c \
+            -lm -o "$out/framed-song"
+        "$out/framed-song" "$reference/mpt.obx" "$reference/mpt.labels" md1 \
+            "$MPT_FRAMED_SONG_DIR/barymag.md1" d15 "$MPT_FRAMED_SONG_DIR/barymag.d15" "${MPT_FRAMED_SONG_CALLS:-128}"
+        "$out/framed-song" "$reference/mpt.obx" "$reference/mpt.labels" md2 \
+            "$MPT_FRAMED_SONG_DIR/spirit1.md2" d8 "$MPT_FRAMED_SONG_DIR/spirit1.d8" "${MPT_FRAMED_SONG_CALLS:-128}"
+    fi
+
 fi

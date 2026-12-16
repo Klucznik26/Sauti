@@ -163,8 +163,13 @@ static bool read_guest(void *context,uint16_t address,uint64_t cycle,uint8_t *ou
         return atari8_core_read(&core,address,out);
     }
     if(!c->framed_startup&&atari8_mpt_wrapper_read(c->play_address,c->wrapper_address,address,out))return true;
-    return atari8_mpt_image_read(&g->stream->plan,g->stream->module_image,
-        g->stream->bank_image,address,out);
+    if(atari8_mpt_image_read(&g->stream->plan,g->stream->module_image,
+        g->stream->bank_image,address,out))return true;
+    /* ASAP clears RAM before loading. This framed profile declares the
+     * untouched RAM explicitly; loaded images/projections above take priority.
+     * Device space is never included in this backing store. */
+    if(c->framed_startup&&address>=0x200u&&address<0xd000u){*out=0;return true;}
+    return false;
 }
 static Atari8MptResult read_frames(const Atari8MptMd1Stream *s,Playback *p,
     int16_t (*out)[2],size_t capacity,size_t *produced)

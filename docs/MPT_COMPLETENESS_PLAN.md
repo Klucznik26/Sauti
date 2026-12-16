@@ -5316,3 +5316,76 @@ MD1/MD2, podutwory i odbiór skończonych polityk innych niż jawny STOP na
 tej nowej ścieżce. Wzorzec obejmuje dwa jawne start_position; nie dowodzi
 jeszcze automatycznego wykrywania wszystkich podutworów. Nadal wymagane
 są jawne zasoby oryginalnego układu playera, bez dołączania jego binariów.
+
+
+## Rzeczywiste MD1/MD2 i jawna zimna RAM — 2026-12-16
+
+<span style="color: #006A4E;">ukończone — ramkowy profil odtwarza
+zweryfikowane rzeczywiste prefiksy barymag/spirit1; usunięto odmowę
+odczytu zimnej RAM przez nieaktywną perkusję MD2. Publiczna promocja,
+pełne utwory i podutwory nadal wymagają dalszego odbioru.</span>
+
+`spirit1.md2` wykazał ograniczenie poprzedniego profilu: nieaktywny tor
+perkusji nadal wykonuje LDA (ADRS2),Y i zwiększa wskaźnik. Po dojściu do
+$0200 strumień zgłaszał UNSUPPORTED, mimo że oryginalny player kontynuuje
+odczyt zimnej RAM. Diagnoza wskazała $0200 w cyklu 342 938 przy PC=$0D30;
+PAL/8 kHz kończył się błędem po 1065 ramkach zamiast poprawnego prefiksu.
+Nie należy zastępować całego nieaktywnego toru ciszą: wciąż wykonuje
+instrukcje i może czytać pamięć lub sprzęt.
+
+ASAP w `ASAP_LoadWithExtraFiles` zeruje `cpu.memory` przed ładowaniem
+modułu, banku i playera. Ramkowy profil MD1/MD2 deklaruje teraz pozostałą
+RAM **$0200–$CFFF jako zimną, zerową pamięć**. Własne obrazy modułu/banku,
+rezydent, strona zerowa i stos zachowują pierwszeństwo. W tym stałym
+playerze zmienne zapisy należą do tych projekcji; nietknięte obszary nie
+wymagają osobnego bufora ani alokacji. Granica nie obejmuje I/O ani ROM;
+pozostają wcześniejsze jawne odczyty sprzętowe i odmowa nieznanych
+obszarów poza zadeklarowaną RAM. Starsze profile zachowują swoje kontrakty.
+To rozszerza deklarację pamięci prywatnego `framed_startup`, a nie
+wprowadza ogólnego fallbacku dla dowolnego playera lub programu 6502.
+
+Nowy `probe_atari8_mpt_framed_song.c` ładuje zewnętrzne rzeczywiste
+pliki z ASAP: `barymag.md1` z `barymag.d15` oraz `spirit1.md2` z
+`spirit1.d8`. Zgodnie z istniejącym planem ładowania tworzy ich obrazy
+kanoniczne. Oryginalny player na CPU/POKEY Sauti wykonuje samodzielnie
+trzy INIT z parkowaniem pełnych ramek, pierwszy PLAY i INIT 5/6 oraz
+kolejne zachowujące PLAY. Nie importuje stanu CPU/POKEY do strumienia.
+Strumień jest nieprzezroczystym właścicielem; porównywane są cały PCM,
+pozycja, reset, wybrane seek oraz zachowanie po nieudanym seek.
+
+Każdy przypadek kończy się przy następnym terminie po 128 rzeczywistych
+PLAY, przed wstrzyknięciem 129. wywołania. Strumień musi wtedy zwrócić
+LIMIT, także przy powtórnym odczycie; seek poza ten prefiks ma zwrócić
+LIMIT i zachować dotychczasową pozycję. **To nie jest EOF, cały utwór ani
+naturalny koniec.** Wzorzec kontroluje oryginalne granice instrukcji,
+a przez nieprzezroczysty interfejs porównuje PCM, nie pełne wewnętrzne
+rejestry strumienia. Nie deklarujemy bitowej zgodności z osobnym
+rendererem ASAP ani jego zgrubnym planerem zdarzeń linii.
+
+Pełna bramka MPT przeszła ASan/UBSan/LSan; dotychczasowe profile
+zachowały wyniki. Usunięcie obsługi zimnej RAM ponownie kończy test
+UNSUPPORTED po 1065 ramkach PAL/8 kHz, więc wzorzec wykrywa tę regresję
+(kontrola negatywna z ASan/UBSan bez LSan). Dodatkowa odmiana, która
+zwraca zero przed sprawdzeniem projekcji RAM, przechodzi ten prefiks
+spirit1: nie uznajemy tego krótkiego utworu za dowód czułości na wszystkie
+priorytety pamięci. Wynik tej próby zachowano w `negative-results.json`.
+Brak katalogu playera przy włączonym teście utworów jest jawnie odrzucany,
+zamiast pomijać porównanie.
+
+Odbiór rzeczywistych prefiksów: NASM i portable, relokacje
+$0500/$0564/$0570, oba moduły, PAL/NTSC i 8/48 kHz: **48 przypadków,
+6 144 PLAY i 3 160 560 identycznych ramek PCM**.
+Oryginalny CPU przeszedł 47 999 772 granic wykonywania w tym wzorcu;
+liczba nie dolicza odtworzeń wykonywanych przez strumień przy seek.
+Cała macierz zakończona kodem 0 pod ASan/UBSan/LSan.
+
+Odtworzenie: `MPT_STARTUP_REFERENCE_DIR=/katalog/z/playerem`
+`MPT_FRAMED_SONG_DIR=/katalog/asap/examples make test-atari8-mpt`;
+`PORTABLE=1` wybiera alternatywne jądra. Bez katalogu piosenek pozostaje
+standardowy dotychczasowy odbiór. `MPT_FRAMED_SONG_CALLS` zmienia limit
+prefiksu (domyślnie 128); wzorzec nie interpretuje go jako długości utworu.
+Logi: `build/mpt-framed-song-audit/mpt-accepted.log`,
+`nasm-{0564,0570}-accepted.log`, `portable-{0500,0564,0570}-accepted.log`,
+`unmapped.log`, `negative-ram-refusal.log`, `inputs.json`, `tools.json`.
+Artefakty odbioru oraz oryginalne zewnętrzne zasoby pozostają poza
+wersjonowanymi danymi biblioteki.

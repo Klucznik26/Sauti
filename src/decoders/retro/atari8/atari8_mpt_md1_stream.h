@@ -54,7 +54,8 @@ typedef struct {
 /* framed_startup requires cold resident, refresh=true, wrapper=$D200,
  * first_play_delay=0 (grid derives from frame origin). INIT frames are
  * excluded; first PLAY/INIT samples are retained with fresh user PCM phase.
- * Owns exact cold RAM/stack projections; unknown RAM is not fabricated.
+ * Owns cold RAM/stack projections. Untouched $0200..$CFFF is declared
+ * zero cold RAM after loaded/dynamic overlays; I/O is excluded.
  * MD1 guest_read override is unavailable in this owned framed profile.
  * STOP ends before the unframed outer RTS; initial mode-0 STOP ends after
  * its queued bootstrap interval. Other config fields retain their meaning.

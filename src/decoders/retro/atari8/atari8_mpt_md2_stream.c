@@ -139,7 +139,11 @@ static bool read_guest(void *context,uint16_t a,uint64_t cycle,uint8_t *value)
     case 0xd014:*value=s->config.ntsc?15:1;break;
     case 0xd01f:*value=7;break;
     case 0xd40f:case 0xd41f:*value=(uint8_t)(0x1fu|((s->config.refresh&&cycle+1u>=248u*114u)?0x40u:0));break;
-    default:if(s->config.framed_startup)return false;*value=0;break; /* Legacy declared cold backing RAM. */
+    default:
+        /* Framed ASAP cold RAM, only after all loaded/dynamic overlays.
+         * Inactive percussion still reads this RAM; it is not silence. */
+        if(s->config.framed_startup&&(a<0x200u||a>=0xd000u))return false;
+        *value=0;break; /* Legacy profile keeps its previous backing store. */
     }
     return true;
 }
