@@ -29,6 +29,58 @@ static void setup(Atari8Sapb *s,Output *o,const uint8_t *p,size_t n,uint32_t rat
     s->machine.cpu.p=ATARI8_CPU_U|ATARI8_CPU_D|ATARI8_CPU_V|ATARI8_CPU_C|(masked?ATARI8_CPU_I:0);
     s->machine.observe_instruction=instruction;s->machine.observer_context=o;
 }
+
+typedef struct {Atari8Machine *m;unsigned entries;uint8_t pending,enabled,p,sp;} BoundaryObserver;
+static void boundary_entry(void *context,const Atari8Trace *t)
+{
+    BoundaryObserver *o=context;if(t->pc!=0x2100)return;
+    ++o->entries;o->pending=o->m->core.pokey[0].irq_pending;
+    o->enabled=o->m->core.pokey[0].irq_enable;o->p=t->p;o->sp=t->sp;
+}
+static void accepted_boundaries(Atari8Sapb *s,Output *out)
+{
+    static const uint8_t flags[]={ATARI8_CPU_C,ATARI8_CPU_D|ATARI8_CPU_V,
+        ATARI8_CPU_N|ATARI8_CPU_Z,ATARI8_CPU_C|ATARI8_CPU_D|ATARI8_CPU_N|ATARI8_CPU_V|ATARI8_CPU_Z};
+    static const uint8_t player[]={8,0x68,0x85,0x80,0xba,0x86,0x81,
+        0xa9,0,0x8d,0x0e,0xd2,0xe6,0x83,0xa9,0x99,0xa2,0x88,0xa0,0x77,0x60};
+    unsigned cases=0;
+    for(unsigned sei=0;sei<2;++sei)for(unsigned pulse=0;pulse<2;++pulse)
+    for(unsigned sp=0;sp<256;++sp)for(unsigned f=0;f<4;++f){
+        uint8_t image[512];size_t n=fixture(image,'D',((sp+f+sei+pulse)&1u)!=0,false,true);
+        setup(s,out,image,n,48000,false);Atari8Machine *m=&s->machine;
+        CHECK(atari8_machine_load(m,0x2100,player,sizeof player));
+        m->ram[0x2200]=0x40;m->ram[0xfffe]=0;m->ram[0xffff]=0x22;
+        m->core.pokey[0].audf[0]=255;m->core.pokey[0].counter[0]=256;
+        m->core.pokey[0].irq_enable=m->core.pokey[0].irq_pending=1;
+        m->cpu.irq_line=true;m->cpu.irq_accepted=false;
+        m->cpu.sp=(uint8_t)sp;m->cpu.pc=0x2300;
+        uint8_t original_p=ATARI8_CPU_U|flags[f];
+        m->cpu.p=original_p|(sei?0:ATARI8_CPU_I);
+        if(sei){m->ram[0x2300]=0x78;m->ram[0x2301]=0x4c;m->ram[0x2302]=0;m->ram[0x2303]=0x20;}
+        else{
+            m->ram[0x2300]=0x40;
+            m->ram[0x100u|((sp+1u)&255u)]=original_p;
+            m->ram[0x100u|((sp+2u)&255u)]=0;m->ram[0x100u|((sp+3u)&255u)]=0x20;
+        }
+        m->master_cycles=(sp*3u+f*17u+sei*11u+pulse*5u)%114u;
+        CHECK(atari8_machine_step(m)==ATARI8_MACHINE_OK&&m->cpu.irq_accepted);
+        CHECK((m->cpu.p&ATARI8_CPU_I)==(sei?ATARI8_CPU_I:0));
+        /* An accepted pulse remains committed even if the source falls
+         * before the host deadline. No source-level test may replace it. */
+        if(pulse)m->core.pokey[0].irq_pending=0;
+        BoundaryObserver o={0};o.m=m;m->observe_instruction=boundary_entry;m->observer_context=&o;
+        s->next_deadline=m->master_cycles;
+        CHECK(atari8_sapb_interval(s)==ATARI8_SAPB_OK&&!s->abandoned_calls);
+        CHECK(o.entries==1&&(o.p&ATARI8_CPU_I)&&o.enabled==1&&o.pending==(pulse?0:1));
+        CHECK(o.sp==(uint8_t)(sp-(sei?11u:8u))&&m->ram[0x81]==o.sp&&m->ram[0x83]==1);
+        CHECK(m->cpu.sp==(uint8_t)(sp+(sei?0u:3u))&&m->cpu.a==0x29&&m->cpu.x==0x34&&m->cpu.y==0x56);
+        CHECK(m->cpu.p==(uint8_t)(original_p|(sei?ATARI8_CPU_I:0)));
+        CHECK(!m->core.pokey[0].irq_enable&&!m->core.pokey[0].irq_pending);
+        ++cases;
+    }
+    printf("PASS: accepted IRQ before SAP service: %u RTI/SEI, held/pulse, all-SP cases, inherited flags, source preservation, guest acknowledgement and complete return\n",cases);
+}
+
 int main(void)
 {
     uint8_t p[512];Atari8Sapb *s=malloc(sizeof *s),*again=malloc(sizeof *again);Output *a=malloc(sizeof *a),*b=malloc(sizeof *b);CHECK(s&&again&&a&&b);
@@ -69,6 +121,7 @@ int main(void)
     n=fixture(p,'B',false,false,true);CHECK(atari8_sapb_open_model(s,p,n,0,48000,NULL,NULL,true,ATARI8_TIMING_SERVICE_STACK)==ATARI8_SAPB_UNSUPPORTED);
     n=fixture(p,'D',false,false,false);CHECK(atari8_sapb_open_model(s,p,n,0,48000,NULL,NULL,true,ATARI8_TIMING_SERVICE_STACK)==ATARI8_SAPB_UNSUPPORTED);
     CHECK(!atari8_machine_sap_service(NULL,0x2100));
+    accepted_boundaries(s,a);
     free(s);free(again);free(a);free(b);
     printf("PASS: experimental SAP-D stack service: %u configurations, %llu PCM frames, trace bytes, actual IRQ, I inheritance, live stacks, fresh replay/EOF and device isolation\n",cases,(unsigned long long)frames);return 0;
 }

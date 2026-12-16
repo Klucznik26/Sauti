@@ -3526,3 +3526,40 @@ ASan/UBSan/LeakSanitizer. SAP/LZSS/VGM zakończyły pierwszy przebieg;
 przerwane RMT/MPT powtórzono w całości, exit 0. Zgodność całego odtwarzania
 SAP-D nadal jest niepotwierdzona; negatywny pilot pozostaje wiążącym
 powodem odrzucenia zmiany domyślnego trybu.
+
+## SAP-D: priorytet już przyjętego IRQ przed PLAYER (2026-12-16)
+
+<span style="color: #006A4E;">Naprawiono i zweryfikowano</span>
+zapętlenie eksperymentalnego wrappera SAP-D w Das Omen. Przyczyną było
+wstrzyknięcie wywołania hosta między natywnymi krokami RTI i już przyjętego
+IRQ. W ASAP `CheckIrq` wykonuje się jeszcze w obsłudze RTI, zanim interpreter
+odda sterowanie planowaniu kolejnego PLAYER.
+
+Wariant stosowy kończy teraz dokładnie jedno przyjęte wejście IRQ przez
+zwykłą maszynę, a dopiero później zapisuje kontekst wywołania PLAYER.
+Nie wymusza I, nie czyści źródła i nie zmienia modelu CPU, refreshu, POKEY,
+PCM ani siatki FASTPLAY. Obsługuje również przyjęty impuls po opadnięciu
+źródła oraz IRQ przyjęte przed SEI. Brak wyjątków według nazwy pliku.
+Zmiana dotyczy istniejącego jawnego modelu `--stack-service`; domyślne
+tryby i publiczny wybór SDK pozostają dotychczasowe.
+
+Oryginalny ASAP i pełna natywna ścieżka przyjęcia wywołania przeszły
+32768 nowych przypadków RTI/IRQ/PLAYER: zgodne rejestry przy wejściu/powrocie,
+cała strona stosu i cykle CPU, przy wyłączonym refreshu/DMA. Zachowano 65536
+wcześniejszych przypadków wrappera bez IRQ. Osobna natywna macierz obejmuje
+4096 wariantów RTI/SEI, poziomu/impulsu, wszystkich SP, zachowania źródła,
+potwierdzenia przez program i pełnego powrotu. Usunięcie poprawki jest
+wykrywane także przez niezależny obserwator ASAP.
+
+Pełna bramka SAP przeszła ASan/UBSan/LeakSanitizer, exit 0. Niezmienione
+wspólne CPU/maszyna/POKEY/PCM i pozostałe rodziny zachowują poprzedni pełny
+odbiór; nie powtarzano ich bramek dla lokalnej zmiany przyjęcia wywołania.
+
+Pilot dziewięciu podutworów po 15 s daje dokładne długości PCM i zgodne
+liczby niemych binów RMS. Das Omen przeszedł całe TIME 4:11,6: 12076800
+ramek, 12545 wywołań, zero pominiętych terminów i porzuconych wywołań,
+252 niezerowe biny RMS w obu rendererach. Globalne RMS r=0,974640;
+ostatnich dziesięć binów ma jednak r=0,543437. To nie jest zgodność próbek,
+naturalnego końca ani pełny odbiór wariantu jako domyślnego. Pozostałe
+różnice fazy/PCM nadal wymagają pracy. Cel pięciu rodzin pozostaje otwarty.
+[Szczegóły i odtworzenie](../src/decoders/retro/atari8/README.md#sap-d-accepted-irq-before-service-injection-2026-12-16).

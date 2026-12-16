@@ -8335,3 +8335,95 @@ their complete rerun exited 0 (`rmt-mpt-accepted.exit`). The raw original-ASAP
 oracle and native stack-service matrix pass in the SAP gate. This acceptance
 covers implementation/regression checks; it does not override the rejected
 real-file fidelity pilot or make the diagnostic a public playback policy.
+
+## SAP-D accepted IRQ before service injection (2026-12-16)
+
+<span style="color: #006A4E;">Fixed and verified</span>: the explicit
+stack-service model now completes an already accepted CPU IRQ entry before
+capturing the context for the next host PLAYER call. This resolves the
+Das Omen starvation described at the preceding checkpoint. The default
+standard/frame-restart policies and public SDK selection are unchanged.
+
+The native CPU correctly exposes RTI and a subsequently accepted IRQ as two
+steps. The host scheduler previously injected its wrapper between those
+steps: IRQ then saved D200 as its return address, and an unacknowledged
+RTI/IRQ loop could prevent the wrapper's first PHP from ever executing.
+Original [ASAP RTI handling](https://github.com/pfusik/asap/blob/466f96690aefeb09e51706b793f62a16f87644f0/cpu6502.fu)
+performs `CheckIrq` before returning from that interpreter step, so the
+following service can inherit the handler's I=1 context instead.
+
+The correction retires exactly one committed `irq_accepted` entry through
+the existing machine/CPU bus, then snapshots the resulting PC/SP. It does
+not force I, clear IRQEN/IRQST, drain an unbounded IRQ loop, alter NMOS polling,
+copy ASAP's grouped refresh or shift the FASTPLAY grid. The real IRQ cycles
+advance POKEY and PCM. This is a general event-ordering rule, with no module
+name/address special case. A sampled pulse must be honored even after its
+source falls; a request sampled before SEI must be honored even with I now
+set. Current source level and current I cannot replace the accepted latch.
+
+### Independent boundary and native regressions
+
+The existing passive original-ASAP bridge now also executes RTI with a
+held IRQ, allowing original `CheckIrq` to enter the handler before its
+unchanged preserved-call wrapper. Native tests take the actual two CPU
+steps through the SAP interval admission path. In 32768 additional cases
+(32 restored-I=0 flag combinations, every SP, four mutating bodies), entry
+and return PC/A/X/Y/SP/P, all stack bytes and raw CPU cycles match exactly.
+The prior 65536 no-IRQ call cases still pass. This remains a controlled
+no-refresh/no-DMA oracle, not full event-renderer or analog equivalence.
+
+A further 4096 native RTI/SEI, held/pulse, all-SP cases verify acceptance
+with the current I both clear and set, source state still intact at PLAYER
+entry, acknowledgement by guest code, original registers/stack after return,
+and no abandoned call. These cases include normal PAL/NTSC bus refresh;
+they do not claim ASAP's simplified polling semantics for SEI or pulses.
+The previous 24 PCM/replay/TIME-EOF configurations (79360 frames), standard
+CPU IRQ/NMI tests, SAP B/C/D/S/R, concurrency and public SDK regressions pass.
+
+Removing the new ordering is rejected by both the native matrix and the
+original-ASAP boundary observer. Substituting source-level/I checks for the
+accepted latch is also rejected. The complete SAP gate, including both
+external CPU oracles, passes ASan/UBSan/LeakSanitizer (exit 0). CPU, machine,
+POKEY and PCM implementations are byte-identical to the preceding commit;
+only the explicit SAP scheduler admission changes. Other family gates were
+not repeated for this local change; their preceding full acceptance remains
+recorded above. No allocation, public ABI or assembler conversion was added.
+
+### Real-file evidence after the fix
+
+All nine selected D subsongs now complete 15-second comparisons, each with
+720000 frames at 48 kHz. Their counts of wholly silent RMS bins agree with
+ASAP, including the silent final bin of Microx song 3. This is not a claim
+that every short silence or individual PCM sample matches. Examples:
+
+| Subsong / range | One-second RMS correlation | Silent bins native/ASAP |
+| --- | ---: | ---: |
+| Das Omen, 15 s | 0.993232 | 0/0 |
+| Microx song 3, 15 s | 0.986180 | 1/1 |
+| Microx song 4, 15 s | 0.999319 | 0/0 |
+| Vaxeen Star Pawns, 15 s | 0.790891 | 0/0 |
+| Das Omen, full header TIME 251600 ms | 0.974640 | 0/0 |
+
+Full Das Omen produces exactly 12076800 frames, 12545 PLAYER calls, zero
+skipped deadlines and zero abandoned calls. All 252 RMS bins are nonzero
+in both renderers. The native level is -0.53 dB relative to ASAP without
+normalization or fitted gain. The last ten bins correlate only 0.543437,
+so waveform accuracy and tail agreement remain open. Explicit requested
+TIME is not proof of natural termination or native-loop correctness, and
+no public seek support was added for this diagnostic profile.
+
+The three-second injection trace after the fix inherits I=1 at 148 of 150
+calls, as in ASAP, and no longer accumulates D200 frames. The original
+Sauti CPU's already-accepted IRQ boundary, rather than a guessed clock or
+forced flag, explains the earlier failure. Remaining instruction/refresh
+phase and PCM differences still rule out default promotion at this stage.
+
+Reproduce the expanded oracle through the same command as above, or set
+`SAP_ASAP_SOURCE_DIR` and `SAP_ASAPCONV` when running
+`sh tests/run_atari8_sap_tests.sh`. Use the existing comparison tool with
+`--frame-restart --stack-service --declared-duration` and an explicit CSV
+for bounded or full-header-TIME playback. Artifacts under
+`build/sap-irq-boundary-audit/`: `sap-accepted.log/.exit`, `reference/`,
+`selected-15s.log`, `omen-full.log`, `pcm-report.json`,
+`native-omen-entry.tsv`, `negative-{order,level,reference}.log`, and
+`inputs.json`. The five-family goal is still active.

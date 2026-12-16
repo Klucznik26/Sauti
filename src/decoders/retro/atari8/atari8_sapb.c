@@ -445,6 +445,12 @@ static Atari8SapbResult continuous_restart_interval(Atari8Sapb *s)
 static Atari8SapbResult continuous_stack_interval(Atari8Sapb *s)
 {
     Atari8Machine *m=&s->machine;
+    /* A request sampled by the preceding instruction already owns the
+     * next CPU boundary. Retire that IRQ entry before capturing the host
+     * service context. Otherwise an RTI/IRQ loop can strand the wrapper
+     * before its first PHP forever. Do not mask I or clear the source. */
+    if (m->cpu.irq_accepted && atari8_machine_step(m)!=ATARI8_MACHINE_OK)
+        return s->status=ATARI8_SAPB_RUNTIME;
     uint16_t pc=m->cpu.pc;uint8_t sp=m->cpu.sp;
     if (!atari8_machine_sap_service(m,s->info.player))
         return s->status=ATARI8_SAPB_RUNTIME;

@@ -30,10 +30,23 @@ void sap_service_oracle_run(void *state,const SapServiceCase *in,SapServiceResul
     c->cycle=(int)in->phase;s->nextEventCycle=INT_MAX;
     s->pokeys.basePokey.irqst=s->pokeys.extraPokey.irqst=0xff;
     service_origin=in->phase;service_result=out;
+    if(in->after_rti){
+        /* Original ASAP performs CheckIrq within RTI, before its caller
+         * can inject another service. Keep that implementation intact. */
+        c->pc=0x2300;c->vdi|=4;c->memory[0x2300]=0x40;
+        c->memory[0x100+((in->sp+1u)&255u)]=in->p;
+        c->memory[0x100+((in->sp+2u)&255u)]=0;
+        c->memory[0x100+((in->sp+3u)&255u)]=0x20;
+        c->memory[0xfffe]=0;c->memory[0xffff]=0x22;c->memory[0x2200]=0x40;
+        s->pokeys.basePokey.irqst=0xfe;
+        Cpu6502_DoFrame(c,c->cycle+1);
+        if(c->pc!=0x2200||c->s!=in->sp)abort();
+    }
+    int return_pc=c->pc,return_sp=c->s;
     ASAP_Call6502PreservingRegisters(s,0x2100);
     for(unsigned steps=0;steps<100;++steps){
         Cpu6502_DoFrame(c,c->cycle+1);
-        if(c->pc==0x2000&&c->s==in->sp){service_capture(c,&out->returned);service_result=NULL;return;}
+        if(c->pc==return_pc&&c->s==return_sp){service_capture(c,&out->returned);service_result=NULL;return;}
     }
     abort();
 }

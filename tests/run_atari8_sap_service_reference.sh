@@ -26,5 +26,5 @@ inputs=[p,source/'asap.h',Path('tests/asap_sap_service_bridge.inc'),Path('tests/
 PY
 flags="-std=c99 -pedantic -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 "${CC:-cc}" $flags -D_POSIX_C_SOURCE=200809L -Wno-unused-function -Wno-unused-parameter -I"$SAP_ASAP_SOURCE_DIR" -Itests -c "$out/oracle.c" -o "$out/oracle.o"
-"${CC:-cc}" $flags -Werror tests/probe_atari8_sap_service_reference.c src/decoders/retro/atari8/atari8_cpu.c src/decoders/retro/atari8/atari8_machine.c src/decoders/retro/atari8/atari8_core.c src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_pcm.c "$out/oracle.o" -lm -o "$out/compare"
+"${CC:-cc}" $flags -Werror tests/probe_atari8_sap_service_reference.c src/decoders/retro/atari8/atari8_cpu.c src/decoders/retro/atari8/atari8_machine.c src/decoders/retro/atari8/atari8_sapb.c src/decoders/retro/atari8/atari8_core.c src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_pcm.c "$out/oracle.o" -lm -o "$out/compare"
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1} "$out/compare"
