@@ -8622,3 +8622,57 @@ supply the memory; default opening of this file remains strict.
 Artifacts: build/mpt-instrument-memory-audit/. Full evidence and remaining
 subsong/duration/default-profile/hardware-fidelity gaps are documented in
 docs/MPT_COMPLETENESS_PLAN.md. Earlier strict corpus reports are retained.
+
+
+## Custom LZSS POKEY token layouts (2026-12-17)
+
+<span style="color: #006A4E;">Completed: explicit streaming custom layouts,
+NASM/portable match kernel and full ASan/UBSan/LeakSanitizer acceptance.</span>
+
+The default registry adds `lzss-pokey-custom-experimental`, selected explicitly.
+Required options: `lzss.offset_bits=0..12`, `lzss.length_bits=2..16`,
+`lzss.min_match=1..16`, `lzss.clock=pal|ntsc`. The bit sum is at most 16;
+wire width rounds up to 8/12/16. Offset >8 in the 12-bit branch is rejected
+because the original producer would use a negative shift. All 114 reversible
+layouts support current/legacy and normal/exact tails; optional `lzss.profile`
+must be `custom`. Existing presets, state sizes and codec behavior are intact.
+
+History is 1–4096 bytes/register; match lengths reach 65551. A new NASM kernel
+unpacks tokens and computes lengths, with a portable counterpart. No existing
+C kernel was mechanically translated. The adapter uses a 21-byte pull window
+and one allocation: 2240-byte control state on the tested x86-64 plus 9*window
+for nonseekable input or 18*window for seekable input (max 39104/75968 bytes).
+No full compressed/expanded image is allocated. General SDK reader buffers
+are additional. Two history banks make seek transactional; a frame commits at
+most nine history cells only after all checks. Reader restore failure becomes
+sticky I/O. Existing SDK seek errors, including WOULD_BLOCK, require successful
+seek/reset to clear; read WOULD_BLOCK remains resumable.
+
+Both NASM and PORTABLE=1 full LZSS gates pass with the original dmsc/lzss-sap
+encoder pinned at `64d3542163a52899c1f4d3a23185f3f5395b7e92`:
+
+- 119,537,664 exhaustive word/layout/minimum kernel comparisons per gate.
+- 7328 external exact register/EOF comparisons, including real compressed
+  matches for every layout/minimum and eight longer history/tail patterns.
+- 976 PAL/NTSC 8 kHz FASTPLAY 1 PCM/seek/rollback/stall/loop configurations,
+  50,656 PCM frames against uncompressed SAP-R rows per gate.
+- Existing 300 preset register/EOF and 288 preset PCM comparisons, plus
+  allocation limits/failures, malformed input, atomic errors and reset/seek.
+- Full default-registry SDK target passes; mutations truncating match length
+  or reusing the active history bank fail assertions. Empty helper evidence
+  is rejected even with exit code zero.
+
+Run `LZSS_SAP_ENCODER=/path/to/lzss sh tests/run_atari8_lzss_tests.sh` and
+`PORTABLE=1` with distinct `ATARI8_LZSS_OUT`/`ATARI8_LZSS_CUSTOM_OUT`;
+`make test-maktabasauti-lzss-custom` exercises the default registry.
+See `docs/MAKTABASAUTI_API.md` for options and
+`docs/RMT_COMPLETENESS_PLAN.md` for evidence/limits; artifacts are under
+`build/lzss-custom-audit/`.
+
+Input remains mono and explicit: 8 MiB input, at most one million register
+frames, default 30000, exact `lzss.frames` required for ambiguous `-e` tails;
+without exact frames length stays unknown. No checksum or autodetection is
+invented. This verifies compressed representation using an independent encoder
+and Sauti SAP-R PCM equivalence, not independent analog/hardware fidelity or a
+real historical-song corpus. Shared POKEY/PCM and the other four family engines
+are unchanged; the full RMT duration audit remains active.

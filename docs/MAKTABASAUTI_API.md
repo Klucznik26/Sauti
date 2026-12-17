@@ -332,6 +332,41 @@ pozycję, EOF i dalszy PCM; reset nadal działa.
 
 Jeżeli podano `lzss.frames`, koniec musi przypaść po zużyciu wszystkich bajtów i zakończeniu wszystkich kopii; błędna liczba może jednak być nieodróżnialna od innego poprawnego strumienia bez sumy kontrolnej. Otwarcie LZSS nadal wymaga pełnego skompresowanego wejścia i jednego przebiegu walidacji/wyliczenia długości. Od 2026-12-10 nie tworzy obrazu rozpakowanych rejestrów: adapter zachowuje własną kopię skompresowanych bajtów, historię LZSS i wspólny renderer SAP-R, a ramki rozpakowuje na żądanie podczas odtwarzania. Pamięć adaptera wynosi O(rozmiar wejścia), bez bufora 9×liczba ramek i bez jego kopii. Nie jest to jeszcze przyrostowy odczyt skompresowanego wejścia z sieci; flaga `NEEDS_FULL_BUFFER` pozostaje. Seek do przodu kontynuuje bieżący stan, do tyłu odtwarza od początku; nowa ścieżka nie ma punktów kontrolnych starego mostu SAP-R. Reset i powtarzanie odtwarzają stan LZSS, POKEY i integratora bez nowych alokacji. Długość wynika z rozpakowanych danych; przy `loop=on` jest nieznana. Seek zachowuje limit pracy SAP, domyślnie 600 sekund PCM od początku. Format nie ma metadanych ani sumy kontrolnej; poprawne rozpakowanie nie potwierdza profilu, zegara ani kompletności wszystkich uciętych plików. Test adaptera i hosta: `make test-atari8-lzss`; domyślny rejestr: `make test-maktabasauti-lzss`.
 
+**Niestandardowe LZSS POKEY (eksperymentalny, 2026-12-17).**
+Jawny `params.codec="lzss-pokey-custom-experimental"` wybiera nowy adapter
+strumieniowy w domyślnym rejestrze. Wymaga `lzss.offset_bits=0..12`,
+`lzss.length_bits=2..16`, `lzss.min_match=1..16` oraz `lzss.clock=pal|ntsc`.
+Suma szerokości musi wynosić najwyżej 16; szerokość tokenu jest zaokrąglana
+w górę do 8, 12 lub 16 bitów. W gałęzi 12-bitowej offset musi mieć najwyżej
+8 bitów: większa wartość prowadzi do niezdefiniowanego przesunięcia w
+oryginalnym kompresorze. To 114 odwracalnych układów, każdy z 16 wartościami
+minimum. Opcjonalne `lzss.profile` przyjmuje wyłącznie `custom`.
+Format pozostaje mono; brak sygnatury oznacza brak automatycznego wykrywania.
+Nie zmieniono zachowania istniejących kodeków presetowych.
+
+Pozostałe opcje odpowiadają `lzss-pokey-stream-experimental`:
+`lzss.version=current|legacy`, `sample_rate`/`lzss.sample_rate`,
+`lzss.fastplay`, `lzss.frame_limit`, `lzss.frames`,
+`lzss.seek_limit_seconds` i `loop`. Limity wejścia to 8 MiB i najwyżej
+milion ramek rejestrów; domyślnie 30000. Bez `lzss.frames` długość jest
+nieznana, a niejednoznaczne zakończenie `-e` z trwającymi kopiami jest
+odrzucane. Dokładna liczba ramek wymaga zgodności końca danych i kopii.
+Przekroczenie budżetu nie jest EOF. Otwarcie nie waliduje całego wejścia.
+
+Okno historii ma `2^offset_bits` bajtów na rejestr, najwyżej 4096; dopasowanie
+może mieć do 65551 bajtów. Adapter wykonuje jedną alokację: stan sterujący
+plus `9*okno` dla wejścia nieprzewijalnego lub `18*okno` dla przewijalnego.
+Na sprawdzonym x86-64 prefiks ma 2240 bajtów, więc maksima wynoszą
+39104/75968 bajtów. Bufory ogólnego czytnika SDK są dodatkowe. Adapter ma
+21-bajtowy bufor odczytu, bez kopii pełnego wejścia i rozpakowanego utworu.
+Drugi bank historii zapewnia rollback seek; nieudane przywrócenie fizycznej
+pozycji czytnika blokuje odtwarzanie błędem I/O. `WOULD_BLOCK` podczas read
+pozwala wznowić odczyt. Zgodnie z istniejącym kontraktem SDK błąd seek,
+w tym `WOULD_BLOCK`, wymaga udanego seek/reset przed kolejnym read.
+Seek/reset/loop wymagają przewijalnego wejścia. Testy:
+`make test-atari8-lzss` i `make test-maktabasauti-lzss-custom`;
+`LZSS_SAP_ENCODER=/path/to/lzss` dołącza porównania z oryginalnym producentem.
+
 **VGM POKEY (eksperymentalny).** `vgm-pokey-experimental` jest w domyślnym rejestrze i automatycznie rozpoznaje nagłówek `Vgm ` z zegarem POKEY oraz jego opakowanie gzip (`.vgz`). Sam nagłówek gzip daje tylko niski priorytet kandydata; zawartość jest sprawdzana przy otwarciu, a gzip bez VGM POKEY zwraca `E_UNSUPPORTED_FORMAT`. Obsługuje VGM 1.61/1.70/1.71 z jednym lub dwoma POKEY: polecenia `0xBB`, pauzy `0x61/62/63/70..7f` i koniec `0x66`. Pozostałe chipy, DAC/bloki danych, dodatkowy nagłówek i inne polecenia są poza zakresem. Pole korekty głośności `0x7C` jest obsługiwane: skala `2^(m/32)` dla `m=-63..192`, z wymaganym specjalnym mapowaniem `-63` na `-64` (minimum 0,25; maksimum 64). Korekta działa po integracji i filtrze DC, przed zaokrągleniem i obcięciem do S16; nie zmienia stanu POKEY, czasowania ani długości. Domyślnie odtwarzanie jest jednokrotne. `vgm.loops=0..1000000` wybiera liczbę dodatkowych przebiegów natywnej pętli (intro tylko raz); długość zawiera powtórzenia. Punkt pętli musi być granicą polecenia, a odcinek musi zawierać czas oczekiwania. Stan POKEY i miksera jest zachowywany. Brak pętli przy żądanym powtarzaniu daje `E_UNSUPPORTED_FEATURE`. `loop=on` lub `vgm.loops=infinite` odtwarza poprawną pętlę bez końca i zgłasza nieznaną długość; jawne `vgm.loops` ma pierwszeństwo przed `loop`. Tagi GD3 v1.00 są dostępne jako `title`, `album`, `system`, `artist`/`author`, `date`, `comment` oraz `vgm.gd3.creator`; pola w obu językach są dostępne pod `vgm.gd3.title.en|original`, `vgm.gd3.game.en|original`, `vgm.gd3.system.en|original` i `vgm.gd3.artist.en|original`, a pozostałe pod `vgm.gd3.date|creator|notes`. Ogólne nazwy używają pola angielskiego, a gdy jest puste — oryginalnego. Uszkodzone GD3 zwraca `E_CORRUPT_DATA` przy odczycie tagu, nie blokując odtwarzania; nieobsługiwana wersja GD3 zwraca `E_UNSUPPORTED_FEATURE`. Metadane pętli nie są udostępniane. Zegar jest pobierany z pliku (192000–20000000 Hz); nie trzeba podawać `vgm.clock`. Obsługiwane opcje: `sample_rate` lub `vgm.sample_rate`, 8000–192000 Hz, domyślnie 48000; wspólna opcja ma pierwszeństwo. Wynik to mono S16 dla jednego POKEY lub przeplatane stereo S16 dla dwóch. Działają dokładny seek i reset przez ponowne odtwarzanie. Otwarcie buforuje własną kopię wejścia i waliduje wszystkie polecenia. VGZ jest rozpakowywany przed parsowaniem; zachowuje GD3, mono/stereo, pętle i seek/reset VGM. Własny DEFLATE/gzip nie wymaga zlib: obsługuje bloki stored/fixed/dynamic, opcjonalne pola nagłówka i połączone człony, sprawdza FHCRC, CRC32 i ISIZE. Odrzuca bajty poza członami gzip; ucięte gzip daje `E_TRUNCATED`, błędna suma lub struktura `E_CORRUPT_DATA`. Otwarcie wykonuje dwa przebiegi z oknem 32 KiB i zachowuje pełny rozpakowany obraz; nie jest to strumieniowy odczyt wejścia. Limity: osobno 8 MiB wejścia skompresowanego i sumy rozpakowanych członów, 8 MiB zwykłego VGM, 2 mln poleceń i godzina pauz dla wejścia oraz skończonych powtórzeń; dla nieskończonego odtwarzania stosowane są do pierwszego przebiegu, a seek domyślnie sięga 600 sekund PCM od początku. Limity i nieobsługiwane funkcje dają `E_UNSUPPORTED_FEATURE`, nieprawidłowe dane `E_CORRUPT_DATA`, błędne opcje `E_INVALID_ARGUMENT`. Testy: `make test-atari8-vgm`, `make test-maktabasauti-vgm`; wspólna bramka pięciu rodzin: `make test-atari8-pokey-formats`.
 
 Dwa POKEY w VGM oznacza bit 30 zegara w nagłówku; bit 7 pierwszego

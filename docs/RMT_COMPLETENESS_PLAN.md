@@ -4244,3 +4244,82 @@ tego samego strumienia przez wspólny renderer Sauti. Nie dowodzi zgodności
 analogowego PCM POKEY z niezależnym emulatorem lub sprzętem. Rdzeń
 POKEY/PCM i pozostałe cztery rodziny pozostają bez zmian. Nie dodano
 jądra obliczeniowego ani mechanicznej konwersji C do asemblera.
+
+
+## LZSS POKEY: jawne niestandardowe profile tokenów — 2026-12-17
+
+<span style="color: #006A4E;">ukończone — strumieniowy dekoder 114 odwracalnych
+układów offset/length oraz minimum 1–16, nowe jądro NASM, jawny kodek SDK;
+pełny odbiór NASM i portable przeszedł ASan/UBSan/LSan.</span>
+
+Oryginalny producent [dmsc/lzss-sap](https://github.com/dmsc/lzss-sap),
+commit `64d3542163a52899c1f4d3a23185f3f5395b7e92`, ujawnił zakres poza
+trzema gotowymi presetami. Nowy `lzss-pokey-custom-experimental` jest
+w domyślnym rejestrze, wymaga jawnego wyboru i parametrów
+`lzss.offset_bits`, `lzss.length_bits`, `lzss.min_match`, `lzss.clock`.
+Zakresy: offset 0–12, length 2–16, suma najwyżej 16, minimum 1–16.
+Szerokość fizyczna zaokrągla sumę do 8/12/16. W gałęzi 12-bitowej
+odrzucono offset >8: producent wykonuje wtedy przesunięcie o ujemną liczbę
+bitów; nie uznano tego za odwracalny format. Uwzględniono wspólne półbajty,
+nieużywane bity i zawinięcie maksymalnej długości w tokenie 16-bitowym.
+Historia ma 1–4096 bajtów na rejestr, długość dopasowania sięga 65551.
+Obsługa minimum 16 i długości >65535 nie obcina licznika do 16 bitów.
+
+To rozszerzenie jednej z pięciu rodzin. Dotychczasowy dekoder, rozmiary
+jego stanu i kodeki presetowe pozostają niezmienione. Nowy SysV NASM
+rozpakowuje pola tokenu i wylicza długość; istnieje odpowiednik portable.
+Nie przepisywano mechanicznie działającego C. Wspólny POKEY/PCM oraz
+silniki RMT, SAP, VGM i MPT są niezmienione. Nie zmieniono publicznego ABI.
+
+| Obszar | Dowód końcowy, osobno NASM i PORTABLE=1 |
+| --- | --- |
+| Jądro dopasowań | 119 537 664 porównania wszystkich 65536 słów × 114 układów × 16 minimów, dodatkowo odmowy, NULL, bity zapasowe, atomowość i granica 65551 |
+| Oryginalny kompresor | 7328 dokładnych porównań rejestrów i EOF: 114 × 16 × current/legacy × normal/-e oraz 32 długie przypadki; krótkie przypadki każdego układu/minimum muszą faktycznie zawierać kopie, nie tylko literały |
+| PCM i sterowanie | 976 konfiguracji PAL/NTSC przy 8 kHz, FASTPLAY 1; 50 656 ramek PCM porównanych z nieskompresowanymi rejestrami SAP-R; seek początek/środek/ostatnia/koniec, EOF, reset, loop, fragmentacja, WOULD_BLOCK i rollback nieudanego seek |
+| Stan i limity | 26 konfiguracji alokacji, jedna alokacja i brak mapowania pełnego wejścia; maksimum dopasowania current/legacy, historia jednobajtowa, strażniki, odmowa późnego błędu bez zmiany historii/wyjścia, limity, błędy alokacji/I/O i przywracania czytnika |
+| Regresja presetów | Pełna dotychczasowa bramka, w tym 300 zewnętrznych porównań rejestrów/EOF oraz 288 porównań PCM, obok nowej macierzy |
+| Domyślny rejestr | `make test-maktabasauti-lzss-custom`, kod 0, sanitizer i kontrola wycieków, błędne parametry, publiczny read/reset/seek i dotychczasowa semantyka błędów SDK |
+
+Adapter pobiera skompresowane bajty przez okno 21 bajtów. Przydziela na
+żądanie jeden blok: stan (zmierzone 2240 bajtów na x86-64) plus 9×okno
+historii dla wejścia nieprzewijalnego albo 18×okno dla przewijalnego;
+max 39104/75968 bajtów, bez bufora całego wejścia lub rozwiniętego utworu.
+Ogólne bufory czytnika SDK są dodatkowe. Drugi bank służy wyłącznie
+transakcyjnemu seek. Ramka zapisuje najwyżej dziewięć komórek historii
+dopiero po wszystkich walidacjach, bez kopiowania 36 KiB przy każdej ramce.
+Nieudany seek odtwarza fizyczną pozycję czytnika; błąd jej przywrócenia
+blokuje read błędem I/O. Istniejący SDK utrzymuje błąd seek (także
+WOULD_BLOCK) do udanego seek/reset, a WOULD_BLOCK podczas read jest
+wznawialny. Nie zmieniano tego wspólnego kontraktu.
+
+Nadal obowiązują: jawny zegar i profil, mono, limit wejścia 8 MiB,
+budżet najwyżej miliona ramek, domyślnie 30000; przekroczenie nie jest EOF.
+Bez `lzss.frames` długość jest nieznana. Niejednoznaczne ogony `-e`
+z trwającymi kopiami wymagają dokładnej liczby ramek. Nie ma sumy
+kontrolnej ani automatycznego rozpoznawania; błędne parametry mogą dać
+inny poprawny strumień. Seek/reset/loop wymagają przewijalnego wejścia.
+
+Kontrole negatywne na osobnych kopiach wykryły: obcięcie licznika kopii
+do 16 bitów oraz użycie tego samego banku historii przy seek. W drugim
+przypadku porównanie PCM wykryło uszkodzenie kontynuacji po odmowie seek.
+Obie odmowy wynikają z asercji testowych, nie błędu kompilacji.
+Probe odrzucił także pomocniki zwracające zero bez kompletnego dowodu
+rejestrów lub PCM. Wstępne błędy ścieżek kontroli negatywnych i wcześniejsze
+próby diagnostyczne zachowano osobno; nie są dowodami końcowymi.
+
+Odtworzenie: `LZSS_SAP_ENCODER=/path/to/lzss sh tests/run_atari8_lzss_tests.sh`
+oraz to samo z `PORTABLE=1`, osobnymi `ATARI8_LZSS_OUT`,
+`ATARI8_LZSS_CUSTOM_OUT` i TMPDIR na dysku projektu.
+Artefakty: `build/lzss-custom-audit/accepted.log/.exit`,
+`portable.log/.exit`, `default-accepted.log/.exit`, `source-inputs.json`,
+`negative/` i manifesty dowodów. Źródło producenta `src/lzss.c` ma SHA-256
+`4a5cb226a4510f690f737691276d4686a969b37c5a394d2506ed6499aaf7c6c1`.
+Nie dołączono obcego kodu ani muzyki.
+
+Zakres dowodu: niezależny producent kompresji oraz równoważność dwóch
+reprezentacji rejestrów przez renderer Sauti. To nie jest niezależny wzorzec
+analogowego PCM POKEY, pomiar sprzętu ani ukończony audyt rzeczywistych
+historycznych LZSS. ASAP pozostaje wzorcem dla rodzin, które obsługuje;
+nie zastępuje źródłowego producenta tego formatu. Nie zadeklarowano pełnej
+gotowości pięciu rodzin. Równoległy pełnoczasowy audyt RMT trwa dalej,
+z zachowanymi zamrożonymi źródłami i wcześniejszymi wynikami.

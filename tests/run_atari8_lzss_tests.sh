@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 CC=${CC:-cc}
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1}
 export ASAN_OPTIONS
-out=build/lzss-regression
+out=${ATARI8_LZSS_OUT:-build/lzss-regression}
 mkdir -p "$out"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
@@ -54,6 +54,7 @@ mkdir -p "$out"
     src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/stream"
 "$out/host"
 "$out/stream"
+sh tests/run_atari8_lzss_custom_tests.sh
 if [ -n "${LZSS_SAP_ENCODER:-}" ]; then
     "${PYTHON:-python3}" tests/probe_atari8_lzss16.py "$LZSS_SAP_ENCODER" "$out/lzss16" --stream-test "$out/stream"
 fi

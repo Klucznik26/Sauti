@@ -2332,8 +2332,11 @@ MKS_RMT_SRC := src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/
 MKS_LEGACY_SRC += $(MKS_RMT_SRC)
 MKS_SAP_SRC := src/decoders/retro/atari8/atari8_cpu.c src/decoders/retro/atari8/atari8_machine.c src/decoders/retro/atari8/atari8_sapb.c src/decoders/retro/atari8/atari8_sapb_stream.c src/decoders/retro/atari8/atari8_sap_stream.c src/decoders/retro/atari8/atari8_sapr.c src/decoders/retro/atari8/maktabasauti_sap.c
 MKS_LEGACY_SRC += $(MKS_SAP_SRC)
-MKS_LZSS_SRC := src/decoders/retro/atari8/atari8_lzss16.c src/decoders/retro/atari8/maktabasauti_lzss_pokey.c src/decoders/retro/atari8/atari8_lzss_pull.c src/decoders/retro/atari8/maktabasauti_lzss_stream.c
+MKS_LZSS_SRC := src/decoders/retro/atari8/atari8_lzss16.c src/decoders/retro/atari8/maktabasauti_lzss_pokey.c src/decoders/retro/atari8/atari8_lzss_pull.c src/decoders/retro/atari8/maktabasauti_lzss_stream.c src/decoders/retro/atari8/atari8_lzss_custom.c src/decoders/retro/atari8/maktabasauti_lzss_custom.c
 MKS_LEGACY_SRC += $(MKS_LZSS_SRC)
+LZSS_CUSTOM_ASM := $(OBJDIR)/sauti_lzss_custom_match.o
+$(LZSS_CUSTOM_ASM): src/decoders/retro/atari8/sauti_lzss_custom_match.asm src/portable/sauti_lzss_custom_match_portable.c src/decoders/retro/atari8/atari8_lzss_custom.h | $(OBJDIR)
+	$(call ASM_OBJ,$<)
 MKS_VGM_SRC := src/decoders/retro/atari8/atari8_vgm.c src/decoders/retro/atari8/atari8_vgz.c src/decoders/retro/atari8/maktabasauti_vgm_pokey.c
 MKS_LEGACY_SRC += $(MKS_VGM_SRC) $(LH5_SRC) $(YM_LHA_NATIVE_SRC)
 MKS_MPT_SRC := $(addprefix src/decoders/retro/atari8/,atari8_mpt.c atari8_mpt_sequence.c atari8_mpt_envelope.c atari8_mpt_instrument.c atari8_mpt_engine.c atari8_mpt_pcm.c atari8_mpt_init.c atari8_mpt_control_clock.c atari8_mpt_instrument_clock.c atari8_mpt_play_pcm.c atari8_mpt_player.c maktabasauti_mpt.c)
@@ -2356,7 +2359,7 @@ MOD_ASM := $(OBJDIR)/maktabasauti_mod_mix.o
 $(MOD_ASM): src/decoders/retro/amiga/maktabasauti_mod_mix.asm | $(OBJDIR)
 	$(call ASM_OBJ,$<)
 AAC_CONTAINERS_SRC := src/decoders/modern/aac/maktabasauti_aac_vm.c src/decoders/modern/aac/maktabasauti_aac_mkv.c src/decoders/modern/aac/maktabasauti_aac_ts.c src/decoders/modern/aac/maktabasauti_aac_flv.c    # AudioVM, Matroska, MPEG-2 TS and FLV containers of the AAC engine
-MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM) $(LH5_ASM) $(MP3_SYNTH_ASM) $(VGZ_ASM) $(MKS_MPT_ASM) $(OPUS_RANGE_ASM) $(OPUS_CELT_IMDCT_ASM) $(OPUS_CELT_COMB_ASM) $(OPUS_CELT_BANDS_ASM) $(OPUS_CELT_SPREAD_ASM) $(OPUS_CELT_PLC_ASM) $(OPUS_CELT_PVQ_ASM) $(OPUS_CELT_ENERGY_ASM) $(OPUS_CELT_ALLOC_ASM) $(OPUS_CELT_THETA_ASM) $(OPUS_CELT_QBAND_ASM) $(OPUS_CELT_COLLAPSE_ASM) $(OPUS_CELT_PITCH_ASM) $(OPUS_CELT_ALLBANDS_ASM) $(OPUS_CELT_SYNTH_ASM) $(OPUS_CELT_LOST_ASM) $(OPUS_CELT_DECODE_ASM) $(OPUS_CELT_STATE_ASM) $(OPUS_SILK_NLSF_ASM) $(OPUS_SILK_PULSES_ASM) $(OPUS_SILK_RESAMPLE_ASM) $(OPUS_SILK_STEREO_ASM) $(OPUS_SILK_CORE_ASM) $(OPUS_SILK_PLC_ASM) $(OPUS_SILK_PARAMS_ASM) $(OPUS_SILK_FRAME_ASM) $(OPUS_SILK_DECODE_ASM) $(OPUS_DECODER_ASM) $(OPUS_OGG_ASM) $(OPUS_WEBM_ASM))
+MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM) $(LH5_ASM) $(MP3_SYNTH_ASM) $(VGZ_ASM) $(MKS_MPT_ASM) $(LZSS_CUSTOM_ASM) $(OPUS_RANGE_ASM) $(OPUS_CELT_IMDCT_ASM) $(OPUS_CELT_COMB_ASM) $(OPUS_CELT_BANDS_ASM) $(OPUS_CELT_SPREAD_ASM) $(OPUS_CELT_PLC_ASM) $(OPUS_CELT_PVQ_ASM) $(OPUS_CELT_ENERGY_ASM) $(OPUS_CELT_ALLOC_ASM) $(OPUS_CELT_THETA_ASM) $(OPUS_CELT_QBAND_ASM) $(OPUS_CELT_COLLAPSE_ASM) $(OPUS_CELT_PITCH_ASM) $(OPUS_CELT_ALLBANDS_ASM) $(OPUS_CELT_SYNTH_ASM) $(OPUS_CELT_LOST_ASM) $(OPUS_CELT_DECODE_ASM) $(OPUS_CELT_STATE_ASM) $(OPUS_SILK_NLSF_ASM) $(OPUS_SILK_PULSES_ASM) $(OPUS_SILK_RESAMPLE_ASM) $(OPUS_SILK_STEREO_ASM) $(OPUS_SILK_CORE_ASM) $(OPUS_SILK_PLC_ASM) $(OPUS_SILK_PARAMS_ASM) $(OPUS_SILK_FRAME_ASM) $(OPUS_SILK_DECODE_ASM) $(OPUS_DECODER_ASM) $(OPUS_OGG_ASM) $(OPUS_WEBM_ASM))
 # biblioteki zewnetrzne wlaczane do zrodel przez #include: zmiana ich pliku musi przebudowac testy (make nie widzi tego z samej listy zrodel)
 MKS_THIRD := $(wildcard third_party/minimp3/*.h third_party/stb/*.c third_party/dr_libs/*.h third_party/tml/*.h)
 MKS_INC := -Iinclude -Isrc/maktabasauti -Isrc/decoders/modern/opus -Ithird_party -Ithird_party/dr_libs -Ithird_party/stb -Ithird_party/tml
@@ -2378,6 +2381,12 @@ test-maktabasauti-sap: $(OBJDIR)/test_maktabasauti_sap_default
 	ASAN_OPTIONS=detect_leaks=0 ./$(OBJDIR)/test_maktabasauti_sap_default
 $(OBJDIR)/test_maktabasauti_sap_default: tests/test_maktabasauti_sap.c tests/sap_gtia_fixture.h $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
 	$(CC) $(CFLAGS) -DSAP_TEST_DEFAULT -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_sap.c $(MKS_DEPS) -lm -lpthread -no-pie
+
+.PHONY: test-maktabasauti-lzss-custom
+test-maktabasauti-lzss-custom: $(OBJDIR)/test_maktabasauti_lzss_custom_default
+	ASAN_OPTIONS="$${ASAN_OPTIONS:-detect_leaks=1}" ./$(OBJDIR)/test_maktabasauti_lzss_custom_default
+$(OBJDIR)/test_maktabasauti_lzss_custom_default: tests/test_maktabasauti_lzss_custom.c tests/test_maktabasauti_lzss_pokey.c tests/atari8_lzss_test_input.h tests/atari8_codec_read_contract.h $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -DLZSS_CUSTOM_TEST_DEFAULT -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_lzss_custom.c $(MKS_DEPS) -lm -lpthread -no-pie
 
 .PHONY: test-maktabasauti-lzss
 test-maktabasauti-lzss: $(OBJDIR)/test_maktabasauti_lzss_default
@@ -3342,5 +3351,5 @@ fuzz-ymt: $(OBJDIR)/fuzz_ymt
 .PHONY: test-maktabasauti-lzss-stream
 test-maktabasauti-lzss-stream: $(OBJDIR)/test_maktabasauti_lzss_stream_default
 	ASAN_OPTIONS="$${ASAN_OPTIONS:-detect_leaks=1}" $(OBJDIR)/test_maktabasauti_lzss_stream_default
-$(OBJDIR)/test_maktabasauti_lzss_stream_default: tests/test_maktabasauti_lzss_stream.c tests/test_maktabasauti_lzss_pokey.c src/decoders/retro/atari8/atari8_lzss_pull.h $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+$(OBJDIR)/test_maktabasauti_lzss_stream_default: tests/test_maktabasauti_lzss_stream.c tests/test_maktabasauti_lzss_pokey.c tests/atari8_lzss_test_input.h tests/atari8_codec_read_contract.h src/decoders/retro/atari8/atari8_lzss_pull.h $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
 	$(CC) $(CFLAGS) -DLZSS_STREAM_TEST_DEFAULT -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_lzss_stream.c $(MKS_DEPS) -lm -lpthread -no-pie
