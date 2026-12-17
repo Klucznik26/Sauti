@@ -133,8 +133,60 @@ static void memory_budget(void)
  }
  printf("PASS: custom LZSS memory budgets: %u configurations, %zu-byte control prefix, exactly 9*window nonseekable / 18*window seekable history, one allocation and no full input mapping\n",cases,prefix);
 }
+/* Whole video-frame dumps from asapscan or mono SAP-R. Exercise the
+ * default PAL/NTSC period, including unknown-length streaming for normal tails. */
+extern const maktabasauti_codec_t maktabasauti_lzss_stream_desc;
+static void song_pcm(char **argv)
+{
+ size_t bytes,raw_size;
+ uint8_t *packed=read_file(argv[1],&bytes),*raw=read_file(argv[2],&raw_size);
+ CHECK(raw_size%9==0 && raw_size/9<=30000);
+ bool ntsc=!strcmp(argv[8],"ntsc"),exact=!strcmp(argv[7],"exact");
+ CHECK(ntsc||!strcmp(argv[8],"pal"));
+ CHECK(exact||!strcmp(argv[7],"normal"));
+ char frames[32];snprintf(frames,sizeof frames,"%zu",raw_size/9);
+ uint8_t *sap=malloc(raw_size+64);CHECK(sap);
+ size_t header=(size_t)sprintf((char *)sap,"SAP\r\nTYPE R\r\n%s\r\n",ntsc?"NTSC\r\n":"");
+ memcpy(sap+header,raw,raw_size);
+ Atari8Sapr ref;CHECK(atari8_sapr_open(&ref,sap,header+raw_size,8000)==ATARI8_SAPR_OK);
+ size_t total=(size_t)ref.total_frames;
+ CHECK(total==(uint64_t)(raw_size/9)*(ntsc?262u:312u)*114u*8000u/(ntsc?1789773u:1773447u));
+ int16_t *expected=malloc(total*sizeof *expected);CHECK(expected);
+ int16_t frame[2];bool active=false;
+ for(size_t i=0;i<total;++i){
+  CHECK(atari8_sapr_next(&ref,frame)==ATARI8_SAPR_OK);
+  expected[i]=frame[0];active|=frame[0]!=0;
+ }
+ CHECK(active && atari8_sapr_next(&ref,frame)==ATARI8_SAPR_EOF);
+ const maktabasauti_codec_t *codecs[]={&maktabasauti_lzss_custom_desc,
+  &maktabasauti_lzss_stream_desc,&maktabasauti_lzss_pokey_desc};
+ unsigned count=!strcmp(argv[9],"custom")?1:3;
+ for(unsigned i=0;i<count;++i){
+  const maktabasauti_codec_t *codec=codecs[i];
+  maktabasauti_option_t opts[]={{"lzss.clock",argv[8]},{"lzss.version",argv[6]},{"sample_rate","8000"},
+   {"lzss.profile",i?argv[9]:"custom"},{"lzss.offset_bits",argv[3]},{"lzss.length_bits",argv[4]},
+   {"lzss.min_match",argv[5]},{"lzss.frames",frames}};
+  Input input={0};input.base.data=packed;input.base.size=bytes;input.base.options=opts;input.base.count=exact?8:7;
+  input.available=bytes;input.chunk=1;input.eof=input.seekable=true;
+  maktabasauti_host_t host=i==2?host_for(&input.base):stream_host(&input);
+  maktabasauti_stream_info_t info;void *state=NULL;
+  CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+  CHECK(info.total_frames==((exact||i==2)?total:MAKTABASAUTI_UNKNOWN_LENGTH));
+  compare_remainder(codec,state,expected,0,total);
+  uint64_t actual=0;
+  CHECK(codec->seek(state,total-17,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==total-17);
+  compare_remainder(codec,state,expected,total-17,total);
+  CHECK(codec->reset(state)==MAKTABASAUTI_OK);
+  int16_t prefix[37];size_t got;
+  CHECK(codec->read(state,prefix,37,&got)==MAKTABASAUTI_OK && got==37 && !memcmp(prefix,expected,sizeof prefix));
+  codec->close(state);CHECK(input.base.allocs==input.base.frees && !input.maps);
+ }
+ printf("PASS: song %s %s %s %s rows=%zu frames=%zu adapters=%u\n",argv[8],argv[9],argv[6],argv[7],raw_size/9,total,count);
+ free(expected);free(sap);free(raw);free(packed);
+}
 int main(int argc,char **argv)
 {
+ if(argc==10){song_pcm(argv);return 0;}
  if(argc==8){CHECK(!strcmp(argv[6],"legacy")||!strcmp(argv[6],"current"));CHECK(!strcmp(argv[7],"exact")||!strcmp(argv[7],"normal"));size_t bytes,raw_size;uint8_t *packed=read_file(argv[1],&bytes),*raw=read_file(argv[2],&raw_size);CHECK(raw_size%9==0);
   external_pcm(packed,bytes,raw,raw_size/9,(unsigned)atoi(argv[3]),(unsigned)atoi(argv[4]),(unsigned)atoi(argv[5]),!strcmp(argv[6],"legacy"));free(raw);free(packed);return 0;}
  CHECK(argc==1);memory_budget();faults_and_sdk();return 0;

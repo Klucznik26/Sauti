@@ -4388,3 +4388,51 @@ i metadanych. Nie dostarcza niezależnego pomiaru analogowego POKEY.
 z ASan/UBSan/LSan zakończyły się kodem 0 dla NASM i PORTABLE=1.</span>
 Objęły m.in. 165 porównań nagłówków krótkich i pełnych, 24 przypadki
 z NOP oraz testy GD3 i pętli. Logi są w build/vgm-timeline-audit/.
+
+## 2026-12-17 — LZSS POKEY z rzeczywistych zrzutów SAP
+
+<span style="color: #006A4E;">Osiem źródeł, 128 strumieni rejestrów,
+320 przebiegów adapterów i 53 191 240 zgodnych ramek PCM.</span>
+
+Nowy test `tests/probe_atari8_lzss_songs.py` przyjmuje pliki mono
+SAP R w tempie obrazu albo wskazane podutwory wykonywalnego SAP.
+W drugim przypadku oryginalny asapscan -d daje jeden zrzut rejestrów
+na klatkę. Pobieramy tyle całych klatek, aby pokryć zadeklarowany TIME.
+Końcowa klatka może więc wykraczać poza TIME o mniej niż jeden okres obrazu.
+Konwerter `tests/convert_atari8_asapscan_sapr.py` obsługuje teraz także
+`--ntsc`. Sprawdza znaczniki czasu z dokładnością ich zapisu do setnych
+sekundy. Zegar źródła NTSC to 1789772 Hz według asapscan.c, zegar
+renderera Sauti to 1789773 Hz. PAL używa 1773447 Hz. Sprawdzono pominięte
+i powtórzone wiersze, mylny zegar, ucięte dane i kolejność kanałów.
+
+| Wejście | Wiersze | Porównania adapterów | Ramki PCM łącznie |
+| --- | ---: | ---: | ---: |
+| Fruity_Pete_Ingame_4 (0), Pharaohs_Curse (0, NTSC), Bike (1), Sky_Computer_Network (0), Please_Change_This_Title (1) | 976 | 200 | 5 987 840 |
+| Dimos_Quest_Ingame (2), Perplexity (3) | 255 | 80 | 1 636 520 |
+| Lokalny plik test.sapr, SHA-256 `d5c9a253e7c29d84b5145f56e7d401d5c4cf8249ed080b64ed116408ca8aec5a` | 7100 | 40 | 45 566 880 |
+
+Pierwsza grupa przeszła ASan/UBSan/LSan, pozostałe dwie kompilację
+zoptymalizowaną -O3. Licznik PCM sumuje pierwsze przebiegi adapterów
+i pomija ponownie odczytane próbki testów seek i reset. Przejście na
+wspólny konwerter czasu zweryfikowano przez identyczność wszystkich
+wierszy wejściowych, oczekiwanych rejestrów i liczby próbek pierwszej
+i trzeciej grupy. Druga grupa przeszła bezpośrednio przez nowy konwerter.
+
+Oryginalny dmsc/lzss-sap w wersji 64d3542163a52899c1f4d3a23185f3f5395b7e92
+kompresuje każdy zrzut w profilach 8/12/16 i 10+6 z minimum 3,
+w wersjach current i legacy, ze zwykłym zakończeniem i -e.
+Przed porównaniem niezależnie uwzględniamy upraszczanie bitów AUDC przez
+producenta. W samym test.sapr zmieniło się 9794 bajtów. Dla presetów
+sprawdzamy adapter buforowany, strumieniowy i konfigurowalny. Dla 10+6
+sprawdzamy adapter konfigurowalny. Zwykłe zakończenie nie dostaje liczby
+wierszy. Przy -e podajemy dokładną liczbę. W każdym przypadku sprawdzamy
+rejestry i EOF, pełny aktywny PCM przy 8 kHz, ostatnie 17 próbek po seek
+oraz początek po resecie. Czas wynika z liczby klatek i zegara PAL/NTSC.
+
+Odtworzenie po `sh tests/run_atari8_lzss_custom_tests.sh` za pomocą
+`python3 tests/probe_atari8_lzss_songs.py /path/to/lzss build/lzss-custom-regression/0 --asapscan /path/to/asapscan --sap /path/to/Bike.sap 1 --sapr /path/to/test.sapr`.
+Opcje wejścia można powtarzać. Nie dołączono muzyki ani obcego kodu.
+To porównanie reprezentacji skompresowanej z SAP R przez wspólny renderer.
+Nie odtwarza zmian wewnątrz klatki, w tym trzech wywołań na klatkę
+w Perplexity. Nie dowodzi identyczności z oryginalnym wykonaniem SAP,
+analogowym POKEY ani zgodności archiwum dawnych plików LZSS.

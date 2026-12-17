@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 CC=${CC:-cc}
+"${PYTHON:-python3}" tests/test_atari8_asapscan_sapr.py
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1}
 export ASAN_OPTIONS
 out=${ATARI8_LZSS_CUSTOM_OUT:-build/lzss-custom-regression/${PORTABLE:-0}}
@@ -19,6 +20,7 @@ esac
     src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c \
     src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
     src/decoders/retro/atari8/maktabasauti_lzss_custom.c src/decoders/retro/atari8/atari8_lzss_custom.c "$out/match.o" \
+    src/decoders/retro/atari8/maktabasauti_lzss_stream.c src/decoders/retro/atari8/atari8_lzss_pull.c \
     src/decoders/retro/atari8/maktabasauti_lzss_pokey.c src/decoders/retro/atari8/maktabasauti_sap.c \
     src/decoders/retro/atari8/atari8_lzss16.c src/decoders/retro/atari8/atari8_sapr.c \
     src/decoders/retro/atari8/atari8_sap_stream.c src/decoders/retro/atari8/atari8_sapb_stream.c \
