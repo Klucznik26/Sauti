@@ -4436,3 +4436,46 @@ To porównanie reprezentacji skompresowanej z SAP R przez wspólny renderer.
 Nie odtwarza zmian wewnątrz klatki, w tym trzech wywołań na klatkę
 w Perplexity. Nie dowodzi identyczności z oryginalnym wykonaniem SAP,
 analogowym POKEY ani zgodności archiwum dawnych plików LZSS.
+
+## 2026-12-17 — zakończony pełnoczasowy audyt korpusu RMT
+
+<span style="color: #006A4E;">Sprawdzono komplet 1534 raportów modułów,
+1937 wejść oraz 1562083504 zgodne ramki PCM w oknach TIME.</span>
+Zweryfikowano unikalność i kompletność indeksów, hashe wszystkich obrazów,
+binariów oraz 16 zamrożonych źródeł i zasobów. Dla każdej pozycji sprawdzono
+oddzielny raport, indeks utworu, linię startową, przypisany TIME i liczbę
+próbek. Przy 8 kHz każde wejście daje dokładnie TIME_ms×8 ramek.
+
+| Wynik | Moduły |
+| --- | ---: |
+| Mapa wejść zgodna z ASAP | 1532 |
+| Koza Fighter, znany dodatkowy wpis ASAP w obszarze nazw | 1 |
+| Dimos Quest Ingame, ASAP odrzuca połączony obraz | 1 |
+| Pełne okna PCM porównane | 1533 |
+| Brak pełnego TIME referencyjnego | 1 |
+
+Koza Fighter sprawdza poprawne wejście 0 przez 22462 ms. Dodatkowy
+wpis ASAP 7 w danych nazw nie jest zaliczany jako poprawny podutwór.
+Dimos pozostaje odmową, więc **zbiorczy kod końcowy wynosi 1**.
+Jego trzy wydzielone części i oryginalny driver mają oddzielne wcześniejsze
+dowody opisane powyżej, które nie zmieniają wyniku połączonego obrazu.
+
+Przebieg jest zoptymalizowany, PAL, 8 kHz. Porównuje domyślne,
+automatyczne i jawne otwarcie SDK, fragmentację odczytu, reset, seek,
+odmowę seek poza końcem oraz jawny czas i EOF. Odtwarzanie PCM przez
+cały korpus nie jest porównaniem z PCM oryginalnego ASAP. ASAP dostarcza
+niezależną mapę INIT i TIME, natomiast przebiegi PCM Sauti korzystają
+ze wspólnego silnika. To dowód zgodności ścieżek i czasu. Analogowe
+brzmienie, wszystkie czasy zapisów wewnątrz ramki i naturalne granice
+pętli nadal wymagają osobnego odbioru.
+
+Dowody są w `build/rmt-full-duration-audit/full-corpus/`, szczególnie
+`report.json`, `progress.json`, `results.jsonl`, `cases/` i nowym
+`accepted-evidence.json`. SHA-256 końcowego raportu wynosi
+`4a2b245b4beb0e961b3101315f57123be84bb81e85e40cc4ed9ef32a81341749`.
+Uwzględniono 230 ponownie wykorzystanych kompletnych przypadków.
+Pierwotny manifest zachował hash pierwszego sterownika odbioru.
+Aktualny sterownik jest przypięty przez ostatni wpis `resumes.jsonl`,
+z hashem `db1ad1673b192a405c9d60510bfe248b61e38de8e5a993f561dd63f421f1be68`.
+Nie reinterpretowano przerwanych prób i błędów /tmp jako sukcesów.
+Cały cel pięciu rodzin pozostaje nieukończony.
