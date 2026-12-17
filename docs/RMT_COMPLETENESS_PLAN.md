@@ -4482,3 +4482,70 @@ Aktualny sterownik jest przypięty przez ostatni wpis `resumes.jsonl`,
 z hashem `db1ad1673b192a405c9d60510bfe248b61e38de8e5a993f561dd63f421f1be68`.
 Nie reinterpretowano przerwanych prób i błędów /tmp jako sukcesów.
 Cały cel pięciu rodzin pozostaje nieukończony.
+
+## 2026-12-17 — niezależna diagnoza PCM jawnych podutworów RMT/SAP
+
+<span style="color: #006A4E;">Rozszerzono narzędzie porównawcze
+o jawny podutwór i sprawdzono 15 wejść czterech rzeczywistych modułów.</span>
+To zakończony etap diagnostyki, nie poprawka brzmienia ani deklaracja
+ukończenia rodziny. Kod biblioteki i wspólny renderer nie zmieniły się.
+
+`tests/probe_atari8_rmt_sap_pcm.py --subsong N` przekazuje ten sam indeks
+obu wywołaniom ASAP i obu rendererom Sauti. Odczytuje niezależną mapę
+ze sprawdzanych instrukcji INIT oryginalnego wrappera ASAP. Diagnostyczny
+renderer RMT korzysta z istniejącej mapy odzyskanych wejść i zgłasza
+rzeczywistą linię startową. Rozbieżność z INIT przerywa porównanie przed
+wyliczeniem korelacji. Bez nowej opcji zachowano dotychczasowe zachowanie.
+Obsługa mapy referencyjnej pozostaje ograniczona do klasycznego RMT v1.
+
+| Moduł | Sprawdzone indeksy | Linie INIT ASAP | Kanały |
+| --- | --- | --- | ---: |
+| Please Change This Title | 0–2 | 0, 37, 39 | 1 |
+| Turbo Snail | 0–3 | 2, 23, 26, 29 | 1 |
+| Borek in ASCII World | 0–3 | 0, 5, 12, 15 | 2 |
+| Train | 0–3 | 0, 9, 15, 26 | 2 |
+
+Każde wejście obejmuje 3 sekundy w PAL przy 48 kHz: łącznie 2160000 ramek
+na każdą ścieżkę, 23 przebiegi kanałów. RMT i wygenerowany SAP dają
+**identyczny PCM w oryginalnym ASAP** dla każdego wskazanego indeksu.
+Sauti używa domyślnej inicjalizacji rendererów, natywne RMT dodatkowo
+opcji `--timed-writes`. Nie dopasowywano przesunięcia ani polaryzacji.
+Jeden przebieg kanału jest cichy we wszystkich ścieżkach; jego korelacja
+pozostaje `null`, nie jest zastępowana oceną sukcesu.
+
+| Miara względem ASAP, 22 nieciche kanały | Natywny RMT Sauti | Wykonywalny SAP Sauti |
+| --- | ---: | ---: |
+| Korelacja próbek, min–max | −0,7124…0,6337 | −0,5470…0,7152 |
+| Korelacja obwiedni RMS w oknach 100 ms, min–max | 0,8208…0,99998 | 0,8939…0,99998 |
+
+Wyniki ujawniają pozostające różnice fazy, inicjalizacji lub renderowania;
+same korelacje nie rozstrzygają ich przyczyny. Bliska obwiednia nie dowodzi
+identyczności próbek, poprawności analogowej ani zgodności pełnego TIME,
+pętli, seek/reset czy każdego podutworu archiwum. Tych trzechsekundowych
+prób nie dolicza się do pełnoczasowego audytu jako niezależnie zgodnego PCM.
+
+Osiem testów narzędzia obejmuje rozbieżną konwersję referencyjną,
+nieprawidłowy kształt PCM, routing indeksu we wszystkich ścieżkach,
+odmienną linię natywnego renderera i indeks poza mapą ASAP. Nowy test
+`tests/test_atari8_rmt_pcm_renderer.py` sprawdza rzeczywisty renderer
+mono/stereo na syntetycznych wejściach 0 i 255, różniących się PCM,
+oraz po siedem niepoprawnych selektorów. Zmieniono syntetyczną obwiednię
+na zależną od nuty: standardowy wzorzec z częstotliwością bezwzględną
+mógł dawać identyczny PCM mimo wyboru innej nuty. Ten test jest w bramce
+RMT. Odbiór skoncentrowany na rendererze przeszedł także ASan/UBSan/LSan;
+rzeczywiste porównania czterech modułów używają kompilacji zoptymalizowanej.
+Przeszły też dotychczasowe próby niezależności głosów przy zmianie AUDCTL
+oraz równoważności PCM v0/v1 dla mono i stereo na zmienionym rendererze.
+Nie powtarzano pełnych bramek pięciu rodzin przy zmianie wyłącznie narzędzi.
+
+Dowody lokalne: `build/rmt-sap-selected-pcm/accepted.json`, osobne raporty
+i logi każdego wejścia oraz `renderer-sanitized.log`. Manifest wiąże
+hashe modułów, raportów, narzędzi i binariów. SHA-256 manifestu:
+`794ae98aad6af06533f13598a261ab6e4c5bac8adeefaf8279c48fd4923840e2`.
+ASAP pozostaje zewnętrznym narzędziem; nie dołączono obcego kodu ani muzyki.
+
+```sh
+python3 tests/probe_atari8_rmt_sap_pcm.py /path/to/module.rmt \
+  /path/to/rmt-render /path/to/sap-render /path/to/asapconv \
+  --subsong 1 --seconds 3 --timed-writes --json /path/to/result.json
+```

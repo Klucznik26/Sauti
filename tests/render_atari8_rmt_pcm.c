@@ -11,15 +11,22 @@ int main(int argc, char **argv)
     uint8_t *data;
     Atari8RmtPlayer *player;
     long size;
-    unsigned long seconds, diagnostic_clock=0, preroll=0;
+    unsigned long seconds, diagnostic_clock=0, preroll=0, subsong=0;
     char *end;
     int16_t frame[2];
-    bool timed=false, command7=false, explicit_preroll=false, init_trace=false;
+    bool timed=false, command7=false, explicit_preroll=false, init_trace=false, explicit_subsong=false;
     Atari8RmtTuning tuning={0};
-    if (argc<4 || argc>8 || !*argv[3] || *argv[3]=='-') return 2;
+    if (argc<4 || argc>9 || !*argv[3] || *argv[3]=='-') return 2;
     errno=0; seconds=strtoul(argv[3],&end,10);
     if (errno || *end || !seconds || seconds>120) return 2;
     for (int i=4;i<argc;++i) {
+        if (!strncmp(argv[i],"--subsong=",10)) {
+            const char *value=argv[i]+10;
+            if (explicit_subsong || !*value || *value=='-') return 2;
+            errno=0; subsong=strtoul(value,&end,10);
+            if (errno || *end || subsong>255u) return 2;
+            explicit_subsong=true; continue;
+        }
         if (!strncmp(argv[i],"--preroll=",10)) {
             const char *value=argv[i]+10;
             if (explicit_preroll || !*value || *value=='-') return 2;
@@ -43,9 +50,18 @@ int main(int argc, char **argv)
     if (!data || !player) { fclose(input); free(data); free(player); return 2; }
     bool ok=fread(data,1,(size_t)size,input)==(size_t)size;
     if (fclose(input)) ok=false;
-    if (!ok || atari8_rmt_player_open(player,data,(size_t)size,0,48000,false)!=ATARI8_RMT_OK) {
+    size_t start_line=0;
+    if (ok && explicit_subsong) {
+        Atari8RmtInfo info;
+        Atari8RmtSubsongs songs;
+        ok=atari8_rmt_parse(data,(size_t)size,&info)==ATARI8_RMT_OK &&
+            atari8_rmt_subsongs_recover(&info,&songs)==ATARI8_RMT_OK && subsong<songs.count;
+        if (ok) start_line=songs.start_lines[subsong];
+    }
+    if (!ok || atari8_rmt_player_open(player,data,(size_t)size,start_line,48000,false)!=ATARI8_RMT_OK) {
         free(data); free(player); return 1;
     }
+    if (explicit_subsong) fprintf(stderr,"RMT selection: subsong=%lu start_line=%zu\n",subsong,start_line);
     /* Approximation of one observed ASAP mono initialization. These are
      * instruction-entry estimates, not verified bus-cycle timestamps; this
      * diagnostic does not run the original player or establish hardware state. */

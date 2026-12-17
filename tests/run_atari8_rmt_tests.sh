@@ -219,6 +219,7 @@ fi
 "$PYTHON" tests/test_atari8_rmt_patterns.py
 "$PYTHON" tests/test_atari8_rmt_diagnostic_tuning.py "$out/stereo.rmt" "$out/registers"
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/render_atari8_rmt_pcm.c $common -o "$out/render"
+"$PYTHON" tests/test_atari8_rmt_pcm_renderer.py "$out/render" "$out/mono.rmt" "$out/stereo.rmt"
 "$PYTHON" tests/test_atari8_rmt_audctl_phase.py "$out/render"
 "$PYTHON" tests/probe_atari8_rmt_v0_equivalence.py "$out/mono.rmt" "$out/render"
 "$PYTHON" tests/probe_atari8_rmt_v0_equivalence.py "$out/stereo.rmt" "$out/render"

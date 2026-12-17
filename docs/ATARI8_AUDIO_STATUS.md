@@ -15,6 +15,13 @@ są eksperymentalne, a wyniki poniżej mają różny zakres dowodu.
 
 ## Dowody i odtwarzanie
 
+Oddzielna diagnoza z rendererem ASAP objęła 15 jawnie wybranych wejść
+czterech RMT mono/stereo, po 3 sekundy przy 48 kHz. Konwersja RMT→SAP
+zachowuje bitowo PCM ASAP, a mapy INIT potwierdzają wybór wejścia Sauti.
+PCM Sauti nadal różni się od ASAP: korelacja próbek obejmuje wartości
+ujemne mimo zwykle bliskiej obwiedni. To rozpoznana luka zgodności
+brzmienia i fazy, nie zaliczony odbiór niezależnego PCM całych utworów.
+
 Szczegóły, polecenia i historyczne ograniczenia zawierają
 [plan RMT i wspólnego POKEY](RMT_COMPLETENESS_PLAN.md),
 [plan MPT](MPT_COMPLETENESS_PLAN.md),

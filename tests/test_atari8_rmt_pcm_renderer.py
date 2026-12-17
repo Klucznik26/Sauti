@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Exercise actual diagnostic selection using generated mono/stereo modules."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from probe_atari8_rmt_extended_subsongs import extended_module
+
+
+def main():
+    renderer = Path(sys.argv[1]).resolve()
+    with tempfile.TemporaryDirectory(prefix='rmt-pcm-selection-') as name:
+        root = Path(name)
+        for channels, fixture in zip((4, 8), sys.argv[2:]):
+            module = root / f'{channels}.rmt'
+            data = bytearray(extended_module(Path(fixture).read_bytes(), channels))
+            # The standard fixture forces an absolute frequency (command 1).
+            # Use note-relative envelopes so selecting the wrong entry cannot
+            # pass on equal PCM despite the two different pattern notes.
+            data[6 + 0x24] = data[6 + 0x27] = 0x0a
+            module.write_bytes(data)
+            def render(label, *options, success=True):
+                output = root / f'{channels}-{label}.raw'
+                result = subprocess.run([str(renderer), str(module), str(output), '1', *options],
+                                        capture_output=True)
+                if success:
+                    assert result.returncode == 0, result.stderr
+                    pcm = output.read_bytes()
+                    assert len(pcm) == 48000 * (channels // 4) * 2
+                    return pcm, result.stderr
+                assert result.returncode != 0, options
+                assert not output.exists(), options
+            default, _ = render('default')
+            first, log = render('first', '--subsong=0')
+            assert first == default
+            assert log == b'RMT selection: subsong=0 start_line=0\n'
+            second, log = render('second', '--subsong=1')
+            assert second != first  # The second pattern starts with a different note.
+            assert log == b'RMT selection: subsong=1 start_line=255\n'
+            for index, value in enumerate(('2', '256', '-1', '', '1x', '999999999999999999999999')):
+                render(f'invalid-{index}', f'--subsong={value}', success=False)
+            render('duplicate', '--subsong=0', '--subsong=1', success=False)
+    print('PASS: mono/stereo PCM renderer: default, two distinct entries, seven invalid selectors each')
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 4:
+        raise SystemExit('usage: test_atari8_rmt_pcm_renderer.py RENDERER MONO_FIXTURE STEREO_FIXTURE')
+    main()

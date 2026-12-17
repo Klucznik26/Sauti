@@ -49,7 +49,7 @@ class PairedPcmTest(unittest.TestCase):
         self.assertIsNone(silence[0]['sap']['sample_correlation'])
         json.dumps(silence, allow_nan=False)
 
-    def run_cli(self, root, timed=False, mismatched=False, bad_native=False):
+    def run_cli(self, root, timed=False, mismatched=False, bad_native=False, subsong=None, wrong_line=False):
         module = root / 'song.rmt'; module.write_bytes(b'local placeholder')
         report = root / 'report.json'; values = [0]*24000 + [1000]*24000
         calls = []
@@ -69,12 +69,14 @@ class PairedPcmTest(unittest.TestCase):
                 wav(command[2], values)
             else:
                 self.fail(f'unexpected tool {command}')
-            return mock.Mock(stdout='', returncode=0)
+            line = 0 if wrong_line else 3
+            return mock.Mock(stdout=b'', stderr=f'RMT selection: subsong=1 start_line={line}\n'.encode(), returncode=0)
         argv = ['probe', str(module), str(root/'rmt'), str(root/'sap'), str(root/'reference'),
                 '--seconds', '1', '--json', str(report)]
         if timed: argv.append('--timed-writes')
+        if subsong is not None: argv.extend(['--subsong', str(subsong)])
         failure = None
-        with mock.patch('sys.argv', argv), mock.patch.object(probe.subprocess, 'run', side_effect=run), contextlib.redirect_stdout(io.StringIO()):
+        with mock.patch('sys.argv', argv), mock.patch.object(probe.subprocess, 'run', side_effect=run), mock.patch.object(probe, 'reference_entries', return_value=[0, 3]), contextlib.redirect_stdout(io.StringIO()):
             try:
                 probe.main()
             except SystemExit as error:
@@ -114,6 +116,37 @@ class PairedPcmTest(unittest.TestCase):
             self.assertEqual(report['status'], 'error')
             self.assertTrue(report['reference_conversion_identical'])
             self.assertNotIn('channels', report)
+
+    def test_explicit_subsong_in_every_route(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            calls, report, failure = self.run_cli(root, timed=True, subsong=1)
+            self.assertIsNone(failure)
+            self.assertEqual(report['subsong'], 1)
+            self.assertEqual(report['reference_start_line'], 3)
+            refs = [c for c in calls if c[0] == str(root/'reference') and '-t' in c]
+            self.assertEqual(len(refs), 2)
+            self.assertTrue(all(c[c.index('-s')+1] == '1' for c in refs))
+            native = next(c for c in calls if c[0] == str(root/'rmt'))
+            self.assertIn('--subsong=1', native)
+            sap = next(c for c in calls if c[0] == str(root/'sap'))
+            self.assertEqual(sap[-1], '1')
+
+    def test_wrong_native_entry_is_not_scored(self):
+        with tempfile.TemporaryDirectory() as name:
+            calls, report, failure = self.run_cli(Path(name), subsong=1, wrong_line=True)
+            self.assertIsNotNone(failure)
+            self.assertIn('native selection differs', report['error'])
+            self.assertNotIn('channels', report)
+            self.assertEqual(len(calls), 4)
+
+    def test_reference_out_of_range_stops_before_audio(self):
+        with tempfile.TemporaryDirectory() as name:
+            calls, report, failure = self.run_cli(Path(name), subsong=2)
+            self.assertIsNotNone(failure)
+            self.assertIn('outside ASAP entry map', report['error'])
+            self.assertFalse(report['reference_conversion_identical'])
+            self.assertEqual(len(calls), 1)
 
 
 if __name__ == '__main__':
