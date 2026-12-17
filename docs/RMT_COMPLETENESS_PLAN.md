@@ -3996,3 +3996,122 @@ Logi i hashe: `build/sap-public-service-audit/sap-accepted.log`,
 Wzorce, kopie playerów i nagrania ASAP pozostają zewnętrzne; artefakty
 odbioru są w ignorowanym build. Cel pełnej obsługi pięciu rodzin jest
 nadal otwarty.
+
+## RMT: pełne TIME przy odzyskiwaniu podutworów w SDK (2026-12-17)
+
+<span style="color: #006A4E;">ukończone — rozszerzenie wzorca o osobne
+czasy wejść, weryfikację rzeczywistej liczby ramek oraz wybrany odbiór
+pełnych TIME. Odbiór całego korpusu 1534 modułów jest osobnym, trwającym
+przebiegiem.</span>
+
+`probe_atari8_rmt_recovered_host --per-entry-duration` przyjmuje po ścieżce
+modułu argumenty `START_LINE:MILLISECONDS`, w kolejności indeksów
+podutworów. Każde wejście otwiera przez domyślne odzyskiwanie SDK,
+jawne `rmt.subsong.lines=auto` i ręczny start_line. Wszystkie trzy ścieżki
+muszą odtworzyć pełen podany czas z identycznym PCM Sauti. Dotychczasowe
+`--prefix` i `--duration-ms` zachowują swoje zakresy i zachowanie.
+Nowy tryb przyjmuje także czas 0 oraz krótkie okna; rozmiar porównywanego
+wycinka seek jest dopasowany do długości materiału. Czas 0 ma oddzielne
+kontrole pustego EOF, resetu, dokładnego seek 0 i odmowy seek 1.
+
+Runner `probe_atari8_rmt_default_corpus.py --full-duration` pobiera TIME
+z nowej konwersji ASAP, a potem jednoznacznie kojarzy je z niezależnym
+start_line z wrappera INIT. Nie zakłada, że numer wejścia SDK jest zawsze
+tym samym numerem w referencji. Brak kompletnej listy czasów, niejednoznaczne
+przypisanie lub czas poza zakresem opcji SDK pozostają niezweryfikowane;
+pełny odbiór zwraca wtedy kod 1. Dotyczy to także wcześniejszych znanych
+odrzuceń ASAP, zamiast uznawać je za pełne porównanie.
+
+Wzorzec C raportuje dla każdego wejścia rzeczywisty indeks, start_line,
+czas, liczbę ramek i liczbę kanałów. Runner sprawdza te liczby względem
+całej żądanej listy. Zapisuje je w `pcm_entry_evidence`, a źródło czasu
+w `pcm_time_basis=asap-time-by-start-line`. Sam kod 0 podprocesu nie
+wystarcza do zaliczenia pełnego TIME. Kontrola negatywna wymusza 16 ms
+we wzorcu, który nadal kończy się powodzeniem; runner wykrywa ją jako
+`sdk-duration-evidence-error`, z kodem 1 i zerem zaliczonych pełnych wejść.
+
+Odbiór wybranych rzeczywistych danych:
+
+| Zestaw | Warunki | Zweryfikowany zakres |
+| --- | --- | --- |
+| Osiem wcześniej wybranych modułów, pełne TIME | -O2, PAL, 8 kHz | 7 modułów / 13 wejść, 6 615 968 ramek PCM; Dimos bez TIME z konwersji wyodrębnionego RMT |
+| Pang Ingame 4, pełne TIME 40,432 s | ASan/UBSan/LSan, PAL, 8 kHz | 323 456 ramek PCM |
+| Poprzedni prefiks całego wybranego zestawu | ASan/UBSan/LSan, PAL, 8 kHz | 8 modułów / 14 wejść, po 128 ramek |
+| Firstie: osobne czasy 0/1/16/500 ms i stary jednolity czas 500 ms | ASan/UBSan/LSan, PAL, 8 kHz | zerowy/krótki EOF, reset, seek i zgodność starego interfejsu |
+
+Liczby PCM oznaczają długość materiału na wejście; dodatkowe odczyty
+trzech ścieżek, resetów i seek nie są doliczane. Pełne przypadki obejmują
+Perplexity z siedmioma wejściami i głównym TIME 200,237 s, Atari Style
+178,898 s, Flatfish 157,237 s i Firstie 135,296 s. Dwa z nich przekraczają
+pojemność 16 checkpointów po 10 s; sprawdzane są odczyt całości, reset,
+seek wewnątrz nagrania, nieudany seek bez zmiany pozycji, dokładny EOF
+i końcowe okno odtwarzane ponownie po seek.
+
+Koza Fighter zachowuje wcześniejszą rozbieżność map [0] wobec ASAP [0,7].
+Retencjonowane wejście start_line=0 porównano przez jego TIME 22,462 s;
+nie przywrócono błędnego wejścia 7 ani nie zaliczono całej mapy jako
+zgodnej z ASAP. Dimos Quest nadal jest odrzucany przez ASAP, więc pełny
+wybrany przebieg kończy się **kodem 1**, z
+`full_duration_unverified_modules=1` i
+`pcm_status=unavailable-reference-duration`. Pozostałe 13 wejść przechodzi
+pełne TIME. Nie zmieniono tego wyniku w sukces całego zestawu. Poprzedni
+krótki tryb nadal sprawdza spójność SDK Dimos i zachowuje kod 0 z jawnym
+wyjątkiem referencji.
+
+Czas podawany do SDK jest tu jawnym `rmt.duration_ms` pochodzącym z ASAP.
+**To test pełnego zadeklarowanego czasu i wyboru podutworu, nie dowód
+naturalnego końca, powtarzalności całego PCM ani zgodności przebiegu
+z rendererem ASAP.** Domyślna granica cyklu sekwencji, jawna granica
+cyklu sterowania instrumentami i brak granicy przy odtwarzaniu
+nieskończonym pozostają odrębnymi kontraktami. Kod dekodera nie został
+zmieniony. Po zmianie zewnętrznych wzorców nie powtarzano całej bramki
+RMT; nowe ścieżki i zgodność poprzedniego interfejsu sprawdzono wskazanymi
+odczytami pod sanitizerami.
+
+Pełny korpus v1 zawiera 1052 RMT4 i 482 RMT8. Uruchomiony szerszy odbiór
+stosuje ten sam kanoniczny runner osobno dla każdego z 1534 plików,
+w czterech równoległych procesach. Każdy zachowuje własny raport,
+log i status; nie pomija znanych wyjątków. Bieżące
+`build/rmt-full-duration-audit/full-corpus/progress.json` ma
+`complete=false`, dopóki cały przebieg nie zostanie zakończony.
+Wyniki modułów dopisywane są do `results.jsonl`; końcowy `report.json`
+powstaje dopiero po wszystkich przypadkach. Ten przebieg nie stanowi
+jeszcze wyniku odbioru całego korpusu ani pozostałych wersji RMT.
+
+Odtworzenie kanonicznym narzędziem:
+`python3 tests/probe_atari8_rmt_default_corpus.py /katalog/rmt /ścieżka/recovery-host /ścieżka/asapconv raport.json --full-duration --jobs 4`.
+Artefakty wybranego etapu: `build/rmt-full-duration-audit/selected-full.json/.log`,
+`sanitized-full.json/.log`, `prefix-accepted.json/.log`,
+`boundary-{0,1,16,500}-accepted.log`, `uniform-accepted.log`,
+`negative-shortened.json/.log`, `source-inputs.json`, `inputs.json`,
+`tools.json`, `totals.json` oraz kody wyjścia. Źródła, binaria i wzorce
+pozostają zamrożone podczas pełnego odbioru.
+
+Dodatkowa diagnoza Dimos zmienia interpretację wcześniejszego wyjątku.
+Oryginalny `Dimos_Quest_Ingame.sap`, SHA256
+`4a9a35dcaee67cf7046cae4223218959b47ce3c8b3572f4c3b9237c661add1d5`,
+ma trzy podutwory i INIT=$37E9, PLAYER=$3403. Wrapper INIT wykonuje
+`TAY; LDX $37F6,Y; LDA $37F9,Y; TAY; LDA #0; JMP $3400`.
+Tablice wybierają bazy **$9C00, $AA66 i $AB97**, każdą z własnym
+nagłówkiem RMT4. Wszystkie leżą w jednym załadowanym segmencie
+$9C00–$ACB4. Poprzedni automatyczny wyciąg RMT obejmował ten cały segment,
+a nie pojedynczy moduł wybrany przez kod oryginalnego INIT.
+
+Na podstawie tych jawnych adresów utworzono osobne obrazy XEX:
+$9C00–$AA65, $AA66–$AB96 i $AB97–$ACB4. Zawartość modułów nie jest
+zmieniana; pliki dostają osobne granice ładowania. ASAP akceptuje każdy
+z nich i odtwarza TIME **198,954 s, 3,068 s i 1,925 s**, dokładnie jak
+trzy deklaracje oryginalnego SAP. Pochodzenie, wrapper, zakresy i hashe
+zapisano w `dimos-components/provenance.json`. Nie dodano wyszukiwania
+sygnatur ani zgadywania granic do dekodera. Wcześniejszy złożony wyciąg
+nadal pozostaje w głównym korpusie z jawnym odrzuceniem konwersji;
+wydzielone obrazy mają osobny odbiór i nie zastępują jego wyniku.
+Zgodność z oryginalnym driverem SAP wymaga oddzielnego
+porównania, niezależnie od poprawności standardowych składowych RMT.
+
+Osobny pełny odbiór tych trzech wydzielonych obrazów również przeszedł:
+**3 zgodne mapy wejść, 3 pełne TIME, 1 631 576 ramek PCM**, -O2/PAL/8 kHz,
+przez wszystkie trzy ścieżki SDK, reset, seek i deklarowany EOF. Raport:
+`dimos-components-full.json/.log`, kod 0. To dodatkowe dane o poprawnych
+składowych, nie zmiana wyniku ani statusu wcześniejszego połączonego
+wyciągu w podstawowym korpusie.
