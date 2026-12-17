@@ -6064,3 +6064,33 @@ błędnie zakładał jedno wejście w syntetycznych danych. Tablice zawierają
 kolejny zestaw wzorców za STOP, więc mapa ma dwa wejścia. Poprawiono
 oczekiwanie testu; nie zmieniano przez to algorytmu wykrywania.
 Nie powtarzano pełnych porównań z oryginalnym CPU po tej zmianie tagów.
+
+## 2026-12-17 — kontrola kompletności raportów długiego MPT
+
+`tests/verify_atari8_mpt_duration_evidence.py` sprawdza pierwotny audyt
+oraz osobne ponowienie i zapisuje pochodzenie każdego wybranego raportu.
+Wymaga dokładnie jednego rekordu każdego modułu, kompletnego ponowienia
+wszystkich wcześniejszych odmów, identycznych map, hashy modułu i SAP,
+czasów, budżetów i parametrów uruchomienia. Wynik poprawnie odebranego
+wejścia z pierwotnego audytu nie może zmienić liczby wywołań ani próbek.
+Sprawdzane są osobne dowody publicznego SDK i oryginalnego playera,
+minimalna liczba próbek, liczba wywołań wynikająca z TIME oraz zgodność
+statusu końcowego z surowym logiem. Lista musi być kompletna względem
+manifestu, a aktualne pliki modułów i narzędzi muszą mieć przypięte hashe.
+Jawna pamięć instrumentu również wymaga pliku o zgodnym SHA-256.
+Wyjście nie może nadpisać raportów wejściowych.
+
+Testy odmowy obejmują mieszanie referencji, brak i duplikaty modułów,
+zmienione pokrycie, zbyt krótki PCM po STOP, krótsze nieterminalne okno,
+brak dowodu SDK i niespójność danych raportu. Włączono je do standardowej
+bramki MPT. Test integracyjny w `build/mpt-duration-audit/verifier-check/`
+objął 24 rzeczywiste moduły, 38 wejść i 25511685 ramek, z weryfikacją
+plików wejściowych. To próba narzędzia na jawnym podzbiorze, a nie odbiór
+całego korpusu. Pełne ponowienie nadal trwa.
+
+Docelowe wywołanie po zakończeniu ponowienia ma postać
+`python3 tests/verify_atari8_mpt_duration_evidence.py full.json retry.json cases/manifest.json /path/to/modules accepted.json --instrument-memory cold.bin`.
+Wynik zachowuje SHA-256 trzech raportów źródłowych i wybór źródła
+każdego modułu. Nie kasuje ani nie poprawia historycznych odmów.
+Nie interpretuje zgodności cyfrowego playera i wspólnego renderera
+jako niezależnego pomiaru analogowego brzmienia.
