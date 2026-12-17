@@ -158,6 +158,7 @@ static void public_host(void)
     maktabasauti_stream_info_t info={0}; info.struct_size=sizeof info;
     CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.total_frames==1920);
     char title[32]; size_t needed;
+    CHECK(maktabasauti_decoder_get_tag(decoder,"vgm.loop.length_ticks",title,sizeof title,&needed)==MAKTABASAUTI_OK && !strcmp(title,"882"));
     CHECK(maktabasauti_decoder_get_tag(decoder,"title",title,sizeof title,&needed)==MAKTABASAUTI_OK &&
           !strcmp(title,"\xe6\x97\xa5\xf0\x9f\x8e\xb5"));
     int16_t pcm[128]; size_t got;
@@ -184,6 +185,43 @@ static void public_host(void)
     CHECK(maktabasauti_decoder_read(decoder,pcm,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==128 && !memcmp(pcm,first,sizeof first));
     maktabasauti_decoder_close(decoder); maktabasauti_registry_destroy(registry);
 }
+static void timeline_tags(void)
+{
+    const maktabasauti_codec_t *codec=&maktabasauti_vgm_pokey_desc;
+    const char *keys[]={"VGM.TOTAL_TICKS","vgm.loop.start_ticks","vgm.loop.length_ticks",
+                        "vgm.loop.base","vgm.loop.modifier"};
+    const char *bases[]={"0","127","-128","-1"};
+    const char *mods[]={"16","1","32","255"};
+    const uint8_t base[]={0,127,128,255},mod[]={0,1,32,255};
+    for (unsigned i=0;i<4;++i) for (unsigned mode=0;mode<4;++mode) {
+        Host h; fixture(&h);
+        h.data[262]=0x62; h.data[263]=0x63; h.data[264]=0x66;
+        h.size=265; put32(h.data+4,261);
+        if (mode) put32(h.data+0x1c,263-0x1c);
+        h.data[0x7e]=base[i]; h.data[0x7f]=mod[i];
+        h.loops=mode==3?"infinite":mode==2?"2":NULL;
+        put32(h.data+0x14,1); /* Invalid GD3 must not hide the timeline. */
+        maktabasauti_host_t host=host_for(&h);
+        maktabasauti_stream_info_t info; void *state=NULL;
+        CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        CHECK(info.total_frames==(mode==3?MAKTABASAUTI_UNKNOWN_LENGTH:mode==2?3680u:1760u));
+        memset(h.data,0,h.size);
+        unsigned attempts=h.attempts;
+        const char *values[]={"1617","735","882",bases[i],mods[i]};
+        for (unsigned k=0;k<5;++k) {
+            char text[16]="guard";size_t needed=999;
+            maktabasauti_result_t result=codec->get_tag(state,keys[k],NULL,0,&needed);
+            if (!mode && k) { CHECK(result==MAKTABASAUTI_E_OUT_OF_RANGE && needed==999); continue; }
+            CHECK(result==MAKTABASAUTI_E_BUFFER_TOO_SMALL && needed==strlen(values[k])+1);
+            CHECK(codec->get_tag(state,keys[k],text,needed-1,NULL)==MAKTABASAUTI_E_BUFFER_TOO_SMALL && !strcmp(text,"guard"));
+            CHECK(codec->get_tag(state,keys[k],text,needed,NULL)==MAKTABASAUTI_OK && !strcmp(text,values[k]));
+        }
+        CHECK(h.attempts==attempts);
+        codec->close(state); CHECK(h.allocs==h.frees);
+    }
+    puts("PASS: VGM first-pass timeline and loop tags, 16 header/repeat configurations");
+}
+
 static void loop_options(void)
 {
     Host h; fixture(&h); maktabasauti_host_t host=host_for(&h);
@@ -367,6 +405,11 @@ static void gzip_file(const char *packed_path,const char *plain_path)
         char at[128],bt[128];size_t an=999,bn=999;
         maktabasauti_result_t ar=codec->get_tag(as,"title",at,sizeof at,&an),br=codec->get_tag(bs,"title",bt,sizeof bt,&bn);
         CHECK(ar==br&&ar==MAKTABASAUTI_OK&&an==bn&&!strcmp(at,bt));
+        const char *keys[]={"vgm.total_ticks","vgm.loop.start_ticks","vgm.loop.length_ticks","vgm.loop.base","vgm.loop.modifier"};
+        for(unsigned k=0;k<5;++k){
+            CHECK(codec->get_tag(as,keys[k],at,sizeof at,&an)==MAKTABASAUTI_OK);
+            CHECK(codec->get_tag(bs,keys[k],bt,sizeof bt,&bn)==MAKTABASAUTI_OK && an==bn && !strcmp(at,bt));
+        }
         uint64_t target=mode==2?base_length*2u+37u:37u,position=999;
         CHECK(codec->seek(as,target,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK&&position==target);
         CHECK(codec->read(as,actual+n*ch,128,&got)==MAKTABASAUTI_OK&&got==128);
@@ -479,5 +522,5 @@ int main(int argc,char **argv)
 {
     if(argc==3){gzip_file(argv[1],argv[2]);return 0;}CHECK(argc==1);
     extra_adapter(); reserved_adapter(); header_volume(); dual_adapter(false); dual_adapter(true); dual_public_host();
-    seek_limit_option(); gd3_tags(); direct(); public_host(); loop_options(); puts("PASS: VGM POKEY adapter and host, GD3, ownership, finite loops, EOF, seek and OOM"); return 0;
+    seek_limit_option(); gd3_tags(); direct(); public_host(); timeline_tags(); loop_options(); puts("PASS: VGM POKEY adapter and host, GD3, ownership, finite loops, EOF, seek and OOM"); return 0;
 }

@@ -189,11 +189,46 @@ static bool gd3_utf8(const uint8_t *p,size_t size,char *out,size_t *length)
     *length=n; return true;
 }
 
+/* Decimal metadata without allocating or depending on hosted stdio. */
+static maktabasauti_result_t decimal_tag(int64_t value,char *buffer,size_t cap,size_t *needed)
+{
+    char digits[22];
+    size_t pos=sizeof digits;
+    digits[--pos]=0;
+    uint64_t magnitude=value<0 ? 0u-(uint64_t)value : (uint64_t)value;
+    do {
+        digits[--pos]=(char)('0'+magnitude%10u);
+        magnitude/=10u;
+    } while (magnitude);
+    if (value<0) digits[--pos]='-';
+    size_t bytes=sizeof digits-pos;
+    if (needed) *needed=bytes;
+    if (!buffer || cap<bytes) return MAKTABASAUTI_E_BUFFER_TOO_SMALL;
+    memcpy(buffer,digits+pos,bytes);
+    return MAKTABASAUTI_OK;
+}
+
 static maktabasauti_result_t MAKTABASAUTI_CALL tag_codec(const void *state,const char *key,
     char *buffer,size_t cap,size_t *needed)
 {
     const VgmCodec *s=state;
     if (!s || !key) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    /* Use the validated first pass, independent of repeats and GD3. */
+    const Atari8VgmInfo *info=&s->player.info;
+    if (key_equal(key,"vgm.total_ticks"))
+        return decimal_tag((int64_t)info->ticks,buffer,cap,needed);
+    if (info->loop) {
+        if (key_equal(key,"vgm.loop.start_ticks"))
+            return decimal_tag((int64_t)(info->ticks-info->loop_ticks),buffer,cap,needed);
+        if (key_equal(key,"vgm.loop.length_ticks"))
+            return decimal_tag((int64_t)info->loop_ticks,buffer,cap,needed);
+        if (key_equal(key,"vgm.loop.base")) {
+            int base=s->source[0x7e];
+            return decimal_tag(base<128?base:base-256,buffer,cap,needed);
+        }
+        if (key_equal(key,"vgm.loop.modifier"))
+            return decimal_tag(s->source[0x7f]?s->source[0x7f]:16,buffer,cap,needed);
+    }
     static const char *const keys[]={"vgm.gd3.title.en","vgm.gd3.title.original",
         "vgm.gd3.game.en","vgm.gd3.game.original","vgm.gd3.system.en","vgm.gd3.system.original",
         "vgm.gd3.artist.en","vgm.gd3.artist.original","vgm.gd3.date","vgm.gd3.creator","vgm.gd3.notes"};

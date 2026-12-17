@@ -4362,3 +4362,29 @@ Pełna regresja SAP z ASan, UBSan i kontrolą wycieków zakończyła się kodem 
 Rozszerzone przypadki SAP R oraz końcowy tryb archiwalny uruchomiono
 również osobno z tymi samymi sanitizerami. Log regresji znajduje się
 w `build/sap-header-audit/gate.log`.
+
+## VGM i VGZ — odczyt czasu oraz granic pętli, 2026-12-17
+
+Publiczny adapter udostępnia `vgm.total_ticks`, `vgm.loop.start_ticks`,
+`vgm.loop.length_ticks`, `vgm.loop.base` i `vgm.loop.modifier` przez
+istniejące get_tag. Pierwsze trzy liczby pochodzą z walidacji strumienia
+poleceń, także przy zerowych licznikach w nagłówku. Obejmują pierwszy
+przebieg w jednostkach 1/44100 s. Liczba powtórzeń i częstotliwość PCM
+nie wpływają na te wartości. Bez punktu pętli dostępny jest tylko czas
+całkowity. Zgodnie z vgmspec171.txt pola 0x7E i 0x7F oznaczają odpowiednio
+liczbę ze znakiem i mnożnik w szesnastych częściach z domyślną wartością 16.
+Odczyt nie zmienia jawnej polityki powtórzeń ani ABI.
+
+Test z 735 taktami wstępu i 882 taktami pętli obejmuje 16 kombinacji
+wartości Base i Modifier oraz trybów odtwarzania. Sprawdza skrajne wartości
+ze znakiem, domyślny mnożnik, brak pętli, błędne GD3, zachowanie po
+wyzerowaniu źródła, zbyt krótki bufor i brak dodatkowej alokacji.
+Poprzedni adapter nie przeszedł testu publicznego odczytu długości pętli.
+Porównania obrazów raw i gzip sprawdzają wszystkie pięć tagów również
+po odtworzeniu PCM, przed kolejnym seek. Test dotyczy osi czasu pliku
+i metadanych. Nie dostarcza niezależnego pomiaru analogowego POKEY.
+
+<span style="color: #006A4E;">Oba przebiegi sh tests/run_atari8_vgm_tests.sh
+z ASan/UBSan/LSan zakończyły się kodem 0 dla NASM i PORTABLE=1.</span>
+Objęły m.in. 165 porównań nagłówków krótkich i pełnych, 24 przypadki
+z NOP oraz testy GD3 i pętli. Logi są w build/vgm-timeline-audit/.
