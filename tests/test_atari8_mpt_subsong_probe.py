@@ -6,7 +6,7 @@ import struct
 import subprocess
 import sys
 import tempfile
-from probe_atari8_mpt_all_subsongs import reference_entries
+from probe_atari8_mpt_all_subsongs import reference_entries, duration_windows
 
 
 def fixture(count):
@@ -46,6 +46,19 @@ def main():
             at = len(sap)-(count+17+3)
             changed = bytearray(sap); changed[at+1] = changed[at]; refuses(bytes(changed), module)
             changed = bytearray(sap); changed[at+1] = 128; refuses(bytes(changed), module)
+    header=b'SAP\r\nTYPE B\r\nTIME 00:01\r\nTIME 00:00.025 LOOP\r\n\xff\xff'
+    windows=duration_windows(header,2,'mpt',100000)
+    assert windows==[{'duration_ms':1000,'declared_loop':False,'requested_calls':50},
+                     {'duration_ms':25,'declared_loop':True,'requested_calls':2}]
+    assert duration_windows(header,2,'mpd',100000)[0]['requested_calls']==100
+    for bad,count,variant,limit in [(header,1,'mpt',100000),(header,2,'mpt',49),
+            (header.replace(b'00:01',b'00:00'),2,'mpt',100000),
+            (header.replace(b'TYPE B',b'NTSC'),2,'mpt',100000),
+            (header.replace(b'TYPE B',b'FASTPLAY 156'),2,'mpt',100000),
+            (header.replace(b'00:01',b'00:60'),2,'mpt',100000)]:
+        try:duration_windows(bad,count,variant,limit)
+        except ValueError:pass
+        else:raise AssertionError('unverified TIME accepted')
     module, sap = fixture(2)
     with tempfile.TemporaryDirectory(prefix='sauti-mpt-probe-test-') as name:
         root = Path(name); corpus = root/'corpus'; corpus.mkdir(); (corpus/'music.mpt').write_bytes(module)
@@ -76,6 +89,23 @@ def main():
             assert p.returncode == (0 if count==2 else 1), p.stdout+p.stderr
             result = json.loads(report.read_text())
             assert result['native_subsongs'] and result['summary']['compared_entries']==count
+        timed=sap.replace(b'TYPE B',b'TYPE B\r\nTIME 00:00.025\r\nTIME 00:00.025')
+        converter.write_text('#!/usr/bin/env python3\nimport sys\nfrom pathlib import Path\nPath(sys.argv[2]).write_bytes('+repr(timed)+')\n')
+        for number, (calls, frames, stopped, want) in enumerate([(2,200,0,2),(1,199,1,0),(1,200,0,0)]):
+            text=valid.replace('calls=128',f'calls={calls}').replace('123 frames',f'{frames} frames').replace('stopped=0',f'stopped={stopped}')
+            probe.write_text('#!/usr/bin/env python3\nprint('+repr(text)+')\n')
+            cases=root/f'cases-{number}'
+            cmd=[sys.executable,str(runner),str(corpus),str(probe),str(player),str(player),str(converter),str(report),
+                 '--declared-time','--cases',str(cases)]
+            result=subprocess.run(cmd,capture_output=True,text=True)
+            assert result.returncode==(0 if want==2 else 1),result.stdout+result.stderr
+            summary=json.loads(report.read_text())['summary']
+            assert summary['compared_entries']==want
+            case=json.loads((cases/'0000.json').read_text())
+            assert case['entries'][0]['requested_calls']==2 and case['entries'][0]['required_pcm_frames']==200
+            assert (cases/'manifest.json').exists()
+            result=subprocess.run(cmd,capture_output=True,text=True)
+            assert result.returncode!=0 and 'must be empty' in result.stderr
     print('PASS: MPT checked single/multiple INIT maps, overlap/mutation/truncation refusal; CLI fails missing PCM evidence and short nonterminal windows')
 
 

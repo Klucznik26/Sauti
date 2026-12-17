@@ -5896,3 +5896,49 @@ Hashy końcowego źródła należy szukać w `seek-inputs.json`, a hashy
 wcześniejszej wersji testu w `inputs.json`. Log końcowy ma nazwę
 `spirit-seek-sanitized.log`. Oddzielny log `spirit-sanitized.log`
 dokumentuje wcześniejszy odbiór odtwarzania i EOF.
+
+## 2026-12-17 — odbiór MPT/MPD według zadeklarowanego TIME
+
+Nowa opcja `--declared-time` w `probe_atari8_mpt_all_subsongs.py`
+wybiera dla każdego wejścia liczbę wywołań wystarczającą do pokrycia
+TIME z nowo skonwertowanego pliku ASAP. `--calls` jest wtedy maksymalnym
+budżetem, a nie wspólną długością prefiksu. Okres wynosi 312 linii dla
+MPT i 156 dla MPD, zegar PAL 1773447 Hz. Wymagana liczba wywołań to
+sufit z TIME podzielonego przez ten okres. Weryfikowana jest również
+liczba wydanych próbek, co zapobiega przyjęciu przedwczesnego EOF.
+Dopuszczone końcowe pokrycie może wykraczać poza TIME o mniej niż
+jeden okres. Brak czasu, zero, niepoprawne pole, inny FASTPLAY, NTSC
+w referencji lub przekroczenie maksymalnego budżetu oznaczają odmowę.
+To osobny tryb obok dotychczasowego testowania prefiksów.
+
+Testy kontrolne obejmują obie częstotliwości wywołań MPT/MPD, próg
+budżetu, liczbę wpisów TIME, zerowy i niepoprawny czas, niewłaściwy
+zegar, za mało próbek po STOP oraz krótszy nieterminalny przebieg.
+`--cases` wymaga nowego pustego katalogu. Zapisuje manifest narzędzi,
+parametrów i hashy modułów, następnie atomowo zapisuje osobny JSON po
+każdym ukończonym module. Ponowienie do zajętego katalogu jest błędem,
+więc nie miesza dowodów różnych przebiegów. Test CLI sprawdza te pliki
+oraz odmowę ponownego użycia katalogu.
+
+<span style="color: #006A4E;">Pięć rzeczywistych modułów przeszło próbę
+pełnych okien TIME, 1047396 zgodnych ramek PCM przez SDK i oryginalny
+player 6502.</span> To Golonka, Magic_of_Words_1/2/3 oraz Overmind_8.
+Dla ostatniego użyto istniejącego jawnego widoku 48 zerowych bajtów
+instrumentu pod DBAA. Żaden domyślny mechanizm nie dopisuje tych danych.
+Artefakty tego odbioru to `build/mpt-duration-audit/selected.json/.log`.
+
+Inwentaryzacja nowych konwersji ASAP wskazała dodatnie TIME dla 551
+wejść w 457 modułach. Wyliczono 2622969 wywołań, najwyżej 20736 na
+wejście. Pełny odbiór został uruchomiony z czterema procesami roboczymi
+oraz `--native-subsongs --declared-time --calls 100000` i istniejącym
+jawnym zasobem Overmind_8. Jego wyniki będą w
+`build/mpt-duration-audit/full.json`, `full.log` i `cases/`.
+**Pełny zbiór nie jest jeszcze odebrany.** Raport pięciu modułów nie
+stanowi dowodu pozostałych przypadków. Podczas odbioru zachowujemy
+źródła skryptu i binaria wskazane hashami w `cases/manifest.json`.
+
+TIME określa okno porównania, a nie automatycznie wykrytą długość
+natywnego playera. Dekoder nadal może wymagać jawnej polityki końca lub
+budżetu. Nie potwierdzono ponowienia pętli na podstawie flagi LOOP ani
+analogowego brzmienia niezależnym emulatorem lub sprzętem. Wzorzec
+nadal wykonuje oryginalny player na CPU i rendererze Sauti.

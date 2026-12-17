@@ -77,6 +77,32 @@ def reference_entries(sap, module):
     return entries
 
 
+def duration_windows(sap, songs, variant, maximum):
+    """TIME bounds a verification window, not a native stop/loop detector."""
+    header=sap.split(b'\xff\xff',1)[0]
+    if re.search(rb'(?m)^NTSC\r?$',header):
+        raise ValueError('NTSC reference needs a matching native clock')
+    fast=re.findall(rb'(?m)^FASTPLAY ([^\r\n]+)\r?$',header)
+    lines=156 if variant=='mpd' else 312
+    if fast and (len(fast)!=1 or fast[0]!=str(lines).encode()):
+        raise ValueError('reference FASTPLAY differs from native profile')
+    times=re.findall(rb'(?m)^TIME ([^\r\n]+)\r?$',header)
+    if len(times)!=songs:
+        raise ValueError('missing or surplus reference TIME')
+    windows=[]
+    for value in times:
+        m=re.fullmatch(rb'(\d{1,2}):([0-5]\d)(?:\.(\d{1,3}))?( LOOP)?',value)
+        if not m:
+            raise ValueError('invalid reference TIME')
+        ms=(int(m[1])*60+int(m[2]))*1000+int((m[3] or b'').ljust(3,b'0'))
+        divisor=lines*114*1000
+        calls=(ms*1773447+divisor-1)//divisor
+        if not 0<calls<=maximum:
+            raise ValueError('reference TIME outside positive call budget')
+        windows.append({'duration_ms':ms,'declared_loop':bool(m[4]),'requested_calls':calls})
+    return windows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('corpus', 'probe', 'player', 'labels', 'asapconv', 'report'):
@@ -86,6 +112,8 @@ def main():
     parser.add_argument('--jobs', type=int, default=2)
     parser.add_argument('--native-subsongs', action='store_true', help='also select every entry by its index through the SDK')
     parser.add_argument('--instrument-memory', nargs=3, metavar=('RELATIVE_MODULE','ADDRESS','FILE'))
+    parser.add_argument('--declared-time', action='store_true', help='compare enough native calls to cover every reference TIME; --calls is the maximum')
+    parser.add_argument('--cases', type=Path, help='new directory for durable per-module reports and input manifest')
     args = parser.parse_args()
     if not 1 <= args.calls <= 100000 or not 8000 <= args.rate <= 192000 or not 1 <= args.jobs <= 16:
         parser.error('invalid call/rate/job limit')
@@ -114,6 +142,7 @@ def main():
             record['reference_sha256'] = hashlib.sha256(sap).hexdigest()
             try:
                 starts = reference_entries(sap, path.read_bytes())
+                windows = duration_windows(sap,len(starts),path.suffix[1:].lower(),args.calls) if args.declared_time else None
             except ValueError as error:
                 return dict(record, status='unverified-reference-map', diagnostic=str(error))
         record['reference_start_positions'] = starts
@@ -122,8 +151,10 @@ def main():
         for key in ('MPT_AUTOMATIC_SCANLINES', 'MPT_ENGINE_PCM_NTSC', 'MPT_MODE0_STARTUP', 'MPT_PUBLIC_SUBSONG', 'MPT_PUBLIC_INSTRUMENT_MEMORY'):
             env.pop(key, None)
         for song, start in enumerate(starts):
+            window=windows[song] if windows else None
+            requested=window['requested_calls'] if window else args.calls
             command = [str(args.probe.resolve()), str(args.player.resolve()), str(args.labels.resolve()),
-                       path.suffix[1:].lower(), str(path.resolve()), str(args.calls), str(start), '--track-end']
+                       path.suffix[1:].lower(), str(path.resolve()), str(requested), str(start), '--track-end']
             if args.native_subsongs:
                 env['MPT_PUBLIC_SUBSONG'] = str(song)
             if args.instrument_memory and record['module'] == module:
@@ -139,18 +170,43 @@ def main():
                         and run.stdout.splitlines().count(f'PASS: public subsong PCM frames={pcm[0]}') == 1)
             if good:
                 calls, stopped, boundary = map(int, control[0])
-                good = 0 < calls <= args.calls and (stopped or boundary or calls == args.calls)
+                good = 0 < calls <= requested and (stopped or boundary or calls == requested)
             item = {'song': song, 'start_position': start, 'exit': run.returncode,
                     'status': 'compared' if good else 'playback-or-evidence-error', 'diagnostic': text}
+            if window:
+                item.update(window)
+                item['required_pcm_frames']=window['duration_ms']*args.rate//1000
+                if good and int(pcm[0])<item['required_pcm_frames']:
+                    good=False
+                    item['status']='short-declared-time'
             if good:
                 item.update(calls=calls, frames=int(pcm[0]), stopped=bool(stopped), track0_boundary=bool(boundary))
             record['entries'].append(item)
         record['status'] = 'compared' if all(x['status'] == 'compared' for x in record['entries']) else 'playback-or-evidence-error'
         return record
 
+    if args.cases:
+        args.cases.mkdir(parents=True,exist_ok=True)
+        if any(args.cases.iterdir()):
+            parser.error('--cases must be empty to keep runs separate')
+        manifest={'tools':tools,'calls':args.calls,'rate':args.rate,
+                  'native_subsongs':args.native_subsongs,'declared_time':args.declared_time,
+                  'modules':{str(p.relative_to(args.corpus)):digest(p) for p in files}}
+        (args.cases/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+
+    def recorded_check(pair):
+        index,path=pair
+        record=check(path)
+        if args.cases:
+            target=args.cases/f'{index:04d}.json'
+            temporary=target.with_suffix('.tmp')
+            temporary.write_text(json.dumps(record,indent=2)+'\n')
+            temporary.replace(target)
+        return record
+
     records = []
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        for i, record in enumerate(pool.map(check, files), 1):
+        for i, record in enumerate(pool.map(recorded_check, enumerate(files)), 1):
             records.append(record)
             if i % 25 == 0:
                 print(f'{i}/{len(files)} modules', flush=True)
@@ -159,7 +215,7 @@ def main():
                'compared_entries': sum(x['status'] == 'compared' for r in records for x in r['entries']),
                'pcm_frames': sum(x.get('frames', 0) for r in records for x in r['entries'])}
     args.report.write_text(json.dumps({'summary': summary, 'calls': args.calls, 'rate': args.rate,
-                                      'native_subsongs': args.native_subsongs, 'tools': tools, 'modules': records}, indent=2)+'\n')
+                                      'native_subsongs': args.native_subsongs, 'declared_time': args.declared_time, 'tools': tools, 'modules': records}, indent=2)+'\n')
     print(json.dumps(summary), flush=True)
     if summary['verified_modules'] != len(files):
         raise SystemExit(1)
