@@ -1,3 +1,4 @@
+#include "atari8_sap_field.h"
 #include "atari8_sapr.h"
 #include <string.h>
 
@@ -36,7 +37,7 @@ Atari8SaprResult atari8_sapr_parse(const uint8_t *data, size_t size,
     while (pos < size && pos < 16384u) {
         size_t start = pos;
         while (pos < size && pos < 16384u && data[pos] != '\r') {
-            if (data[pos] < 32 || data[pos] > 126)
+            if ((data[pos] < 32 && data[pos]!='\t') || data[pos] > 126)
                 return ATARI8_SAPR_BAD_FORMAT;
             ++pos;
         }
@@ -49,12 +50,10 @@ Atari8SaprResult atari8_sapr_parse(const uint8_t *data, size_t size,
             end = true;
             break;
         }
-        size_t key = 0;
-        while (key < len && line[key] != ' ')
-            ++key;
-        size_t arg = key < len ? key + 1 : key;
-        const uint8_t *a = line + arg;
-        size_t n = len - arg;
+        const uint8_t *a;
+        size_t n;
+        size_t key=atari8_sap_field(line,len,&a,&n);
+        if (memchr(a,'\t',n)) return ATARI8_SAPR_BAD_FORMAT;
         if (equal(line, key, "TYPE")) {
             if (type || n != 1)
                 return ATARI8_SAPR_BAD_FORMAT;
@@ -89,7 +88,7 @@ Atari8SaprResult atari8_sapr_parse(const uint8_t *data, size_t size,
             if (time_seen) {
                 x.time = (Atari8SapTime){0, ATARI8_SAP_TIME_INVALID, false};
             } else {
-                x.time = atari8_sap_time_parse(a,n);
+                x.time = atari8_sap_time_fields(a,n,true);
                 time_seen = true;
             }
         } else {

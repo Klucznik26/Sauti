@@ -1,3 +1,4 @@
+#include "atari8_sap_field.h"
 #include "atari8_sapb.h"
 #include <string.h>
 #include <stdlib.h>
@@ -102,7 +103,7 @@ Atari8SapbResult atari8_sapb_parse(const uint8_t *data, size_t size,
         }
         size_t start = pos;
         while (pos < size && pos < 16384u && data[pos] != '\r') {
-            if (data[pos] < 32 || data[pos] > 126)
+            if ((data[pos] < 32 && data[pos]!='\t') || data[pos] > 126)
                 return ATARI8_SAPB_BAD_FORMAT;
             ++pos;
         }
@@ -114,11 +115,10 @@ Atari8SapbResult atari8_sapb_parse(const uint8_t *data, size_t size,
         /* Accept empty header lines. */
         if (len == 0)
             continue;
-        size_t k = 0;
-        while (k < len && line[k] != ' ') ++k;
-        size_t arg = k < len ? k + 1 : k;
-        const uint8_t *a = line + arg;
-        size_t n = len - arg;
+        const uint8_t *a;
+        size_t n;
+        size_t k=atari8_sap_field(line,len,&a,&n);
+        if (memchr(a,'\t',n)) return ATARI8_SAPB_BAD_FORMAT;
         unsigned bit = 0, v;
         if (eq(line,k,"TYPE")) {
             bit = TYPE;
@@ -149,7 +149,7 @@ Atari8SapbResult atari8_sapb_parse(const uint8_t *data, size_t size,
             } else x.default_song = v;
         } else if (eq(line,k,"STEREO") || eq(line,k,"NTSC")) {
             bit = eq(line,k,"STEREO") ? STEREO : NTSC;
-            if (arg != len || k != len) return ATARI8_SAPB_BAD_FORMAT;
+            if (n) return ATARI8_SAPB_BAD_FORMAT;
             if (bit == STEREO) x.stereo = true; else x.ntsc = true;
         } else if (eq(line,k,"AUTHOR") || eq(line,k,"NAME") || eq(line,k,"DATE")) {
             Atari8SapText *field=eq(line,k,"NAME") ? &x.metadata.name :
@@ -158,7 +158,7 @@ Atari8SapbResult atari8_sapb_parse(const uint8_t *data, size_t size,
         } else if (eq(line,k,"TIME")) {
             /* Preserve existing acceptance; expose optional metadata. */
             if (!n || times >= 256u) return ATARI8_SAPB_BAD_FORMAT;
-            x.time[times++] = atari8_sap_time_parse(a,n);
+            x.time[times++] = atari8_sap_time_fields(a,n,true);
         } else {
             return ATARI8_SAPB_UNSUPPORTED;
         }

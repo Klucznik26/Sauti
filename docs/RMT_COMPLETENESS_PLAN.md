@@ -4323,3 +4323,42 @@ historycznych LZSS. ASAP pozostaje wzorcem dla rodzin, które obsługuje;
 nie zastępuje źródłowego producenta tego formatu. Nie zadeklarowano pełnej
 gotowości pięciu rodzin. Równoległy pełnoczasowy audyt RMT trwa dalej,
 z zachowanymi zamrożonymi źródłami i wcześniejszymi wynikami.
+
+## SAP i ASAP — skrócone TIME i porównanie archiwum ASMA, 2026-12-17
+
+<span style="color: #006A4E;">Ukończono porównanie metadanych 6337 plików
+i 8349 podutworów z oryginalnym ASAP oraz test 288 wariantów nagłówka.</span>
+
+Specyfikacja SAP opisuje czas z dwukropkiem. Oryginalny ASAP w funkcji
+`DurationParser_Parse` przyjmuje również jedną lub dwie cyfry samych sekund
+i opcjonalny ułamek. Sauti rozpoznaje ten wariant w SAP B/C/D/S/R.
+Pozostaje ścisła kontrola końca wartości, najwyżej trzech cyfr ułamka
+i zakresu 00–59 po dwukropku. Osadzone metadane RMT zachowują dawną
+gramatykę. Klucze nadal rozpoczynają się w pierwszej kolumnie, wymagane
+są CRLF. Dopuszczono spacje i tabulatory wokół argumentu. Odstępy
+wewnątrz cudzysłowów są zachowane, wewnętrzny tabulator jest odrzucany.
+
+Porównanie z niezmienionym asap.c o SHA-256
+`08a7227cfd8d35ae2d508bde26b193049f54519838630071c389761d5863ab72`
+objęło liczbę i domyślny indeks podutworów, kanały, NTSC, okres wywołań,
+czas i LOOP każdego podutworu. Wszystkie wartości zgodziły się na lokalnym
+ASMA. W tym zbiorze nie znaleziono skróconego TIME. Rozszerzenie sprawdzono
+osobno na 4 typach × 4 separatorach × 9 czasach × 2 stanach LOOP.
+Poprzedni parser odrzucił pierwszy z tych nagłówków. Publiczny adapter B
+dał identyczne 1200 ramek przy 48 kHz dla `0.025` i `00:00.025` po wyborze
+drugiego podutworu przez DEFSONG. Sprawdzono EOF, ostatnie 17 ramek po
+seek oraz reset. SAP R zachował długość wynikającą z rejestrów także
+przy TIME jednej milisekundy i ośmiu błędnych wariantach czasu.
+
+Odtworzenie wymaga ustawienia `SAP_ASAP_SOURCE_DIR` na katalog z asap.c
+i asap.h podczas `sh tests/run_atari8_sap_tests.sh`. Po tej kompilacji
+`find /path/to/asma -type f -iname '*.sap' | build/sap-regression/header-reference --corpus`
+porównuje listę plików z wejścia standardowego. Pusta lista jest błędem.
+Przy własnym `ATARI8_SAP_OUT` należy użyć tego katalogu zamiast domyślnego.
+Weryfikacja archiwum dotyczy nagłówków. Pełny przebieg PCM całego ASMA
+i niezależna weryfikacja analogowego brzmienia pozostają otwarte.
+
+Pełna regresja SAP z ASan, UBSan i kontrolą wycieków zakończyła się kodem 0.
+Rozszerzone przypadki SAP R oraz końcowy tryb archiwalny uruchomiono
+również osobno z tymi samymi sanitizerami. Log regresji znajduje się
+w `build/sap-header-audit/gate.log`.

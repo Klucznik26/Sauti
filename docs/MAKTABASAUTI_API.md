@@ -241,6 +241,15 @@ nazwa pola oraz czas/pętla przy niepoprawnym lub brakującym TIME zwracają
 `E_OUT_OF_RANGE`. Status pozostaje dostępny także dla `invalid` i `absent`.
 SAP R ma tylko indeks 0. Nazwy tagów nie rozróżniają wielkości liter.
 
+Od 2026-12-17 SAP B/C/D/S/R rozpoznają również czas w sekundach
+bez dwukropka, np. `TIME 0.025` i `TIME 99.9 LOOP`. Część całkowita
+ma jedną lub dwie cyfry. Ułamek po kropce ma od jednej do trzech cyfr.
+W zapisie z dwukropkiem sekundy nadal mieszczą się w zakresie 00–59.
+Spacje i tabulatory między kluczem a wartością oraz na końcu wiersza
+są pomijane. Spacje w cudzysłowach pozostają częścią tekstu.
+Dla B/C/D/S wybrany TIME może wyznaczać koniec odtwarzania.
+Dla SAP R czas pozostaje metadanymi, a długość wynika z liczby ramek rejestrów.
+
 SAP udostępnia `sap.scheduler=standard|frame-restart|service-stack|auto` (domyślnie
 `standard`, wartości bez rozróżniania wielkości liter). `auto` wykonuje przy
 otwarciu synchroniczny przebieg sprawdzający cały zadeklarowany TIME, bez

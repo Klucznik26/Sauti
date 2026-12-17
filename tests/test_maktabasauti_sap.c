@@ -690,10 +690,49 @@ static void covox_host(void)
     }
     printf("PASS: public SAP-B/C/D/S COVOX adapter: %u configurations, PCM, EOF and exact seeks\n",cases);
 }
+static void short_time_playback(void)
+{
+    uint8_t original[512],data[512];
+    const char *headers[]={
+        "SAP\r\nTYPE B\r\nINIT 2000\r\nPLAYER 2100\r\nSONGS 2\r\nDEFSONG 1\r\nTIME 00:01\r\nTIME 00:00.025\r\n",
+        "SAP\r\nTYPE\tB  \r\nINIT  2000\t\r\nPLAYER\t2100\r\nSONGS  2\r\nDEFSONG\t1\r\nTIME 1\r\nTIME  0.025 \t\r\n"};
+    size_t size=fixture(original,false,false);
+    const uint8_t *binary=memchr(original,255,size);
+    CHECK(binary);
+    size_t bytes=size-(size_t)(binary-original);
+    int16_t pcm[2][1201];
+    for (unsigned i=0;i<2;++i) {
+        size_t n=strlen(headers[i]),got;
+        memcpy(data,headers[i],n);
+        memcpy(data+n,binary,bytes);
+        Host h={0}; h.data=data; h.size=n+bytes;
+        maktabasauti_host_t host={0};
+        host.struct_size=sizeof host; host.user=&h; host.alloc=alloc_host; host.free=free_host;
+        host.realloc=realloc_host; host.map=map_host; host.option=option_host;
+        const maktabasauti_codec_t *codec=&maktabasauti_sap_desc;
+        maktabasauti_stream_info_t info; void *state=NULL;
+        CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        CHECK(info.total_frames==1200 && info.channels==1);
+        CHECK(codec->read(state,pcm[i],1201,&got)==MAKTABASAUTI_OK && got==1200);
+        int16_t tail[18]; uint64_t actual;
+        CHECK(codec->read(state,tail,1,&got)==MAKTABASAUTI_EOF && !got);
+        CHECK(codec->seek(state,1183,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==1183);
+        CHECK(codec->read(state,tail,18,&got)==MAKTABASAUTI_OK && got==17);
+        CHECK(!memcmp(tail,pcm[0]+1183,17*sizeof *tail));
+        CHECK(codec->reset(state)==MAKTABASAUTI_OK);
+        CHECK(codec->read(state,tail,18,&got)==MAKTABASAUTI_OK && got==18);
+        CHECK(!memcmp(tail,pcm[0],sizeof tail));
+        codec->close(state); CHECK(h.allocs==h.frees);
+    }
+    CHECK(!memcmp(pcm[0],pcm[1],1200*sizeof(int16_t)));
+    puts("PASS: SAP short TIME default subsong, 1200 PCM frames, seek/reset/EOF");
+}
+
 int main(int argc,char **argv)
 {
     bool files_only=argc>1 && !strcmp(argv[1],"--files-only");
     if (!files_only) {
+    short_time_playback();
     gtia_host(); covox_host();
 #ifdef SAP_TEST_DEFAULT
     default_registry();

@@ -109,6 +109,23 @@ static void test_time_metadata(void)
     while (atari8_sapr_next(&s,frame)==ATARI8_SAPR_OK) ++frames;
     CHECK(frames==(uint64_t)312u*114u*48000u/1773447u);
     CHECK(s.terminal==ATARI8_SAPR_EOF);
+    /* Register count controls playback even when TIME declares one ms. */
+    static const char short_header[]="SAP\r\nTYPE\tR  \r\nNAME  \" A  B \" \t\r\nTIME\t0.001 LOOP  \r\n\r\n";
+    uint8_t short_data[sizeof(short_header)-1+9]={0};
+    memcpy(short_data,short_header,sizeof(short_header)-1);
+    CHECK(atari8_sapr_open(&s,short_data,sizeof short_data,48000)==ATARI8_SAPR_OK);
+    CHECK(s.info.time.status==ATARI8_SAP_TIME_VALID && s.info.time.duration_ms==1 && s.info.time.loop);
+    CHECK(!strcmp(s.info.metadata.name.value," A  B ") && s.total_frames==frames);
+    const char *invalid[]={"100","1.","1.1234","1.2x","0:60","1.2 LOOP LOOP","-1","1 2"};
+    for (size_t i=0;i<sizeof invalid/sizeof *invalid;++i) {
+        uint8_t raw[128]={0};
+        int n=snprintf((char *)raw,sizeof raw,"SAP\r\nTYPE R\r\nTIME %s\r\n\r\n",invalid[i]);
+        CHECK(n>0 && (size_t)n+9<=sizeof raw);
+        CHECK(atari8_sapr_open(&s,raw,(size_t)n+9,48000)==ATARI8_SAPR_OK);
+        CHECK(s.info.time.status==ATARI8_SAP_TIME_INVALID && !s.info.time.loop && s.total_frames==frames);
+    }
+    static const char inner_tab[]="SAP\r\nTYPE R\r\nNAME \"A\tB\"\r\n\r\n123456789";
+    CHECK(atari8_sapr_open(&s,(const uint8_t *)inner_tab,sizeof inner_tab-1,48000)==ATARI8_SAPR_BAD_FORMAT);
     static const char duplicate[]="SAP\r\nTYPE R\r\nTIME 00:01\r\nTIME 00:02\r\n\r\n";
     uint8_t dup[sizeof(duplicate)-1+9]={0};
     memcpy(dup,duplicate,sizeof(duplicate)-1);

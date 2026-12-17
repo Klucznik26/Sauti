@@ -8,7 +8,7 @@ CC=${CC:-cc}
 PYTHON=${PYTHON:-python3}
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1}
 export ASAN_OPTIONS
-out=build/sap-regression
+out=${ATARI8_SAP_OUT:-build/sap-regression}
 mkdir -p "$out"
 common="src/decoders/retro/atari8/atari8_cpu.c
 src/decoders/retro/atari8/atari8_machine.c
@@ -33,6 +33,11 @@ if [ -n "${SAP_SERVICE_STREAM_FILE:-}" ]; then
 fi
 # Optional instruction-local COVOX write-time oracle from external ASAP C.
 if [ -n "${SAP_ASAP_SOURCE_DIR:-}" ]; then
+    "$CC" $flags -Wno-unused-function -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L \
+        -c "$SAP_ASAP_SOURCE_DIR/asap.c" -o "$out/asap-header.o"
+    "$CC" $flags -I"$SAP_ASAP_SOURCE_DIR" tests/probe_atari8_sap_header_reference.c \
+        $common "$out/asap-header.o" -lm -o "$out/header-reference"
+    "$out/header-reference"
     sh tests/run_atari8_covox_cpu_reference.sh
     sh tests/run_atari8_sap_service_reference.sh
 fi

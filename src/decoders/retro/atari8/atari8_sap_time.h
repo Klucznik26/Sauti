@@ -22,7 +22,7 @@ typedef struct {
  * optional 1..3 fractional digits and optional literal " LOOP".
  * Zero is a valid declaration, distinct from absent/invalid metadata.
  * Do not let malformed optional metadata change playback acceptance. */
-static inline Atari8SapTime atari8_sap_time_parse(const uint8_t *p, size_t n)
+static inline Atari8SapTime atari8_sap_time_fields(const uint8_t *p, size_t n, bool seconds)
 {
     Atari8SapTime t = {0, ATARI8_SAP_TIME_INVALID, false};
     if (n >= 5 && !memcmp(p+n-5," LOOP",5)) {
@@ -35,12 +35,19 @@ static inline Atari8SapTime atari8_sap_time_parse(const uint8_t *p, size_t n)
         min=min*10u+(unsigned)(p[i]-'0');
         ++i;
     }
-    if (!i || n-i<3 || p[i++]!=':') goto invalid;
-    if (p[i]<'0' || p[i]>'9' || p[i+1]<'0' || p[i+1]>'9')
-        goto invalid;
-    sec=(unsigned)(p[i]-'0')*10u+(unsigned)(p[i+1]-'0');
-    i+=2;
-    if (sec>=60) goto invalid;
+    if (!i) goto invalid;
+    if (seconds && (i==n || p[i]=='.')) {
+        /* ASAP accepts one or two standalone seconds digits, including 60..99. */
+        sec=min;
+        min=0;
+    } else {
+        if (n-i<3 || p[i++]!=':') goto invalid;
+        if (p[i]<'0' || p[i]>'9' || p[i+1]<'0' || p[i+1]>'9')
+            goto invalid;
+        sec=(unsigned)(p[i]-'0')*10u+(unsigned)(p[i+1]-'0');
+        i+=2;
+        if (sec>=60) goto invalid;
+    }
     if (i<n) {
         if (p[i++]!='.') goto invalid;
         while (i<n && digits<3 && p[i]>='0' && p[i]<='9') {
@@ -56,6 +63,12 @@ static inline Atari8SapTime atari8_sap_time_parse(const uint8_t *p, size_t n)
 invalid:
     t.loop=false;
     return t;
+}
+
+/* Preserve the stricter embedded RMT metadata grammar. */
+static inline Atari8SapTime atari8_sap_time_parse(const uint8_t *p, size_t n)
+{
+    return atari8_sap_time_fields(p,n,false);
 }
 
 #endif
