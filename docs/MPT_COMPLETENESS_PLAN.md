@@ -5846,3 +5846,53 @@ oddzielnym wymaganiem.
 <span style="color: #006A4E;">Barymag przeszedł również pełny opisany
 prefiks pod ASan/UBSan/LSan, kod 0 i te same 962762 ramki.</span>
 Próba indeksu 1 przy mapie z jednym wejściem została odrzucona kodem 1.
+
+## 2026-12-17 — rzeczywisty MD2 przez indeks podutworu SDK
+
+Rozszerzono publiczny test oryginalnego MD2 o `MD2_ORACLE_SUBSONG`.
+Dla trybu `--song-stream` numer jest sprawdzany w mapie modułu.
+Oryginalny INIT 2 dostaje pozycję w X, prywatny model otrzymuje tę samą
+pozycję, a publiczny adapter wybiera wejście wyłącznie przez `mpt.subsong`.
+Bez zmiennej pozostaje wcześniejsza ścieżka testowa.
+
+Lokalny przykład ASAP `spirit1.md2` z `spirit1.d8` ma jedną pozycję
+początkową 0. Przebieg PAL przez publiczne SDK porównuje cały strumień
+z oryginalnym programem 6502, wykonuje 3456 wywołań i daje 3327026 ramek
+przy 48 kHz. Włączone są odświeżanie pamięci i nieliniowy mikser.
+Koniec jest polityką `track0` sprawdzaną niezależnie na stanie oryginalnego
+CPU, bez wymagania, aby oryginalny program wykonał STOP. Granica jest
+sprawdzana przed kolejnym PLAY, a dodatkowy odczyt musi dać EOF.
+Próba nieistniejącego indeksu 1 daje kod 1 przed odtwarzaniem.
+Ten rzeczywisty plik nie sprawdza wyboru kolejnych indeksów.
+
+Odtworzenie po kompilacji public-reference przez
+`tests/run_atari8_mpt_md2_run_tests.sh` z `MPT_REFERENCE_DIR`:
+`MD2_ORACLE_SUBSONG=0 /path/to/public-reference /path/to/mpt.obx /path/to/mpt.labels --song-stream /path/to/spirit1.md2 /path/to/spirit1.d8 10000`.
+Ostatnia liczba jest budżetem bezpieczeństwa wywołań, a nie długością.
+Logi, polecenia i SHA-256 źródeł oraz zewnętrznych zasobów znajdują się
+w `build/md2-real-subsong/`. Nie dołączono obcej muzyki ani playera do
+biblioteki. Wzorzec wykonuje oryginalny program na CPU Sauti i wspólnym
+rendererze, więc zgodność analogowego POKEY nadal wymaga osobnego dowodu.
+
+<span style="color: #006A4E;">Pełne odtwarzanie Spirit1 przez wybór
+podutworu SDK przeszło dla PAL i NTSC, także pod ASan/UBSan/LSan.</span>
+Każdy przebieg wykonał 3456 wywołań. PAL dał 3327026 próbek mono,
+NTSC dał 2768365. Odbiór obejmuje koniec `track0` i kolejny odczyt EOF.
+Te dwa wyniki pochodzą z wcześniejszej wersji testu bez bufora całego PCM.
+
+Rozszerzony test przy jawnym `MD2_ORACLE_SUBSONG` zachowuje wzorcowy PCM
+z oryginalnego CPU. Bufor istnieje wyłącznie w narzędziu, zaczyna od
+65536 ramek i rośnie przez realloc ze sprawdzaniem przepełnienia.
+Porównywane są próbki po resecie oraz seek do pozycji 0, 1, 37, połowy,
+ostatniej próbki i końca. Próba seek poza koniec musi zachować pozycję
+oraz dalsze próbki. Bez zmiennej rzeczywiste pliki zachowują poprzedni
+tryb bez tego bufora, a syntetyczne testy nadal używają swojego wzorca.
+
+<span style="color: #006A4E;">Rozszerzony test reset/seek przeszedł dla
+PAL i NTSC zarówno w -O2, jak i z ASan/UBSan/LSan, kod 0.</span>
+Pierwsze przebiegi dały łącznie 6095391 zgodnych ramek PCM. Liczba ta
+nie dolicza próbek ponownie odtworzonych w sześciu próbach seek i resecie.
+Hashy końcowego źródła należy szukać w `seek-inputs.json`, a hashy
+wcześniejszej wersji testu w `inputs.json`. Log końcowy ma nazwę
+`spirit-seek-sanitized.log`. Oddzielny log `spirit-sanitized.log`
+dokumentuje wcześniejszy odbiór odtwarzania i EOF.

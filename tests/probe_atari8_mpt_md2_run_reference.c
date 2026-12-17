@@ -45,9 +45,9 @@ static void load(const char *binary,const char *labels)
  for(size_t off=0;off<(size_t)size;){CHECK((size_t)size-off>=2);unsigned first=word(p+off);off+=2;if(first==65535)continue;
   CHECK((size_t)size-off>=2);unsigned last=word(p+off);off+=2;CHECK(last>=first&&last-first+1u<=(size_t)size-off);memcpy(image+first,p+off,last-first+1u);off+=last-first+1u;}free(p);
 }
-typedef struct {Md2RunStats stats;Atari8MptPcmEvent events[16];unsigned writes;int16_t pcm[4096][2];size_t frames;Atari8Machine *machine;Atari8MptMd2Resident resident;Atari8MptMd2ZeroPage zero_page;Atari8MptMd2Stack stack;const Atari8MptMd2Exec *sampler;const uint8_t *cold;uint64_t reads,own_reads;Atari8MptMd2Stream *stream;int16_t (*baseline)[2];} Trace;
+typedef struct {Md2RunStats stats;Atari8MptPcmEvent events[16];unsigned writes;int16_t pcm[4096][2];size_t frames;Atari8Machine *machine;Atari8MptMd2Resident resident;Atari8MptMd2ZeroPage zero_page;Atari8MptMd2Stack stack;const Atari8MptMd2Exec *sampler;const uint8_t *cold;uint64_t reads,own_reads;Atari8MptMd2Stream *stream;int16_t (*baseline)[2];size_t baseline_capacity;} Trace;
 static void capture(void *context,const int16_t pcm[2])
-{Trace *t=context;CHECK(t->frames<4096);memcpy(t->pcm[t->frames++],pcm,sizeof t->pcm[0]);if(t->baseline){CHECK(t->stats.frames<65536u);memcpy(t->baseline[t->stats.frames],pcm,sizeof t->baseline[0]);}md2_run_pcm(&t->stats,pcm);}
+{Trace *t=context;CHECK(t->frames<4096);memcpy(t->pcm[t->frames++],pcm,sizeof t->pcm[0]);if(t->baseline){if(t->stats.frames==t->baseline_capacity){CHECK(t->baseline_capacity<=SIZE_MAX/2u/sizeof *t->baseline);size_t capacity=t->baseline_capacity*2u;void *grown=realloc(t->baseline,capacity*sizeof *t->baseline);CHECK(grown);t->baseline=grown;t->baseline_capacity=capacity;}CHECK(t->stats.frames<t->baseline_capacity);memcpy(t->baseline[t->stats.frames],pcm,sizeof t->baseline[0]);}md2_run_pcm(&t->stats,pcm);}
 static void observe(void *context,uint64_t cycle,uint16_t address,uint8_t value)
 {Trace *t=context;CHECK(t->writes<16);t->events[t->writes++]=(Atari8MptPcmEvent){cycle,address,value};md2_run_event(&t->stats,cycle,address,value);}
 static bool guest(void *context,uint16_t address,uint64_t cycle,uint8_t *value)
@@ -192,6 +192,21 @@ static Md2RunStats run(const Md2RunCase *c,unsigned mode,bool golden)
  if(check_stream&&!song_path&&stream_pitch_bias)music[0x1e1]=(uint8_t)stream_pitch_bias;
  Atari8Mpt module;Atari8MptBank bank;Atari8MptMd2Player p;Atari8MptPcm audio;
  CHECK(atari8_mpt_parse(music,ms,ATARI8_MPT_MD2,&module)==ATARI8_MPT_OK&&atari8_mpt_bank_parse(bytes,bs,ATARI8_MPT_D8,&bank)==ATARI8_MPT_OK);
+ unsigned start=0;
+ const char *song=getenv("MD2_ORACLE_SUBSONG");
+ if(song){
+#ifdef MD2_PUBLIC_ORACLE
+  CHECK(song_path && check_stream);
+  char *end;unsigned long index=strtoul(song,&end,10);
+  Atari8MptSongs songs;
+  CHECK(*song && !*end && atari8_mpt_songs(&module,&songs)==ATARI8_MPT_OK && index<songs.count);
+  start=songs.positions[index];
+  printf("MD2 subsong %lu/%u start=%u\n",index,songs.count,start);
+  fflush(stdout);
+#else
+  CHECK(!song);
+#endif
+ }
  if(song_path||check_stream){Atari8MptLoadPlan plan;CHECK(atari8_mpt_load_plan(&module,&bank,&plan)==ATARI8_MPT_OK);
   CHECK(atari8_mpt_module_image(&module,plan.module_address,music,sizeof music,&ms)==ATARI8_MPT_OK&&atari8_mpt_parse(music,ms,ATARI8_MPT_MD2,&module)==ATARI8_MPT_OK);
   CHECK(atari8_mpt_bank_image(&bank,plan.bank_page,bytes,sizeof bytes,&bs)==ATARI8_MPT_OK&&atari8_mpt_bank_parse(bytes,bs,ATARI8_MPT_D8,&bank)==ATARI8_MPT_OK);bank_header=plan.bank_address;
@@ -207,23 +222,23 @@ static Md2RunStats run(const Md2RunCase *c,unsigned mode,bool golden)
  CHECK(atari8_machine_load(m,module.load_address,music+6,ms-6)&&atari8_machine_load(m,bank_header,bytes,32));
  if(song_path||check_stream){CHECK(atari8_machine_load(m,bank_header,bytes,bs));memcpy(cold_guest+bank_header,bytes,bs);trace.cold=cold_guest;}
  for(unsigned i=0;i<bank.count;++i)CHECK(atari8_machine_load(m,bank.samples[i].address,bank.samples[i].data,bank.samples[i].size));
- if(!golden){CHECK(atari8_mpt_md2_player_open(&p,&module,&bank,0,song_path?song_limit:128)==ATARI8_MPT_OK);
+ if(!golden){CHECK(atari8_mpt_md2_player_open(&p,&module,&bank,start,song_path?song_limit:128)==ATARI8_MPT_OK);
  if(song_path)CHECK(atari8_mpt_sequence_set_end_policy(&p.control.sequence,ATARI8_MPT_END_TRACK0)==ATARI8_MPT_OK);
  uint8_t cold[ATARI8_MPT_MD2_RESIDENT_SIZE];unsigned org=sym[PLAY]-3u;memcpy(cold,image+org,sizeof cold);
  memcpy(cold+sym[LOW]-org,lo,60);memcpy(cold+sym[HIGH]-org,hi,60);memcpy(cold+sym[DAC]-org,dac,256);
  CHECK(atari8_mpt_md2_resident_open(&trace.resident,cold,sizeof cold,(uint16_t)sym[PLAY],&p)==ATARI8_MPT_OK);
  if(check_stream){Atari8MptMd2StreamConfig config={0};config.resident=cold;config.resident_size=sizeof cold;
-  config.call_limit=song_path?song_limit:128;config.first_play_delay=c->delay;config.rate=c->rate;config.scanlines=c->lines;
+  config.start_position=start;config.call_limit=song_path?song_limit:128;config.first_play_delay=c->delay;config.rate=c->rate;config.scanlines=c->lines;
   config.play_address=(uint16_t)sym[PLAY];config.wrapper_address=0x200;config.end_policy=song_path?ATARI8_MPT_END_TRACK0:ATARI8_MPT_END_STRICT;
   config.ntsc=c->ntsc!=0;config.dc_block=true;config.nonlinear=c->nonlinear!=0;config.refresh=c->refresh!=0;
   CHECK(!c->phase&&!c->partial&&atari8_mpt_md2_stream_open(&trace.stream,&module,&bank,&config,NULL)==ATARI8_MPT_OK);
-  if(!song_path){trace.baseline=malloc(65536u*sizeof *trace.baseline);CHECK(trace.baseline);}
+  if(!song_path || song){trace.baseline_capacity=65536u;trace.baseline=malloc(trace.baseline_capacity*sizeof *trace.baseline);CHECK(trace.baseline);}
  }CHECK(atari8_mpt_pcm_open(&audio,c->rate,c->ntsc!=0,true,c->nonlinear!=0)==ATARI8_MPT_OK);CHECK(atari8_mpt_pcm_queue(&audio,NULL,0,c->phase)==ATARI8_MPT_OK);discard(&audio);}
  CHECK(atari8_machine_idle(m,c->phase)==ATARI8_MACHINE_OK);
  const unsigned commands[]={0,3,2};
  for(unsigned i=0;i<3;++i){unsigned cmd=commands[i];
   if(!golden){if(cmd==3){Atari8MptSamplerInitFrame out;CHECK(atari8_mpt_sampler_init_queue(&audio,3,(uint8_t)(bank_header>>8),(uint16_t)sym[INIT],audio.cycle,c->refresh!=0,&out)==ATARI8_MPT_OK);}else{Atari8MptInitFrame out;CHECK((c->refresh?atari8_mpt_init_queue_refresh:atari8_mpt_init_queue)(&audio,cmd,module.load_address,(uint16_t)sym[INIT],audio.cycle,&out)==ATARI8_MPT_OK);}}
-  m->cpu.a=(uint8_t)cmd;m->cpu.x=cmd==3?(uint8_t)(bank_header>>8):cmd==0?(uint8_t)(module.load_address>>8):0;m->cpu.y=cmd==3?(uint8_t)bank_header:(uint8_t)module.load_address;
+  m->cpu.a=(uint8_t)cmd;m->cpu.x=cmd==3?(uint8_t)(bank_header>>8):cmd==0?(uint8_t)(module.load_address>>8):(uint8_t)start;m->cpu.y=cmd==3?(uint8_t)bank_header:(uint8_t)module.load_address;
   CHECK(atari8_machine_call(m,(uint16_t)sym[INIT],200000)==ATARI8_MACHINE_OK);
   if(!golden){discard(&audio);CHECK(audio.cycle==m->master_cycles);}
  }
@@ -294,6 +309,7 @@ static Md2RunStats run(const Md2RunCase *c,unsigned mode,bool golden)
    uint64_t target=trace.stats.frames/2u;CHECK(atari8_mpt_md2_stream_seek(trace.stream,target)==ATARI8_MPT_OK);
    CHECK(atari8_mpt_md2_stream_seek(trace.stream,trace.stats.frames+1u)==ATARI8_MPT_OUT_OF_RANGE&&atari8_mpt_md2_stream_tell(trace.stream)==target);
    CHECK(atari8_mpt_md2_stream_read(trace.stream,end,37,&n)==ATARI8_MPT_OK&&n==37&&!memcmp(end,trace.baseline+target,n*sizeof end[0]));
+   if(song_path)printf("PASS: real MD2 public reset/seek: 6 targets, failed-seek rollback, %llu reference frames\n",(unsigned long long)trace.stats.frames);
    free(trace.baseline);
   }
   atari8_mpt_md2_stream_close(trace.stream);
