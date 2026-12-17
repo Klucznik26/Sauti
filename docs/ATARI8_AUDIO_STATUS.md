@@ -1,0 +1,51 @@
+# Stan pięciu rodzin audio Atari 8-bit w Sauti
+
+Stan sprawdzony 2026-12-17. Zakres obejmuje RMT, SAP, LZSS POKEY,
+VGM POKEY i MPT/MPD/MD1/MD2. Cały cel pozostaje aktywny. Dekodery
+są eksperymentalne, a wyniki poniżej mają różny zakres dowodu.
+
+| Rodzina | Dostępna obsługa | Zweryfikowany zakres | Pozostałe ograniczenia |
+| --- | --- | --- | --- |
+| RMT | Publiczne SDK, wykrywanie wejść, jawny TIME, seek/reset, mono/stereo | Pełne okna 1937 wejść w 1533 modułach, 1562083504 ramek porównanych między ścieżkami Sauti. Korpus obejmuje 1534 moduły | Jeden połączony obraz Dimos odrzuca ASAP. Koza ma dodatkowy błędny wpis referencji w danych nazw. Pełny audyt nie porównuje PCM z niezależnym rendererem |
+| SAP | B/C/D/S przez CPU i R przez rejestry, podutwory, metadane TIME, tryby schedulera, seek/reset | Metadane wszystkich 6337 plików i 8349 podutworów zgodne z ASAP. Historyczne CSV zawierają 8339 dodatnich okien wyrenderowanych z niezerowym PCM. Są też testy oryginalnego CPU i rzeczywistych wyjątków SAP-D | Niezerowy wynik CSV nie dowodzi poprawności brzmienia. Standardowy scheduler nie obejmuje wszystkich plików bez jawnego wyboru alternatywy. Serial i część szczegółów POKEY pozostają ograniczone |
+| LZSS POKEY | Mono, current/legacy, presety 8/12/16 i 114 konfigurowalnych układów, buforowanie lub strumieniowanie, seek/reset | Niezależny oryginalny kompresor, pełna macierz pól tokenu i granic. Osiem źródeł SAP/SAP-R, 128 strumieni i 320 przebiegów adapterów | Wymaga jawnego profilu i zegara. Niejednoznaczne ogony -e wymagają dokładnej liczby wierszy. Rzeczywiste zrzuty raz na klatkę nie obejmują zmian wewnątrz niej |
+| VGM POKEY | 1.61/1.70/1.71, mono/dual, niezależne zegary/głośności z extra-header, VGZ, GD3, pętle, seek/reset i tagi czasu | Zewnętrzna specyfikacja i libvgm dla interpretacji nagłówków. Porównania równoważnych reprezentacji, niezależnie wygenerowane gzip i pełne bramki NASM/portable | Pozostałe chipy, DAC i bloki danych są poza zakresem. Brakuje pełnego odbioru rzeczywistego archiwum VGM POKEY oraz niezależnego wzorca PCM |
+| MPT/MPD | Natywny profil MPT 2.4, własne dane modułu i tablic, podutwory i tagi, seek/reset, polityka track0 | 551 wejść w 457 modułach MPT przez całe okna TIME, 420847042 ramek PCM przez SDK i oryginalny player na CPU Sauti. MPD ma osobne próby syntetyczne | Korpus MPT sprawdzono w PAL przy 8 kHz. Tablice basu i opcjonalna pamięć instrumentu są jawne. Wykrywanie wejść nie wyznacza automatycznie długości i granic pętli |
+| MD1/MD2 w rodzinie MPT | Publiczne deskryptory z zasobami rezydenta i D8/D15, jawne legacy/framed INIT, podutwory i tagi, seek/reset | Rzeczywisty MD2 Spirit przez koniec track0 w PAL/NTSC z seek i sanitizerami. MD1 Barymag/ZEROSIGN przez okna TIME. Rozbudowane syntetyczne testy instrukcji, stosu, samplera i własności | Rzeczywiste przykłady mają po jednym podutworze. Cały zakres archiwum, profile i zasoby oraz pełny dispatcher wymagają dalszego odbioru. Liczniki MD1 z inicjalizacją i PCM publicznego SDK mają różny zakres |
+
+## Dowody i odtwarzanie
+
+Szczegóły, polecenia i historyczne ograniczenia zawierają
+[plan RMT i wspólnego POKEY](RMT_COMPLETENESS_PLAN.md),
+[plan MPT](MPT_COMPLETENESS_PLAN.md),
+[API biblioteki](MAKTABASAUTI_API.md) oraz
+[README Atari](../src/decoders/retro/atari8/README.md).
+
+Podstawowa bramka pięciu rodzin to `make test-atari8-pokey-formats`.
+Bramki pojedynczych rodzin to `make test-atari8-rmt`,
+`make test-atari8-sap`, `make test-atari8-lzss`, `make test-atari8-vgm`
+i `make test-atari8-mpt`. Dodatkowe zewnętrzne porównania wymagają
+osobno dostarczonych, przypiętych źródeł lub narzędzi. Muzyka i obcy
+player nie są częścią biblioteki. Nowe odpowiednie jądra mają NASM
+i wariant przenośny. Zmiany w metadanych i narzędziach nie wymagają
+mechanicznej konwersji działającego C do asemblera.
+
+Najważniejsze lokalne artefakty odbioru są w `build/` i nie trafiają
+do repozytorium z muzyką. Pełny raport RMT znajduje się w
+`rmt-full-duration-audit/full-corpus/report.json`, z sumą SHA-256
+`4a2b245b4beb0e961b3101315f57123be84bb81e85e40cc4ed9ef32a81341749`.
+Zbiorczy kod RMT wynosi 1 przez Dimos. Oddzielne obrazy Dimos mają
+własne dowody i nie zmieniają tego wyniku. Pierwotne raporty MPT są
+w `mpt-duration-audit/full.json`, ponowienia w `retry-cases/`, a sprawdzony wynik łączny w `accepted.json`.
+Kontrolę ich kompletności zapewnia
+`tests/verify_atari8_mpt_duration_evidence.py`.
+
+## Warunki dalszej pracy
+
+Należy rozszerzyć odbiór rzeczywistego MPD i wariantów MD1/MD2 oraz
+doprecyzować wykrywanie długości
+oraz pętli. SAP i RMT nadal wymagają pracy nad zgodnością wykonywania
+oryginalnych playerów i szczegółami POKEY. Dla każdej rodziny potrzebne
+są niezależne porównania PCM i czasowania o zakresie odpowiadającym
+obsługiwanym funkcjom. Dotychczasowe dowody map, rejestrów i zgodności
+wspólnego renderera pozostają oddzielnymi wynikami.

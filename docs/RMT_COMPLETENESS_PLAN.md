@@ -7,6 +7,9 @@ nie oznacza ukończenia pozostałych. Dekoder RMT jest obecnie eksperymentalny. 
 historyczne i polecenia odtworzenia pomiarów znajdują się w
 [README Atari 8-bit](../src/decoders/retro/atari8/README.md).
 
+Aktualne zestawienie dowodów i ograniczeń zawiera
+[stan pięciu rodzin](ATARI8_AUDIO_STATUS.md).
+
 ## Wspólna praca nad pięcioma rodzinami POKEY
 
 Zakres rozszerzony na polecenie użytkownika z 2026-12-08 obejmuje

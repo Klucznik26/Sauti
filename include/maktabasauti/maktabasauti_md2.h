@@ -33,6 +33,11 @@ typedef struct maktabasauti_md2_resources {
  * open additionally validates module/bank/profile and memory placement.
  * Options: mpt.clock=pal|ntsc (required); sample_rate/mpt.sample_rate=8000..192000,
  * mpt.start_position=0..127, mpt.call_limit=1..1000000 (default 30000),
+ * mpt.subsong=0..127 selects a structural entry index instead of
+ * mpt.start_position; supplying both is invalid. Tags mpt.songs,
+ * mpt.subsong and mpt.start_position are owned numeric metadata. A raw
+ * interior position has no subsong index. Unsupported discovery leaves
+ * raw-position playback available, with unavailable count/index tags.
  * mpt.seek_limit_seconds (default 600), mpt.end=strict|track0, loop=off.
  * mpt.startup=legacy|framed (default legacy). Framed requires resources
  * wrapper_address=$D200 and first_play_delay=0; scanlines still supplies the

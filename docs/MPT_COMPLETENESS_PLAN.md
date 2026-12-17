@@ -6094,3 +6094,58 @@ Wynik zachowuje SHA-256 trzech raportów źródłowych i wybór źródła
 każdego modułu. Nie kasuje ani nie poprawia historycznych odmów.
 Nie interpretuje zgodności cyfrowego playera i wspólnego renderera
 jako niezależnego pomiaru analogowego brzmienia.
+
+## 2026-12-17 — zakończony odbiór pełnych okien korpusu MPT
+
+<span style="color: #006A4E;">Końcowy verifier zaakceptował 457 modułów,
+551 wejść i 420847042 zgodne ramki PCM przez zadeklarowane okna TIME.</span>
+Wszystkie obrazy tego korpusu mają wariant MPT. MPD pozostaje objęty
+oddzielnymi testami syntetycznymi. Przebieg jest zoptymalizowany, PAL,
+8 kHz, z odświeżaniem pamięci, wyborem indeksu podutworu przez publiczne
+SDK i oryginalnym programem 6502 wykonywanym na CPU Sauti.
+
+Pierwotny audyt dał 495 poprawnych wejść i 56 odmów starego testu
+końcowego statusu. Dla każdej odmowy zakończyło się oddzielne ponowienie
+poprawionym testem. Ponowienie obejmuje 56 modułów i 99 wejść, także
+ich pozostałe wcześniej poprawne utwory. Dało 66772670 ramek i kod 0.
+Zbiorczy verifier sprawdził pierwotny raport, ponowienie, pełną listę
+hashy modułów, mapy, dane referencyjne, narzędzia oraz jawny plik pamięci
+instrumentu. Wcześniej poprawne wejścia zachowały liczbę wywołań i próbek.
+Nie sumowano ponownie zduplikowanych wejść z obu przebiegów.
+
+| Końcowy wynik okna | Wejścia |
+| --- | ---: |
+| Osiągnięty budżet wywołań odpowiadający TIME | 495 |
+| Koniec ścieżki track0 dokładnie na granicy tego budżetu | 56 |
+| Oryginalny STOP przed końcem okna | 0 |
+
+Łącznie wykonano 2622969 PLAY, od 192 do 20736 na wejście.
+Deklarację LOOP ma 461 wejść. Weryfikacja obejmuje pełny PCM okna,
+wczesny i późny seek, reset, EOF lub błąd LIMIT zgodnie z polityką.
+Nie jest to dowód właściwego punktu ponowienia LOOP ani nowa funkcja
+wyznaczania długości przez produkcyjny dekoder. Poza track0 limit
+pozostaje błędem budżetu, a nie naturalnym EOF. Wszystkie okna mają
+co najmniej liczbę próbek wymaganą przez TIME.
+
+Dla Overmind_8 nadal potrzebny jest jawny zasób 48 zerowych bajtów
+pod adresem DBAA. Domyślny deskryptor bez niego zachowuje wcześniejszą
+odmowę. Tablice basu i układ oryginalnego drivera pochodzą z przypiętych
+zewnętrznych zasobów. Pełnego korpusu nie uruchamiano pod sanitizerami.
+Osobne wcześniejsze przypadki sanitizowane obejmują krótsze i pełne
+wybrane okna, w tym test dokładnej granicy końca ścieżki.
+
+Odtworzenie końcowej kontroli:
+`python3 tests/verify_atari8_mpt_duration_evidence.py build/mpt-duration-audit/full.json build/mpt-duration-audit/retry.json build/mpt-duration-audit/cases/manifest.json build/mpt-corpus-audit/modules build/mpt-duration-audit/accepted.json --instrument-memory build/mpt-song-map/cold`.
+Wszystkie trzy raporty źródłowe są zachowane wraz z ich hashami.
+SHA-256 wyniku `accepted.json` wynosi
+`8089e24d40676e4849ced7584bb1e028c58bdb4e6400e08f0eac861862701a35`.
+SHA-256 `retry.json` wynosi
+`892b7a770dfc558b8a8141fbd1bacb8132965a1ad14c90b0d6fb6142010d9d41`.
+Pierwotny raport nadal zachowuje swój wynik niepowodzenia. Zbiorczy
+wynik ma własne pochodzenie i nie nadpisuje wcześniejszych odmów.
+
+Oryginalny player jest niezależnym programem, ale CPU i renderer są
+wspólne z Sauti. Nie potwierdzono tym odbiorem analogowej zgodności
+z hardware, wszystkich wariantów MD1/MD2 ani kompletności pięciu rodzin.
+Zwięzłe zestawienie pozostałej pracy zawiera
+[stan audio Atari](ATARI8_AUDIO_STATUS.md).
