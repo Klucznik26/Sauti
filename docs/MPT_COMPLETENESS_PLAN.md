@@ -5977,3 +5977,55 @@ również ASan/UBSan/LSan, kod 0, pięć wejść i 1879152 ramek PCM.</span>
 `fixed-sanitized.json` zawiera identyczne liczniki jak `fixed.json`.
 Trzy wejścia kończą się dokładnie na granicy ścieżki, dwa pozostają
 w stanie granicy budżetu. Te dwa rodzaje wyników są raportowane osobno.
+
+## 2026-12-17 — MD1 przez okna TIME oryginalnego ASAP
+
+Test `probe_atari8_mpt_md1_exec_reference.c` obsługuje teraz jawny
+`MD1_ORACLE_CALL_LIMIT=1..100000` dla rzeczywistego modułu. Domyślne
+1000 wywołań pozostaje bez zmian. Wybrany budżet obejmuje oryginalny
+CPU, model sekwencji i publiczny adapter oraz końcową kontrolę LIMIT.
+Limit liczby kroków instrukcji rośnie proporcjonalnie do liczby PLAY
+z arytmetyką 64-bitową. Nie zmieniono produkcyjnego dekodera.
+Próby wartości 0, 100001, −1, pustej, z sufiksem i przekraczającej
+zakres liczby zostały odrzucone przed odtwarzaniem.
+
+Nowo wygenerowane przez oryginalny asapconv SAP deklarują Barymag
+292655 ms i ZEROSIGN 84715 ms, oba z LOOP. Okna zweryfikowano dla
+PAL, 312 linii, odświeżania i nieliniowego miksu przy 48 kHz.
+Liczba wywołań pochodzi z sufitu TIME podzielonego przez nominalny
+okres 312×114/1773447 s. Odpowiada to 14592 i 4224 wywołaniom.
+Zbiorczy licznik próbek oryginalnego CPU obejmuje także inicjalizację
+porównywaną z prywatnym modelem PCM. Hash publicznego SDK obejmuje
+część po INIT. Te zakresy nie są tożsame i sam zbiorczy licznik nie
+wyznacza liczby próbek wydanych przez SDK. Test porównuje faktyczny PCM
+z oryginalnego programu, a nie tylko nominalną długość.
+
+ZEROSIGN przeszedł 4224 wywołania, 688658 zapisów DAC i 4066446
+zgodnych ramek PCM. Sprawdzono publiczny rejestr i dekoder, reset,
+seek oraz błąd LIMIT po budżecie. Taki wynik obejmuje zadeklarowany
+czas, ale nie jest automatycznie wykrytą długością czy dowodem końca
+pętli. Zadeklarowaną flagę LOOP zachowano jedynie jako metadane.
+Artefakty są w `build/md1-duration-audit/`, w tym `windows.json`,
+`inputs.json`, `invalid-budgets.json`, konwersje SAP i logi.
+Odtworzenie polega na dodaniu `MD1_ORACLE_CALL_LIMIT` do wywołania
+public-reference opisanego w poprzednim etapie.
+
+Nowy parametr budżetu przeszedł też ASan/UBSan/LSan w krótkim przebiegu
+ZEROSIGN, 128 wywołań i 123304 próbki. W tym prefiksie oryginalny
+sampler nie zapisał DAC, więc nie rozszerza to zakresu sanitizerów na
+całą późniejszą aktywność próbek. Pełne okna tego etapu są porównywane
+w kompilacji zoptymalizowanej, a wcześniejszy etap ma oddzielny odbiór
+1000 wywołań Barymag pod sanitizerami.
+
+
+<span style="color: #006A4E;">Barymag i ZEROSIGN przeszły całe wyznaczone
+okna TIME przez oryginalny CPU i publiczny adapter, kod 0.</span>
+Barymag wykonał 14592 PLAY i 2625774 zapisów DAC. Zbiorczy licznik
+PCM wyniósł 14047524, w tym inicjalizacja porównywana prywatnie.
+ZEROSIGN ma analogiczny licznik 4066446. Łącznie 18113970 dotyczy
+przebiegu CPU i modelu, z wyżej opisanym zakresem publicznego SDK.
+Sprawdzenie SDK obejmuje pełny hash po INIT, ponowienie po resecie,
+seek do ostatniej próbki, tell oraz LIMIT bez dodatkowej próbki.
+Dla Barymag porównano 74149922 pełne obrazy stosu i 14593 obrazy
+rezydenta. Nie wykonano pełnych okien pod sanitizerami w tym etapie.
+Nie traktujemy LOOP ani końca budżetu jako dowodu rzeczywistej pętli.
