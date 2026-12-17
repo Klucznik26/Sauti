@@ -61,4 +61,22 @@ Atari8MptResult atari8_mpt_sequence_step(Atari8MptSequence *s,Atari8MptSequenceF
  * larger layouts require a different driver/end interpretation. Default is
  * STRICT and retains original control behavior within bounded memory. */
 Atari8MptResult atari8_mpt_sequence_set_end_policy(Atari8MptSequence *s,Atari8MptEndPolicy policy);
+
+typedef struct {
+    uint64_t intro_calls,loop_calls; /* Nonzero loop_calls denotes a control cycle. */
+    uint64_t end_calls;             /* Finite result, including a final STOP call. */
+    Atari8MptEndReason end_reason;  /* NONE for a cycle, STOP or TRACK0 for a finite result. */
+} Atari8MptControlCycle;
+/* Analyze the immutable music-control state with constant scratch memory.
+ * No instruments, sampler, POKEY or PCM are advanced. A repeated control
+ * state does NOT establish a repeated waveform or an audio length.
+ * max_calls (1..1000000) bounds the forward detection pass; an insufficient
+ * budget returns LIMIT even if a shorter cycle exists. Locating the intro
+ * requires at most two further passes of that size. No allocations or
+ * changes to the module/caller's player. Errors leave result unchanged.
+ * TRACK0 retains its finite-container interpretation, not a driver STOP.
+ * A zero-call EOF check at the budget boundary does not consume another call. */
+Atari8MptResult atari8_mpt_analyze_control(const Atari8Mpt *module,
+    unsigned start_position,Atari8MptEndPolicy policy,uint64_t max_calls,
+    Atari8MptControlCycle *result);
 #endif

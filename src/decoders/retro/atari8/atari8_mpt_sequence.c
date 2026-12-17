@@ -99,3 +99,83 @@ Atari8MptResult atari8_mpt_sequence_step(Atari8MptSequence *s,Atari8MptSequenceF
     frame.tempo=next.tempo; memcpy(frame.channels,next.channels,sizeof frame.channels);
     *s=next; *out=frame; return ATARI8_MPT_OK;
 }
+
+/* Compare semantic fields, never padding or the monotonically growing call
+ * counter. Retain all channel latches: equal order positions alone do not
+ * imply equal future row events (tempo, spacing and inherited notes matter). */
+static bool same_control(const Atari8MptSequence *a,const Atari8MptSequence *b)
+{
+    if(a->next_position!=b->next_position || a->row!=b->row || a->timer!=b->timer ||
+       a->tempo!=b->tempo || a->playing!=b->playing ||
+       a->track_end_pending!=b->track_end_pending)return false;
+    for(unsigned ch=0;ch<4;++ch){
+        const Atari8MptChannel *x=&a->channels[ch],*y=&b->channels[ch];
+        if(x->pattern!=y->pattern || x->transpose!=y->transpose ||
+           x->order_position!=y->order_position || x->instrument!=y->instrument ||
+           x->note!=y->note || x->pitch!=y->pitch || x->attenuation!=y->attenuation ||
+           x->spacing!=y->spacing || x->skip!=y->skip || x->offset!=y->offset ||
+           x->instrument_selected!=y->instrument_selected)return false;
+    }
+    return true;
+}
+static Atari8MptResult control_advance(Atari8MptSequence *s)
+{
+    Atari8MptSequenceFrame frame;
+    return atari8_mpt_sequence_step(s,&frame);
+}
+static bool finite_control(const Atari8MptSequence *s,Atari8MptControlCycle *result)
+{
+    if(s->playing || (s->end_reason!=ATARI8_MPT_ENDED_STOP &&
+                     s->end_reason!=ATARI8_MPT_ENDED_TRACK0))return false;
+    Atari8MptControlCycle found={0};
+    found.end_calls=s->calls;found.end_reason=s->end_reason;
+    *result=found;return true;
+}
+Atari8MptResult atari8_mpt_analyze_control(const Atari8Mpt *module,
+    unsigned start,Atari8MptEndPolicy policy,uint64_t max_calls,Atari8MptControlCycle *result)
+{
+    if(!result || !max_calls || max_calls>1000000u)return ATARI8_MPT_BAD_FORMAT;
+    Atari8MptSequence initial;
+    Atari8MptResult r=atari8_mpt_sequence_open(&initial,module,start,UINT64_MAX);
+    if(r!=ATARI8_MPT_OK)return r;
+    r=atari8_mpt_sequence_set_end_policy(&initial,policy);
+    if(r!=ATARI8_MPT_OK)return r;
+    Atari8MptSequence anchor=initial,scan=initial;
+    uint64_t power=1,period=0;
+    bool found=false;
+    /* Brent's cycle detection: one forward walk, no history table and no
+     * probabilistic hashes. max_calls bounds every reachable cursor here. */
+    for(uint64_t i=0;i<max_calls;++i){
+        r=control_advance(&scan);
+        if(r!=ATARI8_MPT_OK && r!=ATARI8_MPT_EOF)return r;
+        if(finite_control(&scan,result))return ATARI8_MPT_OK;
+        if(r!=ATARI8_MPT_OK)return r;
+        ++period;
+        if(same_control(&anchor,&scan)){found=true;break;}
+        if(period==power){anchor=scan;power*=2u;period=0;}
+    }
+    if(!found){
+        /* TRACK0 can end without a new PLAY exactly at the budget. A STOP
+         * requiring an additional PLAY is outside the budget and rejected. */
+        Atari8MptSequence probe=scan;
+        r=control_advance(&probe);
+        if(r==ATARI8_MPT_EOF && probe.calls==scan.calls && finite_control(&probe,result))
+            return ATARI8_MPT_OK;
+        return ATARI8_MPT_LIMIT;
+    }
+    Atari8MptSequence left=initial,right=initial;
+    for(uint64_t i=0;i<period;++i){
+        r=control_advance(&right);
+        if(r!=ATARI8_MPT_OK)return r;
+    }
+    uint64_t intro=0;
+    while(!same_control(&left,&right)){
+        if(intro==max_calls)return ATARI8_MPT_LIMIT;
+        r=control_advance(&left);if(r!=ATARI8_MPT_OK)return r;
+        r=control_advance(&right);if(r!=ATARI8_MPT_OK)return r;
+        ++intro;
+    }
+    Atari8MptControlCycle cycle={0};
+    cycle.intro_calls=intro;cycle.loop_calls=period;
+    *result=cycle;return ATARI8_MPT_OK;
+}

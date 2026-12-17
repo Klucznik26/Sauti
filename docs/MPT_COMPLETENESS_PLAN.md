@@ -6149,3 +6149,111 @@ wspólne z Sauti. Nie potwierdzono tym odbiorem analogowej zgodności
 z hardware, wszystkich wariantów MD1/MD2 ani kompletności pięciu rodzin.
 Zwięzłe zestawienie pozostałej pracy zawiera
 [stan audio Atari](ATARI8_AUDIO_STATUS.md).
+
+## 2026-12-17 — dokładny analizator cykli sterowania MPT/MPD/MD1/MD2
+
+<span style="color: #006A4E;">Dodano prywatne API analizy cyklu
+sterowania, zweryfikowane dla 551 rzeczywistych wejść i 160 syntetycznych
+przypadków na każdy backend.</span> To krok w stronę wykrywania granic,
+nie automatyczna długość publicznego dekodera ani dowód pętli PCM.
+
+`atari8_mpt_analyze_control` w `atari8_mpt_sequence.h` analizuje świeżą
+sekwencję od wybranej pozycji i polityki końca. Zwraca długość wstępu
+i okres w wywołaniach PLAY albo liczbę wywołań przed STOP/`track0`.
+STOP obejmuje ostatnie rzeczywiste wywołanie. `track0` pozostaje jawną
+polityką granicy kontenera; nie jest zamieniany na STOP oryginalnego kodu.
+EOF sprawdzany dokładnie na granicy budżetu nie zużywa dodatkowego PLAY.
+
+Algorytm Brenta przechowuje stałą liczbę stanów, bez alokacji i tablicy
+historii. Porównuje wszystkie semantyczne pola kanałów, timer, tempo,
+wiersz, pozycję i oczekującą granicę, pomijając licznik wywołań i padding.
+Równe pozycje order nie wystarczają do uznania cyklu. Budżet 1–1000000
+ogranicza przebieg wykrywania; za mały budżet daje LIMIT, także gdy krótszy
+cykl istnieje, lecz nie nastąpiło jeszcze spotkanie stanów. Dwie kolejne
+fazy wyznaczają początek. Błędy pozostawiają wynik niezmieniony. Kod
+korzysta z dotychczasowych jąder NASM lub portable dekodowania order/wierszy;
+nie przepisuje działającego C do asemblera. Nie zmieniono odtwarzania,
+publicznego ABI, domyślnych końców ani seek/reset.
+
+| Wynik korpusu 457 modułów / 551 wejść MPT, budżet 100000 | Wejścia |
+| --- | ---: |
+| Dokładny cykl sterowania, odtworzone wszystkie stany i zdarzenia kolejnych okresów | 463 |
+| Jawny STOP sekwencji | 27 |
+| Granica `track0` | 56 |
+| Odmowa dalszej analizy | 5 |
+
+Warianty NASM i portable dały identyczne klasyfikacje, liczniki i wyniki
+odtworzenia wszystkich 551 wejść, także pięciu odmów. Najdłuższy wykryty
+okres sterowania wynosi 20736 wywołań; największy wstęp 13825.
+
+Pierwotny zbiorczy przebieg ma kod 1; pięciu odmów nie zaliczono jako
+sukces ani EOF. Picca (wejścia 0 i 1) zwraca UNSUPPORTED po 256 i 640
+poprawnych wywołaniach. Joshgoa, Ogluszacz Intro i Revenge kompozytora
+Sławka Śledzia zwracają BAD_FORMAT po odpowiednio 8256, 3584 i 6912.
+Te liczby są dokładnie budżetami wcześniejszych, zaakceptowanych okien
+ASAP TIME. Dalsza analiza dociera więc do danych poza tamtym dowodem;
+nie unieważnia poprzedniego wyniku ani nie uzasadnia uznania błędu za
+naturalny koniec. Przyszła polityka końców musi rozstrzygnąć te konwencje
+osobno. Overmind 8 nadal otrzymuje jawne 48 bajtów pamięci instrumentu
+pod DBAA, bez automatycznej naprawy pliku.
+
+Rzeczywiste MD1 Barymag i ZEROSIGN dają odpowiednio wstęp/okres
+1538/13056 oraz 514/4224 wywołań. MD2 Spirit kończy się przez `track0`
+po 3456 wywołaniach. To analiza warstwy muzycznej; nie uruchamia banków
+próbek, rezydenta ani samplera. Rzeczywistego MPD w tym korpusie nie ma.
+
+Osobny oryginalny player MPT z ASAP na CPU Sauti porównano przez wstęp
+i **trzy okresy** Crazy Frog (7426 wywołań), Overmind 4 / wejście 1
+od pozycji 16 (2690) oraz GMG (62954). Łącznie 73070 wywołań zachowuje
+zgodność stanu sterowania i istniejących kontroli oryginalnego playera.
+Wykorzystano niezmienione binarium wcześniejszego wzorca i sprawdzono,
+że kod dotychczasowej sekwencji jest dokładnym prefiksem aktualnego
+pliku: nowy analizator jest dopisany, nie zmienia step/open. To oryginalny
+program 6502 na wspólnym CPU/renderowaniu, nie niezależny analogowy PCM.
+Nie użyto tutaj pełnego planowania odstępów PLAY, więc liczników segmentów
+PCM z tych logów nie interpretuje się jako czasu odtwarzania całych okresów.
+
+Wszystkie 27 wejść sklasyfikowanych jako STOP przeszły następnie kontrolę
+oryginalnego playera aż do rzeczywistej instrukcyjnej ścieżki STOP:
+151711 wywołań łącznie, zgodny stan sterowania, zapisy i wyzerowanie
+głośności. To osobna kontrola bez pełnych odstępów między PLAY;
+nie rozszerza jej się na 56 końców wynikających wyłącznie z polityki track0.
+
+Wszystkie te 27 wejść przeszło też osobny **pełny przebieg z odstępami
+PLAY PAL/312 przy 8 kHz i jawnym wyborem podutworu przez publiczne SDK**:
+24337379 ramek PCM, zgodny oryginalny CPU/native/public output,
+wcześniejszy i końcowy seek, reset oraz EOF z zerem nowych ramek po STOP.
+Budżet wywołań odpowiada rzeczywistemu STOP, nie zadeklarowanemu TIME.
+Raport `public-stops.json` ma SHA-256
+`2acc7ec930b2a266bb9509a00fb176407af1ed096a818ad901f87aadea38a3f0`.
+Przebieg całej grupy jest zoptymalizowany, bez sanitizerów. Renderer i CPU
+nadal są wspólne z Sauti; nie jest to porównanie PCM z rendererem ASAP.
+Dimension X / wejście 0 przeszedł dodatkowo pełny naturalny STOP przez
+publiczne SDK z ASan/UBSan/LSan: 2129 wywołań i 341437 ramek PCM,
+seek/reset oraz EOF. Log: `public-stop-Dimension_X-sanitized.log`.
+
+Nowy test historii przechowuje pełne kolejne stany i niezależnie znajduje
+pierwsze powtórzenie. Obejmuje wszystkie cztery warianty, oba końce,
+wejścia, STOP/skoki, brak wzorca, dziedziczone zatrzaski, odstępy oraz
+surowe tempa 0/1/128/255 i długości wzorca 0/1/2. Po 160 przypadków
+NASM i portable oraz dotychczasowy test sekwencji przeszły ASan/UBSan/LSan.
+Mutant pomijający timer w porównaniu jest odrzucany. Dodatkowe kontrole
+obejmują błędne argumenty, LIMIT, niedozwolone order i nienaruszalność
+wyniku/wejścia. Test włączono do `make test-atari8-mpt`; pełnej bramki
+renderowania wszystkich pięciu rodzin nie powtarzano dla dopisania API
+niewywoływanego jeszcze przez istniejące ścieżki odtwarzania.
+
+Dowody lokalne: `build/mpt-control-cycle-audit/corpus.json`,
+`exceptions.json`, `md-examples.json`, `original-cycles.json`,
+`original-stops.json`, `public-stops.json`, `accepted-{nasm,portable}.log`
+i `accepted-evidence.json`. Raport korpusu
+ma SHA-256 `2ae3e5d2b694f8ff9c0d01d53ab6217a76dc660513a484e043d2672d4aca58d9`.
+Narzędzie `tests/probe_atari8_mpt_control_cycle.c` odtwarza każdy stan
+i zdarzenie przez kolejne okresy albo weryfikuje skończony koniec.
+Przyjmuje moduł, wariant 0=MPT/1=MPD/2=MD1/3=MD2, start, politykę
+0=strict/1=track0 i budżet; opcjonalnie dziesiętny adres i plik pamięci
+instrumentu. Obcy player i muzyka pozostają zewnętrznymi zasobami.
+
+Powtarzalny stan sterowania nie zawiera obwiedni instrumentów, faz POKEY,
+generatorów szumu ani pozycji samplera. Nie wolno na tej podstawie
+zapętlać bufora PCM, skracać TIME lub ogłaszać kompletności dekodera.

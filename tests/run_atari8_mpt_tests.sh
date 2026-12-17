@@ -105,6 +105,11 @@ esac
 "$out/sequence"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_control_cycle.c src/decoders/retro/atari8/atari8_mpt.c \
+    src/decoders/retro/atari8/atari8_mpt_sequence.c "$out/pattern-kernel.o" "$out/order-kernel.o" -o "$out/control-cycle"
+"$out/control-cycle"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     tests/test_atari8_mpt_envelope.c src/decoders/retro/atari8/atari8_mpt.c \
     src/decoders/retro/atari8/atari8_mpt_envelope.c "$out/envelope-kernel.o" -o "$out/envelope"
 "$out/envelope"

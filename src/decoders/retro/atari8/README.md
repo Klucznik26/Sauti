@@ -8676,3 +8676,22 @@ invented. This verifies compressed representation using an independent encoder
 and Sauti SAP-R PCM equivalence, not independent analog/hardware fidelity or a
 real historical-song corpus. Shared POKEY/PCM and the other four family engines
 are unchanged; the full RMT duration audit remains active.
+
+## MPT-family control-cycle analysis (2026-12-17)
+
+Private `atari8_mpt_analyze_control` analyzes fresh MPT/MPD/MD1/MD2
+music-control state with a bounded constant-memory Brent walk. It reports
+intro/period in PLAY calls or an explicit STOP / selected track0 boundary.
+It compares complete semantic channel/timer state, not just order positions.
+An insufficient budget or malformed/unsupported continuation leaves output
+unchanged. No allocation, sampler, POKEY or PCM is involved; existing order
+and pattern kernels remain NASM on supported builds, portable elsewhere.
+
+This is not an audio-period detector and is not wired to public stream
+length or EOF. Repeating control states do not imply repeating instrument,
+sampler, polynomial or PCM state. The original playback paths are unchanged.
+The new history-based test is part of `make test-atari8-mpt`; the optional
+`tests/probe_atari8_mpt_control_cycle.c` checks local modules and replays all
+events/states across periods. See `docs/MPT_COMPLETENESS_PLAN.md` for the
+551-entry corpus, five explicit refusals beyond prior TIME windows, real MD
+examples and original-driver evidence. No external music/driver is bundled.
