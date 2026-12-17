@@ -5942,3 +5942,38 @@ natywnego playera. Dekoder nadal może wymagać jawnej polityki końca lub
 budżetu. Nie potwierdzono ponowienia pętli na podstawie flagi LOOP ani
 analogowego brzmienia niezależnym emulatorem lub sprzętem. Wzorzec
 nadal wykonuje oryginalny player na CPU i rendererze Sauti.
+
+## 2026-12-17 — dokładna granica budżetu w teście oryginalnego playera
+
+Długi audyt wykrył błędne oczekiwanie końcowego statusu publicznego
+SDK. Gdy ostatnie dopuszczone PLAY kończy ostatni wzorzec, surowy
+sekwencer w pętli testowej nie wykonał jeszcze kroku rozpoznającego
+koniec ścieżki. SDK wykonuje ten krok przy kolejnym read i poprawnie
+daje EOF bez próbek, zamiast błędu limitu. Dekoder sprawdza `track0`
+przed budżetem i nie wymaga następnego wywołania oryginalnego CPU.
+
+Test `probe_atari8_mpt_sequence_reference.c` sprawdza teraz kopię stanu
+przy dokładnym wyczerpaniu budżetu. Akceptuje koniec ścieżki wyłącznie
+gdy krok kopii zwraca EOF z odpowiednią przyczyną i bez zwiększenia
+licznika wywołań. W pozostałych przypadkach wymaga LIMIT.
+Nie wykonuje dodatkowego CPU PLAY i nie dopisuje PCM. Produkcyjny
+player oraz polityka końca pozostają niezmienione.
+
+Zachowany test diagnostyczny dla Intro_X pokazał rzeczywisty wynik
+SDK EOF/0 próbek przy 3456 wywołaniach i 554504 zgodnych próbkach,
+przy oczekiwanym przez stary test E_UNSUPPORTED_FEATURE.
+Osobny przebieg poprawionego testu objął Intro_X, Puzzlenoid_2 i
+Puzzlenoid_3, razem pięć wejść i 1879152 zgodne ramki PCM przez
+zadeklarowane okna TIME. Raport jest w
+`build/mpt-intro-duration-diagnostic/fixed.json`.
+
+Długi audyt `build/mpt-duration-audit/` nadal wykonuje wcześniejsze,
+niezmienione binarium. Jego odmowy pozostają w oryginalnych raportach.
+Wyniki poprawionego narzędzia są osobnymi dowodami i nie zastępują
+ich automatycznie. Pełny zbiór nadal wymaga końcowego odbioru.
+
+<span style="color: #006A4E;">Osobny odbiór poprawionego testu przeszedł
+również ASan/UBSan/LSan, kod 0, pięć wejść i 1879152 ramek PCM.</span>
+`fixed-sanitized.json` zawiera identyczne liczniki jak `fixed.json`.
+Trzy wejścia kończą się dokładnie na granicy ścieżki, dwa pozostają
+w stanie granicy budżetu. Te dwa rodzaje wyników są raportowane osobno.

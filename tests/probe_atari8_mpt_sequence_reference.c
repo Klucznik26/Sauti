@@ -478,6 +478,18 @@ int main(int argc,char **argv)
         rows+=frame.row_decoded; orders+=frame.pattern_started;
         if (frame.stopped) break;
     }
+    /* The finite boundary is recognized on the next step, before the call
+     * budget check. At an exact count boundary the loop has not observed it.
+     * Inspect a copy without executing another CPU PLAY or inventing samples. */
+    if(seq.calls==count && seq.end_reason==ATARI8_MPT_ENDED_NONE){
+        Atari8MptSequence terminal=seq;
+        Atari8MptSequenceFrame unused;
+        Atari8MptResult r=atari8_mpt_sequence_step(&terminal,&unused);
+        if(r==ATARI8_MPT_EOF && terminal.end_reason==ATARI8_MPT_ENDED_TRACK0){
+            CHECK(terminal.calls==seq.calls);
+            seq=terminal;
+        }else CHECK(r==ATARI8_MPT_LIMIT);
+    }
     if(public_memory.decoder){
         int16_t sample;size_t made=999;uint64_t position=999;
         bool ended=seq.end_reason==ATARI8_MPT_ENDED_STOP||seq.end_reason==ATARI8_MPT_ENDED_TRACK0;
