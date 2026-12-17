@@ -5810,3 +5810,39 @@ MD1/MD2, ich długości i zgodność sprzętowa nadal wymagają odbioru.
 Obie kontrole negatywne wymuszające pozycję 0 zamiast wykrytej pozycji
 podutworu zakończyły się kodem 1 na porównaniu liczby próbek i PCM.
 Niepowodzenia dotyczą wykonania testów, oba programy się skompilowały.
+
+## 2026-12-17 — MD1 z rzeczywistych plików przez wybór podutworu SDK
+
+Rozszerzono test oryginalnego programu MD1 o zmienną
+`MD1_ORACLE_SUBSONG`. Numer jest sprawdzany w mapie modułu, a pozycja
+przekazywana do prywatnego playera i rejestru X oryginalnego INIT 2.
+Most publicznego SDK przekazuje zamiast pozycji opcję `mpt.subsong`.
+Po otwarciu kontynuuje istniejące porównania pełnego PCM, końca budżetu,
+resetu i seek. Brak zmiennej zachowuje dotychczasowe wywołania testu.
+Test nie zmienia źródeł oryginalnego playera.
+
+Dwa lokalne moduły MD1 z D15, `barymag.md1` i `ZEROSIGN.MD1`, mają po
+jednym wejściu pod pozycją 0. Oba przeszły oryginalny player z profilem
+PAL, odświeżaniem i nieliniowym miksem przy 48 kHz przez 1000 wywołań
+PLAY. Dla każdego uzyskano 962762 zgodne ramki PCM oraz zgodny wynik po
+resecie i seek. Budżet daje LIMIT, a nie naturalny EOF.
+Dla Barymag sprawdzono 76948 zapisów DAC i 6226456 porównań całego
+stosu, dla ZEROSIGN 146318 zapisów DAC i 5447897 porównań stosu.
+Każdy przebieg sprawdzał też 1001 pełnych obrazów rezydenta 2336 bajtów.
+To wynik kompilacji zoptymalizowanej. Nie obejmuje innych indeksów ani
+całych rzeczywistych utworów.
+
+Odtworzenie wymaga skompilowania public-reference przez
+`tests/run_atari8_mpt_md1_exec_tests.sh` z `MPT_MD1_REFERENCE_DIR`.
+Bezpośrednie wywołanie ma postać
+`MD1_ORACLE_SUBSONG=0 /path/to/public-reference /path/to/mpt.obx /path/to/mpt.labels song /path/to/music.md1 d15 /path/to/bank.d15`.
+Dla tego wariantu zmienna wymaga rzeczywistego modułu i publicznego
+binarnego testu z definicją MD1_PUBLIC_ORACLE.
+Artefakty są w `build/md1-real-subsong/`, wraz z hashami wejść.
+Źródłem porównania jest oryginalny program 6502 wykonywany przez CPU
+Sauti ze wspólnym rendererem. Zgodność analogowego brzmienia pozostaje
+oddzielnym wymaganiem.
+
+<span style="color: #006A4E;">Barymag przeszedł również pełny opisany
+prefiks pod ASan/UBSan/LSan, kod 0 i te same 962762 ramki.</span>
+Próba indeksu 1 przy mapie z jednym wejściem została odrzucona kodem 1.

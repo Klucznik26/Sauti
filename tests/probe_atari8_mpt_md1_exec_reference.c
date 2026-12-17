@@ -268,7 +268,17 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
                 initial_low_ram[byte]=(uint8_t)(byte*73u+19u);
         }
 
-        CHECK(atari8_mpt_md1_player_open(&player,&module,&bank,0,real_music?1000u:64u)==ATARI8_MPT_OK);
+        unsigned start=0;
+        const char *song=getenv("MD1_ORACLE_SUBSONG");
+        if(song){
+            CHECK(real_music && public_oracle);
+            char *end;unsigned long index=strtoul(song,&end,10);
+            Atari8MptSongs songs;
+            CHECK(*song && !*end && atari8_mpt_songs(&module,&songs)==ATARI8_MPT_OK && index<songs.count);
+            start=songs.positions[index];
+            printf("MD1 subsong %lu/%u start=%u\n",index,songs.count,start);
+        }
+        CHECK(atari8_mpt_md1_player_open(&player,&module,&bank,start,real_music?1000u:64u)==ATARI8_MPT_OK);
         CHECK(atari8_mpt_pcm_open(&audio,48000,ntsc!=0,true,public_oracle||random!=0)==ATARI8_MPT_OK);
         Capture capture={0};Atari8Machine *m=calloc(1,sizeof *m);
         CHECK(m&&atari8_machine_init(m,ntsc!=0,false,48000,true,capture_pcm,&capture));
@@ -284,7 +294,7 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
         const unsigned commands[]={0,3,2};
         Atari8MptMd1Stack stack;CHECK(atari8_mpt_md1_stack_open(&stack,NULL,m->cpu.sp)==ATARI8_MPT_OK);
         for(unsigned i=0;i<3;++i){unsigned cmd=commands[i];m->cpu.a=(uint8_t)cmd;
-            m->cpu.x=cmd==3?(uint8_t)(guest_header>>8):(cmd==0?(uint8_t)(module.load_address>>8):0);m->cpu.y=cmd==0?(uint8_t)module.load_address:(cmd==3?(uint8_t)guest_header:0);
+            m->cpu.x=cmd==3?(uint8_t)(guest_header>>8):(cmd==0?(uint8_t)(module.load_address>>8):(uint8_t)start);m->cpu.y=cmd==0?(uint8_t)module.load_address:(cmd==3?(uint8_t)guest_header:0);
             if(cmd==3){Atari8MptSamplerInitFrame frame;CHECK(atari8_mpt_sampler_init_queue(&audio,3,m->cpu.x,(uint16_t)sym[INIT],audio.cycle,refresh!=0,&frame)==ATARI8_MPT_OK);}
             else{Atari8MptInitFrame frame;CHECK((refresh?atari8_mpt_init_queue_refresh:atari8_mpt_init_queue)(&audio,cmd,module.load_address,(uint16_t)sym[INIT],audio.cycle,&frame)==ATARI8_MPT_OK);}
             CHECK(atari8_machine_call(m,(uint16_t)sym[INIT],200000)==ATARI8_MACHINE_OK);window(&audio,m,&capture,&total_frames);
@@ -311,7 +321,7 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
         stream_config.wrapper_address=wrapper_address;
         stream_config.resident=cold;stream_config.resident_size=sizeof cold;
         stream_config.call_limit=real_music?1000u:64u;stream_config.first_play_delay=first-audio.cycle;
-        stream_config.rate=48000;stream_config.scanlines=periods[grid];stream_config.init_address=(uint16_t)sym[INIT];
+        stream_config.start_position=start;stream_config.rate=48000;stream_config.scanlines=periods[grid];stream_config.init_address=(uint16_t)sym[INIT];
         stream_config.play_address=(uint16_t)sym[PLAY];stream_config.bass_low_address=(uint16_t)sym[BASS_LOW];
         stream_config.bass_high_address=(uint16_t)sym[BASS_HIGH];stream_config.ntsc=ntsc!=0;
         stream_config.dc_block=true;stream_config.nonlinear=public_oracle||random!=0;stream_config.refresh=refresh!=0;

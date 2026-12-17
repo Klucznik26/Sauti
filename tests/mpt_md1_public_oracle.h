@@ -28,7 +28,15 @@ static Atari8MptResult public_open(Md1PublicOracle **out,const Atari8Mpt *module
     CHECK(maktabasauti_md1_codec_init(&s->codec,&s->resources)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_registry_create(NULL,&s->registry)==MAKTABASAUTI_OK&&maktabasauti_registry_add(s->registry,&s->codec)==MAKTABASAUTI_OK);
     char rate[16],start[16],limit[32];snprintf(rate,sizeof rate,"%u",c->rate);snprintf(start,sizeof start,"%u",c->start_position);snprintf(limit,sizeof limit,"%llu",(unsigned long long)c->call_limit);
-    const maktabasauti_option_t options[]={{"mpt.clock",c->ntsc?"ntsc":"pal"},{"sample_rate",rate},{"mpt.start_position",start},
+    const char *song=getenv("MD1_ORACLE_SUBSONG");
+    if(song){
+        char *end;unsigned long index=strtoul(song,&end,10);
+        Atari8MptSongs songs;
+        CHECK(*song && !*end && atari8_mpt_songs(module,&songs)==ATARI8_MPT_OK &&
+              index<songs.count && songs.positions[index]==c->start_position);
+        snprintf(start,sizeof start,"%lu",index);
+    }
+    const maktabasauti_option_t options[]={{"mpt.clock",c->ntsc?"ntsc":"pal"},{"sample_rate",rate},{song?"mpt.subsong":"mpt.start_position",start},
         {"mpt.call_limit",limit},{"mpt.end",c->end_policy==ATARI8_MPT_END_TRACK0?"track0":"strict"}};
     maktabasauti_open_params_t p={0};p.struct_size=sizeof p;p.abi_version=MAKTABASAUTI_ABI_VERSION;
     p.registry=s->registry;p.codec="md1-experimental";p.options=options;p.option_count=sizeof options/sizeof options[0];
