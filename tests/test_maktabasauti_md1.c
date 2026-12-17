@@ -38,15 +38,24 @@ static const char *MAKTABASAUTI_CALL option(void *context,const char *key)
 static maktabasauti_host_t host(Fixture *f)
 {maktabasauti_host_t h={0};h.struct_size=sizeof h;h.user=f;h.alloc=allocate;h.free=release;h.map=map;h.option=option;return h;}
 static int16_t expected[80000],actual[80000];
-static void playback(unsigned ntsc,unsigned rate,bool finite,unsigned format)
+static void playback(unsigned ntsc,unsigned rate,bool finite,unsigned format,bool select_song)
 {
     Fixture f;fixture(&f,finite);f.resources.bank_format=format;f.options[0].value=ntsc?"ntsc":"pal";char rate_text[16];snprintf(rate_text,sizeof rate_text,"%u",rate);f.options[1].value=rate_text;
     if(finite)f.options[f.count++]=(maktabasauti_option_t){"mpt.startup","legacy"};
+    if(select_song){
+        CHECK(finite);
+        f.resources.scanlines=131;
+        /* Stop after order zero, then expose a second entry at order two. */
+        f.music[0x1d2]=254;
+        f.options[f.count++]=(maktabasauti_option_t){"mpt.subsong","1"};
+    }
     Atari8Mpt m;Atari8MptBank b;CHECK(atari8_mpt_parse(f.music,f.ms,ATARI8_MPT_MD1,&m)==ATARI8_MPT_OK&&atari8_mpt_bank_parse(f.bank,f.bs,format==8?ATARI8_MPT_D8:ATARI8_MPT_D15,&b)==ATARI8_MPT_OK);
     Atari8MptMd1StreamConfig c={0};c.resident=f.cold;c.resident_size=sizeof f.cold;c.initial_low_ram=f.low;c.call_limit=64;c.first_play_delay=17;
     c.rate=rate;c.scanlines=37;c.play_address=0x503;c.wrapper_address=0x200;c.end_policy=finite?ATARI8_MPT_END_TRACK0:ATARI8_MPT_END_STRICT;
     c.init_address=0xbcd;c.bass=(Atari8MptBassTable){f.cold+0x4c6,f.cold+0x505,256};
     c.bass_low_address=0x9c6;c.bass_high_address=0xa05;
+    c.start_position=select_song?2u:0u;
+    if(select_song)c.scanlines=131;
     c.ntsc=ntsc!=0;c.dc_block=c.nonlinear=c.refresh=true;
     Atari8MptMd1Stream *reference=NULL;CHECK(atari8_mpt_md1_stream_open(&reference,&m,&b,&c,NULL)==ATARI8_MPT_OK);
     size_t total=0,n;
@@ -91,6 +100,10 @@ static void failures(void)
     f.fail=0;f.cold[0]=0;CHECK(codec.open(&codec,&h,NULL,&info,&state)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE&&!state&&!f.live);f.cold[0]=0x4c;
     f.bank[16]=f.bank[0];CHECK(codec.open(&codec,&h,NULL,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA&&!state&&!f.live);fixture(&f,false);
     f.options[4]=(maktabasauti_option_t){"loop","on"};f.count=5;CHECK(codec.open(&codec,&h,NULL,&info,&state)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE&&!state);
+    f.options[4]=(maktabasauti_option_t){"mpt.subsong","-1"};CHECK(codec.open(&codec,&h,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT&&!state&&!f.live);
+    f.options[4].value="127";CHECK(codec.open(&codec,&h,NULL,&info,&state)==MAKTABASAUTI_E_OUT_OF_RANGE&&!state&&!f.live);
+    f.options[4].value="0";f.options[5]=(maktabasauti_option_t){"mpt.start_position","0"};f.count=6;
+    CHECK(codec.open(&codec,&h,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT&&!state&&!f.live);f.count=5;
     f.options[4]=(maktabasauti_option_t){"mpt.start_position","128"};CHECK(codec.open(&codec,&h,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT&&!state);
     f.options[4]=(maktabasauti_option_t){"mpt.seek_limit_seconds","0"};CHECK(codec.open(&codec,&h,NULL,&info,&state)==MAKTABASAUTI_OK);
     uint64_t at=99;CHECK(codec.seek(state,1,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_E_OUT_OF_RANGE&&at==99);codec.close(state);
@@ -162,6 +175,7 @@ static void startup_guards(void)
 int main(void)
 {
     const unsigned rates[]={8000,44100,192000};
-    for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned rate=0;rate<3;++rate)for(unsigned finite=0;finite<2;++finite)for(unsigned format=0;format<2;++format)playback(ntsc,rates[rate],finite!=0,format?15:8);
+    for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned rate=0;rate<3;++rate)for(unsigned finite=0;finite<2;++finite)for(unsigned format=0;format<2;++format)playback(ntsc,rates[rate],finite!=0,format?15:8,false);
+    for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned rate=0;rate<3;++rate)for(unsigned format=0;format<2;++format)playback(ntsc,rates[rate],true,format?15:8,true);
     failures();startup_guards();public_host();puts("PASS: public MD1 adapter/registry: PCM, owned D8/D15/resident/low RAM, STOP/TRACK0, reset/seek/failed seek/EOF, all four allocation failures, limits and independent decoders");return 0;
 }

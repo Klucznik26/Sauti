@@ -492,6 +492,12 @@ dostarczonym bankiem i profilem rezydenta. Nie otwiera ich powyższy
 adapter MPT/MPD. Nagłówki `maktabasauti_md1.h` i `maktabasauti_md2.h`
 opisują własność zasobów. Integracja INIT/PLAY/IRQ, rzeczywiste pełne
 utwory i podutwory nadal wymagają dalszego odbioru; nie są ukończone.
+Od 2026-12-17 oba adaptery przyjmują również `mpt.subsong=0..127`.
+Korzystają z tej samej mapy kolejności co MPT/MPD. Opcja wyklucza
+`mpt.start_position`, a indeks spoza wykrytej mapy daje `E_OUT_OF_RANGE`.
+Wybór dotyczy otwieranego strumienia i obowiązuje także po seek i resecie.
+Bank próbek i zasoby rezydenta pozostają wymagane. Tagi mapy MPT/MPD
+nie są jeszcze dostępne w deskryptorach MD1/MD2.
 Brak banku daje `NEEDS_SAMPLES` w wewnętrznym API.
 [Macierz wariantów i zakres dalszej pracy](MPT_COMPLETENESS_PLAN.md).
 Zakres rozwoju pozostaje zamknięty do RMT, SAP, LZSS POKEY, VGM POKEY i MPT.

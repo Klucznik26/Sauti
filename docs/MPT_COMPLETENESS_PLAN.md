@@ -5775,3 +5775,38 @@ Pełne bramki rodziny MPT przeszły dla NASM i PORTABLE=1 z ASan, UBSan
 i kontrolą wycieków. Oba procesy zakończyły się kodem 0. Dowody obejmują
 nowy test podutworów oraz istniejące testy MPT/MPD/MD1/MD2. Logi są
 w `build/mpt-song-map/suite-0.log` i `suite-1.log`.
+
+## 2026-12-17 — wybór podutworu także w MD1 i MD2
+
+Adaptery `md1-experimental` i `md2-experimental` przyjmują teraz opcję
+`mpt.subsong`. Po sprawdzeniu modułu i banku używają mapy kolejności
+`atari8_mpt_songs`, a wskazaną pozycję przekazują do istniejącego
+strumienia. Nie zmieniono samego playera ani publicznego ABI.
+Równoczesne `mpt.start_position` daje `E_INVALID_ARGUMENT`, indeks
+spoza mapy daje `E_OUT_OF_RANGE`. Parametry banku i rezydenta pozostają
+jawne. Odczyt tagów mapy w tych dwóch adapterach pozostaje do dodania.
+
+<span style="color: #006A4E;">Testy adapterów MD1 i MD2 przeszły dla NASM
+i portable z ASan/UBSan/LSan, cztery procesy zakończyły się kodem 0.</span>
+Dodatkowe 18 konfiguracji obejmuje MD1 z D8 i D15 oraz MD2 z D8,
+PAL/NTSC i 8000/44100/192000 Hz. Syntetyczna ścieżka zawiera STOP na
+pozycji 1, a drugi podutwór zaczyna się na pozycji 2. PCM wybranego
+indeksu 1 porównano z ręcznie otwartym strumieniem pozycji 2.
+Sprawdzono pełny wynik, EOF, seek, kontynuację po nieudanym seek,
+reset i własność danych po wyzerowaniu zasobów aplikacji.
+Istniejące przypadki domyślnego wyboru nadal są uruchamiane oddzielnie.
+Testy sprawdzają też ujemny indeks, indeks spoza mapy i konflikt opcji.
+
+Pierwsza wersja danych testowych dawała mniej niż 112 próbek przy 8 kHz.
+Wydłużono okres wywołań tylko dla nowych przypadków do 131 linii,
+aby wszystkie dotychczasowe punkty seek mieściły się w utworze.
+Skrypty pomocnicze początkowo tylko kompilowały program. Końcowe dowody
+obejmują wykonanie wszystkich czterech binariów. Logi i polecenia są
+w `build/md-subsong-audit/`. Odtworzenie przez standardowe skrypty
+`tests/run_atari8_mpt_md1_exec_tests.sh` i
+`tests/run_atari8_mpt_md2_run_tests.sh`, także z `PORTABLE=1`.
+Zakres tego etapu obejmuje syntetyczne podutwory. Pełny korpus rzeczywistych
+MD1/MD2, ich długości i zgodność sprzętowa nadal wymagają odbioru.
+Obie kontrole negatywne wymuszające pozycję 0 zamiast wykrytej pozycji
+podutworu zakończyły się kodem 1 na porównaniu liczby próbek i PCM.
+Niepowodzenia dotyczą wykonania testów, oba programy się skompilowały.

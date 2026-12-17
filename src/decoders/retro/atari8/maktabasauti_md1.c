@@ -76,6 +76,10 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
        !setting(host,"mpt.start_position",127,&start)||
        !setting(host,"mpt.call_limit",1000000,&limit)||!limit||
        !setting(host,"mpt.seek_limit_seconds",UINT32_MAX,&seek_seconds))return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    unsigned song=0;
+    bool select_song=option(host,"mpt.subsong")!=NULL;
+    if(select_song && (option(host,"mpt.start_position") ||
+        !setting(host,"mpt.subsong",127,&song)))return MAKTABASAUTI_E_INVALID_ARGUMENT;
     Atari8MptEndPolicy end=ATARI8_MPT_END_STRICT;text=option(host,"mpt.end");
     if(text){if(!strcmp(text,"track0"))end=ATARI8_MPT_END_TRACK0;
         else if(strcmp(text,"strict"))return MAKTABASAUTI_E_INVALID_ARGUMENT;}
@@ -86,6 +90,13 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     Atari8Mpt module;Atari8MptBank bank;Atari8MptResult r=atari8_mpt_parse(data,size,ATARI8_MPT_MD1,&module);
     if(r==ATARI8_MPT_OK)r=atari8_mpt_bank_parse(resources->bank,resources->bank_size,resources->bank_format==8u?ATARI8_MPT_D8:ATARI8_MPT_D15,&bank);
     if(r!=ATARI8_MPT_OK)return mapped(r);
+    if(select_song){
+        Atari8MptSongs songs;
+        r=atari8_mpt_songs(&module,&songs);
+        if(r!=ATARI8_MPT_OK)return mapped(r);
+        if(song>=songs.count)return MAKTABASAUTI_E_OUT_OF_RANGE;
+        start=songs.positions[song];
+    }
     Md1Codec *s=host->alloc(host->user,sizeof *s);if(!s)return MAKTABASAUTI_E_NO_MEMORY;
     memset(s,0,sizeof *s);s->host=host;s->seek_limit=(uint64_t)seek_seconds*rate;
     Atari8MptMd1StreamConfig c={0};c.resident=resources->resident;c.resident_size=resources->resident_size;
