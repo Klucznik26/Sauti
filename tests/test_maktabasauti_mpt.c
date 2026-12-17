@@ -127,6 +127,8 @@ static void public_host(void)
     CHECK(maktabasauti_io_from_memory(h.bytes,h.size,NULL,&params.io)==MAKTABASAUTI_OK);
     params.codec="mpt-experimental";params.options=h.options;params.option_count=h.count;
     maktabasauti_decoder_t *decoder=NULL;CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+    char tag[8];size_t needed;
+    CHECK(maktabasauti_decoder_get_tag(decoder,"mpt.songs",tag,sizeof tag,&needed)==MAKTABASAUTI_OK && !strcmp(tag,"1"));
     int16_t first[512],again[512];size_t got;
     CHECK(maktabasauti_decoder_read(decoder,first,512,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK&&got==512);
     bool audible=false;for(unsigned i=0;i<512;++i)audible|=first[i]!=0;CHECK(audible);
@@ -205,8 +207,74 @@ static void external_memory(void)
     CHECK(out.open(&out,&host,NULL,&info,&state)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE&&!state&&h.allocs==h.frees);
     printf("PASS: public MPT instrument resources: %u configurations, %llu exact PCM frames; MPT/MPD, PAL/NTSC, two rates, custom registry, owned bytes/reset/seek/EOF, all 3 allocation failures, strict default and collision cleanup\n",cases,(unsigned long long)frames);
 }
+static void subsongs(void)
+{
+    Host h;fixture(&h);
+    Atari8Mpt module;
+    Atari8MptSongs songs;
+    CHECK(atari8_mpt_parse(h.bytes,h.size,ATARI8_MPT_MPT,&module)==ATARI8_MPT_OK);
+    uint8_t *track=h.bytes+0x1d0;
+    track[2]=254; /* Separate order 0 and order 2. */
+    track[5]=12;
+    CHECK(atari8_mpt_songs(&module,&songs)==ATARI8_MPT_OK && songs.count==2 &&
+          songs.positions[0]==0 && songs.positions[1]==2);
+    track[4]=255;track[5]=0; /* A second entry can join a previous song. */
+    CHECK(atari8_mpt_songs(&module,&songs)==ATARI8_MPT_OK && songs.count==2 && songs.positions[1]==2);
+    track[5]=2; /* Standalone jump cycle without a row. */
+    CHECK(atari8_mpt_songs(&module,&songs)==ATARI8_MPT_OK && songs.count==1);
+    track[4]=0;track[5]=12;
+    track[8+4]=254; /* Another channel can end the order. */
+    CHECK(atari8_mpt_songs(&module,&songs)==ATARI8_MPT_OK && songs.count==1);
+    track[8+4]=1;
+    Atari8MptSongs saved=songs;
+    module.track_length[1]=2;
+    CHECK(atari8_mpt_songs(&module,&songs)==ATARI8_MPT_UNSUPPORTED && !memcmp(&saved,&songs,sizeof songs));
+    module.track_length[0]=258;
+    CHECK(atari8_mpt_songs(&module,&songs)==ATARI8_MPT_UNSUPPORTED && !memcmp(&saved,&songs,sizeof songs));
+
+    const maktabasauti_codec_t *codec=&maktabasauti_mpt_desc;
+    maktabasauti_host_t host=host_for(&h);
+    maktabasauti_stream_info_t info;void *state=NULL;
+    /* The fixture has a zeroed frequency table. Distinguish the two
+     * entries with absent patterns on all voices in the second song. */
+    for(unsigned ch=0;ch<4;++ch)track[ch*8+4]=4;
+    h.count=7;h.options[6]=(maktabasauti_option_t){"mpt.subsong","2"};
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_OUT_OF_RANGE && !state && !h.attempts);
+    h.options[6].value="-1";
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state && !h.attempts);
+    h.options[6].value="1";h.options[7]=(maktabasauti_option_t){"mpt.start_position","2"};h.count=8;
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state && !h.attempts);
+    h.count=7;
+    for(unsigned variant=0;variant<2;++variant){
+        h.options[1].value=variant?"mpd":"mpt";
+        int16_t pcm[3][4096];size_t length[3];
+        for(unsigned pass=0;pass<3;++pass){
+            h.options[6]=(maktabasauti_option_t){pass==1?"mpt.start_position":"mpt.subsong",pass==0?"1":pass==1?"2":"0"};
+            CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+            size_t needed=0;
+            char text[8]="guard";
+            CHECK(codec->get_tag(state,"mpt.songs",text,1,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL &&
+                  needed==2 && !strcmp(text,"guard"));
+            CHECK(codec->get_tag(state,"mpt.songs",text,sizeof text,NULL)==MAKTABASAUTI_OK && !strcmp(text,"2"));
+            CHECK(codec->get_tag(state,"mpt.subsong",text,sizeof text,NULL)==MAKTABASAUTI_OK && !strcmp(text,pass==2?"0":"1"));
+            CHECK(codec->get_tag(state,"mpt.start_position",text,sizeof text,NULL)==MAKTABASAUTI_OK && !strcmp(text,pass==2?"0":"2"));
+            CHECK(codec->read(state,pcm[pass],4096,&length[pass])==MAKTABASAUTI_OK && length[pass]>64 && length[pass]<4096);
+            int16_t tail[32];size_t n;uint64_t at;
+            CHECK(codec->read(state,tail,1,&n)==MAKTABASAUTI_EOF && !n);
+            CHECK(codec->seek(state,length[pass]-32,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_OK && at==length[pass]-32);
+            CHECK(codec->read(state,tail,32,&n)==MAKTABASAUTI_OK && n==32 && !memcmp(tail,pcm[pass]+at,sizeof tail));
+            CHECK(codec->reset(state)==MAKTABASAUTI_OK);
+            CHECK(codec->read(state,tail,32,&n)==MAKTABASAUTI_OK && n==32 && !memcmp(tail,pcm[pass],sizeof tail));
+            codec->close(state);CHECK(h.allocs==h.frees);
+        }
+        CHECK(length[0]==length[1] && !memcmp(pcm[0],pcm[1],length[0]*sizeof(int16_t)));
+        CHECK(length[0]!=length[2] || memcmp(pcm[0],pcm[2],length[0]*sizeof(int16_t)));
+    }
+    puts("PASS: MPT/MPD subsong discovery, shared tails, stop and cycle guards, PCM, seek/reset/EOF");
+}
 int main(void)
 {
+    subsongs();
     external_memory();
     const unsigned rates[]={8000,44100,192000};
     for(unsigned variant=0;variant<2;++variant)for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned i=0;i<3;++i)

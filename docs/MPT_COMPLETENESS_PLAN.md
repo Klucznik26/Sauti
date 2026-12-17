@@ -5718,3 +5718,60 @@ Artefakty `build/mpt-instrument-memory-audit/`: `accepted.log/.exit`,
 Wyniki są wydzielone od wcześniejszego audytu korpusu. Zgodność hashy
 256 plików wejściowych jest sprawdzana po odbiorze. Długi odbiór RMT
 korzysta z własnych niezmienionych binariów i źródeł.
+
+## 2026-12-17 — mapa podutworów MPT/MPD i wybór przez SDK
+
+<span style="color: #006A4E;">Wykrywanie wejść i wybór przez mpt.subsong
+przeszły porównanie 551 pozycji w 457 modułach z oryginalnym odtwarzaczem.</span>
+
+Nowe `atari8_mpt_songs` przechodzi tablice kolejności w module.
+Każdy dotąd nieodwiedzony początek jest kandydatem. Skok FF na ścieżce
+0 przenosi odczyt na wskazaną pozycję. Kandydat musi dojść do przynajmniej
+jednego zestawu czterech numerów wzorców mniejszych od 64. Oddzielny numer
+przejścia odróżnia cykl od wejścia we wspólną końcówkę. Sam STOP albo
+cykl samych skoków nie tworzy podutworu. Każde przejście obejmuje najwyżej
+128 pozycji. Odczyty respektują długości logiczne i fizyczne kanałów.
+Skanowanie nie uruchamia CPU, nie alokuje pamięci i nie zmienia odtwarzacza.
+
+W profilu mpt24 `mpt.subsong` wybiera indeks od zera. Bez tej opcji
+pozostaje surowa pozycja 0 lub podane `mpt.start_position`.
+Równoczesny wybór obiema metodami jest błędem. Tagi `mpt.songs`,
+`mpt.subsong` oraz `mpt.start_position` udostępniają liczbę wejść,
+indeks i pozycję startową. Ręczne wejście wewnątrz podutworu może nie
+mieć odpowiadającego indeksu. Nie zmieniono publicznych struktur ABI.
+
+Za wzorzec służą nowe konwersje oryginalnego asapconv oraz kod INIT
+w wygenerowanym SAP, sprawdzany przez `probe_atari8_mpt_all_subsongs.py`.
+Wybór przez SDK dostaje wyłącznie numer podutworu. Oryginalny player 6502
+dostaje pozycję odczytaną z INIT. Sprawdzane są indeks, liczba wejść,
+pozycja, pełny prefiks PCM, wczesny i późny seek, reset i wynik po limicie.
+Próba obejmuje 457 modułów, w tym 68 wieloutworowych, oraz wszystkie
+551 wejść. Zgodne jest 11 315 887 ramek mono przy 8 kHz PAL.
+Wszystkie przebiegi osiągnęły budżet 128 wywołań PLAY. Żaden nie osiągnął
+STOP ani końca ścieżki w tym oknie. Oryginalny program korzysta z CPU
+i renderera Sauti. To kontrola wyboru, czasu i cyfrowego przebiegu
+we wskazanym oknie bez niezależnej weryfikacji analogowego brzmienia.
+
+Dla Overmind_8 podano oddzielnie 48 zerowych bajtów pod adresem DBAA
+przez istniejący mechanizm pamięci instrumentu. Pozostałe moduły używają
+zwykłego deskryptora. Wcześniejsza odmowa bez zasobu pozostaje aktualna.
+Do standardowego wywołania skryptu korpusu należy dodać
+`--native-subsongs --instrument-memory Composers__Sychowicz_Lukasz__Overmind_8.sap.mpt 0xdbaa cold.bin`.
+Raport i hashe narzędzi są w `build/mpt-song-map/corpus.json`.
+Kontrole negatywne odrzucają brak potwierdzenia SDK, błędną liczbę
+podutworów, nieprawidłową pozycję i różnicę w liczbie ramek.
+
+Próby syntetyczne MPT oraz MPD obejmują dwa różnie brzmiące wejścia,
+porównanie indeksu 1 z pozycją 2, EOF, seek do ostatnich 32 próbek,
+reset, skoki do wcześniejszego utworu, samopętlę, zakończenie na innym
+kanale, niepełną ścieżkę, konflikt parametrów i zakres indeksów.
+Mapa opisuje strukturę kolejności. Nie wylicza długości z tempa i poleceń
+wzorca ani nie certyfikuje odtwarzalności danych instrumentu.
+Moduły o ponad 128 pozycjach, zerowym tempie lub zerowej liczbie wierszy
+pozostają poza tym trybem. Wybór MD1/MD2 przez indeks, rozpoznawanie
+profilu i rzeczywiste czasy oraz granice pętli wymagają dalszej pracy.
+
+Pełne bramki rodziny MPT przeszły dla NASM i PORTABLE=1 z ASan, UBSan
+i kontrolą wycieków. Oba procesy zakończyły się kodem 0. Dowody obejmują
+nowy test podutworów oraz istniejące testy MPT/MPD/MD1/MD2. Logi są
+w `build/mpt-song-map/suite-0.log` i `suite-1.log`.

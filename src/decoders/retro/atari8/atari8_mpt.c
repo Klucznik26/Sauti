@@ -188,3 +188,39 @@ Atari8MptResult atari8_mpt_frequency(const Atari8Mpt *module,unsigned bank,
     *frequency=module->frequency_tables[bank*64u+(pitch&63u)];
     return ATARI8_MPT_OK;
 }
+
+Atari8MptResult atari8_mpt_songs(const Atari8Mpt *m,Atari8MptSongs *out)
+{
+    if (!m || !m->data || !out) return ATARI8_MPT_BAD_FORMAT;
+    size_t count=m->track_length[0]/2;
+    if (!count || count>128 || !m->pattern_rows || !m->tempo)
+        return ATARI8_MPT_UNSUPPORTED;
+    Atari8MptSongs result={0};
+    /* A new branch may join an older song. Only a revisit in this walk
+     * is a cycle. Mark terminal orders and jumps too, so no standalone
+     * stop or jump-only cycle is offered as a playable subsong. */
+    uint8_t visited[128]={0};
+    for (unsigned start=0;start<count;++start) {
+        if (visited[start]) continue;
+        unsigned pos=start;
+        bool music=false;
+        while (pos<count && visited[pos]!=start+1u) {
+            visited[pos]=(uint8_t)(start+1u);
+            uint8_t pattern,arg;
+            if (atari8_mpt_track_entry(m,0,pos,&pattern,&arg)!=ATARI8_MPT_OK)
+                return ATARI8_MPT_BAD_FORMAT;
+            if (pattern==255) { pos=arg; continue; }
+            for (unsigned ch=1;ch<4 && pattern<64;++ch) {
+                if (pos>=m->track_length[ch]/2 ||
+                    atari8_mpt_track_entry(m,ch,pos,&pattern,&arg)!=ATARI8_MPT_OK)
+                    return ATARI8_MPT_UNSUPPORTED;
+            }
+            if (pattern>=64) break;
+            music=true;
+            ++pos;
+        }
+        if (music) result.positions[result.count++]=(uint8_t)start;
+    }
+    *out=result;
+    return ATARI8_MPT_OK;
+}

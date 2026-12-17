@@ -166,8 +166,10 @@ static void open_public_memory(PublicMemory *p,const Atari8Mpt *module,
     const Atari8MptInstrumentMemory *memory,const Atari8MptBassTable *bass,
     unsigned start,unsigned count,unsigned rate,unsigned lines,bool ntsc,bool finite)
 {
+    extern const maktabasauti_codec_t maktabasauti_mpt_desc;
     p->resources=(maktabasauti_mpt_resources_t){sizeof p->resources,memory->data,memory->size,memory->address};
-    CHECK(maktabasauti_mpt_codec_init(&p->codec,&p->resources)==MAKTABASAUTI_OK);
+    if(memory->data) CHECK(maktabasauti_mpt_codec_init(&p->codec,&p->resources)==MAKTABASAUTI_OK);
+    else p->codec=maktabasauti_mpt_desc;
     CHECK(maktabasauti_registry_create(NULL,&p->registry)==MAKTABASAUTI_OK&&maktabasauti_registry_add(p->registry,&p->codec)==MAKTABASAUTI_OK);
     CHECK(bass->count==256);
     for(unsigned i=0;i<256;++i){snprintf(p->bass[0]+2*i,3,"%02x",bass->low[i]);snprintf(p->bass[1]+2*i,3,"%02x",bass->high[i]);}
@@ -177,6 +179,15 @@ static void open_public_memory(PublicMemory *p,const Atari8Mpt *module,
     const char *names[]={"mpt.start_position","mpt.call_limit","sample_rate","mpt.fastplay","mpt.play_address","mpt.bass_low_address","mpt.bass_high_address"};
     const unsigned values[]={start,count,rate,lines,symbols[PLAY],symbols[BASS_LOW],symbols[BASS_HIGH]};
     for(unsigned i=0;i<7;++i){snprintf(p->text[i],sizeof p->text[i],"%u",values[i]);p->options[6+i]=(maktabasauti_option_t){names[i],p->text[i]};}
+    const char *song=getenv("MPT_PUBLIC_SUBSONG");
+    if(song){
+        Atari8MptSongs map;
+        CHECK(atari8_mpt_songs(module,&map)==ATARI8_MPT_OK);
+        char *end;unsigned long index=strtoul(song,&end,10);
+        CHECK(*song && !*end && index<map.count && map.positions[index]==start);
+        printf("Native subsong %lu/%u start=%u\n",index,map.count,start);
+        p->options[6]=(maktabasauti_option_t){"mpt.subsong",song};
+    }
     maktabasauti_open_params_t params={0};params.struct_size=sizeof params;params.abi_version=MAKTABASAUTI_ABI_VERSION;
     params.registry=p->registry;params.codec="mpt-experimental";params.options=p->options;params.option_count=13;
     CHECK(maktabasauti_io_from_memory(module->data,module->size,NULL,&params.io)==MAKTABASAUTI_OK);
@@ -275,8 +286,8 @@ int main(int argc,char **argv)
         if (finite) CHECK(atari8_mpt_sequence_set_end_policy(&engine.sequence,ATARI8_MPT_END_TRACK0)==ATARI8_MPT_OK);
     }
     PublicMemory public_memory={0};int16_t public_tail[17][2],public_first[2];size_t tail_size=0;
-    if(getenv("MPT_PUBLIC_INSTRUMENT_MEMORY")){
-        CHECK(automatic&&instrument_data&&refresh);
+    if(getenv("MPT_PUBLIC_INSTRUMENT_MEMORY") || getenv("MPT_PUBLIC_SUBSONG")){
+        CHECK(automatic && (instrument_data || getenv("MPT_PUBLIC_SUBSONG")) && refresh);
         open_public_memory(&public_memory,&module,&memory,&bass,start,(unsigned)count,rate,scanlines,ntsc,finite);
     }
     PcmTrace pcm_trace={0};uint64_t pcm_frames=0;
@@ -476,7 +487,8 @@ int main(int argc,char **argv)
         CHECK(maktabasauti_decoder_reset(public_memory.decoder)==MAKTABASAUTI_OK);
         CHECK(maktabasauti_decoder_read(public_memory.decoder,&sample,1,MAKTABASAUTI_FORMAT_S16,&made)==MAKTABASAUTI_OK&&made==1&&sample==public_first[0]);
         maktabasauti_decoder_close(public_memory.decoder);maktabasauti_registry_destroy(public_memory.registry);
-        printf("PASS: public MPT instrument-memory oracle: %llu frames; original CPU PCM, registry, early/late seek, reset, natural EOF or sticky LIMIT recovery\n",(unsigned long long)pcm_frames);
+        if(getenv("MPT_PUBLIC_SUBSONG"))printf("PASS: public subsong PCM frames=%llu\n",(unsigned long long)pcm_frames);
+        else printf("PASS: public MPT instrument-memory oracle: %llu frames; original CPU PCM, registry, early/late seek, reset, natural EOF or sticky LIMIT recovery\n",(unsigned long long)pcm_frames);
     }
     printf("PASS: original MPT control state, calls=%llu rows=%u orders=%u stopped=%u boundary=%u sampler=disabled padded=%u lookups=1024 envelope_frames=%llu\n",
         (unsigned long long)seq.calls,rows,orders,(unsigned)(seq.end_reason==ATARI8_MPT_ENDED_STOP),

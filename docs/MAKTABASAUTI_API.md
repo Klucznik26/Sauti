@@ -418,6 +418,7 @@ ma pierwszeństwo. Działają reset i dokładny seek przez odtwarzanie.
 
 | Opcja MPT | Znaczenie |
 | --- | --- |
+| `mpt.subsong=0..127` | Indeks podutworu od zera w mapie pozycji wykrytych w module MPT/MPD. Wyklucza równoczesne podanie `mpt.start_position`. |
 | `mpt.start_position=0..127` | Jawna pozycja wejścia; domyślnie 0. Nie jest numerem automatycznie wykrytego podutworu. |
 | `mpt.end=strict|track0` | Domyślnie strict. Track0 wybiera skończoną politykę końca ścieżki 0, bez twierdzenia, że oryginalny driver wykonuje tam STOP. |
 | `mpt.call_limit=1..1000000` | Domyślnie 30000 wywołań PLAY. Przekroczenie daje `E_UNSUPPORTED_FEATURE`, nie EOF. |
@@ -426,6 +427,21 @@ ma pierwszeństwo. Działają reset i dokładny seek przez odtwarzanie.
 | `mpt.bass_low`, `mpt.bass_high` | Para tablic o tej samej długości 1–256 bajtów, jako tekst hex bez separatorów (2 znaki na bajt). Kopiowane przy otwarciu. |
 | `mpt.play_address` | Adres PLAY oryginalnego układu kodu, domyślnie 1283 (`$0503`). INIT wynika jako PLAY + `$6ca` modulo 65536. |
 | `mpt.bass_low_address`, `mpt.bass_high_address` | Adresy tablic dla czasowania indeksowanych odczytów, domyślnie 2502/2565 (`$09c6/$0a05`). |
+
+Od 2026-12-17 `get_tag` dla MPT/MPD zwraca `mpt.songs` (liczbę
+wykrytych wejść), `mpt.start_position` (pozycję początkową ścieżki)
+i `mpt.subsong` (indeks tego wejścia). Pozycja podana ręcznie może leżeć
+wewnątrz podutworu. Wtedy odczyt indeksu zwraca `E_OUT_OF_RANGE`.
+Taki sam błąd daje wybór nieistniejącego indeksu w zakresie 0–127.
+Domyślną pozycją przy braku obu opcji pozostaje 0.
+
+Wyszukiwanie analizuje kolejność wzorców i skoki ścieżki 0. Pomija
+samodzielne zatrzymania i cykle złożone wyłącznie ze skoków.
+Dla układów przekraczających 128 pozycji, zerowego tempa lub liczby
+wierszy i brakujących pozycji pozostałych kanałów wykrywanie może
+zwrócić `E_UNSUPPORTED_FEATURE`. Ręczny wybór pozycji korzysta
+z dotychczasowych reguł. Wykrycie wejścia nie wyznacza czasu ani
+końca odtwarzania i nie potwierdza dostępności wszystkich instrumentów.
 
 Wszystkie opcje liczbowe powyżej używają zapisu dziesiętnego. Profil `mpt24`
 zakłada niezmodyfikowany układ kodu; relokacja wymaga odpowiadających adresów.

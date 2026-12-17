@@ -79,6 +79,13 @@ Atari8MptResult atari8_mpt_bind(const Atari8Mpt *module,const Atari8MptBank *ban
 /* Bounded raw track entry. Do not yet interpret the two bytes as effects. */
 Atari8MptResult atari8_mpt_track_entry(const Atari8Mpt *module,unsigned channel,
     unsigned position,uint8_t *pattern,uint8_t *argument);
+/* Structural entry points in track order. This does not measure duration,
+ * validate pattern execution or infer a restart point. Output is atomic. */
+typedef struct {
+    unsigned count;
+    uint8_t positions[128];
+} Atari8MptSongs;
+Atari8MptResult atari8_mpt_songs(const Atari8Mpt *module,Atari8MptSongs *out);
 /* Original CZEST lookup: bank 0..3, pitch wraps to six bits. This is the
  * module's raw frequency byte, not an inferred tuning or a rendered note. */
 Atari8MptResult atari8_mpt_frequency(const Atari8Mpt *module,unsigned bank,

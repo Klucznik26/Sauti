@@ -84,6 +84,8 @@ def main():
     parser.add_argument('--calls', type=int, default=128)
     parser.add_argument('--rate', type=int, default=8000)
     parser.add_argument('--jobs', type=int, default=2)
+    parser.add_argument('--native-subsongs', action='store_true', help='also select every entry by its index through the SDK')
+    parser.add_argument('--instrument-memory', nargs=3, metavar=('RELATIVE_MODULE','ADDRESS','FILE'))
     args = parser.parse_args()
     if not 1 <= args.calls <= 100000 or not 8000 <= args.rate <= 192000 or not 1 <= args.jobs <= 16:
         parser.error('invalid call/rate/job limit')
@@ -93,6 +95,12 @@ def main():
     tools = {name: {'path': str(path.resolve()), 'sha256': digest(path)} for name, path in
              [('probe', args.probe), ('player', args.player), ('labels', args.labels),
               ('asapconv', args.asapconv), ('runner', Path(__file__))]}
+
+    if args.instrument_memory:
+        module, address, image = args.instrument_memory
+        if module not in {str(p.relative_to(args.corpus)) for p in files}:
+            parser.error('instrument memory target absent from corpus')
+        tools['instrument_memory'] = {'module': module, 'address': address, 'sha256': digest(Path(image))}
 
     def check(path):
         record = {'module': str(path.relative_to(args.corpus)), 'sha256': digest(path), 'entries': []}
@@ -111,17 +119,24 @@ def main():
         record['reference_start_positions'] = starts
         env = os.environ.copy()
         env.update(MPT_AUTOMATIC_PLAYER='1', MPT_ENGINE_PCM_REFRESH='1', MPT_ENGINE_PCM_RATE=str(args.rate))
-        for key in ('MPT_AUTOMATIC_SCANLINES', 'MPT_ENGINE_PCM_NTSC', 'MPT_MODE0_STARTUP'):
+        for key in ('MPT_AUTOMATIC_SCANLINES', 'MPT_ENGINE_PCM_NTSC', 'MPT_MODE0_STARTUP', 'MPT_PUBLIC_SUBSONG', 'MPT_PUBLIC_INSTRUMENT_MEMORY'):
             env.pop(key, None)
         for song, start in enumerate(starts):
             command = [str(args.probe.resolve()), str(args.player.resolve()), str(args.labels.resolve()),
                        path.suffix[1:].lower(), str(path.resolve()), str(args.calls), str(start), '--track-end']
+            if args.native_subsongs:
+                env['MPT_PUBLIC_SUBSONG'] = str(song)
+            if args.instrument_memory and record['module'] == module:
+                command.extend(['--instrument-memory', address, str(Path(image).resolve())])
             run = subprocess.run(command, env=env, capture_output=True, text=True)
             text = run.stdout+run.stderr
             pcm = re.findall(r'whole-song MPT/MPD oracle: (\d+) frames', run.stdout)
             control = re.findall(r'control state, calls=(\d+).*stopped=([01]) boundary=([01])', run.stdout)
             good = (not run.returncode and len(pcm) == len(control) == 1 and
                     'original CPU writes/PCM/state, seek/reset' in run.stdout)
+            if good and args.native_subsongs:
+                good = (run.stdout.splitlines().count(f'Native subsong {song}/{len(starts)} start={start}') == 1
+                        and run.stdout.splitlines().count(f'PASS: public subsong PCM frames={pcm[0]}') == 1)
             if good:
                 calls, stopped, boundary = map(int, control[0])
                 good = 0 < calls <= args.calls and (stopped or boundary or calls == args.calls)
@@ -144,7 +159,7 @@ def main():
                'compared_entries': sum(x['status'] == 'compared' for r in records for x in r['entries']),
                'pcm_frames': sum(x.get('frames', 0) for r in records for x in r['entries'])}
     args.report.write_text(json.dumps({'summary': summary, 'calls': args.calls, 'rate': args.rate,
-                                      'tools': tools, 'modules': records}, indent=2)+'\n')
+                                      'native_subsongs': args.native_subsongs, 'tools': tools, 'modules': records}, indent=2)+'\n')
     print(json.dumps(summary), flush=True)
     if summary['verified_modules'] != len(files):
         raise SystemExit(1)

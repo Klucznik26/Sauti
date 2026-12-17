@@ -64,6 +64,18 @@ def main():
             summary = json.loads(report.read_text())['summary']
             assert summary['reference_entries'] == 2
             assert summary['compared_entries'] == (2 if not expected else 0)
+        native = "Native subsong {song}/2 start={song}\nPASS: public subsong PCM frames=123\n"
+        for proof, count in [(native, 2), ('', 0), (native.replace('/2', '/3'), 0),
+                             (native.replace('frames=123', 'frames=122'), 0),
+                             (native.replace('start={song}', 'start=0'), 1)]:
+            probe.write_text('#!/usr/bin/env python3\nimport os\nprint(' + repr(valid+proof) +
+                             '.format(song=os.environ["MPT_PUBLIC_SUBSONG"]))\n')
+            p = subprocess.run([sys.executable, str(runner), str(corpus), str(probe), str(player),
+                                str(player), str(converter), str(report), '--native-subsongs'],
+                               capture_output=True, text=True)
+            assert p.returncode == (0 if count==2 else 1), p.stdout+p.stderr
+            result = json.loads(report.read_text())
+            assert result['native_subsongs'] and result['summary']['compared_entries']==count
     print('PASS: MPT checked single/multiple INIT maps, overlap/mutation/truncation refusal; CLI fails missing PCM evidence and short nonterminal windows')
 
 
