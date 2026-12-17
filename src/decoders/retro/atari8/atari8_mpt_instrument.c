@@ -10,7 +10,7 @@ static Atari8MptResult frequency_tick(Atari8MptFrequency *s,const Atari8Mpt *m,
     if (!env->active) return ATARI8_MPT_OK;
     const uint8_t *p=m->instruments[voice->instrument].data;
     if (!p) return ATARI8_MPT_BAD_FORMAT;
-    size_t available=m->size-(size_t)(p-m->data);
+    size_t available=atari8_mpt_instrument_available(m,voice->instrument);
     if (events&ATARI8_MPT_EVENT_NOTE) {
         if (available<34) return ATARI8_MPT_BAD_FORMAT;
         uint16_t setup=(uint16_t)(p[32]|((unsigned)p[33]<<8));
@@ -62,7 +62,7 @@ static Atari8MptResult instrument_tick(Atari8MptInstrument *s,
         uint8_t filter=ch==0 ? 4u : (ch==1 ? 2u : 0);
         if (frame.envelopes[ch].audctl&filter) {
             const uint8_t *p=s->module->instruments[voice->instrument].data;
-            size_t available=s->module->size-(size_t)(p-s->module->data);
+            size_t available=atari8_mpt_instrument_available(s->module,voice->instrument);
             if (available<=40) return ATARI8_MPT_BAD_FORMAT;
             next.channels[ch+2].frequency=sauti_mpt_filter(&next.channels[ch],s->module->frequency_tables,p[40]);
         }

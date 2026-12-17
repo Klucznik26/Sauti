@@ -374,17 +374,49 @@ używają; pierwsze faktyczne użycie niedostępnego indeksu daje
 `E_UNSUPPORTED_FEATURE`, zachowując wydany poprawny prefiks PCM. Błąd pozostaje
 do resetu lub udanego seeku. `last_error` opisuje błąd; EOF nie jest błędem.
 
+Opcjonalny konstruktor `maktabasauti_mpt_codec_init()` z nagłówka
+`maktabasauti/maktabasauti_mpt.h` tworzy deskryptor do prywatnego rejestru
+aplikacji z jawnym zasobem instrumentów spoza modułu. Nadal obowiązują
+powyższe opcje `mpt.profile`, `mpt.variant`, `mpt.clock` i tablice basu.
+`maktabasauti_mpt_resources_t` ma `struct_size`, `instrument_data`,
+`instrument_size` i fizyczny `instrument_address`. Biblioteka nie
+konstruuje ani nie zgaduje brakującej RAM; aplikacja dostarcza jej
+niemodyfikowalne bajty. Niezerowy wskaźnik zachowuje swój adres i ścieżkę
+czasową nawet wtedy, gdy zawartość instrumentu jest zerowa.
+
+Zakres zasobu musi mieścić się w 64 KiB, omijać $0000–$01FF i
+$D000–$D7FF oraz nie nakładać się na moduł, układ playera
+[PLAY−3, PLAY−3+$920) ani podane tablice basu. Każdy zewnętrzny instrument
+wymaga co najmniej 48 bajtów od swojego adresu. Wskaźniki patternów i
+ścieżek pozostają sprawdzane według poprzednich reguł. Ten profil nie
+obsługuje zawijającego się układu playera lub tablic basu ani automatycznej
+relokacji zewnętrznych zasobów. Błędny opis zasobu daje `E_INVALID_ARGUMENT`,
+niedostępny wskaźnik/kolizja z modułem `E_CORRUPT_DATA`, a kolizja z
+playerem/tablicami `E_UNSUPPORTED_FEATURE`.
+
+Deskryptor, struktura zasobów i bajty muszą żyć dla przyszłych otwarć.
+Każde udane otwarcie kopiuje moduł, bas i zasób; aktywny dekoder nie
+odczytuje ich ponownie podczas reset/seek. Kopia okna jest alokowana
+wyłącznie przy otwarciu tego profilu, w dokładnie podanym rozmiarze.
+Domyślny deskryptor pozostaje ścisły i nie alokuje zewnętrznej pamięci;
+nowy profil wykonuje trzy alokacje zamiast dwóch. Nie zmieniono układów
+istniejących publicznych struktur ani numeru ABI: dodano osobną strukturę i symbol.
+
 Długość jest na razie `UNKNOWN_LENGTH`. Obsługiwany jest STOP drivera oraz
 jawny koniec track0, bez automatycznego wykrywania podutworów/pętli/długości.
 `loop=off` jest dozwolone; `loop=on` zwraca `E_UNSUPPORTED_FEATURE`.
 Seek poza rzeczywistym końcem nie zmienia stanu. Brak wideo DMA, WSYNC i IRQ
 w natywnym harmonogramie; nie jest to dowód zgodności analogowej POKEY.
 
-MD1/D8/D15 i MD2/D8 pozostają prywatnymi komponentami parsera, sekwencera,
-instrumentów i samplerów. Mają testowane odcinki czasowanych zapisów i PCM,
-ale nadal wymagają pełnej integracji INIT/PLAY/IRQ i odtwarzania całych
-utworów. Publiczny adapter ich nie otwiera. Brak banku jest odróżniany jako
-`NEEDS_SAMPLES` w wewnętrznym API. [Macierz wariantów i zakres dalszej pracy](MPT_COMPLETENESS_PLAN.md).
+MD1/D8/D15 i MD2/D8 mają osobne eksperymentalne deskryptory
+`md1-experimental` i `md2-experimental`, tworzone przez
+`maktabasauti_md1_codec_init()` / `maktabasauti_md2_codec_init()` z jawnie
+dostarczonym bankiem i profilem rezydenta. Nie otwiera ich powyższy
+adapter MPT/MPD. Nagłówki `maktabasauti_md1.h` i `maktabasauti_md2.h`
+opisują własność zasobów. Integracja INIT/PLAY/IRQ, rzeczywiste pełne
+utwory i podutwory nadal wymagają dalszego odbioru; nie są ukończone.
+Brak banku daje `NEEDS_SAMPLES` w wewnętrznym API.
+[Macierz wariantów i zakres dalszej pracy](MPT_COMPLETENESS_PLAN.md).
 Zakres rozwoju pozostaje zamknięty do RMT, SAP, LZSS POKEY, VGM POKEY i MPT.
 
 Opcja `rmt.write_timing=staggered` wybiera eksperymentalny rozłożony w czasie zapis rejestrów POKEY; `simultaneous` jest wartością domyślną. Harmonogram oparto na jednym playerze i może poprawić lub pogorszyć zgodność z innymi nagraniami. Wybrane ustawienie jest zachowywane przy przewijaniu.

@@ -67,7 +67,7 @@ static Atari8MptResult note_time(const Atari8Mpt *m,Atari8MptChannel *voice,
     n+=branch(play,0x302,0x34c,!span.data);
     if(!span.data)n+=6u;
     else{
-        size_t available=m->size-(size_t)(span.data-m->data);
+        size_t available=atari8_mpt_instrument_available(m,voice->instrument);
         if(available<=34u)return ATARI8_MPT_BAD_FORMAT;
         n+=2u+indirect(span.address,32)+2u+5u;
         n+=indirect(span.address,32)+2u+4u+5u+2u;

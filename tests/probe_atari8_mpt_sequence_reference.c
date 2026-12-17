@@ -10,6 +10,7 @@
 #include "../src/decoders/retro/atari8/atari8_mpt_control_clock.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_instrument_clock.h"
 #include "../src/decoders/retro/atari8/atari8_machine.h"
+#include "maktabasauti/maktabasauti_mpt.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -107,8 +108,13 @@ static void load_player(Atari8Machine *m,const uint8_t *p,size_t size)
         CHECK(atari8_machine_load(m,(uint16_t)first,p+off,last-first+1)); off+=last-first+1;
     }
 }
+/* CPU resource input comes directly from the CLI, independently of the
+ * parsed native view; a wrong native data/address mapping must be detected. */
+static Atari8MptInstrumentMemory reference_instruments;
 static void load_music(Atari8Machine *m,const Atari8Mpt *module)
 {
+    if(reference_instruments.data)CHECK(atari8_machine_load(m,reference_instruments.address,
+        reference_instruments.data,reference_instruments.size));
     if (!module->padded_tracks) {
         CHECK(atari8_machine_load(m,module->load_address,module->data+6,module->size-6)); return;
     }
@@ -148,8 +154,50 @@ static void native_init_sound(Atari8Machine *m,Atari8MptPcm *audio,
     CHECK(same_core(&audio->core,&m->core)&&!memcmp(&audio->pcm,&m->pcm,sizeof audio->pcm));
     m->observe_pokey_write=NULL;m->observer_context=NULL;
 }
+typedef struct {
+    maktabasauti_mpt_resources_t resources;
+    maktabasauti_codec_t codec;
+    maktabasauti_registry_t *registry;
+    maktabasauti_decoder_t *decoder;
+    maktabasauti_option_t options[13];
+    char text[7][32],bass[2][513];
+} PublicMemory;
+static void open_public_memory(PublicMemory *p,const Atari8Mpt *module,
+    const Atari8MptInstrumentMemory *memory,const Atari8MptBassTable *bass,
+    unsigned start,unsigned count,unsigned rate,unsigned lines,bool ntsc,bool finite)
+{
+    p->resources=(maktabasauti_mpt_resources_t){sizeof p->resources,memory->data,memory->size,memory->address};
+    CHECK(maktabasauti_mpt_codec_init(&p->codec,&p->resources)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_registry_create(NULL,&p->registry)==MAKTABASAUTI_OK&&maktabasauti_registry_add(p->registry,&p->codec)==MAKTABASAUTI_OK);
+    CHECK(bass->count==256);
+    for(unsigned i=0;i<256;++i){snprintf(p->bass[0]+2*i,3,"%02x",bass->low[i]);snprintf(p->bass[1]+2*i,3,"%02x",bass->high[i]);}
+    const maktabasauti_option_t options[]={{"mpt.profile","mpt24"},{"mpt.variant",module->variant==ATARI8_MPT_MPD?"mpd":"mpt"},
+        {"mpt.clock",ntsc?"ntsc":"pal"},{"mpt.bass_low",p->bass[0]},{"mpt.bass_high",p->bass[1]},{"mpt.end",finite?"track0":"strict"}};
+    memcpy(p->options,options,sizeof options);
+    const char *names[]={"mpt.start_position","mpt.call_limit","sample_rate","mpt.fastplay","mpt.play_address","mpt.bass_low_address","mpt.bass_high_address"};
+    const unsigned values[]={start,count,rate,lines,symbols[PLAY],symbols[BASS_LOW],symbols[BASS_HIGH]};
+    for(unsigned i=0;i<7;++i){snprintf(p->text[i],sizeof p->text[i],"%u",values[i]);p->options[6+i]=(maktabasauti_option_t){names[i],p->text[i]};}
+    maktabasauti_open_params_t params={0};params.struct_size=sizeof params;params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.registry=p->registry;params.codec="mpt-experimental";params.options=p->options;params.option_count=13;
+    CHECK(maktabasauti_io_from_memory(module->data,module->size,NULL,&params.io)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_open(&params,&p->decoder)==MAKTABASAUTI_OK);
+}
+static void read_public_memory(PublicMemory *p,size_t frames,const int16_t *expected)
+{
+    int16_t pcm[32768];size_t made;CHECK(frames<=32768);
+    CHECK(maktabasauti_decoder_read(p->decoder,pcm,frames,MAKTABASAUTI_FORMAT_S16,&made)==MAKTABASAUTI_OK&&made==frames);
+    for(size_t i=0;i<made;++i)CHECK(pcm[i]==expected[2*i]);
+}
 int main(int argc,char **argv)
 {
+    Atari8MptInstrumentMemory memory={0};uint8_t *instrument_data=NULL;
+    if(argc>=4 && !strcmp(argv[argc-3],"--instrument-memory")){
+        char *end;unsigned long address=strtoul(argv[argc-2],&end,0);
+        CHECK(*argv[argc-2] && !*end && address<=65535u);
+        instrument_data=read_file(argv[argc-1],&memory.size);
+        memory.data=instrument_data;memory.address=(uint16_t)address;argc-=3;
+        reference_instruments=memory;
+    }
     bool finite=argc>1 && !strcmp(argv[argc-1],"--track-end");
     if (finite) --argc;
     CHECK(argc==6 || argc==7);
@@ -159,7 +207,7 @@ int main(int argc,char **argv)
     Atari8MptVariant variant; CHECK(atari8_mpt_variant(argv[3],&variant)==ATARI8_MPT_OK);
     size_t size,player_size; uint8_t *data=read_file(argv[4],&size),*player=read_file(argv[1],&player_size);
     labels(argv[2]);
-    Atari8Mpt module; CHECK(atari8_mpt_parse(data,size,variant,&module)==ATARI8_MPT_OK);
+    Atari8Mpt module; CHECK(atari8_mpt_parse_instruments(data,size,variant,instrument_data?&memory:NULL,&module)==ATARI8_MPT_OK);
     bool refresh=getenv("MPT_ENGINE_PCM_REFRESH")!=NULL;
     bool mode0=getenv("MPT_MODE0_STARTUP")!=NULL;
     bool combined=mode0 || variant==ATARI8_MPT_MPT || variant==ATARI8_MPT_MPD;
@@ -225,6 +273,11 @@ int main(int argc,char **argv)
     if (combined) {
         CHECK(atari8_mpt_engine_open_mode0(&engine,&module,start,count)==ATARI8_MPT_OK);
         if (finite) CHECK(atari8_mpt_sequence_set_end_policy(&engine.sequence,ATARI8_MPT_END_TRACK0)==ATARI8_MPT_OK);
+    }
+    PublicMemory public_memory={0};int16_t public_tail[17][2],public_first[2];size_t tail_size=0;
+    if(getenv("MPT_PUBLIC_INSTRUMENT_MEMORY")){
+        CHECK(automatic&&instrument_data&&refresh);
+        open_public_memory(&public_memory,&module,&memory,&bass,start,(unsigned)count,rate,scanlines,ntsc,finite);
     }
     PcmTrace pcm_trace={0};uint64_t pcm_frames=0;
     if(combined){m->sink=capture_pcm;m->sink_context=&pcm_trace;}
@@ -333,6 +386,11 @@ int main(int argc,char **argv)
                     !memcmp(&player_state.audio.pcm,&m->pcm,sizeof m->pcm));
                 CHECK(!memcmp(&player_state.engine,&engine,sizeof engine));
                 CHECK(player_state.clock.sample_owner==play_clock.sample_owner);
+                if(public_memory.decoder){
+                    read_public_memory(&public_memory,produced,&pcm_trace.samples[0][0]);
+                    if(!pcm_frames)memcpy(public_first,pcm_trace.samples[0],sizeof public_first);
+                    tail_size=produced<17u?produced:17u;memcpy(public_tail,pcm_trace.samples+produced-tail_size,tail_size*sizeof public_tail[0]);
+                }
                 if(i==0||i==4){
                     Atari8MptPlayer replay=player_state;size_t offset=produced/2;
                     CHECK(atari8_mpt_player_seek(&replay,pcm_frames+offset)==ATARI8_MPT_OK);
@@ -341,11 +399,16 @@ int main(int argc,char **argv)
                     CHECK(n==produced-offset&&!memcmp(whole,pcm_trace.samples+offset,n*sizeof whole[0]));
                     CHECK(same_core(&replay.audio.core,&m->core)&&
                         !memcmp(&replay.audio.pcm,&m->pcm,sizeof m->pcm));
+                    if(public_memory.decoder){
+                        uint64_t position=999;CHECK(maktabasauti_decoder_seek(public_memory.decoder,pcm_frames+offset,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK&&position==pcm_frames+offset);
+                        read_public_memory(&public_memory,produced-offset,&pcm_trace.samples[offset][0]);
+                    }
                     CHECK(atari8_mpt_player_reset(&replay)==ATARI8_MPT_OK&&!replay.position);
                     if(i==0){
                         result=atari8_mpt_player_read(&replay,whole,produced,&n);
                         CHECK(result==ATARI8_MPT_OK&&n==produced&&
                             !memcmp(whole,pcm_trace.samples,n*sizeof whole[0]));
+                        if(public_memory.decoder){CHECK(maktabasauti_decoder_reset(public_memory.decoder)==MAKTABASAUTI_OK);read_public_memory(&public_memory,produced,&pcm_trace.samples[0][0]);}
                     }
                 }
             }
@@ -404,6 +467,17 @@ int main(int argc,char **argv)
         rows+=frame.row_decoded; orders+=frame.pattern_started;
         if (frame.stopped) break;
     }
+    if(public_memory.decoder){
+        int16_t sample;size_t made=999;uint64_t position=999;
+        bool ended=seq.end_reason==ATARI8_MPT_ENDED_STOP||seq.end_reason==ATARI8_MPT_ENDED_TRACK0;
+        CHECK(maktabasauti_decoder_read(public_memory.decoder,&sample,1,MAKTABASAUTI_FORMAT_S16,&made)==(ended?MAKTABASAUTI_EOF:MAKTABASAUTI_E_UNSUPPORTED_FEATURE)&&!made);
+        CHECK(tail_size&&maktabasauti_decoder_seek(public_memory.decoder,pcm_frames-tail_size,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK&&position==pcm_frames-tail_size);
+        read_public_memory(&public_memory,tail_size,&public_tail[0][0]);
+        CHECK(maktabasauti_decoder_reset(public_memory.decoder)==MAKTABASAUTI_OK);
+        CHECK(maktabasauti_decoder_read(public_memory.decoder,&sample,1,MAKTABASAUTI_FORMAT_S16,&made)==MAKTABASAUTI_OK&&made==1&&sample==public_first[0]);
+        maktabasauti_decoder_close(public_memory.decoder);maktabasauti_registry_destroy(public_memory.registry);
+        printf("PASS: public MPT instrument-memory oracle: %llu frames; original CPU PCM, registry, early/late seek, reset, natural EOF or sticky LIMIT recovery\n",(unsigned long long)pcm_frames);
+    }
     printf("PASS: original MPT control state, calls=%llu rows=%u orders=%u stopped=%u boundary=%u sampler=disabled padded=%u lookups=1024 envelope_frames=%llu\n",
         (unsigned long long)seq.calls,rows,orders,(unsigned)(seq.end_reason==ATARI8_MPT_ENDED_STOP),
         (unsigned)(seq.end_reason==ATARI8_MPT_ENDED_TRACK0),(unsigned)module.padded_tracks,(unsigned long long)seq.calls*4u);
@@ -427,5 +501,5 @@ int main(int argc,char **argv)
         (unsigned long long)pcm_frames,rate,ntsc?"NTSC":"PAL");
     if(mode0)printf("PASS: explicit pre-sampler mode-0 %s: %llu calls, %llu exact PCM frames; no sampler INIT or dispatcher claim\n",
         argv[3],(unsigned long long)engine_calls,(unsigned long long)pcm_frames);
-    free(m); free(player); free(data); return 0;
+    free(instrument_data); free(m); free(player); free(data); return 0;
 }

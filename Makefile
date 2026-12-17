@@ -2225,7 +2225,7 @@ test-aac-sbr-qmf-context-select:
 
 # MaktabaSauti public headers: C99 pedantic + C++17, struct layout and ABI constants (docs/MAKTABASAUTI_API.md)
 .PHONY: test-maktabasauti-headers
-test-maktabasauti-headers: include/maktabasauti/maktabasauti_md1.h
+test-maktabasauti-headers: include/maktabasauti/maktabasauti_md1.h include/maktabasauti/maktabasauti_mpt.h
 	@mkdir -p $(OBJDIR)
 	$(CC) -std=c99 -pedantic -Wall -Wextra -Werror -Iinclude -o $(OBJDIR)/test_maktabasauti_headers tests/test_maktabasauti_headers.c
 	./$(OBJDIR)/test_maktabasauti_headers
@@ -2345,7 +2345,7 @@ test-atari8-md1:
 MKS_MD1_SRC := $(addprefix src/decoders/retro/atari8/,atari8_mpt_md1.c atari8_mpt_md1_exec.c atari8_mpt_md1_run.c atari8_mpt_md1_player.c atari8_mpt_md1_play_pcm.c atari8_mpt_md1_stream.c atari8_mpt_md1_stack.c atari8_mpt_md1_resident.c maktabasauti_md1.c)
 MKS_LEGACY_SRC += $(MKS_MPT_SRC) $(MKS_MD2_SRC) $(MKS_MD1_SRC)
 MKS_MPT_ASM := $(addprefix $(OBJDIR)/,sauti_mpt_order.o sauti_mpt_pattern.o sauti_mpt_modulate.o sauti_mpt_envelope.o sauti_atari8_cpu_clocks.o sauti_mpt_relocate.o)
-MKS_MPT_HEADERS := $(wildcard src/decoders/retro/atari8/atari8_mpt*.h) src/decoders/retro/atari8/atari8_cpu_clock.h include/maktabasauti/maktabasauti_md2.h include/maktabasauti/maktabasauti_md1.h
+MKS_MPT_HEADERS := $(wildcard src/decoders/retro/atari8/atari8_mpt*.h) src/decoders/retro/atari8/atari8_cpu_clock.h include/maktabasauti/maktabasauti_md2.h include/maktabasauti/maktabasauti_md1.h include/maktabasauti/maktabasauti_mpt.h
 $(MKS_MPT_ASM): $(OBJDIR)/%.o: src/decoders/retro/atari8/%.asm $(wildcard src/portable/sauti_mpt_*_portable.c) src/portable/sauti_atari8_cpu_clocks_portable.c $(MKS_MPT_HEADERS) | $(OBJDIR)
 	$(call ASM_OBJ,$<)
 MKS_LEGACY_SRC += $(MP3_LAYER3_SRC)

@@ -80,7 +80,7 @@ static Atari8MptResult instrument_clock(const Atari8MptInstrument *before,
         n+=g(play,0xdd9,ch)+3u+g(play,0xddd,ch)+3u+3u+b(play,0x684,0x68c,frame.active);
         if(!frame.active){n+=5u+4u+3u;goto channel_end;}
         Atari8MptSpan span=m->instruments[voice->instrument];const uint8_t *p=span.data;
-        size_t available=m->size-(size_t)(p-m->data);
+        size_t available=atari8_mpt_instrument_available(m,voice->instrument);
         if(available<=35u)return ATARI8_MPT_BAD_FORMAT;
         bool note=(control->flags[ch]&ATARI8_MPT_EVENT_NOTE)!=0;
         Atari8MptFrequency s=before->channels[ch];

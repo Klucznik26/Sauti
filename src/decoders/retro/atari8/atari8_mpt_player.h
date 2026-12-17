@@ -28,6 +28,9 @@ typedef struct {
  * immediately at INIT's return. Later entries lie on a fixed scanline grid;
  * an overlong call skips expired entries, with no reentrancy. STOP drains to
  * RTS; TRACK0 is an explicit finite-end policy, not duration discovery.
+ * Optional immutable instrument memory is borrowed through module; its
+ * physical range must not overlap [PLAY-3, PLAY-3+$920), bass resources or a wrapping
+ * original-driver layout. No implicit zero-filled memory is constructed.
  * No allocation, CPU, video DMA/IRQ, driver bytes, MD1/MD2 or public adapter.
  * State/config/output buffers must be disjoint; failed open/reset/seek leave
  * state unchanged. Zero-initialized storage is not an open player. */

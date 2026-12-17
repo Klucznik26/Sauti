@@ -1,4 +1,4 @@
-#include "maktabasauti/maktabasauti_codec.h"
+#include "maktabasauti/maktabasauti_mpt.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_player.h"
 #include "mpt_sequence_fixture.h"
 #include "atari8_codec_read_contract.h"
@@ -136,8 +136,78 @@ static void public_host(void)
     CHECK(maktabasauti_decoder_read(decoder,again,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK&&got==128&&!memcmp(first+311,again,128*sizeof *again));
     maktabasauti_decoder_close(decoder);maktabasauti_registry_destroy(registry);
 }
+static void external_memory(void)
+{
+    const uint8_t low[]={0x13,0x45,0x79,0xab},high[]={0x12,0x34,0x56,0x78};
+    unsigned cases=0;uint64_t frames=0;
+    for(unsigned variant=0;variant<2;++variant)for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned rate=0;rate<2;++rate){
+        Host h;fixture(&h);h.options[1].value=variant?"mpd":"mpt";h.options[2].value=ntsc?"ntsc":"pal";
+        h.options[3].value=rate?"48000":"8000";
+        Atari8Mpt original,module;CHECK(atari8_mpt_parse(h.bytes,h.size,(Atari8MptVariant)variant,&original)==ATARI8_MPT_OK);
+        uint8_t memory[48];memcpy(memory,original.instruments[0].data,sizeof memory);
+        mpt_put16(h.bytes+8,original.instruments[0].address);
+        uint16_t address=variant?0xffd0:0x90f1;mpt_put16(h.bytes+6,address);
+        Atari8MptInstrumentMemory view={memory,sizeof memory,address};
+        CHECK(atari8_mpt_parse_instruments(h.bytes,h.size,(Atari8MptVariant)variant,&view,&module)==ATARI8_MPT_OK);
+        Atari8MptPlayerConfig config={0};config.module=&module;config.rate=rate?48000:8000;
+        config.call_limit=30000;config.ntsc=ntsc!=0;config.dc_block=config.refresh=true;
+        config.init_address=0xbcd;config.play_address=0x503;config.bass_low_address=0x9c6;config.bass_high_address=0xa05;
+        config.bass=(Atari8MptBassTable){low,high,4};Atari8MptPlayer ref;
+        CHECK(atari8_mpt_player_open(&ref,&config)==ATARI8_MPT_OK);
+        size_t total=0,n;Atari8MptResult r;
+        do{int16_t pcm[257][2];r=atari8_mpt_player_read(&ref,pcm,257,&n);CHECK(total+n<100000);
+            for(size_t j=0;j<n;++j)expected[total+j]=pcm[j][0];
+            total+=n;}while(r==ATARI8_MPT_OK);
+        CHECK(r==ATARI8_MPT_EOF&&total>256);
+        maktabasauti_mpt_resources_t resources={sizeof resources,memory,sizeof memory,address};maktabasauti_codec_t codec;
+        CHECK(maktabasauti_mpt_codec_init(&codec,&resources)==MAKTABASAUTI_OK);
+        maktabasauti_host_t host=host_for(&h);maktabasauti_stream_info_t info;void *state=NULL;
+        CHECK(maktabasauti_mpt_desc.open(&maktabasauti_mpt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA&&!state&&!h.attempts);
+        for(unsigned fail=1;fail<=3;++fail){h.attempts=0;h.fail_on=fail;
+            CHECK(codec.open(&codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_NO_MEMORY&&!state&&h.allocs==h.frees);}
+        h.fail_on=0;h.attempts=0;
+        maktabasauti_registry_t *registry=NULL;CHECK(maktabasauti_registry_create(NULL,&registry)==MAKTABASAUTI_OK);
+        CHECK(maktabasauti_registry_add(registry,&codec)==MAKTABASAUTI_OK);
+        maktabasauti_open_params_t params={0};params.struct_size=sizeof params;params.abi_version=MAKTABASAUTI_ABI_VERSION;
+        params.registry=registry;params.codec="mpt-experimental";params.options=h.options;params.option_count=h.count;
+        CHECK(maktabasauti_io_from_memory(h.bytes,h.size,NULL,&params.io)==MAKTABASAUTI_OK);
+        maktabasauti_decoder_t *decoder=NULL;CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+        CHECK(maktabasauti_decoder_read(decoder,actual,128,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK&&n==128&&!memcmp(actual,expected,128*sizeof *actual));
+        uint64_t position=999;CHECK(maktabasauti_decoder_seek(decoder,total-1,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK&&position==total-1);
+        CHECK(maktabasauti_decoder_read(decoder,actual,2,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK&&n==1&&actual[0]==expected[total-1]);
+        maktabasauti_decoder_close(decoder);maktabasauti_registry_destroy(registry);
+        CHECK(codec.open(&codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK&&h.attempts==3);
+        memset(memory,0,sizeof memory);memset(&resources,0,sizeof resources);memset(h.bytes,0,sizeof h.bytes);
+        size_t at=0;for(;;){maktabasauti_result_t result=codec.read(state,actual+at,257,&n);at+=n;
+            if(result==MAKTABASAUTI_EOF){CHECK(!n);break;}CHECK(result==MAKTABASAUTI_OK&&n&&at+257<100000);}
+        CHECK(at==total&&!memcmp(actual,expected,total*sizeof *actual));
+        CHECK(codec.seek(state,37,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK&&position==37);
+        CHECK(codec.read(state,actual,128,&n)==MAKTABASAUTI_OK&&n==128&&!memcmp(actual,expected+37,128*sizeof *actual));
+        position=999;CHECK(codec.seek(state,total+1,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_E_OUT_OF_RANGE&&position==999);
+        CHECK(codec.read(state,actual,1,&n)==MAKTABASAUTI_OK&&n==1&&actual[0]==expected[165]);
+        CHECK(codec.seek(state,total,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK&&position==total);
+        CHECK(codec.read(state,actual,1,&n)==MAKTABASAUTI_EOF&&!n);
+        CHECK(codec.reset(state)==MAKTABASAUTI_OK&&codec.read(state,actual,128,&n)==MAKTABASAUTI_OK&&n==128&&!memcmp(actual,expected,128*sizeof *actual));
+        codec.close(state);CHECK(h.allocs==h.frees);++cases;frames+=total;
+    }
+    uint8_t bytes[48]={0};maktabasauti_mpt_resources_t good={sizeof good,bytes,48,0x9000};
+    const maktabasauti_mpt_resources_t bad[]={{0,bytes,48,0x9000},{sizeof good,NULL,48,0x9000},
+        {sizeof good,bytes,0,0x9000},{sizeof good,bytes,48,0x1ff},{sizeof good,bytes,48,0xd200},
+        {sizeof good,bytes,49,0xffd0},{sizeof good,bytes,48,0xcff0}};
+    maktabasauti_codec_t out,before;memset(&out,0xa5,sizeof out);before=out;
+    for(unsigned i=0;i<sizeof bad/sizeof bad[0];++i)CHECK(maktabasauti_mpt_codec_init(&out,&bad[i])==MAKTABASAUTI_E_INVALID_ARGUMENT&&!memcmp(&out,&before,sizeof out));
+    CHECK(maktabasauti_mpt_codec_init(NULL,&good)==MAKTABASAUTI_E_INVALID_ARGUMENT);
+    CHECK(maktabasauti_mpt_codec_init(&out,NULL)==MAKTABASAUTI_E_INVALID_ARGUMENT&&!memcmp(&out,&before,sizeof out));
+    Host h;fixture(&h);maktabasauti_host_t host=host_for(&h);maktabasauti_stream_info_t info;void *state=NULL;
+    good.instrument_address=0x4000;CHECK(maktabasauti_mpt_codec_init(&out,&good)==MAKTABASAUTI_OK);
+    CHECK(out.open(&out,&host,NULL,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA&&!state&&!h.attempts);
+    good.instrument_address=0x500;
+    CHECK(out.open(&out,&host,NULL,&info,&state)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE&&!state&&h.allocs==h.frees);
+    printf("PASS: public MPT instrument resources: %u configurations, %llu exact PCM frames; MPT/MPD, PAL/NTSC, two rates, custom registry, owned bytes/reset/seek/EOF, all 3 allocation failures, strict default and collision cleanup\n",cases,(unsigned long long)frames);
+}
 int main(void)
 {
+    external_memory();
     const unsigned rates[]={8000,44100,192000};
     for(unsigned variant=0;variant<2;++variant)for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned i=0;i<3;++i)
         for(unsigned finite=0;finite<2;++finite)playback(variant,ntsc,rates[i],finite!=0);

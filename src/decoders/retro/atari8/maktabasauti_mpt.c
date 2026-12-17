@@ -1,15 +1,22 @@
 /* Native original-MPT-2.4 adapter; no bundled 6502 driver or bass tables. */
-#include "maktabasauti/maktabasauti_codec.h"
+#include "maktabasauti/maktabasauti_mpt.h"
 #include "atari8_mpt_player.h"
 #include <string.h>
 typedef struct {
     const maktabasauti_host_t *host;
-    uint8_t *source,low[256],high[256];
+    uint8_t *source,*instrument_source,low[256],high[256];
     Atari8Mpt module;
     Atari8MptPlayer player;
     uint64_t seek_limit;
     const char *error;
 } MptCodec;
+static bool valid_resources(const maktabasauti_mpt_resources_t *r)
+{
+    if(!r || r->struct_size<sizeof *r || !r->instrument_data || !r->instrument_size ||
+        r->instrument_address<0x200u || r->instrument_size>65536u-r->instrument_address)return false;
+    uint32_t end=(uint32_t)r->instrument_address+(uint32_t)r->instrument_size;
+    return r->instrument_address>=0xd800u || end<=0xd000u;
+}
 static const char *option(const maktabasauti_host_t *h,const char *key)
 {return h->option?h->option(h->user,key):NULL;}
 static bool number(const char *text,unsigned max,unsigned *out)
@@ -52,7 +59,11 @@ static int32_t MAKTABASAUTI_CALL probe(const maktabasauti_codec_t *self,const ui
 static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_codec_t *self,
     const maktabasauti_host_t *host,maktabasauti_reader_t *reader,maktabasauti_stream_info_t *info,void **state)
 {
-    (void)self;if(!state)return MAKTABASAUTI_E_INVALID_ARGUMENT;*state=NULL;
+    if(!state)return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    *state=NULL;
+    if(!self)return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    const maktabasauti_mpt_resources_t *resources=self->user_data;
+    if(resources && !valid_resources(resources))return MAKTABASAUTI_E_INVALID_ARGUMENT;
     if(!host||!host->alloc||!host->free||!host->map||!info)return MAKTABASAUTI_E_INVALID_ARGUMENT;
     const char *profile=option(host,"mpt.profile"),*variant=option(host,"mpt.variant"),*clock=option(host,"mpt.clock");
     if(!profile||!variant||!clock)return MAKTABASAUTI_E_INVALID_ARGUMENT;
@@ -87,14 +98,21 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     const uint8_t *data;size_t size;
     maktabasauti_result_t r=host->map(host->user,reader,&data,&size);
     if(r!=MAKTABASAUTI_OK)return r;
-    Atari8Mpt parsed;Atari8MptResult mr=atari8_mpt_parse(data,size,kind,&parsed);
+    Atari8MptInstrumentMemory memory={0};
+    if(resources)memory=(Atari8MptInstrumentMemory){resources->instrument_data,resources->instrument_size,resources->instrument_address};
+    Atari8Mpt parsed;Atari8MptResult mr=atari8_mpt_parse_instruments(data,size,kind,resources?&memory:NULL,&parsed);
     if(mr!=ATARI8_MPT_OK)return mapped(mr);
     MptCodec *s=host->alloc(host->user,sizeof *s);if(!s)return MAKTABASAUTI_E_NO_MEMORY;
     memset(s,0,sizeof *s);s->host=host;s->seek_limit=(uint64_t)seek_seconds*rate;
     s->source=host->alloc(host->user,size);
     if(!s->source){host->free(host->user,s);return MAKTABASAUTI_E_NO_MEMORY;}
     memcpy(s->source,data,size);memcpy(s->low,low,count);memcpy(s->high,high,count);
-    mr=atari8_mpt_parse(s->source,size,kind,&s->module);
+    if(resources){
+        s->instrument_source=host->alloc(host->user,memory.size);
+        if(!s->instrument_source){host->free(host->user,s->source);host->free(host->user,s);return MAKTABASAUTI_E_NO_MEMORY;}
+        memcpy(s->instrument_source,memory.data,memory.size);memory.data=s->instrument_source;
+    }
+    mr=atari8_mpt_parse_instruments(s->source,size,kind,resources?&memory:NULL,&s->module);
     Atari8MptPlayerConfig config={0};config.module=&s->module;
     config.bass=(Atari8MptBassTable){s->low,s->high,count};
     config.rate=rate;config.start_position=start;config.call_limit=limit;config.ntsc=ntsc;
@@ -102,7 +120,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     config.init_address=(uint16_t)(play+0x6cau);config.bass_low_address=(uint16_t)low_addr;
     config.bass_high_address=(uint16_t)high_addr;config.end_policy=end;config.dc_block=true;config.refresh=true;
     if(mr==ATARI8_MPT_OK)mr=atari8_mpt_player_open(&s->player,&config);
-    if(mr!=ATARI8_MPT_OK){host->free(host->user,s->source);host->free(host->user,s);return mapped(mr);}
+    if(mr!=ATARI8_MPT_OK){if(s->instrument_source)host->free(host->user,s->instrument_source);host->free(host->user,s->source);host->free(host->user,s);return mapped(mr);}
     memset(info,0,sizeof *info);info->struct_size=sizeof *info;info->sample_rate=rate;
     info->channels=1;info->channel_mask=MAKTABASAUTI_LAYOUT_MONO;info->native_format=MAKTABASAUTI_FORMAT_S16;
     info->bits_per_sample=16;info->total_frames=MAKTABASAUTI_UNKNOWN_LENGTH;info->flags=MAKTABASAUTI_STREAM_SEEKABLE;
@@ -140,10 +158,17 @@ static maktabasauti_result_t MAKTABASAUTI_CALL reset_codec(void *state)
 static const char *MAKTABASAUTI_CALL error_codec(const void *state)
 {return state?((const MptCodec *)state)->error:NULL;}
 static void MAKTABASAUTI_CALL close_codec(void *state)
-{MptCodec *s=state;if(s){const maktabasauti_host_t *h=s->host;h->free(h->user,s->source);h->free(h->user,s);}}
+{MptCodec *s=state;if(s){const maktabasauti_host_t *h=s->host;if(s->instrument_source)h->free(h->user,s->instrument_source);h->free(h->user,s->source);h->free(h->user,s);}}
 const maktabasauti_codec_t maktabasauti_mpt_desc={
     sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,"mpt-experimental",
     "Atari MPT/MPD (explicit MPT 2.4 profile, experimental)","maktabasauti_mpt",
     MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL,
     0u,NULL,probe,open_codec,read_codec,seek_codec,reset_codec,NULL,NULL,error_codec,NULL,close_codec,{NULL},{NULL}
 };
+
+maktabasauti_result_t MAKTABASAUTI_CALL maktabasauti_mpt_codec_init(
+    maktabasauti_codec_t *out,const maktabasauti_mpt_resources_t *resources)
+{
+    if(!out || !valid_resources(resources))return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    *out=maktabasauti_mpt_desc;out->user_data=resources;return MAKTABASAUTI_OK;
+}

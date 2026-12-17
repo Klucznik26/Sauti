@@ -5605,3 +5605,116 @@ Artefakty: `build/mpt-corpus-audit/extraction.json`,
 poprawki paddingu oraz `dangling-trace.log/.exit`. Hashe 146 plików
 źródeł i testów pozostały zgodne przez odbiór. Długi odbiór RMT działa
 oddzielnie i nie używa zmienionych tu narzędzi MPT.
+
+## MPT: jawna pamięć instrumentów i własność SDK (2026-12-17)
+
+<span style="color: #006A4E;">ukończone — jawny zasób instrumentów MPT/MPD, publiczny konstruktor z własnością bajtów i porównanie Overmind_8 przez całe 5500-wywołaniowe okno; obie pełne bramki rodzinne przeszły.</span>
+
+Nowa ścieżka rozwiązuje potwierdzony przypadek aktywnego instrumentu
+Overmind_8 poza plikiem bez usuwania jego wskaźnika. Prywatne
+`atari8_mpt_parse_instruments()` przyjmuje dodatkowy, niemodyfikowalny
+`Atari8MptInstrumentMemory`: bajty, rozmiar i fizyczny adres jednego
+ciągłego okna. `atari8_mpt_parse()` nadal używa poprzedniej ścisłej
+walidacji. Jawne okno jest obecnie obsługiwane tylko przez MPT/MPD;
+MD1/MD2 zachowują dotychczasowe kontrakty zasobów.
+
+Niezerowy wskaźnik instrumentu zachowuje fizyczny adres i pozostaje
+obecnym instrumentem nawet przy samych zerowych bajtach. Wspólna funkcja
+sprawdza dostępną końcówkę właściwego bufora; obwiednia, modulacja i oba
+zegary używają jej zamiast odejmowania wskaźników dwóch różnych alokacji.
+Parser nie zmienia bajtów modułu, nie podstawia pustego instrumentu i nie
+konstruuje brakującej RAM. Zewnętrzny instrument nie skraca logicznych
+ścieżek ani widoków obiektów w samym pliku.
+
+Zasób musi być rozłączny z modułem, stroną zerową/stosem oraz I/O
+$D000–$D7FF, mieścić się przed końcem 64 KiB i pokrywać 48 bajtów od
+każdego używanego zewnętrznego wskaźnika. Player dodatkowo odrzuca kolizje
+z oryginalnym układem rezydenta [PLAY−3, PLAY−3+$920) i tablicami basu,
+a także zawijanie ich zakresów. Patterny i ścieżki pozostają ograniczone
+do modułu. To model jawnych, stałych danych instrumentu, nie pełna
+emulacja dynamicznej RAM, stosu, samomodyfikującego drivera lub I/O.
+Relokacja modułu z takimi odwołaniami wymaga osobnego rozwiązania;
+obecne narzędzia relokacji zachowują ścisły parser i odmawiają.
+
+Publiczny `maktabasauti_mpt_codec_init()` i osobny nagłówek
+`maktabasauti/maktabasauti_mpt.h` wprowadzają deskryptor z takimi zasobami
+do prywatnego rejestru aplikacji. Wymaga nadal jawnego profilu MPT 2.4,
+wariantu/zegara i odpowiednich tablic basu. Deskryptor oraz zasoby żyją
+dla przyszłych otwarć. Każdy aktywny dekoder posiada kopię modułu, basu
+i dokładnie podanego okna: nadpisanie wejścia i struktury zasobów po
+open nie zmienia read/reset/seek. Nowy profil wykonuje trzy alokacje;
+wbudowany ścisły deskryptor nadal dwie. Nie ma rezerwacji 64 KiB ani
+automatycznego wyboru/wyzerowania nieznanej pamięci.
+
+Dodano nową strukturę i symbol SDK. Układy istniejących **publicznych**
+struktur i numer ABI są niezmienione; prywatny Atari8Mpt dostał widok
+opcjonalnego okna. Istniejące jądra NASM nadal wykonują sterowanie,
+obwiednie i modulację; nowa logika dotyczy opisu, granic i własności
+buforów, bez mechanicznego przepisywania działającego C do asemblera.
+
+### Odbiór
+
+| Obszar | Wynik |
+| --- | --- |
+| Granice parsera | 8 profili MPT/MPD; ścisły parser/NULL, niezmieniony moduł i zasób, dokładna końcówka 48 bajtów, okno większe i widok przesunięty, alias hostowego bufora z wejściem, błędne wskaźniki i atomowe odmowy zakresów/I/O/kolizji; MD1/MD2 z tym oknem odrzucone |
+| Kolizje playera | Odmowa rezydenta i jego obszaru zapisywalnego, obu tablic basu i zawijających się zakresów bez zmiany stanu wyjściowego |
+| Publiczny właściciel | 8 konfiguracji, 20 283 zgodne ramki PCM: MPT/MPD, PAL/NTSC, 8/48 kHz, prywatny rejestr SDK; zniszczone źródłowe bajty i zasoby po open, reset/seek/EOF, wszystkie 3 odmowy alokacji i sprzątanie błędów konfiguracji |
+| Oryginalny player | 288 konfiguracji, 1 089 441 zgodnych ramek PCM i 144 naturalne STOP; zero/filter/RANDOM, adresy $9000/$90F1/$FFD0, MPT/MPD, PAL/NTSC, raw/refresh, 8/48 kHz, zapisy/cykle/stan i reset/seek |
+| Publiczny SDK przeciw CPU | 144 powyższe konfiguracje z refresh, w tym 72 naturalne STOP; cały PCM, rejestr, wczesny i późny seek, reset, rzeczywisty EOF lub odzyskanie po lepkim limicie |
+| Pełna regresja rodzinna | Dwa pełne przebiegi ASan/UBSan/LSan, kod 0: NASM i PORTABLE=1, z MPT_SEQUENCE_REFERENCE_DIR; obejmują istniejące testy MPT/MPD/MD1/MD2, pamięci/PCM/seek/reset/limitów oraz porównania oryginalnego playera MPT |
+| Publiczne nagłówki | C99 pedantic i C++17, stałe ABI i struct_size, kod 0 |
+
+Liczby macierzy podano na jeden wariant bramki; nie sumuje się powtórzeń
+NASM/portable ani replay na seek/reset. Publiczny MPT zachowuje istniejący
+profil z refresh. Surowe taktowanie jest oddzielną regresją prywatnego
+silnika; nie wprowadzono nowej opcji SDK do jego przełączania.
+
+Wzorzec CPU ładuje zasób **bezpośrednio z argumentów CLI**, niezależnie od
+widoku utworzonego przez parser. Pierwsza kontrola negatywna zamienia
+dostarczone bajty na zera w prywatnym widoku; druga zeruje tylko kopię
+właściciela SDK. Obie zostają wykryte dla niezerowego instrumentu:
+pierwsza na czasie prefiksu sterowania (1917 zamiast 1921 w wybranym
+przypadku raw), druga przez różnicę PCM publicznego SDK przy zgodnym
+prywatnym silniku. Sam test rzeczywistego Overmind_8 z zerową RAM nie
+wykryłby takiego błędu, stąd osobne niezerowe przypadki.
+
+Overmind_8 ma osobny odbiór ASan/UBSan/LSan, PAL/8 kHz, NASM, jawne
+48 zerowych bajtów pod $DBAA: **5500 PLAY, 55 000 uporządkowanych zapisów,
+882 458 ramek PCM**, wszystkie zgodne przez prywatny player i publiczny
+SDK z oryginalnymi instrukcjami na CPU Sauti. To 110,30725 s wyjścia,
+obejmujące deklarowane przez źródłowy SAP TIME 107,84 s, z dodatkowym
+późnym seek/reset i odzyskaniem SDK po limicie. Nie wystąpił STOP ani
+TRACK0: limit pozostaje błędem pracy, nie EOF ani wykrytą długością.
+Źródłowy plik i wskaźnik $DBAA nie są poprawiane ani relokowane.
+
+Poprzedni raport 550/551 pozostaje historycznym wynikiem **bez zasobu**
+i nadal ma kod 1. Nowy odbiór potwierdza dodatkową, jawnie skonfigurowaną
+ścieżkę dla jego jedynej odmowy. Nie przeliczono tego raportu na sukces
+ani nie dodano automatycznego uzupełniania pamięci w domyślnym profilu.
+Wbudowany deskryptor nadal odmawia Overmind_8 bez zasobu aplikacji.
+
+Dalsze ograniczenia: automatyczne profile/zasoby, odkrywanie podutworów,
+pętli i długości, pełne przyjęcie szerszego korpusu MD1/MD2 i zgodność
+sprzętowa POKEY pozostają otwarte. Oryginalny program wykonuje CPU i
+renderer **Sauti**; porównanie nie jest zewnętrznym analogowym wzorcem
+PCM ani pełnym dispatcherem ASAP. Nie zmieniono pozostałych rodzin.
+
+Odtworzenie:
+`MPT_SEQUENCE_REFERENCE_DIR=/katalog/z/playerem ATARI8_MPT_OUT=build/mpt-memory-check sh tests/run_atari8_mpt_tests.sh`;
+wariant przenośny: `PORTABLE=1` i inny ATARI8_MPT_OUT.
+Publiczne nagłówki: `make test-maktabasauti-headers`.
+Dla rzeczywistego przypadku probe przyjmuje końcowe
+`--instrument-memory 0xdbaa zero-instrument.bin`; publiczne porównanie
+wybierają `MPT_PUBLIC_INSTRUMENT_MEMORY=1`, `MPT_AUTOMATIC_PLAYER=1`,
+`MPT_ENGINE_PCM_REFRESH=1`, `MPT_ENGINE_PCM_RATE=8000`. Wartość 5500 jest
+budżetem wywołań, nie deklaracją końca. Profile i player pochodzą z
+przypiętego zewnętrznego ASAP; nie są częścią biblioteki.
+
+Artefakty `build/mpt-instrument-memory-audit/`: `accepted.log/.exit`,
+`portable.log/.exit`, `overmind-sdk-accepted.log/.exit`,
+`negative-zero.log/.exit`, `negative-owned-zero.log/.exit`,
+`headers.log/.exit`, `source-inputs.json`, `reference-inputs.json`,
+`headers-inputs.json`, `tools.json` i `accepted-totals.json`.
+Wyniki są wydzielone od wcześniejszego audytu korpusu. Zgodność hashy
+256 plików wejściowych jest sprawdzana po odbiorze. Długi odbiór RMT
+korzysta z własnych niezmienionych binariów i źródeł.

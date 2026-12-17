@@ -12,7 +12,7 @@ sh tests/run_atari8_mpt_md1_exec_tests.sh
 sh tests/run_atari8_mpt_md2_exec_tests.sh
 sh tests/run_atari8_mpt_md2_run_tests.sh
 
-out=build/mpt-regression
+out=${ATARI8_MPT_OUT:-build/mpt-regression}
 mkdir -p "$out"
 case "${PORTABLE:-0}:$(uname -m)" in
     0:x86_64)
@@ -92,6 +92,10 @@ esac
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     tests/test_atari8_mpt.c src/decoders/retro/atari8/atari8_mpt.c -o "$out/layout"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_instrument_memory.c src/decoders/retro/atari8/atari8_mpt.c -o "$out/instrument-memory"
+"$out/instrument-memory"
 "$out/layout"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
@@ -412,9 +416,13 @@ if [ -n "$init_ref" ]; then
 fi
 sequence_ref=${MPT_SEQUENCE_REFERENCE_DIR:-${MPT_REFERENCE_DIR:-}}
 if [ -n "$sequence_ref" ]; then
-    "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    "$CC" -Iinclude -Isrc/maktabasauti -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
         -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
         tests/probe_atari8_mpt_sequence_reference.c \
+        src/decoders/retro/atari8/maktabasauti_mpt.c \
+        src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c \
+        src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c \
+        src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
         src/decoders/retro/atari8/atari8_mpt_player.c \
         src/decoders/retro/atari8/atari8_mpt.c \
         src/decoders/retro/atari8/atari8_mpt_sequence.c \
@@ -434,6 +442,8 @@ if [ -n "$sequence_ref" ]; then
     "${PYTHON:-python3}" tests/probe_atari8_mpt_mode0_reference.py \
         "$out/reference" "$sequence_ref/mpt.obx" "$sequence_ref/mpt.labels"
     "${PYTHON:-python3}" tests/probe_atari8_mpt_player_reference.py \
+        "$out/reference" "$sequence_ref/mpt.obx" "$sequence_ref/mpt.labels"
+    "${PYTHON:-python3}" tests/probe_atari8_mpt_instrument_memory_reference.py \
         "$out/reference" "$sequence_ref/mpt.obx" "$sequence_ref/mpt.labels"
 fi
 md1_ref=${MPT_MD1_REFERENCE_DIR:-${MPT_REFERENCE_DIR:-}}

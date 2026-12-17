@@ -18,6 +18,12 @@ typedef struct {
     size_t size;
     uint16_t address;
 } Atari8MptSpan;
+/* Explicit immutable guest bytes, not a zero-fill/repair policy. */
+typedef struct {
+    const uint8_t *data;
+    size_t size;
+    uint16_t address;
+} Atari8MptInstrumentMemory;
 typedef struct {
     const uint8_t *data; size_t size;
     Atari8MptVariant variant;
@@ -28,6 +34,7 @@ typedef struct {
     const uint8_t *frequency_tables; /* Four 64-byte lookup banks from the module. */
     Atari8MptSpan tracks[4],instruments[32],patterns[64];
     size_t track_length[4]; /* Logical bytes, excluding historical save padding. */
+    Atari8MptInstrumentMemory instrument_memory; /* Optional borrowed external instrument bytes. */
 } Atari8Mpt;
 typedef struct {
     Atari8MptVariant variant;
@@ -50,6 +57,18 @@ typedef struct {
 Atari8MptResult atari8_mpt_variant(const char *extension,Atari8MptVariant *out);
 Atari8MptResult atari8_mpt_parse(const uint8_t *data,size_t size,
     Atari8MptVariant variant,Atari8Mpt *out);
+/* Opt-in MPT/MPD only. External instrument pointers require >=48 bytes in
+ * this immutable borrowed window. Module bytes/pointers remain unchanged.
+ * Window must exclude zero page/stack, I/O and the complete module image;
+ * the player additionally rejects overlap with its original driver layout.
+ * Pattern/track pointers retain strict validation. No relocation or owner
+ * is supplied for this view: caller keeps module and memory alive through
+ * playback/reset/seek. NULL memory is exactly the legacy strict parser. */
+Atari8MptResult atari8_mpt_parse_instruments(const uint8_t *data,size_t size,
+    Atari8MptVariant variant,const Atari8MptInstrumentMemory *memory,Atari8Mpt *out);
+/* Full readable instrument suffix, not merely its next-pointer span.
+ * Also checks the source view before exposing a byte count. */
+size_t atari8_mpt_instrument_available(const Atari8Mpt *module,unsigned instrument);
 Atari8MptResult atari8_mpt_bank_parse(const uint8_t *data,size_t size,
     Atari8MptVariant variant,Atari8MptBank *out);
 /* D8/D15 are bank components of this family, not new replay families.

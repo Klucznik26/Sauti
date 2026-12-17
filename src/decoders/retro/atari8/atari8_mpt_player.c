@@ -6,6 +6,20 @@ Atari8MptResult atari8_mpt_player_open(Atari8MptPlayer *s,const Atari8MptPlayerC
     if(!s||!config||!config->module||
         (uint16_t)(config->play_address+0x6cau)!=config->init_address)
         return ATARI8_MPT_BAD_FORMAT;
+    const Atari8MptInstrumentMemory *memory=&config->module->instrument_memory;
+    if(memory->data){
+        uint32_t base=config->play_address>=3u?config->play_address-3u:65536u;
+        uint32_t last=base+0x920u;
+        if(last>65536u || (memory->address<last &&
+            (uint32_t)memory->address+memory->size>base))return ATARI8_MPT_UNSUPPORTED;
+        if(config->bass.count>256u)return ATARI8_MPT_BAD_FORMAT;
+        const uint16_t tables[]={config->bass_low_address,config->bass_high_address};
+        for(unsigned i=0;i<2;++i)if(config->bass.count){
+            uint32_t end=(uint32_t)tables[i]+(uint32_t)config->bass.count;
+            if(end>65536u || (memory->address<end &&
+                (uint32_t)memory->address+memory->size>tables[i]))return ATARI8_MPT_UNSUPPORTED;
+        }
+    }
     Atari8MptPlayer next={0};next.config=*config;
     Atari8MptResult r=atari8_mpt_engine_open(&next.engine,config->module,
         config->start_position,config->call_limit);

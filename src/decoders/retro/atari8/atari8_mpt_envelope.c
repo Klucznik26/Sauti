@@ -18,7 +18,7 @@ Atari8MptResult atari8_mpt_envelope_tick(Atari8MptEnvelope *s,
         Atari8MptSpan span=s->module->instruments[voice->instrument];
         if (span.data) {
             instrument=span.data;
-            available=s->module->size-(size_t)(span.data-s->module->data);
+            available=atari8_mpt_instrument_available(s->module,voice->instrument);
         }
     }
     uint8_t flags=(events&ATARI8_MPT_EVENT_NOTE)|(stopped ? SAUTI_MPT_ENVELOPE_STOP : 0);

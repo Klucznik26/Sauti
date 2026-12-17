@@ -26,8 +26,8 @@ Atari8MptResult atari8_mpt_variant(const char *extension,Atari8MptVariant *out)
     return ATARI8_MPT_UNSUPPORTED;
 }
 
-Atari8MptResult atari8_mpt_parse(const uint8_t *p,size_t size,
-    Atari8MptVariant variant,Atari8Mpt *out)
+Atari8MptResult atari8_mpt_parse_instruments(const uint8_t *p,size_t size,
+    Atari8MptVariant variant,const Atari8MptInstrumentMemory *memory,Atari8Mpt *out)
 {
     if (!p || !out || size<0x1d0) return ATARI8_MPT_BAD_FORMAT;
     if (size>128u*1024u) return ATARI8_MPT_LIMIT;
@@ -36,13 +36,27 @@ Atari8MptResult atari8_mpt_parse(const uint8_t *p,size_t size,
     if (!((p[0]==255 && p[1]==255) || (!p[0] && !p[1]))) return ATARI8_MPT_BAD_FORMAT;
     uint32_t base=word(p+2),end=word(p+4);
     if (end<base || base+0x1cau>65535u) return ATARI8_MPT_BAD_FORMAT;
+    if(memory){
+        if(variant!=ATARI8_MPT_MPT && variant!=ATARI8_MPT_MPD)return ATARI8_MPT_UNSUPPORTED;
+        if(!memory->data || !memory->size || memory->address<0x200u ||
+            memory->size>65536u-memory->address)return ATARI8_MPT_BAD_FORMAT;
+        uint32_t last=memory->address+(uint32_t)memory->size;
+        if((memory->address<0xd800u && last>0xd000u) ||
+            (memory->address<=end && last>base))return ATARI8_MPT_BAD_FORMAT;
+    }
     size_t declared=(size_t)(end-base)+7;
     if (size<declared) return ATARI8_MPT_BAD_FORMAT;
     uint32_t addresses[96],first=end+1,track[5];
+    bool external[32]={false};
     for (unsigned i=0;i<96;++i) {
         addresses[i]=word(p+6+2*i);
         if (addresses[i]) {
-            if (addresses[i]<base+0x1ca || addresses[i]>end) return ATARI8_MPT_BAD_FORMAT;
+            if (addresses[i]<base+0x1ca || addresses[i]>end) {
+                if(i>=32 || !memory || addresses[i]<memory->address ||
+                    addresses[i]-memory->address>memory->size ||
+                    memory->size-(addresses[i]-memory->address)<48u)return ATARI8_MPT_BAD_FORMAT;
+                external[i]=true;continue;
+            }
             if (addresses[i]<first) first=addresses[i];
         }
     }
@@ -66,6 +80,7 @@ Atari8MptResult atari8_mpt_parse(const uint8_t *p,size_t size,
     }
     Atari8Mpt next={0};
     next.data=p; next.size=size; next.variant=variant;
+    if(memory)next.instrument_memory=*memory;
     next.load_address=(uint16_t)base; next.end_address=(uint16_t)end;
     next.call_scanlines=variant==ATARI8_MPT_MPD ? 156 : 312;
     next.sample_channels=variant==ATARI8_MPT_MD1 ? 1 : (variant==ATARI8_MPT_MD2 ? 2 : 0);
@@ -79,15 +94,39 @@ Atari8MptResult atari8_mpt_parse(const uint8_t *p,size_t size,
         next.track_length[ch]=track[ch+1]-track[ch];
     }
     for (unsigned i=0;i<96;++i) if (addresses[i]) {
+        if(i<32 && external[i]){
+            size_t offset=addresses[i]-memory->address;
+            next.instruments[i]=(Atari8MptSpan){memory->data+offset,memory->size-offset,(uint16_t)addresses[i]};
+            continue;
+        }
         uint32_t stop=end+1;
         for (unsigned j=0;j<96;++j)
-            if (addresses[j]>addresses[i] && addresses[j]<stop) stop=addresses[j];
+            if (!(j<32 && external[j]) && addresses[j]>addresses[i] && addresses[j]<stop) stop=addresses[j];
         size_t offset=6+addresses[i]-base+bias,count=stop-addresses[i];
         if (offset>size || count>size-offset) return ATARI8_MPT_BAD_FORMAT;
         Atari8MptSpan span={p+offset,count,(uint16_t)addresses[i]};
         if (i<32) next.instruments[i]=span; else next.patterns[i-32]=span;
     }
     *out=next; return ATARI8_MPT_OK;
+}
+
+Atari8MptResult atari8_mpt_parse(const uint8_t *p,size_t size,
+    Atari8MptVariant variant,Atari8Mpt *out)
+{return atari8_mpt_parse_instruments(p,size,variant,NULL,out);}
+
+size_t atari8_mpt_instrument_available(const Atari8Mpt *m,unsigned instrument)
+{
+    if(!m || instrument>=32u || !m->data)return 0;
+    Atari8MptSpan span=m->instruments[instrument];
+    if(!span.data)return 0;
+    const Atari8MptInstrumentMemory *memory=&m->instrument_memory;
+    if(memory->data && span.address>=memory->address){
+        size_t offset=span.address-memory->address;
+        if(offset<memory->size && span.data==memory->data+offset)return memory->size-offset;
+    }
+    uintptr_t source=(uintptr_t)m->data,view=(uintptr_t)span.data;
+    if(view<source || view-source>=m->size)return 0;
+    return m->size-(size_t)(view-source);
 }
 
 Atari8MptResult atari8_mpt_bank_parse(const uint8_t *p,size_t size,

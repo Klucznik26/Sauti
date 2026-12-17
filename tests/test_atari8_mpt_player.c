@@ -10,8 +10,43 @@ static size_t render(Atari8MptPlayer *s,int16_t (*out)[2],size_t chunk,Atari8Mpt
     do{CHECK(total+chunk<=100000);r=atari8_mpt_player_read(s,out+total,chunk,&n);total+=n;}while(r==ATARI8_MPT_OK);
     CHECK(r==expected&&s->position==total);return total;
 }
+static void memory_collisions(void)
+{
+    uint8_t bytes[4096],storage[48]={0};const uint8_t note[]={0x40,6};
+    const uint8_t *patterns[]={note,note,note,note};const size_t sizes[]={2,2,2,2};
+    const uint8_t tracks[4][8]={{0,0,254,0},{1,0,254,0},{2,0,254,0},{3,0,254,0}};
+    size_t size=mpt_sequence_fixture(bytes,patterns,sizes,tracks,1,2);
+    Atari8Mpt original,module;CHECK(atari8_mpt_parse(bytes,size,ATARI8_MPT_MPT,&original)==ATARI8_MPT_OK);
+    mpt_put16(bytes+8,original.instruments[0].address);
+    const unsigned addresses[]={0x200,0x500,0xe00,0x9000};
+    for(unsigned i=0;i<4;++i){
+        mpt_put16(bytes+6,addresses[i]);
+        Atari8MptInstrumentMemory memory={storage,sizeof storage,(uint16_t)addresses[i]};
+        CHECK(atari8_mpt_parse_instruments(bytes,size,ATARI8_MPT_MPT,&memory,&module)==ATARI8_MPT_OK);
+        Atari8MptPlayerConfig config={0};config.module=&module;config.rate=8000;config.call_limit=10;
+        config.init_address=0xbcd;config.play_address=0x503;
+        Atari8MptPlayer out,before;memset(&out,0xa5,sizeof out);before=out;
+        Atari8MptResult expected=i==1||i==2?ATARI8_MPT_UNSUPPORTED:ATARI8_MPT_OK;
+        CHECK(atari8_mpt_player_open(&out,&config)==expected);
+        if(expected!=ATARI8_MPT_OK)CHECK(!memcmp(&out,&before,sizeof out));
+        if(i==3){
+            config.bass=(Atari8MptBassTable){storage,storage,48};
+            config.bass_low_address=0x9000;config.bass_high_address=0xa000;
+            out=before;CHECK(atari8_mpt_player_open(&out,&config)==ATARI8_MPT_UNSUPPORTED&&!memcmp(&out,&before,sizeof out));
+            config.bass_low_address=0xa000;config.bass_high_address=0x9000;
+            CHECK(atari8_mpt_player_open(&out,&config)==ATARI8_MPT_UNSUPPORTED&&!memcmp(&out,&before,sizeof out));
+            config.bass_high_address=0xfff0;
+            CHECK(atari8_mpt_player_open(&out,&config)==ATARI8_MPT_UNSUPPORTED&&!memcmp(&out,&before,sizeof out));
+            config.bass.count=0;
+        }
+        config.play_address=0xff03;config.init_address=(uint16_t)(config.play_address+0x6ca);
+        out=before;CHECK(atari8_mpt_player_open(&out,&config)==ATARI8_MPT_UNSUPPORTED&&!memcmp(&out,&before,sizeof out));
+    }
+    puts("PASS: MPT external instrument view rejects resident/writable driver overlap and wrapping layout atomically; disjoint views remain valid");
+}
 int main(void)
 {
+    memory_collisions();
     uint8_t bytes[4096],tracks[4][8];const uint8_t pattern[]={0x40,10};
     const uint8_t *patterns[4]={pattern,pattern,pattern,pattern};const size_t sizes[4]={2,2,2,2};
     unsigned configs=0;uint64_t frames=0;

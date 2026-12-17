@@ -8589,3 +8589,36 @@ The comparison probe now excludes Core's trailing struct padding while
 checking both declared members. Production decoder code is unchanged.
 See docs/MPT_COMPLETENESS_PLAN.md for scope, reproduction, hashes and the
 remaining memory-model requirement. Artifacts: build/mpt-corpus-audit/.
+
+## Explicit MPT instrument memory and owned SDK resources (2026-12-17)
+
+<span style="color: #006A4E;">Completed: MPT/MPD can use an explicit
+immutable guest-memory window for instruments outside the module. The
+public maktabasauti_mpt_codec_init constructor owns copies after open.</span>
+
+The original physical pointer and its timing remain intact, including
+instruments containing zero bytes. Default parsing/descriptors remain
+strict. Windows exclude module/driver/bass overlap, zero page/stack and
+I/O; each external instrument needs 48 readable bytes. Pattern/track
+pointers retain their previous rules. No implicit RAM or bundled data.
+See include/maktabasauti/maktabasauti_mpt.h for the resource lifetime and
+docs/MAKTABASAUTI_API.md for the public contract. Existing public ABI
+layouts/version are unchanged. MD1/MD2 keep their resource contracts.
+
+Both full MPT family gates pass ASan/UBSan/LeakSanitizer, NASM and portable.
+The external-instrument matrix covers 288 native configurations, including
+144 public refreshed SDK comparisons, 144 natural STOPs and 1,089,441
+exact PCM frames per gate. Original CPU memory is loaded independently
+from CLI bytes. Two negative controls detect substituted zero data in
+the private view and in the SDK-owned copy. C99/C++17 header checks pass.
+
+Overmind_8 separately passes 5,500 PLAYs / 55,000 ordered writes / 882,458
+PCM frames on the native and public SDK paths with ASan/UBSan/LSan,
+PAL/8 kHz, explicitly supplied 48 zero bytes at $DBAA, late seek/reset and
+sticky LIMIT recovery. This is a bounded 110.30725-second window, not a
+natural EOF or external-renderer fidelity claim. Applications must still
+supply the memory; default opening of this file remains strict.
+
+Artifacts: build/mpt-instrument-memory-audit/. Full evidence and remaining
+subsong/duration/default-profile/hardware-fidelity gaps are documented in
+docs/MPT_COMPLETENESS_PLAN.md. Earlier strict corpus reports are retained.
