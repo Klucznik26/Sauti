@@ -5493,3 +5493,115 @@ kodem 0 pod ASan/UBSan/LSan, w tym dotychczasowe MPT/MPD, MD1/MD2,
 wykonawcy, pamięć, PCM, reset/seek, limity i profile legacy. Odbiór
 portable obejmował pełny skrypt rozruchu oraz dodatkowe relokacje
 publicznego profilu, nie ponowne wykonanie całej bramki MPT.
+
+## MPT: rzeczywisty korpus i wszystkie wejścia ASAP (2026-12-17)
+
+<span style="color: #006A4E;">ukończone — powtarzalny audyt pozycji
+startowych i poprawka porównania paddingu w teście. Odbiór korpusu nadal
+zwraca kod 1: Overmind_8 wymaga obsługi pamięci spoza obrazu modułu.</span>
+
+ASAP `466f96690aefeb09e51706b793f62a16f87644f0` rozpoznał w lokalnym ASMA
+457 oryginalnych obrazów MPT, 154 MD1 i 31 MD2. Ten audyt odtwarzania
+obejmuje **tylko 457 MPT**. Obrazy wyeksportowano przez zewnętrzny
+`asapconv`, zachowując ścieżki źródłowych SAP, hashe obu plików i wynik
+konwersji. Wszystkie źródłowe SAP tego podzbioru są PAL/312 scanlines.
+Nie importowano muzyki ani kodu ASAP do biblioteki lub repozytorium.
+
+Oryginalne SAP deklarują razem 478 podutworów (8 plików wielopodutworowych).
+Po osobnej konwersji wyeksportowanych MPT do SAP, ASAP wskazuje jednak
+**551 pozycji startowych**, w tym 68 modułów z więcej niż jedną pozycją.
+Zatem sama lista SONGS oryginalnego SAP nie pokrywa wszystkich wejść
+analizowanych przez ASAP w obrazie natywnym. Nie oznacza to jeszcze
+551 różnych muzycznie utworów ani gotowego odkrywania wejść w Sauti.
+
+Nowy `tests/probe_atari8_mpt_all_subsongs.py` sprawdza każdą taką pozycję.
+Rozpoznaje wyłącznie dwa układy instrukcji INIT emitowane przez przypięty
+writer MPT ASAP: pojedyncze wejście $04F3 i tabela wejść z INIT=$04EF,
+z PLAYER=$0503. Weryfikuje pełny obraz modułu, względne położenie tabeli,
+instrukcje rozruchu, JMP oryginalnego playera, unikalność pozycji 0..127,
+liczbę SONGS, brak nakładających się segmentów i niepowtarzalność tagów.
+Nie zgaduje map nieznanych wrapperów. Historyczny nienormalizowany zapis,
+którego obrazu nie można potwierdzić, pozostaje niezweryfikowany.
+Podstawa układu wrapperów: zewnętrzny `asap.c`, funkcje
+`ASAPWriter_WriteExecutableHeaderForSongPos`, `ASAPWriter_WriteMptInit`
+i `ASAPWriter_WriteMptPlaySong`; parser narzędzia jest niezależny.
+
+Dla każdej pozycji runner uruchamia istniejący
+`probe_atari8_mpt_sequence_reference`: oryginalny player MPT 2.4 na CPU
+Sauti przeciwko natywnemu silnikowi, od INIT, z własnym czasowaniem i
+RANDOM. Porównuje sterowanie, instrumenty, uporządkowane zapisy i cykle,
+PCM, końcowy stan POKEY/integratora oraz reset/seek. Wymaga kodu procesu
+0 i jednoznacznego dowodu liczby wywołań/PCM; krótsze okno bez jawnego
+STOP/granicy TRACK0 jest błędem. Raport zapisuje także odmowy i kończy
+się kodem 1, jeśli choć jeden moduł pozostaje nieporównany.
+
+Wyniki PAL/8 kHz, NASM, -O2, po maksymalnie 128 PLAY na wejście:
+
+| Zakres | Wynik |
+| --- | --- |
+| Pierwsza pozycja każdego z 457 modułów | 456 porównań zgodnych; 1 odmowa parsera |
+| Wszystkie pozycje z potwierdzonych wrapperów | 550/551 zgodnych, 456/457 kompletnie porównanych modułów |
+| Porównane wywołania i PCM wszystkich wejść | 70 400 PLAY, 11 295 350 identycznych ramek PCM |
+| Naturalne zakończenia w tym oknie | 0 STOP, 0 granic TRACK0; wszystkie sukcesy obejmują całe 128 PLAY |
+| Rzeczywiste przypadki pod ASan/UBSan/LSan | Crazy Frog, Orto Puzzle i Das Boot X: 12/12 wejść, 246 444 ramki PCM, kod 0 |
+| Regresja syntetyczna pod ASan/UBSan/LSan | 144 konfiguracje MPT/MPD, PAL/NTSC, raw/refresh, 8/44,1/192 kHz, zwykła/przekroczona siatka; 1 234 570 ramek PCM, 11 004 pominięte terminy, kod 0 |
+
+Nie dodaje się do tych sum ponownych odtworzeń na reset/seek ani osobnego
+pierwszego przebiegu korpusu. Pełny korpus uruchomiono w -O2 bez
+sanitizerów; sanitizery obejmują jawnie wymieniony podzbiór i syntetykę.
+To porównania z oryginalnymi instrukcjami na **CPU/rendererze Sauti**,
+nie bitowa zgodność z osobnym rendererem ASAP. Nie potwierdzają pełnych
+TIME, pętli, długości, naturalnych końców ani domyślnego SDK wszystkich
+podutworów. MD1/MD2 i rzeczywisty korpus MPD pozostają poza tym odbiorem.
+
+Pierwsza próba -O2 ujawniła też wadę testu: `memcmp` całego Atari8Core
+obejmował bajty paddingu po `stereo`. Na tej konfiguracji sizeof(Core)=1012,
+sizeof(Pokey)=504, offset(stereo)=1008, a różnił się bajt 1009.
+Ten sam plik przechodził istniejący wariant -O1/ASan. Teraz porównanie
+sprawdza `stereo` oraz pełne obrazy obu POKEY osobno. Nadal porównuje
+cały integrator i wszystkie ramki PCM; nie wyłącza sprawdzania sprzętu.
+Wszystkie 457 pierwotnych odmów paddingu zachowano oddzielnie od wyników
+po tej poprawce. Kod produkcyjny nie został zmieniony.
+
+### Pozostała luka: Overmind_8
+
+`Composers/Sychowicz_Lukasz/Overmind_8.sap` ładuje moduł $DE00–$EA47
+oraz player $04F3–$0DB2. Wskaźnik instrumentu 31 ma wartość **$DBAA**, poza
+oboma segmentami. To faktycznie używane dane, nie martwy wpis: pattern 0
+zaczyna się od `5F BF 06`, a oryginalny player wybiera instrument 31 na
+kanałach 2 i 3 już w pierwszym dekodowanym wierszu.
+
+Osobna kopia diagnostyczna parsera ignoruje wyłącznie ten jeden wpis
+w metadanych, zachowując wszystkie oryginalne bajty dla CPU. Oryginalny
+CPU raportuje instrument 31/$DBAA na obu kanałach. Native z potraktowaniem
+go jako nieobecny przewiduje 1644 cykle prefiksu sterowania zamiast
+2094 na oryginalnym CPU (z refresh). Diagnostyka kończy się kodem 1;
+nie jest zaliczona do odbioru ani włączona do biblioteki.
+
+Samo pominięcie wskaźnika lub podstawienie pustego instrumentu gubi więc
+również rzeczywistą ścieżkę czasową. Następna implementacja musi rozróżnić
+zerowy wskaźnik od istniejącego instrumentu odczytywanego z pamięci poza
+plikiem, jawnie dostarczyć/odtworzyć odpowiednią pamięć i zachować cykle.
+Dotychczasowa ścisła odmowa parsera pozostaje do czasu takiej implementacji.
+Nie przyjęto ogólnej reguły ignorowania nieprawidłowych wskaźników.
+
+Nowy `test_atari8_mpt_subsong_probe.py`, włączony do bramki MPT, sprawdza
+układy 1/2/32 wejść, zmienione obrazy i instrukcje, duplikaty, nakładanie,
+ucięcia, nieprzedstawialne pozycje oraz status procesu/kompletność dowodu
+PCM. Udawany krótki sukces bez końca jest odrzucany; jawna granica
+skończonego odtwarzania pozostaje dopuszczona. Test przeszedł. Po zmianie
+narzędzi nie powtarzano całej bramki produkcyjnych dekoderów MPT.
+
+Odtworzenie audytu:
+`python3 tests/probe_atari8_mpt_all_subsongs.py KORPUS PROBE PLAYER LABELS ASAPCONV RAPORT.json --calls 128 --rate 8000 --jobs 2`.
+PROBE to bieżące binarium `probe_atari8_mpt_sequence_reference.c`, budowane
+również przez `MPT_SEQUENCE_REFERENCE_DIR=... sh tests/run_atari8_mpt_tests.sh`.
+Szybkie testy narzędzia: `python3 tests/test_atari8_mpt_subsong_probe.py`.
+
+Artefakty: `build/mpt-corpus-audit/extraction.json`,
+`all-entries.json/.log/.exit` (kod 1), `sanitized.json/.log/.exit`,
+`synthetic-sanitized.log/.exit`, `source-inputs.json`,
+`accepted-totals.json`, `prefix/report.json`, zachowane odmowy sprzed
+poprawki paddingu oraz `dangling-trace.log/.exit`. Hashe 146 plików
+źródeł i testów pozostały zgodne przez odbiór. Długi odbiór RMT działa
+oddzielnie i nie używa zmienionych tu narzędzi MPT.

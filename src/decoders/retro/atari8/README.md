@@ -8568,3 +8568,24 @@ code was imported. PCM comparison uses Sauti on two independently built
 wire representations and does not establish external waveform fidelity.
 See docs/RMT_COMPLETENESS_PLAN.md for sources, reproduction and artifacts
 under build/vgm-compact-header-audit/.
+
+## MPT corpus entry audit (2026-12-17)
+
+`tests/probe_atari8_mpt_all_subsongs.py` verifies the two pinned ASAP MPT
+INIT wrappers and runs the original-player comparison at every attested
+entry. It fails on unknown maps, failed playback or incomplete evidence;
+this is an external audit, not native automatic subsong discovery.
+
+The PAL/8 kHz -O2 corpus contains 457 exported MPT images and 551 checked
+entry positions: 550 comparisons pass with 11,295,350 identical PCM frames
+through 128 PLAY calls each. The overall gate returns 1 for Overmind_8:
+its used instrument 31 points outside the loaded module. Treating it as
+absent also changes control timing, so strict refusal remains in place.
+Twelve real entries and the 144-case synthetic MPT/MPD matrix additionally
+pass ASan/UBSan/LeakSanitizer. These are bounded windows on Sauti's CPU and
+renderer, not external waveform or full-song completion evidence.
+
+The comparison probe now excludes Core's trailing struct padding while
+checking both declared members. Production decoder code is unchanged.
+See docs/MPT_COMPLETENESS_PLAN.md for scope, reproduction, hashes and the
+remaining memory-model requirement. Artifacts: build/mpt-corpus-audit/.

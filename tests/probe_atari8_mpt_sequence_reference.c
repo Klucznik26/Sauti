@@ -59,6 +59,10 @@ static void observe_write(void *user,uint64_t cycle,uint16_t address,uint8_t val
     trace->cycles[trace->write_count]=cycle;
     trace->writes[trace->write_count++]=(Atari8MptWrite){address,value};
 }
+/* Whole-struct assignment may leave Core's trailing padding unspecified
+ * at -O2. Compare both declared members; retain the complete POKEY images. */
+static bool same_core(const Atari8Core *a,const Atari8Core *b)
+{ return a->stereo==b->stereo&&!memcmp(a->pokey,b->pokey,sizeof a->pokey); }
 static unsigned word(const uint8_t *p) { return p[0]|(unsigned)p[1]<<8; }
 static uint8_t *read_file(const char *path,size_t *size)
 {
@@ -141,7 +145,7 @@ static void native_init_sound(Atari8Machine *m,Atari8MptPcm *audio,
         plan.writes[i].address==trace.writes[i].address&&!trace.writes[i].value);
     int16_t pcm[512][2];size_t produced;
     CHECK(atari8_mpt_pcm_read(audio,pcm,512,&produced)==ATARI8_MPT_EOF);
-    CHECK(!memcmp(&audio->core,&m->core,sizeof audio->core)&&!memcmp(&audio->pcm,&m->pcm,sizeof audio->pcm));
+    CHECK(same_core(&audio->core,&m->core)&&!memcmp(&audio->pcm,&m->pcm,sizeof audio->pcm));
     m->observe_pokey_write=NULL;m->observer_context=NULL;
 }
 int main(int argc,char **argv)
@@ -214,7 +218,7 @@ int main(int argc,char **argv)
         config.end_policy=finite?ATARI8_MPT_END_TRACK0:ATARI8_MPT_END_STRICT;
         CHECK(atari8_mpt_player_open(&player_state,&config)==ATARI8_MPT_OK);
         CHECK(player_state.next_entry==m->master_cycles);
-        CHECK(!memcmp(&player_state.audio.core,&m->core,sizeof m->core)&&
+        CHECK(same_core(&player_state.audio.core,&m->core)&&
             !memcmp(&player_state.audio.pcm,&m->pcm,sizeof m->pcm));
     }
     Atari8MptEngine engine;
@@ -317,7 +321,7 @@ int main(int argc,char **argv)
             int16_t actual[32768][2];size_t produced=0;
             CHECK(atari8_mpt_pcm_read(&audio,actual,32768,&produced)==ATARI8_MPT_EOF);
             CHECK(produced==pcm_trace.count&&!memcmp(actual,pcm_trace.samples,produced*sizeof actual[0]));
-            CHECK(!memcmp(&audio.core,&m->core,sizeof audio.core)&&!memcmp(&audio.pcm,&m->pcm,sizeof audio.pcm));
+            CHECK(same_core(&audio.core,&m->core)&&!memcmp(&audio.pcm,&m->pcm,sizeof audio.pcm));
             if(automatic){
                 int16_t whole[32768][2];size_t n;
                 CHECK(produced>0);
@@ -325,7 +329,7 @@ int main(int argc,char **argv)
                 CHECK(result==(frame.stopped?ATARI8_MPT_EOF:ATARI8_MPT_OK));
                 CHECK(n==produced&&!memcmp(whole,pcm_trace.samples,n*sizeof whole[0]));
                 CHECK(player_state.position==pcm_frames+n&&player_state.missed_intervals==missed);
-                CHECK(!memcmp(&player_state.audio.core,&m->core,sizeof m->core)&&
+                CHECK(same_core(&player_state.audio.core,&m->core)&&
                     !memcmp(&player_state.audio.pcm,&m->pcm,sizeof m->pcm));
                 CHECK(!memcmp(&player_state.engine,&engine,sizeof engine));
                 CHECK(player_state.clock.sample_owner==play_clock.sample_owner);
@@ -335,7 +339,7 @@ int main(int argc,char **argv)
                     result=atari8_mpt_player_read(&replay,whole,produced-offset,&n);
                     CHECK(result==(frame.stopped?ATARI8_MPT_EOF:ATARI8_MPT_OK));
                     CHECK(n==produced-offset&&!memcmp(whole,pcm_trace.samples+offset,n*sizeof whole[0]));
-                    CHECK(!memcmp(&replay.audio.core,&m->core,sizeof m->core)&&
+                    CHECK(same_core(&replay.audio.core,&m->core)&&
                         !memcmp(&replay.audio.pcm,&m->pcm,sizeof m->pcm));
                     CHECK(atari8_mpt_player_reset(&replay)==ATARI8_MPT_OK&&!replay.position);
                     if(i==0){
