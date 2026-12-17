@@ -17,6 +17,8 @@ src/decoders/retro/atari8/atari8_pokey.c
 src/decoders/retro/atari8/atari8_pcm.c"
 "$CC" $flags tests/test_atari8_vgm.c $common -lm -o "$out/native"
 "$out/native"
+"$CC" $flags tests/test_atari8_vgm_header.c $common -lm -o "$out/header"
+"$out/header"
 "$CC" $flags tests/test_atari8_vgm_extra.c $common -lm -o "$out/extra"
 "$out/extra"
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/test_maktabasauti_vgm_pokey.c \
@@ -27,6 +29,7 @@ src/decoders/retro/atari8/atari8_pcm.c"
 "$CC" $flags tests/test_atari8_vgz.c src/decoders/retro/atari8/atari8_vgz.c "$out/vgz-match.o" -o "$out/vgz"
 "${PYTHON:-python3}" tests/test_atari8_vgz.py "$out/vgz" "$out/host"
 "${PYTHON:-python3}" tests/test_atari8_vgm_nop_vgz.py "$out/host"
+"${PYTHON:-python3}" tests/test_atari8_vgm_compact_header.py "$out/host"
 "$out/host"
 if [ -n "${VGM_LIBVGM_SOURCE_FILE:-}" ]; then
     ATARI8_VGM_EXTRA_REF_OUT="$out/reference" sh tests/run_atari8_vgm_extra_reference.sh

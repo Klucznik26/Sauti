@@ -4172,3 +4172,75 @@ zachowując 58 ukończonych raportów. Ponowne użycie wymaga zgodności
 hashy modułu, binariów i kanonicznego runnera; nieukończone przypadki
 uruchamiane są ponownie, a wcześniejsze logi pozostają zachowane.
 Oryginalny manifest oraz `resumes.jsonl` zapisują obie fazy odbioru.
+
+Dodatkowe wznowienie korpusu RMT (2026-12-17): limit zapisu w `/tmp`
+spowodował dwa komunikaty ASAP `error closing reference.sap` (Radixex
+i Rain Bliss). Zachowano oryginalne raporty, logi i checkpoint.
+Po potwierdzeniu zakończenia poprzedniego procesu wznowiono odbiór
+z dedykowanym TMPDIR na dysku projektu, ponownie wykorzystując 230
+kompletnych wyników ze zgodnymi hashami. Próby bez poprawnej referencji
+są wykonywane ponownie; błąd środowiska nie jest wynikiem zgodności
+dekodera. Stan i przyczyna wznowienia: `active-run.json`,
+`quota-resume.json`, `full-corpus/resumes.jsonl`. Odbiór nadal trwa.
+
+## VGM: częściowe pola i krótki nagłówek POKEY (2026-12-17)
+
+<span style="color: #006A4E;">ukończone — poprawiona interpretacja częściowych pól i publiczna obsługa nagłówka POKEY z danymi od $B3; pełne bramki VGM/VGZ przechodzą dla NASM i portable.</span>
+
+Dotychczasowy parser odrzucał prawidłowy nagłówek z początkiem danych
+$B3, a częściowo obecne czterobajtowe pola traktował w całości jako zero.
+Teraz zachowuje obecne młodsze bajty, uzupełniając zerami tylko brakujące
+starsze bajty. Dotyczy to granicy danych poleceń oraz granicy dodatkowego
+nagłówka: częściowy niezerowy zegar innego układu nie znika już podczas
+walidacji, podobnie jak częściowy wskaźnik dodatkowego nagłówka.
+Publiczne wykrywanie VGM również dopuszcza $B3. To poprawka obecnych
+wersji 1.61/1.70/1.71; nie dodaje wersji ani rodziny formatów.
+
+Podstawa: [specyfikacja VGM 1.71](https://github.com/vgmrips/vgmplay-legacy/blob/master/VGMPlay/vgmspec171.txt),
+reguła zerowania nakładających się bajtów nagłówka, oraz niezależnie
+[libvgm VGMPlayer::ParseHeader](https://github.com/ValleyBell/libvgm/blob/master/player/vgmplayer.cpp),
+który zeruje bufor przed skopiowaniem faktycznie obecnego prefiksu.
+Nie skopiowano kodu referencyjnego. ASAP nie jest referencją dla kontenera
+VGM; w tym etapie właściwą referencją reguły formatu są te źródła.
+
+Dane od $B3 pozwalają zachować trzy młodsze bajty zegara POKEY z pola
+$B0. Brakujący czwarty bajt nie jest pierwszym poleceniem strumienia.
+Dual POKEY wymaga czwartego bajtu zegara z bitem 30, więc obrazy dual
+zaczynają dane najwcześniej pod $B4. Zakres częstotliwości pozostaje
+192000–20000000 Hz; krótki nagłówek reprezentuje tylko jego część
+mieszczącą się w trzech bajtach. ABI i istniejące profile są niezmienione.
+
+Nowy odbiór obejmuje:
+
+| Obszar | Dowód |
+| --- | --- |
+| Częściowe pola | 441 przypadków: trzy wersje, prefiksy 1/2/3 bajtów dziesięciu zegarów innych układów, granice danych i dodatkowego nagłówka, częściowe wskaźniki oraz niezmieniony wynik po odmowie |
+| PCM i czasowanie | 144 konfiguracje, 76 620 ramek PCM: trzy wersje, cztery zegary i częstotliwości wyjściowe, pętle skończone/nieskończone, zgodny stan rdzenia, tick i cykl, seek do początku/środka/końca, EOF i odmowa seek poza końcem |
+| Publiczny adapter i SDK | 165 porównań z niezależnie zbudowanym pełnym nagłówkiem: sześć granic danych, mono/dual, raw VGM, gzip 0/6/9 i dwa połączone człony gzip; poprawione względne wskaźniki GD3/pętli, tytuł, własność PCM, reset/seek/EOF i błędy alokacji |
+| Regresja | Dwa pełne przebiegi ASan/UBSan/LSan, kod 0: NASM i PORTABLE=1; istniejące testy zegarów/głośności, metadanych, pętli, GD3, 145 wektorów gzip i 13 odmów, 24 porównania NOP/VGZ oraz 21 504 przypadki jądra overlap |
+
+165 porównań wynika z 3 × (6 mono + 5 dual) × 5 reprezentacji wejścia.
+Każda para przechodzi istniejący host testowy dla trzech trybów pętli.
+Dostosowano go do wejścia raw: sprawdza rzeczywisty typ kontenera i dwa
+punkty błędu alokacji, zachowując trzy dla VGZ. Starszy host zakładał
+wejście gzip w pierwszym argumencie. Obrazy porównawcze przygotowuje
+Python bez użycia parsera lub normalizatora Sauti.
+
+Kontrola negatywna ze starym parserem odrzuca nową walidację częściowych
+pól; wcześniejszy publiczny probe odrzuca poprawny obraz $B3. Zachowano
+logi tych odmów. Kompilację początkowo zatrzymał limit /tmp, więc końcowe
+bramki używają osobnych TMPDIR na dysku projektu. Pierwsze uruchomienia
+regresji przerwano jawnie przed korektą publicznego probe i kontraktu
+hosta; logi pozostają oddzielone od końcowego odbioru.
+
+Polecenia odtworzenia: `sh tests/run_atari8_vgm_tests.sh` oraz
+`PORTABLE=1 sh tests/run_atari8_vgm_tests.sh` z osobnymi ATARI8_VGM_OUT.
+Artefakty: `build/vgm-compact-header-audit/accepted.log/.exit`,
+`portable.log/.exit`, `before.log`, `before-sdk.log`,
+`negative-probe.log/.exit`, `closure-inputs.json` i zachowane logi przerwanych prób.
+
+To zgodność interpretacji nagłówka oraz równoważność dwóch reprezentacji
+tego samego strumienia przez wspólny renderer Sauti. Nie dowodzi zgodności
+analogowego PCM POKEY z niezależnym emulatorem lub sprzętem. Rdzeń
+POKEY/PCM i pozostałe cztery rodziny pozostają bez zmian. Nie dodano
+jądra obliczeniowego ani mechanicznej konwersji C do asemblera.

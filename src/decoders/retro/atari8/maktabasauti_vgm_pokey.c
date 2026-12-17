@@ -19,7 +19,7 @@ static int32_t MAKTABASAUTI_CALL probe(const maktabasauti_codec_t *self,
     /* Low-confidence gzip candidate: open verifies the inner POKEY header. */
     if(p && n>=4 && p[0]==31 && p[1]==139 && p[2]==8 && !(p[3]&224u)) return 40;
     return p && n>=0xb4 && !memcmp(p,"Vgm ",4) && le32(p+0xb0) &&
-        (uint64_t)le32(p+0x34)+0x34>=0xb4 ? 95 : 0;
+        (uint64_t)le32(p+0x34)+0x34>=0xb3 ? 95 : 0;
 }
 static maktabasauti_result_t mapped(Atari8VgmResult r)
 {

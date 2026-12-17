@@ -345,6 +345,7 @@ static void gzip_file(const char *packed_path,const char *plain_path)
     uint64_t base_length=0;
     for(unsigned mode=0;mode<3;mode++){
         Host packed={0},plain={0};uint8_t *a=load_file(packed_path,&packed.size),*b=load_file(plain_path,&plain.size);
+        bool compressed=packed.size>=2&&a[0]==31&&a[1]==139;
         packed.input=a;plain.input=b;packed.loops=plain.loops=mode==1?"2":mode==2?"infinite":NULL;
         maktabasauti_host_t ah=host_for(&packed),bh=host_for(&plain);
         maktabasauti_stream_info_t ai,bi;void *as=NULL,*bs=NULL;
@@ -352,7 +353,7 @@ static void gzip_file(const char *packed_path,const char *plain_path)
         CHECK(codec->open(codec,&ah,NULL,&ai,&as)==MAKTABASAUTI_OK);
         CHECK(codec->open(codec,&bh,NULL,&bi,&bs)==MAKTABASAUTI_OK);
         CHECK(ai.total_frames==bi.total_frames&&ai.channels==bi.channels&&ai.sample_rate==bi.sample_rate);
-        CHECK(!strcmp(ai.container_name,"vgz")&&!strcmp(bi.container_name,"vgm"));
+        CHECK(!strcmp(ai.container_name,compressed?"vgz":"vgm")&&!strcmp(bi.container_name,"vgm"));
         if(!mode)base_length=ai.total_frames;
         size_t n=(size_t)(mode==2?base_length*3u+128u:ai.total_frames),ch=ai.channels;CHECK(n>256u&&n<65536u);
         int16_t *actual=malloc((n+128u)*ch*sizeof *actual),*expected=malloc((n+128u)*ch*sizeof *expected);CHECK(actual&&expected);
@@ -376,8 +377,9 @@ static void gzip_file(const char *packed_path,const char *plain_path)
         free(a);free(b);free(actual);free(expected);
     }
     Host h={0};uint8_t *data=load_file(packed_path,&h.size);h.input=data;
+    bool compressed=h.size>=2&&data[0]==31&&data[1]==139;
     maktabasauti_host_t host=host_for(&h);maktabasauti_stream_info_t info;
-    for(unsigned fail=1;fail<=3;fail++){
+    for(unsigned fail=1;fail<=(compressed?3u:2u);fail++){
         h.fail_on=fail;h.attempts=0;void *state=NULL;
         CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_NO_MEMORY&&!state&&h.allocs==h.frees);
     }
@@ -387,10 +389,10 @@ static void gzip_file(const char *packed_path,const char *plain_path)
     CHECK(maktabasauti_registry_add(registry,codec)==MAKTABASAUTI_OK);
 #endif
     maktabasauti_open_params_t params={0};params.struct_size=sizeof params;params.abi_version=MAKTABASAUTI_ABI_VERSION;
-    params.registry=registry;params.name_hint="music.vgz";
+    params.registry=registry;params.name_hint=compressed?"music.vgz":"music.vgm";
     CHECK(maktabasauti_io_from_memory(data,h.size,NULL,&params.io)==MAKTABASAUTI_OK);
     maktabasauti_decoder_t *decoder=NULL;CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
-    info.struct_size=sizeof info;CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK&&!strcmp(info.container_name,"vgz"));
+    info.struct_size=sizeof info;CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK&&!strcmp(info.container_name,compressed?"vgz":"vgm"));
     int16_t pcm[256];size_t got;
     CHECK(maktabasauti_decoder_read(decoder,pcm,128,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK&&got==128);
     maktabasauti_decoder_close(decoder);maktabasauti_registry_destroy(registry);free(data);

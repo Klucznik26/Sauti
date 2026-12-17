@@ -6,8 +6,16 @@
 
 static uint32_t le32(const uint8_t *p)
 { return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24; }
+/* Header bytes overlapped by command data or the extra header are zero.
+ * Retain a field's present low bytes even when its high bytes overlap. */
 static uint32_t field(const uint8_t *p,size_t header,size_t offset)
-{ return offset+4<=header ? le32(p+offset) : 0; }
+{
+    if (offset>=header) return 0;
+    size_t count=header-offset; if (count>4) count=4;
+    uint32_t value=0;
+    for (size_t i=0;i<count;++i) value|=(uint32_t)p[offset+i]<<(i*8);
+    return value;
+}
 
 /* Lists have independent offsets relative to their pointer fields. Validate
  * the entire list, including unused chip entries, before reading any entry. */
@@ -111,8 +119,8 @@ Atari8VgmResult atari8_vgm_parse(const uint8_t *p,size_t size,Atari8VgmInfo *out
     uint32_t version=le32(p+8);
     if (version!=0x161 && version!=0x170 && version!=0x171) return ATARI8_VGM_UNSUPPORTED;
     uint64_t end=(uint64_t)le32(p+4)+4, start=(uint64_t)le32(p+0x34)+0x34;
-    if (end>size || start<0xb4 || start>=end) return ATARI8_VGM_BAD_FORMAT;
-    uint32_t clock=le32(p+0xb0);
+    if (end>size || start<0xb3 || start>=end) return ATARI8_VGM_BAD_FORMAT;
+    uint32_t clock=field(p,(size_t)start,0xb0);
     if (clock&0x80000000u) return ATARI8_VGM_UNSUPPORTED;
     bool dual=(clock&0x40000000u)!=0; clock&=0x3fffffffu;
     if (clock<192000 || clock>20000000) return ATARI8_VGM_UNSUPPORTED;

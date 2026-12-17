@@ -8544,3 +8544,27 @@ See `docs/MAKTABASAUTI_API.md` for the option contract and
 Native instruction timing/refresh, IRQ phases and POKEY rendering are not
 claimed bitwise equal to ASAP. TIME remains a declared output boundary,
 including TIME LOOP; `loop=on` restarts the complete selected stream.
+
+## VGM partial header fields (2026-12-17)
+
+<span style="color: #006A4E;">Completed: VGM header fields retain their
+present low bytes and zero only bytes overlapped by command data or the
+extra header. Native parsing and public probing accept mono POKEY data
+starting at $B3; dual POKEY still needs its fourth clock byte.</span>
+
+The supported versions remain 1.61/1.70/1.71. Partially present nonzero
+other-chip clocks and extra-header pointers no longer disappear during
+validation. No public ABI, hardware timing or PCM kernel changed.
+
+Acceptance: 441 boundary cases, 144 native configurations / 76,620 exact
+PCM frames, and 165 compact/full public comparisons (raw, gzip levels 0/6/9
+and concatenated members, mono/dual, loops, GD3, owned input,
+reset/seek/EOF and allocation failures). Both complete VGM/VGZ gates pass
+ASan/UBSan/LeakSanitizer, with NASM and PORTABLE=1. The old parser and the
+old public probe each fail their negative control.
+
+The wire rule follows vgmspec171.txt and libvgm ParseHeader; no reference
+code was imported. PCM comparison uses Sauti on two independently built
+wire representations and does not establish external waveform fidelity.
+See docs/RMT_COMPLETENESS_PLAN.md for sources, reproduction and artifacts
+under build/vgm-compact-header-audit/.
