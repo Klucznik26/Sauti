@@ -4115,3 +4115,60 @@ przez wszystkie trzy ścieżki SDK, reset, seek i deklarowany EOF. Raport:
 `dimos-components-full.json/.log`, kod 0. To dodatkowe dane o poprawnych
 składowych, nie zmiana wyniku ani statusu wcześniejszego połączonego
 wyciągu w podstawowym korpusie.
+
+## RMT Dimos: pełne porównanie z oryginalnym driverem SAP (2026-12-17)
+
+<span style="color: #006A4E;">ukończone — wszystkie trzy wydzielone
+składowe Dimos mają zgodne migawki dziewięciu parametrów POKEY z
+oryginalnym driverem SAP przez pełne zadeklarowane TIME.</span>
+
+`compare_atari8_rmt_registers.py --reference-module ORYGINAL.sap` pozwala
+teraz oddzielić plik wejściowy natywnego RMT od programu uruchamianego
+przez zewnętrzny ASAP. `--song` wybiera podutwór tego oryginalnego SAP;
+bez nowego argumentu pozostaje dotychczasowe porównanie tego samego
+modułu. Plik referencyjny jest przekazywany bez zmian do `asapscan`.
+Kod dekodera i jego profil nie są modyfikowane.
+
+Wykorzystano trzy obrazy z poprzedniego audytu oraz oryginalny SAP
+z INIT=$37E9, PLAYER=$3403 i przypiętym SHA256. Wstępne porównanie
+1000 wierszy na część dało zgodność natywnego RMT, standardowego playera
+ASAP i oryginalnego drivera SAP. Następnie oryginalny driver porównano
+z natywnym RMT przez całe TIME:
+
+| Podutwór oryginalnego SAP | Baza modułu | TIME | Zgodne migawki |
+| --- | --- | ---: | ---: |
+| 0 | $9C00 | 198,954 s | 9920/9920 |
+| 1 | $AA66 | 3,068 s | 153/153 |
+| 2 | $AB97 | 1,925 s | 96/96 |
+
+Łącznie: **10 169 migawek i 91 521 zgodnych wartości**. Liczba migawek
+wynika z ceil(TIME_ms × 1773447 / (312 × 114 × 1000)), dla PAL
+oraz jednego ticku silnika na ramkę w tych modułach. Natywny dump
+uruchomiono pod ASan/UBSan/LSan; zewnętrzny ASAP korzystał z istniejącego
+przypiętego binarium. Bez różnic były AUDF1–4, AUDC1–4 i AUDCTL.
+To migawki na granicach ramek: nie obejmują SKCTL, kolejności i czasu
+zapisów wewnątrz ramki ani przebiegu PCM. Te ograniczenia pozostają
+oddzielne od potwierdzonego odtwarzania danych utworów.
+
+Kontrola negatywna zestawia natywną część 0 z podutworem 1 oryginalnego
+SAP. Obie strony dostarczają 1000 wierszy i natywny dump kończy się kodem
+0, lecz ścisłe porównanie zwraca kod 1 z różnicami rejestrów. Zgodność
+starego interfejsu i jego bramki sprawdzono istniejącym
+`test_atari8_rmt_full_duration_probe.py`: 58 przypadków wrapperów INIT,
+ujemny przypadek ostatniego wiersza i brakujące/odrzucone referencje.
+Nie powtarzano całej bramki RMT po tej zmianie argumentu narzędzia.
+
+Przykład odtworzenia:
+`python3 tests/compare_atari8_rmt_registers.py część1.rmt /ścieżka/asapscan /ścieżka/registers 153 --logical --strict --start-line 0 --song 1 --reference-module Dimos_Quest_Ingame.sap`.
+Wyniki: `build/rmt-dimos-driver-audit/song{0,1,2}-accepted.log`,
+`accepted.json`, `negative-wrong-song.log`, `gate-compatibility.log`
+oraz manifesty hashy. Wcześniejszy połączony wyciąg RMT nadal ma własny
+status odrzucenia konwersji; ten audyt potwierdza trzy rzeczywiste obrazy
+i ich przypisanie do podutworów oryginalnego programu.
+
+Długi odbiór całego korpusu został zakończony przez przerwanie sesji
+narzędziowej. Po sprawdzeniu braku działającego procesu wznowiono go,
+zachowując 58 ukończonych raportów. Ponowne użycie wymaga zgodności
+hashy modułu, binariów i kanonicznego runnera; nieukończone przypadki
+uruchamiane są ponownie, a wcześniejsze logi pozostają zachowane.
+Oryginalny manifest oraz `resumes.jsonl` zapisują obie fazy odbioru.

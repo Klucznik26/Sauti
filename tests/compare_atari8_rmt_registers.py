@@ -18,6 +18,8 @@ def main():
     p.add_argument("--strict", action="store_true", help="fail if any register differs")
     p.add_argument("--start-line", type=int, help="explicit Sauti sequence line")
     p.add_argument("--song", type=int, help="select an ASAP subsong (zero-based)")
+    p.add_argument("--reference-module", type=Path,
+                   help="read the original reference SAP/driver from this file; default is the native module")
     p.add_argument("--auto-start", action="store_true", help="select the adapter's default entry")
     p.add_argument("--logical", action="store_true", help="skip PCM generation when producing register rows")
     args = p.parse_args()
@@ -44,7 +46,7 @@ def main():
     reference_command=[str(args.asapscan.resolve()), "-d"]
     if args.song is not None:
         reference_command.extend(("-s",str(args.song)))
-    reference_command.append(str(args.module))
+    reference_command.append(str(args.reference_module or args.module))
     ref = subprocess.Popen(reference_command,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     reference = [ref.stdout.readline() for _ in lines]
