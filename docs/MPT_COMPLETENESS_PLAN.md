@@ -6029,3 +6029,38 @@ seek do ostatniej próbki, tell oraz LIMIT bez dodatkowej próbki.
 Dla Barymag porównano 74149922 pełne obrazy stosu i 14593 obrazy
 rezydenta. Nie wykonano pełnych okien pod sanitizerami w tym etapie.
 Nie traktujemy LOOP ani końca budżetu jako dowodu rzeczywistej pętli.
+
+## 2026-12-17 — tagi wyboru MD1 i MD2
+
+Deskryptory MD1 i MD2 udostępniają teraz `mpt.songs`, `mpt.subsong`
+i `mpt.start_position` przez istniejący get_tag. Przy otwarciu zapisują
+wyłącznie liczby i informację o dostępności mapy. Wspólny wewnętrzny
+helper `atari8_mpt_selection_tags.h` nie zachowuje wskaźników modułu.
+Odczyt nie alokuje pamięci, nie odtwarza muzyki i nie zmienia pozycji.
+Publiczne struktury ABI i format PCM są niezmienione.
+
+Przy ręcznym starcie wewnątrz utworu tag indeksu zwraca E_OUT_OF_RANGE.
+Gdy mapa jest nieobsługiwana, liczba i indeks dają E_UNSUPPORTED_FEATURE.
+Surowa pozycja nadal jest dostępna. Otwarcie wcześniejszego profilu
+surowej pozycji nie zależy od sukcesu wykrywania. Sprawdzono to dla
+zerowego tempa, które oryginalny licznik interpretuje z zawijaniem.
+Nazwy tagów są identyczne i rozróżniają wielkość liter jak w MPT/MPD.
+
+Testy MD1/D8/D15 i MD2/D8 obejmują wartości dla pierwszego i drugiego
+podutworu, trzy częstotliwości, PAL/NTSC, własność po wyzerowaniu muzyki,
+banku, rezydenta i struktur aplikacji, zbyt krótki bufor, pomiar potrzebnej
+pojemności, NULL, nieznany klucz i niezmienione wyjście przy błędzie.
+Sprawdzono także odczyt przez publiczny dekoder SDK. Pozostawiono pełne
+istniejące porównania PCM, seek/reset/EOF i błędów alokacji adapterów.
+Skrypty odtworzenia to `run_atari8_mpt_md1_exec_tests.sh` i
+`run_atari8_mpt_md2_run_tests.sh`, także z PORTABLE=1. Artefakty odbioru
+adapterów są w `build/md-selection-tags/`. Jest to metadana mapy kolejności,
+a nie dowód długości, naturalnego końca ani odtwarzalności każdego wejścia.
+
+<span style="color: #006A4E;">Cztery końcowe odbiory adapterów MD1/MD2
+przeszły ASan/UBSan/LSan dla NASM i portable, wszystkie z kodem 0.</span>
+Logi mają prefiks `accepted-md`. Wcześniejszy test publicznego SDK
+błędnie zakładał jedno wejście w syntetycznych danych. Tablice zawierają
+kolejny zestaw wzorców za STOP, więc mapa ma dwa wejścia. Poprawiono
+oczekiwanie testu; nie zmieniano przez to algorytmu wykrywania.
+Nie powtarzano pełnych porównań z oryginalnym CPU po tej zmianie tagów.

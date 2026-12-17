@@ -1,3 +1,4 @@
+#include "atari8_mpt_selection_tags.h"
 /* Explicit-resource native MD1 adapter using the existing registry ABI. */
 #include "maktabasauti/maktabasauti_md1.h"
 #include "atari8_mpt_md1_stream.h"
@@ -8,6 +9,7 @@ typedef struct {
     const maktabasauti_host_t *host;
     Atari8MptMd1Stream *stream;
     uint64_t seek_limit;
+    Atari8MptSelectionTags selection;
     const char *error;
     bool allocation_failed;
 } Md1Codec;
@@ -99,6 +101,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     }
     Md1Codec *s=host->alloc(host->user,sizeof *s);if(!s)return MAKTABASAUTI_E_NO_MEMORY;
     memset(s,0,sizeof *s);s->host=host;s->seek_limit=(uint64_t)seek_seconds*rate;
+    s->selection=atari8_mpt_selection_tags(&module,start);
     Atari8MptMd1StreamConfig c={0};c.resident=resources->resident;c.resident_size=resources->resident_size;
     c.initial_low_ram=resources->low_ram;c.call_limit=limit;c.first_play_delay=resources->first_play_delay;
     c.rate=rate;c.start_position=start;c.scanlines=resources->scanlines;c.play_address=resources->play_address;
@@ -140,6 +143,13 @@ static maktabasauti_result_t MAKTABASAUTI_CALL seek_codec(void *state,uint64_t f
 static maktabasauti_result_t MAKTABASAUTI_CALL reset_codec(void *state)
 {Md1Codec *s=state;if(!s)return MAKTABASAUTI_E_INVALID_ARGUMENT;
     Atari8MptResult r=atari8_mpt_md1_stream_reset(s->stream);if(r==ATARI8_MPT_OK)s->error=NULL;return mapped(r);}
+static maktabasauti_result_t MAKTABASAUTI_CALL tag_codec(const void *state,const char *key,
+    char *buffer,size_t cap,size_t *needed)
+{
+    const Md1Codec *s=state;
+    if(!s)return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    return atari8_mpt_selection_tag(&s->selection,key,buffer,cap,needed);
+}
 static const char *MAKTABASAUTI_CALL error_codec(const void *state)
 {return state?((const Md1Codec *)state)->error:NULL;}
 static void MAKTABASAUTI_CALL close_codec(void *state)
@@ -150,6 +160,6 @@ maktabasauti_result_t MAKTABASAUTI_CALL maktabasauti_md1_codec_init(maktabasauti
     const maktabasauti_codec_t descriptor={sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,
         "md1-experimental","Atari MD1 (explicit MPT 2.4 resident/D8/D15, experimental)","maktabasauti_md1",
         MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL,
-        0u,resources,probe,open_codec,read_codec,seek_codec,reset_codec,NULL,NULL,error_codec,NULL,close_codec,{NULL},{NULL}};
+        0u,resources,probe,open_codec,read_codec,seek_codec,reset_codec,NULL,tag_codec,error_codec,NULL,close_codec,{NULL},{NULL}};
     *out=descriptor;return MAKTABASAUTI_OK;
 }

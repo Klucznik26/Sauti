@@ -496,8 +496,13 @@ Od 2026-12-17 oba adaptery przyjmują również `mpt.subsong=0..127`.
 Korzystają z tej samej mapy kolejności co MPT/MPD. Opcja wyklucza
 `mpt.start_position`, a indeks spoza wykrytej mapy daje `E_OUT_OF_RANGE`.
 Wybór dotyczy otwieranego strumienia i obowiązuje także po seek i resecie.
-Bank próbek i zasoby rezydenta pozostają wymagane. Tagi mapy MPT/MPD
-nie są jeszcze dostępne w deskryptorach MD1/MD2.
+Bank próbek i zasoby rezydenta pozostają wymagane. Deskryptory MD1/MD2
+udostępniają także `mpt.songs`, `mpt.subsong` i `mpt.start_position`.
+Wartości są zapamiętane przy otwarciu, bez pożyczonych wskaźników.
+Po ręcznym wejściu wewnątrz utworu tag indeksu zwraca `E_OUT_OF_RANGE`.
+Jeżeli wykrywanie mapy jest nieobsługiwane, tagi liczby i indeksu zwracają
+`E_UNSUPPORTED_FEATURE`, a surowa pozycja pozostaje dostępna. Brak mapy
+nie blokuje wcześniej obsługiwanego otwarcia przez surową pozycję.
 Brak banku daje `NEEDS_SAMPLES` w wewnętrznym API.
 [Macierz wariantów i zakres dalszej pracy](MPT_COMPLETENESS_PLAN.md).
 Zakres rozwoju pozostaje zamknięty do RMT, SAP, LZSS POKEY, VGM POKEY i MPT.

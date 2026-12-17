@@ -70,6 +70,21 @@ static void playback(unsigned ntsc,unsigned rate,bool finite,unsigned format,boo
     atari8_codec_bad_reads(&codec,state);
     /* Open owns all inputs; reset/seek must survive destroying user_data too. */
     memset(f.music,0,sizeof f.music);memset(f.bank,0,sizeof f.bank);memset(f.cold,0,sizeof f.cold);memset(f.low,0,sizeof f.low);memset(&f.resources,0,sizeof f.resources);
+    if(finite){
+        unsigned attempts=f.attempts;
+        const char *keys[]={"mpt.songs","mpt.subsong","mpt.start_position"};
+        const char *values[]={select_song?"2":"1",select_song?"1":"0",select_song?"2":"0"};
+        for(unsigned k=0;k<3;++k){
+            char text[8]="guard";size_t needed=999;
+            CHECK(codec.get_tag(state,keys[k],NULL,0,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL&&needed==2);
+            CHECK(codec.get_tag(state,keys[k],text,1,NULL)==MAKTABASAUTI_E_BUFFER_TOO_SMALL&&!strcmp(text,"guard"));
+            CHECK(codec.get_tag(state,keys[k],text,2,NULL)==MAKTABASAUTI_OK&&!strcmp(text,values[k]));
+        }
+        char guard[8]="guard";size_t needed=999;
+        CHECK(codec.get_tag(state,"unknown",guard,sizeof guard,&needed)==MAKTABASAUTI_E_OUT_OF_RANGE&&needed==999&&!strcmp(guard,"guard"));
+        CHECK(codec.get_tag(state,NULL,guard,sizeof guard,&needed)==MAKTABASAUTI_E_INVALID_ARGUMENT&&needed==999);
+        CHECK(f.attempts==attempts);
+    }
     size_t position=0;
     for(;;){maktabasauti_result_t r=codec.read(state,actual+position,37,&n);position+=n;if(r==MAKTABASAUTI_EOF){CHECK(!n);break;}CHECK(r==MAKTABASAUTI_OK&&n);}
     CHECK(position==total&&!memcmp(expected,actual,total*sizeof *actual));
@@ -128,6 +143,10 @@ static void public_host(void)
     maktabasauti_open_params_t p={0};p.struct_size=sizeof p;p.abi_version=MAKTABASAUTI_ABI_VERSION;p.registry=registry;p.codec="md1-experimental";p.options=f.options;p.option_count=f.count;
     CHECK(maktabasauti_io_from_memory(f.music,f.ms,NULL,&p.io)==MAKTABASAUTI_OK);
     maktabasauti_decoder_t *d=NULL,*other=NULL;CHECK(maktabasauti_decoder_open(&p,&d)==MAKTABASAUTI_OK);
+    char tag[8];size_t needed;
+    CHECK(maktabasauti_decoder_get_tag(d,"mpt.start_position",tag,sizeof tag,&needed)==MAKTABASAUTI_OK&&!strcmp(tag,"0"));
+    CHECK(maktabasauti_decoder_get_tag(d,"mpt.subsong",tag,sizeof tag,&needed)==MAKTABASAUTI_OK&&!strcmp(tag,"0"));
+    CHECK(maktabasauti_decoder_get_tag(d,"mpt.songs",tag,sizeof tag,&needed)==MAKTABASAUTI_OK&&!strcmp(tag,"2"));
     CHECK(maktabasauti_io_from_memory(f.music,f.ms,NULL,&p.io)==MAKTABASAUTI_OK&&maktabasauti_decoder_open(&p,&other)==MAKTABASAUTI_OK);
     memset(f.bank,0,sizeof f.bank);memset(f.cold,0,sizeof f.cold);memset(f.low,0,sizeof f.low);memset(&f.resources,0,sizeof f.resources);
     int16_t first[512],again[512];size_t n;CHECK(maktabasauti_decoder_read(d,first,512,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK&&n==512);
@@ -172,10 +191,28 @@ static void startup_guards(void)
     codec.close(state);CHECK(!f.live);
     puts("PASS: public MD1 startup selection: explicit framed resources, default/legacy compatibility, invalid profile refusal and four allocation failures");
 }
+static void tag_guards(void)
+{
+    Fixture f;fixture(&f,true);
+    f.options[f.count++]=(maktabasauti_option_t){"mpt.start_position","1"};
+    maktabasauti_codec_t codec;CHECK(maktabasauti_md1_codec_init(&codec,&f.resources)==MAKTABASAUTI_OK);
+    maktabasauti_host_t h=host(&f);maktabasauti_stream_info_t info;void *state=NULL;
+    CHECK(codec.open(&codec,&h,NULL,&info,&state)==MAKTABASAUTI_OK);
+    char text[8]="guard";size_t needed=999;
+    CHECK(codec.get_tag(state,"mpt.subsong",text,sizeof text,&needed)==MAKTABASAUTI_E_OUT_OF_RANGE&&needed==999&&!strcmp(text,"guard"));
+    CHECK(codec.get_tag(state,"mpt.start_position",text,sizeof text,NULL)==MAKTABASAUTI_OK&&!strcmp(text,"1"));
+    codec.close(state);CHECK(!f.live);
+    f.music[0x1cf]=0; /* Legacy raw tempo wraps; structural map is unavailable. */
+    CHECK(codec.open(&codec,&h,NULL,&info,&state)==MAKTABASAUTI_OK);
+    needed=999;strcpy(text,"guard");
+    CHECK(codec.get_tag(state,"mpt.songs",text,sizeof text,&needed)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE&&needed==999&&!strcmp(text,"guard"));
+    CHECK(codec.get_tag(state,"mpt.start_position",text,sizeof text,NULL)==MAKTABASAUTI_OK&&!strcmp(text,"1"));
+    codec.close(state);CHECK(!f.live);
+}
 int main(void)
 {
     const unsigned rates[]={8000,44100,192000};
     for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned rate=0;rate<3;++rate)for(unsigned finite=0;finite<2;++finite)for(unsigned format=0;format<2;++format)playback(ntsc,rates[rate],finite!=0,format?15:8,false);
     for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned rate=0;rate<3;++rate)for(unsigned format=0;format<2;++format)playback(ntsc,rates[rate],true,format?15:8,true);
-    failures();startup_guards();public_host();puts("PASS: public MD1 adapter/registry: PCM, owned D8/D15/resident/low RAM, STOP/TRACK0, reset/seek/failed seek/EOF, all four allocation failures, limits and independent decoders");return 0;
+    tag_guards();failures();startup_guards();public_host();puts("PASS: public MD1 adapter/registry: PCM, owned D8/D15/resident/low RAM, STOP/TRACK0, reset/seek/failed seek/EOF, all four allocation failures, limits and independent decoders");return 0;
 }
