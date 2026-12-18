@@ -8783,3 +8783,23 @@ This counts 791122728 frames, not a complete PCM render. Full SDK PCM and
 seek/reset/declared EOF also pass for Photographic and Microx 3/4. See
 [the audit](../../../../docs/ATARI8_SAP_AUTO_SERVICE.md) for rate/ceiling
 limits, resumed evidence, source identities and remaining fidelity gaps.
+
+## SAP default follows the format (2026-12-19)
+
+<span style="color: #006A4E;">Completed: absent sap.scheduler now means
+format: D+PLAYER selects service-stack without full-song preflight.</span>
+
+This supersedes the earlier default-standard policy above. Explicit standard,
+frame-restart, service-stack and auto keep their meaning; private native bool
+APIs and the CPU/POKEY/PCM backend are unchanged. Other types retain standard
+or register playback. Unknown TIME is playable; TIME 0 is immediate EOF.
+Runtime errors are not hidden by fallback. No public ABI layout changes.
+
+Full SAP and the final focused suite pass ASan/UBSan/LeakSanitizer, including
+136 configurations / 2622848 first-pass native-reference frames across four
+selections, PAL/NTSC, mono/stereo and 8/44.1/48/192 kHz. All 707 real D+PLAYER
+entries pass SDK default/format selection, prefix PCM and reset with a zero
+preflight ceiling. Full SDK PCM/seek/reset/declared EOF pass Photographic
+default and Microx 3 format / 4 default, plus old explicit probe compatibility.
+This is adapter acceptance, not independent full-corpus waveform fidelity.
+See [the default-selection audit](../../../../docs/ATARI8_SAP_FORMAT_DEFAULT.md).

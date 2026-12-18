@@ -28,7 +28,7 @@ static void tag(maktabasauti_decoder_t *d)
  CHECK(maktabasauti_decoder_get_tag(d,"sap.subsong.selected",text,sizeof text,&needed)==MAKTABASAUTI_OK&&!strcmp(text,"1"));
 }
 static unsigned cases;static uint64_t frames;
-static void playback(bool ntsc,bool stereo,unsigned rate,unsigned ms,bool repeat,bool automatic)
+static void playback(bool ntsc,bool stereo,unsigned rate,unsigned ms,bool repeat,unsigned selection)
 {
  uint8_t input[512];size_t size=fixture(input,'D',true,ntsc,stereo,ms),length=(uint64_t)rate*ms/1000u;
  Output o={calloc(length,sizeof *o.pcm),0,length};CHECK(o.pcm);
@@ -38,9 +38,10 @@ static void playback(bool ntsc,bool stereo,unsigned rate,unsigned ms,bool repeat
  CHECK(result==ATARI8_SAPB_EOF&&o.n==length);free(push);
  maktabasauti_registry_t *registry=NULL;CHECK(maktabasauti_registry_create(NULL,&registry)==MAKTABASAUTI_OK&&maktabasauti_registry_add(registry,&maktabasauti_sap_desc)==MAKTABASAUTI_OK);
  char rate_text[16];snprintf(rate_text,sizeof rate_text,"%u",rate);
- maktabasauti_option_t options[]={{"sample_rate",rate_text},{"sap.scheduler",automatic?"AuTo":"SeRvIcE-StAcK"},{"loop",repeat?"on":"off"}};
+ maktabasauti_option_t options[]={{"sample_rate",rate_text},{"loop",repeat?"on":"off"},
+  {"sap.scheduler",selection==1?"AuTo":selection==2?"FoRmAt":"SeRvIcE-StAcK"}};
  maktabasauti_open_params_t params={0};params.struct_size=sizeof params;params.abi_version=MAKTABASAUTI_ABI_VERSION;
- params.registry=registry;params.options=options;params.option_count=3;
+ params.registry=registry;params.options=options;params.option_count=selection==3?2:3;
  CHECK(maktabasauti_io_from_memory(input,size,NULL,&params.io)==MAKTABASAUTI_OK);
  maktabasauti_decoder_t *decoder=NULL;CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);tag(decoder);
  maktabasauti_stream_info_t info={0};info.struct_size=sizeof info;
@@ -85,6 +86,56 @@ static const char *MAKTABASAUTI_CALL auto_option(void *context,const char *key)
 {return !strcmp(key,"sap.scheduler")?"auto":!strcmp(key,"sap.preflight_limit_ms")?"40":option(context,key);}
 static const char *MAKTABASAUTI_CALL short_auto_option(void *context,const char *key)
 {return !strcmp(key,"sap.preflight_limit_ms")?"39":auto_option(context,key);}
+static const char *MAKTABASAUTI_CALL default_option(void *context,const char *key)
+{(void)context;return !strcmp(key,"sample_rate")?"8000":!strcmp(key,"sap.preflight_limit_ms")?"0":NULL;}
+static const char *MAKTABASAUTI_CALL format_option(void *context,const char *key)
+{return !strcmp(key,"sap.scheduler")?"FoRmAt":default_option(context,key);}
+static const char *MAKTABASAUTI_CALL standard_option(void *context,const char *key)
+{return !strcmp(key,"sap.scheduler")?"standard":default_option(context,key);}
+static void format_guards(void)
+{
+ uint8_t input[512];Host h={0};h.data=input;
+ maktabasauti_host_t host={0};host.struct_size=sizeof host;host.user=&h;host.alloc=allocate;host.realloc=resize;host.free=release;host.map=map;
+ const maktabasauti_codec_t *codec=&maktabasauti_sap_desc;maktabasauti_stream_info_t info;void *state=NULL;
+ for(unsigned selection=0;selection<2;++selection){
+  host.option=selection?format_option:default_option;
+  h.size=fixture(input,'D',true,false,false,40);h.calls=0;
+  CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK&&h.calls==5);
+  char model[24];size_t needed;
+  CHECK(codec->get_tag(state,"sap.scheduler.selected",model,sizeof model,&needed)==MAKTABASAUTI_OK&&!strcmp(model,"service-stack"));
+  codec->close(state);state=NULL;CHECK(!h.live);
+  for(unsigned fail=1;fail<=5;++fail){h.calls=0;h.fail=fail;CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_NO_MEMORY&&!state&&!h.live);}h.fail=0;
+  int16_t pcm[37];size_t count;
+  h.size=fixture(input,'D',true,false,false,0);
+  CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK&&!info.total_frames);
+  CHECK(codec->read(state,pcm,1,&count)==MAKTABASAUTI_EOF&&!count);
+  CHECK(codec->reset(state)==MAKTABASAUTI_OK);
+  CHECK(codec->read(state,pcm,1,&count)==MAKTABASAUTI_EOF&&!count);
+  codec->close(state);state=NULL;CHECK(!h.live);
+  h.size=fixture(input,'D',true,false,false,40);
+  /* Unknown TIME stays playable, unlike bounded offline auto. */
+  for(unsigned k=0;k<2;++k){char *at=strstr((char *)input,"TIME ");CHECK(at);char *end=strstr(at,"\r\n");CHECK(end);size_t pos=(size_t)(at-(char *)input),size=(size_t)(end+2-at);memmove(input+pos,input+pos+size,h.size-pos-size);h.size-=size;}
+  CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK&&info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH);
+  CHECK(codec->read(state,pcm,37,&count)==MAKTABASAUTI_OK&&count==37);
+  CHECK(codec->reset(state)==MAKTABASAUTI_OK);codec->close(state);state=NULL;CHECK(!h.live);
+  /* No CPU preflight at open; actual runtime JAM remains a read error. */
+  h.size=fixture(input,'D',true,false,false,40);const uint8_t pattern[]={8,0x68,0x29,4};bool found=false;
+  for(size_t i=0;i+sizeof pattern<=h.size;++i)if(!memcmp(input+i,pattern,sizeof pattern)){input[i]=2;found=true;break;}
+  CHECK(found&&codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+  CHECK(codec->read(state,pcm,1,&count)==MAKTABASAUTI_E_CORRUPT_DATA&&!count);codec->close(state);state=NULL;CHECK(!h.live);
+ }
+ /* Explicit standard remains the legacy register-snapshot model. */
+ host.option=standard_option;h.size=fixture(input,'D',true,false,false,40);
+ CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+ char model[24];size_t needed;CHECK(codec->get_tag(state,"sap.scheduler.selected",model,sizeof model,&needed)==MAKTABASAUTI_OK&&!strcmp(model,"standard"));
+ int16_t expected[320][2],pcm[320];Output o={expected,0,320};Atari8Sapb *push=malloc(sizeof *push);CHECK(push);
+ CHECK(atari8_sapb_open_mode(push,input,h.size,1,8000,capture,&o,false)==ATARI8_SAPB_OK&&atari8_sapb_enable_declared_eof(push));
+ Atari8SapbResult r;do{r=atari8_sapb_interval(push);}while(r==ATARI8_SAPB_OK);CHECK(r==ATARI8_SAPB_EOF&&o.n==320);
+ size_t count;CHECK(codec->read(state,pcm,320,&count)==MAKTABASAUTI_OK&&count==320);
+ for(size_t i=0;i<count;++i)CHECK(pcm[i]==expected[i][0]);
+ free(push);codec->close(state);CHECK(!h.live);
+ puts("PASS: default/format D: no disposable preflight, five allocation failures, zero/unknown TIME, runtime JAM and explicit standard PCM compatibility");
+}
 static void auto_guards(void)
 {
  uint8_t input[512];Host h={0};h.data=input;h.size=fixture(input,'D',true,false,false,40);
@@ -160,11 +211,11 @@ static void guards(void)
 }
 int main(void)
 {
- guards();auto_guards();const unsigned rates[]={8000,48000,192000};
- for(unsigned automatic=0;automatic<2;++automatic){
-  for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned stereo=0;stereo<2;++stereo)for(unsigned r=0;r<3;++r)for(unsigned repeat=0;repeat<2;++repeat)
-   playback(ntsc!=0,stereo!=0,rates[r],40,repeat!=0,automatic!=0);
-  playback(false,false,8000,10040,false,automatic!=0);playback(true,true,48000,10040,false,automatic!=0);
+ guards();auto_guards();format_guards();const unsigned rates[]={8000,44100,48000,192000};
+ for(unsigned selection=0;selection<4;++selection){
+  for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned stereo=0;stereo<2;++stereo)for(unsigned r=0;r<4;++r)for(unsigned repeat=0;repeat<2;++repeat)
+   playback(ntsc!=0,stereo!=0,rates[r],40,repeat!=0,selection);
+  playback(false,false,8000,10040,false,selection);playback(true,true,48000,10040,false,selection);
  }
  printf("PASS: public SAP-D service-stack: %u configurations, %llu push-reference PCM frames; PAL/NTSC, mono/stereo, inherited I/flags, owned input, registry/tags, subsong, reset/seek/EOF and whole-song repeat\n",cases,(unsigned long long)frames);
  return 0;

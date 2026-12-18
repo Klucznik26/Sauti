@@ -74,7 +74,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL sap_open(const maktabasauti_codec
     const uint8_t *data; size_t size; uint64_t length;
     unsigned rate=48000u, selected=0,seek_seconds=ATARI8_SAP_STREAM_DEFAULT_SEEK_SECONDS;
     unsigned preflight_ms=600000u;
-    int song=-1; bool restart=false,repeat=false,automatic=false,stack_service=false;
+    int song=-1; bool restart=false,repeat=false,automatic=false,stack_service=false,format=true;
     const char *s; SapCodec *codec; Atari8SapbResult r;
     (void)self;
     if (!host || !host->alloc || !host->realloc || !host->free || !host->map || !info || !state) return MAKTABASAUTI_E_INVALID_ARGUMENT;
@@ -90,21 +90,27 @@ static maktabasauti_result_t MAKTABASAUTI_CALL sap_open(const maktabasauti_codec
         s=host->option(host->user,"sap.subsong");
         if (s) { if (!number(s,255u,&selected)) return MAKTABASAUTI_E_INVALID_ARGUMENT; song=(int)selected; }
         s=host->option(host->user,"sap.scheduler");
-        if (s) { if (word_equal(s,"service-stack")) { restart=true; stack_service=true; }
+        if (s) { format=word_equal(s,"format");
+            if (word_equal(s,"service-stack")) { restart=true; stack_service=true; }
             else if (word_equal(s,"frame-restart")) restart=true;
             else if (word_equal(s,"auto")) automatic=true;
-            else if (!word_equal(s,"standard")) return MAKTABASAUTI_E_INVALID_ARGUMENT; }
+            else if (!format && !word_equal(s,"standard")) return MAKTABASAUTI_E_INVALID_ARGUMENT; }
         s=host->option(host->user,"sap.preflight_limit_ms");
         if (s && !number(s,UINT32_MAX,&preflight_ms)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
         s=host->option(host->user,"loop");
         if (s) { if (word_equal(s,"on")) repeat=true; else if (!word_equal(s,"off")) return MAKTABASAUTI_E_INVALID_ARGUMENT; }
     }
-    if (song>=0) {
+    if (song>=0 || format) {
         Atari8SaprInfo ri; Atari8SapbInfo bi;
         if (atari8_sapr_parse(data,size,&ri)==ATARI8_SAPR_OK) {
             if (song>0) return MAKTABASAUTI_E_OUT_OF_RANGE;
-        } else if (atari8_sapb_parse(data,size,&bi)==ATARI8_SAPB_OK && (unsigned)song>=bi.songs)
-            return MAKTABASAUTI_E_OUT_OF_RANGE;
+        } else if (atari8_sapb_parse(data,size,&bi)==ATARI8_SAPB_OK) {
+            if (song>=0 && (unsigned)song>=bi.songs) return MAKTABASAUTI_E_OUT_OF_RANGE;
+            /* TYPE D runs INIT continuously; PLAYER is a periodic service,
+             * not a host subroutine that must finish before INIT resumes.
+             * Choose its ABI without executing/discarding the entire song. */
+            if (format && bi.type=='D' && bi.has_player) { restart=true; stack_service=true; }
+        }
     }
     codec=host->alloc(host->user,sizeof(*codec));
     if (!codec) return MAKTABASAUTI_E_NO_MEMORY;

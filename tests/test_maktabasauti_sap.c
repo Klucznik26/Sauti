@@ -53,7 +53,7 @@ static void direct(bool reg,bool stereo)
     CHECK(maktabasauti_sap_desc.seek(state,info.total_frames+1u,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_E_OUT_OF_RANGE);
     maktabasauti_sap_desc.close(state); CHECK(h.allocs==h.frees);
 }
-static void host_api(bool reg,bool stereo,bool automatic)
+static void host_api(bool reg,bool stereo,unsigned selection)
 {
     uint8_t data[512]; size_t size=fixture(data,reg,stereo),got; int16_t samples[256];
     maktabasauti_io_t io; maktabasauti_open_params_t params={0}; maktabasauti_stream_info_t info={0};
@@ -64,8 +64,8 @@ static void host_api(bool reg,bool stereo,bool automatic)
 #endif
     CHECK(maktabasauti_io_from_memory(data,size,NULL,&io)==MAKTABASAUTI_OK);
     params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION; params.registry=registry; params.io=io;
-    maktabasauti_option_t auto_opts[]={{"sap.scheduler","auto"},{"sap.preflight_limit_ms","100"}};
-    if (automatic) { params.options=auto_opts; params.option_count=2; }
+    maktabasauti_option_t auto_opts[]={{"sap.scheduler",selection==1?"auto":"format"},{"sap.preflight_limit_ms",selection==1?"100":"0"}};
+    if (selection) { params.options=auto_opts; params.option_count=2; }
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
     info.struct_size=sizeof(info); CHECK(maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK && info.channels==(stereo?2u:1u));
     char time_tag[24]; size_t tag_needed;
@@ -197,6 +197,11 @@ static void additional_types(void)
         CHECK(maktabasauti_sap_desc.get_tag(state,"sap.scheduler.selected",mode,sizeof mode,&needed)==MAKTABASAUTI_OK && !strcmp(mode,"standard"));
         CHECK(maktabasauti_sap_desc.read(state,pcm,128,&got)==MAKTABASAUTI_OK && got==128);
         maktabasauti_sap_desc.close(state); CHECK(h.allocs==h.frees);
+        state=NULL;auto_opt.value="format";
+        CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        CHECK(maktabasauti_sap_desc.get_tag(state,"sap.scheduler.selected",mode,sizeof mode,&needed)==MAKTABASAUTI_OK&&!strcmp(mode,"standard"));
+        CHECK(maktabasauti_sap_desc.read(state,pcm,128,&got)==MAKTABASAUTI_OK&&got==128);
+        maktabasauti_sap_desc.close(state);CHECK(h.allocs==h.frees);
     }
 }
 static void host_file(const char *path,bool restart,bool automatic,const char *song)
@@ -774,7 +779,7 @@ int main(int argc,char **argv)
 #ifdef SAP_TEST_DEFAULT
     default_registry();
 #endif
-    for (unsigned r=0;r<2u;++r) for (unsigned s=0;s<2u;++s) { direct(r!=0,s!=0); host_api(r!=0,s!=0,false); host_api(r!=0,s!=0,true); }
+    for (unsigned r=0;r<2u;++r) for (unsigned s=0;s<2u;++s) { direct(r!=0,s!=0);for(unsigned mode=0;mode<3;++mode)host_api(r!=0,s!=0,mode); }
     allocation_failures(false); allocation_failures(true); allocation_seek_failure(); option_validation(false); option_validation(true); additional_types();
     for (unsigned r=0;r<2;++r) for (unsigned st=0;st<2;++st) seek_limit_test(r!=0,st!=0);
     for (unsigned r=0;r<2;++r) for (unsigned st=0;st<2;++st) seek_host_recovery(r!=0,st!=0);

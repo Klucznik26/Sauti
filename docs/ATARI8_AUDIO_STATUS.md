@@ -7,7 +7,7 @@ są eksperymentalne, a wyniki poniżej mają różny zakres dowodu.
 | Rodzina | Dostępna obsługa | Zweryfikowany zakres | Pozostałe ograniczenia |
 | --- | --- | --- | --- |
 | RMT | Publiczne SDK, wykrywanie wejść, jawny TIME, seek/reset, mono/stereo | Pełne okna 1937 wejść w 1533 modułach, 1562083504 ramek porównanych między ścieżkami Sauti. Korpus obejmuje 1534 moduły | Jeden połączony obraz Dimos odrzuca ASAP. Koza ma dodatkowy błędny wpis referencji w danych nazw. Pełny audyt nie porównuje PCM z niezależnym rendererem |
-| SAP | B/C/D/S przez CPU i R przez rejestry, podutwory, metadane TIME, tryby schedulera, seek/reset | Metadane wszystkich 6337 plików i 8349 podutworów zgodne z ASAP. Historyczne CSV zawierają 8339 dodatnich okien wyrenderowanych z niezerowym PCM. Są też testy oryginalnego CPU i rzeczywistych wyjątków SAP-D | Niezerowy wynik CSV nie dowodzi poprawności brzmienia. Standardowy scheduler nie obejmuje wszystkich plików bez jawnego wyboru alternatywy. Serial i część szczegółów POKEY pozostają ograniczone |
+| SAP | B/C/D/S przez CPU i R przez rejestry, podutwory, metadane TIME, tryby schedulera, seek/reset; SDK domyślnie wybiera model według typu | Metadane wszystkich 6337 plików i 8349 podutworów zgodne z ASAP. Historyczne CSV zawierają 8339 dodatnich okien wyrenderowanych z niezerowym PCM. Są też testy oryginalnego CPU i rzeczywistych wyjątków SAP-D | Niezerowy wynik CSV nie dowodzi poprawności brzmienia. Model stosowy dla D z PLAYER poprawia wybór SDK, ale nie rozstrzyga całej zgodności wykonywania i PCM. Serial i część szczegółów POKEY pozostają ograniczone |
 | LZSS POKEY | Mono, current/legacy, presety 8/12/16 i 114 konfigurowalnych układów, buforowanie lub strumieniowanie, seek/reset | Niezależny oryginalny kompresor, pełna macierz pól tokenu i granic. Osiem źródeł SAP/SAP-R, 128 strumieni i 320 przebiegów adapterów | Wymaga jawnego profilu i zegara. Niejednoznaczne ogony -e wymagają dokładnej liczby wierszy. Rzeczywiste zrzuty raz na klatkę nie obejmują zmian wewnątrz niej |
 | VGM POKEY | 1.61/1.70/1.71, mono/dual, niezależne zegary/głośności z extra-header, VGZ, GD3, pętle, seek/reset i tagi czasu | 30 rzeczywistych utworów z 5 paczek, 42 pełne konfiguracje SDK przy 8 kHz, identyczne PCM VGM/VGZ i długości zgodne z libvgm. NASM/portable rozpakowują wszystkie VGZ byte-for-byte z sanitizerami. Własne próby nagłówków i innych częstotliwości pozostają osobne | Pozostałe chipy, DAC i bloki danych są poza zakresem. Rzeczywista migawka obejmuje VGM 1.61 i 8 kHz; nie wszystkie częstotliwości i extra-header. Niezależne PCM różnią się; zgodność brzmienia niezaliczona |
 | MPT/MPD | Natywny profil MPT 2.4, własne dane modułu i tablic, podutwory i tagi, seek/reset, polityka track0 | 551 wejść w 457 modułach MPT przez całe okna TIME, 420847042 ramek PCM przez SDK i oryginalny player na CPU Sauti. MPD ma osobne próby syntetyczne | Korpus MPT sprawdzono w PAL przy 8 kHz. Tablice basu i opcjonalna pamięć instrumentu są jawne. Wykrywanie wejść nie wyznacza automatycznie długości i granic pętli |
@@ -111,3 +111,15 @@ całego PCM oraz porównanie początku z jawnym modelem. Publiczne auto
 przeszło pełne PCM/seek/reset/EOF Photographic i Microx 3/4, a jawne/auto
 52 konfiguracje z sanitizerami. Default nadal oznacza standard; nie
 zaliczono niezależnych próbek całego korpusu ani całego celu.
+
+
+<span style="color: #006A4E;">2026-12-19: publiczny SAP domyślnie wybiera
+model według typu (`format`), bez pełnego preflightu. D z PLAYER używa
+service-stack; jawne standard i auto zachowują poprzednie znaczenie.</span>
+Odbiór obejmuje pełną bramkę SAP z sanitizerami, 136 konfiguracji SDK
+(2622848 ramek natywnego wzorca), wszystkie 707 wejść D+PLAYER przez
+default/format i pełne PCM/cykl życia Photographic oraz Microx 3/4.
+Poprzednie uwagi o standard jako default opisują wcześniejsze etapy.
+[Raport i ograniczenia](ATARI8_SAP_FORMAT_DEFAULT.md) oddzielają wybór
+SDK od niezależnej zgodności brzmienia. Backend i prywatne API bool nie
+zmieniły się; całego celu nie zaliczono.

@@ -16,6 +16,12 @@ obsługiwanych przypadków, ograniczenia i wyniki porównań znajdują się w
 [PROVENANCE](src/decoders/retro/atari8/PROVENANCE.md). Samodzielną regresję RMT
 można uruchomić poleceniem `sh tests/run_atari8_rmt_tests.sh`.
 
+SAP SDK domyślnie wybiera model według typu (`sap.scheduler=format`):
+D z PLAYER używa `service-stack` bez pełnego preflightu podczas otwierania.
+Jawne `standard` zachowuje poprzedni model, a `auto` nadal sprawdza cały TIME.
+Zakres odbioru opisuje [raport SAP](docs/ATARI8_SAP_FORMAT_DEFAULT.md),
+a pozostałe luki pięciu rodzin [stan Atari 8-bit](docs/ATARI8_AUDIO_STATUS.md).
+
 
 **Stage 6: automatic oscilloscope gain and on-screen Peak/RMS meters in ASM.**
 The core remains independent of PipeWire, SDL2, Wayland and operating-system

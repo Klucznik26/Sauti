@@ -1,5 +1,9 @@
 # SAP-D — model stosowy w automatycznym wyborze
 
+Uwaga o późniejszym etapie: poniższy zapis odbioru auto zachowuje stan
+commitu `5c6f9a6c`. [Domyślne format](ATARI8_SAP_FORMAT_DEFAULT.md) później
+zastąpiło standard jako default SDK; jawne auto opisane tutaj nie zmienia się.
+
 Stan: 2026-12-19. Etap rozszerza `sap.scheduler=auto` w publicznym SDK.
 Domyślne `standard` i jawne tryby pozostają bez zmian. **Cały cel pięciu
 rodzin i pełna niezależna zgodność brzmienia pozostają otwarte.**

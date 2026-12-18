@@ -4778,3 +4778,38 @@ Cel pięciu rodzin pozostaje aktywny.
 Szczegóły: [ATARI8_SAP_AUTO_SERVICE.md](ATARI8_SAP_AUTO_SERVICE.md).
 Manifest: `build/sap-auto-service-audit/accepted-evidence.json`,
 SHA-256 `be4dde5716a19d8e3a97f956017a3ba17a0d4d0ddae5574e39230fd4e7a68d3f`.
+
+### 2026-12-19 — domyślny wybór modelu SAP według typu
+
+<span style="color: #006A4E;">Ukończono: publiczny SAP SDK wybiera domyślnie
+service-stack dla D z PLAYER, bez kosztownego preflightu całego TIME.
+Jawne standard/auto oraz prywatne natywne API bool zachowują znaczenie.</span>
+
+Nowa opcja `format` jest równoważna brakowi opcji. B/C/S i D bez PLAYER
+zachowują standard, R odtwarzanie rejestrów. Nie zmieniono backendu,
+CPU, POKEY, struktur ani numeru ABI. Wybór odpowiada regule SAP_D
+`ASAP_Call6502Player` i wcześniej odebranemu modelowi stosowemu Sauti.
+
+Pełna bramka SAP przeszła ASan/UBSan/LeakSanitizer. Publiczna macierz
+obejmuje teraz 136 konfiguracji, 2622848 ramek natywnego wzorca: cztery
+wybory, PAL/NTSC, mono/stereo, 8/44,1/48/192 kHz, repeat, seek/reset,
+checkpoint i EOF. Końcowy osobny przebieg dodaje TIME 0 do kontroli
+pięciu alokacji, braku TIME, błędu CPU w read oraz zgodności jawnego
+standard. Mutant przywracający stary default jest wykrywany.
+
+Wszystkie 707 wejść w 657 rzeczywistych plikach przeszły publiczne
+default/format z limitem preflightu 0: długości, tagi, początkowe PCM
+i reset; po 26159 ramek porównania na wybór. Zestaw i hashe pokrywają
+się z wcześniejszym pełnym preflightem, a backend pozostaje identyczny.
+Nie powtarzano jego 27,47 godzin emulowanego TIME. Pełne SDK/push PCM,
+seek/reset/EOF sprawdzono dla Photographic default / 48 kHz / 7338240,
+Microx 3 format / 8 kHz / 110640 i Microx 4 default / 8 kHz / 256240,
+z dodatkową kontrolą starego jawnego wywołania Microx 3.
+
+To odbiór wyboru i cyklu życia SDK; nie niezależne PCM całego korpusu,
+naturalne zakończenia TIME LOOP ani pełna zgodność sprzętowa. Pozostałe
+rodziny nadal wymagają pracy. Szczegóły:
+[ATARI8_SAP_FORMAT_DEFAULT.md](ATARI8_SAP_FORMAT_DEFAULT.md).
+
+Manifest: `build/sap-format-default-audit/accepted-evidence.json`,
+SHA-256 `bdd977f3777e36ce8a198b95985e4bbeb55903f1b1d235b121b34de8e01cc475`.

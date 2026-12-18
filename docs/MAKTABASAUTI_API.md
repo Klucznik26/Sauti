@@ -257,12 +257,20 @@ lustra rejestru i na drugim POKEY. Nie dodaje transmisji szeregowej ani
 serial IRQ. B/C nadal odrzucają nieobsługiwane bity IRQEN, a zwykła maszyna
 poza profilem SAP zachowuje dotychczasowe ograniczenia SKCTL.
 
-SAP udostępnia `sap.scheduler=standard|frame-restart|service-stack|auto` (domyślnie
-`standard`, wartości bez rozróżniania wielkości liter). `auto` wykonuje przy
+SAP udostępnia `sap.scheduler=format|standard|frame-restart|service-stack|auto`
+(domyślnie `format`, wartości bez rozróżniania wielkości liter).
+`format` wybiera `service-stack` dla TYPE D z PLAYER, `standard` dla B/C/S
+i D bez PLAYER, a R zachowuje odtwarzanie rejestrów (`none`). Wybór wymaga
+wyłącznie parsowania wejścia; nie wykonuje całego utworu podczas otwierania,
+nie wymaga TIME i nie stosuje limitu preflightu. Błędy wykonania są nadal
+zgłaszane przez odczyt. Jawne `standard` zachowuje wcześniejszy model
+snapshotów rejestrów. Zmiana domyślnej polityki dotyczy tylko D z PLAYER;
+może zmienić jego PCM i wynik wykonania względem wcześniejszego defaultu.
+`auto` wykonuje przy
 otwarciu synchroniczny przebieg sprawdzający cały zadeklarowany TIME, bez
 publikowania PCM. `sap.preflight_limit_ms=0..4294967295`, domyślnie 600000,
 ogranicza czas utworu dopuszczony do każdego z maksymalnie dwóch przebiegów;
-nie jest limitem czasu ściennego. B/C/D/S wymagają poprawnego TIME w tym
+nie jest limitem czasu ściennego. W `auto` B/C/D/S wymagają poprawnego TIME w tym
 limicie, inaczej otwarcie zwraca `E_UNSUPPORTED_FEATURE`. Poprawne TIME 0
 jest dozwolone. SAP R pomija sprawdzanie schedulera i limit preflightu.
 W `auto` SAP-D z PLAYER wybiera instrukcyjny `service-stack`, z jednym
@@ -297,7 +305,9 @@ Model stosu jest zgodny z obserwowanym ABI usługi ASAP, lecz pozostawia
 natywne czasowanie instrukcji, refresh, IRQ i renderer POKEY Sauti.
 Nie jest deklaracją zgodności PCM ani pełnego planera zdarzeń ASAP.
 Pełne TIME sprawdza granicę wyjścia zadeklarowaną przez metadane,
-nie naturalny koniec. Domyślne `standard` zachowuje wcześniejsze działanie.
+nie naturalny koniec. [Odbiór domyślnego format](ATARI8_SAP_FORMAT_DEFAULT.md)
+opisuje zakres i ograniczenia zmiany polityki SDK. Prywatne natywne API
+z jawnym argumentem bool zachowują poprzednie zachowanie.
 
 Tagi RMT `rmt.subsong.selected` i `rmt.subsong.start_line` podają wybrany
 numer utworu i faktyczny wiersz startowy. Samo `rmt.start_line` ustala tylko
