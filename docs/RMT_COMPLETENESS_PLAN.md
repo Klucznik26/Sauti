@@ -4607,3 +4607,24 @@ Odtworzenie wzorca ASAP: wygenerować własne pliki przez
 Opcja `SAP_ASAPCONV` w bramce SAP wykonuje ten krok we własnym, nowym
 katalogu dla każdego uruchomienia. Obcy player, źródła ASAP i muzyka
 nie są dołączane do biblioteki.
+
+
+## 2026-12-18 — niezależny renderer VGM POKEY
+
+<span style="color: #006A4E;">Ukończono odbiór czasu i publicznego SDK
+24 par własnych VGM/VGZ przy użyciu oryginalnego libvgm/MAME.</span>
+
+Macierz obejmuje mono/dual, PAL/NTSC, 8/44,1/48 kHz i 0/2 dodatkowe
+pętle: 230344 ramki pierwszego odczytu na wariant NASM/portable,
+identyczny PCM kontenerów i obu jąder VGZ, własność wejścia, chunking,
+seek/reset i EOF. Obie macierze przeszły ASan/UBSan/LeakSanitizer;
+pełna bramka NASM, wraz z obserwatorem nagłówków z przypiętego libvgm,
+także zakończyła się powodzeniem. Błędna oczekiwana długość jest odrzucana.
+
+To nie odbiór rzeczywistego archiwum: stare linki VGMRips zwracają 410,
+a nowa strona HTML zamiast ZIP. Niskie korelacje niezależnego PCM
+pozostają diagnozą. Trzy osobne czyste tony mają zgodne częstotliwości,
+ale prawie przeciwną polaryzację. Nie zmieniono wspólnego POKEY ani ABI.
+Szczegóły, przypięty wzorzec, ograniczenia i odtwarzanie:
+[ATARI8_VGM_PCM_AUDIT.md](ATARI8_VGM_PCM_AUDIT.md).
+Cel pięciu rodzin, w tym dalszy odbiór SAP i RMT, pozostaje aktywny.

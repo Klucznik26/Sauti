@@ -8736,3 +8736,18 @@ fixtures and runs `probe_atari8_sap_skctl_reference.py` against external ASAP.
 Its 24 pairs establish equivalence within ASAP, not waveform equality between
 Sauti and ASAP. Full SAP sanitizer/CPU-reference regression and controlled
 RMT-driver comparisons are documented in `docs/RMT_COMPLETENESS_PLAN.md`.
+
+
+## Independent VGM POKEY renderer acceptance (2026-12-18)
+
+<span style="color: #006A4E;">Completed: 24 authored VGM/VGZ pairs with
+independent libvgm duration checks and public SDK replay acceptance.</span>
+
+NASM/portable ASan/UBSan/LeakSanitizer runs agree on 230344 first-pass
+frames each, with owned input, chunked reads, seek/reset and EOF. The full
+NASM VGM gate also passes. Set `VGM_LIBVGM_RENDERER` to an external,
+separately built `vgm2wav` to enable this optional acceptance in the VGM
+gate. PCM correlations are diagnostic and do not pass fidelity; separate
+pure-tone probes show matching pitch with almost opposite polarity.
+No common POKEY implementation or ABI changed. Real archive coverage is
+still missing. See [the audit](../../../../docs/ATARI8_VGM_PCM_AUDIT.md).

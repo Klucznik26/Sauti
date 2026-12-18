@@ -34,4 +34,8 @@ src/decoders/retro/atari8/atari8_pcm.c"
 if [ -n "${VGM_LIBVGM_SOURCE_FILE:-}" ]; then
     ATARI8_VGM_EXTRA_REF_OUT="$out/reference" sh tests/run_atari8_vgm_extra_reference.sh
 fi
+if [ -n "${VGM_LIBVGM_RENDERER:-}" ]; then
+    pcm_parent=$(mktemp -d "$out/pcm-reference.XXXXXX")
+    ATARI8_VGM_PCM_OUT="$pcm_parent/accepted" sh tests/run_atari8_vgm_pcm_reference.sh
+fi
 printf '%s\n' 'PASS: self-contained VGM POKEY regression suite'
