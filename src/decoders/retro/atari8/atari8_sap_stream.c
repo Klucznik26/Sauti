@@ -13,6 +13,7 @@ typedef struct {
     int song;
     uint32_t rate,max_ms;
     bool restart;
+    unsigned timing_flags;
 } ModeEntry;
 
 struct Atari8SapModeCache {
@@ -117,6 +118,7 @@ Atari8SapbResult atari8_sap_stream_open_model_alloc(Atari8SapStream **out,
         return r;
     }
     s->info.rate=rate;
+    s->info.stack_service=(timing_flags&ATARI8_TIMING_SERVICE_STACK)!=0;
     s->seek_limit=(uint64_t)rate*ATARI8_SAP_STREAM_DEFAULT_SEEK_SECONDS;
     *out=s;
     return ATARI8_SAPB_OK;
@@ -163,11 +165,12 @@ Atari8SapbResult atari8_sap_stream_open_auto_alloc(Atari8SapStream **out,
     if (!allocator || !allocator->alloc || !allocator->realloc || !allocator->free) return ATARI8_SAPB_BAD_FORMAT;
     Atari8SaprInfo ri;
     bool mode=false;
+    unsigned flags=0;
     if (atari8_sapr_parse(data,size,&ri)!=ATARI8_SAPR_OK) {
-        Atari8SapbResult r=atari8_sapb_select_mode_alloc(data,size,song,rate,max_ms,&mode,allocator);
+        Atari8SapbResult r=atari8_sapb_select_model_alloc(data,size,song,rate,max_ms,&mode,&flags,allocator);
         if (r!=ATARI8_SAPB_OK) return r;
     }
-    Atari8SapbResult r=atari8_sap_stream_open_alloc(out,data,size,song,rate,true,mode,allocator);
+    Atari8SapbResult r=atari8_sap_stream_open_model_alloc(out,data,size,song,rate,true,mode,flags,allocator);
     if (r==ATARI8_SAPB_OK) *frame_restart=mode;
     return r;
 }
@@ -199,7 +202,7 @@ Atari8SapbResult atari8_sap_stream_open_cached(Atari8SapStream **out,
         const ModeEntry *e=&cache->entries[i];
         if (e->data && e->size==size && e->song==song &&
             e->rate==rate && e->max_ms==max_ms && !memcmp(e->data,data,size)) {
-            Atari8SapbResult r=atari8_sap_stream_open(out,data,size,song,rate,true,e->restart);
+            Atari8SapbResult r=atari8_sap_stream_open_model(out,data,size,song,rate,true,e->restart,e->timing_flags);
             if (r==ATARI8_SAPB_OK) {
                 *frame_restart=e->restart;
                 if (cache_hit) *cache_hit=true;
@@ -216,7 +219,8 @@ Atari8SapbResult atari8_sap_stream_open_cached(Atari8SapStream **out,
         memcpy(copy,data,size);
         ModeEntry *e=&cache->entries[cache->next];
         free(e->data);
-        *e=(ModeEntry){copy,size,song,rate,max_ms,*frame_restart};
+        *e=(ModeEntry){copy,size,song,rate,max_ms,*frame_restart,
+            atari8_sap_stream_info(*out)->stack_service?ATARI8_TIMING_SERVICE_STACK:0};
         cache->next=(cache->next+1u)%MODE_CACHE_SLOTS;
     }
     return r;

@@ -20,7 +20,8 @@ static void tag(maktabasauti_decoder_t *d,unsigned song)
 }
 int main(int argc,char **argv)
 {
- CHECK(argc==5&&!strcmp(argv[4],"--declared-time"));char *end;long song=strtol(argv[2],&end,10);CHECK(!*end&&song>=0&&song<=255);
+ CHECK((argc==5||argc==6)&&!strcmp(argv[4],"--declared-time"));bool automatic=argc==6;
+ CHECK(!automatic||!strcmp(argv[5],"--auto"));char *end;long song=strtol(argv[2],&end,10);CHECK(!*end&&song>=0&&song<=255);
  unsigned long rate=strtoul(argv[3],&end,10);CHECK(!*end&&rate>=8000&&rate<=192000);
  FILE *f=fopen(argv[1],"rb");CHECK(f&&!fseek(f,0,SEEK_END));long bytes=ftell(f);CHECK(bytes>0&&bytes<=1024*1024&&!fseek(f,0,SEEK_SET));
  uint8_t *input=malloc((size_t)bytes);CHECK(input&&fread(input,1,(size_t)bytes,f)==(size_t)bytes&&!fclose(f));
@@ -32,7 +33,7 @@ int main(int argc,char **argv)
  Atari8SapbResult result;do{result=atari8_sapb_interval(push);}while(result==ATARI8_SAPB_OK);
  CHECK(result==ATARI8_SAPB_EOF&&o.n==length);
  maktabasauti_registry_t *registry=NULL;CHECK(maktabasauti_registry_create(NULL,&registry)==MAKTABASAUTI_OK&&maktabasauti_registry_add(registry,&maktabasauti_sap_desc)==MAKTABASAUTI_OK);
- maktabasauti_option_t options[]={{"sample_rate",argv[3]},{"sap.subsong",argv[2]},{"sap.scheduler","service-stack"}};
+ maktabasauti_option_t options[]={{"sample_rate",argv[3]},{"sap.subsong",argv[2]},{"sap.scheduler",automatic?"auto":"service-stack"}};
  maktabasauti_open_params_t params={0};params.struct_size=sizeof params;params.abi_version=MAKTABASAUTI_ABI_VERSION;
  params.registry=registry;params.options=options;params.option_count=3;
  CHECK(maktabasauti_io_from_memory(input,(size_t)bytes,NULL,&params.io)==MAKTABASAUTI_OK);
@@ -58,5 +59,6 @@ int main(int argc,char **argv)
  CHECK(maktabasauti_decoder_reset(d)==MAKTABASAUTI_OK);tag(d,(unsigned)song);
  CHECK(maktabasauti_decoder_read(d,pcm,37,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK&&n==37);compare(pcm,&o,0,n,stream.channels);
  printf("PASS: real SAP-D public service-stack: song=%ld rate=%lu, %zu exact PCM frames, %llu PLAYER calls, %llu missed deadlines, %llu unfinished services, owned input, registry/tags, checkpoint/fresh seek, reset and EOF; duration_ms=%u declared_eof=1 loop=%u; complete declared TIME, no ASAP waveform claim\n",song,rate,length,(unsigned long long)push->continuous_player_calls,(unsigned long long)push->missed_intervals,(unsigned long long)push->abandoned_calls,time.duration_ms,time.loop);
+ printf("PASS: public SAP selection=%s\n",automatic?"auto":"explicit");
  maktabasauti_decoder_close(d);maktabasauti_registry_destroy(registry);free(input);free(push);free(o.pcm);return 0;
 }

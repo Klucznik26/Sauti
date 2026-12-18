@@ -1,6 +1,6 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
-Stan sprawdzony 2026-12-18. Zakres obejmuje RMT, SAP, LZSS POKEY,
+Stan sprawdzony 2026-12-19. Zakres obejmuje RMT, SAP, LZSS POKEY,
 VGM POKEY i MPT/MPD/MD1/MD2. Cały cel pozostaje aktywny. Dekodery
 są eksperymentalne, a wyniki poniżej mają różny zakres dowodu.
 
@@ -102,3 +102,12 @@ Standardowy scheduler nadal odmawia dalszego wykonania. Niska korelacja
 pierwszych trzech niemal stałych koszyków RMS nie opisuje całego utworu;
 narzędzie pokazuje teraz również zmienność i liczbę koszyków. Szczegóły
 oraz zakres dowodu są w planie RMT. Nie zmieniono domyślnego schedulera.
+
+
+[Auto dla SAP-D z PLAYER](ATARI8_SAP_AUTO_SERVICE.md) wybiera teraz
+service-stack po pełnym preflight TIME. W 657 rzeczywistych plikach
+sprawdzono wszystkie 707 wejść: pełną egzekucję TIME bez generowania
+całego PCM oraz porównanie początku z jawnym modelem. Publiczne auto
+przeszło pełne PCM/seek/reset/EOF Photographic i Microx 3/4, a jawne/auto
+52 konfiguracje z sanitizerami. Default nadal oznacza standard; nie
+zaliczono niezależnych próbek całego korpusu ani całego celu.

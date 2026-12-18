@@ -8767,3 +8767,19 @@ PCM correlations remain diagnostic; no analog fidelity acceptance or
 all-rate/all-archive completion is claimed. No VGM product code changed.
 See [the corpus audit](../../../../docs/ATARI8_VGM_REAL_CORPUS.md) and
 `tests/vgm_pokey_corpus_sources.json` for pinned external input hashes.
+
+
+## SAP-D service selection in auto (2026-12-19)
+
+<span style="color: #006A4E;">Completed: auto chooses instruction-backed
+service-stack for D+PLAYER after complete bounded TIME preflight.</span>
+
+The default standard policy and explicit policies stay unchanged. Model flags
+survive the caller-owned selection cache and SDK tags report the actual model.
+Full SAP and final focused ASan/UBSan/LeakSanitizer suites pass, including
+52 explicit/auto configurations. All 707 entries in 657 real D+PLAYER files
+pass complete execution-only preflight and matching owned PCM prefixes.
+This counts 791122728 frames, not a complete PCM render. Full SDK PCM and
+seek/reset/declared EOF also pass for Photographic and Microx 3/4. See
+[the audit](../../../../docs/ATARI8_SAP_AUTO_SERVICE.md) for rate/ceiling
+limits, resumed evidence, source identities and remaining fidelity gaps.

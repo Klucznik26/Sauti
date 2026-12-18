@@ -4742,3 +4742,39 @@ Nie zmieniono kodu produktu w etapie VGM.
 Szczegóły: [ATARI8_VGM_REAL_CORPUS.md](ATARI8_VGM_REAL_CORPUS.md).
 Manifest: `build/vgm-real-corpus-audit/real-corpus-evidence-v2.json`,
 SHA-256 `d8f4d184f979e17bd1c9f0bfad308b20a42fbe942293bb5c8e1b362bcff9a184`.
+
+
+## 2026-12-19 — automatyczny wybór stosowego SAP-D
+
+<span style="color: #006A4E;">Ukończono: sap.scheduler=auto wybiera
+service-stack dla D z PLAYER po pełnym ograniczonym preflight TIME.</span>
+
+Nie używa nazw ani hashy plików i nie przełącza schedulera w trakcie gry.
+Cache zachowuje dodatkową flagę modelu; tag SDK wynika z faktycznego
+wyboru strumienia. Jawne modele, domyślne standard i stare bool-only
+selektory zachowują poprzednie zachowanie. Publiczne ABI nie zmienia się;
+nie włączono eksperymentalnych timingów STIMER/slow IRQ POKEY.
+
+Pełna bramka SAP przeszła ASan/UBSan/LeakSanitizer. Jawny i automatyczny
+model przeszły 52 konfiguracje / 1283200 ramek push-reference. Końcowy
+osobny przebieg z sanitizerami obejmuje także późny JAM, TIME 0/brak,
+limit i wszystkie wymagane alokacje. Native cold/hit/reset/seek zachowują
+model; negatywny mutant odrzucający flagę w cache jest wykrywany.
+
+W rzeczywistym korpusie 657 plików / 707 wejść przeszło pełny preflight
+przy 8 kHz i limicie 1 h na utwór: 98890341 ms TIME, 791122728 policzonych
+ramek, nie pełnego PCM. Każde wejście porównało także 37 początkowych
+ramek z jawnym modelem. Po zamierzonym wznowieniu z 2 na 8 procesów
+zweryfikowano i zachowano 212 ukończonych wyników oraz sprawdzono resztę;
+wszystkie źródła i tożsamość sondy zweryfikowano po zakończeniu.
+
+Publiczne auto odebrano przez pełne PCM, tagi, własność, checkpoint/fresh
+seek, reset i deklarowane EOF: Photographic 0 / 48 kHz / 7338240 ramek,
+Microx 3 / 8 kHz / 110640 i Microx 4 / 8 kHz / 256240. Kontrola Microx 3
+zachowuje stare jawne wywołanie sondy. To porównania SDK i natywnego Sauti,
+nie niezależnego PCM; TIME LOOP nie jest naturalnym końcem. Dwa pliki
+korpusu wymagają podniesienia domyślnego limitu preflightu ponad 600000 ms.
+Cel pięciu rodzin pozostaje aktywny.
+Szczegóły: [ATARI8_SAP_AUTO_SERVICE.md](ATARI8_SAP_AUTO_SERVICE.md).
+Manifest: `build/sap-auto-service-audit/accepted-evidence.json`,
+SHA-256 `be4dde5716a19d8e3a97f956017a3ba17a0d4d0ddae5574e39230fd4e7a68d3f`.

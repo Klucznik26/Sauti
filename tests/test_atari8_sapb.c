@@ -376,7 +376,8 @@ static void test_auto_d(void)
     CHECK(atari8_sapb_select_mode(data,n,0,8000,200,&mode)==ATARI8_SAPB_OK && mode);
     Atari8SapStream *s=NULL,*ref=NULL;
     CHECK(atari8_sap_stream_open_auto(&s,data,n,0,8000,200,&mode)==ATARI8_SAPB_OK && mode);
-    CHECK(atari8_sap_stream_open(&ref,data,n,0,8000,true,true)==ATARI8_SAPB_OK);
+    CHECK(atari8_sap_stream_info(s)->stack_service);
+    CHECK(atari8_sap_stream_open_model(&ref,data,n,0,8000,true,true,ATARI8_TIMING_SERVICE_STACK)==ATARI8_SAPB_OK);
     int16_t a[1600][2],b[1600][2]; size_t ga,gb;
     CHECK(atari8_sap_stream_read(s,a,1600,&ga)==ATARI8_SAPB_OK && ga==1600);
     CHECK(atari8_sap_stream_read(ref,b,1600,&gb)==ATARI8_SAPB_OK && gb==1600);
@@ -385,6 +386,16 @@ static void test_auto_d(void)
     CHECK(atari8_sap_stream_read(s,a,100,&ga)==ATARI8_SAPB_OK && ga==100);
     CHECK(!memcmp(a,b+321,100*sizeof(*a)));
     atari8_sap_stream_close(s); atari8_sap_stream_close(ref);
+    Atari8SapModeCache *cache=atari8_sap_mode_cache_create();CHECK(cache);
+    for(unsigned j=0;j<2;++j){bool hit=true;
+        CHECK(atari8_sap_stream_open_cached(&s,cache,data,n,0,8000,200,&mode,&hit)==ATARI8_SAPB_OK&&mode&&hit==(j!=0));
+        CHECK(atari8_sap_stream_info(s)->stack_service);
+        CHECK(atari8_sap_stream_read(s,a,1600,&ga)==ATARI8_SAPB_OK&&ga==1600&&!memcmp(a,b,sizeof a));
+        CHECK(atari8_sap_stream_reset(s)==ATARI8_SAPB_OK&&atari8_sap_stream_info(s)->stack_service);
+        CHECK(atari8_sap_stream_read(s,a,100,&ga)==ATARI8_SAPB_OK&&ga==100&&!memcmp(a,b,100*sizeof(*a)));
+        atari8_sap_stream_close(s);
+    }
+    atari8_sap_mode_cache_close(cache);
 }
 
 static void test_sapc(void)

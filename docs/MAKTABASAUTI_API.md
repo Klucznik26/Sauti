@@ -265,9 +265,12 @@ ogranicza czas utworu dopuszczony do każdego z maksymalnie dwóch przebiegów;
 nie jest limitem czasu ściennego. B/C/D/S wymagają poprawnego TIME w tym
 limicie, inaczej otwarcie zwraca `E_UNSUPPORTED_FEATURE`. Poprawne TIME 0
 jest dozwolone. SAP R pomija sprawdzanie schedulera i limit preflightu.
-Alternatywa `frame-restart` jest próbowana tylko dla B lub D z PLAYER po
-wyczerpaniu budżetu wykonania podczas odtwarzania; błędy INIT, JAM i I/O nie
-uruchamiają ponowienia. Wybrany tryb obowiązuje przez read/seek/reset/repeat;
+W `auto` SAP-D z PLAYER wybiera instrukcyjny `service-stack`, z jednym
+pełnym preflightem i bez próby ukrywania błędu przez inny model.
+Dla pozostałych typów pozostaje wcześniejsza selekcja: alternatywa
+`frame-restart` jest próbowana tylko dla B po wyczerpaniu budżetu wykonania
+podczas odtwarzania; błędy INIT, JAM i I/O nie uruchamiają ponowienia.
+Wybrany tryb obowiązuje przez read/seek/reset/repeat;
 nie ma automatycznego przełączania w trakcie odtwarzania ani globalnego cache.
 Tag `sap.scheduler.selected` podaje `standard`, `frame-restart`,
 `service-stack` lub `none`
@@ -275,9 +278,9 @@ Tag `sap.scheduler.selected` podaje `standard`, `frame-restart`,
 wykonuje preflightu. Wszystkie wymagane alokacje, także stan tymczasowy,
 korzystają z hosta; błąd pamięci daje `E_NO_MEMORY`.
 
-`service-stack` jest jawnym, eksperymentalnym wyborem tylko dla SAP-D
+`service-stack` jest eksperymentalnym modelem tylko dla SAP-D
 z PLAYER. Inne typy i D bez PLAYER zwracają `E_UNSUPPORTED_FEATURE`.
-Nie wymaga preflightu ani poprawnego TIME; bez TIME długość jest nieznana,
+Jawne ustawienie nie wymaga preflightu ani poprawnego TIME; bez TIME długość jest nieznana,
 a poprawne TIME, także 0, korzysta z istniejącego deklarowanego EOF.
 Tryb wykonuje instrukcje wrappera zachowującego rejestry/znaczniki przez
 rzeczywisty stos 6502. Zachowuje odziedziczony I i żywy stan niedokończonej
@@ -285,8 +288,10 @@ obsługi; kolejny termin może dodać następną ramkę. Zaakceptowane IRQ jest
 obsługiwane przed przechwyceniem kontekstu. Zasoby pozostają własnością
 strumienia; ten sam model obowiązuje przy seek, reset i `loop=on`
 (powtórzenie całego utworu, nie wykrywanie natywnej pętli).
-`auto` nadal wybiera wyłącznie dotychczasowe `standard` lub `frame-restart`.
-Nowa opcja i wartość tagu nie zmieniają struktur ani numeru ABI.
+Jawne `service-stack` pomija preflight, a `auto` wybiera ten sam model
+dla D z PLAYER dopiero po pełnym sprawdzeniu TIME. Pozostałe typy zachowują
+dotychczasowe reguły. Prywatny cache wyboru zachowuje również flagę modelu.
+Nie zmienia to struktur ani numeru publicznego ABI MaktabaSauti.
 
 Model stosu jest zgodny z obserwowanym ABI usługi ASAP, lecz pozostawia
 natywne czasowanie instrukcji, refresh, IRQ i renderer POKEY Sauti.

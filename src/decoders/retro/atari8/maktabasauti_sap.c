@@ -119,7 +119,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL sap_open(const maktabasauti_codec
     if (repeat && !atari8_sap_stream_set_repeat(codec->stream,true)) {
         atari8_sap_stream_close(codec->stream); host->free(host->user,codec); return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     }
-    codec->repeat=repeat; codec->frame_restart=restart; codec->stack_service=stack_service;
+    codec->repeat=repeat; codec->frame_restart=restart;
+    codec->stack_service=atari8_sap_stream_info(codec->stream)->stack_service;
     codec->channels=atari8_sap_stream_info(codec->stream)->channels;
     memset(info,0,sizeof(*info)); info->struct_size=sizeof(*info); info->sample_rate=rate; info->channels=codec->channels;
     info->channel_mask=codec->channels==1u ? MAKTABASAUTI_LAYOUT_MONO : MAKTABASAUTI_LAYOUT_STEREO;

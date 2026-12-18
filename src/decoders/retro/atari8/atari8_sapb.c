@@ -554,8 +554,10 @@ Atari8SapbResult atari8_sapb_interval(Atari8Sapb *s)
 /* Offline selection: never change the scheduler of an active stream.
  * A full finite execution pass catches failures late in the song. */
 static Atari8SapbResult select_mode(const uint8_t *data,size_t size,
-    int song,uint32_t rate,uint32_t max_ms,bool *frame_restart,const Atari8SapAllocator *allocator)
+    int song,uint32_t rate,uint32_t max_ms,bool *frame_restart,unsigned *timing_flags,
+    const Atari8SapAllocator *allocator)
 {
+    if (timing_flags) *timing_flags=0;
     if (!frame_restart) return ATARI8_SAPB_BAD_FORMAT;
     *frame_restart=false;
     Atari8SapbInfo info;
@@ -571,8 +573,11 @@ static Atari8SapbResult select_mode(const uint8_t *data,size_t size,
     Atari8Sapb *s=allocator ? allocator->alloc(allocator->user,sizeof(*s)) : malloc(sizeof(*s));
     if (!s) return ATARI8_SAPB_NO_MEMORY;
     bool eligible=info.type=='B' || (info.type=='D' && info.has_player);
-    for (unsigned mode=0;mode<2;++mode) {
-        r=atari8_sapb_open_mode(s,data,size,song,rate,NULL,NULL,mode!=0);
+    bool service=timing_flags && info.type=='D' && info.has_player;
+    for (unsigned mode=0;mode<(service?1u:2u);++mode) {
+        bool restart=service || mode!=0;
+        unsigned flags=service?ATARI8_TIMING_SERVICE_STACK:0;
+        r=atari8_sapb_open_model(s,data,size,song,rate,NULL,NULL,restart,flags);
         if (r!=ATARI8_SAPB_OK) break; /* INIT failures never trigger retry */
         if (!atari8_sapb_enable_declared_eof(s)) {
             r=ATARI8_SAPB_RUNTIME;
@@ -583,7 +588,8 @@ static Atari8SapbResult select_mode(const uint8_t *data,size_t size,
             r=atari8_sapb_interval(s);
         } while (r==ATARI8_SAPB_OK);
         if (r==ATARI8_SAPB_EOF) {
-            *frame_restart=mode!=0;
+            *frame_restart=restart;
+            if (timing_flags) *timing_flags=flags;
             r=ATARI8_SAPB_OK;
             break;
         }
@@ -597,7 +603,7 @@ static Atari8SapbResult select_mode(const uint8_t *data,size_t size,
 Atari8SapbResult atari8_sapb_select_mode(const uint8_t *data,size_t size,
     int song,uint32_t rate,uint32_t max_ms,bool *frame_restart)
 {
-    return select_mode(data,size,song,rate,max_ms,frame_restart,NULL);
+    return select_mode(data,size,song,rate,max_ms,frame_restart,NULL,NULL);
 }
 Atari8SapbResult atari8_sapb_select_mode_alloc(const uint8_t *data,size_t size,
     int song,uint32_t rate,uint32_t max_ms,bool *frame_restart,const Atari8SapAllocator *allocator)
@@ -605,5 +611,17 @@ Atari8SapbResult atari8_sapb_select_mode_alloc(const uint8_t *data,size_t size,
     if (frame_restart) *frame_restart=false;
     if (!allocator || !allocator->alloc || !allocator->realloc || !allocator->free)
         return ATARI8_SAPB_BAD_FORMAT;
-    return select_mode(data,size,song,rate,max_ms,frame_restart,allocator);
+    return select_mode(data,size,song,rate,max_ms,frame_restart,NULL,allocator);
+}
+
+Atari8SapbResult atari8_sapb_select_model_alloc(const uint8_t *data,size_t size,
+    int song,uint32_t rate,uint32_t max_ms,bool *frame_restart,unsigned *timing_flags,
+    const Atari8SapAllocator *allocator)
+{
+    if (frame_restart) *frame_restart=false;
+    if (!timing_flags) return ATARI8_SAPB_BAD_FORMAT;
+    *timing_flags=0;
+    if (!allocator || !allocator->alloc || !allocator->realloc || !allocator->free)
+        return ATARI8_SAPB_BAD_FORMAT;
+    return select_mode(data,size,song,rate,max_ms,frame_restart,timing_flags,allocator);
 }
