@@ -39,6 +39,14 @@ Nie odwrócono sygnału ani nie zmieniono POKEY, aby dopasować go do MAME.
 To wynik trzech trybów prostego tonu, nie pozostałych zniekształceń,
 szumów, miksowania kanałów czy sprzętowego napięcia wyjściowego.
 
+Późniejszy [odbiór polaryzacji STIMER](ATARI8_POKEY_STIMER_POLARITY.md)
+wyjaśnia przeciwną fazę tych tonów: przypięty rdzeń MAME ustawia surowe
+wyjścia po STIMER na 0, a Sauti na 1, zgodnie z opisem sprzętu Altirra.
+Nie jest to dowód globalnej inwersji całego wyjścia Sauti. Osobne SAP-B
+potwierdzają też różnicę sumowania zsynchronizowanych kanałów względem
+ASAP. Nie należy traktować bitowej zgodności z każdym takim modelem
+jako sprzętowej prawdy ani przenosić tej diagnozy na cały szum lub RMT.
+
 ## Wzorzec i odtwarzanie
 
 Zewnętrzne źródło: [ValleyBell/libvgm, commit b27cbcd54955513c4a4d88b5f5ebd9e853acca0d](https://github.com/ValleyBell/libvgm/tree/b27cbcd54955513c4a4d88b5f5ebd9e853acca0d).

@@ -4628,3 +4628,29 @@ ale prawie przeciwną polaryzację. Nie zmieniono wspólnego POKEY ani ABI.
 Szczegóły, przypięty wzorzec, ograniczenia i odtwarzanie:
 [ATARI8_VGM_PCM_AUDIT.md](ATARI8_VGM_PCM_AUDIT.md).
 Cel pięciu rodzin, w tym dalszy odbiór SAP i RMT, pozostaje aktywny.
+
+
+## 2026-12-18 — rozstrzygnięcie polaryzacji STIMER
+
+<span style="color: #006A4E;">Ukończono: sprzętową regresję sumowania
+po STIMER oraz diagnozę różnic fazy względem MAME/libvgm i ASAP.</span>
+
+Sauti ustawia surowe przerzutniki na 1, zgodnie z Altirra Hardware
+Reference 2026-01-02, s. 107–108; przypięty MAME/libvgm ustawia je na 0.
+Nowa regresja obejmuje 768 konfiguracji i 13741056 zegarów, wszystkie
+maski kanałów, ton/volume-only, oba dzielniki, PAL/NTSC i istniejące dwa
+profile resetu. Cały plik testów POKEY przeszedł ASan/UBSan/LeakSanitizer;
+wydzielona funkcja odrzuca mutanta resetującego wyjścia do 0.
+
+Pięć własnych SAP-B po 1 s / 48 kHz potwierdza sprzętowe znoszenie
+zsynchronizowanych kanałów 1+3 w Sauti; oryginalny ASAP w tej próbie
+sumuje je jak 1+2. Nie dopasowano POKEY do uproszczeń wzorca, nie zmieniono
+renderera ani ABI. Ten wynik wyjaśnia część różnic referencji i nie
+rozstrzyga pozostałych pełnych PCM RMT/SAP ani szumu. Pozostałe rodziny
+nadal wymagają dalszego odbioru.
+Szczegóły: [ATARI8_POKEY_STIMER_POLARITY.md](ATARI8_POKEY_STIMER_POLARITY.md).
+
+Pełna bramka SAP z `SAP_ASAPCONV` przeszła ASan/UBSan/LeakSanitizer,
+łącznie z nową opcjonalną diagnozą, adapterami i replay RMT/SAP.
+Manifest: `build/pokey-stimer-polarity-audit/accepted-evidence.json`,
+SHA-256 `71023b555725a890cc032cd7b40317f944fbb79f40209ef672bb2df61336fdd1`.

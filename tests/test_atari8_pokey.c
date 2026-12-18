@@ -2779,6 +2779,53 @@ static void test_linked_clock_pending_filter(void)
     printf("PASS: linked clock pending filter: %u golden PAL/NTSC latch/wave/IRQ/digital-level traces\n",cases);
 }
 
+/* Altirra Hardware Reference, chapter 5: STIMER sets raw outputs to one.
+ * With disabled high-pass, channels 1/2 are inverted, 3/4 are not. Equal
+ * synchronized tones therefore cancel across groups and add within a group.
+ * Volume-only bypasses that inversion. This is a hardware invariant, not
+ * agreement with an emulator's arbitrary phase after its STIMER model. */
+static void test_stimer_polarity_mix(void)
+{
+    unsigned cases=0;
+    uint64_t clocks=0;
+    const unsigned frequencies[]={35,71,143};
+    for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned slow=0;slow<2;++slow)
+    for(unsigned delayed=0;delayed<2;++delayed)for(unsigned f=0;f<3;++f)
+    for(unsigned mask=0;mask<16;++mask)for(unsigned volume=0;volume<2;++volume){
+        Atari8Pokey p;atari8_pokey_reset(&p,ntsc!=0);
+        p.experimental_stimer=delayed!=0;
+        CHECK(atari8_pokey_write(&p,15,3));
+        CHECK(atari8_pokey_write(&p,8,(uint8_t)slow));
+        unsigned low=(mask&1u)+((mask>>1)&1u);
+        unsigned high=((mask>>2)&1u)+((mask>>3)&1u);
+        for(unsigned ch=0;ch<4;++ch){
+            CHECK(atari8_pokey_write(&p,(uint8_t)(2*ch),(uint8_t)frequencies[f]));
+            CHECK(atari8_pokey_write(&p,(uint8_t)(2*ch+1),
+                (uint8_t)((mask&(1u<<ch))?(volume?0x1f:0xaf):0)));
+        }
+        unsigned period=(slow?114u:28u)*(frequencies[f]+1u);
+        /* Reset after a non-aligned running prefix, not only at power-on. */
+        atari8_pokey_step(&p,period+11u);
+        CHECK(atari8_pokey_write(&p,9,0));
+        if(delayed)atari8_pokey_step(&p,4);
+        CHECK(atari8_pokey_level(&p)==15u*(volume?low+high:high));
+        bool seen_low=false,seen_high=false;
+        for(unsigned tick=0;tick<period*3u;++tick){
+            unsigned level=atari8_pokey_level(&p);
+            if(volume)CHECK(level==15u*(low+high));
+            else {
+                CHECK(level==15u*low||level==15u*high);
+                seen_low|=level==15u*low;seen_high|=level==15u*high;
+            }
+            atari8_pokey_step(&p,1);++clocks;
+        }
+        if(!volume)CHECK(seen_low&&seen_high);
+        ++cases;
+    }
+    printf("PASS: POKEY hardware STIMER polarity/mix: %u configurations, %llu clocks; all channel masks, cancellation/addition, volume-only, PAL/NTSC, both dividers and reset profiles\n",
+        cases,(unsigned long long)clocks);
+}
+
 int main(void)
 {
     test_linked_clock_pending_filter();
@@ -2915,6 +2962,7 @@ int main(void)
     for (unsigned low=0;low<2;++low) for (unsigned source=0;source<2;++source)
         test_deferred_filter_source(low,source);
     test_channels();
+    test_stimer_polarity_mix();
     puts("PASS: experimental Atari8 POKEY");
     return 0;
 }

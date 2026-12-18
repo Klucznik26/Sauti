@@ -21,6 +21,13 @@ potwierdzone długości. Korelacje próbek są niskie; wynik jest diagnozą,
 nie potwierdzeniem zgodności brzmienia. To własne krótkie strumienie,
 nie rzeczywisty korpus muzyczny.
 
+[Diagnoza STIMER](ATARI8_POKEY_STIMER_POLARITY.md) wyjaśnia przeciwną
+fazę trzech tonów VGM różnym resetem przerzutników w MAME/libvgm.
+Sauti zachowuje opisane sprzętowe znoszenie kanałów 1+3 po STIMER;
+ASAP w pięciu własnych próbach SAP-B sumuje je jak 1+2. Sprzętową regułę
+sprawdzono w 768 konfiguracjach POKEY z sanitizerami. Nie oznacza to
+pełnej zgodności brzmienia ani rozstrzygnięcia pozostałych różnic RMT/SAP.
+
 SAP B/C dopuszcza teraz istniejący profil audio `SKCTL=$23`, wcześniej
 dostępny tylko dla D/S. Przeszły syntetyczne porównania PCM `$03/$23`,
 publiczny adapter, pełna bramka SAP z sanitizerami i wzorce ASAP.

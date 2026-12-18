@@ -82,6 +82,9 @@ fi
 "$CC" $flags tests/render_atari8_sapb.c $common -lm -o "$out/sap-render"
 # Optional independent activity/routing oracle; ASAP stays external.
 if [ -n "${SAP_ASAPCONV:-}" ]; then
+    sap_stimer_reference=$(mktemp -d "$out/stimer-mix.XXXXXX")
+    "$PYTHON" tests/probe_atari8_sap_stimer_mix.py --renderer "$out/sap-render" \
+        --asapconv "$SAP_ASAPCONV" --out "$sap_stimer_reference/accepted"
     sap_skctl_reference=$(mktemp -d "$out/skctl-reference.XXXXXX")
     mkdir "$sap_skctl_reference/fixtures"
     "$out/atari8_sap_skctl" "$sap_skctl_reference/fixtures"
