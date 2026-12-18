@@ -8718,3 +8718,21 @@ completes within `mpt.call_limit`. Loops, unresolved limits and bad later data
 retain unknown length and the existing playable prefix/error behavior.
 Playback is not clipped by a guessed cycle. No public ABI change, new family,
 audio-loop implementation or automatic MD1/MD2 duration is introduced.
+
+## SAP-B/C disconnected-clock SKCTL compatibility (2026-12-18)
+
+The host-scheduled SAP B/C machine now accepts SKCTL `$23` through the
+same existing audio-only policy as D/S. Previously INIT or PLAYER faulted
+on this write even though ASAP accepted it. This preserves the raw setting,
+request counters and mirror/second-chip addressing. Plain machine restrictions
+and B/C rejection of unmodeled IRQEN bits remain unchanged; unsupported serial
+modes still fault. No SIO transfer or serial-complete IRQ model is added.
+
+Own B/C programs compare `$03` and `$23` PCM, lengths, seek/reset and EOF
+in 72 PAL/NTSC/mono/stereo/rate/location pairs. Public adapter tests add
+48 pairs with default/explicit subsongs and owned input. The optional
+`SAP_ASAPCONV` branch of `tests/run_atari8_sap_tests.sh` generates fresh
+fixtures and runs `probe_atari8_sap_skctl_reference.py` against external ASAP.
+Its 24 pairs establish equivalence within ASAP, not waveform equality between
+Sauti and ASAP. Full SAP sanitizer/CPU-reference regression and controlled
+RMT-driver comparisons are documented in `docs/RMT_COMPLETENESS_PLAN.md`.

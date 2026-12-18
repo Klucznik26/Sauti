@@ -4549,3 +4549,61 @@ python3 tests/probe_atari8_rmt_sap_pcm.py /path/to/module.rmt \
   /path/to/rmt-render /path/to/sap-render /path/to/asapconv \
   --subsong 1 --seconds 3 --timed-writes --json /path/to/result.json
 ```
+
+## 2026-12-18 — SKCTL $23 również w profilu SAP B/C
+
+<span style="color: #006A4E;">Usunięto odrzucanie SKCTL $23 podczas
+INIT/PLAYER SAP B/C; pełna bramka SAP i oryginalne wzorce CPU ASAP
+przeszły ASan/UBSan/LSan.</span> To rozszerzenie istniejącego profilu audio
+bez urządzenia SIO, dotąd stosowanego tylko dla ciągłych D/S. Nie dodaje
+transmisji szeregowej, serial IRQ, nowej rodziny ani zmiany ABI.
+
+W `atari8_machine.c` wybór obsługi $23 obejmuje teraz także maszynę
+host-scheduled. Surowe SKCTL, licznik żądań, lustra rejestru i adresowanie
+drugiego POKEY zachowują dotychczasowy kontrakt. B/C nadal odrzucają
+nieobsługiwane bity IRQEN; ich maskowanie pozostaje ograniczone do
+wcześniejszego profilu ciągłego. Zwykła maszyna i prywatny rdzeń POKEY
+pozostają ścisłe. Tryby spoza dotychczasowej obsługi nadal dają błąd.
+Zmiana dotyczy wyboru profilu, nie jądra obliczeniowego ani konwersji C do ASM.
+
+Negatywna kontrola na poprzedniej maszynie odrzuca host-scheduled zapis.
+Poprzedni renderer SAP przerywa także wykonanie własnego programu B
+na INIT, PC=$2025, przy zapisie $D22F=$23. Pierwszą próbę tego starego
+renderera przerwało dodatkowo ograniczenie LeakSanitizer/ptrace; nie jest
+ona zaliczana do odbioru. Osobny log z wyłączonym tylko LSan zachowuje
+właściwą odmowę I/O. Końcowy pełny odbiór działał z włączonym LSan.
+
+| Test | Faktyczny zakres |
+| --- | --- |
+| Maszyna | Zwykła / host-scheduled / ciągła / oba znaczniki, mono/stereo; lustra SKCTL, zachowane liczniki, IRQEN $F8 i nieobsługiwane SKCTL $33 |
+| Strumień SAP | 72 pary B/C, mono/stereo, PAL/NTSC, 8/44,1/192 kHz, zapis w INIT / PLAYER / obu. Bitowo identyczny PCM $03/$23, znana długość, własność obrazu wejściowego, cztery pozycje seek, reset i EOF. 703008 ramek pierwszego odczytu na każde ustawienie, bez sumowania ponownych odczytów seek/reset |
+| Publiczny adapter | 48 par przy 8 kHz, domyślny utwór 1 i jawny 0 z różnymi TIME, tag wyboru, PCM, własność wejścia, końcowy seek, reset i EOF. 34560 ramek pierwszego odczytu na ustawienie |
+| Oryginalny ASAP | 24 pary własnych programów przy 8 kHz, 23040 ramek na ustawienie. Identyczność $03/$23 w ASAP, poprawny kształt i aktywność mono/stereo. Nie jest to identyczność Sauti–ASAP |
+| Kontrolowane warianty drivera RMT | Atari Style (stereo, wejście 0) oraz Please Change This Title (mono, wejścia 0–2), po konwersji oryginalnym ASAP do SAP. Cztery wejścia po 2 s / 48 kHz: 384000 ramek na ustawienie i renderer. Każdy renderer osobno daje bitowo identyczny PCM $03/$23 |
+
+W kopiach drivera RMT zmieniono dokładnie jeden bajt: operand LDY #$03
+w `rmt_silence` na #$23. Są to kontrolowane warianty, nie odnalezione
+historyczne pliki z taką zmianą. Zmieniany segment zaczyna się pod $0390;
+operand jest pod $0665 dla stereo i $065E dla mono. Następujące zapisy
+SKCTL i LDY #$08 pozostają bez zmian, podobnie jak całe dane modułu.
+Nie porównuje się tu próbek między rendererami: wcześniejsze różnice
+brzmienia/fazy Sauti względem ASAP pozostają otwarte. Nie uruchomiono
+ponownie pełnego korpusu RMT ani nie wyprowadzono zgodności wszystkich
+przełączeń zegarów lub SIO z tych krótkich prób.
+
+Pełna bramka SAP obejmuje także CPU/IRQ/NMI, B/C/D/S/R, GTIA/COVOX,
+200 równoległych sesji w 10 wątkach, adaptery, replay RMT/SAP oraz
+oryginalne wzorce CPU ASAP: 719712 przypadków COVOX, 65536 wywołań
+stosowych i 32768 granic RTI/IRQ/PLAYER. Wspólne CPU, POKEY i PCM nie
+zmieniły się; pozostałych pełnych bramek rodzin nie powtarzano dla
+lokalnej korekty wyboru profilu maszyny. Cel pięciu rodzin pozostaje aktywny.
+
+Dowody lokalne: `build/sap-skctl-audit/`, szczególnie `full.log`,
+`focused-sanitized.log`, `before.log`, `before-program-no-lsan.log`,
+`asap-canonical/report.json` i `rmt-driver-pairs/report.json`.
+Odtworzenie wzorca ASAP: wygenerować własne pliki przez
+`test_atari8_sap_skctl /nowy/katalog`, następnie
+`python3 tests/probe_atari8_sap_skctl_reference.py /nowy/katalog /path/to/asapconv /nowy/wynik`.
+Opcja `SAP_ASAPCONV` w bramce SAP wykonuje ten krok we własnym, nowym
+katalogu dla każdego uruchomienia. Obcy player, źródła ASAP i muzyka
+nie są dołączane do biblioteki.

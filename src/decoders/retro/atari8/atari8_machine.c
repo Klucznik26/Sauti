@@ -301,8 +301,8 @@ static void bus_write(void *context, uint16_t a, uint8_t value)
      * keyboard/SIO events. Preserve all three timer enable bits;
      * explicitly count requests for unmodeled external IRQ sources.
      * Strict and B/C profiles still reject unsupported IRQEN bits. */
-    if (m->sap_continuous && (a & 0xff00u)==0xd200u) {
-        if ((a & 15u)==14u && (value & 0xf8u)) {
+    if ((m->sap_continuous || m->sap_host_scheduled) && (a & 0xff00u)==0xd200u) {
+        if (m->sap_continuous && (a & 15u)==14u && (value & 0xf8u)) {
             ++m->sap_non_timer_irq_requests;
             value &= 7u;
         }

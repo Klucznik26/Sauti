@@ -250,6 +250,13 @@ są pomijane. Spacje w cudzysłowach pozostają częścią tekstu.
 Dla B/C/D/S wybrany TIME może wyznaczać koniec odtwarzania.
 Dla SAP R czas pozostaje metadanymi, a długość wynika z liczby ramek rejestrów.
 
+Od 2026-12-18 profil odtwarzania SAP B/C dopuszcza `SKCTL=$23`, tak jak
+dotychczas D/S: zegary audio działają w istniejącym modelu bez urządzenia
+SIO. Zachowuje surową wartość i licznik takich zapisów, również przez
+lustra rejestru i na drugim POKEY. Nie dodaje transmisji szeregowej ani
+serial IRQ. B/C nadal odrzucają nieobsługiwane bity IRQEN, a zwykła maszyna
+poza profilem SAP zachowuje dotychczasowe ograniczenia SKCTL.
+
 SAP udostępnia `sap.scheduler=standard|frame-restart|service-stack|auto` (domyślnie
 `standard`, wartości bez rozróżniania wielkości liter). `auto` wykonuje przy
 otwarciu synchroniczny przebieg sprawdzający cały zadeklarowany TIME, bez

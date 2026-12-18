@@ -3,6 +3,7 @@
 #include "atari8_codec_read_contract.h"
 #include "sap_gtia_fixture.h"
 #include "sap_covox_fixture.h"
+#include "sap_skctl_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -608,6 +609,42 @@ static void auto_errors(void)
     }
     puts("PASS: SAP public auto scheduler: bounded preflight, fixed-mode PCM/seek/reset/repeat, JAM/INIT and allocator failures");
 }
+static void skctl_host(void)
+{
+    unsigned pairs=0;static int16_t pcm[2][960*2];
+    for(unsigned type=0;type<2;++type)for(unsigned stereo=0;stereo<2;++stereo)
+    for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned location=1;location<=3;++location)
+    for(unsigned selected=0;selected<2;++selected){
+        for(unsigned serial=0;serial<2;++serial){
+            uint8_t data[512];Host h={0};maktabasauti_host_t host={0};
+            maktabasauti_stream_info_t info;void *state=NULL;
+            const maktabasauti_option_t options[]={{"sample_rate","8000"},{"sap.subsong","0"}};
+            h.size=sap_skctl_fixture(data,type?'C':'B',stereo!=0,ntsc!=0,location,serial!=0);
+            h.data=data;h.options=options;h.count=selected?2:1;
+            host.struct_size=sizeof host;host.user=&h;host.alloc=alloc_host;host.realloc=realloc_host;
+            host.free=free_host;host.map=map_host;host.option=option_host;
+            const maktabasauti_codec_t *codec=&maktabasauti_sap_desc;
+            CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+            CHECK(info.total_frames==(selected?480u:960u)&&info.channels==stereo+1u);
+            char tag[8];CHECK(codec->get_tag(state,"sap.subsong.selected",tag,sizeof tag,NULL)==MAKTABASAUTI_OK);
+            CHECK(!strcmp(tag,selected?"0":"1"));memset(data,0,sizeof data);
+            size_t total=0,n;
+            while(total<info.total_frames){size_t want=(size_t)info.total_frames-total;if(want>97)want=97;
+                CHECK(codec->read(state,pcm[serial]+total*info.channels,want,&n)==MAKTABASAUTI_OK&&n==want);total+=n;}
+            int16_t tail[37*2];CHECK(codec->read(state,tail,1,&n)==MAKTABASAUTI_EOF&&!n);
+            uint64_t position=999;
+            CHECK(codec->seek(state,total-37,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK&&position==total-37);
+            CHECK(codec->read(state,tail,37,&n)==MAKTABASAUTI_OK&&n==37);
+            CHECK(!memcmp(tail,pcm[serial]+(total-37)*info.channels,37*info.channels*sizeof *tail));
+            CHECK(codec->reset(state)==MAKTABASAUTI_OK);
+            CHECK(codec->read(state,tail,37,&n)==MAKTABASAUTI_OK&&n==37&&!memcmp(tail,pcm[serial],37*info.channels*sizeof *tail));
+            codec->close(state);CHECK(h.allocs==h.frees);
+        }
+        size_t samples=(selected?480u:960u)*(stereo+1u);
+        CHECK(!memcmp(pcm[0],pcm[1],samples*sizeof(int16_t)));++pairs;
+    }
+    printf("PASS: public SAP-B/C SKCTL: %u exact pairs, default/explicit subsongs, owned input, EOF/seek/reset\n",pairs);
+}
 static void gtia_host(void)
 {
     unsigned cases=0;
@@ -733,7 +770,7 @@ int main(int argc,char **argv)
     bool files_only=argc>1 && !strcmp(argv[1],"--files-only");
     if (!files_only) {
     short_time_playback();
-    gtia_host(); covox_host();
+    skctl_host(); gtia_host(); covox_host();
 #ifdef SAP_TEST_DEFAULT
     default_registry();
 #endif

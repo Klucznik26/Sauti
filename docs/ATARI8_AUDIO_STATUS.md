@@ -15,6 +15,11 @@ są eksperymentalne, a wyniki poniżej mają różny zakres dowodu.
 
 ## Dowody i odtwarzanie
 
+SAP B/C dopuszcza teraz istniejący profil audio `SKCTL=$23`, wcześniej
+dostępny tylko dla D/S. Przeszły syntetyczne porównania PCM `$03/$23`,
+publiczny adapter, pełna bramka SAP z sanitizerami i wzorce ASAP.
+To poprawka zgodności profilu audio; nie obsługa transmisji SIO lub serial IRQ.
+
 Oddzielna diagnoza z rendererem ASAP objęła 15 jawnie wybranych wejść
 czterech RMT mono/stereo, po 3 sekundy przy 48 kHz. Konwersja RMT→SAP
 zachowuje bitowo PCM ASAP, a mapy INIT potwierdzają wybór wejścia Sauti.
