@@ -86,3 +86,13 @@ oryginalnych playerów i szczegółami POKEY. Dla każdej rodziny potrzebne
 są niezależne porównania PCM i czasowania o zakresie odpowiadającym
 obsługiwanym funkcjom. Dotychczasowe dowody map, rejestrów i zgodności
 wspólnego renderera pozostają oddzielnymi wynikami.
+
+
+Diagnozę rzeczywistego SAP-D Vaxeen Photographic rozszerzono na pełne
+okno TIME 152,88 s: po 7338240 ramek mono / 48 kHz w oryginalnym ASAP
+i natywnym Sauti service-stack. Korelacja obwiedni 0,961806 i poziom
+−0,6494 dB są wynikami diagnostycznymi, nie odbiorem zgodności próbek.
+Standardowy scheduler nadal odmawia dalszego wykonania. Niska korelacja
+pierwszych trzech niemal stałych koszyków RMS nie opisuje całego utworu;
+narzędzie pokazuje teraz również zmienność i liczbę koszyków. Szczegóły
+oraz zakres dowodu są w planie RMT. Nie zmieniono domyślnego schedulera.

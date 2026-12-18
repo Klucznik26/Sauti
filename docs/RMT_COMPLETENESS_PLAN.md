@@ -4654,3 +4654,55 @@ Pełna bramka SAP z `SAP_ASAPCONV` przeszła ASan/UBSan/LeakSanitizer,
 łącznie z nową opcjonalną diagnozą, adapterami i replay RMT/SAP.
 Manifest: `build/pokey-stimer-polarity-audit/accepted-evidence.json`,
 SHA-256 `71023b555725a890cc032cd7b40317f944fbb79f40209ef672bb2df61336fdd1`.
+
+
+## 2026-12-18 — pełna diagnoza Vaxeen Photographic względem ASAP
+
+<span style="color: #006A4E;">Rozszerzono niezależną diagnozę obwiedni
+rzeczywistego SAP-D z 3 s do pełnego okna TIME 152,88 s.</span>
+
+Plik `asma/Composers/Oscadal_Filip/Vaxeen_Photographic.sap` ma SHA-256
+`ff8acb7e1e823b623b4310a35daa6ad669f8f882b010b6cfba9f4f4e804c29a2`.
+Standardowy scheduler nadal kończy się błędem budżetu; niczego nie
+zamieniono automatycznie na EOF ani nie przełączano modelu podczas gry.
+Jawne frame-restart i service-stack przechodzą pilot 15 s, z korelacją
+obwiedni względem ASAP odpowiednio 0,983522 i 0,975808.
+
+Oryginalny ASAP i natywny Sauti w jawnym service-stack wyrenderowały
+po 7338240 ramek mono przy 48 kHz przez całe okno TIME. W 153 koszykach
+RMS korelacja wynosi 0,961806, poziom Sauti −0,6494 dB względem ASAP;
+żaden koszyk nie jest cichy. Korelacje w pełnych oknach 30 s wynoszą
+0,925927…0,983762, a w ostatnich 10 koszykach 0,974412. Sauti wykonało
+7623 wywołania PLAYER bez pominiętych terminów; 629 usług nie zakończyło
+się przed kolejnym terminem i zachowało rzeczywisty stos modelu.
+
+Pierwsze trzy koszyki nadal dają −0,551854 w service-stack i −0,024257
+w frame-restart, dokładnie jak historyczny pilot. Nie jest to dowód
+nowej poprawki: zmienność tych RMS wynosi tylko 0,0965% / 0,1138%
+po stronie Sauti i 0,1761% w ASAP. Tak krótka, niemal stała seria słabo
+charakteryzuje zgodność utworu. Narzędzie `compare_atari8_sapb_pending.py`
+pokazuje teraz liczbę koszyków i zmienność RMS obok niezmienionej korelacji.
+Nie ustala progu zaliczenia brzmienia ani nie koryguje próbek.
+
+To zoptymalizowane przebiegi diagnostyczne bez sanitizerów, natywny
+renderer z CPU Sauti, nie nowy odbiór publicznego SDK. Okno jest równe
+TIME z tagiem LOOP i ucięte na żądanej granicy: **nie jest naturalnym
+końcem ani nowym dowodem EOF/seek/reset**. Nie porównano bitowo PCM
+niezależnych rendererów i nie promowano service-stack do domyślnego trybu.
+Kod produkcyjny pozostał niezmieniony. Pełny odbiór pięciu rodzin jest otwarty.
+
+Dowody: `build/sap-photographic-audit/full/{report.json,envelope.log,asap.wav,service.wav}`,
+`pilot.json`, `standard.log`, `reproduce.csv` i `evidence.json` w katalogu audytu.
+Manifest ma SHA-256 `8694fce54f6673fb9be412d133dc89077d3dbf550b35936107a64d56d3651a8d`.
+Odtworzenie po osobnym zbudowaniu renderera i uzyskaniu ASMA/ASAP:
+
+```sh
+python3 tests/compare_atari8_sapb_pending.py /path/to/asma-parent \
+  build/sap-photographic-audit/reproduce.csv --asap /path/to/asapconv \
+  --renderer /path/to/sap-render --all --declared-duration \
+  --frame-restart --stack-service
+```
+
+Archiwum ma zawierać `asma/Composers/...`. Muzyka i obcy renderer nie
+trafiają do repozytorium. Dotychczasowe dowody publicznego service-stack
+pozostają osobnymi wynikami; nie zastępuje się nimi niezależnego PCM.

@@ -69,11 +69,19 @@ def compare_envelopes(left, right):
     gain = f"{10*math.log10(ea/eb):+.2f} dB" if ea and eb else "undefined"
     print(f"RMS summary: {len(a)} bins; level {gain}; "
           f"silent bins Sauti/ASAP {a.count(0)}/{b.count(0)}")
+    # A few nearly constant RMS bins can have a large negative Pearson
+    # coefficient despite similar energy. Expose variation without changing
+    # the coefficient or turning it into a fidelity threshold.
+    def variation(values):
+        mean = statistics.mean(values)
+        return (f"{100*statistics.stdev(values)/mean:.4f}%"
+                if len(values)>1 and mean else "undefined")
     for name, lo, hi in (("full", 0, len(a)), ("last 10s", max(0,len(a)-10),len(a))):
         x, y = a[lo:hi], b[lo:hi]
         r = (f"{statistics.correlation(x,y):.6f}"
              if len(x)>1 and min(x)!=max(x) and min(y)!=max(y) else "undefined")
         print(f"  {name}: RMS correlation {r}")
+        print(f"    RMS variation Sauti/ASAP {variation(x)}/{variation(y)} ({len(x)} bins)")
     # Large per-bin mismatches after removing the global energy ratio.
     if ea and eb:
         scale = math.sqrt(ea/eb)
