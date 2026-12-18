@@ -74,6 +74,8 @@ int main(void)
             CHECK(a.position==0&&a.audio.position>0&&a.audio.cycle==a.next_entry);
             size_t n=render(&a,pcm,1,ATARI8_MPT_EOF),m=render(&b,other,257,ATARI8_MPT_EOF);
             CHECK(n&&n==m&&!memcmp(pcm,other,n*sizeof pcm[0]));
+            uint64_t measured=UINT64_MAX;
+            CHECK(atari8_mpt_player_length(&config,100,&measured)==ATARI8_MPT_OK&&measured==n);
             CHECK(a.eof&&b.eof&&a.engine.sequence.end_reason==
                 (finite?ATARI8_MPT_ENDED_TRACK0:ATARI8_MPT_ENDED_STOP));
             CHECK(!memcmp(&a.audio.core,&b.audio.core,sizeof a.audio.core));
@@ -92,6 +94,9 @@ int main(void)
             CHECK(atari8_mpt_player_reset(&a)==ATARI8_MPT_OK&&a.position==0);
             CHECK(render(&a,other,113,ATARI8_MPT_EOF)==n&&!memcmp(other,pcm,n*sizeof pcm[0]));
             config.call_limit=1;CHECK(atari8_mpt_player_open(&a,&config)==ATARI8_MPT_OK);
+            measured=12345;
+            CHECK(atari8_mpt_player_length(&config,100,&measured)==ATARI8_MPT_LIMIT&&measured==12345);
+            CHECK(atari8_mpt_player_length(&config,0,&measured)==ATARI8_MPT_BAD_FORMAT&&measured==12345);
             m=render(&a,other,257,ATARI8_MPT_LIMIT);CHECK(m>0&&a.engine.sequence.calls==1);
             saved=a;CHECK(atari8_mpt_player_read(&a,other,1,&produced)==ATARI8_MPT_LIMIT&&!produced&&!memcmp(&a,&saved,sizeof a));
             CHECK(atari8_mpt_player_seek(&a,m+1)==ATARI8_MPT_LIMIT&&!memcmp(&a,&saved,sizeof a));

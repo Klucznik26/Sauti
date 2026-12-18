@@ -493,6 +493,10 @@ int main(int argc,char **argv)
     if(public_memory.decoder){
         int16_t sample;size_t made=999;uint64_t position=999;
         bool ended=seq.end_reason==ATARI8_MPT_ENDED_STOP||seq.end_reason==ATARI8_MPT_ENDED_TRACK0;
+        maktabasauti_stream_info_t length_info={0};length_info.struct_size=sizeof length_info;
+        CHECK(maktabasauti_decoder_get_info(public_memory.decoder,&length_info)==MAKTABASAUTI_OK);
+        CHECK(length_info.total_frames==(ended?pcm_frames:MAKTABASAUTI_UNKNOWN_LENGTH));
+        if(ended)printf("PASS: public finite length frames=%llu\n",(unsigned long long)pcm_frames);
         CHECK(maktabasauti_decoder_read(public_memory.decoder,&sample,1,MAKTABASAUTI_FORMAT_S16,&made)==(ended?MAKTABASAUTI_EOF:MAKTABASAUTI_E_UNSUPPORTED_FEATURE)&&!made);
         CHECK(tail_size&&maktabasauti_decoder_seek(public_memory.decoder,pcm_frames-tail_size,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK&&position==pcm_frames-tail_size);
         read_public_memory(&public_memory,tail_size,&public_tail[0][0]);

@@ -428,6 +428,20 @@ ma pierwszeństwo. Działają reset i dokładny seek przez odtwarzanie.
 | `mpt.play_address` | Adres PLAY oryginalnego układu kodu, domyślnie 1283 (`$0503`). INIT wynika jako PLAY + `$6ca` modulo 65536. |
 | `mpt.bass_low_address`, `mpt.bass_high_address` | Adresy tablic dla czasowania indeksowanych odczytów, domyślnie 2502/2565 (`$09c6/$0a05`). |
 
+Od 2026-12-18 otwarcie MPT/MPD próbuje wyznaczyć dokładne `total_frames`
+dla rzeczywistego STOP lub jawnej polityki `mpt.end=track0`, w budżecie
+`mpt.call_limit`. Analiza uwzględnia wybraną pozycję/podutwór, INIT i jego
+fazę próbkowania, zegar, sample rate, FASTPLAY, pominięte terminy PLAY,
+RANDOM, adresy kodu/tablic oraz czas powrotu ze STOP. Nie renderuje utworu
+PCM i nie przewija aktywnego strumienia; używa stałej pamięci roboczej.
+Seek dokładnie do wyznaczonego końca działa, poza nim daje `E_OUT_OF_RANGE`.
+
+Cykl sterowania, brak rozstrzygnięcia w budżecie lub błąd dalszej analizy
+pozostawiają `MAKTABASAUTI_UNKNOWN_LENGTH`. Nie odrzucają poprawnego open
+ani nie zamieniają późniejszego LIMIT/błędu odtwarzania na EOF. Powtarzanie
+stanu order/tempo nie jest dowodem pętli PCM. Nie wyznacza się na tej
+podstawie długości MD1/MD2 ani nie dodaje obsługi `loop=on`.
+
 Od 2026-12-17 `get_tag` dla MPT/MPD zwraca `mpt.songs` (liczbę
 wykrytych wejść), `mpt.start_position` (pozycję początkową ścieżki)
 i `mpt.subsong` (indeks tego wejścia). Pozycja podana ręcznie może leżeć

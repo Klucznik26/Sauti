@@ -64,7 +64,7 @@ static void playback(unsigned variant,unsigned ntsc,unsigned rate,bool finite)
     maktabasauti_host_t host=host_for(&h);maktabasauti_stream_info_t info;void *state=NULL;
     CHECK(codec->probe(codec,h.bytes,h.size,"song.mpt")==0);
     CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
-    CHECK(info.channels==1&&info.sample_rate==rate&&info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH&&
+    CHECK(info.channels==1&&info.sample_rate==rate&&info.total_frames==total&&
         info.native_format==MAKTABASAUTI_FORMAT_S16&&!strcmp(info.codec_name,"mpt-experimental"));
     atari8_codec_bad_reads(codec,state);
     memset(h.bytes,0,sizeof h.bytes);memset(low_text,0,sizeof low_text);memset(high_text,0,sizeof high_text);
@@ -109,11 +109,18 @@ static void failures(void)
     CHECK(c->read(state,actual,1,&got)==r&&!got);CHECK(c->reset(state)==MAKTABASAUTI_OK&&!c->last_error(state));c->close(state);
     fixture(&h);h.options[6]=(maktabasauti_option_t){"mpt.call_limit","1"};h.count=7;
     CHECK(c->open(c,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH);
     CHECK(c->read(state,actual,10000,&got)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE&&got>0&&strstr(c->last_error(state),"limit"));c->close(state);
     fixture(&h);h.options[6]=(maktabasauti_option_t){"mpt.seek_limit_seconds","0"};h.count=7;
     CHECK(c->open(c,&host,NULL,&info,&state)==MAKTABASAUTI_OK);uint64_t position=999;
     CHECK(c->seek(state,1,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_E_OUT_OF_RANGE&&position==999);
     CHECK(c->reset(state)==MAKTABASAUTI_OK);c->close(state);CHECK(h.allocs==h.frees);
+    fixture(&h);
+    for(unsigned ch=0;ch<4;++ch){h.bytes[0x1d0+ch*8+6]=0xff;h.bytes[0x1d0+ch*8+7]=0;}
+    CHECK(c->open(c,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH);
+    CHECK(c->read(state,actual,128,&got)==MAKTABASAUTI_OK&&got==128);
+    c->close(state);CHECK(h.allocs==h.frees);
 }
 static void public_host(void)
 {

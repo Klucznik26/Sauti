@@ -1,6 +1,6 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
-Stan sprawdzony 2026-12-17. Zakres obejmuje RMT, SAP, LZSS POKEY,
+Stan sprawdzony 2026-12-18. Zakres obejmuje RMT, SAP, LZSS POKEY,
 VGM POKEY i MPT/MPD/MD1/MD2. Cały cel pozostaje aktywny. Dekodery
 są eksperymentalne, a wyniki poniżej mają różny zakres dowodu.
 
@@ -25,8 +25,10 @@ brzmienia i fazy, nie zaliczony odbiór niezależnego PCM całych utworów.
 Prywatny analizator MPT rozpoznaje cykl **sterowania**, STOP lub granicę
 `track0` bez odtwarzania PCM i bez alokacji. W korpusie 551 wejść wykrył
 463 cykle, 27 STOP i 56 granic; pięć dalszych przebiegów odrzucił dokładnie
-po wcześniej sprawdzonym TIME. SDK nadal nie ustala na tej podstawie
-automatycznej długości ani pętli dźwięku.
+po wcześniej sprawdzonym TIME. SDK MPT/MPD wyznacza teraz skończoną długość
+STOP lub wybranego `track0` przez dodatkowe pełne czasowanie PLAY i fazy
+próbkowania. Nierozstrzygnięte przypadki i cykle pozostają bez długości;
+nie są traktowane jako pętle dźwięku. MD1/MD2 nadal wymagają osobnej analizy.
 Wszystkie 27 wykrytych STOP-ów potwierdził oryginalny player na CPU Sauti;
 ich pełny odbiór PAL/8 kHz przez publiczne SDK dał 24337379 zgodnych ramek
 PCM z seek/reset i naturalnym EOF. Wspólny CPU/renderer nadal ogranicza

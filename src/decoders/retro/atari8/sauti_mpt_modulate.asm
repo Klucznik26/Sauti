@@ -201,3 +201,111 @@ sauti_mpt_filter:
     add al,[rdi+4]
     inc al                   ; SEC ADC contributes one even across wrap
     ret
+
+; New exact affine RANDOM jump, not a waveform/IRQ shortcut. SysV:
+; edi=17-bit shared chain, rsi=uint64 clocks, edx=settled mode 0/1/2.
+; 18 basis columns include a constant bit. Square the linearized map on
+; the stack; no generated/global writable tables or target CPU extensions.
+global sauti_mpt_random_jump
+sauti_mpt_random_jump:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp,144
+    mov rbx,rsp
+    mov r12d,edi
+    and r12d,0x1ffff
+    or r12d,0x20000
+    mov r13,rsi
+    mov r14d,edx
+    xor r15d,r15d
+.basis:
+    mov ecx,r15d
+    mov edi,1
+    shl edi,cl
+    mov eax,edi
+    shr eax,8
+    mov edx,edi
+    shr edx,13
+    xor eax,edx
+    mov edx,edi
+    shr edx,17
+    xor eax,edx
+    and eax,1               ; feedback with the basis vector's constant
+    xor edx,edx
+    test r14d,r14d
+    jnz .not_long
+    mov edx,edi
+    and edx,1
+    jmp .top_ready
+.not_long:
+    cmp r14d,1
+    jne .top_ready
+    mov edx,eax
+.top_ready:
+    shl edx,16
+    shl eax,7
+    or eax,edx
+    mov edx,edi
+    shr edx,1
+    and edx,0xff7f
+    or eax,edx
+    and edi,0x20000
+    or eax,edi
+    mov [rbx+r15*4],eax
+    inc r15d
+    cmp r15d,18
+    jb .basis
+.power:
+    test r13,r13
+    jz .done
+    test r13b,1
+    jz .shift
+    mov edi,r12d
+    mov rsi,rbx
+    call .apply
+    mov r12d,eax
+.shift:
+    shr r13,1
+    jz .done
+    xor r15d,r15d
+.square:
+    mov edi,[rbx+r15*4]
+    mov rsi,rbx
+    call .apply
+    mov [rbx+r15*4+72],eax
+    inc r15d
+    cmp r15d,18
+    jb .square
+    xor ecx,ecx
+.copy:
+    mov eax,[rbx+rcx*4+72]
+    mov [rbx+rcx*4],eax
+    inc ecx
+    cmp ecx,18
+    jb .copy
+    jmp .power
+.done:
+    mov eax,r12d
+    and eax,0x1ffff
+    add rsp,144
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+.apply:
+    xor eax,eax
+.bits:
+    test edi,edi
+    jz .mapped
+    bsf edx,edi
+    xor eax,[rsi+rdx*4]
+    lea ecx,[rdi-1]
+    and edi,ecx
+    jmp .bits
+.mapped:
+    ret

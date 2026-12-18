@@ -28,4 +28,10 @@ void sauti_mpt_transpose(Atari8MptFrequency *s,const uint8_t tables[256],
 /* Read-only source state; return a coupled channel's byte, including the
  * original SEC ADC carry-in. The checked caller stores it in channel +2. */
 uint8_t sauti_mpt_filter(const Atari8MptFrequency *s,const uint8_t tables[256],uint8_t parameter);
+/* Advance the settled shared RANDOM shift register without waveform clocks.
+ * shared is 17 bits; mode 0=running long, 1=running short, 2=Init held.
+ * Selection/feedback pipeline and first-clock reset delay must be settled
+ * by the checked caller. Exact affine jump, O(log clocks), constant scratch.
+ * No allocation, mutable tables, CPU extensions or physical power-up claim. */
+uint32_t sauti_mpt_random_jump(uint32_t shared,uint64_t clocks,unsigned mode);
 #endif

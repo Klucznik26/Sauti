@@ -7,7 +7,7 @@ typedef struct {
     uint8_t *source,*instrument_source,low[256],high[256];
     Atari8Mpt module;
     Atari8MptPlayer player;
-    uint64_t seek_limit;
+    uint64_t seek_limit,length;
     const char *error;
 } MptCodec;
 static bool valid_resources(const maktabasauti_mpt_resources_t *r)
@@ -132,9 +132,13 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     config.bass_high_address=(uint16_t)high_addr;config.end_policy=end;config.dc_block=true;config.refresh=true;
     if(mr==ATARI8_MPT_OK)mr=atari8_mpt_player_open(&s->player,&config);
     if(mr!=ATARI8_MPT_OK){if(s->instrument_source)host->free(host->user,s->instrument_source);host->free(host->user,s->source);host->free(host->user,s);return mapped(mr);}
+    s->length=MAKTABASAUTI_UNKNOWN_LENGTH;
+    /* Failed/unfinished analysis must not reject an otherwise playable
+     * prefix or turn its later LIMIT/error into a fabricated EOF. */
+    (void)atari8_mpt_player_length(&config,limit,&s->length);
     memset(info,0,sizeof *info);info->struct_size=sizeof *info;info->sample_rate=rate;
     info->channels=1;info->channel_mask=MAKTABASAUTI_LAYOUT_MONO;info->native_format=MAKTABASAUTI_FORMAT_S16;
-    info->bits_per_sample=16;info->total_frames=MAKTABASAUTI_UNKNOWN_LENGTH;info->flags=MAKTABASAUTI_STREAM_SEEKABLE;
+    info->bits_per_sample=16;info->total_frames=s->length;info->flags=MAKTABASAUTI_STREAM_SEEKABLE;
     memcpy(info->codec_name,"mpt-experimental",sizeof "mpt-experimental");
     memcpy(info->container_name,variant,strlen(variant)+1);*state=s;return MAKTABASAUTI_OK;
 }
@@ -159,7 +163,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL seek_codec(void *state,uint64_t f
 {
     MptCodec *s=state;
     if(!s||!actual||(flags!=MAKTABASAUTI_SEEK_EXACT&&flags!=MAKTABASAUTI_SEEK_APPROX))return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    if(frame>s->seek_limit)return MAKTABASAUTI_E_OUT_OF_RANGE;
+    if(frame>s->seek_limit||(s->length!=MAKTABASAUTI_UNKNOWN_LENGTH&&frame>s->length))return MAKTABASAUTI_E_OUT_OF_RANGE;
     Atari8MptResult r=atari8_mpt_player_seek(&s->player,frame);
     if(r==ATARI8_MPT_OK){*actual=frame;s->error=NULL;}return mapped(r);
 }

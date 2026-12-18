@@ -8695,3 +8695,26 @@ The new history-based test is part of `make test-atari8-mpt`; the optional
 events/states across periods. See `docs/MPT_COMPLETENESS_PLAN.md` for the
 551-entry corpus, five explicit refusals beyond prior TIME windows, real MD
 examples and original-driver evidence. No external music/driver is bundled.
+
+## Exact finite MPT/MPD lengths (2026-12-18)
+
+The next layer uses control analysis only to identify a finite STOP or the
+explicit track0 boundary. It then runs the full native PLAY timing planner
+without waveform/PCM rendering. This retains instrument state, exact RANDOM
+reads, relocated code/table timings, refresh and skipped FASTPLAY deadlines.
+Only INIT is rendered to seed the same fractional sample origin as playback.
+`atari8_mpt_player_length` returns an exact frame count or an unchanged output
+on failure; a control cycle is unsupported as a finite audio length.
+
+The shared planner's RANDOM preview now uses a small shift-chain state and
+the new NASM `sauti_mpt_random_jump` affine exponentiation kernel. It keeps
+both selector delays and deterministic reset's first clock. Stack-local
+matrices provide logarithmic jumps with no heap allocation or global cache;
+portable C and scalar/full-POKEY tests remain available. No existing C DSP
+kernel was mechanically translated. The live waveform/IRQ/PCM path is intact.
+
+Public MPT/MPD opening publishes a finite `total_frames` when this analysis
+completes within `mpt.call_limit`. Loops, unresolved limits and bad later data
+retain unknown length and the existing playable prefix/error behavior.
+Playback is not clipped by a guessed cycle. No public ABI change, new family,
+audio-loop implementation or automatic MD1/MD2 duration is introduced.

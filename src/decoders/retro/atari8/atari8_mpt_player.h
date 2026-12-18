@@ -43,4 +43,12 @@ Atari8MptResult atari8_mpt_player_reset(Atari8MptPlayer *s);
 /* Exact deterministic replay from INIT; linear cost, no checkpoint cache.
  * Seeking exactly to EOF succeeds; beyond EOF returns OUT_OF_RANGE. */
 Atari8MptResult atari8_mpt_player_seek(Atari8MptPlayer *s,uint64_t frame);
+/* Exact finite length from INIT phase and the full native PLAY scheduler,
+ * without rendering song PCM. Bounded by max_calls (1..1000000); full
+ * control cycles return UNSUPPORTED, never an invented audio-loop length.
+ * STOP and the explicitly selected TRACK0 policy are distinct. Includes
+ * skipped deadlines and STOP's RTS tail. No allocations or caller mutation;
+ * errors leave frames unchanged. MPT/MPD only, like player_open. */
+Atari8MptResult atari8_mpt_player_length(const Atari8MptPlayerConfig *config,
+    uint64_t max_calls,uint64_t *frames);
 #endif

@@ -72,3 +72,28 @@ uint8_t sauti_mpt_filter(const Atari8MptFrequency *s,const uint8_t tables[256],u
     uint8_t pitch=(uint8_t)(s->pitch+parameter);
     return (uint8_t)(tables[(pitch&63u)|s->bank]+s->offset+1u);
 }
+
+static uint32_t random_map(const uint32_t columns[18],uint32_t vector)
+{
+    uint32_t result=0;
+    for(unsigned i=0;vector;++i,vector>>=1)if(vector&1u)result^=columns[i];
+    return result;
+}
+uint32_t sauti_mpt_random_jump(uint32_t shared,uint64_t clocks,unsigned mode)
+{
+    uint32_t columns[18],squared[18],state=(shared&0x1ffffu)|0x20000u;
+    /* Bit 17 supplies the affine constant; map basis vectors with their
+     * actual constant bit, rather than forcing it for every column. */
+    for(unsigned i=0;i<18;++i){
+        uint32_t v=1u<<i,feedback=((v>>17)^(v>>8)^(v>>13))&1u;
+        uint32_t top=mode==0?(v&1u):mode==1?feedback:0;
+        columns[i]=((v>>1)&0xff7fu)|(feedback<<7)|(top<<16)|(v&0x20000u);
+    }
+    while(clocks){
+        if(clocks&1u)state=random_map(columns,state);
+        clocks>>=1;if(!clocks)break;
+        for(unsigned i=0;i<18;++i)squared[i]=random_map(columns,columns[i]);
+        for(unsigned i=0;i<18;++i)columns[i]=squared[i];
+    }
+    return state&0x1ffffu;
+}

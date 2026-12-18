@@ -6257,3 +6257,84 @@ instrumentu. Obcy player i muzyka pozostają zewnętrznymi zasobami.
 Powtarzalny stan sterowania nie zawiera obwiedni instrumentów, faz POKEY,
 generatorów szumu ani pozycji samplera. Nie wolno na tej podstawie
 zapętlać bufora PCM, skracać TIME lub ogłaszać kompletności dekodera.
+
+## 2026-12-18 — dokładna skończona długość w publicznym SDK MPT/MPD
+
+<span style="color: #006A4E;">Publiczny adapter publikuje dokładne
+`total_frames` dla potwierdzonego STOP lub wybranego track0; dodano nowe
+jądro NASM szybkiego RANDOM i pełny, bezpróbkowy planer czasu.</span>
+Nie zmieniono publicznego ABI ani nie dodano nowej rodziny lub pętli PCM.
+
+Sam licznik PLAY nie daje dokładnej długości. Liczy się także INIT,
+pozostała faza próbkowania, czas powrotu STOP, relokacja kodu/tablic,
+odświeżanie pamięci, instrumenty, odczyty RANDOM i pominięte terminy przy
+zbyt krótkim FASTPLAY. `atari8_mpt_player_length` najpierw sprawdza
+skończoność sterowania, a następnie przechodzi przez ten sam pełny planer
+PLAY co odtwarzanie. Renderuje tylko INIT w celu zachowania zgodnej fazy.
+Podczas dalszej analizy nie generuje przebiegu POKEY ani PCM utworu.
+Końcową liczbę ramek wylicza dokładnie z całkowitych jednostek zegara,
+także dla NTSC 1789772,5 Hz. Aktywny player nie jest przewijany ani zmieniany.
+
+Nowy `sauti_mpt_random_jump` w istniejącym pliku jąder NASM podnosi
+afiniczną transformację wspólnego 17-bitowego rejestru do potęgi liczby
+zegarów. Używa stałych rozmiarów macierzy na stosie, czasu logarytmicznego
+i podstawowych instrukcji x86-64, bez sterty lub globalnego cache.
+Konfigurowalny skrócony/wydłużony generator, Init, oba opóźnienia wyboru
+i pierwszy zegar resetu pozostają zgodne z pełnym modelem. Przenośny
+odpowiednik C jest niezależnie porównywany z prostą rekursją i POKEY.
+To nowe jądro obliczeniowe; nie przepisano mechanicznie istniejącego C.
+
+Wyciągnięto wspólny planer PLAY. Zwykła ścieżka audio nadal renderuje
+pełne POKEY/PCM; zmienia się wyłącznie przewidywanie odczytów RANDOM
+na kopii minimalnego stanu. Nowy `atari8_mpt_play_time_step` realizuje
+wyłącznie czasowanie i RANDOM. Jego wyniku nie wolno używać jako
+checkpointu do wznowienia słyszalnego PCM, ponieważ nie zawiera faz
+przebiegu, timerów, filtrów i integratora.
+
+Otwarcie SDK MPT/MPD próbuje analizy w budżecie `mpt.call_limit`.
+Potwierdzony koniec daje dokładne `total_frames` już przed odczytem.
+Próba nie przydziela dodatkowej pamięci na stercie ani bufora utworu.
+Cykl sterowania, LIMIT lub błąd dalszych danych pozostawiają nieznaną
+długość i dotychczasowe zachowanie poprawnego początku. Nie stają się
+EOF ani przyczyną odmowy prawidłowego open. Znana długość przyspiesza
+odmowę seek poza końcem, zachowując pozycję i możliwość dalszego czytania.
+
+| Odbiór | Zakres i wynik |
+| --- | --- |
+| Jądro RANDOM | 395520 porównań z prostą rekursją / odpowiednikiem C, wszystkie 131072 stany w każdym z trzech trybów, skoki i składanie liczników 64-bitowych |
+| Minimalny stan a pełny POKEY | 2880 odcinków PAL/NTSC, zmiany AUDCTL/SKCTL, krótkie stany Init, reset i odcinki zerowej długości; zgodne bity i opóźnienia |
+| Skończony czas a rzeczywisty render | 96 konfiguracji MPT/MPD, PAL/NTSC, 8/44,1/192 kHz, refresh on/off, normalna siatka i nadmierne PLAY, STOP/track0; zgodne wszystkie 315647 ramki |
+| Publiczne metadane korpusu, track0, budżet 100000 | 551 wejść: 83 znane długości, 468 nieznanych; suma znanych 48601264 ramek. Wynik NASM i portable identyczny |
+| Publiczne metadane korpusu, strict, budżet 100000 | 551 wejść: 27 znanych długości rzeczywistych STOP, 524 nieznane; suma znanych 24337379 ramek |
+| Ponowny pełny PCM 27 STOP-ów przez aktualne SDK | 151711 PLAY, 24337379 ramek PAL/8 kHz, dokładne `total_frames`, oryginalny player na CPU Sauti, seek/reset i EOF; wszystkie liczby ramek identyczne z poprzednim odbiorem |
+
+Z 83 skończonych długości 27 porównano z nowym pełnym przebiegiem
+oryginalnego playera/SDK, a 56 z zachowanymi pełnymi przebiegami track0
+z poprzedniego odbioru. Każde otwarcie metadanych pozostaje na pozycji 0.
+Pięć wcześniej opisanych błędnych kontynuacji pozostaje bez długości.
+468 nieznanych w track0 to te pięć oraz 463 cykle sterowania. Nowy
+`probe_maktabasauti_mpt_length.c` korzysta z publicznego API; zewnętrzny
+OBX dostarcza tylko tablic basu. Nie jest wykonywany w tym narzędziu.
+
+Pełne samowystarczalne bramki MPT/MPD/MD1/MD2 przeszły osobno w NASM
+i portable z ASan/UBSan/LSan, w tym modele przed włączeniem samplera,
+nowy RANDOM, dokładna długość, własność zasobów, usterki alokacji,
+seek/reset/EOF i sticky LIMIT. Zmiana nie dotyka wspólnego rdzenia
+POKEY, SAP/RMT/LZSS/VGM; ich pełnych bramek nie powtarzano. Nowa długość
+dotyczy MPT/MPD, nie aktywnego samplera MD1/MD2 i jego przerwań.
+
+Rzeczywisty Dimension X / wejście 0 przeszedł także nowy pełny przebieg
+z ASan/UBSan/LSan: 2129 wywołań, 341437 ramek PCM i zgodne znane
+`total_frames`, seek/reset oraz naturalny STOP/EOF. To osobny wybrany
+przypadek sanitizowany, nie sanitizowany odbiór całego korpusu.
+
+Dowody lokalne: `build/mpt-length-audit/`, szczególnie
+`full-{nasm,portable}.log`, `metadata-{corpus,strict,portable}.json`,
+`finite-length-stops.json` oraz logi poszczególnych STOP-ów.
+SHA-256 raportu metadanych track0:
+`cb1c87e2f3d37ad255cfbd76bb9fef2a519d19dc3ff614ec8c779297f5e8d7d5`.
+SHA-256 ponownego pełnego odbioru STOP:
+`45124b8bf0314c0b98570f41bdd2305eed0911e60c403f987c7b4c93c50d455d`.
+Muzyka, tablice i oryginalny player pozostają zasobami zewnętrznymi.
+To zgodność czasu i PCM we wspólnym CPU/renderowaniu, nie niezależny
+analogowy wzorzec ASAP ani zakończenie celu pięciu rodzin.

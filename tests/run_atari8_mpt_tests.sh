@@ -54,6 +54,7 @@ esac
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     -Dsauti_mpt_modulate=sauti_mpt_modulate_reference \
+    -Dsauti_mpt_random_jump=sauti_mpt_random_jump_reference \
     -Dsauti_mpt_action=sauti_mpt_action_reference \
     -Dsauti_mpt_note=sauti_mpt_note_reference \
     -Dsauti_mpt_transpose=sauti_mpt_transpose_reference \
@@ -63,6 +64,11 @@ esac
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     tests/test_atari8_mpt_kernels.c "$out/modulate.o" "$out/modulate-reference.o" -o "$out/kernels"
 "$out/kernels"
+"$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
+    tests/test_atari8_mpt_random_clock.c src/decoders/retro/atari8/atari8_pokey.c \
+    "$out/modulate.o" "$out/modulate-reference.o" -o "$out/random-clock"
+"$out/random-clock"
 "$CC" -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
     -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
     -Dsauti_mpt_envelope_step=sauti_mpt_envelope_reference \
