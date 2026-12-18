@@ -1,0 +1,217 @@
+{
+  "scope": "External reference inputs only; no music bundled. 2024-05-18 archive snapshot, five POKEY packs. Full archive SHA-1 is published metadata, not locally verified; each downloaded ZIP was checked with its central-directory CRC and inner ZIP CRCs.",
+  "archive": {
+    "url": "https://archive.org/download/vgmrips-all-of-them/VGMRips_all_of_them_2024-05-18.zip",
+    "size": 4229279317,
+    "published_sha1": "8faf0e7f4bd8e8f663e50a82fe0cb0d788cbca30"
+  },
+  "packs": [
+    {
+      "name": "Arcade/Tetris_(Atari)_(Arcade).zip",
+      "size": 52064,
+      "sha256": "5c90d4acbb30a881029528b79523c55af71878de098584520a7c42c3febeada3"
+    },
+    {
+      "name": "Other/Commando_(Atari_7800).zip",
+      "size": 22434,
+      "sha256": "d7dd15947c480fe1268b57dddeea11d997f4f0b772ea5b3358497c4121532542"
+    },
+    {
+      "name": "Other/Xevious_(Atari_5200).zip",
+      "size": 5029,
+      "sha256": "6e12849df6a70d8cc8f856fd1fd2b61d6cdf6b3f9eb74733eac6ce221cb9c65d"
+    },
+    {
+      "name": "Other/Mario_Bros_(Atari_5200).zip",
+      "size": 3308,
+      "sha256": "3ef4ff652c87285bc248ab15483afcb26278c8afad9075a89d7f837f031ec54e"
+    },
+    {
+      "name": "Other/Mr._Robot_and_His_Robot_Factory_(Atari_400,_800).zip",
+      "size": 25703,
+      "sha256": "368a4f6e270da1ecce2ece508983c7be0ac506d8e1a6d420f68ad7c52d9d2e16"
+    }
+  ],
+  "tracks": [
+    {
+      "pack": "Arcade/Tetris_(Atari)_(Arcade).zip",
+      "member": "01 Credit.vgz",
+      "sha256": "d52d3404c100e209c2a5d310dbb33e9a27845ae3ed260748b1ccdb72e7cf4db0",
+      "expanded_sha256": "5c0262ec3656eaa15ceee731a400590059ebaedc8d9a67147da3607694aa8c51"
+    },
+    {
+      "pack": "Arcade/Tetris_(Atari)_(Arcade).zip",
+      "member": "02 Loginska.vgz",
+      "sha256": "0357aed91802f6b81a5436bbaa178b6a979bc56b40f0a14fff60d3d6ba759de7",
+      "expanded_sha256": "a50956767af62c514ba04d88e9fcb3a452161a7af8e00d5a0e29c9d0d608c0d9"
+    },
+    {
+      "pack": "Arcade/Tetris_(Atari)_(Arcade).zip",
+      "member": "03 You Did It.vgz",
+      "sha256": "c4870c0daaa19a1ef6de10da1def4e70172f436d6fdaa3f7be6cb962be767d46",
+      "expanded_sha256": "24ff6070569957b520834571521b5a3b3cd7abdeb6eed377c97c9efa7113215f"
+    },
+    {
+      "pack": "Arcade/Tetris_(Atari)_(Arcade).zip",
+      "member": "04 Bradinsky.vgz",
+      "sha256": "a5ae2a8814079da7a961ca7e6c31ec5f521f8fd1f4c5be235f4b103a630f9c7d",
+      "expanded_sha256": "f3a4b9e2039e57cb894bf650108d6bd43ab5f27d937b815571de010a294e4aac"
+    },
+    {
+      "pack": "Arcade/Tetris_(Atari)_(Arcade).zip",
+      "member": "05 Hopak (Round 3).vgz",
+      "sha256": "c6dac05af425e52addd3141a2817fe54d8460533d031ba8c1c1df1b0b365d68e",
+      "expanded_sha256": "5a1b6c16624ed666bfd7f823d28be1f5339ce502222ed542b38de63d1c21e1c0"
+    },
+    {
+      "pack": "Arcade/Tetris_(Atari)_(Arcade).zip",
+      "member": "06 Kalinka.vgz",
+      "sha256": "e17a992cdae3cd4735dfaba4d55252b25152ecfc458b48e0382b30961d918b65",
+      "expanded_sha256": "464cfa6ea7a4822b298d9b83189f83b69e4e61f32a548b50dd0192a8c6e16e46"
+    },
+    {
+      "pack": "Arcade/Tetris_(Atari)_(Arcade).zip",
+      "member": "07 Hopak (Round 6).vgz",
+      "sha256": "5166947eb3586f163f073f285a1085e0494166fb1dc712d18326634becb222e0",
+      "expanded_sha256": "6d530a86b74880da4f63e077b77d61332db3e470dba874e497b2592ff03e0091"
+    },
+    {
+      "pack": "Arcade/Tetris_(Atari)_(Arcade).zip",
+      "member": "08 Troika.vgz",
+      "sha256": "8374f6e5ec6107b1084b9f6f0a614a8211b82cbd3b1da8b222e6c60b165d6a5c",
+      "expanded_sha256": "923b5d2fa1f5d5beaa4bca149d35892a4582f9bc82c61f5fecff29eb84c1c427"
+    },
+    {
+      "pack": "Arcade/Tetris_(Atari)_(Arcade).zip",
+      "member": "09 Hopak (Round 9).vgz",
+      "sha256": "48bbe995272ea999b6bc008d775a722ab011d0ae810093e4a1190e95f80bd080",
+      "expanded_sha256": "01c222c36fd199377b6e3294f89885007fc583306d3ebf9092de495245fafd9b"
+    },
+    {
+      "pack": "Arcade/Tetris_(Atari)_(Arcade).zip",
+      "member": "10 You Did It (Complete).vgz",
+      "sha256": "b07ab8e367eb5adc50ea43b31e7ada623726dace0367fdb10f170408bbba266d",
+      "expanded_sha256": "f4b5965c9e9ff4e9fe34f414d8b7e00ab93bcda0e930cf32a3207f64781b68a0"
+    },
+    {
+      "pack": "Arcade/Tetris_(Atari)_(Arcade).zip",
+      "member": "11 Game Over.vgz",
+      "sha256": "898c094f9e9be5812ab692b5fe40592cca2f7e0ca8d95953097fd176683a90b8",
+      "expanded_sha256": "9550170862c445ca56c96c73cbd21d59b08d56ef2e09aa58f49cc6031624bc41"
+    },
+    {
+      "pack": "Arcade/Tetris_(Atari)_(Arcade).zip",
+      "member": "12 Great Score.vgz",
+      "sha256": "5adf943c25f97c6f085b2c29454a19775763890728da59cff61b24d20910d287",
+      "expanded_sha256": "fa0f5ab01d69246bca29bf5049bd8b8acfc076ab95beb8fdd1ed8873734efd24"
+    },
+    {
+      "pack": "Arcade/Tetris_(Atari)_(Arcade).zip",
+      "member": "13 Hopak.vgz",
+      "sha256": "fa79f1f213e1f61265357d30d1f28e800763060ba26de85161b0beecb79d5556",
+      "expanded_sha256": "2e3f67dd41dc985c564b9d92ff7bcb8240f19fa34c7202bbd497323641591e3e"
+    },
+    {
+      "pack": "Arcade/Tetris_(Atari)_(Arcade).zip",
+      "member": "14 Pokey.vgz",
+      "sha256": "add7871235a0369cea4806e1da236666c9dbae5a01cd93cd237fc44db205f16f",
+      "expanded_sha256": "7c8f9ef04dd278295abe4dcd662998257bc3392ba1ffdeb80030e912fc0682d4"
+    },
+    {
+      "pack": "Other/Commando_(Atari_7800).zip",
+      "member": "01 Title.vgz",
+      "sha256": "64c277df3e449a0402dfbb5ccf03c65d222495a8762b3d1b59e9829bb7c8ec96",
+      "expanded_sha256": "3ab09fd7209b0fcbb19c2ad5b10740fc19ef05e16a9ec0a7f029bf092fd6cd2a"
+    },
+    {
+      "pack": "Other/Commando_(Atari_7800).zip",
+      "member": "02 Start Demo ~ BGM 1.vgz",
+      "sha256": "1ea335da1cfcadb51971b1fd2f83e7536724f1d0bec5a2ee36bd5addcd8efdd3",
+      "expanded_sha256": "efda057641caeaf7c7bcd0f539900d0aca3d7854a0fb1f9b709bdea7b7ad6639"
+    },
+    {
+      "pack": "Other/Commando_(Atari_7800).zip",
+      "member": "03 Underground Chamber.vgz",
+      "sha256": "761e521c71562e806a3f6b020f258006cccef3f01f93148b0822665fdcf6ff73",
+      "expanded_sha256": "7760a70c6840af067c57d4ce3a15096bcde11b8c8721f4d8debea4d9236e8242"
+    },
+    {
+      "pack": "Other/Commando_(Atari_7800).zip",
+      "member": "04 Fortress.vgz",
+      "sha256": "286862e049094df3572b78fd80da0d07b1e702933aefcc3369b4910ec94ef730",
+      "expanded_sha256": "f665a847cadcfcfcf5e20bd1fde7fb42f31ae6fda22c2847ee48bf6885e2e7d1"
+    },
+    {
+      "pack": "Other/Commando_(Atari_7800).zip",
+      "member": "05 Stage Clear Demo.vgz",
+      "sha256": "52f4c598b432fd63686de7833dc0b67b360d01528ae3356449e336a49a61b5a6",
+      "expanded_sha256": "480b39e46472287fa26b5a18f9cdc10b55ba4877dc9662c46ab2ffa11825f897"
+    },
+    {
+      "pack": "Other/Commando_(Atari_7800).zip",
+      "member": "06 BGM 2.vgz",
+      "sha256": "f0c3eecee781b75af2dfa084f615f3119600ab62a6cde85a9a20c77c857884a8",
+      "expanded_sha256": "ec48a4c39433958f442e07e135176310795cff4266ca158492098e7b509c08e2"
+    },
+    {
+      "pack": "Other/Commando_(Atari_7800).zip",
+      "member": "07 Player Out.vgz",
+      "sha256": "dd8609d37f9806f19c7d6e552680b1dafd7340395494ce676d24798143c94895",
+      "expanded_sha256": "affd575c1128583b15f5cd9223f545d0ffb45c07dac90dd5b75b0d73242d3207"
+    },
+    {
+      "pack": "Other/Commando_(Atari_7800).zip",
+      "member": "08 Game Over.vgz",
+      "sha256": "2169b439df16b658c194ba43a99a77794c4d182bcf032b77ca334574ee0c8c93",
+      "expanded_sha256": "e67ccb3f8769b25943dead1073b160d4f9ab4f4816c0422c81f7236d912c0a74"
+    },
+    {
+      "pack": "Other/Commando_(Atari_7800).zip",
+      "member": "09 All Clear.vgz",
+      "sha256": "154a4862cd165807d699a0cce6fadf24b76e8969ebd86749f66d5f9f82495e17",
+      "expanded_sha256": "541d4d71497972e6d61bd67835a08d09933ae8ab5b6e05de59c88e80edb95fe8"
+    },
+    {
+      "pack": "Other/Commando_(Atari_7800).zip",
+      "member": "10 Restart ~ BGM 1.vgz",
+      "sha256": "72957ed61aeb919b7de1f328ce22d0e3774d41e64edba182a9e14a5b2cc84c3e",
+      "expanded_sha256": "bb916124c0c2d1bd5ec759622e16abee9d5e52c58518a551f9d6b22463f5692f"
+    },
+    {
+      "pack": "Other/Xevious_(Atari_5200).zip",
+      "member": "01 Start ~ Main BGM.vgz",
+      "sha256": "c1eb7d786084ca1f31a394a6fe3358a2ba77a9e26a79668ff0f9475ada277e0c",
+      "expanded_sha256": "c0cd7c85a6d8c7afb0fd778b033d65716208e3db244b880cde68f4bb984997ed"
+    },
+    {
+      "pack": "Other/Mario_Bros_(Atari_5200).zip",
+      "member": "01 Game Start.vgz",
+      "sha256": "f2e7dd07d006289292d39829622e5bab23f4791105f8da9d81f297b72eb469b3",
+      "expanded_sha256": "f3ba2c26530069098872d98d034f7079cc942877175c6c9909c1d6ca6440a553"
+    },
+    {
+      "pack": "Other/Mario_Bros_(Atari_5200).zip",
+      "member": "02 Phase Clear.vgz",
+      "sha256": "53ba3ff6ac78b4efd4c82f7c44fefb34392f87e5be68431b170617a5ebc84121",
+      "expanded_sha256": "741029b1677d8174e5970e1ddf4bb07c5cdec3ff7e2925a46ab1a91a20a3803e"
+    },
+    {
+      "pack": "Other/Mario_Bros_(Atari_5200).zip",
+      "member": "03 Restart.vgz",
+      "sha256": "e36cdb2d2c739ad90c8a4dc404b35b8cf1cf14325644710008b5e737084e19ef",
+      "expanded_sha256": "9a1f3b07bc8eba1f35ef176ad0b37901cf8113289ac780288c75cedf91bb62ad"
+    },
+    {
+      "pack": "Other/Mario_Bros_(Atari_5200).zip",
+      "member": "04 Game Over.vgz",
+      "sha256": "1204489eec07f801fcf8541608f3ed341432a39b08ac289e2253d6b6b9ef8dfb",
+      "expanded_sha256": "6a397e884fa84f61ac3aff856ccef0bbabb2679be2055300828e3bfb49c762a7"
+    },
+    {
+      "pack": "Other/Mr._Robot_and_His_Robot_Factory_(Atari_400,_800).zip",
+      "member": "01 Main Theme.vgz",
+      "sha256": "664e22c002742a740860588418dfb2778312a2a7e71d9ac7e2a7097bc380eb4a",
+      "expanded_sha256": "f1b5c40b4f2721e76d079de0e21df41ef269cb148a4cfac02c7d1b4463c5f0c7"
+    }
+  ]
+}

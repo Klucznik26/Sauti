@@ -3,6 +3,10 @@
 Stan: 2026-12-18. **Nie jest to zakończenie odbioru VGM ani całego celu
 pięciu rodzin.** Nie zmieniono kodu dekodera, POKEY ani publicznego ABI.
 
+Późniejszy [odbiór rzeczywistego korpusu](ATARI8_VGM_REAL_CORPUS.md)
+objął pięć paczek i 30 utworów z publicznej migawki VGMRips 2024-05-18.
+Poniższy raport zachowuje zakres wcześniejszych własnych strumieni.
+
 <span style="color: #006A4E;">Ukończono: publiczne SDK VGM/VGZ ma
 odtwarzalny odbiór pełnych krótkich strumieni z niezależnym rendererem
 libvgm, dokładnymi długościami i kontrolą seek/reset/EOF.</span>

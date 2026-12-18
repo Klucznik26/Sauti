@@ -9,7 +9,7 @@ są eksperymentalne, a wyniki poniżej mają różny zakres dowodu.
 | RMT | Publiczne SDK, wykrywanie wejść, jawny TIME, seek/reset, mono/stereo | Pełne okna 1937 wejść w 1533 modułach, 1562083504 ramek porównanych między ścieżkami Sauti. Korpus obejmuje 1534 moduły | Jeden połączony obraz Dimos odrzuca ASAP. Koza ma dodatkowy błędny wpis referencji w danych nazw. Pełny audyt nie porównuje PCM z niezależnym rendererem |
 | SAP | B/C/D/S przez CPU i R przez rejestry, podutwory, metadane TIME, tryby schedulera, seek/reset | Metadane wszystkich 6337 plików i 8349 podutworów zgodne z ASAP. Historyczne CSV zawierają 8339 dodatnich okien wyrenderowanych z niezerowym PCM. Są też testy oryginalnego CPU i rzeczywistych wyjątków SAP-D | Niezerowy wynik CSV nie dowodzi poprawności brzmienia. Standardowy scheduler nie obejmuje wszystkich plików bez jawnego wyboru alternatywy. Serial i część szczegółów POKEY pozostają ograniczone |
 | LZSS POKEY | Mono, current/legacy, presety 8/12/16 i 114 konfigurowalnych układów, buforowanie lub strumieniowanie, seek/reset | Niezależny oryginalny kompresor, pełna macierz pól tokenu i granic. Osiem źródeł SAP/SAP-R, 128 strumieni i 320 przebiegów adapterów | Wymaga jawnego profilu i zegara. Niejednoznaczne ogony -e wymagają dokładnej liczby wierszy. Rzeczywiste zrzuty raz na klatkę nie obejmują zmian wewnątrz niej |
-| VGM POKEY | 1.61/1.70/1.71, mono/dual, niezależne zegary/głośności z extra-header, VGZ, GD3, pętle, seek/reset i tagi czasu | Zewnętrzna specyfikacja i libvgm dla nagłówków. 24 pary własnych VGM/VGZ: dokładne długości zgodne z niezależnym rendererem libvgm, publiczne SDK, PCM, seek/reset/EOF, NASM/portable z sanitizerami | Pozostałe chipy, DAC i bloki danych są poza zakresem. Brakuje pełnego odbioru rzeczywistego archiwum. Niezależne PCM krótkich prób różnią się; zgodność brzmienia niezaliczona |
+| VGM POKEY | 1.61/1.70/1.71, mono/dual, niezależne zegary/głośności z extra-header, VGZ, GD3, pętle, seek/reset i tagi czasu | 30 rzeczywistych utworów z 5 paczek, 42 pełne konfiguracje SDK przy 8 kHz, identyczne PCM VGM/VGZ i długości zgodne z libvgm. NASM/portable rozpakowują wszystkie VGZ byte-for-byte z sanitizerami. Własne próby nagłówków i innych częstotliwości pozostają osobne | Pozostałe chipy, DAC i bloki danych są poza zakresem. Rzeczywista migawka obejmuje VGM 1.61 i 8 kHz; nie wszystkie częstotliwości i extra-header. Niezależne PCM różnią się; zgodność brzmienia niezaliczona |
 | MPT/MPD | Natywny profil MPT 2.4, własne dane modułu i tablic, podutwory i tagi, seek/reset, polityka track0 | 551 wejść w 457 modułach MPT przez całe okna TIME, 420847042 ramek PCM przez SDK i oryginalny player na CPU Sauti. MPD ma osobne próby syntetyczne | Korpus MPT sprawdzono w PAL przy 8 kHz. Tablice basu i opcjonalna pamięć instrumentu są jawne. Wykrywanie wejść nie wyznacza automatycznie długości i granic pętli |
 | MD1/MD2 w rodzinie MPT | Publiczne deskryptory z zasobami rezydenta i D8/D15, jawne legacy/framed INIT, podutwory i tagi, seek/reset | Rzeczywisty MD2 Spirit przez koniec track0 w PAL/NTSC z seek i sanitizerami. MD1 Barymag/ZEROSIGN przez okna TIME. Rozbudowane syntetyczne testy instrukcji, stosu, samplera i własności | Rzeczywiste przykłady mają po jednym podutworze. Cały zakres archiwum, profile i zasoby oraz pełny dispatcher wymagają dalszego odbioru. Liczniki MD1 z inicjalizacją i PCM publicznego SDK mają różny zakres |
 
@@ -20,6 +20,12 @@ pierwszego odczytu SDK na wariant NASM/portable i 24 niezależnie
 potwierdzone długości. Korelacje próbek są niskie; wynik jest diagnozą,
 nie potwierdzeniem zgodności brzmienia. To własne krótkie strumienie,
 nie rzeczywisty korpus muzyczny.
+
+[Rzeczywisty korpus VGM](ATARI8_VGM_REAL_CORPUS.md) później uzupełnił
+tę lukę dla migawki pięciu paczek VGMRips 2024-05-18: 23432760 ramek
+pierwszego odczytu SDK w 42 konfiguracjach, oba kontenery, seek/reset/EOF,
+niezależne długości libvgm i osobne próby sanitizerów. Nie jest to
+potwierdzenie zgodności próbek, wszystkich archiwów ani całego celu.
 
 [Diagnoza STIMER](ATARI8_POKEY_STIMER_POLARITY.md) wyjaśnia przeciwną
 fazę trzech tonów VGM różnym resetem przerzutników w MAME/libvgm.

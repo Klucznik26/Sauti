@@ -8751,3 +8751,19 @@ gate. PCM correlations are diagnostic and do not pass fidelity; separate
 pure-tone probes show matching pitch with almost opposite polarity.
 No common POKEY implementation or ABI changed. Real archive coverage is
 still missing. See [the audit](../../../../docs/ATARI8_VGM_PCM_AUDIT.md).
+
+
+## Real VGM POKEY corpus (2026-12-18)
+
+<span style="color: #006A4E;">Completed: 30 real tracks from five pinned
+VGMRips packs, 42 full SDK/time/loop configurations at 8 kHz.</span>
+
+The 2024-05-18 public archive supplies mono and dual POKEY. SDK VGM/VGZ
+PCM matches exactly through full playback, seek/reset and EOF; independent
+libvgm confirms durations. NASM/portable decode every real VGZ byte-for-byte
+with sanitizers, plus two real sanitized SDK cases. Full optimized SDK
+runs cover 23432760 first-pass frames across both containers. Independent
+PCM correlations remain diagnostic; no analog fidelity acceptance or
+all-rate/all-archive completion is claimed. No VGM product code changed.
+See [the corpus audit](../../../../docs/ATARI8_VGM_REAL_CORPUS.md) and
+`tests/vgm_pokey_corpus_sources.json` for pinned external input hashes.

@@ -1,0 +1,97 @@
+# VGM POKEY — rzeczywisty korpus VGMRips
+
+Stan: 2026-12-18. **Zakończono odbiór opisanego zbioru wejściowego,
+nie całego celu pięciu rodzin ani niezależnej zgodności brzmienia.**
+
+<span style="color: #006A4E;">Ukończono: 30 rzeczywistych VGM/VGZ,
+42 konfiguracje pełnego odtwarzania i pętli przez publiczne SDK,
+z niezależnym sprawdzeniem długości w libvgm.</span>
+
+## Materiał i źródło
+
+Publiczna kopia [VGMRips All Of Them 2024-05-18 w Internet Archive](https://archive.org/details/vgmrips-all-of-them)
+pozwoliła uzyskać paczki, których stare odnośniki VGMRips zwracały 410.
+Odczytano katalog ZIP przez HTTP Range i wyłącznie pięć poniższych paczek,
+zamiast pobierać cały zbiór 4,23 GB. To ustalona migawka, nie deklaracja
+kompletności wszystkich obecnych lub przyszłych plików VGM POKEY.
+
+| Paczka | Utwory | POKEY |
+| --- | ---: | --- |
+| Tetris (Atari), Arcade | 14 | dual |
+| Commando, Atari 7800 | 10 | mono |
+| Xevious, Atari 5200 | 1 | mono |
+| Mario Bros, Atari 5200 | 4 | mono |
+| Mr. Robot and His Robot Factory, Atari 400/800 | 1 | mono |
+
+Wszystkie pliki mają VGM 1.61; zegary nagłówka to 1789772 lub 1789790 Hz.
+Każda paczka przeszła kontrolę CRC wpisu zewnętrznego archiwum i CRC
+wewnętrznego ZIP. Nie sprawdzono lokalnie sumy całego archiwum 4,23 GB.
+Sumy pięciu ZIP oraz skompresowanych i rozwiniętych 30 utworów są w
+[katalogu wejść](../tests/vgm_pokey_corpus_sources.json). Repozytorium
+zawiera wyłącznie metadane testowe; muzyka pozostaje poza nim.
+
+Wszystkie 14 par wartości total/loop samples Tetrisa są także zgodne
+z osobno pobranymi metadanymi publicznego katalogu VGMRips. Jest to
+dodatkowe potwierdzenie długości, nie wzorzec próbek dźwięku.
+
+## Faktyczny odbiór
+
+- 30 pierwszych przebiegów oraz 12 konfiguracji z jednym dodatkowym
+  natywnym powtórzeniem pętli, bez ponownego INIT/resetu na jej początku.
+- Każda konfiguracja w oryginalnym VGZ i w VGM rozwiniętym niezależnym
+  Python gzip: bitowo identyczny PCM przez publiczne SDK Sauti.
+- Łącznie 23432760 ramek pierwszego odczytu SDK przy 8 kHz, z obydwoma
+  kontenerami. Ponowne odczyty seek/reset nie są doliczane.
+- Własność wejścia po open, odczyty porcjami, dokładna długość, seek na
+  początek, środek, ogon i EOF, reset oraz odrzucenie seek za końcem
+  bez zmiany pozycji sprawdza istniejąca sonda publicznego SDK.
+- Oryginalny libvgm/MAME potwierdza wszystkie 42 długości. Jego parametr
+  liczby powtórzeń to dodatkowe powtórzenia Sauti + 1; fade wynosi 0.
+- NASM i portable rozpakowują wszystkie 30 rzeczywistych VGZ do bajtów
+  identycznych z Python gzip, z ASan/UBSan/LeakSanitizer, kontrolami
+  granic, ograniczeń długości i uciętych wejść. Każdy backend przechodzi
+  również 21504 wcześniejsze przypadki jądra kopiowania.
+- Osobny publiczny odbiór z sanitizerami obejmuje Tetris Credit (dual,
+  2460 ramek) i Xevious z dodatkową pętlą (mono, 106936 ramek).
+
+Pełna macierz 42 konfiguracji używała zoptymalizowanej sondy NASM bez
+sanitizerów. Nie powtarzano jej całej dla portable: jego rzeczywiste VGZ
+sprawdzono byte-for-byte, a renderer PCM jest wspólny. W etapie VGM nie
+zmieniono kodu produktu ani ABI. Wcześniejsze pełne bramki i własne macierze 1.70/1.71
+pozostają osobnymi dowodami.
+
+## Brzmienie i pozostałe ograniczenia
+
+Zachowano surowe RMS i korelacje PCM względem libvgm, bez dopasowania
+fazy, polaryzacji, opóźnienia lub wzmocnienia. Korelacje wynoszą
+−0,942205…0,855491; **nie zaliczono zgodności niezależnego PCM**.
+libvgm domyślnie miesza oba POKEY do stereo, a Sauti rozdziela je na
+kanały; diagnostyka porównuje średnie kanałów. Różnice modeli STIMER
+opisuje [osobny odbiór](ATARI8_POKEY_STIMER_POLARITY.md).
+
+Ten rzeczywisty korpus sprawdzono przy 8 kHz, nie wszystkich możliwych
+częstotliwościach. Nie obejmuje realnych extra-header 1.70/1.71,
+mieszanych innych układów, DAC ani bloków danych. Nie jest pomiarem
+sprzętowego analogowego wyjścia. Cały cel pozostaje aktywny.
+
+## Odtwarzanie i dowody
+
+`tests/probe_atari8_vgm_corpus.py` wymaga osobno uzyskanych danych i
+manifestu JSON z polami `file`, `sha256`, `expanded`, `expanded_sha256`.
+Należy sprawdzić te sumy względem katalogu wejść w repozytorium.
+Katalog wyników musi być nowy. Sondę SDK można zbudować istniejącym
+`tests/run_atari8_vgm_pcm_reference.sh`; opis przygotowania przypiętego
+libvgm jest w [poprzednim audycie](ATARI8_VGM_PCM_AUDIT.md).
+
+```sh
+python3 tests/probe_atari8_vgm_corpus.py /external/manifest.json \
+  --probe /path/to/sdk-probe --reference /path/to/libvgm/vgm2wav \
+  --out build/new-real-vgm-acceptance --rate 8000 --workers 2
+```
+
+Dowody lokalne: `build/vgm-real-corpus-audit/accepted/report.json`,
+`accepted/`, `music/manifest.json`, `vgz-corpus.json`, `sanitized.json`,
+`catalog-cross-check.json` i `pinned-corpus-check.json`. Pobrane paczki
+i katalog Range są w `downloads/`. Starsze dowody nie zostały zastąpione.
+Końcowy manifest to `build/vgm-real-corpus-audit/real-corpus-evidence-v2.json`,
+SHA-256 `d8f4d184f979e17bd1c9f0bfad308b20a42fbe942293bb5c8e1b362bcff9a184`.

@@ -4706,3 +4706,39 @@ python3 tests/compare_atari8_sapb_pending.py /path/to/asma-parent \
 Archiwum ma zawierać `asma/Composers/...`. Muzyka i obcy renderer nie
 trafiają do repozytorium. Dotychczasowe dowody publicznego service-stack
 pozostają osobnymi wynikami; nie zastępuje się nimi niezależnego PCM.
+
+
+## 2026-12-18 — rzeczywiste VGM POKEY z pięciu paczek
+
+<span style="color: #006A4E;">Ukończono odbiór 30 rzeczywistych VGM/VGZ
+oraz 42 pełnych konfiguracji czasu/pętli przez SDK i niezależny libvgm.</span>
+
+Publiczna migawka VGMRips 2024-05-18 w Internet Archive zawiera Tetris
+Atari Arcade (14 utworów dual), Commando Atari 7800 (10 mono), Xevious
+Atari 5200 (1 mono), Mario Bros Atari 5200 (4 mono) i Mr. Robot Atari
+400/800 (1 mono). Katalog i pięć paczek pobrano przez Range, z kontrolami
+CRC; muzyka pozostaje poza repozytorium. Katalog sum źródeł jest w
+`tests/vgm_pokey_corpus_sources.json`.
+
+Przy 8 kHz odebrano 23432760 ramek pierwszego odczytu, licząc osobno
+VGZ i niezależnie rozwinięty VGM. Wszystkie 30 pierwszych przebiegów i
+12 konfiguracji z dodatkową pętlą zachowują identyczny PCM obu kontenerów,
+pełne długości, własność wejścia, seek/reset i EOF. Oryginalny libvgm
+potwierdził wszystkie 42 długości; 14 par total/loop samples Tetrisa
+potwierdził też osobno pobrany katalog VGMRips.
+
+Pełna macierz korzystała z O2 bez sanitizerów. ASan/UBSan/LeakSanitizer
+obejmuje wszystkie 30 realnych VGZ w NASM i portable (dokładne bajty,
+granice, limity, ucięcia) oraz pełne publiczne przypadki Tetris Credit
+(2460 ramek) i Xevious z dodatkową pętlą (106936 ramek). Nie powtarzano
+wszystkich PCM dla portable, bo renderer jest wspólny, a rozwinięte bajty
+obu jąder są identyczne.
+
+Surowe korelacje PCM z libvgm wynoszą −0,942205…0,855491, bez korekt fazy
+lub gain. Zgodność brzmienia pozostaje otwarta, podobnie jak inne
+częstotliwości na rzeczywistym materiale i realne extra-header 1.70/1.71.
+To odbiór konkretnej migawki, nie wszystkich możliwych VGM ani całego celu.
+Nie zmieniono kodu produktu w etapie VGM.
+Szczegóły: [ATARI8_VGM_REAL_CORPUS.md](ATARI8_VGM_REAL_CORPUS.md).
+Manifest: `build/vgm-real-corpus-audit/real-corpus-evidence-v2.json`,
+SHA-256 `d8f4d184f979e17bd1c9f0bfad308b20a42fbe942293bb5c8e1b362bcff9a184`.
