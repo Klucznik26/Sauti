@@ -8943,3 +8943,21 @@ SDK PCM/chunks/reset/seek/checkpoint/explicit-time EOF in both simultaneous
 and staggered schedules. The new optional staggered host probe reuses the
 existing SDK acceptance checks. No independent analog fidelity claim;
 see [the divider audit](../../../../docs/ATARI8_POKEY_FAST_DIVIDER.md).
+
+
+## Pending low borrow at the next slow edge (2026-12-19)
+
+<span style="color: #006A4E;">Completed: retain a low borrow already
+2..4 clocks from output when a fast pair splits at the next slow edge
+without a divider change; retain the high byte and mask the old pulse.</span>
+No ABI, allocation, startup or mixer change. All 3874 real RMT windows
+now match the independent digital POKEY model after the explicit register
+preamble: three repaired, no new failed cases or signal categories.
+Combined Dimos remains separately unavailable. The reachable scan repairs
+43732 of 51072 transitions without new failures; the broad split matrix
+repairs 82 but still has 1411 failures. Reference-only PAL/NTSC goldens
+and all five family sanitizer gates pass, MPT separately NASM/portable.
+Three complete declaredTIME SDK checks pass in both write schedules,
+including PCM/chunks/reset/seek/checkpoint/explicit-time EOF. ASAP A/B
+leaves renderer-default PCM unchanged; independent analog fidelity and
+the full goal remain open. See [the pending-low audit](../../../../docs/ATARI8_POKEY_LOW_PENDING.md).

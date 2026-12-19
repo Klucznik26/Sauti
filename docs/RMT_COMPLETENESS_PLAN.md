@@ -5032,3 +5032,26 @@ szerokiej macierzy powrotu na wolny zegar. Osobny prototyp niskiego borrow
 pozostaje poza biblioteką.
 Manifest: `build/pokey-fast-divider-audit/accepted-evidence.json`,
 SHA-256 `5f9dbbe34605875095a4dc43ba854bdd441e88d2de2772ca6ec7a9995ce7bb04`.
+
+
+## 2026-12-19 — niski borrow w toku przy wolnym impulsie
+
+<span style="color: #006A4E;">Odbiór zakończony: rdzeń zachowuje borrow
+z 2..4 zegarami do wyjścia na distance=1 bez zmiany dzielnika, rozdziela
+wysoki bajt i maskuje stary impuls. Pełny korpus: 3874/3874 zgodnych
+okien, trzy naprawione, zero nowych błędnych przypadków i kategorii.</span>
+51072 osiągalne przełączenia: 43732 naprawione, zero nowych błędnych;
+pełny sweep naprawia dalsze 82, lecz nadal ma 1411 niezgodnych. Nowe
+regresje PAL/NTSC mają 192 przebiegi i 1028840 zegarów, stary rdzeń odpada.
+Pełne bramki wszystkich pięciu rodzin przeszły ASan/UBSan/LeakSanitizer,
+MPT osobno NASM/portable. Trzy moduły przeszły pełne deklarowane TIME
+w publicznym SDK, oba harmonogramy, PCM/chunki/reset/seek/checkpoint/
+odrzucony seek/EOF: 4324672 ramki pierwszego przebiegu na każdą ścieżkę.
+Połączony Dimos pozostaje osobno niedostępny; zbiorczy kod korpusu to 1.
+Niezależne A/B ASAP nie zmienia PCM w domyślnym początku renderera.
+Nie zaliczono niezależnego brzmienia ani całego celu. Następną luką jest
+weryfikacja rzeczywistych zapisów i czasowania oryginalnego playera oraz
+początku odtwarzania, obok znanych przypadków szerokiej macierzy POKEY.
+Szczegóły: [ATARI8_POKEY_LOW_PENDING.md](ATARI8_POKEY_LOW_PENDING.md).
+Manifest: `build/pokey-low-pending-audit/accepted-evidence.json`,
+SHA-256 `76c7a27f2de51f13b81a5400df74ad0598a34534bf54220b0c4b11310b304a4f`.

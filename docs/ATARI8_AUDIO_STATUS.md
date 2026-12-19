@@ -210,3 +210,16 @@ wzorcowe regresje PAL/NTSC, wszystkie bramki rodzin z sanitizerami oraz
 pełne deklarowane TIME Sadeness przez SDK w simultaneous i staggered.
 Powrót na wolny zegar nadal ma 28830 niezgodnych przypadków szerokiej
 macierzy; trzy okna RMT i niezależna zgodność brzmienia pozostają otwarte.
+
+
+<span style="color: #006A4E;">2026-12-19: wspólny POKEY zachowuje również
+niski borrow z 2..4 zegarami do wyjścia przy najbliższym wolnym impulsie,
+bez zmiany dzielnika. Wszystkie 3874 okna rzeczywistych RMT są teraz
+zgodne cyfrowo z niezależnym modelem: trzy naprawione, zero nowych błędów.</span>
+[Raport](ATARI8_POKEY_LOW_PENDING.md) oddziela ten wynik od całych TIME,
+oryginalnego playera i analogowego PCM. Połączony Dimos pozostaje osobno
+niedostępny. Szeroka macierz nadal ma 1411 różnic, mimo 82 naprawionych.
+Wszystkie bramki pięciu rodzin przeszły sanitizery, MPT NASM/portable.
+Publiczne SDK trzech modułów przeszło pełne deklarowane TIME w obu
+harmonogramach z seek/reset/EOF. A/B z ASAP nie wykazało zmiany PCM przy
+domyślnym początku; niezależna zgodność brzmienia nadal jest otwarta.

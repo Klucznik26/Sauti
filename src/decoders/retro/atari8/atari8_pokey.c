@@ -802,7 +802,7 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                         wrap_to_slow[ch]=1u;
                     if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
                         !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
-                        !p->experimental_slow_irq && slow_edge_distance(p,value)!=1u &&
+                        !p->experimental_slow_irq && (slow_edge_distance(p,value)!=1u || !(changed&1u)) &&
                         p->counter[ch]>=2u && p->counter[ch]<=4u)
                     {
                         uint32_t low=p->counter[ch], high=p->counter[ch+1u];
@@ -813,9 +813,10 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                         if (distance>=2u && distance<=4u && high>=low+3u &&
                             (high-low-3u)%256u==0u && (high-low-3u)/256u<255u)
                             high_to_slow[ch]=(high-low-3u)/256u+2u;
-                        /* Away from the pending slow pulse, split the
-                         * joined countdown back into the high byte phase. */
-                        if ((distance==0u || distance>4u) && high>=low+3u &&
+                        /* Split the independent high byte away from the
+                         * pending pulse, or mask its distance-one pulse
+                         * below while the already-started low borrow runs. */
+                        if ((distance<=1u || distance>4u) && high>=low+3u &&
                             (high-low-3u)%256u==0u && (high-low-3u)/256u<256u)
                             high_to_slow[ch]=(high-low-3u)/256u+1u;
                     }
@@ -955,6 +956,10 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                     p->fast_borrow[ch]=fast_to_slow[ch];
                     p->fast_borrow_real[ch]=true;
                     p->fast_borrow_capture[ch]=p->audf[ch];
+                    /* The coincident slow pulse belongs to old routing,
+                     * not the newly independent high timer. */
+                    if(slow_edge_distance(p,value)==1u && high_to_slow[ch])
+                        p->borrow_skip_slow[ch+1u]=true;
                 }
                 for (unsigned ch=0;ch<4;ch+=2) if (carry_low[ch/2u]) {
                     if (!p->initial_poly_delay && distance>=2u && distance<=4u) {
