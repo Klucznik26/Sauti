@@ -4894,3 +4894,27 @@ miksera ani przepisywania działającego C na asembler.
 
 Manifest: `build/rmt-register-init-audit/accepted-evidence.json`,
 SHA-256 `0e2ea417bfc3dc3f5539cac1d0b8282ca9f795cb3380c1c25940a89510d62990`.
+
+
+## 2026-12-19 — pobrane AUDF i ostatnie wysokie zdarzenie
+
+Kolejna granica fast-pair split zachowuje już pobrane bajty AUDF i wysokie
+zdarzenie z jednym zegarem do wykonania. Niezależna macierz 229824
+konfiguracji naprawia 3977 przypadków bez nowych przypadków niezgodnych;
+pełna macierz nadal nie przechodzi. Nowe złote próby PAL/NTSC i referencja
+z sanitizerami są zgodne, stary rdzeń odpada. Pełny korpus RMT: 3853 zgodne / 21 niezgodnych okien, trzy naprawione,
+bez nowych przypadków niezgodnych i kategorii sygnałów. Bramki wszystkich
+rodzin przeszły ASan/UBSan/LSan; MPT osobno NASM/portable. Zakres, niezależne A/B
+z ASAP i pozostałe ograniczenia opisuje
+[ATARI8_POKEY_SPLIT_RELOAD.md](ATARI8_POKEY_SPLIT_RELOAD.md).
+
+
+<span style="color: #006A4E;">Odbiór etapu zakończony: zachowanie pobranego
+AUDF i oczekującego wysokiego wyjścia przy split/clock. Publiczne SDK
+trzech rzeczywistych modułów przeszło okna 20 s, chunking, reset, seek
+z checkpointem i EOF jawnej długości: 480000 ramek na ścieżkę.</span>
+Nie zaliczono naturalnych końców tych utworów ani niezależnego brzmienia.
+A/B z ASAP: dla rozłożonych zapisów brak zmiany PCM, dla jednoczesnych
+zmiana jednego z czterech kanałów i średnia delta obwiedni −0,00223535.
+Manifest: `build/rmt-remaining-audit/accepted-evidence.json`,
+SHA-256 `b5cd9ff63970b0a85fe072f40ad3a8bd54be6bf193ba9905ef469f06086364c8`.

@@ -745,6 +745,18 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                     uint32_t lo=p->counter[ch], hi=p->counter[ch+1u];
                     if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
                         !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
+                        !p->experimental_slow_irq && !(changed&1u) && hi==1u && lo>=254u && lo<=257u &&
+                        p->fast_reload_valid[ch+1u] && !p->deferred_join_event[ch] &&
+                        !p->unjoin_delayed_high[ch+1u]) {
+                        /* The pair already sampled both AUDF bytes. Keep
+                         * that reload and the high output due next clock;
+                         * neither may be replaced by this clock's AUDF. */
+                        split_low[ch]=(uint32_t)p->fast_reload_capture[ch+1u]+1u;
+                        split_high[ch]=(uint32_t)p->fast_reload_high[ch+1u]+1u;
+                        pending_high[ch+1u]=1u;
+                    }
+                    if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
+                        !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
                         !p->experimental_slow_irq && (d==0u || d>4u || !(changed&1u)) && lo>4u && lo<=260u &&
                         hi>=lo+3u && (hi-lo-3u)%256u==0u && (hi-lo-3u)/256u<256u &&
                         !p->deferred_join_event[ch] && !p->unjoin_delayed_high[ch+1u]) {

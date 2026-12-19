@@ -153,3 +153,14 @@ i niezależne złote regresje. Pełne bramki pięciu rodzin przeszły sanitizery
 MPT osobno NASM/portable. Diagnostyczny INIT nie zmienia defaultu SDK;
 pełna macierz chipa nadal nie przechodzi, a osobne A/B z ASAP nie wykazało
 ogólnej poprawy brzmienia. To zamknięty etap poprawki, nie odbiór całego celu.
+
+
+<span style="color: #006A4E;">2026-12-19: wspólny POKEY zachowuje już
+pobrane AUDF i ostatnie wysokie zdarzenie przy rozłączeniu szybkiej pary
+na wolne timery. Korpus RMT: kolejne trzy naprawione okna, 3853 zgodne
+z 3874, bez nowych niezgodnych przypadków lub kategorii sygnałów.</span>
+[Raport przeładowania](ATARI8_POKEY_SPLIT_RELOAD.md) obejmuje niezależną
+macierz 229824 konfiguracji (3977 naprawionych, 0 nowych niezgodnych),
+regresje PAL/NTSC, pełne bramki pięciu rodzin i rzeczywiste SDK z
+seek/reset/EOF. Macierz nadal nie przechodzi w całości; niezależna
+zgodność brzmienia i pozostałe 21 okien RMT pozostają otwarte.

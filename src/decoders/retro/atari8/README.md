@@ -8862,3 +8862,18 @@ A complete synthetic sweep repairs 1954 cases but still fails strict;
 sanitizer gates pass, MPT separately NASM/portable. Four-module ASAP PCM A/B
 does not show general audible-fidelity improvement; this is a digital
 counter correction. See [the audit](../../../../docs/ATARI8_RMT_REGISTER_INIT.md).
+
+
+## Captured pair reload on split (2026-12-19)
+
+<span style="color: #006A4E;">Completed: preserve both previously sampled
+AUDF bytes and a high output due on the next clock when unlinking a fast
+pair onto slow clocks.</span>
+The shared core uses existing countdown and deferred-output state. No ABI,
+SDK startup or mixer change. An independent 229824-case sweep repairs 3977
+cases with no new failing cases/categories, while broad strict still fails.
+Real RMT coverage rises to 3853/3874 windows: three repaired, no regressions.
+All five family sanitizer gates pass, MPT separately NASM/portable. Three
+real SDK modules pass 20-second windows with chunking, checkpoint seeks,
+reset and explicit-duration EOF. No general analog fidelity claim; see
+[the captured reload audit](../../../../docs/ATARI8_POKEY_SPLIT_RELOAD.md).

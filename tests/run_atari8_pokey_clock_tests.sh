@@ -11,6 +11,8 @@ flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefi
 "$CC" $flags tests/test_atari8_pokey_irq_pin.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/irq-pin"
 "$out/irq-pin"
 "$CC" $flags tests/test_atari8_pokey_split_clock.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/split-clock"
+"$CC" $flags tests/test_atari8_pokey_split_reload.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/split-reload"
+"$out/split-reload"
 "$out/split-clock"
 "$CC" $flags tests/test_atari8_pokey_clock.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/golden"
 "$out/golden"
@@ -41,6 +43,10 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/split-clock-reference"
     "$out/split-clock-reference" --regression
+    "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_split_reload_reference.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
+        -lm -o "$out/split-reload-reference"
+    "$out/split-reload-reference" --regression
     "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_clock_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/reference"
