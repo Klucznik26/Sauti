@@ -8803,3 +8803,27 @@ preflight ceiling. Full SDK PCM/seek/reset/declared EOF pass Photographic
 default and Microx 3 format / 4 default, plus old explicit probe compatibility.
 This is adapter acceptance, not independent full-corpus waveform fidelity.
 See [the default-selection audit](../../../../docs/ATARI8_SAP_FORMAT_DEFAULT.md).
+
+## MD1/MD2 native corpus and inherited overflow (2026-12-19)
+
+<span style="color: #006A4E;">Completed: legacy sampler streams preserve V
+from module INIT 0; 217 recovered native entries pass the declared window
+and finite-track policies, with two extraction exceptions kept visible.</span>
+
+ASAP identifies 185 MD sources in 6337 SAP files and recovers 183 module/bank
+pairs: 153 MD1 (D8/D15), 30 MD2 (D8). Native metadata exposes 34 additional
+entries. All 177 MD1 / 40 MD2 entries pass owning SDK and original-driver CPU
+comparisons: MD1 PAL, MD2 PAL/NTSC, 48 kHz, at most 128 PLAYs, explicit track0.
+The 257 configurations compare 30779624 public first-pass PCM frames.
+Two short MD1 entries finish at 96 PLAYs, checked against original driver RAM;
+other MD1 entries hit the explicit budget, not EOF. Full Spirit seek/reset/EOF
+and the old synthetic MD1 oracle also pass. NASM/portable MD1, MD2 and startup
+gates pass ASan/UBSan/LeakSanitizer, with separate real sanitized cases.
+
+Somemuz/Vanity exposed inherited P=$67 versus an incorrectly cleared V.
+The final INIT 0 ADC sets V according to module address; later sampler INIT
+must retain it. The shared rule has an original CPU oracle across all low
+address bytes and a rejected V=0 mutant. No public ABI or common POKEY change.
+This does not prove an audible timbre change or independent analog PCM.
+Artic_2/Jogurt conversion failures, the cancelled full-MD2 audit and earlier
+strict-bound failures remain in the evidence. See [the corpus report](../../../../docs/ATARI8_MPT_SAMPLE_CORPUS.md).

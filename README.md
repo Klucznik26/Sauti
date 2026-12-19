@@ -22,6 +22,11 @@ Jawne `standard` zachowuje poprzedni model, a `auto` nadal sprawdza cały TIME.
 Zakres odbioru opisuje [raport SAP](docs/ATARI8_SAP_FORMAT_DEFAULT.md),
 a pozostałe luki pięciu rodzin [stan Atari 8-bit](docs/ATARI8_AUDIO_STATUS.md).
 
+MD1/MD2 mają szerszy odbiór rzeczywistych modułów: 217 wejść odzyskanych
+par i 30,78 mln ramek sprawdzanych okien SDK, z poprawionym dziedziczeniem
+flagi V. [Raport](docs/ATARI8_MPT_SAMPLE_CORPUS.md) opisuje także dwie
+nieudane konwersje i pozostałe ograniczenia.
+
 
 **Stage 6: automatic oscilloscope gain and on-screen Peak/RMS meters in ASM.**
 The core remains independent of PipeWire, SDL2, Wayland and operating-system

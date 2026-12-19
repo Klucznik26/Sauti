@@ -11,7 +11,7 @@ są eksperymentalne, a wyniki poniżej mają różny zakres dowodu.
 | LZSS POKEY | Mono, current/legacy, presety 8/12/16 i 114 konfigurowalnych układów, buforowanie lub strumieniowanie, seek/reset | Niezależny oryginalny kompresor, pełna macierz pól tokenu i granic. Osiem źródeł SAP/SAP-R, 128 strumieni i 320 przebiegów adapterów | Wymaga jawnego profilu i zegara. Niejednoznaczne ogony -e wymagają dokładnej liczby wierszy. Rzeczywiste zrzuty raz na klatkę nie obejmują zmian wewnątrz niej |
 | VGM POKEY | 1.61/1.70/1.71, mono/dual, niezależne zegary/głośności z extra-header, VGZ, GD3, pętle, seek/reset i tagi czasu | 30 rzeczywistych utworów z 5 paczek, 42 pełne konfiguracje SDK przy 8 kHz, identyczne PCM VGM/VGZ i długości zgodne z libvgm. NASM/portable rozpakowują wszystkie VGZ byte-for-byte z sanitizerami. Własne próby nagłówków i innych częstotliwości pozostają osobne | Pozostałe chipy, DAC i bloki danych są poza zakresem. Rzeczywista migawka obejmuje VGM 1.61 i 8 kHz; nie wszystkie częstotliwości i extra-header. Niezależne PCM różnią się; zgodność brzmienia niezaliczona |
 | MPT/MPD | Natywny profil MPT 2.4, własne dane modułu i tablic, podutwory i tagi, seek/reset, polityka track0 | 551 wejść w 457 modułach MPT przez całe okna TIME, 420847042 ramek PCM przez SDK i oryginalny player na CPU Sauti. MPD ma osobne próby syntetyczne | Korpus MPT sprawdzono w PAL przy 8 kHz. Tablice basu i opcjonalna pamięć instrumentu są jawne. Wykrywanie wejść nie wyznacza automatycznie długości i granic pętli |
-| MD1/MD2 w rodzinie MPT | Publiczne deskryptory z zasobami rezydenta i D8/D15, jawne legacy/framed INIT, podutwory i tagi, seek/reset | Rzeczywisty MD2 Spirit przez koniec track0 w PAL/NTSC z seek i sanitizerami. MD1 Barymag/ZEROSIGN przez okna TIME. Rozbudowane syntetyczne testy instrukcji, stosu, samplera i własności | Rzeczywiste przykłady mają po jednym podutworze. Cały zakres archiwum, profile i zasoby oraz pełny dispatcher wymagają dalszego odbioru. Liczniki MD1 z inicjalizacją i PCM publicznego SDK mają różny zakres |
+| MD1/MD2 w rodzinie MPT | Publiczne deskryptory z zasobami rezydenta i D8/D15, jawne legacy/framed INIT, podutwory i tagi, seek/reset; poprawione dziedziczenie V | 183 odzyskane pary, 217 wejść, 257 konfiguracji prefiksu/track0, 30779624 ramek publicznego PCM; MD2 w PAL/NTSC. Spirit przez pełne track0; Barymag/ZEROSIGN przez okna TIME | Dwie konwersje ASAP nie dają kompletnej pary. Nowy szeroki korpus to krótkie okna, nie całe utwory. Profile, zasoby, pełny dispatcher i niezależne brzmienie wymagają dalszej pracy. Starsze liczniki MD1 z INIT mają inny zakres niż PCM SDK |
 
 ## Dowody i odtwarzanie
 
@@ -123,3 +123,12 @@ Poprzednie uwagi o standard jako default opisują wcześniejsze etapy.
 [Raport i ograniczenia](ATARI8_SAP_FORMAT_DEFAULT.md) oddzielają wybór
 SDK od niezależnej zgodności brzmienia. Backend i prywatne API bool nie
 zmieniły się; całego celu nie zaliczono.
+
+
+<span style="color: #006A4E;">2026-12-19: MD1/MD2 legacy zachowuje V
+z INIT 0. Korpus 217 wejść odzyskanych par przeszedł porównania programu
+6502, modelu i SDK; NASM i portable przeszły sześć bramek sanitizerów.</span>
+[Raport MD1/MD2](ATARI8_MPT_SAMPLE_CORPUS.md) opisuje 34 dodatkowe wejścia
+wykryte w danych natywnych, dwa krótkie track0, jawne limity i dwie
+nieudane konwersje. To 30,78 mln ramek sprawdzanych okien SDK, nie pełne
+PCM wszystkich utworów ani niezależny analogowy wzorzec.

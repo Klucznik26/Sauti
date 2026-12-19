@@ -540,6 +540,11 @@ Jeżeli wykrywanie mapy jest nieobsługiwane, tagi liczby i indeksu zwracają
 `E_UNSUPPORTED_FEATURE`, a surowa pozycja pozostaje dostępna. Brak mapy
 nie blokuje wcześniej obsługiwanego otwarcia przez surową pozycję.
 Brak banku daje `NEEDS_SAMPLES` w wewnętrznym API.
+Legacy MD1/MD2 zachowuje teraz V odziedziczone z INIT 0, zależne od adresu
+modułu, tak jak istniejący framed. Nie zmieniono kontraktu zimnego wejścia
+prywatnego `exec_open`. [Odbiór rzeczywistych modułów](ATARI8_MPT_SAMPLE_CORPUS.md)
+obejmuje 217 wejść i jawnie oddziela prefiksy LIMIT, skończone track0,
+dwie nieudane konwersje oraz nadal otwartą zgodność niezależnego brzmienia.
 [Macierz wariantów i zakres dalszej pracy](MPT_COMPLETENESS_PLAN.md).
 Zakres rozwoju pozostaje zamknięty do RMT, SAP, LZSS POKEY, VGM POKEY i MPT.
 

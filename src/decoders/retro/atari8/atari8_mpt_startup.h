@@ -75,10 +75,9 @@ static inline Atari8MptResult atari8_mpt_startup_prefix_open(Atari8MptStartup *s
     if(!ok)return ATARI8_MPT_UNSUPPORTED;
     next.audio.pcm=fresh;next.audio.position=next.audio.end_position=0;
     next.audio.count=next.audio.index=0;memset(next.audio.events,0,sizeof next.audio.events);
-    unsigned low=(c->module->load_address+0x40u)&255u;
     next.pending=(Atari8MptStackContext){c->player_address,
         (uint8_t)(c->module->variant==ATARI8_MPT_MD1?5:6),
-        (uint8_t)(c->bank_variant==ATARI8_MPT_D15),2,(uint8_t)(0x20u|(low>=128u?0x40u:0))};
+        (uint8_t)(c->bank_variant==ATARI8_MPT_D15),2,(uint8_t)(0x20u|atari8_mpt_init_overflow(c->module->load_address))};
     next.first_service=next.audio.cycle+9u;
     *s=next;return ATARI8_MPT_OK;
 }

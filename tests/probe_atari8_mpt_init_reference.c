@@ -66,6 +66,7 @@ static void run(unsigned code,unsigned module,unsigned command,bool ntsc,unsigne
     m.observe_pokey_write=observe;m.observer_context=&trace;m.cpu.a=(uint8_t)command;
     m.cpu.x=(uint8_t)(module>>8);m.cpu.y=(uint8_t)module;
     CHECK(atari8_machine_call(&m,(uint16_t)code,5000)==ATARI8_MACHINE_OK);
+    if(command==0)CHECK((m.cpu.p&0x40u)==atari8_mpt_init_overflow((uint16_t)module));
     CHECK(!refresh||m.refresh_stalls>0);
     if(m.master_cycles!=plan.end_cycle){fprintf(stderr,"init=%04X module=%04X command=%u native=%llu cpu=%llu\n",code,module,command,(unsigned long long)plan.end_cycle,(unsigned long long)m.master_cycles);CHECK(false);}
     CHECK(trace.count==9);
@@ -81,6 +82,7 @@ int main(int argc,char **argv)
     for(unsigned phase=0;phase<256;++phase)for(unsigned j=0;j<sizeof lows/sizeof lows[0];++j)for(unsigned command=0;command<3;++command){
         run(0x3200+phase,0x6000+lows[j],command,false,8000,false,false,(phase+j+command)%114u);++cases;}
     const unsigned rates[]={8000,44100,192000};unsigned pcm_cases=0;
+    for(unsigned low=0;low<256;++low){run(original,0x6000+low,0,false,8000,false,false,0);++cases;}
     for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned rate=0;rate<3;++rate)for(unsigned mix=0;mix<2;++mix)for(unsigned command=0;command<3;++command){
         run(original,0x60ff,command,ntsc!=0,rates[rate],mix!=0,true,71);++pcm_cases;}
     unsigned entry_cases=0;

@@ -52,14 +52,16 @@ static Atari8MptResult public_reset(Md2PublicOracle *s)
 static Atari8MptResult public_seek(Md2PublicOracle *s,uint64_t target)
 {uint64_t actual=UINT64_MAX;maktabasauti_result_t r=maktabasauti_decoder_seek(s->decoder,target,MAKTABASAUTI_SEEK_EXACT,&actual);
  if(r==MAKTABASAUTI_E_OUT_OF_RANGE){CHECK(actual==UINT64_MAX);return ATARI8_MPT_OUT_OF_RANGE;}
+ if(r==MAKTABASAUTI_E_UNSUPPORTED_FEATURE){CHECK(actual==UINT64_MAX);return ATARI8_MPT_LIMIT;}
  CHECK(r==MAKTABASAUTI_OK&&actual==target);return ATARI8_MPT_OK;}
 static Atari8MptResult public_read(Md2PublicOracle *s,int16_t (*pcm)[2],size_t capacity,size_t *n)
 {
     int16_t mono[4096];CHECK(capacity<=4096);maktabasauti_result_t r=maktabasauti_decoder_read(s->decoder,mono,capacity,MAKTABASAUTI_FORMAT_S16,n);
     for(size_t i=0;i<*n;++i){pcm[i][0]=mono[i];pcm[i][1]=0;}
     if(r==MAKTABASAUTI_EOF)return ATARI8_MPT_EOF;
+    if(r==MAKTABASAUTI_E_UNSUPPORTED_FEATURE)return ATARI8_MPT_LIMIT;
     CHECK(r==MAKTABASAUTI_OK);
-    if(*n<capacity){size_t more=99;int16_t sample;CHECK(maktabasauti_decoder_read(s->decoder,&sample,1,MAKTABASAUTI_FORMAT_S16,&more)==MAKTABASAUTI_EOF&&!more);return ATARI8_MPT_EOF;}
+    if(*n<capacity){size_t more=99;int16_t sample;maktabasauti_result_t next=maktabasauti_decoder_read(s->decoder,&sample,1,MAKTABASAUTI_FORMAT_S16,&more);CHECK(!more&&(next==MAKTABASAUTI_EOF||next==MAKTABASAUTI_E_UNSUPPORTED_FEATURE));return next==MAKTABASAUTI_EOF?ATARI8_MPT_EOF:ATARI8_MPT_LIMIT;}
     return ATARI8_MPT_OK;
 }
 #define Atari8MptMd2Stream Md2PublicOracle

@@ -1,6 +1,12 @@
 #ifndef ATARI8_MPT_INIT_H
 #define ATARI8_MPT_INIT_H
 #include "atari8_mpt_pcm.h"
+/* INIT 0's final ADC #$80 sets V from the wrapped module-low + $40.
+ * INIT 3/2 and sampler INIT 5/6 preserve it. This is only the inherited
+ * overflow bit, not a complete CPU context or a change to exec_open's
+ * explicit cold-entry contract. */
+static inline uint8_t atari8_mpt_init_overflow(uint16_t module_address)
+{return (uint8_t)(((module_address+0x40u)&0x80u)?0x40u:0);}
 typedef struct {
     Atari8MptPcmEvent writes[9];
     uint64_t end_cycle;

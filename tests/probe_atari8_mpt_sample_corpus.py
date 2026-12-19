@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Run owning public MD1/MD2 SDK oracles over an ASAP-extracted corpus.
+
+MD1 checks a bounded PLAY prefix (not natural EOF); MD2 checks through
+STOP/track0 and seek/reset. Both execute original 6502 code on Sauti CPU,
+so these are not independent analog PCM references. Conversion failures
+remain visible separately and never count as playback passes.
+"""
+import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('extraction', type=Path)
+    parser.add_argument('reference_dir', type=Path)
+    parser.add_argument('md1_probe', type=Path)
+    parser.add_argument('md2_probe', type=Path)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--family', choices=('md1', 'md2', 'both'), default='both')
+    parser.add_argument('--md1-calls', type=int, default=128)
+    parser.add_argument('--md1-end', choices=('strict', 'track0'), default='strict')
+    parser.add_argument('--md2-calls', type=int, default=30000)
+    parser.add_argument('--md2-prefix-calls', type=int, default=0,
+                        help='check a bounded MD2 PLAY prefix instead of requiring a finite track0/STOP')
+    parser.add_argument('--workers', type=int, choices=range(1, 5), default=2)
+    args = parser.parse_args()
+    if not 1 <= args.md1_calls <= 100000 or not 1 <= args.md2_calls <= 1000000:
+        parser.error('call budget outside oracle limits')
+    if not 0 <= args.md2_prefix_calls <= args.md2_calls:
+        parser.error('MD2 prefix must fit call budget')
+    extraction = json.loads(args.extraction.read_text())
+    args.output.mkdir(parents=True, exist_ok=False)
+    probes = {'md1': args.md1_probe.resolve(strict=True), 'md2': args.md2_probe.resolve(strict=True)}
+    obx, labels = (args.reference_dir/name for name in ('mpt.obx', 'mpt.labels'))
+    tasks, conversion_failures = [], []
+    for row in extraction['rows']:
+        family = row['family']
+        if family not in probes or args.family not in ('both', family):
+            continue
+        if row['status'] != 'extracted':
+            conversion_failures.append({'index': row['index'], 'source': row['source']})
+            continue
+        for item in row['outputs']:
+            if sha(Path(item['path'])) != item['sha256']:
+                raise ValueError('extracted source identity mismatch')
+        module = next(Path(item['path']) for item in row['outputs'] if Path(item['path']).suffix == '.'+family)
+        bank = next(Path(item['path']) for item in row['outputs'] if Path(item['path']).suffix in ('.d8', '.d15'))
+        for song in range(row['native_metadata']['songs']):
+            tasks.append((len(tasks), row, song, module, bank))
+
+    def run(task):
+        index, row, song, module, bank = task
+        family = row['family']
+        command = [str(probes[family]), str(obx), str(labels)]
+        env = dict(os.environ)
+        env.pop('MD2_ORACLE_CALL_LIMIT', None)
+        env[family.upper()+'_ORACLE_SUBSONG'] = str(song)
+        if family == 'md1':
+            command += ['song', str(module), bank.suffix[1:], str(bank)]
+            env['MD1_ORACLE_CALL_LIMIT'] = str(args.md1_calls)
+            env['MD1_ORACLE_END'] = args.md1_end
+        else:
+            command += ['--song-stream', str(module), str(bank), str(args.md2_calls)]
+            if args.md2_prefix_calls:
+                env['MD2_ORACLE_CALL_LIMIT'] = str(args.md2_prefix_calls)
+        started = time.monotonic()
+        try:
+            result = subprocess.run(command, env=env, capture_output=True, timeout=300)
+            code, output = result.returncode, result.stdout+result.stderr
+        except subprocess.TimeoutExpired as exc:
+            code, output = -1, (exc.stdout or b'')+(exc.stderr or b'')
+        (args.output/f'{index:04d}.log').write_bytes(output)
+        passed = code == 0 and b'PASS:' in output
+        record = {'index': index, 'extraction_index': row['index'], 'family': family,
+                  'source': row['source'], 'song': song, 'command': command,
+                  'exit': code, 'status': 'pass' if passed else 'failure',
+                  'elapsed_seconds': time.monotonic()-started}
+        (args.output/f'{index:04d}.json').write_text(json.dumps(record, indent=2)+'\n')
+        return record
+
+    rows = []
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        for future in as_completed([pool.submit(run, task) for task in tasks]):
+            row = future.result()
+            rows.append(row)
+            if len(rows) % 10 == 0 or row['status'] != 'pass' or len(rows) == len(tasks):
+                print(f'PROGRESS: {len(rows)}/{len(tasks)} {dict(Counter(r["status"] for r in rows))}', flush=True)
+    report = {'scope': __doc__, 'extraction_sha256': sha(args.extraction),
+              'script_sha256': sha(Path(__file__)), 'family': args.family,
+              'md1_calls': args.md1_calls, 'md2_calls': args.md2_calls,
+              'md1_end': args.md1_end,
+              'md2_prefix_calls': args.md2_prefix_calls,
+              'tools': {str(p): sha(p) for p in list(probes.values())+[obx, labels]},
+              'conversion_failures': conversion_failures,
+              'entries': len(tasks), 'summary': dict(Counter(r['status'] for r in rows)),
+              'rows': sorted(rows, key=lambda row: row['index'])}
+    (args.output/'report.json').write_text(json.dumps(report, indent=2)+'\n')
+    if not rows or conversion_failures or any(row['status'] != 'pass' for row in rows):
+        raise SystemExit(1)
+
+
+if __name__ == '__main__':
+    main()

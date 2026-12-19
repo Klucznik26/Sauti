@@ -1,0 +1,141 @@
+# MD1/MD2 — rzeczywisty korpus i dziedziczenie V
+
+Stan: 2026-12-19. Etap rozszerza odbiór natywnych modułów z bankami
+próbek i poprawia kontekst CPU samplera. Nie kończy celu pięciu rodzin.
+
+<span style="color: #006A4E;">Ukończono: poprawka dziedziczenia V,
+odbiór 217 wejść odzyskanych par i sześć bramek sanitizerów NASM/portable.
+Dwie nieudane konwersje pozostają jawnymi ograniczeniami korpusu.</span>
+
+## Poprawka
+
+Rzeczywiste MD1 Somemuz i Vanity ujawniły różnicę już na pierwszej
+instrukcji samplera: model miał P=$27, a oryginalny program P=$67.
+INIT 0 kończy obliczanie wskaźników przez `CLC; ADC #$80`, po uprzednim
+dodaniu $40 do niskiego bajtu adresu modułu. Ustawia wtedy V zależnie
+od adresu; kolejne INIT 3/2/5/6 go nie kasują.
+
+Ścieżki legacy strumieni MD1 i MD2 przekazują teraz tę flagę do samplera.
+Framed już ją zachowywał; korzysta teraz z tej samej małej funkcji.
+Niskopoziomowe `exec_open` nadal ma swój jawny kontrakt zimnego wejścia,
+bez wiedzy o wcześniej uruchomionym module. Nie zmieniono publicznego
+ABI, parserów danych, polityki błędów ani wspólnego POKEY/PCM.
+Nie wykazano osobno słyszalnej różnicy: poprawka zachowuje prawidłowy
+kontekst i obraz stosu, a nie deklarowaną korektę barwy.
+
+Regułę sprawdzono na wykonaniu oryginalnego MPT 2.4 z ASAP, również dla
+wszystkich 256 niskich bajtów adresu. Odbiór INIT ma 7168 konfiguracji
+relokacji/czasowania, dodatkowe 684 fazy PAL/NTSC z refresh i 36 prób PCM.
+Mutant zwracający zawsze V=0 jest odrzucany przez porównanie z CPU.
+ASAP `6502/mpt.asx` pozostaje zewnętrznym źródłem, nie częścią biblioteki.
+Nowa logika to przekazanie flagi, nie jądro wymagające NASM ani konwersja C.
+
+## Inwentaryzacja i odzyskanie danych
+
+Przeskanowano wszystkie 6337 SAP z lokalnej migawki ASMA przez oryginalne
+`ASAPInfo_Load` i `ASAPInfo_GetOriginalModuleExt`. Nie było błędów
+rozpoznania. Rozpoznano 154 MD1 i 31 MD2; MPD nie znaleziono w tej migawce.
+To zakres rozpoznawany przez ASAP, nie dowód braku innych wariantów.
+
+`asapconv` odzyskał 183 kompletne pary: 153 MD1 (141 z D15, 12 z D8)
+i 30 MD2 z D8. Ich natywne metadane wskazują 177 wejść MD1 i 40 MD2.
+W 25 modułach występują dodatkowe wejścia wykryte przez analizator
+natywnej kolejności: razem 34 ponad liczbę deklarowaną w źródłowych SAP.
+Raport zachowuje różnice metadanych; nie traktuje ich jako równoważności
+całej zawartości ani dowodu intencji autora.
+
+Dwie konwersje pozostały nieudane:
+
+| Źródło SAP | Ustalenie |
+| --- | --- |
+| Jastrzemski / Artic_2 | Segment banku $0fe0–$30df, 8448 bajtów; nagłówek wymaga 8224, pozostaje 224 bajtów ogona. Konwerter ASAP odrzuca ten niekanoniczny koniec segmentu |
+| Sychowicz / Jogurt | Segment $8fe0–$9db5 ma 3542 bajty, podczas gdy nagłówek banku wymaga 8224: brakuje 4682 bajtów. Nie uzupełniano ich wymyślonymi danymi |
+
+Nieudane konwersje pozostają w raporcie i powodują kod wyjścia 1 narzędzi.
+To nie są dwa niezaliczone przebiegi dekodera natywnego: kompletnego
+wejścia z konwertera nie uzyskano. Obsługa ich źródłowych SAP jest
+oddzielną ścieżką i nie zastępuje odbioru natywnego modułu/banku.
+
+## Odbiór odtwarzania
+
+Korpus obejmuje wszystkie 217 wejść odzyskanych par, wybieranych przez
+publiczne `mpt.subsong`. Każde porównuje natywny model i SDK z oryginalnym
+programem 6502 na CPU Sauti. Obejmuje instrukcje samplera, zachowanie
+stosu/rezydenta, pełny PCM sprawdzanego okna, reset i seek.
+
+Łącznie odebrano 257 konfiguracji: 177 MD1 i 80 MD2. Publiczne porównania
+pierwszego przebiegu obejmują 21749424 ramki MD1 i 9030200 MD2,
+razem 30779624. Licznik MD1 pochodzi z nowego komunikatu `public boundary`,
+nie starszego licznika prywatnego uwzględniającego dodatkowe INIT.
+MD1 wykonał 22592 PLAY (175 limitów i 2 końce track0), MD2 10240.
+
+| Rodzina | Okno i zakończenie |
+| --- | --- |
+| MD1 | PAL/48 kHz, do 128 PLAY, jawne `track0`; dwa krótsze wejścia kończą się po 96. Pozostałe osiągają LIMIT, nie EOF |
+| MD2 | PAL i NTSC/48 kHz, do 128 PLAY, `track0`; kontrola sześciu celów seek/reset i granicy budżetu |
+
+New_Ps1 i Pmix mają dodatkowe wejście 4, kończące track0 po 96 PLAY.
+Ich granicę wyznaczono niezależnie z oryginalnych ZEGAR/POZSNG/POZPTR,
+przed kolejnym PLAY, a następnie sprawdzono EOF SDK i reset/seek.
+Ścisła polityka słusznie odmawia czytania poza logicznymi ścieżkami;
+jej wcześniejsze dwa niepowodzenia pozostawiono w osobnym raporcie.
+Nie skrócono globalnie prefiksu do 96 ani nie nazwano LIMIT końcem utworu.
+
+W publicznym SDK nieudany seek przekraczający limit wykonania pozostawia
+pozycję, ale daje lepki błąd hosta. Test MD2 wykonuje udany seek, aby go
+skasować przed dalszym czytaniem. Nie jest to ta sama obietnica co
+natychmiastowy dalszy odczyt po `E_OUT_OF_RANGE` na skończonym utworze.
+
+Osobny pełny odbiór Spirit1 zachowuje wcześniejszy tryb bez prefiksu:
+3456 PLAY, PAL 3327026 ramek i NTSC 2768365, pełny PCM i track0 EOF,
+seek/reset. To regresja dotychczasowego trybu narzędzia, nie pełne
+odtwarzanie wszystkich 183 par.
+
+Bramki MD1 executor/stream/SDK, MD2 run/stream/SDK i startup przeszły
+osobno dla NASM oraz portable z ASan/UBSan/LeakSanitizerem. Oryginalny
+syntetyczny MD1 `run` również przeszedł: 46 konfiguracji, 357083 ramki.
+Osobne rzeczywiste próby sanitizerów obejmują Somemuz, oba krótkie
+wejścia MD1 i prefiks Spirit1 w PAL/NTSC. Cały korpus to O2 bez sanitizerów.
+
+Wspólny CPU i renderer ograniczają niezależność: to nie zgodność
+analogowego PCM z ASAP. Pozostają pełne okna pozostałych utworów,
+inne profile/dispatcher, naturalne pętle i niezależne brzmienie.
+Pozostałych rodzin nie zmieniono i nie powtarzano ich pełnych korpusów.
+
+## Odtwarzanie i dowody
+
+`tests/probe_atari8_mpt_native_extract.py` przyjmuje archiwum, bibliotekę
+współdzieloną ASAP, `asapconv` i nowy katalog wyjściowy. Bibliotekę można
+zbudować z dostarczonego zewnętrznie `asap.c` przez
+`cc -O2 -fPIC -shared /external/asap.c -o /fresh/libasap.so`.
+Manifest zawiera hashe źródeł SAP, odzyskanych plików i narzędzi.
+Muzyka, banki i obcy player nie trafiają do repozytorium.
+
+Sondy `public-reference` budują istniejące bramki
+`run_atari8_mpt_md1_exec_tests.sh` i `run_atari8_mpt_md2_run_tests.sh`
+po podaniu `MPT_REFERENCE_DIR` z `mpt.obx` i `mpt.labels`.
+
+```sh
+python3 tests/probe_atari8_mpt_sample_corpus.py /fresh/extraction/report.json \
+  /external/reference /tools/md1-public-reference /tools/md2-public-reference \
+  /fresh/playback --workers 4 --md1-end track0 --md2-prefix-calls 128
+```
+
+Bez nowych opcji MD1 pozostaje strict, a MD2 wymaga całego STOP/track0.
+Bezpośrednie próby używają `MD1_ORACLE_END=track0` lub
+`MD2_ORACLE_CALL_LIMIT=128`; brak tych zmiennych zachowuje stare wywołania.
+
+Dowody lokalne: `build/mpt-native-corpus-audit/`, raport ekstrakcji
+`extracted-final/report.json`, odbiór `prefix-track0/report.json`,
+`init-reference.log`, logi `*-sanitized-*`, `spirit-full-final.log`
+i `conversion-diagnostics.json`. Pierwszy audyt `playback/` zatrzymano
+po potwierdzeniu sztywnego limitu 100 milionów instrukcji narzędzia MD2;
+częściowe wyniki i przerwane procesy zachowano w `cancelled.json`.
+Nie jest zaliczonym pełnym odbiorem. `prefix-final/` zachowuje poprzednią
+próbę strict z dwoma błędami poza logicznymi ścieżkami. Żadnego z tych
+wyników nie zastąpiono po cichu wynikiem pozytywnym.
+
+Manifest zaakceptowanego etapu: `accepted-evidence.json`, SHA-256
+`a1b1a5c427e5333d667ccfe8538fa0f592a705a7f42593a5b49215db551d705a`.
+Ma jawny kod 1 drivera korpusu przez dwie konwersje oraz 217 pozytywnych
+przebiegów odzyskanych wejść. Nie oznacza ukończenia całej rodziny.

@@ -90,6 +90,7 @@ static Atari8MptResult initialize(const Atari8MptMd1Stream *s,Playback *out)
     r=atari8_mpt_md1_run_open(&next.run,&s->bank,c->init_address,next.audio.cycle,
         next.audio.cycle+c->first_play_delay,c->scanlines,c->refresh);
     if(r!=ATARI8_MPT_OK)return r;
+    next.run.sampler.flags|=atari8_mpt_init_overflow(s->module.load_address);
     r=atari8_mpt_md1_zero_page_open(&next.zero_page,s->initial_low_ram,s->plan.bank_address);
     if(r!=ATARI8_MPT_OK)return r;
     *out=next;return ATARI8_MPT_OK;

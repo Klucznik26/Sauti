@@ -6338,3 +6338,50 @@ SHA-256 ponownego pełnego odbioru STOP:
 Muzyka, tablice i oryginalny player pozostają zasobami zewnętrznymi.
 To zgodność czasu i PCM we wspólnym CPU/renderowaniu, nie niezależny
 analogowy wzorzec ASAP ani zakończenie celu pięciu rodzin.
+
+## 2026-12-19 — rzeczywisty korpus MD1/MD2 i odziedziczone V
+
+<span style="color: #006A4E;">Ukończono: legacy MD1/MD2 zachowuje V
+z INIT 0; odebrano 217 wejść odzyskanych par, z jawnym rozróżnieniem
+prefiksu LIMIT i skończonego track0.</span>
+
+ASAP przeskanował wszystkie 6337 SAP bez błędu rozpoznania. Rozpoznał
+154 MD1 i 31 MD2; 183 pary moduł/bank udało się odzyskać. Pozostają
+Artic_2 (niekanoniczny koniec segmentu) i Jogurt (segment banku krótszy
+od rozmiaru z nagłówka); nie naprawiano ich przez wymyślanie danych.
+W 25 odzyskanych modułach natywne metadane ASAP wskazują dodatkowe
+wejścia: razem 177 MD1 i 40 MD2, 34 więcej niż deklarują źródłowe SAP.
+MPD nie rozpoznano w tej migawce; nie rozszerza to jego odbioru rzeczywistego.
+
+Somemuz i Vanity ujawniły P=$27 zamiast oryginalnego $67 na pierwszej
+instrukcji. INIT 0 ustawia V przez końcowe ADC #$80; dalsze INIT go
+zachowują. Model legacy przekazuje teraz ten bit, a framed używa wspólnej
+reguły bez zmiany zachowania. Oryginalny CPU potwierdził ją także dla
+wszystkich 256 niskich bajtów adresu. Bramka INIT ma 7168 konfiguracji,
+684 dodatkowe fazy refresh i 36 prób PCM. Mutant V=0 jest odrzucany.
+Nie zmieniono ABI, zimnego kontraktu exec_open ani wspólnego POKEY.
+
+Odbiór wszystkich 217 odzyskanych wejść obejmuje 257 konfiguracji SDK:
+MD1 PAL i MD2 PAL/NTSC, 48 kHz, do 128 PLAY i jawne track0. Porównano
+21749424 ramki publicznego MD1 i 9030200 MD2, razem 30779624, z oryginalnym
+programem na CPU Sauti. To pełny PCM sprawdzanych okien, nie pełnych TIME.
+Nowy licznik public boundary nie zawiera dodatkowego prywatnego INIT.
+New_Ps1 i Pmix / wejście 4 kończą track0 po 96 PLAY; granicę sprawdzono
+w oryginalnych ZEGAR/POZSNG/POZPTR przed PLAY, potem przez SDK EOF/reset/seek.
+Pozostałe 175 wejść MD1 osiąga LIMIT. Ścisłe odrzucenie dwóch kontynuacji
+za ścieżkami pozostało w poprzednim raporcie, bez ukrywania niepowodzeń.
+
+MD1, MD2 i startup przeszły osobno NASM/portable z ASan/UBSan/LSan;
+realne Somemuz, dwa krótkie track0 i Spirit prefix mają osobne sanitizowane
+próby. Pełny Spirit zachowuje 3456 PLAY i 3327026/2768365 ramek PAL/NTSC,
+seek/reset i track0 EOF. Syntetyczny oryginalny MD1 run: 46 konfiguracji,
+357083 ramki. Narzędzia korpusu zachowują kod 1 przez dwie konwersje mimo
+217 pozytywnych przebiegów. Nie jest to zaliczenie wszystkich źródeł.
+
+Szczegóły, odtwarzanie, częściowy przerwany audyt pełnego MD2 i ograniczenia:
+[ATARI8_MPT_SAMPLE_CORPUS.md](ATARI8_MPT_SAMPLE_CORPUS.md).
+Pozostają pełne okna pozostałych utworów, profile/dispatcher, pętle i
+niezależne brzmienie. Pozostałe rodziny nie zmieniły się; cel pozostaje aktywny.
+
+Manifest: `build/mpt-native-corpus-audit/accepted-evidence.json`,
+SHA-256 `a1b1a5c427e5333d667ccfe8538fa0f592a705a7f42593a5b49215db551d705a`.

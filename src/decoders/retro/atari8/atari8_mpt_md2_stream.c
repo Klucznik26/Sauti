@@ -90,7 +90,7 @@ static Atari8MptResult initialize(const Atari8MptMd2Stream *s,Playback *out)
     memcpy(next.zero_page.bytes,s->low_ram,sizeof s->low_ram);
     Atari8MptMd2PairTiming timing={next.audio.cycle,address(s,0xd2d),address(s,0xd75),address(s,0xa45),c->ntsc,true,c->refresh};
     Atari8MptMd2Exec entry;r=atari8_mpt_md2_exec_open(&entry,&next.player.control.sampler,&timing);if(r!=ATARI8_MPT_OK)return r;
-    entry.a=0xad;entry.flags=0x26;
+    entry.a=0xad;entry.flags=(uint8_t)(0x26u|atari8_mpt_init_overflow(s->module.load_address));
     if(c->first_play_delay>UINT64_MAX-entry.cycle)return ATARI8_MPT_LIMIT;
     r=atari8_mpt_md2_run_open(&next.run,&entry,address(s,0xa45),entry.cycle+c->first_play_delay,c->scanlines);if(r!=ATARI8_MPT_OK)return r;
     *out=next;return ATARI8_MPT_OK;

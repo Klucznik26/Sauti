@@ -9,7 +9,7 @@ if [ -n "${MPT_FRAMED_SONG_DIR:-}" ] && [ -z "${MPT_STARTUP_REFERENCE_DIR:-${MPT
     printf '%s\n' 'MPT_STARTUP_REFERENCE_DIR is required for the optional framed song oracle' >&2
     exit 1
 fi
-out="build/mpt-startup-regression/${PORTABLE:-0}"
+out=${ATARI8_MPT_STARTUP_OUT:-build/mpt-startup-regression/${PORTABLE:-0}}
 mkdir -p "$out"
 flags="-Iinclude -Isrc/maktabasauti -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 objects=""
