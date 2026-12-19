@@ -8926,3 +8926,20 @@ Full declaredTIME SDK checks of Cantaloopatari and Code Name Chips Challenge
 pass shared PCM/chunks/reset/seek/EOF. Five-second ASAP A/B leaves their
 renderer-default PCM unchanged; no analog fidelity claim. See
 [the terminal borrow audit](../../../../docs/ATARI8_POKEY_WRAP_EDGE.md).
+
+
+## Independent clock and divider writes (2026-12-19)
+
+<span style="color: #006A4E;">Completed: use the old divider's pending
+pulse when selecting an independent fast clock, and mask queued mux pulses
+when a retained fast borrow reloads after returning to slow clock.</span>
+No ABI, allocation, startup or mixer change. Two independent 700416-case
+matrices repair 63482 and 3985 cases with no new failures/categories;
+the reverse matrix still has 28830 differences. Reference-only PAL/NTSC
+regressions and all five family sanitizer gates pass, MPT separately
+NASM/portable. Real RMT now matches 3871/3874 windows, fixing Sadeness
+without new failed cases/categories. Full Sadeness TIME139.267s passes
+SDK PCM/chunks/reset/seek/checkpoint/explicit-time EOF in both simultaneous
+and staggered schedules. The new optional staggered host probe reuses the
+existing SDK acceptance checks. No independent analog fidelity claim;
+see [the divider audit](../../../../docs/ATARI8_POKEY_FAST_DIVIDER.md).

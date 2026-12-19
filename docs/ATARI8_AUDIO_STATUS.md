@@ -199,3 +199,14 @@ PAL/NTSC, wszystkie bramki rodzin z sanitizerami i pełne deklarowane TIME
 dwóch modułów przez SDK. Jednoczesna zmiana dzielnika zachowuje stary,
 nadal niepoprawny wynik. Cztery okna RMT i niezależna zgodność brzmienia
 pozostają otwarte. Eksploracyjny prototyp Sadeness nie jest kodem biblioteki.
+
+
+<span style="color: #006A4E;">2026-12-19: wspólny POKEY używa poprzedniego
+dzielnika przy wyborze niezależnego szybkiego zegara i maskuje oczekujący
+impuls mux przy kończeniu przeładowania. Korpus RMT: 3871/3874 zgodnych
+okien, Sadeness naprawione, bez nowych błędnych przypadków i kategorii.</span>
+[Raport](ATARI8_POKEY_FAST_DIVIDER.md) zawiera macierze obu kierunków,
+wzorcowe regresje PAL/NTSC, wszystkie bramki rodzin z sanitizerami oraz
+pełne deklarowane TIME Sadeness przez SDK w simultaneous i staggered.
+Powrót na wolny zegar nadal ma 28830 niezgodnych przypadków szerokiej
+macierzy; trzy okna RMT i niezależna zgodność brzmienia pozostają otwarte.

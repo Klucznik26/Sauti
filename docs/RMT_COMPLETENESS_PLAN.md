@@ -5003,3 +5003,32 @@ a sad song, Yo Falcons, Sadeness i Im sure. Osobny prototyp dzielnika
 nadal nie przechodzi pełnego okna Sadeness i pozostaje poza biblioteką.
 Manifest: `build/pokey-wrap-edge-audit/accepted-evidence.json`,
 SHA-256 `bcb5dcd0d7639e26483f5789033966ef15a8eed1f3397a026f85c2d87913003d`.
+
+
+## 2026-12-19 — niezależny szybki zegar i zmiana dzielnika
+
+Dwie granice Sadeness: wybór szybkiego zegara bierze wcześniejszy dzielnik,
+a przeładowanie pending borrow przy powrocie na wolny maskuje też impuls
+z kolejki mux. Macierze po 700416 konfiguracji: 63482 i 3985 naprawionych,
+0 nowych niezgodnych przypadków i kategorii; powrót nadal ma 28830 błędnych.
+508 złotych profili PAL/NTSC przechodzi 811758 zegarów, stary rdzeń odpada.
+Pełny korpus: 3871 zgodnych / 3 niezgodne okna, Sadeness naprawione,
+bez nowych błędnych przypadków i kategorii. Bramki wszystkich pięciu
+rodzin przeszły sanitizery, MPT NASM/portable. Niezależnego brzmienia
+nie zaliczono.
+Szczegóły: [ATARI8_POKEY_FAST_DIVIDER.md](ATARI8_POKEY_FAST_DIVIDER.md).
+
+
+<span style="color: #006A4E;">Odbiór zmian niezależnego zegara i dzielnika
+zakończony: Sadeness zgodne cyfrowo w pełnym korpusie. Publiczne SDK
+przeszło całe deklarowane TIME 139,267 s / 1114136 ramek w obu
+harmonogramach: simultaneous i staggered.</span>
+Każdy harmonogram sprawdza trzy wspólne ścieżki, PCM/chunki/reset/seek/
+checkpointy/odrzucony seek/EOF jawnej długości. Nowa sonda staggered używa
+istniejących kontroli SDK, bez zmiany starej sondy i biblioteki. A/B z ASAP
+nie zmienia PCM w domyślnym początku renderera, nie zalicza poprawy brzmienia.
+Pozostają Quite a sad song, Yo Falcons i Im sure oraz znane przypadki
+szerokiej macierzy powrotu na wolny zegar. Osobny prototyp niskiego borrow
+pozostaje poza biblioteką.
+Manifest: `build/pokey-fast-divider-audit/accepted-evidence.json`,
+SHA-256 `5f9dbbe34605875095a4dc43ba854bdd441e88d2de2772ca6ec7a9995ce7bb04`.

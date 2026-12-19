@@ -705,10 +705,11 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                 } else if (!p->fast_borrow[ch]) {
                     unsigned distance=slow_edge_distance(p,value);
                     if ((changed&1u) && (value&clock_bit)) {
-                        /* A pulse from the old divider can already be in
-                         * flight when this write also selects fast clock. */
+                        /* Only the old divider could have a pulse in
+                         * flight before fast selection. The new divider
+                         * must not invent a previously pending pulse. */
                         unsigned prior=slow_edge_distance(p,old);
-                        if (prior>0u && prior<=4u) distance=prior;
+                        distance=prior;
                     }
                     bool in_flight=distance>0u && distance<=4u;
                     if (value&clock_bit) {
@@ -1369,8 +1370,10 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     unsigned phase=(p->audctl&1u) ? p->phase114 : p->phase28;
                     unsigned tick=p->experimental_slow_irq ? 3u : 0u;
                     unsigned distance=(tick+period-phase)%period;
-                    /* A slow edge already in flight is masked by reload. */
-                    p->borrow_skip_slow[ch]=distance>0u && distance<=3u;
+                    /* Reload also masks an old-divider pulse still in
+                     * the mux queue after a simultaneous divider change. */
+                    p->borrow_skip_slow[ch]=(distance>0u && distance<=3u) ||
+                        (mux_processing && (p->mux_pipeline&7u));
                 }
                 /* A canceled event still reloads, but cannot toggle the latch. */
                 if (!p->fast_borrow_real[ch]) continue;
