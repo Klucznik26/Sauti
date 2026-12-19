@@ -5055,3 +5055,20 @@ początku odtwarzania, obok znanych przypadków szerokiej macierzy POKEY.
 Szczegóły: [ATARI8_POKEY_LOW_PENDING.md](ATARI8_POKEY_LOW_PENDING.md).
 Manifest: `build/pokey-low-pending-audit/accepted-evidence.json`,
 SHA-256 `76c7a27f2de51f13b81a5400df74ad0598a34534bf54220b0c4b11310b304a4f`.
+
+
+## 2026-12-19 — oryginalne zapisy ASAP bez szacowania końca instrukcji
+
+<span style="color: #006A4E;">Gotowa opcjonalna sonda `PokeyPair_Poke`:
+przechwytuje także indeksowane/pośrednie zapisy, RMW, STX/STY i adresy
+lustrzane. Kontrole PAL/mono i NTSC/stereo zachowują identyczny PCM
+obserwowany/zwykły/asapconv oraz sprawdzają komplet zdarzeń.</span>
+Trzy rzeczywiste RMT i ich konwersje SAP, wejście 0, po 1 s: identyczne
+ślady odtwarzania ASAP RMT/SAP i PCM, 500 wywołań, 9000 zapisów na ścieżkę.
+Native staggered zachowuje kolejność i wartości; simultaneous ma zgodne
+końcowe rejestry przy innej kolejności. Jawne początki czasu dają +8 zegarów
+względem dispatchu oraz −1 względem końca PlaySong. Bez dopasowania fazy,
+korekty defaultu lub zaliczenia dokładności zegarowej i PCM Sauti.
+Następny krok: uzgodnić konwencję cyklu i uwzględnić rzeczywisty INIT,
+rozszerzając próbę poza trzy sekundowe wejścia. Pełny cel pozostaje otwarty.
+[Raport, odtwarzanie i ograniczenia](ATARI8_ASAP_WRITE_TRACE.md).

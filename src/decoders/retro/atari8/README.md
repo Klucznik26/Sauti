@@ -8961,3 +8961,15 @@ Three complete declaredTIME SDK checks pass in both write schedules,
 including PCM/chunks/reset/seek/checkpoint/explicit-time EOF. ASAP A/B
 leaves renderer-default PCM unchanged; independent analog fidelity and
 the full goal remain open. See [the pending-low audit](../../../../docs/ATARI8_POKEY_LOW_PENDING.md).
+
+
+## Optional original ASAP register-write capture (2026-12-19)
+
+`tests/probe_atari8_asap_writes.py` observes a pinned external ASAP copy at
+register dispatch, including indexed/indirect/RMW and host writes. It keeps
+INIT and playback separate and requires unchanged PCM against a plain build;
+an optional asapconv comparison adds a separate executable control. Targeted
+PAL/mono and NTSC/stereo tests pass. Three real RMT/SAP pairs match original
+playback traces; 9000 native staggered writes match values/order. Clock-origin
+conventions and native INIT remain open, with no decoder/default change.
+See [the capture report](../../../../docs/ATARI8_ASAP_WRITE_TRACE.md).

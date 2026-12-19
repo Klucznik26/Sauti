@@ -223,3 +223,12 @@ Wszystkie bramki pięciu rodzin przeszły sanitizery, MPT NASM/portable.
 Publiczne SDK trzech modułów przeszło pełne deklarowane TIME w obu
 harmonogramach z seek/reset/EOF. A/B z ASAP nie wykazało zmiany PCM przy
 domyślnym początku; niezależna zgodność brzmienia nadal jest otwarta.
+
+
+<span style="color: #006A4E;">2026-12-19: dostępna niezależna sonda zapisów
+oryginalnego ASAP z kontrolą zachowania PCM; obejmuje także formy zapisów
+pomijane przez dawną analizę tekstowych instrukcji.</span>
+[Diagnoza trzech RMT i ich konwersji SAP](ATARI8_ASAP_WRITE_TRACE.md)
+potwierdza 9000 uporządkowanych wartości native staggered. Zgodność
+początku i konwencji zegara wymaga dalszej analizy; całego PCM Sauti
+oraz oryginalnych playerów nie zaliczono. Biblioteka nie zmieniła się.
