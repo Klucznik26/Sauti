@@ -8893,3 +8893,18 @@ Seven Perplexity entries pass SDK PCM/chunk/reset/seek/explicit-time EOF;
 576 copied-state replays also pass sanitizers. No independent analog PCM
 claim. The separate filter prototype is excluded from production.
 See [the pending high audit](../../../../docs/ATARI8_POKEY_PENDING_HIGH.md).
+
+
+## Fast-linked low-channel high-pass timing (2026-12-19)
+
+<span style="color: #006A4E;">Completed: channel 3 samples high-pass 1
+before its fast-linked raw output, retaining a committed pre-STIMER event.</span>
+No new fields, allocations, ABI, SDK startup or mixer change. An independent
+145920-case repeated-STIMER matrix has zero differences. Reference-only
+fingerprints cover 291840 PAL/NTSC cases and 19407360 clocks; the old core
+fails. The broad split sweep repairs 58451 cases without new failures but
+still has 1541 differences. Full RMT coverage is now 3867/3874 matching
+windows, fixing both Giana schedules without new failed cases/categories.
+All five family sanitizer gates pass, MPT separately NASM/portable. Full
+Giana TIME97.551s passes SDK routes/chunks/reset/seek/explicit-time EOF.
+No analog fidelity claim. See [the filter audit](../../../../docs/ATARI8_POKEY_FAST_FILTER.md).

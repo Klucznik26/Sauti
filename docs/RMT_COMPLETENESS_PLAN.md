@@ -4946,3 +4946,31 @@ zapisu AUDF względem split przeszły niezależny model O2. Osobny prototyp
 filtra Giana ma obiecującą macierz, lecz pozostaje poza biblioteką.
 Manifest: `build/rmt-pending-high-audit/accepted-evidence.json`,
 SHA-256 `7101998343cb16a99e4503d780c4e0479071bf73d122ddb29e1be8cfd381f233`.
+
+
+## 2026-12-19 — szybki niski kanał pary jako zegar filtra
+
+Wariant filtra dla Giana zachowuje wcześniejszy termin próbki niskiego
+kanału szybkiej pary 3/4, także dla borrow rozpoczętego przed STIMER.
+Split/clock: 58451 naprawionych konfiguracji z 229824, bez nowych błędnych
+przypadków i kategorii; nadal 1541 niezgodnych. Nowa niezależna macierz
+STIMER przechodzi wszystkie 145920 konfiguracji z sanitizerami. Istniejąca
+bramka zegara również przeszła. Pełny korpus: 3867 zgodnych / 7 niezgodnych okien, dwa naprawione,
+bez nowych błędnych przypadków i kategorii. Bramki wszystkich pięciu
+rodzin przeszły sanitizery; MPT NASM/portable. Niezależnego brzmienia
+nie zaliczono. Bez nowych pól ABI,
+alokacji, zmiany początku SDK lub miksera. Szczegóły:
+[ATARI8_POKEY_FAST_FILTER.md](ATARI8_POKEY_FAST_FILTER.md).
+
+
+<span style="color: #006A4E;">Odbiór filtra zakończony: oba harmonogramy
+Giana zgodne cyfrowo, 0 nowych niezgodnych w pełnym korpusie. Publiczne
+SDK przez pełne deklarowane TIME 97,551 s / 780408 ramek ma zgodne
+ścieżki PCM, chunki, reset, seek i EOF jawnej długości.</span>
+Obowiązkowe 320 referencyjnych odcisków sprawdza 291840 przebiegów
+PAL/NTSC i 19407360 zegarów; stary rdzeń odpada. Ponowne generowanie
+wyłącznie z C012294 i końcowa bramka zegara przeszły sanitizery.
+Niewielkie ujemne delty obwiedni A/B z ASAP nie uzasadniają zaliczenia
+poprawy brzmienia. Osobny prototyp niskiego borrow pozostaje w build.
+Manifest: `build/pokey-fast-filter-audit/accepted-evidence.json`,
+SHA-256 `73d078b9b88ae1911418d23834e0c5bbf0d74f4df76c2834bdf04945430ef547`.

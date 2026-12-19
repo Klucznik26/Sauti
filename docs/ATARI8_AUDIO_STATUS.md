@@ -176,3 +176,14 @@ bramki pięciu rodzin z sanitizerami, MPT NASM/portable. Publiczne SDK
 Perplexity sprawdza wszystkie siedem wejść, reset, seek i EOF jawnej
 długości. Dziewięć okien RMT i niezależna zgodność brzmienia pozostają
 otwarte. Prototyp filtra opisany w raporcie pozostaje poza biblioteką.
+
+
+<span style="color: #006A4E;">2026-12-19: wspólny POKEY pobiera filtr 1
+na wcześniejszym zegarze niskiego kanału szybkiej pary 3/4, zachowując
+zdarzenie rozpoczęte przed STIMER. Korpus RMT: 3867/3874 zgodnych okien,
+oba przypadki Giana naprawione, bez nowych niezgodnych przypadków i kategorii.</span>
+[Raport filtra](ATARI8_POKEY_FAST_FILTER.md) obejmuje 145920 niezależnych
+konfiguracji STIMER bez różnic, wzorcowe regresje PAL/NTSC, wszystkie
+bramki rodzin z sanitizerami i pełne deklarowane TIME Giana przez SDK.
+Szeroki sweep split/clock nadal ma 1541 niezgodnych konfiguracji.
+Siedem okien RMT i niezależna zgodność brzmienia pozostają otwarte.

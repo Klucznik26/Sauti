@@ -1497,7 +1497,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 p->irq_pending |= p->irq_enable & timer_irq[ch];
             if (ch == 1) timer2_pulse = true;
             clock_waveform(p, ch);
-            if (ch >= 2 && !(ch==3u && linked(p->audctl,ch) && fast_timer(p->audctl,ch) &&
+            if (ch >= 2 && !(linked(p->audctl,ch) && fast_timer(p->audctl,ch) &&
                              !p->experimental_slow_irq) &&
                 !(filter_early & (1u<<(ch-2u))) && filter_enabled(p->audctl,ch-2u) &&
                 (p->filter_enabled_history[ch-2u]&15u)==15u) {
@@ -1543,6 +1543,14 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 p->filter_delay[1]=2;
             }
             if (ch==3u) p->filter_unjoin_early=false;
+        }
+        /* Fast linked channel 3 samples filter 1 before its raw output,
+         * just as channel 4 does below. A borrow already committed before
+         * STIMER retains its filter deadline through the reset window. */
+        if (linked(p->audctl,2) && fast_timer(p->audctl,2) && !p->experimental_slow_irq &&
+            (!p->stimer_delay || p->stimer_fast_pending[2]) && p->counter[2]==2u && filter_enabled(p->audctl,0) &&
+            (p->filter_enabled_history[0]&3u)==3u) {
+            p->filter_sample[0]=p->output[0]; p->filter_delay[0]=1u;
         }
         /* A fast linked channel 4 clocks filter 2 before its waveform
          * event. The source is sampled after the current timer events. */
