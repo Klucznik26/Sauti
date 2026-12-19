@@ -8845,3 +8845,20 @@ NASM/portable MPT and sanitizers. Full Photographic SDK push/seek/reset/EOF
 also passes, without a new independent waveform or natural-end claim.
 See [the IRQ audit](../../../../docs/ATARI8_POKEY_IRQ_PAD.md). Earlier RMT/ASAP
 phase and analog fidelity differences remain open.
+
+
+## Simultaneous pair split and slow-clock selection (2026-12-19)
+
+<span style="color: #006A4E;">Completed: retain nonterminal countdowns
+when AUDCTL unlinks a fast pair and selects slow clocks in one write.</span>
+An in-flight old-routing slow pulse must not decrement either new timer.
+No SDK startup, public ABI or analog mixer change. Register-only diagnostic
+initialization replaces manual phase injection for this new external audit.
+Across 3874 real RMT windows (1937 entries, both write schedules, up to 5 s),
+C012294 agreement rises from 3702 to 3850: 148 repaired, no newly failing
+cases, 24 still failing. Combined Dimos remains unavailable separately.
+A complete synthetic sweep repairs 1954 cases but still fails strict;
+231 selected reference-only goldens protect the fix in PAL/NTSC. All family
+sanitizer gates pass, MPT separately NASM/portable. Four-module ASAP PCM A/B
+does not show general audible-fidelity improvement; this is a digital
+counter correction. See [the audit](../../../../docs/ATARI8_RMT_REGISTER_INIT.md).

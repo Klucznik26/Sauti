@@ -141,3 +141,15 @@ granicę po zapisie IRQEN.</span>
 [Raport IRQ](ATARI8_POKEY_IRQ_PAD.md) zawiera macierze, odzyskane źródło
 o tych samych hashach co dawny wzorzec oraz zakres regresji rodzin.
 Nie jest to poprawka ani zaliczenie wcześniejszych różnic analogowego PCM.
+
+
+<span style="color: #006A4E;">2026-12-19: wspólny POKEY zachowuje liczniki
+przy jednoczesnym rozłączeniu szybkiej pary i zmianie na wolny zegar.
+Rejestrowa próba RMT/C012294 naprawia 148 z 3874 okien bez nowych
+niezgodnych; pozostają 24.</span>
+[Raport](ATARI8_RMT_REGISTER_INIT.md) obejmuje wszystkie wejścia i oba
+harmonogramy w oknach do 5 s, 1954 naprawione przypadki szerokiej macierzy
+i niezależne złote regresje. Pełne bramki pięciu rodzin przeszły sanitizery,
+MPT osobno NASM/portable. Diagnostyczny INIT nie zmienia defaultu SDK;
+pełna macierz chipa nadal nie przechodzi, a osobne A/B z ASAP nie wykazało
+ogólnej poprawy brzmienia. To zamknięty etap poprawki, nie odbiór całego celu.

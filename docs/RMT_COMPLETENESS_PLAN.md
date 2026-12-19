@@ -4859,3 +4859,38 @@ Szczegóły i źródła: [ATARI8_POKEY_IRQ_PAD.md](ATARI8_POKEY_IRQ_PAD.md).
 
 Manifest: `build/pokey-reference-recovery-audit/accepted-evidence.json`,
 SHA-256 `e15282be9037d75d78e6464f5245e04f2ae68deb4d00be8cd1da73272bcb426a`.
+
+
+## 2026-12-19 — RMT, rejestrowy INIT referencji i jednoczesny split/clock
+
+<span style="color: #006A4E;">Zakończono wąską poprawkę zachowania
+niekońcowych liczników przy jednoczesnym rozłączeniu szybkiej pary
+i przejściu na wolny zegar. Pełny korpus 3874 okien RMT: 148 naprawionych,
+0 nowych niezgodnych; wynik 3850 zgodnych / 24 niezgodne.</span>
+
+Nowy kontrolowany początek referencji wymaga tylko zapisów SKCTL/STIMER
+i zegarów; nie wstrzykuje faz ani nie zmienia domyślnego startu SDK.
+Obejmuje 1937 wejść 1533 modułów, oba harmonogramy, do 5 s skracanych
+do TIME, raw/filter i poziom cyfrowy niezależnego C012294. Połączony Dimos
+nadal niedostępny; fałszywy dodatkowy wpis Koza nie jest wejściem testu.
+To porównanie chipa na rzeczywistych natywnych zapisach, nie niezależne
+obliczenie całego playera ani pełny PCM wszystkich TIME.
+
+Pełna macierz 43776 konfiguracji poprawia 1954 przypadki bez nowych
+niezgodnych przypadków i kategorii. Nadal ma 11726 niezgodnych,
+w tym 11478 z niezgodnym prefiksem: `--strict` nie jest zaliczony.
+Obowiązkowa regresja 231 wybranych profili ma złote odciski wyłącznie
+z C012294: 462 przebiegi PAL/NTSC, 1045376 zegarów; stary rdzeń odpada.
+Odtworzenie referencji z sanitizerami daje te same wartości. Wybrane
+IRQST nie stanowią dowodu pełnego czasowania każdej krawędzi IRQ.
+
+Pełne bramki pięciu rodzin przeszły ASan/UBSan/LSan; MPT/MD1/MD2 w NASM
+i portable. Rzeczywiste A/B czterech modułów z ASAP nie daje ogólnej
+poprawy obwiedni: 0 poprawionych kanałów o >0,01, 1 pogorszony, średnia
+zmiana −0,0013452. Nie dopasowywano przesunięcia ani polaryzacji.
+Pozostałe 24 okna i ograniczenia są jawnie wymienione w
+[raporcie](ATARI8_RMT_REGISTER_INIT.md). Bez nowych pól ABI, alokacji,
+miksera ani przepisywania działającego C na asembler.
+
+Manifest: `build/rmt-register-init-audit/accepted-evidence.json`,
+SHA-256 `0e2ea417bfc3dc3f5539cac1d0b8282ca9f795cb3380c1c25940a89510d62990`.

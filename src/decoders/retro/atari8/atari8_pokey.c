@@ -745,11 +745,13 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                     uint32_t lo=p->counter[ch], hi=p->counter[ch+1u];
                     if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
                         !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
-                        !p->experimental_slow_irq && (d==0u || d>4u) && lo>4u && lo<=260u &&
+                        !p->experimental_slow_irq && (d==0u || d>4u || !(changed&1u)) && lo>4u && lo<=260u &&
                         hi>=lo+3u && (hi-lo-3u)%256u==0u && (hi-lo-3u)/256u<256u &&
                         !p->deferred_join_event[ch] && !p->unjoin_delayed_high[ch+1u]) {
-                        /* Split an unambiguous fast pair countdown into
-                         * independent slow phases, away from a slow edge. */
+                        /* Split a nonterminal fast pair into independent
+                         * slow counts. A slow pulse already in flight still
+                         * belongs to the old routing, not either new timer.
+                         * Simultaneous divider changes keep their old path. */
                         split_low[ch]=lo-4u;
                         split_high[ch]=(hi-lo-3u)/256u+1u;
                     }
@@ -888,6 +890,8 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                 for (unsigned ch=0;ch<4;ch+=2) if (split_low[ch]) {
                     p->counter[ch]=split_low[ch];
                     p->counter[ch+1u]=split_high[ch];
+                    unsigned d=slow_edge_distance(p,value);
+                    if(d>0u&&d<=4u)p->borrow_skip_slow[ch]=p->borrow_skip_slow[ch+1u]=true;
                 }
                 for (unsigned ch=0;ch<4;ch+=2) if (undo_low[ch]) {
                     p->counter[ch]=undo_low[ch];
