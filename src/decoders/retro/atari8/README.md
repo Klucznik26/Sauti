@@ -8877,3 +8877,19 @@ All five family sanitizer gates pass, MPT separately NASM/portable. Three
 real SDK modules pass 20-second windows with chunking, checkpoint seeks,
 reset and explicit-duration EOF. No general analog fidelity claim; see
 [the captured reload audit](../../../../docs/ATARI8_POKEY_SPLIT_RELOAD.md).
+
+
+## Pending high borrow on pair split (2026-12-19)
+
+<span style="color: #006A4E;">Completed: preserve the wrapped low count
+and the high AUDF capture/output deadline when a fast pair splits onto
+slow timers with two or three clocks of its high borrow remaining.</span>
+Existing state fields handle the event; no ABI, startup or mixer change.
+The independent sweep repairs 8068 cases with no new failing cases or
+signal categories, while strict still fails. The complete real RMT audit
+now has 3865/3874 matching windows: 12 repaired, nine still failing.
+All five family sanitizer gates pass, MPT separately NASM/portable.
+Seven Perplexity entries pass SDK PCM/chunk/reset/seek/explicit-time EOF;
+576 copied-state replays also pass sanitizers. No independent analog PCM
+claim. The separate filter prototype is excluded from production.
+See [the pending high audit](../../../../docs/ATARI8_POKEY_PENDING_HIGH.md).

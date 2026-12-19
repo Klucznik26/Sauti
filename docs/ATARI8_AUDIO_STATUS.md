@@ -164,3 +164,15 @@ macierz 229824 konfiguracji (3977 naprawionych, 0 nowych niezgodnych),
 regresje PAL/NTSC, pełne bramki pięciu rodzin i rzeczywiste SDK z
 seek/reset/EOF. Macierz nadal nie przechodzi w całości; niezależna
 zgodność brzmienia i pozostałe 21 okien RMT pozostają otwarte.
+
+
+<span style="color: #006A4E;">2026-12-19: wspólny POKEY zachowuje niski
+zawinięty licznik i wysoki borrow z 2..3 zegarami do wyjścia podczas
+fast-pair split. Pełny korpus RMT: 3865/3874 zgodnych okien, kolejne 12
+naprawionych, 0 nowych niezgodnych przypadków i kategorii sygnałów.</span>
+[Raport](ATARI8_POKEY_PENDING_HIGH.md) zawiera macierz 229824 konfiguracji
+(8068 naprawionych, nadal 59992 niezgodne), regresje referencyjne i pełne
+bramki pięciu rodzin z sanitizerami, MPT NASM/portable. Publiczne SDK
+Perplexity sprawdza wszystkie siedem wejść, reset, seek i EOF jawnej
+długości. Dziewięć okien RMT i niezależna zgodność brzmienia pozostają
+otwarte. Prototyp filtra opisany w raporcie pozostaje poza biblioteką.

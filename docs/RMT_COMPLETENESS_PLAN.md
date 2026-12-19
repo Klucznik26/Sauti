@@ -4918,3 +4918,31 @@ A/B z ASAP: dla rozłożonych zapisów brak zmiany PCM, dla jednoczesnych
 zmiana jednego z czterech kanałów i średnia delta obwiedni −0,00223535.
 Manifest: `build/rmt-remaining-audit/accepted-evidence-final.json`,
 SHA-256 `400bc623d0d374c9b90cbaae96fc932eeec707341dcfafe583decf0227b61059`.
+
+
+## 2026-12-19 — wysoki borrow przed pobraniem AUDF
+
+Rozłączenie fast pair z wysokim zdarzeniem za 2..3 zegary zachowuje teraz
+zawinięty niski licznik i pierwotny termin pobrania wysokiego AUDF.
+Macierz C012294: 8068 naprawionych spośród 229824 konfiguracji, bez nowych
+niezgodnych przypadków i kategorii. Nadal strict nie przechodzi.
+96 referencyjnych profili / 192 PAL/NTSC ma 457982 zgodne zegary;
+skompilowany stary rdzeń nie przechodzi. Referencja i ponowne generowanie
+złotych wartości przeszły sanitizery. Spośród 21 poprzednio niezgodnych
+okien rzeczywistych RMT prototyp naprawia 12. Pełny korpus zakończony: 3865 zgodnych / 9 niezgodnych okien, bez nowych
+niezgodnych przypadków i kategorii. Pełne bramki pięciu rodzin przeszły
+sanitizery; MPT osobno NASM/portable. Nie zaliczono niezależnego brzmienia.
+[Raport](ATARI8_POKEY_PENDING_HIGH.md) zawiera zakres i artefakty.
+
+
+<span style="color: #006A4E;">Odbiór poprawki zakończony: zachowanie
+niskiego zawiniętego licznika i wysokiego borrow z pobraniem AUDF przed
+jego pierwotnym wyjściem. 12 naprawionych okien RMT, 0 nowych niezgodnych;
+SDK siedmiu wejść Perplexity ma zgodne PCM/chunki/reset/seek/EOF.</span>
+Próba SDK ma 365104 ramki na ścieżkę, dwa okna do 12 s i pięć pełnych
+TIME, bez niezależnego PCM lub naturalnego końca. Dodatkowe 576 odtworzeń
+kopii w porcjach zegarów przeszło sanitizery. Wszystkie 480 przesunięć
+zapisu AUDF względem split przeszły niezależny model O2. Osobny prototyp
+filtra Giana ma obiecującą macierz, lecz pozostaje poza biblioteką.
+Manifest: `build/rmt-pending-high-audit/accepted-evidence.json`,
+SHA-256 `7101998343cb16a99e4503d780c4e0479071bf73d122ddb29e1be8cfd381f233`.

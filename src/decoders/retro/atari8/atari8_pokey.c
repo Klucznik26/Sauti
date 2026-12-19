@@ -745,6 +745,18 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                     uint32_t lo=p->counter[ch], hi=p->counter[ch+1u];
                     if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
                         !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
+                        !p->experimental_slow_irq && !(changed&1u) && hi>=2u && hi<=3u &&
+                        lo>=hi+253u && lo<=hi+256u && !p->deferred_join_event[ch] &&
+                        !p->unjoin_delayed_high[ch+1u]) {
+                        /* Low output already retired; its wrapped count
+                         * continues. The high borrow samples AUDF on its
+                         * original penultimate clock after the split. */
+                        split_low[ch]=lo-4u;
+                        split_high[ch]=(uint32_t)p->audf[ch+1u]+1u;
+                        pending_high[ch+1u]=(uint8_t)hi;
+                    }
+                    if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
+                        !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
                         !p->experimental_slow_irq && !(changed&1u) && hi==1u && lo>=254u && lo<=257u &&
                         p->fast_reload_valid[ch+1u] && !p->deferred_join_event[ch] &&
                         !p->unjoin_delayed_high[ch+1u]) {
@@ -989,7 +1001,14 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                     }
                 }
                 for (unsigned ch=1;ch<4;ch+=2) {
-                    if (pending_high[ch]) p->unjoin_delayed_high[ch]=pending_high[ch];
+                    if (pending_high[ch]) {
+                        p->unjoin_delayed_high[ch]=pending_high[ch];
+                        if (split_low[ch-1u] && pending_high[ch]>=2u) {
+                            p->unjoin_capture_high[ch]=true;
+                            unsigned d=slow_edge_distance(p,value);
+                            if(d>0u&&d<=pending_high[ch]+3u)p->borrow_skip_slow[ch]=true;
+                        }
+                    }
                     if (skip_high[ch]) p->borrow_skip_slow[ch]=true;
                 }
             }
