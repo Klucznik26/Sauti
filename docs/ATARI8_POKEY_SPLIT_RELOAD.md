@@ -128,6 +128,6 @@ logi pełnych bramek, `retry-mpt-*.log` oraz `pcm-ab-{default,timed}.json`. Odrz
 pozostaje w artefaktach; nie jest kodem biblioteki ani wynikiem zaliczonym.
 Muzyka i obcy rdzeń nie trafiają do repozytorium. Cały cel pozostaje aktywny.
 
-Manifest zakończonego etapu: `build/rmt-remaining-audit/accepted-evidence.json`,
-SHA-256 `b5cd9ff63970b0a85fe072f40ad3a8bd54be6bf193ba9905ef469f06086364c8`.
+Manifest zakończonego etapu: `build/rmt-remaining-audit/accepted-evidence-final.json`,
+SHA-256 `400bc623d0d374c9b90cbaae96fc932eeec707341dcfafe583decf0227b61059`.
 Korpus nadal zwraca 1, zachowując 21 niezgodnych okien i niedostępny Dimos.

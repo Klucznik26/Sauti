@@ -4916,5 +4916,5 @@ z checkpointem i EOF jawnej długości: 480000 ramek na ścieżkę.</span>
 Nie zaliczono naturalnych końców tych utworów ani niezależnego brzmienia.
 A/B z ASAP: dla rozłożonych zapisów brak zmiany PCM, dla jednoczesnych
 zmiana jednego z czterech kanałów i średnia delta obwiedni −0,00223535.
-Manifest: `build/rmt-remaining-audit/accepted-evidence.json`,
-SHA-256 `b5cd9ff63970b0a85fe072f40ad3a8bd54be6bf193ba9905ef469f06086364c8`.
+Manifest: `build/rmt-remaining-audit/accepted-evidence-final.json`,
+SHA-256 `400bc623d0d374c9b90cbaae96fc932eeec707341dcfafe583decf0227b61059`.
