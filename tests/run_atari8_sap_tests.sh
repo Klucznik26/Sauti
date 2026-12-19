@@ -20,6 +20,8 @@ src/decoders/retro/atari8/atari8_sapb_stream.c
 src/decoders/retro/atari8/atari8_sap_stream.c
 src/decoders/retro/atari8/atari8_sapr.c"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
+"$CC" $flags tests/test_atari8_pokey_write_cycle.c $common -lm -o "$out/write-cycle"
+"$out/write-cycle"
 
 # Deliberate splitting of fixed source/flag lists, as in the RMT suite.
 for test in atari8_cpu atari8_cpu_irq atari8_cpu_nmi atari8_machine atari8_sapb atari8_sapr atari8_sap_gtia atari8_sap_covox atari8_sap_service atari8_sap_skctl; do

@@ -1091,8 +1091,11 @@ static void timed_write_test(bool stereo)
     CHECK(atari8_rmt_player_open(&player,data,n,0,48000,false)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_player_open(&immediate,data,n,0,48000,false)==ATARI8_RMT_OK);
     { uint32_t saved=immediate.interval_base;
-      immediate.interval_base=stereo ? 172u : 93u;
+      immediate.interval_base=stereo ? 173u : 94u;
       CHECK(atari8_rmt_player_set_timed_writes(&immediate,true)==ATARI8_RMT_UNSUPPORTED && !immediate.timed_writes);
+      ++immediate.interval_base;
+      CHECK(atari8_rmt_player_set_timed_writes(&immediate,true)==ATARI8_RMT_OK && immediate.timed_writes);
+      CHECK(atari8_rmt_player_set_timed_writes(&immediate,false)==ATARI8_RMT_OK && !immediate.timed_writes);
       immediate.interval_base=saved; }
     CHECK(atari8_rmt_player_set_timed_writes(&player,true)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_player_next(&player,left)==ATARI8_RMT_OK &&

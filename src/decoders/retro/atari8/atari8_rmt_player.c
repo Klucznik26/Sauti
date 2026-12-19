@@ -49,9 +49,9 @@ Atari8RmtResult atari8_rmt_player_set_timed_writes(Atari8RmtPlayer *player, bool
 {
     if (!player || !player->interval_cycles || player->frames || player->remaining_cycles || player->register_only)
         return ATARI8_RMT_BAD_FORMAT;
-    /* Each nominal store must occur before the next player call replaces
+    /* Each scheduled store must occur before the next player call replaces
      * the pending register set. */
-    if (enabled && player->interval_base<=(player->song.info.channels==8u ? 172u : 93u))
+    if (enabled && player->interval_base<=(player->song.info.channels==8u ? 173u : 94u))
         return ATARI8_RMT_UNSUPPORTED;
     player->timed_writes=enabled;
     return ATARI8_RMT_OK;
@@ -473,10 +473,13 @@ static Atari8RmtResult player_cycle(Atari8RmtPlayer *player,
             if (r!=ATARI8_RMT_OK) return r;
         }
         if (player->timed_writes) {
-            /* Nominal final cycle of observed absolute stores. This is a
-             * reference-driver experiment, not a hardware timing claim. */
-            static const uint8_t mono_cycles[]={37,41,53,57,69,73,85,89,93};
-            static const uint8_t stereo_cycles[]={37,41,53,57,69,73,85,89,101,105,126,130,142,146,158,162,168,172};
+            /* Completed-cycle offsets observed at original ASAP register
+             * dispatch, relative to playback open. CPU bus writes commit
+             * after their tick; native writes precede the next core tick.
+             * These reference-driver offsets do not establish chip startup
+             * phase or physical timing for every driver/profile. */
+            static const uint8_t mono_cycles[]={38,42,54,58,70,74,86,90,94};
+            static const uint8_t stereo_cycles[]={38,42,54,58,70,74,86,90,102,106,127,131,143,147,159,163,169,173};
             static const uint8_t stereo_registers[]={9,0,10,1,11,2,12,3,13,4,14,5,15,6,16,7,17,8};
             bool stereo=player->song.info.channels==8u;
             unsigned count=stereo ? 18u : 9u;

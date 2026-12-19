@@ -1,5 +1,17 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+<span style="color: #006A4E;">2026-12-19: zakończono korektę zegara zapisów
+RMT na podstawie oryginalnego ASAP oraz zachowania oczekujących borrow,
+filtrów i liczników POKEY przy zmianach routingu.</span>
+Końcowy korpus ma 3874/3874 zgodnych krótkich okien po jawnym Init,
+bez nowych niezgodnych. Nowe złote próby mają 1328 przebiegów PAL/NTSC;
+wszystkie pięć rodzin przeszło sanitizery, MPT NASM/portable, a pięć modułów
+pełne deklarowane TIME przez SDK w obu harmonogramach. Szeroki split nadal
+ma 447 niezgodnych, macierz dalszych zmian 5610; niezależne brzmienie
+i rzeczywisty INIT pozostają otwarte. [Raport](ATARI8_RMT_WRITE_DEADLINES.md).
+Na prośbę użytkownika po tym etapie praca jest wstrzymana, cały cel pozostaje
+nieukończony. Poniższe określenie „aktywny” opisuje wcześniejszy stan pracy.
+
 Stan sprawdzony 2026-12-19. Zakres obejmuje RMT, SAP, LZSS POKEY,
 VGM POKEY i MPT/MPD/MD1/MD2. Cały cel pozostaje aktywny. Dekodery
 są eksperymentalne, a wyniki poniżej mają różny zakres dowodu.

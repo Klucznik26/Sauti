@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 CC=${CC:-cc}
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1}
 export ASAN_OPTIONS
-out=build/mpt-load-regression-${PORTABLE:-0}
+out=${ATARI8_MPT_LOAD_OUT:-build/mpt-load-regression-${PORTABLE:-0}}
 mkdir -p "$out"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 case "${PORTABLE:-0}:$(uname -m)" in

@@ -8973,3 +8973,20 @@ PAL/mono and NTSC/stereo tests pass. Three real RMT/SAP pairs match original
 playback traces; 9000 native staggered writes match values/order. Clock-origin
 conventions and native INIT remain open, with no decoder/default change.
 See [the capture report](../../../../docs/ATARI8_ASAP_WRITE_TRACE.md).
+
+
+## RMT completed-cycle writes and pending borrow ownership (2026-12-19)
+
+<span style="color: #006A4E;">Staggered write clocks now match original ASAP
+completed-cycle timestamps; POKEY retains low wrap, high counter ownership
+and pending waveform/filter events across join/split/selector changes.</span>
+Rapid follow-ups and STIMER have independent regression coverage. All 3874
+controlled short RMT windows match, with combined Dimos separately unavailable.
+New reference-only goldens cover 1328 PAL/NTSC runs; all five sanitizer gates
+pass, MPT both NASM/portable. Five real modules complete declared TIME through
+both SDK write schedules, including PCM/seek/reset/explicit-time EOF.
+The private POKEY state grows from 504 to 508 bytes on the tested x86-64 build;
+public ABI and the simultaneous schedule stay unchanged. Broad split and
+follow-up matrices still have 447 and 5610 failures respectively; independent
+analog fidelity and actual startup remain open. Work is paused after this
+stage at the user's request. See [the audit](../../../../docs/ATARI8_RMT_WRITE_DEADLINES.md).

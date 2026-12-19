@@ -5072,3 +5072,22 @@ korekty defaultu lub zaliczenia dokładności zegarowej i PCM Sauti.
 Następny krok: uzgodnić konwencję cyklu i uwzględnić rzeczywisty INIT,
 rozszerzając próbę poza trzy sekundowe wejścia. Pełny cel pozostaje otwarty.
 [Raport, odtwarzanie i ograniczenia](ATARI8_ASAP_WRITE_TRACE.md).
+
+
+## 2026-12-19 — zegar zapisów i zachowanie pochodzenia borrow
+
+<span style="color: #006A4E;">Zakończono etap uzgodnienia czasu staggered
+z oryginalnym ASAP: 1890 rzeczywistych zapisów zgadza się bez dopasowania
+przesunięcia; CPU i trwałe próby potwierdzają zakończony cykl zapisu.</span>
+POKEY zachowuje niski wrap, fizyczny wysoki licznik oraz waveform i filtr
+przez łączenie, rozłączanie, dzielnik, szybki powrót i STIMER. Odrzucono
+wariant, który przechodził korpus, lecz wprowadzał regresję kolejnych zapisów.
+Końcowe 3874/3874 okna są zgodne po kontrolowanym Init; Dimos osobno
+niedostępny, zbiorczy kod 1. Nowe złote próby: 1328 PAL/NTSC i 18274076
+zegarów. Pełne bramki pięciu rodzin przeszły sanitizery, MPT NASM/portable.
+Pięć modułów / sześć wejść przeszło pełne TIME w SDK w obu harmonogramach:
+7462672 ramki pierwszego przebiegu na ścieżkę, PCM/seek/reset/checkpoint/EOF.
+Szeroki split nadal ma 447 niezgodnych, dalsze zmiany 5610; niezależne
+analogowe PCM, rzeczywisty INIT i pełny cel są otwarte. Na prośbę użytkownika
+po tym etapie praca zostaje wstrzymana.
+[Zakres, odtwarzanie, odrzucone prototypy i manifest](ATARI8_RMT_WRITE_DEADLINES.md).

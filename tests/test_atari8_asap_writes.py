@@ -47,10 +47,19 @@ class AsapWriteTests(unittest.TestCase):
                 self.assertEqual(report['init_writes'], 2)
                 self.assertGreater(report['player_calls'], 0)
                 calls = defaultdict(list)
+                dispatches = {}
+                first_write = {}
                 for line in (root / 'capture' / 'trace.tsv').read_text().splitlines():
                     row = line.split('\t')
+                    if row[0] == 'P':
+                        dispatches[int(row[2])] = int(row[3])
                     if row[0] == 'W' and row[1] == '1':
                         calls[int(row[2])].append((int(row[4], 16), int(row[5], 16)))
+                        first_write.setdefault(int(row[2]), int(row[3]))
+                # First dispatch occurs at h9: JSR6 + LDA#2 + LDX#2 +
+                # STA abs,X5, before the first h25 DRAM refresh slot.
+                # ASAP timestamps the completed write cycle, as Sauti does.
+                self.assertEqual(first_write[1] - dispatches[1], 15)
                 self.assertEqual(len(calls), report['player_calls'])
                 for events in calls.values():
                     self.assertEqual(events, [(0xd200, 0x12), (0xd202, 0), (0xd201, 0xa5),

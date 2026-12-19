@@ -172,6 +172,13 @@ fi
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/dump_atari8_rmt_registers.c $common -o "$out/registers"
 "$out/atari8_rmt_player" "$out/stereo.rmt" --stereo
 "$out/atari8_rmt_player" "$out/mono.rmt"
+# The trace includes core.c with a write wrapper; do not link it twice.
+"$CC" $flags tests/trace_atari8_rmt_writes.c \
+    src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/atari8_rmt_voice.c \
+    src/decoders/retro/atari8/atari8_rmt_cycle.c src/decoders/retro/atari8/atari8_rmt_player.c \
+    src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_pcm.c \
+    -lm -o "$out/write-trace"
+"$PYTHON" tests/test_atari8_rmt_write_cycles.py "$out/write-trace" "$out/mono.rmt" "$out/stereo.rmt"
 if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     # The probe includes the production core with a write-capture wrapper.
     "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_rmt_pokey_reference.c \
