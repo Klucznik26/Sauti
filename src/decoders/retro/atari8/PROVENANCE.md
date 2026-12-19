@@ -75,3 +75,15 @@ limited review. Existing provenance/release gates above remain open;
 this is not an exhaustive source/history audit or legal clearance.
 SAP functional completion does not authorize redistribution of
 external fixtures or establish licensing for the entire library.
+
+## 2026-12-19 external POKEY oracle recovery
+
+The previously used C012294 files are publicly reproducible from
+[AAE commit be236d421a45cc205fc1c3786fe1cb7387c7c901](https://github.com/tcottrill/AAE/tree/be236d421a45cc205fc1c3786fe1cb7387c7c901),
+under `aae/aae/sndhrdwr`. Recovered SHA-256 values exactly match the old
+`slow-filter-audit` snapshot. Paths, immutable URLs and hashes are recorded
+in `tests/atari8_pokey_reference_sources.json`. Copies remain in ignored
+test build output; no C012294 code is added to the product or repository.
+The timer IRQ pad test derives expectations from its public register/pad
+interface without injecting internal counters or phases. This is independent
+emulator evidence, not a new Sauti hardware measurement or license clearance.

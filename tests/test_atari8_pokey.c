@@ -783,7 +783,9 @@ static void check_irq(const Atari8Pokey *p, uint8_t expected)
     uint8_t value = 0;
     CHECK(atari8_pokey_read(p, 14, &value));
     CHECK(value == expected);
-    CHECK(atari8_pokey_irq(p) == (expected != 255u));
+    /* IRQST is not the physical pad: IRQEN may have just acknowledged
+     * the final source, before its one-clock pin propagation. The separate
+     * IRQ pad regression checks both signals and their exact boundaries. */
     CHECK(atari8_pokey_read(p, 14, &value));
     CHECK(value == expected);
 }

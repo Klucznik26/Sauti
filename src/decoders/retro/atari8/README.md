@@ -8827,3 +8827,21 @@ address bytes and a rejected V=0 mutant. No public ABI or common POKEY change.
 This does not prove an audible timbre change or independent analog PCM.
 Artic_2/Jogurt conversion failures, the cancelled full-MD2 audit and earlier
 strict-bound failures remain in the evidence. See [the corpus report](../../../../docs/ATARI8_MPT_SAMPLE_CORPUS.md).
+
+## Timer IRQ pad acknowledgement (2026-12-19)
+
+<span style="color: #006A4E;">Completed: IRQEN clears IRQST immediately
+while retaining an asserted physical IRQ pad until the next master clock.</span>
+
+The shared POKEY core now distinguishes status from its CPU-facing line.
+Reads, zero clocks and repeated same-clock writes do not shorten the hold;
+other pending sources, re-enable, copied state and reset retain their rules.
+No timer-event delay, supported mask, public ABI or analog mixer change.
+A reference-driven 1280-case matrix, 160 standalone cases and 12 actual CPU
+bus cases cover the boundary; a compiled old-core control is rejected.
+C012294 was recovered byte-for-byte from a pinned AAE commit, matching prior
+oracle hashes; only provenance metadata is tracked. Family gates include
+NASM/portable MPT and sanitizers. Full Photographic SDK push/seek/reset/EOF
+also passes, without a new independent waveform or natural-end claim.
+See [the IRQ audit](../../../../docs/ATARI8_POKEY_IRQ_PAD.md). Earlier RMT/ASAP
+phase and analog fidelity differences remain open.

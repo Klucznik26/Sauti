@@ -7,7 +7,7 @@ CC=${CC:-cc}
 PYTHON=${PYTHON:-python3}
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0}
 export ASAN_OPTIONS
-out=build/rmt-regression
+out=${ATARI8_RMT_OUT:-build/rmt-regression}
 mkdir -p "$out"
 
 common="src/decoders/retro/atari8/atari8_rmt.c

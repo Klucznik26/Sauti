@@ -293,11 +293,35 @@ static void test_vcount_phase(void)
     printf("PASS: VCOUNT: %u bus reads, all mirrors, PAL/NTSC full-frame phases and rollover\n",reads);
 }
 
+static void test_irq_pad_acknowledgement(void)
+{
+    unsigned cases=0;
+    for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned stereo=0;stereo<2;++stereo)
+    for(unsigned profile=0;profile<3;++profile){
+        Atari8Machine m;CHECK(atari8_machine_init(&m,ntsc!=0,stereo!=0,48000,true,NULL,NULL));
+        m.sap_host_scheduled=profile==1;m.sap_continuous=profile==2;
+        CHECK(atari8_core_write(&m.core,0xd200,7)&&atari8_core_write(&m.core,0xd201,0xaf)&&
+              atari8_core_write(&m.core,0xd208,0x40)&&atari8_core_write(&m.core,0xd209,0)&&
+              atari8_core_write(&m.core,0xd20e,1));
+        unsigned t;for(t=0;t<1000&&!m.cpu.irq_line;++t)CHECK(atari8_machine_idle(&m,1)==ATARI8_MACHINE_OK);
+        CHECK(t<1000&&m.cpu.irq_line);
+        /* Commit through the actual timed CPU bus and its sync_irq path. */
+        m.cpu.write(m.cpu.bus,0xd20e,0);uint8_t status;
+        CHECK(m.status==ATARI8_MACHINE_OK&&atari8_core_read(&m.core,0xd20e,&status)&&status==255);
+        CHECK(m.cpu.irq_line&&atari8_core_irq(&m.core));
+        CHECK(atari8_machine_idle(&m,0)==ATARI8_MACHINE_OK&&m.cpu.irq_line);
+        CHECK(atari8_machine_idle(&m,1)==ATARI8_MACHINE_OK&&!m.cpu.irq_line&&!atari8_core_irq(&m.core));
+        ++cases;
+    }
+    printf("PASS: CPU bus IRQ acknowledgement: %u PAL/NTSC mono/stereo strict/SAP-host/SAP-continuous cases; immediate IRQST clear, pin and CPU line held through write, release at next clock\n",cases);
+}
+
 int main(void)
 {
     test_audio(false); test_audio(true); test_bus_cycle(); test_faults();
     test_indexed_pokey_store(); test_headless_video(); test_absent_expansion();
     test_trace(); test_observers(); test_wsync_rdy(); test_vcount_phase();
+    test_irq_pad_acknowledgement();
     puts("PASS: experimental Atari8 CPU/RAM/POKEY machine");
     return 0;
 }

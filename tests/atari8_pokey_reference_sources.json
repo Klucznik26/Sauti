@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "name": "C012294 optional POKEY reference",
+  "repository": "https://github.com/tcottrill/AAE",
+  "commit": "be236d421a45cc205fc1c3786fe1cb7387c7c901",
+  "scope": "External independent test oracle only; not bundled or linked into Sauti. These hashes match the previously used 2026-12-12 reference.",
+  "files": [
+    {
+      "url": "https://raw.githubusercontent.com/tcottrill/AAE/be236d421a45cc205fc1c3786fe1cb7387c7c901/aae/aae/sndhrdwr/c012294.c",
+      "path": "aae/aae/sndhrdwr/c012294.c",
+      "git_blob": "9dfd87ed2f727d596131f0baca9b50d618053030",
+      "sha256": "4d74730bdab1dddae9b870176051aac290df6d0528766bb5d8c26b659428dd5a"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/tcottrill/AAE/be236d421a45cc205fc1c3786fe1cb7387c7c901/aae/aae/sndhrdwr/c012294.h",
+      "path": "aae/aae/sndhrdwr/c012294.h",
+      "git_blob": "3e892a6224a626268c5d4a8f5fd2e0f03a35ff00",
+      "sha256": "03eb6b6c984eb8598fddb412b26b2a686be6d15d07caa876270c79cf97c0c32d"
+    }
+  ]
+}

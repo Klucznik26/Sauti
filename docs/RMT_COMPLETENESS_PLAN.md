@@ -4813,3 +4813,49 @@ rodziny nadal wymagają pracy. Szczegóły:
 
 Manifest: `build/sap-format-default-audit/accepted-evidence.json`,
 SHA-256 `bdd977f3777e36ce8a198b95985e4bbeb55903f1b1d235b121b34de8e01cc475`.
+
+## 2026-12-19 — wspólny POKEY: IRQST a fizyczna linia IRQ
+
+<span style="color: #006A4E;">Ukończono: potwierdzenie IRQEN czyści
+IRQST natychmiast, ale aktywna linia IRQ pozostaje do następnego zegara.
+Rozdzielono stan rejestru i pinu, bez zmiany chwil ustawiania IRQST.</span>
+
+Odzyskano brakujące źródło C012294 z publicznego AAE, commit
+`be236d421a45cc205fc1c3786fe1cb7387c7c901`. Hash c012294.c to
+`4d74730bdab1dddae9b870176051aac290df6d0528766bb5d8c26b659428dd5a`,
+.h `03eb6b6c984eb8598fddb412b26b2a686be6d15d07caa876270c79cf97c0c32d`:
+oba identyczne z wcześniej użytym slow-filter-audit. Śledzone są tylko
+metadane źródła w `tests/atari8_pokey_reference_sources.json`, nie obcy kod.
+Pobranie potwierdziło tożsamość blobów niezmiennego drzewa Git.
+
+Pilot timer 1 / AUDF=7 wykazał po IRQEN=0 prawidłowe puste statusy,
+ale linię 0/1 w Sauti/C012294. Następny zegar wyrównywał ją do 0/0.
+Nowy wewnętrzny irq_hold zachowuje pin przez granicę zapisu, również
+przy powtarzanych zapisach i step(0). Nie zmieniono masek, serial IRQ,
+ABI MaktabaSauti, miksera ani czasów zdarzeń timera. To korekta granicy
+CPU-visible, nie jądro wymagające NASM lub mechanicznego przepisywania C.
+
+Nowy test samowystarczalny sprawdza 160 konfiguracji norm, timerów,
+profili zegara, AUDF, kopii/resetu, ponownych i odrzucanych zapisów.
+Niezależna macierz ma 1280 konfiguracji, 949184 zegary i 961984 obserwacje
+IRQST/IRQ, bez wstrzykiwania faz i zatrzasków. Test rzeczywistej magistrali
+CPU obejmuje 12 przypadków PAL/NTSC mono/stereo i profili strict/SAP host/
+SAP continuous. Stary rdzeń kompiluje się i nie przechodzi nowego testu.
+Stary helper IRQ zachowuje sprawdzanie IRQST; nie wymaga już nieprawdziwej
+identyczności rejestru i pinu po zapisie. Relację sprawdza osobna macierz.
+
+Pełne bramki pięciu rodzin, w tym MPT/MPD/MD1/MD2 NASM i portable,
+mają odbiór ASan/UBSan/LSan; dodatkowy końcowy test CPU obejmuje macierz
+dodaną po kompilacji jego wersji w SAP. Pełny Photographic / 0 / 48 kHz
+z publicznym default: 7338240 ramek, PCM push/SDK, własność, tagi,
+checkpoint/fresh seek/reset i deklarowane EOF; 7623 PLAYER, 0 pominiętych
+terminów i 629 niedokończonych usług, jak w poprzednim etapie.
+Nie jest to niezależny PCM ani naturalny koniec TIME LOOP.
+
+Zakres nie rozstrzyga wcześniejszych różnic fazy/brzmienia RMT–ASAP ani
+pozostałych szczegółów POKEY. Nie uruchomiono ponownie wszystkich dawnych
+opcjonalnych macierzy C012294, które mierzą IRQST, nie tę granicę pinu.
+Szczegóły i źródła: [ATARI8_POKEY_IRQ_PAD.md](ATARI8_POKEY_IRQ_PAD.md).
+
+Manifest: `build/pokey-reference-recovery-audit/accepted-evidence.json`,
+SHA-256 `e15282be9037d75d78e6464f5245e04f2ae68deb4d00be8cd1da73272bcb426a`.

@@ -1,0 +1,60 @@
+/* Optional independent timer IRQST versus physical IRQ-pad oracle.
+ * C012294 is supplied externally. No internal state/phase injection.
+ * Only implemented timer masks (bits 0/1/2), not serial/keyboard IRQ. */
+#include "c012294.h"
+#include "../src/decoders/retro/atari8/atari8_pokey.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
+static uint64_t observations,clocks;
+static void compare(ad_pokey *r,const Atari8Pokey *p,unsigned setup,unsigned phase)
+{
+ uint8_t status;CHECK(atari8_pokey_read(p,14,&status));
+ if(((status^ad_pokey_read(r,R_IRQST))&7u)||atari8_pokey_irq(p)!=ad_pokey_irq_asserted(r)){
+  fprintf(stderr,"FAIL timer IRQ pad: setup=%u phase=%u status=%02x/%02x pin=%u/%u\n",
+   setup,phase,status,ad_pokey_read(r,R_IRQST),atari8_pokey_irq(p),ad_pokey_irq_asserted(r));exit(1);
+ }
+ ++observations;
+}
+static void write_pair(ad_pokey *r,Atari8Pokey *p,unsigned reg,unsigned value)
+{ad_pokey_write(r,reg,value);CHECK(atari8_pokey_write(p,(uint8_t)reg,(uint8_t)value));}
+static void step(ad_pokey *r,Atari8Pokey *p,unsigned setup,unsigned phase)
+{ad_pokey_advance(r,1);atari8_pokey_step(p,1);++clocks;compare(r,p,setup,phase);}
+int main(void)
+{
+ const unsigned freq[]={0,1,7,31,255};unsigned cases=0;
+ for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned source=0;source<4;++source)
+ for(unsigned f=0;f<5;++f)for(unsigned phase=0;phase<8;++phase)
+ for(unsigned rewrite=0;rewrite<4;++rewrite){
+  /* Timer 1, joined timer 2, joined timer 4, then timer 1+4 together. */
+  const unsigned ctl[]={0x40,0x50,0x28,0x68},mask[]={1,2,4,5};
+  ad_pokey r;Atari8Pokey p;ad_pokey_init(&r,ntsc?1789773:1773447,48000);
+  atari8_pokey_reset(&p,ntsc!=0);p.experimental_stimer=true;
+  write_pair(&r,&p,15,0);for(unsigned t=0;t<64;++t)step(&r,&p,cases,t);
+  write_pair(&r,&p,8,ctl[source]);
+  for(unsigned ch=0;ch<4;++ch){write_pair(&r,&p,2*ch,(ch==0||ch==2)?freq[f]:0);write_pair(&r,&p,2*ch+1,0xaf);}
+  write_pair(&r,&p,15,3);write_pair(&r,&p,9,0);write_pair(&r,&p,14,mask[source]);
+  /* The selected fast sources must all have latched before acknowledging. */
+  unsigned t;for(t=0;t<100000;++t){step(&r,&p,cases,t);if((r.IRQST&mask[source])==mask[source])break;}
+  CHECK(t<100000&&atari8_pokey_irq(&p));
+  for(unsigned i=0;i<phase;++i)step(&r,&p,cases,i);
+  unsigned keep=source==3?(rewrite&1u?1u:4u):0;
+  write_pair(&r,&p,14,keep);compare(&r,&p,cases,0);
+  /* Neither a read nor zero clocks advances a physical pad. */
+  ad_pokey_advance(&r,0);atari8_pokey_step(&p,0);compare(&r,&p,cases,0);
+  Atari8Pokey saved=p;CHECK(!atari8_pokey_write(&p,14,0x80)&&!memcmp(&p,&saved,sizeof p));
+  if(rewrite>=2){write_pair(&r,&p,14,mask[source]);compare(&r,&p,cases,0);write_pair(&r,&p,14,keep);compare(&r,&p,cases,0);}
+  for(unsigned i=0;i<5;++i)step(&r,&p,cases,i+1);
+  /* Re-enable live counters without retroactively latching a disabled event. */
+  write_pair(&r,&p,14,mask[source]);compare(&r,&p,cases,0);
+  for(unsigned i=0;i<600;++i){
+   if(i==2||i==11||i==127){write_pair(&r,&p,14,0);compare(&r,&p,cases,i);}
+   if(i==3||i==13||i==128){write_pair(&r,&p,14,mask[source]);compare(&r,&p,cases,i);}
+   step(&r,&p,cases,i+1);
+  }
+  ++cases;
+ }
+ printf("PASS: timer IRQ pad: %u configurations, %llu clocks, %llu observations; PAL/NTSC, timer 1/2/4 and combined sources, IRQEN acknowledgement/re-enable/same-clock rewrites, zero clocks and rejected writes; IRQST immediate, pad until next clock\n",cases,(unsigned long long)clocks,(unsigned long long)observations);
+ return 0;
+}

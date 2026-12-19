@@ -27,6 +27,11 @@ par i 30,78 mln ramek sprawdzanych okien SDK, z poprawionym dziedziczeniem
 flagi V. [Raport](docs/ATARI8_MPT_SAMPLE_CORPUS.md) opisuje także dwie
 nieudane konwersje i pozostałe ograniczenia.
 
+Wspólny POKEY zachowuje linię IRQ do następnego zegara po potwierdzeniu
+IRQEN, przy natychmiastowym wyczyszczeniu IRQST.
+[Odbiór granicy IRQ](docs/ATARI8_POKEY_IRQ_PAD.md) zawiera niezależny wzorzec
+i regresję pięciu rodzin; nie jest potwierdzeniem pełnej zgodności brzmienia.
+
 
 **Stage 6: automatic oscilloscope gain and on-screen Peak/RMS meters in ASM.**
 The core remains independent of PipeWire, SDL2, Wayland and operating-system

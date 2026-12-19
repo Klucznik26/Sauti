@@ -1036,6 +1036,9 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
         /* Only the three timer sources are implemented. */
         if (value & 0xf8)
             return false;
+        /* IRQST acknowledgement is immediate, unlike the physical pad.
+         * Multiple writes without a clock cannot shorten this hold. */
+        p->irq_hold=atari8_pokey_irq(p);
         p->irq_enable = value;
         /* Disabling a source acknowledges its pending interrupt. */
         p->irq_pending &= value;
@@ -1159,12 +1162,13 @@ bool atari8_pokey_read(const Atari8Pokey *p, uint8_t reg, uint8_t *value)
 
 bool atari8_pokey_irq(const Atari8Pokey *p)
 {
-    return p->irq_pending != 0;
+    return p->irq_pending != 0 || p->irq_hold;
 }
 
 void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
 {
     while (cycles--) {
+        p->irq_hold=false;
         p->clock_undo_valid=false;
         if (p->filter_unjoin_arm) {
             /* An immediate re-enable keeps the committed sample; a full

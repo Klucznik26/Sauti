@@ -54,11 +54,12 @@ typedef struct {
     bool stimer_fresh; /* first clock before an accepted strobe has begun holding timers */
     uint32_t stimer_reload[4];
     /* Experimental slow timer IRQ timing, in bridge-observed cycles.
-     * Does not yet model the IRQEN enable/disable pipeline. */
+     * IRQEN masks IRQST immediately; pad acknowledgement is separate. */
     bool experimental_slow_irq;
     uint8_t slow_irq_delay[4];
     uint8_t slow_reload_delay[4]; /* unlinked slow AUDF capture */
     uint8_t irq_enable, irq_pending; /* active-high internal masks */
+    bool irq_hold; /* IRQEN clears IRQST now; asserted pad falls on next clock */
     uint8_t output[4]; /* raw waveform flip-flops */
     uint8_t filter_latch[2], filter_sample[2], filter_delay[2];
     bool filter_unjoin_arm; /* sample pending until first clock after separation */
@@ -87,6 +88,9 @@ void atari8_pokey_reset(Atari8Pokey *p, bool ntsc);
 bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value);
 /* Read register map; non-audio inputs use a headless idle model. */
 bool atari8_pokey_read(const Atari8Pokey *p, uint8_t reg, uint8_t *value);
+/* Physical timer IRQ signal, distinct from the IRQST register. IRQEN
+ * acknowledgement clears status now, but releases an asserted pad on the
+ * next master clock. Reads and step(0) do not advance that boundary. */
 bool atari8_pokey_irq(const Atari8Pokey *p);
 void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles);
 /* Linear digital level 0..60, not PCM. */

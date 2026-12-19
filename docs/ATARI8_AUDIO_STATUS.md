@@ -132,3 +132,12 @@ z INIT 0. Korpus 217 wejść odzyskanych par przeszedł porównania programu
 wykryte w danych natywnych, dwa krótkie track0, jawne limity i dwie
 nieudane konwersje. To 30,78 mln ramek sprawdzanych okien SDK, nie pełne
 PCM wszystkich utworów ani niezależny analogowy wzorzec.
+
+
+<span style="color: #006A4E;">2026-12-19: wspólny POKEY rozdziela
+natychmiastowe potwierdzenie IRQST od opuszczenia linii IRQ przy następnym
+zegarze. Niezależny C012294 i rzeczywista magistrala CPU potwierdzają
+granicę po zapisie IRQEN.</span>
+[Raport IRQ](ATARI8_POKEY_IRQ_PAD.md) zawiera macierze, odzyskane źródło
+o tych samych hashach co dawny wzorzec oraz zakres regresji rodzin.
+Nie jest to poprawka ani zaliczenie wcześniejszych różnic analogowego PCM.
