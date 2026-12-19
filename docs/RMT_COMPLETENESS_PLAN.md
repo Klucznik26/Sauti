@@ -4974,3 +4974,32 @@ Niewielkie ujemne delty obwiedni A/B z ASAP nie uzasadniają zaliczenia
 poprawy brzmienia. Osobny prototyp niskiego borrow pozostaje w build.
 Manifest: `build/pokey-fast-filter-audit/accepted-evidence.json`,
 SHA-256 `73d078b9b88ae1911418d23834e0c5bbf0d74f4df76c2834bdf04945430ef547`.
+
+
+## 2026-12-19 — końcowy niski borrow przy wolnym impulsie
+
+Prototyp granicy Cantaloopatari zachowuje końcowe niskie zdarzenie i wysoki
+bajt przy distance=1 bez zmiany dzielnika. Osiągalna macierz 13056
+przełączeń: 11387 naprawionych, 0 nowych niezgodnych; oba dzielniki,
+bez wstrzykiwania stanu. Zmiana dzielnika zachowuje identyczny stary wynik
+12012 niezgodnych; pierwszy zbyt szeroki prototyp odrzucono. Nowe złote
+regresje PAL/NTSC mają 192 przebiegi i 1722176 zegarów, stary rdzeń odpada.
+Pełny korpus: 3870 zgodnych / 4 niezgodne okna, trzy naprawione,
+bez nowych błędnych przypadków i kategorii. Bramki wszystkich pięciu
+rodzin przeszły sanitizery, MPT NASM/portable. Niezależnego brzmienia
+nie zaliczono.
+Szczegóły: [ATARI8_POKEY_WRAP_EDGE.md](ATARI8_POKEY_WRAP_EDGE.md).
+
+
+<span style="color: #006A4E;">Odbiór granicy końcowego niskiego borrow
+zakończony: naprawiono Cantaloopatari, Code Name Chips Challenge i Slob
+ur ass on mi shiti di w odpowiednich harmonogramach. Pełne SDK dwóch
+pierwszych przez deklarowane TIME ma zgodne PCM/chunki/reset/seek/EOF.</span>
+Próba SDK ma 1993216 ramek pierwszego przebiegu na każdej z trzech
+wspólnych ścieżek, bez niezależnego PCM lub dowodu naturalnego końca.
+A/B z ASAP w domyślnym początku renderera nie zmienia PCM obu modułów
+w oknach 5 s; nie zaliczono poprawy brzmienia. Pozostałe okna to Quite
+a sad song, Yo Falcons, Sadeness i Im sure. Osobny prototyp dzielnika
+nadal nie przechodzi pełnego okna Sadeness i pozostaje poza biblioteką.
+Manifest: `build/pokey-wrap-edge-audit/accepted-evidence.json`,
+SHA-256 `bcb5dcd0d7639e26483f5789033966ef15a8eed1f3397a026f85c2d87913003d`.

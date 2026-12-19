@@ -8908,3 +8908,21 @@ windows, fixing both Giana schedules without new failed cases/categories.
 All five family sanitizer gates pass, MPT separately NASM/portable. Full
 Giana TIME97.551s passes SDK routes/chunks/reset/seek/explicit-time EOF.
 No analog fidelity claim. See [the filter audit](../../../../docs/ATARI8_POKEY_FAST_FILTER.md).
+
+
+## Terminal low borrow at the next slow edge (2026-12-19)
+
+<span style="color: #006A4E;">Completed: preserve a terminal low borrow,
+wrapped low count and high byte when a fast pair splits at the next slow
+edge without changing the divider.</span>
+No ABI, allocation, startup or mixer change. A register-driven reachable
+state scan covers 13056 transitions: 11387 repaired, no new failures.
+Selection observes the native predicate without injecting state; reference
+outputs remain independent. Simultaneous divider changes retain the old
+results, including their known failures. PAL/NTSC goldens and all five
+family sanitizer gates pass, MPT separately NASM/portable. Real RMT now
+matches 3870/3874 windows: three repaired, no new failed cases/categories.
+Full declaredTIME SDK checks of Cantaloopatari and Code Name Chips Challenge
+pass shared PCM/chunks/reset/seek/EOF. Five-second ASAP A/B leaves their
+renderer-default PCM unchanged; no analog fidelity claim. See
+[the terminal borrow audit](../../../../docs/ATARI8_POKEY_WRAP_EDGE.md).

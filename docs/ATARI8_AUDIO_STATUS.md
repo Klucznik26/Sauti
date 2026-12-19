@@ -187,3 +187,15 @@ konfiguracji STIMER bez różnic, wzorcowe regresje PAL/NTSC, wszystkie
 bramki rodzin z sanitizerami i pełne deklarowane TIME Giana przez SDK.
 Szeroki sweep split/clock nadal ma 1541 niezgodnych konfiguracji.
 Siedem okien RMT i niezależna zgodność brzmienia pozostają otwarte.
+
+
+<span style="color: #006A4E;">2026-12-19: wspólny POKEY zachowuje końcowy
+niski borrow przy najbliższym wolnym impulsie bez zmiany dzielnika.
+Korpus RMT: 3870/3874 zgodnych okien, trzy naprawione, bez nowych błędnych
+przypadków i kategorii sygnałów.</span>
+[Raport](ATARI8_POKEY_WRAP_EDGE.md) zawiera osiągalną macierz 13056
+przełączeń (11387 naprawionych, 0 nowych niezgodnych), niezależne regresje
+PAL/NTSC, wszystkie bramki rodzin z sanitizerami i pełne deklarowane TIME
+dwóch modułów przez SDK. Jednoczesna zmiana dzielnika zachowuje stary,
+nadal niepoprawny wynik. Cztery okna RMT i niezależna zgodność brzmienia
+pozostają otwarte. Eksploracyjny prototyp Sadeness nie jest kodem biblioteki.

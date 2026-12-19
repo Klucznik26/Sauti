@@ -781,7 +781,7 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                     }
                     if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
                         !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
-                        !p->experimental_slow_irq && d>7u && lo==1u && hi>=260u &&
+                        !p->experimental_slow_irq && (d>7u || (d==1u && !(changed&1u))) && lo==1u && hi>=260u &&
                         (hi-4u)%256u==0u && (hi-4u)/256u<=256u &&
                         !p->deferred_join_event[ch] && !p->unjoin_delayed_high[ch+1u])
                         /* The committed low event wraps the joined byte;
@@ -907,7 +907,12 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                 for (unsigned ch=0;ch<4;ch+=2) if (wrap_high[ch]) {
                     /* Three fast clocks have already advanced the wrapped
                      * low byte before its waveform event reaches output. */
-                    p->counter[ch]=253u;
+                    /* At distance one the arriving slow pulse consumes
+                     * one low count, but must not consume the high byte.
+                     * Simultaneous divider changes retain the old path. */
+                    unsigned d=slow_edge_distance(p,value);
+                    p->counter[ch]=d==1u?254u:253u;
+                    if(d==1u)p->borrow_skip_slow[ch+1u]=true;
                     p->counter[ch+1u]=wrap_high[ch];
                     p->deferred_join_event[ch]=1u;
                 }

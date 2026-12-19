@@ -16,6 +16,8 @@ flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefi
 "$out/pending-high"
 "$CC" $flags tests/test_atari8_pokey_fast_filter.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/fast-filter"
 "$out/fast-filter"
+"$CC" $flags tests/test_atari8_pokey_wrap_edge.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/wrap-edge"
+"$out/wrap-edge"
 "$out/split-reload"
 "$out/split-clock"
 "$CC" $flags tests/test_atari8_pokey_clock.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/golden"
@@ -59,6 +61,10 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/fast-filter-reference"
     "$out/fast-filter-reference" --strict
+    "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_wrap_edge_reference.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
+        -lm -o "$out/wrap-edge-reference"
+    "$out/wrap-edge-reference" --regression
     "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_clock_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/reference"
