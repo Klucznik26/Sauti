@@ -42,6 +42,18 @@ flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefi
 "$CC" $flags tests/test_atari8_pokey_linked_reset.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/linked-reset"
 "$out/linked-reset"
 "$CC" $flags tests/test_atari8_pokey_join_raw_phase.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/join-raw-phase"
+"$CC" $flags tests/test_atari8_pokey_unjoin_filter.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/unjoin-filter"
+"$out/unjoin-filter"
+"$CC" $flags tests/test_atari8_pokey_filter_enable.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/filter-enable"
+"$out/filter-enable"
+"$CC" $flags tests/test_atari8_pokey_link_inverse.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/link-inverse"
+"$out/link-inverse"
+"$CC" $flags tests/test_atari8_pokey_link_filter.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/link-filter"
+"$out/link-filter"
+"$CC" $flags tests/test_atari8_pokey_link_reset_replay.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/link-reset-replay"
+"$out/link-reset-replay"
+"$CC" $flags tests/test_atari8_pokey_link_delayed_reset.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/link-delayed-reset"
+"$out/link-delayed-reset"
 "$out/join-raw-phase"
 "$out/followup-stimer"
 "$CC" $flags tests/test_atari8_pokey_low_pending.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/low-pending"
@@ -145,6 +157,24 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$CC" $flags -std=c11 -DPOKEY_JOIN_RAW_PHASE_REFERENCE -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_join_raw_phase.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c -lm -o "$out/join-raw-phase-reference"
     "$out/join-raw-phase-reference" --regression
+    "$CC" $flags -std=c11 -DPOKEY_UNJOIN_FILTER_REFERENCE -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_unjoin_filter.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c -lm -o "$out/unjoin-filter-reference"
+    "$out/unjoin-filter-reference" --regression
+    "$CC" $flags -std=c11 -DPOKEY_FILTER_ENABLE_REFERENCE -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_filter_enable.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c -lm -o "$out/filter-enable-reference"
+    "$out/filter-enable-reference" --regression
+    "$CC" $flags -std=c11 -DPOKEY_LINK_INVERSE_REFERENCE -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_link_inverse.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c -lm -o "$out/link-inverse-reference"
+    "$out/link-inverse-reference" --regression
+    "$CC" $flags -std=c11 -DPOKEY_LINK_FILTER_REFERENCE -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_link_filter.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c -lm -o "$out/link-filter-reference"
+    "$out/link-filter-reference" --regression
+    "$CC" $flags -std=c11 -DPOKEY_LINK_RESET_REPLAY_REFERENCE -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_link_reset_replay.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c -lm -o "$out/link-reset-replay-reference"
+    "$out/link-reset-replay-reference" --regression
+    "$CC" $flags -std=c11 -DPOKEY_LINK_DELAYED_RESET_REFERENCE -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_link_delayed_reset.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c -lm -o "$out/link-delayed-reset-reference"
+    "$out/link-delayed-reset-reference" --regression
     "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_low_pending_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/low-pending-reference"

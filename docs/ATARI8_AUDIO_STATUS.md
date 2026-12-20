@@ -1,5 +1,22 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-20: odebrano [rdzeń v48 POKEY](ATARI8_POKEY_SPLIT_TIMING.md):
+pełną bramkę pięciu rodzin NASM, osobne MPT portable i niezależny zegar
+z ASan/UBSan. Trzy badane szerokie macierze nie mają rozbieżności;
+nie oznacza to ukończenia całego POKEY. Zgodne są 3874 dostępne okna RMT
+i sześć składowych Dimos.
+Szesnaście wariantów PCM rzeczywistych RMT oraz cztery pełne okna SAP-D
+(7815760 ramek na wersję) zachowują bajtowo wynik v39. Nowe porównanie
+rzeczywistego VGM i LZSS jest w toku. Niezależne analogowe PCM pozostaje otwarte.
+
+2026-12-20: [końcowy cykl skoków PSH4_2 MD2](ATARI8_MPT_SAMPLE_CORPUS.md)
+jest rozpoznawany w polityce `track0` bez dodatkowego PLAY. Przeszły
+pełne PCM, EOF, reset i sześć celów seek: PAL 4620870 oraz NTSC 3844951
+ramek po 4800 PLAY. Standardowe regresje całej rodziny MPT NASM/portable
+z ASan/UBSan przeszły zarówno z opublikowanym POKEY v39, jak i roboczym v48.
+Porównanie sterowania 217 wejść MD1/MD2 zmienia tylko PSH4_2; `strict`
+pozostaje zgodny. Pełny korpus i niezależny analogowy PCM są nadal otwarte.
+
 2026-12-20: [nowa diagnoza ponownego łączenia POKEY](ATARI8_POKEY_RELINK_AUDIT.md)
 rozszerza zakres o przeplatane filtry i STIMER. Opublikowana baza pozostaje
 v39; warianty v41/v42 nie będą przyjmowane osobno, ponieważ pozostawiają

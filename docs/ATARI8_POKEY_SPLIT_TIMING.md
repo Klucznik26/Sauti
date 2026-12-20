@@ -1,5 +1,71 @@
 # POKEY: rozłączanie pary przy zmianie dzielnika
 
+## Odbiór v48 — 2026-12-20
+
+Zachowano terminy próbek filtrów przy rozłączeniu szybkiej pary oraz
+informację, że próbka została już pobrana lub anulowana. Zmiana routingu
+nie pobiera jej drugi raz po resecie fali. Zatwierdzony wysoki borrow
+przeżywa ponowne łączenie także przy aktywnym STIMER.
+
+Bezczasowe odwrócenie zapisu łączenia używa istniejącej migawki stanu,
+również przy przeplatanych zapisach filtrów. Świeży STIMER pozostaje
+częścią tej migawki, a strob między zapisami jest odtwarzany po przywróceniu
+reprezentacji licznika. Rzeczywisty zegar nadal unieważnia możliwość
+cofnięcia zapisu. Nie dodano pól, alokacji, publicznego ABI ani interfejsu
+asemblera. Prywatny nagłówek pozostaje identyczny z v39.
+
+| Bramka v48 | Wynik |
+| --- | --- |
+| Pięć rodzin, MPT NASM | pełny ASan/UBSan, kod 0 |
+| MPT portable | osobny pełny ASan/UBSan, kod 0 |
+| Niezależny zegar | C012294, STIMER, rozszerzone powroty i długie ogony, ASan/UBSan, kod 0 |
+| Rzeczywiste RMT po kontrolowanym Init | 3874/3874 dostępnych okien; jeden znany niedostępny wzorzec, zbiorczy kod 1 |
+| Składowe Dimos | 6/6 okien, hash sondy zgodny z korpusem |
+| Rzeczywiste RMT PCM | 16 wariantów identycznych bajtowo z v39 |
+| Rzeczywiste SAP-D | cztery pełne okna, osiem przebiegów SDK/push, 7815760 ramek na wersję; PCM v39/v48 identyczny |
+| Dalsze zapisy/routing/STIMER | 168480 sekwencji, zero rozbieżności |
+| Rozłączenie przy zachowaniu szybkiego zegara | 229824 sekwencje: 588 → 0 rozbieżności |
+| Ponowne łączenie i filtry | 2543616 profili: 737392 → 0 rozbieżności względem v39 |
+
+Nowe stałe regresje obejmują PAL/NTSC, obie pary, zwykłe wykonanie
+i IRQEN ACK. Fingerprinty pochodzą wyłącznie z zewnętrznego C012294;
+bramka niezależna porównuje także sygnały krok po kroku.
+
+| Regresja | Profile | Zegary wraz ze współdzielonymi prefiksami |
+| --- | ---: | ---: |
+| Próbki po rozłączeniu | 2352 | 13086312 |
+| Historia włączania filtrów | 2543616 | 164481904 |
+| Bezczasowe zapisy łączenia | 70656 | 158037728 |
+| Przeplatane filtry | 49152 | 152609632 |
+| STIMER przed i między zapisami | 98304 | 304808800 |
+| Ponowne łączenie po zegarze | 184320 | 590575296 |
+
+Dłuższe regresje mają co najmniej dwa pełne okresy najdłuższego timera.
+Historia filtrów używa krótszych ogonów i stanów rozwidlanych wyłącznie
+po legalnych prefiksach zapisów. Kontrole negatywne wykrywają wcześniejsze
+warianty. Rozszerzony test v47 ujawnił osobny błąd wysokiego filtra;
+zachowano jego niepowodzenie i powtórzono dokładnie ten sam test na v48,
+bez zmiany danych ani skracania ogona. Szczegóły opisuje
+[audyt ponownego łączenia](ATARI8_POKEY_RELINK_AUDIT.md).
+
+Zestaw odebrano na zamrożonej migawce z 18 nakładkami względem
+`d78a6e80`. Poprawka końca track0 jest osobnym etapem MPT; złożenie
+obu zmian przeszło pełną rodzinę MPT NASM/portable oraz pełne PSH4_2
+PAL/NTSC. Równoległe zmiany AAC/Opus nie dotyczą źródeł tych dekoderów.
+
+LSan wyłączono. RMT cyfrowe nadal używa jawnego Init64/STIMER4 i krótkich
+okien, a SDK/push SAP ma wspólny renderer. Nie zaliczono niezależnego
+analogowego PCM, pełnych TIME całego nowego korpusu MD1/MD2 ani całego celu.
+Dodatkowe rzeczywiste VGM i LZSS na v48 pozostają w toku; ich uruchomienie
+nie zalicza korpusów. Model C012294 nie rozstrzyga wszystkich sprzętowych
+chwil próbkowania filtrów i analogowego toru POKEY.
+
+Dowody w `build/pokey-followup-recovery-audit/`:
+`final-v48-accepted.json`, `v48-snapshot.json`, `final-v48-*-exit.json`,
+`v48-family-verified.json`, `v48-portable-verified.json`,
+`v48-rmt-verified.json` i `real-pcm-comparison-v48.json`.
+Rzeczywiste SAP: `build/sap-v48-real-audit/verified-evidence.json`.
+
 ## Odbiór v39 — 2026-12-20
 
 Przejście na szybką parę zachowuje także zakończony borrow wysokiego

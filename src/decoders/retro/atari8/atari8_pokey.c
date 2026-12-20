@@ -487,34 +487,57 @@ void atari8_pokey_reset(Atari8Pokey *p, bool ntsc)
         p->counter[ch] = 1;
 }
 
+#define CLOCK_UNDO_PROFILE_MASK 3u
+#define CLOCK_UNDO_STIMER 0x80u
 static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value);
 bool atari8_pokey_write(Atari8Pokey *p, uint8_t reg, uint8_t value)
 {
     uint8_t profile=(uint8_t)(p->experimental_stimer|(p->experimental_slow_irq<<1));
-    if(p->clock_undo_valid&&reg==8u&&value==p->clock_undo_ctl&&
-        profile==p->clock_undo_profile&&(p->audctl^value)==p->clock_undo_bit){
-        /* No timer, polynomial or filter clock occurred between inverse
-         * writes. Restore the exact previous representation, including
-         * committed borrow/reload/capture state, rather than converting
-         * the already converted countdown a second time. */
+    unsigned changed=p->audctl^value,route_changed=changed&~6u;
+    bool link_undo=p->clock_undo_valid&&
+        (p->clock_undo_bit==0x08u||p->clock_undo_bit==0x10u)&&
+        profile==(p->clock_undo_profile&CLOCK_UNDO_PROFILE_MASK);
+    bool inverse_filters=link_undo&&((value^p->clock_undo_ctl)&~6u)==0u&&
+        route_changed==p->clock_undo_bit;
+    if(p->clock_undo_valid&&reg==8u&&profile==(p->clock_undo_profile&CLOCK_UNDO_PROFILE_MASK)&&
+       ((value==p->clock_undo_ctl&&changed==p->clock_undo_bit)||inverse_filters)){
+        /* Filter-only writes do not clock timers or latches. Restore the
+         * old routing representation and apply the final filter enables. */
+        bool reset_link=(p->clock_undo_profile&CLOCK_UNDO_STIMER)!=0;
         memcpy(p,p->clock_undo,offsetof(Atari8Pokey,clock_undo));
         p->clock_undo_valid=false;
-        return true;
+        /* An intervening same-clock strobe also belongs to this physical
+         * timer state. Reapply it before the final filter enables. */
+        if(reset_link)write_register(p,9,0);
+        return value==p->audctl||write_register(p,reg,value);
     }
-    unsigned changed=p->audctl^value;
-    bool save=reg==8u&&!p->initial_poly_delay&&!p->stimer_delay&&
+    if(reg==9u&&link_undo&&p->experimental_stimer){
+        /* No clock or other accepted register write intervened. STIMER's
+         * value is ignored and repeated strobes on this clock coalesce. */
+        bool ok=write_register(p,reg,value);
+        if(ok)p->clock_undo_profile|=CLOCK_UNDO_STIMER;
+        return ok;
+    }
+    bool keep=reg==8u&&link_undo&&route_changed==0u;
+    bool save_link=(route_changed==0x10u&&(p->audctl&0x40u))||
+                   (route_changed==0x08u&&(p->audctl&0x20u));
+    /* An unclocked STIMER strobe is part of the saved state. An
+     * inverse link write must retain that reset, not discard it. */
+    bool fresh_link=save_link&&p->experimental_stimer&&p->stimer_fresh&&p->stimer_delay==4u;
+    bool save=reg==8u&&!p->initial_poly_delay&&(!p->stimer_delay||fresh_link)&&
         !p->experimental_slow_irq&&(p->skctl&3u)&&!(p->skctl&0xf8u)&&
         (((changed==0x40u||changed==0x41u)&&(p->audctl&0x10u))||
-         ((changed==0x20u||changed==0x21u)&&(p->audctl&0x08u)));
+         ((changed==0x20u||changed==0x21u)&&(p->audctl&0x08u))||save_link);
     if(save){
         memcpy(p->clock_undo,p,offsetof(Atari8Pokey,clock_undo));
-        p->clock_undo_ctl=p->audctl;p->clock_undo_bit=(uint8_t)changed;
+        p->clock_undo_ctl=p->audctl;
+        p->clock_undo_bit=(uint8_t)(save_link?route_changed:changed);
         p->clock_undo_profile=profile;
     }
     bool ok=write_register(p,reg,value);
-    /* A rejected write has no effect, including on the pending inverse.
-     * An accepted intervening write invalidates it even if its value repeats. */
-    if(ok)p->clock_undo_valid=save;
+    /* Other accepted writes invalidate the snapshot; rejected writes and
+     * filter-only AUDCTL writes leave an eligible link inverse intact. */
+    if(ok)p->clock_undo_valid=save||keep;
     return ok;
 }
 static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
@@ -531,6 +554,13 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
     if (reg == 8) {
         if (p->audctl != value) {
             uint8_t old = p->audctl, changed = old ^ value;
+            /* Unlinking changes the filter path, not the deadline of a
+             * raw borrow already propagating through the fast low timer. */
+            unsigned retained_low_filter=0;
+            if((old&0x28u)==0x28u&&(value&0x28u)==0x20u&&
+               !p->experimental_slow_irq&&p->counter[2]>=1u&&p->counter[2]<=4u&&
+               (!p->stimer_delay||p->stimer_fast_pending[2]))
+                retained_low_filter=p->counter[2];
             uint8_t same_clock=p->same_clock_join;
             p->same_clock_join=0;
             bool mux_pending_before=p->mux_active!=0;
@@ -614,7 +644,8 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                      !relink_slow_timers(p,ch,old,(value&link_bit)!=0,!mux_pending_before))) {
                     unsigned distance=slow_edge_distance(p,old);
                     if ((value&link_bit) && (old&clock_bit) && !(changed&clock_bit) &&
-                        !p->experimental_slow_irq && !p->stimer_delay &&
+                        !p->experimental_slow_irq &&
+                        (!p->stimer_delay||p->stimer_fast_pending[ch+1]) &&
                         p->unjoin_delayed_high[ch+1]>=2u) {
                         /* Resume the event in the linked timer pipeline;
                          * keeping the independent countdown would fire it
@@ -984,7 +1015,22 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                         }
                     }
                 }
+                uint8_t retained_capture=p->slow_filter_capture[2];
+                uint8_t retained_high_capture=p->slow_filter_capture[3];
+                bool retained_high_sampled=p->filter_unjoin_early;
+                bool retained_high_arm=p->filter_unjoin_arm;
                 restart_channels(p,affected,false);
+                /* A retained high waveform likewise keeps the fact that
+                 * its filter sample was already taken (or canceled). */
+                if(pending_high[3]&&retained_high_sampled){
+                    p->slow_filter_capture[3]=retained_high_capture;
+                    p->filter_unjoin_early=true;
+                    p->filter_unjoin_arm=retained_high_arm;
+                }
+                /* A preserved low borrow keeps its already sampled filter
+                 * event when this write only re-encodes the timer state. */
+                if(pending[2]&&(retained_capture&LOW_FILTER_RETAINED))
+                    p->slow_filter_capture[2]=retained_capture;
                 for (unsigned ch=0;ch<4;ch+=2) if (wrap_high[ch]) {
                     /* Three fast clocks have already advanced the wrapped
                      * low byte before its waveform event reaches output. */
@@ -1188,6 +1234,24 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                     }
                     if (skip_high[ch]) p->borrow_skip_slow[ch]=true;
                 }
+            }
+            if((old&0x28u)==0x28u&&(value&0x28u)==0x20u&&
+               !p->experimental_slow_irq&&p->unjoin_delayed_high[3]){
+                unsigned delay=p->unjoin_delayed_high[3];
+                /* Capture on the old fast path, then latch one clock
+                 * before its waveform. A four-clock borrow just started. */
+                unsigned history=delay>=4u?1u:3u;
+                if(delay>2u&&(p->filter_enabled_history[1]&history)==history)
+                    p->slow_filter_capture[3]=(uint8_t)(delay-2u);
+                p->filter_unjoin_early=true;
+            }
+            /* The marker also remembers completed/canceled captures, so
+             * the old waveform cannot invent a second filter pulse. */
+            if(retained_low_filter&&!p->slow_filter_capture[2]){
+                unsigned history=retained_low_filter>=4u?1u:3u;
+                unsigned delay=retained_low_filter>2u&&
+                    (p->filter_enabled_history[0]&history)==history ? retained_low_filter-2u : 0u;
+                p->slow_filter_capture[2]=(uint8_t)(LOW_FILTER_RETAINED+delay);
             }
         }
         return true;
@@ -1709,13 +1773,15 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 p->irq_pending |= p->irq_enable & timer_irq[ch];
             if (ch == 1) timer2_pulse = true;
             clock_waveform(p, ch);
-            if (ch >= 2 && !(linked(p->audctl,ch) && fast_timer(p->audctl,ch) &&
+            if (ch >= 2 && !(ch==2u&&p->slow_filter_capture[2]) &&
+                !(linked(p->audctl,ch) && fast_timer(p->audctl,ch) &&
                              !p->experimental_slow_irq) &&
                 !(filter_early & (1u<<(ch-2u))) && filter_enabled(p->audctl,ch-2u) &&
                 (p->filter_enabled_history[ch-2u]&15u)==15u) {
                 p->filter_sample[ch - 2] = before_output[ch - 2];
                 p->filter_delay[ch - 2] = 2;
             }
+            if(ch==2u&&!deferred[2]&&!p->deferred_join_event[2])p->slow_filter_capture[2]=0;
         }
         for (unsigned ch=1;ch<4;ch+=2) {
             if (!p->slow_high_delay[ch] || --p->slow_high_delay[ch]) continue;
@@ -1746,7 +1812,9 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 p->filter_sample[0]=before_output[0]; p->filter_delay[0]=2;
             }
         }
-        if(!p->deferred_join_event[2])p->slow_filter_capture[2]=0;
+        if(deferred[2]||(!p->deferred_join_event[2]&&
+           !(p->slow_filter_capture[2]&&fast_timer(p->audctl,2)&&p->counter[2]>=1u&&p->counter[2]<=4u)))
+            p->slow_filter_capture[2]=0;
         for (unsigned low=0;low<4;low+=2)
             if (deferred[low]) p->join_origin_high[low/2u]=0;
         for (unsigned ch=1;ch<4;ch+=2) {
