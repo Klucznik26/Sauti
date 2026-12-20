@@ -1,5 +1,12 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-20: [siedem rzeczywistych śladów RMT/SAP-D](ATARI8_POKEY_REAL_TRACES.md)
+przeszło cyfrowe porównanie zegar po zegarze z niezależnym C012294:
+16312 zapisów i 18032979 kroków układu, również z ASan/UBSan.
+Oba modele otrzymują wspólny, kontrolowany początek i fizyczny STIMER.
+To nie jest odbiór oryginalnej fazy startowej, aktywnych IRQ ani analogowego
+PCM; domyślny profil dekoderów pozostaje bez zmian.
+
 2026-12-20: [rzeczywisty VGM/VGZ na v48](ATARI8_VGM_REAL_CORPUS.md)
 przeszedł 42 konfiguracje ze wszystkich 30 źródeł, łącznie 168 przebiegów
 SDK na v39/v48 i obu kontenerach. Całe PCM zachowało identyczne bajty,
@@ -24,6 +31,10 @@ ramek po 4800 PLAY. Standardowe regresje całej rodziny MPT NASM/portable
 z ASan/UBSan przeszły zarówno z opublikowanym POKEY v39, jak i roboczym v48.
 Porównanie sterowania 217 wejść MD1/MD2 zmienia tylko PSH4_2; `strict`
 pozostaje zgodny. Pełny korpus i niezależny analogowy PCM są nadal otwarte.
+
+## Historia wcześniejszych etapów
+
+Poniższe wpisy zachowują stan danego etapu; późniejsze odbiory podano wyżej.
 
 2026-12-20: [nowa diagnoza ponownego łączenia POKEY](ATARI8_POKEY_RELINK_AUDIT.md)
 rozszerza zakres o przeplatane filtry i STIMER. Opublikowana baza pozostaje
@@ -163,7 +174,9 @@ i rzeczywisty INIT pozostają otwarte. [Raport](ATARI8_RMT_WRITE_DEADLINES.md).
 Po tym etapie praca została wstrzymana na prośbę użytkownika; wznowienie
 2026-12-20 opisano powyżej. Cały cel pozostaje nieukończony.
 
-Stan sprawdzony 2026-12-19. Zakres obejmuje RMT, SAP, LZSS POKEY,
+## Bazowe zestawienie rodzin
+
+Zestawienie z 2026-12-19; późniejsze odbiory opisano wyżej. Zakres obejmuje RMT, SAP, LZSS POKEY,
 VGM POKEY i MPT/MPD/MD1/MD2. Cały cel pozostaje aktywny. Dekodery
 są eksperymentalne, a wyniki poniżej mają różny zakres dowodu.
 

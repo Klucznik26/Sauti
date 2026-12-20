@@ -5,6 +5,11 @@ bez zmiany dekoderów, resetu, miksera, ABI i progów odbioru.
 Nowa opcjonalna sonda NumPy analizuje istniejące nagrania.
 Wyniki nie zaliczają niezależnej zgodności PCM ani całego celu Atari.
 
+Późniejsze [porównanie rzeczywistych śladów z C012294](ATARI8_POKEY_REAL_TRACES.md)
+nie wykazało różnic cyfrowych dla tych czterech RMT po wspólnym,
+kontrolowanym początku obu modeli. Nie odtwarza ono wewnętrznego resetu
+ASAP ani nie rozstrzyga opisanych poniżej różnic fazy oryginalnego PCM.
+
 ## Zakres pomiaru
 
 Sprawdzono cztery rzeczywiste wejścia z raportów obserwowanego ASAP:
