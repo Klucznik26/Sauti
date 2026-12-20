@@ -2076,6 +2076,72 @@ static void frame_960(void) {
         assert(memcmp(a, b, sizeof a) != 0);
     }
 }
+/* Fixed external DecTfFrame output from the completed 960 TNS experiment.
+ * Read explicitly little-endian IEEE754, retain both full overlap frames.
+ * Reference is in sampleBuf units; /32768 is the specified output scale,
+ * not a fitted gain. See data/aac_scalable/tns960_reference.json. */
+static float reference_f32le(FILE *input) {
+    uint8_t bytes[4];
+    uint32_t bits;
+    float sample;
+    assert(sizeof sample == sizeof bits);
+    assert(fread(bytes, 1, sizeof bytes, input) == sizeof bytes);
+    bits = (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |
+           (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
+    memcpy(&sample, &bits, sizeof sample);
+    assert(isfinite(sample));
+    return sample;
+}
+static void frame_960_tns_reference(void) {
+    static const char *files[] = {
+        "tests/data/aac_scalable/tns960_mono.f32le",
+        "tests/data/aac_scalable/tns960_m0.f32le",
+        "tests/data/aac_scalable/tns960_m2.f32le"
+    };
+    static const uint8_t payload[3][14] = {
+        {0x00,0x6b,0x10,0x88,0xc8,0x21,0x7f,0x80},
+        {0x00,0x4a,0xc4,0x22,0x56,0x21,0x09,0x90,0x42,0xff,0x08,0xc2,0x17,0xf8},
+        {0x00,0x6a,0xc4,0x22,0x56,0x21,0x09,0x90,0x42,0xff,0x08,0xc2,0x17,0xf8}
+    };
+    for (unsigned test = 0; test < 3u; test++) {
+        Bits bits = {0};
+        SautiAacScalableConfig cfg = mono_cfg();
+        SautiAacScalableState st;
+        SautiAacScalableReason why = SAUTI_AAC_SCALABLE_OK;
+        float pcm[1920];
+        const unsigned channels = test == 0u ? 1u : 2u;
+        const size_t bytes = test == 0u ? 8u : 14u;
+        FILE *input = fopen(files[test], "rb");
+        assert(input);
+        cfg.frame960 = 1;
+        cfg.channels = channels;
+        window_bits(&bits, 0, 1, 0);
+        if (channels == 2u) put(&bits, 2, test == 2u ? 2u : 0u);
+        head_tns(&bits, 1, 49, 2);
+        if (channels == 2u) head_tns(&bits, 1, 49, 1);
+        scalable_body(&bits, 0, 1, 100);
+        if (channels == 2u) scalable_body(&bits, 0, 1, 70);
+        assert(nbytes(&bits) == bytes && memcmp(bits.bytes, payload[test], bytes) == 0);
+        assert(sauti_aac_scalable_init(&st, channels, 4, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            double signal = 0, error = 0, maximum = 0;
+            assert(sauti_aac_scalable_decode(&st, bits.bytes, bytes, &cfg, pcm, &why) == 1);
+            for (unsigned i = 0; i < channels * 960u; i++) {
+                double ref = (double)reference_f32le(input) / 32768.0;
+                double delta = (double)pcm[i] - ref;
+                assert(isfinite(pcm[i]));
+                signal += ref * ref;
+                error += delta * delta;
+                if (fabs(delta) > maximum) maximum = fabs(delta);
+            }
+            assert(signal > 0 && error <= signal * 1e-13 && maximum <= 2e-14);
+            printf("PASS scalable TNS960 case=%u frame=%u max_abs=%.9g SNR=%.3f dB\n",
+                   test, frame, maximum, error > 0 ? 10 * log10(signal / error) : INFINITY);
+        }
+        assert(fgetc(input) == EOF && !ferror(input));
+        assert(fclose(input) == 0);
+    }
+}
 int main(void) {
     asc_cases();
     match_mono(0, 0, 1, 0, 2);
@@ -2094,6 +2160,7 @@ int main(void) {
     stereo_ltp();
     short_ltp();
     frame_960();
+    frame_960_tns_reference();
     printf("PASS aac scalable one layer\n");
     return 0;
 }

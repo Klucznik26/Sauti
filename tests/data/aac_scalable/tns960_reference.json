@@ -1,0 +1,74 @@
+{
+  "scope": "Synthetic one-layer AOT6 long-window TNS at 960, first scalefactor band only; coefficient 2 for left/mono, 1 for right; M/S 0 or 2; no LTP. External reference PCM includes both complete overlap frames. No reference decoder code is bundled.",
+  "base_commit": "f245cbb8457575c449c3d4415941e3cede23e274",
+  "reference": "ISO/IEC14496-5 mp4AudVm_Rewrite DecTfFrame",
+  "reference_driver_sha256": "be719c542c400ea7ba4d622adaa28f0daa37a1778382dc67fae6be1c7732f006",
+  "reference_binary_sha256": "f9f2bfba568433d1ab974ce8f5495c559892f8469b287a011902c34a9948e42c",
+  "generator_sha256": "26faad0a667ebe97fe1c2fce66588585a48f32f729f561fa4819debf9124453b",
+  "rows": [
+    {
+      "name": "mono",
+      "channels": 1,
+      "frames": 2,
+      "samples_per_channel_per_frame": 960,
+      "au_hex": "006b1088c8217f80",
+      "input_aus_sha256": "5a5ab892f0f63db6bc25431886b02e21b7e0f18ff5660ef73ed6d6e374445131",
+      "reference_pcm_file": "tns960_mono.f32le",
+      "reference_pcm_sha256": "5e57bb514cadfd4052e54a05b4f151f34c5be84a4044914bf6d1fb04cb40651b",
+      "reference_pcm_encoding": "IEEE754 float32 little-endian; frame then planar channels; divide by 32768 for public Scalable PCM",
+      "command": [
+        "/path/to/iso_drv",
+        "tns960_mono.aus",
+        "1",
+        "tns960_mono.f32le",
+        "960"
+      ],
+      "exit": 0,
+      "stderr": "block 960 rate 44100\nframe 0 peak -1.8559177e-07\nframe 1 peak 0.00022069526\nframes 2\n"
+    },
+    {
+      "name": "m0",
+      "channels": 2,
+      "frames": 2,
+      "samples_per_channel_per_frame": 960,
+      "au_hex": "004ac4225621099042ff08c217f8",
+      "input_aus_sha256": "f8af957099e1f1ea0685ac1cc457218163af6df77f60772aa978ed779d4cae6d",
+      "reference_pcm_file": "tns960_m0.f32le",
+      "reference_pcm_sha256": "9c5a035968cbeadbb548e905ffc36ee675605be23b9000435135c4603b8ee9dd",
+      "reference_pcm_encoding": "IEEE754 float32 little-endian; frame then planar channels; divide by 32768 for public Scalable PCM",
+      "command": [
+        "/path/to/iso_drv",
+        "tns960_m0.aus",
+        "2",
+        "tns960_m0.f32le",
+        "960"
+      ],
+      "exit": 0,
+      "stderr": "block 960 rate 44100\nframe 0 peak -1.8559177e-07\nframe 1 peak 0.00022069526\nframes 2\n"
+    },
+    {
+      "name": "m2",
+      "channels": 2,
+      "frames": 2,
+      "samples_per_channel_per_frame": 960,
+      "au_hex": "006ac4225621099042ff08c217f8",
+      "input_aus_sha256": "aba62b6811c1063656b1709a8734c18b14cf568323b649cb4e9e8ebdf2d01539",
+      "reference_pcm_file": "tns960_m2.f32le",
+      "reference_pcm_sha256": "8c5e4d29463561b13746ac6243cfd35e0f78c34f84cba3036e7deb0bef61cd95",
+      "reference_pcm_encoding": "IEEE754 float32 little-endian; frame then planar channels; divide by 32768 for public Scalable PCM",
+      "command": [
+        "/path/to/iso_drv",
+        "tns960_m2.aus",
+        "2",
+        "tns960_m2.f32le",
+        "960"
+      ],
+      "exit": 0,
+      "stderr": "block 960 rate 44100\nframe 0 peak -1.8661703e-07\nframe 1 peak 0.00022191445\nframes 2\n"
+    }
+  ],
+  "max_abs_tolerance": 2e-14,
+  "minimum_snr_db_each_frame": 130,
+  "independent_whole_profile_conformance": false,
+  "input_format": "For each case: repeat twice BE32 payload byte length followed by bytes from au_hex."
+}

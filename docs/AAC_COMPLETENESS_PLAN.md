@@ -1467,3 +1467,39 @@ To nadal OK-syn, nie profil i nie odtwarzacz. Wewnętrznie pierwsza ramka z pust
 Ramki bez LTP są nadal OK-syn, nie profil i nie odtwarzacz. Z zewnątrz porównana jest jedna warstwa, dwie identyczne ramki, `max_sfb` 1, książka 1, symbol 0, kształt okna 0, bit TNS i bit LTP równe 0. Wzorzec to przepisany dekoder ISO/IEC 14496-5 (`DecTfFrame`, `frameLength.value` równe 1), poza drzewem, po podziale `sampleBuf` przez 32768. Mono, okno długie, wzmocnienie 100: 146,4495 i 144,6877 dB. Mono, okno krótkie, grupowanie 0x7f, osiem czwórek: 146,0031 i 145,9391 dB. Stereo, maska 0, wzmocnienia 100 i 70: 146,4495 i 144,6877 dB. Maska 2: 146,5203 i 145,2207 dB. Koperta to 144,7–146,5 dB. Przy 44,1 kHz pierwsze pasmo ma cztery linie w tablicy 1024 i w tablicy 960, więc to porównanie nie rusza wyższych pasm. TNS na jednej warstwie, okno długie, jeden filtr długości 49 i rzędu 1, współczynnik 2 (w stereo prawy kanał 1), bit LTP równy 0: mono 138,8981 i 142,7670 dB, maska 0 138,8982 i 142,7671 dB, maska 2 138,8859 i 143,0848 dB. Największy błąd bezwzględny to 7,105·10^-15, więc to zgodność liczona na mniejszej energii, nie rozjazd filtra. Energia jest tylko w pierwszym paśmie. OxideAV AAC 0.1.7 nie ma przełącznika `frameLength` i nie był porównywany. Wewnętrznie te same ramki są bitowo równe własnej syntezie LC przy układzie 960, a ciche rozszerzenie mono przez dwie ramki jest równe jednej warstwie. Stos z energią i FSS przy 960 nie były porównywane z wzorcem. `make test-aac-scalable` przechodzi pod ASan/UBSan i z kontrolą wycieków.
 
 LTP długiego okna na jednej warstwie 960 nie jest OK-syn. Ten sam wzorzec, dwie identyczne ramki, `max_sfb` 1, książka 1, symbol 0, kształt 0, bit TNS równy 0, jedna flaga `ltp_long_used`. Pierwsza ramka, przy pustym buforze, schodzi się z parą bez LTP: mono i maska 0 dają 146,4495 dB, maska 2 daje 146,5203 dB. Druga ramka nie: opóźnienie 960 i współczynnik 0 dają 19,3106 dB (mono oraz maski 0 i 2), opóźnienie 256 i współczynnik 3 dają 16,2399 dB (te same trzy układy). `nok_lt_predict` w przepisanej referencji odejmuje stałe `DELAY/2` równe 1024 także wtedy, gdy blok ma 960 linii, więc odczyt jest o 64 próbki później niż `x_rec(i − ltp_lag)` z tekstu 4.6.7. Takie przesunięcie, sprawdzone poza drzewem i niewstawione do dekodera, podnosi drugą ramkę do 143,7424 dB (opóźnienie 960), 143,9229 dB (opóźnienie 256) i 144,1475 dB (maska 2, opóźnienie 960). Sauti zostaje przy tekście. Wyższe pasma i TNS na tym LTP nie były porównywane. Okno krótkie na 960 zostaje odmową. OxideAV nie był porównywany.
+
+
+### AAC Scalable: zamknięcie regresji TNS 960 (2026-12-20)
+
+Wynik ostatniego pomiaru jednej warstwy zapisano jako stałą regresję
+`frame_960_tns_reference` w `tests/test_aac_scalable.c`. Trzy syntetyczne
+pary (mono oraz stereo z maską M/S 0 albo 2) zachowują dokładne bajty AU
+oraz kompletne PCM obu ramek: 9600 wartości float32, z nakładką. Każda
+ramka jest porównywana osobno, bez dopasowania fazy, skali i polaryzacji.
+Jedyny przelicznik to opisane wcześniej `sampleBuf / 32768`.
+
+Dane w `tests/data/aac_scalable/` ponownie wygenerowano zewnętrznym
+`iso_drv` wywołującym `DecTfFrame`; są bajtowo identyczne z zachowanym
+pomiarem. Manifest `tns960_reference.json` przypina hashe programu
+referencyjnego, jego sterownika, generatora, AU i trzech plików PCM.
+Nie dodano kodu referencji do biblioteki ani repozytorium. Test sam buduje
+AU i sprawdza jego bajty, czyta wszystkie próbki oraz wymaga końca pliku.
+
+Otrzymano 138,886–143,085 dB i maksymalny błąd bezwzględny
+7,10543e-15. Warunki odbioru każdej ramki to SNR co najmniej 130 dB
+oraz błąd bezwzględny najwyżej 2e-14: margines dla zaokrągleń, bez
+przesuwania ani dopasowania sygnałów. Kontrola negatywna ze zmienioną
+próbką odniesienia została odrzucona właśnie przez tę kontrolę PCM;
+oryginalny plik przywrócono po próbie.
+
+`make test-aac-scalable` (w tym nowa regresja) i `make test-aac-ltp`
+przeszły ASan/UBSan z włączonym LeakSanitizerem. Odbiór wykonano na
+czystych źródłach commita `f245cbb8`, z dołożonym wyłącznie testem i jego
+danymi, bez roboczych zmian Atari. Pierwszą próbę przerwało ograniczenie
+LSan pod ptrace, a kompilację LTP w /tmp — limit zapisu; końcowy odbiór
+przeszedł poza ptrace, z plikami roboczymi na dysku projektu.
+
+Nie zmieniono produkcyjnego dekodera AAC. To zamknięcie opisanego kroku
+TNS na pierwszym paśmie, nie wyższych pasm, TNS z LTP ani pełnego profilu.
+Rozbieżność drugiej ramki LTP 960 względem przepisanej referencji ISO
+pozostaje jawna; krótkie LTP 960 nadal jest odrzucane.
