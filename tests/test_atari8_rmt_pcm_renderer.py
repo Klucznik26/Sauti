@@ -41,7 +41,20 @@ def main():
             for index, value in enumerate(('2', '256', '-1', '', '1x', '999999999999999999999999')):
                 render(f'invalid-{index}', f'--subsong={value}', success=False)
             render('duplicate', '--subsong=0', '--subsong=1', success=False)
-    print('PASS: mono/stereo PCM renderer: default, two distinct entries, seven invalid selectors each')
+            trace = root / 'observed-init.tsv'
+            trace.write_text('W\t0\t0\t4\tD20F\t00\n'
+                             'W\t0\t0\t68\tD20F\t03\nB\t114\t0\t156\n')
+            captured, log = render('observed', '--timed-writes', '--init-events='+str(trace))
+            assert b'Observed INIT replay: 2 writes, 114 clocks' in log
+            repeated, _ = render('observed-again', '--timed-writes', '--init-events='+str(trace))
+            assert captured == repeated
+            render('mixed-preroll', '--init-events='+str(trace), '--preroll=114', success=False)
+            render('mixed-approx', '--init-events='+str(trace), '--init-trace', success=False)
+            render('duplicate-events', '--init-events='+str(trace), '--init-events='+str(trace), success=False)
+            trace.write_text('W\t0\t0\t4\tD20F\t00\n')
+            render('incomplete-events', '--init-events='+str(trace), success=False)
+
+    print('PASS: mono/stereo PCM renderer: default, two distinct entries, seven invalid selectors each; observed INIT replay, determinism and conflicting/incomplete trace rejection')
 
 
 if __name__ == '__main__':

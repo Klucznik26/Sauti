@@ -225,6 +225,10 @@ fi
 "$PYTHON" tests/test_atari8_rmt_early_end.py "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_patterns.py
 "$PYTHON" tests/test_atari8_rmt_diagnostic_tuning.py "$out/stereo.rmt" "$out/registers"
+"$CC" $flags tests/test_atari8_startup_events.c \
+    src/decoders/retro/atari8/atari8_core.c src/decoders/retro/atari8/atari8_pokey.c \
+    -lm -o "$out/startup-events"
+"$out/startup-events"
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/render_atari8_rmt_pcm.c $common -o "$out/render"
 "$PYTHON" tests/test_atari8_rmt_pcm_renderer.py "$out/render" "$out/mono.rmt" "$out/stereo.rmt"
 "$PYTHON" tests/test_atari8_rmt_audctl_phase.py "$out/render"

@@ -1,5 +1,6 @@
 /* Bounded raw PCM diagnostic for local RMT comparison. */
 #include "../src/decoders/retro/atari8/atari8_rmt_player.h"
+#include "atari8_startup_events.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,11 +16,16 @@ int main(int argc, char **argv)
     char *end;
     int16_t frame[2];
     bool timed=false, command7=false, explicit_preroll=false, init_trace=false, explicit_subsong=false;
+    const char *init_events=NULL;
     Atari8RmtTuning tuning={0};
     if (argc<4 || argc>9 || !*argv[3] || *argv[3]=='-') return 2;
     errno=0; seconds=strtoul(argv[3],&end,10);
     if (errno || *end || !seconds || seconds>120) return 2;
     for (int i=4;i<argc;++i) {
+        if (!strncmp(argv[i],"--init-events=",14)) {
+            if (init_events || !argv[i][14]) return 2;
+            init_events=argv[i]+14; continue;
+        }
         if (!strncmp(argv[i],"--subsong=",10)) {
             const char *value=argv[i]+10;
             if (explicit_subsong || !*value || *value=='-') return 2;
@@ -41,7 +47,7 @@ int main(int argc, char **argv)
         errno=0; diagnostic_clock=strtoul(argv[i],&end,10);
         if (errno || *end || diagnostic_clock<1700000u || diagnostic_clock>1850000u) return 2;
     }
-    if (init_trace && explicit_preroll) return 2;
+    if ((init_trace && explicit_preroll) || (init_events && (init_trace || explicit_preroll))) return 2;
     input=fopen(argv[1],"rb");
     if (!input) return 2;
     if (fseek(input,0,SEEK_END) || (size=ftell(input))<=0 || size>8L*1024*1024 ||
@@ -62,6 +68,15 @@ int main(int argc, char **argv)
         free(data); free(player); return 1;
     }
     if (explicit_subsong) fprintf(stderr,"RMT selection: subsong=%lu start_line=%zu\n",subsong,start_line);
+    if (init_events) {
+        FILE *events=fopen(init_events,"r");
+        unsigned count=0;
+        uint32_t clocks=0;
+        bool replayed=events && atari8_startup_events(&player->core,events,&count,&clocks);
+        if (events && fclose(events)) replayed=false;
+        if (!replayed) { free(data); free(player); return 2; }
+        fprintf(stderr,"Observed INIT replay: %u writes, %u clocks (diagnostic only)\n",count,clocks);
+    }
     /* Approximation of one observed ASAP mono initialization. These are
      * instruction-entry estimates, not verified bus-cycle timestamps; this
      * diagnostic does not run the original player or establish hardware state. */
