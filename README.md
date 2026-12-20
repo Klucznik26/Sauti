@@ -49,7 +49,7 @@ Run `make test-voc` for the bounded parser/PCM regression.
 
 ## AAC, Ogg, WebM, ALAC and AIFF
 
-- Ogg Vorbis and Ogg Opus were already supported (Opus requires opusfile).
+- Ogg Vorbis and Ogg Opus are decoded in-house. Opus also accepts WebM `A_OPUS`.
 - Native AIFF / AIFF-C decoder: signed PCM 8/16/24/32-bit
   (AIFF big-endian, AIFC `sowt` little-endian), Apple `raw ` (8-bit
   offset-binary) and Apple `fl32` / `fl64` (IEEE 754, big-endian; NaN and

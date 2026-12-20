@@ -1,76 +1,119 @@
-/* Opusfile adapter: platform-neutral in-memory decoder.
- * libopusfile/libopus/libogg may be bundled for AyoOS/Windows later.
- * Without SAUTI_HAVE_OPUSFILE, this decoder is intentionally unavailable.
- */
+/* Legacy SautiDecoderOps adapter over in-house MaktabaSauti Opus (Ogg + WebM).
+ * Does not link libopus, libogg, or opusfile. */
 #include "sauti_decoder_opus.h"
+#include "maktabasauti/maktabasauti_codec.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef SAUTI_HAVE_OPUSFILE
-#include <opus/opusfile.h>
-#endif
 
-static int opus_probe(const uint8_t *p,size_t n){
-    /* Ogg packet streams begin with "OggS"; OpusHead is normally in page 0.
-     * Do not claim generic Vorbis Ogg content.
-     */
-    if(!p || n<36 || memcmp(p,"OggS",4)!=0)return 0;
-    size_t limit=n<4096?n:4096;
-    for(size_t i=0;i+8<=limit;++i)
-        if(memcmp(p+i,"OpusHead",8)==0)return 1;
+extern const maktabasauti_codec_t maktabasauti_opus_desc;
+extern const maktabasauti_codec_t maktabasauti_opus_webm_desc;
+
+typedef struct {
+    maktabasauti_host_t host;
+    const uint8_t *p;
+    size_t n, pos;
+    const maktabasauti_codec_t *codec;
+    void *st;
+} OpusDec;
+
+static void *H_alloc(void *user, size_t n) { (void)user; return malloc(n ? n : 1u); }
+static void H_free(void *user, void *p) { (void)user; free(p); }
+static void *H_realloc(void *user, void *p, size_t n) { (void)user; return realloc(p, n ? n : 1u); }
+static int64_t H_read(void *user, maktabasauti_reader_t *rd, void *buf, size_t n) {
+    OpusDec *s = user; size_t k; (void)rd;
+    if (s->pos >= s->n) return 0;
+    k = s->n - s->pos; if (k > n) k = n;
+    memcpy(buf, s->p + s->pos, k); s->pos += k; return (int64_t)k;
+}
+static int64_t H_seek(void *user, maktabasauti_reader_t *rd, int64_t off, int whence) {
+    OpusDec *s = user; (void)rd; (void)whence;
+    if (off < 0 || (size_t)off > s->n) return MAKTABASAUTI_E_OUT_OF_RANGE;
+    s->pos = (size_t)off; return off;
+}
+static uint32_t H_flags(void *user, maktabasauti_reader_t *rd) {
+    (void)user; (void)rd; return MAKTABASAUTI_INPUT_SEEKABLE;
+}
+static const char *H_option(void *user, const char *key) {
+    (void)user;
+    if (key && strcmp(key, "opus.downmix") == 0) return "stereo";
+    return NULL;
+}
+
+static int find_bytes(const uint8_t *p, size_t n, const char *pat, size_t pn) {
+    size_t i;
+    if (n < pn) return 0;
+    for (i = 0; i + pn <= n; i++) if (memcmp(p + i, pat, pn) == 0) return 1;
     return 0;
 }
-#ifdef SAUTI_HAVE_OPUSFILE
-typedef struct {OggOpusFile *file;} OpusState;
-static void *opus_open(const uint8_t *p,size_t n,SautiPcmInfo *info){
-    if(!opus_probe(p,n) || n>INT32_MAX || !info)return NULL;
-    int error=0;
-    OggOpusFile *file=op_open_memory(p,n,&error);
-    if(!file)return NULL;
-    opus_int64 count=op_pcm_total(file,-1);
-    if(count<=0){op_free(file);return NULL;}
-    OpusState *s=malloc(sizeof(*s));
-    if(!s){op_free(file);return NULL;}
-    s->file=file;
-    info->sample_rate=48000;
-    info->channels=2; /* opusfile stereo downmix */
-    info->total_frames=(uint64_t)count;
+
+static int opus_probe(const uint8_t *p, size_t n) {
+    if (!p || n < 16u) return 0;
+    if (p[0] == 0x1Au && p[1] == 0x45u && p[2] == 0xDFu && p[3] == 0xA3u)
+        return find_bytes(p, n < 4096u ? n : 4096u, "A_OPUS", 6);
+    if (n < 36u || memcmp(p, "OggS", 4) != 0) return 0;
+    return find_bytes(p, n < 4096u ? n : 4096u, "OpusHead", 8);
+}
+
+static const maktabasauti_codec_t *pick_codec(const uint8_t *p, size_t n) {
+    int32_t ogg, webm;
+    size_t cap = n < 4096u ? n : 4096u;
+    ogg = maktabasauti_opus_desc.probe(&maktabasauti_opus_desc, p, cap, NULL);
+    webm = maktabasauti_opus_webm_desc.probe(&maktabasauti_opus_webm_desc, p, cap, NULL);
+    if (webm > ogg && webm > 0) return &maktabasauti_opus_webm_desc;
+    if (ogg > 0) return &maktabasauti_opus_desc;
+    return NULL;
+}
+
+static void *opus_open(const uint8_t *p, size_t n, SautiPcmInfo *info) {
+    OpusDec *s;
+    maktabasauti_stream_info_t si;
+    maktabasauti_result_t r;
+    if (!opus_probe(p, n) || !info) return NULL;
+    s = (OpusDec *)calloc(1, sizeof *s);
+    if (!s) return NULL;
+    s->p = p; s->n = n;
+    s->host.struct_size = sizeof s->host;
+    s->host.user = s;
+    s->host.alloc = H_alloc; s->host.realloc = H_realloc; s->host.free = H_free;
+    s->host.read = H_read; s->host.seek = H_seek;
+    s->host.option = H_option; s->host.input_flags = H_flags;
+    s->codec = pick_codec(p, n);
+    if (!s->codec) { free(s); return NULL; }
+    memset(&si, 0, sizeof si);
+    r = s->codec->open(s->codec, &s->host, NULL, &si, &s->st);
+    if (r != MAKTABASAUTI_OK || !s->st || !si.sample_rate || !si.channels || si.channels > 32u) {
+        if (s->st && s->codec->close) s->codec->close(s->st);
+        free(s); return NULL;
+    }
+    info->sample_rate = si.sample_rate;
+    info->channels = si.channels;
+    info->total_frames = si.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH ? 0u : si.total_frames;
     return s;
 }
-static size_t opus_read(void *ctx,float *out,size_t frames){
-    OpusState *s=ctx;
-    size_t total=0;
-    while(total<frames){
-        size_t part=frames-total;
-        if(part>5760)part=5760;
-        int got=op_read_float_stereo(s->file,out+2*total,(int)(part*2));
-        if(got<=0)break;
-        total+=(size_t)got;
-    }
-    return total;
+
+static size_t opus_read(void *ctx, float *out, size_t frames) {
+    OpusDec *s = ctx; size_t k = 0;
+    maktabasauti_result_t r;
+    if (!s || !s->st || !out || !frames) return 0;
+    r = s->codec->read(s->st, out, frames, &k);
+    if (r == MAKTABASAUTI_OK || r == MAKTABASAUTI_E_FORMAT_CHANGED) return k;
+    return k;
 }
-static int opus_seek(void *ctx,uint64_t frame){
-    OpusState *s=ctx;
-    if(frame>INT64_MAX)return 0;
-    return op_pcm_seek(s->file,(opus_int64)frame)==0;
+
+static int opus_seek(void *ctx, uint64_t frame) {
+    OpusDec *s = ctx; uint64_t actual = 0;
+    if (!s || !s->st || !s->codec->seek) return 0;
+    return s->codec->seek(s->st, frame, 0, &actual) == MAKTABASAUTI_OK;
 }
-static void opus_close(void *ctx){
-    OpusState *s=ctx;
-    op_free(s->file);
+
+static void opus_close(void *ctx) {
+    OpusDec *s = ctx;
+    if (!s) return;
+    if (s->st && s->codec && s->codec->close) s->codec->close(s->st);
     free(s);
 }
-#else
-static void *opus_open(const uint8_t *p,size_t n,SautiPcmInfo *info){
-    (void)p;(void)n;(void)info;return NULL;
-}
-static size_t opus_read(void *ctx,float *out,size_t frames){
-    (void)ctx;(void)out;(void)frames;return 0;
-}
-static int opus_seek(void *ctx,uint64_t frame){
-    (void)ctx;(void)frame;return 0;
-}
-static void opus_close(void *ctx){(void)ctx;}
-#endif
-const SautiDecoderOps sauti_decoder_opus_ops={
-    "opus-opusfile",opus_probe,opus_open,opus_read,opus_seek,opus_close
+
+const SautiDecoderOps sauti_decoder_opus_ops = {
+    "opus", opus_probe, opus_open, opus_read, opus_seek, opus_close
 };

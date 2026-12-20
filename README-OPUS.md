@@ -51,29 +51,22 @@ wrappers).
 Output is 48 kHz interleaved float PCM. Surround files keep
 `channel_mask = 0` because the buffer order is the Opus/Vorbis map, not WAVE.
 
-The old player path `src/decoders/modern/sauti_decoder_opus.c` is still an
-optional `opusfile` adapter (`SAUTI_HAVE_OPUSFILE`) for the SDL window. The
-native module does not link libopus, libogg, or opusfile.
+The player path `src/decoders/modern/sauti_decoder_opus.c` is the
+`SautiDecoderOps` adapter over this module. The SDL window, the playlist
+test, and `test_decoder_opus` link `OPUS_MKS_SRC` and `OPUS_PLAYER_ASM`.
+No libopus, libogg, or opusfile. The adapter sets `opus.downmix` to
+`stereo`, because the SDL queue accepts one or two channels. Mono and
+stereo stay as decoded. Family 1 surround (and family 255) folds to
+stereo. Ogg is recognised by `OggS` plus `OpusHead` before the Vorbis
+probe. WebM / Matroska is recognised by the EBML header plus `A_OPUS`.
 
-- Linux: `pkg-config opusfile` is checked by the Makefile. If found, Opus
-  decoding is compiled into the regular Sauti window with
-  `-DSAUTI_HAVE_OPUSFILE`. If absent, the application still builds and the
-  pre-existing SDL2_mixer path remains the fallback.
-- AyoOS / Windows: port or vendor `libogg`, `libopus`, and `opusfile` and
-  enable `SAUTI_HAVE_OPUSFILE`. The decoder code itself uses no POSIX, SDL,
-  PipeWire, or OS file I/O.
-- The `OpusHead` signature is checked before the Vorbis probe, to avoid
-  mistaking an Ogg Opus stream for Vorbis.
-
-Test the decoder with a real Ogg Opus file:
 ```sh
 make build/test_decoder_opus
-./build/test_decoder_opus path/to/song.opus
+./build/test_decoder_opus
 ```
-A real-file test requires `opusfile` development headers/libs available at
-build time. With that optional library missing, the no-argument test checks
-only decoder API validity and rejection of malformed input. It does **not**
-demonstrate that Opus decoding works.
+With no arguments the test decodes `celt_mo_20` (Ogg and WebM) and
+`celt_st_20` against their `.f32` references, and checks the stereo
+downmix of `surr_3.opus`. A path argument smoke-tests that one file.
 
 A host without `input_flags`, or with `MAKTABASAUTI_INPUT_SEEKABLE`, still
 slurps the file at open. A live host (flags present and not seekable) pulls
