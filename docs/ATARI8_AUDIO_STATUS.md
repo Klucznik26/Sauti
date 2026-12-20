@@ -1,5 +1,12 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-20: [diagnoza statycznych wag DAC](ATARI8_POKEY_DAC_WEIGHTS.md)
+potwierdza utratę informacji w jednolitej sumie głośności Sauti.
+W 57 grupach jednakowej sumy różne rozkłady kanałów mają różne wagi
+modelu analogowego. Sprawdzono 65536 ustawień volume-only z ASan/UBSan.
+To rozpoznane ograniczenie przed krzywą DAC; nie zmieniono jeszcze
+produktu ani nie zaliczono analogowego PCM.
+
 2026-12-20: [wszystkie 30 rzeczywistych VGM](ATARI8_VGM_REAL_CORPUS.md)
 przeszło pełne cyfrowe porównanie z C012294: 82363 zapisy i 1889056105
 kroków układu, bez różnic surowych wyjść, filtrów i poziomu. Zachowano
