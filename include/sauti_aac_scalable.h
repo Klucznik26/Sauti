@@ -21,8 +21,9 @@
  * own time output. PNS and intensity on more than one layer, a core and
  * TwinVQ stay refused.
  * ER AAC Scalable (AOT 20) is a different object. Frames are 1024 lines,
- * or 960 when frameLengthFlag is set. LTP stays on 1024-line frames: a set
- * ltp bit on a 960-line frame is refused and its payload is not read.
+ * or 960 when frameLengthFlag is set. Long-window LTP on 960 uses its own
+ * history in the same buffer. A set ltp bit on a 960-line short window is
+ * refused and its payload is not read.
  * PCM is planar, one channel after another, scaled by 2^-16 like the public
  * LC ADTS path. A frame holds channels*1024 or channels*960 floats. */
 

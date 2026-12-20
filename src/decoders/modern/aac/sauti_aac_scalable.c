@@ -16,9 +16,10 @@
  * layer's time output, not the sum, and LTP is not used together with a core.
  * Short-window LTP (4.6.7.3) uses the same layer and the same buffer. The
  * 4-bit relative lag is an unsigned value minus 8. frameLengthFlag selects
- * the owned 960-line filterbank (eight windows of 120). LTP on that length
- * is refused: the 1024-line helpers stay as they are. No FAAD2, FDK, FFmpeg
- * or OxideAV source. */
+ * the owned 960-line filterbank (eight windows of 120). Long-window LTP on
+ * that length keeps 2112 samples of history and a 960-sample overlap. A
+ * short window on 960 still refuses a set ltp bit without reading it. The
+ * 1024-line helpers stay as they are. No FAAD2, FDK, FFmpeg or OxideAV source. */
 #include "sauti_aac_scalable.h"
 #include "sauti_aac_bands.h"
 #include "sauti_aac_cpe.h"
@@ -44,6 +45,10 @@ static unsigned tool_rate(const SautiAacScalableConfig *cfg) {
 }
 static unsigned frame_n(unsigned rate) {
     return SAUTI_AAC_IDX_LAYOUT(rate) == SAUTI_AAC_LAYOUT_960 ? 960u : 1024u;
+}
+static void slide_ltp(SautiAacLtpState *state, unsigned n, const float *pcm, const float *overlap) {
+    if (n == 1024u) sauti_aac_ltp_update(state, pcm, overlap);
+    else if (n == 960u) sauti_aac_ltp_update_960(state, pcm, overlap);
 }
 static int skip_bits(const uint8_t *p, size_t n, size_t *pos, uint64_t count) {
     while (count) {
@@ -144,17 +149,17 @@ typedef struct {
 
 /* 1: absent, or a parsed ltp_data(). 0: the buffer ends in the bit or the
  * payload. -1: a long window with max_sfb above the 40 used flags, or a
- * 960-line frame (that payload is not read). A short window reads ltp_lag,
- * ltp_coef and the eight ltp_short_used fields here. The shared parser
- * stays long-only. */
+ * 960-line short window (that payload is not read). A 1024-line short window
+ * reads ltp_lag, ltp_coef and the eight ltp_short_used fields here. The
+ * shared parser stays long-only and also parses a 960-line long window. */
 static int read_ltp(const uint8_t *au, size_t length, size_t *pos, SautiAacIcsInfo *ics,
                     AacLtpShort *sh, unsigned frame960) {
     uint32_t present = 0;
     memset(sh, 0, sizeof *sh);
     if (!take(au, length, pos, 1, &present)) return 0;
     if (!present) return 1;
-    if (frame960) return -1;
     if (ics->window_sequence == 2u) {
+        if (frame960) return -1;
         uint32_t lag = 0, coef = 0;
         AacLtpShort parsed;
         memset(&parsed, 0, sizeof parsed);
@@ -180,12 +185,15 @@ static int read_ltp(const uint8_t *au, size_t length, size_t *pos, SautiAacIcsIn
     return 1;
 }
 
-/* Long windows stay on the object-type-4 helper. A short window uses the
- * 2001 fields. A missing ltp_data bit is a no-op on either window. */
+/* A 1024-line long window stays on the object-type-4 helper. A 1024-line
+ * short window uses the 2001 fields. A 960-line long window uses the
+ * length-specific helper. A missing ltp_data bit is a no-op. */
 static int apply_ltp(const SautiAacLtpState *state, const SautiAacIcsInfo *ics, const AacLtpShort *sh,
                      unsigned rate, unsigned previous_shape, const SautiAacTnsData *tns, float spectral[1024]) {
     if (ics->window_sequence == 2u && ics->ltp_present)
         return sauti_aac_ltp_apply_short(state, ics, sh->used, sh->rel, rate, previous_shape, tns, spectral);
+    if (SAUTI_AAC_IDX_LAYOUT(rate) == SAUTI_AAC_LAYOUT_960 && ics->ltp_present)
+        return sauti_aac_ltp_apply_960(state, ics, rate, previous_shape, tns, spectral);
     return sauti_aac_ltp_apply(state, ics, rate, previous_shape, tns, spectral);
 }
 
@@ -392,7 +400,7 @@ static int commit_mono(SautiAacScalableState *state, const SautiAacIcsInfo *ics,
             return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
         scaled[i] = sample;
     }
-    if (n == 1024u) sauti_aac_ltp_update(&state->ltp[0], hist_pcm, hist.overlap);
+    slide_ltp(&state->ltp[0], n, hist_pcm, hist.overlap);
     state->base[0] = hist;
     state->channel[0] = out;
     memcpy(pcm, scaled, n * sizeof(float));
@@ -636,8 +644,7 @@ static int decode_stereo_layers(SautiAacScalableState *state, const uint8_t *con
         rc = commit_pair(state, &base, tns, tns_on, rate, ltp_on ? output : sum, pcm, reason);
         if (rc != 1) return rc;
         for (unsigned ch = 0; ch < 2u; ch++) {
-            if (frame_n(rate) == 1024u)
-                sauti_aac_ltp_update(&state->ltp[ch], hist_pcm[ch], hist_state[ch].overlap);
+            slide_ltp(&state->ltp[ch], frame_n(rate), hist_pcm[ch], hist_state[ch].overlap);
             state->base[ch] = hist_state[ch];
         }
         return rc;
@@ -781,12 +788,11 @@ static int decode_one(SautiAacScalableState *state,
             }
         }
         if (channels == 1u) {
-            if (frame_n(rate) == 1024u) sauti_aac_ltp_update(&state->ltp[0], raw[0], next[0].overlap);
+            slide_ltp(&state->ltp[0], frame_n(rate), raw[0], next[0].overlap);
             state->base[0] = next[0];
         } else {
             for (unsigned ch = 0; ch < 2u; ch++) {
-                if (frame_n(rate) == 1024u)
-                    sauti_aac_ltp_update(&state->ltp[ch], raw[ch], next[ch].overlap);
+                slide_ltp(&state->ltp[ch], frame_n(rate), raw[ch], next[ch].overlap);
                 state->base[ch] = next[ch];
             }
         }
@@ -1108,7 +1114,7 @@ static int decode_fss(SautiAacScalableState *state, const uint8_t *const *au, co
             if (!isfinite(ldexpf(hist_pcm[i], -16))) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
         rc = commit_pair(state, &base, none, off, rate, sum, pcm, reason);
         if (rc != 1) return rc;
-        if (frame_n(rate) == 1024u) sauti_aac_ltp_update(&state->ltp[0], hist_pcm, hist.overlap);
+        slide_ltp(&state->ltp[0], frame_n(rate), hist_pcm, hist.overlap);
         state->base[0] = hist;
         return rc;
     }

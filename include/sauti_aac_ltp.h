@@ -20,6 +20,13 @@ int sauti_aac_ltp_apply(const SautiAacLtpState *state,const SautiAacIcsInfo *ics
  * The field is an unsigned value minus 8. Each used window is a 256-point MDCT. The first eight scalefactor bands
  * of that window are added. 1 = done, 0 = invalid arguments (spectrum unchanged). */
 int sauti_aac_ltp_apply_short(const SautiAacLtpState *state,const SautiAacIcsInfo *ics,const uint8_t used[8],const int8_t rel[8],unsigned idx,unsigned previous_shape,const SautiAacTnsData *tns,float spectral[1024]);
+/* 960-line long-window LTP. The 1024 helpers above stay unchanged. The same 3072-sample
+ * buffer holds 2112 reconstructed samples and then the 960-sample overlap, so an 11-bit
+ * lag still reaches x_rec(-2047). Short windows are not this function. 1 = done, 0 = invalid
+ * arguments (spectrum unchanged). */
+int sauti_aac_ltp_apply_960(const SautiAacLtpState *state,const SautiAacIcsInfo *ics,unsigned idx,unsigned previous_shape,const SautiAacTnsData *tns,float spectral[1024]);
+/* After a 960-line frame: `pcm` is its output, `overlap` the new 960-sample overlap. */
+void sauti_aac_ltp_update_960(SautiAacLtpState *state,const float pcm[960],const float overlap[960]);
 /* After the frame's synthesis: `pcm` is its output, `overlap` the new overlap (second half of the windowed IMDCT frame). */
 void sauti_aac_ltp_update(SautiAacLtpState *state,const float pcm[1024],const float overlap[1024]);
 /* The forward MDCT of 2048 windowed samples into 1024 coefficients (decoder units); exposed for tests. */
