@@ -1,0 +1,205 @@
+# SAP — chronologia CPU i rozdzielenie modeli IRQ/STIMER
+
+Stan: 2026-12-20, baza produkcyjna `291bf9fe`. Diagnoza zachowuje
+rozbieżności; kod dekoderów i domyślne tryby odtwarzania pozostają bez zmian.
+
+## Rzeczywisty CPU: czego porównanie chipa jeszcze nie dowodzi
+
+[Aktywne ślady timerów](ATARI8_SAP_ACTIVE_TIMER_IRQ.md) potwierdzają zgodność
+POKEY po kontrolowanym początku. Osobno uruchomiono natywny CPU Sauti
+na tych samych trzech SAP, wejściu 0, przez 50 interwałów PAL. Świeżo
+skompilowany tracer zapisuje rzeczywiste próby zapisu, po cyklu magistrali,
+przed maskowaniem I/O. Wszystkie przebiegi kończą się kodem 0 bez limitu
+liczby zdarzeń; nie oznacza to zgodności z ASAP.
+
+| Utwór | Model natywny | Zapisy Sauti / ASAP | Wspólny prefiks adresów/wartości | Wspólny prefiks z dokładnym czasem |
+| --- | --- | ---: | ---: | ---: |
+| Mental Age Demo, B | standard | 727 / 1007 | 33 | 0 |
+| Digital Trash, D | frame-restart + service-stack | 36295 / 36299 | 36295 | 7 |
+| Cool Emotion — Intro, D | frame-restart + service-stack | 21037 / 21123 | 3471 | 2 |
+
+Porównanie zaczyna się od jawnego początku odtwarzania każdego modelu;
+nie wyszukuje dopasowanego przesunięcia. B wyklucza INIT, D je obejmuje.
+ASAP może kończyć pełną klatkę za żądaną sekundą. Podane prefiksy nie są
+liczbą zgodnych zdarzeń całego utworu ani miarą brzmienia.
+
+Mental Age ma natywny początek po 1466 zegarach INIT, podczas gdy
+ASAP otwiera odtwarzanie przy 35568. Natywny frame-restart uzgadnia
+pierwsze trzy czasy, lecz nadal rozchodzi się po 33 adresach/wartościach.
+W Digital Trash pierwsze siedem zapisów, do STIMER w zegarze 115,
+jest zgodne; kolejny występuje w Sauti przy 334, w ASAP przy 145.
+Są to czasy zapisów programu, nie bezpośrednio zbocza IRQ.
+
+Zbadano również pięć wariantów istniejących trybów: B standard/frame-restart
+z fizycznym STIMER oraz D service-stack z fizycznym STIMER. Żaden nie
+uzgodnił pełnego strumienia adresów/wartości. To osiem przebiegów O2,
+bez sanitizerów; źródła i programy zamrożono oraz sprawdzono po hashach.
+
+Dodatkowa obserwacja zewnętrznego ASAP potwierdziła dla Digital Trash:
+w STIMER przy 115 `tickCycle1` wynosi już 311, lecz `timerCycle1` nadal
+112, IRQST=`FF`, I=0. Obsługa zdarzenia przy 124 zgłasza właśnie ten stary
+termin 112. Odczytowa instrumentacja zachowała bitowo całe PCM i ślad
+zapisów względem wcześniejszego przechwycenia. To dowód zachowania
+ASAP w tym miejscu, nie dowód prawidłowej reakcji CPU Sauti lub sprzętu;
+liczą się też faza początkowa i moment próbkowania IRQ przez CPU.
+
+## Kontrolowana próba trzech modeli
+
+Niezależna mała próba rozdziela powyższą diagnozę od nieznanej fazy
+rzeczywistego początku. Korzysta wyłącznie z inicjalizacji modeli i legalnych
+zapisów rejestrów; wewnętrzny stan ASAP jest tylko odczytywany do raportu.
+Nie wykonuje CPU, schedulera ani muzyki.
+
+Oś czasu w zegarach POKEY:
+
+- 0: SKCTL=0; przez 64 zegary trwa inicjalizacja.
+- 64: AUDCTL=0, wszystkie AUDF=7/AUDC=0, SKCTL=3, STIMER.
+- 100: AUDCTL=`40`, `50` lub `28`; AUDF1/3=31, AUDF2/4=0,
+  wszystkie AUDC=`AF`, STIMER.
+- 300: IRQEN włącza odpowiednio timer 1, 2 lub 4.
+- 301: wariant powtarza STIMER; kontrola pomija ten dodatkowy zapis.
+- 0..450: odczyt IRQST po każdym zegarze i zapisie; Sauti używa jawnego
+  fizycznego STIMER. Zebrano też pierwszą asercję pinów Sauti/C012294.
+
+| Timer | Pierwsze IRQST/pin Sauti i C012294: kontrola / ponowny STIMER | Pierwsze IRQST ASAP: kontrola / ponowny STIMER |
+| --- | --- | --- |
+| 1 | 314 / 340 | 310 / 310 |
+| 2 | 332 / 343 | 328 / 328 |
+| 4 | 332 / 343 | 328 / 328 |
+
+Wyniki są takie same w jednostkach zegarowych dla PAL i NTSC: 12
+konfiguracji, bez różnic IRQST między Sauti i C012294. ASAP zachowuje
+zaplanowane `timerCycle` przed/po ponownym STIMER: 310 dla timera 1
+oraz 328 dla 2/4. Jego `PokeyChannel_DoStimer` zmienia `tickCycle`
+i wyjście, a nie osobny termin IRQ w `timerCycle`.
+
+To konkretny kontrprzykład dla traktowania ASAP jako wzorca tego
+zachowania. Nie przypisuje wszystkich rozbieżności rzeczywistych SAP
+jednej przyczynie: natywna próba CPU ma inne początki i także domyślny
+profil STIMER. Potrzebne jest dalsze niezależne sprawdzenie CPU/schedulera,
+magistrali, fazy INIT i odbioru IRQ. Nie dodano korekty fazy, gain ani zegara.
+C012294 jest niezależnym modelem emulatora, nie nowym pomiarem sprzętu.
+
+## Niezależna obserwacja IRQ w działającej maszynie
+
+Nowa opcjonalna sonda `tests/probe_atari8_sap_irq_reference.c` uruchamia
+natywny CPU/scheduler i równolegle podaje jego rzeczywiste zapisy do C012294.
+Wzorzec jest tylko obserwatorem: nie steruje CPU Sauti ani jego stanem.
+Porównanie zaczyna się na granicach instrukcji od pierwszego STIMER
+wykonanego przez program plus cztery zegary. Wcześniejsza faza pozostaje
+niezweryfikowana; nie dodano sztucznego prefiksu do utworu.
+
+Digital Trash, wejście 0, mono PAL/48 kHz, service-stack, 50 interwałów:
+
+| Profil Sauti | Punkty kontrolne | Różnice IRQST | Różnice pinu POKEY | Różnice wejścia IRQ CPU |
+| --- | ---: | ---: | ---: | ---: |
+| legacy, domyślny STIMER | 520128 | 11118 | 11118 | 11118 |
+| jawny fizyczny STIMER | 520128 | 0 | 0 | 0 |
+
+Każdy profil obejmuje 36295 zapisów; pierwszy STIMER przypada w zegarze 115.
+Wartości `first_*_irq_boundary` w JSON są pierwszymi obserwacjami między
+instrukcjami, nie dokładnymi zegarami asercji. Domyślne wykonanie kończy
+sondę kodem 1 z powodu różnic, a fizyczne kodem 0; oba odtwarzają zadane
+okno bez błędu dekodowania. Wynik potwierdzono ponownie w trwałej sondzie
+z ASan/UBSan i jądrem DAC NASM.
+
+Sonda obecnie obsługuje mono SAP-D, wejście 0, istniejący model D z/bez
+PLAYER i jawne profile `legacy`/`physical`. Trzynaście kontroli odrzuca
+błędne argumenty, inny typ SAP, żądania IRQ innych niż timery oraz puste
+dowody: brak STIMER, brak włączonego timera lub brak zaobserwowanego IRQ.
+Kontrola zmieniająca tylko pierwsze porównanie wejścia IRQ CPU daje jeden
+błąd CPU przy zerowych błędach IRQST/pinu, co sprawdza trzeci czujnik.
+
+To nie jest drugi emulator CPU: nie dowodzi poprawności każdej instrukcji,
+momentu próbkowania/latencji IRQ ani dowolnego stanu początkowego układu.
+Próba 50 interwałów nie obejmuje pełnego TIME 53,70 s. Inne podutwory,
+NTSC i zgodność PCM pozostają osobne.
+Wskazuje konkretną lukę domyślnego profilu dla tego okna i zgodność
+istniejącego profilu fizycznego z niezależnym urządzeniem. Przeniesienie
+fizycznego STIMER do domyślnego odtwarzania wymaga szerszego odbioru.
+
+### Pełne okno TIME Digital Trash
+
+Osobny przebieg obu profili objął całe źródłowe TIME 53,70 s LOOP:
+2679 interwałów PAL, po zaokrągleniu i dodaniu jednego interwału fazy.
+Sonda raportuje rzeczywisty zegar, przebieg maszyny i liczbę wygenerowanych
+ramek, zamiast wnioskować o czasie z samego kodu wyjścia.
+
+| Profil | Punkty kontrolne IRQ | Zapisy | Różnice każdej z trzech kategorii |
+| --- | ---: | ---: | ---: |
+| legacy | 27870062 | 1944627 | 596795 |
+| physical | 27870062 | 1944627 | 0 |
+
+Każdy przebieg wykonał 95286672 zegary przy 1773447 Hz i wygenerował
+2579022 ramki wewnętrznego PCM; wymagane minimum TIME wynosiło
+95234104 zegary i 2577600 ramek. Nie eksportowano kolejnego dużego pliku
+audio. To pełny odbiór wymienionych obserwacji IRQ w tym oknie, wykonany
+w O2 bez sanitizerów. PCM nie był porównywany z niezależnym rendererem.
+LOOP i osiągnięcie TIME nie oznaczają naturalnego EOF. Legacy pozostaje
+niezgodne ze wzorcem urządzenia; wynik nie został zamieniony w zaliczenie.
+
+## Trwała regresja i odtwarzanie
+
+`tests/test_atari8_pokey_stimer_irq.c` ma stałe terminy uzyskane z C012294
+oraz 5412 dokładnych obserwacji IRQST/pinu w opisanych 12 konfiguracjach.
+Jest włączony do samowystarczalnej bramki zegara POKEY, która zakończyła
+się kodem 0 z ASan/UBSan na zamrożonych źródłach. Zmieniona kopia
+rdzenia ignorująca STIMER przy uzbrojonym IRQ jest odrzucana przez ten test.
+
+`tests/asap_stimer_irq_bridge.inc` jest własnym, opcjonalnym dodatkiem
+do zewnętrznej kopii ASAP; nie wchodzi do biblioteki. Przykład przygotowania
+programu porównawczego (ścieżki zewnętrzne należy podać jawnie):
+
+```sh
+cat /external/asap/asap.c tests/asap_stimer_irq_bridge.inc > /tmp/asap-stimer-models.c
+cc -std=c11 -D_POSIX_C_SOURCE=200809L -O2 \
+  -I/external/asap -I/external/c012294 -Isrc/decoders/retro/atari8 \
+  /tmp/asap-stimer-models.c /external/c012294/c012294.c \
+  src/decoders/retro/atari8/atari8_pokey.c -lm -o /tmp/asap-stimer-models
+/tmp/asap-stimer-models
+```
+
+Sondę rzeczywistego CPU można zbudować bez zmiany biblioteki:
+
+```sh
+cc -std=c11 -O2 -I/external/c012294 \
+  tests/probe_atari8_sap_irq_reference.c /external/c012294/c012294.c \
+  src/decoders/retro/atari8/atari8_cpu.c \
+  src/decoders/retro/atari8/atari8_machine.c \
+  src/decoders/retro/atari8/atari8_core.c \
+  src/decoders/retro/atari8/atari8_pokey.c \
+  src/decoders/retro/atari8/atari8_pcm.c \
+  src/decoders/retro/atari8/atari8_sapb.c \
+  src/decoders/retro/atari8/atari8_sapb_stream.c \
+  src/decoders/retro/atari8/atari8_sap_stream.c \
+  src/decoders/retro/atari8/atari8_sapr.c -lm -o /tmp/sap-irq-reference
+/tmp/sap-irq-reference /external/Digital_Trash.sap 50 physical
+/tmp/sap-irq-reference /external/Digital_Trash.sap 2679 physical
+```
+
+ASAP ma SHA-256 `08a7227cfd8d35ae2d508bde26b193049f54519838630071c389761d5863ab72`;
+C012294 korzysta z istniejącego przypięcia
+`tests/atari8_pokey_reference_sources.json`. W odbiorze początkowa
+kompilacja ASAP bez wymaganego makra POSIX nie przeszła; poprawiono
+konfigurację, zachowując obcy kod.
+
+Pełna próba trzech modeli z UBSan zakończyła się błędem w niezmienionym
+konstruktorze ASAP: przesunięcie ujemnej wartości `-32` w tablicy sinc.
+Pozostaje niepowodzeniem tego przebiegu. Końcowy build używa dla obcego
+ASAP i dodatku tylko ASan, a dla osobnych obiektów Sauti i C012294
+ASan/UBSan; przeszedł bez zmiany obcego źródła. Trwały test Sauti i jego
+kontrola negatywna także używają ASan/UBSan. LSan był wyłączony.
+Nie jest to pełny odbiór UBSan zewnętrznego ASAP. Nie powtarzano bramek
+pięciu rodzin, ponieważ zmiany obejmują testy i dokumentację.
+
+Dowody: `build/sap-native-irq-chronology/` — zamrożone źródła, trzy
+początkowe ślady, pięć wariantów i `verified-diagnostic.json`;
+`build/sap-stimer-irq-model-audit/` — `pilot.json`, `models-v2-failed.json`,
+`models-v3.json`, CSV, `unit.json`, `negative-unit.json`,
+`digital-trash-readonly/verified.json`, `permanent-witness-v2.json`,
+`witness-controls-v2/verified.json`, `witness-negative-v2-verified.json`,
+`full-time-witness-snapshot.json`, `full-time-*-exit.json`,
+`clock-exit.json`, `verified.json` oraz logi. Starsze potwierdzenia krótkiej
+sondy zachowano osobno; końcowy v2 dodaje mierzalny zakres czasu do JSON.
+Muzyka, jej ślady, PCM i obce źródła pozostają poza Git. Zgodność całego
+CPU/PCM i pełny cel pięciu rodzin pozostają otwarte.

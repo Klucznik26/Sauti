@@ -3,6 +3,12 @@
 Stan: 2026-12-20, produkcyjny rdzeń POKEY v48, baza `aa358f34`.
 Rozszerzono opcjonalną sondę porównawczą; kod dekoderów pozostaje bez zmian.
 
+Późniejsza [diagnoza rzeczywistego CPU i STIMER](ATARI8_SAP_IRQ_CHRONOLOGY.md)
+zawiera niezależną obserwację IRQ w działającym SAP-D. W Digital Trash
+ujawniła różnice domyślnego legacy oraz zgodność jawnego fizycznego STIMER
+w badanym oknie. Poniższe odtwarzanie śladów nadal ma własny, kontrolowany
+początek; nie jest zamiennikiem tamtego testu CPU.
+
 ## Co sprawdzono
 
 Poprzednie siedem śladów RMT/SAP-D miało wyłączone IRQEN. Zgodność ich

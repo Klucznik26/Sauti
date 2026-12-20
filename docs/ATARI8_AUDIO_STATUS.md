@@ -1,5 +1,15 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-20: [diagnoza IRQ/STIMER i rzeczywistego CPU SAP](ATARI8_SAP_IRQ_CHRONOLOGY.md)
+rozdziela zachowanie ASAP od niezależnego C012294. Trwała regresja obejmuje
+12 konfiguracji i 5412 obserwacji; pełna samowystarczalna bramka zegara
+przeszła ASan/UBSan. W rzeczywistym Digital Trash próba 50 interwałów ma 520128 obserwacji
+z ASan/UBSan. Osobne pełne TIME 53,70 s w O2 daje 27870062 granice
+instrukcji: zero różnic IRQST/pinu/wejścia CPU w jawnym profilu fizycznym
+i 596795 w domyślnym legacy. Sonda potwierdza konkretną lukę profilu;
+domyślnego odtwarzania nie zmieniono.
+Zgodność całego CPU, początku, PCM i pozostałych utworów nadal jest otwarta.
+
 2026-12-20: [aktywne IRQ w rzeczywistych SAP](ATARI8_SAP_ACTIVE_TIMER_IRQ.md)
 przeszły niezależne porównanie z C012294: timery 1/2/4, 58440 zapisów,
 5370771 zegarów i 14790 asercji. Rozszerzona sonda sprawdza pin IRQ
