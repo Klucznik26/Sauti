@@ -47,6 +47,22 @@ static void scalable_channel_head(Bits *b, int tns) {
     }
     put(b, 1, 0);
 }
+/* Long-window tns_data(): one filter, 3-bit coefficients, upward, uncompressed.
+ * length 49 reaches band 0 at 44100 (49 scalefactor bands). */
+static void tns_long(Bits *b, unsigned length, unsigned coef) {
+    put(b, 2, 1);
+    put(b, 1, 0);
+    put(b, 6, length);
+    put(b, 5, 1);
+    put(b, 1, 0);
+    put(b, 1, 0);
+    put(b, 3, coef);
+}
+static void head_tns(Bits *b, int on, unsigned length, unsigned coef) {
+    put(b, 1, on ? 1u : 0u);
+    if (on) tns_long(b, length, coef);
+    put(b, 1, 0);
+}
 static void scalable_body(Bits *b, unsigned sequence, unsigned quads, unsigned gain) {
     put(b, 8, gain);
     side_and_spectrum(b, sequence, quads);
@@ -605,35 +621,578 @@ static void mono_layers(void) {
     assert(sauti_aac_scalable_decode_layers(&st, au, len, 2, &cfg, sentinel, &why) == -1);
     assert(why == SAUTI_AAC_SCALABLE_UNSUPPORTED);
     assert(memcmp(&st, &saved, sizeof st) == 0 && all18(sentinel, 1024));
-    /* Stereo still decodes as one layer, and a second stereo layer stays out. */
-    {
-        SautiAacScalableState stereo_st;
-        Bits stereo = {0};
-        float pcm[2048];
-        const uint8_t *pair[2];
-        size_t pair_len[2];
-        cfg.channels = 2;
-        window_bits(&stereo, 0, 0, 0);
-        put(&stereo, 2, 0);
-        scalable_channel_head(&stereo, 0);
-        scalable_channel_head(&stereo, 0);
-        scalable_body(&stereo, 0, 0, 0);
-        scalable_body(&stereo, 0, 0, 0);
-        assert(sauti_aac_scalable_init(&stereo_st, 2, 4, 0));
-        pair[0] = stereo.bytes;
-        pair[1] = stereo.bytes;
-        pair_len[0] = nbytes(&stereo);
-        pair_len[1] = nbytes(&stereo);
-        fill18(pcm, 2048);
-        saved = stereo_st;
-        assert(sauti_aac_scalable_decode_layers(&stereo_st, pair, pair_len, 2, &cfg, pcm, &why) == -1);
-        assert(why == SAUTI_AAC_SCALABLE_UNSUPPORTED);
-        assert(memcmp(&stereo_st, &saved, sizeof stereo_st) == 0 && all18(pcm, 2048));
-        assert(sauti_aac_scalable_decode_layers(&stereo_st, pair, pair_len, 1, &cfg, pcm, &why) == 1);
-    }
     assert(sauti_aac_scalable_init(&st, 1, 4, 0));
     assert(sauti_aac_scalable_decode_layers(&st, au, len, 0, &cfg, sentinel, &why) == 0);
     assert(sauti_aac_scalable_decode_layers(&st, au, len, 9, &cfg, sentinel, &why) == 0);
+}
+static void add_pcm(float *dst, const float *a, const float *b, unsigned n) {
+    for (unsigned i = 0; i < n; i++) dst[i] = a[i] + b[i];
+}
+static void split_body(Bits *b, unsigned gain) {
+    put(b, 8, gain);
+    put(b, 4, 0);
+    put(b, 5, 1);
+    put(b, 4, 1);
+    put(b, 5, 1);
+    codeword(b, 0, 60);
+    codeword(b, 1, 0);
+}
+/* AAC-Only-S. Spectra add first. One mid/side then uses the cumulative mask.
+ * Table 4.54 transmits bits only from the previous stereo layer's max_sfb. */
+static void stereo_layers(void) {
+    SautiAacScalableConfig cfg;
+    SautiAacScalableState st, left, right, saved;
+    SautiAacScalableReason why = SAUTI_AAC_SCALABLE_OK;
+    Bits base = {0}, ext = {0};
+    const uint8_t *au[8];
+    size_t len[8];
+    float got[2048], one[2048], sum[2048], sentinel[2048];
+    cfg.rate_index = 4;
+    cfg.channels = 2;
+    cfg.bits = 0;
+    /* Same max_sfb. Mask 2 on the extension covers no new band, so the base
+     * mask stands. Identical coefficients make the sum twice the base, and
+     * the channels stay equal. */
+    window_bits(&base, 0, 1, 0);
+    put(&base, 2, 0);
+    scalable_channel_head(&base, 0);
+    scalable_channel_head(&base, 0);
+    scalable_body(&base, 0, 1, 100);
+    scalable_body(&base, 0, 1, 100);
+    put(&ext, 6, 1);
+    put(&ext, 2, 2);
+    scalable_body(&ext, 0, 1, 100);
+    scalable_body(&ext, 0, 1, 100);
+    au[0] = base.bytes;
+    au[1] = ext.bytes;
+    len[0] = nbytes(&base);
+    len[1] = nbytes(&ext);
+    assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+    assert(sauti_aac_scalable_init(&left, 2, 4, 0));
+    for (unsigned frame = 0; frame < 2u; frame++) {
+        assert(sauti_aac_scalable_decode_layers(&st, au, len, 2, &cfg, got, &why) == 1);
+        assert(sauti_aac_scalable_decode(&left, base.bytes, len[0], &cfg, one, &why) == 1);
+        for (unsigned i = 0; i < 2048u; i++) sum[i] = one[i] * 2.0f;
+        assert(near_pcm(got, sum, 2048));
+        assert(memcmp(got, got + 1024, 1024u * sizeof(float)) == 0);
+        assert(any_nonzero(got, 2048));
+    }
+    /* max_sfb 2 and mask 2 mark only the new band. Band 0 stays independent. */
+    {
+        Bits hi = {0}, hi_main = {0};
+        float fa[2048], fb[2048], want[2048];
+        put(&hi, 6, 2);
+        put(&hi, 2, 2);
+        split_body(&hi, 80);
+        split_body(&hi, 80);
+        window_bits(&hi_main, 0, 2, 0);
+        put(&hi_main, 2, 1);
+        put(&hi_main, 1, 0);
+        put(&hi_main, 1, 1);
+        scalable_channel_head(&hi_main, 0);
+        scalable_channel_head(&hi_main, 0);
+        split_body(&hi_main, 80);
+        split_body(&hi_main, 80);
+        au[0] = base.bytes;
+        au[1] = hi.bytes;
+        len[0] = nbytes(&base);
+        len[1] = nbytes(&hi);
+        assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+        assert(sauti_aac_scalable_init(&left, 2, 4, 0));
+        assert(sauti_aac_scalable_init(&right, 2, 4, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            assert(sauti_aac_scalable_decode_layers(&st, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&left, base.bytes, len[0], &cfg, fa, &why) == 1);
+            assert(sauti_aac_scalable_decode(&right, hi_main.bytes, nbytes(&hi_main), &cfg, fb, &why) == 1);
+            add_pcm(want, fa, fb, 2048);
+            assert(near_pcm(got, want, 2048));
+            assert(memcmp(got, got + 1024, 1024u * sizeof(float)) != 0);
+        }
+        /* Mask 1 transmits that single new band. One extra bit would desynchronise the body. */
+        {
+            Bits bit = {0};
+            float mask2[2048], again[2048];
+            put(&bit, 6, 2);
+            put(&bit, 2, 1);
+            put(&bit, 1, 1);
+            split_body(&bit, 80);
+            split_body(&bit, 80);
+            au[1] = hi.bytes;
+            len[1] = nbytes(&hi);
+            assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+            assert(sauti_aac_scalable_decode_layers(&st, au, len, 2, &cfg, mask2, &why) == 1);
+            au[1] = bit.bytes;
+            len[1] = nbytes(&bit);
+            assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+            assert(sauti_aac_scalable_decode_layers(&st, au, len, 2, &cfg, again, &why) == 1);
+            assert(near_pcm(again, mask2, 2048));
+        }
+    }
+    /* A silent extension, including one with TNS on the main layer, keeps the one-layer PCM. */
+    {
+        Bits tone = {0}, silent = {0};
+        put(&silent, 6, 0);
+        put(&silent, 2, 0);
+        scalable_body(&silent, 0, 0, 0);
+        scalable_body(&silent, 0, 0, 0);
+        window_bits(&tone, 0, 1, 0);
+        put(&tone, 2, 0);
+        scalable_channel_head(&tone, 1);
+        scalable_channel_head(&tone, 1);
+        scalable_body(&tone, 0, 1, 100);
+        scalable_body(&tone, 0, 1, 70);
+        au[0] = tone.bytes;
+        au[1] = silent.bytes;
+        len[0] = nbytes(&tone);
+        len[1] = nbytes(&silent);
+        assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+        assert(sauti_aac_scalable_init(&left, 2, 4, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            assert(sauti_aac_scalable_decode_layers(&st, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&left, tone.bytes, len[0], &cfg, one, &why) == 1);
+            assert(memcmp(got, one, sizeof got) == 0);
+            assert(any_nonzero(got, 2048));
+        }
+    }
+    /* Eight copies of one independent stereo tone. */
+    {
+        Bits many[8];
+        memset(many, 0, sizeof many);
+        many[0] = base;
+        au[0] = many[0].bytes;
+        len[0] = nbytes(&many[0]);
+        for (unsigned i = 1; i < 8u; i++) {
+            put(&many[i], 6, 1);
+            put(&many[i], 2, 0);
+            scalable_body(&many[i], 0, 1, 100);
+            scalable_body(&many[i], 0, 1, 100);
+            au[i] = many[i].bytes;
+            len[i] = nbytes(&many[i]);
+        }
+        assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+        assert(sauti_aac_scalable_decode_layers(&st, au, len, 8, &cfg, got, &why) == 1);
+    }
+    assert(sauti_aac_scalable_init(&left, 2, 4, 0));
+    assert(sauti_aac_scalable_decode(&left, base.bytes, nbytes(&base), &cfg, one, &why) == 1);
+    for (unsigned i = 0; i < 2048u; i++) sum[i] = one[i] * 8.0f;
+    assert(near_pcm(got, sum, 2048));
+    /* Short windows, two gains, mask 0, two frames. */
+    {
+        Bits a = {0}, b = {0}, bext = {0};
+        float fa[2048], fb[2048], combo[2048], want[2048];
+        window_bits(&a, 2, 1, 0x7f);
+        put(&a, 2, 0);
+        scalable_channel_head(&a, 0);
+        scalable_channel_head(&a, 0);
+        scalable_body(&a, 2, 8, 100);
+        scalable_body(&a, 2, 8, 100);
+        window_bits(&b, 2, 1, 0x7f);
+        put(&b, 2, 0);
+        scalable_channel_head(&b, 0);
+        scalable_channel_head(&b, 0);
+        scalable_body(&b, 2, 8, 70);
+        scalable_body(&b, 2, 8, 70);
+        put(&bext, 4, 1);
+        put(&bext, 2, 0);
+        scalable_body(&bext, 2, 8, 70);
+        scalable_body(&bext, 2, 8, 70);
+        au[0] = a.bytes;
+        au[1] = bext.bytes;
+        len[0] = nbytes(&a);
+        len[1] = nbytes(&bext);
+        assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+        assert(sauti_aac_scalable_init(&left, 2, 4, 0));
+        assert(sauti_aac_scalable_init(&right, 2, 4, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            assert(sauti_aac_scalable_decode_layers(&st, au, len, 2, &cfg, combo, &why) == 1);
+            assert(sauti_aac_scalable_decode(&left, a.bytes, len[0], &cfg, fa, &why) == 1);
+            assert(sauti_aac_scalable_decode(&right, b.bytes, nbytes(&b), &cfg, fb, &why) == 1);
+            add_pcm(want, fa, fb, 2048);
+            assert(near_pcm(combo, want, 2048));
+            assert(any_nonzero(combo, 2048));
+        }
+    }
+    /* A cut main header is truncated. One extension byte holds max_sfb and the
+     * mask, then runs out in the channel body. */
+    au[0] = base.bytes;
+    au[1] = ext.bytes;
+    len[0] = 1;
+    len[1] = nbytes(&ext);
+    assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+    saved = st;
+    fill18(sentinel, 2048);
+    assert(sauti_aac_scalable_decode_layers(&st, au, len, 2, &cfg, sentinel, &why) == 0);
+    assert(why == SAUTI_AAC_SCALABLE_TRUNCATED);
+    assert(memcmp(&st, &saved, sizeof st) == 0 && all18(sentinel, 2048));
+    au[0] = base.bytes;
+    len[0] = nbytes(&base);
+    len[1] = 1;
+    fill18(sentinel, 2048);
+    assert(sauti_aac_scalable_decode_layers(&st, au, len, 2, &cfg, sentinel, &why) == 0);
+    assert(why == SAUTI_AAC_SCALABLE_BAD);
+    assert(memcmp(&st, &saved, sizeof st) == 0 && all18(sentinel, 2048));
+    {
+        Bits bad = {0};
+        put(&bad, 6, 0);
+        put(&bad, 2, 3);
+        au[1] = bad.bytes;
+        len[1] = nbytes(&bad);
+        fill18(sentinel, 2048);
+        assert(sauti_aac_scalable_decode_layers(&st, au, len, 2, &cfg, sentinel, &why) == 0);
+        assert(why == SAUTI_AAC_SCALABLE_BAD);
+        assert(memcmp(&st, &saved, sizeof st) == 0 && all18(sentinel, 2048));
+    }
+    /* PNS on a stereo extension is not a legal sum. */
+    {
+        Bits pns = {0};
+        put(&pns, 6, 1);
+        put(&pns, 2, 0);
+        put(&pns, 8, 100);
+        put(&pns, 4, 13);
+        put(&pns, 5, 1);
+        put(&pns, 9, 256);
+        au[1] = pns.bytes;
+        len[1] = nbytes(&pns);
+        fill18(sentinel, 2048);
+        assert(sauti_aac_scalable_decode_layers(&st, au, len, 2, &cfg, sentinel, &why) == -1);
+        assert(why == SAUTI_AAC_SCALABLE_UNSUPPORTED);
+        assert(memcmp(&st, &saved, sizeof st) == 0 && all18(sentinel, 2048));
+    }
+}
+static void add_mono(float *dst, const float *stereo, const float *mono, float gain) {
+    for (unsigned i = 0; i < 1024u; i++) {
+        dst[i] = stereo[i] + gain * mono[i];
+        dst[1024u + i] = stereo[1024u + i] + gain * mono[i];
+    }
+}
+/* AAC-Only-M/S. diff_control_lr == 0 adds 2*M. An M/S band adds M into the mid. */
+static void fss_layers(void) {
+    SautiAacScalableConfig cfg, mono_cfg;
+    SautiAacScalableState st, alone, side, saved;
+    SautiAacScalableReason why = SAUTI_AAC_SCALABLE_OK;
+    Bits base = {0}, add = {0}, keep = {0}, ms = {0}, as_main = {0}, as_ms = {0};
+    const uint8_t *au[8];
+    size_t len[8];
+    float got[2048], one[2048], mono[1024], want[2048], sentinel[2048];
+    cfg.rate_index = 4;
+    cfg.channels = 2;
+    cfg.bits = 0;
+    mono_cfg.rate_index = 4;
+    mono_cfg.channels = 1;
+    mono_cfg.bits = 0;
+    window_bits(&base, 0, 1, 0);
+    scalable_channel_head(&base, 0);
+    scalable_body(&base, 0, 1, 100);
+    /* Mask 0, one new band. Left bit 0 adds 2*M. Right bit 1 leaves R. */
+    put(&add, 6, 1);
+    put(&add, 2, 0);
+    put(&add, 1, 0);
+    put(&add, 1, 0);
+    put(&add, 1, 0);
+    put(&add, 1, 1);
+    scalable_body(&add, 0, 1, 100);
+    scalable_body(&add, 0, 1, 100);
+    put(&keep, 6, 1);
+    put(&keep, 2, 0);
+    put(&keep, 1, 0);
+    put(&keep, 1, 0);
+    put(&keep, 1, 1);
+    put(&keep, 1, 1);
+    scalable_body(&keep, 0, 1, 100);
+    scalable_body(&keep, 0, 1, 100);
+    put(&ms, 6, 1);
+    put(&ms, 2, 2);
+    put(&ms, 1, 0);
+    put(&ms, 1, 0);
+    scalable_body(&ms, 0, 1, 100);
+    scalable_body(&ms, 0, 1, 70);
+    window_bits(&as_main, 0, 1, 0);
+    put(&as_main, 2, 0);
+    scalable_channel_head(&as_main, 0);
+    scalable_channel_head(&as_main, 0);
+    scalable_body(&as_main, 0, 1, 100);
+    scalable_body(&as_main, 0, 1, 100);
+    window_bits(&as_ms, 0, 1, 0);
+    put(&as_ms, 2, 2);
+    scalable_channel_head(&as_ms, 0);
+    scalable_channel_head(&as_ms, 0);
+    scalable_body(&as_ms, 0, 1, 100);
+    scalable_body(&as_ms, 0, 1, 70);
+    au[0] = base.bytes;
+    au[1] = add.bytes;
+    len[0] = nbytes(&base);
+    len[1] = nbytes(&add);
+    assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+    assert(sauti_aac_scalable_init(&alone, 2, 4, 0));
+    assert(sauti_aac_scalable_init(&side, 1, 4, 0));
+    for (unsigned frame = 0; frame < 2u; frame++) {
+        assert(sauti_aac_scalable_decode_fss(&st, au, len, 2, 1, &cfg, got, &why) == 1);
+        assert(sauti_aac_scalable_decode(&alone, as_main.bytes, nbytes(&as_main), &cfg, one, &why) == 1);
+        assert(sauti_aac_scalable_decode(&side, base.bytes, len[0], &mono_cfg, mono, &why) == 1);
+        add_mono(want, one, mono, 2.0f);
+        want[1024] = one[1024];
+        for (unsigned i = 0; i < 1024u; i++) want[1024u + i] = one[1024u + i];
+        assert(near_pcm(got, want, 2048));
+        assert(memcmp(got, got + 1024, 1024u * sizeof(float)) != 0);
+        assert(any_nonzero(got, 2048));
+    }
+    /* Both bits 1: the mono spectrum is not added, so the PCM matches the stereo layer alone. */
+    au[1] = keep.bytes;
+    len[1] = nbytes(&keep);
+    assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+    assert(sauti_aac_scalable_init(&alone, 2, 4, 0));
+    for (unsigned frame = 0; frame < 2u; frame++) {
+        assert(sauti_aac_scalable_decode_fss(&st, au, len, 2, 1, &cfg, got, &why) == 1);
+        assert(sauti_aac_scalable_decode(&alone, as_main.bytes, nbytes(&as_main), &cfg, one, &why) == 1);
+        assert(memcmp(got, one, sizeof got) == 0);
+    }
+    /* Mask 2 marks the only band, so no diff bit is read. M is added into the mid. */
+    au[1] = ms.bytes;
+    len[1] = nbytes(&ms);
+    assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+    assert(sauti_aac_scalable_init(&alone, 2, 4, 0));
+    assert(sauti_aac_scalable_init(&side, 1, 4, 0));
+    for (unsigned frame = 0; frame < 2u; frame++) {
+        assert(sauti_aac_scalable_decode_fss(&st, au, len, 2, 1, &cfg, got, &why) == 1);
+        assert(sauti_aac_scalable_decode(&alone, as_ms.bytes, nbytes(&as_ms), &cfg, one, &why) == 1);
+        assert(sauti_aac_scalable_decode(&side, base.bytes, len[0], &mono_cfg, mono, &why) == 1);
+        add_mono(want, one, mono, 1.0f);
+        assert(near_pcm(got, want, 2048));
+        assert(memcmp(got, got + 1024, 1024u * sizeof(float)) != 0);
+    }
+    /* Short windows. Every diff bit is 0, so each window adds 2*M in band 0. */
+    {
+        Bits a = {0}, b = {0}, main = {0};
+        float fa[2048], fm[1024];
+        window_bits(&a, 2, 1, 0x7f);
+        scalable_channel_head(&a, 0);
+        scalable_body(&a, 2, 8, 100);
+        put(&b, 4, 1);
+        put(&b, 2, 0);
+        put(&b, 1, 0);
+        put(&b, 1, 0);
+        for (unsigned i = 0; i < 16u; i++) put(&b, 1, 0);
+        scalable_body(&b, 2, 8, 70);
+        scalable_body(&b, 2, 8, 70);
+        window_bits(&main, 2, 1, 0x7f);
+        put(&main, 2, 0);
+        scalable_channel_head(&main, 0);
+        scalable_channel_head(&main, 0);
+        scalable_body(&main, 2, 8, 70);
+        scalable_body(&main, 2, 8, 70);
+        au[0] = a.bytes;
+        au[1] = b.bytes;
+        len[0] = nbytes(&a);
+        len[1] = nbytes(&b);
+        assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+        assert(sauti_aac_scalable_init(&alone, 2, 4, 0));
+        assert(sauti_aac_scalable_init(&side, 1, 4, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            assert(sauti_aac_scalable_decode_fss(&st, au, len, 2, 1, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&alone, main.bytes, nbytes(&main), &cfg, fa, &why) == 1);
+            assert(sauti_aac_scalable_decode(&side, a.bytes, len[0], &mono_cfg, fm, &why) == 1);
+            add_mono(want, fa, fm, 2.0f);
+            assert(near_pcm(got, want, 2048));
+            assert(any_nonzero(got, 2048));
+        }
+    }
+    au[0] = base.bytes;
+    au[1] = add.bytes;
+    len[0] = nbytes(&base);
+    len[1] = 1;
+    assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+    saved = st;
+    fill18(sentinel, 2048);
+    assert(sauti_aac_scalable_decode_fss(&st, au, len, 2, 1, &cfg, sentinel, &why) == 0);
+    assert(why == SAUTI_AAC_SCALABLE_TRUNCATED);
+    assert(memcmp(&st, &saved, sizeof st) == 0 && all18(sentinel, 2048));
+    {
+        Bits tns = {0};
+        put(&tns, 6, 1);
+        put(&tns, 2, 0);
+        put(&tns, 1, 1);
+        put(&tns, 2, 1);
+        au[1] = tns.bytes;
+        len[1] = nbytes(&tns);
+        fill18(sentinel, 2048);
+        assert(sauti_aac_scalable_decode_fss(&st, au, len, 2, 1, &cfg, sentinel, &why) == 0);
+        assert(why == SAUTI_AAC_SCALABLE_TRUNCATED);
+        assert(memcmp(&st, &saved, sizeof st) == 0 && all18(sentinel, 2048));
+    }
+    {
+        Bits pns = {0};
+        put(&pns, 6, 1);
+        put(&pns, 2, 0);
+        put(&pns, 1, 0);
+        put(&pns, 1, 0);
+        put(&pns, 1, 1);
+        put(&pns, 1, 1);
+        put(&pns, 8, 100);
+        put(&pns, 4, 13);
+        put(&pns, 5, 1);
+        put(&pns, 9, 256);
+        au[1] = pns.bytes;
+        len[1] = nbytes(&pns);
+        fill18(sentinel, 2048);
+        assert(sauti_aac_scalable_decode_fss(&st, au, len, 2, 1, &cfg, sentinel, &why) == -1);
+        assert(why == SAUTI_AAC_SCALABLE_UNSUPPORTED);
+        assert(memcmp(&st, &saved, sizeof st) == 0 && all18(sentinel, 2048));
+    }
+    fill18(sentinel, 2048);
+    assert(sauti_aac_scalable_decode_fss(&st, au, len, 2, 0, &cfg, sentinel, &why) == 0);
+    assert(sauti_aac_scalable_decode_fss(&st, au, len, 2, 2, &cfg, sentinel, &why) == 0);
+    assert(memcmp(&st, &saved, sizeof st) == 0 && all18(sentinel, 2048));
+}
+/* Table 4.104. Diff bits stay 1, so the mono spectrum is not added and the
+ * PCM is the stereo layer after serial TNS. A length of 49 reaches band 0. */
+static void fss_tns(void) {
+    SautiAacScalableConfig cfg;
+    SautiAacScalableState st, alone, saved;
+    SautiAacScalableReason why = SAUTI_AAC_SCALABLE_OK;
+    const uint8_t *au[2];
+    size_t len[2];
+    float got[2048], one[2048], plain[2048], sentinel[2048];
+    cfg.rate_index = 4;
+    cfg.channels = 2;
+    cfg.bits = 0;
+    /* Mono filter on both outputs. */
+    {
+        Bits base = {0}, ext = {0}, ref = {0}, bare = {0};
+        window_bits(&base, 0, 1, 0);
+        head_tns(&base, 1, 49, 2);
+        scalable_body(&base, 0, 1, 100);
+        put(&ext, 6, 1);
+        put(&ext, 2, 0);
+        put(&ext, 1, 0);
+        put(&ext, 1, 0);
+        put(&ext, 1, 1);
+        put(&ext, 1, 1);
+        scalable_body(&ext, 0, 1, 100);
+        scalable_body(&ext, 0, 1, 100);
+        window_bits(&ref, 0, 1, 0);
+        put(&ref, 2, 0);
+        head_tns(&ref, 1, 49, 2);
+        head_tns(&ref, 1, 49, 2);
+        scalable_body(&ref, 0, 1, 100);
+        scalable_body(&ref, 0, 1, 100);
+        window_bits(&bare, 0, 1, 0);
+        put(&bare, 2, 0);
+        scalable_channel_head(&bare, 0);
+        scalable_channel_head(&bare, 0);
+        scalable_body(&bare, 0, 1, 100);
+        scalable_body(&bare, 0, 1, 100);
+        au[0] = base.bytes;
+        au[1] = ext.bytes;
+        len[0] = nbytes(&base);
+        len[1] = nbytes(&ext);
+        assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+        assert(sauti_aac_scalable_init(&alone, 2, 4, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            assert(sauti_aac_scalable_decode_fss(&st, au, len, 2, 1, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&alone, ref.bytes, nbytes(&ref), &cfg, one, &why) == 1);
+            assert(memcmp(got, one, sizeof got) == 0);
+            assert(any_nonzero(got, 2048));
+        }
+        assert(sauti_aac_scalable_init(&alone, 2, 4, 0));
+        assert(sauti_aac_scalable_decode(&alone, bare.bytes, nbytes(&bare), &cfg, plain, &why) == 1);
+        assert(memcmp(got, plain, sizeof got) != 0);
+    }
+    /* Channel filters only. Left and right use different coefficients. */
+    {
+        Bits base = {0}, ext = {0}, ref = {0};
+        window_bits(&base, 0, 1, 0);
+        head_tns(&base, 0, 0, 0);
+        scalable_body(&base, 0, 1, 100);
+        put(&ext, 6, 1);
+        put(&ext, 2, 0);
+        put(&ext, 1, 1);
+        tns_long(&ext, 49, 2);
+        put(&ext, 1, 1);
+        tns_long(&ext, 49, 1);
+        put(&ext, 1, 1);
+        put(&ext, 1, 1);
+        scalable_body(&ext, 0, 1, 100);
+        scalable_body(&ext, 0, 1, 100);
+        window_bits(&ref, 0, 1, 0);
+        put(&ref, 2, 0);
+        head_tns(&ref, 1, 49, 2);
+        head_tns(&ref, 1, 49, 1);
+        scalable_body(&ref, 0, 1, 100);
+        scalable_body(&ref, 0, 1, 100);
+        au[0] = base.bytes;
+        au[1] = ext.bytes;
+        len[0] = nbytes(&base);
+        len[1] = nbytes(&ext);
+        assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+        assert(sauti_aac_scalable_init(&alone, 2, 4, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            assert(sauti_aac_scalable_decode_fss(&st, au, len, 2, 1, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&alone, ref.bytes, nbytes(&ref), &cfg, one, &why) == 1);
+            assert(memcmp(got, one, sizeof got) == 0);
+        }
+        assert(memcmp(got, got + 1024, 1024u * sizeof(float)) != 0);
+    }
+    /* Left filter reaches band 0, so M is skipped there. Right length 1
+     * stays above the mono band, so the right channel keeps M. */
+    {
+        Bits base = {0}, ext = {0}, ref = {0};
+        window_bits(&base, 0, 1, 0);
+        head_tns(&base, 1, 49, 2);
+        scalable_body(&base, 0, 1, 100);
+        put(&ext, 6, 1);
+        put(&ext, 2, 0);
+        put(&ext, 1, 1);
+        tns_long(&ext, 49, 1);
+        put(&ext, 1, 1);
+        tns_long(&ext, 1, 3);
+        put(&ext, 1, 1);
+        put(&ext, 1, 1);
+        scalable_body(&ext, 0, 1, 100);
+        scalable_body(&ext, 0, 1, 100);
+        window_bits(&ref, 0, 1, 0);
+        put(&ref, 2, 0);
+        head_tns(&ref, 1, 49, 1);
+        head_tns(&ref, 1, 49, 2);
+        scalable_body(&ref, 0, 1, 100);
+        scalable_body(&ref, 0, 1, 100);
+        au[0] = base.bytes;
+        au[1] = ext.bytes;
+        len[0] = nbytes(&base);
+        len[1] = nbytes(&ext);
+        assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+        assert(sauti_aac_scalable_init(&alone, 2, 4, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            assert(sauti_aac_scalable_decode_fss(&st, au, len, 2, 1, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&alone, ref.bytes, nbytes(&ref), &cfg, one, &why) == 1);
+            assert(memcmp(got, one, sizeof got) == 0);
+        }
+    }
+    {
+        Bits cut = {0};
+        window_bits(&cut, 0, 1, 0);
+        put(&cut, 1, 1);
+        put(&cut, 2, 1);
+        au[0] = cut.bytes;
+        au[1] = cut.bytes;
+        len[0] = nbytes(&cut);
+        len[1] = nbytes(&cut);
+        assert(sauti_aac_scalable_init(&st, 2, 4, 0));
+        saved = st;
+        fill18(sentinel, 2048);
+        assert(sauti_aac_scalable_decode_fss(&st, au, len, 2, 1, &cfg, sentinel, &why) == 0);
+        assert(why == SAUTI_AAC_SCALABLE_TRUNCATED);
+        assert(memcmp(&st, &saved, sizeof st) == 0 && all18(sentinel, 2048));
+        Bits ltp = {0};
+        window_bits(&ltp, 0, 1, 0);
+        put(&ltp, 1, 0);
+        put(&ltp, 1, 1);
+        au[0] = ltp.bytes;
+        len[0] = nbytes(&ltp);
+        fill18(sentinel, 2048);
+        assert(sauti_aac_scalable_decode_fss(&st, au, len, 2, 1, &cfg, sentinel, &why) == -1);
+        assert(why == SAUTI_AAC_SCALABLE_UNSUPPORTED);
+        assert(memcmp(&st, &saved, sizeof st) == 0 && all18(sentinel, 2048));
+    }
 }
 int main(void) {
     asc_cases();
@@ -646,6 +1205,9 @@ int main(void) {
     stereo();
     mid_side();
     mono_layers();
+    stereo_layers();
+    fss_layers();
+    fss_tns();
     printf("PASS aac scalable one layer\n");
     return 0;
 }

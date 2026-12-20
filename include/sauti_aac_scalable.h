@@ -8,9 +8,12 @@
  * One layer may be mono or stereo. Stereo uses the owned LC mid/side path:
  * mask 0, 1 or 2, applied after dequantization and before inverse TNS.
  * Mask 3 is reserved.
- * Two to eight layers are AAC-only mono (AAC-Only-M): one main element and
- * extension elements. Their reconstructed spectra are added. A stereo
- * extension, PNS, intensity, LTP, a core and TwinVQ are refused.
+ * Two to eight layers are either AAC-only mono or AAC-only stereo. Stereo
+ * layers add the inverse-quantized spectra, then one mid/side runs on the
+ * sum. A layer's mask covers bands from the previous stereo max_sfb upward.
+ * A mono prefix followed by stereo is sauti_aac_scalable_decode_fss.
+ * Serial TNS on that transition follows table 4.104. PNS, intensity, LTP,
+ * a core and TwinVQ are refused.
  * ER AAC Scalable (AOT 20) is a different object. 1024-sample frames only.
  * PCM is planar, one channel after another, scaled by 2^-16 like the public LC ADTS path. */
 
@@ -51,10 +54,22 @@ int sauti_aac_scalable_decode(SautiAacScalableState *state,
                               float *pcm, SautiAacScalableReason *reason);
 
 /* layers payloads for one frame, layer 0 first. 1 is the call above.
- * 2..8 is AAC-only mono: each payload after the first is an extension element.
- * On 0 and -1, *state and pcm are left unchanged. */
+ * 2..8 is AAC-only mono or AAC-only stereo. Each payload after the first
+ * is an extension element. On 0 and -1, *state and pcm are left unchanged. */
 int sauti_aac_scalable_decode_layers(SautiAacScalableState *state,
                                      const uint8_t *const *au, const size_t *length,
                                      unsigned layers, const SautiAacScalableConfig *cfg,
                                      float *pcm, SautiAacScalableReason *reason);
+
+/* AAC-only mono layers, then one or more AAC stereo layers (figure 4.4).
+ * mono_layers is the length of the mono prefix and is at least 1 and
+ * below layers. The state and cfg are stereo: the output is L and R.
+ * diff_control_lr == 0 adds 2*M into that channel. An M/S band adds M
+ * into the mid instead. Serial TNS runs after that inverse mid/side.
+ * On 0 and -1, *state and pcm are left unchanged. */
+int sauti_aac_scalable_decode_fss(SautiAacScalableState *state,
+                                  const uint8_t *const *au, const size_t *length,
+                                  unsigned layers, unsigned mono_layers,
+                                  const SautiAacScalableConfig *cfg,
+                                  float *pcm, SautiAacScalableReason *reason);
 #endif
