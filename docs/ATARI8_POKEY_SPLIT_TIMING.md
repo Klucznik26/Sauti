@@ -1,9 +1,78 @@
 # POKEY: rozłączanie pary przy zmianie dzielnika
 
-Odbiór v26 zakończony 2026-12-20, baza `d0dcfa4d`. Zachowano poprawki
+## Odbiór v32 — 2026-12-20
+
+Wariant zachowuje rzeczywistą kolejkę impulsów przy rozłączeniu szybkiej
+pary na dwa wolne timery, również bez zmiany dzielnika. Niski licznik
+zawija się z właściwą fazą; stare dostarczenie nakładające się na jego
+przeładowanie nie pomniejsza świeżego stanu. Wysoki filtr zachowuje
+pierwotny termin próbki także przy niezmienionym dzielniku. Oczekujący
+niski borrow kończy się również przy nominalnym zboczu nowego dzielnika,
+które faktycznie zostało pominięte przez selektor. Wysoki timer nie
+zachowuje wtedy kredytu maskowania dla nieistniejącego dostarczenia.
+
+Nie zmieniono publicznego ABI, układu stanu, alokacji, miksera ani
+początku SDK. To logika zdarzeń rejestrowych, bez nowego jądra DSP.
+Odebrano dokładną migawkę 239 plików i 14 nakładek bazy `d0dcfa4d`;
+przeniesiono tylko różnice względem odebranego v26. Oddzielny etap
+diagnozy PCM `91d994f8` pozostaje zachowany.
+
+| Nowa stała regresja v32 | Przebiegi PAL/NTSC | Zegary z prefiksami |
+| --- | ---: | ---: |
+| Zawinięcie niskiego bajtu i impulsy selektora | 2204 | 68781724 |
+| Zachowany wysoki filtr przy rozłączeniu | 1092 | 37348724 |
+| Kredyt maskowania wysokiego timera | 616 | 17883112 |
+| Razem | 3912 | 124013560 |
+
+Każde wejście ma zwykły przebieg i okresowe kasowanie/ponowne włączenie
+IRQEN. Stany powstają tylko przez zapisy i zegary. Wzorce generuje wyłącznie
+zewnętrzny C012294; przeszły porównania per-clock, niezależne fingerprinty
+oraz ASan/UBSan. Wstępny Init64 jest wykonywany oddzielnie. Kontrole
+negatywne odrzucają v27 dla długiego zawinięcia, v28 dla wysokiego filtra
+i v31 dla kredytu maskowania. Zachowano też wcześniejsze 4456 prób selektora
+oraz wszystkie regresje v24 i starsze.
+
+| Bramka v32 | Wynik |
+| --- | --- |
+| Pięć rodzin, MPT NASM x86-64 | pełny przebieg, ASan/UBSan, kod 0 |
+| MPT portable | osobny pełny przebieg, ASan/UBSan, kod 0 |
+| Niezależny zegar | STIMER reference i długie powroty, ASan/UBSan, kod 0 |
+| Rzeczywiste RMT po kontrolowanym Init | 3874/3874 dostępnych okien zgodnych; jeden znany niedostępny wzorzec, zbiorczy kod 1 |
+| Trzy składowe Dimos | dodatkowe 6/6 okien cyfrowych; ten sam hash sondy co główny korpus |
+| Cztery rzeczywiste mono/stereo RMT | 16 wariantów po 48000 ramek, identyczne PCM z v26/v24/v14 |
+
+LSan był wyłączony. Profil kontrolowanego Init64/STIMER4, oba harmonogramy,
+PAL i okna do 5 s przycięte do TIME mają te same ograniczenia co poprzednio:
+nie zaliczają domyślnego początku SDK, niezależnego trackera, pełnych TIME
+ani analogowego brzmienia.
+
+| Szersza macierz O2 | v26 | v32 |
+| --- | ---: | ---: |
+| Szybka para → niezależne wolne, zmiana dzielnika: 229824 przypadki | 531 niezgodnych | 0 |
+| Szybka para → niezależne wolne, ten sam dzielnik: 229824 przypadki | 447 niezgodnych | 0 |
+| Dalsze zapisy/routing/STIMER: 168480 sekwencji | 2484 niezgodne | 2484; te same maski |
+| Długie ogony: 4224 próby PAL, 159634112 zegarów po zmianie | 0 | 0 |
+
+Zero w dwóch pierwszych macierzach dotyczy dokładnie rozłączenia
+fast→slow. Dodatkowa robocza macierz rozłączeń z zachowaniem szybkiego
+niskiego zegara ma 588 niezgodnych na 229824 przypadki. Nie zaliczono
+więc wszystkich możliwych rozłączeń ani całego POKEY. Ta macierz jest
+osobną diagnozą, nie zieloną bramką; jej tryb diagnostyczny zwraca 0
+również przy wykazanych różnicach.
+
+Dowody: `final-v32-accepted.json`, `v32-snapshot.json`,
+`v32-worktree-transfer.json`, `final-v32-{family,clock,mpt-portable}.log`,
+`*-exit.json`, `final-v32-corpus/report.json`, `dimos-components-v32/report.json`,
+`real-pcm-comparison-v32.json`, `report-v32.json`, `fast-unjoin-v32.log`.
+Znaczenie różnic rzeczywistego PCM opisuje oddzielna
+[diagnoza widma i poly4](ATARI8_RMT_PCM_SPECTRUM.md). Prototyp v34 nadal
+wymaga odrębnego odbioru; nie jest częścią tego commitu.
+
+
+Historyczny odbiór v26 zakończony 2026-12-20, baza `d0dcfa4d`. Zachowano poprawki
 v24, a maskowanie przeładowań i przeniesień powiązano z rzeczywistymi
 impulsami selektora zamiast pominiętych zboczy nominalnego nowego dzielnika.
-Pełny cel pięciu rodzin pozostaje aktywny; warianty po v26 są odizolowane.
+Pełny cel pięciu rodzin pozostaje aktywny; nowszy odbiór v32 opisano powyżej.
 
 ## Odbiór v26
 
@@ -214,7 +283,7 @@ licznika. Te ostatnie poprawki pozostają poza odebranym v26.
 
 V32 ma zero rozbieżności w dwóch osobnych macierzach po 229824 przypadki.
 Nowe 3912 długich prób PAL/NTSC (124013560 zegarów) przeszło C012294 oraz
-ASan/UBSan. Zachowano wcześniejsze testy; pełny odbiór v32 jest w toku.
+ASan/UBSan. Pełny odbiór v32 zakończono; dowody podano na początku.
 Nadal pozostaje 2484 dalszych sekwencji i luka niezależnego PCM.
 Wstępny V34 zmniejszył dalsze sekwencje do 1008 bez nowych przypadków
 w krótkiej macierzy; 5904 długie próby oraz szeroki test zegar/STIMER są

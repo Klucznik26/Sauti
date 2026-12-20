@@ -808,7 +808,6 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                 uint32_t high_to_slow[4]={0}, undo_low[4]={0}, undo_high[4]={0};
                 uint32_t split_low[4]={0}, split_high[4]={0}, wrap_high[4]={0};
                 for (unsigned ch=0;ch<4;ch+=2) {
-                    unsigned d=slow_edge_distance(p,value);
                     uint32_t lo=p->counter[ch], hi=p->counter[ch+1u];
                     if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
                         !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
@@ -849,7 +848,7 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                     }
                     if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
                         !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
-                        !p->experimental_slow_irq && (d>7u || (d<=1u && !(changed&1u))) && lo==1u && hi>=260u &&
+                        !p->experimental_slow_irq && lo==1u && hi>=260u &&
                         (hi-4u)%256u==0u && (hi-4u)/256u<=256u &&
                         !p->deferred_join_event[ch] && !p->unjoin_delayed_high[ch+1u])
                         /* The committed low event wraps the joined byte;
@@ -869,7 +868,7 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                         wrap_to_slow[ch]=1u;
                     if ((affected&(1u<<ch)) && linked(old,ch) && fast_timer(old,ch) &&
                         !linked(value,ch) && !fast_timer(value,ch) && !p->stimer_delay &&
-                        !p->experimental_slow_irq && (slow_edge_distance(p,value)!=1u || !(changed&1u)) &&
+                        !p->experimental_slow_irq &&
                         p->counter[ch]>=2u && p->counter[ch]<=4u)
                     {
                         uint32_t low=p->counter[ch], high=p->counter[ch+1u];
@@ -985,10 +984,16 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                     /* Distance zero leaves a full period until the next
                      * slow pulse. At one the arriving slow pulse consumes
                      * one low count, but must not consume the high byte.
-                     * Simultaneous divider changes retain the old path. */
+                     * Divider changes use the actual selector queue. */
                     unsigned d=slow_edge_distance(p,value);
+                    if((changed&1u)&&p->mux_active){
+                        d=0;for(unsigned j=0;j<5u;++j)if(p->mux_pipeline&(1u<<j)){d=j+1u;break;}
+                    }
                     p->counter[ch]=d==1u?254u:253u;
-                    if(d==1u)p->borrow_skip_slow[ch+1u]=true;
+                    /* Old-routing source pulses do not advance the high
+                     * byte that has just become independent. */
+                    if(d>0u&&d<=4u)p->borrow_skip_slow[ch+1u]=true;
+                    if(d>1u&&d<=4u)p->borrow_skip_slow[ch]=true;
                     p->counter[ch+1u]=wrap_high[ch];
                     p->deferred_join_event[ch]=1u;
                     /* Its fast filter pulse already retired before this
@@ -1052,7 +1057,12 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                     p->fast_borrow_capture[ch]=p->audf[ch];
                     /* The coincident slow pulse belongs to old routing,
                      * not the newly independent high timer. */
-                    if(slow_edge_distance(p,value)==1u && high_to_slow[ch])
+                    unsigned high_edge=slow_edge_distance(p,value);
+                    if((changed&1u)&&p->mux_active){
+                        high_edge=0;
+                        for(unsigned j=0;j<5u;++j)if(p->mux_pipeline&(1u<<j)){high_edge=j+1u;break;}
+                    }
+                    if(high_edge==1u && high_to_slow[ch])
                         p->borrow_skip_slow[ch+1u]=true;
                 }
                 for (unsigned ch=0;ch<4;ch+=2) if (carry_low[ch/2u]) {
@@ -1130,7 +1140,7 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                         /* A high borrow with one clock left already passed
                          * its filter sampling edge. Enabling the filter now
                          * must not create another sample at the output. */
-                        if(ch==3u&&(changed&1u)&&split_low[ch-1u])
+                        if(ch==3u&&split_low[ch-1u])
                             p->filter_unjoin_early=true;
                         if (split_low[ch-1u] && pending_high[ch]>=2u) {
                             p->unjoin_capture_high[ch]=true;
@@ -1139,7 +1149,7 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                             if(changed&1u)p->mux_block[ch]=(uint8_t)(pending_high[ch]+4u);
                             /* Preserve the sample two clocks before the
                              * high output, rather than sampling again later. */
-                            if(ch==3u&&(changed&1u)){
+                            if(ch==3u){
                                 /* A one-clock-old enable has not reached
                                  * this retained sampling gate yet. */
                                 if(pending_high[ch]>2u&&

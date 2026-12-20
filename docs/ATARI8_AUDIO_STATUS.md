@@ -1,5 +1,17 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+<span style="color: #006A4E;">2026-12-20: odebrano v32 — faza zawinięcia,
+próbka wysokiego filtra i maskowanie rzeczywistych dostarczeń POKEY.</span>
+Przeszły pełne bramki pięciu rodzin, MPT NASM/portable i niezależny zegar
+z ASan/UBSan. Nowe stałe regresje mają 3912 długich przebiegów PAL/NTSC.
+Dwie macierze fast→slow, łącznie 459648 przypadków, nie mają rozbieżności.
+Wszystkie 3874 dostępne okna RMT po kontrolowanym Init i sześć okien Dimos
+są zgodne; 16 wariantów rzeczywistego PCM zachowało hashe v26.
+Pozostaje 2484 dalszych sekwencji, 588 roboczych prób rozłączenia
+z zachowaniem szybkiego zegara i ograniczenia niezależnego PCM.
+[Zakres i dowody v32](ATARI8_POKEY_SPLIT_TIMING.md). Cały cel jest otwarty.
+
+
 2026-12-20: [diagnoza widma i poly4](ATARI8_RMT_PCM_SPECTRUM.md)
 wykazała w Yo Falcons różne fazy próbkowania poly4 w POKEY.
 Odtworzenie samych obserwowanych zapisów bez trackera zachowało PCM
@@ -14,8 +26,7 @@ z ASan/UBSan. Nowa stała regresja ma 4456 długich przebiegów PAL/NTSC;
 wszystkie 3874 dostępne okna RMT po kontrolowanym Init oraz sześć okien
 Dimos są zgodne. Wszystkie 16 wariantów rzeczywistego PCM zachowało wynik
 v24. W odebranym kodzie pozostaje 531 krótkich oraz 2484 dalszych sekwencji;
-niezależne brzmienie i cały cel są otwarte. Odizolowany v32 ma zero różnic
-w obu macierzach split, lecz nadal przechodzi pełny odbiór.
+niezależne brzmienie i cały cel są otwarte. Opisuje to stan przed pełnym odbiorem v32 podanym powyżej.
 [Zakres i dowody](ATARI8_POKEY_SPLIT_TIMING.md).
 
 
