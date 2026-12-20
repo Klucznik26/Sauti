@@ -11,6 +11,8 @@ fi
 out=${ATARI8_MPT_MD2_RUN_OUT:-build/md2-run-regression-${PORTABLE:-0}}
 mkdir -p "$out"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
+"$CC" $flags tests/test_mpt_md2_order_boundary_oracle.c -o "$out/order-boundary-oracle"
+"$out/order-boundary-oracle"
 objects=""
 for kernel in atari8_cpu_clocks mpt_order mpt_pattern mpt_modulate mpt_envelope mpt_relocate; do
     case "${PORTABLE:-0}:$(uname -m)" in

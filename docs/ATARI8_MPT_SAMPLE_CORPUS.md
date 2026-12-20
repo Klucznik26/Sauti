@@ -255,6 +255,83 @@ Pierwotny błąd pozostaje w
 osobnym powtórzeniem na zamrożonych źródłach, nie zmianą starego raportu.
 Cały korpus MD1/MD2 nadal wymaga zakończenia i osobnego odbioru.
 
+## Końcowy łańcuch skoków bez nowych wzorców
+
+2026-12-20: odebrano poprawkę końca „PSH4_2” MD2. Pełny utwór ujawnił końcowe
+`FF 1E` w pozycji 30 kanału 0, po 30 zwykłych pozycjach. Oryginalny
+player po 4800 PLAY wchodził w pętlę parsera kolejności i dochodził do
+limitu 10000 instrukcji sondy. Ślad obejmuje PC `$053B`–`$0552`;
+nie jest to wydłużona, ale kończąca się obsługa wiersza.
+
+ASAP `ASAPInfo_ParseMptSong` odróżnia ponowne odwiedzenie pozycji
+w samym łańcuchu skoków od powrotu po odtworzeniu wzorca. Pierwszy
+przypadek kończy utwór, drugi jest rzeczywistą pętlą muzyczną.
+Źródło ASAP ma SHA-256
+`08a7227cfd8d35ae2d508bde26b193049f54519838630071c389761d5863ab72`.
+
+Polityka `mpt.end=track0` rozpoznaje teraz również taki końcowy cykl
+kanału 0 przed zużyciem kolejnego PLAY. Wykorzystuje istniejący,
+ograniczony resolver NASM/portable na kopii stanu głosu. EOF zachowuje
+licznik wywołań, timery, kanały i poprzedni wynik, tak jak fizyczny
+koniec track0. Naturalny koniec ma pierwszeństwo również dokładnie
+na granicy budżetu. `strict` nadal zwraca LIMIT dla cyklu skoków;
+zwykłe pętle odtwarzające wzorce pozostają aktywne. Błędne adresy,
+niepełne pary oraz oryginalny STOP zachowują dotychczasowe znaczenie.
+Nie dodano ABI ani interfejsu asemblera.
+
+Sonda oryginalnego CPU rozpoznaje tę granicę osobnym przejściem po
+surowych bajtach pliku i rzeczywistym kursorze playera. Nie korzysta
+z odpowiedzi natywnego resolvera. Zachowano guard 10000 instrukcji,
+metadane 96268 ms i dopuszczone 4801 PLAY. Odtwarzanie kończy się
+na niezależnie rozpoznanej granicy po 4800 PLAY:
+
+| Profil PSH4_2 | Wynik publicznego SDK względem oryginalnego CPU |
+| --- | --- |
+| PAL, 48 kHz, refresh | 4620870 ramek, dokładny PCM, EOF |
+| NTSC, 48 kHz, refresh, siatka 262 | 3844951 ramek, dokładny PCM, EOF |
+
+Oba profile przeszły reset, sześć celów seek i zachowanie pozycji po
+nieudanym seek za końcem. PAL obejmuje całe deklarowane 96268 ms;
+NTSC ma odpowiednio krótsze okno przy tej samej liczbie PLAY.
+Kontrola negatywna ze starym dekoderem i nowym niezależnym oraklem
+dochodzi do błędu statusu końca strumienia. Testy sterowania przeszły
+NASM i portable z ASan/UBSan, obejmując cztery warianty rodziny,
+jedno- i dwupozycyjne cykle oraz koniec dokładnie przy limicie.
+Dodatkowe 12 kontroli (cztery warianty i trzy pozostałe kanały) potwierdza,
+że cykle skoków poza kanałem 0 nadal dają LIMIT bez zmiany stanu,
+a nie EOF całego utworu; NASM i portable przeszły ASan/UBSan.
+
+Porównanie analizy sterowania przed i po zmianie obejmuje wszystkie 217
+dostępnych wejść MD1/MD2 przy budżecie 100000 wywołań analizy. Jedyną
+zmianą wyniku `track0` jest PSH4_2: LIMIT przechodzi w skończony koniec
+po 4800 PLAY. Wszystkie wyniki `strict` pozostają zgodne. To analiza
+sterowania, bez wykonywania instrumentów, samplera i renderowania PCM;
+nie zastępuje pełnego korpusu audio.
+
+Rozszerzone porównanie obejmuje także 551 wejść w 457 modułach MPT:
+wyniki `track0` i `strict` przed i po poprawce są zgodne we wszystkich
+przypadkach. Dla Overmind_8 zachowano ten sam jawny zasób instrumentu
+pod adresem `$DBAA` co w poprzednim pełnym audycie; nie dodano domyślnego
+wypełniania pamięci. Raport `mpt-control-impact-with-memory.json` zawiera
+hashe wejść, narzędzi i zasobu. Pierwszą próbę bez tego zasobu zachowano
+w `mpt-control-impact-initial-diagnostic.json`; jej odmowa parsera
+nie była nową regresją dekodera.
+
+Dowody: `build/md2-psh4-audit/`, `order-layout.json`,
+`diagnostic-exit.json`, `fixed-source-snapshot.json`,
+`fixed-full-exit.json` i `negative-full-exit.json`. Pierwotny wynik
+`build/mpt-time-corpus-audit/full-md2/0020.json` pozostaje bez zmian.
+Poprawkę sprawdzono zarówno z opublikowanym POKEY v39, jak i roboczym v48.
+W obu zestawach przeszły pełne regresje MPT NASM/portable z ASan/UBSan
+oraz pełne PSH4_2 w PAL/NTSC. Dowody wersji opublikowanego renderera:
+`main-source-snapshot.json`, `main-mpt-0-exit.json`, `main-mpt-1-exit.json`
+i `main-fixed-full-exit.json`. Wyjaśnienie komentarza interfejsu po
+zamrożeniu źródeł ma dowód identycznego preprocessingu
+`header-comment-equivalence.json`. Standardowe pełne bramki POKEY v48
+zakończyły się; dodatkowe rzeczywiste VGM i LZSS nadal są porównywane.
+Wspólny renderer z oryginalnym CPU nie zalicza niezależnego analogowego
+PCM ani całego korpusu.
+
 ## Odtwarzanie i dowody
 
 `tests/probe_atari8_mpt_native_extract.py` przyjmuje archiwum, bibliotekę

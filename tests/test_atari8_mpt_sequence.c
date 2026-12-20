@@ -288,9 +288,64 @@ static void stop_origin(void)
         CHECK(atari8_mpt_sequence_step(&state,&frame)==ATARI8_MPT_EOF&&!memcmp(&saved,&frame,sizeof frame));
     }
 }
+static void finite_jump_only_end(void)
+{
+    const uint8_t bytes[]={0xfe},*patterns[]={bytes,bytes,bytes,bytes};
+    const size_t sizes[]={1,1,1,1};
+    for(unsigned variant=0;variant<4;++variant)
+    for(unsigned chain=0;chain<2;++chain)for(unsigned at_budget=0;at_budget<2;++at_budget){
+        uint8_t tracks[4][8]={{0,0,0xff,1,0xfe,0,0xfe,0},
+            {0,0,0,0,0,0,0,0},{0,0,0,0,0,0,0,0},{0,0,0,0,0,0,0,0}};
+        if(chain){tracks[0][3]=2;tracks[0][4]=0xff;tracks[0][5]=1;}
+        uint8_t data[4096];size_t size=mpt_sequence_fixture(data,patterns,sizes,
+            (const uint8_t (*)[8])tracks,1,2);
+        Atari8Mpt m;Atari8MptSequence strict,finite;Atari8MptSequenceFrame a,b;
+        CHECK(atari8_mpt_parse(data,size,(Atari8MptVariant)variant,&m)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_sequence_open(&strict,&m,0,8)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_sequence_open(&finite,&m,0,at_budget?2:8)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_sequence_set_end_policy(&finite,ATARI8_MPT_END_TRACK0)==ATARI8_MPT_OK);
+        for(unsigned call=0;call<2;++call){
+            CHECK(atari8_mpt_sequence_step(&strict,&a)==ATARI8_MPT_OK);
+            CHECK(atari8_mpt_sequence_step(&finite,&b)==ATARI8_MPT_OK);
+            CHECK(!memcmp(&a,&b,sizeof a));
+        }
+        Atari8MptSequence old_strict=strict,expected=finite;
+        Atari8MptSequenceFrame saved=b;
+        expected.playing=false;expected.end_reason=ATARI8_MPT_ENDED_TRACK0;
+        CHECK(atari8_mpt_sequence_step(&finite,&b)==ATARI8_MPT_EOF);
+        CHECK(!memcmp(&finite,&expected,sizeof finite)&&!memcmp(&b,&saved,sizeof b));
+        CHECK(finite.calls==2);
+        CHECK(atari8_mpt_sequence_step(&finite,&b)==ATARI8_MPT_EOF);
+        CHECK(!memcmp(&finite,&expected,sizeof finite)&&!memcmp(&b,&saved,sizeof b));
+        CHECK(atari8_mpt_sequence_step(&strict,&a)==ATARI8_MPT_LIMIT);
+        CHECK(!memcmp(&strict,&old_strict,sizeof strict));
+    }
+}
+static void side_track_jump_cycle_is_error(void)
+{
+    const uint8_t bytes[]={0xfe},*patterns[]={bytes,bytes,bytes,bytes};
+    const size_t sizes[]={1,1,1,1};
+    for(unsigned variant=0;variant<4;++variant)for(unsigned ch=1;ch<4;++ch){
+        uint8_t tracks[4][8]={{0}};
+        tracks[ch][2]=0xff;tracks[ch][3]=1;
+        uint8_t data[4096];size_t size=mpt_sequence_fixture(data,patterns,sizes,
+            (const uint8_t (*)[8])tracks,1,2);
+        Atari8Mpt m;Atari8MptSequence state;Atari8MptSequenceFrame frame;
+        CHECK(atari8_mpt_parse(data,size,(Atari8MptVariant)variant,&m)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_sequence_open(&state,&m,0,8)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_sequence_set_end_policy(&state,ATARI8_MPT_END_TRACK0)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_sequence_step(&state,&frame)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_sequence_step(&state,&frame)==ATARI8_MPT_OK);
+        Atari8MptSequence before=state;Atari8MptSequenceFrame saved=frame;
+        CHECK(atari8_mpt_sequence_step(&state,&frame)==ATARI8_MPT_LIMIT);
+        CHECK(!memcmp(&state,&before,sizeof state)&&!memcmp(&frame,&saved,sizeof frame));
+        CHECK(state.playing&&state.end_reason==ATARI8_MPT_ENDED_NONE);
+    }
+}
 int main(void)
 {
     stop_origin(); row_commands(); jumps_and_limits(); prefixes(); raw_timers(); shared_tail(); padded_gap();
-    finite_track_end(); finite_index_wrap(); finite_short_side_track();
+    finite_track_end(); finite_index_wrap(); finite_short_side_track(); finite_jump_only_end();
+    side_track_jump_cycle_is_error();
     puts("PASS: MPT control sequencing, commands, jumps, byte timers and transactional limits"); return 0;
 }

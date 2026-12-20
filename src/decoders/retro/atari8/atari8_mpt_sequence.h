@@ -16,7 +16,7 @@ typedef struct {
 } Atari8MptChannel;
 typedef enum {
     ATARI8_MPT_END_STRICT=0, /* Report reads beyond logical tracks as malformed. */
-    ATARI8_MPT_END_TRACK0    /* Finite playback policy, not an original-driver stop. */
+    ATARI8_MPT_END_TRACK0    /* Finite track0 extent/jump-only cycle; not a guest STOP. */
 } Atari8MptEndPolicy;
 typedef enum {
     ATARI8_MPT_ENDED_NONE=0, ATARI8_MPT_ENDED_STOP, ATARI8_MPT_ENDED_TRACK0
@@ -56,7 +56,9 @@ Atari8MptResult atari8_mpt_sequence_open(Atari8MptSequence *s,
 Atari8MptResult atari8_mpt_sequence_step(Atari8MptSequence *s,Atari8MptSequenceFrame *out);
 /* Fresh state only. TRACK0 ends before the next order load after a normal
  * fallthrough beyond track 0's final entry, including byte-index wrap at 128
- * entries. Explicit jumps outside any track remain errors. No extra player
+ * entries. A channel-0 jump cycle without an intervening pattern is also
+ * finite; jumps resolving to a pattern still make musical progress.
+ * Explicit jumps outside any track remain errors. No extra player
  * call or implicit clearing of channels. Track 0 is limited to <=128 entries;
  * larger layouts require a different driver/end interpretation. Default is
  * STRICT and retains original control behavior within bounded memory. */

@@ -10,6 +10,7 @@
 #include "../src/decoders/retro/atari8/atari8_machine.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include "mpt_md2_order_boundary_oracle.h"
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
 #ifdef MD2_PUBLIC_ORACLE
 #include "mpt_md2_public_oracle.h"
@@ -283,8 +284,11 @@ static Md2RunStats run(const Md2RunCase *c,unsigned mode,bool golden)
  for(uint64_t step=0;m->cpu.pc!=0xffffu;++step){
   CHECK(step<step_limit);bool due=!stopped&&m->master_cycles>=deadline;uint16_t pc=m->cpu.pc;uint8_t sp=m->cpu.sp;Atari8MptMd2RunFrame out;
   if(check_stream&&song_path&&due&&song_prefix&&trace.stats.calls==song_prefix){song_budget=true;break;}
-  if(check_stream&&song_path&&due&&order_seen&&m->ram[sym[PLAY]+0x914u]>=module.pattern_rows&&m->ram[sym[PLAY]+0x912u]==1u&&m->ram[sym[PLAY]+0x913u]==(uint8_t)module.track_length[0]){song_eof=true;break;}
-  if(!golden&&!check_stream){Atari8MptMd2Exec entry=native.sampler;Atari8MptMd2Player before=p;Atari8MptResult r=atari8_mpt_md2_run_next(&native,&p,&audio,&tables,&bass,&profile,guest,&trace,&out);if(r!=ATARI8_MPT_OK&&r!=ATARI8_MPT_EOF)fprintf(stderr,"RUN result=%u step=%llu pc=%04x calls=%llu\n",r,(unsigned long long)step,native.sampler.pc,(unsigned long long)p.control.sequence.calls);if(song_path&&r==ATARI8_MPT_EOF){CHECK(due&&!p.control.sequence.playing&&p.control.sequence.end_reason==ATARI8_MPT_ENDED_TRACK0);song_eof=true;compare(&native,&p,&trace,deadline,stopped);break;}CHECK(r==ATARI8_MPT_OK&&out.is_music==due);
+  bool reference_end=song_path&&due&&order_seen&&m->ram[sym[PLAY]+0x914u]>=music[0x1ceu]&&m->ram[sym[PLAY]+0x912u]==1u&&
+      (m->ram[sym[PLAY]+0x913u]==(uint8_t)module.track_length[0]||
+       md2_reference_jump_cycle(music,ms,m->ram[sym[PLAY]+0x913u]));
+  if(check_stream&&reference_end){song_eof=true;break;}
+  if(!golden&&!check_stream){Atari8MptMd2Exec entry=native.sampler;Atari8MptMd2Player before=p;Atari8MptResult r=atari8_mpt_md2_run_next(&native,&p,&audio,&tables,&bass,&profile,guest,&trace,&out);if(r!=ATARI8_MPT_OK&&r!=ATARI8_MPT_EOF)fprintf(stderr,"RUN result=%u step=%llu pc=%04x calls=%llu\n",r,(unsigned long long)step,native.sampler.pc,(unsigned long long)p.control.sequence.calls);if(song_path&&r==ATARI8_MPT_EOF){CHECK(reference_end&&due&&!p.control.sequence.playing&&p.control.sequence.end_reason==ATARI8_MPT_ENDED_TRACK0);song_eof=true;compare(&native,&p,&trace,deadline,stopped);break;}CHECK(r==ATARI8_MPT_OK&&out.is_music==due);
    CHECK((out.is_music?atari8_mpt_md2_stack_play(&trace.stack,&entry,&before,&out.music.frame,(uint16_t)sym[PLAY],0x200):atari8_mpt_md2_stack_step(&trace.stack,&entry,&out.instruction))==ATARI8_MPT_OK);if(out.is_music){CHECK(atari8_mpt_md2_zero_page_play(&trace.zero_page,&p,&out.music.frame)==ATARI8_MPT_OK);CHECK(atari8_mpt_md2_resident_play(&trace.resident,&before,&p,&out.music.frame)==ATARI8_MPT_OK);}}
   if(due){late+=m->master_cycles>deadline;unsigned offset=pc>=sym[K6]?(pc-sym[K6])+72u:pc-sym[K2];if(offset<121u)seen[offset]=true;
    m->ram[0x100u|m->cpu.sp]=(uint8_t)(pc>>8);--m->cpu.sp;m->ram[0x100u|m->cpu.sp]=(uint8_t)pc;--m->cpu.sp;m->cpu.pc=0x200;

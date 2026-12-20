@@ -69,10 +69,24 @@ Atari8MptResult atari8_mpt_sequence_step(Atari8MptSequence *s,Atari8MptSequenceF
     if (!s->playing) return ATARI8_MPT_EOF;
     /* A finite container boundary is a playback policy, not an additional
      * 6502 call. Do not decrement timers or clear instrument/channel state. */
-    if (s->end_policy==ATARI8_MPT_END_TRACK0 && s->track_end_pending &&
+    if (s->end_policy==ATARI8_MPT_END_TRACK0 &&
         s->row>=s->module->pattern_rows && s->timer==1) {
-        s->playing=false; s->end_reason=ATARI8_MPT_ENDED_TRACK0;
-        return ATARI8_MPT_EOF;
+        bool ended=s->track_end_pending;
+        if (!ended) {
+            /* A jump-only cycle never reaches another pattern or returns
+             * from the original PLAY. Reuse the bounded NASM/portable
+             * resolver on a copy, before consuming a callback. A jump
+             * resolving to a pattern still makes musical progress. */
+            Atari8MptChannel probe=s->channels[0];
+            Atari8MptSpan track=s->module->tracks[0];
+            uint8_t io[2]={s->next_position,0};
+            ended=sauti_mpt_order(&probe,track.data,track.size,
+                s->module->track_length[0],s->module->padded_tracks,io)==ATARI8_MPT_LIMIT;
+        }
+        if (ended) {
+            s->playing=false; s->end_reason=ATARI8_MPT_ENDED_TRACK0;
+            return ATARI8_MPT_EOF;
+        }
     }
     if (s->calls==s->call_limit) return ATARI8_MPT_LIMIT;
     Atari8MptSequence next=*s; Atari8MptSequenceFrame frame={0};
