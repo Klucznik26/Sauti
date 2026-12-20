@@ -15,7 +15,9 @@
  * stereo stack: that layer's own mid/side, then LTP. The buffer is that
  * layer's time output, not the sum, and LTP is not used together with a core.
  * Short-window LTP (4.6.7.3) uses the same layer and the same buffer. The
- * 4-bit relative lag is an unsigned value minus 8. No FAAD2, FDK, FFmpeg
+ * 4-bit relative lag is an unsigned value minus 8. frameLengthFlag selects
+ * the owned 960-line filterbank (eight windows of 120). LTP on that length
+ * is refused: the 1024-line helpers stay as they are. No FAAD2, FDK, FFmpeg
  * or OxideAV source. */
 #include "sauti_aac_scalable.h"
 #include "sauti_aac_bands.h"
@@ -36,6 +38,12 @@ static int take(const uint8_t *p, size_t n, size_t *pos, unsigned width, uint32_
 static int fail(SautiAacScalableReason *reason, SautiAacScalableReason why, int code) {
     if (reason) *reason = why;
     return code;
+}
+static unsigned tool_rate(const SautiAacScalableConfig *cfg) {
+    return SAUTI_AAC_IDX(cfg->rate_index, cfg->frame960 ? SAUTI_AAC_LAYOUT_960 : SAUTI_AAC_LAYOUT_1024);
+}
+static unsigned frame_n(unsigned rate) {
+    return SAUTI_AAC_IDX_LAYOUT(rate) == SAUTI_AAC_LAYOUT_960 ? 960u : 1024u;
 }
 static int skip_bits(const uint8_t *p, size_t n, size_t *pos, uint64_t count) {
     while (count) {
@@ -62,11 +70,10 @@ int sauti_aac_scalable_asc_parse(const uint8_t *asc, size_t length,
     if (!take(asc, length, &pos, 4, &sfi)) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
     if (sfi == 15u || sfi > 12u) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
     if (!take(asc, length, &pos, 4, &chan)) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
-    /* 960-line frames, a CELP/other core, and program_config_element stay out of this slice.
-     * Once one of those bits is present the object is unsupported, even if the buffer ends there. */
+    /* A CELP/other core and program_config_element stay out of this slice.
+     * frameLengthFlag is kept: 1 selects the 960-line filterbank. */
     if (chan != 1u && chan != 2u) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
     if (!take(asc, length, &pos, 1, &frame)) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
-    if (frame) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
     if (!take(asc, length, &pos, 1, &core)) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
     if (core) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
     if (!take(asc, length, &pos, 1, &ext)) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
@@ -79,6 +86,7 @@ int sauti_aac_scalable_asc_parse(const uint8_t *asc, size_t length,
     }
     out->rate_index = sfi;
     out->channels = chan;
+    out->frame960 = frame;
     out->bits = (unsigned)pos;
     return fail(reason, SAUTI_AAC_SCALABLE_OK, 1);
 }
@@ -135,14 +143,17 @@ typedef struct {
 } AacLtpShort;
 
 /* 1: absent, or a parsed ltp_data(). 0: the buffer ends in the bit or the
- * payload. -1: a long window with max_sfb above the 40 used flags (that
- * payload is not read). A short window reads ltp_lag, ltp_coef and the
- * eight ltp_short_used fields here. The shared parser stays long-only. */
-static int read_ltp(const uint8_t *au, size_t length, size_t *pos, SautiAacIcsInfo *ics, AacLtpShort *sh) {
+ * payload. -1: a long window with max_sfb above the 40 used flags, or a
+ * 960-line frame (that payload is not read). A short window reads ltp_lag,
+ * ltp_coef and the eight ltp_short_used fields here. The shared parser
+ * stays long-only. */
+static int read_ltp(const uint8_t *au, size_t length, size_t *pos, SautiAacIcsInfo *ics,
+                    AacLtpShort *sh, unsigned frame960) {
     uint32_t present = 0;
     memset(sh, 0, sizeof *sh);
     if (!take(au, length, pos, 1, &present)) return 0;
     if (!present) return 1;
+    if (frame960) return -1;
     if (ics->window_sequence == 2u) {
         uint32_t lag = 0, coef = 0;
         AacLtpShort parsed;
@@ -371,19 +382,20 @@ static int commit_mono(SautiAacScalableState *state, const SautiAacIcsInfo *ics,
     float raw[1024];
     float hist_pcm[1024];
     float scaled[1024];
+    const unsigned n = frame_n(rate);
     if (!sauti_aac_lc_synthesis_spectral(&out, ics, tns, rate, sum, raw) ||
         !sauti_aac_lc_synthesis_spectral(&hist, ics, tns, rate, layer0, hist_pcm))
         return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
-    for (unsigned i = 0; i < 1024u; i++) {
+    for (unsigned i = 0; i < n; i++) {
         float sample = ldexpf(raw[i], -16);
         if (!isfinite(sample) || !isfinite(ldexpf(hist_pcm[i], -16)))
             return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
         scaled[i] = sample;
     }
-    sauti_aac_ltp_update(&state->ltp[0], hist_pcm, hist.overlap);
+    if (n == 1024u) sauti_aac_ltp_update(&state->ltp[0], hist_pcm, hist.overlap);
     state->base[0] = hist;
     state->channel[0] = out;
-    memcpy(pcm, scaled, sizeof scaled);
+    memcpy(pcm, scaled, n * sizeof(float));
     return fail(reason, SAUTI_AAC_SCALABLE_OK, 1);
 }
 
@@ -392,6 +404,7 @@ static int decode_mono_layers(SautiAacScalableState *state, const uint8_t *const
                               const size_t *length, unsigned layers,
                               const SautiAacScalableConfig *cfg, float *pcm,
                               SautiAacScalableReason *reason) {
+    const unsigned rate = tool_rate(cfg);
     SautiAacIcsInfo base;
     SautiAacTnsData tns;
     unsigned tns_on = 0;
@@ -429,15 +442,15 @@ static int decode_mono_layers(SautiAacScalableState *state, const uint8_t *const
                     return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
                 tns_on = 1u;
             }
-            ltp = read_ltp(au[0], length[0], &pos, &ics, &ltp_short);
+            ltp = read_ltp(au[0], length[0], &pos, &ics, &ltp_short, cfg->frame960);
             if (ltp == 0) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
             if (ltp < 0) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
         } else {
-            window = fill_extension(au[layer], length[layer], &pos, cfg->rate_index, &base, &ics);
+            window = fill_extension(au[layer], length[layer], &pos, rate, &base, &ics);
             if (window == 0) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
             if (window < 0) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
         }
-        if (!parse_channel(au[layer], length[layer], &pos, cfg->rate_index, &ics, &sections, &factors, quant))
+        if (!parse_channel(au[layer], length[layer], &pos, rate, &ics, &sections, &factors, quant))
             return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
         if (spectral_tool(&sections)) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
         {
@@ -445,17 +458,17 @@ static int decode_mono_layers(SautiAacScalableState *state, const uint8_t *const
             if (ext == 0) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
             if (ext < 0) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
         }
-        if (!sauti_aac_lc_dequantize(quant, cfg->rate_index, &ics, &sections, &factors, spec))
+        if (!sauti_aac_lc_dequantize(quant, rate, &ics, &sections, &factors, spec))
             return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
         if (layer == 0u) {
-            if (!apply_ltp(&state->ltp[0], &ics, &ltp_short, cfg->rate_index, state->base[0].previous_shape,
+            if (!apply_ltp(&state->ltp[0], &ics, &ltp_short, rate, state->base[0].previous_shape,
                            tns_on ? &tns : NULL, spec))
                 return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
             memcpy(layer0, spec, sizeof layer0);
         }
         for (unsigned i = 0; i < 1024u; i++) sum[i] += spec[i];
     }
-    return commit_mono(state, &base, tns_on ? &tns : NULL, cfg->rate_index, sum, layer0, pcm, reason);
+    return commit_mono(state, &base, tns_on ? &tns : NULL, rate, sum, layer0, pcm, reason);
 }
 
 static int commit_pair(SautiAacScalableState *state, const SautiAacIcsInfo *base,
@@ -464,12 +477,13 @@ static int commit_pair(SautiAacScalableState *state, const SautiAacIcsInfo *base
     SautiAacLcSynthesis next[2];
     float raw[2][1024];
     float scaled[2][1024];
+    const unsigned n = frame_n(rate);
     memcpy(next, state->channel, sizeof next);
     for (unsigned ch = 0; ch < 2u; ch++) {
         if (!sauti_aac_lc_synthesis_spectral(&next[ch], base, tns_on[ch] ? &tns[ch] : NULL,
                                             rate, spectral[ch], raw[ch]))
             return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
-        for (unsigned i = 0; i < 1024u; i++) {
+        for (unsigned i = 0; i < n; i++) {
             float sample = ldexpf(raw[ch][i], -16);
             if (!isfinite(sample)) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
             scaled[ch][i] = sample;
@@ -477,7 +491,7 @@ static int commit_pair(SautiAacScalableState *state, const SautiAacIcsInfo *base
     }
     memcpy(state->channel, next, sizeof next);
     for (unsigned ch = 0; ch < 2u; ch++)
-        memcpy(pcm + (size_t)ch * 1024u, scaled[ch], 1024u * sizeof(float));
+        memcpy(pcm + (size_t)ch * n, scaled[ch], n * sizeof(float));
     return fail(reason, SAUTI_AAC_SCALABLE_OK, 1);
 }
 
@@ -492,6 +506,7 @@ static int decode_stereo_layers(SautiAacScalableState *state, const uint8_t *con
                                 const size_t *length, unsigned layers,
                                 const SautiAacScalableConfig *cfg, float *pcm,
                                 SautiAacScalableReason *reason) {
+    const unsigned rate = tool_rate(cfg);
     SautiAacIcsInfo base, ms_ics, ltp_ics[2];
     SautiAacTnsData tns[2];
     AacLtpShort ltp_short[2];
@@ -542,13 +557,13 @@ static int decode_stereo_layers(SautiAacScalableState *state, const uint8_t *con
                     tns_on[ch] = 1u;
                 }
                 ltp_ics[ch] = ics;
-                ltp = read_ltp(au[0], length[0], &pos, &ltp_ics[ch], &ltp_short[ch]);
+                ltp = read_ltp(au[0], length[0], &pos, &ltp_ics[ch], &ltp_short[ch], cfg->frame960);
                 if (ltp == 0) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
                 if (ltp < 0) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
                 if (ltp_ics[ch].ltp_present) ltp_on = 1u;
             }
         } else {
-            window = fill_extension(au[layer], length[layer], &pos, cfg->rate_index, &base, &ics);
+            window = fill_extension(au[layer], length[layer], &pos, rate, &base, &ics);
             if (window == 0) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
             if (window < 0) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
             window = merge_ms(au[layer], length[layer], &pos, base.group_count, last_ms, ics.max_sfb,
@@ -561,7 +576,7 @@ static int decode_stereo_layers(SautiAacScalableState *state, const uint8_t *con
         for (unsigned ch = 0; ch < 2u; ch++) {
             memset(&sections[ch], 0, sizeof sections[ch]);
             memset(&factors[ch], 0, sizeof factors[ch]);
-            if (!parse_channel(au[layer], length[layer], &pos, cfg->rate_index, &ics,
+            if (!parse_channel(au[layer], length[layer], &pos, rate, &ics,
                                &sections[ch], &factors[ch], quant[ch]))
                 return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
             if (spectral_tool(&sections[ch])) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
@@ -572,7 +587,7 @@ static int decode_stereo_layers(SautiAacScalableState *state, const uint8_t *con
             if (ext < 0) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
         }
         for (unsigned ch = 0; ch < 2u; ch++) {
-            if (!sauti_aac_lc_dequantize(quant[ch], cfg->rate_index, &ics, &sections[ch], &factors[ch], spec))
+            if (!sauti_aac_lc_dequantize(quant[ch], rate, &ics, &sections[ch], &factors[ch], spec))
                 return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
             for (unsigned i = 0; i < 1024u; i++) sum[ch][i] += spec[i];
             if (layer == 0u) memcpy(layer0[ch], spec, sizeof spec);
@@ -588,16 +603,16 @@ static int decode_stereo_layers(SautiAacScalableState *state, const uint8_t *con
         int rc;
         memcpy(history, layer0, sizeof history);
         /* Bands below the base max_sfb still hold layer 0's mask. */
-        if (!apply_sum_ms(&base, cfg->rate_index, ms_used, history[0], history[1]))
+        if (!apply_sum_ms(&base, rate, ms_used, history[0], history[1]))
             return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
         for (unsigned ch = 0; ch < 2u; ch++) {
-            if (!apply_ltp(&state->ltp[ch], &ltp_ics[ch], &ltp_short[ch], cfg->rate_index,
+            if (!apply_ltp(&state->ltp[ch], &ltp_ics[ch], &ltp_short[ch], rate,
                            state->base[ch].previous_shape,
                            tns_on[ch] ? &tns[ch] : NULL, history[ch]))
                 return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
         }
         if (ltp_on) {
-            if (!apply_sum_ms(&ms_ics, cfg->rate_index, ms_used, ext_sum[0], ext_sum[1]))
+            if (!apply_sum_ms(&ms_ics, rate, ms_used, ext_sum[0], ext_sum[1]))
                 return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
             for (unsigned ch = 0; ch < 2u; ch++) {
                 for (unsigned i = 0; i < 1024u; i++) {
@@ -606,22 +621,23 @@ static int decode_stereo_layers(SautiAacScalableState *state, const uint8_t *con
                     output[ch][i] = sample;
                 }
             }
-        } else if (!apply_sum_ms(&ms_ics, cfg->rate_index, ms_used, sum[0], sum[1])) {
+        } else if (!apply_sum_ms(&ms_ics, rate, ms_used, sum[0], sum[1])) {
             return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
         }
         memcpy(hist_state, state->base, sizeof hist_state);
         for (unsigned ch = 0; ch < 2u; ch++) {
             if (!sauti_aac_lc_synthesis_spectral(&hist_state[ch], &base, tns_on[ch] ? &tns[ch] : NULL,
-                                                cfg->rate_index, history[ch], hist_pcm[ch]))
+                                                rate, history[ch], hist_pcm[ch]))
                 return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
-            for (unsigned i = 0; i < 1024u; i++)
+            for (unsigned i = 0; i < frame_n(rate); i++)
                 if (!isfinite(ldexpf(hist_pcm[ch][i], -16)))
                     return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
         }
-        rc = commit_pair(state, &base, tns, tns_on, cfg->rate_index, ltp_on ? output : sum, pcm, reason);
+        rc = commit_pair(state, &base, tns, tns_on, rate, ltp_on ? output : sum, pcm, reason);
         if (rc != 1) return rc;
         for (unsigned ch = 0; ch < 2u; ch++) {
-            sauti_aac_ltp_update(&state->ltp[ch], hist_pcm[ch], hist_state[ch].overlap);
+            if (frame_n(rate) == 1024u)
+                sauti_aac_ltp_update(&state->ltp[ch], hist_pcm[ch], hist_state[ch].overlap);
             state->base[ch] = hist_state[ch];
         }
         return rc;
@@ -643,9 +659,10 @@ static int decode_one(SautiAacScalableState *state,
     unsigned channels;
     if (!state || !au || !cfg || !pcm || !state->ready || length == 0u || length > SIZE_MAX / 8u)
         return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
-    if (cfg->channels != state->channels || cfg->rate_index != state->rate_index ||
+    if (cfg->frame960 > 1u || cfg->channels != state->channels || cfg->rate_index != state->rate_index ||
         (cfg->channels != 1u && cfg->channels != 2u) || cfg->rate_index > 12u)
         return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
+    const unsigned rate = tool_rate(cfg);
     channels = cfg->channels;
     memset(quant, 0, sizeof quant);
     memset(tns, 0, sizeof tns);
@@ -675,14 +692,14 @@ static int decode_one(SautiAacScalableState *state,
         }
         /* One ics holds one channel's ltp_data. The window stays shared. */
         ltp_ics[ch] = ics;
-        ltp = read_ltp(au, length, &pos, channels == 1u ? &ics : &ltp_ics[ch], &ltp_short[ch]);
+        ltp = read_ltp(au, length, &pos, channels == 1u ? &ics : &ltp_ics[ch], &ltp_short[ch], cfg->frame960);
         if (ltp == 0) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
         if (ltp < 0) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
     }
     for (unsigned ch = 0; ch < channels; ch++) {
         memset(&sections[ch], 0, sizeof sections[ch]);
         memset(&factors[ch], 0, sizeof factors[ch]);
-        if (!parse_channel(au, length, &pos, cfg->rate_index, &ics, &sections[ch], &factors[ch], quant[ch]))
+        if (!parse_channel(au, length, &pos, rate, &ics, &sections[ch], &factors[ch], quant[ch]))
             return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
     }
     {
@@ -714,7 +731,7 @@ static int decode_one(SautiAacScalableState *state,
                 cpe.channel[ch].tns_present = tns_on[ch];
                 if (tns_on[ch]) cpe.channel[ch].tns = tns[ch];
             }
-            status = sauti_aac_cpe_spectra(&cpe, cfg->rate_index, &seed, spectral, &tool);
+            status = sauti_aac_cpe_spectra(&cpe, rate, &seed, spectral, &tool);
             if (status < 0) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
             if (status != 1) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
             next[0].pns_seed = seed;
@@ -725,19 +742,19 @@ static int decode_one(SautiAacScalableState *state,
                 float saved[2][1024];
                 memcpy(saved, spectral, sizeof saved);
                 for (unsigned ch = 0; ch < 2u; ch++) {
-                    if (!apply_ltp(&state->ltp[ch], &ltp_ics[ch], &ltp_short[ch], cfg->rate_index,
+                    if (!apply_ltp(&state->ltp[ch], &ltp_ics[ch], &ltp_short[ch], rate,
                                    state->base[ch].previous_shape,
                                    tns_on[ch] ? &tns[ch] : NULL, spectral[ch]) ||
-                        !restore_pns(&ics, cfg->rate_index, &factors[ch], saved[ch], spectral[ch]))
+                        !restore_pns(&ics, rate, &factors[ch], saved[ch], spectral[ch]))
                         return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
                 }
-                if (!intensity_after_ltp(&ics, cfg->rate_index, ms_used, &factors[0], &factors[1],
+                if (!intensity_after_ltp(&ics, rate, ms_used, &factors[0], &factors[1],
                                         spectral[0], spectral[1]))
                     return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
             }
             for (unsigned ch = 0; ch < 2u; ch++) {
                 if (!sauti_aac_lc_synthesis_spectral(&next[ch], &ics, tns_on[ch] ? &tns[ch] : NULL,
-                                                    cfg->rate_index, spectral[ch], raw[ch]))
+                                                    rate, spectral[ch], raw[ch]))
                     return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
             }
         } else if (ics.ltp_present) {
@@ -745,36 +762,37 @@ static int decode_one(SautiAacScalableState *state,
             for (uint32_t s = 0; s < sections[0].section_count; s++)
                 if (sections[0].sections[s].codebook >= 14u)
                     return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
-            if (!sauti_aac_lc_dequantize(quant[0], cfg->rate_index, &ics, &sections[0], &factors[0], spec) ||
-                !apply_ltp(&state->ltp[0], &ics, &ltp_short[0], cfg->rate_index, state->base[0].previous_shape,
+            if (!sauti_aac_lc_dequantize(quant[0], rate, &ics, &sections[0], &factors[0], spec) ||
+                !apply_ltp(&state->ltp[0], &ics, &ltp_short[0], rate, state->base[0].previous_shape,
                            tns_on[0] ? &tns[0] : NULL, spec) ||
-                !sauti_aac_pns_apply(&ics, cfg->rate_index, &sections[0], &factors[0], &next[0].pns_seed, spec) ||
+                !sauti_aac_pns_apply(&ics, rate, &sections[0], &factors[0], &next[0].pns_seed, spec) ||
                 !sauti_aac_lc_synthesis_spectral(&next[0], &ics, tns_on[0] ? &tns[0] : NULL,
-                                                cfg->rate_index, spec, raw[0]))
+                                                rate, spec, raw[0]))
                 return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
-        } else if (!sauti_aac_lc_synthesis_frame_tns(&next[0], cfg->rate_index, &ics, &sections[0], &factors[0],
+        } else if (!sauti_aac_lc_synthesis_frame_tns(&next[0], rate, &ics, &sections[0], &factors[0],
                                                     quant[0], tns_on[0] ? &tns[0] : NULL, raw[0])) {
             return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
         }
         for (unsigned ch = 0; ch < channels; ch++) {
-            for (unsigned i = 0; i < 1024u; i++) {
+            for (unsigned i = 0; i < frame_n(rate); i++) {
                 float sample = ldexpf(raw[ch][i], -16);
                 if (!isfinite(sample)) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
                 scaled[ch][i] = sample;
             }
         }
         if (channels == 1u) {
-            sauti_aac_ltp_update(&state->ltp[0], raw[0], next[0].overlap);
+            if (frame_n(rate) == 1024u) sauti_aac_ltp_update(&state->ltp[0], raw[0], next[0].overlap);
             state->base[0] = next[0];
         } else {
             for (unsigned ch = 0; ch < 2u; ch++) {
-                sauti_aac_ltp_update(&state->ltp[ch], raw[ch], next[ch].overlap);
+                if (frame_n(rate) == 1024u)
+                    sauti_aac_ltp_update(&state->ltp[ch], raw[ch], next[ch].overlap);
                 state->base[ch] = next[ch];
             }
         }
         memcpy(state->channel, next, sizeof next);
         for (unsigned ch = 0; ch < channels; ch++)
-            memcpy(pcm + (size_t)ch * 1024u, scaled[ch], 1024u * sizeof(float));
+            memcpy(pcm + (size_t)ch * frame_n(rate), scaled[ch], frame_n(rate) * sizeof(float));
     }
     return fail(reason, SAUTI_AAC_SCALABLE_OK, 1);
 }
@@ -925,6 +943,7 @@ static int apply_serial_tns(const SautiAacIcsInfo *base, unsigned rate, unsigned
 static int decode_fss(SautiAacScalableState *state, const uint8_t *const *au, const size_t *length,
                       unsigned layers, unsigned mono_layers, const SautiAacScalableConfig *cfg,
                       float *pcm, SautiAacScalableReason *reason) {
+    const unsigned rate = tool_rate(cfg);
     SautiAacIcsInfo base, ms_ics;
     uint8_t ms_used[8][64];
     uint8_t diff_long[2][64];
@@ -982,15 +1001,15 @@ static int decode_fss(SautiAacScalableState *state, const uint8_t *const *au, co
                         return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
                     on_m = 1u;
                 }
-                ltp = read_ltp(au[0], length[0], &pos, &ics, &ltp_short);
+                ltp = read_ltp(au[0], length[0], &pos, &ics, &ltp_short, cfg->frame960);
                 if (ltp == 0) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
                 if (ltp < 0) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
             } else {
-                window = fill_extension(au[layer], length[layer], &pos, cfg->rate_index, &base, &ics);
+                window = fill_extension(au[layer], length[layer], &pos, rate, &base, &ics);
                 if (window == 0) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
                 if (window < 0) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
             }
-            if (!parse_channel(au[layer], length[layer], &pos, cfg->rate_index, &ics, &sections, &factors, quant))
+            if (!parse_channel(au[layer], length[layer], &pos, rate, &ics, &sections, &factors, quant))
                 return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
             if (spectral_tool(&sections)) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
             {
@@ -998,10 +1017,10 @@ static int decode_fss(SautiAacScalableState *state, const uint8_t *const *au, co
                 if (ext == 0) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
                 if (ext < 0) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
             }
-            if (!sauti_aac_lc_dequantize(quant, cfg->rate_index, &ics, &sections, &factors, spec))
+            if (!sauti_aac_lc_dequantize(quant, rate, &ics, &sections, &factors, spec))
                 return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
             if (layer == 0u) {
-                if (!apply_ltp(&state->ltp[0], &ics, &ltp_short, cfg->rate_index, state->base[0].previous_shape,
+                if (!apply_ltp(&state->ltp[0], &ics, &ltp_short, rate, state->base[0].previous_shape,
                                on_m ? &tns_m : NULL, spec))
                     return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
                 memcpy(layer0, spec, sizeof layer0);
@@ -1013,7 +1032,7 @@ static int decode_fss(SautiAacScalableState *state, const uint8_t *const *au, co
         }
         {
             uint32_t ms = 0;
-            window = fill_extension(au[layer], length[layer], &pos, cfg->rate_index, &base, &ics);
+            window = fill_extension(au[layer], length[layer], &pos, rate, &base, &ics);
             if (window == 0) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
             if (window < 0) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
             window = merge_ms(au[layer], length[layer], &pos, base.group_count, last_ms, ics.max_sfb, &ms, ms_used);
@@ -1049,10 +1068,10 @@ static int decode_fss(SautiAacScalableState *state, const uint8_t *const *au, co
                 memset(&sections, 0, sizeof sections);
                 memset(&factors, 0, sizeof factors);
                 memset(quant, 0, sizeof quant);
-                if (!parse_channel(au[layer], length[layer], &pos, cfg->rate_index, &ics, &sections, &factors, quant))
+                if (!parse_channel(au[layer], length[layer], &pos, rate, &ics, &sections, &factors, quant))
                     return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
                 if (spectral_tool(&sections)) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
-                if (!sauti_aac_lc_dequantize(quant, cfg->rate_index, &ics, &sections, &factors, spec))
+                if (!sauti_aac_lc_dequantize(quant, rate, &ics, &sections, &factors, spec))
                     return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
                 for (unsigned i = 0; i < 1024u; i++) sum[ch][i] += spec[i];
             }
@@ -1067,12 +1086,12 @@ static int decode_fss(SautiAacScalableState *state, const uint8_t *const *au, co
         }
     }
     ms_ics.max_sfb = stereo_max;
-    if (!apply_fss(&base, cfg->rate_index, max_mono, short_span, ms_used, diff_long, diff_short, mono,
+    if (!apply_fss(&base, rate, max_mono, short_span, ms_used, diff_long, diff_short, mono,
                    sum[0], sum[1]))
         return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
-    if (!apply_sum_ms(&ms_ics, cfg->rate_index, ms_used, sum[0], sum[1]))
+    if (!apply_sum_ms(&ms_ics, rate, ms_used, sum[0], sum[1]))
         return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
-    if (!apply_serial_tns(&base, cfg->rate_index, max_mono, &stereo_ics, &tns_m, on_m,
+    if (!apply_serial_tns(&base, rate, max_mono, &stereo_ics, &tns_m, on_m,
                           &tns_lr[0], on_lr[0], &tns_lr[1], on_lr[1], sum[0], sum[1]))
         return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
     {
@@ -1082,14 +1101,14 @@ static int decode_fss(SautiAacScalableState *state, const uint8_t *const *au, co
         unsigned off[2] = {0, 0};
         int rc;
         memset(none, 0, sizeof none);
-        if (!sauti_aac_lc_synthesis_spectral(&hist, &base, on_m ? &tns_m : NULL, cfg->rate_index,
+        if (!sauti_aac_lc_synthesis_spectral(&hist, &base, on_m ? &tns_m : NULL, rate,
                                             layer0, hist_pcm))
             return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
-        for (unsigned i = 0; i < 1024u; i++)
+        for (unsigned i = 0; i < frame_n(rate); i++)
             if (!isfinite(ldexpf(hist_pcm[i], -16))) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
-        rc = commit_pair(state, &base, none, off, cfg->rate_index, sum, pcm, reason);
+        rc = commit_pair(state, &base, none, off, rate, sum, pcm, reason);
         if (rc != 1) return rc;
-        sauti_aac_ltp_update(&state->ltp[0], hist_pcm, hist.overlap);
+        if (frame_n(rate) == 1024u) sauti_aac_ltp_update(&state->ltp[0], hist_pcm, hist.overlap);
         state->base[0] = hist;
         return rc;
     }
@@ -1101,6 +1120,7 @@ int sauti_aac_scalable_decode_layers(SautiAacScalableState *state,
                                      float *pcm, SautiAacScalableReason *reason) {
     if (!state || !au || !length || !cfg || !pcm || !state->ready || layers == 0u || layers > 8u)
         return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
+    if (cfg->frame960 > 1u) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
     if (cfg->channels != state->channels || cfg->rate_index != state->rate_index || cfg->rate_index > 12u)
         return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
     if (layers == 1u) return decode_one(state, au[0], length[0], cfg, pcm, reason);
@@ -1124,7 +1144,8 @@ int sauti_aac_scalable_decode_fss(SautiAacScalableState *state, const uint8_t *c
                                  const size_t *length, unsigned layers, unsigned mono_layers,
                                  const SautiAacScalableConfig *cfg, float *pcm,
                                  SautiAacScalableReason *reason) {
-    if (!state || !au || !length || !cfg || !pcm || !state->ready || layers < 2u || layers > 8u)
+    if (!state || !au || !length || !cfg || !pcm || !state->ready || layers < 2u || layers > 8u ||
+        cfg->frame960 > 1u)
         return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
     if (mono_layers == 0u || mono_layers >= layers)
         return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);

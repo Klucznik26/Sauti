@@ -20,8 +20,11 @@
  * mid/side of that layer, then LTP. The predictor state is that layer's
  * own time output. PNS and intensity on more than one layer, a core and
  * TwinVQ stay refused.
- * ER AAC Scalable (AOT 20) is a different object. 1024-sample frames only.
- * PCM is planar, one channel after another, scaled by 2^-16 like the public LC ADTS path. */
+ * ER AAC Scalable (AOT 20) is a different object. Frames are 1024 lines,
+ * or 960 when frameLengthFlag is set. LTP stays on 1024-line frames: a set
+ * ltp bit on a 960-line frame is refused and its payload is not read.
+ * PCM is planar, one channel after another, scaled by 2^-16 like the public
+ * LC ADTS path. A frame holds channels*1024 or channels*960 floats. */
 
 typedef enum {
     SAUTI_AAC_SCALABLE_OK = 0,
@@ -31,8 +34,9 @@ typedef enum {
 } SautiAacScalableReason;
 
 typedef struct {
-    unsigned rate_index; /* 0..12, the 13 MPEG-4 rates; 1024-line tables */
+    unsigned rate_index; /* 0..12, the 13 MPEG-4 rates */
     unsigned channels;   /* 1 or 2 */
+    unsigned frame960;   /* 0: 1024 lines. 1: frameLengthFlag, 960 lines and eight windows of 120 */
     unsigned bits;       /* AudioSpecificConfig bits consumed */
 } SautiAacScalableConfig;
 
@@ -55,7 +59,8 @@ int sauti_aac_scalable_init(SautiAacScalableState *state, unsigned channels,
                             unsigned rate_index, unsigned previous_shape);
 
 /* One access unit: aac_scalable_main_element(). 1 ok, 0 malformed, -1 unsupported.
- * On 0 and -1, *state and pcm are left unchanged. pcm holds channels*1024 floats. */
+ * On 0 and -1, *state and pcm are left unchanged. pcm holds channels*1024
+ * floats, or channels*960 when cfg->frame960 is set. */
 int sauti_aac_scalable_decode(SautiAacScalableState *state,
                               const uint8_t *au, size_t length,
                               const SautiAacScalableConfig *cfg,
