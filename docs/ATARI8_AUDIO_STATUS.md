@@ -1,5 +1,15 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-20: doprecyzowano [koniec track0 rodziny MPT](ATARI8_MPT_SAMPLE_CORPUS.md#zarezerwowany-ogon-track0--spirit-vision-8)
+dla zarezerwowanego ogona po poprawnym prefiksie. „Spirit_Vision_8” MD1
+kończy się po 2496 PLAY; pełne porównanie z oryginalnym CPU oraz EOF,
+reset i seek przy końcu przeszły na NASM i portable z ważonym DAC.
+Strict, błędny początek oraz pozostałe kanały zachowują błędy.
+Przeszły pełne regresje MPT obu backendów i po 6080 kontroli nowej reguły.
+To jawna polityka kontenera, bez emulowania odczytów poza tabelą wzorców.
+Pełny odbiór TIME aktualnego kodu nadal pozostaje otwarty; dokument korpusu
+zawiera końcowe wyniki starszej bazy i odrębne wyniki poprawek.
+
 2026-12-20: odebrano [ważony DAC POKEY](ATARI8_POKEY_DAC_WEIGHTS.md)
 we wszystkich pięciu rodzinach, z nowym jądrem NASM i odpowiednikiem portable.
 Po 16777216 profili obu jąder przeszło z ASan/UBSan; suma uwzględnia

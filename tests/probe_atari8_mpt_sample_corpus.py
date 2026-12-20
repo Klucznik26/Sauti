@@ -26,7 +26,7 @@ def playback_boundaries(family, output):
     """Require complete public-oracle receipts, not an arbitrary PASS line."""
     text = output.decode('utf-8', 'replace')
     if family == 'md1':
-        matches = re.findall(r'^PASS: real MD1 public boundary: end=(limit|track0|stop) '
+        matches = re.findall(r'^PASS: real MD1 public boundary: end=(limit|track0|track0-reserved|stop) '
                              r'calls=(\d+) frames=(\d+), reset and tail seek$', text, re.M)
         if len(matches) != 1:
             return None

@@ -222,8 +222,9 @@ Dowody: `build/mpt-time-corpus-audit/`, `driver-receipts.json`,
 Pierwsze podejście finite-only w `build/mpt-finite-corpus-audit/`
 zatrzymano po wykazaniu ograniczenia sondy MD2 i rozpoznaniu LOOP
 w pierwszym SAP MD1. Zachowano je z raportami `full-*-cancelled.json`;
-nie są zaliczonym odbiorem. Nowe pełne przebiegi TIME wszystkich 217
-wejść pozostają w toku; ich uruchomienie nie zalicza korpusu.
+nie są zaliczonym odbiorem. Ówczesne pełne przebiegi TIME obejmują 217 dostępnych wejść; ich
+końcowe wyniki i ograniczenia są opisane w sekcji „Zamknięty przebieg
+bazowy TIME a aktualny kod”. Samo uruchomienie nie zalicza korpusu.
 
 ```sh
 python3 tests/probe_atari8_mpt_sample_corpus.py /fresh/extraction/report.json \
@@ -371,3 +372,90 @@ Manifest zaakceptowanego etapu: `accepted-evidence.json`, SHA-256
 `a1b1a5c427e5333d667ccfe8538fa0f592a705a7f42593a5b49215db551d705a`.
 Ma jawny kod 1 drivera korpusu przez dwie konwersje oraz 217 pozytywnych
 przebiegów odzyskanych wejść. Nie oznacza ukończenia całej rodziny.
+
+## Zarezerwowany ogon track0 — Spirit Vision 8
+
+2026-12-20: pełne okno MD1 „Spirit_Vision_8” ujawniło parę `F0 0D`
+w ostatniej pozycji 13 kanału 0 (28 bajtów tracka). Po 2496 PLAY
+natywny resolver zgłaszał UNSUPPORTED: `F0` nie mieści się w tabeli
+64 wzorców. Oryginalny player nie wykonuje tu STOP; próbuje odczytać
+wzorzec poza tabelą. Nie dodano emulowania nieznanej pamięci gościa.
+
+ASAP `ASAPInfo_ParseMptSong` kończy analizę metadanych, gdy odczyta
+numer wzorca >=64. Wykorzystano tę wskazówkę przy doprecyzowaniu jawnej
+polityki kontenera Sauti: `mpt.end=track0`, po poprawnym prefiksie,
+kończy również przed wczytaniem zarezerwowanego numeru 64..253 w kanale 0,
+także poprzez łańcuch skoków. Nie skrócono budżetu do błędnego miejsca:
+zachowano dopuszczone 2498 PLAY, a granica następuje naturalnie po 2496.
+Nie skopiowano kodu ASAP. Jego analiza metadanych sprawdza też pozostałe
+kanały; Sauti zachowuje dla ich zarezerwowanych numerów błąd zamiast EOF.
+
+`strict` nadal zgłasza UNSUPPORTED. Zarezerwowany pierwszy wpis pozostaje
+błędem również w `track0`. `FE` i `FF` zachowują znaczenie STOP/skoku,
+a niepoprawne adresy i niepełne dane nie stają się końcem utworu.
+EOF nie zużywa dodatkowego PLAY i zachowuje stan timerów, głosów oraz
+poprzedni wynik; działa także dokładnie na granicy budżetu.
+Wykorzystano istniejący resolver NASM/portable, bez nowego ABI,
+interfejsu asemblera i przepisywania działającego C.
+
+Sonda MD1 ustala granicę z surowych wskaźników i bajtów pliku oraz
+kursora oryginalnego CPU. Nie pyta natywnego parsera/resolvera o wynik.
+Pomocniczy orakl ma testy zakresów, skróconych danych, skoków i cykli.
+Dla czterech wariantów rodziny po 6080 przypadków NASM i portable
+przeszło ASan/UBSan: wszystkie 190 numerów, bezpośrednio i przez skok,
+limity, błędny początek, pozostałe kanały oraz niezmienność stanu/wyniku.
+Nowa regresja odrzuca poprzednio opublikowany kod.
+
+Rzeczywisty MD1, PAL/48 kHz, D15, odświeżane nieliniowe PCM, przeszedł
+osobno NASM i portable już z ważonym DAC. Każdy przebieg porównał
+oryginalny CPU z natywnym wykonaniem: 2496 PLAY, 534386 zapisów DAC,
+2402933 ramki wewnętrznego porównania oraz 2402855 ramek publicznego
+strumienia. Różne liczniki wynikają z początku i ogona osi czasu sondy;
+nie są dwoma długościami pliku. Publiczny EOF, reset i seek przy końcu
+przeszły. Ten profil nie zalicza pozostałych siatek ani niezależnego
+analogowego PCM: oba wykonania korzystają ze wspólnego modelu POKEY.
+
+Świeża kontrola sterowania 217 wejść MD1/MD2 zmienia wyłącznie
+„Spirit_Vision_8”: UNSUPPORTED przechodzi w skończony koniec track0
+po 2496 PLAY. Wszystkie wyniki strict pozostają zgodne. Kolejne 551 wejść
+w 457 modułach MPT zachowuje oba wyniki; dla Overmind_8 użyto tego samego
+jawnego zasobu pod `$DBAA`. To kontrola sterowania przy budżecie 100000,
+a nie nowy pełny korpus PCM.
+
+Pełne standardowe regresje MPT zakończyły się kodem 0 osobno dla NASM
+i portable z ASan/UBSan (LSan wyłączony), na identycznych zamrożonych
+źródłach z nowym DAC. Po ich zakończeniu rozszerzono wyłącznie narzędzia
+odbioru: parser pełnego korpusu rozpoznaje jawne `track0-reserved`.
+Pięć testów dowodów czasu i granic przeszło, w tym odrzucanie nieznanych,
+niepełnych, zerowych i powielonych potwierdzeń. Sprawdzono rzeczywiste
+logi obu nowych przebiegów, bez ponownego zaliczania ich jako nowych PCM.
+
+Dowody: `build/md1-reserved-implementation/`, `snapshot.json`,
+`unit-verified.json`, `negative.json`, `candidate-equivalence.json`,
+`control-verified.json`, `real-exit.json`, `real-portable-exit.json`
+`driver-verified.json`, `verified.json` i odpowiadające logi. Pierwotne niepowodzenie
+`build/mpt-time-corpus-audit/full-md1/0158.json` pozostaje bez zmian.
+
+## Zamknięty przebieg bazowy TIME a aktualny kod
+
+Pełny przebieg na zamrożonym `a5d6284e` zakończył się błędami,
+których późniejsze poprawki nie zmieniają w historyczny sukces:
+
+| Rodzina | Wynik dostępnych wejść | Poprawnie porównane ramki pierwszego odczytu |
+| --- | --- | --- |
+| MD1 PAL | 175/177; Big_2 i Spirit_Vision_8 nie przeszły | 1120038949 |
+| MD2 PAL i NTSC | 39/40; PSH4_2 nie przeszedł | 512012823 w 78 profilach |
+
+Artic_2 i Jogurt pozostają niedostępne po konwersji; nie są pomijanymi
+sukcesami dekodera. Dowody z ponownego odczytu logów i hashów to
+`build/mpt-time-corpus-audit/full-md1-verified.json` i
+`full-md2-verified.json`. Big_2 i PSH4_2 mają osobne opisane wyżej odbiory;
+Spirit_Vision_8 ma odbiór nowego trybu końca opisany w poprzedniej sekcji.
+
+Następny przebieg na zamrożonym `4ce803b0` nadal używa starego,
+jednolitego DAC. Jego MD1 zakończył się sygnałem 143 po czterech
+poprawnych wejściach; przyczyny przerwania nie ustalono. Nie jest pełnym
+odbiorem. Zachowano pliki i `full-md1-interrupted.json` w
+`build/mpt-v48-time-corpus-audit/`. MD2 w tym zestawie pozostaje osobnym
+przebiegiem. Żaden wynik starego DAC nie dowodzi pełnego korpusu na nowym
+ważonym DAC; taki odbiór pozostaje wymagany.

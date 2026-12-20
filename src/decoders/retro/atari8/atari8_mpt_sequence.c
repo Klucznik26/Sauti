@@ -76,12 +76,17 @@ Atari8MptResult atari8_mpt_sequence_step(Atari8MptSequence *s,Atari8MptSequenceF
             /* A jump-only cycle never reaches another pattern or returns
              * from the original PLAY. Reuse the bounded NASM/portable
              * resolver on a copy, before consuming a callback. A jump
-             * resolving to a pattern still makes musical progress. */
+             * resolving to a pattern still makes musical progress. After a
+             * playable prefix, a reserved pattern number also marks this
+             * explicit container boundary, not a guest STOP or RAM read.
+             * The resolver reports other malformed reads separately. */
             Atari8MptChannel probe=s->channels[0];
             Atari8MptSpan track=s->module->tracks[0];
             uint8_t io[2]={s->next_position,0};
-            ended=sauti_mpt_order(&probe,track.data,track.size,
-                s->module->track_length[0],s->module->padded_tracks,io)==ATARI8_MPT_LIMIT;
+            Atari8MptResult resolved=sauti_mpt_order(&probe,track.data,track.size,
+                s->module->track_length[0],s->module->padded_tracks,io);
+            ended=resolved==ATARI8_MPT_LIMIT ||
+                (s->calls && resolved==ATARI8_MPT_UNSUPPORTED);
         }
         if (ended) {
             s->playing=false; s->end_reason=ATARI8_MPT_ENDED_TRACK0;

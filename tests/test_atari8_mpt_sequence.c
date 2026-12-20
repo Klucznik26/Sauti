@@ -342,10 +342,88 @@ static void side_track_jump_cycle_is_error(void)
         CHECK(state.playing&&state.end_reason==ATARI8_MPT_ENDED_NONE);
     }
 }
+#include "atari8_mpt_finite_reference.h"
+static void reserved_reference_bounds(void)
+{
+    const uint8_t bytes[]={0xfe},*patterns[]={bytes,bytes,bytes,bytes};
+    const size_t sizes[]={1,1,1,1};
+    uint8_t tracks[4][8]={{64,0,0xff,0,0,0,0,0}};
+    uint8_t data[4096];size_t size=mpt_sequence_fixture(data,patterns,sizes,
+        (const uint8_t (*)[8])tracks,1,2);
+    unsigned load=data[2]|(unsigned)data[3]<<8;
+    unsigned first=data[0x1c6]|(unsigned)data[0x1ca]<<8;
+    size_t offset=6u+first-load;
+    CHECK(atari8_mpt_reference_reserved_track0(data,size,0));
+    CHECK(atari8_mpt_reference_reserved_track0(data,size,2));
+    CHECK(!atari8_mpt_reference_reserved_track0(NULL,size,0));
+    CHECK(!atari8_mpt_reference_reserved_track0(data,size,1));
+    CHECK(!atari8_mpt_reference_reserved_track0(data,size,256));
+    for(size_t end=0;end<offset+2u;++end)
+        CHECK(!atari8_mpt_reference_reserved_track0(data,end,0));
+    for(unsigned token=0;token<256;++token){
+        data[offset]=(uint8_t)token;data[offset+1]=0;
+        CHECK(atari8_mpt_reference_reserved_track0(data,size,0)==(token>=64&&token<254));
+    }
+    data[offset]=255;data[offset+1]=1; /* jump to second pair */
+    data[offset+2]=64;data[offset+3]=0;
+    CHECK(atari8_mpt_reference_reserved_track0(data,size,0));
+    data[offset+2]=255;data[offset+3]=0; /* two-entry cycle */
+    CHECK(!atari8_mpt_reference_reserved_track0(data,size,0));
+    data[offset+1]=128;
+    CHECK(!atari8_mpt_reference_reserved_track0(data,size,0));
+    data[offset+1]=4; /* outside the declared track */
+    CHECK(!atari8_mpt_reference_reserved_track0(data,size,0));
+    data[0x1c7]=(uint8_t)(first+1);data[0x1cb]=(uint8_t)((first+1)>>8);
+    data[offset]=64; /* incomplete pair */
+    CHECK(!atari8_mpt_reference_reserved_track0(data,size,0));
+    data[0x1c7]=(uint8_t)(first-1);data[0x1cb]=(uint8_t)((first-1)>>8);
+    CHECK(!atari8_mpt_reference_reserved_track0(data,size,0));
+    data[0x1c6]=data[0x1ca]=0; /* pointer below load */
+    CHECK(!atari8_mpt_reference_reserved_track0(data,size,0));
+}
+static void reserved_policy_matrix(void)
+{
+ const uint8_t bytes[]={0xfe},*patterns[]={bytes,bytes,bytes,bytes};
+ const size_t sizes[]={1,1,1,1};
+ for(unsigned variant=0;variant<4;++variant)for(unsigned token=64;token<254;++token)
+ for(unsigned route=0;route<8;++route){
+  uint8_t tracks[4][8]={{0}};
+  if(route<4){
+   if(route&1u){tracks[0][2]=255;tracks[0][3]=2;tracks[0][4]=(uint8_t)token;tracks[0][5]=254;}
+   else{tracks[0][2]=(uint8_t)token;tracks[0][3]=13;}
+  }else if(route==4){tracks[0][0]=(uint8_t)token;tracks[0][1]=129;}
+  else{tracks[route-4][2]=(uint8_t)token;tracks[route-4][3]=13;}
+  uint8_t data[4096];size_t size=mpt_sequence_fixture(data,patterns,sizes,(const uint8_t (*)[8])tracks,1,2);
+  Atari8Mpt module;Atari8MptSequence strict,finite;Atari8MptSequenceFrame first,second;
+  CHECK(atari8_mpt_parse(data,size,(Atari8MptVariant)variant,&module)==ATARI8_MPT_OK);
+  CHECK(atari8_mpt_sequence_open(&strict,&module,0,8)==ATARI8_MPT_OK);
+  CHECK(atari8_mpt_sequence_open(&finite,&module,0,route<4&&(route&2u)?2:8)==ATARI8_MPT_OK);
+  CHECK(atari8_mpt_sequence_set_end_policy(&finite,ATARI8_MPT_END_TRACK0)==ATARI8_MPT_OK);
+  memset(&first,0xa5,sizeof first);second=first;
+  if(route!=4)for(unsigned call=0;call<2;++call){
+   CHECK(atari8_mpt_sequence_step(&strict,&first)==ATARI8_MPT_OK);
+   CHECK(atari8_mpt_sequence_step(&finite,&second)==ATARI8_MPT_OK);
+   CHECK(!memcmp(&first,&second,sizeof first));
+  }
+  Atari8MptSequence before_strict=strict,before_finite=finite;
+  Atari8MptSequenceFrame saved_first=first,saved_second=second;
+  CHECK(atari8_mpt_sequence_step(&strict,&first)==ATARI8_MPT_UNSUPPORTED);
+  CHECK(!memcmp(&strict,&before_strict,sizeof strict)&&!memcmp(&first,&saved_first,sizeof first));
+  if(route<4){
+   before_finite.playing=false;before_finite.end_reason=ATARI8_MPT_ENDED_TRACK0;
+   CHECK(atari8_mpt_sequence_step(&finite,&second)==ATARI8_MPT_EOF);
+   CHECK(finite.calls==2);
+   CHECK(atari8_mpt_sequence_step(&finite,&second)==ATARI8_MPT_EOF);
+  }else CHECK(atari8_mpt_sequence_step(&finite,&second)==ATARI8_MPT_UNSUPPORTED);
+  CHECK(!memcmp(&finite,&before_finite,sizeof finite)&&!memcmp(&second,&saved_second,sizeof second));
+  CHECK(atari8_mpt_reference_reserved_track0(data,size,route==4?0:2)==(route<5));
+ }
+}
+
 int main(void)
 {
     stop_origin(); row_commands(); jumps_and_limits(); prefixes(); raw_timers(); shared_tail(); padded_gap();
     finite_track_end(); finite_index_wrap(); finite_short_side_track(); finite_jump_only_end();
-    side_track_jump_cycle_is_error();
+    side_track_jump_cycle_is_error(); reserved_reference_bounds(); reserved_policy_matrix();
     puts("PASS: MPT control sequencing, commands, jumps, byte timers and transactional limits"); return 0;
 }

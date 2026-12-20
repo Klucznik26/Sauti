@@ -2,6 +2,7 @@
 from copy import deepcopy
 import unittest
 from verify_atari8_mpt_duration_evidence import combine
+from probe_atari8_mpt_sample_corpus import playback_boundaries
 
 
 def row(name):
@@ -59,6 +60,35 @@ class Evidence(unittest.TestCase):
             mutate(a,b)
             with self.assertRaises(ValueError):
                 combine(a,b)
+
+
+class CorpusBoundaryEvidence(unittest.TestCase):
+    @staticmethod
+    def receipt(reason, calls=2496, frames=2402855):
+        return (f'PASS: real MD1 public boundary: end={reason} '
+                f'calls={calls} frames={frames}, reset and tail seek\n').encode()
+
+    def test_explicit_reasons(self):
+        for reason in ('limit', 'track0', 'track0-reserved', 'stop'):
+            with self.subTest(reason=reason):
+                self.assertEqual(playback_boundaries('md1', self.receipt(reason)),
+                    [dict(reason=reason, finite=reason!='limit', calls=2496,
+                          frames=2402855, ntsc=False)])
+
+    def test_unknown_or_incomplete_receipts_fail(self):
+        for text in (self.receipt('track0-reserved-suffix'), self.receipt('unknown'),
+                     self.receipt('track0-reserved', calls=0),
+                     self.receipt('track0-reserved', frames=0),
+                     self.receipt('track0-reserved').replace(b', reset and tail seek', b''),
+                     b'PASS: original MD1 boundary: track0-reserved\n'):
+            with self.subTest(text=text):
+                self.assertIsNone(playback_boundaries('md1', text))
+
+    def test_duplicate_or_mixed_receipts_fail(self):
+        text=self.receipt('track0-reserved')
+        for other in (text, self.receipt('limit'), self.receipt('track0')):
+            with self.subTest(other=other):
+                self.assertIsNone(playback_boundaries('md1', text+other))
 
 
 if __name__ == '__main__':

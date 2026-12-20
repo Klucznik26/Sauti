@@ -241,6 +241,7 @@ static void resident_load_vectors(const uint8_t *code,size_t size)
     printf("PASS: original MD1 physical resident loads: %u exact instruction states, all 2336 addresses, both LDA sites, D8/D15 and all raw/refresh phases\n",cases);
 }
 static unsigned real_calls=1000;static bool real_track0;
+#include "atari8_mpt_finite_reference.h"
 static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,size_t real_ms,
     const uint8_t *real_bank,size_t real_bs,Atari8MptVariant real_variant,unsigned header_address)
 {
@@ -343,11 +344,11 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
             /* Finite container policy, independently located in original
              * driver RAM before the next PLAY, not inferred from native EOF. */
             if(real_music&&real_track0&&reference_due&&calls&&m->ram[sym[ROW]]>=module.pattern_rows&&
-               m->ram[sym[TIMER]]==1u&&m->ram[sym[POSITION]]==(uint8_t)module.track_length[0]){
+               m->ram[sym[TIMER]]==1u&&(m->ram[sym[POSITION]]==(uint8_t)module.track_length[0]||atari8_mpt_reference_reserved_track0(music_data,ms,m->ram[sym[POSITION]]))){
                 Atari8MptMd1RunFrame boundary;
                 CHECK(atari8_mpt_md1_run_next(&run,&player,&audio,&bass,&profile,guest,m,&boundary)==ATARI8_MPT_EOF&&
                     player.sequence.end_reason==ATARI8_MPT_ENDED_TRACK0&&run.sampler.cycle==m->master_cycles);
-                reference_finite=true;reference_end="track0";break;
+                reference_finite=true;reference_end=atari8_mpt_reference_reserved_track0(music_data,ms,m->ram[sym[POSITION]])?"track0-reserved":"track0";break;
             }
             if(real_music&&reference_due&&player.sequence.calls==real_calls){
                 Atari8MptMd1Run saved=run;Atari8MptMd1Player previous=player;Atari8MptPcm prior=audio;
