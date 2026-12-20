@@ -92,6 +92,51 @@ sprawdzono byte-for-byte, a renderer PCM jest wspólny. W etapie VGM nie
 zmieniono kodu produktu ani ABI. Wcześniejsze pełne bramki i własne macierze 1.70/1.71
 pozostają osobnymi dowodami.
 
+## Niezależny przebieg cyfrowy po kontrolowanym początku
+
+2026-12-20: wszystkie 30 pełnych pierwszych przebiegów sprawdzono
+z niezależnym C012294, zegar po zegarze. Odtworzono 82363 zapisy,
+1238210250 zegarów osi utworów i 1889056105 kroków pojedynczego układu.
+Nie ma różnic czterech surowych wyjść, obu zatrzasków filtrów ani
+ważonego poziomu cyfrowego. Dotyczy to także sześciu zmian AUDCTL
+w czterech plikach. Liczniki IRQST są zgodne, ale ślady nie włączają
+IRQEN, więc wynik nie potwierdza generacji aktywnych przerwań.
+
+Niezależny parser Python odczytuje rzeczywiste rozpakowane bajty VGM,
+zachowuje kolejność zapisów i przelicza skumulowane pauzy: zegar zapisu
+to `ceil(ticks * clock_hz / 44100)`. Użyto dokładnych zegarów plików
+1789772 i 1789790 Hz, bez zaokrąglania do PAL/NTSC. Wszystkie pauzy
+sumują się do deklarowanego czasu. Obie wersje kontenera ponownie
+sprawdzono po hashach i przez pełne `gzip.decompress(VGZ) == VGM`.
+Nie wykonuje się dodatkowych powtórzeń pętli; wcześniejszy odbiór
+42 konfiguracji SDK pozostaje osobnym dowodem.
+
+Oba modele dostają jawny [prefiks Init64/AUDF7/AUDC0/STIMER4](ATARI8_POKEY_REAL_TRACES.md)
+przed zegarem 0. Sauti korzysta z fizycznego STIMER w trybie eksperymentalnym;
+nie zmieniono profilu domyślnego. Zapisy dokładnie na końcu 12 plików
+obserwowano przez jeden dodatkowy zegar diagnostyczny. To nie wydłuża
+deklarowanej długości ani nie jest dodatkową ramką PCM.
+
+Użyto diagnostycznej kopii opublikowanej sondy C: zwiększono wyłącznie
+limit czasu do 500 mln zegarów, dopuszczono jawny zegar 192 kHz–20 MHz
+i ustawiono pole zegara Sauti na tę samą wartość co w C012294. Weryfikator
+sprawdza dokładnie te trzy zmiany, pozostałe zamrożone źródła, program,
+pełne wejścia i faktyczne pliki wynikowe. To przebieg O2 bez sanitizerów;
+wcześniejsze kontrole ASan/UBSan sondy RMT/SAP i adapterów VGM mają
+oddzielny zakres. Publiczna sonda i kod produktu pozostają bez zmian.
+
+Wynik wzmacnia dowód cyfrowej ewolucji przy rzeczywistych zapisach.
+Nie dowodzi oryginalnego początku układu, analogowego toru, poprawności
+każdego polecenia kontenera ani wszystkich wersji VGM. Nie używa
+dopasowania fazy, wzmocnienia lub polaryzacji i nie zastępuje niezależnego
+porównania PCM z libvgm.
+
+Dowody lokalne: `build/pokey-real-clock-audit/vgm-full/source-snapshot.json`,
+`report.json`, `verified-evidence.json`, wszystkie znormalizowane wejścia
+i logi. Sterownik i końcowy weryfikator to odpowiednio
+`build/pokey-real-clock-audit/run-vgm-full.py` i `verify-vgm-full.py`.
+Obce źródła i muzyka pozostają poza Git; kod wykonania zakończył się 0.
+
 ## Brzmienie i pozostałe ograniczenia
 
 Zachowano surowe RMS i korelacje PCM względem libvgm, bez dopasowania

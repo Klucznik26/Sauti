@@ -1,5 +1,12 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-20: [wszystkie 30 rzeczywistych VGM](ATARI8_VGM_REAL_CORPUS.md)
+przeszło pełne cyfrowe porównanie z C012294: 82363 zapisy i 1889056105
+kroków układu, bez różnic surowych wyjść, filtrów i poziomu. Zachowano
+zegary plików oraz czasowanie zapisów. Wynik dotyczy kontrolowanego
+początku i fizycznego STIMER; analogowe PCM, oryginalny początek oraz
+aktywne IRQ pozostają poza tym odbiorem. Nie zmieniono kodu dekoderów.
+
 2026-12-20: [pełny odbiór sześciu wejść LZSS na v48](ATARI8_LZSS_V48_CORPUS.md)
 zakończono: 96 strumieni, 192 przebiegi hosta, 240 adapterów i 51554720
 ramek na wersję rdzenia. PCM v39/v48 jest bajtowo identyczny; seek/reset/EOF
