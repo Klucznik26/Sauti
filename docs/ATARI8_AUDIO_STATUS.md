@@ -1,11 +1,21 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-20: odebrano [ważony DAC POKEY](ATARI8_POKEY_DAC_WEIGHTS.md)
+we wszystkich pięciu rodzinach, z nowym jądrem NASM i odpowiednikiem portable.
+Po 16777216 profili obu jąder przeszło z ASan/UBSan; suma uwzględnia
+bity głośności przed wspólną nieliniowością. Ukończono regresje rodzin
+oraz MPT dla obu backendów, cztery rzeczywiste okna RMT, cztery pełne TIME
+SAP-D, 42 konfiguracje VGM/VGZ i 96 strumieni LZSS. Nowe PCM celowo różni
+się od starego jednolitego DAC. Starsze opisane poniżej porównania hashów
+v39/v48 dotyczą wcześniejszego DAC. Zgodność całego analogowego PCM,
+oryginalnego początku i pełnych korpusów MD1/MD2 na nowym DAC pozostaje otwarta.
+
 2026-12-20: [diagnoza statycznych wag DAC](ATARI8_POKEY_DAC_WEIGHTS.md)
 potwierdza utratę informacji w jednolitej sumie głośności Sauti.
 W 57 grupach jednakowej sumy różne rozkłady kanałów mają różne wagi
 modelu analogowego. Sprawdzono 65536 ustawień volume-only z ASan/UBSan.
-To rozpoznane ograniczenie przed krzywą DAC; nie zmieniono jeszcze
-produktu ani nie zaliczono analogowego PCM.
+Była to diagnoza poprzedzająca implementację opisaną wyżej; sam pomiar
+statyczny nie zalicza analogowego PCM.
 
 2026-12-20: [wszystkie 30 rzeczywistych VGM](ATARI8_VGM_REAL_CORPUS.md)
 przeszło pełne cyfrowe porównanie z C012294: 82363 zapisy i 1889056105

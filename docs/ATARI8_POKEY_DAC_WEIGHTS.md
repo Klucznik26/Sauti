@@ -1,8 +1,8 @@
 # POKEY — rozdzielenie wag DAC od cyfrowej sumy głośności
 
-Stan: 2026-12-20. Potwierdzono ograniczenie obecnego miksera; kod
-produktu pozostaje bez zmian. To diagnoza kolejnego kroku, nie odbiór
-niezależnego PCM ani ukończenie pięciu rodzin.
+Stan: 2026-12-20. Pierwotna diagnoza dotyczy opublikowanego kodu
+`540fc2e2`; opisaną poniżej implementację wag odebrano dla pięciu rodzin.
+Nie oznacza to ukończenia ich całej obsługi ani odbioru pełnego toru analogowego.
 
 ## Źródło i pomiar statyczny
 
@@ -11,7 +11,7 @@ opisuje przybliżone spadki napięć bitów DAC: 0,12/0,26/0,56/1,12 V.
 Wagi należy zsumować przed wspólną nieliniowością. Krzywa jest modelem
 przybliżonym, a nie gwarancją identycznego wyjścia każdego egzemplarza.
 
-Sauti obecnie sumuje czterobitowe **liczby** głośności w
+W kodzie z pierwotnej diagnozy Sauti sumowało czterobitowe **liczby** głośności w
 `atari8_pokey_level()`, a następnie indeksuje `atari8_pokey_curve[61]`.
 Komentarz tablicy jawnie określa wagi jako jednolite. Traci się więc
 rozkład bitów przed krzywą; nie da się go odzyskać z końcowej sumy.
@@ -68,3 +68,80 @@ Sonda raportuje dane diagnostyczne, nie uznaje obecnego miksera za zgodny.
 Dowody lokalne: `build/pokey-dac-weight-audit/source-snapshot.json`,
 `levels.csv`, `stderr.log` i `report.json`. Zmrożono źródła i program;
 obcy kod nie trafia do Git ani biblioteki Sauti.
+
+
+## Implementacja wag DAC — odbiór w toku
+
+Nowa prywatna funkcja `atari8_pcm_pokey_dac` zachowuje osobne bramki
+czterech kanałów: surowe wyjście, XOR zatrzasku filtra dla kanałów 1/2
+oraz obejście bramki w volume-only. Jądro `sauti_pokey_dac_weight`
+sumuje wagi bitów 6/13/28/56; wynik 0..412 indeksuje wspólną tablicę
+413 poziomów. Krzywa jest wygenerowana jako `65535*f(w/412)/f(1)`,
+z `f(x)=x` dla `x<=0,14`, a dalej
+`f(x)=0,14+(1-exp(-2,85*(x-0,14)))/2,85`, po zaokrągleniu do U16.
+Nie ustawia się fazy, polaryzacji ani gain na podstawie utworu.
+
+Zachowano dodatnią skalę 0..65535 i dotychczasowe maksimum integratora.
+Nie odwrócono znaku względem GTIA/COVOX ani nie skalibrowano ich amplitudy.
+Ich dotychczasowe mieszanie po krzywej POKEY pozostaje osobnym etapem,
+a podpisana ścieżka COVOX nadal pozwala na znoszenie przed obcięciem.
+Cyfrowe `atari8_pokey_level`, stara tablica 61 poziomów oraz jawna liniowa
+ścieżka PCM zachowują poprzednią semantykę. Nie zmieniono timerów,
+rejestrów, publicznych struktur ani ABI.
+
+SDK wybiera jądro NASM x86-64, a `PORTABLE=1` jego odpowiednik C.
+Samodzielna kompilacja źródeł bez nowego obiektu używa tej samej małej
+wersji C; makro `SAUTI_POKEY_DAC_EXTERNAL` wybiera obiekt zewnętrzny.
+Oba warianty liczą tę samą funkcję. Interfejs przyjmuje cztery spakowane
+bajty AUDC i maskę bramek; asembler nie zależy od offsetów struktur.
+To nowe jądro obliczeniowe, bez przepisywania działającego sekwencera C.
+
+Nowy tor jest podłączony do RMT, wykonywanego SAP, SAP-R/LZSS, obu
+ścieżek VGM i PCM rodziny MPT. Odczyty wykonują go przed integracją
+na istniejącej osi czasu. Zmiana barwy/amplitudy PCM jest zamierzona;
+zachowanie starego hashu nie jest kryterium odbioru nowego DAC.
+
+| Kontrola | Zweryfikowany wynik |
+| --- | --- |
+| Jądro NASM i portable z ASan/UBSan | po 16777216 profili; wszystkie czwórki głośności, volume-only i bramki; wyższe nieistotne bity nie zmieniają wyniku |
+| Wrapper i krzywa względem niezależnego wzoru | 65536 czwórek oraz kombinacje XOR filtrów; rozdzielone wcześniej zlane poziomy |
+| RMT/SAP/LZSS/VGM i zegar | ukończone standardowe regresje z ASan/UBSan; w samodzielnych sondach wymuszono zewnętrzny NASM DAC |
+| Pełna rodzina MPT | osobno NASM i portable, oba kod 0, z ASan/UBSan |
+| Rzeczywiste RMT | cztery źródła, po 47232 ramki pierwszego odczytu, dokładny seek do 15488 i 0; ASan/UBSan; to nie pełne TIME ani EOF |
+| Rzeczywisty SAP-D | cztery pełne deklarowane TIME, 7815760 ramek, całe PCM SDK/push, własność wejścia, tagi, seek/reset i EOF |
+| Rzeczywisty VGM/VGZ | 30 źródeł, 42 pełne konfiguracje, 84 przebiegi SDK, 23432760 ramek obu kontenerów; identyczne bajty VGM/VGZ, seek/reset/EOF i ponownie sprawdzone niezależne długości WAV libvgm |
+| Rzeczywisty LZSS | 96 strumieni na sześciu wejściach, 240 przebiegów adapterów i 51554720 ramek; wszystkie warianty danego wejścia mają identyczne PCM, seek/reset/EOF i bilans alokacji |
+
+Pierwsze łączne `make -j5 test-atari8-pokey-formats` zakończyło się
+kodem 2 wyłącznie na starym hashu PCM MD2. Wynik pozostaje błędem tego
+przebiegu. Oryginalny player 6502 wygenerował nowe wzorce: zmieniło się
+siedem hashów PCM, a wszystkie pozostałe sześć pól każdej z dziesięciu
+konfiguracji jest identyczne. Nie użyto natywnego wykonawcy do generacji.
+Pełną rodzinę MPT powtórzono na poprawionych testach dla obu backendów.
+Pozostałe cztery rodziny i zegar ukończyły poprzedni przebieg poprawnie;
+zweryfikowano identyczność źródeł DSP między obiema migawkami.
+
+Sonda statyczna wypisuje teraz zarówno starą kolumnę
+`legacy_uniform_u16`, jak i `weighted_u16` oraz surowe ujemne S32 C012294.
+Dla `[8,0,0,0]` otrzymano 19338, a dla `[3,3,1,1]` — 17266, zamiast
+wspólnego 18970. Wszystkie 65536 wyników nowej ścieżki są zgodne
+z niezależnie liczonym wzorem. Po jawnej normalizacji modułów największa
+różnica względem C012294 to 4,565e-5: obejmuje jego odrębne stałe
+wzmocnienie przybliżonej krzywej i kwantyzację. Nie jest to tolerancja
+całego PCM ani dopasowanie skali do muzyki.
+
+Standardowe bramki, nowe jądra i rzeczywiste RMT używały ASan/UBSan
+bez LeakSanitizera. Pełne rzeczywiste SAP/VGM/LZSS to osobne zoptymalizowane
+sondy O2 bez sanitizerów. Te porównania SDK z natywnym torem nadal mają
+wspólny renderer. Nie zaliczają analogowego wyjścia sprzętu, rzeczywistego
+początku, stopni wzmacniacza ani całych korpusów MD1/MD2 na nowym DAC.
+
+Dowody: `build/pokey-dac-implementation/source-snapshot.json`,
+`snapshot-v2.json`, `snapshot-portable.json`, `kernel-tests.json`,
+`md2-golden-refresh.json`, `core-verified.json`, `weighted-reference.json`,
+`weighted-reference.csv`, `real-rmt/`, `real-sap/`, `real-vgm/`,
+`real-lzss/` i `real-verified.json`. `verify-real.py` ponownie odczytał
+wszystkie wyniki, PCM, stare wzorce czasu oraz zamrożone źródła i programy.
+Narzędzie izolacji głosów RMT dostosowano do nowego miejsca pobierania DAC;
+cztery jego warianty kompilują się, a trzy testy routingu przechodzą.
+Muzyka i obcy kod pozostają poza repozytorium.

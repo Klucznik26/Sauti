@@ -1,3 +1,4 @@
+#include "atari8_dac_reference.h"
 #include "../src/decoders/retro/atari8/atari8_sapr.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,8 +78,8 @@ static void test_dac_mixer(bool nonlinear)
     for (unsigned i=0;i<count;++i) {
         const uint8_t level[2]={(uint8_t)(30u+((i&1u)?15u:0u)),
                                 (uint8_t)((i&2u)?8u:0u)};
-        const uint16_t analog[2]={atari8_pokey_curve[level[0]],
-                                  atari8_pokey_curve[level[1]]};
+        const uint16_t analog[2]={atari8_test_dac_weight(206u+((i&1u)?103u:0u)),
+                                  atari8_test_dac_weight((i&2u)?56u:0u)};
         for (uint32_t c=0;c<78u*114u;++c) {
             int16_t expected[2],actual[2];
             bool ready=nonlinear ? atari8_pcm_feed_u16(&ref,analog,expected)

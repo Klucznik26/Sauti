@@ -31,7 +31,7 @@ static void tick(Atari8Machine *m)
     if (m->sap_covox) {
         int32_t mixed[2]={0,0};
         for(unsigned ch=0;ch<(m->core.stereo?2u:1u);++ch){
-            int32_t base=m->nonlinear_mix ? atari8_pokey_curve[levels[ch]] : (int32_t)levels[ch]*65535/60;
+            int32_t base=m->nonlinear_mix ? atari8_pcm_pokey_dac(&m->core.pokey[ch]) : (int32_t)levels[ch]*65535/60;
             if((m->sap_host_scheduled||m->sap_continuous)&&!(m->console_latch&8u))base+=8738;
             mixed[ch]=base+m->covox_level[ch];
         }
@@ -41,7 +41,7 @@ static void tick(Atari8Machine *m)
     } else if (m->nonlinear_mix) {
         uint16_t analog[2]={0,0};
         for (unsigned ch=0; ch<(m->core.stereo ? 2u : 1u); ++ch) {
-            unsigned value=atari8_pokey_curve[levels[ch]];
+            unsigned value=atari8_pcm_pokey_dac(&m->core.pokey[ch]);
             /* GTIA is downstream of POKEY saturation; retain the
              * provisional speaker gain, not a calibrated analog path. */
             if ((m->sap_host_scheduled || m->sap_continuous) && !(m->console_latch & 8u))

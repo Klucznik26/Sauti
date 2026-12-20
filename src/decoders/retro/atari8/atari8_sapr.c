@@ -216,8 +216,8 @@ Atari8SaprResult atari8_sapr_next(Atari8Sapr *s, int16_t frame[2])
         atari8_core_levels(&s->core, level);
         bool ready;
         if (s->nonlinear_mix) {
-            uint16_t analog[2]={atari8_pokey_curve[level[0]],
-                                atari8_pokey_curve[level[1]]};
+            uint16_t analog[2]={atari8_pcm_pokey_dac(&s->core.pokey[0]),
+                                s->core.stereo?atari8_pcm_pokey_dac(&s->core.pokey[1]):0};
             ready=atari8_pcm_feed_u16(&s->pcm,analog,frame);
         } else {
             ready=atari8_pcm_feed(&s->pcm,level,frame);

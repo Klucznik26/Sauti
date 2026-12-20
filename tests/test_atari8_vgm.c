@@ -1,3 +1,4 @@
+#include "atari8_dac_reference.h"
 #include "../src/decoders/retro/atari8/atari8_vgm.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,7 +30,7 @@ static void timeline(uint32_t clock,uint32_t rate)
     for (uint64_t cycle=0;cycle<end && count<s.length;++cycle) {
         if (cycle==change) CHECK(atari8_core_write(&core,0xd201,0x1f));
         uint8_t level[2]; atari8_core_levels(&core,level);
-        uint16_t analog[2]={atari8_pokey_curve[level[0]],0}; int16_t expected[2],actual[2];
+        uint16_t analog[2]={atari8_test_dac(&core.pokey[0]),0}; int16_t expected[2],actual[2];
         bool ready=atari8_pcm_feed_u16(&pcm,analog,expected);
         atari8_core_step(&core,1);
         if (ready) {

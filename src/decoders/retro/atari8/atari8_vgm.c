@@ -262,8 +262,7 @@ static Atari8VgmResult lane_next(Atari8Vgm *s,unsigned chip,int16_t *out)
             lane->ticks+=wait;
             lane->until=(lane->ticks*clock+44099u)/44100u;
         }
-        unsigned level=atari8_pokey_level(&s->core.pokey[chip]);
-        uint16_t analog[2]={atari8_pokey_curve[level],0}; int16_t frame[2];
+        uint16_t analog[2]={atari8_pcm_pokey_dac(&s->core.pokey[chip]),0}; int16_t frame[2];
         bool ready=atari8_pcm_feed_u16_gain(&lane->pcm,analog,s->lane_gain[chip],frame);
         atari8_pokey_step(&s->core.pokey[chip],1); ++lane->cycle;
         if (ready) { *out=frame[0]; return ATARI8_VGM_OK; }
@@ -304,8 +303,7 @@ Atari8VgmResult atari8_vgm_next(Atari8Vgm *s,int16_t out[2])
              * Carry the fraction implicitly so short waits cannot drift. */
             s->until=(s->ticks*s->info.clock_hz+44099u)/44100u;
         }
-        uint8_t level[2]; atari8_core_levels(&s->core,level);
-        uint16_t analog[2]={atari8_pokey_curve[level[0]],s->info.dual_pokey ? atari8_pokey_curve[level[1]] : 0};
+        uint16_t analog[2]={atari8_pcm_pokey_dac(&s->core.pokey[0]),s->info.dual_pokey ? atari8_pcm_pokey_dac(&s->core.pokey[1]) : 0};
         bool ready=atari8_pcm_feed_u16_gain(&s->pcm,analog,s->gain,out);
         atari8_core_step(&s->core,1); ++s->cycle;
         if (ready) { ++s->position; return ATARI8_VGM_OK; }

@@ -170,11 +170,15 @@ test-atari8-mpt:
 
 test-atari8-rmt-sap: test-atari8-pokey-formats
 
+.PHONY: test-atari8-pokey-dac
+test-atari8-pokey-dac:
+	PORTABLE="$(PORTABLE)" NASM="$(NASM)" sh tests/run_atari8_pokey_dac_tests.sh
+
 test-atari8-rmt:
 	ASAN_OPTIONS="$${ASAN_OPTIONS:-detect_leaks=1}" sh tests/run_atari8_rmt_tests.sh
 
 # Separate build directories allow all five gates to run via make -j5.
-test-atari8-pokey-formats: test-atari8-rmt test-atari8-sap test-atari8-lzss test-atari8-vgm test-atari8-mpt
+test-atari8-pokey-formats: test-atari8-pokey-dac test-atari8-rmt test-atari8-sap test-atari8-lzss test-atari8-vgm test-atari8-mpt
 
 $(OBJDIR):
 	mkdir -p $@
@@ -2351,6 +2355,9 @@ test-atari8-md1:
 	PORTABLE="$(PORTABLE)" NASM="$(NASM)" sh tests/run_atari8_mpt_md1_exec_tests.sh
 MKS_MD1_SRC := $(addprefix src/decoders/retro/atari8/,atari8_mpt_md1.c atari8_mpt_md1_exec.c atari8_mpt_md1_run.c atari8_mpt_md1_player.c atari8_mpt_md1_play_pcm.c atari8_mpt_md1_stream.c atari8_mpt_md1_stack.c atari8_mpt_md1_resident.c maktabasauti_md1.c)
 MKS_LEGACY_SRC += $(MKS_MPT_SRC) $(MKS_MD2_SRC) $(MKS_MD1_SRC)
+POKEY_DAC_ASM := $(OBJDIR)/sauti_pokey_dac.o
+$(POKEY_DAC_ASM): src/decoders/retro/atari8/sauti_pokey_dac.asm src/portable/sauti_pokey_dac_portable.c src/decoders/retro/atari8/atari8_pokey_dac_kernel.h src/decoders/retro/atari8/atari8_pcm.h src/decoders/retro/atari8/atari8_pokey.h | $(OBJDIR)
+	$(call ASM_OBJ,$<)
 MKS_MPT_ASM := $(addprefix $(OBJDIR)/,sauti_mpt_order.o sauti_mpt_pattern.o sauti_mpt_modulate.o sauti_mpt_envelope.o sauti_atari8_cpu_clocks.o sauti_mpt_relocate.o)
 MKS_MPT_HEADERS := $(wildcard src/decoders/retro/atari8/atari8_mpt*.h) src/decoders/retro/atari8/atari8_cpu_clock.h include/maktabasauti/maktabasauti_md2.h include/maktabasauti/maktabasauti_md1.h include/maktabasauti/maktabasauti_mpt.h
 $(MKS_MPT_ASM): $(OBJDIR)/%.o: src/decoders/retro/atari8/%.asm $(wildcard src/portable/sauti_mpt_*_portable.c) src/portable/sauti_atari8_cpu_clocks_portable.c $(MKS_MPT_HEADERS) | $(OBJDIR)
@@ -2363,10 +2370,10 @@ MOD_ASM := $(OBJDIR)/maktabasauti_mod_mix.o
 $(MOD_ASM): src/decoders/retro/amiga/maktabasauti_mod_mix.asm | $(OBJDIR)
 	$(call ASM_OBJ,$<)
 AAC_CONTAINERS_SRC := src/decoders/modern/aac/maktabasauti_aac_vm.c src/decoders/modern/aac/maktabasauti_aac_mkv.c src/decoders/modern/aac/maktabasauti_aac_ts.c src/decoders/modern/aac/maktabasauti_aac_flv.c    # AudioVM, Matroska, MPEG-2 TS and FLV containers of the AAC engine
-MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM) $(LH5_ASM) $(MP3_SYNTH_ASM) $(VGZ_ASM) $(MKS_MPT_ASM) $(LZSS_CUSTOM_ASM) $(OPUS_RANGE_ASM) $(OPUS_CELT_IMDCT_ASM) $(OPUS_CELT_COMB_ASM) $(OPUS_CELT_BANDS_ASM) $(OPUS_CELT_SPREAD_ASM) $(OPUS_CELT_PLC_ASM) $(OPUS_CELT_PVQ_ASM) $(OPUS_CELT_ENERGY_ASM) $(OPUS_CELT_ALLOC_ASM) $(OPUS_CELT_THETA_ASM) $(OPUS_CELT_QBAND_ASM) $(OPUS_CELT_COLLAPSE_ASM) $(OPUS_CELT_PITCH_ASM) $(OPUS_CELT_ALLBANDS_ASM) $(OPUS_CELT_SYNTH_ASM) $(OPUS_CELT_LOST_ASM) $(OPUS_CELT_DECODE_ASM) $(OPUS_CELT_STATE_ASM) $(OPUS_SILK_NLSF_ASM) $(OPUS_SILK_PULSES_ASM) $(OPUS_SILK_RESAMPLE_ASM) $(OPUS_SILK_STEREO_ASM) $(OPUS_SILK_CORE_ASM) $(OPUS_SILK_PLC_ASM) $(OPUS_SILK_PARAMS_ASM) $(OPUS_SILK_FRAME_ASM) $(OPUS_SILK_DECODE_ASM) $(OPUS_DECODER_ASM) $(OPUS_OGG_ASM) $(OPUS_WEBM_ASM))
+MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM) $(LH5_ASM) $(MP3_SYNTH_ASM) $(VGZ_ASM) $(POKEY_DAC_ASM) $(MKS_MPT_ASM) $(LZSS_CUSTOM_ASM) $(OPUS_RANGE_ASM) $(OPUS_CELT_IMDCT_ASM) $(OPUS_CELT_COMB_ASM) $(OPUS_CELT_BANDS_ASM) $(OPUS_CELT_SPREAD_ASM) $(OPUS_CELT_PLC_ASM) $(OPUS_CELT_PVQ_ASM) $(OPUS_CELT_ENERGY_ASM) $(OPUS_CELT_ALLOC_ASM) $(OPUS_CELT_THETA_ASM) $(OPUS_CELT_QBAND_ASM) $(OPUS_CELT_COLLAPSE_ASM) $(OPUS_CELT_PITCH_ASM) $(OPUS_CELT_ALLBANDS_ASM) $(OPUS_CELT_SYNTH_ASM) $(OPUS_CELT_LOST_ASM) $(OPUS_CELT_DECODE_ASM) $(OPUS_CELT_STATE_ASM) $(OPUS_SILK_NLSF_ASM) $(OPUS_SILK_PULSES_ASM) $(OPUS_SILK_RESAMPLE_ASM) $(OPUS_SILK_STEREO_ASM) $(OPUS_SILK_CORE_ASM) $(OPUS_SILK_PLC_ASM) $(OPUS_SILK_PARAMS_ASM) $(OPUS_SILK_FRAME_ASM) $(OPUS_SILK_DECODE_ASM) $(OPUS_DECODER_ASM) $(OPUS_OGG_ASM) $(OPUS_WEBM_ASM))
 # biblioteki zewnetrzne wlaczane do zrodel przez #include: zmiana ich pliku musi przebudowac testy (make nie widzi tego z samej listy zrodel)
 MKS_THIRD := $(wildcard third_party/minimp3/*.h third_party/stb/*.c third_party/dr_libs/*.h third_party/tml/*.h)
-MKS_INC := -Iinclude -Isrc/maktabasauti -Isrc/decoders/modern/opus -Ithird_party -Ithird_party/dr_libs -Ithird_party/stb -Ithird_party/tml
+MKS_INC := -DSAUTI_POKEY_DAC_EXTERNAL -Iinclude -Isrc/maktabasauti -Isrc/decoders/modern/opus -Ithird_party -Ithird_party/dr_libs -Ithird_party/stb -Ithird_party/tml
 
 .PHONY: test-maktabasauti-mpt
 test-maktabasauti-mpt: $(OBJDIR)/test_maktabasauti_mpt_default

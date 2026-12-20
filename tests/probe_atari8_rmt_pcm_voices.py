@@ -26,13 +26,13 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'src/decoders/retro/atari8'
 SOURCES = ['atari8_rmt.c', 'atari8_rmt_voice.c', 'atari8_rmt_cycle.c',
            'atari8_rmt_stream.c', 'atari8_core.c', 'atari8_pokey.c', 'atari8_pcm.c']
-ANCHOR = '        atari8_core_levels(&player->core,level);'
+ANCHOR = '        analog[0]=atari8_pcm_pokey_dac(&player->core.pokey[0]);'
 ISOLATE = '''        uint8_t saved_audc[4];
         for (unsigned voice=0;voice<4u;++voice) {
             saved_audc[voice]=player->core.pokey[0].audc[voice];
             if (voice!=DIAGNOSTIC_VOICE) player->core.pokey[0].audc[voice]&=0xf0u;
         }
-        atari8_core_levels(&player->core,level);
+        analog[0]=atari8_pcm_pokey_dac(&player->core.pokey[0]);
         for (unsigned voice=0;voice<4u;++voice)
             player->core.pokey[0].audc[voice]=saved_audc[voice];'''
 

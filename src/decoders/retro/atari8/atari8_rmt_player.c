@@ -465,7 +465,6 @@ static Atari8RmtResult player_cycle(Atari8RmtPlayer *player,
     if (!player || !frame || !ready_out || !player->interval_cycles || !player->pcm.rate || player->register_only)
         return ATARI8_RMT_BAD_FORMAT;
     {
-        uint8_t level[2];
         uint16_t analog[2];
         bool ready;
         if (!player->remaining_cycles) {
@@ -493,9 +492,8 @@ static Atari8RmtResult player_cycle(Atari8RmtPlayer *player,
                 ++player->pending_index;
             }
         }
-        atari8_core_levels(&player->core,level);
-        analog[0]=atari8_pokey_curve[level[0]];
-        analog[1]=atari8_pokey_curve[level[1]];
+        analog[0]=atari8_pcm_pokey_dac(&player->core.pokey[0]);
+        analog[1]=player->core.stereo?atari8_pcm_pokey_dac(&player->core.pokey[1]):0;
         ready=atari8_pcm_feed_u16(&player->pcm,analog,frame);
         atari8_core_step(&player->core,1);
         --player->remaining_cycles;

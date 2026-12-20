@@ -51,4 +51,10 @@ bool atari8_pcm_feed_u16_gain(Atari8Pcm *p, const uint16_t levels[2],
 /* Shared analog transfer table indexed by digital POKEY sum 0..60. */
 extern const uint16_t atari8_pokey_curve[61];
 
+/* Weighted channel DAC before integration. Positive normalized magnitude
+ * preserves this PCM API's existing sign/scale; not a full board analog model.
+ * Digital atari8_pokey_level() and the legacy 61-entry curve remain unchanged. */
+#include "atari8_pokey.h"
+uint16_t atari8_pcm_pokey_dac(const Atari8Pokey *pokey);
+
 #endif

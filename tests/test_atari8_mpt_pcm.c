@@ -1,3 +1,4 @@
+#include "atari8_dac_reference.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_pcm.h"
 #include "../src/decoders/retro/atari8/atari8_mpt_md2_sampler.h"
 #include "mpt_md1_fixture.h"
@@ -24,7 +25,7 @@ static size_t reference(Atari8Core *core,Atari8Pcm *pcm,bool nonlinear,
     while(i<n&&events[i].cycle==start){CHECK(atari8_core_write(core,events[i].address,events[i].value));i++;}
     for(uint64_t cycle=start;cycle<end;){
         uint8_t level[2];int16_t frame[2];atari8_core_levels(core,level);bool ready;
-        if(nonlinear){uint16_t analog[2]={atari8_pokey_curve[level[0]],atari8_pokey_curve[level[1]]};ready=atari8_pcm_feed_u16(pcm,analog,frame);}
+        if(nonlinear){uint16_t analog[2]={atari8_test_dac(&core->pokey[0]),core->stereo?atari8_test_dac(&core->pokey[1]):0};ready=atari8_pcm_feed_u16(pcm,analog,frame);}
         else ready=atari8_pcm_feed(pcm,level,frame);
         atari8_core_step(core,1);++cycle;
         while(i<n&&events[i].cycle==cycle){CHECK(atari8_core_write(core,events[i].address,events[i].value));i++;}
