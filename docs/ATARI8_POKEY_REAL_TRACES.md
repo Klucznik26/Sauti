@@ -5,6 +5,11 @@ przeszło porównanie cyfrowe z przypiętym C012294, zegar po zegarze,
 również z ASan/UBSan. Nie zmieniono dekoderów, domyślnego STIMER ani ABI.
 To nie jest odbiór analogowego PCM ani ukończenie pięciu rodzin.
 
+Późniejsze [rozszerzenie aktywnych IRQ SAP](ATARI8_SAP_ACTIVE_TIMER_IRQ.md)
+dodaje trzy ślady z timerami 1/2/4, dziewiąty sygnał pinu IRQ i obserwacje
+natychmiast po zapisach. Powtórzono również poniższe siedem śladów;
+ich IRQEN pozostaje wyłączone. Pierwotne wyniki zachowują swój zakres.
+
 ## Metoda i zakres dowodu
 
 Nowa opcjonalna sonda `tests/probe_atari8_pokey_trace_reference.py`
@@ -23,7 +28,7 @@ C012294 nie zasila Sauti. Nie dobiera się fazy, opóźnienia, polaryzacji,
 gain ani zegara do wyniku.
 
 Po każdym zegarze porównuje się cztery surowe wyjścia, oba zatrzaski
-filtrów, ważony poziom cyfrowy oraz IRQST trzech timerów. Nie pomija się
+filtrów, cyfrową sumę głośności oraz IRQST trzech timerów. Nie pomija się
 niemych głosów. Żaden z tych śladów nie włącza jednak IRQEN: kontrola
 IRQST nie stanowi tu odbioru generacji aktywnych przerwań. Oddzielne
 bramki zegara nadal odpowiadają za aktywne IRQ.

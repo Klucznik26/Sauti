@@ -6,6 +6,8 @@ AUDCTL=0, SKCTL=3 and STIMER4 before original trace clock zero. All observed
 INIT/playback writes retain their order and timestamps. This controlled
 digital experiment does not reconstruct ASAP's internal startup, validate
 its CPU timestamps as physical bus timing, or prove analog PCM conformance.
+IRQST and physical IRQ are observed separately, including immediate write
+edges; counters distinguish genuinely active timer IRQ from disabled masks.
 Exit 0 means equal digital traces; 1 means differences; 2 means invalid input.
 """
 import argparse
@@ -154,7 +156,8 @@ def main():
         require((result['writes'], result['clocks'], result['clock_hz'], len(result['chips']))
                 == (len(events), end, hz, report['channels']), 'probe scope changed')
         equal = all(chip['prefix_mask'] == chip['first_clock'] == chip['first_mask'] == 0
-                    and chip['mismatch_clocks_by_bit'] == [0] * 8 for chip in result['chips'])
+                    and chip['mismatch_clocks_by_bit'] == [0] * 9
+                    and chip['irq_write_status_mismatches'] == chip['irq_write_pin_mismatches'] == 0 for chip in result['chips'])
         require(run.returncode == (0 if equal else 1), 'probe status differs')
         rows.append(dict(capture_report=str(path), capture_pins=capture_pins, command=command,
                          events_sha256=sha(events_path), stdout_sha256=sha(stdout), stderr_sha256=sha(stderr),

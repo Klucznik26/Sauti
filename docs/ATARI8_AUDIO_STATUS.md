@@ -1,5 +1,14 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-20: [aktywne IRQ w rzeczywistych SAP](ATARI8_SAP_ACTIVE_TIMER_IRQ.md)
+przeszły niezależne porównanie z C012294: timery 1/2/4, 58440 zapisów,
+5370771 zegarów i 14790 asercji. Rozszerzona sonda sprawdza pin IRQ
+po zegarach oraz IRQST/pin natychmiast po zapisach. Powtórzone siedem
+śladów RMT/SAP-D również przeszło; kontrola negatywna wykrywa błąd
+potwierdzania niewidoczny w samych obserwacjach po zegarach.
+To odbiór układu z kontrolowanym początkiem, bez wykonywania CPU Sauti;
+pełne wykonanie IRQ, NTSC i niezależne analogowe PCM pozostają otwarte.
+
 2026-12-20: doprecyzowano [koniec track0 rodziny MPT](ATARI8_MPT_SAMPLE_CORPUS.md#zarezerwowany-ogon-track0--spirit-vision-8)
 dla zarezerwowanego ogona po poprawnym prefiksie. „Spirit_Vision_8” MD1
 kończy się po 2496 PLAY; pełne porównanie z oryginalnym CPU oraz EOF,
