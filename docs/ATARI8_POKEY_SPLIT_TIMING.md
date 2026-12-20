@@ -1,5 +1,45 @@
 # POKEY: rozłączanie pary przy zmianie dzielnika
 
+## Odbiór v34 — 2026-12-20
+
+Przy powrocie z wolnego zegara do szybkiej pary zakończony już borrow
+niskiego timera zachowuje oczekującą zmianę fali przez STIMER. Jeżeli
+zachowane zdarzenie i rzeczywisty wolny impuls opisują ten sam borrow,
+wyjście zmienia się tylko raz. Poprawka korzysta z istniejącego stanu;
+nie zmienia publicznego ABI, jego układu, alokacji, miksera ani startu SDK.
+Nie wymaga nowego jądra DSP ani przepisywania działającego C na asembler.
+
+Stała regresja obejmuje 1476 profili wejściowych, plain/IRQEN ACK oraz
+PAL/NTSC: 5904 przebiegi i 296623776 zegarów z prefiksami, bez osobnego
+Init64. Ogon obejmuje osiem zegarów resetu i dwa pełne najdłuższe okresy
+nowego timera. Przeszło porównanie per-clock z zewnętrznym C012294 oraz
+niezależne fingerprinty i ASan/UBSan; kontrola negatywna odrzuca v32.
+Wzorce nie pochodzą z Sauti. Szeroki STIMER ma po 328320 przypadków
+na kierunek i 336199680 zegarów, bez różnic raw/filter/wybranych IRQ.
+
+| Bramka v34 | Wynik |
+| --- | --- |
+| Pięć rodzin, MPT NASM x86-64 | pełny przebieg ASan/UBSan, kod 0 |
+| MPT portable | osobny pełny przebieg ASan/UBSan, kod 0 |
+| Niezależny zegar | STIMER reference i długie powroty, kod 0 |
+| Rzeczywiste RMT po kontrolowanym Init | 3874/3874 dostępnych okien; jeden znany niedostępny wzorzec, zbiorczy kod 1 |
+| Trzy składowe Dimos | 6/6 okien, ten sam hash sondy co główny korpus |
+| Cztery rzeczywiste mono/stereo RMT | 16 wariantów po 48000 ramek, PCM identyczne z v32 |
+| Dalsze zapisy/routing/STIMER | 168480 sekwencji: 2484 → 1008 niezgodnych; 1476 poprawionych, zero nowych przypadków/kategorii |
+
+LSan wyłączono. Pozostaje również 588 niezgodnych prób roboczej macierzy
+rozłączenia z zachowaniem szybkiego zegara. Wyniki cyfrowego korpusu nadal
+obejmują jawny Init64/STIMER4 i krótkie okna do 5 s; nie potwierdzają
+pełnych TIME, domyślnego startu SDK ani niezależnego analogowego PCM.
+Odebrano zamrożoną migawkę 242 plików, z pięcioma nakładkami względem
+`da13db4f`. Zachowano wcześniejsze regresje i oddzielną diagnozę widma.
+
+Dowody w `build/pokey-origin-return-audit/`: `final-v34-accepted.json`,
+`v34-snapshot.json`, `report-v34.json`, `final-v34-*-exit.json`,
+`final-v34-corpus/report.json`, `dimos-components-v34/report.json`,
+`real-pcm-comparison-v34.json` i `followup-stimer-v34/`.
+Pełny cel pięciu rodzin pozostaje otwarty. Poniżej historyczny odbiór v32.
+
 ## Odbiór v32 — 2026-12-20
 
 Wariant zachowuje rzeczywistą kolejkę impulsów przy rozłączeniu szybkiej
@@ -65,8 +105,7 @@ Dowody: `final-v32-accepted.json`, `v32-snapshot.json`,
 `*-exit.json`, `final-v32-corpus/report.json`, `dimos-components-v32/report.json`,
 `real-pcm-comparison-v32.json`, `report-v32.json`, `fast-unjoin-v32.log`.
 Znaczenie różnic rzeczywistego PCM opisuje oddzielna
-[diagnoza widma i poly4](ATARI8_RMT_PCM_SPECTRUM.md). Prototyp v34 nadal
-wymaga odrębnego odbioru; nie jest częścią tego commitu.
+[diagnoza widma i poly4](ATARI8_RMT_PCM_SPECTRUM.md). Odbiór późniejszego v34 opisano powyżej.
 
 
 Historyczny odbiór v26 zakończony 2026-12-20, baza `d0dcfa4d`. Zachowano poprawki

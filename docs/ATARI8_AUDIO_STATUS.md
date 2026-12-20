@@ -1,5 +1,16 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+<span style="color: #006A4E;">2026-12-20: odebrano v34 — zachowanie
+zakończonego borrow przez STIMER i pojedyncze wykonanie zachowanej fali.</span>
+Przeszły pełne bramki pięciu rodzin, MPT NASM/portable i niezależny zegar
+z ASan/UBSan. Nowa regresja obejmuje 5904 przebiegi PAL/NTSC.
+Zgodne są 3874 dostępne okna RMT i sześć okien Dimos; 16 wariantów
+rzeczywistego PCM zachowało hashe v32. Szersza macierz dalszych zapisów
+ma 1008 zamiast 2484 niezgodnych sekwencji, bez nowych przypadków.
+Pozostaje też 588 prób rozłączenia z szybkim zegarem oraz niezależne PCM.
+[Zakres i dowody v34](ATARI8_POKEY_SPLIT_TIMING.md). Cały cel jest otwarty.
+Poniżej zachowano historyczne wyniki wcześniejszych etapów.
+
 <span style="color: #006A4E;">2026-12-20: odebrano v32 — faza zawinięcia,
 próbka wysokiego filtra i maskowanie rzeczywistych dostarczeń POKEY.</span>
 Przeszły pełne bramki pięciu rodzin, MPT NASM/portable i niezależny zegar

@@ -38,6 +38,8 @@ flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefi
 "$out/split-pending-filter"
 "$CC" $flags tests/test_atari8_pokey_split_source_credit.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/split-source-credit"
 "$out/split-source-credit"
+"$CC" $flags tests/test_atari8_pokey_followup_stimer.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/followup-stimer"
+"$out/followup-stimer"
 "$CC" $flags tests/test_atari8_pokey_low_pending.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/low-pending"
 "$out/low-pending"
 "$CC" $flags tests/test_atari8_pokey_transition_deadlines.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/transition-deadlines"
@@ -129,6 +131,10 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/split-source-credit-reference"
     "$out/split-source-credit-reference" --regression
+    "$CC" $flags -std=c11 -DPOKEY_FOLLOWUP_STIMER_REFERENCE -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_followup_stimer.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
+        -lm -o "$out/followup-stimer-reference"
+    "$out/followup-stimer-reference" --regression
     "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_low_pending_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/low-pending-reference"

@@ -1067,6 +1067,9 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                 }
                 for (unsigned ch=0;ch<4;ch+=2) if (carry_low[ch/2u]) {
                     if (!p->initial_poly_delay && distance>=2u && distance<=4u) {
+                        /* The old slow low borrow is already committed;
+                         * a following STIMER cannot cancel its waveform. */
+                        if(carry_low[ch/2u]==1u)p->stimer_fast_pending[ch]=true;
                         if (ch==2u && carry_high[ch/2u]==1u && distance==2u && filter_enabled(value,1) &&
                             (p->filter_enabled_history[1]&15u)==15u)
                             p->filter_fast_join_pending=true;
@@ -1127,6 +1130,13 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                 for (unsigned ch=0;ch<4;ch+=2) if (pending[ch]) {
                     p->deferred_join_event[ch]=pending[ch];
                     p->deferred_preserve_reset[ch]=preserve[ch];
+                    /* A retained waveform and a delivered slow pulse can
+                     * be the same old borrow; retire it only once. */
+                    unsigned edge=slow_edge_distance(p,value);
+                    if(p->mux_active){
+                        edge=0;for(unsigned j=0;j<5u;++j)if(p->mux_pipeline&(1u<<j)){edge=j+1u;break;}
+                    }
+                    if(!fast_timer(value,ch)&&edge==pending[ch])p->borrow_skip_slow[ch]=true;
                 }
                 if (!p->initial_poly_delay && distance==1u) {
                     for (unsigned ch=0;ch<4;ch+=2) if (carry_low[ch/2u]) {
