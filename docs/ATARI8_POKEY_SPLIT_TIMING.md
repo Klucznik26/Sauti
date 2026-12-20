@@ -1,12 +1,46 @@
 # POKEY: rozłączanie pary przy zmianie dzielnika
 
-Odbiór v24 zakończony 2026-12-20, baza `4096165a`. Poprawka zachowuje
-liczniki, oczekujące przeniesienia i historię próbkowania filtra podczas
-jednoczesnego rozłączenia pary oraz zmiany źródła i dzielnika zegara.
-Pełny cel pięciu rodzin Atari pozostaje aktywny; znane ograniczenia
-opisano poniżej.
+Odbiór v26 zakończony 2026-12-20, baza `d0dcfa4d`. Zachowano poprawki
+v24, a maskowanie przeładowań i przeniesień powiązano z rzeczywistymi
+impulsami selektora zamiast pominiętych zboczy nominalnego nowego dzielnika.
+Pełny cel pięciu rodzin pozostaje aktywny; warianty po v26 są odizolowane.
 
-## Zmiana zachowania
+## Odbiór v26
+
+Kończący się selektor może pominąć nominalne zbocze nowego dzielnika.
+Nie wolno zachować dla niego kredytu maskowania, który pochłonąłby następny
+prawidłowy impuls. Przeładowanie maskuje też całe nakładające się okno
+rzeczywistych dostarczeń. Przy rozłączeniu w trakcie niskiego borrow
+konwersja wysokiego licznika korzysta z kolejki selektora.
+Nie zmieniono ABI, układu stanu ani alokacji; domyślny profil SDK pozostał
+bez zmian. Jest to logika zdarzeń rejestrowych, bez nowego jądra DSP.
+
+| Bramka v26 | Wynik |
+| --- | --- |
+| Pięć rodzin, MPT NASM x86-64 | pełny przebieg ASan/UBSan, kod 0 |
+| MPT portable | osobny pełny przebieg ASan/UBSan, kod 0 |
+| Niezależne granice zegara | STIMER reference i długie powroty, kod 0 |
+| Nowa stała regresja selektora | 4456 PAL/NTSC, 141245472 zegary z prefiksami, plain/IRQEN ACK, per-clock C012294 i ASan/UBSan |
+| Krótki split ze zmianą dzielnika | 229824 przypadki, 1905 → 531 niezgodnych; 1374 poprawione, bez nowych przypadków i kategorii |
+| Dalsze zapisy/routing/STIMER | 168480 sekwencji, 2886 → 2484 niezgodne; 402 poprawione, bez nowych przypadków i kategorii |
+| Split bez zmiany dzielnika | 229824 przypadki, 447 niezgodnych; identyczne maski i pierwsze zegary jak wcześniejsza baza |
+| Rzeczywiste RMT po kontrolowanym Init | 3874/3874 dostępnych okien zgodnych; jeden znany niedostępny wzorzec, zbiorczy kod 1 |
+| Trzy składowe Dimos | dodatkowe 6/6 okien cyfrowych; ten sam hash sondy co główny korpus |
+| Cztery rzeczywiste mono/stereo RMT | 16 wariantów po 48000 ramek; hashe PCM identyczne z v24/v14 |
+
+Zachowano wszystkie regresje v24, oba rozbudowane testy filtrów i 4224
+długie ogony z referencją. Nowe wejścia selektora pochodzą ze statycznej
+listy zapisów rejestrowych; oczekiwane hashe generuje wyłącznie przypięty
+C012294. Kontrola negatywna odrzuca v25 przy indeksie 64.
+Migawka v26 obejmuje 230 przypiętych plików i pięć nakładek.
+Dowody: `final-v26-accepted.json`, `v26-snapshot.json`,
+`v26-worktree-transfer.json`, `final-v26-{family,clock,mpt-portable}.log`,
+potwierdzenia `*-exit.json`, `final-v26-corpus/report.json`,
+`dimos-components-v26/report.json`, `real-pcm-comparison-v26.json`,
+`report-v26.json`. LSan był wyłączony; pozostałe ograniczenia profilu
+początkowego i niezależnego brzmienia opisano poniżej.
+
+## Zmiana zachowania v24
 
 Rozłączenie szybkiej pary i wybór wolnego zegara zachowują rozdzielone
 liczniki oraz już rozpoczęte wysokie przeniesienie, także gdy jednocześnie
@@ -30,7 +64,7 @@ Nie zmieniono publicznego ABI, układu stanu ani alokacji. To logika
 sterowania zdarzeniami rejestrowymi; nie dodano nowego jądra DSP.
 Domyślny reset SDK pozostaje dotychczasowy.
 
-## Zakończony odbiór
+## Historyczny odbiór v24
 
 Nowe fingerprinty oblicza wyłącznie zewnętrzny C012294 przypięty w
 `tests/atari8_pokey_reference_sources.json`. Po wyborze profilu testy
@@ -87,8 +121,9 @@ V24 usuwa oba problemy. Kontrole negatywne odrzucają odpowiednio v14
 i v23 (historia, grupa 48). Pozostałe kontynuacje odrzuconych wariantów
 przerwano kodem 130; nie zaliczono ich jako pełnego odbioru.
 
-Pozostałe 1905 krótkich okien oraz 2886 dalszych sekwencji nadal wymagają
-pracy. Nowe próby nie rozstrzygają wszystkich SKCTL, aktywnego STIMER,
+W odbiorze v24 pozostało 1905 krótkich okien i 2886 dalszych sekwencji.
+V26 zmniejszył te liczby do 531 i 2484; cały zakres nadal wymaga pracy.
+Nowe próby nie rozstrzygają wszystkich SKCTL, aktywnego STIMER,
 SIO ani analogowego brzmienia. Bezpośredni VGM nadal odrzuca SKCTL=$23;
 mapowanie tego profilu przez istniejącą maszynę SAP jest osobnym mechanizmem.
 [Stan pięciu rodzin](ATARI8_AUDIO_STATUS.md) opisuje również ograniczenia
@@ -152,7 +187,7 @@ odpowiadające im `*-exit.json`, `final-v24-corpus/report.json`,
 `dimos-components-v24/report.json`, `forced-stimer-comparison-v24.json`,
 `split-filter-history-v24-asan.log` i kontrole negatywne.
 
-## Dalszy prototyp — poza odbiorem v24
+## Droga do v26 i dalsze prototypy
 
 V25 poprawił 1114 krótkich okien i 378 dalszych sekwencji względem v24,
 lecz rozszerzenie tych wejść do dłuższych ogonów ujawniło opóźnienie
@@ -166,6 +201,26 @@ Przeszedł 4456 długich przebiegów PAL/NTSC (141245472 zegary), plain/ACK,
 z ASan/UBSan i porównaniem per-clock z C012294. Szerokie krótkie okna
 mają 531 błędów, dalsze sekwencje 2484, bez nowych przypadków i kategorii
 względem v24. Zachował oba nowe testy filtrów i 4224 długie ogony.
-Pozostaje osobnym prototypem wymagającym pełnego odbioru rodzin.
+Pełny odbiór v26 zakończono; jego wyniki podano na początku dokumentu.
 Dowody: `report-v25.json`, `report-v26.json`, `split-mux-*`,
 `mux-long-trace-*`, `split-divider-v26.log`, `followups-v26.log`.
+
+
+V27 zmniejszał liczbę krótkich rozbieżności, lecz nowy długi ogon wykazał
+pominięcie okresu. V28 maskuje także dostarczenie do niskiego licznika.
+V31 przenosi poprawny termin próbki wysokiego filtra na rozłączenie bez
+zmiany dzielnika. V32 usuwa kredyt pominiętego nominalnego zbocza wysokiego
+licznika. Te ostatnie poprawki pozostają poza odebranym v26.
+
+V32 ma zero rozbieżności w dwóch osobnych macierzach po 229824 przypadki.
+Nowe 3912 długich prób PAL/NTSC (124013560 zegarów) przeszło C012294 oraz
+ASan/UBSan. Zachowano wcześniejsze testy; pełny odbiór v32 jest w toku.
+Nadal pozostaje 2484 dalszych sekwencji i luka niezależnego PCM.
+Wstępny V34 zmniejszył dalsze sekwencje do 1008 bez nowych przypadków
+w krótkiej macierzy; 5904 długie próby oraz szeroki test zegar/STIMER są
+zgodne. Pełny odbiór pozostaje otwarty. V33 odrzucono
+za 240 nowych przypadków mimo mniejszej łącznej liczby rozbieżności.
+Dowody prototypów: `report-v27.json`–`report-v34.json`, `v32-snapshot.json`,
+`source-credit-v32/`, `pending-filter-v31/`, `wrap-v27/`,
+`followup-stimer-v34/`. Wyniki dotyczą wskazanych profili cyfrowych,
+nie całego celu, domyślnego początku SDK ani zgodności analogowego PCM.

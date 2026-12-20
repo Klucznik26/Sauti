@@ -1,5 +1,17 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+<span style="color: #006A4E;">2026-12-20: odebrano v26 — maskowanie
+przeładowań względem rzeczywistych dostarczeń selektora POKEY.</span>
+Przeszły pełne bramki pięciu rodzin, MPT NASM/portable i niezależny zegar
+z ASan/UBSan. Nowa stała regresja ma 4456 długich przebiegów PAL/NTSC;
+wszystkie 3874 dostępne okna RMT po kontrolowanym Init oraz sześć okien
+Dimos są zgodne. Wszystkie 16 wariantów rzeczywistego PCM zachowało wynik
+v24. W odebranym kodzie pozostaje 531 krótkich oraz 2484 dalszych sekwencji;
+niezależne brzmienie i cały cel są otwarte. Odizolowany v32 ma zero różnic
+w obu macierzach split, lecz nadal przechodzi pełny odbiór.
+[Zakres i dowody](ATARI8_POKEY_SPLIT_TIMING.md).
+
+
 <span style="color: #006A4E;">2026-12-20: odebrano v24 — zachowanie
 liczników i przeniesień przy rozłączeniu pary ze zmianą dzielnika oraz
 właściwej historii próbkowania filtrów.</span> Przeszły pełne bramki pięciu
@@ -8,8 +20,9 @@ regresje obejmują 197592 przebiegi PAL/NTSC; zgodne są wszystkie 3874
 dostępne okna RMT po kontrolowanym Init i sześć dodatkowych okien Dimos.
 PCM czterech rzeczywistych nagrań pozostało bez zmian. Szersze macierze
 nadal mają 1905 krótkich i 2886 dalszych niezgodnych sekwencji;
-niezależne brzmienie i cały cel pozostają otwarte. Dalszy v26 jest osobnym
-prototypem. Dodano również samodzielne narzędzie szerokiej diagnozy.
+niezależne brzmienie i cały cel pozostają otwarte. Opisuje to stan przed
+odbiorem v26 podanym powyżej. Dodano również samodzielne narzędzie
+szerokiej diagnozy.
 [Diagnoza i wyniki prototypu](ATARI8_POKEY_SPLIT_TIMING.md).
 
 

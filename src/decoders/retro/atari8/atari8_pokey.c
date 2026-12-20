@@ -874,6 +874,12 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                     {
                         uint32_t low=p->counter[ch], high=p->counter[ch+1u];
                         unsigned distance=slow_edge_distance(p,value);
+                        /* The source mux may still carry an old-divider
+                         * pulse; the new divider phase cannot replace it. */
+                        if((changed&1u)&&p->mux_active){
+                            distance=0;
+                            for(unsigned j=0;j<5u;++j)if(p->mux_pipeline&(1u<<j)){distance=j+1u;break;}
+                        }
                         fast_to_slow[ch]=(uint8_t)low;
                         /* The high byte retains its joined phase while
                          * the pending slow edge completes after separation. */
@@ -1529,8 +1535,15 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     unsigned distance=(tick+period-phase)%period;
                     /* Reload also masks an old-divider pulse still in
                      * the mux queue after a simultaneous divider change. */
-                    p->borrow_skip_slow[ch]=(distance>0u && distance<=3u) ||
+                    bool new_edge=distance>0u&&distance<=3u&&
+                        (!mux_processing||distance>p->mux_active);
+                    p->borrow_skip_slow[ch]=new_edge ||
                         (mux_processing && (p->mux_pipeline&7u));
+                    /* Only actual mux deliveries consume a skip credit.
+                     * Mask every queued pulse overlapping this reload,
+                     * without retaining a credit for an omitted new edge. */
+                    if(mux_processing&&!linked(p->audctl,ch)&&p->mux_block[ch]<4u)
+                        p->mux_block[ch]=4u;
                 }
                 /* A canceled event still reloads, but cannot toggle the latch. */
                 if (!p->fast_borrow_real[ch]) continue;
