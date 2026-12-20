@@ -2,7 +2,8 @@
 
 Stan: 2026-12-20. [Odebrano rdzeń v48](ATARI8_POKEY_SPLIT_TIMING.md):
 pełne bramki pięciu rodzin, MPT portable i niezależnego zegara przeszły.
-Rzeczywiste VGM i LZSS nadal są w osobnym porównaniu. V41–v47 zachowano
+Rzeczywiste [VGM/VGZ na v48](ATARI8_VGM_REAL_CORPUS.md) przeszły osobne
+porównanie; odbiór LZSS nadal trwa. V41–v47 zachowano
 jako etapy diagnostyczne; nie były publikowane jako samodzielne poprawki.
 
 ## Zakres sondy
@@ -53,7 +54,7 @@ Stdout pokazuje najwyżej 160 błędnych profili; plik zawiera wszystkie.
 | v39 | 737392 | opublikowana baza, znane ograniczenie nowej macierzy |
 | v41 | 543628 | poprawione terminy próbek filtrów, bez osobnego przyjęcia |
 | v42 | 462114 | dokładne odwracanie natychmiastowych zapisów bitu łączenia, bez osobnego przyjęcia |
-| v43 | 390792 | również przeplatane zapisy filtrów; pełny odbiór trwa |
+| v43 | 390792 | również przeplatane zapisy filtrów; wariant pośredni bez osobnej publikacji |
 | v44 | 212928 | migawka obejmuje także świeży STIMER bez upływu zegara |
 | v45 | 121152 | zachowany STIMER między zapisami odtwarzany po odwróceniu routingu |
 | v46 | 576 | zatwierdzony wysoki borrow przeżywa ponowne łączenie przy aktywnym STIMER |
@@ -148,7 +149,7 @@ Sondę skopiowano do izolowanej migawki v48 i dodano wyłącznie zapis
 zweryfikowanego PCM do nowego pliku S16LE. Drugi plik rdzenia i drugi
 program odtwarzają v39; nagłówek prywatny obu wersji jest identyczny.
 Kod produkcyjny pozostał bez zmian. Są to próby O2 bez sanitizerów;
-pełna bramka SAP z ASan/UBSan jest częścią trwającego odbioru v48.
+pełna bramka SAP z ASan/UBSan przeszła w odebranym v48.
 Nie zaliczają niezależnego analogowego PCM ani całego korpusu SAP.
 TIME LOOP nadal oznacza sprawdzone okno, nie naturalny koniec utworu.
 

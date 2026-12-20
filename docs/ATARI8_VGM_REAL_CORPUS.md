@@ -1,5 +1,37 @@
 # VGM POKEY — rzeczywisty korpus VGMRips
 
+## Ponowne odtwarzanie na POKEY v48 — 2026-12-20
+
+Cały opisany zbiór porównano ponownie na rdzeniach v39 i v48:
+30 źródeł, 42 konfiguracje pętli, po dwa kontenery i dwie wersje rdzenia,
+łącznie 168 przebiegów publicznego SDK. Wszystkie przeszły własność
+wejścia, odczyt porcjami, seek, reset i EOF. Przy 8 kHz każda wersja
+wykonała 23432760 ramek pierwszego odczytu obu kontenerów; nie doliczano
+ponownych odczytów seek/reset.
+
+Kompletne pliki PCM VGM/VGZ i v39/v48 są bajtowo identyczne we wszystkich
+42 konfiguracjach. Sprawdzono rzeczywiste długości plików, hashe wyjść,
+logów, muzyki i katalogu wejść oraz zamrożoną migawkę źródeł. Obejmuje
+to również 12 konfiguracji z dodatkowym powtórzeniem natywnej pętli.
+
+Niezależne długości libvgm wykorzystano z poprzedniego audytu: ponownie
+sprawdzono SHA-256 wszystkich 42 zachowanych WAV, ich częstotliwość,
+liczbę kanałów, rozmiar próbki i liczbę ramek. Nie uruchamiano ponownie
+libvgm i nie przedstawia się tego jako nowego niezależnego renderowania.
+Wcześniejsza różnica analogowego PCM pozostaje otwarta.
+
+Nowe sondy zbudowano w O2 z NASM rozpakowywania VGZ, bez sanitizerów.
+Pełna standardowa bramka VGM z sanitizerami jest częścią odebranego
+[rdzenia v48](ATARI8_POKEY_SPLIT_TIMING.md). Ten rzeczywisty korpus nadal
+obejmuje VGM 1.61 przy 8 kHz; nie rozszerza dowodu na wszystkie
+częstotliwości ani rzeczywiste extra-header 1.70/1.71.
+
+Dowody lokalne: `build/vgm-v48-real-audit/source-snapshot.json`,
+`report.json`, `verified-evidence.json`, 168 logów i 168 kompletnych
+plików S16LE. Zasoby muzyczne nie trafiają do repozytorium.
+
+Poniżej zachowano opis i wyniki pierwotnego odbioru.
+
 Stan: 2026-12-18. **Zakończono odbiór opisanego zbioru wejściowego,
 nie całego celu pięciu rodzin ani niezależnej zgodności brzmienia.**
 

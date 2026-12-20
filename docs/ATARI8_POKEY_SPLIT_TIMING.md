@@ -56,8 +56,9 @@ PAL/NTSC. Równoległe zmiany AAC/Opus nie dotyczą źródeł tych dekoderów.
 LSan wyłączono. RMT cyfrowe nadal używa jawnego Init64/STIMER4 i krótkich
 okien, a SDK/push SAP ma wspólny renderer. Nie zaliczono niezależnego
 analogowego PCM, pełnych TIME całego nowego korpusu MD1/MD2 ani całego celu.
-Dodatkowe rzeczywiste VGM i LZSS na v48 pozostają w toku; ich uruchomienie
-nie zalicza korpusów. Model C012294 nie rozstrzyga wszystkich sprzętowych
+Dodatkowy rzeczywisty [VGM/VGZ na v48](ATARI8_VGM_REAL_CORPUS.md) przeszedł
+pełne 42 konfiguracje; osobny odbiór LZSS pozostaje w toku.
+Model C012294 nie rozstrzyga wszystkich sprzętowych
 chwil próbkowania filtrów i analogowego toru POKEY.
 
 Dowody w `build/pokey-followup-recovery-audit/`:

@@ -328,7 +328,8 @@ oraz pełne PSH4_2 w PAL/NTSC. Dowody wersji opublikowanego renderera:
 i `main-fixed-full-exit.json`. Wyjaśnienie komentarza interfejsu po
 zamrożeniu źródeł ma dowód identycznego preprocessingu
 `header-comment-equivalence.json`. Standardowe pełne bramki POKEY v48
-zakończyły się; dodatkowe rzeczywiste VGM i LZSS nadal są porównywane.
+zakończyły się; [rzeczywisty VGM/VGZ na v48](ATARI8_VGM_REAL_CORPUS.md)
+również przeszedł porównanie. Dodatkowy odbiór LZSS nadal trwa.
 Wspólny renderer z oryginalnym CPU nie zalicza niezależnego analogowego
 PCM ani całego korpusu.
 
