@@ -39,6 +39,10 @@ flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefi
 "$CC" $flags tests/test_atari8_pokey_split_source_credit.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/split-source-credit"
 "$out/split-source-credit"
 "$CC" $flags tests/test_atari8_pokey_followup_stimer.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/followup-stimer"
+"$CC" $flags tests/test_atari8_pokey_linked_reset.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/linked-reset"
+"$out/linked-reset"
+"$CC" $flags tests/test_atari8_pokey_join_raw_phase.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/join-raw-phase"
+"$out/join-raw-phase"
 "$out/followup-stimer"
 "$CC" $flags tests/test_atari8_pokey_low_pending.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/low-pending"
 "$out/low-pending"
@@ -135,6 +139,12 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/followup-stimer-reference"
     "$out/followup-stimer-reference" --regression
+    "$CC" $flags -std=c11 -DPOKEY_LINKED_RESET_REFERENCE -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_linked_reset.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c -lm -o "$out/linked-reset-reference"
+    "$out/linked-reset-reference" --regression
+    "$CC" $flags -std=c11 -DPOKEY_JOIN_RAW_PHASE_REFERENCE -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_join_raw_phase.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c -lm -o "$out/join-raw-phase-reference"
+    "$out/join-raw-phase-reference" --regression
     "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_low_pending_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/low-pending-reference"

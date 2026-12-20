@@ -1,5 +1,18 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-20: odebrano [v39 POKEY](ATARI8_POKEY_SPLIT_TIMING.md):
+zachowanie wysokiego borrow przez STIMER i fazy zawinięcia niskiego
+licznika. Pełne bramki pięciu rodzin, MPT NASM/portable i niezależnego
+zegara przeszły ASan/UBSan. Zgodne pozostają 3874 dostępne okna RMT,
+sześć składowych Dimos i 16 wariantów rzeczywistego PCM względem v34.
+Macierz dalszych zapisów ma 0 zamiast 1008 rozbieżności; osobna macierz
+rozłączenia nadal ma 588. Jej poprawki v41 są w odbiorze, poza przyjętym
+kodem. Niezależne brzmienie i cały cel pozostają otwarte.
+
+2026-12-20: [długie okno MD1 Big_2](ATARI8_MPT_SAMPLE_CORPUS.md)
+przeszło pełne 635890 ms, PCM, reset i seek do końca po dopasowaniu
+budżetu sondy. Nie zmieniono limitów dekodera; pełny korpus nadal trwa.
+
 2026-12-20: [pełny MD2 Yo](ATARI8_MPT_SAMPLE_CORPUS.md) przeszedł
 11840 PLAY i granicę skończonego utworu: PAL 11398145, NTSC 9484212
 ramek, dokładny PCM SDK/oryginalnego CPU, reset i sześć celów seek.

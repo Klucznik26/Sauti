@@ -32,6 +32,7 @@ typedef struct {
     /* Physical high counts while a pre-join low borrow is in flight.
      * Unlike the linked aggregate, these do not assume that its carry lands. */
     uint8_t join_origin_high[2];
+    uint8_t join_wrap_correction[2]; /* fast counts retained from old slow borrow */
     bool join_late_low[4]; /* short low reload overlaps a high borrow */
     bool join_pending_borrow[4]; /* high borrow captured when joining */
     bool join_last_low[4]; /* independent low event pending at join */

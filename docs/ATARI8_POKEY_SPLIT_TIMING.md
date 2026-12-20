@@ -1,5 +1,52 @@
 # POKEY: rozłączanie pary przy zmianie dzielnika
 
+## Odbiór v39 — 2026-12-20
+
+Przejście na szybką parę zachowuje także zakończony borrow wysokiego
+timera. Jego dostarczenie przeżywa STIMER i powrót do wolnej połączonej
+pary. Osobno zachowano fazę surowego niskiego licznika, gdy stary wolny
+borrow kończy się już na szybkim zegarze: brakujące impulsy wynikają
+z rzeczywistej odległości do starego zdarzenia i są uwzględniane przy
+zawinięciu, a nie jako stała korekta wszystkich liczników.
+
+Dwa prywatne bajty mieszczą się w dotychczasowym wyrównaniu struktury:
+rozmiar pozostaje 508 bajtów, prefiks undo 245 przy pojemności 256.
+Zmieniają się prywatne offsety; źródło i nagłówek wymagają wspólnej
+przebudowy. Publiczne ABI, alokacje i domyślny start SDK są bez zmian.
+To poprawki kolejności zdarzeń; nie dodano nowego jądra DSP.
+
+Nowe stałe regresje sprawdzają 2304 profile resetu połączonej pary
+(1396340544 zegary) oraz 1728 profili fazy zawinięcia (4734144 zegary).
+Obejmują PAL/NTSC, zwykłe wykonanie i okresowe potwierdzanie IRQEN oraz
+dwa pełne najdłuższe okresy timera. Przeszły porównania per-clock
+z C012294, fingerprinty wyłącznie zewnętrznego modelu oraz ASan/UBSan.
+Kontrole negatywne odrzucają odpowiednio v34 i v38.
+
+| Bramka v39 | Wynik |
+| --- | --- |
+| Pięć rodzin, MPT NASM x86-64 | pełny ASan/UBSan, kod 0 |
+| MPT portable | osobny pełny ASan/UBSan, kod 0 |
+| Niezależny zegar | STIMER reference i długie powroty, kod 0 |
+| Rzeczywiste RMT po kontrolowanym Init | 3874/3874 dostępnych okien; jeden znany niedostępny wzorzec, zbiorczy kod 1 |
+| Składowe Dimos | 6/6 okien, hash sondy zgodny z korpusem |
+| Rzeczywisty PCM czterech RMT | 16 wariantów identycznych z v34 |
+| Dalsze zapisy/routing/STIMER | 168480 sekwencji: 1008 → 0 rozbieżności, zero nowych |
+| Rozłączenie przy zachowaniu szybkiego zegara | 229824 sekwencje: nadal 588 rozbieżności; wynik diagnostyczny, nie zaliczona bramka |
+
+LSan wyłączono. Korpus cyfrowy zachowuje jawny Init64/STIMER4 i krótkie
+okna; nie dowodzi pełnych TIME ani niezależnego analogowego PCM.
+Rekonstrukcję szerokiej macierzy sprawdzono względem całego historycznego
+wyniku v34 z uwzględnieniem zamienionej numeracji masek IRQ/level
+i numeracji pierwszego zegara od zera zamiast od jednego.
+
+Dowody: `build/pokey-followup-recovery-audit/v39-snapshot.json`,
+`final-v39-accepted.json`, `final-v39-*-exit.json`,
+`real-pcm-comparison-v39.json`, `dimos-components-v39/report.json`
+i `reconstruction-validation.json`. Przyjęto dziewięć nakładek względem
+`912c66fc`; późniejsza poprawka budżetu sondy MD1 jest osobnym etapem.
+Roboczy v41 poprawiający filtry nie należy do tego odbioru.
+Pełny cel pięciu rodzin pozostaje otwarty.
+
 ## Odbiór v34 — 2026-12-20
 
 Przy powrocie z wolnego zegara do szybkiej pary zakończony już borrow

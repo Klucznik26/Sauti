@@ -123,7 +123,7 @@ static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
         p->deferred_preserve_reset[ch] = false;
         p->deferred_join_event[ch] = 0;
         if(ch==2u)p->slow_filter_capture[2]=0;
-        if (!(ch&1u)) p->join_origin_high[ch/2u]=0;
+        if (!(ch&1u)) {p->join_origin_high[ch/2u]=0;p->join_wrap_correction[ch/2u]=0;}
         p->join_late_low[ch] = false;
         p->join_pending_borrow[ch] = false;
         p->join_last_low[ch] = false;
@@ -896,6 +896,13 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                 bool preserve[4]={false}, skip_high[4]={false};
                 for (unsigned ch=0;ch<4;ch+=2) if ((affected&(1u<<ch)) && p->stimer_delay) {
                     unsigned distance=slow_edge_distance(p,old);
+                    if(linked(old,ch)&&linked(value,ch)&&fast_timer(old,ch)&&!fast_timer(value,ch)&&
+                       p->stimer_fast_pending[ch+1u]&&p->counter[ch+1u]>=1u&&
+                       p->counter[ch+1u]<=p->stimer_delay){
+                        pending_high[ch+1u]=(uint8_t)p->counter[ch+1u];
+                        p->stimer_high_from_linked[ch/2u]=true;
+                        skip_high[ch+1u]=true;
+                    }
                     if (!p->stimer_pair_mode_change[ch/2u] &&
                         !linked(old,ch) && linked(value,ch) && fast_timer(old,ch) &&
                         p->counter[ch+1u]==1u && !p->borrow_skip_slow[ch+1u] &&
@@ -1070,6 +1077,7 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                         /* The old slow low borrow is already committed;
                          * a following STIMER cannot cancel its waveform. */
                         if(carry_low[ch/2u]==1u)p->stimer_fast_pending[ch]=true;
+                        if(carry_high[ch/2u]==1u)p->stimer_fast_pending[ch+1u]=true;
                         if (ch==2u && carry_high[ch/2u]==1u && distance==2u && filter_enabled(value,1) &&
                             (p->filter_enabled_history[1]&15u)==15u)
                             p->filter_fast_join_pending=true;
@@ -1084,6 +1092,10 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
                              * Otherwise its low byte wraps while that old
                              * low waveform event remains in flight. */
                             if (carry_high[ch/2u]==2u) {
+                                /* The logical borrow assumes four fast
+                                 * count edges; this old slow waveform has
+                                 * only distance edges before completion. */
+                                p->join_wrap_correction[ch/2u]=(uint8_t)(4u-distance);
                                 p->counter[ch]=distance;
                                 p->counter[ch+1u]=distance+3u;
                             } else {
@@ -1607,7 +1619,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     if (p->join_last_low[ch]) {
                         p->counter[ch]=(uint32_t)p->join_last_freq[ch]+4u;
                         p->join_last_low[ch]=false;
-                    } else p->counter[ch] = 256;
+                    } else p->counter[ch] = 256u+(fast_timer(p->audctl,ch)?p->join_wrap_correction[ch/2u]:0u);
+                    p->join_wrap_correction[ch/2u]=0;
                 } else {
                     p->counter[ch] = fast_timer(p->audctl,ch) &&
                         p->fast_reload_valid[ch] ?
@@ -1830,6 +1843,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 p->stimer_pair_mode_change[0]=p->stimer_pair_mode_change[1]=false;
                 for (unsigned ch=0;ch<4;++ch) {
                     p->counter[ch]=p->stimer_reload[ch];
+                    if(!(ch&1u))p->join_wrap_correction[ch/2u]=0;
                     p->stimer_fast_pending[ch]=fast_timer(p->audctl,ch) &&
                         p->counter[ch]<=4u;
                     p->slow_reload_delay[ch]=0;
