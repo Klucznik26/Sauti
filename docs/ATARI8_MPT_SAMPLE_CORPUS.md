@@ -150,6 +150,88 @@ analogowego PCM z ASAP. Pozostają pełne okna pozostałych utworów,
 inne profile/dispatcher, naturalne pętle i niezależne brzmienie.
 Pozostałych rodzin nie zmieniono i nie powtarzano ich pełnych korpusów.
 
+## Pełny MD2 Yo i krótki podutwór — 2026-12-20
+
+Yo (wyciąg `0004.md2/.d8`, subsong 0) przeszedł 11840 PLAY do
+niezależnej granicy skończonego utworu. Publiczne SDK zgadza się
+z wykonaniem oryginalnego programu: PAL 11398145, NTSC 9484212 ramek,
+48 kHz, refresh. Zaliczone są reset, sześć celów seek i zachowanie pozycji
+po nieudanym seek poza końcem, wraz z dalszym odczytem. O2/NASM.
+To rozszerzenie znanego wcześniej prefiksu 128 PLAY, nie nowa para.
+Natywny TIME ASAP 237461 ms jest dłuższy od źródłowego SAP 225500 ms;
+sprawdzano większe okno. Oryginalny koniec nastąpił przed dodatkowym
+PLAY przewidzianym na fazę, z pełnym minimum ramek w obu zegarach.
+
+Skończony podutwór 1 Martwa Cisha (`0115.md2/.d8`, start=36) sprawdza
+klasyfikację wcześniejszego EOF przy zadanym budżecie 1000 PLAY:
+koniec po 384, PAL 369670 i NTSC 307596 ramek. Ten sam utwór z budżetem
+16 pozostaje prefiksem z LIMIT. Odebrano O2 i, dla końca skończonego,
+ASan/UBSan (LSan wyłączony). Dodatkowe 19 konfiguracji syntetycznych
+samplera/SDK ma 72383 ramki i przeszło ASan/UBSan. Nie wykonano osobnego
+ASan całego Yo. Pełny korpus TIME nadal jest w toku.
+
+Dowody: `build/mpt-time-corpus-audit/full-md2/0000.{json,log}`,
+`md2-short-controls.json`, `md2-control-*.log`, `md2-sanitized-exit.json`.
+Jak wcześniej, wspólny CPU/POKEY ogranicza niezależność porównania PCM.
+
+## Jawne zakończenia i pełne okna TIME — 2026-12-20
+
+`probe_atari8_mpt_sample_corpus.py` wymaga pełnego komunikatu publicznej
+sondy zamiast dowolnego wiersza `PASS`. MD1 zapisuje powód `stop`, `track0`
+lub `limit`, liczbę PLAY i ramek. MD2 wymaga obu profili PAL/NTSC z refresh
+oraz obu potwierdzeń reset/seek; zapisuje osobne liczniki. Sam poprawny kod
+procesu nie wystarcza do zaliczenia. MD2 opisuje teraz faktyczne zakończenie,
+także gdy STOP/track0 wystąpi przed zadanym budżetem prefiksu.
+
+`--require-finite` odrzuca poprawny prefiks kończący się LIMIT. Służy do
+prób wymagających STOP/track0, nie do wymuszania EOF zapętlonym utworom.
+`--metadata-time` dobiera dla każdego wejścia budżet pokrywający dodatni
+TIME jego natywnego podutworu obliczony przez zewnętrzny ASAP. Wybiera
+większy z tego TIME i wszystkich dodatnich TIME źródłowego SAP, aby nie
+zakładać mapowania podutworów SAP na dodatkowe wejścia natywne. Dodatkowy
+jeden PLAY pokrywa fazę startu. Limity `--md1-calls`/`--md2-calls` są wtedy
+jawnym górnym ograniczeniem; za mały budżet jest błędem konfiguracji.
+
+Dla profilu PAL/312 okno ma co najmniej `TIME * 48000 / 1000` ramek.
+Drugi profil MD2 zachowuje to samo okno wywołań muzycznych na dokładnym
+zegarze NTSC i siatce 262, z odpowiednio przeliczonym minimum ramek.
+Raport odróżnia pełne okno TIME z LIMIT od niezależnie potwierdzonego
+wcześniejszego STOP/track0. Nie tworzy detektora pętli audio ani nie
+przypisuje jednego TIME SAP konkretnemu dodatkowemu podutworowi.
+
+`--timeout` ustala limit pojedynczego procesu w sekundach, domyślnie 300.
+Raport zapisuje okno referencyjne, minimum ramek, wynik jego pokrycia,
+wybrane zmienne środowiska sondy i podsumowanie odczytanych zakończeń.
+Dotychczasowe domyślne budżety i tryby strict/track0 pozostają bez zmian.
+
+Pierwsze pełne MD2 Yo ujawniło sztywny limit 100 milionów instrukcji sondy.
+Zastępuje go 64-bitowy licznik i granica zależna od przyjętej siatki PLAY,
+opóźnienia oraz budżetu wywołań, z zachowaniem 100000 iteracji zapasu na
+ogon. Każda iteracja przesuwa oryginalny CPU o co najmniej jeden zegar;
+krótkie fixtures zachowują dawny limit. Nie zmieniono dekodera ani ABI.
+
+Parser sprawdzono na istniejących 217 logach odbioru (257 profili), pełnym
+MD1 ze STOP i pełnym Spirit1 MD2. Pięć kontroli odrzuca obcy PASS,
+powielony komunikat, zerowe ramki i niepełne dowody MD2. Dziesięć prób
+integracyjnych obejmuje także TIME, odrzucenie zbyt krótkiego okna oraz
+rzeczywisty timeout procesu. Odtwarzają zapisane logi wyłącznie w celu
+sprawdzenia narzędzia; nie są nowymi przebiegami audio.
+
+Dowody: `build/mpt-time-corpus-audit/`, `driver-receipts.json`,
+`driver-integration.json`, `source-snapshot.json` oraz logi kontroli.
+Pierwsze podejście finite-only w `build/mpt-finite-corpus-audit/`
+zatrzymano po wykazaniu ograniczenia sondy MD2 i rozpoznaniu LOOP
+w pierwszym SAP MD1. Zachowano je z raportami `full-*-cancelled.json`;
+nie są zaliczonym odbiorem. Nowe pełne przebiegi TIME wszystkich 217
+wejść pozostają w toku; ich uruchomienie nie zalicza korpusu.
+
+```sh
+python3 tests/probe_atari8_mpt_sample_corpus.py /fresh/extraction/report.json \
+  /external/reference /tools/md1-public-reference /tools/md2-public-reference \
+  /fresh/full-playback --workers 2 --md1-end track0 \
+  --md1-calls 100000 --md2-calls 100000 --metadata-time --timeout 1800
+```
+
 ## Odtwarzanie i dowody
 
 `tests/probe_atari8_mpt_native_extract.py` przyjmuje archiwum, bibliotekę

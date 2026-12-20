@@ -1,5 +1,18 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-20: [pełny MD2 Yo](ATARI8_MPT_SAMPLE_CORPUS.md) przeszedł
+11840 PLAY i granicę skończonego utworu: PAL 11398145, NTSC 9484212
+ramek, dokładny PCM SDK/oryginalnego CPU, reset i sześć celów seek.
+Krótki podutwór MD2 przeszedł również ASan/UBSan. Poprawiono limit
+instrukcji sondy; szeroki odbiór TIME pozostałych wejść nadal trwa.
+
+2026-12-20: [pochodny DoublePlay Komar](ATARI8_MPD_DERIVED_DOUBLEPLAY.md)
+przeszedł cztery pełne okna MPT/MPD PAL/NTSC oraz dwa dodatkowe przez SDK
+MPD. Dane MPT pozostają identyczne bajtowo; to test interpretacji DoublePlay,
+nie nowo znaleziony autentyczny MPD. Pełne okna TIME MD1/MD2 są w toku;
+[raportowanie granic](ATARI8_MPT_SAMPLE_CORPUS.md) rozróżnia pełne okno
+z limitem od rzeczywistego STOP/track0. Nie zaliczono całego korpusu.
+
 2026-12-20: [pełny MD1 Podkarpacka Nuta](ATARI8_MPT_SAMPLE_CORPUS.md)
 osiągnął oryginalny STOP po 6497 PLAY: 6253617 ramek PAL/48 kHz,
 pełny PCM sprawdzanego profilu, reset, seek i EOF; O2 oraz ASan/UBSan.
