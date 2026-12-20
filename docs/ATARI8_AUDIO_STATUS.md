@@ -1,5 +1,12 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-20: [pełny MD1 Podkarpacka Nuta](ATARI8_MPT_SAMPLE_CORPUS.md)
+osiągnął oryginalny STOP po 6497 PLAY: 6253617 ramek PAL/48 kHz,
+pełny PCM sprawdzanego profilu, reset, seek i EOF; O2 oraz ASan/UBSan.
+Naprawiono klasyfikację STOP w sondzie, bez zmiany dekodera.
+To rozszerzenie jednej istniejącej pary, z zachowaniem ograniczeń
+wspólnego renderera; pełne MD1/MD2 i niezależne PCM pozostają otwarte.
+
 <span style="color: #006A4E;">2026-12-20: odebrano v34 — zachowanie
 zakończonego borrow przez STIMER i pojedyncze wykonanie zachowanej fali.</span>
 Przeszły pełne bramki pięciu rodzin, MPT NASM/portable i niezależny zegar

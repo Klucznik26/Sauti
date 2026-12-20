@@ -334,6 +334,7 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
         hash_pcm=true;record_guest=true;expected_hash=UINT64_C(14695981039346656037);expected_frames=0;
         Atari8MptMd1ZeroPage workspace;CHECK(atari8_mpt_md1_zero_page_open(&workspace,memory_mode?initial_low_ram:NULL,(uint16_t)guest_header)==ATARI8_MPT_OK);
         bool reference_stopped=false,reference_finite=false;
+        const char *reference_end="limit";
         for(unsigned step=0;;++step){
             CHECK((uint64_t)step<(real_music?(uint64_t)real_calls*25000u:1000000u));Atari8MptMd1RunFrame predicted;uint16_t saved_pc=m->cpu.pc;uint8_t saved_sp=m->cpu.sp;
             CHECK(run.next_play==reference_deadline&&run.music_stopped==reference_stopped);
@@ -346,7 +347,7 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
                 Atari8MptMd1RunFrame boundary;
                 CHECK(atari8_mpt_md1_run_next(&run,&player,&audio,&bass,&profile,guest,m,&boundary)==ATARI8_MPT_EOF&&
                     player.sequence.end_reason==ATARI8_MPT_ENDED_TRACK0&&run.sampler.cycle==m->master_cycles);
-                reference_finite=true;break;
+                reference_finite=true;reference_end="track0";break;
             }
             if(real_music&&reference_due&&player.sequence.calls==real_calls){
                 Atari8MptMd1Run saved=run;Atari8MptMd1Player previous=player;Atari8MptPcm prior=audio;
@@ -358,7 +359,10 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
             Atari8MptMd1Exec stack_entry=run.sampler;Atari8MptMd1Player stack_player=player;
             Atari8MptResult r=atari8_mpt_md1_run_next(&run,&player,&audio,&bass,&profile,guest,m,&predicted);
             if(r==ATARI8_MPT_EOF){
-                if(run.sampler.returned)CHECK(run.music_stopped&&m->cpu.pc==0xffffu);
+                if(run.sampler.returned){
+                    CHECK(run.music_stopped&&reference_stopped&&m->ram[sym[MODE]]==0&&m->cpu.pc==0xffffu);
+                    if(real_music){reference_finite=true;reference_end="stop";}
+                }
                 else CHECK(real_music&&player.sequence.calls==real_calls&&!player.sequence.playing&&
                     run.sampler.pc==m->cpu.pc&&run.sampler.cycle==m->master_cycles);
                 break;
@@ -403,6 +407,7 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
             window(&audio,m,&capture,&total_frames);
         }
         hash_pcm=false;record_guest=false;
+        if(real_music)printf("Original MD1 boundary: %s, calls=%llu frames=%llu\n",reference_end,(unsigned long long)calls,(unsigned long long)expected_frames);
         Atari8MptMd1Stream *stream=NULL;
         CHECK(atari8_mpt_md1_stream_open(&stream,&module,&bank,&stream_config,NULL)==ATARI8_MPT_OK);
         if(memory_mode)memset(initial_low_ram,0xa5,sizeof initial_low_ram);
@@ -436,7 +441,7 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
         CHECK(atari8_mpt_md1_stream_tell(stream)==expected_frames-1u);
         CHECK(atari8_mpt_md1_stream_read(stream,tail,1,&n)==ATARI8_MPT_OK&&n==1u&&!memcmp(tail[0],last_frame,sizeof last_frame));
         CHECK(atari8_mpt_md1_stream_read(stream,tail,1,&n)==(real_music&&!reference_finite?ATARI8_MPT_LIMIT:ATARI8_MPT_EOF)&&!n);
-        if(real_music)printf("PASS: real MD1 public boundary: end=%s calls=%llu frames=%llu, reset and tail seek\n",reference_finite?"track0":"limit",(unsigned long long)player.sequence.calls,(unsigned long long)expected_frames);
+        if(real_music)printf("PASS: real MD1 public boundary: end=%s calls=%llu frames=%llu, reset and tail seek\n",reference_end,(unsigned long long)player.sequence.calls,(unsigned long long)expected_frames);
 #endif
         guest_resident=NULL;guest_sampler=NULL;atari8_mpt_md1_stream_close(stream);++cases;free(m);
     }

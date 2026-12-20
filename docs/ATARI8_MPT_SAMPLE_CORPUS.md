@@ -1,11 +1,59 @@
 # MD1/MD2 — rzeczywisty korpus i dziedziczenie V
 
-Stan: 2026-12-19. Etap rozszerza odbiór natywnych modułów z bankami
+Stan: 2026-12-20. Etap rozszerza odbiór natywnych modułów z bankami
 próbek i poprawia kontekst CPU samplera. Nie kończy celu pięciu rodzin.
 
 <span style="color: #006A4E;">Ukończono: poprawka dziedziczenia V,
 odbiór 217 wejść odzyskanych par i sześć bramek sanitizerów NASM/portable.
 Dwie nieudane konwersje pozostają jawnymi ograniczeniami korpusu.</span>
+
+## Pełny MD1 Podkarpacka Nuta — 2026-12-20
+
+Rozszerzono wcześniejsze okno 128 PLAY jednej istniejącej pary MD1+D8
+(subsong 0) do naturalnego STOP: 6497 PLAY, 6253617 ramek PAL/48 kHz,
+czyli 130,2836875 s. Zgadza się pełny hash PCM SDK, reset i seek do
+ostatniej ramki, a następny odczyt zwraca EOF. Oryginalny program kończy
+sampler z MODE=0 i PC=$FFFF; nie jest to koniec przez budżet 10000 PLAY.
+Sprawdzono instrukcje, stos, rezydent i zapisy DAC oryginalnego programu.
+Odebrano O2 i ASan/UBSan (LSan wyłączony), również prywatną ścieżkę
+strumienia. Kontrole zachowały LIMIT po 128 PLAY i track0 po 96 PLAY
+w podutworze 4 New_Ps1. Nie powtarzano pełnego korpusu 217 wejść.
+
+Sonda miała błąd klasyfikacji: po prawidłowym powrocie oryginalnego
+programu ze STOP nadal oczekiwała LIMIT dla rzeczywistego modułu.
+Rozpoznaje teraz ten przypadek osobno, po potwierdzeniu oryginalnego
+stanu CPU. Stara sonda odrzuca ten sam pełny przebieg, mimo zgodnego PCM
+oraz EOF dekodera. Zmieniono wyłącznie test i dokumentację.
+
+Para NUTAMB.MD1/NUTAMB.D8 udostępniona przez autora we
+[wpisie Makarego](https://atarionline.pl/forum/comments.php?DiscussionID=7975&page=1)
+ma identyczne bajty jak wyciąg `0089.md1/.d8` z
+`Composers/Makary_Brauner/Podkarpacka_Nuta.sap`. Nie zwiększa liczby
+183 par ani 217 wejść. SHA-256 modułu:
+`3c1fdf0a489f877f35a47929942ec01ef310a0e48c90c8c034ad63aee03c36ff`,
+banku: `dbcdc483d4dd35f5a4690fe0f0964e2fa60d4f86169bc905c549f799f5b6f216`.
+SAP deklaruje 130300 ms, odzyskany moduł 130282 ms; wynik wykonania nie
+jest sztucznie przycięty do żadnej z tych wartości. Wspólny renderer
+ogranicza niezależność porównania PCM tak samo jak wcześniejszy korpus.
+Nie zaliczono całego MD1, wszystkich profili ani analogowego PCM z ASAP.
+
+Dowody w `build/atari8-mpd-reference-audit/`: `md1-stop-accepted.json`,
+`md1-stop-snapshot.json`, `md1-stop-{o2,asan}.log`, odpowiednie
+`*-exit.json`, `md1-stop-private-fixed-env-exit.json` i logi kontroli.
+Pierwsze dwa błędne ustawienia kontroli (subsong 0 zamiast 4 oraz publiczna
+zmienna SUBSONG w sondzie prywatnej) zachowano w raportach; poprawione
+wywołania są jawne w odbiorze.
+
+Odtworzenie po zbudowaniu sondy `public-reference` zgodnie z poniższym
+opisem, z oryginalnym MPT 2.4 i udokumentowaną parą zewnętrzną:
+
+```sh
+MD1_ORACLE_SUBSONG=0 MD1_ORACLE_CALL_LIMIT=10000 MD1_ORACLE_END=track0 \
+  /fresh/public-reference /reference/mpt.obx /reference/mpt.labels \
+  song /external/NUTAMB.MD1 d8 /external/NUTAMB.D8
+```
+
+Poniżej historyczny odbiór prefiksów i poprawki dziedziczenia V.
 
 ## Poprawka
 
