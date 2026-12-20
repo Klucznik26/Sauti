@@ -214,7 +214,7 @@ if [ -n "$discovery_asap" ]; then
     "$PYTHON" tests/probe_atari8_rmt_silent_channels.py "$out/atari8_rmt" "$out/registers" "$discovery_asap"
 fi
 "$PYTHON" tests/test_atari8_rmt_empty_resume.py "$out/mono.rmt" "$out/atari8_rmt_cycle" "$out/registers"
-"$PYTHON" tests/test_atari8_rmt_initial_empty.py "$out/registers"
+"$PYTHON" tests/test_atari8_rmt_initial_empty.py "$out/registers" "$out/stereo.rmt"
 "$PYTHON" tests/test_atari8_rmt_tables.py "$out/mono.rmt"
 "$PYTHON" tests/test_atari8_rmt_driver_tuning.py
 "$PYTHON" tests/test_atari8_rmt_v0_equivalence.py

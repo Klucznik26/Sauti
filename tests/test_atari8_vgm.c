@@ -379,9 +379,11 @@ static void inverse_clock_commands(void)
     unsigned cases=0;uint64_t total=0;
     for(unsigned ci=0;ci<2;++ci)for(unsigned ri=0;ri<2;++ri)
     for(unsigned routing=0;routing<3;++routing)for(unsigned low=0;low<4;low+=2)
-    for(unsigned fast=0;fast<2;++fast)for(unsigned phase=0;phase<24;++phase){
+    for(unsigned fast=0;fast<2;++fast)for(unsigned slow=0;slow<2;++slow)
+    for(unsigned mixed=0;mixed<2;++mixed)for(unsigned filters=0;filters<2;++filters)
+    for(unsigned phase=0;phase<24;++phase){
         uint8_t chip=routing==2u?0x80u:0u;
-        uint8_t ctl=(uint8_t)((low?8u:16u)|(fast?(low?0x20u:0x40u):0u));
+        uint8_t ctl=(uint8_t)(slow|(filters?6u:0u)|(low?8u:16u)|(fast?(low?0x20u:0x40u):0u));
         uint8_t body[]={0xbb,(uint8_t)(chip|15u),0,0x61,8,0,
             0xbb,(uint8_t)(chip|8u),ctl,0xbb,(uint8_t)(chip|2u*low),(uint8_t)(phase&1u),
             0xbb,(uint8_t)(chip|(2u*low+2u)),0,
@@ -392,7 +394,7 @@ static void inverse_clock_commands(void)
         size_t n=sizeof body;memcpy(control,body,n);memcpy(changed,body,n);
         uint8_t tail[]={0x61,0xe8,3,0x66};
         memcpy(control+n,tail,sizeof tail);
-        uint8_t inverse[]={0xbb,(uint8_t)(chip|8u),(uint8_t)(ctl^(low?0x20u:0x40u)),
+        uint8_t inverse[]={0xbb,(uint8_t)(chip|8u),(uint8_t)(ctl^(low?0x20u:0x40u)^(mixed?1u:0u)),
             0xbb,(uint8_t)(chip|8u),ctl};
         memcpy(changed+n,inverse,sizeof inverse);memcpy(changed+n+sizeof inverse,tail,sizeof tail);
         uint32_t clock=clocks[ci]|(routing?0x40000000u:0u);
@@ -410,7 +412,7 @@ static void inverse_clock_commands(void)
         for(uint64_t j=0;j<count;++j)CHECK(atari8_vgm_next(&y,out)==ATARI8_VGM_OK&&!memcmp(out,expected[j],sizeof out));
         total+=count;++cases;
     }
-    printf("PASS: VGM zero-wait inverse AUDCTL: %u configurations, %llu frames; mono/dual chips, both pairs/directions, PAL/NTSC clocks, PCM/seek/reset/EOF\n",cases,(unsigned long long)total);
+    printf("PASS: VGM zero-wait inverse AUDCTL: %u configurations, %llu frames; mono/dual chips, both pairs/directions/dividers, clock-only/compound, filters, PAL/NTSC clocks, PCM/seek/reset/EOF\n",cases,(unsigned long long)total);
 }
 
 static void reserved_validation(void)

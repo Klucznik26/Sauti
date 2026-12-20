@@ -20,7 +20,7 @@ typedef struct {
     uint16_t same_clock_low[2], same_clock_high[2];
     uint32_t counter[4];
     uint8_t slow_high_delay[4]; /* slow high pipeline, including retained fast carry */
-    uint8_t slow_filter_capture[4]; /* filter sample preceding high event */
+    uint8_t slow_filter_capture[4]; /* [3]: high sample countdown; [2]: tagged retained low sample */
     bool slow_fast_capture[4]; /* pending slow-pair reload after fast switch */
     uint8_t slow_pair_event[4]; /* linked high carry/reload pending or recently begun */
     /* Remaining fast-timer borrow cycles when switching to slow clock. */
@@ -79,7 +79,7 @@ typedef struct {
     uint32_t poly_shared; /* combined 9/17-bit generator */
     uint8_t poly_select_delay, poly_feedback_delay;
     uint8_t noise_history[3]; /* channel delays; poly5 gate has one extra stage */
-    /* State before a joined clock-only write, valid only until a clock or
+    /* State before a joined source/divider write, valid only until a clock or
      * another accepted write. Capacity is checked against the state prefix. */
     uint8_t clock_undo[256];
     uint8_t clock_undo_ctl,clock_undo_bit,clock_undo_profile;

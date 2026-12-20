@@ -1,5 +1,16 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+<span style="color: #006A4E;">2026-12-20: odebrano v14 — jednoczesne
+przełączanie źródła i dzielnika w obu kierunkach, powroty oraz zachowanie
+terminów próbek filtra.</span> Przeszły bramki wszystkich pięciu rodzin
+z ASan/UBSan, MPT NASM/portable, niezależny zegar i 2206 stałych prób
+PAL/NTSC. Zgodne są wszystkie 3874 dostępne krótkie okna RMT po jawnym
+Init; jeden wzorzec ASAP pozostaje niedostępny. Cztery sekundowe próby
+RMT zachowały PCM poprzedniego wariantu. Szersze zmiany routingu i
+niezależna zgodność brzmienia nadal wymagają pracy.
+[Zakres, wyniki i ograniczenia v14](ATARI8_POKEY_COMPOUND_TIMING.md).
+
+
 <span style="color: #006A4E;">2026-12-20: poprawiono zachowanie surowych
 liczników pary przy jednoczesnym wyborze wolnego zegara i dzielnika 114
 zamiast 28 (v5).</span> Przeszły pełne bramki pięciu rodzin z ASan/UBSan,

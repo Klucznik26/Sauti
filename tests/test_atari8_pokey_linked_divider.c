@@ -86,7 +86,8 @@ int main(void)
         ad_pokey_advance(&r.reference,64);
 #endif
         unsigned low=2*c[0],filters=c[1]?6u:0u,mask=c[0]?4u:3u;
-        wr(&r,8,(c[0]?0x28u:0x50u)|filters);
+        unsigned old=(c[0]?0x28u:0x50u)|filters|c[7];
+        wr(&r,8,old);
         for(unsigned ch=0;ch<4;++ch){
             wr(&r,2*ch,ch==low?c[3]:ch==low+1?c[4]:7u);
             wr(&r,2*ch+1,(c[2]<<5)|15u);
@@ -94,8 +95,18 @@ int main(void)
         wr(&r,15,3);wr(&r,9,0);wr(&r,14,mask);
         uint64_t hash=UINT64_C(14695981039346656037);
         for(unsigned t=0;t<c[5];++t){hash=step(&r,hash,mask,golden,i,t);++clocks;}
-        wr(&r,8,(c[0]?0x08u:0x10u)|filters|1u);
-        for(unsigned t=0;t<c[6];++t){hash=step(&r,hash,mask,golden,i,c[5]+t);++clocks;}
+        unsigned target=(c[0]?0x08u:0x10u)|filters|(c[7]^1u);
+        wr(&r,8,target);
+        if(c[11]){
+            for(unsigned t=0;t<c[10];++t){hash=step(&r,hash,mask,golden,i,c[5]+t);++clocks;}
+            wr(&r,8,target&~4u);
+            for(unsigned t=0;t<c[11];++t){hash=step(&r,hash,mask,golden,i,c[5]+c[10]+t);++clocks;}
+            wr(&r,8,target);
+        }else if(c[9]){
+            for(unsigned t=0;t<c[8];++t){hash=step(&r,hash,mask,golden,i,c[5]+t);++clocks;}
+            wr(&r,8,old);
+        }
+        for(unsigned t=0;t<c[6];++t){hash=step(&r,hash,mask,golden,i,c[5]+c[8]+c[10]+c[11]+t);++clocks;}
 #ifdef POKEY_LINKED_DIVIDER_REFERENCE
         if(golden)printf(" UINT64_C(0x%016llx),\n",(unsigned long long)hash);
 #else
