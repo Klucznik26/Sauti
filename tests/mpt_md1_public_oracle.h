@@ -28,6 +28,16 @@ static Atari8MptResult public_open(Md1PublicOracle **out,const Atari8Mpt *module
     CHECK(maktabasauti_md1_codec_init(&s->codec,&s->resources)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_registry_create(NULL,&s->registry)==MAKTABASAUTI_OK&&maktabasauti_registry_add(s->registry,&s->codec)==MAKTABASAUTI_OK);
     char rate[16],start[16],limit[32];snprintf(rate,sizeof rate,"%u",c->rate);snprintf(start,sizeof start,"%u",c->start_position);snprintf(limit,sizeof limit,"%llu",(unsigned long long)c->call_limit);
+    /* The oracle verifies its complete admitted window, including tail seek.
+     * Keep the public default for small cases and explicitly budget long ones. */
+    uint64_t period=(uint64_t)c->scanlines*114u,clock=c->ntsc?1789773u:1773447u;
+    CHECK(period&&c->call_limit<=(UINT64_MAX-c->first_play_delay)/period);
+    uint64_t cycles=c->first_play_delay+c->call_limit*period;
+    uint64_t seek_seconds=cycles/clock+(cycles%clock!=0)+1u;
+    if(seek_seconds<600u)seek_seconds=600u;
+    CHECK(seek_seconds<=UINT32_MAX);
+    char seek[32];snprintf(seek,sizeof seek,"%llu",(unsigned long long)seek_seconds);
+    if(seek_seconds>600u)printf("MD1 public seek budget=%llu seconds\n",(unsigned long long)seek_seconds);
     const char *song=getenv("MD1_ORACLE_SUBSONG");
     if(song){
         char *end;unsigned long index=strtoul(song,&end,10);
@@ -37,7 +47,8 @@ static Atari8MptResult public_open(Md1PublicOracle **out,const Atari8Mpt *module
         snprintf(start,sizeof start,"%lu",index);
     }
     const maktabasauti_option_t options[]={{"mpt.clock",c->ntsc?"ntsc":"pal"},{"sample_rate",rate},{song?"mpt.subsong":"mpt.start_position",start},
-        {"mpt.call_limit",limit},{"mpt.end",c->end_policy==ATARI8_MPT_END_TRACK0?"track0":"strict"}};
+        {"mpt.call_limit",limit},{"mpt.end",c->end_policy==ATARI8_MPT_END_TRACK0?"track0":"strict"},
+        {"mpt.seek_limit_seconds",seek}};
     maktabasauti_open_params_t p={0};p.struct_size=sizeof p;p.abi_version=MAKTABASAUTI_ABI_VERSION;
     p.registry=s->registry;p.codec="md1-experimental";p.options=options;p.option_count=sizeof options/sizeof options[0];
     CHECK(maktabasauti_io_from_memory(module->data,module->size,NULL,&p.io)==MAKTABASAUTI_OK);

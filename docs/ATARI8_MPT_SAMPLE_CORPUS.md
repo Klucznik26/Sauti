@@ -232,6 +232,29 @@ python3 tests/probe_atari8_mpt_sample_corpus.py /fresh/extraction/report.json \
   --md1-calls 100000 --md2-calls 100000 --metadata-time --timeout 1800
 ```
 
+## Budżet seek długiego okna MD1
+
+2026-12-20: pełne okno „Big_2” ujawniło ograniczenie konfiguracji sondy:
+PCM i reset przeszły, lecz seek do ostatniej ramki przekroczył domyślny
+limit 600 sekund. Sonda publiczna MD1 ustawia teraz istniejącą opcję
+`mpt.seek_limit_seconds` na co najmniej 600 sekund lub zaokrąglony w górę
+czas przyjętego budżetu PLAY wraz z opóźnieniem początkowym i sekundą
+zapasu. Mnożenie ma kontrolę przepełnienia. Domyślne limity dekodera,
+ABI i długość sprawdzanego okna pozostają bez zmian.
+
+Powtórzenie zachowało pełne 635890 ms z metadanych źródła, 31707 PLAY
+i 30523734 ramki PAL/48 kHz. Przy jawnym budżecie seek 637 sekund
+przeszły pełne porównanie PCM, reset i seek do końca okna. Krótki prefiks
+128 PLAY zachował minimum 600 sekund; syntetyczne publiczne próby MD1
+przeszły ASan/UBSan (bez LSan).
+
+Dowody: `build/mpt-seek-budget-audit/big2-full-exit.json`,
+`big2-full.log`, `small-controls.json` i `source-snapshot.json`.
+Pierwotny błąd pozostaje w
+`build/mpt-time-corpus-audit/full-md1/0025.json`; pozytywny wynik jest
+osobnym powtórzeniem na zamrożonych źródłach, nie zmianą starego raportu.
+Cały korpus MD1/MD2 nadal wymaga zakończenia i osobnego odbioru.
+
 ## Odtwarzanie i dowody
 
 `tests/probe_atari8_mpt_native_extract.py` przyjmuje archiwum, bibliotekę
