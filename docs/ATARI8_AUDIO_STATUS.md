@@ -1,5 +1,12 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-20: [pełny odbiór sześciu wejść LZSS na v48](ATARI8_LZSS_V48_CORPUS.md)
+zakończono: 96 strumieni, 192 przebiegi hosta, 240 adapterów i 51554720
+ramek na wersję rdzenia. PCM v39/v48 jest bajtowo identyczny; seek/reset/EOF
+i hashe ponownie sprawdzono. Pełne kanoniczne SAP-R przeszły też niezależne
+porównanie cyfrowe z C012294 przez 285787968 zegarów po kontrolowanym
+początku. To nie jest odbiór oryginalnego wykonania SAP ani analogowego PCM.
+
 2026-12-20: [siedem rzeczywistych śladów RMT/SAP-D](ATARI8_POKEY_REAL_TRACES.md)
 przeszło cyfrowe porównanie zegar po zegarze z niezależnym C012294:
 16312 zapisów i 18032979 kroków układu, również z ASan/UBSan.
@@ -12,7 +19,7 @@ przeszedł 42 konfiguracje ze wszystkich 30 źródeł, łącznie 168 przebiegów
 SDK na v39/v48 i obu kontenerach. Całe PCM zachowało identyczne bajty,
 seek/reset/EOF i długości. Zachowane niezależne długości 42 WAV libvgm
 ponownie sprawdzono po hashach i kształcie; libvgm nie renderowano na nowo.
-Odbiór rzeczywistego LZSS nadal trwa, a niezależne analogowe PCM jest otwarte.
+Odbiór sześciu wejść LZSS zakończono jak wyżej; niezależne analogowe PCM jest otwarte.
 
 2026-12-20: odebrano [rdzeń v48 POKEY](ATARI8_POKEY_SPLIT_TIMING.md):
 pełną bramkę pięciu rodzin NASM, osobne MPT portable i niezależny zegar
@@ -21,7 +28,7 @@ nie oznacza to ukończenia całego POKEY. Zgodne są 3874 dostępne okna RMT
 i sześć składowych Dimos.
 Szesnaście wariantów PCM rzeczywistych RMT oraz cztery pełne okna SAP-D
 (7815760 ramek na wersję) zachowują bajtowo wynik v39. Nowe porównanie
-rzeczywistego VGM zakończono jak wyżej; LZSS jest w toku.
+rzeczywistego VGM i sześciu wejść LZSS zakończono jak wyżej.
 Niezależne analogowe PCM pozostaje otwarte.
 
 2026-12-20: [końcowy cykl skoków PSH4_2 MD2](ATARI8_MPT_SAMPLE_CORPUS.md)

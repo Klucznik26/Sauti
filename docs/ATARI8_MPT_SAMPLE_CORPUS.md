@@ -329,7 +329,8 @@ i `main-fixed-full-exit.json`. Wyjaśnienie komentarza interfejsu po
 zamrożeniu źródeł ma dowód identycznego preprocessingu
 `header-comment-equivalence.json`. Standardowe pełne bramki POKEY v48
 zakończyły się; [rzeczywisty VGM/VGZ na v48](ATARI8_VGM_REAL_CORPUS.md)
-również przeszedł porównanie. Dodatkowy odbiór LZSS nadal trwa.
+również przeszedł porównanie. [Dodatkowy odbiór sześciu wejść LZSS](ATARI8_LZSS_V48_CORPUS.md)
+także zakończono: 96 strumieni i 240 przebiegów adapterów na rdzeń.
 Wspólny renderer z oryginalnym CPU nie zalicza niezależnego analogowego
 PCM ani całego korpusu.
 

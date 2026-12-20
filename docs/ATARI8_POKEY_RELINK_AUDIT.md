@@ -3,7 +3,8 @@
 Stan: 2026-12-20. [Odebrano rdzeń v48](ATARI8_POKEY_SPLIT_TIMING.md):
 pełne bramki pięciu rodzin, MPT portable i niezależnego zegara przeszły.
 Rzeczywiste [VGM/VGZ na v48](ATARI8_VGM_REAL_CORPUS.md) przeszły osobne
-porównanie; odbiór LZSS nadal trwa. V41–v47 zachowano
+porównanie; [pełny odbiór sześciu wejść LZSS](ATARI8_LZSS_V48_CORPUS.md)
+również zakończono. V41–v47 zachowano
 jako etapy diagnostyczne; nie były publikowane jako samodzielne poprawki.
 
 ## Zakres sondy

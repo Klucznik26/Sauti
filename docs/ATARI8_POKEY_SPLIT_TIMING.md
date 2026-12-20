@@ -57,7 +57,8 @@ LSan wyłączono. RMT cyfrowe nadal używa jawnego Init64/STIMER4 i krótkich
 okien, a SDK/push SAP ma wspólny renderer. Nie zaliczono niezależnego
 analogowego PCM, pełnych TIME całego nowego korpusu MD1/MD2 ani całego celu.
 Dodatkowy rzeczywisty [VGM/VGZ na v48](ATARI8_VGM_REAL_CORPUS.md) przeszedł
-pełne 42 konfiguracje; osobny odbiór LZSS pozostaje w toku.
+pełne 42 konfiguracje; [osobny odbiór sześciu wejść LZSS](ATARI8_LZSS_V48_CORPUS.md)
+również zakończono: 96 strumieni i 240 przebiegów adapterów na rdzeń.
 Model C012294 nie rozstrzyga wszystkich sprzętowych
 chwil próbkowania filtrów i analogowego toru POKEY.
 
