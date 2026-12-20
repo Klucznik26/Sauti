@@ -1,5 +1,13 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-20: [nowa diagnoza ponownego łączenia POKEY](ATARI8_POKEY_RELINK_AUDIT.md)
+rozszerza zakres o przeplatane filtry i STIMER. Opublikowana baza pozostaje
+v39; warianty v41/v42 nie będą przyjmowane osobno, ponieważ pozostawiają
+ujawnione różnice poziomu w już błędnych sekwencjach. Łączny v43 usuwa
+wszystkie 16 takich profili, przechodzi długie regresje obu par
+i ASan/UBSan, ale nadal oczekuje pełnego odbioru pięciu rodzin i korpusów.
+Nowa sonda jest diagnostyczna; jej wynik nie zalicza zgodności brzmienia.
+
 2026-12-20: odebrano [v39 POKEY](ATARI8_POKEY_SPLIT_TIMING.md):
 zachowanie wysokiego borrow przez STIMER i fazy zawinięcia niskiego
 licznika. Pełne bramki pięciu rodzin, MPT NASM/portable i niezależnego
