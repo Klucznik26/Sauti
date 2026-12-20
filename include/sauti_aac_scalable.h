@@ -1,6 +1,7 @@
 #ifndef SAUTI_AAC_SCALABLE_H
 #define SAUTI_AAC_SCALABLE_H
 #include "sauti_aac_lc_synth.h"
+#include "sauti_aac_ltp.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -12,8 +13,12 @@
  * layers add the inverse-quantized spectra, then one mid/side runs on the
  * sum. A layer's mask covers bands from the previous stereo max_sfb upward.
  * A mono prefix followed by stereo is sauti_aac_scalable_decode_fss.
- * Serial TNS on that transition follows table 4.104. PNS, intensity, LTP,
- * a core and TwinVQ are refused.
+ * Serial TNS on that transition follows table 4.104.
+ * Long-window LTP (4.6.7) runs on the lowest GA layer. Mono covers one layer,
+ * a mono stack, and the mono main of the FSS transition. Stereo covers one
+ * layer and an AAC-only stereo stack: mid/side of that layer, then LTP.
+ * The predictor state is that layer's own time output. Short-window LTP,
+ * PNS and intensity on more than one layer, a core and TwinVQ stay refused.
  * ER AAC Scalable (AOT 20) is a different object. 1024-sample frames only.
  * PCM is planar, one channel after another, scaled by 2^-16 like the public LC ADTS path. */
 
@@ -32,6 +37,8 @@ typedef struct {
 
 typedef struct {
     SautiAacLcSynthesis channel[2];
+    SautiAacLcSynthesis base[2]; /* first GA layer, for the LTP time update */
+    SautiAacLtpState ltp[2];
     unsigned channels;
     unsigned rate_index;
     unsigned ready;
@@ -66,6 +73,8 @@ int sauti_aac_scalable_decode_layers(SautiAacScalableState *state,
  * below layers. The state and cfg are stereo: the output is L and R.
  * diff_control_lr == 0 adds 2*M into that channel. An M/S band adds M
  * into the mid instead. Serial TNS runs after that inverse mid/side.
+ * Long-window ltp_data on the mono main is applied to that layer before
+ * the add. The predictor state is that layer's time output.
  * On 0 and -1, *state and pcm are left unchanged. */
 int sauti_aac_scalable_decode_fss(SautiAacScalableState *state,
                                   const uint8_t *const *au, const size_t *length,
