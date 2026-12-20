@@ -1,5 +1,12 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-20: [diagnoza widma i poly4](ATARI8_RMT_PCM_SPECTRUM.md)
+wykazała w Yo Falcons różne fazy próbkowania poly4 w POKEY.
+Odtworzenie samych obserwowanych zapisów bez trackera zachowało PCM
+czterech nagrań; osobne wyjścia i pięć programów SAP zawęziły zakres
+dalszej diagnozy. Nie zmieniono
+dekoderów ani nie zaliczono niezależnego brzmienia.
+
 <span style="color: #006A4E;">2026-12-20: odebrano v26 — maskowanie
 przeładowań względem rzeczywistych dostarczeń selektora POKEY.</span>
 Przeszły pełne bramki pięciu rodzin, MPT NASM/portable i niezależny zegar
