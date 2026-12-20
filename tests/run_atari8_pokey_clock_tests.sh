@@ -22,6 +22,14 @@ flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefi
 "$out/fast-divider"
 "$CC" $flags tests/test_atari8_pokey_linked_divider.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/linked-divider"
 "$out/linked-divider"
+"$CC" $flags tests/test_atari8_pokey_compound_split.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/compound-split"
+"$out/compound-split"
+"$CC" $flags tests/test_atari8_pokey_split_stimer.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/split-stimer"
+"$out/split-stimer"
+"$CC" $flags tests/test_atari8_pokey_split_filter_toggle.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/split-filter-toggle"
+"$out/split-filter-toggle"
+"$CC" $flags tests/test_atari8_pokey_split_filter_history.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/split-filter-history"
+"$out/split-filter-history"
 "$CC" $flags tests/test_atari8_pokey_low_pending.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/low-pending"
 "$out/low-pending"
 "$CC" $flags tests/test_atari8_pokey_transition_deadlines.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/transition-deadlines"
@@ -81,6 +89,22 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/linked-divider-reference"
     "$out/linked-divider-reference" --regression
+    "$CC" $flags -std=c11 -DPOKEY_COMPOUND_SPLIT_REFERENCE -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_compound_split.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
+        -lm -o "$out/compound-split-reference"
+    "$out/compound-split-reference" --regression
+    "$CC" $flags -std=c11 -DPOKEY_SPLIT_STIMER_REFERENCE -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_split_stimer.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
+        -lm -o "$out/split-stimer-reference"
+    "$out/split-stimer-reference" --regression
+    "$CC" $flags -std=c11 -DPOKEY_SPLIT_FILTER_TOGGLE_REFERENCE -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_split_filter_toggle.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
+        -lm -o "$out/split-filter-toggle-reference"
+    "$out/split-filter-toggle-reference" --regression
+    "$CC" $flags -std=c11 -DPOKEY_SPLIT_FILTER_HISTORY_REFERENCE -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_split_filter_history.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
+        -lm -o "$out/split-filter-history-reference"
+    "$out/split-filter-history-reference" --regression
     "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_low_pending_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/low-pending-reference"

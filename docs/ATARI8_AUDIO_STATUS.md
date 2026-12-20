@@ -1,11 +1,15 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
-2026-12-20: rozszerzona kontrola filtrów odrzuciła prototypy v20 i v23
-rozłączania par przy zmianie dzielnika: wykryto odpowiednio 40 i 12 nowych
-niezgodności. V24 zachowuje właściwą historię włączenia filtra i przeszedł
-obie nowe macierze — 23040 prób przed zmianą oraz 34560 po niej. Trwa jego
-weryfikacja; kod produkcyjny pozostaje na v14. Dodano samodzielne narzędzie
-odtwarzające pełną szeroką macierz, z zewnętrznym modelem C012294.
+<span style="color: #006A4E;">2026-12-20: odebrano v24 — zachowanie
+liczników i przeniesień przy rozłączeniu pary ze zmianą dzielnika oraz
+właściwej historii próbkowania filtrów.</span> Przeszły pełne bramki pięciu
+rodzin, MPT NASM/portable i niezależnego zegara z ASan/UBSan. Nowe stałe
+regresje obejmują 197592 przebiegi PAL/NTSC; zgodne są wszystkie 3874
+dostępne okna RMT po kontrolowanym Init i sześć dodatkowych okien Dimos.
+PCM czterech rzeczywistych nagrań pozostało bez zmian. Szersze macierze
+nadal mają 1905 krótkich i 2886 dalszych niezgodnych sekwencji;
+niezależne brzmienie i cały cel pozostają otwarte. Dalszy v26 jest osobnym
+prototypem. Dodano również samodzielne narzędzie szerokiej diagnozy.
 [Diagnoza i wyniki prototypu](ATARI8_POKEY_SPLIT_TIMING.md).
 
 
