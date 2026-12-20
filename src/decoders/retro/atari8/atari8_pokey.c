@@ -217,7 +217,7 @@ static bool relink_slow_timers(Atari8Pokey *p, unsigned low, uint8_t old, bool j
  * Preserve a source pulse in flight, wrapped low bytes, committed outputs
  * and the high reload's original AUDF sampling edge separately. Other
  * pending events and routing changes retain their dedicated paths below. */
-static bool convert_linked_clock(Atari8Pokey *p,unsigned low,uint8_t old,uint8_t value)
+static bool convert_linked_clock_counts(Atari8Pokey *p,unsigned low,uint8_t old,uint8_t value)
 {
     uint8_t clock_bit=low?0x20u:0x40u;
     uint32_t lo=p->counter[low],hi=p->counter[low+1u];
@@ -225,8 +225,12 @@ static bool convert_linked_clock(Atari8Pokey *p,unsigned low,uint8_t old,uint8_t
     /* Phase zero is just after the selected pulse. The step loop advances
      * the phase before testing the next edge, one full period away. */
     if(!distance)distance=(value&1u)?114u:28u;
-    if((old^value)!=clock_bit || !linked(old,low) || !(p->skctl&3u) ||
-        p->experimental_slow_irq || p->stimer_delay || p->mux_active || p->initial_poly_delay ||
+    /* Simultaneous 28->114 selection can preserve the raw joined counts.
+     * A committed terminal high carry and the reverse divider direction
+     * still require their own conversion; retain the existing fallback. */
+    bool divider_return=(old^value)==(clock_bit|1u) && fast(old,low) && !(old&1u) && hi>7u;
+    if(((old^value)!=clock_bit && !divider_return) || !linked(old,low) || !(p->skctl&3u) ||
+        p->experimental_slow_irq || p->stimer_delay || (p->mux_active && !(divider_return && p->mux_active==5u)) || p->initial_poly_delay ||
         (low==2u&&(p->skctl&0x10u)))return false;
     /* These paths change only the source clock of an already joined pair;
      * independent borrows and routing changes keep their separate handling. */
@@ -389,6 +393,20 @@ static bool convert_linked_clock(Atari8Pokey *p,unsigned low,uint8_t old,uint8_t
         p->counter[low]=lo+4u;p->counter[low+1u]=hi+7u;
     }
     return true;
+}
+
+/* The old divider's edge already past the selector can still be queued.
+ * Counts converted against the new source must mask that old edge, or it
+ * decrements the pair twice. Distance five has not passed this boundary. */
+static bool convert_linked_clock(Atari8Pokey *p,unsigned low,uint8_t old,uint8_t value)
+{
+    uint8_t bit=low?0x20u:0x40u;
+    bool returning=(old^value)==(bit|1u) && fast(old,low);
+    unsigned prior=slow_edge_distance(p,old);
+    bool ok=convert_linked_clock_counts(p,low,old,value);
+    if(ok && returning && prior>0u && prior<=4u)
+        p->borrow_skip_slow[low]=p->borrow_skip_slow[low+1u]=true;
+    return ok;
 }
 
 /* Right-shifting representations of the documented polynomial sequences.

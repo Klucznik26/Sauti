@@ -1,5 +1,15 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+<span style="color: #006A4E;">2026-12-20: poprawiono zachowanie surowych
+liczników pary przy jednoczesnym wyborze wolnego zegara i dzielnika 114
+zamiast 28 (v5).</span> Przeszły pełne bramki pięciu rodzin z ASan/UBSan,
+MPT z NASM oraz niezależne granice zegara. Nowe 904 próby PAL/NTSC
+sprawdzają przebiegi, filtry, poziom i wybrane IRQST. Cztery rzeczywiste
+RMT zachowały poprzednie PCM; nie zaliczono niezależnego brzmienia.
+[Raport](ATARI8_POKEY_LINKED_DIVIDER.md) opisuje również szersze, jeszcze
+niewłączone prototypy i wykazane ograniczenie wzorca przy zerowym odstępie.
+
+
 <span style="color: #006A4E;">2026-12-20: wznowiono cel Atari. Testowy
 renderer potrafi odtworzyć rzeczywiście przechwycony INIT zamiast szacować
 zegar instrukcji; cztery rzeczywiste wejścia mono/stereo nie wykazały poprawy niezależnego
