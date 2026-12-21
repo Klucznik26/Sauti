@@ -120,3 +120,8 @@ Wynik wyjaśnia badaną różnicę kontraktów resetu i potwierdza objęte prób
 zegary po rzeczywistym Init gościa. Nie zamyka dowolnego fizycznego
 power-up, krótkiego Init, stereo, NTSC, całej obsługi CPU, zgodności
 analogowego PCM ani pełnego celu pięciu rodzin.
+
+Późniejsze [rozszerzenie Init na NTSC i stereo](ATARI8_SAP_INIT_LAYOUT_IRQ.md)
+potwierdza 209 własnych prób, w tym IRQ wyłącznie drugiego POKEY i wybrane
+krótkie sekwencje Init. Nie zmienia powyższych wyników zimnego startu ani
+nie rozszerza ich na niezależne PCM lub cały CPU.

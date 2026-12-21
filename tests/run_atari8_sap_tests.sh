@@ -121,5 +121,7 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$PYTHON" tests/check_atari8_sap_irq_reference.py "$out/irq-reference"
     cold_irq_root=$(mktemp -d "$out/irq-cold-XXXXXX")
     "$PYTHON" tests/check_atari8_sap_cold_irq_reference.py "$out/irq-reference" "$cold_irq_root/results"
+    init_layout_root=$(mktemp -d "$out/irq-init-layout-XXXXXX")
+    "$PYTHON" tests/check_atari8_sap_init_layout_reference.py "$out/irq-reference" "$init_layout_root/results"
 fi
 printf '%s\n' 'PASS: self-contained SAP regression suite'

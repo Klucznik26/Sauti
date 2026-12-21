@@ -1,3 +1,10 @@
+2026-12-21: [SAP — Init, NTSC i stereo](ATARI8_SAP_INIT_LAYOUT_IRQ.md).
+209 własnych prób zgadza się z C012294: 2061926 granic CPU i 2921246
+obserwacji chipów. Obejmuje timery obu POKEY, wyłącznie drugiego układu
+oraz wybrane krótkie Init; błędne podłączenie drugiego IRQ do CPU odrzucone
+w 74 kontrolach. Nowy opcjonalny test i jego ścieżka w bramce przeszły.
+Bez zmiany dekodera; zimny start, handlery, cały CPU i PCM nadal otwarte.
+
 2026-12-21: [historyczne RMT v0 — polecenie 7/$80](ATARI8_RMT_HISTORICAL_V0.md).
 Usunięto błędne rozpoznawanie DAC zamiast ustawienia nuty. Oryginalny player
 potwierdza 262144 wiersze szerokiej macierzy i 8192 wiersze wszystkich
