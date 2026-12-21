@@ -1,5 +1,14 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-21: [wolne timery po kontrolowanym INIT](ATARI8_SAP_IRQ_CHRONOLOGY.md#wolne-timery-po-kontrolowanym-init--2026-12-21)
+mają trwałą regresję 960 konfiguracji i 9603840 obserwacji IRQST/pinu,
+bez różnic względem C012294; cały zmieniony program porównawczy przeszedł
+ASan/UBSan, a celowo błędny profil STIMER został odrzucony. Diagnostyczny
+jednakowy prefiks obu układów usuwa dziesięć wcześniejszych rozbieżności
+SAP-D w badanych 50 interwałach: physical daje 11 zgodnych aktywnych
+przypadków. To zmieniony początek, nie zaliczenie oryginalnych zimnych
+przebiegów ani pełnego TIME/PCM. Publicznego resetu i profili nie zmieniono.
+
 2026-12-21: [sonda IRQ SAP](ATARI8_SAP_IRQ_CHRONOLOGY.md#początek-wzorca-i-klasyfikacja-wyniku--2026-12-21)
 uzgadnia widoczny początkowy SKCTL=3 z C012294 i zachowuje wykryte różnice
 także bez IRQ wzorca. Kontrole negatywne wykrywają obie wcześniejsze luki

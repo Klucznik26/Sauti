@@ -172,6 +172,58 @@ i drugi z poprawioną klasyfikacją, ale jeszcze z surowym SKCTL=0 wzorca.
 Ten drugi wykazywał w dziesięciu rozbieżnych przypadkach brak IRQ wzorca;
 nie jest dowodem błędu dekodera. Nie podmieniono jego historycznych wyników.
 
+### Wolne timery po kontrolowanym INIT — 2026-12-21
+
+Rozszerzono istniejącą opcjonalną sondę
+`tests/probe_atari8_pokey_irq_pin_reference.c`. Nowe 960 konfiguracji
+obejmuje PAL/NTSC, timer 1 oraz wolno taktowane połączone pary timerów
+2/4, źródła 64 kHz i 15 kHz, AUDF niskiego licznika 0/1/7/12/31,
+osiem przesunięć konfiguracji i obie kolejności IRQEN/STIMER. Wysoki AUDF
+pary wynosi 0. Sonda używa wyłącznie legalnych zapisów i kroków zegara.
+
+Początek obu układów jest kontrolowany: SKCTL=0 przez 64 zegary,
+AUDCTL=0, wszystkie AUDF=7/AUDC=0, SKCTL=3 i STIMER, następnie 4–11
+zegarów przed właściwą konfiguracją. Po konfiguracji każdy przypadek
+obserwuje 10000 zegarów; dodatkowy STIMER wypada przy 100+przesunięcie,
+IRQEN=0 przy 5000/7000, a ponowne włączenie przy 5001/7000. Także
+natychmiast po zapisach IRQEN porównuje IRQST i pin, przed zegarem
+zwalniającym pin. Każdy przypadek musi rzeczywiście zobaczyć IRQ obu modeli.
+
+Wynik: zero różnic w 9600000 obserwowanych zegarów i 9603840 obserwacjach
+IRQST/pinu. Pełna sonda, łącznie z dotychczasowymi 1280 konfiguracjami
+szybkich źródeł, przeszła ASan/UBSan przy wyłączonym LSan. Kontrola
+negatywna wyłącza fizyczny STIMER wyłącznie w nowej części: stara część
+nadal przechodzi, a nowa odrzuca tę zmianę przy setup=1296, faza=5004.
+Sonda pozostaje w istniejącym opcjonalnym odbiorze bramki zegara POKEY.
+Nie powtarzano całej bramki zegara; uruchomiono cały zmieniony program
+porównawczy i jego kontrolę, bez zmian kodu dekodera.
+
+Osobny, **wyłącznie diagnostyczny** wariant obserwatora SAP stosuje
+powyższy 68-zegarowy prefiks do obu POKEY przed zegarem 0 CPU. Nie
+wykonuje wtedy CPU ani nie zmienia czasu lub instrukcji gościa; zmienia
+stan układów, od którego zacznie odtwarzanie. Nie kopiuje wnętrza wzorca
+ani nie wyszukuje pasującej fazy. Te same 70 źródeł, wejście 0 i okna po
+50 interwałów dają:
+
+| Profil po kontrolowanym początku | Zgodne aktywne IRQ | Rozbieżne | Odmowy |
+| --- | ---: | ---: | ---: |
+| legacy | 8 | 3 | 59 |
+| physical | 11 | 0 | 59 |
+
+Te 140 przebiegów diagnostycznych wykonano w O2 bez sanitizerów.
+W legacy pozostają Digital Trash (11177 różnic każdej kategorii), Nexuss
+(48) i 1bit Pirate (35). W physical znika wszystkich dziesięć rozbieżności
+zimnego początku. To wskazuje, że wspólny kontrolowany początek wystarcza
+do uzgodnienia tych okien. Nie dowodzi zgodności dowolnych faz ani całego
+CPU/PCM. Oryginalne zimne przebiegi pozostają rozbieżne, nie zastąpiono ich
+nowymi zaliczeniami. Nie zmieniono produkcyjnego resetu, domyślnego STIMER
+ani dodano prefiksu do publicznego odtwarzania SAP lub pozostałych rodzin.
+Pełne TIME tych dziesięciu utworów pozostaje poza tym odbiorem.
+
+Dowody: `build/sap-slow-irq-followup/` — `matrix.json`, `matrix.csv`,
+`controlled-build.json`, `inventory-report.json`, `controlled-verified.json`,
+`permanent-snapshot.json`, `permanent-verified.json` i odpowiadające logi.
+
 ### Pełne okno TIME Digital Trash
 
 Osobny przebieg obu profili objął całe źródłowe TIME 53,70 s LOOP:

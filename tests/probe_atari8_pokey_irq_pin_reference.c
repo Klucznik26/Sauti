@@ -21,6 +21,39 @@ static void write_pair(ad_pokey *r,Atari8Pokey *p,unsigned reg,unsigned value)
 {ad_pokey_write(r,reg,value);CHECK(atari8_pokey_write(p,(uint8_t)reg,(uint8_t)value));}
 static void step(ad_pokey *r,Atari8Pokey *p,unsigned setup,unsigned phase)
 {ad_pokey_advance(r,1);atari8_pokey_step(p,1);++clocks;compare(r,p,setup,phase);}
+static void slow_timers(unsigned first_case)
+{
+ const unsigned ctl[]={0,1,0x10,0x11,8,9},mask[]={1,1,2,2,4,4};
+ const unsigned freq[]={0,1,7,12,31};
+ unsigned cases=0;uint64_t start_clocks=clocks,start_observations=observations;
+ for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned source=0;source<6;++source)
+ for(unsigned f=0;f<5;++f)for(unsigned phase=0;phase<8;++phase)
+ for(unsigned order=0;order<2;++order){
+  ad_pokey r;Atari8Pokey p;ad_pokey_init(&r,ntsc?1789773:1773447,48000);
+  atari8_pokey_reset(&p,ntsc!=0);p.experimental_stimer=true;
+  /* Legal controlled Init, not either model's unspecified cold phase. */
+  write_pair(&r,&p,15,0);ad_pokey_advance(&r,64);atari8_pokey_step(&p,64);
+  write_pair(&r,&p,8,0);
+  for(unsigned ch=0;ch<4;++ch){write_pair(&r,&p,2*ch,7);write_pair(&r,&p,2*ch+1,0);}
+  write_pair(&r,&p,15,3);write_pair(&r,&p,9,0);
+  ad_pokey_advance(&r,4+phase);atari8_pokey_step(&p,4+phase);
+  write_pair(&r,&p,8,ctl[source]);
+  for(unsigned ch=0;ch<4;++ch){write_pair(&r,&p,2*ch,ch%2?0:freq[f]);write_pair(&r,&p,2*ch+1,0xaf);}
+  if(order)write_pair(&r,&p,14,mask[source]);
+  write_pair(&r,&p,9,0);
+  if(!order)write_pair(&r,&p,14,mask[source]);
+  bool reference_seen=false,native_seen=false;
+  for(unsigned t=0;t<10000;++t){
+   if(t==100+phase)write_pair(&r,&p,9,0);
+   if(t==5000||t==7000){write_pair(&r,&p,14,0);compare(&r,&p,first_case+cases,t);}
+   if(t==5001||t==7000){write_pair(&r,&p,14,mask[source]);compare(&r,&p,first_case+cases,t);}
+   step(&r,&p,first_case+cases,t);
+   reference_seen|=ad_pokey_irq_asserted(&r);native_seen|=atari8_pokey_irq(&p);
+  }
+  CHECK(reference_seen&&native_seen);++cases;
+ }
+ printf("PASS: slow timer IRQ pad: %u configurations, %llu observed clocks, %llu IRQST/pin observations; PAL/NTSC 64k/15k timer1 and slow joined timer2/4, Init, live STIMER, enable ordering, acknowledgement/re-enable and same-clock writes\n",cases,(unsigned long long)(clocks-start_clocks),(unsigned long long)(observations-start_observations));
+}
 int main(void)
 {
  const unsigned freq[]={0,1,7,31,255};unsigned cases=0;
@@ -56,5 +89,6 @@ int main(void)
   ++cases;
  }
  printf("PASS: timer IRQ pad: %u configurations, %llu clocks, %llu observations; PAL/NTSC, timer 1/2/4 and combined sources, IRQEN acknowledgement/re-enable/same-clock rewrites, zero clocks and rejected writes; IRQST immediate, pad until next clock\n",cases,(unsigned long long)clocks,(unsigned long long)observations);
+ slow_timers(cases);
  return 0;
 }
