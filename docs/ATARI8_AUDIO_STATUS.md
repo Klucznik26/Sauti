@@ -1,5 +1,13 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-21: [kandydat fizycznego STIMER w zwykłym SAP](ATARI8_SAP_PHYSICAL_STIMER_CANDIDATE.md)
+przeszedł pełną samowystarczalną bramkę SAP ASan/UBSan i osiem pełnych
+prób SDK (18126160 ramek pierwszego odczytu, dodatkowo seek/reset/EOF).
+Sonda odbioru ma opcjonalne `--physical-stimer` zmieniające tylko natywny
+wzorzec; końcowa wersja ponownie przeszła te próby i wykrywa różnicę PCM
+obecnego SDK. Kandydat nadal pozostaje w izolowanej kopii: nowy pełny
+preflight 707 wejść trwa, a produkcyjnego profilu nie zmieniono.
+
 2026-12-21: [sonda IRQ obejmuje stereo i podutwory SAP-D](ATARI8_SAP_IRQ_CHRONOLOGY.md#kontrakt-startu-stereo-i-podutwory--2026-12-21).
 Nowa macierz obejmuje osobne POKEY, lustra, wejście IRQ CPU, wybór podutworu,
 DEFSONG i częściowo nieaktywne stereo; ASan/UBSan i kontrole negatywne przeszły.
