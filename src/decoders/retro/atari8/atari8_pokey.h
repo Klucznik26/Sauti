@@ -88,9 +88,14 @@ typedef struct {
      * when another routing write arrives before its modeled edge. */
     uint8_t slow_join_origin_high[2];
     uint8_t slow_join_origin_delay[2], slow_join_origin_start[2];
+    /* Physical divider chains, activated on explicit Init. Each queue holds
+     * the four-clock source-to-timer pipeline plus its delivered pulse. */
+    uint16_t source_clock_state;
+    uint8_t source_clock_queue[2];
+    bool source_clock_active;
     /* State before a joined source/divider write, valid only until a clock or
      * another accepted write. Capacity is checked against the state prefix. */
-    uint8_t clock_undo[256];
+    uint8_t clock_undo[272];
     uint8_t clock_undo_ctl,clock_undo_bit,clock_undo_profile;
     bool clock_undo_valid;
 } Atari8Pokey;

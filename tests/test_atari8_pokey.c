@@ -1308,11 +1308,16 @@ static void test_init_pending_pulse_batching(void)
     atari8_pokey_step(&single,23);
     CHECK(atari8_pokey_write(&batched,15,0));
     CHECK(atari8_pokey_write(&single,15,0));
-    CHECK(batched.init_pending_pulse==5u && single.init_pending_pulse==5u);
+    /* The pending pulse is observable on clock five under Init. Its
+     * representation may be a divider chain/queue instead of a countdown. */
+    CHECK(batched.output[0]==0u&&single.output[0]==0u);
     atari8_pokey_step(&batched,5);
-    for (unsigned i=0;i<5u;++i) atari8_pokey_step(&single,1);
-    CHECK(batched.output[0]==1u && single.output[0]==1u);
-    CHECK(batched.counter[0]==single.counter[0] && !batched.init_pending_pulse && !single.init_pending_pulse);
+    for(unsigned i=0;i<5u;++i){
+        atari8_pokey_step(&single,1);
+        CHECK(single.output[0]==(i==4u));
+    }
+    CHECK(batched.output[0]==1u);
+    CHECK(!memcmp(&batched,&single,sizeof batched));
 }
 
 static void test_headless_inputs(void)
@@ -1369,9 +1374,20 @@ static void test_two_tone_break(void)
     atari8_pokey_step(&p,140);
     CHECK(p.output[0]==0 && (p.irq_pending & 1u));
     CHECK(atari8_pokey_write(&p,15,0x20));
-    CHECK(p.skctl==0x20 && p.phase28==9 && p.phase114==36);
+    CHECK(p.skctl==0x20);
+    /* Init gates the divider heads. Old source pulses may finish; after
+     * settling, observable timers and waveforms must remain held. Exact
+     * entry/short-Init edges are independently covered by short-init goldens. */
+    atari8_pokey_step(&p,64);
+    Atari8Pokey held=p;
     atari8_pokey_step(&p,114);
-    CHECK(p.phase28==9 && p.phase114==36);
+    CHECK(!memcmp(p.counter,held.counter,sizeof p.counter));
+    CHECK(!memcmp(p.output,held.output,sizeof p.output));
+    CHECK(!memcmp(p.filter_latch,held.filter_latch,sizeof p.filter_latch));
+    CHECK(p.irq_pending==held.irq_pending);
+    uint8_t before_random,after_random;
+    CHECK(atari8_pokey_read(&held,10,&before_random));
+    CHECK(atari8_pokey_read(&p,10,&after_random)&&before_random==after_random);
     CHECK(!atari8_pokey_write(&p,15,0x23));
 }
 
@@ -1581,7 +1597,14 @@ static void test_fast_borrow_slow_edge(unsigned ch)
         if (action==0) CHECK(atari8_pokey_write(&p,9,0));
         if (action==1) CHECK(atari8_pokey_write(&p,8,fast));
         if (action==2) CHECK(atari8_pokey_write(&p,8,1));
-        if (action==3) CHECK(atari8_pokey_write(&p,15,0));
+        if(action==3){
+            uint32_t counter=p.counter[ch];uint8_t output=p.output[ch];
+            CHECK(atari8_pokey_write(&p,15,0));
+            /* Init must retain the mask until the committed source pulse
+             * arrives next clock; it must not decrement this reloaded timer. */
+            atari8_pokey_step(&p,1);
+            CHECK(p.counter[ch]==counter&&p.output[ch]==output);
+        }
         CHECK(!p.borrow_skip_slow[ch]);
     }
 }

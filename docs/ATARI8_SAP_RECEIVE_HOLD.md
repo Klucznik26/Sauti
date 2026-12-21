@@ -117,3 +117,104 @@ i PCM. Prototyp oraz nowe jądro NASM pozostają poza źródłami produkcyjnymi.
 Dowody: `idle-block-v1/`, `idle-block-nasm-v1/`,
 `idle-block-short-pipeline/`, `integrated-v1/`, `integrated-v2/`,
 `integrated-v3/`, `short-init-control/` i `idle-prototype-verified.json` pod `build/sap-receive-hold-audit/`.
+
+## Połączenie z fizycznym zegarem Init — 2026-12-21
+
+[Nowy model źródłowych zegarów](ATARI8_POKEY_SHORT_INIT.md) usuwa w osobnej
+kopii chipa wszystkie wcześniejsze 288 rozbieżnych prób: pełne **1296/1296**
+przechodzi, z własnym sprzężeniem timera 4, bez wejścia z referencji.
+Rozszerzenie dwóch wariantów Init do długości 1–10 daje **12960/12960**,
+**35700480 cykli**. C i faktycznie podłączone dwa jądra NASM dają identyczne
+wyniki. To test całego chipa, odmienny od wcześniejszego testu samego bloku
+z referencyjnym impulsem wejściowym.
+
+Dodatkowe **20736 prób PAL/NTSC**, **57120768 cykli**, obejmuje osiem
+rodzajów AUDC z różnymi generatorami na kanałach. Wszystkie obserwacje
+cyfrowe i oczekiwany stan blokady zgadzają się w każdym cyklu. To pomiar
+wersji przenośnej połączonego prototypu v4, a nie niezależny odbiór PCM.
+
+Osobna macierz ma **20 wariantów, 2880 prób i 7933440 cykli**. Dodaje
+siedem chwil STIMER przed wejściem, podczas blokady i przy zwolnieniu,
+a także zmiany parowania i szybkiego zegara przy tych przejściach.
+Pierwsza połączona wersja miała **42 rozbieżne próby**. Kolejne poprawki
+zmniejszyły tę liczbę do **11** w v4:
+
+- stan licznika zmieniony przez STIMER nie udaje rozpoczętego impulsu;
+- impuls audio zachowany przez STIMER nie steruje odbiornikiem, jeżeli
+  osobny impuls Timer4 został anulowany;
+- zmiana parowania podczas blokady nie tworzy próbki filtra z licznika
+  utrzymywanego w resecie.
+
+Kontrola bez odbiornika odtwarza **14** rozbieżnych prób dynamicznego
+AUDCTL w obecnym rdzeniu oraz w pierwszym połączonym prototypie; ich
+stdout jest identyczny. Obejmuje również konfiguracje pozostałych 11
+błędów, lecz nie usprawiedliwia ich zaliczenia w wariancie z odbiornikiem:
+blokada może przedłużyć skutek wcześniejszej różnicy.
+
+Dalszy wariant v5, zachowujący próbkę niskiego filtra przy łączeniu,
+usunął sześć różnic, ale wprowadził trzy późne po zwolnieniu. Zachowano
+również te nieudane wyniki; v5 nie zastępuje v4 jako odebranego prototypu.
+Nadal potrzebne są dalsze próby dynamiczne, pełne programy SAP i PCM.
+Żadna z tych wersji odbiornika nie została wdrożona do biblioteki.
+
+Dowody: `build/sap-short-init-clock-audit/combined-v1/`–`combined-v5/`,
+`dynamic-no-rx-control/`, osobne pełne stdout/stderr, manifesty i kody
+zakończenia. Próby źródeł zegara i samego odbiornika pozostają odrębnymi
+kategoriami dowodu; nie zastępują się wzajemnie.
+
+W v6 usunięto trzy regresje v5: stary znacznik próbki filtra nie może
+blokować nowych próbek po zwolnieniu odbiornika. Pozostało pięć różnic
+przełączania szybkiego zegara. W v7 zachowano rozpoczętą próbkę również
+przy przejściu połączonej pary z szybkiego zegara na wolny, wraz z jej
+znacznikiem do końca faktycznego impulsu. **Wszystkie 2880 prób dynamicznych
+przechodzi**, podobnie jak 1296 podstawowych i 12960 z długościami Init.
+To wynik wersji przenośnej, nie zatwierdzenie wdrożenia: szersza bramka
+wcześniejszych przebiegów, ponowny NASM i szumy są sprawdzane osobno.
+
+Ponowny odbiór v7 zakończył się zgodnie także dla rzeczywiście
+podłączonych jąder NASM: podstawowe 1296, rozszerzone 12960 i dynamiczne
+2880 przypadków mają identyczne stdout/stderr jak C i kod 0. Ponowne
+20736 prób szumów PAL/NTSC w C również przeszło. Szeroka wcześniejsza
+bramka zegarów nadal jest osobnym warunkiem, podobnie jak całe SAP i PCM.
+
+## Programy wykonywane przez CPU SAP i PCM — 2026-12-21
+
+Prototyp v7 przeszedł **1152 własne programy SAP-D**: PAL/NTSC,
+mono, oba POKEY i wyłącznie drugi układ; cztery AUDCTL, dwie pary
+częstotliwości, dwie chwile wejścia i 12 sekwencji SKCTL/STIMER/AUDCTL.
+Programy rzeczywiście wykonuje natywny CPU, a niezależny C012 dostaje
+ich zapisy i zegary wyłącznie jako obserwator. Po jawnym Init i STIMER
+badanego układu zgadzają się wszystkie badane wyjścia, filtry, poziom,
+IRQST, piny IRQ i oczekiwana blokada w **14110496 obserwacjach chipów**;
+**10663608 granic instrukcji** potwierdza również wejście IRQ CPU.
+Nie jest to drugi niezależny CPU ani porównanie każdego cyklu tej macierzy.
+
+Dla **48 wybranych programów** obejmujących wszystkie cztery AUDCTL
+oraz 12 sekwencji sprawdzono 100 ms natywnego PCM przy 8/44,1/48 kHz.
+Oba jądra NASM były rzeczywiście podłączone. Całe **160160 ramek na
+backend** jest identyczne bajtowo w NASM i C. Przeszły przejęcie wejścia,
+brak wpływu obserwatora, porcje 37/257, seek/reset, odrzucony seek
+z zachowaniem pozycji i jawny EOF z TIME. TIME dopisano tylko do nowych
+kopii metadanych: wykonywane bajty programów są identyczne z wcześniej
+sprawdzonymi programami IRQ. Nie zaliczono analogowego PCM ani naturalnych
+końców utworów.
+
+Zachowano również pierwszą, nieudaną macierz programów. W 384 próbach
+samego drugiego układu generator błędnie włączał IRQ nieprzygotowanego
+pierwszego POKEY; nie uznano odmów sondy za zgodność. W 88 innych próbach
+filtr pamiętał stan poprzedzający kwalifikowane przygotowanie. Każda z tych
+88 pierwszych różnic odtwarza się bez odbiornika w trzech rdzeniach:
+`2fb933bf`, kandydacie samych zegarów oraz v7. Wszystkie występują do
+16 cykli po pierwszym STIMER, przed sekwencją odbiornika danego układu.
+Kontrola obejmuje **264 rzeczywiste uruchomienia**. To zachowany problem
+kontraktu zimnego startu; nowa macierz jawnie przygotowuje układ przed
+zmianą na szybki zegar, zamiast uznawać poprzednie przebiegi za zaliczone.
+
+Pełna wcześniejsza bramka granic zegarów również przeszła w osobnej kopii
+v7, z końcowym kodem 0. To nadal prototyp: źródła odbiornika nie są
+wdrożone do produkcji, a końcowy odbiór pięciu rodzin jest osobnym etapem.
+
+Dowody: `sap-guest-v1/`, `sap-guest-v2/verified.json`,
+`sap-guest-cold-controls/report.json`, `sap-pcm-v1/verified.json`
+i `receiver-candidate-v7-gate-verified.json` pod
+`build/sap-short-init-clock-audit/`.

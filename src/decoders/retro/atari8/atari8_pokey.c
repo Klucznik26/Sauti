@@ -1,4 +1,5 @@
 #include "atari8_pokey.h"
+#include "atari8_pokey_clock_kernel.h"
 #include <string.h>
 #include <stddef.h>
 /* Index 2 of slow_filter_capture retains a low-source sample. The tag
@@ -48,10 +49,43 @@ static bool fast_timer(uint8_t ctl, unsigned ch)
     return fast(ctl, ch) && (!(ch & 1) || linked(ctl, ch));
 }
 
+/* Own physical chains are seeded from the existing deterministic running
+ * clock contract; no reference phase/state feeds the implementation. */
+static void source_clock_seed(Atari8Pokey *p)
+{
+    uint32_t a=31u,b=31u;
+    unsigned ta=(p->phase28+25u)%28u,tb=(p->phase114+84u)%114u;
+    for(unsigned i=0;i<ta;++i)a=atari8_pokey_source_clock_step(a,0)&16383u;
+    for(unsigned i=0;i<tb;++i)b=atari8_pokey_source_clock_step(b,0)&16383u;
+    p->source_clock_state=(uint16_t)((a&4127u)|(b&12256u));
+    const unsigned periods[2]={28,114},phases[2]={p->phase28,p->phase114};
+    for(unsigned i=0;i<2u;++i){
+        unsigned d=(periods[i]-phases[i])%periods[i];
+        p->source_clock_queue[i]=(uint8_t)(d&&d<=4u?1u<<(4u-d):!d?16u:0u);
+    }
+    p->source_clock_active=true;
+}
+static unsigned source_clock_distance(const Atari8Pokey *p,unsigned source,unsigned horizon)
+{
+    uint32_t state=p->source_clock_state;unsigned queue=p->source_clock_queue[source];
+    for(unsigned j=1;j<=horizon;++j){
+        uint32_t next=atari8_pokey_source_clock_step(state,!(p->skctl&3u));state=next&16383u;
+        queue=((queue<<1)|((next>>(16u+source))&1u))&31u;
+        if(queue&16u)return j;
+    }
+    return 0;
+}
+
 /* Master clocks until the selected modeled slow-timer edge. */
 static unsigned slow_edge_distance(const Atari8Pokey *p, uint8_t ctl)
 {
     unsigned period=(ctl&1u) ? 114u : 28u;
+    if(p->source_clock_active&&!p->experimental_slow_irq){
+        unsigned source=ctl&1u;
+        /* Include long first/second gaps after a partial Init; return the
+         * actual next edge rather than a steady-period approximation. */
+        return source_clock_distance(p,source,350u);
+    }
     unsigned phase=(ctl&1u) ? p->phase114 : p->phase28;
     unsigned edge=p->experimental_slow_irq ? 3u : 0u;
     return (edge+period-phase)%period;
@@ -79,7 +113,7 @@ static bool filter_enabled(uint8_t ctl, unsigned ch)
 static bool direct_filter_timing(const Atari8Pokey *p,unsigned filter)
 {
     return (!(p->audctl&0x08u) || (filter==0u&&!fast_timer(p->audctl,2))) && !p->experimental_slow_irq &&
-        (p->skctl&3u) && (p->skctl&0x88u)!=0x88u;
+        ((p->skctl&3u)||p->source_clock_active) && (p->skctl&0x88u)!=0x88u;
 }
 
 /* Allow four clocks for an independent timer's mode-change pipeline. */
@@ -1418,6 +1452,8 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
         if ((value & 0x78u) != 0 && (value & 0xf8u) != 0x88u &&
             (value & 0x78u) != 0x10u && value != 0x20u)
             return false;
+        if(!p->source_clock_active&&!p->experimental_slow_irq&&(p->skctl&3u)&&!(value&3u))
+            source_clock_seed(p);
         p->same_clock_join=0;
         bool was_initializing=!(p->skctl&3u);
         if (!was_initializing && !(value&3u) && !p->experimental_slow_irq) {
@@ -1440,13 +1476,14 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
         }
         if (!was_initializing && !(value&3u)) p->init_entry_phase114=p->phase114;
         p->skctl = value;
+        if(p->source_clock_active)p->init_pending_pulse=0;
         if (!was_initializing && !(value&3u)) p->init_hold_clocks=0;
         if (was_initializing && (value&3u) && p->init_hold_clocks>=5u && p->mux_init_credit)
             for (unsigned ch=0;ch<4u;++ch)
                 if (!fast_timer(p->audctl,ch) && !linked(p->audctl,ch) && p->counter[ch]>1u)
                     --p->counter[ch];
         if (was_initializing && (value&3u)) p->mux_init_credit=false;
-        if (was_initializing && (value&3u) && !p->experimental_slow_irq) {
+        if (was_initializing && (value&3u) && !p->experimental_slow_irq && !p->source_clock_active) {
             /* The 64 kHz chain settles after five Init clocks; the 15 kHz
              * chain needs seven. Include waveform propagation in each phase. */
             if (p->init_hold_clocks>=5u) p->phase28=3u;
@@ -1454,7 +1491,7 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
             else if (p->init_hold_clocks>=5u)
                 p->phase114=(uint8_t)(110u-short_init_15_delay(p->init_entry_phase114,p->init_hold_clocks));
         }
-        if (!(value & 3u)) {
+        if (!(value & 3u) && !p->source_clock_active) {
             memset(p->slow_reload_delay,0,sizeof(p->slow_reload_delay));
             memset(p->borrow_skip_slow,0,sizeof(p->borrow_skip_slow));
         }
@@ -1483,11 +1520,16 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
             p->counter[2] = reload(p, 2);
             p->counter[3] = reload(p, 3);
         }
-        if (!(value & 3u)) {
+        if (!(value & 3u) && !p->source_clock_active) {
             /* Approximate initial prescaler phase; first pulses after
              * release at 19 and 78 cycles, excluding timer pipelines. */
             p->phase28 = 9;
             p->phase114 = 36;
+        }
+        if(was_initializing&&(value&3u)&&p->source_clock_active){
+            unsigned a=source_clock_distance(p,0u,350u),b=source_clock_distance(p,1u,350u);
+            if(a)p->phase28=(28u-a%28u)%28u;
+            if(b)p->phase114=(114u-b%114u)%114u;
         }
         return true;
     }
@@ -1620,12 +1662,23 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
         clock_noise(p, initializing);
         if (p->initial_poly_delay && !initializing) p->poly_shared=previous_shared;
         p->initial_poly_delay=false;
-        bool tick28 = !initializing && ++p->phase28 == 28;
-        bool tick114 = !initializing && ++p->phase114 == 114;
-        if (tick28)
-            p->phase28 = 0;
-        if (tick114)
-            p->phase114 = 0;
+        bool tick28=false,tick114=false;
+        if(p->source_clock_active&&!p->experimental_slow_irq){
+            uint32_t next=atari8_pokey_source_clock_step(p->source_clock_state,initializing);
+            p->source_clock_state=(uint16_t)(next&16383u);
+            for(unsigned i=0;i<2u;++i)
+                p->source_clock_queue[i]=(uint8_t)(((p->source_clock_queue[i]<<1)|((next>>(16u+i))&1u))&31u);
+            tick28=(p->source_clock_queue[0]&16u)!=0;
+            tick114=(p->source_clock_queue[1]&16u)!=0;
+            if(!initializing){if(++p->phase28==28u)p->phase28=0;if(++p->phase114==114u)p->phase114=0;}
+            if(tick28)p->phase28=0;
+            if(tick114)p->phase114=0;
+        }else{
+            tick28 = !initializing && ++p->phase28 == 28;
+            tick114 = !initializing && ++p->phase114 == 114;
+            if(tick28)p->phase28=0;
+            if(tick114)p->phase114=0;
+        }
         if (!initializing && p->pot_count < 228 &&
             ((p->skctl & 4u) || tick114))
             ++p->pot_count;
@@ -1713,7 +1766,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     unsigned period=(p->audctl&1u) ? 114u : 28u;
                     unsigned phase=(p->audctl&1u) ? p->phase114 : p->phase28;
                     unsigned tick=p->experimental_slow_irq ? 3u : 0u;
-                    unsigned distance=(tick+period-phase)%period;
+                    unsigned distance=p->source_clock_active&&!p->experimental_slow_irq?
+                        slow_edge_distance(p,p->audctl):(tick+period-phase)%period;
                     /* Reload also masks an old-divider pulse still in
                      * the mux queue after a simultaneous divider change. */
                     bool new_edge=distance>0u&&distance<=3u&&
@@ -1974,7 +2028,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 bool committed=p->fast_borrow[high]==1u && p->fast_borrow_real[high];
                 bool next=committed || (!p->fast_borrow[high] && (fast_timer(p->audctl,high) ?
                     p->counter[high]==1u : ((p->mux_active ? (p->mux_pipeline&1u)!=0u :
-                    ((p->audctl&1u) ? p->phase114==113u : p->phase28==27u)) &&
+                    (p->source_clock_active ? (p->source_clock_queue[p->audctl&1u]&8u)!=0u :
+                    ((p->audctl&1u) ? p->phase114==113u : p->phase28==27u))) &&
                     p->counter[high]==1u && !p->borrow_skip_slow[high])));
                 /* A disable at any point in the in-flight filter pulse
                  * cancels that pulse, even if it is re-enabled in time. */

@@ -1,3 +1,11 @@
+2026-12-22: [krótkie Init POKEY](ATARI8_POKEY_SHORT_INIT.md).
+Nowy fizyczny blok zegarów NASM/C oraz zachowanie rozpoczętych próbek
+filtrów usuwają 288 różnic w izolowanej kontroli. Trwały test obejmuje
+5760 PAL/NTSC; pełna bramka pięciu rodzin i ponowne 1840 prób SDK
+przeszły. Wszystkie bajty PCM NASM/C i baseline są identyczne w tym
+korpusie. Niezależne PCM pozostaje otwarte (81 różnic obecności sygnału
+ASAP). Prototyp odbiornika nadal jest osobną, niewdrożoną pracą.
+
 2026-12-21: [POKEY — rozpoczęte impulsy przy wolnym łączeniu](ATARI8_POKEY_SLOW_JOIN.md).
 Usunięto dodatkowe trzy cykle opóźnienia impulsu rozpoczętego przed
 połączeniem. Zachowane są szybkie rozłączenie, kolejka dzielnika i pobranie

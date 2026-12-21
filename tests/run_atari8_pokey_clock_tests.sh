@@ -86,7 +86,13 @@ flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefi
 "$out/slow-unjoin"
 "$CC" $flags tests/test_atari8_pokey_slow_join.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/slow-join"
 "$out/slow-join"
+"$CC" $flags tests/test_atari8_pokey_short_init.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/short-init"
+"$out/short-init"
 if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
+    "$CC" -DSAUTI_POKEY_EXTERNAL_REFERENCE $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_short_init.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
+        -lm -o "$out/short-init-reference"
+    "$out/short-init-reference"
     "$CC" -DSAUTI_POKEY_EXTERNAL_REFERENCE $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_slow_join.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/slow-join-reference"
