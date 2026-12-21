@@ -84,3 +84,8 @@ Odbiór dotyczy jednej ramki własnych programów i obserwowanych granic IRQ
 po Init. Nie dowodzi zimnego power-up, niezależnej realizacji całego CPU,
 obsługi handlerów, serial, PCM ani zgodności dowolnych utworów SAP.
 Pełny cel pięciu rodzin pozostaje otwarty.
+
+Późniejsze [próby handlerów timerów](ATARI8_SAP_TIMER_HANDLERS.md)
+obejmują 208 własnych programów z CLI, rzeczywistym wejściem IRQ,
+ramką na stosie i RTI, a także PCM/seek/EOF oraz osobny oryginalny CPU
+ASAP. Nie zastępują powyższej macierzy krótkiego Init.

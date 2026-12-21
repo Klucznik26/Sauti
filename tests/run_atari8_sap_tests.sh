@@ -115,6 +115,8 @@ fi
 "$PYTHON" tests/test_atari8_write_replay.py --rmt-trace "$out/rmt-trace" \
     --sap-trace "$out/sap-trace" --sap-render "$out/sap-render"
 "$PYTHON" tests/test_atari8_rmt_sap_pcm.py
+"$CC" $flags tests/probe_atari8_sap_irq_handler.c $common -lm -o "$out/irq-handler"
+handler_irq_root=$(mktemp -d "$out/irq-handler-XXXXXX")
 if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_sap_irq_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" $common -lm -o "$out/irq-reference"
@@ -123,5 +125,12 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$PYTHON" tests/check_atari8_sap_cold_irq_reference.py "$out/irq-reference" "$cold_irq_root/results"
     init_layout_root=$(mktemp -d "$out/irq-init-layout-XXXXXX")
     "$PYTHON" tests/check_atari8_sap_init_layout_reference.py "$out/irq-reference" "$init_layout_root/results"
+    "$PYTHON" tests/check_atari8_sap_handler_reference.py "$out/irq-handler" "$handler_irq_root/results" --irq-reference "$out/irq-reference"
+else
+    "$PYTHON" tests/check_atari8_sap_handler_reference.py "$out/irq-handler" "$handler_irq_root/results"
+fi
+if [ -n "${SAP_ASAP_SOURCE_DIR:-}" ]; then
+    handler_asap_root=$(mktemp -d "$out/irq-handler-asap-XXXXXX")
+    "$PYTHON" tests/probe_atari8_sap_handler_asap.py "$SAP_ASAP_SOURCE_DIR" "$handler_asap_root/results"
 fi
 printf '%s\n' 'PASS: self-contained SAP regression suite'

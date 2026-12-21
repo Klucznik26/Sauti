@@ -1,3 +1,11 @@
+2026-12-21: [SAP — handlery timerów, stos i RTI](ATARI8_SAP_TIMER_HANDLERS.md).
+208 własnych programów: 156 handlerów i 52 kontrole drugiego POKEY.
+Przeszły niezależne wyniki oryginalnego CPU ASAP, IRQ z C012294 oraz
+natywne PCM/seek/reset/EOF przez 100 ms. Dwie rzeczywiste mutacje CPU
+są odrzucane we wszystkich 156 przypadkach z handlerem. Produkcja bez
+zmian; dokładne czasy między silnikami, zagnieżdżone IRQ/NMI, dowolny
+zimny start i niezależne analogowe PCM pozostają otwarte.
+
 2026-12-21: [MD1 — granice WSYNC przed PLAY](ATARI8_MPT_WSYNC_BOUNDARIES.md).
 7296 konfiguracji fragmentów D8/D15 zgadza się z ogólnym CPU Sauti,
 w NASM i portable. Konkretne STA D8 trwa 213403–213517, obejmując termin
