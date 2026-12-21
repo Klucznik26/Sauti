@@ -6410,3 +6410,20 @@ produkcji i bez przenoszenia wyniku testów CPU Sauti na cały ASAP.
 Następne badanie powinno ustalić pierwszą różnicę instrukcji/zapisów,
 a nie dopasowywać fazy lub zmieniać domyślny profil na podstawie samej
 zgodności terminów. Dotychczasowy obserwator ośmiu wejść pozostaje zgodny.
+
+
+## Lokalizacja pierwszych różnic ASAP — 2026-12-21
+
+[Ślad instrukcji, I/O i zapisów POKEY](ATARI8_MPT_DISPATCH_ADMISSIONS.md#pierwsze-instrukcje-i-zapisy--2026-12-21)
+lokalizuje pierwszą różnicę czasu już w INIT: ASAP dodaje 9 cykli przed
+STA przy początku linii, Sauti ma postoje w fazach 25,29,…,57.
+Pierwsza różnica rejestrów MD2 powstaje przy LDA $D207 w nieaktywnej
+perkusji: Sauti czyta POT7=228, ASAP RAM wrappera=3. Rejestry ponownie
+zgadzają się po LDA stanu melodii. Nie zmieniono produkcji ani nie
+wyjaśniono tym wszystkich późniejszych rozbieżności. Dwie klatki dają
+38/38 i 341/341 zgodnych adresów/wartości zapisów, przy różnych czasach.
+MD1 pozostaje w tym oknie bez aktywnej próbki; MD2 ma aktywną melodię.
+Opcjonalne `--trace-frames` zachowuje surowe ślady i nierówne ogony,
+a obserwatory przechodzą porównanie PCM z własnymi wersjami bez obserwacji.
+Kolejny zakres: aktywny sampler MD1 i perkusja MD2 wobec niezależnych
+instrukcji, z jawnym rozdzieleniem fizycznego I/O i semantyki RAM ASAP.

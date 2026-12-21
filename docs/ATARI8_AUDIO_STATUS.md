@@ -1,3 +1,11 @@
+2026-12-21: [pierwsze różnice instrukcji MD1/MD2 zlokalizowane](ATARI8_MPT_DISPATCH_ADMISSIONS.md#pierwsze-instrukcje-i-zapisy--2026-12-21).
+Ślad wykazał różny rozkład odświeżania już w INIT oraz odczyt POT7
+przez nieaktywną perkusję MD2: fizyczne 228 w Sauti, bajt wrappera 3
+w ASAP. Pierwsze rejestry MD2 ponownie zgadzają się po trzech instrukcjach.
+W dwóch klatkach adresy/wartości 38 zapisów MD1 i 341 MD2 są identyczne,
+czasy i ogony instrukcji różne. Obserwatory zachowują własny PCM silników;
+produkcja bez zmian. Aktywny MD1 i późniejsze różnice pozostają otwarte.
+
 2026-12-21: [niezależny pomiar wejść MD1/MD2](ATARI8_MPT_DISPATCH_ADMISSIONS.md)
 potwierdził wspólną siatkę 64 PLAY w obu przykładach PAL, ale pełny stan
 wejścia zgadza się tylko przy pierwszym wywołaniu. Dalszych stanów nie

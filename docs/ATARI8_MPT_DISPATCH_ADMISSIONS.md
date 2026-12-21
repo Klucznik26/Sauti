@@ -101,3 +101,104 @@ Lokalne artefakty: `build/mpt-dispatch-admission-audit/final/`,
 Wstępne błędy budowy pomocniczego skryptu (utrata argumentu `-o`, potem
 rozbicie ścieżki obiektów na spacji) zachowano w katalogu nadrzędnym.
 Wystąpiły przed uruchomieniem testów; nie są wynikami dekodera.
+
+## Pierwsze instrukcje i zapisy — 2026-12-21
+
+Rozszerzenie `--trace-frames 2` zapisuje granice instrukcji samplera Sauti
+(`S`), wszystkie instrukcje ASAP po INIT (`I`), odczyty I/O (`D`), zdarzenia
+odświeżania ASAP (`R`) i faktycznie konsumowane zapisy POKEY (`W`). Czasy
+pozostają absolutne od początku INIT. W kopiach Sauti zapis dodano przy
+wykonywaniu kolejki audio, dzięki czemu nie liczymy roboczych kolejek,
+które nie zostały odtworzone. Oryginalny planer i CPU ASAP nadal wykonują
+cały program. Wersje bez obserwatorów ponownie dały identyczne PCM swoich
+silników: po 10268 ramek Sauti i 88200 ASAP na każdy przykład. PCM tych
+dwóch różnych silników nie jest ze sobą porównywany bitowo.
+
+### Pierwsza różnica zapisu ma przyczynę w modelu odświeżania
+
+W obu przykładach różnica występuje już podczas INIT 0, przed samplerem:
+
+| Zdarzenie | Sauti | ASAP |
+| --- | --- | --- |
+| Pierwszy zapis $D208 = 0 | 1365 | 1365 |
+| Zakończenie DEX + BPL, następny PC $0C39 | 1370 (rachunek 5 cykli) | 1370 (ślad R) |
+| Dodatkowe zdarzenie linii przed następną instrukcją | brak w tej fazie | `R 1370 3129`, dodane 9 cykli |
+| Następny zapis $D207 = 0 przez STA $D200,X | 1375 | 1384 |
+
+Odczytany player ma pod $0C39 instrukcję `9D 00 D2`, czyli STA $D200,X
+(5 cykli). ASAP dolicza dziewięć cykli przed tą instrukcją, mimo że
+zakończenie poprzedniej nastąpiło dwa cykle po początku linii. Zgodnie
+z jawnym modelem Sauti postoje odświeżania przypadają na fazy
+25, 29, …, 57, więc w tym krótkim przedziale nie ma postoju. To lokalizuje
+pierwszą rozbieżność czasu bez przesuwania śladów i bez zmiany ich danych.
+Nie dowodzi to poprawności całej fizycznej fazy obu modeli.
+
+### Pierwsza różnica rejestrów MD2 wynika z odczytu POT7
+
+Nieaktywny tor perkusji MD2 zamienia STA $D207 na LDA $D207. Bezpośrednio
+za tym odczytem, pod PC $0D3B, natywne A/P wynoszą $E4/$A0, a ASAP
+$03/$20. Nowy obserwator odczytu potwierdza:
+
+| Odczyt $D207 | Cykl surowy obserwatora | Wartość |
+| --- | --- | --- |
+| Sauti, ostatni cykl odczytu magistrali | 107589 | 228 |
+| ASAP, licznik po doliczeniu cykli instrukcji | 107581 | 3 |
+
+POKEY Sauti zwraca dla POT7 licznik niepodłączonego wejścia, tutaj 228.
+ASAP nie obsługuje tego adresu w `ASAP_PeekHardware` i zwraca bajt RAM.
+`ASAP_Call6502PreservingRegisters` przez `ASAP_StoreJsr` umieszcza w RAM
+$D206 instrukcję JSR $0503; jej młodszy bajt pod $D207 wynosi właśnie 3.
+To różne semantyki odczytu sprzętu, a nie odmienny bajt muzyki lub banku.
+Odczyt nie nadpisuje fizycznego POT7.
+
+Pierwsza różnica dotyczy instrukcji samplera o indeksie 8.
+Po JSR i CLC, a następnie LDA stanu melodii, rejestry ponownie zgadzają się
+przy indeksie 11, PC $0D78: A/X/Y/P/SP = $00/$03/$00/$22/$FD.
+Ten dowód dotyczy pierwszego przejścia. Nie wyjaśnia automatycznie
+wszystkich późniejszych różnic rejestrów i liczby wykonanych instrukcji.
+
+### Zakres porównania dwóch klatek
+
+Przy wyborze instrukcji użyto jawnych zakresów oryginalnego MPT 2.4:
+MD1 $0C63–$0D07 od pierwszego J7 $0C80, MD2 $0D2D–$0DA5 od K2 $0D2D.
+Porównanie zachowuje kolejność instrukcji i surowe czasy; nie szuka
+najlepszego przesunięcia, nie usuwa powtórzeń pętli ani nadmiarowego ogona.
+Instrukcje playera, INIT i wrappera są dostępne w pełnym śladzie ASAP,
+lecz nie należą do porównania natywnego samplera.
+
+| Obserwacja | MD1/D15 | MD2/D8 |
+| --- | --- | --- |
+| Granice samplera Sauti / ASAP | 14049 / 14050 | 19360 / 19363 |
+| Zgodność PC/A/X/Y/P/SP we wspólnym uporządkowanym prefiksie | 14049 zgodnych | pierwsza różnica przy indeksie 8 |
+| Wszystkie zapisy POKEY, włącznie z INIT | 38 / 38 | 341 / 341 |
+| Adresy i wartości tych zapisów w kolejności | identyczne | identyczne |
+| Czas zapisów | różny | różny |
+
+MD1 w tym krótkim prefiksie pozostaje bez aktywnej próbki: nie jest to
+odbiór jego DAC. MD2 wykonuje aktywne zapisy melodii, w tym 307 zapisów
+$D205 o zmiennych wartościach. Zgodność samych danych zapisów nie zamyka
+ich czasowania, PCM, aktywnej perkusji ani reszty utworu. Nierówne liczby
+instrukcji i późniejsze rozbieżności MD2 zachowano w raporcie.
+
+Odtworzenie: do poprzedniego polecenia należy dopisać `--trace-frames 2`
+i wskazać nowy katalog. Opcja przyjmuje 1–8 klatek; bez niej starszy pomiar
+wejść pozostaje bez dodatkowych śladów. ASan/UBSan i wyjątki sanitizera
+pozostają takie jak opisano wyżej. Cztery kontrole odrzuciły brak śladu
+samplera, a dwie wykazały zmianę pierwszej wartości POKEY w raporcie.
+
+Osobny przebieg bez `--trace-frames`, z ośmioma wejściami, zachował
+bajtowo poprzednie źródła wygenerowanych strumieni, osiem wierszy wejść
+obu silników oraz ich PCM. Ślady dodatkowe są nieobecne. Dowód:
+`build/mpt-instruction-dispatch-audit/default-regression/verified.json`.
+Niezmienionych pełnych bramek audio ponownie nie uruchamiano.
+
+Artefakty: `build/mpt-instruction-dispatch-audit/final/`, `report.json`
+i `verified.json`. Wstępny katalog `permanent/` zachowuje błąd nowej
+instrumentacji: odczyt I/O MD2 znajduje się w module run, a nie stream;
+odrzucenie niepasującej kotwicy nastąpiło przed wykonaniem silników.
+
+Pierwsze lokalne różnice mają już wskazane przyczyny. Nie ma podstaw,
+żeby w odpowiedzi podmieniać fizyczne odczyty na RAM wrappera lub
+dopasowywać fazę Sauti do ASAP. Nadal otwarte są późniejsze różnice
+wykonania i szerszy odbiór niezależny, zwłaszcza aktywnego MD1 oraz
+perkusji MD2. Kod produkcyjny nie zmienił się.

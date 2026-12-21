@@ -71,11 +71,51 @@ def compare(native, reference, calls):
             'pairs': pairs, 'equivalence_accepted': False}
 
 
+def instruction_summary(native, reference, mode):
+    """Ordered diagnostic observations, with raw clocks and no time fitting.
+
+    Only the declared MPT 2.4 sampler code is selected; PLAY/INIT/wrapper
+    instructions remain in the raw ASAP trace. Unequal tail counts are kept.
+    """
+    def rows(text, tag):
+        return [list(map(int, line.split()[1:])) for line in text.splitlines()
+                if line.startswith(tag+' ')]
+
+    n = rows(native, 'S')
+    # MPT 2.4 at $0500: MD1 J7 and its internal subroutine; MD2 K2..K8.
+    first, low, high = (0xc80, 0xc63, 0xd07) if mode == 1 else (0xd2d, 0xd2d, 0xda5)
+    r = [row for row in rows(reference, 'I') if low <= row[1] <= high]
+    if not n or not r or n[0][1] != first:
+        raise ValueError('missing canonical sampler entry')
+    start = next((i for i, row in enumerate(r) if row[1] == first), None)
+    if start is None:
+        raise ValueError('missing independent sampler entry')
+    r = r[start:]
+
+    def difference(a, b, omit_time=False):
+        offset = 1 if omit_time else 0
+        return next(({'index': i, 'native': x, 'asap': y}
+                     for i, (x, y) in enumerate(zip(a, b)) if x[offset:] != y[offset:]), None)
+
+    nw, rw = rows(native, 'W'), rows(reference, 'W')
+    if not nw or not rw:
+        raise ValueError('missing POKEY writes')
+    return {'native_sampler_boundaries': len(n), 'asap_sampler_boundaries': len(r),
+            'first_sampler_state_difference': difference(n, r, True),
+            'first_sampler_time_or_state_difference': difference(n, r),
+            'native_pokey_writes': len(nw), 'asap_pokey_writes': len(rw),
+            'first_pokey_address_or_value_difference': difference(nw, rw, True),
+            'first_pokey_time_or_value_difference': difference(nw, rw),
+            'raw_tail_counts_preserved': True, 'equivalence_accepted': False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('asap', 'player', 'md1', 'd15', 'md2', 'd8', 'output'):
         parser.add_argument(name, type=Path)
     parser.add_argument('--calls', type=int, default=64, choices=range(8, 65), metavar='8..64')
+    parser.add_argument('--trace-frames', type=int, choices=range(1, 9), metavar='1..8',
+                        help='add sampler/instruction/I/O/write traces through this many playback frames; includes INIT writes')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     out = args.output.resolve()
@@ -127,6 +167,7 @@ def main():
         run([os.environ.get('NASM', 'nasm'), '-f', 'elf64', src/f'sauti_{kernel}.asm', '-o', common/f'{kernel}.o'],
             f'{kernel}-build.log')
     objects = sorted(common.glob('*.o'))
+    trace_limit = 106704 + args.trace_frames*35568 if args.trace_frames else None
     for kind in ('hooked', 'plain'):
         streams = []
         for mode in (1, 2):
@@ -140,9 +181,32 @@ def main():
                 text = replace_once(text, anchor,
                     f'            if(next.player.{sequence}.calls<s->config.call_limit&&!next.run.music_stopped&&next.run.sampler.cycle>=next.run.next_play)\n'
                     '                admission(next.run.sampler.pc,next.run.sampler.a,next.run.sampler.x,next.run.sampler.y,next.run.sampler.flags,next.stack.sp,next.run.sampler.mode,next.run.next_play-106704u,next.run.sampler.cycle-106704u);\n'+anchor)
+                if trace_limit:
+                    text = replace_once(text, anchor,
+                        f'            if(next.run.sampler.cycle<{trace_limit}u&&(next.run.music_stopped||next.run.sampler.cycle<next.run.next_play))\n'
+                        '                fprintf(stderr,"S %llu %u %u %u %u %u %u\\n",(unsigned long long)next.run.sampler.cycle,next.run.sampler.pc,next.run.sampler.a,next.run.sampler.x,next.run.sampler.y,next.run.sampler.flags,next.stack.sp);\n'+anchor)
+                    if mode == 1:
+                        text = replace_once(text, '        return atari8_core_read(&core,address,out);',
+                            '        bool accepted=atari8_core_read(&core,address,out);\n'
+                            f'        if(accepted&&cycle<{trace_limit}u)fprintf(stderr,"D %llu %u %u\\n",(unsigned long long)cycle,address,*out);\n'
+                            '        return accepted;')
                 text = NATIVE_OBSERVER + text
             path = out/f'md{mode}-{kind}.c'; path.write_text(text); streams.append(path)
-        run([cc, *flags, root/'tests/probe_atari8_mpt_dispatch_admissions.c', *streams, *objects, '-lm', '-o', out/f'native-{kind}'],
+        linked_objects = objects
+        if kind == 'hooked' and trace_limit:
+            text = (src/'atari8_mpt_pcm.c').read_text()
+            anchor = '        (void)atari8_core_write(&s->core,e->address,e->value);'
+            text = replace_once(text, anchor,
+                f'        if(e->cycle<{trace_limit}u)fprintf(stderr,"W %llu %u %u\\n",(unsigned long long)e->cycle,e->address,e->value);\n'+anchor)
+            path = out/'pcm-hooked.c'; path.write_text('#include <stdio.h>\n'+text); streams.append(path)
+            text = (src/'atari8_mpt_md2_run.c').read_text()
+            text = replace_once(text, '        if(atari8_core_read(&core,address,value))return true;',
+                '        if(atari8_core_read(&core,address,value)){\n'
+                f'            if(cycle<{trace_limit}u)fprintf(stderr,"D %llu %u %u\\n",(unsigned long long)cycle,address,*value);\n'
+                '            return true;\n        }')
+            path = out/'md2-run-hooked.c'; path.write_text('#include <stdio.h>\n'+text); streams.append(path)
+            linked_objects = [p for p in objects if p.name not in ('atari8_mpt_pcm.o', 'atari8_mpt_md2_run.o')]
+        run([cc, *flags, root/'tests/probe_atari8_mpt_dispatch_admissions.c', *streams, *linked_objects, '-lm', '-o', out/f'native-{kind}'],
             f'native-{kind}-build.log')
 
     # Keep the existing default eight-admission tool unchanged. This bridge
@@ -164,6 +228,29 @@ def main():
         'static void ASAP_Do6502Cycles(ASAP *self, int cycles)\n{\n'
         '\tif (self->nextPlayerCycle == 0x800000) startup_init_cycles += (unsigned)cycles;\n'
         '\telse { startup_frame_origin = startup_elapsed; startup_elapsed += (unsigned)cycles; }')
+    if trace_limit:
+        base = replace_once(base, 'static unsigned startup_seen;', 'static long long audit_frame_base;\nstatic unsigned startup_seen;')
+        base = replace_once(base, '\tself->cpu.cycle -= cycles;', '\taudit_frame_base += cycles;\n\tself->cpu.cycle -= cycles;')
+        base = replace_once(base, '\t\tint data = self->memory[self->pc++];',
+            f'        if(audit_frame_base+self->cycle>=106704 && audit_frame_base+self->cycle<{trace_limit})\n'
+            '            fprintf(stderr,"I %lld %u %u %u %u %u %u\\n",audit_frame_base+self->cycle,self->pc,self->a,self->x,self->y,0x20 | self->vdi | self->c | ((self->nz | self->nz >> 1) & 0x80) | ((self->nz & 255) == 0 ? 2 : 0),self->s);\n'
+            '\t\tint data = self->memory[self->pc++];')
+        anchor = 'static int PokeyPair_Poke(PokeyPair *self, int addr, int data, int cycle)\n{'
+        base = replace_once(base, anchor, anchor+
+            f'\n if(audit_frame_base+cycle<{trace_limit})fprintf(stderr,"W %lld %u %u\\n",audit_frame_base+cycle,addr,data);\n')
+        base = replace_once(base, '\t\tif (cycle - self->nextScanlineCycle < 50)\n\t\t\tself->cpu.cycle = cycle += 9;',
+            '\t\tif (cycle - self->nextScanlineCycle < 50) {\n'
+            f'            if(audit_frame_base+cycle<{trace_limit})fprintf(stderr,"R %lld %u\\n",audit_frame_base+cycle,self->cpu.pc);\n'
+            '\t\t\tself->cpu.cycle = cycle += 9;\n        }')
+        base = replace_once(base, 'static int ASAP_PeekHardware(const ASAP *self, int addr)\n{',
+            'static int Audit_PeekHardware(const ASAP *self, int addr)\n{')
+        anchor = 'static void ASAP_PokeHardware(ASAP *self, int addr, int data)\n{'
+        base = replace_once(base, anchor,
+            'static int ASAP_PeekHardware(const ASAP *self, int addr)\n{\n'
+            '    int value=Audit_PeekHardware(self,addr);\n'
+            f'    if(audit_frame_base+self->cpu.cycle>=106704 && audit_frame_base+self->cpu.cycle<{trace_limit})\n'
+            '        fprintf(stderr,"D %lld %u %u\\n",audit_frame_base+self->cpu.cycle,addr,value);\n'
+            '    return value;\n}\n\n'+anchor)
     for kind in ('hooked', 'plain'):
         path = out/f'asap-{kind}.c'
         plain = replace_once(original.decode(), '#include "asap.h"', '#include "asap.h"\n'+STATE)
@@ -189,6 +276,11 @@ def main():
         report['formats'][f'md{mode}'] = compare((out/f'native-hooked-md{mode}.txt').read_text(),
                                                   (out/f'asap-hooked-md{mode}.txt').read_text(), args.calls)
         report['formats'][f'md{mode}']['observer_pcm_bytes'] = sizes
+        if trace_limit:
+            report['formats'][f'md{mode}']['instruction_trace'] = instruction_summary(
+                (out/f'native-hooked-md{mode}.txt').read_text(),
+                (out/f'asap-hooked-md{mode}.err').read_text(), mode)
+    report['trace_playback_frames'] = args.trace_frames
     if any(sha(Path(p)) != value for p, value in pins.items()):
         raise ValueError('input changed during audit')
     report['observers_pcm_transparent'] = True
