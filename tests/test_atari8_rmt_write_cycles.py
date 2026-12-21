@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exact PAL dispatch clocks against frozen original-ASAP store observations.
+"""Exact PAL and selected NTSC dispatch clocks against frozen original-ASAP store observations.
 
 Offsets are relative to the end of PlaySong INIT, with no fitted shifts.
 Independent real mono/stereo speed1..4 captures and seven CPU store forms
@@ -9,9 +9,12 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from rmt_v0_playback_fixture import fixture as legacy_fixture
 
 MONO = (38, 42, 54, 58, 70, 74, 86, 90, 94)
 STEREO = (38, 42, 54, 58, 70, 74, 86, 90, 102, 106, 127, 131, 143, 147, 159, 163, 169, 173)
+LEGACY_MONO = (40, 44, 56, 60, 72, 76, 88, 92, 96)
+LEGACY_STEREO = (40, 44, 56, 60, 72, 76, 88, 92, 104, 108, 129, 133, 145, 149, 161, 165, 173, 177)
 STEREO_REGISTERS = (9, 0, 10, 1, 11, 2, 12, 3, 13, 4, 14, 5, 15, 6, 16, 7, 17, 8)
 
 
@@ -42,7 +45,46 @@ def main():
                                          f'expected {expected[:3]}; complete ordered trace differs')
                 cases += 1
                 writes += len(actual)
-    print(f'PASS: original-ASAP RMT write clocks: {cases} PAL mono/stereo speed1..4 cases, '
+        # Original v0 has absolute AUDCTL loads rather than v1 immediate
+        # operands. Literal dispatch clocks come from independently captured
+        # original mono/stereo players; this is not a fitted phase shift.
+        for stereo in (False, True):
+            data = bytearray(legacy_fixture(stereo, True, 192))
+            for speed in range(1, 5):
+                data[12] = speed
+                module.write_bytes(data)
+                proc = subprocess.run([str(trace), str(module), '2', '--timed-writes'],
+                                      capture_output=True, text=True, check=True)
+                actual = [(int(t), int(a, 16)) for t, a, _ in
+                          (line.split() for line in proc.stdout.splitlines())]
+                clocks = LEGACY_STEREO if stereo else LEGACY_MONO
+                registers = STEREO_REGISTERS if stereo else range(9)
+                expected = [(call * (35568 // speed) + clock, 0xd200 + reg // 9 * 16 + reg % 9)
+                            for call in range(2) for clock, reg in zip(clocks, registers)]
+                if actual != expected:
+                    raise AssertionError(f'v0 stereo={stereo} speed={speed}: dispatch mismatch')
+                cases += 1
+                writes += len(actual)
+        # Exact NTSC scanline divisors only: 262 and 131. The v0 values
+        # are independently checked against the original player on this grid.
+        for stereo in (False, True):
+            data = bytearray(legacy_fixture(stereo, True, 192))
+            for speed in (1, 2):
+                data[12] = speed
+                module.write_bytes(data)
+                proc = subprocess.run([str(trace), str(module), '2', '--timed-writes', '--ntsc'],
+                                      capture_output=True, text=True, check=True)
+                actual = [(int(t), int(a, 16)) for t, a, _ in
+                          (line.split() for line in proc.stdout.splitlines())]
+                clocks = LEGACY_STEREO if stereo else LEGACY_MONO
+                registers = STEREO_REGISTERS if stereo else range(9)
+                expected = [(call * (29868 // speed) + clock, 0xd200 + reg // 9 * 16 + reg % 9)
+                            for call in range(2) for clock, reg in zip(clocks, registers)]
+                if actual != expected:
+                    raise AssertionError(f'v0 NTSC stereo={stereo} speed={speed}: dispatch mismatch')
+                cases += 1
+                writes += len(actual)
+    print(f'PASS: original-ASAP RMT write clocks: {cases} cases: v0/v1 PAL speed1..4 plus v0 NTSC speed1..2, mono/stereo, '
           f'{writes} writes, two complete calls, exact addresses/order/timestamps without alignment')
 
 

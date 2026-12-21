@@ -511,12 +511,20 @@ static Atari8RmtResult player_cycle(Atari8RmtPlayer *player,
              * phase or physical timing for every driver/profile. */
             static const uint8_t mono_cycles[]={38,42,54,58,70,74,86,90,94};
             static const uint8_t stereo_cycles[]={38,42,54,58,70,74,86,90,102,106,127,131,143,147,159,163,169,173};
+            /* Original v0 uses absolute loads of AUDCTL variables where
+             * the v1 driver uses immediate operands. These add two cycles
+             * before all writes and two more before stereo AUDCTL. */
+            static const uint8_t legacy_mono_cycles[]={40,44,56,60,72,76,88,92,96};
+            static const uint8_t legacy_stereo_cycles[]={40,44,56,60,72,76,88,92,104,108,129,133,145,149,161,165,173,177};
             static const uint8_t stereo_registers[]={9,0,10,1,11,2,12,3,13,4,14,5,15,6,16,7,17,8};
             bool stereo=player->song.info.channels==8u;
             unsigned count=stereo ? 18u : 9u;
             unsigned i=player->pending_index;
             uint32_t elapsed=player->interval_cycles-player->remaining_cycles;
-            if (i<count && elapsed==(stereo ? stereo_cycles[i] : mono_cycles[i])) {
+            const uint8_t *cycles=player->song.info.version==0u ?
+                (stereo ? legacy_stereo_cycles : legacy_mono_cycles) :
+                (stereo ? stereo_cycles : mono_cycles);
+            if (i<count && elapsed==cycles[i]) {
                 unsigned reg=stereo ? stereo_registers[i] : i;
                 uint16_t addr=(uint16_t)(0xd200u+(reg/9u)*16u+reg%9u);
                 if (!atari8_core_write(&player->core,addr,player->pending_registers[reg]))

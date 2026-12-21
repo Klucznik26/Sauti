@@ -1,3 +1,11 @@
+2026-12-21: [dokładny diagnostyczny harmonogram RMT v0](ATARI8_RMT_HISTORICAL_V0.md#oryginalny-czas-zapisów-v0-w-trybie-diagnostycznym--2026-12-21)
+poprawiony na podstawie oryginalnego playera. Wszystkie 2448 zapisów
+mają identyczne czasy, adresy i wartości: trzy autentyczne SAP oraz
+własne PAL engine 1–4 i NTSC engine 1–2. Domyślnego odtwarzania i v1
+nie zmieniono. Regresja RMT bez niezmienionej bramki zegarów POKEY
+przeszła z ASan/UBSan; nowe narzędzie NTSC ma osobne próby. Nie zaliczono
+faz fizycznego startu, innych profili ani niezależnego analogowego PCM.
+
 2026-12-21: [Artic_2 — kompletna para MD1/D15 odzyskana bez zmian bajtów](ATARI8_MPT_SAMPLE_RECOVERY.md).
 Wszystkie 12 próbek są w SAP; konwerter odrzuca niekanoniczny koniec
 segmentu. Nowe ścisłe narzędzie odtworzyło bank i odrzuciło niekompletny

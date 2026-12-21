@@ -9005,3 +9005,16 @@ normal model and a buffer-only reversion. The separate complete 707-entry
 preflight and eight full SDK TIME comparisons remain different evidence
 scopes. See [the acceptance report](../../../../docs/ATARI8_SAP_PHYSICAL_STIMER_CANDIDATE.md).
 This does not establish independent analog PCM conformance.
+
+### Historical v0 diagnostic write dispatch (2026-12-21)
+
+The optional RMT timed-write schedule now accounts for the original v0
+absolute AUDCTL loads; v1 uses immediate operands. All 2448 ordered
+cycle/address/value observations match original-player captures: three
+historical SAPs plus authored mono/stereo PAL engine 1–4 and NTSC engine
+1–2 cases. The tracer has an explicit `--ntsc` flag with the old CLI
+unchanged. Default playback, shared POKEY and v1 timing are unchanged.
+The RMT gate excluding the unchanged shared clock suite passed ASan/UBSan;
+selected NTSC cases have additional focused coverage. This is emulator
+dispatch timing, not hardware startup or analog PCM acceptance. See
+[the v0 report](../../../../docs/ATARI8_RMT_HISTORICAL_V0.md).

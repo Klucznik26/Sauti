@@ -117,8 +117,8 @@ nowe próby v0 powtórzono na końcowych źródłach z wynikiem dodatnim
 i kontrolą negatywną poprzedniego kodu. Nie zmieniono publicznego ABI
 ani wspólnego POKEY. Powyższe wyniki nie dowodzą niezależnej zgodności
 analogowego PCM, dokładnych chwil zapisów wewnątrz klatki, wszystkich
-podutworów ani naturalnych końców. Diagnostyczny harmonogram timed-writes
-nie otrzymał tu niezależnego odbioru dla v0. Nie rozszerzono zaliczenia na
+podutworów ani naturalnych końców. W chwili tego odbioru diagnostyczny harmonogram timed-writes nie miał
+jeszcze niezależnego odbioru v0; późniejszy pomiar i poprawkę opisano poniżej. Nie rozszerzono zaliczenia na
 v2 ani na cały cel pięciu rodzin.
 
 Dowody: `build/rmt-v0-semantics-candidate/`: zachowany pierwszy kandydat,
@@ -131,3 +131,67 @@ Dowody: `build/rmt-v0-semantics-candidate/`: zachowany pierwszy kandydat,
 Stałe własne przykłady i wzorce są w `tests/rmt_v0_playback_fixture.py`
 oraz `tests/rmt_v0_playback_golden.json`; sprawdza je
 `tests/test_atari8_rmt_v0_playback.py` wraz z sondą strumienia v0.
+
+## Oryginalny czas zapisów v0 w trybie diagnostycznym — 2026-12-21
+
+Pasywny obserwator niezależnego ASAP przechwycił rzeczywiste wywołania
+zapisu POKEY w niezmienionych historycznych SAP Delta, Horror i First.
+W każdym przypadku PCM wersji z obserwatorem, zwykłej kompilacji i
+asapconv jest identyczne. Oś czasu rozpoczyna się w zapisanej granicy
+zakończenia PlaySong; nie przesuwano śladów w celu dopasowania.
+
+Przejęty z v1 harmonogram diagnostycznego `timed-writes` zapisywał v0
+za wcześnie. Oryginalny v0 odczytuje AUDCTL instrukcją absolutną LDY,
+a v1 stosuje operand natychmiastowy: różnica wynosi dwa cykle przed
+wszystkimi zapisami. W stereo dodatkowe absolutne LDA przed końcowymi
+AUDCTL dodaje kolejne dwa cykle. To różnice instrukcji w oryginalnych
+źródłach, osobno potwierdzone na rzeczywistym dispatchu.
+
+| Harmonogram | Cykle pierwszej pary zapisów | Cykle końcowych AUDCTL |
+| --- | --- | --- |
+| v0 mono | 40, 44 | 96 |
+| v0 stereo | 40, 44 | 173, 177 |
+| dotychczasowe v1 mono | 38, 42 | 94 |
+| dotychczasowe v1 stereo | 38, 42 | 169, 173 |
+
+Poprawka wybiera osobne stałe v0 wyłącznie w diagnostycznym trybie
+przesuniętych zapisów. Domyślne jednoczesne odtwarzanie, publiczne ABI,
+wspólny POKEY i harmonogram v1 pozostają bez zmian. Narzędzie
+`trace_atari8_rmt_writes.c` przyjmuje dodatkową jawną flagę `--ntsc`;
+dotychczasowe dwa sposoby wywołania zachowują stdout i stderr bajtowo.
+
+Odbiór obejmuje dokładne adresy, wartości i czasy wszystkich zapisów:
+
+| Niezależny wzorzec | Przebiegi | Zgodne zapisy |
+| --- | ---: | ---: |
+| Trzy niezmienione historyczne SAP, po 50 wywołań PAL | 3 | 1800 |
+| Własne moduły i oryginalny player, mono/stereo, PAL engine 1–4, po 4 wywołania | 8 | 432 |
+| Własne moduły i oryginalny player, mono/stereo, NTSC engine 1–2, po 4 wywołania | 4 | 216 |
+
+Razem **2448/2448 zapisów**, bez dopasowania fazy. Każde przechwycenie
+ma kontrolę identyczności PCM obserwatora, zwykłej referencji i konwertera.
+Natywne ślady wykonano z ASan/UBSan i wyłączonym LSan; referencja jest
+kompilacją O2. Rozszerzony stały test ma 20 konfiguracji, 540 zapisów,
+dwa pełne wywołania każdej; stary harmonogram jest odrzucany.
+Trzy domyślne ślady bez flagi timed-writes pozostały identyczne.
+
+Wykonano wszystkie pozostałe kroki aktualnej samodzielnej bramki RMT
+z ASan/UBSan i wyłączonym LSan: kod 0. Pominięto tylko niezmienioną
+wspólną bramkę zegarów POKEY, wcześniej odebraną osobno. W tej bramce
+jest 16 prób czasowania PAL; cztery nowe próby NTSC oraz zgodność CLI
+sprawdzono dodatkowo na końcowym narzędziu. Nie zmieniano zamrożonych
+źródeł podczas testu.
+
+NTSC porównano tylko dla dokładnych dzielników 262 i 131 scanline'ów.
+Nie ustalano zaokrąglenia FASTPLAY dla innych prędkości. Wynik dotyczy
+modelowych chwil dispatchu emulatora, nie dowodzi faz fizycznego startu
+POKEY, wszystkich zmodyfikowanych playerów, analogowego PCM ani pełnego
+ukończenia rodziny RMT.
+
+Dowody: `build/rmt-v0-write-dispatch-audit/` — pierwotne przechwycenia,
+`baseline-comparison.json`, `instruction-source-pins.json`,
+`candidate-snapshot.json`, `candidate-verified.json`, `gate-exit.json`,
+`promotion-verified.json`, logi i pełne ślady. NTSC:
+`build/rmt-ntsc-write-dispatch-audit/` — `snapshot.json`, cztery osobne
+przechwycenia, `verified.json` i `promotion-verified.json`. Obcy player,
+muzyka, binaria oraz PCM pozostają poza Git.
