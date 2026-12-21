@@ -1,3 +1,11 @@
+2026-12-21: [niezależna granica STOP MD1/MD2](ATARI8_MPT_STOP_REFERENCE.md).
+Trzy własne aktywne profile dochodzą do tego samego zewnętrznego RTS co
+oryginalny CPU ASAP: zgodne PC/A/X/Y/P/SP, tryb, liczba PLAY i cel RTS.
+Surowe czasy pozostają różne. Po 2573 ramki natywnego PCM, stabilne EOF,
+seek/rollback i reset przeszły; obserwatory zachowują własny PCM silników.
+Wszystkie sześć wariantów błędnego wczesnego/późnego końca odrzucono.
+Produkcja bez zmian; NTSC, inne utwory i niezależne PCM pozostają otwarte.
+
 2026-12-21: [aktywne próbki MD1/D8/D15 i perkusja MD2](ATARI8_MPT_ACTIVE_SAMPLER_DISPATCH.md).
 Własny pełny bank 16 próbek: osiem klatek, 4446 zapisów POKEY trzech
 unikalnych profili, w tym 4174 samplera. D15 i MD2 zgadzają się co do

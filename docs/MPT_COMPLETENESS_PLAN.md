@@ -6442,3 +6442,17 @@ lecz nie zastępuje to zgodności przeplotu i nie zaliczono pełnego planera.
 Trzy rzeczywiste zmiany banku zmieniają PCM i dane obu wyjść samplera.
 Eksporter własnych danych i jawne D8 są w narzędziach; dekodery bez zmian.
 Pozostają dłuższe niezależne przebiegi, zakończenia, NTSC i niezależne PCM.
+
+
+## Niezależny STOP i granica zewnętrznego RTS — 2026-12-21
+
+[Nowa sonda trzech aktywnych profili](ATARI8_MPT_STOP_REFERENCE.md)
+porównuje naturalny STOP numer17 z rzeczywistym CPU ASAP. Wszystkie
+PC/A/X/Y/P/SP, tryb i cel RTS zgadzają się; cykle pozostają różne.
+Natywny EOF następuje przed zewnętrznym RTS ($0D07/$0D74), którego
+wykonanie prowadziłoby pod $0001. MD2 zachowuje jeszcze rzeczywisty zapis
+$D205=$1B po zerowaniu przez STOP. Po 2573 ramki, EOF/seek/reset i kontrola
+PCM obserwatora przechodzą. Sześć rzeczywistych wariantów zbyt wczesnego
+lub późnego końca odrzucono, w tym wczesne zakończenia wewnętrznie spójne
+z własnymi testami seek. To własne dane PAL/start0, bez rozszerzenia wyniku
+na wszystkie wejścia, początkowy STOP, TRACK0, NTSC lub niezależne PCM.
