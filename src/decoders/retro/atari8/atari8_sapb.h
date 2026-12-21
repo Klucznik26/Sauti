@@ -58,8 +58,9 @@ enum {
      * inherited I, instruction-level register save/restore. Diagnostic. */
     ATARI8_TIMING_SERVICE_STACK=4u
 };
-/* Diagnostic-only POKEY timing and/or the explicit D service-stack model,
- * selected before INIT. Production callers retain atari8_sapb_open_mode. */
+/* Explicit diagnostic timing and/or D service-stack model, selected before
+ * INIT. Flags zero retains legacy STIMER for diagnostics. Normal open_mode
+ * uses physical STIMER; no other timing experiments are enabled there. */
 Atari8SapbResult atari8_sapb_open_model(Atari8Sapb *s, const uint8_t *data,
                                   size_t size, int song, uint32_t rate,
                                   Atari8MachineSink sink, void *context,

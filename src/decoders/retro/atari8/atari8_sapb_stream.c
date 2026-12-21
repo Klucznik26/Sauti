@@ -120,7 +120,7 @@ static Atari8SapbResult new_state(const Atari8SapbStream *owner, StreamState **o
     if (!s) return ATARI8_SAPB_NO_MEMORY;
     memset(s,0,sizeof(*s)); s->allocator=owner->allocator;
     Atari8SapbResult r=atari8_sapb_open_model(&s->decoder,owner->source,
-        owner->size,owner->song,owner->rate,capture,s,owner->frame_restart,owner->timing_flags);
+        owner->size,owner->song,owner->rate,capture,s,owner->frame_restart,owner->timing_flags|ATARI8_TIMING_STIMER);
     if (r!=ATARI8_SAPB_OK) {
         free_state(s);
         return r;

@@ -8990,3 +8990,18 @@ public ABI and the simultaneous schedule stay unchanged. Broad split and
 follow-up matrices still have 447 and 5610 failures respectively; independent
 analog fidelity and actual startup remain open. Work is paused after this
 stage at the user's request. See [the audit](../../../../docs/ATARI8_RMT_WRITE_DEADLINES.md).
+
+### Default SAP physical STIMER (2026-12-21)
+
+Normal SAP CPU playback now selects physical STIMER before INIT, including
+buffer construction/fresh seek and complete scheduler preflight. This is
+three call-site changes in SAP; the shared POKEY reset default and RMT,
+SAP-R, LZSS, VGM and MPT are unchanged. Explicit low-level
+`atari8_sapb_open_model(..., 0)` remains a legacy diagnostic.
+
+The full current SAP ASan/UBSan gate passes with LSan disabled. A new
+16-configuration owned-buffer/PCM/seek/reset test detects both the old
+normal model and a buffer-only reversion. The separate complete 707-entry
+preflight and eight full SDK TIME comparisons remain different evidence
+scopes. See [the acceptance report](../../../../docs/ATARI8_SAP_PHYSICAL_STIMER_CANDIDATE.md).
+This does not establish independent analog PCM conformance.

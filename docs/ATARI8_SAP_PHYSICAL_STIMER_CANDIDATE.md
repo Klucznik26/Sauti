@@ -1,8 +1,9 @@
-# SAP — kandydat fizycznego STIMER w zwykłym odtwarzaniu
+# SAP — fizyczny STIMER w zwykłym odtwarzaniu
 
-Stan: 2026-12-21. To odbiór odizolowanego kandydata na bazie `deef9b3c`,
-a nie wdrożona zmiana dekodera. Publiczny SDK nadal używa dotychczasowego
-profilu. Cały cel pięciu rodzin pozostaje nieukończony.
+Stan: 2026-12-21. Po opisanym odbiorze izolowanego kandydata na bazie
+`deef9b3c` włączono fizyczny STIMER do zwykłego SAP i publicznego SDK.
+Końcowa regresja objęła aktualne źródła, w tym poprawkę RMT v0.
+Cały cel pięciu rodzin pozostaje nieukończony.
 
 ## Uzasadnienie i zakres
 
@@ -12,10 +13,11 @@ fizyczny profil przeszedł pełne TIME tego utworu. Kontrolowane próby
 rozdzielają to od nieokreślonych faz zimnego początku; nie dobiera się
 przesunięcia, wzmocnienia ani fazy dla poszczególnych plików.
 
-Kandydat zmienia trzy wywołania w dwóch plikach SAP, wyłącznie w kopii
-`build/sap-physical-default-candidate/root/`:
+Poprawka zmienia trzy wywołania w dwóch plikach SAP. Najpierw sprawdzono
+je w kopii `build/sap-physical-default-candidate/root/`, następnie włączono
+do źródeł projektu po końcowym odbiorze:
 
-| Miejsce | Zmiana kandydata |
+| Miejsce | Zmiana |
 | --- | --- |
 | `atari8_sapb_open_mode` | Zwykłe otwarcie push dodaje `ATARI8_TIMING_STIMER` |
 | `new_state` strumienia SAP-B/C/D/S | Każdy świeży stan, także przy reset/seek, dodaje ten sam profil |
@@ -25,7 +27,8 @@ Bezpośrednie diagnostyczne `atari8_sapb_open_model` zachowuje jawny wybór
 legacy/physical przez dotychczasowe flagi. Nie zmieniono ABI, dozwolonych
 flag publicznych strumieni, schedulera, resetu ani kodu POKEY. SAP-R oraz
 RMT, LZSS POKEY, VGM POKEY i MPT pozostają poza zmianą kandydata.
-Nie skopiowano jej do produkcyjnego drzewa źródeł.
+Do głównego drzewa przeniesiono tylko sprawdzone pliki SAP i testy,
+zachowując nowszą poprawkę RMT v0 oraz pozostałe równoległe zmiany.
 
 ## Pełne próby przez publiczny SDK
 
@@ -68,7 +71,7 @@ probe-public INPUT SONG RATE --declared-time [--auto|--format|--default] --physi
 
 Bez wskazania selektora SDK używa jawnego `service-stack`, jak wcześniej.
 Ta flaga umożliwia zarówno dodatni odbiór kandydata, jak i celowo ujemny
-odbiór obecnego SDK przy rzeczywistej różnicy PCM. Samo skompilowanie
+odbiór poprzedniego SDK przy rzeczywistej różnicy PCM. Samo skompilowanie
 sondy nie włącza nowego profilu w bibliotece.
 
 Końcową wersję narzędzia z rzeczywistą flagą uruchomiono ponownie we
@@ -77,7 +80,7 @@ backendzie Digital Trash przechodzi dotychczasowe wywołanie bez flagi,
 a zgłasza oczekiwany błąd PCM z flagą. Siedem niepoprawnych kombinacji
 argumentów zostało odrzuconych. Te próby wykonano w O2 bez sanitizerów.
 
-## Bramka kandydata i odbiory nadal wymagane przed wdrożeniem
+## Bramka kandydata i pełny preflight
 
 Pełna samowystarczalna bramka SAP przeszła na zamrożonym kandydacie
 z niezmienionymi testami, z ASan/UBSan i wyłączonym LSan. Obejmuje
@@ -103,9 +106,8 @@ prefiks do 37 ramek. Nie należy tej liczby ramek raportować jako pełnego
 porównania PCM całego korpusu. Pełne porównania ośmiu rzeczywistych prób
 SDK opisano osobno powyżej.
 
-Kandydat ma teraz zakończone wszystkie wymienione tu bramki. Zmiana
-trzech wywołań w dwóch plikach SAP nadal pozostaje izolowana i oczekuje
-końcowego przeglądu oraz stałego testu domyślnej ścieżki przed wdrożeniem.
+Kandydat zakończył wszystkie wymienione tu bramki. Późniejszy końcowy
+odbiór i wdrożenie opisano poniżej.
 Pełna niezależna zgodność CPU, analogowego PCM, innych faz początkowych
 oraz pozostałych rodzin jest nadal osobnym, otwartym zakresem.
 
@@ -121,3 +123,42 @@ opcjonalny checker C012; `gate-verified.json` zachowuje hash pierwotnego
 potwierdzenia i koryguje zakres według rzeczywistego środowiska oraz logu.
 Wyniki są przypisane do konkretnych źródeł; muzyka i obcy kod pozostają
 poza Git.
+
+## Końcowy test domyślnej ścieżki i wdrożenie — 2026-12-21
+
+`tests/test_atari8_sap_default_stimer.c` wykonuje własny program 6502,
+który ustawia IRQEN przed STIMER i przekłada odczyty IRQST na wyjście
+volume-only. Nie zależy od muzyki ani obcego kodu. Sprawdza 16 konfiguracji:
+mono/stereo, PAL/NTSC, 8/48 kHz i oba istniejące schedulery.
+
+Każda konfiguracja porównuje domyślny push z jawnym fizycznym modelem,
+a następnie pełne 4096 ramek porcjowanego bufora z tym samym PCM.
+Po otwarciu usuwa dane wejściowe, sprawdzając własność kopii. Seek do
+1, 2039, 0 i 3970 jest porównywany ze wzorcem, w tym świeży reset.
+Wszystkie osiem konfiguracji PAL musi odróżniać stary model. Łącznie
+różnice ujawniło 10 z 16 przypadków; pozostałe fazy NTSC mają te same
+próbkowane wartości i nie są przedstawiane jako kontrola rozróżniająca.
+Niezależne dokładne terminy IRQ sprawdzono wcześniej w osobnym teście
+POKEY i C012294; nowy test sprawdza poprawne podłączenie modelu w SAP.
+
+Kontrola z niezmienionym poprzednim kodem SAP kończy się błędem PCM.
+Druga kontrola zachowuje poprawny podstawowy player, cofając tylko
+konstrukcję stanu bufora — także kończy się błędem PCM bufora. Obie
+kontrole mają oczekiwany kod 1, bez błędów sanitizerów. Pierwsze błędne
+założenie autora testu, że wszystkie fazy NTSC też muszą dawać różnice,
+zachowano w logach; nie zmieniano dekodera, aby wymusić taki wynik.
+
+Końcowa pełna samodzielna bramka SAP przeszła z kodem **0** po 399,65 s,
+z ASan/UBSan i wyłączonym LSan. Obejmuje nowy test, istniejące testy CPU,
+urządzeń, SDK, wielosesyjności oraz śladów RMT/SAP na aktualnej bazie.
+Opcjonalne zewnętrzne referencje nie były włączone w tym przebiegu.
+Po ponownym sprawdzeniu źródeł i wcześniejszych dowodów skopiowano tylko
+sześć przejrzanych plików: dwa C, komentarze dwóch nagłówków, nowy test
+i jego wywołanie w bramce. Publiczne ABI i wspólny POKEY nie zmieniły się.
+
+Nowe dowody: `build/sap-physical-default-candidate/final/` —
+`snapshot.json`, `targeted-final.json`, `negative-buffer.json`,
+`gate.log`, `gate-exit.json`, `promotion-review.json`,
+`promotion-verified.json`. Przebiegi porównawcze oraz oryginalne porażki
+zachowano osobno. Zaliczenie tego etapu nie zamyka niezależnej zgodności
+analogowego PCM, pełnej zgodności CPU ani pozostałych rodzin.

@@ -304,7 +304,7 @@ Atari8SapbResult atari8_sapb_open_mode(Atari8Sapb *s, const uint8_t *data,
                                   Atari8MachineSink sink, void *context,
                                   bool frame_restart)
 {
-    return atari8_sapb_open_model(s,data,size,song,rate,sink,context,frame_restart,0);
+    return atari8_sapb_open_model(s,data,size,song,rate,sink,context,frame_restart,ATARI8_TIMING_STIMER);
 }
 
 Atari8SapbResult atari8_sapb_open(Atari8Sapb *s, const uint8_t *data,
@@ -577,7 +577,7 @@ static Atari8SapbResult select_mode(const uint8_t *data,size_t size,
     for (unsigned mode=0;mode<(service?1u:2u);++mode) {
         bool restart=service || mode!=0;
         unsigned flags=service?ATARI8_TIMING_SERVICE_STACK:0;
-        r=atari8_sapb_open_model(s,data,size,song,rate,NULL,NULL,restart,flags);
+        r=atari8_sapb_open_model(s,data,size,song,rate,NULL,NULL,restart,flags|ATARI8_TIMING_STIMER);
         if (r!=ATARI8_SAPB_OK) break; /* INIT failures never trigger retry */
         if (!atari8_sapb_enable_declared_eof(s)) {
             r=ATARI8_SAPB_RUNTIME;

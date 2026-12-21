@@ -20,6 +20,8 @@ src/decoders/retro/atari8/atari8_sapb_stream.c
 src/decoders/retro/atari8/atari8_sap_stream.c
 src/decoders/retro/atari8/atari8_sapr.c"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
+"$CC" $flags tests/test_atari8_sap_default_stimer.c $common -lm -o "$out/default-stimer"
+"$out/default-stimer"
 "$CC" $flags tests/test_atari8_pokey_write_cycle.c $common -lm -o "$out/write-cycle"
 "$out/write-cycle"
 

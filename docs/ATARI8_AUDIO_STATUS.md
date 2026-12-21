@@ -1,8 +1,11 @@
 2026-12-21: [kandydat SAP STIMER — pełny preflight zakończony](ATARI8_SAP_PHYSICAL_STIMER_CANDIDATE.md):
 707/707 wejść w 657 plikach przeszło pełne TIME bez wznowienia starych
 wyników. PCM tego szerokiego testu porównywany tylko na prefiksie do
-37 ramek; pełne osiem prób SDK pozostaje osobnym dowodem. Trzy zmiany
-wywołań SAP nadal izolowane, przed końcowym przeglądem i wdrożeniem.
+37 ramek; pełne osiem prób SDK pozostaje osobnym dowodem. Po końcowej
+pełnej regresji SAP (ASan/UBSan, kod 0) włączono trzy zmiany wywołań do
+zwykłego SAP/SDK. Nowy test sprawdza 16 konfiguracji PCM i seek/reset;
+kontrole negatywne wykrywają stary model oraz cofnięcie samego bufora.
+Jawny stary model pozostaje diagnostyką; ABI i wspólny POKEY bez zmian.
 
 2026-12-21: [ważony DAC — pełne okna MD1/MD2](ATARI8_POKEY_DAC_WEIGHTS.md#pełne-okna-md1md2-na-ważonym-dac--2026-12-21):
 177/177 dostępnych wejść MD1 PAL i 40/40 MD2 PAL/NTSC przeszło,
@@ -44,8 +47,9 @@ przeszedł pełną samowystarczalną bramkę SAP ASan/UBSan i osiem pełnych
 prób SDK (18126160 ramek pierwszego odczytu, dodatkowo seek/reset/EOF).
 Sonda odbioru ma opcjonalne `--physical-stimer` zmieniające tylko natywny
 wzorzec; końcowa wersja ponownie przeszła te próby i wykrywa różnicę PCM
-obecnego SDK. Kandydat nadal pozostaje w izolowanej kopii: nowy pełny
-preflight 707 wejść trwa, a produkcyjnego profilu nie zmieniono.
+poprzedniego SDK. Późniejszy pełny preflight 707 wejść oraz końcowa bramka
+z nowym testem domyślnej ścieżki przeszły; poprawka jest teraz włączona.
+Szczegóły zakresu i ograniczeń znajdują się w raporcie oraz na początku pliku.
 
 2026-12-21: [sonda IRQ obejmuje stereo i podutwory SAP-D](ATARI8_SAP_IRQ_CHRONOLOGY.md#kontrakt-startu-stereo-i-podutwory--2026-12-21).
 Nowa macierz obejmuje osobne POKEY, lustra, wejście IRQ CPU, wybór podutworu,
@@ -193,14 +197,16 @@ budżetu sondy. Nie zmieniono limitów dekodera; pełny korpus nadal trwa.
 11840 PLAY i granicę skończonego utworu: PAL 11398145, NTSC 9484212
 ramek, dokładny PCM SDK/oryginalnego CPU, reset i sześć celów seek.
 Krótki podutwór MD2 przeszedł również ASan/UBSan. Poprawiono limit
-instrukcji sondy; szeroki odbiór TIME pozostałych wejść nadal trwa.
+instrukcji sondy; szeroki odbiór TIME pozostałych wejść później zakończono (wyniki na początku pliku).
 
 2026-12-20: [pochodny DoublePlay Komar](ATARI8_MPD_DERIVED_DOUBLEPLAY.md)
 przeszedł cztery pełne okna MPT/MPD PAL/NTSC oraz dwa dodatkowe przez SDK
 MPD. Dane MPT pozostają identyczne bajtowo; to test interpretacji DoublePlay,
-nie nowo znaleziony autentyczny MPD. Pełne okna TIME MD1/MD2 są w toku;
+nie nowo znaleziony autentyczny MPD. Pełne okna TIME MD1/MD2 później
+zakończono dla dostępnych wejść;
 [raportowanie granic](ATARI8_MPT_SAMPLE_CORPUS.md) rozróżnia pełne okno
-z limitem od rzeczywistego STOP/track0. Nie zaliczono całego korpusu.
+z limitem od rzeczywistego STOP/track0. Dwie niekompletne konwersje
+pozostają niezaliczone.
 
 2026-12-20: [pełny MD1 Podkarpacka Nuta](ATARI8_MPT_SAMPLE_CORPUS.md)
 osiągnął oryginalny STOP po 6497 PLAY: 6253617 ramek PAL/48 kHz,
