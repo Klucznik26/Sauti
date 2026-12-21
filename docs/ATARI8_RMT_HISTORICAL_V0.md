@@ -80,3 +80,45 @@ Dowody lokalne: `build/rmt-historical-v0-audit/` — `downloads.json`,
 `probe-build.json`, `pilot.json`, `captured-registers.json`,
 `baseline-report.json`, kompletne strumienie w `baseline/` oraz logi.
 Muzyka, ZIP, kod obcego playera i jego obiekty pozostają poza Git.
+
+## Izolowany kandydat semantyki v0 — 2026-12-21
+
+Po powyższym pomiarze przygotowano osobnego kandydata, jeszcze bez
+włączenia zmian do głównego kodu. Odtwarza trzy zachowania oryginalnego
+playera: przygotowanie pierwszego wiersza w INIT, zapis poprzednio
+obliczonych rejestrów na początku PLAY oraz wstępne załadowanie pierwszej
+wartości tabeli instrumentu. Uwzględnia też początkowy licznik tempa,
+stałą tabelę jednoelementową, aktualizowanie tuningu przygotowanych głosów
+i obecność oczekujących rejestrów w porównaniu stanu cyklu.
+
+| Próba kandydata | Wynik | Zakres dowodu |
+| --- | --- | --- |
+| Dziesięć autentycznych modułów z tabeli powyżej | 150000/150000 identycznych wierszy | Te same oryginalne referencje, bez przesunięcia; ponowione z ASan/UBSan |
+| Osiem własnych przykładów mono/stereo | 512/512 identycznych wierszy | Wzorce wygenerowane oryginalnym playerem, tabela jedno-/dwuelementowa, tryb względny i kumulacyjny |
+| Kontrola negatywna nowych wzorców | Poprzedni kod odrzucony | Test wykrywa rzeczywisty błąd startu, nie tylko powtarzalność nowej implementacji |
+| Własny strumień v0 mono/stereo | 8 konfiguracji przeszło | PAL/NTSC × 8/48 kHz, własność wejścia, porcjowanie, seek z checkpointami i od początku, reset, odrzucony seek, TIME/EOF i limit cyklu; ASan/UBSan |
+| Dodatkowe własne wzorce oryginalnego playera | 24/24 przebiegi zgodne, po 64 wiersze | Mono/stereo, tempo 1/4, instrument speed 1/2/3/4/6/8; dokładne dzielniki ramki PAL |
+| Regresja v1 względem poprzedniego kodu | 1937/1937 wejść, 123968 identycznych wierszy | Po 64 logiczne wiersze z każdego dostępnego wejścia istniejącego zbioru; porównanie różnicowe, bez nowego niezależnego odbioru PCM |
+
+LSan był wyłączony z powodu środowiska ptrace. Dotychczasowe niezmienione
+testy playera, analizy cyklu i strumienia przeszły. Test identycznego PCM
+v0/v1 oraz test głosu zakładający identyczny start obu wersji mają błędne
+założenie historyczne. W izolowanym kandydacie zastępują je niezależne
+wzorce rejestrów oraz porównanie adaptera SDK ze strumieniem natywnym v0;
+porównanie układu danych instrumentu pozostaje, z jawnym wyrównaniem jego
+stanu początkowego. Zachowano pierwotny wynik odrzucenia starego testu.
+
+Pełna samodzielna regresja RMT została uruchomiona i pozostaje warunkiem
+włączenia poprawki. Powyższe wyniki nie dowodzą niezależnej zgodności
+analogowego PCM, dokładnych chwil zapisów wewnątrz klatki, wszystkich
+podutworów ani naturalnych końców. Diagnostyczny harmonogram timed-writes
+nie otrzymał tu niezależnego odbioru dla v0. Nie rozszerzono zaliczenia na
+v2 ani na cały cel pięciu rodzin.
+
+Dowody: `build/rmt-v0-semantics-candidate/`: zachowany pierwszy kandydat,
+`v2/comparison.json`, `v2/unchanged-tests/`, `v3/playback-snapshot.json`,
+`v3/targeted/results.json`, `v3/playback-tests/results.json`,
+`v3/original-fixtures/`, `v3/historical-asan/results.json`,
+`v3/speed-matrix/results.json`, `v3/v1-regression/results.json` oraz
+`v3/gate.log`. Pełny wynik regresji będzie zapisany osobno jako
+`v3/gate-exit.json`; sam fakt uruchomienia nie jest zaliczeniem.
