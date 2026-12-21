@@ -6385,3 +6385,15 @@ niezależne brzmienie. Pozostałe rodziny nie zmieniły się; cel pozostaje akty
 
 Manifest: `build/mpt-native-corpus-audit/accepted-evidence.json`,
 SHA-256 `a1b1a5c427e5333d667ccfe8538fa0f592a705a7f42593a5b49215db551d705a`.
+
+## 2026-12-21 — odzyskany kompletny bank MD1 Artic_2
+
+[Osobny odbiór Artic_2](ATARI8_MPT_SAMPLE_RECOVERY.md) uzupełnia wcześniejszy
+zbiór 177 dostępnych wejść. Bank jest w całości obecny w SAP; konwerter
+odrzuca niekanoniczny koniec segmentu. Nowe narzędzie zachowuje wszystkie
+8448 bajtów, w tym 12 kompletnych próbek i 224 końcowe bajty. Nie zmieniono
+starych raportów ani kodu 1 konwertera. Osobna pełna próba źródłowego TIME
+przeszła: 5380 PLAY, 5179227 publicznych ramek PAL/48 kHz z reset/seek,
+ważony NASM DAC, oryginalny 6502 na CPU Sauti. To nie jest niezależny model
+analogowy ani odbiór całego wrappera źródłowego SAP. Jogurt ma rzeczywiście
+niekompletny bank i pozostaje odrzucony, bez wymyślania brakujących danych.

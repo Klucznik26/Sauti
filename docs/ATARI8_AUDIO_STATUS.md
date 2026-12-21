@@ -1,3 +1,11 @@
+2026-12-21: [Artic_2 — kompletna para MD1/D15 odzyskana bez zmian bajtów](ATARI8_MPT_SAMPLE_RECOVERY.md).
+Wszystkie 12 próbek są w SAP; konwerter odrzuca niekanoniczny koniec
+segmentu. Nowe ścisłe narzędzie odtworzyło bank i odrzuciło niekompletny
+Jogurt. Artic_2 przeszedł osobny pełny zakres źródłowego TIME: 5380 PLAY,
+5179227 ramek SDK, reset i tail seek. Stary raport 177 wejść oraz błąd
+konwertera zachowano; nowa para ma osobny dowód, bez niezależnej zgodności
+analogowego PCM ani pełnego wykonania źródłowego wrappera SAP.
+
 2026-12-21: [kandydat SAP STIMER — pełny preflight zakończony](ATARI8_SAP_PHYSICAL_STIMER_CANDIDATE.md):
 707/707 wejść w 657 plikach przeszło pełne TIME bez wznowienia starych
 wyników. PCM tego szerokiego testu porównywany tylko na prefiksie do
@@ -10,8 +18,8 @@ Jawny stary model pozostaje diagnostyką; ABI i wspólny POKEY bez zmian.
 2026-12-21: [ważony DAC — pełne okna MD1/MD2](ATARI8_POKEY_DAC_WEIGHTS.md#pełne-okna-md1md2-na-ważonym-dac--2026-12-21):
 177/177 dostępnych wejść MD1 PAL i 40/40 MD2 PAL/NTSC przeszło,
 odpowiednio 1152965538 i 520478644 ramek PCM. Sterowniki zachowały kod 1
-z powodu niekompletnych konwersji Artic_2 i Jogurt; nie zaliczono tych
-źródeł. To porównanie z oryginalnym 6502 na CPU Sauti, bez niezależnej
+z powodu niekompletnych konwersji Artic_2 i Jogurt; nie zaliczono ich
+w tych przebiegach. Późniejsze odzyskanie i odbiór Artic_2 opisano wyżej. To porównanie z oryginalnym 6502 na CPU Sauti, bez niezależnej
 zgodności analogowego PCM i bez ukończenia całej rodziny.
 
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
