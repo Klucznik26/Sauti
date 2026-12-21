@@ -1,3 +1,9 @@
+2026-12-21: [niezależny pomiar wejść MD1/MD2](ATARI8_MPT_DISPATCH_ADMISSIONS.md)
+potwierdził wspólną siatkę 64 PLAY w obu przykładach PAL, ale pełny stan
+wejścia zgadza się tylko przy pierwszym wywołaniu. Dalszych stanów nie
+zaliczono jako zgodnych. Obserwatory zachowują własne PCM obu silników;
+produkcja bez zmian. Rozbieżność planowania ASAP/Sauti pozostaje otwarta.
+
 2026-12-21: [pełny libvgm potwierdza własne extra-header 1.70/1.71](ATARI8_VGM_EXTRA_PLAYBACK.md).
 Po 144 konfiguracje NASM i portable przeszły: osobne zegary POKEY,
 głośności absolutne/względne, wyciszenie, 8/44,1/48 kHz, pętle, VGM/VGZ,

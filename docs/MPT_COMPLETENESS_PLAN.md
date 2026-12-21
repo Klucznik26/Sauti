@@ -6397,3 +6397,16 @@ przeszła: 5380 PLAY, 5179227 publicznych ramek PAL/48 kHz z reset/seek,
 ważony NASM DAC, oryginalny 6502 na CPU Sauti. To nie jest niezależny model
 analogowy ani odbiór całego wrappera źródłowego SAP. Jogurt ma rzeczywiście
 niekompletny bank i pozostaje odrzucony, bez wymyślania brakujących danych.
+
+
+## Niezależne wejścia PLAY MD1/MD2 — 2026-12-21
+
+[Pomiar oryginalnego ASAP i natywnego framed stream](ATARI8_MPT_DISPATCH_ADMISSIONS.md)
+obejmuje po 64 wejścia barymag/D15 i spirit1/D8, PAL. Terminy są zgodne,
+lecz 63/64 dalszych stanów w każdej próbie różnią się; pierwsza różnica
+występuje już przy drugim PLAY. Obserwatory nie zmieniają własnego PCM
+silników. To jawny brak niezależnej równoważności planowania, bez zmiany
+produkcji i bez przenoszenia wyniku testów CPU Sauti na cały ASAP.
+Następne badanie powinno ustalić pierwszą różnicę instrukcji/zapisów,
+a nie dopasowywać fazy lub zmieniać domyślny profil na podstawie samej
+zgodności terminów. Dotychczasowy obserwator ośmiu wejść pozostaje zgodny.
