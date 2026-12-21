@@ -1,3 +1,11 @@
+2026-12-21: [pełny libvgm potwierdza własne extra-header 1.70/1.71](ATARI8_VGM_EXTRA_PLAYBACK.md).
+Po 144 konfiguracje NASM i portable przeszły: osobne zegary POKEY,
+głośności absolutne/względne, wyciszenie, 8/44,1/48 kHz, pętle, VGM/VGZ,
+SDK PCM/seek/reset/EOF i sześć okien granic pętli. PCM backendów jest
+identyczne; po 1382064 ramek na backend w obu kontenerach. Niezależny
+pełny odtwarzacz potwierdza zegary, bilans i długości. To własne dane,
+bez progu analogowej zgodności, zmiany dekodera lub nowych realnych źródeł.
+
 2026-12-21: [długie okna SDK historycznego RMT v0](ATARI8_RMT_HISTORICAL_V0.md#długie-okna-publicznego-sdk--2026-12-21)
 zakończone: 10/10 modułów, po 300 s, 24000000 ramek na każdą z trzech
 ścieżek wyboru wejścia. Dokładne PCM, porcjowanie, reset, wczesny i późny

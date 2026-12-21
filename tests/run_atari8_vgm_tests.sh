@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 CC=${CC:-cc}
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1}
 export ASAN_OPTIONS
+"${PYTHON:-python3}" tests/test_atari8_vgm_extra_playback.py
 out=${ATARI8_VGM_OUT:-build/vgm-regression}
 mkdir -p "$out"
 case "${PORTABLE:-0}:$(uname -m)" in
