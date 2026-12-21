@@ -1,3 +1,13 @@
+2026-12-21: [POKEY — rozpoczęte impulsy przy wolnym łączeniu](ATARI8_POKEY_SLOW_JOIN.md).
+Usunięto dodatkowe trzy cykle opóźnienia impulsu rozpoczętego przed
+połączeniem. Zachowane są szybkie rozłączenie, kolejka dzielnika i pobranie
+AUDF. Rozszerzona macierz 32768 PAL/NTSC, 393248768 obserwacji cyklu
+zgadza się z C012, obejmując także licznik 256. Pełna bramka pięciu rodzin
+i ponowne 1840 prób SDK przeszły; PCM NASM/C oraz baseline `5088b5af`
+są w tym korpusie identyczne. Niezależne PCM pozostaje otwarte (81 różnic
+obecności sygnału z ASAP). [Diagnoza odbiornika SAP](ATARI8_SAP_RECEIVE_HOLD.md)
+i prototyp NASM są osobną, niewdrożoną pracą; krótkie Init nadal otwarte.
+
 2026-12-21: [RMT v1 — PCM i cykl życia SDK](ATARI8_RMT_INSTRUMENT_SDK.md).
 1792 moduły przez 500 ms oraz 48 prób po 11 s: trzy natywne ścieżki
 wyboru wejścia, PCM/chunks/reset/seek/rollback i jawny EOF; pełne bajty

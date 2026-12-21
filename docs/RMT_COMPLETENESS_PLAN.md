@@ -30,6 +30,16 @@ referencja ujawniła 81 różnic obecności sygnału i dalszą pracę nad INIT
 oraz przełączaniem wolnych liczników POKEY. Naturalne końce i podutwory
 pozostają oddzielnymi wymaganiami.
 
+2026-12-21: [wspólna poprawka wolnych połączeń POKEY](ATARI8_POKEY_SLOW_JOIN.md)
+usunęła ponowne opóźnianie rozpoczętego impulsu. Niezależne 32768 prób
+cyfrowych, pełna regresja pięciu rodzin i nowe pełne 1840 prób SDK przeszły.
+Domyślny PCM tego korpusu nie zmienił się względem `5088b5af`; otwarte
+niezależne PCM i naturalne końce zachowują swój status. Osobna
+[praca nad odbiornikiem SAP](ATARI8_SAP_RECEIVE_HOLD.md) pozostaje prototypem,
+z otwartą interakcją krótkiego Init i pełnym odbiorem przed wdrożeniem.
+Osobno pozostaje dokładne złożone przejście rozłączenie + szybki zegar:
+kontrola 2048 konfiguracji ujawnia różnice obu wersji rdzenia z C012.
+
 ## Wspólna praca nad pięcioma rodzinami POKEY
 
 Zakres rozszerzony na polecenie użytkownika z 2026-12-08 obejmuje

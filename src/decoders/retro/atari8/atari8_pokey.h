@@ -80,6 +80,14 @@ typedef struct {
     uint32_t poly_shared; /* combined 9/17-bit generator */
     uint8_t poly_select_delay, poly_feedback_delay;
     uint8_t noise_history[3]; /* channel delays; poly5 gate has one extra stage */
+    /* A high borrow started before a slow join keeps its direct output
+     * deadline; it must not acquire the new pair's carry delay. */
+    bool slow_join_high_pending[4];
+    /* Original independent high count minus one (including count 256).
+     * Delay/start distinguish an old source pulse from a committed carry
+     * when another routing write arrives before its modeled edge. */
+    uint8_t slow_join_origin_high[2];
+    uint8_t slow_join_origin_delay[2], slow_join_origin_start[2];
     /* State before a joined source/divider write, valid only until a clock or
      * another accepted write. Capacity is checked against the state prefix. */
     uint8_t clock_undo[256];

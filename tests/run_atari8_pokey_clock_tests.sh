@@ -84,7 +84,13 @@ flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefi
 "$out/clock-stimer-irq"
 "$CC" $flags tests/test_atari8_pokey_slow_unjoin.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/slow-unjoin"
 "$out/slow-unjoin"
+"$CC" $flags tests/test_atari8_pokey_slow_join.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/slow-join"
+"$out/slow-join"
 if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
+    "$CC" -DSAUTI_POKEY_EXTERNAL_REFERENCE $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_slow_join.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
+        -lm -o "$out/slow-join-reference"
+    "$out/slow-join-reference" --full
     "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_pokey_irq_pin_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/irq-pin-reference"

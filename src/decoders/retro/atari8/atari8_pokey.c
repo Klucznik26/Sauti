@@ -115,6 +115,8 @@ static void restart_channels(Atari8Pokey *p, unsigned mask, bool reset_output)
     for (unsigned ch = 0; ch < 4; ++ch) {
         if (!(mask & (1u << ch))) continue;
         p->slow_pair_event[ch]=0;
+        p->slow_join_high_pending[ch]=false;
+        p->slow_join_origin_delay[ch/2u]=0;
         p->slow_high_delay[ch]=0;
         p->slow_fast_capture[ch]=false;
         p->counter[ch] = reload(p, ch);
@@ -174,13 +176,31 @@ static bool relink_slow_timers(Atari8Pokey *p, unsigned low, uint8_t old, bool j
             p->join_pending_borrow[ch]||p->join_preserve_low[ch]||p->join_late_low[ch]||
             p->join_last_low[ch]||p->slow_fast_capture[ch]||p->unjoin_last_low[ch]||
             p->unjoin_wrap_low[ch])pending=false;
-    bool counted=pending&&lo>1u;
+    bool counted=pending&&(joining||lo>1u);
     if (joining) {
         if (hi>256u) return false;
         p->counter[low+1]=(hi-1u)*256u+lo;
+        if(pending) {
+            p->slow_join_origin_high[low/2u]=(uint8_t)(hi-1u);
+            p->slow_join_origin_delay[low/2u]=(uint8_t)distance;
+            p->slow_join_origin_start[low/2u]=(uint8_t)distance;
+        }
+        /* An independent high borrow is already in flight. Its reload
+         * still sees the new routing, but its output keeps the old deadline. */
+        if(pending&&hi==1u) {
+            p->counter[low+1]=1u;
+            p->slow_join_high_pending[low+1]=true;
+        }
         /* Before joining, this pulse counted the independent high byte
          * too. The delayed joined edge will only count the low byte. */
         if(counted&&hi>1u)p->counter[low+1]-=256u;
+        /* The low reload gate has passed before this last-clock join.
+         * Retain its independent reload instead of inventing a new carry. */
+        if(pending&&hi>1u&&lo==1u&&distance==1u) {
+            p->counter[low+1]=(hi-2u)*256u+(uint32_t)p->previous_audf[low]+2u;
+            p->join_last_low[low]=true;
+            p->join_last_freq[low]=p->previous_audf[low];
+        }
     } else {
         if (hi<lo || (hi-lo)%256u || (hi-lo)/256u>=256u) return false;
         p->counter[low+1]=(hi-lo)/256u+1u;
@@ -233,13 +253,47 @@ static bool convert_linked_clock_counts(Atari8Pokey *p,unsigned low,uint8_t old,
         for(unsigned j=0;j<5u;++j)if(p->mux_pipeline&(1u<<j)){distance=j+1u;break;}
         if(!distance)distance=(old&1u)?114u:28u;
     }
+    /* A queued old-divider pulse remains authoritative after a selector
+     * change. Convert its committed borrow separately from the fresh carry. */
+    unsigned origin_delay=p->slow_join_origin_delay[low/2u];
+    if(!fast(old,low)&&linked(old,low)&&origin_delay&&!p->stimer_delay &&
+       !p->experimental_slow_irq&&(p->skctl&3u)&&!p->initial_poly_delay &&
+       !(low==2u&&(p->skctl&0x10u))) {
+        distance=origin_delay;
+        if(p->slow_join_high_pending[low+1u]) {
+            p->counter[low]=lo==1u?260u:lo+3u;
+            p->counter[low+1u]=distance;
+            if(lo==1u) {
+                p->deferred_join_event[low]=(uint8_t)distance;
+                p->deferred_preserve_reset[low]=true;
+            }
+            if(distance==1u) {
+                p->fast_reload_capture[low+1u]=p->previous_audf[low];
+                p->fast_reload_high[low+1u]=p->previous_audf[low+1u];
+                p->fast_reload_valid[low+1u]=true;
+            }
+            p->slow_join_high_pending[low+1u]=false;
+            p->slow_join_origin_delay[low/2u]=0;
+            p->stimer_fast_pending[low+1u]=true;
+            return true;
+        }
+        if(p->join_last_low[low]) {
+            p->counter[low]=(unsigned)p->join_last_freq[low]+5u;
+            p->counter[low+1u]=hi+6u;
+            p->join_last_low[low]=false;
+            p->deferred_join_event[low]=(uint8_t)distance;
+            p->deferred_preserve_reset[low]=true;
+            p->slow_join_origin_delay[low/2u]=0;
+            return true;
+        }
+    }
     /* Phase zero is just after the selected pulse. The step loop advances
      * the phase before testing the next edge, one full period away. */
     if(!distance)distance=(value&1u)?114u:28u;
     /* A new source edge still inside the selector cannot count yet. */
     if(divider_change && fast(old,low) && distance<=4u)distance+=(value&1u)?114u:28u;
     if(((old^value)!=clock_bit && !divider_change) || !linked(old,low) || !(p->skctl&3u) ||
-        p->experimental_slow_irq || p->stimer_delay || (p->mux_active && !(divider_change && p->mux_active==5u)) || p->initial_poly_delay ||
+        p->experimental_slow_irq || p->stimer_delay || (p->mux_active && p->mux_pipeline && !origin_delay && !(divider_change && p->mux_active==5u)) || p->initial_poly_delay ||
         (low==2u&&(p->skctl&0x10u)))return false;
     /* These paths change only the source clock of an already joined pair;
      * independent borrows and routing changes keep their separate handling. */
@@ -638,6 +692,35 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
             for (unsigned ch=0;ch<4;ch+=2) {
                 uint8_t clock_bit=ch ? 0x20u : 0x40u;
                 uint8_t link_bit=ch ? 0x08u : 0x10u;
+                /* Before the old source pulse retires, an inverse link
+                 * write must recover the physical independent count. Only
+                 * a carry which has already crossed the gate survives. */
+                unsigned origin_delay=p->slow_join_origin_delay[ch/2u];
+                if ((changed&link_bit) && !(value&link_bit) && !(changed&clock_bit) &&
+                    !(old&clock_bit) && origin_delay) {
+                    unsigned origin=(unsigned)p->slow_join_origin_high[ch/2u]+1u;
+                    bool carried=origin_delay==1u && origin_delay<p->slow_join_origin_start[ch/2u] &&
+                        p->counter[ch]==1u && origin>1u;
+                    p->counter[ch+1u]=carried ? origin-2u : origin;
+                    if(carried) {
+                        p->unjoin_wrap_low[ch]=true;
+                        p->borrow_skip_slow[ch+1u]=true;
+                        if(origin==2u) {
+                            p->counter[ch+1u]=(unsigned)p->audf[ch+1u]+1u;
+                            p->unjoin_delayed_high[ch+1u]=4u;
+                            p->unjoin_capture_high[ch+1u]=true;
+                            if(ch==2u) {
+                                if(filter_enabled(old,1)&&(p->filter_enabled_history[1]&1u))
+                                    p->slow_filter_capture[3]=2u;
+                                p->filter_unjoin_early=true;
+                            }
+                        }
+                    }
+                    p->slow_join_origin_delay[ch/2u]=0;
+                    p->slow_join_high_pending[ch+1u]=false;
+                    p->join_last_low[ch]=false;
+                    continue;
+                }
                 if ((changed&(link_bit|clock_bit|1u)) && route_origin_borrow(p,ch,old)) continue;
                 if ((changed&link_bit) &&
                     (((old|value)&clock_bit) ||
@@ -1377,6 +1460,8 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
         }
         if (value & 0x10u) {
             p->slow_reload_delay[2]=p->slow_reload_delay[3]=0;
+            p->slow_join_high_pending[2]=p->slow_join_high_pending[3]=false;
+            p->slow_join_origin_delay[1]=0;
             p->fast_borrow[2]=p->fast_borrow[3]=0;
             p->join_preserve_low[2]=p->join_preserve_low[3]=false;
             p->deferred_join_event[2]=0;
@@ -1681,7 +1766,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     /* No individual reload: the low byte wraps until the
                      * high timer expires and reloads the whole pair. */
                     if (p->join_last_low[ch]) {
-                        p->counter[ch]=(uint32_t)p->join_last_freq[ch]+4u;
+                        p->counter[ch]=(uint32_t)p->join_last_freq[ch]+(fast_timer(p->audctl,ch)?4u:1u);
                         p->join_last_low[ch]=false;
                     } else p->counter[ch] = 256u+(fast_timer(p->audctl,ch)?p->join_wrap_correction[ch/2u]:0u);
                     p->join_wrap_correction[ch/2u]=0;
@@ -1692,6 +1777,10 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                          ((uint32_t)p->fast_reload_high[ch]<<8) +
                          p->fast_reload_capture[ch]+7u :
                          (uint32_t)p->fast_reload_capture[ch]+4u) : reload(p,ch);
+                    /* The pre-join borrow sampled AUDF on the prior clock. */
+                    if(p->slow_join_high_pending[ch])
+                        p->counter[ch]=((uint32_t)p->previous_audf[ch]<<8)+
+                            p->previous_audf[ch-1u]+1u;
                     bool captured=p->fast_reload_valid[ch];
                     p->fast_reload_valid[ch]=false;
                     /* The normal slow path samples the prior clock; the
@@ -1706,7 +1795,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     if ((ch & 1u) && linked(p->audctl, ch)) {
                         if (!completed_fast_borrow && slow_tick && !fast_timer(p->audctl,ch) && !p->experimental_slow_irq &&
                             !p->stimer_delay && p->counter[ch-1u]==256u)
-                            p->slow_pair_event[ch]=2u;
+                            if(!p->slow_join_high_pending[ch])p->slow_pair_event[ch]=2u;
                         /* Only the final two modeled borrow clocks survive
                          * this pair reload during STIMER. */
                         if (p->join_pending_borrow[ch] && p->stimer_delay && p->stimer_delay!=4u &&
@@ -1719,6 +1808,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                             p->counter[ch]=((uint32_t)p->previous_audf[ch]<<8)+
                                 p->counter[ch-1]+3u;
                             p->join_preserve_low[ch]=false;
+                        } else if(p->slow_join_high_pending[ch]) {
+                            p->counter[ch-1u]=(unsigned)p->previous_audf[ch-1u]+1u;
                         } else {
                             p->counter[ch - 1] = fast_timer(p->audctl,ch) && captured ?
                                 (uint32_t)p->fast_reload_capture[ch]+4u : reload(p, ch - 1);
@@ -1746,7 +1837,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
              * This milestone latches on the modeled timer event;
              * actual IRQ propagation and STIMER latency are pending. */
             if ((ch&1u) && linked(p->audctl,ch) && !fast_timer(p->audctl,ch) &&
-                !p->experimental_slow_irq && !completed_fast_borrow) {
+                !p->experimental_slow_irq && !completed_fast_borrow && !p->slow_join_high_pending[ch]) {
                 /* The linked high borrow reaches the waveform and IRQ
                  * three clocks after the low timer event. */
                 /* Its raw high borrow starts one clock before the low
@@ -1760,6 +1851,7 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                     p->slow_filter_capture[ch]=2u;
                 continue;
             }
+            p->slow_join_high_pending[ch]=false;
             static const uint8_t timer_irq[4] = {1, 2, 0, 4};
             if (p->experimental_slow_irq && !completed_fast_borrow && !fast_timer(p->audctl,ch)) {
                 if (timer_irq[ch])
@@ -1898,6 +1990,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
          * timers run until the reset; retain the AUDF values at T+3.
          * This still approximates pending borrow/IRQ cancellation,
          * linked reloads, slow-clock edge ordering and two-tone. */
+        for(unsigned pair=0;pair<2u;++pair)
+            if(p->slow_join_origin_delay[pair])--p->slow_join_origin_delay[pair];
         memcpy(p->previous_audf,p->audf,sizeof(p->previous_audf));
         p->stimer_irq_reset>>=1;
         if (p->stimer_delay) {
@@ -1911,6 +2005,8 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 p->stimer_pair_mode_change[0]=p->stimer_pair_mode_change[1]=false;
                 for (unsigned ch=0;ch<4;++ch) {
                     p->counter[ch]=p->stimer_reload[ch];
+                    p->slow_join_high_pending[ch]=false;
+                    p->slow_join_origin_delay[ch/2u]=0;
                     if(!(ch&1u))p->join_wrap_correction[ch/2u]=0;
                     p->stimer_fast_pending[ch]=fast_timer(p->audctl,ch) &&
                         p->counter[ch]<=4u;

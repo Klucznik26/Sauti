@@ -4,6 +4,10 @@
 o odczyt PCM i cykl życia publicznego dekodera. Zmieniono wyłącznie narzędzia
 testowe i dokumentację. Kod dekodera, POKEY, NASM i ABI pozostaje bez zmian.
 
+Opis dotyczy odbioru `5088b5af`. Pełne ponowienie na poprawce wspólnego
+POKEY, z nowymi binariami i osobnymi wynikami, opisuje
+[odbiór połączeń liczników](ATARI8_POKEY_SLOW_JOIN.md).
+
 ## Zakres odbioru
 
 Wejściem jest dokładnie 1792 modułów wcześniej porównanych z oryginalnym
