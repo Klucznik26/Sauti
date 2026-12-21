@@ -37,16 +37,39 @@ Uruchomiono dwa odrębne pełne przebiegi całego opisanego zbioru:
 48 kHz, oba kontenery VGM/VGZ. Używają aktualnego ważonego DAC oraz
 jąder NASM DAC/VGZ, kompilacji O2, nowych punktów seek i ponownego
 renderowania przypiętym libvgm. Nie korzystają z WAV o częstotliwości
-8 kHz jako dowodu nowej częstotliwości. Każdy przebieg pozostaje
-**nieukończony**, dopóki nie powstanie jego końcowy zweryfikowany raport.
+8 kHz jako dowodu nowej częstotliwości.
+
+Przebieg **44,1 kHz zakończył się kodem 0**. Osobna weryfikacja ponownie
+sprawdziła migawkę źródeł, binaria, wejścia, wszystkie 42 wyniki, rozmiary
+i SHA-256 obu PCM oraz świeże WAV libvgm. Odbiór obejmuje 129173336 ramek
+pierwszego odczytu SDK łącznie dla obu kontenerów (64586668 na kontener).
+W 24 konfiguracjach z pętlą zachowano 48 osobnych potwierdzeń nowych
+punktów seek, czyli 288 dodatkowych okien porównanych z pełnym PCM.
+Wszystkie konfiguracje przeszły własność wejścia, porcjowanie odczytu,
+seek/reset i EOF. Długości i kształt świeżych WAV libvgm są zgodne.
+To kompilacja O2 NASM; sanitizerami objęto osobne małe próby opisane wyżej.
+
+Pierwszy przebieg **48 kHz został przerwany**: uchwyt procesu zwrócił
+kod 143 po zapisaniu 29 wyników, bez końcowego raportu. Przyczyny sygnału
+nie ustalono. Zachowano log i wyniki, nie zaliczając całego przebiegu.
+Po potwierdzeniu zakończenia uruchomiono osobną pełną próbę wszystkich
+42 konfiguracji w `rate-48000-retry1`; nie skrócono utworów ani listy prób.
+Jej odbiór pozostaje otwarty do końcowego raportu i jego weryfikacji.
+
 Niezależne metryki PCM są diagnostyką bez dopasowania fazy lub gain
-i bez progu zaliczenia analogowego brzmienia.
+i bez progu zaliczenia analogowego brzmienia. Odbiór 44,1 kHz nie dowodzi
+zgodności analogowego PCM ani rzeczywistego extra-header: źródła tej
+migawki nadal są plikami VGM 1.61.
 
 Dowody: `build/vgm-rate-loop-audit/quick-failed.json` i pierwotna migawka;
 końcowe narzędzia i małe próby w `build/vgm-rate-loop-audit/v2/`:
 `snapshot.json`, `quick-verified.json`, `driver-verified.json`,
 `rate-44100-snapshot.json`, `rate-48000-snapshot.json` oraz osobne logi
-i wyniki nowych przebiegów. Materiał muzyczny pozostaje poza Git.
+i wyniki nowych przebiegów. Odbiór 44,1 kHz: `rate-44100-exit.json`,
+`verify-44100.py`, `rate-44100-verified.json` i kompletne pliki w
+`rate-44100/`. Przerwanie 48 kHz: `rate-48000-interrupted.json`;
+nowa próba: `run-rate-retry1.py`, `rate-48000-retry1-snapshot.json`
+i osobny log. Materiał muzyczny pozostaje poza Git.
 
 ## Ponowne odtwarzanie na POKEY v48 — 2026-12-20
 
