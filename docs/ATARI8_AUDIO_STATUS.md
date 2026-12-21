@@ -1,3 +1,10 @@
+2026-12-21: [ważony DAC — pełne okna MD1/MD2](ATARI8_POKEY_DAC_WEIGHTS.md#pełne-okna-md1md2-na-ważonym-dac--2026-12-21):
+177/177 dostępnych wejść MD1 PAL i 40/40 MD2 PAL/NTSC przeszło,
+odpowiednio 1152965538 i 520478644 ramek PCM. Sterowniki zachowały kod 1
+z powodu niekompletnych konwersji Artic_2 i Jogurt; nie zaliczono tych
+źródeł. To porównanie z oryginalnym 6502 na CPU Sauti, bez niezależnej
+zgodności analogowego PCM i bez ukończenia całej rodziny.
+
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
 2026-12-21: [autentyczny historyczny RMT v0](ATARI8_RMT_HISTORICAL_V0.md)
@@ -22,8 +29,9 @@ Uruchomiono pełne 42 konfiguracje rzeczywistego zbioru osobno przy 44,1 i
 48 kHz, ze świeżym libvgm. Odbiór 44,1 kHz zakończony: 42/42 konfiguracji,
 129173336 ramek SDK łącznie w obu kontenerach i 288 dodatkowych okien seek
 przy granicach pętli. Pierwsze 48 kHz przerwane kodem 143 po 29 wynikach;
-zachowano je i uruchomiono nową pełną próbę. Cały odbiór 48 kHz oraz
-zgodność analogowego PCM pozostają niezaliczone.
+zachowano je. Nowa pełna próba 48 kHz przeszła: 42/42 konfiguracji,
+140596790 ramek SDK w obu kontenerach i 288 dodatkowych okien seek.
+Niezależna zgodność analogowego PCM pozostaje niezaliczona.
 
 2026-12-21: [kandydat fizycznego STIMER w zwykłym SAP](ATARI8_SAP_PHYSICAL_STIMER_CANDIDATE.md)
 przeszedł pełną samowystarczalną bramkę SAP ASan/UBSan i osiem pełnych
@@ -303,7 +311,7 @@ są eksperymentalne, a wyniki poniżej mają różny zakres dowodu.
 | RMT | Publiczne SDK, wykrywanie wejść, jawny TIME, seek/reset, mono/stereo | Pełne okna 1937 wejść w 1533 modułach, 1562083504 ramek porównanych między ścieżkami Sauti. Korpus obejmuje 1534 moduły | Jeden połączony obraz Dimos odrzuca ASAP. Koza ma dodatkowy błędny wpis referencji w danych nazw. Pełny audyt nie porównuje PCM z niezależnym rendererem |
 | SAP | B/C/D/S przez CPU i R przez rejestry, podutwory, metadane TIME, tryby schedulera, seek/reset; SDK domyślnie wybiera model według typu | Metadane wszystkich 6337 plików i 8349 podutworów zgodne z ASAP. Historyczne CSV zawierają 8339 dodatnich okien wyrenderowanych z niezerowym PCM. Są też testy oryginalnego CPU i rzeczywistych wyjątków SAP-D | Niezerowy wynik CSV nie dowodzi poprawności brzmienia. Model stosowy dla D z PLAYER poprawia wybór SDK, ale nie rozstrzyga całej zgodności wykonywania i PCM. Serial i część szczegółów POKEY pozostają ograniczone |
 | LZSS POKEY | Mono, current/legacy, presety 8/12/16 i 114 konfigurowalnych układów, buforowanie lub strumieniowanie, seek/reset | Niezależny oryginalny kompresor, pełna macierz pól tokenu i granic. Osiem źródeł SAP/SAP-R, 128 strumieni i 320 przebiegów adapterów | Wymaga jawnego profilu i zegara. Niejednoznaczne ogony -e wymagają dokładnej liczby wierszy. Rzeczywiste zrzuty raz na klatkę nie obejmują zmian wewnątrz niej |
-| VGM POKEY | 1.61/1.70/1.71, mono/dual, niezależne zegary/głośności z extra-header, VGZ, GD3, pętle, seek/reset i tagi czasu | 30 rzeczywistych utworów z 5 paczek, 42 pełne konfiguracje SDK przy 8 oraz 44,1 kHz, identyczne PCM VGM/VGZ i długości zgodne z libvgm. NASM/portable rozpakowują wszystkie VGZ byte-for-byte z sanitizerami. Własne próby nagłówków i innych częstotliwości pozostają osobne | Pozostałe chipy, DAC i bloki danych są poza zakresem. Rzeczywista migawka obejmuje VGM 1.61 przy 8 i 44,1 kHz; nie wszystkie częstotliwości i extra-header. Niezależne PCM różnią się; zgodność brzmienia niezaliczona |
+| VGM POKEY | 1.61/1.70/1.71, mono/dual, niezależne zegary/głośności z extra-header, VGZ, GD3, pętle, seek/reset i tagi czasu | 30 rzeczywistych utworów z 5 paczek, 42 pełne konfiguracje SDK przy 8/44,1/48 kHz, identyczne PCM VGM/VGZ i długości zgodne z libvgm. NASM/portable rozpakowują wszystkie VGZ byte-for-byte z sanitizerami. Własne próby nagłówków i innych częstotliwości pozostają osobne | Pozostałe chipy, DAC i bloki danych są poza zakresem. Rzeczywista migawka obejmuje VGM 1.61 przy 8/44,1/48 kHz; nie wszystkie częstotliwości i extra-header. Niezależne PCM różnią się; zgodność brzmienia niezaliczona |
 | MPT/MPD | Natywny profil MPT 2.4, własne dane modułu i tablic, podutwory i tagi, seek/reset, polityka track0 | 551 wejść w 457 modułach MPT przez całe okna TIME, 420847042 ramek PCM przez SDK i oryginalny player na CPU Sauti. MPD ma osobne próby syntetyczne | Korpus MPT sprawdzono w PAL przy 8 kHz. Tablice basu i opcjonalna pamięć instrumentu są jawne. Wykrywanie wejść nie wyznacza automatycznie długości i granic pętli |
 | MD1/MD2 w rodzinie MPT | Publiczne deskryptory z zasobami rezydenta i D8/D15, jawne legacy/framed INIT, podutwory i tagi, seek/reset; poprawione dziedziczenie V | 183 odzyskane pary, 217 wejść, 257 konfiguracji prefiksu/track0, 30779624 ramek publicznego PCM; MD2 w PAL/NTSC. Spirit przez pełne track0; Barymag/ZEROSIGN przez okna TIME | Dwie konwersje ASAP nie dają kompletnej pary. Nowy szeroki korpus to krótkie okna, nie całe utwory. Profile, zasoby, pełny dispatcher i niezależne brzmienie wymagają dalszej pracy. Starsze liczniki MD1 z INIT mają inny zakres niż PCM SDK |
 

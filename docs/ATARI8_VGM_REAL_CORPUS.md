@@ -54,7 +54,12 @@ kod 143 po zapisaniu 29 wyników, bez końcowego raportu. Przyczyny sygnału
 nie ustalono. Zachowano log i wyniki, nie zaliczając całego przebiegu.
 Po potwierdzeniu zakończenia uruchomiono osobną pełną próbę wszystkich
 42 konfiguracji w `rate-48000-retry1`; nie skrócono utworów ani listy prób.
-Jej odbiór pozostaje otwarty do końcowego raportu i jego weryfikacji.
+Nowa pełna próba zakończyła się kodem 0; osobna weryfikacja potwierdziła
+42/42 konfiguracji i wszystkie wejścia, binaria, PCM, WAV oraz logi.
+Przy 48 kHz oba kontenery obejmują 140596790 ramek pierwszego odczytu
+SDK (70298395 na kontener), 48 potwierdzeń granic pętli i 288 dodatkowych
+okien seek. Zakres kontroli jest taki sam jak opisany wyżej dla 44,1 kHz.
+Wynik przerwanej pierwszej próby pozostaje zachowany jako nieukończony.
 
 Niezależne metryki PCM są diagnostyką bez dopasowania fazy lub gain
 i bez progu zaliczenia analogowego brzmienia. Odbiór 44,1 kHz nie dowodzi
@@ -68,8 +73,8 @@ końcowe narzędzia i małe próby w `build/vgm-rate-loop-audit/v2/`:
 i wyniki nowych przebiegów. Odbiór 44,1 kHz: `rate-44100-exit.json`,
 `verify-44100.py`, `rate-44100-verified.json` i kompletne pliki w
 `rate-44100/`. Przerwanie 48 kHz: `rate-48000-interrupted.json`;
-nowa próba: `run-rate-retry1.py`, `rate-48000-retry1-snapshot.json`
-i osobny log. Materiał muzyczny pozostaje poza Git.
+nowa próba: `run-rate-retry1.py`, `rate-48000-retry1-snapshot.json`, `rate-48000-retry1-exit.json`,
+`verify-48000-retry1.py`, `rate-48000-retry1-verified.json` i osobny log. Materiał muzyczny pozostaje poza Git.
 
 ## Ponowne odtwarzanie na POKEY v48 — 2026-12-20
 

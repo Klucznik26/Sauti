@@ -145,3 +145,35 @@ wszystkie wyniki, PCM, stare wzorce czasu oraz zamrożone źródła i programy.
 Narzędzie izolacji głosów RMT dostosowano do nowego miejsca pobierania DAC;
 cztery jego warianty kompilują się, a trzy testy routingu przechodzą.
 Muzyka i obcy kod pozostają poza repozytorium.
+
+## Pełne okna MD1/MD2 na ważonym DAC — 2026-12-21
+
+Zakończono nowe, niekorzystające ze starych zaliczeń przebiegi na NASM DAC,
+z dotychczasowymi pełnymi oknami TIME, limitem 100000 PLAY i 1800 s na
+wejście. W MD1 działa też opublikowana obsługa zarezerwowanego ogona track0.
+Każdy wynik, log, źródło, obraz banku i przypięte narzędzie zweryfikowano
+ponownie po zakończeniu.
+
+| Rodzina | Dostępne wejścia | Profile | Ramki pierwszego odczytu PCM | Granice |
+| --- | ---: | --- | ---: | --- |
+| MD1 | 177/177 przeszło | PAL, 48 kHz | 1152965538 | 145 pełnych okien TIME do limitu, 8 STOP, 23 track0, 1 track0-reserved |
+| MD2 | 40/40 przeszło | 80 przebiegów PAL/NTSC, 48 kHz | 520478644 | 20 skończonych granic, 60 pełnych okien do limitu |
+
+Dla NTSC zachowano ten sam zakres wywołań muzyki na dokładnej siatce
+NTSC; nie jest to identyczna długość w sekundach jak w PAL. Próby
+porównują całe PCM publicznego SDK z oryginalnym kodem 6502 wykonywanym
+na CPU Sauti oraz sprawdzają własność wejścia, porcjowanie, seek/reset
+i końcową granicę. To nie jest niezależny model analogowego brzmienia.
+
+Oba sterowniki zachowały końcowy kod **1**, ponieważ raportują również
+znane niekompletne konwersje referencji: MD1 `Artic_2.sap` i MD2
+`Jogurt.sap`. Tych plików nie policzono jako zaliczonych wejść. Nie ma
+błędu odtwarzania wśród dostępnych 177+40 wejść, ale nie jest to zielony
+odbiór wszystkich źródeł. Pełny dispatcher, pozostałe warianty i niezależne
+brzmienie nadal wymagają pracy.
+
+Dowody: `build/md1-reserved-implementation/full-time-md1/`,
+`full-time-md1-exit.json`, `full-time-verified.json` oraz
+`build/md2-weighted-time-audit/full-time-md2/`, `exit.json`,
+`full-time-verified.json`, `verify-full-time-both.py`. Logi, oryginalne
+potwierdzenia kodu 1 i dwa błędy konwersji pozostają zachowane.
