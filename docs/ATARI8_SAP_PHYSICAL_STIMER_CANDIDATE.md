@@ -93,8 +93,19 @@ i limitem procesu 300 s; nie korzysta ze starych zaliczeń ani krótszego
 prefiksu zamiast preflightu. Początkowa zgodność całego korpusu na starym
 profilu nie zastępuje nowego przebiegu, ponieważ zmieniono reakcje timerów.
 
-Trwających przebiegów nie traktuje się jako zakończonych. Ewentualne
-różnice, błędy lub limity wymagają diagnozy przed zmianą domyślnego profilu.
+Nowy preflight zakończył się kodem **0**, wszystkie **707/707 wejść**
+przeszło. Osobna weryfikacja sprawdziła kompletność, każdy log i wynik,
+SHA-256 wszystkich 657 źródeł oraz niezmienioną migawkę i sondę.
+Nie wznowiono żadnych wcześniejszych wyników. Łączna deklarowana oś
+preflightu wynosi 791122728 ramek przy 8 kHz. W każdym wejściu preflight
+wykonuje całe TIME; porównanie PCM adapterów obejmuje natomiast tylko
+prefiks do 37 ramek. Nie należy tej liczby ramek raportować jako pełnego
+porównania PCM całego korpusu. Pełne porównania ośmiu rzeczywistych prób
+SDK opisano osobno powyżej.
+
+Kandydat ma teraz zakończone wszystkie wymienione tu bramki. Zmiana
+trzech wywołań w dwóch plikach SAP nadal pozostaje izolowana i oczekuje
+końcowego przeglądu oraz stałego testu domyślnej ścieżki przed wdrożeniem.
 Pełna niezależna zgodność CPU, analogowego PCM, innych faz początkowych
 oraz pozostałych rodzin jest nadal osobnym, otwartym zakresem.
 
@@ -102,7 +113,9 @@ Dowody: `build/sap-physical-default-candidate/` — `snapshot.json`,
 `sap-gate.log`, `public-progress.json`, `public-wrapper-failed.json`,
 `public-results-verified.json`, `permanent-public-verified.json`,
 `gate-verified.json`, źródła sondy, binaria i pełne logi;
-`auto-snapshot.json`, `auto.log`, `auto-corpus/` obejmują nowy preflight.
+`auto-snapshot.json`, `auto.log`, `auto-corpus/`, `auto-exit.json`,
+`verify-auto-complete.py` i `auto-complete-verified.json` obejmują pełny
+nowy preflight i jego końcową weryfikację.
 Stały opis zakresu w pierwotnym sterowniku bramki błędnie wspomina
 opcjonalny checker C012; `gate-verified.json` zachowuje hash pierwotnego
 potwierdzenia i koryguje zakres według rzeczywistego środowiska oraz logu.

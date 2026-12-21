@@ -1,3 +1,9 @@
+2026-12-21: [kandydat SAP STIMER — pełny preflight zakończony](ATARI8_SAP_PHYSICAL_STIMER_CANDIDATE.md):
+707/707 wejść w 657 plikach przeszło pełne TIME bez wznowienia starych
+wyników. PCM tego szerokiego testu porównywany tylko na prefiksie do
+37 ramek; pełne osiem prób SDK pozostaje osobnym dowodem. Trzy zmiany
+wywołań SAP nadal izolowane, przed końcowym przeglądem i wdrożeniem.
+
 2026-12-21: [ważony DAC — pełne okna MD1/MD2](ATARI8_POKEY_DAC_WEIGHTS.md#pełne-okna-md1md2-na-ważonym-dac--2026-12-21):
 177/177 dostępnych wejść MD1 PAL i 40/40 MD2 PAL/NTSC przeszło,
 odpowiednio 1152965538 i 520478644 ramek PCM. Sterowniki zachowały kod 1
