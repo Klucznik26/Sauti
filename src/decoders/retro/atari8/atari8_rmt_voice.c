@@ -385,7 +385,10 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                step.command==4u || step.command==5u || step.command==6u || step.command==7u) {
         uint8_t note=next.note;
         bool modern7=next.tuning && (next.tuning->present&ATARI8_RMT_COMMAND7_AUDCTL);
-        bool dac=step.command==7u && step.parameter==(modern7 ? 0xffu : 0x80u);
+        /* Historical v0 command 7 always replaces the note, including
+         * $80. The DAC sentinel belongs to later/custom driver profiles. */
+        bool dac=step.command==7u && (modern7 ? step.parameter==0xffu :
+            !next.envelope.instrument.legacy_v0 && step.parameter==0x80u);
         if (modern7 && step.command==7u) {
             if (step.parameter<0xfcu) next.audctl=step.parameter;
         }

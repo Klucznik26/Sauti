@@ -233,3 +233,54 @@ mapy i odtwarzania. Binarny SHA-256:
 `d37a50570f891c3b601d67745ff16cbd43f7d9952b219c1745e9a0b931f3e3bb`.
 Muzyka i pliki wykonywalne pozostają poza Git. Cel pięciu rodzin jest
 nadal aktywny.
+
+## Polecenie 7 z parametrem `$80` — 2026-12-21
+
+Szersza macierz efektów ujawniła kolejny rzeczywisty błąd v0. Historyczny
+`rmtplayr.a65` w wersji `0.20030203` zawsze zapisuje parametr polecenia 7
+jako nową nutę. Dotyczy to również `$80`, który przechodzi przez zwykłą
+obsługę nut spoza zakresu. Sauti błędnie używało w tym miejscu późniejszej
+konwencji DAC: dawało słyszalny sygnał i pozostawiało poprzednią nutę.
+
+Poprawka ogranicza rozpoznawanie domyślnego znacznika DAC `$80` do
+instrumentów innych niż historyczne v0. Zachowuje domyślne zachowanie v1
+oraz jawny profil `ATARI8_RMT_COMMAND7_AUDCTL` ze znacznikiem `$FF`.
+Nie zmienia ABI, wspólnego POKEY ani pozostałych rodzin.
+
+| Weryfikacja poprawki | Wynik i granice dowodu |
+| --- | --- |
+| 1024 własne poprawne moduły v0, po 512 mono/stereo | 262144 identyczne wiersze z oryginalnym playerem; polecenia 0–7, zmienne tabele, obwiednie i tempa |
+| Wszystkie 256 parametrów polecenia 7, mono/stereo | 512 przypadków, 8192 identyczne wiersze; poprzedni kod różni się wyłącznie dla parametru `$80` w obu układach kanałów |
+| Dziesięć nowych stałych przykładów | Parametry 24, 127, 128, 129 i 255, mono/stereo; 640 nowych wierszy. Osiem wcześniejszych przypadków zachowano, łącznie 18 przypadków i 1152 wiersze |
+| Dziesięć autentycznych historycznych modułów | 150000 wierszy nowego kandydata zgodnych z istniejącymi przypiętymi referencjami; nie regenerowano starego wzorca |
+| Regresja v1 | 1937 wejść, 123968 wierszy identycznych ze świeżo zbudowaną bazą; porównanie różnicowe |
+| Własny przypadek `$80`, mono/stereo | Całe 11 s PCM zerowe w PAL/NTSC przy 8/48 kHz; porcjowanie, własność wejścia, seek z checkpointami i od początku, reset, odrzucony seek i TIME/EOF przeszły. Dwa przebiegi starego kodu odrzucone przez warunek ciszy |
+
+Nowe wzorce wykonują niezmieniony historyczny player na przypiętym CPU
+ASAP. Własny ograniczony most kończy się normalnie po żądanej liczbie
+ramek; nie przerywa się tych nowych referencji przez SIGPIPE. Kod Sauti
+zbudowano z ASan/UBSan i wyłączonym LSan. Kompilacja zewnętrznego ASAP
+ma dodatkowo wyłączone `shift-base` z powodu znanego przesunięcia w jego
+konstruktorze sinc. Ta ulga nie dotyczy Sauti.
+
+Pełna samodzielna bramka `sh tests/run_atari8_rmt_tests.sh` zakończyła
+się kodem 0, z ASan/UBSan i wyłączonym LSan. Obejmuje wspólną regresję
+zegarów POKEY i 18 wzorców rejestrów. Dodatkowy warunek zerowego PCM
+sprawdzono osobno na końcowych plikach testów; nie był częścią tej
+uruchomionej wcześniej bramki. Zamrożonych źródeł nie zmieniano w trakcie
+pracy. Końcowe pliki kodu i testów sprawdzono względem obu odebranych kopii.
+
+Wymóg zerowego PCM jest własną niezmienniczą cechą tego wyciszonego
+przykładu, nie niezależnym odbiorem analogowego PCM wszystkich utworów.
+Szeroki test v1 sprawdza brak regresji rejestrów, nie nowy pełny TIME.
+Wyniki nie zamykają faz sprzętowego początku, zmodyfikowanych playerów,
+nieokreślonych payloadów PLR/TUN v2 ani całego celu pięciu rodzin.
+
+Dowody lokalne: `build/rmt-v0-command7-audit/`, w szczególności
+`wide/results.json`, `all-command7/report.json`, `goldens-verified.json`,
+`historical/results.json`, `v1-regression/results.json`,
+`extra-tests-exit.json`, `focused-verified.json`, `gate-terminal.json`,
+`promotion-verified.json`, zamrożone źródła, ślady
+i logi. Pierwotny generator z błędnym numerem instrumentu zachowano
+w `build/rmt-v0-wide-effects-audit/`; jego odrzucenia nie uznano za błąd
+kodeka. Player, muzyka i pliki wykonywalne pozostają poza Git.

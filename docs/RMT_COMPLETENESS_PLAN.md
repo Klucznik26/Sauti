@@ -10,6 +10,12 @@ historyczne i polecenia odtworzenia pomiarów znajdują się w
 Aktualne zestawienie dowodów i ograniczeń zawiera
 [stan pięciu rodzin](ATARI8_AUDIO_STATUS.md).
 
+2026-12-21: poprawiono historyczne polecenie v0 `7/$80`, które błędnie
+wybierało DAC. Nowe niezależne wzorce wszystkich parametrów polecenia 7,
+szersza macierz efektów, regresja v1 i pełna bramka RMT przeszły.
+[Zakres i ograniczenia odbioru](ATARI8_RMT_HISTORICAL_V0.md) zachowują
+otwarte niezależne PCM, profile zmodyfikowanych playerów i payloady v2.
+
 ## Wspólna praca nad pięcioma rodzinami POKEY
 
 Zakres rozszerzony na polecenie użytkownika z 2026-12-08 obejmuje

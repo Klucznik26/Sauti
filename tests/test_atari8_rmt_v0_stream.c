@@ -6,6 +6,8 @@
 #include <string.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
 
+static bool expect_silent;
+
 static void exercise(const uint8_t *input,size_t size,uint32_t rate,bool ntsc)
 {
     const size_t total=(size_t)rate*11u, window=127;
@@ -18,6 +20,7 @@ static void exercise(const uint8_t *input,size_t size,uint32_t rate,bool ntsc)
     CHECK(atari8_rmt_stream_open(&stream,data,size,0,rate,ntsc)==ATARI8_RMT_OK);
     memset(data,0,size); free(data);
     CHECK(atari8_rmt_stream_read(stream,reference,total,&got)==ATARI8_RMT_OK && got==total);
+    if(expect_silent)for(size_t i=0;i<total;++i)CHECK(reference[i][0]==0&&reference[i][1]==0);
     static const unsigned offsets[]={10,3,0,7,10};
     for (unsigned i=0;i<sizeof offsets/sizeof offsets[0];++i) {
         uint64_t target=(uint64_t)rate*offsets[i]+1u;
@@ -60,7 +63,8 @@ static void exercise(const uint8_t *input,size_t size,uint32_t rate,bool ntsc)
 
 int main(int argc,char **argv)
 {
-    CHECK(argc==2);
+    CHECK(argc==2||(argc==3&&!strcmp(argv[2],"--silent")));
+    expect_silent=argc==3;
     FILE *f=fopen(argv[1],"rb"); uint8_t data[256]; size_t size;
     CHECK(f); size=fread(data,1,sizeof data,f); CHECK(size>22 && size<sizeof data && !ferror(f)); CHECK(!fclose(f));
     CHECK(data[13]==0);

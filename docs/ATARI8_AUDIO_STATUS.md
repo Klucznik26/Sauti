@@ -1,3 +1,11 @@
+2026-12-21: [historyczne RMT v0 — polecenie 7/$80](ATARI8_RMT_HISTORICAL_V0.md).
+Usunięto błędne rozpoznawanie DAC zamiast ustawienia nuty. Oryginalny player
+potwierdza 262144 wiersze szerokiej macierzy i 8192 wiersze wszystkich
+parametrów polecenia 7. Zachowano zgodność 150000 wierszy autentycznego v0
+i brak zmian 123968 wierszy v1. Pełna bramka RMT przeszła; osobne testy
+zerowego PCM, seek/reset i EOF odrzucają stary kod. Nie jest to odbiór
+niezależnego analogowego PCM ani ukończenie rodziny.
+
 2026-12-21: [SAP — rozdzielone kontrakty resetu](ATARI8_SAP_RESET_CONTRACT.md).
 Znany wynik 249/252 porównuje działający reset Sauti z referencją zwolnioną
 z Init w cyklu 0. Po rzeczywistym Init własnego programu wszystkie 37 prób
