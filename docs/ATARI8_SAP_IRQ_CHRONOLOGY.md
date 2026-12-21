@@ -103,7 +103,7 @@ sondę kodem 1 z powodu różnic, a fizyczne kodem 0; oba odtwarzają zadane
 okno bez błędu dekodowania. Wynik potwierdzono ponownie w trwałej sondzie
 z ASan/UBSan i jądrem DAC NASM.
 
-Sonda obecnie obsługuje mono SAP-D, wejście 0, istniejący model D z/bez
+Sonda w początkowym odbiorze obsługiwała mono SAP-D, wejście 0, istniejący model D z/bez
 PLAYER i jawne profile `legacy`/`physical`. Odrzuca błędne argumenty,
 inny typ SAP, żądania IRQ innych niż timery oraz puste dowody: brak STIMER
 lub brak włączonego timera. Zasady raportowania nieaktywnego okna
@@ -223,6 +223,90 @@ Pełne TIME tych dziesięciu utworów pozostaje poza tym odbiorem.
 Dowody: `build/sap-slow-irq-followup/` — `matrix.json`, `matrix.csv`,
 `controlled-build.json`, `inventory-report.json`, `controlled-verified.json`,
 `permanent-snapshot.json`, `permanent-verified.json` i odpowiadające logi.
+
+### Kontrakt startu, stereo i podutwory — 2026-12-21
+
+[Specyfikacja SAP autora ASAP](https://asap.sourceforge.net/sap-format.html)
+wymaga przy początku utworu AUDF1–4, AUDC1–4, AUDCTL i IRQEN równych 0
+oraz SKCTL=3. Nie określa faz ukrytych liczników. Reset Sauti spełnia ten
+kontrakt rejestrów; wcześniejszy diagnostyczny prefiks z AUDF=7 nie jest
+realizacją wymaganego stanu początkowego. Nie wprowadzono go do dekodera.
+Sama zgodność po tym prefiksie nie uzasadnia zmiany produkcyjnego resetu.
+
+Opcjonalna sonda `probe_atari8_sap_irq_reference.c` obsługuje teraz stereo
+i wybór podutworu SAP-D. Zachowano wywołanie `INPUT INTERVALS PROFILE`,
+które wybiera wejście 0. Opcjonalny czwarty argument to indeks podutworu
+lub `-1`, oznaczające DEFSONG. Niepoprawny lub nieistniejący indeks daje
+kod 2. Przykład:
+
+```sh
+/tmp/sap-irq-reference /external/stereo.sap 50 physical 1
+/tmp/sap-irq-reference /external/stereo.sap 50 physical -1
+```
+
+Każdy POKEY ma osobny C012294, zapisy, liczniki i kwalifikację punktów od
+własnego pierwszego STIMER+4. Bit 4 adresu wybiera układ w stereo,
+a w mono wszystkie lustra nadal trafiają do pierwszego. Sonda sprawdza
+pełny wymagany początkowy zestaw rejestrów każdego aktywnego układu.
+Żądania IRQ innych niż timery nadal są odrzucane na każdym układzie.
+
+Pole `chips` raportuje wyniki osobno. Top-level `checks` liczy granice
+instrukcji z co najmniej jednym kwalifikowanym układem, a nie sumę jego
+elementów; `status_bad` i `pad_bad` sumują błędy układów. Pierwsze zdarzenia
+zbiorcze są najwcześniejszymi z układów. `cpu_checks` podaje oddzielną
+liczbę porównań wejścia CPU. `song` potwierdza faktycznie wybrany podutwór.
+
+Zgodnie z istniejącym modelem Sauti tylko pierwszy POKEY podaje IRQ do
+CPU (`cpu_irq_source_chip=0`); tak samo działa `ASAP_IsIrq` przypiętej
+wersji ASAP. Pin drugiego układu jest porównywany osobno, bez sztucznego
+łączenia go z wejściem CPU. Przy aktywnej wyłącznie drugiej kości sonda
+sprawdza, że CPU nadal nie dostaje IRQ. Nie jest to dowód okablowania
+każdego możliwego rozszerzenia Atari.
+
+Zaliczenie kodem 0 wymaga IRQ wzorca dla **każdego** układu z włączonymi
+timerami. Jeżeli jeden aktywny timer jeszcze nie zgłosił IRQ, zgodne okno
+zwraca 2 z JSON, nawet jeśli drugi już je zgłosił. Różnice nadal dają 1
+przed odmową z powodu brakującego zbocza. Włączony układ bez własnego
+STIMER lub punktów kontrolnych daje odmowę bez podsumowania.
+
+Własne małe programy 6502 sprawdzają oba układy osobno i razem, lustra
+mono/stereo, częściowo nieaktywne stereo, dwa różne podutwory i DEFSONG,
+nieprawidłowe indeksy oraz nieobsługiwane IRQ drugiego POKEY. Kontrole
+obejmują 30 przypadków zwykłej sondy i 31 z celowo błędnym porównaniem CPU.
+ASan/UBSan przeszedł przy wyłączonym LSan. Dodatkowe mutanty kierujące
+wszystkie zapisy do pierwszego układu, łączące drugie IRQ z CPU lub
+zaliczające stereo po zboczu tylko jednej kości zostały odrzucone.
+Pełna bramka SAP z końcową sondą przeszła ASan/UBSan na zamrożonych
+źródłach (LSan wyłączony), wraz z istniejącymi regresjami PCM, reset/seek,
+podutworów, EOF i odtwarzania śladów RMT/SAP.
+
+Powtórzono poprzednie 140 okien mono: kody i wszystkie wcześniejsze pola
+JSON są identyczne. Ponowiono również oba pełne TIME Digital Trash;
+liczby i wyniki pozostały zgodne z wcześniejszym odbiorem. Następnie
+uwzględniono wszystkie 19 lokalnych SAP-D oznaczonych jako stereo lub
+wieloutworowe (w tym pięć stereo), wszystkie zadeklarowane podutwory
+i wybór `-1`. Wraz z wcześniejszą próbką daje to 88 źródeł, 157 wyborów
+wejścia i 314 okien po 50 interwałów:
+
+| Profil | Kod 0 | Kod 1 | Kod 2 |
+| --- | ---: | ---: | ---: |
+| legacy | 0 | 14 | 143 |
+| physical | 1 | 13 | 143 |
+
+Nowe trzy rozbieżne wybory to wejścia 2/3/4 mono `Sound_in_Stereo.sap`
+(nazwa pliku nie ustala konfiguracji sprzętu). Żaden nowy rzeczywisty
+przypadek stereo nie dał dowodu aktywnego IRQ; jego działanie w sondzie
+potwierdzają na tym etapie własne programy. Odmów nie zaliczono jako
+sukcesów odtwarzania. Korpus i pełne TIME Digital Trash wykonano w O2
+bez sanitizerów; nie są pełnym TIME/PCM pozostałych utworów.
+
+Dowody: `build/sap-stereo-irq-audit/` — `snapshot.json`,
+`startup-contract.json`, `controls-verified.json`, `partial-edge-verified.json`,
+`real-candidates.json`, `real-snapshot.json`, `real-report.json`,
+`full-time-*-exit.json` i odpowiadające źródła oraz logi. Kod produkcyjny
+i domyślne profile pięciu rodzin pozostają bez zmian.
+`sap-gate-exit.json` oraz `verified.json` potwierdzają pełną bramkę,
+zgodność bieżących źródeł i hashów wyników.
 
 ### Pełne okno TIME Digital Trash
 

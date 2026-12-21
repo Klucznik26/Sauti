@@ -1,5 +1,13 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-21: [sonda IRQ obejmuje stereo i podutwory SAP-D](ATARI8_SAP_IRQ_CHRONOLOGY.md#kontrakt-startu-stereo-i-podutwory--2026-12-21).
+Nowa macierz obejmuje osobne POKEY, lustra, wejście IRQ CPU, wybór podutworu,
+DEFSONG i częściowo nieaktywne stereo; ASan/UBSan i kontrole negatywne przeszły.
+314 zimnych okien rzeczywistych wejść zachowuje wszystkie wcześniejsze wyniki
+mono i ujawnia trzy dalsze rozbieżne podutwory. Nowe rzeczywiste stereo nie
+dało aktywnego dowodu IRQ, więc nie uznano go za zweryfikowane. Specyfikacja
+ustala rejestry początku, ale nie fazy; reset produkcyjny pozostał bez zmian.
+
 2026-12-21: [wolne timery po kontrolowanym INIT](ATARI8_SAP_IRQ_CHRONOLOGY.md#wolne-timery-po-kontrolowanym-init--2026-12-21)
 mają trwałą regresję 960 konfiguracji i 9603840 obserwacji IRQST/pinu,
 bez różnic względem C012294; cały zmieniony program porównawczy przeszedł

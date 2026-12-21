@@ -14,47 +14,73 @@
 #include <stdlib.h>
 #include <string.h>
 typedef struct {
-    Atari8Machine *machine;
     ad_pokey reference;
-    uint64_t cycle,first_stimer,writes,checks,status_bad,pad_bad,cpu_bad;
+    uint64_t first_stimer,writes,checks,status_bad,pad_bad;
     uint64_t first_bad,first_reference_irq,first_native_irq;
     unsigned timer_mask;
+} ChipWitness;
+typedef struct {
+    Atari8Machine *machine;
+    ChipWitness chip[2];
+    unsigned chips;
+    uint64_t cycle,checks,cpu_checks,cpu_bad;
     bool unsupported;
 } Witness;
 static void advance(Witness *w,uint64_t cycle)
 {
     if(w->unsupported)return;
     if(cycle<w->cycle||cycle-w->cycle>UINT32_MAX){w->unsupported=true;return;}
-    ad_pokey_advance(&w->reference,(uint32_t)(cycle-w->cycle));w->cycle=cycle;
+    for(unsigned ch=0;ch<w->chips;++ch)
+        ad_pokey_advance(&w->chip[ch].reference,(uint32_t)(cycle-w->cycle));
+    w->cycle=cycle;
 }
 static void write_event(void *context,uint64_t cycle,uint16_t address,uint8_t value)
 {
     Witness *w=context;advance(w,cycle);if(w->unsupported)return;
-    unsigned reg=address&15u;
+    unsigned reg=address&15u,ch=w->chips==2u&&(address&0x10u)?1u:0u;
+    ChipWitness *c=&w->chip[ch];
     /* Preserve raw writes: non-timer sources require their own profile. */
     if(reg==14u&&(value&0xf8u)){w->unsupported=true;return;}
-    ad_pokey_write(&w->reference,reg,value);++w->writes;
-    if(reg==9u&&!w->first_stimer)w->first_stimer=cycle;
-    if(reg==14u)w->timer_mask|=value&7u;
+    ad_pokey_write(&c->reference,reg,value);++c->writes;
+    if(reg==9u&&!c->first_stimer)c->first_stimer=cycle;
+    if(reg==14u)c->timer_mask|=value&7u;
 }
 static void instruction_event(void *context,const Atari8Trace *t)
 {
-    Witness *w=context;advance(w,t->cycle);
-    if(w->unsupported||!w->first_stimer||t->cycle<w->first_stimer+4u)return;
-    uint8_t status;
-    if(!atari8_pokey_read(&w->machine->core.pokey[0],14,&status)){w->unsupported=true;return;}
-    bool irq=ad_pokey_irq_asserted(&w->reference);
-    bool native=atari8_pokey_irq(&w->machine->core.pokey[0]);
-    bool bad_status=((status^ad_pokey_read(&w->reference,R_IRQST))&7u)!=0;
-    bool bad_pad=irq!=native,bad_cpu=irq!=t->irq;
-    ++w->checks;w->status_bad+=bad_status;w->pad_bad+=bad_pad;w->cpu_bad+=bad_cpu;
-    if((bad_status||bad_pad||bad_cpu)&&!w->first_bad)w->first_bad=t->cycle;
-    if(irq&&!w->first_reference_irq)w->first_reference_irq=t->cycle;
-    if(native&&!w->first_native_irq)w->first_native_irq=t->cycle;
+    Witness *w=context;advance(w,t->cycle);if(w->unsupported)return;
+    bool observed=false,base_ready=false;
+    for(unsigned ch=0;ch<w->chips;++ch){
+        ChipWitness *c=&w->chip[ch];
+        if(!c->first_stimer||t->cycle<c->first_stimer+4u)continue;
+        uint8_t status;
+        if(!atari8_pokey_read(&w->machine->core.pokey[ch],14,&status)){w->unsupported=true;return;}
+        bool irq=ad_pokey_irq_asserted(&c->reference);
+        bool native=atari8_pokey_irq(&w->machine->core.pokey[ch]);
+        bool bad_status=((status^ad_pokey_read(&c->reference,R_IRQST))&7u)!=0;
+        bool bad_pad=irq!=native;
+        ++c->checks;c->status_bad+=bad_status;c->pad_bad+=bad_pad;
+        if((bad_status||bad_pad)&&!c->first_bad)c->first_bad=t->cycle;
+        if(irq&&!c->first_reference_irq)c->first_reference_irq=t->cycle;
+        if(native&&!c->first_native_irq)c->first_native_irq=t->cycle;
+        observed=true;if(!ch)base_ready=true;
+    }
+    if(!observed)return;
+    /* The existing stereo machine wires only base POKEY to CPU IRQ.
+     * A secondary-only timer must not assert the CPU input. If base has
+     * enabled timers, require its own STIMER-qualified observations. */
+    if(base_ready||!w->chip[0].timer_mask){
+        bool irq=ad_pokey_irq_asserted(&w->chip[0].reference);
+        bool bad_cpu=irq!=t->irq;
+        ++w->cpu_checks;w->cpu_bad+=bad_cpu;
+        if(bad_cpu&&!w->chip[0].first_bad)w->chip[0].first_bad=t->cycle;
+    }
+    ++w->checks;
 }
+static uint64_t first_nonzero(uint64_t a,uint64_t b)
+{return !a?b:!b?a:a<b?a:b;}
 int main(int argc,char **argv)
 {
-    if(argc!=4||(strcmp(argv[3],"legacy")&&strcmp(argv[3],"physical")))return 2;
+    if((argc!=4&&argc!=5)||(strcmp(argv[3],"legacy")&&strcmp(argv[3],"physical")))return 2;
     char *end;errno=0;unsigned long intervals=strtoul(argv[2],&end,10);
     if(errno||!*argv[2]||*end||argv[2][0]=='-'||!intervals||intervals>100000u)return 2;
     FILE *f=fopen(argv[1],"rb");if(!f)return 2;
@@ -64,33 +90,60 @@ int main(int argc,char **argv)
     bool read_ok=fread(data,1,(size_t)size,f)==(size_t)size;
     if(fclose(f))read_ok=false;
     Atari8SapbInfo info;
-    if(!read_ok||atari8_sapb_parse(data,(size_t)size,&info)!=ATARI8_SAPB_OK||info.type!='D'||info.stereo){free(data);return 2;}
+    if(!read_ok||atari8_sapb_parse(data,(size_t)size,&info)!=ATARI8_SAPB_OK||info.type!='D'){free(data);return 2;}
+    int song=0;
+    if(argc==5){
+        if(!strcmp(argv[4],"-1"))song=-1;
+        else{
+            errno=0;unsigned long selected=strtoul(argv[4],&end,10);
+            if(errno||argv[4][0]<'0'||argv[4][0]>'9'||*end||selected>=info.songs){free(data);return 2;}
+            song=(int)selected;
+        }
+    }
     Atari8Sapb *s=calloc(1,sizeof *s);Witness *w=calloc(1,sizeof *w);
     if(!s||!w){free(s);free(w);free(data);return 2;}
     unsigned flags=info.has_player?ATARI8_TIMING_SERVICE_STACK:0u;
     if(!strcmp(argv[3],"physical"))flags|=ATARI8_TIMING_STIMER;
-    Atari8SapbResult result=atari8_sapb_open_model(s,data,(size_t)size,0,48000,NULL,NULL,info.has_player,flags);
+    Atari8SapbResult result=atari8_sapb_open_model(s,data,(size_t)size,song,48000,NULL,NULL,info.has_player,flags);
     free(data);
     if(result!=ATARI8_SAPB_OK||s->machine.master_cycles){free(s);free(w);return 2;}
-    w->machine=&s->machine;ad_pokey_init(&w->reference,s->machine.pcm.clock_hz,48000);
-    /* Native SAP starts with the documented OS-style SKCTL=3. C012294's
-     * raw constructor holds SKCTL=0; apply the same visible register
-     * baseline at time zero, without copying counters or clock phases. */
-    if(s->machine.core.pokey[0].skctl!=3u){free(s);free(w);return 2;}
-    ad_pokey_write(&w->reference,W_SKCTL,3u);
+    w->machine=&s->machine;w->chips=info.stereo?2u:1u;
+    for(unsigned ch=0;ch<w->chips;++ch){
+        ad_pokey_init(&w->chip[ch].reference,s->machine.pcm.clock_hz,48000);
+        /* SAP visible register baseline; no counter/phase injection. */
+        Atari8Pokey *p=&s->machine.core.pokey[ch];
+        if(p->skctl!=3u||p->audctl||p->irq_enable){free(s);free(w);return 2;}
+        for(unsigned v=0;v<4;++v)if(p->audf[v]||p->audc[v]){free(s);free(w);return 2;}
+        ad_pokey_write(&w->chip[ch].reference,W_SKCTL,3u);
+    }
     s->machine.observe_instruction=instruction_event;s->machine.observe_pokey_write=write_event;s->machine.observer_context=w;
     for(unsigned long i=0;i<intervals;++i){
         result=atari8_sapb_interval(s);
         if(result!=ATARI8_SAPB_OK||w->unsupported)break;
     }
-    if(result!=ATARI8_SAPB_OK||w->unsupported||!w->checks||!w->timer_mask||!w->first_stimer){
-        fprintf(stderr,"Invalid witness: SAP=%u unsupported=%u checks=%" PRIu64 " mask=%u STIMER=%" PRIu64 "\n",(unsigned)result,(unsigned)w->unsupported,w->checks,w->timer_mask,w->first_stimer);
+    unsigned timer_mask=0;uint64_t writes=0,stimer=0,first_bad=0,first_reference=0,first_native=0,status_bad=0,pad_bad=0;
+    bool incomplete=false,missing_edge=false;
+    for(unsigned ch=0;ch<w->chips;++ch){
+        ChipWitness *c=&w->chip[ch];timer_mask|=c->timer_mask;writes+=c->writes;
+        stimer=first_nonzero(stimer,c->first_stimer);first_bad=first_nonzero(first_bad,c->first_bad);
+        first_reference=first_nonzero(first_reference,c->first_reference_irq);first_native=first_nonzero(first_native,c->first_native_irq);
+        status_bad+=c->status_bad;pad_bad+=c->pad_bad;
+        if(c->timer_mask&&(!c->first_stimer||!c->checks))incomplete=true;
+        if(c->timer_mask&&!c->first_reference_irq)missing_edge=true;
+    }
+    if(result!=ATARI8_SAPB_OK||w->unsupported||incomplete||!w->checks||!timer_mask||!stimer){
+        fprintf(stderr,"Invalid witness: SAP=%u unsupported=%u checks=%" PRIu64 " mask=%u STIMER=%" PRIu64 "\n",(unsigned)result,(unsigned)w->unsupported,w->checks,timer_mask,stimer);
         free(s);free(w);return 2;
     }
-    printf("{\"profile\":\"%s\",\"intervals\":%lu,\"clock_hz\":%u,\"master_cycles\":%" PRIu64 ",\"pcm_frames\":%" PRIu64 ",\"checks\":%" PRIu64 ",\"writes\":%" PRIu64 ",\"first_stimer\":%" PRIu64 ",\"first_bad\":%" PRIu64 ",\"first_reference_irq_boundary\":%" PRIu64 ",\"first_native_irq_boundary\":%" PRIu64 ",\"reference_irq_observed\":%s,\"native_irq_observed\":%s,\"status_bad\":%" PRIu64 ",\"pad_bad\":%" PRIu64 ",\"cpu_bad\":%" PRIu64 ",\"enabled_timer_mask\":%u}\n",
-        argv[3],intervals,s->machine.pcm.clock_hz,s->machine.master_cycles,s->machine.frames,w->checks,w->writes,w->first_stimer,w->first_bad,w->first_reference_irq,w->first_native_irq,w->first_reference_irq?"true":"false",w->first_native_irq?"true":"false",w->status_bad,w->pad_bad,w->cpu_bad,w->timer_mask);
-    bool bad=w->status_bad||w->pad_bad||w->cpu_bad;
-    int verdict=bad?1:w->first_reference_irq?0:2;
-    if(verdict==2)fputs("Unverified active IRQ: no reference edge in observed window\n",stderr);
+    printf("{\"profile\":\"%s\",\"intervals\":%lu,\"song\":%u,\"clock_hz\":%u,\"master_cycles\":%" PRIu64 ",\"pcm_frames\":%" PRIu64 ",\"checks\":%" PRIu64 ",\"writes\":%" PRIu64 ",\"first_stimer\":%" PRIu64 ",\"first_bad\":%" PRIu64 ",\"first_reference_irq_boundary\":%" PRIu64 ",\"first_native_irq_boundary\":%" PRIu64 ",\"reference_irq_observed\":%s,\"native_irq_observed\":%s,\"status_bad\":%" PRIu64 ",\"pad_bad\":%" PRIu64 ",\"cpu_bad\":%" PRIu64 ",\"enabled_timer_mask\":%u,\"cpu_checks\":%" PRIu64 ",\"cpu_irq_source_chip\":0,\"chips\":[",
+        argv[3],intervals,s->selected_song,s->machine.pcm.clock_hz,s->machine.master_cycles,s->machine.frames,w->checks,writes,stimer,first_bad,first_reference,first_native,first_reference?"true":"false",first_native?"true":"false",status_bad,pad_bad,w->cpu_bad,timer_mask,w->cpu_checks);
+    for(unsigned ch=0;ch<w->chips;++ch){
+        ChipWitness *c=&w->chip[ch];
+        printf("%s{\"index\":%u,\"writes\":%" PRIu64 ",\"checks\":%" PRIu64 ",\"first_stimer\":%" PRIu64 ",\"first_bad\":%" PRIu64 ",\"first_reference_irq_boundary\":%" PRIu64 ",\"first_native_irq_boundary\":%" PRIu64 ",\"status_bad\":%" PRIu64 ",\"pad_bad\":%" PRIu64 ",\"enabled_timer_mask\":%u}",ch?",":"",ch,c->writes,c->checks,c->first_stimer,c->first_bad,c->first_reference_irq,c->first_native_irq,c->status_bad,c->pad_bad,c->timer_mask);
+    }
+    puts("]}");
+    bool bad=status_bad||pad_bad||w->cpu_bad;
+    int verdict=bad?1:missing_edge?2:0;
+    if(verdict==2)fputs("Unverified active IRQ: an enabled chip has no reference edge in observed window\n",stderr);
     free(s);free(w);return fflush(stdout)==EOF||ferror(stdout)?2:verdict;
 }
