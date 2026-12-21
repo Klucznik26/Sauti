@@ -1,0 +1,90 @@
+# RMT v1: niezależna macierz instrumentów i efektów
+
+2026-12-21. Nowe porównanie własnych poprawnych modułów z oryginalnym
+playerem przypiętego ASAP. Nie zmieniono kodu dekodera, strojenia, POKEY,
+ABI ani jąder NASM. Dotychczasowy szeroki test v1 był porównaniem dwóch
+wersji Sauti; poniższy wynik wykorzystuje niezależne wykonanie playera.
+
+## Zakres danych i wynik
+
+Wszystkie przypadki są PAL, instrument speed 1, jawna linia początkowa 0
+i domyślne strojenie Sauti; tempo sekwencji wynosi 1, 2 lub 4.
+Generator i ziarna są zapisane w
+`tests/rmt_v1_instrument_fixture.py`. Żadnego przypadku nie odrzucono
+z macierzy z powodu różnicy wyniku.
+
+| Macierz | Moduły | Wiersze na moduł | Zgodne wiersze |
+| --- | ---: | ---: | ---: |
+| Jeden instrument, 1–8 wpisów tabeli i 1–8 kroków obwiedni, mono/stereo | 1024 | 256 | 262144 |
+| Wszystkie 4/8 kanałów aktywne, 1–8 instrumentów i osobne ścieżki | 512 | 256 | 131072 |
+| Tabele 240–243 wpisy, obwiednie przy `$FC/$FD/$FE/$FF`, mono/stereo | 256 | 1024 | 262144 |
+| Łącznie | **1792** | — | **655360** |
+
+W każdej macierzy połowa modułów jest mono, połowa stereo. Porównano
+pełne dziewięć rejestrów każdego chipa w każdym wierszu, bez przesunięcia,
+doboru fazy, zmiany strojenia lub usuwania zdarzeń. Dane obejmują polecenia
+0–7, wszystkie kody zniekształcenia, filter/portamento, cztery tryby tabeli,
+AUDCTL, slide/minimum głośności, opóźnienie, vibrato i frequency shift.
+Sekwencja powtarza własną linię; nie jest to korpus rzeczywistych nagrań.
+
+Przy końcu obwiedni `$FD–$FF` indeks może przejść przez 0 i czytać
+nagłówek instrumentu. Dla `$FE/$FF` również sam trójbajtowy krok przecina
+granicę 256 bajtów. Nowy test wykonuje te przypadki, zamiast sprawdzać
+wyłącznie strukturę pliku lub pojedynczy krok kursora.
+
+## Player a analiza metadanych ASAP
+
+Pierwsze 168 przypadków sprawdzono także bezpośrednio jako RMT. Przy
+przypadku 168 referencja odmówiła przed generowaniem: jej analiza
+audibility zwróciła zero ramek instrumentu i zero wykrytych podutworów.
+Osobny pomiar potwierdził poprawny nagłówek RMT i odmowę `ASAPInfo_Load`.
+Natywny odczyt tego przypadku przechodzi i pozostaje wyciszony.
+Nie uznano odmowy metadanych za błąd natywnego odtwarzania ani zgodność.
+
+Końcowy most najpierw eksportuje dwa stałe profile SAP — mono/stereo —
+przez `ASAPWriter_WriteSap` z tego samego przypiętego, niezmienionego
+ASAP. Dla każdego przypadku zastępuje wyłącznie segment modułu `$4000`.
+Player, jego tablice i kod INIT/PLAY pozostają niezmienione. Dzięki temu
+własne ciche dane są wykonywane bez ponownego odgadywania długości RMT.
+Pierwsze 168 wyników surowego RMT zachowuje zgodność z tą ścieżką SAP.
+
+Referencja kończy normalnie po żądanej liczbie ramek. Nie używa SIGPIPE,
+modyfikacji CPU, dopasowanych tabel ani korekty zegara. Piny C/H są
+identyczne z [pozostałymi próbami ASAP](ATARI8_MPT_DISPATCH_ADMISSIONS.md).
+Zewnętrzne źródła i player nie są dołączane do Sauti.
+
+## Czułość testu i uruchomienie
+
+Rzeczywista izolowana mutacja pomija zawijanie indeksu w
+`atari8_rmt_envelope_next`. Zostaje odrzucona we wszystkich **192**
+przypadkach `$FD–$FF`; **64** kontrole `$FC` zachowują zgodność.
+To błąd porównania rejestrów, bez błędu sanitizera. Nie zmienia się danych
+referencji ani oczekiwanych wyników. Oryginalny kod produkcyjny pozostał
+bez zmian.
+
+```sh
+ASAN_OPTIONS=detect_leaks=0 python3 tests/probe_atari8_rmt_instrument_matrix.py \
+  /katalog/przypietego/asap build/nowa-macierz-instrumentow
+```
+
+Opcja `--matrix single|multi|wrap` wybiera całą konkretną macierz;
+`--native` przyjmuje jawny program sondy, m.in. dla kontroli negatywnych.
+Bez niej narzędzie buduje świeżą natywną sondę i przypina jej źródła.
+Zawsze zapisuje wygenerowane moduły/SAP, oba ślady, stderr i kody wyjścia;
+każda różnica daje kod 1. Katalog wyników musi być nowy.
+
+Opcjonalna gałąź bramki RMT używa `RMT_ASAP_SOURCE_DIR` i już zbudowanej
+sondy rejestrów. Samodzielny pełny pomiar oraz ta nowa ścieżka przechodzą.
+Sprawdzono składnię skryptu; pozostałych niezmienionych testów całej bramki
+RMT nie powtarzano. Natywne C ma ASan/UBSan, LSan wyłączony. Wyłącznie
+zewnętrzny ASAP ma znany wyjątek `shift-base` dla konstruktora sinc.
+
+Dowody lokalne: `build/rmt-v1-wide-instrument-audit/`, `final/`, `negative/`,
+`integration/`, `metadata-diagnostic.json` i `verified.json`. Pierwotne
+surowe odmowy oraz wcześniejsze pomiary zachowano osobno. Generator
+końcowy odtwarza bajtowo wszystkie 1792 wcześniej sprawdzone moduły.
+
+Wynik dotyczy logicznych rejestrów jednego profilu przy granicach ramek.
+Nie dowodzi chwil zapisów wewnątrz ramki, niezależnej zgodności PCM,
+NTSC, innych instrument speed, zmodyfikowanych playerów, podutworów,
+naturalnych końców ani payloadów PLR/TUN v2. Pełny cel pozostaje otwarty.

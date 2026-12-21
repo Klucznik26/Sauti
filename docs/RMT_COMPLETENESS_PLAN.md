@@ -16,6 +16,12 @@ szersza macierz efektów, regresja v1 i pełna bramka RMT przeszły.
 [Zakres i ograniczenia odbioru](ATARI8_RMT_HISTORICAL_V0.md) zachowują
 otwarte niezależne PCM, profile zmodyfikowanych playerów i payloady v2.
 
+2026-12-21: [niezależna macierz instrumentów v1](ATARI8_RMT_INSTRUMENT_MATRIX.md)
+uzgadnia 1792 własne moduły i 655360 logicznych wierszy z oryginalnym
+playerem ASAP: wiele instrumentów, wszystkie kanały oraz granice indeksów
+obwiedni `$FC–$FF`. To osobny dowód PAL/instrument speed 1, bez zamykania
+pełnego czasowania, PCM i pozostałych profili.
+
 ## Wspólna praca nad pięcioma rodzinami POKEY
 
 Zakres rozszerzony na polecenie użytkownika z 2026-12-08 obejmuje

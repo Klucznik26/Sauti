@@ -1,3 +1,11 @@
+2026-12-21: [RMT v1 — macierz instrumentów i efektów](ATARI8_RMT_INSTRUMENT_MATRIX.md).
+1792 własne moduły, 655360 logicznych wierszy zgodnych z oryginalnym
+playerem ASAP: wiele instrumentów, wszystkie kanały, obwiednie `$FC–$FF`.
+Rzeczywista mutacja bez zawijania indeksu odrzucona w 192 przypadkach,
+64 kontrole bez zmiany. Samodzielny test i nowa opcjonalna gałąź bramki
+przeszły. Bez zmian dekodera; PAL/instrument speed 1, bez odbioru
+wewnątrzramkowych chwil zapisu, PCM, innych playerów lub całej rodziny.
+
 2026-12-21: [SAP — handlery timerów, stos i RTI](ATARI8_SAP_TIMER_HANDLERS.md).
 208 własnych programów: 156 handlerów i 52 kontrole drugiego POKEY.
 Przeszły niezależne wyniki oryginalnego CPU ASAP, IRQ z C012294 oraz

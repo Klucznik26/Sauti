@@ -403,4 +403,8 @@ if [ -n "${RMT_ASAPSCAN:-}" ]; then
         fi
     fi
 fi
+if [ -n "${RMT_ASAP_SOURCE_DIR:-}" ]; then
+    instrument_matrix_root=$(mktemp -d "$out/instrument-matrix-XXXXXX")
+    "$PYTHON" tests/probe_atari8_rmt_instrument_matrix.py "$RMT_ASAP_SOURCE_DIR" "$instrument_matrix_root/results" --native "$out/registers"
+fi
 printf '%s\n' 'PASS: self-contained RMT regression suite'
