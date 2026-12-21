@@ -119,5 +119,7 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_sap_irq_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" $common -lm -o "$out/irq-reference"
     "$PYTHON" tests/check_atari8_sap_irq_reference.py "$out/irq-reference"
+    cold_irq_root=$(mktemp -d "$out/irq-cold-XXXXXX")
+    "$PYTHON" tests/check_atari8_sap_cold_irq_reference.py "$out/irq-reference" "$cold_irq_root/results"
 fi
 printf '%s\n' 'PASS: self-contained SAP regression suite'

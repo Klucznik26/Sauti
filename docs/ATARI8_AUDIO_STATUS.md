@@ -1,3 +1,11 @@
+2026-12-21: [SAP — rozdzielone kontrakty resetu](ATARI8_SAP_RESET_CONTRACT.md).
+Znany wynik 249/252 porównuje działający reset Sauti z referencją zwolnioną
+z Init w cyklu 0. Po rzeczywistym Init własnego programu wszystkie 37 prób
+zgadza się w 403018 obserwacjach IRQST/pinu/wejścia CPU. Zimne próby:
+34 różnice i 4 zgodności pozostają diagnostyczne. Nowa macierz wykrywa
+cofnięcie zwykłego SAP do legacy. Kod produkcji i fazy resetu bez zmian;
+fizycznego zimnego startu oraz PCM nie zaliczono.
+
 2026-12-21: [niezależna granica STOP MD1/MD2](ATARI8_MPT_STOP_REFERENCE.md).
 Trzy własne aktywne profile dochodzą do tego samego zewnętrznego RTS co
 oryginalny CPU ASAP: zgodne PC/A/X/Y/P/SP, tryb, liczba PLAY i cel RTS.

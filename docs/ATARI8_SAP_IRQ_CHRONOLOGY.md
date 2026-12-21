@@ -460,3 +460,15 @@ Dowody: `build/sap-normal-push-irq-audit/`: pierwsza porażka i jej migawka;
 `positive.jsonl` (54 wiersze), `negative.jsonl`, pełne logi,
 `verified.json` i `promotion.json`. Referencja oraz binaria są poza Git.
 Nie jest to niezależny wzorzec PCM ani pełny model sprzętowego startu.
+
+
+### Rozdzielenie początków bez Init i po Init — 2026-12-21
+
+[Nowa diagnoza resetu](ATARI8_SAP_RESET_CONTRACT.md) zachowuje wynik
+249/252 i ujawnia dwa różne początkowe kontrakty zegara. Własny program
+z SKCTL=0/hold/SKCTL=3 uzgadnia 37 konfiguracji, 403018 granic IRQ.
+Zimne 38 przypadków pozostaje diagnostyką (34 różnice), bez wstrzykiwania
+faz lub zastępowania realnych utworów danymi z dodanym prefiksem.
+Kontrola dawnego wyboru legacy w zwykłym SAP odrzuca jeden kwalifikowany
+przypadek: 308/283. Nie zmieniono rdzenia; niezależny fizyczny power-up
+oraz zgodność całego PCM nadal pozostają otwarte.
