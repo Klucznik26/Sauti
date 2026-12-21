@@ -22,6 +22,14 @@ playerem ASAP: wiele instrumentów, wszystkie kanały oraz granice indeksów
 obwiedni `$FC–$FF`. To osobny dowód PAL/instrument speed 1, bez zamykania
 pełnego czasowania, PCM i pozostałych profili.
 
+2026-12-21: [macierz SDK instrumentów v1](ATARI8_RMT_INSTRUMENT_SDK.md)
+sprawdza wszystkie 1792 moduły przez 500 ms i 48 przez 11 s w trzech
+natywnych wyborach wejścia. Pełne PCM NASM/C, porcjowanie, reset, seek,
+rollback i jawny EOF przeszły. Nie zamyka to niezależnego PCM: osobna
+referencja ujawniła 81 różnic obecności sygnału i dalszą pracę nad INIT
+oraz przełączaniem wolnych liczników POKEY. Naturalne końce i podutwory
+pozostają oddzielnymi wymaganiami.
+
 ## Wspólna praca nad pięcioma rodzinami POKEY
 
 Zakres rozszerzony na polecenie użytkownika z 2026-12-08 obejmuje

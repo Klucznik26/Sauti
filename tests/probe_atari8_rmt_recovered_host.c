@@ -8,6 +8,17 @@
 #include <string.h>
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
 extern const maktabasauti_codec_t maktabasauti_rmt_desc;
+/* Optional baseline export for byte-for-byte backend comparisons. The
+ * caller supplies a fresh directory; never replace an earlier receipt. */
+static void save_pcm(const char *directory,int song,const int16_t *pcm,size_t samples)
+{
+    if(!directory)return;
+    char path[4096];int length=snprintf(path,sizeof path,"%s/entry-%d.s16",directory,song);
+    CHECK(length>0&&(size_t)length<sizeof path);
+    FILE *file=fopen(path,"wbx");CHECK(file);
+    if(samples)CHECK(fwrite(pcm,sizeof *pcm,samples,file)==samples);
+    CHECK(!fclose(file));
+}
 static maktabasauti_decoder_t *open_song(const maktabasauti_registry_t *registry,
     const uint8_t *data,size_t size,const char *selection,const char *line,
     const char *policy,const char *duration)
@@ -22,6 +33,8 @@ static maktabasauti_decoder_t *open_song(const maktabasauti_registry_t *registry
 }
 int main(int argc,char **argv)
 {
+    const char *pcm_directory=NULL;
+    if(argc>3&&!strcmp(argv[1],"--pcm-output")){pcm_directory=argv[2];argv+=2;argc-=2;}
     bool prefix=argc>1&&!strcmp(argv[1],"--prefix");if(prefix){++argv;--argc;}
     bool list=argc>1&&!strcmp(argv[1],"--list");if(list){++argv;--argc;}
     bool per_entry=argc>1&&!strcmp(argv[1],"--per-entry-duration");if(per_entry){++argv;--argc;}
@@ -68,6 +81,7 @@ int main(int argc,char **argv)
         CHECK(maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK&&info.channels<=2&&info.total_frames==total);
         CHECK(info.channels&&total<=SIZE_MAX/(info.channels*sizeof(int16_t)));
         if(!total){
+            save_pcm(pcm_directory,song,NULL,0);
             int16_t pcm[2];maktabasauti_decoder_t *empty[]={d,ref,explicit_auto};
             for(unsigned k=0;k<3;++k){
                 CHECK(maktabasauti_decoder_read(empty[k],pcm,1,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_EOF&&!n);
@@ -88,6 +102,7 @@ int main(int argc,char **argv)
         while(used<total){size_t want=total-used;if(want>37)want=37;
             CHECK(maktabasauti_decoder_read(d,actual+used*info.channels,want,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK&&n==want);used+=n;}
         CHECK(!memcmp(expected,actual,total*info.channels*sizeof *actual));
+        save_pcm(pcm_directory,song,expected,total*info.channels);
         used=0;
         while(used<total){size_t want=total-used;if(want>4096)want=4096;
             CHECK(maktabasauti_decoder_read(explicit_auto,actual+used*info.channels,want,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK&&n==want);used+=n;}

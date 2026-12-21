@@ -1,3 +1,11 @@
+2026-12-21: [RMT v1 — PCM i cykl życia SDK](ATARI8_RMT_INSTRUMENT_SDK.md).
+1792 moduły przez 500 ms oraz 48 prób po 11 s: trzy natywne ścieżki
+wyboru wejścia, PCM/chunks/reset/seek/rollback i jawny EOF; pełne bajty
+NASM i portable zgodne. 11392000 ramek na ścieżkę backendu/wyboru.
+Kontrola zmienionego bajtu PCM odrzucona. Bez zmian dekodera.
+Niezależne PCM pozostaje otwarte: 81 różnic obecności sygnału względem
+ASAP; diagnoza INIT i wspólnego POKEY nie jest odbiorem tych różnic.
+
 2026-12-21: [RMT v1 — macierz instrumentów i efektów](ATARI8_RMT_INSTRUMENT_MATRIX.md).
 1792 własne moduły, 655360 logicznych wierszy zgodnych z oryginalnym
 playerem ASAP: wiele instrumentów, wszystkie kanały, obwiednie `$FC–$FF`.
