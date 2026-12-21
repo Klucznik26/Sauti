@@ -177,3 +177,15 @@ Dowody: `build/md1-reserved-implementation/full-time-md1/`,
 `build/md2-weighted-time-audit/full-time-md2/`, `exit.json`,
 `full-time-verified.json`, `verify-full-time-both.py`. Logi, oryginalne
 potwierdzenia kodu 1 i dwa błędy konwersji pozostają zachowane.
+
+## LZSS: domknięty zestaw ośmiu wejść — 2026-12-21
+
+[Uzupełnienie Dimos/Perplexity](ATARI8_LZSS_V48_CORPUS.md#uzupełnienie-dwóch-źródeł-na-ważonym-dac--2026-12-21)
+dodało pełne TIME dwóch brakujących wejść na aktualnym NASM DAC:
+32 strumienie, 80 adapterów i 1636520 ramek SDK, wszystkie zgodne
+z kanonicznym SAP-R. C012294 dodatkowo uzgodnił pełne 9069840 zegarów
+obu zrzutów po kontrolowanym początku. Z zachowanym przebiegiem sześciu
+źródeł daje to 128 strumieni, 320 adapterów i 53191240 ramek ważonego PCM.
+Nie zmieniono źródeł dekodera; nowe przebiegi są O2 bez sanitizerów.
+Ograniczenia zrzutu raz na klatkę i niezależnej analogowej zgodności
+pozostają otwarte.

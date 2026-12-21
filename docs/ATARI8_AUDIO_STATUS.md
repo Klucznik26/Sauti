@@ -1,3 +1,11 @@
+2026-12-21: [LZSS na ważonym DAC obejmuje osiem źródeł](ATARI8_LZSS_V48_CORPUS.md#uzupełnienie-dwóch-źródeł-na-ważonym-dac--2026-12-21).
+Dimos / 2 i Perplexity / 3 uzupełniły sześć wcześniej odebranych wejść:
+nowe 32 strumienie, 80 adapterów, 1636520 ramek PCM. Łącznie oba odbiory:
+128 strumieni, 320 adapterów, 53191240 ramek. Nowe zrzuty uzgodniły też
+9069840 zegarów z C012294 po kontrolowanym początku. To pełne okna
+zrzutów przy 8 kHz, bez zmian dekodera i bez niezależnej analogowej
+zgodności lub odtworzenia zmian oryginalnego SAP wewnątrz klatki.
+
 2026-12-21: [niezależna obserwacja zwykłego SAP push](ATARI8_SAP_IRQ_CHRONOLOGY.md#niezależna-obserwacja-zwykłego-push-po-wdrożeniu-stimer--2026-12-21).
 Nowy profil sondy wywołuje zwykłe API bez wymuszania STIMER: 9 aktywnych
 przypadków zgadza się z C012294, 2 pozostają odmowami, 1 zachowuje znaną

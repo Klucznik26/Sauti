@@ -1,7 +1,8 @@
 # LZSS POKEY — pełny odbiór sześciu wejść na v48
 
 Stan: 2026-12-20. Zakończono porównanie opublikowanych rdzeni POKEY
-v39 i v48: wszystkie 96 strumieni i 192 przebiegi hosta przeszły.
+v39 i v48: wszystkie 96 strumieni i 192 wywołania programu hosta
+(po 96 na rdzeń, po 240 przebiegów adapterów) przeszły.
 Nie zmieniono kodu dekodera ani ABI. Cały cel pięciu rodzin pozostaje otwarty.
 
 ## Korpus i adaptery
@@ -79,3 +80,43 @@ osobno w `preparation-initial-failure.json`.
 Niezależna diagnoza: `build/pokey-real-clock-audit/lzss-sapr-full/`,
 `source-snapshot.json`, `report.json`, `verified-evidence.json` oraz logi
 sześciu wejść. Muzyka, obce źródła i PCM pozostają poza repozytorium.
+
+## Uzupełnienie dwóch źródeł na ważonym DAC — 2026-12-21
+
+Po zmianie DAC sześć powyższych źródeł miało osobny pełny odbiór:
+96 strumieni, 240 adapterów, 51554720 ramek. Nie obejmował on dwóch
+pozostałych źródeł z historycznego zestawu ośmiu. Teraz tę lukę uzupełniono
+nową ekstrakcją całych zaokrąglonych TIME, bez ponawiania sześciu już
+odebranych wejść i bez skracania nowych przebiegów.
+
+| Źródło / wejście | Wiersze | PCM na adapter, PAL/8 kHz | Adaptery | Ramki łącznie |
+| --- | ---: | ---: | ---: | ---: |
+| Dimos Quest Ingame / 2 | 96 | 15402 | 40 | 616080 |
+| Perplexity / 3 | 159 | 25511 | 40 | 1020440 |
+
+Każde źródło ponownie skompresowano przypiętym oryginalnym `lzss-sap`:
+8/12/16 i 10+6 minimum 3, current/legacy, normal/exact. Wszystkie **32
+strumienie i 80 przebiegów adapterów** przeszły sprawdzenie rejestrów,
+pełnego PCM względem kanonicznego SAP-R, seek do końcówki, reset, EOF
+i bilansu alokacji. Sondę SDK skompilowano z aktualnych zamrożonych źródeł
+oraz aktualnymi jądrami NASM DAC/match. To O2 bez sanitizerów; istniejących
+samodzielnych bramek nie powtarzano dla samych nowych danych testowych.
+
+Osobno dwa całe kanoniczne zrzuty przeszły niezależny C012294: **2295
+zapisów i 9069840 zegarów bez różnic** surowych wyjść, zatrzasków filtrów
+i poziomu cyfrowego. Użyto niezmienionej sondy z normalnym limitem 10 mln
+zegarów i jej jawnym kontrolowanym prefiksem, bez dopasowania fazy.
+IRQ pozostaje wyłączony, więc nie jest to dowód aktywnych przerwań.
+
+Łącznie z zachowanym odbiorem sześciu źródeł ważony DAC ma teraz dowód
+**8 źródeł, 128 strumieni, 320 adapterów i 53191240 ramek** pierwszego
+odczytu. Jest to jawna suma dwóch osobnych przebiegów; stary raport
+sześciu źródeł nie został zmieniony. Wynik nie dowodzi analogowego PCM,
+zmian wewnątrz klatki oryginalnego SAP ani rzeczywistej fazy startowej.
+
+Dowody: `build/lzss-two-source-weighted-audit/`: `snapshot.json`,
+`report.json`, pełne skompresowane strumienie, sprawdzone PCM i logi,
+`digital/report.json`, `verify.py` i `verified.json`. Weryfikator ponownie
+odczytuje wszystkie nowe strumienie, PCM, logi i hashe; składnik sześciu
+źródeł ma osobny, niezmieniony raport w
+`build/pokey-dac-implementation/real-lzss/`. Muzyka i obcy kod są poza Git.
