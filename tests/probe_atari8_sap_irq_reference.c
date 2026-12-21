@@ -80,7 +80,7 @@ static uint64_t first_nonzero(uint64_t a,uint64_t b)
 {return !a?b:!b?a:a<b?a:b;}
 int main(int argc,char **argv)
 {
-    if((argc!=4&&argc!=5)||(strcmp(argv[3],"legacy")&&strcmp(argv[3],"physical")))return 2;
+    if((argc!=4&&argc!=5)||(strcmp(argv[3],"legacy")&&strcmp(argv[3],"physical")&&strcmp(argv[3],"normal-push")))return 2;
     char *end;errno=0;unsigned long intervals=strtoul(argv[2],&end,10);
     if(errno||!*argv[2]||*end||argv[2][0]=='-'||!intervals||intervals>100000u)return 2;
     FILE *f=fopen(argv[1],"rb");if(!f)return 2;
@@ -104,7 +104,12 @@ int main(int argc,char **argv)
     if(!s||!w){free(s);free(w);free(data);return 2;}
     unsigned flags=info.has_player?ATARI8_TIMING_SERVICE_STACK:0u;
     if(!strcmp(argv[3],"physical"))flags|=ATARI8_TIMING_STIMER;
-    Atari8SapbResult result=atari8_sapb_open_model(s,data,(size_t)size,song,48000,NULL,NULL,info.has_player,flags);
+    /* Observe the ordinary push API without selecting diagnostic flags.
+     * D+PLAYER retains that API's explicit frame-restart scheduler; this
+     * option does not claim to select the SDK service-stack model. */
+    Atari8SapbResult result=!strcmp(argv[3],"normal-push") ?
+        atari8_sapb_open_mode(s,data,(size_t)size,song,48000,NULL,NULL,info.has_player) :
+        atari8_sapb_open_model(s,data,(size_t)size,song,48000,NULL,NULL,info.has_player,flags);
     free(data);
     if(result!=ATARI8_SAPB_OK||s->machine.master_cycles){free(s);free(w);return 2;}
     w->machine=&s->machine;w->chips=info.stereo?2u:1u;

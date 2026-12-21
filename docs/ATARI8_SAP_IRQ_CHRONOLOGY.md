@@ -409,3 +409,54 @@ okna Digital Trash oraz 140 wyników korpusu są oddzielnie w
 `sap-gate-exit.json` i `verified.json` potwierdzają końcową bramkę
 oraz zgodność źródeł i hashów wyników.
 Te odbiory dotyczą sondy i obserwacji IRQ, nie zgodności całego PCM.
+
+### Niezależna obserwacja zwykłego push po wdrożeniu STIMER — 2026-12-21
+
+Sonda przyjmuje dodatkowy jawny profil `normal-push`:
+
+```text
+probe INPUT INTERVALS normal-push [SONG]
+```
+
+Wywołuje `atari8_sapb_open_mode` bez ustawiania diagnostycznych flag
+STIMER w sondzie. Dzięki temu obserwuje model wybrany przez zwykły
+odtwarzacz. Dotychczasowe profile `legacy` i `physical` zachowują swoje
+znaczenie. To niskopoziomowy push: dla D+PLAYER używa jawnego istniejącego
+frame-restart, nie deklaruje wyboru publicznego SDK service-stack.
+
+Dwanaście porównań własnych programów D bez PLAYER sprawdza cały wynik
+IRQST, pinu, wejścia IRQ CPU, mapowania chipów i podutworów względem
+jawnego profilu fizycznego oraz niezależnego C012294. Sonda nadal nie
+przekazuje stanu referencji do CPU i nie wstrzykuje faz liczników.
+
+| Wynik zwykłego push | Przypadki | Znaczenie |
+| --- | ---: | --- |
+| Kod 0 | 9 | zgodne obserwowane aktywne IRQ: mono/stereo, drugi chip, lustra, oba chipy i wybór podutworu |
+| Kod 2 | 2 | zachowane odmowy: brak krawędzi oraz brak krawędzi jednego włączonego chipu |
+| Kod 1 | 1 | zachowana różnica zimnego początku: pierwsze IRQ referencji przy 249, natywne przy 252 |
+
+Kod 1 zimnego początku nie jest zaliczeniem zgodności faz. Nowy test
+sprawdza dla niego wyłącznie, że zwykłe API i jawny profil fizyczny
+raportują identyczną, nadal otwartą rozbieżność. Pierwsza wersja nowego
+bloku błędnie wymagała tu kodu 0/2, mimo wcześniejszej jawnej diagnostyki
+0/1; jej nieudany log i źródła pozostały zachowane. Nie zmieniono modelu
+POKEY, aby uzyskać zaliczenie.
+
+Kontrola z dawnym `atari8_sapb.c` i nową sondą wykrywa cofnięcie zwykłego
+push do legacy: w aktywnym przypadku rozchodzą się IRQST, pin i IRQ CPU.
+Pełny sprawdzian narzędzia obejmuje 54 wywołania, w tym dotychczasowe
+próby błędnych i nieaktywnych wejść. Przeszedł z ASan/UBSan i wyłączonym
+LSan; oczekiwana kontrola negatywna zakończyła się kodem 1 bez błędu
+sanitizerów. To rozszerzenie narzędzi testowych, bez zmiany dekodera.
+
+Sprawdzian `check_atari8_sap_irq_reference.py` ma opcjonalne
+`--report-jsonl NEW_FILE`. Tworzy wyłącznie nowy plik i zapisuje po każdym
+wywołaniu argumenty, oczekiwany i rzeczywisty kod, stdout oraz stderr,
+przed asercją. Pozostawia więc również rzeczywiste odmowy i błędy,
+zamiast zamieniać je w ogólne zaliczenie.
+
+Dowody: `build/sap-normal-push-irq-audit/`: pierwsza porażka i jej migawka;
+`v2/` — odbiór poprawionego zakresu; `v3/` — `snapshot.json`,
+`positive.jsonl` (54 wiersze), `negative.jsonl`, pełne logi,
+`verified.json` i `promotion.json`. Referencja oraz binaria są poza Git.
+Nie jest to niezależny wzorzec PCM ani pełny model sprzętowego startu.

@@ -16,9 +16,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('probe', type=Path)
     parser.add_argument('--cpu-negative-probe', type=Path)
+    parser.add_argument('--report-jsonl', type=Path, help='new per-invocation evidence file')
     args = parser.parse_args()
     probe = args.probe.resolve(strict=True)
     count = 0
+    report = args.report_jsonl.open('x') if args.report_jsonl else None
     with tempfile.TemporaryDirectory(prefix='sauti-irq-observer-') as name:
         out = Path(name)
 
@@ -71,6 +73,13 @@ def main():
         def run(binary, command, expected):
             nonlocal count
             result = subprocess.run([str(binary), *map(str, command)], capture_output=True, text=True, timeout=30)
+            # Persist the actual verdict before assertions, including known
+            # cold-phase mismatches, inactive windows and failing controls.
+            if report:
+                report.write(json.dumps({'arguments': list(map(str, command)),
+                    'expected_exit': expected, 'exit': result.returncode,
+                    'stdout': result.stdout, 'stderr': result.stderr})+'\n')
+                report.flush()
             assert result.returncode in ((expected,) if isinstance(expected, int) else expected), (command, result.returncode, result.stdout, result.stderr)
             assert 'runtime error:' not in result.stderr and 'AddressSanitizer' not in result.stderr, result.stderr
             count += 1
@@ -125,12 +134,34 @@ def main():
                         [both_songs, 1, 'physical', '+1'], [active, 1, 'physical', 1],
                         [active, 1, 'physical', ''], [active, 1, 'physical', 0, 0]):
             assert not run(probe, command, 2).stdout
+        # These D guests have no PLAYER, so their scheduler is identical.
+        # The normal API must select the physical timer itself, without the
+        # observer forcing model flags. Inactive/missing-edge refusals stay
+        # meaningful rather than being turned into passes.
+        for path, selected in ((active, None), (inactive, None),
+                               (os_baseline, None), (stereo_base, None),
+                               (stereo_second, None), (stereo_mirror, None),
+                               (mono_mirror, None), (stereo_both, None),
+                               (partial, None), (both_songs, 0),
+                               (both_songs, 1), (both_songs, -1)):
+            suffix = [] if selected is None else [selected]
+            # Preserve the already documented cold-divider mismatch. This
+            # case verifies routing only; it is not IRQ phase conformance.
+            verdicts = (0, 1) if path == os_baseline else (0, 2)
+            physical = run(probe, [path, 1, 'physical', *suffix], verdicts)
+            normal = run(probe, [path, 1, 'normal-push', *suffix], physical.returncode)
+            expected, actual = json.loads(physical.stdout), json.loads(normal.stdout)
+            assert actual.pop('profile') == 'normal-push'
+            assert expected.pop('profile') == 'physical'
+            assert actual == expected and normal.stderr == physical.stderr
         if args.cpu_negative_probe:
             r = run(args.cpu_negative_probe.resolve(strict=True), [inactive, 1, 'physical'], 1)
             row = json.loads(r.stdout)
             assert not row['reference_irq_observed'] and not row['native_irq_observed']
             assert row['status_bad'] == row['pad_bad'] == 0 and row['cpu_bad'] == 1
-    print(f'PASS: SAP IRQ observer: {count} active/inactive/invalid cases; inactive summaries retained, differences precede missing-edge refusal')
+    if report:
+        report.close()
+    print(f'PASS: SAP IRQ observer: {count} active/inactive/invalid cases; normal-push routing checked against explicit physical; cold-phase mismatch retained, inactive summaries retained, differences precede missing-edge refusal')
 
 
 if __name__ == '__main__':

@@ -1,3 +1,10 @@
+2026-12-21: [niezależna obserwacja zwykłego SAP push](ATARI8_SAP_IRQ_CHRONOLOGY.md#niezależna-obserwacja-zwykłego-push-po-wdrożeniu-stimer--2026-12-21).
+Nowy profil sondy wywołuje zwykłe API bez wymuszania STIMER: 9 aktywnych
+przypadków zgadza się z C012294, 2 pozostają odmowami, 1 zachowuje znaną
+trzycyklową różnicę zimnego startu. Kontrola wykrywa cofnięcie zwykłego
+API do starego modelu. Pełne wyniki 54 wywołań zapisano w JSONL; kod
+produkcji nie zmienił się. Nie zaliczono całej zgodności faz ani PCM.
+
 2026-12-21: [dokładny diagnostyczny harmonogram RMT v0](ATARI8_RMT_HISTORICAL_V0.md#oryginalny-czas-zapisów-v0-w-trybie-diagnostycznym--2026-12-21)
 poprawiony na podstawie oryginalnego playera. Wszystkie 2448 zapisów
 mają identyczne czasy, adresy i wartości: trzy autentyczne SAP oraz
