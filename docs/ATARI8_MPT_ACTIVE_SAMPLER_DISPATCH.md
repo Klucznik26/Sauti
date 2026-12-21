@@ -81,6 +81,12 @@ wartości i długości w każdym profilu. D8 zachowuje jednak niezgodność ich
 nie zmienia niezgodnego globalnego wyniku na zgodny i nie jest odbiorem
 pełnego czasowania ani fizycznej poprawności któregokolwiek planera.
 
+Późniejszy [test granic WSYNC](ATARI8_MPT_WSYNC_BOUNDARIES.md) potwierdza
+7296 konfiguracji wykonawcy MD1 wobec ogólnego CPU Sauti i dokładny
+przedział STA 213403–213517 z tej fazy D8. Wyjaśnia, dlaczego dopuszczenie
+przed STA w ASAP nie jest tą samą granicą instrukcji. Nie zmienia powyższej
+niezgodności globalnego śladu ani nie zalicza całego planera lub PCM.
+
 ## Kontrole i powtarzanie
 
 Na obu adresach samplera każdego profilu występuje co najmniej 16 różnych

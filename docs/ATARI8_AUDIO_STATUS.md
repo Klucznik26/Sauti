@@ -1,3 +1,10 @@
+2026-12-21: [MD1 — granice WSYNC przed PLAY](ATARI8_MPT_WSYNC_BOUNDARIES.md).
+7296 konfiguracji fragmentów D8/D15 zgadza się z ogólnym CPU Sauti,
+w NASM i portable. Konkretne STA D8 trwa 213403–213517, obejmując termin
+PLAY 213408; trzy rzeczywiste błędne warianty WSYNC są odrzucane.
+Kod produkcyjny bez zmian. To kontrola granic instrukcji; globalny ślad
+ASAP, pełny dispatcher, sprzętowe IRQ i niezależne PCM pozostają otwarte.
+
 2026-12-21: [SAP — Init, NTSC i stereo](ATARI8_SAP_INIT_LAYOUT_IRQ.md).
 209 własnych prób zgadza się z C012294: 2061926 granic CPU i 2921246
 obserwacji chipów. Obejmuje timery obu POKEY, wyłącznie drugiego układu

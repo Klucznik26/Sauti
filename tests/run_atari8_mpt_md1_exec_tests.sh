@@ -42,6 +42,10 @@ src/decoders/retro/atari8/atari8_pcm.c"
 # Intentional splitting supplies fixed source/object/flag lists.
 "$CC" $flags tests/test_atari8_mpt_md1_exec.c $common src/decoders/retro/atari8/atari8_mpt_md1_clock.c $objects -lm -o "$out/unit"
 "$out/unit"
+"$CC" $flags tests/test_atari8_mpt_md1_wsync_admission.c $common \
+    src/decoders/retro/atari8/atari8_machine.c src/decoders/retro/atari8/atari8_cpu.c \
+    $objects -lm -o "$out/wsync-admission"
+"$out/wsync-admission"
 "$CC" $flags tests/test_atari8_mpt_md1_stack.c $common $objects -lm -o "$out/stack"
 "$out/stack"
 "$CC" $flags tests/test_atari8_mpt_md1_resident.c $common $objects -lm -o "$out/resident"
