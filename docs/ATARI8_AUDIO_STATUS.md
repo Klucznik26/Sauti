@@ -1,5 +1,13 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-21: [sonda IRQ SAP](ATARI8_SAP_IRQ_CHRONOLOGY.md#początek-wzorca-i-klasyfikacja-wyniku--2026-12-21)
+uzgadnia widoczny początkowy SKCTL=3 z C012294 i zachowuje wykryte różnice
+także bez IRQ wzorca. Kontrole negatywne wykrywają obie wcześniejsze luki
+w narzędziu. W 70 SAP-D po 50 interwałów profil fizyczny daje jeden zgodny
+aktywny przypadek, dziesięć rozbieżnych i 59 odmów; to nie pełne TIME korpusu.
+Pełne TIME Digital Trash i krótkie próby ASan/UBSan ponownie potwierdziły
+wcześniejsze liczby. Nie zmieniono produkcyjnego dekodera ani domyślnego STIMER.
+
 2026-12-20: [diagnoza IRQ/STIMER i rzeczywistego CPU SAP](ATARI8_SAP_IRQ_CHRONOLOGY.md)
 rozdziela zachowanie ASAP od niezależnego C012294. Trwała regresja obejmuje
 12 konfiguracji i 5412 obserwacji; pełna samowystarczalna bramka zegara

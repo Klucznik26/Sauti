@@ -1,6 +1,6 @@
 # SAP — chronologia CPU i rozdzielenie modeli IRQ/STIMER
 
-Stan: 2026-12-20, baza produkcyjna `291bf9fe`. Diagnoza zachowuje
+Stan: 2026-12-21, baza produkcyjna `291bf9fe`. Diagnoza zachowuje
 rozbieżności; kod dekoderów i domyślne tryby odtwarzania pozostają bez zmian.
 
 ## Rzeczywisty CPU: czego porównanie chipa jeszcze nie dowodzi
@@ -104,9 +104,10 @@ okno bez błędu dekodowania. Wynik potwierdzono ponownie w trwałej sondzie
 z ASan/UBSan i jądrem DAC NASM.
 
 Sonda obecnie obsługuje mono SAP-D, wejście 0, istniejący model D z/bez
-PLAYER i jawne profile `legacy`/`physical`. Trzynaście kontroli odrzuca
-błędne argumenty, inny typ SAP, żądania IRQ innych niż timery oraz puste
-dowody: brak STIMER, brak włączonego timera lub brak zaobserwowanego IRQ.
+PLAYER i jawne profile `legacy`/`physical`. Odrzuca błędne argumenty,
+inny typ SAP, żądania IRQ innych niż timery oraz puste dowody: brak STIMER
+lub brak włączonego timera. Zasady raportowania nieaktywnego okna
+i poprawkę inicjalizacji wzorca opisuje następna sekcja.
 Kontrola zmieniająca tylko pierwsze porównanie wejścia IRQ CPU daje jeden
 błąd CPU przy zerowych błędach IRQST/pinu, co sprawdza trzeci czujnik.
 
@@ -117,6 +118,59 @@ NTSC i zgodność PCM pozostają osobne.
 Wskazuje konkretną lukę domyślnego profilu dla tego okna i zgodność
 istniejącego profilu fizycznego z niezależnym urządzeniem. Przeniesienie
 fizycznego STIMER do domyślnego odtwarzania wymaga szerszego odbioru.
+
+### Początek wzorca i klasyfikacja wyniku — 2026-12-21
+
+Surowy konstruktor C012294 ustawia SKCTL=0, podczas gdy deterministyczny
+reset maszyny SAP Sauti ustawia SKCTL=3. Sonda teraz wykonuje legalny zapis
+SKCTL=3 we wzorcu w zegarze 0. Nie kopiuje liczników, faz ani stanu IRQ;
+nie przesuwa czasu utworu. Wspólny rejestr początkowy nie dowodzi zgodności
+nieokreślonej fazy wolnych dzielników po zimnym starcie.
+
+Wcześniejsza odmowa przy braku IRQ wzorca poprzedzała sprawdzenie różnic.
+Mogła ukryć sytuację, w której tylko Sauti zgłasza IRQ. Obecnie różnica
+IRQST, pinu lub wejścia CPU ma pierwszeństwo i daje kod 1. Poprawne
+okno bez różnic i bez IRQ wzorca daje kod 2 **z podsumowaniem JSON**,
+nie zaliczenie aktywnego IRQ. Pola `reference_irq_observed` oraz
+`native_irq_observed` rozróżniają obie obserwacje. Błędne lub nieobsługiwane
+wejście nadal daje kod 2 bez podsumowania; błąd zapisu stdout też daje 2.
+
+`tests/check_atari8_sap_irq_reference.py` tworzy własne małe programy SAP:
+aktywny timer po kontrolowanym INIT, nieaktywny timer w zadanym oknie,
+timer dziedziczący OS-owe SKCTL=3 oraz niepoprawne wejścia. Dwanaście
+przypadków zwykłej sondy i trzynasty z celowo błędnym porównaniem CPU
+przeszły ASan/UBSan, z wyłączonym LSan. Osobne kontrole potwierdziły, że
+przywrócenie starej kolejności odmowy albo pominięcie początkowego SKCTL=3
+powoduje błąd testu. Przypadek OS-owy wymaga IRQ obu modeli, ale dopuszcza
+wykrytą różnicę fazy; nie stanowi zaliczenia zgodności urządzeń.
+Opcjonalny test dołącza do pełnej bramki SAP po ustawieniu istniejącego
+`RMT_POKEY_REFERENCE_DIR`. Obcy kod nie wchodzi do biblioteki ani Git.
+Pełna bramka SAP z końcową sondą przeszła ASan/UBSan na zamrożonych
+źródłach (LSan wyłączony); obejmuje także istniejące testy PCM,
+podutworów, reset/seek/EOF i zgodności odtwarzania śladów RMT/SAP.
+
+Powtórzono te same 70 statycznych kandydatów SAP-D, wejście 0, po 50
+interwałów w obu profilach, bez filtrowania zapisów IRQEN. To okna badawcze,
+nie pełne TIME korpusu; kompilacja O2 bez sanitizerów:
+
+| Profil | Kod 0: zgodne aktywne IRQ | Kod 1: wykryta różnica | Kod 2: brak wystarczającego dowodu / poza zakresem |
+| --- | ---: | ---: | ---: |
+| legacy | 0 | 11 | 59 |
+| physical | 1 | 10 | 59 |
+
+Digital Trash jest jedynym zgodnym aktywnym przypadkiem profilu physical.
+Pozostałe dziesięć to Nexuss, osiem utworów `1bit_*` Trevina Hughesa
+oraz Flying Microbits. Po poprawce SKCTL oba modele widzą w nich IRQ,
+lecz pozostaje odpowiednio 4297, 88, 162, 299, 88, 164, 143, 115, 144
+i 138 różnic w każdej z trzech kategorii. To otwarte rozbieżności;
+nie przypisano ich automatycznie CPU ani fazie początkowej. Wśród 59
+odmów jest 54 bez STIMER oraz pięć z nieobsługiwanymi źródłami IRQ.
+Żadnej odmowy nie zaliczono jako sukcesu dekodera.
+
+Zachowano również wcześniejsze przebiegi: pierwotny z przedwczesną odmową
+i drugi z poprawioną klasyfikacją, ale jeszcze z surowym SKCTL=0 wzorca.
+Ten drugi wykazywał w dziesięciu rozbieżnych przypadkach brak IRQ wzorca;
+nie jest dowodem błędu dekodera. Nie podmieniono jego historycznych wyników.
 
 ### Pełne okno TIME Digital Trash
 
@@ -137,6 +191,12 @@ audio. To pełny odbiór wymienionych obserwacji IRQ w tym oknie, wykonany
 w O2 bez sanitizerów. PCM nie był porównywany z niezależnym rendererem.
 LOOP i osiągnięcie TIME nie oznaczają naturalnego EOF. Legacy pozostaje
 niezgodne ze wzorcem urządzenia; wynik nie został zamieniony w zaliczenie.
+
+Po poprawce początkowego SKCTL=3 wzorca ponowiono oba pełne przebiegi:
+liczby punktów, zapisów, zegarów, ramek i różnic w tabeli pozostały takie
+same. Ponowiono także oba krótkie okna po 50 interwałów z ASan/UBSan.
+Poprawka wzorca nie unieważnia więc podanego wyniku Digital Trash,
+ale starszego sposobu inicjalizacji nie należy uogólniać na inne utwory.
 
 ## Trwała regresja i odtwarzanie
 
@@ -203,3 +263,13 @@ początkowe ślady, pięć wariantów i `verified-diagnostic.json`;
 sondy zachowano osobno; końcowy v2 dodaje mierzalny zakres czasu do JSON.
 Muzyka, jej ślady, PCM i obce źródła pozostają poza Git. Zgodność całego
 CPU/PCM i pełny cel pięciu rodzin pozostają otwarte.
+
+Uzupełnienie 2026-12-21: `build/sap-irq-classification-audit/` zachowuje
+przejściową sondę bez poprawki SKCTL, jej pełną bramkę SAP oraz kontrole.
+Końcowe źródła, przypięty C012294, kontrole negatywne, krótkie i pełne
+okna Digital Trash oraz 140 wyników korpusu są oddzielnie w
+`build/sap-irq-baseline-audit/`: `snapshot.json`, `controls-verified.json`,
+`short-verified.json`, `full-time-*-exit.json`, `inventory-report.json`.
+`sap-gate-exit.json` i `verified.json` potwierdzają końcową bramkę
+oraz zgodność źródeł i hashów wyników.
+Te odbiory dotyczą sondy i obserwacji IRQ, nie zgodności całego PCM.

@@ -113,4 +113,9 @@ fi
 "$PYTHON" tests/test_atari8_write_replay.py --rmt-trace "$out/rmt-trace" \
     --sap-trace "$out/sap-trace" --sap-render "$out/sap-render"
 "$PYTHON" tests/test_atari8_rmt_sap_pcm.py
+if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
+    "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_sap_irq_reference.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" $common -lm -o "$out/irq-reference"
+    "$PYTHON" tests/check_atari8_sap_irq_reference.py "$out/irq-reference"
+fi
 printf '%s\n' 'PASS: self-contained SAP regression suite'

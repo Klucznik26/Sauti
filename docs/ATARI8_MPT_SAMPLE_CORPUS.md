@@ -456,6 +456,15 @@ Następny przebieg na zamrożonym `4ce803b0` nadal używa starego,
 jednolitego DAC. Jego MD1 zakończył się sygnałem 143 po czterech
 poprawnych wejściach; przyczyny przerwania nie ustalono. Nie jest pełnym
 odbiorem. Zachowano pliki i `full-md1-interrupted.json` w
-`build/mpt-v48-time-corpus-audit/`. MD2 w tym zestawie pozostaje osobnym
-przebiegiem. Żaden wynik starego DAC nie dowodzi pełnego korpusu na nowym
-ważonym DAC; taki odbiór pozostaje wymagany.
+`build/mpt-v48-time-corpus-audit/`. Osobny MD2 zakończył się 2026-12-21:
+40/40 dostępnych wejść przeszło oba profile PAL/NTSC, bez skracania TIME.
+Cały sterownik zachowuje kod 1, ponieważ Jogurt pozostaje błędem konwersji.
+Nie uzupełniano brakujących danych banku. Raport i poszczególne logi są w
+`build/mpt-v48-time-corpus-audit/full-md2/`; ponowne parsowanie pełnych
+potwierdzeń granic, reset/seek oraz exact PCM/tell dało 520478644 ramek
+w 80 profilach (`full-md2-verified.json` w katalogu nadrzędnym).
+Żaden wynik starego DAC nie dowodzi pełnego korpusu na nowym ważonym DAC.
+Taki osobny pełny odbiór rozpoczęto w `build/md2-weighted-time-audit/`,
+z zamrożonymi źródłami, NASM, tymi samymi oknami i limitami; pozostaje
+nieukończony. Trwający MD1 z ważonym DAC jest odrębnym przebiegiem
+w `build/md1-reserved-implementation/full-time-md1/`.

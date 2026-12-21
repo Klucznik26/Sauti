@@ -3,7 +3,9 @@
  * the first guest STIMER+4; the preceding cold phase remains unverified.
  * Not a second CPU, PCM oracle or complete power-on model.
  * Exit 0: equal observed boundaries; 1: differences; 2: invalid/unsupported
- * input, decoding fault or missing meaningful IRQ/STIMER observations. */
+ * input, decoding fault or missing meaningful IRQ/STIMER observations.
+ * A valid but inactive window emits a summary with code 2; differences
+ * take priority even when only the native CPU observes an IRQ. */
 #include "../src/decoders/retro/atari8/atari8_sapb.h"
 #include "c012294.h"
 #include <errno.h>
@@ -71,17 +73,24 @@ int main(int argc,char **argv)
     free(data);
     if(result!=ATARI8_SAPB_OK||s->machine.master_cycles){free(s);free(w);return 2;}
     w->machine=&s->machine;ad_pokey_init(&w->reference,s->machine.pcm.clock_hz,48000);
+    /* Native SAP starts with the documented OS-style SKCTL=3. C012294's
+     * raw constructor holds SKCTL=0; apply the same visible register
+     * baseline at time zero, without copying counters or clock phases. */
+    if(s->machine.core.pokey[0].skctl!=3u){free(s);free(w);return 2;}
+    ad_pokey_write(&w->reference,W_SKCTL,3u);
     s->machine.observe_instruction=instruction_event;s->machine.observe_pokey_write=write_event;s->machine.observer_context=w;
     for(unsigned long i=0;i<intervals;++i){
         result=atari8_sapb_interval(s);
         if(result!=ATARI8_SAPB_OK||w->unsupported)break;
     }
-    if(result!=ATARI8_SAPB_OK||w->unsupported||!w->checks||!w->timer_mask||!w->first_stimer||!w->first_reference_irq){
+    if(result!=ATARI8_SAPB_OK||w->unsupported||!w->checks||!w->timer_mask||!w->first_stimer){
         fprintf(stderr,"Invalid witness: SAP=%u unsupported=%u checks=%" PRIu64 " mask=%u STIMER=%" PRIu64 "\n",(unsigned)result,(unsigned)w->unsupported,w->checks,w->timer_mask,w->first_stimer);
         free(s);free(w);return 2;
     }
-    printf("{\"profile\":\"%s\",\"intervals\":%lu,\"clock_hz\":%u,\"master_cycles\":%" PRIu64 ",\"pcm_frames\":%" PRIu64 ",\"checks\":%" PRIu64 ",\"writes\":%" PRIu64 ",\"first_stimer\":%" PRIu64 ",\"first_bad\":%" PRIu64 ",\"first_reference_irq_boundary\":%" PRIu64 ",\"first_native_irq_boundary\":%" PRIu64 ",\"status_bad\":%" PRIu64 ",\"pad_bad\":%" PRIu64 ",\"cpu_bad\":%" PRIu64 ",\"enabled_timer_mask\":%u}\n",
-        argv[3],intervals,s->machine.pcm.clock_hz,s->machine.master_cycles,s->machine.frames,w->checks,w->writes,w->first_stimer,w->first_bad,w->first_reference_irq,w->first_native_irq,w->status_bad,w->pad_bad,w->cpu_bad,w->timer_mask);
+    printf("{\"profile\":\"%s\",\"intervals\":%lu,\"clock_hz\":%u,\"master_cycles\":%" PRIu64 ",\"pcm_frames\":%" PRIu64 ",\"checks\":%" PRIu64 ",\"writes\":%" PRIu64 ",\"first_stimer\":%" PRIu64 ",\"first_bad\":%" PRIu64 ",\"first_reference_irq_boundary\":%" PRIu64 ",\"first_native_irq_boundary\":%" PRIu64 ",\"reference_irq_observed\":%s,\"native_irq_observed\":%s,\"status_bad\":%" PRIu64 ",\"pad_bad\":%" PRIu64 ",\"cpu_bad\":%" PRIu64 ",\"enabled_timer_mask\":%u}\n",
+        argv[3],intervals,s->machine.pcm.clock_hz,s->machine.master_cycles,s->machine.frames,w->checks,w->writes,w->first_stimer,w->first_bad,w->first_reference_irq,w->first_native_irq,w->first_reference_irq?"true":"false",w->first_native_irq?"true":"false",w->status_bad,w->pad_bad,w->cpu_bad,w->timer_mask);
     bool bad=w->status_bad||w->pad_bad||w->cpu_bad;
-    free(s);free(w);return fflush(stdout)==EOF||bad?1:0;
+    int verdict=bad?1:w->first_reference_irq?0:2;
+    if(verdict==2)fputs("Unverified active IRQ: no reference edge in observed window\n",stderr);
+    free(s);free(w);return fflush(stdout)==EOF||ferror(stdout)?2:verdict;
 }
