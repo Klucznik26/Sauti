@@ -273,6 +273,13 @@ Atari8RmtResult atari8_rmt_voice_init_note(Atari8RmtVoice *voice,
         instrument->table_loop>instrument->table_end)
         return ATARI8_RMT_BAD_FORMAT;
     next.table_offset=12u;
+    /* Historical v0 preloads entry zero during instrument initialization. */
+    if (instrument->legacy_v0) {
+        if (!atari8_rmt_instrument_byte(instrument,12u,&next.table_value))
+            return ATARI8_RMT_BAD_FORMAT;
+        next.table_ticks=instrument->table_control&0x3fu;
+        if (instrument->table_end>12u) next.table_offset=13u;
+    }
     next.audctl=instrument->audctl;
     next.note=note;
     next.track_note=note;
@@ -328,24 +335,26 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     if (step.command==6u)
         next.filter_shift=(uint8_t)(next.filter_shift+step.parameter);
     result.filter_offset=next.filter_shift;
-    if (!next.table_ticks) {
-        const Atari8RmtInstrument *instrument=&next.envelope.instrument;
-        uint8_t value;
-        if (next.table_offset<12u || next.table_offset>instrument->table_end ||
-            instrument->table_loop<12u ||
-            instrument->table_loop>instrument->table_end)
-            return ATARI8_RMT_BAD_FORMAT;
-        if (!atari8_rmt_instrument_byte(instrument,next.table_offset,&value)) return ATARI8_RMT_BAD_FORMAT;
-        /* A one-entry table is a constant in the standard RMT driver,
-         * even when the cumulative bit is set. Multi-entry tables still
-         * accumulate when looping on their last entry. */
-        next.table_value=(instrument->table_end>12u && (instrument->table_control&0x40u)) ?
-            (uint8_t)(next.table_value+value) : value;
-        next.table_offset=next.table_offset==instrument->table_end ?
-            instrument->table_loop : (uint8_t)(next.table_offset+1u);
-        next.table_ticks=(uint8_t)((instrument->table_control&0x3fu)+1u);
+    if (!next.envelope.instrument.legacy_v0 || next.envelope.instrument.table_end>12u) {
+        if (!next.table_ticks) {
+            const Atari8RmtInstrument *instrument=&next.envelope.instrument;
+            uint8_t value;
+            if (next.table_offset<12u || next.table_offset>instrument->table_end ||
+                instrument->table_loop<12u ||
+                instrument->table_loop>instrument->table_end)
+                return ATARI8_RMT_BAD_FORMAT;
+            if (!atari8_rmt_instrument_byte(instrument,next.table_offset,&value)) return ATARI8_RMT_BAD_FORMAT;
+            /* A one-entry table is a constant in the standard RMT driver,
+             * even when the cumulative bit is set. Multi-entry tables still
+             * accumulate when looping on their last entry. */
+            next.table_value=(instrument->table_end>12u && (instrument->table_control&0x40u)) ?
+                (uint8_t)(next.table_value+value) : value;
+            next.table_offset=next.table_offset==instrument->table_end ?
+                instrument->table_loop : (uint8_t)(next.table_offset+1u);
+            next.table_ticks=(uint8_t)((instrument->table_control&0x3fu)+1u);
+        }
+        --next.table_ticks;
     }
-    --next.table_ticks;
     if (next.effects_enabled) {
         if (next.effect_delay) --next.effect_delay;
         if (!next.effect_delay)

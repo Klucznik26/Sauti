@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Compare a local RMT v1 file with an equivalent v0-instrument transplant."""
+"""Diagnostic: compare v1 PCM with a v0 data-layout transplant.
+
+This legacy probe reports differences and exits nonzero when PCM differs.
+Historical v0 and v1 intentionally have different startup pipelines, so
+this is NOT a v0 conformance gate. Use test_atari8_rmt_v0_playback.py for
+original-player register goldens. transplant() remains a layout helper.
+"""
 import argparse
 import subprocess
 import tempfile
@@ -76,8 +82,8 @@ def main():
         if modern_pcm.stat().st_size!=expected or old_pcm.stat().st_size!=expected:
             raise SystemExit("FAIL: unexpected PCM length")
         if modern_pcm.read_bytes()!=old_pcm.read_bytes():
-            raise SystemExit("FAIL: version 0 and version 1 PCM differ")
-    print(f"PASS: equivalent v0/v1 PCM for {args.seconds} seconds: {args.module}")
+            raise SystemExit("DIFFERENT: v0/v1 PCM differ (expected for historical startup; not a conformance failure)")
+    print(f"DIAGNOSTIC: identical transplanted v0/v1 PCM for {args.seconds} seconds: {args.module}")
 
 
 if __name__=="__main__":

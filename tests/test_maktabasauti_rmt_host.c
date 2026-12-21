@@ -1,5 +1,6 @@
 #include "maktabasauti/maktabasauti_codec.h"
 #include "rmt_fault_fixture.h"
+#include "../src/decoders/retro/atari8/atari8_rmt_stream.h"
 #include "rmt_extended_sequence_fixture.h"
 #include <stdbool.h>
 #include <stdio.h>
@@ -55,10 +56,17 @@ static void legacy_v0_test(const maktabasauti_registry_t *registry, bool stereo)
     v0[4]+=3u; size+=3u;
     params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
     params.registry=registry; params.options=&loop; params.option_count=1;
-    CHECK(maktabasauti_io_from_memory(v1,size-3u,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
-    CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
-    CHECK(maktabasauti_decoder_read(decoder,expected,4096,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==4096);
-    maktabasauti_decoder_close(decoder); decoder=NULL;
+    /* Adapter equivalence uses the native v0 stream. v1 has a different
+     * historical output pipeline and is not a valid PCM oracle for v0. */
+    Atari8RmtStream *native=NULL;
+    int16_t native_pcm[4096][2];
+    CHECK(atari8_rmt_stream_open(&native,v0,size,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_read(native,native_pcm,4096,&got)==ATARI8_RMT_OK && got==4096);
+    for (size_t i=0;i<4096;++i) {
+        expected[i*(stereo ? 2u : 1u)]=native_pcm[i][0];
+        if (stereo) expected[2u*i+1u]=native_pcm[i][1];
+    }
+    atari8_rmt_stream_close(native);
     CHECK(maktabasauti_io_from_memory(v0,size,NULL,&io)==MAKTABASAUTI_OK); params.io=io;
     CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_decoder_read(decoder,actual_pcm,4096,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==4096 && !memcmp(expected,actual_pcm,pcm_bytes));

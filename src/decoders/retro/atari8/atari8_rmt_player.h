@@ -20,6 +20,7 @@ typedef struct {
     uint32_t interval_cycles, interval_base, remaining_cycles;
     uint8_t interval_remainder, interval_divisor, interval_phase;
     uint8_t pending_registers[18], pending_index;
+    uint8_t legacy_registers[18]; /* v0 output prepared for the following call */
     bool timed_writes; /* experimental reference-driver schedule */
     bool register_only; /* logical-tick analysis cannot be resumed as PCM */
     unsigned remaining_ticks;

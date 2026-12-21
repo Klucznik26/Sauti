@@ -6,13 +6,14 @@ złożony bajtowo zgodnie z oryginalnymi SAP. W 150000 wierszy porównano
 rzeczywisty player z natywnym logicznym odtwarzaniem; wszystkie pliki
 czytają się poprawnie, ale żaden nie spełnia ścisłej zgodności rejestrów.
 To konkretna otwarta luka v0. Nie zastąpiono jej wcześniejszą zgodnością
-syntetycznych konwersji v1/v0 i nie zmieniono jeszcze dekodera.
-Izolowany kandydat odtwarza start i kolejność PLAY v0: ponownie uzgodnił
+syntetycznych konwersji v1/v0. Poniżej wynik późniejszej poprawki.
+Włączona poprawka odtwarza start i kolejność PLAY v0: ponownie uzgodniła
 150000/150000 historycznych wierszy z ASan/UBSan. Nowe własne wzorce
 uzgodniły 512 wierszy i odrzucają poprzedni kod; próby PCM/seek/reset/EOF
 mono/stereo przeszły. Regresja różnicowa v1: 1937 wejść, po 64 wiersze,
-bez zmian. Pełna samodzielna regresja trwa; kandydat nie jest jeszcze
-włączony ani zaliczony jako pełna zgodność PCM/czasowania v0.
+bez zmian. Pełna samodzielna regresja RMT z ASan/UBSan zakończona kodem 0.
+Poprawka jest włączona; pełna niezależna zgodność PCM/czasowania v0
+pozostaje niezaliczona.
 
 2026-12-21: [odbiór VGM dodaje seek przy granicach pętli](ATARI8_VGM_REAL_CORPUS.md#seek-przy-granicach-pętli-i-nowe-częstotliwości--2026-12-21).
 48 własnych konfiguracji przeszło ASan/UBSan z identycznym PCM NASM/portable;

@@ -74,7 +74,7 @@ static void test_note_table(void)
     CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_BAD_FORMAT);
 }
 
-static void test_legacy_voice_equivalence(void)
+static void test_legacy_instrument_layout(void)
 {
     static const uint8_t commands[]={0x0a,0x1a,0x2a,0x4a,0x5a,0x6a,0x7a};
     for (unsigned length=1;length<=8;++length) {
@@ -99,6 +99,12 @@ static void test_legacy_voice_equivalence(void)
             b=a; b.data=legacy; b.legacy_v0=true;
             CHECK(atari8_rmt_voice_init_note(&va,&a,24)==ATARI8_RMT_OK);
             CHECK(atari8_rmt_voice_init_note(&vb,&b,24)==ATARI8_RMT_OK);
+            /* Compare instrument layout decoding from equal table state.
+             * v0 initializes this state before PLAY; v1 normally starts it
+             * in PLAY. Their startup timing is deliberately not equivalent. */
+            va.table_value=modern[12];
+            va.table_ticks=a.table_control&0x3fu;
+            va.table_offset=length>1u ? 13u : 12u;
             for (unsigned tick=0;tick<160;++tick) {
                 CHECK(atari8_rmt_voice_tick(&va,12,&oa)==ATARI8_RMT_OK);
                 CHECK(atari8_rmt_voice_tick(&vb,12,&ob)==ATARI8_RMT_OK);
@@ -107,6 +113,39 @@ static void test_legacy_voice_equivalence(void)
             }
         }
     }
+}
+
+/* Literal startup sequences derived from historical rmtplayr.a65:
+ * InitOfNewSetInstrumentsOnly preloads entry zero; InstrumentsEffects
+ * decrements the initial counter before advancing to subsequent entries. */
+static void test_legacy_table_startup(void)
+{
+    uint8_t bytes[22]={0};
+    Atari8RmtInstrument instrument={0};
+    Atari8RmtVoice voice;
+    Atari8RmtVoiceOutput out;
+    static const uint8_t relative[]={60,57,57,60,60,57};
+    static const uint8_t cumulative[]={61,61,62,62,63,63};
+    bytes[1]=1; bytes[16]=bytes[19]=0xff;
+    bytes[17]=bytes[20]=0x0a;
+    instrument.data=bytes; instrument.size=sizeof bytes;
+    instrument.legacy_v0=true;
+    instrument.table_end=13; instrument.table_loop=12;
+    instrument.envelope_end=17; instrument.envelope_loop=14;
+    instrument.table_control=1;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<sizeof relative;++i)
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==relative[i]);
+    instrument.table_control=0xc0;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<sizeof cumulative;++i)
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==cumulative[i]);
+    instrument.table_end=instrument.table_loop=12;
+    instrument.envelope_end=16; instrument.envelope_loop=13;
+    bytes[0]=1;
+    CHECK(atari8_rmt_voice_init_note(&voice,&instrument,24)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<16;++i)
+        CHECK(atari8_rmt_voice_tick(&voice,15,&out)==ATARI8_RMT_OK && out.audf==61);
 }
 
 static void test_command7_audctl(void)
@@ -831,7 +870,8 @@ int main(int argc, char **argv)
     Atari8Pcm pcm;
     unsigned nonzero=0, frames=0;
     test_note_table();
-    test_legacy_voice_equivalence();
+    test_legacy_instrument_layout();
+    test_legacy_table_startup();
     test_command7_audctl();
     test_frequency_modulation();
     test_standard_distortions();

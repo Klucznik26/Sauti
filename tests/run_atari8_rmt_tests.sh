@@ -232,11 +232,11 @@ fi
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/render_atari8_rmt_pcm.c $common -o "$out/render"
 "$PYTHON" tests/test_atari8_rmt_pcm_renderer.py "$out/render" "$out/mono.rmt" "$out/stereo.rmt"
 "$PYTHON" tests/test_atari8_rmt_audctl_phase.py "$out/render"
-"$PYTHON" tests/probe_atari8_rmt_v0_equivalence.py "$out/mono.rmt" "$out/render"
-"$PYTHON" tests/probe_atari8_rmt_v0_equivalence.py "$out/stereo.rmt" "$out/render"
-if [ -n "${RMT_V0_REFERENCE_MODULE:-}" ]; then
-    "$PYTHON" tests/probe_atari8_rmt_v0_equivalence.py "$RMT_V0_REFERENCE_MODULE" "$out/render" --seconds 10
-fi
+# v0/v1 data transplants above check layout only. Historical v0 uses a
+# different startup pipeline; require original-player goldens instead of
+# the former (incorrect) byte-identical v0/v1 PCM assumption.
+"$CC" $flags tests/test_atari8_rmt_v0_stream.c $common -lm -o "$out/v0-stream"
+"$PYTHON" tests/test_atari8_rmt_v0_playback.py "$out/registers" "$out/v0-stream"
 "$out/render" "$out/mono.rmt" "$out/mono.raw" 1
 "$out/render" "$out/stereo.rmt" "$out/stereo.raw" 1
 "$out/render" "$out/stereo.rmt" "$out/stereo-modern.raw" 1 --command7-audctl

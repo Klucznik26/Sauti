@@ -1,6 +1,69 @@
 #include "atari8_rmt_player.h"
 #include <string.h>
 
+static Atari8RmtResult load_row(Atari8RmtPlayer *next, bool had_event[8], bool had_note[8])
+{
+    Atari8RmtResult r;
+    Atari8RmtSongRow row;
+    r=atari8_rmt_song_next_row(&next->song,&row);
+    if (r!=ATARI8_RMT_OK) return r;
+    for (unsigned ch=0;ch<row.channels;++ch) {
+        const Atari8RmtRow *event=&row.channel[ch];
+        Atari8RmtVoice previous_voice;
+        uint8_t previous_volume;
+        if (!event->has_event) continue;
+        previous_voice=next->voice[ch];
+        previous_volume=next->track_volume[ch];
+        had_event[ch]=true;
+        had_note[ch]=event->event.type==ATARI8_RMT_NOTE;
+        if (event->has_pending_note && next->active[ch]) {
+            next->voice[ch].note=event->pending_note;
+            next->voice[ch].track_note=event->pending_note;
+            next->voice[ch].resolved_note=event->pending_note;
+        }
+        next->track_volume[ch]=event->event.volume;
+        if (event->event.type==ATARI8_RMT_NOTE) {
+            Atari8RmtInstrument instrument;
+            Atari8RmtVoice previous=next->voice[ch];
+            r=atari8_rmt_instrument_playback(&next->song.info,event->event.instrument,&instrument);
+            if (r!=ATARI8_RMT_OK || !instrument.data) {
+                /* An old index may decode unrelated bytes as an
+                 * instrument reference outside the loaded module. */
+                if (event->stale_event) {
+                    next->voice[ch]=previous_voice;
+                    next->track_volume[ch]=previous_volume;
+                    had_event[ch]=had_note[ch]=false;
+                    continue;
+                }
+                return r!=ATARI8_RMT_OK ? r : ATARI8_RMT_BAD_FORMAT;
+            }
+            r=atari8_rmt_voice_init_note(&next->voice[ch],&instrument,event->event.note);
+            if (r!=ATARI8_RMT_OK) {
+                if (event->stale_event) {
+                    next->voice[ch]=previous_voice;
+                    next->track_volume[ch]=previous_volume;
+                    had_event[ch]=had_note[ch]=false;
+                    continue;
+                }
+                return r;
+            }
+            next->volume_phase[ch]=128;
+            if (next->active[ch]) {
+                next->voice[ch].porta_current=previous.porta_current;
+                next->voice[ch].porta_target=previous.porta_target;
+                next->voice[ch].porta_speed=previous.porta_speed;
+                next->voice[ch].porta_counter=previous.porta_counter;
+                next->voice[ch].porta_depth=previous.porta_depth;
+            }
+            next->voice[ch].channel=(uint8_t)(ch%4u);
+            next->voice[ch].tuning=next->tuning;
+            next->active[ch]=true;
+        }
+    }
+    next->remaining_ticks=(row.speed ? (unsigned)row.speed : 256u)*next->song.info.engine_speed;
+    return ATARI8_RMT_OK;
+}
+
 Atari8RmtResult atari8_rmt_player_open(Atari8RmtPlayer *player,
                                         const uint8_t *data, size_t size,
                                         size_t start_line, uint32_t rate,
@@ -32,6 +95,12 @@ Atari8RmtResult atari8_rmt_player_open(Atari8RmtPlayer *player,
         next.interval_remainder=(uint8_t)(frame_cycles%info.engine_speed);
     }
     next.interval_cycles=next.interval_base;
+    /* Original v0 INIT prepares the first row without clocking its envelope. */
+    if (info.version==0u) {
+        bool event[8]={false},note[8]={false};
+        r=load_row(&next,event,note);
+        if (r!=ATARI8_RMT_OK) return r;
+    }
     *player=next;
     return ATARI8_RMT_OK;
 }
@@ -42,6 +111,9 @@ Atari8RmtResult atari8_rmt_player_set_tuning(Atari8RmtPlayer *player,
     if (!player || !player->interval_cycles || player->frames || player->remaining_cycles || player->register_only ||
         !atari8_rmt_tuning_valid(tuning)) return ATARI8_RMT_BAD_FORMAT;
     player->tuning=tuning;
+    if (player->song.info.version==0u)
+        for (unsigned ch=0;ch<player->song.info.channels;++ch)
+            if (player->active[ch]) player->voice[ch].tuning=tuning;
     return ATARI8_RMT_OK;
 }
 
@@ -74,6 +146,19 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
 {
     Atari8RmtPlayer next=*player;
     Atari8RmtResult r;
+    bool legacy=next.song.info.version==0u;
+    /* v0 SetPokey precedes tempo/envelope work. Keep both generations
+     * of registers: the current write and the following call's output. */
+    if (legacy) {
+        memcpy(next.pending_registers,next.legacy_registers,sizeof(next.pending_registers));
+        if (!next.timed_writes) {
+            for (unsigned chip=0;chip<atari8_core_channels(&next.core);++chip)
+                for (unsigned reg=0;reg<9;++reg)
+                    if (!atari8_core_write(&next.core,(uint16_t)(0xd200u+16u*chip+reg),next.pending_registers[chip*9u+reg]))
+                        return ATARI8_RMT_UNSUPPORTED;
+        }
+        if (next.remaining_ticks) --next.remaining_ticks;
+    }
     Atari8RmtVoiceOutput output[8]={{0}};
     bool produced[8]={false};
     bool filter_active[2]={false,false};
@@ -108,63 +193,8 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         }
     }
     if (!next.remaining_ticks) {
-        Atari8RmtSongRow row;
-        r=atari8_rmt_song_next_row(&next.song,&row);
+        r=load_row(&next,had_event,had_note);
         if (r!=ATARI8_RMT_OK) return r;
-        for (unsigned ch=0;ch<row.channels;++ch) {
-            const Atari8RmtRow *event=&row.channel[ch];
-            Atari8RmtVoice previous_voice;
-            uint8_t previous_volume;
-            if (!event->has_event) continue;
-            previous_voice=next.voice[ch];
-            previous_volume=next.track_volume[ch];
-            had_event[ch]=true;
-            had_note[ch]=event->event.type==ATARI8_RMT_NOTE;
-            if (event->has_pending_note && next.active[ch]) {
-                next.voice[ch].note=event->pending_note;
-                next.voice[ch].track_note=event->pending_note;
-                next.voice[ch].resolved_note=event->pending_note;
-            }
-            next.track_volume[ch]=event->event.volume;
-            if (event->event.type==ATARI8_RMT_NOTE) {
-                Atari8RmtInstrument instrument;
-                Atari8RmtVoice previous=next.voice[ch];
-                r=atari8_rmt_instrument_playback(&next.song.info,event->event.instrument,&instrument);
-                if (r!=ATARI8_RMT_OK || !instrument.data) {
-                    /* An old index may decode unrelated bytes as an
-                     * instrument reference outside the loaded module. */
-                    if (event->stale_event) {
-                        next.voice[ch]=previous_voice;
-                        next.track_volume[ch]=previous_volume;
-                        had_event[ch]=had_note[ch]=false;
-                        continue;
-                    }
-                    return r!=ATARI8_RMT_OK ? r : ATARI8_RMT_BAD_FORMAT;
-                }
-                r=atari8_rmt_voice_init_note(&next.voice[ch],&instrument,event->event.note);
-                if (r!=ATARI8_RMT_OK) {
-                    if (event->stale_event) {
-                        next.voice[ch]=previous_voice;
-                        next.track_volume[ch]=previous_volume;
-                        had_event[ch]=had_note[ch]=false;
-                        continue;
-                    }
-                    return r;
-                }
-                next.volume_phase[ch]=128;
-                if (next.active[ch]) {
-                    next.voice[ch].porta_current=previous.porta_current;
-                    next.voice[ch].porta_target=previous.porta_target;
-                    next.voice[ch].porta_speed=previous.porta_speed;
-                    next.voice[ch].porta_counter=previous.porta_counter;
-                    next.voice[ch].porta_depth=previous.porta_depth;
-                }
-                next.voice[ch].channel=(uint8_t)(ch%4u);
-                next.voice[ch].tuning=next.tuning;
-                next.active[ch]=true;
-            }
-        }
-        next.remaining_ticks=(row.speed ? (unsigned)row.speed : 256u)*next.song.info.engine_speed;
     }
     if (hold_linked) memcpy(before_voice,next.voice,sizeof(before_voice));
     for (unsigned ch=0;ch<next.song.info.channels;++ch) {
@@ -262,6 +292,7 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
     }
     for (unsigned chip=0;chip<atari8_core_channels(&next.core);++chip) {
         uint8_t audf[4],audc[4],filter_source[4],audctl=0;
+        uint8_t *registers=legacy ? next.legacy_registers : next.pending_registers;
         uint16_t base=(uint16_t)(0xd200u+chip*16u);
         for (unsigned ch=0;ch<4;++ch) {
             unsigned index=chip*4u+ch;
@@ -333,19 +364,19 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
             if (produced[index] && (audc[ch]&15u)) audctl|=output[index].extra_audctl;
         }
         for (unsigned ch=0;ch<4;++ch) {
-            next.pending_registers[chip*9u+ch*2u]=audf[ch];
-            next.pending_registers[chip*9u+ch*2u+1u]=audc[ch];
-            if (!next.timed_writes &&
+            registers[chip*9u+ch*2u]=audf[ch];
+            registers[chip*9u+ch*2u+1u]=audc[ch];
+            if (!legacy && !next.timed_writes &&
                 (!atari8_core_write(&next.core,(uint16_t)(base+ch*2u),audf[ch]) ||
                  !atari8_core_write(&next.core,(uint16_t)(base+ch*2u+1u),audc[ch])))
                 return ATARI8_RMT_UNSUPPORTED;
         }
-        next.pending_registers[chip*9u+8u]=audctl;
-        if (!next.timed_writes && !atari8_core_write(&next.core,(uint16_t)(base+8u),audctl))
+        registers[chip*9u+8u]=audctl;
+        if (!legacy && !next.timed_writes && !atari8_core_write(&next.core,(uint16_t)(base+8u),audctl))
             return ATARI8_RMT_UNSUPPORTED;
     }
     next.pending_index=0;
-    --next.remaining_ticks;
+    if (!legacy) --next.remaining_ticks;
     next.interval_cycles=next.interval_base;
     next.interval_phase=(uint8_t)(next.interval_phase+next.interval_remainder);
     if (next.interval_phase>=next.interval_divisor) {
@@ -402,7 +433,8 @@ static bool same_control(const Atari8RmtPlayer *a, const Atari8RmtPlayer *b)
         x->info.channels!=y->info.channels || a->tuning!=b->tuning ||
         x->sequence_line!=y->sequence_line || x->sequence_offset!=y->sequence_offset ||
         x->pattern_row!=y->pattern_row || x->speed!=y->speed || x->need_pattern!=y->need_pattern ||
-        a->remaining_ticks!=b->remaining_ticks || a->interval_phase!=b->interval_phase)
+        a->remaining_ticks!=b->remaining_ticks || a->interval_phase!=b->interval_phase ||
+        (x->info.version==0u && memcmp(a->legacy_registers,b->legacy_registers,sizeof(a->legacy_registers))))
         return false;
     for (unsigned ch=0;ch<x->info.channels;++ch) {
         const Atari8RmtTrackCursor *p=&x->channel[ch], *q=&y->channel[ch];

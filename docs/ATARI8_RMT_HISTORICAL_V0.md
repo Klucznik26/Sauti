@@ -81,10 +81,10 @@ Dowody lokalne: `build/rmt-historical-v0-audit/` — `downloads.json`,
 `baseline-report.json`, kompletne strumienie w `baseline/` oraz logi.
 Muzyka, ZIP, kod obcego playera i jego obiekty pozostają poza Git.
 
-## Izolowany kandydat semantyki v0 — 2026-12-21
+## Poprawka semantyki v0 — 2026-12-21
 
-Po powyższym pomiarze przygotowano osobnego kandydata, jeszcze bez
-włączenia zmian do głównego kodu. Odtwarza trzy zachowania oryginalnego
+Po powyższym pomiarze przygotowano i zweryfikowano osobnego kandydata,
+a następnie włączono poprawkę do głównego kodu. Odtwarza trzy zachowania oryginalnego
 playera: przygotowanie pierwszego wiersza w INIT, zapis poprzednio
 obliczonych rejestrów na początku PLAY oraz wstępne załadowanie pierwszej
 wartości tabeli instrumentu. Uwzględnia też początkowy licznik tempa,
@@ -108,8 +108,14 @@ wzorce rejestrów oraz porównanie adaptera SDK ze strumieniem natywnym v0;
 porównanie układu danych instrumentu pozostaje, z jawnym wyrównaniem jego
 stanu początkowego. Zachowano pierwotny wynik odrzucenia starego testu.
 
-Pełna samodzielna regresja RMT została uruchomiona i pozostaje warunkiem
-włączenia poprawki. Powyższe wyniki nie dowodzą niezależnej zgodności
+Pełna samodzielna regresja RMT zakończyła się kodem 0 po 1371,35 s:
+`sh tests/run_atari8_rmt_tests.sh`, ASan/UBSan, LSan wyłączony, bez
+opcjonalnych zewnętrznych referencji. Zawiera pełną wspólną regresję
+zegarów POKEY oraz nowe wzorce v0. Końcowe porządkowanie komentarzy
+i formatowania nie zmieniło tokenów obu jednostek C po preprocessingu;
+nowe próby v0 powtórzono na końcowych źródłach z wynikiem dodatnim
+i kontrolą negatywną poprzedniego kodu. Nie zmieniono publicznego ABI
+ani wspólnego POKEY. Powyższe wyniki nie dowodzą niezależnej zgodności
 analogowego PCM, dokładnych chwil zapisów wewnątrz klatki, wszystkich
 podutworów ani naturalnych końców. Diagnostyczny harmonogram timed-writes
 nie otrzymał tu niezależnego odbioru dla v0. Nie rozszerzono zaliczenia na
@@ -120,5 +126,8 @@ Dowody: `build/rmt-v0-semantics-candidate/`: zachowany pierwszy kandydat,
 `v3/targeted/results.json`, `v3/playback-tests/results.json`,
 `v3/original-fixtures/`, `v3/historical-asan/results.json`,
 `v3/speed-matrix/results.json`, `v3/v1-regression/results.json` oraz
-`v3/gate.log`. Pełny wynik regresji będzie zapisany osobno jako
-`v3/gate-exit.json`; sam fakt uruchomienia nie jest zaliczeniem.
+`v3/gate.log`, `v3/gate-exit.json`, `v4/snapshot.json`,
+`v4/playback-tests/results.json` i `v4/promotion-verified.json`.
+Stałe własne przykłady i wzorce są w `tests/rmt_v0_playback_fixture.py`
+oraz `tests/rmt_v0_playback_golden.json`; sprawdza je
+`tests/test_atari8_rmt_v0_playback.py` wraz z sondą strumienia v0.

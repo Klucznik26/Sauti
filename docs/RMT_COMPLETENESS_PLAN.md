@@ -108,10 +108,12 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
 - Rozszerzyć dowody dla obsługiwanego formatu v0 o historyczne pliki i
   playery. [Pierwszy autentyczny korpus v0](ATARI8_RMT_HISTORICAL_V0.md)
   obejmuje już dziesięć modułów mono/stereo i oryginalny player zgodny
-  bajtowo z eksportami SAP. Wszystkie pliki dają się odczytać, lecz ścisłe
-  porównania po 15000 wierszy ujawniły rozbieżności: trzeba poprawić
-  semantykę odtwarzania, nie zastępować tego wyniku zgodnością konwersji
-  v1/v0 ani przesunięciem wierszy. Uzupełnić obsługę roboczego v2, w tym znanych
+  bajtowo z eksportami SAP. Poprawka startu, tabel instrumentu i kolejności
+  PLAY uzgadnia wszystkie 150000 wierszy bez przesunięcia. Pełna regresja
+  RMT oraz nowe wzorce oryginalnego playera przeszły z ASan/UBSan.
+  Pozostaje niezależny odbiór analogowego PCM, dokładnego czasowania
+  zapisów i szerszych wejść/końców v0; zgodność rejestrów nie zamyka tych
+  punktów. Uzupełnić obsługę roboczego v2, w tym znanych
   segmentów wpływających na odtwarzanie. Nie deklarować
   interpretacji nieustalonego formatu binarnego jako ukończonej; dla
   niedookreślonych elementów zapisać źródło semantyki lub ograniczenie.
