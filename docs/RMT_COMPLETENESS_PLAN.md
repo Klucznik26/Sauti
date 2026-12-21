@@ -118,6 +118,24 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
   interpretacji nieustalonego formatu binarnego jako ukończonej; dla
   niedookreślonych elementów zapisać źródło semantyki lub ograniczenie.
 
+## RMT v2: granica opublikowanej specyfikacji — 2026-12-21
+
+Ponownie sprawdzono [oficjalny opis formatu na domyślnej gałęzi 1.36](https://github.com/raster-atari-org/RASTER-Music-Tracker/blob/1.36/doc/rmt_format.md)
+i jego [przypiętą rewizję](https://github.com/raster-atari-org/RASTER-Music-Tracker/blob/78f89a9cdbbc021417ecbe2ba11312612ec02c8a/doc/rmt_format.md).
+Oba odczyty mają Git blob `a1016ed65b1963a9ef82291cea64c1b1abab3da3`.
+Dokument przedstawia v2 jako projekt z 2026-01-06: określa kontener,
+metadane RMX1, RUNAD oraz ogólny nagłówek dodatkowych segmentów.
+PLR opisuje jako relokowalny player, a TUN jako strojenie; nie określa
+pełnej reprezentacji danych strojenia, rekordów relokacji ani sposobu
+wyboru wejść wewnątrz obiektu PLR.
+
+Sauti udostępnia inspekcję tych segmentów i odrzuca ich odtwarzanie jako
+`UNSUPPORTED`, zamiast pomijać dane wpływające na brzmienie. Pozostaje
+to rzeczywiste ograniczenie. Do zamknięcia tego punktu potrzebny jest
+opis binarny lub zgodny eksporter/player z przykładami i sprawdzalnym
+zachowaniem. Same nazwy segmentów nie uzasadniają wymyślenia własnego
+układu. Rozwój pozostałych wersji RMT i czterech innych rodzin trwa.
+
 ## Bramka ukończenia
 
 1. Macierz formatów, efektów i trybów ma wskazywać implementację, źródło
