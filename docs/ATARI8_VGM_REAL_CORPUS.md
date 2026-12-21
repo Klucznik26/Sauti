@@ -1,5 +1,53 @@
 # VGM POKEY — rzeczywisty korpus VGMRips
 
+## Seek przy granicach pętli i nowe częstotliwości — 2026-12-21
+
+Sonda `tests/probe_maktabasauti_vgm_pcm.c` zachowuje dotychczasowe
+wywołanie oraz przyjmuje dwa opcjonalne końcowe argumenty:
+`LOOP_START_FRAME LOOP_WRAP_FRAME`. Sprawdza dodatkowo okna dokładnego
+seek o jedną ramkę przed, na i za każdym punktem, z ograniczeniem do
+zakresu 0..EOF. Porównuje je z zapisanym pełnym pierwszym odczytem PCM.
+Końcowy seek nadal trafia do EOF, aby dotychczasowa próba błędnego seek
+sprawdzała niezmienioną pozycję końcową. Odtwarzanie, reset i pierwszy
+pełny PCM nie zostały zmienione.
+
+`probe_atari8_vgm_corpus.py` wylicza te punkty poza parserem Sauti:
+początek to `floor((total_ticks-loop_ticks)*rate/44100)`, a pierwsze
+powtórzenie to `floor(total_ticks*rate/44100)`. Dla wariantu bez dodatkowego
+powtórzenia drugi punkt jest EOF. Sterownik wymaga osobnego potwierdzenia
+sześciu dodatkowych prób od sondy; sam kod wyjścia 0 nie wystarcza.
+Odrzuca też deklarację pętli dłuższej od całego zadeklarowanego czasu.
+
+Własne małe utwory przeszły 48 konfiguracji z ASan/UBSan, przy wyłączonym
+LSan: oba backendy NASM/portable, mono/dual, PAL/NTSC, 8/44,1/48 kHz,
+bez dodatkowej pętli i z dwoma powtórzeniami. PCM obu backendów jest
+identyczne. Kontrola celowo uszkadzająca próbkę tylko przy `wrap-1`
+została odrzucona; stara lista czterech punktów jej nie wykrywała.
+Osobny sterownik zaakceptował własną próbkę przez oba kontenery i libvgm
+przy 48 kHz oraz odrzucił sondę pomijającą nowe potwierdzenie seek.
+
+Pierwszy przebieg nowych prób zakończył się błędem samego narzędzia:
+dodatkowe punkty zostawiały kursor wewnątrz utworu, a wcześniejszy test
+błędnego seek zakładał EOF. Zachowano ten wynik. Wersja v2 przywraca EOF
+jako ostatni cel, zachowując wszystkie nowe sprawdzenia; nie zmieniano
+dekodera w celu uzyskania zaliczenia.
+
+Uruchomiono dwa odrębne pełne przebiegi całego opisanego zbioru:
+30 rzeczywistych źródeł i 42 konfiguracje pętli osobno przy 44,1 oraz
+48 kHz, oba kontenery VGM/VGZ. Używają aktualnego ważonego DAC oraz
+jąder NASM DAC/VGZ, kompilacji O2, nowych punktów seek i ponownego
+renderowania przypiętym libvgm. Nie korzystają z WAV o częstotliwości
+8 kHz jako dowodu nowej częstotliwości. Każdy przebieg pozostaje
+**nieukończony**, dopóki nie powstanie jego końcowy zweryfikowany raport.
+Niezależne metryki PCM są diagnostyką bez dopasowania fazy lub gain
+i bez progu zaliczenia analogowego brzmienia.
+
+Dowody: `build/vgm-rate-loop-audit/quick-failed.json` i pierwotna migawka;
+końcowe narzędzia i małe próby w `build/vgm-rate-loop-audit/v2/`:
+`snapshot.json`, `quick-verified.json`, `driver-verified.json`,
+`rate-44100-snapshot.json`, `rate-48000-snapshot.json` oraz osobne logi
+i wyniki nowych przebiegów. Materiał muzyczny pozostaje poza Git.
+
 ## Ponowne odtwarzanie na POKEY v48 — 2026-12-20
 
 Cały opisany zbiór porównano ponownie na rdzeniach v39 i v48:

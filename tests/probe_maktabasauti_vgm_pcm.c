@@ -28,7 +28,7 @@ static void check_window(maktabasauti_decoder_t *d,FILE *f,uint64_t at,
 }
 int main(int argc,char **argv)
 {
-    if (argc!=6) { fprintf(stderr,"usage: probe INPUT RATE EXTRA_LOOPS EXPECTED_FRAMES OUTPUT.raw\n"); return 2; }
+    if (argc!=6&&argc!=8) { fprintf(stderr,"usage: probe INPUT RATE EXTRA_LOOPS EXPECTED_FRAMES OUTPUT.raw [LOOP_START_FRAME LOOP_WRAP_FRAME]\n"); return 2; }
     unsigned rate=(unsigned)number(argv[2],192000); CHECK(rate>=8000);
     (void)number(argv[3],1000000); uint64_t length=number(argv[4],(uint64_t)rate*3600);
     FILE *input=fopen(argv[1],"rb"); CHECK(input&&!fseek(input,0,SEEK_END));
@@ -65,8 +65,23 @@ int main(int argc,char **argv)
     }
     CHECK(!fflush(output));
     uint64_t actual=999; CHECK(maktabasauti_decoder_tell(decoder,&actual)==MAKTABASAUTI_OK&&actual==length);
-    const uint64_t targets[]={0,length/2,length>37?length-37:0,length};
-    for (unsigned i=0;i<4;++i) {
+    uint64_t targets[10]={0,length/2,length>37?length-37:0};
+    unsigned target_count=3;
+    uint64_t loop_start=0,loop_wrap=0;
+    if(argc==8){
+        loop_start=number(argv[6],length);loop_wrap=number(argv[7],length);
+        CHECK(loop_start<=loop_wrap);
+        const uint64_t boundaries[]={loop_start,loop_wrap};
+        for(unsigned i=0;i<2;++i){
+            uint64_t point=boundaries[i];
+            targets[target_count++]=point?point-1:0;
+            targets[target_count++]=point;
+            targets[target_count++]=point<length?point+1:point;
+        }
+    }
+    /* Finish at EOF so the failed seek below has its original endpoint. */
+    targets[target_count++]=length;
+    for (unsigned i=0;i<target_count;++i) {
         actual=999;
         CHECK(maktabasauti_decoder_seek(decoder,targets[i],MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK&&actual==targets[i]);
         check_window(decoder,output,targets[i],length,info.channels);
@@ -80,5 +95,7 @@ int main(int argc,char **argv)
     maktabasauti_registry_destroy(registry); free(data);
     printf("PASS: VGM frames=%llu channels=%u nonzero=%llu ownership/chunking/seek/reset/EOF\n",
         (unsigned long long)made,info.channels,(unsigned long long)nonzero);
+    if(argc==8)printf("PASS: VGM loop boundary seeks: start=%llu wrap=%llu targets=6\n",
+        (unsigned long long)loop_start,(unsigned long long)loop_wrap);
     return 0;
 }

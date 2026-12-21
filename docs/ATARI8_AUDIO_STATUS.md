@@ -1,5 +1,12 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-21: [odbiór VGM dodaje seek przy granicach pętli](ATARI8_VGM_REAL_CORPUS.md#seek-przy-granicach-pętli-i-nowe-częstotliwości--2026-12-21).
+48 własnych konfiguracji przeszło ASan/UBSan z identycznym PCM NASM/portable;
+kontrola wykrywa uszkodzenie niewidoczne dla dawnej listy punktów seek.
+Uruchomiono pełne 42 konfiguracje rzeczywistego zbioru osobno przy 44,1 i
+48 kHz, ze świeżym libvgm. Wyniki pozostają w toku; nie rozszerzono jeszcze
+zaliczonego rzeczywistego odbioru 8 kHz ani zgodności analogowego PCM.
+
 2026-12-21: [kandydat fizycznego STIMER w zwykłym SAP](ATARI8_SAP_PHYSICAL_STIMER_CANDIDATE.md)
 przeszedł pełną samowystarczalną bramkę SAP ASan/UBSan i osiem pełnych
 prób SDK (18126160 ramek pierwszego odczytu, dodatkowo seek/reset/EOF).

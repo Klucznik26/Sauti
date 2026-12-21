@@ -46,6 +46,8 @@ def main():
         loop_ticks = struct.unpack_from('<I', data, 0x20)[0]
         if not ticks:
             raise ValueError('corpus audit requires a declared positive duration')
+        if loop_ticks > ticks:
+            raise ValueError('declared loop exceeds total duration')
         channels = 2 if struct.unpack_from('<I', data, 0xb0)[0] & 0x40000000 else 1
         for loops in ((0, 1) if loop_ticks else (0,)):
             tasks.append((index, row, ticks, loop_ticks, channels, loops))
@@ -55,14 +57,22 @@ def main():
         out = args.out/f'{index:03d}-{loops}'
         out.mkdir()
         frames = (ticks+loops*loop_ticks)*args.rate//44100
+        boundaries = ([(ticks-loop_ticks)*args.rate//44100, ticks*args.rate//44100]
+                      if loop_ticks else [])
         raw_files = []
         for key in ('file', 'expanded'):
             raw = out/(key+'.raw')
             command = [str(probe), row[key], str(args.rate), str(loops), str(frames), str(raw)]
+            command.extend(map(str, boundaries))
             process = subprocess.run(command, capture_output=True, text=True, timeout=300)
             (out/(key+'.log')).write_text(process.stdout+process.stderr)
             if process.returncode or raw.stat().st_size != frames*channels*2:
                 raise RuntimeError(f'SDK failure: {out}/{key}.log')
+            if boundaries:
+                receipt = (f'PASS: VGM loop boundary seeks: start={boundaries[0]} '
+                           f'wrap={boundaries[1]} targets=6')
+                if receipt not in process.stdout.splitlines():
+                    raise ValueError(f'missing loop boundary evidence: {out}/{key}.log')
             raw_files.append(raw)
         if raw_files[0].read_bytes() != raw_files[1].read_bytes():
             raise ValueError('compressed/expanded PCM mismatch')
@@ -83,6 +93,7 @@ def main():
             raise ValueError(f'unexpected silent renderer: {out}')
         result = {'source': row, 'frames': frames, 'rate': args.rate, 'channels': channels,
                   'ticks': ticks, 'loop_ticks': loop_ticks, 'extra_loops': loops,
+                  'loop_boundary_frames': boundaries,
                   'pcm_sha256': sha(raw_files[0]), 'reference_wav_sha256': sha(wav),
                   'pcm_diagnostic': metrics(a, b)}
         (out/'result.json').write_text(json.dumps(result, indent=2, allow_nan=False)+'\n')
