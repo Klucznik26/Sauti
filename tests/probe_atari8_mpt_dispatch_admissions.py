@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Diagnose PAL framed MD1/D15 and MD2/D8 admissions against pinned ASAP.
+"""Diagnose PAL framed MD1/D8/D15 and MD2/D8 admissions against pinned ASAP.
 
 External inputs are not bundled. Differences are reported, not fitted away or
 accepted as equivalent. Each observer must leave its own engine's PCM intact.
@@ -114,6 +114,8 @@ def main():
     for name in ('asap', 'player', 'md1', 'd15', 'md2', 'd8', 'output'):
         parser.add_argument(name, type=Path)
     parser.add_argument('--calls', type=int, default=64, choices=range(8, 65), metavar='8..64')
+    parser.add_argument('--md1-bank', choices=('d8', 'd15'), default='d15',
+                        help='explicit MD1 bank variant; fourth positional path supplies its bytes')
     parser.add_argument('--trace-frames', type=int, choices=range(1, 9), metavar='1..8',
                         help='add sampler/instruction/I/O/write traces through this many playback frames; includes INIT writes')
     args = parser.parse_args()
@@ -147,10 +149,11 @@ def main():
     (out/'inputs.json').write_text(json.dumps(pins, indent=2)+'\n')
     # Give ASAP's sidecar loader the exact bank supplied to the native stream.
     # Separate directories prevent accidental D8 preference for the MD1 case.
-    for mode, suffix in ((1, 'd15'), (2, 'd8')):
+    for mode, suffix in ((1, args.md1_bank), (2, 'd8')):
         directory = out/f'input-md{mode}'; directory.mkdir()
-        for key in (f'md{mode}', suffix):
-            path = directory/f'input.{key}'
+        bank_key = 'd15' if mode == 1 else 'd8'
+        for key, extension in ((f'md{mode}', f'md{mode}'), (bank_key, suffix)):
+            path = directory/f'input.{extension}'
             shutil.copyfile(external[key], path)
             external[key] = path
     frozen = out/'root'
@@ -259,11 +262,13 @@ def main():
              '-fno-sanitize-recover=undefined', '-no-pie', '-I'+str(external['asap']), path, '-lm', '-o', out/f'asap-{kind}'],
             f'asap-{kind}-build.log')
         for mode in (1, 2):
-            run([out/f'native-{kind}', mode, external['player'], external[f'md{mode}'], external['d15' if mode == 1 else 'd8'], args.calls],
+            run([out/f'native-{kind}', mode, external['player'], external[f'md{mode}'], external['d15' if mode == 1 else 'd8'], args.calls,
+                 *([args.md1_bank] if mode == 1 else [])],
                 f'native-{kind}-md{mode}.txt', f'native-{kind}-md{mode}.pcm')
             run([out/f'asap-{kind}', external[f'md{mode}'], out/f'asap-{kind}-md{mode}.pcm'],
                 f'asap-{kind}-md{mode}.err', f'asap-{kind}-md{mode}.txt')
-    report = {'scope': 'two PAL inputs, cold song zero, 8 kHz native; admission diagnostics only', 'formats': {}}
+    report = {'scope': 'two PAL inputs, cold song zero, 8 kHz native; admission diagnostics only',
+              'md1_bank_variant': args.md1_bank, 'formats': {}}
     for mode in (1, 2):
         sizes = {}
         for engine in ('native', 'asap'):

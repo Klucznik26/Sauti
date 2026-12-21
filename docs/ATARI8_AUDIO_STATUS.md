@@ -1,3 +1,11 @@
+2026-12-21: [aktywne próbki MD1/D8/D15 i perkusja MD2](ATARI8_MPT_ACTIVE_SAMPLER_DISPATCH.md).
+Własny pełny bank 16 próbek: osiem klatek, 4446 zapisów POKEY trzech
+unikalnych profili, w tym 4174 samplera. D15 i MD2 zgadzają się co do
+kolejności adresów/wartości; D8 zachowuje różnicę przeplotu PLAY i zapisu
+próbki po WSYNC przy indeksie 342. Czasy są różne, niezależnego PCM nie
+zaliczono. Zmiana banku zmienia dane i PCM we wszystkich profilach.
+Produkcja bez zmian, jawne D8 dodano wyłącznie narzędziu pomiarowemu.
+
 2026-12-21: [pierwsze różnice instrukcji MD1/MD2 zlokalizowane](ATARI8_MPT_DISPATCH_ADMISSIONS.md#pierwsze-instrukcje-i-zapisy--2026-12-21).
 Ślad wykazał różny rozkład odświeżania już w INIT oraz odczyt POT7
 przez nieaktywną perkusję MD2: fizyczne 228 w Sauti, bajt wrappera 3

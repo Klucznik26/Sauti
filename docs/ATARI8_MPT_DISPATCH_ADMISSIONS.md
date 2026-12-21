@@ -202,3 +202,12 @@ Pierwsze lokalne różnice mają już wskazane przyczyny. Nie ma podstaw,
 dopasowywać fazę Sauti do ASAP. Nadal otwarte są późniejsze różnice
 wykonania i szerszy odbiór niezależny, zwłaszcza aktywnego MD1 oraz
 perkusji MD2. Kod produkcyjny nie zmienił się.
+
+
+## Uzupełnienie aktywnych torów
+
+[Późniejszy pomiar własnych aktywnych próbek](ATARI8_MPT_ACTIVE_SAMPLER_DISPATCH.md)
+obejmuje MD1/D8, MD1/D15 i perkusję MD2. Opcja `--md1-bank d8`
+pozwala jawnie wybrać wariant banku MD1; domyślnie pozostaje D15.
+Opisany wyżej zakres historycznych dwóch przykładów i jego ograniczenia
+pozostają bez zmian. Nowy pomiar zachowuje globalną różnicę kolejności D8.

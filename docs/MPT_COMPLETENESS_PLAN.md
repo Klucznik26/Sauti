@@ -6427,3 +6427,18 @@ Opcjonalne `--trace-frames` zachowuje surowe ślady i nierówne ogony,
 a obserwatory przechodzą porównanie PCM z własnymi wersjami bez obserwacji.
 Kolejny zakres: aktywny sampler MD1 i perkusja MD2 wobec niezależnych
 instrukcji, z jawnym rozdzieleniem fizycznego I/O i semantyki RAM ASAP.
+
+
+## Aktywny MD1/D8/D15 i perkusja MD2 wobec ASAP — 2026-12-21
+
+[Własny bank i niezależny oryginalny CPU](ATARI8_MPT_ACTIVE_SAMPLER_DISPATCH.md)
+uzupełniają bezczynne poprzednie prefiksy. Trzy profile, po osiem PLAY:
+MD1/D15 1206 zapisów (1114 samplera), MD1/D8 906 (814), MD2/D8 2334
+(2246), powtórzony MD2 liczony raz. D15/MD2 mają zgodne adresy/wartości
+w globalnej kolejności, przy różnych czasach. D8 ma globalną różnicę
+przy indeksie 342: natywne STA kończy się po postoju WSYNC przed PLAY,
+a ASAP dopuszcza PLAY przed tym STA. Oddzielne dane samplera są zgodne,
+lecz nie zastępuje to zgodności przeplotu i nie zaliczono pełnego planera.
+Trzy rzeczywiste zmiany banku zmieniają PCM i dane obu wyjść samplera.
+Eksporter własnych danych i jawne D8 są w narzędziach; dekodery bez zmian.
+Pozostają dłuższe niezależne przebiegi, zakończenia, NTSC i niezależne PCM.
