@@ -1,5 +1,13 @@
 # Stan pięciu rodzin audio Atari 8-bit w Sauti
 
+2026-12-21: [autentyczny historyczny RMT v0](ATARI8_RMT_HISTORICAL_V0.md)
+ma teraz przypięte źródła: dziesięć modułów, w tym stereo, oraz dawny player
+złożony bajtowo zgodnie z oryginalnymi SAP. W 150000 wierszy porównano
+rzeczywisty player z natywnym logicznym odtwarzaniem; wszystkie pliki
+czytają się poprawnie, ale żaden nie spełnia ścisłej zgodności rejestrów.
+To konkretna otwarta luka v0. Nie zastąpiono jej wcześniejszą zgodnością
+syntetycznych konwersji v1/v0 i nie zmieniono jeszcze dekodera.
+
 2026-12-21: [odbiór VGM dodaje seek przy granicach pętli](ATARI8_VGM_REAL_CORPUS.md#seek-przy-granicach-pętli-i-nowe-częstotliwości--2026-12-21).
 48 własnych konfiguracji przeszło ASan/UBSan z identycznym PCM NASM/portable;
 kontrola wykrywa uszkodzenie niewidoczne dla dawnej listy punktów seek.

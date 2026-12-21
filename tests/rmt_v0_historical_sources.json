@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "scope": "Optional external historical RMT v0 reference corpus. No music, player code or binaries bundled; hashes identify original unmodified archive content. Not an acceptance of current decoder compatibility.",
+  "catalog_repository": "raster-atari-org/RASTER-Music-Tracker",
+  "catalog_commit": "78f89a9cdbbc021417ecbe2ba11312612ec02c8a",
+  "catalog_path": "doc/rmt_versions.md",
+  "catalog_git_blob": "abf9bb496ac7cee3cb4b0eaa8dd93737d1a02b6c",
+  "archives": [
+    {
+      "name": "rmt10b.zip",
+      "url": "http://raster.atariportal.cz/rmt/rmt10b.zip",
+      "sha256": "66f5c8c86155325ff19aa253313263411a0bc72b1656144f189159794ca17274",
+      "bytes": 90826
+    },
+    {
+      "name": "rmt101b.zip",
+      "url": "http://raster.atariportal.cz/rmt/rmt101b.zip",
+      "sha256": "52b7c96f8cb1e7bfc58ec411694b53e7262f15d6f437395644f86753dbef166a",
+      "bytes": 108467
+    },
+    {
+      "name": "rmt102b.zip",
+      "url": "http://raster.atariportal.cz/rmt/rmt102b.zip",
+      "sha256": "beaf3ccd9e3871b9db4602e3b7fb4ddc34b570ded6a53ecddad30f5370fd2ac8",
+      "bytes": 95963
+    },
+    {
+      "name": "rmt_asmsrc0.zip",
+      "url": "http://raster.atariportal.cz/rmt/rmt_asmsrc0.zip",
+      "sha256": "309df6a3489c89a9749bb950b93b95d6d6407bd6f37b9c8c45d4699bcf9a267f",
+      "bytes": 7798
+    },
+    {
+      "name": "rmt101b_src.zip",
+      "url": "http://raster.atariportal.cz/rmt/rmt101b_src.zip",
+      "sha256": "d97135683c8f945aa3c8bb6b705efa563bf8b85969e8c8dfcf97498201f25351",
+      "bytes": 174215
+    }
+  ],
+  "modules": [
+    {
+      "archive": "rmt10b.zip",
+      "member": "beta10/songs/delta.rmt",
+      "sha256": "88826a651fb21a364e9d0794f1c011bd1328e3b0ae8a0bb45fefc7de75ed5bcf",
+      "version": 0,
+      "channels": 4,
+      "engine_speed": 1
+    },
+    {
+      "archive": "rmt10b.zip",
+      "member": "beta10/songs/horror.rmt",
+      "sha256": "69c4bb2dffae05206284082aefdf0165235ffa3aa4fc2bb9bbe8b3f2b9a0f448",
+      "version": 0,
+      "channels": 4,
+      "engine_speed": 1
+    },
+    {
+      "archive": "rmt10b.zip",
+      "member": "beta10/songs/first.rmt",
+      "sha256": "9835d54c4898c1b969fbb73006eb0ad1aa0463cf201930559a757b6cf1088573",
+      "version": 0,
+      "channels": 8,
+      "engine_speed": 1
+    },
+    {
+      "archive": "rmt10b.zip",
+      "member": "beta10/examples/audctl.rmt",
+      "sha256": "a4e6d669081d8ced852e45d743ab2e26182750febbde41fc1ad06990c6f415f4",
+      "version": 0,
+      "channels": 4,
+      "engine_speed": 1
+    },
+    {
+      "archive": "rmt10b.zip",
+      "member": "beta10/examples/bassandnoise.rmt",
+      "sha256": "7a1dc24dc880636d865b9eb90c8dbc5515a277c32d84d0766189d4cfdeace6aa",
+      "version": 0,
+      "channels": 4,
+      "engine_speed": 1
+    },
+    {
+      "archive": "rmt10b.zip",
+      "member": "beta10/examples/speedchanges.rmt",
+      "sha256": "c2329f9b18c1fb9e8381d36ce5d18b7b3a37ce356092449e03166d4c198ad188",
+      "version": 0,
+      "channels": 4,
+      "engine_speed": 1
+    },
+    {
+      "archive": "rmt10b.zip",
+      "member": "beta10/examples/likeac64.rmt",
+      "sha256": "1628e5567c0f24bf2e2d96fd7d8431f2b7bcbaa1a9db1bec7e0bf1e9b2663699",
+      "version": 0,
+      "channels": 4,
+      "engine_speed": 1
+    },
+    {
+      "archive": "rmt10b.zip",
+      "member": "beta10/examples/multiecho.rmt",
+      "sha256": "c981cd64853c2ff8edccdfdac377b16889f1fdc9fbd405b3c7e04cbf1230eb78",
+      "version": 0,
+      "channels": 4,
+      "engine_speed": 1
+    },
+    {
+      "archive": "rmt10b.zip",
+      "member": "beta10/examples/humblebee.rmt",
+      "sha256": "d9dd64c85e5a669356ad16cd724a4c3cff518be1886eec1009ce5fcd389ab01d",
+      "version": 0,
+      "channels": 4,
+      "engine_speed": 1
+    },
+    {
+      "archive": "rmt10b.zip",
+      "member": "beta10/examples/trackloops.rmt",
+      "sha256": "9b834edec241c9db9e4a0291a31aee6dbb890ccc573e776dc86c8fd0ce03e392",
+      "version": 0,
+      "channels": 4,
+      "engine_speed": 1
+    }
+  ],
+  "official_sap_controls": [
+    {
+      "archive": "rmt10b.zip",
+      "member": "beta10/exports/sap/delta.sap",
+      "sha256": "8afce69abdf93e6abc754504bf49d1c9bd6d988479aabd129f875b2ea6b937b6"
+    },
+    {
+      "archive": "rmt10b.zip",
+      "member": "beta10/exports/sap/first.sap",
+      "sha256": "79444d8b336f246de1c75597c33665fff4a9b3677474c1773988ec9b65f18344"
+    },
+    {
+      "archive": "rmt10b.zip",
+      "member": "beta10/exports/sap/horror.sap",
+      "sha256": "6ac85c4f5436d29036f9b07c2a7cdb815619912b9e6464c3bea9a8a7ea495c64"
+    }
+  ],
+  "player_source": {
+    "archive": "rmt_asmsrc0.zip",
+    "member": "rmtplayr.a65",
+    "sha256": "8c35be689ac637b22657203eeee80cb4b1d1f4406f42393df5f5edd53e97b87e",
+    "declared_version": "0.20030203",
+    "entry": 13312,
+    "play_entry": 13315
+  }
+}
