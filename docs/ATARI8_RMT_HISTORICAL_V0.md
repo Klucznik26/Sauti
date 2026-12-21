@@ -195,3 +195,41 @@ Dowody: `build/rmt-v0-write-dispatch-audit/` — pierwotne przechwycenia,
 `build/rmt-ntsc-write-dispatch-audit/` — `snapshot.json`, cztery osobne
 przechwycenia, `verified.json` i `promotion-verified.json`. Obcy player,
 muzyka, binaria oraz PCM pozostają poza Git.
+
+## Długie okna publicznego SDK — 2026-12-21
+
+Wszystkie dziesięć autentycznych modułów z pierwszej tabeli przeszło
+osobny przebieg publicznego SDK: dziewięć mono i First stereo, każde
+przez zadane **300000 ms przy 8 kHz PAL**, po 2400000 ramek. Łącznie to
+**24000000 ramek na ścieżkę porównania**. SDK wykryło po jednym wejściu,
+linię 0; nie jest to dowód wszystkich potencjalnych ukrytych wejść.
+
+Jawnie zarejestrowany kodek RMT porównano trzema sposobami wyboru wejścia:
+bezpośrednia linia sekwencji, domyślne odzyskiwanie oraz jawne odzyskiwanie
+automatyczne. Nie jest to osobny test automatycznego wykrywania kodeka.
+Całe PCM S16 jest identyczne między tymi ścieżkami. Sprawdzono odczyty
+po 37 i 4096 ramek, reset i prefiks, seek do ćwiartki i końcówki okna,
+seek dokładnie do EOF, odrzucenie pozycji za EOF bez zmiany wyjścia
+`actual`, dalsze poprawne PCM po odrzuconym seek oraz końcowy EOF.
+
+Wykonano zamrożony program z pełnej regresji kandydata semantyki v0,
+z ASan/UBSan i wyłączonym LSan. Ten build używa przenośnego DAC;
+nie przedstawia się go jako sanitizowanego przebiegu NASM. Późniejsze
+poprawki dotyczące diagnostycznego timed-writes nie zmieniły używanej
+ścieżki domyślnej. Weryfikator sprawdził źródła, biblioteki i tokeny
+preprocessora poza wyłącznie opcjonalnym blokiem timed-writes. Nie
+przypisano starszemu plikowi wykonywalnemu nowego commita.
+
+Każdy z dziesięciu przebiegów zwrócił kod 0. Końcowy weryfikator sprawdził
+kompletność, wszystkie dokładne komunikaty, wykryte mapy, hashe wejść,
+programu i źródeł. Nie użyto krótszych prefiksów zamiast zadanych okien.
+To porównanie ścieżek Sauti; nie stanowi niezależnego wzorca analogowego
+PCM, natywnego TIME ani naturalnego końca utworów. Te pliki nie dostarczają
+tutaj podstawy do takiej deklaracji.
+
+Dowody: `build/rmt-v0-public-window-audit/`: `snapshot.json`,
+`report.json`, `verify.py`, `verified.json`, wszystkie dziesięć par logów
+mapy i odtwarzania. Binarny SHA-256:
+`d37a50570f891c3b601d67745ff16cbd43f7d9952b219c1745e9a0b931f3e3bb`.
+Muzyka i pliki wykonywalne pozostają poza Git. Cel pięciu rodzin jest
+nadal aktywny.

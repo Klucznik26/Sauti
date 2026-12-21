@@ -1,3 +1,10 @@
+2026-12-21: [długie okna SDK historycznego RMT v0](ATARI8_RMT_HISTORICAL_V0.md#długie-okna-publicznego-sdk--2026-12-21)
+zakończone: 10/10 modułów, po 300 s, 24000000 ramek na każdą z trzech
+ścieżek wyboru wejścia. Dokładne PCM, porcjowanie, reset, wczesny i późny
+seek, odrzucony seek i jawny EOF przeszły z ASan/UBSan. To build
+z przenośnym DAC, bez LSan; okna zadane, bez deklaracji natywnego TIME,
+naturalnych końców i niezależnej analogowej zgodności.
+
 2026-12-21: [LZSS na ważonym DAC obejmuje osiem źródeł](ATARI8_LZSS_V48_CORPUS.md#uzupełnienie-dwóch-źródeł-na-ważonym-dac--2026-12-21).
 Dimos / 2 i Perplexity / 3 uzupełniły sześć wcześniej odebranych wejść:
 nowe 32 strumienie, 80 adapterów, 1636520 ramek PCM. Łącznie oba odbiory:
