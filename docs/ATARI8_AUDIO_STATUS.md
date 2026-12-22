@@ -1,3 +1,12 @@
+2026-12-22: [SAP — granica VBI w NMIST](ATARI8_SAP_NMIST_VBI.md).
+**Pełna bramka SAP przeszła** z ASan/UBSan i 2111 niezmienionymi
+przypiętymi plikami źródłowymi. Status jest widoczny od fizycznego slotu 7
+linii 248, zgodnie z podręcznikiem Altirra, zamiast od początku linii.
+4608 rzeczywistych odczytów w 64 profilach PAL/NTSC/lustra/NMIEN przeszło;
+stara implementacja jest odrzucana przy slocie 0. Dostarczanie NMI
+pozostaje wyłączone. Wyścig zapisu z ustawieniem, DLI, niezależny pomiar
+na emulatorze/sprzęcie i pełne brzmienie nie są tym dowodem zaliczone.
+
 2026-12-22: [LZSS — trwałe porównanie legacy z oryginalnym 6502](ATARI8_LZSS_ORIGINAL_PLAYER.md).
 Nowe jawne `--version current|legacy|both` i opcjonalna gałąź bramki.
 12 legacy: 10752 ramki i 84588 zapisów zgodnych z natywnym dekoderem

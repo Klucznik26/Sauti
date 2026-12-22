@@ -61,10 +61,12 @@ static void tick(Atari8Machine *m)
     }
     atari8_core_step(&m->core, 1);
     ++m->master_cycles;
-    /* Approximate VBI status at scanline 248; independent of NMIEN.
+    /* VBI status is readable at scanline 248, physical bus slot 7,
+     * independently of NMIEN (Hardware Reference 1.2/4.8). The tick
+     * completes slot master_cycles-1 before bus_read samples the latch.
      * The SAP player profile deliberately has no ANTIC NMI delivery. */
     if (m->sap_host_scheduled &&
-        m->master_cycles % ((m->ntsc ? 262u : 312u) * 114u) == 248u * 114u)
+        m->master_cycles % ((m->ntsc ? 262u : 312u) * 114u) == 248u * 114u + 8u)
         m->antic_nmist = 0x40;
     sync_irq(m);
     if (ready) {

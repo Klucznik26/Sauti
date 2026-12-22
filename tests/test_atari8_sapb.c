@@ -105,7 +105,7 @@ static void test_host_antic(void)
     CHECK(atari8_machine_call(m,0x2200,100)==ATARI8_MACHINE_OK);
     CHECK(m->antic_nmien==0xc0 && m->cpu.a==0x1f);
     CHECK(m->master_cycles<248u*114u);
-    CHECK(atari8_machine_idle(m,(uint32_t)(248u*114u-m->master_cycles))==ATARI8_MACHINE_OK);
+    CHECK(atari8_machine_idle(m,(uint32_t)(248u*114u+8u-m->master_cycles))==ATARI8_MACHINE_OK);
     CHECK(m->antic_nmist==0x40 && !m->cpu.nmi_pending);
     CHECK(atari8_machine_call(m,0x2200,100)==ATARI8_MACHINE_OK);
     CHECK(m->cpu.a==0x5f);

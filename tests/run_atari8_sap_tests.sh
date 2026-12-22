@@ -26,7 +26,7 @@ flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefi
 "$out/write-cycle"
 
 # Deliberate splitting of fixed source/flag lists, as in the RMT suite.
-for test in atari8_cpu atari8_cpu_irq atari8_cpu_nmi atari8_machine atari8_sapb atari8_sapr atari8_sap_gtia atari8_sap_covox atari8_sap_service atari8_sap_skctl; do
+for test in atari8_cpu atari8_cpu_irq atari8_cpu_nmi atari8_machine atari8_sap_nmist atari8_sapb atari8_sapr atari8_sap_gtia atari8_sap_covox atari8_sap_service atari8_sap_skctl; do
     "$CC" $flags "tests/test_$test.c" $common -lm -o "$out/$test"
     "$out/$test"
 done
