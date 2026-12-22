@@ -159,6 +159,7 @@ fi
     src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
     src/decoders/retro/atari8/maktabasauti_rmt.c $common -lm -o "$out/host"
 "$out/host"
+ATARI8_RMT_V2_OUT="${ATARI8_RMT_V2_OUT:-$out/v2-map}" sh tests/run_atari8_rmt_v2_tests.sh
 # Optional external map probe: recovery-host MODULE LINE [LINE ...].
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/probe_atari8_rmt_recovered_host.c \
     src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c \

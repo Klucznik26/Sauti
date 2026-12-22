@@ -1,3 +1,12 @@
+2026-12-22: [RMT v2 — pełne PCM jawnych map wielu utworów](ATARI8_RMT_V2_SONG_MAP.md).
+72 konfiguracje i 289080 ramek na ścieżkę/backend przeszły przez publiczny
+SDK: trzy różne utwory, dwie kolejności mapy, DEFSONG/TIME, mono/stereo,
+PAL/NTSC i 8/44,1/48 kHz. C i NASM dają identyczne wyniki; seek/reset,
+rollback i stabilne EOF przechodzą. Oryginalny player uzgadnia 3072
+logiczne wiersze równoważnego v1. Kontrole wykrywają błędny TIME,
+DEFSONG i aliasowanie nut. Biblioteka bez zmian; automatyczna mapa,
+PLR/TUN i niezależne analogowe PCM pozostają otwarte.
+
 2026-12-22: [RMT v2 — priorytet i zastrzeżony typ segmentu](RMT_COMPLETENESS_PLAN.md).
 Aktualny oficjalny projekt formatu pozostaje bez zmian. Parser odrzuca
 dodatkowe segmenty `RMT0`–`RMT9`, zastrzeżone dla pierwszego modułu,

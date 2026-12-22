@@ -150,6 +150,14 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
 
 ## RMT v2: granica opublikowanej specyfikacji — 2026-12-21
 
+2026-12-22: [pełne okna jawnych map v2](ATARI8_RMT_V2_SONG_MAP.md)
+mają osobny odbiór publicznego SDK: 72 konfiguracje mono/stereo,
+PAL/NTSC, trzy częstotliwości PCM i dwie różne kolejności trzech utworów.
+Pełne PCM, DEFSONG/TIME, porcjowanie, seek/reset/rollback i stabilne EOF
+przechodzą na C i NASM. Oryginalny player ASAP na równoważnym v1
+uzgadnia 3072 logiczne wiersze. To nie odbiór analogowego PCM,
+automatycznego mapowania metadanych ani PLR/TUN.
+
 2026-12-22: zgodnie z nowym priorytetem użytkownika następne etapy
 koncentrują się na v2, przy zachowaniu zakresu pięciu rodzin. Ponownie
 pobrano aktualny `1.36/doc/rmt_format.md`; blob nadal wynosi
