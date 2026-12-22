@@ -1576,15 +1576,15 @@ static bool write_register(Atari8Pokey *p,uint8_t reg,uint8_t value)
     if (reg == 15) {
         /* Support the force-break two-tone mode with the serial clock
          * disabled. Other serial modes remain unsupported. */
-        /* $20 selects a serial clock but also holds the keyboard/slow
-         * clocks and noise generators in initialization. No serial
-         * device or serial interrupt is implemented in this profile. */
+        /* Clock select 010 ($20..$27), without two-tone: the disconnected
+         * serial output does not modulate audio. Init and fast-pot bits
+         * retain their ordinary meaning. No serial IRQ/device is modeled. */
         /* Asynchronous receive with the serial input held idle high.
          * Timer4 and the receive sampling stages decide when timers 3/4
          * enter/leave hold; the register write alone is not a reset.
          * Only mode 001 is supported; no external byte source or serial IRQ. */
         if ((value & 0x78u) != 0 && (value & 0xf8u) != 0x88u &&
-            (value & 0x78u) != 0x10u && value != 0x20u)
+            (value & 0x78u) != 0x10u && (value & 0xf8u) != 0x20u)
             return false;
         if(!p->source_clock_active&&!p->experimental_slow_irq&&(p->skctl&3u)&&!(value&3u))
             source_clock_seed(p);

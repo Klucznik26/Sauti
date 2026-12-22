@@ -1,3 +1,13 @@
+2026-12-22: [POKEY — selektor zegara 010](ATARI8_POKEY_SERIAL_CLOCK_SELECT.md).
+**Pełna bramka pięciu rodzin przeszła** z ASan/UBSan i 2110 niezmienionymi
+przypiętymi plikami źródłowymi. Rdzeń dopuszcza `$21–$27` obok wcześniejszego
+`$20` w profilu bez SIO/two-tone. Przeszły 4608 profili cyfrowych,
+4718592 cykle wobec C012294 i 192 konfiguracje PCM adaptera VGM.
+Wzorce są niezależne od native, wersja C i rzeczywiste NASM przeszły;
+stary rdzeń jest odrzucany. Nie dodano transmisji ani serial IRQ.
+Ponowny pomiar 14 realnych okien SAP-D zachował jedną zgodność i 13
+rozbieżności; nie zaliczono nimi zimnego startu ani pełnego PCM.
+
 2026-12-22: [RMT — nieosiągalne nuty po END innego kanału](ATARI8_RMT_EARLY_END_DISCOVERY.md).
 Wykrywanie ciszy czyta teraz wiersze w kolejności playera i pomija nuty
 za wcześniejszym END. 238 prób mono/stereo: 170 cichych wejść pominiętych,

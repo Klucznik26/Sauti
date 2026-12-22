@@ -518,9 +518,66 @@ static void reserved_adapter(void)
     printf("PASS: VGM reserved commands through owned adapter: %u opcodes, PCM, finite loops, seek/reset/EOF\n",cases);
 }
 
+static void serial_clock_adapter(void)
+{
+    const maktabasauti_codec_t *codec=&maktabasauti_vgm_pokey_desc;
+    const char *rates[]={"8000","44100","48000"};
+    const unsigned clocks[]={1773447,1789773};unsigned cases=0;
+    for(unsigned dual=0;dual<2;++dual)for(unsigned clock=0;clock<2;++clock)
+    for(unsigned rate=0;rate<3;++rate)for(unsigned mode=0;mode<8;++mode)
+    for(unsigned loops=0;loops<2;++loops){
+        Host hosts[2];
+        for(unsigned variant=0;variant<2;++variant){
+            Host *h=&hosts[variant];fixture(h);h->rate=rates[rate];h->loops=loops?"2":"0";
+            put32(h->data+0xb0,clocks[clock]|(dual?(1u<<30):0));
+            uint8_t *p=h->data+256;size_t n=0;
+#define SW(ch,reg,value) do{p[n++]=0xbb;p[n++]=(uint8_t)((ch)*128u+(reg));p[n++]=(uint8_t)(value);}while(0)
+#define WAIT(value) do{p[n++]=0x61;p[n++]=(uint8_t)(value);p[n++]=(uint8_t)((value)>>8);}while(0)
+            for(unsigned ch=0;ch<=dual;++ch){
+                SW(ch,15,0);
+                for(unsigned voice=0;voice<4;++voice){SW(ch,2*voice,7u+voice*3u+ch);SW(ch,2*voice+1,0xaf);}
+                SW(ch,8,ch?0x26:0x50);
+            }
+            WAIT(64);
+            for(unsigned ch=0;ch<=dual;++ch){SW(ch,15,3);SW(ch,9,0);}
+            WAIT(97);
+            for(unsigned ch=0;ch<=dual;++ch){SW(ch,15,(variant?0x20u:0u)+mode);}
+            WAIT(193);
+            for(unsigned ch=0;ch<=dual;++ch){SW(ch,13,0x55);}
+            WAIT(257);
+            for(unsigned ch=0;ch<=dual;++ch){SW(ch,15,3);}
+            WAIT(389);p[n++]=0x66;
+#undef SW
+#undef WAIT
+            CHECK(256+n<=sizeof h->data);h->size=256+n;put32(h->data+4,(uint32_t)h->size-4);
+            put32(h->data+0x18,1000);put32(h->data+0x1c,256-0x1c);put32(h->data+0x20,1000);
+        }
+        maktabasauti_host_t ah=host_for(&hosts[0]),bh=host_for(&hosts[1]);
+        maktabasauti_stream_info_t ai,bi;void *a=NULL,*b=NULL;
+        CHECK(codec->open(codec,&ah,NULL,&ai,&a)==MAKTABASAUTI_OK);
+        CHECK(codec->open(codec,&bh,NULL,&bi,&b)==MAKTABASAUTI_OK);
+        CHECK(ai.total_frames==bi.total_frames&&ai.channels==bi.channels&&ai.total_frames>37&&ai.total_frames<4096);
+        memset(hosts[0].data,0xff,sizeof hosts[0].data);memset(hosts[1].data,0xff,sizeof hosts[1].data);
+        int16_t expected[8192],actual[8192];size_t na=0,nb=0;
+        CHECK(codec->read(a,expected,4096,&na)==MAKTABASAUTI_OK&&na==ai.total_frames);
+        CHECK(codec->read(b,actual,4096,&nb)==MAKTABASAUTI_OK&&nb==na&&!memcmp(actual,expected,na*ai.channels*sizeof *actual));
+        bool active=false;for(size_t i=0;i<na*ai.channels;++i)active|=actual[i]!=0;CHECK(active);
+        CHECK(codec->read(b,actual,1,&nb)==MAKTABASAUTI_EOF&&!nb);
+        uint64_t target=na/2u,at=999;
+        CHECK(codec->seek(b,target,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_OK&&at==target);
+        CHECK(codec->read(b,actual,17,&nb)==MAKTABASAUTI_OK&&nb==17&&!memcmp(actual,expected+target*ai.channels,17u*ai.channels*sizeof *actual));
+        at=999;CHECK(codec->seek(b,na+1u,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_E_OUT_OF_RANGE&&at==999);
+        CHECK(codec->read(b,actual,17,&nb)==MAKTABASAUTI_OK&&!memcmp(actual,expected+(target+17u)*ai.channels,17u*ai.channels*sizeof *actual));
+        CHECK(codec->reset(b)==MAKTABASAUTI_OK&&codec->read(b,actual,37,&nb)==MAKTABASAUTI_OK&&nb==37&&!memcmp(actual,expected,37u*ai.channels*sizeof *actual));
+        codec->close(a);codec->close(b);CHECK(hosts[0].allocs==hosts[0].frees&&hosts[1].allocs==hosts[1].frees);++cases;
+    }
+    CHECK(cases==192);
+    printf("PASS: VGM serial clock select: %u mono/dual clock/rate/mode/loop profiles; owned adapter PCM, seek/reset/EOF and failed-seek rollback\n",cases);
+}
+
 int main(int argc,char **argv)
 {
     if(argc==3){gzip_file(argv[1],argv[2]);return 0;}CHECK(argc==1);
-    extra_adapter(); reserved_adapter(); header_volume(); dual_adapter(false); dual_adapter(true); dual_public_host();
+    serial_clock_adapter(); extra_adapter(); reserved_adapter(); header_volume(); dual_adapter(false); dual_adapter(true); dual_public_host();
     seek_limit_option(); gd3_tags(); direct(); public_host(); timeline_tags(); loop_options(); puts("PASS: VGM POKEY adapter and host, GD3, ownership, finite loops, EOF, seek and OOM"); return 0;
 }

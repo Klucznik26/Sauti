@@ -45,10 +45,13 @@ static void profile_guards(void)
         Atari8Machine m;CHECK(atari8_machine_init(&m,false,stereo!=0,8000,false,NULL,NULL));
         m.sap_host_scheduled=(profile&1)!=0;m.sap_continuous=(profile&2)!=0;
         m.cpu.write(m.cpu.bus,0xd22f,0x23);
-        CHECK(m.status==(profile?ATARI8_MACHINE_OK:ATARI8_MACHINE_IO));
-        if(profile){CHECK(m.core.pokey[0].skctl==0x23&&m.sap_serial_clock_requests==1);
-            m.cpu.write(m.cpu.bus,0xd23f,0x23);
-            CHECK(m.status==ATARI8_MACHINE_OK&&m.core.pokey[stereo?1:0].skctl==0x23&&m.sap_serial_clock_requests==2);}
+        /* Clock select 010 is now supported by the shared core as well.
+         * Only the existing SAP adaptation counts serial-clock requests. */
+        CHECK(m.status==ATARI8_MACHINE_OK);
+        CHECK(m.core.pokey[0].skctl==0x23&&m.sap_serial_clock_requests==(profile?1u:0u));
+        m.cpu.write(m.cpu.bus,0xd23f,0x23);
+        CHECK(m.status==ATARI8_MACHINE_OK&&m.core.pokey[stereo?1:0].skctl==0x23&&
+              m.sap_serial_clock_requests==(profile?2u:0u));
         CHECK(atari8_machine_init(&m,false,stereo!=0,8000,false,NULL,NULL));
         m.sap_host_scheduled=(profile&1)!=0;m.sap_continuous=(profile&2)!=0;
         m.cpu.write(m.cpu.bus,0xd20e,0xf8);
@@ -58,6 +61,6 @@ static void profile_guards(void)
         m.sap_host_scheduled=(profile&1)!=0;m.sap_continuous=(profile&2)!=0;
         m.cpu.write(m.cpu.bus,0xd20f,0x33);CHECK(m.status==ATARI8_MACHINE_IO);
     }
-    puts("PASS: SAP SKCTL profile/mirror counters, strict plain machine, unmodeled IRQ and serial guards");
+    puts("PASS: SAP SKCTL profile/mirror counters, shared plain-machine clock select, unmodeled IRQ and serial guards");
 }
 int main(int argc,char **argv){CHECK(argc==1||argc==2);profile_guards();streams(argc==2?argv[1]:NULL);return 0;}

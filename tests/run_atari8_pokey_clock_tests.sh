@@ -8,6 +8,8 @@ export ASAN_OPTIONS
 out=${ATARI8_POKEY_CLOCK_OUT:-build/pokey-clock-regression}
 mkdir -p "$out"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
+"$CC" $flags tests/test_atari8_pokey_serial_clock_select.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/serial-clock-select"
+"$out/serial-clock-select"
 "$CC" $flags tests/test_atari8_core_reset.c src/decoders/retro/atari8/atari8_core.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/core-reset"
 "$out/core-reset"
 "$CC" $flags tests/test_atari8_pokey_irq_pin.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/irq-pin"
@@ -97,6 +99,10 @@ flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefi
 "$CC" $flags tests/test_atari8_pokey_clock_filters.c src/decoders/retro/atari8/atari8_pokey.c -o "$out/clock_filters"
 "$out/clock_filters"
 if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
+    "$CC" -DPOKEY_SERIAL_SELECT_REFERENCE $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_serial_clock_select.c \
+        "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
+        -lm -o "$out/serial-clock-select-reference"
+    "$out/serial-clock-select-reference"
     "$CC" -DSAUTI_POKEY_EXTERNAL_REFERENCE $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/test_atari8_pokey_receive.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" src/decoders/retro/atari8/atari8_pokey.c \
         -lm -o "$out/receive-reference"

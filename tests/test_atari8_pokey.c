@@ -69,7 +69,7 @@ static void test_rejected_mode_transition(void)
         CHECK(joined.same_clock_join==(1u<<pair));
         for(unsigned reg=14;reg<=15;++reg)for(unsigned value=0;value<256;++value){
             bool rejected=reg==14?(value&0xf8u)!=0:
-                ((value&0x78u)!=0&&(value&0xf8u)!=0x88u&&(value&0x78u)!=0x10u&&value!=0x20u);
+                ((value&0x78u)!=0&&(value&0xf8u)!=0x88u&&(value&0x78u)!=0x10u&&(value&0xf8u)!=0x20u);
             if(!rejected)continue;
             Atari8Pokey actual=joined,reference=joined;
             CHECK(!atari8_pokey_write(&actual,(uint8_t)reg,(uint8_t)value));
@@ -1392,7 +1392,7 @@ static void test_two_tone_break(void)
     uint8_t before_random,after_random;
     CHECK(atari8_pokey_read(&held,10,&before_random));
     CHECK(atari8_pokey_read(&p,10,&after_random)&&before_random==after_random);
-    CHECK(!atari8_pokey_write(&p,15,0x23));
+    CHECK(!atari8_pokey_write(&p,15,0x33));
 }
 
 static void test_async_idle(void)
