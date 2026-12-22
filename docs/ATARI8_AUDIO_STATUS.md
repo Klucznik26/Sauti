@@ -1,3 +1,11 @@
+2026-12-22: [RMT — szersza siatka zapisów PAL/NTSC](ATARI8_RMT_WRITE_DEADLINES.md).
+12 nowych profili oryginalnego playera: v0/v1 PAL engine6/8 i v1 NTSC
+engine1/2, mono/stereo. 648 zapisów ma identyczne czasy, adresy i wartości
+w czterech wywołaniach PLAY. Trwały test rozszerzono do 32 konfiguracji;
+rzeczywisty mutant +1 cykl przy engine6/8 przechodzi stare 20, lecz jest
+odrzucany przez nowe przypadki. Bez zmian dekodera; ułamkowe siatki,
+niezależne brzmienie i pełne utwory pozostają otwarte.
+
 2026-12-22: [niezależna kontrola ośmiu zmienionych profili PCM](ATARI8_POKEY_COMPOUND_JOIN.md#niezależny-odbiór-ośmiu-zmienionych-profili-pcm).
 Rzeczywiste ślady oryginalnego playera ASAP, siedem okien 500 ms i pełne
 11 s wrap/5: po jawnym Init64/STIMER4 wszystkie wyjścia, filtry i poziomy

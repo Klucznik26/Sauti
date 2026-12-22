@@ -1,5 +1,44 @@
 # RMT — zegar zapisu i zachowanie zdarzeń POKEY
 
+2026-12-22: rozszerzono niezależny odbiór i trwały test o PAL v0/v1
+przy szybkościach silnika 6/8 oraz NTSC v1 przy 1/2, mono/stereo.
+Wszystkie 12 nowych konfiguracji ma identyczne czasy, kolejność, adresy
+i wartości **648 zapisów w czterech wywołaniach PLAY**, względem
+oryginalnego CPU/playera ASAP. Nie dopasowywano przesunięcia fazy;
+czasy są liczone od faktycznej granicy zakończenia INIT.
+
+Każdy własny moduł opakowano w SAP z właściwym oryginalnym playerem.
+FASTPLAY wynosi dokładnie 312/speed w PAL i 262/speed w NTSC, bez
+zaokrąglania. Nie rozszerzono tego dowodu na szybkości niedzielące liczby
+linii klatki: stałe całkowite FASTPLAY nie odwzorowuje ich ułamkowej siatki.
+NTSC v0 1/2 oraz PAL 1–4 zachowują wcześniejsze niezależne dowody.
+
+Obserwowany i zwykły ASAP dają identyczne pełne 200 ms PCM przy 48 kHz
+na każdym wejściu: po **115200 ramek** łącznie. Nie jest to porównanie
+analogowego PCM ASAP/Sauti. Natywna sonda ma ASan/UBSan, LSan wyłączony;
+zewnętrzne binaria ASAP są z wcześniejszego przypiętego builda O2.
+Zweryfikowano źródła, binarium natywne, moduły, oryginalne profile/playera,
+pełne ślady, PCM, stdout/stderr oraz rzeczywiste kody wykonania.
+
+Trwały `tests/test_atari8_rmt_write_cycles.py`, uruchamiany przez bramkę
+RMT, obejmuje teraz **32 konfiguracje i 864 zapisy w dwóch wywołaniach**.
+Jego oczekiwane czasy/adresy są stałymi z osobnego pomiaru oryginalnego
+playera; wartości rejestrów sprawdzono niezależnie w świeżym audycie.
+Kontrola negatywna zmienia rzeczywisty harmonogram natywnego playera
+wyłącznie przy engine 6/8, opóźniając zapisy o cykl. Stare 20 konfiguracji
+przechodzi, nowe rozszerzenie odrzuca tę samą kopię przy PAL/mono/speed6
+(39 zamiast 38 cykli pierwszego zapisu). Odrzucenie jest funkcjonalne,
+bez błędu sanitizera. Kod produkcyjny nie został zmieniony.
+
+Dowody lokalne: `build/rmt-write-grid-extension-audit/v1/` (`report.json`,
+`verified.json`, `durable-tests.json`, pełne dane 12 konfiguracji i kontrola
+mutanta). Nowy trwały test przeszedł bezpośrednio; pełnej kosztownej bramki
+pięciu rodzin nie powtarzano dla rozszerzenia samej istniejącej sondy.
+To odbiór początku czterech wywołań, nie długich utworów, naturalnego EOF,
+pełnego INIT, innych driverów lub wszystkich szybkości NTSC.
+
+Poniżej zachowano historyczny odbiór wcześniejszego etapu.
+
 Stan: 2026-12-19, baza `b975c093`.
 <span style="color: #006A4E;">Etap korekty zegara zapisów RMT i zachowania
 zdarzeń POKEY przeszedł końcowy odbiór opisany poniżej.</span>

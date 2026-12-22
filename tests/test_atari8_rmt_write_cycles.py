@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Exact PAL and selected NTSC dispatch clocks against frozen original-ASAP store observations.
+"""Exact scanline-divisible PAL/NTSC clocks against original-ASAP observations.
 
 Offsets are relative to the end of PlaySong INIT, with no fitted shifts.
-Independent real mono/stereo speed1..4 captures and seven CPU store forms
+Independent mono/stereo PAL speed1..4/6/8 and NTSC speed1/2 captures,
+plus seven CPU store forms,
 establish that both models count a write at the completed bus cycle.
 """
 from pathlib import Path
@@ -29,7 +30,7 @@ def main():
             data = bytearray(Path(path).read_bytes())
             if data[6:10] != b'RMT' + str(channels).encode():
                 raise ValueError('unexpected fixture channel layout')
-            for speed in range(1, 5):
+            for speed in (1, 2, 3, 4, 6, 8):
                 data[12] = speed
                 module.write_bytes(data)
                 proc = subprocess.run([str(trace), str(module), '2', '--timed-writes'],
@@ -50,7 +51,7 @@ def main():
         # original mono/stereo players; this is not a fitted phase shift.
         for stereo in (False, True):
             data = bytearray(legacy_fixture(stereo, True, 192))
-            for speed in range(1, 5):
+            for speed in (1, 2, 3, 4, 6, 8):
                 data[12] = speed
                 module.write_bytes(data)
                 proc = subprocess.run([str(trace), str(module), '2', '--timed-writes'],
@@ -67,6 +68,25 @@ def main():
                 writes += len(actual)
         # Exact NTSC scanline divisors only: 262 and 131. The v0 values
         # are independently checked against the original player on this grid.
+        # Speeds that do not divide 262 scanlines cannot be represented by
+        # this fixed FASTPLAY oracle; do not silently round their schedule.
+        for channels, path in zip((4, 8), sys.argv[2:]):
+            data = bytearray(Path(path).read_bytes())
+            for speed in (1, 2):
+                data[12] = speed
+                module.write_bytes(data)
+                proc = subprocess.run([str(trace), str(module), '2', '--timed-writes', '--ntsc'],
+                                      capture_output=True, text=True, check=True)
+                actual = [(int(t), int(a, 16)) for t, a, _ in
+                          (line.split() for line in proc.stdout.splitlines())]
+                clocks = STEREO if channels == 8 else MONO
+                registers = STEREO_REGISTERS if channels == 8 else range(9)
+                expected = [(call * (29868 // speed) + clock, 0xd200 + reg // 9 * 16 + reg % 9)
+                            for call in range(2) for clock, reg in zip(clocks, registers)]
+                if actual != expected:
+                    raise AssertionError(f'v1 NTSC channels={channels} speed={speed}: dispatch mismatch')
+                cases += 1
+                writes += len(actual)
         for stereo in (False, True):
             data = bytearray(legacy_fixture(stereo, True, 192))
             for speed in (1, 2):
@@ -84,7 +104,7 @@ def main():
                     raise AssertionError(f'v0 NTSC stereo={stereo} speed={speed}: dispatch mismatch')
                 cases += 1
                 writes += len(actual)
-    print(f'PASS: original-ASAP RMT write clocks: {cases} cases: v0/v1 PAL speed1..4 plus v0 NTSC speed1..2, mono/stereo, '
+    print(f'PASS: original-ASAP RMT write clocks: {cases} cases: v0/v1 PAL speed1..4/6/8 and NTSC speed1..2, mono/stereo, '
           f'{writes} writes, two complete calls, exact addresses/order/timestamps without alignment')
 
 
