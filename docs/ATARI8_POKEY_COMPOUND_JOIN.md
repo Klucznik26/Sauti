@@ -1,0 +1,260 @@
+# POKEY — rozłączenie pary, szybki zegar i filtry
+
+2026-12-22. Zakończono odbiór i włączono wspólny etap: odbiornik
+idle-high, przełączanie liczników/filtrów oraz deterministyczny reset
+`Atari8Core`. Pełna bramka pięciu rodzin i świeże 1840 prób SDK przeszły.
+Nie dodano formatu ani publicznego ABI. Niezależne analogowe PCM i pełne
+ukończenie pięciu rodzin pozostają otwarte.
+
+Dalsze sekcje zachowują chronologię prototypów, błędów i przerwanych prób.
+Ich określenia „kandydat” oraz „w toku” opisują stan danego pomiaru;
+końcowy odbiór v3 podano poniżej.
+
+## Błędy i mechanizm poprawki
+
+Zapis AUDCTL może jednocześnie rozłączyć wolną parę liczników, wybrać
+szybki zegar i zmienić dzielnik. Impuls rozpoczęty przed połączeniem
+zachowuje własne końcowe cykle. Jeśli niski licznik zdążył przekazać carry,
+jego stan jest zawiniętym bajtem, a nie świeżym przeładowaniem AUDF.
+Przeładowanie wysokiego licznika w toku nie może później przywrócić
+niezależnemu niskiemu licznikowi wartości dawnej połączonej pary.
+
+Kandydat zachowuje rozpoczęty niski borrow, fizyczny niezależny wysoki
+licznik, carry i jego zakończenie. Dla ustalonych liczników przejście na
+szybki zegar dodaje cztery cykle propagacji. Osobno zachowuje zdarzenie
+wysokiego licznika mające jeden cykl do końca, którego pobranie AUDF
+już nastąpiło. Zmiana przyszłego okresu nie usuwa tego zdarzenia.
+
+Drugi błąd dotyczy zmiany zegara razem z bitami włączenia filtrów. Bity
+filtrów nie zmieniają tożsamości routingu liczników. Dotychczasowy warunek
+porównywał całą różnicę AUDCTL, odrzucając właściwą konwersję m.in. dla
+rzeczywistego `$B2 → $F0`. Kandydat porównuje bity routingu oddzielnie;
+filtry nadal zachowują własne reguły włączania, anulowania i próbkowania.
+
+To rzadkie operacje sterowania, napisane w C. Nowe odpowiednie jądra
+kroków zegara i odbiornika pozostają w NASM z przenośnym odpowiednikiem;
+nie przepisano mechanicznie istniejącego kodu.
+
+## Wykorzystanie ASAP
+
+Ponownie sprawdzono przypięte lokalne źródła ASAP: `PokeyChannel_DoTick`,
+`PokeyChannel_DoStimer`, obsługę AUDCTL/SKCTL oraz rozdzielenie
+`periodCycles`, `tickCycle` i `timerCycle`. Własna kontrola **24 sekwencji
+zapisów** potwierdza w ASAP zachowanie zaplanowanych tick/IRQ przy zmianie
+przyszłych okresów przez AUDCTL. Kod źródłowy ASAP nie został zmieniony.
+
+To wskazówka dotycząca modelowania zdarzeń, nie wzorzec dokładnych
+wewnętrznych opóźnień. ASAP ma inny model STIMER i blokady SKCTL;
+wyników nie przeniesiono jako faz do Sauti. Odbiór dokładnego czasu
+pozostaje porównaniem z osobnym przypiętym C012294.
+
+ASAP C SHA-256:
+`08a7227cfd8d35ae2d508bde26b193049f54519838630071c389761d5863ab72`.
+C012294: `be236d421a45cc205fc1c3786fe1cb7387c7c901`, piny C/H w
+`tests/atari8_pokey_reference_sources.json`. Żaden stan referencji nie
+steruje kodem natywnym. Referencje nie są dołączane do biblioteki.
+
+## Zakończone pomiary prototypów
+
+- **2048 konfiguracji PAL/NTSC**, **24578048 cykli**: stare 2048 różnic
+  zmniejszano w kolejnych kopiach do 1648, 1344, 304, 176, 48 i zera.
+  Każdy ostatecznie zgodny przebieg obejmuje pełny prefiks 12001 cykli;
+  wcześniejsze niezgodne pomiary kończyły przypadek przy pierwszej różnicy.
+  Nie zaliczono im całych ogonów. W kolejnych porównanych kopiach żaden
+  wcześniej zgodny przypadek tej macierzy nie przestał przechodzić.
+- Rozszerzenie: **16384 konfiguracje PAL/NTSC**, **196624384 cykle**,
+  osiem faz, osiem opóźnień i AUDF wysokiego licznika 0/1/2/3/7/127/254/255.
+  Wszystkie prefiksy 12001 cykli są zgodne. To nie jest pełny maksymalny
+  okres dla każdej dużej wartości licznika.
+- **4096 publicznych sekwencji zegara i filtrów**, **45119488 cykli**:
+  dwa kierunki, obie pary i dzielniki, zmiany filtrów, 32 fazy, częstotliwości
+  0/127 oraz 10000 cykli po przełączeniu. Poprzedni prototyp ma 3072
+  rozbieżne przebiegi; po rozdzieleniu bitów filtrów od routingu wszystkie
+  są zgodne. Ten pomiar obejmuje PAL.
+- **59 rzeczywistych śladów oryginalnego playera ASAP**, przygotowanie
+  Init64/STIMER4, oba POKEY: 54415228 cykli, **88540032 obserwacje chipów**.
+  Wszystkie cztery wyjścia, oba filtry i poziom są zgodne w każdym cyklu.
+  Wynik poprawiono z 58/59 do 59/59 bez regresji. Przyczyną przypadku 525
+  był `$B2 → $F0`; wcześniej pierwszy niski błąd występował w 711670,
+  wysoki/poziom w 719240. Przebiegi porównano bez wyrównywania faz.
+
+Pomiary nie są niezależnym odbiorem analogowego PCM, całego CPU, czasu
+oryginalnego INIT, naturalnych końców lub wszystkich możliwych zapisów.
+Znane różnice zimnego startu oraz 81 wcześniejszych różnic obecności
+sygnału z ASAP pozostają odrębnymi ograniczeniami. Kandydat odbiornika
+ma własny, niezależny etap odbioru.
+
+## Trwałe testy i dalszy odbiór
+
+W nowej kopii integracyjnej przygotowano test pełnych 16384 konfiguracji
+compound oraz osobny test zmian zegara/filtrów rozszerzony do PAL/NTSC
+(8192 próby). Ich oczekiwane dane są generowane dopiero po porównaniu
+każdego cyklu z C012294. Następnie wymagane są kontrole starego kodu,
+regresja wcześniejszych przebiegów, PCM i SDK wszystkich pięciu rodzin.
+Tego odbioru nie zaliczono na podstawie samych powyższych pomiarów.
+
+Dowody lokalne: `build/sap-short-init-clock-audit/compound-retain-v1/`–`v6/`,
+`compound-extended-v6b/verified.json`, `clock-filter-matrix-v7/verified.json`,
+`compound-real59-v7/verified.json`, `compound-clock-v6/`, `compound-clock-v7/`,
+`build/asap-pokey-revisit-20261222/verified.json` i
+`build/pokey-compound-integration-audit/candidate-v1/`.
+Nieudany pierwszy build rozszerzonego generatora zachowano osobno
+(`compound-extended-v6/failed-build-receipt.json`); nie uruchomił testów.
+
+
+Trwałe testy nowej kopii zostały już odebrane w obu rzeczywistych
+backendach: po **24576 przypadków i 286863360 cykli** w NASM oraz C.
+Oczekiwane fingerprinty zgadzają się z osobnym porównaniem każdego cyklu
+z C012294. Oba testy odrzucają poprzedni rdzeń odbiornika; osobne mutacje
+propagacji 4→3 i pominięcia maski bitów filtra też są odrzucane, bez błędu
+sanitizera. Wcześniejsze testy DAC, zegara, Init i odbiornika również
+przeszły w tej bramce. Pełny odbiór pięciu rodzin i SDK nadal trwa.
+
+Dodatkowe cztery wywołania publicznego SDK dla przypadku 525
+(odbiornik/compound × NASM/C, 500 ms) przechodzą wszystkie trzy natywne
+ścieżki wyboru, PCM/chunks, seek/reset, rollback i jawny EOF. Backendy
+dają identyczne PCM, ale kandydat zmienia **873 z 16000 bajtów** starego
+baseline. Ani stary, ani nowy wynik nie jest identyczny z zachowanym
+PCM ASAP. Zgodności analogowej nie zaliczono; nie wolno utożsamiać
+naprawionego cyfrowego śladu rejestrów z całym odbiorem brzmienia.
+Dowody: `candidate-v1/backend-verified.json`, `negative-v1/verified.json`
+i `public525-v1/verified.json` pod `build/pokey-compound-integration-audit/`.
+
+
+## Reset wspólnego stanu i regresja MPT — 2026-12-22
+
+Pierwsza pełna bramka odbiornika zakończyła się błędem MPT, mimo
+identycznego PCM przy porcjach 1 i 257. Diagnostyka wykazała wyłącznie
+trzy różne bajty paddingu na końcu `Atari8Core`; oba stany POKEY były
+identyczne. Reset zerował układy i ustawiał `stereo`, lecz pozostawiał
+bajty pomiędzy końcem ostatniego pola a końcem struktury. Zmiana rozmiaru
+prywatnego POKEY ujawniła istniejącą niedeterministyczność.
+
+Kandydat v3 zeruje najpierw całą strukturę, potem inicjalizuje układy.
+Nowy trwały test 24 konfiguracji PAL/NTSC i mono/stereo rozpoczyna od
+różnych wzorców pamięci i wymaga identycznego pełnego snapshotu, również
+po resecie działającego układu. Stary reset jest przez ten test odrzucany.
+Nie usunięto ani nie osłabiono kontroli byte-exact w testach MPT.
+
+Oryginalny test MPT/MPD/MD1/MD2 przechodzi po poprawce: **96 konfiguracji,
+955512 ramek PCM i 1920 scalar-checked odczytów RANDOM**. Pełny odbiór
+pięciu rodzin i świeże SDK muszą jednak zostać powtórzone na końcowych
+źródłach v3. Starsze wyniki nie są przypisywane nowemu kodowi. Z tego
+powodu odbiornik, poprawki przełączania i deterministyczny reset stanowią
+wspólny kandydat do publikacji, wymagający pełnego odbioru.
+
+Dowody: `build/sap-receiver-integration-audit/candidate-v1/terminal.json`
+(zachowany kod make 2), `mpt-state-diagnostic-v1/` oraz
+`build/pokey-compound-integration-audit/candidate-v3/targeted-verified.json`.
+
+
+## Przerwana bramka końcowa — 2026-12-22
+
+Pierwszy proces pełnej regresji v3 zakończył się sygnałem przerwania
+(status narzędzia 143), zanim sterownik zapisał wynik końcowy. Zachowany
+log zawiera poprawne wyniki nowych testów compound i filtrów oraz części
+MPT, ale nie jest dowodem przejścia całej bramki. Wszystkie 2098 przypiętych
+wejść funkcjonalnych pozostały identyczne. Ponowienie używa tych samych
+źródeł i osobnego logu; nie nadpisuje przerwanego pomiaru. SDK v3 działa
+osobno i nie został z tego powodu ponownie uruchomiony.
+
+Dowody: `candidate-v3/interrupted-attempt-1.json`, `gate.log`,
+`gate-retry-1.log` i po zakończeniu `terminal-retry-1.json` pod
+`build/pokey-compound-integration-audit/`. Sam prefiks SDK nie stanowi
+odbioru wszystkich 1840 prób.
+
+
+## Ponowienie diagnostyki startu RMT na v3
+
+Świeży renderer v3 powtórzył **59 wcześniejszych rozbieżnych modułów
+single**, każdy przez sekundę przy 48 kHz (**2832000 ramek**). Odtwarza
+rzeczywiste zapisy INIT i używa eksperymentalnego czasowania zapisów PLAY;
+nie zmienia to domyślnego publicznego SDK. Wejścia, ślady, binarium,
+źródła i pełne PCM zostały przypięte, a niezmienione PCM ASAP z wersją
+obserwowaną i bez obserwatora pozostają niezależnymi danymi.
+
+W pierwszych 500 ms liczba rozbieżności obecności sygnału wynosi teraz
+**33 zamiast 34**. Przypadek **525** ma prawidłowo cichy lewy kanał
+(`false/true`, jak ASAP), zamiast poprzedniego `true/true`; brak regresji
+obecności sygnału w tej macierzy. Zmieniło się **30626 ze 192000 bajtów**
+jego pełnego sekundowego PCM. Pozostałe 58 wyników jest bajtowo identyczne
+z wcześniejszą diagnostyką. To inne okno i profil niż 500 ms/8 kHz
+publicznego SDK; nie należy przenosić tej liczby na jego 81 różnic.
+
+Pięć wyników jest identycznych z ASAP wyłącznie dlatego, że oba PCM są
+całkowicie ciche. Żadnemu aktywnemu wynikowi nie przypisano dokładnej
+zgodności niezależnego PCM. Jedyny nadal brakujący sygnał tej macierzy,
+przypadek 518, pozostaje otwarty. Wynik poprawia diagnozę, ale nie jest
+odbiorem analogowym, naturalnych końców ani całej rodziny RMT.
+
+Dowody: `build/pokey-compound-integration-audit/startup-v3/report.json`
+i `verified.json`; zachowane pełne dane wszystkich 59 prób.
+
+
+Osobna kontrola przypadku **518** odtwarza wszystkie 236 rzeczywistych
+zapisów do cyklu 922292, z fizycznym kontraktem STIMER w obu profilach.
+Przy deterministycznym zimnym starcie zarówno Sauti, jak i C012294 mają
+zerowy poziom przez całe okno po INIT: sama cisza nie jest sprzeczna
+z drugim niezależnym modelem. Surowe wyjścia i filtr nadal różnią się
+od cyklu 27; zachowano **972193 różniące się obserwacje składowych**
+(wiele na jeden cykl), więc nie zaliczono całego zimnego przebiegu.
+Po osobno zadeklarowanym Init64/STIMER4 oba modele są zgodne we
+wszystkich obserwacjach cyfrowych i mają po 1266 niezerowych cykli.
+To dowód zależności od historii inicjalizacji, nie zgoda na dodanie do
+produkcji sztucznego prerollu lub dobranie fazy w celu uzyskania dźwięku.
+Pozostaje ustalenie i niezależny odbiór właściwego kontraktu startu.
+Dowody: `build/pokey-compound-integration-audit/startup-518-v3/verified.json`
+i pełne stdout/stderr obu profili; zimny proces diagnostyczny ma kod 1,
+przygotowany kod 0, bez błędów sanitizera.
+
+
+## Końcowy odbiór wspólnego etapu v3 — 2026-12-22
+
+Ponowiona pełna bramka `make -j5 test-atari8-pokey-formats` zakończyła
+się kodem 0 po 1942 s. RMT, SAP, LZSS POKEY, VGM POKEY i MPT/MPD/MD1/MD2
+przeszły razem z testami zegarów oraz rzeczywistymi obiektami NASM/C.
+Wszystkie **2098 wejść funkcjonalnych** były niezmienione przez cały
+pomiar. Przerwanego wcześniejszego przebiegu nie zaliczono; log i status
+143 zachowano osobno. Starsza kopia v2 zakończyła się błędem MPT paddingu
+(kod make 2); końcowy v3 zawiera opisany wyżej reset całego obiektu.
+
+Świeże SDK v3 przeszło **1792 moduły przez 500 ms oraz 48 prób po 11 s**,
+łącznie **1840 prób, 11392000 ramek na ścieżkę backendu/wyboru wejścia**
+i **34000000 wyeksportowanych bajtów PCM na backend**. Trzy natywne
+wybory wejścia, porcjowanie, reset, seek, rollback i jawny EOF przeszły.
+Wszystkie bajty NASM i C są identyczne. Build, źródła, moduły, binaria,
+stdout/stderr i pełne pliki PCM sprawdzono oddzielnie od statusu procesu.
+
+Względem baseline `5088b5af` zmieniło się osiem wyników:
+
+| Okno | Macierz / indeks | Różniące się bajty |
+| --- | --- | ---: |
+| 500 ms | single / 143 | 5812 |
+| 500 ms | single / 525 | 873 |
+| 500 ms | multi / 191 | 7572 |
+| 500 ms | multi / 200 | 1582 |
+| 500 ms | multi / 275 | 6264 |
+| 500 ms | multi / 300 | 7149 |
+| 500 ms | multi / 416 | 3079 |
+| 11 s | wrap / 5 | 27289 |
+
+Pozostałe 1832 wyniki są bajtowo identyczne. Tych ośmiu zmian nie uznano
+za niezależny dowód poprawnego brzmienia: cyfrowe poprawki mają osobne
+kontrole C012294, a pełna niezależna kwalifikacja PCM pozostaje otwarta.
+Macierz SDK nadal ma **81 różnic obecności sygnału względem ASAP**;
+pomiar 59 modułów z obserwowanym INIT opisuje odmienny profil diagnostyczny.
+Nie zaliczono naturalnych końców na podstawie jawnego czasu SDK.
+
+Nowy odbiornik jest we wspólnym rdzeniu pięciu rodzin, sterowany własnym
+Timer4. Jądro krokowe ma NASM i C; nie ma zewnętrznego źródła bajtów SIO
+ani serial IRQ. Prywatne snapshoty zachowują cały nowy stan, a reset
+zeruje również padding. Publiczne ABI nie zmienia się. Pozostają zimna
+faza sprzętu, szersze kombinacje zapisów, niezależne analogowe PCM oraz
+pozostałe ograniczenia poszczególnych rodzin.
+
+Dowody końcowe: `build/pokey-compound-integration-audit/candidate-v3/`
+(`gate-verified.json`, `terminal-retry-1.json`, `actual-tool-terminal-retry-1.json`,
+`gate-retry-1.log`, `sources.json`) oraz `sdk-v3-verified.json`,
+`sdk-v3/actual-tool-terminal.json`, `sdk-v3/terminals.json` i pełne wyniki
+`sdk-v3/results/`. Oryginalny AcidSAP i negatywną kontrolę odbiornika
+opisuje [raport SAP](ATARI8_SAP_RECEIVE_HOLD.md#oryginalny-acidsap--2026-12-22-kandydat-v3).

@@ -88,6 +88,11 @@ typedef struct {
      * when another routing write arrives before its modeled edge. */
     uint8_t slow_join_origin_high[2];
     uint8_t slow_join_origin_delay[2], slow_join_origin_start[2];
+    /* Idle-high receiver: private FSM and separately retained audio tails. */
+    uint16_t idle_receive_state;
+    bool receive_timer4_pulse;
+    uint8_t receive_wave_tail[2];
+    bool receive_wave_irq[2], receive_wave_filter[2];
     /* Physical divider chains, activated on explicit Init. Each queue holds
      * the four-clock source-to-timer pipeline plus its delivered pulse. */
     uint16_t source_clock_state;
@@ -95,7 +100,7 @@ typedef struct {
     bool source_clock_active;
     /* State before a joined source/divider write, valid only until a clock or
      * another accepted write. Capacity is checked against the state prefix. */
-    uint8_t clock_undo[272];
+    uint8_t clock_undo[288];
     uint8_t clock_undo_ctl,clock_undo_bit,clock_undo_profile;
     bool clock_undo_valid;
 } Atari8Pokey;

@@ -2356,7 +2356,7 @@ test-atari8-md1:
 MKS_MD1_SRC := $(addprefix src/decoders/retro/atari8/,atari8_mpt_md1.c atari8_mpt_md1_exec.c atari8_mpt_md1_run.c atari8_mpt_md1_player.c atari8_mpt_md1_play_pcm.c atari8_mpt_md1_stream.c atari8_mpt_md1_stack.c atari8_mpt_md1_resident.c maktabasauti_md1.c)
 MKS_LEGACY_SRC += $(MKS_MPT_SRC) $(MKS_MD2_SRC) $(MKS_MD1_SRC)
 POKEY_DAC_ASM := $(OBJDIR)/sauti_pokey_dac.o
-$(POKEY_DAC_ASM): src/decoders/retro/atari8/sauti_pokey_dac.asm src/portable/sauti_pokey_dac_portable.c src/decoders/retro/atari8/atari8_pokey_dac_kernel.h src/decoders/retro/atari8/atari8_pokey_clock_kernel.h src/decoders/retro/atari8/atari8_pcm.h src/decoders/retro/atari8/atari8_pokey.h | $(OBJDIR)
+$(POKEY_DAC_ASM): src/decoders/retro/atari8/sauti_pokey_dac.asm src/portable/sauti_pokey_dac_portable.c src/decoders/retro/atari8/atari8_pokey_dac_kernel.h src/decoders/retro/atari8/atari8_pokey_clock_kernel.h src/decoders/retro/atari8/atari8_pokey_receive_kernel.h src/decoders/retro/atari8/atari8_pcm.h src/decoders/retro/atari8/atari8_pokey.h | $(OBJDIR)
 	$(call ASM_OBJ,$<)
 MKS_MPT_ASM := $(addprefix $(OBJDIR)/,sauti_mpt_order.o sauti_mpt_pattern.o sauti_mpt_modulate.o sauti_mpt_envelope.o sauti_atari8_cpu_clocks.o sauti_mpt_relocate.o)
 MKS_MPT_HEADERS := $(wildcard src/decoders/retro/atari8/atari8_mpt*.h) src/decoders/retro/atari8/atari8_cpu_clock.h include/maktabasauti/maktabasauti_md2.h include/maktabasauti/maktabasauti_md1.h include/maktabasauti/maktabasauti_mpt.h

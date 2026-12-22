@@ -77,6 +77,57 @@ sauti_pokey_source_clock_step:
     or eax, r9d
     ret
 
+align 16
+global sauti_pokey_receive_idle_step
+sauti_pokey_receive_idle_step:
+    mov edx, esi
+    shr edx, 1
+    and edx, 1
+    neg edx                         ; asynchronous-enable mask
+    mov ecx, edi
+    shr ecx, 8                      ; old request
+    mov eax, edi
+    shr eax, 7                      ; last sample-history stage
+    or ecx, eax
+    and ecx, 1
+    and ecx, edx                    ; request at first phase / next hold
+    mov r11d, edi
+    shr r11d, 6                     ; penultimate sample-history stage
+    or r11d, ecx
+    and r11d, 1
+    and r11d, edx                   ; request after second phase
+    mov r9d, edi
+    xor r9d, esi
+    and r9d, 1
+    or r9d, ecx
+    mov edx, esi
+    shr edx, 2
+    and edx, 1
+    neg edx
+    and r9d, edx                    ; divide-by-two receive clock
+    mov r10d, 1
+    test esi, 4
+    cmovnz r10d, r9d                ; external idle-high or internal clock
+    mov edx, r10d
+    xor edx, 1
+    mov eax, edi
+    shr eax, 1
+    and eax, edx
+    and eax, 1
+    shl eax, 2                      ; new falling-edge history mark
+    mov r8d, edi
+    and r8d, 0x7c
+    shl r8d, 1
+    or eax, r8d
+    or eax, r9d
+    shl r10d, 1
+    or eax, r10d
+    shl r11d, 8
+    or eax, r11d
+    shl ecx, 9
+    or eax, ecx
+    ret
+
 section .rodata
 weights: db 0,6,13,19,28,34,41,47,56,62,69,75,84,90,97,103
 section .note.GNU-stack noalloc noexec nowrite progbits

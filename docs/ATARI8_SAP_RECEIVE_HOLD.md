@@ -1,9 +1,15 @@
 # SAP/POKEY: wejście w blokadę timerów odbiornika
 
-2026-12-21. Diagnoza otwartego ograniczenia wspólnego rdzenia, bez
-implementacji nowego sterownika odbiornika. Dotyczy istniejącego profilu
-SKCTL `$13` przy nieaktywnej, wysokiej linii SIO. Nie jest to odbiór
-zewnętrznych danych szeregowych ani zgodności analogowego PCM.
+2026-12-22. Odbiornik idle-high został włączony po wspólnym odbiorze v3:
+pełna regresja pięciu rodzin i świeże 1840 prób SDK zakończyły się kodem 0.
+Nowe jądro NASM/C wykorzystuje własne impulsy Timer4 i osobne fazy żądania
+oraz blokady. Nie dodano zewnętrznych danych szeregowych ani serial IRQ.
+
+[Końcowy zakres i wyniki](ATARI8_POKEY_COMPOUND_JOIN.md#końcowy-odbiór-wspólnego-etapu-v3--2026-12-22)
+obejmują również przełączanie liczników/filtrów i deterministyczny reset.
+Niezależne analogowe PCM oraz fizyczny zimny start nadal są otwarte.
+Poniższy zapis zachowuje historię diagnozy i niewdrożonych wówczas
+prototypów; ich statusy nie zastępują końcowego odbioru v3.
 
 ## Co wykazano
 
@@ -218,3 +224,91 @@ Dowody: `sap-guest-v1/`, `sap-guest-v2/verified.json`,
 `sap-guest-cold-controls/report.json`, `sap-pcm-v1/verified.json`
 i `receiver-candidate-v7-gate-verified.json` pod
 `build/sap-short-init-clock-audit/`.
+
+
+## Kandydat integracji — 2026-12-22
+
+Kandydat jest badany w osobnej kopii źródeł; nie oznacza jeszcze zmiany
+zachowania opublikowanej biblioteki. Nowa implementacja zastępuje
+natychmiastowy reset przy zapisie SKCTL przejściem odbiornika ze stale
+wysoką linią wejściową. Impulsy audio, próbkowanie filtrów oraz impuls
+Timer4/IRQ mają oddzielne reguły zachowania i anulowania. Po wyjściu
+z blokady liczniki są uzbrajane po bieżącym takcie.
+
+Nowy skalarny kernel NASM `sauti_pokey_receive_idle_step` działa w istniejącym
+obiekcie DAC obok jądra zegarów; wersja przenośna ma ten sam kontrakt.
+Stan ma dziesięć bitów i nie zawiera offsetów struktury, wskaźników,
+alokacji ani danych referencji. Bufor cofnięcia prywatnego stanu zwiększono
+z 272 do 288 bajtów, z kompilacyjną kontrolą rozłączności kopii. Publiczny
+ABI jest zachowany. To nie jest odbiornik bajtów, obsługa urządzenia SIO,
+zewnętrznego zegara ani nowych źródeł przerwań szeregowych.
+
+### Trwałe testy
+
+`tests/test_atari8_pokey_receive.c` sprawdza **13952 konfiguracje PAL/NTSC**
+i **36899840 cykli**: 5760 przebiegów odbiornika/Init/STIMER/AUDCTL oraz
+8192 prób zachowania rozpoczętej próbki filtra przy parowaniu i rozdzielaniu
+liczników. Każdy przebieg obejmuje cały prefiks, przejście i ogon, bez
+przesuwania faz. Porównuje cztery wyjścia, oba filtry, poziom, trzy bity
+IRQST oraz pin IRQ. Oczekiwane fingerprinty powstały z przypiętego C012294,
+po zgodności każdego cyklu; prywatny stan referencji nie steruje natywnym
+układem. Opcjonalny build może powtórzyć porównanie cykl po cyklu.
+
+Nowy test obiektu NASM/C sprawdza wszystkie **8192 kombinacje stanu/wejścia**
+i milion kroków historii. Rzeczywista mutacja NASM, myląca fazę blokady,
+jest odrzucana zarówno przez test obiektu, jak i cały chip z trwałymi
+fingerprintami. Opublikowany `1fa6c918` również nie przechodzi nowego
+testu funkcjonalnego; nie jest to błąd sanitizera. C jest badane przez
+ASan/UBSan, asembler nie jest instrumentowany, LSan wyłączono.
+
+Dotychczasowy ręczny test filtra zmieniono w kopii kandydata: rozpoczęta
+próbka jest już zatrzaśnięta przed późną zmianą wyjścia źródła; późniejszy
+impuls waveform nie może planować drugiej próbki. Ręczne wstrzykiwanie
+stanu tego testu nie stanowi wzorca. Niezależna macierz **4096 publicznych
+sekwencji zapisów**, bez wstrzykiwania stanów, obejmuje **10516480 cykli**:
+420 różnic opublikowanego rdzenia, zero w prototypie. Oryginalny nieudany
+test i diagnostykę zachowano, zamiast uznawać stary pomiar za zaliczony.
+
+Pełna bramka pięciu rodzin i świeża macierz SDK kandydata pozostają
+w toku. Niezależne analogowe PCM, zimny start, jednoczesny split/fast/divider
+oraz pełne ukończenie pięciu rodzin nadal nie są zaliczone.
+
+Dowody: `build/sap-receiver-integration-audit/candidate-v1/`, `negative-v1/`,
+`sap-v1/`, `pcm-v1/` i `sdk-v1/`. Wcześniejsza macierz filtrów jest pod
+`build/sap-short-init-clock-audit/filter-public-v1/verified.json`.
+
+
+## Oryginalny AcidSAP — 2026-12-22, kandydat v3
+
+Oryginalny zewnętrzny program Avery'ego Lee `pokey_asyncrecv.sap`
+przeszedł **228 początkowych faz PAL/NTSC** w obu faktycznych backendach.
+W każdej próbie CPU wykonuje trzy oryginalne porównania wyniku `checkirq`
+oraz cztery sprawdzenia czasu IRQ w sekwencji WSYNC: timer 4 działa,
+blokuje się po włączeniu asynchronicznego odbiornika, odblokowuje po jego
+wyłączeniu, a połączona para 3+4 pomija odpowiednie okresy. Łącznie na
+backend: **1596 oryginalnych kontroli, 7516512 instrukcji CPU i 22804560
+cykli**. Wyniki NASM i C są identyczne; C używa ASan/UBSan, LSan wyłączony.
+
+Nie zmieniono bajtów gościa, jego porównań, skoków, pętli odpytywania
+IRQST ani WSYNC. Start w `$200D` pomija wyłącznie inicjalizację ekranu
+i środowiska OS, zgodnie z kontraktem wcześniejszych sond AcidSAP.
+Sonda zatrzymuje się przed oryginalnym `_testPassed`; wejście do
+`_testFailed` jest błędem. To odbiór sekcji pomiarowej na natywnym CPU,
+nie uruchomienie całego środowiska graficznego lub publicznego adaptera.
+
+Kontrola negatywna wyłącza rzeczywiste użycie blokady w osobnej kopii
+rdzenia. Oryginalna druga asercja odrzuca tę kopię w PAL/faza 0:
+`Timer #4 IRQ fired with async recv mode active`, A=1 przy oczekiwanym 0,
+JSR do `_testFailed` w `$2070`. Kod procesu wynosi 1, bez błędu sanitizera.
+Pozostałych faz mutanta nie zaliczono; zakończył się na pierwszym błędzie.
+
+Zewnętrzny plik SAP SHA-256:
+`f5ad272ce03218d60285758ce8cd6ee0d1be8456f086eb8a16621ab9ad0a265f`.
+Przypięto również źródło `.s`, bibliotekę makr, listing i etykiety, sondę,
+binaria oraz wszystkie 2098 wejść funkcjonalnych kandydata v3. Obcy kod
+nie jest dołączony do biblioteki. Pomiary nie obejmują zewnętrznych bajtów
+szeregowych, serial IRQ, niezależnego analogowego PCM ani pełnego celu.
+Pełna bramka pięciu rodzin i osobny SDK v3 nadal wymagają zakończenia.
+
+Dowody: `build/pokey-compound-integration-audit/acid-async-v3/report.json`,
+`verified.json`, źródło własnej sondy oraz stdout/stderr wszystkich komend.

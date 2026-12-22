@@ -1,4 +1,5 @@
 #include "atari8_core.h"
+#include <string.h>
 
 static unsigned chip_index(const Atari8Core *core, uint16_t address)
 {
@@ -7,6 +8,9 @@ static unsigned chip_index(const Atari8Core *core, uint16_t address)
 
 void atari8_core_reset(Atari8Core *core, bool ntsc, bool stereo)
 {
+    /* Snapshots and transactional comparisons include structure padding.
+     * Reset every byte before initializing the individual devices. */
+    memset(core,0,sizeof *core);
     core->stereo = stereo;
     atari8_pokey_reset(&core->pokey[0], ntsc);
     atari8_pokey_reset(&core->pokey[1], ntsc);

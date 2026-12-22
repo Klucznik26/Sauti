@@ -1,3 +1,14 @@
+2026-12-22: [odbiornik POKEY, rozłączenie pary, szybki zegar i filtry](ATARI8_POKEY_COMPOUND_JOIN.md).
+Włączono wspólny etap NASM/C oraz deterministyczny reset całego `Atari8Core`.
+Pełna bramka pięciu rodzin (2098 niezmienionych wejść źródłowych) i świeże
+1840 prób SDK przeszły. Wszystkie bajty PCM NASM/C są identyczne;
+osiem wyników zmieniło się względem `5088b5af`. Oryginalny AcidSAP potwierdza
+1596 kontroli odbiornika w 228 fazach PAL/NTSC na backend, a rzeczywista
+mutacja bez blokady jest odrzucana. Diagnostyka 59 RMT z obserwowanym INIT
+usuwa fałszywy lewy sygnał przypadku 525 (34→33 różnice obecności sygnału).
+Publiczne SDK nadal ma 81 różnic względem ASAP. Niezależne analogowe PCM,
+zimny start i cały cel pozostają otwarte. Wcześniejsze wpisy opisują historię.
+
 2026-12-22: [krótkie Init POKEY](ATARI8_POKEY_SHORT_INIT.md).
 Nowy fizyczny blok zegarów NASM/C oraz zachowanie rozpoczętych próbek
 filtrów usuwają 288 różnic w izolowanej kontroli. Trwały test obejmuje

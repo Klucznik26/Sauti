@@ -750,7 +750,11 @@ static void test_deferred_filter_mode_changes(void)
     CHECK(p.deferred_join_event[2]==1 && p.output[2]==1);
     p.output[0]=1;
     CHECK(atari8_pokey_write(&p,8,0x24)); atari8_pokey_step(&p,1);
-    CHECK(p.output[2]==0 && p.filter_delay[0]==2 && p.filter_sample[0]==1);
+    /* The committed filter sample has retired before this late source
+     * change. The waveform must not schedule another, later sample. */
+    CHECK(p.output[2]==0 && p.filter_delay[0]==0 && p.filter_latch[0]==1);
+    atari8_pokey_step(&p,2);
+    CHECK(p.filter_latch[0]==1);
 
     atari8_pokey_reset(&p,false); p.experimental_stimer=true;
     CHECK(atari8_pokey_write(&p,8,0x22));

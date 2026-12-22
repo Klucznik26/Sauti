@@ -28,4 +28,19 @@ for backend in portable nasm; do
         src/decoders/retro/atari8/atari8_pokey.c "$out/$backend/sauti_pokey_dac.o" \
         -o "$out/$backend/short-init"
     "$out/$backend/short-init"
+    "$CC" $flags tests/test_atari8_pokey_receive_kernel.c \
+        "$out/$backend/sauti_pokey_dac.o" -o "$out/$backend/receive-kernel"
+    "$out/$backend/receive-kernel"
+    "$CC" $flags -DSAUTI_POKEY_DAC_EXTERNAL tests/test_atari8_pokey_receive.c \
+        src/decoders/retro/atari8/atari8_pokey.c "$out/$backend/sauti_pokey_dac.o" \
+        -o "$out/$backend/receive"
+    "$out/$backend/receive"
+    "$CC" $flags -DSAUTI_POKEY_DAC_EXTERNAL tests/test_atari8_pokey_compound_join.c \
+        src/decoders/retro/atari8/atari8_pokey.c "$out/$backend/sauti_pokey_dac.o" \
+        -o "$out/$backend/compound_join"
+    "$out/$backend/compound_join"
+    "$CC" $flags -DSAUTI_POKEY_DAC_EXTERNAL tests/test_atari8_pokey_clock_filters.c \
+        src/decoders/retro/atari8/atari8_pokey.c "$out/$backend/sauti_pokey_dac.o" \
+        -o "$out/$backend/clock_filters"
+    "$out/$backend/clock_filters"
 done
