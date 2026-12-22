@@ -1,3 +1,14 @@
+2026-12-22: [LZSS — trwałe porównanie legacy z oryginalnym 6502](ATARI8_LZSS_ORIGINAL_PLAYER.md).
+Nowe jawne `--version current|legacy|both` i opcjonalna gałąź bramki.
+12 legacy: 10752 ramki i 84588 zapisów zgodnych z natywnym dekoderem
+i kanonicznym wejściem, także logiczne EOF. Równoległe 12 current ma
+identyczne artefakty i wyniki jak wcześniej. Rzeczywisty mutant kopii
+legacy odrzucony w 11 próbach; 12 current i jedna legacy bez kopii
+pozostają kontrolami. Bez zmiany kodu dekodera, bez zaliczenia czasu
+magistrali, niezależnego CPU lub analogowego PCM.
+Pełna bramka LZSS z nową gałęzią `both` przeszła z ASan/UBSan;
+świeże artefakty 24 profili są zgodne z odbiorem samodzielnym.
+
 2026-12-22: [POKEY — selektor zegara 010](ATARI8_POKEY_SERIAL_CLOCK_SELECT.md).
 **Pełna bramka pięciu rodzin przeszła** z ASan/UBSan i 2110 niezmienionymi
 przypiętymi plikami źródłowymi. Rdzeń dopuszcza `$21–$27` obok wcześniejszego
