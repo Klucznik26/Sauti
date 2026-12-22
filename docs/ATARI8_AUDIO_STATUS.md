@@ -1,3 +1,12 @@
+2026-12-22: [VGM POKEY — nieużywane bloki danych](ATARI8_VGM_DATA_BLOCKS.md).
+Dekoder pomija obramowane bloki `67 66`, sprawdza długość i granice,
+a ich bajty nie są interpretowane jako komendy. Pełna bramka VGM przeszła;
+nowy test obejmuje 24576 konfiguracji i 24 profile PCM/pętli/seek.
+216 wywołań SDK potwierdza identyczne PCM base/block i VGM/VGZ;
+niezależny libvgm potwierdza 18 identycznych par we własnym rendererze.
+Nie dodano wykonywania DAC, banków danych ani innych chipów. Brzmienie
+między silnikami i pełny cel pozostają otwarte.
+
 2026-12-22: [SAP — dwa poziomy IRQ timerów](ATARI8_SAP_TIMER_HANDLERS.md#dwa-poziomy-zagnieżdżenia--2026-12-22).
 48 własnych programów PAL/NTSC mono/stereo: dwa handlery, dwa RTI,
 stos i przywrócone rejestry zgodne z oryginalnym CPU ASAP. C012294

@@ -53,7 +53,9 @@ typedef struct {
  * VGM 1.70/1.71 extra-header second-chip clock and per-chip volumes are
  * supported. Volumes scale the existing separated-channel rendering relative
  * to its default (128 dual, 256 mono); no global libvgm mix normalization.
- * DAC/data blocks and other chips are unsupported.
+ * Unused 67/66 data blocks are skipped as opaque bounded payloads.
+ * Their data is not allocated, decoded or executed; DAC/data-bank consumers
+ * and other chips remain unsupported.
  * Limits: 8 MiB, 2M commands, one hour of waits.
  * Explicit header clock: 192000..20000000 Hz. All source commands are
  * validated at open; failed open/seek leaves caller state unchanged. */

@@ -130,7 +130,7 @@ static void direct(void)
     h.loop="invalid";
     CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
     h.loop="off"; h.data[256]=0x67;
-    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && !state);
+    CHECK(codec->open(codec,&host,NULL,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA && !state);
     CHECK(h.allocs==h.frees);
 }
 static void public_host(void)

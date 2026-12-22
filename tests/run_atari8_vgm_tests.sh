@@ -18,6 +18,8 @@ src/decoders/retro/atari8/atari8_pokey.c
 src/decoders/retro/atari8/atari8_pcm.c"
 "$CC" $flags tests/test_atari8_vgm.c $common -lm -o "$out/native"
 "$out/native"
+"$CC" $flags tests/test_atari8_vgm_data_blocks.c $common -lm -o "$out/data-blocks"
+"$out/data-blocks"
 "$CC" $flags tests/test_atari8_vgm_header.c $common -lm -o "$out/header"
 "$out/header"
 "$CC" $flags tests/test_atari8_vgm_extra.c $common -lm -o "$out/extra"

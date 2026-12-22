@@ -1,5 +1,12 @@
 # Atari8 research core
 
+
+2026-12-22: VGM POKEY now skips unused `67 66 type length payload` data
+blocks with bounded envelope validation. Payload bytes are never commands,
+no bank is allocated, and DAC/data-bank consumers and other chips remain
+unsupported. Earlier dated sections retain their historical scope.
+See [the data block acceptance report](../../../../docs/ATARI8_VGM_DATA_BLOCKS.md).
+
 Experimental independent POKEY model: four pure-tone channels, volume-only,
 28/114 master-clock divisors, fast clocks on channels 1/3, and steady-state
 16-bit linked periods on channels 2/4. Linked low timers continue to

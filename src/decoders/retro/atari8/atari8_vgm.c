@@ -84,6 +84,17 @@ static Atari8VgmResult command(const Atari8VgmInfo *info,size_t *pos,
     *wait=0; *address=0;
     if (op==0x00) return ATARI8_VGM_OK; /* Defined one-byte NOP, no time/write. */
     if (op==0x66) return ATARI8_VGM_EOF;
+    if (op==0x67) {
+        /* POKEY has no data-bank consumer. Skip opaque blocks without
+         * interpreting payload bytes as commands or allocating a bank.
+         * Bit 31 identifies the second ROM/RAM chip, not payload size. */
+        if (info->end-*pos<6u || p[*pos]!=0x66) return ATARI8_VGM_BAD_FORMAT;
+        uint32_t length=le32(p+*pos+2u)&UINT32_C(0x7fffffff);
+        *pos+=6u;
+        if (length>info->end-*pos) return ATARI8_VGM_BAD_FORMAT;
+        *pos+=length;
+        return ATARI8_VGM_OK;
+    }
     if (op==0xbb) {
         if (info->end-*pos<2) return ATARI8_VGM_BAD_FORMAT;
         uint8_t reg=p[(*pos)++]; *value=p[(*pos)++];
