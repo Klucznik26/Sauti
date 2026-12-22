@@ -312,3 +312,32 @@ Pełna bramka pięciu rodzin i osobny SDK v3 nadal wymagają zakończenia.
 
 Dowody: `build/pokey-compound-integration-audit/acid-async-v3/report.json`,
 `verified.json`, źródło własnej sondy oraz stdout/stderr wszystkich komend.
+
+## Powtarzalny opcjonalny test AcidSAP
+
+Własna sonda jest teraz w `tests/probe_atari8_pokey_receive_acid.c`.
+Nie zawiera obcego kodu ani pliku muzycznego. Mając osobno uzyskany
+oryginalny plik o SHA-256 podanym wyżej, z katalogu repozytorium:
+
+```sh
+ACIDSAP_ASYNC_RECEIVE_FILE=/path/to/pokey_asyncrecv.sap \
+  sh tests/run_atari8_pokey_receive_acid.sh
+```
+
+To samo ustawienie włącza sondę w `make test-atari8-sap` i pełnej bramce
+pięciu rodzin. Bez ustawienia zewnętrzny test jest pomijany. Bezpośrednie
+wywołanie skryptu bez pliku jest błędem, a nie zaliczonym pomiarem.
+Sonda sprawdza typ/adres INIT i charakterystyczne bajty oryginalnego
+układu; nie jest ogólnym uruchamiaczem dowolnej wersji AcidSAP.
+
+Skrypt kompiluje rzeczywisty obiekt C i na x86-64 również NASM.
+`PORTABLE=1` wybiera wyłącznie C. Można wskazać `CC`, `NASM` i osobny
+`ATARI8_RECEIVE_ACID_OUT`; domyślnie wyniki trafiają do
+`build/pokey-receive-acid`. Nie dodano kodu produkcyjnego ani ABI.
+Sam skrypt przeszedł świeży odbiór obu backendów: po 228 faz, 1596 kontroli,
+7516512 instrukcji i 22804560 cykli. Zweryfikowano również odmowę przy
+braku pliku oraz identyczność własnej sondy z wcześniej odebraną wersją
+z wyjątkiem ścieżki nagłówka. Dowody: `acid-durable-v1/verified.json`
+pod `build/pokey-compound-integration-audit/`. Nie ponawiano pełnej bramki
+pięciu rodzin dla tej opcjonalnej gałęzi testowej; jej poprzedni odbiór
+dotyczy produkcyjnego `dbf229f4`, a nową gałąź wykonano bezpośrednio.

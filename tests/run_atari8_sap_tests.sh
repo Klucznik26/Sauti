@@ -46,6 +46,9 @@ if [ -n "${SAP_ASAP_SOURCE_DIR:-}" ]; then
     sh tests/run_atari8_sap_service_reference.sh
 fi
 # Optional separately obtained AcidSAP binary; no upstream code is bundled.
+if [ -n "${ACIDSAP_ASYNC_RECEIVE_FILE:-}" ]; then
+    sh tests/run_atari8_pokey_receive_acid.sh
+fi
 if [ -n "${ACIDSAP_WSYNC_FILE:-}${ACIDSAP_VCOUNT_FILE:-}${ACIDSAP_CPU_TIMING_FILE:-}" ]; then
     "$CC" $flags tests/probe_atari8_wsync_acid.c $common -lm -o "$out/wsync-acid"
     if [ -n "${ACIDSAP_WSYNC_FILE:-}" ]; then "$out/wsync-acid" "$ACIDSAP_WSYNC_FILE"; fi
