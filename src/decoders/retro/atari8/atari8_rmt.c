@@ -630,10 +630,10 @@ static bool silent_sequence_loop(const Atari8RmtInfo *info, size_t offset, size_
             offset=line.target_offset;
             continue;
         }
-        pattern_seen=true;
+        Atari8RmtTrackCursor cursors[8];
+        bool present[8]={false};
         for (unsigned ch=0;ch<info->channels;++ch) {
             Atari8RmtTrack track;
-            Atari8RmtTrackCursor cursor;
             if (line.tracks[ch]==0xffu) continue;
             if (atari8_rmt_track(info,line.tracks[ch],&track)!=ATARI8_RMT_OK) return false;
             if (!track.data) {
@@ -644,10 +644,21 @@ static bool silent_sequence_loop(const Atari8RmtInfo *info, size_t offset, size_
                 if (!end || info->load_address<203u || info->track_length>101u) return false;
                 continue;
             }
-            atari8_rmt_track_cursor_init(&cursor,&track);
-            for (unsigned row=0;row<info->track_length;++row) {
+            atari8_rmt_track_cursor_init(&cursors[ch],&track);
+            present[ch]=true;
+        }
+        /* A channel's END abandons the whole pattern, including later
+         * channels on that row. Track-by-track inspection would count notes
+         * that the player never decodes. Keep pre-END evidence conservative:
+         * its volume can carry into the next pattern even without a note
+         * starting on this row. */
+        for (unsigned row=0;row<info->track_length;++row) {
+            bool ended=false;
+            for (unsigned ch=0;ch<info->channels;++ch) {
                 Atari8RmtRow event;
-                if (atari8_rmt_track_next_row(&cursor,&event)!=ATARI8_RMT_OK) return false;
+                if (!present[ch]) continue;
+                if (atari8_rmt_track_next_row(&cursors[ch],&event)!=ATARI8_RMT_OK) return false;
+                if (event.ended) { ended=true; break; }
                 if (event.has_event) {
                     if (event.event.type==ATARI8_RMT_NOTE) note_channels|=(uint8_t)(1u<<ch);
                     if (event.event.volume) nonzero_volume_channels|=(uint8_t)(1u<<ch);
@@ -656,11 +667,12 @@ static bool silent_sequence_loop(const Atari8RmtInfo *info, size_t offset, size_
                      * masks across patterns for continuing instruments. */
                     if (note_channels & nonzero_volume_channels) return false;
                 }
-                if (event.ended) break;
             }
+            if (ended) break;
+            pattern_seen=true;
         }
         if (end && offset<end && offset+info->channels>=end)
-            return !(note_channels & nonzero_volume_channels);
+            return pattern_seen && !(note_channels & nonzero_volume_channels);
         offset=(offset+info->channels)&65535u;
     }
     return false;

@@ -1,3 +1,15 @@
+2026-12-22: [RMT — nieosiągalne nuty po END innego kanału](ATARI8_RMT_EARLY_END_DISCOVERY.md).
+Wykrywanie ciszy czyta teraz wiersze w kolejności playera i pomija nuty
+za wcześniejszym END. 238 prób mono/stereo: 170 cichych wejść pominiętych,
+68 słyszalnych kontroli zachowanych, 26112 wierszy zgodnych z oryginalnym
+playerem ASAP. Publiczne SDK potwierdza mapę 306 podutworów, po 500 ms PCM
+(1224000 ramek na ścieżkę), reset/seek i jawny EOF; stary kod jest
+funkcjonalnie odrzucany.
+Pełna samowystarczalna bramka RMT przeszła z ASan/UBSan i 2108
+niezmienionymi przypiętymi plikami źródłowymi.
+Nie zmieniono syntezy ani jawnego odtwarzania cichej linii. Naturalne końce
+i niezależne analogowe PCM pozostają otwarte.
+
 2026-12-22: [ponowny przegląd kontraktu ASAP](ATARI8_ASAP_REFERENCE_CONTRACT.md).
 Osiem krótkich prób publicznego API potwierdza, że wymuszenie NTSC
 nadpisuje również tempo MPD, mimo `CanSetNtsc=false`. Doprecyzowano

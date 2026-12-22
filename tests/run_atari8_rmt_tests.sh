@@ -205,6 +205,12 @@ if [ -n "${RMT_CLOCK_CORPUS:-}" ]; then
     "$PYTHON" tests/probe_atari8_rmt_clock_corpus.py "$RMT_CLOCK_CORPUS" "$out/registers" --frames "${RMT_CLOCK_CORPUS_FRAMES:-1000}"
 fi
 discovery_asap=${RMT_DISCOVERY_ASAPSCAN:-${RMT_ASAPSCAN:-}}
+"$CC" $flags tests/list_atari8_rmt_subsongs.c src/decoders/retro/atari8/atari8_rmt.c -o "$out/list-early-end-subsongs"
+if [ -n "$discovery_asap" ]; then
+    "$PYTHON" tests/probe_atari8_rmt_early_end_discovery.py "$out/list-early-end-subsongs" "$out/registers" --host "$out/recovery-host" --asapscan "$discovery_asap"
+else
+    "$PYTHON" tests/probe_atari8_rmt_early_end_discovery.py "$out/list-early-end-subsongs" "$out/registers" --host "$out/recovery-host"
+fi
 if [ -n "$discovery_asap" ]; then
     "$PYTHON" tests/test_atari8_rmt_null_tracks.py "$out/registers" --host "$out/host" --asapscan "$discovery_asap"
 else
