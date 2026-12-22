@@ -1,3 +1,10 @@
+2026-12-22: [ponowny przegląd kontraktu ASAP](ATARI8_ASAP_REFERENCE_CONTRACT.md).
+Osiem krótkich prób publicznego API potwierdza, że wymuszenie NTSC
+nadpisuje również tempo MPD, mimo `CanSetNtsc=false`. Doprecyzowano
+zakres diagnostyki MD1/MD2 NTSC; nie zmieniono domyślnych zegarów Sauti.
+Rozdzielono zastosowania ASAP dla pięciu rodzin oraz reset cyfrowy
+i renderer PCM. Bez zmiany kodu dekoderów i bez zaliczenia całego celu.
+
 2026-12-22: [LZSS — oryginalne playery 6502](ATARI8_LZSS_ORIGINAL_PLAYER.md).
 12 własnych strumieni current 8/12/16: 10752 ramki i logiczne EOF zgodne
 z niezmienionym oryginalnym dekompresorem dmsc wykonanym na CPU Sauti.

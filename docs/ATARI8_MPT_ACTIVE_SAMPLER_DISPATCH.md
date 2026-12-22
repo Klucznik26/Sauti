@@ -143,6 +143,14 @@ wynosi 29868 cykli, a koniec trzech klatek INIT 89604 zamiast 106704.
 Te wartości wyznaczają także okno obserwacji i kontrolę terminów;
 nie przeniesiono stałych PAL do porównania NTSC.
 
+**Kwalifikacja referencji po ponownym przeglądzie ASAP:** jest to wymuszona
+konfiguracja diagnostyczna, a nie deklarowany przez ASAP tryb zmiany
+systemu surowych MD1/MD2. `ASAPInfo_CanSetNtsc` zwraca dla obu `false`;
+setter mimo tego wykonuje zmianę. Wyniki nadal opisują rzeczywiście
+wykonany eksperyment, lecz nie potwierdzają domyślnego NTSC tych formatów.
+[Przegląd kontraktu i pomiar metadanych](ATARI8_ASAP_REFERENCE_CONTRACT.md)
+wyjaśnia też, dlaczego nie wolno przenosić tej operacji na MPD.
+
 Na tych samych własnych modułach i bankach wykonano osiem PLAY:
 
 | NTSC | Terminy PLAY | Identyczne stany dopuszczenia | Granice samplera Sauti / ASAP | Zapisy POKEY na silnik | Pierwsza różnica kolejności adresów/wartości |
