@@ -150,6 +150,38 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
 
 ## RMT v2: granica opublikowanej specyfikacji — 2026-12-21
 
+2026-12-22: zgodnie z nowym priorytetem użytkownika następne etapy
+koncentrują się na v2, przy zachowaniu zakresu pięciu rodzin. Ponownie
+pobrano aktualny `1.36/doc/rmt_format.md`; blob nadal wynosi
+`a1016ed65b1963a9ef82291cea64c1b1abab3da3`. Opis PLR/TUN nie został
+uzupełniony o format obiektów/relokacji ani strojenia. Nie nadajemy tym
+segmentom własnego, niezgodnego układu.
+
+Pierwsza poprawka v2 egzekwuje zastrzeżenie typu `RMT` dla pierwszego
+segmentu modułu. Dodatkowe `RMT0`–`RMT9` są teraz błędem formatu,
+zamiast zostać pominięte jako nieznane rozszerzenie. Inspekcja, iterator
+segmentów i parser odrzucają je bez zmiany wyników lub kursora; zwykły
+nieznany segment `ABC1` nadal jest pomijany. Test z faktycznym poprzednim
+parserem wykrywa dawną akceptację, bez błędu sanitizera.
+
+Stan funkcjonalny v2 należy rozróżniać następująco:
+
+| Obszar | Aktualny zakres |
+| --- | --- |
+| Moduł bez rozszerzeń | Odtwarzanie podstawowego formatu zgodnie z kompatybilnością v1; testy parsera i SDK obejmują wersję 2. |
+| RMX1, RUNAD i metadane | Inspekcja i obsługiwany podzbiór metadanych; procedura wyświetlania nie jest wykonywana. |
+| Wiele utworów | Działa jawne `rmt.subsong.lines`, wybór/default z `DEFSONG` i przypisany `TIME`; automatyczna mapa metadanych pozostaje nieobsługiwana. |
+| PLR/TUN | Rozpoznawanie segmentów; odtwarzanie odrzucane do czasu ustalenia ich binarnej semantyki. |
+| Pełny odbiór v2 | Nadal otwarty: szersze mapy/końce i niezależne PCM, w tym przyszłe zdefiniowane rozszerzenia. |
+
+Regresję tej wąskiej zmiany sprawdzają kompletne programy parsera,
+adaptera i publicznego hosta RMT z ASan/UBSan, LSan wyłączonym.
+Nie zmieniono POKEY, NASM, ABI ani zachowania poprawnych nieznanych
+rozszerzeń. Nie powtarzano pełnej kosztownej bramki pięciu rodzin.
+Dowody lokalne: `build/rmt-v2-priority-audit/`, aktualny dokument
+referencyjny, źródło poprzedniego parsera, komendy, logi i manifest odbioru.
+Odizolowany prototyp złożonego AUDCTL pozostaje osobną, niewłączoną pracą.
+
 Ponownie sprawdzono [oficjalny opis formatu na domyślnej gałęzi 1.36](https://github.com/raster-atari-org/RASTER-Music-Tracker/blob/1.36/doc/rmt_format.md)
 i jego [przypiętą rewizję](https://github.com/raster-atari-org/RASTER-Music-Tracker/blob/78f89a9cdbbc021417ecbe2ba11312612ec02c8a/doc/rmt_format.md).
 Oba odczyty mają Git blob `a1016ed65b1963a9ef82291cea64c1b1abab3da3`.

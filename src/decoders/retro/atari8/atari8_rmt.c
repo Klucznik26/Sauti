@@ -274,6 +274,9 @@ Atari8RmtResult atari8_rmt_v2_segment_next(const Atari8RmtV2Inspection *inspecti
         return ATARI8_RMT_BAD_FORMAT;
     for (unsigned i=0;i<3u;++i)
         if (payload[i]<'A' || payload[i]>'Z') return ATARI8_RMT_BAD_FORMAT;
+    /* The v2 draft reserves RMT for the first module segment. It cannot
+     * be ignored as an unknown extension carrying another module. */
+    if (!memcmp(payload,"RMT",3u)) return ATARI8_RMT_BAD_FORMAT;
     if (payload[3]<'0' || payload[3]>'9') return ATARI8_RMT_BAD_FORMAT;
     memcpy(out.type,payload,3u);
     out.version=payload[3]; out.data=payload+4u; out.size=n-4u;

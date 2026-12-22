@@ -776,6 +776,27 @@ static void test_v2_inspection(void)
             !memcmp(segment.type,"ABC",3) && segment.version=='1' &&
             segment.size==1 && segment.data[0]==0x12);
       CHECK(atari8_rmt_v2_segment_next(&got,&offset,&segment)==ATARI8_RMT_EOF); }
+    /* RMT is reserved for the first load segment, for every extension
+     * version. Reject it transactionally instead of silently ignoring it. */
+    Atari8RmtV2Inspection extension_view=got;
+    memcpy(p+complete+4,"RMT",3);
+    for (unsigned version=0;version<10u;++version) {
+        Atari8RmtV2Segment segment, saved;
+        size_t offset=0;
+        p[complete+7]=(uint8_t)('0'+version);
+        memset(&saved,0x6b,sizeof(saved)); memcpy(&segment,&saved,sizeof(segment));
+        CHECK(atari8_rmt_v2_segment_next(&extension_view,&offset,&segment)==ATARI8_RMT_BAD_FORMAT &&
+              offset==0 && !memcmp(&segment,&saved,sizeof(segment)));
+        memset(&untouched,0x5a,sizeof(untouched)); got=untouched;
+        CHECK(atari8_rmt_v2_inspect(p,pos,&got)==ATARI8_RMT_BAD_FORMAT &&
+              !memcmp(&got,&untouched,sizeof(got)));
+        memset(&playable,0x3c,sizeof(playable));
+        Atari8RmtInfo saved_info; memcpy(&saved_info,&playable,sizeof(saved_info));
+        CHECK(atari8_rmt_parse(p,pos,&playable)==ATARI8_RMT_BAD_FORMAT &&
+              !memcmp(&playable,&saved_info,sizeof(playable)));
+    }
+    memcpy(p+complete+4,"ABC1",4);
+    CHECK(atari8_rmt_parse(p,pos,&playable)==ATARI8_RMT_OK);
     memset(&untouched,0x5a,sizeof(untouched));
     for (size_t n=first+1;n<pos;++n) {
         if (n==complete) continue;

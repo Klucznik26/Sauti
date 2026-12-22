@@ -1,3 +1,10 @@
+2026-12-22: [RMT v2 — priorytet i zastrzeżony typ segmentu](RMT_COMPLETENESS_PLAN.md).
+Aktualny oficjalny projekt formatu pozostaje bez zmian. Parser odrzuca
+dodatkowe segmenty `RMT0`–`RMT9`, zastrzeżone dla pierwszego modułu,
+zamiast pomijać je jako nieznane. Zwykłe nieznane rozszerzenia pozostają
+obsługiwane. Wiele utworów v2 działa z jawną mapą; automatyczna mapa,
+PLR/TUN i pełna niezależna kwalifikacja PCM pozostają otwarte.
+
 2026-12-22: [POKEY — nowa otwarta granica złożonego połączenia](ATARI8_POKEY_COMPOUND_JOIN.md).
 Dwa zapisy AUDCTL `$A4 → $8C` po wspólnym kontrolowanym początku
 ujawniają utratę impulsu przy połączeniu i zwolnieniu zegara. Izolowany
