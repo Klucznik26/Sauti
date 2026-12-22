@@ -1,3 +1,13 @@
+2026-12-22: [RMT/SAP — głośność zero i znak delty ASAP](ATARI8_ASAP_REFERENCE_CONTRACT.md).
+Świeże rendery single/232 potwierdzają różnicę obecności sygnału.
+ASAP przy włączeniu głosu ma raw=1, ale delta=0; zmiana jednej delty
+w kopii referencji usuwa ciszę półsekundowego okna bez zmiany zapisów.
+Trwała sonda obserwuje ten mechanizm w 112/224 stałych profilach,
+z kompletnym raportem i diagnostycznym kodem 1. Sauti/C012294 po
+kontrolowanym początku zgadzają się cyfrowo, zimny start nadal nie.
+Kod biblioteki bez zmian; 81 różnic aktywności nie uznano za 81 błędów
+dekodera ani za zaliczony odbiór analogowego PCM.
+
 2026-12-22: [LZSS — niezależne wykonanie oryginałów na CPU ASAP](ATARI8_LZSS_ORIGINAL_PLAYER.md).
 24 profile current/legacy × 8/12/16 uzgodniły 21504 ramki rejestrów
 i logiczny END_LOOP z kanonicznym wejściem, natywnym dekompresorem

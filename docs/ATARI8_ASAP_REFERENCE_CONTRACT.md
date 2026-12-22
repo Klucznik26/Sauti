@@ -78,6 +78,72 @@ aby otrzymać wynik oryginalnego wrappera. Szczegóły, surowe czasy i zakres
 kontroli: [MD2 NTSC — źródło różnicy Carry](ATARI8_MPT_STOP_REFERENCE.md).
 To wyjaśnia jedną rozbieżność; nie zalicza pozostałych różnic czasowania.
 
+## Głośność zero i znak delty — 2026-12-22
+
+Ponowny pomiar na bazie `6e9da240` zawęził jedną z 81 różnic obecności
+sygnału SDK: własny profil RMT single/232. Przy 48 kHz, w pierwszych
+500 ms, niezmieniony ASAP daje same zera. Świeże natywne rendery dają:
+
+| Ścieżka Sauti | Niezerowe próbki w pierwszych 24000 ramkach | Minimum / maksimum |
+| --- | ---: | ---: |
+| RMT, domyślny początek i zapisy | 502 | −2 / 708 |
+| RMT, obserwowany INIT i timed | 812 | −4 / 1407 |
+| Wykonywalny SAP z tym samym oryginalnym playerem | 968 | −6 / 1246 |
+
+Cała sekunda ASAP nie jest cicha: pierwszy niezerowy sample ma indeks
+27580. Nie należy przenosić wyniku półsekundowego okna na cały utwór.
+Natywne observed/timed PCM zachowuje wszystkie bajty wcześniejszego
+odbioru. Obserwacja timera ASAP zachowuje całe oryginalne PCM i ślad zapisów.
+
+W pierwszym włączeniu AUDC2=`$23` (`35626` w śladzie CPU, lokalnie 58
+na osi audio po INIT) ASAP ma `out=1`, `delta=0`, `AUDCTL=0`.
+`PokeyChannel_SetAudc` wybiera znak nowej delty na podstawie `delta>0`,
+więc nadaje wartość −3 mimo wysokiego surowego wyjścia. Surowe wyjście
+i znak delty są odrębnymi stanami modelu: wcześniejsze ticki przy
+zerowej głośności zmieniają `out`, lecz nie zachowują znaku zera.
+
+Kontrola przyczynowa zmienia tylko to jedno przejście w roboczej kopii
+ASAP: zachowuje dodatni znak i dodaje odpowiadającą deltę 3. Pierwsze
+500 ms ma wtedy 1979 niezerowych próbek, przy identycznym pełnym śladzie
+CPU/POKEY. To diagnostyczna zmiana renderera, **nie** niezależny wzorzec
+PCM lub proponowana poprawka fazy Sauti. Nie tłumaczy wszystkich 81 okien.
+
+Trwała opcjonalna sonda `tests/probe_atari8_asap_zero_volume.py` izoluje
+zależność bez playera i CPU: stałe SKCTL=0 przez 64 zegary, cztery
+AUDF=0/AUDC=`$A0`, SKCTL=3 i każda z opóźnień 1–56, osobno dla każdego
+kanału. Następnie ustawia głośność 3. Nie wybiera chwili według stanu
+wyjścia. W 224 profilach istnieją 112 kontroli `out=0` i 112 obserwacji
+`out=1`. Mikser zaczyna od zera w obu grupach; dla wysokiego surowego
+wyjścia różni się od iloczynu `out*volume`. Bez high-pass i volume-only
+jest to konkretny brak zachowania znaku między surowym stanem a mikserem
+tej referencji, a nie dowód właściwej fazy rzeczywistego sprzętu.
+
+Sonda zapisuje kompletny raport i zwraca **1 przy tej rozbieżności**.
+Nie należy włączać jej jako wymagania zgodności Sauti z tym wynikiem.
+Mutacja zmieniająca tylko raportowany poziom jest odrzucana mimo kodów 0
+obu procesów potomnych; niepoprawne dane nie stają się raportem zgodności.
+
+```sh
+python3 tests/probe_atari8_asap_zero_volume.py /ścieżka/asap NOWY_KATALOG
+# Oczekiwany diagnostyczny kod 1: 112/224 różnic, pełny report.json.
+```
+
+Odtworzenie całego śladu single/232 w Sauti i C012294 po kontrolowanym
+Init64/STIMER4 uzgadnia wszystkie raw4, filtry i poziom przez 922292 zegary
+oryginalnej osi (55 niezerowych obserwacji poziomu na układ w oknie po INIT).
+Zimne początki nadal różnią się: 17/27 niezerowych obserwacji i 38 różnic
+poziomu. Ten prefiks nie jest resetem ASAP ani zmianą domyślnego SDK.
+**Wniosek:** cisza ASAP nie może sama rozstrzygać poprawności tej próbki.
+Pozostają rozbieżności początku i niezależna kwalifikacja analogowego PCM.
+
+Wszystkie nowe C uruchomiono z ASan/UBSan, LSan wyłączonym; oryginalny
+ASAP ma wcześniejszy wyjątek `shift-base`, natywne C i C012294 bez niego.
+Kod bibliotek, NASM, ABI i zewnętrzne źródła pozostały bez zmian.
+Nie powtarzano pełnych bramek rodzin dla sondy i dokumentacji.
+Dowody lokalne: `build/rmt-232-cold-timer-audit/`, szczególnie
+`sign-diagnostic-v2/`, `routes-v1/`, `durable-zero-volume-v1/`,
+`negative-zero-volume-v1/`, surowe ślady i `accepted-evidence.json`.
+
 ## Dowody lokalne
 
 `build/asap-clock-contract-audit/`: `probe.c`, `probe`, `verify.py`,

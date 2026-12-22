@@ -74,6 +74,13 @@ w 8000-bajtowym wyniku. Nie zmieniano oczekiwanych danych referencji.
 
 ## Niezależne PCM pozostaje otwarte
 
+2026-12-22: [dalsza diagnoza single/232](ATARI8_ASAP_REFERENCE_CONTRACT.md)
+pokazuje utratę znaku delty ASAP przy przejściu od zerowej głośności
+do niezerowej. Świeże ścieżki RMT i wykonywalnego SAP dają krótki sygnał,
+a surowy stan i mikser ASAP różnią się już w pierwszym włączeniu głosu.
+Liczba 81 pozostaje historycznym wynikiem porównania, nie listą 81
+udowodnionych błędów Sauti. Nie zmieniono ani nie zaliczono tym PCM SDK.
+
 Osobny pomiar wykonał wszystkie 1792 moduły przez niezmieniony przypięty
 ASAP, korzystając z tych samych wrapperów SAP co macierz logiczna.
 Każdy wynik ma 4000 ramek przy 8 kHz. W **81 przypadkach** natywny SDK
