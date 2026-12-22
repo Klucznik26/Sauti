@@ -61,8 +61,12 @@ fi
 if [ -n "${LZSS_ORIGINAL_SOURCE_DIR:-}" ]; then
     : "${LZSS_SAP_ENCODER:?original 6502 comparison requires the external compressor}"
     original_player_root=$(mktemp -d "$out/original-player-XXXXXX")
+    set --
+    if [ -n "${LZSS_ORIGINAL_ASAP_DIR:-}" ]; then
+        set -- --asap "$LZSS_ORIGINAL_ASAP_DIR"
+    fi
     "${PYTHON:-python3}" tests/probe_atari8_lzss_player.py \
         "$LZSS_ORIGINAL_SOURCE_DIR" "$LZSS_SAP_ENCODER" "$original_player_root/results" --mads "${MADS:-mads}" \
-        --version "${LZSS_ORIGINAL_VERSION:-current}"
+        --version "${LZSS_ORIGINAL_VERSION:-current}" "$@"
 fi
 printf '%s\n' 'PASS: self-contained LZSS POKEY regression suite'

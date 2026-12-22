@@ -1,3 +1,12 @@
+2026-12-22: [LZSS — niezależne wykonanie oryginałów na CPU ASAP](ATARI8_LZSS_ORIGINAL_PLAYER.md).
+24 profile current/legacy × 8/12/16 uzgodniły 21504 ramki rejestrów
+i logiczny END_LOOP z kanonicznym wejściem, natywnym dekompresorem
+oraz oryginałem na CPU Sauti. W każdym profilu zgodne są też liczby
+instrukcji, zapisów i zwolnień RTC. Błędne bajty wzorca i błędny licznik
+są odrzucane. Pełna bramka LZSS z nową opcją przeszła z ASan/UBSan;
+stare wywołanie zachowuje wyniki. Kod biblioteki bez zmian. RTC nadal
+zwalnia harness: fizyczne czasowanie i niezależne PCM pozostają otwarte.
+
 2026-12-22: [ASAP — wyjaśniona różnica Carry MD2 NTSC](ATARI8_MPT_STOP_REFERENCE.md).
 Ślad `CPX $D40B` pokazuje X=`$82`, lecz różne VCOUNT: Sauti `$00`,
 ASAP `$83` przy lokalnym cyklu równym długości ramki. Pojedyncza

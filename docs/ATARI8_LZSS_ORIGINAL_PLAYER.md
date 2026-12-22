@@ -1,5 +1,70 @@
 # LZSS POKEY — oryginalny dekompresor 6502
 
+## Niezależny CPU ASAP — 2026-12-22
+
+Opcja `--asap KATALOG` dodaje drugie wykonanie tego samego XEX na
+przypiętym oryginalnym CPU ASAP. Runner wymaga `asap.c` o SHA-256
+`08a7227cfd8d35ae2d508bde26b193049f54519838630071c389761d5863ab72`
+i nagłówka `5fccbfba765bb309a7d090f2d77a868398fbee2efc120b27c6399ee0aa12116f`.
+Zewnętrzne źródła i oryginalne playery pozostają niezmienione; instrumentowana
+jednostka i binarium powstają wyłącznie w nowym katalogu wyników.
+
+Proces ASAP otrzymuje XEX, adresy START/pętli/DELAY/END_LOOP oraz jawne
+current/legacy. **Nie otrzymuje danych oczekiwanych ani wyniku Sauti**,
+nie linkuje dekompresora lub CPU Sauti. Oryginalny CPU wykonuje instrukcje
+i pamięć playera. Harness zatrzaskuje zapisy `$D200–$D208`, obserwuje
+granice ramek i zwiększa bajt RTC w DELAY według wcześniejszego kontraktu.
+Zdarzenia sprzętowe są wyłączone; nie uruchamiamy audio ani prawdziwego VBI.
+Początkowe rejestry CPU są takie jak w dotychczasowym eksperymencie Sauti.
+
+Wszystkie 24 profile current/legacy × 8/12/16 × cztery rodzaje danych
+uzgodniły **21504 ramki, 193536 bajtów rejestrów i logiczny END_LOOP**
+z kanonicznym wejściem oraz natywnym dekompresorem. W każdym profilu
+zgadzają się też liczby zapisów POKEY, zwolnień RTC i instrukcji CPU:
+
+| Wersja | Ramki | Zapisy POKEY | Zwolnienia RTC | Instrukcje na każdym CPU |
+| --- | ---: | ---: | ---: | ---: |
+| current | 10752 | 84504 | 10740 | 1685830 |
+| legacy | 10752 | 84588 | 10752 | 1671835 |
+
+To niezależny dowód wykonania tych oryginalnych dekompresorów, nie pełna
+zgodność wszystkich instrukcji CPU, fizycznego czasu zapisów ani PCM.
+Natywny dekoder nadal odbiera atomowe ramki SAP-R; opóźnienia oryginalnych
+zapisów 6502 nie stają się przez ten test jego harmonogramem.
+ASan/UBSan obejmują obie jednostki C, bez wyłączania `shift-base` dla tego
+ograniczonego harnessu ASAP; LSan wyłączono ze względu na środowisko ptrace.
+Nie zmieniono produkcyjnego C, NASM ani ABI.
+
+Kontrola negatywna celowo uszkadza zatrzaśnięty rejestr 0 tylko w kopii
+helpera ASAP. Oryginalny native przechodzi i proces ASAP kończy się kodem 0,
+lecz runner odrzuca jego błędne bajty już dla current/8/mixed. Nie uznano
+samego poprawnego zakończenia procesu za zgodność. Nieudany pierwszy
+start kontroli, z brakującym importem w izolowanym katalogu, zachowano;
+dopiero negative-v2 jest funkcjonalną kontrolą wyniku.
+Osobna mutacja zwiększa jedynie raportowaną liczbę instrukcji o jeden:
+PCM nie powstaje, bajty rejestrów pozostają zgodne, lecz porównanie
+liczników również ją odrzuca (`count-negative-v1`).
+
+```sh
+python3 tests/probe_atari8_lzss_player.py CHECKOUT ENCODER NOWY_KATALOG \
+  --mads /ścieżka/mads --version both --asap /ścieżka/asap
+
+LZSS_ORIGINAL_SOURCE_DIR=/ścieżka/lzss-sap \
+LZSS_SAP_ENCODER=/ścieżka/lzss MADS=/ścieżka/mads \
+LZSS_ORIGINAL_VERSION=both LZSS_ORIGINAL_ASAP_DIR=/ścieżka/asap \
+  make test-atari8-lzss
+```
+
+Bez nowej opcji runner i bramka zachowują wcześniejszy tryb. Dowody lokalne:
+`build/lzss-asap-cpu-audit/durable-v2/` (wcześniejszy v1 bez porównania
+liczników również zachowano), `negative-v2/`, `compatibility-v1/` i `gate-v1/`.
+Pełna bramka LZSS przeszła z włączonymi oboma wariantami i nową opcją
+ASAP. Jej świeże 24 profile mają identyczne XEX, skompresowane wejścia,
+kanoniczne wyniki i surowe rezultaty obu CPU jak samodzielny przebieg.
+Domyślne wywołanie bez `--asap` zachowało wcześniejsze 12 profili current.
+Nie powtarzano pełnych bramek pozostałych rodzin przy zmianie samych testów.
+Pełny cel pięciu rodzin pozostaje otwarty.
+
 ## Rozszerzenie legacy — 2026-12-22
 
 Opcja `--version current|legacy|both` wybiera badane kodowanie.

@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,8 @@ parser.add_argument('output',type=Path,help='new result directory')
 parser.add_argument('--mads',default='mads',help='MADS assembler executable')
 parser.add_argument('--version',choices=('current','legacy','both'),default='current',
                     help='legacy originals are read from pinned Git history, never modified')
+parser.add_argument('--asap',type=Path,
+                    help='also execute identical XEX on pinned original ASAP CPU; RTC release only, no timing/PCM claim')
 args=parser.parse_args()
 repo=Path(__file__).resolve().parents[1]
 out=args.output.resolve();out.mkdir(parents=True,exist_ok=False)
@@ -39,6 +42,13 @@ EXPECTED={'asm/playlzs.asm':'8cfd263fff9add27bcc1cd763336143a21b075e229f8aabbcb2
 for n,h in EXPECTED.items():
     if sha(external/n)!=h:raise ValueError('unreviewed external source: '+n)
 pins={str(p):sha(p) for p in (encoder,mads,repo/'tests/probe_atari8_lzss_player.c',Path(__file__),repo/'tests/probe_atari8_lzss_songs.py',*[external/n for n in EXPECTED])}
+if args.asap:
+    asap=args.asap.resolve(strict=True)
+    for name,expected in {'asap.c':'08a7227cfd8d35ae2d508bde26b193049f54519838630071c389761d5863ab72',
+                          'asap.h':'5fccbfba765bb309a7d090f2d77a868398fbee2efc120b27c6399ee0aa12116f'}.items():
+        if sha(asap/name)!=expected:raise ValueError('unreviewed ASAP source: '+name)
+        pins[str(asap/name)]=expected
+    pins[str(repo/'tests/probe_atari8_lzss_asap_cpu.c')]=sha(repo/'tests/probe_atari8_lzss_asap_cpu.c')
 for p in (repo/'src/decoders/retro/atari8').rglob('*'):
     if p.is_file():pins[str(p)]=sha(p)
 report={'finished':False,'pins':pins,'commands':[],'rows':[],
@@ -61,6 +71,27 @@ command=[os.environ.get('CC','cc'),'-std=c99','-pedantic','-Wall','-Wextra','-We
          *[repo/('src/decoders/retro/atari8/atari8_'+n+'.c') for n in common],'-lm','-o',probe]
 run('build',command,out)
 report['probe_sha256']=sha(probe)
+if args.asap:
+    def replace_once(text,anchor,replacement):
+        if text.count(anchor)!=1:raise ValueError('changed ASAP instrumentation anchor')
+        return text.replace(anchor,replacement)
+    text=(asap/'asap.c').read_text()
+    text=replace_once(text,'#include "asap.h"','#include "asap.h"\nstatic uint8_t lzss_audit_regs[9];\nstatic unsigned lzss_audit_writes;')
+    anchor='static void ASAP_PokeHardware(ASAP *self, int addr, int data)\n{'
+    text=replace_once(text,anchor,anchor+'\n    if(addr>=0xd200&&addr<=0xd208){lzss_audit_regs[addr-0xd200]=(uint8_t)data;++lzss_audit_writes;return;}')
+    anchor='static void Cpu6502_DoFrame(Cpu6502 *self, int cycleLimit)\n{'
+    text=replace_once(text,anchor,'static bool lzss_audit_boundary(Cpu6502 *self);\n'+anchor)
+    anchor='\t\tint data = self->memory[self->pc++];'
+    text=replace_once(text,anchor,'        if(lzss_audit_boundary(self))return;\n'+anchor)
+    generated=out/'asap-lzss-cpu.c'
+    generated.write_text(text+'\n'+(repo/'tests/probe_atari8_lzss_asap_cpu.c').read_text())
+    run('asap-build',[os.environ.get('CC','cc'),'-std=gnu99','-O1','-g',
+        '-fsanitize=address,undefined','-fno-sanitize-recover=undefined','-no-pie',
+        '-I'+str(asap),generated,'-lm','-o',out/'asap-probe'],out)
+    report['asap_probe_sha256']=sha(out/'asap-probe')
+    report['asap_instrumented_source_sha256']=sha(generated)
+    report['independent_CPU_scope']='Original ASAP CPU opcodes/memory execute the same XEX; hardware stores are latched, events disabled, RTC released at DELAY; expected/native rows are not supplied to this process. No physical timing, full CPU conformance or PCM acceptance.'
+    report['scope']='Unmodified current/legacy dmsc 6502 players on native and independent original ASAP CPU; canonical register rows and logical EOF only, RTC released by harness, not hardware scheduling/PCM or full CPU conformance.'
 LEGACY_COMMIT='d126f685ca1c804c8af08c73a48a5cd478fed5f1'
 LEGACY={'playlzs.asm':'12c4660057af9b9c02b1ceb506eb659a696778820a18562dd08663e0cba547c6',
         'playlzs12.asm':'abc574a10b0ea3dfbef0dd95d38a99ab3e1f3faef49887f2f0a711ec1ea1f121',
@@ -101,11 +132,28 @@ for version in versions:
             delay='WAIT_FRAME.DELAY' if bits==16 and version=='current' else 'DELAY'
             addresses=[labels[k] for k in ('START',entry,delay,'END_LOOP')]
             result=run('compare',[probe,d/'player.xex',packed,d/'expected.raw',bits,*[f'{a:x}' for a in addresses],*(['--legacy'] if version=='legacy' else [])],d)
+            independent=None
+            if args.asap:
+                independent=run('asap-compare',[out/'asap-probe',d/'player.xex',*[f'{a:x}' for a in addresses],version],d)
+                if independent.stdout!=(d/'expected.raw').read_bytes():
+                    raise ValueError(f'independent ASAP CPU register rows/EOF differ: {version}/{bits}/{pattern}')
+                stats=r'(\d+) register frames, (\d+) POKEY writes, (\d+) RTC releases, (\d+) CPU instructions'
+                native_stats=re.search(stats,result.stdout.decode())
+                asap_stats=re.search(stats,independent.stderr.decode())
+                if not native_stats or not asap_stats or native_stats.groups()!=asap_stats.groups():
+                    raise ValueError('independent ASAP CPU frame/write/RTC/instruction counts differ')
             report['rows'].append({'version':version,'bits':bits,'pattern':pattern,'frames':count,'packed_bytes':packed.stat().st_size,
                 'original_source_sha256':sha(original),'copied_source_sha256':sha(d/'player.asm'),
                 'program_sha256':sha(d/'player.xex'),'packed_sha256':sha(packed),
                 'canonical_sha256':sha(d/'expected.raw'),'labels':dict(zip(('start','entry','delay','end'),addresses)),
                 'stdout':result.stdout.decode(),'passed':True})
+            if independent is not None:
+                report['rows'][-1]['independent_CPU']={'passed':True,'register_bytes':len(independent.stdout),
+                    'registers_sha256':sha(d/'asap-compare.stdout'),'stderr':independent.stderr.decode()}
             save();print(bits,pattern,result.stdout.decode().strip(),flush=True)
-assert all(sha(Path(n))==h for n,h in pins.items());assert sha(probe)==report['probe_sha256'];report['finished']=True;save()
+assert all(sha(Path(n))==h for n,h in pins.items());assert sha(probe)==report['probe_sha256']
+if args.asap:
+    assert sha(out/'asap-probe')==report['asap_probe_sha256']
+    assert sha(generated)==report['asap_instrumented_source_sha256']
+report['finished']=True;save()
 print('FINISHED',len(report['rows']),'original6502decompressor profiles',flush=True)
