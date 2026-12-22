@@ -1,3 +1,12 @@
+2026-12-22: [SAP — dwa poziomy IRQ timerów](ATARI8_SAP_TIMER_HANDLERS.md#dwa-poziomy-zagnieżdżenia--2026-12-22).
+48 własnych programów PAL/NTSC mono/stereo: dwa handlery, dwa RTI,
+stos i przywrócone rejestry zgodne z oryginalnym CPU ASAP. C012294
+potwierdza 483072 kwalifikowane granice IRQST/pinu i wejścia CPU.
+Przeszły natywne PCM/chunks/seek/reset/rollback i jawny EOF; mutant CPU
+blokujący zagnieżdżenie jest odrzucany we wszystkich 48 przypadkach.
+Nowa trwała gałąź bramki SAP, bez zmiany dekodera. IRQ/NMI, dowolna
+głębokość i niezależne brzmienie pozostają otwarte.
+
 2026-12-22: [MD1/MD2 — niezależna diagnostyka NTSC](ATARI8_MPT_ACTIVE_SAMPLER_DISPATCH.md#osobny-pomiar-ntsc--2026-12-22).
 MD1/D8, MD1/D15 i MD2/D8: osiem terminów PLAY co 29868 cykli zgodnych,
 ale pełny stan tylko 1/8. Zachowano rozbieżne czasy i przeplot D8 przy

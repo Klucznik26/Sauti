@@ -136,4 +136,14 @@ if [ -n "${SAP_ASAP_SOURCE_DIR:-}" ]; then
     handler_asap_root=$(mktemp -d "$out/irq-handler-asap-XXXXXX")
     "$PYTHON" tests/probe_atari8_sap_handler_asap.py "$SAP_ASAP_SOURCE_DIR" "$handler_asap_root/results"
 fi
+"$CC" $flags tests/probe_atari8_sap_nested_irq.c $common -lm -o "$out/nested-irq"
+nested_irq_root=$(mktemp -d "$out/irq-nested-XXXXXX")
+set -- "$out/nested-irq" "$nested_irq_root/results"
+if [ -n "${SAP_ASAP_SOURCE_DIR:-}" ]; then
+    set -- "$@" --asap "$SAP_ASAP_SOURCE_DIR"
+fi
+if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
+    set -- "$@" --irq-reference "$out/irq-reference"
+fi
+"$PYTHON" tests/probe_atari8_sap_nested_irq.py "$@"
 printf '%s\n' 'PASS: self-contained SAP regression suite'
