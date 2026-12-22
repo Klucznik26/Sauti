@@ -1,5 +1,62 @@
 # MD1/MD2: niezależna granica STOP i EOF strumienia
 
+## Początkowa pozycja STOP — osobna diagnoza 2026-12-22
+
+Poniższy wcześniejszy odbiór STOP numer 17 **nie obejmuje** STOP przed
+uruchomieniem samplera. Ponowny pomiar na bazie `da20b2fd` wykazał,
+że są to różne przypadki. Nie zmieniono kodu dekodera ani polityki EOF.
+
+Własne dane `active.md1/md2` zawierają STOP na pozycji sekwencji 1.
+Sauti wybiera ją przez istniejące `start_position=1` w profilu framed.
+Referencja ładuje ten sam moduł i bank, a po `ASAP_LoadFiles` dostaje
+jawne `songPos[0]=1` przed `ASAP_PlaySong`. To diagnostyczny wybór
+adresowanego wejścia oryginalnego drivera, **nie** podutwór odkryty lub
+deklarowany przez skaner ASAP. Nie zmieniono instrukcji playera, CPU
+ani jego schedulera. Pomiar pozostaje PAL/8 kHz native i pozycja 1.
+
+Pierwszy PLAY przed INIT 5/6 wykonuje STOP. Natywna flaga
+`bootstrap_stopped` kończy odczyt po opróżnieniu pierwszej kolejki PCM,
+bez oczekiwania na zewnętrzny RTS samplera. Oryginał po powrocie
+z pierwszego PLAY wykonuje jeszcze oczekujące INIT 5/6.
+
+| Profil | Natywny cykl EOF | Ramki native | Wywołania PLAY ASAP w 2 s | Końcowy tryb samplera ASAP | Zaobserwowany zewnętrzny RTS przy trybie 0 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| MD1/D15 | 108158 | 6 | 100 | 1 | nie |
+| MD1/D8 | 108163 | 6 | 100 | 1 | nie |
+| MD2/D8 | 108140 | 6 | 100 | 2 | nie |
+
+Własny początek PCM nadal przypada na 106704. Wszystkie trzy natywne
+prefiksy są zerowe. Oryginalny ASAP daje po 88200 mono ramek 44,1 kHz:
+MD1 pozostaje cichy, lecz MD2 ma niezerowe PCM i 15603 zapisy POKEY
+po `PlaySong`, w tym dalsze próbki `$D205=$18`. Oba MD1 mają w tym
+oknie po dziewięć zerujących zapisów. Brak granicy w dwóch sekundach
+nie dowodzi nieskończonego działania programu.
+
+W każdej próbie obserwowany i zwykły ASAP mają identyczne pełne PCM
+oraz końcowe PC/A/X/Y/P/SP i tryb; analogiczne dwa buildy Sauti mają
+identyczne sześcioklatkowe PCM. C i zewnętrzny ASAP: ASan/UBSan,
+LSan wyłączony; tylko oryginalny ASAP ma wcześniejszy wyjątek `shift-base`.
+W istniejących ścieżkach MPT/CPU użyto jąder NASM.
+
+**Wniosek:** początkowe EOF jest obecnie logiczną polityką STOP Sauti,
+a nie niezależnie zaliczoną naturalną granicą wykonania oryginalnego
+samplera. Nie należy przenosić wyniku PC/stosu dla późniejszego STOP
+na ten przypadek ani traktować dalszego niezerowego sygnału MD2 jako
+wzorca muzyki po logicznym końcu. Zmiana tej polityki wymaga osobnego
+rozstrzygnięcia i odbioru; nie uzasadniono tym eksperymentem prostego
+usunięcia `bootstrap_stopped` lub dopisania arbitralnej ciszy.
+
+Dowody lokalne: `build/mpt-initial-stop-audit/pilot-source-v2/` oraz
+`pilot-v2/verified.json`, surowe logi, PCM, snapshot źródeł i polecenia.
+Wstępny `pilot-v1` zachowano: miał odziedziczony z wcześniejszej sondy
+nieprawidłowy końcowy komunikat o trzech zgodnych granicach STOP.
+Jego surowy raport już oznaczał próbę jako diagnostyczną i nie zawierał
+żadnej zgodnej granicy. Wersja v2 usuwa błędny komunikat i dodaje
+pasywny pomiar końcowego stanu oryginału; żaden z pilotów nie jest
+zaliczeniem naturalnego końca lub całego dekodera.
+
+## Wcześniejszy odbiór późniejszego STOP
+
 2026-12-21. Nowa sonda porównuje granicę jawnego STOP w owning stream
 Sauti z rzeczywistym wykonaniem oryginalnego CPU i playera MPT w ASAP.
 Obejmuje własne aktywne dane MD1/D8, MD1/D15 i MD2/D8 z

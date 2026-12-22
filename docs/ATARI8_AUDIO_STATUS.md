@@ -1,3 +1,11 @@
+2026-12-22: [MD1/MD2 — STOP przed uruchomieniem samplera](ATARI8_MPT_STOP_REFERENCE.md).
+Trzy własne jawne wejścia PAL z pozycji 1 ujawniają osobny kontrakt:
+Sauti kończy po 6 ramkach, oryginał przez dwie sekundy nie osiąga
+zewnętrznego RTS i pozostaje w trybie 1/2. MD1 jest cichy, MD2 daje
+niezerowe PCM. To ograniczenie niezależnego odbioru początkowego EOF,
+nie przeniesienie wcześniejszej zgodności późniejszego STOP. Obserwatory
+zachowują własne PCM i końcowy stan ASAP. Kod dekoderów bez zmian.
+
 2026-12-22: [SAP — granica VBI w NMIST](ATARI8_SAP_NMIST_VBI.md).
 **Pełna bramka SAP przeszła** z ASan/UBSan i 2111 niezmienionymi
 przypiętymi plikami źródłowymi. Status jest widoczny od fizycznego slotu 7
