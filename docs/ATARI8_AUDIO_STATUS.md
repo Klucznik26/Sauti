@@ -1,3 +1,11 @@
+2026-12-22: [LZSS — oryginalne playery 6502](ATARI8_LZSS_ORIGINAL_PLAYER.md).
+12 własnych strumieni current 8/12/16: 10752 ramki i logiczne EOF zgodne
+z niezmienionym oryginalnym dekompresorem dmsc wykonanym na CPU Sauti.
+84504 zapisy POKEY, kopie historii i pomijane rejestry; mutant wskaźnika
+kopii odrzucony w 11 profilach, jeden pozostaje kontrolą. Nowy opcjonalny
+test, bez zmiany dekodera. RTC jest zwalniane przez harness; nie zaliczono
+fizycznego czasu zapisów, niezależnego CPU ani analogowego PCM.
+
 2026-12-22: [VGM POKEY — nieużywane bloki danych](ATARI8_VGM_DATA_BLOCKS.md).
 Dekoder pomija obramowane bloki `67 66`, sprawdza długość i granice,
 a ich bajty nie są interpretowane jako komendy. Pełna bramka VGM przeszła;
