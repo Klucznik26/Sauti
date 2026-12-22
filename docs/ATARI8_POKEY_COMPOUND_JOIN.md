@@ -1,5 +1,56 @@
 # POKEY — rozłączenie pary, szybki zegar i filtry
 
+## Nowa otwarta granica: połączenie razem ze zwolnieniem zegara
+
+2026-12-22, baza `6511e0e4`. Deterministyczna próba kolejnych zapisów
+wykryła inną operację niż odebrane poniżej rozłączenie: niezależny szybki
+niski licznik staje się częścią wolnej pary w jednym zapisie AUDCTL.
+Minimalna reprodukcja używa wyłącznie rejestrów i zegarów:
+SKCTL=0 przez 64 zegary, AUDCTL=0, cztery AUDF=7/AUDC=`$AF`, SKCTL=3,
+STIMER i IRQEN=7. Następnie, licząc od końca prefiksu przed pierwszym
+zegarem po STIMER: w 3436 AUDCTL=`$A4`, w 3685 AUDCTL=`$8C`.
+Pierwsza różnica jest w 3688: surowe wyjście kanału 3 i cyfrowy poziom.
+Impuls rozpoczęty na szybkim zegarze nie przeżywa natywnego restartu
+przy jednoczesnej zmianie połączenia i zegara. Preambuła obu modeli jest
+zgodna; to nie porównanie różnych zimnych resetów.
+
+Minimalizacja usuwa zapisy, zachowując ich oryginalne czasy. Dwa zapisy
+odtwarzają błąd bez pierwotnych 74 innych zmian. CPU, tracker i mikser
+PCM nie uczestniczą w tym porównaniu. Wzorzec to przypięty C012294.
+
+Izolowany prototyp najpierw koduje połączenie, potem zmianę zegara,
+bez zegara pomiędzy nimi. Minimalny przypadek przechodzi 200000 zegarów
+z ASan/UBSan, ale to **nie jest jeszcze zaakceptowana implementacja**
+atomowego zapisu. Szeroka macierz PAL obejmuje obie pary, dwa dzielniki,
+osiem trybów waveform, AUDF niskie 0/1/7/255 i wysokie 0/7, cztery
+kombinacje filtrów, 114 chwil drugiego zapisu i 2048 zegarów ogona:
+
+| Wariant | Konfiguracje | Niezgodne preambuły | Niezgodne ogony |
+| --- | ---: | ---: | ---: |
+| Aktualna biblioteka | 116736 | 0 | 64704 |
+| Prototyp | 116736 | 0 | 12936 |
+
+Każda ścieżka porównuje 239075328 zegarów ogonów: raw4, oba filtry,
+poziom cyfrowy i trzy bity timerów IRQST. Prototyp naprawia 51768
+konfiguracji, bez nowej niezgodnej konfiguracji w tej macierzy. To nie
+dowodzi braku nowych różnic wewnątrz już błędnych ogonów. Macierz jest
+O2 bez sanitizerów; osobny długi minimalny przypadek ma ASan/UBSan.
+
+W 100 deterministycznych historiach po 128 zapisów liczba niezgodnych
+historii spada z 82 do 74. Żadna wcześniejsza zgodna historia nie przestaje
+przechodzić, lecz historia 10 ujawnia dodatkową różnicę poziomu w już
+błędnym przebiegu. Zachowano wszystkie obserwacje, również ten przypadek.
+Nie zaliczono ogólnej regresji, naturalnego PCM, NTSC ani pełnego modelu.
+Nie włączono prototypu do biblioteki i nie zmieniono NASM, ABI lub resetu.
+
+Dowody lokalne: `build/pokey-register-sequence-audit/`, w szczególności
+`minimal.txt`, `minimize-history.json`, `long-link-first.*`,
+`matrix-all-{baseline,link-first}.stdout`, `matrix-comparison.json`,
+`random-comparison.json` i `accepted-discovery.json`. Kod prototypu jest
+osobną kopią źródła, nie wersją produkcyjną. Kolejny krok to zachowanie
+fizycznego borrow i jego reload przy tym złożonym zapisie, z osobną
+kontrolą ostatnich zegarów impulsu oraz zapisów bez upływu zegara.
+
 2026-12-22. Zakończono odbiór i włączono wspólny etap: odbiornik
 idle-high, przełączanie liczników/filtrów oraz deterministyczny reset
 `Atari8Core`. Pełna bramka pięciu rodzin i świeże 1840 prób SDK przeszły.

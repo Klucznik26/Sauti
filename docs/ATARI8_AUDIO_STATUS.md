@@ -1,3 +1,10 @@
+2026-12-22: [POKEY — nowa otwarta granica złożonego połączenia](ATARI8_POKEY_COMPOUND_JOIN.md).
+Dwa zapisy AUDCTL `$A4 → $8C` po wspólnym kontrolowanym początku
+ujawniają utratę impulsu przy połączeniu i zwolnieniu zegara. Izolowany
+prototyp naprawia minimalny przypadek przez 200000 zegarów, ale szeroka
+macierz 116736 konfiguracji nadal ma 12936 różnic (wcześniej 64704).
+Prototyp pozostaje poza biblioteką; pełna poprawka i regresja są otwarte.
+
 2026-12-22: [RMT/SAP — głośność zero i znak delty ASAP](ATARI8_ASAP_REFERENCE_CONTRACT.md).
 Świeże rendery single/232 potwierdzają różnicę obecności sygnału.
 ASAP przy włączeniu głosu ma raw=1, ale delta=0; zmiana jednej delty
