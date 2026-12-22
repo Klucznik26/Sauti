@@ -258,3 +258,70 @@ Dowody końcowe: `build/pokey-compound-integration-audit/candidate-v3/`
 `sdk-v3/actual-tool-terminal.json`, `sdk-v3/terminals.json` i pełne wyniki
 `sdk-v3/results/`. Oryginalny AcidSAP i negatywną kontrolę odbiornika
 opisuje [raport SAP](ATARI8_SAP_RECEIVE_HOLD.md#oryginalny-acidsap--2026-12-22-kandydat-v3).
+
+## Niezależny odbiór ośmiu zmienionych profili PCM
+
+2026-12-22, po publikacji rdzenia `dbf229f4` i testów `4c93e781`.
+Ponownie przechwycono rzeczywiste zapisy oryginalnego CPU/playera ASAP
+dla dokładnie ośmiu wyników zmienionych w końcowym SDK. Siedem ma okno
+500 ms, `wrap/5` pełne 11 s. Nie zastąpiono długiego okna krótkim prefiksem.
+Obserwowany i nieobserwowany ASAP wygenerowały identyczne pełne PCM
+48 kHz: łącznie po **696000 ramek** na wariant. Przypięte źródło ASAP jest
+niezmienione; własny bridge ma wyłącznie zwiększony limit 2→11 s.
+
+Te same zapisy odtworzono w bieżącym Sauti i niezależnym C012294.
+Każdy cykl obejmuje cztery surowe wyjścia, dwa zatrzaski filtrów i poziom
+cyfrowy. Nie ma podawania stanów referencji do Sauti, przesuwania faz,
+skalowania wyników ani odrzucania niezgodnego prefiksu. Okno zaczyna się
+przed rzeczywistym INIT, kończy po pełnym czasie od granicy PLAY;
+zachowano również cały ślad, w tym nadmiar ostatniej klatki ASAP poza oknem.
+
+Każdy przypadek wykonano osobno na dwóch początkach:
+
+- **Zimny kontrakt**: deterministyczny reset Sauti i reset modelu C012294,
+  bez dodatkowego Init/STIMER. Oba używają fizycznego kontraktu STIMER
+  dla ewentualnych zapisów gościa. Nie twierdzimy, że ich reset oznacza
+  tę samą fazę fizycznego włączenia sprzętu.
+- **Jawny prefiks**: dodatkowe Init przez 64 cykle, zwolnienie, STIMER
+  i cztery cykle w obu modelach przed identycznym śladem. Nie jest to
+  zmiana domyślnego startu publicznego RMT ani faza dobrana do utworu.
+
+| Macierz / indeks | Okno | Różne obserwacje składowych, zimny start | Po jawnym prefiksie |
+| --- | ---: | ---: | ---: |
+| single / 143 | 500 ms | 5052011 | 0 |
+| single / 525 | 500 ms | 2665963 | 0 |
+| multi / 191 | 500 ms | 1761201 | 0 |
+| multi / 200 | 500 ms | 1624063 | 0 |
+| multi / 275 | 500 ms | 3489302 | 0 |
+| multi / 300 | 500 ms | 1917829 | 0 |
+| multi / 416 | 500 ms | 809879 | 0 |
+| wrap / 5 | 11 s | 86648035 | 0 |
+
+Licznik różnic sumuje składowe obu chipów, więc może przekraczać liczbę
+cykli. Łącznie na backend i profil początkowy: **25999529 cykli głównych,
+49232182 obserwacje chipów i 12500 zużytych zapisów**. NASM i C są zgodne
+we wszystkich wynikach, także niezgodnych zimnych. Po jawnym prefiksie
+każdy cykl wszystkich ośmiu przebiegów przechodzi; zimne procesy mają
+kod 1, przygotowane kod 0. Nie zaliczono zimnych przebiegów na podstawie
+tego, że wykonały się do końca.
+
+To wzmacnia cyfrowy odbiór profili, których PCM zmienił się po poprawce.
+Nie porównuje jednak domyślnego czasowania zapisów RMT z rzeczywistymi
+czasami CPU ASAP i nie jest niezależnym odbiorem analogowego PCM.
+Oryginalny CPU dostarcza tu ślad, a nie potwierdzenie fizycznych chwil
+magistrali. IRQST/pin, naturalne końce i podutwory nie są przedmiotem
+tego konkretnego porównania. Wszystkie 81 różnic obecności sygnału SDK,
+właściwy kontrakt startu i pozostałe ograniczenia nadal są otwarte.
+
+Sauti i C012294 kompilowano z ASan/UBSan, LSan wyłączony; NASM nie jest
+instrumentowany. Obserwowany/plain ASAP to osobne buildy O2 bez
+sanitizerów. Zweryfikowano 220 przypiętych źródeł/wejść, cztery binaria,
+wszystkie 54 komendy, moduły, ślady, stdout/stderr i pełne PCM ASAP.
+Pierwszy build narzędzia v1 nie wykonał pomiarów: brakowało deklaracji
+POSIX dla `strdup`. Błąd i log zachowano, v2 dodaje wymagane
+`-D_POSIX_C_SOURCE=200809L`, bez zmiany kodu ASAP.
+
+Dowody lokalne: `build/pokey-changed-pcm-audit/v2/` (`report.json`,
+`actual-tool-terminal.json`, `verified.json`, pełne dane ośmiu prób),
+sterownik `run-v2.py`, weryfikator `verify-v2.py` oraz zachowane nieudane
+`v1/`. Nie zmieniano kodu produkcyjnego ani oczekiwań wcześniejszych testów.

@@ -1,3 +1,12 @@
+2026-12-22: [niezależna kontrola ośmiu zmienionych profili PCM](ATARI8_POKEY_COMPOUND_JOIN.md#niezależny-odbiór-ośmiu-zmienionych-profili-pcm).
+Rzeczywiste ślady oryginalnego playera ASAP, siedem okien 500 ms i pełne
+11 s wrap/5: po jawnym Init64/STIMER4 wszystkie wyjścia, filtry i poziomy
+są zgodne z C012294 w każdym cyklu. 12500 zapisów, 49232182 obserwacje
+chipów na backend/profil. Zimny start jest niezgodny we wszystkich ośmiu
+próbach; wyniki zachowano. NASM/C mają identyczne wyniki, a obserwowany
+i zwykły ASAP identyczne PCM. To kontrola cyfrowa; niezależnego brzmienia,
+domyślnych czasów RMT ani zimnego startu nie zaliczono. Bez zmian dekodera.
+
 2026-12-22: [odbiornik POKEY, rozłączenie pary, szybki zegar i filtry](ATARI8_POKEY_COMPOUND_JOIN.md).
 Włączono wspólny etap NASM/C oraz deterministyczny reset całego `Atari8Core`.
 Pełna bramka pięciu rodzin (2098 niezmienionych wejść źródłowych) i świeże
