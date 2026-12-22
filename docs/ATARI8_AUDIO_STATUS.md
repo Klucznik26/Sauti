@@ -1,3 +1,12 @@
+2026-12-22: [MD1/MD2 — późniejszy STOP przy jawnym NTSC](ATARI8_MPT_STOP_REFERENCE.md).
+MD1/D8 i D15 mają zgodne końcowe rejestry oryginalnego CPU; MD2/D8
+ujawnia różnicę Carry (`$63/$62`) przy tym samym końcowym PC.
+Narzędzie zapisuje pełny raport i kończy NTSC kodem 1; nie osłabiono
+kryterium odbioru. Wszystkie trzy natywne ścieżki mają po 2142 ramki,
+stabilne EOF/seek/reset. Kontrola PAL zachowuje wcześniejsze wyniki.
+Wymuszenie NTSC w ASAP jest jawnie diagnostyczne, nie konwersja
+deklarowana dla surowego formatu. Biblioteki bez zmian; różnica MD2 otwarta.
+
 2026-12-22: [MD1/MD2 — STOP przed uruchomieniem samplera](ATARI8_MPT_STOP_REFERENCE.md).
 Trzy własne jawne wejścia PAL z pozycji 1 ujawniają osobny kontrakt:
 Sauti kończy po 6 ramkach, oryginał przez dwie sekundy nie osiąga

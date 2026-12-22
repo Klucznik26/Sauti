@@ -9,6 +9,7 @@ export ASAN_OPTIONS
 "${PYTHON:-python3}" tests/test_atari8_mpt_subsong_probe.py
 "${PYTHON:-python3}" tests/test_atari8_mpt_duration_evidence.py
 "${PYTHON:-python3}" tests/test_atari8_mpt_dispatch_admissions.py
+"${PYTHON:-python3}" tests/test_atari8_mpt_stop_evidence.py
 sh tests/run_atari8_mpt_load_tests.sh
 sh tests/run_atari8_mpt_startup_tests.sh
 sh tests/run_atari8_mpt_md1_exec_tests.sh

@@ -55,7 +55,70 @@ Jego surowy raport już oznaczał próbę jako diagnostyczną i nie zawierał
 pasywny pomiar końcowego stanu oryginału; żaden z pilotów nie jest
 zaliczeniem naturalnego końca lub całego dekodera.
 
-## Wcześniejszy odbiór późniejszego STOP
+## Późniejszy STOP: jawny NTSC — 2026-12-22
+
+Sonda przyjmuje teraz `--clock pal|ntsc`, domyślnie PAL. Natywny helper
+przyjmuje końcowe `--ntsc`, zachowując stare wywołania z sześcioma lub
+siedmioma argumentami. NTSC wybiera jawnie `config.ntsc` i 262 linie.
+Trzy klatki INIT kończą się w 89604 zamiast 106704; długość PCM wynika
+z rzeczywistego cyklu końca i dokładnego zegara 1789772,5 Hz.
+Nie zaokrąglamy zegara do 1789773 przy przeliczaniu liczby ramek.
+
+ASAP dostaje wymuszone `ASAPInfo_SetNtsc` przed `PlaySong`.
+Jak ustalono w [kontrakcie referencji](ATARI8_ASAP_REFERENCE_CONTRACT.md),
+`CanSetNtsc` zwraca `false` dla surowych MD1/MD2. Jest to więc jawna
+konfiguracja diagnostyczna oryginalnego CPU i playera, nie potwierdzenie
+przez ASAP domyślnej konwersji tych plików. Nie zmieniono drivera ani
+planera, nie dopasowywano faz lub czasów końca.
+
+| NTSC, STOP przy PLAY 17 | Cykl native / ASAP | PCM native, 8 kHz | A/X/Y/P/SP native | A/X/Y/P/SP ASAP | Pełna zgodność końcowych rejestrów |
+| --- | --- | ---: | --- | --- | --- |
+| MD1/D15, PC `$0D07` | 568859 / 568870 | 2142 | `$00/$00/$FC/$23/$FF` | `$00/$00/$FC/$23/$FF` | tak |
+| MD1/D8, PC `$0D07` | 568853 / 568855 | 2142 | `$00/$00/$7E/$22/$FF` | `$00/$00/$7E/$22/$FF` | tak |
+| MD2/D8, PC `$0D74` | 568844 / 568842 | 2142 | `$00/$82/$00/$63/$FF` | `$00/$82/$00/$62/$FF` | **nie — Carry** |
+
+PC, SP, zerowy tryb samplera, liczba PLAY i hipotetyczny cel RTS `$0001`
+są zgodne w tych trzech obserwacjach. MD2 pozostaje jednak niezaliczone:
+flaga C ma wartość 1 natywnie i 0 w oryginalnym CPU. Nie usunięto Carry
+z porównania i nie wyjaśniono tym pomiarem źródła różnicy. Cykl końca
+również pozostaje różny we wszystkich profilach. `timing_accepted=false`.
+
+Wszystkie natywne ścieżki przechodzą stabilne EOF, seek do końca,
+odmowę seek poza koniec z zachowaniem EOF, ostatnią ramkę i reset.
+Natywne observer/plain PCM są identyczne (6426 ramek łącznie).
+Każdy observer/plain ASAP daje identyczne 88200 mono ramek 44,1 kHz
+przez dwie sekundy. Nie jest to porównanie PCM różnych rendererów.
+
+Nowa funkcja raportująca zachowuje kompletną niezgodną obserwację oraz
+`different_fields`, zamiast tracić raport przy wyjątku. Kryterium odbioru
+pozostaje ścisłe: końcowy kod narzędzia NTSC wynosi **1**, a
+`all_boundary_registers_match=false`. To oczekiwana sygnalizacja wykrytej
+rozbieżności, nie zaliczenie dekodera. Niekompletne/powielone granice i
+niewłaściwe PC, SP, tryb, powód końca lub cel RTS nadal są odrzucane.
+
+Kontrola PAL nowego narzędzia ma kod 0 i zachowuje wcześniejsze trzy
+granice oraz 2573 ramki na profil. Stary helper skompilowany z tymi samymi
+źródłami daje identyczne pełne PAL PCM w trzech profilach. Powtórzone
+`--ntsc`, obca opcja i błędny bank są odrzucane. Cztery trwałe testy
+`test_atari8_mpt_stop_evidence.py` obejmują ścisłą granicę, zachowanie
+różnicy Carry, niezaliczanie surowych czasów, błędne/niekompletne dane
+i dokładny półhercowy zegar. Są podłączone do bramki MPT.
+
+C i zewnętrzny ASAP: ASan/UBSan, bez LSan; tylko oryginalny ASAP ma
+wcześniejszy wyjątek `shift-base`. Istniejące sześć jąder MPT/CPU jest
+w NASM. Kod bibliotek nie zmienił się; pełnej niezmienionej bramki MPT
+ani pięciu rodzin nie powtarzano dla rozszerzenia samych sond.
+
+Do dotychczasowego polecenia należy dopisać `--clock ntsc`.
+Dowody lokalne: `build/mpt-stop-ntsc-audit/pal-final-v2/`,
+`ntsc-final-v2/`, odpowiadające `*.terminal.json`, `compatibility-v1/`
+i zbiorczy `verified.json`. Sprawdzono hashe wszystkich wejść i artefaktów,
+po 707 przypięć na przebieg. Pierwsze NTSC przerwało się na różnicy
+Carry; późniejsze robocze raporty zachowano. Odbiór dotyczy final-v2,
+które wyklucza własny raport z mapy hashów i sprawdza poprawne PC także
+przy raportowaniu niezgodnej granicy.
+
+## Wcześniejszy odbiór późniejszego STOP PAL
 
 2026-12-21. Nowa sonda porównuje granicę jawnego STOP w owning stream
 Sauti z rzeczywistym wykonaniem oryginalnego CPU i playera MPT w ASAP.

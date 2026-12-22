@@ -11,6 +11,7 @@ static unsigned word(const uint8_t *p){return p[0]|(unsigned)p[1]<<8;}
 static uint8_t *file(const char *path,size_t *size){FILE *f=fopen(path,"rb");CHECK(f&&!fseek(f,0,SEEK_END));long n=ftell(f);CHECK(n>0&&n<=65536&&!fseek(f,0,SEEK_SET));uint8_t *p=malloc((size_t)n);CHECK(p&&fread(p,1,(size_t)n,f)==(size_t)n&&!fclose(f));*size=(size_t)n;return p;}
 bool audit_recording=true;
 int main(int argc,char **argv){
+ bool ntsc=argc>1&&!strcmp(argv[argc-1],"--ntsc");if(ntsc)--argc;
  CHECK(argc==6||argc==7);unsigned mode=(unsigned)atoi(argv[1]);CHECK(mode==1||mode==2);
  CHECK(argc==6||(mode==1&&(!strcmp(argv[6],"d8")||!strcmp(argv[6],"d15"))));
  Atari8MptVariant bank_type=mode==2||(argc==7&&!strcmp(argv[6],"d8"))?ATARI8_MPT_D8:ATARI8_MPT_D15;
@@ -20,8 +21,8 @@ int main(int argc,char **argv){
  Atari8Mpt module;Atari8MptBank bank;CHECK(atari8_mpt_parse(music,ms,mode==1?ATARI8_MPT_MD1:ATARI8_MPT_MD2,&module)==ATARI8_MPT_OK);
  CHECK(atari8_mpt_bank_parse(samples,bs,bank_type,&bank)==ATARI8_MPT_OK);
  Atari8MptMd1Stream *s1=NULL;Atari8MptMd2Stream *s2=NULL;unsigned calls=(unsigned)atoi(argv[5]);CHECK(calls>=8&&calls<=4096);
- if(mode==1){Atari8MptMd1StreamConfig c={0};c.resident=cold;c.resident_size=sizeof cold;c.bass=(Atari8MptBassTable){cold+0x4c6,cold+0x505,256};c.call_limit=calls;c.rate=8000;c.scanlines=312;c.play_address=base+3;c.init_address=base+0x6cd;c.bass_low_address=base+0x4c6;c.bass_high_address=base+0x505;c.wrapper_address=0xd200;c.refresh=c.framed_startup=true;CHECK(atari8_mpt_md1_stream_open(&s1,&module,&bank,&c,NULL)==ATARI8_MPT_OK);}
- else{Atari8MptMd2StreamConfig c={0};c.resident=cold;c.resident_size=sizeof cold;c.call_limit=calls;c.rate=8000;c.scanlines=312;c.play_address=base+3;c.wrapper_address=0xd200;c.refresh=c.framed_startup=true;CHECK(atari8_mpt_md2_stream_open(&s2,&module,&bank,&c,NULL)==ATARI8_MPT_OK);}
+ if(mode==1){Atari8MptMd1StreamConfig c={0};c.resident=cold;c.resident_size=sizeof cold;c.bass=(Atari8MptBassTable){cold+0x4c6,cold+0x505,256};c.call_limit=calls;c.rate=8000;c.ntsc=ntsc;c.scanlines=ntsc?262:312;c.play_address=base+3;c.init_address=base+0x6cd;c.bass_low_address=base+0x4c6;c.bass_high_address=base+0x505;c.wrapper_address=0xd200;c.refresh=c.framed_startup=true;CHECK(atari8_mpt_md1_stream_open(&s1,&module,&bank,&c,NULL)==ATARI8_MPT_OK);}
+ else{Atari8MptMd2StreamConfig c={0};c.resident=cold;c.resident_size=sizeof cold;c.call_limit=calls;c.rate=8000;c.ntsc=ntsc;c.scanlines=ntsc?262:312;c.play_address=base+3;c.wrapper_address=0xd200;c.refresh=c.framed_startup=true;CHECK(atari8_mpt_md2_stream_open(&s2,&module,&bank,&c,NULL)==ATARI8_MPT_OK);}
  int16_t pcm[37][2];size_t n,total=0,capacity=(size_t)calls*256u+8192u;int16_t (*saved)[2]=malloc(capacity*sizeof *saved);CHECK(saved);Atari8MptResult r;
  do{r=s1?atari8_mpt_md1_stream_read(s1,pcm,37,&n):atari8_mpt_md2_stream_read(s2,pcm,37,&n);CHECK(total+n<=capacity);memcpy(saved+total,pcm,n*sizeof pcm[0]);total+=n;CHECK(fwrite(pcm,sizeof pcm[0],n,stdout)==n);}while(r==ATARI8_MPT_OK);
  CHECK(r==ATARI8_MPT_EOF&&total>100);audit_recording=false;
