@@ -1,3 +1,12 @@
+2026-12-22: [ASAP — wyjaśniona różnica Carry MD2 NTSC](ATARI8_MPT_STOP_REFERENCE.md).
+Ślad `CPX $D40B` pokazuje X=`$82`, lecz różne VCOUNT: Sauti `$00`,
+ASAP `$83` przy lokalnym cyklu równym długości ramki. Pojedyncza
+kontrolna zmiana odczytu w kopii ASAP zmienia tylko końcowe Carry,
+zachowując jego cykl końca i PCM. Model Sauti jest zgodny z opisanym
+resetem VCOUNT; biblioteki bez zmian. Przyczyna tej różnicy ustalona,
+ale ścisłe porównanie z niezmienionym ASAP nadal nie przechodzi.
+Pełne czasowanie i niezależne PCM pozostają otwarte.
+
 2026-12-22: [MD1/MD2 — późniejszy STOP przy jawnym NTSC](ATARI8_MPT_STOP_REFERENCE.md).
 MD1/D8 i D15 mają zgodne końcowe rejestry oryginalnego CPU; MD2/D8
 ujawnia różnicę Carry (`$63/$62`) przy tym samym końcowym PC.

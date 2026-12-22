@@ -1,5 +1,47 @@
 # MD1/MD2: niezależna granica STOP i EOF strumienia
 
+## MD2 NTSC: źródło różnicy Carry — 2026-12-22
+
+Ponowny przegląd przypiętego ASAP i ślad końcowych instrukcji wyjaśniają
+różnicę `$63/$62` z poniższej próby STOP 17. To różne operandy VCOUNT
+przy `CPX $D40B` pod `$0D67`, a nie wykazany błąd implementacji CPX.
+W obu silnikach X=`$82`; odejmowanie ustawia N, zeruje Z, lecz daje
+różne Carry. Poniżej pozostają **surowe, niewyrównane czasy**:
+
+| Obserwacja | Cykl odczytu | VCOUNT | P po CPX | P przed końcowym RTS |
+| --- | ---: | ---: | ---: | ---: |
+| Sauti, fizyczny slot magistrali | 567493 | `$00` | `$E1` | `$63` |
+| Oryginalny ASAP, własny znacznik odczytu | 567492 | `$83` | `$E0` | `$62` |
+
+W ASAP odczyt przypada na lokalny `cpu.cycle=29868`, dokładnie równy
+`ASAP_GetFrameCycles`. `ASAP_PeekHardware` (`asap.c:2559–2566`)
+zeruje VCOUNT dopiero dla `cycle > frame_cycles`, a przy równości zwraca
+`cycle/228=131`. IRQ zachowuje ten wynik przez zapis/odtworzenie P;
+końcowe `LDA` i `BNE` nie nadpisują Carry. Sauti odczytuje po resecie
+fizycznego licznika. Podręcznik Altirra Hardware Reference, wydanie
+2026-01-02, §4.10, dopuszcza `$83` tylko na h=111 ostatniej linii NTSC;
+od h=112 ma być `$00`. Istniejący helper Sauti potwierdzono dodatkowo
+na 18 punktach PAL/NTSC wokół końca ramki, w tym na jednocyklowej
+anomalii. Nie zmieniono modelu sprzętu, aby naśladował granicę wrappera.
+
+Kontrola przyczynowa zmienia **wyłącznie jeden odczyt w roboczej kopii
+ASAP**: 131 na 0 przy cyklu 567492. Końcowy P staje się `$63`, podczas
+gdy cykl końca 568842, pozostałe rejestry i całe PCM ASAP pozostają
+identyczne. Kontrola nie jest niezależnym zaliczeniem zmodyfikowanego
+wzorca. Zwykłe i obserwowane renderery obu silników zachowują własne
+PCM; wszystkie przypięte źródła, biblioteka Sauti i zewnętrzny checkout
+ASAP pozostają niezmienione. ASan/UBSan przeszły; dotychczasowe wyjątki
+zewnętrznego ASAP i LSan pozostają takie jak w próbie poniżej.
+
+**Wniosek:** przyczyna tej konkretnej różnicy Carry jest ustalona.
+Ścisła sonda NTSC nadal zwraca 1, ponieważ porównuje niezmieniony ASAP;
+nie usunięto P z porównania. Pełne czasowanie samplera, niezależne PCM
+i konwersja surowych MD1/MD2 do NTSC nadal nie są tym wynikiem zaliczone.
+Nie powtarzano pełnych bramek rodzin: etap nie zmienia kodu biblioteki.
+Dowody lokalne: `build/md2-ntsc-carry-asap-audit/`, skrypty `probe.py`
+i `counterfactual.py`, surowe ślady `native.stderr`/`asap.stderr`,
+`counterfactual-verified.json`, kontrola `vcount-window` i hashe artefaktów.
+
 ## Początkowa pozycja STOP — osobna diagnoza 2026-12-22
 
 Poniższy wcześniejszy odbiór STOP numer 17 **nie obejmuje** STOP przed

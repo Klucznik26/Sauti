@@ -61,6 +61,23 @@ odtworzenia samych zapisów jako identycznego resetu lub zmieniać fazy
 Sauti na podstawie samej korelacji PCM. Następne porównania powinny
 oddzielać zdarzenia playera, stan cyfrowy POKEY i renderer analogowy.
 
+## VCOUNT na granicy ramki
+
+Przegląd na bazie `a904a02f` wyjaśnił Carry MD2 NTSC przy STOP 17.
+Oryginalny `ASAP_PeekHardware` przy `cpu.cycle == frame_cycles` zwraca
+jeszcze `cycle/228`: dla NTSC 131 (`$83`). Zerowanie ma warunek `>`.
+Podręcznik ANTIC dopuszcza `$83` przez jeden slot h=111 ostatniej linii,
+po czym licznik zeruje się od h=112. Nie jest to ten sam kontrakt co
+uproszczony warunek na lokalnym liczniku CPU w ASAP.
+
+Ślad oryginalnego CPU i kontrola pojedynczego odczytu dowodzą, że właśnie
+operand VCOUNT powoduje końcowe `$62` zamiast `$63`. Zmodyfikowana kopia
+ASAP służy wyłącznie kontroli przyczyny; nie zastępuje niezależnego wzorca.
+Nie należy zmieniać CPX, usuwać Carry z testu ani przesuwać czasów Sauti,
+aby otrzymać wynik oryginalnego wrappera. Szczegóły, surowe czasy i zakres
+kontroli: [MD2 NTSC — źródło różnicy Carry](ATARI8_MPT_STOP_REFERENCE.md).
+To wyjaśnia jedną rozbieżność; nie zalicza pozostałych różnic czasowania.
+
 ## Dowody lokalne
 
 `build/asap-clock-contract-audit/`: `probe.c`, `probe`, `verify.py`,
