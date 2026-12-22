@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Diagnose PAL framed MD1/D8/D15 and MD2/D8 admissions against pinned ASAP.
+"""Diagnose PAL/NTSC framed MD1/D8/D15 and MD2/D8 admissions against pinned ASAP.
 
 External inputs are not bundled. Differences are reported, not fitted away or
 accepted as equivalent. Each observer must leave its own engine's PCM intact.
@@ -45,7 +45,7 @@ def replace_once(text, old, new):
     return text.replace(old, new)
 
 
-def compare(native, reference, calls):
+def compare(native, reference, calls, frame_cycles=35568):
     """Keep raw cycle values and all fields; never shift or fit either trace."""
     n = [list(map(int, row.split()[1:])) for row in native.splitlines()
          if row.startswith('ADMISSION ')]
@@ -58,7 +58,7 @@ def compare(native, reference, calls):
         if len(a) != 10 or len(raw) != 16:
             raise ValueError('unexpected trace schema')
         b = [raw[j] for j in (0, 1, 2, 15, 7, 8, 3, 4, 13, 14)]
-        if a[0] != i or b[0] != i or a[8] != i*35568 or b[8] != i*35568:
+        if a[0] != i or b[0] != i or a[8] != i*frame_cycles or b[8] != i*frame_cycles:
             raise ValueError('PLAY deadlines no longer anchored to frame origin')
         pairs.append({'index': i, 'native': dict(zip(fields, a)),
                       'asap': dict(zip(fields, b)),
@@ -113,12 +113,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('asap', 'player', 'md1', 'd15', 'md2', 'd8', 'output'):
         parser.add_argument(name, type=Path)
+    parser.add_argument('--clock', choices=('pal', 'ntsc'), default='pal')
     parser.add_argument('--calls', type=int, default=64, choices=range(8, 65), metavar='8..64')
     parser.add_argument('--md1-bank', choices=('d8', 'd15'), default='d15',
                         help='explicit MD1 bank variant; fourth positional path supplies its bytes')
     parser.add_argument('--trace-frames', type=int, choices=range(1, 9), metavar='1..8',
                         help='add sampler/instruction/I/O/write traces through this many playback frames; includes INIT writes')
     args = parser.parse_args()
+    frame_cycles = (262 if args.clock == 'ntsc' else 312)*114
+    frame_origin = 3*frame_cycles
     root = Path(__file__).resolve().parents[1]
     out = args.output.resolve()
     external = {name: getattr(args, name).resolve() for name in ('asap', 'player', 'md1', 'd15', 'md2', 'd8')}
@@ -170,20 +173,20 @@ def main():
         run([os.environ.get('NASM', 'nasm'), '-f', 'elf64', src/f'sauti_{kernel}.asm', '-o', common/f'{kernel}.o'],
             f'{kernel}-build.log')
     objects = sorted(common.glob('*.o'))
-    trace_limit = 106704 + args.trace_frames*35568 if args.trace_frames else None
+    trace_limit = frame_origin + args.trace_frames*frame_cycles if args.trace_frames else None
     for kind in ('hooked', 'plain'):
         streams = []
         for mode in (1, 2):
             text = (src/f'atari8_mpt_md{mode}_stream.c').read_text()
             if kind == 'hooked':
                 text = replace_once(text, '        r=atari8_mpt_startup_first_queue(&startup,&bass,&first);',
-                    '        admission(startup.pending.pc,startup.pending.a,startup.pending.x,startup.pending.y,startup.pending.flags,startup.stack.sp,0,0,startup.first_service-106704u);\n'
+                    f'        admission(startup.pending.pc,startup.pending.a,startup.pending.x,startup.pending.y,startup.pending.flags,startup.stack.sp,0,0,startup.first_service-{frame_origin}u);\n'
                     '        r=atari8_mpt_startup_first_queue(&startup,&bass,&first);')
                 sequence = 'sequence' if mode == 1 else 'control.sequence'
                 anchor = f'            r=atari8_mpt_md{mode}_run_next('
                 text = replace_once(text, anchor,
                     f'            if(next.player.{sequence}.calls<s->config.call_limit&&!next.run.music_stopped&&next.run.sampler.cycle>=next.run.next_play)\n'
-                    '                admission(next.run.sampler.pc,next.run.sampler.a,next.run.sampler.x,next.run.sampler.y,next.run.sampler.flags,next.stack.sp,next.run.sampler.mode,next.run.next_play-106704u,next.run.sampler.cycle-106704u);\n'+anchor)
+                    f'                admission(next.run.sampler.pc,next.run.sampler.a,next.run.sampler.x,next.run.sampler.y,next.run.sampler.flags,next.stack.sp,next.run.sampler.mode,next.run.next_play-{frame_origin}u,next.run.sampler.cycle-{frame_origin}u);\n'+anchor)
                 if trace_limit:
                     text = replace_once(text, anchor,
                         f'            if(next.run.sampler.cycle<{trace_limit}u&&(next.run.music_stopped||next.run.sampler.cycle<next.run.next_play))\n'
@@ -215,6 +218,11 @@ def main():
     # Keep the existing default eight-admission tool unchanged. This bridge
     # generates a fixed two-second PCM window even in the unobserved control.
     runner = observer['RUNNER'].replace('if (argc != 2)', 'if (argc != 3)').replace('ASAP_PlaySong(s, 0, 1000)', 'ASAP_PlaySong(s, 0, 2000)')
+    if args.clock == 'ntsc':
+        runner = replace_once(runner, 'if (!ASAP_LoadFiles(s, argv[1], &loader) || !ASAP_PlaySong(s, 0, 2000)) {',
+            'if (!ASAP_LoadFiles(s, argv[1], &loader)) { ASAP_Delete(s); return 4; }\n'
+            '    ASAPInfo_SetNtsc(&s->moduleInfo, true);\n'
+            '    if (!ASAP_PlaySong(s, 0, 2000)) {')
     begin = runner.index('    uint8_t pcm[16384];'); end = runner.index('    int result =', begin)
     runner = runner[:begin]+'''    FILE *raw=fopen(argv[2],"wb");
     if(!raw){ASAP_Delete(s);return 7;}
@@ -235,7 +243,7 @@ def main():
         base = replace_once(base, 'static unsigned startup_seen;', 'static long long audit_frame_base;\nstatic unsigned startup_seen;')
         base = replace_once(base, '\tself->cpu.cycle -= cycles;', '\taudit_frame_base += cycles;\n\tself->cpu.cycle -= cycles;')
         base = replace_once(base, '\t\tint data = self->memory[self->pc++];',
-            f'        if(audit_frame_base+self->cycle>=106704 && audit_frame_base+self->cycle<{trace_limit})\n'
+            f'        if(audit_frame_base+self->cycle>={frame_origin} && audit_frame_base+self->cycle<{trace_limit})\n'
             '            fprintf(stderr,"I %lld %u %u %u %u %u %u\\n",audit_frame_base+self->cycle,self->pc,self->a,self->x,self->y,0x20 | self->vdi | self->c | ((self->nz | self->nz >> 1) & 0x80) | ((self->nz & 255) == 0 ? 2 : 0),self->s);\n'
             '\t\tint data = self->memory[self->pc++];')
         anchor = 'static int PokeyPair_Poke(PokeyPair *self, int addr, int data, int cycle)\n{'
@@ -251,7 +259,7 @@ def main():
         base = replace_once(base, anchor,
             'static int ASAP_PeekHardware(const ASAP *self, int addr)\n{\n'
             '    int value=Audit_PeekHardware(self,addr);\n'
-            f'    if(audit_frame_base+self->cpu.cycle>=106704 && audit_frame_base+self->cpu.cycle<{trace_limit})\n'
+            f'    if(audit_frame_base+self->cpu.cycle>={frame_origin} && audit_frame_base+self->cpu.cycle<{trace_limit})\n'
             '        fprintf(stderr,"D %lld %u %u\\n",audit_frame_base+self->cpu.cycle,addr,value);\n'
             '    return value;\n}\n\n'+anchor)
     for kind in ('hooked', 'plain'):
@@ -263,11 +271,11 @@ def main():
             f'asap-{kind}-build.log')
         for mode in (1, 2):
             run([out/f'native-{kind}', mode, external['player'], external[f'md{mode}'], external['d15' if mode == 1 else 'd8'], args.calls,
-                 *([args.md1_bank] if mode == 1 else [])],
+                 *([args.md1_bank] if mode == 1 else []), *(['--ntsc'] if args.clock == 'ntsc' else [])],
                 f'native-{kind}-md{mode}.txt', f'native-{kind}-md{mode}.pcm')
             run([out/f'asap-{kind}', external[f'md{mode}'], out/f'asap-{kind}-md{mode}.pcm'],
                 f'asap-{kind}-md{mode}.err', f'asap-{kind}-md{mode}.txt')
-    report = {'scope': 'two PAL inputs, cold song zero, 8 kHz native; admission diagnostics only',
+    report = {'scope': f'two {args.clock.upper()} inputs, cold song zero, 8 kHz native; admission diagnostics only', 'clock': args.clock, 'frame_cycles': frame_cycles, 'frame_origin': frame_origin,
               'md1_bank_variant': args.md1_bank, 'formats': {}}
     for mode in (1, 2):
         sizes = {}
@@ -279,7 +287,7 @@ def main():
                 raise ValueError(f'{engine} MD{mode}: incomplete PCM control')
             sizes[engine] = len(pcm)
         report['formats'][f'md{mode}'] = compare((out/f'native-hooked-md{mode}.txt').read_text(),
-                                                  (out/f'asap-hooked-md{mode}.txt').read_text(), args.calls)
+                                                  (out/f'asap-hooked-md{mode}.txt').read_text(), args.calls, frame_cycles)
         report['formats'][f'md{mode}']['observer_pcm_bytes'] = sizes
         if trace_limit:
             report['formats'][f'md{mode}']['instruction_trace'] = instruction_summary(

@@ -1,5 +1,8 @@
 # MD1/MD2: aktywne próbki wobec oryginalnego CPU ASAP
 
+2026-12-22: dodano osobny pomiar NTSC, opisany na końcu. Nie zastępuje
+on poniższych wyników PAL ani nie zalicza niezgodnego planowania.
+
 2026-12-21. Poprzedni niezależny pomiar obejmował bezczynny MD1 i melodię
 MD2. Nowy pomiar na własnych danych obejmuje MD1/D8, MD1/D15 oraz melodię
 i perkusję MD2/D8. To świadectwo działania aktywnych ścieżek, z zachowaną
@@ -129,3 +132,66 @@ Pozostają naturalne zakończenia i dłuższe niezależne przebiegi, szersze
 banki/utwory/podutwory, NTSC, niezależne PCM oraz rozstrzygnięcie fizycznego
 modelu planowania. Obecny test nie zastępuje wcześniejszego odbioru
 seek/reset na CPU Sauti i nie rozszerza go na niezależny renderer ASAP.
+
+## Osobny pomiar NTSC — 2026-12-22
+
+Obserwator przyjmuje teraz `--clock pal|ntsc`, domyślnie PAL.
+NTSC ustawia rzeczywiste istniejące `config.ntsc` i 262 linie w natywnych
+strumieniach; zewnętrzny ASAP dostaje publiczne `ASAPInfo_SetNtsc` przed
+`PlaySong`. Nie zmieniono oryginalnego CPU ani schedulera. Okres PLAY
+wynosi 29868 cykli, a koniec trzech klatek INIT 89604 zamiast 106704.
+Te wartości wyznaczają także okno obserwacji i kontrolę terminów;
+nie przeniesiono stałych PAL do porównania NTSC.
+
+Na tych samych własnych modułach i bankach wykonano osiem PLAY:
+
+| NTSC | Terminy PLAY | Identyczne stany dopuszczenia | Granice samplera Sauti / ASAP | Zapisy POKEY na silnik | Pierwsza różnica kolejności adresów/wartości |
+| --- | --- | --- | --- | ---: | --- |
+| MD1/D8 | 8/8 | 1/8 | 19248 / 19253 | 844 | indeks 292 |
+| MD1/D15 | 8/8 | 1/8 | 35435 / 35441 | 1108 | brak w tym oknie |
+| MD2/D8 | 8/8 | 1/8 | 63050 / 63053 | 1959 | brak w tym oknie |
+
+We wszystkich profilach pełny stan zaczyna różnić się przy drugim PLAY.
+MD1/D8 dopuszcza je w 29869 cyklu przy PC `$0CFF`, ASAP w 29879 przy
+`$0C83`. Dla MD2 to odpowiednio 29868/`$0D6A` oraz 29878/`$0D67`.
+Surowe czasy pozostają niezgodne we wszystkich profilach, już od drugiego
+zapisu INIT: 1375 zamiast 1384. Nie korygowano ich stałym przesunięciem.
+
+W MD1/D8 pierwszy globalny rozjazd to natywny zapis próbki
+`179317: $D205=$1A` wobec `180536: $D20F=$03` w ASAP. Oddzielne ciągi
+samplera i sterowania mają identyczne adresy/wartości, lecz **cały przeplot
+nie jest zgodny**. W samym ciągu granic samplera MD1/D8 oraz D15 pojawia
+się ponadto różnica A/P przy indeksie 5935, po kolejnym dopuszczeniu PLAY;
+nie przeniesiono wcześniejszej zgodności prefiksu PAL na NTSC. MD2 zachowuje
+znaną różnicę POT7/RAM wrappera przy indeksie 8. `equivalence_accepted`
+pozostaje `false` dla wszystkich profili.
+
+Trzy unikalne profile mają łącznie **3911 zapisów POKEY**, w tym 3639
+samplera. Każdy zachowuje **1068 natywnych ramek PCM** (3204 łącznie).
+Są to ramki natywnego bufora o dwóch polach, nie deklaracja stereo źródła.
+Obserwowany i zwykły ASAP dają po 88200 mono ramek przez dwie sekundy.
+PCM obserwowane/nieobserwowane jest identyczne **wewnątrz każdego silnika**;
+PCM Sauti/ASAP nie jest uznane za zgodne. Powtórzenie MD2 w drugim
+przebiegu jest bajtowo identyczne i liczone tylko raz.
+
+Kontrola PAL nowego narzędzia przeszła, a stary helper zbudowany na tych
+samych źródłach daje identyczne natywne PCM MD1 i MD2. Zachowano stare
+sześcioparametrowe wywołanie MD1/D15. Powtórzony `--ntsc`, podwójny wybór
+banku i obca opcja są odrzucane. Cztery trwałe testy porównywarki sprawdzają
+obie siatki, odmowę niewłaściwego zegara, ucięcia/duplikaty i zachowanie
+różnic stanu w raporcie; są podłączone do bramki MPT. Produkcja, ABI
+i istniejące jądra NASM nie zostały zmienione. Nie powtarzano pełnej
+bramki pięciu rodzin dla tego rozszerzenia samych narzędzi.
+
+Przykład NTSC: do powyższego wywołania dodać `--clock ntsc`, dla D8
+także `--md1-bank d8` i właściwy bank w czwartym argumencie. Native helper
+przyjmuje dodatkową opcję `--ntsc`; dotychczasowe wywołania pozostają PAL.
+
+Dowody lokalne: `build/mpt-ntsc-dispatch-audit/d8-v1/`, `d15-v1/`,
+`pal-control-v1/`, ich pliki `*.terminal.json` oraz zbiorcze `verified.json`.
+Ponownie sprawdzono hashe wszystkich wejść i artefaktów oraz surowe ślady.
+`compatibility-v2/verified.json` potwierdza zgodność helpera. Nieudana
+pierwsza kontrola kompatybilności miała błąd własnego skryptu przy szukaniu
+komendy (`StopIteration`); zachowano ją osobno, nie zaliczono jako testu.
+Pełny dispatcher, fizyczne rozstrzygnięcie WSYNC/refresh, naturalne końce
+i niezależne brzmienie nadal są otwarte.

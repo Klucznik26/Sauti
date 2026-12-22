@@ -1,3 +1,10 @@
+2026-12-22: [MD1/MD2 — niezależna diagnostyka NTSC](ATARI8_MPT_ACTIVE_SAMPLER_DISPATCH.md#osobny-pomiar-ntsc--2026-12-22).
+MD1/D8, MD1/D15 i MD2/D8: osiem terminów PLAY co 29868 cykli zgodnych,
+ale pełny stan tylko 1/8. Zachowano rozbieżne czasy i przeplot D8 przy
+zapisie 292; D15 i MD2 mają zgodne adresy/wartości 1108/1959 zapisów
+w tym oknie. Obserwatory zachowują własne PCM obu silników. Nowa opcja
+NTSC i testy porównywarki, bez zmiany dekodera lub zaliczenia planera/PCM.
+
 2026-12-22: [RMT — szersza siatka zapisów PAL/NTSC](ATARI8_RMT_WRITE_DEADLINES.md).
 12 nowych profili oryginalnego playera: v0/v1 PAL engine6/8 i v1 NTSC
 engine1/2, mono/stereo. 648 zapisów ma identyczne czasy, adresy i wartości
