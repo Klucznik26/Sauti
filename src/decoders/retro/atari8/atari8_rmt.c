@@ -422,12 +422,11 @@ Atari8RmtResult atari8_rmt_event(const Atari8RmtTrack *track, size_t *offset,
         }
     } else if (high == 3u) {
         result.type = ATARI8_RMT_TRACK_END;
-    } else if (high == 1u) {
-        return ATARI8_RMT_BAD_FORMAT;
     } else {
         if (track->size - pos < 2u)
             return ATARI8_RMT_BAD_FORMAT;
-        result.type = high == 0u ? ATARI8_RMT_SPEED : ATARI8_RMT_JUMP;
+        /* Note 63 tests bit 7 of the whole byte. $3f and $7f both set speed. */
+        result.type = high == 2u ? ATARI8_RMT_JUMP : ATARI8_RMT_SPEED;
         result.value = track->data[pos + 1u];
         result.size = 2u;
         if (result.type == ATARI8_RMT_JUMP && result.value >= track->size)

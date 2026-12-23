@@ -986,6 +986,10 @@ static void test_events(void)
     { const uint8_t invalid[]={0xbf,2};
       Atari8RmtTrack t={invalid,sizeof(invalid),0}; pos=0;
       CHECK(atari8_rmt_event(&t,&pos,&e)==ATARI8_RMT_BAD_FORMAT && pos==0); }
+    { const uint8_t speed[]={0x7f,5};
+      Atari8RmtTrack t={speed,sizeof(speed),0}; pos=0;
+      CHECK(atari8_rmt_event(&t,&pos,&e)==ATARI8_RMT_OK &&
+            e.type==ATARI8_RMT_SPEED && e.value==5 && pos==2); }
     for (unsigned volume=0;volume<16u;++volume) {
         uint8_t encoded[]={ (uint8_t)(((volume&3u)<<6)|0x05u),
                             (uint8_t)((17u<<2)|(volume>>2)) };
@@ -1005,6 +1009,12 @@ static void test_track_cursor(void)
     Atari8RmtTrack t={bytes,sizeof(bytes),0x4000};
     Atari8RmtTrackCursor c, old;
     Atari8RmtRow row, untouched;
+    { static const uint8_t speed7f[]={0x7f,5,0xc5,0x9b};
+      Atari8RmtTrack t={speed7f,sizeof(speed7f),0};
+      atari8_rmt_track_cursor_init(&c,&t);
+      CHECK(atari8_rmt_track_next_row(&c,&row)==ATARI8_RMT_OK &&
+            row.has_speed && row.speed==5 && row.has_event &&
+            row.event.type==ATARI8_RMT_NOTE && row.event.note==5); }
     { static const uint8_t zero_speed[]={0x3f,0,0xc5,3,0xff};
       Atari8RmtTrack t={zero_speed,sizeof(zero_speed),0};
       atari8_rmt_track_cursor_init(&c,&t);

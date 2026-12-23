@@ -1,3 +1,9 @@
+2026-12-23: [RMT v1 — Ayo Electronic Odyssey, bajt `$7f`](ATARI8_RMT_ODYSSEY.md).
+`$7f` i następny bajt to prędkość, tak jak `$3f`. Cały cykl to 5187 klatek
+wstępu i pętla 12560 klatek (251,902 s). 18000 wierszy, przez złącze pętli,
+zgadza się z ASAP w dziewięciu rejestrach. SDK czyta 361005 ms. Niezależne
+PCM 361 s przy 48 kHz nie schodzi się z ASAP. LOOP nie jest naturalnym EOF.
+
 2026-12-23: [RMT v2 — mniejsza kopia wejścia strumienia](ATARI8_RMT_V2_SONG_MAP.md).
 Po pełnej walidacji nie są kopiowane ignorowane rozszerzenia v2.
 Własne wejścia do 8 MiB wymagają 162–211 bajtów kopii replay/metadanych;
