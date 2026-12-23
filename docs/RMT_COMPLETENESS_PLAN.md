@@ -10,6 +10,43 @@ historyczne i polecenia odtworzenia pomiarów znajdują się w
 Aktualne zestawienie dowodów i ograniczeń zawiera
 [stan pięciu rodzin](ATARI8_AUDIO_STATUS.md).
 
+2026-12-23: ponownie sprawdzono pięć przypadków enumeracji z raportu
+1562 modułów na aktualnym kodzie. Domyślna ścieżka SDK używa już
+`atari8_rmt_subsongs_recover`; historyczny skaner zachowuje inną politykę.
+Nie zastąpiono go bezwarunkowo odzyskiwaniem ani nie zmieniono odtwarzania.
+
+| Moduł | Aktualna odzyskana mapa linii |
+| --- | --- |
+| At Arion Line Title | 0 |
+| Pang Ingame 4 | 0 |
+| Perplexity | 0, 53, 61, 64, 67, 74, 138 |
+| Flatfish | 0 |
+| Firstie | 0 |
+
+Wszystkie 11 wejść uzgodniło po 300 logicznych wierszy rejestrów z ASAP:
+3300 wierszy, bez różnic liczby wejść i bez błędów odtwarzania. To nie
+odbiór analogowego PCM ani pełnego czasu utworów. Nowy test
+`tests/test_atari8_rmt_reported_cases.py KORPUS LIST_SUBSONGS` sprawdza
+te konkretne mapy i SHA-256 z `tests/rmt_v1_reported_cases.json`; muzyka
+pozostaje poza repozytorium. LIST_SUBSONGS buduje się z
+`tests/list_atari8_rmt_subsongs.c` i `atari8_rmt.c`. Opcja
+`--legacy-control` odtwarza błąd regresji na historycznym skanerze.
+Dowody: `build/rmt-v1-reported-cases/`. Szersza próba zachowała znane
+rozbieżności Koza Fighter ([0] wobec ASAP [0,7]) i odrzucenie wyciętego
+Dimos Quest Ingame przez ASAP; jej kod 1 nie został zaliczony jako sukces.
+
+Opcja `--sdk-host HOST` nowej regresji sprawdza dodatkowo mapę domyślnego
+otwarcia przez publiczny SDK. HOST to program z
+`tests/probe_atari8_rmt_recovered_host.c`. Dla każdego oczekiwanego wejścia
+porównuje on pełne 500 ms PCM domyślnego wyboru, jawnego `auto` i ręcznej
+linii, różne porcje odczytu, reset, seek, odrzucenie seek za końcem
+bez zmiany dalszego PCM oraz EOF wynikające z jawnego limitu czasu.
+Nie utożsamia tego limitu z naturalnym końcem utworu ani z niezależnym
+odbiorem PCM; porównywane ścieżki korzystają z tego samego POKEY.
+Przebieg SDK z ASan/UBSan przeszedł: 11 wejść po 4000 ramek,
+44000 ramek na każdą z trzech pełnych ścieżek, bez doliczania powtórzeń
+seek/reset. Dowody i terminalny kod 0: `build/rmt-v1-reported-cases/sdk/`.
+
 2026-12-21: poprawiono historyczne polecenie v0 `7/$80`, które błędnie
 wybierało DAC. Nowe niezależne wzorce wszystkich parametrów polecenia 7,
 szersza macierz efektów, regresja v1 i pełna bramka RMT przeszły.

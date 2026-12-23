@@ -1,0 +1,38 @@
+{
+  "Composers__Brzeski_Michal__At_Arion_Line_Title.sap.rmt": {
+    "sha256": "3f385ba490f3dfe61219b0de588451ba187e6dc9e7fae7f2f645bef9382e10e7",
+    "lines": [
+      0
+    ]
+  },
+  "Composers__Krueger_Christian__Perplexity.sap.rmt": {
+    "sha256": "4166cbb25248d37c2faa3e3115e68de48313972e21f77370ad36dcba8a1fd853",
+    "lines": [
+      0,
+      53,
+      61,
+      64,
+      67,
+      74,
+      138
+    ]
+  },
+  "Composers__Petruzela_Tomas__Flatfish.sap.rmt": {
+    "sha256": "67a598ac4b6e11a8312e98ff1e0d4a417d6276b2b584ba23b30d54fb3f407c0c",
+    "lines": [
+      0
+    ]
+  },
+  "Composers__Radecki_Michal__Firstie.sap.rmt": {
+    "sha256": "806335cf91a05a5b97259c5b85f2e6225367737a8aeaee933f721c80316ccc85",
+    "lines": [
+      0
+    ]
+  },
+  "Composers__Radecki_Michal__Pang_Ingame_4.sap.rmt": {
+    "sha256": "c0421dbe6e118f8a8e6534f6015a4bb1eec448c73a23151bed52914fe4d36ac7",
+    "lines": [
+      0
+    ]
+  }
+}
