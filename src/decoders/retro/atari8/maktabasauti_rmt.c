@@ -428,8 +428,9 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
         if (config.explicit_start_line && config.explicit_subsong &&
             !(module.version==2u && module.metadata))
             return MAKTABASAUTI_E_INVALID_ARGUMENT;
-        /* Metadata does not define a mapping from song numbers to standard
-         * RMT sequence lines. Explicit line selection avoids guessing. */
+        /* Recovery above keeps a multi-song v2 map only when the structural
+         * entry count equals SONGS. Otherwise an explicit line or an
+         * explicit map is required; the metadata text has no line field. */
         if (module.metadata_song_count>1u && !config.explicit_start_line && !config.song_count)
             return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
         if (config.explicit_start_line && config.explicit_subsong &&

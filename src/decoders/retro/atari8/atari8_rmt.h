@@ -172,14 +172,18 @@ typedef struct {
  * entries exist; a wholly silent module keeps its first entry.
  * Explicit start lines can still select them. Shared bytes can still make
  * entry detection ambiguous.
- * Metadata-bearing v2 with multiple declared songs has no defined mapping
- * to line numbers and returns UNSUPPORTED. Errors leave the result unchanged. */
+ * Metadata-bearing v2 with multiple declared songs has no line field in
+ * RMX1. This strict scan returns UNSUPPORTED for that module. Errors leave
+ * the result unchanged. */
 Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs *result);
 /* Opt-in recovery of complete sequence paths. Invalid independent later
  * candidates are omitted without committing coverage; an invalid first path
  * still fails. Proven silent finite/null tails are omitted, but a wholly
  * silent module retains its first entry. Does not validate all pattern or
  * instrument playback, infer duration, or reproduce ASAP's metadata policy.
+ * For metadata-bearing v2, the same walk is accepted only when its count
+ * equals SONGS. Another count returns UNSUPPORTED and leaves the result
+ * unchanged. That numbering is the entry order, not a metadata field.
  * Strict inspection and prefix-selecting APIs above/below remain unchanged. */
 Atari8RmtResult atari8_rmt_subsongs_recover(const Atari8RmtInfo *info, Atari8RmtSubsongs *result);
 /* Resolve one inferred entry without inspecting independent later entries.

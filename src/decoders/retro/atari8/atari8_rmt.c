@@ -836,6 +836,22 @@ Atari8RmtResult atari8_rmt_subsongs(const Atari8RmtInfo *info, Atari8RmtSubsongs
 
 Atari8RmtResult atari8_rmt_subsongs_recover(const Atari8RmtInfo *info, Atari8RmtSubsongs *result)
 {
+    /* RMX1 numbers songs but does not store their sequence lines. The v1
+     * entry walk is that order only when it finds exactly SONGS entries.
+     * A different count is left unsupported instead of renumbered. */
+    if (info && result && info->version==2u && info->metadata &&
+        info->metadata_song_count>1u) {
+        Atari8RmtInfo structural=*info;
+        Atari8RmtSubsongs found;
+        Atari8RmtResult r;
+        structural.metadata=NULL;
+        structural.version=1u;
+        r=scan_subsongs(&structural,&found,0,true);
+        if (r!=ATARI8_RMT_OK) return r;
+        if (found.count!=info->metadata_song_count) return ATARI8_RMT_UNSUPPORTED;
+        *result=found;
+        return ATARI8_RMT_OK;
+    }
     return scan_subsongs(info,result,0,true);
 }
 

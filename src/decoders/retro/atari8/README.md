@@ -4285,10 +4285,14 @@ See the recovery and default-policy evidence below.
 without further structural inference during tag lookup. An explicit mapping or `auto`
 cannot be combined with `rmt.start_line`; a direct line bypasses implicit
 discovery, and may be combined with the `legacy` policy.
-For metadata-bearing v2 the number of entries must equal SONGS; the selected
-song uses its corresponding TIME and defaults to DEFSONG. The caller is
-responsible for supplying meaningful entries; a valid line may still produce
-an invalid or incomplete playback prefix.
+For metadata-bearing v2 an explicit map must contain SONGS entries; the
+selected song uses its corresponding TIME and defaults to DEFSONG. Opening
+without a map uses the v1 structural entry order when that walk finds
+exactly SONGS entries, and stays unsupported otherwise.
+`rmt.subsong.lines=legacy` keeps the previous refusal. The caller is
+responsible for supplying meaningful explicit entries; a valid line may
+still produce an invalid or incomplete playback prefix. The structural
+order is not a field of RMX1.
 A generated v2 fixture with two TIME records and DEFSONG 1 verifies that
 the default uses the second duration, an explicit song 0 uses the first,
 explicit loop counts override TIME, and seeking reproduces the same samples.
@@ -8153,8 +8157,9 @@ same map. This changes neither the RMT player nor its audio kernels.
 
 `auto` and `legacy` are case-insensitive. An explicit map/auto still cannot
 be combined with `rmt.start_line`. Default recovery is attempted even for a
-host with no option callback. Recovery does not derive multiple v2 metadata
-songs' sequence associations; that case still needs an explicit map.
+host with no option callback. Recovery of a metadata-bearing v2 module with SONGS greater than one
+keeps the structural entry order only when the counts match. A different
+count still needs an explicit map or start line.
 Successful structural discovery is tagged `recovered`, not a claim that
 all instrument/player variants or whole-song playback are proven. If the
 first path is malformed, ordinary opening can still play its valid prefix

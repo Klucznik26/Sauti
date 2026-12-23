@@ -1,3 +1,10 @@
+2026-12-23: [RMT v2 — zgodna liczba wejść](ATARI8_RMT_V2_SONG_MAP.md).
+Gdy odzyskanie strukturalne znajduje dokładnie tyle wejść, ile deklaruje
+`SONGS`, otwarcie bez jawnej mapy używa tej kolejności. `DEFSONG` i
+`TIME` indeksują ją. Własny wzorzec trzech utworów daje wiersze 0, 2 i 4,
+a PCM zgadza się z jawną mapą i z równoważnym v1. Inna liczba, `legacy`,
+PLR/TUN i niezależne PCM pozostają otwarte. To nie jest pole RMX1.
+
 2026-12-23: [RMT v1 — Ayo Electronic Odyssey, bajt `$7f`](ATARI8_RMT_ODYSSEY.md).
 `$7f` i następny bajt to prędkość, tak jak `$3f`. Cały cykl to 5187 klatek
 wstępu i pętla 12560 klatek (251,902 s). 18000 wierszy, przez złącze pętli,

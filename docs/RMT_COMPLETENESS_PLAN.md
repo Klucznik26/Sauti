@@ -187,6 +187,15 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
 
 ## RMT v2: granica opublikowanej specyfikacji — 2026-12-21
 
+2026-12-23: wiele utworów v2 bez jawnej mapy używa kolejności wejść
+strukturalnych v1 tylko wtedy, gdy jest ich dokładnie tyle, ile deklaruje
+`SONGS`. `DEFSONG` i `TIME` indeksują tę listę. Ścisłe
+`atari8_rmt_subsongs` nadal zwraca brak mapy. Inna liczba, `legacy`,
+PLR/TUN i niezależne PCM pozostają otwarte. Ponowny odczyt
+`dev` `d5cef176` (2026-10-29) nadal nie zapisuje wierszy utworów.
+Propozycja `TUN` jest otwarta i nie ma ustalonego układu binarnego;
+nic jej jeszcze nie czyta ani nie zapisuje. Nie wprowadzono własnego układu.
+
 2026-12-23: [strumień nie przechowuje ignorowanych rozszerzeń v2](ATARI8_RMT_V2_SONG_MAP.md).
 Cały plik jest sprawdzany przed alokacją; kopiowane są moduł, RMX1 i RUNAD.
 Własna macierz 16 profili do 8 MiB obejmuje FASTPLAY 112 i DEFSONG 2,
@@ -222,7 +231,7 @@ Stan funkcjonalny v2 należy rozróżniać następująco:
 | --- | --- |
 | Moduł bez rozszerzeń | Odtwarzanie podstawowego formatu zgodnie z kompatybilnością v1; testy parsera i SDK obejmują wersję 2. |
 | RMX1, RUNAD i metadane | Inspekcja i obsługiwany podzbiór metadanych; procedura wyświetlania nie jest wykonywana. |
-| Wiele utworów | Działa jawne `rmt.subsong.lines`, wybór/default z `DEFSONG` i przypisany `TIME`; automatyczna mapa metadanych pozostaje nieobsługiwana. |
+| Wiele utworów | Działa jawne `rmt.subsong.lines`, wybór/default z `DEFSONG` i przypisany `TIME`. Bez mapy używana jest kolejność wejść strukturalnych, gdy ich liczba równa się `SONGS`; inna liczba pozostaje nieobsługiwana. |
 | PLR/TUN | Rozpoznawanie segmentów; odtwarzanie odrzucane do czasu ustalenia ich binarnej semantyki. |
 | Pełny odbiór v2 | Nadal otwarty: szersze mapy/końce i niezależne PCM, w tym przyszłe zdefiniowane rozszerzenia. |
 

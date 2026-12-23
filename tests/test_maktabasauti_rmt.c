@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include "atari8_codec_read_contract.h"
 #include "rmt_extended_sequence_fixture.h"
+#include "rmt_v2_song_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -305,6 +306,76 @@ static void v2_song_map_time(void)
     CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.known_count",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"0"));
     maktabasauti_rmt_desc.close(state);
     CHECK(h.allocs==h.frees);
+}
+
+static void read_frames(void *state, int16_t *dst, size_t frames, unsigned channels)
+{
+    size_t used=0;
+    while (used<frames) {
+        size_t want=frames-used, got=0;
+        if (want>128u) want=128u;
+        CHECK(maktabasauti_rmt_desc.read(state,dst+used*channels,want,&got)==MAKTABASAUTI_OK && got==want);
+        used+=got;
+    }
+}
+
+static void v2_structural_song_map(void)
+{
+    for (unsigned width=4u; width<=8u; width+=4u) {
+        uint8_t data[512], plain[512];
+        size_t n=rmt_v2_song_fixture(data,width,1,0);
+        size_t plain_n=rmt_v2_song_fixture(plain,width,0,0);
+        size_t songs=0, frames, needed;
+        unsigned channels=width==8u ? 2u : 1u;
+        Host h={0}; maktabasauti_host_t host={0}; maktabasauti_stream_info_t info;
+        maktabasauti_option_t mapped[]={{"rmt.subsong.lines","0,2,4"},{"rmt.subsong","2"}};
+        maktabasauti_option_t baseline[]={{"rmt.start_line","4"},{"rmt.duration_ms","223"}};
+        maktabasauti_option_t legacy={"rmt.subsong.lines","legacy"};
+        void *state=NULL; char text[32];
+        int16_t *automatic, *explicit_map, *v1;
+        CHECK(n && plain_n);
+        h.data=data; h.size=n;
+        host.struct_size=sizeof host; host.user=&h; host.alloc=alloc_host;
+        host.free=free_host; host.map=map_host; host.option=option_host;
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        frames=(size_t)info.total_frames;
+        CHECK(info.channels==channels && frames==(size_t)(48000u*223u/1000u));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.count",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"3"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.selected",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"2"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.start_line",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"4"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.0.start_line",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"0"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.1.start_line",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"2"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.2.start_line",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"4"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.discovery",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"recovered"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.song.2.time",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"0:00.223"));
+        automatic=malloc(frames*channels*sizeof *automatic);
+        explicit_map=malloc(frames*channels*sizeof *explicit_map);
+        v1=malloc(frames*channels*sizeof *v1);
+        CHECK(automatic && explicit_map && v1);
+        read_frames(state,automatic,frames,channels);
+        maktabasauti_rmt_desc.close(state); state=NULL;
+        h.options=mapped; h.count=2;
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames==frames);
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.discovery",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"complete"));
+        read_frames(state,explicit_map,frames,channels);
+        CHECK(!memcmp(automatic,explicit_map,frames*channels*sizeof *automatic));
+        maktabasauti_rmt_desc.close(state); state=NULL;
+        h.data=plain; h.size=plain_n; h.options=baseline; h.count=2;
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK && info.total_frames==frames);
+        read_frames(state,v1,frames,channels);
+        CHECK(!memcmp(automatic,v1,frames*channels*sizeof *automatic));
+        maktabasauti_rmt_desc.close(state); state=NULL;
+        free(automatic); free(explicit_map); free(v1);
+        h.data=data; h.size=n; h.options=&legacy; h.count=1;
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && !state);
+        for (size_t i=0;i+7u<=n;++i)
+            if (!memcmp(data+i,"SONGS 3",7u)) { songs=i; break; }
+        CHECK(songs);
+        data[songs+6u]='4';
+        h.options=NULL; h.count=0;
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_UNSUPPORTED_FEATURE && !state);
+        CHECK(h.allocs==h.frees);
+    }
 }
 
 static void v2_fastplay(bool stereo, bool ntsc)
@@ -1193,7 +1264,7 @@ int main(void)
     v2_fastplay(false,true); v2_fastplay(true,true);
     v2_ntsc(false); v2_ntsc(true);
     late_error(); options_test(); control_loop_option_test(); empty_placeholder_test(false); empty_placeholder_test(true);
-    v2_song_map_time(); subsong_test(); subsong_prefix_test(); tuning_options_test(); dispatch_options_test(); fastclock_option_test(); odd_tuning_option_test(); text_encoding_test();
+    v2_song_map_time(); v2_structural_song_map(); subsong_test(); subsong_prefix_test(); tuning_options_test(); dispatch_options_test(); fastclock_option_test(); odd_tuning_option_test(); text_encoding_test();
     puts("PASS: experimental native MaktabaSauti RMT adapter");
     return 0;
 }

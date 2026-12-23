@@ -131,6 +131,31 @@ nie przenosimy globalnego tuning.ini do domniemanego formatu TUN.
 Zweryfikowano identyfikatory blobów wszystkich dziesięciu pobranych plików
 względem przypiętego drzewa. Nie kopiowano kodu upstream do biblioteki.
 
+## 2026-12-23: zgodna liczba wejść strukturalnych
+
+RMX1 nadal nie zapisuje wiersza początkowego utworu. Ponowny odczyt
+opisu na `dev` (`d5cef176`, 2026-10-29) potwierdza brak takiego pola.
+Propozycja segmentu `TUN` opisuje układ drivera, ustawienia i jawne
+tabele, ale sama zostawia otwarty wybór tekst albo zapis binarny i
+oznacza, że nic jeszcze tego segmentu nie czyta ani nie zapisuje.
+Sauti nie nadaje mu własnego układu. PLR pozostaje bez kontraktu obiektu.
+
+`atari8_rmt_subsongs_recover` dla v2 z `SONGS` większym od 1 wykonuje
+to samo przejście wejść co v1. Wynik jest mapą odtwarzania tylko wtedy,
+gdy liczba wejść równa się `SONGS`. Wtedy `DEFSONG` wybiera pozycję na
+tej liście, a odpowiadający rekord `TIME` wyznacza długość. Ścisłe
+`atari8_rmt_subsongs` nadal nie zwraca tej listy. `rmt.subsong.lines=legacy`
+oraz inna liczba wejść pozostają odrzuceniem przy otwarciu bez jawnej
+mapy albo wiersza.
+
+Własny wzorzec trzech pętli, mono i stereo, daje wiersze 0, 2 i 4.
+Publiczny adapter bez mapy wybiera `DEFSONG` 2, czyli wiersz 4, i 223 ms.
+Całe PCM tego wyboru zgadza się z jawną mapą `0,2,4` oraz z równoważnym
+v1 odtworzonym od wiersza 4 przez ten sam czas. Zmiana deklaracji na
+`SONGS 4` jest odrzucana i nie zmienia bufora wyniku. To jest zgodność
+kolejności wejść na tym wzorcu, nie odbiór analogowego PCM, PLR/TUN ani
+całego v2.
+
 Dowody tego etapu: `build/rmt-v2-resource-audit/` oraz manifest źródeł
 upstream w `build/rmt-v2-exporter-audit/verified-manifest.json`.
 Nowa regresja zasobów uruchamia się wraz z powyższą bramką v2.

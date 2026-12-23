@@ -834,8 +834,8 @@ static void subsong_test(const maktabasauti_registry_t *registry)
         CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_E_INVALID_ARGUMENT && !decoder);
         io.close(io.user);
     }
-    /* A v2 declaration does not map song numbers to sequence lines, but an
-     * explicitly selected line must reproduce the equivalent v1 audio. */
+    /* An explicit line still reproduces the equivalent v1 audio. This
+     * fixture is opened by line, not by the SONGS-count structural walk. */
     { static const uint8_t meta[]="RMX1\x9b" "SONGS 2\x9b" "DEFSONG 1\x9b" "TIME 0:00.001\x9b" "TIME 0:00.250\x9b" "\0\x60";
       size_t pos=6u+0x3bu, len=sizeof(meta)-1u; unsigned end=0x2000u+(unsigned)len-1u;
       data[13]=2; data[pos]=0; data[pos+1]=0x20; data[pos+2]=(uint8_t)end; data[pos+3]=(uint8_t)(end>>8); pos+=4;

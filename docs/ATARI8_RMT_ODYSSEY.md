@@ -12,7 +12,9 @@ zgadzało się z ASAP.
 
 Player RMT4, z którego ASAP korzysta dla tego pliku, ma
 `FEAT_CONSTANTSPEED` równe 0. Przy nucie 63 sprawdza bit 7 całego bajtu.
-Bit 7 czysty, czyli `$3f` i `$7f`, zapisuje następny bajt jako prędkość
+Opis formatu na gałęzi dev z 2026-10-29 nazywa `$7f` brakiem zdarzenia.
+Player RMT4 i skaner długości ASAP traktują ten bajt jako prędkość;
+Sauti zostaje przy playerze. Bit 7 czysty, czyli `$3f` i `$7f`, zapisuje następny bajt jako prędkość
 i czyta dalej ten sam wiersz. `$ff` kończy tor. Inny bajt z bitem 7
 ustawionym, czyli `$bf`, jest skokiem. Samotny `$7f` nadal jest obcięty
 i nie zmienia stanu. Tor `$2b` na linii 20 zaczyna się od `$7f $05`.

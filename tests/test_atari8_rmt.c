@@ -1,4 +1,5 @@
 #include "../src/decoders/retro/atari8/atari8_rmt.h"
+#include "rmt_v2_song_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -843,6 +844,34 @@ static void test_v2_fastplay(void)
     }
 }
 
+static void test_v2_structural_song_map(void)
+{
+    uint8_t file[512];
+    for (unsigned channels=4u; channels<=8u; channels+=4u) {
+        Atari8RmtInfo info;
+        Atari8RmtSubsongs before, got;
+        size_t n=rmt_v2_song_fixture(file,channels,1,0);
+        size_t songs=0;
+        CHECK(n && atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK);
+        CHECK(info.metadata_song_count==3u && info.metadata_default_song==2u);
+        memset(&before,0x5a,sizeof before);
+        got=before;
+        CHECK(atari8_rmt_subsongs(&info,&got)==ATARI8_RMT_UNSUPPORTED &&
+              !memcmp(&got,&before,sizeof got));
+        CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_OK &&
+              got.count==3u && got.start_lines[0]==0 && got.start_lines[1]==2 &&
+              got.start_lines[2]==4);
+        for (size_t i=0;i+7u<=n;++i)
+            if (!memcmp(file+i,"SONGS 3",7u)) { songs=i; break; }
+        CHECK(songs);
+        file[songs+6u]='4';
+        CHECK(atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK && info.metadata_song_count==4u);
+        got=before;
+        CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_UNSUPPORTED &&
+              !memcmp(&got,&before,sizeof got));
+    }
+}
+
 static void test_v2_song_declarations(void)
 {
     static const struct { const char *text; Atari8RmtResult result; unsigned count,selected; } cases[]={
@@ -1471,6 +1500,7 @@ int main(int argc, char **argv)
     test_full_track_table();
     test_v2_inspection();
     test_v2_fastplay();
+    test_v2_structural_song_map();
     test_v2_song_declarations();
     test_v2_metadata_fields();
     test_v2_segments();
