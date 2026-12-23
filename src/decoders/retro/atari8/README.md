@@ -4312,8 +4312,10 @@ second does not hide a later sounding song.
 312-line frame. A faster engine shortens that report only when the
 envelope ends the song. On 1557 corpus modules the milliseconds and loop
 flag match ASAP. Koza Fighter stays one entry; its 22462 ms matches ASAP's
-first song. This is not a natural end, and open without TIME still uses
-the cycle limit.
+first song. The adapter reports that length as `rmt.subsong.N.time_ms`
+and the loop flag as `rmt.subsong.N.time_loop`. A stored `rmt.song.N.time`
+string stays the metadata text. This is not a natural end, and open
+without TIME still uses the cycle limit.
 A track-length byte of 0 means 256 rows. Silence classification is not
 applied, so a volume-0 loop stays an entry. The same sequence at length
 1 omits that loop.
@@ -8200,7 +8202,9 @@ entry. The same channel across two patterns stays one. Two volume-only
 loops at volume 0 are omitted and do not hide a later sounding song.
 A track length of 256 rows keeps a volume-0 loop as an entry.
 `atari8_rmt_song_time` reports TIME from the sequence and the envelope.
-A speed tick stays one 312-line frame.
+A speed tick stays one 312-line frame. Tags `rmt.subsong.N.time_ms` and
+`rmt.subsong.N.time_loop` expose that report and do not replace the cycle
+limit used at open.
 Successful structural discovery is tagged `recovered`, not a claim that
 all instrument/player variants or whole-song playback are proven. If the
 first path is malformed, ordinary opening can still play its valid prefix

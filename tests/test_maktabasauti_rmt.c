@@ -1032,6 +1032,72 @@ static void v2_long_pattern(void)
     }
 }
 
+/* Reported length is a tag. Open without a stored TIME still stops on the
+ * cycle, and a stored TIME string stays the metadata text. */
+static void v2_song_time_tags(void)
+{
+    for (unsigned width=4u; width<=8u; width+=4u) {
+        uint8_t data[512], meta[512];
+        size_t n=rmt_v2_song_fixture(data,width,0,0);
+        size_t meta_n=rmt_v2_song_fixture(meta,width,1,0);
+        unsigned channels=width==8u ? 2u : 1u;
+        Host h={0}; maktabasauti_host_t host={0}; maktabasauti_stream_info_t info;
+        maktabasauti_option_t mapped[]={{"rmt.subsong.lines","0,2,4"},{"rmt.subsong","0"}};
+        void *state=NULL; char text[32]; size_t needed;
+        const char *songs[]={"0","1","2"};
+        const char *lines[]={"0","2","4"};
+        CHECK(n && meta_n);
+        h.data=data; h.size=n;
+        host.struct_size=sizeof host; host.user=&h; host.alloc=alloc_host;
+        host.free=free_host; host.map=map_host; host.option=option_host;
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        CHECK(info.channels==channels);
+        CHECK(info.total_frames!=(uint64_t)(48000u*40u/1000u) &&
+              info.total_frames!=MAKTABASAUTI_UNKNOWN_LENGTH &&
+              info.total_frames>(uint64_t)(48000u*40u/1000u));
+        for (unsigned i=0;i<3u;++i) {
+            char key[40];
+            snprintf(key,sizeof key,"rmt.subsong.%s.start_line",songs[i]);
+            CHECK(maktabasauti_rmt_desc.get_tag(state,key,text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,lines[i]));
+            snprintf(key,sizeof key,"rmt.subsong.%s.time_ms",songs[i]);
+            CHECK(maktabasauti_rmt_desc.get_tag(state,key,text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"40"));
+            snprintf(key,sizeof key,"rmt.subsong.%s.time_loop",songs[i]);
+            CHECK(maktabasauti_rmt_desc.get_tag(state,key,text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"1"));
+        }
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.3.time_ms",text,sizeof text,&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.0.time",text,sizeof text,&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
+        maktabasauti_rmt_desc.close(state); state=NULL;
+        h.options=mapped; h.count=2;
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        CHECK(info.total_frames!=(uint64_t)(48000u*40u/1000u));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.2.time_ms",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"40"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.2.time_loop",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"1"));
+        maktabasauti_rmt_desc.close(state); state=NULL;
+        data[12]=2;
+        h.options=NULL; h.count=0;
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        CHECK(info.total_frames!=(uint64_t)(48000u*20u/1000u) &&
+              info.total_frames!=MAKTABASAUTI_UNKNOWN_LENGTH);
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.0.time_ms",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"20"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.1.time_ms",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"20"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.2.time_ms",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"20"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.0.time_loop",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"1"));
+        maktabasauti_rmt_desc.close(state); state=NULL;
+        h.data=meta; h.size=meta_n;
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        CHECK(info.total_frames==(uint64_t)(48000u*223u/1000u));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.song.0.time",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"0:00.037"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.song.1.time",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"0:00.101"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.song.2.time",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"0:00.223"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.0.time_ms",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"40"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.1.time_ms",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"40"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.2.time_ms",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"40"));
+        CHECK(maktabasauti_rmt_desc.get_tag(state,"rmt.subsong.0.time_loop",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"1"));
+        maktabasauti_rmt_desc.close(state); state=NULL;
+        CHECK(h.allocs==h.frees);
+    }
+}
+
 static void v2_fastplay(bool stereo, bool ntsc)
 {
     static const uint8_t meta[]="RMX1\x9b" "FASTPLAY 100\x9b" "\0\x60";
@@ -1918,7 +1984,7 @@ int main(void)
     v2_fastplay(false,true); v2_fastplay(true,true);
     v2_ntsc(false); v2_ntsc(true);
     late_error(); options_test(); control_loop_option_test(); empty_placeholder_test(false); empty_placeholder_test(true);
-    v2_song_map_time(); v2_structural_song_map(); v2_span_song_map(); v2_finite_song_end(); v2_goto_entry(); v2_shared_loop(); v2_silent_prefix(); v2_join_audible(); v2_channel_split(); v2_placeholder(); v2_long_pattern(); subsong_test(); subsong_prefix_test(); tuning_options_test(); dispatch_options_test(); fastclock_option_test(); odd_tuning_option_test(); text_encoding_test();
+    v2_song_map_time(); v2_structural_song_map(); v2_span_song_map(); v2_finite_song_end(); v2_goto_entry(); v2_shared_loop(); v2_silent_prefix(); v2_join_audible(); v2_channel_split(); v2_placeholder(); v2_long_pattern(); v2_song_time_tags(); subsong_test(); subsong_prefix_test(); tuning_options_test(); dispatch_options_test(); fastclock_option_test(); odd_tuning_option_test(); text_encoding_test();
     puts("PASS: experimental native MaktabaSauti RMT adapter");
     return 0;
 }

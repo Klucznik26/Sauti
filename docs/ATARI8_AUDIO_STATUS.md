@@ -3,7 +3,9 @@ to jedna klatka, 312 linii PAL. Szybszy engine skraca utwór tylko wtedy,
 gdy koniec wyznacza obwiednia. Na 1557 modułach korpusu milisekundy i
 flaga pętli są takie jak w ASAP. Koza Fighter zostaje przy jednym wejściu,
 a jego 22462 ms zgadza się z pierwszym utworem ASAP. To nie jest naturalny
-koniec odtwarzania. Otwarcie bez TIME nadal bierze limit cykli.
+koniec odtwarzania. Adapter podaje ten raport jako `rmt.subsong.N.time_ms`
+i `rmt.subsong.N.time_loop`. Zapisane TIME w `rmt.song.N.time` zostaje
+tekstem metadanych. Otwarcie bez TIME nadal bierze limit cykli.
 PLR/TUN i niezależne PCM pozostają otwarte.
 
 2026-12-23: [RMT v2 — długość ścieżki 256](ATARI8_RMT_V2_SONG_MAP.md).

@@ -194,8 +194,11 @@ Wzorzec trzech nut daje 40 ms przy engine 1 i 20 ms przy engine 2, z
 pętlą, tak jak zewnętrzny ASAP. Na 1557 plikach korpusu milisekundy i
 flaga pętli zgadzają się z ASAP. Koza Fighter zostaje przy linii 0 i
 22462 ms; drugiego wejścia z obszaru nazw nie dodano. Bajt długości 0
-nadal oznacza 256 wierszy. Otwarcie bez TIME nie zmienia limitu cykli.
-To nie jest naturalny koniec ani niezależne PCM. PLR/TUN pozostaje otwarte.
+nadal oznacza 256 wierszy. Adapter podaje ten raport jako
+`rmt.subsong.N.time_ms` i `rmt.subsong.N.time_loop`. Zapisane TIME w
+`rmt.song.N.time` zostaje tekstem metadanych. Otwarcie bez TIME nie
+zmienia limitu cykli. To nie jest naturalny koniec ani niezależne PCM.
+PLR/TUN pozostaje otwarte.
 
 2026-12-23: bajt długości ścieżki 0 oznacza 256 wierszy i taki obieg nie jest
 pomijany jako cichy. Własny wzorzec powtarza `$3d` o głośności zero w

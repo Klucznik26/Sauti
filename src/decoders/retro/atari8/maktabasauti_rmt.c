@@ -694,7 +694,11 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
                 index=index*10u+(unsigned)(*p++-'0');
                 if (index>255u) return MAKTABASAUTI_E_OUT_OF_RANGE;
             } while (*p>='0' && *p<='9');
-            if (*p++!='.' || !word_equal(p,"start_line"))
+            bool time_ms, time_loop;
+            if (*p++!='.') return MAKTABASAUTI_E_OUT_OF_RANGE;
+            time_ms=word_equal(p,"time_ms");
+            time_loop=word_equal(p,"time_loop");
+            if (!word_equal(p,"start_line") && !time_ms && !time_loop)
                 return MAKTABASAUTI_E_OUT_OF_RANGE;
             /* A declared count establishes invalid indices even when the
              * mapping of valid song numbers to sequence lines is unknown. */
@@ -710,7 +714,12 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_tag(const void *state,
                 if (r==ATARI8_RMT_EOF) return MAKTABASAUTI_E_OUT_OF_RANGE;
                 if (r!=ATARI8_RMT_OK) return map_result(r);
             }
-            value=(unsigned)line;
+            if (time_ms || time_loop) {
+                Atari8RmtSongTime song_time;
+                Atari8RmtResult timed=atari8_rmt_song_time(info,line,&song_time);
+                if (timed!=ATARI8_RMT_OK) return map_result(timed);
+                value=time_ms ? song_time.duration_ms : (song_time.loops ? 1u : 0u);
+            } else value=(unsigned)line;
         }
         int n=snprintf(integer_text,sizeof(integer_text),"%u",value);
         if (n<0 || (size_t)n>=sizeof(integer_text)) return MAKTABASAUTI_E_INTERNAL;
