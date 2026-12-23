@@ -1,3 +1,46 @@
+2026-12-23: [RMT v2 — nuta i głośność na kanałach](ATARI8_RMT_V2_SONG_MAP.md).
+Linia 0 łączy nutę o głośności zero z głośnością innego kanału. Przy
+`SONGS 2` lista to 2 i 5. Ta para nie jest wejściem. Linie 2 i 3 kładą
+te zdarzenia na jeden kanał i zostają wejściem. Linia 5 gra nutę 15.
+PCM od linii 2 przez 200 ms zgadza się z jawną mapą i z v1, a różni się
+od startu w linii 0. Drugi utwór przez 101 ms zgadza się z v1 od linii 5.
+Na RMX1 `atari8_rmt_default_line` zostaje przy 0. `SONGS 3` pozostaje
+odrzuceniem. Biblioteka bez zmian. PLR/TUN i niezależne PCM pozostają
+otwarte.
+
+2026-12-23: [RMT v2 — cicha linia wchodzi w pętlę](ATARI8_RMT_V2_SONG_MAP.md).
+Linia 0 gra pętlę, linia 2 jest pusta i skacze do tej pętli. Przy `SONGS 2`
+lista to 0 i 2. Pusta linia, która wchodzi w brzmiącą pętlę, zostaje
+wejściem. Pierwszy wiersz od linii 2 nie ma nuty, drugi jest nutą linii 0.
+PCM przez 200 ms zgadza się z jawną mapą i z v1 od linii 0, a różni się od
+startu w linii 2. Drugi utwór przez 101 ms zgadza się z v1 od linii 2.
+`SONGS 3` pozostaje odrzuceniem. Biblioteka bez zmian. PLR/TUN i
+niezależne PCM pozostają otwarte.
+
+2026-12-23: [RMT v2 — pusta pętla na początku](ATARI8_RMT_V2_SONG_MAP.md).
+Dwie puste linie wracają do linii 0. Przy `SONGS 2` lista to 3 i 5.
+Pusta pętla nie jest wejściem. `atari8_rmt_default_line` na RMX1 zostaje
+przy 0; otwarcie bez mapy zaczyna w linii 3. PCM przez 200 ms zgadza się
+z jawną mapą i z v1 od linii 3, a różni się od startu w linii 0. Drugi
+utwór przez 101 ms zgadza się z v1 od linii 5. `SONGS 3` pozostaje
+odrzuceniem. Biblioteka bez zmian. PLR/TUN i niezależne PCM pozostają
+otwarte.
+
+2026-12-23: [RMT v2 — wspólna pętla](ATARI8_RMT_V2_SONG_MAP.md).
+Dwa wstępy wchodzą w linię 1. Przy `SONGS 2` lista to 0 i 3. Linia pętli
+nie jest wejściem. Drugi wiersz obu utworów jest tą samą nutą linii 1.
+PCM wstępu przez 200 ms zgadza się z jawną mapą i z v1 od linii 0, a
+różni się od startu w linii 3. Drugi utwór przez 101 ms zgadza się z v1
+od linii 3. `SONGS 3` pozostaje odrzuceniem. Biblioteka bez zmian.
+PLR/TUN i niezależne PCM pozostają otwarte.
+
+2026-12-23: [RMT v2 — wejście na linii skoku](ATARI8_RMT_V2_SONG_MAP.md).
+Własny wzorzec zaczyna utwór skokiem z linii 0 do linii 3. Drugi utwór
+jest pętlą linii 1. Przy `SONGS 2` lista to 0 i 1, nie linia z trackiem.
+PCM przez 200 ms zgadza się ze startem w linii 0 i w linii 3, a różni
+się od linii 1. `SONGS 3` pozostaje odrzuceniem. Biblioteka bez zmian.
+PLR/TUN i niezależne PCM pozostają otwarte.
+
 2026-12-23: [RMT v2 — ostatnia linia bez skoku](ATARI8_RMT_V2_SONG_MAP.md).
 Własny wzorzec powtarza linię 0, a linia 2 jest końcem modułu i nie ma skoku.
 Przy `SONGS 2` odzyskanie daje linie 0 i 2. Odtworzenie linii 2 przez

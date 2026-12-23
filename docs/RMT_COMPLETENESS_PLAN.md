@@ -187,6 +187,55 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
 
 ## RMT v2: granica opublikowanej specyfikacji — 2026-12-21
 
+2026-12-23: nuta i głośność na różnych kanałach nie tworzą wejścia. Własny
+wzorzec w linii 0 gra nutę o głośności zero i głośność na drugim kanale,
+a linia 1 wraca do niej. Linie 2 i 3 kładą te same zdarzenia na jeden
+kanał. Linia 5 gra nutę 15. Przy `SONGS 2` lista to 2 i 5. Pierwszy
+wiersz linii 0 ma nutę bez głośności i głośność na innym kanale. Od
+linii 2 pierwszy wiersz jest nutą bez głośności, drugi jest samą
+głośnością tego kanału. PCM od linii 2 przez 200 ms zgadza się z jawną
+mapą `2,5` i z v1 od linii 2, a różni się od startu w linii 0. Drugi
+utwór przez 101 ms zgadza się z v1 od linii 5. Na v1
+`atari8_rmt_default_line` jest 2; na RMX1 zostaje 0, a otwarcie używa
+odzyskania. `SONGS 3` pozostaje odrzuceniem. Biblioteka bez zmian.
+PLR/TUN i niezależne PCM pozostają otwarte.
+
+2026-12-23: cicha linia, która wchodzi w już brzmiącą pętlę, zostaje
+wejściem. Własny wzorzec gra pętlę w linii 0. Linia 2 jest pusta, a linia
+3 skacze do linii 0. Przy `SONGS 2` lista to 0 i 2. Pierwszy wiersz od
+linii 2 nie ma nuty, drugi ma nutę linii 0. PCM od linii 0 przez 200 ms
+zgadza się z jawną mapą `0,2` i z v1 od linii 0, a różni się od startu
+w linii 2. Drugi utwór przez 101 ms zgadza się z v1 od linii 2.
+`SONGS 3` pozostaje odrzuceniem. Biblioteka bez zmian. To nie jest
+samodzielna pusta pętla. PLR/TUN i niezależne PCM pozostają otwarte.
+
+2026-12-23: pusta pętla na początku nie jest wejściem, gdy dalej są
+brzmiące utwory. Własny wzorzec ma dwie puste linie i skok z linii 2 do
+linii 0, potem utwory w liniach 3 i 5. Przy `SONGS 2` lista to 3 i 5.
+Trzy wiersze od linii 0 nie mają nuty. PCM od linii 3 przez 200 ms
+zgadza się z jawną mapą `3,5` i z v1 od linii 3, a różni się od startu
+w linii 0. Drugi utwór przez 101 ms zgadza się z v1 od linii 5. Na v1
+`atari8_rmt_default_line` jest 3; na RMX1 zostaje 0, a otwarcie używa
+odzyskania. `SONGS 3` pozostaje odrzuceniem. Biblioteka bez zmian.
+PLR/TUN i niezależne PCM pozostają otwarte.
+
+2026-12-23: dwa wstępy mogą wejść w jedną pętlę. Własny wzorzec gra linię
+0, potem linię 1, a linia 2 wraca do linii 1. Linia 3 jest drugim
+wstępem i też skacze do linii 1. Przy `SONGS 2` lista to 0 i 3. Drugi
+wiersz obu utworów ma nutę linii 1. PCM pierwszego wstępu przez 200 ms
+zgadza się z jawną mapą `0,3` i z v1 od linii 0, a różni się od startu
+w linii 3. Drugi utwór przez 101 ms zgadza się z v1 od linii 3.
+`SONGS 3` pozostaje odrzuceniem. Biblioteka bez zmian. PLR/TUN i
+niezależne PCM pozostają otwarte.
+
+2026-12-23: wejście może być samą linią skoku. Własny wzorzec skacze
+z linii 0 do linii 3, a drugi utwór powtarza linię 1. Przy `SONGS 2` lista
+to 0 i 1. Pierwszy wiersz od linii 0 jest już na linii 3. PCM przez
+200 ms zgadza się z jawną mapą `0,1`, z v1 od linii 0 i z v1 od linii 3,
+a różni się od startu w linii 1. `SONGS 3` pozostaje odrzuceniem.
+Biblioteka bez zmian. Numer nie jest przesuwany na pierwszą linię,
+która niesie track. PLR/TUN i niezależne PCM pozostają otwarte.
+
 2026-12-23: ostatnia linia bez skoku jest wejściem, a odczyt za segmentem
 jest błędem. Własny wzorzec powtarza linię 0 przez skok w linii 1. Linia 2
 kończy moduł. Przy `SONGS 2` lista to 0 i 2. PCM linii 2 przez 50 ms
@@ -248,7 +297,7 @@ Stan funkcjonalny v2 należy rozróżniać następująco:
 | --- | --- |
 | Moduł bez rozszerzeń | Odtwarzanie podstawowego formatu zgodnie z kompatybilnością v1; testy parsera i SDK obejmują wersję 2. |
 | RMX1, RUNAD i metadane | Inspekcja i obsługiwany podzbiór metadanych; procedura wyświetlania nie jest wykonywana. |
-| Wiele utworów | Działa jawne `rmt.subsong.lines`, wybór/default z `DEFSONG` i przypisany `TIME`. Bez mapy używana jest kolejność wejść strukturalnych, gdy ich liczba równa się `SONGS`; inna liczba pozostaje nieobsługiwana. Dalsza linia tego samego łańcucha, także linia pętli, nie jest dodatkowym wejściem. Ostatnia linia bez skoku jest wejściem; następny odczyt poza załadowanym segmentem jest błędem i nie zmienia stanu sekwencera. `TIME` może skończyć się wcześniej. |
+| Wiele utworów | Działa jawne `rmt.subsong.lines`, wybór/default z `DEFSONG` i przypisany `TIME`. Bez mapy używana jest kolejność wejść strukturalnych, gdy ich liczba równa się `SONGS`; inna liczba pozostaje nieobsługiwana. Dalsza linia tego samego łańcucha, także linia pętli, nie jest dodatkowym wejściem. Ostatnia linia bez skoku jest wejściem; następny odczyt poza załadowanym segmentem jest błędem i nie zmienia stanu sekwencera. `TIME` może skończyć się wcześniej. Wejściem może być sama linia skoku; odtwarzanie idzie do celu, a numer zostaje przy tej linii. Drugi wstęp może wskoczyć w pętlę już objętą przez pierwszy utwór; linia pętli nie dostaje wtedy własnego numeru. Pusta pętla na początku nie jest wejściem, gdy później są brzmiące utwory. `atari8_rmt_default_line` na RMX1 zostaje przy linii 0; otwarcie bez mapy używa odzyskanego brzmiącego wejścia. Cicha linia, która skacze w już brzmiącą pętlę, zostaje wejściem. Nuta i głośność na różnych kanałach nie tworzą wejścia. Te same zdarzenia na jednym kanale, także w dwóch liniach, zostają wejściem. |
 | PLR/TUN | Rozpoznawanie segmentów; odtwarzanie odrzucane do czasu ustalenia ich binarnej semantyki. |
 | Pełny odbiór v2 | Nadal otwarty: szersze mapy/końce i niezależne PCM, w tym przyszłe zdefiniowane rozszerzenia. |
 

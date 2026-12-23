@@ -220,3 +220,130 @@ początku linii 2. Biblioteka bez zmian.
 
 To jest koniec załadowanego segmentu na tym wzorcu, nie odbiór
 analogowego PCM, PLR/TUN ani naturalnego zaniku dźwięku w playerze.
+
+## 2026-12-23: wejście na linii skoku
+
+Player zaczyna od linii podanej przy starcie i od razu wykonuje skok.
+Lista wejść zapisuje tę linię startu. Nie przesuwa numeru na pierwszą
+linię, która niesie track.
+
+Własny wzorzec ma pięć linii. Linia 0 skacze do linii 3. Linia 1 gra
+osobną pętlę, domkniętą skokiem w linii 2. Linia 3 gra drugi track,
+a linia 4 wraca do linii 3. `SONGS 2` i `DEFSONG 0`. Pierwszy `TIME`
+trwa 200 ms, drugi 101 ms. Mono i stereo.
+
+Odzyskanie daje linie 0 i 1. Linia 3 jest celem skoku i nie jest osobnym
+wejściem. Ścisłe wyliczenie v2 nadal odmawia. v1 wylicza te same dwie
+linie. `SONGS 3` jest odrzucane bez zmiany bufora.
+
+Sekwencer uruchomiony w linii 0 oddaje pierwszy wiersz już z linii 3,
+z nutą tej linii. Start wprost w linii 3 daje ten sam wiersz. Start
+w linii 1 daje jej własną nutę.
+
+Publiczny adapter bez mapy wybiera utwór 0, linię 0 i 200 ms. Całe PCM
+zgadza się z jawną mapą `0,1`, z v1 od linii 0 i z v1 od linii 3 przez
+ten sam czas. Ten przebieg różni się od v1 rozpoczętego w linii 1.
+Biblioteka bez zmian.
+
+To jest kolejność wejść playera na tym wzorcu, nie mapa edytora,
+odbiór analogowego PCM ani PLR/TUN.
+
+## 2026-12-23: dwa wstępy, jedna pętla
+
+Linia 0 gra pierwszy wstęp. Linia 1 gra pętlę, a linia 2 wraca do niej.
+Linia 3 gra drugi wstęp, a linia 4 też wraca do linii 1. `SONGS 2` i
+`DEFSONG 0`. Pierwszy `TIME` trwa 200 ms, drugi 101 ms. Mono i stereo;
+druga kość dostaje inny track.
+
+Odzyskanie daje linie 0 i 3. Linia 1 jest już pokryta przez pierwszy
+łańcuch i nie jest wejściem. Ścisłe wyliczenie v2 nadal odmawia. v1
+wylicza te same dwie linie. `SONGS 3` jest odrzucane bez zmiany bufora.
+
+Sekwencer od linii 0 oddaje nutę wstępu, a następny wiersz jest już
+nutą linii 1. Od linii 3 pierwszy wiersz ma inną nutę, a drugi wiersz
+jest znowu linią 1 i tą samą nutą pętli.
+
+Publiczny adapter bez mapy wybiera linię 0 i 200 ms. Całe PCM zgadza
+się z jawną mapą `0,3` oraz z v1 od linii 0. Ten przebieg różni się od
+v1 rozpoczętego w linii 3. `rmt.subsong=1` wybiera linię 3 i 101 ms;
+PCM zgadza się z v1 od linii 3. Biblioteka bez zmian.
+
+To jest współdzielenie jednej pętli na tym wzorcu, nie rozstrzygnięcie
+znanych rozbieżności liczby wejść w rzeczywistych modułach, odbiór
+analogowego PCM ani PLR/TUN.
+
+## 2026-12-23: pusta pętla przed utworami
+
+Dwie puste linie wracają skokiem w linii 2 do linii 0. Linia 3 gra
+pierwszy utwór, a linia 4 wraca do niej. Linia 5 gra drugi utwór, a
+linia 6 wraca do linii 5. `SONGS 2` i `DEFSONG 0`. Pierwszy `TIME`
+trwa 200 ms, drugi 101 ms. Mono i stereo; druga kość dostaje inny track.
+
+Odzyskanie daje linie 3 i 5. Pusta pętla nie jest wejściem. Ścisłe
+wyliczenie v2 nadal odmawia. v1 wylicza te same dwie linie, a
+`atari8_rmt_default_line` na tym v1 jest 3. Na module z metadanymi RMX1
+ta sama funkcja zostaje przy linii 0. `SONGS 3` jest odrzucane bez zmiany
+bufora.
+
+Sekwencer od linii 0 oddaje trzy wiersze bez nuty, na liniach 0, 1 i
+znowu 0. Od linii 3 pierwszy wiersz ma nutę 0 i następny wiersz zostaje
+na tej linii. Od linii 5 pierwszy wiersz ma nutę 7.
+
+Publiczny adapter bez mapy wybiera linię 3 i 200 ms. Całe PCM zgadza się
+z jawną mapą `3,5` oraz z v1 od linii 3. Ten przebieg różni się od v1
+rozpoczętego w linii 0. `rmt.subsong=1` wybiera linię 5 i 101 ms; PCM
+zgadza się z v1 od linii 5. Biblioteka bez zmian.
+
+To jest pominięcie pustej pętli na tym wzorcu, nie zmiana
+`atari8_rmt_default_line` dla RMX1, odbiór analogowego PCM ani PLR/TUN.
+
+## 2026-12-23: cicha linia wchodzi w brzmiącą pętlę
+
+Linia 0 gra pętlę, a linia 1 wraca do niej. Linia 2 jest pusta, a linia 3
+skacze do linii 0. `SONGS 2` i `DEFSONG 0`. Pierwszy `TIME` trwa 200 ms,
+drugi 101 ms. Mono i stereo; druga kość dostaje inny track.
+
+Odzyskanie daje linie 0 i 2. Pusta linia, która wchodzi w już brzmiącą
+pętlę, zostaje wejściem. To nie jest samodzielna pusta pętla. Ścisłe
+wyliczenie v2 nadal odmawia. v1 wylicza te same dwie linie.
+`SONGS 3` jest odrzucane bez zmiany bufora.
+
+Sekwencer od linii 0 oddaje nutę 0, a następny wiersz zostaje na linii 0.
+Od linii 2 pierwszy wiersz nie ma nuty, a drugi jest już nutą linii 0.
+
+Publiczny adapter bez mapy wybiera linię 0 i 200 ms. Całe PCM zgadza się
+z jawną mapą `0,2` oraz z v1 od linii 0. Ten przebieg różni się od v1
+rozpoczętego w linii 2. `rmt.subsong=1` wybiera linię 2 i 101 ms; PCM
+zgadza się z v1 od linii 2. Biblioteka bez zmian.
+
+To jest zachowanie wejścia, które dogania brzmiącą pętlę, na tym wzorcu,
+nie odbiór analogowego PCM ani PLR/TUN.
+
+## 2026-12-23: nuta i głośność na kanałach
+
+Linia 0 gra nutę o głośności zero na kanale 0 i osobną głośność na
+kanale 1. Linia 1 wraca do linii 0. Linia 2 gra tę nutę, linia 3 gra tę
+głośność na tym samym kanale, a linia 4 wraca do linii 2. Linia 5 gra
+nutę 15, a linia 6 wraca do niej. `SONGS 2` i `DEFSONG 0`. Pierwszy
+`TIME` trwa 200 ms, drugi 101 ms. Mono i stereo; w stereo ta sama para
+jest też na drugiej kości.
+
+Odzyskanie daje linie 2 i 5. Para z różnych kanałów nie jest wejściem.
+Para na jednym kanale, rozłożona na dwie linie, zostaje. Ścisłe
+wyliczenie v2 nadal odmawia. v1 wylicza te same dwie linie, a
+`atari8_rmt_default_line` na tym v1 jest 2. Na module z metadanymi RMX1
+ta sama funkcja zostaje przy linii 0. `SONGS 3` jest odrzucane bez zmiany
+bufora.
+
+Sekwencer od linii 0 zostaje na tej linii: kanał 0 ma nutę bez głośności,
+kanał 1 ma samą głośność. Od linii 2 pierwszy wiersz jest nutą bez
+głośności, drugi wiersz jest głośnością kanału 0, a trzeci wraca do nuty.
+Od linii 5 pierwszy wiersz ma nutę 15.
+
+Publiczny adapter bez mapy wybiera linię 2 i 200 ms. Całe PCM zgadza się
+z jawną mapą `2,5` oraz z v1 od linii 2. Ten przebieg różni się od v1
+rozpoczętego w linii 0. `rmt.subsong=1` wybiera linię 5 i 101 ms; PCM
+zgadza się z v1 od linii 5. Biblioteka bez zmian.
+
+To jest związek nuty i głośności na tym wzorcu, nie odbiór analogowego
+PCM ani PLR/TUN.

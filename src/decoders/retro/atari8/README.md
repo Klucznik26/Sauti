@@ -4293,7 +4293,20 @@ exactly SONGS entries, and stays unsupported otherwise.
 responsible for supplying meaningful explicit entries; a valid line may
 still produce an invalid or incomplete playback prefix. The structural
 order is not a field of RMX1. A later line of the same chain, including
-the line a goto loops, is not an additional entry. The module's last
+the line a goto loops, is not an additional entry. A song may enter
+on the goto line itself. Playback follows the target, and the stored
+line stays the goto rather than the first line that carries a track.
+A second intro may jump into a loop already covered by an earlier song.
+That loop line does not become another entry.
+A leading loop of empty lines is not an entry when later songs sound.
+On an RMX1 module, `atari8_rmt_default_line` stays at line 0; ordinary
+open uses the recovered sounding line.
+A silent line that jumps into a loop which already has a note stays
+an entry. A self-contained empty loop does not.
+A note and a nonzero volume on different channels do not form an entry.
+The same events on one channel, including across two patterns, stay an
+entry.
+The module's last
 line is an entry even when no goto follows it. The next pattern load
 stops instead of reading past the loaded segment, and that error leaves
 the sequencer unchanged. A declared TIME can end before that stop.
@@ -8166,7 +8179,13 @@ keeps the structural entry order only when the counts match. A different
 count still needs an explicit map or start line. A later line of that
 chain is covered by the walk and is not another entry. A final line
 with no goto remains an entry. Loading the next line past the segment
-fails and does not change sequencer state.
+fails and does not change sequencer state. An entry may itself be a
+goto; playback follows the target and the stored line stays there.
+A leading empty loop is omitted when later songs sound. On RMX1,
+`atari8_rmt_default_line` stays at line 0 and ordinary open uses the
+recovered line. A silent line that jumps into an already sounding loop
+stays an entry. A note and a volume on different channels are not an
+entry. The same channel across two patterns stays one.
 Successful structural discovery is tagged `recovered`, not a claim that
 all instrument/player variants or whole-song playback are proven. If the
 first path is malformed, ordinary opening can still play its valid prefix
