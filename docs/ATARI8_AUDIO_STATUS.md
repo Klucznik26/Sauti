@@ -1,3 +1,20 @@
+2026-12-23: [RMT v2 — ostatnia linia bez skoku](ATARI8_RMT_V2_SONG_MAP.md).
+Własny wzorzec powtarza linię 0, a linia 2 jest końcem modułu i nie ma skoku.
+Przy `SONGS 2` odzyskanie daje linie 0 i 2. Odtworzenie linii 2 przez
+50 ms zgadza się z jawną mapą i z v1. Dłuższe żądanie 200 ms urywa się
+błędem po prefiksie dłuższym niż 50 ms; stan sekwencera zostaje.
+Pętla linii 0 przez 200 ms dochodzi do końca. `SONGS 3` pozostaje
+odrzuceniem. Biblioteka bez zmian. PLR/TUN i niezależne PCM pozostają
+otwarte.
+
+2026-12-23: [RMT v2 — łańcuch ze wstępem](ATARI8_RMT_V2_SONG_MAP.md).
+Własny wzorzec gra linię 0, potem powtarza linię 1, a drugi utwór zaczyna
+w linii 3. Przy `SONGS 2` odzyskanie daje linie 0 i 3. Linia pętli nie
+jest osobnym wejściem. PCM wstępu przez 200 ms zgadza się z jawną mapą
+i z v1 od linii 0 oraz różni się od startu w linii 1. Drugi utwór przez
+101 ms zgadza się z v1 od linii 3. `SONGS 3` pozostaje odrzuceniem.
+Biblioteka bez zmian. PLR/TUN i niezależne PCM pozostają otwarte.
+
 2026-12-23: [RMT v2 — zgodna liczba wejść](ATARI8_RMT_V2_SONG_MAP.md).
 Gdy odzyskanie strukturalne znajduje dokładnie tyle wejść, ile deklaruje
 `SONGS`, otwarcie bez jawnej mapy używa tej kolejności. `DEFSONG` i

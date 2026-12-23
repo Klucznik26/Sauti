@@ -45,4 +45,94 @@ static inline size_t rmt_v2_song_fixture(uint8_t *out,unsigned channels,
     }
     return size;
 }
+/* Intro on line 0, then a loop of line 1. The loop line is not an entry.
+ * The second song is a private loop at lines 3 and 4. */
+static inline size_t rmt_v2_span_fixture(uint8_t *out,unsigned channels,int metadata)
+{
+    uint8_t *m=out+6; unsigned lines=5u, body=0x37u+lines*channels;
+    memset(out,0,512); out[0]=out[1]=255;
+    rmt_v2_word(out+2,0x4000); rmt_v2_word(out+4,0x4000u+body-1u);
+    memcpy(m,channels==8?"RMT8":"RMT4",4);
+    m[4]=1; m[5]=4; m[6]=1; m[7]=metadata?2:1;
+    rmt_v2_word(m+8,0x4010); rmt_v2_word(m+10,0x4012);
+    rmt_v2_word(m+12,0x4015); rmt_v2_word(m+14,0x4037);
+    rmt_v2_word(m+0x10,0x4018);
+    for(unsigned t=0;t<3;++t){m[0x12+t]=(uint8_t)(0x2b+4*t); m[0x15+t]=0x40;}
+    m[0x18]=m[0x19]=12; m[0x1a]=16; m[0x1b]=13;
+    m[0x25]=m[0x28]=255; m[0x26]=m[0x29]=0x0a;
+    for(unsigned t=0;t<3;++t){
+        uint8_t *track=m+0x2b+4*t;
+        track[0]=(uint8_t)(0xc0u+(t==0?0:t==1?7:15)); track[1]=3; track[2]=0x3e; track[3]=63;
+    }
+    for(unsigned line=0;line<lines;++line){
+        uint8_t *entry=m+0x37+line*channels;
+        memset(entry,255,channels);
+        if(line==2u||line==4u){
+            unsigned target=line==2u?1u:3u;
+            entry[0]=254; entry[1]=(uint8_t)target;
+            rmt_v2_word(entry+2,0x4037u+target*channels);
+        }else{
+            entry[0]=(uint8_t)(line==0u?0u:line==1u?1u:2u);
+            if(channels==8) entry[4]=(uint8_t)(line==0u?1u:line==1u?2u:0u);
+        }
+    }
+    size_t size=6u+body;
+    if(metadata){
+        char text[256]; int n=snprintf(text,sizeof text,
+            "RMX1\x9b" "SONGS 2\x9b" "DEFSONG 0\x9b"
+            "TIME 0:00.200\x9b" "TIME 0:00.101\x9b" "%s",
+            channels==8?"STEREO\x9b":"");
+        if(n<0||(size_t)n+2u>=sizeof text) return 0;
+        text[n++]=0; text[n++]=0x60; unsigned display=0x2000u+(unsigned)n-1u;
+        rmt_v2_word(out+size,0x2000); rmt_v2_word(out+size+2,display); size+=4;
+        memcpy(out+size,text,(size_t)n); size+=(size_t)n;
+        rmt_v2_word(out+size,0x02e0); rmt_v2_word(out+size+2,0x02e1);
+        rmt_v2_word(out+size+4,display); size+=6;
+    }
+    return size;
+}
+/* Line 0 loops through the goto on line 1. Line 2 is the last byte of the
+ * module and has no goto. Playback of that line must stop at the segment. */
+static inline size_t rmt_v2_finite_fixture(uint8_t *out,unsigned channels,int metadata)
+{
+    uint8_t *m=out+6; unsigned lines=3u, body=0x37u+lines*channels;
+    memset(out,0,512); out[0]=out[1]=255;
+    rmt_v2_word(out+2,0x4000); rmt_v2_word(out+4,0x4000u+body-1u);
+    memcpy(m,channels==8?"RMT8":"RMT4",4);
+    m[4]=1; m[5]=4; m[6]=1; m[7]=metadata?2:1;
+    rmt_v2_word(m+8,0x4010); rmt_v2_word(m+10,0x4012);
+    rmt_v2_word(m+12,0x4015); rmt_v2_word(m+14,0x4037);
+    rmt_v2_word(m+0x10,0x4018);
+    for(unsigned t=0;t<3;++t){m[0x12+t]=(uint8_t)(0x2b+4*t); m[0x15+t]=0x40;}
+    m[0x18]=m[0x19]=12; m[0x1a]=16; m[0x1b]=13;
+    m[0x25]=m[0x28]=255; m[0x26]=m[0x29]=0x0a;
+    for(unsigned t=0;t<3;++t){
+        uint8_t *track=m+0x2b+4*t;
+        track[0]=(uint8_t)(0xc0u+(t==0?0:t==1?7:15)); track[1]=3; track[2]=0x3e; track[3]=63;
+    }
+    for(unsigned line=0;line<lines;++line){
+        uint8_t *entry=m+0x37+line*channels;
+        memset(entry,255,channels);
+        if(line==1u){
+            entry[0]=254; entry[1]=0; rmt_v2_word(entry+2,0x4037);
+        }else{
+            entry[0]=line==0u?0u:1u;
+            if(channels==8) entry[4]=line==0u?1u:0u;
+        }
+    }
+    size_t size=6u+body;
+    if(metadata){
+        char text[256]; int n=snprintf(text,sizeof text,
+            "RMX1\x9b" "SONGS 2\x9b" "DEFSONG 1\x9b"
+            "TIME 0:00.200\x9b" "TIME 0:00.050\x9b" "%s",
+            channels==8?"STEREO\x9b":"");
+        if(n<0||(size_t)n+2u>=sizeof text) return 0;
+        text[n++]=0; text[n++]=0x60; unsigned display=0x2000u+(unsigned)n-1u;
+        rmt_v2_word(out+size,0x2000); rmt_v2_word(out+size+2,display); size+=4;
+        memcpy(out+size,text,(size_t)n); size+=(size_t)n;
+        rmt_v2_word(out+size,0x02e0); rmt_v2_word(out+size+2,0x02e1);
+        rmt_v2_word(out+size+4,display); size+=6;
+    }
+    return size;
+}
 #endif

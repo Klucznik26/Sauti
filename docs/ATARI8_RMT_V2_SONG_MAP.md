@@ -169,3 +169,54 @@ kończy się oczekiwanym błędem otwarcia maksymalnego wejścia przy ograniczon
 alokatorze, bez błędu sanitizera. Źródła przypięto SHA-256 i sprawdzono ich
 niezmienność po przebiegu. Nie powtarzano całych bramek pięciu rodzin;
 nie zmieniano wspólnego POKEY, CPU, DAC ani pozostałych formatów.
+
+## 2026-12-23: łańcuch ze wstępem i pętlą
+
+Poprzedni wzorzec ma przy każdym utworze jedną linię i skok z powrotem
+do niej. Ten wzorzec jest dłuższy. Linia 0 gra wstęp, linia 1 gra pętlę,
+a linia 2 skacze do linii 1. Drugi utwór zajmuje linię 3 i skacze do niej
+z linii 4. `SONGS 2` i `DEFSONG 0`. Pierwszy `TIME` trwa 200 ms, drugi
+101 ms. Mono i stereo; w stereo druga kość dostaje inny track.
+
+Odzyskanie daje linie 0 i 3. Linia 1 jest częścią pierwszego łańcucha
+i nie wchodzi do listy. Ścisłe `atari8_rmt_subsongs` nadal odmawia przy
+v2. Ten sam układ bez metadanych, czyli v1, wylicza te same dwie linie.
+Zmiana deklaracji na `SONGS 3` jest odrzucana i nie zmienia bufora wyniku.
+
+Publiczny adapter bez mapy wybiera utwór 0, linię 0 i 200 ms. Całe PCM
+zgadza się z jawną mapą `0,3` oraz z v1 od linii 0 przez ten sam czas.
+Ten przebieg różni się od v1 rozpoczętego w linii 1, więc wstęp jest
+naprawdę odtwarzany. `rmt.subsong=1` wybiera linię 3 i 101 ms; PCM zgadza
+się z v1 od linii 3. Biblioteka bez zmian: robi to istniejące przejście
+v1, bramkowane liczbą `SONGS`.
+
+To jest zgodność tego łańcucha z własnym v1, nie odbiór analogowego PCM,
+PLR/TUN ani całego v2. Naturalny koniec playera pozostaje poza zadanym
+`TIME`.
+
+## 2026-12-23: ostatnia linia bez skoku
+
+Player RMT4 nie ma osobnego końca sekwencji. Po wzorcu czyta następną
+linię spod bieżącego wskaźnika. Gdy ta linia leży już poza załadowanym
+segmentem, Sauti zwraca błąd i nie dopisuje bajtów.
+
+Własny wzorzec ma trzy linie. Linia 0 gra track, linia 1 skacze do linii
+0, a linia 2 jest ostatnimi bajtami modułu i skoku nie ma. `SONGS 2`,
+`DEFSONG 1`. Pierwszy `TIME` trwa 200 ms, drugi 50 ms. Mono i stereo.
+
+Odzyskanie daje linie 0 i 2. Ścisłe wyliczenie v2 nadal odmawia. v1
+wylicza te same dwie linie. `SONGS 3` jest odrzucane bez zmiany bufora.
+
+Sekwencer od linii 2 oddaje jeden wiersz z nutą, a następne wywołanie
+zwraca błąd i zostawia stan sprzed tego wywołania. Cztery kolejne wiersze
+od linii 0 zostają na linii 0: skok domyka pętlę.
+
+Publiczny adapter bez mapy wybiera utwór 1, linię 2 i 50 ms. Całe PCM
+zgadza się z jawną mapą `0,2` oraz z v1 od linii 2 przez ten sam czas.
+Jawne 200 ms dla tej linii zgłasza uszkodzone dane po prefiksie dłuższym
+niż 50 ms i krótszym niż 200 ms; początek prefiksu jest tym samym PCM.
+Utwór 0 przez swoje 200 ms jest odczytywany w całości i różni się od
+początku linii 2. Biblioteka bez zmian.
+
+To jest koniec załadowanego segmentu na tym wzorcu, nie odbiór
+analogowego PCM, PLR/TUN ani naturalnego zaniku dźwięku w playerze.

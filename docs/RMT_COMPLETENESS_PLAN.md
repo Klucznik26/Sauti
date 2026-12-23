@@ -187,6 +187,23 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
 
 ## RMT v2: granica opublikowanej specyfikacji — 2026-12-21
 
+2026-12-23: ostatnia linia bez skoku jest wejściem, a odczyt za segmentem
+jest błędem. Własny wzorzec powtarza linię 0 przez skok w linii 1. Linia 2
+kończy moduł. Przy `SONGS 2` lista to 0 i 2. PCM linii 2 przez 50 ms
+zgadza się z jawną mapą `0,2` i z v1. Żądanie 200 ms zwraca błąd po
+prefiksie dłuższym niż te 50 ms i krótszym niż całe żądanie; stan
+sekwencera po błędzie zostaje. Pętla linii 0 przez 200 ms jest kompletna.
+`SONGS 3` pozostaje odrzuceniem. Biblioteka bez zmian. PLR/TUN i
+niezależne PCM pozostają otwarte.
+
+2026-12-23: łańcuch dłuższy niż jedna linia używa tej samej reguły.
+Własny wzorzec ma wstęp w linii 0, skok do pętli linii 1 i drugi utwór
+od linii 3. Przy `SONGS 2` lista to 0 i 3; linia pętli nie jest wejściem.
+PCM wstępu przez 200 ms zgadza się z jawną mapą `0,3` i z v1 od linii 0,
+a różni się od startu w linii 1. Drugi utwór przez 101 ms zgadza się
+z v1 od linii 3. `SONGS 3` pozostaje odrzuceniem. Biblioteka bez zmian.
+PLR/TUN i niezależne PCM pozostają otwarte.
+
 2026-12-23: wiele utworów v2 bez jawnej mapy używa kolejności wejść
 strukturalnych v1 tylko wtedy, gdy jest ich dokładnie tyle, ile deklaruje
 `SONGS`. `DEFSONG` i `TIME` indeksują tę listę. Ścisłe
@@ -231,7 +248,7 @@ Stan funkcjonalny v2 należy rozróżniać następująco:
 | --- | --- |
 | Moduł bez rozszerzeń | Odtwarzanie podstawowego formatu zgodnie z kompatybilnością v1; testy parsera i SDK obejmują wersję 2. |
 | RMX1, RUNAD i metadane | Inspekcja i obsługiwany podzbiór metadanych; procedura wyświetlania nie jest wykonywana. |
-| Wiele utworów | Działa jawne `rmt.subsong.lines`, wybór/default z `DEFSONG` i przypisany `TIME`. Bez mapy używana jest kolejność wejść strukturalnych, gdy ich liczba równa się `SONGS`; inna liczba pozostaje nieobsługiwana. |
+| Wiele utworów | Działa jawne `rmt.subsong.lines`, wybór/default z `DEFSONG` i przypisany `TIME`. Bez mapy używana jest kolejność wejść strukturalnych, gdy ich liczba równa się `SONGS`; inna liczba pozostaje nieobsługiwana. Dalsza linia tego samego łańcucha, także linia pętli, nie jest dodatkowym wejściem. Ostatnia linia bez skoku jest wejściem; następny odczyt poza załadowanym segmentem jest błędem i nie zmienia stanu sekwencera. `TIME` może skończyć się wcześniej. |
 | PLR/TUN | Rozpoznawanie segmentów; odtwarzanie odrzucane do czasu ustalenia ich binarnej semantyki. |
 | Pełny odbiór v2 | Nadal otwarty: szersze mapy/końce i niezależne PCM, w tym przyszłe zdefiniowane rozszerzenia. |
 

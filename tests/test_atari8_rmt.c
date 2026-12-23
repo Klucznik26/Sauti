@@ -872,6 +872,83 @@ static void test_v2_structural_song_map(void)
     }
 }
 
+static void test_v2_span_song_map(void)
+{
+    uint8_t file[512];
+    for (unsigned channels=4u; channels<=8u; channels+=4u) {
+        Atari8RmtInfo info;
+        Atari8RmtSubsongs before, got;
+        size_t n=rmt_v2_span_fixture(file,channels,1);
+        size_t songs=0;
+        CHECK(n && atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK);
+        CHECK(info.metadata_song_count==2u && info.metadata_default_song==0u);
+        memset(&before,0x5a,sizeof before);
+        got=before;
+        CHECK(atari8_rmt_subsongs(&info,&got)==ATARI8_RMT_UNSUPPORTED &&
+              !memcmp(&got,&before,sizeof got));
+        CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_OK &&
+              got.count==2u && got.start_lines[0]==0 && got.start_lines[1]==3);
+        n=rmt_v2_span_fixture(file,channels,0);
+        CHECK(n && atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK && info.version==1u);
+        CHECK(atari8_rmt_subsongs(&info,&got)==ATARI8_RMT_OK &&
+              got.count==2u && got.start_lines[0]==0 && got.start_lines[1]==3);
+        n=rmt_v2_span_fixture(file,channels,1);
+        for (size_t i=0;i+7u<=n;++i)
+            if (!memcmp(file+i,"SONGS 2",7u)) { songs=i; break; }
+        CHECK(songs);
+        file[songs+6u]='3';
+        CHECK(atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK && info.metadata_song_count==3u);
+        got=before;
+        CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_UNSUPPORTED &&
+              !memcmp(&got,&before,sizeof got));
+    }
+}
+
+static void test_v2_finite_song_end(void)
+{
+    uint8_t file[512];
+    for (unsigned channels=4u; channels<=8u; channels+=4u) {
+        Atari8RmtInfo info;
+        Atari8RmtSubsongs before, got;
+        Atari8RmtSong song, saved;
+        Atari8RmtSongRow row;
+        size_t n=rmt_v2_finite_fixture(file,channels,1);
+        size_t songs=0;
+        CHECK(n && atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK);
+        CHECK(info.metadata_song_count==2u && info.metadata_default_song==1u);
+        memset(&before,0x5a,sizeof before);
+        got=before;
+        CHECK(atari8_rmt_subsongs(&info,&got)==ATARI8_RMT_UNSUPPORTED &&
+              !memcmp(&got,&before,sizeof got));
+        CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_OK &&
+              got.count==2u && got.start_lines[0]==0 && got.start_lines[1]==2);
+        CHECK(atari8_rmt_song_init(&song,&info,2)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+              row.sequence_line==2 && row.channel[0].has_event &&
+              row.channel[0].event.note==7);
+        saved=song;
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_BAD_FORMAT &&
+              !memcmp(&song,&saved,sizeof song));
+        CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+        for (unsigned i=0;i<4u;++i)
+            CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+                  row.sequence_line==0 && row.channel[0].event.note==0);
+        n=rmt_v2_finite_fixture(file,channels,0);
+        CHECK(n && atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK && info.version==1u);
+        CHECK(atari8_rmt_subsongs(&info,&got)==ATARI8_RMT_OK &&
+              got.count==2u && got.start_lines[0]==0 && got.start_lines[1]==2);
+        n=rmt_v2_finite_fixture(file,channels,1);
+        for (size_t i=0;i+7u<=n;++i)
+            if (!memcmp(file+i,"SONGS 2",7u)) { songs=i; break; }
+        CHECK(songs);
+        file[songs+6u]='3';
+        CHECK(atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK && info.metadata_song_count==3u);
+        got=before;
+        CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_UNSUPPORTED &&
+              !memcmp(&got,&before,sizeof got));
+    }
+}
+
 static void test_v2_song_declarations(void)
 {
     static const struct { const char *text; Atari8RmtResult result; unsigned count,selected; } cases[]={
@@ -1501,6 +1578,8 @@ int main(int argc, char **argv)
     test_v2_inspection();
     test_v2_fastplay();
     test_v2_structural_song_map();
+    test_v2_span_song_map();
+    test_v2_finite_song_end();
     test_v2_song_declarations();
     test_v2_metadata_fields();
     test_v2_segments();
