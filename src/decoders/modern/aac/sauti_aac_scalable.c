@@ -148,18 +148,17 @@ typedef struct {
 } AacLtpShort;
 
 /* 1: absent, or a parsed ltp_data(). 0: the buffer ends in the bit or the
- * payload. -1: a long window with max_sfb above the 40 used flags, or a
- * 960-line short window (that payload is not read). A 1024-line short window
- * reads ltp_lag, ltp_coef and the eight ltp_short_used fields here. The
- * shared parser stays long-only and also parses a 960-line long window. */
+ * payload. -1: a long window with max_sfb above the 40 used flags. A short
+ * window, 1024 or 960 lines, reads ltp_lag, ltp_coef and the eight
+ * ltp_short_used fields here. The shared parser stays long-only and also
+ * parses a 960-line long window. */
 static int read_ltp(const uint8_t *au, size_t length, size_t *pos, SautiAacIcsInfo *ics,
-                    AacLtpShort *sh, unsigned frame960) {
+                    AacLtpShort *sh) {
     uint32_t present = 0;
     memset(sh, 0, sizeof *sh);
     if (!take(au, length, pos, 1, &present)) return 0;
     if (!present) return 1;
     if (ics->window_sequence == 2u) {
-        if (frame960) return -1;
         uint32_t lag = 0, coef = 0;
         AacLtpShort parsed;
         memset(&parsed, 0, sizeof parsed);
@@ -185,13 +184,17 @@ static int read_ltp(const uint8_t *au, size_t length, size_t *pos, SautiAacIcsIn
     return 1;
 }
 
-/* A 1024-line long window stays on the object-type-4 helper. A 1024-line
- * short window uses the 2001 fields. A 960-line long window uses the
- * length-specific helper. A missing ltp_data bit is a no-op. */
+/* A 1024-line long window stays on the object-type-4 helper. A short window
+ * uses the 2001 fields, with a 240-point MDCT when the frame has 960 lines.
+ * A 960-line long window uses the length-specific helper. A missing ltp_data
+ * bit is a no-op. */
 static int apply_ltp(const SautiAacLtpState *state, const SautiAacIcsInfo *ics, const AacLtpShort *sh,
                      unsigned rate, unsigned previous_shape, const SautiAacTnsData *tns, float spectral[1024]) {
-    if (ics->window_sequence == 2u && ics->ltp_present)
+    if (ics->window_sequence == 2u && ics->ltp_present) {
+        if (SAUTI_AAC_IDX_LAYOUT(rate) == SAUTI_AAC_LAYOUT_960)
+            return sauti_aac_ltp_apply_short_960(state, ics, sh->used, sh->rel, rate, previous_shape, tns, spectral);
         return sauti_aac_ltp_apply_short(state, ics, sh->used, sh->rel, rate, previous_shape, tns, spectral);
+    }
     if (SAUTI_AAC_IDX_LAYOUT(rate) == SAUTI_AAC_LAYOUT_960 && ics->ltp_present)
         return sauti_aac_ltp_apply_960(state, ics, rate, previous_shape, tns, spectral);
     return sauti_aac_ltp_apply(state, ics, rate, previous_shape, tns, spectral);
@@ -450,7 +453,7 @@ static int decode_mono_layers(SautiAacScalableState *state, const uint8_t *const
                     return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
                 tns_on = 1u;
             }
-            ltp = read_ltp(au[0], length[0], &pos, &ics, &ltp_short, cfg->frame960);
+            ltp = read_ltp(au[0], length[0], &pos, &ics, &ltp_short);
             if (ltp == 0) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
             if (ltp < 0) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
         } else {
@@ -565,7 +568,7 @@ static int decode_stereo_layers(SautiAacScalableState *state, const uint8_t *con
                     tns_on[ch] = 1u;
                 }
                 ltp_ics[ch] = ics;
-                ltp = read_ltp(au[0], length[0], &pos, &ltp_ics[ch], &ltp_short[ch], cfg->frame960);
+                ltp = read_ltp(au[0], length[0], &pos, &ltp_ics[ch], &ltp_short[ch]);
                 if (ltp == 0) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
                 if (ltp < 0) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
                 if (ltp_ics[ch].ltp_present) ltp_on = 1u;
@@ -699,7 +702,7 @@ static int decode_one(SautiAacScalableState *state,
         }
         /* One ics holds one channel's ltp_data. The window stays shared. */
         ltp_ics[ch] = ics;
-        ltp = read_ltp(au, length, &pos, channels == 1u ? &ics : &ltp_ics[ch], &ltp_short[ch], cfg->frame960);
+        ltp = read_ltp(au, length, &pos, channels == 1u ? &ics : &ltp_ics[ch], &ltp_short[ch]);
         if (ltp == 0) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
         if (ltp < 0) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
     }
@@ -1007,7 +1010,7 @@ static int decode_fss(SautiAacScalableState *state, const uint8_t *const *au, co
                         return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
                     on_m = 1u;
                 }
-                ltp = read_ltp(au[0], length[0], &pos, &ics, &ltp_short, cfg->frame960);
+                ltp = read_ltp(au[0], length[0], &pos, &ics, &ltp_short);
                 if (ltp == 0) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
                 if (ltp < 0) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
             } else {

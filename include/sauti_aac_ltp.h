@@ -20,6 +20,11 @@ int sauti_aac_ltp_apply(const SautiAacLtpState *state,const SautiAacIcsInfo *ics
  * The field is an unsigned value minus 8. Each used window is a 256-point MDCT. The first eight scalefactor bands
  * of that window are added. 1 = done, 0 = invalid arguments (spectrum unchanged). */
 int sauti_aac_ltp_apply_short(const SautiAacLtpState *state,const SautiAacIcsInfo *ics,const uint8_t used[8],const int8_t rel[8],unsigned idx,unsigned previous_shape,const SautiAacTnsData *tns,float spectral[1024]);
+/* 960-line short-window LTP. Each used window is a 240-point MDCT. The read ends
+ * `lag` samples before the newest sample of the 960 history in `buf`. The first
+ * eight scalefactor bands of that window are added. 1 = done, 0 = invalid
+ * arguments (spectrum unchanged). */
+int sauti_aac_ltp_apply_short_960(const SautiAacLtpState *state,const SautiAacIcsInfo *ics,const uint8_t used[8],const int8_t rel[8],unsigned idx,unsigned previous_shape,const SautiAacTnsData *tns,float spectral[1024]);
 /* 960-line long-window LTP. The 1024 helpers above stay unchanged. The same 3072-sample
  * buffer holds 2112 reconstructed samples and then the 960-sample overlap, so an 11-bit
  * lag still reaches x_rec(-2047). Short windows are not this function. 1 = done, 0 = invalid

@@ -22,8 +22,8 @@
  * TwinVQ stay refused.
  * ER AAC Scalable (AOT 20) is a different object. Frames are 1024 lines,
  * or 960 when frameLengthFlag is set. Long-window LTP on 960 uses its own
- * history in the same buffer. A set ltp bit on a 960-line short window is
- * refused and its payload is not read.
+ * history in the same buffer. A 960-line short window reads the same 2001
+ * short ltp_data and predicts with a 240-point MDCT.
  * PCM is planar, one channel after another, scaled by 2^-16 like the public
  * LC ADTS path. A frame holds channels*1024 or channels*960 floats. */
 

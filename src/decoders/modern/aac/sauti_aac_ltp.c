@@ -104,6 +104,67 @@ int sauti_aac_ltp_apply_short(const SautiAacLtpState *state,const SautiAacIcsInf
     memcpy(spectral,next,sizeof next);
     return 1;
 }
+/* 240 windowed samples to 120 coefficients. Same folding as mdct_128. */
+static int mdct_120(const float in[240],float out[120]){
+    float u[120],y[240];
+    for(unsigned m=0;m<60u;m++)u[m]=-in[179u-m]-in[180u+m];
+    for(unsigned m=60u;m<120u;m++)u[m]=in[m-60u]-in[179u-m];
+    if(!sauti_aac_imdct(u,120u,y))return 0;
+    for(unsigned m=0;m<60u;m++)out[m]=-60.0f*y[179u-m];
+    for(unsigned m=60u;m<120u;m++)out[m]=60.0f*y[m-60u];
+    return 1;
+}
+/* The 960 history's newest sample is buf[3071]. One short window is the 240
+ * samples that end `lag` samples before it, the same rule as the 256-sample
+ * read on a 1024-line frame. */
+int sauti_aac_ltp_apply_short_960(const SautiAacLtpState *state,const SautiAacIcsInfo *ics,const uint8_t used[8],const int8_t rel[8],unsigned idx,unsigned previous_shape,const SautiAacTnsData *tns,float spectral[1024]){
+    const uint16_t *offsets=NULL;unsigned bands=0;
+    if(!state||!ics||!used||!rel||!spectral||ics->window_sequence!=2u||ics->window_count!=8u||
+       previous_shape>1u||ics->window_shape>1u||!sauti_aac_band_offsets(idx,1u,&offsets,&bands))return 0;
+    if(!ics->ltp_present)return 1;
+    if(ics->ltp_lag>2047u||ics->ltp_coef>7u||SAUTI_AAC_IDX_LAYOUT(idx)!=SAUTI_AAC_LAYOUT_960)return 0;
+    float prev_w[240],curr_w[240],predicted[1024],next[1024];
+    if(!sauti_aac_window_generate(120u,previous_shape,prev_w)||!sauti_aac_window_generate(120u,ics->window_shape,curr_w))return 0;
+    memset(predicted,0,sizeof predicted);
+    const float gain=ltp_gain[ics->ltp_coef];
+    const unsigned limit=ics->max_sfb<8u?ics->max_sfb:8u;
+    for(unsigned w=0;w<8u;w++){
+        float time[240],freq[120];
+        int lag,start;
+        const float *left;
+        if(used[w]>1u)return 0;
+        if(!used[w])continue;
+        if(rel[w]<-8||rel[w]>7)return 0;
+        lag=(int)ics->ltp_lag+(int)rel[w];
+        start=2832-lag;
+        left=w==0u?prev_w:curr_w;
+        for(unsigned i=0;i<240u;i++){
+            int at=start+(int)i;
+            float sample=at>=0&&at<3072?state->buf[at]*gain:0.0f;
+            time[i]=sample*(i<120u?left[i]:curr_w[i]);
+        }
+        if(!mdct_120(time,freq))return 0;
+        memcpy(predicted+(size_t)w*120u,freq,sizeof freq);
+    }
+    if(tns){
+        SautiAacIcsInfo capped=*ics;
+        if(capped.max_sfb>8u)capped.max_sfb=8u;
+        if(!sauti_aac_tns_analysis(tns,&capped,idx,predicted))return 0;
+    }
+    memcpy(next,spectral,sizeof next);
+    if(limit>bands)return 0;
+    for(unsigned w=0;w<8u;w++){
+        if(!used[w])continue;
+        for(unsigned sfb=0;sfb<limit;sfb++)
+            for(unsigned k=offsets[sfb];k<offsets[sfb+1u];k++){
+                if(k>=120u)return 0;
+                next[(size_t)w*120u+k]+=predicted[(size_t)w*120u+k];
+            }
+    }
+    for(unsigned k=0;k<960u;k++)if(!isfinite(next[k]))return 0;
+    memcpy(spectral,next,sizeof next);
+    return 1;
+}
 void sauti_aac_ltp_update(SautiAacLtpState *state,const float pcm[1024],const float overlap[1024]){
     memmove(state->buf,state->buf+1024,1024*sizeof(float));
     memcpy(state->buf+1024,pcm,1024*sizeof(float));
