@@ -88,3 +88,59 @@ Jawna mapa jest dostarczana przez aplikację. Wynik nie definiuje brakującej
 automatycznej mapy RMX1 i nie rozszerza obsługi PLR/TUN. EOF dotyczy
 zadanych TIME; nie dowodzi naturalnego zaniku dźwięku lub końca playera.
 Niezależna kwalifikacja analogowego PCM i pełne v2 pozostają otwarte.
+
+## 2026-12-23: pamięć strumienia i wskazówki z korpusu
+
+Strumień v2 waliduje teraz cały oryginalny plik przed alokacją, a następnie
+kopiuje tylko moduł, metadane RMX1 z kodem wyświetlania i RUNAD.
+Nie przechowuje zweryfikowanych, nieznanych rozszerzeń, które nie wpływają
+na odtwarzanie. Limit wejścia pozostaje równy 8 MiB. Późny PLR/TUN nadal
+daje UNSUPPORTED, a uszkodzony lub zastrzeżony segment daje BAD_FORMAT;
+odrzucenie następuje przed wywołaniem alokatora strumienia. Nie zmieniono
+ABI ani ścieżki v0/v1.
+
+Nowa regresja zasobów obejmuje **16 profili**: mono/stereo × PAL/NTSC ×
+małe/maksymalne wejście × zwykłe tempo/FASTPLAY 112. Maksymalne wejście
+ma dokładnie 8 MiB i 1024 nieznane rozszerzenia. Alokator testowy odrzuca
+każde żądanie powyżej 64 KiB. Kopia danych odtwarzania ma w tych własnych
+wzorcach **162–211 bajtów**, a blok sterowania 6600 bajtów w badanym buildzie.
+To pomiar alokacji wewnętrznego strumienia, nie limit całego dekodera:
+IO może nadal przechowywać oryginalny plik, a checkpointy długich utworów
+mają osobne koszty. Nie wprowadzono globalnego limitu 64 KiB.
+
+Po otwarciu zerowane jest całe wejście właściciela. Test wymaga zachowania
+własnej kopii metadanych (SONGS 3, DEFSONG 2, TIME, NTSC, FASTPLAY),
+pełnych 1784 ramek PCM wybranego utworu, ponownego odczytu po resecie,
+seek, rollback i stabilnego EOF. Długość cyklu FASTPLAY 112 jest liczona
+osobno z zegara PAL/NTSC. Sześć błędnych końcowych rozszerzeń sprawdza
+pełną walidację mimo odmowy pierwszej alokacji; osobne próby sprawdzają
+sprzątanie po odmowie obu kolejnych alokacji i odrzucenie wejścia >8 MiB.
+
+FASTPLAY 112 i DEFSONG 2 wybrano na podstawie przekazanego raportu korpusu
+1562 modułów. Są to własne wzorce regresji, nie ponowny odbiór tego korpusu.
+Enumeracja v1 i wycinanie danych z SAP pozostają w oddzielnej pracy.
+Różnic niestandardowych driverów i tabel strojenia nie uznano automatycznie
+za błędy standardowego playera.
+
+Sprawdzono także konkretne ścieżki eksportu/odczytu upstream 1.36 przy
+rewizji [`166605b7`](https://github.com/raster-atari-org/RASTER-Music-Tracker/tree/166605b7ecd588a3aa1ead3aff6271b45c2beb2a):
+C++ i Java SongIO zapisują V1 oraz odrzucają odczyt wersji >V1.
+Nazwa funkcji ExportV2 oznacza dyspozytor eksportów i nie dowodzi zapisu
+pliku formatu v2. Zbadane pliki nie dostarczają kontraktu binarnego PLR/TUN;
+nie przenosimy globalnego tuning.ini do domniemanego formatu TUN.
+Zweryfikowano identyfikatory blobów wszystkich dziesięciu pobranych plików
+względem przypiętego drzewa. Nie kopiowano kodu upstream do biblioteki.
+
+Dowody tego etapu: `build/rmt-v2-resource-audit/` oraz manifest źródeł
+upstream w `build/rmt-v2-exporter-audit/verified-manifest.json`.
+Nowa regresja zasobów uruchamia się wraz z powyższą bramką v2.
+
+Odbiór: pełna bramka v2 przeszła na C i rzeczywistym NASM DAC z ASan/UBSan,
+z identycznym wyjściem obu backendów i ponownym porównaniem 3072 wierszy
+oryginalnego playera ASAP. Przeszło także siedem istniejących programów:
+parser, voice, cycle, player, stream, adapter i publiczny host. Nowy test
+skompilowany z rzeczywistym poprzednim źródłem strumienia z `0a9af77b`
+kończy się oczekiwanym błędem otwarcia maksymalnego wejścia przy ograniczonym
+alokatorze, bez błędu sanitizera. Źródła przypięto SHA-256 i sprawdzono ich
+niezmienność po przebiegu. Nie powtarzano całych bramek pięciu rodzin;
+nie zmieniano wspólnego POKEY, CPU, DAC ani pozostałych formatów.

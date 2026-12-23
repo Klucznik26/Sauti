@@ -150,6 +150,13 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
 
 ## RMT v2: granica opublikowanej specyfikacji — 2026-12-21
 
+2026-12-23: [strumień nie przechowuje ignorowanych rozszerzeń v2](ATARI8_RMT_V2_SONG_MAP.md).
+Cały plik jest sprawdzany przed alokacją; kopiowane są moduł, RMX1 i RUNAD.
+Własna macierz 16 profili do 8 MiB obejmuje FASTPLAY 112 i DEFSONG 2,
+pełne PCM oraz seek/reset/EOF. Zbadane, przypięte ścieżki eksportu/odczytu
+upstream 1.36 nadal używają V1; nazwa ExportV2 nie definiuje payloadów PLR/TUN.
+Ich obsługa i automatyczna mapa pozostają otwarte.
+
 2026-12-22: [pełne okna jawnych map v2](ATARI8_RMT_V2_SONG_MAP.md)
 mają osobny odbiór publicznego SDK: 72 konfiguracje mono/stereo,
 PAL/NTSC, trzy częstotliwości PCM i dwie różne kolejności trzech utworów.

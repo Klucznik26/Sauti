@@ -46,12 +46,24 @@ for backend in portable nasm; do
         cat "$out/$backend.stderr" >&2
         exit "$status"
     fi
+    "$CC" $flags "$@" -Iinclude -Isrc/maktabasauti \
+        tests/test_atari8_rmt_v2_resources.c $sources -lm -o "$out/$backend-resources"
+    if "$out/$backend-resources" > "$out/$backend-resources.stdout" 2> "$out/$backend-resources.stderr"; then
+        printf '%s\n' 0 > "$out/$backend-resources.exit"
+    else
+        status=$?
+        printf '%s\n' "$status" > "$out/$backend-resources.exit"
+        cat "$out/$backend-resources.stderr" >&2
+        exit "$status"
+    fi
     if [ "$backend" = nasm ]; then
         cmp "$out/portable.stdout" "$out/nasm.stdout"
+        cmp "$out/portable-resources.stdout" "$out/nasm-resources.stdout"
         printf '%s\n' 'PASS: RMT v2 map PCM fingerprints match in NASM and portable builds'
     fi
 done
 tail -1 "$out/portable.stdout"
+tail -1 "$out/portable-resources.stdout"
 if [ -n "${RMT_V2_ASAP_DIR:-}" ]; then
     reference_root=$(mktemp -d "$out/reference-XXXXXX")
     "${PYTHON:-python3}" tests/probe_atari8_rmt_v2_map_reference.py \

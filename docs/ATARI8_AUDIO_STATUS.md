@@ -1,3 +1,10 @@
+2026-12-23: [RMT v2 — mniejsza kopia wejścia strumienia](ATARI8_RMT_V2_SONG_MAP.md).
+Po pełnej walidacji nie są kopiowane ignorowane rozszerzenia v2.
+Własne wejścia do 8 MiB wymagają 162–211 bajtów kopii replay/metadanych;
+nie jest to limit całej pamięci dekodera. 16 profili sprawdza FASTPLAY 112,
+DEFSONG 2, PCM, seek/reset/EOF i błędne końcowe segmenty. PLR/TUN oraz
+automatyczna mapa pozostają otwarte; enumeracji v1 nie zmieniono.
+
 2026-12-22: [RMT v2 — pełne PCM jawnych map wielu utworów](ATARI8_RMT_V2_SONG_MAP.md).
 72 konfiguracje i 289080 ramek na ścieżkę/backend przeszły przez publiczny
 SDK: trzy różne utwory, dwie kolejności mapy, DEFSONG/TIME, mono/stereo,

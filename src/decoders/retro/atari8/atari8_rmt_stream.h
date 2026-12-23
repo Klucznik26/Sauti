@@ -4,7 +4,8 @@
 #include "atari8_rmt_player.h"
 #include "atari8_rmt_cycle.h"
 
-/* Internal experimental interface. Owns an immutable copy of the input.
+/* Internal experimental interface. Owns an immutable copy of replay data
+ * and metadata. Validated, ignored v2 extension payloads are not retained.
  * It is not a registered decoder; supported effects and tuning remain
  * limited by the player. Two values per frame; mono zeroes the second. */
 typedef struct Atari8RmtStream Atari8RmtStream;

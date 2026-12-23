@@ -65,15 +65,29 @@ Atari8RmtResult atari8_rmt_stream_open_alloc(Atari8RmtStream **out,
     *out=NULL;
     if (!data || !size || size>8u*1024u*1024u || !allocator || !allocator->alloc || !allocator->free)
         return ATARI8_RMT_BAD_FORMAT;
+    size_t retained=size;
+    if (size>=14u && data[13]==2u) {
+        Atari8RmtV2Inspection inspection;
+        Atari8RmtInfo info;
+        /* Validate the complete original input before discarding anything:
+         * a late PLR/TUN or malformed segment cannot become playable merely
+         * because its bytes would otherwise be ignored by the replay path. */
+        result=atari8_rmt_v2_inspect(data,size,&inspection);
+        if (result!=ATARI8_RMT_OK) return result;
+        result=atari8_rmt_parse(data,size,&info);
+        if (result!=ATARI8_RMT_OK) return result;
+        if (inspection.has_metadata)
+            retained=(size_t)(inspection.extensions-data);
+    }
     stream=allocator->alloc(allocator->user,sizeof(*stream));
     if (!stream) return ATARI8_RMT_RUNTIME;
     memset(stream,0,sizeof(*stream));
     stream->allocator=*allocator; stream->seek_limit=UINT64_MAX;
-    stream->source=allocator->alloc(allocator->user,size);
+    stream->source=allocator->alloc(allocator->user,retained);
     if (!stream->source) { allocator->free(allocator->user,stream); return ATARI8_RMT_RUNTIME; }
-    memcpy(stream->source,data,size);
-    stream->size=size; stream->start_line=start_line; stream->rate=rate; stream->ntsc=ntsc;
-    result=atari8_rmt_player_open(&stream->player,stream->source,size,start_line,rate,ntsc);
+    memcpy(stream->source,data,retained);
+    stream->size=retained; stream->start_line=start_line; stream->rate=rate; stream->ntsc=ntsc;
+    result=atari8_rmt_player_open(&stream->player,stream->source,retained,start_line,rate,ntsc);
     if (result!=ATARI8_RMT_OK) { atari8_rmt_stream_close(stream); return result; }
     *out=stream;
     return ATARI8_RMT_OK;
