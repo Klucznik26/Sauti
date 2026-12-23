@@ -347,3 +347,59 @@ zgadza się z v1 od linii 5. Biblioteka bez zmian.
 
 To jest związek nuty i głośności na tym wzorcu, nie odbiór analogowego
 PCM ani PLR/TUN.
+
+## 2026-12-23: placeholder o głośności zero
+
+Linia 0 gra samo `$3d` o głośności zero, a linia 1 wraca do niej. Linia 2
+gra to samo, a linia 3 wraca do linii 2. Linia 4 gra nutę 0, a linia 5
+wraca do niej. Linia 6 gra nutę 7, a linia 7 wraca do niej. `SONGS 2` i
+`DEFSONG 0`. Pierwszy `TIME` trwa 200 ms, drugi 101 ms. Mono i stereo;
+w stereo druga kość dostaje drugi track brzmiącego utworu.
+
+Odzyskanie daje linie 4 i 6. Oba obiegi głośności zero nie są wejściami.
+Drugi z nich nie zasłania późniejszego utworu. Ścisłe wyliczenie v2 nadal
+odmawia. v1 wylicza te same dwie linie, a `atari8_rmt_default_line` na tym
+v1 jest 4. Na module z metadanymi RMX1 ta sama funkcja zostaje przy linii 0.
+`SONGS 3` jest odrzucane bez zmiany bufora.
+
+Sekwencer od linii 0 zostaje na tej linii, a kanał 0 ma głośność zero.
+Od linii 2 pierwszy wiersz też ma głośność zero. Od linii 4 pierwszy wiersz
+ma nutę 0. Od linii 6 pierwszy wiersz ma nutę 7.
+
+Publiczny adapter bez mapy wybiera linię 4 i 200 ms. Całe PCM zgadza się
+z jawną mapą `4,6` oraz z v1 od linii 4. Ten przebieg różni się od v1
+rozpoczętego w linii 0. `rmt.subsong=1` wybiera linię 6 i 101 ms; PCM
+zgadza się z v1 od linii 6. Biblioteka bez zmian.
+
+To jest pominięcie placeholderów o głośności zero na tym wzorcu, nie
+odbiór analogowego PCM ani PLR/TUN.
+
+## 2026-12-23: długość ścieżki 256
+
+Bajt długości 0 oznacza 256 wierszy. Klasyfikacja ciszy nie działa na
+takiej długości, więc obieg zostaje wejściem. Linia 0 gra `$3d` o
+głośności zero, a linia 1 wraca do niej. Linia 2 gra nutę 0, a linia 3
+wraca do niej. Linia 4 gra nutę 7, a linia 5 wraca do niej. `SONGS 3` i
+`DEFSONG 0`. Czasy to 200 ms, 101 ms i 50 ms. Mono i stereo; w stereo
+druga kość brzmiącego utworu dostaje drugi track.
+
+Odzyskanie daje linie 0, 2 i 4. Ścisłe wyliczenie v2 nadal odmawia. v1
+wylicza te same trzy linie, a `atari8_rmt_default_line` jest 0. Ta sama
+funkcja na module RMX1 też zostaje przy 0. Po zmianie długości na 1 v1
+zostawia tylko linie 2 i 4, a `atari8_rmt_default_line` jest 2. Przy
+długości 1 i `SONGS 3` odzyskanie odmawia bez zmiany bufora. Zmiana tej
+deklaracji na `SONGS 2` daje linie 2 i 4. `SONGS 4` przy długości 256
+jest odrzucane bez zmiany bufora.
+
+Sekwencer od linii 0 oddaje głośność zero, a następny wiersz zostaje na
+linii 0. Od linii 2 pierwszy wiersz ma nutę 0, a następny też zostaje na
+linii 2. Od linii 4 pierwszy wiersz ma nutę 7.
+
+Publiczny adapter bez mapy wybiera linię 0 i 200 ms. Całe PCM zgadza się
+z jawną mapą `0,2,4` oraz z v1 od linii 0. Ten przebieg różni się od v1
+rozpoczętego w linii 2. `rmt.subsong=1` wybiera linię 2 i 101 ms; PCM
+zgadza się z v1 od linii 2. Ta sama treść z długością 1 i `SONGS 3` jest
+przy otwarciu odrzucana. Biblioteka bez zmian.
+
+To jest odmowa klasyfikacji ciszy przy 256 wierszach na tym wzorcu, nie
+odbiór analogowego PCM ani PLR/TUN.

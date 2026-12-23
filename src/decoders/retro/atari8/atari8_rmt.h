@@ -193,6 +193,21 @@ Atari8RmtResult atari8_rmt_subsongs_recover(const Atari8RmtInfo *info, Atari8Rmt
 Atari8RmtResult atari8_rmt_subsong_at(const Atari8RmtInfo *info, size_t index, size_t *start_line);
 
 typedef struct {
+    uint32_t duration_ms;
+    bool loops;
+} Atari8RmtSongTime;
+
+/* Reported length of the song that starts on one sequence line. One
+ * song-speed tick is one television frame: 312 PAL scanlines. A faster
+ * engine steps the envelope more than once in that frame, so a song that
+ * ends on the envelope is shorter. A pattern that continues more than 100
+ * frames past the last audible step is reported as stopping. This is the
+ * length shown as TIME, not a natural end of playback. A header track
+ * length of 0 stays 256 rows. Errors leave the result unchanged. */
+Atari8RmtResult atari8_rmt_song_time(const Atari8RmtInfo *info, size_t start_line,
+                                     Atari8RmtSongTime *result);
+
+typedef struct {
     const uint8_t *data; /* NULL when the table entry is absent */
     size_t size;
     uint16_t address;

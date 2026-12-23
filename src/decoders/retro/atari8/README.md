@@ -4306,6 +4306,17 @@ an entry. A self-contained empty loop does not.
 A note and a nonzero volume on different channels do not form an entry.
 The same events on one channel, including across two patterns, stay an
 entry.
+Two loops of a volume-only `$3d` at volume 0 are not entries, and the
+second does not hide a later sounding song.
+`atari8_rmt_song_time` reports one song's length. A speed tick is one
+312-line frame. A faster engine shortens that report only when the
+envelope ends the song. On 1557 corpus modules the milliseconds and loop
+flag match ASAP. Koza Fighter stays one entry; its 22462 ms matches ASAP's
+first song. This is not a natural end, and open without TIME still uses
+the cycle limit.
+A track-length byte of 0 means 256 rows. Silence classification is not
+applied, so a volume-0 loop stays an entry. The same sequence at length
+1 omits that loop.
 The module's last
 line is an entry even when no goto follows it. The next pattern load
 stops instead of reading past the loaded segment, and that error leaves
@@ -8185,7 +8196,11 @@ A leading empty loop is omitted when later songs sound. On RMX1,
 `atari8_rmt_default_line` stays at line 0 and ordinary open uses the
 recovered line. A silent line that jumps into an already sounding loop
 stays an entry. A note and a volume on different channels are not an
-entry. The same channel across two patterns stays one.
+entry. The same channel across two patterns stays one. Two volume-only
+loops at volume 0 are omitted and do not hide a later sounding song.
+A track length of 256 rows keeps a volume-0 loop as an entry.
+`atari8_rmt_song_time` reports TIME from the sequence and the envelope.
+A speed tick stays one 312-line frame.
 Successful structural discovery is tagged `recovered`, not a claim that
 all instrument/player variants or whole-song playback are proven. If the
 first path is malformed, ordinary opening can still play its valid prefix

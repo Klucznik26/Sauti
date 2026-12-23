@@ -1,3 +1,29 @@
+2026-12-23: czas utworu RMT liczy `atari8_rmt_song_time`. Jeden takt prędkości
+to jedna klatka, 312 linii PAL. Szybszy engine skraca utwór tylko wtedy,
+gdy koniec wyznacza obwiednia. Na 1557 modułach korpusu milisekundy i
+flaga pętli są takie jak w ASAP. Koza Fighter zostaje przy jednym wejściu,
+a jego 22462 ms zgadza się z pierwszym utworem ASAP. To nie jest naturalny
+koniec odtwarzania. Otwarcie bez TIME nadal bierze limit cykli.
+PLR/TUN i niezależne PCM pozostają otwarte.
+
+2026-12-23: [RMT v2 — długość ścieżki 256](ATARI8_RMT_V2_SONG_MAP.md).
+Bajt długości 0 oznacza 256 wierszy. Obieg `$3d` o głośności zero zostaje
+wejściem. Przy `SONGS 3` lista to 0, 2 i 4. Ta sama sekwencja z długością
+1 daje tylko 2 i 4, a `SONGS 3` jest wtedy odrzuceniem. Otwarcie bez mapy
+zaczyna w linii 0 na 200 ms. PCM zgadza się z jawną mapą i z v1 od linii 0,
+a różni się od startu w linii 2. Drugi utwór przez 101 ms zgadza się z v1
+od linii 2. `SONGS 4` pozostaje odrzuceniem. Biblioteka bez zmian.
+PLR/TUN i niezależne PCM pozostają otwarte.
+
+2026-12-23: [RMT v2 — placeholder o głośności zero](ATARI8_RMT_V2_SONG_MAP.md).
+Dwa obiegi grają samo `$3d` o głośności zero. Przy `SONGS 2` lista to 4 i 6.
+Te obiegi nie są wejściami i nie zasłaniają późniejszych utworów. Od linii 0
+wiersz zostaje na głośności zero. PCM od linii 4 przez 200 ms zgadza się
+z jawną mapą i z v1, a różni się od startu w linii 0. Drugi utwór przez
+101 ms zgadza się z v1 od linii 6. Na RMX1 `atari8_rmt_default_line` zostaje
+przy 0. `SONGS 3` pozostaje odrzuceniem. Biblioteka bez zmian. PLR/TUN i
+niezależne PCM pozostają otwarte.
+
 2026-12-23: [RMT v2 — nuta i głośność na kanałach](ATARI8_RMT_V2_SONG_MAP.md).
 Linia 0 łączy nutę o głośności zero z głośnością innego kanału. Przy
 `SONGS 2` lista to 2 i 5. Ta para nie jest wejściem. Linie 2 i 3 kładą

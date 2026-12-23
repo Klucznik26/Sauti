@@ -855,6 +855,169 @@ Atari8RmtResult atari8_rmt_subsongs_recover(const Atari8RmtInfo *info, Atari8Rmt
     return scan_subsongs(info,result,0,true);
 }
 
+static const uint8_t rmt_audible_level[16]={
+    16,8,4,3,2,2,2,2,1,1,1,1,1,1,1,1
+};
+
+static int envelope_song_frames(const Atari8RmtInfo *info, unsigned instrument,
+                                int volume, int since_note, bool right)
+{
+    Atari8RmtInstrument ins;
+    int per, step, heard, index, end, loop, slide;
+    bool silent_lap;
+    if (volume<0 || volume>15 || since_note<0 || info->engine_speed<1u || info->engine_speed>4u)
+        return 0;
+    if (atari8_rmt_instrument_playback(info,instrument,&ins)!=ATARI8_RMT_OK || !ins.data)
+        return 0;
+    end=(int)ins.envelope_end+3;
+    loop=(int)ins.envelope_loop;
+    if (loop>=end) return 0;
+    per=(int)info->engine_speed;
+    step=since_note*per;
+    heard=step;
+    index=(int)ins.table_end+1+step*3;
+    if (index>=end) {
+        int span=end-loop;
+        index=span>0 ? (index-end)%span+loop : loop;
+    } else {
+        while (index<end) {
+            uint8_t level;
+            if (index<0 || !atari8_rmt_instrument_byte(&ins,(size_t)index,&level)) break;
+            if (right) level=(uint8_t)(level>>4);
+            if ((level&15u)>=rmt_audible_level[volume]) heard=step+1;
+            step++;
+            index+=3;
+        }
+    }
+    if (!ins.volume_slide) return heard/per;
+    slide=128;
+    silent_lap=false;
+    for (;;) {
+        uint8_t level;
+        if (index>=end) {
+            if (silent_lap) break;
+            silent_lap=true;
+            index=loop;
+        }
+        if (index<0 || !atari8_rmt_instrument_byte(&ins,(size_t)index,&level)) break;
+        if (right) level=(uint8_t)(level>>4);
+        if ((level&15u)>=rmt_audible_level[volume]) {
+            heard=step+1;
+            silent_lap=false;
+        }
+        step++;
+        index+=3;
+        slide-=(int)ins.volume_slide;
+        if (slide<0) {
+            slide+=256;
+            if (--volume<=(int)ins.volume_minimum) break;
+        }
+    }
+    return heard/per;
+}
+
+static size_t duration_line_count(const Atari8RmtInfo *info)
+{
+    size_t lines=info->sequence_size/info->channels;
+    if (info->channels==8u && (info->sequence_size&4u) && lines<256u) {
+        Atari8RmtSequenceLine tail;
+        if (atari8_rmt_sequence_line(info,lines,&tail)==ATARI8_RMT_OK && tail.is_jump)
+            lines++;
+    }
+    return lines>256u ? 256u : lines;
+}
+
+static Atari8RmtResult song_player_calls(const Atari8RmtInfo *info, unsigned start,
+                                         size_t lines, int *calls, bool *loop)
+{
+    uint8_t seen[256]={0};
+    unsigned pos=start, tempo=info->song_speed;
+    int total=0, tail=0, note_at[8]={0}, volume_at[8]={0}, volume_now[8]={0};
+    unsigned instrument_no[8]={0};
+    if (start>=lines || start>255u) return ATARI8_RMT_EOF;
+    *loop=false;
+    while (pos<lines && pos<256u) {
+        Atari8RmtSequenceLine line;
+        Atari8RmtTrackCursor cursor[8];
+        int blank[8];
+        bool count_row;
+        if (seen[pos]) {
+            if (seen[pos]!=1u) *loop=true;
+            break;
+        }
+        seen[pos]=1u;
+        if (atari8_rmt_sequence_line(info,pos,&line)!=ATARI8_RMT_OK) return ATARI8_RMT_BAD_FORMAT;
+        if (line.is_jump) {
+            pos=line.declared_line;
+            continue;
+        }
+        for (size_t i=0;i<lines && i<256u;++i)
+            if (seen[i]==1u) seen[i]=2u;
+        for (unsigned ch=0;ch<info->channels;++ch) {
+            blank[ch]=0;
+            memset(&cursor[ch],0,sizeof cursor[ch]);
+            if (line.tracks[ch]==0xffu) {
+                blank[ch]=(int)info->track_length+1;
+            } else {
+                Atari8RmtTrack track;
+                if (atari8_rmt_track(info,line.tracks[ch],&track)!=ATARI8_RMT_OK || !track.data)
+                    return ATARI8_RMT_BAD_FORMAT;
+                atari8_rmt_track_cursor_init(&cursor[ch],&track);
+            }
+        }
+        for (unsigned rows=info->track_length; rows>0u; --rows) {
+            count_row=true;
+            for (unsigned ch=0;ch<info->channels;++ch) {
+                Atari8RmtRow row;
+                if (--blank[ch]>0) continue;
+                if (atari8_rmt_track_next_row(&cursor[ch],&row)!=ATARI8_RMT_OK)
+                    return ATARI8_RMT_BAD_FORMAT;
+                if (row.ended) { count_row=false; break; }
+                if (row.has_speed) tempo=row.speed;
+                if (!row.has_event) continue;
+                if (row.event.type==ATARI8_RMT_NOTE) {
+                    instrument_no[ch]=row.event.instrument;
+                    note_at[ch]=total;
+                }
+                volume_now[ch]=row.event.volume;
+                volume_at[ch]=total;
+            }
+            if (!count_row) break;
+            total+=(int)tempo;
+        }
+        pos++;
+    }
+    for (unsigned ch=0;ch<info->channels;++ch) {
+        int frame=note_at[ch]+envelope_song_frames(info,instrument_no[ch],volume_now[ch],
+                                                   volume_at[ch]-note_at[ch],ch>=4u);
+        if (tail<frame) tail=frame;
+    }
+    if (total>tail) {
+        if (total-tail>100) *loop=false;
+        total=tail;
+    }
+    *calls=total;
+    return ATARI8_RMT_OK;
+}
+
+Atari8RmtResult atari8_rmt_song_time(const Atari8RmtInfo *info, size_t start_line,
+                                     Atari8RmtSongTime *result)
+{
+    Atari8RmtSongTime out;
+    int calls=0;
+    bool loop=false;
+    Atari8RmtResult r;
+    if (!info || !result || (info->channels!=4u && info->channels!=8u) ||
+        info->engine_speed<1u || info->engine_speed>4u || start_line>255u)
+        return ATARI8_RMT_BAD_FORMAT;
+    r=song_player_calls(info,(unsigned)start_line,duration_line_count(info),&calls,&loop);
+    if (r!=ATARI8_RMT_OK) return r;
+    out.duration_ms=(uint32_t)((long long)calls*312*38000/591149);
+    out.loops=loop;
+    *result=out;
+    return ATARI8_RMT_OK;
+}
+
 Atari8RmtResult atari8_rmt_subsong_at(const Atari8RmtInfo *info, size_t index, size_t *start_line)
 {
     Atari8RmtSubsongs found;

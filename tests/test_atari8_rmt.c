@@ -1203,6 +1203,179 @@ static void test_v2_channel_split(void)
     }
 }
 
+static void test_v2_placeholder(void)
+{
+    uint8_t file[512];
+    for (unsigned channels=4u; channels<=8u; channels+=4u) {
+        Atari8RmtInfo info;
+        Atari8RmtSubsongs before, got;
+        Atari8RmtSong song;
+        Atari8RmtSongRow row;
+        size_t n=rmt_v2_placeholder_fixture(file,channels,1);
+        size_t songs=0;
+        CHECK(n && atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK);
+        CHECK(info.metadata_song_count==2u && info.metadata_default_song==0u);
+        CHECK(atari8_rmt_default_line(&info)==0);
+        memset(&before,0x5a,sizeof before);
+        got=before;
+        CHECK(atari8_rmt_subsongs(&info,&got)==ATARI8_RMT_UNSUPPORTED &&
+              !memcmp(&got,&before,sizeof got));
+        CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_OK &&
+              got.count==2u && got.start_lines[0]==4 && got.start_lines[1]==6);
+        CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+              row.sequence_line==0 && row.channel[0].has_event &&
+              row.channel[0].event.type==ATARI8_RMT_VOLUME &&
+              row.channel[0].event.volume==0);
+        CHECK(!row.channel[1].has_event);
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+              row.sequence_line==0 && row.channel[0].event.type==ATARI8_RMT_VOLUME &&
+              row.channel[0].event.volume==0);
+        CHECK(atari8_rmt_song_init(&song,&info,2)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+              row.sequence_line==2 && row.channel[0].event.type==ATARI8_RMT_VOLUME &&
+              row.channel[0].event.volume==0);
+        CHECK(atari8_rmt_song_init(&song,&info,4)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+              row.sequence_line==4 && row.channel[0].has_event &&
+              row.channel[0].event.type==ATARI8_RMT_NOTE &&
+              row.channel[0].event.note==0 && row.channel[0].event.volume!=0);
+        CHECK(atari8_rmt_song_init(&song,&info,6)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+              row.sequence_line==6 && row.channel[0].has_event &&
+              row.channel[0].event.type==ATARI8_RMT_NOTE &&
+              row.channel[0].event.note==7 && row.channel[0].event.volume!=0);
+        n=rmt_v2_placeholder_fixture(file,channels,0);
+        CHECK(n && atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK && info.version==1u);
+        CHECK(atari8_rmt_subsongs(&info,&got)==ATARI8_RMT_OK &&
+              got.count==2u && got.start_lines[0]==4 && got.start_lines[1]==6);
+        CHECK(atari8_rmt_default_line(&info)==4);
+        n=rmt_v2_placeholder_fixture(file,channels,1);
+        for (size_t i=0;i+7u<=n;++i)
+            if (!memcmp(file+i,"SONGS 2",7u)) { songs=i; break; }
+        CHECK(songs);
+        file[songs+6u]='3';
+        CHECK(atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK && info.metadata_song_count==3u);
+        got=before;
+        CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_UNSUPPORTED &&
+              !memcmp(&got,&before,sizeof got));
+    }
+}
+
+static void test_v2_long_pattern(void)
+{
+    uint8_t file[512];
+    for (unsigned channels=4u; channels<=8u; channels+=4u) {
+        Atari8RmtInfo info;
+        Atari8RmtSubsongs before, got;
+        Atari8RmtSong song;
+        Atari8RmtSongRow row;
+        size_t n=rmt_v2_long_fixture(file,channels,1);
+        size_t songs=0;
+        CHECK(n && atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK);
+        CHECK(info.track_length==256u);
+        CHECK(info.metadata_song_count==3u && info.metadata_default_song==0u);
+        CHECK(atari8_rmt_default_line(&info)==0);
+        memset(&before,0x5a,sizeof before);
+        got=before;
+        CHECK(atari8_rmt_subsongs(&info,&got)==ATARI8_RMT_UNSUPPORTED &&
+              !memcmp(&got,&before,sizeof got));
+        CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_OK &&
+              got.count==3u && got.start_lines[0]==0 && got.start_lines[1]==2 &&
+              got.start_lines[2]==4);
+        CHECK(atari8_rmt_song_init(&song,&info,0)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+              row.sequence_line==0 && row.channel[0].has_event &&
+              row.channel[0].event.type==ATARI8_RMT_VOLUME &&
+              row.channel[0].event.volume==0);
+        CHECK(!row.channel[1].has_event);
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+              row.sequence_line==0);
+        CHECK(atari8_rmt_song_init(&song,&info,2)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+              row.sequence_line==2 && row.channel[0].has_event &&
+              row.channel[0].event.type==ATARI8_RMT_NOTE &&
+              row.channel[0].event.note==0 && row.channel[0].event.volume!=0);
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+              row.sequence_line==2);
+        CHECK(atari8_rmt_song_init(&song,&info,4)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_song_next_row(&song,&row)==ATARI8_RMT_OK &&
+              row.sequence_line==4 && row.channel[0].event.note==7);
+        n=rmt_v2_long_fixture(file,channels,0);
+        CHECK(n && atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK &&
+              info.version==1u && info.track_length==256u);
+        CHECK(atari8_rmt_subsongs(&info,&got)==ATARI8_RMT_OK &&
+              got.count==3u && got.start_lines[0]==0 && got.start_lines[1]==2 &&
+              got.start_lines[2]==4);
+        CHECK(atari8_rmt_default_line(&info)==0);
+        file[10]=1;
+        CHECK(atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK && info.track_length==1u);
+        CHECK(atari8_rmt_subsongs(&info,&got)==ATARI8_RMT_OK &&
+              got.count==2u && got.start_lines[0]==2 && got.start_lines[1]==4);
+        CHECK(atari8_rmt_default_line(&info)==2);
+        n=rmt_v2_long_fixture(file,channels,1);
+        file[10]=1;
+        CHECK(atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK &&
+              info.track_length==1u && info.metadata_song_count==3u);
+        got=before;
+        CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_UNSUPPORTED &&
+              !memcmp(&got,&before,sizeof got));
+        for (size_t i=0;i+7u<=n;++i)
+            if (!memcmp(file+i,"SONGS 3",7u)) { songs=i; break; }
+        CHECK(songs);
+        file[songs+6u]='2';
+        CHECK(atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK && info.metadata_song_count==2u);
+        CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_OK &&
+              got.count==2u && got.start_lines[0]==2 && got.start_lines[1]==4);
+        n=rmt_v2_long_fixture(file,channels,1);
+        songs=0;
+        for (size_t i=0;i+7u<=n;++i)
+            if (!memcmp(file+i,"SONGS 3",7u)) { songs=i; break; }
+        CHECK(songs);
+        file[songs+6u]='4';
+        CHECK(atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK && info.metadata_song_count==4u);
+        got=before;
+        CHECK(atari8_rmt_subsongs_recover(&info,&got)==ATARI8_RMT_UNSUPPORTED &&
+              !memcmp(&got,&before,sizeof got));
+    }
+}
+
+static void test_song_time(void)
+{
+    uint8_t file[512];
+    Atari8RmtInfo info;
+    Atari8RmtSongTime time, kept;
+    size_t n;
+    for (unsigned channels=4; channels<=8; channels+=4) {
+        n=rmt_v2_song_fixture(file,channels,0,0);
+        CHECK(atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_song_time(&info,0,&time)==ATARI8_RMT_OK &&
+              time.duration_ms==40 && time.loops);
+        CHECK(atari8_rmt_song_time(&info,1,&time)==ATARI8_RMT_OK &&
+              time.duration_ms==40 && time.loops);
+        CHECK(atari8_rmt_song_time(&info,2,&time)==ATARI8_RMT_OK &&
+              time.duration_ms==40 && time.loops);
+        CHECK(atari8_rmt_song_time(&info,4,&time)==ATARI8_RMT_OK &&
+              time.duration_ms==40 && time.loops);
+        file[12]=2;
+        CHECK(atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK && info.engine_speed==2);
+        CHECK(atari8_rmt_song_time(&info,0,&time)==ATARI8_RMT_OK &&
+              time.duration_ms==20 && time.loops);
+        file[12]=0;
+        CHECK(atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK);
+        memset(&kept,0x5a,sizeof kept);
+        CHECK(atari8_rmt_song_time(&info,0,&kept)==ATARI8_RMT_BAD_FORMAT &&
+              kept.duration_ms==0x5a5a5a5au &&
+              ((unsigned char *)&kept.loops)[0]==0x5au);
+        file[12]=1;
+        CHECK(atari8_rmt_parse(file,n,&info)==ATARI8_RMT_OK);
+        memset(&kept,0x5a,sizeof kept);
+        CHECK(atari8_rmt_song_time(&info,9,&kept)==ATARI8_RMT_EOF &&
+              kept.duration_ms==0x5a5a5a5au &&
+              ((unsigned char *)&kept.loops)[0]==0x5au);
+    }
+}
+
 static void test_v2_song_declarations(void)
 {
     static const struct { const char *text; Atari8RmtResult result; unsigned count,selected; } cases[]={
@@ -1839,6 +2012,9 @@ int main(int argc, char **argv)
     test_v2_silent_prefix();
     test_v2_join_audible();
     test_v2_channel_split();
+    test_v2_placeholder();
+    test_v2_long_pattern();
+    test_song_time();
     test_v2_song_declarations();
     test_v2_metadata_fields();
     test_v2_segments();

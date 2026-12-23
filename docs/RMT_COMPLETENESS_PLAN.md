@@ -187,6 +187,38 @@ zgodności sprzętowej na podstawie testów własnego wspólnego modelu POKEY.
 
 ## RMT v2: granica opublikowanej specyfikacji — 2026-12-21
 
+2026-12-23: `atari8_rmt_song_time` podaje długość utworu od wybranej linii.
+Jeden takt prędkości to jedna klatka o 312 liniach PAL. Engine 2, 3 i 4
+nie dzieli tej klatki; skraca wynik tylko przez szybszą obwiednię.
+Wzorzec trzech nut daje 40 ms przy engine 1 i 20 ms przy engine 2, z
+pętlą, tak jak zewnętrzny ASAP. Na 1557 plikach korpusu milisekundy i
+flaga pętli zgadzają się z ASAP. Koza Fighter zostaje przy linii 0 i
+22462 ms; drugiego wejścia z obszaru nazw nie dodano. Bajt długości 0
+nadal oznacza 256 wierszy. Otwarcie bez TIME nie zmienia limitu cykli.
+To nie jest naturalny koniec ani niezależne PCM. PLR/TUN pozostaje otwarte.
+
+2026-12-23: bajt długości ścieżki 0 oznacza 256 wierszy i taki obieg nie jest
+pomijany jako cichy. Własny wzorzec powtarza `$3d` o głośności zero w
+linii 0, nutę 0 w linii 2 i nutę 7 w linii 4. Przy `SONGS 3` lista to
+0, 2 i 4. Drugi wiersz zostaje na tej samej linii. Ta sama sekwencja z
+długością 1 daje tylko 2 i 4; `SONGS 3` jest wtedy odrzuceniem, a
+`SONGS 2` przyjmuje 2 i 4. PCM od linii 0 przez 200 ms zgadza się z
+jawną mapą `0,2,4` i z v1 od linii 0, a różni się od startu w linii 2.
+Drugi utwór przez 101 ms zgadza się z v1 od linii 2. Na tej długości
+`atari8_rmt_default_line` jest 0 także dla v1. `SONGS 4` pozostaje
+odrzuceniem. Biblioteka bez zmian. PLR/TUN i niezależne PCM pozostają
+otwarte.
+
+2026-12-23: dwa obiegi samego `$3d` o głośności zero nie są wejściami i nie
+zasłaniają późniejszych utworów. Własny wzorzec powtarza taką głośność
+w liniach 0 i 2. Linia 4 gra nutę 0, linia 6 gra nutę 7. Przy `SONGS 2`
+lista to 4 i 6. Wiersz od linii 0 zostaje na głośności zero. PCM od linii
+4 przez 200 ms zgadza się z jawną mapą `4,6` i z v1 od linii 4, a różni
+się od startu w linii 0. Drugi utwór przez 101 ms zgadza się z v1 od
+linii 6. Na v1 `atari8_rmt_default_line` jest 4; na RMX1 zostaje 0, a
+otwarcie używa odzyskania. `SONGS 3` pozostaje odrzuceniem. Biblioteka
+bez zmian. PLR/TUN i niezależne PCM pozostają otwarte.
+
 2026-12-23: nuta i głośność na różnych kanałach nie tworzą wejścia. Własny
 wzorzec w linii 0 gra nutę o głośności zero i głośność na drugim kanale,
 a linia 1 wraca do niej. Linie 2 i 3 kładą te same zdarzenia na jeden
@@ -297,7 +329,7 @@ Stan funkcjonalny v2 należy rozróżniać następująco:
 | --- | --- |
 | Moduł bez rozszerzeń | Odtwarzanie podstawowego formatu zgodnie z kompatybilnością v1; testy parsera i SDK obejmują wersję 2. |
 | RMX1, RUNAD i metadane | Inspekcja i obsługiwany podzbiór metadanych; procedura wyświetlania nie jest wykonywana. |
-| Wiele utworów | Działa jawne `rmt.subsong.lines`, wybór/default z `DEFSONG` i przypisany `TIME`. Bez mapy używana jest kolejność wejść strukturalnych, gdy ich liczba równa się `SONGS`; inna liczba pozostaje nieobsługiwana. Dalsza linia tego samego łańcucha, także linia pętli, nie jest dodatkowym wejściem. Ostatnia linia bez skoku jest wejściem; następny odczyt poza załadowanym segmentem jest błędem i nie zmienia stanu sekwencera. `TIME` może skończyć się wcześniej. Wejściem może być sama linia skoku; odtwarzanie idzie do celu, a numer zostaje przy tej linii. Drugi wstęp może wskoczyć w pętlę już objętą przez pierwszy utwór; linia pętli nie dostaje wtedy własnego numeru. Pusta pętla na początku nie jest wejściem, gdy później są brzmiące utwory. `atari8_rmt_default_line` na RMX1 zostaje przy linii 0; otwarcie bez mapy używa odzyskanego brzmiącego wejścia. Cicha linia, która skacze w już brzmiącą pętlę, zostaje wejściem. Nuta i głośność na różnych kanałach nie tworzą wejścia. Te same zdarzenia na jednym kanale, także w dwóch liniach, zostają wejściem. |
+| Wiele utworów | Działa jawne `rmt.subsong.lines`, wybór/default z `DEFSONG` i przypisany `TIME`. Bez mapy używana jest kolejność wejść strukturalnych, gdy ich liczba równa się `SONGS`; inna liczba pozostaje nieobsługiwana. Dalsza linia tego samego łańcucha, także linia pętli, nie jest dodatkowym wejściem. Ostatnia linia bez skoku jest wejściem; następny odczyt poza załadowanym segmentem jest błędem i nie zmienia stanu sekwencera. `TIME` może skończyć się wcześniej. Wejściem może być sama linia skoku; odtwarzanie idzie do celu, a numer zostaje przy tej linii. Drugi wstęp może wskoczyć w pętlę już objętą przez pierwszy utwór; linia pętli nie dostaje wtedy własnego numeru. Pusta pętla na początku nie jest wejściem, gdy później są brzmiące utwory. `atari8_rmt_default_line` na RMX1 zostaje przy linii 0; otwarcie bez mapy używa odzyskanego brzmiącego wejścia. Cicha linia, która skacze w już brzmiącą pętlę, zostaje wejściem. Nuta i głośność na różnych kanałach nie tworzą wejścia. Te same zdarzenia na jednym kanale, także w dwóch liniach, zostają wejściem. Dwa obiegi samego `$3d` o głośności zero nie są wejściami i nie zasłaniają późniejszych utworów. Bajt długości 0 oznacza 256 wierszy; obieg o głośności zero zostaje wtedy wejściem, a ta sama sekwencja o długości 1 go pomija. |
 | PLR/TUN | Rozpoznawanie segmentów; odtwarzanie odrzucane do czasu ustalenia ich binarnej semantyki. |
 | Pełny odbiór v2 | Nadal otwarty: szersze mapy/końce i niezależne PCM, w tym przyszłe zdefiniowane rozszerzenia. |
 
