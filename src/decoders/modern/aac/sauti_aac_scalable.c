@@ -14,6 +14,8 @@
  * the FSS transition. On stereo it is one layer, or layer 0 of an AAC-only
  * stereo stack: that layer's own mid/side, then LTP. The buffer is that
  * layer's time output, not the sum, and LTP is not used together with a core.
+ * Inverse TNS on an AAC-only mono or stereo stack uses the output layer's
+ * max_sfb (4.6.9.3). The LTP history keeps the first layer's max_sfb.
  * Short-window LTP (4.6.7.3) uses the same layer and the same buffer. The
  * 4-bit relative lag is an unsigned value minus 8. frameLengthFlag selects
  * the owned 960-line filterbank (eight windows of 120). Long-window LTP on
@@ -383,9 +385,11 @@ static int fill_extension(const uint8_t *au, size_t length, size_t *pos, unsigne
 }
 
 /* Output is the sum. The LTP buffer is the first layer alone (4.6.7.5).
+ * played carries the output layer's max_sfb so inverse TNS covers that
+ * spectrum (4.6.9.3). base keeps the first layer's max_sfb for the history.
  * Both filterbanks commit together, after each scaled sample is finite. */
-static int commit_mono(SautiAacScalableState *state, const SautiAacIcsInfo *ics,
-                       const SautiAacTnsData *tns, unsigned rate,
+static int commit_mono(SautiAacScalableState *state, const SautiAacIcsInfo *base,
+                       const SautiAacIcsInfo *played, const SautiAacTnsData *tns, unsigned rate,
                        const float sum[1024], const float layer0[1024],
                        float *pcm, SautiAacScalableReason *reason) {
     SautiAacLcSynthesis out = state->channel[0];
@@ -394,8 +398,8 @@ static int commit_mono(SautiAacScalableState *state, const SautiAacIcsInfo *ics,
     float hist_pcm[1024];
     float scaled[1024];
     const unsigned n = frame_n(rate);
-    if (!sauti_aac_lc_synthesis_spectral(&out, ics, tns, rate, sum, raw) ||
-        !sauti_aac_lc_synthesis_spectral(&hist, ics, tns, rate, layer0, hist_pcm))
+    if (!sauti_aac_lc_synthesis_spectral(&out, played, tns, rate, sum, raw) ||
+        !sauti_aac_lc_synthesis_spectral(&hist, base, tns, rate, layer0, hist_pcm))
         return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
     for (unsigned i = 0; i < n; i++) {
         float sample = ldexpf(raw[i], -16);
@@ -422,6 +426,7 @@ static int decode_mono_layers(SautiAacScalableState *state, const uint8_t *const
     float sum[1024];
     float layer0[1024];
     AacLtpShort ltp_short;
+    unsigned output_sfb = 0;
     size_t pos = 0;
     memset(&tns, 0, sizeof tns);
     memset(&ltp_short, 0, sizeof ltp_short);
@@ -477,9 +482,14 @@ static int decode_mono_layers(SautiAacScalableState *state, const uint8_t *const
                 return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
             memcpy(layer0, spec, sizeof layer0);
         }
+        output_sfb = ics.max_sfb;
         for (unsigned i = 0; i < 1024u; i++) sum[i] += spec[i];
     }
-    return commit_mono(state, &base, tns_on ? &tns : NULL, rate, sum, layer0, pcm, reason);
+    {
+        SautiAacIcsInfo played = base;
+        played.max_sfb = output_sfb;
+        return commit_mono(state, &base, &played, tns_on ? &tns : NULL, rate, sum, layer0, pcm, reason);
+    }
 }
 
 static int commit_pair(SautiAacScalableState *state, const SautiAacIcsInfo *base,
@@ -644,7 +654,11 @@ static int decode_stereo_layers(SautiAacScalableState *state, const uint8_t *con
                 if (!isfinite(ldexpf(hist_pcm[ch][i], -16)))
                     return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
         }
-        rc = commit_pair(state, &base, tns, tns_on, rate, ltp_on ? output : sum, pcm, reason);
+        {
+            SautiAacIcsInfo played = base;
+            played.max_sfb = last_ms;
+            rc = commit_pair(state, &played, tns, tns_on, rate, ltp_on ? output : sum, pcm, reason);
+        }
         if (rc != 1) return rc;
         for (unsigned ch = 0; ch < 2u; ch++) {
             slide_ltp(&state->ltp[ch], frame_n(rate), hist_pcm[ch], hist_state[ch].overlap);
