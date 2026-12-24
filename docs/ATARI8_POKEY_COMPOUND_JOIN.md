@@ -51,6 +51,14 @@ osobną kopią źródła, nie wersją produkcyjną. Kolejny krok to zachowanie
 fizycznego borrow i jego reload przy tym złożonym zapisie, z osobną
 kontrolą ostatnich zegarów impulsu oraz zapisów bez upływu zegara.
 
+**Czy to występuje w muzyce (2026-12-24).** Policzono zapisy AUDCTL
+w pierwszych 30 sekundach co dziesiątego pliku ASMA i co piątego modułu
+RMT: 941 utworów, 7,5 godziny, 30874 zmiany AUDCTL. Pary liczników łączy
+223 utwory, ale żaden nie zwalnia przy tym zegara niskiego kanału w tym samym
+zapisie. Luka pozostaje otwarta, lecz ma niski priorytet: prototyp nie jest
+pełny, a zmiana wspólnego POKEY mogłaby zepsuć przypadki, które występują.
+To próbka, nie dowód dla wszystkich utworów.
+
 2026-12-22. Zakończono odbiór i włączono wspólny etap: odbiornik
 idle-high, przełączanie liczników/filtrów oraz deterministyczny reset
 `Atari8Core`. Pełna bramka pięciu rodzin i świeże 1840 prób SDK przeszły.
