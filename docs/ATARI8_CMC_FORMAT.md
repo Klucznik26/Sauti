@@ -85,7 +85,7 @@ Liczby to kanały utworu 1–3; „4” oznacza dodatkowy głos pierwszego kana�
 ## Odmiana stereo
 Jeden wiersz listy ma sześć kolumn: trzy lewe jak wyżej (`$200`, `$255`, `$2AA`) i trzy prawe (`$300`, `$355`, `$3AA`). Wzorce zaczynają się od `$400`; reszta układu bez zmian. Polecenia stoją tylko w pierwszej kolumnie lewej, a `$FE` w dowolnej z sześciu oznacza pusty wiersz. Tempo i wiersz są wspólne. Każda strona ma własny układ POKEY, a o jego `AUDCTL` i przypisaniu kanałów decyduje pierwszy kanał tej strony.
 
-Odtwarzacz stereo zna dodatkowe polecenia. Bit 3 rozstrzyga: `$x8`–`$xF` to polecenia z tabeli wyżej, `$x0`–`$x7` to polecenia dodatkowe:
+Odtwarzacz stereo i jeden odtwarzacz mono („Prodigy”) znają dodatkowe polecenia. Bit 3 rozstrzyga: `$x8`–`$xF` to polecenia z tabeli wyżej, `$x0`–`$x7` to polecenia dodatkowe:
 
 | `a` | Działanie | Parametry |
 |---|---|---|
@@ -107,7 +107,7 @@ Głośność strony 15 niczego nie zmienia, 0 wycisza. Dla głośności strony `
 - 21 bajtów końca danych innych niż `$FF` oraz 378 adresów wzorców poza modułem (utwory wielokrotne albo resztki danych);
 - utwory odtwarzane dwa razy na klatkę (`FASTPLAY 156`);
 - `Lotus The Ultimate Challen`: odtwarzacz z prywatnym dodatkiem autora; gdy wszystkie sześć kanałów zacznie w jednym wierszu tę samą nutę tym samym instrumentem, utwór przechodzi do następnego wiersza listy. Sam moduł tego nie zdradza, więc dekoder tego nie obsłuży;
-- `Prodigy`: odtwarzacz mono z poleceniami dodatkowymi, jedyny taki w kolekcji.
+- `Prodigy`: odtwarzacz mono z poleceniami dodatkowymi, jedyny taki w kolekcji. Obsłużony 2026-12-24: moduł zdradza go bajtem polecenia z wyzerowanym bitem 3, którego nie ma w żadnym z pozostałych modułów mono; rejestry zgodne z oryginalnym odtwarzaczem przez 9000 klatek, czyli cały utwór z pętlą.
 
 ## Tablice częstotliwości: pochodzenie
 
@@ -140,9 +140,9 @@ klatek; w dziewiątym jest 178 klatek różnicy.
 ## Stan dekodera
 
 Kodek `atari-cmc-experimental` gra pliki CMC, CM3, CMS, CMR i DMC. Rejestry
-POKEY są zgodne z oryginalnym odtwarzaczem w 1750 z 1755 plików SAP typu C
+POKEY są zgodne z oryginalnym odtwarzaczem w 1751 z 1755 plików SAP typu C
 przez 3000 klatek z tablicami wbudowanymi. Wyjątki: Lotus (prywatny dodatek
-odtwarzacza), Prodigy (nie sprawdzany tą sondą) i trzy utwory, które czytają
+odtwarzacza) i trzy utwory, które czytają
 pamięć za tablicami.
 Jądra głosu, nuty, wiersza i miksowania są w asemblerze x86-64, z wersją
 przenośną w C i testem różnicowym.
@@ -157,8 +157,8 @@ Plik otwierany po nazwie nie potrzebuje opcji: kodeki `cmc`, `cm3`, `cms`,
 nie są stereo. `cmc.variant` ma pierwszeństwo przed rozszerzeniem. Rozpoznają
 też moduły, w których autor wpisał własny tekst w miejsce tytułu edytora
 (72 z 1474 w zbiorze); bez rozszerzenia takich plików nie da się rozpoznać.
-Otwiera się 1473 z 1474 modułów. Wyjątek, `0998`, jest pusty: jego pierwszy
-wiersz skacze przed początek listy (ASAP podaje mu czas 0).
+Otwierają się wszystkie 1474 moduły. Prodigy (`0998`) gra tu poprawnie, choć
+ASAP podaje jego modułowi czas 0, bo nie zna poleceń dodatkowych w mono.
 
 Otwarte: czas zapisów rejestrów wewnątrz klatki (dekoder zapisuje je
-jednocześnie) oraz odmiana Prodigy z poleceniami rozszerzonymi w mono.
+jednocześnie).

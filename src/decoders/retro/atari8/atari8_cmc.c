@@ -62,7 +62,7 @@ static OrderResult next_row(Atari8CmcPlayer *p)
         }
         for (unsigned i=0;i<channels;++i) p->voice[i].pattern=v[i];
         if (v[0]<0x80u || v[0]==0xffu) { p->row=(uint8_t)y; return ORDER_ROW; }
-        if (channels==6 && !(v[0]&8u)) {
+        if (!(v[0]&8u)) {                               /* the editors write $x8-$xF for plain commands, also in mono */
             if (extended(p,v[0],v[1],v[2])) return ORDER_PAUSE;
             if (p->broken) break;
             next=y+1u;

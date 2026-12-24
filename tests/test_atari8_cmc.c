@@ -74,6 +74,10 @@ static void stereo(void)
     fresh(); order(0,0,255,255); order(1,0x97,2,1); order(2,1,255,255); open_song(ATARI8_CMC_STEREO,0);
     ticks(128); ticks(3+50); CHECK(p.registers[0]==6 || p.row==1); ticks(1); CHECK(p.registers[0]==6);
     order(1,0xb7,1,255); open_song(ATARI8_CMC_STEREO,0); ticks(128); CHECK(!atari8_cmc_tick(&p) && p.broken);
+    /* A mono editor with the same commands (Prodigy); $xF stays a plain command. */
+    fresh(); order(0,0xa7,1,255); order(1,0x87,8,255); order(2,0,255,255); order(3,0x9f,2,255); open_song(ATARI8_CMC_MONO,0); ticks(1);
+    CHECK(p.twice==1 && p.level[0]==8 && p.level[1]==8 && p.row==2 && p.voice[0].step==2 && (p.registers[1]&15)==5);
+    order(0,0xaf,1,255); CHECK(atari8_cmc_open(&p,m,SIZE,BASE,ATARI8_CMC_MONO,0,&pitch)==ATARI8_CMC_OUT_OF_RANGE);
     puts("PASS: CMC stereo, side volume, double speed instruments and pause");
 }
 static void lengths(void)
