@@ -1,6 +1,6 @@
 # CMC (Chaos Music Composer): opis formatu i odtwarzania
 
-Stan: 2026-12-24. **Opis do napisania własnego dekodera; kodu jeszcze nie ma.** Powstał z analizy zachowania oryginalnego odtwarzacza „cmc player v 2.1” i 1755 utworów SAP `TYPE C`. Układ modułu sprawdzono na wszystkich. Zasady odtwarzania sprawdzono modelem napisanym z tego opisu: rejestry POKEY w kanałach słyszalnych zgadzają się z oryginalnym odtwarzaczem przez 1500 klatek (30 s) we **wszystkich 1668 utworach mono** ze standardowym odtwarzaczem. Na próbce 226 utworów porównanie trwało 14 000 klatek (4 min 40 s), też bez różnic. Stereo: 85 z 86 utworów, oba układy POKEY. Dwa wyjątki to `Lotus The Ultimate Challen` i `Prodigy`, opisane na końcu.
+Stan: 2026-12-24. **Dekoder jest gotowy, opis stanu na końcu.** Opis powstał z analizy zachowania oryginalnego odtwarzacza „cmc player v 2.1” i 1755 utworów SAP `TYPE C`. Układ modułu sprawdzono na wszystkich. Zasady odtwarzania sprawdzono modelem napisanym z tego opisu: rejestry POKEY w kanałach słyszalnych zgadzają się z oryginalnym odtwarzaczem przez 1500 klatek (30 s) we **wszystkich 1668 utworach mono** ze standardowym odtwarzaczem. Na próbce 226 utworów porównanie trwało 14 000 klatek (4 min 40 s), też bez różnic. Stereo: 85 z 86 utworów, oba układy POKEY. Dwa wyjątki to `Lotus The Ultimate Challen` i `Prodigy`, opisane na końcu.
 
 Zasady: żadnego kodu ASAP ani oryginalnego odtwarzacza w Sauti. ASAP i oryginał służą tylko jako zewnętrzny wzorzec wyniku. Tablice częstotliwości wymagają osobnego wpisu o pochodzeniu, zanim trafią do kodu.
 
@@ -150,7 +150,15 @@ przenośną w C i testem różnicowym.
 Opcje: `cmc.variant` (`auto`, `cmc`, `cm3`, `cms`, `cmr`, `dmc`),
 `cmc.subsong`, `cmc.loops`, `cmc.clock`, `cmc.fastplay` (linie między
 wywołaniami), `cmc.seek_limit_seconds`, `sample_rate`, `loop`. Z samych danych
-rozpoznawane jest tylko stereo; CM3, CMR i DMC trzeba wskazać opcją.
+rozpoznawane jest tylko stereo.
+
+Plik otwierany po nazwie nie potrzebuje opcji: kodeki `cmc`, `cm3`, `cms`,
+`cmr` i `dmc` biorą odmianę z rozszerzenia, a `.cmc` sprawdza jeszcze, czy dane
+nie są stereo. `cmc.variant` ma pierwszeństwo przed rozszerzeniem. Rozpoznają
+też moduły, w których autor wpisał własny tekst w miejsce tytułu edytora
+(72 z 1474 w zbiorze); bez rozszerzenia takich plików nie da się rozpoznać.
+Otwiera się 1473 z 1474 modułów. Wyjątek, `0998`, jest pusty: jego pierwszy
+wiersz skacze przed początek listy (ASAP podaje mu czas 0).
 
 Otwarte: czas zapisów rejestrów wewnątrz klatki (dekoder zapisuje je
 jednocześnie) oraz odmiana Prodigy z poleceniami rozszerzonymi w mono.

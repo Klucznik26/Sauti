@@ -273,8 +273,12 @@ extern const maktabasauti_codec_t maktabasauti_mpt_desc;           /* Explicit n
 extern const maktabasauti_codec_t maktabasauti_mpt_plain_desc,maktabasauti_mpd_plain_desc; /* Atari Music ProTracker files, no options needed. */
 extern const maktabasauti_codec_t maktabasauti_md1_plain_desc,maktabasauti_md2_plain_desc; /* The same with samples: only mpt.samples is needed. */
 extern const maktabasauti_codec_t maktabasauti_cmc_desc;           /* Atari Chaos Music Composer: CMC, CM3, CMS, CMR, DMC. */
+extern const maktabasauti_codec_t maktabasauti_cmc_plain_desc,maktabasauti_cm3_plain_desc,maktabasauti_cms_plain_desc,
+    maktabasauti_cmr_plain_desc,maktabasauti_dmc_plain_desc;       /* The same, by file extension. */
 static const maktabasauti_codec_t *const legacy_ptrs[] = {
     &maktabasauti_cmc_desc,
+    &maktabasauti_cmc_plain_desc, &maktabasauti_cm3_plain_desc, &maktabasauti_cms_plain_desc,
+    &maktabasauti_cmr_plain_desc, &maktabasauti_dmc_plain_desc,
     &maktabasauti_vgm_pokey_desc,
     &maktabasauti_mpt_desc,
     &maktabasauti_mpt_plain_desc,

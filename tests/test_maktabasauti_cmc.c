@@ -6,8 +6,11 @@
 #include <stdlib.h>
 #include <string.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
-extern const maktabasauti_codec_t maktabasauti_cmc_desc;
-static const maktabasauti_codec_t *const codec=&maktabasauti_cmc_desc;
+extern const maktabasauti_codec_t maktabasauti_cmc_desc,maktabasauti_cmc_plain_desc,maktabasauti_cm3_plain_desc,
+    maktabasauti_cms_plain_desc,maktabasauti_cmr_plain_desc,maktabasauti_dmc_plain_desc;
+static const maktabasauti_codec_t *codec=&maktabasauti_cmc_desc;
+static const maktabasauti_codec_t *const plain_codec[5]={&maktabasauti_cmc_plain_desc,&maktabasauti_cm3_plain_desc,
+    &maktabasauti_cms_plain_desc,&maktabasauti_cmr_plain_desc,&maktabasauti_dmc_plain_desc};
 enum { MODULE=0x600 };
 typedef struct {
     uint8_t data[MODULE+6]; size_t size; unsigned attempts,fail_on,allocs,frees;
@@ -87,10 +90,62 @@ static void playback(bool stereo)
     CHECK(codec->get_tag(state,"title",text,sizeof text,&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
     codec->close(state); CHECK(h.allocs==h.frees); free(all);
 }
-int main(void)
+/* A file opened by its extension plays exactly as with the variant option. */
+static void by_extension(bool long_seek)
+{
+    static const char *const kind[5]={"cmc","cm3","cms","cmr","dmc"};
+    for (unsigned i=0;i<5;++i) {
+        static int16_t pcm[2][2][2*24000]; char name[16]; bool stereo=i==2; maktabasauti_stream_info_t info[2]; size_t got;
+        snprintf(name,sizeof name,"Song.x.%c%c%c",kind[i][0]-32,kind[i][1]-32,kind[i][2]);
+        for (unsigned plain=0;plain<2;++plain) {
+            Host h; maktabasauti_host_t host; void *state; char text[8]; size_t needed; uint64_t actual;
+            fixture(&h,stereo); h.data[6+0x95]=0xa3;               /* bass notes differ in .cmr */
+            codec=plain ? plain_codec[i] : &maktabasauti_cmc_desc;
+            if (!plain) { h.key[0]="cmc.variant"; h.value[0]=kind[i]; }
+            CHECK(open_song(&h,&host,&info[plain],&state)==MAKTABASAUTI_OK);
+            CHECK(codec->read(state,pcm[plain],24000,&got)==MAKTABASAUTI_OK && got==24000);
+            CHECK(codec->get_tag(state,"cmc.variant",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,kind[i]));
+            CHECK(!plain || (!strcmp(info[1].codec_name,kind[i]) && codec->seek(state,1,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK));
+            codec->close(state); CHECK(h.allocs==h.frees);
+        }
+        CHECK(info[0].total_frames==info[1].total_frames && info[0].channels==info[1].channels);
+        CHECK(!memcmp(pcm[0],pcm[1],24000u*info[0].channels*2u));
+        if (i==3) {                                                /* and .cmr is not .cmc */
+            Host h; maktabasauti_host_t host; void *state; fixture(&h,false); h.data[6+0x95]=0xa3; codec=plain_codec[0];
+            CHECK(open_song(&h,&host,&info[0],&state)==MAKTABASAUTI_OK);
+            CHECK(codec->read(state,pcm[0],24000,&got)==MAKTABASAUTI_OK && memcmp(pcm[0],pcm[1],48000)); codec->close(state);
+        }
+        for (unsigned k=0;k<5;++k) {
+            Host h; fixture(&h,stereo);
+            CHECK(plain_codec[k]->probe(plain_codec[k],h.data,h.size,name)==(k==i ? 97 : 0));
+            CHECK(!plain_codec[k]->probe(plain_codec[k],h.data,h.size,NULL) && !plain_codec[k]->probe(plain_codec[k],h.data,h.size,"song.rmt"));
+            memset(h.data+6,'A',0x13);                             /* the author's own title */
+            CHECK(plain_codec[k]->probe(plain_codec[k],h.data,h.size,name)==(k==i ? 80 : 0));
+            CHECK(!maktabasauti_cmc_desc.probe(&maktabasauti_cmc_desc,h.data,h.size,name));
+            for (size_t size=0;size<6u+0x94u;++size) CHECK(!plain_codec[k]->probe(plain_codec[k],h.data,size,name));
+            h.data[1]=254; CHECK(!plain_codec[k]->probe(plain_codec[k],h.data,h.size,name)); h.data[1]=255;
+            h.data[6+0x54]=0x32; CHECK(!plain_codec[k]->probe(plain_codec[k],h.data,h.size,name));   /* no pattern inside */
+            h.data[6+0x54]=0x33; h.data[5]=0x32; CHECK(!plain_codec[k]->probe(plain_codec[k],h.data,h.size,name));
+        }
+    }
+    /* A stereo module named .cmc is recognized by its data. */
+    Host h; maktabasauti_host_t host; maktabasauti_stream_info_t info; void *state;
+    fixture(&h,true); codec=plain_codec[0]; CHECK(open_song(&h,&host,&info,&state)==MAKTABASAUTI_OK && info.channels==2); codec->close(state);
+    /* The option still wins over the extension; the plain codecs seek up to an hour. */
+    codec=plain_codec[4]; uint64_t half=frames_of(NULL,NULL,NULL,NULL); CHECK(frames_of("cmc.variant","cmc",NULL,NULL)/2==half);
+    uint64_t actual; fixture(&h,false); h.key[0]="loop"; h.value[0]="on"; h.key[1]="sample_rate"; h.value[1]="8000";
+    codec=plain_codec[0]; CHECK(open_song(&h,&host,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(codec->seek(state,3601u*8000u,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_E_OUT_OF_RANGE);
+    if (long_seek) CHECK(codec->seek(state,601u*8000u,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==601u*8000u);
+    codec->close(state);
+    codec=&maktabasauti_cmc_desc; puts("PASS: CMC codecs by file extension");
+}
+int main(int argc,char **argv)
 {
     Host h; maktabasauti_host_t host; maktabasauti_stream_info_t info; void *state; uint64_t plain; size_t got; int16_t pcm[256];
+    (void)argv;
     playback(false); playback(true); puts("PASS: CMC codec mono and stereo playback, seek and tags");
+    by_extension(argc>1);                       /* any argument: a slow seek past ten minutes, for an optimized build */
     plain=frames_of(NULL,NULL,NULL,NULL);
     CHECK(frames_of("cmc.loops","0",NULL,NULL)==64u*35568u*(uint64_t)48000/1773447u && frames_of("cmc.loops","3",NULL,NULL)>plain*19/10);
     CHECK(frames_of("cmc.subsong","1",NULL,NULL)<plain && !frames_of("loop","on",NULL,NULL));

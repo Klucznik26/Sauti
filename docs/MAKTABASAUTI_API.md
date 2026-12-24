@@ -440,6 +440,18 @@ a adresy rejestrów poza 0..15 są błędne. Bit 31 zegara pozostaje nieobsługi
 stan obu układów; seek/reset odtwarzają oba kanały i ustawienia pętli.
 Zapis wyłącznie do drugiego POKEY daje stereo z ciszą na lewym kanale.
 
+**CMC Chaos Music Composer.** Kodeki `cmc`, `cm3`, `cms`, `cmr` i `dmc`
+otwierają plik bez opcji: odmianę wybiera rozszerzenie, a dla `.cmc` stereo
+wykrywane jest z danych. Bez nazwy pliku moduł z tytułem edytora rozpoznaje
+`atari-cmc-experimental`, a odmianę CM3, CMR lub DMC podaje się wtedy opcją
+`cmc.variant`. Domyślnie: PAL, 48000 Hz, jedno przejście utworu, dokładne
+`total_frames`. Opcje: `cmc.variant=auto|cmc|cm3|cms|cmr|dmc`, `cmc.subsong`,
+`cmc.loops=0..1000`, `loop=on|off`, `cmc.clock=pal|ntsc`,
+`cmc.fastplay=20..1000` (linie między wywołaniami), `sample_rate`
+i `cmc.seek_limit_seconds` (3600, w `atari-cmc-experimental` 600). Tagi:
+`cmc.songs`, `cmc.subsong`, `cmc.calls`, `cmc.loop.calls`, `cmc.variant`.
+Format i zakres sprawdzenia: [ATARI8_CMC_FORMAT.md](ATARI8_CMC_FORMAT.md).
+
 **MPT/MPD Atari Music ProTracker bez opcji.** Kodeki `mpt` i `mpd` z domyślnego
 rejestru otwierają zwykły plik bez żadnych parametrów: adresy i wysokości
 dźwięków oryginalnego drivera MPT 2.4, PAL, nieliniowy mikser POKEY i koniec

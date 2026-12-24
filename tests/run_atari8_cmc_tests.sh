@@ -18,6 +18,11 @@ case "${PORTABLE:-0}:$(uname -m)" in
         "${NASM:-nasm}" -f elf64 "$native/sauti_cmc.asm" -o "$out/kernels.o"
         kernels="$kernels $out/kernels.o" ;;
 esac
+# A seek past ten minutes is too slow under the sanitizers.
+"$CC" -std=c99 -O2 -Iinclude tests/test_maktabasauti_cmc.c "$native/maktabasauti_cmc.c" "$native/atari8_cmc.c" "$native/atari8_cmc_pitch.c" \
+    "$native/atari8_core.c" "$native/atari8_pokey.c" "$native/atari8_pcm.c" src/portable/sauti_cmc_portable.c -lm -o "$out/codec-long"
+"$out/codec-long" long > "$out/codec-long.log" 2>&1 &
+long=$!
 for object in $kernels; do
     printf 'CMC kernels: %s\n' "${object##*/}"
     "$CC" $flags tests/test_atari8_cmc_kernels.c "$native/atari8_cmc.c" "$object" "$out/reference.o" -o "$out/kernels"
@@ -28,3 +33,5 @@ for object in $kernels; do
     "$out/engine"
     "$out/codec"
 done
+wait "$long" || { cat "$out/codec-long.log"; exit 1; }
+echo "PASS: CMC codec, seek past ten minutes"
