@@ -427,7 +427,40 @@ a adresy rejestrów poza 0..15 są błędne. Bit 31 zegara pozostaje nieobsługi
 stan obu układów; seek/reset odtwarzają oba kanały i ustawienia pętli.
 Zapis wyłącznie do drugiego POKEY daje stereo z ciszą na lewym kanale.
 
-**MPT/MPD Atari Music ProTracker (eksperymentalny).** Kodek
+**MPT/MPD Atari Music ProTracker bez opcji.** Kodeki `mpt` i `mpd` z domyślnego
+rejestru otwierają zwykły plik bez żadnych parametrów: adresy i wysokości
+dźwięków oryginalnego drivera MPT 2.4, PAL, nieliniowy mikser POKEY i koniec
+utworu na ścieżce 0. Dane modułu nie mówią, czy to MPT, czy MPD (podwójna
+prędkość PLAY), dlatego decyduje rozszerzenie pliku; bez niego wybierany jest
+`mpt`. Pliki `.md1` i `.md2` otwierają kodeki `md1` i `md2`, opisane niżej.
+
+Utwór zapętlony kończy się po jednym przejściu, czyli gdy ścieżka 0 wraca na
+już słyszaną pozycję, a `total_frames` podaje tę długość. `mpt.loops=1..1000`
+wybiera liczbę przejść, `loop=on` gra bez końca (długość nieznana; obu opcji
+nie można łączyć). Tag `mpt.loop.calls` podaje długość pętli w wywołaniach
+PLAY, a 0 oznacza utwór bez pętli. Opcje z tabeli poniżej działają także tutaj;
+inne są tylko wartości domyślne: `mpt.end=track0`, `mpt.call_limit=200000`
+i `mpt.seek_limit_seconds=3600`. Wskaźnik do instrumentu spoza pliku oznacza
+brak instrumentu, a błędem jest dopiero nuta, która go używa.
+
+**MD1/MD2, czyli MPT z próbkami.** Kodeki `md1` i `md2` rozpoznają plik po
+rozszerzeniu i nagłówku, a z opcji potrzebują tylko `mpt.samples`: ścieżki
+do banku próbek (UTF-8), który na dyskietce Atari jest osobnym plikiem
+`.d15` lub `.d8`. Biblioteka nie szuka go sama; bez tej opcji otwarcie zwraca
+`E_UNSUPPORTED_FEATURE` i wpis w logu. Rodzaj banku wynika z rozszerzenia,
+a przy innej nazwie podaje go `mpt.sample_format=d8|d15`. MD2 używa wyłącznie D8.
+
+Odtwarzanie zaczyna się pełnymi klatkami, tak jak w oryginalnym driverze,
+na PAL i z nieliniowym mikserem. Działają `sample_rate`, `mpt.clock`,
+`mpt.subsong`, `mpt.start_position`, `mpt.end`, `mpt.loops`, `loop=on`
+i `mpt.seek_limit_seconds`, z tym samym znaczeniem i wartościami domyślnymi
+co w `mpt`, oraz tagi `mpt.songs`, `mpt.subsong`, `mpt.start_position`
+i `mpt.loop.calls`. `total_frames` podaje dokładną długość. Biblioteka nie
+zawiera kodu drivera: tablice wysokości i głośności są liczone, a pozostałe
+bajty jego pamięci są zerami. Różnicę mógłby dać tylko moduł, który czyta
+próbki z pamięci samego drivera.
+
+**MPT/MPD z jawnym profilem (eksperymentalny).** Kodek
 `mpt-experimental` jest dostępny w domyślnym rejestrze. Wymaga jawnego
 `params.codec="mpt-experimental"` i opcji `mpt.profile=mpt24`,
 `mpt.variant=mpt|mpd`, `mpt.clock=pal|ntsc`; nie rozpoznaje automatycznie
@@ -481,8 +514,8 @@ końca odtwarzania i nie potwierdza dostępności wszystkich instrumentów.
 
 Wszystkie opcje liczbowe powyżej używają zapisu dziesiętnego. Profil `mpt24`
 zakłada niezmodyfikowany układ kodu; relokacja wymaga odpowiadających adresów.
-Tablice basu muszą odpowiadać rzeczywistemu driverowi. Sauti ich nie zgaduje
-ani nie dołącza. Pominięcie pary jest dozwolone dla utworów, które jej nie
+Tablice basu muszą odpowiadać rzeczywistemu driverowi. `mpt-experimental` ich
+nie zgaduje ani nie dołącza (kodeki `mpt` i `mpd` mają wysokości MPT 2.4). Pominięcie pary jest dozwolone dla utworów, które jej nie
 używają; pierwsze faktyczne użycie niedostępnego indeksu daje
 `E_UNSUPPORTED_FEATURE`, zachowując wydany poprawny prefiks PCM. Błąd pozostaje
 do resetu lub udanego seeku. `last_error` opisuje błąd; EOF nie jest błędem.

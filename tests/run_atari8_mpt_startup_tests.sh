@@ -29,11 +29,14 @@ for name in mpt mpt_sequence mpt_envelope mpt_instrument mpt_engine mpt_control_
     sources="$sources src/decoders/retro/atari8/atari8_$name.c"
 done
 sources="$sources src/decoders/retro/atari8/maktabasauti_md1.c src/decoders/retro/atari8/maktabasauti_md2.c"
+sources="$sources src/decoders/retro/atari8/atari8_mpt_standard.c src/decoders/retro/atari8/maktabasauti_mpt_samples.c"
 for name in mks_alloc mks_pcm mks_reader mks_io mks_core mks_nolegacy mks_registry mks_decoder; do
     sources="$sources src/maktabasauti/$name.c"
 done
 "$CC" $flags tests/test_atari8_mpt_startup.c $sources $objects -lm -o "$out/startup"
 "$out/startup"
+"$CC" $flags tests/test_maktabasauti_mpt_samples.c $sources $objects -lm -o "$out/samples"
+"$out/samples" "$out"
 reference=${MPT_STARTUP_REFERENCE_DIR:-${MPT_REFERENCE_DIR:-}}
 if [ -n "$reference" ]; then
     "$CC" $flags tests/probe_atari8_mpt_startup_reference.c $sources $objects \

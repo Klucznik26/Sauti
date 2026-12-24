@@ -46,6 +46,7 @@ Atari8MptResult atari8_mpt_player_open(Atari8MptPlayer *s,const Atari8MptPlayerC
 }
 static Atari8MptResult queue_next(Atari8MptPlayer *s)
 {
+    if(s->config.stop_calls&&s->engine.sequence.calls>=s->config.stop_calls){s->eof=true;return ATARI8_MPT_EOF;}
     Atari8MptEngine engine=s->engine;Atari8MptControlClock clock=s->clock;
     Atari8MptPcm audio=s->audio;Atari8MptPlayFrame frame;
     Atari8MptPlaySchedule schedule={s->next_entry,0,s->config.play_address,
@@ -121,10 +122,15 @@ Atari8MptResult atari8_mpt_player_length(const Atari8MptPlayerConfig *config,
     Atari8MptPlayer initial;
     Atari8MptResult r=atari8_mpt_player_open(&initial,config);
     if(r!=ATARI8_MPT_OK)return r;
-    Atari8MptControlCycle control;
-    r=atari8_mpt_analyze_control(config->module,config->start_position,config->end_policy,max_calls,&control);
-    if(r!=ATARI8_MPT_OK)return r;
-    if(control.loop_calls)return ATARI8_MPT_UNSUPPORTED;
+    Atari8MptControlCycle control={0};
+    bool cut=config->stop_calls!=0;
+    if(cut)control.end_calls=config->stop_calls;
+    else{
+        r=atari8_mpt_analyze_control(config->module,config->start_position,config->end_policy,max_calls,&control);
+        if(r!=ATARI8_MPT_OK)return r;
+        if(control.loop_calls)return ATARI8_MPT_UNSUPPORTED;
+    }
+    if(control.end_calls>max_calls)return ATARI8_MPT_LIMIT;
     if(control.end_calls>config->call_limit)return ATARI8_MPT_LIMIT;
     Atari8MptEngine engine=initial.engine;Atari8MptControlClock clock=initial.clock;
     Atari8MptRandomClock random=atari8_mpt_random_from_pokey(&initial.audio.core.pokey[0]);
@@ -134,6 +140,7 @@ Atari8MptResult atari8_mpt_player_length(const Atari8MptPlayerConfig *config,
             config->bass_low_address,config->bass_high_address,config->refresh};
         Atari8MptPlayFrame frame;
         r=atari8_mpt_play_time_step(&engine,&clock,&random,&cycle,&config->bass,&schedule,&frame);
+        if(cut&&r==ATARI8_MPT_EOF)break; /* the song has its own, earlier end */
         if(r!=ATARI8_MPT_OK)return r;
         if(!frame.frame.control.stopped){
             uint64_t duration=cycle-entry,slots=duration/initial.period+(duration%initial.period!=0);
@@ -145,8 +152,8 @@ Atari8MptResult atari8_mpt_player_length(const Atari8MptPlayerConfig *config,
     }
     /* Confirm a true zero-call EOF; LIMIT/corruption is never a length. */
     Atari8MptSequenceFrame unused;
-    if(atari8_mpt_sequence_step(&engine.sequence,&unused)!=ATARI8_MPT_EOF ||
-       engine.sequence.calls!=control.end_calls || engine.sequence.end_reason!=control.end_reason)
+    if(!cut&&(atari8_mpt_sequence_step(&engine.sequence,&unused)!=ATARI8_MPT_EOF ||
+       engine.sequence.calls!=control.end_calls || engine.sequence.end_reason!=control.end_reason))
         return ATARI8_MPT_BAD_FORMAT;
     uint64_t delta=cycle-origin,den=initial.audio.pcm.clock_units,units=initial.audio.pcm.cycle_units;
     uint64_t whole=delta/den,tail=((delta%den)*units+initial.audio.pcm.phase)/den;

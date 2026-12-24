@@ -2351,13 +2351,13 @@ $(LZSS_CUSTOM_ASM): src/decoders/retro/atari8/sauti_lzss_custom_match.asm src/po
 	$(call ASM_OBJ,$<)
 MKS_VGM_SRC := src/decoders/retro/atari8/atari8_vgm.c src/decoders/retro/atari8/atari8_vgz.c src/decoders/retro/atari8/maktabasauti_vgm_pokey.c
 MKS_LEGACY_SRC += $(MKS_VGM_SRC) $(LH5_SRC) $(YM_LHA_NATIVE_SRC)
-MKS_MPT_SRC := $(addprefix src/decoders/retro/atari8/,atari8_mpt.c atari8_mpt_sequence.c atari8_mpt_envelope.c atari8_mpt_instrument.c atari8_mpt_engine.c atari8_mpt_pcm.c atari8_mpt_init.c atari8_mpt_control_clock.c atari8_mpt_instrument_clock.c atari8_mpt_play_pcm.c atari8_mpt_player.c maktabasauti_mpt.c)
+MKS_MPT_SRC := $(addprefix src/decoders/retro/atari8/,atari8_mpt.c atari8_mpt_sequence.c atari8_mpt_envelope.c atari8_mpt_instrument.c atari8_mpt_engine.c atari8_mpt_pcm.c atari8_mpt_init.c atari8_mpt_control_clock.c atari8_mpt_instrument_clock.c atari8_mpt_play_pcm.c atari8_mpt_player.c atari8_mpt_standard.c maktabasauti_mpt.c)
 MKS_MD2_SRC := $(addprefix src/decoders/retro/atari8/,atari8_mpt_load.c atari8_mpt_resident.c atari8_mpt_md2_run.c atari8_mpt_md2_stream.c atari8_mpt_md2_resident.c atari8_mpt_md2_stack.c atari8_mpt_md2_memory.c atari8_mpt_md2_exec.c atari8_mpt_md2_play_pcm.c atari8_mpt_md2_pcm.c atari8_mpt_md2_player.c atari8_mpt_md2_control.c atari8_mpt_md2_sampler.c atari8_mpt_md2_melody.c atari8_mpt_md2_drum.c maktabasauti_md2.c)
 # Explicit-resource MD1 public API and native sampler gate; external oracle optional.
 .PHONY: test-atari8-md1
 test-atari8-md1:
 	PORTABLE="$(PORTABLE)" NASM="$(NASM)" sh tests/run_atari8_mpt_md1_exec_tests.sh
-MKS_MD1_SRC := $(addprefix src/decoders/retro/atari8/,atari8_mpt_md1.c atari8_mpt_md1_exec.c atari8_mpt_md1_run.c atari8_mpt_md1_player.c atari8_mpt_md1_play_pcm.c atari8_mpt_md1_stream.c atari8_mpt_md1_stack.c atari8_mpt_md1_resident.c maktabasauti_md1.c)
+MKS_MD1_SRC := $(addprefix src/decoders/retro/atari8/,atari8_mpt_md1.c atari8_mpt_md1_exec.c atari8_mpt_md1_run.c atari8_mpt_md1_player.c atari8_mpt_md1_play_pcm.c atari8_mpt_md1_stream.c atari8_mpt_md1_stack.c atari8_mpt_md1_resident.c maktabasauti_md1.c maktabasauti_mpt_samples.c)
 MKS_LEGACY_SRC += $(MKS_MPT_SRC) $(MKS_MD2_SRC) $(MKS_MD1_SRC)
 MKS_CMC_SRC := $(addprefix src/decoders/retro/atari8/,atari8_cmc.c atari8_cmc_pitch.c maktabasauti_cmc.c)
 MKS_LEGACY_SRC += $(MKS_CMC_SRC)

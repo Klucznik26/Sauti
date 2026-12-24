@@ -198,3 +198,34 @@ Atari8MptResult atari8_mpt_analyze_control(const Atari8Mpt *module,
     cycle.intro_calls=intro;cycle.loop_calls=period;
     *result=cycle;return ATARI8_MPT_OK;
 }
+Atari8MptResult atari8_mpt_song_pass(const Atari8Mpt *module,unsigned start,
+    Atari8MptEndPolicy policy,unsigned passes,uint64_t max_calls,Atari8MptSongPass *result)
+{
+    if(!result || !passes || !max_calls || max_calls>1000000u)return ATARI8_MPT_BAD_FORMAT;
+    Atari8MptSequence s;
+    Atari8MptResult r=atari8_mpt_sequence_open(&s,module,start,UINT64_MAX);
+    if(r!=ATARI8_MPT_OK)return r;
+    r=atari8_mpt_sequence_set_end_policy(&s,policy);
+    if(r!=ATARI8_MPT_OK)return r;
+    uint64_t heard[256]={0}; /* call of the first load of each position; calls start at 1 */
+    unsigned again=256;
+    Atari8MptSongPass found={0};
+    for(;;){
+        Atari8MptSequenceFrame frame;
+        r=atari8_mpt_sequence_step(&s,&frame);
+        if(r==ATARI8_MPT_EOF || (r==ATARI8_MPT_OK && frame.stopped)){
+            found.calls=s.calls;found.loop_calls=0;*result=found;return ATARI8_MPT_OK;
+        }
+        if(r!=ATARI8_MPT_OK){
+            if(!s.calls || s.row<module->pattern_rows || s.timer!=1 || r==ATARI8_MPT_LIMIT)return r;
+            found.calls=s.calls;found.loop_calls=0;found.cut=true;*result=found;return ATARI8_MPT_OK;
+        }
+        if(frame.pattern_started){
+            unsigned at=frame.channels[0].order_position;
+            if(again==256 && heard[at]){again=at;found.loop_calls=frame.call-heard[at];}
+            else if(!heard[at])heard[at]=frame.call;
+            if(at==again && !--passes){found.calls=frame.call-1;*result=found;return ATARI8_MPT_OK;}
+        }
+        if(s.calls>=max_calls)return ATARI8_MPT_LIMIT;
+    }
+}

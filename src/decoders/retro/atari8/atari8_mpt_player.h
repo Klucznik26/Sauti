@@ -5,6 +5,7 @@ typedef struct {
     const Atari8Mpt *module;
     Atari8MptBassTable bass;
     uint64_t call_limit;
+    uint64_t stop_calls; /* Nonzero: end cleanly after this many PLAY calls (a looped song). */
     uint32_t rate;
     unsigned start_position;
     uint16_t init_address,play_address,bass_low_address,bass_high_address;
@@ -45,7 +46,8 @@ Atari8MptResult atari8_mpt_player_reset(Atari8MptPlayer *s);
 Atari8MptResult atari8_mpt_player_seek(Atari8MptPlayer *s,uint64_t frame);
 /* Exact finite length from INIT phase and the full native PLAY scheduler,
  * without rendering song PCM. Bounded by max_calls (1..1000000); full
- * control cycles return UNSUPPORTED, never an invented audio-loop length.
+ * control cycles return UNSUPPORTED, never an invented audio-loop length,
+ * unless stop_calls says how many calls of the cycle are wanted.
  * STOP and the explicitly selected TRACK0 policy are distinct. Includes
  * skipped deadlines and STOP's RTS tail. No allocations or caller mutation;
  * errors leave frames unchanged. MPT/MPD only, like player_open. */

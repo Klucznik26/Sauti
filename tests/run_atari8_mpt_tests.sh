@@ -165,7 +165,7 @@ esac
     src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c \
     src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c \
     src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
-    tests/test_maktabasauti_mpt.c src/decoders/retro/atari8/maktabasauti_mpt.c src/decoders/retro/atari8/atari8_mpt_player.c src/decoders/retro/atari8/atari8_mpt.c \
+    tests/test_maktabasauti_mpt.c src/decoders/retro/atari8/maktabasauti_mpt.c src/decoders/retro/atari8/atari8_mpt_standard.c src/decoders/retro/atari8/atari8_mpt_player.c src/decoders/retro/atari8/atari8_mpt.c \
     src/decoders/retro/atari8/atari8_mpt_sequence.c src/decoders/retro/atari8/atari8_mpt_envelope.c \
     src/decoders/retro/atari8/atari8_mpt_instrument.c src/decoders/retro/atari8/atari8_mpt_engine.c \
     src/decoders/retro/atari8/atari8_mpt_play_pcm.c src/decoders/retro/atari8/atari8_mpt_control_clock.c \
@@ -434,7 +434,7 @@ if [ -n "$sequence_ref" ]; then
     "$CC" -Iinclude -Isrc/maktabasauti -std=c99 -pedantic -Wall -Wextra -Werror -O1 -g \
         -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie \
         tests/probe_atari8_mpt_sequence_reference.c \
-        src/decoders/retro/atari8/maktabasauti_mpt.c \
+        src/decoders/retro/atari8/maktabasauti_mpt.c src/decoders/retro/atari8/atari8_mpt_standard.c \
         src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c \
         src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c \
         src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \

@@ -84,4 +84,13 @@ typedef struct {
 Atari8MptResult atari8_mpt_analyze_control(const Atari8Mpt *module,
     unsigned start_position,Atari8MptEndPolicy policy,uint64_t max_calls,
     Atari8MptControlCycle *result);
+/* The listener's view of the same walk: how many PLAY calls until track 0
+ * loads an order position for the `passes`th time after it was first heard.
+ * A finite song gives its own end and loop_calls 0. Channel leftovers may
+ * differ between passes, so this is not a repeated-state claim. A later order
+ * entry the driver cannot play (a jump past the track, a reserved pattern)
+ * ends the song before that call and sets `cut`. */
+typedef struct { uint64_t calls,loop_calls; bool cut; } Atari8MptSongPass;
+Atari8MptResult atari8_mpt_song_pass(const Atari8Mpt *module,unsigned start_position,
+    Atari8MptEndPolicy policy,unsigned passes,uint64_t max_calls,Atari8MptSongPass *result);
 #endif

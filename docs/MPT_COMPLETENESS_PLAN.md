@@ -23,9 +23,9 @@ efektów, instrumentów, sterowania utworem ani gotowego odtwarzania PCM.
 
 | Wariant | Elementy zestawu | Warstwa danych i sterowania | Pozostała praca |
 | --- | --- | --- | --- |
-| MPT | `.mpt`, bez banku | Publiczny adapter z jawnym profilem: INIT/PLAY, własny RANDOM, PCM, reset, seek i jawny koniec | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
-| MPD / DoublePlay | `.mpd`, bez banku | Ten sam publiczny adapter; domyślny interwał 156 linii | Wykrywanie podutworów/pętli/długości i walidacja pełnych nagrań |
-| MD1 + D15 | `.md1` + `.d15` | Publiczny adapter z jawnym profilem i własnymi obrazami, reset/seek; pełny wykonawca samplera, własny RANDOM, WSYNC/refresh i PCM | Pozostałe RAM/I/O, standardowy dispatcher, podutwory i pełne nagrania szerszego korpusu |
+| MPT | `.mpt`, bez banku | Publiczny adapter z jawnym profilem: INIT/PLAY, własny RANDOM, PCM, reset, seek i jawny koniec | Zegar NTSC i niezależne nagrania; pliki otwierają się bez opcji (2026-12-24) |
+| MPD / DoublePlay | `.mpd`, bez banku | Ten sam publiczny adapter; domyślny interwał 156 linii | Zegar NTSC i niezależne nagrania; prawdziwe pliki `.mpd` (dotąd dane pochodne) |
+| MD1 + D15 | `.md1` + `.d15` | Publiczny adapter z jawnym profilem i własnymi obrazami, reset/seek; pełny wykonawca samplera, własny RANDOM, WSYNC/refresh i PCM | Zegar NTSC i niezależne nagrania; wystarcza ścieżka banku (2026-12-24) |
 | MD1 + D8 | `.md1` + `.d8` | Ten sam publiczny adapter; jawny wybór D8 i dwie instrukcje WSYNC na półbajt | Jak D15; zachowana oddzielna weryfikacja obu wariantów |
 | MD2 + D8 | `.md2` + `.d8` | Publiczny adapter z jawnym profilem/D8: wykonawca K2–K8, siatka PLAY, własna strona zerowa, stos i rezydentna pamięć, reset/seek, RANDOM/I/O i PCM; obie próbki oraz instrumenty 0/1 | Domyślny profil i pełny dispatcher, szerszy korpus i odkrywanie podutworów |
 | D8 / D15 | Składniki powyższych zestawów | Do 16 obszarów; MD1 odczytuje półbajty i wystawia poziomy/zapisy DAC | Czasowanie i miks całych utworów; ewentualny samodzielny odsłuch |
@@ -6456,3 +6456,48 @@ PCM obserwatora przechodzą. Sześć rzeczywistych wariantów zbyt wczesnego
 lub późnego końca odrzucono, w tym wczesne zakończenia wewnętrznie spójne
 z własnymi testami seek. To własne dane PAL/start0, bez rozszerzenia wyniku
 na wszystkie wejścia, początkowy STOP, TRACK0, NTSC lub niezależne PCM.
+
+
+## MPT/MPD otwierane bez opcji — 2026-12-24
+
+Kodeki `mpt` i `mpd` grają zwykły plik bez parametrów (opis w
+[MAKTABASAUTI_API.md](MAKTABASAUTI_API.md)). `mpt-experimental` pozostaje
+bez zmian. Nowe są: rozpoznawanie, wysokości nut basowych drivera MPT 2.4
+liczone w kodzie, mikser nieliniowy, liczenie przejść utworu
+(`atari8_mpt_song_pass`) oraz koniec po zadanej liczbie wywołań PLAY.
+
+Sprawdzenie na 457 modułach `.mpt` z archiwum SAP, wobec ASAP:
+
+- 454 mają tę samą liczbę podutworów i te same długości (do 25 ms);
+- `Igor_Side_A` i `Kaszel_1`: ASAP pomija przy liczeniu czasu skoki
+  w kanałach 2–4, a my liczymy je tak jak oryginalny driver;
+- `Mayhem_X`: my 147,6 s, ASAP 137,3 s. Dźwięk obu odtwarzaczy zgadza się
+  przez pierwsze 140 s, więc tempo jest dobre, a dalej jest cisza;
+- pierwsze 12 s każdego utworu: mediana korelacji widma 0,969, 5% najgorszych
+  poniżej 0,938, mediana głośności 0,947. Największe różnice głośności
+  sprawdzone w `Dimension_X` i `Druid` pochodzą z tonów 15–22 kHz, które nasz
+  filtr tłumi mocniej.
+
+To porównanie z ASAP, nie z nagraniem prawdziwego Atari. Zbiór nie zawiera
+plików `.mpd`, więc MPD sprawdzają testy i dane pochodne. NTSC wymaga
+`mpt.clock=ntsc`.
+
+
+## MD1/MD2 z samym bankiem próbek — 2026-12-24
+
+Kodeki `md1` i `md2` potrzebują tylko pliku i ścieżki banku (`mpt.samples`).
+Znika wymaganie obrazu pamięci oryginalnego drivera. Zastępują go liczby:
+wysokości nut basowych, skala głośności (16 prostych) i wysokości samplera,
+czyli częstotliwości 60 nut od C1 w Hz, zaokrąglone w dół. Wszystkie bajty
+tablic są równe oryginałowi z MPT 2.4. Adaptery `md1-experimental`
+i `md2-experimental` pozostają bez zmian.
+
+Sprawdzenie na 183 parach z archiwum SAP (153 MD1, 30 MD2), wobec ASAP:
+
+- 181 par ma tę samą liczbę podutworów i te same długości (do 25 ms);
+  pary 0087 i 0099 różnią się o 1,2 s i 5,1 s, a dźwięk zgadza się w nich
+  także za miejscem, w którym ASAP podaje koniec;
+- pierwsze 6 s: mediana korelacji widma w czterech częściach zbioru
+  0,970–0,982 dla MD1 i 0,992–0,996 dla MD2, głośność 0,934–0,947.
+
+To porównanie z ASAP, nie z nagraniem prawdziwego Atari.

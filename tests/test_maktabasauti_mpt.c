@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
-extern const maktabasauti_codec_t maktabasauti_mpt_desc;
+extern const maktabasauti_codec_t maktabasauti_mpt_desc,maktabasauti_mpt_plain_desc,maktabasauti_mpd_plain_desc;
 typedef struct {
     uint8_t bytes[4096];size_t size;
     maktabasauti_option_t options[12];size_t count;
@@ -279,12 +279,87 @@ static void subsongs(void)
     }
     puts("PASS: MPT/MPD subsong discovery, shared tails, stop and cycle guards, PCM, seek/reset/EOF");
 }
+static size_t read_all(const maktabasauti_codec_t *c,void *state,int16_t *out,size_t capacity)
+{
+    size_t total=0,n;maktabasauti_result_t r;
+    while((r=c->read(state,out+total,capacity-total>777?777:capacity-total,&n))==MAKTABASAUTI_OK&&n)total+=n;
+    CHECK(r==MAKTABASAUTI_EOF||(total==capacity&&r==MAKTABASAUTI_OK));return total;
+}
+/* Files opened by name alone: no options, a known length and a clean end. */
+static void plain_files(void)
+{
+    const maktabasauti_codec_t *mpt=&maktabasauti_mpt_plain_desc,*mpd=&maktabasauti_mpd_plain_desc;
+    Host h;fixture(&h);
+    CHECK(mpt->probe(mpt,h.bytes,h.size,"a.b/song.mpt")==90&&mpd->probe(mpd,h.bytes,h.size,"song.mpt")==0);
+    CHECK(mpd->probe(mpd,h.bytes,h.size,"SONG.MPD")==90&&mpt->probe(mpt,h.bytes,h.size,"SONG.MPD")==0);
+    CHECK(mpt->probe(mpt,h.bytes,h.size,NULL)==90&&mpt->probe(mpt,h.bytes,h.size,"mpt")==90&&mpt->probe(mpt,h.bytes,h.size,"song.mptx")==90);
+    CHECK(!mpt->probe(mpt,h.bytes,h.size,"song.md1")&&!mpt->probe(mpt,h.bytes,h.size,"song.md2")&&!mpd->probe(mpd,h.bytes,h.size,"song.md1"));
+    CHECK(!mpt->probe(mpt,h.bytes,0x1d1,NULL)&&!mpt->probe(mpt,NULL,0,NULL));
+    for(unsigned at=0;at<2;++at){fixture(&h);h.bytes[at?0x1c6:0x46]^=0x80;if(!at)h.bytes[0x47]^=0x80;CHECK(!mpt->probe(mpt,h.bytes,h.size,NULL));}
+
+    /* Same sound as an explicit player with the original pitch of note 1. */
+    for(unsigned variant=0;variant<2;++variant){
+        const maktabasauti_codec_t *c=variant?mpd:mpt;
+        fixture(&h);h.count=0;maktabasauti_host_t host=host_for(&h);maktabasauti_stream_info_t info;void *state;
+        Atari8Mpt module;CHECK(atari8_mpt_parse(h.bytes,h.size,variant?ATARI8_MPT_MPD:ATARI8_MPT_MPT,&module)==ATARI8_MPT_OK);
+        uint8_t low[256]={0},high[256]={0};low[1]=3570&255;high[1]=3570>>8;
+        Atari8MptPlayerConfig config={0};config.module=&module;config.bass=(Atari8MptBassTable){low,high,256};
+        config.call_limit=30000;config.rate=48000;config.dc_block=config.refresh=config.nonlinear=true;config.end_policy=ATARI8_MPT_END_TRACK0;
+        config.init_address=0xbcd;config.play_address=0x503;config.bass_low_address=0x9c6;config.bass_high_address=0xa05;
+        static Atari8MptPlayer ref;CHECK(atari8_mpt_player_open(&ref,&config)==ATARI8_MPT_OK);
+        size_t total=0,n;Atari8MptResult r;
+        do{int16_t pcm[257][2];r=atari8_mpt_player_read(&ref,pcm,257,&n);CHECK(total+n<=100000);
+            for(size_t i=0;i<n;++i)expected[total+i]=pcm[i][0];
+            total+=n;}while(r==ATARI8_MPT_OK);
+        CHECK(c->open(c,&host,NULL,&info,&state)==MAKTABASAUTI_OK&&info.sample_rate==48000&&info.total_frames==total);
+        CHECK(!strcmp(info.codec_name,variant?"mpd":"mpt"));
+        CHECK(read_all(c,state,actual,100000)==total&&!memcmp(actual,expected,total*sizeof *actual));
+        bool heard=false;for(size_t i=0;i<total;++i)heard|=actual[i]!=0;
+        CHECK(heard);c->close(state);CHECK(h.allocs==h.frees);
+    }
+
+    /* 0: jump back to entry 1; 1: jump past the track; 2: reserved pattern in a later voice; 3: the track just ends. */
+    uint64_t pass[4];
+    for(unsigned kind=0;kind<4;++kind){
+        uint64_t length[4]={0};
+        for(unsigned loops=1;loops<=3;++loops){
+            fixture(&h);char text[2]={(char)('0'+loops),0};
+            for(unsigned ch=0;ch<4;++ch){h.bytes[0x1d0+ch*8+6]=(uint8_t)ch;h.bytes[0x1d0+ch*8+7]=0;}
+            if(kind==2)h.bytes[0x1d0+2*8+6]=0x83;
+            else if(kind<2){h.bytes[0x1d0+6]=255;h.bytes[0x1d0+7]=kind?9:1;}
+            mpt_put16(h.bytes+6+2*5,0x1000); /* an unused instrument that was never saved */
+            h.options[0]=(maktabasauti_option_t){"mpt.loops",text};h.options[1]=(maktabasauti_option_t){"sample_rate","8000"};h.count=2;
+            maktabasauti_host_t host=host_for(&h);maktabasauti_stream_info_t info;void *state;
+            CHECK(mpt->open(mpt,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+            CHECK(info.total_frames!=MAKTABASAUTI_UNKNOWN_LENGTH&&info.total_frames<100000);
+            length[loops]=info.total_frames;CHECK(read_all(mpt,state,actual,100000)==length[loops]);
+            uint64_t at;CHECK(mpt->seek(state,100,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_OK&&at==100);
+            CHECK(read_all(mpt,state,expected,100000)==length[loops]-100&&!memcmp(expected,actual+100,(size_t)(length[loops]-100)*2));
+            char tag[24];size_t need;CHECK(mpt->get_tag(state,"mpt.loop.calls",tag,sizeof tag,&need)==MAKTABASAUTI_OK);
+            CHECK(!strcmp(tag,kind?"0":"4")); /* two patterns of one row, two calls each */
+            mpt->close(state);
+        }
+        pass[kind]=length[1];
+        if(kind){CHECK(length[1]&&length[1]==length[2]&&length[2]==length[3]);continue;}
+        CHECK(length[2]>length[1]&&length[3]-length[2]<=length[2]-length[1]+1&&length[3]-length[2]+1>=length[2]-length[1]);
+        h.options[0]=(maktabasauti_option_t){"loop","on"};maktabasauti_host_t host=host_for(&h);maktabasauti_stream_info_t info;void *state;
+        CHECK(mpt->open(mpt,&host,NULL,&info,&state)==MAKTABASAUTI_OK&&info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH);
+        CHECK(read_all(mpt,state,expected,50000)==50000&&!memcmp(expected,actual,(size_t)length[3]*2));mpt->close(state);
+        h.options[2]=(maktabasauti_option_t){"mpt.loops","2"};h.count=3;
+        CHECK(mpt->open(mpt,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT);
+        h.options[0].value="off";h.options[2].value="0";
+        CHECK(mpt->open(mpt,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT);
+    }
+    /* Three patterns of two calls each, whatever ends them; the fourth adds two calls. */
+    CHECK(pass[0]==pass[1]&&pass[1]==pass[2]&&pass[3]*3>=pass[0]*4-4&&pass[3]*3<=pass[0]*4+4);
+}
 int main(void)
 {
+    plain_files();
     subsongs();
     external_memory();
     const unsigned rates[]={8000,44100,192000};
     for(unsigned variant=0;variant<2;++variant)for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned i=0;i<3;++i)
         for(unsigned finite=0;finite<2;++finite)playback(variant,ntsc,rates[i],finite!=0);
-    failures();public_host();puts("PASS: native MPT/MPD adapter/host: owned module/profile, exact PCM/seek/reset/EOF, allocation failures, limits and sticky unsupported bass");return 0;
+    failures();public_host();puts("PASS: native MPT/MPD adapter/host: plain files, owned module/profile, exact PCM/seek/reset/EOF, allocation failures, limits and sticky unsupported bass");return 0;
 }
