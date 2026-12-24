@@ -1,4 +1,5 @@
 #include "atari8_rmt_player.h"
+#include "atari8_core_pcm.h"
 #include <string.h>
 
 static Atari8RmtResult load_row(Atari8RmtPlayer *next, bool had_event[8], bool had_note[8])
@@ -492,7 +493,8 @@ Atari8RmtResult atari8_rmt_player_control_cycle(const Atari8RmtPlayer *player,
     return ATARI8_RMT_OK;
 }
 
-static Atari8RmtResult player_cycle(Atari8RmtPlayer *player,
+/* One clock, or with `batch` all clocks up to a frame or register write. */
+static Atari8RmtResult player_cycle(Atari8RmtPlayer *player, bool batch,
                                      int16_t frame[2], bool *ready_out)
 {
     if (!player || !frame || !ready_out || !player->interval_cycles || !player->pcm.rate || player->register_only)
@@ -533,6 +535,14 @@ static Atari8RmtResult player_cycle(Atari8RmtPlayer *player,
                 ++player->pending_index;
             }
         }
+        else if (batch) {
+            /* Registers stay put to the end of the interval. */
+            player->remaining_cycles-=atari8_core_pcm_run(&player->core,&player->pcm,
+                player->remaining_cycles,1.0,frame,&ready);
+            if (ready) ++player->frames;
+            *ready_out=ready;
+            return ATARI8_RMT_OK;
+        }
         analog[0]=atari8_pcm_pokey_dac(&player->core.pokey[0]);
         analog[1]=player->core.stereo?atari8_pcm_pokey_dac(&player->core.pokey[1]):0;
         ready=atari8_pcm_feed_u16(&player->pcm,analog,frame);
@@ -547,7 +557,7 @@ static Atari8RmtResult player_cycle(Atari8RmtPlayer *player,
 Atari8RmtResult atari8_rmt_player_cycle(Atari8RmtPlayer *player,
                                          int16_t frame[2], bool *ready)
 {
-    return player_cycle(player,frame,ready);
+    return player_cycle(player,false,frame,ready);
 }
 
 Atari8RmtResult atari8_rmt_player_next(Atari8RmtPlayer *player,
@@ -555,7 +565,7 @@ Atari8RmtResult atari8_rmt_player_next(Atari8RmtPlayer *player,
 {
     bool ready=false;
     while (!ready) {
-        Atari8RmtResult r=player_cycle(player,frame,&ready);
+        Atari8RmtResult r=player_cycle(player,true,frame,&ready);
         if (r!=ATARI8_RMT_OK) return r;
     }
     return ATARI8_RMT_OK;

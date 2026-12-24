@@ -10,3 +10,6 @@ uint32_t sauti_pokey_receive_idle_step(uint32_t state,uint32_t flags)
 #include "../decoders/retro/atari8/atari8_pcm_fir_kernel.h"
 float sauti_pcm_fir(const float *samples,const float *coefficients)
 {return atari8_pcm_fir_c(samples,coefficients);}
+#include "../decoders/retro/atari8/atari8_pokey_quiet_kernel.h"
+uint32_t sauti_pokey_quiet(Atari8Pokey *p,uint32_t cycles)
+{return atari8_pokey_quiet_c(p,cycles);}

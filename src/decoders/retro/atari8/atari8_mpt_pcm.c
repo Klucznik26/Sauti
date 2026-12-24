@@ -1,4 +1,5 @@
 #include "atari8_mpt_pcm.h"
+#include "atari8_core_pcm.h"
 Atari8MptResult atari8_mpt_pcm_seed(Atari8MptPcm *s,const Atari8Core *core,
     const Atari8Pcm *pcm,uint64_t cycle,bool nonlinear)
 {
@@ -59,13 +60,19 @@ Atari8MptResult atari8_mpt_pcm_read(Atari8MptPcm *s,int16_t (*out)[2],
     if (!capacity) return ATARI8_MPT_OK;
     apply_events(s);
     while(s->cycle<s->end_cycle){
-        uint8_t level[2];int16_t frame[2];atari8_core_levels(&s->core,level);
+        int16_t frame[2];
         bool ready;
         if(s->nonlinear){
-            uint16_t analog[2]={atari8_pcm_pokey_dac(&s->core.pokey[0]),s->core.stereo?atari8_pcm_pokey_dac(&s->core.pokey[1]):0};
-            ready=atari8_pcm_feed_u16(&s->pcm,analog,frame);
-        }else ready=atari8_pcm_feed(&s->pcm,level,frame);
-        atari8_core_step(&s->core,1);++s->cycle;apply_events(s);
+            /* Up to the next register write; past events never remain. */
+            uint64_t left=s->end_cycle-s->cycle;
+            if(s->index<s->count && s->events[s->index].cycle-s->cycle<left)left=s->events[s->index].cycle-s->cycle;
+            s->cycle+=atari8_core_pcm_run(&s->core,&s->pcm,left>UINT32_MAX?UINT32_MAX:(uint32_t)left,1.0,frame,&ready);
+        }else{
+            uint8_t level[2];atari8_core_levels(&s->core,level);
+            ready=atari8_pcm_feed(&s->pcm,level,frame);
+            atari8_core_step(&s->core,1);++s->cycle;
+        }
+        apply_events(s);
         if(ready){
             out[*produced][0]=frame[0];out[*produced][1]=frame[1];++*produced;++s->position;
             /* Drain the fractional tail when this interval's final complete

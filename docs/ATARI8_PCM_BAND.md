@@ -38,3 +38,21 @@ z ASAP i nie należy jej naśladować.
 Porównanie przebiegów próbka po próbce nie jest miarą zgodności: faza każdego
 kanału zależy od chwili pierwszego zapisu i także na prawdziwym Atari jest
 przypadkowa. Dla pojedynczych głosów kształt fali zgadza się w 0,99–1,00.
+
+## Szybkość
+
+Większość taktów POKEY nic nie zmienia w dźwięku: liczniki tylko maleją, a
+generatory szumu się przesuwają. Takie takty wykonuje jednym ciągiem jądro
+`sauti_pokey_quiet` (asembler, z przenośnym bliźniakiem w C), a poziom trafia
+do przeliczania od razu na cały odcinek. Każdy takt, w którym coś się dzieje
+(koniec odliczania, filtr, zapis `STIMER`, odbiornik, zmiana `AUDCTL`), liczy
+nadal pełny model. Korzystają z tego CMC, RMT, SAP-R, LZSS, MPT i VGM. SAP
+z kodem 6502 i MD1 nadal idą takt po takcie, ale z tym samym jądrem.
+
+Dwa zmierzone moduły CMC, minuta dźwięku przy 48 kHz: 5,47 s → 0,72 s oraz
+5,19 s → 1,40 s, wynik bajt w bajt ten sam.
+
+Testy: `tests/test_atari8_pokey_quiet.c` porównuje cały stan układu z pełnym
+modelem i sprawdza, że każdy znacznik oczekującego zdarzenia blokuje skrót;
+`tests/test_atari8_core_pcm.c` porównuje próbki, chwile ramek i stan
+z renderowaniem takt po takcie. Oba są w `tests/run_atari8_pokey_dac_tests.sh`.

@@ -115,6 +115,8 @@ bool atari8_pokey_read(const Atari8Pokey *p, uint8_t reg, uint8_t *value);
  * next master clock. Reads and step(0) do not advance that boundary. */
 bool atari8_pokey_irq(const Atari8Pokey *p);
 void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles);
+/* Same result, slower: the reference for the quiet-clock kernel. */
+void atari8_pokey_step_full(Atari8Pokey *p, uint32_t cycles);
 /* Linear digital level 0..60, not PCM. */
 uint8_t atari8_pokey_level(const Atari8Pokey *p);
 #endif

@@ -80,13 +80,13 @@ void atari8_pcm_set_band_limited(Atari8Pcm *p, bool enabled)
 /* The same time units as below, with each frame split into eight. `phase`
  * keeps its meaning, because callers count frames from it.
  * `unit` converts a level to full scale 1. */
-static bool feed_band_limited(Atari8Pcm *p,const int32_t levels[2],double unit,double gain,int16_t frame[2])
+static bool feed_band_limited(Atari8Pcm *p,const int32_t levels[2],uint32_t cycles,double unit,double gain,int16_t frame[2])
 {
-    uint32_t left=p->cycle_units*ATARI8_PCM_OVERSAMPLE; bool ready=false;
-    p->phase+=p->cycle_units;
-    if (p->phase>=p->clock_units) p->phase-=p->clock_units;
+    uint64_t units=(uint64_t)p->cycle_units*cycles,left=units*ATARI8_PCM_OVERSAMPLE; bool ready=false;
+    units+=p->phase;
+    p->phase=(uint32_t)(units>=p->clock_units ? units-p->clock_units : units);
     for (;;) {
-        uint32_t room=p->clock_units-p->fine_phase,step=left<room ? left : room;
+        uint32_t room=p->clock_units-p->fine_phase,step=left<room ? (uint32_t)left : room;
         for (unsigned ch=0;ch<p->channels;++ch)
             p->area[ch]+=(uint64_t)((int64_t)levels[ch]*(int64_t)step);
         p->fine_phase+=step; left-=step;
@@ -124,7 +124,7 @@ static bool feed_scaled(Atari8Pcm *p, const uint16_t levels[2],
      * the frame boundary. */
     if (p->band_limited) {
         int32_t wide[2]={levels[0],p->channels==2u ? levels[1] : 0};
-        return feed_band_limited(p,wide,1.0/scale,gain,frame);
+        return feed_band_limited(p,wide,1u,1.0/scale,gain,frame);
     }
     uint32_t remaining = p->clock_units - p->phase;
     if (p->cycle_units < remaining) {
@@ -173,11 +173,25 @@ bool atari8_pcm_feed_u16_gain(Atari8Pcm *p, const uint16_t levels[2],
     double gain, int16_t frame[2])
 { return feed_scaled(p,levels,65535u,gain,frame); }
 
+uint32_t atari8_pcm_cycles_to_frame(const Atari8Pcm *p)
+{ return (uint32_t)(((uint64_t)(p->clock_units-p->phase)+p->cycle_units-1u)/p->cycle_units); }
+bool atari8_pcm_feed_u16_run(Atari8Pcm *p, const uint16_t levels[2],
+    uint32_t cycles, double gain, int16_t frame[2])
+{
+    if (p->band_limited) {
+        int32_t wide[2]={levels[0],p->channels==2u ? levels[1] : 0};
+        return feed_band_limited(p,wide,cycles,1.0/65535u,gain,frame);
+    }
+    bool ready=false;
+    while (cycles--) ready=feed_scaled(p,levels,65535u,gain,frame);
+    return ready;
+}
+
 /* Alternate signed input path. Legacy unsigned feeds retain their exact
  * integer arithmetic above. int32 level * uint32 clock fits signed 64 bits. */
 bool atari8_pcm_feed_s32(Atari8Pcm *p, const int32_t levels[2], int16_t frame[2])
 {
-    if (p->band_limited) return feed_band_limited(p,levels,1.0/65535.0,1.0,frame);
+    if (p->band_limited) return feed_band_limited(p,levels,1u,1.0/65535.0,1.0,frame);
     uint32_t remaining=p->clock_units-p->phase;
     if(p->cycle_units<remaining){
         for(unsigned ch=0;ch<p->channels;++ch)p->area[ch]=(uint64_t)(decode_signed_area(p->area[ch])+(int64_t)levels[ch]*p->cycle_units);

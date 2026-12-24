@@ -1,6 +1,7 @@
 #include "atari8_pokey.h"
 #include "atari8_pokey_clock_kernel.h"
 #include "atari8_pokey_receive_kernel.h"
+#include "atari8_pokey_quiet_kernel.h"
 static bool receive_held(const Atari8Pokey *p) {return (p->idle_receive_state&512u)!=0u;}
 #include <string.h>
 #include <stddef.h>
@@ -1681,7 +1682,8 @@ bool atari8_pokey_irq(const Atari8Pokey *p)
     return p->irq_pending != 0 || p->irq_hold;
 }
 
-void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
+/* Every clock through the complete model, without the quiet shortcut. */
+void atari8_pokey_step_full(Atari8Pokey *p, uint32_t cycles)
 {
     while (cycles--) {
         p->receive_timer4_pulse=false;
@@ -2278,6 +2280,14 @@ void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
                 }
             }
         }
+    }
+}
+
+void atari8_pokey_step(Atari8Pokey *p, uint32_t cycles)
+{
+    while (cycles) {
+        cycles-=atari8_pokey_quiet(p,cycles);
+        if (cycles) { atari8_pokey_step_full(p,1); --cycles; }
     }
 }
 

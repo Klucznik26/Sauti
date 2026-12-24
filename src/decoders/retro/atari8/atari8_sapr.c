@@ -1,5 +1,6 @@
 #include "atari8_sap_field.h"
 #include "atari8_sapr.h"
+#include "atari8_core_pcm.h"
 #include <string.h>
 
 static bool equal(const uint8_t *p, size_t n, const char *s)
@@ -213,18 +214,16 @@ Atari8SaprResult atari8_sapr_next(Atari8Sapr *s, int16_t frame[2])
             ++s->next_frame;
             s->remaining = s->info.cycles_per_frame;
         }
-        uint8_t level[2];
-        atari8_core_levels(&s->core, level);
         bool ready;
         if (s->nonlinear_mix) {
-            uint16_t analog[2]={atari8_pcm_pokey_dac(&s->core.pokey[0]),
-                                s->core.stereo?atari8_pcm_pokey_dac(&s->core.pokey[1]):0};
-            ready=atari8_pcm_feed_u16(&s->pcm,analog,frame);
+            s->remaining-=atari8_core_pcm_run(&s->core,&s->pcm,s->remaining,1.0,frame,&ready);
         } else {
+            uint8_t level[2];
+            atari8_core_levels(&s->core, level);
             ready=atari8_pcm_feed(&s->pcm,level,frame);
+            atari8_core_step(&s->core, 1);
+            --s->remaining;
         }
-        atari8_core_step(&s->core, 1);
-        --s->remaining;
         if (ready) {
             ++s->position;
             return ATARI8_SAPR_OK;

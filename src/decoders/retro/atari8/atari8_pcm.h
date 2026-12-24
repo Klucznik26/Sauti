@@ -62,6 +62,12 @@ bool atari8_pcm_feed_s32(Atari8Pcm *p, const int32_t levels[2], int16_t frame[2]
 bool atari8_pcm_feed_u16_gain(Atari8Pcm *p, const uint16_t levels[2],
     double gain, int16_t frame[2]);
 
+/* The same as `cycles` calls of feed_u16_gain with one level, at most up to
+ * the next frame: cycles must not exceed atari8_pcm_cycles_to_frame(). */
+uint32_t atari8_pcm_cycles_to_frame(const Atari8Pcm *p);
+bool atari8_pcm_feed_u16_run(Atari8Pcm *p, const uint16_t levels[2],
+    uint32_t cycles, double gain, int16_t frame[2]);
+
 /* Shared analog transfer table indexed by digital POKEY sum 0..60. */
 extern const uint16_t atari8_pokey_curve[61];
 

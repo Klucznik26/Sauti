@@ -2,7 +2,7 @@
 #include "maktabasauti/maktabasauti_codec.h"
 #include "atari8_cmc.h"
 #include "atari8_core.h"
-#include "atari8_pcm.h"
+#include "atari8_core_pcm.h"
 #include <string.h>
 
 typedef struct {
@@ -151,10 +151,7 @@ static void next_frame(CmcCodec *s,int16_t frame[2])
                 atari8_core_write(&n->core,(uint16_t)(0xd200u+16u*chip+i),n->player.registers[9u*chip+i]);
             n->left=s->interval;
         }
-        uint16_t analog[2]={atari8_pcm_pokey_dac(&n->core.pokey[0]),
-            s->channels==2 ? atari8_pcm_pokey_dac(&n->core.pokey[1]) : 0};
-        ready=atari8_pcm_feed_u16(&n->pcm,analog,frame);
-        atari8_core_step(&n->core,1); --n->left;
+        n->left-=atari8_core_pcm_run(&n->core,&n->pcm,n->left,1.0,frame,&ready);
     }
     ++n->position;
 }

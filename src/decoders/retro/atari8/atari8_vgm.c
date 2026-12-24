@@ -1,6 +1,7 @@
 /* VGM wire reference: vgmrips/vgmplay-legacy VGMPlay/vgmspec171.txt.
  * Independent implementation; common Sauti POKEY/PCM, no reference code. */
 #include "atari8_vgm.h"
+#include "atari8_core_pcm.h"
 #include <string.h>
 #include <math.h>
 
@@ -275,9 +276,9 @@ static Atari8VgmResult lane_next(Atari8Vgm *s,unsigned chip,int16_t *out)
             lane->ticks+=wait;
             lane->until=(lane->ticks*clock+44099u)/44100u;
         }
-        uint16_t analog[2]={atari8_pcm_pokey_dac(&s->core.pokey[chip]),0}; int16_t frame[2];
-        bool ready=atari8_pcm_feed_u16_gain(&lane->pcm,analog,s->lane_gain[chip],frame);
-        atari8_pokey_step(&s->core.pokey[chip],1); ++lane->cycle;
+        int16_t frame[2]; bool ready; uint64_t left=lane->until-lane->cycle;
+        lane->cycle+=atari8_pokey_pcm_run(&s->core.pokey[chip],NULL,&lane->pcm,
+            left>UINT32_MAX ? UINT32_MAX : (uint32_t)left,s->lane_gain[chip],frame,&ready);
         if (ready) { *out=frame[0]; return ATARI8_VGM_OK; }
     }
 }
@@ -316,9 +317,9 @@ Atari8VgmResult atari8_vgm_next(Atari8Vgm *s,int16_t out[2])
              * Carry the fraction implicitly so short waits cannot drift. */
             s->until=(s->ticks*s->info.clock_hz+44099u)/44100u;
         }
-        uint16_t analog[2]={atari8_pcm_pokey_dac(&s->core.pokey[0]),s->info.dual_pokey ? atari8_pcm_pokey_dac(&s->core.pokey[1]) : 0};
-        bool ready=atari8_pcm_feed_u16_gain(&s->pcm,analog,s->gain,out);
-        atari8_core_step(&s->core,1); ++s->cycle;
+        bool ready; uint64_t left=s->until-s->cycle;
+        s->cycle+=atari8_core_pcm_run(&s->core,&s->pcm,
+            left>UINT32_MAX ? UINT32_MAX : (uint32_t)left,s->gain,out,&ready);
         if (ready) { ++s->position; return ATARI8_VGM_OK; }
     }
 }

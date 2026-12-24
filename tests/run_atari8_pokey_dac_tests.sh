@@ -24,6 +24,13 @@ for backend in portable nasm; do
     "$CC" $flags -O2 -DSAUTI_POKEY_DAC_EXTERNAL tests/test_atari8_pcm_band.c \
         src/decoders/retro/atari8/atari8_pcm.c "$out/$backend/sauti_pokey_dac.o" -lm -o "$out/$backend/band"
     "$out/$backend/band"
+    "$CC" $flags -O2 -DSAUTI_POKEY_DAC_EXTERNAL tests/test_atari8_pokey_quiet.c \
+        src/decoders/retro/atari8/atari8_pokey.c "$out/$backend/sauti_pokey_dac.o" -o "$out/$backend/quiet"
+    "$out/$backend/quiet"
+    "$CC" $flags -O2 -DSAUTI_POKEY_DAC_EXTERNAL tests/test_atari8_core_pcm.c src/decoders/retro/atari8/atari8_core.c \
+        src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_pcm.c \
+        "$out/$backend/sauti_pokey_dac.o" -lm -o "$out/$backend/core-pcm"
+    "$out/$backend/core-pcm"
     "$CC" $flags tests/test_atari8_pokey_clock_kernel.c \
         "$out/$backend/sauti_pokey_dac.o" -o "$out/$backend/clock-kernel"
     "$out/$backend/clock-kernel"
