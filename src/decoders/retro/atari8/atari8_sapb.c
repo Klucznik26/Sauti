@@ -254,6 +254,7 @@ Atari8SapbResult atari8_sapb_open_model(Atari8Sapb *s, const uint8_t *data,
         s->machine.cpu.sp = 0xff;
         s->machine.cpu.p = ATARI8_CPU_U;
         s->next_deadline = 0;
+        atari8_pcm_set_band_limited(&s->machine.pcm,true);
         s->machine.sink = sink;
         s->machine.sink_context = context;
         return s->status = ATARI8_SAPB_OK;

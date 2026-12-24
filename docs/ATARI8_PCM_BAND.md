@@ -18,6 +18,13 @@ Włącza to `atari8_pcm_set_band_limited`. Zwykła średnia zostaje dla
 diagnostyki i dla testów, których wzorce PCM na niej powstały (MD2).
 Wyjście jest opóźnione o 16 próbek, liczba i chwile ramek bez zmian.
 
+Do 24.12.2026 pliki SAP typu D i S otwierały się inną ścieżką i filtra nie
+włączały (758 z 6337 plików ASMA). Ton poza słyszalnym pasmem odbijał się
+wtedy jako pisk, na przykład w `Amorada.sap` 12430 Hz przy 44,1 kHz. Teraz
+filtr mają wszystkie typy; pilnuje tego `test_ultrasonic`
+w `tests/test_atari8_sapb.c`: ton 32 kHz (`AUDF` 0) ma dać ciszę w typach
+B, D i S przy 44,1 i 48 kHz, a ton słyszalny ma być słyszany.
+
 ## Pomiar
 
 `tests/test_atari8_pcm_band.c`, 8–192 kHz: nierówność do 0,43 częstotliwości

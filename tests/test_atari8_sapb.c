@@ -1179,8 +1179,39 @@ static void test_stream_limits(void)
     atari8_sap_stream_close(s);
 }
 
+typedef struct { uint32_t skip,frames; double sum; } Loudness;
+static void loudness(void *context,const int16_t frame[2])
+{
+    Loudness *l=context;
+    if (l->frames++>=l->skip) l->sum+=(double)frame[0]*frame[0];
+}
+/* AUDF 0 is a tone near 32 kHz. Every player type has to filter it out
+ * instead of folding it back into the audible range. */
+static void test_ultrasonic(void)
+{
+    static const uint32_t rates[]={44100,48000};
+    for (unsigned c=0;c<12u;++c) {
+        char type="BDS"[c%3u]; uint32_t rate=rates[c/3u%2u]; bool audible=c>=6u;
+        uint8_t data[256];
+        int n=snprintf((char *)data,sizeof data,"SAP\r\nTYPE %c\r\nINIT 2000\r\n%s",type,type=='B' ? "PLAYER 200F\r\n" : "");
+        uint8_t code[]={
+            0xff,0xff,0x00,0x20,0x11,0x20,
+            0xa9,3,0x8d,0x0f,0xd2, 0xa9,0,0x8d,0x00,0xd2, 0xa9,0xaf,0x8d,0x01,0xd2,
+            0x4c,0x0f,0x20
+        };
+        if (audible) code[12]=71;
+        if (type=='B') code[21]=0x60;
+        memcpy(data+n,code,sizeof code);
+        Atari8Sapb s; Loudness l={rate/4u,0,0};
+        CHECK(atari8_sapb_open(&s,data,(size_t)n+sizeof code,-1,rate,loudness,&l)==ATARI8_SAPB_OK);
+        while (l.frames<rate/2u) CHECK(atari8_sapb_interval(&s)==ATARI8_SAPB_OK);
+        double power=l.sum/(l.frames-l.skip);
+        CHECK(audible ? power>1000.0*1000.0 : power<10.0*10.0);
+    }
+}
 int main(void)
 {
+    test_ultrasonic();
     test_preflight_clock();
     test_auto_mode();
     test_mode_cache();
