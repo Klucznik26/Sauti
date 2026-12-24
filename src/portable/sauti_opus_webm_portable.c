@@ -1050,7 +1050,7 @@ maktabasauti_result_t sauti_opus_webm_open_asm(const maktabasauti_codec_t *self,
             if (r == MAKTABASAUTI_E_WOULD_BLOCK) { sauti_opus_webm_free_all_asm(w); return r; }
             if (r != MAKTABASAUTI_OK && r != MAKTABASAUTI_EOF) { sauti_opus_webm_free_all_asm(w); return r; }
             if (w->have_track && w->pkt_n) break;
-            if (w->pull_eof) { sauti_opus_webm_free_all_asm(w); return oerr(w, MAKTABASAUTI_E_TRUNCATED, "brak sciezki A_OPUS"); }
+            if (w->pull_eof) { sauti_opus_webm_free_all_asm(w); return MAKTABASAUTI_E_TRUNCATED; }
         }
     } else {
         r = load_file(w, reader);

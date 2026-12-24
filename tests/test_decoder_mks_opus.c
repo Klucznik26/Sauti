@@ -88,6 +88,145 @@ static double max_diff(const float *a, const float *b, size_t n) {
     return m;
 }
 
+float sauti_opus_ogg_gain_of_asm(int32_t q);
+
+/* Header and R128 gains are signed Q7.8 values. Their sum spans twice
+ * the header range; attenuation must stay positive even at -256 dB. */
+static void check_gain_range(void) {
+    int q;
+    double worst = 0;
+    for (q = -65536; q <= 65534; q++) {
+        double want = pow(10.0, (double)q / 5120.0);
+        float got = sauti_opus_ogg_gain_of_asm(q);
+        double rel = fabs((double)got / want - 1.0);
+        if (!isfinite(got) || got <= 0.f) { worst = INFINITY; break; }
+        if (rel > worst) worst = rel;
+    }
+    printf("gain Q7.8 range: max relative error %.3g\n", worst);
+    CHECK(worst <= 1e-7);
+}
+
+static uint32_t page_crc(const uint8_t *p, size_t n) {
+    uint32_t crc = 0;
+    size_t i;
+    for (i = 0; i < n; i++) {
+        int b;
+        crc ^= (uint32_t)((i >= 22 && i < 26) ? 0 : p[i]) << 24;
+        for (b = 0; b < 8; b++)
+            crc = (crc << 1) ^ ((crc & 0x80000000u) ? 0x04c11db7u : 0);
+    }
+    return crc;
+}
+
+/* Apply extreme OpusHead gains to existing material in both containers.
+ * Check decode, seek and reset against the original PCM scaled in double. */
+static void check_header_gain(void) {
+    static const char *const paths[] = {
+        "tests/data/opus/celt_mo_20.opus", "tests/data/opus/celt_mo_20.webm"
+    };
+    static const int gains[] = {-32768, -24576, -1536, 0, 32767};
+    const maktabasauti_codec_t *codecs[] = {
+        &maktabasauti_opus_desc, &maktabasauti_opus_webm_desc
+    };
+    size_t rn = 0;
+    uint8_t *refb = load("tests/data/opus/celt_mo_20.f32", &rn);
+    unsigned c, g;
+    CHECK(refb && rn >= 960 * sizeof(float));
+    if (!refb || rn < 960 * sizeof(float)) { free(refb); return; }
+    for (c = 0; c < 2; c++) {
+        size_t fn = 0, head;
+        uint8_t *file = load(paths[c], &fn);
+        CHECK(file);
+        if (!file) continue;
+        for (head = 0; head + 19 <= fn; head++)
+            if (!memcmp(file + head, "OpusHead", 8)) break;
+        CHECK(head + 19 <= fn);
+        if (head + 19 > fn) { free(file); continue; }
+        for (g = 0; g < sizeof gains / sizeof gains[0]; g++) {
+            Mem mem = {0};
+            maktabasauti_host_t h;
+            maktabasauti_stream_info_t info;
+            void *st = NULL;
+            maktabasauti_result_t r;
+            double gain = pow(10.0, (double)gains[g] / 5120.0);
+            unsigned pass;
+            file[head + 16] = (uint8_t)gains[g];
+            file[head + 17] = (uint8_t)((uint16_t)gains[g] >> 8);
+            if (c == 0) {
+                size_t page_n = 27u + file[26], i;
+                uint32_t crc;
+                for (i = 0; i < file[26]; i++) page_n += file[27 + i];
+                CHECK(page_n <= fn);
+                if (page_n > fn) break;
+                crc = page_crc(file, page_n);
+                for (i = 0; i < 4; i++) file[22 + i] = (uint8_t)(crc >> (8 * i));
+            }
+            mem.p = file; mem.n = fn; mem.seekable = 1;
+            host_of(&h, &mem);
+            r = codecs[c]->open(codecs[c], &h, NULL, &info, &st);
+            CHECK(r == MAKTABASAUTI_OK && st);
+            if (r != MAKTABASAUTI_OK || !st) { CHECK(mem.live == 0); continue; }
+            CHECK(info.channels == 1 && info.sample_rate == 48000);
+            for (pass = 0; pass < 3; pass++) {
+                float pcm[960];
+                size_t got = 0, i;
+                double diff = 0;
+                if (pass == 1) {
+                    uint64_t actual = UINT64_MAX;
+                    CHECK(codecs[c]->seek(st, 0, 0, &actual) == MAKTABASAUTI_OK && actual == 0);
+                }
+                if (pass == 2) CHECK(codecs[c]->reset(st) == MAKTABASAUTI_OK);
+                r = codecs[c]->read(st, pcm, 960, &got);
+                CHECK(r == MAKTABASAUTI_OK && got == 960);
+                for (i = 0; i < got; i++) {
+                    double d = fabs((double)pcm[i] / gain - ((float *)refb)[i]);
+                    if (!isfinite(pcm[i])) diff = INFINITY;
+                    if (d > diff) diff = d;
+                }
+                CHECK(diff <= 2e-6);
+            }
+            codecs[c]->close(st);
+            CHECK(mem.live == 0 && mem.bad == 0);
+        }
+        free(file);
+    }
+    free(refb);
+    printf("Ogg/WebM header gain done\n");
+}
+
+/* Opening a live source that ends before its headers must release state
+ * without writing an error message through the released pointer. */
+static void check_live_header_eof(void) {
+    static const char *const paths[] = {
+        "tests/data/opus/celt_mo_20.opus", "tests/data/opus/celt_mo_20.webm"
+    };
+    const maktabasauti_codec_t *codecs[] = {
+        &maktabasauti_opus_desc, &maktabasauti_opus_webm_desc
+    };
+    unsigned c;
+    for (c = 0; c < 2; c++) {
+        size_t fn = 0, n;
+        uint8_t *file = load(paths[c], &fn);
+        CHECK(file && fn > 64);
+        if (!file || fn <= 64) { free(file); continue; }
+        for (n = 0; n <= 64; n++) {
+            Mem mem = {0};
+            maktabasauti_host_t h;
+            maktabasauti_stream_info_t info;
+            void *st = NULL;
+            maktabasauti_result_t r;
+            mem.p = file; mem.n = n; mem.chunk = 7;
+            host_of(&h, &mem);
+            r = codecs[c]->open(codecs[c], &h, NULL, &info, &st);
+            CHECK(r != MAKTABASAUTI_OK && st == NULL);
+            if (st) codecs[c]->close(st);
+            CHECK(mem.live == 0 && mem.bad == 0);
+        }
+        free(file);
+    }
+    printf("live header EOF done\n");
+}
+
 static const float k_dm[6][8][2] = {
     {{1.f,0.f},{0.7071067811865476f,0.7071067811865476f},{0.f,1.f},{0,0},{0,0},{0,0},{0,0},{0,0}},
     {{1.f,0.f},{0.f,1.f},{0.7071067811865476f,0.f},{0.f,0.7071067811865476f},{0,0},{0,0},{0,0},{0,0}},
@@ -1198,6 +1337,9 @@ int main(void) {
         {"r128_track", 1e-5}, {"r128_album", 1e-5}, {"r128_both", 1e-5}, {"r128_combo", 1e-5},
         {"real_st", 2e-6}, {"real_speech", 2e-6}};
     size_t i;
+    check_gain_range();
+    check_header_gain();
+    check_live_header_eof();
     check_ms_framing();
     check_stream("celt_mo_20", 2e-6);
     check_stream("silk_nb_mo_20", 1e-9);

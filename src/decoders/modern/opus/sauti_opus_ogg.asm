@@ -35,6 +35,7 @@ extern sauti_opus_decoder_reset_asm
 extern sauti_opus_decoder_decode_asm
 extern sauti_opus_decoder_decode_fec_asm
 extern sauti_opus_decoder_conceal_asm
+extern exp
 
 OGGS            equ 0x5367674F
 OPUSHEAD        equ 0x646165487375704F
@@ -410,21 +411,12 @@ sauti_opus_ogg_gain_of_asm:
     cvtsi2sd xmm0,edi
     divsd xmm0,[rel d5120]
     mulsd xmm0,[rel dln10]
-    movsd xmm1,[rel done]
-    movsd xmm2,[rel done]
-    mov eax,1
-.k:
-    cmp eax,40
-    jge .d
-    cvtsi2sd xmm3,eax
-    movsd xmm4,xmm0
-    divsd xmm4,xmm3
-    mulsd xmm1,xmm4
-    addsd xmm2,xmm1
-    inc eax
-    jmp .k
-.d:
-    cvtsd2ss xmm0,xmm2
+    ; Header + R128 spans -256 .. +256 dB. Avoid cancellation in the
+    ; truncated Taylor sum, especially for large negative gains.
+    sub rsp,8
+    call exp wrt ..plt
+    add rsp,8
+    cvtsd2ss xmm0,xmm0
     ret
 
 ; rdi=pcm rsi=n xmm0=gain

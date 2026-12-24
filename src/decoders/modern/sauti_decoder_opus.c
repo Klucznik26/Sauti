@@ -9,11 +9,17 @@
 extern const maktabasauti_codec_t maktabasauti_opus_desc;
 extern const maktabasauti_codec_t maktabasauti_opus_webm_desc;
 
+unsigned sauti_opus_player_channels(const void *state);
+uint64_t sauti_opus_player_length(const void *state);
+int sauti_opus_player_seek(void *state, uint64_t frame);
+
 typedef struct {
     maktabasauti_host_t host;
     const uint8_t *p;
     size_t n, pos;
     const maktabasauti_codec_t *codec;
+    unsigned channels;
+    unsigned link_channels;
     void *st;
 } OpusDec;
 
@@ -87,23 +93,49 @@ static void *opus_open(const uint8_t *p, size_t n, SautiPcmInfo *info) {
         free(s); return NULL;
     }
     info->sample_rate = si.sample_rate;
-    info->channels = si.channels;
+    s->link_channels = si.channels;
+    s->channels = s->codec == &maktabasauti_opus_desc ? sauti_opus_player_channels(s->st) : si.channels;
+    info->channels = s->channels;
     info->total_frames = si.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH ? 0u : si.total_frames;
+    if (s->codec == &maktabasauti_opus_desc) info->total_frames = sauti_opus_player_length(s->st);
     return s;
 }
 
 static size_t opus_read(void *ctx, float *out, size_t frames) {
-    OpusDec *s = ctx; size_t k = 0;
+    OpusDec *s = ctx; size_t done = 0;
     maktabasauti_result_t r;
     if (!s || !s->st || !out || !frames) return 0;
-    r = s->codec->read(s->st, out, frames, &k);
-    if (r == MAKTABASAUTI_OK || r == MAKTABASAUTI_E_FORMAT_CHANGED) return k;
-    return k;
+    for (;;) {
+        maktabasauti_stream_info_t next = {0};
+        size_t k = 0;
+        float *dst = out + done * s->channels;
+        r = s->codec->read(s->st, dst, frames - done, &k);
+        /* Expand backwards so unread mono samples survive the in-place copy. */
+        if (s->channels == 2 && s->link_channels == 1) {
+            for (size_t i = k; i > 0; i--) {
+                float sample = dst[i - 1];
+                dst[2*i - 2] = dst[2*i - 1] = sample;
+            }
+        }
+        done += k;
+        if (r == MAKTABASAUTI_OK && k && done < frames) continue;
+        if (r != MAKTABASAUTI_E_FORMAT_CHANGED) return done;
+        if (s->codec->get_info(s->st, &next) != MAKTABASAUTI_OK) return done;
+        s->link_channels = next.channels;
+        if (done == frames) return done;
+    }
 }
 
 static int opus_seek(void *ctx, uint64_t frame) {
     OpusDec *s = ctx; uint64_t actual = 0;
     if (!s || !s->st || !s->codec->seek) return 0;
+    if (s->codec == &maktabasauti_opus_desc) {
+        if (!sauti_opus_player_seek(s->st, frame)) return 0;
+        maktabasauti_stream_info_t current = {0};
+        if (s->codec->get_info(s->st, &current) != MAKTABASAUTI_OK) return 0;
+        s->link_channels = current.channels;
+        return 1;
+    }
     return s->codec->seek(s->st, frame, 0, &actual) == MAKTABASAUTI_OK;
 }
 

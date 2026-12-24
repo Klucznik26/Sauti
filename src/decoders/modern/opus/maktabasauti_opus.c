@@ -220,6 +220,43 @@ static maktabasauti_result_t MAKTABASAUTI_CALL opus_get_info(const void *state, 
     return sauti_opus_ogg_get_info_asm(state, info);
 }
 
+/* The player requests stereo downmix and keeps one width across links. */
+unsigned sauti_opus_player_channels(const void *state) {
+    const Opus *o = state;
+    for (int i = 0; i < o->nlinks; i++)
+        if (o->links[i].channels > 1) return 2;
+    return 1;
+}
+
+uint64_t sauti_opus_player_length(const void *state) {
+    const Opus *o = state;
+    uint64_t total = 0;
+    int count = o->nlinks;
+    for (int i = 0; i < count; i++) {
+        if (o->links[i].total > UINT64_MAX - total) return 0;
+        total += o->links[i].total;
+    }
+    return total;
+}
+
+maktabasauti_result_t sauti_opus_ogg_end_link_asm(Opus *o);
+
+int sauti_opus_player_seek(void *state, uint64_t frame) {
+    Opus *o = state;
+    int count = o->nlinks, index = 0;
+    uint64_t actual = 0;
+    while (index + 1 < count && frame >= o->links[index].total) {
+        frame -= o->links[index].total;
+        index++;
+    }
+    if (frame > o->links[index].total) return 0;
+    if (index < o->link && sauti_opus_ogg_reset_asm(o) != MAKTABASAUTI_OK) return 0;
+    while (o->link < index) {
+        if (sauti_opus_ogg_end_link_asm(o) != MAKTABASAUTI_E_FORMAT_CHANGED) return 0;
+    }
+    return sauti_opus_ogg_seek_asm(o, frame, 0, &actual) == MAKTABASAUTI_OK;
+}
+
 static void MAKTABASAUTI_CALL opus_close(void *state) {
     sauti_opus_ogg_close_asm(state);
 }

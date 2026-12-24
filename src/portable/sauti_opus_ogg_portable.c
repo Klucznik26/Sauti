@@ -113,15 +113,9 @@ int32_t sauti_opus_ogg_probe_asm(const uint8_t *prefix,size_t n){
 }
 
 float sauti_opus_ogg_gain_of_asm(int32_t q){
-    double g=1.0;
-    if(q){
-        double e=(double)q/5120.0*2.302585092994046;
-        double term=1.0,sum=1.0;
-        int k;
-        for(k=1;k<40;k++){term*=e/(double)k;sum+=term;}
-        g=sum;
-    }
-    return (float)g;
+    /* A Taylor sum around zero loses precision for negative header/R128
+     * gains and does not converge far enough over their combined range. */
+    return (float)exp((double)q/5120.0*2.302585092994046);
 }
 
 void sauti_opus_ogg_apply_gain_asm(float *pcm,size_t n,float gain){
@@ -1157,7 +1151,7 @@ maktabasauti_result_t sauti_opus_ogg_open_asm(const maktabasauti_codec_t *self,c
             if(r==MAKTABASAUTI_E_WOULD_BLOCK){sauti_opus_ogg_free_all_asm(o);return r;}
             if(r!=MAKTABASAUTI_OK&&r!=MAKTABASAUTI_EOF){sauti_opus_ogg_free_all_asm(o);return r;}
             if(o->nlinks>=1&&o->links[0].npkt>=2)break;
-            if(o->pull_eof){sauti_opus_ogg_free_all_asm(o);return oerr(o,MAKTABASAUTI_E_TRUNCATED,"brak naglowkow Opus");}
+            if(o->pull_eof){sauti_opus_ogg_free_all_asm(o);return MAKTABASAUTI_E_TRUNCATED;}
         }
     }else{
         r=sauti_opus_ogg_load_file_asm(o,reader);
