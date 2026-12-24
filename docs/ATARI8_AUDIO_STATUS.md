@@ -1,3 +1,9 @@
+2026-12-24: [porównanie z ASAP na całych zbiorach](ATARI8_ASAP_SPECTRUM.md).
+Rejestry POKEY z pierwszych 500 klatek są identyczne w 1755 z 1755 plików SAP
+typu C, 1529 z 1534 modułów RMT i 3798 z 3824 plików SAP typu B. Większe
+różnice typu B to głównie nuty losowane przez program. `Chromatics.sap`
+(PLAYER, który nie wraca) gra teraz do końca. Nagrań ze sprzętu nadal brak.
+
 2026-12-23: czas utworu RMT liczy `atari8_rmt_song_time`. Jeden takt prędkości
 to jedna klatka, 312 linii PAL. Szybszy engine skraca utwór tylko wtedy,
 gdy koniec wyznacza obwiednia. Na 1557 modułach korpusu milisekundy i

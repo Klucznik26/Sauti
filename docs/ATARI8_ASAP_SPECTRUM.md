@@ -1,0 +1,91 @@
+# Atari 8-bit: porównanie z ASAP na całych zbiorach
+
+Stan: 24.12.2026. ASAP to niezależny odtwarzacz muzyki Atari. Służy tu tylko
+jako punkt odniesienia; jego kodu Sauti nie zawiera. Zgodność z ASAP nie
+dowodzi zgodności z prawdziwym Atari, bo nagrań ze sprzętu nadal brakuje.
+
+## Czy nuty są te same
+
+Dźwięk zależy od tego, co program wpisze do rejestrów POKEY.
+`tests/probe_atari8_asap_registers.py` porównuje te wpisy na końcu każdej
+z pierwszych 500 klatek obrazu (10 s).
+
+| Zbiór | Pliki | Wszystkie klatki równe | Pozostałe |
+|---|---|---|---|
+| SAP C | 1755 | 1755 | 0 |
+| RMT | 1534 | 1529 | 4 inne, 1 nie otwiera się w ASAP |
+| SAP B | 3824 | 3798 | 8 z różnicą w 1–5 klatkach, 17 poniżej 99%, 1 nieporównany |
+
+**Typ C i RMT:** bez różnic. Cztery pliki RMT (`Turbo_Snail`, `Scorch`,
+`Toy_Swap`, `Time_Pilot`) wypadają źle tylko w narzędziu śledzącym, które
+nie dobiera odmiany modułu tak jak zwykłe otwarcie. Zagrane przez publiczne
+SDK mają widmo zgodne w 0,92–1,00.
+
+**Typ B, pliki poniżej 99% równych klatek i nieporównany `Chromatics`:**
+
+| Pliki | Przyczyna |
+|---|---|
+| `Unicum`, `Masters_of_Time`, `Hats`, `Pharaohs_Curse`, `BallSong_2`, `Lets_Frog_3D`, `Rainbow_Walker`, `Alternate_Reality_D_mus_1`, `X_Plorat` | program bierze wartości z generatora losowego POKEY (`$D20A`), więc każde uruchomienie gra trochę inaczej |
+| `Mental_Age_Demo` | rejestry zapisują przerwania zegara; wynik zależy od pojedynczych taktów |
+| `Decision_in_the_Desert` | niżej |
+| `Chromatics` | narzędzie śledzące używa modelu `standard`; zwykłe otwarcie gra poprawnie ([opis](ATARI8_SAP_FORMAT_DEFAULT.md)) |
+| `Crackmusic_Herbert_II`, `Piua_TarCZoWA`, `Sidewinder`, `Equinoxe_IV`, `Bionic_Commando_Stage_1`, `Frantic` | 6–18 pojedynczych klatek z 500, zwykle w równych odstępach; w pozostałych rejestry są równe. Wygląda to na moment pobrania stanu na granicy klatki, nie sprawdzono tego osobno |
+
+`Decision_in_the_Desert`: co 11. wywołanie procedury PLAYER trwa około 2,6
+klatki, bo wyciszanie dźwięku jest w niej zwykłą pętlą opóźniającą. ASAP
+przerywa ją na granicy klatki i zaczyna od nowa. Sauti pozwala jej się
+skończyć, więc słychać całe wyciszanie, ale utwór trwa dłużej. Bez nagrania
+ze sprzętu nie wiadomo, co jest bliższe oryginałowi.
+
+Typu D ta metoda nie obejmuje: programy zapisują tam rejestry przez całą
+klatkę, więc stan na jej końcu niczego nie rozstrzyga.
+
+## Czy brzmi podobnie
+
+`tests/probe_atari8_asap_spectrum.py` porównuje pierwsze 15 s przy 44,1 kHz:
+widmo w czasie, przebieg głośności co 20 ms i wysokość. Kanały stereo liczone
+są osobno i decyduje gorszy.
+
+| Zbiór | Porównane | Widmo, mediana | Widmo, najgorsze 5% | Głośność, mediana |
+|---|---|---|---|---|
+| SAP S | 7 z 7 | 0,994 | 0,993 | 0,995 |
+| SAP D | 751 z 751 | 0,986 | 0,945 | 0,992 |
+| SAP C | 1755 z 1755 | 0,977 | 0,948 | 0,993 |
+| SAP B | 3823 z 3824 | 0,977 | 0,932 | 0,990 |
+| RMT | 1533 z 1534 | 0,976 | 0,928 | 0,988 |
+| CMC | 1315 z 1316 | 0,974 | 0,941 | 0,988 |
+
+Nieporównane: `Alternate_Reality_City_Dan.sap` (cisza w obu programach),
+`Dimos_Quest_Ingame` (moduł RMT, którego ASAP nie otwiera) i moduł CMC
+utworu Prodigy (ASAP nie zna jego poleceń dodatkowych i milczy).
+
+Pliki o niskiej zgodności widma mają w większości identyczne rejestry.
+Najskrajniejszy przykład to `Panther`: widmo −0,05, a wszystkie klatki równe.
+Zwykle kilka głosów gra tam tę samą lub prawie tę samą nutę. Dudnienie zależy
+wtedy od ich wzajemnej fazy, przypadkowej także na prawdziwym Atari.
+Z 94 wskazanych plików SAP typu B i C (widmo poniżej 0,90 albo inna
+wysokość) 88 ma wszystkie klatki równe; pozostałe sześć jest w tabeli wyżej.
+
+Inną wysokość wskazano w 18 plikach. W pięciu sprawdzonych dłuższym odcinkiem
+(45 s: `Hugo_6`, `Stereo_Blaster_Pro_Demo_N` i trzy moduły CMC) różnica znika.
+W pozostałych z typu B i RMT rejestry są równe, poza losowanym
+`Pharaohs_Curse`.
+
+`Nexuss` (typ D) różni się naprawdę. Sauti liczy okres przerwania 392 takty
+(14 × 28), a ASAP zgłasza przerwania nawet co 103 takty, choć licznik zerowany
+w każdym z nich potrzebuje co najmniej 364. Sauti zostaje przy swoim.
+
+## Powtórzenie
+
+Zbiór ASMA, `asapconv` i `asapscan` pozostają poza repozytorium.
+
+```sh
+python3 tests/probe_atari8_asap_spectrum.py --player build/probe_maktabasauti_pcm \
+  --asapconv ASAPCONV PLIKI...
+python3 tests/probe_atari8_asap_registers.py --asapscan ASAPSCAN \
+  --sap-trace TRACE_SAPB --rmt-trace TRACE_RMT PLIKI...
+```
+
+`probe_maktabasauti_pcm` powstaje z `tests/probe_maktabasauti_pcm.c`
+i biblioteki, a narzędzia śledzące z `tests/trace_atari8_sapb.c`
+i `tests/trace_atari8_rmt_writes.c`.
