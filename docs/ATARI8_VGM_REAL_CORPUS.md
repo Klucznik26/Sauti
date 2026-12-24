@@ -213,7 +213,39 @@ i logi. Sterownik i końcowy weryfikator to odpowiednio
 `build/pokey-real-clock-audit/run-vgm-full.py` i `verify-vgm-full.py`.
 Obce źródła i muzyka pozostają poza Git; kod wykonania zakończył się 0.
 
-## Brzmienie i pozostałe ograniczenia
+## Brzmienie: porównanie tego, co słychać — 2026-12-24
+
+<span style="color: #006A4E;">Zgodność brzmienia z libvgm zaliczona</span>
+dla wszystkich 30 utworów, 42 przebiegi przy 44,1 kHz
+(`tests/probe_atari8_vgm_spectrum.py`):
+
+| Co porównano | Wynik | Próg |
+| --- | --- | --- |
+| Wysokość dźwięku, siatka 1/8 półtonu | 42 z 42 bez przesunięcia | każdy przebieg |
+| Widmo w czasie (do 17 kHz) | mediana 0,970, najsłabszy 0,900 | mediana 0,96, każdy 0,88 |
+| Przebieg głośności co 20 ms | mediana 0,980 | mediana 0,97 |
+
+Progi ustalono po obejrzeniu wyników, więc pilnują przyszłych zmian;
+nie są miarą zgodności ze sprzętem. Próba kontrolna: ten sam utwór
+podniesiony o pół tonu jest odrzucany.
+
+Surowe próbki nadal się różnią, z trzech znanych powodów:
+
+- **Głośność** (0,48–0,75 poziomu libvgm): Sauti odtwarza nieliniowy
+  przetwornik POKEY, rdzeń MAME w libvgm sumuje kanały liniowo.
+- **Najniższe częstotliwości**: Sauti usuwa składową stałą jak wyjście
+  komputera, libvgm ją zostawia. Mocno widać to tylko w utworze 024.
+- **Tony ultradźwiękowe** (AUDF 0, ok. 32 kHz): libvgm przenosi je do
+  pasma słyszalnego, Sauti odfiltrowuje. Stąd niska zgodność przebiegu
+  głośności w 027 (−0,25) i 028 (0,81).
+
+```sh
+python3 tests/probe_atari8_vgm_corpus.py manifest.json --probe PROBE \
+  --reference vgm2wav --out build/wyniki --rate 44100 --workers 4
+python3 tests/probe_atari8_vgm_spectrum.py build/wyniki
+```
+
+## Surowe próbki i pozostałe ograniczenia
 
 Zachowano surowe RMS i korelacje PCM względem libvgm, bez dopasowania
 fazy, polaryzacji, opóźnienia lub wzmocnienia. Korelacje wynoszą
