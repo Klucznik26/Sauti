@@ -3,7 +3,7 @@
 #include "test_maktabasauti_lzss_pokey.c"
 #undef main
 #include "../src/decoders/retro/atari8/atari8_sapr.h"
-extern const maktabasauti_codec_t maktabasauti_lzss_stream_desc;
+extern const maktabasauti_codec_t maktabasauti_lzss_stream_desc,maktabasauti_lz8_desc,maktabasauti_lz12_desc,maktabasauti_lz16_desc;
 #include "atari8_lzss_test_input.h"
 static void small_profiles(void)
 {
@@ -49,6 +49,69 @@ static void small_profiles(void)
         input.position=0;input.seekable=true;opts[4].value="off";input.base.fail_on=input.base.attempts+1;
         CHECK(codec->open(codec,&h,NULL,&info,&state)==MAKTABASAUTI_E_NO_MEMORY&&!state&&!input.position);
         CHECK(input.base.allocs==input.base.frees&&!input.maps);
+    }
+}
+static const maktabasauti_codec_t *const easy[]={&maktabasauti_lz8_desc,&maktabasauti_lz12_desc,&maktabasauti_lz16_desc};
+/* Opened by extension alone: the same sound as the explicit profile and a known length. */
+static void easy_match(const uint8_t *packed,size_t size,unsigned bits,bool legacy,const char *rate,int16_t *expected,int16_t *actual,size_t room)
+{
+    const maktabasauti_codec_t *c=easy[bits/4u-2u],*old=&maktabasauti_lzss_stream_desc;
+    maktabasauti_option_t opts[]={{"lzss.profile",bits==8?"lzss8":bits==12?"lzss12":"lzss16"},{"lzss.clock","pal"},{"lzss.version",legacy?"legacy":"current"},{"lzss.frame_limit","1000000"},{"sample_rate",rate}};
+    Input input={0};input.base.data=packed;input.base.size=size;input.base.options=opts;input.base.count=5;input.available=size;input.chunk=4096;input.eof=true;input.seekable=true;
+    maktabasauti_host_t h=stream_host(&input);maktabasauti_stream_info_t info;void *state=NULL;
+    CHECK(old->open(old,&h,NULL,&info,&state)==MAKTABASAUTI_OK);size_t total=drain(old,state,expected,room);old->close(state);CHECK(total&&total<room);
+    char name[32];snprintf(name,sizeof name,"dir.x/SONG.LZ%u",bits);
+    for(unsigned i=0;i<3;++i)CHECK(easy[i]->probe(easy[i],packed,size<16384?size:16384,name)==(easy[i]==c?80:0));
+    CHECK(!c->probe(c,packed,size,NULL)&&!c->probe(c,packed,size,"song.lzss")&&!c->probe(c,packed,0,name));
+    input.position=0;input.base.options=opts+4;input.base.count=1;
+    CHECK(c->open(c,&h,NULL,&info,&state)==MAKTABASAUTI_OK&&info.total_frames==total&&info.sample_rate==(unsigned)atoi(rate)&&!strcmp(info.codec_name,c->name));
+    CHECK(drain(c,state,actual,room)==total&&!memcmp(actual,expected,total*sizeof *actual));
+    uint64_t at;size_t n;CHECK(c->seek(state,total/2u,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_OK&&c->read(state,actual,37,&n)==MAKTABASAUTI_OK&&!memcmp(actual,expected+total/2u,n*sizeof *actual));
+    c->close(state);
+    input.position=0;input.base.options=(maktabasauti_option_t[]){{"loop","on"},{"sample_rate",rate}};input.base.count=2;
+    CHECK(c->open(c,&h,NULL,&info,&state)==MAKTABASAUTI_OK&&info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH);
+    CHECK(c->seek(state,total,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_OK&&c->read(state,actual,37,&n)==MAKTABASAUTI_OK&&!memcmp(actual,expected,n*sizeof *actual));
+    c->close(state);CHECK(input.base.allocs==input.base.frees&&!input.maps);
+}
+/* Literals only, so all three profiles read it alike. */
+static size_t literals(uint8_t *packed,unsigned count,bool legacy)
+{
+    size_t size=1,flag=0;unsigned bit=0;packed[0]=0;
+    for(unsigned n=0;n<count;++n)for(int r=8;r>=0;--r){
+        uint8_t value=r==8?0:r&1?(uint8_t)(0xa0u|((n+(unsigned)r)&15u)):(uint8_t)(n*7u+(unsigned)r);
+        if(n||legacy){if(!bit){flag=size++;packed[flag]=0;}packed[flag]|=(uint8_t)(1u<<bit);bit=(bit+1u)&7u;}
+        packed[size++]=value;
+    }
+    return size;
+}
+static void easy_files(void)
+{
+    /* More than the 30000 frames that the explicit codec allows by default. */
+    static uint8_t long_song[320000];Input big={0};big.base.data=long_song;big.base.size=big.available=literals(long_song,30001,false);
+    big.base.options=(maktabasauti_option_t[]){{"sample_rate","8000"},{"lzss.fastplay","1"}};big.base.count=2;big.chunk=4096;big.eof=big.seekable=true;
+    maktabasauti_host_t host=stream_host(&big);maktabasauti_stream_info_t length;void *song=NULL;
+    CHECK(easy[2]->open(easy[2],&host,NULL,&length,&song)==MAKTABASAUTI_OK&&length.total_frames==(uint64_t)30001*114*8000/1773447);
+    easy[2]->close(song);
+    static int16_t expected[65536],actual[65536];
+    for(unsigned bits=8;bits<=16;bits+=4)for(unsigned legacy=0;legacy<2;++legacy){
+        uint8_t packed[700];size_t size=literals(packed,60,legacy!=0);
+        easy_match(packed,size,bits,legacy!=0,"8000",expected,actual,65536);
+        /* Cut short, neither format reaches its end. Without seeking the length stays unknown. */
+        const maktabasauti_codec_t *c=easy[bits/4u-2u];Input input={0};input.base.data=packed;input.base.size=input.available=5;input.chunk=64;input.eof=input.seekable=true;
+        maktabasauti_host_t h=stream_host(&input);maktabasauti_stream_info_t info;void *state=NULL;
+        CHECK(!c->probe(c,packed,5,c->name)&&c->open(c,&h,NULL,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA&&!state&&input.base.allocs==input.base.frees);
+        maktabasauti_option_t opts[]={{"sample_rate","8000"},{"lzss.version",legacy?"legacy":"current"}};
+        input.base.size=input.available=size;input.position=0;input.base.options=opts;input.base.count=2;
+        CHECK(c->open(c,&h,NULL,&info,&state)==MAKTABASAUTI_OK&&info.total_frames==drain(c,state,actual,65536));c->close(state);
+        opts[1].value=legacy?"current":"legacy";input.position=0;
+        CHECK(c->open(c,&h,NULL,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA);
+        if(legacy)continue;
+        /* Repeats are packed differently in each profile. */
+        uint8_t repeats[14];size_t repeat_size=profile_fixture(repeats,bits,false);
+        CHECK(c->probe(c,repeats,repeat_size,c->name)==80);
+        input.position=0;input.seekable=false;input.base.count=1;
+        CHECK(c->open(c,&h,NULL,&info,&state)==MAKTABASAUTI_OK&&info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH&&drain(c,state,actual,65536)&&!memcmp(actual,expected,2000));
+        c->close(state);
     }
 }
 static size_t literal_stream(uint8_t *packed,uint8_t *sap,unsigned count)
@@ -188,6 +251,8 @@ static void external_pcm(const char *packed_path,const char *raw_path,unsigned b
 }
 int main(int argc,char **argv)
 {
+    if(argc==4){size_t size;uint8_t *packed=external_file(argv[1],&size);int16_t *room=malloc(sizeof *room*120000000u);CHECK(room);
+        easy_match(packed,size,(unsigned)atoi(argv[2]),!strcmp(argv[3],"legacy"),"8000",room,room+60000000,60000000);free(room);free(packed);puts("PASS: plain LZSS file");return 0;}
     if(argc==5){external_pcm(argv[1],argv[2],(unsigned)atoi(argv[3]),!strcmp(argv[4],"legacy"));return 0;}
-    CHECK(argc==1);small_profiles();incremental_and_failures();stream_public_host();puts("PASS: public streaming LZSS profiles/current/legacy, unknown nonseekable input, loop/seek/reset and bounded storage");return 0;
+    CHECK(argc==1);small_profiles();easy_files();incremental_and_failures();stream_public_host();puts("PASS: public streaming LZSS profiles/current/legacy, unknown nonseekable input, loop/seek/reset and bounded storage");return 0;
 }

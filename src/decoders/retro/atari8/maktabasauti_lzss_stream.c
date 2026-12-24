@@ -62,20 +62,65 @@ static maktabasauti_result_t rewind_source(const Stream *s,uint64_t position)
     int64_t n=s->host->seek(s->host->user,s->reader,(int64_t)position,0);
     return n==(int64_t)position?MAKTABASAUTI_OK:n<0&&n>=MAKTABASAUTI_E_FORMAT_CHANGED?(maktabasauti_result_t)n:MAKTABASAUTI_E_IO;
 }
+/* The stream has no signature. The players that come with the compressor name
+ * their input .lz8, .lz12 and .lz16, and that is the only trace of a profile. */
+static bool plain(const maktabasauti_codec_t *self){return self->name[0]=='l'&&self->name[1]=='z'&&self->name[2]!='s';}
+typedef struct {const uint8_t *data;size_t size;} Prefix;
+static int64_t read_prefix(void *context,uint8_t *data,size_t capacity)
+{
+    Prefix *p=context;size_t n=p->size<capacity?p->size:capacity;
+    memcpy(data,p->data,n);p->data+=n;p->size-=n;return (int64_t)n;
+}
+static int32_t MAKTABASAUTI_CALL probe_plain(const maktabasauti_codec_t *self,const uint8_t *data,size_t size,const char *hint)
+{
+    const char *dot=hint?strrchr(hint,'.'):NULL;
+    if(!hint||!data||!word(dot?dot+1:hint,self->name))return 0;
+    /* A long file is cut anywhere, so only the frames well inside are judged. */
+    unsigned bits=self->name[2]=='8'?8u:self->name[3]=='2'?12u:16u;
+    for(unsigned legacy=0;legacy<2;++legacy){
+        Prefix prefix={data,size};Atari8LzssPull pull;uint8_t values[9];Atari8LzssPullResult r=ATARI8_LZSS_PULL_BAD_FORMAT;
+        if(atari8_lzss_pull_open(&pull,1000000u,8u*1024u*1024u,bits,legacy!=0,0)==ATARI8_LZSS_PULL_OK)
+            do r=atari8_lzss_pull_next(&pull,read_prefix,&prefix,values);while(r==ATARI8_LZSS_PULL_OK);
+        if(r==ATARI8_LZSS_PULL_EOF||(r==ATARI8_LZSS_PULL_BAD_FORMAT&&size>=16384u&&!prefix.size))return 80;
+    }
+    return 0;
+}
+/* Counts the frames of a plain file. Read in the wrong format, a real file
+ * fails within a frame or two, which tells the two formats apart. */
+static maktabasauti_result_t measure(Stream *s,bool known)
+{
+    maktabasauti_result_t r=MAKTABASAUTI_E_CORRUPT_DATA;
+    for(unsigned attempt=0;attempt<(known?1u:2u);++attempt){
+        unsigned frames=0;uint8_t values[9];
+        if(!known)s->legacy=attempt!=0;
+        s->expected=0;
+        r=rewind_source(s,0);if(r==MAKTABASAUTI_OK)r=initialize(s,&s->play);
+        while(r==MAKTABASAUTI_OK){r=registers(s,&s->play,values);if(r==MAKTABASAUTI_OK)++frames;}
+        if(r==MAKTABASAUTI_EOF&&frames){s->expected=frames;return rewind_source(s,0);}
+        if(r!=MAKTABASAUTI_EOF&&r!=MAKTABASAUTI_E_CORRUPT_DATA)return r;
+    }
+    return MAKTABASAUTI_E_CORRUPT_DATA;
+}
 static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_codec_t *self,
     const maktabasauti_host_t *h,maktabasauti_reader_t *reader,maktabasauti_stream_info_t *info,void **state)
 {
-    (void)self;if(!state)return MAKTABASAUTI_E_INVALID_ARGUMENT;*state=NULL;
-    if(!h||!h->alloc||!h->free||!h->read||!info)return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    Stream c={0};c.host=h;c.reader=reader;c.rate=48000;c.limit=30000;
+    if(!state)return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    *state=NULL;
+    if(!self||!h||!h->alloc||!h->free||!h->read||!info)return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    bool easy=plain(self);
+    Stream c={0};c.host=h;c.reader=reader;c.rate=48000;c.limit=easy?1000000:30000;
     const char *profile=option(h,"lzss.profile"),*clock=option(h,"lzss.clock"),*text;
+    if(easy){
+        if(!profile)profile=self->name[2]=='8'?"lzss8":self->name[3]=='2'?"lzss12":"lzss16";
+        if(!clock)clock="pal";
+    }
     if(!profile||!clock)return MAKTABASAUTI_E_INVALID_ARGUMENT;
     c.bits=!strcmp(profile,"lzss8")?8u:!strcmp(profile,"lzss12")?12u:!strcmp(profile,"lzss16")?16u:0u;
     if(!c.bits)return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     c.ntsc=!strcmp(clock,"ntsc");if(!c.ntsc&&strcmp(clock,"pal"))return MAKTABASAUTI_E_INVALID_ARGUMENT;
     c.scanlines=c.ntsc?262:312;text=option(h,"lzss.version");c.legacy=text&&!strcmp(text,"legacy");
     if(text&&!c.legacy&&strcmp(text,"current"))return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    unsigned seek_seconds=600;
+    unsigned seek_seconds=easy?3600:600;
     text=option(h,"sample_rate");if(!text)text=option(h,"lzss.sample_rate");
     if((text&&!number(text,192000,&c.rate))||c.rate<8000||
        !setting(h,"lzss.frame_limit",1000000,&c.limit)||!c.limit||
@@ -89,7 +134,9 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
         (h->input_flags(h->user,reader)&MAKTABASAUTI_INPUT_SEEKABLE);
     if(c.repeat&&!c.seekable)return MAKTABASAUTI_E_NOT_SEEKABLE;
     Stream *s=h->alloc(h->user,sizeof *s);if(!s)return MAKTABASAUTI_E_NO_MEMORY;*s=c;
-    maktabasauti_result_t r=initialize(s,&s->play);uint8_t values[9];
+    maktabasauti_result_t r=MAKTABASAUTI_OK;uint8_t values[9];
+    if(easy&&c.seekable&&!c.expected){r=measure(s,option(h,"lzss.version")!=NULL);c.expected=s->expected;}
+    if(r==MAKTABASAUTI_OK)r=initialize(s,&s->play);
     if(r==MAKTABASAUTI_OK)r=registers(s,&s->play,values);
     if(r==MAKTABASAUTI_OK&&atari8_sapr_queue_frame(&s->play.render,values,9)!=ATARI8_SAPR_OK)r=MAKTABASAUTI_E_CORRUPT_DATA;
     if(r!=MAKTABASAUTI_OK){h->free(h->user,s);return r==MAKTABASAUTI_EOF?MAKTABASAUTI_E_CORRUPT_DATA:r;}
@@ -98,7 +145,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     info->channel_mask=MAKTABASAUTI_LAYOUT_MONO;info->native_format=MAKTABASAUTI_FORMAT_S16;info->bits_per_sample=16;
     info->total_frames=c.expected&&!c.repeat?s->play.render.total_frames:MAKTABASAUTI_UNKNOWN_LENGTH;
     info->flags=c.seekable?MAKTABASAUTI_STREAM_SEEKABLE:0;
-    memcpy(info->codec_name,"lzss-pokey-stream-experimental",sizeof "lzss-pokey-stream-experimental");memcpy(info->container_name,profile,strlen(profile)+1);
+    memcpy(info->codec_name,self->name,strlen(self->name)+1);memcpy(info->container_name,profile,strlen(profile)+1);
     *state=s;return MAKTABASAUTI_OK;
 }
 static maktabasauti_result_t MAKTABASAUTI_CALL read_codec(void *state,void *out,size_t capacity,size_t *frames)
@@ -147,3 +194,10 @@ const maktabasauti_codec_t maktabasauti_lzss_stream_desc={sizeof(maktabasauti_co
     "lzss-pokey-stream-experimental","Atari LZSS POKEY streaming (explicit profile and clock)","maktabasauti_lzss_pokey",
     MAKTABASAUTI_CODEC_FLAG_STREAMING|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL,
     0u,NULL,probe,open_codec,read_codec,seek_codec,reset_codec,NULL,NULL,error_codec,NULL,close_codec,{NULL},{NULL}};
+#define PLAIN_CODEC(symbol,name,text) const maktabasauti_codec_t symbol={sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION, \
+    name,text,"maktabasauti_lzss_pokey", \
+    MAKTABASAUTI_CODEC_FLAG_STREAMING|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL, \
+    0u,NULL,probe_plain,open_codec,read_codec,seek_codec,reset_codec,NULL,NULL,error_codec,NULL,close_codec,{NULL},{NULL}}
+PLAIN_CODEC(maktabasauti_lz8_desc,"lz8","Atari LZSS POKEY, 8-bit matches (.lz8)");
+PLAIN_CODEC(maktabasauti_lz12_desc,"lz12","Atari LZSS POKEY, 12-bit matches (.lz12)");
+PLAIN_CODEC(maktabasauti_lz16_desc,"lz16","Atari LZSS POKEY, 16-bit matches (.lz16)");
