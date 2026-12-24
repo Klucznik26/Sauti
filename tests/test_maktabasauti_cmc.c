@@ -1,0 +1,116 @@
+/* CMC codec adapter on a synthetic module: options, tags, seek, limits. */
+#include "maktabasauti/maktabasauti_codec.h"
+#include "atari8_codec_read_contract.h"
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
+extern const maktabasauti_codec_t maktabasauti_cmc_desc;
+static const maktabasauti_codec_t *const codec=&maktabasauti_cmc_desc;
+enum { MODULE=0x600 };
+typedef struct {
+    uint8_t data[MODULE+6]; size_t size; unsigned attempts,fail_on,allocs,frees;
+    const char *key[4],*value[4];
+} Host;
+static void *MAKTABASAUTI_CALL alloc_host(void *u,size_t n)
+{ Host *h=u; if (++h->attempts==h->fail_on) return NULL; ++h->allocs; return malloc(n); }
+static void MAKTABASAUTI_CALL free_host(void *u,void *p) { Host *h=u; CHECK(p); ++h->frees; free(p); }
+static maktabasauti_result_t MAKTABASAUTI_CALL map_host(void *u,maktabasauti_reader_t *r,const uint8_t **data,size_t *size)
+{ Host *h=u; (void)r; *data=h->data; *size=h->size; return MAKTABASAUTI_OK; }
+static const char *MAKTABASAUTI_CALL option_host(void *u,const char *key)
+{ Host *h=u; for (unsigned i=0;i<4;++i) if (h->key[i] && !strcmp(h->key[i],key)) return h->value[i]; return NULL; }
+static void order(Host *h,unsigned row,unsigned a,unsigned b,unsigned c)
+{ uint8_t *m=h->data+6; m[0x200+row]=(uint8_t)a; m[0x255+row]=(uint8_t)b; m[0x2aa+row]=(uint8_t)c; }
+static void fixture(Host *h,bool stereo)
+{
+    static const uint8_t header[6]={255,255,0,0x30,255,0x35};
+    static const uint8_t mono[15]={0xa0,0xe3,0xed,0xe3,0xa0,0xe4,0xe1,0xf4,0xe1,0xa0,0xe6,0xe9,0xec,0xe5,0xa0};
+    static const uint8_t two[13]={0x80,0xa4,0xef,0xf5,0xe2,0xec,0xe5,0x80,0xb3,0xa3,0xad,0xa3,0x80};
+    uint8_t *m=h->data+6;
+    memset(h,0,sizeof *h); h->size=sizeof h->data; memcpy(h->data,header,6);
+    memcpy(m,stereo ? two : mono,stereo ? sizeof two : sizeof mono);
+    m[0x13]=1; memset(m+0x54,255,64); memset(m+0x200,255,0x200);
+    m[0x14]=0; m[0x54]=0x34; m[0x400]=0; m[0x401]=0x58; m[0x402]=0xbe;   /* note 24 for 64 rows */
+    m[0x95]=0xa0; memset(m+0x130,0xaa,8);
+    order(h,0,0,255,255); order(h,1,0,255,255); order(h,2,0x9f,1,255);   /* 64 calls, then a loop of 64 */
+    order(h,3,0x8f,255,255); order(h,4,0,255,255); order(h,5,0x8f,255,255);
+    if (stereo) m[0x300]=m[0x301]=0;
+}
+static maktabasauti_result_t open_song(Host *h,maktabasauti_host_t *host,maktabasauti_stream_info_t *info,void **state)
+{
+    memset(host,0,sizeof *host); host->struct_size=sizeof *host; host->user=h;
+    host->alloc=alloc_host; host->free=free_host; host->map=map_host; host->option=option_host;
+    memset(info,0,sizeof *info); return codec->open(codec,host,NULL,info,state);
+}
+static void rejected(const char *key,const char *value,maktabasauti_result_t expected)
+{
+    Host h; maktabasauti_host_t host; maktabasauti_stream_info_t info; void *state=&h;
+    fixture(&h,false); h.key[0]=key; h.value[0]=value;
+    CHECK(open_song(&h,&host,&info,&state)==expected && !state && h.allocs==h.frees);
+}
+static uint64_t frames_of(const char *key,const char *value,const char *key2,const char *value2)
+{
+    Host h; maktabasauti_host_t host; maktabasauti_stream_info_t info; void *state;
+    fixture(&h,false); h.key[0]=key; h.value[0]=value; h.key[1]=key2; h.value[1]=value2;
+    CHECK(open_song(&h,&host,&info,&state)==MAKTABASAUTI_OK); codec->close(state); CHECK(h.allocs==h.frees);
+    return info.total_frames;
+}
+static void playback(bool stereo)
+{
+    static Host h; maktabasauti_host_t host; maktabasauti_stream_info_t info; void *state; size_t got,total=0;
+    unsigned channels=stereo ? 2 : 1; int16_t *all,part[64]; uint64_t actual; bool sound=false; char text[8]; size_t needed;
+    fixture(&h,stereo); CHECK(codec->probe(codec,h.data,h.size,NULL)>=90);
+    CHECK(open_song(&h,&host,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(info.sample_rate==48000 && info.channels==channels && info.total_frames==128u*35568u*(uint64_t)48000/1773447u);
+    all=malloc((size_t)info.total_frames*channels*sizeof *all); CHECK(all);
+    atari8_codec_bad_reads(codec,state);
+    while (total<info.total_frames) {
+        size_t want=1u+total%997u;
+        if (want>info.total_frames-total) want=(size_t)info.total_frames-total;
+        CHECK(codec->read(state,all+total*channels,want,&got)==MAKTABASAUTI_OK && got==want); total+=got;
+    }
+    CHECK(codec->read(state,part,1,&got)==MAKTABASAUTI_EOF && !got);
+    for (size_t i=0;i<total*channels;++i) sound=sound || all[i]>1000;
+    CHECK(sound);
+    for (unsigned i=0;i<3;++i) {
+        static const uint32_t target[3]={50000,777,120000};
+        CHECK(codec->seek(state,target[i],MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==target[i]);
+        CHECK(codec->read(state,part,32,&got)==MAKTABASAUTI_OK && got==32 && !memcmp(part,all+target[i]*channels,32*channels*sizeof *part));
+    }
+    CHECK(codec->seek(state,info.total_frames+1,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_E_OUT_OF_RANGE);
+    CHECK(codec->reset(state)==MAKTABASAUTI_OK && codec->read(state,part,32,&got)==MAKTABASAUTI_OK && !memcmp(part,all,32*channels*sizeof *part));
+    CHECK(codec->get_tag(state,"cmc.songs",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"2") && needed==2);
+    CHECK(codec->get_tag(state,"cmc.loop.calls",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,"64"));
+    CHECK(codec->get_tag(state,"CMC.variant",text,sizeof text,&needed)==MAKTABASAUTI_OK && !strcmp(text,stereo ? "cms" : "cmc"));
+    CHECK(codec->get_tag(state,"cmc.variant",text,3,&needed)==MAKTABASAUTI_E_BUFFER_TOO_SMALL && needed==4);
+    CHECK(codec->get_tag(state,"title",text,sizeof text,&needed)==MAKTABASAUTI_E_OUT_OF_RANGE);
+    codec->close(state); CHECK(h.allocs==h.frees); free(all);
+}
+int main(void)
+{
+    Host h; maktabasauti_host_t host; maktabasauti_stream_info_t info; void *state; uint64_t plain; size_t got; int16_t pcm[256];
+    playback(false); playback(true); puts("PASS: CMC codec mono and stereo playback, seek and tags");
+    plain=frames_of(NULL,NULL,NULL,NULL);
+    CHECK(frames_of("cmc.loops","0",NULL,NULL)==64u*35568u*(uint64_t)48000/1773447u && frames_of("cmc.loops","3",NULL,NULL)>plain*19/10);
+    CHECK(frames_of("cmc.subsong","1",NULL,NULL)<plain && !frames_of("loop","on",NULL,NULL));
+    CHECK(frames_of("cmc.variant","dmc",NULL,NULL)==plain/2 && frames_of("cmc.variant","CM3",NULL,NULL)==96u*35568u*(uint64_t)48000/1773447u);
+    CHECK(frames_of("cmc.fastplay","156",NULL,NULL)==plain/2 && frames_of("cmc.clock","ntsc",NULL,NULL)<plain*17/20);
+    CHECK(frames_of("sample_rate","8000",NULL,NULL)==plain/6);
+    rejected("sample_rate","7999",MAKTABASAUTI_E_INVALID_ARGUMENT); rejected("cmc.clock","secam",MAKTABASAUTI_E_INVALID_ARGUMENT);
+    rejected("cmc.variant","tmc",MAKTABASAUTI_E_INVALID_ARGUMENT); rejected("loop","1",MAKTABASAUTI_E_INVALID_ARGUMENT);
+    rejected("cmc.fastplay","19",MAKTABASAUTI_E_INVALID_ARGUMENT); rejected("cmc.subsong","-1",MAKTABASAUTI_E_INVALID_ARGUMENT);
+    rejected("cmc.subsong","2",MAKTABASAUTI_E_OUT_OF_RANGE); puts("PASS: CMC codec options");
+    fixture(&h,false); h.key[0]="loop"; h.value[0]="on"; h.key[1]="cmc.seek_limit_seconds"; h.value[1]="4";
+    CHECK(open_song(&h,&host,&info,&state)==MAKTABASAUTI_OK && !info.total_frames);
+    uint64_t actual; CHECK(codec->seek(state,4u*48000u,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK);
+    CHECK(codec->read(state,pcm,256,&got)==MAKTABASAUTI_OK && got==256);
+    CHECK(codec->seek(state,4u*48000u+1u,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_E_OUT_OF_RANGE); codec->close(state);
+    fixture(&h,false); h.fail_on=1; CHECK(open_song(&h,&host,&info,&state)==MAKTABASAUTI_E_NO_MEMORY && !state);
+    for (size_t size=0;size<sizeof h.data;size+=7) {
+        fixture(&h,false); h.size=size; CHECK(open_song(&h,&host,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA && !state && h.allocs==h.frees);
+        if (size<0x20) CHECK(!codec->probe(codec,h.data,size,NULL));
+    }
+    fixture(&h,false); memset(h.data+6,0,0x13); CHECK(!codec->probe(codec,h.data,h.size,NULL));
+    puts("PASS: CMC codec limits and damaged input"); return 0;
+}

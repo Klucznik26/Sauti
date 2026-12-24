@@ -269,7 +269,9 @@ extern const maktabasauti_codec_t maktabasauti_lzss_stream_desc;   /* Bounded st
 extern const maktabasauti_codec_t maktabasauti_lzss_pokey_desc;    /* Explicit LZSS16 profile and clock only. */
 extern const maktabasauti_codec_t maktabasauti_vgm_pokey_desc;     /* Experimental single-POKEY VGM. */
 extern const maktabasauti_codec_t maktabasauti_mpt_desc;           /* Explicit native MPT/MPD profile. */
+extern const maktabasauti_codec_t maktabasauti_cmc_desc;           /* Atari Chaos Music Composer: CMC, CM3, CMS, CMR, DMC. */
 static const maktabasauti_codec_t *const legacy_ptrs[] = {
+    &maktabasauti_cmc_desc,
     &maktabasauti_vgm_pokey_desc,
     &maktabasauti_mpt_desc,
     &maktabasauti_lzss_pokey_desc,

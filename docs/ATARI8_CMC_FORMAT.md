@@ -108,3 +108,49 @@ Głośność strony 15 niczego nie zmienia, 0 wycisza. Dla głośności strony `
 - utwory odtwarzane dwa razy na klatkę (`FASTPLAY 156`);
 - `Lotus The Ultimate Challen`: odtwarzacz z prywatnym dodatkiem autora; gdy wszystkie sześć kanałów zacznie w jednym wierszu tę samą nutę tym samym instrumentem, utwór przechodzi do następnego wiersza listy. Sam moduł tego nie zdradza, więc dekoder tego nie obsłuży;
 - `Prodigy`: odtwarzacz mono z poleceniami dodatkowymi, jedyny taki w kolekcji.
+
+## Tablice częstotliwości: pochodzenie
+
+`atari8_cmc_pitch.c` podaje wartości rejestrów, które oryginalne odtwarzacze
+wpisują dla każdej nuty. Odczytano je z odtwarzaczy zapisanych w plikach SAP
+i sprawdzono na 1754 plikach; nie pochodzą z ASAP. Tablice trzeba znać, bo
+strojono je ręcznie:
+
+- zwykła: strój równomierny z trzema odstępstwami w 48 pozycjach, dalej 15…0;
+- basowa: pierwsza połowa to dzielniki podzielne przez 3, druga niepodzielne
+  ani przez 3, ani przez 5; od tego zależy barwa szumu;
+- 16-bitowa: strój równomierny z odstępstwami do około 20 centów.
+
+W pamięci odtwarzacza tablice leżą jedna za drugą co 65 bajtów. Wysokie nuty
+około stu utworów czytają dalej, w następną tablicę, i dekoder to odtwarza.
+W 58 plikach występuje inna tablica basowa (odmiana CMR).
+
+## Długość i liczba utworów
+
+Utwór zaczyna się w wierszu 0 oraz po każdym `$8F` i `$EF`, jeśli stamtąd
+lista prowadzi do wzorców. Pętla to powrót do wiersza z tym samym stanem
+sterowania. Po poleceniu stop dźwięki wygasają i ten czas należy do utworu.
+
+Porównanie z ASAP na 1474 gołych modułach: liczba utworów zgodna w 1463;
+pozostałe 11 różni się tylko pustymi utworami, które ASAP podaje z czasem 0.
+Kilkanaście pętli ma inną długość. W 8 z 9 sprawdzonych rejestry
+oryginalnego odtwarzacza powtarzają się dokładnie po naszej pętli przez 3000
+klatek; w dziewiątym jest 178 klatek różnicy.
+
+## Stan dekodera
+
+Kodek `atari-cmc-experimental` gra pliki CMC, CM3, CMS, CMR i DMC. Rejestry
+POKEY są zgodne z oryginalnym odtwarzaczem w 1750 z 1755 plików SAP typu C
+przez 3000 klatek z tablicami wbudowanymi. Wyjątki: Lotus (prywatny dodatek
+odtwarzacza), Prodigy (nie sprawdzany tą sondą) i trzy utwory, które czytają
+pamięć za tablicami.
+Jądra głosu, nuty, wiersza i miksowania są w asemblerze x86-64, z wersją
+przenośną w C i testem różnicowym.
+
+Opcje: `cmc.variant` (`auto`, `cmc`, `cm3`, `cms`, `cmr`, `dmc`),
+`cmc.subsong`, `cmc.loops`, `cmc.clock`, `cmc.fastplay` (linie między
+wywołaniami), `cmc.seek_limit_seconds`, `sample_rate`, `loop`. Z samych danych
+rozpoznawane jest tylko stereo; CM3, CMR i DMC trzeba wskazać opcją.
+
+Otwarte: czas zapisów rejestrów wewnątrz klatki (dekoder zapisuje je
+jednocześnie) oraz odmiana Prodigy z poleceniami rozszerzonymi w mono.
