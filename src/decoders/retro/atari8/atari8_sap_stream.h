@@ -18,7 +18,7 @@ typedef struct {
     uint32_t rate;
     Atari8SapTime time;
     Atari8SapMetadata metadata;
-    bool stack_service;
+    bool stack_service, frame_restart;
 } Atari8SapStreamInfo;
 
 Atari8SapbResult atari8_sap_stream_open(Atari8SapStream **out,
@@ -30,7 +30,8 @@ Atari8SapbResult atari8_sap_stream_open_alloc(Atari8SapStream **out,
 /* Explicit model selection; only SERVICE_STACK is accepted and requires
  * frame_restart plus SAP-D with PLAYER. The executable backend retains it
  * across cached/fresh seek, reset and whole-song repeat. Zero preserves
- * existing open/open_alloc behavior. Auto chooses it for D with PLAYER. */
+ * existing open/open_alloc behavior. ATARI8_STREAM_FIND_MAIN_LOOP is passed on
+ * to the executable backend and refused for SAP-R. Auto chooses it for D with PLAYER. */
 Atari8SapbResult atari8_sap_stream_open_model(Atari8SapStream **out,
     const uint8_t *data,size_t size,int song,uint32_t rate,
     bool declared_eof,bool frame_restart,unsigned timing_flags);

@@ -131,13 +131,34 @@ static Atari8SapbResult new_state(const Atari8SapbStream *owner, StreamState **o
     return ATARI8_SAPB_OK;
 }
 
+/* Try the first PLAYER call without touching the opened state. */
+static Atari8SapbResult find_main_loop(const StreamState *opened, bool *found)
+{
+    StreamState *trial;
+    Atari8SapbResult r=clone_state(opened,&trial);
+    if (r!=ATARI8_SAPB_OK) return r;
+    trial->decoder.machine.sink=NULL;
+    *found=atari8_sapb_interval(&trial->decoder)==ATARI8_SAPB_RUNTIME &&
+        trial->decoder.machine.status==ATARI8_MACHINE_BUDGET;
+    free_state(trial);
+    return ATARI8_SAPB_OK;
+}
+
+bool atari8_sapb_stream_frame_restart(const Atari8SapbStream *s)
+{
+    return s && s->frame_restart;
+}
+
 Atari8SapbResult atari8_sapb_stream_open_model_alloc(Atari8SapbStream **out,
     const uint8_t *data, size_t size, int song, uint32_t rate,
     bool declared_eof, bool frame_restart, unsigned timing_flags, const Atari8SapAllocator *allocator)
 {
     if (!out) return ATARI8_SAPB_BAD_FORMAT;
     *out=NULL;
+    bool find_loop=(timing_flags&ATARI8_STREAM_FIND_MAIN_LOOP)!=0;
+    timing_flags&=~ATARI8_STREAM_FIND_MAIN_LOOP;
     if (timing_flags&~ATARI8_TIMING_SERVICE_STACK) return ATARI8_SAPB_UNSUPPORTED;
+    if (find_loop && (frame_restart || timing_flags)) return ATARI8_SAPB_UNSUPPORTED;
     if (!allocator || !allocator->alloc || !allocator->realloc || !allocator->free) return ATARI8_SAPB_BAD_FORMAT;
     if (!data || !size || size>8u*1024u*1024u)
         return ATARI8_SAPB_BAD_FORMAT;
@@ -157,6 +178,13 @@ Atari8SapbResult atari8_sapb_stream_open_model_alloc(Atari8SapbStream **out,
     s->frame_restart=frame_restart;
     s->timing_flags=timing_flags;
     Atari8SapbResult r=new_state(s,&s->state);
+    if (r==ATARI8_SAPB_OK && find_loop && s->state->decoder.info.type=='B') {
+        r=find_main_loop(s->state,&s->frame_restart);
+        if (r==ATARI8_SAPB_OK && s->frame_restart) {
+            free_state(s->state);
+            r=new_state(s,&s->state);
+        }
+    }
     if (r!=ATARI8_SAPB_OK) {
         atari8_sapb_stream_close(s);
         return r;

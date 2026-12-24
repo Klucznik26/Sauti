@@ -75,7 +75,7 @@ Atari8SapbResult atari8_sap_stream_open_model_alloc(Atari8SapStream **out,
     if (!allocator || !allocator->alloc || !allocator->realloc || !allocator->free) return ATARI8_SAPB_BAD_FORMAT;
     if (!data || !size || size>64u*1024u*1024u)
         return ATARI8_SAPB_BAD_FORMAT;
-    if (timing_flags&~ATARI8_TIMING_SERVICE_STACK) return ATARI8_SAPB_UNSUPPORTED;
+    if (timing_flags&~(ATARI8_TIMING_SERVICE_STACK|ATARI8_STREAM_FIND_MAIN_LOOP)) return ATARI8_SAPB_UNSUPPORTED;
     Atari8SaprInfo ri;
     Atari8SaprResult rr=atari8_sapr_parse(data,size,&ri);
     Atari8SapStream *s=allocator->alloc(allocator->user,sizeof(*s));
@@ -105,6 +105,7 @@ Atari8SapbResult atari8_sap_stream_open_model_alloc(Atari8SapStream **out,
         if (r==ATARI8_SAPB_OK) {
             const Atari8SapbInfo *i=atari8_sapb_stream_info(s->exec);
             s->info.type=i->type;
+            s->info.frame_restart=atari8_sapb_stream_frame_restart(s->exec);
             s->info.channels=i->stereo ? 2u : 1u;
             s->info.songs=i->songs;
             s->info.default_song=i->default_song;

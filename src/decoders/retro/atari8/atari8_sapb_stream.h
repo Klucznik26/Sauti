@@ -10,6 +10,12 @@
  * Not yet a registered MaktabaSauti decoder. */
 typedef struct Atari8SapbStream Atari8SapbStream;
 
+/* Stream open option beside the timing flags, for B without frame_restart.
+ * The first PLAYER call is tried on a private copy of the state. If it does
+ * not return within the call budget, PLAYER is a main loop and the stream is
+ * opened with frame_restart instead. Otherwise nothing changes. */
+#define ATARI8_STREAM_FIND_MAIN_LOOP 0x100u
+
 /* Set *out to NULL on failure. Valid TIME is an optional EOF limit;
  * absent/invalid TIME leaves the stream unbounded. LOOP is metadata.
  * frame_restart selects the existing explicit alternate scheduler. */
@@ -42,6 +48,8 @@ Atari8SapbResult atari8_sapb_stream_read(Atari8SapbStream *s,
 uint64_t atari8_sapb_stream_tell(const Atari8SapbStream *s);
 bool atari8_sapb_stream_length(const Atari8SapbStream *s, uint64_t *frames);
 const Atari8SapbInfo *atari8_sapb_stream_info(const Atari8SapbStream *s);
+/* The scheduler in use, after ATARI8_STREAM_FIND_MAIN_LOOP. */
+bool atari8_sapb_stream_frame_restart(const Atari8SapbStream *s);
 
 /* Replay privately from the closest earlier state (current, cached,
  * or fresh INIT). Cache up to 32 ten-second checkpoints during read

@@ -18,7 +18,8 @@ lub sum plików:
 | Wejście | Rzeczywisty model i tag `sap.scheduler.selected` |
 | --- | --- |
 | D z PLAYER | `service-stack` |
-| B/C/S oraz D bez PLAYER | `standard` |
+| B, którego PLAYER nie wraca (od 24.12.2026) | `frame-restart` |
+| pozostałe B, C, S oraz D bez PLAYER | `standard` |
 | R | odtwarzanie rejestrów, `none` |
 
 Zmienia się domyślne wykonanie D z PLAYER, w tym PCM i możliwość ukończenia
@@ -28,7 +29,24 @@ Nie zmieniono struktur ani numeru ABI, prywatnych natywnych API bool,
 backendu modelu stosowego, CPU, POKEY ani renderera PCM. Nowa logika jest
 parsowaniem i wyborem modelu; nie wymaga nowego jądra asemblerowego.
 
-`format` nie wykonuje preflightu, nie wymaga TIME i nie korzysta z limitu
+### Typ B z procedurą, która nie wraca (24.12.2026)
+
+W `Chromatics.sap` PLAYER jest pętlą główną programu i nigdy nie wraca.
+Model `standard` kończył taki utwór błędem po 8 ramkach. Teraz przy otwarciu
+pliku B pierwsze wywołanie jest próbowane na kopii stanu. Gdy nie wróci
+w dozwolonym czasie (8 okresów, najwyżej 2 s), utwór od początku gra
+w modelu `frame-restart`; w przeciwnym razie kopia znika i nic się nie
+zmienia. Przełączenie dopiero po przekroczeniu czasu nie wystarcza: program
+jest już wtedy rozjechany i gra co innego (widmo względem ASAP 0,45 zamiast
+0,99).
+
+W zbiorze ASMA dotyczy to jednego z 3824 plików typu B; sprawdzono wszystkie
+ich podutwory. Pełne 235,6 s jest identyczne z jawnym `frame-restart`.
+Test: `main_loop_player` w `tests/test_maktabasauti_sap.c`.
+
+### Bez pełnego sprawdzania
+
+Poza powyższą próbą `format` nie wykonuje preflightu, nie wymaga TIME i nie korzysta z limitu
 `sap.preflight_limit_ms`. Brak TIME daje nieznaną długość, poprawne TIME
 ustawia deklarowany EOF, a TIME 0 kończy się natychmiast. Błąd CPU podczas
 odtwarzania pozostaje błędem odczytu, bez przełączania na inny model.
