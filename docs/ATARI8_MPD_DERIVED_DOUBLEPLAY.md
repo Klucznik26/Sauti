@@ -67,3 +67,17 @@ W sprawdzonych wcześniej przykładach i publicznej migawce metadanych
 ASMA nie znaleziono autentycznego MPD; nie dowodzi to jego nieistnienia
 w innych zbiorach. Pozostają takie wejścia, pozostałe profile oraz
 niezależna zgodność brzmienia.
+
+## Poszukiwanie autentycznego MPD — 2026-12-24
+
+- **ASMA:** 282 pliki SAP mają `FASTPLAY 156`. ASAP rozpoznaje w nich
+  158 RMT, 74 TMC, 27 DMC i 3 TM2, ale żadnego MPD. Pozostałych 20 nie
+  rozpoznaje. Porównano ich kod z plikiem MPT `Jade.sap`: pięć znanych
+  plików MPT ma podobieństwo 0,43–0,47, sześć plików RMT i TMC do 0,041,
+  a te 20 do 0,052. Nie ma więc śladu odtwarzacza MPT.
+- **Modland** (spis z 2026-12-24, 517925 pozycji): brak plików `.mpd`,
+  `.md1`, `.md2`, `.d8` i `.d15`; z Atari 8-bit są tylko pliki SAP.
+- **Archiwum Uniwersytetu Michigan:** strona odrzuca automatyczne
+  pobieranie, więc go nie przejrzano.
+
+Odbiór MPD nadal opiera się na wejściu pochodnym `Komar.mpd`.

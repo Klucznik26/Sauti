@@ -60,6 +60,28 @@ wcześniejszych 177 wejść; dawnych raportów i kodu 1 konwertera nie zmieniono
 bajty, a tablica próbek wymaga danych do AFFF. Narzędzie wykrywa brak
 bajtów i nie tworzy wyników; nie zastępuje braków dopełnianiem.
 
+### Jogurt: które próbki naprawdę grają — 2026-12-24
+
+Tablica banku opisuje pięć próbek: 9000–91FF, 9200–9AFF, 9B00–A3FF,
+A400–ACFF i AD00–AFFF. Moduł leży pod A000–A562, więc dwie z nich
+zachodzą na sam moduł. Każdy zakres zmieniono osobno i porównano
+dwie minuty dźwięku z ASAP:
+
+| Zmieniony zakres | Dźwięk |
+| --- | --- |
+| próbka 9000–91FF | zmienia się, próbka gra |
+| próbki 9200–9AFF i 9B00–9DB5 | bez zmian, próbki nie grają |
+| 9DB6–9FFF, AA00–AFFF (brak w pliku) | bez zmian |
+| A563–A9FF (brak w pliku) | zmienia się na każdej stronie |
+
+Utwór odtwarza więc także pamięć spoza pliku, zgodnie z położeniem
+próbki A400–ACFF. W SAP są tam zera i dane modułu. Oryginalnych bajtów
+nie da się odzyskać z tego pliku; potrzebny byłby program, z którego
+utwór wyjęto. Wydzielenie pary MD1 z bankiem pozostaje odrzucone.
+
+Nie jest to brak dekodera: sam `Jogurt.sap` gra w Sauti jako SAP typu D,
+ze zgodnością widma z ASAP 0,988 (pierwsze 15 sekund).
+
 Dowody lokalne: `build/md-missing-bank-diagnosis/`: `segment-inventory.json`,
 `artic-pair.json`, `native-metadata.json`, `public-snapshot.json`,
 `public.log`, `public-exit.json`, `permanent-recovery/report.json`,
