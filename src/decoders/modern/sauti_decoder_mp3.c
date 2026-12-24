@@ -17,12 +17,28 @@ static int mpeg_audio_at(const uint8_t *p) {
     return 1;
 }
 
+/* Atari 8-bit load files (RMT, MPT, CMC...) start with FF FF, which is also a
+ * Layer I header. They are told apart by their segments: each one names its
+ * first and last address, and together they fill the file exactly. A probe sees
+ * only the beginning of a long file, so mp3_open() probes the whole again. */
+static int atari_load_file(const uint8_t *data, size_t length) {
+    size_t at = 2;
+    if (length < 6 || data[0] != 0xFF || data[1] != 0xFF) return 0;
+    while (length - at >= 4) {
+        unsigned first = data[at] | (unsigned)data[at + 1] << 8, last = data[at + 2] | (unsigned)data[at + 3] << 8;
+        if (first == 0xFFFFu) { at += 2; continue; }
+        if (last < first || (size_t)(last - first) + 1 > length - at - 4) return 0;
+        at += (size_t)(last - first) + 5;
+    }
+    return at == length;
+}
+
 static int mp3_probe(const uint8_t *data, size_t length) {
     if (!data || length < 3) return 0;
     if (length >= 12 && memcmp(data, "RIFF", 4) == 0 && memcmp(data + 8, "WAVE", 4) == 0) return 0;
     if (length >= 4 && memcmp(data, "OggS", 4) == 0) return 0;
     if (memcmp(data, "ID3", 3) == 0) return 1;
-    if (length >= 4 && mpeg_audio_at(data)) return 1;
+    if (length >= 4 && mpeg_audio_at(data)) return !atari_load_file(data, length);
     return 0;
 }
 

@@ -60,6 +60,20 @@ int main(int argc,char **argv){
         assert(!sauti_legacy_decoder_open(&thin,reg,1,l1,sizeof l1));
     }
     probe_with_poisoned_stack(reg[0]);
+    {   /* An Atari load file starts like Layer I. Even with real frames inside it is not MP3. */
+        static uint8_t atari[6+4*417];
+        const size_t body=sizeof atari-6;
+        for(size_t i=0;i<4;++i){uint8_t *p=atari+6+i*417;p[0]=0xFF;p[1]=0xFB;p[2]=0x90;p[3]=0x64;}
+        assert(sauti_legacy_decoder_open(&dec,reg,1,atari+6,body));
+        sauti_legacy_decoder_close(&dec);
+        atari[0]=atari[1]=0xFF;atari[2]=0;atari[3]=0x40;
+        atari[4]=(uint8_t)(0x4000u+body-1u);atari[5]=(uint8_t)((0x4000u+body-1u)>>8);
+        assert(!reg[0]->probe(atari,sizeof atari));
+        assert(!sauti_legacy_decoder_open(&dec,reg,1,atari,sizeof atari));
+        ++atari[4]; /* the segment no longer matches the file: judged as audio again */
+        assert(sauti_legacy_decoder_open(&dec,reg,1,atari,sizeof atari));
+        sauti_legacy_decoder_close(&dec);
+    }
     assert(!sauti_legacy_decoder_open(&dec,reg,1,bad,sizeof(bad)));
     assert(sauti_legacy_decoder_read(&dec,samples,4)==0);
     sauti_legacy_decoder_close(&dec);
