@@ -160,5 +160,26 @@ też moduły, w których autor wpisał własny tekst w miejsce tytułu edytora
 Otwierają się wszystkie 1474 moduły. Prodigy (`0998`) gra tu poprawnie, choć
 ASAP podaje jego modułowi czas 0, bo nie zna poleceń dodatkowych w mono.
 
-Otwarte: czas zapisów rejestrów wewnątrz klatki (dekoder zapisuje je
-jednocześnie).
+## Chwile zapisu rejestrów (2026-12-24)
+
+Oryginalny odtwarzacz najpierw liczy, a potem zapisuje rejestry POKEY zawsze
+w kolejności 6, 7, 4, 5, 2, 3, 0, 1, 8 i w prawie stałych odstępach (mono:
+296 cykli od pierwszego do ostatniego, stereo: 695). Zmierzono to na emulowanym
+procesorze w co trzecim utworze: 167100 klatek mono bez wyjątku i 8400 klatek
+stereo. Dekoder odtwarza tę kolejność i odstępy, także drugi przebieg przy
+podwójnej prędkości instrumentów.
+
+Ma to znaczenie dla brzmienia, bo względna faza kanałów zależy od chwili
+zapisu. Porównanie modułu z tym samym utworem SAP, granym przez emulację
+procesora w tej samej bibliotece (253 utwory po 10 sekund):
+
+| | zapis jednoczesny | oryginalne chwile |
+| --- | ---: | ---: |
+| mediana korelacji widma | 0,9719 | 0,9742 |
+| 5% najgorszych poniżej | 0,8846 | 0,8920 |
+| „Flum”: stosunek głośności | 3,888 | 1,002 |
+| „D03”: korelacja widma | 0,770 | 0,967 |
+
+Otwarte: początek serii zapisów przesuwa się z klatki na klatkę o kilkaset
+cykli (około 0,2 ms), zależnie od ilości obliczeń; dekoder przyjmuje go za stały.
+Najsłabsze widma dają utwory z szumem, którego przebieg zależy od tej chwili.

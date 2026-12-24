@@ -80,6 +80,26 @@ static void stereo(void)
     order(0,0xaf,1,255); CHECK(atari8_cmc_open(&p,m,SIZE,BASE,ATARI8_CMC_MONO,0,&pitch)==ATARI8_CMC_OUT_OF_RANGE);
     puts("PASS: CMC stereo, side volume, double speed instruments and pause");
 }
+/* Order and distances of the register writes, traced on the original players. */
+static void writes(void)
+{
+    static const uint8_t order_of[9]={6,7,4,5,2,3,0,1,8};
+    uint8_t reg,value; uint32_t at,last;
+    for (unsigned stereo=0;stereo<2;++stereo) for (unsigned twice=0;twice<2;++twice) {
+        fresh(); order(0,twice ? 0xa7 : 0,1,255); order(1,0,255,255); m[0x300]=m[0x301]=0;
+        open_song(stereo ? ATARI8_CMC_STEREO : ATARI8_CMC_MONO,0); ticks(1); last=0;
+        unsigned size=stereo ? 18 : 9; CHECK(p.twice==twice && atari8_cmc_writes(&p)==size*(twice+1));
+        for (unsigned i=0;i<size*(twice+1);++i) {
+            at=atari8_cmc_write(&p,i,&reg,&value);
+            CHECK(reg==order_of[i%9]+9*(i%size/9) && (i ? at>last : !at)); last=at;
+            CHECK(value==(i<size*twice ? p.first : p.registers)[reg]);
+        }
+        CHECK(last==(stereo ? 695u : 296u)+(twice ? stereo ? 2542u : 748u : 0u));
+        /* the envelope moves between the passes, so the first one is really different */
+        if (twice) { m[0x130]=0xa3; open_song(stereo ? ATARI8_CMC_STEREO : ATARI8_CMC_MONO,0); ticks(1); CHECK(p.first[1]!=p.registers[1]); }
+    }
+    puts("PASS: CMC order and time of register writes");
+}
 static void lengths(void)
 {
     uint32_t calls,loop;
@@ -110,4 +130,4 @@ static void files(void)
     CHECK(atari8_cmc_open(&p,m,SIZE,65536-SIZE+1,ATARI8_CMC_MONO,0,&pitch)==ATARI8_CMC_BAD_FORMAT);
     puts("PASS: CMC file bounds");
 }
-int main(void) { control(); sounds(); stereo(); lengths(); files(); return 0; }
+int main(void) { control(); sounds(); stereo(); writes(); lengths(); files(); return 0; }

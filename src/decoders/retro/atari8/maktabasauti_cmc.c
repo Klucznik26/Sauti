@@ -10,6 +10,7 @@ typedef struct {
     Atari8Core core;
     Atari8Pcm pcm;
     uint32_t left;              /* cycles to the next player call */
+    uint8_t written;            /* register writes of this call already done */
     uint64_t position;
     bool ended;
 } CmcState;
@@ -165,17 +166,27 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     memcpy(info->container_name,"cmc",sizeof "cmc");
     *state=s; return MAKTABASAUTI_OK;
 }
+/* Do the register writes due by `now`; returns the time of the next one. */
+static uint32_t write_until(CmcState *n,uint32_t now)
+{
+    for (unsigned count=atari8_cmc_writes(&n->player);n->written<count;++n->written) {
+        uint8_t reg,value; uint32_t at=atari8_cmc_write(&n->player,n->written,&reg,&value);
+        if (at>now) return at;
+        atari8_core_write(&n->core,(uint16_t)(0xd200u+16u*(reg/9u)+reg%9u),value);
+    }
+    return UINT32_MAX;
+}
 static void next_frame(CmcCodec *s,int16_t frame[2])
 {
     CmcState *n=&s->now; bool ready=false;
     while (!ready) {
         if (!n->left) {
+            write_until(n,UINT32_MAX);                       /* a very short interval cuts into the last writes */
             if (!n->ended) n->ended=!atari8_cmc_tick(&n->player);
-            for (unsigned chip=0;chip<s->channels;++chip) for (unsigned i=0;i<9;++i)
-                atari8_core_write(&n->core,(uint16_t)(0xd200u+16u*chip+i),n->player.registers[9u*chip+i]);
-            n->left=s->interval;
+            n->left=s->interval; n->written=0;
         }
-        n->left-=atari8_core_pcm_run(&n->core,&n->pcm,n->left,1.0,frame,&ready);
+        uint32_t now=s->interval-n->left,next=write_until(n,now)-now;
+        n->left-=atari8_core_pcm_run(&n->core,&n->pcm,next<n->left ? next : n->left,1.0,frame,&ready);
     }
     ++n->position;
 }

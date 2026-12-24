@@ -2,7 +2,8 @@
 #include "atari8_cmc_kernel.h"
 #include <string.h>
 
-enum { TEMPO=0x13, BLOCK=0x94, ENVELOPES=0x130, ORDER=0x200, COLUMN=85, MINIMUM=0x300, STEREO_MINIMUM=0x400 };
+enum { TEMPO=0x13, BLOCK=0x94, ENVELOPES=0x130, ORDER=0x200, COLUMN=85, MINIMUM=0x300, STEREO_MINIMUM=0x400,
+    TWICE_MONO=748, TWICE_STEREO=2542 };        /* cycles between two passes of one call, median */
 
 static bool separator(uint8_t x) { return x==0x8fu || x==0xefu; }
 static uint8_t order(const Atari8CmcPlayer *p,unsigned column,unsigned row)
@@ -171,10 +172,30 @@ bool atari8_cmc_tick(Atari8CmcPlayer *p)
         }
         if (!paused && !--p->count) { p->count=p->tempo; if (!p->line) ++p->row; }
     }
-    for (unsigned pass=0;pass<=p->twice;++pass)
+    for (unsigned pass=0;pass<=p->twice;++pass) {
+        if (pass) memcpy(p->first,p->registers,sizeof p->first);
         for (unsigned i=0;i<sides;++i)
             sauti_cmc_chip(p->voice+3u*i,p->memory+p->address+ENVELOPES,p->level[i],p->registers+9u*i);
+    }
     return true;
+}
+
+unsigned atari8_cmc_writes(const Atari8CmcPlayer *p)
+{ return (p->variant==ATARI8_CMC_STEREO ? 18u : 9u)*(p->twice+1u); }
+
+/* Measured on the original players and scaled by 114/105, because memory
+ * refresh takes 9 cycles of every line. */
+uint32_t atari8_cmc_write(const Atari8CmcPlayer *p,unsigned index,uint8_t *reg,uint8_t *value)
+{
+    static const uint8_t order[9]={6,7,4,5,2,3,0,1,8};
+    static const uint16_t mono[9]={0,34,84,113,163,192,242,271,296};
+    static const uint16_t stereo[18]={0,23,90,112,176,198,262,283,307,388,410,478,499,564,585,649,671,695};
+    bool two=p->variant==ATARI8_CMC_STEREO;
+    unsigned size=two ? 18u : 9u,pass=index/size;
+    index%=size;
+    *reg=(uint8_t)(order[index%9u]+9u*(index/9u));
+    *value=p->twice && !pass ? p->first[*reg] : p->registers[*reg];
+    return (two ? stereo[index] : mono[index])+pass*(two ? TWICE_STEREO : TWICE_MONO);
 }
 
 bool atari8_cmc_length(const Atari8CmcPlayer *player,Atari8CmcPlayer *work,uint32_t limit,uint32_t *calls,uint32_t *loop)

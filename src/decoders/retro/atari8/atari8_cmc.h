@@ -51,6 +51,7 @@ typedef struct {
     bool stopped,broken;
     bool row_started;           /* this call took a row of the order list */
     uint8_t registers[18];      /* AUDF1,AUDC1..AUDF4,AUDC4,AUDCTL per chip */
+    uint8_t first[18];          /* the same after the first of two passes */
 } Atari8CmcPlayer;
 
 /* Module without the six byte Atari file header. A song outside the module,
@@ -64,6 +65,12 @@ unsigned atari8_cmc_songs(const Atari8CmcPlayer *player,Atari8CmcPlayer *work); 
 /* One player call. False: the order list has ended and nothing more changes.
  * The stop command returns true: the sounds still fade out. */
 bool atari8_cmc_tick(Atari8CmcPlayer *player);
+/* The player writes the registers one by one, always in the same order and at
+ * nearly the same distance. Number of writes of the last call, and one of them:
+ * its register, an index into `registers`, and value. Returns the machine
+ * cycles since the first write. */
+unsigned atari8_cmc_writes(const Atari8CmcPlayer *player);
+uint32_t atari8_cmc_write(const Atari8CmcPlayer *player,unsigned index,uint8_t *reg,uint8_t *value);
 /* Calls until the song ends, or until a row starts with the same song state
  * again; `loop` is then the length of the repeated part, otherwise 0. `work`
  * is scratch. False: no end within `limit` calls. */

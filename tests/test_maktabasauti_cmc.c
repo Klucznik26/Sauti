@@ -1,6 +1,9 @@
 /* CMC codec adapter on a synthetic module: options, tags, seek, limits. */
 #include "maktabasauti/maktabasauti_codec.h"
 #include "atari8_codec_read_contract.h"
+#include "../src/decoders/retro/atari8/atari8_cmc.h"
+#include "../src/decoders/retro/atari8/atari8_core.h"
+#include "../src/decoders/retro/atari8/atari8_core_pcm.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,6 +54,32 @@ static void rejected(const char *key,const char *value,maktabasauti_result_t exp
     Host h; maktabasauti_host_t host; maktabasauti_stream_info_t info; void *state=&h;
     fixture(&h,false); h.key[0]=key; h.value[0]=value;
     CHECK(open_song(&h,&host,&info,&state)==expected && !state && h.allocs==h.frees);
+}
+/* PCM equals the engine driving the chips by hand, one write at a time. */
+static void write_times(bool stereo,const char *lines)
+{
+    static Atari8CmcPlayer player; static Atari8Core core; static Atari8Pcm pcm; Atari8CmcPitch pitch;
+    Host h; maktabasauti_host_t host; maktabasauti_stream_info_t info; void *state; const uint8_t *module; size_t size,got; uint16_t address;
+    static int16_t out[2*3000]; int16_t frame[2]; bool ready; unsigned channels=stereo ? 2 : 1,done=0; uint32_t interval=(uint32_t)atoi(lines)*114u;
+    fixture(&h,stereo); if (stereo) { order(&h,0,0xa7,1,255); h.data[6+0x300]=h.data[6+0x301]=0; h.data[6+0x130]=0xa3; }
+    h.key[0]="cmc.fastplay"; h.value[0]=lines;
+    CHECK(open_song(&h,&host,&info,&state)==MAKTABASAUTI_OK && codec->read(state,out,3000,&got)==MAKTABASAUTI_OK && got==3000); codec->close(state);
+    CHECK(atari8_cmc_file(h.data,h.size,&module,&size,&address)==ATARI8_CMC_OK); atari8_cmc_default_pitch(&pitch,false);
+    CHECK(atari8_cmc_open(&player,module,size,address,stereo ? ATARI8_CMC_STEREO : ATARI8_CMC_MONO,0,&pitch)==ATARI8_CMC_OK);
+    atari8_core_reset(&core,false,stereo); for (unsigned c=0;c<channels;++c) atari8_core_write(&core,(uint16_t)(0xd20fu+16u*c),3);
+    CHECK(atari8_pcm_init(&pcm,core.pokey[0].clock_hz,48000,channels,true)); atari8_pcm_set_band_limited(&pcm,true);
+    unsigned count=0; uint8_t reg,value;
+    for (uint32_t cycle=0;done<3000;++cycle) {
+        if (cycle%interval==0) {
+            for (;count && count<atari8_cmc_writes(&player);++count) { (void)atari8_cmc_write(&player,count,&reg,&value); atari8_core_write(&core,(uint16_t)(0xd200u+16u*(reg/9u)+reg%9u),value); }
+            CHECK(atari8_cmc_tick(&player)); count=0;
+        }
+        while (count<atari8_cmc_writes(&player) && atari8_cmc_write(&player,count,&reg,&value)==cycle%interval) {
+            atari8_core_write(&core,(uint16_t)(0xd200u+16u*(reg/9u)+reg%9u),value); ++count;
+        }
+        CHECK(atari8_core_pcm_run(&core,&pcm,1,1.0,frame,&ready)==1);
+        if (ready) { for (unsigned c=0;c<channels;++c) CHECK(frame[c]==out[done*channels+c]); ++done; }
+    }
 }
 static uint64_t frames_of(const char *key,const char *value,const char *key2,const char *value2)
 {
@@ -145,6 +174,7 @@ int main(int argc,char **argv)
     Host h; maktabasauti_host_t host; maktabasauti_stream_info_t info; void *state; uint64_t plain; size_t got; int16_t pcm[256];
     (void)argv;
     playback(false); playback(true); puts("PASS: CMC codec mono and stereo playback, seek and tags");
+    write_times(false,"312"); write_times(true,"312"); write_times(true,"20"); puts("PASS: CMC codec writes each register at its own time");
     by_extension(argc>1);                       /* any argument: a slow seek past ten minutes, for an optimized build */
     plain=frames_of(NULL,NULL,NULL,NULL);
     CHECK(frames_of("cmc.loops","0",NULL,NULL)==64u*35568u*(uint64_t)48000/1773447u && frames_of("cmc.loops","3",NULL,NULL)>plain*19/10);
