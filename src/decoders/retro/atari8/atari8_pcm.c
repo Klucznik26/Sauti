@@ -1,5 +1,7 @@
 #include "atari8_pcm.h"
 #include "atari8_pokey_dac_kernel.h"
+#include "atari8_pcm_fir_kernel.h"
+#include "atari8_pcm_fir_table.h"
 #include <string.h>
 
 static const uint16_t weighted_dac_curve[413];
@@ -63,12 +65,67 @@ static int16_t signed_sample(double x)
     return (int16_t)(x >= 0.0 ? x + 0.5 : x - 0.5);
 }
 
+static int64_t decode_signed_area(uint64_t value)
+{
+    /* Avoid implementation-defined uint64-to-int64 conversion. */
+    return value<=INT64_MAX ? (int64_t)value : -1-(int64_t)(UINT64_MAX-value);
+}
+
+void atari8_pcm_set_band_limited(Atari8Pcm *p, bool enabled)
+{
+    p->band_limited=enabled; p->fine=0; p->newest=0; p->fine_phase=0;
+    memset(p->history,0,sizeof p->history);
+}
+
+/* The same time units as below, with each frame split into eight. `phase`
+ * keeps its meaning, because callers count frames from it.
+ * `unit` converts a level to full scale 1. */
+static bool feed_band_limited(Atari8Pcm *p,const int32_t levels[2],double unit,double gain,int16_t frame[2])
+{
+    uint32_t left=p->cycle_units*ATARI8_PCM_OVERSAMPLE; bool ready=false;
+    p->phase+=p->cycle_units;
+    if (p->phase>=p->clock_units) p->phase-=p->clock_units;
+    for (;;) {
+        uint32_t room=p->clock_units-p->fine_phase,step=left<room ? left : room;
+        for (unsigned ch=0;ch<p->channels;++ch)
+            p->area[ch]+=(uint64_t)((int64_t)levels[ch]*(int64_t)step);
+        p->fine_phase+=step; left-=step;
+        if (p->fine_phase<p->clock_units) return ready;
+        p->fine_phase=0; p->fine=(uint8_t)((p->fine+1u)%ATARI8_PCM_OVERSAMPLE);
+        for (unsigned ch=0;ch<p->channels;++ch) {
+            float *at=p->history[ch]+p->newest;
+            at[0]=at[ATARI8_PCM_TAPS]=(float)((double)decode_signed_area(p->area[ch])*unit/(double)p->clock_units);
+            p->area[ch]=0;
+        }
+        p->newest=(uint16_t)((p->newest+1u)%ATARI8_PCM_TAPS);
+        if (p->fine) continue;
+        for (unsigned ch=0;ch<p->channels;++ch) {
+#ifdef SAUTI_POKEY_DAC_EXTERNAL
+            double x=(double)sauti_pcm_fir(p->history[ch]+p->newest,atari8_pcm_fir)*32767.0,y=x;
+#else
+            double x=(double)atari8_pcm_fir_c(p->history[ch]+p->newest,atari8_pcm_fir)*32767.0,y=x;
+#endif
+            if (p->dc_block) {
+                y=p->alpha*(p->dc_state[ch]+x-p->previous[ch]);
+                p->previous[ch]=x; p->dc_state[ch]=y;
+            }
+            frame[ch]=signed_sample(y*gain);
+        }
+        if (p->channels==1) frame[1]=0;
+        ready=true;
+    }
+}
+
 static bool feed_scaled(Atari8Pcm *p, const uint16_t levels[2],
                         unsigned scale, double gain, int16_t frame[2])
 {
     /* Use integer time units; cycle_units per cycle and clock_units per
      * frame support fractional clocks without rounding. Split a cycle at
      * the frame boundary. */
+    if (p->band_limited) {
+        int32_t wide[2]={levels[0],p->channels==2u ? levels[1] : 0};
+        return feed_band_limited(p,wide,1.0/scale,gain,frame);
+    }
     uint32_t remaining = p->clock_units - p->phase;
     if (p->cycle_units < remaining) {
         for (unsigned ch = 0; ch < p->channels; ++ch)
@@ -118,13 +175,9 @@ bool atari8_pcm_feed_u16_gain(Atari8Pcm *p, const uint16_t levels[2],
 
 /* Alternate signed input path. Legacy unsigned feeds retain their exact
  * integer arithmetic above. int32 level * uint32 clock fits signed 64 bits. */
-static int64_t decode_signed_area(uint64_t value)
-{
-    /* Avoid implementation-defined uint64-to-int64 conversion. */
-    return value<=INT64_MAX ? (int64_t)value : -1-(int64_t)(UINT64_MAX-value);
-}
 bool atari8_pcm_feed_s32(Atari8Pcm *p, const int32_t levels[2], int16_t frame[2])
 {
+    if (p->band_limited) return feed_band_limited(p,levels,1.0/65535.0,1.0,frame);
     uint32_t remaining=p->clock_units-p->phase;
     if(p->cycle_units<remaining){
         for(unsigned ch=0;ch<p->channels;++ch)p->area[ch]=(uint64_t)(decode_signed_area(p->area[ch])+(int64_t)levels[ch]*p->cycle_units);

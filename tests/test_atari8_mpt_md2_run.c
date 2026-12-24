@@ -216,6 +216,7 @@ static Md2RunStats render(const Md2RunCase *c,unsigned chunk,bool finite)
     CHECK(atari8_mpt_md2_player_open(&p,&module,&bank,0,128)==ATARI8_MPT_OK);
     if(finite)CHECK(atari8_mpt_sequence_set_end_policy(&p.control.sequence,ATARI8_MPT_END_TRACK0)==ATARI8_MPT_OK);
     CHECK(atari8_mpt_pcm_open(&a,c->rate,c->ntsc!=0,true,c->nonlinear!=0)==ATARI8_MPT_OK);
+    atari8_pcm_set_band_limited(&a.pcm,false);      /* the golden PCM comes from the plain integrator */
     CHECK(atari8_mpt_pcm_queue(&a,NULL,0,c->phase)==ATARI8_MPT_OK);drain(&a,NULL,37);
     const unsigned commands[]={0,3,2};
     for(unsigned i=0;i<3;++i){

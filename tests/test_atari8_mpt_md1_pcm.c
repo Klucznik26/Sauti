@@ -28,6 +28,7 @@ int main(void)
                 int16_t *gold=malloc((size_t)s.length*sizeof *gold); CHECK(gold);
                 Atari8Pcm reference; CHECK(ntsc ? atari8_pcm_init_ntsc_exact(&reference,rates[r],1,dc!=0)
                     : atari8_pcm_init(&reference,1773447,rates[r],1,dc!=0));
+                atari8_pcm_set_band_limited(&reference,dc!=0);
                 /* Scalar volume-only trace: no chip or native renderer used. */
                 uint64_t first=s.pending.cycle,event=first,nibble=0,count=0; uint8_t level[2]={0,0}; bool nonzero=false;
                 Atari8MptSpan span=bank.samples[note-1]; unsigned period=variant==ATARI8_MPT_D8 ? 228 : 114;

@@ -22,7 +22,7 @@ static void timeline(uint32_t clock,uint32_t rate)
     CHECK(s.length==1037u*(uint64_t)rate/44100u && s.info.clock_hz==clock);
     Atari8Core core; atari8_core_reset(&core,false,false);
     core.pokey[0].clock_hz=clock;
-    Atari8Pcm pcm; CHECK(atari8_pcm_init_clock(&pcm,clock,rate,1,true));
+    Atari8Pcm pcm; CHECK(atari8_pcm_init_clock(&pcm,clock,rate,1,true)); atari8_pcm_set_band_limited(&pcm,true);
     CHECK(atari8_core_write(&core,0xd201,0x11));
     uint64_t change=(37u*(uint64_t)clock+44099)/44100;
     uint64_t end=(1037u*(uint64_t)clock+44099)/44100, count=0;

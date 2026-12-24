@@ -119,6 +119,7 @@ static Atari8SaprResult open_info(Atari8Sapr *s,const Atari8SaprInfo *input,uint
         s->terminal = ATARI8_SAPR_UNSUPPORTED;
         return s->terminal;
     }
+    atari8_pcm_set_band_limited(&s->pcm,true);
     /* Compute floor(register_frames * cycles * rate / clock) without
      * overflowing intermediate multiplication. Reject unrepresentable
      * timelines before exposing a successful playback state. */
@@ -256,6 +257,7 @@ Atari8SaprResult atari8_sapr_seek(Atari8Sapr *s, uint64_t position)
         if (!atari8_pcm_init(&next.pcm,next.core.pokey[0].clock_hz,next.pcm.rate,
                              next.info.stereo ? 2u : 1u,true))
             return ATARI8_SAPR_UNSUPPORTED;
+        atari8_pcm_set_band_limited(&next.pcm,true);
         next.position = next.next_frame = next.remaining = 0;
         next.terminal = ATARI8_SAPR_OK;
     }

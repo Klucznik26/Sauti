@@ -1,0 +1,40 @@
+# Atari 8-bit: przeliczanie na próbki PCM
+
+Dotyczy wszystkich odtwarzaczy POKEY: RMT, SAP, SAP-R, LZSS, VGM, MPT, MD1 i CMC.
+
+## Co się zmieniło (24.12.2026)
+
+Dawniej próbka była zwykłą średnią poziomu z czasu jej trwania. Ściszało to
+wysokie tony (3 dB przy 0,44 częstotliwości próbkowania) i odbijało składowe
+spoza pasma z powrotem do słyszalnego zakresu.
+
+Teraz średnie liczone są na siatce 8 razy gęstszej i przechodzą przez filtr
+256-punktowy (sinc z oknem Kaisera). Filtr liczy asembler (`sauti_pcm_fir`,
+SSE2); wersja przenośna w C daje te same bity. Współczynniki tworzy
+`scripts/generate_atari8_pcm_fir.py`. Pomysł przeliczania z filtrem pasmowym
+jest ogólnie znany i stosuje go też ASAP; kod i współczynniki są własne.
+
+Włącza to `atari8_pcm_set_band_limited`. Zwykła średnia zostaje dla
+diagnostyki i dla testów, których wzorce PCM na niej powstały (MD2).
+Wyjście jest opóźnione o 16 próbek, liczba i chwile ramek bez zmian.
+
+## Pomiar
+
+`tests/test_atari8_pcm_band.c`, 8–192 kHz: nierówność do 0,43 częstotliwości
+próbkowania poniżej 0,1 dB, składowe spoza pasma tłumione o ponad 80 dB.
+
+Czysty ton prostokątny z rejestru (1508 Hz), odchyłka harmonicznych od teorii:
+
+| Częstotliwość | ASAP 44,1 kHz | Sauti 44,1 kHz | ASAP 48 kHz | Sauti 48 kHz |
+|---|---|---|---|---|
+| 7540 Hz | +0,40 dB | −0,01 dB | +0,24 dB | 0,00 dB |
+| 13572 Hz | +1,40 dB | −0,02 dB | +1,00 dB | −0,02 dB |
+| 19604 Hz | +2,74 dB | −0,13 dB | +2,60 dB | −0,04 dB |
+
+Wysokość dźwięku ASAP odbiega o około 0,005% przy 44,1 kHz i 0,002% przy
+48 kHz. Pozostała różnica widma względem ASAP w wysokich tonach pochodzi więc
+z ASAP i nie należy jej naśladować.
+
+Porównanie przebiegów próbka po próbce nie jest miarą zgodności: faza każdego
+kanału zależy od chwili pierwszego zapisu i także na prawdziwym Atari jest
+przypadkowa. Dla pojedynczych głosów kształt fali zgadza się w 0,99–1,00.

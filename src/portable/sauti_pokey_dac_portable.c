@@ -7,3 +7,6 @@ uint32_t sauti_pokey_source_clock_step(uint32_t state,unsigned init)
 #include "../decoders/retro/atari8/atari8_pokey_receive_kernel.h"
 uint32_t sauti_pokey_receive_idle_step(uint32_t state,uint32_t flags)
 {return atari8_pokey_receive_idle_c(state,flags);}
+#include "../decoders/retro/atari8/atari8_pcm_fir_kernel.h"
+float sauti_pcm_fir(const float *samples,const float *coefficients)
+{return atari8_pcm_fir_c(samples,coefficients);}

@@ -34,6 +34,7 @@ Atari8MptResult atari8_mpt_md1_pcm_open_timed(Atari8MptMd1Pcm *s,
     bool ok=ntsc ? atari8_pcm_init_ntsc_exact(&next.pcm,rate,1,dc_block)
         : atari8_pcm_init(&next.pcm,next.core.pokey[0].clock_hz,rate,1,dc_block);
     if (!ok) return ATARI8_MPT_UNSUPPORTED;
+    atari8_pcm_set_band_limited(&next.pcm,dc_block);
     next.note=note; next.channel=(uint8_t)channel; next.ntsc=ntsc; next.dc_block=dc_block;
     next.end_cycle=next.clock.finish_cycle;
     next.length=next.end_cycle*next.pcm.cycle_units/next.pcm.clock_units;

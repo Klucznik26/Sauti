@@ -74,6 +74,7 @@ static void test_dac_mixer(bool nonlinear)
     CHECK(s.nonlinear_mix);
     s.nonlinear_mix=nonlinear;
     CHECK(atari8_pcm_init(&ref,1773447u,48000u,2,true));
+    atari8_pcm_set_band_limited(&ref,true);
     unsigned frames=0;
     for (unsigned i=0;i<count;++i) {
         const uint8_t level[2]={(uint8_t)(30u+((i&1u)?15u:0u)),

@@ -7,6 +7,7 @@
 /* Independent streaming integrator. Feed one master cycle at a time,
  * including cycles spent running CPU instructions or applying writes.
  * No allocation, global state, or external dependencies. */
+enum { ATARI8_PCM_OVERSAMPLE=8, ATARI8_PCM_TAPS=256 };
 typedef struct {
     uint32_t clock_hz, rate, phase;
     uint32_t clock_units, cycle_units; /* rational clock and cycle length */
@@ -14,6 +15,14 @@ typedef struct {
     double previous[2], dc_state[2], alpha;
     unsigned channels;
     bool dc_block;
+    /* Band-limited mode: the area runs over 1/8 of a frame and its averages
+     * go through a decimating FIR. Every value is stored twice, so that the
+     * newest 256 are always contiguous. */
+    bool band_limited;
+    uint8_t fine;               /* averages taken in this frame, 0..7 */
+    uint16_t newest;            /* next place, 0..255 */
+    uint32_t fine_phase;        /* like phase, within 1/8 of a frame */
+    float history[2][2*ATARI8_PCM_TAPS];
 } Atari8Pcm;
 
 /* PAL/NTSC master clocks, 8000..192000 Hz, one or two channels. */
@@ -26,6 +35,11 @@ bool atari8_pcm_init_clock(Atari8Pcm *p, uint32_t clock_hz, uint32_t rate,
 /* Initialize with the exact 1,789,772.5 Hz NTSC timing. */
 bool atari8_pcm_init_ntsc_exact(Atari8Pcm *p, uint32_t rate,
                                   unsigned channels, bool dc_block);
+/* Select band-limited output after init and before any feed. The default is
+ * a plain average over each frame, which loses 3 dB at 0.44 of the rate and
+ * folds higher harmonics back. Band-limited output is flat to 0.43 of the
+ * rate and delayed by 16 frames; frames appear at the same calls. */
+void atari8_pcm_set_band_limited(Atari8Pcm *p, bool enabled);
 /* Supply valid digital levels 0..60, held for the entire master cycle.
  * Returns true and writes a frame when its sample boundary is reached.
  * At most one frame per cycle; frame remains unchanged otherwise.

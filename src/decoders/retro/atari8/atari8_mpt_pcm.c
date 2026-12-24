@@ -18,6 +18,7 @@ Atari8MptResult atari8_mpt_pcm_open(Atari8MptPcm *s,uint32_t rate,bool ntsc,
     bool ok=ntsc ? atari8_pcm_init_ntsc_exact(&pcm,rate,1,dc_block)
         : atari8_pcm_init(&pcm,core.pokey[0].clock_hz,rate,1,dc_block);
     if (!ok) return ATARI8_MPT_UNSUPPORTED;
+    atari8_pcm_set_band_limited(&pcm,dc_block);
     return atari8_mpt_pcm_seed(s,&core,&pcm,0,nonlinear);
 }
 Atari8MptResult atari8_mpt_pcm_queue(Atari8MptPcm *s,

@@ -21,6 +21,9 @@ for backend in portable nasm; do
         "$out/$backend/sauti_pokey_dac.o" -lm -o "$out/$backend/test"
     printf '%s\n' "DAC backend: $backend"
     "$out/$backend/test"
+    "$CC" $flags -O2 -DSAUTI_POKEY_DAC_EXTERNAL tests/test_atari8_pcm_band.c \
+        src/decoders/retro/atari8/atari8_pcm.c "$out/$backend/sauti_pokey_dac.o" -lm -o "$out/$backend/band"
+    "$out/$backend/band"
     "$CC" $flags tests/test_atari8_pokey_clock_kernel.c \
         "$out/$backend/sauti_pokey_dac.o" -o "$out/$backend/clock-kernel"
     "$out/$backend/clock-kernel"

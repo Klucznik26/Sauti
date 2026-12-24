@@ -211,12 +211,14 @@ static bool reset(Atari8Vgm *s,uint32_t rate)
         s->lane[chip].loops_left=s->extra_loops;
         if (!atari8_pcm_init_clock(&s->lane[chip].pcm,
             s->core.pokey[chip].clock_hz,rate,1,true)) return false;
+        atari8_pcm_set_band_limited(&s->lane[chip].pcm,true);
     }
     s->ticks=s->cycle=s->until=s->position=0; s->terminal=ATARI8_VGM_OK;
     s->loops_left=s->extra_loops;
     s->length=s->infinite ? UINT64_MAX :
         (s->info.ticks+(uint64_t)s->extra_loops*s->info.loop_ticks)*rate/44100u;
-    return atari8_pcm_init_clock(&s->pcm,s->info.clock_hz,rate,s->info.dual_pokey ? 2u : 1u,true);
+    if (!atari8_pcm_init_clock(&s->pcm,s->info.clock_hz,rate,s->info.dual_pokey ? 2u : 1u,true)) return false;
+    atari8_pcm_set_band_limited(&s->pcm,true); return true;
 }
 Atari8VgmResult atari8_vgm_open(Atari8Vgm *s,const uint8_t *p,size_t size,uint32_t rate)
 {

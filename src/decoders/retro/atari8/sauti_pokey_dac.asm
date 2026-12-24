@@ -130,4 +130,36 @@ sauti_pokey_receive_idle_step:
 
 section .rodata
 weights: db 0,6,13,19,28,34,41,47,56,62,69,75,84,90,97,103
+; float sauti_pcm_fir(const float samples[256], const float coefficients[256])
+; Order of additions as in atari8_pcm_fir_kernel.h.
+section .text
+align 16
+global sauti_pcm_fir
+sauti_pcm_fir:
+    xorps xmm0,xmm0
+    xorps xmm1,xmm1
+    xorps xmm2,xmm2
+    xorps xmm3,xmm3
+    xor eax,eax
+.block:
+%assign lane 0
+%rep 4
+    movups xmm4,[rdi+rax+16*lane]
+    movups xmm5,[rsi+rax+16*lane]
+    mulps xmm4,xmm5
+    addps xmm%+lane,xmm4
+%assign lane lane+1
+%endrep
+    add eax,64
+    cmp eax,1024
+    jb .block
+    addps xmm0,xmm1
+    addps xmm2,xmm3
+    addps xmm0,xmm2
+    movhlps xmm1,xmm0                   ; lanes 2, 3
+    addps xmm0,xmm1
+    movaps xmm1,xmm0
+    shufps xmm1,xmm1,1
+    addss xmm0,xmm1
+    ret
 section .note.GNU-stack noalloc noexec nowrite progbits

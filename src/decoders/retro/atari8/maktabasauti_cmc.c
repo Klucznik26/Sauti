@@ -126,6 +126,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
         if (!(ntsc ? atari8_pcm_init_ntsc_exact(&s->start.pcm,rate,s->channels,true)
                    : atari8_pcm_init(&s->start.pcm,s->start.core.pokey[0].clock_hz,rate,s->channels,true)))
             result=MAKTABASAUTI_E_INVALID_ARGUMENT;
+        atari8_pcm_set_band_limited(&s->start.pcm,true);
     }
     if (result!=MAKTABASAUTI_OK) { host->free(host->user,s); return result; }
     s->now=s->start; s->infinite=infinite && s->loop;

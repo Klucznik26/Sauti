@@ -293,6 +293,7 @@ Atari8SapbResult atari8_sapb_open_model(Atari8Sapb *s, const uint8_t *data,
     if (!atari8_pcm_init(&s->machine.pcm,s->machine.core.pokey[0].clock_hz,
                          rate,info.stereo ? 2u : 1u,true))
         return s->status = ATARI8_SAPB_RUNTIME;
+    atari8_pcm_set_band_limited(&s->machine.pcm,true);
     s->machine.frames = 0;
     s->machine.sink = sink;
     s->machine.sink_context = context;

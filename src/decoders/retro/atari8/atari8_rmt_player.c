@@ -85,6 +85,7 @@ Atari8RmtResult atari8_rmt_player_open(Atari8RmtPlayer *player,
     if (!(ntsc ? atari8_pcm_init_ntsc_exact(&next.pcm,rate,channels,true) :
                  atari8_pcm_init(&next.pcm,next.core.pokey[0].clock_hz,rate,channels,true)))
         return ATARI8_RMT_UNSUPPORTED;
+    atari8_pcm_set_band_limited(&next.pcm,true);
     if (info.metadata_fastplay) {
         next.interval_base=(uint32_t)info.metadata_fastplay*114u;
         next.interval_divisor=1u;

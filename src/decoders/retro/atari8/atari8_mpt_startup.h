@@ -73,6 +73,7 @@ static inline Atari8MptResult atari8_mpt_startup_prefix_open(Atari8MptStartup *s
     bool ok=c->ntsc?atari8_pcm_init_ntsc_exact(&fresh,c->rate,1,c->dc_block):
         atari8_pcm_init(&fresh,next.audio.core.pokey[0].clock_hz,c->rate,1,c->dc_block);
     if(!ok)return ATARI8_MPT_UNSUPPORTED;
+    atari8_pcm_set_band_limited(&fresh,c->dc_block);
     next.audio.pcm=fresh;next.audio.position=next.audio.end_position=0;
     next.audio.count=next.audio.index=0;memset(next.audio.events,0,sizeof next.audio.events);
     next.pending=(Atari8MptStackContext){c->player_address,
