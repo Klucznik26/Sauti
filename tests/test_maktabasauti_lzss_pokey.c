@@ -207,14 +207,22 @@ static void public_host(void)
     CHECK(found);
 #endif
     maktabasauti_option_t options[]={{"lzss.profile","lzss16"},{"lzss.clock","pal"},{"lzss.seek_limit_seconds","0"}};
-    for (unsigned forced=0;forced<2;++forced) {
+    /* 0: an unknown name, 1: the explicit codec, 2: the extension, which only the plain codecs of the default registry know. */
+    for (unsigned forced=0;forced<3;++forced) {
         maktabasauti_open_params_t params={0}; maktabasauti_decoder_t *decoder=NULL;
         params.struct_size=sizeof params; params.abi_version=MAKTABASAUTI_ABI_VERSION;
-        params.registry=registry; params.codec=forced ? "lzss-pokey-experimental" : NULL;
-        params.name_hint="song.lz16"; params.options=options; params.option_count=3;
+        params.registry=registry; params.codec=forced==1 ? "lzss-pokey-experimental" : NULL;
+        params.name_hint=forced ? "song.lz16" : "song.lzss"; params.options=options; params.option_count=3;
         CHECK(maktabasauti_io_from_memory(data,sizeof data,NULL,&params.io)==MAKTABASAUTI_OK);
         maktabasauti_result_t r=maktabasauti_decoder_open(&params,&decoder);
-        if (!forced) {
+#ifdef LZSS_TEST_DEFAULT
+        if (forced==2) {
+            maktabasauti_stream_info_t info={0}; info.struct_size=sizeof info;
+            CHECK(r==MAKTABASAUTI_OK && decoder && maktabasauti_decoder_get_info(decoder,&info)==MAKTABASAUTI_OK);
+            CHECK(!strcmp(info.codec_name,"lz16")); maktabasauti_decoder_close(decoder); continue;
+        }
+#endif
+        if (forced!=1) {
             CHECK(r==MAKTABASAUTI_E_UNSUPPORTED_FORMAT && !decoder);
             params.io.close(params.io.user); /* Failed open leaves input caller-owned. */
             continue;
