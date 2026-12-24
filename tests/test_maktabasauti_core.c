@@ -567,6 +567,25 @@ static void test_legacy_bridge(void) {
     assert(maktabasauti_decoder_open(&p, &d) == MAKTABASAUTI_OK); maktabasauti_decoder_close(d);
     io = tio_make(&t, wav, n, 1, 1); p = params(&io, NULL); p.codec = "flac";
     assert(maktabasauti_decoder_open(&p, &d) != MAKTABASAUTI_OK && t.closes == 0);
+    {
+        uint8_t wsd[128 + 512] = {0};
+        float samples[128];
+        memcpy(wsd, "1bit", 4);
+        wsd[8] = 0x10;
+        wsd[23] = wsd[27] = 128;
+        wsd[37] = 0x2b;
+        wsd[38] = 0x11;
+        wsd[44] = 2;
+        memset(wsd + 128, 0x55, 512);
+        io = tio_make(&t, wsd, sizeof wsd, 1, 1);
+        p = params(&io, NULL);
+        assert(maktabasauti_decoder_open(&p, &d) == MAKTABASAUTI_OK);
+        info.struct_size = sizeof info;
+        assert(maktabasauti_decoder_get_info(d, &info) == MAKTABASAUTI_OK);
+        assert(info.channels == 2 && info.sample_rate == 88200 && info.total_frames == 64);
+        assert(maktabasauti_decoder_read(d, samples, 32, MAKTABASAUTI_FORMAT_F32, &got) == MAKTABASAUTI_OK && got == 32);
+        maktabasauti_decoder_close(d);
+    }
     /* rejestr domyslny: lista kodekow z opisem modulu */
     {   const maktabasauti_registry_t *reg = maktabasauti_default_registry(); maktabasauti_codec_info_t ci; size_t k, aac = 0, flac = 0, dvs = 0, pcm = 0, voc = 0;
         assert(maktabasauti_registry_codec_count(reg) >= 15);
