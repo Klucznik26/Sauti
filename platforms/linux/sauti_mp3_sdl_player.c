@@ -12,7 +12,7 @@
 #include "sauti_decoder_flac.h"
 #include "sauti_decoder_wavpack.h"
 #include "sauti_decoder_avr.h"
-#include "sauti_decoder_wsd.h"
+#include "sauti_wsd_file.h"
 #include "sauti_decoder_dvsm.h"
 #include "sauti_decoder_dtm.h"
 #ifdef SAUTI_HAVE_ATARIAUDIO
@@ -137,6 +137,13 @@ SautiMp3SdlPlayer *sauti_mp3_sdl_open(const char *path){
     if(size<=0 || fseek(f,0,SEEK_SET)!=0){fclose(f);return NULL;}
     SautiMp3SdlPlayer *p=calloc(1,sizeof(*p));
     if(!p){fclose(f);return NULL;}
+    uint8_t prefix[45];
+    size_t prefix_len=fread(prefix,1,sizeof prefix,f);
+    if(fseek(f,0,SEEK_SET)){fclose(f);free(p);return NULL;}
+    if(sauti_decoder_wsd_ops.probe(prefix,prefix_len)){
+        if(!wf_open(&p->decoder,f,size)){fclose(f);free(p);return NULL;}
+        goto configure_output;
+    }
     p->bytes=malloc((size_t)size);
     if(!p->bytes){fclose(f);free(p);return NULL;}
     size_t len=fread(p->bytes,1,(size_t)size,f);
@@ -164,7 +171,7 @@ SautiMp3SdlPlayer *sauti_mp3_sdl_open(const char *path){
 #ifdef SAUTI_HAVE_ATARIAUDIO
         &sauti_decoder_sndh_ops,
 #endif
-        &sauti_decoder_wav_ops,&sauti_decoder_voc_ops,&sauti_decoder_aiff_ops,&sauti_decoder_aac_native_ops,&sauti_decoder_aac_mono_native_ops,&sauti_decoder_aac_multi_native_ops,&sauti_decoder_aac_he_native_ops,&sauti_decoder_aac_he_cpe_native_ops,&sauti_decoder_aac_mp4_native_ops,&sauti_decoder_aac_latm_native_ops,&sauti_decoder_aac_adif_native_ops,&sauti_decoder_aac_ops,&sauti_decoder_alac_ops,&sauti_decoder_webm_ops,&sauti_decoder_opus_ops,&sauti_decoder_vorbis_ops,&sauti_decoder_midi_ops,&sauti_decoder_flac_ops,&sauti_decoder_wavpack_ops,&sauti_decoder_wsd_ops,&sauti_decoder_avr_ops,&sauti_decoder_dvsm_ops,&sauti_decoder_dtm_ops,&sauti_decoder_ym_ops,&sauti_decoder_mp3_ops};
+        &sauti_decoder_wav_ops,&sauti_decoder_voc_ops,&sauti_decoder_aiff_ops,&sauti_decoder_aac_native_ops,&sauti_decoder_aac_mono_native_ops,&sauti_decoder_aac_multi_native_ops,&sauti_decoder_aac_he_native_ops,&sauti_decoder_aac_he_cpe_native_ops,&sauti_decoder_aac_mp4_native_ops,&sauti_decoder_aac_latm_native_ops,&sauti_decoder_aac_adif_native_ops,&sauti_decoder_aac_ops,&sauti_decoder_alac_ops,&sauti_decoder_webm_ops,&sauti_decoder_opus_ops,&sauti_decoder_vorbis_ops,&sauti_decoder_midi_ops,&sauti_decoder_flac_ops,&sauti_decoder_wavpack_ops,&sauti_decoder_avr_ops,&sauti_decoder_dvsm_ops,&sauti_decoder_dtm_ops,&sauti_decoder_ym_ops,&sauti_decoder_mp3_ops};
     if(!sauti_legacy_decoder_open(&p->decoder,decoders,sizeof(decoders)/sizeof(decoders[0]),p->bytes,len)){
         sauti_mp3_sdl_destroy(p);return NULL;
     }
@@ -199,6 +206,7 @@ SautiMp3SdlPlayer *sauti_mp3_sdl_open(const char *path){
         }
     }
     p->has_loop=sauti_decoder_ym_loop_start(&p->decoder,&p->loop_start);
+configure_output:
     /* This SDL adapter currently queues mono/stereo interleaved PCM only. */
     if(p->decoder.info.channels<1 || p->decoder.info.channels>2){
         sauti_mp3_sdl_destroy(p);return NULL;
