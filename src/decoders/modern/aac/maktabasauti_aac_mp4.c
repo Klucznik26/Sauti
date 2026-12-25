@@ -243,7 +243,7 @@ void aac_au_wrap(dec_t *d, const SautiAacMp4Info *mi, uint32_t sz) {
     if (mi->aot == 21u) { d->frame_len = aac_er_wrap(d->frame, 104u, mi->rate_index, mi->channel_config, mi->frame480, sz); return; }              /* ER TwinVQ: one buffer, or two classes packed after this header */
     if (mi->sbr_explicit && (mi->has_pce || mi->channel_config >= 3u)) { d->frame_len = aac_er_wrap(d->frame, 102u, mi->rate_index, 0u, 0u, sz); return; }      /* HE-AAC multichannel */
     if (mi->has_pce) { d->frame_len = aac_er_wrap(d->frame, mi->aot == 1u ? 101u : 100u, mi->rate_index, 0u, mi->frame480, sz); return; }
-    if (mi->aot == 1u || mi->aot == 3u || mi->aot == 4u || mi->aot == 17u || mi->aot == 19u || mi->aot == 22u || mi->aot == 23u || mi->aot == 39u || mi->aot == 42u || (mi->aot == 2u && mi->frame480)) { d->frame_len = aac_er_wrap(d->frame, mi->aot, mi->rate_index, mi->channel_config, mi->frame480, sz); return; }
+    if (mi->aot == 1u || mi->aot == 3u || mi->aot == 4u || mi->aot == 6u || mi->aot == 17u || mi->aot == 19u || mi->aot == 22u || mi->aot == 23u || mi->aot == 39u || mi->aot == 42u || (mi->aot == 2u && mi->frame480)) { d->frame_len = aac_er_wrap(d->frame, mi->aot, mi->rate_index, mi->channel_config, mi->frame480, sz); return; }
     d->frame[0] = 0xff; d->frame[1] = 0xf1;
     const unsigned cfg = (sz && (d->frame[7] >> 5) == 5u) ? 0u : mi->channel_config;     /* AU opens with a PCE: the layout is read from it (ADTS channel_configuration 0) */
     d->frame[2] = (uint8_t)(0x40u | (mi->rate_index << 2) | ((cfg >> 2) & 1u));

@@ -75,7 +75,17 @@ int sauti_aac_scalable_asc_parse(const uint8_t *asc, size_t length,
     }
     if (aot != 6u) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
     if (!take(asc, length, &pos, 4, &sfi)) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
-    if (sfi == 15u || sfi > 12u) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
+    if (sfi == 15u) {
+        /* Only exact matches can use our indexed band tables and timing. */
+        static const unsigned hz[] = {
+            96000, 88200, 64000, 48000, 44100, 32000, 24000,
+            22050, 16000, 12000, 11025, 8000, 7350
+        };
+        if (!take(asc, length, &pos, 24, &v)) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
+        for (sfi = 0; sfi < sizeof hz / sizeof hz[0]; ++sfi)
+            if (hz[sfi] == v) break;
+    }
+    if (sfi > 12u) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
     if (!take(asc, length, &pos, 4, &chan)) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
     /* A CELP/other core and program_config_element stay out of this slice.
      * frameLengthFlag is kept: 1 selects the 960-line filterbank. */

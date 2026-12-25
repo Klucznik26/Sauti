@@ -19,6 +19,7 @@
 #include "sauti_aac_he_multi.h"
 #include "sauti_aac_twinvq.h"
 #include "sauti_aac_bsac.h"
+#include "sauti_aac_scalable.h"
 #include "sauti_aac_mp4.h"
 #include "sauti_aac_sbr_channel.h"
 #include "sauti_usac.h"
@@ -80,6 +81,7 @@ typedef struct {
         SautiAacLcMulti multi;
         he_state_t he;
         SautiAacErState er;
+        SautiAacScalableState scalable; /* overlaps and LTP history follow checkpoints */
         SautiAacBsacState bsac;                          /* AOT 22: synthesis and noise history copy with checkpoints */
         SautiAacLcnState lcn;                            /* V_ER z er_aot == 2: AAC-LC z ramka 960 */
         he960_t h9;                                      /* V_ER z er_aot == 2 i he960: HE-AAC z ramka 960 */

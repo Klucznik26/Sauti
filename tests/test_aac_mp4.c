@@ -7,134 +7,144 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { uint8_t b[16384]; size_t n; } Buf;
-static void u8(Buf *b,unsigned v){b->b[b->n++]=(uint8_t)v;}
-static void u16(Buf *b,unsigned v){u8(b,v>>8);u8(b,v);}
-static void u32(Buf *b,uint32_t v){u16(b,v>>16);u16(b,v&0xffffu);}
-static void raw(Buf *b,const void *p,size_t n){memcpy(b->b+b->n,p,n);b->n+=n;}
-static size_t open_box(Buf *b,const char *type){const size_t at=b->n;u32(b,0);raw(b,type,4);return at;}
-static void close_box(Buf *b,size_t at){const uint32_t sz=(uint32_t)(b->n-at);b->b[at]=(uint8_t)(sz>>24);b->b[at+1]=(uint8_t)(sz>>16);b->b[at+2]=(uint8_t)(sz>>8);b->b[at+3]=(uint8_t)sz;}
-
-/* jednostka dostepu AAC-LC mono: SCE z max_sfb = 0 (cisza), 4 bajty */
-static void make_au(uint8_t out[4]){
-    uint32_t bits=0;unsigned n=0;
-    #define PUT(w,v) do{bits=(bits<<(w))|((uint32_t)(v)&((1u<<(w))-1u));n+=(w);}while(0)
-    PUT(3,0);PUT(4,0);PUT(8,100);PUT(1,0);PUT(2,0);PUT(1,0);PUT(6,0);PUT(1,0);PUT(1,0);PUT(1,0);PUT(1,0);PUT(3,7);
-    #undef PUT
-    assert(n==32u);
-    out[0]=(uint8_t)(bits>>24);out[1]=(uint8_t)(bits>>16);out[2]=(uint8_t)(bits>>8);out[3]=(uint8_t)bits;
+#include "aac_mp4_fixture.h"
+#ifdef TEST_SCALABLE_MKS
+#include "maktabasauti/maktabasauti.h"
+typedef struct { const Buf *file; size_t pos; unsigned armed,calls,blocked; } LiveSource;
+static int64_t MAKTABASAUTI_CALL live_read(void *user,void *out,size_t bytes){
+    LiveSource *src=user;
+    size_t left=src->file->n-src->pos;
+    if(src->armed && left && ++src->calls%2==0){
+        src->blocked++;
+        return MAKTABASAUTI_E_WOULD_BLOCK;
+    }
+    if(bytes>left)bytes=left;
+    if(bytes>3)bytes=3;
+    if(bytes)memcpy(out,src->file->b+src->pos,bytes);
+    src->pos+=bytes;
+    return (int64_t)bytes;
 }
-typedef struct {
-    unsigned samples;              /* liczba AU */
-    unsigned rate_index;           /* 3 = 48000 */
-    unsigned channel_config;
-    int elst;                      /* 1 = dodaj liste edycji */
-    uint32_t elst_media_time, elst_duration;
-    int codec_alac, drop_stco, big_au, stsz_truncated, stco_far, version1_mvhd;
-    unsigned stz2;                 /* 4, 8 albo 16: rozmiary w stz2 zamiast stsz */
-    int qt_wave;                   /* wersja 1 wpisu mp4a (QuickTime), esds w pudelku wave */
-    int asc_ext;                   /* ASC z rozszerzeniem zgodnym wstecz (AOT 2 + 0x2B7 + SBR), jak w plikach Nero */
-    unsigned frag;                 /* > 0: fragmentowany MP4, tyle fragmentow po samples/frag AU; stbl bez probek */
-    unsigned frag_variant;         /* 0 = base_data_offset + rozmiary w trun; 1 = default_base_is_moof + default_sample_size w tfhd; 2 = rozmiar z trex */
-    const char *smpb;              /* tekst iTunSMPB (NULL = brak) */
-} Spec;
-static void build(Buf *f,const Spec *sp){
-    uint8_t au[4];make_au(au);
-    f->n=0;
-    size_t ft=open_box(f,"ftyp");raw(f,"M4A ",4);u32(f,0);raw(f,"M4A mp42isom",12);close_box(f,ft);
-    const size_t moov=open_box(f,"moov");
-    { size_t mv=open_box(f,"mvhd");u32(f,0);u32(f,0);u32(f,0);u32(f,1000);u32(f,5000);u32(f,0x10000);u16(f,0x100);for(int i=0;i<70;i++){u8(f,0);}
-      close_box(f,mv); }
-    const size_t trak=open_box(f,"trak");
-    if(sp->elst){ size_t ed=open_box(f,"edts");size_t el=open_box(f,"elst");u32(f,0);u32(f,1);u32(f,sp->elst_duration);u32(f,sp->elst_media_time);u32(f,0x10000);close_box(f,el);close_box(f,ed); }
-    if(sp->frag){ size_t th=open_box(f,"tkhd");u32(f,3);u32(f,0);u32(f,0);u32(f,1);u32(f,0);u32(f,0);for(int i=0;i<60;i++){u8(f,0);} close_box(f,th); }
-    const size_t mdia=open_box(f,"mdia");
-    { size_t md=open_box(f,"mdhd");u32(f,0);u32(f,0);u32(f,0);u32(f,48000);u32(f,sp->samples*1024u);u32(f,0);close_box(f,md); }
-    { size_t h=open_box(f,"hdlr");u32(f,0);u32(f,0);raw(f,"soun",4);for(int i=0;i<12;i++){u8(f,0);}
-      u8(f,0);close_box(f,h); }
-    const size_t minf=open_box(f,"minf");const size_t stbl=open_box(f,"stbl");
-    {   size_t sd=open_box(f,"stsd");u32(f,0);u32(f,1);
-        size_t en=open_box(f,sp->codec_alac?"alac":"mp4a");
-        for(int i=0;i<6;i++){u8(f,0);}
-        u16(f,1);u16(f,sp->qt_wave?1u:0u);u16(f,0);u32(f,0);u16(f,sp->channel_config?sp->channel_config:1);u16(f,16);u16(f,0);u16(f,0);u32(f,48000u<<16);
-        if(sp->qt_wave){u32(f,1024);u32(f,0);u32(f,0);u32(f,0);}                          /* QuickTime wersja 1: 16 bajtow rozszerzenia */
-        size_t wv=0;
-        if(sp->qt_wave){wv=open_box(f,"wave");size_t fr=open_box(f,"frma");raw(f,"mp4a",4);close_box(f,fr);}
-        size_t es=open_box(f,"esds");u32(f,0);
-        uint8_t asc[8]={0};unsigned asc_len=2;
-        if(sp->asc_ext){
-            /* AOT 2, czestotliwosc rdzenia 24 kHz (indeks 6), kanaly, GASpecificConfig 000, sync 0x2B7, AOT 5, SBR 1, czestotliwosc 48 kHz (indeks 3) */
-            Buf t;memset(&t,0,sizeof t);
-            #define TB(wd,v) do{for(int k_=(wd)-1;k_>=0;k_--){if(((v)>>k_)&1u)t.b[t.n/8u]|=(uint8_t)(0x80u>>(t.n%8u));t.n++;}}while(0)
-            TB(5,2u);TB(4,6u);TB(4,sp->channel_config);TB(3,0u);TB(11,0x2b7u);TB(5,5u);TB(1,1u);TB(4,3u);
-            #undef TB
-            asc_len=(unsigned)((t.n+7u)/8u);memcpy(asc,t.b,asc_len);
-        }else{
-            asc[0]=(uint8_t)((2u<<3)|(sp->rate_index>>1));asc[1]=(uint8_t)(((sp->rate_index&1u)<<7)|(sp->channel_config<<3));
-        }
-        u8(f,0x03);u8(f,23u+asc_len);u16(f,0);u8(f,0);                                   /* ES_Descriptor */
-        u8(f,0x04);u8(f,15u+asc_len);u8(f,0x40);u8(f,0x15);u8(f,0);u16(f,0);u32(f,0);u32(f,0);   /* DecoderConfigDescriptor */
-        u8(f,0x05);u8(f,asc_len);raw(f,asc,asc_len);u8(f,0x06);u8(f,1);u8(f,2);
-        close_box(f,es);
-        if(sp->qt_wave){size_t tm=open_box(f,"\0\0\0\0");close_box(f,tm);close_box(f,wv);}
-        close_box(f,es);close_box(f,en);close_box(f,sd); }
-    if(sp->stz2&&!sp->big_au&&!sp->frag){
-        size_t sz=open_box(f,"stz2");u32(f,0);u32(f,sp->stz2);u32(f,sp->samples);                 /* reserved(3) + field_size */
-        for(unsigned i=0;i<sp->samples;i++){
-            if(sp->stz2==16u)u16(f,4);else if(sp->stz2==8u)u8(f,4);else if(i&1u)f->b[f->n-1]=(uint8_t)(f->b[f->n-1]|5u);else u8(f,4u<<4);   /* 4 bity: rozmiary na przemian 4 i 5 (starszy polbajt = parzysta jednostka) */
-        }
-        close_box(f,sz);
-    }else{ size_t sz=open_box(f,"stsz");u32(f,0);u32(f,sp->big_au?9000u:0u);u32(f,sp->frag?0u:sp->samples);
-      if(!sp->big_au&&!sp->frag){for(unsigned i=0;i<(sp->stsz_truncated?sp->samples/2u:sp->samples);i++)u32(f,4);}
-      close_box(f,sz); }
-    { size_t sc=open_box(f,"stsc");u32(f,0);u32(f,1);u32(f,1);u32(f,sp->samples);u32(f,1);close_box(f,sc); }
-    size_t stco_at=0;
-    if(!sp->drop_stco){ size_t co=open_box(f,"stco");u32(f,0);u32(f,1);stco_at=f->n;u32(f,0);close_box(f,co); }
-    close_box(f,stbl);close_box(f,minf);close_box(f,mdia);close_box(f,trak);
-    if(sp->smpb){                                                               /* moov/udta/meta/ilst/----/{mean,name,data} */
-        size_t ud=open_box(f,"udta"),me=open_box(f,"meta");u32(f,0);
-        size_t il=open_box(f,"ilst"),dd=open_box(f,"----");
-        { size_t m=open_box(f,"mean");u32(f,0);raw(f,"com.apple.iTunes",16);close_box(f,m); }
-        { size_t n=open_box(f,"name");u32(f,0);raw(f,"iTunSMPB",8);close_box(f,n); }
-        { size_t d=open_box(f,"data");u32(f,1);u32(f,0);raw(f,sp->smpb,strlen(sp->smpb));close_box(f,d); }
-        close_box(f,dd);close_box(f,il);close_box(f,me);close_box(f,ud);
+#endif
+#include "sauti_aac_scalable.h"
+#include "aac_tns960_reference.h"
+static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode, int iso) {
+    Spec sp={0};
+    Buf f;
+    uint8_t units[60];
+    sp.samples=6; sp.rate_index=3; sp.channel_config=channels; sp.frame960=short_frame;
+    if(mode){sp.frag=3;sp.frag_variant=mode-1;sp.live_gap=1;}
+    unsigned hz=48000;
+    if(iso>=0){
+        assert(iso<3 && short_frame);
+        hz=44100;
+        sp.rate_index=4;
+        sp.samples=2;
+        if(mode)sp.frag=2;
+        sp.sc_size=channels==1?8:14;
+        for(unsigned k=0;k<2;k++)memcpy(units+k*sp.sc_size,tns_payload[iso],sp.sc_size);
+        sp.sc_au=units;
+    }else scalable_units(&sp,units,sizeof units);
+    build(&f,&sp);
+#ifdef TEST_SCALABLE_MKS
+    maktabasauti_open_params_t p={0};
+    maktabasauti_decoder_t *d=NULL;
+    p.struct_size=sizeof p; p.abi_version=MAKTABASAUTI_ABI_VERSION;
+    assert(maktabasauti_io_from_memory(f.b,f.n,NULL,&p.io)==MAKTABASAUTI_OK);
+    assert(maktabasauti_decoder_open(&p,&d)==MAKTABASAUTI_OK);
+    maktabasauti_stream_info_t info={0};
+    info.struct_size=sizeof info;
+    assert(maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK);
+    assert(info.channels==channels && info.sample_rate==hz);
+    assert(!strcmp(info.codec_profile,"Scalable"));
+#endif
+    SautiAacScalableState st;
+    SautiAacScalableConfig cfg={sp.rate_index,channels,short_frame,19};
+    assert(sauti_aac_scalable_init(&st,channels,sp.rate_index,0));
+    unsigned n=short_frame?960:1024;
+    float expected[6*2048], planar[2048], pcm[2*377];
+    for(unsigned k=0;k<sp.samples;k++){
+        assert(sauti_aac_scalable_decode(&st,sp.sc_au+k*sp.sc_size,sp.sc_size,&cfg,planar,NULL)==1);
+        for(unsigned i=0;i<n;i++)for(unsigned c=0;c<channels;c++)
+            expected[(k*n+i)*channels+c]=planar[c*n+i];
     }
-    if(sp->frag){
-        size_t mx=open_box(f,"mvex"),tx=open_box(f,"trex");u32(f,0);u32(f,1);u32(f,1);u32(f,1024);u32(f,sp->frag_variant==2u?4u:0u);u32(f,0);close_box(f,tx);close_box(f,mx);
-    }
-    close_box(f,moov);
-    if(sp->frag){
-        const unsigned per=sp->samples/sp->frag;
-        for(unsigned fr=0;fr<sp->frag;fr++){
-            const size_t moof=open_box(f,"moof");
-            { size_t mf=open_box(f,"mfhd");u32(f,0);u32(f,fr+1u);close_box(f,mf); }
-            const size_t traf=open_box(f,"traf");
-            { size_t th=open_box(f,"tfhd");
-              if(sp->frag_variant==0u){u32(f,0x1u);u32(f,1);u32(f,0);u32(f,(uint32_t)moof);}              /* base_data_offset = moof */
-              else if(sp->frag_variant==1u){u32(f,0x20010u);u32(f,1);u32(f,4);}                           /* default_base_is_moof + default_sample_size */
-              else {u32(f,0x20000u);u32(f,1);}
-              close_box(f,th); }
-            { size_t tr=open_box(f,"trun");u32(f,sp->frag_variant==0u?0x201u:0x1u);u32(f,per);
-              const size_t off_at=f->n;u32(f,0);
-              if(sp->frag_variant==0u)for(unsigned i=0;i<per;i++)u32(f,4);
-              close_box(f,tr);
-              close_box(f,traf);close_box(f,moof);
-              const uint32_t doff=(uint32_t)(f->n-moof+8u);
-              f->b[off_at]=(uint8_t)(doff>>24);f->b[off_at+1]=(uint8_t)(doff>>16);f->b[off_at+2]=(uint8_t)(doff>>8);f->b[off_at+3]=(uint8_t)doff; }
-            size_t md=open_box(f,"mdat");
-            for(unsigned i=0;i<per;i++)raw(f,au,4);
-            close_box(f,md);
+    if(iso>=0){
+        FILE *input=fopen(tns_files[iso],"rb");
+        assert(input);
+        for(unsigned k=0;k<sp.samples;k++){
+            double signal=0,error=0;
+            for(unsigned c=0;c<channels;c++)for(unsigned i=0;i<n;i++){
+                double ref=reference_f32le(input)/32768.0;
+                double diff=expected[(k*n+i)*channels+c]-ref;
+                assert(fabs(diff)<=2e-14);
+                signal+=ref*ref;
+                error+=diff*diff;
+            }
+            assert(signal>0 && error<=signal*1e-13);
         }
-        return;
+        assert(fgetc(input)==EOF && !ferror(input));
+        assert(fclose(input)==0);
     }
-    size_t md=open_box(f,"mdat");
-    const size_t data_at=f->n;
-    if(sp->big_au){for(unsigned i=0;i<9000;i++){u8(f,0);}}
-    else{for(unsigned i=0;i<sp->samples;i++){raw(f,au,4);if(sp->stz2==4u&&(i&1u))u8(f,0);}}
-    close_box(f,md);
-    if(!sp->drop_stco){ uint32_t off=sp->stco_far?0x7fffff00u:(uint32_t)data_at;f->b[stco_at]=(uint8_t)(off>>24);f->b[stco_at+1]=(uint8_t)(off>>16);f->b[stco_at+2]=(uint8_t)(off>>8);f->b[stco_at+3]=(uint8_t)off; }
+    assert(expected[0]!=0 && (channels==1 || expected[0]!=expected[1]));
+    SautiDecoder dec;
+    const SautiDecoderOps *const reg[]={&sauti_decoder_aac_mp4_native_ops};
+    assert(sauti_legacy_decoder_open(&dec,reg,1,f.b,f.n));
+    assert(dec.info.total_frames==sp.samples*n && dec.info.channels==channels && dec.info.sample_rate==hz);
+    for(unsigned pass=0;pass<2;pass++){
+        size_t pos=pass?n-19:0;
+        if(pass)assert(sauti_legacy_decoder_seek(&dec,pos));
+        size_t got;
+        while((got=sauti_legacy_decoder_read(&dec,pcm,377))!=0){
+            assert(pos+got<=sp.samples*n);
+            assert(!memcmp(pcm,expected+pos*channels,got*channels*sizeof(float)));
+            pos+=got;
+        }
+        assert(pos==sp.samples*n);
+    }
+    sauti_legacy_decoder_close(&dec);
+    assert(!sauti_legacy_decoder_open(&dec,reg,1,f.b,f.n-1));
+#ifdef TEST_SCALABLE_MKS
+    LiveSource src={.file=&f};
+    unsigned retries=0;
+    for(unsigned pass=0;pass<3;pass++){
+        size_t pos=pass==1?n-19:0;
+        if(pass==2){
+            maktabasauti_decoder_close(d);
+            d=NULL;
+            memset(&p.io,0,sizeof p.io);
+            p.io.struct_size=sizeof p.io;p.io.user=&src;p.io.read=live_read;
+            assert(maktabasauti_decoder_open(&p,&d)==MAKTABASAUTI_OK);
+            assert(maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK);
+            if(mode)assert(src.pos<f.n);
+            src.armed=1;
+            assert(!(info.flags&MAKTABASAUTI_STREAM_SEEKABLE));
+            assert(maktabasauti_decoder_seek(d,n,MAKTABASAUTI_SEEK_EXACT,NULL)==MAKTABASAUTI_E_NOT_SEEKABLE);
+        }
+        if(pass==1)assert(maktabasauti_decoder_seek(d,pos,MAKTABASAUTI_SEEK_EXACT,NULL)==MAKTABASAUTI_OK);
+        for(;;){
+            size_t got=0;
+            maktabasauti_result_t r=maktabasauti_decoder_read(d,pcm,377,MAKTABASAUTI_FORMAT_F32,&got);
+            assert(got<=377 && pos+got<=sp.samples*n);
+            assert(!memcmp(pcm,expected+pos*channels,got*channels*sizeof(float)));
+            pos+=got;
+            if(r==MAKTABASAUTI_E_WOULD_BLOCK){
+                assert(pass==2 && ++retries<1000);
+                continue;
+            }
+            if(r==MAKTABASAUTI_EOF)break;
+            assert(r==MAKTABASAUTI_OK && got);
+        }
+        assert(pos==sp.samples*n);
+    }
+    if(mode)assert(src.blocked && retries && src.pos==f.n);
+    maktabasauti_decoder_close(d);
+#endif
+    printf("PASS Scalable MP4 %u channels %u samples per AU, mode %u, ISO case %d, PCM and seek\n",channels,n,mode,iso);
 }
 int main(void){
+    for(unsigned ch=1;ch<=2;ch++)for(unsigned flag=0;flag<=1;flag++)
+        for(unsigned mode=0;mode<4;mode++)scalable_mp4(ch,flag,mode,-1);
+    for(int iso=0;iso<3;iso++)for(unsigned mode=0;mode<4;mode++)
+        scalable_mp4(iso?2:1,1,mode,iso);
     static Buf f;Spec sp;uint8_t *adts=NULL;size_t al=0;SautiAacMp4Info info;
     memset(&sp,0,sizeof sp);sp.samples=5;sp.rate_index=3;sp.channel_config=1;
     /* poprawny plik: naglowki ADTS i tresc jednostek */

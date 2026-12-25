@@ -411,3 +411,7 @@ double sauti_mp3_sdl_duration(const SautiMp3SdlPlayer *p){
     if(!p)return 0.0;
     return (double)p->decoder.info.total_frames/p->decoder.info.sample_rate;
 }
+
+const char *sauti_mp3_sdl_codec(const SautiMp3SdlPlayer *p){
+    return p && p->decoder.ops ? p->decoder.ops->name : NULL;
+}

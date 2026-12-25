@@ -11,3 +11,10 @@ int sauti_aac_window_overlap_asm(const float *imdct, const float *window, float 
     }
     return 1;
 }
+
+void sauti_aac_interleave_asm(const float *left, const float *right, float *out, size_t frames) {
+    for (size_t i = 0; i < frames; ++i) {
+        out[2*i] = left[i];
+        out[2*i+1] = right[i];
+    }
+}

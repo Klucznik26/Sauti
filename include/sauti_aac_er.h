@@ -63,6 +63,7 @@ static inline size_t sauti_aac_er_wrap_header(uint8_t out[7],unsigned aot,unsign
     out[4]=(uint8_t)(lf>>3);
     out[5]=(uint8_t)(((lf&7u)<<5)|0x1fu);
     out[6]=(uint8_t)(aot==17u?0x40u:(aot==19u?0x44u:(aot==42u?0x48u:(aot==3u?0x4cu:(aot==100u?0x50u:(aot==101u?0x54u:(aot==102u?0x58u:(aot==103u?0x5cu:0xfcu))))))));                                          /* the buffer-fullness field carries the ER LC / ER LTP code (real values are 0x3f in the top six bits) */
+    if(aot==6u)out[6]=0x68u; /* Scalable: frameLengthFlag in byte 2, bit 1 */
     if(aot==22u)out[6]=0x60u; /* BSAC, internal tag 0x18; home bit = 960 lines */
     if(aot==104u)out[6]=0x64u; /* ER TwinVQ, internal tag 0x19; home bit = 960 lines */
     return l;

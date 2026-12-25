@@ -176,6 +176,9 @@ int sauti_aac_ps_huffman_symbol_decode(
     SautiAacPsHuffmanTable table,const uint8_t *bytes,size_t size,
     size_t *bit_offset,int *delta);
 
+/* Convert two planar channels to LR pairs. Output must not overlap input. */
+void sauti_aac_interleave_asm(const float *left,const float *right,float *out,size_t frames);
+
 /* NASM floating-point overlap-add primitive for one windowed 128 or 1024
  * sample block. Precomputed correct 2*N AAC window and IMDCT time samples
  * must be provided by caller. All arrays must be nonoverlapping.

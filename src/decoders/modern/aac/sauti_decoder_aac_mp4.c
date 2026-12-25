@@ -3,10 +3,40 @@
  * konfiguracje odrzuca `open` (NULL), a rejestr przechodzi do kolejnego dekodera (np. FFmpeg). */
 #include "sauti_decoder_aac_native.h"
 #include "sauti_aac_mp4.h"
+#include "sauti_aac_scalable.h"
+#include "sauti_aac_syntax.h"
 #include <stdlib.h>
 #include <string.h>
 
 typedef struct {
+    const uint8_t *data;
+    SautiAacMp4Index *index;
+    SautiAacScalableConfig cfg;
+    SautiAacScalableState state;
+    float plane[2048];
+    uint64_t next;
+    unsigned n;
+} ScTrack;
+
+/* Predictors and filter overlap depend on all preceding AUs. */
+static int sc_load(ScTrack *t,uint64_t unit){
+    if(t->next && unit==t->next-1)return 1;
+    if(!t->next || unit<t->next){
+        if(!sauti_aac_scalable_init(&t->state,t->cfg.channels,t->cfg.rate_index,0))return 0;
+        t->next=0;
+    }
+    while(t->next<=unit){
+        uint64_t off;
+        uint32_t bytes;
+        if(!sauti_aac_mp4_index_get(t->index,t->next,&off,&bytes) ||
+           sauti_aac_scalable_decode(&t->state,t->data+off,bytes,&t->cfg,t->plane,NULL)!=1)return 0;
+        t->next++;
+    }
+    return 1;
+}
+
+typedef struct {
+    ScTrack *sc;
     uint8_t *adts;
     SautiDecoder inner;
     uint64_t skip,total,position;
@@ -17,13 +47,14 @@ static void mp4_close(void *ctx){
     Mp4Aac *s=ctx;
     if(!s)return;
     sauti_legacy_decoder_close(&s->inner);
+    if(s->sc){sauti_aac_mp4_index_free(s->sc->index);free(s->sc);}
     free(s->adts);
     free(s);
 }
 static void *mp4_open(const uint8_t *data,size_t length,SautiPcmInfo *info){
     if(!info)return NULL;
     uint8_t *adts=NULL;size_t adts_len=0;SautiAacMp4Info mi;
-    if(!sauti_aac_mp4_to_adts(data,length,&adts,&adts_len,&mi))return NULL;
+    int wrapped=sauti_aac_mp4_to_adts(data,length,&adts,&adts_len,&mi);
     Mp4Aac *s=calloc(1,sizeof(*s));
     if(!s){free(adts);return NULL;}
     s->adts=adts;
@@ -32,7 +63,20 @@ static void *mp4_open(const uint8_t *data,size_t length,SautiPcmInfo *info){
     const SautiDecoderOps *const inner[]={&sauti_decoder_aac_native_ops,&sauti_decoder_aac_mono_native_ops,
                                           &sauti_decoder_aac_multi_native_ops,&sauti_decoder_aac_he_native_ops,
                                           &sauti_decoder_aac_he_cpe_native_ops};
-    if(!sauti_legacy_decoder_open(&s->inner,inner,sizeof(inner)/sizeof(inner[0]),adts,adts_len)){mp4_close(s);return NULL;}
+    if(wrapped){
+        if(!sauti_legacy_decoder_open(&s->inner,inner,sizeof(inner)/sizeof(inner[0]),adts,adts_len)){mp4_close(s);return NULL;}
+    }else{
+        SautiAacMp4Index *idx=sauti_aac_mp4_scalable_index(data,length,&mi);
+        if(!idx){mp4_close(s);return NULL;}
+        ScTrack *t=calloc(1,sizeof *t);
+        if(!t){sauti_aac_mp4_index_free(idx);mp4_close(s);return NULL;}
+        s->sc=t;
+        t->data=data;t->index=idx;t->n=mi.frame480?960u:1024u;
+        t->cfg=(SautiAacScalableConfig){mi.rate_index,mi.channel_config,mi.frame480,0};
+        uint64_t units=sauti_aac_mp4_index_count(idx);
+        if(units>UINT64_MAX/t->n||!sc_load(t,0)){mp4_close(s);return NULL;}
+        s->inner.info=(SautiPcmInfo){mi.sample_rate,mi.channel_config,units*t->n};
+    }
     /* skip/duration z elst sa w probkach rdzenia; HE podwaja czestotliwosc wyjscia */
     const uint64_t out_rate=s->inner.info.sample_rate;
     const uint64_t scale_num=out_rate,scale_den=mi.sample_rate;
@@ -53,7 +97,7 @@ static void *mp4_open(const uint8_t *data,size_t length,SautiPcmInfo *info){
         const uint64_t d=mi.gapless_samples*scale_num/scale_den;
         if(d&&d<available)available=d;
     }
-    if(skip&&!sauti_legacy_decoder_seek(&s->inner,skip)){mp4_close(s);return NULL;}
+    if(skip&&!s->sc&&!sauti_legacy_decoder_seek(&s->inner,skip)){mp4_close(s);return NULL;}
     s->skip=skip;s->total=available;s->position=0;
     *info=s->inner.info;
     info->total_frames=available;
@@ -63,6 +107,21 @@ static size_t mp4_read(void *ctx,float *out,size_t frames){
     Mp4Aac *s=ctx;
     if(!s||!out||!frames||s->position>=s->total)return 0;
     if((uint64_t)frames>s->total-s->position)frames=(size_t)(s->total-s->position);
+    if(s->sc){
+        ScTrack *t=s->sc;
+        size_t got=0;
+        while(got<frames){
+            uint64_t pos=s->position+s->skip;
+            if(!sc_load(t,pos/t->n))break;
+            unsigned start=(unsigned)(pos%t->n);
+            size_t take=t->n-start;
+            if(take>frames-got)take=frames-got;
+            if(t->cfg.channels==1u)memcpy(out+got,t->plane+start,take*sizeof *out);
+            else sauti_aac_interleave_asm(t->plane+start,t->plane+t->n+start,out+2*got,take);
+            s->position+=take;got+=take;
+        }
+        return got;
+    }
     const size_t got=sauti_legacy_decoder_read(&s->inner,out,frames);
     s->position+=got;
     return got;
@@ -70,7 +129,9 @@ static size_t mp4_read(void *ctx,float *out,size_t frames){
 static int mp4_seek(void *ctx,uint64_t position){
     Mp4Aac *s=ctx;
     if(!s||position>s->total)return 0;
-    if(!sauti_legacy_decoder_seek(&s->inner,position+s->skip))return 0;
+    if(s->sc){
+        if(position<s->total&&!sc_load(s->sc,(position+s->skip)/s->sc->n))return 0;
+    }else if(!sauti_legacy_decoder_seek(&s->inner,position+s->skip))return 0;
     s->position=position;
     return 1;
 }

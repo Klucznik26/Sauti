@@ -218,6 +218,14 @@ jest dekodowany (dawny adapter odrzucał te pliki stałą kontrolą `format == 1
 (powtórzenia 6/7, ADPCM, nieznane bloki, zmiana częstotliwości/kanałów), `E_CORRUPT_DATA` (niespójne długości).
 Testy: `make test-maktabasauti-pcm-stream` i `make test-maktabasauti-voc-stream` (wejścia przewijalne/nieprzewijalne, 1- i 7-bajtowe odczyty, losowe `WOULD_BLOCK`, `WOULD_BLOCK` w każdym numerze wywołania i przy otwarciu,
 seek dokładny, obcięcia na każdej długości (VOC: z niezależnym modelem granic bloków), nagłówki graniczne, mutacje nagłówków, wrogie nagłówki, pamięć). Oba w CI.
+**AAC Scalable w MP4 i fMP4 (2026-12-25).** Moduł `aac-mp4` zwraca
+`codec_profile = "Scalable"` dla obsługiwanej pojedynczej warstwy AAC
+(AOT 6 bez dodatkowego rdzenia, mono lub stereo, 960 lub 1024 próbki).
+Wejście bez przewijania wymaga `moov` przed danymi. Po otwarciu można
+ponawiać odczyt po `MAKTABASAUTI_E_WOULD_BLOCK`. W tym trybie seek
+zwraca `MAKTABASAUTI_E_NOT_SEEKABLE`. Obsługa AOT 20 i składania
+warstw zależnych MP4 pozostaje otwarta.
+
 **AAC-LD i AAC-ELD w MP4 i LOAS (od 2026-11-20).** Kodeki `aac-mp4` i `aac-loas` dekodują także jednostki dostępu AAC-LD (AOT 23) i AAC-ELD (AOT 39) bez SBR i bez narzędzi odporności (mono i stereo, 48–22,05 kHz, ramki 512 albo 480): opis strumienia ma `codec_profile` `LD` / `ELD`, a wszystkie własności silnika (wejście nieprzewijalne, `E_WOULD_BLOCK`, seek dokładny, punkty kontrolne, gapless z `elst` / iTunSMPB, `E_FORMAT_CHANGED`) działają bez zmian. Zgodność z FFmpeg: 139 dB, długość i opóźnienie identyczne. ELD z SBR i konfiguracje wielokanałowe dają `E_UNSUPPORTED_FEATURE` / `E_UNSUPPORTED_FORMAT` (jak dawniej). Szczegóły: `docs/AAC_FAMILY_ASM.md` SBR-100; test `make test-aac-er` i fixtury `tests/data/{ld,eld}_{st,mono}.m4a`.
 
 **AAC-LC z ramkami 960 próbek w MP4 i LOAS (od 2026-11-20).** Kodeki `aac-mp4` i `aac-loas` dekodują AAC-LC z `frameLengthFlag = 1` (960 linii widma na ramkę, osiem krótkich okien po 120; DAB+, DRM i niektóre tory nadawcze), mono i stereo, wszystkie 13 częstotliwości z tablicy `sampling_frequency_index`. Opis strumienia ma `codec_profile` `LC`, długość wynika z 960 próbek na jednostkę dostępu, a pozostałe własności silnika (wejście nieprzewijalne, `E_WOULD_BLOCK`, seek dokładny, gapless, `E_FORMAT_CHANGED`) działają bez zmian. Ramka 960 NIE istnieje w ADTS (nagłówek ADTS nie niesie flagi długości ramki), więc ADTS i ADIF są dekodowane wyłącznie jako 1024. HE-AAC z ramką 960: jednostka z danymi SBR daje `E_UNSUPPORTED_FEATURE` (nie jest dekodowana jako 1024), konfiguracje wielokanałowe `E_UNSUPPORTED_FORMAT` (jak dla LD/ELD). Zgodność: FFmpeg 136–139 dB (długość i opóźnienie identyczne), FDK AAC 86–92 dB (arytmetyka stałoprzecinkowa). Szczegóły: `docs/AAC_FAMILY_ASM.md` SBR-101; test `make test-aac-lc960`, fixtury `tests/data/lc960_*.{m4a,loas}` (generator własny, `tests/data/make_lc960_fixtures.sh`).

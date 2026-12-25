@@ -14,5 +14,6 @@ void sauti_mp3_sdl_mute(SautiMp3SdlPlayer *p,int muted);
 int sauti_mp3_sdl_playing(const SautiMp3SdlPlayer *p);
 int sauti_mp3_sdl_paused(const SautiMp3SdlPlayer *p);
 double sauti_mp3_sdl_position(const SautiMp3SdlPlayer *p);
+const char *sauti_mp3_sdl_codec(const SautiMp3SdlPlayer *p);
 double sauti_mp3_sdl_duration(const SautiMp3SdlPlayer *p);
 #endif

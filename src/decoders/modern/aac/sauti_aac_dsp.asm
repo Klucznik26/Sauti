@@ -45,3 +45,38 @@ sauti_aac_window_overlap_asm:
     mov eax,1
 .invalid:
     ret
+
+; SysV: left, right, destination, frame count. Partial reads may be unaligned.
+global sauti_aac_interleave_asm
+sauti_aac_interleave_asm:
+    cmp rcx,4
+    jb .tail
+.group:
+    movups xmm0,[rdi]
+    movups xmm1,[rsi]
+    movaps xmm2,xmm0
+    unpcklps xmm0,xmm1
+    unpckhps xmm2,xmm1
+    movups [rdx],xmm0
+    movups [rdx+16],xmm2
+    add rdi,16
+    add rsi,16
+    add rdx,32
+    sub rcx,4
+    cmp rcx,4
+    jae .group
+.tail:
+    test rcx,rcx
+    jz .done
+.one:
+    mov eax,[rdi]
+    mov [rdx],eax
+    mov eax,[rsi]
+    mov [rdx+4],eax
+    add rdi,4
+    add rsi,4
+    add rdx,8
+    dec rcx
+    jnz .one
+.done:
+    ret

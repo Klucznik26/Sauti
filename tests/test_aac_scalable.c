@@ -153,6 +153,49 @@ static int all18(const float *pcm, unsigned n) {
         if (pcm[i] != 18.0f) return 0;
     return 1;
 }
+static void explicit_rate_cases(void) {
+    static const unsigned hz[] = {96000,88200,64000,48000,44100,32000,24000,
+                                  22050,16000,12000,11025,8000,7350,44101};
+    for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; ++i) {
+        for (unsigned short_frame = 0; short_frame <= 1; ++short_frame) {
+            Bits b = {0};
+            SautiAacScalableReason why;
+            SautiAacScalableConfig cfg = {99, 0, 0, 0};
+            put(&b, 5, 6);
+            put(&b, 4, 15);
+            put(&b, 24, hz[i]);
+            put(&b, 4, 1);
+            put(&b, 1, short_frame);
+            put(&b, 5, 0);
+            for (size_t n = 1; n <= 4; ++n) {
+                assert(!sauti_aac_scalable_asc_parse(b.bytes, n, &cfg, &why));
+                assert(why == SAUTI_AAC_SCALABLE_TRUNCATED && cfg.rate_index == 99);
+            }
+            int rc = sauti_aac_scalable_asc_parse(b.bytes, nbytes(&b), &cfg, &why);
+            if (i == 13) {
+                assert(rc == -1 && why == SAUTI_AAC_SCALABLE_UNSUPPORTED && cfg.rate_index == 99);
+                continue;
+            }
+            assert(rc == 1 && cfg.rate_index == i && cfg.channels == 1);
+            assert(cfg.bits == 43 && cfg.frame960 == short_frame);
+            SautiAacScalableConfig indexed = {i, 1, short_frame, 19};
+            SautiAacScalableState a, c;
+            assert(sauti_aac_scalable_init(&a, 1, i, 0));
+            assert(sauti_aac_scalable_init(&c, 1, i, 0));
+            unsigned count = short_frame ? 960 : 1024;
+            for (unsigned frame = 0; frame < 2; ++frame) {
+                Bits au = {0};
+                float x[1024], y[1024];
+                window_bits(&au, 0, !frame, 0);
+                scalable_channel_head(&au, 0);
+                scalable_body(&au, 0, !frame, 100);
+                assert(sauti_aac_scalable_decode(&a, au.bytes, nbytes(&au), &cfg, x, &why) == 1);
+                assert(sauti_aac_scalable_decode(&c, au.bytes, nbytes(&au), &indexed, y, &why) == 1);
+                assert(any_nonzero(x, count) && !memcmp(x, y, count * sizeof *x));
+            }
+        }
+    }
+}
 static void asc_cases(void) {
     Bits b = {0};
     SautiAacScalableConfig cfg;
@@ -2089,18 +2132,7 @@ static void frame_960(void) {
  * Read explicitly little-endian IEEE754, retain both full overlap frames.
  * Reference is in sampleBuf units; /32768 is the specified output scale,
  * not a fitted gain. See data/aac_scalable/tns960_reference.json. */
-static float reference_f32le(FILE *input) {
-    uint8_t bytes[4];
-    uint32_t bits;
-    float sample;
-    assert(sizeof sample == sizeof bits);
-    assert(fread(bytes, 1, sizeof bytes, input) == sizeof bytes);
-    bits = (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |
-           (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
-    memcpy(&sample, &bits, sizeof sample);
-    assert(isfinite(sample));
-    return sample;
-}
+#include "aac_tns960_reference.h"
 static void section_run(Bits *b, unsigned cb, unsigned run, unsigned width) {
     const unsigned escape = (1u << width) - 1u;
     put(b, 4, cb);
@@ -2545,16 +2577,6 @@ static void frame_960_tns_ltp(void) {
     }
 }
 static void frame_960_tns_reference(void) {
-    static const char *files[] = {
-        "tests/data/aac_scalable/tns960_mono.f32le",
-        "tests/data/aac_scalable/tns960_m0.f32le",
-        "tests/data/aac_scalable/tns960_m2.f32le"
-    };
-    static const uint8_t payload[3][14] = {
-        {0x00,0x6b,0x10,0x88,0xc8,0x21,0x7f,0x80},
-        {0x00,0x4a,0xc4,0x22,0x56,0x21,0x09,0x90,0x42,0xff,0x08,0xc2,0x17,0xf8},
-        {0x00,0x6a,0xc4,0x22,0x56,0x21,0x09,0x90,0x42,0xff,0x08,0xc2,0x17,0xf8}
-    };
     for (unsigned test = 0; test < 3u; test++) {
         Bits bits = {0};
         SautiAacScalableConfig cfg = mono_cfg();
@@ -2563,7 +2585,7 @@ static void frame_960_tns_reference(void) {
         float pcm[1920];
         const unsigned channels = test == 0u ? 1u : 2u;
         const size_t bytes = test == 0u ? 8u : 14u;
-        FILE *input = fopen(files[test], "rb");
+        FILE *input = fopen(tns_files[test], "rb");
         assert(input);
         cfg.frame960 = 1;
         cfg.channels = channels;
@@ -2573,7 +2595,7 @@ static void frame_960_tns_reference(void) {
         if (channels == 2u) head_tns(&bits, 1, 49, 1);
         scalable_body(&bits, 0, 1, 100);
         if (channels == 2u) scalable_body(&bits, 0, 1, 70);
-        assert(nbytes(&bits) == bytes && memcmp(bits.bytes, payload[test], bytes) == 0);
+        assert(nbytes(&bits) == bytes && memcmp(bits.bytes, tns_payload[test], bytes) == 0);
         assert(sauti_aac_scalable_init(&st, channels, 4, 0));
         for (unsigned frame = 0; frame < 2u; frame++) {
             double signal = 0, error = 0, maximum = 0;
@@ -15040,6 +15062,7 @@ static void frame_960_short_ltp44_b10_stack(void) {
 }
 
 int main(void) {
+    explicit_rate_cases();
     asc_cases();
     match_mono(0, 0, 1, 0, 2);
     match_mono(0, 0, 1, 1, 1);

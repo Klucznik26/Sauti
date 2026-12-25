@@ -50,6 +50,8 @@ typedef struct {
 /* AudioSpecificConfig of a container (MP4 esds, Matroska CodecPrivate) -> info; 0 = not an AAC configuration the engine decodes. */
 int sauti_aac_asc_info(const uint8_t *asc,size_t n,SautiAacMp4Info *info);
 typedef struct SautiAacMp4Index SautiAacMp4Index;
+/* Memory-backed Scalable track, including fragments. The caller owns the index. */
+SautiAacMp4Index *sauti_aac_mp4_scalable_index(const uint8_t *data,size_t size,SautiAacMp4Info *info);
 /* Tworzy indeks z zawartosci pudelka `moov` (bez naglowka pudelka).  NULL = brak sciezki AAC / nieobslugiwane / blad (przyczyny jak w sauti_aac_mp4_to_adts).  `info` wypelnione jak tam
  * (bez sample_count; skip/duration z elst albo iTunSMPB). */
 SautiAacMp4Index *sauti_aac_mp4_index_new(const SautiAacMp4Alloc *a,const uint8_t *moov,size_t moov_size,SautiAacMp4Info *info);

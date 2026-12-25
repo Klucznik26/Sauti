@@ -133,7 +133,7 @@ AAC_HE_ADTS_CPE_SRC := src/decoders/modern/aac/sauti_aac_he_adts_cpe.c
 AAC_HE_ADTS_CPE_QMF_SRC := src/decoders/modern/aac/sauti_aac_he_adts_cpe_qmf.c
 AAC_ADTS_CRC_SRC := src/decoders/modern/aac/sauti_aac_adts_crc.c
 AAC_LC_MULTI_SRC := src/decoders/modern/aac/sauti_aac_lc_multi.c
-AAC_MP4_SRC := src/decoders/modern/aac/sauti_aac_mp4.c src/decoders/modern/aac/sauti_decoder_aac_mp4.c src/decoders/modern/aac/sauti_aac_latm.c src/decoders/modern/aac/sauti_decoder_aac_latm.c src/decoders/modern/aac/sauti_aac_adif.c src/decoders/modern/aac/sauti_decoder_aac_adif.c
+AAC_MP4_SRC := src/decoders/modern/aac/sauti_aac_scalable.c src/decoders/modern/aac/sauti_aac_mp4.c src/decoders/modern/aac/sauti_decoder_aac_mp4.c src/decoders/modern/aac/sauti_aac_latm.c src/decoders/modern/aac/sauti_decoder_aac_latm.c src/decoders/modern/aac/sauti_aac_adif.c src/decoders/modern/aac/sauti_decoder_aac_adif.c
 AAC_NATIVE_ADAPTER_DEPS = $(sort $(AAC_NATIVE_ADAPTER_SRC) $(AAC_CPE_SRC) $(AAC_LC_MULTI_SRC) $(AAC_MP4_SRC) $(AAC_SBR_ADTS_CPE_DEPS) $(AAC_SBR_CHANNEL_CLI_SRC) src/decoders/modern/aac/sauti_decoder_aac_he.c src/decoders/modern/aac/sauti_aac_er.c src/decoders/modern/aac/sauti_aac_eld_window.c src/decoders/modern/aac/sauti_aac_lcn.c src/decoders/modern/aac/sauti_aac_pred.c src/decoders/modern/aac/sauti_aac_ltp.c src/decoders/modern/aac/sauti_aac_lcm.c src/decoders/modern/aac/sauti_aac_lcw.c src/decoders/modern/aac/sauti_aac_he_multi.c src/decoders/modern/aac/sauti_aac_twinvq.c src/decoders/modern/aac/sauti_aac_twinvq_config.c src/decoders/modern/aac/sauti_aac_twinvq_tables.c src/decoders/modern/aac/sauti_aac_bsac.c src/decoders/modern/aac/sauti_aac_ep.c src/decoders/modern/aac/sauti_aac_bsac_arith.c src/decoders/modern/aac/sauti_aac_bsac_layers.c src/decoders/modern/aac/sauti_aac_bsac_tables.c src/decoders/modern/aac/sauti_aac_bsac_spectrum.c src/decoders/modern/aac/sauti_aac_bsac_pcm.c src/decoders/modern/aac/sauti_aac_bsac_pns.c src/decoders/modern/aac/sauti_usac.c src/decoders/modern/aac/sauti_usac_ac.c src/decoders/modern/aac/sauti_usac_tables.c src/decoders/modern/aac/sauti_usac_mdst.c src/decoders/modern/aac/sauti_usac_sbr.c src/decoders/modern/aac/sauti_usac_lpd.c src/decoders/modern/aac/sauti_usac_lpd_lpc.c src/decoders/modern/aac/sauti_usac_lpd_dec.c src/decoders/modern/aac/sauti_usac_lpd_tables.c src/decoders/modern/aac/sauti_usac_pvc.c src/decoders/modern/aac/sauti_usac_pvc_tables.c src/decoders/modern/aac/sauti_usac_hbe.c src/decoders/modern/aac/sauti_usac_hbe_tables.c src/decoders/modern/aac/sauti_usac_mps.c src/decoders/modern/aac/sauti_aac_eld_sac.c src/decoders/modern/aac/sauti_unidrc.c src/decoders/modern/aac/sauti_unidrc_run.c src/decoders/modern/aac/sauti_unidrc_tables.c src/decoders/modern/aac/sauti_aac_sbr_mpsld.c src/decoders/modern/aac/sauti_aac_sbr_mpsld_table.c src/decoders/modern/aac/sauti_aac_eld_sac_dec.c src/decoders/modern/aac/sauti_aac_eld_sac_tables.c src/decoders/modern/aac/sauti_usac_mps_tables.c src/decoders/modern/aac/sauti_usac_mps_dec.c)
 AAC_LC_SECTIONS_SRC := src/decoders/modern/aac/sauti_aac_lc_sections.c
 AAC_HUFFMAN_SRC := src/decoders/modern/aac/sauti_aac_huffman.c
@@ -1451,7 +1451,7 @@ $(OBJDIR)/test_aac_lc_frame: tests/test_aac_lc_frame.c include/sauti_aac_lc_fram
 test-aac-lc-frame: $(OBJDIR)/test_aac_lc_frame
 	./$(OBJDIR)/test_aac_lc_frame
 
-$(OBJDIR)/test_aac_scalable: tests/test_aac_scalable.c include/sauti_aac_scalable.h src/decoders/modern/aac/sauti_aac_scalable.c $(AAC_CPE_SRC) $(AAC_LC_FRAME_SRC) $(AAC_LC_SECTIONS_SRC) $(AAC_SYNTAX_SRC) $(AAC_SCALEFACTORS_SRC) $(AAC_SPECTRAL_DATA_SRC) $(AAC_TABLES_SRC) $(AAC_HUFFMAN_SRC) $(AAC_SPECTRAL_SRC) $(AAC_LC_SYNTH_SRC) $(AAC_DEQUANT_SRC) $(AAC_IMDCT_SRC) $(AAC_WINDOW_SRC) $(AAC_BANDS_SRC) $(AAC_PNS_SRC) $(AAC_TNS_SRC) $(AAC_HEADERS_ASM) $(AAC_HUFFMAN_ASM) $(AAC_SPECTRAL_ASM) $(AAC_DSP_ASM) $(AAC_IMDCT_ASM) $(AAC_DEQUANT_ASM) | $(OBJDIR)
+$(OBJDIR)/test_aac_scalable: tests/test_aac_scalable.c tests/aac_tns960_reference.h include/sauti_aac_scalable.h src/decoders/modern/aac/sauti_aac_scalable.c $(AAC_CPE_SRC) $(AAC_LC_FRAME_SRC) $(AAC_LC_SECTIONS_SRC) $(AAC_SYNTAX_SRC) $(AAC_SCALEFACTORS_SRC) $(AAC_SPECTRAL_DATA_SRC) $(AAC_TABLES_SRC) $(AAC_HUFFMAN_SRC) $(AAC_SPECTRAL_SRC) $(AAC_LC_SYNTH_SRC) $(AAC_DEQUANT_SRC) $(AAC_IMDCT_SRC) $(AAC_WINDOW_SRC) $(AAC_BANDS_SRC) $(AAC_PNS_SRC) $(AAC_TNS_SRC) $(AAC_HEADERS_ASM) $(AAC_HUFFMAN_ASM) $(AAC_SPECTRAL_ASM) $(AAC_DSP_ASM) $(AAC_IMDCT_ASM) $(AAC_DEQUANT_ASM) | $(OBJDIR)
 	$(CC) $(AAC_SAN_FLAGS) -pedantic -fsyntax-only -Iinclude src/decoders/modern/aac/sauti_aac_scalable.c tests/test_aac_scalable.c
 	$(CC) $(AAC_SAN_FLAGS) -ffp-contract=off -fno-sanitize-recover=undefined -Iinclude -o $@ tests/test_aac_scalable.c src/decoders/modern/aac/sauti_aac_scalable.c $(AAC_CPE_SRC) $(AAC_LC_FRAME_SRC) $(AAC_LC_SECTIONS_SRC) $(AAC_SYNTAX_SRC) $(AAC_SCALEFACTORS_SRC) $(AAC_SPECTRAL_DATA_SRC) $(AAC_TABLES_SRC) $(AAC_HUFFMAN_SRC) $(AAC_SPECTRAL_SRC) $(AAC_LC_SYNTH_SRC) $(AAC_DEQUANT_SRC) $(AAC_IMDCT_SRC) $(AAC_WINDOW_SRC) $(AAC_BANDS_SRC) $(AAC_PNS_SRC) $(AAC_TNS_SRC) $(AAC_HEADERS_ASM) $(AAC_HUFFMAN_ASM) $(AAC_SPECTRAL_ASM) $(AAC_DSP_ASM) $(AAC_IMDCT_ASM) $(AAC_DEQUANT_ASM) -lm -no-pie
 
@@ -1826,7 +1826,7 @@ $(OBJDIR)/test_aac_threads_tsan: tests/test_aac_threads.c include/sauti_decoder_
 $(OBJDIR)/test_aac_threads_asan: tests/test_aac_threads.c include/sauti_decoder_aac_native.h src/sauti_decoder.c $(AAC_NATIVE_ADAPTER_DEPS) | $(OBJDIR)
 	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tests/test_aac_threads.c src/sauti_decoder.c $(AAC_NATIVE_ADAPTER_DEPS) -lm -lpthread -no-pie
 
-$(OBJDIR)/test_aac_mp4: tests/test_aac_mp4.c include/sauti_aac_mp4.h include/sauti_decoder_aac_native.h src/sauti_decoder.c $(AAC_NATIVE_ADAPTER_DEPS) | $(OBJDIR)
+$(OBJDIR)/test_aac_mp4: tests/test_aac_mp4.c tests/aac_mp4_fixture.h tests/aac_tns960_reference.h include/sauti_aac_mp4.h include/sauti_decoder_aac_native.h src/sauti_decoder.c $(AAC_NATIVE_ADAPTER_DEPS) | $(OBJDIR)
 	$(CC) $(CFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -o $@ tests/test_aac_mp4.c src/sauti_decoder.c $(AAC_NATIVE_ADAPTER_DEPS) -lm -no-pie
 
 .PHONY: test-aac-mp4 test-aac-mp4-diff
@@ -3418,9 +3418,10 @@ $(OBJDIR)/test_wsd_sdl: tests/test_wsd_sdl.c platforms/linux/sauti_wsd_file.h sr
 test-wsd-player: $(OBJDIR)/test_wsd_player
 	./$<
 
-$(OBJDIR)/test_wsd_player $(OBJDIR)/test_flac_player: $(OBJDIR)/test_%_player: $(FLAC_CORE_DIR)/frame.h $(FLAC_CORE_DIR)/subframe.h third_party/stb/stb_vorbis.c third_party/tml/tml.h src/decoders/modern/sauti_decoder_opus.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/sauti_decoder_wsd.c src/decoders/modern/sauti_decoder_midi.c tests/test_%_player.c platforms/linux/sauti_mp3_sdl_player.c platforms/linux/sauti_wsd_file.h platforms/linux/sauti_mp3_sdl_player.h include/sauti.h include/sauti_playlist.h include/sauti_audio_backend.h $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) include/sauti_ym_archive.h $(SNDH_OBJECTS) $(WAVPACK_SRC)
+$(OBJDIR)/test_aac_player: tests/aac_mp4_fixture.h
+$(OBJDIR)/test_aac_player $(OBJDIR)/test_wsd_player $(OBJDIR)/test_flac_player: $(OBJDIR)/test_%_player: $(FLAC_CORE_DIR)/frame.h $(FLAC_CORE_DIR)/subframe.h third_party/stb/stb_vorbis.c third_party/tml/tml.h src/decoders/modern/sauti_decoder_opus.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/sauti_decoder_wsd.c src/decoders/modern/sauti_decoder_midi.c tests/test_%_player.c platforms/linux/sauti_mp3_sdl_player.c platforms/linux/sauti_wsd_file.h platforms/linux/sauti_mp3_sdl_player.h include/sauti.h include/sauti_playlist.h include/sauti_audio_backend.h $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) include/sauti_ym_archive.h $(SNDH_OBJECTS) $(WAVPACK_SRC)
 	$(CC) $(CFLAGS) $(FFMPEG_FLAGS) $(XMP_FLAGS) $(WAVPACK_FLAGS) $(SNDH_CFLAGS) -Iinclude -Isrc/decoders/modern/opus -Iplatforms/linux $(shell $(PKG_CONFIG) --cflags sdl2 SDL2_mixer) \
-	  -o $@ tests/test_$*_player.c platforms/linux/sauti_mp3_sdl_player.c $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) $(SNDH_OBJECTS) $(WAVPACK_SRC) \
+	  -o $@ tests/test_$*_player.c platforms/linux/sauti_mp3_sdl_player.c $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) $(SNDH_OBJECTS) $(WAVPACK_SRC) \
 	  $(shell $(PKG_CONFIG) --libs sdl2 SDL2_mixer) $(FFMPEG_LIBS) $(XMP_LIBS) $(WAVPACK_LIBS) $(SNDH_LINK) -lm -no-pie
 
 .PHONY: test-flac-subframe
@@ -3443,3 +3444,14 @@ test-flac-player: $(OBJDIR)/test_flac_player
 
 $(OBJDIR)/flac_predict.o: $(FLAC_CORE_DIR)/predict.asm | $(OBJDIR)
 	$(NASM) -f elf64 -o $@ $<
+
+$(OBJDIR)/test_aac_scalable_mp4: tests/test_aac_mp4.c tests/aac_mp4_fixture.h tests/aac_tns960_reference.h $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -O1 -g -DTEST_SCALABLE_MKS $(MKS_INC) -o $@ $< $(MKS_DEPS) -lm -lpthread -no-pie
+
+.PHONY: test-aac-scalable-mp4
+test-aac-scalable-mp4: $(OBJDIR)/test_aac_scalable_mp4
+	./$<
+
+.PHONY: test-aac-player
+test-aac-player: $(OBJDIR)/test_aac_player
+	./$<

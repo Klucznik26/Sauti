@@ -1705,3 +1705,67 @@ TNS na pierwszym paśmie, nie wyższych pasm, TNS z LTP ani pełnego profilu.
 Rozbieżność drugiej ramki LTP 960 względem przepisanej referencji ISO
 pozostaje jawna. Krótkie LTP 960 jest w sekcji ramki 960. TNS na pasmach powyżej pierwszego, przy ramce 960, jest w sekcji ramki 960.
 Akapit o TNS na stosie dwóch warstw tej ramki jest późniejszy i zmienia dekoder: odwrotne TNS bierze `max_sfb` warstwy wyjściowej. Zdanie o nietkniętym dekoderze dotyczy tej regresji jednej warstwy.
+
+### AAC Scalable AOT 6 — jawna częstotliwość w ASC (2026-12-25)
+
+OK-syn dla mono. Parser odczytuje 24 bity po indeksie 15 przez
+`sauti_aac_bits_read_asm` i wybiera tablicę pasm wyłącznie po dokładnym
+dopasowaniu do jednej z 13 częstotliwości. Nie zaokrągla innych wartości.
+`explicit_rate_cases` w `tests/test_aac_scalable.c` porównuje wynik
+z konfiguracją indeksowaną dla 960 i 1024 próbek. W każdej z 26 par
+pierwsza ramka z energią i druga z wybrzmieniem dały identyczny bitowo
+PCM. Sprawdzono też ucięcia i odrzucenie 44101 Hz bez zmiany indeksu.
+Test `build/test_aac_scalable` przeszedł z ASan i UBSan, bez LeakSanitizera.
+Porównanie korzysta z tego samego rdzenia. Do sprawdzenia pozostają
+pełne pliki, integracja z MaktabaSauti i odtwarzaczem oraz AOT 20.
+
+### AAC Scalable AOT 6 — MP4 z jedną warstwą (2026-12-25)
+
+OK-syn w adapterze odtwarzacza `aac-native-mp4` i publicznym API MaktabaSauti.
+Adapter czyta AU z indeksu MP4, zachowuje jedną ramkę PCM i przy cofaniu
+odtwarza historię od początku. MaktabaSauti przechowuje stan syntezy i LTP
+w stanie silnika kopiowanym do punktów kontrolnych. Obie ścieżki korzystają
+z przeplotu stereo w NASM SSE lub z przenośnego C.
+
+- `make test-aac-scalable-mp4` oraz
+  `make PORTABLE=1 OBJDIR=build_portable test-aac-scalable-mp4` przeszły.
+  Cztery syntetyczne MP4 po pięć AU, 48 kHz, mono i stereo, 960 i 1024
+  próbki na kanał. Odczyty po 377 ramek do EOF oraz powrót na 19 ramek
+  przed końcem pierwszego AU dały bitowo identyczny PCM z bezpośrednim
+  dekodowaniem AU w tym samym wariancie. Adapter odrzucił też plik
+  z uciętym ostatnim bajtem.
+- Wzorzec sprawdza transport i układ PCM. Niezależny wzorzec zewnętrzny,
+  odtwarzanie przez SDL, nieprzewijalne wejście i fragmenty MP4 dla AOT 6
+  wymagają odrębnych prób. Pozostają warstwy zależne, inne narzędzia
+  profilu i ER AAC Scalable (AOT 20).
+
+### AAC Scalable AOT 6 — fragmenty, transmisja i SDL (2026-12-25)
+
+Rozszerzenie poprzednich prób jednej warstwy. Warianty NASM oraz
+`PORTABLE=1 OBJDIR=build_portable` sprawdzono w dwóch zestawach.
+
+- `make test-aac-scalable-mp4` obejmuje 28 plików zbudowanych w pamięci.
+  Każdy z siedmiu sygnałów trafia do zwykłego MP4 i do trzech odmian
+  fMP4 z rozmiarem AU w trun, tfhd albo trex. Cztery sygnały 48 kHz
+  mają po sześć AU ze zmiennym wzmocnieniem. Trzy sygnały 44,1 kHz
+  mają po dwie ramki TNS 960, mono oraz stereo z maską M/S 0 lub 2.
+  W tych 12 plikach wzorzec z bezpośredniego dekodowania AU dodatkowo
+  sprawdzono względem zapisanego PCM ISO z `tests/data/aac_scalable`.
+  Dla każdej ramki stosunek energii błędu do sygnału wynosi najwyżej
+  1e-13, a błąd bezwzględny najwyżej 2e-14.
+- Adapter i API MaktabaSauti zwracają bitowo zgodny z bezpośrednim
+  dekodowaniem PCM do EOF, również po cofnięciu. Dodatkowy przebieg
+  MaktabaSauti bez seek czyta najwyżej trzy bajty na wywołanie.
+  W fMP4 kolejne fragmenty leżą poza prefiksem sondy 16 KiB.
+  Po otwarciu źródło zwraca WOULD_BLOCK co drugie wywołanie.
+  Test wymaga wystąpienia blokady, ponowienia oraz odczytu do końca.
+- `make test-aac-player` używa wirtualnego urządzenia SDL. Osiem prób
+  sprawdza wybór `aac-native-mp4`, czas trwania, pauzę, dwa kolejne
+  żądania przewinięcia, koniec, ponowne odtwarzanie i stop. Obejmują
+  mono i stereo, 960 i 1024 próbki, 24 AU w MP4 lub trzech fragmentach.
+- Testy adaptera `build/test_aac_mp4` i rdzenia `build/test_aac_scalable`
+  przeszły z ASan i UBSan przy wyłączonym LeakSanitizerze.
+
+Materiał jest syntetyczny. Trzy źródła ISO dotyczą wyłącznie TNS 960
+w pierwszym paśmie. Pozostają m.in. pliki wielowarstwowe, integracja
+rdzenia TwinVQ, pozostałe narzędzia Scalable oraz AOT 20.

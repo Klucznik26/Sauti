@@ -95,7 +95,7 @@ Przy każdej zmianie wpisu: status słowny i data YYYY-MM-DD. Brak danych nie je
 | AAC-LD | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | 480/512; LD z SBR niepotwierdzony |
 | AAC-ELD | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | SBR, warianty niskoopóźnieniowe; pozostałe kombinacje |
 | AAC-ELD v2 | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | LD-SAC; pozostałe kombinacje |
-| AAC Scalable / ER Scalable | <span style="color: gray;">plan 2026-12-08</span> | zaakceptowany zakres, brak gotowego dekodera |
+| AAC Scalable / ER Scalable | <span style="color: navy;">w toku 2026-12-25</span> | AOT 6, jedna warstwa w MP4, testy syntetyczne mono i stereo 960/1024. Warstwy zależne w MP4 i AOT 20 pozostają otwarte |
 
 USAC, TwinVQ, ER TwinVQ i BSAC mają oddzielne wiersze w §2. CELP, ALS, SLS, HVXC i HILN nie są tutaj uznawane za rozpoczęte osobne dekodery.
 
