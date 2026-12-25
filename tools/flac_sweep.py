@@ -1,8 +1,10 @@
 """Test tool (not a product): FLAC differential sweep.  Random signals (noise, tones, silence, square, low bits, impulses, chirps) of 1..8 channels, 8..192 kHz, 16 / 24 bit, compression levels 0..12 and several block sizes
 are encoded with FFmpeg (libFLAC-compatible) and decoded with build/maktabasauti_cli; FLAC is lossless, so the PCM must equal the source bit for bit.  usage (from the repository root):
-python3 -I tools/flac_sweep.py [N files, default 40, at most 70]  - needs ffmpeg and numpy; works in the current directory (in.raw, t.flac, o.f32)."""
-import subprocess,numpy as np,itertools,os,sys
+python3 -I tools/flac_sweep.py [N files, default 40, at most 70]  - needs ffmpeg and numpy; uses a temporary directory."""
+import subprocess,numpy as np,itertools,os,sys,tempfile
 CLI=os.path.abspath('build/maktabasauti_cli')
+work = tempfile.TemporaryDirectory()
+os.chdir(work.name)
 rng=np.random.RandomState(7)
 def sig(kind,n,ch,bits):
     full=2**(bits-1)-1
@@ -37,7 +39,7 @@ for ci,(ch,rate,bits) in enumerate(cfgs[:int(sys.argv[1]) if len(sys.argv)>1 els
     if bs: cmd+=['-frame_size',str(bs)]
     cmd+=['t.flac']
     r=subprocess.run(cmd,capture_output=True,text=True)
-    if r.returncode:print('ffmpeg fail',ch,rate,bits,r.stderr[-80:]);continue
+    if r.returncode:bad+=1;print('ffmpeg fail',ch,rate,bits,r.stderr[-80:]);continue
     r=subprocess.run([CLI,'t.flac','o.f32'],capture_output=True,text=True)
     total+=1
     if r.returncode or not os.path.exists('o.f32'):
@@ -48,3 +50,4 @@ for ci,(ch,rate,bits) in enumerate(cfgs[:int(sys.argv[1]) if len(sys.argv)>1 els
         bad+=1;print('MISMATCH',kind,ch,rate,bits,comp,bs,y.shape,ref.shape,float(np.max(np.abs(y[:min(len(y),len(ref))]-ref[:min(len(y),len(ref))]))) if len(y) else None)
     os.remove('o.f32')
 print('files',total,'bad',bad)
+sys.exit(1 if bad or not total else 0)

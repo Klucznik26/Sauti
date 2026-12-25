@@ -1,4 +1,4 @@
-/* MaktabaSauti: STRUMIENIOWY dekoder FLAC (modul maktabasauti_flac, src/decoders/modern/maktabasauti_flac.c; dr_flac z wywolaniami zwrotnymi przez host).
+/* MaktabaSauti: STRUMIENIOWY dekoder FLAC (modul maktabasauti_flac, src/decoders/modern/maktabasauti_flac.c; wlasny rdzen Sauti).
  *
  * Wzorzec PCM to dawny adapter z calym buforem (sauti_decoder_flac_ops) na tych samych bajtach.  Pliki to male syntetyczne fixtury (tests/data/flac_*.flac, make_flac_fixtures.sh): stereo 16/24 bit, mono, rozne
  * rozmiary ramek (1152..16384), zapis strumieniowy (STREAMINFO bez dlugosci), okladka w bloku PICTURE (naglowek 38 KiB, poza oknem czytnika).  Wlasnosci:
@@ -22,9 +22,9 @@
 static int g_failures;
 #define CHECK(c, ...) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s -- ", __FILE__, __LINE__, #c); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); g_failures++; } } while (0)
 
-typedef struct { size_t live, peak; long bad; } Mem;
+typedef struct { size_t live, peak, calls, fail_at; long bad; } Mem;
 typedef struct { size_t n; size_t pad[3]; } Hdr;
-static void *MAKTABASAUTI_CALL h_alloc(void *u, size_t n) { Mem *m = (Mem *)u; Hdr *h = (Hdr *)malloc(sizeof(Hdr) + n); if (!h) return NULL; h->n = n; m->live += n; if (m->live > m->peak) m->peak = m->live; return h + 1; }
+static void *MAKTABASAUTI_CALL h_alloc(void *u, size_t n) { Mem *m = (Mem *)u; if (++m->calls == m->fail_at) return NULL; Hdr *h = (Hdr *)malloc(sizeof(Hdr) + n); if (!h) return NULL; h->n = n; m->live += n; if (m->live > m->peak) m->peak = m->live; return h + 1; }
 static void MAKTABASAUTI_CALL h_free(void *u, void *p) { Mem *m = (Mem *)u; Hdr *h; if (!p) { m->bad++; return; } h = (Hdr *)p - 1; m->live -= h->n; free(h); }
 
 typedef struct {
@@ -244,10 +244,10 @@ static void test_truncation(const Fx *f, const Ref *full, int total_known, const
 static void test_memory(const Fx *f, const char *name, size_t limit) {
     Src s; Mem m; maktabasauti_decoder_t *d = NULL; static float out[4096 * 2]; size_t got, total = 0; maktabasauti_result_t r;
     memset(&s, 0, sizeof s); memset(&m, 0, sizeof m);
-    s.gen = f->b; s.gen_len = f->n; s.gen_hdr = f->md_end; s.gen_total = (uint64_t)30 << 20; s.max_chunk = 4096; s.n = f->n;
+    s.gen = f->b; s.gen_len = f->n; s.gen_hdr = f->md_end; s.gen_total = f->md_end + 580u*(f->n-f->md_end); s.max_chunk = 4096; s.n = f->n;
     r = open_src(&s, &m, &d); CHECK(r == MAKTABASAUTI_OK, "%s generator: open (%d)", name, (int)r); if (r != MAKTABASAUTI_OK) return;
-    for (;;) { r = maktabasauti_decoder_read(d, out, 4096, MAKTABASAUTI_FORMAT_F32, &got); if (r != MAKTABASAUTI_OK) { CHECK(r == MAKTABASAUTI_EOF || r == MAKTABASAUTI_E_CORRUPT_DATA, "%s generator: code %d", name, (int)r); break; } total += got; }
-    CHECK(total > 3000000u, "%s generator: decoded only %zu frames", name, total);
+    for (;;) { r = maktabasauti_decoder_read(d, out, 4096, MAKTABASAUTI_FORMAT_F32, &got); if (r != MAKTABASAUTI_OK) { CHECK(r == MAKTABASAUTI_EOF, "%s generator: code %d", name, (int)r); break; } total += got; }
+    CHECK(total == 580u*30000u, "%s generator: decoded only %zu frames", name, total);
     CHECK(m.peak < limit, "%s generator: memory peak %zu bytes for an unbounded source (limit %zu)", name, m.peak, limit);
     maktabasauti_decoder_close(d);
     CHECK(m.live == 0, "%s generator: leak", name);
@@ -316,6 +316,32 @@ static void test_tiny_and_probe(void) {
     CHECK(c->probe(c, (const uint8_t *)"fLaC", 4, NULL) > 0 && c->probe(c, (const uint8_t *)"fLaC", 3, NULL) == 0 && c->probe(c, (const uint8_t *)"fLaD", 4, NULL) == 0 && c->probe(c, NULL, 4, NULL) == 0 && c->probe(c, (const uint8_t *)"OggS", 4, NULL) == 0, "FLAC probe");
 }
 
+static void test_open_oom(const Fx *f) {
+    for (size_t fail = 1; fail <= 64; fail++) {
+        Mem m = {0};
+        Src s = {0};
+        s.data = f->b;
+        s.n = f->n;
+        m.fail_at = fail;
+        maktabasauti_decoder_t *d = NULL;
+        g_force_codec = "flac";
+        maktabasauti_result_t r = open_src(&s,&m,&d);
+        g_force_codec = NULL;
+        if (r == MAKTABASAUTI_OK) {
+            maktabasauti_decoder_close(d);
+        } else {
+            CHECK(!d && !s.closed && r == MAKTABASAUTI_E_NO_MEMORY,
+                  "allocation %zu: result %d, closed %d",fail,(int)r,s.closed);
+        }
+        CHECK(!m.live && !m.bad, "allocation %zu leaked %zu bytes",fail,m.live);
+        if (m.calls < fail) {
+            CHECK(r == MAKTABASAUTI_OK, "open without allocation failure: %d",(int)r);
+            return;
+        }
+    }
+    CHECK(0, "unexpected allocation count");
+}
+
 int main(void) {
     static const char *const files[] = { "flac_st16.flac", "flac_st16_small.flac", "flac_st16_big.flac", "flac_mono16.flac", "flac_st24.flac", "flac_st16_meta.flac", "flac_st16_streamed.flac" };
     size_t i; Fx fx[7]; Ref ref[7];
@@ -332,6 +358,7 @@ int main(void) {
         else test_truncation(&fx[i], &ref[i], 0, files[i]);
         if (i != 5) test_hostile(&fx[i]);
     }
+    test_open_oom(&fx[0]);
     test_memory(&fx[6], "streamed st16 (maxbs 4096)", (size_t)256 << 10);
     test_streaminfo_fields(); test_tiny_and_probe();
     for (i = 0; i < sizeof files / sizeof *files; i++) { free(fx[i].b); free(ref[i].pcm); }

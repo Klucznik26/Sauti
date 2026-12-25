@@ -246,7 +246,7 @@ extern const maktabasauti_codec_t maktabasauti_g726_wav_desc;     /* ADPCM G.726
 extern const maktabasauti_codec_t maktabasauti_g726_au_desc;
 extern const maktabasauti_codec_t maktabasauti_g726_raw_desc;
 extern const maktabasauti_codec_t maktabasauti_pcm_au_desc;      /* AU (Sun/NeXT): PCM i G.711 w tym samym module */
-extern const maktabasauti_codec_t maktabasauti_flac_desc;        /* FLAC: modul strumieniowy (src/decoders/modern/maktabasauti_flac.c, dr_flac z wywolaniami zwrotnymi) */
+extern const maktabasauti_codec_t maktabasauti_flac_desc;
 extern const maktabasauti_codec_t maktabasauti_voc_desc;         /* VOC: modul strumieniowy (src/decoders/retro/pc/maktabasauti_voc.c) */
 extern const maktabasauti_codec_t maktabasauti_dvs_avr_desc;    /* AVR i DVSM: moduly strumieniowe (src/decoders/retro/atari/maktabasauti_dvs.c); DTM zostaje adapterem z calym buforem (format modulowy) */
 extern const maktabasauti_codec_t maktabasauti_dvs_dvsm_desc;

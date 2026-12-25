@@ -32,7 +32,7 @@ Przy każdej zmianie wpisu: status słowny i data YYYY-MM-DD. Brak danych nie je
 | # | Format | Status | Zakres i otwarte sprawy | Źródło |
 |---:|---|---|---|---|
 | 1 | MP3 | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | minimp3; 13 konfiguracji porównanych; obcinanie ponad pełną skalę; audyt własnego dekodera niepotwierdzony | [Dokumentacja](AUDYT_KODEKOW_2026_11_26.md) |
-| 2 | FLAC | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | dr_flac; 70/70 bitowo; 1–8 kanałów; sprawdzić 32 bity i niestandardowe mapy kanałów | [Dokumentacja](AUDYT_KODEKOW_2026_11_26.md) |
+| 2 | FLAC | własny rdzeń NASM i C | 1–8 kanałów w bibliotece, mono i stereo w SDL, testy PCM i strumieniowe | [Dokumentacja](FLAC_COMPLETENESS_PLAN.md) |
 | 3 | WavPack | Do audytu — 2026-12-08 | adapter istnieje; zweryfikować zakres wersji, hybrydę, korekcję i testy | [Dokumentacja](MAKTABASAUTI_API.md) |
 | 4 | ALAC | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | własny; 18/18 bitowo; 20/32 bity bez wzorca, CAF/fMP4 nieobsługiwane | [Dokumentacja](ALAC.md) |
 | 5 | TTA | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | TTA1: 15/15 bitowo; brak kontroli CRC, TTA2 i Matroska | [Dokumentacja](TTA.md) |

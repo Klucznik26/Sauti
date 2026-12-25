@@ -657,16 +657,19 @@ Opcjonalne tablice strojenia RMT przekazuje się jako szesnastkowy tekst bez sep
 
 Mapowanie dopuszcza także rodzaj 4 — bass 16-bit z zapasową tablicą pure. Opcje `rmt.tuning.dist0`, `dist2`, `dist4`, `dist6`, `dist8`, `dista`, `distc`, `diste` (każda z pełnym prefiksem `rmt.tuning.`) zawierają po 61 bajtów AUDF dla danego zniekształcenia i zastępują odpowiednią wspólną tablicę 8-bitową. `rmt.tuning.silent8` to osiem bajtów dzielników dla wyciszonych nut poza zakresem, a `rmt.tuning.silent16` — bajt maski i osiem dwubajtowych dzielników little-endian (razem 34 znaki hex). Bit maski zachowuje połączenie kanałów dla odpowiadającego zniekształcenia. To opcjonalne dane użytkownika, nie automatyczne odczytanie sterownika.
 
-**Moduł FLAC: strumieniowy (od 2026-11-20).** `src/decoders/modern/maktabasauti_flac.c`: `dr_flac` (third_party, bez zmian) z wywołaniami zwrotnymi czytającymi przez host; własna, prywatna kopia implementacji (`DRFLAC_API static`), więc moduł nie zależy od starego adaptera.
-Dekodowanie robi ta sama biblioteka co stary adapter (`drflac_read_pcm_frames_f32`), więc PCM jest IDENTYCZNY bit w bit (porównanie z `sauti_decoder_flac_ops` na 6 fixturach: stereo 16/24 bit, mono, ramki 1152..16384, okładka w bloku PICTURE; fixtury generuje
-`tests/data/make_flac_fixtures.sh`, repozytorium nosi ich WYNIK). Wejście może być nieprzewijalne, bez rozmiaru i dowolnie długie; **pamięć zależy od nagłówka, nie od długości pliku**: bufor pośredni ma ~2× największą możliwą ramkę (z `max_blocksize`, kanałów i bitów
-w STREAMINFO; pole `max_framesize` jest świadomie pomijane, bo nie jest wiarygodne) + 20 KiB, czyli zwykle 40–100 KiB, w najgorszym przypadku ~1,1 MiB, a bufory `dr_flac` (`max_blocksize × kanały × 4 B`) dochodzą do ~2 MiB (test: szczyt < 5 MiB dla 3000 losowych STREAMINFO, < 256 KiB dla
-strumienia 30 MB z nagłówkiem 4096). **`E_WOULD_BLOCK`:** `dr_flac` czyta synchronicznie i wywołanie zwrotne nie może przerwać dekodowania, więc przed dekodowaniem KAŻDEJ nowej ramki moduł upewnia się, że bufor ma bajty na całą ramkę (albo wejście się skończyło), inaczej zwraca
-`E_WOULD_BLOCK` bez utraty danych; skutek to opóźnienie rzędu dwóch ramek, a ramka większa od tego limitu (niezgodna z STREAMINFO) daje `E_CORRUPT_DATA` po wydanych ramkach. **Otwarcie:** gdy nagłówek (wszystkie bloki metadanych + nagłówek pierwszej ramki) mieści się w oknie czytnika
-(16 KiB), jest czytany przez `peek` i moduł nie zużywa z wejścia nic do udanego otwarcia; dłuższe metadane (okładka) idą wywołaniami zwrotnymi wprost z wejścia, a po błędzie wejście nieprzewijalne jest przesunięte (ponowienie nieprzewijalnego rozstrzyga host: czytnik jest budowany od nowa, więc nie ma gwarancji). Różnice wobec starego adaptera:
-długość 0 w STREAMINFO (zapis strumieniowy, np. potok) jest przyjmowana (długość nieznana, `seek`/`reset` wyłączone, opis strumienia bez `SEEKABLE`; moduł dostarcza `get_info`, dzięki czemu rdzeń sprawdza flagę przed ruszeniem wejścia); plik ucięty daje ramki do ucięcia (te same co stary adapter na tych
-samych bajtach) i `E_TRUNCATED`; kanały 1–2 jak dawniej. Test: `make test-maktabasauti-flac-stream` (10 konfiguracji wejścia, `WOULD_BLOCK` w każdym numerze wywołania i przy otwarciu, seek dokładny, obcięcia na każdej długości względem starego adaptera, 7 plików, 600 mutacji bajtów na plik
-w dwóch trybach, losowe STREAMINFO, pamięć). W CI.
+**FLAC w MaktabaSauti**. Moduł `maktabasauti_flac` zgłasza identyfikator `flac`.
+Odtwarzacz i moduł strumieniowy używają wspólnego rdzenia w `src/decoders/modern/flac/`.
+Predykcję, CRC i rekonstrukcję stereo wykonuje NASM na x86-64 albo kod C w trybie `PORTABLE=1`.
+Kanały 1–8 trafiają do API jako F32 w kolejności FLAC. Konwersja do F32 może zaokrąglić
+próbki o ponad 24 bitach precyzji. Odtwarzacz SDL przyjmuje mono i stereo.
+
+Dekoder przechowuje skompresowane dane i jedną ramkę z 64-bitowymi próbkami roboczymi.
+Przy `E_WOULD_BLOCK` podczas odczytu zachowuje niepełną ramkę do kolejnego wywołania.
+Przy dużych metadanych otwarcie może zużyć część wejścia przed zwróceniem błędu.
+Brak długości w STREAMINFO daje `UNKNOWN_LENGTH`. Przewijanie i reset wymagają
+znanej długości i przewijalnego wejścia. Przewijanie odtwarza ramki od początku.
+Testy opisuje [plan FLAC](FLAC_COMPLETENESS_PLAN.md).
+
 Kontrola mutacjami (2026-11-20): WAV/AIFF 93 poprawne mutanty, 67 zabitych, 26 przeżyło i wszystkie 26 są równoważne (obrona w głąb: ta sama odmowa zachodzi drugą drogą, np. dane poza plikiem odrzuca `seek`; strażnik pętli `off <= riff_end` pokrywa się z `break`; sondy i nagłówki
 krótsze niż 12/26 B chroni dodatkowo wyzerowany bufor prefiksu; `2147483647.0f == 2147483648.0f` w `float`; oszczędność odczytu zamiast wyniku); VOC 96 mutantów, 83 zabite, 13 równoważnych (redundantne kontrole `last_channels`, kanały w bloku 8 i `fmt_set`, brak kontroli `ended` po
 nieprzesuniętym bajcie końca, `pend` odtwarzany z ponownego odczytu, `st_clear` powtórzony przy ponownym pozycjonowaniu). Szukanie ocalałych mutantów ujawniło luki w testach (nagłówek `fmt` rozszerzony, rozmiary `COMM`/`SSND`, liczby graniczne, odczyt po końcu, seek po błędzie lepkim, błąd `seek` przy

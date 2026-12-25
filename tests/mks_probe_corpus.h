@@ -115,7 +115,7 @@ static inline void corpus_add_synthetic(corpus_t *c) {
     mk_be16(&m, 4096); mk_be16(&m, 4096); mk_u8(&m, 0); mk_be16(&m, 0); mk_u8(&m, 0); mk_be16(&m, 0);
     { uint64_t v = ((uint64_t)44100 << 44) | ((uint64_t)1 << 41) | ((uint64_t)15 << 36) | 1000u; for (i = 0; i < 8; i++) mk_u8(&m, (unsigned)(v >> (56 - 8 * i)) & 255u); }
     mk_zero(&m, 16);
-    corpus_add(c, "syn.flac", "flac-drflac", m.b, m.n);
+    corpus_add(c, "syn.flac", "flac", m.b, m.n);
 
     /* Ogg Vorbis: strona z naglowkiem identyfikacyjnym */
     memset(&m, 0, sizeof m);
@@ -242,7 +242,7 @@ static inline void corpus_add_synthetic(corpus_t *c) {
 static inline const char *corpus_owner_for(const char *path) {
     static const struct { const char *suffix, *owner; } map[] = {
         { "lc.aac", "aac-adts" }, { "m51.aac", "aac-adts" }, { "lc_mono.aac", "aac-adts" }, { "he1.aac", "aac-adts" }, { "he2.aac", "aac-adts" }, { "he1_mono.aac", "aac-adts" }, { "lc.loas", "aac-loas" }, { "lc_mono.loas", "aac-loas" }, { "he2.loas", "aac-loas" }, { "lc.adif", "aac-adif" }, { "lc_mono.adif", "aac-adif" }, { "lc.m4a", "aac-mp4" }, { "lc_mono.m4a", "aac-mp4" }, { "he2.m4a", "aac-mp4" }, { "lc_frag.m4a", "aac-mp4" }, { "he1.m4a", "aac-mp4" }, { "he1.loas", "aac-loas" }, { "he1.adif", "aac-adif" },
-        { "probe_real.flac", "flac-drflac" }, { "probe_real.ogg", "vorbis" }, { "probe_real.mp3", "mp3" }, { "probe_real.wav", "wav-pcm" },
+        { "probe_real.flac", "flac" }, { "probe_real.ogg", "vorbis" }, { "probe_real.mp3", "mp3" }, { "probe_real.wav", "wav-pcm" },
         { "probe_real.aiff", "aiff-pcm" }, { "probe_real.voc", "creative-voc-pcm" }
     };
     size_t i, n = strlen(path);

@@ -1,31 +1,7 @@
-/* MaktabaSauti, modul maktabasauti_flac: STRUMIENIOWY dekoder FLAC oparty na dr_flac (third_party/dr_libs/dr_flac.h, domena publiczna / MIT-0, bez zmian), z wywolaniami zwrotnymi czytajacymi przez host.
- *
- * Plik NIE jest wczytywany do pamieci: dr_flac dostaje dane z bufora posredniego, wiec wejscie moze byc nieprzewijalne, bez znanego rozmiaru i dowolnie dlugie.  Dekodowanie robi ta sama biblioteka co dawny adapter
- * (drflac_read_pcm_frames_f32), wiec PCM jest IDENTYCZNY bit w bit.  Pamiec zalezy od NAGLOWKA (STREAMINFO), nie od dlugosci pliku: bufor posredni ma ~2x najwiekszy mozliwy rozmiar ramki + 20 KiB (zwykle 40-100 KiB,
- * w najgorszym przypadku ~2 MiB), a dr_flac trzyma bufory ramki (max_blocksize x kanaly x 4 B).
- *
- * E_WOULD_BLOCK: dr_flac czyta synchronicznie (wywolanie zwrotne nie moze przerwac dekodowania), wiec przed dekodowaniem KAZDEJ nowej ramki modul upewnia sie, ze bufor ma wystarczajaco bajtow na cala ramke (albo wejscie sie
- * skonczylo); inaczej zwraca E_WOULD_BLOCK, nic nie tracac.  Konsekwencja: opoznienie rzedu jednej ramki, a ramka wieksza niz limit z naglowka (niezgodna z STREAMINFO) = E_CORRUPT_DATA.
- * Otwarcie: gdy naglowek (STREAMINFO + wszystkie bloki metadanych + naglowek pierwszej ramki) miesci sie w oknie czytnika (16 KiB), jest czytany przez peek i modul nie zuzywa z wejscia nic do udanego otwarcia (blad lub
- * E_WOULD_BLOCK nie psuja wejscia; czy ponowienie dziala dla wejscia nieprzewijalnego, rozstrzyga host: wejscie przewijalne jest cofane, nieprzewijalne nie ma gwarancji); dluzsze metadane (np. okladka) sa czytane przez
- * wywolania zwrotne wprost z wejscia, wiec po bledzie wejscie nieprzewijalne jest przesuniete.
- *
- * Roznice wobec dawnego adaptera: dlugosc 0 w STREAMINFO (zapis strumieniowy) jest przyjmowana (dlugosc nieznana; seek wylaczony), plik ucięty daje ramki do ucięcia i E_TRUNCATED, ramka wieksza niz limit z naglowka
- * albo uszkodzona = E_CORRUPT_DATA po wydanych ramkach.  Liczba kanalow jak dawniej: 1 lub 2. */
+/* Native streaming FLAC. Commit bytes only after a complete frame passes CRC. */
 #include "maktabasauti/maktabasauti_codec.h"
+#include "flac/frame.h"
 #include <string.h>
-
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#endif
-#define DRFLAC_API static                         /* prywatna kopia: modul nie zalezy od implementacji w innym pliku (dawny adapter ma wlasna) */
-#define DR_FLAC_IMPLEMENTATION
-#define DR_FLAC_NO_STDIO
-#include "../../../third_party/dr_libs/dr_flac.h"
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
 
 #define PEEK_BYTES 16384u
 #define STAGE_EXTRA (PEEK_BYTES + 4096u)
@@ -37,8 +13,12 @@ typedef struct {
     uint8_t *buf; size_t cap, at, have, need;
     uint64_t in_pos;                              /* przesuniecie wejscia tuz za ostatnim bajtem w buforze posrednim */
     int64_t size;
-    int seekable, can_seek, eof, blocked, fast, broken;
-    drflac *f;
+    int seekable, can_seek, eof, fast;
+    maktabasauti_result_t input_error;
+    SautiFlacFormat fmt;
+    int64_t *pcm;
+    unsigned index, count;
+    uint64_t first;
     maktabasauti_stream_info_t info;                                /* opis strumienia (get_info: rdzen sprawdza flage SEEKABLE przed przewinieciem wejscia) */
     uint32_t channels;
     uint64_t total, pos; int total_known;
@@ -62,14 +42,12 @@ static uint64_t default_mask(uint32_t ch) {
     }
 }
 
-/* ---- wywolania zwrotne dr_flac ---- */
-static int64_t logical_pos(const flac_t *v) { return (int64_t)v->in_pos - (int64_t)(v->have - v->at); }
 static int refill(flac_t *v) {                                    /* 1 = sa dane, 0 = brak (koniec wejscia, blokada albo blad; flagi ustawione) */
     int64_t m;
     if (v->fast || v->eof) return 0;                               /* tryb otwarcia z prefiksu: nie ruszamy wejscia; po koncu wejscia nie czytamy ponownie */
     v->at = v->have = 0;
     m = v->host->read(v->host->user, v->rd, v->buf, v->cap);
-    if (m < 0) { v->blocked = 1; return 0; }
+    if (m < 0) { v->input_error = (maktabasauti_result_t)m; return 0; }
     if (m == 0) { v->eof = 1; return 0; }
     v->have = (size_t)m; v->in_pos += (uint64_t)m;
     return 1;
@@ -84,33 +62,6 @@ static size_t cb_read(void *u, void *out, size_t n) {
     }
     return got;
 }
-static drflac_bool32 cb_seek(void *u, int offset, drflac_seek_origin origin) {
-    flac_t *v = (flac_t *)u; int64_t target, win_start;
-    if (offset < 0) return DRFLAC_FALSE;
-    if (origin == DRFLAC_SEEK_SET) target = offset; else if (origin == DRFLAC_SEEK_CUR) target = logical_pos(v) + offset; else return DRFLAC_FALSE;
-    if (v->size >= 0 && target > v->size) return DRFLAC_FALSE;
-    win_start = (int64_t)v->in_pos - (int64_t)v->have;
-    if (target >= win_start && target <= (int64_t)v->in_pos) { v->at = (size_t)(target - win_start); return DRFLAC_TRUE; }
-    if (v->fast) return DRFLAC_FALSE;
-    if (v->seekable) {
-        if (v->host->seek(v->host->user, v->rd, target, 0) < 0) return DRFLAC_FALSE;
-        v->at = v->have = 0; v->in_pos = (uint64_t)target; v->eof = 0;
-        return DRFLAC_TRUE;
-    }
-    if (target < (int64_t)v->in_pos) return DRFLAC_FALSE;            /* nieprzewijalne: tylko do przodu (odczyt z odrzuceniem) */
-    v->at = v->have;
-    while ((uint64_t)target > v->in_pos) {
-        uint64_t left = (uint64_t)target - v->in_pos;
-        if (!refill(v)) return DRFLAC_FALSE;
-        if (left < v->have) { v->at = (size_t)left; break; }
-        v->at = v->have;
-    }
-    return DRFLAC_TRUE;
-}
-static drflac_bool32 cb_tell(void *u, drflac_int64 *cursor) { *cursor = logical_pos((const flac_t *)u); return DRFLAC_TRUE; }
-static void *cb_malloc(size_t sz, void *u) { const flac_t *v = (const flac_t *)u; return v->host->alloc(v->host->user, sz); }
-static void cb_free(void *p, void *u) { const flac_t *v = (const flac_t *)u; if (p) v->host->free(v->host->user, p); }
-
 static int32_t MAKTABASAUTI_CALL flac_probe(const maktabasauti_codec_t *self, const uint8_t *p, size_t n, const char *hint) {
     (void)self; (void)hint;
     return (p && n >= 4u && memcmp(p, "fLaC", 4) == 0) ? 50 : 0;
@@ -120,60 +71,91 @@ static int32_t MAKTABASAUTI_CALL flac_probe(const maktabasauti_codec_t *self, co
 static size_t need_bytes(uint32_t maxbs, uint32_t ch, uint32_t bps) {
     const uint64_t bs = maxbs ? maxbs : 65535u;
     const uint64_t bound = 18u + (uint64_t)ch * (8u + (bs * bps + 7u) / 8u);          /* ramka z samymi podramkami VERBATIM + naglowek + CRC (max_framesize z STREAMINFO jest pomijany: nie jest wiarygodny i pozwalalby wymusic duzy bufor) */
-    uint64_t need = 2u * bound + 1024u + 4096u;                                          /* + odczyt z wyprzedzeniem dr_flac (jego bufor L2 ma 4 KiB) */
+    uint64_t need = 2u * bound + 1024u + 4096u;
     if (need < NEED_MIN) need = NEED_MIN;
     if (need > NEED_MAX) need = NEED_MAX;
     return (size_t)need;
 }
 
-static maktabasauti_result_t gate(flac_t *v) {                    /* bufor ma >= need bajtow albo wejscie sie skonczylo */
-    if (v->eof || v->have - v->at >= v->need) return MAKTABASAUTI_OK;
-    if (v->at) { memmove(v->buf, v->buf + v->at, v->have - v->at); v->have -= v->at; v->at = 0; }
-    while (v->have < v->need) {
-        const int64_t m = v->host->read(v->host->user, v->rd, v->buf + v->have, v->cap - v->have);
-        if (m < 0) return (maktabasauti_result_t)m;
-        if (m == 0) { v->eof = 1; break; }
-        v->have += (size_t)m; v->in_pos += (uint64_t)m;
+static maktabasauti_result_t next_frame(flac_t *v) {
+    for (;;) {
+        size_t left = v->have-v->at;
+        if (left) {
+            SautiFlacFrame frame;
+            int rc = sauti_flac_frame(v->buf+v->at,left,&v->fmt,v->pcm,&frame);
+            if (!rc) {
+                if (v->total_known && frame.count > v->total-v->pos)
+                    return MAKTABASAUTI_E_CORRUPT_DATA;
+                v->at += frame.bytes;
+                v->index = 0;
+                v->count = frame.count;
+                return MAKTABASAUTI_OK;
+            }
+            if (rc != FLAC_SHORT || left == v->cap) return MAKTABASAUTI_E_CORRUPT_DATA;
+        }
+        if (v->eof) {
+            if (left || (v->total_known && v->pos < v->total)) return MAKTABASAUTI_E_TRUNCATED;
+            return MAKTABASAUTI_EOF;
+        }
+        if (v->at) {
+            memmove(v->buf,v->buf+v->at,left);
+            v->at = 0;
+            v->have = left;
+        }
+        /* Batch short reads but attempt decode before propagating a stall. */
+        while (v->have < v->cap) {
+            int64_t n = v->host->read(v->host->user,v->rd,v->buf+v->have,v->cap-v->have);
+            if (n < 0) {
+                if (left == v->have) return (maktabasauti_result_t)n;
+                break;
+            }
+            if (!n) { v->eof = 1; break; }
+            v->have += (size_t)n;
+            if (v->have-left >= 4096) break;
+        }
+    }
+}
+
+static maktabasauti_result_t MAKTABASAUTI_CALL flac_read(void *state, void *dst, size_t n, size_t *frames) {
+    flac_t *v = state;
+    float *out = dst;
+    *frames = 0;
+    if (v->pend) return v->pend;
+    float scale = 1.0f / (UINT32_C(1) << (v->fmt.depth-1));
+    while (*frames < n) {
+        if (v->total_known && v->pos == v->total) return *frames ? MAKTABASAUTI_OK : MAKTABASAUTI_EOF;
+        if (v->index == v->count) {
+            maktabasauti_result_t r = next_frame(v);
+            if (r) {
+                if (r < 0 && r != MAKTABASAUTI_E_WOULD_BLOCK) v->pend = r;
+                return *frames ? MAKTABASAUTI_OK : r;
+            }
+        }
+        unsigned take = v->count-v->index;
+        if (take > n-*frames) take = (unsigned)(n-*frames);
+        for (unsigned i = 0; i < take; i++)
+            for (unsigned c = 0; c < v->channels; c++)
+                *out++ = (float)v->pcm[c*v->fmt.max_block+v->index+i]*scale;
+        v->index += take;
+        v->pos += take;
+        *frames += take;
     }
     return MAKTABASAUTI_OK;
 }
 
-static maktabasauti_result_t MAKTABASAUTI_CALL flac_read(void *state, void *dst, size_t n, size_t *frames) {
-    flac_t *v = (flac_t *)state; float *o = (float *)dst; size_t done = 0; maktabasauti_result_t r = MAKTABASAUTI_OK, end = MAKTABASAUTI_OK; int failed = 0;
-    *frames = 0;
-    if (v->broken) return MAKTABASAUTI_E_IO;
-    if (v->pend != MAKTABASAUTI_OK) return v->pend;
-    while (done < n) {
-        uint64_t want = n - done, got;
-        if (v->total_known && v->pos >= v->total) { r = MAKTABASAUTI_EOF; break; }
-        if (v->total_known && want > v->total - v->pos) want = v->total - v->pos;
-        if (v->f->currentFLACFrame.pcmFramesRemaining == 0) {                                  /* nowa ramka: najpierw upewnij sie, ze jest w calosci w buforze */
-            r = gate(v);
-            if (r != MAKTABASAUTI_OK) break;
-            want = 1;
-        } else if (want > v->f->currentFLACFrame.pcmFramesRemaining) want = v->f->currentFLACFrame.pcmFramesRemaining;
-        v->blocked = 0;
-        got = drflac_read_pcm_frames_f32(v->f, want, o + done * v->channels);
-        done += (size_t)got; v->pos += got;
-        if (got < want) { failed = 1; break; }
-        r = MAKTABASAUTI_OK;
-    }
-    if (failed) {                                                                                /* dr_flac nie dostarczyl ramki: koniec danych albo uszkodzenie */
-        if (v->blocked) end = MAKTABASAUTI_E_CORRUPT_DATA;                                       /* ramka dluzsza niz limit z naglowka: bufor sie skonczyl, a wejscie dalej nie ma danych */
-        else if (v->eof && v->at >= v->have) end = (v->total_known && v->pos < v->total) ? MAKTABASAUTI_E_TRUNCATED : MAKTABASAUTI_EOF;
-        else end = MAKTABASAUTI_E_CORRUPT_DATA;
-        r = end;
-    }
-    *frames = done;
-    if (r == MAKTABASAUTI_E_TRUNCATED || r == MAKTABASAUTI_E_CORRUPT_DATA) v->pend = r;          /* lepki */
-    if (done) return MAKTABASAUTI_OK;
-    return r;
-}
 static maktabasauti_result_t flac_goto(flac_t *v, uint64_t frame) {
-    if (frame == v->total) { v->pos = frame; v->pend = MAKTABASAUTI_OK; return MAKTABASAUTI_OK; }  /* koniec: dr_flac nie jest ruszany */
-    v->blocked = 0;
-    if (!drflac_seek_to_pcm_frame(v->f, frame)) { v->broken = 1; return v->blocked ? MAKTABASAUTI_E_WOULD_BLOCK : MAKTABASAUTI_E_IO; }
-    v->broken = 0; v->pos = frame; v->pend = MAKTABASAUTI_OK;
+    int64_t r = v->host->seek(v->host->user,v->rd,(int64_t)v->first,0);
+    if (r < 0) return (maktabasauti_result_t)r;
+    v->at = v->have = v->count = v->index = v->eof = 0;
+    v->pend = MAKTABASAUTI_OK;
+    v->pos = 0;
+    while (v->pos < frame) {
+        maktabasauti_result_t status = next_frame(v);
+        if (status) return status;
+        uint64_t left = frame-v->pos;
+        v->index = left < v->count ? (unsigned)left : v->count;
+        v->pos += v->index;
+    }
     return MAKTABASAUTI_OK;
 }
 static maktabasauti_result_t MAKTABASAUTI_CALL flac_seek(void *state, uint64_t frame, uint32_t flags, uint64_t *actual) {
@@ -181,7 +163,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL flac_seek(void *state, uint64_t f
     if (!v->can_seek) return MAKTABASAUTI_E_NOT_SEEKABLE;
     if (frame > v->total) return MAKTABASAUTI_E_OUT_OF_RANGE;
     r = flac_goto(v, frame);
-    if (r == MAKTABASAUTI_OK) *actual = frame;
+    if (actual && r == MAKTABASAUTI_OK) *actual = frame;
     return r;
 }
 static maktabasauti_result_t MAKTABASAUTI_CALL flac_reset(void *state) { flac_t *v = (flac_t *)state; return v->can_seek ? flac_goto(v, 0) : MAKTABASAUTI_E_NOT_SEEKABLE; }
@@ -190,14 +172,14 @@ static const char *MAKTABASAUTI_CALL flac_last_error(const void *state) { (void)
 static maktabasauti_result_t MAKTABASAUTI_CALL flac_get_info(const void *state, maktabasauti_stream_info_t *info) { *info = ((const flac_t *)state)->info; return MAKTABASAUTI_OK; }
 static void free_all(const maktabasauti_host_t *h, flac_t *v) {
     if (!v) return;
-    if (v->f) drflac_close(v->f);
+    if (v->pcm) h->free(h->user,v->pcm);
     if (v->buf) h->free(h->user, v->buf);
     h->free(h->user, v);
 }
 static void MAKTABASAUTI_CALL flac_close(void *state) { flac_t *v = (flac_t *)state; if (v) free_all(v->host, v); }
 
 static maktabasauti_result_t MAKTABASAUTI_CALL flac_open(const maktabasauti_codec_t *self, const maktabasauti_host_t *h, maktabasauti_reader_t *rd, maktabasauti_stream_info_t *info, void **state) {
-    uint8_t si[42]; int64_t n; uint32_t fl, rate, ch, bps, maxbs; flac_t *v; drflac_allocation_callbacks ac; maktabasauti_result_t r; size_t need;
+    uint8_t si[42]; int64_t n; uint32_t fl, rate, ch, bps, maxbs; flac_t *v; maktabasauti_result_t r; size_t need;
     (void)self; *state = NULL;
     n = h->peek(h->user, rd, si, sizeof si);
     if (n < 0) return (maktabasauti_result_t)n;
@@ -226,11 +208,34 @@ static maktabasauti_result_t MAKTABASAUTI_CALL flac_open(const maktabasauti_code
     }
     if (v->fast) { v->have = (size_t)n; v->in_pos = (uint64_t)n; v->at = 0; }
     else { v->have = v->at = 0; v->in_pos = 0; }
-    memset(&ac, 0, sizeof ac); ac.pUserData = v; ac.onMalloc = cb_malloc; ac.onFree = cb_free;
-    v->f = drflac_open(cb_read, cb_seek, cb_tell, v, &ac);
-    if (!v->f) { r = v->blocked ? MAKTABASAUTI_E_WOULD_BLOCK : MAKTABASAUTI_E_UNSUPPORTED_FORMAT; free_all(h, v); return r; }
-    if (v->f->sampleRate == 0 || v->f->channels < 1 || v->f->channels > 8) { free_all(h, v); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
-    if (v->fast) {                                                                                      /* zuzyj z wejscia dokladnie to, co dr_flac przeczytal z prefiksu; reszta bufora to kopia tego, co zostaje w wejsciu */
+    if (maxbs < 16 || si[8]*256u+si[9] < 16 || si[8]*256u+si[9] > maxbs) {
+        free_all(h,v);
+        return MAKTABASAUTI_E_CORRUPT_DATA;
+    }
+    v->total = si[21]&15;
+    for (unsigned i = 22; i < 26; i++) v->total = v->total*256+si[i];
+    v->fmt = (SautiFlacFormat){rate,ch,bps,maxbs,v->total};
+    v->pcm = h->alloc(h->user,maxbs*ch*sizeof(int64_t));
+    if (!v->pcm) { free_all(h,v); return MAKTABASAUTI_E_NO_MEMORY; }
+    uint8_t tmp[512];
+    int last = si[4]&128;
+    if (cb_read(v,tmp,42) != 42) goto incomplete;
+    while (!last) {
+        if (cb_read(v,tmp,4) != 4) goto incomplete;
+        if (!(tmp[0]&127) || (tmp[0]&127)==127) {
+            free_all(h,v);
+            return MAKTABASAUTI_E_CORRUPT_DATA;
+        }
+        last = tmp[0]&128;
+        size_t left = be24(tmp+1);
+        while (left) {
+            size_t k = left < sizeof tmp ? left : sizeof tmp;
+            if (cb_read(v,tmp,k) != k) goto incomplete;
+            left -= k;
+        }
+    }
+    v->first = v->in_pos-(v->have-v->at);
+    if (v->fast) {
         size_t used = v->at;
         while (used) {
             uint8_t tmp[512]; const size_t w = used < sizeof tmp ? used : sizeof tmp; const int64_t m = h->read(h->user, rd, tmp, w);
@@ -239,13 +244,13 @@ static maktabasauti_result_t MAKTABASAUTI_CALL flac_open(const maktabasauti_code
         }
         v->in_pos = v->at; v->have = v->at = 0; v->fast = 0; v->eof = 0;
     }
-    v->channels = v->f->channels;
-    v->total = v->f->totalPCMFrameCount; v->total_known = v->total != 0;
+    v->channels = ch;
+    v->total_known = v->total != 0;
     v->can_seek = v->seekable && v->total_known;
     memset(info, 0, sizeof *info);
     info->struct_size = sizeof *info;
-    info->sample_rate = v->f->sampleRate; info->channels = v->channels; info->channel_mask = default_mask(v->channels);
-    info->native_format = MAKTABASAUTI_FORMAT_F32; info->bits_per_sample = v->f->bitsPerSample;
+    info->sample_rate = rate; info->channels = v->channels; info->channel_mask = default_mask(v->channels);
+    info->native_format = MAKTABASAUTI_FORMAT_F32; info->bits_per_sample = bps;
     info->total_frames = v->total_known ? v->total : MAKTABASAUTI_UNKNOWN_LENGTH;
     info->flags = (v->can_seek ? MAKTABASAUTI_STREAM_SEEKABLE : 0u) | MAKTABASAUTI_STREAM_LOSSLESS;
     strncpy(info->codec_name, "flac", sizeof info->codec_name - 1u);
@@ -253,10 +258,14 @@ static maktabasauti_result_t MAKTABASAUTI_CALL flac_open(const maktabasauti_code
     v->info = *info;
     *state = v;
     return MAKTABASAUTI_OK;
+incomplete:
+    r = v->input_error ? v->input_error : MAKTABASAUTI_E_TRUNCATED;
+    free_all(h,v);
+    return r;
 }
 
 const maktabasauti_codec_t maktabasauti_flac_desc = {
-    sizeof(maktabasauti_codec_t), MAKTABASAUTI_ABI_VERSION, "flac-drflac", "FLAC (dr_flac, streaming)", "maktabasauti_flac",
+    sizeof(maktabasauti_codec_t), MAKTABASAUTI_ABI_VERSION, "flac", "FLAC (Sauti, streaming)", "maktabasauti_flac",
     MAKTABASAUTI_CODEC_FLAG_STREAMING | MAKTABASAUTI_CODEC_FLAG_HAS_SEEK, 0u, NULL,
     flac_probe, flac_open, flac_read, flac_seek, flac_reset, flac_flush, NULL, flac_last_error, flac_get_info, flac_close, { NULL }, { NULL }
 };
