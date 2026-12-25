@@ -13790,6 +13790,1255 @@ static void frame_960_short_ltp8_stack(void) {
     }
 }
 
+/* LTP okna krotkiego na stosie dwoch warstw przy 16 kHz, pasmo 10.
+ * Linie 48..60, trzy czworki na okno, max_sfb 11.
+ * Nastepne pasmo to linie 60..72, max_sfb 12, bez ltp_data.
+ * Predykcja zostaje na warstwie 0. Krotki predyktor nie odejmuje
+ * DELAY/2. Energia lezy poza pierwszymi osmioma pasmami.
+ * Druga ramka opoznienia 1024 rozni sie od stosu bez LTP
+ * ponizej progu near_pcm, wiec sprawdzenie jest memcmp.
+ * Indeksy 9 i 10 sa bitowo rowne indeksowi 8.
+ * Ramka 1024 ma te same linie 48..60, a PCM jest inny. */
+static void frame_960_short_ltp16_b10_stack(void) {
+    SautiAacScalableConfig cfg = mono_cfg();
+    SautiAacScalableConfig wide = mono_cfg();
+    SautiAacScalableState stack, base_st, ext_st, plain_st, other;
+    SautiAacScalableReason why = SAUTI_AAC_SCALABLE_OK;
+    cfg.frame960 = 1;
+    cfg.rate_index = 8;
+    wide.rate_index = 8;
+    {
+        Bits base = {0}, lag = {0}, plain = {0}, ext = {0}, alone = {0};
+        Bits drop = {0}, raised = {0}, raised_main = {0};
+        const uint8_t *au[2];
+        size_t len[2];
+        float got[960], base_pcm[960], ext_pcm[960], sum[960], plain_pcm[960], wide_pcm[1024];
+        float other_pcm[960];
+        window_bits(&base, 2, 11, 0x7f);
+        short_payload(&base, 1024, 0, 0xffu, -1);
+        upper_body(&base, 2, 10, 3, 100);
+        window_bits(&lag, 2, 11, 0x7f);
+        short_payload(&lag, 256, 3, 0xffu, -1);
+        upper_body(&lag, 2, 10, 3, 100);
+        window_bits(&plain, 2, 11, 0x7f);
+        scalable_channel_head(&plain, 0);
+        upper_body(&plain, 2, 10, 3, 100);
+        put(&ext, 4, 11);
+        upper_body(&ext, 2, 10, 3, 70);
+        window_bits(&alone, 2, 11, 0x7f);
+        scalable_channel_head(&alone, 0);
+        upper_body(&alone, 2, 10, 3, 70);
+        put(&drop, 4, 0);
+        scalable_body(&drop, 2, 0, 0);
+        put(&raised, 4, 12);
+        upper_body(&raised, 2, 11, 3, 70);
+        window_bits(&raised_main, 2, 12, 0x7f);
+        scalable_channel_head(&raised_main, 0);
+        upper_body(&raised_main, 2, 11, 3, 70);
+        au[0] = base.bytes;
+        au[1] = ext.bytes;
+        len[0] = nbytes(&base);
+        len[1] = nbytes(&ext);
+        assert(sauti_aac_scalable_init(&stack, 1, 8, 0));
+        assert(sauti_aac_scalable_init(&base_st, 1, 8, 0));
+        assert(sauti_aac_scalable_init(&ext_st, 1, 8, 0));
+        assert(sauti_aac_scalable_init(&plain_st, 1, 8, 0));
+        assert(sauti_aac_scalable_init(&other, 1, 8, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            const uint8_t *pau[2];
+            size_t plen[2];
+            assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&base_st, base.bytes, len[0], &cfg, base_pcm, &why) == 1);
+            assert(sauti_aac_scalable_decode(&ext_st, alone.bytes, nbytes(&alone), &cfg, ext_pcm, &why) == 1);
+            add_pcm(sum, base_pcm, ext_pcm, 960);
+            assert(near_pcm(got, sum, 960));
+            pau[0] = plain.bytes;
+            pau[1] = ext.bytes;
+            plen[0] = nbytes(&plain);
+            plen[1] = len[1];
+            assert(sauti_aac_scalable_decode_layers(&plain_st, pau, plen, 2, &cfg, plain_pcm, &why) == 1);
+            if (frame == 0u) assert(memcmp(got, plain_pcm, sizeof got) == 0);
+            else assert(memcmp(got, plain_pcm, sizeof got) != 0);
+            assert(sauti_aac_scalable_decode_layers(&other, au, len, 2, &wide, wide_pcm, &why) == 1);
+            assert(memcmp(got, wide_pcm, sizeof got) != 0);
+            assert(any_nonzero(got, 960));
+        }
+        au[0] = lag.bytes;
+        len[0] = nbytes(&lag);
+        assert(sauti_aac_scalable_init(&stack, 1, 8, 0));
+        assert(sauti_aac_scalable_init(&other, 1, 8, 0));
+        au[1] = ext.bytes;
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            const uint8_t *pau[2] = {base.bytes, ext.bytes};
+            size_t plen[2] = {nbytes(&base), nbytes(&ext)};
+            assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &cfg, other_pcm, &why) == 1);
+            if (frame == 0u) assert(memcmp(got, other_pcm, sizeof got) == 0);
+            else assert(memcmp(got, other_pcm, sizeof got) != 0);
+        }
+        au[0] = base.bytes;
+        au[1] = drop.bytes;
+        len[0] = nbytes(&base);
+        len[1] = nbytes(&drop);
+        assert(sauti_aac_scalable_init(&stack, 1, 8, 0));
+        assert(sauti_aac_scalable_init(&base_st, 1, 8, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&base_st, base.bytes, len[0], &cfg, base_pcm, &why) == 1);
+            assert(memcmp(got, base_pcm, sizeof got) == 0);
+        }
+        au[1] = raised.bytes;
+        len[1] = nbytes(&raised);
+        assert(sauti_aac_scalable_init(&stack, 1, 8, 0));
+        assert(sauti_aac_scalable_init(&base_st, 1, 8, 0));
+        assert(sauti_aac_scalable_init(&ext_st, 1, 8, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&base_st, base.bytes, nbytes(&base), &cfg, base_pcm, &why) == 1);
+            assert(sauti_aac_scalable_decode(&ext_st, raised_main.bytes, nbytes(&raised_main), &cfg, ext_pcm, &why) == 1);
+            add_pcm(sum, base_pcm, ext_pcm, 960);
+            assert(near_pcm(got, sum, 960));
+            assert(memcmp(got, base_pcm, sizeof got) != 0);
+        }
+        for (unsigned rate = 9; rate <= 10u; rate++) {
+            SautiAacScalableConfig fast = cfg;
+            float a[960], b[960];
+            const uint8_t *pau[2];
+            size_t plen[2];
+            fast.rate_index = rate;
+            pau[0] = base.bytes;
+            pau[1] = ext.bytes;
+            plen[0] = nbytes(&base);
+            plen[1] = nbytes(&ext);
+            assert(sauti_aac_scalable_init(&stack, 1, 8, 0));
+            assert(sauti_aac_scalable_init(&other, 1, rate, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &cfg, a, &why) == 1);
+                assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &fast, b, &why) == 1);
+                assert(memcmp(a, b, sizeof a) == 0);
+            }
+            pau[1] = raised.bytes;
+            plen[1] = nbytes(&raised);
+            assert(sauti_aac_scalable_init(&stack, 1, 8, 0));
+            assert(sauti_aac_scalable_init(&other, 1, rate, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &cfg, a, &why) == 1);
+                assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &fast, b, &why) == 1);
+                assert(memcmp(a, b, sizeof a) == 0);
+            }
+        }
+    }
+    {
+        SautiAacScalableConfig pair = mono_cfg();
+        pair.channels = 2;
+        pair.frame960 = 1;
+        pair.rate_index = 8;
+        for (unsigned mask = 0; mask < 3u; mask += 2u) {
+            Bits base = {0}, plain = {0}, ext = {0}, alone = {0}, drop = {0};
+            Bits raised = {0}, raised_main = {0};
+            const uint8_t *au[2];
+            size_t len[2];
+            float got[1920], base_pcm[1920], ext_pcm[1920], sum[1920], plain_pcm[1920];
+            float junk[2048];
+            window_bits(&base, 2, 11, 0x7f);
+            put(&base, 2, mask);
+            short_payload(&base, 1024, 0, 0xffu, -1);
+            short_payload(&base, 1024, 0, 0xffu, -1);
+            upper_body(&base, 2, 10, 3, 100);
+            upper_body(&base, 2, 10, 3, 70);
+            window_bits(&plain, 2, 11, 0x7f);
+            put(&plain, 2, mask);
+            scalable_channel_head(&plain, 0);
+            scalable_channel_head(&plain, 0);
+            upper_body(&plain, 2, 10, 3, 100);
+            upper_body(&plain, 2, 10, 3, 70);
+            put(&ext, 4, 11);
+            put(&ext, 2, mask);
+            upper_body(&ext, 2, 10, 3, 80);
+            upper_body(&ext, 2, 10, 3, 60);
+            window_bits(&alone, 2, 11, 0x7f);
+            put(&alone, 2, mask);
+            scalable_channel_head(&alone, 0);
+            scalable_channel_head(&alone, 0);
+            upper_body(&alone, 2, 10, 3, 80);
+            upper_body(&alone, 2, 10, 3, 60);
+            put(&drop, 4, 0);
+            put(&drop, 2, 0);
+            scalable_body(&drop, 2, 0, 0);
+            scalable_body(&drop, 2, 0, 0);
+            au[0] = base.bytes;
+            au[1] = ext.bytes;
+            len[0] = nbytes(&base);
+            len[1] = nbytes(&ext);
+            assert(sauti_aac_scalable_init(&stack, 2, 8, 0));
+            assert(sauti_aac_scalable_init(&base_st, 2, 8, 0));
+            assert(sauti_aac_scalable_init(&ext_st, 2, 8, 0));
+            assert(sauti_aac_scalable_init(&plain_st, 2, 8, 0));
+            assert(sauti_aac_scalable_init(&other, 2, 8, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                const uint8_t *pau[2];
+                size_t plen[2];
+                SautiAacScalableConfig wide_pair = mono_cfg();
+                wide_pair.channels = 2;
+                wide_pair.rate_index = 8;
+                assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &pair, got, &why) == 1);
+                assert(sauti_aac_scalable_decode(&base_st, base.bytes, len[0], &pair, base_pcm, &why) == 1);
+                assert(sauti_aac_scalable_decode(&ext_st, alone.bytes, nbytes(&alone), &pair, ext_pcm, &why) == 1);
+                add_pcm(sum, base_pcm, ext_pcm, 1920);
+                assert(near_pcm(got, sum, 1920));
+                pau[0] = plain.bytes;
+                pau[1] = ext.bytes;
+                plen[0] = nbytes(&plain);
+                plen[1] = len[1];
+                assert(sauti_aac_scalable_decode_layers(&plain_st, pau, plen, 2, &pair, plain_pcm, &why) == 1);
+                if (frame == 0u) assert(memcmp(got, plain_pcm, sizeof got) == 0);
+                else assert(memcmp(got, plain_pcm, sizeof got) != 0);
+                assert(memcmp(got, got + 960, 960u * sizeof(float)) != 0);
+                assert(sauti_aac_scalable_decode_layers(&other, au, len, 2, &wide_pair, junk, &why) == 1);
+                assert(memcmp(got, junk, sizeof got) != 0);
+                assert(any_nonzero(got, 1920));
+            }
+            au[1] = drop.bytes;
+            len[1] = nbytes(&drop);
+            assert(sauti_aac_scalable_init(&stack, 2, 8, 0));
+            assert(sauti_aac_scalable_init(&base_st, 2, 8, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &pair, got, &why) == 1);
+                assert(sauti_aac_scalable_decode(&base_st, base.bytes, nbytes(&base), &pair, base_pcm, &why) == 1);
+                assert(memcmp(got, base_pcm, sizeof got) == 0);
+            }
+            if (mask == 2u) {
+                put(&raised, 4, 12);
+                put(&raised, 2, 2);
+                upper_body(&raised, 2, 11, 3, 80);
+                upper_body(&raised, 2, 11, 3, 60);
+                window_bits(&raised_main, 2, 12, 0x7f);
+                put(&raised_main, 2, 2);
+                scalable_channel_head(&raised_main, 0);
+                scalable_channel_head(&raised_main, 0);
+                upper_body(&raised_main, 2, 11, 3, 80);
+                upper_body(&raised_main, 2, 11, 3, 60);
+                au[1] = raised.bytes;
+                len[1] = nbytes(&raised);
+                assert(sauti_aac_scalable_init(&stack, 2, 8, 0));
+                assert(sauti_aac_scalable_init(&base_st, 2, 8, 0));
+                assert(sauti_aac_scalable_init(&ext_st, 2, 8, 0));
+                for (unsigned frame = 0; frame < 2u; frame++) {
+                    assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &pair, got, &why) == 1);
+                    assert(sauti_aac_scalable_decode(&base_st, base.bytes, nbytes(&base), &pair, base_pcm, &why) == 1);
+                    assert(sauti_aac_scalable_decode(&ext_st, raised_main.bytes, nbytes(&raised_main), &pair, ext_pcm, &why) == 1);
+                    add_pcm(sum, base_pcm, ext_pcm, 1920);
+                    assert(near_pcm(got, sum, 1920));
+                    assert(memcmp(got, base_pcm, sizeof got) != 0);
+                }
+            }
+            for (unsigned rate = 9; rate <= 10u; rate++) {
+                SautiAacScalableConfig fast = pair;
+                float a[1920], b[1920];
+                const uint8_t *pau[2];
+                size_t plen[2];
+                fast.rate_index = rate;
+                pau[0] = base.bytes;
+                pau[1] = ext.bytes;
+                plen[0] = nbytes(&base);
+                plen[1] = nbytes(&ext);
+                assert(sauti_aac_scalable_init(&stack, 2, 8, 0));
+                assert(sauti_aac_scalable_init(&other, 2, rate, 0));
+                for (unsigned frame = 0; frame < 2u; frame++) {
+                    assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &pair, a, &why) == 1);
+                    assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &fast, b, &why) == 1);
+                    assert(memcmp(a, b, sizeof a) == 0);
+                }
+                if (mask == 2u) {
+                    pau[1] = raised.bytes;
+                    plen[1] = nbytes(&raised);
+                    assert(sauti_aac_scalable_init(&stack, 2, 8, 0));
+                    assert(sauti_aac_scalable_init(&other, 2, rate, 0));
+                    for (unsigned frame = 0; frame < 2u; frame++) {
+                        assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &pair, a, &why) == 1);
+                        assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &fast, b, &why) == 1);
+                        assert(memcmp(a, b, sizeof a) == 0);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* LTP okna krotkiego na stosie dwoch warstw przy 8 kHz, pasmo 10.
+ * Linie 52..60, dwie czworki na okno, max_sfb 11.
+ * Nastepne pasmo to linie 60..72, trzy czworki, max_sfb 12, bez ltp_data.
+ * Predykcja zostaje na warstwie 0. Krotki predyktor nie odejmuje
+ * DELAY/2. Energia lezy poza pierwszymi osmioma pasmami.
+ * Druga ramka opoznienia 1024 rozni sie od stosu bez LTP
+ * ponizej progu near_pcm, wiec sprawdzenie jest memcmp.
+ * Indeks 12 jest bitowo rowny indeksowi 11.
+ * Sauti odrzuca indeksy 0, 4, 6 i 8.
+ * Ramka 1024 zachowuje linie 52..60 i 60..72, a PCM jest inny. */
+static void frame_960_short_ltp8_b10_stack(void) {
+    SautiAacScalableConfig cfg = mono_cfg();
+    SautiAacScalableConfig wide = mono_cfg();
+    SautiAacScalableState stack, base_st, ext_st, plain_st, other;
+    SautiAacScalableReason why = SAUTI_AAC_SCALABLE_OK;
+    cfg.frame960 = 1;
+    cfg.rate_index = 11;
+    wide.rate_index = 11;
+    {
+        Bits base = {0}, lag = {0}, plain = {0}, ext = {0}, alone = {0};
+        Bits drop = {0}, raised = {0}, raised_main = {0};
+        const uint8_t *au[2];
+        size_t len[2];
+        float got[960], base_pcm[960], ext_pcm[960], sum[960], plain_pcm[960], wide_pcm[1024];
+        float other_pcm[960];
+        window_bits(&base, 2, 11, 0x7f);
+        short_payload(&base, 1024, 0, 0xffu, -1);
+        upper_body(&base, 2, 10, 2, 100);
+        window_bits(&lag, 2, 11, 0x7f);
+        short_payload(&lag, 256, 3, 0xffu, -1);
+        upper_body(&lag, 2, 10, 2, 100);
+        window_bits(&plain, 2, 11, 0x7f);
+        scalable_channel_head(&plain, 0);
+        upper_body(&plain, 2, 10, 2, 100);
+        put(&ext, 4, 11);
+        upper_body(&ext, 2, 10, 2, 70);
+        window_bits(&alone, 2, 11, 0x7f);
+        scalable_channel_head(&alone, 0);
+        upper_body(&alone, 2, 10, 2, 70);
+        put(&drop, 4, 0);
+        scalable_body(&drop, 2, 0, 0);
+        put(&raised, 4, 12);
+        upper_body(&raised, 2, 11, 3, 70);
+        window_bits(&raised_main, 2, 12, 0x7f);
+        scalable_channel_head(&raised_main, 0);
+        upper_body(&raised_main, 2, 11, 3, 70);
+        au[0] = base.bytes;
+        au[1] = ext.bytes;
+        len[0] = nbytes(&base);
+        len[1] = nbytes(&ext);
+        assert(sauti_aac_scalable_init(&stack, 1, 11, 0));
+        assert(sauti_aac_scalable_init(&base_st, 1, 11, 0));
+        assert(sauti_aac_scalable_init(&ext_st, 1, 11, 0));
+        assert(sauti_aac_scalable_init(&plain_st, 1, 11, 0));
+        assert(sauti_aac_scalable_init(&other, 1, 11, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            const uint8_t *pau[2];
+            size_t plen[2];
+            assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&base_st, base.bytes, len[0], &cfg, base_pcm, &why) == 1);
+            assert(sauti_aac_scalable_decode(&ext_st, alone.bytes, nbytes(&alone), &cfg, ext_pcm, &why) == 1);
+            add_pcm(sum, base_pcm, ext_pcm, 960);
+            assert(near_pcm(got, sum, 960));
+            pau[0] = plain.bytes;
+            pau[1] = ext.bytes;
+            plen[0] = nbytes(&plain);
+            plen[1] = len[1];
+            assert(sauti_aac_scalable_decode_layers(&plain_st, pau, plen, 2, &cfg, plain_pcm, &why) == 1);
+            if (frame == 0u) assert(memcmp(got, plain_pcm, sizeof got) == 0);
+            else assert(memcmp(got, plain_pcm, sizeof got) != 0);
+            assert(sauti_aac_scalable_decode_layers(&other, au, len, 2, &wide, wide_pcm, &why) == 1);
+            assert(memcmp(got, wide_pcm, sizeof got) != 0);
+            assert(any_nonzero(got, 960));
+        }
+        au[0] = lag.bytes;
+        len[0] = nbytes(&lag);
+        assert(sauti_aac_scalable_init(&stack, 1, 11, 0));
+        assert(sauti_aac_scalable_init(&other, 1, 11, 0));
+        au[1] = ext.bytes;
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            const uint8_t *pau[2] = {base.bytes, ext.bytes};
+            size_t plen[2] = {nbytes(&base), nbytes(&ext)};
+            assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &cfg, other_pcm, &why) == 1);
+            if (frame == 0u) assert(memcmp(got, other_pcm, sizeof got) == 0);
+            else assert(memcmp(got, other_pcm, sizeof got) != 0);
+        }
+        au[0] = base.bytes;
+        au[1] = drop.bytes;
+        len[0] = nbytes(&base);
+        len[1] = nbytes(&drop);
+        assert(sauti_aac_scalable_init(&stack, 1, 11, 0));
+        assert(sauti_aac_scalable_init(&base_st, 1, 11, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&base_st, base.bytes, len[0], &cfg, base_pcm, &why) == 1);
+            assert(memcmp(got, base_pcm, sizeof got) == 0);
+        }
+        au[1] = raised.bytes;
+        len[1] = nbytes(&raised);
+        assert(sauti_aac_scalable_init(&stack, 1, 11, 0));
+        assert(sauti_aac_scalable_init(&base_st, 1, 11, 0));
+        assert(sauti_aac_scalable_init(&ext_st, 1, 11, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&base_st, base.bytes, nbytes(&base), &cfg, base_pcm, &why) == 1);
+            assert(sauti_aac_scalable_decode(&ext_st, raised_main.bytes, nbytes(&raised_main), &cfg, ext_pcm, &why) == 1);
+            add_pcm(sum, base_pcm, ext_pcm, 960);
+            assert(near_pcm(got, sum, 960));
+            assert(memcmp(got, base_pcm, sizeof got) != 0);
+        }
+        for (unsigned rate = 12; rate <= 12u; rate++) {
+            SautiAacScalableConfig fast = cfg;
+            float a[960], b[960];
+            const uint8_t *pau[2];
+            size_t plen[2];
+            fast.rate_index = rate;
+            pau[0] = base.bytes;
+            pau[1] = ext.bytes;
+            plen[0] = nbytes(&base);
+            plen[1] = nbytes(&ext);
+            assert(sauti_aac_scalable_init(&stack, 1, 11, 0));
+            assert(sauti_aac_scalable_init(&other, 1, rate, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &cfg, a, &why) == 1);
+                assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &fast, b, &why) == 1);
+                assert(memcmp(a, b, sizeof a) == 0);
+            }
+            pau[1] = raised.bytes;
+            plen[1] = nbytes(&raised);
+            assert(sauti_aac_scalable_init(&stack, 1, 11, 0));
+            assert(sauti_aac_scalable_init(&other, 1, rate, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &cfg, a, &why) == 1);
+                assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &fast, b, &why) == 1);
+                assert(memcmp(a, b, sizeof a) == 0);
+            }
+        }
+
+        {
+            static const unsigned bad_rate[] = {0u, 4u, 6u, 8u};
+            float junk[960];
+            const uint8_t *pau[2];
+            size_t plen[2];
+            pau[0] = base.bytes;
+            pau[1] = ext.bytes;
+            plen[0] = nbytes(&base);
+            plen[1] = nbytes(&ext);
+            for (unsigned i = 0; i < 4u; i++) {
+                SautiAacScalableConfig bad = cfg;
+                bad.rate_index = bad_rate[i];
+                assert(sauti_aac_scalable_init(&other, 1, bad_rate[i], 0));
+                assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &bad, junk, &why) == 0);
+                assert(why == SAUTI_AAC_SCALABLE_BAD);
+            }
+        }
+    }
+    {
+        SautiAacScalableConfig pair = mono_cfg();
+        pair.channels = 2;
+        pair.frame960 = 1;
+        pair.rate_index = 11;
+        for (unsigned mask = 0; mask < 3u; mask += 2u) {
+            Bits base = {0}, plain = {0}, ext = {0}, alone = {0}, drop = {0};
+            Bits raised = {0}, raised_main = {0};
+            const uint8_t *au[2];
+            size_t len[2];
+            float got[1920], base_pcm[1920], ext_pcm[1920], sum[1920], plain_pcm[1920];
+            float junk[2048];
+            window_bits(&base, 2, 11, 0x7f);
+            put(&base, 2, mask);
+            short_payload(&base, 1024, 0, 0xffu, -1);
+            short_payload(&base, 1024, 0, 0xffu, -1);
+            upper_body(&base, 2, 10, 2, 100);
+            upper_body(&base, 2, 10, 2, 70);
+            window_bits(&plain, 2, 11, 0x7f);
+            put(&plain, 2, mask);
+            scalable_channel_head(&plain, 0);
+            scalable_channel_head(&plain, 0);
+            upper_body(&plain, 2, 10, 2, 100);
+            upper_body(&plain, 2, 10, 2, 70);
+            put(&ext, 4, 11);
+            put(&ext, 2, mask);
+            upper_body(&ext, 2, 10, 2, 80);
+            upper_body(&ext, 2, 10, 2, 60);
+            window_bits(&alone, 2, 11, 0x7f);
+            put(&alone, 2, mask);
+            scalable_channel_head(&alone, 0);
+            scalable_channel_head(&alone, 0);
+            upper_body(&alone, 2, 10, 2, 80);
+            upper_body(&alone, 2, 10, 2, 60);
+            put(&drop, 4, 0);
+            put(&drop, 2, 0);
+            scalable_body(&drop, 2, 0, 0);
+            scalable_body(&drop, 2, 0, 0);
+            au[0] = base.bytes;
+            au[1] = ext.bytes;
+            len[0] = nbytes(&base);
+            len[1] = nbytes(&ext);
+            assert(sauti_aac_scalable_init(&stack, 2, 11, 0));
+            assert(sauti_aac_scalable_init(&base_st, 2, 11, 0));
+            assert(sauti_aac_scalable_init(&ext_st, 2, 11, 0));
+            assert(sauti_aac_scalable_init(&plain_st, 2, 11, 0));
+            assert(sauti_aac_scalable_init(&other, 2, 11, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                const uint8_t *pau[2];
+                size_t plen[2];
+                SautiAacScalableConfig wide_pair = mono_cfg();
+                wide_pair.channels = 2;
+                wide_pair.rate_index = 11;
+                assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &pair, got, &why) == 1);
+                assert(sauti_aac_scalable_decode(&base_st, base.bytes, len[0], &pair, base_pcm, &why) == 1);
+                assert(sauti_aac_scalable_decode(&ext_st, alone.bytes, nbytes(&alone), &pair, ext_pcm, &why) == 1);
+                add_pcm(sum, base_pcm, ext_pcm, 1920);
+                assert(near_pcm(got, sum, 1920));
+                pau[0] = plain.bytes;
+                pau[1] = ext.bytes;
+                plen[0] = nbytes(&plain);
+                plen[1] = len[1];
+                assert(sauti_aac_scalable_decode_layers(&plain_st, pau, plen, 2, &pair, plain_pcm, &why) == 1);
+                if (frame == 0u) assert(memcmp(got, plain_pcm, sizeof got) == 0);
+                else assert(memcmp(got, plain_pcm, sizeof got) != 0);
+                assert(memcmp(got, got + 960, 960u * sizeof(float)) != 0);
+                assert(sauti_aac_scalable_decode_layers(&other, au, len, 2, &wide_pair, junk, &why) == 1);
+                assert(memcmp(got, junk, sizeof got) != 0);
+                assert(any_nonzero(got, 1920));
+            }
+            au[1] = drop.bytes;
+            len[1] = nbytes(&drop);
+            assert(sauti_aac_scalable_init(&stack, 2, 11, 0));
+            assert(sauti_aac_scalable_init(&base_st, 2, 11, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &pair, got, &why) == 1);
+                assert(sauti_aac_scalable_decode(&base_st, base.bytes, nbytes(&base), &pair, base_pcm, &why) == 1);
+                assert(memcmp(got, base_pcm, sizeof got) == 0);
+            }
+            if (mask == 2u) {
+                put(&raised, 4, 12);
+                put(&raised, 2, 2);
+                upper_body(&raised, 2, 11, 3, 80);
+                upper_body(&raised, 2, 11, 3, 60);
+                window_bits(&raised_main, 2, 12, 0x7f);
+                put(&raised_main, 2, 2);
+                scalable_channel_head(&raised_main, 0);
+                scalable_channel_head(&raised_main, 0);
+                upper_body(&raised_main, 2, 11, 3, 80);
+                upper_body(&raised_main, 2, 11, 3, 60);
+                au[1] = raised.bytes;
+                len[1] = nbytes(&raised);
+                assert(sauti_aac_scalable_init(&stack, 2, 11, 0));
+                assert(sauti_aac_scalable_init(&base_st, 2, 11, 0));
+                assert(sauti_aac_scalable_init(&ext_st, 2, 11, 0));
+                for (unsigned frame = 0; frame < 2u; frame++) {
+                    assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &pair, got, &why) == 1);
+                    assert(sauti_aac_scalable_decode(&base_st, base.bytes, nbytes(&base), &pair, base_pcm, &why) == 1);
+                    assert(sauti_aac_scalable_decode(&ext_st, raised_main.bytes, nbytes(&raised_main), &pair, ext_pcm, &why) == 1);
+                    add_pcm(sum, base_pcm, ext_pcm, 1920);
+                    assert(near_pcm(got, sum, 1920));
+                    assert(memcmp(got, base_pcm, sizeof got) != 0);
+                }
+            }
+            for (unsigned rate = 12; rate <= 12u; rate++) {
+                SautiAacScalableConfig fast = pair;
+                float a[1920], b[1920];
+                const uint8_t *pau[2];
+                size_t plen[2];
+                fast.rate_index = rate;
+                pau[0] = base.bytes;
+                pau[1] = ext.bytes;
+                plen[0] = nbytes(&base);
+                plen[1] = nbytes(&ext);
+                assert(sauti_aac_scalable_init(&stack, 2, 11, 0));
+                assert(sauti_aac_scalable_init(&other, 2, rate, 0));
+                for (unsigned frame = 0; frame < 2u; frame++) {
+                    assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &pair, a, &why) == 1);
+                    assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &fast, b, &why) == 1);
+                    assert(memcmp(a, b, sizeof a) == 0);
+                }
+                if (mask == 2u) {
+                    pau[1] = raised.bytes;
+                    plen[1] = nbytes(&raised);
+                    assert(sauti_aac_scalable_init(&stack, 2, 11, 0));
+                    assert(sauti_aac_scalable_init(&other, 2, rate, 0));
+                    for (unsigned frame = 0; frame < 2u; frame++) {
+                        assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &pair, a, &why) == 1);
+                        assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &fast, b, &why) == 1);
+                        assert(memcmp(a, b, sizeof a) == 0);
+                    }
+                }
+            }
+            {
+                static const unsigned bad_rate[] = {0u, 4u, 6u, 8u};
+                const uint8_t *rej[2];
+                size_t rej_len[2];
+                rej[0] = base.bytes;
+                rej[1] = ext.bytes;
+                rej_len[0] = nbytes(&base);
+                rej_len[1] = nbytes(&ext);
+                for (unsigned i = 0; i < 4u; i++) {
+                    SautiAacScalableConfig bad = pair;
+                    bad.rate_index = bad_rate[i];
+                    assert(sauti_aac_scalable_init(&other, 2, bad_rate[i], 0));
+                    assert(sauti_aac_scalable_decode_layers(&other, rej, rej_len, 2, &bad, junk, &why) == 0);
+                    assert(why == SAUTI_AAC_SCALABLE_BAD);
+                }
+            }
+        }
+    }
+}
+
+/* LTP okna krotkiego na stosie dwoch warstw przy 24 kHz, pasmo 10.
+ * Linie 52..64, trzy czworki na okno, max_sfb 11.
+ * Nastepne pasmo to linie 64..76, trzy czworki, max_sfb 12, bez ltp_data.
+ * Predykcja zostaje na warstwie 0. Krotki predyktor nie odejmuje
+ * DELAY/2. Energia lezy poza pierwszymi osmioma pasmami.
+ * Druga ramka opoznienia 1024 rozni sie od stosu bez LTP
+ * ponizej progu near_pcm, wiec sprawdzenie jest memcmp.
+ * Indeks 7 jest bitowo rowny indeksowi 6.
+ * Sauti odrzuca indeksy 0, 1 i 2.
+ * Ramka 1024 zachowuje linie 52..64 i 64..76, a PCM jest inny. */
+static void frame_960_short_ltp24_b10_stack(void) {
+    SautiAacScalableConfig cfg = mono_cfg();
+    SautiAacScalableConfig wide = mono_cfg();
+    SautiAacScalableState stack, base_st, ext_st, plain_st, other;
+    SautiAacScalableReason why = SAUTI_AAC_SCALABLE_OK;
+    cfg.frame960 = 1;
+    cfg.rate_index = 6;
+    wide.rate_index = 6;
+    {
+        Bits base = {0}, lag = {0}, plain = {0}, ext = {0}, alone = {0};
+        Bits drop = {0}, raised = {0}, raised_main = {0};
+        const uint8_t *au[2];
+        size_t len[2];
+        float got[960], base_pcm[960], ext_pcm[960], sum[960], plain_pcm[960], wide_pcm[1024];
+        float other_pcm[960];
+        window_bits(&base, 2, 11, 0x7f);
+        short_payload(&base, 1024, 0, 0xffu, -1);
+        upper_body(&base, 2, 10, 3, 100);
+        window_bits(&lag, 2, 11, 0x7f);
+        short_payload(&lag, 256, 3, 0xffu, -1);
+        upper_body(&lag, 2, 10, 3, 100);
+        window_bits(&plain, 2, 11, 0x7f);
+        scalable_channel_head(&plain, 0);
+        upper_body(&plain, 2, 10, 3, 100);
+        put(&ext, 4, 11);
+        upper_body(&ext, 2, 10, 3, 70);
+        window_bits(&alone, 2, 11, 0x7f);
+        scalable_channel_head(&alone, 0);
+        upper_body(&alone, 2, 10, 3, 70);
+        put(&drop, 4, 0);
+        scalable_body(&drop, 2, 0, 0);
+        put(&raised, 4, 12);
+        upper_body(&raised, 2, 11, 3, 70);
+        window_bits(&raised_main, 2, 12, 0x7f);
+        scalable_channel_head(&raised_main, 0);
+        upper_body(&raised_main, 2, 11, 3, 70);
+        au[0] = base.bytes;
+        au[1] = ext.bytes;
+        len[0] = nbytes(&base);
+        len[1] = nbytes(&ext);
+        assert(sauti_aac_scalable_init(&stack, 1, 6, 0));
+        assert(sauti_aac_scalable_init(&base_st, 1, 6, 0));
+        assert(sauti_aac_scalable_init(&ext_st, 1, 6, 0));
+        assert(sauti_aac_scalable_init(&plain_st, 1, 6, 0));
+        assert(sauti_aac_scalable_init(&other, 1, 6, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            const uint8_t *pau[2];
+            size_t plen[2];
+            assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&base_st, base.bytes, len[0], &cfg, base_pcm, &why) == 1);
+            assert(sauti_aac_scalable_decode(&ext_st, alone.bytes, nbytes(&alone), &cfg, ext_pcm, &why) == 1);
+            add_pcm(sum, base_pcm, ext_pcm, 960);
+            assert(near_pcm(got, sum, 960));
+            pau[0] = plain.bytes;
+            pau[1] = ext.bytes;
+            plen[0] = nbytes(&plain);
+            plen[1] = len[1];
+            assert(sauti_aac_scalable_decode_layers(&plain_st, pau, plen, 2, &cfg, plain_pcm, &why) == 1);
+            if (frame == 0u) assert(memcmp(got, plain_pcm, sizeof got) == 0);
+            else assert(memcmp(got, plain_pcm, sizeof got) != 0);
+            assert(sauti_aac_scalable_decode_layers(&other, au, len, 2, &wide, wide_pcm, &why) == 1);
+            assert(memcmp(got, wide_pcm, sizeof got) != 0);
+            assert(any_nonzero(got, 960));
+        }
+        au[0] = lag.bytes;
+        len[0] = nbytes(&lag);
+        assert(sauti_aac_scalable_init(&stack, 1, 6, 0));
+        assert(sauti_aac_scalable_init(&other, 1, 6, 0));
+        au[1] = ext.bytes;
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            const uint8_t *pau[2] = {base.bytes, ext.bytes};
+            size_t plen[2] = {nbytes(&base), nbytes(&ext)};
+            assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &cfg, other_pcm, &why) == 1);
+            if (frame == 0u) assert(memcmp(got, other_pcm, sizeof got) == 0);
+            else assert(memcmp(got, other_pcm, sizeof got) != 0);
+        }
+        au[0] = base.bytes;
+        au[1] = drop.bytes;
+        len[0] = nbytes(&base);
+        len[1] = nbytes(&drop);
+        assert(sauti_aac_scalable_init(&stack, 1, 6, 0));
+        assert(sauti_aac_scalable_init(&base_st, 1, 6, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&base_st, base.bytes, len[0], &cfg, base_pcm, &why) == 1);
+            assert(memcmp(got, base_pcm, sizeof got) == 0);
+        }
+        au[1] = raised.bytes;
+        len[1] = nbytes(&raised);
+        assert(sauti_aac_scalable_init(&stack, 1, 6, 0));
+        assert(sauti_aac_scalable_init(&base_st, 1, 6, 0));
+        assert(sauti_aac_scalable_init(&ext_st, 1, 6, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&base_st, base.bytes, nbytes(&base), &cfg, base_pcm, &why) == 1);
+            assert(sauti_aac_scalable_decode(&ext_st, raised_main.bytes, nbytes(&raised_main), &cfg, ext_pcm, &why) == 1);
+            add_pcm(sum, base_pcm, ext_pcm, 960);
+            assert(near_pcm(got, sum, 960));
+            assert(memcmp(got, base_pcm, sizeof got) != 0);
+        }
+        for (unsigned rate = 7; rate <= 7u; rate++) {
+            SautiAacScalableConfig fast = cfg;
+            float a[960], b[960];
+            const uint8_t *pau[2];
+            size_t plen[2];
+            fast.rate_index = rate;
+            pau[0] = base.bytes;
+            pau[1] = ext.bytes;
+            plen[0] = nbytes(&base);
+            plen[1] = nbytes(&ext);
+            assert(sauti_aac_scalable_init(&stack, 1, 6, 0));
+            assert(sauti_aac_scalable_init(&other, 1, rate, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &cfg, a, &why) == 1);
+                assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &fast, b, &why) == 1);
+                assert(memcmp(a, b, sizeof a) == 0);
+            }
+            pau[1] = raised.bytes;
+            plen[1] = nbytes(&raised);
+            assert(sauti_aac_scalable_init(&stack, 1, 6, 0));
+            assert(sauti_aac_scalable_init(&other, 1, rate, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &cfg, a, &why) == 1);
+                assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &fast, b, &why) == 1);
+                assert(memcmp(a, b, sizeof a) == 0);
+            }
+        }
+
+        {
+            static const unsigned bad_rate[] = {0u, 1u, 2u};
+            float junk[960];
+            const uint8_t *pau[2];
+            size_t plen[2];
+            pau[0] = base.bytes;
+            pau[1] = ext.bytes;
+            plen[0] = nbytes(&base);
+            plen[1] = nbytes(&ext);
+            for (unsigned i = 0; i < 3u; i++) {
+                SautiAacScalableConfig bad = cfg;
+                bad.rate_index = bad_rate[i];
+                assert(sauti_aac_scalable_init(&other, 1, bad_rate[i], 0));
+                assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &bad, junk, &why) == 0);
+                assert(why == SAUTI_AAC_SCALABLE_BAD);
+            }
+        }
+    }
+    {
+        SautiAacScalableConfig pair = mono_cfg();
+        pair.channels = 2;
+        pair.frame960 = 1;
+        pair.rate_index = 6;
+        for (unsigned mask = 0; mask < 3u; mask += 2u) {
+            Bits base = {0}, plain = {0}, ext = {0}, alone = {0}, drop = {0};
+            Bits raised = {0}, raised_main = {0};
+            const uint8_t *au[2];
+            size_t len[2];
+            float got[1920], base_pcm[1920], ext_pcm[1920], sum[1920], plain_pcm[1920];
+            float junk[2048];
+            window_bits(&base, 2, 11, 0x7f);
+            put(&base, 2, mask);
+            short_payload(&base, 1024, 0, 0xffu, -1);
+            short_payload(&base, 1024, 0, 0xffu, -1);
+            upper_body(&base, 2, 10, 3, 100);
+            upper_body(&base, 2, 10, 3, 70);
+            window_bits(&plain, 2, 11, 0x7f);
+            put(&plain, 2, mask);
+            scalable_channel_head(&plain, 0);
+            scalable_channel_head(&plain, 0);
+            upper_body(&plain, 2, 10, 3, 100);
+            upper_body(&plain, 2, 10, 3, 70);
+            put(&ext, 4, 11);
+            put(&ext, 2, mask);
+            upper_body(&ext, 2, 10, 3, 80);
+            upper_body(&ext, 2, 10, 3, 60);
+            window_bits(&alone, 2, 11, 0x7f);
+            put(&alone, 2, mask);
+            scalable_channel_head(&alone, 0);
+            scalable_channel_head(&alone, 0);
+            upper_body(&alone, 2, 10, 3, 80);
+            upper_body(&alone, 2, 10, 3, 60);
+            put(&drop, 4, 0);
+            put(&drop, 2, 0);
+            scalable_body(&drop, 2, 0, 0);
+            scalable_body(&drop, 2, 0, 0);
+            au[0] = base.bytes;
+            au[1] = ext.bytes;
+            len[0] = nbytes(&base);
+            len[1] = nbytes(&ext);
+            assert(sauti_aac_scalable_init(&stack, 2, 6, 0));
+            assert(sauti_aac_scalable_init(&base_st, 2, 6, 0));
+            assert(sauti_aac_scalable_init(&ext_st, 2, 6, 0));
+            assert(sauti_aac_scalable_init(&plain_st, 2, 6, 0));
+            assert(sauti_aac_scalable_init(&other, 2, 6, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                const uint8_t *pau[2];
+                size_t plen[2];
+                SautiAacScalableConfig wide_pair = mono_cfg();
+                wide_pair.channels = 2;
+                wide_pair.rate_index = 6;
+                assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &pair, got, &why) == 1);
+                assert(sauti_aac_scalable_decode(&base_st, base.bytes, len[0], &pair, base_pcm, &why) == 1);
+                assert(sauti_aac_scalable_decode(&ext_st, alone.bytes, nbytes(&alone), &pair, ext_pcm, &why) == 1);
+                add_pcm(sum, base_pcm, ext_pcm, 1920);
+                assert(near_pcm(got, sum, 1920));
+                pau[0] = plain.bytes;
+                pau[1] = ext.bytes;
+                plen[0] = nbytes(&plain);
+                plen[1] = len[1];
+                assert(sauti_aac_scalable_decode_layers(&plain_st, pau, plen, 2, &pair, plain_pcm, &why) == 1);
+                if (frame == 0u) assert(memcmp(got, plain_pcm, sizeof got) == 0);
+                else assert(memcmp(got, plain_pcm, sizeof got) != 0);
+                assert(memcmp(got, got + 960, 960u * sizeof(float)) != 0);
+                assert(sauti_aac_scalable_decode_layers(&other, au, len, 2, &wide_pair, junk, &why) == 1);
+                assert(memcmp(got, junk, sizeof got) != 0);
+                assert(any_nonzero(got, 1920));
+            }
+            au[1] = drop.bytes;
+            len[1] = nbytes(&drop);
+            assert(sauti_aac_scalable_init(&stack, 2, 6, 0));
+            assert(sauti_aac_scalable_init(&base_st, 2, 6, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &pair, got, &why) == 1);
+                assert(sauti_aac_scalable_decode(&base_st, base.bytes, nbytes(&base), &pair, base_pcm, &why) == 1);
+                assert(memcmp(got, base_pcm, sizeof got) == 0);
+            }
+            if (mask == 2u) {
+                put(&raised, 4, 12);
+                put(&raised, 2, 2);
+                upper_body(&raised, 2, 11, 3, 80);
+                upper_body(&raised, 2, 11, 3, 60);
+                window_bits(&raised_main, 2, 12, 0x7f);
+                put(&raised_main, 2, 2);
+                scalable_channel_head(&raised_main, 0);
+                scalable_channel_head(&raised_main, 0);
+                upper_body(&raised_main, 2, 11, 3, 80);
+                upper_body(&raised_main, 2, 11, 3, 60);
+                au[1] = raised.bytes;
+                len[1] = nbytes(&raised);
+                assert(sauti_aac_scalable_init(&stack, 2, 6, 0));
+                assert(sauti_aac_scalable_init(&base_st, 2, 6, 0));
+                assert(sauti_aac_scalable_init(&ext_st, 2, 6, 0));
+                for (unsigned frame = 0; frame < 2u; frame++) {
+                    assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &pair, got, &why) == 1);
+                    assert(sauti_aac_scalable_decode(&base_st, base.bytes, nbytes(&base), &pair, base_pcm, &why) == 1);
+                    assert(sauti_aac_scalable_decode(&ext_st, raised_main.bytes, nbytes(&raised_main), &pair, ext_pcm, &why) == 1);
+                    add_pcm(sum, base_pcm, ext_pcm, 1920);
+                    assert(near_pcm(got, sum, 1920));
+                    assert(memcmp(got, base_pcm, sizeof got) != 0);
+                }
+            }
+            for (unsigned rate = 7; rate <= 7u; rate++) {
+                SautiAacScalableConfig fast = pair;
+                float a[1920], b[1920];
+                const uint8_t *pau[2];
+                size_t plen[2];
+                fast.rate_index = rate;
+                pau[0] = base.bytes;
+                pau[1] = ext.bytes;
+                plen[0] = nbytes(&base);
+                plen[1] = nbytes(&ext);
+                assert(sauti_aac_scalable_init(&stack, 2, 6, 0));
+                assert(sauti_aac_scalable_init(&other, 2, rate, 0));
+                for (unsigned frame = 0; frame < 2u; frame++) {
+                    assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &pair, a, &why) == 1);
+                    assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &fast, b, &why) == 1);
+                    assert(memcmp(a, b, sizeof a) == 0);
+                }
+                if (mask == 2u) {
+                    pau[1] = raised.bytes;
+                    plen[1] = nbytes(&raised);
+                    assert(sauti_aac_scalable_init(&stack, 2, 6, 0));
+                    assert(sauti_aac_scalable_init(&other, 2, rate, 0));
+                    for (unsigned frame = 0; frame < 2u; frame++) {
+                        assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &pair, a, &why) == 1);
+                        assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &fast, b, &why) == 1);
+                        assert(memcmp(a, b, sizeof a) == 0);
+                    }
+                }
+            }
+            {
+                static const unsigned bad_rate[] = {0u, 1u, 2u};
+                const uint8_t *rej[2];
+                size_t rej_len[2];
+                rej[0] = base.bytes;
+                rej[1] = ext.bytes;
+                rej_len[0] = nbytes(&base);
+                rej_len[1] = nbytes(&ext);
+                for (unsigned i = 0; i < 3u; i++) {
+                    SautiAacScalableConfig bad = pair;
+                    bad.rate_index = bad_rate[i];
+                    assert(sauti_aac_scalable_init(&other, 2, bad_rate[i], 0));
+                    assert(sauti_aac_scalable_decode_layers(&other, rej, rej_len, 2, &bad, junk, &why) == 0);
+                    assert(why == SAUTI_AAC_SCALABLE_BAD);
+                }
+            }
+        }
+    }
+}
+
+/* LTP okna krotkiego na stosie dwoch warstw przy 44,1 kHz, pasmo 10.
+ * Linie 68..80, trzy czworki na okno, max_sfb 11.
+ * Nastepne pasmo to linie 80..96, cztery czworki, max_sfb 12, bez ltp_data.
+ * Predykcja zostaje na warstwie 0. Krotki predyktor nie odejmuje
+ * DELAY/2. Energia lezy poza pierwszymi osmioma pasmami.
+ * Druga ramka opoznienia 1024 rozni sie od stosu bez LTP
+ * ponizej progu near_pcm, wiec sprawdzenie jest memcmp.
+ * Indeksy 3 i 5 sa bitowo rowne indeksowi 4.
+ * Sauti odrzuca indeksy 0, 1 i 2.
+ * Przy indeksach 11 i 12 mono polyka trzecia czworke.
+ * Stereo przy tych indeksach jest odrzucane.
+ * Ramka 1024 zachowuje linie 68..80 i 80..96, a PCM jest inny. */
+static void frame_960_short_ltp44_b10_stack(void) {
+    SautiAacScalableConfig cfg = mono_cfg();
+    SautiAacScalableConfig wide = mono_cfg();
+    SautiAacScalableState stack, base_st, ext_st, plain_st, other;
+    SautiAacScalableReason why = SAUTI_AAC_SCALABLE_OK;
+    cfg.frame960 = 1;
+    cfg.rate_index = 4;
+    wide.rate_index = 4;
+    {
+        Bits base = {0}, lag = {0}, plain = {0}, ext = {0}, alone = {0};
+        Bits drop = {0}, raised = {0}, raised_main = {0};
+        const uint8_t *au[2];
+        size_t len[2];
+        float got[960], base_pcm[960], ext_pcm[960], sum[960], plain_pcm[960], wide_pcm[1024];
+        float other_pcm[960];
+        window_bits(&base, 2, 11, 0x7f);
+        short_payload(&base, 1024, 0, 0xffu, -1);
+        upper_body(&base, 2, 10, 3, 100);
+        window_bits(&lag, 2, 11, 0x7f);
+        short_payload(&lag, 256, 3, 0xffu, -1);
+        upper_body(&lag, 2, 10, 3, 100);
+        window_bits(&plain, 2, 11, 0x7f);
+        scalable_channel_head(&plain, 0);
+        upper_body(&plain, 2, 10, 3, 100);
+        put(&ext, 4, 11);
+        upper_body(&ext, 2, 10, 3, 70);
+        window_bits(&alone, 2, 11, 0x7f);
+        scalable_channel_head(&alone, 0);
+        upper_body(&alone, 2, 10, 3, 70);
+        put(&drop, 4, 0);
+        scalable_body(&drop, 2, 0, 0);
+        put(&raised, 4, 12);
+        upper_body(&raised, 2, 11, 4, 70);
+        window_bits(&raised_main, 2, 12, 0x7f);
+        scalable_channel_head(&raised_main, 0);
+        upper_body(&raised_main, 2, 11, 4, 70);
+        au[0] = base.bytes;
+        au[1] = ext.bytes;
+        len[0] = nbytes(&base);
+        len[1] = nbytes(&ext);
+        assert(sauti_aac_scalable_init(&stack, 1, 4, 0));
+        assert(sauti_aac_scalable_init(&base_st, 1, 4, 0));
+        assert(sauti_aac_scalable_init(&ext_st, 1, 4, 0));
+        assert(sauti_aac_scalable_init(&plain_st, 1, 4, 0));
+        assert(sauti_aac_scalable_init(&other, 1, 4, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            const uint8_t *pau[2];
+            size_t plen[2];
+            assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&base_st, base.bytes, len[0], &cfg, base_pcm, &why) == 1);
+            assert(sauti_aac_scalable_decode(&ext_st, alone.bytes, nbytes(&alone), &cfg, ext_pcm, &why) == 1);
+            add_pcm(sum, base_pcm, ext_pcm, 960);
+            assert(near_pcm(got, sum, 960));
+            pau[0] = plain.bytes;
+            pau[1] = ext.bytes;
+            plen[0] = nbytes(&plain);
+            plen[1] = len[1];
+            assert(sauti_aac_scalable_decode_layers(&plain_st, pau, plen, 2, &cfg, plain_pcm, &why) == 1);
+            if (frame == 0u) assert(memcmp(got, plain_pcm, sizeof got) == 0);
+            else assert(memcmp(got, plain_pcm, sizeof got) != 0);
+            assert(sauti_aac_scalable_decode_layers(&other, au, len, 2, &wide, wide_pcm, &why) == 1);
+            assert(memcmp(got, wide_pcm, sizeof got) != 0);
+            assert(any_nonzero(got, 960));
+        }
+        au[0] = lag.bytes;
+        len[0] = nbytes(&lag);
+        assert(sauti_aac_scalable_init(&stack, 1, 4, 0));
+        assert(sauti_aac_scalable_init(&other, 1, 4, 0));
+        au[1] = ext.bytes;
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            const uint8_t *pau[2] = {base.bytes, ext.bytes};
+            size_t plen[2] = {nbytes(&base), nbytes(&ext)};
+            assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &cfg, other_pcm, &why) == 1);
+            if (frame == 0u) assert(memcmp(got, other_pcm, sizeof got) == 0);
+            else assert(memcmp(got, other_pcm, sizeof got) != 0);
+        }
+        au[0] = base.bytes;
+        au[1] = drop.bytes;
+        len[0] = nbytes(&base);
+        len[1] = nbytes(&drop);
+        assert(sauti_aac_scalable_init(&stack, 1, 4, 0));
+        assert(sauti_aac_scalable_init(&base_st, 1, 4, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&base_st, base.bytes, len[0], &cfg, base_pcm, &why) == 1);
+            assert(memcmp(got, base_pcm, sizeof got) == 0);
+        }
+        au[1] = raised.bytes;
+        len[1] = nbytes(&raised);
+        assert(sauti_aac_scalable_init(&stack, 1, 4, 0));
+        assert(sauti_aac_scalable_init(&base_st, 1, 4, 0));
+        assert(sauti_aac_scalable_init(&ext_st, 1, 4, 0));
+        for (unsigned frame = 0; frame < 2u; frame++) {
+            assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &cfg, got, &why) == 1);
+            assert(sauti_aac_scalable_decode(&base_st, base.bytes, nbytes(&base), &cfg, base_pcm, &why) == 1);
+            assert(sauti_aac_scalable_decode(&ext_st, raised_main.bytes, nbytes(&raised_main), &cfg, ext_pcm, &why) == 1);
+            add_pcm(sum, base_pcm, ext_pcm, 960);
+            assert(near_pcm(got, sum, 960));
+            assert(memcmp(got, base_pcm, sizeof got) != 0);
+        }
+        for (unsigned rate = 3; rate <= 5u; rate += 2u) {
+            SautiAacScalableConfig fast = cfg;
+            float a[960], b[960];
+            const uint8_t *pau[2];
+            size_t plen[2];
+            fast.rate_index = rate;
+            pau[0] = base.bytes;
+            pau[1] = ext.bytes;
+            plen[0] = nbytes(&base);
+            plen[1] = nbytes(&ext);
+            assert(sauti_aac_scalable_init(&stack, 1, 4, 0));
+            assert(sauti_aac_scalable_init(&other, 1, rate, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &cfg, a, &why) == 1);
+                assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &fast, b, &why) == 1);
+                assert(memcmp(a, b, sizeof a) == 0);
+            }
+            pau[1] = raised.bytes;
+            plen[1] = nbytes(&raised);
+            assert(sauti_aac_scalable_init(&stack, 1, 4, 0));
+            assert(sauti_aac_scalable_init(&other, 1, rate, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &cfg, a, &why) == 1);
+                assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &fast, b, &why) == 1);
+                assert(memcmp(a, b, sizeof a) == 0);
+            }
+        }
+
+        {
+            static const unsigned bad_rate[] = {0u, 1u, 2u};
+            float junk[960];
+            const uint8_t *pau[2];
+            size_t plen[2];
+            pau[0] = base.bytes;
+            pau[1] = ext.bytes;
+            plen[0] = nbytes(&base);
+            plen[1] = nbytes(&ext);
+            for (unsigned i = 0; i < 3u; i++) {
+                SautiAacScalableConfig bad = cfg;
+                bad.rate_index = bad_rate[i];
+                assert(sauti_aac_scalable_init(&other, 1, bad_rate[i], 0));
+                assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &bad, junk, &why) == 0);
+                assert(why == SAUTI_AAC_SCALABLE_BAD);
+            }
+        }
+
+        {
+            float home[960], narrow11[1920], narrow12[1920];
+            const uint8_t *pau[2];
+            size_t plen[2];
+            SautiAacScalableConfig r11 = cfg, r12 = cfg;
+            pau[0] = base.bytes;
+            pau[1] = ext.bytes;
+            plen[0] = nbytes(&base);
+            plen[1] = nbytes(&ext);
+            r11.rate_index = 11;
+            r12.rate_index = 12;
+            assert(sauti_aac_scalable_init(&stack, 1, 4, 0));
+            assert(sauti_aac_scalable_init(&other, 1, 11, 0));
+            assert(sauti_aac_scalable_init(&base_st, 1, 12, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &cfg, home, &why) == 1);
+                assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &r11, narrow11 + frame * 960, &why) == 1);
+                assert(sauti_aac_scalable_decode_layers(&base_st, pau, plen, 2, &r12, narrow12 + frame * 960, &why) == 1);
+                assert(memcmp(narrow11 + frame * 960, home, sizeof home) != 0);
+                assert(memcmp(narrow12 + frame * 960, home, sizeof home) != 0);
+            }
+            assert(memcmp(narrow11, narrow12, sizeof narrow11) == 0);
+        }
+    }
+    {
+        SautiAacScalableConfig pair = mono_cfg();
+        pair.channels = 2;
+        pair.frame960 = 1;
+        pair.rate_index = 4;
+        for (unsigned mask = 0; mask < 3u; mask += 2u) {
+            Bits base = {0}, plain = {0}, ext = {0}, alone = {0}, drop = {0};
+            Bits raised = {0}, raised_main = {0};
+            const uint8_t *au[2];
+            size_t len[2];
+            float got[1920], base_pcm[1920], ext_pcm[1920], sum[1920], plain_pcm[1920];
+            float junk[2048];
+            window_bits(&base, 2, 11, 0x7f);
+            put(&base, 2, mask);
+            short_payload(&base, 1024, 0, 0xffu, -1);
+            short_payload(&base, 1024, 0, 0xffu, -1);
+            upper_body(&base, 2, 10, 3, 100);
+            upper_body(&base, 2, 10, 3, 70);
+            window_bits(&plain, 2, 11, 0x7f);
+            put(&plain, 2, mask);
+            scalable_channel_head(&plain, 0);
+            scalable_channel_head(&plain, 0);
+            upper_body(&plain, 2, 10, 3, 100);
+            upper_body(&plain, 2, 10, 3, 70);
+            put(&ext, 4, 11);
+            put(&ext, 2, mask);
+            upper_body(&ext, 2, 10, 3, 80);
+            upper_body(&ext, 2, 10, 3, 60);
+            window_bits(&alone, 2, 11, 0x7f);
+            put(&alone, 2, mask);
+            scalable_channel_head(&alone, 0);
+            scalable_channel_head(&alone, 0);
+            upper_body(&alone, 2, 10, 3, 80);
+            upper_body(&alone, 2, 10, 3, 60);
+            put(&drop, 4, 0);
+            put(&drop, 2, 0);
+            scalable_body(&drop, 2, 0, 0);
+            scalable_body(&drop, 2, 0, 0);
+            au[0] = base.bytes;
+            au[1] = ext.bytes;
+            len[0] = nbytes(&base);
+            len[1] = nbytes(&ext);
+            assert(sauti_aac_scalable_init(&stack, 2, 4, 0));
+            assert(sauti_aac_scalable_init(&base_st, 2, 4, 0));
+            assert(sauti_aac_scalable_init(&ext_st, 2, 4, 0));
+            assert(sauti_aac_scalable_init(&plain_st, 2, 4, 0));
+            assert(sauti_aac_scalable_init(&other, 2, 4, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                const uint8_t *pau[2];
+                size_t plen[2];
+                SautiAacScalableConfig wide_pair = mono_cfg();
+                wide_pair.channels = 2;
+                wide_pair.rate_index = 4;
+                assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &pair, got, &why) == 1);
+                assert(sauti_aac_scalable_decode(&base_st, base.bytes, len[0], &pair, base_pcm, &why) == 1);
+                assert(sauti_aac_scalable_decode(&ext_st, alone.bytes, nbytes(&alone), &pair, ext_pcm, &why) == 1);
+                add_pcm(sum, base_pcm, ext_pcm, 1920);
+                assert(near_pcm(got, sum, 1920));
+                pau[0] = plain.bytes;
+                pau[1] = ext.bytes;
+                plen[0] = nbytes(&plain);
+                plen[1] = len[1];
+                assert(sauti_aac_scalable_decode_layers(&plain_st, pau, plen, 2, &pair, plain_pcm, &why) == 1);
+                if (frame == 0u) assert(memcmp(got, plain_pcm, sizeof got) == 0);
+                else assert(memcmp(got, plain_pcm, sizeof got) != 0);
+                assert(memcmp(got, got + 960, 960u * sizeof(float)) != 0);
+                assert(sauti_aac_scalable_decode_layers(&other, au, len, 2, &wide_pair, junk, &why) == 1);
+                assert(memcmp(got, junk, sizeof got) != 0);
+                assert(any_nonzero(got, 1920));
+            }
+            au[1] = drop.bytes;
+            len[1] = nbytes(&drop);
+            assert(sauti_aac_scalable_init(&stack, 2, 4, 0));
+            assert(sauti_aac_scalable_init(&base_st, 2, 4, 0));
+            for (unsigned frame = 0; frame < 2u; frame++) {
+                assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &pair, got, &why) == 1);
+                assert(sauti_aac_scalable_decode(&base_st, base.bytes, nbytes(&base), &pair, base_pcm, &why) == 1);
+                assert(memcmp(got, base_pcm, sizeof got) == 0);
+            }
+            if (mask == 2u) {
+                put(&raised, 4, 12);
+                put(&raised, 2, 2);
+                upper_body(&raised, 2, 11, 4, 80);
+                upper_body(&raised, 2, 11, 4, 60);
+                window_bits(&raised_main, 2, 12, 0x7f);
+                put(&raised_main, 2, 2);
+                scalable_channel_head(&raised_main, 0);
+                scalable_channel_head(&raised_main, 0);
+                upper_body(&raised_main, 2, 11, 4, 80);
+                upper_body(&raised_main, 2, 11, 4, 60);
+                au[1] = raised.bytes;
+                len[1] = nbytes(&raised);
+                assert(sauti_aac_scalable_init(&stack, 2, 4, 0));
+                assert(sauti_aac_scalable_init(&base_st, 2, 4, 0));
+                assert(sauti_aac_scalable_init(&ext_st, 2, 4, 0));
+                for (unsigned frame = 0; frame < 2u; frame++) {
+                    assert(sauti_aac_scalable_decode_layers(&stack, au, len, 2, &pair, got, &why) == 1);
+                    assert(sauti_aac_scalable_decode(&base_st, base.bytes, nbytes(&base), &pair, base_pcm, &why) == 1);
+                    assert(sauti_aac_scalable_decode(&ext_st, raised_main.bytes, nbytes(&raised_main), &pair, ext_pcm, &why) == 1);
+                    add_pcm(sum, base_pcm, ext_pcm, 1920);
+                    assert(near_pcm(got, sum, 1920));
+                    assert(memcmp(got, base_pcm, sizeof got) != 0);
+                }
+            }
+            for (unsigned rate = 3; rate <= 5u; rate += 2u) {
+                SautiAacScalableConfig fast = pair;
+                float a[1920], b[1920];
+                const uint8_t *pau[2];
+                size_t plen[2];
+                fast.rate_index = rate;
+                pau[0] = base.bytes;
+                pau[1] = ext.bytes;
+                plen[0] = nbytes(&base);
+                plen[1] = nbytes(&ext);
+                assert(sauti_aac_scalable_init(&stack, 2, 4, 0));
+                assert(sauti_aac_scalable_init(&other, 2, rate, 0));
+                for (unsigned frame = 0; frame < 2u; frame++) {
+                    assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &pair, a, &why) == 1);
+                    assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &fast, b, &why) == 1);
+                    assert(memcmp(a, b, sizeof a) == 0);
+                }
+                if (mask == 2u) {
+                    pau[1] = raised.bytes;
+                    plen[1] = nbytes(&raised);
+                    assert(sauti_aac_scalable_init(&stack, 2, 4, 0));
+                    assert(sauti_aac_scalable_init(&other, 2, rate, 0));
+                    for (unsigned frame = 0; frame < 2u; frame++) {
+                        assert(sauti_aac_scalable_decode_layers(&stack, pau, plen, 2, &pair, a, &why) == 1);
+                        assert(sauti_aac_scalable_decode_layers(&other, pau, plen, 2, &fast, b, &why) == 1);
+                        assert(memcmp(a, b, sizeof a) == 0);
+                    }
+                }
+            }
+            {
+                static const unsigned bad_rate[] = {0u, 1u, 2u};
+                const uint8_t *rej[2];
+                size_t rej_len[2];
+                rej[0] = base.bytes;
+                rej[1] = ext.bytes;
+                rej_len[0] = nbytes(&base);
+                rej_len[1] = nbytes(&ext);
+                for (unsigned i = 0; i < 3u; i++) {
+                    SautiAacScalableConfig bad = pair;
+                    bad.rate_index = bad_rate[i];
+                    assert(sauti_aac_scalable_init(&other, 2, bad_rate[i], 0));
+                    assert(sauti_aac_scalable_decode_layers(&other, rej, rej_len, 2, &bad, junk, &why) == 0);
+                    assert(why == SAUTI_AAC_SCALABLE_BAD);
+                }
+            }
+
+            {
+                static const unsigned narrow[] = {11u, 12u};
+                const uint8_t *rej[2];
+                size_t rej_len[2];
+                rej[0] = base.bytes;
+                rej[1] = ext.bytes;
+                rej_len[0] = nbytes(&base);
+                rej_len[1] = nbytes(&ext);
+                for (unsigned i = 0; i < 2u; i++) {
+                    SautiAacScalableConfig bad = pair;
+                    bad.rate_index = narrow[i];
+                    assert(sauti_aac_scalable_init(&other, 2, narrow[i], 0));
+                    assert(sauti_aac_scalable_decode_layers(&other, rej, rej_len, 2, &bad, junk, &why) == 0);
+                    assert(why == SAUTI_AAC_SCALABLE_BAD);
+                }
+            }
+
+        }
+    }
+}
+
 int main(void) {
     asc_cases();
     match_mono(0, 0, 1, 0, 2);
@@ -13852,6 +15101,10 @@ int main(void) {
     frame_960_ltp8_sfb39_stack();
     frame_960_short_ltp16_stack();
     frame_960_short_ltp8_stack();
+    frame_960_short_ltp16_b10_stack();
+    frame_960_short_ltp8_b10_stack();
+    frame_960_short_ltp24_b10_stack();
+    frame_960_short_ltp44_b10_stack();
     frame_960_tns_stack();
     printf("PASS aac scalable one layer\n");
     return 0;
