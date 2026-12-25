@@ -3118,6 +3118,11 @@ $(OBJDIR)/test_decoder_samp: tests/test_decoder_samp.c src/decoders/retro/amiga/
 .PHONY: test-samp
 test-samp: $(OBJDIR)/test_decoder_samp
 	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_decoder_samp
+$(OBJDIR)/test_decoder_org: tests/test_decoder_org.c src/decoders/retro/pc/maktabasauti_org.c include/maktabasauti/maktabasauti_org.h | $(OBJDIR)
+	$(CC) $(CFLAGS) -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_decoder_org.c src/decoders/retro/pc/maktabasauti_org.c -lm
+.PHONY: test-org
+test-org: $(OBJDIR)/test_decoder_org
+	ASAN_OPTIONS=detect_leaks=1 ./$(OBJDIR)/test_decoder_org
 $(OBJDIR)/test_usac_xaac: tests/test_usac_xaac.c tests/test_usac_xaac_fingerprints.h $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
 	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_usac_xaac.c $(MKS_DEPS) -lm -lpthread -no-pie
 .PHONY: test-usac-xaac
