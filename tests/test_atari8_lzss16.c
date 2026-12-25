@@ -246,6 +246,94 @@ static void legacy_bounds(void)
     }
 }
 
+/* VUPlayer header: 18 skip bits, spare, speed-1, NTSC, stereo; then every
+ * initial value, last register first, and tokens as in the 16-bit profile. */
+static Encoded vuplayer(uint32_t header,const uint8_t *values,unsigned registers)
+{
+    Encoded e={{0},3u+registers,0,0};
+    for(unsigned i=0;i<3;++i)e.bytes[i]=(uint8_t)(header>>(8u*i));
+    for(unsigned r=0;r<registers;++r)e.bytes[2u+registers-r]=values[r];
+    return e;
+}
+static void vuplayer_variant(void)
+{
+    enum { COUNT=40 };
+    for(unsigned stereo=0;stereo<2;++stereo)for(unsigned marked=0;marked<2;++marked)for(unsigned skipped=0;skipped<=18;++skipped){
+        const unsigned registers=stereo?18:9;if(skipped>registers)continue;
+        /* skipped: this register is constant and absent from the tokens; the last value means none. */
+        bool above=stereo&&skipped<9; /* its skip bit lies above the first nine, which alone means stereo */
+        uint32_t header=skipped<registers?1u<<(registers-1u-skipped):0u;
+        if(marked)header|=5u<<19|1u<<22|stereo<<23;
+        uint8_t song[COUNT][18];
+        for(unsigned n=0;n<COUNT;++n)for(unsigned r=0;r<registers;++r)song[n][r]=(uint8_t)(r==skipped?0x5au:n<20?n*13u+r*31u:song[19][r]);
+        Encoded e=vuplayer(header,song[0],registers);
+        /* Literals, then a run of 19 repeats and a final literal, interleaved. */
+        for(unsigned n=1;n<COUNT;++n)for(unsigned r=registers;r-->0;){
+            if(r==skipped||(n>20&&n<39))continue;
+            if(n==20)token(&e,false,17,19);else token(&e,true,song[n][r],0);
+        }
+        unsigned channels=stereo&&!marked&&!above?2u:0u;
+        Atari8Lzss16 s={0};uint8_t out[18],streamed[18];memset(out,0xa5,sizeof out);memset(streamed,0xa5,sizeof streamed);
+        CHECK(atari8_lzss16_open_vuplayer(&s,e.bytes,e.size,COUNT,16,channels)==ATARI8_LZSS16_OK);
+        CHECK(s.registers==registers&&s.speed==(marked?6:1)&&s.ntsc==(marked!=0));
+        Atari8LzssPull pull;PullInput input={e.bytes,e.size,0,1u+skipped,0,true};
+        CHECK(atari8_lzss_pull_open_vuplayer(&pull,COUNT,8192,16,channels,0)==ATARI8_LZSS_PULL_OK);
+        for(unsigned n=0;n<COUNT;++n){
+            CHECK(atari8_lzss16_next(&s,out)==ATARI8_LZSS16_OK&&!memcmp(out,song[n],registers));
+            Atari8LzssPullResult r;while((r=atari8_lzss_pull_next(&pull,pull_read,&input,streamed))==ATARI8_LZSS_PULL_WOULD_BLOCK){}
+            CHECK(r==ATARI8_LZSS_PULL_OK&&!memcmp(streamed,out,sizeof out));
+            for(unsigned r9=registers;r9<18;++r9)CHECK(out[r9]==0xa5);
+        }
+        CHECK(atari8_lzss16_next(&s,out)==ATARI8_LZSS16_EOF&&s.offset==e.size);
+        CHECK(atari8_lzss_pull_next(&pull,pull_read,&input,streamed)==ATARI8_LZSS_PULL_EOF);
+        CHECK(atari8_lzss16_open_vuplayer(&s,e.bytes,e.size,COUNT,16,1)==(stereo&&(marked||above)?ATARI8_LZSS16_BAD_FORMAT:ATARI8_LZSS16_OK));
+        CHECK(atari8_lzss16_open_vuplayer(&s,e.bytes,e.size,COUNT,16,3)==ATARI8_LZSS16_BAD_FORMAT);
+        for(size_t size=0;size<3u+registers;++size)CHECK(atari8_lzss16_open_vuplayer(&s,e.bytes,size,COUNT,16,stereo+1u)==ATARI8_LZSS16_BAD_FORMAT);
+        e.bytes[2]|=4;CHECK(atari8_lzss16_open_vuplayer(&s,e.bytes,e.size,COUNT,16,0)==ATARI8_LZSS16_BAD_FORMAT);
+    }
+    /* The widest frame: eighteen matches and three flag bytes fit the window. */
+    uint8_t values[18],out[18]={0};for(unsigned r=0;r<18;++r)values[r]=(uint8_t)(r+1u);
+    Encoded e=vuplayer(1u<<23,values,18);
+    for(unsigned n=0;n<30;++n)for(unsigned r=0;r<18;++r)token(&e,false,(uint8_t)(254u+n),1);
+    for(unsigned r=18;r-->0;)token(&e,true,(uint8_t)(r+1u),0);
+    /* A file cut inside a copy of the second POKEY alone is not a whole song. */
+    Encoded cut=vuplayer(1u<<23,values,18);Atari8Lzss16 tail;
+    token(&cut,false,254,5);for(unsigned r=17;r-->0;)token(&cut,true,(uint8_t)(r+1u),0);
+    CHECK(atari8_lzss16_open_vuplayer(&tail,cut.bytes,cut.size,99,16,0)==ATARI8_LZSS16_OK);
+    CHECK(atari8_lzss16_next(&tail,out)==ATARI8_LZSS16_OK&&atari8_lzss16_next(&tail,out)==ATARI8_LZSS16_BAD_FORMAT);
+    Atari8LzssPull pull;PullInput input={e.bytes,e.size,0,64,0,false};
+    CHECK(atari8_lzss_pull_open_vuplayer(&pull,99,8192,16,0,0)==ATARI8_LZSS_PULL_OK);
+    for(unsigned n=0;n<32;++n)CHECK(atari8_lzss_pull_next(&pull,pull_read,&input,out)==ATARI8_LZSS_PULL_OK&&!memcmp(out,values,18));
+    CHECK(atari8_lzss_pull_next(&pull,pull_read,&input,out)==ATARI8_LZSS_PULL_EOF);
+    CHECK(atari8_lzss_pull_open_vuplayer(&pull,99,8192,16,3,0)==ATARI8_LZSS_PULL_BAD_FORMAT);
+    /* Noise stays bounded, and both readers agree on it. */
+    uint32_t random=0x76757031u;
+    for(unsigned trial=0;trial<20000;++trial){
+        uint8_t bytes[90];size_t size=1u+trial%90u;for(size_t i=0;i<size;++i){random=random*1664525u+1013904223u;bytes[i]=(uint8_t)(random>>24);}
+        if(size>2){bytes[2]&=trial&1u?0x3bu:0xfbu;if(trial&1u)bytes[1]&=1u;}
+        const unsigned bits=8u+4u*(trial%3u);uint8_t a[18]={0},b[18]={0};Atari8Lzss16 s={0};PullInput in={bytes,size,0,1u+trial%41u,0,true};
+        Atari8Lzss16Result opened=atari8_lzss16_open_vuplayer(&s,bytes,size,16,bits,0),r;
+        CHECK(atari8_lzss_pull_open_vuplayer(&pull,16,1024,bits,0,0)==ATARI8_LZSS_PULL_OK);
+        do{r=opened==ATARI8_LZSS16_OK?atari8_lzss16_next(&s,a):opened;
+            Atari8LzssPullResult p;while((p=atari8_lzss_pull_next(&pull,pull_read,&in,b))==ATARI8_LZSS_PULL_WOULD_BLOCK){}
+            CHECK(p==(r==ATARI8_LZSS16_OK?ATARI8_LZSS_PULL_OK:r==ATARI8_LZSS16_EOF?ATARI8_LZSS_PULL_EOF:r==ATARI8_LZSS16_LIMIT?ATARI8_LZSS_PULL_LIMIT:ATARI8_LZSS_PULL_BAD_FORMAT));
+            CHECK(!memcmp(a,b,18)&&s.offset<=size);
+        }while(r==ATARI8_LZSS16_OK);
+    }
+}
+/* For tests/probe_atari8_lzss_vuplayer.py: write the registers of one file. */
+static int dump(const char *packed,const char *registers,const char *kind)
+{
+    FILE *f=fopen(packed,"rb");CHECK(f);static uint8_t data[1u<<20];size_t size=fread(data,1,sizeof data,f);CHECK(!ferror(f)&&size<sizeof data&&!fclose(f));
+    Atari8Lzss16 s={0};uint8_t out[18];
+    Atari8Lzss16Result r=!strncmp(kind,"vuplayer",8)?atari8_lzss16_open_vuplayer(&s,data,size,1000000,16,(unsigned)(kind[8]-'0')):
+        atari8_lzss16_open_version(&s,data,size,1000000,16,!strcmp(kind,"legacy"));
+    if(r!=ATARI8_LZSS16_OK)return 3;
+    CHECK((f=fopen(registers,"wb")));
+    while((r=atari8_lzss16_next(&s,out))==ATARI8_LZSS16_OK)CHECK(fwrite(out,1,s.registers,f)==s.registers);
+    CHECK(!fclose(f));printf("%u\n",s.registers);return r==ATARI8_LZSS16_EOF?0:3;
+}
+
 /* Optional local oracle mode: compare with canonical SAP-R register bytes
  * compressed by a separately supplied lzss-sap executable. No music bundled. */
 static void compare_files(const char *compressed, const char *registers, unsigned bits, bool legacy, bool exact)
@@ -280,9 +368,10 @@ static void compare_files(const char *compressed, const char *registers, unsigne
 
 int main(int argc, char **argv)
 {
+    if (argc==5 && !strcmp(argv[1],"dump")) return dump(argv[2],argv[3],argv[4]);
     if (argc>=3 && argc<=6) { compare_files(argv[1],argv[2],argc>=4 ? (unsigned)atoi(argv[3]) : 16u,argc>=5 && !strcmp(argv[4],"legacy"),argc==6 && !strcmp(argv[5],"exact")); puts("PASS: external LZSS register comparison"); return 0; }
     CHECK(argc==1);
-    pull_lookahead(); pull_boundaries(); overlap_and_wrap(); reject_and_bound(); profile12_interleaving(); malformed_streams(); legacy_bounds();
+    pull_lookahead(); pull_boundaries(); overlap_and_wrap(); reject_and_bound(); profile12_interleaving(); malformed_streams(); legacy_bounds(); vuplayer_variant();
     for (unsigned ntsc=0;ntsc<2;++ntsc)
         for (unsigned nonlinear=0;nonlinear<2;++nonlinear)
             literals_and_pcm(ntsc!=0,nonlinear!=0);

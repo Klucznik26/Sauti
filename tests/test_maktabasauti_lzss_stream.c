@@ -3,7 +3,7 @@
 #include "test_maktabasauti_lzss_pokey.c"
 #undef main
 #include "../src/decoders/retro/atari8/atari8_sapr.h"
-extern const maktabasauti_codec_t maktabasauti_lzss_stream_desc,maktabasauti_lz8_desc,maktabasauti_lz12_desc,maktabasauti_lz16_desc;
+extern const maktabasauti_codec_t maktabasauti_lzss_stream_desc,maktabasauti_lz8_desc,maktabasauti_lz12_desc,maktabasauti_lz16_desc,maktabasauti_lzss_desc;
 #include "atari8_lzss_test_input.h"
 static void small_profiles(void)
 {
@@ -113,6 +113,73 @@ static void easy_files(void)
         CHECK(c->open(c,&h,NULL,&info,&state)==MAKTABASAUTI_OK&&info.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH&&drain(c,state,actual,65536)&&!memcmp(actual,expected,2000));
         c->close(state);
     }
+}
+/* One song as VUPlayer packs it and as a plain SAP-R file, which is the reference for the sound.
+ * mark: write the clock, speed and stereo bits, which early compressors left out. */
+static size_t vuplayer_song(uint8_t *packed,uint8_t *sap,size_t *sap_size,unsigned count,bool stereo,bool ntsc,unsigned speed,bool mark)
+{
+    const unsigned registers=stereo?18:9,cycles[2]={312*114,262*114};
+    size_t header=(size_t)sprintf((char *)sap,"SAP\r\nTYPE R\r\n%s%sFASTPLAY %u\r\n\r\n",stereo?"STEREO\r\n":"",ntsc?"NTSC\r\n":"",cycles[ntsc]/114u/speed);
+    CHECK(cycles[ntsc]/114u%speed==0);
+    uint32_t bits=mark?(speed-1u)<<19|(uint32_t)ntsc<<22|(uint32_t)stereo<<23:0u;
+    size_t size=3,flag=0;unsigned bit=0;for(unsigned i=0;i<3;++i)packed[i]=(uint8_t)(bits>>(8u*i));
+    for(unsigned n=0;n<count;++n)for(unsigned r=registers;r-->0;){
+        unsigned chip=r/9u,q=r%9u;uint8_t value=q==8?0:q&1u?(uint8_t)(0xa0u|((n+q)&15u)):(uint8_t)(n*(7u+4u*chip)+q+50u*chip);
+        sap[header+n*registers+r]=value;
+        if(n){if(!bit){flag=size++;packed[flag]=0;}packed[flag]|=(uint8_t)(1u<<bit);bit=(bit+1u)&7u;}
+        packed[size++]=value;
+    }
+    *sap_size=header+(size_t)count*registers;return size;
+}
+static void vuplayer_files(void)
+{
+    static uint8_t packed[4096],sap[4096];static int16_t expected[2][65536],actual[131072];
+    for(unsigned stereo=0;stereo<2;++stereo)for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned speed=1;speed<=2;++speed)for(unsigned mark=0;mark<2;++mark){
+        size_t sap_size,size=vuplayer_song(packed,sap,&sap_size,50,stereo!=0,ntsc!=0,speed,mark!=0);
+        Atari8Sapr ref;CHECK(atari8_sapr_open(&ref,sap,sap_size,8000)==ATARI8_SAPR_OK);
+        size_t total=0;bool differ=false;
+        for(;;){int16_t f[2];Atari8SaprResult r=atari8_sapr_next(&ref,f);if(r==ATARI8_SAPR_EOF)break;CHECK(r==ATARI8_SAPR_OK&&total<65536);expected[0][total]=f[0];expected[1][total++]=f[1];differ|=f[0]!=f[1];}
+        CHECK(differ||!stereo);
+        const unsigned channels=stereo+1u;char fast[8];snprintf(fast,sizeof fast,"%u",(ntsc?262u:312u)/speed);
+        /* 0: nothing but the extension; 1: the same named .lz16; 2: the explicit codec. */
+        for(unsigned way=0;way<3;++way){
+            const maktabasauti_codec_t *c=way==0?&maktabasauti_lzss_desc:way==1?&maktabasauti_lz16_desc:&maktabasauti_lzss_stream_desc;
+            maktabasauti_option_t opts[8]={{"sample_rate","8000"}};unsigned count=1;
+            if(way==2){opts[count++]=(maktabasauti_option_t){"lzss.profile","lzss16"};opts[count++]=(maktabasauti_option_t){"lzss.version","vuplayer"};
+                if(!mark&&stereo)opts[count++]=(maktabasauti_option_t){"lzss.pokeys","2"};}
+            if(!mark&&ntsc)opts[count++]=(maktabasauti_option_t){"lzss.clock","ntsc"};
+            if(!mark&&speed>1)opts[count++]=(maktabasauti_option_t){"lzss.fastplay",fast};
+            Input input={0};input.base.data=packed;input.base.size=input.available=size;input.base.options=opts;input.base.count=count;input.chunk=5;input.eof=input.seekable=true;
+            maktabasauti_host_t h=stream_host(&input);maktabasauti_stream_info_t info;void *state=NULL;
+            if(way<2)CHECK(c->probe(c,packed,size,way?"a.lz16":"dir/A Song.LZSS")==80);
+            CHECK(c->open(c,&h,NULL,&info,&state)==MAKTABASAUTI_OK&&info.channels==channels&&
+                info.channel_mask==(stereo?MAKTABASAUTI_LAYOUT_STEREO:MAKTABASAUTI_LAYOUT_MONO));
+            CHECK(info.total_frames==(way<2?total:MAKTABASAUTI_UNKNOWN_LENGTH));
+            size_t got=0,n;maktabasauti_result_t r;
+            while((r=c->read(state,actual+got*channels,37,&n))==MAKTABASAUTI_OK)got+=n;
+            CHECK(r==MAKTABASAUTI_EOF&&got==total);
+            for(size_t i=0;i<total;++i)for(unsigned k=0;k<channels;++k)CHECK(actual[i*channels+k]==expected[k][i]);
+            uint64_t at;CHECK(c->seek(state,total/3u,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_OK&&c->read(state,actual,100,&n)==MAKTABASAUTI_OK&&n==100);
+            for(size_t i=0;i<n;++i)for(unsigned k=0;k<channels;++k)CHECK(actual[i*channels+k]==expected[k][total/3u+i]);
+            c->close(state);
+            opts[count]=(maktabasauti_option_t){"loop","on"};input.base.count=count+1u;input.position=0;
+            CHECK(c->open(c,&h,NULL,&info,&state)==MAKTABASAUTI_OK&&c->read(state,actual,total+50,&n)==MAKTABASAUTI_OK&&n==total+50);
+            for(size_t i=0;i<n;++i)for(unsigned k=0;k<channels;++k)CHECK(actual[i*channels+k]==expected[k][i%total]);
+            c->close(state);
+            const char *wrong[][2]={{"lzss.version","other"},{"lzss.pokeys","0"},{"lzss.pokeys","3"},{"lzss.clock","secam"},{"lzss.fastplay","0"}};
+            for(unsigned w=0;w<5;++w){opts[0]=(maktabasauti_option_t){wrong[w][0],wrong[w][1]};input.base.count=count;input.position=0;
+                CHECK(c->open(c,&h,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT&&!state);}
+            opts[0]=(maktabasauti_option_t){"sample_rate","8000"};
+            if(way<2){/* The other headers never fit; a stated number of POKEYs must. */
+                opts[count]=(maktabasauti_option_t){"lzss.version","current"};input.position=0;input.base.count=count+1u;
+                CHECK(c->open(c,&h,NULL,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA&&!state);
+                opts[count]=(maktabasauti_option_t){"lzss.pokeys",stereo?"1":"2"};input.position=0;
+                CHECK(c->open(c,&h,NULL,&info,&state)==MAKTABASAUTI_E_CORRUPT_DATA&&!state);
+            }
+            CHECK(input.base.allocs==input.base.frees&&!input.maps);
+        }
+    }
+    puts("PASS: VUPlayer LZSS: mono/stereo, clock and speed from the header or the caller, exact SAP-R PCM, seek and loop");
 }
 static size_t literal_stream(uint8_t *packed,uint8_t *sap,unsigned count)
 {
@@ -254,5 +321,5 @@ int main(int argc,char **argv)
     if(argc==4){size_t size;uint8_t *packed=external_file(argv[1],&size);int16_t *room=malloc(sizeof *room*120000000u);CHECK(room);
         easy_match(packed,size,(unsigned)atoi(argv[2]),!strcmp(argv[3],"legacy"),"8000",room,room+60000000,60000000);free(room);free(packed);puts("PASS: plain LZSS file");return 0;}
     if(argc==5){external_pcm(argv[1],argv[2],(unsigned)atoi(argv[3]),!strcmp(argv[4],"legacy"));return 0;}
-    CHECK(argc==1);small_profiles();easy_files();incremental_and_failures();stream_public_host();puts("PASS: public streaming LZSS profiles/current/legacy, unknown nonseekable input, loop/seek/reset and bounded storage");return 0;
+    CHECK(argc==1);small_profiles();easy_files();vuplayer_files();incremental_and_failures();stream_public_host();puts("PASS: public streaming LZSS profiles/current/legacy, unknown nonseekable input, loop/seek/reset and bounded storage");return 0;
 }

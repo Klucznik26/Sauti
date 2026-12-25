@@ -212,7 +212,7 @@ static void public_host(void)
         maktabasauti_open_params_t params={0}; maktabasauti_decoder_t *decoder=NULL;
         params.struct_size=sizeof params; params.abi_version=MAKTABASAUTI_ABI_VERSION;
         params.registry=registry; params.codec=forced==1 ? "lzss-pokey-experimental" : NULL;
-        params.name_hint=forced ? "song.lz16" : "song.lzss"; params.options=options; params.option_count=3;
+        params.name_hint=forced ? "song.lz16" : "song.lz"; params.options=options; params.option_count=3;
         CHECK(maktabasauti_io_from_memory(data,sizeof data,NULL,&params.io)==MAKTABASAUTI_OK);
         maktabasauti_result_t r=maktabasauti_decoder_open(&params,&decoder);
 #ifdef LZSS_TEST_DEFAULT

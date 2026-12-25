@@ -58,6 +58,9 @@ sh tests/run_atari8_lzss_custom_tests.sh
 if [ -n "${LZSS_SAP_ENCODER:-}" ]; then
     "${PYTHON:-python3}" tests/probe_atari8_lzss16.py "$LZSS_SAP_ENCODER" "$out/lzss16" --stream-test "$out/stream"
 fi
+if [ -n "${LZSS_VUPLAYER_DIR:-}" ]; then
+    "${PYTHON:-python3}" -I tests/probe_atari8_lzss_vuplayer.py "$out/lzss16" "$LZSS_VUPLAYER_DIR"
+fi
 if [ -n "${LZSS_ORIGINAL_SOURCE_DIR:-}" ]; then
     : "${LZSS_SAP_ENCODER:?original 6502 comparison requires the external compressor}"
     original_player_root=$(mktemp -d "$out/original-player-XXXXXX")
