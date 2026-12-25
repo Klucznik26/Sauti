@@ -5,10 +5,15 @@
  * Melodia: 256 probek ze znakiem na okres, fala posrednia i czestotliwosci
  * punktow z noty Bavi_H (pitch.htm). Pi: 4 okresy w oktawie 0 i dalej po 4.
  * Org-01 ignoruje pipi. Amplituda A = 10^(V-1), pan o podstawie 20
- * (vol-pan-pi.htm). Nota nie podaje, ktory bajt jest V=1, wiec grajaca nuta
+ * (vol-pan-pi.htm). Bajt 255 nie zmienia glosnosci ani panu. Bajty 0..254
+ * sa bezwzgledne, ale nota nie podaje przeliczenia na V, wiec grajaca nuta
  * melodii konczy sie odmawia. Perkusja (sciezki 8..15) tez. Miks wielu
- * sciezek nie jest opisany. Wyjscie to pierwsza passa [0, end), bez skoku
- * petli: nuta przecinajaca granice nie ma reguly obciecia.
+ * sciezek nie jest opisany. Petla: raz [0, end), potem [start, end) bez
+ * konca. Nuta przecinajaca start albo koniec jest odmowa. Koniec przedzialu
+ * jest wylaczny, wiec samo dotkniecie granicy jej nie przecina. Ogon pi,
+ * ktory dochodzi do nastepnej grajacej nuty, tez jest odmowa.
+ * loop=off zostawia tylko pierwszy pas i tylko wtedy, gdy odczyt nie jest
+ * odmowa. Brak opcji oraz loop=on powtarzaja pas.
  * Opcja org.rate to Hz wyjscia. wait*rate musi dzielic sie przez 1000,
  * zeby klik trwal calkowita liczbe probek. */
 #include "maktabasauti/maktabasauti_org.h"
@@ -84,6 +89,7 @@ typedef struct {
     uint64_t total, frame;
     org_track tr[ORG_TRACKS];
     const char *why;
+    uint8_t once;
 } org_t;
 
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
@@ -161,27 +167,31 @@ static int in_pass(const org_note *e, uint32_t end) {
     return intent(e) && e->x < end;
 }
 
-static const char *pi_fit(const org_track *t, const org_note *e, uint32_t end, uint32_t rate, uint32_t spc, int ver) {
+/* 1, gdy pi wyznacza dlugosc w probkach. Wtedy *err jest komunikatem albo NULL. */
+static int pi_samples(const org_track *t, const org_note *e, int ver, uint32_t rate, uint64_t *samples, const char **err) {
     uint32_t pr, pts, oct, per, periods;
-    uint64_t num, samples, remain;
-    if (ver < 2 || !t->pipi || !in_pass(e, end)) return NULL;
+    uint64_t num;
+    if (ver < 2 || !t->pipi) return 0;
     pr = maktabasauti_org_point_rate(e->key, t->freq);
-    if (!pr) return "czestotliwosc poza 100..1900";
+    if (!pr) { *err = "czestotliwosc poza 100..1900"; return 1; }
     oct = e->key / 12u;
     per = 1024u >> oct;
     periods = 4u + 4u * oct;
     pts = periods * per;
     num = (uint64_t)pts * rate;
-    if (num % pr) return "siatka okresu";
-    samples = num / pr;
-    remain = (uint64_t)(end - e->x) * spc;
-    if (samples > remain) return "nuta przecina koniec pasa";
-    return NULL;
+    if (num % pr) { *err = "siatka okresu"; return 1; }
+    *samples = num / pr;
+    *err = NULL;
+    return 1;
 }
 
-static const char *track_why(const org_track *t, uint32_t end, uint32_t rate, uint32_t spc, int ver) {
+static int crosses(const org_note *e, uint32_t edge) {
+    return e->x < edge && (uint64_t)e->x + e->len > edge;
+}
+
+static const char *track_why(const org_track *t, uint32_t start, uint32_t end, uint32_t rate, uint32_t spc, int ver) {
     uint32_t i, j;
-    int have_pan = 0;
+    int have_pan = 0, have_vol = 0;
     for (i = 0; i < t->n; i++) {
         const org_note *e = &t->notes[i];
         if (e->key != 255u && e->key > 95u) return "klawisz poza 0..95";
@@ -198,15 +208,38 @@ static const char *track_why(const org_track *t, uint32_t end, uint32_t rate, ui
     }
     for (i = 0; i < t->n; i++) {
         const org_note *e = &t->notes[i];
-        const char *pi;
+        if (e->vol != 255u) have_vol = 1;
         if (e->pan <= 12u) have_pan = 1;
         if (!in_pass(e, end)) continue;
         if (t->freq < 100u || t->freq > 1900u) return "czestotliwosc poza 100..1900";
         if (t->wave > 99u) return "fala poza 0..99";
         if ((uint64_t)e->x + e->len > end) return "nuta przecina koniec pasa";
-        pi = pi_fit(t, e, end, rate, spc, ver);
-        if (pi) return pi;
+        if (crosses(e, start)) return "nuta przecina poczatek petli";
+        {
+            uint64_t samples = 0;
+            const char *err = NULL;
+            if (pi_samples(t, e, ver, rate, &samples, &err)) {
+                uint64_t remain;
+                uint32_t k;
+                if (err) return err;
+                remain = (uint64_t)(end - e->x) * spc;
+                if (samples > remain) return "nuta przecina koniec pasa";
+                if (e->x < start) {
+                    uint64_t until = (uint64_t)(start - e->x) * spc;
+                    if (samples > until) return "nuta przecina poczatek petli";
+                }
+                for (k = i + 1u; k < t->n; k++) {
+                    const org_note *nxt = &t->notes[k];
+                    uint64_t gap;
+                    if (!intent(nxt) || nxt->x >= end) continue;
+                    gap = (uint64_t)(nxt->x - e->x) * spc;
+                    if (samples > gap) return "ogon pi nachodzi na nastepna nute";
+                    break;
+                }
+            }
+        }
         if (!have_pan) return "pan bez wartosci bezwzglednej";
+        if (!have_vol) return "glosnosc bez wartosci bezwzglednej";
     }
     return NULL;
 }
@@ -223,7 +256,7 @@ static const char *song_why(const org_t *o) {
     for (i = 0; i < 8u; i++) {
         uint32_t n;
         int played = 0;
-        const char *w = track_why(&o->tr[i], o->loop_b, o->rate, o->spc, o->ver);
+        const char *w = track_why(&o->tr[i], o->loop_a, o->loop_b, o->rate, o->spc, o->ver);
         if (w && !bad) bad = w;
         for (n = 0; n < o->tr[i].n; n++) if (in_pass(&o->tr[i].notes[n], o->loop_b)) played = 1;
         if (played) live++;
@@ -309,14 +342,20 @@ static maktabasauti_result_t MAKTABASAUTI_CALL org_open(const maktabasauti_codec
     size_t n = 0;
     org_t *o;
     maktabasauti_result_t r;
-    const char *opt;
+    const char *opt, *loop;
     uint32_t rate = 0;
     uint64_t prod, spc;
+    int once = 0;
     (void)self;
     *state = NULL;
     if (!h || !h->alloc || !h->free || !h->read || !info) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     opt = h->option ? h->option(h->user, "org.rate") : NULL;
     if (!parse_rate(opt, &rate)) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+    loop = h->option ? h->option(h->user, "loop") : NULL;
+    if (loop) {
+        if (strcmp(loop, "off") == 0) once = 1;
+        else if (strcmp(loop, "on") != 0) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    }
     r = slurp(h, rd, &buf, &n);
     if (r != MAKTABASAUTI_OK) return r;
     o = (org_t *)h->alloc(h->user, sizeof *o);
@@ -337,8 +376,18 @@ static maktabasauti_result_t MAKTABASAUTI_CALL org_open(const maktabasauti_codec
     }
     o->rate = rate;
     o->spc = (uint32_t)spc;
-    o->total = (uint64_t)o->loop_b * spc;
     o->why = song_why(o);
+    o->total = MAKTABASAUTI_UNKNOWN_LENGTH;
+    o->once = 0;
+    if (once && !o->why) {
+        uint64_t span = (uint64_t)o->loop_b * o->spc;
+        if (span == MAKTABASAUTI_UNKNOWN_LENGTH) {
+            org_free(o);
+            return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+        }
+        o->total = span;
+        o->once = 1;
+    }
     fill_info(o, info);
     *state = o;
     return MAKTABASAUTI_OK;
@@ -351,13 +400,14 @@ static maktabasauti_result_t MAKTABASAUTI_CALL org_read(void *state, void *dst, 
     if (!o || !frames) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     *frames = 0;
     if (o->why) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
-    if (o->frame >= o->total) return MAKTABASAUTI_EOF;
+    if (o->once && o->frame >= o->total) return MAKTABASAUTI_EOF;
     if (!dst || !dst_frames) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     out = (float *)dst;
     n = dst_frames;
-    if ((uint64_t)n > o->total - o->frame) n = (size_t)(o->total - o->frame);
+    if (o->once && (uint64_t)n > o->total - o->frame) n = (size_t)(o->total - o->frame);
     for (i = 0; i < n; i++) { out[2u * i] = 0.0f; out[2u * i + 1u] = 0.0f; }
-    o->frame += n;
+    if (!o->once && (uint64_t)n > UINT64_MAX - o->frame) o->frame = UINT64_MAX;
+    else o->frame += (uint64_t)n;
     *frames = n;
     return MAKTABASAUTI_OK;
 }
@@ -366,7 +416,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL org_seek(void *state, uint64_t fr
     org_t *o = (org_t *)state;
     (void)flags;
     if (!o || !actual) return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    if (frame > o->total) return MAKTABASAUTI_E_OUT_OF_RANGE;
+    if (o->once && frame > o->total) return MAKTABASAUTI_E_OUT_OF_RANGE;
     o->frame = frame;
     *actual = frame;
     return MAKTABASAUTI_OK;

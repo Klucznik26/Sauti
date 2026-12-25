@@ -1,6 +1,10 @@
 /* Organya: parser Org-01/02/03, zegar melodii i odmowy.
  * Grajaca nuta nie wydaje PCM: skala bajtu glosnosci nie jest w nocie.
- * Perkusja, miks wielu sciezek i Org-10/16 tez sa odmowa. */
+ * Perkusja, miks wielu sciezek i Org-10/16 tez sa odmowa.
+ * Petla bez przeciecia granicy nie ma konca odczytu.
+ * loop=off konczy ja po jednym pasie [0, koniec). Odmowa zostaje odmowa.
+ * Bajt glosnosci 255 znaczy brak zmiany. Bajty 0..254 nie graja.
+ * Ogon pi, ktory dochodzi do nastepnej nuty, jest odmowa. */
 #include "maktabasauti/maktabasauti_org.h"
 
 #include <math.h>
@@ -15,6 +19,7 @@ typedef struct {
     size_t n, pos;
     int seekable, known;
     const char *rate;
+    const char *loop;
     size_t live;
     int bad;
 } Mem;
@@ -63,6 +68,7 @@ static int64_t H_size(void *user, maktabasauti_reader_t *rd) {
 static const char *H_opt(void *user, const char *key) {
     Mem *m = user;
     if (key && strcmp(key, "org.rate") == 0) return m->rate;
+    if (key && strcmp(key, "loop") == 0) return m->loop;
     return NULL;
 }
 static void host_of(maktabasauti_host_t *h, Mem *m) {
@@ -126,17 +132,23 @@ static uint8_t *build(size_t *out_n, const char *magic, unsigned wait, unsigned 
     return b;
 }
 
-static maktabasauti_result_t do_open(Mem *mem, const uint8_t *p, size_t n, int seekable, int known, const char *rate,
-                                    void **st, maktabasauti_stream_info_t *info, maktabasauti_host_t *h) {
+static maktabasauti_result_t do_open_loop(Mem *mem, const uint8_t *p, size_t n, int seekable, int known, const char *rate,
+                                         const char *loop, void **st, maktabasauti_stream_info_t *info, maktabasauti_host_t *h) {
     memset(mem, 0, sizeof *mem);
     mem->p = p;
     mem->n = n;
     mem->seekable = seekable;
     mem->known = known;
     mem->rate = rate;
+    mem->loop = loop;
     host_of(h, mem);
     *st = NULL;
     return maktabasauti_org_desc.open(&maktabasauti_org_desc, h, NULL, info, st);
+}
+
+static maktabasauti_result_t do_open(Mem *mem, const uint8_t *p, size_t n, int seekable, int known, const char *rate,
+                                    void **st, maktabasauti_stream_info_t *info, maktabasauti_host_t *h) {
+    return do_open_loop(mem, p, n, seekable, known, rate, NULL, st, info, h);
 }
 
 static void close_st(void *st) { if (st) maktabasauti_org_desc.close(st); }
@@ -222,7 +234,7 @@ int main(void) {
     memcpy(access, hdr, sizeof hdr);
     r = do_open(&mem, access, sizeof access, 1, 1, "10", &st, &info, &h);
     CHECK(r == MAKTABASAUTI_OK && st);
-    CHECK(info.sample_rate == 10u && info.channels == 2u && info.total_frames == 128u);
+    CHECK(info.sample_rate == 10u && info.channels == 2u && info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH);
     CHECK(info.channel_mask == MAKTABASAUTI_LAYOUT_STEREO);
     CHECK(info.native_format == MAKTABASAUTI_FORMAT_F32);
     CHECK(strcmp(info.codec_name, "org") == 0);
@@ -235,8 +247,11 @@ int main(void) {
     CHECK(pcm[0] == 0.0f && pcm[5] == 0.0f);
     CHECK(maktabasauti_org_desc.seek(st, 128u, 0, &actual) == MAKTABASAUTI_OK && actual == 128u);
     r = maktabasauti_org_desc.read(st, pcm, 1, &got);
-    CHECK(r == MAKTABASAUTI_EOF && got == 0u);
-    CHECK(maktabasauti_org_desc.seek(st, 129u, 0, &actual) == MAKTABASAUTI_E_OUT_OF_RANGE);
+    CHECK(r == MAKTABASAUTI_OK && got == 1u && pcm[0] == 0.0f && pcm[1] == 0.0f);
+    CHECK(maktabasauti_org_desc.seek(st, 129u, 0, &actual) == MAKTABASAUTI_OK && actual == 129u);
+    CHECK(maktabasauti_org_desc.seek(st, 1000000u, 0, &actual) == MAKTABASAUTI_OK && actual == 1000000u);
+    r = maktabasauti_org_desc.read(st, pcm, 1, &got);
+    CHECK(r == MAKTABASAUTI_OK && got == 1u && pcm[0] == 0.0f && pcm[1] == 0.0f);
     CHECK(maktabasauti_org_desc.reset(st) == MAKTABASAUTI_OK);
     r = maktabasauti_org_desc.read(st, pcm, 1, &got);
     CHECK(r == MAKTABASAUTI_OK && got == 1u && pcm[0] == 0.0f && pcm[1] == 0.0f);
@@ -245,7 +260,7 @@ int main(void) {
     CHECK(mem.live == 0 && mem.bad == 0);
 
     r = do_open(&mem, access, sizeof access, 0, 0, "10", &st, &info, &h);
-    CHECK(r == MAKTABASAUTI_OK && info.total_frames == 128u);
+    CHECK(r == MAKTABASAUTI_OK && info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH);
     CHECK(maktabasauti_org_desc.seek(st, 4u, 0, &actual) == MAKTABASAUTI_OK && actual == 4u);
     close_st(st);
     st = NULL;
@@ -254,7 +269,7 @@ int main(void) {
     r = do_open(&mem, access, sizeof access, 1, 1, NULL, &st, &info, &h);
     CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FEATURE && st == NULL && mem.live == 0);
     r = do_open(&mem, access, sizeof access, 1, 1, "44100", &st, &info, &h);
-    CHECK(r == MAKTABASAUTI_OK && info.total_frames == 128u * 4410u);
+    CHECK(r == MAKTABASAUTI_OK && info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH);
     close_st(st);
     st = NULL;
     CHECK(mem.live == 0 && mem.bad == 0);
@@ -263,7 +278,7 @@ int main(void) {
     b = build(&n, "Org-02", 128u, 4u, 4u, 0u, 2u, tr);
     CHECK(b);
     r = do_open(&mem, b, n, 1, 1, "125", &st, &info, &h);
-    CHECK(r == MAKTABASAUTI_OK && info.total_frames == 32u);
+    CHECK(r == MAKTABASAUTI_OK && info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH);
     close_st(st);
     st = NULL;
     free(b);
@@ -279,11 +294,11 @@ int main(void) {
     for (i = 0; i < 16u; i++) tr[i] = silence_tracks();
     b = build(&n, "Org-01", 100u, 4u, 4u, 4u, 8u, tr);
     r = do_open(&mem, b, n, 1, 1, "10", &st, &info, &h);
-    CHECK(r == MAKTABASAUTI_OK && info.total_frames == 8u && strcmp(info.codec_profile, "Org-01") == 0);
+    CHECK(r == MAKTABASAUTI_OK && info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH && strcmp(info.codec_profile, "Org-01") == 0);
     r = maktabasauti_org_desc.read(st, pcm, 8, &got);
-    CHECK(r == MAKTABASAUTI_OK && got == 8u);
+    CHECK(r == MAKTABASAUTI_OK && got == 8u && pcm[0] == 0.0f);
     r = maktabasauti_org_desc.read(st, pcm, 1, &got);
-    CHECK(r == MAKTABASAUTI_EOF && got == 0u);
+    CHECK(r == MAKTABASAUTI_OK && got == 1u && pcm[0] == 0.0f);
     close_st(st);
     st = NULL;
     free(b);
@@ -316,7 +331,7 @@ int main(void) {
     tr[0].pan[0] = 6;
     b = build(&n, "Org-02", 100u, 4u, 4u, 0u, 4u, tr);
     r = do_open(&mem, b, n, 1, 1, "10", &st, &info, &h);
-    CHECK(r == MAKTABASAUTI_OK && info.total_frames == 4u);
+    CHECK(r == MAKTABASAUTI_OK && info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH);
     CHECK(maktabasauti_org_desc.last_error(st) == NULL);
     pcm[0] = 1.0f;
     r = maktabasauti_org_desc.read(st, pcm, 1, &got);
@@ -365,6 +380,15 @@ int main(void) {
     b = build(&n, "Org-02", 100u, 4u, 4u, 0u, 8u, tr);
     r = do_open(&mem, b, n, 1, 1, "10", &st, &info, &h);
     CHECK(r == MAKTABASAUTI_OK);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "glosnosc bez wartosci bezwzglednej") == 0);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].vol[0] = 200;
+    b = build(&n, "Org-02", 100u, 4u, 4u, 0u, 8u, tr);
+    r = do_open(&mem, b, n, 1, 1, "10", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK);
     CHECK(strcmp(maktabasauti_org_desc.last_error(st), "skala glosnosci bajtu nie jest w opisie") == 0);
     close_st(st);
     st = NULL;
@@ -374,6 +398,8 @@ int main(void) {
     tr[0].x[1] = 2;
     tr[0].key[0] = 45;
     tr[0].key[1] = 47;
+    tr[0].vol[0] = 200;
+    tr[0].vol[1] = 200;
     tr[0].len[0] = 2;
     tr[0].len[1] = 2;
     tr[0].pan[0] = 6;
@@ -479,7 +505,7 @@ int main(void) {
 
     b = build(&n, "Org-02", 25u, 4u, 4u, 0u, 2u, tr);
     r = do_open(&mem, b, n, 1, 1, "56320", &st, &info, &h);
-    CHECK(r == MAKTABASAUTI_OK && info.total_frames == 2816u);
+    CHECK(r == MAKTABASAUTI_OK && info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH);
     CHECK(strcmp(maktabasauti_org_desc.last_error(st), "skala glosnosci bajtu nie jest w opisie") == 0);
     close_st(st);
     st = NULL;
@@ -515,6 +541,8 @@ int main(void) {
     CHECK(r == MAKTABASAUTI_OK && maktabasauti_org_desc.last_error(st) == NULL);
     r = maktabasauti_org_desc.read(st, pcm, 4, &got);
     CHECK(r == MAKTABASAUTI_OK && got == 4u && pcm[0] == 0.0f);
+    r = maktabasauti_org_desc.read(st, pcm, 1, &got);
+    CHECK(r == MAKTABASAUTI_OK && got == 1u && pcm[0] == 0.0f);
     close_st(st);
     st = NULL;
     free(b);
@@ -555,6 +583,328 @@ int main(void) {
     b = build(&n, "Org-02", 100u, 4u, 4u, 0u, 8u, tr);
     r = do_open(&mem, b, n - 1u, 1, 1, "10", &st, &info, &h);
     CHECK(r == MAKTABASAUTI_E_TRUNCATED && st == NULL);
+    free(b);
+    CHECK(mem.live == 0 && mem.bad == 0);
+
+    for (i = 0; i < 16u; i++) tr[i] = silence_tracks();
+    tr[0].n = 1;
+    tr[0].x[0] = 2;
+    tr[0].key[0] = 45;
+    tr[0].len[0] = 3;
+    tr[0].vol[0] = 200;
+    tr[0].pan[0] = 6;
+    b = build(&n, "Org-02", 100u, 4u, 4u, 4u, 8u, tr);
+    r = do_open(&mem, b, n, 1, 1, "10", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK && info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "nuta przecina poczatek petli") == 0);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].x[0] = 0;
+    tr[0].len[0] = 10;
+    b = build(&n, "Org-02", 100u, 4u, 4u, 4u, 8u, tr);
+    r = do_open(&mem, b, n, 1, 1, "10", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "nuta przecina koniec pasa") == 0);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].x[0] = 2;
+    tr[0].len[0] = 2;
+    b = build(&n, "Org-02", 100u, 4u, 4u, 4u, 8u, tr);
+    r = do_open(&mem, b, n, 1, 1, "10", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "skala glosnosci bajtu nie jest w opisie") == 0);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].x[0] = 4;
+    tr[0].len[0] = 2;
+    b = build(&n, "Org-02", 100u, 4u, 4u, 4u, 8u, tr);
+    r = do_open(&mem, b, n, 1, 1, "10", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "skala glosnosci bajtu nie jest w opisie") == 0);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].x[0] = 0;
+    tr[0].len[0] = 1;
+    tr[0].pipi = 1;
+    b = build(&n, "Org-02", 25u, 4u, 4u, 1u, 2u, tr);
+    r = do_open(&mem, b, n, 1, 1, "56320", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "nuta przecina poczatek petli") == 0);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].len[0] = 2;
+    b = build(&n, "Org-02", 1u, 4u, 4u, 1u, 10u, tr);
+    r = do_open(&mem, b, n, 1, 1, "1000", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "nuta przecina poczatek petli") == 0);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].pipi = 0;
+    tr[0].len[0] = 1;
+    tr[1] = tr[0];
+    tr[1].x[0] = 4;
+    b = build(&n, "Org-02", 100u, 4u, 4u, 4u, 8u, tr);
+    r = do_open(&mem, b, n, 1, 1, "10", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "miks wielu sciezek nie ma opisu") == 0);
+    close_st(st);
+    st = NULL;
+    free(b);
+    CHECK(mem.live == 0 && mem.bad == 0);
+
+    for (i = 0; i < 16u; i++) tr[i] = silence_tracks();
+    tr[0].n = 1;
+    tr[0].key[0] = 45;
+    tr[0].len[0] = 1;
+    tr[0].vol[0] = 255;
+    tr[0].pan[0] = 255;
+    b = build(&n, "Org-02", 100u, 4u, 4u, 0u, 8u, tr);
+    r = do_open(&mem, b, n, 1, 1, "10", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "pan bez wartosci bezwzglednej") == 0);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].pan[0] = 6;
+    tr[0].vol[0] = 0;
+    b = build(&n, "Org-02", 100u, 4u, 4u, 0u, 8u, tr);
+    r = do_open(&mem, b, n, 1, 1, "10", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "skala glosnosci bajtu nie jest w opisie") == 0);
+    pcm[0] = 4.0f;
+    r = maktabasauti_org_desc.read(st, pcm, 1, &got);
+    CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FEATURE && got == 0u && pcm[0] == 4.0f);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].vol[0] = 254;
+    b = build(&n, "Org-02", 100u, 4u, 4u, 0u, 8u, tr);
+    r = do_open(&mem, b, n, 1, 1, "10", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "skala glosnosci bajtu nie jest w opisie") == 0);
+    pcm[0] = 5.0f;
+    r = maktabasauti_org_desc.read(st, pcm, 1, &got);
+    CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FEATURE && got == 0u && pcm[0] == 5.0f);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].n = 1;
+    tr[0].key[0] = 255;
+    tr[0].len[0] = 20;
+    tr[0].x[0] = 0;
+    tr[0].vol[0] = 200;
+    tr[0].pan[0] = 6;
+    b = build(&n, "Org-02", 100u, 4u, 4u, 0u, 4u, tr);
+    r = do_open(&mem, b, n, 1, 1, "10", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK && maktabasauti_org_desc.last_error(st) == NULL);
+    pcm[0] = 6.0f;
+    r = maktabasauti_org_desc.read(st, pcm, 1, &got);
+    CHECK(r == MAKTABASAUTI_OK && got == 1u && pcm[0] == 0.0f);
+    close_st(st);
+    st = NULL;
+    free(b);
+    CHECK(mem.live == 0 && mem.bad == 0);
+
+    for (i = 0; i < 16u; i++) tr[i] = silence_tracks();
+    tr[0].n = 2;
+    tr[0].pipi = 1;
+    tr[0].x[0] = 0;
+    tr[0].x[1] = 1;
+    tr[0].key[0] = 45;
+    tr[0].key[1] = 45;
+    tr[0].len[0] = 1;
+    tr[0].len[1] = 1;
+    tr[0].vol[0] = 200;
+    tr[0].vol[1] = 200;
+    tr[0].pan[0] = 6;
+    tr[0].pan[1] = 6;
+    b = build(&n, "Org-02", 25u, 4u, 4u, 0u, 2u, tr);
+    r = do_open(&mem, b, n, 1, 1, "440", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "ogon pi nachodzi na nastepna nute") == 0);
+    pcm[0] = 7.0f;
+    r = maktabasauti_org_desc.read(st, pcm, 1, &got);
+    CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FEATURE && got == 0u && pcm[0] == 7.0f);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    b = build(&n, "Org-01", 25u, 4u, 4u, 0u, 2u, tr);
+    r = do_open(&mem, b, n, 1, 1, "440", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "skala glosnosci bajtu nie jest w opisie") == 0);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].len[0] = 2;
+    b = build(&n, "Org-02", 25u, 4u, 4u, 0u, 4u, tr);
+    r = do_open(&mem, b, n, 1, 1, "440", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "nakladajace sie nuty") == 0);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].n = 3;
+    tr[0].len[0] = 1;
+    tr[0].x[1] = 1;
+    tr[0].x[2] = 2;
+    tr[0].key[1] = 255;
+    tr[0].key[2] = 45;
+    tr[0].len[1] = 1;
+    tr[0].len[2] = 1;
+    tr[0].vol[2] = 200;
+    tr[0].pan[2] = 6;
+    b = build(&n, "Org-02", 25u, 4u, 4u, 0u, 4u, tr);
+    r = do_open(&mem, b, n, 1, 1, "440", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "skala glosnosci bajtu nie jest w opisie") == 0);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].n = 2;
+    tr[0].key[1] = 45;
+    tr[0].x[1] = 1;
+    b = build(&n, "Org-02", 25u, 4u, 4u, 0u, 1u, tr);
+    r = do_open(&mem, b, n, 1, 1, "440", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "nuta przecina koniec pasa") == 0);
+    close_st(st);
+    st = NULL;
+    free(b);
+    CHECK(mem.live == 0 && mem.bad == 0);
+
+    for (i = 0; i < 16u; i++) tr[i] = silence_tracks();
+    b = build(&n, "Org-02", 100u, 4u, 4u, 4u, 8u, tr);
+    r = do_open_loop(&mem, b, n, 1, 1, NULL, "zle", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FEATURE && st == NULL && mem.live == 0);
+    r = do_open_loop(&mem, b, n, 1, 1, "10", "zle", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_E_INVALID_ARGUMENT && st == NULL && mem.live == 0);
+    r = do_open_loop(&mem, b, n, 1, 1, "10", "on", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK && info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH);
+    r = maktabasauti_org_desc.read(st, pcm, 8, &got);
+    CHECK(r == MAKTABASAUTI_OK && got == 8u && pcm[0] == 0.0f);
+    r = maktabasauti_org_desc.read(st, pcm, 1, &got);
+    CHECK(r == MAKTABASAUTI_OK && got == 1u && pcm[0] == 0.0f);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    for (i = 0; i < 16u; i++) tr[i] = silence_tracks();
+    b = build(&n, "Org-02", 100u, 4u, 4u, 4u, 8u, tr);
+    r = do_open_loop(&mem, b, n, 1, 1, "10", "off", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK && maktabasauti_org_desc.last_error(st) == NULL);
+    CHECK(info.total_frames == 8u);
+    pcm[0] = 8.0f;
+    pcm[6] = 8.0f;
+    pcm[7] = 8.0f;
+    r = maktabasauti_org_desc.read(st, pcm, 5, &got);
+    CHECK(r == MAKTABASAUTI_OK && got == 5u && pcm[0] == 0.0f && pcm[9] == 0.0f);
+    pcm[6] = 8.0f;
+    pcm[7] = 8.0f;
+    r = maktabasauti_org_desc.read(st, pcm, 4, &got);
+    CHECK(r == MAKTABASAUTI_OK && got == 3u && pcm[0] == 0.0f && pcm[5] == 0.0f && pcm[6] == 8.0f && pcm[7] == 8.0f);
+    pcm[0] = 9.0f;
+    r = maktabasauti_org_desc.read(st, pcm, 1, &got);
+    CHECK(r == MAKTABASAUTI_EOF && got == 0u && pcm[0] == 9.0f);
+    CHECK(maktabasauti_org_desc.seek(st, 8u, 0, &actual) == MAKTABASAUTI_OK && actual == 8u);
+    r = maktabasauti_org_desc.read(st, pcm, 1, &got);
+    CHECK(r == MAKTABASAUTI_EOF && got == 0u);
+    actual = 3u;
+    CHECK(maktabasauti_org_desc.seek(st, 9u, 0, &actual) == MAKTABASAUTI_E_OUT_OF_RANGE && actual == 3u);
+    r = maktabasauti_org_desc.read(st, pcm, 1, &got);
+    CHECK(r == MAKTABASAUTI_EOF && got == 0u);
+    CHECK(maktabasauti_org_desc.reset(st) == MAKTABASAUTI_OK);
+    r = maktabasauti_org_desc.read(st, pcm, 1, &got);
+    CHECK(r == MAKTABASAUTI_OK && got == 1u && pcm[0] == 0.0f && pcm[1] == 0.0f);
+    CHECK(maktabasauti_org_desc.get_info(st, &info) == MAKTABASAUTI_OK && info.total_frames == 8u);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    b = build(&n, "Org-02", 128u, 4u, 4u, 0u, 2u, tr);
+    r = do_open_loop(&mem, b, n, 1, 1, "125", "off", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK && info.total_frames == 32u);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].n = 1;
+    tr[0].key[0] = 255;
+    tr[0].len[0] = 20;
+    tr[0].x[0] = 0;
+    tr[0].vol[0] = 200;
+    tr[0].pan[0] = 6;
+    b = build(&n, "Org-02", 100u, 4u, 4u, 0u, 4u, tr);
+    r = do_open_loop(&mem, b, n, 1, 1, "10", "off", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK && maktabasauti_org_desc.last_error(st) == NULL && info.total_frames == 4u);
+    r = maktabasauti_org_desc.read(st, pcm, 4, &got);
+    CHECK(r == MAKTABASAUTI_OK && got == 4u && pcm[0] == 0.0f);
+    r = maktabasauti_org_desc.read(st, pcm, 1, &got);
+    CHECK(r == MAKTABASAUTI_EOF && got == 0u);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].key[0] = 45;
+    tr[0].len[0] = 1;
+    tr[0].vol[0] = 200;
+    tr[0].pan[0] = 6;
+    b = build(&n, "Org-02", 100u, 4u, 4u, 0u, 8u, tr);
+    r = do_open_loop(&mem, b, n, 1, 1, "10", "off", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK && info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "skala glosnosci bajtu nie jest w opisie") == 0);
+    pcm[0] = 4.0f;
+    r = maktabasauti_org_desc.read(st, pcm, 1, &got);
+    CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FEATURE && got == 0u && pcm[0] == 4.0f);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].len[0] = 8;
+    b = build(&n, "Org-02", 100u, 4u, 4u, 0u, 4u, tr);
+    r = do_open_loop(&mem, b, n, 1, 1, "10", "off", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK && info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "nuta przecina koniec pasa") == 0);
+    close_st(st);
+    st = NULL;
+    free(b);
+
+    tr[0].n = 2;
+    tr[0].pipi = 1;
+    tr[0].len[0] = 1;
+    tr[0].len[1] = 1;
+    tr[0].x[0] = 0;
+    tr[0].x[1] = 1;
+    tr[0].key[0] = 45;
+    tr[0].key[1] = 45;
+    tr[0].vol[0] = 200;
+    tr[0].vol[1] = 200;
+    tr[0].pan[0] = 6;
+    tr[0].pan[1] = 6;
+    b = build(&n, "Org-02", 25u, 4u, 4u, 0u, 2u, tr);
+    r = do_open_loop(&mem, b, n, 1, 1, "440", "off", &st, &info, &h);
+    CHECK(r == MAKTABASAUTI_OK && info.total_frames == MAKTABASAUTI_UNKNOWN_LENGTH);
+    CHECK(strcmp(maktabasauti_org_desc.last_error(st), "ogon pi nachodzi na nastepna nute") == 0);
+    close_st(st);
+    st = NULL;
     free(b);
     CHECK(mem.live == 0 && mem.bad == 0);
 
