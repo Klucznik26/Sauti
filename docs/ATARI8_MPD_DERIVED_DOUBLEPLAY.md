@@ -8,7 +8,10 @@ Część z `Komar` nie jest odbiorem autentycznego utworu MPD; taki jest niżej.
 Od tego dnia jest też plik zapisany jako `.mpd`: `POKEY_1999.mpd`, 2256 bajtów,
 od właściciela projektu. SHA-256:
 `dd431fb62220a6a2454527e3f6acaa96cfb16df1a1fe240bfbea0d39c2aacb45`.
-Autorem utworu jest właściciel projektu. Plik nie jest w repozytorium.
+Utwór wygenerował ChatGPT na zlecenie właściciela projektu, który udostępnił go do
+testów Sauti. Plik, jego pochodzenie i oczekiwane wyniki są w
+[tests/data/atari8](../tests/data/atari8/README.md); stały test to
+`make test-atari8-mpd-file`.
 
 - Kodek `mpd` otwiera go bez opcji i gra do naturalnego końca: 418,767 s;
   ASAP podaje 418,766 s (`FASTPLAY 156`, bez `LOOP`).

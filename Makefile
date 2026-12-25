@@ -181,8 +181,8 @@ test-atari8-pokey-dac:
 test-atari8-rmt:
 	ASAN_OPTIONS="$${ASAN_OPTIONS:-detect_leaks=1}" sh tests/run_atari8_rmt_tests.sh
 
-# Separate build directories allow all five gates to run via make -j5.
-test-atari8-pokey-formats: test-atari8-pokey-dac test-atari8-rmt test-atari8-sap test-atari8-lzss test-atari8-vgm test-atari8-mpt test-atari8-cmc
+# Separate build directories allow all these gates to run via make -j5.
+test-atari8-pokey-formats: test-atari8-pokey-dac test-atari8-rmt test-atari8-sap test-atari8-lzss test-atari8-vgm test-atari8-mpt test-atari8-cmc test-atari8-mpd-file
 
 $(OBJDIR):
 	mkdir -p $@
@@ -2383,6 +2383,12 @@ MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_
 # biblioteki zewnetrzne wlaczane do zrodel przez #include: zmiana ich pliku musi przebudowac testy (make nie widzi tego z samej listy zrodel)
 MKS_THIRD := $(wildcard third_party/minimp3/*.h third_party/stb/*.c third_party/dr_libs/*.h third_party/tml/*.h)
 MKS_INC := -DSAUTI_POKEY_DAC_EXTERNAL -Iinclude -Isrc/maktabasauti -Isrc/decoders/modern/opus -Ithird_party -Ithird_party/dr_libs -Ithird_party/stb -Ithird_party/tml
+
+.PHONY: test-atari8-mpd-file
+test-atari8-mpd-file: $(OBJDIR)/test_atari8_mpd_file
+	sh tests/run_atari8_mpd_file_test.sh $(OBJDIR)/test_atari8_mpd_file
+$(OBJDIR)/test_atari8_mpd_file: tests/test_atari8_mpd_file.c $(MKS_MPT_HEADERS) $(MKS_DEPS)
+	$(CC) $(CFLAGS) -O2 $(MKS_INC) -o $@ tests/test_atari8_mpd_file.c $(MKS_DEPS) -lm -lpthread -no-pie -z noexecstack
 
 .PHONY: test-maktabasauti-mpt
 test-maktabasauti-mpt: $(OBJDIR)/test_maktabasauti_mpt_default
