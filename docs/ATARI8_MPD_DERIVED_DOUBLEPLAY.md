@@ -8,7 +8,7 @@ Część z `Komar` nie jest odbiorem autentycznego utworu MPD; taki jest niżej.
 Od tego dnia jest też plik zapisany jako `.mpd`: `POKEY_1999.mpd`, 2256 bajtów,
 od właściciela projektu. SHA-256:
 `dd431fb62220a6a2454527e3f6acaa96cfb16df1a1fe240bfbea0d39c2aacb45`.
-Autora i pochodzenia utworu nie znamy, a plik nie jest w repozytorium.
+Autorem utworu jest właściciel projektu. Plik nie jest w repozytorium.
 
 - Kodek `mpd` otwiera go bez opcji i gra do naturalnego końca: 418,767 s;
   ASAP podaje 418,766 s (`FASTPLAY 156`, bez `LOOP`).
