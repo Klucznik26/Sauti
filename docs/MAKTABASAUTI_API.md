@@ -372,6 +372,27 @@ Plik zrobiony z `-e` nie zapisuje swojego końca i nadal wymaga `lzss.frames`.
 Pozostałe opcje działają jak w kodekach poniżej; domyślny limit to 1000000
 ramek rejestrów i 3600 sekund przewijania.
 
+**LZSS z programu VUPlayer, także stereo (2026-12-25).** Kodek `lzss` otwiera
+pliki `.lzss`; to samo rozpoznaje `lz16`. Od `lzss-sap -6` różni je tylko
+początek: trzy bajty nagłówka (18 bitów pominiętych rejestrów, prędkość 1–8,
+NTSC, stereo), a po nich wartość początkowa każdego rejestru. Dane jednego
+układu POKEY mają 9 rejestrów, dwóch 18; przy dwóch wyjście jest stereo.
+Zegar i prędkość pochodzą z nagłówka: ekran dzieli się na tyle równych części,
+ile wynosi prędkość. `lzss.clock` i `lzss.fastplay` mają pierwszeństwo.
+
+Wczesne pliki VUPlayera nie zapisują tych flag. Drugi układ poznaje się wtedy
+po bitach pominięć 9–17, a gdy i one są zerami, po próbnym zdekodowaniu;
+zegarem jest PAL, a prędkością 1. Wybór ręczny: `lzss.version=vuplayer`
+(także w `lzss-pokey-stream-experimental`) i `lzss.pokeys=1|2`. Buforowany
+kodek `lzss-pokey-experimental` tego wariantu nie zna.
+
+Sprawdzone na 240 publicznych plikach: 239 daje się odczytać, a jeden jest
+ucięty. 12 plików ma obok siebie nieskompresowany zapis `.sapr`; po
+uwzględnieniu uproszczeń niesłyszalnych rejestrów, które robi kompresor,
+wszystkie zgadzają się bajt w bajt. Dźwięku nie porównano z oryginalnym
+odtwarzaczem. Pliki nie są w repozytorium; test na własnej kopii:
+`LZSS_VUPLAYER_DIR=katalog make test-atari8-lzss`.
+
 **LZSS POKEY (eksperymentalny).** Wymaga jawnego `params.codec="lzss-pokey-experimental"` oraz opcji `lzss.profile=lzss8|lzss12|lzss16` i `lzss.clock=pal|ntsc` (małe litery). Jest w domyślnym rejestrze, ale sonda zawsze zwraca zero: rozszerzenie pliku nie uruchamia automatycznego wykrywania. Obsługiwane są aktualne profile mono `lzss-sap -8`, `-2` i `-6`; starszy wariant `-x` wybiera się przez `lzss.version=legacy`, a domyślną wersję przez `lzss.version=current`. Strumienie z zakończeniem `-e` wymagają jawnej, dokładnej liczby ramek rejestrów `lzss.frames`. Opcje: `sample_rate` lub `lzss.sample_rate` (8000–192000 Hz, wspólna ma pierwszeństwo), `lzss.fastplay=1..32767` (liczba linii na ramkę rejestrów; domyślnie PAL 312, NTSC 262), `lzss.frame_limit=1..1000000` (domyślnie 30000 ramek rejestrów), `lzss.frames=1..frame_limit` (dokładna liczba ramek rejestrów, opcjonalna) i `loop=on|off` (domyślnie `off`). Przekroczenie limitu wejścia 8 MiB lub liczby ramek daje `E_UNSUPPORTED_FEATURE`; uszkodzone tokeny dają `E_CORRUPT_DATA`. Brak parametrów obowiązkowych i nieprawidłowe wartości opcji dają `E_INVALID_ARGUMENT`, nieobsługiwany profil — `E_UNSUPPORTED_FEATURE`.
 
 Jeżeli podano `lzss.frames`, koniec musi przypaść po zużyciu wszystkich bajtów i zakończeniu wszystkich kopii; błędna liczba może jednak być nieodróżnialna od innego poprawnego strumienia bez sumy kontrolnej. Otwarcie LZSS nadal wymaga pełnego skompresowanego wejścia i jednego przebiegu walidacji/wyliczenia długości. Od 2026-12-10 nie tworzy obrazu rozpakowanych rejestrów: adapter zachowuje własną kopię skompresowanych bajtów, historię LZSS i wspólny renderer SAP-R, a ramki rozpakowuje na żądanie podczas odtwarzania. Pamięć adaptera wynosi O(rozmiar wejścia), bez bufora 9×liczba ramek i bez jego kopii. Nie jest to jeszcze przyrostowy odczyt skompresowanego wejścia z sieci; flaga `NEEDS_FULL_BUFFER` pozostaje. Seek do przodu kontynuuje bieżący stan, do tyłu odtwarza od początku; nowa ścieżka nie ma punktów kontrolnych starego mostu SAP-R. Reset i powtarzanie odtwarzają stan LZSS, POKEY i integratora bez nowych alokacji. Długość wynika z rozpakowanych danych; przy `loop=on` jest nieznana. Seek zachowuje limit pracy SAP, domyślnie 600 sekund PCM od początku. Format nie ma metadanych ani sumy kontrolnej; poprawne rozpakowanie nie potwierdza profilu, zegara ani kompletności wszystkich uciętych plików. Test adaptera i hosta: `make test-atari8-lzss`; domyślny rejestr: `make test-maktabasauti-lzss`.
