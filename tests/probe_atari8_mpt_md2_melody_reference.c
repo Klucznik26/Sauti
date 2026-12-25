@@ -150,6 +150,7 @@ static void run_pair(Atari8Machine *m,const Atari8Mpt *module,const Atari8MptBan
     atari8_core_reset(&m->core,m->ntsc,false);
     CHECK(m->ntsc ? atari8_pcm_init_ntsc_exact(&m->pcm,oracle_pcm_rate,1,true)
         : atari8_pcm_init(&m->pcm,1773447,oracle_pcm_rate,1,true));
+    atari8_pcm_set_band_limited(&m->pcm,true);
     memcpy(m->ram+0x3100,bytes,32); m->ram[sym[BANK]]=0; m->ram[sym[BANK]+1]=0x31;
     const unsigned instruments[]={0,bank->count-1u,16,31},notes[]={0,23,47,59};
     uint64_t pairs=0,writes=0,stops=0; unsigned cases=0;
@@ -386,6 +387,7 @@ static void run_control(const uint8_t *player,size_t player_size,const uint8_t *
     CHECK(atari8_machine_init(m,half_play_ntsc,false,oracle_pcm_rate,true,NULL,NULL)); m->count_only=false;
     m->sap_host_scheduled=pair_refresh;
     if(half_play_ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m->pcm,oracle_pcm_rate,1,true));
+    atari8_pcm_set_band_limited(&m->pcm,true);
     load(m,player,player_size);
     CHECK(atari8_machine_load(m,module.load_address,module.data+6,module.size-6));
     unsigned header=0;

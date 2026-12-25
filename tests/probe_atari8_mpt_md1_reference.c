@@ -444,6 +444,7 @@ static void run_pcm(const uint8_t *player,size_t player_size,const uint8_t *byte
     atari8_core_reset(&m->core,ntsc,false);
     CHECK(ntsc ? atari8_pcm_init_ntsc_exact(&m->pcm,rate,1,dc)
         : atari8_pcm_init(&m->pcm,1773447,rate,1,dc));
+    atari8_pcm_set_band_limited(&m->pcm,dc);
     m->master_cycles=m->frames=0; m->count_only=false; m->sap_host_scheduled=refresh;
     PcmComparison comparison={&native,0}; m->sink=compare_pcm; m->sink_context=&comparison;
     m->cpu.y=0;
@@ -493,6 +494,7 @@ static void run_stream_pcm(const uint8_t *code,size_t code_size,Atari8MptVariant
     CHECK(atari8_machine_init(m,ntsc,false,rate,true,capture_play_pcm,&capture));m->nonlinear_mix=random;
     m->sap_host_scheduled=refresh;
     if(ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m->pcm,rate,1,true));
+    atari8_pcm_set_band_limited(&m->pcm,true);
     load_player(m,code,code_size);CHECK(atari8_machine_load(m,module.load_address,music+6,ms-6));
     CHECK(atari8_machine_load(m,0x3000,bytes,32));
     for(unsigned i=0;i<bank.count;++i)CHECK(atari8_machine_load(m,bank.samples[i].address,bank.samples[i].data,bank.samples[i].size));

@@ -1,7 +1,28 @@
 # MPD — odbiór pochodnego wejścia DoublePlay
 
-Stan: 2026-12-20. Rozszerzenie testów, bez zmian dekodera ani ABI.
-Nie jest odbiorem autentycznego utworu skomponowanego jako MPD.
+Stan: 2026-12-20, uzupełnione 2026-12-25. Rozszerzenie testów, bez zmian dekodera ani ABI.
+Część z `Komar` nie jest odbiorem autentycznego utworu MPD; taki jest niżej.
+
+## Prawdziwy plik MPD (2026-12-25)
+
+Od tego dnia jest też plik zapisany jako `.mpd`: `POKEY_1999.mpd`, 2256 bajtów,
+od właściciela projektu. SHA-256:
+`dd431fb62220a6a2454527e3f6acaa96cfb16df1a1fe240bfbea0d39c2aacb45`.
+Autora i pochodzenia utworu nie znamy, a plik nie jest w repozytorium.
+
+- Kodek `mpd` otwiera go bez opcji i gra do naturalnego końca: 418,767 s;
+  ASAP podaje 418,766 s (`FASTPLAY 156`, bez `LOOP`).
+- Cały utwór, 41761 wywołań PLAY, porównano z oryginalnym odtwarzaczem 6502:
+  20100818 ramek PCM w PAL i 19917466 w NTSC, 48 kHz, z odświeżaniem pamięci,
+  a także przez publiczne SDK. Wszystkie ramki są identyczne, tak samo stan
+  układu i filtra na końcu. Emulator CPU i układu POKEY jest po obu stronach
+  ten sam, więc to dowód zgodności odtwarzacza, a nie brzmienia układu.
+- Z nagraniem z ASAP zgadza się obwiednia głośności (korelacja 0,985 w oknach
+  0,1 s) i widmo (0,971). Przebiegów próbka w próbkę to nie potwierdza.
+
+Przy okazji poprawiono sondy porównujące z odtwarzaczem 6502: od wprowadzenia
+filtra o ograniczonym paśmie liczyły wzorzec starym filtrem i padały na
+początku, także dla `Komar.mpd`.
 
 ## Pochodzenie i zakres
 

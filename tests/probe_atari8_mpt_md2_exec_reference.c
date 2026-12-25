@@ -112,6 +112,7 @@ int main(int argc,char **argv)
         CHECK(atari8_mpt_pcm_open(&audio,rate,ntsc!=0,true,(variant&1u)!=0)==ATARI8_MPT_OK);
         Atari8Machine *m=calloc(1,sizeof *m);CHECK(m&&atari8_machine_init(m,ntsc!=0,false,rate,true,check_pcm?capture_pcm:NULL,&trace));
         if(ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m->pcm,rate,1,true));
+        atari8_pcm_set_band_limited(&m->pcm,true);
         memcpy(m->ram,image,sizeof image);m->sap_host_scheduled=refresh!=0;m->nonlinear_mix=(variant&1u)!=0;
         for(unsigned i=0;i<bank.count;++i)CHECK(atari8_machine_load(m,bank.samples[i].address,bank.samples[i].data,bank.samples[i].size));
         setup_memory(m,&s,volume);m->cpu.pc=s.pc;m->cpu.a=s.a;m->cpu.x=s.x;m->cpu.y=s.y;m->cpu.p=(uint8_t)(32u|s.flags);

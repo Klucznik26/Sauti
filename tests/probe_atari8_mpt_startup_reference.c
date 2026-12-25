@@ -117,6 +117,7 @@ static void run(const uint8_t *original,size_t original_size,unsigned variant,
     Atari8Machine *m=calloc(1,sizeof *m);CHECK(m);Trace trace={0};
     CHECK(atari8_machine_init(m,ntsc,false,rate,true,capture_pcm,&trace));m->sap_host_scheduled=refresh;
     if(ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m->pcm,rate,1,true));
+    atari8_pcm_set_band_limited(&m->pcm,true);
     m->observe_pokey_write=capture_write;m->observer_context=&trace;
     load(m,original,original_size);CHECK(atari8_machine_load(m,module.load_address,music+6,size-6));
     uint8_t cold[ATARI8_MPT_RESIDENT_SIZE];memcpy(cold,m->ram+sym[PLAY]-3u,sizeof cold);

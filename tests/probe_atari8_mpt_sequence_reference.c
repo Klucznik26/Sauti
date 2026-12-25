@@ -254,6 +254,7 @@ int main(int argc,char **argv)
          * Start both renderers clean, then predict INIT's sound natively. */
         CHECK(atari8_machine_init(m,ntsc,false,rate,true,NULL,NULL));
         if(ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m->pcm,rate,1,true));
+        atari8_pcm_set_band_limited(&m->pcm,true); /* as the player does */
         m->sap_host_scheduled=refresh;
         load_player(m,player,player_size);load_music(m,&module);
         CHECK(atari8_mpt_pcm_open(&audio,rate,ntsc,true,false)==ATARI8_MPT_OK);

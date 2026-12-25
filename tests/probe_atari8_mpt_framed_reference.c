@@ -312,6 +312,7 @@ static void run(const uint8_t *code,size_t size,unsigned profile,unsigned low,un
     CHECK(atari8_mpt_parse(music,length,profile==2?ATARI8_MPT_MD2:ATARI8_MPT_MD1,&module)==ATARI8_MPT_OK);
     Atari8Machine *m=calloc(1,sizeof *m);CHECK(m&&atari8_machine_init(m,ntsc,false,rate,true,NULL,NULL));
     if(ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m->pcm,rate,1,true));
+    atari8_pcm_set_band_limited(&m->pcm,true);
     m->nonlinear_mix=public_target;m->sap_host_scheduled=true;m->sap_continuous=true;m->cpu.p=0x20;music_rts=0;
     load(m,code,size);CHECK(atari8_machine_load(m,module.load_address,music+6,length-6));
     uint8_t cold[ATARI8_MPT_RESIDENT_SIZE];memcpy(cold,m->ram+sym[PLAY]-3u,sizeof cold);
@@ -335,7 +336,7 @@ static void run(const uint8_t *code,size_t size,unsigned profile,unsigned low,un
     }
     CHECK(m->master_cycles==s.audio.cycle&&!memcmp(&s.audio.core,&m->core,sizeof m->core));
     CHECK(m->cpu.a==1&&m->cpu.x==255&&m->cpu.y==2&&m->cpu.p==s.pending.flags);
-    CHECK(ntsc?atari8_pcm_init_ntsc_exact(&m->pcm,rate,1,true):atari8_pcm_init(&m->pcm,m->core.pokey[0].clock_hz,rate,1,true));
+    CHECK(ntsc?atari8_pcm_init_ntsc_exact(&m->pcm,rate,1,true):atari8_pcm_init(&m->pcm,m->core.pokey[0].clock_hz,rate,1,true));atari8_pcm_set_band_limited(&m->pcm,true);
     CHECK(!memcmp(&s.audio.pcm,&m->pcm,sizeof m->pcm));check_memory(&s,m);
     m->cpu.pc=cfg.player_address;m->cpu.a=(uint8_t)(profile==2?6:5);m->cpu.x=profile==1;m->cpu.sp=255;
     CHECK(s.pending.pc==m->cpu.pc&&s.pending.a==m->cpu.a&&s.pending.x==m->cpu.x&&s.pending.y==m->cpu.y);

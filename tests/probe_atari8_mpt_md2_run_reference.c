@@ -217,6 +217,7 @@ static Md2RunStats run(const Md2RunCase *c,unsigned mode,bool golden)
  }else md2_run_tables(lo,hi,dac);Atari8MptMd2Tables tables={lo,hi,dac,60,256};
  Trace trace={0};trace.stats=md2_run_stats();Atari8Machine *m=calloc(1,sizeof *m);CHECK(m&&atari8_machine_init(m,c->ntsc!=0,false,c->rate,true,NULL,NULL));trace.machine=m;if(song_path||check_stream){reference_bus=m->cpu.read;m->cpu.read=song_bus;}
  if(c->ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m->pcm,c->rate,1,true));
+ atari8_pcm_set_band_limited(&m->pcm,true);
  m->sap_host_scheduled=c->refresh!=0;m->nonlinear_mix=c->nonlinear!=0;memcpy(m->ram,image,sizeof image);
  memcpy(m->ram+sym[LOW],lo,60);memcpy(m->ram+sym[HIGH],hi,60);memcpy(m->ram+sym[DAC],dac,256);
  memcpy(bl,m->ram+sym[BL],256);memcpy(bh,m->ram+sym[BH],256);Atari8MptBassTable bass={bl,bh,256};

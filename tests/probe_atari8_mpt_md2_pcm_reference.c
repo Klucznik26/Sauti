@@ -52,6 +52,7 @@ static void run(bool ntsc,unsigned rate,bool nonlinear,unsigned phase,bool warm,
     CHECK(atari8_mpt_pcm_open(&audio,rate,ntsc,true,nonlinear)==ATARI8_MPT_OK);
     Atari8Machine m;Trace trace={0};CHECK(atari8_machine_init(&m,ntsc,false,rate,true,capture,&trace));
     if(ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m.pcm,rate,1,true));
+    atari8_pcm_set_band_limited(&m.pcm,true);
     m.nonlinear_mix=nonlinear;m.sap_host_scheduled=refresh;
     memcpy(m.ram,image,sizeof image);
     CHECK(atari8_machine_load(&m,module.load_address,music+6,ms-6));

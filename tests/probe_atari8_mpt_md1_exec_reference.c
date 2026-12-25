@@ -287,6 +287,7 @@ static void run_pcm(const uint8_t *code,size_t size,const uint8_t *real_music,si
         CHECK(m&&atari8_machine_init(m,ntsc!=0,false,48000,true,capture_pcm,&capture));
         m->sap_host_scheduled=refresh!=0;m->nonlinear_mix=public_oracle||random!=0;
         if(ntsc)CHECK(atari8_pcm_init_ntsc_exact(&m->pcm,48000,1,true));
+        atari8_pcm_set_band_limited(&m->pcm,true);
         m->observe_pokey_write=capture_write;m->observer_context=&capture;load(m,code,size);
         uint8_t cold[ATARI8_MPT_MD1_RESIDENT_SIZE];memcpy(cold,m->ram+sym[PLAY]-3u,sizeof cold);
         Atari8MptMd1Resident resident;
