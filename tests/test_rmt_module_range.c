@@ -103,6 +103,32 @@ static void profiles(const uint8_t *data,size_t size,bool stereo)
     printf("PASS v1 RMT%u write profiles: distinct PCM, EOF, seek and reset\n",stereo?8:4);
 }
 
+static void named_range(bool stereo,bool legacy)
+{
+    uint8_t data[96];
+    size_t n=named_fixture(data,stereo,legacy),needed=0;
+    char range[10],partial[10],text[32];
+    snprintf(range,sizeof range,"4000-40%02X",(unsigned)data[4]);
+    snprintf(partial,sizeof partial,"4000-40%02X",(unsigned)data[4]-1);
+    song_map="0,1"; index_text="1"; line_text="1";
+    compare(data,n,range,data,n,"101");
+    maktabasauti_decoder_t *d=open_member(data,n,range,"101",true);
+    CHECK(maktabasauti_decoder_get_tag(d,"title",text,sizeof text,&needed)==MAKTABASAUTI_OK &&
+          needed==5 && !strcmp(text,"Test"));
+    CHECK(maktabasauti_decoder_get_tag(d,"rmt.subsong.start_line",text,sizeof text,&needed)==MAKTABASAUTI_OK &&
+          needed==2 && !strcmp(text,"1"));
+    maktabasauti_decoder_close(d);
+    open_member(data,n,partial,"101",false);
+    open_member(data,n-1,range,"101",false);
+    data[n-1]='!';
+    open_member(data,n,range,"101",false);
+    if (legacy) {
+        open_member(data,n-9,partial,"101",false);
+        compare(data,n-9,range,data,n-9,"101");
+    }
+    song_map=index_text=line_text=NULL;
+}
+
 static size_t load(const char *path,uint8_t *data)
 {
     FILE *f=fopen(path,"rb");
@@ -126,6 +152,7 @@ int main(int argc,char **argv)
         compare(packed,n,argv[2],second,len,argv[4]);
     } else {
         CHECK(argc==1);
+        for (unsigned mode=0;mode<4;mode++) named_range((mode&1)!=0,(mode&2)!=0);
         size_t a=fixture(first,false),b=fixture(second,true),n=a+b-6;
         profiles(first,a,false); profiles(second,b,true);
         /* Relocate the second module by 0x33, including its jump target. */

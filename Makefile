@@ -3480,6 +3480,7 @@ test-rmt-player: $(OBJDIR)/test_rmt_player
 .PHONY: test-rmt-window-x11
 test-rmt-window-x11: $(OBJDIR)/sauti_window
 	bash tests/test_rmt_window_x11.sh "$<"
+	SAUTI_TEST_V0=1 bash tests/test_rmt_window_x11.sh "$<"
 
 .PHONY: test-rmt-row
 test-rmt-row: | $(OBJDIR)

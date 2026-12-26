@@ -1,6 +1,6 @@
-# Mapy podutworów RMT v1 w Sauti
+# Mapy podutworów RMT v0 i v1 w Sauti
 
-W Sauti na Linuksie naciśnij Ctrl+O i otwórz moduł RMT v1. Przeciągnij odpowiedni plik
+W Sauti na Linuksie naciśnij Ctrl+O i otwórz moduł RMT v0 lub v1. Przeciągnij odpowiedni plik
 `.rmtmap` na główne okno SDL. Odtwarzacz przejdzie na początek pierwszego
 podutworu, zachowując pauzę lub zatrzymanie. PgUp i PgDn wybierają
 podutwór. F8 przełącza profil POKEY widoczny w tytule okna i uruchamia
@@ -15,7 +15,10 @@ po cztery cyfry szesnastkowe. Linia (0–255) i czas w ms są dziesiętne.
 Czas 0 pozostawia standardowy sposób obliczenia długości. Plik zawiera
 1–256 takich wierszy ASCII bez spacji, z końcami linii LF lub CRLF.
 
-Mapa wymaga pojedynczego segmentu v1 i zgodnej liczby kanałów. Sauti
+Dla v0 podaj pełny zakres pierwszego segmentu muzycznego. To samo działa
+dla v1. Jeśli za nim znajduje się segment z nazwami, pozostaje dostępny
+w metadanych. W pliku v1 złożonym z jednego segmentu możesz też wskazać
+zakres wewnętrznego modułu. Liczba kanałów musi pozostać taka sama. Sauti
 sprawdza składnię całego pliku, a zawartość wskazanego modułu przy
 wyborze wpisu. Jeśli wybór się nie powiedzie, poprzedni strumień pozostaje
 aktywny. Mapa nie zmienia pliku muzycznego. Sauti nie wyszukuje map
@@ -34,3 +37,9 @@ pochodzą z porównań z oryginalnymi programami SAP. Profil wybierz osobno.
 | [Koza Fighter](Koza_Fighter.rmtmap) | 1 | staggered |
 | [UnMEC Main](UnMEC_Main.rmtmap) | 1 | staggered |
 | [UnMEC Outro](UnMEC_Outro.rmtmap) | 1 | staggered |
+
+Dla plików z katalogu `rmt10b/beta10/songs` z [audytu v0](../ATARI8_RMT_HISTORICAL_V0.md)
+mapy [Delta](Delta.rmtmap) i [First](First.rmtmap) udostępniają odpowiednio
+6 i 5 pozycji startowych wzorców. Pomijają końcowy skok. To punkty wejścia
+do tej samej sekwencji. Liczba wpisów nie określa liczby podutworów autora.
+W porównaniu użyto profilu `staggered`.

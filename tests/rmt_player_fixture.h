@@ -26,4 +26,27 @@ static size_t fixture(uint8_t *f, bool stereo)
     m[jump]=0xfe; m[jump+1]=0; m[jump+2]=0x2b; m[jump+3]=0x40;
     return length;
 }
+
+/* Requires 96 bytes. The second segment holds an ASCIIZ module name. */
+static inline size_t named_fixture(uint8_t *f,bool stereo,bool legacy)
+{
+    size_t size=fixture(f,stereo);
+    if (legacy) {
+        uint8_t *m=f+6;
+        /* v0 stores eight table slots followed by eight control bytes.
+         * Move the pattern and sequence to make room for the larger header. */
+        memmove(m+0x24,m+0x21,size-6-0x21);
+        memset(m+0x14,0,16);
+        m[0x1c]=8;
+        m[7]=0;
+        m[0x12]+=3;
+        m[14]+=3;
+        m[0x2e + (stereo?8:4)+2]+=3;
+        f[4]+=3;
+        size+=3;
+    }
+    const uint8_t names[]={0x00,0x50,0x04,0x50,'T','e','s','t',0};
+    memcpy(f+size,names,sizeof names);
+    return size+sizeof names;
+}
 #endif

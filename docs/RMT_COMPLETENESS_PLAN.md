@@ -12,6 +12,16 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Mapy v0 i v1 oraz wszystkie linie historycznych modułów v0 (2026-12-26)
+
+Pełny zakres muzyki w mapie zachowuje segment nazw. Testy okna X11
+przeszły dla v1 mono i v0 stereo z nazwami. [Pomiar v0](ATARI8_RMT_HISTORICAL_V0.md#wszystkie-linie-startowe-v0)
+objął 29 pozycji w 10 modułach PAL. C i NASM dały te same wyniki.
+Wszystkie 657 360 zapisów POKEY zgadzało się z historycznym odtwarzaczem.
+Maksymalna różnica PCM wyniosła 2 jednostki S16 na 55 488 925 ramkach.
+Nadal trzeba ustalić autorskie granice podutworów i zweryfikować pozostałe
+warianty odtwarzacza. Mapa wymaga jawnego wyboru.
+
 ## Historyczne RMT v0 do końca cyklu Sauti (2026-12-26)
 
 [Porównanie z historycznym playerem](ATARI8_RMT_HISTORICAL_V0.md#zwalnianie-kanału-filtru-i-pcm-do-końca-cyklu-2026-12-26)

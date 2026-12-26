@@ -351,3 +351,32 @@ python3 tests/probe_rmt_v0_pcm.py build/rmt-historical-v0-audit "$ASAP_SOURCE" \
 Dla wersji C pomiń definicje `SAUTI_RMT_ROW_EXTERNAL` i
 `SAUTI_POKEY_DAC_EXTERNAL` oraz obiekty NASM. Konwersję PCM adaptera
 dołącz przez `src/portable/sauti_rmt_pcm_portable.c`.
+
+### Wszystkie linie startowe v0
+
+Dodaj `--all-lines` do powyższego wywołania Pythona i wybierz nowy plik
+raportu. Dla 10 modułów PAL sprawdzono 19 linii wzorców oraz 10 końcowych
+skoków. Dla linii 0 w Delta, Horror i First użyto oryginalnego SAP.
+Pozostałe wejścia uruchamia własny INIT z numerem linii przekazanym
+historycznemu odtwarzaczowi. W First start od linii 1–4 daje 10 wywołań
+PLAY wstępu i 2560 w pętli. Pomiar kończy się na granicy cyklu Sauti.
+
+| Start | PLAY | Zapisy POKEY | Różnice zapisów | Ramki PCM |
+| --- | ---: | ---: | ---: | ---: |
+| 10 linii zerowych | 14 080 | 149 760 | 0 | 13 554 545 |
+| 19 dodatkowych linii | 43 560 | 507 600 | 0 | 41 934 380 |
+| Razem | 57 640 | 657 360 | 0 | 55 488 925 |
+
+W obu kompilacjach (C i NASM) wyniki każdej pozycji były identyczne.
+Porównano takt, adres i wartość zapisu. Dla PCM C012294 przy 48 kHz,
+`staggered`, `skctl64` i `init_frame=on` największe odchylenie wyniosło
+2 jednostki S16 przy tolerancji 7, a maksymalny RMS błędu wyniósł 0,52824.
+Sprawdzono publiczne API, wybór dodatkowego wpisu mapy w adapterze,
+przewijanie do jednej trzeciej i ostatniej ramki oraz reset.
+
+Test zakresów z ASan, UBSan i kontrolą wycieków objął syntetyczne moduły
+v0 i v1 z nazwami, w tym uszkodzone metadane. Test okna X11 sprawdził
+przeciąganie mapy, zmianę wpisu i profilu, błędną mapę i ponowne otwarcie
+dla v1 mono i v0 stereo z nazwami. [Przykłady map](rmt-maps/README.md)
+pozwalają wybierać wzorce Delta i First. Pomiar nie rozstrzyga, które
+linie autor przewidział jako samodzielne podutwory.

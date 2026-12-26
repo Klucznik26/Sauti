@@ -478,7 +478,7 @@ int sauti_mp3_sdl_set_rmt_map(SautiMp3SdlPlayer *p,const SautiRmtSong *songs,
            install_rmt_stream(p,next);
 }
 
-/* Explicitly dropped v1 map. Never search the music directory or guess
+/* Explicitly dropped v0/v1 map. Never search the music directory or guess
  * boundaries from strings inside a module. One AAAA-BBBB:line:ms per row. */
 static int map_number(const char **cursor,unsigned base,unsigned digits,unsigned limit,
                       unsigned *value){

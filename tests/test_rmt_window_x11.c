@@ -143,12 +143,14 @@ int main(void){
     if(!display)fail("display");
     XSetErrorHandler(xerror);
     source=XCreateSimpleWindow(display,DefaultRootWindow(display),0,0,1,1,0,0,0);
-    uint8_t bytes[64];
-    size_t size=fixture(bytes,false);
+    bool legacy=getenv("SAUTI_TEST_V0")!=NULL;
+    uint8_t bytes[96];
+    size_t size=legacy ? named_fixture(bytes,true,true) : fixture(bytes,false);
+    unsigned last=bytes[4]+256u*bytes[5];
     FILE *f=fopen("music/test.rmt","wbx");
     if(!f || fwrite(bytes,1,size,f)!=size || fclose(f))fail("module");
     f=fopen("test map.rmtmap","wx");
-    if(!f || fprintf(f,"4000-4032:0:65000\n4000-4032:0:99000\n")<0 || fclose(f))fail("map");
+    if(!f || fprintf(f,"4000-%04X:0:65000\n4000-%04X:1:99000\n",last,last)<0 || fclose(f))fail("map");
     char uri[4096];
     int len=snprintf(uri,sizeof uri,"file://%s/test%%20map.rmtmap\r\n",home);
     if(len<0 || (size_t)len>=sizeof uri)fail("URI");
@@ -164,7 +166,7 @@ int main(void){
     press(XK_Escape);
     keyboard=target;
     f=fopen("test map.rmtmap","w");
-    if(!f || fprintf(f,"4000-4032:0:27000\ninvalid\n")<0 || fclose(f))fail("bad map");
+    if(!f || fprintf(f,"4000-%04X:0:27000\ninvalid\n",last)<0 || fclose(f))fail("bad map");
     drop(uri);
     press(XK_Page_Up);
     wait_title("[RMT 1/2 PgUp/PgDn] [POKEY staggered F8] [0:00 / 1:05]");
@@ -175,6 +177,7 @@ int main(void){
     open_module();
     press(XK_Escape);
     XCloseDisplay(display);
-    puts("PASS RMT X11 browser, Xdnd, profiles, invalid map, playback and reopen");
+    printf("PASS RMT %s X11 browser, Xdnd, profiles, invalid map, playback and reopen\n",
+           legacy?"v0 stereo with names":"v1 mono");
     return 0;
 }

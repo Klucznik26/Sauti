@@ -18,12 +18,12 @@ PLAYERS = ['b04d6378cad334533abfa965c6fc4765df9fa77b9f2d0ba54703bcc79e76b76c',
            '26e859c765aea40b4d75c1faae751b1c5dfae695842a20d93ae7909241ed3e04']
 
 
-def wrapper(data, player, stereo):
+def wrapper(data, player, stereo, line=0):
     marker, start, end = struct.unpack_from('<HHH', data)
     if marker != 65535 or start != 0x4000 or not start < end <= len(data)+start-7:
         raise ValueError('unexpected module addresses')
-    # Test INIT supplies the module address and line zero to the old player.
-    init = bytes.fromhex('a2 00 a0 40 a9 00 4c 00 34')
+    # Test INIT supplies the module address and the requested sequence line.
+    init = bytes((0xa2,0,0xa0,0x40,0xa9,line,0x4c,0,0x34))
     header = b'SAP\r\nTYPE B\r\nINIT 3F00\r\nPLAYER 3403\r\n'
     if stereo:
         header += b'STEREO\r\n'
@@ -36,6 +36,8 @@ def main():
     for key in ('audit','asap','chip','tracer','probe','output'):
         parser.add_argument(key,type=Path)
     parser.add_argument('--jobs',type=int,default=2,choices=range(1,11))
+    parser.add_argument('--all-lines',action='store_true',
+                        help='also test explicit patterns and the final jump, not inferred songs')
     args = parser.parse_args()
     here = Path(__file__).resolve().parent
     manifest = here/'rmt_v0_historical_sources.json'
@@ -72,24 +74,40 @@ def main():
     if modules.keys()!=TICKS.keys() or exports.keys()!={'delta','first','horror'}:
         raise ValueError('unexpected corpus')
 
-    def run(name):
+    tasks = []
+    for name,path in modules.items():
+        data = path.read_bytes()
+        width = {b'RMT4':4,b'RMT8':8}[data[6:10]]
+        end = struct.unpack_from('<H',data,4)[0]
+        seq = struct.unpack_from('<H',data,20)[0]
+        # The pinned modules end with a four-byte jump back to line zero.
+        patterns,tail = divmod(end+1-seq-4,width)
+        if tail or not 1<=patterns<=255 or data[end-0x4000+3:end-0x4000+7]!=struct.pack('<BBH',254,0,seq):
+            raise ValueError(f'unexpected sequence layout in {name}')
+        for line in range(patterns+1 if args.all_lines else 1):
+            # Starting First within a pattern sequence adds one 10-tick
+            # row before the scheduler repeats. Its final jump starts at 0.
+            intro = 10 if name=='first' and 0<line<patterns else 0
+            tasks.append((name,line,TICKS[name]+intro))
+
+    def run(task):
+        name,line,ticks = task
         path = modules[name]
         data = path.read_bytes()
         chips = {b'RMT4':1,b'RMT8':2}[data[6:10]]
         if data[12:14]!=b'\x01\x00':
             raise ValueError('expected v0 at engine speed 1')
-        root = work/name
+        root = work/f'{name}-{line}'
         root.mkdir()
         for binary in ('hooked','plain'):
             (root/binary).symlink_to(work/binary)
-        sap = exports.get(name)
+        sap = exports.get(name) if not line else None
         if not sap:
             sap = root/'wrapped.sap'
-            sap.write_bytes(wrapper(data,players[chips-1].read_bytes(),chips==2))
-        ticks = TICKS[name]
+            sap.write_bytes(wrapper(data,players[chips-1].read_bytes(),chips==2,line))
         frames = ticks*35568*48000//1773447
         ms = (frames+47)//48
-        entry = dict(song=0,start_line=0,duration_ms=ms,status='pass',scanlines_per_row=312,
+        entry = dict(song=0,start_line=line,duration_ms=ms,status='pass',scanlines_per_row=312,
                      requested_rows=(ms*1773447+35568000-1)//35568000)
         # ASAP accepts milliseconds. Compare stores through the last PCM clock
         # only, excluding any next PLAY in the partially used millisecond.
@@ -99,22 +117,22 @@ def main():
         events = root/'events'
         convert(root/'dispatch.tsv',events,chips,312,ms,r['writes'],frames=frames)
         log = subprocess.check_output([args.probe.resolve(),path,events,str(frames),
-                                       str(chips),'--v0'],text=True,timeout=1200)
+                                       str(chips),'--v0',*([str(line)] if line else [])],text=True,timeout=1200)
         pcm = scores(log,chips,ms,r['writes'],frames=frames)
-        print(name,frames,pcm,flush=True)
-        return dict(**r,frames=frames,ticks=ticks,pcm=pcm,official=name in exports,
+        print(name,line,frames,pcm,flush=True)
+        return dict(**r,frames=frames,ticks=ticks,pcm=pcm,official=not line and name in exports,
                     sap_sha256=sha(sap),events_sha256=sha(events))
 
     with tempfile.TemporaryDirectory(dir=args.output.resolve().parent) as tmp:
         work = Path(tmp)
         build_reference(work,args.asap/'asap.c',bridge)
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            rows = list(pool.map(run,TICKS))
+            rows = list(pool.map(run,tasks))
     if any(sha(Path(p))!=h for p,h in pins.items()):
         raise ValueError('inputs changed')
     with args.output.open('x') as out:
         json.dump(dict(inputs=pins,rows=rows),out,indent=2)
-    print('PASS',len(rows),'modules',sum(r['frames'] for r in rows),'frames')
+    print('PASS',len(modules),'modules',len(rows),'entries',sum(r['frames'] for r in rows),'frames')
 
 
 if __name__=='__main__':

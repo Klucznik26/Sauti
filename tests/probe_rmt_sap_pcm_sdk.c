@@ -157,11 +157,14 @@ static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned frames,unsig
 int main(int argc,char **argv)
 {
 #ifdef RMT_COMPARE_PLAYER
-    if (argc<11 && argc!=6) return 2;
+    if (argc<11 && argc!=6 && argc!=7) return 2;
 #else
     if (argc!=9) return 2;
 #endif
-    bool legacy=argc==6;
+    bool legacy=argc==6 || argc==7;
+    bool mapped=argc==7;
+    if (mapped && (!*argv[6] || strlen(argv[6])>3 || strspn(argv[6],"0123456789")!=strlen(argv[6]) ||
+                   strtoul(argv[6],NULL,10)>255)) return 2;
     if (legacy && strcmp(argv[5],"--v0")) return 2;
     if (!*argv[3] || strlen(argv[3])>(legacy?8u:6u) || strspn(argv[3],"0123456789")!=strlen(argv[3]) ||
         (strcmp(argv[4],"1") && strcmp(argv[4],"2"))) return 2;
@@ -183,7 +186,7 @@ int main(int argc,char **argv)
         {"rmt.pokey_init","skctl64"},{"rmt.init_frame","on"},
         {"rmt.write_timing",legacy?"staggered":argv[8]},
         {legacy?"rmt.reported_limit":"rmt.duration_ms",legacy?"on":argv[3]},
-        {"rmt.module_range",legacy?NULL:argv[5]},{"rmt.subsong.lines",legacy?NULL:argv[6]},
+        {mapped?"rmt.start_line":"rmt.module_range",mapped?argv[6]:(legacy?NULL:argv[5])},{"rmt.subsong.lines",legacy?NULL:argv[6]},
         {"rmt.subsong",legacy?NULL:argv[7]}};
     maktabasauti_registry_t *registry=NULL;
     maktabasauti_decoder_t *d=NULL;
@@ -198,7 +201,20 @@ int main(int argc,char **argv)
             !sauti_rmt_prepare_next_profile(&player,&next)) goto done;
         sauti_legacy_decoder_close(&player);
         player=next;
-        if (sauti_rmt_subsongs(&player,NULL)!=1 || strcmp(sauti_rmt_profile(&player),"staggered") ||
+        /* Compare adapter selection by map index with SDK selection by line. */
+        if (mapped) {
+            uint16_t first=data[2]+256u*data[3],last=data[4]+256u*data[5];
+            SautiRmtSong songs[]={{first,last,0,0},{first,last,(uint8_t)strtoul(argv[6],NULL,10),0}};
+            if (!sauti_rmt_prepare_map(&player,songs,2,0,&next)) goto done;
+            sauti_legacy_decoder_close(&player);
+            player=next;
+            if (!sauti_rmt_prepare(&player,1,&next)) goto done;
+            sauti_legacy_decoder_close(&player);
+            player=next;
+        }
+        unsigned selected=999;
+        if (sauti_rmt_subsongs(&player,&selected)!=(mapped?2u:1u) || selected!=(unsigned)mapped ||
+            strcmp(sauti_rmt_profile(&player),"staggered") ||
             player.info.channels!=chips || player.info.sample_rate!=48000 ||
             player.info.total_frames!=frames) goto done;
     } else if (!open_player(data,n,chips,length,argv[8],argc-9,argv+9)) goto done;
@@ -206,7 +222,7 @@ int main(int argc,char **argv)
     if (maktabasauti_registry_create(NULL,&registry)!=MAKTABASAUTI_OK) goto done;
     if (maktabasauti_registry_add(registry,&maktabasauti_rmt_desc)!=MAKTABASAUTI_OK) goto done;
     params.struct_size=sizeof params; params.abi_version=MAKTABASAUTI_ABI_VERSION;
-    params.registry=registry; params.options=opts; params.option_count=legacy?5:sizeof opts/sizeof *opts;
+    params.registry=registry; params.options=opts; params.option_count=legacy?(mapped?6:5):sizeof opts/sizeof *opts;
     if (maktabasauti_io_from_memory(data,n,NULL,&params.io)!=MAKTABASAUTI_OK) goto done;
     if (maktabasauti_decoder_open(&params,&d)!=MAKTABASAUTI_OK) {
         params.io.close(params.io.user);

@@ -3166,8 +3166,10 @@ overrides `rmt.sample_rate`; `rmt.loops` overrides common `loop=on/off`.
 For multiple v1 modules packed into one XEX segment, use
 `rmt.module_range=HHHH-HHHH` with inclusive absolute hexadecimal addresses
 from the original driver. For example, `AA66-AB96` selects the second
-module in Dimos Quest Ingame. Both the outer and selected modules must
-be v1. Extra segments and trailing data are rejected in this mode.
+module in Dimos Quest Ingame. Selecting a smaller range requires v1 for
+both the outer and selected modules and rejects trailing data. A range
+matching the complete music segment also accepts v0 and preserves the
+optional names segment for both versions. Normal metadata validation applies.
 The caller supplies the boundaries and the usual subsong options apply
 inside the selected range. Without this option the entire input is used.
 

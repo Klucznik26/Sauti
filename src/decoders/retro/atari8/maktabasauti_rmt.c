@@ -573,7 +573,11 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
         last=last*16u+(unsigned)b;
     }
     unsigned base=data[2]+256u*data[3], end=data[4]+256u*data[5];
-    /* Do not discard additional segments (metadata, tuning or player). */
+    /* A map can identify the entire music segment. Keep the original file
+     * so normal parsing still validates and exposes the optional names. */
+    if (size>=22u && data[13]<=1u && first==base && last==end)
+        return open_image(host,data,size,info,state);
+    /* Only a single packed v1 segment can be sliced into smaller images. */
     if (size<22u || end<base || size!=end-base+7u || data[13]!=1u)
         return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     if (first<base || last>end || first>last || last-first<15u)
