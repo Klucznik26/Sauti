@@ -25,6 +25,12 @@ int sauti_rmt_open_map(const uint8_t *data,size_t size,const SautiRmtSong *songs
                        unsigned count,unsigned selected,SautiDecoder *out);
 int sauti_rmt_prepare_map(const SautiDecoder *decoder,const SautiRmtSong *songs,
                           unsigned count,unsigned selected,SautiDecoder *out);
+/* NUL-terminated .rmtmap, up to 256 CRLF rows and an optional profile=
+ * header. Opens entry zero. No header preserves the current profile on
+ * prepare and uses the default on initial open. Failure leaves out intact. */
+#define SAUTI_RMT_MAP_CAPACITY (256u*26u+22u+1u)
+int sauti_rmt_open_map_text(const uint8_t *data,size_t size,const char *text,SautiDecoder *out);
+int sauti_rmt_prepare_map_text(const SautiDecoder *decoder,const char *text,SautiDecoder *out);
 /* Stable display label, NULL outside RMT. A profile change prepares
  * a fresh stream at the beginning of the same subsong. */
 const char *sauti_rmt_profile(const SautiDecoder *decoder);

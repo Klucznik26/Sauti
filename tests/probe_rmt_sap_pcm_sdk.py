@@ -61,7 +61,10 @@ def main():
     for key in ('corpus','asma','report','probe','asap','reference','output'):
         parser.add_argument(key,type=Path)
     parser.add_argument('--player',action='store_true',help='require a probe built with RMT_COMPARE_PLAYER')
+    parser.add_argument('--map-dir',type=Path,help='check the distributed .rmtmap files including profiles')
     args = parser.parse_args()
+    if args.map_dir and not args.player:
+        parser.error('--map-dir requires --player')
     here = Path(__file__).resolve().parent
     inputs = [args.report,args.probe,args.asap/'asap.c',args.asap/'asap.h',Path(__file__)]
     inputs.extend(here/name for name in ('rmt_original_drivers.json','asap_pokey_write_bridge.inc',
@@ -90,6 +93,13 @@ def main():
         rate,times = durations(path.read_bytes(),len(entries))
         maps[name] = [f'{addr:04X}-{addr+len(parts[addr])-7:04X}:{line}:{ms}'
                       for (addr,line),ms in zip(entries,times)]
+        if args.map_dir:
+            profile = TIMING.get(name,'staggered')
+            file = args.map_dir/(Path(name).stem+'.rmtmap')
+            hashes[str(file)] = sha(file)
+            if file.read_text('ascii').splitlines() != ['profile='+profile,*maps[name]]:
+                raise ValueError(f'wrong player map or timing: {file}')
+            maps[name] = ['@'+str(file)]
         for song,((base,line),ms) in enumerate(zip(entries,times)):
             r = records[len(tasks)]
             timing = TIMING.get(name,'staggered')

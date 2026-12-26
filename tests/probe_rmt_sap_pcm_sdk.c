@@ -11,7 +11,7 @@ extern const maktabasauti_codec_t maktabasauti_rmt_desc;
 #include "sauti_decoder_rmt.h"
 static SautiDecoder player;
 
-static bool open_player(const uint8_t *data,size_t size,unsigned chips,unsigned ms,
+static bool open_player(const uint8_t *data,size_t size,unsigned chips,unsigned frames,
                         const char *profile,int argc,char **argv)
 {
     const SautiDecoderOps *ops[]={&sauti_decoder_rmt_ops};
@@ -19,15 +19,30 @@ static bool open_player(const uint8_t *data,size_t size,unsigned chips,unsigned 
     if (argc<2 || argc>257) return false;
     unsigned count=(unsigned)argc-1,selected;
     char extra;
-    if (sscanf(argv[0],"%u%c",&selected,&extra)!=1 || selected>=count) return false;
-    for (unsigned i=0;i<count;i++) {
+    bool file_map=argc==2 && argv[1][0]=='@';
+    if (sscanf(argv[0],"%u%c",&selected,&extra)!=1 || (!file_map && selected>=count)) return false;
+    for (unsigned i=0;!file_map && i<count;i++) {
         unsigned a,b,line,duration;
         if (sscanf(argv[i+1],"%4x-%4x:%3u:%6u%c",&a,&b,&line,&duration,&extra)!=4 ||
             a>b || b>65535 || line>255 || (!duration && data[13]!=2) || duration>600000) return false;
         list[i]=(SautiRmtSong){a,b,line,duration};
     }
     SautiDecoder next={0};
-    if (data[13]==2) {
+    if (file_map) {
+        char text[SAUTI_RMT_MAP_CAPACITY];
+        FILE *map=fopen(argv[1]+1,"rb");
+        if (!map) return false;
+        size_t used=fread(text,1,sizeof text,map);
+        bool valid=!ferror(map) && used && used<sizeof text && !memchr(text,0,used);
+        if (fclose(map) || !valid) return false;
+        text[used]=0;
+        if (!sauti_legacy_decoder_open(&player,ops,1,data,size) ||
+            !sauti_rmt_prepare_map_text(&player,text,&next)) return false;
+        sauti_legacy_decoder_close(&player);
+        player=next;
+        count=sauti_rmt_subsongs(&player,NULL);
+        if (selected>=count || strcmp(sauti_rmt_profile(&player),profile)) return false;
+    } else if (data[13]==2) {
         if (!sauti_rmt_open_map(data,size,list,count,0,&player)) return false;
     } else {
         if (!sauti_legacy_decoder_open(&player,ops,1,data,size)) return false;
@@ -46,7 +61,7 @@ static bool open_player(const uint8_t *data,size_t size,unsigned chips,unsigned 
     unsigned current;
     return sauti_rmt_subsongs(&player,&current)==count && current==selected &&
            !strcmp(sauti_rmt_profile(&player),profile) && player.info.channels==chips &&
-           player.info.sample_rate==48000 && player.info.total_frames==ms*48u;
+           player.info.sample_rate==48000 && player.info.total_frames==frames;
 }
 
 static bool player_matches(const int16_t *pcm,size_t n,unsigned chips)
@@ -162,12 +177,13 @@ static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned frames,unsig
 int main(int argc,char **argv)
 {
 #ifdef RMT_COMPARE_PLAYER
-    if (argc<11 && argc!=6 && argc!=7) return 2;
+    if (argc<11 && argc!=6 && argc!=7 && argc!=8) return 2;
 #else
     if (argc!=9) return 2;
 #endif
-    bool legacy=argc==6 || argc==7;
-    bool mapped=argc==7;
+    bool legacy=argc>=6 && argc<=8;
+    bool mapped=argc==7 || argc==8;
+    if (argc==8 && argv[7][0]!='@') return 2;
     if (mapped && (!*argv[6] || strlen(argv[6])>3 || strspn(argv[6],"0123456789")!=strlen(argv[6]) ||
                    strtoul(argv[6],NULL,10)>255)) return 2;
     if (legacy && strcmp(argv[5],"--v0")) return 2;
@@ -204,7 +220,11 @@ int main(int argc,char **argv)
     maktabasauti_stream_info_t info={0};
     bool ok=false;
 #ifdef RMT_COMPARE_PLAYER
-    if (legacy) {
+    if (argc==8) {
+        /* Historical map indexes correspond to pattern lines, and the
+         * adapter must obtain its profile from the map without cycling F8. */
+        if (!open_player(data,n,chips,frames,timing,2,argv+6)) goto done;
+    } else if (legacy) {
         const SautiDecoderOps *ops[]={&sauti_decoder_rmt_ops};
         SautiDecoder next={0};
         if (!sauti_legacy_decoder_open(&player,ops,1,data,n) ||
@@ -227,7 +247,7 @@ int main(int argc,char **argv)
             strcmp(sauti_rmt_profile(&player),"staggered") ||
             player.info.channels!=chips || player.info.sample_rate!=48000 ||
             player.info.total_frames!=frames) goto done;
-    } else if (!open_player(data,n,chips,length,timing,argc-9,argv+9)) goto done;
+    } else if (!open_player(data,n,chips,frames,timing,argc-9,argv+9)) goto done;
 #endif
     if (maktabasauti_registry_create(NULL,&registry)!=MAKTABASAUTI_OK) goto done;
     if (maktabasauti_registry_add(registry,&maktabasauti_rmt_desc)!=MAKTABASAUTI_OK) goto done;

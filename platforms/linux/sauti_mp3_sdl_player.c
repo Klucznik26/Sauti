@@ -500,37 +500,17 @@ int sauti_mp3_sdl_set_rmt_map(SautiMp3SdlPlayer *p,const SautiRmtSong *songs,
 
 /* Explicitly dropped RMT map. Never search the music directory or guess
  * boundaries from strings inside a module. One AAAA-BBBB:line:ms per row. */
-static int map_number(const char **cursor,unsigned base,unsigned digits,unsigned limit,
-                      unsigned *value){
-    const char *s=*cursor;
-    unsigned n=0,v=0;
-    while(n<digits){
-        unsigned c=(unsigned char)s[n];
-        if(c>='0' && c<='9')c-='0';
-        else if(c>='A' && c<='F')c=c-'A'+10;
-        else if(c>='a' && c<='f')c=c-'a'+10;
-        else break;
-        if(c>=base || v>(limit-c)/base)return 0;
-        v=v*base+c;
-        n++;
-    }
-    if(!n || (base==16 && n!=digits))return 0;
-    *cursor=s+n;
-    *value=v;
-    return 1;
-}
-
-static unsigned read_rmt_map(const char *path,SautiRmtSong songs[256]){
+static int read_rmt_map(const char *path,char *data){
     if(!path)return 0;
     int fd=open(path,O_RDONLY|O_NONBLOCK|O_NOCTTY);
     if(fd<0)return 0;
     struct stat st;
-    char data[256*26+1];
+    const size_t capacity=SAUTI_RMT_MAP_CAPACITY;
     size_t used=0;
     if(fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_size<=0 ||
-       (uint64_t)st.st_size>=sizeof data){close(fd);return 0;}
-    while(used<sizeof data){
-        ssize_t got=read(fd,data+used,sizeof data-used);
+       (uint64_t)st.st_size>=capacity){close(fd);return 0;}
+    while(used<capacity){
+        ssize_t got=read(fd,data+used,capacity-used);
         if(got<0){close(fd);return 0;}
         if(!got)break;
         used+=(size_t)got;
@@ -538,36 +518,23 @@ static unsigned read_rmt_map(const char *path,SautiRmtSong songs[256]){
     close(fd);
     if(used!=(size_t)st.st_size || memchr(data,0,used))return 0;
     data[used]=0;
-    unsigned count=0;
-    const char *s=data;
-    while(*s){
-        unsigned a,b,line,ms;
-        if(count==256 || !map_number(&s,16,4,65535,&a) || *s++!='-' ||
-           !map_number(&s,16,4,65535,&b) || a>b || b-a<15 || *s++!=':' ||
-           !map_number(&s,10,3,255,&line) || *s++!=':' ||
-           !map_number(&s,10,10,UINT32_MAX,&ms))return 0;
-        if(*s=='\r' && s[1]=='\n')s++;
-        if(*s && *s++!='\n')return 0;
-        songs[count++]=(SautiRmtSong){a,b,line,ms};
-    }
-    return count;
+    return 1;
 }
 
 int sauti_mp3_sdl_load_rmt_map(SautiMp3SdlPlayer *p,const char *path){
-    if(!sauti_mp3_sdl_rmt_profile(p))return 0;
-    SautiRmtSong songs[256];
-    unsigned count=read_rmt_map(path,songs);
-    return count && sauti_mp3_sdl_set_rmt_map(p,songs,count,0);
+    char data[SAUTI_RMT_MAP_CAPACITY];
+    SautiDecoder next={0};
+    return sauti_mp3_sdl_rmt_profile(p) && read_rmt_map(path,data) &&
+           sauti_rmt_prepare_map_text(&p->decoder,data,&next) && install_rmt_stream(p,next);
 }
 
 SautiMp3SdlPlayer *sauti_mp3_sdl_finish_rmt(SautiPendingRmt *pending,const char *map){
     if(!pending || !pending->bytes)return NULL;
-    SautiRmtSong songs[256];
-    unsigned count=read_rmt_map(map,songs);
-    if(!count)return NULL;
+    char data[SAUTI_RMT_MAP_CAPACITY];
+    if(!read_rmt_map(map,data))return NULL;
     SautiMp3SdlPlayer *p=calloc(1,sizeof *p);
     if(!p)return NULL;
-    if(!sauti_rmt_open_map(pending->bytes,pending->size,songs,count,0,&p->decoder)){
+    if(!sauti_rmt_open_map_text(pending->bytes,pending->size,data,&p->decoder)){
         free(p);
         return NULL;
     }

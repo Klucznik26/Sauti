@@ -8,7 +8,23 @@ wybrany podutwór od początku. Ponowne zatwierdzenie tego samego pliku RMT
 usuwa mapę i przywraca profil domyślny. Zamknięcie przeglądarki klawiszem
 Esc pozostawia dotychczasowe ustawienia.
 
-Każdy wiersz to jeden podutwór w kolejności odtwarzania. Na przykład
+Pierwszy wiersz może wskazywać profil POKEY. Na przykład początek mapy
+Crownland wygląda tak
+
+```text
+profile=staggered-41
+1600-2AFF:0:53910
+1600-2AFF:29:38640
+```
+
+Dostępne są `default` i `staggered`. Dla v1 można też wybrać
+`staggered-40`, a dla v1 mono również `staggered-41`. Nagłówek jest
+opcjonalny. Bez niego pozostaje bieżący profil, a przy pierwszym otwarciu
+modułu wymagającego mapy obowiązuje `default`. Błędna nazwa, powtórzony
+nagłówek lub profil nieobsługiwany przez moduł powodują odrzucenie mapy.
+Po jej wczytaniu nadal można zmieniać profil klawiszem F8.
+
+Każdy wiersz danych oznacza jeden podutwór w kolejności odtwarzania. Na przykład
 `1600-2AFF:29:38640` oznacza adresy Atari od $1600 do $2AFF włącznie,
 linię sekwencji 29 (numeracja od zera) i czas 38 640 ms. Adresy mają
 po cztery cyfry szesnastkowe. Linia (0–255) i czas w ms są dziesiętne.
@@ -40,7 +56,7 @@ rozpocząć odtwarzanie.
 
 Poniższe przykłady odpowiadają dokładnie obrazom RMT z
 [manifestu SHA-256](../../tests/rmt_original_drivers.json). Adresy i czasy
-pochodzą z porównań z oryginalnymi programami SAP. Profil wybierz osobno.
+pochodzą z porównań z oryginalnymi programami SAP. Nagłówek każdej mapy wybiera profil użyty w teście.
 
 | Mapa | Podutwory | Profil użyty w porównaniu |
 | --- | ---: | --- |
@@ -56,4 +72,4 @@ Dla plików z katalogu `rmt10b/beta10/songs` z [audytu v0](../ATARI8_RMT_HISTORI
 mapy [Delta](Delta.rmtmap) i [First](First.rmtmap) udostępniają odpowiednio
 6 i 5 pozycji startowych wzorców. Pomijają końcowy skok. To punkty wejścia
 do tej samej sekwencji. Liczba wpisów nie określa liczby podutworów autora.
-W porównaniu użyto profilu `staggered`.
+Obie mapy ustawiają profil `staggered` użyty w porównaniu.

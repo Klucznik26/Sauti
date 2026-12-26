@@ -325,6 +325,18 @@ modułów, kolejności wejść i czasów SAP. Sonda otwiera pełny obraz, ustawi
 mapę na pierwszym wpisie, przełącza profil i dopiero wtedy wybiera podutwór.
 SDK otwiera osobny strumień z listą linii dla danego zakresu.
 
+Aby sprawdzić pliki dostarczane z Sauti, do wywołania
+`tests/probe_rmt_sap_pcm_sdk.py` dodaj `--player --map-dir docs/rmt-maps`.
+W tym trybie adapter wczytuje tekst mapy z dysku i stosuje zapisany
+profil bez dodatkowego przełączania. Skrypt sprawdza treść map względem
+oczekiwanych zakresów, linii startowych, czasów i profili.
+
+W sondzie `tests/probe_rmt_v0_pcm.py` użyj tej samej kompilacji adaptera
+i dodaj `--all-lines --map-dir docs/rmt-maps`. Dla sześciu pozycji Delta
+i pięciu First sonda przekazuje plik mapy oraz dokładną liczbę ramek
+bez zaokrąglania do milisekund. Pozostałe 18 wejść, w tym końcowe skoki,
+służy do kontroli ścieżki SDK bez pliku mapy.
+
 We wszystkich 16 przypadkach adapter zwrócił dla każdej próbki dokładnie
 S16 z SDK podzielone przez 32768. Sprawdzono także EOF oraz ponowny odczyt
 od ostatniej ramki, jednej trzeciej długości i początku. Wszystkie rekordy

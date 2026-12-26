@@ -162,14 +162,14 @@ int main(void){
     if(v2){
         wait_title("[Map failed. Drop .rmtmap]");
         f=fopen("test map.rmtmap","w");
-        if(!f || fprintf(f,"4000-%04X:4:65000\n4000-%04X:0:99000\n4000-%04X:2:0\n",
+        if(!f || fprintf(f,"profile=staggered\n4000-%04X:4:65000\n4000-%04X:0:99000\n4000-%04X:2:0\n",
                          last,last,last)<0 || fclose(f))fail("v2 map");
         drop(uri);
-        wait_title("[RMT 1/3 PgUp/PgDn] [POKEY default F8] [0:00 / 1:05]");
+        wait_title("[RMT 1/3 PgUp/PgDn] [POKEY staggered F8] [0:00 / 1:05]");
         press(XK_Page_Down);
-        wait_title("[RMT 2/3 PgUp/PgDn] [POKEY default F8] [0:00 / 1:39]");
-        press(XK_F8);
         wait_title("[RMT 2/3 PgUp/PgDn] [POKEY staggered F8] [0:00 / 1:39]");
+        press(XK_F8);
+        wait_title("[RMT 2/3 PgUp/PgDn] [POKEY default F8] [0:00 / 1:39]");
         press(XK_space);
         wait_title("[0:01 / 1:39]");
         open_module();
@@ -187,7 +187,7 @@ int main(void){
     press(XK_Escape);
     keyboard=target;
     f=fopen("test map.rmtmap","w");
-    if(!f || fprintf(f,"4000-%04X:0:27000\ninvalid\n",last)<0 || fclose(f))fail("bad map");
+    if(!f || fprintf(f,"profile=default\n4000-%04X:0:27000\ninvalid\n",last)<0 || fclose(f))fail("bad map");
     drop(uri);
     press(XK_Page_Up);
     wait_title("[RMT 1/2 PgUp/PgDn] [POKEY staggered F8] [0:00 / 1:05]");

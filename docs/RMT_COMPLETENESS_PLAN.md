@@ -12,6 +12,28 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Profil POKEY w mapach podutworów (2026-12-26)
+
+Opcjonalny pierwszy wiersz `profile=` w pliku `.rmtmap` ustawia profil
+przy wczytaniu mapy. Bez nagłówka odtwarzacz zachowuje bieżący profil
+lub używa domyślnego przy pierwszym otwarciu. F8 nadal zmienia profil.
+Dziewięć [map](rmt-maps/README.md) zawiera zweryfikowane ustawienia.
+Użytkownik wskazuje mapę samodzielnie. Sam plik RMT nie identyfikuje
+jednoznacznie harmonogramu zapisów oryginalnego odtwarzacza.
+
+- Siedem map v1 przeszło porównanie z oryginalnymi SAP do końca
+  zadeklarowanego czasu dla 16 podutworów (43 859 040 ramek PCM).
+- Dwie mapy v0 obejmują 11 pozycji wzorców Delta i First (34 540 993
+  ramki). Są to jawne punkty startowe, bez założenia, że każdy jest
+  osobnym utworem. Łącznie z 18 przypadkami kontrolnymi wyniki dla
+  29 wejść są identyczne z poprzednim raportem (55 488 925 ramek).
+- W obu zestawach map największa różnica względem modelu C012294
+  wyniosła 2 jednostki S16 przy progu 7. [Procedura porównania](ATARI8_RMT_SKCTL_PCM.md#adapter-odtwarzacza-z-mapą).
+- Przeszły `make test-rmt-player` i `make test-rmt-window-x11`, w tym
+  odrzucenie błędnego profilu i ponowna próba otwarcia v2. Test map
+  z obciętymi danymi i granicą 256 wpisów przeszedł z ASan, UBSan
+  i kontrolą wycieków w obu kompilacjach (C oraz C z NASM).
+
 ## Odczyt obwiedni instrumentów w NASM (2026-12-26)
 
 Wersja x86-64 SysV dekoduje krok obwiedni i aktualizuje kursor w

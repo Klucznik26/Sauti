@@ -38,7 +38,10 @@ def main():
     parser.add_argument('--jobs',type=int,default=2,choices=range(1,11))
     parser.add_argument('--all-lines',action='store_true',
                         help='also test explicit patterns and the final jump, not inferred songs')
+    parser.add_argument('--map-dir',type=Path,help='exercise the Delta and First player maps')
     args = parser.parse_args()
+    if args.map_dir and not args.all_lines:
+        parser.error('--map-dir requires --all-lines')
     here = Path(__file__).resolve().parent
     manifest = here/'rmt_v0_historical_sources.json'
     chip = here/'atari8_pokey_reference_sources.json'
@@ -75,6 +78,7 @@ def main():
         raise ValueError('unexpected corpus')
 
     tasks = []
+    maps = {}
     for name,path in modules.items():
         data = path.read_bytes()
         width = {b'RMT4':4,b'RMT8':8}[data[6:10]]
@@ -84,6 +88,14 @@ def main():
         patterns,tail = divmod(end+1-seq-4,width)
         if tail or not 1<=patterns<=255 or data[end-0x4000+3:end-0x4000+7]!=struct.pack('<BBH',254,0,seq):
             raise ValueError(f'unexpected sequence layout in {name}')
+        if args.map_dir and name in ('delta','first'):
+            file = args.map_dir/(name.capitalize()+'.rmtmap')
+            pins[str(file)] = sha(file)
+            expected = ['profile=staggered']+[f'4000-{end:04X}:{i}:0' for i in range(patterns)]
+            if file.read_text('ascii').splitlines() != expected:
+                raise ValueError(f'wrong historical map: {file}')
+            for i in range(patterns):
+                maps[name,i] = file
         for line in range(patterns+1 if args.all_lines else 1):
             # Starting First within a pattern sequence adds one 10-tick
             # row before the scheduler repeats. Its final jump starts at 0.
@@ -116,8 +128,11 @@ def main():
             raise ValueError(f'wrong register trace: {r}')
         events = root/'events'
         convert(root/'dispatch.tsv',events,chips,312,ms,r['writes'],frames=frames)
+        extra = [str(line)] if line else []
+        if (name,line) in maps:
+            extra = [str(line),'@'+str(maps[name,line])]
         log = subprocess.check_output([args.probe.resolve(),path,events,str(frames),
-                                       str(chips),'--v0',*([str(line)] if line else [])],text=True,timeout=1200)
+                                       str(chips),'--v0',*extra],text=True,timeout=1200)
         pcm = scores(log,chips,ms,r['writes'],frames=frames)
         print(name,line,frames,pcm,flush=True)
         return dict(**r,frames=frames,ticks=ticks,pcm=pcm,official=not line and name in exports,

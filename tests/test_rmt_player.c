@@ -265,8 +265,33 @@ static void subsongs(bool stereo) {
     f=fopen(file,"wb");
     assert(f && fprintf(f,"%04X-%04X:2:50\r\n%04x-%04x:0:91",base,end,base,end)>0);
     assert(!fclose(f) && sauti_mp3_sdl_load_rmt_map(p,file));
-    assert(!unlink(file) && sauti_mp3_sdl_duration(p)==0.050);
+    assert(sauti_mp3_sdl_duration(p)==0.050);
+    assert(!strcmp(sauti_mp3_sdl_rmt_profile(p),width==4?"staggered-41":"default"));
     assert(sauti_mp3_sdl_select_subsong(p,1) && sauti_mp3_sdl_duration(p)==0.091);
+    const char *profiles[]={"default","staggered","staggered-40","staggered-41"};
+    for (unsigned i=0;i<4;i++) {
+        f=fopen(file,"wb");
+        assert(f && fprintf(f,"profile=%s\r\n%04X-%04X:2:63\r\n%04X-%04X:0:91",
+                            profiles[i],base,end,base,end)>0 && !fclose(f));
+        if (width==8 && i==3) {
+            assert(!sauti_mp3_sdl_load_rmt_map(p,file));
+            break;
+        }
+        assert(sauti_mp3_sdl_load_rmt_map(p,file));
+        assert(sauti_mp3_sdl_duration(p)==0.063);
+        assert(sauti_mp3_sdl_select_subsong(p,1));
+        assert(!strcmp(sauti_mp3_sdl_rmt_profile(p),profiles[i]));
+    }
+    const char *invalid[]={"","staggered-4","default ","staggered-42","default\nprofile=default","default\rX"};
+    for(unsigned i=0;i<sizeof invalid/sizeof *invalid;i++) {
+        f=fopen(file,"wb");
+        assert(f && fprintf(f,"profile=%s\n%04X-%04X:0:25\n",invalid[i],base,end)>0 && !fclose(f));
+        assert(!sauti_mp3_sdl_load_rmt_map(p,file));
+        assert(sauti_mp3_sdl_duration(p)==0.091);
+        assert(sauti_mp3_sdl_subsongs(p,&selected)==2 && selected==1);
+        assert(!strcmp(sauti_mp3_sdl_rmt_profile(p),profiles[width==4?3:2]));
+    }
+    assert(!unlink(file));
     sauti_mp3_sdl_destroy(p);
     printf("PASS RMT%u subsong selection, duration, full PCM and SDL transport\n",width);
 }

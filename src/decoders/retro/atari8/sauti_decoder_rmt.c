@@ -142,14 +142,19 @@ int sauti_rmt_needs_map(const uint8_t *data,size_t size) {
         info.metadata_song_count>1 && atari8_rmt_subsongs_recover(&info,&found)!=ATARI8_RMT_OK;
 }
 
-int sauti_rmt_open_map(const uint8_t *data,size_t size,const SautiRmtSong *songs,
+static int open_map(const uint8_t *data,size_t size,unsigned profile,const SautiRmtSong *songs,
                        unsigned count,unsigned selected,SautiDecoder *out) {
     if (!data || !out || !songs || selected>=count || count>256) return 0;
     SautiPcmInfo info={0};
-    RmtPlayer *player=open_song(data,size,&info,(int)selected,0,songs,count);
+    RmtPlayer *player=open_song(data,size,&info,(int)selected,profile,songs,count);
     if (!player) return 0;
     *out=(SautiDecoder){&sauti_decoder_rmt_ops,player,info};
     return 1;
+}
+
+int sauti_rmt_open_map(const uint8_t *data,size_t size,const SautiRmtSong *songs,
+                       unsigned count,unsigned selected,SautiDecoder *out) {
+    return open_map(data,size,0,songs,count,selected,out);
 }
 
 static void *open_module(const uint8_t *data,size_t size,SautiPcmInfo *info) {
@@ -189,6 +194,71 @@ int sauti_rmt_prepare_map(const SautiDecoder *decoder,const SautiRmtSong *songs,
     if (!sauti_rmt_profile(decoder) || !songs || selected>=count || count>256) return 0;
     const RmtPlayer *player=decoder->state;
     return prepare(decoder,(int)selected,player->profile,songs,count,out);
+}
+
+static int map_number(const char **cursor,unsigned base,unsigned digits,unsigned limit,
+                      unsigned *value){
+    const char *s=*cursor;
+    unsigned n=0,v=0;
+    while(n<digits){
+        unsigned c=(unsigned char)s[n];
+        if(c>='0' && c<='9')c-='0';
+        else if(c>='A' && c<='F')c=c-'A'+10;
+        else if(c>='a' && c<='f')c=c-'a'+10;
+        else break;
+        if(c>=base || v>(limit-c)/base)return 0;
+        v=v*base+c;
+        n++;
+    }
+    if(!n || (base==16 && n!=digits))return 0;
+    *cursor=s+n;
+    *value=v;
+    return 1;
+}
+
+static unsigned parse_map(const char *data,SautiRmtSong songs[256],unsigned *profile){
+    if(!data)return 0;
+    if(!strncmp(data,"profile=",8)){
+        data+=8;
+        size_t n=strcspn(data,"\r\n");
+        unsigned i=0;
+        while(i<sizeof profiles/sizeof profiles[0] &&
+              (strlen(profiles[i])!=n || memcmp(data,profiles[i],n)))i++;
+        if(i==sizeof profiles/sizeof profiles[0])return 0;
+        data+=n;
+        if(*data=='\r')data++;
+        if(*data++!='\n')return 0;
+        *profile=i;
+    }
+    unsigned count=0;
+    const char *s=data;
+    while(*s){
+        unsigned a,b,line,ms;
+        if(count==256 || !map_number(&s,16,4,65535,&a) || *s++!='-' ||
+           !map_number(&s,16,4,65535,&b) || a>b || b-a<15 || *s++!=':' ||
+           !map_number(&s,10,3,255,&line) || *s++!=':' ||
+           !map_number(&s,10,10,UINT32_MAX,&ms))return 0;
+        if(*s=='\r' && s[1]=='\n')s++;
+        if(*s && *s++!='\n')return 0;
+        songs[count++]=(SautiRmtSong){a,b,line,ms};
+    }
+    return count;
+}
+
+int sauti_rmt_open_map_text(const uint8_t *data,size_t size,const char *text,SautiDecoder *out) {
+    SautiRmtSong songs[256];
+    unsigned profile=0;
+    unsigned count=parse_map(text,songs,&profile);
+    return count && open_map(data,size,profile,songs,count,0,out);
+}
+
+int sauti_rmt_prepare_map_text(const SautiDecoder *decoder,const char *text,SautiDecoder *out) {
+    if (!sauti_rmt_profile(decoder)) return 0;
+    const RmtPlayer *player=decoder->state;
+    SautiRmtSong songs[256];
+    unsigned profile=player->profile;
+    unsigned count=parse_map(text,songs,&profile);
+    return count && prepare(decoder,0,profile,songs,count,out);
 }
 
 int sauti_rmt_prepare(const SautiDecoder *decoder,unsigned index,SautiDecoder *out) {
