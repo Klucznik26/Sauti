@@ -2621,6 +2621,19 @@ int main(int argc, char **argv) {
     while (running && !failed) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
+            if(event.type==SDL_DROPFILE || event.type==SDL_DROPTEXT){
+                const char *path=event.drop.file;
+                const char *ext=path?strrchr(path,'.'):NULL;
+                if(event.type==SDL_DROPFILE && event.drop.windowID==SDL_GetWindowID(window) &&
+                   ext && !strcasecmp(ext,".rmtmap") && sauti_mp3_sdl_rmt_profile(player.portable_mp3)){
+                    if(sauti_mp3_sdl_load_rmt_map(player.portable_mp3,path))
+                        player.duration=sauti_mp3_sdl_duration(player.portable_mp3);
+                    else
+                        fprintf(stderr,"Sauti: could not apply RMT map\n");
+                }
+                SDL_free(event.drop.file);
+                continue;
+            }
             Uint32 browser_id=browser.window?SDL_GetWindowID(browser.window):0;
             Uint32 save_id=browser.save_window?SDL_GetWindowID(browser.save_window):0;
             Uint32 picker_id=picker.window?SDL_GetWindowID(picker.window):0;

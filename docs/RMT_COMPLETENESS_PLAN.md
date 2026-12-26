@@ -12,6 +12,26 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Jawne mapy v1 w odtwarzaczu i pełne PCM (2026-12-26)
+
+Odtwarzacz SDL przyjmuje [mapę podutworów](rmt-maps/README.md)
+po przeciągnięciu pliku na główne okno. Adapter kopiuje wpisy i przekazuje
+do MaktabaSauti zakres adresów, linię i opcjonalny czas każdego wyboru.
+Podczas zmiany profilu zachowuje mapę. Przy zmianie wpisu zachowuje profil
+i wymaga stałej liczby kanałów. Próbę otwarcia wykonuje przed wymianą
+strumienia. Test SDL sprawdza poprawne i uszkodzone pliki map oraz zmianę
+wpisów z różnymi czasami. Zdarzenie przeciągania w oknie wymaga jeszcze
+próby na pulpicie. Wypełnianie kolejki RMT oddaje sterowanie po bloku,
+gdy od początku wywołania upłynęło 16 ms. Zapobiega to ciągłemu dekodowaniu
+w jednym wywołaniu, gdy urządzenie opróżnia kolejkę szybciej od dekodera.
+
+[Porównanie pełnego PCM](ATARI8_RMT_SKCTL_PCM.md#adapter-odtwarzacza-z-mapą)
+objęło 16 podutworów z siedmiu obrazów v1, łącznie 43 859 040 ramek.
+Wynik adaptera był identyczny z SDK również po przewinięciu. Maksymalny
+błąd względem C012294 wyniósł 2 jednostki S16 przy limicie 7. Próba wymaga
+jawnych danych oryginalnego programu. Dobór profilu i czasu na podstawie
+samego RMT oraz pozostałe warianty formatu pozostają otwarte.
+
 ## Profile POKEY w odtwarzaczu SDL (2026-12-26)
 
 F8 przełącza profil bieżącego podutworu i uruchamia go od początku,

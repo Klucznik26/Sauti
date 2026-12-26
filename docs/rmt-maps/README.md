@@ -1,0 +1,34 @@
+# Mapy podutworów RMT v1 w Sauti
+
+Otwórz moduł RMT v1 w Sauti na Linuksie. Przeciągnij odpowiedni plik
+`.rmtmap` na główne okno SDL. Odtwarzacz przejdzie na początek pierwszego
+podutworu, zachowując pauzę lub zatrzymanie. PgUp i PgDn wybierają
+podutwór. F8 przełącza profil POKEY widoczny w tytule okna i uruchamia
+wybrany podutwór od początku. Ponowne otwarcie muzyki usuwa mapę.
+
+Każdy wiersz to jeden podutwór w kolejności odtwarzania. Na przykład
+`1600-2AFF:29:38640` oznacza adresy Atari od $1600 do $2AFF włącznie,
+linię sekwencji 29 (numeracja od zera) i czas 38 640 ms. Adresy mają
+po cztery cyfry szesnastkowe. Linia (0–255) i czas w ms są dziesiętne.
+Czas 0 pozostawia standardowy sposób obliczenia długości. Plik zawiera
+1–256 takich wierszy ASCII bez spacji, z końcami linii LF lub CRLF.
+
+Mapa wymaga pojedynczego segmentu v1 i zgodnej liczby kanałów. Sauti
+sprawdza składnię całego pliku, a zawartość wskazanego modułu przy
+wyborze wpisu. Jeśli wybór się nie powiedzie, poprzedni strumień pozostaje
+aktywny. Mapa nie zmienia pliku muzycznego. Sauti nie wyszukuje map
+automatycznie i nie sprawdza tożsamości utworu na podstawie nazwy.
+
+Poniższe przykłady odpowiadają dokładnie obrazom RMT z
+[manifestu SHA-256](../../tests/rmt_original_drivers.json). Adresy i czasy
+pochodzą z porównań z oryginalnymi programami SAP. Profil wybierz osobno.
+
+| Mapa | Podutwory | Profil użyty w porównaniu |
+| --- | ---: | --- |
+| [Crownland](Crownland.rmtmap) | 8 | staggered-41 |
+| [Dimos Quest Ingame](Dimos_Quest_Ingame.rmtmap) | 3 | staggered |
+| [Enigma part 2](Enigma_part_2.rmtmap) | 1 | staggered-40 |
+| [Time to Turn](Time_to_Turn.rmtmap) | 1 | staggered-40 |
+| [Koza Fighter](Koza_Fighter.rmtmap) | 1 | staggered |
+| [UnMEC Main](UnMEC_Main.rmtmap) | 1 | staggered |
+| [UnMEC Outro](UnMEC_Outro.rmtmap) | 1 | staggered |

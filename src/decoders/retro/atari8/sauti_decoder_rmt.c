@@ -18,7 +18,9 @@ typedef struct {
     size_t bytes;
     unsigned channels,selected,count,profile;
     char requested[4];
+    char range[10],line[4],duration[11];
     void *state;
+    SautiRmtSong songs[];
 } RmtPlayer;
 
 static void *MAKTABASAUTI_CALL allocate(void *user,size_t bytes) {
@@ -48,6 +50,11 @@ static void destroy(void *state) {
 }
 static const char *MAKTABASAUTI_CALL option(void *user,const char *key) {
     const RmtPlayer *player=user;
+    if (player->range[0]) {
+        if (!strcmp(key,"rmt.module_range")) return player->range;
+        if (!strcmp(key,"rmt.subsong.lines")) return player->line;
+        if (!strcmp(key,"rmt.duration_ms") && player->duration[0]) return player->duration;
+    }
     if (player->profile) {
         if (!strcmp(key,"rmt.write_timing")) return profiles[player->profile];
         if (!strcmp(key,"rmt.pokey_init")) return "skctl64";
@@ -62,10 +69,12 @@ static unsigned song_tag(const RmtPlayer *player,const char *key) {
         return 0;
     return (unsigned)strtoul(text,NULL,10);
 }
-static RmtPlayer *open_song(const uint8_t *data,size_t size,SautiPcmInfo *info,int index,unsigned profile) {
+static RmtPlayer *open_song(const uint8_t *data,size_t size,SautiPcmInfo *info,int index,unsigned profile,
+                            const SautiRmtSong *songs,unsigned count) {
     maktabasauti_stream_info_t stream={0};
     if (!info || !probe(data,size)) return NULL;
-    RmtPlayer *player=calloc(1,sizeof *player);
+    if (count>256 || (count && (!songs || index<0 || (unsigned)index>=count))) return NULL;
+    RmtPlayer *player=calloc(1,sizeof *player+count*sizeof *songs);
     if (!player) return NULL;
     player->profile=profile;
     player->data=data;
@@ -75,7 +84,16 @@ static RmtPlayer *open_song(const uint8_t *data,size_t size,SautiPcmInfo *info,i
     player->host.alloc=allocate;
     player->host.free=release;
     player->host.map=map_input;
-    if (index>=0) {
+    if (count) {
+        memcpy(player->songs,songs,count*sizeof *songs);
+        const SautiRmtSong *song=&songs[index];
+        snprintf(player->range,sizeof player->range,"%04X-%04X",(unsigned)song->first,(unsigned)song->last);
+        snprintf(player->line,sizeof player->line,"%u",(unsigned)song->line);
+        if (song->duration_ms)
+            snprintf(player->duration,sizeof player->duration,"%u",(unsigned)song->duration_ms);
+        /* Each entry has its own address range and a one-line SDK map. */
+        strcpy(player->requested,"0");
+    } else if (index>=0) {
         if (index>255) { free(player); return NULL; }
         snprintf(player->requested,sizeof player->requested,"%u",(unsigned)index);
     }
@@ -86,8 +104,8 @@ static RmtPlayer *open_song(const uint8_t *data,size_t size,SautiPcmInfo *info,i
         destroy(player);
         return NULL;
     }
-    player->selected=song_tag(player,"rmt.subsong.selected");
-    player->count=song_tag(player,"rmt.subsong.known_count");
+    player->selected=count ? (unsigned)index : song_tag(player,"rmt.subsong.selected");
+    player->count=count ? count : song_tag(player,"rmt.subsong.known_count");
     player->channels=stream.channels;
     info->channels=stream.channels;
     info->sample_rate=stream.sample_rate;
@@ -95,7 +113,7 @@ static RmtPlayer *open_song(const uint8_t *data,size_t size,SautiPcmInfo *info,i
     return player;
 }
 static void *open_module(const uint8_t *data,size_t size,SautiPcmInfo *info) {
-    return open_song(data,size,info,-1,0);
+    return open_song(data,size,info,-1,0,NULL,0);
 }
 unsigned sauti_rmt_subsongs(const SautiDecoder *decoder,unsigned *selected) {
     if (!decoder || decoder->ops!=&sauti_decoder_rmt_ops || !decoder->state) return 0;
@@ -109,14 +127,15 @@ const char *sauti_rmt_profile(const SautiDecoder *decoder) {
     return profiles[player->profile];
 }
 
-static int prepare(const SautiDecoder *decoder,int index,unsigned profile,SautiDecoder *out) {
+static int prepare(const SautiDecoder *decoder,int index,unsigned profile,
+                   const SautiRmtSong *songs,unsigned count,SautiDecoder *out) {
     if (!out || out==decoder) return 0;
     const RmtPlayer *player=decoder->state;
     SautiPcmInfo info={0};
-    RmtPlayer *next=open_song(player->data,player->bytes,&info,index,profile);
+    RmtPlayer *next=open_song(player->data,player->bytes,&info,index,profile,songs,count);
     if (!next) return 0;
     if (next->selected!=(index<0 ? player->selected : (unsigned)index) ||
-        next->count!=player->count || info.channels!=decoder->info.channels ||
+        next->count!=(count ? count : player->count) || info.channels!=decoder->info.channels ||
         info.sample_rate!=decoder->info.sample_rate) {
         destroy(next);
         return 0;
@@ -125,10 +144,17 @@ static int prepare(const SautiDecoder *decoder,int index,unsigned profile,SautiD
     return 1;
 }
 
+int sauti_rmt_prepare_map(const SautiDecoder *decoder,const SautiRmtSong *songs,
+                          unsigned count,unsigned selected,SautiDecoder *out) {
+    if (!sauti_rmt_profile(decoder) || !songs || selected>=count || count>256) return 0;
+    const RmtPlayer *player=decoder->state;
+    return prepare(decoder,(int)selected,player->profile,songs,count,out);
+}
+
 int sauti_rmt_prepare(const SautiDecoder *decoder,unsigned index,SautiDecoder *out) {
     if (index>=sauti_rmt_subsongs(decoder,NULL)) return 0;
     const RmtPlayer *player=decoder->state;
-    return prepare(decoder,(int)index,player->profile,out);
+    return prepare(decoder,(int)index,player->profile,player->songs,player->range[0]?player->count:0,out);
 }
 
 int sauti_rmt_prepare_next_profile(const SautiDecoder *decoder,SautiDecoder *out) {
@@ -138,7 +164,7 @@ int sauti_rmt_prepare_next_profile(const SautiDecoder *decoder,SautiDecoder *out
      * schedule is mono only. Preserve implicit selection for DEFSONG. */
     unsigned count=player->bytes>13 && player->data[13]==1 ? (player->channels==1 ? 4u : 3u) : 2u;
     int index=player->requested[0] ? (int)player->selected : -1;
-    return prepare(decoder,index,(player->profile+1)%count,out);
+    return prepare(decoder,index,(player->profile+1)%count,player->songs,player->range[0]?player->count:0,out);
 }
 static size_t read_frames(void *state,float *out,size_t count) {
     RmtPlayer *player=state;

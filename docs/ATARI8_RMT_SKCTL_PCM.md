@@ -315,6 +315,23 @@ python3 tests/probe_rmt_sap_pcm_sdk.py "$RMT_DIR" "$ASMA_DIR" build/sap-dispatch
   build/sap-pcm-sdk "$ASAP_SOURCE" "$RMT_POKEY_REFERENCE_DIR" build/sap-sdk-pcm.json
 ```
 
+## Adapter odtwarzacza z mapą
+
+Do kompilacji sondy powyżej dodaj `-DRMT_COMPARE_PLAYER`,
+`src/sauti_decoder.c`, `"$src/sauti_decoder_rmt.c"` i `build/sauti_rmt_pcm.o`
+(po `make build/sauti_rmt_pcm.o`). Użyj osobnej nazwy sondy i raportu,
+a do wywołania Pythona dodaj `--player`. Skrypt tworzy listę z granic
+modułów, kolejności wejść i czasów SAP. Sonda otwiera pełny obraz, ustawia
+mapę na pierwszym wpisie, przełącza profil i dopiero wtedy wybiera podutwór.
+SDK otwiera osobny strumień z listą linii dla danego zakresu.
+
+We wszystkich 16 przypadkach adapter zwrócił dla każdej próbki dokładnie
+S16 z SDK podzielone przez 32768. Sprawdzono także EOF oraz ponowny odczyt
+od ostatniej ramki, jednej trzeciej długości i początku. Wszystkie rekordy
+raportu, w tym skróty zdarzeń i błędy względem C012294, zgadzają się
+z wcześniejszą próbą SDK. Porównanie kończy się przed kolejką urządzenia SDL.
+Parser pliku .rmtmap przechodzi osobny test w `make test-rmt-player`.
+
 ## Powtórzenie
 
 Do skryptów przekazujemy raport wszystkich PLAY z opcjami `--stepper`

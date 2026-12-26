@@ -7,6 +7,54 @@
 
 extern const maktabasauti_codec_t maktabasauti_rmt_desc;
 
+#ifdef RMT_COMPARE_PLAYER
+#include "sauti_decoder_rmt.h"
+static SautiDecoder player;
+
+static bool open_player(const uint8_t *data,size_t size,unsigned chips,unsigned ms,
+                        const char *profile,int argc,char **argv)
+{
+    const SautiDecoderOps *ops[]={&sauti_decoder_rmt_ops};
+    SautiRmtSong list[256];
+    if (argc<2 || argc>257) return false;
+    unsigned count=(unsigned)argc-1,selected;
+    char extra;
+    if (sscanf(argv[0],"%u%c",&selected,&extra)!=1 || selected>=count) return false;
+    for (unsigned i=0;i<count;i++) {
+        unsigned a,b,line,duration;
+        if (sscanf(argv[i+1],"%4x-%4x:%3u:%6u%c",&a,&b,&line,&duration,&extra)!=4 ||
+            a>b || b>65535 || line>255 || !duration || duration>600000) return false;
+        list[i]=(SautiRmtSong){a,b,line,duration};
+    }
+    if (!sauti_legacy_decoder_open(&player,ops,1,data,size)) return false;
+    SautiDecoder next={0};
+    if (!sauti_rmt_prepare_map(&player,list,count,0,&next)) return false;
+    sauti_legacy_decoder_close(&player);
+    player=next;
+    for (unsigned i=0;strcmp(sauti_rmt_profile(&player),profile);i++) {
+        if (i>=3 || !sauti_rmt_prepare_next_profile(&player,&next)) return false;
+        sauti_legacy_decoder_close(&player);
+        player=next;
+    }
+    if (!sauti_rmt_prepare(&player,selected,&next)) return false;
+    sauti_legacy_decoder_close(&player);
+    player=next;
+    unsigned current;
+    return sauti_rmt_subsongs(&player,&current)==count && current==selected &&
+           !strcmp(sauti_rmt_profile(&player),profile) && player.info.channels==chips &&
+           player.info.sample_rate==48000 && player.info.total_frames==ms*48u;
+}
+
+static bool player_matches(const int16_t *pcm,size_t n,unsigned chips)
+{
+    float samples[514];
+    if (n>257 || sauti_legacy_decoder_read(&player,samples,n)!=n) return false;
+    for (size_t i=0;i<n*chips;i++)
+        if (samples[i]!=pcm[i]/32768.0f) return false;
+    return true;
+}
+#endif
+
 typedef struct {
     uint32_t clock;
     unsigned chip,reg,value;
@@ -67,6 +115,9 @@ static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned ms,unsigned 
                     if (n>257) n=257;
                     if (maktabasauti_decoder_read(d,pcm,n,MAKTABASAUTI_FORMAT_S16,&got)!=MAKTABASAUTI_OK || got!=n)
                         return false;
+#ifdef RMT_COMPARE_PLAYER
+                    if (!player_matches(pcm,n,chips)) return false;
+#endif
                     index=0;
                 }
                 actual=pcm+index++*chips;
@@ -80,6 +131,10 @@ static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned ms,unsigned 
     }
     if (ref.frames!=frames || before!=11*chips || !writes || index!=got ||
         maktabasauti_decoder_read(d,pcm,1,MAKTABASAUTI_FORMAT_S16,&got)!=MAKTABASAUTI_EOF || got) return false;
+#ifdef RMT_COMPARE_PLAYER
+    float tail[2];
+    if (sauti_legacy_decoder_read(&player,tail,1)) return false;
+#endif
     for (unsigned j=3;j--;) {
         uint64_t pos;
         size_t n=frames-target[j];
@@ -90,6 +145,9 @@ static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned ms,unsigned 
                    pos!=target[j]) return false;
         if (maktabasauti_decoder_read(d,pcm,n,MAKTABASAUTI_FORMAT_S16,&got)!=MAKTABASAUTI_OK || got!=n ||
             memcmp(pcm,saved[j],n*chips*sizeof(*pcm))) return false;
+#ifdef RMT_COMPARE_PLAYER
+        if (!sauti_legacy_decoder_seek(&player,target[j]) || !player_matches(pcm,n,chips)) return false;
+#endif
     }
     printf("%u %u %u\n",frames,before,writes);
     for (unsigned i=0;i<chips;i++) printf("%u %.9f\n",ref.peak[i],sqrt(ref.squares[i]/frames));
@@ -98,7 +156,12 @@ static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned ms,unsigned 
 
 int main(int argc,char **argv)
 {
-    if (argc!=9 || !*argv[3] || strlen(argv[3])>6 || strspn(argv[3],"0123456789")!=strlen(argv[3]) ||
+#ifdef RMT_COMPARE_PLAYER
+    if (argc<11) return 2;
+#else
+    if (argc!=9) return 2;
+#endif
+    if ( !*argv[3] || strlen(argv[3])>6 || strspn(argv[3],"0123456789")!=strlen(argv[3]) ||
         (strcmp(argv[4],"1") && strcmp(argv[4],"2"))) return 2;
     unsigned ms=(unsigned)strtoul(argv[3],NULL,10),chips=argv[4][0]-'0';
     if (!ms || ms>600000) return 2;
@@ -118,6 +181,9 @@ int main(int argc,char **argv)
     maktabasauti_open_params_t params={0};
     maktabasauti_stream_info_t info={0};
     bool ok=false;
+#ifdef RMT_COMPARE_PLAYER
+    if (!open_player(data,n,chips,ms,argv[8],argc-9,argv+9)) goto done;
+#endif
     if (maktabasauti_registry_create(NULL,&registry)!=MAKTABASAUTI_OK) goto done;
     if (maktabasauti_registry_add(registry,&maktabasauti_rmt_desc)!=MAKTABASAUTI_OK) goto done;
     params.struct_size=sizeof params; params.abi_version=MAKTABASAUTI_ABI_VERSION;
@@ -131,6 +197,9 @@ int main(int argc,char **argv)
     if (maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK && info.sample_rate==48000 &&
         info.channels==chips && info.total_frames==ms*48u) ok=compare(d,f,ms,chips);
 done:
+#ifdef RMT_COMPARE_PLAYER
+    sauti_legacy_decoder_close(&player);
+#endif
     if (d) maktabasauti_decoder_close(d);
     if (registry) maktabasauti_registry_destroy(registry);
     return fclose(f) || !ok;

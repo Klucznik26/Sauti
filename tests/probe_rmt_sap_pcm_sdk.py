@@ -53,6 +53,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ('corpus','asma','report','probe','asap','reference','output'):
         parser.add_argument(key,type=Path)
+    parser.add_argument('--player',action='store_true',help='require a probe built with RMT_COMPARE_PLAYER')
     args = parser.parse_args()
     here = Path(__file__).resolve().parent
     inputs = [args.report,args.probe,args.asap/'asap.c',args.asap/'asap.h',Path(__file__)]
@@ -69,6 +70,7 @@ def main():
     records = json.loads(args.report.read_bytes())['rows']
     cases = json.loads((here/'rmt_original_drivers.json').read_bytes())
     tasks = []
+    maps = {}
     for name,case in cases.items():
         path = args.asma/name
         packed = args.corpus/name.replace('/','__').replace('.sap','.rmt')
@@ -79,6 +81,8 @@ def main():
         entries = case['entries']
         parts = images(packed.read_bytes(),path.read_bytes(),entries)
         rate,times = durations(path.read_bytes(),len(entries))
+        maps[name] = [f'{addr:04X}-{addr+len(parts[addr])-7:04X}:{line}:{ms}'
+                      for (addr,line),ms in zip(entries,times)]
         for song,((base,line),ms) in enumerate(zip(entries,times)):
             r = records[len(tasks)]
             timing = TIMING.get(name,'staggered')
@@ -104,8 +108,9 @@ def main():
             if sha(trace)!=r['reference_sha256']:
                 raise ValueError('different SAP dispatch trace')
             convert(trace,events,chips,rate,ms,r['writes'])
+            extra = [str(r['song']),*maps[r['sap']]] if args.player else []
             log = subprocess.check_output([args.probe.resolve(),packed,events,str(ms),str(chips),
-                                           bounds,order,str(index),r['timing']],text=True,timeout=1200)
+                                           bounds,order,str(index),r['timing'],*extra],text=True,timeout=1200)
             pcm = scores(log,chips,ms,r['writes'])
             rows.append(dict(sap=r['sap'],song=r['song'],timing=r['timing'],frames=ms*48,
                              writes=r['writes'],init=chips*11,events=sha(events),pcm=pcm))
@@ -113,7 +118,7 @@ def main():
     if any(sha(Path(p))!=h for p,h in hashes.items()):
         raise ValueError('changed inputs')
     with args.output.open('x') as out:
-        json.dump(dict(inputs=hashes,rows=rows),out,indent=2)
+        json.dump(dict(inputs=hashes,rows=rows,player=args.player),out,indent=2)
     print('PASS',len(rows),'entries,',sum(x['frames'] for x in rows),'frames')
 
 

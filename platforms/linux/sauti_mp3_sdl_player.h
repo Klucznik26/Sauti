@@ -2,6 +2,7 @@
 #define SAUTI_MP3_SDL_PLAYER_H
 /* Linux SDL output adapter; MP3 decoding remains portable. */
 #include <stddef.h>
+#include "sauti_decoder_rmt.h"
 typedef struct SautiMp3SdlPlayer SautiMp3SdlPlayer;
 SautiMp3SdlPlayer *sauti_mp3_sdl_open(const char *path);
 void sauti_mp3_sdl_destroy(SautiMp3SdlPlayer *p);
@@ -20,4 +21,7 @@ unsigned sauti_mp3_sdl_subsongs(const SautiMp3SdlPlayer *p,unsigned *selected);
 const char *sauti_mp3_sdl_rmt_profile(const SautiMp3SdlPlayer *p);
 int sauti_mp3_sdl_next_rmt_profile(SautiMp3SdlPlayer *p);
 int sauti_mp3_sdl_select_subsong(SautiMp3SdlPlayer *p,unsigned index);
+int sauti_mp3_sdl_set_rmt_map(SautiMp3SdlPlayer *p,const SautiRmtSong *songs,
+                              unsigned count,unsigned selected);
+int sauti_mp3_sdl_load_rmt_map(SautiMp3SdlPlayer *p,const char *path);
 #endif

@@ -6,6 +6,17 @@ extern const SautiDecoderOps sauti_decoder_rmt_ops;
  * prepare opens a separate decoder borrowing the same immutable module. */
 unsigned sauti_rmt_subsongs(const SautiDecoder *decoder,unsigned *selected);
 int sauti_rmt_prepare(const SautiDecoder *decoder,unsigned index,SautiDecoder *out);
+/* Optional external v1 song order. Addresses are inclusive Atari addresses.
+ * The decoder copies the list (1..256 entries). A zero duration keeps the
+ * normal duration policy. Entries are opened on selection, so an invalid
+ * target leaves the current stream intact. The audio layout must match. */
+typedef struct {
+    uint16_t first,last;
+    uint8_t line;
+    uint32_t duration_ms;
+} SautiRmtSong;
+int sauti_rmt_prepare_map(const SautiDecoder *decoder,const SautiRmtSong *songs,
+                          unsigned count,unsigned selected,SautiDecoder *out);
 /* Stable display label, NULL outside RMT. A profile change prepares
  * a fresh stream at the beginning of the same subsong. */
 const char *sauti_rmt_profile(const SautiDecoder *decoder);

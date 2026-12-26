@@ -26,6 +26,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <limits.h>
 #include <string.h>
 
@@ -289,6 +292,11 @@ void sauti_mp3_sdl_pump(SautiMp3SdlPlayer *p){
     const uint64_t limit=(uint64_t)p->decoder.info.sample_rate*
                          (p->seek_mutex?2u:1u)/ (p->seek_mutex?1u:2u);
     float pcm[4096];
+    /* A slow RMT renderer can fall behind a running audio device. Yield
+     * to the UI after a block once the time slice expires, even when the
+     * queue never reaches its target. The next pump resumes filling it. */
+    const int rmt=p->decoder.ops==&sauti_decoder_rmt_ops;
+    Uint32 start=rmt?SDL_GetTicks():0;
     while(queued_frames(p)<limit){
         size_t frames=sauti_legacy_decoder_read(&p->decoder,pcm,
                                          4096/p->decoder.info.channels);
@@ -317,6 +325,7 @@ void sauti_mp3_sdl_pump(SautiMp3SdlPlayer *p){
             break;
         }
         p->submitted+=frames;
+        if(rmt && SDL_GetTicks()-start>=16)break;
     }
     if(p->ended && queued_frames(p)==0){
         p->active=0;
@@ -442,14 +451,8 @@ unsigned sauti_mp3_sdl_subsongs(const SautiMp3SdlPlayer *p,unsigned *selected){
 const char *sauti_mp3_sdl_rmt_profile(const SautiMp3SdlPlayer *p){
     return p?sauti_rmt_profile(&p->decoder):NULL;
 }
-static int change_rmt_stream(SautiMp3SdlPlayer *p,unsigned index,int change_profile){
-    SautiDecoder next={0};
-    /* Prepare from immutable module bytes. Failed opens leave pending seeks
-     * and queued audio intact. Join before releasing the old stream. */
-    if(!p)return 0;
-    if(change_profile){
-        if(!sauti_rmt_prepare_next_profile(&p->decoder,&next))return 0;
-    }else if(!sauti_rmt_prepare(&p->decoder,index,&next))return 0;
+static int install_rmt_stream(SautiMp3SdlPlayer *p,SautiDecoder next){
+    /* Preparation succeeded. Join before releasing the old stream. */
     decoder_seek_join(p);
     SDL_ClearQueuedAudio(p->device);
     sauti_legacy_decoder_close(&p->decoder);
@@ -461,8 +464,72 @@ static int change_rmt_stream(SautiMp3SdlPlayer *p,unsigned index,int change_prof
 }
 
 int sauti_mp3_sdl_select_subsong(SautiMp3SdlPlayer *p,unsigned index){
-    return change_rmt_stream(p,index,0);
+    SautiDecoder next={0};
+    return p && sauti_rmt_prepare(&p->decoder,index,&next) && install_rmt_stream(p,next);
 }
 int sauti_mp3_sdl_next_rmt_profile(SautiMp3SdlPlayer *p){
-    return change_rmt_stream(p,0,1);
+    SautiDecoder next={0};
+    return p && sauti_rmt_prepare_next_profile(&p->decoder,&next) && install_rmt_stream(p,next);
+}
+int sauti_mp3_sdl_set_rmt_map(SautiMp3SdlPlayer *p,const SautiRmtSong *songs,
+                              unsigned count,unsigned selected){
+    SautiDecoder next={0};
+    return p && sauti_rmt_prepare_map(&p->decoder,songs,count,selected,&next) &&
+           install_rmt_stream(p,next);
+}
+
+/* Explicitly dropped v1 map. Never search the music directory or guess
+ * boundaries from strings inside a module. One AAAA-BBBB:line:ms per row. */
+static int map_number(const char **cursor,unsigned base,unsigned digits,unsigned limit,
+                      unsigned *value){
+    const char *s=*cursor;
+    unsigned n=0,v=0;
+    while(n<digits){
+        unsigned c=(unsigned char)s[n];
+        if(c>='0' && c<='9')c-='0';
+        else if(c>='A' && c<='F')c=c-'A'+10;
+        else if(c>='a' && c<='f')c=c-'a'+10;
+        else break;
+        if(c>=base || v>(limit-c)/base)return 0;
+        v=v*base+c;
+        n++;
+    }
+    if(!n || (base==16 && n!=digits))return 0;
+    *cursor=s+n;
+    *value=v;
+    return 1;
+}
+
+int sauti_mp3_sdl_load_rmt_map(SautiMp3SdlPlayer *p,const char *path){
+    if(!path || !sauti_mp3_sdl_rmt_profile(p))return 0;
+    int fd=open(path,O_RDONLY|O_NONBLOCK|O_NOCTTY);
+    if(fd<0)return 0;
+    struct stat st;
+    char data[256*26+1];
+    size_t used=0;
+    if(fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_size<=0 ||
+       (uint64_t)st.st_size>=sizeof data){close(fd);return 0;}
+    while(used<sizeof data){
+        ssize_t got=read(fd,data+used,sizeof data-used);
+        if(got<0){close(fd);return 0;}
+        if(!got)break;
+        used+=(size_t)got;
+    }
+    close(fd);
+    if(used!=(size_t)st.st_size || memchr(data,0,used))return 0;
+    data[used]=0;
+    SautiRmtSong songs[256];
+    unsigned count=0;
+    const char *s=data;
+    while(*s){
+        unsigned a,b,line,ms;
+        if(count==256 || !map_number(&s,16,4,65535,&a) || *s++!='-' ||
+           !map_number(&s,16,4,65535,&b) || a>b || b-a<15 || *s++!=':' ||
+           !map_number(&s,10,3,255,&line) || *s++!=':' ||
+           !map_number(&s,10,10,UINT32_MAX,&ms))return 0;
+        if(*s=='\r' && s[1]=='\n')s++;
+        if(*s && *s++!='\n')return 0;
+        songs[count++]=(SautiRmtSong){a,b,line,ms};
+    }
+    return sauti_mp3_sdl_set_rmt_map(p,songs,count,0);
 }

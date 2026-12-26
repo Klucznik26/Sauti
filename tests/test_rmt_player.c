@@ -232,6 +232,41 @@ static void subsongs(bool stereo) {
     assert(!strcmp(sauti_mp3_sdl_rmt_profile(p),"staggered-40"));
     sauti_mp3_sdl_stop(p);
     assert(sauti_mp3_sdl_select_subsong(p,1) && !sauti_mp3_sdl_playing(p));
+    uint16_t base=bytes[2]+256u*bytes[3],end=bytes[4]+256u*bytes[5];
+    SautiRmtSong map[]={{base,end,2,123},{base,end,0,0},{base,end,255,42}};
+    assert(!sauti_mp3_sdl_set_rmt_map(p,NULL,1,0));
+    assert(!sauti_mp3_sdl_set_rmt_map(p,map,257,0));
+    assert(!sauti_mp3_sdl_set_rmt_map(p,map,3,3));
+    assert(!sauti_mp3_sdl_set_rmt_map(p,map,3,2));
+    assert(sauti_mp3_sdl_duration(p)==second);
+    assert(sauti_mp3_sdl_set_rmt_map(p,map,3,0));
+    memset(map,0,sizeof map);
+    assert(sauti_mp3_sdl_duration(p)==0.123);
+    assert(sauti_mp3_sdl_subsongs(p,&selected)==3 && selected==0);
+    assert(!sauti_mp3_sdl_select_subsong(p,2));
+    assert(sauti_mp3_sdl_duration(p)==0.123);
+    assert(sauti_mp3_sdl_next_rmt_profile(p));
+    assert(sauti_mp3_sdl_duration(p)==0.123);
+    assert(sauti_mp3_sdl_select_subsong(p,1));
+    assert(sauti_mp3_sdl_duration(p)==first);
+    assert(sauti_mp3_sdl_select_subsong(p,0));
+    assert(sauti_mp3_sdl_duration(p)==0.123);
+    char file[]="/tmp/sauti-rmt-map-XXXXXX";
+    fd=mkstemp(file);
+    assert(fd>=0);
+    close(fd);
+    const char *bad[]={"-1","","0:2","1x","4294967296","12\r","123\n\n"};
+    for(unsigned i=0;i<sizeof bad/sizeof *bad;i++){
+        f=fopen(file,"wb");
+        assert(f && fprintf(f,"%04X-%04X:2:50\n%04X-%04X:0:%s",base,end,base,end,bad[i])>0);
+        assert(!fclose(f) && !sauti_mp3_sdl_load_rmt_map(p,file));
+        assert(sauti_mp3_sdl_duration(p)==0.123);
+    }
+    f=fopen(file,"wb");
+    assert(f && fprintf(f,"%04X-%04X:2:50\r\n%04x-%04x:0:91",base,end,base,end)>0);
+    assert(!fclose(f) && sauti_mp3_sdl_load_rmt_map(p,file));
+    assert(!unlink(file) && sauti_mp3_sdl_duration(p)==0.050);
+    assert(sauti_mp3_sdl_select_subsong(p,1) && sauti_mp3_sdl_duration(p)==0.091);
     sauti_mp3_sdl_destroy(p);
     printf("PASS RMT%u subsong selection, duration, full PCM and SDL transport\n",width);
 }
