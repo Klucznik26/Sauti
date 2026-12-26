@@ -67,7 +67,7 @@ def compare(reference, native):
     return dict(writes=writes, different=different, first=first)
 
 
-def check(root, path, entry, probe, reference=None, timing="staggered", *, frames=None, ntsc=False, mapped=False):
+def check(root, path, entry, probe, reference=None, timing="staggered", *, frames=None, ntsc=False, mapped=False, reference_clock=False):
     song, ms = entry['song'], entry['duration_ms']
     line, rate = entry['start_line'], entry['scanlines_per_row']
     period, scale = (3579545, 2) if ntsc else (1773447, 1)
@@ -80,10 +80,14 @@ def check(root, path, entry, probe, reference=None, timing="staggered", *, frame
         cycles = (frames*period+48000*scale-1)//(48000*scale)
     trace, native = root/'dispatch.tsv', root/'native.txt'
     region = ['--ntsc'] if ntsc else []
-    external = [f'--line={line}'] if mapped else []
+    # A SAP header supplies its own clock. Forcing NTSC on top of it
+    # also resets the player period, losing its explicit FASTPLAY.
+    external = [] if reference_clock else region.copy()
+    if mapped:
+        external.append(f'--line={line}')
     for mode in ('plain', 'hooked'):
         subprocess.run([root/mode, reference or path, str(song), str(ms), root/(mode+'.pcm'),
-                        trace if mode == 'hooked' else '-', *region, *external], check=True, timeout=300)
+                        trace if mode == 'hooked' else '-', *external], check=True, timeout=300)
     size = ms*48*2*{b'RMT4': 1, b'RMT8': 2}[path.read_bytes()[6:10]]
     if (root/'plain.pcm').stat().st_size != size or not filecmp.cmp(root/'plain.pcm', root/'hooked.pcm', shallow=False):
         raise ValueError('capture changed reference PCM')

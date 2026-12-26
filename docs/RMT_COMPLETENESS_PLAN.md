@@ -12,6 +12,17 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## FASTPLAY w RMT v2 (2026-12-26)
+
+[Porównanie zegarów i PCM](ATARI8_RMT_V2_SONG_MAP.md#fastplay-i-prędkość-silnika)
+obejmuje teraz 240 pełnych przedziałów TIME. W 192 nowych przypadkach
+silników 1–4 użyto jawnych okresów 112, 131, 104 i 78 linii. Łącznie
+53 784 zapisy PLAY zgodziły się co do taktu, adresu i wartości. Maksymalny
+błąd na 1 386 240 ramkach wyniósł 1 S16. Model zewnętrzny wykrył wszystkie
+192 przesunięcia okresu o linię. Cztery odrzucenia surowych wzorców przez
+analizator ASAP opisano osobno. Weryfikacja FASTPLAY używa sterownika
+w tymczasowym SAP i nie potwierdza niezależnego odczytu RMX1.
+
 ## Porównanie PCM i taktów PLAY dla v2 (2026-12-26)
 
 [Macierz 48 przedziałów TIME](ATARI8_RMT_V2_SONG_MAP.md#zegary-zapisów-i-niezależne-pcm-dla-map-v2-2026-12-26)

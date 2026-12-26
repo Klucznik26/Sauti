@@ -448,6 +448,43 @@ ASan i UBSan obejmują kod C w obu kompilacjach. Ponowienie z LSan
 dało identyczne raporty bez wykrytych wycieków. Zewnętrzne źródła
 pozostają lokalnymi zależnościami testowymi.
 
+### FASTPLAY i prędkość silnika
+
+Do 48 przypadków bez FASTPLAY dodano cztery warianty po 48 przedziałów
+TIME. Każdy obejmuje obie kolejności map, trzy utwory, obie struktury
+pętli, oba zegary i oba układy kanałów. Podane okresy mają pierwszeństwo
+przed dzieleniem ramki obrazu przez prędkość silnika. Test sprawdza
+dokładnie 114 taktów na linię, także gdy okres nie dzieli ramki obrazu.
+
+| Silnik | FASTPLAY w liniach | Zgodne zapisy PLAY | Ramki PCM | Maks. błąd S16 | Maks. RMS kanału |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 112 | 11 340 | 277 248 | 1 | 0,338917 |
+| 2 | 131 | 9 612 | 277 248 | 1 | 0,351957 |
+| 3 | 104 | 12 096 | 277 248 | 1 | 0,352756 |
+| 4 | 78 | 15 984 | 277 248 | 1 | 0,347670 |
+
+Analizator surowego RMT w przypiętej wersji ASAP odrzucił krótkie wzorce
+z trzema prywatnymi pętlami dla silników 3 i 4 w mono i stereo. Te cztery
+odrzucenia dotyczą otwarcia surowego v1. Dla całej grupy FASTPLAY skrypt
+eksportuje lokalnie dwa tymczasowe pliki SAP z podstawowego wzorca
+o prędkości 1. Sprawdza zgodność segmentu muzyki przed jego podmianą
+i zachowuje sterownik z trzema wejściami 0, 2 i 4. Nagłówek SAP podaje
+FASTPLAY i standard obrazu. Ponowne wymuszenie NTSC po otwarciu zmieniało
+okres sterownika, więc ten wariant korzysta wyłącznie z nagłówka SAP.
+Sauti odczytuje własny okres z RMX1. Rejestry i PCM porównujemy według
+tych samych zasad co dla podstawowych 48 przypadków.
+
+W pierwszej próbie z niską nutą opóźnienie zmiany głośności nie zawsze
+zmieniało próbki ponad próg błędu. W grupie FASTPLAY użyto nut 42, 49, 56
+i dwóch różnych poziomów obwiedni. Dodatkowa kontrola wydłuża okres
+w RMX1 o jedną linię przy niezmienionym wzorcu SAP. Wszystkie 192 takie
+podmiany wykryto w PCM. Osobno sprawdzono 240 błędnych linii startowych.
+Raporty C i NASM z ASan, UBSan i LSan zawierały identyczne wyniki.
+Raport zawiera pierwszą rozbieżną próbkę każdej kontroli oraz skróty
+modułu, wejścia sterownika i śladu. Wyniki obejmują krótkie wzorce
+o określonym TIME. Nie wyznaczają minimalnego bezpiecznego okresu PLAY
+dla dowolnego kodu 6502.
+
 ### Powtórzenie
 
 Ustaw `ASAP_SOURCE` na katalog z przypiętymi asap.c i asap.h,
