@@ -29,6 +29,12 @@ def main():
             boundary = 'B 35568 0 78\n'
             good = text+boundary
             check(good,True,0)
+            for cycle in (29867,29868,29869,35568):
+                rows = [line.split() for line in (text+f'B {cycle} 0 262').splitlines()]
+                if verify(rows,chips,262,ntsc=True)!=(cycle==29868):
+                    raise AssertionError('wrong NTSC INIT boundary')
+                if verify(rows,chips,262)!=(cycle==35568):
+                    raise AssertionError('FASTPLAY must not select the clock')
             check(text,False,2)
             check(good.replace('35568','35567'),False,1)
             check(good.replace('0 78','0 156'),False,0)
@@ -37,7 +43,7 @@ def main():
             check(good.replace(reg+' 00',reg+' 01'),False,1)
             check(good.replace('100 D208','999 D208'),False,2)
             check(good.split('\n',1)[1],False,1)
-    print('PASS 16 PAL INIT controls: full core, count, value, order, FASTPLAY and boundary')
+    print('PASS PAL/NTSC INIT controls: full core, count, value, order, FASTPLAY and boundary')
 
 
 if __name__=='__main__':

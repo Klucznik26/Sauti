@@ -14,26 +14,27 @@ from probe_rmt_original_drivers import durations, images
 from probe_rmt_sap_dispatch import TIMING
 
 
-def convert(trace, output, chips, rate, ms, count, *, frames=None):
+def convert(trace, output, chips, rate, ms, count, *, frames=None, ntsc=False):
     if frames is None:
         frames = ms*48
     if not 0 < frames <= ms*48:
         raise ValueError('invalid comparison length')
-    cycles = (frames*1773447+47999)//48000
+    init = 114*(262 if ntsc else 312)
+    cycles = (frames*3579545+95999)//96000 if ntsc else (frames*1773447+47999)//48000
     prefix = []
     with trace.open() as f:
         for line in f:
             prefix.append(line.split())
             if prefix[-1][0]=='B':
                 break
-    if not verify(prefix,chips,rate):
+    if not verify(prefix,chips,rate,ntsc=ntsc):
         raise ValueError('unsupported INIT')
     with trace.open() as f, output.open('wb') as out:
         for row in prefix[:-1]:
             out.write(struct.pack('<IHB',int(row[3]),int(row[4],16),int(row[5],16)))
         writes = 0
         for t,addr,value in dispatch(f,cycles,rate,ms*96*chips):
-            out.write(struct.pack('<IHB',35568+t,addr,value))
+            out.write(struct.pack('<IHB',init+t,addr,value))
             writes += 1
         if not writes or writes!=count:
             raise ValueError('wrong PLAY write count')

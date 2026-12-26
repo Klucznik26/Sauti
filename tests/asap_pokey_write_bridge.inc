@@ -2,7 +2,15 @@
  * Observation hooks do not replace the CPU, scheduler or POKEY renderer. */
 int main(int argc, char **argv)
 {
-    if (argc != 6 || !*argv[2] || !*argv[3]) return 2;
+    long line = -1;
+    if (argc >= 7 && !strncmp(argv[argc-1], "--line=", 7)) {
+        char *tail;
+        const char *value = argv[--argc]+7;
+        line = strtol(value, &tail, 10);
+        if (!*value || *tail || line < 0 || line > 255) return 2;
+    }
+    int ntsc = argc == 7 && !strcmp(argv[6], "--ntsc");
+    if ((!ntsc && argc != 6) || !*argv[2] || !*argv[3]) return 2;
     char *end;
     long song = strtol(argv[2], &end, 10);
     if (*end || song < 0 || song > 255) return 2;
@@ -29,6 +37,12 @@ int main(int argc, char **argv)
         free(data); ASAP_Delete(asap); return 1;
     }
     free(data);
+    if (ntsc) ASAPInfo_SetNtsc(&asap->moduleInfo, true);
+    /* Only the test's explicit external map can supply a missing entry. */
+    if (line >= 0) {
+        if (song != 0 || asap->moduleInfo.songs < 1) { ASAP_Delete(asap); return 2; }
+        asap->moduleInfo.songPos[0] = (uint8_t)line;
+    }
     FILE *raw = fopen(argv[4], "wb");
     if (!raw) { ASAP_Delete(asap); return 2; }
     if (strcmp(argv[5], "-")) {

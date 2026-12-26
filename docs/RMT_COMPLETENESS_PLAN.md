@@ -12,6 +12,16 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Porównanie PCM i taktów PLAY dla v2 (2026-12-26)
+
+[Macierz 48 przedziałów TIME](ATARI8_RMT_V2_SONG_MAP.md#zegary-zapisów-i-niezależne-pcm-dla-map-v2-2026-12-26)
+obejmuje zwykłą i współdzieloną pętlę w obu zegarach i układach kanałów.
+Zgodne 4 752 zapisy PLAY, 277 248 ramek PCM, maksymalny błąd 1 S16.
+Wszystkie 48 podmian linii wykryto. Wyniki C i NASM są identyczne.
+SDK i adapter czytają RMX1, a zewnętrzny C012294 otrzymuje zapisy ASAP
+z równoważnego segmentu v1. Nadal brakuje niezależnego odtwarzacza
+czytającego v2 bezpośrednio i weryfikacji na rzeczywistych eksportach.
+
 ## Jawna mapa v2 w odtwarzaczu (2026-12-26)
 
 Adapter przekazuje SDK całą mapę linii v2, zachowując indeksy RMX1 TIME.
@@ -29,8 +39,7 @@ dekodera, odrzucenie dwóch wpisów i wybór trzeciego z poprawnej mapy.
 W v2 sprawdzono wskazówkę w tytule, błędną mapę, ponowienie przez Xdnd,
 PgDn, F8, odtwarzanie i ponowne otwarcie. Test SDL z wyjściem dummy
 sprawdza też ponowienie po podmianie pliku na dysku dla mono i stereo,
-PAL i NTSC. Dane v2 są syntetyczne. Nadal brakuje niezależnego wzorca
-brzmienia v2 i obsługi rozszerzeń PLR/TUN.
+PAL i NTSC. Dane v2 są syntetyczne. Obsługa rozszerzeń PLR/TUN pozostaje otwarta.
 
 ## Mapy v0 i v1 oraz wszystkie linie historycznych modułów v0 (2026-12-26)
 

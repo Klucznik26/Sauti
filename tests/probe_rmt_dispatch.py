@@ -67,27 +67,30 @@ def compare(reference, native):
     return dict(writes=writes, different=different, first=first)
 
 
-def check(root, path, entry, probe, reference=None, timing="staggered", *, frames=None):
+def check(root, path, entry, probe, reference=None, timing="staggered", *, frames=None, ntsc=False, mapped=False):
     song, ms = entry['song'], entry['duration_ms']
     line, rate = entry['start_line'], entry['scanlines_per_row']
-    cycles = (ms*1773447+999)//1000
+    period, scale = (3579545, 2) if ntsc else (1773447, 1)
+    cycles = (ms*period+1000*scale-1)//(1000*scale)
     if not 1 <= ms <= 600000 or entry['status'] != 'pass' or (cycles-1)//(114*rate)+1 != entry['requested_rows']:
         raise ValueError('invalid PLAY duration')
     if frames is not None:
         if not 0 < frames <= ms*48:
             raise ValueError('bad PCM length')
-        cycles = (frames*1773447+47999)//48000
+        cycles = (frames*period+48000*scale-1)//(48000*scale)
     trace, native = root/'dispatch.tsv', root/'native.txt'
+    region = ['--ntsc'] if ntsc else []
+    external = [f'--line={line}'] if mapped else []
     for mode in ('plain', 'hooked'):
         subprocess.run([root/mode, reference or path, str(song), str(ms), root/(mode+'.pcm'),
-                        trace if mode == 'hooked' else '-'], check=True, timeout=300)
+                        trace if mode == 'hooked' else '-', *region, *external], check=True, timeout=300)
     size = ms*48*2*{b'RMT4': 1, b'RMT8': 2}[path.read_bytes()[6:10]]
     if (root/'plain.pcm').stat().st_size != size or not filecmp.cmp(root/'plain.pcm', root/'hooked.pcm', shallow=False):
         raise ValueError('capture changed reference PCM')
     flag = {'staggered':'--timed-writes', 'staggered-40':'--timed-writes-40',
             'staggered-41':'--timed-writes-41'}[timing]
     with native.open('w') as stream:
-        subprocess.run([probe, path, str(cycles), '--cycles', flag, f'--start-line={line}'],
+        subprocess.run([probe, path, str(cycles), '--cycles', flag, f'--start-line={line}', *region],
                        stdout=stream, check=True, timeout=900)
     with trace.open() as ref, native.open() as actual:
         result = compare(dispatch(ref, cycles, rate, size),

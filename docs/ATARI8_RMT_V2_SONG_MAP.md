@@ -403,3 +403,62 @@ przy otwarciu odrzucana. Biblioteka bez zmian.
 
 To jest odmowa klasyfikacji ciszy przy 256 wierszach na tym wzorcu, nie
 odbiór analogowego PCM ani PLR/TUN.
+
+## Zegary zapisów i niezależne PCM dla map v2 (2026-12-26)
+
+Własne wzorce z `tests/rmt_v2_song_fixture.h` mają trzy nuty i trzy
+deklaracje TIME (37, 101, 223 ms). Pierwszy ma trzy prywatne pętle.
+W drugim pierwszy wzorzec przechodzi do drugiej pętli, więc automatyczne
+wykrywanie nie wystarcza do ustalenia trzech wejść. Dla każdego wariantu
+sprawdzono linie 0,2,4 i 4,0,2, wszystkie trzy indeksy, mono i stereo
+oraz PAL i NTSC. Każdy pomiar obejmuje cały przedział TIME w 48 kHz.
+
+### Wzorzec i wyrównanie
+
+ASAP dostaje pierwszy segment z wersją zmienioną z 2 na 1. Dla trzech
+prywatnych pętli wybiera utwór po indeksie w kolejności strukturalnej.
+Dla współdzielonej pętli narzędzie testowe przekazuje mu linię z mapy
+przez pierwszą pozycję songPos. Wariant NTSC wymusza zegar przez
+ASAPInfo_SetNtsc. Przebiegi z obserwacją zapisów i bez niej muszą dać
+identyczne bajty PCM ASAP. ASAP nie interpretuje RMX1 w tym teście.
+
+Sauti otrzymuje pełny obraz v2. Porównanie PLAY obejmuje kolejność, takt,
+adres i wartość każdego zapisu od końca INIT do końca TIME, z wyłączeniem
+prawej granicy. Sonda rejestrów dostaje linię i zegar jawnie. Publiczne API
+MaktabaSauti i adapter odtwarzacza wybierają czas i zegar z metadanych,
+z zerowymi czasami w mapie adaptera. Oba używają `staggered`, `skctl64`
+i `init_frame=on`. Po impulsie SKCTL przyjmujemy jedną ramkę INIT,
+35 568 taktów PAL lub 29 868 NTSC. Zewnętrzny C012294 dostaje zapisy
+INIT i PLAY z ASAP. Próbki liczy osobny filtr z
+[ustaloną tolerancją 7 jednostek S16](ATARI8_RMT_SKCTL_PCM.md).
+Granice próbek NTSC zachowują 3 579 545 / 2 Hz. Brak dopasowania fazy
+lub głośności do wyniku.
+
+| Zegar | Przedziały | Zgodne zapisy PLAY | Ramki PCM | Maks. błąd S16 | Maks. RMS kanału |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| PAL | 24 | 2 160 | 138 624 | 1 | 0,379663 |
+| NTSC | 24 | 2 592 | 138 624 | 1 | 0,357513 |
+
+Sprawdzono dokładne przejście S16 do float, EOF oraz ponowny odczyt
+od ostatniej ramki, jednej trzeciej i początku. W 48 kontrolach
+zmieniono linię jednocześnie w obu ścieżkach Sauti, pozostawiając
+oryginalne TIME i wzorzec. Model zewnętrzny wykrył wszystkie podmiany.
+Wersje C i NASM zwróciły identyczne rekordy, włącznie z wynikami kontroli.
+ASan i UBSan obejmują kod C w obu kompilacjach. Ponowienie z LSan
+dało identyczne raporty bez wykrytych wycieków. Zewnętrzne źródła
+pozostają lokalnymi zależnościami testowymi.
+
+### Powtórzenie
+
+Ustaw `ASAP_SOURCE` na katalog z przypiętymi asap.c i asap.h,
+a `RMT_POKEY_REFERENCE_DIR` na katalog z c012294.c i c012294.h według
+[manifestu](../tests/atari8_pokey_reference_sources.json). Wskaż nowy
+katalog wyników. Poza środowiskiem ptrace można włączyć kontrolę wycieków.
+
+```bash
+ASAN_OPTIONS=detect_leaks=1 bash tests/run_rmt_v2_pcm.sh build/rmt-v2-pcm
+```
+
+Porównanie dotyczy semantyki muzycznej zgodnej z v1 na syntetycznych
+przykładach v2. Nie potwierdza interpretacji RMX1 przez niezależny
+odtwarzacz v2, autorskich linii wejścia, fizycznej fazy sprzętu, PLR ani TUN.

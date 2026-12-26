@@ -23,14 +23,18 @@ static bool open_player(const uint8_t *data,size_t size,unsigned chips,unsigned 
     for (unsigned i=0;i<count;i++) {
         unsigned a,b,line,duration;
         if (sscanf(argv[i+1],"%4x-%4x:%3u:%6u%c",&a,&b,&line,&duration,&extra)!=4 ||
-            a>b || b>65535 || line>255 || !duration || duration>600000) return false;
+            a>b || b>65535 || line>255 || (!duration && data[13]!=2) || duration>600000) return false;
         list[i]=(SautiRmtSong){a,b,line,duration};
     }
-    if (!sauti_legacy_decoder_open(&player,ops,1,data,size)) return false;
     SautiDecoder next={0};
-    if (!sauti_rmt_prepare_map(&player,list,count,0,&next)) return false;
-    sauti_legacy_decoder_close(&player);
-    player=next;
+    if (data[13]==2) {
+        if (!sauti_rmt_open_map(data,size,list,count,0,&player)) return false;
+    } else {
+        if (!sauti_legacy_decoder_open(&player,ops,1,data,size)) return false;
+        if (!sauti_rmt_prepare_map(&player,list,count,0,&next)) return false;
+        sauti_legacy_decoder_close(&player);
+        player=next;
+    }
     for (unsigned i=0;strcmp(sauti_rmt_profile(&player),profile);i++) {
         if (i>=3 || !sauti_rmt_prepare_next_profile(&player,&next)) return false;
         sauti_legacy_decoder_close(&player);
@@ -76,17 +80,18 @@ static bool next_event(FILE *f,Event *e,unsigned chips,uint32_t end)
     return e->reg<=8 || e->reg==15;
 }
 
-static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned frames,unsigned chips)
+static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned frames,unsigned chips,bool ntsc)
 {
-    const uint32_t init=35568;
-    const uint32_t end=init+(uint32_t)(((uint64_t)frames*1773447+47999)/48000);
+    const uint32_t init=114u*(ntsc?262u:312u);
+    const uint32_t period=ntsc?3579545u:1773447u,step=ntsc?96000u:48000u;
+    const uint32_t end=init+(uint32_t)(((uint64_t)frames*period+step-1)/step);
     const uint32_t target[]={0,frames/3,frames-1};
     int16_t saved[3][146]={{0}},pcm[514];
     ad_pokey p[2];
     RmtReferencePcm ref;
-    reference_pcm_init(&ref,chips,48000,false);
+    reference_pcm_init(&ref,chips,48000,ntsc);
     for (unsigned i=0;i<chips;++i) {
-        ad_pokey_init(&p[i],1773447,48000);
+        ad_pokey_init(&p[i],ntsc?1789773:1773447,48000);
         ad_pokey_write(&p[i],15,3);
         ad_pokey_write(&p[i],15,0);
         ad_pokey_advance(&p[i],64);
@@ -104,11 +109,11 @@ static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned frames,unsig
         }
         if (t>=init) {
             int32_t level[2]={p[0].audio_level,chips==2?p[1].audio_level:0};
-            phase+=48000;
-            bool ready=phase>=1773447;
+            phase+=step;
+            bool ready=phase>=period;
             const int16_t *actual=NULL;
             if (ready) {
-                phase-=1773447;
+                phase-=period;
                 if (ref.frames>=frames) return false;
                 if (index==got) {
                     size_t n=frames-ref.frames;
@@ -178,14 +183,19 @@ int main(int argc,char **argv)
     bool valid=!ferror(f) && n>=22 && n<sizeof data;
     if (fclose(f) || !valid) return 2;
     if (legacy && data[13]!=0) return 2;
+    /* v2 must derive its length and region from metadata. The independent
+     * reference clock is specified by the caller, never read from the SDK. */
+    bool v2=data[13]==2;
+    bool ntsc=v2 && !strcmp(argv[8],"ntsc-staggered");
+    const char *timing=legacy || ntsc ? "staggered" : argv[8];
     f=fopen(argv[2],"rb");
     if (!f) return 2;
     /* Historical exports have no TIME. Require the exact SDK length,
      * without rounding to milliseconds or imposing a duration override. */
     const maktabasauti_option_t opts[]={{"sample_rate","48000"},
         {"rmt.pokey_init","skctl64"},{"rmt.init_frame","on"},
-        {"rmt.write_timing",legacy?"staggered":argv[8]},
-        {legacy?"rmt.reported_limit":"rmt.duration_ms",legacy?"on":argv[3]},
+        {"rmt.write_timing",timing},
+        {legacy || v2?"rmt.reported_limit":"rmt.duration_ms",legacy || v2?"on":argv[3]},
         {mapped?"rmt.start_line":"rmt.module_range",mapped?argv[6]:(legacy?NULL:argv[5])},{"rmt.subsong.lines",legacy?NULL:argv[6]},
         {"rmt.subsong",legacy?NULL:argv[7]}};
     maktabasauti_registry_t *registry=NULL;
@@ -217,7 +227,7 @@ int main(int argc,char **argv)
             strcmp(sauti_rmt_profile(&player),"staggered") ||
             player.info.channels!=chips || player.info.sample_rate!=48000 ||
             player.info.total_frames!=frames) goto done;
-    } else if (!open_player(data,n,chips,length,argv[8],argc-9,argv+9)) goto done;
+    } else if (!open_player(data,n,chips,length,timing,argc-9,argv+9)) goto done;
 #endif
     if (maktabasauti_registry_create(NULL,&registry)!=MAKTABASAUTI_OK) goto done;
     if (maktabasauti_registry_add(registry,&maktabasauti_rmt_desc)!=MAKTABASAUTI_OK) goto done;
@@ -230,7 +240,7 @@ int main(int argc,char **argv)
     }
     info.struct_size=sizeof info;
     if (maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK && info.sample_rate==48000 &&
-        info.channels==chips && info.total_frames==frames) ok=compare(d,f,frames,chips);
+        info.channels==chips && info.total_frames==frames) ok=compare(d,f,frames,chips,ntsc);
 done:
 #ifdef RMT_COMPARE_PLAYER
     sauti_legacy_decoder_close(&player);

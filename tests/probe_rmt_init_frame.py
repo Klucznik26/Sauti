@@ -10,7 +10,8 @@ from probe_rmt_original_drivers import images
 from summarize_rmt_play import summarize
 
 
-def verify(lines, chips, scanlines):
+def verify(lines, chips, scanlines, *, ntsc=False):
+    init = 114*(262 if ntsc else 312)
     regs = [8,15,*range(8,-1,-1)]
     expected = [(0xd200+16*chip+reg,3 if reg==15 else 0)
                 for reg in regs for chip in range(chips)]
@@ -18,8 +19,8 @@ def verify(lines, chips, scanlines):
     last = 0
     for row in lines:
         if row[0]=='B':
-            return (row==['B','35568','0',str(scanlines)] and
-                    last<=35568 and writes==expected)
+            return (row==['B',str(init),'0',str(scanlines)] and
+                    last<=init and writes==expected)
         if len(row)!=6 or row[:3]!=['W','0','0'] or int(row[3])<last:
             return False
         last = int(row[3])
