@@ -34,7 +34,7 @@ def main():
             if version==1:
                 schedules.extend(['-40'] if stereo else ['-40','-41'])
             for song,(line,ms) in enumerate(entries):
-                for rate,timed in itertools.product(rates,schedules):
+                for rate,timed,init_frame in itertools.product(rates,schedules,(False,True)):
                     count = rate*ms//1000
                     clock,scale = (3579545,2) if ntsc else (1773447,1)
                     cycles = (count*clock+scale*rate-1)//(scale*rate)
@@ -42,12 +42,15 @@ def main():
                             f'--start-line={line}',f'--rate={rate}']
                     if timed is not None:
                         args.append('--timed-writes'+timed)
+                    if init_frame:
+                        args.append('--init-frame')
                     if ntsc:
                         args.append('--ntsc')
                     if sdk:
                         args.append(f'--sdk={song}:{ms}')
                     log = subprocess.check_output(args,text=True)
                     assert log.startswith(('NTSC' if ntsc else 'PAL')+f' cycles={cycles} ')
+                    assert (f'INIT clocks={29868 if ntsc else 35568}\n' in log)==init_frame
                     schedule = 'default' if timed is None else 'timed'+timed
                     assert f'schedule={schedule}\n' in log
                     assert log.count('differing=0\n')==7*(1+stereo)

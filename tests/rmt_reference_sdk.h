@@ -7,7 +7,7 @@ extern const maktabasauti_codec_t maktabasauti_rmt_desc;
  * already checked against C012294. For RMX1 use its own clock and TIME. */
 static bool verify_sdk(const uint8_t *data,size_t size,const int16_t *samples,
     size_t frames,unsigned channels,unsigned rate,bool ntsc,Atari8RmtWriteTiming timed,
-    unsigned song,unsigned ms)
+    bool init_frame,unsigned song,unsigned ms)
 {
     char rate_text[16],index[16],duration[16];
     snprintf(rate_text,sizeof rate_text,"%u",rate);
@@ -16,7 +16,7 @@ static bool verify_sdk(const uint8_t *data,size_t size,const int16_t *samples,
     const char *profile=timed==RMT_WRITES_40 ? "staggered-40" :
         timed==RMT_WRITES_41 ? "staggered-41" : timed ? "staggered" : "simultaneous";
     const maktabasauti_option_t opts[]={{"sample_rate",rate_text},{"rmt.subsong",index},
-        {"rmt.pokey_init","skctl64"},{"rmt.write_timing",profile},
+        {"rmt.pokey_init","skctl64"},{"rmt.write_timing",profile},{"rmt.init_frame",init_frame?"on":"off"},
         {"rmt.clock",ntsc?"ntsc":"pal"},{"rmt.duration_ms",duration}};
     maktabasauti_registry_t *registry=NULL;
     maktabasauti_decoder_t *decoder=NULL;
@@ -29,7 +29,7 @@ static bool verify_sdk(const uint8_t *data,size_t size,const int16_t *samples,
     if (maktabasauti_registry_create(NULL,&registry)!=MAKTABASAUTI_OK) return false;
     if (maktabasauti_registry_add(registry,&maktabasauti_rmt_desc)!=MAKTABASAUTI_OK) goto done;
     params.struct_size=sizeof params; params.abi_version=MAKTABASAUTI_ABI_VERSION;
-    params.registry=registry; params.options=opts; params.option_count=data[13]==2 ? 4 : 6;
+    params.registry=registry; params.options=opts; params.option_count=data[13]==2 ? 5 : 7;
     if (maktabasauti_io_from_memory(data,size,NULL,&params.io)!=MAKTABASAUTI_OK) goto done;
     if (maktabasauti_decoder_open(&params,&decoder)!=MAKTABASAUTI_OK) {
         params.io.close(params.io.user);

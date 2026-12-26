@@ -5,19 +5,20 @@
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
 extern const maktabasauti_codec_t maktabasauti_rmt_desc;
 static maktabasauti_registry_t *registry;
-static const char *song_map,*index_text,*line_text,*timing;
+static const char *song_map,*index_text,*line_text,*timing,*init_frame;
 
 static maktabasauti_decoder_t *open_member(const uint8_t *data,size_t size,
     const char *range,const char *ms,bool valid)
 {
     maktabasauti_option_t opts[]={{"sample_rate","8000"},{"rmt.duration_ms",ms},{"rmt.module_range",range},
-        {"rmt.subsong.lines",song_map},{"rmt.subsong",index_text},{NULL,NULL}};
+        {"rmt.subsong.lines",song_map},{"rmt.subsong",index_text},{NULL,NULL},{NULL,NULL}};
     if (!range && line_text) opts[2]=(maktabasauti_option_t){"rmt.start_line",line_text};
     maktabasauti_open_params_t p={0};
     maktabasauti_decoder_t *decoder=NULL;
     p.struct_size=sizeof p; p.abi_version=MAKTABASAUTI_ABI_VERSION;
     p.registry=registry; p.options=opts; p.option_count=range ? (song_map ? 5u : 3u) : (line_text ? 3u : 2u);
     if (timing) opts[p.option_count++]=(maktabasauti_option_t){"rmt.write_timing",timing};
+    if (init_frame) opts[p.option_count++]=(maktabasauti_option_t){"rmt.init_frame",init_frame};
     CHECK(maktabasauti_io_from_memory(data,size,NULL,&p.io)==MAKTABASAUTI_OK);
     maktabasauti_result_t rc=maktabasauti_decoder_open(&p,&decoder);
     CHECK(valid ? (rc==MAKTABASAUTI_OK && decoder) : (rc<0 && !decoder));
@@ -84,6 +85,20 @@ static void profiles(const uint8_t *data,size_t size,bool stereo)
     }
     timing="staggered-42";
     open_member(data,size,NULL,"101",false);
+    timing="staggered";
+    init_frame="1";
+    open_member(data,size,NULL,"101",false);
+    for (unsigned on=0;on<=1;++on) {
+        init_frame=on?"on":"off";
+        maktabasauti_decoder_t *d=open_member(data,size,NULL,"101",true);
+        CHECK(maktabasauti_decoder_read(d,part,256,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==256);
+        CHECK((memcmp(part,pcm[0],256*channels*sizeof(int16_t))!=0)==(on!=0));
+        CHECK(maktabasauti_decoder_reset(d)==MAKTABASAUTI_OK);
+        CHECK(maktabasauti_decoder_read(d,pcm[1],256,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK && got==256);
+        CHECK(!memcmp(part,pcm[1],256*channels*sizeof(int16_t)));
+        maktabasauti_decoder_close(d);
+    }
+    init_frame=NULL;
     timing=NULL;
     printf("PASS v1 RMT%u write profiles: distinct PCM, EOF, seek and reset\n",stereo?8:4);
 }

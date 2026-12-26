@@ -232,7 +232,7 @@ static void failed_seek_checkpoints(void)
     atari8_rmt_stream_close(reference);
 }
 
-static void fractional_checkpoints(bool ntsc, unsigned speed, bool timed, bool skctl)
+static void fractional_checkpoints(bool ntsc, unsigned speed, bool timed, bool skctl, bool init_frame)
 {
     uint8_t data[128]; size_t n=fixture(data,false), got;
     int16_t (*reference)[2]=malloc(80100u*sizeof(*reference));
@@ -241,9 +241,10 @@ static void fractional_checkpoints(bool ntsc, unsigned speed, bool timed, bool s
     data[12]=(uint8_t)speed;
     CHECK(atari8_rmt_stream_open(&stream,data,n,0,8000,ntsc)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_set_timed_writes(stream,timed)==ATARI8_RMT_OK);
-    CHECK(atari8_rmt_stream_set_skctl_init(stream,skctl)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_startup(stream,skctl,init_frame)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_read(stream,reference,80100,&got)==ATARI8_RMT_OK && got==80100);
     CHECK(atari8_rmt_stream_set_skctl_init(stream,!skctl)==ATARI8_RMT_BAD_FORMAT);
+    CHECK(atari8_rmt_stream_set_startup(stream,skctl,!init_frame)==ATARI8_RMT_BAD_FORMAT);
     CHECK(atari8_rmt_stream_set_timed_writes(stream,!timed)==ATARI8_RMT_BAD_FORMAT);
     CHECK(atari8_rmt_stream_seek(stream,80017)==ATARI8_RMT_OK &&
           atari8_rmt_stream_last_seek_replayed(stream)==17);
@@ -253,7 +254,8 @@ static void fractional_checkpoints(bool ntsc, unsigned speed, bool timed, bool s
     CHECK(atari8_rmt_stream_read(stream,replay,64,&got)==ATARI8_RMT_OK && got==64 &&
           !memcmp(replay,reference,sizeof(replay)));
     CHECK(atari8_rmt_stream_seek(stream,0)==ATARI8_RMT_OK);
-    if (skctl) CHECK(atari8_rmt_stream_set_skctl_init(stream,false)==ATARI8_RMT_OK);
+    if (init_frame) CHECK(atari8_rmt_stream_set_startup(stream,skctl,false)==ATARI8_RMT_OK);
+    else if (skctl) CHECK(atari8_rmt_stream_set_skctl_init(stream,false)==ATARI8_RMT_OK);
     else CHECK(atari8_rmt_stream_set_timed_writes(stream,!timed)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_stream_seek(stream,80017)==ATARI8_RMT_OK &&
           atari8_rmt_stream_last_seek_replayed(stream)==80017);
@@ -559,8 +561,9 @@ int main(void)
     declared_duration_test(); tempo_cycle_duration(); failures();
     checkpoints(false,false); checkpoints(true,false); checkpoints(true,true);
     failed_seek_checkpoints();
-    fractional_checkpoints(false,5,false,false); fractional_checkpoints(true,8,true,false);
-    fractional_checkpoints(false,7,true,true); fractional_checkpoints(true,5,false,true);
+    fractional_checkpoints(false,5,false,false,false); fractional_checkpoints(true,8,true,false,false);
+    fractional_checkpoints(false,7,true,true,false); fractional_checkpoints(true,5,false,true,false);
+    fractional_checkpoints(false,7,true,true,true); fractional_checkpoints(true,5,true,false,true);
     for (unsigned speed=1;speed<=8;++speed) {
         cycle_limit(false,false,speed); cycle_limit(true,true,speed);
         fractional_cycle_length(false,speed); fractional_cycle_length(true,speed);

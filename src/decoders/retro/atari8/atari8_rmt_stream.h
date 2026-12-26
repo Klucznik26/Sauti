@@ -34,6 +34,9 @@ const Atari8RmtInfo *atari8_rmt_stream_info(const Atari8RmtStream *stream);
  * NULL restores built-in tuning. No module or player code is imported. */
 Atari8RmtResult atari8_rmt_stream_set_tuning(Atari8RmtStream *stream,
                                                const Atari8RmtTuning *tuning);
+/* Select the reset and optional one-video-frame silent chip run together.
+ * The frame follows the reset, before PLAY and PCM. */
+Atari8RmtResult atari8_rmt_stream_set_startup(Atari8RmtStream *stream,bool skctl,bool frame);
 /* At frame zero, hold SKCTL=0 for 64 clocks and release with 3 before
  * playback, or restore native reset. Invalidates cached checkpoints. */
 Atari8RmtResult atari8_rmt_stream_set_skctl_init(Atari8RmtStream *stream,bool enabled);

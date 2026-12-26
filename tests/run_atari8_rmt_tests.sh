@@ -265,6 +265,9 @@ fi
     src/decoders/retro/atari8/atari8_core.c src/decoders/retro/atari8/atari8_pokey.c \
     -lm -o "$out/startup-events"
 "$out/startup-events"
+"$CC" $flags tests/probe_rmt_init_frame.c src/decoders/retro/atari8/atari8_core.c \
+    src/decoders/retro/atari8/atari8_pokey.c -lm -o "$out/init-frame"
+"$PYTHON" tests/test_rmt_init_frame.py "$out/init-frame"
 "$CC" $flags -Iinclude -Isrc/maktabasauti tests/render_atari8_rmt_pcm.c $common -o "$out/render"
 "$PYTHON" tests/test_atari8_rmt_pcm_renderer.py "$out/render" "$out/mono.rmt" "$out/stereo.rmt"
 "$PYTHON" tests/test_atari8_rmt_audctl_phase.py "$out/render"

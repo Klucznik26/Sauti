@@ -12,6 +12,22 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Stan POKEY po INIT (2026-12-26)
+
+Dla 1562 modułów PAL z połączonego raportu PLAY zbadano 1979 wejść
+i 27 654 zapisy INIT. W każdym przypadku program kończył inicjalizację
+po 35 568 zegarach. Po wykonaniu wszystkich zapisów stan był identyczny
+jak po samym upływie jednej ramki wideo. Porównanie wykonano osobno
+w Sauti i w C012294, przy obu ustawieniach resetu. [Metoda i polecenia](ATARI8_RMT_SKCTL_PCM.md#ramka-init).
+
+`rmt.init_frame=on` uruchamia zegary POKEY przez jedną ramkę po resecie,
+bez przesuwania początku PCM i wywołań sekwencera. Opcja jest domyślnie
+wyłączona. Przeszły testy API, resetu, skoku przez punkt kontrolny,
+unieważniania pamięci podręcznej oraz 16 kontroli śladu INIT. Macierz
+z C012294 i SDK obejmuje teraz 740 konfiguracji i 7 549 268 ramek.
+Pełna próba PCM 11 wejść z dodatkową ramką trwa. Otwarte pozostają
+faza sprzętu po włączeniu, brzmienie innych modeli i warianty PLR/TUN.
+
 ## Warianty czasowania oryginalnych sterowników SAP (2026-12-26)
 
 W siedmiu [oryginalnych SAP](ATARI8_RMT_SKCTL_PCM.md#oryginalne-programy-sap)

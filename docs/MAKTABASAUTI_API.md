@@ -635,6 +635,16 @@ dwie nieudane konwersje oraz nadal otwartą zgodność niezależnego brzmienia.
 [Macierz wariantów i zakres dalszej pracy](MPT_COMPLETENESS_PLAN.md).
 Zakres rozwoju pozostaje zamknięty do RMT, SAP, LZSS POKEY, VGM POKEY i MPT.
 
+Opcja `rmt.pokey_init` przyjmuje `native` (domyślny reset Sauti) lub
+`skctl64` (SKCTL=0 przez 64 zegary, potem SKCTL=3). Niezależnie od
+wyboru resetu `rmt.init_frame=on` uruchamia zegary POKEY przez jedną
+ramkę wideo przed pierwszym PLAY. Domyślne `off` pomija tę ramkę.
+W PAL upływa 35 568 zegarów, w NTSC 29 868. FASTPLAY i szybkość
+instrumentów nie zmieniają długości ramki. Opcja zmienia fazę układu
+bez dodawania ciszy do PCM, zmiany TIME ani numeracji próbek.
+Reset i przewinięcie od początku odtwarzają ten sam stan.
+[Zakres pomiarów INIT](ATARI8_RMT_SKCTL_PCM.md#ramka-init).
+
 Opcja `rmt.write_timing` określa harmonogram zapisu rejestrów POKEY.
 Domyślnie `simultaneous` zapisuje je jednocześnie. Wariant `staggered`
 rozmieszcza zapisy według wersji modułu. Dla v1 pierwszy zapis następuje

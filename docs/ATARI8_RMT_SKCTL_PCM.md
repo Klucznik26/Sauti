@@ -24,6 +24,51 @@ PLAY wypadają po tej sekwencji. SDK udostępnia ją przez
 dotychczasowe brzmienie. Jest to powtarzalny stan do porównań. Nie wiemy,
 jak długo oryginalny komputer wykonywał program przed odtwarzaniem.
 
+## Ramka INIT
+
+Dla 1562 modułów PAL sprawdzono 1979 wejść, w tym 16 z oryginalnym
+programem SAP. Próba wykorzystuje tę samą listę co łączny raport PLAY.
+Obserwacja trwa przez INIT i początek odtwarzania. Dwie wersje lokalnego
+ASAP, z obserwacją i bez niej, muszą wygenerować identyczną pierwszą
+milisekundę PCM. Do pomiaru stanu wchodzą tylko operacje sprzed PLAY.
+
+W 1444 wejściach mono zapisano 11 rejestrów na wejście, a w 535 stereo
+wykonano 22 zapisy na wejście. Łącznie 27 654 operacje. Programy
+zerowały AUDCTL, wpisywały 3 do SKCTL i zerowały rejestry od AUDCTL
+do AUDF1. W stereo kolejno zapisywały oba układy dla każdego rejestru.
+Czasy poszczególnych operacji zmieniały się. Granica INIT zawsze wypadała
+po 35 568 zegarach.
+
+Dla każdego wejścia porównano dwie kopie stanu po takim samym resecie.
+Pierwsza otrzymała wszystkie zapisy przy zaobserwowanych zegarach, druga
+tylko zegary do końca ramki. Obrazy stanu w obrębie każdego modelu były
+identyczne we wszystkich przypadkach. Sprawdzono zarówno Sauti, jak
+i C012294 przy 48 kHz, z początkowym SKCTL=3 oraz po procedurze
+`skctl64`. Bez procedury wspólnego resetu fazy obu modeli nadal mogą się
+różnić. Wynik nie wyznacza stanu sprzętu po włączeniu, fazy wewnętrznych
+timerów ASAP ani zachowania innych programów INIT.
+
+W SDK opcja `rmt.init_frame=on` wykonuje po resecie samą ramkę zegarów
+przed rozpoczęciem sekwencera i PCM. Dla NTSC długość wynika z 262 linii
+po 114 zegarów. Dla tego zegara sprawdzono przypadki syntetyczne.
+Zmiana ustawienia przed odtwarzaniem unieważnia punkty kontrolne.
+W teście strumienia wykonano skok do ramki 80 017 przy 8 kHz, powrót
+do początku i ponowny skok po wyłączeniu ramki INIT. Liczba odtworzonych
+ramek historii zmieniła się z 17 na 80 017 zgodnie z oczekiwaniem.
+
+Próba wymaga pełnych raportów PLAY z planu RMT oraz nowego pliku wyniku.
+
+```bash
+src=src/decoders/retro/atari8
+cc -O3 -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" -DRMT_INIT_REFERENCE \
+  tests/probe_rmt_init_frame.c "$RMT_POKEY_REFERENCE_DIR/c012294.c" \
+  "$src"/atari8_{core,pokey}.c -lm -o build/rmt-init-frame
+python3 tests/test_rmt_init_frame.py build/rmt-init-frame
+python3 tests/probe_rmt_init_frame.py "$RMT_DIR" "$ASMA_DIR" "$PLAY_REPORT" \
+  build/rmt-row/original-sdk.json build/rmt-init-frame "$ASAP_SOURCE" \
+  build/init-frame.json --reference-dir "$RMT_POKEY_REFERENCE_DIR"
+```
+
 ## Wzorzec PCM i granica błędu
 
 `tests/rmt_reference_pcm.h` pobiera poziom DAC C012294 po zapisach,
@@ -123,8 +168,10 @@ ośmiokrotności. Suma modułów współczynników FIR pozostaje taka sama,
 a dla wszystkich pięciu częstotliwości 2α < 2. Limit pozostaje równy 7.
 
 Po dołączeniu profili v1 z pierwszym zapisem po 40 i 41 zegarach
-test obejmuje 370 konfiguracji i 3 774 634 ramki. Przeszły warianty
-z NASM i przenośny C z ASan oraz UBSan. Dla każdego przypadku
+test obejmował 370 konfiguracji i 3 774 634 ramki. Przeszły warianty
+z NASM i przenośny C z ASan oraz UBSan. Wariant z NASM przeszedł też
+rozszerzoną próbę z ramką INIT i bez niej, obejmującą 740 konfiguracji
+i 7 549 268 ramek. Dla każdego przypadku
 wyjście publicznego dekodera S16 musi być identyczne z wynikiem Sauti
 sprawdzonym zegar po zegarze względem C012294. Adapter odczytuje po 257
 ramek i ponawia odczyt po skokach do jednej trzeciej oraz ostatniej
