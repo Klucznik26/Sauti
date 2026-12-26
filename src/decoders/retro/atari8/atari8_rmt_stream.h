@@ -39,6 +39,7 @@ Atari8RmtResult atari8_rmt_stream_set_tuning(Atari8RmtStream *stream,
 Atari8RmtResult atari8_rmt_stream_set_skctl_init(Atari8RmtStream *stream,bool enabled);
 /* Select experimental register write timing at frame zero. */
 Atari8RmtResult atari8_rmt_stream_set_timed_writes(Atari8RmtStream *stream, bool enabled);
+Atari8RmtResult atari8_rmt_stream_set_write_timing(Atari8RmtStream *stream, Atari8RmtWriteTiming timing);
 /* Override player-call interval in scanlines before configuring limits. */
 Atari8RmtResult atari8_rmt_stream_set_fastplay(Atari8RmtStream *stream, uint16_t scanlines);
 /* Opt in to a finite scheduler-based boundary: intro plus loop_count loops.

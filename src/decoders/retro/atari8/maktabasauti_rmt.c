@@ -26,7 +26,8 @@ typedef struct {
     uint32_t rate, loops, start_line, subsong, fastplay,seek_seconds,duration_ms;
     bool explicit_seek_limit, explicit_duration, reported_limit;
     bool ntsc, explicit_clock, infinite, explicit_loops, explicit_rmt_loops, text_latin1, text_atascii;
-    bool explicit_start_line, explicit_subsong, timed_writes, skctl_init, control_loop,auto_song_lines,legacy_song_lines;
+    Atari8RmtWriteTiming timed_writes;
+    bool explicit_start_line, explicit_subsong, skctl_init, control_loop,auto_song_lines,legacy_song_lines;
     uint8_t song_lines[256];
     size_t song_count;
     Atari8RmtTuning tuning;
@@ -174,8 +175,12 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     if (s && !word_equal(s,"native") && !word_equal(s,"skctl64")) return false;
     out->skctl_init=s && word_equal(s,"skctl64");
     s=host->option(host->user,"rmt.write_timing");
-    if (s && !word_equal(s,"simultaneous") && !word_equal(s,"staggered")) return false;
-    if (s) out->timed_writes=word_equal(s,"staggered");
+    if (s) {
+        if (word_equal(s,"staggered")) out->timed_writes=RMT_WRITES_STAGGERED;
+        else if (word_equal(s,"staggered-40")) out->timed_writes=RMT_WRITES_40;
+        else if (word_equal(s,"staggered-41")) out->timed_writes=RMT_WRITES_41;
+        else if (!word_equal(s,"simultaneous")) return false;
+    }
     s=host->option(host->user,"rmt.loop_basis");
     if (s && !word_equal(s,"sequence") && !word_equal(s,"control")) return false;
     if (s) out->control_loop=word_equal(s,"control");
@@ -485,7 +490,7 @@ static maktabasauti_result_t open_image(const maktabasauti_host_t *host,
         if (result!=ATARI8_RMT_OK) { atari8_rmt_stream_close(codec->stream); host->free(host->user,codec); return map_result(result); }
     }
     if (config.timed_writes) {
-        result=atari8_rmt_stream_set_timed_writes(codec->stream,true);
+        result=atari8_rmt_stream_set_write_timing(codec->stream,config.timed_writes);
         if (result!=ATARI8_RMT_OK) { atari8_rmt_stream_close(codec->stream); host->free(host->user,codec); return map_result(result); }
     }
     if (config.tuning.present) {

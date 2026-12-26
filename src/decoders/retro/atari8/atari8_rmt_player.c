@@ -119,7 +119,7 @@ Atari8RmtResult atari8_rmt_player_set_tuning(Atari8RmtPlayer *player,
     return ATARI8_RMT_OK;
 }
 
-static const uint8_t *write_schedule(const Atari8RmtPlayer *player,unsigned *count)
+static const uint8_t *write_schedule(const Atari8RmtPlayer *player,Atari8RmtWriteTiming timing,unsigned *count)
 {
     /* Completed-cycle offsets observed at original ASAP register
      * dispatch, relative to playback open. CPU bus writes commit
@@ -134,24 +134,36 @@ static const uint8_t *write_schedule(const Atari8RmtPlayer *player,unsigned *cou
     static const uint8_t legacy_mono_cycles[]={40,44,56,60,72,76,88,92,96};
     static const uint8_t legacy_stereo_cycles[]={40,44,56,60,72,76,88,92,104,108,129,133,145,149,161,165,173,177};
     bool stereo=player->song.info.channels==8u;
+    static const uint8_t mono41_cycles[]={41,45,57,61,73,77,89,93,97};
     *count=stereo ? 18u : 9u;
-    if (player->song.info.version==0u)
+    if (timing==RMT_WRITES_41) return mono41_cycles;
+    if (timing==RMT_WRITES_40 || player->song.info.version==0u)
         return stereo ? legacy_stereo_cycles : legacy_mono_cycles;
     return stereo ? stereo_cycles : mono_cycles;
 }
 
 Atari8RmtResult atari8_rmt_player_set_timed_writes(Atari8RmtPlayer *player, bool enabled)
 {
+    return atari8_rmt_player_set_write_timing(player,enabled ? RMT_WRITES_STAGGERED : RMT_WRITES_SIMULTANEOUS);
+}
+
+Atari8RmtResult atari8_rmt_player_set_write_timing(Atari8RmtPlayer *player, Atari8RmtWriteTiming timing)
+{
     if (!player || !player->interval_cycles || player->frames || player->remaining_cycles || player->register_only)
         return ATARI8_RMT_BAD_FORMAT;
     /* Each scheduled store must occur before the next player call replaces
      * the pending register set. */
-    if (enabled) {
+    if ((unsigned)timing>RMT_WRITES_41) return ATARI8_RMT_BAD_FORMAT;
+    if (timing==RMT_WRITES_40 || timing==RMT_WRITES_41) {
+        if (player->song.info.version!=1u || (timing==RMT_WRITES_41 && player->song.info.channels!=4u))
+            return ATARI8_RMT_UNSUPPORTED;
+    }
+    if (timing) {
         unsigned count;
-        const uint8_t *cycles=write_schedule(player,&count);
+        const uint8_t *cycles=write_schedule(player,timing,&count);
         if (player->interval_base<=cycles[count-1u]) return ATARI8_RMT_UNSUPPORTED;
     }
-    player->timed_writes=enabled;
+    player->timed_writes=timing;
     return ATARI8_RMT_OK;
 }
 
@@ -534,7 +546,7 @@ static Atari8RmtResult player_cycle(Atari8RmtPlayer *player, bool batch,
         if (player->timed_writes) {
             static const uint8_t stereo_registers[]={9,0,10,1,11,2,12,3,13,4,14,5,15,6,16,7,17,8};
             unsigned count;
-            const uint8_t *cycles=write_schedule(player,&count);
+            const uint8_t *cycles=write_schedule(player,player->timed_writes,&count);
             unsigned i=player->pending_index;
             uint32_t elapsed=player->interval_cycles-player->remaining_cycles;
             if (i<count && elapsed==cycles[i]) {

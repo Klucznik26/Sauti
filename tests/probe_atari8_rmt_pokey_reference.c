@@ -37,7 +37,8 @@ bool atari8_core_write(Atari8Core *core, uint16_t address, uint8_t value)
 int main(int argc, char **argv)
 {
     FILE *input; long size; uint8_t *data; Atari8RmtInfo info; Atari8RmtPlayer *player;
-    char *end; unsigned long cycles,start=0; bool align=false, timed=false, strict=false, settled=false,init_only=false,check_pcm=false,explicit_start=false;
+    char *end; unsigned long cycles,start=0; bool align=false, strict=false, settled=false,init_only=false,check_pcm=false,explicit_start=false;
+    Atari8RmtWriteTiming timed=RMT_WRITES_SIMULTANEOUS;
     unsigned rate=48000u; bool ntsc=false,explicit_rate=false;
 #ifdef RMT_REFERENCE_SDK
     unsigned song=0,ms=0;
@@ -73,7 +74,9 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i],"--pcm") && !check_pcm) check_pcm=true;
         else if (!strcmp(argv[i],"--skctl-init") && !init_only) init_only=true;
         else if (!strcmp(argv[i],"--settled-init") && !settled) settled=true;
-        else if (!strcmp(argv[i],"--timed-writes") && !timed) timed=true;
+        else if (!strcmp(argv[i],"--timed-writes") && !timed) timed=RMT_WRITES_STAGGERED;
+        else if (!strcmp(argv[i],"--timed-writes-40") && !timed) timed=RMT_WRITES_40;
+        else if (!strcmp(argv[i],"--timed-writes-41") && !timed) timed=RMT_WRITES_41;
         else if (!strcmp(argv[i],"--strict") && !strict) strict=true;
         else if(!strncmp(argv[i],"--start-line=",13)&&!explicit_start){
             const char *s=argv[i]+13;if(!*s||strspn(s,"0123456789")!=strlen(s))return 2;
@@ -97,7 +100,7 @@ int main(int argc, char **argv)
     if (fclose(input)) ok=false;
     if (!ok || atari8_rmt_parse(data,(size_t)size,&info)!=ATARI8_RMT_OK ||
         atari8_rmt_player_open(player,data,(size_t)size,explicit_start?start:atari8_rmt_default_line(&info),rate,ntsc)!=ATARI8_RMT_OK ||
-        (timed && atari8_rmt_player_set_timed_writes(player,true)!=ATARI8_RMT_OK)) {
+        (timed && atari8_rmt_player_set_write_timing(player,timed)!=ATARI8_RMT_OK)) {
         fprintf(stderr,"cannot open RMT for reference comparison\n"); free(data); free(player); return 1;
     }
     unsigned chips=player->core.stereo ? 2u : 1u;
@@ -173,7 +176,7 @@ int main(int argc, char **argv)
     }
     trace_enabled=false;
     printf("%s cycles=%lu chips=%u writes=%llu alignment=%s schedule=%s\n",ntsc ? "NTSC" : "PAL",cycles,chips,
-           (unsigned long long)total_writes,settled?"register Init64/STIMER4":init_only?"register Init64":align ? "manual" : "native reset",timed ? "timed" : "default");
+           (unsigned long long)total_writes,settled?"register Init64/STIMER4":init_only?"register Init64":align ? "manual" : "native reset",timed==RMT_WRITES_40 ? "timed-40" : timed==RMT_WRITES_41 ? "timed-41" : timed ? "timed" : "default");
     printf("RMT start_line=%zu\n",explicit_start?(size_t)start:atari8_rmt_default_line(&info));
     for (unsigned chip=0;chip<chips;++chip) for (unsigned voice=0;voice<7u;++voice) {
         printf("chip=%u %s=%u differing=%llu",chip,voice<4u ? "voice" : voice<6u?"filter":"level",

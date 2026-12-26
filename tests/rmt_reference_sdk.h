@@ -6,15 +6,17 @@ extern const maktabasauti_codec_t maktabasauti_rmt_desc;
 /* Compare the public, batched decoder with the clock-by-clock samples
  * already checked against C012294. For RMX1 use its own clock and TIME. */
 static bool verify_sdk(const uint8_t *data,size_t size,const int16_t *samples,
-    size_t frames,unsigned channels,unsigned rate,bool ntsc,bool timed,
+    size_t frames,unsigned channels,unsigned rate,bool ntsc,Atari8RmtWriteTiming timed,
     unsigned song,unsigned ms)
 {
     char rate_text[16],index[16],duration[16];
     snprintf(rate_text,sizeof rate_text,"%u",rate);
     snprintf(index,sizeof index,"%u",song);
     snprintf(duration,sizeof duration,"%u",ms);
+    const char *profile=timed==RMT_WRITES_40 ? "staggered-40" :
+        timed==RMT_WRITES_41 ? "staggered-41" : timed ? "staggered" : "simultaneous";
     const maktabasauti_option_t opts[]={{"sample_rate",rate_text},{"rmt.subsong",index},
-        {"rmt.pokey_init","skctl64"},{"rmt.write_timing",timed?"staggered":"simultaneous"},
+        {"rmt.pokey_init","skctl64"},{"rmt.write_timing",profile},
         {"rmt.clock",ntsc?"ntsc":"pal"},{"rmt.duration_ms",duration}};
     maktabasauti_registry_t *registry=NULL;
     maktabasauti_decoder_t *decoder=NULL;

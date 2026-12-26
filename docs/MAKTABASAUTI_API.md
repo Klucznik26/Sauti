@@ -635,7 +635,23 @@ dwie nieudane konwersje oraz nadal otwartą zgodność niezależnego brzmienia.
 [Macierz wariantów i zakres dalszej pracy](MPT_COMPLETENESS_PLAN.md).
 Zakres rozwoju pozostaje zamknięty do RMT, SAP, LZSS POKEY, VGM POKEY i MPT.
 
-Opcja `rmt.write_timing=staggered` wybiera eksperymentalny rozłożony w czasie zapis rejestrów POKEY; `simultaneous` jest wartością domyślną. Harmonogram oparto na jednym playerze i może poprawić lub pogorszyć zgodność z innymi nagraniami. Wybrane ustawienie jest zachowywane przy przewijaniu.
+Opcja `rmt.write_timing` określa harmonogram zapisu rejestrów POKEY.
+Domyślnie `simultaneous` zapisuje je jednocześnie. Wariant `staggered`
+rozmieszcza zapisy według wersji modułu. Dla v1 pierwszy zapis następuje
+po 38 zegarach. Jeśli znasz program odtwarzający osadzony w oryginalnym
+SAP, możesz jawnie wybrać jeden z dwóch dodatkowych harmonogramów v1.
+
+| Wartość | Moduły | Pierwszy zapis | Przykłady |
+| --- | --- | ---: | --- |
+| `staggered-40` | RMT4 i RMT8 v1 | 40 zegarów | Enigma part 2, Time to Turn |
+| `staggered-41` | RMT4 v1 | 41 zegarów | Crownland |
+
+Liczby określają czas od początku każdego wywołania. Harmonogram obejmuje
+również kolejne zapisy. W stereo odstępy mogą być inne niż w mono.
+Obie opcje zachowują semantykę instrumentów i sekwencera v1.
+Przewijanie i reset zachowują wybór. Niezgodny wariant modułu powoduje
+odmowę otwarcia. Dekoder nie wybiera profilu na podstawie nazwy pliku.
+[Zakres weryfikacji](ATARI8_RMT_SKCTL_PCM.md#oryginalne-programy-sap).
 
 Opcja `rmt.subsong=N` wybiera podutwór (numeracja od zera); z `rmt.start_line` można ją łączyć tylko w wieloutworowym v2, aby ręcznie powiązać numer utworu z wierszem. Numer podutworu albo wiersza poza dostępnym zakresem zwraca `E_OUT_OF_RANGE`. Tagi `rmt.subsong.count` i `rmt.subsong.N.start_line` podają liczbę wejść i ich wiersze. W RMT v0, v1 i v2 bez metadanych wejścia są wyznaczane strukturalnie przez przejście kolejnych wierszy i skoków do już odwiedzonych miejsc, a nie z jawnej listy utworów: np. nieużywany wiersz może zostać uznany za osobne wejście. Przy nieprawidłowych sekwencjach wykrywanie zwraca błąd. Obsługiwany wariant v2 z jednym utworem w metadanych udostępnia utwór o numerze i wierszu 0. Gdy `SONGS` jest większe od 1, otwarcie bez jawnej mapy przyjmuje kolejność wejść strukturalnych v1 tylko wtedy, gdy jest ich dokładnie tyle, ile deklaruje `SONGS`; `DEFSONG` i `TIME` indeksują tę listę. Inna liczba pozostaje nieobsługiwana. To nie jest pole RMX1. Podczas długiego przewijania dekoder zapisuje pośrednie punkty kontrolne, które przyspieszają późniejsze skoki bez zmiany dokładności.
 

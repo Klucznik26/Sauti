@@ -67,7 +67,7 @@ def compare(reference, native):
     return dict(writes=writes, different=different, first=first)
 
 
-def check(root, path, entry, probe):
+def check(root, path, entry, probe, reference=None, timing="staggered"):
     song, ms = entry['song'], entry['duration_ms']
     line, rate = entry['start_line'], entry['scanlines_per_row']
     cycles = (ms*1773447+999)//1000
@@ -75,19 +75,29 @@ def check(root, path, entry, probe):
         raise ValueError('invalid PLAY duration')
     trace, native = root/'dispatch.tsv', root/'native.txt'
     for mode in ('plain', 'hooked'):
-        subprocess.run([root/mode, path, str(song), str(ms), root/(mode+'.pcm'),
+        subprocess.run([root/mode, reference or path, str(song), str(ms), root/(mode+'.pcm'),
                         trace if mode == 'hooked' else '-'], check=True, timeout=300)
     size = ms*48*2*{b'RMT4': 1, b'RMT8': 2}[path.read_bytes()[6:10]]
     if (root/'plain.pcm').stat().st_size != size or not filecmp.cmp(root/'plain.pcm', root/'hooked.pcm', shallow=False):
         raise ValueError('capture changed reference PCM')
+    flag = {'staggered':'--timed-writes', 'staggered-40':'--timed-writes-40',
+            'staggered-41':'--timed-writes-41'}[timing]
     with native.open('w') as stream:
-        subprocess.run([probe, path, str(cycles), '--cycles', '--timed-writes', f'--start-line={line}'],
+        subprocess.run([probe, path, str(cycles), '--cycles', flag, f'--start-line={line}'],
                        stdout=stream, check=True, timeout=900)
     with trace.open() as ref, native.open() as actual:
         result = compare(dispatch(ref, cycles, rate, size),
                          ((int(t), int(a, 16), int(v, 16)) for t,a,v in (s.split() for s in actual)))
-    return dict(module=path.name, song=song, start_line=line, cycles=cycles,
+    return dict(module=path.name, timing=timing, song=song, start_line=line, cycles=cycles,
                 reference_sha256=sha(trace), native_sha256=sha(native), **result)
+
+
+def build_reference(root, source, bridge):
+    for mode in ('plain', 'hooked'):
+        code = instrument(source.read_bytes(), bridge.read_text(), mode == 'hooked')
+        subprocess.run(['cc','-O2','-std=c99','-D_POSIX_C_SOURCE=200809L','-DAUDIT_MAX_MS=600000',
+                        '-I'+str(source.parent),'-x','c','-','-lm','-o',root/mode],
+                       input=code, text=True, check=True, timeout=120)
 
 
 def main():
@@ -109,11 +119,7 @@ def main():
     rows = []
     with tempfile.TemporaryDirectory(dir=args.output.resolve().parent) as d:
         root = Path(d)
-        for mode in ('plain', 'hooked'):
-            code = instrument(source.read_bytes(), bridge.read_text(), mode == 'hooked')
-            subprocess.run(['cc','-O2','-std=c99','-D_POSIX_C_SOURCE=200809L','-DAUDIT_MAX_MS=600000',
-                            '-I'+str(args.asap_source),'-x','c','-','-lm','-o',root/mode],
-                           input=code, text=True, check=True, timeout=120)
+        build_reference(root, source, bridge)
         for name, case in json.loads(manifest.read_text()).items():
             path = args.corpus/name.replace('.sap.rmt','.rmt')
             m = modules[path.name]

@@ -5,6 +5,15 @@
 #include "atari8_pcm.h"
 #include "atari8_rmt_voice.h"
 
+/* SAP driver timing is independent of the embedded module version.
+ * The numbered profiles specify the first store after PLAY starts. */
+typedef enum {
+    RMT_WRITES_SIMULTANEOUS,
+    RMT_WRITES_STAGGERED,
+    RMT_WRITES_40,
+    RMT_WRITES_41
+} Atari8RmtWriteTiming;
+
 /* Experimental streaming subset, not a registered decoder. The module is
  * borrowed for the player's lifetime. Instrument speeds 1x..8x and a
  * subset of effects are supported; tuning remains approximate. Unsupported
@@ -21,7 +30,7 @@ typedef struct {
     uint8_t interval_remainder, interval_divisor, interval_phase;
     uint8_t pending_registers[18], pending_index;
     uint8_t legacy_registers[18]; /* v0 output prepared for the following call */
-    bool timed_writes; /* experimental reference-driver schedule */
+    Atari8RmtWriteTiming timed_writes; /* experimental reference-driver schedule */
     bool register_only; /* logical-tick analysis cannot be resumed as PCM */
     unsigned remaining_ticks;
     uint64_t frames;
@@ -53,6 +62,7 @@ Atari8RmtResult atari8_rmt_player_set_tuning(Atari8RmtPlayer *player,
                                               const Atari8RmtTuning *tuning);
 /* Diagnostic experiment only; select before producing any PCM. */
 Atari8RmtResult atari8_rmt_player_set_timed_writes(Atari8RmtPlayer *player, bool enabled);
+Atari8RmtResult atari8_rmt_player_set_write_timing(Atari8RmtPlayer *player, Atari8RmtWriteTiming timing);
 Atari8RmtResult atari8_rmt_player_set_fastplay(Atari8RmtPlayer *player, uint16_t scanlines);
 
 #endif

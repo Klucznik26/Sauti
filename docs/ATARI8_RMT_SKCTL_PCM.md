@@ -122,7 +122,9 @@ używa częstotliwości wyjściowej w filtrze DC i całkuje przy jej
 ośmiokrotności. Suma modułów współczynników FIR pozostaje taka sama,
 a dla wszystkich pięciu częstotliwości 2α < 2. Limit pozostaje równy 7.
 
-Test obejmuje 280 konfiguracji i 2 934 016 ramek. Dla każdego przypadku
+Po dołączeniu profili v1 z pierwszym zapisem po 40 i 41 zegarach
+test obejmuje 370 konfiguracji i 3 774 634 ramki. Przeszły warianty
+z NASM i przenośny C z ASan oraz UBSan. Dla każdego przypadku
 wyjście publicznego dekodera S16 musi być identyczne z wynikiem Sauti
 sprawdzonym zegar po zegarze względem C012294. Adapter odczytuje po 257
 ramek i ponawia odczyt po skokach do jednej trzeciej oraz ostatniej
@@ -167,6 +169,50 @@ cc -O3 -std=c99 tests/trace_atari8_rmt_writes.c \
   build/sauti_rmt_row.o build/sauti_pokey_dac.o -lm -o build/rmt-trace
 python3 tests/probe_rmt_dispatch.py "$RMT_DIR" "$PLAY_REPORT" \
   build/rmt-trace "$ASAP_SOURCE" build/rmt-dispatch.json
+```
+
+Po dodaniu harmonogramów 40 i 41 powtórzono wszystkie 11 prób
+`staggered`. Skróty pełnych śladów po obu stronach są identyczne
+z wcześniejszym pomiarem dla każdego wejścia.
+
+## Oryginalne programy SAP
+
+Dla siedmiu wyjątków opisanych w `tests/rmt_original_drivers.json`
+program referencyjny wykonuje oryginalny SAP. Sauti dostaje odpowiadający
+mu fragment obrazu RMT i wiersz z INIT. Sprawdzamy skróty plików,
+identyczność obrazu, mapę i czasy z wcześniej zaliczonej próby PLAY.
+Wariant zapisu ustalono z pierwszego wywołania przed pełnym pomiarem.
+Wszystkie obrazy mają wersję 1. Numer wersji nie identyfikuje sterownika.
+
+| Opcja `rmt.write_timing` | Wejścia | Zegary PAL | Zapisy | Różnice |
+| --- | ---: | ---: | ---: | ---: |
+| `staggered` | 6 | 925 295 975 | 234 135 | 0 |
+| `staggered-40` | 2 | 415 234 882 | 279 207 | 0 |
+| `staggered-41` | 8 | 279 920 878 | 70 848 | 0 |
+
+Pierwszy wariant obejmuje oba UnMEC, Koza Fighter i trzy części
+Dimos Quest Ingame. Drugi odpowiada Enigma part 2 i Time to Turn.
+Trzeci obejmuje osiem podutworów Crownland. W drugim wariancie
+stereo oba zapisy AUDCTL następują po 173 i 177 zegarach.
+Stałe przesunięcie całego standardowego harmonogramu o dwa zegary
+dałoby tu błędne wyniki.
+
+Osobny przebieg SDK przy 8 kHz dał dla 16 wejść 7 309 840 identycznych
+ramek na każdej z dwóch ścieżek. Pierwsza używa zakresu pamięci, mapy
+i indeksu, druga wydzielonego modułu oraz wiersza. Porównano również
+EOF, skok do ramki 113 i reset. To kontrola spójności SDK.
+Porównanie oryginalnego programu z Sauti obejmuje czas, adres i wartość
+zapisu od końca INIT do TIME. Faza układu po INIT i analogowe brzmienie
+pozostają osobnymi zagadnieniami.
+
+Użyj programu `build/rmt-trace` z poprzedniej sekcji i raportu
+`original-sdk.json` z planu RMT. Program `module-range` buduje skrypt
+`tests/run_atari8_rmt_tests.sh`. Wynik porównania wymaga nowej ścieżki.
+
+```bash
+python3 tests/probe_rmt_sap_dispatch.py "$RMT_DIR" "$ASMA_DIR" \
+  build/rmt-row/original-sdk.json build/rmt-trace "$ASAP_SOURCE" build/sap-dispatch.json
+python3 tests/probe_rmt_sap_sdk.py "$RMT_DIR" "$ASMA_DIR" build/rmt-regression/module-range
 ```
 
 ## Powtórzenie

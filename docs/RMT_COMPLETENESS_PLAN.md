@@ -12,14 +12,33 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Warianty czasowania oryginalnych sterowników SAP (2026-12-26)
+
+W siedmiu [oryginalnych SAP](ATARI8_RMT_SKCTL_PCM.md#oryginalne-programy-sap)
+wszystkie 16 wejść zgadza się z Sauti przez cały czas TIME. Porównano
+584 190 zapisów w 1 620 451 735 zegarach PAL. Każdy zapis miał zgodny
+czas, adres, wartość i kolejność. Dla Enigma part 2 i Time to Turn
+dodano `rmt.write_timing=staggered-40`, a dla Crownland
+`rmt.write_timing=staggered-41`. Ustawienia są jawne i dotyczą v1.
+Pozostałe cztery programy używają `staggered`. Domyślne ustawienie SDK
+i SDL pozostaje bez zmian. Nie znamy ogólnej metody wyboru sterownika
+z samego obrazu RMT bez informacji o programie SAP.
+
+Przy 8 kHz wybór mapy i zakresu przez publiczne API odpowiada odtwarzaniu
+wydzielonego obrazu z wybranej linii przez 7 309 840 ramek na ścieżkę.
+Kontrole syntetyczne nowych opcji w C i z NASM przeszły ASan, UBSan
+i LeakSanitizer. Zestaw 35 przypadków obejmuje 936 zapisów oraz osobne
+próby odrzucenia niezgodnych profili. Porównanie z modelem C012294
+i SDK obejmuje teraz 370 konfiguracji i 3 774 634 ramki PAL i NTSC.
+Pozostaje ustalenie fazy po INIT i zgodności pozostałych sterowników.
+
 ## Czasy zapisów wewnątrz PLAY (2026-12-26)
 
 W [porównaniu z ASAP](ATARI8_RMT_SKCTL_PCM.md#zapis-wewnątrz-play)
 zgodziły się czas, adres, wartość i kolejność wszystkich 1 014 021
 zapisów w 11 pełnych podutworach z pięciu modułów PAL v1. Użyto
 `rmt.write_timing=staggered` i początku po INIT. Zgodność z zegarem
-ASAP dotyczy tej macierzy. Pozostają do sprawdzenia faza początkowa
-układu i inne sterowniki, w tym oryginalne SAP z sekcji poniżej.
+ASAP dotyczy tej macierzy. Osobną próbę z oryginalnymi SAP opisano powyżej.
 
 ## Przerywanie przewijania w SDL (2026-12-26)
 

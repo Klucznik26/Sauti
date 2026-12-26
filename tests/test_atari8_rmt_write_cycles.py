@@ -46,6 +46,30 @@ def main():
                                          f'expected {expected[:3]}; complete ordered trace differs')
                 cases += 1
                 writes += len(actual)
+        # Original SAP players can use distinct schedules with v1 data.
+        for path, profile, clocks in [(sys.argv[2], 40, LEGACY_MONO),
+                                      (sys.argv[3], 40, LEGACY_STEREO),
+                                      (sys.argv[2], 41, (41,45,57,61,73,77,89,93,97))]:
+            data = bytearray(Path(path).read_bytes())
+            data[12] = 1
+            module.write_bytes(data)
+            proc = subprocess.run([trace, module, '2', f'--timed-writes-{profile}'],
+                                  capture_output=True, text=True, check=True)
+            actual = [(int(t), int(a, 16)) for t,a,_ in (row.split() for row in proc.stdout.splitlines())]
+            regs = STEREO_REGISTERS if len(clocks)==18 else range(9)
+            expected = [(i*35568+t, 0xd200+reg//9*16+reg%9)
+                        for i in range(2) for t,reg in zip(clocks,regs)]
+            if actual != expected:
+                raise AssertionError(f'v1 SAP profile {profile} dispatch mismatch')
+            cases += 1
+            writes += len(actual)
+        for data, profile in [(Path(sys.argv[3]).read_bytes(), 41),
+                              (legacy_fixture(False,True,192), 40),
+                              (legacy_fixture(False,True,192), 41)]:
+            module.write_bytes(data)
+            proc = subprocess.run([trace, module, '2', f'--timed-writes-{profile}'], capture_output=True)
+            if proc.returncode != 1 or proc.stdout:
+                raise AssertionError('unsupported write profile was not rejected cleanly')
         # Original v0 has absolute AUDCTL loads rather than v1 immediate
         # operands. Literal dispatch clocks come from independently captured
         # original mono/stereo players; this is not a fitted phase shift.

@@ -31,9 +31,12 @@ int main(int argc,char **argv)
     if(errno || *end || !count)return 2;
     unsigned long start=0;
     bool exact=false,explicit_start=false;
-    bool timed=false,ntsc=false;
+    Atari8RmtWriteTiming timed=RMT_WRITES_SIMULTANEOUS;
+    bool ntsc=false;
     for(int i=3;i<argc;++i){
-        if(!strcmp(argv[i],"--timed-writes")&&!timed)timed=true;
+        if(!strcmp(argv[i],"--timed-writes")&&!timed)timed=RMT_WRITES_STAGGERED;
+        else if(!strcmp(argv[i],"--timed-writes-40")&&!timed)timed=RMT_WRITES_40;
+        else if(!strcmp(argv[i],"--timed-writes-41")&&!timed)timed=RMT_WRITES_41;
         else if(!strcmp(argv[i],"--ntsc")&&!ntsc)ntsc=true;
         else if(!strcmp(argv[i],"--cycles")&&!exact)exact=true;
         else if(!strncmp(argv[i],"--start-line=",13)&&!explicit_start){
@@ -57,7 +60,7 @@ int main(int argc,char **argv)
     bool ok=fread(data,1,(size_t)size,file)==(size_t)size;
     if(fclose(file))ok=false;
     if(!ok || atari8_rmt_player_open(player,data,(size_t)size,start,48000,ntsc)!=ATARI8_RMT_OK ||
-       (timed && atari8_rmt_player_set_timed_writes(player,true)!=ATARI8_RMT_OK)){
+       (timed && atari8_rmt_player_set_write_timing(player,timed)!=ATARI8_RMT_OK)){
         free(data);free(player);return 1;
     }
     uint64_t cycles=exact ? count : (uint64_t)count*player->interval_cycles;
