@@ -3168,8 +3168,8 @@ For multiple v1 modules packed into one XEX segment, use
 from the original driver. For example, `AA66-AB96` selects the second
 module in Dimos Quest Ingame. Selecting a smaller range requires v1 for
 both the outer and selected modules and rejects trailing data. A range
-matching the complete music segment also accepts v0 and preserves the
-optional names segment for both versions. Normal metadata validation applies.
+matching the complete music segment also accepts v0 and supported v2 files.
+It preserves optional v0/v1 names and v2 RMX1 metadata. Normal metadata validation applies.
 The caller supplies the boundaries and the usual subsong options apply
 inside the selected range. Without this option the entire input is used.
 

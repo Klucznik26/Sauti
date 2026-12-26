@@ -18,7 +18,7 @@ typedef struct {
     size_t bytes;
     unsigned channels,selected,count,profile;
     char requested[4];
-    char range[10],line[4],duration[11];
+    char range[10],line[4*256],duration[11];
     void *state;
     SautiRmtSong songs[];
 } RmtPlayer;
@@ -88,11 +88,32 @@ static RmtPlayer *open_song(const uint8_t *data,size_t size,SautiPcmInfo *info,i
         memcpy(player->songs,songs,count*sizeof *songs);
         const SautiRmtSong *song=&songs[index];
         snprintf(player->range,sizeof player->range,"%04X-%04X",(unsigned)song->first,(unsigned)song->last);
-        snprintf(player->line,sizeof player->line,"%u",(unsigned)song->line);
+        /* RMX1 TIME records are indexed by song, independently of the
+         * sequence line. Submit the full map for SDK validation and timing. */
+        if (size>13 && data[13]==2) {
+            size_t used=0;
+            for (unsigned i=0;i<count;++i) {
+                if (songs[i].first!=song->first || songs[i].last!=song->last) {
+                    free(player);
+                    return NULL;
+                }
+                /* At most 255 commas, 256 three-digit lines and one NUL. */
+                int n=snprintf(player->line+used,sizeof player->line-used,"%s%u",
+                               i ? "," : "",(unsigned)songs[i].line);
+                if (n<0 || (size_t)n>=sizeof player->line-used) {
+                    free(player);
+                    return NULL;
+                }
+                used+=(size_t)n;
+            }
+            snprintf(player->requested,sizeof player->requested,"%u",(unsigned)index);
+        } else {
+            /* Packed v1 entries can each address a different module. */
+            snprintf(player->line,sizeof player->line,"%u",(unsigned)song->line);
+            strcpy(player->requested,"0");
+        }
         if (song->duration_ms)
             snprintf(player->duration,sizeof player->duration,"%u",(unsigned)song->duration_ms);
-        /* Each entry has its own address range and a one-line SDK map. */
-        strcpy(player->requested,"0");
     } else if (index>=0) {
         if (index>255) { free(player); return NULL; }
         snprintf(player->requested,sizeof player->requested,"%u",(unsigned)index);

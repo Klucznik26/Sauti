@@ -3474,7 +3474,11 @@ test-aac-player: $(OBJDIR)/test_aac_player
 	./$<
 
 .PHONY: test-rmt-player
-test-rmt-player: $(OBJDIR)/test_rmt_player
+$(OBJDIR)/test_rmt_player_v2_map: tests/test_rmt_player_v2_map.c tests/rmt_v2_song_fixture.h src/sauti_decoder.c $(RMT_PLAYER_SRC)
+	$(CC) $(CFLAGS) -Iinclude -Isrc/maktabasauti $(RMT_PLAYER_FLAGS) -o $@ $< src/sauti_decoder.c $(RMT_PLAYER_SRC) -lm -no-pie
+
+test-rmt-player: $(OBJDIR)/test_rmt_player $(OBJDIR)/test_rmt_player_v2_map
+	./$(OBJDIR)/test_rmt_player_v2_map
 	./$<
 
 .PHONY: test-rmt-window-x11

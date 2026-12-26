@@ -11,7 +11,7 @@ w trakcie prac.
 
 W oknie SDL Ctrl+O otwiera przeglądarkę plików także w widoku oscyloskopu.
 PgUp i PgDn zmieniają podutwór RMT, a F8 przełącza profil POKEY. Jeśli masz osobną [mapę podutworów](docs/rmt-maps/README.md),
-przeciągnij plik `.rmtmap` na główne okno po otwarciu modułu RMT v0 lub v1.
+przeciągnij plik `.rmtmap` na główne okno po otwarciu obsługiwanego modułu RMT.
 
 Niezależna implementacja SAP-B/C/D/R/S jest dostępna w domyślnym rejestrze
 MaktabaSauti jako `atari-sap-experimental` i pozostaje eksperymentalna. Szczegóły

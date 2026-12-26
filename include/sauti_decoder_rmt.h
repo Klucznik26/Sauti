@@ -8,6 +8,8 @@ unsigned sauti_rmt_subsongs(const SautiDecoder *decoder,unsigned *selected);
 int sauti_rmt_prepare(const SautiDecoder *decoder,unsigned index,SautiDecoder *out);
 /* Optional external song order. Use the complete v0/v1 music segment
  * or one member of a packed single-segment v1 file (inclusive addresses).
+ * For v2 use the same full music segment throughout. The SDK validates
+ * the complete line list against RMX1 SONGS and indexes TIME by map entry.
  * The decoder copies the list (1..256 entries). A zero duration keeps the
  * normal duration policy. Entries are opened on selection, so an invalid
  * target leaves the current stream intact. The audio layout must match. */

@@ -1,6 +1,6 @@
-# Mapy podutworów RMT v0 i v1 w Sauti
+# Mapy podutworów RMT w Sauti
 
-W Sauti na Linuksie naciśnij Ctrl+O i otwórz moduł RMT v0 lub v1. Przeciągnij odpowiedni plik
+W Sauti na Linuksie naciśnij Ctrl+O i otwórz obsługiwany moduł RMT. Przeciągnij odpowiedni plik
 `.rmtmap` na główne okno SDL. Odtwarzacz przejdzie na początek pierwszego
 podutworu, zachowując pauzę lub zatrzymanie. PgUp i PgDn wybierają
 podutwór. F8 przełącza profil POKEY widoczny w tytule okna i uruchamia
@@ -23,6 +23,13 @@ sprawdza składnię całego pliku, a zawartość wskazanego modułu przy
 wyborze wpisu. Jeśli wybór się nie powiedzie, poprzedni strumień pozostaje
 aktywny. Mapa nie zmienia pliku muzycznego. Sauti nie wyszukuje map
 automatycznie i nie sprawdza tożsamości utworu na podstawie nazwy.
+
+W obsługiwanym podzbiorze v2 podaj w każdym wierszu ten sam pełny zakres
+segmentu muzycznego. Sauti sprawdza wszystkie linie przy wczytaniu mapy.
+Liczba wpisów musi odpowiadać deklaracji `SONGS` z RMX1. Czas 0 zachowuje
+`TIME` przypisany do numeru wpisu, nawet po zmianie linii startowej.
+Dodatni czas zastępuje go dla danego wpisu. Okno wymaga, aby moduł można
+było najpierw otworzyć bez mapy.
 
 Poniższe przykłady odpowiadają dokładnie obrazom RMT z
 [manifestu SHA-256](../../tests/rmt_original_drivers.json). Adresy i czasy

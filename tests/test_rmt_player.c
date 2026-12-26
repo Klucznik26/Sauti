@@ -322,6 +322,17 @@ static void v2_transport(bool stereo,bool ntsc)
         }
         assert(!sauti_mp3_sdl_playing(p) && sauti_mp3_sdl_position(p)==duration);
     }
+    uint16_t end=bytes[4]+256u*bytes[5];
+    SautiRmtSong map[]={{0x4000,end,4,0},{0x4000,end,0,67},{0x4000,end,2,0}};
+    assert(!sauti_mp3_sdl_set_rmt_map(p,map,2,0));
+    assert(sauti_mp3_sdl_subsongs(p,&selected)==3 && selected==2);
+    assert(sauti_mp3_sdl_set_rmt_map(p,map,3,0));
+    assert(sauti_mp3_sdl_duration(p)==0.036);
+    assert(sauti_mp3_sdl_select_subsong(p,1));
+    assert(sauti_mp3_sdl_next_rmt_profile(p));
+    assert(sauti_mp3_sdl_duration(p)==0.067);
+    assert(sauti_mp3_sdl_select_subsong(p,2));
+    assert(sauti_mp3_sdl_duration(p)==0.223);
     sauti_mp3_sdl_destroy(p);
     printf("PASS RMT%u v2 %s: DEFSONG, TIME and exact EOF seek\n",stereo?8:4,ntsc?"NTSC":"PAL");
 }

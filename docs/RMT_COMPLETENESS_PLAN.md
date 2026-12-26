@@ -12,6 +12,18 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Jawna mapa v2 w odtwarzaczu (2026-12-26)
+
+Adapter przekazuje SDK całą mapę linii v2, zachowując indeksy RMX1 TIME.
+`make test-rmt-player` obejmuje test SDL oraz `tests/test_rmt_player_v2_map.c`.
+Dla mapy 4,0,2 porównano 12 pełnych strumieni z własnymi wzorcami v1
+(69 312 ramek przy 48 kHz, PAL/NTSC, mono/stereo), także od 1/3 długości.
+Sprawdzono błędny zakres, linię i liczbę wpisów, nadpisanie czasu oraz
+zmianę profilu. Test mapy przeszedł z ASan, UBSan i LSan w C i z NASM.
+Okno nadal wymaga wstępnego otwarcia bez mapy. Brakuje obsługi plików
+wymagających jawnych linii już w chwili otwarcia w SDL. Zakres v2 bez
+PLR/TUN i ograniczenia niezależnej weryfikacji brzmienia pozostają w mocy.
+
 ## Mapy v0 i v1 oraz wszystkie linie historycznych modułów v0 (2026-12-26)
 
 Pełny zakres muzyki w mapie zachowuje segment nazw. Testy okna X11
