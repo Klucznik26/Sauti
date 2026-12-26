@@ -73,3 +73,57 @@ mapy [Delta](Delta.rmtmap) i [First](First.rmtmap) udostępniają odpowiednio
 6 i 5 pozycji startowych wzorców. Pomijają końcowy skok. To punkty wejścia
 do tej samej sekwencji. Liczba wpisów nie określa liczby podutworów autora.
 Obie mapy ustawiają profil `staggered` użyty w porównaniu.
+
+## Strojenie sterownika
+
+Po opcjonalnym wierszu `profile=` i przed pierwszym podutworem można
+podać ustawienia sterownika. Każdy wiersz ma postać `klucz=wartość`.
+Przykład składni dla syntetycznego modułu mono z pierwszym segmentem
+$4000–$4032 i okresem PLAY wynoszącym 156 linii
+
+```text
+profile=default
+rmt.fastplay=156
+rmt.tuning.fastclock=00
+4000-4032:0:0
+```
+
+Dostępne są tablice i maski `rmt.tuning.*`, a także `rmt.fastplay`,
+`rmt.command7`, `rmt.linked_voice`, `rmt.linked_dac`, `rmt.linked_filter`
+i `rmt.filter_voice`. Używają dokładnie tych samych wartości co
+[opcje MaktabaSauti](../MAKTABASAUTI_API.md). Wartości tablic zapisuj
+szesnastkowo bez separatorów. Nazwy kluczy zapisuj małymi literami.
+Blok ustawień może zajmować do 10 240 bajtów łącznie z końcami linii.
+Nieznany klucz, powtórzenie lub błędna wartość powodują odrzucenie mapy.
+
+Ustawienia dotyczą wszystkich wpisów mapy. PgUp, PgDn, przewijanie i F8
+zachowują strojenie. Wczytanie kolejnej mapy zastępuje cały blok ustawień,
+więc mapa bez kluczy `rmt.*` przywraca standardowe strojenie. F8 zmienia
+harmonogram zapisów POKEY i inicjalizację. Oddzielny parametr
+`rmt.fastplay` określa odstęp między wywołaniami PLAY w liniach obrazu.
+
+## Pomiar lokalnej pary SAP i RMT
+
+Sonda mierzy zachowanie podanego przez użytkownika sterownika SAP.
+Potrzebuje wzorca mono lub stereo zgodnego z układem kanałów i adresem
+segmentu $4000, programu `asapscan` oraz sondy rejestrów Sauti. Wzorce
+`mono.rmt`, `stereo.rmt` i program `registers` powstają podczas
+`sh tests/run_atari8_rmt_tests.sh`. Poniższe parametry dotyczą testu
+Strange Garden w PAL.
+
+```sh
+make build/probe_rmt_driver_map
+python3 tests/probe_atari8_rmt_driver_tuning.py \
+  build/rmt-regression/stereo.rmt "$SAP" "$RMT" "$ASAPSCAN" \
+  build/rmt-regression/registers --frames 6912 --fastplay 312 \
+  --map-check build/probe_rmt_driver_map --map-output build/Strange_Garden.rmtmap
+```
+
+`--map-output` wymaga nowego pliku i automatycznie włącza ścisłe
+porównanie wszystkich badanych wierszy rejestrów. Zapisuje strojenie oraz
+jeden wpis dla pełnego segmentu v0 lub v1, od linii 0 z czasem 0.
+Pozostałe wejścia można dodać ręcznie. Opcjonalne `--map-check`
+przed zapisem sprawdza PCM odtwarzacza względem publicznego SDK z tymi
+samymi opcjami, do końca cyklu Sauti oraz po przewinięciu.
+Żadna z tych prób nie ustala odstępów między zapisami wewnątrz PLAY.
+Tablice zależą od konkretnego sterownika. Sonda nie odczytuje PLR ani TUN.

@@ -263,7 +263,7 @@ static void subsongs(bool stereo) {
         assert(sauti_mp3_sdl_duration(p)==0.123);
     }
     f=fopen(file,"wb");
-    assert(f && fprintf(f,"%04X-%04X:2:50\r\n%04x-%04x:0:91",base,end,base,end)>0);
+    assert(f && fprintf(f,"rmt.fastplay=156\r\nrmt.tuning.fastclock=00\n%04X-%04X:2:50\r\n%04x-%04x:0:91",base,end,base,end)>0);
     assert(!fclose(f) && sauti_mp3_sdl_load_rmt_map(p,file));
     assert(sauti_mp3_sdl_duration(p)==0.050);
     assert(!strcmp(sauti_mp3_sdl_rmt_profile(p),width==4?"staggered-41":"default"));

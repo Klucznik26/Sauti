@@ -47,6 +47,21 @@ def tuning_options(tables, linked, linked_mask, dispatch, silent8, silent16, sil
     return result
 
 
+def driver_map(module, options):
+    """The measured dump starts on line zero. Never infer additional songs."""
+    if (len(module)<22 or module[:2]!=b'\xff\xff' or
+        module[6:10] not in (b'RMT4',b'RMT8') or module[13] not in (0,1)):
+        raise ValueError("driver map requires a v0/v1 RMT module")
+    first = int.from_bytes(module[2:4], 'little')
+    last = int.from_bytes(module[4:6], 'little')
+    if last-first<15 or last-first+7>len(module):
+        raise ValueError("invalid music segment")
+    header = ''.join(f'{key}={value}\n' for key,value in sorted(options.items()))
+    if len(header)>10240:
+        raise ValueError("driver options exceed map capacity")
+    return header+f'{first:04X}-{last:04X}:0:0\n'
+
+
 def segments(data):
     pos = data.index(b"\xff\xff")
     found = []
@@ -115,11 +130,24 @@ def main():
     parser.add_argument("--mute-linked-dac",action="store_true",help="mute a borrowed volume-only channel")
     parser.add_argument("--linked-filter-priority",action="store_true",help="give joined bass priority over conflicting filters")
     parser.add_argument("--preserve-filter-voice",action="store_true",help="retain the borrowed filter channel's AUDC")
+    parser.add_argument("--map-check",type=Path,help="compare whole player PCM with SDK options using probe_rmt_driver_map")
+    parser.add_argument("--map-output",type=Path,help="write a new v0/v1 .rmtmap for line 0 after strict comparison")
     parser.add_argument("--options-json",type=Path,help="write measured MaktabaSauti options to this JSON file")
     parser.add_argument("--profile-output",type=Path,help="save the temporary diagnostic tuning profile")
     parser.add_argument("--measure-overflow",action="store_true",help="measure out-of-range frequency-table portamento targets")
     parser.add_argument("--fastplay",type=int,help="reference player interval in scanlines")
     args = parser.parse_args()
+    if args.map_check and not args.map_output:
+        parser.error("--map-check requires --map-output")
+    if args.map_output:
+        args.strict=True
+        if any(path and path.resolve()==args.map_output.resolve()
+               for path in (args.profile_output,args.options_json)):
+            parser.error("map output must have its own path")
+        if args.map_output.exists():
+            parser.error("map output already exists")
+        target=args.target_rmt.read_bytes()
+        driver_map(target,{})
     if not 1 <= args.frames <= 15000:
         parser.error("frames must be 1..15000")
     if args.fastplay is not None and not 1 <= args.fastplay <= 32767:
@@ -317,7 +345,7 @@ def main():
         if args.profile_output:
             args.profile_output.write_bytes(raw)
             print(f"wrote diagnostic profile to {args.profile_output}")
-        if args.options_json:
+        if args.options_json or args.map_output:
             options=tuning_options(tables,linked,linked_mask,dispatch,silent8,silent16,silent_mask,fast_mask,odd_tables,odd_mask,audctl,overflow,overflow_mask)
             if low_unmodulated_mask: options['rmt.tuning.low_unmodulated']=bytes((low_unmodulated_mask,)).hex()
             if low_invalid_mask: options['rmt.tuning.low_invalid_direct']=(bytes((low_invalid_mask,))+low_invalid_direct).hex()
@@ -328,8 +356,21 @@ def main():
             if args.linked_filter_priority: options['rmt.linked_filter']='linked'
             if args.preserve_filter_voice: options['rmt.filter_voice']='preserve'
             if args.fastplay is not None: options['rmt.fastplay']=str(args.fastplay)
-            args.options_json.write_text(json.dumps(options,indent=2,sort_keys=True)+'\n',encoding='utf-8')
-            print(f"wrote measured options to {args.options_json}")
+            if args.map_output:
+                if target!=args.target_rmt.read_bytes():
+                    raise RuntimeError("target module changed during measurement")
+                content=driver_map(target,options)
+                if args.map_check:
+                    candidate=tmpdir/"measured.rmtmap"
+                    candidate.write_bytes(content.encode("ascii"))
+                    subprocess.run([args.map_check.resolve(),args.target_rmt,candidate,
+                                    *(f"{k}={v}" for k,v in sorted(options.items()))],check=True)
+                with args.map_output.open("x", encoding="ascii", newline="\n") as out:
+                    out.write(content)
+                print(f"wrote measured player map to {args.map_output}")
+            if args.options_json:
+                args.options_json.write_text(json.dumps(options,indent=2,sort_keys=True)+'\n',encoding='utf-8')
+                print(f"wrote measured options to {args.options_json}")
 
 
 if __name__ == "__main__":

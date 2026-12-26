@@ -17,9 +17,11 @@ if [[ ${1-} == --session ]]; then
     wait "$pid"
     trap - EXIT
     cat "$HOME/window.log" >&2
-    test "$(grep -c 'Sauti: could not apply RMT map' "$HOME/window.log")" = 1
     expected=2
     if [[ -n ${SAUTI_TEST_V2-} ]]; then expected=1; fi
+    # v2 rejects a short list before retry. Active v0/v1 also reject
+    # a malformed tuning table in an otherwise valid second map.
+    test "$(grep -c 'Sauti: could not apply RMT map' "$HOME/window.log")" = "$expected"
     test "$(grep -c 'Sauti PCM: codec=rmt-experimental,' "$HOME/window.log")" = "$expected"
     touch "$HOME/passed"
     exit 0

@@ -93,6 +93,122 @@ static void check(unsigned channels,int ntsc)
     assert(mapped.info.total_frames==223*48);
     sauti_legacy_decoder_close(&mapped);
 }
+/* Reference stream gets binary tables directly. The adapter must reconstruct
+ * them from map text, keep its own copy and discard them with the map. */
+static void driver_map(unsigned channels,int metadata,int ntsc)
+{
+    uint8_t bytes[512];
+    size_t size=rmt_v2_song_fixture(bytes,channels,metadata,ntsc);
+    unsigned last=bytes[4]+256u*bytes[5];
+    bytes[6+0x2a]=12; /* alternate notes to expose the PLAY interval */
+    char rows[128],text[SAUTI_RMT_MAP_CAPACITY];
+    snprintf(rows,sizeof rows,"4000-%04X:0:53\n4000-%04X:2:53\n4000-%04X:4:53",last,last,last);
+    Atari8RmtTuning tuning={0};
+    tuning.present=ATARI8_RMT_TUNING_PER_DISTORTION;
+    tuning.per_distortion_mask=1u<<5;
+    size_t used=(size_t)snprintf(text,sizeof text,"profile=default\r\nrmt.fastplay=156\nrmt.tuning.dista=");
+    for (unsigned i=0;i<61;i++) {
+        tuning.per_distortion[5][i]=(uint8_t)(21+i);
+        used+=(size_t)snprintf(text+used,sizeof text-used,"%02X",21+i);
+    }
+    snprintf(text+used,sizeof text-used,"\r\n%s",rows);
+    SautiDecoder d={0},plain={0},next={0};
+    assert(sauti_rmt_open_map_text(bytes,size,text,&d));
+    memset(text,0,sizeof text);
+    const char *invalid[]={"rmt.tuning.dista=00","rmt.tuning.odd7=00","rmt.command7=bad",
+        "rmt.tuning.dispatch=5002043c080a1c2c","rmt.tuning.fastclock=gg","rmt.fastplay=0",
+        "rmt.fastplay=32768","rmt.fastplay=156\nrmt.fastplay=156","rmt.duration_ms=11",
+        "rmt.subsong=0","rmt.loops=infinite","rmt.tuning.fastclock=","rmt.fastplay",
+        "rmt.tuning.fastclock=00\rX","rmt.tuning.unknown=00","rmt.filter_voice=preserve\nprofile=default"};
+    for (unsigned i=0;i<sizeof invalid/sizeof invalid[0];i++) {
+        snprintf(text,sizeof text,"%s\n%s",invalid[i],rows);
+        assert(!sauti_rmt_prepare_map_text(&d,text,&next) && !next.state);
+    }
+    assert(sauti_rmt_prepare_map_text(&d,rows,&plain));
+    for (unsigned pass=0;pass<4;pass++) {
+        unsigned song=pass==0 || pass==3 ? 0 : 1;
+        if (pass==1 || pass==2) {
+            assert(pass==1 ? sauti_rmt_prepare(&d,song,&next) : sauti_rmt_prepare_next_profile(&d,&next));
+            sauti_legacy_decoder_close(&d);
+            d=next;
+        } else if (pass==3) {
+            sauti_legacy_decoder_close(&d);
+            d=plain;
+        }
+        Atari8RmtStream *stream=NULL;
+        assert(atari8_rmt_stream_open(&stream,bytes,size,2*song,48000,ntsc)==ATARI8_RMT_OK);
+        if (pass!=3) {
+            assert(atari8_rmt_stream_set_fastplay(stream,156)==ATARI8_RMT_OK);
+            if (pass==2) {
+                assert(atari8_rmt_stream_set_startup(stream,true,true)==ATARI8_RMT_OK);
+                assert(atari8_rmt_stream_set_write_timing(stream,RMT_WRITES_STAGGERED)==ATARI8_RMT_OK);
+            }
+            assert(atari8_rmt_stream_set_tuning(stream,&tuning)==ATARI8_RMT_OK);
+        }
+        assert(atari8_rmt_stream_set_duration(stream,53)==ATARI8_RMT_OK);
+        assert(d.info.total_frames==53*48);
+        for (unsigned seek=0;seek<2;seek++) {
+            size_t pos=seek?777:0;
+            if (seek) {
+                assert(sauti_legacy_decoder_seek(&d,pos));
+                assert(atari8_rmt_stream_seek(stream,pos)==ATARI8_RMT_OK);
+            }
+            while (pos<d.info.total_frames) {
+                int16_t raw[257][2];
+                float pcm[514];
+                size_t got=0,n=d.info.total_frames-pos;
+                if (n>257) n=257;
+                assert(atari8_rmt_stream_read(stream,raw,n,&got)==ATARI8_RMT_OK && got==n);
+                assert(sauti_legacy_decoder_read(&d,pcm,257)==n);
+                for (size_t j=0;j<n;j++)
+                    for (unsigned c=0;c<channels/4;c++)
+                        assert(pcm[j*(channels/4)+c]==raw[j][c]/32768.0f);
+                pos+=n;
+            }
+        }
+        atari8_rmt_stream_close(stream);
+    }
+    sauti_legacy_decoder_close(&d);
+}
+
+static void all_driver_options(void)
+{
+    uint8_t bytes[512];
+    size_t size=rmt_v2_song_fixture(bytes,4,0,0);
+    unsigned last=bytes[4]+256u*bytes[5];
+    SautiDecoder d={0};
+    char text[SAUTI_RMT_MAP_CAPACITY];
+    size_t n=(size_t)snprintf(text,sizeof text,
+        "rmt.fastplay=312\r\nrmt.command7=audctl\r\nrmt.linked_voice=hold\r\n"
+        "rmt.linked_dac=mute\r\nrmt.linked_filter=linked\r\nrmt.filter_voice=preserve\r\n");
+    const struct {const char *name; int digits;} tables[]={
+        {"pure",122},{"bass_c",122},{"bass_e",122},{"bass16",244},{"dispatch",16},
+        {"fastclock",2},{"low_unmodulated",2},{"low_invalid_direct",18},{"filter_odd",2},
+        {"audctl0",16},{"audctl2",16},{"silent8",16},{"silent16",34}
+    };
+    for (unsigned i=0;i<sizeof tables/sizeof tables[0];i++)
+        n+=(size_t)snprintf(text+n,sizeof text-n,"rmt.tuning.%s=%0*d\r\n",
+                            tables[i].name,tables[i].digits,0);
+    for (unsigned i=0;i<16;i+=2)
+        n+=(size_t)snprintf(text+n,sizeof text-n,
+            "rmt.tuning.dist%x=%0122d\r\nrmt.tuning.odd%x=%0122d\r\n"
+            "rmt.tuning.dist16_%x=%0244d\r\nrmt.tuning.overflow%x=%0390d\r\n",i,0,i,0,i,0,i,0);
+    assert(n<=SAUTI_RMT_DRIVER_CAPACITY);
+    snprintf(text+n,sizeof text-n,"4000-%04X:0:30",last);
+    assert(sauti_rmt_open_map_text(bytes,size,text,&d));
+    sauti_legacy_decoder_close(&d);
+    for (unsigned count=64;count<=65;count++) {
+        n=0;
+        for (unsigned i=0;i<count;i++)
+            n+=(size_t)snprintf(text+n,sizeof text-n,"rmt.tuning.unknown%u=00\n",i);
+        snprintf(text+n,sizeof text-n,"4000-%04X:0:30",last);
+        assert(!sauti_rmt_open_map_text(bytes,size,text,&d));
+    }
+    snprintf(text,sizeof text,"rmt.tuning.dist0=%0*d\n4000-%04X:0:30",
+             (int)SAUTI_RMT_DRIVER_CAPACITY,0,last);
+    assert(!sauti_rmt_open_map_text(bytes,size,text,&d));
+}
+
 static void maximum_map(void)
 {
     uint8_t bytes[512];
@@ -103,7 +219,7 @@ static void maximum_map(void)
     size_t n=(size_t)snprintf(text,sizeof text,"profile=staggered-41\r\n");
     for(unsigned i=0;i<256;i++)
         n+=(size_t)snprintf(text+n,sizeof text-n,"4000-%04X:000:0000000101\r\n",last);
-    assert(n+1==SAUTI_RMT_MAP_CAPACITY);
+    assert(n+1+SAUTI_RMT_DRIVER_CAPACITY==SAUTI_RMT_MAP_CAPACITY);
     assert(sauti_rmt_open_map_text(bytes,size,text,&d));
     assert(sauti_rmt_subsongs(&d,NULL)==256 && d.info.total_frames==101*48);
     assert(!strcmp(sauti_rmt_profile(&d),"staggered-41"));
@@ -116,6 +232,13 @@ static void maximum_map(void)
 int main(void)
 {
     maximum_map();
+    all_driver_options();
+    for (unsigned ch=4;ch<=8;ch+=4) {
+        driver_map(ch,0,0);
+        driver_map(ch,1,0);
+        driver_map(ch,1,1);
+    }
+    puts("PASS RMT driver map tuning, timing, rollback, selection and seek");
     for (unsigned i=0;i<4;i++) check(i&1?8:4,i>>1);
     puts("PASS RMT v2 player maps, full PCM, seek, profiles and TIME");
 }

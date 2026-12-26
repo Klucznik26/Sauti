@@ -1,0 +1,113 @@
+[
+  {
+    "sap": "Composers/Eisenhammer_Zdenek/Why_Do_You_Dance_With_Me-132.sap",
+    "sap_sha256": "501ef469a32e030615c7fa561ee38a2d960d4ebb9f7830ca3dfee5d2bb125b71",
+    "rmt_sha256": "2d38f37a79e8e7cd7d3e93086ea59c1881fec676c6078e5f78677f703330baf8",
+    "fastplay": 78,
+    "flags": [
+      "--command7-audctl",
+      "--hold-linked-voice"
+    ],
+    "video_rows": 15000,
+    "untuned_differences": 67127,
+    "measured_differences": 0,
+    "pcm_frames": 5853101,
+    "map_sha256": "c5fbca7c87707529e069df857a432f49d496f1bd377efed341054f94c7a12913"
+  },
+  {
+    "sap": "Composers/Holik_Antonin/Bad_Apple_stereo.sap",
+    "sap_sha256": "45c9393d7c74846a9eaa905102990d71d0ea898561365592b572ef4aac8397af",
+    "rmt_sha256": "cde44bfc3a06d36ed60e24a9f842279d9bf362c8d6ed4d31f58ea07d857469cb",
+    "fastplay": 156,
+    "flags": [],
+    "video_rows": 10907,
+    "untuned_differences": 24999,
+    "measured_differences": 0,
+    "pcm_frames": 10843640,
+    "map_sha256": "e88a7bc4271cdf93ee2ad033febcec0c8194f848500e09bb311e54ec2d355fe8"
+  },
+  {
+    "sap": "Composers/Krix_Mario/Complex.sap",
+    "sap_sha256": "9bf722be59606dce728126a33fba93dfca2ef23838c575d3c7e81a771184cb11",
+    "rmt_sha256": "b172755da49553c596ea75fed93ec8ad2ba01b30800575c747846c76b500e5a6",
+    "fastplay": 78,
+    "flags": [],
+    "video_rows": 3875,
+    "untuned_differences": 19819,
+    "measured_differences": 0,
+    "pcm_frames": 3735202,
+    "map_sha256": "6f633e50c4c6ca37475f5802165f9f54e589b555bcccf6cccb2372cdd75f4046"
+  },
+  {
+    "sap": "Composers/Swierszcz_Piotr/Ramaja.sap",
+    "sap_sha256": "76889451f3005cf7bb6800e1c7c26c35714fbf04249d8141a6299d58c074253f",
+    "rmt_sha256": "c2ea76e49a4154a9fef0f57b71caab1c8b454c3d8b7dddbf0de9b965138f5511",
+    "fastplay": 78,
+    "flags": [],
+    "video_rows": 4800,
+    "untuned_differences": 0,
+    "measured_differences": 0,
+    "pcm_frames": 4620869,
+    "map_sha256": "3290d9cf715167c5d529727ed9533dc83f64e1df0c0f16d4370e19b45c8664e4"
+  },
+  {
+    "sap": "Composers/Swierszcz_Piotr/White_Lamp.sap",
+    "sap_sha256": "acee12232d0b7c8944af966c3d7613f1a8766d747d12179d26ae2cd703ea3e9f",
+    "rmt_sha256": "ca0f39b3b93ba57fe97d00d6818d934a0d8e03a76e7c5060f04b0268e86327d5",
+    "fastplay": 78,
+    "flags": [],
+    "video_rows": 2304,
+    "untuned_differences": 0,
+    "measured_differences": 0,
+    "pcm_frames": 2223793,
+    "map_sha256": "a50c4f8fb19b40f733152b988f210168c27792f87a1671b0a7b8327303b7ff2c"
+  },
+  {
+    "sap": "Composers/Szpilowski_Michal/Orion.sap",
+    "sap_sha256": "1dcbf9de89435b76bd5953f5b7b228dc5cc45447ef1c069bbb55d68ccd69568f",
+    "rmt_sha256": "6f212d9d2f4aa428b9d26dcfc98e71bf47d8fbbef0d17ed19acdd349efb6de0a",
+    "fastplay": 312,
+    "flags": [],
+    "video_rows": 4752,
+    "untuned_differences": 51418,
+    "measured_differences": 0,
+    "pcm_frames": 4913524,
+    "map_sha256": "327c3223774e669284e9d3cf7d29a419450903f899a5f55a88a9b2150ca739ab"
+  },
+  {
+    "sap": "Composers/Szpilowski_Michal/Strange_Garden.sap",
+    "sap_sha256": "a999b55ce90380e485fef8bb4903b2c22fe9bb838ce2eeb496e696353b38c481",
+    "rmt_sha256": "e874a8539e402131a603565de957714d9ed46fd50efeeed25581154930355796",
+    "fastplay": 312,
+    "flags": [],
+    "video_rows": 6912,
+    "untuned_differences": 20826,
+    "measured_differences": 0,
+    "pcm_frames": 7023721,
+    "map_sha256": "fa3c2efcef201149607572e0dc52822e2cad9d6f393f92aa48c39dfc8bed8ea2"
+  },
+  {
+    "sap": "Misc/Warpsztaty_monofoniczne_in.sap",
+    "sap_sha256": "b8f80df668179c8da746fda7e4b087b5e47c5aaa680e015b33f3127edca7534b",
+    "rmt_sha256": "a34c9f36d46e11e52f517ae9f0f2a084adda567b35f82a87c42274e9018598cd",
+    "fastplay": 156,
+    "flags": [],
+    "video_rows": 9487,
+    "untuned_differences": 1376,
+    "measured_differences": 0,
+    "pcm_frames": 10371926,
+    "map_sha256": "1ad1cd1f0e1e4d95f583d677e41a0bf2c7af4276a631598d7a0e660b068f83c2"
+  },
+  {
+    "sap": "Misc/could_have_been_good.sap",
+    "sap_sha256": "edd652c73bfb83858cdf2edc35ebb761cdeb874b9dbd987bb61ff2215b6ae862",
+    "rmt_sha256": "b78a42c8b10c29cea74dcdc49f1bf7bdadcb2e14690d3bf32733ad1396bb5348",
+    "fastplay": 312,
+    "flags": [],
+    "video_rows": 1488,
+    "untuned_differences": 0,
+    "measured_differences": 0,
+    "pcm_frames": 1478678,
+    "map_sha256": "7a1fe4faf08a121440bc2c420bf9d94271ee00cb54accc73f2f2cf7fade2db06"
+  }
+]

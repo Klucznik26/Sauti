@@ -3473,6 +3473,11 @@ test-aac-scalable-mp4: $(OBJDIR)/test_aac_scalable_mp4
 test-aac-player: $(OBJDIR)/test_aac_player
 	./$<
 
+RMT_DRIVER_SDK_SRC := $(addprefix src/maktabasauti/mks_,alloc.c pcm.c reader.c io.c core.c nolegacy.c registry.c decoder.c)
+$(OBJDIR)/probe_rmt_driver_map: tests/probe_rmt_driver_map.c src/sauti_decoder.c $(RMT_PLAYER_SRC) $(RMT_PLAYER_HEADERS) $(RMT_DRIVER_SDK_SRC)
+	$(CC) $(CFLAGS) -Iinclude -Isrc/maktabasauti $(RMT_PLAYER_FLAGS) -o $@ $< src/sauti_decoder.c \
+	  $(RMT_PLAYER_SRC) $(RMT_DRIVER_SDK_SRC) -lm -no-pie
+
 .PHONY: test-rmt-player
 $(OBJDIR)/test_rmt_player_v2_map: tests/test_rmt_player_v2_map.c tests/rmt_v2_song_fixture.h src/sauti_decoder.c $(RMT_PLAYER_SRC)
 	$(CC) $(CFLAGS) -Iinclude -Isrc/maktabasauti $(RMT_PLAYER_FLAGS) -o $@ $< src/sauti_decoder.c $(RMT_PLAYER_SRC) -lm -no-pie

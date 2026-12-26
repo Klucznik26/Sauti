@@ -152,7 +152,7 @@ int main(void){
     FILE *f=fopen("music/test.rmt","wbx");
     if(!f || fwrite(bytes,1,size,f)!=size || fclose(f))fail("module");
     f=fopen("test map.rmtmap","wx");
-    if(!f || fprintf(f,"4000-%04X:0:65000\n4000-%04X:1:99000\n",last,last)<0 || fclose(f))fail("map");
+    if(!f || fprintf(f,"rmt.fastplay=156\nrmt.tuning.fastclock=00\n4000-%04X:0:65000\n4000-%04X:1:99000\n",last,last)<0 || fclose(f))fail("map");
     char uri[4096];
     int len=snprintf(uri,sizeof uri,"file://%s/test%%20map.rmtmap\r\n",home);
     if(len<0 || (size_t)len>=sizeof uri)fail("URI");
@@ -162,7 +162,7 @@ int main(void){
     if(v2){
         wait_title("[Map failed. Drop .rmtmap]");
         f=fopen("test map.rmtmap","w");
-        if(!f || fprintf(f,"profile=staggered\n4000-%04X:4:65000\n4000-%04X:0:99000\n4000-%04X:2:0\n",
+        if(!f || fprintf(f,"profile=staggered\nrmt.fastplay=131\n4000-%04X:4:65000\n4000-%04X:0:99000\n4000-%04X:2:0\n",
                          last,last,last)<0 || fclose(f))fail("v2 map");
         drop(uri);
         wait_title("[RMT 1/3 PgUp/PgDn] [POKEY staggered F8] [0:00 / 1:05]");
@@ -188,6 +188,12 @@ int main(void){
     keyboard=target;
     f=fopen("test map.rmtmap","w");
     if(!f || fprintf(f,"profile=default\n4000-%04X:0:27000\ninvalid\n",last)<0 || fclose(f))fail("bad map");
+    drop(uri);
+    len=snprintf(uri,sizeof uri,"file://%s/tuning.rmtmap\r\n",home);
+    if(len<0 || (size_t)len>=sizeof uri)fail("tuning URI");
+    f=fopen("tuning.rmtmap","wx");
+    if(!f || fprintf(f,"profile=default\nrmt.tuning.dista=00\n4000-%04X:0:27000\n",last)<0 ||
+       fclose(f))fail("bad tuning");
     drop(uri);
     press(XK_Page_Up);
     wait_title("[RMT 1/2 PgUp/PgDn] [POKEY staggered F8] [0:00 / 1:05]");

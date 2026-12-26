@@ -12,6 +12,54 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Strojenie sterowników w mapach odtwarzacza (2026-12-26)
+
+Odtwarzacz SDL przekazuje opcjonalne [ustawienia mapy](rmt-maps/README.md#strojenie-sterownika)
+do dekodera MaktabaSauti. Rozpoznaje 51 kluczy dotyczących tablic, masek,
+FASTPLAY i konwencji sterownika. Nie przekazuje dowolnych opcji hosta.
+Odmawia wczytania nieznanego klucza, duplikatu lub niepoprawnej wartości
+i zachowuje dotychczasowe odtwarzanie. Odtwarzacz przechowuje własną
+kopię ustawień dla kolejnych podutworów i profili F8.
+
+### Dziewięć lokalnych par RMT8 i SAP
+
+[Manifest](../tests/rmt_measured_drivers.json) zawiera skróty SHA-256
+obu wejść i wygenerowanej mapy oraz parametry sondy. Dla każdej pary
+porównano 18 rejestrów na granicach klatek PAL. Łącznie 59 525 wierszy.
+Przed włączeniem zmierzonych tablic różniło się 185 565 wartości w sześciu
+utworach. Po włączeniu tablic różnic było zero. W obu próbach obowiązywał
+ten sam FASTPLAY i te same flagi danego sterownika. W trzech utworach
+również standardowe tablice dały zgodność.
+
+Dla Why Do You Dance With Me? bez opcji `--command7-audctl` oraz
+`--hold-linked-voice` po pomiarze tabel pozostało 1840 różnic w 5800
+wierszach. Eksport odmówił zapisu. Z obiema opcjami zgodne było 15 000
+wierszy. SAP nie zawiera TIME, więc to ograniczony przedział porównania.
+
+Wszystkie dziewięć map przeszło porównanie odtwarzacza z publicznym SDK
+przy 48 kHz przez cały cykl Sauti, do EOF i po trzech przewinięciach.
+Łącznie 51 064 454 ramki. Dla Strange Garden pominięcie tablic po stronie
+SDK spowodowało błąd porównania. Próba PCM sprawdza przeniesienie ustawień
+do odtwarzacza. Nie potwierdza zgodności próbek z niezależnym syntezatorem
+ani taktów zapisów wewnątrz PLAY. Eksport obejmuje linię 0, bez odgadywania
+kolejnych podutworów. Dane sterownika użytkownik dostarcza jawnie.
+Odtwarzanie binarnych PLR i TUN pozostaje otwarte.
+
+### Regresja
+
+- Przeszły `make test-rmt-player` i próby map z ASan, UBSan i LSan
+  w wersjach C oraz C z NASM. Sprawdzono także odrzucanie niepoprawnych
+  i nadmiarowych ustawień, odczyt po zmianie profilu i powrót do mapy
+  bez własnych tablic.
+- `make test-rmt-window-x11` objął rzeczywiste upuszczenie pliku na okno
+  SDL w wirtualnej sesji KWin dla v0, v1 oraz v2.
+- Regresja modulacji z poprzedniego etapu przeszła w dwóch częściach.
+  Po zakończeniu `tests/run_atari8_pokey_clock_tests.sh` powłoka odczytała
+  fragment zmienionego w trakcie pracy skryptu nadrzędnego i przerwała
+  wykonanie. Ponowiono `tests/run_atari8_rmt_tests.sh` ze stałej kopii
+  z pominięciem wyłącznie zakończonych testów zegarów. Oba zestawy
+  zakończyły się powodzeniem. Próby z zewnętrznymi danymi opisano osobno.
+
 ## Tablice instrumentów i modulacja głosu w NASM (2026-12-26)
 
 Wersja x86-64 SysV wykonuje krok tablicy, opóźnienie efektów, zmianę

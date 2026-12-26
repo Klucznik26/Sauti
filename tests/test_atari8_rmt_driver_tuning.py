@@ -1,10 +1,23 @@
 #!/usr/bin/env python3
 """Check export of measured driver tuning as public decoder options."""
 import unittest
-from probe_atari8_rmt_driver_tuning import probe_module, tuning_options
+from probe_atari8_rmt_driver_tuning import driver_map, probe_module, tuning_options
 
 
 class TestTuningOptions(unittest.TestCase):
+    def test_driver_map(self):
+        module=bytearray(22)
+        module[:10]=bytes.fromhex("ffff00160f16")+b"RMT4"
+        for version in (0,1):
+            module[13]=version
+            self.assertEqual(driver_map(module,{"rmt.fastplay":"312","rmt.command7":"audctl"}),
+                "rmt.command7=audctl\nrmt.fastplay=312\n1600-160F:0:0\n")
+            with self.assertRaises(ValueError):
+                driver_map(module[:-1],{})
+        module[13]=2
+        with self.assertRaises(ValueError):
+            driver_map(module,{})
+
     def test_probe_preserves_sequence_jump(self):
         for channels in (4,8):
             fixture=bytearray(6+0x2b+channels+4)
