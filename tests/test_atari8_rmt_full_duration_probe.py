@@ -7,6 +7,7 @@ import struct
 import sys
 import tempfile
 from probe_atari8_rmt_all_subsongs import reference_entries
+from probe_rmt_original_drivers import images, durations
 
 
 PROBE = Path(__file__).with_name('probe_atari8_rmt_all_subsongs.py').resolve()
@@ -43,13 +44,14 @@ elif name=='list':
     print('2 0 8' if source=='map-difference' else
           '2 0 4' if source in ('multi','mapped-multi','count-difference') else '1 0')
 elif name=='stepper':
-    for i in range(int(sys.argv[3])): print(str(i)+': '+'00 '*9)
+    for i in range(int(sys.argv[3])): print(str(i)+': '+'00 '*(10 if '--skctl' in sys.argv else 9))
 elif name=='asapscan':
     for i in range(5): print('%6.2f: '%(i*.02)+'00 '*9,flush=True)
 else:
     source,_=source_kind()
     for i in range(int(sys.argv[2])):
-        print(str(i)+' '+('01' if (source in ('late-error','enum-map-late') and i==4) or (source=='quad-late' and i==19) else '00')+' 00'*8)
+        extra=(' 03' if source=='quad-skctl' and i==19 else ' 00') if '--skctl' in sys.argv else ''
+        print(str(i)+' '+('01' if (source in ('late-error','enum-map-late') and i==4) or (source=='quad-late' and i==19) else '00')+' 00'*8+extra)
 '''
 
 
@@ -90,8 +92,31 @@ def wrapper_contract():
     print(f'PASS: checked ASAP INIT wrappers: {cases} mapping/image/truncation/overlap cases')
 
 
+def original_contract():
+    header=b'SAP\r\nTYPE B\r\nSONGS 2\r\nFASTPLAY 78\r\nTIME 0:02.03 LOOP\r\nTIME 1:00.1\r\n'
+    module=struct.pack('<HHH',65535,0x4000,0x401f)+b'RMT4'+bytes(12)+b'RMT8'+bytes(12)
+    sap=header+module
+    entries=[(0x4010,0),(0x4000,0)]
+    assert durations(sap,2)==(78,[2030,60100])
+    parts=images(module,sap,entries)
+    assert parts[0x4010]==struct.pack('<HHH',65535,0x4010,0x401f)+module[-16:]
+    for corrupt in (sap[:-1],sap[:-1]+b'X',sap+module,sap+struct.pack('<HHB',0x401f,0x401f,1)):
+        try: images(module,corrupt,entries)
+        except ValueError: pass
+        else: raise AssertionError('invalid original image accepted')
+    for bad in ([],entries[:1],[(0x4000,0),(0x400f,0)],[(0x4000,0),(0x4020,0)]):
+        try: images(module,sap,bad)
+        except ValueError: pass
+        else: raise AssertionError('invalid member boundaries accepted')
+    for bad in (b'NTSC',b'FASTPLAY 312',b'TIME 0:01',b'SONGS 2',b'TIME 0:61'):
+        try: durations(header+bad+b'\r\n'+module,2)
+        except ValueError: pass
+        else: raise AssertionError('invalid original timing accepted')
+
+
 def main():
     wrapper_contract()
+    original_contract()
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-oracle-gate-') as tmp:
         root=Path(tmp)
         for name in ('asapscan','asapconv','registers','list','stepper'):
@@ -126,6 +151,10 @@ def main():
         data=run(['quad'],per_play,True)
         assert data['summary']['requested_rows']==20
         assert data['modules'][0]['songs'][0]['scanlines_per_row']==78
+        run(['quad'],per_play+['--skctl'],True)
+        data=run(['quad-skctl'],per_play+['--skctl'],False)
+        assert data['summary']['playback_failures']==1
+        assert 'tick, Sauti, ASAP: [(19,' in data['modules'][0]['songs'][0]['diagnostic']
         data=run(['quad-late'],per_play,False)
         assert data['summary']['playback_failures']==1
         assert 'tick, Sauti, ASAP: [(19,' in data['modules'][0]['songs'][0]['diagnostic']

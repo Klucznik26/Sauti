@@ -3155,6 +3155,15 @@ feature coverage remain incomplete. Options include `sample_rate` (or
 `rmt.sample_rate`) 8000–192000, `rmt.clock` = `pal`/`ntsc`, `rmt.start_line`
 0–255, and `rmt.loops` 0–1000000 or `infinite`. The common `sample_rate`
 overrides `rmt.sample_rate`; `rmt.loops` overrides common `loop=on/off`.
+
+For multiple v1 modules packed into one XEX segment, use
+`rmt.module_range=HHHH-HHHH` with inclusive absolute hexadecimal addresses
+from the original driver. For example, `AA66-AB96` selects the second
+module in Dimos Quest Ingame. Both the outer and selected modules must
+be v1. Extra segments and trailing data are rejected in this mode.
+The caller supplies the boundaries and the usual subsong options apply
+inside the selected range. Without this option the entire input is used.
+
 One loop is the default. Explicitly requested finite loop counts fail if
 bounded cycle analysis cannot establish a limit; the default instead leaves
 the length unknown when analysis encounters a later invalid sequence or an

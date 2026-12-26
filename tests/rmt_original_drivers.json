@@ -1,0 +1,108 @@
+{
+  "Composers/Brzezicki_Michal/UnMEC_Outro.sap": {
+    "sap_sha256": "cd134dd706e431f4c58d0aebf3b39699994af4c46d76fec64ca3f37f34d61ee5",
+    "rmt_sha256": "b7797bc8dfb6f7c7c29a2cd0b98cea6d177b58c21d61f59c35481fca7efd3b7a",
+    "entries": [
+      [
+        3072,
+        0
+      ]
+    ]
+  },
+  "Composers/Husak_Jakub/Koza_Fighter.sap": {
+    "sap_sha256": "2747bc304b240d68730f3e2609e0d8dd6f3e9131b537b7303989bdc0d367b16f",
+    "rmt_sha256": "b847170923c8cbc225a251f36e3cf10e248b7051a112be97f62c95280f998833",
+    "entries": [
+      [
+        16384,
+        0
+      ]
+    ]
+  },
+  "Composers/Radecki_Michal/UnMEC_Main.sap": {
+    "sap_sha256": "60a08ac597958c39669f63065210050f05b405463f5948a6d06e8d8ac18120e4",
+    "rmt_sha256": "09d2582415530cc61955f0dc0000eda8168f2f93ff732dcf636558abad476649",
+    "entries": [
+      [
+        3072,
+        0
+      ]
+    ]
+  },
+  "Composers/Sterba_Radek/Enigma_part_2.sap": {
+    "sap_sha256": "9b42458e8756f1cacdb48f97cf016daeadfc09609309063d92660795554c28a7",
+    "rmt_sha256": "881e13552d470aeead6b35e1e76a255c8849fa924519fc22d73f636f7cde5fcd",
+    "entries": [
+      [
+        16384,
+        0
+      ]
+    ]
+  },
+  "Composers/Sterba_Radek/Time_to_Turn.sap": {
+    "sap_sha256": "541fc6414721270ffe28742d164e038ee1658037e97e2000c2026564260a9bb1",
+    "rmt_sha256": "8b81476874c65471744b5d06c5cabfb98bedd6cc090a5739f323cb8d20fad910",
+    "entries": [
+      [
+        16384,
+        0
+      ]
+    ]
+  },
+  "Composers/Theissen_Hilton/Dimos_Quest_Ingame.sap": {
+    "sap_sha256": "4a9a35dcaee67cf7046cae4223218959b47ce3c8b3572f4c3b9237c661add1d5",
+    "rmt_sha256": "47064a8e7c709e0ef5df1fcc77f4bf1d0410bb2d854f37505cf593952568f138",
+    "entries": [
+      [
+        39936,
+        0
+      ],
+      [
+        43622,
+        0
+      ],
+      [
+        43927,
+        0
+      ]
+    ]
+  },
+  "Composers/Wisniewski_Mateusz/Crownland.sap": {
+    "sap_sha256": "9c7e5f3eebdb2aaae33756a30e9484bc7d9442c3a29484667f3bf771a13483b6",
+    "rmt_sha256": "9c1ce9bb1187d3bed96daac25e9d7830e4a3c42a7fa98d2e8868269ce04f9e8a",
+    "entries": [
+      [
+        5632,
+        0
+      ],
+      [
+        5632,
+        29
+      ],
+      [
+        5632,
+        56
+      ],
+      [
+        5632,
+        68
+      ],
+      [
+        5632,
+        77
+      ],
+      [
+        5632,
+        66
+      ],
+      [
+        5632,
+        54
+      ],
+      [
+        5632,
+        50
+      ]
+    ]
+  }
+}

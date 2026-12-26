@@ -128,4 +128,38 @@ atari8_rmt_track_next_row:
 .bad:
     mov eax,1
     ret
+
+; MaktabaSauti RMT4 output. Each source frame consists of two S16 words.
+; Sign-extend the low word before packing so saturation is an identity.
+global sauti_rmt_mono_s16
+sauti_rmt_mono_s16:
+    cmp rdx,8
+    jb .tail
+.loop:
+    movdqu xmm0,[rsi]
+    movdqu xmm1,[rsi+16]
+    pslld xmm0,16
+    pslld xmm1,16
+    psrad xmm0,16
+    psrad xmm1,16
+    packssdw xmm0,xmm1
+    movdqu [rdi],xmm0
+    add rsi,32
+    add rdi,16
+    sub rdx,8
+    cmp rdx,8
+    jae .loop
+.tail:
+    test rdx,rdx
+    jz .done
+.one:
+    mov ax,[rsi]
+    mov [rdi],ax
+    add rsi,4
+    add rdi,2
+    dec rdx
+    jnz .one
+.done:
+    ret
+
 section .note.GNU-stack noalloc noexec nowrite progbits

@@ -32,12 +32,38 @@ static void compare(const uint8_t *data,size_t size,size_t at,bool stale,unsigne
     ++checks;
 }
 
+void sauti_rmt_mono_s16(void *,int16_t (*)[2],size_t);
+
+static void mono_test(uint8_t *src_end,size_t page)
+{
+    uint8_t *out=mmap(NULL,2*page,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+    assert(out!=MAP_FAILED && !mprotect(out+page,page,PROT_NONE));
+    for (size_t n=0;n<=128;++n) {
+        int16_t (*src)[2]=(void *)(src_end-4*n);
+        uint8_t *dst=out+page-2*n;
+        for (unsigned base=0;base<65536;base+=128) {
+            for (size_t i=0;i<n;++i) {
+                src[i][0]=(int16_t)((int)(base+i)-32768);
+                src[i][1]=(int16_t)~src[i][0];
+            }
+            dst[-1]=0x55;
+            sauti_rmt_mono_s16(dst,src,n);
+            assert(dst[-1]==0x55);
+            for (size_t i=0;i<n;++i)
+                assert(!memcmp(dst+2*i,&src[i][0],2));
+        }
+    }
+    assert(!munmap(out,2*page));
+    puts("PASS RMT4 NASM mono S16: 0..128 frames, all 65536 values, guarded input/output");
+}
+
 int main(void)
 {
     long page=sysconf(_SC_PAGESIZE);
-    assert(page>=256);
+    assert(page>=512);
     uint8_t *base=mmap(NULL,2*page,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
     assert(base!=MAP_FAILED && !mprotect(base+page,page,PROT_NONE));
+    mono_test(base+page,(size_t)page);
     uint8_t *p=base+page-256;
     assert(rmt_row_nasm(NULL,NULL)==ATARI8_RMT_BAD_FORMAT);
     for(unsigned stale=0;stale<=1;++stale){

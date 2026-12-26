@@ -1915,19 +1915,27 @@ static void seek_limit_test(bool stereo)
     CHECK(h.allocs==h.frees);
 }
 
-static void allocation_open_test(bool stereo)
+static void allocation_open_mode(bool stereo,bool ranged)
 {
     uint8_t data[128]; size_t size=fixture(data,stereo); bool success=false;
-    for (unsigned fail=1;fail<=4;++fail) {
+    maktabasauti_option_t range={"rmt.module_range",stereo ? "4000-4036" : "4000-4032"};
+    for (unsigned fail=1;fail<=(ranged ? 5u : 4u);++fail) {
         Host h={0}; maktabasauti_host_t host={0}; maktabasauti_stream_info_t info; void *state=NULL;
         h.data=data; h.size=size; h.fail_on=fail;
         host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host; host.map=map_host;
+        if (ranged) { h.options=&range; h.count=1; host.option=option_host; }
         maktabasauti_result_t r=maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state);
         if (r==MAKTABASAUTI_OK) { CHECK(state); maktabasauti_rmt_desc.close(state); success=true; }
         else CHECK(r==MAKTABASAUTI_E_NO_MEMORY && !state);
         CHECK(h.allocs==h.frees);
     }
     CHECK(success);
+}
+
+static void allocation_open_test(bool stereo)
+{
+    allocation_open_mode(stereo,false);
+    allocation_open_mode(stereo,true);
 }
 
 static void selected_song_tags(bool stereo)

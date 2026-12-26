@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <errno.h>
+#include <string.h>
 
 static int number(const char *arg,int limit) {
     char *end;
@@ -13,7 +14,8 @@ static int number(const char *arg,int limit) {
     return (int)n;
 }
 int main(int argc,char **argv) {
-    if(argc!=4) return 2;
+    int skctl=argc==5 && !strcmp(argv[4],"--skctl");
+    if(argc!=4 && !skctl) return 2;
     int song=number(argv[2],255),ticks=number(argv[3],120000);
     if(song<0 || ticks<1) return 2;
     FILE *f=fopen(argv[1],"rb");
@@ -34,6 +36,9 @@ int main(int argc,char **argv) {
                 for(int chip=0;chip<chips;++chip)
                     for(int offset=0;offset<=8;++offset)
                         printf(" %02X",ASAP_GetPokeyRegisterShadow(ref,chip,offset));
+                if(skctl)
+                    for(int chip=0;chip<chips;++chip)
+                        printf(" %02X",ASAP_GetPokeyRegisterShadow(ref,chip,15));
                 putchar('\n');
             }
             if(!fflush(stdout) && !ferror(stdout)) status=0;

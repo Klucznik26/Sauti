@@ -65,7 +65,9 @@ def main():
     p.add_argument('--asap-entry-map',action='store_true',
                    help='also compare playback using checked ASAP INIT mappings; discovery failures still fail strict mode')
     p.add_argument('--stepper',type=Path,help='sample every PLAY instead of every video frame')
+    p.add_argument('--skctl',action='store_true',help='check SKCTL in stepper comparisons')
     args=p.parse_args()
+    if args.skctl and not args.stepper: p.error('--skctl requires --stepper')
     if not args.corpus.is_dir() or not 1<=args.frames<=120000 or args.progress_every<0:
         p.error('corpus must exist and frames must be 1..120000')
     files=sorted(path for path in args.corpus.rglob('*') if path.is_file() and path.suffix.lower()=='.rmt')
@@ -171,6 +173,7 @@ def main():
                 command=[sys.executable,str(comparator),str(path),str(args.asapscan),str(args.registers),str(frames),
                          '--logical','--strict','--examples','1','--song',str(song),'--start-line',str(line)]
                 if args.stepper: command.extend(["--stepper",str(args.stepper.resolve())])
+                if args.skctl: command.append("--skctl")
                 run=subprocess.run(command,capture_output=True,text=True)
                 entries+=1; sampled+=frames
                 evidence.update(status='pass' if run.returncode==0 else 'playback-failed',
@@ -185,7 +188,7 @@ def main():
     if args.report_json:
         def fingerprint(path):
             return {'path':str(path.resolve()),'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}
-        report=dict(summary=summary,full_duration=args.full_duration,include_single=args.include_single,
+        report=dict(summary=summary,skctl=args.skctl,full_duration=args.full_duration,include_single=args.include_single,
                     asap_entry_map=args.asap_entry_map,recover_discovery=args.recover_discovery,
                     tools={name:fingerprint(path) for name,path in
                            [('asapscan',args.asapscan),('asapconv',converter),

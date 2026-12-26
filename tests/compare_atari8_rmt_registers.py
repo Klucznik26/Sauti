@@ -23,7 +23,10 @@ def main():
     p.add_argument("--auto-start", action="store_true", help="select the adapter's default entry")
     p.add_argument("--logical", action="store_true", help="skip PCM generation when producing register rows")
     p.add_argument("--stepper",type=Path,help="external per-PLAY register reader")
+    p.add_argument("--skctl",action="store_true",help="also check SKCTL after each PLAY")
     args = p.parse_args()
+    if args.skctl and not args.stepper:
+        p.error("--skctl requires --stepper")
     if not 1 <= args.ticks <= 120000:
         p.error("ticks must be 1..120000")
     if args.compare_cycle is not None and not 1 <= args.compare_cycle < args.ticks:
@@ -43,6 +46,7 @@ def main():
         command.append("--per-play")
     elif args.logical:
         command.append("--logical")
+    if args.skctl: command.append("--skctl")
     ours = subprocess.run(command,
                           capture_output=True, text=True)
     lines = ours.stdout.splitlines()
@@ -52,7 +56,8 @@ def main():
     reference_command.append(str(args.reference_module or args.module))
     if args.stepper:
         run=subprocess.run([args.stepper.resolve(),args.reference_module or args.module,
-                            str(args.song or 0),str(args.ticks)],capture_output=True,text=True,check=True)
+                            str(args.song or 0),str(args.ticks)]+(["--skctl"] if args.skctl else []),
+                           capture_output=True,text=True,check=True)
         reference=run.stdout.splitlines()
         if len(reference)!=args.ticks:
             raise ValueError('incomplete PLAY trace')
@@ -74,7 +79,9 @@ def main():
         if not match or int(a[0]) != i:
             raise RuntimeError(f"invalid trace row {i}: {left!r} {right!r} {errors}")
         b = match.group(1).replace("|", " ").split()
-        if len(a)-1 != len(b) or len(b) not in (9, 18):
+        if args.stepper and match.group(0).split(':',1)[0].strip()!=str(i):
+            raise RuntimeError(f"out-of-order PLAY index at row {i}")
+        if len(a)-1 != len(b) or len(b) not in ((10,20) if args.skctl else (9,18)):
             raise RuntimeError(f"unexpected mono/stereo register count at row {i}")
         if not totals:
             totals = [0] * len(b)

@@ -12,6 +12,66 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Oryginalne wejścia SAP i moduły w jednym segmencie (2026-12-26)
+
+Próba z `--stepper` i `--skctl` porównała bez różnic 13 552 464 stany
+po PLAY dla 1965 wejść z 1556 modułów. **Ścisła konwersja zwróciła kod 1**.
+Pozostały cztery odrzucenia, dwa konflikty INIT i jedna różnica liczby
+wejść. Zestawienie obu prób zachowuje 1555 modułów ze zgodnymi mapami
+(1963 wejścia, 13 547 344 wywołania). Dla pozostałych siedmiu używa
+wyłącznie wyników z oryginalnym SAP, w tym dla Koza Fighter.
+Łącznie daje to **1562 moduły, 1979 wejść i 13 599 355 zgodnych stanów**.
+Liczba wejść obejmuje dwie dodatkowe części Dimos Quest Ingame, do których
+potrzebne są adresy z INIT.
+
+Dla siedmiu wyjątków z próby konwersji porównaliśmy Sauti bezpośrednio
+z oryginalnymi odtwarzaczami SAP. `tests/rmt_original_drivers.json`
+zawiera skróty SHA-256 i pary (adres modułu, linia) odczytane z INIT
+w kolejności podutworów SAP. Próba wymaga identycznego segmentu muzyki
+bez nakładających się zapisów, pełnej listy czasów i zgodności zbioru
+odzyskanych linii dla każdego wydzielonego modułu. Wszystkie 52 011
+stanów AUDF, AUDC, AUDCTL i SKCTL po PLAY zgodziły się dla 16 wejść.
+Wynik dotyczy stanów po wywołaniu, bez pomiaru czasu poszczególnych
+zapisów wewnątrz PLAY.
+
+- Oryginalny Koza Fighter ma jedno wejście, zgodne z mapą Sauti.
+  Dla obu UnMEC pominięto problem nakładania się wygenerowanego INIT
+  dzięki użyciu oryginalnego programu. Enigma part 2 i Time to Turn
+  również przeszły z oryginalnym programem.
+- Crownland ma osiem wejść. Kolejność z INIT zachowuje opcja
+  `rmt.subsong.lines=0,29,56,68,77,66,54,50`.
+- Dimos Quest Ingame zawiera trzy osobne moduły v1. SDK przyjmuje
+  `rmt.module_range=9C00-AA65`, `AA66-AB96` lub `AB97-ACB4` z linią 0.
+  Wybór wymaga jawnych adresów. Sam obraz muzyki nie zawiera programu
+  INIT, a odtwarzacz SDL nie odtwarza automatycznie tej listy.
+
+Test publicznego API porównał wszystkie 16 wejść przy 8 kHz do czasów
+TIME z SAP. Wybór zakresu i indeksu w jawnej mapie dał identyczne
+7 309 840 ramek PCM jak otwarcie wydzielonych plików z jawną linią.
+Sprawdzono także EOF, przewinięcie do ramki 113 i reset. To wewnętrzna
+zgodność SDK. Wierność PCM względem niezależnej syntezy pozostaje otwarta.
+Adapter RMT4 na x86-64 wybiera próbki mono w NASM SSE2. Test przy granicy
+strony pamięci obejmuje bloki 0–128 ramek i wszystkie wartości S16.
+Wersja przenośna kopiuje pierwszy kanał w C. Dla RMT8 kopiowany jest
+cały blok stereo. Testy SDL RMT4 i RMT8 przeszły. Testy zakresu w C
+i NASM oraz test adaptera przeszły z ASan, UBSan i LeakSanitizerem.
+Po odrzuconym otwarciu wejście zamyka wywołujący. Uzupełniono tę
+obsługę w teście błędnych zakresów po wykryciu wycieku 15 uchwytów.
+
+Do programu zrzutu rejestrów i próbnika PLAY zbudowanych jak niżej
+należy dodać przełącznik `--skctl` w teście z `--stepper`. Skrypt
+dla oryginalnych SAP włącza go sam. Program `module-range` buduje
+`tests/run_atari8_rmt_tests.sh`. Zbiór ASMA i narzędzia wzorcowe
+pozostają poza repozytorium. Plik wynikowy musi być nowy.
+
+```sh
+python3 tests/probe_rmt_original_drivers.py "$RMT_DIR" "$ASMA_DIR" \
+  build/rmt-regression/registers build/list_rmt_player_subsongs \
+  build/rmt-row/reference-steps build/rmt-row/original-sdk.json \
+  --range-probe build/rmt-regression/module-range
+python3 tests/summarize_rmt_play.py build/rmt-row/all-skctl.json build/rmt-row/original-sdk.json
+```
+
 ## Odtwarzacz Linuksa i NASM na x86-64 (2026-12-26)
 
 Przeglądarka plików rozpoznaje rozszerzenie `.rmt`. Odtwarzacz SDL korzysta

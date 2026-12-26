@@ -385,25 +385,14 @@ static int32_t MAKTABASAUTI_CALL rmt_probe(const maktabasauti_codec_t *self,
            (!memcmp(p+6,"RMT4",4) || !memcmp(p+6,"RMT8",4)) ? 95 : 0;
 }
 
-static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec_t *self,
-    const maktabasauti_host_t *host, maktabasauti_reader_t *reader,
-    maktabasauti_stream_info_t *info, void **state)
+static maktabasauti_result_t open_image(const maktabasauti_host_t *host,
+    const uint8_t *data, size_t size, maktabasauti_stream_info_t *info, void **state)
 {
-    const uint8_t *data=NULL;
-    size_t size=0;
     uint64_t length;
     RmtCodec *codec;
     Atari8RmtResult result;
-    maktabasauti_result_t mapped;
     Atari8RmtAllocator allocator;
     RmtOptions config;
-    (void)self;
-    if (!host || !host->alloc || !host->free || !host->map || !info || !state)
-        return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    *state=NULL;
-    mapped=host->map(host->user,reader,&data,&size);
-    if (mapped!=MAKTABASAUTI_OK) return mapped;
-    if (!rmt_probe(NULL,data,size,NULL)) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     if (!options(host,&config)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     if ((config.explicit_start_line && config.start_line>255u) ||
         (config.explicit_subsong && config.subsong>255u))
@@ -541,25 +530,80 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     return MAKTABASAUTI_OK;
 }
 
+/* Embedded v1 modules retain absolute pointers. Only the caller knows the
+ * boundaries from the original driver. Never scan song data for signatures. */
+static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec_t *self,
+    const maktabasauti_host_t *host, maktabasauti_reader_t *reader,
+    maktabasauti_stream_info_t *info, void **state)
+{
+    const uint8_t *data=NULL;
+    size_t size=0;
+    maktabasauti_result_t mapped;
+    (void)self;
+    if (!host || !host->alloc || !host->free || !host->map || !info || !state)
+        return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    *state=NULL;
+    mapped=host->map(host->user,reader,&data,&size);
+    if (mapped!=MAKTABASAUTI_OK) return mapped;
+    if (!rmt_probe(NULL,data,size,NULL)) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+    const char *range=host->option ? host->option(host->user,"rmt.module_range") : NULL;
+    if (!range) return open_image(host,data,size,info,state);
+    unsigned first=0,last=0;
+    if (strlen(range)!=9u || range[4]!='-') return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    for (unsigned i=0;i<4u;++i) {
+        int a=hex_digit(range[i]), b=hex_digit(range[i+5u]);
+        if (a<0 || b<0) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+        first=first*16u+(unsigned)a;
+        last=last*16u+(unsigned)b;
+    }
+    unsigned base=data[2]+256u*data[3], end=data[4]+256u*data[5];
+    /* Do not discard additional segments (metadata, tuning or player). */
+    if (size<22u || end<base || size!=end-base+7u || data[13]!=1u)
+        return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+    if (first<base || last>end || first>last || last-first<15u)
+        return MAKTABASAUTI_E_OUT_OF_RANGE;
+    const uint8_t *member=data+6u+(first-base);
+    if (member[7]!=1u) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+    size_t bytes=last-first+7u;
+    uint8_t *image=host->alloc(host->user,bytes);
+    if (!image) return MAKTABASAUTI_E_NO_MEMORY;
+    image[0]=image[1]=0xff;
+    image[2]=(uint8_t)first; image[3]=(uint8_t)(first>>8);
+    image[4]=(uint8_t)last; image[5]=(uint8_t)(last>>8);
+    memcpy(image+6,member,bytes-6u);
+    mapped=open_image(host,image,bytes,info,state);
+    host->free(host->user,image);
+    return mapped;
+}
+
+#ifdef SAUTI_RMT_ROW_EXTERNAL
+extern void sauti_rmt_mono_s16(void *dst,int16_t (*src)[2],size_t frames);
+#else
+static void sauti_rmt_mono_s16(void *dst,int16_t (*src)[2],size_t frames)
+{
+    uint8_t *out=dst;
+    for (size_t i=0;i<frames;++i)
+        memcpy(out+i*sizeof(int16_t),&src[i][0],sizeof(int16_t));
+}
+#endif
+
 static maktabasauti_result_t MAKTABASAUTI_CALL rmt_read(void *state, void *dst,
     size_t capacity, size_t *frames)
 {
     RmtCodec *codec=state;
-    int16_t *out=dst;
+    uint8_t *out=dst;
     int16_t block[128][2];
     if (frames) *frames=0;
     if (!codec || !frames || (capacity && !dst)) return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    if (capacity>SIZE_MAX/(codec->channels*sizeof(*out))) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    if (capacity>SIZE_MAX/(codec->channels*sizeof(int16_t))) return MAKTABASAUTI_E_INVALID_ARGUMENT;
     if (!capacity) return MAKTABASAUTI_OK;
     if (codec->terminal!=MAKTABASAUTI_OK) return codec->terminal;
     while (*frames<capacity) {
         size_t got=0, request=capacity-*frames;
         if (request>128u) request=128u;
         Atari8RmtResult r=atari8_rmt_stream_read(codec->stream,block,request,&got);
-        for (size_t i=0;i<got;++i) {
-            out[(*frames+i)*codec->channels]=block[i][0];
-            if (codec->channels==2u) out[(*frames+i)*2u+1u]=block[i][1];
-        }
+        if (codec->channels==2u) memcpy(out+*frames*sizeof(block[0]),block,got*sizeof(block[0]));
+        else sauti_rmt_mono_s16(out+*frames*sizeof(int16_t),block,got);
         *frames+=got;
         if (r!=ATARI8_RMT_OK) {
             codec->terminal=map_result(r);
