@@ -202,13 +202,18 @@ fi
 "$PYTHON" tests/test_atari8_rmt_write_cycles.py "$out/write-trace" "$out/mono.rmt" "$out/stereo.rmt"
 if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     # The probe includes the production core with a write-capture wrapper.
-    "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_rmt_pokey_reference.c \
+    "$CC" $flags -std=c11 -DRMT_REFERENCE_SDK -Iinclude -Isrc/maktabasauti \
+        src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c \
+        src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c \
+        src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
+        src/decoders/retro/atari8/maktabasauti_rmt.c \
+        -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_rmt_pokey_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" \
         src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/atari8_rmt_voice.c \
         src/decoders/retro/atari8/atari8_rmt_cycle.c src/decoders/retro/atari8/atari8_rmt_player.c \
         src/decoders/retro/atari8/atari8_rmt_stream.c src/decoders/retro/atari8/atari8_pokey.c \
         src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/rmt-pokey-reference"
-    "$PYTHON" tests/test_rmt_reference_versions.py "$out/rmt-pokey-reference"
+    "$PYTHON" tests/test_rmt_reference_versions.py "$out/rmt-pokey-reference" --sdk
     for module in mono stereo; do
         "$out/rmt-pokey-reference" "$out/$module.rmt" 50000 --skctl-init --strict --pcm
         "$out/rmt-pokey-reference" "$out/$module.rmt" 50000 --skctl-init --strict --pcm --timed-writes

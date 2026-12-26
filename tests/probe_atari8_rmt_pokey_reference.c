@@ -3,6 +3,9 @@
 #include "../src/decoders/retro/atari8/atari8_rmt_player.h"
 #include "c012294.h"
 #include "rmt_reference_pcm.h"
+#ifdef RMT_REFERENCE_SDK
+#include "rmt_reference_sdk.h"
+#endif
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,13 +17,14 @@
 typedef struct { uint8_t chip, reg, value; } CapturedWrite;
 static CapturedWrite captured[64];
 static unsigned captured_count;
-static bool capture_overflow;
+static bool capture_overflow,trace_enabled;
 #define atari8_core_write reference_probe_core_write
 #include "../src/decoders/retro/atari8/atari8_core.c"
 #undef atari8_core_write
 
 bool atari8_core_write(Atari8Core *core, uint16_t address, uint8_t value)
 {
+    if (!trace_enabled) return reference_probe_core_write(core,address,value);
     if (captured_count<sizeof(captured)/sizeof(captured[0])) {
         CapturedWrite *write=&captured[captured_count++];
         write->chip=(uint8_t)(core->stereo && (address&0x10u) ? 1u : 0u);
@@ -34,11 +38,38 @@ int main(int argc, char **argv)
 {
     FILE *input; long size; uint8_t *data; Atari8RmtInfo info; Atari8RmtPlayer *player;
     char *end; unsigned long cycles,start=0; bool align=false, timed=false, strict=false, settled=false,init_only=false,check_pcm=false,explicit_start=false;
-    if (argc<3 || argc>8 || !*argv[2] || *argv[2]=='-') return 2;
+    unsigned rate=48000u; bool ntsc=false,explicit_rate=false;
+#ifdef RMT_REFERENCE_SDK
+    unsigned song=0,ms=0;
+    int16_t *samples=NULL;
+#endif
+    if (argc<3 || argc>11 || !*argv[2] || *argv[2]=='-') return 2;
     errno=0; cycles=strtoul(argv[2],&end,10);
-    if (errno || *end || !cycles || cycles>600ul*1773447ul) return 2;
+    if (errno || *end || !cycles) return 2;
     for (int i=3;i<argc;++i) {
         if (!strcmp(argv[i],"--align") && !align) align=true;
+        else if (!strcmp(argv[i],"--ntsc") && !ntsc) ntsc=true;
+        else if (!strncmp(argv[i],"--rate=",7) && !explicit_rate) {
+            const char *s=argv[i]+7;
+            if (!*s || strspn(s,"0123456789")!=strlen(s)) return 2;
+            errno=0;
+            unsigned long value=strtoul(s,&end,10);
+            if (errno || *end || value<8000u || value>192000u) return 2;
+            rate=(unsigned)value;
+            explicit_rate=true;
+        }
+#ifdef RMT_REFERENCE_SDK
+        else if (!strncmp(argv[i],"--sdk=",6) && !ms) {
+            const char *s=argv[i]+6;
+            if (strspn(s,"0123456789")<1 || strspn(s,"0123456789")>3) return 2;
+            song=(unsigned)strtoul(s,&end,10);
+            if (song>255 || *end!=':') return 2;
+            s=end+1;
+            if (!*s || strlen(s)>6 || strspn(s,"0123456789")!=strlen(s)) return 2;
+            ms=(unsigned)strtoul(s,&end,10);
+            if (!ms || ms>600000) return 2;
+        }
+#endif
         else if (!strcmp(argv[i],"--pcm") && !check_pcm) check_pcm=true;
         else if (!strcmp(argv[i],"--skctl-init") && !init_only) init_only=true;
         else if (!strcmp(argv[i],"--settled-init") && !settled) settled=true;
@@ -51,6 +82,12 @@ int main(int argc, char **argv)
         else return 2;
     }
     if((unsigned)align+(unsigned)settled+(unsigned)init_only>1u)return 2;
+    if (cycles>600ul*(ntsc ? 1789773ul : 1773447ul)) return 2;
+#ifdef RMT_REFERENCE_SDK
+    size_t frames=(size_t)((uint64_t)ms*rate/1000u);
+    if (ms && (!init_only || !strict || !check_pcm || !frames ||
+               frames!=(uint64_t)cycles*rate*(ntsc ? 2u : 1u)/(ntsc ? 3579545u : 1773447u))) return 2;
+#endif
     input=fopen(argv[1],"rb"); if (!input) return 2;
     if (fseek(input,0,SEEK_END) || (size=ftell(input))<=0 || size>8L*1024*1024 ||
         fseek(input,0,SEEK_SET)) { fclose(input); return 2; }
@@ -59,14 +96,14 @@ int main(int argc, char **argv)
     bool ok=fread(data,1,(size_t)size,input)==(size_t)size;
     if (fclose(input)) ok=false;
     if (!ok || atari8_rmt_parse(data,(size_t)size,&info)!=ATARI8_RMT_OK ||
-        atari8_rmt_player_open(player,data,(size_t)size,explicit_start?start:atari8_rmt_default_line(&info),48000,false)!=ATARI8_RMT_OK ||
+        atari8_rmt_player_open(player,data,(size_t)size,explicit_start?start:atari8_rmt_default_line(&info),rate,ntsc)!=ATARI8_RMT_OK ||
         (timed && atari8_rmt_player_set_timed_writes(player,true)!=ATARI8_RMT_OK)) {
-        fprintf(stderr,"cannot open RMT for PAL reference comparison\n"); free(data); free(player); return 1;
+        fprintf(stderr,"cannot open RMT for reference comparison\n"); free(data); free(player); return 1;
     }
     unsigned chips=player->core.stereo ? 2u : 1u;
     ad_pokey reference[2];
     for (unsigned chip=0;chip<chips;++chip) {
-        ad_pokey_init(&reference[chip],1773447u,48000u);
+        ad_pokey_init(&reference[chip],ntsc ? 1789773u : 1773447u,rate);
         ad_pokey_write(&reference[chip],15,3);
         if (align) { player->core.pokey[chip].phase28=3u; player->core.pokey[chip].phase114=30u; }
         if(settled || init_only){
@@ -84,8 +121,15 @@ int main(int argc, char **argv)
     }
     uint64_t mismatches[2][7]={{0}}, first[2][7]={{0}};
     RmtReferencePcm oracle;
-    if (check_pcm) reference_pcm_init(&oracle,chips);
+    if (check_pcm) reference_pcm_init(&oracle,chips,rate,ntsc);
+#ifdef RMT_REFERENCE_SDK
+    if (ms) {
+        samples=malloc(frames*chips*sizeof(*samples));
+        if (!samples) { free(data); free(player); return 2; }
+    }
+#endif
     uint64_t total_writes=0; bool failed=false;
+    trace_enabled=true;
     for (unsigned long cycle=0;cycle<cycles;++cycle) {
         int16_t pcm[2]; bool ready; captured_count=0; capture_overflow=false;
         Atari8RmtResult result=atari8_rmt_player_cycle(player,pcm,&ready);
@@ -104,6 +148,12 @@ int main(int argc, char **argv)
                 break;
             }
         }
+#ifdef RMT_REFERENCE_SDK
+        if (samples && ready) {
+            if (!oracle.frames || oracle.frames>frames) { failed=true; break; }
+            memcpy(samples+(oracle.frames-1)*chips,pcm,chips*sizeof(*pcm));
+        }
+#endif
         for (unsigned chip=0;chip<chips;++chip) {
             ad_pokey_advance(&reference[chip],1);
             unsigned expected_level=0;
@@ -121,7 +171,8 @@ int main(int argc, char **argv)
             }
         }
     }
-    printf("PAL cycles=%lu chips=%u writes=%llu alignment=%s schedule=%s\n",cycles,chips,
+    trace_enabled=false;
+    printf("%s cycles=%lu chips=%u writes=%llu alignment=%s schedule=%s\n",ntsc ? "NTSC" : "PAL",cycles,chips,
            (unsigned long long)total_writes,settled?"register Init64/STIMER4":init_only?"register Init64":align ? "manual" : "native reset",timed ? "timed" : "default");
     printf("RMT start_line=%zu\n",explicit_start?(size_t)start:atari8_rmt_default_line(&info));
     for (unsigned chip=0;chip<chips;++chip) for (unsigned voice=0;voice<7u;++voice) {
@@ -132,11 +183,20 @@ int main(int argc, char **argv)
         if (strict && mismatches[chip][voice]) failed=true;
     }
     if (check_pcm) {
-        if (!oracle.frames || oracle.frames!=(uint64_t)cycles*48000u/1773447u) failed=true;
+        if (!oracle.frames || oracle.frames!=(uint64_t)cycles*rate*(ntsc ? 2u : 1u)/(ntsc ? 3579545u : 1773447u)) failed=true;
         if (oracle.frames) for (unsigned chip=0;chip<chips;++chip)
             printf("PCM chip=%u frames=%llu peak=%u rms=%.9f\n",chip,(unsigned long long)oracle.frames,
                    oracle.peak[chip],sqrt(oracle.squares[chip]/oracle.frames));
     }
+#ifdef RMT_REFERENCE_SDK
+    if (samples && !failed) {
+        if (!verify_sdk(data,(size_t)size,samples,frames,chips,rate,ntsc,timed,song,ms)) {
+            fprintf(stderr,"SDK mismatch song=%u rate=%u duration=%u\n",song,rate,ms);
+            failed=true;
+        } else printf("SDK song=%u frames=%zu exact\n",song,frames);
+    }
+    free(samples);
+#endif
     free(data); free(player);
     return failed ? 1 : 0;
 }

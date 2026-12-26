@@ -13,7 +13,7 @@ typedef struct {
     double fir[128], history[2][256], dc[2], squares[2];
     int64_t area[2];
     uint64_t fine,frames;
-    unsigned peak[2],channels;
+    unsigned peak[2],channels,rate,period,width;
 } RmtReferencePcm;
 
 static double reference_i0(double x)
@@ -23,10 +23,15 @@ static double reference_i0(double x)
     return s;
 }
 
-static void reference_pcm_init(RmtReferencePcm *p,unsigned channels)
+static void reference_pcm_init(RmtReferencePcm *p,unsigned channels,unsigned rate,bool ntsc)
 {
     memset(p,0,sizeof *p);
     p->channels=channels;
+    p->rate=rate;
+    /* NTSC master clock = 3579545/2. Keep the half Hz in both
+     * boundary calculations and integration, even on long runs. */
+    p->period=ntsc ? 3579545u : 1773447u;
+    p->width=rate*8u*(ntsc ? 2u : 1u);
     double sum=0;
     for (unsigned i=0;i<128;++i) {
         double offset=127.5-i, z=offset/127.5, rad=acos(-1.0)*offset/8.0;
@@ -44,17 +49,17 @@ static int reference_pcm_sample(RmtReferencePcm *p,unsigned ch)
         signal+=p->fir[i]*(p->history[ch][left]+p->history[ch][right]);
     }
     double cutoff=40.0*acos(-1.0);
-    p->dc[ch]+=(signal-p->dc[ch])*cutoff/(48000.0+cutoff);
+    p->dc[ch]+=(signal-p->dc[ch])*cutoff/(p->rate+cutoff);
     double sample=signal-p->dc[ch];
     return sample>32767 ? 32767 : sample< -32768 ? -32768 : (int)round(sample);
 }
 
 /* Both clocks use a common integer time base. Each DAC value applies for
- * one PAL master clock, including the clock immediately after a write. */
+ * one master clock, including the clock immediately after a write. */
 static bool reference_pcm_clock(RmtReferencePcm *p,uint64_t cycle,const int32_t level[2],
                                 bool ready,const int16_t actual[2])
 {
-    const uint64_t width=48000u*8u, period=1773447u;
+    const uint64_t width=p->width, period=p->period;
     uint64_t begin=cycle*width,end=begin+width,boundary=(p->fine+1)*period;
     bool complete=end>=boundary;
     for (unsigned ch=0;ch<p->channels;++ch) {

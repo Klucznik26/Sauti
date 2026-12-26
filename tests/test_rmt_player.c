@@ -2,6 +2,7 @@
 #include "sauti_mp3_sdl_player.h"
 #include "sauti_decoder_rmt.h"
 #include "rmt_player_fixture.h"
+#include "rmt_v2_song_fixture.h"
 #include "../src/decoders/retro/atari8/atari8_rmt_stream.h"
 #include <SDL.h>
 #include <assert.h>
@@ -171,6 +172,47 @@ static void subsongs(bool stereo) {
     printf("PASS RMT%u subsong selection, duration, full PCM and SDL transport\n",width);
 }
 
+static void v2_transport(bool stereo,bool ntsc)
+{
+    uint8_t bytes[512];
+    const unsigned ms[]={36,101,223};
+    size_t size=rmt_v2_song_fixture(bytes,stereo?8:4,1,ntsc);
+    assert(size);
+    /* 1728/48000 rounds down after conversion back to a frame index. */
+    size_t pos=0;
+    while (pos+8<=size && memcmp(bytes+pos,"0:00.037",8)) ++pos;
+    assert(pos+8<=size);
+    bytes[pos+7]='6';
+    char path[]="/tmp/sauti-rmt-v2-XXXXXX";
+    int fd=mkstemp(path);
+    assert(fd>=0);
+    FILE *f=fdopen(fd,"wb");
+    assert(f && fwrite(bytes,1,size,f)==size && fclose(f)==0);
+    SautiMp3SdlPlayer *p=sauti_mp3_sdl_open(path);
+    assert(unlink(path)==0 && p);
+    unsigned selected=99;
+    assert(sauti_mp3_sdl_subsongs(p,&selected)==3 && selected==2);
+    assert(sauti_mp3_sdl_duration(p)==ms[2]/1000.0);
+    for (unsigned song=0;song<3;++song) {
+        assert(sauti_mp3_sdl_select_subsong(p,song));
+        assert(sauti_mp3_sdl_subsongs(p,&selected)==3 && selected==song);
+        double duration=ms[song]/1000.0;
+        assert(sauti_mp3_sdl_duration(p)==duration);
+        sauti_mp3_sdl_seek(p,duration);
+        assert(sauti_mp3_sdl_position(p)==duration);
+        sauti_mp3_sdl_seek(p,0.01);
+        sauti_mp3_sdl_seek(p,NAN);
+        sauti_mp3_sdl_seek(p,INFINITY);
+        assert(sauti_mp3_sdl_position(p)==0.01);
+        sauti_mp3_sdl_seek(p,1.0);
+        assert(sauti_mp3_sdl_position(p)==duration);
+        sauti_mp3_sdl_stop(p);
+        assert(!sauti_mp3_sdl_position(p));
+    }
+    sauti_mp3_sdl_destroy(p);
+    printf("PASS RMT%u v2 %s: DEFSONG, TIME and exact EOF seek\n",stereo?8:4,ntsc?"NTSC":"PAL");
+}
+
 int main(void) {
     conversion();
     assert(SDL_AudioInit("dummy")==0);
@@ -178,6 +220,7 @@ int main(void) {
     module(true);
     subsongs(false);
     subsongs(true);
+    for (unsigned i=0;i<4;++i) v2_transport((i&1)!=0,(i&2)!=0);
     SDL_AudioQuit();
     return 0;
 }

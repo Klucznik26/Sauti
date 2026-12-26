@@ -1,3 +1,4 @@
+#include <math.h>
 #include "sauti_mp3_sdl_player.h"
 #include "sauti_decoder.h"
 #include "sauti_decoder_mp3.h"
@@ -336,10 +337,11 @@ void sauti_mp3_sdl_stop(SautiMp3SdlPlayer *p){
     p->submitted=0;p->active=0;p->paused=0;p->ended=0;p->diagnosed=0;
 }
 void sauti_mp3_sdl_seek(SautiMp3SdlPlayer *p,double sec){
-    if(!p || sec<0.0)return;
+    if(!p || !isfinite(sec) || sec<0.0)return;
     double total=sauti_mp3_sdl_duration(p);
-    if(sec>total)sec=total;
-    uint64_t frame=(uint64_t)(sec*p->decoder.info.sample_rate);
+    /* The duration in seconds can round down by one frame at EOF. */
+    uint64_t frame=sec>=total ? p->decoder.info.total_frames :
+        (uint64_t)(sec*p->decoder.info.sample_rate);
     if(p->seek_mutex){
         SDL_LockMutex(p->seek_mutex);
         p->seek_request=frame;

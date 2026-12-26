@@ -56,7 +56,7 @@ próbkę**. Dotyczy tylko tej pary modeli w opisanych warunkach.
    wnoszą najwyżej 1. Nasycenie nie zwiększa odległości.
 4. Próba syntetyczna wymusza błąd na drugim kanale. Wartość 7 przechodzi,
    8 powoduje odrzucenie. Odrzucane są też za wczesna i spóźniona ramka.
-   Osobny test porównuje 96 000 ramek dla skoków, impulsów i sygnału
+   Osobny test porównuje 1 552 400 ramek dla skoków, impulsów i sygnału
    pseudolosowego z obu implementacji.
 
 Ten limit sprawdza model DAC i realizację zadanej filtracji. Nie wyznacza
@@ -85,6 +85,42 @@ korelacja RMS. Dla całego lewego kanału Flatfish zgodność widma
 wzrosła z 0,540 do 0,820 przy spadku korelacji RMS z 0,354 do 0,128.
 Wyniki nie uzasadniają globalnej zmiany harmonogramu.
 
+## Wyniki pełnych czasów PAL z C012294
+
+Dla wszystkich 11 wejść z pięciu przypiętych plików v1 sprawdzono 625,636 s
+na harmonogram. Pomiar kończy się zgodnie z czasami referencyjnymi.
+Nie zmienia limitów domyślnego odtwarzacza. W obu próbach stosujemy
+wspólny start SKCTL przez 64 zegary i nie przesuwamy sygnałów.
+
+| Zapis | Ramki 48 kHz | Największy błąd S16 | Największy RMS błędu w kanale |
+| --- | ---: | ---: | ---: |
+| Jednoczesny | 30 030 528 | 2 | 0,534128 |
+| Rozłożony w czasie | 30 030 528 | 2 | 0,534371 |
+
+Wszystkie 22 przebiegi przeszły także kontrolę cyfrową. Dla każdego
+harmonogramu sprawdzono 1 109 532 292 zegary. W odrębnym teście
+publicznego API przy 8 kHz 5 005 088 ramek na harmonogram zgadza się
+między wyborem automatycznym, indeksem i jawnym numerem linii.
+Przeszły też reset, przewinięcia w obu kierunkach, odrzucenie pozycji
+za końcem i EOF. Ten drugi test sprawdza spójność wariantów SDK.
+
+## Zegary i wersje
+
+Porównanie dla v0, v1 oraz rdzenia v2 z metadanymi RMX1 obejmuje PAL
+i NTSC, RMT4 i RMT8, oba sposoby zapisu oraz 8, 44,1, 48, 96 i 192 kHz.
+Dla NTSC granice próbek wyliczamy z ułamka 3 579 545 / 2 Hz. Wzorzec
+używa częstotliwości wyjściowej w filtrze DC i całkuje przy jej
+ośmiokrotności. Suma modułów współczynników FIR pozostaje taka sama,
+a dla wszystkich pięciu częstotliwości 2α < 2. Limit pozostaje równy 7.
+
+Test obejmuje 280 konfiguracji i 2 934 016 ramek. Dla każdego przypadku
+wyjście publicznego dekodera S16 musi być identyczne z wynikiem Sauti
+sprawdzonym zegar po zegarze względem C012294. Adapter odczytuje po 257
+ramek i ponawia odczyt po skokach do jednej trzeciej oraz ostatniej
+ramki i po resecie. Dla v2 używa indeksu podutworu i czasu z RMX1,
+bez wymuszania zegara i długości przez opcje. PLR i TUN pozostają
+poza tą próbą. Dla v0 i v1 czas oraz zegar są podane jawnie.
+
 ## Powtórzenie
 
 Do skryptów przekazujemy raport wszystkich PLAY z opcjami `--stepper`
@@ -101,9 +137,12 @@ cc -O3 -std=c99 -DSAUTI_RMT_ROW_EXTERNAL tests/render_atari8_rmt_pcm.c \
   "${common[@]}" "$src/atari8_core.c" build/sauti_rmt_row.o -lm -o build/rmt-render
 python3 tests/probe_rmt_timed_pcm.py "$RMT_DIR" build/rmt-render "$PCM_DIR" build/rmt-timing.json
 cc -O3 -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" -DSAUTI_RMT_ROW_EXTERNAL \
+  -DRMT_REFERENCE_SDK -Iinclude -Isrc/maktabasauti "$src/maktabasauti_rmt.c" \
+  src/maktabasauti/mks_{alloc,pcm,reader,io,core,nolegacy,registry,decoder}.c \
   -DSAUTI_POKEY_DAC_EXTERNAL tests/probe_atari8_rmt_pokey_reference.c \
   "$RMT_POKEY_REFERENCE_DIR/c012294.c" "${common[@]}" build/sauti_rmt_row.o \
   build/sauti_pokey_dac.o -lm -o build/rmt-compare
+python3 tests/test_rmt_reference_versions.py build/rmt-compare --sdk
 python3 tests/probe_rmt_digital_duration.py "$RMT_DIR" "$PLAY_REPORT" \
-  build/rmt-compare build/rmt-compare.json --pcm
+  build/rmt-compare build/rmt-compare.json --pcm --sdk
 ```

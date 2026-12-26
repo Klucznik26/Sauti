@@ -17,7 +17,10 @@ def main():
     for key in ('corpus','play_report','probe','output'):
         parser.add_argument(key,type=Path)
     parser.add_argument('--pcm',action='store_true',help='check S16 from independent DAC and DSP path')
+    parser.add_argument('--sdk',action='store_true',help='also verify the public decoder, seek and reset')
     args = parser.parse_args()
+    if args.sdk and not args.pcm:
+        parser.error('--sdk requires --pcm')
     manifest = Path(__file__).with_name('rmt_v1_reported_cases.json')
     cases = json.loads(manifest.read_text())
     full = json.loads(args.play_report.read_text())
@@ -48,6 +51,8 @@ def main():
                     command.append('--timed-writes')
                 if args.pcm:
                     command.append('--pcm')
+                if args.sdk:
+                    command.append(f"--sdk={song}:{entry['duration_ms']}")
                 run = subprocess.run(command,capture_output=True,text=True,timeout=900)
                 schedule = 'timed' if timed else 'default'
                 lines = run.stdout.splitlines()
@@ -64,6 +69,8 @@ def main():
                             break
                         pcm.append(dict(peak=int(match[1]),rms=float(match[2])))
                         expected.append(lines[index])
+                if args.sdk:
+                    expected.append(f"SDK song={song} frames={entry['duration_ms']*48} exact")
                 ok = (len(pcm)==(chips if args.pcm else 0) and run.returncode==0 and len(lines)==len(expected)+2 and
                       re.fullmatch(fr'PAL cycles={cycles} chips={chips} writes=[1-9]\d* alignment=register Init64 schedule={schedule}',lines[0])
                       and lines[1]==f'RMT start_line={line}' and lines[2:]==expected)
@@ -75,7 +82,7 @@ def main():
     if any(sha(p)!=hashes[str(p)] for p in inputs):
         raise ValueError('inputs changed')
     with args.output.open('x') as out:
-        json.dump(dict(inputs=hashes,check_pcm=args.pcm,rows=rows),out,indent=2)
+        json.dump(dict(inputs=hashes,check_pcm=args.pcm,check_sdk=args.sdk,rows=rows),out,indent=2)
     if not rows or not all(row['passed'] for row in rows):
         raise SystemExit(1)
 

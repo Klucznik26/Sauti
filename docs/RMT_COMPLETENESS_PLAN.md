@@ -23,8 +23,14 @@ W SDK ten stan wybiera się przez `rmt.pokey_init=skctl64`. Domyślny
 reset pozostaje bez zmian. Bez wspólnego początku występują różnice.
 
 Wzorzec PCM z niezależnym przetwornikiem i osobną realizacją filtru
-przeszedł 28 syntetycznych prób v0/v1/v2, 181 440 ramek PAL.
-Pełna próba muzyczna PCM z tym wzorcem pozostaje w toku.
+przeszedł 280 syntetycznych prób v0/v1/v2 PAL i NTSC przy pięciu
+częstotliwościach od 8 do 192 kHz. W obu wersjach (NASM i C)
+publiczne API odtworzyło zgodnie ze sprawdzonym strumieniem 2 934 016
+ramek, w tym ponowne odczyty po przewijaniu i resecie. Przenośny
+wariant przeszedł ASan i UBSan. Dla 11 pełnych podutworów PAL przy
+48 kHz porównano 60 061 056 ramek z C012294 w obu harmonogramach
+łącznie. Największa różnica wyniosła 2 jednostki S16 przy limicie 7.
+To wynik dla wspólnej inicjalizacji i tych samych zapisów POKEY.
 Odtwarzacz SDL używa jąder NASM POKEY i FIR na x86-64.
 Wersje NASM i C zachowały 30 057 600 ramek dotychczasowego PCM.
 W trybie rozłożonych zapisów grupowanie zegarów dało identyczne

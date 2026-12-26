@@ -3430,7 +3430,7 @@ $(OBJDIR)/test_wsd_sdl: tests/test_wsd_sdl.c platforms/linux/sauti_wsd_file.h sr
 test-wsd-player: $(OBJDIR)/test_wsd_player
 	./$<
 
-$(OBJDIR)/test_rmt_player: tests/rmt_player_fixture.h
+$(OBJDIR)/test_rmt_player: tests/rmt_player_fixture.h tests/rmt_v2_song_fixture.h
 $(OBJDIR)/test_aac_player: tests/aac_mp4_fixture.h
 $(OBJDIR)/test_rmt_player $(OBJDIR)/test_aac_player $(OBJDIR)/test_wsd_player $(OBJDIR)/test_flac_player: $(OBJDIR)/test_%_player: $(FLAC_CORE_DIR)/frame.h $(FLAC_CORE_DIR)/subframe.h third_party/stb/stb_vorbis.c third_party/tml/tml.h src/decoders/modern/sauti_decoder_opus.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/sauti_decoder_wsd.c src/decoders/modern/sauti_decoder_midi.c tests/test_%_player.c platforms/linux/sauti_mp3_sdl_player.c $(RMT_PLAYER_HEADERS) $(RMT_PLAYER_SRC) platforms/linux/sauti_wsd_file.h platforms/linux/sauti_mp3_sdl_player.h include/sauti.h include/sauti_playlist.h include/sauti_audio_backend.h $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) include/sauti_ym_archive.h $(SNDH_OBJECTS) $(WAVPACK_SRC)
 	$(CC) $(CFLAGS) $(FFMPEG_FLAGS) $(XMP_FLAGS) $(WAVPACK_FLAGS) $(SNDH_CFLAGS) -Iinclude -Isrc/decoders/modern/opus -Iplatforms/linux $(shell $(PKG_CONFIG) --cflags sdl2 SDL2_mixer) \
