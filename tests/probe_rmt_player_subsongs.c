@@ -1,5 +1,5 @@
 /* Compare the SDL decoder adapter with explicitly selected sequence lines.
- * Arguments: module.rmt line0 line1 ... (zero-based lines). */
+ * Arguments: [--profiles | --capture DIR] module.rmt line0 line1 ... (zero-based lines). */
 #include "sauti_decoder_rmt.h"
 #include "../src/decoders/retro/atari8/atari8_rmt_stream.h"
 #include <assert.h>
@@ -47,7 +47,9 @@ static void capture(SautiDecoder *d,const char *dir,unsigned song) {
 
 int main(int argc,char **argv) {
     const char *dir=NULL;
-    if(argc>=5 && !strcmp(argv[1],"--capture")){dir=argv[2];argc-=2;argv+=2;}
+    int profiles=argc>=4 && !strcmp(argv[1],"--profiles");
+    if(profiles){--argc;++argv;}
+    else if(argc>=5 && !strcmp(argv[1],"--capture")){dir=argv[2];argc-=2;argv+=2;}
     assert(argc>=3);
     FILE *f=fopen(argv[1],"rb");
     assert(f && !fseek(f,0,SEEK_END));
@@ -62,30 +64,46 @@ int main(int argc,char **argv) {
     assert(sauti_legacy_decoder_open(&d,ops,1,bytes,(size_t)length));
     unsigned count=(unsigned)argc-2,selected=999;
     assert(sauti_rmt_subsongs(&d,&selected)==count && selected==0);
-    for(unsigned i=0;i<count;++i){
-        SautiDecoder next={0};
-        assert(sauti_rmt_prepare(&d,i,&next));
-        assert(sauti_rmt_subsongs(&next,&selected)==count && selected==i);
-        Atari8RmtStream *stream=NULL;
-        unsigned line=(unsigned)strtoul(argv[i+2],NULL,10);
-        assert(atari8_rmt_stream_open(&stream,bytes,(size_t)length,line,48000,false)==ATARI8_RMT_OK);
-        float samples[1024];
-        int16_t raw[512][2];
-        for(unsigned block=0;block<48;++block){
-            size_t got=0,n=sauti_legacy_decoder_read(&next,samples,512);
-            assert(n==512 && atari8_rmt_stream_read(stream,raw,n,&got)==ATARI8_RMT_OK && got==n);
-            for(size_t j=0;j<n;++j)
-                for(unsigned c=0;c<next.info.channels;++c)
-                    assert(samples[j*next.info.channels+c]==raw[j][c]/32768.0f);
+    const char *names[]={"default","staggered","staggered-40","staggered-41"};
+    const Atari8RmtWriteTiming modes[]={RMT_WRITES_SIMULTANEOUS,RMT_WRITES_STAGGERED,
+                                       RMT_WRITES_40,RMT_WRITES_41};
+    unsigned total=profiles ? (bytes[13]==1 ? (d.info.channels==1 ? 4u : 3u) : 2u) : 1u;
+    for(unsigned p=0;p<total;++p){
+        for(unsigned i=0;i<count;++i){
+            SautiDecoder next={0};
+            assert(sauti_rmt_prepare(&d,i,&next));
+            assert(sauti_rmt_subsongs(&next,&selected)==count && selected==i);
+            Atari8RmtStream *stream=NULL;
+            unsigned line=(unsigned)strtoul(argv[i+2],NULL,10);
+            assert(atari8_rmt_stream_open(&stream,bytes,(size_t)length,line,48000,false)==ATARI8_RMT_OK);
+            assert(!strcmp(sauti_rmt_profile(&next),names[p]));
+            assert(atari8_rmt_stream_set_startup(stream,p!=0,p!=0)==ATARI8_RMT_OK);
+            assert(atari8_rmt_stream_set_write_timing(stream,modes[p])==ATARI8_RMT_OK);
+            float samples[1024];
+            int16_t raw[512][2];
+            for(unsigned block=0;block<48;++block){
+                size_t got=0,n=sauti_legacy_decoder_read(&next,samples,512);
+                assert(n==512 && atari8_rmt_stream_read(stream,raw,n,&got)==ATARI8_RMT_OK && got==n);
+                for(size_t j=0;j<n;++j)
+                    for(unsigned c=0;c<next.info.channels;++c)
+                        assert(samples[j*next.info.channels+c]==raw[j][c]/32768.0f);
+            }
+            atari8_rmt_stream_close(stream);
+            if(dir){
+                assert(sauti_legacy_decoder_seek(&next,0));
+                capture(&next,dir,i);
+            }
+            sauti_legacy_decoder_close(&next);
+            printf("PASS player subsong %u line %u profile %s\n",i,line,names[p]);
         }
-        atari8_rmt_stream_close(stream);
-        if(dir){
-            assert(sauti_legacy_decoder_seek(&next,0));
-            capture(&next,dir,i);
+        if(profiles){
+            SautiDecoder changed={0};
+            assert(sauti_rmt_prepare_next_profile(&d,&changed));
+            sauti_legacy_decoder_close(&d);
+            d=changed;
         }
-        sauti_legacy_decoder_close(&next);
-        printf("PASS player subsong %u line %u\n",i,line);
     }
+    assert(!strcmp(sauti_rmt_profile(&d),"default"));
     sauti_legacy_decoder_close(&d);
     free(bytes);
     return 0;

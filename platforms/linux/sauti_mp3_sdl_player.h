@@ -17,5 +17,7 @@ double sauti_mp3_sdl_position(const SautiMp3SdlPlayer *p);
 const char *sauti_mp3_sdl_codec(const SautiMp3SdlPlayer *p);
 double sauti_mp3_sdl_duration(const SautiMp3SdlPlayer *p);
 unsigned sauti_mp3_sdl_subsongs(const SautiMp3SdlPlayer *p,unsigned *selected);
+const char *sauti_mp3_sdl_rmt_profile(const SautiMp3SdlPlayer *p);
+int sauti_mp3_sdl_next_rmt_profile(SautiMp3SdlPlayer *p);
 int sauti_mp3_sdl_select_subsong(SautiMp3SdlPlayer *p,unsigned index);
 #endif

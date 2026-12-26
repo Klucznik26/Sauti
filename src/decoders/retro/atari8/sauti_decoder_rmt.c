@@ -10,11 +10,13 @@
 extern const maktabasauti_codec_t maktabasauti_rmt_desc;
 void sauti_rmt_pcm_f32(const int16_t *src,float *dst,size_t samples);
 
+static const char *const profiles[]={"default","staggered","staggered-40","staggered-41"};
+
 typedef struct {
     maktabasauti_host_t host;
     const uint8_t *data;
     size_t bytes;
-    unsigned channels,selected,count;
+    unsigned channels,selected,count,profile;
     char requested[4];
     void *state;
 } RmtPlayer;
@@ -46,6 +48,11 @@ static void destroy(void *state) {
 }
 static const char *MAKTABASAUTI_CALL option(void *user,const char *key) {
     const RmtPlayer *player=user;
+    if (player->profile) {
+        if (!strcmp(key,"rmt.write_timing")) return profiles[player->profile];
+        if (!strcmp(key,"rmt.pokey_init")) return "skctl64";
+        if (!strcmp(key,"rmt.init_frame")) return "on";
+    }
     if (!strcmp(key,"rmt.reported_limit")) return "on";
     return !strcmp(key,"rmt.subsong") && player->requested[0] ? player->requested : NULL;
 }
@@ -55,11 +62,12 @@ static unsigned song_tag(const RmtPlayer *player,const char *key) {
         return 0;
     return (unsigned)strtoul(text,NULL,10);
 }
-static RmtPlayer *open_song(const uint8_t *data,size_t size,SautiPcmInfo *info,int index) {
+static RmtPlayer *open_song(const uint8_t *data,size_t size,SautiPcmInfo *info,int index,unsigned profile) {
     maktabasauti_stream_info_t stream={0};
     if (!info || !probe(data,size)) return NULL;
     RmtPlayer *player=calloc(1,sizeof *player);
     if (!player) return NULL;
+    player->profile=profile;
     player->data=data;
     player->bytes=size;
     player->host.struct_size=sizeof player->host;
@@ -87,7 +95,7 @@ static RmtPlayer *open_song(const uint8_t *data,size_t size,SautiPcmInfo *info,i
     return player;
 }
 static void *open_module(const uint8_t *data,size_t size,SautiPcmInfo *info) {
-    return open_song(data,size,info,-1);
+    return open_song(data,size,info,-1,0);
 }
 unsigned sauti_rmt_subsongs(const SautiDecoder *decoder,unsigned *selected) {
     if (!decoder || decoder->ops!=&sauti_decoder_rmt_ops || !decoder->state) return 0;
@@ -95,19 +103,42 @@ unsigned sauti_rmt_subsongs(const SautiDecoder *decoder,unsigned *selected) {
     if (selected) *selected=player->selected;
     return player->count;
 }
-int sauti_rmt_prepare(const SautiDecoder *decoder,unsigned index,SautiDecoder *out) {
-    if (!out || out==decoder || index>=sauti_rmt_subsongs(decoder,NULL)) return 0;
+const char *sauti_rmt_profile(const SautiDecoder *decoder) {
+    if (!decoder || decoder->ops!=&sauti_decoder_rmt_ops || !decoder->state) return NULL;
+    const RmtPlayer *player=decoder->state;
+    return profiles[player->profile];
+}
+
+static int prepare(const SautiDecoder *decoder,int index,unsigned profile,SautiDecoder *out) {
+    if (!out || out==decoder) return 0;
     const RmtPlayer *player=decoder->state;
     SautiPcmInfo info={0};
-    RmtPlayer *next=open_song(player->data,player->bytes,&info,(int)index);
+    RmtPlayer *next=open_song(player->data,player->bytes,&info,index,profile);
     if (!next) return 0;
-    if (next->selected!=index || info.channels!=decoder->info.channels ||
+    if (next->selected!=(index<0 ? player->selected : (unsigned)index) ||
+        next->count!=player->count || info.channels!=decoder->info.channels ||
         info.sample_rate!=decoder->info.sample_rate) {
         destroy(next);
         return 0;
     }
     *out=(SautiDecoder){&sauti_decoder_rmt_ops,next,info};
     return 1;
+}
+
+int sauti_rmt_prepare(const SautiDecoder *decoder,unsigned index,SautiDecoder *out) {
+    if (index>=sauti_rmt_subsongs(decoder,NULL)) return 0;
+    const RmtPlayer *player=decoder->state;
+    return prepare(decoder,(int)index,player->profile,out);
+}
+
+int sauti_rmt_prepare_next_profile(const SautiDecoder *decoder,SautiDecoder *out) {
+    if (!sauti_rmt_profile(decoder)) return 0;
+    const RmtPlayer *player=decoder->state;
+    /* Numbered schedules are verified only for v1. The 41-clock
+     * schedule is mono only. Preserve implicit selection for DEFSONG. */
+    unsigned count=player->bytes>13 && player->data[13]==1 ? (player->channels==1 ? 4u : 3u) : 2u;
+    int index=player->requested[0] ? (int)player->selected : -1;
+    return prepare(decoder,index,(player->profile+1)%count,out);
 }
 static size_t read_frames(void *state,float *out,size_t count) {
     RmtPlayer *player=state;

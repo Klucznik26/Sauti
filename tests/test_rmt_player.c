@@ -107,6 +107,52 @@ static void module(bool stereo) {
     sauti_mp3_sdl_destroy(p);
     printf("PASS RMT%u full PCM, seek and SDL playback, %llu frames\n",channels*4,(unsigned long long)frames);
 }
+static void profiles(const uint8_t *bytes,size_t size,bool stereo) {
+    const SautiDecoderOps *ops[]={&sauti_decoder_rmt_ops};
+    const char *names[]={"default","staggered","staggered-40","staggered-41"};
+    const Atari8RmtWriteTiming modes[]={RMT_WRITES_SIMULTANEOUS,RMT_WRITES_STAGGERED,
+                                       RMT_WRITES_40,RMT_WRITES_41};
+    SautiDecoder d={0};
+    assert(!sauti_rmt_profile(&d) && !sauti_rmt_prepare_next_profile(NULL,&d));
+    assert(sauti_legacy_decoder_open(&d,ops,1,bytes,size));
+    assert(!sauti_rmt_prepare_next_profile(&d,&d));
+    unsigned count=stereo?3:4;
+    for (unsigned i=0;i<count;i++) {
+        assert(!strcmp(sauti_rmt_profile(&d),names[i]));
+        SautiDecoder selected={0},changed={0};
+        assert(sauti_rmt_prepare(&d,1,&selected));
+        assert(!strcmp(sauti_rmt_profile(&selected),names[i]));
+        Atari8RmtStream *stream=NULL;
+        assert(atari8_rmt_stream_open(&stream,bytes,size,2,48000,false)==ATARI8_RMT_OK);
+        assert(atari8_rmt_stream_set_startup(stream,i!=0,i!=0)==ATARI8_RMT_OK);
+        assert(atari8_rmt_stream_set_write_timing(stream,modes[i])==ATARI8_RMT_OK);
+        for (unsigned pass=0;pass<2;pass++) {
+            size_t got;
+            int16_t raw[513][2];
+            float samples[1026];
+            if (pass) {
+                assert(sauti_legacy_decoder_seek(&selected,113));
+                assert(atari8_rmt_stream_seek(stream,113)==ATARI8_RMT_OK);
+            }
+            assert(sauti_legacy_decoder_read(&selected,samples,513)==513);
+            assert(atari8_rmt_stream_read(stream,raw,513,&got)==ATARI8_RMT_OK && got==513);
+            for (size_t j=0;j<got;j++) for (unsigned c=0;c<selected.info.channels;c++)
+                assert(samples[j*selected.info.channels+c]==raw[j][c]/32768.0f);
+        }
+        atari8_rmt_stream_close(stream);
+        assert(sauti_rmt_prepare_next_profile(&selected,&changed));
+        unsigned song=99;
+        assert(sauti_rmt_subsongs(&changed,&song)==2 && song==1);
+        assert(changed.info.total_frames==selected.info.total_frames);
+        sauti_legacy_decoder_close(&selected);
+        sauti_legacy_decoder_close(&d);
+        d=changed;
+    }
+    assert(!strcmp(sauti_rmt_profile(&d),"default"));
+    sauti_legacy_decoder_close(&d);
+    printf("PASS RMT%u: %u profiles, selection, PCM and seek\n",stereo?8:4,count);
+}
+
 static void subsongs(bool stereo) {
     uint8_t bytes[128]={0};
     fixture(bytes,stereo);
@@ -122,6 +168,7 @@ static void subsongs(bool stereo) {
     bytes[4]=(uint8_t)(size-7);
     bytes[6+4]=4;
     bytes[6+0x2a]=3;
+    profiles(bytes,size,stereo);
     const SautiDecoderOps *ops[]={&sauti_decoder_rmt_ops};
     SautiDecoder d,next={0};
     unsigned selected=99;
@@ -170,11 +217,19 @@ static void subsongs(bool stereo) {
     assert(sauti_mp3_sdl_select_subsong(p,1));
     assert(sauti_mp3_sdl_paused(p) && !sauti_mp3_sdl_position(p));
     assert(sauti_mp3_sdl_duration(p)==second);
+    assert(!strcmp(sauti_mp3_sdl_rmt_profile(p),"default"));
+    sauti_mp3_sdl_seek(p,second/2);
+    assert(sauti_mp3_sdl_next_rmt_profile(p));
+    assert(!strcmp(sauti_mp3_sdl_rmt_profile(p),"staggered"));
+    assert(sauti_mp3_sdl_paused(p) && !sauti_mp3_sdl_position(p));
     assert(sauti_mp3_sdl_subsongs(p,&selected)==2 && selected==1);
     sauti_mp3_sdl_play(p);
     assert(sauti_mp3_sdl_select_subsong(p,0));
     assert(sauti_mp3_sdl_playing(p) && !sauti_mp3_sdl_paused(p));
     assert(sauti_mp3_sdl_duration(p)==first);
+    assert(!strcmp(sauti_mp3_sdl_rmt_profile(p),"staggered"));
+    assert(sauti_mp3_sdl_next_rmt_profile(p) && sauti_mp3_sdl_playing(p));
+    assert(!strcmp(sauti_mp3_sdl_rmt_profile(p),"staggered-40"));
     sauti_mp3_sdl_stop(p);
     assert(sauti_mp3_sdl_select_subsong(p,1) && !sauti_mp3_sdl_playing(p));
     sauti_mp3_sdl_destroy(p);
@@ -202,6 +257,11 @@ static void v2_transport(bool stereo,bool ntsc)
     unsigned selected=99;
     assert(sauti_mp3_sdl_subsongs(p,&selected)==3 && selected==2);
     assert(sauti_mp3_sdl_duration(p)==ms[2]/1000.0);
+    assert(sauti_mp3_sdl_next_rmt_profile(p) && !sauti_mp3_sdl_playing(p));
+    assert(!strcmp(sauti_mp3_sdl_rmt_profile(p),"staggered"));
+    assert(sauti_mp3_sdl_subsongs(p,&selected)==3 && selected==2);
+    assert(sauti_mp3_sdl_next_rmt_profile(p));
+    assert(!strcmp(sauti_mp3_sdl_rmt_profile(p),"default"));
     for (unsigned song=0;song<3;++song) {
         assert(sauti_mp3_sdl_select_subsong(p,song));
         assert(sauti_mp3_sdl_subsongs(p,&selected)==3 && selected==song);

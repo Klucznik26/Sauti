@@ -2709,6 +2709,14 @@ int main(int argc, char **argv) {
             if(event.type==SDL_KEYDOWN && !event.key.repeat &&
                !(event.key.keysym.mod & ~(KMOD_NUM|KMOD_CAPS))){
                 int action=sauti_shortcut_action(event.key.keysym.sym);
+                if(action<0 && event.key.keysym.sym==SDLK_F8 &&
+                   sauti_mp3_sdl_rmt_profile(player.portable_mp3)){
+                    if(sauti_mp3_sdl_next_rmt_profile(player.portable_mp3))
+                        player.duration=sauti_mp3_sdl_duration(player.portable_mp3);
+                    else
+                        fprintf(stderr,"Sauti: could not change RMT playback profile\n");
+                    continue;
+                }
                 if(action<0 && (event.key.keysym.sym==SDLK_PAGEUP ||
                                 event.key.keysym.sym==SDLK_PAGEDOWN)){
                     unsigned current=0,count=sauti_mp3_sdl_subsongs(player.portable_mp3,&current);
@@ -3072,15 +3080,28 @@ int main(int argc, char **argv) {
         SDL_RenderPresent(renderer);
         if(browser.selected_track[0]){
             const char *name=strrchr(browser.selected_track,'/');
-            char title[460],songs[60]="";
+            char title[512],songs[60]="",profile[48]="";
             unsigned current=0,count=sauti_mp3_sdl_subsongs(player.portable_mp3,&current);
+            const char *timing=sauti_mp3_sdl_rmt_profile(player.portable_mp3);
+            if(timing){
+                /* Shortcut lookup reads the preferences file. Refresh only
+                 * the hint periodically. Key dispatch always reads it live. */
+                static Uint32 checked;
+                static int available=-1;
+                Uint32 now=SDL_GetTicks();
+                if(available<0 || now-checked>=2000){
+                    available=sauti_shortcut_action(SDLK_F8)<0;
+                    checked=now;
+                }
+                snprintf(profile,sizeof(profile)," [POKEY %s%s]",timing,available?" F8":"");
+            }
             if(count>1)snprintf(songs,sizeof(songs)," [RMT %u/%u PgUp/PgDn]",current+1,count);
             char pos_text[32],len_text[32];
             double elapsed=player_position(&player);
             player_time(elapsed,pos_text,sizeof(pos_text));
             player_time(player.duration,len_text,sizeof(len_text));
-            snprintf(title,sizeof(title),"Sayari Sauti - %.285s%s [%s / %s]",
-                     name?name+1:browser.selected_track,songs,pos_text,len_text);
+            snprintf(title,sizeof(title),"Sayari Sauti - %.285s%s%s [%s / %s]",
+                     name?name+1:browser.selected_track,songs,profile,pos_text,len_text);
             SDL_SetWindowTitle(window,title);
         }
         browser_paint(&browser);

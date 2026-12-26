@@ -439,11 +439,17 @@ const char *sauti_mp3_sdl_codec(const SautiMp3SdlPlayer *p){
 unsigned sauti_mp3_sdl_subsongs(const SautiMp3SdlPlayer *p,unsigned *selected){
     return p?sauti_rmt_subsongs(&p->decoder,selected):0;
 }
-int sauti_mp3_sdl_select_subsong(SautiMp3SdlPlayer *p,unsigned index){
+const char *sauti_mp3_sdl_rmt_profile(const SautiMp3SdlPlayer *p){
+    return p?sauti_rmt_profile(&p->decoder):NULL;
+}
+static int change_rmt_stream(SautiMp3SdlPlayer *p,unsigned index,int change_profile){
     SautiDecoder next={0};
     /* Prepare from immutable module bytes. Failed opens leave pending seeks
      * and queued audio intact. Join before releasing the old stream. */
-    if(!p || !sauti_rmt_prepare(&p->decoder,index,&next))return 0;
+    if(!p)return 0;
+    if(change_profile){
+        if(!sauti_rmt_prepare_next_profile(&p->decoder,&next))return 0;
+    }else if(!sauti_rmt_prepare(&p->decoder,index,&next))return 0;
     decoder_seek_join(p);
     SDL_ClearQueuedAudio(p->device);
     sauti_legacy_decoder_close(&p->decoder);
@@ -452,4 +458,11 @@ int sauti_mp3_sdl_select_subsong(SautiMp3SdlPlayer *p,unsigned index){
     p->ended=p->diagnosed=0;
     sauti_mp3_sdl_pump(p);
     return 1;
+}
+
+int sauti_mp3_sdl_select_subsong(SautiMp3SdlPlayer *p,unsigned index){
+    return change_rmt_stream(p,index,0);
+}
+int sauti_mp3_sdl_next_rmt_profile(SautiMp3SdlPlayer *p){
+    return change_rmt_stream(p,0,1);
 }

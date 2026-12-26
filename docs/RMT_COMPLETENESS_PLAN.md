@@ -12,6 +12,29 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Profile POKEY w odtwarzaczu SDL (2026-12-26)
+
+F8 przełącza profil bieżącego podutworu i uruchamia go od początku,
+zachowując stan odtwarzania, pauzy lub zatrzymania. Pasek tytułu pokazuje
+profil. Skrót przypisany przez użytkownika ma pierwszeństwo. PgUp/PgDn
+zachowują profil, a otwarcie innego pliku przywraca `default`.
+
+Profil `default` zachowuje dotychczasowe ustawienia SDK. Pozostałe łączą
+`rmt.pokey_init=skctl64` i `rmt.init_frame=on` z trybem `rmt.write_timing`
+o nazwie profilu. Po `staggered` dla v1 dostępny jest `staggered-40`,
+a dla v1 mono także `staggered-41`. Jeśli SDK odrzuci konfigurację,
+dotychczasowy strumień pozostaje aktywny.
+
+`make test-rmt-player` przeszedł dla NASM i PORTABLE=1. Próba
+`probe_rmt_player_subsongs --profiles plik.rmt linia0 [linia1 ...]`
+dla pięciu plików z `tests/rmt_v1_reported_cases.json` objęła 11 podutworów
+i 42 kombinacje. Pierwsze 24 576 ramek każdej kombinacji zgadzało się
+dokładnie ze strumieniem skonfigurowanym bezpośrednio na wskazanej linii
+(1 032 192 ramki na kompilację). Tę próbę przeszedł też wariant przenośny
+z ASan, UBSan i kontrolą wycieków. Porównanie sprawdza konfigurację
+adaptera. Wierność pełnego PCM względem niezależnego wzorca i dobór
+ustawień dla plików pozbawionych danych oryginalnego programu pozostają otwarte.
+
 ## Publiczne PCM z niezależnym sterowaniem POKEY (2026-12-26)
 
 W [próbie z siedmioma oryginalnymi SAP](ATARI8_RMT_SKCTL_PCM.md#pcm-z-zapisów-oryginalnego-sap)
