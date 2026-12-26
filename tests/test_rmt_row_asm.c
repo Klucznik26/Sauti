@@ -1,5 +1,5 @@
 #define _GNU_SOURCE
-#include "../src/decoders/retro/atari8/atari8_rmt.h"
+#include "../src/decoders/retro/atari8/atari8_rmt_voice.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -143,12 +143,86 @@ static void mono_test(uint8_t *src_end,size_t page)
     puts("PASS RMT4 NASM mono S16: 0..128 frames, all 65536 values, guarded input/output");
 }
 
+int rmt_modulate_nasm(Atari8RmtVoice *);
+static unsigned mod_checks, mod_errors;
+
+static int compare_modulation(Atari8RmtVoice *voice)
+{
+    Atari8RmtVoice other;
+    memcpy(&other,voice,sizeof other);
+    int expected=atari8_rmt_modulate(voice);
+    int actual=rmt_modulate_nasm(&other);
+    assert(expected==actual);
+    assert(!memcmp(&other,voice,sizeof other));
+    mod_checks++;
+    if (expected==ATARI8_RMT_MODULATION_ERROR) mod_errors++;
+    return expected;
+}
+
+static void modulation_test(uint8_t *end)
+{
+    for (unsigned i=1;i<=256;i++) end[-(int)i]=(uint8_t)(i*71u);
+    for (unsigned legacy=0;legacy<=1;legacy++) {
+        for (unsigned last=0;last<=255;last++) {
+            size_t size=last+1;
+            if (legacy && last>=12) size-=12;
+            for (unsigned pos=0;pos<=255;pos++) {
+                for (unsigned mode=0;mode<6;mode++) {
+                    Atari8RmtVoice v={0};
+                    Atari8RmtInstrument *ins=&v.envelope.instrument;
+                    ins->legacy_v0=legacy!=0;
+                    ins->table_end=(uint8_t)last;
+                    ins->table_loop=(uint8_t)(mode==2 ? 11 : mode==3 ? last+1 : last);
+                    ins->table_control=(uint8_t)pos;
+                    ins->size=size-(mode==1);
+                    ins->data=mode==4 ? NULL : end-ins->size;
+                    v.table_offset=(uint8_t)pos;
+                    v.table_ticks=mode==5 ? 1 : 0;
+                    v.table_value=253;
+                    compare_modulation(&v);
+                }
+            }
+        }
+        for (unsigned control=0;control<=255;control++) {
+            Atari8RmtVoice v={0};
+            Atari8RmtInstrument *ins=&v.envelope.instrument;
+            ins->legacy_v0=legacy!=0;
+            ins->table_end=15;
+            ins->table_loop=13;
+            ins->table_control=(uint8_t)control;
+            ins->size=legacy ? 4 : 16;
+            ins->data=end-ins->size;
+            ins->vibrato=(uint8_t)(control%4);
+            ins->frequency_shift=(uint8_t)control;
+            v.table_offset=12;
+            v.effects_enabled=true;
+            v.effect_delay=(uint8_t)control;
+            for (unsigned tick=0;tick<640;tick++)
+                assert(compare_modulation(&v)!=ATARI8_RMT_MODULATION_ERROR);
+        }
+    }
+    for (unsigned level=0;level<=255;level++)
+        for (unsigned phase=0;phase<=255;phase++)
+            for (unsigned delay=0;delay<4;delay++) {
+                Atari8RmtVoice v={0};
+                v.table_ticks=255;
+                v.effects_enabled=delay!=3;
+                v.effect_delay=delay%3;
+                v.envelope.instrument.frequency_shift=255;
+                v.envelope.instrument.vibrato=(uint8_t)level;
+                v.vibrato_phase=(uint8_t)phase;
+                compare_modulation(&v);
+            }
+    printf("PASS RMT NASM/C: %u modulation ticks, %u rejected\n",mod_checks,mod_errors);
+}
+
 int main(void)
 {
     long page=sysconf(_SC_PAGESIZE);
     assert(page>=512);
     uint8_t *base=mmap(NULL,2*page,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
     assert(base!=MAP_FAILED && !mprotect(base+page,page,PROT_NONE));
+    modulation_test(base+page);
     envelope_test(base+page,(size_t)page);
     mono_test(base+page,(size_t)page);
     uint8_t *p=base+page-256;

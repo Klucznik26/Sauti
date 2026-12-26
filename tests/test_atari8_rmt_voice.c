@@ -970,6 +970,20 @@ int main(int argc, char **argv)
     data[12]=1;
     CHECK(atari8_rmt_voice_init(&voice,&instrument)==ATARI8_RMT_OK);
     CHECK(atari8_rmt_voice_tick(&voice,16,&output)==ATARI8_RMT_BAD_FORMAT);
+    /* The table, envelope and shift advance before phase validation.
+     * Invalid modulation must not commit any of that work. */
+    voice.effects_enabled=true;
+    voice.effect_delay=1;
+    voice.envelope.instrument.frequency_shift=7;
+    voice.envelope.instrument.vibrato=3;
+    voice.vibrato_phase=10;
+    memcpy(&saved,&voice,sizeof saved);
+    memcpy(&before,&output,sizeof before);
+    CHECK(atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_BAD_FORMAT &&
+          !memcmp(&saved,&voice,sizeof saved) && !memcmp(&before,&output,sizeof before));
+    voice.vibrato_phase=9;
+    CHECK(atari8_rmt_voice_tick(&voice,15,&output)==ATARI8_RMT_OK &&
+          voice.vibrato_phase==0 && voice.frequency_shift==7 && voice.effect_delay==0);
     CHECK(argc<=2 && (argc==1 || write_fixture(argv[1])));
     puts("PASS: experimental RMT direct-frequency voice");
     return 0;

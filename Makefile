@@ -1997,7 +1997,7 @@ MKS_RMT_SRC := src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/
 ifneq ($(PORTABLE),1)
 RMT_ROW_FLAGS := -DSAUTI_RMT_ROW_EXTERNAL
 MKS_RMT_SRC += $(OBJDIR)/sauti_rmt_row.o
-$(OBJDIR)/sauti_rmt_row.o: src/decoders/retro/atari8/sauti_rmt_row.asm src/decoders/retro/atari8/atari8_rmt.h | $(OBJDIR)
+$(OBJDIR)/sauti_rmt_row.o: src/decoders/retro/atari8/sauti_rmt_row.asm src/decoders/retro/atari8/atari8_rmt.h src/decoders/retro/atari8/atari8_rmt_voice.h | $(OBJDIR)
 	$(NASM) -f elf64 -o $@ $<
 endif
 POKEY_DAC_ASM := $(OBJDIR)/sauti_pokey_dac.o
@@ -3489,8 +3489,10 @@ test-rmt-window-x11: $(OBJDIR)/sauti_window
 
 .PHONY: test-rmt-row
 test-rmt-row: | $(OBJDIR)
-	$(NASM) -f elf64 -Datari8_rmt_track_next_row=rmt_row_nasm -Datari8_rmt_envelope_next=rmt_envelope_nasm src/decoders/retro/atari8/sauti_rmt_row.asm -o $(OBJDIR)/rmt_row_compare.o
-	$(CC) -std=c99 -pedantic -Wall -Wextra -Werror -O2 tests/test_rmt_row_asm.c src/decoders/retro/atari8/atari8_rmt.c $(OBJDIR)/rmt_row_compare.o -o $(OBJDIR)/test_rmt_row
+	$(NASM) -f elf64 -Datari8_rmt_track_next_row=rmt_row_nasm -Datari8_rmt_envelope_next=rmt_envelope_nasm \
+	  -Datari8_rmt_modulate=rmt_modulate_nasm src/decoders/retro/atari8/sauti_rmt_row.asm -o $(OBJDIR)/rmt_row_compare.o
+	$(CC) -std=c99 -pedantic -Wall -Wextra -Werror -O2 tests/test_rmt_row_asm.c src/decoders/retro/atari8/atari8_rmt.c \
+	  src/decoders/retro/atari8/atari8_rmt_voice.c $(OBJDIR)/rmt_row_compare.o -o $(OBJDIR)/test_rmt_row
 	./$(OBJDIR)/test_rmt_row
 
 .PHONY: test-rmt-player-corpus

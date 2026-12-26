@@ -244,6 +244,98 @@ atari8_rmt_envelope_next:
     mov eax,1
     ret
 
+; One effects tick on the caller's working Atari8RmtVoice copy.
+; Offsets checked by RmtModulationLayout in atari8_rmt_voice.c.
+global atari8_rmt_modulate
+atari8_rmt_modulate:
+    movzx ecx,byte [rdi+18]          ; last table index
+    cmp byte [rdi+29],0
+    je .table
+    cmp ecx,12                       ; v0 can omit the table
+    jbe .effects
+.table:
+    cmp byte [rdi+57],0
+    je .fetch
+    dec byte [rdi+57]
+    jmp .effects
+.fetch:
+    movzx eax,byte [rdi+55]          ; index and loop are logical offsets
+    movzx edx,byte [rdi+19]
+    cmp eax,12
+    jb .bad
+    cmp eax,ecx
+    ja .bad
+    cmp edx,12
+    jb .bad
+    cmp edx,ecx
+    ja .bad
+    mov r8,[rdi]
+    test r8,r8
+    jz .bad
+    lea r9d,[rax-12]
+    cmp byte [rdi+29],0
+    cmove r9d,eax                    ; v0 stores its first entry at byte 0
+    cmp r9,[rdi+8]
+    jae .bad
+    movzx r9d,byte [r8+r9]
+    movzx r8d,byte [rdi+22]
+    cmp ecx,12                       ; singleton tables never accumulate
+    je .assign
+    test r8b,64
+    jz .assign
+    add r9b,[rdi+56]
+.assign:
+    mov [rdi+56],r9b
+    lea r9d,[rax+1]
+    cmp eax,ecx
+    cmove r9d,edx
+    mov [rdi+55],r9b
+    and r8d,63                       ; first tick already consumed
+    mov [rdi+57],r8b
+.effects:
+    xor eax,eax
+    cmp byte [rdi+66],0
+    je .done
+    cmp byte [rdi+58],0
+    je .shift
+    dec byte [rdi+58]
+    jnz .done
+.shift:
+    mov dl,[rdi+28]
+    add [rdi+52],dl
+    movzx ecx,byte [rdi+27]
+    test ecx,ecx
+    jz .done
+    cmp ecx,3
+    ja .bad
+    lea r8,[.waves]
+    movzx edx,byte [rdi+59]
+    movzx r9d,byte [r8+rcx]          ; period
+    cmp edx,r9d
+    jae .bad
+    movzx ecx,byte [r8+rcx+3]        ; start of the selected wave
+    add rcx,r8
+    movsx eax,byte [rcx+rdx]
+    inc edx
+    xor ecx,ecx
+    cmp edx,r9d
+    cmove edx,ecx
+    mov [rdi+59],dl
+.done:
+    ret
+.bad:
+    mov eax,3
+    ret
+
+section .rodata
+.waves:
+    db 0,4,6,10
+    db .one-.waves,.two-.waves,.three-.waves
+.one:   db 1,0,-1,0
+.two:   db 1,1,0,-1,-1,0
+.three: db 1,2,2,1,0,-1,-2,-2,-1,0
+section .text
+
 ; MaktabaSauti RMT4 output. Each source frame consists of two S16 words.
 ; Sign-extend the low word before packing so saturation is an identity.
 global sauti_rmt_mono_s16

@@ -88,3 +88,27 @@ Wynik dotyczy logicznych rejestrów jednego profilu przy granicach ramek.
 Nie dowodzi chwil zapisów wewnątrz ramki, niezależnej zgodności PCM,
 NTSC, innych instrument speed, zmodyfikowanych playerów, podutworów,
 naturalnych końców ani payloadów PLR/TUN v2. Pełny cel pozostaje otwarty.
+
+## Modulacja NASM x86-64 (2026-12-26)
+
+Powtórzenie z natywną sondą zawierającą `atari8_rmt_modulate` w NASM
+potwierdziło zgodność z oryginalnym odtwarzaczem ASAP we wszystkich
+1792 przypadkach (655 360 wierszy). C w sondzie Sauti zbudowano z ASan
+i UBSan. Kod NASM nie jest instrumentowany. Osobny test porównuje
+każdy krok z przenośnym C i chroni stronę za końcem danych instrumentu.
+
+Aby odtworzyć wynik na Linuksie x86-64, zbuduj sondę i podaj katalog
+źródeł ASAP oraz nowy katalog raportu.
+
+```sh
+make test-rmt-row build/sauti_rmt_row.o
+src=src/decoders/retro/atari8
+cc -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+  -no-pie -DSAUTI_RMT_ROW_EXTERNAL tests/dump_atari8_rmt_registers.c \
+  "$src/atari8_rmt.c" "$src/atari8_rmt_voice.c" "$src/atari8_rmt_cycle.c" \
+  "$src/atari8_rmt_player.c" "$src/atari8_rmt_stream.c" "$src/atari8_core.c" \
+  "$src/atari8_pokey.c" "$src/atari8_pcm.c" build/sauti_rmt_row.o -lm \
+  -o build/rmt-registers-nasm
+ASAN_OPTIONS=detect_leaks=0 python3 tests/probe_atari8_rmt_instrument_matrix.py \
+  "$RMT_ASAP_SOURCE_DIR" build/rmt-instruments-nasm --native build/rmt-registers-nasm
+```

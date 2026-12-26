@@ -297,6 +297,74 @@ Atari8RmtResult atari8_rmt_voice_init(Atari8RmtVoice *voice,
     return atari8_rmt_voice_init_note(voice,instrument,0);
 }
 
+#ifdef SAUTI_RMT_ROW_EXTERNAL
+typedef char RmtModulationLayout[
+    offsetof(Atari8RmtVoice,envelope.instrument.data)==0 &&
+    offsetof(Atari8RmtVoice,envelope.instrument.size)==8 &&
+    offsetof(Atari8RmtVoice,envelope.instrument.table_end)==18 &&
+    offsetof(Atari8RmtVoice,envelope.instrument.table_loop)==19 &&
+    offsetof(Atari8RmtVoice,envelope.instrument.table_control)==22 &&
+    offsetof(Atari8RmtVoice,envelope.instrument.vibrato)==27 &&
+    offsetof(Atari8RmtVoice,envelope.instrument.frequency_shift)==28 &&
+    offsetof(Atari8RmtVoice,envelope.instrument.legacy_v0)==29 &&
+    offsetof(Atari8RmtVoice,frequency_shift)==52 &&
+    offsetof(Atari8RmtVoice,table_offset)==55 &&
+    offsetof(Atari8RmtVoice,table_value)==56 &&
+    offsetof(Atari8RmtVoice,table_ticks)==57 &&
+    offsetof(Atari8RmtVoice,effect_delay)==58 &&
+    offsetof(Atari8RmtVoice,vibrato_phase)==59 &&
+    offsetof(Atari8RmtVoice,effects_enabled)==66 && sizeof(size_t)==8 &&
+    ATARI8_RMT_MODULATION_ERROR==3 ? 1 : -1];
+#else
+int atari8_rmt_modulate(Atari8RmtVoice *next)
+{
+    int vibrato=0;
+    if (!next->envelope.instrument.legacy_v0 || next->envelope.instrument.table_end>12u) {
+        if (!next->table_ticks) {
+            const Atari8RmtInstrument *instrument=&next->envelope.instrument;
+            uint8_t value;
+            if (next->table_offset<12u || next->table_offset>instrument->table_end ||
+                instrument->table_loop<12u ||
+                instrument->table_loop>instrument->table_end)
+                return ATARI8_RMT_MODULATION_ERROR;
+            if (!atari8_rmt_instrument_byte(instrument,next->table_offset,&value)) return ATARI8_RMT_MODULATION_ERROR;
+            /* A one-entry table is a constant in the standard RMT driver,
+             * even when the cumulative bit is set. Multi-entry tables still
+             * accumulate when looping on their last entry. */
+            next->table_value=(instrument->table_end>12u && (instrument->table_control&0x40u)) ?
+                (uint8_t)(next->table_value+value) : value;
+            next->table_offset=next->table_offset==instrument->table_end ?
+                instrument->table_loop : (uint8_t)(next->table_offset+1u);
+            next->table_ticks=(uint8_t)((instrument->table_control&0x3fu)+1u);
+        }
+        --next->table_ticks;
+    }
+    if (next->effects_enabled) {
+        if (next->effect_delay) --next->effect_delay;
+        if (!next->effect_delay)
+            next->frequency_shift=(uint8_t)(next->frequency_shift+
+                                           next->envelope.instrument.frequency_shift);
+        if (!next->effect_delay && next->envelope.instrument.vibrato) {
+            unsigned level=next->envelope.instrument.vibrato;
+            int amplitude=level==3u ? 2 : 1;
+            unsigned plateau=level==1u ? 0u : 1u;
+            unsigned phase=next->vibrato_phase;
+            unsigned a=(unsigned)amplitude;
+            unsigned period=4u*a+2u*plateau;
+            if (level>3u || phase>=period) return ATARI8_RMT_MODULATION_ERROR;
+            if (phase<a) vibrato=(int)phase+1;
+            else if (phase<a+plateau) vibrato=amplitude;
+            else if (phase<3u*a+plateau)
+                vibrato=amplitude-(int)(phase-a-plateau+1u);
+            else if (phase<3u*a+2u*plateau) vibrato=-amplitude;
+            else vibrato=-amplitude+(int)(phase-3u*a-2u*plateau+1u);
+            next->vibrato_phase=(uint8_t)((phase+1u)%period);
+        }
+    }
+    return vibrato;
+}
+#endif
+
 Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
                                        uint8_t effective_volume,
                                        Atari8RmtVoiceOutput *output)
@@ -335,48 +403,8 @@ Atari8RmtResult atari8_rmt_voice_tick(Atari8RmtVoice *voice,
     if (step.command==6u)
         next.filter_shift=(uint8_t)(next.filter_shift+step.parameter);
     result.filter_offset=next.filter_shift;
-    if (!next.envelope.instrument.legacy_v0 || next.envelope.instrument.table_end>12u) {
-        if (!next.table_ticks) {
-            const Atari8RmtInstrument *instrument=&next.envelope.instrument;
-            uint8_t value;
-            if (next.table_offset<12u || next.table_offset>instrument->table_end ||
-                instrument->table_loop<12u ||
-                instrument->table_loop>instrument->table_end)
-                return ATARI8_RMT_BAD_FORMAT;
-            if (!atari8_rmt_instrument_byte(instrument,next.table_offset,&value)) return ATARI8_RMT_BAD_FORMAT;
-            /* A one-entry table is a constant in the standard RMT driver,
-             * even when the cumulative bit is set. Multi-entry tables still
-             * accumulate when looping on their last entry. */
-            next.table_value=(instrument->table_end>12u && (instrument->table_control&0x40u)) ?
-                (uint8_t)(next.table_value+value) : value;
-            next.table_offset=next.table_offset==instrument->table_end ?
-                instrument->table_loop : (uint8_t)(next.table_offset+1u);
-            next.table_ticks=(uint8_t)((instrument->table_control&0x3fu)+1u);
-        }
-        --next.table_ticks;
-    }
-    if (next.effects_enabled) {
-        if (next.effect_delay) --next.effect_delay;
-        if (!next.effect_delay)
-            next.frequency_shift=(uint8_t)(next.frequency_shift+
-                                           next.envelope.instrument.frequency_shift);
-        if (!next.effect_delay && next.envelope.instrument.vibrato) {
-            unsigned level=next.envelope.instrument.vibrato;
-            int amplitude=level==3u ? 2 : 1;
-            unsigned plateau=level==1u ? 0u : 1u;
-            unsigned phase=next.vibrato_phase;
-            unsigned a=(unsigned)amplitude;
-            unsigned period=4u*a+2u*plateau;
-            if (level>3u || phase>=period) return ATARI8_RMT_BAD_FORMAT;
-            if (phase<a) vibrato=(int)phase+1;
-            else if (phase<a+plateau) vibrato=amplitude;
-            else if (phase<3u*a+plateau)
-                vibrato=amplitude-(int)(phase-a-plateau+1u);
-            else if (phase<3u*a+2u*plateau) vibrato=-amplitude;
-            else vibrato=-amplitude+(int)(phase-3u*a-2u*plateau+1u);
-            next.vibrato_phase=(uint8_t)((phase+1u)%period);
-        }
-    }
+    vibrato=atari8_rmt_modulate(&next);
+    if (vibrato==ATARI8_RMT_MODULATION_ERROR) return ATARI8_RMT_BAD_FORMAT;
     if (step.command==1u && !low_unmodulated && !(kind>=3u && (next.channel&1u) && !next.inhibit_linked && effective_volume)) {
         next.frequency=step.parameter;
         result.audf=next.frequency;

@@ -12,6 +12,33 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Tablice instrumentów i modulacja głosu w NASM (2026-12-26)
+
+Wersja x86-64 SysV wykonuje krok tablicy, opóźnienie efektów, zmianę
+częstotliwości i vibrato w `sauti_rmt_row.asm`. Przenośne C w
+`atari8_rmt_voice.c` oblicza kształt vibrato z fazy. NASM odczytuje
+trzy przebiegi o okresach 4, 6 i 10 kroków. Obie wersje pracują na
+kopii głosu. Przy błędnej fazie po zmianie tablicy i częstotliwości
+`atari8_rmt_voice_tick` zachowuje stan wejściowy i poprzedni wynik.
+
+- `make test-rmt-row` porównał wynik i cały stan po 1 376 256 krokach
+  modulacji, w tym 650 169 odrzuconych. Sprawdzono adresację v0 i v1,
+  ucięte dane przy chronionej stronie, wszystkie bajty sterujące, pętle
+  i wszystkie kombinacje poziomu i fazy vibrato.
+- Porównanie całych przebiegów C i NASM opisane w sekcji o obwiedni
+  dało 13 599 355 zgodnych wywołań PLAY dla 1979 wejść z 1562 modułów.
+- [Niezależna macierz instrumentów](ATARI8_RMT_INSTRUMENT_MATRIX.md#modulacja-nasm-x86-64-2026-12-26)
+  potwierdziła zgodność z oryginalnym odtwarzaczem ASAP we wszystkich
+  655 360 wierszach z 1792 modułów syntetycznych v1.
+- Ponowne porównania PCM z C012294 dały identyczne rekordy jak przed
+  zmianą dla 29 wejść v0, 16 podutworów v1 i 240 przedziałów v2.
+  W v2 wzorcem pozostaje równoważny segment v1. Wyniki nie rozstrzygają
+  obsługi PLR i TUN ani innych odmian sterowników.
+- Przeszły testy odtwarzacza SDL oraz testy parsera, głosu, cykli,
+  odtwarzania, strumienia i adaptera MaktabaSauti z ASan i UBSan po
+  stronie C. Test głosu sprawdzono również w wersji przenośnej.
+  W tych uruchomieniach kontrola wycieków była wyłączona.
+
 ## Profil POKEY w mapach podutworów (2026-12-26)
 
 Opcjonalny pierwszy wiersz `profile=` w pliku `.rmtmap` ustawia profil

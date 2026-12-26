@@ -78,6 +78,11 @@ typedef struct {
     const Atari8RmtTuning *tuning; /* borrowed immutable data */
 } Atari8RmtVoice;
 
+/* Internal tick on a non-null working copy. Discard it on error.
+ * Returns the signed vibrato contribution (-2..2) or the error sentinel. */
+enum { ATARI8_RMT_MODULATION_ERROR=3 };
+int atari8_rmt_modulate(Atari8RmtVoice *next);
+
 typedef struct {
     uint8_t audf, audc, audf_low, filter_offset;
     bool linked, filter, fast_clock, low_unmodulated;

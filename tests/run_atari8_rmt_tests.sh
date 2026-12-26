@@ -23,8 +23,10 @@ flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefi
 case "${PORTABLE:-0}:$(uname -m)" in
     0:x86_64)
         asm=src/decoders/retro/atari8/sauti_rmt_row.asm
-        "${NASM:-nasm}" -f elf64 -Datari8_rmt_track_next_row=rmt_row_nasm -Datari8_rmt_envelope_next=rmt_envelope_nasm "$asm" -o "$out/row-compare.o"
-        "$CC" $flags tests/test_rmt_row_asm.c src/decoders/retro/atari8/atari8_rmt.c "$out/row-compare.o" -o "$out/row-compare"
+        "${NASM:-nasm}" -f elf64 -Datari8_rmt_track_next_row=rmt_row_nasm -Datari8_rmt_envelope_next=rmt_envelope_nasm \
+            -Datari8_rmt_modulate=rmt_modulate_nasm "$asm" -o "$out/row-compare.o"
+        "$CC" $flags tests/test_rmt_row_asm.c src/decoders/retro/atari8/atari8_rmt.c \
+            src/decoders/retro/atari8/atari8_rmt_voice.c "$out/row-compare.o" -o "$out/row-compare"
         "$out/row-compare"
         "${NASM:-nasm}" -f elf64 "$asm" -o "$out/row.o"
         common="-DSAUTI_RMT_ROW_EXTERNAL $common $out/row.o"
