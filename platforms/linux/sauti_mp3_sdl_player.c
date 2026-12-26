@@ -7,6 +7,7 @@
 #include "sauti_decoder_aiff.h"
 #include "sauti_decoder_ffmpeg.h"
 #include "sauti_decoder_aac_native.h"
+#include "sauti_decoder_rmt.h"
 #include "sauti_decoder_midi.h"
 #include "sauti_decoder_opus.h"
 #include "sauti_decoder_flac.h"
@@ -42,11 +43,11 @@ struct SautiMp3SdlPlayer {
     uint64_t seek_request;
     int seek_pending;
 };
-/* AAC-LC seek must not run thousands of IMDCT frames on the SDL/UI
- * event thread. The worker owns decoder state while seek_busy is set;
+/* Rebuild AAC and RMT history off the SDL event thread.
+ * The worker owns decoder state while seek_busy is set;
  * pump() never reads it concurrently. New slider positions coalesce
  * to the newest requested frame, without launching parallel decoders. */
-static int aac_seek_worker(void *userdata){
+static int decoder_seek_worker(void *userdata){
     SautiMp3SdlPlayer *p=userdata;
     for(;;){
         SDL_LockMutex(p->seek_mutex);
@@ -75,7 +76,7 @@ static int aac_seek_worker(void *userdata){
             p->diagnosed=0;
         }else{
             p->ended=1;
-            fprintf(stderr,"Sauti AAC: failed to seek to frame %llu\\n",
+            fprintf(stderr,"Sauti PCM: failed to seek to frame %llu\n",
                     (unsigned long long)frame);
         }
         SDL_AtomicSet(&p->seek_busy,0);
@@ -83,7 +84,7 @@ static int aac_seek_worker(void *userdata){
         return 0;
     }
 }
-static void aac_seek_join(SautiMp3SdlPlayer *p){
+static void decoder_seek_join(SautiMp3SdlPlayer *p){
     if(!p->seek_mutex)return;
     /* Stop only after any active worker has finished using decoder
      * and the incoming compressed-data buffer. */
@@ -171,7 +172,7 @@ SautiMp3SdlPlayer *sauti_mp3_sdl_open(const char *path){
 #ifdef SAUTI_HAVE_ATARIAUDIO
         &sauti_decoder_sndh_ops,
 #endif
-        &sauti_decoder_wav_ops,&sauti_decoder_voc_ops,&sauti_decoder_aiff_ops,&sauti_decoder_aac_native_ops,&sauti_decoder_aac_mono_native_ops,&sauti_decoder_aac_multi_native_ops,&sauti_decoder_aac_he_native_ops,&sauti_decoder_aac_he_cpe_native_ops,&sauti_decoder_aac_mp4_native_ops,&sauti_decoder_aac_latm_native_ops,&sauti_decoder_aac_adif_native_ops,&sauti_decoder_aac_ops,&sauti_decoder_alac_ops,&sauti_decoder_webm_ops,&sauti_decoder_opus_ops,&sauti_decoder_vorbis_ops,&sauti_decoder_midi_ops,&sauti_decoder_flac_ops,&sauti_decoder_wavpack_ops,&sauti_decoder_avr_ops,&sauti_decoder_dvsm_ops,&sauti_decoder_dtm_ops,&sauti_decoder_ym_ops,&sauti_decoder_mp3_ops};
+        &sauti_decoder_rmt_ops,&sauti_decoder_wav_ops,&sauti_decoder_voc_ops,&sauti_decoder_aiff_ops,&sauti_decoder_aac_native_ops,&sauti_decoder_aac_mono_native_ops,&sauti_decoder_aac_multi_native_ops,&sauti_decoder_aac_he_native_ops,&sauti_decoder_aac_he_cpe_native_ops,&sauti_decoder_aac_mp4_native_ops,&sauti_decoder_aac_latm_native_ops,&sauti_decoder_aac_adif_native_ops,&sauti_decoder_aac_ops,&sauti_decoder_alac_ops,&sauti_decoder_webm_ops,&sauti_decoder_opus_ops,&sauti_decoder_vorbis_ops,&sauti_decoder_midi_ops,&sauti_decoder_flac_ops,&sauti_decoder_wavpack_ops,&sauti_decoder_avr_ops,&sauti_decoder_dvsm_ops,&sauti_decoder_dtm_ops,&sauti_decoder_ym_ops,&sauti_decoder_mp3_ops};
     if(!sauti_legacy_decoder_open(&p->decoder,decoders,sizeof(decoders)/sizeof(decoders[0]),p->bytes,len)){
         sauti_mp3_sdl_destroy(p);return NULL;
     }
@@ -226,8 +227,9 @@ configure_output:
     fprintf(stderr,"Sauti PCM: codec=%s, %u Hz, %u ch, %.2f s, device=%u, muted=%d\n",
             p->decoder.ops->name,p->decoder.info.sample_rate,p->decoder.info.channels,
             sauti_mp3_sdl_duration(p),(unsigned)p->device,p->muted);
-    /* natywne adaptery AAC-LC odtwarzaja stan IMDCT przy seek: potrzebuja watku roboczego i mutexa (jak stereo) */
-    if(p->decoder.ops==&sauti_decoder_aac_native_ops ||
+    /* AAC and RMT rebuild decoder history on seek. Keep that work off the UI thread. */
+    if(p->decoder.ops==&sauti_decoder_rmt_ops ||
+       p->decoder.ops==&sauti_decoder_aac_native_ops ||
        p->decoder.ops==&sauti_decoder_aac_mono_native_ops ||
        p->decoder.ops==&sauti_decoder_aac_multi_native_ops ||
        p->decoder.ops==&sauti_decoder_aac_he_native_ops ||
@@ -237,7 +239,7 @@ configure_output:
        p->decoder.ops==&sauti_decoder_aac_adif_native_ops){
         p->seek_mutex=SDL_CreateMutex();
         if(!p->seek_mutex){
-            fprintf(stderr,"Sauti AAC: failed to create seek mutex\\n");
+            fprintf(stderr,"Sauti PCM: failed to create seek mutex\n");
             sauti_mp3_sdl_destroy(p);return NULL;
         }
         SDL_AtomicSet(&p->seek_busy,0);
@@ -247,7 +249,7 @@ configure_output:
 }
 void sauti_mp3_sdl_destroy(SautiMp3SdlPlayer *p){
     if(!p)return;
-    aac_seek_join(p);
+    decoder_seek_join(p);
     if(p->seek_mutex)SDL_DestroyMutex(p->seek_mutex);
     if(p->device)SDL_CloseAudioDevice(p->device);
     sauti_legacy_decoder_close(&p->decoder);
@@ -266,7 +268,7 @@ void sauti_mp3_sdl_pump(SautiMp3SdlPlayer *p){
         return;
     }
     /* A two-second safety buffer keeps the current song audible while
-     * an AAC seek worker reconstructs history for a distant target. */
+     * a seek worker reconstructs history for a distant target. */
     const uint64_t limit=(uint64_t)p->decoder.info.sample_rate*
                          (p->seek_mutex?2u:1u)/ (p->seek_mutex?1u:2u);
     float pcm[4096];
@@ -306,7 +308,7 @@ void sauti_mp3_sdl_pump(SautiMp3SdlPlayer *p){
 }
 void sauti_mp3_sdl_play(SautiMp3SdlPlayer *p){
     if(!p)return;
-    if(p->ended && !p->active){
+    if(!p->active && (!p->seek_mutex || !SDL_AtomicGet(&p->seek_busy)) && p->ended){
         sauti_legacy_decoder_seek(&p->decoder,0);
         p->submitted=0;p->ended=0;
     }
@@ -327,7 +329,7 @@ void sauti_mp3_sdl_pause(SautiMp3SdlPlayer *p){
 }
 void sauti_mp3_sdl_stop(SautiMp3SdlPlayer *p){
     if(!p)return;
-    aac_seek_join(p);
+    decoder_seek_join(p);
     SDL_PauseAudioDevice(p->device,1);
     SDL_ClearQueuedAudio(p->device);
     sauti_legacy_decoder_seek(&p->decoder,0);
@@ -353,12 +355,12 @@ void sauti_mp3_sdl_seek(SautiMp3SdlPlayer *p,double sec){
                 SDL_LockMutex(p->seek_mutex);
             }
             SDL_AtomicSet(&p->seek_busy,1);
-            p->seek_thread=SDL_CreateThread(aac_seek_worker,
-                                              "sauti-aac-seek",p);
+            p->seek_thread=SDL_CreateThread(decoder_seek_worker,
+                                              "sauti-pcm-seek",p);
             if(!p->seek_thread){
                 p->seek_pending=0;
                 SDL_AtomicSet(&p->seek_busy,0);
-                fprintf(stderr,"Sauti AAC: failed to create seek thread\\n");
+                fprintf(stderr,"Sauti PCM: failed to create seek thread\n");
             }
         }
         SDL_UnlockMutex(p->seek_mutex);

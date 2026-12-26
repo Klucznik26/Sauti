@@ -187,7 +187,7 @@ test-atari8-pokey-dac:
 	PORTABLE="$(PORTABLE)" NASM="$(NASM)" sh tests/run_atari8_pokey_dac_tests.sh
 
 test-atari8-rmt:
-	ASAN_OPTIONS="$${ASAN_OPTIONS:-detect_leaks=1}" sh tests/run_atari8_rmt_tests.sh
+	PORTABLE="$(PORTABLE)" NASM="$(NASM)" ASAN_OPTIONS="$${ASAN_OPTIONS:-detect_leaks=1}" sh tests/run_atari8_rmt_tests.sh
 
 # Separate build directories allow all these gates to run via make -j5.
 test-atari8-pokey-formats: test-atari8-pokey-dac test-atari8-rmt test-atari8-sap test-atari8-lzss test-atari8-vgm test-atari8-mpt test-atari8-cmc test-atari8-mpd-file
@@ -1993,30 +1993,42 @@ $(OBJDIR)/test_frame: tests/test_frame.c include/sauti.h $(ASMOBJ)
 $(OBJDIR)/sauti_demo: tests/demo_ppm.c include/sauti.h $(ASMOBJ)
 	$(CC) $(CFLAGS) -Iinclude -o $@ tests/demo_ppm.c $(ASMOBJ) -no-pie
 
-$(OBJDIR)/sauti_window: $(FLAC_CORE_DIR)/frame.h $(FLAC_CORE_DIR)/subframe.h third_party/stb/stb_vorbis.c third_party/tml/tml.h src/decoders/modern/sauti_decoder_opus.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/sauti_decoder_wsd.c src/decoders/modern/sauti_decoder_midi.c platforms/linux/sdl2_wayland.c platforms/linux/sauti_mp3_sdl_player.c platforms/linux/sauti_wsd_file.h platforms/linux/sauti_mp3_sdl_player.h include/sauti.h include/sauti_playlist.h include/sauti_audio_backend.h $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) include/sauti_ym_archive.h $(SNDH_OBJECTS) $(WAVPACK_SRC)
+MKS_RMT_SRC := src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/atari8_rmt_voice.c src/decoders/retro/atari8/atari8_rmt_player.c src/decoders/retro/atari8/atari8_rmt_stream.c src/decoders/retro/atari8/atari8_rmt_cycle.c src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_core.c src/decoders/retro/atari8/atari8_pcm.c src/decoders/retro/atari8/maktabasauti_rmt.c
+ifneq ($(PORTABLE),1)
+RMT_ROW_FLAGS := -DSAUTI_RMT_ROW_EXTERNAL
+MKS_RMT_SRC += $(OBJDIR)/sauti_rmt_row.o
+$(OBJDIR)/sauti_rmt_row.o: src/decoders/retro/atari8/sauti_rmt_row.asm src/decoders/retro/atari8/atari8_rmt.h | $(OBJDIR)
+	$(NASM) -f elf64 -o $@ $<
+endif
+RMT_PLAYER_SRC := $(MKS_RMT_SRC) src/decoders/retro/atari8/sauti_decoder_rmt.c $(OBJDIR)/sauti_rmt_pcm.o
+RMT_PLAYER_HEADERS := include/sauti_decoder_rmt.h $(wildcard src/decoders/retro/atari8/atari8_rmt*.h)
+$(OBJDIR)/sauti_rmt_pcm.o: src/decoders/retro/atari8/sauti_rmt_pcm.asm src/portable/sauti_rmt_pcm_portable.c | $(OBJDIR)
+	$(call ASM_OBJ,$<)
+
+$(OBJDIR)/sauti_window: $(FLAC_CORE_DIR)/frame.h $(FLAC_CORE_DIR)/subframe.h third_party/stb/stb_vorbis.c third_party/tml/tml.h src/decoders/modern/sauti_decoder_opus.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/sauti_decoder_wsd.c src/decoders/modern/sauti_decoder_midi.c platforms/linux/sdl2_wayland.c platforms/linux/sauti_mp3_sdl_player.c $(RMT_PLAYER_HEADERS) $(RMT_PLAYER_SRC) platforms/linux/sauti_wsd_file.h platforms/linux/sauti_mp3_sdl_player.h include/sauti.h include/sauti_playlist.h include/sauti_audio_backend.h $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) include/sauti_ym_archive.h $(SNDH_OBJECTS) $(WAVPACK_SRC)
 	$(CC) $(CFLAGS) $(FFMPEG_FLAGS) $(XMP_FLAGS) $(WAVPACK_FLAGS) $(SNDH_CFLAGS) -Iinclude -Isrc/decoders/modern/opus -Iplatforms/linux $(shell $(PKG_CONFIG) --cflags sdl2 SDL2_mixer) \
-	  -o $@ platforms/linux/sdl2_wayland.c platforms/linux/sauti_mp3_sdl_player.c $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) $(SNDH_OBJECTS) $(WAVPACK_SRC) \
+	  -o $@ platforms/linux/sdl2_wayland.c platforms/linux/sauti_mp3_sdl_player.c $(RMT_ROW_FLAGS) $(RMT_PLAYER_SRC) $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) $(SNDH_OBJECTS) $(WAVPACK_SRC) \
 	  $(shell $(PKG_CONFIG) --libs sdl2 SDL2_mixer) $(FFMPEG_LIBS) $(XMP_LIBS) $(WAVPACK_LIBS) $(SNDH_LINK) -lm -no-pie
 
-$(OBJDIR)/sauti_window_pw: $(FLAC_CORE_DIR)/frame.h $(FLAC_CORE_DIR)/subframe.h third_party/stb/stb_vorbis.c third_party/tml/tml.h src/decoders/modern/sauti_decoder_opus.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/sauti_decoder_wsd.c src/decoders/modern/sauti_decoder_midi.c platforms/linux/sdl2_wayland.c platforms/linux/sauti_mp3_sdl_player.c platforms/linux/sauti_wsd_file.h platforms/linux/sauti_mp3_sdl_player.h platforms/linux/pipewire_capture.c platforms/linux/pipewire_capture.h include/sauti.h include/sauti_playlist.h include/sauti_audio_backend.h $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) include/sauti_ym_archive.h $(SNDH_OBJECTS) $(WAVPACK_SRC)
+$(OBJDIR)/sauti_window_pw: $(FLAC_CORE_DIR)/frame.h $(FLAC_CORE_DIR)/subframe.h third_party/stb/stb_vorbis.c third_party/tml/tml.h src/decoders/modern/sauti_decoder_opus.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/sauti_decoder_wsd.c src/decoders/modern/sauti_decoder_midi.c platforms/linux/sdl2_wayland.c platforms/linux/sauti_mp3_sdl_player.c $(RMT_PLAYER_HEADERS) $(RMT_PLAYER_SRC) platforms/linux/sauti_wsd_file.h platforms/linux/sauti_mp3_sdl_player.h platforms/linux/pipewire_capture.c platforms/linux/pipewire_capture.h include/sauti.h include/sauti_playlist.h include/sauti_audio_backend.h $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) include/sauti_ym_archive.h $(SNDH_OBJECTS) $(WAVPACK_SRC)
 	$(CC) $(CFLAGS) $(FFMPEG_FLAGS) $(XMP_FLAGS) $(WAVPACK_FLAGS) $(SNDH_CFLAGS) -D_GNU_SOURCE -DSAUTI_HAS_PIPEWIRE -Iinclude -Isrc/decoders/modern/opus -Iplatforms/linux \
 	  $(shell $(PKG_CONFIG) --cflags sdl2 SDL2_mixer libpipewire-0.3) -o $@ \
-	  platforms/linux/sdl2_wayland.c platforms/linux/sauti_mp3_sdl_player.c platforms/linux/pipewire_capture.c $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) $(SNDH_OBJECTS) $(WAVPACK_SRC) \
+	  platforms/linux/sdl2_wayland.c platforms/linux/sauti_mp3_sdl_player.c $(RMT_ROW_FLAGS) $(RMT_PLAYER_SRC) platforms/linux/pipewire_capture.c $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) $(SNDH_OBJECTS) $(WAVPACK_SRC) \
 	  $(shell $(PKG_CONFIG) --libs sdl2 SDL2_mixer libpipewire-0.3) $(FFMPEG_LIBS) $(XMP_LIBS) $(WAVPACK_LIBS) $(SNDH_LINK) -lm -no-pie
 
-$(OBJDIR)/sauti_window_pw_reference: $(FLAC_CORE_DIR)/frame.h $(FLAC_CORE_DIR)/subframe.h third_party/stb/stb_vorbis.c third_party/tml/tml.h src/decoders/modern/sauti_decoder_opus.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/sauti_decoder_wsd.c src/decoders/modern/sauti_decoder_midi.c platforms/linux/sdl2_wayland.c platforms/linux/sauti_mp3_sdl_player.c platforms/linux/sauti_wsd_file.h platforms/linux/sauti_mp3_sdl_player.h platforms/linux/pipewire_capture.c platforms/linux/pipewire_capture.h include/sauti.h include/sauti_playlist.h include/sauti_audio_backend.h $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(OBJDIR)/sauti_decoder_ym_reference_dac.o $(YM_ARCHIVE_SRC) include/sauti_ym_archive.h
+$(OBJDIR)/sauti_window_pw_reference: $(FLAC_CORE_DIR)/frame.h $(FLAC_CORE_DIR)/subframe.h third_party/stb/stb_vorbis.c third_party/tml/tml.h src/decoders/modern/sauti_decoder_opus.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/sauti_decoder_wsd.c src/decoders/modern/sauti_decoder_midi.c platforms/linux/sdl2_wayland.c platforms/linux/sauti_mp3_sdl_player.c $(RMT_PLAYER_HEADERS) $(RMT_PLAYER_SRC) platforms/linux/sauti_wsd_file.h platforms/linux/sauti_mp3_sdl_player.h platforms/linux/pipewire_capture.c platforms/linux/pipewire_capture.h include/sauti.h include/sauti_playlist.h include/sauti_audio_backend.h $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(OBJDIR)/sauti_decoder_ym_reference_dac.o $(YM_ARCHIVE_SRC) include/sauti_ym_archive.h
 	$(CC) $(CFLAGS) $(FFMPEG_FLAGS) -DSAUTI_YM_LISTEN_REFERENCE $(XMP_FLAGS) -D_GNU_SOURCE -DSAUTI_HAS_PIPEWIRE -Iinclude -Isrc/decoders/modern/opus -Iplatforms/linux \
 	  $(shell $(PKG_CONFIG) --cflags sdl2 SDL2_mixer libpipewire-0.3) -o $@ \
-	  platforms/linux/sdl2_wayland.c platforms/linux/sauti_mp3_sdl_player.c platforms/linux/pipewire_capture.c $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(OBJDIR)/sauti_decoder_ym_reference_dac.o $(YM_ARCHIVE_SRC) \
+	  platforms/linux/sdl2_wayland.c platforms/linux/sauti_mp3_sdl_player.c $(RMT_ROW_FLAGS) $(RMT_PLAYER_SRC) platforms/linux/pipewire_capture.c $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(OBJDIR)/sauti_decoder_ym_reference_dac.o $(YM_ARCHIVE_SRC) \
 	  $(shell $(PKG_CONFIG) --libs sdl2 SDL2_mixer libpipewire-0.3) $(FFMPEG_LIBS) $(XMP_LIBS) -lm -no-pie
 
 .PHONY: window-pipewire-reference
 window-pipewire-reference: $(OBJDIR)/sauti_window_pw_reference
 
-$(OBJDIR)/sauti_window_pw_pre_tick: $(FLAC_CORE_DIR)/frame.h $(FLAC_CORE_DIR)/subframe.h third_party/stb/stb_vorbis.c third_party/tml/tml.h src/decoders/modern/sauti_decoder_opus.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/sauti_decoder_wsd.c src/decoders/modern/sauti_decoder_midi.c platforms/linux/sdl2_wayland.c platforms/linux/sauti_mp3_sdl_player.c platforms/linux/sauti_wsd_file.h platforms/linux/sauti_mp3_sdl_player.h platforms/linux/pipewire_capture.c platforms/linux/pipewire_capture.h include/sauti.h include/sauti_playlist.h include/sauti_audio_backend.h $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(OBJDIR)/sauti_decoder_ym_env_pre_tick.o $(YM_ARCHIVE_SRC) include/sauti_ym_archive.h
+$(OBJDIR)/sauti_window_pw_pre_tick: $(FLAC_CORE_DIR)/frame.h $(FLAC_CORE_DIR)/subframe.h third_party/stb/stb_vorbis.c third_party/tml/tml.h src/decoders/modern/sauti_decoder_opus.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/sauti_decoder_wsd.c src/decoders/modern/sauti_decoder_midi.c platforms/linux/sdl2_wayland.c platforms/linux/sauti_mp3_sdl_player.c $(RMT_PLAYER_HEADERS) $(RMT_PLAYER_SRC) platforms/linux/sauti_wsd_file.h platforms/linux/sauti_mp3_sdl_player.h platforms/linux/pipewire_capture.c platforms/linux/pipewire_capture.h include/sauti.h include/sauti_playlist.h include/sauti_audio_backend.h $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(OBJDIR)/sauti_decoder_ym_env_pre_tick.o $(YM_ARCHIVE_SRC) include/sauti_ym_archive.h
 	$(CC) $(CFLAGS) $(FFMPEG_FLAGS) -DSAUTI_YM_LISTEN_REFERENCE $(XMP_FLAGS) -D_GNU_SOURCE -DSAUTI_HAS_PIPEWIRE -Iinclude -Isrc/decoders/modern/opus -Iplatforms/linux \
 	  $(shell $(PKG_CONFIG) --cflags sdl2 SDL2_mixer libpipewire-0.3) -o $@ \
-	  platforms/linux/sdl2_wayland.c platforms/linux/sauti_mp3_sdl_player.c platforms/linux/pipewire_capture.c $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(OBJDIR)/sauti_decoder_ym_env_pre_tick.o $(YM_ARCHIVE_SRC) \
+	  platforms/linux/sdl2_wayland.c platforms/linux/sauti_mp3_sdl_player.c $(RMT_ROW_FLAGS) $(RMT_PLAYER_SRC) platforms/linux/pipewire_capture.c $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(ASMOBJ) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(OBJDIR)/sauti_decoder_ym_env_pre_tick.o $(YM_ARCHIVE_SRC) \
 	  $(shell $(PKG_CONFIG) --libs sdl2 SDL2_mixer libpipewire-0.3) $(FFMPEG_LIBS) $(XMP_LIBS) -lm -no-pie
 
 .PHONY: window-pipewire-pre-tick
@@ -2348,7 +2360,6 @@ OPUS_PLAYER_ASM := $(OPUS_RANGE_ASM) $(OPUS_CELT_IMDCT_ASM) $(OPUS_CELT_COMB_ASM
 MKS_LEGACY_SRC := src/decoders/retro/atari/maktabasauti_dvs.c src/decoders/retro/amiga/maktabasauti_svx.c src/decoders/retro/amiga/maktabasauti_16sv.c src/decoders/retro/amiga/maktabasauti_maud.c src/decoders/retro/amiga/maktabasauti_samp.c src/decoders/retro/amiga/maktabasauti_mod.c src/decoders/modern/aac/maktabasauti_aac_engine.c src/decoders/modern/aac/maktabasauti_aac_adts.c src/decoders/modern/aac/maktabasauti_aac_loas.c src/decoders/modern/aac/maktabasauti_aac_adif.c src/decoders/modern/aac/maktabasauti_aac_mp4.c src/decoders/modern/maktabasauti_alac.c src/decoders/modern/maktabasauti_tta.c src/decoders/modern/maktabasauti_adpcm.c src/decoders/modern/maktabasauti_mpc.c src/decoders/modern/maktabasauti_pcm.c src/decoders/modern/maktabasauti_g726.c src/decoders/modern/maktabasauti_g7111.c src/decoders/modern/maktabasauti_g7111_tables.c src/decoders/modern/maktabasauti_flac.c src/decoders/retro/pc/maktabasauti_voc.c src/decoders/modern/sauti_decoder_wav.c src/decoders/retro/pc/sauti_decoder_voc.c src/decoders/modern/sauti_decoder_aiff.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/maktabasauti_vorbis.c $(OPUS_MKS_SRC) \
                   src/decoders/modern/sauti_decoder_wsd.c src/decoders/modern/sauti_decoder_midi.c $(FLAC_NATIVE) src/decoders/modern/sauti_decoder_mp3.c src/decoders/retro/atari/sauti_decoder_avr.c \
                   src/decoders/retro/atari/sauti_decoder_dvsm.c src/decoders/retro/atari/sauti_decoder_dtm.c src/decoders/retro/atari/sauti_decoder_ym.c src/decoders/retro/atari/sauti_decoder_ymt.c src/sauti_decoder.c
-MKS_RMT_SRC := src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/atari8_rmt_voice.c src/decoders/retro/atari8/atari8_rmt_player.c src/decoders/retro/atari8/atari8_rmt_stream.c src/decoders/retro/atari8/atari8_rmt_cycle.c src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_core.c src/decoders/retro/atari8/atari8_pcm.c src/decoders/retro/atari8/maktabasauti_rmt.c
 MKS_LEGACY_SRC += $(MKS_RMT_SRC)
 MKS_SAP_SRC := src/decoders/retro/atari8/atari8_cpu.c src/decoders/retro/atari8/atari8_machine.c src/decoders/retro/atari8/atari8_sapb.c src/decoders/retro/atari8/atari8_sapb_stream.c src/decoders/retro/atari8/atari8_sap_stream.c src/decoders/retro/atari8/atari8_sapr.c src/decoders/retro/atari8/maktabasauti_sap.c
 MKS_LEGACY_SRC += $(MKS_SAP_SRC)
@@ -2390,7 +2401,7 @@ AAC_CONTAINERS_SRC := src/decoders/modern/aac/maktabasauti_aac_vm.c src/decoders
 MKS_DEPS = $(sort $(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CONTAINERS_SRC) $(AAC_PLAYER_SRC) $(AAC_PLAYER_ASM) $(AVR_ASM) $(DVSM_ASM) $(YM_ASM) $(MOD_ASM) $(LH5_ASM) $(MP3_SYNTH_ASM) $(VGZ_ASM) $(POKEY_DAC_ASM) $(MKS_MPT_ASM) $(CMC_ASM) $(LZSS_CUSTOM_ASM) $(OPUS_RANGE_ASM) $(OPUS_CELT_IMDCT_ASM) $(OPUS_CELT_COMB_ASM) $(OPUS_CELT_BANDS_ASM) $(OPUS_CELT_SPREAD_ASM) $(OPUS_CELT_PLC_ASM) $(OPUS_CELT_PVQ_ASM) $(OPUS_CELT_ENERGY_ASM) $(OPUS_CELT_ALLOC_ASM) $(OPUS_CELT_THETA_ASM) $(OPUS_CELT_QBAND_ASM) $(OPUS_CELT_COLLAPSE_ASM) $(OPUS_CELT_PITCH_ASM) $(OPUS_CELT_ALLBANDS_ASM) $(OPUS_CELT_SYNTH_ASM) $(OPUS_CELT_LOST_ASM) $(OPUS_CELT_DECODE_ASM) $(OPUS_CELT_STATE_ASM) $(OPUS_SILK_NLSF_ASM) $(OPUS_SILK_PULSES_ASM) $(OPUS_SILK_RESAMPLE_ASM) $(OPUS_SILK_STEREO_ASM) $(OPUS_SILK_CORE_ASM) $(OPUS_SILK_PLC_ASM) $(OPUS_SILK_PARAMS_ASM) $(OPUS_SILK_FRAME_ASM) $(OPUS_SILK_DECODE_ASM) $(OPUS_DECODER_ASM) $(OPUS_OGG_ASM) $(OPUS_WEBM_ASM))
 # biblioteki zewnetrzne wlaczane do zrodel przez #include: zmiana ich pliku musi przebudowac testy (make nie widzi tego z samej listy zrodel)
 MKS_THIRD := $(wildcard third_party/minimp3/*.h third_party/stb/*.c third_party/tml/*.h)
-MKS_INC := -DSAUTI_POKEY_DAC_EXTERNAL -Iinclude -Isrc/maktabasauti -Isrc/decoders/modern/opus -Ithird_party -Ithird_party/stb -Ithird_party/tml
+MKS_INC := $(RMT_ROW_FLAGS) -DSAUTI_POKEY_DAC_EXTERNAL -Iinclude -Isrc/maktabasauti -Isrc/decoders/modern/opus -Ithird_party -Ithird_party/stb -Ithird_party/tml
 
 .PHONY: test-atari8-mpd-file
 test-atari8-mpd-file: $(OBJDIR)/test_atari8_mpd_file
@@ -2969,10 +2980,10 @@ MKS_DEPS_C = $(sort $(filter-out %.o,$(MKS_CORE_SRC) $(MKS_LEGACY_SRC) $(AAC_CON
 MSAN_FLAGS := -std=gnu11 -g -O1 -DSAUTI_QMF_DISABLE_ASM -ffp-contract=off -fsanitize-memory-track-origins=2 -fno-omit-frame-pointer
 MSAN_TARGETS := probe open container hostile_io
 $(OBJDIR)/fuzz_msan_%: fuzz/fuzz_%.c fuzz/fuzz_common.h $(MKS_DEPS_C) $(MKS_THIRD) | $(OBJDIR)
-	$(CLANG) $(MSAN_FLAGS) -fsanitize=fuzzer,memory $(MKS_INC) -I$(SAUTI_PORTABLE_DIR) -Ifuzz -o $@ fuzz/fuzz_$*.c $(MKS_DEPS_C) -lm -lpthread -no-pie
+	$(CLANG) $(MSAN_FLAGS) -fsanitize=fuzzer,memory $(filter-out -DSAUTI_RMT_ROW_EXTERNAL,$(MKS_INC)) -I$(SAUTI_PORTABLE_DIR) -Ifuzz -o $@ fuzz/fuzz_$*.c $(MKS_DEPS_C) -lm -lpthread -no-pie
 # powtorzenie korpusu (bez libFuzzera) pod MSan: ziarna + wejscia regresyjne, uruchamiane w CI przy kazdej zmianie
 $(OBJDIR)/fuzz_replay_msan_%: fuzz/fuzz_%.c fuzz/fuzz_common.h fuzz/standalone_main.c $(MKS_DEPS_C) $(MKS_THIRD) | $(OBJDIR)
-	$(CLANG) $(MSAN_FLAGS) -fsanitize=memory $(MKS_INC) -I$(SAUTI_PORTABLE_DIR) -Ifuzz -o $@ fuzz/fuzz_$*.c fuzz/standalone_main.c $(MKS_DEPS_C) -lm -lpthread -no-pie
+	$(CLANG) $(MSAN_FLAGS) -fsanitize=memory $(filter-out -DSAUTI_RMT_ROW_EXTERNAL,$(MKS_INC)) -I$(SAUTI_PORTABLE_DIR) -Ifuzz -o $@ fuzz/fuzz_$*.c fuzz/standalone_main.c $(MKS_DEPS_C) -lm -lpthread -no-pie
 .PHONY: test-msan-replay
 test-msan-replay: $(FUZZ_SEEDS)/.stamp $(foreach t,$(MSAN_TARGETS),$(OBJDIR)/fuzz_replay_msan_$(t))
 	@for t in $(MSAN_TARGETS); do echo "== MSan replay: $$t"; ASAN_OPTIONS= MSAN_OPTIONS=allocator_may_return_null=1:halt_on_error=1 ./$(OBJDIR)/fuzz_replay_msan_$$t $(FUZZ_SEEDS)/$$t $$(ls -d fuzz/regression/$$t 2>/dev/null) || exit 1; done
@@ -3418,10 +3429,11 @@ $(OBJDIR)/test_wsd_sdl: tests/test_wsd_sdl.c platforms/linux/sauti_wsd_file.h sr
 test-wsd-player: $(OBJDIR)/test_wsd_player
 	./$<
 
+$(OBJDIR)/test_rmt_player: tests/rmt_player_fixture.h
 $(OBJDIR)/test_aac_player: tests/aac_mp4_fixture.h
-$(OBJDIR)/test_aac_player $(OBJDIR)/test_wsd_player $(OBJDIR)/test_flac_player: $(OBJDIR)/test_%_player: $(FLAC_CORE_DIR)/frame.h $(FLAC_CORE_DIR)/subframe.h third_party/stb/stb_vorbis.c third_party/tml/tml.h src/decoders/modern/sauti_decoder_opus.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/sauti_decoder_wsd.c src/decoders/modern/sauti_decoder_midi.c tests/test_%_player.c platforms/linux/sauti_mp3_sdl_player.c platforms/linux/sauti_wsd_file.h platforms/linux/sauti_mp3_sdl_player.h include/sauti.h include/sauti_playlist.h include/sauti_audio_backend.h $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) include/sauti_ym_archive.h $(SNDH_OBJECTS) $(WAVPACK_SRC)
+$(OBJDIR)/test_rmt_player $(OBJDIR)/test_aac_player $(OBJDIR)/test_wsd_player $(OBJDIR)/test_flac_player: $(OBJDIR)/test_%_player: $(FLAC_CORE_DIR)/frame.h $(FLAC_CORE_DIR)/subframe.h third_party/stb/stb_vorbis.c third_party/tml/tml.h src/decoders/modern/sauti_decoder_opus.c src/decoders/modern/sauti_decoder_vorbis.c src/decoders/modern/sauti_decoder_wsd.c src/decoders/modern/sauti_decoder_midi.c tests/test_%_player.c platforms/linux/sauti_mp3_sdl_player.c $(RMT_PLAYER_HEADERS) $(RMT_PLAYER_SRC) platforms/linux/sauti_wsd_file.h platforms/linux/sauti_mp3_sdl_player.h include/sauti.h include/sauti_playlist.h include/sauti_audio_backend.h $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) include/sauti_ym_archive.h $(SNDH_OBJECTS) $(WAVPACK_SRC)
 	$(CC) $(CFLAGS) $(FFMPEG_FLAGS) $(XMP_FLAGS) $(WAVPACK_FLAGS) $(SNDH_CFLAGS) -Iinclude -Isrc/decoders/modern/opus -Iplatforms/linux $(shell $(PKG_CONFIG) --cflags sdl2 SDL2_mixer) \
-	  -o $@ tests/test_$*_player.c platforms/linux/sauti_mp3_sdl_player.c $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) $(SNDH_OBJECTS) $(WAVPACK_SRC) \
+	  -o $@ tests/test_$*_player.c platforms/linux/sauti_mp3_sdl_player.c $(RMT_ROW_FLAGS) $(RMT_PLAYER_SRC) $(PORTABLE_SRC) $(OPUS_MKS_SRC) $(OPUS_PLAYER_ASM) $(AAC_PLAYER_SRC) $(filter-out $(AAC_PLAYER_SRC),$(AAC_PLAYER_ASM)) $(AVR_ASM) $(DVSM_ASM) $(YM_SRC) $(YM_ASM) $(YM_ARCHIVE_SRC) $(SNDH_OBJECTS) $(WAVPACK_SRC) \
 	  $(shell $(PKG_CONFIG) --libs sdl2 SDL2_mixer) $(FFMPEG_LIBS) $(XMP_LIBS) $(WAVPACK_LIBS) $(SNDH_LINK) -lm -no-pie
 
 .PHONY: test-flac-subframe
@@ -3455,3 +3467,13 @@ test-aac-scalable-mp4: $(OBJDIR)/test_aac_scalable_mp4
 .PHONY: test-aac-player
 test-aac-player: $(OBJDIR)/test_aac_player
 	./$<
+
+.PHONY: test-rmt-player
+test-rmt-player: $(OBJDIR)/test_rmt_player
+	./$<
+
+.PHONY: test-rmt-row
+test-rmt-row: | $(OBJDIR)
+	$(NASM) -f elf64 -Datari8_rmt_track_next_row=rmt_row_nasm src/decoders/retro/atari8/sauti_rmt_row.asm -o $(OBJDIR)/rmt_row_compare.o
+	$(CC) -std=c99 -pedantic -Wall -Wextra -Werror -O2 tests/test_rmt_row_asm.c src/decoders/retro/atari8/atari8_rmt.c $(OBJDIR)/rmt_row_compare.o -o $(OBJDIR)/test_rmt_row
+	./$(OBJDIR)/test_rmt_row

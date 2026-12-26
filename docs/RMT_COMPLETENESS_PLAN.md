@@ -1,5 +1,60 @@
 # RMT w Sauti: pozostała praca i kryteria ukończenia
 
+## Bieżący cel długoterminowy (2026-12-26)
+
+Doprowadzić istniejący dekoder RMT w Sauti i MaktabaSauti do pełnej obsługi
+formatu. Cel pozostaje otwarty do spełnienia wszystkich warunków z sekcji
+[Bramka ukończenia](#bramka-ukończenia) dla RMT. Do tego czasu priorytetem
+jest RMT. Pozostałe rodziny Atari opisane poniżej stanowią kontekst.
+
+Kod piszemy samodzielnie z myślą o dystrybucji freeware. Możemy analizować
+rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
+możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
+zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
+
+## Odtwarzacz Linuksa i NASM na x86-64 (2026-12-26)
+
+Przeglądarka plików rozpoznaje rozszerzenie `.rmt`. Odtwarzacz SDL korzysta
+z istniejącego dekodera MaktabaSauti dla RMT4 i RMT8. SDK wybiera domyślny
+podutwór i ustala czas trwania. Przy nieznanej długości adapter zwraca
+zero ramek w metadanych. Przewijanie działa w osobnym wątku. Interfejs
+graficzny nie udostępnia jeszcze listy podutworów.
+
+Wersja x86-64 (SysV) czyta wiersze ścieżek w `sauti_rmt_row.asm`.
+Obsługuje nuty, głośność, pauzy, tempo, skoki i zawijanie na granicy
+256 bajtów. Wersja SDL przelicza próbki S16 na float w `sauti_rmt_pcm.asm`
+z użyciem SSE2. Wersja przenośna zachowuje implementacje w C. Kod NASM
+powstał w Sauti. Program ASAP służy wyłącznie do zewnętrznych porównań.
+
+```sh
+make test-rmt-row
+make test-rmt-player
+make PORTABLE=1 OBJDIR=build_portable test-rmt-player
+make test-maktabasauti-rmt
+```
+
+Test wierszy sprawdza 262 674 przypadki, w tym odczyt na końcu dostępnej
+strony pamięci. Test SDL używa wirtualnego urządzenia audio i sprawdza
+wszystkie 65 536 wartości S16 oraz odtwarzanie RMT4 i RMT8.
+
+Porównanie C i NASM na lokalnym zbiorze 1562 modułów objęło pierwsze
+1000 taktów rejestrów logicznych od automatycznie wybranego początku.
+Wszystkie przebiegi były zgodne. Osobne porównanie PCM objęło po 500 ms
+przy 8 kHz dla 11 podutworów z pięciu modułów. Próbki były identyczne.
+Oba pomiary sprawdzają zgodność implementacji w Sauti. Wierność syntezy
+względem sprzętu wymaga odrębnego sprawdzenia.
+
+Aby powtórzyć porównanie rejestrów, zbuduj dwa warianty programu
+`tests/dump_atari8_rmt_registers.c` z plikami C wymienionymi w zmiennej
+`common` skryptu `tests/run_atari8_rmt_tests.sh`. W wariancie NASM dodaj
+`-DSAUTI_RMT_ROW_EXTERNAL` i obiekt z `sauti_rmt_row.asm` w formacie ELF64.
+
+```sh
+python3 tests/compare_rmt_row_corpus.py "$RMT_DIR" build/rmt-row/c build/rmt-row/asm --ticks 1000
+```
+
+## Wcześniejszy plan Atari
+
 Cel: pełna obsługa pięciu rodzin audio Atari 8-bit w Sauti — RMT, SAP,
 LZSS POKEY, VGM POKEY i MPT — wraz z weryfikacją oraz commitem i pushem
 po każdym większym etapie. Rodziny rozwijamy równolegle; gotowość jednej

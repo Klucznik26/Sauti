@@ -449,6 +449,25 @@ void atari8_rmt_track_cursor_init(Atari8RmtTrackCursor *cursor,
         cursor->ended = true;
 }
 
+#ifdef SAUTI_RMT_ROW_EXTERNAL
+/* The NASM routine operates on these SysV layouts. Fail at build time
+ * rather than silently accepting a changed C struct or short enums. */
+typedef char RmtCursorLayout[
+    offsetof(Atari8RmtTrackCursor,track.data)==0 &&
+    offsetof(Atari8RmtTrackCursor,track.size)==8 &&
+    offsetof(Atari8RmtTrackCursor,offset)==24 &&
+    offsetof(Atari8RmtTrackCursor,pause_remaining)==32 &&
+    offsetof(Atari8RmtTrackCursor,ended)==36 &&
+    offsetof(Atari8RmtTrackCursor,stale)==37 && sizeof(size_t)==8 ? 1 : -1];
+typedef char RmtRowLayout[
+    sizeof(Atari8RmtRow)==24 && offsetof(Atari8RmtRow,has_event)==0 &&
+    offsetof(Atari8RmtRow,has_speed)==1 && offsetof(Atari8RmtRow,ended)==2 &&
+    offsetof(Atari8RmtRow,stale_event)==4 && offsetof(Atari8RmtRow,speed)==6 &&
+    offsetof(Atari8RmtRow,event.type)==8 && offsetof(Atari8RmtRow,event.note)==12 &&
+    offsetof(Atari8RmtRow,event.instrument)==13 && offsetof(Atari8RmtRow,event.volume)==14 &&
+    offsetof(Atari8RmtRow,event.size)==16 && ATARI8_RMT_NOTE==0 && ATARI8_RMT_VOLUME==1 &&
+    ATARI8_RMT_OK==0 && ATARI8_RMT_BAD_FORMAT==1 ? 1 : -1];
+#else
 Atari8RmtResult atari8_rmt_track_next_row(Atari8RmtTrackCursor *cursor,
                                           Atari8RmtRow *row)
 {
@@ -466,7 +485,7 @@ Atari8RmtResult atari8_rmt_track_next_row(Atari8RmtTrackCursor *cursor,
         for (commands = 0; commands < 256u; ++commands) {
             Atari8RmtEvent event;
             Atari8RmtResult r;
-            if (next.track.size==256u && next.offset==255u) {
+            if (next.track.data && next.track.size==256u && next.offset==255u) {
                 /* The 6502 track index wraps between the two event bytes. */
                 uint8_t bytes[256]={0};
                 Atari8RmtTrack wrapped={bytes,sizeof(bytes),0};
@@ -519,6 +538,8 @@ Atari8RmtResult atari8_rmt_track_next_row(Atari8RmtTrackCursor *cursor,
     *row = output;
     return ATARI8_RMT_OK;
 }
+
+#endif
 
 static Atari8RmtResult sequence_offset(const Atari8RmtInfo *info, size_t offset,
                                        bool aligned_targets, Atari8RmtSequenceLine *result)

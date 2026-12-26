@@ -20,6 +20,17 @@ src/decoders/retro/atari8/atari8_pokey.c
 src/decoders/retro/atari8/atari8_pcm.c"
 flags="-std=c99 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -no-pie"
 
+case "${PORTABLE:-0}:$(uname -m)" in
+    0:x86_64)
+        asm=src/decoders/retro/atari8/sauti_rmt_row.asm
+        "${NASM:-nasm}" -f elf64 -Datari8_rmt_track_next_row=rmt_row_nasm "$asm" -o "$out/row-compare.o"
+        "$CC" $flags tests/test_rmt_row_asm.c src/decoders/retro/atari8/atari8_rmt.c "$out/row-compare.o" -o "$out/row-compare"
+        "$out/row-compare"
+        "${NASM:-nasm}" -f elf64 "$asm" -o "$out/row.o"
+        common="-DSAUTI_RMT_ROW_EXTERNAL $common $out/row.o"
+        ;;
+esac
+
 "$PYTHON" tests/test_atari8_rmt_full_duration_probe.py
 
 sh tests/run_atari8_pokey_clock_tests.sh
