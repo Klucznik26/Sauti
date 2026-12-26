@@ -12,6 +12,26 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Cyfrowy POKEY i filtr PCM po inicjalizacji SKCTL (2026-12-26)
+
+[Metoda i wyniki pomiarów](ATARI8_RMT_SKCTL_PCM.md) obejmują 11 wejść
+z pięciu modułów PAL. W obu harmonogramach zapisu po wspólnym SKCTL=0
+przez 64 zegary i SKCTL=3 uzyskano zgodność z C012294 przez wszystkie
+2 219 064 584 zegary, przy 2 028 042 zapisach. Pełny przebieg cyfrowy
+sprawdza cztery głosy, dwa zatrzaski i poziom każdego układu.
+W SDK ten stan wybiera się przez `rmt.pokey_init=skctl64`. Domyślny
+reset pozostaje bez zmian. Bez wspólnego początku występują różnice.
+
+Wzorzec PCM z niezależnym przetwornikiem i osobną realizacją filtru
+przeszedł 28 syntetycznych prób v0/v1/v2, 181 440 ramek PAL.
+Pełna próba muzyczna PCM z tym wzorcem pozostaje w toku.
+Odtwarzacz SDL używa jąder NASM POKEY i FIR na x86-64.
+Wersje NASM i C zachowały 30 057 600 ramek dotychczasowego PCM.
+W trybie rozłożonych zapisów grupowanie zegarów dało identyczne
+30 057 600 ramek jak pojedyncze kroki. Testy API, przewijania
+i pamięci podręcznej przeszły. Nadal otwarte są m.in. rozbieżności
+z ASAP, faktyczna faza startowa, warianty PLR/TUN i pełna bramka regresji.
+
 ## Oryginalne wejścia SAP i moduły w jednym segmencie (2026-12-26)
 
 Próba z `--stepper` i `--skctl` porównała bez różnic 13 552 464 stany

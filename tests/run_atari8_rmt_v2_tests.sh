@@ -33,7 +33,8 @@ for backend in portable nasm; do
             *) continue ;;
         esac
         "${NASM:-nasm}" -f elf64 src/decoders/retro/atari8/sauti_pokey_dac.asm -o "$out/dac.o"
-        set -- -DSAUTI_POKEY_DAC_EXTERNAL "$out/dac.o"
+        "${NASM:-nasm}" -f elf64 src/decoders/retro/atari8/sauti_rmt_row.asm -o "$out/row.o"
+        set -- -DSAUTI_POKEY_DAC_EXTERNAL -DSAUTI_RMT_ROW_EXTERNAL "$out/dac.o" "$out/row.o"
     fi
     # Fixed compiler flags/source list intentionally split; paths stay quoted.
     "$CC" $flags "$@" -Iinclude -Isrc/maktabasauti \

@@ -12,16 +12,24 @@ int main(int argc, char **argv)
     uint8_t *data;
     Atari8RmtPlayer *player;
     long size;
-    unsigned long seconds, diagnostic_clock=0, preroll=0, subsong=0;
+    unsigned long frames, diagnostic_clock=0, preroll=0, subsong=0;
     char *end;
     int16_t frame[2];
-    bool timed=false, command7=false, explicit_preroll=false, init_trace=false, explicit_subsong=false;
+    bool single_cycle=false, timed=false, command7=false, explicit_preroll=false, init_trace=false, explicit_subsong=false;
     const char *init_events=NULL;
     Atari8RmtTuning tuning={0};
-    if (argc<4 || argc>9 || !*argv[3] || *argv[3]=='-') return 2;
-    errno=0; seconds=strtoul(argv[3],&end,10);
-    if (errno || *end || !seconds || seconds>120) return 2;
+    if (argc<4 || argc>10) return 2;
+    bool exact=!strncmp(argv[3],"--frames=",9);
+    const char *length=argv[3]+(exact ? 9 : 0);
+    if (*length<'0' || *length>'9') return 2;
+    errno=0; frames=strtoul(length,&end,10);
+    if (errno || *end || !frames || frames>(exact ? 48000ul*600ul : 120ul)) return 2;
+    if (!exact) frames*=48000ul;
     for (int i=4;i<argc;++i) {
+        if (!strcmp(argv[i],"--single-cycle")) {
+            if (single_cycle) return 2;
+            single_cycle=true; continue;
+        }
         if (!strncmp(argv[i],"--init-events=",14)) {
             if (init_events || !argv[i][14]) return 2;
             init_events=argv[i]+14; continue;
@@ -101,8 +109,14 @@ int main(int argc, char **argv)
     output=fopen(argv[2],"wb");
     if (!output) { free(data); free(player); return 2; }
     unsigned channels=player->song.info.channels==8u ? 2u : 1u;
-    for (unsigned long n=0;n<seconds*48000u;++n) {
-        if (atari8_rmt_player_next(player,frame)!=ATARI8_RMT_OK) { ok=false; break; }
+    for (unsigned long n=0;n<frames;++n) {
+        if (single_cycle) {
+            bool ready=false;
+            while (!ready) {
+                if (atari8_rmt_player_cycle(player,frame,&ready)!=ATARI8_RMT_OK) { ok=false; break; }
+            }
+            if (!ok) break;
+        } else if (atari8_rmt_player_next(player,frame)!=ATARI8_RMT_OK) { ok=false; break; }
         for (unsigned ch=0;ch<channels;++ch) {
             uint16_t sample=(uint16_t)frame[ch];
             uint8_t bytes[2]={(uint8_t)sample,(uint8_t)(sample>>8)};

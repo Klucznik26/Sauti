@@ -13,7 +13,7 @@ struct Atari8RmtStream {
     bool ntsc;
     Atari8RmtPlayer player;
     Atari8RmtTuning tuning;
-    bool has_tuning, timed_writes;
+    bool has_tuning, timed_writes, skctl_init;
     uint16_t fastplay;
     Atari8RmtPlayer *checkpoints[RMT_CHECKPOINT_COUNT];
     uint64_t last_seek_replayed,seek_limit;
@@ -132,6 +132,40 @@ const Atari8RmtInfo *atari8_rmt_stream_info(const Atari8RmtStream *stream)
     return stream ? &stream->player.song.info : NULL;
 }
 
+static void discard_checkpoints(Atari8RmtStream *stream)
+{
+    for (unsigned i=0;i<RMT_CHECKPOINT_COUNT;++i) {
+        if (stream->checkpoints[i]) {
+            stream->allocator.free(stream->allocator.user,stream->checkpoints[i]);
+            stream->checkpoints[i]=NULL;
+        }
+    }
+}
+
+/* A repeatable divider startup using only POKEY register writes. These
+ * clocks precede playback and do not advance the tracker or PCM phase. */
+static void hold_skctl(Atari8Core *core)
+{
+    for (unsigned chip=0;chip<atari8_core_channels(core);++chip)
+        atari8_core_write(core,(uint16_t)(0xd20fu+16u*chip),0);
+    atari8_core_step(core,64);
+    for (unsigned chip=0;chip<atari8_core_channels(core);++chip)
+        atari8_core_write(core,(uint16_t)(0xd20fu+16u*chip),3);
+}
+
+Atari8RmtResult atari8_rmt_stream_set_skctl_init(Atari8RmtStream *stream,bool enabled)
+{
+    if (!stream || stream->player.frames || stream->player.remaining_cycles ||
+        stream->player.register_only) return ATARI8_RMT_BAD_FORMAT;
+    if (stream->skctl_init==enabled) return ATARI8_RMT_OK;
+    Atari8Core *core=&stream->player.core;
+    atari8_core_reset(core,stream->ntsc,stream->player.song.info.channels==8u);
+    if (enabled) hold_skctl(core);
+    discard_checkpoints(stream);
+    stream->skctl_init=enabled;
+    return ATARI8_RMT_OK;
+}
+
 Atari8RmtResult atari8_rmt_stream_set_tuning(Atari8RmtStream *stream,
                                                const Atari8RmtTuning *tuning)
 {
@@ -153,12 +187,7 @@ Atari8RmtResult atari8_rmt_stream_set_tuning(Atari8RmtStream *stream,
         if (r!=ATARI8_RMT_OK) return r;
         stream->control_cycle=cycle;
     }
-    for (unsigned i=0;i<RMT_CHECKPOINT_COUNT;++i) {
-        if (stream->checkpoints[i]) {
-            stream->allocator.free(stream->allocator.user,stream->checkpoints[i]);
-            stream->checkpoints[i]=NULL;
-        }
-    }
+    discard_checkpoints(stream);
     if (tuning) stream->tuning=*tuning;
     else memset(&stream->tuning,0,sizeof(stream->tuning));
     stream->has_tuning=tuning!=NULL;
@@ -171,12 +200,7 @@ Atari8RmtResult atari8_rmt_stream_set_fastplay(Atari8RmtStream *stream, uint16_t
     if (!stream || stream->limited) return ATARI8_RMT_BAD_FORMAT;
     r=atari8_rmt_player_set_fastplay(&stream->player,scanlines);
     if (r!=ATARI8_RMT_OK) return r;
-    for (unsigned i=0;i<RMT_CHECKPOINT_COUNT;++i) {
-        if (stream->checkpoints[i]) {
-            stream->allocator.free(stream->allocator.user,stream->checkpoints[i]);
-            stream->checkpoints[i]=NULL;
-        }
-    }
+    discard_checkpoints(stream);
     stream->fastplay=scanlines;
     return ATARI8_RMT_OK;
 }
@@ -187,12 +211,7 @@ Atari8RmtResult atari8_rmt_stream_set_timed_writes(Atari8RmtStream *stream, bool
     if (!stream || stream->player.frames) return ATARI8_RMT_BAD_FORMAT;
     result=atari8_rmt_player_set_timed_writes(&stream->player,enabled);
     if (result!=ATARI8_RMT_OK) return result;
-    for (unsigned i=0;i<RMT_CHECKPOINT_COUNT;++i) {
-        if (stream->checkpoints[i]) {
-            stream->allocator.free(stream->allocator.user,stream->checkpoints[i]);
-            stream->checkpoints[i]=NULL;
-        }
-    }
+    discard_checkpoints(stream);
     stream->timed_writes=enabled;
     return ATARI8_RMT_OK;
 }
@@ -357,6 +376,7 @@ Atari8RmtResult atari8_rmt_stream_seek(Atari8RmtStream *stream, uint64_t positio
                                       stream->start_line,stream->rate,stream->ntsc);
         if (result!=ATARI8_RMT_OK) return result;
         if (stream->fastplay && (result=atari8_rmt_player_set_fastplay(&next,stream->fastplay))!=ATARI8_RMT_OK) return result;
+        if (stream->skctl_init) hold_skctl(&next.core);
         if (stream->timed_writes) {
             result=atari8_rmt_player_set_timed_writes(&next,true);
             if (result!=ATARI8_RMT_OK) return result;

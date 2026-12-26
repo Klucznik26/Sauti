@@ -165,6 +165,58 @@ static void high_speed_test(const maktabasauti_registry_t *registry)
     }
 }
 
+static void pokey_init_test(const maktabasauti_registry_t *registry, bool stereo, bool timed)
+{
+    uint8_t data[128];
+    size_t size=fixture(data,stereo), got;
+    unsigned channels=stereo ? 2u : 1u;
+    int16_t pcm[1024], reference[1024], native[1024];
+    uint64_t position;
+    maktabasauti_open_params_t params={0};
+    maktabasauti_option_t opts[]={{"rmt.duration_ms","100"},{"rmt.write_timing",timed ? "staggered" : "simultaneous"},
+                                 {"rmt.pokey_init","native"}};
+    params.struct_size=sizeof(params); params.abi_version=MAKTABASAUTI_ABI_VERSION;
+    params.registry=registry; params.options=opts; params.option_count=3;
+    for (unsigned mode=0;mode<3;++mode) {
+        maktabasauti_decoder_t *decoder=NULL;
+        opts[2].value=mode==0 ? "native" : mode==1 ? "SKCTL64" : "invalid";
+        CHECK(maktabasauti_io_from_memory(data,size,NULL,&params.io)==MAKTABASAUTI_OK);
+        if (mode==2) {
+            CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_E_INVALID_ARGUMENT && !decoder);
+            params.io.close(params.io.user);
+            continue;
+        }
+        CHECK(maktabasauti_decoder_open(&params,&decoder)==MAKTABASAUTI_OK);
+        Atari8RmtPlayer player;
+        CHECK(atari8_rmt_player_open(&player,data,size,0,48000,false)==ATARI8_RMT_OK);
+        CHECK(atari8_rmt_player_set_timed_writes(&player,timed)==ATARI8_RMT_OK);
+        if (mode) for (unsigned ch=0;ch<channels;++ch) {
+            Atari8Pokey *chip=&player.core.pokey[ch];
+            CHECK(atari8_pokey_write(chip,15,0));
+            atari8_pokey_step(chip,64);
+            CHECK(atari8_pokey_write(chip,15,3));
+        }
+        for (size_t i=0;i<512;++i) {
+            int16_t frame[2];
+            bool ready=false;
+            while (!ready) CHECK(atari8_rmt_player_cycle(&player,frame,&ready)==ATARI8_RMT_OK);
+            memcpy(reference+i*channels,frame,channels*sizeof(*frame));
+        }
+        size_t bytes=512u*channels*sizeof(*pcm);
+        CHECK(maktabasauti_decoder_read(decoder,pcm,512,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK &&
+              got==512 && !memcmp(reference,pcm,bytes));
+        if (!mode) memcpy(native,pcm,bytes);
+        else CHECK(memcmp(native,pcm,bytes));
+        CHECK(maktabasauti_decoder_seek(decoder,77,MAKTABASAUTI_SEEK_EXACT,&position)==MAKTABASAUTI_OK && position==77);
+        CHECK(maktabasauti_decoder_read(decoder,pcm,435,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK &&
+              got==435 && !memcmp(reference+77*channels,pcm,435u*channels*sizeof(*pcm)));
+        CHECK(maktabasauti_decoder_reset(decoder)==MAKTABASAUTI_OK);
+        CHECK(maktabasauti_decoder_read(decoder,pcm,512,MAKTABASAUTI_FORMAT_S16,&got)==MAKTABASAUTI_OK &&
+              got==512 && !memcmp(reference,pcm,bytes));
+        maktabasauti_decoder_close(decoder);
+    }
+}
+
 static void write_timing_test(const maktabasauti_registry_t *registry, bool stereo)
 {
     uint8_t data[128]; int16_t normal[4096], timed[4096], repeated[4096];
@@ -1295,6 +1347,7 @@ int main(int argc, char **argv)
     partial_discovery_test(registry);
     explicit_duration_test(registry);
     control_loop_option_test(registry);
+    for (unsigned i=0;i<4;++i) pokey_init_test(registry,(i&1)!=0,(i&2)!=0);
     write_timing_test(registry,false); write_timing_test(registry,true);
     high_track(registry,false); high_track(registry,true);
     unaligned_jump(registry);

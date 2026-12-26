@@ -119,14 +119,38 @@ Atari8RmtResult atari8_rmt_player_set_tuning(Atari8RmtPlayer *player,
     return ATARI8_RMT_OK;
 }
 
+static const uint8_t *write_schedule(const Atari8RmtPlayer *player,unsigned *count)
+{
+    /* Completed-cycle offsets observed at original ASAP register
+     * dispatch, relative to playback open. CPU bus writes commit
+     * after their tick; native writes precede the next core tick.
+     * These reference-driver offsets do not establish chip startup
+     * phase or physical timing for every driver/profile. */
+    static const uint8_t mono_cycles[]={38,42,54,58,70,74,86,90,94};
+    static const uint8_t stereo_cycles[]={38,42,54,58,70,74,86,90,102,106,127,131,143,147,159,163,169,173};
+    /* Original v0 uses absolute loads of AUDCTL variables where
+     * the v1 driver uses immediate operands. These add two cycles
+     * before all writes and two more before stereo AUDCTL. */
+    static const uint8_t legacy_mono_cycles[]={40,44,56,60,72,76,88,92,96};
+    static const uint8_t legacy_stereo_cycles[]={40,44,56,60,72,76,88,92,104,108,129,133,145,149,161,165,173,177};
+    bool stereo=player->song.info.channels==8u;
+    *count=stereo ? 18u : 9u;
+    if (player->song.info.version==0u)
+        return stereo ? legacy_stereo_cycles : legacy_mono_cycles;
+    return stereo ? stereo_cycles : mono_cycles;
+}
+
 Atari8RmtResult atari8_rmt_player_set_timed_writes(Atari8RmtPlayer *player, bool enabled)
 {
     if (!player || !player->interval_cycles || player->frames || player->remaining_cycles || player->register_only)
         return ATARI8_RMT_BAD_FORMAT;
     /* Each scheduled store must occur before the next player call replaces
      * the pending register set. */
-    if (enabled && player->interval_base<=(player->song.info.channels==8u ? 173u : 94u))
-        return ATARI8_RMT_UNSUPPORTED;
+    if (enabled) {
+        unsigned count;
+        const uint8_t *cycles=write_schedule(player,&count);
+        if (player->interval_base<=cycles[count-1u]) return ATARI8_RMT_UNSUPPORTED;
+    }
     player->timed_writes=enabled;
     return ATARI8_RMT_OK;
 }
@@ -506,39 +530,27 @@ static Atari8RmtResult player_cycle(Atari8RmtPlayer *player, bool batch,
             Atari8RmtResult r=tick(player);
             if (r!=ATARI8_RMT_OK) return r;
         }
+        uint32_t run=player->remaining_cycles;
         if (player->timed_writes) {
-            /* Completed-cycle offsets observed at original ASAP register
-             * dispatch, relative to playback open. CPU bus writes commit
-             * after their tick; native writes precede the next core tick.
-             * These reference-driver offsets do not establish chip startup
-             * phase or physical timing for every driver/profile. */
-            static const uint8_t mono_cycles[]={38,42,54,58,70,74,86,90,94};
-            static const uint8_t stereo_cycles[]={38,42,54,58,70,74,86,90,102,106,127,131,143,147,159,163,169,173};
-            /* Original v0 uses absolute loads of AUDCTL variables where
-             * the v1 driver uses immediate operands. These add two cycles
-             * before all writes and two more before stereo AUDCTL. */
-            static const uint8_t legacy_mono_cycles[]={40,44,56,60,72,76,88,92,96};
-            static const uint8_t legacy_stereo_cycles[]={40,44,56,60,72,76,88,92,104,108,129,133,145,149,161,165,173,177};
             static const uint8_t stereo_registers[]={9,0,10,1,11,2,12,3,13,4,14,5,15,6,16,7,17,8};
-            bool stereo=player->song.info.channels==8u;
-            unsigned count=stereo ? 18u : 9u;
+            unsigned count;
+            const uint8_t *cycles=write_schedule(player,&count);
             unsigned i=player->pending_index;
             uint32_t elapsed=player->interval_cycles-player->remaining_cycles;
-            const uint8_t *cycles=player->song.info.version==0u ?
-                (stereo ? legacy_stereo_cycles : legacy_mono_cycles) :
-                (stereo ? stereo_cycles : mono_cycles);
             if (i<count && elapsed==cycles[i]) {
-                unsigned reg=stereo ? stereo_registers[i] : i;
+                unsigned reg=player->song.info.channels==8u ? stereo_registers[i] : i;
                 uint16_t addr=(uint16_t)(0xd200u+(reg/9u)*16u+reg%9u);
                 if (!atari8_core_write(&player->core,addr,player->pending_registers[reg]))
                     return ATARI8_RMT_UNSUPPORTED;
-                ++player->pending_index;
+                player->pending_index=++i;
             }
+            /* Commit a due store before sampling. The next store belongs
+             * to the following run even if a PCM frame ends on its edge. */
+            if (i<count) run=cycles[i]-elapsed;
         }
-        else if (batch) {
-            /* Registers stay put to the end of the interval. */
+        if (batch) {
             player->remaining_cycles-=atari8_core_pcm_run(&player->core,&player->pcm,
-                player->remaining_cycles,1.0,frame,&ready);
+                run,1.0,frame,&ready);
             if (ready) ++player->frames;
             *ready_out=ready;
             return ATARI8_RMT_OK;

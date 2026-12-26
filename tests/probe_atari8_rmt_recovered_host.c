@@ -19,15 +19,18 @@ static void save_pcm(const char *directory,int song,const int16_t *pcm,size_t sa
     if(samples)CHECK(fwrite(pcm,sizeof *pcm,samples,file)==samples);
     CHECK(!fclose(file));
 }
+static bool skctl_init;
+
 static maktabasauti_decoder_t *open_song(const maktabasauti_registry_t *registry,
     const uint8_t *data,size_t size,const char *selection,const char *line,
     const char *policy,const char *duration)
 {
-    const maktabasauti_option_t options[]={{"sample_rate","8000"},{"rmt.duration_ms",duration},
-        {"rmt.subsong",selection},{"rmt.subsong.lines",policy}};
-    maktabasauti_option_t explicit_options[]={{"sample_rate","8000"},{"rmt.duration_ms",duration},{"rmt.start_line",line}};
+    maktabasauti_option_t options[5]={{"sample_rate","8000"},{"rmt.duration_ms",duration},
+        {line?"rmt.start_line":"rmt.subsong",line?line:selection}};
     maktabasauti_open_params_t p={0};p.struct_size=sizeof p;p.abi_version=MAKTABASAUTI_ABI_VERSION;
-    p.registry=registry;p.codec="atari-rmt-experimental";p.options=line?explicit_options:options;p.option_count=line||!policy?3u:4u;
+    p.registry=registry;p.codec="atari-rmt-experimental";p.options=options;p.option_count=3;
+    if(!line&&policy)options[p.option_count++]=(maktabasauti_option_t){"rmt.subsong.lines",policy};
+    if(skctl_init)options[p.option_count++]=(maktabasauti_option_t){"rmt.pokey_init","skctl64"};
     CHECK(maktabasauti_io_from_memory(data,size,NULL,&p.io)==MAKTABASAUTI_OK);
     maktabasauti_decoder_t *d=NULL;CHECK(maktabasauti_decoder_open(&p,&d)==MAKTABASAUTI_OK);return d;
 }
@@ -35,6 +38,8 @@ int main(int argc,char **argv)
 {
     const char *pcm_directory=NULL;
     if(argc>3&&!strcmp(argv[1],"--pcm-output")){pcm_directory=argv[2];argv+=2;argc-=2;}
+    skctl_init=argc>1&&!strcmp(argv[1],"--skctl-init");
+    if(skctl_init){puts("RMT SDK startup: SKCTL Init64");++argv;--argc;}
     bool prefix=argc>1&&!strcmp(argv[1],"--prefix");if(prefix){++argv;--argc;}
     bool list=argc>1&&!strcmp(argv[1],"--list");if(list){++argv;--argc;}
     bool per_entry=argc>1&&!strcmp(argv[1],"--per-entry-duration");if(per_entry){++argv;--argc;}

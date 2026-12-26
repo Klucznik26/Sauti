@@ -1369,6 +1369,13 @@ are instruction-entry timestamps, not bus-write times; indexed stores are
 omitted, and four frames from a few local fixtures do not establish a
 universal driver schedule. The diagnostic changes no playback behavior.
 
+The experimental SDK option `rmt.pokey_init=skctl64` holds SKCTL at
+zero for 64 master clocks on each active chip, then writes 3. This happens
+before the first player call and does not consume PCM frames. Seek and
+reset preserve this selection. The default `native` keeps the original
+startup phase. The controlled start supports repeatable chip comparisons
+and does not imply that every original driver uses that reset sequence.
+
 The RMT player can schedule those observed mono/stereo stores instead of
 applying them simultaneously.
 `tests/compare_atari8_rmt_pcm.py ... --timed-writes` selects this mode in

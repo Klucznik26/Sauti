@@ -25,7 +25,7 @@ typedef struct {
     uint32_t rate, loops, start_line, subsong, fastplay,seek_seconds,duration_ms;
     bool explicit_seek_limit, explicit_duration, reported_limit;
     bool ntsc, explicit_clock, infinite, explicit_loops, explicit_rmt_loops, text_latin1, text_atascii;
-    bool explicit_start_line, explicit_subsong, timed_writes, control_loop,auto_song_lines,legacy_song_lines;
+    bool explicit_start_line, explicit_subsong, timed_writes, skctl_init, control_loop,auto_song_lines,legacy_song_lines;
     uint8_t song_lines[256];
     size_t song_count;
     Atari8RmtTuning tuning;
@@ -169,6 +169,9 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     s=host->option(host->user,"rmt.clock");
     if (s && !word_equal(s,"pal") && !word_equal(s,"ntsc")) return false;
     if (s) { out->ntsc=word_equal(s,"ntsc"); out->explicit_clock=true; }
+    s=host->option(host->user,"rmt.pokey_init");
+    if (s && !word_equal(s,"native") && !word_equal(s,"skctl64")) return false;
+    out->skctl_init=s && word_equal(s,"skctl64");
     s=host->option(host->user,"rmt.write_timing");
     if (s && !word_equal(s,"simultaneous") && !word_equal(s,"staggered")) return false;
     if (s) out->timed_writes=word_equal(s,"staggered");
@@ -474,6 +477,10 @@ static maktabasauti_result_t open_image(const maktabasauti_host_t *host,
     atari8_rmt_stream_set_seek_limit(codec->stream,codec->seek_limit);
     if (config.fastplay) {
         result=atari8_rmt_stream_set_fastplay(codec->stream,(uint16_t)config.fastplay);
+        if (result!=ATARI8_RMT_OK) { atari8_rmt_stream_close(codec->stream); host->free(host->user,codec); return map_result(result); }
+    }
+    if (config.skctl_init) {
+        result=atari8_rmt_stream_set_skctl_init(codec->stream,true);
         if (result!=ATARI8_RMT_OK) { atari8_rmt_stream_close(codec->stream); host->free(host->user,codec); return map_result(result); }
     }
     if (config.timed_writes) {

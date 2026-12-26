@@ -1139,20 +1139,37 @@ static void fractional_timing(bool ntsc, unsigned speed)
     }
 }
 
-static void single_cycle_playback(bool ntsc, bool timed)
+static void single_cycle_playback(bool ntsc, bool timed, bool stereo, bool legacy, uint32_t rate, bool fast)
 {
     uint8_t data[128];
-    size_t size=fixture(data,true);
+    size_t size=fixture(data,stereo);
+    if (legacy) {
+        uint8_t *m=data+6;
+        memmove(m+0x24,m+0x21,size-6u-0x21u);
+        memset(m+0x14,0,16);
+        m[0x1c]=8; m[7]=0; m[14]=0x2e; m[0x12]=0x2a;
+        m[stereo ? 0x38 : 0x34]=0x2e;
+        data[4]+=3; size+=3;
+    }
+    if (!fast && (legacy || !stereo)) data[12]=7; /* fractional clock remainders */
     Atari8RmtPlayer a,b;
     int16_t expected[2],actual[2];
     bool ready=false;
-    CHECK(atari8_rmt_player_open(&a,data,size,0,48000,ntsc)==ATARI8_RMT_OK);
-    if (timed) CHECK(atari8_rmt_player_set_timed_writes(&a,true)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_open(&a,data,size,0,rate,ntsc)==ATARI8_RMT_OK);
+    if (fast) CHECK(atari8_rmt_player_set_fastplay(&a,stereo ? 2 : 1)==ATARI8_RMT_OK);
+    if (timed) {
+        uint32_t saved=a.interval_base;
+        a.interval_base=legacy ? (stereo ? 177u : 96u) : (stereo ? 173u : 94u);
+        CHECK(atari8_rmt_player_set_timed_writes(&a,true)==ATARI8_RMT_UNSUPPORTED);
+        ++a.interval_base;
+        CHECK(atari8_rmt_player_set_timed_writes(&a,true)==ATARI8_RMT_OK);
+        a.interval_base=saved;
+    }
     b=a;
     CHECK(atari8_rmt_player_cycle(&b,actual,&ready)==ATARI8_RMT_OK && !ready);
     CHECK(atari8_rmt_player_set_tuning(&b,NULL)==ATARI8_RMT_BAD_FORMAT);
     b=a;
-    for (unsigned i=0;i<2000u;++i) {
+    for (unsigned i=0;i<(fast ? 128u : 2000u);++i) {
         CHECK(atari8_rmt_player_next(&a,expected)==ATARI8_RMT_OK);
         ready=false;
         while (!ready) CHECK(atari8_rmt_player_cycle(&b,actual,&ready)==ATARI8_RMT_OK);
@@ -1191,8 +1208,13 @@ int main(int argc, char **argv)
     control_cycle(false,false,false); control_cycle(true,false,false);
     control_cycle(false,true,false); control_cycle(true,true,false);
     control_cycle(false,false,true); control_cycle(true,true,true);
-    single_cycle_playback(false,false); single_cycle_playback(true,false);
-    single_cycle_playback(false,true); single_cycle_playback(true,true);
+    for (unsigned mode=0;mode<8;++mode) {
+        bool ntsc=(mode&1)!=0,stereo=(mode&2)!=0,legacy=(mode&4)!=0;
+        single_cycle_playback(ntsc,false,stereo,legacy,48000,false);
+        single_cycle_playback(ntsc,true,stereo,legacy,48000,false);
+        single_cycle_playback(ntsc,true,stereo,legacy,8000,true);
+        single_cycle_playback(ntsc,true,stereo,legacy,192000,true);
+    }
     stale_invalid_instrument_preserves_voice();
     early_end_note_test();
     stripped_v2_test(false); stripped_v2_test(true);

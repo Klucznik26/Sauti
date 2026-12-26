@@ -33,6 +33,9 @@ esac
 
 "$PYTHON" tests/test_atari8_rmt_full_duration_probe.py
 
+"$CC" $flags tests/test_rmt_reference_pcm.c src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/reference-pcm"
+"$out/reference-pcm"
+
 sh tests/run_atari8_pokey_clock_tests.sh
 
 "$CC" $flags tests/test_atari8_pcm.c src/decoders/retro/atari8/atari8_pcm.c \
@@ -205,7 +208,10 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
         src/decoders/retro/atari8/atari8_rmt_cycle.c src/decoders/retro/atari8/atari8_rmt_player.c \
         src/decoders/retro/atari8/atari8_rmt_stream.c src/decoders/retro/atari8/atari8_pokey.c \
         src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/rmt-pokey-reference"
+    "$PYTHON" tests/test_rmt_reference_versions.py "$out/rmt-pokey-reference"
     for module in mono stereo; do
+        "$out/rmt-pokey-reference" "$out/$module.rmt" 50000 --skctl-init --strict --pcm
+        "$out/rmt-pokey-reference" "$out/$module.rmt" 50000 --skctl-init --strict --pcm --timed-writes
         "$out/rmt-pokey-reference" "$out/$module.rmt" 50000 --align --strict
         "$out/rmt-pokey-reference" "$out/$module.rmt" 50000 --align --timed-writes --strict
     done

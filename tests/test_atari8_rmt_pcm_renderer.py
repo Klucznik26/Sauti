@@ -20,14 +20,15 @@ def main():
             # pass on equal PCM despite the two different pattern notes.
             data[6 + 0x24] = data[6 + 0x27] = 0x0a
             module.write_bytes(data)
-            def render(label, *options, success=True):
+            def render(label, *options, success=True, length="1"):
                 output = root / f'{channels}-{label}.raw'
-                result = subprocess.run([str(renderer), str(module), str(output), '1', *options],
+                result = subprocess.run([str(renderer), str(module), str(output), length, *options],
                                         capture_output=True)
                 if success:
                     assert result.returncode == 0, result.stderr
                     pcm = output.read_bytes()
-                    assert len(pcm) == 48000 * (channels // 4) * 2
+                    frames = int(length[9:]) if length.startswith("--frames=") else 48000
+                    assert len(pcm) == frames * (channels // 4) * 2
                     return pcm, result.stderr
                 assert result.returncode != 0, options
                 assert not output.exists(), options
@@ -41,6 +42,15 @@ def main():
             for index, value in enumerate(('2', '256', '-1', '', '1x', '999999999999999999999999')):
                 render(f'invalid-{index}', f'--subsong={value}', success=False)
             render('duplicate', '--subsong=0', '--subsong=1', success=False)
+            for index, value in enumerate(('', '0', '-1', '28800001', '101x', '999999999999999999999')):
+                render(f'bad-count-{index}', length='--frames='+value, success=False)
+            render('duplicate-cycle', '--single-cycle', '--single-cycle', success=False)
+            for i, options in enumerate(((), ('--timed-writes',))):
+                batch, _ = render(f'batch-{i}', *options, length='--frames=2051')
+                scalar, _ = render(f'scalar-{i}', *options, '--single-cycle', length='--frames=2051')
+                assert batch == scalar
+                if not options:
+                    assert default.startswith(batch)
             trace = root / 'observed-init.tsv'
             trace.write_text('W\t0\t0\t4\tD20F\t00\n'
                              'W\t0\t0\t68\tD20F\t03\nB\t114\t0\t156\n')
