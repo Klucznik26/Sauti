@@ -354,6 +354,12 @@ uint64_t atari8_rmt_stream_last_seek_replayed(const Atari8RmtStream *stream)
 
 Atari8RmtResult atari8_rmt_stream_seek(Atari8RmtStream *stream, uint64_t position)
 {
+    return atari8_rmt_stream_seek_interruptible(stream,position,NULL,NULL);
+}
+
+Atari8RmtResult atari8_rmt_stream_seek_interruptible(Atari8RmtStream *stream,
+    uint64_t position, int (*cancel)(void *), void *user)
+{
     Atari8RmtPlayer next;
     Atari8RmtResult result;
     int16_t frame[2];
@@ -390,6 +396,8 @@ Atari8RmtResult atari8_rmt_stream_seek(Atari8RmtStream *stream, uint64_t positio
     spacing=(uint64_t)stream->rate*RMT_CHECKPOINT_SECONDS;
     until_checkpoint=spacing-next.frames%spacing;
     while (next.frames<position) {
+        if (cancel && !((next.frames-start)%1024u) && cancel(user))
+            return ATARI8_RMT_LIMIT;
         result=atari8_rmt_player_next(&next,frame);
         if (result!=ATARI8_RMT_OK) return result;
         if (!--until_checkpoint) {

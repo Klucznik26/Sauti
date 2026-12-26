@@ -3,6 +3,7 @@
  * remain limited by the internal RMT player. */
 #include "maktabasauti/maktabasauti_codec.h"
 #include "atari8_rmt_stream.h"
+#include "atari8_rmt_transport.h"
 #include "atari8_sap_time.h"
 #include <stdio.h>
 #include <string.h>
@@ -622,8 +623,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_read(void *state, void *dst,
     return MAKTABASAUTI_OK;
 }
 
-static maktabasauti_result_t MAKTABASAUTI_CALL rmt_seek(void *state,
-    uint64_t frame, uint32_t flags, uint64_t *actual)
+static maktabasauti_result_t seek_impl(void *state, uint64_t frame, uint32_t flags,
+    uint64_t *actual, int (*cancel)(void *), void *user)
 {
     RmtCodec *codec=state;
     uint64_t length;
@@ -635,7 +636,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_seek(void *state,
     /* The host keeps OUT_OF_RANGE non-sticky; a policy rejection must not
      * poison an otherwise healthy stream or overwrite its terminal error. */
     if (frame>codec->seek_limit) return MAKTABASAUTI_E_OUT_OF_RANGE;
-    result=atari8_rmt_stream_seek(codec->stream,frame);
+    result=atari8_rmt_stream_seek_interruptible(codec->stream,frame,cancel,user);
+    if (cancel && result==ATARI8_RMT_LIMIT) return MAKTABASAUTI_E_OUT_OF_RANGE;
     /* Stream seek is transactional: a failed replay leaves the old player
      * usable, including any terminal status already associated with it. */
     if (result!=ATARI8_RMT_OK) {
@@ -645,6 +647,19 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_seek(void *state,
     codec->terminal=MAKTABASAUTI_OK; codec->error=NULL; *actual=frame;
     return MAKTABASAUTI_OK;
 }
+static maktabasauti_result_t MAKTABASAUTI_CALL rmt_seek(void *state,
+    uint64_t frame, uint32_t flags, uint64_t *actual)
+{
+    return seek_impl(state,frame,flags,actual,NULL,NULL);
+}
+
+int atari8_rmt_codec_seek_interruptible(void *state, uint64_t frame,
+    int (*cancel)(void *), void *user)
+{
+    uint64_t actual;
+    return seek_impl(state,frame,MAKTABASAUTI_SEEK_EXACT,&actual,cancel,user)==MAKTABASAUTI_OK;
+}
+
 static maktabasauti_result_t MAKTABASAUTI_CALL rmt_reset(void *state)
 {
     uint64_t actual;

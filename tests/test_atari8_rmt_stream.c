@@ -469,6 +469,38 @@ static void fastplay_checkpoint_test(void)
     atari8_rmt_stream_close(a); atari8_rmt_stream_close(b);
 }
 
+static int cancel_replay(void *opaque)
+{
+    unsigned *polls=opaque;
+    return --*polls==0;
+}
+
+static void interrupted_seek(bool stereo, bool ntsc, bool timed)
+{
+    uint8_t data[128]; size_t size=fixture(data,stereo),got;
+    int16_t actual[32][2],expected[32][2];
+    Atari8RmtStream *a=NULL,*b=NULL;
+    CHECK(atari8_rmt_stream_open(&a,data,size,0,8000,ntsc)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_open(&b,data,size,0,8000,ntsc)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_timed_writes(a,timed)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_set_timed_writes(b,timed)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_seek(a,5000)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_seek(b,5000)==ATARI8_RMT_OK);
+    for (unsigned i=0;i<2;++i) {
+        unsigned polls=3;
+        CHECK(atari8_rmt_stream_seek_interruptible(a,i?4000:10000,cancel_replay,&polls)==ATARI8_RMT_LIMIT);
+        CHECK(!polls && atari8_rmt_stream_tell(a)==5000+32*i && atari8_rmt_stream_last_seek_replayed(a)==5000);
+        CHECK(atari8_rmt_stream_read(a,actual,32,&got)==ATARI8_RMT_OK && got==32);
+        CHECK(atari8_rmt_stream_read(b,expected,32,&got)==ATARI8_RMT_OK && got==32 && !memcmp(actual,expected,sizeof actual));
+    }
+    unsigned polls=3;
+    CHECK(atari8_rmt_stream_seek_interruptible(a,6000,cancel_replay,&polls)==ATARI8_RMT_OK);
+    CHECK(polls==2 && atari8_rmt_stream_seek(b,6000)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_stream_read(a,actual,32,&got)==ATARI8_RMT_OK && got==32);
+    CHECK(atari8_rmt_stream_read(b,expected,32,&got)==ATARI8_RMT_OK && got==32 && !memcmp(actual,expected,sizeof actual));
+    atari8_rmt_stream_close(a); atari8_rmt_stream_close(b);
+}
+
 static void seek_limit_test(void)
 {
     uint8_t data[128]; size_t size=fixture(data,false),got;
@@ -518,7 +550,10 @@ static void reset_before_first_pcm(bool stereo,bool ntsc,bool timed)
 int main(void)
 {
     for (unsigned s=0;s<2;++s) for (unsigned n=0;n<2;++n) for (unsigned t=0;t<2;++t)
+    {
         reset_before_first_pcm(s!=0,n!=0,t!=0);
+        interrupted_seek(s!=0,n!=0,t!=0);
+    }
     seek_limit_test();
     exercise(false); exercise(true); wrapped_track_seek(false); wrapped_track_seek(true);
     declared_duration_test(); tempo_cycle_duration(); failures();

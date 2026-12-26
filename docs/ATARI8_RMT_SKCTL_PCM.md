@@ -104,6 +104,15 @@ między wyborem automatycznym, indeksem i jawnym numerem linii.
 Przeszły też reset, przewinięcia w obu kierunkach, odrzucenie pozycji
 za końcem i EOF. Ten drugi test sprawdza spójność wariantów SDK.
 
+W dodatkowym przebiegu z `--pcm --sdk` przy 48 kHz na kodzie
+`cd0c6207` publiczny dekoder odtworzył wszystkie 60 061 056 ramek
+S16 identycznie z Sauti wykonującym pojedyncze zegary. Dla każdej
+z 22 prób odczyty po 257 ramek zakończyły się EOF. Zgodne były
+także ponowne odczyty po skokach do jednej trzeciej i ostatniej
+ramki oraz po resecie. Czasy podano jawnie. Tabela wyżej podaje
+różnice względem niezależnej syntezy przy tych samych zapisach.
+Przebieg wykonano przed dodaniem przerywania przewijania w SDL.
+
 ## Zegary i wersje
 
 Porównanie dla v0, v1 oraz rdzenia v2 z metadanymi RMX1 obejmuje PAL

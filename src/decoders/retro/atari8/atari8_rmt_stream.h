@@ -67,6 +67,10 @@ Atari8RmtResult atari8_rmt_stream_set_duration(Atari8RmtStream *stream, uint32_t
  * Seeking to zero always rebuilds initial state, even after an error before
  * the first PCM frame. Configured tuning/timing/FASTPLAY are reapplied. */
 Atari8RmtResult atari8_rmt_stream_seek(Atari8RmtStream *stream, uint64_t position);
+/* A nonzero callback ends replay with LIMIT, preserving the old cursor.
+ * Called on the seeking thread every 1024 replay frames. Do not reenter. */
+Atari8RmtResult atari8_rmt_stream_seek_interruptible(Atari8RmtStream *stream,
+    uint64_t position, int (*cancel)(void *), void *user);
 /* Absolute seek target ceiling, independent of cached replay cost and song
  * length. Default UINT64_MAX preserves unrestricted seeking. Zero allows
  * reset only; normal playback remains unrestricted. A target past known

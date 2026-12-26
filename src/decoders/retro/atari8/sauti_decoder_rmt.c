@@ -1,6 +1,7 @@
 /* Player adapter for the existing MaktabaSauti RMT codec. The descriptor
  * owns subsong selection, duration policy, POKEY synthesis and checkpoints. */
 #include "sauti_decoder_rmt.h"
+#include "atari8_rmt_transport.h"
 #include "maktabasauti/maktabasauti_codec.h"
 #include <stdlib.h>
 #include <stdio.h>
@@ -123,6 +124,12 @@ static size_t read_frames(void *state,float *out,size_t count) {
         if (r!=MAKTABASAUTI_OK) break;
     }
     return total;
+}
+int sauti_rmt_seek_interruptible(SautiDecoder *decoder,uint64_t frame,
+                                 int (*cancel)(void *),void *user) {
+    if (!decoder || decoder->ops!=&sauti_decoder_rmt_ops || !decoder->state) return 0;
+    RmtPlayer *player=decoder->state;
+    return atari8_rmt_codec_seek_interruptible(player->state,frame,cancel,user);
 }
 static int seek_frame(void *state,uint64_t frame) {
     RmtPlayer *player=state;

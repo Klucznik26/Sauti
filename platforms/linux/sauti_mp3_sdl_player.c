@@ -42,8 +42,15 @@ struct SautiMp3SdlPlayer {
     SDL_Thread *seek_thread;
     SDL_atomic_t seek_busy;
     uint64_t seek_request;
-    int seek_pending;
+    int seek_pending,seek_stopping;
 };
+static int cancel_rmt_seek(void *userdata){
+    SautiMp3SdlPlayer *p=userdata;
+    SDL_LockMutex(p->seek_mutex);
+    int cancel=p->seek_pending || p->seek_stopping;
+    SDL_UnlockMutex(p->seek_mutex);
+    return cancel;
+}
 /* Rebuild AAC and RMT history off the SDL event thread.
  * The worker owns decoder state while seek_busy is set;
  * pump() never reads it concurrently. New slider positions coalesce
@@ -60,8 +67,15 @@ static int decoder_seek_worker(void *userdata){
         const uint64_t frame=p->seek_request;
         p->seek_pending=0;
         SDL_UnlockMutex(p->seek_mutex);
-        const int ok=sauti_legacy_decoder_seek(&p->decoder,frame);
+        const int ok=p->decoder.ops==&sauti_decoder_rmt_ops
+            ? sauti_rmt_seek_interruptible(&p->decoder,frame,cancel_rmt_seek,p)
+            : sauti_legacy_decoder_seek(&p->decoder,frame);
         SDL_LockMutex(p->seek_mutex);
+        if(p->seek_stopping){
+            SDL_AtomicSet(&p->seek_busy,0);
+            SDL_UnlockMutex(p->seek_mutex);
+            return 0;
+        }
         if(p->seek_pending){
             /* Slider was moved again while this seek was running.
              * Keep the old audio queued until the final target is ready. */
@@ -91,11 +105,13 @@ static void decoder_seek_join(SautiMp3SdlPlayer *p){
      * and the incoming compressed-data buffer. */
     SDL_LockMutex(p->seek_mutex);
     p->seek_pending=0;
+    p->seek_stopping=1;
     SDL_UnlockMutex(p->seek_mutex);
     if(p->seek_thread){
         SDL_WaitThread(p->seek_thread,NULL);
         p->seek_thread=NULL;
     }
+    p->seek_stopping=0;
 }
 /* Optional unsigned PCM8 bank, supplied by the user, not bundled.
  * Filename scheme: SAUTI_YM2_BANK_DIR/<index>.raw (0..127).

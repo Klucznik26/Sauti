@@ -6,4 +6,7 @@ extern const SautiDecoderOps sauti_decoder_rmt_ops;
  * prepare opens a separate decoder borrowing the same immutable module. */
 unsigned sauti_rmt_subsongs(const SautiDecoder *decoder,unsigned *selected);
 int sauti_rmt_prepare(const SautiDecoder *decoder,unsigned index,SautiDecoder *out);
+/* Returns zero on cancellation or failure. Callback must not reenter. */
+int sauti_rmt_seek_interruptible(SautiDecoder *decoder,uint64_t frame,
+                                 int (*cancel)(void *),void *user);
 #endif

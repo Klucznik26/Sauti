@@ -12,6 +12,26 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Przerywanie przewijania w SDL (2026-12-26)
+
+Podczas odtwarzania historii RMT wątek SDL sprawdza przed pierwszą
+ramką i co 1024 ramki, czy użytkownik wybrał nowy cel, zatrzymał
+odtwarzanie, zmienił podutwór lub zamknął odtwarzacz. Przerwanie
+porzuca roboczą kopię stanu. Gotowe punkty kontrolne mogą pozostać
+w pamięci. Zwykłe wywołania seek w MaktabaSauti działają synchronicznie
+jak wcześniej. ABI publicznego dekodera nie zmienia się.
+
+Test strumienia przerywa skoki w przód i wstecz po 2048 ramkach.
+Porównuje pozycję, licznik ostatniego przewinięcia i kolejne próbki
+z równoległym strumieniem. Powtarza porównanie po udanym skoku.
+Wszystkie osiem kombinacji RMT4/RMT8, PAL/NTSC i obu harmonogramów
+przeszło w C i z NASM przy włączonych ASan, UBSan i LeakSanitizerze.
+Test SDL obejmuje również dokładne przejście do końca przy 36 ms
+(1728 ramek przy 48 kHz), serię 32 skoków i powrót do odtwarzania
+po zatrzymaniu. W teście RMT8 NTSC żądanie skoku do 539. sekundy
+przerwano przez zmianę celu, stop, zmianę podutworu i zamknięcie.
+Każdą operację sprawdzono z limitem pięciu sekund na urządzeniu SDL dummy.
+
 ## Cyfrowy POKEY i filtr PCM po inicjalizacji SKCTL (2026-12-26)
 
 [Metoda i wyniki pomiarów](ATARI8_RMT_SKCTL_PCM.md) obejmują 11 wejść

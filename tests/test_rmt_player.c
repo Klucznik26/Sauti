@@ -27,6 +27,11 @@ static void conversion(void) {
     }
 }
 
+static int cancel_third_poll(void *user) {
+    unsigned *calls=user;
+    return ++*calls==3;
+}
+
 static void module(bool stereo) {
     uint8_t bytes[64];
     size_t size=fixture(bytes,stereo);
@@ -46,6 +51,9 @@ static void module(bool stereo) {
     assert(atari8_rmt_stream_length(stream,&frames) && frames==d.info.total_frames && frames>513);
     int16_t raw[513][2];
     float pcm[1026];
+    unsigned calls=0;
+    assert(!sauti_rmt_seek_interruptible(&d,frames,cancel_third_poll,&calls));
+    assert(calls==3); /* The full comparison below must still begin at frame zero. */
     int audible=0,distinct=0;
     for (unsigned pass=0;pass<2;pass++) {
         uint64_t pos=pass?frames/2:0;
@@ -84,6 +92,7 @@ static void module(bool stereo) {
     sauti_mp3_sdl_play(p);
     sauti_mp3_sdl_pause(p);
     assert(sauti_mp3_sdl_paused(p));
+    for (unsigned i=0;i<32;++i) sauti_mp3_sdl_seek(p,seconds*(32-i)/32);
     sauti_mp3_sdl_seek(p,seconds/2);
     assert(fabs(sauti_mp3_sdl_position(p)-seconds/2)<0.00005);
     sauti_mp3_sdl_play(p);
@@ -208,9 +217,58 @@ static void v2_transport(bool stereo,bool ntsc)
         assert(sauti_mp3_sdl_position(p)==duration);
         sauti_mp3_sdl_stop(p);
         assert(!sauti_mp3_sdl_position(p));
+        /* Stop/join must allow the next request on the same player. */
+        sauti_mp3_sdl_seek(p,0.01);
+        sauti_mp3_sdl_play(p);
+        Uint32 start=SDL_GetTicks();
+        while (sauti_mp3_sdl_playing(p) && SDL_GetTicks()-start<5000) {
+            sauti_mp3_sdl_pump(p);
+            SDL_Delay(2);
+        }
+        assert(!sauti_mp3_sdl_playing(p) && sauti_mp3_sdl_position(p)==duration);
     }
     sauti_mp3_sdl_destroy(p);
     printf("PASS RMT%u v2 %s: DEFSONG, TIME and exact EOF seek\n",stereo?8:4,ntsc?"NTSC":"PAL");
+}
+
+static void long_seek(void) {
+    uint8_t bytes[512];
+    size_t size=rmt_v2_song_fixture(bytes,8,1,1);
+    size_t pos=0;
+    while (pos+8<=size && memcmp(bytes+pos,"0:00.223",8)) ++pos;
+    assert(pos+8<=size);
+    memcpy(bytes+pos,"9:00.000",8);
+    char path[]="/tmp/sauti-rmt-long-XXXXXX";
+    int fd=mkstemp(path);
+    assert(fd>=0);
+    FILE *f=fdopen(fd,"wb");
+    assert(f && fwrite(bytes,1,size,f)==size && fclose(f)==0);
+    SautiMp3SdlPlayer *p=sauti_mp3_sdl_open(path);
+    assert(unlink(path)==0 && p && sauti_mp3_sdl_duration(p)==540.0);
+    for (unsigned action=0;action<4;++action) {
+        sauti_mp3_sdl_seek(p,539.0);
+        SDL_Delay(30);
+        Uint32 start=SDL_GetTicks();
+        if (action==0) {
+            sauti_mp3_sdl_seek(p,0.01);
+            sauti_mp3_sdl_play(p);
+            while (sauti_mp3_sdl_position(p)<=0.01 && SDL_GetTicks()-start<5000) {
+                sauti_mp3_sdl_pump(p);
+                SDL_Delay(2);
+            }
+            assert(sauti_mp3_sdl_position(p)>0.01 && sauti_mp3_sdl_position(p)<6.0);
+            sauti_mp3_sdl_stop(p);
+        } else if (action==1) {
+            sauti_mp3_sdl_stop(p);
+            assert(!sauti_mp3_sdl_position(p));
+        } else if (action==2) {
+            assert(sauti_mp3_sdl_select_subsong(p,0));
+            assert(sauti_mp3_sdl_duration(p)==0.037 && !sauti_mp3_sdl_position(p));
+            assert(sauti_mp3_sdl_select_subsong(p,2));
+        } else sauti_mp3_sdl_destroy(p);
+        assert(SDL_GetTicks()-start<5000);
+    }
+    puts("PASS RMT8 NTSC 539s pending seek: replace, stop, switch and destroy");
 }
 
 int main(void) {
@@ -221,6 +279,7 @@ int main(void) {
     subsongs(false);
     subsongs(true);
     for (unsigned i=0;i<4;++i) v2_transport((i&1)!=0,(i&2)!=0);
+    long_seek();
     SDL_AudioQuit();
     return 0;
 }
