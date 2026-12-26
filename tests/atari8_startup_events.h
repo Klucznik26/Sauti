@@ -10,6 +10,25 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Diagnostic approximation of the first chip's mono INIT. These are
+ * instruction-entry estimates. The bus API requires full POKEY addresses. */
+static inline bool atari8_approximate_mono_init(Atari8Core *core)
+{
+    Atari8Core next=*core;
+    atari8_core_step(&next,3230);
+    if (!atari8_core_write(&next,0xd208,0)) return false;
+    atari8_core_step(&next,6);
+    if (!atari8_core_write(&next,0xd20f,3)) return false;
+    atari8_core_step(&next,7);
+    for (int reg=8;reg>=0;--reg) {
+        if (!atari8_core_write(&next,(uint16_t)(0xd200+reg),0)) return false;
+        if (reg) atari8_core_step(&next,10);
+    }
+    atari8_core_step(&next,35568-3323);
+    *core=next;
+    return true;
+}
+
 static bool atari8_startup_number(const char *text, int base,
                                    unsigned long long limit, unsigned long long *value)
 {

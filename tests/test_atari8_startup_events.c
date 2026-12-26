@@ -18,6 +18,27 @@ int main(void)
     for (unsigned ntsc=0; ntsc<2; ++ntsc) for (unsigned stereo=0; stereo<2; ++stereo) {
         Atari8Core actual, expected, before;
         atari8_core_reset(&actual, ntsc!=0, stereo!=0);
+        /* Never test zero writes on an already zeroed chip alone. Invalid
+         * low-byte addresses used to give the same PCM as a silent preroll. */
+        for (unsigned chip=0;chip<=stereo;++chip) {
+            uint16_t base=(uint16_t)(0xd200+chip*16);
+            for (unsigned reg=0;reg<=8;++reg)
+                assert(atari8_core_write(&actual,(uint16_t)(base+reg),(uint8_t)(reg+1)));
+            assert(atari8_core_write(&actual,(uint16_t)(base+15),0));
+        }
+        expected=before=actual;
+        assert(atari8_approximate_mono_init(&actual));
+        assert(replay(&expected,
+            "W 0 0 3230 D208 00\nW 0 0 3236 D20F 03\nW 0 0 3243 D208 00\n"
+            "W 0 0 3253 D207 00\nW 0 0 3263 D206 00\nW 0 0 3273 D205 00\n"
+            "W 0 0 3283 D204 00\nW 0 0 3293 D203 00\nW 0 0 3303 D202 00\n"
+            "W 0 0 3313 D201 00\nW 0 0 3323 D200 00\nB 35568 0 312\n",
+            &(unsigned){0},&(uint32_t){0}));
+        atari8_core_step(&before,35568);
+        assert(!memcmp(&actual,&expected,sizeof(actual)));
+        assert(memcmp(&actual,&before,sizeof(actual)));
+        ++cases;
+        atari8_core_reset(&actual, ntsc!=0, stereo!=0);
         expected = actual;
         unsigned writes=777;
         uint32_t clocks=888;

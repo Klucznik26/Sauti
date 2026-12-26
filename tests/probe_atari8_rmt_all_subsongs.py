@@ -64,6 +64,7 @@ def main():
     p.add_argument('--recover-discovery',action='store_true',help='use the opt-in complete-sequence recovery map; keep strict inspection separate')
     p.add_argument('--asap-entry-map',action='store_true',
                    help='also compare playback using checked ASAP INIT mappings; discovery failures still fail strict mode')
+    p.add_argument('--stepper',type=Path,help='sample every PLAY instead of every video frame')
     args=p.parse_args()
     if not args.corpus.is_dir() or not 1<=args.frames<=120000 or args.progress_every<0:
         p.error('corpus must exist and frames must be 1..120000')
@@ -120,6 +121,7 @@ def main():
                     starts=reference_entries(sap.read_bytes(),path.read_bytes(),count)
                 except ValueError as error:
                     if not listed.returncode: unknown+=1
+                    record.setdefault('status','reference-mapping-unsupported')
                     record.update(reference_mapping_status='unsupported',reference_mapping_diagnostic=str(error))
                     print(f'UNKNOWN {path.relative_to(args.corpus)}: {error}',flush=True)
                     continue
@@ -150,16 +152,25 @@ def main():
                     duration_ms=(int(minutes)*60+int(seconds))*1000+int(fraction.ljust(3,b'0') or b'0')
                     ntsc=bool(re.search(rb'(?m)^NTSC\r?$',header))
                     clock,lines=(1789773,262) if ntsc else (1773447,312)
+                    # Only the standalone stepper observes intermediate PLAY calls.
+                    fastplay=re.findall(rb'(?m)^FASTPLAY(?:[ \t]([^\r\n]*))?\r?$',header)
+                    if args.stepper and fastplay:
+                        if (len(fastplay)!=1 or not re.fullmatch(rb'[0-9]{1,5}',fastplay[0])
+                                or not 1<=int(fastplay[0])<=32767):
+                            raise ValueError(f'invalid FASTPLAY in reference for {path}')
+                        lines=int(fastplay[0])
+                    evidence.update(scanlines_per_row=lines,duration_ms=duration_ms)
                     divisor=114*lines*1000
                     frames=(duration_ms*clock+divisor-1)//divisor
                     frames=max(frames,1)
-                    if frames>44874:
+                    if frames>(120000 if args.stepper else 44874):
                         duration_unknown+=1
                         evidence.update(status='duration-exceeds-reference-limit',rows=frames)
-                        print(f'UNKNOWN {path.relative_to(args.corpus)} song={song}: {frames} frames exceeds ASAP trace limit',flush=True)
+                        print(f'UNKNOWN {path.relative_to(args.corpus)} song={song}: {frames} rows exceed trace limit',flush=True)
                         continue
                 command=[sys.executable,str(comparator),str(path),str(args.asapscan),str(args.registers),str(frames),
                          '--logical','--strict','--examples','1','--song',str(song),'--start-line',str(line)]
+                if args.stepper: command.extend(["--stepper",str(args.stepper.resolve())])
                 run=subprocess.run(command,capture_output=True,text=True)
                 entries+=1; sampled+=frames
                 evidence.update(status='pass' if run.returncode==0 else 'playback-failed',
@@ -180,6 +191,7 @@ def main():
                            [('asapscan',args.asapscan),('asapconv',converter),
                             ('registers',args.registers),('list_subsongs',args.list_subsongs),
                             ('comparator',comparator),('probe',Path(__file__))]},modules=records)
+        if args.stepper: report["tools"]["stepper"]=fingerprint(args.stepper)
         args.report_json.write_text(json.dumps(report,indent=2)+'\n')
     print(f'Checked {checked} modules, {entries} entries, {sampled} sampled rows; '
           f'{errors} playback failures, {mismatched} count differences, {unknown} unknown modules, {duration_unknown} unknown durations')

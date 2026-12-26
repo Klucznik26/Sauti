@@ -77,20 +77,8 @@ int main(int argc, char **argv)
         if (!replayed) { free(data); free(player); return 2; }
         fprintf(stderr,"Observed INIT replay: %u writes, %u clocks (diagnostic only)\n",count,clocks);
     }
-    /* Approximation of one observed ASAP mono initialization. These are
-     * instruction-entry estimates, not verified bus-cycle timestamps; this
-     * diagnostic does not run the original player or establish hardware state. */
-    if (init_trace) {
-        atari8_core_step(&player->core,3230);
-        atari8_core_write(&player->core,8,0);
-        atari8_core_step(&player->core,6);
-        atari8_core_write(&player->core,15,3);
-        atari8_core_step(&player->core,7);
-        for (int reg=8;reg>=0;--reg) {
-            atari8_core_write(&player->core,(uint16_t)reg,0);
-            if (reg) atari8_core_step(&player->core,10);
-        }
-        atari8_core_step(&player->core,35568-3323);
+    if (init_trace && !atari8_approximate_mono_init(&player->core)) {
+        free(data); free(player); return 2;
     }
     /* Advance silent initial POKEY state without advancing the PCM timeline.
      * This is a startup-phase diagnostic, not a playback default. */

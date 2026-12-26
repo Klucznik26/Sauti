@@ -17,8 +17,25 @@ zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów
 Przeglądarka plików rozpoznaje rozszerzenie `.rmt`. Odtwarzacz SDL korzysta
 z istniejącego dekodera MaktabaSauti dla RMT4 i RMT8. SDK wybiera domyślny
 podutwór i ustala czas trwania. Przy nieznanej długości adapter zwraca
-zero ramek w metadanych. Przewijanie działa w osobnym wątku. Interfejs
-graficzny nie udostępnia jeszcze listy podutworów.
+zero ramek w metadanych. Przewijanie działa w osobnym wątku. Jeśli SDK rozpoznało kilka
+podutworów, pasek tytułu pokazuje numer bieżącego podutworu i liczbę
+znanych pozycji. Klawisze Page Up i Page Down wybierają poprzedni lub
+następny podutwór z zawijaniem, o ile nie przypisano im innych akcji.
+Przy częściowym rozpoznaniu widoczny jest tylko znany zakres. Zmiana
+zachowuje stan odtwarzania, pauzy lub zatrzymania, zeruje pozycję i
+aktualizuje czas trwania. Nowy strumień powstaje przed zamknięciem
+poprzedniego, więc nieudany wybór nie kasuje kolejki audio.
+
+Test SDL sprawdza oba tryby RMT na dwuczęściowych modułach o różnych
+długościach podutworów. Porównuje cały PCM drugiego podutworu z odczytem
+od jawnie wskazanego wiersza. Osobny test na pięciu zewnętrznych plikach
+z sumami SHA-256 w `tests/rmt_v1_reported_cases.json` sprawdza po 24 576
+ramek przy 48 kHz na każdą z 11 pozycji. Pliki muzyczne dostarcza się
+lokalnie. Polecenie przyjmuje katalog tych pięciu plików.
+
+```sh
+make test-rmt-player-corpus RMT_REPORTED_DIR="$RMT_DIR"
+```
 
 Wersja x86-64 (SysV) czyta wiersze ścieżek w `sauti_rmt_row.asm`.
 Obsługuje nuty, głośność, pauzy, tempo, skoki i zawijanie na granicy
@@ -52,6 +69,111 @@ Aby powtórzyć porównanie rejestrów, zbuduj dwa warianty programu
 ```sh
 python3 tests/compare_rmt_row_corpus.py "$RMT_DIR" build/rmt-row/c build/rmt-row/asm --ticks 1000
 ```
+
+## Pełne czasy referencyjne na 1562 modułach (2026-12-26)
+
+Wariant NASM z odzyskiwaniem map i niezależnym sprawdzeniem wejść INIT
+porównał 1965 wejść z 1556 modułów przez pełne czasy podane przez ASAP.
+Wszystkie 9 893 959 porównanych wierszy rejestrów logicznych były zgodne.
+W 1555 modułach zgadzały się również liczba i mapa wejść. **Ścisły test
+zakończył się kodem 1**. Ograniczenia dotyczą siedmiu modułów.
+
+- Koza Fighter ma w Sauti jedno wejście. Drugie wejście ASAP wskazuje
+  obszar nazw. Jego 4000 wierszy sprawdzono z jawną linią 7 i wliczono
+  w powyższy pomiar odtwarzania. Automatyczna mapa Sauti pozostaje [0].
+- W UnMEC Outro i UnMEC Main wygenerowany kod INIT nakłada się na dane
+  modułu. Osobny przebieg bez opcji `--asap-entry-map` porównał obie
+  pozycje od linii 0 przez 14 726 wierszy bez różnic. Weryfikacja mapy
+  INIT pozostaje otwarta. Raport oznacza taki przypadek statusem
+  `reference-mapping-unsupported`.
+- ASAP odrzucił Enigma part 2, Time to Turn, Dimos Quest Ingame oraz
+  Crownland. Dla tych plików brakuje porównania pełnych czasów w tej próbie.
+
+Wynik dotyczy rejestrów. Do potwierdzenia wierności PCM wymagany jest
+osobny wzorzec. Polecenie dla narzędzi opisanych wyżej i lokalnego
+katalogu z programami asapscan oraz asapconv wygląda następująco.
+
+```sh
+python3 tests/probe_atari8_rmt_all_subsongs.py "$RMT_DIR" "$ASAP_DIR/asapscan" \
+  build/rmt-row/asm build/list_rmt_player_subsongs --full-duration \
+  --include-single --strict-discovery --recover-discovery --asap-entry-map \
+  --report-json build/rmt-row/all-songs.json
+```
+
+## Czas odtwarzacza, PCM i wywołania PLAY (2026-12-26)
+
+Odtwarzacz SDL włącza nową opcję SDK `rmt.reported_limit=on`.
+Domyślnie SDK zachowuje limit sekwencji. Dla odzyskanej mapy PAL v1
+przy standardowym zegarze i bez jawnego ustawienia pętli można skrócić
+pojedynczy przebieg do dodatniego raportowanego czasu bez flagi LOOP.
+Jawny czas odtwarzania ma pierwszeństwo. W Flatfish daje to 157,237 s
+zamiast wielogodzinnej sekwencji. To umowny koniec według raportu.
+Przed skróceniem Sauti sprawdza jeszcze 100 klatek PAL po tej granicy,
+po każdym PLAY, na obu układach POKEY. Niezerowa głośność dowolnego
+głosu, błąd lub przekroczenie limitu 120 000 wywołań analizy zachowuje
+pełny cykl. To kontrola ograniczonego okna. W Flatfish pierwsza ponowna
+aktywność po granicy wypada na wywołaniu 48 000 liczonym od zera,
+około 83 s po pozycji 31 360.
+
+`tests/probe_atari8_rmt_lengths.c --reported` po zbudowaniu z tymi samymi
+źródłami co program zrzutu rejestrów sprawdza wszystkie odzyskane wejścia
+podanych modułów PAL v1. Dla 1562 modułów oba warianty, NASM i C, zwróciły
+identyczne zestawienia 1977 wejść. Limit skrócił 656 przebiegów, zachował
+43 mimo krótszego raportu i pozostawił 1278 pozostałych bez zmian.
+Test SDK z ASan i UBSan obejmuje podtrzymywaną nutę, aktywność tylko
+drugiego układu, oba harmonogramy zapisów, odczyt do EOF, dokładny seek
+i pierwszeństwo jawnych ustawień czasu, pętli oraz zegara.
+
+Na pięciu plikach z manifestu porównano PCM 11 wejść z osobnym asapconv
+przy 48 kHz do krótszego z dwóch końców. Odczyt odtwarzacza do EOF
+i ponowny seek do ostatniego bloku przeszły. Na 30 030 528 wspólnych
+ramkach bez przesunięcia czasu korelacja próbek 13 kanałów wyniosła
+od −0,227 do 0,319. Kosinus mocy STFT powyżej 50 Hz wyniósł od 0,540
+do 0,994. Największa różnica długości to 26 978 ramek dla Perplexity,
+indeks 1. Wierność PCM pozostaje otwarta.
+
+Wariant przenośny z kontrolą głośności zwrócił dla wszystkich 11 wejść
+identyczne pliki S16LE jak wcześniejszy NASM z limitem czasu. Oba
+odczyty obejmują 30 057 600 ramek do końca wybranego przez odtwarzacz.
+
+Dodatkowa diagnostyka Flatfish obejmuje pierwsze 80 s obu kanałów.
+Poniższe wyniki dotyczą lewego kanału przy 48 kHz i niezmienionym
+punkcie startu PCM. Użyto funkcji `metrics` z `probe_rmt_player_pcm.py`
+i diagnostycznego renderera `render_atari8_rmt_pcm.c`.
+
+| Wariant | Korelacja próbek | Korelacja RMS 20 ms | Kosinus mocy STFT |
+| --- | ---: | ---: | ---: |
+| Domyślny | 0,0291 | 0,4662 | 0,5658 |
+| Zapis rozłożony w czasie | 0,3319 | 0,1196 | 0,8970 |
+| Jak wyżej z diagnostycznym zegarem 1 773 490 Hz | 0,3992 | 0,1195 | 0,8971 |
+| Zapis rozłożony i odtworzenie 22 zapisów INIT, 35 568 zegarów | −0,1473 | 0,1066 | 0,5220 |
+
+Lepszej zgodności widma po zmianie harmonogramu towarzyszy niższa
+korelacja RMS. Zostawiono domyślne ustawienia zegara i zapisów SDK.
+
+Porównanie asapscan sprawdza ostatni stan klatki wideo. Nowa opcja
+`--stepper` skryptu `probe_atari8_rmt_all_subsongs.py` używa FASTPLAY
+i porównuje każdy PLAY. W 11 wejściach zgodne były wszystkie 79 293
+wiersze. Pełny przebieg z opcją `--stepper build/rmt-row/reference-steps`
+dodaną do powyższego polecenia porównał 13 552 464 wywołania PLAY
+w 1965 wejściach z 1556 modułów. Dla 312, 156, 104 i 78 linii na PLAY
+sprawdzono odpowiednio 1618, 174, 50 i 123 wejścia. Najdłuższe miało
+60 144 wywołania. Wszystkie porównane wartości AUDF, AUDC i AUDCTL były
+zgodne. Ścisły test zwrócił kod 1 z powodu tych samych siedmiu wyjątków
+co test klatek wideo. Oba UnMEC porównane osobno bez mapy INIT przeszły
+14 726 wywołań. Zewnętrzny program testowy buduje się osobno od biblioteki.
+
+```sh
+make build/probe_rmt_player_subsongs
+python3 tests/probe_rmt_player_pcm.py "$RMT_DIR" build/probe_rmt_player_subsongs "$ASAP_DIR/asapconv" build/rmt-row/new-pcm
+cc -std=gnu99 -O2 -Dcpu_trace=0 '-Dtrace_cpu()=((void)0)' -I"$ASAP_DIR" tests/probe_rmt_reference_steps.c "$ASAP_DIR/asap-asapscan.c" -lm -o build/rmt-row/reference-steps
+```
+
+Skorygowano też przybliżony INIT w rendererze diagnostycznym. Zapisy
+na pełne adresy POKEY są teraz sprawdzane na niezerowym stanie.
+Próba 78 przypadków przeszła. Na trzech stereo i jednym mono z raportu
+[obserwowanego INIT](ATARI8_RMT_OBSERVED_INIT.md) ponowny pomiar po
+poprawce nadal daje taki sam PCM dla przybliżonego i obserwowanego INIT.
 
 ## Wcześniejszy plan Atari
 

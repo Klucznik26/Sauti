@@ -87,7 +87,7 @@ int main(int argc, char **argv)
     Atari8RmtTuning tuning;
     Atari8RmtInfo info;
     const char *tuning_path=NULL;
-    bool show_skctl=false,command7=false,hold_slide=false,mute_dac=false,linked_priority=false,debug=false,start_option=false,timed=false,logical=false,auto_start=false;
+    bool show_skctl=false,command7=false,hold_slide=false,mute_dac=false,linked_priority=false,debug=false,start_option=false,timed=false,logical=false,per_play=false,auto_start=false;
     bool fast_distortions_set=false;
     bool low_unmodulated_set=false;
     bool filter_odd_set=false;
@@ -150,6 +150,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i],"--mute-linked-dac") && !mute_dac) mute_dac=true;
         else if (!strcmp(argv[i],"--linked-filter-priority") && !linked_priority) linked_priority=true;
         else if (!strcmp(argv[i],"--timed-writes") && !timed) timed=true;
+        else if (!strcmp(argv[i],"--per-play") && !logical) logical=per_play=true;
         else if (!strcmp(argv[i],"--logical") && !logical) logical=true;
         else if (!strcmp(argv[i],"d") && !debug) debug=true;
         else return 2;
@@ -202,7 +203,7 @@ int main(int argc, char **argv)
     uint64_t elapsed_cycles=0;
     for (unsigned long tick=0;tick<ticks;++tick) {
         if (logical)
-            for (unsigned call=0;call<info.engine_speed;++call) {
+            for (unsigned call=0;call<(per_play?1u:info.engine_speed);++call) {
                 Atari8RmtResult r=atari8_rmt_player_register_tick(player);
                 if (r!=ATARI8_RMT_OK) {
                     fprintf(stderr,"logical tick %lu call %u status %d sequence=%zu row=%u\n",

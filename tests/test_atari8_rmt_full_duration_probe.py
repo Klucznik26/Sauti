@@ -27,6 +27,7 @@ if name=='asapconv':
     count=2 if source in ('multi','map-difference','mapped-multi') else 1
     header='SAP\r\nSONGS %d\r\n'%count
     if data.startswith(b'\xff\xff'): header+='TYPE B\r\nINIT 0C80\r\nPLAYER 0603\r\n'
+    if source.startswith('quad'): header+='FASTPLAY 78\r\n'
     if source!='missing': header+='TIME 00:00.100\r\n'*count
     binary=b''
     if data.startswith(b'\xff\xff'):
@@ -41,12 +42,14 @@ elif name=='list':
     if source in ('enum-fail','both-reject','enum-map','enum-map-late'): sys.exit(1)
     print('2 0 8' if source=='map-difference' else
           '2 0 4' if source in ('multi','mapped-multi','count-difference') else '1 0')
+elif name=='stepper':
+    for i in range(int(sys.argv[3])): print(str(i)+': '+'00 '*9)
 elif name=='asapscan':
     for i in range(5): print('%6.2f: '%(i*.02)+'00 '*9,flush=True)
 else:
     source,_=source_kind()
     for i in range(int(sys.argv[2])):
-        print(str(i)+' '+('01' if source in ('late-error','enum-map-late') and i==4 else '00')+' 00'*8)
+        print(str(i)+' '+('01' if (source in ('late-error','enum-map-late') and i==4) or (source=='quad-late' and i==19) else '00')+' 00'*8)
 '''
 
 
@@ -91,7 +94,7 @@ def main():
     wrapper_contract()
     with tempfile.TemporaryDirectory(prefix='sauti-rmt-oracle-gate-') as tmp:
         root=Path(tmp)
-        for name in ('asapscan','asapconv','registers','list'):
+        for name in ('asapscan','asapconv','registers','list','stepper'):
             path=root/name
             path.write_text(STUB)
             path.chmod(0o755)
@@ -117,6 +120,15 @@ def main():
         data=run(['late-error'],['--include-single'],False)
         assert data['summary']['playback_failures']==1
         assert 'tick, Sauti, ASAP: [(4,' in data['modules'][0]['songs'][0]['diagnostic']
+        data=run(['quad'],['--include-single'],True)
+        assert data['summary']['requested_rows']==5
+        per_play=['--include-single','--stepper',str(root/'stepper')]
+        data=run(['quad'],per_play,True)
+        assert data['summary']['requested_rows']==20
+        assert data['modules'][0]['songs'][0]['scanlines_per_row']==78
+        data=run(['quad-late'],per_play,False)
+        assert data['summary']['playback_failures']==1
+        assert 'tick, Sauti, ASAP: [(19,' in data['modules'][0]['songs'][0]['diagnostic']
         data=run(['missing'],['--include-single'],False)
         assert data['summary']['unknown_durations']==1
         data=run(['reject'],['--include-single','--strict-discovery'],False)
@@ -149,6 +161,7 @@ def main():
         assert data['modules'][0]['status']=='entry-map-difference'
         data=run([module(13)],options,False)
         assert data['summary']['entries']==0 and data['modules'][0]['reference_mapping_status']=='unsupported'
+        assert data['modules'][0]['status']=='reference-mapping-unsupported'
         data=run([module(14)],options,False)
         assert data['summary']['playback_failures']==1
     print('PASS: full-duration oracle gate, last-row negative control and empty/rejected/missing references')

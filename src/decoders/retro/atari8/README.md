@@ -3182,6 +3182,15 @@ followed by a 12,672-tick cycle; 1,000 register rows after that boundary
 repeat in the generated trace. It does not model timer/PCM phase or claim
 that the resulting control-state cycle is a sample-exact audio loop. The
 default stream duration continues to use the existing sequencer analysis.
+The Linux player requests `rmt.reported_limit=on` (SDK default `off`).
+For a checked recovered PAL v1 map, a positive non-looping time report
+can shorten the default sequence cycle. The player checks all volume
+nibbles on both chips for 100 video frames after the proposed end. Any
+nonzero volume, analysis failure or analysis beyond 120000 PLAY calls
+preserves the original length. This bounded check cannot rule out a later
+restart. Explicit durations, loop options, control cycles, manual maps,
+FASTPLAY overrides and NTSC retain their own duration policy.
+
 Set `rmt.loop_basis=control` to use the control-state intro and cycle for a
 finite duration instead; `rmt.loop_basis=sequence` selects the default.
 The control option overrides a declared TIME, works with `rmt.loops`, and

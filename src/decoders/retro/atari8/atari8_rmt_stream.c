@@ -236,6 +236,36 @@ Atari8RmtResult atari8_rmt_stream_set_cycle_limit(Atari8RmtStream *stream,
     return result;
 }
 
+bool atari8_rmt_stream_try_reported_limit(Atari8RmtStream *stream)
+{
+    if (!stream || stream->ntsc || stream->fastplay || stream->player.frames ||
+        !stream->limited || stream->control_limited) return false;
+    const Atari8RmtInfo *info=&stream->player.song.info;
+    Atari8RmtSongTime end;
+    if (info->version!=1u || info->metadata_fastplay ||
+        atari8_rmt_song_time(info,stream->start_line,&end)!=ATARI8_RMT_OK ||
+        end.loops || !end.duration_ms ||
+        (uint64_t)end.duration_ms*stream->rate/1000u>=stream->length) return false;
+
+    /* The time tag rounds down to milliseconds. Recover the video-frame
+     * boundary before testing individual PLAY calls, including both chips.
+     * Sustained envelopes can remain audible after their reported end. */
+    const uint64_t denominator=312u*114u*1000u;
+    uint64_t video=((uint64_t)end.duration_ms*1773447u+denominator-1)/denominator;
+    uint64_t start=video*info->engine_speed;
+    uint64_t stop=start+100u*info->engine_speed;
+    if (stop>120000u) return false; /* Bound work on the open path. */
+    Atari8RmtPlayer check=stream->player;
+    check.timed_writes=false;
+    for (uint64_t tick=0;tick<stop;++tick) {
+        if (atari8_rmt_player_register_tick(&check)!=ATARI8_RMT_OK) return false;
+        if (tick<start) continue;
+        for (unsigned ch=0;ch<info->channels;++ch)
+            if (check.core.pokey[ch/4u].audc[ch%4u]&15u) return false;
+    }
+    return atari8_rmt_stream_set_duration(stream,end.duration_ms)==ATARI8_RMT_OK;
+}
+
 Atari8RmtResult atari8_rmt_stream_set_control_cycle_limit(Atari8RmtStream *stream,
     uint32_t loop_count, uint64_t max_ticks)
 {

@@ -44,6 +44,9 @@ Atari8RmtResult atari8_rmt_stream_set_fastplay(Atari8RmtStream *stream, uint16_t
  * range was exhausted. A failure leaves the previous limit unchanged. */
 Atari8RmtResult atari8_rmt_stream_set_cycle_limit(Atari8RmtStream *stream,
     uint32_t loop_count, uint64_t max_rows);
+/* At frame zero, cap a single PAL v1 pass at the reported non-looping
+ * duration only if the subsequent 100 video frames have no volume. */
+bool atari8_rmt_stream_try_reported_limit(Atari8RmtStream *stream);
 /* Like the scheduler limit, but include voice and register control state.
  * This still does not establish a sample-exact PCM loop. */
 Atari8RmtResult atari8_rmt_stream_set_control_cycle_limit(Atari8RmtStream *stream,

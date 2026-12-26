@@ -3477,3 +3477,13 @@ test-rmt-row: | $(OBJDIR)
 	$(NASM) -f elf64 -Datari8_rmt_track_next_row=rmt_row_nasm src/decoders/retro/atari8/sauti_rmt_row.asm -o $(OBJDIR)/rmt_row_compare.o
 	$(CC) -std=c99 -pedantic -Wall -Wextra -Werror -O2 tests/test_rmt_row_asm.c src/decoders/retro/atari8/atari8_rmt.c $(OBJDIR)/rmt_row_compare.o -o $(OBJDIR)/test_rmt_row
 	./$(OBJDIR)/test_rmt_row
+
+.PHONY: test-rmt-player-corpus
+test-rmt-player-corpus: $(OBJDIR)/probe_rmt_player_subsongs $(OBJDIR)/list_rmt_player_subsongs
+	python3 tests/test_atari8_rmt_reported_cases.py "$(RMT_REPORTED_DIR)" $(OBJDIR)/list_rmt_player_subsongs --player $(OBJDIR)/probe_rmt_player_subsongs
+
+$(OBJDIR)/probe_rmt_player_subsongs: tests/probe_rmt_player_subsongs.c src/sauti_decoder.c $(RMT_PLAYER_SRC) $(RMT_PLAYER_HEADERS) | $(OBJDIR)
+	$(CC) $(CFLAGS) $(RMT_ROW_FLAGS) -Iinclude -Isrc/maktabasauti -o $@ $< src/sauti_decoder.c $(RMT_PLAYER_SRC) -lm -no-pie
+
+$(OBJDIR)/list_rmt_player_subsongs: tests/list_atari8_rmt_subsongs.c src/decoders/retro/atari8/atari8_rmt.c src/decoders/retro/atari8/atari8_rmt.h | $(OBJDIR)
+	$(CC) $(CFLAGS) -o $@ $< src/decoders/retro/atari8/atari8_rmt.c

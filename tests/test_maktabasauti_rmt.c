@@ -1237,6 +1237,60 @@ static void late_error(void)
     CHECK(h.allocs==h.frees);
 }
 
+static void reported_limit_test(bool stereo)
+{
+    uint8_t data[128]; Host h={0}; maktabasauti_host_t host={0};
+    maktabasauti_stream_info_t info; void *state=NULL;
+    maktabasauti_option_t opts[]={{"rmt.reported_limit","on"},{"rmt.loops","1"}};
+    const uint64_t full=256ull*312*114*48000/1773447;
+    h.data=data; h.size=fixture(data,stereo); h.options=opts; h.count=1;
+    host.struct_size=sizeof(host); host.user=&h; host.alloc=alloc_host; host.free=free_host;
+    host.map=map_host; host.option=option_host;
+    uint8_t *m=data+6;
+    m[4]=64;
+    /* This envelope sustains forever despite a short reported time. */
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(info.total_frames==full);
+    maktabasauti_rmt_desc.close(state);
+    m[0x17]=16;
+    if (stereo) {
+        m[0x24]=0xf0; /* only the right chip is still audible */
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        CHECK(info.total_frames==full);
+        maktabasauti_rmt_desc.close(state);
+    }
+    m[0x24]=0;
+    for (unsigned i=0;i<2;++i) {
+        opts[1]=(maktabasauti_option_t){"rmt.write_timing",i?"staggered":"simultaneous"};
+        h.count=2;
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        CHECK(info.total_frames==960);
+        int16_t pcm[2000],tail[20]; size_t got=0; uint64_t actual=0;
+        CHECK(maktabasauti_rmt_desc.read(state,pcm,1000,&got)==MAKTABASAUTI_OK && got==960);
+        CHECK(maktabasauti_rmt_desc.read(state,tail,1,&got)==MAKTABASAUTI_EOF && !got);
+        CHECK(maktabasauti_rmt_desc.seek(state,950,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==950);
+        CHECK(maktabasauti_rmt_desc.read(state,tail,10,&got)==MAKTABASAUTI_OK && got==10);
+        CHECK(!memcmp(tail,pcm+950*info.channels,10*info.channels*sizeof(*pcm)));
+        maktabasauti_rmt_desc.close(state);
+    }
+    const maktabasauti_option_t overrides[]={{"rmt.loops","1"},{"rmt.fastplay","312"},
+        {"rmt.duration_ms","123"},{"rmt.clock","ntsc"},{"loop","on"},{"rmt.subsong.lines","0"}};
+    const uint64_t lengths[]={full,full,123*48,256ull*262*114*48000*2/3579545,MAKTABASAUTI_UNKNOWN_LENGTH,full};
+    for (unsigned i=0;i<sizeof(overrides)/sizeof(*overrides);++i) {
+        opts[1]=overrides[i];
+        CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        CHECK(info.total_frames==lengths[i]);
+        maktabasauti_rmt_desc.close(state);
+    }
+    h.count=1; opts[0].value="off";
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    CHECK(info.total_frames==full);
+    maktabasauti_rmt_desc.close(state);
+    opts[0].value="invalid"; state=NULL;
+    CHECK(maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&host,NULL,&info,&state)==MAKTABASAUTI_E_INVALID_ARGUMENT && !state);
+    CHECK(h.allocs==h.frees);
+}
+
 static void control_loop_option_test(void)
 {
     uint8_t data[128]; Host h={0}; maktabasauti_host_t host={0};
@@ -1972,6 +2026,7 @@ static void explicit_duration_test(bool stereo)
 
 int main(void)
 {
+    reported_limit_test(false); reported_limit_test(true);
     default_recovery_test();
     explicit_duration_test(false); explicit_duration_test(true);
     for (unsigned st=0;st<2;++st) for (unsigned all=0;all<2;++all) extended_subsongs(st!=0,all!=0);

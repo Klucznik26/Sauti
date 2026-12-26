@@ -97,11 +97,87 @@ static void module(bool stereo) {
     sauti_mp3_sdl_destroy(p);
     printf("PASS RMT%u full PCM, seek and SDL playback, %llu frames\n",channels*4,(unsigned long long)frames);
 }
+static void subsongs(bool stereo) {
+    uint8_t bytes[128]={0};
+    fixture(bytes,stereo);
+    unsigned width=stereo?8:4;
+    uint8_t *song=bytes+6+0x2b;
+    /* Song zero repeats one line. Song one repeats two lines. */
+    memcpy(song+2*width,song,width);
+    memcpy(song+3*width,song,width);
+    memcpy(song+4*width,song+width,4);
+    song[4*width+1]=2;
+    song[4*width+2]+=2*width;
+    size_t size=6+0x2b+4*width+4;
+    bytes[4]=(uint8_t)(size-7);
+    bytes[6+4]=4;
+    bytes[6+0x2a]=3;
+    const SautiDecoderOps *ops[]={&sauti_decoder_rmt_ops};
+    SautiDecoder d,next={0};
+    unsigned selected=99;
+    assert(sauti_legacy_decoder_open(&d,ops,1,bytes,size));
+    assert(sauti_rmt_subsongs(&d,&selected)==2 && selected==0);
+    assert(!sauti_rmt_prepare(&d,2,&next) && !next.state);
+    assert(sauti_rmt_prepare(&d,1,&next));
+    assert(sauti_rmt_subsongs(&next,&selected)==2 && selected==1);
+    assert(next.info.total_frames>d.info.total_frames);
+    double second=next.info.total_frames/48000.0;
+    double first=d.info.total_frames/48000.0;
+    sauti_legacy_decoder_close(&d);
+    Atari8RmtStream *stream=NULL;
+    assert(atari8_rmt_stream_open(&stream,bytes,size,2,48000,false)==ATARI8_RMT_OK);
+    assert(atari8_rmt_stream_set_cycle_limit(stream,1,100000)==ATARI8_RMT_OK);
+    uint64_t frames=0;
+    assert(atari8_rmt_stream_length(stream,&frames) && frames==next.info.total_frames);
+    float samples[514];
+    int16_t raw[257][2];
+    for(uint64_t pos=0;pos<frames;){
+        size_t got=0,n=frames-pos<257?(size_t)(frames-pos):257;
+        assert(atari8_rmt_stream_read(stream,raw,n,&got)==ATARI8_RMT_OK && got==n);
+        assert(sauti_legacy_decoder_read(&next,samples,257)==n);
+        for(size_t i=0;i<n;++i)
+            for(unsigned c=0;c<next.info.channels;++c)
+                assert(samples[i*next.info.channels+c]==raw[i][c]/32768.0f);
+        pos+=n;
+    }
+    assert(!sauti_legacy_decoder_read(&next,samples,1));
+    atari8_rmt_stream_close(stream);
+    sauti_legacy_decoder_close(&next);
+
+    char path[]="/tmp/sauti-rmt-songs-XXXXXX";
+    int fd=mkstemp(path);
+    assert(fd>=0);
+    FILE *f=fdopen(fd,"wb");
+    assert(f && fwrite(bytes,1,size,f)==size && fclose(f)==0);
+    SautiMp3SdlPlayer *p=sauti_mp3_sdl_open(path);
+    assert(unlink(path)==0 && p);
+    assert(sauti_mp3_sdl_subsongs(p,&selected)==2 && selected==0);
+    sauti_mp3_sdl_play(p);
+    sauti_mp3_sdl_pause(p);
+    sauti_mp3_sdl_seek(p,first/2);
+    assert(!sauti_mp3_sdl_select_subsong(p,2));
+    assert(fabs(sauti_mp3_sdl_position(p)-first/2)<0.00005);
+    assert(sauti_mp3_sdl_select_subsong(p,1));
+    assert(sauti_mp3_sdl_paused(p) && !sauti_mp3_sdl_position(p));
+    assert(sauti_mp3_sdl_duration(p)==second);
+    assert(sauti_mp3_sdl_subsongs(p,&selected)==2 && selected==1);
+    sauti_mp3_sdl_play(p);
+    assert(sauti_mp3_sdl_select_subsong(p,0));
+    assert(sauti_mp3_sdl_playing(p) && !sauti_mp3_sdl_paused(p));
+    assert(sauti_mp3_sdl_duration(p)==first);
+    sauti_mp3_sdl_stop(p);
+    assert(sauti_mp3_sdl_select_subsong(p,1) && !sauti_mp3_sdl_playing(p));
+    sauti_mp3_sdl_destroy(p);
+    printf("PASS RMT%u subsong selection, duration, full PCM and SDL transport\n",width);
+}
+
 int main(void) {
     conversion();
     assert(SDL_AudioInit("dummy")==0);
     module(false);
     module(true);
+    subsongs(false);
+    subsongs(true);
     SDL_AudioQuit();
     return 0;
 }

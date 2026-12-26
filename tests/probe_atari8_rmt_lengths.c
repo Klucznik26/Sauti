@@ -3,8 +3,43 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
-static bool probe(const char *path)
+/* Compare the opt-in v1 limit with the SDK's default single cycle.
+ * One record per recovered song. Never count an unknown length as zero. */
+static bool reported_limits(const uint8_t *data,size_t size,const char *path)
+{
+    Atari8RmtInfo info;
+    Atari8RmtSubsongs songs;
+    if (atari8_rmt_parse(data,size,&info)!=ATARI8_RMT_OK || info.version!=1u ||
+        atari8_rmt_subsongs_recover(&info,&songs)!=ATARI8_RMT_OK || !songs.count)
+        return false;
+    for (size_t i=0;i<songs.count;++i) {
+        size_t line=songs.start_lines[i];
+        Atari8RmtStream *stream=NULL;
+        Atari8RmtSongTime time;
+        uint64_t before,after;
+        if (atari8_rmt_stream_open(&stream,data,size,line,48000,false)!=ATARI8_RMT_OK)
+            return false;
+        if (atari8_rmt_stream_set_cycle_limit(stream,1,100000)!=ATARI8_RMT_OK ||
+            !atari8_rmt_stream_length(stream,&before) ||
+            atari8_rmt_song_time(&info,line,&time)!=ATARI8_RMT_OK) {
+            atari8_rmt_stream_close(stream);
+            return false;
+        }
+        bool capped=atari8_rmt_stream_try_reported_limit(stream);
+        bool known=atari8_rmt_stream_length(stream,&after);
+        atari8_rmt_stream_close(stream);
+        uint64_t reported=(uint64_t)time.duration_ms*48;
+        bool candidate=!time.loops && reported && reported<before;
+        if (!known || (capped ? (!candidate || after!=reported) : after!=before)) return false;
+        printf("%s %zu %zu %" PRIu64 " %" PRIu64 " %" PRIu64 " %s\n",
+               capped?"CAP":candidate?"KEEP":"SAME",i,line,before,after,reported,path);
+    }
+    return true;
+}
+
+static bool probe(const char *path,bool reported)
 {
     FILE *f=fopen(path,"rb");
     if (!f) return false;
@@ -15,6 +50,11 @@ static bool probe(const char *path)
     if (!data) { fclose(f); return false; }
     bool ok=fread(data,1,(size_t)size,f)==(size_t)size;
     if (fclose(f)) ok=false;
+    if (reported) {
+        ok=ok && reported_limits(data,(size_t)size,path);
+        free(data);
+        return ok;
+    }
     Atari8RmtInfo info;
     Atari8RmtStream *stream=NULL;
     Atari8RmtResult sequence=ATARI8_RMT_BAD_FORMAT, control=ATARI8_RMT_BAD_FORMAT;
@@ -35,7 +75,12 @@ static bool probe(const char *path)
 int main(int argc, char **argv)
 {
     bool ok=true;
-    if (argc<2) return 2;
-    for (int i=1;i<argc;++i) if (!probe(argv[i])) ok=false;
+    bool reported=argc>1 && !strcmp(argv[1],"--reported");
+    int first=reported?2:1;
+    if (argc<=first) return 2;
+    for (int i=first;i<argc;++i) if (!probe(argv[i],reported)) {
+        fprintf(stderr,"Cannot verify length: %s\n",argv[i]);
+        ok=false;
+    }
     return ok ? 0 : 1;
 }

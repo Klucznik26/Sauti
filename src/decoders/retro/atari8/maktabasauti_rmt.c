@@ -23,7 +23,7 @@ typedef struct {
 
 typedef struct {
     uint32_t rate, loops, start_line, subsong, fastplay,seek_seconds,duration_ms;
-    bool explicit_seek_limit, explicit_duration;
+    bool explicit_seek_limit, explicit_duration, reported_limit;
     bool ntsc, explicit_clock, infinite, explicit_loops, explicit_rmt_loops, text_latin1, text_atascii;
     bool explicit_start_line, explicit_subsong, timed_writes, control_loop,auto_song_lines,legacy_song_lines;
     uint8_t song_lines[256];
@@ -163,6 +163,9 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     s=host->option(host->user,"rmt.duration_ms");
     if (s && !number(s,UINT32_MAX,&out->duration_ms)) return false;
     out->explicit_duration=s!=NULL;
+    s=host->option(host->user,"rmt.reported_limit");
+    if (s && !word_equal(s,"on") && !word_equal(s,"off")) return false;
+    out->reported_limit=s && word_equal(s,"on");
     s=host->option(host->user,"rmt.clock");
     if (s && !word_equal(s,"pal") && !word_equal(s,"ntsc")) return false;
     if (s) { out->ntsc=word_equal(s,"ntsc"); out->explicit_clock=true; }
@@ -513,7 +516,12 @@ static maktabasauti_result_t MAKTABASAUTI_CALL rmt_open(const maktabasauti_codec
     else if (config.infinite) result=ATARI8_RMT_OK;
     else if (config.control_loop)
         result=atari8_rmt_stream_set_control_cycle_limit(codec->stream,config.loops,1000000);
-    else result=atari8_rmt_stream_set_cycle_limit(codec->stream,config.loops,100000);
+    else {
+        result=atari8_rmt_stream_set_cycle_limit(codec->stream,config.loops,100000);
+        if (result==ATARI8_RMT_OK && config.reported_limit && !config.explicit_loops &&
+            config.auto_song_lines && config.song_count)
+            (void)atari8_rmt_stream_try_reported_limit(codec->stream);
+    }
     if (result!=ATARI8_RMT_OK &&
         (config.explicit_loops || config.control_loop || (result!=ATARI8_RMT_LIMIT &&
          result!=ATARI8_RMT_BAD_FORMAT && result!=ATARI8_RMT_UNSUPPORTED))) {

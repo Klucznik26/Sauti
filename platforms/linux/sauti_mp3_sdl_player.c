@@ -417,3 +417,21 @@ double sauti_mp3_sdl_duration(const SautiMp3SdlPlayer *p){
 const char *sauti_mp3_sdl_codec(const SautiMp3SdlPlayer *p){
     return p && p->decoder.ops ? p->decoder.ops->name : NULL;
 }
+
+unsigned sauti_mp3_sdl_subsongs(const SautiMp3SdlPlayer *p,unsigned *selected){
+    return p?sauti_rmt_subsongs(&p->decoder,selected):0;
+}
+int sauti_mp3_sdl_select_subsong(SautiMp3SdlPlayer *p,unsigned index){
+    SautiDecoder next={0};
+    /* Prepare from immutable module bytes. Failed opens leave pending seeks
+     * and queued audio intact. Join before releasing the old stream. */
+    if(!p || !sauti_rmt_prepare(&p->decoder,index,&next))return 0;
+    decoder_seek_join(p);
+    SDL_ClearQueuedAudio(p->device);
+    sauti_legacy_decoder_close(&p->decoder);
+    p->decoder=next;
+    p->submitted=0;
+    p->ended=p->diagnosed=0;
+    sauti_mp3_sdl_pump(p);
+    return 1;
+}

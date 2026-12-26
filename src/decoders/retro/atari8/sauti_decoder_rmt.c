@@ -3,6 +3,8 @@
 #include "sauti_decoder_rmt.h"
 #include "maktabasauti/maktabasauti_codec.h"
 #include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
 
 extern const maktabasauti_codec_t maktabasauti_rmt_desc;
 void sauti_rmt_pcm_f32(const int16_t *src,float *dst,size_t samples);
@@ -11,7 +13,8 @@ typedef struct {
     maktabasauti_host_t host;
     const uint8_t *data;
     size_t bytes;
-    unsigned channels;
+    unsigned channels,selected,count;
+    char requested[4];
     void *state;
 } RmtPlayer;
 
@@ -40,7 +43,18 @@ static void destroy(void *state) {
     if (player->state) maktabasauti_rmt_desc.close(player->state);
     free(player);
 }
-static void *open_module(const uint8_t *data,size_t size,SautiPcmInfo *info) {
+static const char *MAKTABASAUTI_CALL option(void *user,const char *key) {
+    const RmtPlayer *player=user;
+    if (!strcmp(key,"rmt.reported_limit")) return "on";
+    return !strcmp(key,"rmt.subsong") && player->requested[0] ? player->requested : NULL;
+}
+static unsigned song_tag(const RmtPlayer *player,const char *key) {
+    char text[8];
+    if (maktabasauti_rmt_desc.get_tag(player->state,key,text,sizeof text,NULL)!=MAKTABASAUTI_OK)
+        return 0;
+    return (unsigned)strtoul(text,NULL,10);
+}
+static RmtPlayer *open_song(const uint8_t *data,size_t size,SautiPcmInfo *info,int index) {
     maktabasauti_stream_info_t stream={0};
     if (!info || !probe(data,size)) return NULL;
     RmtPlayer *player=calloc(1,sizeof *player);
@@ -52,17 +66,47 @@ static void *open_module(const uint8_t *data,size_t size,SautiPcmInfo *info) {
     player->host.alloc=allocate;
     player->host.free=release;
     player->host.map=map_input;
+    if (index>=0) {
+        if (index>255) { free(player); return NULL; }
+        snprintf(player->requested,sizeof player->requested,"%u",(unsigned)index);
+    }
+    player->host.option=option;
     if (maktabasauti_rmt_desc.open(&maktabasauti_rmt_desc,&player->host,NULL,&stream,
                                   &player->state)!=MAKTABASAUTI_OK ||
         stream.native_format!=MAKTABASAUTI_FORMAT_S16 || stream.channels<1 || stream.channels>2) {
         destroy(player);
         return NULL;
     }
+    player->selected=song_tag(player,"rmt.subsong.selected");
+    player->count=song_tag(player,"rmt.subsong.known_count");
     player->channels=stream.channels;
     info->channels=stream.channels;
     info->sample_rate=stream.sample_rate;
     info->total_frames=stream.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH ? 0 : stream.total_frames;
     return player;
+}
+static void *open_module(const uint8_t *data,size_t size,SautiPcmInfo *info) {
+    return open_song(data,size,info,-1);
+}
+unsigned sauti_rmt_subsongs(const SautiDecoder *decoder,unsigned *selected) {
+    if (!decoder || decoder->ops!=&sauti_decoder_rmt_ops || !decoder->state) return 0;
+    const RmtPlayer *player=decoder->state;
+    if (selected) *selected=player->selected;
+    return player->count;
+}
+int sauti_rmt_prepare(const SautiDecoder *decoder,unsigned index,SautiDecoder *out) {
+    if (!out || out==decoder || index>=sauti_rmt_subsongs(decoder,NULL)) return 0;
+    const RmtPlayer *player=decoder->state;
+    SautiPcmInfo info={0};
+    RmtPlayer *next=open_song(player->data,player->bytes,&info,(int)index);
+    if (!next) return 0;
+    if (next->selected!=index || info.channels!=decoder->info.channels ||
+        info.sample_rate!=decoder->info.sample_rate) {
+        destroy(next);
+        return 0;
+    }
+    *out=(SautiDecoder){&sauti_decoder_rmt_ops,next,info};
+    return 1;
 }
 static size_t read_frames(void *state,float *out,size_t count) {
     RmtPlayer *player=state;

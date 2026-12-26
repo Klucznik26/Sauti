@@ -13,6 +13,7 @@ def main():
     parser.add_argument('list_subsongs', type=Path)
     parser.add_argument('--sdk-host', type=Path,
                         help='also check public SDK default maps and PCM lifecycle')
+    parser.add_argument('--player', type=Path, help='check player selection and PCM against explicit lines')
     parser.add_argument('--legacy-control', action='store_true',
                         help='run the historical scanner; expected to fail this regression')
     args = parser.parse_args()
@@ -29,6 +30,8 @@ def main():
         if result.returncode or result.stdout.split() != list(map(str, expected)):
             raise SystemExit(f'FAIL: {name}: exit={result.returncode} '
                              f'output={result.stdout!r} error={result.stderr!r}')
+        if args.player:
+            subprocess.run([str(args.player.resolve()), str(path), *map(str, case["lines"])], check=True)
         if args.sdk_host:
             host = str(args.sdk_host.resolve())
             listed = subprocess.run([host, '--list', str(path)],

@@ -2707,8 +2707,18 @@ int main(int argc, char **argv) {
             }
             int control_hit=-1;
             if(event.type==SDL_KEYDOWN && !event.key.repeat &&
-               event.key.keysym.mod==KMOD_NONE){
+               !(event.key.keysym.mod & ~(KMOD_NUM|KMOD_CAPS))){
                 int action=sauti_shortcut_action(event.key.keysym.sym);
+                if(action<0 && (event.key.keysym.sym==SDLK_PAGEUP ||
+                                event.key.keysym.sym==SDLK_PAGEDOWN)){
+                    unsigned current=0,count=sauti_mp3_sdl_subsongs(player.portable_mp3,&current);
+                    if(count>1){
+                        unsigned step=event.key.keysym.sym==SDLK_PAGEUP?count-1:1;
+                        if(sauti_mp3_sdl_select_subsong(player.portable_mp3,(current+step)%count))
+                            player.duration=sauti_mp3_sdl_duration(player.portable_mp3);
+                        continue;
+                    }
+                }
                 if(action==0)
                     control_hit=player_is_playing(&player)?8:2; /* Space: play / stop */
                 else if(action==1)control_hit=1;
@@ -3062,13 +3072,15 @@ int main(int argc, char **argv) {
         SDL_RenderPresent(renderer);
         if(browser.selected_track[0]){
             const char *name=strrchr(browser.selected_track,'/');
-            char title[400];
+            char title[460],songs[60]="";
+            unsigned current=0,count=sauti_mp3_sdl_subsongs(player.portable_mp3,&current);
+            if(count>1)snprintf(songs,sizeof(songs)," [RMT %u/%u PgUp/PgDn]",current+1,count);
             char pos_text[32],len_text[32];
             double elapsed=player_position(&player);
             player_time(elapsed,pos_text,sizeof(pos_text));
             player_time(player.duration,len_text,sizeof(len_text));
-            snprintf(title,sizeof(title),"Sayari Sauti - %.285s [%s / %s]",
-                     name?name+1:browser.selected_track,pos_text,len_text);
+            snprintf(title,sizeof(title),"Sayari Sauti - %.285s%s [%s / %s]",
+                     name?name+1:browser.selected_track,songs,pos_text,len_text);
             SDL_SetWindowTitle(window,title);
         }
         browser_paint(&browser);

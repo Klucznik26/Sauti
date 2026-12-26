@@ -22,6 +22,7 @@ def main():
                    help="read the original reference SAP/driver from this file; default is the native module")
     p.add_argument("--auto-start", action="store_true", help="select the adapter's default entry")
     p.add_argument("--logical", action="store_true", help="skip PCM generation when producing register rows")
+    p.add_argument("--stepper",type=Path,help="external per-PLAY register reader")
     args = p.parse_args()
     if not 1 <= args.ticks <= 120000:
         p.error("ticks must be 1..120000")
@@ -38,7 +39,9 @@ def main():
         command.extend(("--start-line",str(args.start_line)))
     if args.auto_start:
         command.append("--auto-start")
-    if args.logical:
+    if args.stepper:
+        command.append("--per-play")
+    elif args.logical:
         command.append("--logical")
     ours = subprocess.run(command,
                           capture_output=True, text=True)
@@ -47,10 +50,18 @@ def main():
     if args.song is not None:
         reference_command.extend(("-s",str(args.song)))
     reference_command.append(str(args.reference_module or args.module))
-    ref = subprocess.Popen(reference_command,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    reference = [ref.stdout.readline() for _ in lines]
-    ref.stdout.close(); errors = ref.stderr.read(); ref.stderr.close(); reference_exit=ref.wait()
+    if args.stepper:
+        run=subprocess.run([args.stepper.resolve(),args.reference_module or args.module,
+                            str(args.song or 0),str(args.ticks)],capture_output=True,text=True,check=True)
+        reference=run.stdout.splitlines()
+        if len(reference)!=args.ticks:
+            raise ValueError('incomplete PLAY trace')
+        errors,reference_exit=run.stderr,run.returncode
+    else:
+        ref = subprocess.Popen(reference_command,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        reference = [ref.stdout.readline() for _ in lines]
+        ref.stdout.close(); errors = ref.stderr.read(); ref.stderr.close(); reference_exit=ref.wait()
     totals = []
     mismatches = []
     examples = []
