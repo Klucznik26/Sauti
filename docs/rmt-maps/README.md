@@ -1,10 +1,12 @@
 # Mapy podutworów RMT v1 w Sauti
 
-Otwórz moduł RMT v1 w Sauti na Linuksie. Przeciągnij odpowiedni plik
+W Sauti na Linuksie naciśnij Ctrl+O i otwórz moduł RMT v1. Przeciągnij odpowiedni plik
 `.rmtmap` na główne okno SDL. Odtwarzacz przejdzie na początek pierwszego
 podutworu, zachowując pauzę lub zatrzymanie. PgUp i PgDn wybierają
 podutwór. F8 przełącza profil POKEY widoczny w tytule okna i uruchamia
-wybrany podutwór od początku. Ponowne otwarcie muzyki usuwa mapę.
+wybrany podutwór od początku. Ponowne zatwierdzenie tego samego pliku RMT
+usuwa mapę i przywraca profil domyślny. Zamknięcie przeglądarki klawiszem
+Esc pozostawia dotychczasowe ustawienia.
 
 Każdy wiersz to jeden podutwór w kolejności odtwarzania. Na przykład
 `1600-2AFF:29:38640` oznacza adresy Atari od $1600 do $2AFF włącznie,

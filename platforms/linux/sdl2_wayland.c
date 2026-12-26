@@ -1233,6 +1233,7 @@ typedef struct {
     char path[PATH_MAX];
     char default_path[PATH_MAX];
     char selected_track[PATH_MAX];
+    int confirmed_track;
     int default_changed;
     char queue[24][PATH_MAX];
     int queue_count;
@@ -1382,11 +1383,14 @@ static int browser_confirm_track(SautiBrowser *b){
     if(b->selected<0||b->selected>=b->count)return 0;
     BrowserEntry *entry=&b->entries[b->selected];
     if(entry->directory||!browser_is_audio_file(entry->name))return 0;
-    int n=snprintf(b->selected_track,sizeof(b->selected_track),"%s%s%s",
+    char chosen[PATH_MAX];
+    int n=snprintf(chosen,sizeof(chosen),"%s%s%s",
         b->path,strcmp(b->path,"/")==0?"":"/",entry->name);
-    if(n<0||(size_t)n>=sizeof(b->selected_track))return 0;
+    if(n<0||(size_t)n>=sizeof(chosen))return 0;
     struct stat st;
-    if(stat(b->selected_track,&st)!=0 || !S_ISREG(st.st_mode))return 0;
+    if(stat(chosen,&st)!=0 || !S_ISREG(st.st_mode))return 0;
+    memcpy(b->selected_track,chosen,(size_t)n+1);
+    b->confirmed_track=1;
     fprintf(stderr,"Sauti: wybrano utwor: %s\n",
             b->selected_track);
     return 1;
@@ -2718,6 +2722,14 @@ int main(int argc, char **argv) {
                 browser_event(&browser,&event);
                 continue;
             }
+            /* The scope view has no transport panel. Keep Ctrl+O separate
+             * from the PipeWire monitor switch on plain O, including repeats. */
+            if(event.type==SDL_KEYDOWN && event.key.keysym.sym==SDLK_o &&
+               (event.key.keysym.mod & KMOD_CTRL) &&
+               !(event.key.keysym.mod & ~(KMOD_CTRL|KMOD_NUM|KMOD_CAPS))){
+                if(!event.key.repeat)browser_open(&browser);
+                continue;
+            }
             int control_hit=-1;
             if(event.type==SDL_KEYDOWN && !event.key.repeat &&
                !(event.key.keysym.mod & ~(KMOD_NUM|KMOD_CAPS))){
@@ -2910,11 +2922,18 @@ int main(int argc, char **argv) {
                 (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE))
                 running = 0;
         }
+        /* Explicitly reopening the same RMT discards its temporary song map
+         * and profile. Closing the browser without choosing a file must not. */
+        int reopen_rmt=browser.confirmed_track && sauti_mp3_sdl_rmt_profile(player.portable_mp3);
+        browser.confirmed_track=0;
         if(browser.selected_track[0] &&
-           strcmp(player.loaded,browser.selected_track)!=0){
-            /* Selecting OK loads the track; PLAY starts playback. */
-            if(sauti_playback_load(&playback,browser.selected_track)!=0)
+           (reopen_rmt || strcmp(player.loaded,browser.selected_track)!=0)){
+            /* A manual selection is not natural EOF, even with repeat/queue on. */
+            if(reopen_rmt)sauti_app_stopped(&app);
+            if(sauti_playback_load(&playback,browser.selected_track)!=0){
                 browser.selected_track[0]=0;
+                SDL_SetWindowTitle(window,"Sayari Sauti - ASM audio scope");
+            }
         }
         sauti_mp3_sdl_pump(player.portable_mp3);
         /* Detect natural playback completion, not manual STOP or pause. */

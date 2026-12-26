@@ -12,6 +12,31 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Próba okna SDL na wirtualnym pulpicie (2026-12-26)
+
+`make test-rmt-window-x11` uruchamia aplikację na osobnym pulpicie KWin
+z XWayland, prywatną sesją D-Bus i urządzeniem SDL dummy. Wymaga
+`kwin_wayland`, XWayland, `dbus-run-session`, `pkg-config` i nagłówków X11.
+Klient X11 wysyła zdarzenia klawiatury do okien aplikacji i przekazuje
+adres pliku ze spacją przez Xdnd jako `text/uri-list`. Odczytuje tytuły
+okien i sprawdza dziennik odtwarzacza. Nie korzysta z prywatnego stanu SDL.
+
+W widoku oscyloskopu Ctrl+O otwiera przeglądarkę. Próba objęła moduł
+syntetyczny RMT4, mapę z czasami 65 i 99 s, PgDn, F8, anulowanie wyboru,
+odrzucenie uszkodzonej mapy, PgUp, odtwarzanie i zatrzymanie. Przed poprawką
+ponowne zatwierdzenie tego samego pliku nie usuwało mapy. Po poprawce
+ponowne otwarcie przywróciło profil domyślny i czas 5,13 s. Test przeszedł
+z NASM i z przenośnym C dla RMT. Pozostałe moduły okna zachowują NASM.
+Próba nie obejmuje natywnego protokołu Wayland ani fizycznego wyjścia audio.
+
+Wariant z dekoderem RMT w C można powtórzyć w osobnym katalogu obiektów.
+
+```bash
+make OBJDIR=build/rmt-row/window-c \
+  RMT_PLAYER_FLAGS= 'RMT_PLAYER_SRC=$(filter %.c,$(MKS_RMT_SRC)) src/decoders/retro/atari8/sauti_decoder_rmt.c src/portable/sauti_rmt_pcm_portable.c' \
+  test-rmt-window-x11
+```
+
 ## Jawne mapy v1 w odtwarzaczu i pełne PCM (2026-12-26)
 
 Odtwarzacz SDL przyjmuje [mapę podutworów](rmt-maps/README.md)
@@ -20,8 +45,7 @@ do MaktabaSauti zakres adresów, linię i opcjonalny czas każdego wyboru.
 Podczas zmiany profilu zachowuje mapę. Przy zmianie wpisu zachowuje profil
 i wymaga stałej liczby kanałów. Próbę otwarcia wykonuje przed wymianą
 strumienia. Test SDL sprawdza poprawne i uszkodzone pliki map oraz zmianę
-wpisów z różnymi czasami. Zdarzenie przeciągania w oknie wymaga jeszcze
-próby na pulpicie. Wypełnianie kolejki RMT oddaje sterowanie po bloku,
+wpisów z różnymi czasami. Wypełnianie kolejki RMT oddaje sterowanie po bloku,
 gdy od początku wywołania upłynęło 16 ms. Zapobiega to ciągłemu dekodowaniu
 w jednym wywołaniu, gdy urządzenie opróżnia kolejkę szybciej od dekodera.
 
