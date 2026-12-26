@@ -12,6 +12,18 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Publiczne PCM z niezależnym sterowaniem POKEY (2026-12-26)
+
+W [próbie z siedmioma oryginalnymi SAP](ATARI8_RMT_SKCTL_PCM.md#pcm-z-zapisów-oryginalnego-sap)
+C012294 dostał zapisy INIT i PLAY z wykonania oryginalnych programów.
+MaktabaSauti odtwarzała osobno obrazy RMT z jawną mapą i zakresem.
+Sprawdzono wszystkie 16 podutworów do TIME przy 48 kHz. W 43 859 040
+ramkach odchylenie wyniosło najwyżej 2 jednostki S16 przy limicie 7.
+Przeszły kontrole EOF, przewijania i resetu. Wspólny start `skctl64`,
+ramka INIT oraz jawny wybór profilu określają zakres wyniku.
+Nadal otwarte są m.in. porównania z rzeczywistym sprzętem oraz
+odtwarzanie segmentów PLR i TUN.
+
 ## Stan POKEY po INIT (2026-12-26)
 
 Dla 1562 modułów PAL z połączonego raportu PLAY zbadano 1979 wejść
@@ -25,8 +37,10 @@ bez przesuwania początku PCM i wywołań sekwencera. Opcja jest domyślnie
 wyłączona. Przeszły testy API, resetu, skoku przez punkt kontrolny,
 unieważniania pamięci podręcznej oraz 16 kontroli śladu INIT. Macierz
 z C012294 i SDK obejmuje teraz 740 konfiguracji i 7 549 268 ramek.
-Pełna próba PCM 11 wejść z dodatkową ramką trwa. Otwarte pozostają
-faza sprzętu po włączeniu, brzmienie innych modeli i warianty PLR/TUN.
+Przeszły obie wersje, NASM i C z ASan oraz UBSan. Pełna próba PCM
+11 wejść z dodatkową ramką przeszła przy 48 kHz w obu harmonogramach.
+SDK zachowało 60 061 056 ramek z wykonania zegar po zegarze. Największy
+błąd względem modelu C012294 wyniósł 2 jednostki S16.
 
 ## Warianty czasowania oryginalnych sterowników SAP (2026-12-26)
 

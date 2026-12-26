@@ -158,6 +158,13 @@ ramki oraz po resecie. Czasy podano jawnie. Tabela wyżej podaje
 różnice względem niezależnej syntezy przy tych samych zapisach.
 Przebieg wykonano przed dodaniem przerywania przewijania w SDL.
 
+Powtórzenie z `--init-frame` po `skctl64` przy 48 kHz objęło te same
+11 wejść w obu harmonogramach. W 22 przebiegach publiczne API zwróciło
+identyczne 60 061 056 ramek jak Sauti wykonujące pojedyncze zegary.
+W porównaniu z C012294 nie było różnic cyfrowych. Największy błąd PCM
+wyniósł 2 jednostki S16. Największy RMS błędu w kanale wyniósł 0,546608
+przy zapisach jednoczesnych i 0,544281 przy rozłożonych w czasie.
+
 ## Zegary i wersje
 
 Porównanie dla v0, v1 oraz rdzenia v2 z metadanymi RMX1 obejmuje PAL
@@ -262,6 +269,52 @@ python3 tests/probe_rmt_sap_dispatch.py "$RMT_DIR" "$ASMA_DIR" \
 python3 tests/probe_rmt_sap_sdk.py "$RMT_DIR" "$ASMA_DIR" build/rmt-regression/module-range
 ```
 
+## PCM z zapisów oryginalnego SAP
+
+Program `probe_rmt_sap_pcm_sdk.py` powtarza wykonanie każdego oryginalnego
+SAP w zewnętrznym ASAP i sprawdza skrót całego śladu względem raportu
+`sap-dispatch.json`. Do C012294 przekazuje zapisy INIT i PLAY z tego
+śladu. Zapisów do modelu odniesienia nie pobiera z Sauti. Sygnał DAC
+przechodzi przez opisany wyżej niezależny filtr. Mierzymy od pierwszej
+ramki po INIT do końca TIME, bez przesuwania próbek i bez korekty poziomu.
+
+Po drugiej stronie publiczne API otwiera pełny obraz RMT z jawnym
+zakresem pamięci, mapą wejść i indeksem podutworu. Obie strony zaczynają
+od procedury `skctl64`. SDK stosuje `rmt.init_frame=on` i profil czasowania
+odpowiedni dla danego programu. Test odczytuje porcje do 257 ramek,
+wymaga EOF i sprawdza powtórne odczyty po skokach do ostatniej ramki,
+jednej trzeciej oraz po resecie. Przechowuje tylko bieżący blok i trzy
+krótkie fragmenty do porównań. PCM z miksera ASAP nie jest wzorcem
+w tym pomiarze. Wynik dotyczy wspólnej inicjalizacji i modelu C012294.
+
+Próba objęła 187 zapisów INIT i 584 190 zapisów PLAY z siedmiu
+oryginalnych SAP. Wszystkie 43 859 040 ramek przy 48 kHz mieściły się
+w limicie 7 jednostek S16 na próbkę.
+
+| Profil | Wejścia | Ramki | Największy błąd S16 | Największy RMS błędu w kanale |
+| --- | ---: | ---: | ---: | ---: |
+| `staggered` | 6 | 25 044 000 | 2 | 0,485324 |
+| `staggered-40` | 2 | 11 238 720 | 2 | 0,486850 |
+| `staggered-41` | 8 | 7 576 320 | 1 | 0,495939 |
+
+Kontrole syntetyczne zmieniają AUDC na ostatnim kanale, podają błędny
+adres, ucinają zapis lub pomijają PLAY. Odrzucane są też nieprawidłowe
+liczby ramek i wyniki spoza tolerancji. Testy mono i stereo przeszły
+w wersji z NASM i w C z ASan, UBSan i LeakSanitizerem.
+
+```bash
+make build/sauti_rmt_row.o build/sauti_pokey_dac.o
+src=src/decoders/retro/atari8
+cc -O3 -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" -Iinclude -Isrc/maktabasauti \
+  -DSAUTI_POKEY_DAC_EXTERNAL -DSAUTI_RMT_ROW_EXTERNAL tests/probe_rmt_sap_pcm_sdk.c \
+  "$RMT_POKEY_REFERENCE_DIR/c012294.c" \
+  src/maktabasauti/mks_{alloc,pcm,reader,io,core,nolegacy,registry,decoder}.c \
+  "$src"/{maktabasauti_rmt,atari8_core,atari8_pokey,atari8_pcm,atari8_rmt,atari8_rmt_cycle,atari8_rmt_voice,atari8_rmt_player,atari8_rmt_stream}.c \
+  build/sauti_rmt_row.o build/sauti_pokey_dac.o -lm -o build/sap-pcm-sdk
+python3 tests/probe_rmt_sap_pcm_sdk.py "$RMT_DIR" "$ASMA_DIR" build/sap-dispatch.json \
+  build/sap-pcm-sdk "$ASAP_SOURCE" "$RMT_POKEY_REFERENCE_DIR" build/sap-sdk-pcm.json
+```
+
 ## Powtórzenie
 
 Do skryptów przekazujemy raport wszystkich PLAY z opcjami `--stepper`
@@ -287,3 +340,6 @@ python3 tests/test_rmt_reference_versions.py build/rmt-compare --sdk
 python3 tests/probe_rmt_digital_duration.py "$RMT_DIR" "$PLAY_REPORT" \
   build/rmt-compare build/rmt-compare.json --pcm --sdk
 ```
+
+Dla drugiej próby dodaj `--init-frame` do ostatniego polecenia
+i wybierz nową nazwę pliku wynikowego.

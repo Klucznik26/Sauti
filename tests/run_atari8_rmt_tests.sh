@@ -215,6 +215,13 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
         src/decoders/retro/atari8/atari8_rmt_stream.c src/decoders/retro/atari8/atari8_pokey.c \
         src/decoders/retro/atari8/atari8_pcm.c -lm -o "$out/rmt-pokey-reference"
     "$PYTHON" tests/test_rmt_reference_versions.py "$out/rmt-pokey-reference" --sdk
+    "$CC" $flags -std=c11 -Iinclude -Isrc/maktabasauti -I"$RMT_POKEY_REFERENCE_DIR" \
+        tests/probe_rmt_sap_pcm_sdk.c "$RMT_POKEY_REFERENCE_DIR/c012294.c" \
+        src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c \
+        src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c \
+        src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
+        src/decoders/retro/atari8/maktabasauti_rmt.c $common -lm -o "$out/sap-pcm-sdk"
+    "$PYTHON" tests/test_rmt_sap_pcm_sdk.py "$out/sap-pcm-sdk" "$out/write-trace" "$out/mono.rmt" "$out/stereo.rmt"
     for module in mono stereo; do
         "$out/rmt-pokey-reference" "$out/$module.rmt" 50000 --skctl-init --strict --pcm
         "$out/rmt-pokey-reference" "$out/$module.rmt" 50000 --skctl-init --strict --pcm --timed-writes
