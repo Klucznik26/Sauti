@@ -11,7 +11,8 @@
 extern const maktabasauti_codec_t maktabasauti_rmt_desc;
 void sauti_rmt_pcm_f32(const int16_t *src,float *dst,size_t samples);
 
-static const char *const profiles[]={"default","staggered","staggered-40","staggered-41"};
+enum { PROFILE_SKCTL=4 };
+static const char *const profiles[]={"default","staggered","staggered-40","staggered-41","staggered-sk"};
 
 /* Offsets keep the parsed driver relocatable when a new stream is
  * prepared. The SDK validates values and requests every supported key. */
@@ -26,6 +27,7 @@ typedef struct {
     const uint8_t *data;
     size_t bytes;
     unsigned channels,selected,count,profile;
+    bool offer_skctl;
     char requested[4];
     char range[10],line[4*256],duration[11];
     RmtDriver *driver;
@@ -97,6 +99,7 @@ static RmtPlayer *open_song(const uint8_t *data,size_t size,SautiPcmInfo *info,i
     RmtPlayer *player=calloc(1,sizeof *player+count*sizeof *songs);
     if (!player) return NULL;
     player->profile=profile;
+    player->offer_skctl=profile==PROFILE_SKCTL;
     player->data=data;
     player->bytes=size;
     player->host.struct_size=sizeof player->host;
@@ -204,6 +207,7 @@ static int prepare(const SautiDecoder *decoder,int index,unsigned profile,
     SautiPcmInfo info={0};
     RmtPlayer *next=open_song(player->data,player->bytes,&info,index,profile,songs,count,driver);
     if (!next) return 0;
+    if (songs==player->songs && player->offer_skctl) next->offer_skctl=true;
     if (next->selected!=(index<0 ? player->selected : (unsigned)index) ||
         next->count!=(count ? count : player->count) || info.channels!=decoder->info.channels ||
         info.sample_rate!=decoder->info.sample_rate) {
@@ -335,7 +339,11 @@ int sauti_rmt_prepare_next_profile(const SautiDecoder *decoder,SautiDecoder *out
      * schedule is mono only. Preserve implicit selection for DEFSONG. */
     unsigned count=player->bytes>13 && player->data[13]==1 ? (player->channels==1 ? 4u : 3u) : 2u;
     int index=player->requested[0] ? (int)player->selected : -1;
-    return prepare(decoder,index,(player->profile+1)%count,player->songs,player->range[0]?player->count:0,player->driver,out);
+    /* Map-only SKCTL schedule exits to default without enabling it on
+     * other stereo modules when cycling through the ordinary profiles. */
+    unsigned next=player->profile+1<count ? player->profile+1 : 0;
+    if (!next && player->offer_skctl && player->profile!=PROFILE_SKCTL) next=PROFILE_SKCTL;
+    return prepare(decoder,index,next,player->songs,player->range[0]?player->count:0,player->driver,out);
 }
 static size_t read_frames(void *state,float *out,size_t count) {
     RmtPlayer *player=state;

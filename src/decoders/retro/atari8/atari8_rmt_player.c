@@ -127,7 +127,7 @@ static const uint8_t *write_schedule(const Atari8RmtPlayer *player,Atari8RmtWrit
      * These reference-driver offsets do not establish chip startup
      * phase or physical timing for every driver/profile. */
     static const uint8_t mono_cycles[]={38,42,54,58,70,74,86,90,94};
-    static const uint8_t stereo_cycles[]={38,42,54,58,70,74,86,90,102,106,127,131,143,147,159,163,169,173};
+    static const uint8_t stereo_cycles[]={38,42,54,58,70,74,86,90,102,106,127,131,143,147,159,163,169,173,181,185};
     /* Original v0 uses absolute loads of AUDCTL variables where
      * the v1 driver uses immediate operands. These add two cycles
      * before all writes and two more before stereo AUDCTL. */
@@ -135,7 +135,9 @@ static const uint8_t *write_schedule(const Atari8RmtPlayer *player,Atari8RmtWrit
     static const uint8_t legacy_stereo_cycles[]={40,44,56,60,72,76,88,92,104,108,129,133,145,149,161,165,173,177};
     bool stereo=player->song.info.channels==8u;
     static const uint8_t mono41_cycles[]={41,45,57,61,73,77,89,93,97};
-    *count=stereo ? 18u : 9u;
+    /* The stereo SKCTL driver shares the first 18 stores, then writes
+     * the left and right control bytes in that order, even if unchanged. */
+    *count=timing==RMT_WRITES_SKCTL ? 20u : stereo ? 18u : 9u;
     if (timing==RMT_WRITES_41) return mono41_cycles;
     if (timing==RMT_WRITES_40 || player->song.info.version==0u)
         return stereo ? legacy_stereo_cycles : legacy_mono_cycles;
@@ -153,7 +155,9 @@ Atari8RmtResult atari8_rmt_player_set_write_timing(Atari8RmtPlayer *player, Atar
         return ATARI8_RMT_BAD_FORMAT;
     /* Each scheduled store must occur before the next player call replaces
      * the pending register set. */
-    if ((unsigned)timing>RMT_WRITES_41) return ATARI8_RMT_BAD_FORMAT;
+    if ((unsigned)timing>RMT_WRITES_SKCTL) return ATARI8_RMT_BAD_FORMAT;
+    if (timing==RMT_WRITES_SKCTL && (player->song.info.version!=1u || player->song.info.channels!=8u))
+        return ATARI8_RMT_UNSUPPORTED;
     if (timing==RMT_WRITES_40 || timing==RMT_WRITES_41) {
         if (player->song.info.version!=1u || (timing==RMT_WRITES_41 && player->song.info.channels!=4u))
             return ATARI8_RMT_UNSUPPORTED;
@@ -365,10 +369,14 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
                 audctl|=(uint8_t)(high==1u ? 0x50u : 0x28u);
             }
         }
+        if (next.timed_writes==RMT_WRITES_SKCTL)
+            next.pending_skctl[chip]=next.core.pokey[chip].skctl;
         for (unsigned ch=0;ch<4;++ch) {
             unsigned index=chip*4u+ch;
             if (two_tone_channel[index] && !held_voice[index]) {
-                if (!atari8_core_write(&next.core,(uint16_t)(base+15u),two_tone_channel[index]))
+                if (next.timed_writes==RMT_WRITES_SKCTL)
+                    next.pending_skctl[chip]=two_tone_channel[index];
+                else if (!atari8_core_write(&next.core,(uint16_t)(base+15u),two_tone_channel[index]))
                     return ATARI8_RMT_UNSUPPORTED;
                 break;
             }
@@ -556,9 +564,17 @@ static Atari8RmtResult player_cycle(Atari8RmtPlayer *player, bool batch,
             unsigned i=player->pending_index;
             uint32_t elapsed=player->interval_cycles-player->remaining_cycles;
             if (i<count && elapsed==cycles[i]) {
-                unsigned reg=player->song.info.channels==8u ? stereo_registers[i] : i;
-                uint16_t addr=(uint16_t)(0xd200u+(reg/9u)*16u+reg%9u);
-                if (!atari8_core_write(&player->core,addr,player->pending_registers[reg]))
+                uint16_t addr;
+                uint8_t value;
+                if (i>=18u) {
+                    addr=(uint16_t)(0xd20fu+16u*(i-18u));
+                    value=player->pending_skctl[i-18u];
+                } else {
+                    unsigned reg=player->song.info.channels==8u ? stereo_registers[i] : i;
+                    addr=(uint16_t)(0xd200u+(reg/9u)*16u+reg%9u);
+                    value=player->pending_registers[reg];
+                }
+                if (!atari8_core_write(&player->core,addr,value))
                     return ATARI8_RMT_UNSUPPORTED;
                 player->pending_index=++i;
             }

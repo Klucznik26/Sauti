@@ -209,6 +209,41 @@ static void all_driver_options(void)
     assert(!sauti_rmt_open_map_text(bytes,size,text,&d));
 }
 
+static void skctl_profile(void)
+{
+    uint8_t bytes[512];
+    for (unsigned metadata=0;metadata<2;metadata++) {
+        for (unsigned channels=4;channels<=8;channels+=4) {
+            size_t n=rmt_v2_song_fixture(bytes,channels,metadata,0);
+            unsigned last=bytes[4]+256u*bytes[5];
+            char map[256];
+            snprintf(map,sizeof map,"profile=staggered-sk\nrmt.command7=audctl\n"
+                     "4000-%04X:0:53\n4000-%04X:2:53\n4000-%04X:4:53",last,last,last);
+            SautiDecoder d={0},selected={0},changed={0};
+            int ok=sauti_rmt_open_map_text(bytes,n,map,&d);
+            assert(ok==(channels==8 && !metadata));
+            if (!ok) continue;
+            assert(sauti_rmt_prepare(&d,2,&selected));
+            assert(!strcmp(sauti_rmt_profile(&selected),"staggered-sk"));
+            assert(sauti_rmt_prepare_next_profile(&selected,&changed));
+            unsigned index=0;
+            assert(!strcmp(sauti_rmt_profile(&changed),"default"));
+            assert(sauti_rmt_subsongs(&changed,&index)==3 && index==2);
+            const char *cycle[]={"staggered","staggered-40","staggered-sk","default"};
+            for (unsigned i=0;i<4;i++) {
+                SautiDecoder next={0};
+                assert(sauti_rmt_prepare_next_profile(&changed,&next));
+                assert(!strcmp(sauti_rmt_profile(&next),cycle[i]));
+                sauti_legacy_decoder_close(&changed);
+                changed=next;
+            }
+            sauti_legacy_decoder_close(&changed);
+            sauti_legacy_decoder_close(&selected);
+            sauti_legacy_decoder_close(&d);
+        }
+    }
+}
+
 static void maximum_map(void)
 {
     uint8_t bytes[512];
@@ -232,6 +267,7 @@ static void maximum_map(void)
 int main(void)
 {
     maximum_map();
+    skctl_profile();
     all_driver_options();
     for (unsigned ch=4;ch<=8;ch+=4) {
         driver_map(ch,0,0);

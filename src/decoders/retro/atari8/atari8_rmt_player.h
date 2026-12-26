@@ -11,7 +11,8 @@ typedef enum {
     RMT_WRITES_SIMULTANEOUS,
     RMT_WRITES_STAGGERED,
     RMT_WRITES_40,
-    RMT_WRITES_41
+    RMT_WRITES_41,
+    RMT_WRITES_SKCTL /* stereo v1, refresh both SKCTL after AUDCTL */
 } Atari8RmtWriteTiming;
 
 /* Experimental streaming subset, not a registered decoder. The module is
@@ -29,6 +30,7 @@ typedef struct {
     uint32_t interval_cycles, interval_base, remaining_cycles;
     uint8_t interval_remainder, interval_divisor, interval_phase;
     uint8_t pending_registers[18], pending_index;
+    uint8_t pending_skctl[2];
     uint8_t legacy_registers[18]; /* v0 output prepared for the following call */
     Atari8RmtWriteTiming timed_writes; /* experimental reference-driver schedule */
     bool register_only; /* logical-tick analysis cannot be resumed as PCM */

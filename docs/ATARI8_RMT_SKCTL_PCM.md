@@ -372,3 +372,58 @@ python3 tests/probe_rmt_digital_duration.py "$RMT_DIR" "$PLAY_REPORT" \
 
 Dla drugiej próby dodaj `--init-frame` do ostatniego polecenia
 i wybierz nową nazwę pliku wynikowego.
+
+## Zmierzone sterowniki stereo i zapisy SKCTL (2026-12-26)
+
+Dla dziewięciu par z [manifestu](../tests/rmt_measured_drivers.json)
+sprawdzamy adres, wartość i takt każdego zapisu PLAY podczas rzeczywistego
+odczytu SDK. Sonda przechwytuje `atari8_core_write` i liczy takty
+przekazane do `atari8_pcm_feed_u16_run`. Porównanie zaczyna się po pełnej
+klatce INIT. Sprawdza liczbę taktów, wyczerpanie obu strumieni zapisów
+i EOF. Dodatkowo odczytuje PCM mapy odtwarzacza, sprawdza każdą próbkę
+względem SDK i ponawia odczyt po przewinięciu. Obserwacja zapisów jest
+włączona tylko podczas pierwszego, sekwencyjnego odczytu SDK.
+
+Oryginalny SAP wykonuje zewnętrzny ASAP. Wersje ze śledzeniem i bez niego
+muszą oddać identyczne PCM. Przechwycone zapisy z INIT i PLAY sterują
+niezależnym modelem C012294. Filtr i metryki pozostają takie jak w próbie
+oryginalnych sterowników opisanej wyżej. Maksymalny dopuszczalny błąd to
+7 jednostek S16. Nie przesuwamy przebiegów, aby poprawić wynik.
+
+W ośmiu SAP sprawdzono cały zadeklarowany TIME. W Why Do You Dance With Me?
+brakuje TIME, więc użyto okna 300 s. White Lamp wymaga `staggered-40`,
+Why Do You Dance With Me? wymaga `staggered-sk`, a pozostałe siedem
+używa `staggered`. Wybór wynika z pierwszego wywołania oryginalnego
+sterownika. W żadnym z dziewięciu przypadków nie dobierano przesunięcia
+na podstawie PCM. Czasy zapisów dotyczą modelu procesora ASAP.
+
+W Why Do You Dance With Me? oba układy dostają SKCTL=$03 po każdym
+wywołaniu. Dlatego dodatkowa macierz używa własnych instrumentów
+z komendą 7 i parametrem $FE, po którym występuje $FD, $FC albo $FF.
+W każdym przypadku podmieniamy wyłącznie segment muzyczny i FASTPLAY
+w tymczasowym SAP. Każdy z ośmiu kanałów sprawdzamy przy głośności
+0 i 15 oraz prędkości silnika 1–4. Każda próba trwa 120 ms.
+
+Aby odtworzyć porównanie na Linuksie z linkerem GNU, przygotuj
+[mapy ze zmierzonym strojeniem](rmt-maps/README.md#pomiar-lokalnej-pary-sap-i-rmt)
+według pól `video_rows`, `fastplay` i `flags` w manifeście. Nie zmieniaj
+treści wejściowych map. Sonda identyfikuje je po SHA-256 i sama dodaje
+harmonogram oraz czas testu. `RMT_DIR` zawiera moduły nazwane według
+ścieżek ASMA z separatorem `__` i rozszerzeniem `.rmt`.
+
+```sh
+make probe-rmt-measured RMT_POKEY_REFERENCE_DIR="$RMT_POKEY_REFERENCE_DIR"
+python3 tests/probe_rmt_measured_pcm.py "$RMT_DIR" "$ASMA_DIR" "$MAP_DIR" \
+  build/probe_rmt_measured "$ASAP_DIR" "$RMT_POKEY_REFERENCE_DIR" \
+  build/measured-pcm.json --export-dir build/measured-maps
+python3 tests/probe_rmt_skctl_stores.py build/rmt-regression/stereo.rmt \
+  "$ASMA_DIR/Composers/Eisenhammer_Zdenek/Why_Do_You_Dance_With_Me-132.sap" \
+  "$SK_MAP" build/probe_rmt_measured "$ASAP_DIR" "$RMT_POKEY_REFERENCE_DIR" \
+  build/measured-skctl.json
+```
+
+`SK_MAP` wskazuje pierwotną mapę pomiarową dla tego SAP.
+Opcjonalny nowy katalog `--export-dir` otrzymuje gotowe mapy odtwarzacza
+po udanej weryfikacji. Dla SAP bez TIME eksport pozostawia czas 0,
+aby nie narzucać długości okna pomiarowego. Muzyka, sterowniki i tablice
+strojenia pozostają u użytkownika.

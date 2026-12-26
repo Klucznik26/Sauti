@@ -3478,6 +3478,17 @@ $(OBJDIR)/probe_rmt_driver_map: tests/probe_rmt_driver_map.c src/sauti_decoder.c
 	$(CC) $(CFLAGS) -Iinclude -Isrc/maktabasauti $(RMT_PLAYER_FLAGS) -o $@ $< src/sauti_decoder.c \
 	  $(RMT_PLAYER_SRC) $(RMT_DRIVER_SDK_SRC) -lm -no-pie
 
+# Local test oracle only. Never link the external chip into a player or SDK.
+.PHONY: probe-rmt-measured
+probe-rmt-measured: $(RMT_PLAYER_SRC) $(RMT_PLAYER_HEADERS) $(RMT_DRIVER_SDK_SRC)
+	@test -n "$(RMT_POKEY_REFERENCE_DIR)" || { echo "Set RMT_POKEY_REFERENCE_DIR for C012294"; exit 1; }
+	$(CC) -O3 -std=c11 -Iinclude -Isrc/maktabasauti -I"$(RMT_POKEY_REFERENCE_DIR)" \
+	  $(RMT_PLAYER_FLAGS) -DRMT_COMPARE_PLAYER -DRMT_COMPARE_STORES \
+	  -Wl,--wrap=atari8_core_write,--wrap=atari8_pcm_feed_u16_run \
+	  tests/probe_rmt_sap_pcm_sdk.c "$(RMT_POKEY_REFERENCE_DIR)/c012294.c" \
+	  src/sauti_decoder.c $(RMT_PLAYER_SRC) $(RMT_DRIVER_SDK_SRC) -lm -no-pie \
+	  -o $(OBJDIR)/probe_rmt_measured
+
 .PHONY: test-rmt-player
 $(OBJDIR)/test_rmt_player_v2_map: tests/test_rmt_player_v2_map.c tests/rmt_v2_song_fixture.h src/sauti_decoder.c $(RMT_PLAYER_SRC)
 	$(CC) $(CFLAGS) -Iinclude -Isrc/maktabasauti $(RMT_PLAYER_FLAGS) -o $@ $< src/sauti_decoder.c $(RMT_PLAYER_SRC) -lm -no-pie

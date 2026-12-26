@@ -12,6 +12,33 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Dokładne zapisy PLAY i PCM dziewięciu sterowników RMT8 (2026-12-26)
+
+Nowy profil `rmt.write_timing=staggered-sk` dla stereo v1 wykonuje
+po zapisach AUDF, AUDC i AUDCTL dwa zapisy SKCTL w taktach 181 i 185.
+Ustawienie `profile=staggered-sk` w mapie udostępnia profil w cyklu F8.
+Pozostałe profile działają jak wcześniej.
+
+[Procedura i zakres](ATARI8_RMT_SKCTL_PCM.md#zmierzone-sterowniki-stereo-i-zapisy-skctl-2026-12-26)
+obejmują odczyt publicznego SDK i adaptera, trzy pozycje ponownego
+odczytu oraz porównanie z zewnętrznym C012294 sterowanym zapisami SAP.
+Przenośne C i wersja z NASM dały identyczne rekordy wyników.
+
+- Dziewięć par z manifestu, 2 957 978 zgodnych zapisów PLAY, 57 260 352
+  ramki przy 48 kHz. Maksymalna różnica 2 S16 przy progu 7. Sprawdzono
+  osiem pełnych TIME i 300 sekund utworu bez TIME. Eksport dziewięciu
+  lokalnych map zachował tablice i ustawił odpowiednie harmonogramy.
+- Zmiany SKCTL w 192 własnych przypadkach, 57 600 zgodnych zapisów,
+  1 105 920 ramek i maksymalna różnica 1 S16. Wszystkie 201 przesunięć
+  zapisu o jeden takt wykryto przed porównaniem próbek.
+- Przeszły testy odtwarzacza, w tym odrzucenie niewłaściwego wariantu,
+  zbyt krótkiego okresu PLAY i porównanie stanu w każdym takcie
+  przełączenia SKCTL. Próby rdzenia i map wykonano też z ASan i UBSan.
+
+Wynik dotyczy wskazanych sterowników PAL, linii 0 i jawnych opcji.
+Nie rozstrzyga niezależnego PCM pozostałych modułów, sprzętowego
+czasowania zapisu ani odczytu binarnych PLR i TUN.
+
 ## Strojenie sterowników w mapach odtwarzacza (2026-12-26)
 
 Odtwarzacz SDL przekazuje opcjonalne [ustawienia mapy](rmt-maps/README.md#strojenie-sterownika)

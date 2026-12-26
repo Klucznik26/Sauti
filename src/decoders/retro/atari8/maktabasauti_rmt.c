@@ -181,6 +181,7 @@ static bool options(const maktabasauti_host_t *host, RmtOptions *out)
     if (s) {
         if (word_equal(s,"staggered")) out->timed_writes=RMT_WRITES_STAGGERED;
         else if (word_equal(s,"staggered-40")) out->timed_writes=RMT_WRITES_40;
+        else if (word_equal(s,"staggered-sk")) out->timed_writes=RMT_WRITES_SKCTL;
         else if (word_equal(s,"staggered-41")) out->timed_writes=RMT_WRITES_41;
         else if (!word_equal(s,"simultaneous")) return false;
     }

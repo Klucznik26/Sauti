@@ -1061,6 +1061,40 @@ static int dump_slide(unsigned slide, unsigned minimum, unsigned track, unsigned
     return ferror(stdout) ? 1 : 0;
 }
 
+static void stereo_skctl_timing(void)
+{
+    uint8_t bytes[128];
+    Atari8RmtPlayer p;
+    Atari8RmtTuning tuning={0};
+    tuning.present=ATARI8_RMT_COMMAND7_AUDCTL;
+    size_t n=fixture(bytes,false);
+    CHECK(atari8_rmt_player_open(&p,bytes,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_set_write_timing(&p,RMT_WRITES_SKCTL)==ATARI8_RMT_UNSUPPORTED);
+    n=named_fixture(bytes,true,true);
+    CHECK(atari8_rmt_player_open(&p,bytes,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_set_write_timing(&p,RMT_WRITES_SKCTL)==ATARI8_RMT_UNSUPPORTED);
+    n=fixture(bytes,true);
+    bytes[6+0x22]=bytes[6+0x25]=0x7a;
+    bytes[6+0x23]=0xfe; bytes[6+0x26]=0xfd;
+    CHECK(atari8_rmt_player_open(&p,bytes,n,0,48000,false)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_set_fastplay(&p,1)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_set_write_timing(&p,RMT_WRITES_SKCTL)==ATARI8_RMT_UNSUPPORTED);
+    CHECK(atari8_rmt_player_set_fastplay(&p,2)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_set_write_timing(&p,RMT_WRITES_SKCTL)==ATARI8_RMT_OK);
+    CHECK(atari8_rmt_player_set_tuning(&p,&tuning)==ATARI8_RMT_OK);
+    for (unsigned tick=0;tick<4;tick++) {
+        unsigned old=tick%2?0x8b:3, value=tick%2?3:0x8b;
+        for (unsigned cycle=0;cycle<228;cycle++) {
+            bool ready;
+            int16_t pcm[2];
+            CHECK(atari8_rmt_player_cycle(&p,pcm,&ready)==ATARI8_RMT_OK);
+            CHECK(p.core.pokey[0].skctl==(cycle<181?old:value));
+            CHECK(p.core.pokey[1].skctl==(cycle<185?old:value));
+            if (cycle>=173) CHECK(p.pending_index==18u+(cycle>=181)+(cycle>=185));
+        }
+    }
+}
+
 static void timed_write_test(bool stereo)
 {
     uint8_t data[128];
@@ -1218,6 +1252,7 @@ int main(int argc, char **argv)
     stale_invalid_instrument_preserves_voice();
     early_end_note_test();
     stripped_v2_test(false); stripped_v2_test(true);
+    stereo_skctl_timing();
     timed_write_test(false); timed_write_test(true);
     linked_bass_test(false); linked_bass_test(true);
     for (unsigned ch=0;ch<4;++ch) { filter_test(false,ch); filter_test(true,ch); }

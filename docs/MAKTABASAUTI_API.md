@@ -649,16 +649,21 @@ Opcja `rmt.write_timing` określa harmonogram zapisu rejestrów POKEY.
 Domyślnie `simultaneous` zapisuje je jednocześnie. Wariant `staggered`
 rozmieszcza zapisy według wersji modułu. Dla v1 pierwszy zapis następuje
 po 38 zegarach. Jeśli znasz program odtwarzający osadzony w oryginalnym
-SAP, możesz jawnie wybrać jeden z dwóch dodatkowych harmonogramów v1.
+SAP, możesz jawnie wybrać jeden z dodatkowych harmonogramów v1.
 
 | Wartość | Moduły | Pierwszy zapis | Przykłady |
 | --- | --- | ---: | --- |
 | `staggered-40` | RMT4 i RMT8 v1 | 40 zegarów | Enigma part 2, Time to Turn |
 | `staggered-41` | RMT4 v1 | 41 zegarów | Crownland |
+| `staggered-sk` | RMT8 v1 | 38 zegarów | Why Do You Dance With Me? |
 
 Liczby określają czas od początku każdego wywołania. Harmonogram obejmuje
 również kolejne zapisy. W stereo odstępy mogą być inne niż w mono.
-Obie opcje zachowują semantykę instrumentów i sekwencera v1.
+Wariant `staggered-sk` po 18 zwykłych zapisach aktualizuje SKCTL obu
+układów w taktach 181 i 185. Wymaga odstępu PLAY dłuższego niż 185
+taktów. Dla sterownika z komendami dwutonowymi podaj także
+`rmt.command7=audctl`. Sam wybór harmonogramu nie zmienia interpretacji
+komend ani tablic strojenia.
 Przewijanie i reset zachowują wybór. Niezgodny wariant modułu powoduje
 odmowę otwarcia. Dekoder nie wybiera profilu na podstawie nazwy pliku.
 [Zakres weryfikacji](ATARI8_RMT_SKCTL_PCM.md#oryginalne-programy-sap).

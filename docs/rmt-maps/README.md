@@ -18,7 +18,9 @@ profile=staggered-41
 ```
 
 Dostępne są `default` i `staggered`. Dla v1 można też wybrać
-`staggered-40`, a dla v1 mono również `staggered-41`. Nagłówek jest
+`staggered-40`, dla v1 mono również `staggered-41`, a dla v1 stereo
+`staggered-sk`. Ten ostatni wariant zapisuje dodatkowo SKCTL obu układów
+POKEY. F8 uwzględnia go w cyklu po wskazaniu go w mapie. Nagłówek jest
 opcjonalny. Bez niego pozostaje bieżący profil, a przy pierwszym otwarciu
 modułu wymagającego mapy obowiązuje `default`. Błędna nazwa, powtórzony
 nagłówek lub profil nieobsługiwany przez moduł powodują odrzucenie mapy.

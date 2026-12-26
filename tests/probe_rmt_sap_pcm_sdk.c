@@ -95,6 +95,40 @@ static bool next_event(FILE *f,Event *e,unsigned chips,uint32_t end)
     return e->reg<=8 || e->reg==15;
 }
 
+#ifdef RMT_COMPARE_STORES
+/* Observe only sequential SDK reads. The adapter runs separately, and
+ * the reference chip receives its own copy of the external bus trace. */
+#include "../src/decoders/retro/atari8/atari8_core.h"
+#include "../src/decoders/retro/atari8/atari8_pcm.h"
+static FILE *bus;
+static uint32_t elapsed,stop_clock;
+static unsigned stores;
+static bool observing,failed;
+
+bool __real_atari8_pcm_feed_u16_run(Atari8Pcm *,const uint16_t *,uint32_t,double,int16_t *);
+bool __wrap_atari8_pcm_feed_u16_run(Atari8Pcm *p,const uint16_t *levels,uint32_t clocks,double gain,int16_t *frame)
+{
+    if (observing) elapsed+=clocks;
+    return __real_atari8_pcm_feed_u16_run(p,levels,clocks,gain,frame);
+}
+
+bool __real_atari8_core_write(Atari8Core *,uint16_t,uint8_t);
+bool __wrap_atari8_core_write(Atari8Core *p,uint16_t address,uint8_t value)
+{
+    if (observing && !failed) {
+        Event e={0};
+        if (!next_event(bus,&e,2,stop_clock) || e.clock!=elapsed ||
+            address!=0xd200u+16u*e.chip+e.reg || value!=e.value) {
+            fprintf(stderr,"PLAY store %u: expected %u %04X %02X, got %u %04X %02X\n",
+                    stores,e.clock,0xd200u+16u*e.chip+e.reg,e.value,elapsed,address,value);
+            failed=true;
+        }
+        stores++;
+    }
+    return __real_atari8_core_write(p,address,value);
+}
+#endif
+
 static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned frames,unsigned chips,bool ntsc)
 {
     const uint32_t init=114u*(ntsc?262u:312u);
@@ -112,6 +146,14 @@ static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned frames,unsig
         ad_pokey_advance(&p[i],64);
         ad_pokey_write(&p[i],15,3);
     }
+#ifdef RMT_COMPARE_STORES
+    elapsed=init;
+    stop_clock=end;
+    for (unsigned i=0;i<22;i++) {
+        Event prefix={0};
+        if (!next_event(bus,&prefix,chips,end) || prefix.clock>=init) return false;
+    }
+#endif
     Event e={0};
     if (!next_event(events,&e,chips,end)) return false;
     unsigned before=0,writes=0,phase=0;
@@ -133,8 +175,15 @@ static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned frames,unsig
                 if (index==got) {
                     size_t n=frames-ref.frames;
                     if (n>257) n=257;
+#ifdef RMT_COMPARE_STORES
+                    observing=true;
+#endif
                     if (maktabasauti_decoder_read(d,pcm,n,MAKTABASAUTI_FORMAT_S16,&got)!=MAKTABASAUTI_OK || got!=n)
                         return false;
+#ifdef RMT_COMPARE_STORES
+                    observing=false;
+                    if (failed) return false;
+#endif
 #ifdef RMT_COMPARE_PLAYER
                     if (!player_matches(pcm,n,chips)) return false;
 #endif
@@ -149,6 +198,9 @@ static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned frames,unsig
         }
         for (unsigned i=0;i<chips;i++) ad_pokey_advance(&p[i],1);
     }
+#ifdef RMT_COMPARE_STORES
+    if (elapsed!=end || stores!=writes || fgetc(bus)!=EOF || ferror(bus)) return false;
+#endif
     if (ref.frames!=frames || before!=11*chips || !writes || index!=got ||
         maktabasauti_decoder_read(d,pcm,1,MAKTABASAUTI_FORMAT_S16,&got)!=MAKTABASAUTI_EOF || got) return false;
 #ifdef RMT_COMPARE_PLAYER
@@ -176,7 +228,9 @@ static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned frames,unsig
 
 int main(int argc,char **argv)
 {
-#ifdef RMT_COMPARE_PLAYER
+#ifdef RMT_COMPARE_STORES
+    if (argc<12 || argc>75 || strcmp(argv[4],"2") || argv[10][0]!='@') return 2;
+#elif defined(RMT_COMPARE_PLAYER)
     if (argc<11 && argc!=6 && argc!=7 && argc!=8) return 2;
 #else
     if (argc!=9) return 2;
@@ -208,7 +262,12 @@ int main(int argc,char **argv)
     if (!f) return 2;
     /* Historical exports have no TIME. Require the exact SDK length,
      * without rounding to milliseconds or imposing a duration override. */
-    const maktabasauti_option_t opts[]={{"sample_rate","48000"},
+#ifdef RMT_COMPARE_STORES
+    maktabasauti_option_t opts[72]=
+#else
+    const maktabasauti_option_t opts[]=
+#endif
+        {{"sample_rate","48000"},
         {"rmt.pokey_init","skctl64"},{"rmt.init_frame","on"},
         {"rmt.write_timing",timing},
         {legacy || v2?"rmt.reported_limit":"rmt.duration_ms",legacy || v2?"on":argv[3]},
@@ -220,6 +279,17 @@ int main(int argc,char **argv)
     maktabasauti_stream_info_t info={0};
     bool ok=false;
 #ifdef RMT_COMPARE_PLAYER
+#ifdef RMT_COMPARE_STORES
+    if (data[13]!=1 || !open_player(data,n,chips,frames,timing,2,argv+9)) goto done;
+    for (int i=11;i<argc;i++) {
+        char *eq=strchr(argv[i],'=');
+        if (!eq || eq==argv[i] || !eq[1]) goto done;
+        *eq=0;
+        opts[i-3]=(maktabasauti_option_t){argv[i],eq+1};
+    }
+    bus=fopen(argv[2],"rb");
+    if (!bus) goto done;
+#else
     if (argc==8) {
         /* Historical map indexes correspond to pattern lines, and the
          * adapter must obtain its profile from the map without cycling F8. */
@@ -249,10 +319,14 @@ int main(int argc,char **argv)
             player.info.total_frames!=frames) goto done;
     } else if (!open_player(data,n,chips,frames,timing,argc-9,argv+9)) goto done;
 #endif
+#endif
     if (maktabasauti_registry_create(NULL,&registry)!=MAKTABASAUTI_OK) goto done;
     if (maktabasauti_registry_add(registry,&maktabasauti_rmt_desc)!=MAKTABASAUTI_OK) goto done;
     params.struct_size=sizeof params; params.abi_version=MAKTABASAUTI_ABI_VERSION;
     params.registry=registry; params.options=opts; params.option_count=legacy?(mapped?6:5):sizeof opts/sizeof *opts;
+#ifdef RMT_COMPARE_STORES
+    params.option_count=(unsigned)argc-3;
+#endif
     if (maktabasauti_io_from_memory(data,n,NULL,&params.io)!=MAKTABASAUTI_OK) goto done;
     if (maktabasauti_decoder_open(&params,&d)!=MAKTABASAUTI_OK) {
         params.io.close(params.io.user);
@@ -262,6 +336,9 @@ int main(int argc,char **argv)
     if (maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK && info.sample_rate==48000 &&
         info.channels==chips && info.total_frames==frames) ok=compare(d,f,frames,chips,ntsc);
 done:
+#ifdef RMT_COMPARE_STORES
+    if (bus) fclose(bus);
+#endif
 #ifdef RMT_COMPARE_PLAYER
     sauti_legacy_decoder_close(&player);
 #endif
