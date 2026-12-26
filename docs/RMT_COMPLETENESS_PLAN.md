@@ -20,9 +20,17 @@ Dla mapy 4,0,2 porównano 12 pełnych strumieni z własnymi wzorcami v1
 (69 312 ramek przy 48 kHz, PAL/NTSC, mono/stereo), także od 1/3 długości.
 Sprawdzono błędny zakres, linię i liczbę wpisów, nadpisanie czasu oraz
 zmianę profilu. Test mapy przeszedł z ASan, UBSan i LSan w C i z NASM.
-Okno nadal wymaga wstępnego otwarcia bez mapy. Brakuje obsługi plików
-wymagających jawnych linii już w chwili otwarcia w SDL. Zakres v2 bez
-PLR/TUN i ograniczenia niezależnej weryfikacji brzmienia pozostają w mocy.
+
+Gdy trzy deklaracje RMX1 prowadzą do dwóch niezależnych pętli, SDL zachowuje
+obraz modułu i czeka na jawną mapę. Test adaptera z ASan, UBSan i LSan
+w obu kompilacjach obejmuje teraz także otwarcie bez wcześniejszego
+dekodera, odrzucenie dwóch wpisów i wybór trzeciego z poprawnej mapy.
+`make test-rmt-window-x11` przeszedł dla v0, v1 oraz v2 stereo NTSC.
+W v2 sprawdzono wskazówkę w tytule, błędną mapę, ponowienie przez Xdnd,
+PgDn, F8, odtwarzanie i ponowne otwarcie. Test SDL z wyjściem dummy
+sprawdza też ponowienie po podmianie pliku na dysku dla mono i stereo,
+PAL i NTSC. Dane v2 są syntetyczne. Nadal brakuje niezależnego wzorca
+brzmienia v2 i obsługi rozszerzeń PLR/TUN.
 
 ## Mapy v0 i v1 oraz wszystkie linie historycznych modułów v0 (2026-12-26)
 

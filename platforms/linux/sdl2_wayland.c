@@ -2209,6 +2209,9 @@ typedef struct {
     SautiMp3SdlPlayer *portable_mp3;
     double duration;
     char loaded[PATH_MAX];
+    SautiPendingRmt pending;
+    char pending_path[PATH_MAX];
+    int map_failed;
     int audio_ready;
     int muted;
 } SautiPlayer;
@@ -2258,6 +2261,7 @@ static void player_unload(SautiPlayer *p){
     if(p->music){Mix_FreeMusic(p->music);p->music=NULL;}
     sauti_mp3_sdl_destroy(p->portable_mp3);
     p->portable_mp3=NULL;
+    sauti_mp3_sdl_discard_rmt(&p->pending);
     p->loaded[0]=0;
     p->duration=0.0;
 }
@@ -2267,7 +2271,12 @@ static int player_load(SautiPlayer *p,const char *path){
     if(player_init(p)!=0)return -1;
     const char *ext=strrchr(path,'.');
     if(ext && (strcasecmp(ext,".mp3")==0 || strcasecmp(ext,".mp2")==0 || strcasecmp(ext,".mp1")==0 || strcasecmp(ext,".ogg")==0 || strcasecmp(ext,".oga")==0 || strcasecmp(ext,".opus")==0 || strcasecmp(ext,".wav")==0 || strcasecmp(ext,".voc")==0 || strcasecmp(ext,".aif")==0 || strcasecmp(ext,".aiff")==0 || strcasecmp(ext,".aifc")==0 || strcasecmp(ext,".aac")==0 || strcasecmp(ext,".m4a")==0 || strcasecmp(ext,".alac")==0 || strcasecmp(ext,".webm")==0 || strcasecmp(ext,".flac")==0 || strcasecmp(ext,".wv")==0 || strcasecmp(ext,".mid")==0 || strcasecmp(ext,".midi")==0 || strcasecmp(ext,".wsd")==0 || strcasecmp(ext,".rmt")==0 || strcasecmp(ext,".avr")==0 || strcasecmp(ext,".dvs")==0 || strcasecmp(ext,".ym")==0 || strcasecmp(ext,".dtm")==0 || strcasecmp(ext,".sndh")==0 || strcasecmp(ext,".snd")==0)){
-        p->portable_mp3=sauti_mp3_sdl_open(path);
+        p->portable_mp3=sauti_mp3_sdl_open_or_defer(path,!strcasecmp(ext,".rmt")?&p->pending:NULL);
+        if(p->pending.bytes){
+            p->map_failed=0;
+            snprintf(p->pending_path,sizeof p->pending_path,"%s",path);
+            return -1;
+        }
         if(p->portable_mp3){
             p->duration=sauti_mp3_sdl_duration(p->portable_mp3);
             sauti_mp3_sdl_mute(p->portable_mp3,p->muted);
@@ -2629,7 +2638,20 @@ int main(int argc, char **argv) {
                 const char *path=event.drop.file;
                 const char *ext=path?strrchr(path,'.'):NULL;
                 if(event.type==SDL_DROPFILE && event.drop.windowID==SDL_GetWindowID(window) &&
-                   ext && !strcasecmp(ext,".rmtmap") && sauti_mp3_sdl_rmt_profile(player.portable_mp3)){
+                   ext && !strcasecmp(ext,".rmtmap") && player.pending.bytes){
+                    player.portable_mp3=sauti_mp3_sdl_finish_rmt(&player.pending,path);
+                    if(player.portable_mp3){
+                        sauti_mp3_sdl_mute(player.portable_mp3,player.muted);
+                        player.duration=sauti_mp3_sdl_duration(player.portable_mp3);
+                        snprintf(player.loaded,sizeof player.loaded,"%s",player.pending_path);
+                        snprintf(browser.selected_track,sizeof browser.selected_track,"%s",player.loaded);
+                        sauti_app_stopped(&app);
+                    }else{
+                        player.map_failed=1;
+                        fprintf(stderr,"Sauti: could not apply RMT map\n");
+                    }
+                }else if(event.type==SDL_DROPFILE && event.drop.windowID==SDL_GetWindowID(window) &&
+                         ext && !strcasecmp(ext,".rmtmap") && sauti_mp3_sdl_rmt_profile(player.portable_mp3)){
                     if(sauti_mp3_sdl_load_rmt_map(player.portable_mp3,path))
                         player.duration=sauti_mp3_sdl_duration(player.portable_mp3);
                     else
@@ -3110,7 +3132,13 @@ int main(int argc, char **argv) {
                 right_scratch?right_scratch->smooth_bands:NULL);
         }
         SDL_RenderPresent(renderer);
-        if(browser.selected_track[0]){
+        if(player.pending.bytes){
+            const char *name=strrchr(player.pending_path,'/');
+            char title[512];
+            snprintf(title,sizeof title,"Sayari Sauti - %.285s [%sDrop .rmtmap]",
+                     name?name+1:player.pending_path,player.map_failed?"Map failed. ":"");
+            SDL_SetWindowTitle(window,title);
+        }else if(browser.selected_track[0]){
             const char *name=strrchr(browser.selected_track,'/');
             char title[512],songs[60]="",profile[48]="";
             unsigned current=0,count=sauti_mp3_sdl_subsongs(player.portable_mp3,&current);

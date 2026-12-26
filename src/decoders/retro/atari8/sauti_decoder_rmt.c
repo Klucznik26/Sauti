@@ -2,6 +2,7 @@
  * owns subsong selection, duration policy, POKEY synthesis and checkpoints. */
 #include "sauti_decoder_rmt.h"
 #include "atari8_rmt_transport.h"
+#include "atari8_rmt.h"
 #include "maktabasauti/maktabasauti_codec.h"
 #include <stdlib.h>
 #include <stdio.h>
@@ -133,6 +134,24 @@ static RmtPlayer *open_song(const uint8_t *data,size_t size,SautiPcmInfo *info,i
     info->total_frames=stream.total_frames==MAKTABASAUTI_UNKNOWN_LENGTH ? 0 : stream.total_frames;
     return player;
 }
+int sauti_rmt_needs_map(const uint8_t *data,size_t size) {
+    Atari8RmtInfo info;
+    Atari8RmtSubsongs found;
+    return data && size>=22 && data[13]==2 &&
+        atari8_rmt_parse(data,size,&info)==ATARI8_RMT_OK &&
+        info.metadata_song_count>1 && atari8_rmt_subsongs_recover(&info,&found)!=ATARI8_RMT_OK;
+}
+
+int sauti_rmt_open_map(const uint8_t *data,size_t size,const SautiRmtSong *songs,
+                       unsigned count,unsigned selected,SautiDecoder *out) {
+    if (!data || !out || !songs || selected>=count || count>256) return 0;
+    SautiPcmInfo info={0};
+    RmtPlayer *player=open_song(data,size,&info,(int)selected,0,songs,count);
+    if (!player) return 0;
+    *out=(SautiDecoder){&sauti_decoder_rmt_ops,player,info};
+    return 1;
+}
+
 static void *open_module(const uint8_t *data,size_t size,SautiPcmInfo *info) {
     return open_song(data,size,info,-1,0,NULL,0);
 }

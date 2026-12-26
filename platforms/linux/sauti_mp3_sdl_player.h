@@ -5,6 +5,12 @@
 #include "sauti_decoder_rmt.h"
 typedef struct SautiMp3SdlPlayer SautiMp3SdlPlayer;
 SautiMp3SdlPlayer *sauti_mp3_sdl_open(const char *path);
+/* Zero-initialize before use. A failed implicit open may retain a v2
+ * image here. Successful map installation consumes it, failure allows retry. */
+typedef struct { uint8_t *bytes; size_t size; } SautiPendingRmt;
+SautiMp3SdlPlayer *sauti_mp3_sdl_open_or_defer(const char *path,SautiPendingRmt *pending);
+SautiMp3SdlPlayer *sauti_mp3_sdl_finish_rmt(SautiPendingRmt *pending,const char *map);
+void sauti_mp3_sdl_discard_rmt(SautiPendingRmt *pending);
 void sauti_mp3_sdl_destroy(SautiMp3SdlPlayer *p);
 void sauti_mp3_sdl_pump(SautiMp3SdlPlayer *p);
 void sauti_mp3_sdl_play(SautiMp3SdlPlayer *p);

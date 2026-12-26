@@ -10,6 +10,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "rmt_player_fixture.h"
+#include "rmt_v2_song_fixture.h"
 
 static Display *display;
 static Window source,target,keyboard;
@@ -133,7 +134,7 @@ static void open_module(void){
     press(XK_Down);press(XK_Down);
     wait_title(" |  test.rmt");
     press(XK_Return);
-    keyboard=wait_title("test.rmt [POKEY default F8]");
+    keyboard=wait_title(getenv("SAUTI_TEST_V2")?"test.rmt [Drop .rmtmap]":"test.rmt [POKEY default F8]");
 }
 
 int main(void){
@@ -144,8 +145,9 @@ int main(void){
     XSetErrorHandler(xerror);
     source=XCreateSimpleWindow(display,DefaultRootWindow(display),0,0,1,1,0,0,0);
     bool legacy=getenv("SAUTI_TEST_V0")!=NULL;
-    uint8_t bytes[96];
-    size_t size=legacy ? named_fixture(bytes,true,true) : fixture(bytes,false);
+    bool v2=getenv("SAUTI_TEST_V2")!=NULL;
+    uint8_t bytes[512];
+    size_t size=v2 ? rmt_v2_needs_map_fixture(bytes,8,1) : legacy ? named_fixture(bytes,true,true) : fixture(bytes,false);
     unsigned last=bytes[4]+256u*bytes[5];
     FILE *f=fopen("music/test.rmt","wbx");
     if(!f || fwrite(bytes,1,size,f)!=size || fclose(f))fail("module");
@@ -157,6 +159,25 @@ int main(void){
     target=wait_title("Sayari Sauti - ASM");
     open_module();
     drop(uri);
+    if(v2){
+        wait_title("[Map failed. Drop .rmtmap]");
+        f=fopen("test map.rmtmap","w");
+        if(!f || fprintf(f,"4000-%04X:4:65000\n4000-%04X:0:99000\n4000-%04X:2:0\n",
+                         last,last,last)<0 || fclose(f))fail("v2 map");
+        drop(uri);
+        wait_title("[RMT 1/3 PgUp/PgDn] [POKEY default F8] [0:00 / 1:05]");
+        press(XK_Page_Down);
+        wait_title("[RMT 2/3 PgUp/PgDn] [POKEY default F8] [0:00 / 1:39]");
+        press(XK_F8);
+        wait_title("[RMT 2/3 PgUp/PgDn] [POKEY staggered F8] [0:00 / 1:39]");
+        press(XK_space);
+        wait_title("[0:01 / 1:39]");
+        open_module();
+        press(XK_Escape);
+        XCloseDisplay(display);
+        puts("PASS RMT v2 pending map, retry, selection, playback and reopen");
+        return 0;
+    }
     wait_title("[RMT 1/2 PgUp/PgDn] [POKEY default F8] [0:00 / 1:05]");
     press(XK_Page_Down);
     wait_title("[RMT 2/2 PgUp/PgDn] [POKEY default F8] [0:00 / 1:39]");

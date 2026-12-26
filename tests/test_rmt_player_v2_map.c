@@ -65,6 +65,16 @@ static void check(unsigned channels,int ntsc)
     sauti_legacy_decoder_close(&next);
     sauti_legacy_decoder_close(&mapped);
     sauti_legacy_decoder_close(&d);
+    assert(!sauti_rmt_needs_map(bytes,size));
+    size=rmt_v2_needs_map_fixture(bytes,channels,ntsc);
+    assert(!sauti_legacy_decoder_open(&d,ops,1,bytes,size));
+    assert(sauti_rmt_needs_map(bytes,size));
+    assert(!sauti_rmt_needs_map(bytes,size-1));
+    assert(!sauti_rmt_open_map(bytes,size,map,2,0,&mapped));
+    assert(sauti_rmt_open_map(bytes,size,map,3,2,&mapped));
+    assert(sauti_rmt_subsongs(&mapped,&selected)==3 && selected==2);
+    assert(mapped.info.total_frames==223*48);
+    sauti_legacy_decoder_close(&mapped);
 }
 int main(void)
 {

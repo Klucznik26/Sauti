@@ -2,6 +2,8 @@
 #define SAUTI_DECODER_RMT_H
 #include "sauti_decoder.h"
 extern const SautiDecoderOps sauti_decoder_rmt_ops;
+/* Inspect a failed open for RMX1 entries requiring explicit lines. */
+int sauti_rmt_needs_map(const uint8_t *data,size_t size);
 /* Zero-based selection. Only the known prefix is exposed for partial maps.
  * prepare opens a separate decoder borrowing the same immutable module. */
 unsigned sauti_rmt_subsongs(const SautiDecoder *decoder,unsigned *selected);
@@ -18,6 +20,9 @@ typedef struct {
     uint8_t line;
     uint32_t duration_ms;
 } SautiRmtSong;
+/* On success out borrows data and owns a copy of the map. */
+int sauti_rmt_open_map(const uint8_t *data,size_t size,const SautiRmtSong *songs,
+                       unsigned count,unsigned selected,SautiDecoder *out);
 int sauti_rmt_prepare_map(const SautiDecoder *decoder,const SautiRmtSong *songs,
                           unsigned count,unsigned selected,SautiDecoder *out);
 /* Stable display label, NULL outside RMT. A profile change prepares

@@ -150,7 +150,20 @@ static int load_ym2_bank(SautiMp3SdlPlayer *p,const char *directory){
 static uint64_t queued_frames(const SautiMp3SdlPlayer *p){
     return SDL_GetQueuedAudioSize(p->device)/(sizeof(float)*p->decoder.info.channels);
 }
+static SautiMp3SdlPlayer *configure_output(SautiMp3SdlPlayer *p);
+
+void sauti_mp3_sdl_discard_rmt(SautiPendingRmt *pending){
+    if(!pending)return;
+    free(pending->bytes);
+    *pending=(SautiPendingRmt){0};
+}
+
 SautiMp3SdlPlayer *sauti_mp3_sdl_open(const char *path){
+    return sauti_mp3_sdl_open_or_defer(path,NULL);
+}
+
+SautiMp3SdlPlayer *sauti_mp3_sdl_open_or_defer(const char *path,SautiPendingRmt *pending){
+    sauti_mp3_sdl_discard_rmt(pending);
     FILE *f=fopen(path,"rb");
     if(!f)return NULL;
     if(fseek(f,0,SEEK_END)!=0){fclose(f);return NULL;}
@@ -163,7 +176,7 @@ SautiMp3SdlPlayer *sauti_mp3_sdl_open(const char *path){
     if(fseek(f,0,SEEK_SET)){fclose(f);free(p);return NULL;}
     if(sauti_decoder_wsd_ops.probe(prefix,prefix_len)){
         if(!wf_open(&p->decoder,f,size)){fclose(f);free(p);return NULL;}
-        goto configure_output;
+        return configure_output(p);
     }
     p->bytes=malloc((size_t)size);
     if(!p->bytes){fclose(f);free(p);return NULL;}
@@ -194,6 +207,10 @@ SautiMp3SdlPlayer *sauti_mp3_sdl_open(const char *path){
 #endif
         &sauti_decoder_rmt_ops,&sauti_decoder_wav_ops,&sauti_decoder_voc_ops,&sauti_decoder_aiff_ops,&sauti_decoder_aac_native_ops,&sauti_decoder_aac_mono_native_ops,&sauti_decoder_aac_multi_native_ops,&sauti_decoder_aac_he_native_ops,&sauti_decoder_aac_he_cpe_native_ops,&sauti_decoder_aac_mp4_native_ops,&sauti_decoder_aac_latm_native_ops,&sauti_decoder_aac_adif_native_ops,&sauti_decoder_aac_ops,&sauti_decoder_alac_ops,&sauti_decoder_webm_ops,&sauti_decoder_opus_ops,&sauti_decoder_vorbis_ops,&sauti_decoder_midi_ops,&sauti_decoder_flac_ops,&sauti_decoder_wavpack_ops,&sauti_decoder_avr_ops,&sauti_decoder_dvsm_ops,&sauti_decoder_dtm_ops,&sauti_decoder_ym_ops,&sauti_decoder_mp3_ops};
     if(!sauti_legacy_decoder_open(&p->decoder,decoders,sizeof(decoders)/sizeof(decoders[0]),p->bytes,len)){
+        if(pending && sauti_rmt_needs_map(p->bytes,len)){
+            *pending=(SautiPendingRmt){p->bytes,len};
+            p->bytes=NULL;
+        }
         sauti_mp3_sdl_destroy(p);return NULL;
     }
     /* Only YM2 with actual Mad Max triggers needs an external PCM8 bank. */
@@ -227,7 +244,10 @@ SautiMp3SdlPlayer *sauti_mp3_sdl_open(const char *path){
         }
     }
     p->has_loop=sauti_decoder_ym_loop_start(&p->decoder,&p->loop_start);
-configure_output:
+    return configure_output(p);
+}
+
+static SautiMp3SdlPlayer *configure_output(SautiMp3SdlPlayer *p){
     /* This SDL adapter currently queues mono/stereo interleaved PCM only. */
     if(p->decoder.info.channels<1 || p->decoder.info.channels>2){
         sauti_mp3_sdl_destroy(p);return NULL;
@@ -500,8 +520,8 @@ static int map_number(const char **cursor,unsigned base,unsigned digits,unsigned
     return 1;
 }
 
-int sauti_mp3_sdl_load_rmt_map(SautiMp3SdlPlayer *p,const char *path){
-    if(!path || !sauti_mp3_sdl_rmt_profile(p))return 0;
+static unsigned read_rmt_map(const char *path,SautiRmtSong songs[256]){
+    if(!path)return 0;
     int fd=open(path,O_RDONLY|O_NONBLOCK|O_NOCTTY);
     if(fd<0)return 0;
     struct stat st;
@@ -518,7 +538,6 @@ int sauti_mp3_sdl_load_rmt_map(SautiMp3SdlPlayer *p,const char *path){
     close(fd);
     if(used!=(size_t)st.st_size || memchr(data,0,used))return 0;
     data[used]=0;
-    SautiRmtSong songs[256];
     unsigned count=0;
     const char *s=data;
     while(*s){
@@ -531,5 +550,30 @@ int sauti_mp3_sdl_load_rmt_map(SautiMp3SdlPlayer *p,const char *path){
         if(*s && *s++!='\n')return 0;
         songs[count++]=(SautiRmtSong){a,b,line,ms};
     }
-    return sauti_mp3_sdl_set_rmt_map(p,songs,count,0);
+    return count;
+}
+
+int sauti_mp3_sdl_load_rmt_map(SautiMp3SdlPlayer *p,const char *path){
+    if(!sauti_mp3_sdl_rmt_profile(p))return 0;
+    SautiRmtSong songs[256];
+    unsigned count=read_rmt_map(path,songs);
+    return count && sauti_mp3_sdl_set_rmt_map(p,songs,count,0);
+}
+
+SautiMp3SdlPlayer *sauti_mp3_sdl_finish_rmt(SautiPendingRmt *pending,const char *map){
+    if(!pending || !pending->bytes)return NULL;
+    SautiRmtSong songs[256];
+    unsigned count=read_rmt_map(map,songs);
+    if(!count)return NULL;
+    SautiMp3SdlPlayer *p=calloc(1,sizeof *p);
+    if(!p)return NULL;
+    if(!sauti_rmt_open_map(pending->bytes,pending->size,songs,count,0,&p->decoder)){
+        free(p);
+        return NULL;
+    }
+    /* Keep ownership in pending until even the audio device is ready. */
+    if(!configure_output(p))return NULL;
+    p->bytes=pending->bytes;
+    *pending=(SautiPendingRmt){0};
+    return p;
 }

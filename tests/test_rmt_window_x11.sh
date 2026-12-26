@@ -18,7 +18,9 @@ if [[ ${1-} == --session ]]; then
     trap - EXIT
     cat "$HOME/window.log" >&2
     test "$(grep -c 'Sauti: could not apply RMT map' "$HOME/window.log")" = 1
-    test "$(grep -c 'Sauti PCM: codec=rmt-experimental,' "$HOME/window.log")" = 2
+    expected=2
+    if [[ -n ${SAUTI_TEST_V2-} ]]; then expected=1; fi
+    test "$(grep -c 'Sauti PCM: codec=rmt-experimental,' "$HOME/window.log")" = "$expected"
     touch "$HOME/passed"
     exit 0
 fi

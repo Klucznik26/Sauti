@@ -45,6 +45,16 @@ static inline size_t rmt_v2_song_fixture(uint8_t *out,unsigned channels,
     }
     return size;
 }
+/* The first track flows into the second loop. Structural discovery
+ * finds fewer independent entries than the three declared by RMX1. */
+static inline size_t rmt_v2_needs_map_fixture(uint8_t *out,unsigned channels,int ntsc)
+{
+    size_t n=rmt_v2_song_fixture(out,channels,1,ntsc);
+    uint8_t *jump=out+6+0x37+channels;
+    jump[1]=2;
+    rmt_v2_word(jump+2,0x4037+2*channels);
+    return n;
+}
 /* Intro on line 0, then a loop of line 1. The loop line is not an entry.
  * The second song is a private loop at lines 3 and 4. */
 static inline size_t rmt_v2_span_fixture(uint8_t *out,unsigned channels,int metadata)

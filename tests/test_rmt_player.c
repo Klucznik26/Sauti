@@ -377,6 +377,40 @@ static void long_seek(void) {
     puts("PASS RMT8 NTSC 539s pending seek: replace, stop, switch and destroy");
 }
 
+static void pending_map(unsigned channels,int ntsc)
+{
+    uint8_t bytes[512];
+    size_t size=rmt_v2_needs_map_fixture(bytes,channels,ntsc);
+    unsigned last=bytes[4]+256u*bytes[5];
+    char path[]="/tmp/sauti-rmt-needs-map-XXXXXX";
+    int fd=mkstemp(path);
+    assert(fd>=0);
+    FILE *f=fdopen(fd,"wb");
+    assert(f && fwrite(bytes,1,size,f)==size && !fclose(f));
+    SautiPendingRmt pending={0};
+    assert(!sauti_mp3_sdl_open_or_defer(path,&pending));
+    assert(pending.size==size && !memcmp(pending.bytes,bytes,size));
+    sauti_mp3_sdl_discard_rmt(&pending);
+    assert(!pending.bytes && !pending.size);
+    assert(!sauti_mp3_sdl_open_or_defer(path,&pending));
+    assert(!unlink(path));
+    /* Replace the input on disk. A retry must still use the original bytes. */
+    f=fopen(path,"wx");
+    assert(f && fprintf(f,"4000-%04X:0:0\n",last)>0 && !fclose(f));
+    assert(!sauti_mp3_sdl_finish_rmt(&pending,path));
+    assert(pending.size==size && !memcmp(pending.bytes,bytes,size));
+    f=fopen(path,"a");
+    assert(f && fprintf(f,"4000-%04X:2:0\n4000-%04X:4:0\n",last,last)>0 && !fclose(f));
+    SautiMp3SdlPlayer *p=sauti_mp3_sdl_finish_rmt(&pending,path);
+    assert(p && !pending.bytes && !pending.size && !unlink(path));
+    assert(!sauti_mp3_sdl_finish_rmt(&pending,path));
+    assert(sauti_mp3_sdl_duration(p)==0.037 && !sauti_mp3_sdl_playing(p));
+    assert(sauti_mp3_sdl_select_subsong(p,2));
+    assert(sauti_mp3_sdl_duration(p)==0.223);
+    sauti_mp3_sdl_destroy(p);
+    puts("PASS RMT v2 pending image, discard, retry and TIME");
+}
+
 int main(void) {
     conversion();
     assert(SDL_AudioInit("dummy")==0);
@@ -385,6 +419,7 @@ int main(void) {
     subsongs(false);
     subsongs(true);
     for (unsigned i=0;i<4;++i) v2_transport((i&1)!=0,(i&2)!=0);
+    for (unsigned i=0;i<4;i++) pending_map(i&1?8:4,i>>1);
     long_seek();
     SDL_AudioQuit();
     return 0;

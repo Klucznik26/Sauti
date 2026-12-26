@@ -28,8 +28,15 @@ W obsługiwanym podzbiorze v2 podaj w każdym wierszu ten sam pełny zakres
 segmentu muzycznego. Sauti sprawdza wszystkie linie przy wczytaniu mapy.
 Liczba wpisów musi odpowiadać deklaracji `SONGS` z RMX1. Czas 0 zachowuje
 `TIME` przypisany do numeru wpisu, nawet po zmianie linii startowej.
-Dodatni czas zastępuje go dla danego wpisu. Okno wymaga, aby moduł można
-było najpierw otworzyć bez mapy.
+Dodatni czas zastępuje go dla danego wpisu.
+
+Gdy moduł v2 deklaruje kilka podutworów i Sauti nie może ustalić ich
+linii startowych, w tytule pojawi się `[Drop .rmtmap]`. Przeciągnij mapę
+na główne okno. Po komunikacie `[Map failed. Drop .rmtmap]` możesz ponowić
+próbę bez wybierania modułu od nowa. Sauti przechowuje w pamięci wersję
+modułu z chwili wyboru. Po zmianie samego modułu na dysku otwórz go
+ponownie. Poprawna mapa ustawia pierwszy wpis. Naciśnij spację, aby
+rozpocząć odtwarzanie.
 
 Poniższe przykłady odpowiadają dokładnie obrazom RMT z
 [manifestu SHA-256](../../tests/rmt_original_drivers.json). Adresy i czasy
