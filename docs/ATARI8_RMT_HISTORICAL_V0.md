@@ -284,3 +284,70 @@ Dowody lokalne: `build/rmt-v0-command7-audit/`, w szczególności
 i logi. Pierwotny generator z błędnym numerem instrumentu zachowano
 w `build/rmt-v0-wide-effects-audit/`; jego odrzucenia nie uznano za błąd
 kodeka. Player, muzyka i pliki wykonywalne pozostają poza Git.
+
+## Zwalnianie kanału filtru i PCM do końca cyklu (2026-12-26)
+
+W historycznym v0 bieżące PLAY wysyła poprzednio przygotowane rejestry
+i oblicza kolejny zestaw. Przy rozłożonych zapisach układ POKEY w chwili
+tych obliczeń nadal zawierał wartości o jedno wywołanie starsze od zestawu
+wysyłanego. Jeśli filtr pożyczył nieaktywny kanał 3 lub 4, a następnie go
+zwolnił, Sauti mogło przywrócić starszy dzielnik. Dotyczyło to także
+wyciszonych kanałów. W trybie logicznym i przy jednoczesnych zapisach
+bieżący zestaw był już wpisany do POKEY, więc wcześniejsze porównanie
+150 000 wierszy nie wykrywało tego błędu.
+
+Przed poprawką Delta miała 33 różnice, Likeac64 160, Humblebee 112.
+Pierwsza różnica w Delcie wystąpiła przy zegarze 91 054 152 od końca
+INIT. Pod $D204 player zapisał 92, a Sauti 91. Teraz dla nieaktywnych
+kanałów v0 zachowujemy AUDF i AUDC z wysyłanego zestawu. Harmonogram
+zapisów i reguły v1/v2 pozostały bez zmian.
+
+Nowa próba w `tests/test_atari8_rmt_write_cycles.py` przełącza oba filtry
+co wywołanie. W dziewięciu PLAY sprawdza łącznie 243 operacje mono i stereo
+wraz z wartościami. Poprzedni kod różnił się w 8 i 16 miejscach, poprawiony
+we wszystkich miejscach odpowiada historycznemu playerowi. Testy śladu
+wraz z przypadkami granicznymi przeszły z ASan, UBSan i LeakSanitizerem.
+
+| Odniesienie PAL, linia 0 | PLAY | Zgodne zapisy PLAY | Ramki 48 kHz | Maks. błąd S16 | Maks. RMS błędu kanału |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 3 oryginalne SAP (Delta, Horror, First) | 8 512 | 99 648 | 8 194 340 | 2 | 0,527714 |
+| 7 modułów z historycznym playerem i testowym INIT | 5 568 | 50 112 | 5 360 205 | 2 | 0,513054 |
+
+Sonda sprawdza niezmienność PCM ASAP po podłączeniu obserwatora, następnie
+zegar, adres i wartość każdego zapisu PLAY. Model C012294 dostaje zapisy
+INIT i PLAY z oryginalnego programu. Obowiązuje [metoda z limitem 7 jednostek
+S16](ATARI8_RMT_SKCTL_PCM.md#wzorzec-pcm-i-granica-błędu) i profil
+`staggered` z `skctl64` oraz ramką INIT. Próbki float adaptera Sauti
+odpowiadały dokładnie S16 z publicznego SDK po podzieleniu przez 32768.
+Sprawdzono EOF, ponowne odczyty od ostatniej ramki, jednej trzeciej oraz
+początku. Wszystkie rekordy wyników dla NASM i C były identyczne.
+
+Żaden z trzech eksportów nie określa TIME. W każdym module zastosowano
+limit Sauti (wstęp i jeden obieg), bez nadpisywania długości w SDK.
+Liczby PLAY są przypiętymi wartościami regresyjnymi. ASAP generuje pełne
+milisekundy, ale porównanie kończy się po zegarze ostatniej próbki Sauti.
+To dowód zgodności w tym przedziale. Nie ustala czasu zakończenia
+zamierzonego przez autora, stanu sprzętu po włączeniu ani zachowania
+innych sterowników i linii wejścia.
+
+### Powtórzenie pomiaru
+
+Katalog audytu zawiera rozpakowane pliki z manifestu w
+`extracted/rmt10b/beta10/` i dwa lokalne obiekty `original-player-0.obx`
+oraz `original-player-1.obx` opisane wyżej. Sonda sprawdza ich SHA-256.
+Zbuduj sondę [SDK z adapterem](ATARI8_RMT_SKCTL_PCM.md#adapter-odtwarzacza-z-mapą)
+jako `build/sap-map-player`, z flagą `-DRMT_COMPARE_PLAYER`.
+Podaj ścieżkę nowego raportu.
+
+```bash
+src=src/decoders/retro/atari8
+cc -O3 -std=c11 -DSAUTI_RMT_ROW_EXTERNAL tests/trace_atari8_rmt_writes.c \
+  "$src"/atari8_{rmt,rmt_voice,rmt_cycle,rmt_player,pokey,pcm}.c \
+  build/sauti_rmt_row.o -lm -o build/v0-trace
+python3 tests/probe_rmt_v0_pcm.py build/rmt-historical-v0-audit "$ASAP_SOURCE" \
+  "$RMT_POKEY_REFERENCE_DIR" build/v0-trace build/sap-map-player build/v0-pcm.json --jobs 6
+```
+
+Dla wersji C pomiń definicje `SAUTI_RMT_ROW_EXTERNAL` i
+`SAUTI_POKEY_DAC_EXTERNAL` oraz obiekty NASM. Konwersję PCM adaptera
+dołącz przez `src/portable/sauti_rmt_pcm_portable.c`.

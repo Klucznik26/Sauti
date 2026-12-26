@@ -45,6 +45,18 @@ def main():
             trace.write_text('\n'.join(rows)+'\n')
             count = len(events)
             reject(convert,trace,path,chips,312,ms,count-1)
+            # Two PCM frames end after clock 74. No later write from the
+            # otherwise complete millisecond capture may leak into the trace.
+            early = [e for e in events if int(e.split()[0]) < 74]
+            convert(trace,path,chips,312,ms,len(early),frames=2)
+            if path.stat().st_size != (chips*11+len(early))*7:
+                raise AssertionError('wrong frame boundary')
+            for invalid in (0,ms*48+1):
+                try:
+                    convert(trace,path,chips,312,ms,count,frames=invalid)
+                except ValueError:
+                    continue
+                raise AssertionError('invalid exact length accepted')
             convert(trace,path,chips,312,ms,count)
             good = path.read_bytes()
             command = [probe,module,path,str(ms),str(chips),bounds,'0','0','staggered']

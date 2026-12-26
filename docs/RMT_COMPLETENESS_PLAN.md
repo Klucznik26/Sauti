@@ -12,6 +12,18 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Historyczne RMT v0 do końca cyklu Sauti (2026-12-26)
+
+[Porównanie z historycznym playerem](ATARI8_RMT_HISTORICAL_V0.md#zwalnianie-kanału-filtru-i-pcm-do-końca-cyklu-2026-12-26)
+ujawniło 305 różnic AUDF po zwolnieniu kanałów przez filtry. W trybie
+rozłożonych zapisów v0 zachowujemy teraz wartości przygotowane do wysyłki.
+Dla 10 modułów PAL od linii 0 otrzymano 149 760 zgodnych zapisów PLAY
+i 13 554 545 ramek PCM w granicach tolerancji (maksimum 2 z 7 jednostek
+S16 względem C012294). Przeszły publiczny SDK, adapter, EOF i seek.
+Wyniki NASM i C były identyczne. Odbiór dotyczy wstępu i jednego obiegu
+przy profilu staggered z SKCTL i INIT. Pozostają inne wejścia, sterowniki
+i niezależne ustalenie końców bez TIME.
+
 ## Próba okna SDL na wirtualnym pulpicie (2026-12-26)
 
 `make test-rmt-window-x11` uruchamia aplikację na osobnym pulpicie KWin

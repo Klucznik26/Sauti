@@ -128,6 +128,29 @@ def main():
                     raise AssertionError(f'v0 NTSC stereo={stereo} speed={speed}: dispatch mismatch')
                 cases += 1
                 writes += len(actual)
+        # Both filters borrow idle channels for one tick, then release them.
+        # Values checked against nine calls of the historical v0 player.
+        for stereo in (False, True):
+            data = bytearray(legacy_fixture(stereo, False, 0))
+            data[6+0x25] = 0x8a
+            data[6+0x2f] = 0
+            if stereo:
+                data[6+0x33] = 0
+            module.write_bytes(data)
+            clocks = LEGACY_STEREO if stereo else LEGACY_MONO
+            registers = STEREO_REGISTERS if stereo else range(9)
+            expected = []
+            for call in range(9):
+                bank = [57,175,57,175,58,0,58,0,6*(call%2)] if call else [0]*9
+                expected.extend((call*35568+t,0xd200+16*(r//9)+r%9,bank[r%9])
+                                for t,r in zip(clocks,registers))
+            proc = subprocess.run([trace,module,'9','--timed-writes'],capture_output=True,
+                                  text=True,check=True)
+            actual = [(int(t),int(a,16),int(v,16)) for t,a,v in
+                      (row.split() for row in proc.stdout.splitlines())]
+            if actual != expected:
+                raise AssertionError(f'v0 filter release stereo={stereo} changed an idle divider')
+    print('PASS: v0 filter release mono/stereo, 243 timed stores with values')
     print(f'PASS: original-ASAP RMT write clocks: {cases} cases: v0/v1 PAL speed1..4/6/8 and NTSC speed1..2, mono/stereo, '
           f'{writes} writes, two complete calls, exact addresses/order/timestamps without alignment')
 

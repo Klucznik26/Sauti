@@ -334,8 +334,14 @@ static Atari8RmtResult tick(Atari8RmtPlayer *player)
         uint16_t base=(uint16_t)(0xd200u+chip*16u);
         for (unsigned ch=0;ch<4;++ch) {
             unsigned index=chip*4u+ch;
-            audf[ch]=produced[index] ? output[index].audf : next.core.pokey[chip].audf[ch];
-            audc[ch]=produced[index] ? output[index].audc : next.core.pokey[chip].audc[ch];
+            /* v0 prepares the next bank before staggered stores have reached
+             * POKEY. An idle channel must retain the outgoing bank, including
+             * a divider borrowed by a filter on the preceding PLAY. */
+            unsigned reg=chip*9u+ch*2u;
+            audf[ch]=produced[index] ? output[index].audf :
+                (legacy ? next.pending_registers[reg] : next.core.pokey[chip].audf[ch]);
+            audc[ch]=produced[index] ? output[index].audc :
+                (legacy ? next.pending_registers[reg+1u] : next.core.pokey[chip].audc[ch]);
             filter_source[ch]=audf[ch];
         }
         for (unsigned high=1;high<4;high+=2) {

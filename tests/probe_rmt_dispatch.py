@@ -67,12 +67,16 @@ def compare(reference, native):
     return dict(writes=writes, different=different, first=first)
 
 
-def check(root, path, entry, probe, reference=None, timing="staggered"):
+def check(root, path, entry, probe, reference=None, timing="staggered", *, frames=None):
     song, ms = entry['song'], entry['duration_ms']
     line, rate = entry['start_line'], entry['scanlines_per_row']
     cycles = (ms*1773447+999)//1000
     if not 1 <= ms <= 600000 or entry['status'] != 'pass' or (cycles-1)//(114*rate)+1 != entry['requested_rows']:
         raise ValueError('invalid PLAY duration')
+    if frames is not None:
+        if not 0 < frames <= ms*48:
+            raise ValueError('bad PCM length')
+        cycles = (frames*1773447+47999)//48000
     trace, native = root/'dispatch.tsv', root/'native.txt'
     for mode in ('plain', 'hooked'):
         subprocess.run([root/mode, reference or path, str(song), str(ms), root/(mode+'.pcm'),

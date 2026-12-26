@@ -76,10 +76,10 @@ static bool next_event(FILE *f,Event *e,unsigned chips,uint32_t end)
     return e->reg<=8 || e->reg==15;
 }
 
-static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned ms,unsigned chips)
+static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned frames,unsigned chips)
 {
-    const uint32_t init=35568,frames=ms*48u;
-    const uint32_t end=init+(uint32_t)(((uint64_t)ms*1773447+999)/1000);
+    const uint32_t init=35568;
+    const uint32_t end=init+(uint32_t)(((uint64_t)frames*1773447+47999)/48000);
     const uint32_t target[]={0,frames/3,frames-1};
     int16_t saved[3][146]={{0}},pcm[514];
     ad_pokey p[2];
@@ -157,37 +157,56 @@ static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned ms,unsigned 
 int main(int argc,char **argv)
 {
 #ifdef RMT_COMPARE_PLAYER
-    if (argc<11) return 2;
+    if (argc<11 && argc!=6) return 2;
 #else
     if (argc!=9) return 2;
 #endif
-    if ( !*argv[3] || strlen(argv[3])>6 || strspn(argv[3],"0123456789")!=strlen(argv[3]) ||
+    bool legacy=argc==6;
+    if (legacy && strcmp(argv[5],"--v0")) return 2;
+    if (!*argv[3] || strlen(argv[3])>(legacy?8u:6u) || strspn(argv[3],"0123456789")!=strlen(argv[3]) ||
         (strcmp(argv[4],"1") && strcmp(argv[4],"2"))) return 2;
-    unsigned ms=(unsigned)strtoul(argv[3],NULL,10),chips=argv[4][0]-'0';
-    if (!ms || ms>600000) return 2;
+    unsigned length=(unsigned)strtoul(argv[3],NULL,10),chips=argv[4][0]-'0';
+    if (!length || length>(legacy?28800000u:600000u)) return 2;
+    unsigned frames=legacy ? length : length*48u;
     static uint8_t data[65543];
     FILE *f=fopen(argv[1],"rb");
     if (!f) return 2;
     size_t n=fread(data,1,sizeof data,f);
     bool valid=!ferror(f) && n>=22 && n<sizeof data;
     if (fclose(f) || !valid) return 2;
+    if (legacy && data[13]!=0) return 2;
     f=fopen(argv[2],"rb");
     if (!f) return 2;
-    const maktabasauti_option_t opts[]={{"sample_rate","48000"},{"rmt.duration_ms",argv[3]},
-        {"rmt.module_range",argv[5]},{"rmt.subsong.lines",argv[6]},{"rmt.subsong",argv[7]},
-        {"rmt.write_timing",argv[8]},{"rmt.pokey_init","skctl64"},{"rmt.init_frame","on"}};
+    /* Historical exports have no TIME. Require the exact SDK length,
+     * without rounding to milliseconds or imposing a duration override. */
+    const maktabasauti_option_t opts[]={{"sample_rate","48000"},
+        {"rmt.pokey_init","skctl64"},{"rmt.init_frame","on"},
+        {"rmt.write_timing",legacy?"staggered":argv[8]},
+        {legacy?"rmt.reported_limit":"rmt.duration_ms",legacy?"on":argv[3]},
+        {"rmt.module_range",legacy?NULL:argv[5]},{"rmt.subsong.lines",legacy?NULL:argv[6]},
+        {"rmt.subsong",legacy?NULL:argv[7]}};
     maktabasauti_registry_t *registry=NULL;
     maktabasauti_decoder_t *d=NULL;
     maktabasauti_open_params_t params={0};
     maktabasauti_stream_info_t info={0};
     bool ok=false;
 #ifdef RMT_COMPARE_PLAYER
-    if (!open_player(data,n,chips,ms,argv[8],argc-9,argv+9)) goto done;
+    if (legacy) {
+        const SautiDecoderOps *ops[]={&sauti_decoder_rmt_ops};
+        SautiDecoder next={0};
+        if (!sauti_legacy_decoder_open(&player,ops,1,data,n) ||
+            !sauti_rmt_prepare_next_profile(&player,&next)) goto done;
+        sauti_legacy_decoder_close(&player);
+        player=next;
+        if (sauti_rmt_subsongs(&player,NULL)!=1 || strcmp(sauti_rmt_profile(&player),"staggered") ||
+            player.info.channels!=chips || player.info.sample_rate!=48000 ||
+            player.info.total_frames!=frames) goto done;
+    } else if (!open_player(data,n,chips,length,argv[8],argc-9,argv+9)) goto done;
 #endif
     if (maktabasauti_registry_create(NULL,&registry)!=MAKTABASAUTI_OK) goto done;
     if (maktabasauti_registry_add(registry,&maktabasauti_rmt_desc)!=MAKTABASAUTI_OK) goto done;
     params.struct_size=sizeof params; params.abi_version=MAKTABASAUTI_ABI_VERSION;
-    params.registry=registry; params.options=opts; params.option_count=sizeof opts/sizeof *opts;
+    params.registry=registry; params.options=opts; params.option_count=legacy?5:sizeof opts/sizeof *opts;
     if (maktabasauti_io_from_memory(data,n,NULL,&params.io)!=MAKTABASAUTI_OK) goto done;
     if (maktabasauti_decoder_open(&params,&d)!=MAKTABASAUTI_OK) {
         params.io.close(params.io.user);
@@ -195,7 +214,7 @@ int main(int argc,char **argv)
     }
     info.struct_size=sizeof info;
     if (maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK && info.sample_rate==48000 &&
-        info.channels==chips && info.total_frames==ms*48u) ok=compare(d,f,ms,chips);
+        info.channels==chips && info.total_frames==frames) ok=compare(d,f,frames,chips);
 done:
 #ifdef RMT_COMPARE_PLAYER
     sauti_legacy_decoder_close(&player);

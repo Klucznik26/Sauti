@@ -14,8 +14,12 @@ from probe_rmt_original_drivers import durations, images
 from probe_rmt_sap_dispatch import TIMING
 
 
-def convert(trace, output, chips, rate, ms, count):
-    cycles = (ms*1773447+999)//1000
+def convert(trace, output, chips, rate, ms, count, *, frames=None):
+    if frames is None:
+        frames = ms*48
+    if not 0 < frames <= ms*48:
+        raise ValueError('invalid comparison length')
+    cycles = (frames*1773447+47999)//48000
     prefix = []
     with trace.open() as f:
         for line in f:
@@ -35,9 +39,11 @@ def convert(trace, output, chips, rate, ms, count):
             raise ValueError('wrong PLAY write count')
 
 
-def scores(text, chips, ms, count):
+def scores(text, chips, ms, count, *, frames=None):
+    if frames is None:
+        frames = ms*48
     header,*body = text.splitlines()
-    if header!=f'{ms*48} {chips*11} {count}' or len(body)!=chips:
+    if header!=f'{frames} {chips*11} {count}' or len(body)!=chips:
         raise ValueError('incomplete PCM comparison')
     result = []
     for line in body:
