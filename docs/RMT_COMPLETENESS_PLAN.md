@@ -12,6 +12,15 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Czasy zapisów wewnątrz PLAY (2026-12-26)
+
+W [porównaniu z ASAP](ATARI8_RMT_SKCTL_PCM.md#zapis-wewnątrz-play)
+zgodziły się czas, adres, wartość i kolejność wszystkich 1 014 021
+zapisów w 11 pełnych podutworach z pięciu modułów PAL v1. Użyto
+`rmt.write_timing=staggered` i początku po INIT. Zgodność z zegarem
+ASAP dotyczy tej macierzy. Pozostają do sprawdzenia faza początkowa
+układu i inne sterowniki, w tym oryginalne SAP z sekcji poniżej.
+
 ## Przerywanie przewijania w SDL (2026-12-26)
 
 Podczas odtwarzania historii RMT wątek SDL sprawdza przed pierwszą

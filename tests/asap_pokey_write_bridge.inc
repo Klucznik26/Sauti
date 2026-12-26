@@ -7,7 +7,10 @@ int main(int argc, char **argv)
     long song = strtol(argv[2], &end, 10);
     if (*end || song < 0 || song > 255) return 2;
     long ms = strtol(argv[3], &end, 10);
-    if (*end || ms < 1 || ms > 2000) return 2;
+#ifndef AUDIT_MAX_MS
+#define AUDIT_MAX_MS 2000
+#endif
+    if (*end || ms < 1 || ms > AUDIT_MAX_MS) return 2;
     FILE *input = fopen(argv[1], "rb");
     if (!input) return 2;
     if (fseek(input, 0, SEEK_END)) { fclose(input); return 2; }

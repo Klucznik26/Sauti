@@ -130,6 +130,45 @@ ramki i po resecie. Dla v2 używa indeksu podutworu i czasu z RMX1,
 bez wymuszania zegara i długości przez opcje. PLR i TUN pozostają
 poza tą próbą. Dla v0 i v1 czas oraz zegar są podane jawnie.
 
+## Zapis wewnątrz PLAY
+
+Wszystkie 11 podutworów z pięciu plików v1 PAL z powyższej tabeli
+przeszło próbę do końca TIME. W 1 109 532 292 zegarach zgadzało się
+1 014 021 zapisów, bez przesunięcia czasu i bez pominiętych operacji.
+
+`tests/probe_rmt_dispatch.py` uruchamia dwa osobne programy z lokalnym
+ASAP o sprawdzonym skrócie źródła. Jeden zapisuje wywołania obsługi
+rejestrów POKEY, drugi pracuje bez tej obserwacji. Oba muszą dać to
+samo PCM dla całego wybranego podutworu. Pliki tymczasowe znikają po
+pomiarze. Ta kontrola wykrywa wpływ obserwacji na odtwarzanie ASAP.
+
+Sauti pracuje z `--timed-writes` i jawnym numerem linii. Dla każdej
+operacji porównujemy trójkę (zegar, adres, wartość) w kolejności zapisu,
+także dla powtórzeń tych samych wartości. Początkiem jest koniec INIT
+w ASAP i otwarcie odtwarzacza w Sauti. Ostatni porównywany zegar ma
+numer `ceil(TIME_ms * 1773447 / 1000) - 1`. Końcówka ramki wideo
+wygenerowana przez ASAP poza TIME nie wchodzi do pomiaru. Test odrzuca
+urwany ślad, niezgodny FASTPLAY i brak próbek. Kontrole ujemne zmieniają
+czas, adres lub wartość ostatniego zapisu, kolejność i liczbę zapisów.
+
+Zakres pomiaru obejmuje zegar modelu CPU w ASAP podczas odtwarzania.
+Pozostają osobne pytania o fazę POKEY po INIT, rzeczywistą magistralę,
+inne wersje sterownika oraz sygnał analogowy. Domyślne jednoczesne
+zapisy Sauti pozostają poza tym porównaniem.
+
+Wymagany jest lokalny katalog z plikami `asap.c` i `asap.h`, ten sam
+raport pełnych PLAY z SKCTL co niżej oraz nowa ścieżka wyniku.
+
+```bash
+src=src/decoders/retro/atari8
+cc -O3 -std=c99 tests/trace_atari8_rmt_writes.c \
+  "$src"/atari8_{rmt,rmt_voice,rmt_cycle,rmt_player,pokey,pcm}.c \
+  -DSAUTI_RMT_ROW_EXTERNAL -DSAUTI_POKEY_DAC_EXTERNAL \
+  build/sauti_rmt_row.o build/sauti_pokey_dac.o -lm -o build/rmt-trace
+python3 tests/probe_rmt_dispatch.py "$RMT_DIR" "$PLAY_REPORT" \
+  build/rmt-trace "$ASAP_SOURCE" build/rmt-dispatch.json
+```
+
 ## Powtórzenie
 
 Do skryptów przekazujemy raport wszystkich PLAY z opcjami `--stepper`

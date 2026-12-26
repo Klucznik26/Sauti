@@ -200,6 +200,7 @@ fi
     src/decoders/retro/atari8/atari8_pokey.c src/decoders/retro/atari8/atari8_pcm.c \
     -lm -o "$out/write-trace"
 "$PYTHON" tests/test_atari8_rmt_write_cycles.py "$out/write-trace" "$out/mono.rmt" "$out/stereo.rmt"
+"$PYTHON" tests/test_rmt_dispatch.py "$out/write-trace" "$out/mono.rmt"
 if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     # The probe includes the production core with a write-capture wrapper.
     "$CC" $flags -std=c11 -DRMT_REFERENCE_SDK -Iinclude -Isrc/maktabasauti \
