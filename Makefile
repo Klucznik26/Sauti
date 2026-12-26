@@ -3489,7 +3489,7 @@ test-rmt-window-x11: $(OBJDIR)/sauti_window
 
 .PHONY: test-rmt-row
 test-rmt-row: | $(OBJDIR)
-	$(NASM) -f elf64 -Datari8_rmt_track_next_row=rmt_row_nasm src/decoders/retro/atari8/sauti_rmt_row.asm -o $(OBJDIR)/rmt_row_compare.o
+	$(NASM) -f elf64 -Datari8_rmt_track_next_row=rmt_row_nasm -Datari8_rmt_envelope_next=rmt_envelope_nasm src/decoders/retro/atari8/sauti_rmt_row.asm -o $(OBJDIR)/rmt_row_compare.o
 	$(CC) -std=c99 -pedantic -Wall -Wextra -Werror -O2 tests/test_rmt_row_asm.c src/decoders/retro/atari8/atari8_rmt.c $(OBJDIR)/rmt_row_compare.o -o $(OBJDIR)/test_rmt_row
 	./$(OBJDIR)/test_rmt_row
 

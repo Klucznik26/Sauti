@@ -32,6 +32,92 @@ static void compare(const uint8_t *data,size_t size,size_t at,bool stale,unsigne
     ++checks;
 }
 
+Atari8RmtResult rmt_envelope_nasm(Atari8RmtEnvelopeCursor *,Atari8RmtEnvelopeStep *);
+
+static unsigned envelope_checks,envelope_ok;
+static void check_step(Atari8RmtEnvelopeCursor cursor,Atari8RmtEnvelopeStep *out)
+{
+    Atari8RmtEnvelopeCursor other;
+    Atari8RmtEnvelopeStep expected;
+    unsigned char before[sizeof cursor];
+    memcpy(before,&cursor,sizeof cursor);
+    memcpy(&other,&cursor,sizeof cursor);
+    memset(&expected,0x55,sizeof expected);
+    memset(out,0x55,sizeof *out);
+    Atari8RmtResult r=atari8_rmt_envelope_next(&cursor,&expected);
+    assert(rmt_envelope_nasm(&other,out)==r);
+    assert(!memcmp(&expected,out,sizeof expected));
+    assert(!memcmp(before,&other,sizeof other.instrument));
+    assert(cursor.offset==other.offset && cursor.looped==other.looped);
+    if (r==ATARI8_RMT_OK) ++envelope_ok;
+    else assert(!memcmp(before,&other,sizeof other));
+    ++envelope_checks;
+}
+
+static void envelope_test(uint8_t *end,size_t page)
+{
+    uint8_t *guard=mmap(NULL,2*page,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+    assert(guard!=MAP_FAILED && !mprotect(guard+page,page,PROT_NONE));
+    Atari8RmtEnvelopeStep *out=(void *)(guard+page-sizeof *out);
+    guard[page-sizeof *out-1]=0x57;
+    Atari8RmtEnvelopeCursor c={0};
+    assert(rmt_envelope_nasm(NULL,out)==ATARI8_RMT_BAD_FORMAT);
+    assert(rmt_envelope_nasm(&c,NULL)==ATARI8_RMT_BAD_FORMAT);
+    check_step(c,out);
+    for (unsigned legacy=0;legacy<2;legacy++) {
+        c.instrument.legacy_v0=legacy;
+        c.instrument.table_end=12;
+        c.instrument.envelope_end=c.instrument.envelope_loop=13;
+        c.instrument.size=legacy?19:16;
+        c.instrument.data=end-c.instrument.size;
+        c.offset=13;
+        for (unsigned v=0;v<65536;v++) {
+            end[-3]=(uint8_t)v;
+            end[-2]=(uint8_t)(v>>8);
+            end[-1]=(uint8_t)(v^(v>>8));
+            check_step(c,out);
+        }
+        for (unsigned i=1;i<=272;i++) end[-(int)i]=(uint8_t)(i*79u);
+        for (unsigned last=0;last<=255;last++) {
+            c.instrument.envelope_end=(uint8_t)last;
+            for (unsigned table=0;table<=255;table++) {
+                c.instrument.table_end=(uint8_t)table;
+                c.instrument.envelope_loop=(uint8_t)(table+1);
+                c.instrument.size=272;
+                c.instrument.data=end-272;
+                c.offset=last;
+                c.looped=(table&1)!=0;
+                check_step(c,out);
+                c.offset=table+1;
+                c.instrument.envelope_loop=(uint8_t)last;
+                check_step(c,out);
+            }
+        }
+        /* Every byte offset, including wrapped steps crossing the physical
+         * v0 table, against every possible truncated prefix. */
+        for (unsigned size=0;size<=272;size++) {
+            c.instrument.data=end-size;
+            c.instrument.size=size;
+            c.instrument.table_end=15;
+            c.instrument.envelope_loop=19;
+            for (unsigned at=0;at<=256;at++) {
+                c.offset=at;
+                c.looped=(at&1)!=0;
+                for (unsigned last=252;last<=255;last++) {
+                    c.instrument.envelope_end=(uint8_t)last;
+                    check_step(c,out);
+                }
+            }
+            c.offset=SIZE_MAX;
+            check_step(c,out);
+        }
+    }
+    assert(guard[page-sizeof *out-1]==0x57);
+    assert(!munmap(guard,2*page));
+    printf("PASS RMT NASM envelopes: %u checks, %u decoded, guarded input/output\n",
+           envelope_checks,envelope_ok);
+}
+
 void sauti_rmt_mono_s16(void *,int16_t (*)[2],size_t);
 
 static void mono_test(uint8_t *src_end,size_t page)
@@ -63,6 +149,7 @@ int main(void)
     assert(page>=512);
     uint8_t *base=mmap(NULL,2*page,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
     assert(base!=MAP_FAILED && !mprotect(base+page,page,PROT_NONE));
+    envelope_test(base+page,(size_t)page);
     mono_test(base+page,(size_t)page);
     uint8_t *p=base+page-256;
     assert(rmt_row_nasm(NULL,NULL)==ATARI8_RMT_BAD_FORMAT);

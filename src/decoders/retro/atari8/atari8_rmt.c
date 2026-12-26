@@ -1193,6 +1193,25 @@ Atari8RmtResult atari8_rmt_envelope_init(Atari8RmtEnvelopeCursor *cursor,
     return ATARI8_RMT_OK;
 }
 
+#ifdef SAUTI_RMT_ROW_EXTERNAL
+typedef char RmtEnvelopeLayout[
+    offsetof(Atari8RmtEnvelopeCursor,instrument.data)==0 &&
+    offsetof(Atari8RmtEnvelopeCursor,instrument.size)==8 &&
+    offsetof(Atari8RmtEnvelopeCursor,instrument.table_end)==18 &&
+    offsetof(Atari8RmtEnvelopeCursor,instrument.envelope_end)==20 &&
+    offsetof(Atari8RmtEnvelopeCursor,instrument.envelope_loop)==21 &&
+    offsetof(Atari8RmtEnvelopeCursor,instrument.legacy_v0)==29 &&
+    offsetof(Atari8RmtEnvelopeCursor,offset)==32 &&
+    offsetof(Atari8RmtEnvelopeCursor,looped)==40 && sizeof(bool)==1 &&
+    offsetof(Atari8RmtEnvelopeStep,volume_left)==0 &&
+    offsetof(Atari8RmtEnvelopeStep,volume_right)==1 &&
+    offsetof(Atari8RmtEnvelopeStep,distortion)==2 &&
+    offsetof(Atari8RmtEnvelopeStep,command)==3 &&
+    offsetof(Atari8RmtEnvelopeStep,parameter)==4 &&
+    offsetof(Atari8RmtEnvelopeStep,filter)==5 &&
+    offsetof(Atari8RmtEnvelopeStep,portamento)==6 &&
+    sizeof(Atari8RmtEnvelopeStep)==7 ? 1 : -1];
+#else
 Atari8RmtResult atari8_rmt_envelope_next(Atari8RmtEnvelopeCursor *cursor,
                                           Atari8RmtEnvelopeStep *step)
 {
@@ -1238,6 +1257,8 @@ Atari8RmtResult atari8_rmt_envelope_next(Atari8RmtEnvelopeCursor *cursor,
     *step=out;
     return ATARI8_RMT_OK;
 }
+
+#endif
 
 Atari8RmtResult atari8_rmt_song_init(Atari8RmtSong *song,
                                       const Atari8RmtInfo *info,

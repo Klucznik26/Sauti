@@ -12,6 +12,40 @@ rozwiązania ASAP i porównywać wyniki, bez kopiowania kodu. Tam, gdzie to
 możliwe, stosujemy NASM x86-64 z przenośnym odpowiednikiem w C i testami
 zgodności. Po każdym etapie aktualizujemy wyniki i listę otwartych problemów.
 
+## Odczyt obwiedni instrumentów w NASM (2026-12-26)
+
+Wersja x86-64 SysV dekoduje krok obwiedni i aktualizuje kursor w
+`sauti_rmt_row.asm`. Wersja przenośna pozostaje w `atari8_rmt.c`.
+Kod rozdziela głośności, zniekształcenie, komendę, parametr, filtr
+i portamento. Uwzględnia adresację v0 oraz zawijanie licznika w bajcie.
+Błąd pozostawia kursor i wynik bez zmian.
+
+- `make test-rmt-row` porównał 955 051 wywołań C i NASM, w tym 306 281
+  poprawnych kroków. Wykorzystano chronione strony pamięci za wejściem
+  i wynikiem, wszystkie kombinacje głośności i sterowania, ucięcia oraz
+  końce obwiedni od 252 do 255. Test przeszedł też z ASan i UBSan po
+  stronie C. Sanitizery nie instrumentują instrukcji NASM.
+- Dwa warianty programu zrzucającego rejestry uzgodniły 13 599 355 wierszy
+  PLAY dla 1979 wejść z 1562 modułów, w tym 16 wejść siedmiu oryginalnych
+  SAP. Weryfikacja obejmuje SKCTL. Raport skrócony o jeden PLAY został
+  odrzucony. Pomiar sprawdza C względem NASM na zapisanych wcześniej
+  zakresach czasu, bez ponownego ustalania map lub czasu przez ASAP.
+- Dla historycznych modułów v0 wszystkie 29 pozycji (55 488 925 ramek)
+  dało identyczne rekordy porównania z C012294 jak w wersji C.
+  Zgodne były również wszystkie 240 rekordów v2 (1 386 240 ramek).
+  Przeszły testy odtwarzacza SDL i publicznego SDK v2.
+
+Do dwóch programów zbudowanych według instrukcji przy `make test-rmt-row`
+poniżej przekaż katalog modułów i archiwum SAP oraz oba raporty używane
+przez `tests/summarize_rmt_play.py`. Test sprawdza skróty danych, granice
+modułów, liczbę wywołań wynikającą z czasu i długość każdego zrzutu.
+
+```sh
+python3 tests/compare_rmt_row_corpus.py "$RMT_DIR" build/rmt-row/c build/rmt-row/asm \
+  --play-reports build/rmt-row/all-skctl.json build/rmt-row/original-sdk.json \
+  --asma "$ASMA_DIR" --jobs 6
+```
+
 ## FASTPLAY w RMT v2 (2026-12-26)
 
 [Porównanie zegarów i PCM](ATARI8_RMT_V2_SONG_MAP.md#fastplay-i-prędkość-silnika)

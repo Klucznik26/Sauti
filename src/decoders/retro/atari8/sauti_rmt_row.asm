@@ -129,6 +129,121 @@ atari8_rmt_track_next_row:
     mov eax,1
     ret
 
+; SysV AMD64: rdi = envelope cursor, rsi = seven-byte decoded step.
+; All checks precede publication, including the three v0 address translations.
+; For x in [0,255], x*inverse(3) modulo 2^32 is <= UINT32_MAX/3 iff 3 divides x.
+%macro aligned_step 1
+    mov eax,%1
+    sub eax,edx
+    jb .bad
+    imul eax,eax,0xaaaaaaab
+    cmp eax,0x55555555
+    ja .bad
+%endmacro
+
+; v0 has a virtual table at 12 and a physical envelope at 16. Wrapped
+; offsets may visit the table, or cross its end inside a single step.
+%macro legacy_byte 2
+    lea r11d,[r9+%2]
+    cmp r11d,255
+    ja .bad                         ; wraps to 0 or 1, below virtual table
+    cmp r11d,12
+    jb .bad
+    cmp r11d,edx
+    jae %%envelope
+    sub r11d,12
+    jmp %%check
+%%envelope:
+    sub r11d,edx
+    add r11d,16
+%%check:
+    cmp r11,[rdi+8]
+    jae .bad
+    movzx %1,byte [r10+r11]
+%endmacro
+
+global atari8_rmt_envelope_next
+atari8_rmt_envelope_next:
+    test rdi,rdi
+    jz .bad
+    test rsi,rsi
+    jz .bad
+    mov r10,[rdi]
+    test r10,r10
+    jz .bad
+    movzx edx,byte [rdi+18]         ; first virtual step = table_end + 1
+    inc edx
+    cmp edx,12
+    jb .bad
+    movzx r8d,byte [rdi+20]         ; last step
+    movzx ecx,byte [rdi+21]         ; loop target
+    cmp ecx,r8d
+    ja .bad
+    aligned_step ecx
+    mov r9,[rdi+32]
+    cmp r9,r8
+    ja .bad
+    cmp r8d,253
+    jae .wrapped
+    aligned_step r9d
+    cmp byte [rdi+29],0
+    jne .legacy
+    lea r11,[r9+3]
+    cmp r11,[rdi+8]
+    ja .bad
+    movzx eax,byte [r10+r9]
+    movzx ecx,byte [r10+r9+1]
+    movzx edx,byte [r10+r9+2]
+    jmp .advance
+.wrapped:
+    cmp byte [rdi+29],0
+    jne .legacy
+    cmp qword [rdi+8],256
+    jb .bad
+    movzx eax,byte [r10+r9]
+    lea r11d,[r9+1]
+    movzx r11d,r11b
+    movzx ecx,byte [r10+r11]
+    inc r11b
+    movzx edx,byte [r10+r11]
+    jmp .advance
+.legacy:
+    legacy_byte eax,0
+    legacy_byte ecx,1
+    legacy_byte edx,2
+.advance:
+    ; end < 253 implies offset + 3 <= 255, so byte addition works for both.
+    add r9b,3
+    cmp r9d,r8d
+    jbe .save
+    movzx r9d,byte [rdi+21]
+    mov byte [rdi+40],1
+.save:
+    mov [rdi+32],r9
+    mov [rsi+4],dl
+    mov edx,eax
+    and eax,15
+    shr edx,4
+    mov [rsi],al
+    mov [rsi+1],dl
+    mov eax,ecx
+    and eax,14
+    mov [rsi+2],al
+    mov eax,ecx
+    and eax,1
+    mov [rsi+6],al
+    shr ecx,4
+    mov eax,ecx
+    and eax,7
+    shr ecx,3
+    mov [rsi+3],al
+    mov [rsi+5],cl
+    xor eax,eax
+    ret
+.bad:
+    mov eax,1
+    ret
+
 ; MaktabaSauti RMT4 output. Each source frame consists of two S16 words.
 ; Sign-extend the low word before packing so saturation is an identity.
 global sauti_rmt_mono_s16
