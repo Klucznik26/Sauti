@@ -153,11 +153,13 @@ int main(void) {
         { "m16", 1, 16, 44100 }, { "s16_noise", 2, 16, 44100 }, { "s24", 2, 24, 48000 }, { "c3", 3, 16, 44100 }, { "c5", 5, 16, 44100 }, { "c6", 6, 16, 48000 }, { "c7", 7, 16, 48000 },
         { "c8", 8, 16, 48000 }, { "c6_24", 6, 24, 48000 }, { "silence", 2, 16, 44100 }, { "extreme", 2, 16, 44100 }, { "tiny24", 2, 24, 48000 }, { "verbatim", 2, 16, 44100 },
         { "ord1", 2, 16, 44100 }, { "ord30", 2, 24, 44100 }, { "one", 2, 16, 44100 }, { "r8k", 1, 16, 8000 }, { "s24_silence", 1, 24, 96000 },
+        { "wide20_1_0", 1, 20, 44100 }, { "wide20_1_8", 1, 20, 44100 }, { "wide20_2_0", 2, 20, 44100 }, { "wide20_2_8", 2, 20, 44100 },
+        { "wide32_1_0", 1, 32, 44100 }, { "wide32_1_16", 1, 32, 44100 }, { "wide32_2_0", 2, 32, 44100 }, { "wide32_2_16", 2, 32, 44100 },
     };
     size_t k;
     for (k = 0; k < sizeof fx / sizeof fx[0]; k++) check_fixture(&fx[k]);
     check_fuzz("one", 400); check_fuzz("m16", 300); check_fuzz("silence", 300); check_fuzz("c6", 300);
     if (g_failures) { fprintf(stderr, "ALAC: %d FAILURES\n", g_failures); return 1; }
-    printf("ALAC: PASS (%zu files bit-identical to FFmpeg)\n", sizeof fx / sizeof fx[0]);
+    printf("ALAC: PASS (%zu files matching reference PCM)\n", sizeof fx / sizeof fx[0]);
     return 0;
 }
