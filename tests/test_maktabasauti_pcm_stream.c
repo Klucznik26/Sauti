@@ -888,6 +888,15 @@ static void test_wav_channel_mask(void) {
         memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = x.b; s.n = x.n; s.seekable = 1; s.size_known = 1;
         r = open_src(&s, &m, &d);
         CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FORMAT && !d && s.closed == 0 && m.live == 0, "bad extensible GUID: %d", (int)r);
+        x.b[20 + 28] ^= 1u;
+        x.b[20 + 16] = 23; /* fmt has room for only 22 extension bytes */
+        memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = x.b; s.n = x.n;
+        r = open_src(&s, &m, &d);
+        CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FORMAT && !d && !s.closed && !m.live, "oversized cbSize: %d", (int)r);
+        SautiPcmInfo legacy_info = {0};
+        void *legacy = sauti_decoder_wav_ops.open(x.b, x.n, &legacy_info);
+        CHECK(!legacy, "legacy WAV accepted oversized cbSize");
+        if (legacy) sauti_decoder_wav_ops.close(legacy);
         free(x.b);
     }
     {
@@ -1166,17 +1175,17 @@ static void test_wav_fact(void) {
     free(file.b);
 }
 
-/* data_field 0xFFFFFFFF bierze dlugosc z ds64. junk: nieparzysty chunk 0xFFFFFFFF przed fmt (5 B + bajt wyrownania), wpisany w tabeli ds64. */
-static Buf wav_rf64(const char *form, unsigned format, unsigned ch, unsigned bits, int ext, uint32_t mask, uint64_t data_size, uint64_t sample_count, uint32_t data_field, int with_fact, uint32_t fact_value, int junk, unsigned tail, const uint8_t *pcm, size_t pcm_n) {
+/* data_field 0xFFFFFFFF bierze dlugosc z ds64. junk: liczba nieparzystych sekcji przed fmt (5, 7, ... B + wyrownanie), z rozmiarami w ds64. */
+static Buf wav_rf64(const char *form, unsigned format, unsigned ch, unsigned bits, int ext, uint32_t mask, uint64_t data_size, uint64_t sample_count, uint32_t data_field, int with_fact, uint32_t fact_value, unsigned junk, unsigned tail, const uint8_t *pcm, size_t pcm_n) {
     static const uint8_t guid[12] = { 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71 };
     Buf x = { 0 }; const unsigned fb = ch * (bits / 8u); size_t riff_at; unsigned i;
     const uint32_t fmt_sz = ext ? 40u : (format != 1u && format != 3u ? 18u : 16u);
     tag(&x, form); l32(&x, 0xffffffffu); tag(&x, "WAVE");
-    tag(&x, "ds64"); l32(&x, 28u + (junk ? 12u : 0u));
-    riff_at = x.n; l64(&x, 0); l64(&x, data_size); l64(&x, sample_count); l32(&x, junk ? 1u : 0u);
-    if (junk) { tag(&x, "junk"); l64(&x, 5); }
+    tag(&x, "ds64"); l32(&x, 28u + junk * 12u);
+    riff_at = x.n; l64(&x, 0); l64(&x, data_size); l64(&x, sample_count); l32(&x, junk);
+    for (i = 0; i < junk; ++i) { tag(&x, "junk"); l64(&x, 5 + 2*i); }
     if (with_fact) put_fact(&x, fact_value, 4u);
-    if (junk) { tag(&x, "junk"); l32(&x, 0xffffffffu); rbytes(&x, 5); b8(&x, 0); }
+    for (i = 0; i < junk; ++i) { tag(&x, "junk"); l32(&x, 0xffffffffu); rbytes(&x, 5 + 2*i); b8(&x, 0); }
     tag(&x, "fmt "); l32(&x, fmt_sz);
     l16(&x, ext ? 0xfffeu : format); l16(&x, ch); l32(&x, 48000); l32(&x, 48000u * fb); l16(&x, fb); l16(&x, bits);
     if (ext) { l16(&x, 22); l16(&x, bits); l32(&x, mask); l16(&x, format); l16(&x, 0); bput(&x, guid, 12); }
@@ -1192,6 +1201,27 @@ static void test_wav_rf64(void) {
     maktabasauti_stream_info_t info, info2; size_t got = 0, got2 = 0; Buf file, other; SautiPcmInfo oldi; void *st;
     for (i = 0; i < 2; i++) put_le(raw + i * 2u, 0x1000u * (i + 1u), 2);
     for (i = 0; i < 2; i++) expect[i] = wav_pcm_ref(0x1000u * (i + 1u), 16, 16);
+    for (unsigned mode = 0; mode < 2; ++mode) {
+        const char *form = mode ? "BW64" : "RF64";
+        file = wav_rf64(form, 1, 1, 16, 0, 0, 4, 0, UINT32_MAX, 0, 0, 2, 0, raw, 4);
+        for (int seek = 0; seek <= 1; ++seek) {
+            CHECK(pull_wav(&file, seek, &info, out, 2, &got) == 0 &&
+                  got == 2 && same(out, expect, 2), "%s repeated ds64 IDs seek=%d", form, seek);
+        }
+        /* Both chunks now require the same size, but only one row matches. */
+        const size_t second_row = 48 + 12;
+        const size_t fmt_start = second_row + 12 + (8 + 6) + (8 + 8);
+        memcpy(file.b + second_row, "LIST", 4);
+        memmove(file.b + fmt_start - 2, file.b + fmt_start, file.n - fmt_start);
+        file.n -= 2;
+        patch64le(&file, 20, file.n - 8);
+        Src s = {0}; Mem m = {0}; maktabasauti_decoder_t *d = NULL;
+        s.data = file.b; s.n = file.n; s.seekable = s.size_known = 1;
+        maktabasauti_result_t r = open_src(&s, &m, &d);
+        CHECK(r == MAKTABASAUTI_E_UNSUPPORTED_FORMAT && !d && !s.closed && !m.live,
+              "%s reused ds64 entry: %d", form, (int)r);
+        free(file.b);
+    }
     file = wav_rf64("RF64", 1, 1, 16, 0, 0, 4, 0, 0xffffffffu, 0, 0, 0, 0, raw, 4);
     other = wav_with_mask(1, 1, 16, 0, 0, 0, 0, 0, raw, 4);
     st = sauti_decoder_wav_ops.open(file.b, file.n, &oldi);

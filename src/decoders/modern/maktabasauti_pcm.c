@@ -267,7 +267,7 @@ static int32_t MAKTABASAUTI_CALL wav_probe(const maktabasauti_codec_t *self, con
     return (p && n >= 12u && wave_form(p) && is_tag(p + 8, "WAVE")) ? 50 : 0;
 }
 static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec_t *self, const maktabasauti_host_t *h, maktabasauti_reader_t *rd, maktabasauti_stream_info_t *info, void **state) {
-    scan_t s; pcm_t proto; uint8_t hd[12], ch[8], body[40] = { 0 }, over_id[8][4]; maktabasauti_result_t r;
+    scan_t s; pcm_t proto; uint8_t hd[12], ch[8], body[40] = { 0 }, over_id[8][4], over_used[8] = { 0 }; maktabasauti_result_t r;
     uint64_t riff_end, off = 12, data_sz = 0, size_in = 0, ds64_data = 0, frame_limit = 0, over_sz[8]; unsigned chunks = 0, over_n = 0;
     uint32_t riff_sz, rate = 0, align = 0, chan_mask = 0; unsigned format = 0, channels = 0, bits = 0, valid = 0;
     int fmt_seen = 0, data_seen = 0, data_unbounded = 0, placeholder, extensible = 0, fact_seen = 0, rf64 = 0, ds64_seen = 0;
@@ -292,7 +292,12 @@ static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec
             if (is_tag(ch, "data")) sz = ds64_data;                                              /* rozmiar data jest polem ds64, nie wpisem tabeli */
             else {
                 unsigned k; int found = 0;
-                for (k = 0; k < over_n; k++) if (memcmp(over_id[k], ch, 4) == 0) { sz = over_sz[k]; found = 1; break; }
+                /* Repeated IDs use successive ds64 entries, one per placeholder. */
+                for (k = 0; k < over_n; k++) {
+                    if (over_used[k] || memcmp(over_id[k], ch, 4)) continue;
+                    sz = over_sz[k]; over_used[k] = 1; found = 1;
+                    break;
+                }
                 if (!found) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
             }
         } else if (sz32 == 0xffffffffu && rf64) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;       /* RF64/BW64 bez wczesniejszego ds64 */
@@ -304,7 +309,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec
             format = le16(body); channels = le16(body + 2); rate = le32(body + 4); align = le16(body + 12); bits = le16(body + 14);
             if (format == 0xfffeu) {
                 static const uint8_t guid_tail[12] = { 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71 };
-                if (sz < 40u || le16(body + 16) < 22u || memcmp(body + 28, guid_tail, 12) != 0 || le16(body + 18) == 0u || le16(body + 18) > bits || body[26] != 0 || body[27] != 0) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+                if (sz < 40u || le16(body + 16) < 22u || le16(body + 16) > sz - 18u || memcmp(body + 28, guid_tail, 12) != 0 || le16(body + 18) == 0u || le16(body + 18) > bits || body[26] != 0 || body[27] != 0) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
                 chan_mask = le32(body + 20); valid = le16(body + 18); extensible = 1;                 /* dwChannelMask; probki juz sa w kolejnosci bitow */
                 format = le16(body + 24);
             }

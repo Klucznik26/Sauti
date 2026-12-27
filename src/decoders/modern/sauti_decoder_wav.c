@@ -44,7 +44,7 @@ static void *wav_open(const uint8_t *p,size_t n,SautiPcmInfo *info){
             bits=le16(p+start+14);
             if(format==0xfffe){
                 static const uint8_t guid_tail[12]={0,0,0x10,0,0x80,0,0,0xaa,0,0x38,0x9b,0x71};
-                if(sz<40 || le16(p+start+16)<22 ||
+                if(sz<40 || le16(p+start+16)<22 || le16(p+start+16)>sz-18u ||
                    memcmp(p+start+28,guid_tail,12)!=0 ||
                    le16(p+start+18)==0 || le16(p+start+18)>bits ||
                    p[start+26]!=0 || p[start+27]!=0)return NULL;
