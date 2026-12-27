@@ -86,6 +86,7 @@ if [ -n "${SAP_PUBLIC_SERVICE_STREAM_FILE:-}" ]; then
     "$out/public-service-stream" "$SAP_PUBLIC_SERVICE_STREAM_FILE" "${SAP_PUBLIC_SERVICE_SONG:-0}" "${SAP_PUBLIC_SERVICE_RATE:-8000}" --declared-time
 fi
 "$CC" $flags tests/trace_atari8_sapb.c $common -lm -o "$out/sap-trace"
+"$PYTHON" tests/test_atari8_sap_trace_format.py "$out/sap-trace"
 "$CC" $flags tests/render_atari8_sapb.c $common -lm -o "$out/sap-render"
 # Optional independent activity/routing oracle; ASAP stays external.
 if [ -n "${SAP_ASAPCONV:-}" ]; then

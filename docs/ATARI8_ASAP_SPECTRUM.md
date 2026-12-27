@@ -40,6 +40,61 @@ ze sprzętu nie wiadomo, co jest bliższe oryginałowi.
 Typu D ta metoda nie obejmuje: programy zapisują tam rejestry przez całą
 klatkę, więc stan na jej końcu niczego nie rozstrzyga.
 
+## SAP — powtórzenie pomiaru 27.12.2026
+
+Narzędzie `tests/trace_atari8_sapb.c` w trybie `format` używa fizycznego
+STIMER i dobiera model tak jak SDK. Dla B wykonuje tę samą próbę PLAYER na
+kopii stanu, dla D z PLAYER używa obsługi na stosie. Jawne tryby diagnostyczne
+`standard` i `frame-restart` zachowują poprzednie działanie. Błąd wykonania
+przerywa porównanie pliku, nawet jeśli narzędzie zdążyło wypisać część danych.
+
+### Dokładne granice klatek
+
+Opcja `--sap-writes` skryptu `tests/probe_atari8_asap_registers.py` włącza
+`--video-frames` w narzędziu C. Obserwator pobiera stan POKEY przed pierwszym
+zapisem po granicy klatki lub po zakończeniu interwału, jeżeli w tym czasie
+nie było zapisu. Zapis dokładnie na granicy wchodzi do kończącej się klatki.
+Pomiar zaczyna się po INIT dla B/C. Nie dobiera przesunięcia. Porównanie
+wymaga wszystkich żądanych klatek po obu stronach. Zamiast historii zapisów
+narzędzie wypisuje dziewięć rejestrów na układ i klatkę. W SAP S bez FASTPLAY
+przyjmujemy okres 78 linii, zgodnie z odtwarzaczem.
+
+| Próbka SAP B | Zgodne klatki z 500 |
+|---|---:|
+| `Chromatics` | 500 |
+| `Crackmusic_Herbert_II`, `Sidewinder`, `Equinoxe_IV`, `Bionic_Commando_Stage_1`, `Frantic` | po 500 |
+| `Piua_TarCZoWA` | 486 |
+| `Decision_in_the_Desert` | 14 |
+
+Lokalny zbiór `build/sap-fuzz-corpus` jest mniejszy od zbioru z 24.12.
+W trybie porównania po wywołaniach PLAYER z dopasowaniem przesunięcia
+porównano 1636 plików C i 3655 plików B. Wszystkie 1636 plików C miały
+zgodne stany. Dla 3631 plików B wszystkie porównane stany były
+zgodne. Pozostałe 24 zmierzono ponownie z `--sap-writes` przez 500 klatek.
+Dwanaście osiągnęło 500/500, w tym pięć wymienionych w tabeli i siedem
+z wcześniejszą różnicą w maksymalnie pięciu klatkach. Nie należy dodawać
+wyników obu metod jako wyniku jednego pomiaru bez przesunięcia.
+
+Otwarte pozostają dziewięć plików z odczytem RANDOM z tabeli powyżej
+oraz `Mental_Age_Demo`, `Piua_TarCZoWA` i `Decision_in_the_Desert`.
+W `Piua_TarCZoWA` różnice dotyczą AUDF1 drugiego
+układu w klatkach 383–384, 437–439 i 480–483 oraz pierwszego w 496–500
+(numeracja od 1). W `Decision_in_the_Desert` po jedenastym wywołaniu
+PLAYER licznik pominiętych okresów wynosi 2. Pozostawiono zachowanie odtwarzacza.
+
+Dla 7 lokalnych plików S zgodność wyniosła od 487 do 498 klatek na 500.
+Pomiar końcowego stanu rejestrów nie sprawdza wszystkich zmian głośności
+wewnątrz klatki, co ma szczególne znaczenie dla S i D.
+
+Test syntetyczny `tests/test_atari8_sap_trace_format.py` jest częścią
+`tests/run_atari8_sap_tests.sh`. Porównanie z zewnętrznym ASAP można powtórzyć
+dla własnych plików poleceniem
+
+```sh
+python3 tests/probe_atari8_asap_registers.py --asapscan asapscan \
+  --sap-trace build/sap-regression/sap-trace --sap-writes --frames 500 utwor.sap
+```
+
 ## Czy brzmi podobnie
 
 `tests/probe_atari8_asap_spectrum.py` porównuje pierwsze 15 s przy 44,1 kHz:

@@ -1,5 +1,5 @@
 /* Bounded playback diagnostic; no reference code, music or WAV output. */
-#include "../src/decoders/retro/atari8/atari8_sapb.h"
+#include "../src/decoders/retro/atari8/atari8_sapb_stream.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <inttypes.h>
@@ -11,6 +11,8 @@
 typedef struct {
     uint64_t interval, origin, events;
     bool capped;
+    const Atari8Machine *machine;
+    uint64_t next_frame, period;
 } TraceOutput;
 
 static bool number(const char *s, long low, long high, long *out)
@@ -44,9 +46,32 @@ static void instruction(void *ctx, const Atari8Trace *t)
            (unsigned)t->p,(unsigned)t->irq,(unsigned)t->nmi);
 }
 
+/* The observer runs immediately before the register changes. A write
+ * on the boundary belongs to that frame, so wait for a strictly later
+ * cycle. Also sample after each interval to cover silent periods. */
+static void video_frames(TraceOutput *o, uint64_t cycle)
+{
+    while (o->next_frame < cycle-o->origin) {
+        if (!accept_event(o)) return;
+        printf("F\t%" PRIu64, o->next_frame);
+        for (unsigned chip=0; chip<(o->machine->core.stereo ? 2u : 1u); ++chip) {
+            const Atari8Pokey *p=&o->machine->core.pokey[chip];
+            for (unsigned i=0; i<4; ++i)
+                printf(" %02X %02X",(unsigned)p->audf[i],(unsigned)p->audc[i]);
+            printf(" %02X",(unsigned)p->audctl);
+        }
+        putchar('\n');
+        o->next_frame+=o->period;
+    }
+}
+
 static void write_pokey(void *ctx, uint64_t cycle, uint16_t address, uint8_t value)
 {
     TraceOutput *o=ctx;
+    if (o->period) {
+        video_frames(o,cycle);
+        return;
+    }
     if (!accept_event(o)) return;
     printf("W\t%" PRIu64 "\t%" PRIu64 "\t%04X\t%02X\n",
            o->interval,cycle-o->origin,(unsigned)address,(unsigned)value);
@@ -91,10 +116,11 @@ int main(int argc, char **argv)
     }
     bool events=argc==7 && !strcmp(argv[6],"--events");
     bool writes=argc==7 && !strcmp(argv[6],"--writes");
-    if ((argc!=6 && !events && !writes) || !number(argv[2],-1,255,&song) ||
-        (strcmp(argv[3],"standard") && strcmp(argv[3],"frame-restart")) ||
-        !number(argv[4],0,1000000,&first) || !number(argv[5],1,100000,&count)) {
-        fprintf(stderr,"Usage: %s INPUT.sap SONG standard|frame-restart FIRST_INTERVAL COUNT [--events|--writes] [--experimental-slow-irq] [--stack-service]\n",argv[0]);
+    bool video=argc==7 && !strcmp(argv[6],"--video-frames");
+    if ((argc!=6 && !events && !writes && !video) || !number(argv[2],-1,255,&song) ||
+        (strcmp(argv[3],"standard") && strcmp(argv[3],"frame-restart") && strcmp(argv[3],"format")) ||
+        !number(argv[4],0,video ? 0 : 1000000,&first) || !number(argv[5],1,100000,&count)) {
+        fprintf(stderr,"Usage: %s INPUT.sap SONG format|standard|frame-restart FIRST_INTERVAL COUNT [--events|--writes|--video-frames] [--experimental-slow-irq] [--stack-service]\n",argv[0]);
         return 2;
     }
     FILE *f=fopen(argv[1],"rb");
@@ -110,18 +136,49 @@ int main(int argc, char **argv)
     if (fclose(f)) ok=false;
     if (!ok) { free(data); return 2; }
 
+    bool restart=!strcmp(argv[3],"frame-restart");
+    if (!strcmp(argv[3],"format")) {
+        Atari8SapbInfo info;
+        if (timing_flags || atari8_sapb_parse(data,(size_t)size,&info)!=ATARI8_SAPB_OK) {
+            free(data);
+            fprintf(stderr,"format requires a valid SAP B/C/D/S without timing overrides\n");
+            return 1;
+        }
+        timing_flags=ATARI8_TIMING_STIMER;
+        if (info.type=='D' && info.has_player) {
+            restart=true;
+            timing_flags|=ATARI8_TIMING_SERVICE_STACK;
+        } else if (info.type=='B') {
+            /* Use the same bounded PLAYER trial as the SDK, before tracing INIT. */
+            Atari8SapbStream *probe=NULL;
+            Atari8SapbResult r=atari8_sapb_stream_open_model(&probe,data,(size_t)size,
+                (int)song,48000,true,false,ATARI8_STREAM_FIND_MAIN_LOOP);
+            if (r!=ATARI8_SAPB_OK) {
+                free(data);
+                fprintf(stderr,"Scheduler probe failed: %d\n",(int)r);
+                return 1;
+            }
+            restart=atari8_sapb_stream_frame_restart(probe);
+            atari8_sapb_stream_close(probe);
+        }
+    }
     Atari8Sapb s={0};
     Atari8SapbResult result=atari8_sapb_open_model(
         &s,data,(size_t)size,(int)song,48000,NULL,NULL,
-        !strcmp(argv[3],"frame-restart"),timing_flags);
+        restart,timing_flags);
     free(data);
     if (result!=ATARI8_SAPB_OK) {
         fprintf(stderr,"Open failed: %d\n",(int)result); return 1;
     }
     TraceOutput o={0};
     o.origin=s.machine.master_cycles;
+    if (video) {
+        o.machine=&s.machine;
+        o.period=o.next_frame=(s.info.ntsc ? 262u : 312u)*114u;
+        puts("# F: video frame end cycle, then nine audio registers per chip");
+    }
     printf("# type=%c song=%u mode=%s clock=%u interval=%u stereo=%u origin=%" PRIu64 " player=%04X\n",
-           s.info.type,s.selected_song,argv[3],(unsigned)s.machine.pcm.clock_hz,
+           s.info.type,s.selected_song,restart ? "frame-restart" : "standard",(unsigned)s.machine.pcm.clock_hz,
            (unsigned)s.info.interval,(unsigned)s.info.stereo,o.origin,
            (unsigned)s.info.player);
     printf("# stack_service=%u\n",(unsigned)s.stack_service);
@@ -133,8 +190,8 @@ int main(int argc, char **argv)
     uint64_t end=(uint64_t)first+(uint64_t)count;
     while (s.intervals<end) {
         if (s.intervals==(uint64_t)first) {
-            snapshot(&s,&o);
-            if (events || writes) {
+            if (!video) snapshot(&s,&o);
+            if (events || writes || video) {
                 if (events) s.machine.observe_instruction=instruction;
                 s.machine.observe_pokey_write=write_pokey;
                 s.machine.observer_context=&o;
@@ -147,7 +204,11 @@ int main(int argc, char **argv)
                     s.intervals,(int)result,(int)s.machine.status,(unsigned)s.machine.cpu.pc);
             return 1;
         }
-        if (s.intervals>(uint64_t)first) snapshot(&s,&o);
+        if (video) {
+            video_frames(&o,s.machine.master_cycles);
+            if (o.capped) { fputs("Video frame limit exceeded\n",stderr); return 1; }
+        }
+        else if (s.intervals>(uint64_t)first) snapshot(&s,&o);
         if (ferror(stdout)) return 1;
     }
     printf("# events=%" PRIu64 " capped=%u completed=%" PRIu64 "\n",

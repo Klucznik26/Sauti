@@ -6,6 +6,8 @@ The Sauti tracers print every player call (SAP) or every write (RMT). The state
 at the end of each frame is compared, so a difference in sound with equal
 registers comes from the phase of the voices or from the mixer, not from a wrong
 note. The start may differ by up to three player calls.
+For SAP, --sap-writes instead samples timestamped POKEY writes on exact
+video frame boundaries, with no shift and no partial comparisons.
 
 A register counts only if it can be heard: a frequency does not matter while the
 volume is 0, unless the channel is joined with, or filters, another one. ASAP
@@ -16,7 +18,7 @@ per frame says nothing about them. Players which use the random number register
 differ by nature. Results: docs/ATARI8_ASAP_SPECTRUM.md.
 
 usage: probe_atari8_asap_registers.py --asapscan ASAPSCAN --sap-trace TRACE_SAPB
-           [--rmt-trace TRACE_RMT] [--frames 500] [--workers 8] FILE... (or -)
+           [--sap-writes] [--rmt-trace TRACE_RMT] [--frames 500] [--workers 8] FILE... (or -)
 TRACE_SAPB is tests/trace_atari8_sapb.c, TRACE_RMT tests/trace_atari8_rmt_writes.c
 """
 import argparse
@@ -51,12 +53,20 @@ def audible(r):
 
 
 def header(name):
-    head = open(name, 'rb').read(4096).split(b'\xff\xff')[0]
-    song = re.search(rb'\nDEFSONG (\d+)', head)
-    fast = re.search(rb'\nFASTPLAY (\d+)', head)
-    lines = 262 if b'\nNTSC' in head else 312
-    calls = math.ceil(lines / int(fast.group(1))) if fast else 1
-    return song.group(1).decode() if song else '0', lines * 114, calls
+    with open(name, 'rb') as source:
+        head = source.read(16384).split(b'\xff\xff', 1)[0]
+    fields = {}
+    for line in head.splitlines():
+        parts = line.split(None, 1)
+        if parts:
+            fields[parts[0]] = parts[1].strip() if len(parts) == 2 else b''
+    lines = 262 if b'NTSC' in fields else 312
+    period = 78 if fields.get(b'TYPE') == b'S' else lines
+    fast = fields.get(b'FASTPLAY', b'').lstrip(b'0')
+    song = fields.get(b'DEFSONG', b'').lstrip(b'0')
+    if fast.isdigit() and len(fast) <= 5:
+        period = int(fast)
+    return song.decode() if song.isdigit() and len(song) <= 3 else '0', lines * 114, math.ceil(lines / period)
 
 
 def asap_frames(tool, name, song, frames):
@@ -72,8 +82,31 @@ def asap_frames(tool, name, song, frames):
     return out
 
 
-def sap_states(tool, name, song, calls):
-    text = subprocess.run([tool, name, song, 'standard', '0', str(calls)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
+def sap_write_frames(lines, frame, count):
+    """Require consecutive complete snapshots from the first boundary."""
+    states = []
+    for line in lines:
+        if not line.startswith('F\t'):
+            continue
+        _, cycle, *values = line.split()
+        if int(cycle) != (len(states) + 1) * frame or len(values) not in (9, 18) or (states and len(values) != len(states[0])):
+            raise RuntimeError('invalid SAP video frame')
+        states.append(alike(int(x, 16) for x in values))
+        if len(states) == count:
+            return states
+    raise RuntimeError(f'incomplete SAP video trace: {len(states)} of {count} frames')
+
+
+def sap_states(tool, name, song, calls, *, boundaries=None):
+    command = [tool, name, song, 'format', '0', str(calls)]
+    if boundaries:
+        command.append('--video-frames')
+    trace = subprocess.run(command, capture_output=True, text=True)
+    if trace.returncode:
+        raise RuntimeError(trace.stderr.strip() or f'SAP trace exit {trace.returncode}')
+    text = trace.stdout
+    if boundaries:
+        return sap_write_frames(text.splitlines(), *boundaries)
     times, states, step = [], [], 1
     for line in text.splitlines():
         if line.startswith('# type'):
@@ -117,7 +150,19 @@ def judge(name, args):
     else:
         song, frame, calls = header(name)
         theirs = asap_frames(args.asapscan, name, song, args.frames)
-        times, ours, step = sap_states(args.sap_trace, name, song, calls * args.frames + 12)
+        try:
+            intervals = calls * args.frames + 12
+            if args.sap_writes:
+                if len(theirs) != args.frames:
+                    return name, None, f'ASAP supplied only {len(theirs)} frames'
+                ours = sap_states(args.sap_trace, name, song, intervals, boundaries=(frame, args.frames))
+                if len(ours[0]) != len(theirs[0]):
+                    return name, None, 'different POKEY counts'
+                equal = sum(audible(a) == audible(b) for a, b in zip(ours, theirs))
+                return name, equal / args.frames, ''
+            times, ours, step = sap_states(args.sap_trace, name, song, intervals)
+        except RuntimeError as error:
+            return name, None, str(error)
     if not theirs or len(ours) < 50 or len(theirs[0]) != len(ours[0]):
         return name, None, 'nothing to compare: ASAP %d frames, Sauti %d states' % (len(theirs), len(ours))
     best = None
@@ -140,10 +185,13 @@ def main():
     parser.add_argument('--asapscan', required=True)
     parser.add_argument('--sap-trace', required=True)
     parser.add_argument('--rmt-trace')
+    parser.add_argument('--sap-writes', action='store_true', help='sample SAP writes at exact frame boundaries')
     parser.add_argument('--frames', type=int, default=500)
     parser.add_argument('--workers', type=int, default=8)
     parser.add_argument('files', nargs='+')
     args = parser.parse_args()
+    if args.frames < 1:
+        parser.error('--frames must be positive')
     files = [x.rstrip('\n') for x in sys.stdin if x.strip()] if args.files == ['-'] else args.files
     with ThreadPoolExecutor(args.workers) as pool:
         rows = list(pool.map(lambda f: judge(f, args), files))
