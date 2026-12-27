@@ -26,7 +26,7 @@
  *     Fact krotszy niz 4 bajty jest pomijany. Fact za data nie jest czytany, gdy fmt jest juz przed danymi.
  *     PCM, float i G.711 dostaja ten sam limit; wartosci probek sie nie zmieniaja.
  *   - RF64 i BW64 (EBU Tech 3306 / 3285): obowiazkowy chunk ds64. Pole 0xFFFFFFFF w naglowku, w data i w chunku
- *     wpisanym do tabeli ds64 (do 8 pozycji, wpis 12 B: identyfikator i rozmiar 64-bit) jest rozmiarem 64-bitowym.
+ *     wpisanym do tabeli ds64 (do MAX_CHUNKS pozycji, wpis 12 B: identyfikator i rozmiar 64-bit) jest rozmiarem 64-bitowym.
  *     sampleCount jest limitem ramek jak fact; gdy sa oba, wygrywa krotszy niezerowy. Bez ds64 plik jest odrzucany.
  *     Zwykly RIFF 0 / 0xFFFFFFFF bez ds64 zostaje zapisem strumieniowym. RIFF, ktory ds64 ma, bierze z niego rozmiary
  *     tam, gdzie pole 32-bitowe jest 0xFFFFFFFF. Kontener w opisie strumienia zostaje "wav".
@@ -266,12 +266,54 @@ static int32_t MAKTABASAUTI_CALL wav_probe(const maktabasauti_codec_t *self, con
     (void)self; (void)hint;
     return (p && n >= 12u && wave_form(p) && is_tag(p + 8, "WAVE")) ? 50 : 0;
 }
-static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec_t *self, const maktabasauti_host_t *h, maktabasauti_reader_t *rd, maktabasauti_stream_info_t *info, void **state) {
-    scan_t s; pcm_t proto; uint8_t hd[12], ch[8], body[40] = { 0 }, over_id[8][4], over_used[8] = { 0 }; maktabasauti_result_t r;
-    uint64_t riff_end, off = 12, data_sz = 0, size_in = 0, ds64_data = 0, frame_limit = 0, over_sz[8]; unsigned chunks = 0, over_n = 0;
+typedef struct {
+    uint32_t id, used;
+    uint64_t size;
+} ds64_entry;
+
+/* Stable byte-wise radix sort preserves the order of repeated IDs.
+ * Four passes leave the result in the first half of the allocation. */
+static void ds64_sort(ds64_entry *rows, unsigned n) {
+    ds64_entry *tmp = rows + n;
+    for (unsigned shift = 0; shift < 32; shift += 8) {
+        unsigned offsets[256] = {0};
+        for (unsigned i = 0; i < n; ++i) ++offsets[(rows[i].id >> shift) & 255u];
+        unsigned pos = 0;
+        for (unsigned i = 0; i < 256; ++i) {
+            unsigned count = offsets[i];
+            offsets[i] = pos;
+            pos += count;
+        }
+        for (unsigned i = 0; i < n; ++i)
+            tmp[offsets[(rows[i].id >> shift) & 255u]++] = rows[i];
+        ds64_entry *swap = rows; rows = tmp; tmp = swap;
+    }
+}
+
+static int ds64_take(ds64_entry *rows, unsigned n, uint32_t id, uint64_t *size) {
+    unsigned lo = 0, hi = n;
+    while (lo < hi) {
+        unsigned mid = lo + (hi - lo) / 2;
+        if (rows[mid].id < id) lo = mid + 1;
+        else hi = mid;
+    }
+    if (lo == n || rows[lo].id != id) return 0;
+    /* Only the first row for an ID holds the number already consumed. */
+    unsigned next = lo + rows[lo].used;
+    if (next >= n || rows[next].id != id) return 0;
+    ++rows[lo].used;
+    *size = rows[next].size;
+    return 1;
+}
+
+static maktabasauti_result_t wav_scan(const maktabasauti_host_t *h, maktabasauti_reader_t *rd,
+                                     maktabasauti_stream_info_t *info, void **state, ds64_entry **table) {
+    scan_t s; pcm_t proto; uint8_t hd[12], ch[8], body[40] = { 0 }; maktabasauti_result_t r;
+    uint64_t riff_end, off = 12, data_sz = 0, size_in = 0, ds64_data = 0, frame_limit = 0;
+    unsigned chunks = 0, over_n = 0;
     uint32_t riff_sz, rate = 0, align = 0, chan_mask = 0; unsigned format = 0, channels = 0, bits = 0, valid = 0;
     int fmt_seen = 0, data_seen = 0, data_unbounded = 0, placeholder, extensible = 0, fact_seen = 0, rf64 = 0, ds64_seen = 0;
-    (void)self; *state = NULL;
+    *state = NULL;
     r = sc_begin(&s, h, rd);
     if (r != MAKTABASAUTI_OK) return r;
     if (s.pre_n < sizeof hd || !wave_form(s.pre) || !is_tag(s.pre + 8, "WAVE")) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
@@ -282,7 +324,6 @@ static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec
     riff_end = placeholder ? UINT64_MAX : (uint64_t)riff_sz + 8u;
     if (!placeholder && riff_end < 12u) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     memset(&proto, 0, sizeof proto);
-    memset(over_id, 0, sizeof over_id);
     while (off <= riff_end && riff_end - off >= 8u && chunks++ < MAX_CHUNKS) {
         uint32_t sz32; uint64_t sz, start, step;
         r = sc_fetch(&s, off, ch, sizeof ch);
@@ -290,16 +331,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec
         sz32 = le32(ch + 4); start = off + 8u; sz = sz32;
         if (sz32 == 0xffffffffu && ds64_seen) {
             if (is_tag(ch, "data")) sz = ds64_data;                                              /* rozmiar data jest polem ds64, nie wpisem tabeli */
-            else {
-                unsigned k; int found = 0;
-                /* Repeated IDs use successive ds64 entries, one per placeholder. */
-                for (k = 0; k < over_n; k++) {
-                    if (over_used[k] || memcmp(over_id[k], ch, 4)) continue;
-                    sz = over_sz[k]; over_used[k] = 1; found = 1;
-                    break;
-                }
-                if (!found) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
-            }
+            else if (!ds64_take(*table, over_n, le32(ch), &sz)) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
         } else if (sz32 == 0xffffffffu && rf64) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;       /* RF64/BW64 bez wczesniejszego ds64 */
         if (!placeholder && sz > riff_end - start) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
         if (is_tag(ch, "fmt ")) {
@@ -323,7 +355,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec
             n = le32(fb); fact_seen = 1;                                                       /* 0 nie jest limitem; drugi fact nie nadpisuje pierwszego */
             if (n && (!frame_limit || (uint64_t)n < frame_limit)) frame_limit = n;
         } else if (is_tag(ch, "ds64") && !ds64_seen) {
-            uint8_t db[28]; uint64_t riff64, samples, fit; uint32_t ntab; unsigned keep, k;
+            uint8_t db[28]; uint64_t riff64, samples, fit; uint32_t ntab; unsigned k;
             if (sz32 < 28u) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
             r = sc_fetch(&s, start, db, 28);
             if (r != MAKTABASAUTI_OK) return r;
@@ -331,14 +363,19 @@ static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec
             fit = (sz - 28u) / 12u;                                                            /* wpis tabeli: 4 B identyfikatora i 8 B rozmiaru */
             if ((uint64_t)ntab > fit) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
             if (samples && (!frame_limit || samples < frame_limit)) frame_limit = samples;
-            keep = ntab > 8u ? 8u : ntab;
-            for (k = 0; k < keep; k++) {
+            if (ntab > MAX_CHUNKS) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
+            if (ntab) {
+                *table = h->alloc(h->user, 2u * ntab * sizeof(ds64_entry));
+                if (!*table) return MAKTABASAUTI_E_NO_MEMORY;
+            }
+            for (k = 0; k < ntab; k++) {
                 uint8_t row[12];
                 r = sc_fetch(&s, start + 28u + (uint64_t)k * 12u, row, 12);
                 if (r != MAKTABASAUTI_OK) return r;
-                memcpy(over_id[k], row, 4); over_sz[k] = le64(row + 4);
+                (*table)[k] = (ds64_entry){le32(row), 0, le64(row + 4)};
             }
-            over_n = keep; ds64_seen = 1;
+            if (ntab > 1) ds64_sort(*table, ntab);
+            over_n = ntab; ds64_seen = 1;
             if (rf64 || placeholder) {                                                         /* rozmiar 32-bitowy nie niesie dlugosci pliku */
                 if (riff64 < 4u || riff64 > UINT64_MAX - 8u) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
                 riff_end = riff64 + 8u; placeholder = 0;
@@ -371,6 +408,14 @@ static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec
         else if (frame_limit < proto.total) proto.total = frame_limit;
     }
     return pcm_finish(&s, h, rd, &proto, rate, "wav", info, state);
+}
+
+static maktabasauti_result_t MAKTABASAUTI_CALL wav_open(const maktabasauti_codec_t *self, const maktabasauti_host_t *h, maktabasauti_reader_t *rd, maktabasauti_stream_info_t *info, void **state) {
+    ds64_entry *table = NULL;
+    (void)self;
+    maktabasauti_result_t result = wav_scan(h, rd, info, state, &table);
+    if (table) h->free(h->user, table);
+    return result;
 }
 
 /* ====================================================================== AIFF ====================================================================== */

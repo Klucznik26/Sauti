@@ -32,9 +32,9 @@
 static int g_failures;
 #define CHECK(c, ...) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s -- ", __FILE__, __LINE__, #c); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); g_failures++; } } while (0)
 
-typedef struct { size_t live, peak; long bad; } Mem;
+typedef struct { size_t live, peak; long bad; size_t fail_size; } Mem;
 typedef struct { size_t n; size_t pad[3]; } Hdr;
-static void *MAKTABASAUTI_CALL h_alloc(void *u, size_t n) { Mem *m = (Mem *)u; Hdr *h = (Hdr *)malloc(sizeof(Hdr) + n); if (!h) return NULL; h->n = n; m->live += n; if (m->live > m->peak) m->peak = m->live; return h + 1; }
+static void *MAKTABASAUTI_CALL h_alloc(void *u, size_t n) { Mem *m = (Mem *)u; if (m->fail_size && n >= m->fail_size) return NULL; Hdr *h = (Hdr *)malloc(sizeof(Hdr) + n); if (!h) return NULL; h->n = n; m->live += n; if (m->live > m->peak) m->peak = m->live; return h + 1; }
 static void MAKTABASAUTI_CALL h_free(void *u, void *p) { Mem *m = (Mem *)u; Hdr *h; if (!p) { m->bad++; return; } h = (Hdr *)p - 1; m->live -= h->n; free(h); }
 
 typedef struct {
@@ -1203,6 +1203,49 @@ static void test_wav_rf64(void) {
     for (i = 0; i < 2; i++) expect[i] = wav_pcm_ref(0x1000u * (i + 1u), 16, 16);
     for (unsigned mode = 0; mode < 2; ++mode) {
         const char *form = mode ? "BW64" : "RF64";
+        /* Interleaved identifiers beyond the old eight-entry cutoff. */
+        file = wav_rf64(form, 1, 1, 16, 0, 0, 4, 0, UINT32_MAX, 0, 0, 37, 0, raw, 4);
+        size_t chunk = 48 + 37*12;
+        for (unsigned j = 0; j < 37; ++j) {
+            const char *id = j % 3 == 0 ? "LIST" : j % 3 == 1 ? "JUNK" : "junk";
+            memcpy(file.b + 48 + 12*j, id, 4);
+            memcpy(file.b + chunk, id, 4);
+            chunk += 8 + 6 + 2*j;
+        }
+        for (int seek = 0; seek <= 1; ++seek) {
+            CHECK(pull_wav(&file, seek, &info, out, 2, &got) == 0 && same(out, expect, 2),
+                  "%s interleaved ds64 IDs seek=%d", form, seek);
+        }
+        free(file.b);
+        /* A full table with the only required entry in the final row. */
+        Buf big = {0};
+        file = wav_rf64(form, 1, 1, 16, 0, 0, 4, 0, UINT32_MAX, 0, 0, 1, 0, raw, 4);
+        bput(&big, file.b, 48);
+        for (unsigned j = 1; j < 65536; ++j) { l32(&big, j); l64(&big, j); }
+        bput(&big, file.b + 48, file.n - 48);
+        free(file.b);
+        patch32le(&big, 16, 28 + 12*65536);
+        patch64le(&big, 20, big.n - 8);
+        patch32le(&big, 44, 65536);
+        CHECK(pull_wav(&big, mode, &info, out, 2, &got) == 0 && same(out, expect, 2),
+              "%s last ds64 row", form);
+        for (unsigned failure = 0; failure < 3; ++failure) {
+            Src input = {0}; Mem mem = {0}; maktabasauti_decoder_t *decoder = NULL;
+            input.data = big.b; input.n = big.n; input.seekable = input.size_known = 1;
+            if (failure == 0) mem.fail_size = 2u << 20;
+            if (failure == 1) input.n = big.n / 2;
+            if (failure == 2) {
+                patch32le(&big, 16, 28 + 12*65537);
+                patch32le(&big, 44, 65537);
+            }
+            maktabasauti_result_t status = open_src(&input, &mem, &decoder);
+            CHECK(status < 0 && !decoder && !input.closed && !mem.live && !mem.bad,
+                  "%s ds64 failure %u cleanup status %d", form, failure, (int)status);
+            if (decoder) maktabasauti_decoder_close(decoder);
+            if (!failure) CHECK(status == MAKTABASAUTI_E_NO_MEMORY, "%s table allocation %d", form, (int)status);
+            if (failure == 2) CHECK(status == MAKTABASAUTI_E_UNSUPPORTED_FEATURE, "%s table limit %d", form, (int)status);
+        }
+        free(big.b);
         file = wav_rf64(form, 1, 1, 16, 0, 0, 4, 0, UINT32_MAX, 0, 0, 2, 0, raw, 4);
         for (int seek = 0; seek <= 1; ++seek) {
             CHECK(pull_wav(&file, seek, &info, out, 2, &got) == 0 &&
