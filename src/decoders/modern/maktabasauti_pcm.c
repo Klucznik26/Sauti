@@ -153,6 +153,8 @@ typedef struct {
     uint64_t channel_mask; int have_mask;                             /* have_mask: WAV extensible albo AIFF CHAN podal maske (takze 0); inaczej uklad domyslny */
     uint32_t prec;                                                    /* precyzja WAV do info; 0 = nie raportuj (AIFF, AU). Maska PCM tylko gdy 0 < prec < bits */
     uint64_t data_off, total, pos; int seekable, total_known;
+    int partial_tail; /* AU with known byte length ending inside a frame */
+    int check_stream_tail; /* AU with no byte length: inspect buffered bytes at EOF */
     maktabasauti_result_t pend;
 } pcm_t;
 
@@ -198,11 +200,18 @@ static maktabasauti_result_t MAKTABASAUTI_CALL pcm_read(void *state, void *dst, 
     if (p->pend != MAKTABASAUTI_OK) return p->pend;
     while (done < n) {
         size_t k, i, avail_f, want = n - done;
-        if (p->total_known && p->pos >= p->total) { r = MAKTABASAUTI_EOF; break; }
+        if (p->total_known && p->pos >= p->total) {
+            r = p->partial_tail ? MAKTABASAUTI_E_TRUNCATED : MAKTABASAUTI_EOF;
+            break;
+        }
         if (p->total_known && (uint64_t)want > p->total - p->pos) want = (size_t)(p->total - p->pos);
         if (want > STAGE_BYTES / fb) want = STAGE_BYTES / fb;
         r = st_need(p->host, p->rd, &p->st, fb);
-        if (r == MAKTABASAUTI_EOF) { r = p->total_known ? MAKTABASAUTI_E_TRUNCATED : MAKTABASAUTI_EOF; break; }          /* dane urwane przed zadeklarowana dlugoscia */
+        if (r == MAKTABASAUTI_EOF) {
+            if (p->total_known || (p->check_stream_tail && st_avail(&p->st)))
+                r = MAKTABASAUTI_E_TRUNCATED;
+            break;
+        }
         if (r != MAKTABASAUTI_OK) break;
         avail_f = st_avail(&p->st) / fb;
         if (want > avail_f) want = avail_f;
@@ -511,11 +520,16 @@ static maktabasauti_result_t MAKTABASAUTI_CALL au_open(const maktabasauti_codec_
     default: return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;                                          /* ADPCM (G.721 / G.723), ... */
     }
     proto.channels = channels; proto.width = proto.bits / 8u; align = channels * proto.width; proto.data_off = off;
-    if (size == 0xffffffffu) {                                                                  /* rozmiar nieznany (zapis strumieniowy): reszta wejscia */
+    if (size == UINT32_MAX) {
         const int64_t sz_in = h->size ? h->size(h->user, rd) : -1;
-        if (sz_in >= 0 && (uint64_t)sz_in >= off) { size_in = (uint64_t)sz_in - off; proto.total = size_in / align; proto.total_known = 1; }
-        else { proto.total = 0; proto.total_known = 0; }
-    } else { proto.total = size / align; proto.total_known = 1; }
+        if (sz_in >= 0 && (uint64_t)sz_in >= off) size_in = (uint64_t)sz_in - off;
+        else proto.check_stream_tail = 1;
+    } else size_in = size;
+    if (!proto.check_stream_tail) {
+        proto.total = size_in / align;
+        proto.total_known = 1;
+        proto.partial_tail = size_in % align != 0;
+    }
     return pcm_finish(&s, h, rd, &proto, rate, "au", info, state);
 }
 

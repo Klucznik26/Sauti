@@ -229,6 +229,36 @@ int main(void) {
             free(out); free(b.b);
         }
     }
+    /* AU tails: declared byte count, inferred file length, or live stream.
+     * Bytes outside an explicit data extent must never complete a frame. */
+    {
+        static const unsigned enc[] = {1, 27, 2, 3, 4, 5, 6, 7};
+        static const unsigned width[] = {1, 1, 1, 2, 3, 4, 4, 8};
+        for (unsigned k = 0; k < sizeof enc / sizeof enc[0]; ++k) {
+            const unsigned fb = 3 * width[k];
+            for (unsigned mode = 0; mode < 3; ++mode) {
+                for (unsigned bytes = 0; bytes <= 3 * fb; ++bytes) {
+                    Src s = {0};
+                    unsigned ch = 0;
+                    uint32_t rate = 0;
+                    uint64_t total = 0;
+                    size_t n = 0;
+                    float *out = NULL;
+                    maktabasauti_result_t last = MAKTABASAUTI_OK;
+                    memset(&b, 0, sizeof b);
+                    au(&b, 32, mode ? UINT32_MAX : bytes, enc[k], 48000, 3, 3, width[k]);
+                    s.data = b.b; s.n = mode ? 32 + bytes : b.n;
+                    s.seekable = s.size_known = mode != 2;
+                    s.max_chunk = mode == 2 ? 1 : 0;
+                    CHECK(read_all(&s, &ch, &rate, &total, &out, &n, &last) &&
+                          ch == 3 && n == bytes / fb &&
+                          last == (bytes % fb ? MAKTABASAUTI_E_TRUNCATED : MAKTABASAUTI_EOF),
+                          "AU enc=%u mode=%u bytes=%u frames=%zu end=%d", enc[k], mode, bytes, n, (int)last);
+                    free(out); free(b.b);
+                }
+            }
+        }
+    }
     /* 3. seek and reset (AU mu-law stereo, 700 frames), truncation */
     { Src s; maktabasauti_decoder_t *d = NULL; float tmp[8]; size_t got = 0; uint64_t at = 0; maktabasauti_result_t r;
       memset(&b, 0, sizeof b); au(&b, 24, 700u * 2u, 1, 8000, 2, 700, 1);
