@@ -25,7 +25,7 @@ static void compare(maktabasauti_decoder_t *d, const float *ref, unsigned ch, si
 }
 
 int main(int argc, char **argv) {
-    assert(argc == 2 || argc == 5);
+    assert(argc == 2 || argc == 5 || argc == 6);
     maktabasauti_open_params_t p = {0};
     maktabasauti_decoder_t *d = NULL;
     p.struct_size = sizeof p;
@@ -44,6 +44,7 @@ int main(int argc, char **argv) {
     assert(maktabasauti_decoder_get_info(d, &info) == MAKTABASAUTI_OK);
     unsigned ch = (unsigned)atoi(argv[3]);
     assert(ch && ch <= 8 && info.channels == ch && info.sample_rate == (unsigned)atoi(argv[4]));
+    if (argc == 6) assert(info.channel_mask == strtoul(argv[5], NULL, 0));
     assert(info.bits_per_sample == 16);
     if (strstr(argv[1], ".aifc")) {
         assert(!strcmp(info.codec_name, "ima4") && !strcmp(info.container_name, "aiff"));

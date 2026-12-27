@@ -177,6 +177,26 @@ def multichannel(root, ms):
         if ms and ch <= 6:
             assert subprocess.check_output(ff + ["-i", path, "-f", "f32le", "-"]) == expected
         subprocess.run([exe, path, ref, str(ch), "44100"], check=True)
+        # WAVEFORMATEXTENSIBLE with either the union field or a trailing
+        # legacy extension carrying samples per block.
+        mask = {3: 7, 4: 0x33, 5: 0x37, 6: 0x3f, 7: 0x70f, 8: 0x63f}[ch]
+        guid = struct.pack("<I", 2 if ms else 17) + bytes.fromhex("00001000800000aa00389b71")
+        for legacy in (False, True):
+            ext = bytearray(header)
+            ext[fmt+18:fmt+(18 if legacy else 20)] = struct.pack("<HI", 0 if legacy else spb, mask) + guid
+            growth = len(ext) - len(header)
+            size = struct.unpack_from("<I", header, fmt-4)[0] + growth
+            struct.pack_into("<IH", ext, fmt-4, size, 0xfffe)
+            struct.pack_into("<H", ext, fmt+16, size-18)
+            struct.pack_into("<I", ext, 4, len(ext)+len(data)-8)
+            path.write_bytes(ext + data)
+            subprocess.run([exe, path, ref, str(ch), "44100", str(mask)], check=True)
+            for offset in (20, 39, 17):  # inconsistent mask, alien GUID, oversized cbSize
+                bad = ext.copy()
+                bad[fmt+offset] ^= 1
+                path.write_bytes(bad + data)
+                subprocess.run([exe, path], check=True)
+
         if ms:
             # Keep the older layout covered: shared header followed by
             # sample-major nibbles, high nibble first, also for odd channel counts.

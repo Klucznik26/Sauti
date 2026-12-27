@@ -151,6 +151,12 @@ static unsigned decode_block(adpcm_t *s, uint64_t b) {
     return n;
 }
 
+/* KSDATAFORMAT_SUBTYPE_WAVEFORMATEX, excluding the format tag. */
+static int wave_guid(const uint8_t *fmt) {
+    static const uint8_t tail[14] = {0,0,0,0,0x10,0,0x80,0,0,0xaa,0,0x38,0x9b,0x71};
+    return !memcmp(fmt + 26, tail, sizeof tail);
+}
+
 static int32_t MAKTABASAUTI_CALL adpcm_probe(
     const maktabasauti_codec_t *self,
     const uint8_t *p, size_t n, const char *hint)
@@ -192,7 +198,7 @@ static int32_t MAKTABASAUTI_CALL adpcm_probe(
             tag = le16(b);
 
             if (tag == 0xfffeu) {
-                if (sz < 42u || available < 42u)
+                if (sz < 40u || available < 40u || !wave_guid(b))
                     return 0;
 
                 tag = le16(b + 24);
@@ -224,6 +230,7 @@ static int32_t MAKTABASAUTI_CALL adpcm_probe(
 }
 
 static maktabasauti_result_t MAKTABASAUTI_CALL adpcm_open(const maktabasauti_codec_t *self, const maktabasauti_host_t *h, maktabasauti_reader_t *rd, maktabasauti_stream_info_t *info, void **state) {
+    uint32_t mask = 0;
     adpcm_t *s; size_t cap = 1u << 20, n = 0; uint8_t *buf; int wav; size_t off, end;
     (void)self; *state = NULL;
     buf = (uint8_t *)h->alloc(h->user, cap);
@@ -261,11 +268,28 @@ static maktabasauti_result_t MAKTABASAUTI_CALL adpcm_open(const maktabasauti_cod
           if (wav && !memcmp(c, "data", 4) && sz == UINT32_MAX) sz = (uint32_t)(end - off - 8u);
           if ((size_t)sz > end - off - 8u) { adpcm_free(s); return MAKTABASAUTI_E_TRUNCATED; }
           if (wav && !memcmp(c, "fmt ", 4) && sz >= 16u) {
-              unsigned tag = le16(b); unsigned coef_at = 20u, spb_at = 18u; s->ch = le16(b + 2); s->rate = le32(b + 4); s->align = le16(b + 12); bits = le16(b + 14);
-              if (tag == 0xfffeu && sz >= 42u) { tag = le16(b + 24); spb_at = 40u; coef_at = 42u; }                              /* WAVE_FORMAT_EXTENSIBLE: the sub-format tag is the first word of the GUID */
-              if (tag == 2u && sz >= coef_at + 2u && bits == 4u) {
+              unsigned fmt_size = sz; unsigned tag = le16(b); unsigned coef_at = 20u, spb_at = 18u; s->ch = le16(b + 2); s->rate = le32(b + 4); s->align = le16(b + 12); bits = le16(b + 14);
+              if (got_fmt) { adpcm_free(s); return MAKTABASAUTI_E_CORRUPT_DATA; }
+              if (tag == 0xfffeu) {
+                  if (sz < 40u || !wave_guid(b) || le16(b+16) < 22u || le16(b+16) > sz-18u) {
+                      adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+                  }
+                  tag = le16(b + 24);
+                  mask = le32(b + 20);
+                  unsigned speakers = 0;
+                  for (uint32_t m = mask; m; m &= m - 1u) ++speakers;
+                  if (mask && speakers != s->ch) { adpcm_free(s); return MAKTABASAUTI_E_CORRUPT_DATA; }
+                  /* Samples.wSamplesPerBlock is at 18. Some encoders append
+                   * a complete legacy extension (including spb) after the GUID. */
+                  unsigned extra = le16(b + 16) - 22u;
+                  if ((tag == 0x11u && extra >= 2u) || (tag == 2u && extra && extra % 4u == 0u))
+                      spb_at = 40u;
+                  coef_at = spb_at == 40u ? 42u : 40u;
+                  fmt_size = 40u + extra;
+              }
+              if (tag == 2u && fmt_size >= coef_at + 2u && bits == 4u) {
                   s->spb = le16(b + spb_at); s->ncoef = le16(b + coef_at);
-                  if (s->ncoef < 1u || s->ncoef > 32u || sz < coef_at + 2u + 4u * s->ncoef) { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
+                  if (s->ncoef < 1u || s->ncoef > 32u || fmt_size < coef_at + 2u + 4u * s->ncoef) { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
                   for (unsigned k = 0; k < s->ncoef; k++) { s->coef[k][0] = (int16_t)le16(b + coef_at + 2u + 4u * k); s->coef[k][1] = (int16_t)le16(b + coef_at + 4u + 4u * k); }
                   s->kind = 1; got_fmt = 1;
               } else if (tag == 0x11u && sz >= 20u && bits == 4u) { s->spb = le16(b + spb_at); s->kind = 2; got_fmt = 1; }
@@ -336,7 +360,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL adpcm_open(const maktabasauti_cod
     }
     memset(info, 0, sizeof *info);
     info->struct_size = sizeof *info; info->sample_rate = s->rate; info->channels = s->ch;
-    info->channel_mask = s->ch == 1u ? MAKTABASAUTI_LAYOUT_MONO : (s->ch == 2u ? MAKTABASAUTI_LAYOUT_STEREO : 0u);
+    info->channel_mask = mask ? mask : s->ch == 1u ? MAKTABASAUTI_LAYOUT_MONO : (s->ch == 2u ? MAKTABASAUTI_LAYOUT_STEREO : 0u);
     info->native_format = MAKTABASAUTI_FORMAT_F32; info->bits_per_sample = 16;
     info->total_frames = s->total;
     info->flags = MAKTABASAUTI_STREAM_SEEKABLE;
