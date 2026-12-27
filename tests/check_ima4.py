@@ -138,3 +138,68 @@ with tempfile.TemporaryDirectory() as work:
             bad.write_bytes(original[:-1])
             subprocess.run([exe, bad], check=True)
             print("PASS 6 malformed AIFF-C files", flush=True)
+
+
+def multichannel(root, ms):
+    """Build four groups from independent FFmpeg mono packets, one signal per lane."""
+    codec = "adpcm_ms" if ms else "adpcm_ima_wav"
+    spb = 500 if ms else 505
+    tracks, refs = [], []
+    mono = root / "mono.wav"
+    for c in range(8):
+        samples = [int((20000 + c*500) * math.sin((c+1)*i*0.017 + c)) for i in range(4*spb)]
+        subprocess.run(ff + ["-f", "s16le", "-ar", "44100", "-ac", "1", "-i", "-",
+                             "-c:a", codec, "-block_size", "256", mono],
+                       input=struct.pack(f"<{len(samples)}h", *samples), check=True)
+        wave = mono.read_bytes()
+        start = wave.index(b"data") + 8
+        pcm = subprocess.check_output(ff + ["-i", mono, "-f", "f32le", "-"])
+        assert len(wave) - start == 1024 and len(pcm) == 16*spb
+        tracks.append(wave[start:])
+        refs.append(pcm)
+
+    for ch in range(3, 9):
+        header = bytearray(wave[:start])
+        fmt = header.index(b"fmt ") + 8
+        struct.pack_into("<H", header, fmt+2, ch)
+        struct.pack_into("<I", header, fmt+8, 44100*256*ch//spb)
+        struct.pack_into("<H", header, fmt+12, 256 if ms else 256*ch)
+        step = 256 if ms else 4
+        data = b"".join(track[i:i+step] for i in range(0, 1024, step) for track in tracks[:ch])
+        struct.pack_into("<I", header, 4, len(header)+len(data)-8)
+        struct.pack_into("<I", header, start-4, len(data))
+        path = root / f"{codec}-{ch}ch.wav"
+        path.write_bytes(header + data)
+        expected = b"".join(r[i:i+4] for i in range(0, 16*spb, 4) for r in refs[:ch])
+        ref = path.with_suffix(".f32")
+        ref.write_bytes(expected)
+        # FFmpeg 8.1.4 accepts up to six channels for MS and two for IMA WAV.
+        if ms and ch <= 6:
+            assert subprocess.check_output(ff + ["-i", path, "-f", "f32le", "-"]) == expected
+        subprocess.run([exe, path, ref, str(ch), "44100"], check=True)
+        if ms:
+            # Keep the older layout covered: shared header followed by
+            # sample-major nibbles, high nibble first, also for odd channel counts.
+            packed = bytearray()
+            for off in range(0, 1024, 256):
+                packets = [t[off:off+256] for t in tracks[:ch]]
+                for a, b in [(0, 1), (1, 3), (3, 5), (5, 7)]:
+                    packed.extend(b"".join(packet[a:b] for packet in packets))
+                codes = "".join("".join(row) for row in zip(*(p[7:].hex() for p in packets)))
+                packed.extend(bytes.fromhex(codes))
+            shared = bytearray(header)
+            struct.pack_into("<H", shared, fmt+12, 256*ch)
+            path.write_bytes(shared + packed)
+            subprocess.run([exe, path, ref, str(ch), "44100"], check=True)
+
+            # Drop the last channel but leave a structurally intact RIFF.
+            struct.pack_into("<I", header, 4, len(header)+len(data)-8-256)
+            struct.pack_into("<I", header, start-4, len(data)-256)
+            path.write_bytes(header + data[:-256])
+            subprocess.run([exe, path], check=True)
+        print("PASS", codec, ch, "channels", flush=True)
+
+
+with tempfile.TemporaryDirectory() as work:
+    for ms in (True, False):
+        multichannel(Path(work), ms)

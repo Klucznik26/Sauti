@@ -24,6 +24,7 @@ typedef struct {
     unsigned ch, align, spb; uint32_t rate;                     /* spb: samples per block and channel */
     ima_state running[CH_MAX], *points;
     size_t next, saved;
+    unsigned plane_bytes;  /* MS ADPCM: one independent mono block per channel */
     int16_t coef[32][2]; unsigned ncoef;
     uint64_t total, pos;
     uint64_t cached_block; int cache_ok; int16_t *cache;       /* spb * ch samples of the block */
@@ -110,15 +111,23 @@ static unsigned decode_block(adpcm_t *s, uint64_t b) {
         int c1[CH_MAX], c2[CH_MAX], delta[CH_MAX], s1[CH_MAX], s2[CH_MAX];
         if (len < 7u * ch) return 0;
         const uint8_t *q = p + 7u * ch;
-        for (c = 0; c < ch; c++) { const unsigned pi = p[c] < s->ncoef ? p[c] : 0u; c1[c] = s->coef[pi][0]; c2[c] = s->coef[pi][1]; }
-        for (c = 0; c < ch; c++) delta[c] = (int16_t)le16(p + ch + 2u * c);
-        for (c = 0; c < ch; c++) s1[c] = (int16_t)le16(p + 3u * ch + 2u * c);
-        for (c = 0; c < ch; c++) s2[c] = (int16_t)le16(p + 5u * ch + 2u * c);
+        for (c = 0; c < ch; c++) {
+            const uint8_t *base = p + c * s->plane_bytes;
+            unsigned stride = s->plane_bytes ? 1u : ch;
+            unsigned lane = s->plane_bytes ? 0u : c;
+            unsigned pi = base[lane] < s->ncoef ? base[lane] : 0u;
+            c1[c] = s->coef[pi][0]; c2[c] = s->coef[pi][1];
+            delta[c] = (int16_t)le16(base + stride + 2u * lane);
+            s1[c] = (int16_t)le16(base + 3u * stride + 2u * lane);
+            s2[c] = (int16_t)le16(base + 5u * stride + 2u * lane);
+        }
         for (c = 0; c < ch; c++) { s->cache[c] = (int16_t)s2[c]; s->cache[ch + c] = (int16_t)s1[c]; }
         n = 2u;
         { const size_t nib = (len - 7u * ch) * 2u; unsigned total = (unsigned)(nib / ch) + 2u; if (total > s->spb) total = s->spb;
           for (i = 2u; i < total; i++) for (c = 0; c < ch; c++) {
-              const size_t k = (size_t)(i - 2u) * ch + c; const unsigned byte = q[k >> 1]; const unsigned nb = (k & 1u) ? (byte & 15u) : (byte >> 4);
+              const uint8_t *codes = s->plane_bytes ? p + c * s->plane_bytes + 7u : q;
+              const size_t k = s->plane_bytes ? i - 2u : (size_t)(i - 2u) * ch + c;
+              const unsigned byte = codes[k >> 1], nb = (k & 1u) ? (byte & 15u) : (byte >> 4);
               const int sn = (int)nb >= 8 ? (int)nb - 16 : (int)nb;
               int64_t sum = (int64_t)s1[c] * c1[c] + (int64_t)s2[c] * c2[c];
               int pred = clamp16(sum / 256 + (int64_t)sn * delta[c]);
@@ -297,6 +306,14 @@ static maktabasauti_result_t MAKTABASAUTI_CALL adpcm_open(const maktabasauti_cod
       }
       else {
           uint64_t blocks, last;
+          /* Some multichannel MS files give block alignment per channel.
+           * Require the exact mono capacity and complete channel groups. */
+          if (s->kind == 1 && s->ch > 2u && s->align >= 7u &&
+              s->spb == 2u + 2u * (s->align - 7u)) {
+              s->plane_bytes = s->align;
+              s->align *= s->ch;
+              if (s->data_n % s->align) { adpcm_free(s); return MAKTABASAUTI_E_TRUNCATED; }
+          }
           unsigned header = (s->kind == 1 ? 7u : 4u) * s->ch;
           if (s->align < header) { adpcm_free(s); return MAKTABASAUTI_E_CORRUPT_DATA; }
           unsigned payload = s->align - header;

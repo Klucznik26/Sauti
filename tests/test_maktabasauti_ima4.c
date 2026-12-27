@@ -66,7 +66,7 @@ int main(int argc, char **argv) {
     assert(maktabasauti_io_from_file(argv[1], NULL, &p.io) == MAKTABASAUTI_OK);
     assert(maktabasauti_decoder_open(&p, &other) == MAKTABASAUTI_OK);
     compare(other, ref, ch, 0, 1);
-    size_t targets[] = {n-1, 0, 1011, 1012, 1013, 1016, 1017, 1018, 2035, 2036, 2040, 2041, 63, 64, 65, 16383, 16384, 16385, 32768, 127, 16384, n};
+    size_t targets[] = {n-1, 0, 499, 500, 501, 504, 505, 506, 1011, 1012, 1013, 1016, 1017, 1018, 2035, 2036, 2040, 2041, 63, 64, 65, 16383, 16384, 16385, 32768, 127, 16384, n};
     uint64_t actual;
     for (size_t i = 0; i < sizeof targets / sizeof *targets; i++) {
         size_t t = targets[i];
