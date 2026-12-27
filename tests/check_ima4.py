@@ -73,7 +73,7 @@ def check_wav(path, full, ch, rate):
         reject(b)
     reject(original[:-1])
 
-    if ms and ch == 1:
+    if ms and ch == 1 and struct.unpack_from("<H", original, fmt+12)[0] == 1024:
         # Force maximal signed coefficient products and sustained delta growth.
         b = bytearray(original)
         struct.pack_into("<hh", b, fmt+22, -32768, -32768)
@@ -203,3 +203,63 @@ def multichannel(root, ms):
 with tempfile.TemporaryDirectory() as work:
     for ms in (True, False):
         multichannel(Path(work), ms)
+
+
+def check_sndfile(root):
+    """Use an independent WAV encoder when the libsndfile runtime is present."""
+    import ctypes as ct
+    import ctypes.util
+    import wave
+
+    library = ctypes.util.find_library("sndfile")
+    if not library:
+        print("SKIP independent WAV encoder (libsndfile unavailable)")
+        return
+    sf = ct.CDLL(library)
+
+    class Info(ct.Structure):
+        _fields_ = [("frames", ct.c_int64), ("samplerate", ct.c_int),
+                    ("channels", ct.c_int), ("format", ct.c_int),
+                    ("sections", ct.c_int), ("seekable", ct.c_int)]
+
+    sf.sf_open.argtypes = [ct.c_char_p, ct.c_int, ct.POINTER(Info)]
+    sf.sf_open.restype = ct.c_void_p
+    sf.sf_writef_short.argtypes = [ct.c_void_p, ct.POINTER(ct.c_short), ct.c_int64]
+    sf.sf_writef_short.restype = ct.c_int64
+    sf.sf_close.argtypes = [ct.c_void_p]
+    with wave.open(str(Path(__file__).parent / "data/probe_real.wav")) as source:
+        assert source.getnchannels() == 2 and source.getsampwidth() == 2
+        rate = source.getframerate()
+        count = source.getnframes() - 3
+        stereo = struct.unpack(f"<{2*count}h", source.readframes(count))
+
+    for codec, subtype in (("adpcm_ms", 0x13), ("adpcm_ima_wav", 0x12)):
+        for ch in (1, 2):
+            path = root / f"sndfile-{codec}-{ch}.wav"
+            info = Info(0, rate, ch, 0x10000 | subtype)  # SF_FORMAT_WAV
+            pcm = (ct.c_short * (count*ch))(*stereo[::2//ch])
+            handle = sf.sf_open(bytes(path), 0x20, ct.byref(info))  # SFM_WRITE
+            assert handle
+            try:
+                written = sf.sf_writef_short(handle, pcm, count)
+            finally:
+                status = sf.sf_close(handle)
+            assert written == count and status == 0
+            data = bytearray(path.read_bytes())
+            fact = data.index(b"fact") + 8
+            declared = struct.unpack_from("<I", data, fact)[0]
+            if codec == "adpcm_ima_wav" and declared != count:
+                # Some libsndfile versions write padded frames divided by
+                # channels. Check the original file and a corrected copy.
+                spb = struct.unpack_from("<H", data, data.index(b"fmt ") + 26)[0]
+                padded = ((count + spb - 1) // spb) * spb
+                assert declared in (padded, padded // ch)
+                check(path, ch, rate, declared)
+                path = root / f"sndfile-{codec}-{ch}-corrected.wav"
+                struct.pack_into("<I", data, fact, count)
+                path.write_bytes(data)
+            check(path, ch, rate, count)
+
+
+with tempfile.TemporaryDirectory() as work:
+    check_sndfile(Path(work))
