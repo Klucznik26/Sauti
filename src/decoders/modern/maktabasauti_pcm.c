@@ -41,6 +41,7 @@
  * Przewijanie: dokladne z arytmetyki pozycji (wejscie przewijalne).  Bledy sa lepkie (E_TRUNCATED), czyszczone przez seek/reset/flush. */
 #include "maktabasauti/maktabasauti_codec.h"
 #include <math.h>
+#include <float.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -148,7 +149,7 @@ static int g711_alaw(uint8_t a) {
 /* ---- wspolny stan odczytu ---- */
 typedef struct {
     const maktabasauti_host_t *host; maktabasauti_reader_t *rd; stage_t st;
-    uint32_t channels, bits, width; int kind;                         /* kind: 0 = WAV PCM albo AIFF-C raw (8 bit offset-binary), 1 = WAV float, 2 = AIFF / AU big-endian, 3 = AIFF little-endian (sowt), 4 = G.711 mu-law, 5 = G.711 A-law, 6 = AIFF-C fl32 / fl64 */
+    uint32_t channels, bits, width; int kind;                         /* kind: 0 = WAV PCM albo AIFF-C raw (8 bit offset-binary), 1 = WAV float, 2 = AIFF / AU big-endian, 3 = AIFF little-endian (sowt), 4 = G.711 mu-law, 5 = G.711 A-law, 6 = AIFF-C / AU big-endian float */
     uint64_t channel_mask; int have_mask;                             /* have_mask: WAV extensible albo AIFF CHAN podal maske (takze 0); inaczej uklad domyslny */
     uint32_t prec;                                                    /* precyzja WAV do info; 0 = nie raportuj (AIFF, AU). Maska PCM tylko gdy 0 < prec < bits */
     uint64_t data_off, total, pos; int seekable, total_known;
@@ -173,10 +174,10 @@ static float sample_value(const pcm_t *p, const uint8_t *v) {
     case 5: return (float)g711_alaw(v[0]) / 32768.0f;
     case 1:
         if (p->bits == 32u) { uint32_t raw = le32(v); float x; memcpy(&x, &raw, 4); return isfinite(x) ? x : 0.0f; }
-        else { uint64_t raw = (uint64_t)le32(v) | ((uint64_t)le32(v + 4) << 32); double x; memcpy(&x, &raw, 8); return isfinite(x) ? (float)x : 0.0f; }
+        else { uint64_t raw = (uint64_t)le32(v) | ((uint64_t)le32(v + 4) << 32); double x; memcpy(&x, &raw, 8); return x >= -FLT_MAX && x <= FLT_MAX ? (float)x : 0.0f; }
     case 6:
         if (p->bits == 32u) { uint32_t raw = be32(v); float x; memcpy(&x, &raw, 4); return isfinite(x) ? x : 0.0f; }
-        else { uint64_t raw = ((uint64_t)be32(v) << 32) | be32(v + 4); double x; memcpy(&x, &raw, 8); return isfinite(x) ? (float)x : 0.0f; }
+        else { uint64_t raw = ((uint64_t)be32(v) << 32) | be32(v + 4); double x; memcpy(&x, &raw, 8); return x >= -FLT_MAX && x <= FLT_MAX ? (float)x : 0.0f; }
     case 0: {
         uint32_t raw = p->bits == 8u ? v[0] : p->bits == 16u ? le16(v) : p->bits == 24u ? ((uint32_t)v[0] | ((uint32_t)v[1] << 8) | ((uint32_t)v[2] << 16)) : le32(v);
         if (p->prec && p->prec < p->bits) raw &= ~((1u << (p->bits - p->prec)) - 1u);             /* wyrownanie do lewej: dolne bity kontenera nie naleza do probki */
@@ -505,7 +506,9 @@ static maktabasauti_result_t MAKTABASAUTI_CALL au_open(const maktabasauti_codec_
     case 3: proto.kind = 2; proto.bits = 16u; break;
     case 4: proto.kind = 2; proto.bits = 24u; break;
     case 5: proto.kind = 2; proto.bits = 32u; break;
-    default: return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;                                          /* float, ADPCM (G.721 / G.723), ... */
+    case 6: proto.kind = 6; proto.bits = 32u; break;
+    case 7: proto.kind = 6; proto.bits = 64u; break;
+    default: return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;                                          /* ADPCM (G.721 / G.723), ... */
     }
     proto.channels = channels; proto.width = proto.bits / 8u; align = channels * proto.width; proto.data_off = off;
     if (size == 0xffffffffu) {                                                                  /* rozmiar nieznany (zapis strumieniowy): reszta wejscia */
@@ -581,7 +584,7 @@ const maktabasauti_codec_t maktabasauti_pcm_aiff_desc = {
     aiff_probe, aiff_open, pcm_read, pcm_seek, pcm_reset, pcm_flush, NULL, pcm_last_error, NULL, pcm_close, { NULL }, { NULL }
 };
 const maktabasauti_codec_t maktabasauti_pcm_au_desc = {
-    sizeof(maktabasauti_codec_t), MAKTABASAUTI_ABI_VERSION, "au-pcm", "Sun/NeXT AU: PCM, G.711 mu-law / A-law (streaming)", "maktabasauti_pcm",
+    sizeof(maktabasauti_codec_t), MAKTABASAUTI_ABI_VERSION, "au-pcm", "Sun/NeXT AU: PCM, IEEE float, G.711 mu-law / A-law (streaming)", "maktabasauti_pcm",
     MAKTABASAUTI_CODEC_FLAG_STREAMING | MAKTABASAUTI_CODEC_FLAG_HAS_SEEK, 0u, NULL,
     au_probe, au_open, pcm_read, pcm_seek, pcm_reset, pcm_flush, NULL, pcm_last_error, NULL, pcm_close, { NULL }, { NULL }
 };

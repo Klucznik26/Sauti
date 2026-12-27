@@ -4,7 +4,7 @@
  *   2. stereo: kanaly w kolejnosci, dlugosc = ramki; AU z kodowaniem PCM 8 / 16 / 24 / 32 bit (big-endian, ze znakiem);
  *   3. wejscie nieprzewijalne bez rozmiaru, odczyty po 1 / 7 bajtow, AU z rozmiarem danych 0xFFFFFFFF = reszta wejscia, przesuniecie danych (adnotacja) w AU;
  *   4. seek dokladny i reset; plik urwany: ramki sprzed urwania, potem E_TRUNCATED;
- *   5. odrzucenia: AU z kodowaniem zmiennoprzecinkowym / ADPCM, zerowa liczba kanalow / czestotliwosc, przesuniecie < 24; WAV format 6 z 16 bitami; AIFF-C z nieznana kompresja; urwany naglowek. */
+ *   5. odrzucenia: AU z kodowaniem G.722, zerowa liczba kanalow / czestotliwosc, przesuniecie < 24; WAV format 6 z 16 bitami; AIFF-C z nieznana kompresja; urwany naglowek. */
 #define _POSIX_C_SOURCE 200809L
 #include "maktabasauti/maktabasauti.h"
 #include "maktabasauti/maktabasauti_codec.h"
@@ -198,6 +198,37 @@ int main(void) {
           } }
           free(out); free(b.b);
       } }
+    /* AU IEEE big-endian: signed fractions, unclipped levels, NaN, infinities
+     * and a finite double outside the range of the F32 output. */
+    for (unsigned w = 4; w <= 8; w += 4) {
+        static const uint32_t f32[] = {0x3f000000, 0xbe800000, 0xc0000000, 0x3fc00000,
+                                       0x7fc00000, 0x7f800000, 0xff800000, 0};
+        static const uint32_t high[] = {0x3fe00000, 0xbfd00000, 0xc0000000, 0x3ff80000,
+                                        0x7ff80000, 0x7ff00000, 0xfff00000, 0x7fefffff};
+        static const float expected[] = {0.5f, -0.25f, -2, 1.5f, 0, 0, 0, 0};
+        for (int stream = 0; stream <= 1; stream++) {
+            Src s = {0};
+            unsigned ch = 0;
+            uint32_t rate = 0;
+            uint64_t total = 0;
+            float *out = NULL;
+            size_t n = 0;
+            maktabasauti_result_t last;
+            memset(&b, 0, sizeof b);
+            au(&b, 32, stream ? UINT32_MAX : 8*w, w == 4 ? 6 : 7, 48000, 2, 0, w);
+            for (unsigned i = 0; i < 8; ++i) {
+                be32(&b, w == 4 ? f32[i] : high[i]);
+                if (w == 8) be32(&b, 0);
+            }
+            s.data = b.b; s.n = b.n; s.seekable = s.size_known = !stream;
+            s.max_chunk = stream ? 1 : 0;
+            CHECK(read_all(&s, &ch, &rate, &total, &out, &n, &last) &&
+                  ch == 2 && rate == 48000 && n == 4 && (stream || total == 4) &&
+                  last == MAKTABASAUTI_EOF && !memcmp(out, expected, sizeof expected),
+                  "AU float%u stream=%d", w*8, stream);
+            free(out); free(b.b);
+        }
+    }
     /* 3. seek and reset (AU mu-law stereo, 700 frames), truncation */
     { Src s; maktabasauti_decoder_t *d = NULL; float tmp[8]; size_t got = 0; uint64_t at = 0; maktabasauti_result_t r;
       memset(&b, 0, sizeof b); au(&b, 24, 700u * 2u, 1, 8000, 2, 700, 1);
@@ -223,7 +254,7 @@ int main(void) {
     /* 4. rejections */
     { Src s; maktabasauti_decoder_t *d = NULL; unsigned k;
       struct { const char *what; unsigned off; uint32_t enc, rate, ch; } bad[] = {
-          { "au float32 (6)", 24, 6, 8000, 1 }, { "au double (7)", 24, 7, 8000, 1 }, { "au G.722 (24, not G.726)", 24, 24, 8000, 1 }, { "au zero channels", 24, 1, 8000, 0 }, { "au zero rate", 24, 1, 0, 1 },
+          { "au G.722 (24, not G.726)", 24, 24, 8000, 1 }, { "au zero channels", 24, 1, 8000, 0 }, { "au zero rate", 24, 1, 0, 1 },
           { "au offset below 24", 20, 1, 8000, 1 }, { "au absurd offset", 0x7fffffffu, 1, 8000, 1 }, { "au 33 channels", 24, 1, 8000, 33 } };
       for (k = 0; k < sizeof bad / sizeof bad[0]; k++) {
           memset(&b, 0, sizeof b); au(&b, bad[k].off < 24 ? 24 : bad[k].off > 4096 ? 24 : bad[k].off, 64, bad[k].enc, bad[k].rate, bad[k].ch, 32, 1);

@@ -157,6 +157,20 @@ static int wave_guid(const uint8_t *fmt) {
     return !memcmp(fmt + 26, tail, sizeof tail);
 }
 
+enum { IMA4_CONFIRMED = 85 };
+
+static int ima4_probe_chunks(const uint8_t *p, size_t n) {
+    size_t off = 12u;
+    while (n - off >= 8) {
+        uint32_t size = be32(p + off + 4);
+        if (!memcmp(p + off, "COMM", 4) && n - off >= 30)
+            return size >= 22 && !memcmp(p + off + 26, "ima4", 4) ? IMA4_CONFIRMED : 0;
+        if ((uint64_t)size + (size & 1u) > n - off - 8) break;
+        off += 8 + size + (size & 1u);
+    }
+    return 40; /* COMM may be beyond the probe prefix. */
+}
+
 static int32_t MAKTABASAUTI_CALL adpcm_probe(
     const maktabasauti_codec_t *self,
     const uint8_t *p, size_t n, const char *hint)
@@ -169,14 +183,7 @@ static int32_t MAKTABASAUTI_CALL adpcm_probe(
         return 0;
 
     if (!memcmp(p, "FORM", 4) && !memcmp(p + 8, "AIFC", 4)) {
-        while (n - off >= 8) {
-            uint32_t size = be32(p + off + 4);
-            if (!memcmp(p + off, "COMM", 4) && n - off >= 30)
-                return size >= 22 && !memcmp(p + off + 26, "ima4", 4) ? 85 : 0;
-            if ((uint64_t)size + (size & 1u) > n - off - 8) break;
-            off += 8 + size + (size & 1u);
-        }
-        return 40; /* COMM may be beyond the probe prefix. */
+        return ima4_probe_chunks(p, n);
     }
 
     if (memcmp(p, "RIFF", 4) ||
@@ -259,7 +266,13 @@ static maktabasauti_result_t MAKTABASAUTI_CALL adpcm_open(const maktabasauti_cod
     }
     if (!wav) {
         if (memcmp(buf + 8, "AIFC", 4) || be32(buf + 4) < 4) { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
-        if (be32(buf + 4) > n - 8) { adpcm_free(s); return MAKTABASAUTI_E_TRUNCATED; }
+        if (be32(buf + 4) > n - 8) {
+            /* The registry also tries this decoder on unidentified AIFC.
+             * Only claim truncation after seeing the ima4 compression tag. */
+            int confirmed = ima4_probe_chunks(buf, n) == IMA4_CONFIRMED;
+            adpcm_free(s);
+            return confirmed ? MAKTABASAUTI_E_TRUNCATED : MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+        }
         end = 8u + be32(buf + 4);
     }
     { int got_fmt = 0; unsigned frames = 0; uint32_t bits = 0;
