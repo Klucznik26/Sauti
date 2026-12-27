@@ -49,6 +49,10 @@ int main(int argc, char **argv) {
         assert(!strcmp(info.codec_name, "ima4") && !strcmp(info.container_name, "aiff"));
         assert(info.flags & MAKTABASAUTI_STREAM_SEEKABLE);
     }
+    if (strstr(argv[1], ".wav")) {
+        assert(!strcmp(info.container_name, "wav"));
+        assert(!strcmp(info.codec_name, strstr(argv[1], "adpcm_ms") ? "adpcm-ms" : "adpcm-ima"));
+    }
     FILE *f = fopen(argv[2], "rb");
     assert(f && !fseek(f, 0, SEEK_END));
     long len = ftell(f);
@@ -58,7 +62,11 @@ int main(int argc, char **argv) {
     assert(ref && fread(ref, 1, (size_t)len, f) == (size_t)len);
     fclose(f);
     size_t n = info.total_frames;
-    size_t targets[] = {n-1, 0, 63, 64, 65, 16383, 16384, 16385, 32768, 127, 16384, n};
+    maktabasauti_decoder_t *other = NULL;
+    assert(maktabasauti_io_from_file(argv[1], NULL, &p.io) == MAKTABASAUTI_OK);
+    assert(maktabasauti_decoder_open(&p, &other) == MAKTABASAUTI_OK);
+    compare(other, ref, ch, 0, 1);
+    size_t targets[] = {n-1, 0, 1011, 1012, 1013, 1016, 1017, 1018, 2035, 2036, 2040, 2041, 63, 64, 65, 16383, 16384, 16385, 32768, 127, 16384, n};
     uint64_t actual;
     for (size_t i = 0; i < sizeof targets / sizeof *targets; i++) {
         size_t t = targets[i];
@@ -71,6 +79,8 @@ int main(int argc, char **argv) {
     assert(maktabasauti_decoder_read(d, end, 1, MAKTABASAUTI_FORMAT_F32, &got) == MAKTABASAUTI_EOF && got == 0);
     assert(maktabasauti_decoder_reset(d) == MAKTABASAUTI_OK);
     compare(d, ref, ch, 0, n);
+    compare(other, ref, ch, 1, n-1);
+    maktabasauti_decoder_close(other);
     maktabasauti_decoder_close(d);
     free(ref);
     return 0;

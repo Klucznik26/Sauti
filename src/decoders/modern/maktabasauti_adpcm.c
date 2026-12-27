@@ -40,7 +40,7 @@ static uint32_t le16(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1]
 static uint32_t le32(const uint8_t *p) { return le16(p) | (le16(p + 2) << 16); }
 static uint32_t be16(const uint8_t *p) { return ((uint32_t)p[0] << 8) | p[1]; }
 static uint32_t be32(const uint8_t *p) { return (be16(p) << 16) | be16(p + 2); }
-static int16_t clamp16(int v) { return (int16_t)(v < -32768 ? -32768 : v > 32767 ? 32767 : v); }
+static int16_t clamp16(int64_t v) { return (int16_t)(v < -32768 ? -32768 : v > 32767 ? 32767 : v); }
 
 static int ima_nibble(int *pred, int *idx, unsigned nib) {
     const int step = ima_step[*idx];
@@ -107,8 +107,9 @@ static unsigned decode_block(adpcm_t *s, uint64_t b) {
     if (s->kind == 3) { ima4_block(s, (size_t)b); return 64; }
     p = s->data + b * s->align; len = s->data_n - (size_t)(b * s->align); if (len > s->align) len = s->align;
     if (s->kind == 1) {
-        int c1[CH_MAX], c2[CH_MAX], delta[CH_MAX], s1[CH_MAX], s2[CH_MAX]; const uint8_t *q = p + 7u * ch;
+        int c1[CH_MAX], c2[CH_MAX], delta[CH_MAX], s1[CH_MAX], s2[CH_MAX];
         if (len < 7u * ch) return 0;
+        const uint8_t *q = p + 7u * ch;
         for (c = 0; c < ch; c++) { const unsigned pi = p[c] < s->ncoef ? p[c] : 0u; c1[c] = s->coef[pi][0]; c2[c] = s->coef[pi][1]; }
         for (c = 0; c < ch; c++) delta[c] = (int16_t)le16(p + ch + 2u * c);
         for (c = 0; c < ch; c++) s1[c] = (int16_t)le16(p + 3u * ch + 2u * c);
@@ -119,10 +120,11 @@ static unsigned decode_block(adpcm_t *s, uint64_t b) {
           for (i = 2u; i < total; i++) for (c = 0; c < ch; c++) {
               const size_t k = (size_t)(i - 2u) * ch + c; const unsigned byte = q[k >> 1]; const unsigned nb = (k & 1u) ? (byte & 15u) : (byte >> 4);
               const int sn = (int)nb >= 8 ? (int)nb - 16 : (int)nb;
-              int pred = (s1[c] * c1[c] + s2[c] * c2[c]) / 256 + sn * delta[c];
-              int d = (ms_adapt[nb] * delta[c]) / 256;
-              pred = clamp16(pred); if (d < 16) d = 16;
-              s2[c] = s1[c]; s1[c] = pred; delta[c] = d;
+              int64_t sum = (int64_t)s1[c] * c1[c] + (int64_t)s2[c] * c2[c];
+              int pred = clamp16(sum / 256 + (int64_t)sn * delta[c]);
+              int64_t d = (int64_t)ms_adapt[nb] * delta[c] / 256;
+              s2[c] = s1[c]; s1[c] = pred;
+              delta[c] = d < 16 ? 16 : d > INT32_MAX ? INT32_MAX : (int)d;
               s->cache[(size_t)i * ch + c] = (int16_t)pred;
           }
           n = total; }
@@ -231,6 +233,14 @@ static maktabasauti_result_t MAKTABASAUTI_CALL adpcm_open(const maktabasauti_cod
     wav = n >= 12u && !memcmp(buf, "RIFF", 4);
     if (n < 12u || (!wav && memcmp(buf, "FORM", 4))) { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
     end = n; off = 12u;
+    if (wav) {
+        uint32_t size = le32(buf + 4);
+        if (memcmp(buf + 8, "WAVE", 4)) { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
+        if (size && size != UINT32_MAX) {
+            if (size > n - 8) { adpcm_free(s); return MAKTABASAUTI_E_TRUNCATED; }
+            end = 8u + size;
+        }
+    }
     if (!wav) {
         if (memcmp(buf + 8, "AIFC", 4) || be32(buf + 4) < 4) { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
         if (be32(buf + 4) > n - 8) { adpcm_free(s); return MAKTABASAUTI_E_TRUNCATED; }
@@ -239,8 +249,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL adpcm_open(const maktabasauti_cod
     { int got_fmt = 0; unsigned frames = 0; uint32_t bits = 0;
       while (off + 8u <= end) {
           const uint8_t *c = buf + off; uint32_t sz = wav ? le32(c + 4) : be32(c + 4); const uint8_t *b = c + 8;
-          if (!wav && (size_t)sz > end - off - 8u) { adpcm_free(s); return MAKTABASAUTI_E_TRUNCATED; }
-          if ((size_t)sz > end - off - 8u) sz = (uint32_t)(end - off - 8u);
+          if (wav && !memcmp(c, "data", 4) && sz == UINT32_MAX) sz = (uint32_t)(end - off - 8u);
+          if ((size_t)sz > end - off - 8u) { adpcm_free(s); return MAKTABASAUTI_E_TRUNCATED; }
           if (wav && !memcmp(c, "fmt ", 4) && sz >= 16u) {
               unsigned tag = le16(b); unsigned coef_at = 20u, spb_at = 18u; s->ch = le16(b + 2); s->rate = le32(b + 4); s->align = le16(b + 12); bits = le16(b + 14);
               if (tag == 0xfffeu && sz >= 42u) { tag = le16(b + 24); spb_at = 40u; coef_at = 42u; }                              /* WAVE_FORMAT_EXTENSIBLE: the sub-format tag is the first word of the GUID */
@@ -251,7 +261,12 @@ static maktabasauti_result_t MAKTABASAUTI_CALL adpcm_open(const maktabasauti_cod
                   s->kind = 1; got_fmt = 1;
               } else if (tag == 0x11u && sz >= 20u && bits == 4u) { s->spb = le16(b + spb_at); s->kind = 2; got_fmt = 1; }
               else { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
-          } else if (wav && !memcmp(c, "data", 4)) { s->data = b; s->data_n = sz; break; }
+          } else if (wav && !memcmp(c, "fact", 4) && sz >= 4u) {
+              frames = le32(b);
+          } else if (wav && !memcmp(c, "data", 4)) {
+              if (s->data) { adpcm_free(s); return MAKTABASAUTI_E_CORRUPT_DATA; }
+              s->data = b; s->data_n = sz;
+          }
           else if (!wav && !memcmp(c, "COMM", 4) && sz >= 22u) {
               if (got_fmt || memcmp(b + 18, "ima4", 4)) { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
               s->ch = be16(b); frames = be32(b + 2);
@@ -282,12 +297,21 @@ static maktabasauti_result_t MAKTABASAUTI_CALL adpcm_open(const maktabasauti_cod
       }
       else {
           uint64_t blocks, last;
-          if (s->align < 4u * s->ch + 1u) { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
+          unsigned header = (s->kind == 1 ? 7u : 4u) * s->ch;
+          if (s->align < header) { adpcm_free(s); return MAKTABASAUTI_E_CORRUPT_DATA; }
+          unsigned payload = s->align - header;
+          unsigned capacity = s->kind == 1 ? 2u + payload * 2u / s->ch
+                                          : 1u + payload / (4u * s->ch) * 8u;
+          if (s->spb > capacity) { adpcm_free(s); return MAKTABASAUTI_E_CORRUPT_DATA; }
           blocks = s->data_n / s->align; last = s->data_n % s->align;
           s->total = blocks * s->spb;
           if (last >= (s->kind == 1 ? 7u : 4u) * s->ch) {                          /* a short last block: its samples */
               const uint64_t extra = s->kind == 1 ? 2u + ((last - 7u * s->ch) * 2u) / s->ch : 1u + ((last - 4u * s->ch) / (4u * s->ch)) * 8u;
               s->total += extra > s->spb ? s->spb : extra;
+          } else if (last) { adpcm_free(s); return MAKTABASAUTI_E_TRUNCATED; }
+          if (frames && frames != UINT32_MAX) {
+              if (frames > s->total) { adpcm_free(s); return MAKTABASAUTI_E_TRUNCATED; }
+              s->total = frames;
           }
       }
       s->cache = (int16_t *)h->alloc(h->user, (size_t)s->spb * s->ch * sizeof(int16_t));
@@ -309,7 +333,15 @@ static maktabasauti_result_t MAKTABASAUTI_CALL adpcm_read(void *state, void *dst
     *frames = 0;
     while (done < n && s->pos < s->total) {
         const uint64_t b = s->pos / s->spb; const unsigned at = (unsigned)(s->pos % s->spb); size_t take; unsigned i;
-        if (!s->cache_ok || s->cached_block != b) { (void)decode_block(s, b); s->cached_block = b; s->cache_ok = 1; }
+        if (!s->cache_ok || s->cached_block != b) {
+            uint64_t remaining = s->total - b * s->spb;
+            s->cache_ok = 0;
+            if (decode_block(s, b) < (remaining < s->spb ? remaining : s->spb)) {
+                *frames = done;
+                return done ? MAKTABASAUTI_OK : MAKTABASAUTI_E_CORRUPT_DATA;
+            }
+            s->cached_block = b; s->cache_ok = 1;
+        }
         take = s->spb - at; if (take > n - done) take = n - done; if ((uint64_t)take > s->total - s->pos) take = (size_t)(s->total - s->pos);
         for (i = 0; i < take * ch; i++) o[done * ch + i] = (float)s->cache[(size_t)at * ch + i] * (1.0f / 32768.0f);
         s->pos += take; done += take;
