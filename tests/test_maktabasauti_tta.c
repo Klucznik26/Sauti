@@ -156,6 +156,63 @@ static void check_fixture(const Fx *x) {
     }
     free(ref); free(file);
 }
+/* Niezalezny wariant bitowy, zeby mutacje docieraly tez do dekodera Rice. */
+static void refresh_crc(uint8_t *p, size_t n) {
+    uint32_t v = UINT32_MAX;
+    for (size_t j = 0; j < n; j++) {
+        v ^= p[j];
+        for (int k = 0; k < 8; k++) v = (v >> 1) ^ ((v & 1u) ? 0xedb88320u : 0u);
+    }
+    for (unsigned j = 0; j < 4; j++) p[n + j] = (uint8_t)(~v >> (8u * j));
+}
+
+static uint32_t frame_size(const uint8_t *p) {
+    return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static void check_crc(void) {
+    size_t n;
+    uint8_t *file = slurp("tests/data/tta/s16.tta", &n);
+    CHECK(file && n > 38, "missing s16");
+    if (!file || n <= 38) { free(file); return; }
+    /* 17000 probek przy 8000 Hz: trzy ramki po 8359, 8359, 282. */
+    size_t second = 38u + (size_t)frame_size(file + 22);
+    size_t third = second + frame_size(file + 26);
+    size_t end = third + frame_size(file + 30);
+    CHECK(end <= n && second > 38 && third > second && end > third, "s16 table");
+    if (end > n || second <= 38 || third <= second || end <= third) { free(file); return; }
+    size_t offsets[] = {10, 18, 22, 34, 38, second-1, second, third-1, third, end-1};
+    float out[17001 * 2];
+    for (int seek = 0; seek <= 1; seek++) {
+        for (size_t i = 0; i < sizeof offsets / sizeof offsets[0]; i++) {
+            size_t pos = offsets[i], got = 0;
+            Src s = {0}; Mem m = {0}; maktabasauti_decoder_t *d = NULL;
+            file[pos] ^= 1;
+            s.data = file; s.n = n; s.seekable = s.size_known = seek; s.max_chunk = 3;
+            maktabasauti_result_t r = open_src(&s, &m, &d);
+            if (pos < 38) {
+                CHECK(r == MAKTABASAUTI_E_CORRUPT_DATA && !d && !s.closed, "CRC open at %zu: %d", pos, (int)r);
+            } else if (r == MAKTABASAUTI_OK) {
+                size_t valid = pos < second ? 0 : pos < third ? 8359 : 16718;
+                out[2 * valid] = 9.0f;
+                r = drain(d, out, 17001, 2, 17001, &got);
+                CHECK(r == MAKTABASAUTI_E_CORRUPT_DATA && got == valid && out[2 * valid] == 9.0f,
+                      "CRC at %zu: %d after %zu samples", pos, (int)r, got);
+                if (seek && pos < second) {
+                    uint64_t act = 0;
+                    CHECK(maktabasauti_decoder_seek(d, 8359, MAKTABASAUTI_SEEK_EXACT, &act) == MAKTABASAUTI_OK && act == 8359, "seek past CRC");
+                    r = drain(d, out, 17001, 2, 4096, &got);
+                    CHECK(r == MAKTABASAUTI_EOF && got == 8641, "read past CRC");
+                }
+            } else CHECK(0, "frame CRC checked too early at %zu", pos);
+            if (d) maktabasauti_decoder_close(d);
+            CHECK(!m.live && !m.bad, "CRC leak at %zu", pos);
+            file[pos] ^= 1;
+        }
+    }
+    free(file);
+}
+
 static void check_fuzz(const char *name, unsigned iters) {
     char pa[128]; size_t fn, it; uint8_t *file, *w; float *out = (float *)malloc(100000u * 16u * sizeof(float));
     snprintf(pa, sizeof pa, "tests/data/tta/%s.tta", name);
@@ -169,6 +226,19 @@ static void check_fuzz(const char *name, unsigned iters) {
         for (q = 0; q < nmut; q++) {
             const size_t pos = (rnd() & 1u) ? (size_t)(rnd() % fn) : (size_t)(rnd() % (fn < 200u ? fn : 200u));        /* cala plik, czesto poczatek (naglowek i tabela) */
             w[pos] = (uint8_t)(rnd() & 1u ? rnd() : w[pos] ^ (1u << (rnd() & 7u)));
+        }
+        if (it % 2u == 0 && !strcmp(name, "s16")) {
+            /* Granice pochodza z oryginalnego, niezmienionego pliku. */
+            size_t start = 38;
+            if (fn < start) break;
+            memcpy(w, file, start);
+            for (size_t j = 0; j < 3; j++) {
+                size_t size = frame_size(file + 22 + 4 * j);
+                if (size < 5 || size > fn - start) break;
+                if (!j) w[start + rnd() % (size - 4)] ^= 1;
+                refresh_crc(w + start, size - 4);
+                start += size;
+            }
         }
         if (it % 7u == 0) cut = (size_t)(rnd() % fn);
         memset(&s, 0, sizeof s); memset(&m, 0, sizeof m); s.data = w; s.n = cut; s.seekable = (int)(it & 1u); s.size_known = s.seekable;
@@ -193,6 +263,7 @@ int main(void) {
     };
     size_t k;
     for (k = 0; k < sizeof fx / sizeof fx[0]; k++) check_fixture(&fx[k]);
+    check_crc();
     check_fuzz("one", 400); check_fuzz("s16", 300); check_fuzz("c6", 300); check_fuzz("s24", 300);
     if (g_failures) { fprintf(stderr, "TTA: %d FAILURES\n", g_failures); return 1; }
     printf("TTA: PASS (%zu files bit-identical to FFmpeg)\n", sizeof fx / sizeof fx[0]);

@@ -4,8 +4,8 @@
  * (jedno u32 na ramke + CRC32), potem ramki jedna za druga; kazda ramka konczy sie CRC32.  Ramka ma 256 * czestotliwosc / 245 probek na kanal (ostatnia krotsza).  Dane ramki (bity od
  * najmlodszego): na kazda probke i kanal kod Rice'a z dwoma adaptacyjnymi parametrami (jedynki prefiksu wybieraja k0 albo k1), odwzorowanie parzysty / nieparzysty na znak, filtr
  * adaptacyjny znak-znak (8 wspolczynnikow, przesuniecie zalezne od glebi), predyktor pierwszego rzedu, a przy wielu kanalach dekorelacja (ostatni kanal + polowa poprzedniego, reszta przez
- * roznice).  Ramki sa niezalezne (stan zerowany na poczatku kazdej), wiec seek jest dokladny.  Brak sprawdzania CRC (jak domyslnie w FFmpeg): uszkodzona ramka daje bledne probki, a nie
- * blad, o ile strumien bitow da sie odczytac.  Wyjscie f32 = probka / 2^(8 * bajty - 1), gdzie bajty = (glebia + 7) / 8 (8 bit: ze znakiem po odjeciu 128, 24 bit: wartosc 24 bitowa).
+ * roznice).  Ramki sa niezalezne (stan zerowany na poczatku kazdej), wiec seek jest dokladny.  CRC32 naglowka i tabeli sprawdzamy przy otwarciu,
+ * a kazdej ramki przed dekodowaniem.  Wyjscie f32 = probka / 2^(8 * bajty - 1), gdzie bajty = (glebia + 7) / 8 (8 bit: ze znakiem po odjeciu 128, 24 bit: wartosc 24 bitowa).
  * Wejscie moze byc nieprzewijalne (ramki leza kolejno); seek wymaga wejscia przewijalnego.
  * Nieobslugiwane (E_UNSUPPORTED_FEATURE): format 2 (szyfrowany), glebia powyzej 24 bit. */
 #include "maktabasauti/maktabasauti_codec.h"
@@ -33,6 +33,22 @@ typedef struct {
 
 static uint32_t le16(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8); }
 static uint32_t le32(const uint8_t *p) { return le16(p) | (le16(p + 2) << 16); }
+
+/* CRC-32 IEEE, odbity wielomian 0xedb88320, po cztery bity. */
+static uint32_t tta_crc(uint32_t crc, const uint8_t *p, size_t n) {
+    static const uint32_t table[16] = {
+        0x00000000u, 0x1db71064u, 0x3b6e20c8u, 0x26d930acu,
+        0x76dc4190u, 0x6b6b51f4u, 0x4db26158u, 0x5005713cu,
+        0xedb88320u, 0xf00f9344u, 0xd6d6a3e8u, 0xcb61b38cu,
+        0x9b64c2b0u, 0x86d3d2d4u, 0xa00ae278u, 0xbdbdf21cu
+    };
+    while (n--) {
+        crc ^= *p++;
+        crc = (crc >> 4) ^ table[crc & 15u];
+        crc = (crc >> 4) ^ table[crc & 15u];
+    }
+    return crc;
+}
 
 /* ---- czytnik bitow od najmlodszego ---- */
 typedef struct { const uint8_t *p; size_t nbits, pos; int over; } br_t;
@@ -90,7 +106,7 @@ static int32_t pred_term(int32_t x, unsigned k) { return (int32_t)(uint32_t)((((
 static int decode_frame(tta_t *s, const uint8_t *p, size_t n, uint32_t samples) {
     static const unsigned shifts[3] = { 10u, 9u, 10u };                           /* przesuniecie filtra dla 8 / 16 / 24 bit */
     br_t b; unsigned c; uint32_t i;
-    if (n < 5u) return -1;
+    if (n < 5u || ~tta_crc(UINT32_MAX, p, n - 4u) != le32(p + n - 4u)) return -1;
     b.p = p; b.nbits = (n - 4u) * 8u; b.pos = 0; b.over = 0;                      /* ostatnie 4 B to CRC32 ramki */
     for (c = 0; c < s->ch; c++) { rice_init(&s->chan[c].r); filt_init(&s->chan[c].f, shifts[s->bps - 1u]); s->chan[c].pred = 0; }
     for (i = 0; i < samples; i++) {
@@ -174,6 +190,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL tta_open(const maktabasauti_codec
     if (r != MAKTABASAUTI_OK) return r == MAKTABASAUTI_E_TRUNCATED ? MAKTABASAUTI_E_UNSUPPORTED_FORMAT : r;
     pos += HDR;
     if (memcmp(hd, "TTA1", 4) != 0) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
+    if (~tta_crc(UINT32_MAX, hd, HDR - 4u) != le32(hd + HDR - 4u)) return MAKTABASAUTI_E_CORRUPT_DATA;
     fmt = le16(hd + 4);
     if (fmt != 1u && fmt != 2u) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
     if (fmt == 2u) return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;                       /* szyfrowany */
@@ -195,13 +212,18 @@ static maktabasauti_result_t MAKTABASAUTI_CALL tta_open(const maktabasauti_codec
     s->sizes = (uint32_t *)h->alloc(h->user, (size_t)total * sizeof(uint32_t));
     s->offs = (uint64_t *)h->alloc(h->user, (size_t)total * sizeof(uint64_t));
     if (!s->sizes || !s->offs) { tta_free(s); return MAKTABASAUTI_E_NO_MEMORY; }
+    uint32_t crc = UINT32_MAX;
     for (i = 0; i < s->nframes; i++) {
         uint8_t w[4];
         r = read_exact(h, rd, w, 4u);
         if (r != MAKTABASAUTI_OK) { tta_free(s); return r; }
+        crc = tta_crc(crc, w, sizeof w);
         s->sizes[i] = le32(w);
     }
-    { uint8_t w[4]; r = read_exact(h, rd, w, 4u); if (r != MAKTABASAUTI_OK) { tta_free(s); return r; } }                 /* CRC32 tabeli */
+    uint8_t checksum[4];
+    r = read_exact(h, rd, checksum, sizeof checksum);
+    if (r != MAKTABASAUTI_OK) { tta_free(s); return r; }
+    if (~crc != le32(checksum)) { tta_free(s); return MAKTABASAUTI_E_CORRUPT_DATA; }
     pos += 4u * total + 4u;
     {
         size_t maxsz = 0;
