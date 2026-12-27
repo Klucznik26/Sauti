@@ -1,5 +1,5 @@
 /* MaktabaSauti, modul maktabasauti_adpcm: ADPCM w kontenerach WAV i AIFF-C, napisany od zera wedlug opisow formatow (Microsoft ADPCM = WAVE_FORMAT_ADPCM 0x0002, IMA / DVI ADPCM = 0x0011;
- * AIFF-C `ima4` is prepared in the code but refused: see adpcm_open); tablice (krok IMA, adaptacja MS, domyslne wspolczynniki MS z pliku) to dane z opisow formatow.
+ * Apple IMA4 w AIFF-C); tablice (krok IMA, adaptacja MS, domyslne wspolczynniki MS z pliku) to dane z opisow formatow.
  * Plik jest czytany w calosci do pamieci (limit 256 MiB, jak moduly z dlugoscia znana dopiero po przejrzeniu danych); blok ADPCM jest dekodowany na zadanie (jeden blok w pamieci
  * podrecznej), seek jest dokladny.  Wyjscie f32 = probka / 32768.
  *   MS ADPCM : blok = na kanal predyktor (1 B), delta (s16), probka1 (s16), probka2 (s16), potem polbajty (wyzszy pierwszy; przy stereo wyzszy = lewy, nizszy = prawy); 2 pierwsze probki
@@ -13,6 +13,8 @@
 
 #define FILE_MAX ((size_t)256u << 20)
 #define CH_MAX 8u
+#define IMA_STRIDE 256u
+typedef struct { int16_t pred; uint8_t idx; } ima_state;
 
 typedef struct {
     const maktabasauti_host_t *host;
@@ -20,6 +22,8 @@ typedef struct {
     const uint8_t *data; size_t data_n;
     int kind;                                                   /* 1 MS, 2 IMA WAV, 3 IMA4 */
     unsigned ch, align, spb; uint32_t rate;                     /* spb: samples per block and channel */
+    ima_state running[CH_MAX], *points;
+    size_t next, saved;
     int16_t coef[32][2]; unsigned ncoef;
     uint64_t total, pos;
     uint64_t cached_block; int cache_ok; int16_t *cache;       /* spb * ch samples of the block */
@@ -38,15 +42,12 @@ static uint32_t be16(const uint8_t *p) { return ((uint32_t)p[0] << 8) | p[1]; }
 static uint32_t be32(const uint8_t *p) { return (be16(p) << 16) | be16(p + 2); }
 static int16_t clamp16(int v) { return (int16_t)(v < -32768 ? -32768 : v > 32767 ? 32767 : v); }
 
-static int ima_nibble(int *pred, int *idx, unsigned nib, int qt) {
+static int ima_nibble(int *pred, int *idx, unsigned nib) {
     const int step = ima_step[*idx];
     int diff = step >> 3;
-    if (qt) diff = ((2 * (int)(nib & 7u) + 1) * step) >> 3;                         /* QuickTime IMA4: the sum before the shift (as the Apple decoder and FFmpeg) */
-    else {
-        if (nib & 1u) diff += step >> 2;
-        if (nib & 2u) diff += step >> 1;
-        if (nib & 4u) diff += step;
-    }
+    if (nib & 1u) diff += step >> 2;
+    if (nib & 2u) diff += step >> 1;
+    if (nib & 4u) diff += step;
     *pred = (nib & 8u) ? *pred - diff : *pred + diff;
     if (*pred > 32767) *pred = 32767; else if (*pred < -32768) *pred = -32768;
     *idx += ima_index[nib & 7u];
@@ -58,15 +59,53 @@ static void adpcm_free(adpcm_t *s) {
     if (!s) return;
     h = s->host;
     if (s->file) h->free(h->user, s->file);
+    if (s->points) h->free(h->user, s->points);
     if (s->cache) h->free(h->user, s->cache);
     h->free(h->user, s);
+}
+
+/* The packet header stores only the high nine predictor bits. Keep the
+ * running low bits if the step index and predictor agree within one quantum.
+ * Checkpoints contain the state immediately before a group of packets. */
+static void ima4_block(adpcm_t *s, size_t block) {
+    size_t group = block / IMA_STRIDE;
+    const size_t bytes = s->ch * sizeof(ima_state);
+    if (group > s->saved) group = s->saved;
+    if (block < s->next || group * IMA_STRIDE > s->next) {
+        s->next = group * IMA_STRIDE;
+        if (group) memcpy(s->running, s->points + (group - 1) * s->ch, bytes);
+        else memset(s->running, 0, bytes);
+    }
+    while (s->next <= block) {
+        if (s->next && s->next % IMA_STRIDE == 0 && s->next / IMA_STRIDE > s->saved) {
+            memcpy(s->points + s->saved * s->ch, s->running, bytes);
+            s->saved++;
+        }
+        for (unsigned c = 0; c < s->ch; c++) {
+            const uint8_t *q = s->data + (s->next * s->ch + c) * 34u;
+            unsigned hdr = be16(q);
+            int pred = (int16_t)(hdr & 0xff80u), idx = (int)(hdr & 127u);
+            int delta = pred - s->running[c].pred;
+            if (idx == s->running[c].idx && delta > -128 && delta < 128)
+                pred = s->running[c].pred;
+            if (idx > 88) idx = 88;
+            for (unsigned i = 0; i < 64; i++) {
+                unsigned byte = q[2 + i / 2];
+                unsigned nib = (i & 1u) ? byte >> 4 : byte & 15u;
+                s->cache[i * s->ch + c] = (int16_t)ima_nibble(&pred, &idx, nib);
+            }
+            s->running[c].pred = (int16_t)pred;
+            s->running[c].idx = (uint8_t)idx;
+        }
+        s->next++;
+    }
 }
 
 /* decodes block `b` into s->cache (spb * ch, interleaved); returns the number of valid samples per channel (a short last block) */
 static unsigned decode_block(adpcm_t *s, uint64_t b) {
     const unsigned ch = s->ch; const uint8_t *p; size_t len; unsigned n = 0, c, i;
-    if (s->kind == 3) { p = s->data + b * 34u * ch; len = 34u * ch; }
-    else { p = s->data + b * s->align; len = s->data_n - (size_t)(b * s->align); if (len > s->align) len = s->align; }
+    if (s->kind == 3) { ima4_block(s, (size_t)b); return 64; }
+    p = s->data + b * s->align; len = s->data_n - (size_t)(b * s->align); if (len > s->align) len = s->align;
     if (s->kind == 1) {
         int c1[CH_MAX], c2[CH_MAX], delta[CH_MAX], s1[CH_MAX], s2[CH_MAX]; const uint8_t *q = p + 7u * ch;
         if (len < 7u * ch) return 0;
@@ -94,19 +133,9 @@ static unsigned decode_block(adpcm_t *s, uint64_t b) {
         { const size_t groups = (len - 4u * ch) / (4u * ch); n = 1u;
           for (size_t g = 0; g < groups && n + 8u <= s->spb + 0u + 7u; g++) for (c = 0; c < ch; c++) {
               const uint8_t *q = p + 4u * ch + (g * ch + c) * 4u;
-              for (i = 0; i < 8u; i++) { const unsigned byte = q[i >> 1], nb = (i & 1u) ? (byte >> 4) : (byte & 15u); const int v = ima_nibble(&pred[c], &idx[c], nb, 0); const unsigned at = 1u + (unsigned)g * 8u + i; if (at < s->spb) s->cache[(size_t)at * ch + c] = (int16_t)v; }
+              for (i = 0; i < 8u; i++) { const unsigned byte = q[i >> 1], nb = (i & 1u) ? (byte >> 4) : (byte & 15u); const int v = ima_nibble(&pred[c], &idx[c], nb); const unsigned at = 1u + (unsigned)g * 8u + i; if (at < s->spb) s->cache[(size_t)at * ch + c] = (int16_t)v; }
           }
           n = 1u + (unsigned)groups * 8u; if (n > s->spb) n = s->spb; }
-    } else {
-        for (c = 0; c < ch; c++) {
-            const uint8_t *q = p + 34u * c; const unsigned hdr = be16(q); int pred, idx = (int)(hdr & 0x7fu);
-            pred = (int16_t)(hdr & 0xff80u); if (idx > 88) idx = 88;
-            for (i = 0; i < 32u; i++) for (unsigned h2 = 0; h2 < 2u; h2++) {
-                const unsigned byte = q[2u + i], nb = h2 ? (byte >> 4) : (byte & 15u);
-                s->cache[(size_t)(2u * i + h2) * ch + c] = (int16_t)ima_nibble(&pred, &idx, nb, 0);
-            }
-        }
-        n = 64u;
     }
     return n;
 }
@@ -121,6 +150,17 @@ static int32_t MAKTABASAUTI_CALL adpcm_probe(
 
     if (!p || n < 12u)
         return 0;
+
+    if (!memcmp(p, "FORM", 4) && !memcmp(p + 8, "AIFC", 4)) {
+        while (n - off >= 8) {
+            uint32_t size = be32(p + off + 4);
+            if (!memcmp(p + off, "COMM", 4) && n - off >= 30)
+                return size >= 22 && !memcmp(p + off + 26, "ima4", 4) ? 85 : 0;
+            if ((uint64_t)size + (size & 1u) > n - off - 8) break;
+            off += 8 + size + (size & 1u);
+        }
+        return 40; /* COMM may be beyond the probe prefix. */
+    }
 
     if (memcmp(p, "RIFF", 4) ||
         memcmp(p + 8, "WAVE", 4))
@@ -191,9 +231,15 @@ static maktabasauti_result_t MAKTABASAUTI_CALL adpcm_open(const maktabasauti_cod
     wav = n >= 12u && !memcmp(buf, "RIFF", 4);
     if (n < 12u || (!wav && memcmp(buf, "FORM", 4))) { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
     end = n; off = 12u;
+    if (!wav) {
+        if (memcmp(buf + 8, "AIFC", 4) || be32(buf + 4) < 4) { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
+        if (be32(buf + 4) > n - 8) { adpcm_free(s); return MAKTABASAUTI_E_TRUNCATED; }
+        end = 8u + be32(buf + 4);
+    }
     { int got_fmt = 0; unsigned frames = 0; uint32_t bits = 0;
       while (off + 8u <= end) {
           const uint8_t *c = buf + off; uint32_t sz = wav ? le32(c + 4) : be32(c + 4); const uint8_t *b = c + 8;
+          if (!wav && (size_t)sz > end - off - 8u) { adpcm_free(s); return MAKTABASAUTI_E_TRUNCATED; }
           if ((size_t)sz > end - off - 8u) sz = (uint32_t)(end - off - 8u);
           if (wav && !memcmp(c, "fmt ", 4) && sz >= 16u) {
               unsigned tag = le16(b); unsigned coef_at = 20u, spb_at = 18u; s->ch = le16(b + 2); s->rate = le32(b + 4); s->align = le16(b + 12); bits = le16(b + 14);
@@ -207,15 +253,33 @@ static maktabasauti_result_t MAKTABASAUTI_CALL adpcm_open(const maktabasauti_cod
               else { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
           } else if (wav && !memcmp(c, "data", 4)) { s->data = b; s->data_n = sz; break; }
           else if (!wav && !memcmp(c, "COMM", 4) && sz >= 22u) {
+              if (got_fmt || memcmp(b + 18, "ima4", 4)) { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
               s->ch = be16(b); frames = be32(b + 2);
-              { const uint32_t e = be16(b + 8); const uint64_t mant = ((uint64_t)be32(b + 10) << 32) | be32(b + 14); const int ex = (int)(e & 0x7fffu) - 16383 - 63;
-                s->rate = mant ? (uint32_t)(ex >= 0 ? mant << ex : mant >> -ex) : 0u; }
-              { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }          /* AIFF-C ima4: the packets after the first differ from FFmpeg (the running predictor), not enabled until understood */
-          } else if (!wav && !memcmp(c, "SSND", 4) && sz >= 8u) { const uint32_t o = be32(b); if ((size_t)o + 8u > sz) { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; } s->data = b + 8u + o; s->data_n = sz - 8u - o; break; }
+              unsigned exp = be16(b + 8);
+              uint64_t mant = ((uint64_t)be32(b + 10) << 32) | be32(b + 14);
+              if (exp < 16383u || exp > 16402u || !(mant >> 63)) { adpcm_free(s); return MAKTABASAUTI_E_CORRUPT_DATA; }
+              s->rate = (uint32_t)(mant >> (16446u - exp));
+              s->kind = 3; s->spb = 64; got_fmt = 1;
+          } else if (!wav && !memcmp(c, "SSND", 4) && sz >= 8u) {
+              uint32_t offset = be32(b);
+              if (offset > sz - 8u) { adpcm_free(s); return MAKTABASAUTI_E_CORRUPT_DATA; }
+              s->data = b + 8u + offset;
+              s->data_n = sz - 8u - offset;
+              break;
+          }
           off += 8u + (size_t)sz + (sz & 1u);
       }
       if (!got_fmt || !s->data || s->ch < 1u || s->ch > CH_MAX || s->rate < 1u || s->rate > 768000u || s->spb < 2u || s->spb > 65535u) { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
-      if (s->kind == 3) { s->total = (uint64_t)frames * 64u; if (s->total > (s->data_n / (34u * s->ch)) * 64u) s->total = (s->data_n / (34u * s->ch)) * 64u; }      /* COMM counts packets of 64 samples */
+      if (s->kind == 3) {
+          size_t packets = s->data_n / (34u * s->ch);
+          if (!frames || frames > packets) { adpcm_free(s); return frames ? MAKTABASAUTI_E_TRUNCATED : MAKTABASAUTI_E_CORRUPT_DATA; }
+          s->total = (uint64_t)frames * 64u;
+          size_t groups = (frames - 1u) / IMA_STRIDE;
+          if (groups) {
+              s->points = h->alloc(h->user, groups * s->ch * sizeof(ima_state));
+              if (!s->points) { adpcm_free(s); return MAKTABASAUTI_E_NO_MEMORY; }
+          }
+      }
       else {
           uint64_t blocks, last;
           if (s->align < 4u * s->ch + 1u) { adpcm_free(s); return MAKTABASAUTI_E_UNSUPPORTED_FORMAT; }
@@ -235,7 +299,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL adpcm_open(const maktabasauti_cod
     info->native_format = MAKTABASAUTI_FORMAT_F32; info->bits_per_sample = 16;
     info->total_frames = s->total;
     info->flags = MAKTABASAUTI_STREAM_SEEKABLE;
-    strncpy(info->codec_name, s->kind == 1 ? "adpcm-ms" : "adpcm-ima", sizeof info->codec_name - 1u);
+    strncpy(info->codec_name, s->kind == 1 ? "adpcm-ms" : s->kind == 3 ? "ima4" : "adpcm-ima", sizeof info->codec_name - 1u);
     strncpy(info->container_name, wav ? "wav" : "aiff", sizeof info->container_name - 1u);
     *state = s;
     return MAKTABASAUTI_OK;

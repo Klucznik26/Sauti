@@ -2929,6 +2929,12 @@ $(OBJDIR)/test_maktabasauti_g726: tests/test_maktabasauti_g726.c tests/g726_gold
 .PHONY: test-maktabasauti-g726
 test-maktabasauti-g726: $(OBJDIR)/test_maktabasauti_g726
 	ASAN_OPTIONS=allocator_may_return_null=1 ./$(OBJDIR)/test_maktabasauti_g726
+.PHONY: test-maktabasauti-ima4
+test-maktabasauti-ima4: $(OBJDIR)/test_maktabasauti_ima4
+	python3 tests/check_ima4.py $<
+$(OBJDIR)/test_maktabasauti_ima4: tests/test_maktabasauti_ima4.c $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
+	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ $< $(MKS_DEPS) -lm -lpthread -no-pie
+
 $(OBJDIR)/test_maktabasauti_alac: tests/test_maktabasauti_alac.c tests/data/alac/m16.m4a $(MKS_DEPS) $(MKS_THIRD) | $(OBJDIR)
 	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined $(MKS_INC) -o $@ tests/test_maktabasauti_alac.c $(MKS_DEPS) -lm -lpthread -no-pie
 .PHONY: test-maktabasauti-alac

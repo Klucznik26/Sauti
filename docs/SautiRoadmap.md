@@ -34,8 +34,8 @@ Przy każdej zmianie wpisu: status słowny i data YYYY-MM-DD. Brak danych nie je
 | 1 | MP3 | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | minimp3; 13 konfiguracji porównanych; obcinanie ponad pełną skalę; audyt własnego dekodera niepotwierdzony | [Dokumentacja](AUDYT_KODEKOW_2026_11_26.md) |
 | 2 | FLAC | własny rdzeń NASM i C | 1–8 kanałów w bibliotece, mono i stereo w SDL, testy PCM i strumieniowe | [Dokumentacja](FLAC_COMPLETENESS_PLAN.md) |
 | 3 | WavPack | Do audytu — 2026-12-08 | adapter istnieje; zweryfikować zakres wersji, hybrydę, korekcję i testy | [Dokumentacja](MAKTABASAUTI_API.md) |
-| 4 | ALAC | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | własny; 18/18 bitowo; 20/32 bity bez wzorca, CAF/fMP4 nieobsługiwane | [Dokumentacja](ALAC.md) |
-| 5 | TTA | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | TTA1: 15/15 bitowo; brak kontroli CRC, TTA2 i Matroska | [Dokumentacja](TTA.md) |
+| 4 | ALAC | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-27</span> | własny dekoder, 26 wzorców PCM z głębiami 16/20/24/32 bitów, bez CAF i fMP4 | [Dokumentacja](ALAC.md) |
+| 5 | TTA | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-27</span> | TTA1 z kontrolą CRC32 nagłówka, tabeli i ramek, 15/15 bitowo, bez TTA2 i Matroski | [Dokumentacja](TTA.md) |
 | 6 | Vorbis | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | własny; floor 0/1 i residue 0/1/2; cały plik w pamięci, floor 0 bez rzeczywistych próbek | [Dokumentacja](VORBIS.md) |
 | 7 | Opus | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | własny CELT/SILK/hybrid; pozostałe mapowania kanałów, FEC i odporność Ogg wymagają weryfikacji | [Dokumentacja](OPUS_PLAN.md) |
 | 8 | Musepack | <span style="color: #006A4E;">wykonane 2026-12-08</span> | **ukończony**: SV7/SV8 mono i stereo, tagi APEv2; 10 + 13 plików bit w bit z `libmpcdec`; poza zakresem SV4–6, stosowanie ReplayGain i koder | [Dokumentacja](MUSEPACK.md) |
@@ -46,11 +46,11 @@ Przy każdej zmianie wpisu: status słowny i data YYYY-MM-DD. Brak danych nie je
 | 13 | BSAC | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | własne PCM, porównania ISO; publiczne transporty; pozostałe warianty i ochrona błędów | [Dokumentacja](AAC_COMPLETENESS_PLAN.md) |
 | 14 | WAV | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | PCM, float; ADPCM/G.711/G.726 osobno; sprawdzić pełny zakres nagłówków i map kanałów | [Dokumentacja](AUDYT_KODEKOW_2026_11_26.md) |
 | 15 | AIFF | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | PCM, wielokanałowo; audyt pozostałych wariantów | [Dokumentacja](AUDYT_KODEKOW_2026_11_26.md) |
-| 16 | AIFF-C | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | PCM i wybrane kompresje; IMA4 otwarte | [Dokumentacja](AUDYT_KODEKOW_2026_11_26.md) |
+| 16 | AIFF-C | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-27</span> | PCM i wybrane kompresje, w tym IMA4 w MaktabaSauti | [Dokumentacja](AUDYT_KODEKOW_2026_11_26.md) |
 | 17 | AU / SND | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | PCM i G.711/G.726; float odrzucany | [Dokumentacja](G711.md) |
 | 18 | MS ADPCM | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | WAV: zgodność z referencją; pełny kontrakt do odbioru | [Dokumentacja](AUDYT_KODEKOW_2026_11_26.md) |
 | 19 | IMA ADPCM | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | WAV: zgodność z referencją; pełny kontrakt do odbioru | [Dokumentacja](AUDYT_KODEKOW_2026_11_26.md) |
-| 20 | Apple IMA4 | <span style="color: orange;">w toku (wczesny etap) 2026-12-08</span> | rozbieżność stanu predyktora po pierwszym pakiecie; brak potwierdzonej naprawy | [Dokumentacja](AUDYT_KODEKOW_2026_11_26.md) |
+| 20 | Apple IMA4 | <span style="color: #006A4E;">wykonane 2026-12-27</span> | Dekodowanie AIFF-C w MaktabaSauti, stan predyktora między pakietami i dokładne przewijanie, potwierdzone dla mono i stereo | [Dokumentacja](AUDYT_KODEKOW_2026_11_26.md) |
 | 21 | G.711 | <span style="color: #006A4E;">wykonane 2026-12-08</span> | **ukończony**: mu-law i A-law w WAV (także extensible), AIFF-C, AU i surowe; 17/17 prawdziwych plików bit w bit z FFmpeg; poza zakresem G.711.1 i G.726 (osobne pozycje), wektory ITU i wyjście 16-bitowe | [Dokumentacja](G711.md) |
 | 22 | G.711.1 | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | R1/R2a/R2b/R3; nieobsługiwane aneksy, osobny audyt licencji danych | [Dokumentacja](G7111.md) |
 | 23 | G.726 | <span style="color: navy;">w toku (zaawansowany etap) 2026-12-08</span> | WAV/AU/raw, także historyczne warianty G.721/G.723; inne kontenery i wielokanałowość otwarte | [Dokumentacja](G711.md) |
