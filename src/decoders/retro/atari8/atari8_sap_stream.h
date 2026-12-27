@@ -40,7 +40,7 @@ Atari8SapbResult atari8_sap_stream_open_model_alloc(Atari8SapStream **out,
     bool declared_eof,bool frame_restart,unsigned timing_flags,
     const Atari8SapAllocator *allocator);
 /* Optional offline auto selection for finite executable SAP. See
- * atari8_sapb_select_mode. Always uses declared EOF; SAP-R bypasses
+ * atari8_sapb_select_model_alloc. Always uses declared EOF; SAP-R bypasses
  * scheduler preflight because it has no executable player.
  * frame_restart reports whether a restart/service model is selected;
  * info.stack_service distinguishes the instruction-backed D service. */

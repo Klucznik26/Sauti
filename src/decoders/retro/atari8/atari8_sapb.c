@@ -576,6 +576,7 @@ static Atari8SapbResult select_mode(const uint8_t *data,size_t size,
     if (!s) return ATARI8_SAPB_NO_MEMORY;
     bool eligible=info.type=='B' || (info.type=='D' && info.has_player);
     bool service=timing_flags && info.type=='D' && info.has_player;
+    bool standard_completed=false;
     for (unsigned mode=0;mode<(service?1u:2u);++mode) {
         bool restart=service || mode!=0;
         unsigned flags=service?ATARI8_TIMING_SERVICE_STACK:0;
@@ -586,10 +587,22 @@ static Atari8SapbResult select_mode(const uint8_t *data,size_t size,
             break;
         }
         s->machine.count_only=true; /* disposable execution state */
+        unsigned long_calls=0;
         do {
+            uint64_t before=s->missed_intervals;
             r=atari8_sapb_interval(s);
+            if (r==ATARI8_SAPB_OK && s->missed_intervals-before>=2u && long_calls<2u)
+                ++long_calls;
         } while (r==ATARI8_SAPB_OK);
         if (r==ATARI8_SAPB_EOF) {
+            /* Stream auto only: repeated multi-period overruns slow the
+             * PLAYER cadence even though each call eventually returns.
+             * Ignore one-off stalls and the interval cut short by TIME.
+             * Keep the completed standard pass if restart cannot finish. */
+            if (timing_flags && info.type=='B' && !restart && long_calls==2u) {
+                standard_completed=true;
+                continue;
+            }
             *frame_restart=restart;
             if (timing_flags) *timing_flags=flags;
             r=ATARI8_SAPB_OK;
@@ -598,6 +611,8 @@ static Atari8SapbResult select_mode(const uint8_t *data,size_t size,
         if (mode || !eligible || r!=ATARI8_SAPB_RUNTIME ||
             s->machine.status!=ATARI8_MACHINE_BUDGET) break;
     }
+    if (standard_completed && r==ATARI8_SAPB_RUNTIME)
+        r=ATARI8_SAPB_OK; /* outputs still select the validated standard pass */
     if (allocator) allocator->free(allocator->user,s); else free(s);
     return r;
 }

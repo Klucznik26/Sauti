@@ -133,6 +133,32 @@ może zmienić przebieg programu i liczbę kolejnych odczytów. Wartości
 testowe nie trafiają do SDK. Eksperyment nie rozstrzyga, który model fazy
 generatora lepiej odpowiada sprzętowi, ani czy próbki PCM są identyczne.
 
+### SAP B — opóźnienia PLAYER w trybie auto (27.12.2026)
+
+W próbce 3655 plików B sprawdzono do 64 wywołań PLAYER na domyślny
+podutwór w trybie `standard` przy 48 kHz. W `Chromatics` pierwsze
+wywołanie wyczerpało budżet. Tylko `Decision_in_the_Desert` wracał
+z pominięciem terminów, pięciokrotnie po dwa. Próba nie obejmuje
+późniejszych wywołań ani innych podutworów.
+
+Jawne `sap.scheduler=auto` po takim powtarzającym się opóźnieniu
+sprawdza drugi model od początku aż do TIME. Dla `Decision_in_the_Desert`
+wybiera `frame-restart`. Dla wszystkich 1384 pełnych klatek PAL w 27,77 s
+stan słyszalnych rejestrów zgadza się z ASAP bez przesunięcia. Domyślne
+`format` pozostaje przy `standard` (14/1384). Ten wynik dotyczy porównania
+z ASAP. Wierność sprzętowi i zgodność całego PCM wymagają osobnego pomiaru.
+
+```sh
+python3 tests/probe_atari8_asap_registers.py --asapscan asapscan \
+  --sap-trace build/sap-regression/sap-trace --sap-writes --sap-scheduler auto \
+  --frames 1384 Decision_in_the_Desert.sap
+```
+
+Testy syntetyczne SDK sprawdzają mono i stereo, zgodność PCM i skoki
+względem jawnego modelu. Pojedynczy długi postój, wielokrotne pomijanie
+tylko jednego terminu i błąd JAM w dodatkowej próbie pozostawiają
+sprawdzony tryb `standard`.
+
 ## Czy brzmi podobnie
 
 `tests/probe_atari8_asap_spectrum.py` porównuje pierwsze 15 s przy 44,1 kHz:

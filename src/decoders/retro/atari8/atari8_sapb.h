@@ -94,8 +94,9 @@ Atari8SapbResult atari8_sapb_select_mode_alloc(const uint8_t *data,size_t size,
     int song,uint32_t rate,uint32_t max_ms,bool *frame_restart,
     const Atari8SapAllocator *allocator);
 /* Model-aware selection for stream auto: D+PLAYER uses the instruction-backed
- * service ABI, with the same complete TIME preflight/ceiling. Other types
- * retain the legacy selector. Failed selection clears both output fields;
+ * service ABI. B also tries restart after two calls each missing at least
+ * two deadlines, retaining standard if the optional retry faults. Both
+ * passes have the same TIME ceiling. Failed selection clears both output fields;
  * no fallback hides a service execution error. Old bool-only APIs stay legacy. */
 Atari8SapbResult atari8_sapb_select_model_alloc(const uint8_t *data,size_t size,
     int song,uint32_t rate,uint32_t max_ms,bool *frame_restart,unsigned *timing_flags,

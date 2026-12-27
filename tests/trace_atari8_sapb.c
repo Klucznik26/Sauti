@@ -1,5 +1,5 @@
 /* Bounded playback diagnostic; no reference code, music or WAV output. */
-#include "../src/decoders/retro/atari8/atari8_sapb_stream.h"
+#include "../src/decoders/retro/atari8/atari8_sap_stream.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <inttypes.h>
@@ -118,9 +118,9 @@ int main(int argc, char **argv)
     bool writes=argc==7 && !strcmp(argv[6],"--writes");
     bool video=argc==7 && !strcmp(argv[6],"--video-frames");
     if ((argc!=6 && !events && !writes && !video) || !number(argv[2],-1,255,&song) ||
-        (strcmp(argv[3],"standard") && strcmp(argv[3],"frame-restart") && strcmp(argv[3],"format")) ||
+        (strcmp(argv[3],"standard") && strcmp(argv[3],"frame-restart") && strcmp(argv[3],"format") && strcmp(argv[3],"auto")) ||
         !number(argv[4],0,video ? 0 : 1000000,&first) || !number(argv[5],1,100000,&count)) {
-        fprintf(stderr,"Usage: %s INPUT.sap SONG format|standard|frame-restart FIRST_INTERVAL COUNT [--events|--writes|--video-frames] [--experimental-slow-irq] [--stack-service]\n",argv[0]);
+        fprintf(stderr,"Usage: %s INPUT.sap SONG format|auto|standard|frame-restart FIRST_INTERVAL COUNT [--events|--writes|--video-frames] [--experimental-slow-irq] [--stack-service]\n",argv[0]);
         return 2;
     }
     FILE *f=fopen(argv[1],"rb");
@@ -137,15 +137,28 @@ int main(int argc, char **argv)
     if (!ok) { free(data); return 2; }
 
     bool restart=!strcmp(argv[3],"frame-restart");
-    if (!strcmp(argv[3],"format")) {
+    bool automatic=!strcmp(argv[3],"auto");
+    if (automatic || !strcmp(argv[3],"format")) {
         Atari8SapbInfo info;
         if (timing_flags || atari8_sapb_parse(data,(size_t)size,&info)!=ATARI8_SAPB_OK) {
             free(data);
-            fprintf(stderr,"format requires a valid SAP B/C/D/S without timing overrides\n");
+            fprintf(stderr,"format/auto requires a valid SAP B/C/D/S without timing overrides\n");
             return 1;
         }
         timing_flags=ATARI8_TIMING_STIMER;
-        if (info.type=='D' && info.has_player) {
+        if (automatic) {
+            Atari8SapStream *probe=NULL;
+            Atari8SapbResult r=atari8_sap_stream_open_auto(&probe,data,(size_t)size,
+                (int)song,48000,600000u,&restart);
+            if (r!=ATARI8_SAPB_OK) {
+                free(data);
+                fprintf(stderr,"Auto preflight failed: %d\n",(int)r);
+                return 1;
+            }
+            if (atari8_sap_stream_info(probe)->stack_service)
+                timing_flags|=ATARI8_TIMING_SERVICE_STACK;
+            atari8_sap_stream_close(probe);
+        } else if (info.type=='D' && info.has_player) {
             restart=true;
             timing_flags|=ATARI8_TIMING_SERVICE_STACK;
         } else if (info.type=='B') {

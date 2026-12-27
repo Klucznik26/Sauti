@@ -18,7 +18,7 @@ per frame says nothing about them. Players which use the random number register
 differ by nature. Results: docs/ATARI8_ASAP_SPECTRUM.md.
 
 usage: probe_atari8_asap_registers.py --asapscan ASAPSCAN --sap-trace TRACE_SAPB
-           [--sap-writes] [--rmt-trace TRACE_RMT] [--frames 500] [--workers 8] FILE... (or -)
+           [--sap-writes] [--sap-scheduler format|auto] [--rmt-trace TRACE_RMT] [--frames 500] [--workers 8] FILE... (or -)
 TRACE_SAPB is tests/trace_atari8_sapb.c, TRACE_RMT tests/trace_atari8_rmt_writes.c
 """
 import argparse
@@ -97,8 +97,8 @@ def sap_write_frames(lines, frame, count):
     raise RuntimeError(f'incomplete SAP video trace: {len(states)} of {count} frames')
 
 
-def sap_states(tool, name, song, calls, *, boundaries=None):
-    command = [tool, name, song, 'format', '0', str(calls)]
+def sap_states(tool, name, song, calls, *, boundaries=None, scheduler='format'):
+    command = [tool, name, song, scheduler, '0', str(calls)]
     if boundaries:
         command.append('--video-frames')
     trace = subprocess.run(command, capture_output=True, text=True)
@@ -155,12 +155,13 @@ def judge(name, args):
             if args.sap_writes:
                 if len(theirs) != args.frames:
                     return name, None, f'ASAP supplied only {len(theirs)} frames'
-                ours = sap_states(args.sap_trace, name, song, intervals, boundaries=(frame, args.frames))
+                ours = sap_states(args.sap_trace, name, song, intervals, boundaries=(frame, args.frames),
+                                  scheduler=args.sap_scheduler)
                 if len(ours[0]) != len(theirs[0]):
                     return name, None, 'different POKEY counts'
                 equal = sum(audible(a) == audible(b) for a, b in zip(ours, theirs))
                 return name, equal / args.frames, ''
-            times, ours, step = sap_states(args.sap_trace, name, song, intervals)
+            times, ours, step = sap_states(args.sap_trace, name, song, intervals, scheduler=args.sap_scheduler)
         except RuntimeError as error:
             return name, None, str(error)
     if not theirs or len(ours) < 50 or len(theirs[0]) != len(ours[0]):
@@ -185,6 +186,7 @@ def main():
     parser.add_argument('--asapscan', required=True)
     parser.add_argument('--sap-trace', required=True)
     parser.add_argument('--rmt-trace')
+    parser.add_argument('--sap-scheduler', choices=('format', 'auto'), default='format')
     parser.add_argument('--sap-writes', action='store_true', help='sample SAP writes at exact frame boundaries')
     parser.add_argument('--frames', type=int, default=500)
     parser.add_argument('--workers', type=int, default=8)

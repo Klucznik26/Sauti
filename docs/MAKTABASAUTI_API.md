@@ -269,13 +269,10 @@ poza profilem SAP zachowuje dotychczasowe ograniczenia SKCTL.
 
 SAP udostępnia `sap.scheduler=format|standard|frame-restart|service-stack|auto`
 (domyślnie `format`, wartości bez rozróżniania wielkości liter).
-`format` wybiera `service-stack` dla TYPE D z PLAYER, `standard` dla B/C/S
-i D bez PLAYER, a R zachowuje odtwarzanie rejestrów (`none`). Wybór wymaga
-wyłącznie parsowania wejścia; nie wykonuje całego utworu podczas otwierania,
-nie wymaga TIME i nie stosuje limitu preflightu. Błędy wykonania są nadal
-zgłaszane przez odczyt. Jawne `standard` zachowuje wcześniejszy model
-snapshotów rejestrów. Zmiana domyślnej polityki dotyczy tylko D z PLAYER;
-może zmienić jego PCM i wynik wykonania względem wcześniejszego defaultu.
+`format` wybiera `service-stack` dla D z PLAYER. Dla B sprawdza pierwsze
+wywołanie PLAYER na kopii stanu i wybiera `frame-restart`, gdy wywołanie
+wyczerpie budżet. Pozostałe B, C, S i D bez PLAYER używają `standard`.
+Typ R odtwarza rejestry (`none`). Tryb `format` nie wymaga TIME.
 `auto` wykonuje przy
 otwarciu synchroniczny przebieg sprawdzający cały zadeklarowany TIME, bez
 publikowania PCM. `sap.preflight_limit_ms=0..4294967295`, domyślnie 600000,
@@ -285,11 +282,13 @@ limicie, inaczej otwarcie zwraca `E_UNSUPPORTED_FEATURE`. Poprawne TIME 0
 jest dozwolone. SAP R pomija sprawdzanie schedulera i limit preflightu.
 W `auto` SAP-D z PLAYER wybiera instrukcyjny `service-stack`, z jednym
 pełnym preflightem i bez próby ukrywania błędu przez inny model.
-Dla pozostałych typów pozostaje wcześniejsza selekcja: alternatywa
-`frame-restart` jest próbowana tylko dla B po wyczerpaniu budżetu wykonania
-podczas odtwarzania; błędy INIT, JAM i I/O nie uruchamiają ponowienia.
-Wybrany tryb obowiązuje przez read/seek/reset/repeat;
-nie ma automatycznego przełączania w trakcie odtwarzania ani globalnego cache.
+W `auto` dla B wyczerpanie budżetu PLAYER uruchamia próbę `frame-restart`.
+Po udanym przebiegu `standard` dodatkowa próba następuje również wtedy,
+gdy co najmniej dwa wywołania PLAYER pominęły każde co najmniej dwa terminy.
+Ostatniego interwału zakończonego przez TIME nie wliczamy. Jeśli dodatkowa
+próba zgłosi błąd wykonania, pozostaje wcześniej sprawdzony `standard`.
+Błędy INIT, JAM i I/O w pierwszym przebiegu pozostają błędami.
+Tryb jest stały przy odczycie, przewijaniu, resecie i powtarzaniu.
 Tag `sap.scheduler.selected` podaje `standard`, `frame-restart`,
 `service-stack` lub `none`
 (dla R), również przy ręcznie wybranym trybie. Domyślne otwieranie nie

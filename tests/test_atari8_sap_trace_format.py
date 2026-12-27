@@ -48,6 +48,13 @@ with tempfile.TemporaryDirectory() as work:
                      + segment(0x2100, bytes.fromhex('e6 80 a5 80 8d 00 d2 49 ff 8d 30 d2 60')))
     states = sap_states(tool, path, '0', 22, boundaries=(262 * 114, 10))
     assert [(s[0], s[9]) for s in states] == [(n, 255-n) for n in range(2, 21, 2)]
+    # Auto needs a finite TIME and can detect overlong but returning calls.
+    path.write_bytes(b'SAP\r\nTYPE B\r\nINIT 2000\r\nPLAYER 2100\r\nTIME 00:00.500\r\n\xff\xff'
+                     + segment(0x2000, b'\x60')
+                     + segment(0x2100, bytes.fromhex('a2 44 a0 00 88 d0 fd ca d0 f8 60')))
+    for scheduler, mode in [('format', 'standard'), ('auto', 'frame-restart')]:
+        output = subprocess.check_output([tool, path, '0', scheduler, '0', '8'], text=True)
+        assert f'mode={mode} ' in output
     for kind, loop, player, restart, stack in (
         ('B', False, True, False, False),
         ('B', True, True, True, False),

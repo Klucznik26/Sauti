@@ -817,11 +817,55 @@ static void main_loop_player(bool stereo,bool returns)
     if (returns) CHECK(frames[3]==7200u && !memcmp(pcm[0],pcm[3],bytes) && memcmp(pcm[0],pcm[2],bytes));
     else CHECK(!memcmp(pcm[0],pcm[2],bytes) && end[3]==MAKTABASAUTI_E_CORRUPT_DATA && frames[3]<7200u);
 }
+/* A finite PLAYER delays every fourth call. Only a repeated overrun of
+ * two deadlines should select restart, and a failed retry must not discard
+ * a successful standard preflight. */
+static void auto_overrun(bool stereo, unsigned variant)
+{
+    uint8_t data[512]={0};
+    size_t size=fixture(data,false,stereo);
+    char *time=strstr((char *)data,"00:00.100"); CHECK(time); time[6]='9';
+    uint8_t player[]={
+        0xe6,0x80,0xa5,0x80,0x8d,0x00,0xd2, /* advance and expose call counter */
+        0x29,0x03,0xf0,0x01,0x60,           /* wait every fourth invocation */
+        0xa5,0x81,0xf0,0x01,0xea,           /* optional JAM if interrupted */
+        0xe6,0x81,0xa2,68,0xa0,0,0x88,0xd0,0xfd,0xca,0xd0,0xf8,
+        0xc6,0x81,0x60
+    };
+    if (variant==1) player[20]=40;  /* one missed deadline per wait */
+    if (variant==2) player[8]=31;   /* only one long wait before TIME */
+    if (variant==3) player[16]=2;   /* only restart encounters JAM */
+    data[size-6]=(uint8_t)(sizeof player-1);
+    memcpy(data+size-4,player,sizeof player); size+=sizeof player-4;
+    maktabasauti_option_t opts[]={{"sample_rate","8000"},{"sap.scheduler","auto"}};
+    Host h={0}; h.data=data; h.size=size; h.options=opts; h.count=2;
+    maktabasauti_host_t host={0}; maktabasauti_stream_info_t info;
+    host.struct_size=sizeof host; host.user=&h; host.alloc=alloc_host; host.realloc=realloc_host;
+    host.free=free_host; host.map=map_host; host.option=option_host;
+    static int16_t pcm[2][7200*2];
+    const char *expected=variant ? "standard" : "frame-restart";
+    for (unsigned k=0;k<2;k++) {
+        void *state=NULL; size_t got,needed; uint64_t at; char tag[24];
+        if (k) opts[1].value=expected;
+        CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+        CHECK(maktabasauti_sap_desc.get_tag(state,"sap.scheduler.selected",tag,sizeof tag,&needed)==MAKTABASAUTI_OK);
+        CHECK(!strcmp(tag,expected));
+        CHECK(maktabasauti_sap_desc.read(state,pcm[k],7200,&got)==MAKTABASAUTI_OK && got==7200);
+        int16_t again[128];
+        CHECK(maktabasauti_sap_desc.seek(state,3100,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_OK && at==3100);
+        CHECK(maktabasauti_sap_desc.read(state,again,64,&got)==MAKTABASAUTI_OK && got==64);
+        CHECK(!memcmp(again,pcm[k]+3100*info.channels,64*info.channels*sizeof(int16_t)));
+        maktabasauti_sap_desc.close(state); CHECK(h.allocs==h.frees);
+    }
+    CHECK(!memcmp(pcm[0],pcm[1],7200*info.channels*sizeof(int16_t)));
+}
+
 int main(int argc,char **argv)
 {
     bool files_only=argc>1 && !strcmp(argv[1],"--files-only");
     if (!files_only) {
     short_time_playback();
+    for (unsigned st=0;st<2;++st) for (unsigned v=0;v<4;++v) auto_overrun(st!=0,v);
     for (unsigned st=0;st<2;++st) { main_loop_player(st!=0,false); main_loop_player(st!=0,true); }
     skctl_host(); gtia_host(); covox_host();
 #ifdef SAP_TEST_DEFAULT

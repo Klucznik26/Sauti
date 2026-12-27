@@ -1,5 +1,10 @@
 # SAP-D — model stosowy w automatycznym wyborze
 
+Aktualizacja 27.12.2026. Dla B wprowadzono dodatkową próbę po powtarzających
+się przekroczeniach terminów PLAYER. [Zasady wyboru](MAKTABASAUTI_API.md)
+i [wyniki pomiarów](ATARI8_ASAP_SPECTRUM.md) uzupełniają poniższy opis
+historyczny. Wybór dla D pozostał bez zmian.
+
 Uwaga o późniejszym etapie: poniższy zapis odbioru auto zachowuje stan
 commitu `5c6f9a6c`. [Domyślne format](ATARI8_SAP_FORMAT_DEFAULT.md) później
 zastąpiło standard jako default SDK; jawne auto opisane tutaj nie zmienia się.
