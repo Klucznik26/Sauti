@@ -116,7 +116,7 @@ static void check_raw(const char *what, const Buf *file, const int16_t *tab, uns
     memset(&s, 0, sizeof s); s.data = file->b; s.n = file->n; s.max_chunk = max_chunk; s.seekable = seekable; s.size_known = size_known; s.codec = codec; s.hint = hint; s.opts = give_opts ? o : NULL; s.nopts = give_opts ? 2u : 0u;
     if (!read_all(&s, &got_ch, &r_rate, &total, &out, &n, &last)) { CHECK(0, "%s: open failed (%d)", what, (int)last); return; }
     CHECK(got_ch == ch && r_rate == rate, "%s: %u ch %u Hz, expected %u ch %u Hz", what, got_ch, r_rate, ch, rate);
-    CHECK(n == frames && last == MAKTABASAUTI_EOF, "%s: %zu frames (%zu expected), end %d", what, n, frames, (int)last);
+    CHECK(n == frames && last == (file->n % ch ? MAKTABASAUTI_E_TRUNCATED : MAKTABASAUTI_EOF), "%s: %zu frames (%zu expected), end %d", what, n, frames, (int)last);
     if (size_known) CHECK(total == frames, "%s: length %llu", what, (unsigned long long)total);
     for (f = 0; f < n && f < frames; f++) for (c = 0; c < ch; c++) if (out[f * ch + c] != expect_law(tab, pay((unsigned)f, c))) { CHECK(0, "%s: frame %zu ch %u: %g, expected %g", what, f, c, out[f * ch + c], expect_law(tab, pay((unsigned)f, c))); free(out); return; }
     free(out);
@@ -167,6 +167,46 @@ int main(void) {
             snprintf(what, sizeof what, "raw forced %s %uch", name, c); check_raw(what, &b, tab, c, 11025, 0, 1, 1, name, NULL, 1); check_raw(what, &b, tab, c, 11025, 1, 0, 0, name, NULL, 1); check_raw(what, &b, tab, c, 11025, 7, 1, 1, name, NULL, 1);
             snprintf(what, sizeof what, "raw by extension %s %uch", ext, c); check_raw(what, &b, tab, c, 16000, 0, 1, 1, NULL, ext, 1); check_raw(what, &b, tab, c, 16000, 0, 1, 1, NULL, ext2, 1);
             snprintf(what, sizeof what, "raw defaults %s %uch", name, c); if (c == 1) check_raw(what, &b, tab, 1, 8000, 0, 1, 1, name, ext, 0);
+            free(b.b);
+        }
+        for (unsigned c = 2; c <= 8; ++c) {
+            memset(&b, 0, sizeof b);
+            payload(&b, 2050, c);
+            for (unsigned tail = 0; tail < c; ++tail) {
+                b.n = 2049*c + tail;
+                snprintf(what, sizeof what, "%s channels=%u tail=%u", name, c, tail);
+                check_raw(what, &b, tab, c, 8000, 0, 1, 1, name, NULL, 1);
+                check_raw(what, &b, tab, c, 8000, 7, 0, 0, NULL, ext, 1);
+            }
+            free(b.b);
+        }
+        {
+            Src s = {0};
+            maktabasauti_option_t opt = {0};
+            maktabasauti_decoder_t *d = NULL;
+            float samples[8];
+            size_t got;
+            uint64_t at;
+            memset(&b, 0, sizeof b);
+            payload(&b, 4, 2);
+            opt.key = "raw.channels"; opt.value = "2";
+            s.data = b.b; s.n = b.n - 1; s.codec = name; s.opts = &opt; s.nopts = 1;
+            s.seekable = s.size_known = 1;
+            CHECK(open_src(&s, &d) == MAKTABASAUTI_OK, "%s open short stereo", name);
+            if (d) {
+                for (unsigned pass = 0; pass < 2; ++pass) {
+                    CHECK(maktabasauti_decoder_read(d, samples, 4, MAKTABASAUTI_FORMAT_F32, &got) == MAKTABASAUTI_OK &&
+                          got == 3 && samples[5] == expect_law(tab, pay(2, 1)), "%s complete frames", name);
+                    CHECK(maktabasauti_decoder_read(d, samples, 1, MAKTABASAUTI_FORMAT_F32, &got) == MAKTABASAUTI_E_TRUNCATED &&
+                          got == 0, "%s incomplete frame", name);
+                    if (!pass) CHECK(maktabasauti_decoder_reset(d) == MAKTABASAUTI_OK, "%s reset after truncation", name);
+                }
+                CHECK(maktabasauti_decoder_seek(d, 1, MAKTABASAUTI_SEEK_EXACT, &at) == MAKTABASAUTI_OK &&
+                      at == 1, "%s seek after truncation", name);
+                CHECK(maktabasauti_decoder_read(d, samples, 1, MAKTABASAUTI_FORMAT_F32, &got) == MAKTABASAUTI_OK &&
+                      got == 1 && samples[0] == expect_law(tab, pay(1, 0)), "%s recovered frame", name);
+                maktabasauti_decoder_close(d);
+            }
             free(b.b);
         }
         memset(&b, 0, sizeof b); payload(&b, 256, 1);

@@ -153,8 +153,8 @@ typedef struct {
     uint64_t channel_mask; int have_mask;                             /* have_mask: WAV extensible albo AIFF CHAN podal maske (takze 0); inaczej uklad domyslny */
     uint32_t prec;                                                    /* precyzja WAV do info; 0 = nie raportuj (AIFF, AU). Maska PCM tylko gdy 0 < prec < bits */
     uint64_t data_off, total, pos; int seekable, total_known;
-    int partial_tail; /* AU with known byte length ending inside a frame */
-    int check_stream_tail; /* AU with no byte length: inspect buffered bytes at EOF */
+    int partial_tail; /* AU/raw with known byte length ending inside a frame */
+    int check_stream_tail; /* AU/raw with no byte length: inspect buffered bytes at EOF */
     maktabasauti_result_t pend;
 } pcm_t;
 
@@ -494,6 +494,12 @@ static maktabasauti_result_t MAKTABASAUTI_CALL aiff_open(const maktabasauti_code
 }
 
 /* ======================================================================= AU ======================================================================= */
+static void pcm_set_extent(pcm_t *p, uint64_t bytes, uint32_t align) {
+    p->total = bytes / align;
+    p->total_known = 1;
+    p->partial_tail = bytes % align != 0;
+}
+
 #define AU_HEADER_MAX (16u << 20)
 static int32_t MAKTABASAUTI_CALL au_probe(const maktabasauti_codec_t *self, const uint8_t *p, size_t n, const char *hint) {
     (void)self; (void)hint;
@@ -525,11 +531,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL au_open(const maktabasauti_codec_
         if (sz_in >= 0 && (uint64_t)sz_in >= off) size_in = (uint64_t)sz_in - off;
         else proto.check_stream_tail = 1;
     } else size_in = size;
-    if (!proto.check_stream_tail) {
-        proto.total = size_in / align;
-        proto.total_known = 1;
-        proto.partial_tail = size_in % align != 0;
-    }
+    if (!proto.check_stream_tail) pcm_set_extent(&proto, size_in, align);
     return pcm_finish(&s, h, rd, &proto, rate, "au", info, state);
 }
 
@@ -577,7 +579,8 @@ static maktabasauti_result_t raw_law_open(const maktabasauti_host_t *h, maktabas
     memset(&proto, 0, sizeof proto);
     proto.kind = kind; proto.bits = 8u; proto.width = 1u; proto.channels = channels; proto.data_off = 0;
     size = h->size ? h->size(h->user, rd) : -1;
-    if (size >= 0) { proto.total = (uint64_t)size / channels; proto.total_known = 1; }
+    if (size >= 0) pcm_set_extent(&proto, (uint64_t)size, channels);
+    else proto.check_stream_tail = 1;
     return pcm_finish(&s, h, rd, &proto, rate, "raw", info, state);
 }
 static maktabasauti_result_t MAKTABASAUTI_CALL raw_ulaw_open(const maktabasauti_codec_t *self, const maktabasauti_host_t *h, maktabasauti_reader_t *rd, maktabasauti_stream_info_t *info, void **state) {
