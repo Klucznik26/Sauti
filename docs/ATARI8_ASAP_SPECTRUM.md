@@ -95,6 +95,44 @@ python3 tests/probe_atari8_asap_registers.py --asapscan asapscan \
   --sap-trace build/sap-regression/sap-trace --sap-writes --frames 500 utwor.sap
 ```
 
+### SAP B — izolacja odczytów RANDOM (27.12.2026)
+
+W 10 z 12 rozbieżnych plików wystarczyło zastąpić zwracane CPU wartości
+RANDOM kolejnymi wartościami odczytanymi przez ASAP, aby uzyskać 500/500
+zgodnych stanów słyszalnych rejestrów na granicach klatek. Dwa pozostałe
+programy nie czytały RANDOM. Wyniki dotyczą domyślnego podutworu.
+
+| SAP B | Sauti bez podmiany | Po podmianie | Odczyty przed / po |
+|---|---:|---:|---:|
+| Unicum | 1 | 500 | 500 / 500 |
+| Masters_of_Time | 6 | 500 | 175 / 583 |
+| BallSong_2 | 10 | 500 | 977 / 973 |
+| Lets_Frog_3D | 12 | 500 | 2 / 2 |
+| Decision_in_the_Desert | 14 | 14 | 0 / 0 |
+| Pharaohs_Curse | 28 | 500 | 145 / 252 |
+| Hats | 128 | 500 | 63 / 63 |
+| Mental_Age_Demo | 150 | 150 | 0 / 0 |
+| Rainbow_Walker | 290 | 500 | 141 / 141 |
+| Alternate_Reality_D_mus_1 | 446 | 500 | 4 / 2 |
+| X_Plorat | 485 | 500 | 38 / 38 |
+| Piua_TarCZoWA | 486 | 500 | 5 / 5 |
+
+`tests/probe_atari8_sap_random.py` buduje dwa osobne programy w katalogu
+tymczasowym. Wymaga lokalnych źródeł ASAP z plikami asapscan w wersji
+sprawdzanej przez SHA-256 w skrypcie. Bez nazw plików wykonuje dwie próby
+syntetyczne (stała i odczyt RANDOM od pierwszego wywołania PLAYER).
+
+```sh
+python3 tests/probe_atari8_sap_random.py "$SAP_ASAP_SOURCE_DIR" build/sap-fuzz-corpus/Piua_TarCZoWA.sap
+```
+
+Skrypt obejmuje typ B z powracającym PLAYER. Zapisuje odczyty z adresów
+`$D20A` i `$D21A`, sprawdza kolejność adresów i pomija próbną maszynę
+wybierającą tryb odtwarzania. Zegar POKEY nadal pracuje. Zmiana odczytu
+może zmienić przebieg programu i liczbę kolejnych odczytów. Wartości
+testowe nie trafiają do SDK. Eksperyment nie rozstrzyga, który model fazy
+generatora lepiej odpowiada sprzętowi, ani czy próbki PCM są identyczne.
+
 ## Czy brzmi podobnie
 
 `tests/probe_atari8_asap_spectrum.py` porównuje pierwsze 15 s przy 44,1 kHz:
