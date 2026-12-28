@@ -326,7 +326,7 @@ static uint64_t player_budget(const Atari8Sapb *s)
     return budget;
 }
 
-/* A returning B PLAYER leaves the CPU parked at the host RTS marker.
+/* A returning B/C PLAYER leaves the CPU parked at the host RTS marker.
  * An accepted timer IRQ must run before the next PLAYER, not wait for
  * that call to wake the CPU. Never fetch the marker as guest code. */
 static Atari8MachineResult wait_after_player(Atari8Sapb *s, uint64_t deadline,
@@ -542,7 +542,8 @@ static Atari8SapbResult run_interval(Atari8Sapb *s)
     if (s->info.type=='D') return s->stack_service ? continuous_stack_interval(s) :
         s->frame_restart ? continuous_restart_interval(s) : continuous_interval(s);
     if (s->frame_restart) return restart_interval(s);
-    uint64_t start = s->machine.master_cycles;
+    /* An IRQ crossing a boundary delays this call only. */
+    uint64_t start = s->next_deadline ? s->next_deadline : s->machine.master_cycles;
     /* Compatibility policy: finish an overlong call, never reenter it.
      * Skip elapsed deadlines and return to the original FASTPLAY grid.
      * A non-returning routine still faults within eight periods and
@@ -550,24 +551,15 @@ static Atari8SapbResult run_interval(Atari8Sapb *s)
     uint64_t budget=player_budget(s);
     if (atari8_machine_call(&s->machine,play_entry(&s->info),budget) != ATARI8_MACHINE_OK)
         return s->status = ATARI8_SAPB_RUNTIME;
-    /* An IRQ finishing just beyond a boundary delays this call, but
-     * must not shift every subsequent FASTPLAY deadline. */
-    if (s->info.type=='B' && s->next_deadline) start=s->next_deadline;
     uint64_t spent = s->machine.master_cycles - start;
     uint64_t periods = (spent + s->info.interval - 1u) / s->info.interval;
     if (!periods) periods = 1;
-    if (s->info.type=='B') {
-        s->next_deadline=start+periods*s->info.interval;
-        if (wait_after_player(s,s->next_deadline,budget)!=ATARI8_MACHINE_OK)
-            return s->status=ATARI8_SAPB_RUNTIME;
-        while (s->machine.master_cycles-s->next_deadline>=s->info.interval) {
-            s->next_deadline+=s->info.interval;
-            ++periods;
-        }
-    } else {
-        uint32_t remaining = (uint32_t)(periods * s->info.interval - spent);
-        if (atari8_machine_idle(&s->machine,remaining) != ATARI8_MACHINE_OK)
-            return s->status = ATARI8_SAPB_RUNTIME;
+    s->next_deadline=start+periods*s->info.interval;
+    if (wait_after_player(s,s->next_deadline,budget)!=ATARI8_MACHINE_OK)
+        return s->status=ATARI8_SAPB_RUNTIME;
+    while (s->machine.master_cycles-s->next_deadline>=s->info.interval) {
+        s->next_deadline+=s->info.interval;
+        ++periods;
     }
     s->missed_intervals += periods - 1u;
     ++s->intervals;

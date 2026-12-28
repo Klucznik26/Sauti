@@ -212,10 +212,12 @@ void __wrap_atari8_cpu_set_irq(Atari8Cpu *cpu,bool asserted)
 int main(int argc,char **argv)
 {
     if(argc!=4&&argc!=5)return 2;
-    bool from_reset=false;
+    char expected_type='D';
 #ifdef SAP_B_IRQ_FROM_RESET
-    from_reset=!strcmp(argv[3],"b-standard-reset")||!strcmp(argv[3],"b-restart-reset");
+    if(!strcmp(argv[3],"b-standard-reset")||!strcmp(argv[3],"b-restart-reset"))expected_type='B';
+    if(!strcmp(argv[3],"c-standard-reset"))expected_type='C';
 #endif
+    bool from_reset=expected_type!='D';
     if(!from_reset&&strcmp(argv[3],"legacy")&&strcmp(argv[3],"physical")&&strcmp(argv[3],"normal-push"))return 2;
     char *end;errno=0;unsigned long intervals=strtoul(argv[2],&end,10);
     if(errno||!*argv[2]||*end||argv[2][0]=='-'||!intervals||intervals>100000u)return 2;
@@ -226,7 +228,7 @@ int main(int argc,char **argv)
     bool read_ok=fread(data,1,(size_t)size,f)==(size_t)size;
     if(fclose(f))read_ok=false;
     Atari8SapbInfo info;
-    if(!read_ok||atari8_sapb_parse(data,(size_t)size,&info)!=ATARI8_SAPB_OK||info.type!=(from_reset?'B':'D')){free(data);return 2;}
+    if(!read_ok||atari8_sapb_parse(data,(size_t)size,&info)!=ATARI8_SAPB_OK||info.type!=expected_type){free(data);return 2;}
     int song=0;
     if(argc==5){
         if(!strcmp(argv[4],"-1"))song=-1;

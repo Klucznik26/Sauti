@@ -605,3 +605,26 @@ reguły próbkowania na operacjach magistrali wykonanych przez Sauti.
 Nie emuluje drugiego procesora ani niezależnego harmonogramu ANTIC.
 Różnica 24 wejść IRQ między trybami dotyczy dwóch różnych przebiegów
 wywołań PLAYER i wymaga oddzielnej oceny harmonogramu.
+
+### SAP C — przerwania między wywołaniami PLAYER+6
+
+W teście syntetycznym timer 1 zgłasza IRQ po RTS. Przed poprawką licznik
+wejść w procedurę pozostawał zerowy po pierwszym okresie. Teraz typ C
+obsługuje IRQ podczas oczekiwania na następny termin FASTPLAY. Test
+obejmuje PAL mono i NTSC stereo, maskowanie, powrót przez RTI po terminie,
+zachowanie fazy i przerwanie zawieszonej procedury przez limit czasu.
+
+Sonda `c-standard-reset` w teście `--b-reset` porównuje timer 4 z C012294
+od inicjalizacji. W PAL i NTSC na cztery okresy przypadają cztery wejścia
+IRQ podczas PLAYER albo cztery wybudzenia po RTS, zależnie od długości
+pętli. Nie wykryto różnic IRQST, pinu IRQ, próbkowania ani wejść CPU.
+
+Dla 1636 lokalnych plików typu C pierwsze 64 okresy domyślnego utworu
+w trybie zliczania przy 48 kHz zakończyły się bez błędu przed i po zmianie.
+Na końcach okresów nie zaobserwowano ustawionego `irq_accepted`. Ten pomiar
+nie wykrywa przerwań obsłużonych wewnątrz okresu.
+
+Osobno dla Hugo_1, Fatum i Fatum_Ingame porównano po 528 000 ramek PCM
+przy 48 kHz z liniowym odtwarzaniem Sauti. Przewijanie od początku i od
+punktu kontrolnego oraz reset przeszły test bez pominiętych terminów.
+Porównanie obejmuje pierwsze 11 sekund i nie ocenia zgodności PCM z ASAP.

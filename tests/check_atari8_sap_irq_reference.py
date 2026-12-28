@@ -191,11 +191,20 @@ def main():
                     if not parked:
                         player += bytes.fromhex('a2 30 ca d0 fd')
                     handler = bytes.fromhex('48 a9 00 8d 0e d2 68 40')
-                    path.write_bytes(head.encode() + b'\xff\xff' + segment(0x2000, init)
-                                     + segment(0x2100, player + b'\x60')
-                                     + segment(0x2200, handler) + segment(0xfffe, b'\x00\x22'))
-                    for mode in ('b-standard-reset', 'b-restart-reset'):
-                        row = json.loads(run(probe, [path, 4, mode], 0).stdout)
+                    body = (b'\xff\xff' + segment(0x2000, init)
+                            + segment(0x2100, player + b'\x60')
+                            + segment(0x2200, handler) + segment(0xfffe, b'\x00\x22'))
+                    path.write_bytes(head.encode() + body)
+                    cmc = out / 'c-reset.sap'
+                    c_head = 'SAP\r\nTYPE C\r\nMUSIC 2000\r\nPLAYER 20FA\r\n'
+                    if ntsc:
+                        c_head += 'NTSC\r\n'
+                    # PLAYER+3 jumps to the same INIT, PLAYER+6 is $2100.
+                    cmc.write_bytes(c_head.encode() + body + segment(0x20fa, bytes.fromhex('ea ea ea 4c 00 20')))
+                    for source, mode in ((path, 'b-standard-reset'), (path, 'b-restart-reset'),
+                                         (cmc, 'c-standard-reset')):
+                        row = json.loads(run(probe, [source, 4, mode], 0).stdout)
+                        assert row['status_bad'] == row['cpu_bad'] == row['pad_bad'] == 0
                         assert row['entries'] == 4 and row['polls'] > 0
                         assert row['accepted'] == (0 if parked else 4)
                         assert row['idle_requests'] == (4 if parked else 0)

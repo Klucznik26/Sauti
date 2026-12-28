@@ -201,7 +201,7 @@ static void test_timer4_return_edge(void)
     }
 }
 
-static void test_idle_timer_irq(void)
+static void test_idle_timer_irq(bool cmc)
 {
     /* Arm timer 1 well beyond RTS. The handler disables it and counts entries. */
     const uint8_t player[]={0x78,0xa9,0,0x8d,0x0e,0xd2,0x8d,8,0xd2,
@@ -211,14 +211,22 @@ static void test_idle_timer_irq(void)
     uint8_t data[512];
     Atari8Sapb s;
     for (int stereo=1;stereo>=0;--stereo) {
-        size_t n=fixture(data,stereo,stereo)-8;
+        size_t n;
+        if (cmc) {
+            /* PLAYER+3 returns immediately, PLAYER+6 starts at $2100. */
+            n=(size_t)sprintf((char *)data,"SAP\r\nTYPE C\r\nMUSIC 2000\r\nPLAYER 20FA\r\n%s",
+                              stereo ? "STEREO\r\nNTSC\r\nFASTPLAY 131\r\n" : "");
+            const uint8_t entries[]={0xff,0xff,0,0x20,0,0x20,0x42,
+                0xfa,0x20,0xff,0x20,0xea,0xea,0xea,0x60,0xea,0xea,0,0x21,0,0x21};
+            memcpy(data+n,entries,sizeof(entries)); n+=sizeof(entries);
+        } else n=fixture(data,stereo,stereo)-8;
         data[n-2]=sizeof(player)-1;
         memcpy(data+n,player,sizeof(player)); n+=sizeof(player);
         data[n++]=0; data[n++]=0x22; data[n++]=sizeof(handler)-1; data[n++]=0x22;
         size_t irq=n;
         memcpy(data+n,handler,sizeof(handler)); n+=sizeof(handler);
         memcpy(data+n,vector,sizeof(vector)); n+=sizeof(vector);
-        for (int mode=0;mode<=1;++mode) for (int masked=0;masked<=1;++masked) {
+        for (int mode=0;mode<=!cmc;++mode) for (int masked=0;masked<=1;++masked) {
             CHECK(atari8_sapb_open_mode(&s,data,n,0,48000,NULL,NULL,mode!=0)==ATARI8_SAPB_OK);
             if (masked) s.machine.ram[0x2100+sizeof(player)-2]=0x78;
             uint64_t start=s.machine.master_cycles;
@@ -233,7 +241,7 @@ static void test_idle_timer_irq(void)
         }
         /* A stuck IRQ must not trigger the main-loop fallback. */
         data[irq]=0x4c; data[irq+1]=0; data[irq+2]=0x22;
-        CHECK(atari8_sapb_open_mode(&s,data,n,0,8000,NULL,NULL,true)==ATARI8_SAPB_OK);
+        CHECK(atari8_sapb_open_mode(&s,data,n,0,8000,NULL,NULL,!cmc)==ATARI8_SAPB_OK);
         CHECK(atari8_sapb_interval(&s)==ATARI8_SAPB_RUNTIME);
         CHECK(s.idle_irq_timeout && !s.abandoned_calls);
         Atari8SapbStream *stream=NULL;
@@ -1416,7 +1424,7 @@ int main(void)
     test_declared_eof();
     test_text_metadata();
     test_time_metadata();
-    test_play(false); test_play(true); test_bad(); test_host_antic(); test_shadow_load(); test_overlong_player(); test_idle_timer_irq(); test_timer4_return_edge(); test_refresh(); test_legacy_vbi_chain(); test_restart_call_irq(); test_frame_restart(); test_sapc(); test_sapd(); test_saps();
+    test_play(false); test_play(true); test_bad(); test_host_antic(); test_shadow_load(); test_overlong_player(); test_idle_timer_irq(false); test_idle_timer_irq(true); test_timer4_return_edge(); test_refresh(); test_legacy_vbi_chain(); test_restart_call_irq(); test_frame_restart(); test_sapc(); test_sapd(); test_saps();
     puts("PASS: experimental Atari8 SAP-B/C/D/S");
     return 0;
 }
