@@ -25,9 +25,9 @@ int main(int argc,char **argv)
  CHECK(service ? info.type=='D'&&info.has_player : info.type=='B'||(standard&&info.type=='C'));
  unsigned selected=song<0?info.default_song:(unsigned)song;CHECK(selected<info.songs);
  uint32_t duration=11000;
- if(declared){CHECK(info.time[selected].status==ATARI8_SAP_TIME_VALID&&info.time[selected].duration_ms>0&&info.time[selected].duration_ms<=3600000u);duration=info.time[selected].duration_ms;}
- uint64_t count=(uint64_t)rate*duration/1000u;CHECK(count>=10u*rate+38u&&count<=SIZE_MAX/sizeof(int16_t[2]));
- const size_t length=(size_t)count;Output o={calloc(length,sizeof *o.pcm),0,length};CHECK(o.pcm);
+ if(declared){CHECK(info.time[selected].status==ATARI8_SAP_TIME_VALID&&info.time[selected].duration_ms<=3600000u);duration=info.time[selected].duration_ms;}
+ uint64_t count=(uint64_t)rate*duration/1000u;CHECK(count<=SIZE_MAX/sizeof(int16_t[2]));
+ const size_t length=(size_t)count;Output o={calloc(length?length:1,sizeof *o.pcm),0,length};CHECK(o.pcm);
  Atari8Sapb *push=malloc(sizeof *push);CHECK(push);
  CHECK(atari8_sapb_open_model(push,input,(size_t)bytes,song,(uint32_t)rate,capture,&o,!standard,flags|ATARI8_TIMING_STIMER)==ATARI8_SAPB_OK);
  if(declared)CHECK(atari8_sapb_enable_declared_eof(push));
@@ -59,14 +59,23 @@ int main(int argc,char **argv)
   CHECK(atari8_sapb_stream_read(pull,pcm,want,&n)==ATARI8_SAPB_OK&&n==want&&!memcmp(pcm,o.pcm+offset,n*sizeof pcm[0]));offset+=n;}
  CHECK(atari8_sapb_stream_info(pull)->songs==push->info.songs);
  if(song>=0)CHECK(push->selected_song==(unsigned)song);
- const size_t checkpoint=(length-38u)/(10u*rate)*(10u*rate);
- const size_t targets[]={checkpoint+1u,checkpoint,1,0,length-37u};
- for(unsigned i=0;i<sizeof targets/sizeof targets[0];++i){
-  CHECK(atari8_sapb_stream_seek(pull,targets[i])==ATARI8_SAPB_OK&&atari8_sapb_stream_tell(pull)==targets[i]);
-  if(!i)CHECK(atari8_sapb_stream_last_seek_replayed(pull)==1);
-  CHECK(atari8_sapb_stream_read(pull,pcm,37,&n)==ATARI8_SAPB_OK&&n==37&&!memcmp(pcm,o.pcm+targets[i],n*sizeof pcm[0]));
+ /* A declared TIME can be empty or shorter than one seek window.
+  * Retain the ten-second checkpoint checks when there is room. */
+ size_t window=length<37u?length:37u;
+ size_t checkpoint=length>window?(length-window-1u)/(10u*rate)*(10u*rate):0;
+ if(length){
+  const size_t targets[]={checkpoint+(length>window),checkpoint,length>window,0,length-window};
+  for(unsigned i=0;i<sizeof targets/sizeof targets[0];++i){
+   CHECK(atari8_sapb_stream_seek(pull,targets[i])==ATARI8_SAPB_OK&&atari8_sapb_stream_tell(pull)==targets[i]);
+   if(!i&&checkpoint)CHECK(atari8_sapb_stream_last_seek_replayed(pull)==1);
+   CHECK(atari8_sapb_stream_read(pull,pcm,window,&n)==ATARI8_SAPB_OK&&n==window&&!memcmp(pcm,o.pcm+targets[i],n*sizeof pcm[0]));
+  }
+ }else{
+  CHECK(declared&&!push->intervals&&push->machine.master_cycles==origin);
+  CHECK(atari8_sapb_interval(push)==ATARI8_SAPB_EOF&&!push->intervals);
+  CHECK(atari8_sapb_stream_read(pull,pcm,1,&n)==ATARI8_SAPB_EOF&&!n);
  }
- if(!service){
+ if(!service&&checkpoint){
   /* Read beyond the cached unread tail into newly emulated audio. */
   size_t span=rate/20u;
   if(span>length-checkpoint)span=length-checkpoint;
@@ -87,16 +96,20 @@ int main(int argc,char **argv)
          info.type,standard?"standard":"frame-restart",found,crossings[0],crossings[1],span);
  }
  if(declared){
-  CHECK(atari8_sapb_stream_seek(pull,length-1u)==ATARI8_SAPB_OK);
-  CHECK(atari8_sapb_stream_read(pull,pcm,37,&n)==ATARI8_SAPB_EOF&&n==1&&!memcmp(pcm,o.pcm+length-1u,sizeof pcm[0]));
-  CHECK(atari8_sapb_stream_read(pull,pcm,37,&n)==ATARI8_SAPB_EOF&&!n);
+  if(length){
+   CHECK(atari8_sapb_stream_seek(pull,length-1u)==ATARI8_SAPB_OK);
+   CHECK(atari8_sapb_stream_read(pull,pcm,37,&n)==ATARI8_SAPB_EOF&&n==1&&!memcmp(pcm,o.pcm+length-1u,sizeof pcm[0]));
+   CHECK(atari8_sapb_stream_read(pull,pcm,37,&n)==ATARI8_SAPB_EOF&&!n);
+  }
   CHECK(atari8_sapb_stream_seek(pull,length)==ATARI8_SAPB_OK&&atari8_sapb_stream_tell(pull)==length);
   CHECK(atari8_sapb_stream_read(pull,pcm,1,&n)==ATARI8_SAPB_EOF&&!n);
-  CHECK(atari8_sapb_stream_seek(pull,length-37u)==ATARI8_SAPB_OK);
-  CHECK(atari8_sapb_stream_seek(pull,length+1u)==ATARI8_SAPB_BAD_FORMAT&&atari8_sapb_stream_tell(pull)==length-37u);
-  CHECK(atari8_sapb_stream_read(pull,pcm,37,&n)==ATARI8_SAPB_OK&&n==37&&!memcmp(pcm,o.pcm+length-37u,n*sizeof pcm[0]));
-  CHECK(atari8_sapb_stream_seek(pull,0)==ATARI8_SAPB_OK&&atari8_sapb_stream_read(pull,pcm,37,&n)==ATARI8_SAPB_OK&&n==37&&!memcmp(pcm,o.pcm,n*sizeof pcm[0]));
+  CHECK(atari8_sapb_stream_seek(pull,length-window)==ATARI8_SAPB_OK);
+  CHECK(atari8_sapb_stream_seek(pull,length+1u)==ATARI8_SAPB_BAD_FORMAT&&atari8_sapb_stream_tell(pull)==length-window);
+  if(window)CHECK(atari8_sapb_stream_read(pull,pcm,window,&n)==ATARI8_SAPB_OK&&n==window&&!memcmp(pcm,o.pcm+length-window,n*sizeof pcm[0]));
+  CHECK(atari8_sapb_stream_seek(pull,0)==ATARI8_SAPB_OK);
+  if(window)CHECK(atari8_sapb_stream_read(pull,pcm,window,&n)==ATARI8_SAPB_OK&&n==window&&!memcmp(pcm,o.pcm,n*sizeof pcm[0]));
+  else CHECK(atari8_sapb_stream_read(pull,pcm,37,&n)==ATARI8_SAPB_EOF&&!n);
  }
- printf("PASS: real SAP-%c diagnostic buffered service: song=%u rate=%lu, %zu exact PCM frames, %llu PLAYER calls, %llu missed deadlines, %llu unfinished services, copied input, checkpoint/fresh seek and reset; duration_ms=%u declared_eof=%u loop=%u; %s, no ASAP waveform claim\n",info.type,push->selected_song,rate,length,(unsigned long long)(service?push->continuous_player_calls:push->intervals),(unsigned long long)push->missed_intervals,(unsigned long long)push->abandoned_calls,duration,declared,push->info.time[selected].loop,declared?"complete declared TIME":"11-second native prefix");
+ printf("PASS: real SAP-%c diagnostic buffered service: song=%u rate=%lu, %zu exact PCM frames, %llu PLAYER calls, %llu missed deadlines, %llu unfinished services, copied input, seek and reset, checkpoint=%zu; duration_ms=%u declared_eof=%u loop=%u; %s, no ASAP waveform claim\n",info.type,push->selected_song,rate,length,(unsigned long long)(service?push->continuous_player_calls:push->intervals),(unsigned long long)push->missed_intervals,(unsigned long long)push->abandoned_calls,checkpoint,duration,declared,push->info.time[selected].loop,declared?"complete declared TIME":"11-second native prefix");
  atari8_sapb_stream_close(pull);free(push);free(o.pcm);return 0;
 }

@@ -35,8 +35,8 @@ for test in atari8_cpu atari8_cpu_irq atari8_cpu_nmi atari8_machine atari8_sap_n
     "$out/$test"
 done
 # Optional real SAP-D push/pull/checkpoint oracle for the explicit model.
+"$CC" $flags tests/probe_atari8_sap_service_stream.c $common -lm -o "$out/service-stream"
 if [ -n "${SAP_SERVICE_STREAM_FILE:-}" ]; then
-    "$CC" $flags tests/probe_atari8_sap_service_stream.c $common -lm -o "$out/service-stream"
     "$out/service-stream" "$SAP_SERVICE_STREAM_FILE"
 fi
 # Optional instruction-local COVOX write-time oracle from external ASAP C.
@@ -81,14 +81,15 @@ fi
     src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
     src/decoders/retro/atari8/maktabasauti_sap.c $common -lm -o "$out/service-host"
 "$out/service-host"
+"$CC" $flags -Iinclude -Isrc/maktabasauti tests/probe_maktabasauti_sap_service.c \
+    src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c \
+    src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c \
+    src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
+    src/decoders/retro/atari8/maktabasauti_sap.c $common -lm -o "$out/public-service-stream"
 if [ -n "${SAP_PUBLIC_SERVICE_STREAM_FILE:-}" ]; then
-    "$CC" $flags -Iinclude -Isrc/maktabasauti tests/probe_maktabasauti_sap_service.c \
-        src/maktabasauti/mks_alloc.c src/maktabasauti/mks_pcm.c src/maktabasauti/mks_reader.c \
-        src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c \
-        src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
-        src/decoders/retro/atari8/maktabasauti_sap.c $common -lm -o "$out/public-service-stream"
     "$out/public-service-stream" "$SAP_PUBLIC_SERVICE_STREAM_FILE" "${SAP_PUBLIC_SERVICE_SONG:-0}" "${SAP_PUBLIC_SERVICE_RATE:-8000}" --declared-time
 fi
+"$PYTHON" tests/check_atari8_sap_short_time.py "$out/service-stream" "$out/public-service-stream"
 "$CC" $flags tests/trace_atari8_sapb.c $common -lm -o "$out/sap-trace"
 "$PYTHON" tests/test_atari8_sap_trace_format.py "$out/sap-trace"
 "$CC" $flags tests/render_atari8_sapb.c $common -lm -o "$out/sap-render"

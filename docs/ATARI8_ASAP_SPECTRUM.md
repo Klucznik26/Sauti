@@ -857,3 +857,37 @@ liczba interwałów wyznacza pojedyncze okno dla każdego podutworu.
 python3 tests/check_atari8_sap_two_tone.py build/sap-gates
 python3 tests/probe_atari8_sap_gate_corpus.py build/sap-fuzz-corpus build/sap-gates build/gates.jsonl --all-songs --workers 10 --intervals 16
 ```
+
+### Krótkie i zerowe TIME w odtwarzaniu strumieniowym
+
+Sondy natywna i publicznego SDK przyjmują teraz również zadeklarowany czas
+krótszy niż 10 sekund i 38 ramek. Długość okna odczytu jest ograniczona
+do dostępnych ramek. Dla strumienia pustego sonda sprawdza ponowny EOF,
+skok do pozycji zero, odrzucenie pozycji 1 i reset. Natywna sonda sprawdza
+też brak wywołań PLAYER i brak postępu zegara po INIT. Zweryfikowano to
+dla utworu 1 Greenmon, Hello i Ray przy 48 kHz w obu interfejsach.
+Dotyczy to odtwarzania z włączonym końcem według TIME.
+
+Domyślny zestaw syntetyczny obejmuje 48 prób SAP B (standard i restart),
+C oraz D z PLAYER w obu interfejsach. Liczby ramek obejmują zero, 8, 32,
+dokładnie 37, 40 i 1631. Testy przeszły z ASan, UBSan i kontrolą wycieków.
+Osobno zweryfikowano czasy 10 000 i 10 005 ms przy 8 kHz, w tym powrót
+do punktu kontrolnego na ramce 80 000 przy 40 pozostałych ramkach PCM.
+
+W lokalnym zbiorze wybrano nagłówki TYPE B/C z jawnym TIME w formacie
+minuty:sekundy do 10 sekund włącznie. Wszystkie 1058 podutworów z 419
+plików przeszło porównanie natywnego strumienia z liniowym PCM Sauti
+w trybie standardowym, wraz ze skokami, resetem i EOF. Porównano łącznie
+218 610 793 ramki przy 44 100 Hz. Dla 1055 podutworów z dodatnim
+czasem ASAP 8.0.1 bez wymuszania długości zwrócił liczbę ramek zgodną
+z obcięciem iloczynu czasu i częstotliwości do pełnych ramek.
+Sprawdzono zarówno nagłówek WAV, jak i rozmiar danych PCM. Publiczne SDK
+przeszło także pełny pomiar 32 podutworów do 250 ms przy 44 100 Hz.
+
+```sh
+python3 tests/check_atari8_sap_short_time.py build/sap-regression/service-stream build/sap-regression/public-service-stream --checkpoint --archive build/sap-fuzz-corpus --jobs 12 --asapconv "$ASAP_SRC/asapconv"
+```
+
+Opcja `--public` wybiera SDK do pomiaru zbioru. Obie sondy porównują
+próbki z liniowym odtwarzaniem Sauti. Pomiar ASAP dotyczy tylko długości
+dla dodatniego TIME. Dane WAV pozostają w pamięci procesu.
