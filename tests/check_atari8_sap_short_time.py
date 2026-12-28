@@ -42,6 +42,17 @@ def fixture(kind, ms, continuous=False, main_loop=False, slow=False):
     return header.encode() + b'\xff\xff' + body
 
 
+def long_irq_fixture():
+    # PLAYER takes just over one period, then starts joined slow timer 4
+    # before RTS. The IRQ arrives while parked and runs across the next
+    # deadline. Both countdowns fit their independent two-second budgets.
+    delay = bytes.fromhex('a9 09 85 82 a2 00 a0 00 88 d0 fd ca d0 f8 c6 82 d0 f2')
+    player = bytes.fromhex('78 a9 1f 8d 01 d2') + delay + bytes.fromhex('a9 09 8d 08 d2 a9 00 8d 04 d2 a9 64 8d 06 d2 8d 09 d2 a9 04 8d 0e d2 58 60')
+    handler = bytes.fromhex('a9 00 8d 0e d2 a9 12 8d 01 d2') + delay + bytes.fromhex('e6 83 40')
+    head = b'SAP\r\nTYPE B\r\nINIT 2000\r\nPLAYER 2100\r\nFASTPLAY 27500\r\nTIME 00:05.400\r\n\xff\xff'
+    return head + segment(0x2000, b'\x60') + segment(0x2100, player) + segment(0x2200, handler) + segment(0xfffe, b'\x00\x22')
+
+
 def short_songs(root):
     """Select explicit minute:second TIME tags up to ten seconds, including zero."""
     for path in sorted(root.rglob('*')):
@@ -159,6 +170,15 @@ def main():
                 if ('2304000 exact PCM frames, 10 PLAYER calls, 30 missed deadlines' not in text
                         or (binary == args.native and 'checkpoint replay=24259 frames' not in text)):
                     raise ValueError(f'overlong PLAYER checkpoint failed: {text}')
+                count += 1
+            path.write_bytes(long_irq_fixture())
+            for binary, mode in ((args.native, '--standard'), (args.sdk, '--default-standard')):
+                text = subprocess.check_output(
+                    [binary.resolve(), path, '0', '192000', '--declared-time', mode],
+                    text=True)
+                if ('1036800 exact PCM frames, 2 PLAYER calls, 3 missed deadlines' not in text
+                        or (binary == args.native and 'largest PCM block=1012546 frames' not in text)):
+                    raise ValueError(f'long PLAYER and idle IRQ failed: {text}')
                 count += 1
             # At 44.1 kHz both snapshots have more than the maximum
             # unread tail left. Force two consecutive backwards restores.

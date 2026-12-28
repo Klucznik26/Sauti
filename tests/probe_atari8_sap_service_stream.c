@@ -35,7 +35,7 @@ int main(int argc,char **argv)
  else{push->machine.limit_output=true;push->machine.output_limit=length;}
  Atari8SapbResult result;
  uint64_t origin=push->machine.master_cycles;
- size_t crossings[2]={0},found=0;
+ size_t crossings[2]={0},found=0,largest_block=0;
  /* TIME is bounded at one hour. Derive fallback distances from actual
   * linear producer boundaries, independent of the pull cache. */
  size_t replay[361]={0};
@@ -44,6 +44,7 @@ int main(int argc,char **argv)
   uint64_t before=push->machine.master_cycles;
   size_t prior=o.n;
   result=atari8_sapb_interval(push);
+  if(o.n-prior>largest_block)largest_block=o.n-prior;
   for(size_t slot=prior/spacing+1;slot<=o.n/spacing;++slot){
    size_t target=slot*spacing;
    if(o.n-target>65536u)replay[slot]=target-prior;
@@ -60,6 +61,7 @@ int main(int argc,char **argv)
   }
  }while(result==ATARI8_SAPB_OK);
  if(result!=ATARI8_SAPB_EOF||o.n!=length){fprintf(stderr,"push result=%u frames=%zu expected=%zu\n",result,o.n,length);exit(1);}
+ printf("largest PCM block=%zu frames\n",largest_block);
  /* Overlong services legitimately retain nested frames in this explicit
   * model. Equivalence must cover them, not filter those subsongs out. */
  Atari8SapbStream *pull;CHECK(atari8_sapb_stream_open_model(&pull,input,(size_t)bytes,song,(uint32_t)rate,declared,!standard,flags)==ATARI8_SAPB_OK);

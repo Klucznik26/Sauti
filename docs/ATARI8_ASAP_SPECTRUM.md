@@ -1292,3 +1292,27 @@ pominiętych terminów. Skok do 10 s wymaga teraz ponownego wyliczenia
 24 259 z 1 920 000 ramek. Przed zmianą test odtworzył brak migawki.
 Dekoder buforowany i domyślny SDK przeszły porównanie 2 304 000 ramek
 z liniowym PCM, skoki, reset oraz EOF. Obie próby dodano do --checkpoint.
+
+### Długi PLAYER i IRQ po powrocie do hosta
+
+Poprzedni limit miliona ramek PCM pomijał czas IRQ podczas oczekiwania
+na następny PLAYER. W syntetycznym SAP B PAL z FASTPLAY 27500 procedura
+PLAYER trwa nieco ponad okres i uruchamia połączony timer 4 przed RTS.
+Podczas oczekiwania na termin procesor przyjmuje IRQ. Pierwszy blok
+obejmuje 9 352 595 taktów po INIT, czyli 1 012 546 ramek przy 192 kHz.
+Odtwarzanie liniowe działało, a buforowane kończyło się błędem.
+
+Limit obejmuje teraz osobne budżety PLAYER i IRQ oraz wyrównanie do
+siatki FASTPLAY. Każdy z tych trzech składników mieści się w czasie
+maksymalnego okresu PAL (32767 linii po 114 taktów). Przy 192 kHz
+daje to po zaokrągleniu w górę 1 213 238 ramek, do 4 852 952 bajtów
+na bufor stereo S16. Bufor rośnie na żądanie. Limit migawek pozostaje
+bez zmian.
+
+Sonda z C012294 potwierdziła zgodność IRQST i wejścia CPU, w tym 14
+taktów aktywnego IRQ. W osobnym pomiarze dla TIME 5,4 s dekoder
+buforowany oraz SDK z domyślnym harmonogramem zgadzały się z liniowym
+PCM przez 1 036 800 ramek. Dwa wywołania PLAYER pominęły łącznie
+trzy terminy. Testy obejmują przewijanie, reset i EOF. Przypadek jest
+w check_atari8_sap_irq_mask.py oraz check_atari8_sap_short_time.py
+z opcją --checkpoint.

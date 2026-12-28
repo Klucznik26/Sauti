@@ -2,11 +2,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* A scheduler interval is bounded by the player watchdog plus grid
- * alignment. At the supported max rate (192kHz), one million frames
- * exceed even two maximum-length FASTPLAY intervals. Keep a hard
- * memory ceiling independently of guest behaviour. */
-#define MAX_BUFFER_FRAMES 1000000u
+/* A standard B/C block can include a full PLAYER watchdog, alignment
+ * to FASTPLAY, then an idle IRQ under a separate watchdog. Each watchdog
+ * is bounded by the larger of two seconds and one period. At both clocks
+ * the longest legal period exceeds two seconds. Round up at PAL, the
+ * slower clock, to include a partial PCM frame carried into this block. */
+#define MAX_BUFFER_FRAMES ((3ull * 32767u * 114u * 192000u + 1773446u) / 1773447u)
 #define CHECKPOINT_SECONDS 10u
 #define CHECKPOINT_COUNT 32u
 #define CHECKPOINT_MAX_UNREAD 65536u

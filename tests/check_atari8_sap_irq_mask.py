@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 from probe_atari8_sap_gate_corpus import classify, classify_irq
+from check_atari8_sap_short_time import long_irq_fixture
 
 
 def guest(enable, stereo, clock=None):
@@ -61,6 +62,15 @@ def main(probe):
         assert classify(result.returncode, speaker) == classify_irq(speaker) == 'inactive'
         assert speaker[0]['consol_edges'] > 1000
         assert 0 < speaker[0]['pcm_nonzero'] <= speaker[0]['pcm_frames']
+        # Observe the same overlong block used by the native/SDK PCM test.
+        path.write_bytes(long_irq_fixture())
+        result = subprocess.run([probe, path, '1', 'standard', '0'],
+                                stdout=subprocess.PIPE, text=True)
+        slow = [json.loads(result.stdout)]
+        assert classify(result.returncode, slow) == 'volume_only'
+        assert classify_irq(slow) == 'match'
+        assert slow[0]['ref_irq_asserted'] == 14
+        assert slow[0]['checks'] - slow[0]['origin'] == 9352595
     # A quiet primary cannot hide a secondary timer status discrepancy.
     assert classify_irq([{}]) == 'unverified'
     chips[1]['timer_status_delta_clocks'] = 1
