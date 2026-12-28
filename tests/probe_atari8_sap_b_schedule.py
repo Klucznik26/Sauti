@@ -5,7 +5,8 @@ restart PLAYER and restart CPU register setup respectively.
 Only 0 and 15 are production combinations. Compare audio registers at exact
 video boundaries. The IRQ counter samples CPU dispatch, excluding INIT.
 With --pcm-ms, measure audio separately at 44100 Hz instead of registers.
-Use the local asapconv from --source. No audio files are written.
+Use the local asapconv from --source, or compile two temporary versions
+with --clock-pair. No audio files are written.
 """
 import argparse
 import os
@@ -86,6 +87,64 @@ static void instruction(''')
     return target
 
 
+def clock_pair(source, tmp):
+    """Build matching ASAP binaries, retaining the fractional clock remainder in one."""
+    import hashlib
+
+    original = (source / 'asap.c').read_bytes()
+    if hashlib.sha256(original).hexdigest() != '08a7227cfd8d35ae2d508bde26b193049f54519838630071c389761d5863ab72':
+        raise ValueError('unexpected ASAP clock implementation')
+    text = original.decode()
+    text = change(text, 'int sampleOffset;', 'int sampleOffset, clockHz, remainder;')
+    text = change(text, 'self->sampleOffset = 0;', '''self->sampleOffset = 0;
+    self->clockHz = ntsc ? 1789772 : 1773447;
+    self->remainder = 0;''')
+    # Preserve the Q18 positions used by the sinc table. Carry sub-Q18
+    # fractions across frames and use the same origin for each delta.
+    text = change(text, 'cycle * pokeys->sampleFactor + pokeys->sampleOffset',
+                  '((int64_t)cycle * pokeys->sampleRate * 262144 + pokeys->remainder)'
+                  ' / pokeys->clockHz + pokeys->sampleOffset')
+    text = change(text, 'self->sampleOffset += cycle * self->sampleFactor;',
+                  'int64_t ticks = (int64_t)cycle * self->sampleRate * 262144 + self->remainder;'
+                  ' self->sampleOffset += ticks / self->clockHz;'
+                  ' self->remainder = ticks % self->clockHz;')
+    patched = tmp / 'rational.c'
+    patched.write_text(text)
+    for name, path in [('stock', source / 'asap.c'), ('rational', patched)]:
+        target = tmp / name
+        subprocess.run(['cc', '-O2', '-I', source, source / 'asapconv.c', path,
+                        source / 'asap-stdio.c', '-lm', '-o', target], check=True)
+        yield name, target
+
+
+def clock_lags(stock, rational):
+    """Measure signed lag independently of the expected clock ratio."""
+    import numpy as np
+
+    radius, size = 1024, 8192
+    if len(stock) != len(rational) or len(stock) < size + 2 * radius:
+        raise ValueError('expected equal PCM lengths with room for lag search')
+
+    def window_sum(x):
+        total = np.cumsum(np.r_[0., x])
+        return total[size:] - total[:-size]
+
+    for start in np.linspace(radius, len(stock) - radius - size, 5, dtype=int):
+        a = stock[start - radius:start + size + radius].astype(float)
+        b = rational[start:start + size].astype(float)
+        b -= b.mean()
+        energy = np.maximum(0, window_sum(a * a) - window_sum(a) ** 2 / size)
+        norm = np.sqrt(energy * np.dot(b, b))
+        valid = (energy > size) & (b.std() > 1)
+        if not valid.any():
+            yield 'quiet'
+            continue
+        scores = np.divide(np.correlate(a, b, mode='valid'), norm,
+                           out=np.full_like(norm, -np.inf), where=valid)
+        peak = int(scores.argmax())
+        yield f'{peak - radius:+d}@{scores[peak]:.4f}'
+
+
 def measure_pcm(args, tmp, song):
     import io
     import wave
@@ -95,13 +154,21 @@ def measure_pcm(args, tmp, song):
     frames = args.pcm_ms * 44100 // 1000
     minutes, rest = divmod(args.pcm_ms, 60000)
     duration = f'{minutes}:{rest // 1000:02d}.{rest % 1000:03d}'
-    raw = subprocess.check_output([args.source / 'asapconv', '-s', song, '-t', duration,
-                                   '-w', '-o', '-.wav', args.file])
-    with wave.open(io.BytesIO(raw)) as wav:
-        channels = wav.getnchannels()
-        if (wav.getframerate(), wav.getsampwidth(), wav.getnframes()) != (44100, 2, frames):
-            raise ValueError('unexpected ASAP rate, width or duration')
-        ref = np.frombuffer(wav.readframes(frames), '<i2').reshape(frames, channels)
+    refs = {}
+    tools = clock_pair(args.source, tmp) if args.clock_pair else [('installed', args.source / 'asapconv')]
+    for label, binary in tools:
+        raw = subprocess.check_output([binary, '-s', song, '-t', duration, '-w', '-o', '-.wav', args.file])
+        with wave.open(io.BytesIO(raw)) as wav:
+            channels = wav.getnchannels()
+            if (wav.getframerate(), wav.getsampwidth(), wav.getnframes()) != (44100, 2, frames):
+                raise ValueError('unexpected ASAP rate, width or duration')
+            refs[label] = np.frombuffer(wav.readframes(frames), '<i2').reshape(frames, channels)
+    if args.clock_pair:
+        if refs['stock'].shape != refs['rational'].shape:
+            raise ValueError('different channel counts')
+        for ch in range(channels):
+            lags = clock_lags(refs['stock'][:, ch], refs['rational'][:, ch])
+            print(f'song={song} ch={ch} stock_lag_samples@correlation', *lags, flush=True)
     tool = build(tmp, args.pcm_ms)
 
     def correlation(a, b):
@@ -115,18 +182,19 @@ def measure_pcm(args, tmp, song):
         data = subprocess.check_output(command, env=dict(os.environ, SAP_SCHEDULE_MASK=str(mask)))
         own = np.frombuffer(data, np.int16).reshape(frames, channels)
         rows = []
-        for ch in range(channels):
-            a, b = ref[:, ch].astype(float), own[:, ch].astype(float)
-            exact = np.count_nonzero(a == b)
-            a -= a.mean()
-            b -= b.mean()
-            if min(a.std(), b.std()) < 1:
-                raise ValueError(f'quiet channel {ch}, RMS ASAP={a.std()} Sauti={b.std()}')
-            gain = b.std() / a.std()
-            rows.append(f'song={song} mask={mask} ch={ch} exact={exact}/{frames} '
-                        f'gain={gain:.6f} waveform={correlation(a, b)} '
-                        f'level={correlation(level(a), level(b))} '
-                        f'spectrum={correlation(spectrum(a * gain), spectrum(b))}')
+        for label, ref in refs.items():
+            for ch in range(channels):
+                a, b = ref[:, ch].astype(float), own[:, ch].astype(float)
+                exact = np.count_nonzero(a == b)
+                a -= a.mean()
+                b -= b.mean()
+                if min(a.std(), b.std()) < 1:
+                    raise ValueError(f'quiet channel {ch}, RMS ASAP={a.std()} Sauti={b.std()}')
+                gain = b.std() / a.std()
+                rows.append(f'song={song} mask={mask} ref={label} ch={ch} exact={exact}/{frames} '
+                            f'gain={gain:.6f} waveform={correlation(a, b)} '
+                            f'level={correlation(level(a), level(b))} '
+                            f'spectrum={correlation(spectrum(a * gain), spectrum(b))}')
         return '\n'.join(rows)
 
     with ThreadPoolExecutor(args.jobs) as pool:
@@ -140,6 +208,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--frames', type=int, default=500)
     mode.add_argument('--pcm-ms', type=int)
+    parser.add_argument('--clock-pair', action='store_true',
+                        help='compare stock and rational ASAP sample clocks with --pcm-ms')
     parser.add_argument('--song', type=int)
     parser.add_argument('--jobs', type=int, default=1)
     parser.add_argument('--mask', type=int, action='append', choices=range(16))
@@ -149,6 +219,8 @@ def main():
         parser.error('expected 1..100000 frames and 1..8 jobs')
     if args.song is not None and not 0 <= args.song <= 255:
         parser.error('expected song in 0..255')
+    if args.clock_pair and not args.pcm_ms:
+        parser.error('--clock-pair requires --pcm-ms')
     if args.pcm_ms is not None and not 1000 <= args.pcm_ms <= 300000:
         parser.error('expected 1000..300000 ms')
     song, period, _ = header(args.file)

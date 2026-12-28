@@ -707,3 +707,48 @@ arytmetyczne, nie pomiar rzeczywistego przesunięcia sygnału.
 python3 tests/probe_atari8_sap_b_schedule.py --source "$ASAP_SRC" --song 0 --pcm-ms 229110 --mask 0 --mask 1 --mask 3 --mask 5 --mask 11 --mask 15 Mental_Age_Demo.sap
 python3 tests/probe_atari8_sap_b_schedule.py --source "$ASAP_SRC" --song 1 --pcm-ms 92410 --mask 0 --mask 1 --mask 15 Mental_Age_Demo.sap
 ```
+
+### Pomiar dryfu zegara na dwóch wersjach ASAP
+
+Opcja `--clock-pair` buduje w katalogu tymczasowym dwie wersje
+`asapconv` z tych samych lokalnych źródeł. Przed zmianami sprawdza SHA-256
+pliku `asap.c`. W obu utworach pełny WAV ze zwykłej kompilacji był
+identyczny bajtowo z wynikiem zainstalowanego ASAP 8.0.1. Wariant
+`rational` wylicza pozycję zmian sygnału i koniec ramki w jednostkach
+2⁻¹⁸ próbki, przenosząc resztę dzielenia przez częstotliwość zegara
+między ramkami. Zachowuje tablicę sinc i częstotliwości zegara ASAP.
+To eksperyment diagnostyczny. Pliki źródłowe ASAP i zegar Sauti
+pozostają bez zmian.
+
+Porównanie **dwóch wersji ASAP** w pięciu równomiernie rozmieszczonych
+oknach po 8192 próbki wykazało następujące opóźnienie zwykłej wersji.
+Sonda szuka maksimum korelacji w zakresie od −1024 do +1024 próbek,
+bez podpowiedzi wynikającej ze stosunku częstotliwości.
+
+| Utwór | Opóźnienie w kolejnych oknach w próbkach | Najniższa korelacja po przesunięciu |
+|---|---|---:|
+| 0 | 0, 120, 241, 361, 481 | 0,9695 |
+| 1 | 0, 49, 97, 146, 194 | 0,9802 |
+
+W osobnym porównaniu **Sauti z obiema wersjami ASAP** nie przesuwano
+sygnału. Każda para liczb podaje najpierw wynik zwykłego ASAP, następnie
+wariantu z przenoszeniem reszty. Wykorzystano pełne czasy TIME.
+
+| Utwór | Maska | Przebieg | Poziom | Widmo |
+|---|---:|---:|---:|---:|
+| 0 | 0 | 0,045283 → 0,120833 | 0,902008 → 0,992767 | 0,940735 → 0,979903 |
+| 0 | 1 | −0,024017 → 0,417592 | 0,900265 → 0,994376 | 0,939277 → 0,980782 |
+| 0 | 15 | 0,033935 → 0,282790 | 0,901383 → 0,993475 | 0,940066 → 0,979881 |
+| 1 | 0 | 0,009025 → 0,011793 | 0,974223 → 0,992038 | 0,954165 → 0,969644 |
+| 1 | 15 | 0,019402 → 0,033675 | 0,974741 → 0,992257 | 0,953391 → 0,968989 |
+
+Po wyeliminowaniu dryfu maska 1 ma najwyższe trzy korelacje w utworze 0
+spośród badanych wariantów. Wynik zależy od precyzji zegara odniesienia.
+Dla utworu 1 nadal trzeba zbadać fazy generatorów i tor PCM mimo zgodnych
+klatek rejestrów. Te wyniki nie potwierdzają zgodności ze sprzętem.
+
+```sh
+python3 tests/test_atari8_sap_b_schedule.py
+python3 tests/probe_atari8_sap_b_schedule.py --source "$ASAP_SRC" --clock-pair --song 0 --pcm-ms 229110 --mask 0 --mask 15 --mask 1 Mental_Age_Demo.sap
+python3 tests/probe_atari8_sap_b_schedule.py --source "$ASAP_SRC" --clock-pair --song 1 --pcm-ms 92410 --mask 0 --mask 15 Mental_Age_Demo.sap
+```
