@@ -1140,3 +1140,33 @@ python3 tests/test_atari8_sap_pcm_paths.py
 OPENBLAS_NUM_THREADS=1 python3 tests/probe_atari8_sap_pcm_paths.py "$ASAP_SRC" Mental_Age_Demo.sap 0 229110
 OPENBLAS_NUM_THREADS=1 python3 tests/probe_atari8_sap_pcm_paths.py "$ASAP_SRC" Mental_Age_Demo.sap 1 92410
 ```
+
+### Mental_Age_Demo — generatory na wspólnym śladzie zapisów
+
+Rozszerzenie sondy pcm_paths przekazuje zapisy POKEY od początku INIT
+do dwóch instancji generatorów ASAP. Obie korzystają z zegara rational,
+tych samych danych i taktów magistrali Sauti. Sonda sprawdza pozycję
+każdego zapisu po INIT względem taktów miksera. Jedna instancja pracuje
+od początku, druga ma wyciszone kanały do końca INIT, co w ASAP
+zatrzymuje ich liczniki. W obu przewijamy fazę wielomianu przez INIT
+i rozpoczynamy całkowanie audio od początku odtwarzania Sauti.
+Pełny ASAP podczas INIT wykonuje ramki CPU bez PokeyPair_EndFrame,
+dlatego ostatnia para obejmuje także różnice inicjalizacji.
+
+| Para przy 44,1 kHz, pełne TIME | Korelacja bez przesunięcia 0 | Korelacja bez przesunięcia 1 |
+|---|---:|---:|
+| generators — bramki Sauti i ciągłe generatory ASAP, wspólny DAC i filtr ASAP | 0,491617 | 0,014976 |
+| init_mute — generatory ASAP ciągłe i wyciszone przez INIT | 0,753251 | 0,689503 |
+| guest — ASAP na zapisach Sauti z wyciszeniem INIT i pełny ASAP | 0,330140 | 0,256640 |
+
+Dla podutworu 1 nawet najlepsze przesunięcie w granicach ±32 próbek
+dało w parze generators tylko 0,023834. Rozbieżność powstaje więc
+także przy identycznym śladzie zapisów. Wynik nie wskazuje, który
+generator lepiej odpowiada sprzętowi. Para guest nie izoluje samego
+harmonogramu. W syntetycznej próbie volume-only obie pierwsze pary
+osiągnęły korelację 1,000000 bez przesunięcia. Uruchomienie wymaga
+ustawienia ASAP_SRC na lokalne źródła tej samej wersji ASAP.
+
+```sh
+ASAP_SRC="$ASAP_SRC" python3 tests/test_atari8_sap_pcm_paths.py
+```

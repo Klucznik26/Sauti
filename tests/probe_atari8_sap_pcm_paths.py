@@ -42,12 +42,12 @@ def main():
         units = 'core cpu machine pokey pcm sapb sapb_stream sap_stream sapr'.split()
         tool = tmp / 'paths'
         subprocess.run(['cc', '-O2', '-std=gnu99', '-fwrapv', '-I', CORE, '-I', tmp,
-                        '-I', args.source, '-Wl,--wrap=atari8_pcm_pokey_dac',
+                        '-I', args.source, '-Wl,--wrap=atari8_pcm_pokey_dac,--wrap=atari8_machine_init',
                         'tests/probe_atari8_sap_pcm_paths.c',
                         *(CORE / f'atari8_{u}.c' for u in units), '-lm', '-o', tool], check=True)
         n = args.ms * 44100 // 1000
         data = subprocess.check_output([tool, args.file, str(args.song), str(n)])
-        native, filtered, mixed = np.frombuffer(data, np.int16).reshape(n, 3).T
+        native, filtered, mixed, replay, running = np.frombuffer(data, np.int16).reshape(n, 5).T
         minutes, rest = divmod(args.ms, 60000)
         duration = f'{minutes}:{rest // 1000:02d}.{rest % 1000:03d}'
         raw = subprocess.check_output([ref, '-s', str(args.song), '-t', duration,
@@ -57,7 +57,9 @@ def main():
                 raise ValueError('unexpected reference format')
             full = np.frombuffer(wav.readframes(n), '<i2')
         for label, a, b in [('filter', native, filtered), ('dac', filtered, mixed),
-                            ('both', native, mixed), ('upstream', mixed, full), ('total', native, full)]:
+                            ('both', native, mixed), ('generators', mixed, running),
+                            ('init_mute', running, replay), ('guest', replay, full),
+                            ('upstream', mixed, full), ('total', native, full)]:
             print(label, score(a, b))
 
 

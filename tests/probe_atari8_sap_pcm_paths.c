@@ -6,10 +6,56 @@
 #include <stdlib.h>
 #define REQUIRE(x) do { if(!(x)){fprintf(stderr,"PCM path failure at %d\n",__LINE__);exit(2);} } while(0)
 static Atari8Sapb sap;
-static PokeyPair mixer;
+static PokeyPair mixer,replay;
+static uint64_t origin;
+static void finish_replay(int cycles)
+{
+    PokeyPair_EndFrame(&replay,cycles);
+    for(int i=0;i<4;i++){
+        PokeyChannel_EndFrame(&replay.basePokey.channels[i],cycles);
+        PokeyChannel_EndFrame(&replay.extraPokey.channels[i],cycles);
+    }
+    origin+=cycles;
+}
 static int ticks,previous,level;
 static size_t native_count,reference_count,limit;
-static int16_t (*frames)[3];
+static int16_t (*frames)[5];
+static void write_event(void *context,uint64_t cycle,uint16_t address,uint8_t value)
+{
+    (void)context;
+    REQUIRE(cycle>=origin);
+    if(!frames){
+        while(cycle-origin>=312*114)finish_replay(312*114);
+    }else REQUIRE(cycle-origin==(uint64_t)ticks);
+    int offset=(int)(cycle-origin);
+    PokeyPair_Poke(&replay,address&15,value,offset);
+    PokeyPair_Poke(&replay,(address&15)|16,value,offset);
+}
+bool __real_atari8_machine_init(Atari8Machine *,bool,bool,uint32_t,bool,Atari8MachineSink,void *);
+bool __wrap_atari8_machine_init(Atari8Machine *m,bool ntsc,bool stereo,uint32_t rate,
+                                bool dc,Atari8MachineSink sink,void *context)
+{
+    REQUIRE(m==&sap.machine&&!stereo&&!ntsc&&rate==44100);
+    if(!__real_atari8_machine_init(m,ntsc,stereo,rate,dc,sink,context))return false;
+    m->observe_pokey_write=write_event;
+    return true;
+}
+static void start_audio(void)
+{
+    uint64_t end=sap.machine.master_cycles;
+    while(end-origin>=312*114)finish_replay(312*114);
+    if(end>origin)finish_replay((int)(end-origin));
+    /* Preserve oscillators, discard INIT audio and restart the sample clock.
+     * The primary follows ASAP's INIT mute. The second runs continuously. */
+    Pokey_Mute(&replay.basePokey,0);
+    replay.sampleOffset=replay.remainder=0;
+    for(int i=0;i<2;++i){
+        Pokey *p=i?&replay.extraPokey:&replay.basePokey;
+        p->trailing=p->deltaBufferLength;
+        Pokey_StartFrame(p);
+        Pokey_AddExternalDelta(p,&replay,0,p->sumDACOutputs);
+    }
+}
 static void capture(void *ctx,const int16_t frame[2])
 {
     (void)ctx;
@@ -18,6 +64,7 @@ static void capture(void *ctx,const int16_t frame[2])
 static void flush_block(void)
 {
     uint8_t bytes[4*1024];
+    size_t start=reference_count;
     int n=PokeyPair_EndFrame(&mixer,ticks);
     REQUIRE(n>0&&n<=1024);
     REQUIRE(PokeyPair_Generate(&mixer,bytes,0,n,ASAPSampleFormat_S16_L_E)==n);
@@ -26,6 +73,15 @@ static void flush_block(void)
             const uint8_t *b=bytes+4*i+2*ch;
             frames[reference_count][ch+1]=(int16_t)(b[0]+256*b[1]);
         }
+    finish_replay(ticks);
+    REQUIRE(replay.readySamplesEnd==n);
+    REQUIRE(PokeyPair_Generate(&replay,bytes,0,n,ASAPSampleFormat_S16_L_E)==n);
+    for(int i=0;i<n&&start+i<limit;++i)
+        for(int ch=0;ch<2;++ch){
+            const uint8_t *b=bytes+4*i+2*ch;
+            frames[start+i][ch+3]=(int16_t)(b[0]+256*b[1]);
+        }
+    PokeyPair_StartFrame(&replay);
     PokeyPair_StartFrame(&mixer);
     ticks=0;
 }
@@ -55,16 +111,22 @@ int main(int argc,char **argv)
     FILE *f=fopen(argv[1],"rb");REQUIRE(f);
     size_t size=fread(data,1,sizeof data,f);
     REQUIRE(fgetc(f)==EOF&&!ferror(f)&&!fclose(f));
+    PokeyPair_Construct(&replay);
+    PokeyPair_Initialize(&replay,false,true,44100);
+    Pokey_Mute(&replay.basePokey,15);
+    Pokey_Mute(&replay.extraPokey,0);
     REQUIRE(atari8_sapb_open_mode(&sap,data,size,atoi(argv[2]),44100,capture,NULL,false)==ATARI8_SAPB_OK);
     REQUIRE(sap.info.type=='B'&&!sap.info.stereo&&!sap.info.ntsc&&!sap.machine.sap_covox);
     limit=strtoul(argv[3],NULL,10);
     REQUIRE(limit>=44100&&limit<=44100*300);
+    start_audio();
     frames=calloc(limit,sizeof *frames);REQUIRE(frames);
     PokeyPair_Construct(&mixer);
     PokeyPair_Initialize(&mixer,false,true,44100);
     while(native_count<limit)REQUIRE(atari8_sapb_interval(&sap)==ATARI8_SAPB_OK&&!sap.missed_intervals);
     if(reference_count<limit)flush_block();
     REQUIRE(reference_count==limit&&fwrite(frames,sizeof *frames,limit,stdout)==limit);
+    PokeyPair_Destruct(&replay);
     PokeyPair_Destruct(&mixer);
     free(frames);
     return fflush(stdout)!=0;
