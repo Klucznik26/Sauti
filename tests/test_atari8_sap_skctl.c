@@ -56,11 +56,26 @@ static void profile_guards(void)
         m.sap_host_scheduled=(profile&1)!=0;m.sap_continuous=(profile&2)!=0;
         m.cpu.write(m.cpu.bus,0xd20e,0xf8);
         CHECK(m.status==((profile&2)?ATARI8_MACHINE_OK:ATARI8_MACHINE_IO));
-        if(profile&2)CHECK(m.sap_non_timer_irq_requests==1&&!m.core.pokey[0].irq_enable);
+        if(profile&2){
+            CHECK(m.sap_non_timer_irq_requests==1&&!m.core.pokey[0].irq_enable);
+            CHECK(!m.cpu.irq_line);
+            CHECK(atari8_machine_idle(&m,1)==ATARI8_MACHINE_OK&&m.cpu.irq_line);
+            m.cpu.write(m.cpu.bus,0xd20e,0);
+            CHECK(m.cpu.irq_line);
+            CHECK(m.cpu.read(m.cpu.bus,0xd24e)==0xf7&&!m.cpu.irq_line);
+            m.cpu.write(m.cpu.bus,0xd23e,8);
+            CHECK(atari8_machine_idle(&m,1)==ATARI8_MACHINE_OK);
+            CHECK(m.cpu.irq_line==!stereo);
+            m.cpu.write(m.cpu.bus,0xd23d,0);
+            CHECK(m.cpu.read(m.cpu.bus,0xd21e)==0xff&&!m.cpu.irq_line);
+            CHECK(m.cpu.read(m.cpu.bus,0xd20e)==(stereo?0xf7:0xff));
+            m.cpu.write(m.cpu.bus,0xd21e,8);
+            CHECK(atari8_machine_idle(&m,1)==ATARI8_MACHINE_OK&&!m.cpu.irq_line);
+        }
         CHECK(atari8_machine_init(&m,false,stereo!=0,8000,false,NULL,NULL));
         m.sap_host_scheduled=(profile&1)!=0;m.sap_continuous=(profile&2)!=0;
         m.cpu.write(m.cpu.bus,0xd20f,0x33);CHECK(m.status==ATARI8_MACHINE_IO);
     }
-    puts("PASS: SAP SKCTL profile/mirror counters, shared plain-machine clock select, unmodeled IRQ and serial guards");
+    puts("PASS: SAP SKCTL profile/mirror counters, shared plain-machine clock select, idle SEROC and serial guards");
 }
 int main(int argc,char **argv){CHECK(argc==1||argc==2);profile_guards();streams(argc==2?argv[1]:NULL);return 0;}

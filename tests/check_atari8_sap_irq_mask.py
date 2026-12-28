@@ -31,6 +31,7 @@ def main(probe):
                                         stdout=subprocess.PIPE, text=True, check=True)
                 chips = [json.loads(line) for line in result.stdout.splitlines()]
                 assert len(chips) == 1 + stereo
+                assert chips[0]['cpu_irq_delta_clocks'] == 0
                 for index, chip in enumerate(chips):
                     selected = bool(enable) and index == int(stereo)
                     assert chip['irqen_high'] == chip['seroc_enables'] == int(selected)

@@ -5,8 +5,9 @@
  * The following STIMER qualification applies only to the SAP D profiles.
  * Reference state/IRQ never feeds back into the CPU. Compare only after
  * the first guest STIMER+4; the preceding cold phase remains unverified.
- * D timer-only explicitly mirrors the disconnected SIO mask of Sauti
- * and counts discarded non-timer requests. All other profiles reject them.
+ * D timer-only isolates the core timer pad and status. A second chip
+ * checks the actual CPU input with idle SEROC enabled. It cannot cover
+ * serial transfers. Other profiles reject non-timer requests.
  * Not a second CPU, PCM oracle or complete power-on model.
  * Exit 0: equal observed boundaries; 1: differences; 2: invalid/unsupported
  * input, decoding fault or missing meaningful IRQ/STIMER observations.
@@ -28,6 +29,7 @@ typedef struct {
 typedef struct {
     Atari8Machine *machine;
     ChipWitness chip[2];
+    ad_pokey cpu_ref;
     unsigned chips;
     uint64_t cycle,checks,cpu_checks,cpu_bad,clock_checks;
     bool unsupported,from_reset,timer_only;
@@ -45,6 +47,7 @@ static void advance(Witness *w,uint64_t cycle)
     if(cycle<w->cycle||cycle-w->cycle>UINT32_MAX){w->unsupported=true;return;}
     for(unsigned ch=0;ch<w->chips;++ch)
         ad_pokey_advance(&w->chip[ch].reference,(uint32_t)(cycle-w->cycle));
+    if(w->timer_only)ad_pokey_advance(&w->cpu_ref,(uint32_t)(cycle-w->cycle));
     w->cycle=cycle;
 }
 static void write_event(void *context,uint64_t cycle,uint16_t address,uint8_t value)
@@ -52,6 +55,10 @@ static void write_event(void *context,uint64_t cycle,uint16_t address,uint8_t va
     Witness *w=context;advance(w,cycle);if(w->unsupported)return;
     unsigned reg=address&15u,ch=w->chips==2u&&(address&0x10u)?1u:0u;
     ChipWitness *c=&w->chip[ch];
+    if(w->timer_only&&!ch){
+        if(reg==13u){w->unsupported=true;return;}
+        ad_pokey_write(&w->cpu_ref,reg,value);
+    }
     /* Preserve raw writes: non-timer sources require their own profile. */
     if(reg==14u&&(value&0xf8u)){
         if(!w->timer_only){w->unsupported=true;return;}
@@ -86,7 +93,7 @@ static void instruction_event(void *context,const Atari8Trace *t)
      * A secondary-only timer must not assert the CPU input. If base has
      * enabled timers, require its own STIMER-qualified observations. */
     if(base_ready||!w->chip[0].timer_mask){
-        bool irq=ad_pokey_irq_asserted(&w->chip[0].reference);
+        bool irq=ad_pokey_irq_asserted(w->timer_only?&w->cpu_ref:&w->chip[0].reference);
         bool bad_cpu=irq!=t->irq;
         ++w->cpu_checks;w->cpu_bad+=bad_cpu;
         if(bad_cpu&&!w->chip[0].first_bad)w->chip[0].first_bad=t->cycle;
@@ -105,6 +112,10 @@ static bool attach(Witness *w,Atari8Machine *machine)
         if(p->skctl!=3u||p->audctl||p->irq_enable)return false;
         for(unsigned v=0;v<4;++v)if(p->audf[v]||p->audc[v])return false;
         ad_pokey_write(&w->chip[ch].reference,W_SKCTL,3u);
+    }
+    if(w->timer_only){
+        ad_pokey_init(&w->cpu_ref,machine->pcm.clock_hz,48000);
+        ad_pokey_write(&w->cpu_ref,W_SKCTL,3u);
     }
     machine->observe_instruction=w->from_reset?NULL:instruction_event;machine->observe_pokey_write=write_event;machine->observer_context=w;
     return true;

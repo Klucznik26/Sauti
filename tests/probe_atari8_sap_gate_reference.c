@@ -14,7 +14,7 @@
 
 typedef struct {
     ad_pokey ref, timers;
-    uint64_t high_writes, seroc_enables, serout_writes, pad_delta, first_delta;
+    uint64_t high_writes, seroc_enables, serout_writes, pad_delta, first_delta, cpu_delta;
     uint64_t cycle, checks, writes, first, mismatches, active;
     unsigned first_mask;
     uint64_t volume_only;
@@ -73,6 +73,7 @@ uint16_t __wrap_atari8_pcm_pokey_dac(const Atari8Pokey *p)
     Chip *c=&chips[index];
     if(index>=count||p!=&machine->core.pokey[index]||c->checks!=machine->master_cycles)exit(2);
     advance(c,c->checks);
+    if(!index&&ad_pokey_irq_asserted(&c->ref)!=machine->cpu.irq_line)++c->cpu_delta;
     if(ad_pokey_irq_asserted(&c->ref)!=ad_pokey_irq_asserted(&c->timers)){
         if(!c->pad_delta)c->first_delta=c->checks;
         ++c->pad_delta;
@@ -137,6 +138,7 @@ int main(int argc,char **argv)
                ",\"serout_writes\":%" PRIu64 ",\"irq_mask_delta_clocks\":%" PRIu64
                ",\"first_irq_mask_delta\":%" PRIu64,
                c->high_writes,c->seroc_enables,c->serout_writes,c->pad_delta,c->first_delta);
+        if(!i)printf(",\"cpu_irq_delta_clocks\":%" PRIu64,c->cpu_delta);
         array("raw",c->raw);array("gate",c->gate);array("voice",c->voice);
         puts("}");
         active|=c->active!=0;

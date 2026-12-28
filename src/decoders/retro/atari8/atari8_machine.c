@@ -9,7 +9,7 @@ static bool io_address(uint16_t a)
 
 static void sync_irq(Atari8Machine *m)
 {
-    atari8_cpu_set_irq(&m->cpu, atari8_core_irq(&m->core));
+    atari8_cpu_set_irq(&m->cpu, atari8_core_irq(&m->core) || m->sap_seroc_pad);
 }
 
 /* SAP force-break with a fast independent timer 1 and slow timer 2.
@@ -103,6 +103,9 @@ static void tick(Atari8Machine *m)
         if (m->core.stereo) sap_twotone_step(m,1);
     } else atari8_core_step(&m->core, 1);
     ++m->master_cycles;
+    /* IRQEN reaches the physical pad one clock after the bus write.
+     * Only the primary chip drives the CPU input. */
+    m->sap_seroc_pad=m->sap_seroc_enabled;
     /* VBI status is readable at scanline 248, physical bus slot 7,
      * independently of NMIEN (Hardware Reference 1.2/4.8). The tick
      * completes slot master_cycles-1 before bus_read samples the latch.
@@ -229,8 +232,13 @@ static uint8_t bus_read(void *context, uint16_t a)
     if ((a & 0xff00u) == 0xd100u || a >= 0xd500u)
         return 0xff;
     uint8_t value;
-    if (atari8_core_read(&m->core, a, &value))
+    if (atari8_core_read(&m->core, a, &value)) {
+        /* SEROC is live and active low even when masked in IRQEN. */
+        if (m->sap_continuous && (a&0xff0fu)==0xd20eu &&
+            !m->sap_serout_written[m->core.stereo && (a&16u)])
+            value &= (uint8_t)~8u;
         return value;
+    }
     io_fault(m, a, false);
     return 0xff;
 }
@@ -349,14 +357,19 @@ static void bus_write(void *context, uint16_t a, uint8_t value)
     if (m->sap_continuous && (a & 0xff00u)==0xd200u &&
         (a & 15u)<=8u)
         ++m->sap_pokey_audio_writes;
-    /* The SAP audio execution model requires POKEY timers but not
-     * keyboard/SIO events. Preserve all three timer enable bits;
-     * explicitly count requests for unmodeled external IRQ sources.
-     * Strict and B/C profiles still reject unsupported IRQEN bits. */
+    /* Keep the shared core timer-only. Continuous SAP D/S also models
+     * the idle transmitter until a transfer needs serial timing. */
     if ((m->sap_continuous || m->sap_host_scheduled) && (a & 0xff00u)==0xd200u) {
-        if (m->sap_continuous && (a & 15u)==14u && (value & 0xf8u)) {
-            ++m->sap_non_timer_irq_requests;
-            value &= 7u;
+        if (m->sap_continuous) {
+            unsigned chip=m->core.stereo && (a&16u);
+            if ((a&15u)==13u) {
+                m->sap_serout_written[chip]=true;
+                if (!chip) m->sap_seroc_enabled=false;
+            } else if ((a&15u)==14u) {
+                if (value&0xf8u) ++m->sap_non_timer_irq_requests;
+                if (!chip) m->sap_seroc_enabled=!m->sap_serout_written[0] && (value&8u);
+                value &= 7u;
+            }
         }
         if (m->sap_host_scheduled && (a&15u)==15u) {
             unsigned chip=m->core.stereo && (a&16u);

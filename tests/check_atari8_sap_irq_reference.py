@@ -151,8 +151,8 @@ def main():
             assert actual.pop('profile') == 'normal-push'
             assert expected.pop('profile') == 'physical'
             assert actual == expected and normal.stderr == physical.stderr
-        # Timer-only compares the same disconnected-SIO profile on both
-        # sides. Strict profiles must continue refusing non-timer sources.
+        # Timer-only compares isolated timers and the combined CPU line.
+        # Strict profiles must continue refusing non-timer sources.
         mixed = guest('mixed', active_code[:-4] + [0xf9, 0x8d, 14, 0xd2])
         for mode in ('physical', 'legacy', 'normal-push'):
             run(probe, [mixed, 1, mode], 2)
@@ -160,6 +160,8 @@ def main():
         assert row['masked_irqen_writes'] == 1 and row['enabled_timer_mask'] == 1
         assert row['status_bad'] == row['pad_bad'] == row['cpu_bad'] == 0
         assert row['reference_irq_observed'] and row['native_irq_observed']
+        transfer = guest('transfer', active_code + [0x8d, 13, 0xd2])
+        run(probe, [transfer, 1, 'timer-only'], 2)
         run(probe, [other_type, 1, 'timer-only'], 2)
         if args.b_reset:
             # INIT alone sets up timer 4. PLAYER is just RTS, so attaching

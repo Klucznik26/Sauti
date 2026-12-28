@@ -1030,3 +1030,30 @@ i na drugim POKEY stereo. Obie instancje śledzą wykonanie Sauti bez
 sterowania CPU. Pomiar nie rozstrzyga, czy procesor przyjąłby przerwanie
 ani czy zmieniłby się PCM. Następny krok to sprawdzenie próbkowania IRQ
 przez CPU w trzech wskazanych utworach.
+
+### SAP D/S — bezczynny nadajnik i wejście IRQ CPU
+
+Powyższy pomiar maskowania opisuje wersję f63106e6. Po poprawce IRQST
+pokazuje aktywne niskim poziomem SEROC także przy wyłączonej masce.
+Zmiana bitu 3 IRQEN dociera do wejścia CPU po jednym takcie, tylko
+z podstawowego POKEY. Po pierwszym zapisie SEROUT danego układu
+wyłączamy dla niego model bezczynności do ponownej inicjalizacji.
+Czas transmisji i powrót do bezczynności pozostają niezweryfikowane.
+Licznik sap_non_timer_irq_requests nadal obejmuje wszystkie zapisy
+z górnymi bitami, w tym obsługiwany SEROC.
+
+W czterech powyższych utworach po 128 interwałach service-stack
+sonda gate-reference wykazała 0 różnic cpu_irq_delta_clocks względem
+C012294 z pełnym IRQEN. Saturday_Demo używa wyłącznie regulacji
+głośności w tym oknie, więc sonda zwraca 2 dla bramek. W timer-only
+osobna instancja z pełnymi zapisami sprawdza wejście CPU, a rdzeń
+timerów nadal porównujemy osobno. Profil odrzuca SEROUT na bazowym
+układzie. Dla Halle potwierdzono zgodność na 1 340 619 granicach
+instrukcji po STIMER. Pozostałe trzy nie wykonały STIMER w tym oknie.
+
+Porównanie przed i po zmianie w 550 interwałach na utwór dało
+identyczne 486 454 ramki PCM stereo 44,1 kHz w każdym przypadku.
+Liczby przyjętych IRQ nie zmieniły się. Ślady zapisów były identyczne
+poza Saturday_Demo, gdzie od taktu 2536 zmienił się bit 3 w 93 074
+zapisach IRQEN ($FE na $F6 i $FD na $F5). Czasy zapisów pozostały
+identyczne. Porównanie PCM dotyczy dwóch wersji Sauti.
