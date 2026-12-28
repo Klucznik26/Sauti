@@ -101,8 +101,11 @@ static Atari8SapbResult clone_state(const StreamState *src, StreamState **out)
 static void remember(Atari8SapbStream *owner,const StreamState *s)
 {
     uint64_t spacing=(uint64_t)owner->rate*CHECKPOINT_SECONDS;
+    /* The producer can reach TIME before the consumer drains the last
+     * interval. Its unread tail is a valid checkpoint, including EOF. */
+    bool final_tail=s->terminal==ATARI8_SAPB_EOF && s->begin<s->end;
     if (!s->position || s->position%spacing ||
-        s->terminal!=ATARI8_SAPB_OK || s->buffer_failed ||
+        (s->terminal!=ATARI8_SAPB_OK && !final_tail) || s->buffer_failed ||
         s->end-s->begin>CHECKPOINT_MAX_UNREAD) return;
     size_t slot=(size_t)((s->position/spacing-1u)%CHECKPOINT_COUNT);
     StreamState *old=owner->checkpoints[slot];

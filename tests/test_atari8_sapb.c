@@ -1080,6 +1080,29 @@ static void test_seek_checkpoints(void)
         }
         atari8_sapb_stream_close(s);
     }
+    /* The final PAL interval spans 10 s. Its 40 remaining PCM frames
+     * are still readable even though the producer already reached TIME. */
+    size_t n=fixture(data,false,false);
+    Atari8SapbInfo info;
+    CHECK(atari8_sapb_parse(data,n,&info)==ATARI8_SAPB_OK);
+    const char tag[]="TIME 00:10.005\r\n";
+    size_t pos=info.binary_offset,len=sizeof(tag)-1;
+    memmove(data+pos+len,data+pos,n-pos);
+    memcpy(data+pos,tag,len);
+    Atari8SapbStream *tail=NULL;
+    CHECK(atari8_sapb_stream_open(&tail,data,n+len,0,RATE,true,false)==ATARI8_SAPB_OK);
+    size_t got;
+    CHECK(atari8_sapb_stream_read(tail,ref,TOTAL,&got)==ATARI8_SAPB_EOF && got==10u*RATE+40u);
+    for (int offset=1;offset>=0;--offset) {
+        size_t target=10u*RATE+offset;
+        CHECK(atari8_sapb_stream_seek(tail,target)==ATARI8_SAPB_OK);
+        CHECK(atari8_sapb_stream_last_seek_replayed(tail)==(unsigned)offset);
+        int16_t pcm[41][2];
+        CHECK(atari8_sapb_stream_read(tail,pcm,41,&got)==ATARI8_SAPB_EOF && got==40u-offset);
+        CHECK(!memcmp(pcm,ref+target,got*sizeof(*pcm)));
+        CHECK(atari8_sapb_stream_read(tail,pcm,1,&got)==ATARI8_SAPB_EOF && !got);
+    }
+    atari8_sapb_stream_close(tail);
     free(ref);
 }
 

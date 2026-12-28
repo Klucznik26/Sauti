@@ -384,3 +384,46 @@ Liczbę interwałów FASTPLAY zaokrąglamy w górę raz dla całego pomiaru.
 Przy FASTPLAY 208 na dwie klatki PAL wystarczą trzy wywołania.
 Test syntetyczny kończy czwarte instrukcją JAM, aby wykryć wykonanie
 poza żądanym zakresem.
+
+## Zgodność PCM przy przewijaniu SAP B
+
+Sonda `tests/probe_atari8_sap_service_stream.c` porównuje kolejne próbki
+z wyjścia dekodera z odczytem buforowanym w porcjach po 257 ramek.
+Obie ścieżki używają fizycznego STIMER od INIT. Dotyczy to też domyślnej
+próby SAP D, w której wcześniej tylko odczyt buforowany włączał ten model.
+Opcja `--standard` wybiera B lub C, a `--frame-restart` wybiera B.
+Porównanie sprawdza spójność wewnętrzną Sauti. Nie rozstrzyga zgodności
+brzmienia z ASAP ani z fizycznym Atari.
+
+Pełne TIME dla `Mental_Age_Demo.sap` przy 48 kHz, bez powtarzania LOOP.
+Pozycje okien to indeksy ramek PCM od zera na granicach FASTPLAY, które
+procesor przekroczył w trakcie wykonywania procedury. Sonda wybiera do
+dwóch takich granic oddalonych o ponad sekundę i zaczyna sprawdzanie
+jedną ramkę PCM przed każdą z nich.
+
+| Utwór | Tryb | Zgodne ramki PCM | Granice objęte skokiem | Punkt kontrolny |
+|---|---|---:|---|---:|
+| 0 | standard | 10 997 280 | 89 529, 248 371 | 220 s |
+| 0 | frame-restart | 10 997 280 | 89 529, 628 630 | 220 s |
+| 1 | standard | 4 435 680 | brak przekroczeń | 90 s |
+| 1 | frame-restart | 4 435 680 | brak przekroczeń | 90 s |
+
+Po powrocie do punktu kontrolnego sonda porównuje 2400 ramek PCM.
+Sprawdza też ostatnią próbkę, powtórny odczyt EOF, skok na koniec,
+odrzucenie skoku poza TIME bez zmiany pozycji i powrót na początek.
+
+```sh
+for song in 0 1; do
+  for mode in standard frame-restart; do
+    "$SERVICE_STREAM" Mental_Age_Demo.sap "$song" 48000 --declared-time "--$mode"
+  done
+done
+```
+
+W syntetycznym teście PAL przy 8 kHz i TIME 10,005 s ostatni interwał
+zawiera punkt kontrolny przy 10 s i dodatkowe 40 ramek. Dawniej stan EOF
+producenta wykluczał cały bufor z pamięci podręcznej. Teraz dekoder
+zachowuje stan z nieodczytaną końcówką. Skok do ramki 80 001 wymaga
+pominięcia jednej ramki zamiast odtworzenia 80 001 od początku.
+Po powrocie do ramki 80 000 wszystkie 40 ramek pozostaje dostępnych,
+a kolejny odczyt zwraca EOF. Stany błędów nadal nie są zapisywane.
