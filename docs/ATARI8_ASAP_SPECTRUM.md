@@ -799,7 +799,7 @@ z liniowym PCM Sauti po 528 000 ramek przy 48 kHz.
 ```sh
 core=src/decoders/retro/atari8
 cc -O2 -std=c11 -I"$core" -I"$RMT_POKEY_REFERENCE_DIR" \
-  -Wl,--wrap=atari8_machine_init,--wrap=atari8_pcm_pokey_dac \
+  -Wl,--wrap=atari8_machine_init,--wrap=atari8_pcm_pokey_dac,--wrap=atari8_cpu_step \
   tests/probe_atari8_sap_gate_reference.c "$RMT_POKEY_REFERENCE_DIR/c012294.c" \
   "$core"/atari8_{cpu,machine,core,pokey,pcm,sapb,sapb_stream,sap_stream,sapr}.c \
   -lm -o build/sap-gates
@@ -1421,3 +1421,47 @@ wychodząc poza bufor. Reset i granice EOF również przeszły test.
 Wszystkie pliki używały volume-only przy nieaktywnym IRQ. Wynik dotyczy
 spójności natywnych ścieżek PCM. Nie rozstrzyga zgodności amplitudy
 z fizycznym POKEY ani przebiegu fali z ASAP.
+
+### Wejścia IRQ w Mental_Age_Demo i SAP D do końca TIME
+
+Sonda gate-reference raportuje osobno stan linii (`irq`) oraz przebieg
+wejść zaakceptowanych przez CPU (`entry`). Dla każdego wejścia sprawdza
+7 cykli CPU bez doliczania postojów ANTIC, PC względem wektora $FFFE,
+SP, flagi i trzy bajty stosu przed wykonaniem kodu obsługi. Pierwsze
+wejście ma znacznik w taktach zegara głównego. Licznik `cpu_irq_with_i`
+obejmuje takty aktywnego IRQ przy ustawionej fladze I. Sam test ramki
+nie wykrywa pominiętej decyzji CPU o przyjęciu przerwania.
+
+| Próba | Takty zegara głównego | Takty z IRQ | Wejścia IRQ | Okresy FASTPLAY |
+|---|---:|---:|---:|---:|
+| Mental_Age_Demo, oba podutwory w trybie standard | 570 229 109 | 460 046 | 23 056 | 16 032 |
+| 21 podutworów D z IRQ w pierwszych 32 okresach | 5 719 796 805 | 986 652 487 | 23 267 161 | 160 813 |
+
+W Mental_Age_Demo wyłącznie podutwór 0 korzystał z IRQ. W grupie D
+20 podutworów weszło do procedury. W Saturday_Demo powtórny pomiar
+wykazał ustawioną flagę I przez wszystkie 12 732 629 taktów z IRQ.
+W obu grupach bez rozbieżności ramek stosu, linii IRQ i bitów timerów
+IRQST względem oczekiwań, bez pominiętych terminów ani niedokończonych
+wywołań. Aktywne bramki były zgodne z C012294 w obu podutworach B
+i dziewięciu D. Trzy D korzystały z volume-only, dziewięć z CONSOL.
+
+Regresja z SP=0 sprawdza zapis pod $0100, $01FF i $01FE oraz wejście
+w takcie 14 po STA i NOP. W kontrolnej kopii CPU wymuszenie bitu B
+w zapisywanym statusie IRQ dało `entry=diff` przy `irq=match`.
+Filtr raportu uwzględnia aktywność po dowolnej stronie porównania
+i sprawdza SHA-256 wybranych plików. Punktem wyjścia jest raport
+irq-ds.jsonl z próby 32 okresów opisanej wyżej.
+
+```sh
+python3 tests/probe_atari8_sap_gate_corpus.py build/sap-fuzz-corpus build/sap-gates build/irq-d-full.jsonl --types D --all-songs --irq-active-from build/irq-ds.jsonl --declared-max-ms 475000 --workers 12
+for song in 0 1; do
+  build/sap-gates build/sap-fuzz-corpus/Mental_Age_Demo.sap declared standard "$song"
+done
+```
+
+Osobno dla tych 21 podutworów D przy 48 kHz sonda service-stream
+porównała wszystkie 154 803 072 ramki PCM odtwarzania ciągłego
+i buforowanego do TIME. Przewijanie wstecz dało zgodność w 297 punktach
+(do 32 ostatnich na podutwór). W 294 punktach sprawdzono 65 537 ramek,
+w trzech pozostałych cały krótszy odcinek do EOF. Test obejmował reset
+i ponowny odczyt. Dotyczy zgodności ścieżek natywnych Sauti.

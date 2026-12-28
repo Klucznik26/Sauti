@@ -7,7 +7,8 @@ import subprocess
 import sys
 import tempfile
 
-from probe_atari8_sap_gate_corpus import classify, classify_irq, classify_timing, duration_ms, tasks
+from probe_atari8_sap_gate_corpus import (classify, classify_entry, classify_irq, classify_timing,
+                                         duration_ms, irq_selection, tasks)
 from check_atari8_sap_short_time import fixture, long_irq_fixture, segment
 
 
@@ -44,6 +45,8 @@ def main(probe):
                 expected = (6 if clock is None else 8) if enable and not stereo else 0
                 assert chips[0]['ref_irq_asserted'] == chips[0]['cpu_irq_asserted'] == expected
                 assert classify_irq(chips) == ('match' if expected else 'inactive')
+                assert classify_entry(chips) == 'inactive'  # SEI masks even an active line
+                assert chips[0]['cpu_irq_with_i'] == expected
                 assert chips[0]['active'] > 1000, chips
                 for index, chip in enumerate(chips):
                     selected = bool(enable) and index == int(stereo)
@@ -52,6 +55,33 @@ def main(probe):
                     assert chip['serout_writes'] == (2 if selected and clock is not None else 0)
                     assert chip['irq_mask_delta_clocks'] == (6 if clock is None else 8) * selected, chip
                     assert bool(chip['first_irq_mask_delta']) == selected
+        # TXS with X=0 forces IRQ pushes through $0100, $01ff, $01fe.
+        # The IRQEN write takes effect on the last STA cycle. NOP must
+        # complete before entry, then the handler clears IRQEN and returns.
+        path.write_bytes(b'SAP\r\nTYPE D\r\nINIT 2000\r\n\xff\xff'
+                         + segment(0x2000, bytes.fromhex('a2 00 9a 58 a9 08 8d 0e d2 ea 4c 0a 20'))
+                         + segment(0xfffe, b'\x00\x22')
+                         + segment(0x2200, bytes.fromhex('a9 00 8d 0e d2 40')))
+        result = subprocess.run([probe, path, '1', 'standard', '0'],
+                                stdout=subprocess.PIPE, text=True)
+        wrapped = [json.loads(result.stdout)]
+        assert classify_irq(wrapped) == classify_entry(wrapped) == 'match'
+        assert wrapped[0]['irq_entries'] == 1 and wrapped[0]['first_irq_entry'] == 14
+        assert 0 < wrapped[0]['cpu_irq_with_i'] < wrapped[0]['cpu_irq_asserted']
+        assert classify_entry([dict(wrapped[0], irq_entry_bad=1)]) == 'diff'
+        assert classify_entry([{}]) == 'unverified'
+        # Include reference-only IRQ activity even if a later retry is quiet.
+        row = next(tasks(Path(work), True, 'D'))
+        previous = Path(work) / 'previous.jsonl'
+        previous.write_text(json.dumps(dict(row, attempts=[
+            dict(chips=[dict(ref_irq_asserted=1, cpu_irq_asserted=0)]), dict(chips=chips)])))
+        assert list(irq_selection([row, dict(row, song=1)], previous)) == [row]
+        try:
+            list(irq_selection([dict(row, sha256='changed')], previous))
+        except ValueError as exc:
+            assert 'changed SAP input' in str(exc)
+        else:
+            raise AssertionError('stale IRQ report accepted')
         # CONSOL alone must produce PCM without changing either verdict.
         code = bytes.fromhex('78 a9 08 8d 1f d0 a9 00 8d 1f d0 4c 01 20')
         path.write_bytes(b'SAP\r\nTYPE D\r\nINIT 2000\r\n\xff\xff'
@@ -69,6 +99,8 @@ def main(probe):
         slow = [json.loads(result.stdout)]
         assert classify(result.returncode, slow) == 'volume_only'
         assert classify_irq(slow) == 'match'
+        assert classify_entry(slow) == 'match' and slow[0]['irq_entries'] == 1
+        assert slow[0]['first_irq_entry'] == 6135567
         assert slow[0]['ref_irq_asserted'] == 14
         assert slow[0]['checks'] - slow[0]['origin'] == 9352595
         assert slow[0]['missed'] == slow[0]['late'] == 1

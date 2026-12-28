@@ -61,6 +61,25 @@ def tasks(root, all_songs, types='BC', nonstandard=False, declared_max_ms=None):
                        fastplay=period, clock=1789773 if ntsc else 1773447)
 
 
+def irq_selection(rows, report):
+    """Replay songs with either reference or native IRQ activity, including differences."""
+    selected = {}
+    with report.open() as stream:
+        for line in stream:
+            prior = json.loads(line)
+            for attempt in prior['attempts']:
+                chips = attempt['chips']
+                if chips and (chips[0]['ref_irq_asserted'] or chips[0]['cpu_irq_asserted']):
+                    selected[prior['file'], prior['song']] = prior['sha256']
+                    break
+    for row in rows:
+        key = row['file'], row['song']
+        if key in selected:
+            if row['sha256'] != selected[key]:
+                raise ValueError(f'changed SAP input for {key}')
+            yield row
+
+
 def classify(code, chips):
     if code not in (0, 1, 2) or len(chips) not in (1, 2):
         return 'error'
@@ -98,6 +117,18 @@ def classify_irq(chips):
     return 'match' if base['ref_irq_asserted'] else 'inactive'
 
 
+def classify_entry(chips):
+    """Report CPU frame checks independently of line activity and audio."""
+    if not chips:
+        return 'error'
+    c = chips[0]
+    if 'irq_entries' not in c or 'irq_entry_bad' not in c:
+        return 'unverified'
+    if c['irq_entry_bad']:
+        return 'diff'
+    return 'match' if c['irq_entries'] else 'inactive'
+
+
 def classify_timing(row, intervals, chips):
     """Use header timing and measured clocks independent of decoder fields."""
     if not chips or 'grid_bad' not in chips[0]:
@@ -130,6 +161,8 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--types', default='BC', help='subset of BCDS (default BC)')
     parser.add_argument('--all-songs', action='store_true')
+    parser.add_argument('--irq-active-from', type=Path,
+                        help='restrict selected songs to those with IRQ activity in a previous JSONL report')
     parser.add_argument('--intervals', type=int)
     parser.add_argument('--declared-max-ms', type=int,
                         help='run to EOF for positive TIME entries up to this duration')
@@ -174,13 +207,18 @@ def main():
         if args.declared_max_ms:
             intervals = chips[0]['intervals'] if chips and chips[0].get('declared_eof') else None
         timing = classify_timing(row, intervals, chips) if intervals is not None else 'unverified'
-        return dict(**row, intervals=intervals, timing=timing, probe=identity, attempts=attempts, status=status, irq=irq)
+        return dict(**row, intervals=intervals, timing=timing, probe=identity, attempts=attempts, status=status, irq=irq,
+                    entry=classify_entry(chips) if status != 'error' else 'error')
 
     counts = Counter()
+    rows = tasks(args.archive, args.all_songs, args.types, args.nonstandard_fastplay, args.declared_max_ms)
+    if args.irq_active_from:
+        rows = irq_selection(rows, args.irq_active_from)
     with args.output.open('x') as out, ThreadPoolExecutor(args.workers) as pool:
-        for row in pool.map(run, tasks(args.archive, args.all_songs, args.types, args.nonstandard_fastplay, args.declared_max_ms)):
+        for row in pool.map(run, rows):
             print(json.dumps(row), file=out, flush=True)
             counts[row['type'], row['status']] += 1
+            counts[row['type'], 'entry_' + row['entry']] += 1
             counts[row['type'], 'irq_' + row['irq']] += 1
             counts[row['type'], 'timing_' + row['timing']] += 1
     if not counts:

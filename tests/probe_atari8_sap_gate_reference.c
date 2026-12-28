@@ -31,6 +31,30 @@ static void capture(void *context,const int16_t pcm[2])
     if(pcm[0]||pcm[1])++nonzero;
 }
 static Atari8Machine *machine;
+/* The SAP machine has no external NMI source. Check the IRQ frame
+ * immediately after vector fetch, before a service can reuse the stack. */
+static uint64_t irq_entries, irq_entry_bad, first_irq_entry, irq_with_i;
+unsigned __real_atari8_cpu_step(Atari8Cpu *);
+unsigned __wrap_atari8_cpu_step(Atari8Cpu *cpu)
+{
+    if(!cpu->irq_accepted||cpu->nmi_pending)return __real_atari8_cpu_step(cpu);
+    if(!machine||cpu!=&machine->cpu)exit(2);
+    uint8_t sp=cpu->sp, p=cpu->p;
+    uint16_t pc=cpu->pc;
+    const uint8_t *ram=machine->ram;
+    uint16_t vector=(uint16_t)(ram[0xfffe]|((unsigned)ram[0xffff]<<8));
+    uint64_t start=cpu->cycles;
+    if(!irq_entries)first_irq_entry=machine->master_cycles;
+    ++irq_entries;
+    unsigned elapsed=__real_atari8_cpu_step(cpu);
+    const uint8_t *stack=ram+0x100;
+    if(elapsed!=7||cpu->cycles-start!=7||cpu->pc!=vector||
+       cpu->sp!=(uint8_t)(sp-3)||cpu->p!=(p|ATARI8_CPU_I)||
+       stack[sp]!=(pc>>8)||stack[(uint8_t)(sp-1)]!=(uint8_t)pc||
+       stack[(uint8_t)(sp-2)]!=((p&~ATARI8_CPU_B)|ATARI8_CPU_U))
+        ++irq_entry_bad;
+    return elapsed;
+}
 static uint64_t soft_cycle, soft_checks, soft_increments, soft_bad;
 static uint8_t expected_count, expected_tick;
 
@@ -97,6 +121,7 @@ uint16_t __wrap_atari8_pcm_pokey_dac(const Atari8Pokey *p)
         bool irq=ad_pokey_irq_asserted(&c->ref);
         c->ref_high+=irq;
         c->cpu_high+=machine->cpu.irq_line;
+        if(machine->cpu.irq_line&&(machine->cpu.p&ATARI8_CPU_I))++irq_with_i;
         if(irq!=machine->cpu.irq_line){
             if(!c->cpu_delta)c->first_cpu_delta=c->checks;
             ++c->cpu_delta;
@@ -216,6 +241,9 @@ int main(int argc,char **argv)
                c->timer_status_delta,c->first_timer_delta);
         if(!i)printf(",\"consol_edges\":%" PRIu64 ",\"pcm_frames\":%" PRIu64
                      ",\"pcm_nonzero\":%" PRIu64,machine->sap_consol_edges-edges,frames,nonzero);
+        if(!i)printf(",\"cpu_irq_with_i\":%" PRIu64,irq_with_i);
+        if(!i)printf(",\"irq_entries\":%" PRIu64 ",\"irq_entry_bad\":%" PRIu64
+                     ",\"first_irq_entry\":%" PRIu64,irq_entries,irq_entry_bad,first_irq_entry);
         if(!i&&sap.info.type=='S')
             printf(",\"softsynth_checks\":%" PRIu64 ",\"softsynth_increments\":%" PRIu64
                    ",\"softsynth_bad\":%" PRIu64,soft_checks,soft_increments,
