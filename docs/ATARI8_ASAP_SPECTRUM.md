@@ -481,3 +481,42 @@ python3 tests/probe_atari8_sap_irq_timing.py --source "$ASAP_SRC" --song 0 Menta
 python3 tests/probe_atari8_sap_irq_timing.py --source "$ASAP_SRC" --song 0 --frames 11424 --mask 0 --mask 7 Mental_Age_Demo.sap
 python3 tests/probe_atari8_sap_irq_timing.py --source "$ASAP_SRC" --song 1 --frames 4608 --mask 0 --mask 7 Mental_Age_Demo.sap
 ```
+
+### Wywołanie PLAYER i IRQ podczas JSR
+
+W trybie SAP B `frame-restart` host wykonuje teraz JSR pod adresem
+$D200 przez magistralę emulowanego CPU. Instrukcja jest widoczna
+wyłącznie przy pobieraniu wywołania hosta. Nie nadpisuje RAM i nie
+zmienia zwykłych zapisów POKEY. Adres powrotu po RTS pozostaje $D203.
+Tryb standardowy zachowuje dotychczasowe wywołanie hosta.
+
+Wcześniej host wpisywał adres na stos i czekał sześć taktów. Tym samym
+zgłoszenie w ostatnim takcie JSR mogło wyprzedzić pierwszą instrukcję
+PLAYER. Test `test_restart_call_irq` ustawia szybki połączony timer 4
+i zapisuje w procedurze przerwania głębokość stosu oraz przerwany PC.
+W 32 wariantach PAL i NTSC obejmuje zbocza od taktu 0 do 7, z jednym
+postojem odświeżania ANTIC i bez niego.
+
+| Zgłoszenie IRQ | Przerwany PC w teście | Bajty zajęte na stosie |
+|---|---|---:|
+| Przyjęte przed JSR | $D200 | 3 |
+| Do próbkowania w piątym cyklu CPU JSR włącznie | $2100 | 5 |
+| Po próbkowaniu, po wykonaniu INC przez PLAYER | $2102 | 5 |
+
+Przy postoju ANTIC piąty cykl CPU wypada w szóstym takcie zegara
+głównego. Podczas testów na 11-sekundowych odcinkach przy 48 kHz
+`Mental_Age_Demo` i `Decision_in_the_Desert` w trybie restartu oraz
+`Microx` w SAP D zachowały zgodność bezpośredniego i buforowanego PCM
+oraz przewijania. W pierwszych 500 klatkach utworu 0 `Mental_Age_Demo`
+wynik natywnego restartu pozostał na poziomie 448/500 na granicach wideo.
+
+Osobną różnicę w masce 7 widać przed klatką 654. Pod koniec interwału
+653 pełna klatka ASAP uwzględnia zapis AUDF4 w takcie 35571. Wariant
+diagnostyczny przerywa już procedurę i pomija ten zapis. W następnym
+interwale ślad ASAP zawiera dwa potwierdzenia IRQ, a wariant diagnostyczny
+trzy. Zmiana JSR nie usuwa tej różnicy w planowaniu końca interwału.
+
+W porównaniu z rewizją `0b5f6b49` wymuszony `frame-restart` wykonał
+po 64 interwały dla domyślnego utworu każdego z 3655 plików SAP B
+bez nowych błędów. Próba porównywała status wykonania, bez oceny
+równoważności PCM całego zbioru.

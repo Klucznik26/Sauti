@@ -327,6 +327,58 @@ static void test_legacy_vbi_chain(void)
     s.machine.ram[0x224]=1;
     CHECK(atari8_sapb_interval(&s)==ATARI8_SAPB_RUNTIME && !s.machine.sap_vbi_returns);
 }
+/* A joined timer 4 fires during the host JSR. The IRQ handler records
+ * whether the first PLAYER instruction (INC $82) already ran. */
+static void test_restart_call_irq(void)
+{
+    uint8_t data[512];
+    const uint8_t player[]={0xe6,0x82,0x60};
+    const uint8_t handler[]={
+        0xa9,0,0x8d,0x0e,0xd2,           /* acknowledge */
+        0xba,0x86,0x84,                   /* save IRQ stack depth */
+        0xbd,2,1,0x85,0x85,               /* interrupted PC, low */
+        0xbd,3,1,0x85,0x86,               /* interrupted PC, high */
+        0xa5,0x82,0x85,0x83,0xe6,0x81,0x40};
+    const uint8_t vector[]={0,0x22};
+    Atari8Sapb s;
+    for (int ntsc=0;ntsc<=1;++ntsc) for (unsigned stall=0;stall<=1;++stall)
+    for (unsigned edge=0;edge<=7;++edge) {
+        /* Open at horizontal cycle 9. Start JSR at 73 or at 22, where
+         * refresh at 25 delays its stack writes and IRQ poll by one. */
+        unsigned lead=stall?13u:64u;
+        size_t n=fixture(data,ntsc,ntsc);
+        CHECK(atari8_sapb_open_mode(&s,data,n,0,8000,NULL,NULL,true)==ATARI8_SAPB_OK);
+        Atari8Machine *m=&s.machine;
+        CHECK(atari8_machine_load(m,0x2100,player,sizeof(player)));
+        CHECK(atari8_machine_load(m,0x2200,handler,sizeof(handler)));
+        CHECK(atari8_machine_load(m,0xfffe,vector,sizeof(vector)));
+        Atari8Pokey *p=&m->core.pokey[0];
+        CHECK(atari8_pokey_write(p,8,0x28));
+        CHECK(atari8_pokey_write(p,4,(uint8_t)(lead+edge-11)));
+        CHECK(atari8_pokey_write(p,6,0));
+        CHECK(atari8_pokey_write(p,9,0));
+        CHECK(atari8_pokey_write(p,14,4));
+        CHECK(atari8_machine_idle(m,lead)==ATARI8_MACHINE_OK);
+        s.next_deadline+=lead;
+        Atari8Pokey copy=*p;
+        for (unsigned t=0;t<=edge;++t) {
+            CHECK(atari8_pokey_irq(&copy)==(t==edge));
+            atari8_pokey_step(&copy,1);
+        }
+        uint8_t sp=m->cpu.sp;
+        uint64_t start=m->master_cycles;
+        CHECK(atari8_sapb_interval(&s)==ATARI8_SAPB_OK);
+        CHECK(m->ram[0x81]==1 && m->ram[0x82]==1);
+        CHECK(m->ram[0x83]==(edge>5u+stall));
+        CHECK(m->ram[0x84]==(uint8_t)(sp-(edge?5u:3u)));
+        unsigned interrupted=m->ram[0x85]+256u*m->ram[0x86];
+        CHECK(interrupted==(!edge?0xd200u:edge>5u+stall?0x2102u:0x2100u));
+        CHECK(!m->sap_service_fetch && m->ram[0xd200]==0);
+        CHECK(m->cpu.sp==sp && m->cpu.pc==0xd203u);
+        CHECK(m->master_cycles==start+s.info.interval);
+    }
+}
+
 static void test_frame_restart(void)
 {
     uint8_t data[512];
@@ -1364,7 +1416,7 @@ int main(void)
     test_declared_eof();
     test_text_metadata();
     test_time_metadata();
-    test_play(false); test_play(true); test_bad(); test_host_antic(); test_shadow_load(); test_overlong_player(); test_idle_timer_irq(); test_timer4_return_edge(); test_refresh(); test_legacy_vbi_chain(); test_frame_restart(); test_sapc(); test_sapd(); test_saps();
+    test_play(false); test_play(true); test_bad(); test_host_antic(); test_shadow_load(); test_overlong_player(); test_idle_timer_irq(); test_timer4_return_edge(); test_refresh(); test_legacy_vbi_chain(); test_restart_call_irq(); test_frame_restart(); test_sapc(); test_sapd(); test_saps();
     puts("PASS: experimental Atari8 SAP-B/C/D/S");
     return 0;
 }

@@ -372,18 +372,20 @@ static Atari8SapbResult restart_interval(Atari8Sapb *s)
 {
     Atari8Machine *m=&s->machine;
     uint8_t sp=m->cpu.sp;
-    m->ram[0x100u | m->cpu.sp--]=0xd2;
-    m->ram[0x100u | m->cpu.sp--]=0x02;
-    m->cpu.pc=s->info.player;
+    m->sap_service_player=s->info.player;
+    m->cpu.pc=0xd200u;
     m->trace_next=m->trace_count=m->before_zero_count=0;
     m->entered_zero=false;
     s->next_deadline+=s->info.interval;
-    if (atari8_machine_idle(m,6)!=ATARI8_MACHINE_OK)
-        return s->status=ATARI8_SAPB_RUNTIME;
-    m->cpu.cycles+=6;
-    bool returned=false;
+    bool returned=false,calling=true;
     while (m->master_cycles<s->next_deadline) {
-        if (atari8_machine_step(m)!=ATARI8_MACHINE_OK)
+        /* Execute JSR on the CPU bus so refresh and the penultimate
+         * IRQ poll apply. An IRQ accepted before JSR returns to $D200. */
+        m->sap_service_fetch=calling && m->cpu.pc==0xd200u && m->cpu.sp==sp;
+        Atari8MachineResult result=atari8_machine_step(m);
+        if (m->sap_service_fetch && m->cpu.sp==(uint8_t)(sp-2u)) calling=false;
+        m->sap_service_fetch=false;
+        if (result!=ATARI8_MACHINE_OK)
             return s->status=ATARI8_SAPB_RUNTIME;
         if (m->cpu.pc==0xd203u && m->cpu.sp==sp) {
             returned=true;

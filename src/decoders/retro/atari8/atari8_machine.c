@@ -117,6 +117,14 @@ static uint8_t service_byte(const Atari8Machine *m,uint16_t a)
         0x68,0xa8,0x68,0xaa,0x68,0x40};
     if (!m->sap_service_fetch || a<0xd200u || a>0xd20eu) return m->ram[a];
     unsigned offset=a-0xd200u;
+    /* SAP B uses a bare JSR at the same host entry as the SAP D
+     * register-saving trampoline. Only instruction fetches see it. */
+    if (!m->sap_continuous) {
+        if (offset==0u) return 0x20;
+        if (offset==1u) return (uint8_t)m->sap_service_player;
+        if (offset==2u) return (uint8_t)(m->sap_service_player>>8);
+        return m->ram[a];
+    }
     return offset==7u ? (uint8_t)m->sap_service_player :
         offset==8u ? (uint8_t)(m->sap_service_player>>8) : code[offset];
 }
