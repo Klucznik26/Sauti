@@ -42,7 +42,7 @@ void atari8_sapb_stream_close(Atari8SapbStream *s);
 /* Read up to capacity frames. If less than requested, return EOF or an
  * error with *produced set to the valid prefix. A full read returns OK;
  * the next read reports a pending terminal condition after draining.
- * Allocation failure is RUNTIME. A zero-capacity read is a no-op. */
+ * Buffer allocation failure returns NO_MEMORY. A zero-capacity read is a no-op. */
 Atari8SapbResult atari8_sapb_stream_read(Atari8SapbStream *s,
     int16_t (*out)[2], size_t capacity, size_t *produced);
 uint64_t atari8_sapb_stream_tell(const Atari8SapbStream *s);

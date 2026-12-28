@@ -12,7 +12,8 @@
 #define CHECKPOINT_COUNT 32u
 #define CHECKPOINT_MAX_UNREAD 65536u
 
-typedef struct {
+typedef struct StreamState {
+    struct StreamState *candidate; /* owned only during one producer call */
     Atari8SapAllocator allocator;
     Atari8Sapb decoder;
     int16_t (*buffer)[2];
@@ -35,6 +36,8 @@ struct Atari8SapbStream {
     uint64_t last_seek_replayed, max_interval_frames;
 };
 
+static void free_state(StreamState *s);
+
 static void capture(void *context, const int16_t frame[2])
 {
     StreamState *s=context;
@@ -47,6 +50,13 @@ static void capture(void *context, const int16_t frame[2])
             return;
         }
         void *p=s->allocator.realloc(s->allocator.user,s->buffer,cap*sizeof(*s->buffer));
+        if (!p && s->candidate) {
+            /* The speculative checkpoint must yield to required PCM.
+             * A failed realloc leaves the existing prefix intact. */
+            free_state(s->candidate);
+            s->candidate=NULL;
+            p=s->allocator.realloc(s->allocator.user,s->buffer,cap*sizeof(*s->buffer));
+        }
         if (!p) {
             s->buffer_failed=s->buffer_oom=true;
             return;
@@ -78,6 +88,7 @@ static Atari8SapbResult clone_state(const StreamState *src, StreamState **out)
     StreamState *s=src->allocator.alloc(src->allocator.user,sizeof(*s));
     if (!s) return ATARI8_SAPB_NO_MEMORY;
     *s=*src;
+    s->candidate=NULL;
     s->buffer=NULL;
     s->capacity=s->begin=s->end=0;
     s->decoder.machine.cpu.bus=&s->decoder.machine;
@@ -258,7 +269,6 @@ static Atari8SapbResult consume(Atari8SapbStream *owner,StreamState *s,
             /* Keep a candidate only while the producer can overshoot
              * the next checkpoint by more than the unread audio cap.
              * Never evict a good snapshot on a prediction or a fault. */
-            StreamState *candidate=NULL;
             size_t slot=0;
             uint64_t gap=spacing-s->position%spacing;
             if (s->position && owner->max_interval_frames>gap+CHECKPOINT_MAX_UNREAD &&
@@ -267,10 +277,12 @@ static Atari8SapbResult consume(Atari8SapbStream *owner,StreamState *s,
                 slot=(size_t)((target/spacing-1u)%CHECKPOINT_COUNT);
                 const StreamState *old=owner->checkpoints[slot];
                 if (!old || old->position<s->position || old->position>target)
-                    (void)clone_state(s,&candidate);
+                    (void)clone_state(s,&s->candidate);
             }
             s->begin=s->end=0;
             s->terminal=atari8_sapb_interval(&s->decoder);
+            StreamState *candidate=s->candidate;
+            s->candidate=NULL;
             if (candidate) {
                 if (!s->buffer_failed && s->end>gap+CHECKPOINT_MAX_UNREAD &&
                     (s->terminal==ATARI8_SAPB_OK || s->terminal==ATARI8_SAPB_EOF)) {

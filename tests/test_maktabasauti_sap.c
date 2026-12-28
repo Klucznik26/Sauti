@@ -132,6 +132,57 @@ static void allocation_seek_failure(void)
         maktabasauti_sap_desc.close(state); maktabasauti_sap_desc.close(reference); CHECK(h.allocs==h.frees);
     }
 }
+typedef struct { Host host; unsigned max_live, refused; } PressureHost;
+static void *MAKTABASAUTI_CALL pressure_realloc(void *user,void *ptr,size_t bytes)
+{
+    PressureHost *p=user;
+    if (p->max_live && p->host.allocs-p->host.frees>p->max_live) {
+        ++p->refused;
+        return NULL;
+    }
+    return realloc_host(user,ptr,bytes);
+}
+/* At 48 kHz, twelve short calls end at frame 444314. The thirteenth
+ * needs three periods and grows the PCM buffer while a fallback state
+ * for the ten-second checkpoint is live. */
+static void checkpoint_pressure(void)
+{
+    static const char header[]="SAP\r\nTYPE B\r\nINIT 2000\r\nPLAYER 2100\r\nFASTPLAY 12000\r\nTIME 00:12.000\r\n";
+    static const uint8_t init[]={0xff,0xff,0,0x20,0,0x20,0x60};
+    static const uint8_t player[]={
+        0xe6,0x80,0xa5,0x80,0xc9,13,0xf0,1,0x60,
+        0xa9,0xaf,0x8d,1,0xd2,
+        0xa9,8,0x85,0x82,0xa2,0,0xa0,0,0x88,0xd0,0xfd,0xca,0xd0,0xf8,0xc6,0x82,0xd0,0xf2,0x60
+    };
+    uint8_t data[256];
+    size_t size=sizeof(header)-1;
+    memcpy(data,header,size); memcpy(data+size,init,sizeof init);size+=sizeof init;
+    data[size++]=0;data[size++]=0x21;data[size++]=sizeof(player)-1;data[size++]=0x21;
+    memcpy(data+size,player,sizeof player);size+=sizeof player;
+    PressureHost pressure={0};Host *h=&pressure.host;h->data=data;h->size=size;
+    maktabasauti_host_t host={0};maktabasauti_stream_info_t info;void *state=NULL;
+    host.struct_size=sizeof(host);host.user=&pressure;host.alloc=alloc_host;host.realloc=pressure_realloc;
+    host.free=free_host;host.map=map_host;
+    CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
+    size_t got;
+    uint64_t actual;
+    CHECK(maktabasauti_sap_desc.seek(state,444314,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK&&actual==444314);
+    static int16_t pcm[70000],expected[70000];
+    pressure.max_live=h->allocs-h->frees;
+    /* Private seek replay needs another state even after the speculative
+     * copy is released. Neither failure may advance the live stream. */
+    actual=77;
+    CHECK(maktabasauti_sap_desc.seek(state,514314,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_E_NO_MEMORY);
+    CHECK(actual==77&&pressure.refused==2&&h->allocs-h->frees==pressure.max_live);
+    /* Normal playback can now grow the buffer once the copy is freed. */
+    CHECK(maktabasauti_sap_desc.read(state,pcm,70000,&got)==MAKTABASAUTI_OK&&got==70000);
+    CHECK(pressure.refused==3);
+    pressure.max_live=0;
+    CHECK(maktabasauti_sap_desc.seek(state,444314,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_sap_desc.read(state,expected,70000,&got)==MAKTABASAUTI_OK&&got==70000);
+    CHECK(!memcmp(pcm,expected,sizeof pcm));
+    maktabasauti_sap_desc.close(state);CHECK(h->allocs==h->frees);
+}
 static void allocation_read_failure(bool stereo)
 {
     uint8_t data[512]; Host h={0}; maktabasauti_host_t host={0}; maktabasauti_stream_info_t info; void *state=NULL;
@@ -872,7 +923,7 @@ int main(int argc,char **argv)
     default_registry();
 #endif
     for (unsigned r=0;r<2u;++r) for (unsigned s=0;s<2u;++s) { direct(r!=0,s!=0);for(unsigned mode=0;mode<3;++mode)host_api(r!=0,s!=0,mode); }
-    allocation_failures(false); allocation_failures(true); allocation_seek_failure(); option_validation(false); option_validation(true); additional_types();
+    allocation_failures(false); allocation_failures(true); allocation_seek_failure(); checkpoint_pressure(); option_validation(false); option_validation(true); additional_types();
     for (unsigned r=0;r<2;++r) for (unsigned st=0;st<2;++st) seek_limit_test(r!=0,st!=0);
     for (unsigned r=0;r<2;++r) for (unsigned st=0;st<2;++st) seek_host_recovery(r!=0,st!=0);
     for (unsigned st=0;st<2;++st) for (unsigned r=0;r<2;++r) fault_reset_test(st!=0,r!=0);

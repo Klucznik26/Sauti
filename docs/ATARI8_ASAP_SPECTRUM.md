@@ -1316,3 +1316,20 @@ PCM przez 1 036 800 ramek. Dwa wywołania PLAYER pominęły łącznie
 trzy terminy. Testy obejmują przewijanie, reset i EOF. Przypadek jest
 w check_atari8_sap_irq_mask.py oraz check_atari8_sap_short_time.py
 z opcją --checkpoint.
+
+### Priorytet bufora PCM przed tymczasową migawką
+
+Jeśli powiększenie bufora PCM nie powiedzie się przy istniejącej
+tymczasowej kopii stanu sprzed interwału, dekoder zwalnia tę kopię
+i jeden raz ponawia alokację. Zachowuje już wygenerowany początek
+bloku i wcześniej zapisane punkty kontrolne. Ponowna odmowa zwraca
+NO_MEMORY po wyczerpaniu dostępnego prefiksu.
+
+Test checkpoint_pressure w test_maktabasauti_sap.c ogranicza liczbę
+jednoczesnych alokacji podczas długiego PLAYER (SAP B, FASTPLAY 12000,
+48 kHz). Próba skoku z ramki 444 314 do 514 314 kończy się dwoma
+odmowami przydziału i pozostawia pozycję adaptera oraz parametr actual
+bez zmian. Odczyt od starej pozycji po zwolnieniu tymczasowej migawki
+daje 70 000 ramek identycznych z odczytem bez ograniczenia. Bilans
+alokacji po zamknięciu wynosi zero. Test dotyczy bezpośrednio adaptera.
+Wspólny dekoder SDK zapamiętuje błąd pamięci do udanego skoku lub resetu.
