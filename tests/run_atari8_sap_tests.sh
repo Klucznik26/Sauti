@@ -133,6 +133,10 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
     if [ "${SAP_B_IRQ_FROM_RESET:-0}" = 1 ]; then
         irq_flags="-DSAP_B_IRQ_FROM_RESET -Wl,--wrap=atari8_machine_init,--wrap=atari8_cpu_set_irq,--wrap=atari8_cpu_step"
         irq_checks=--b-reset
+        "$CC" $flags -std=c11 -Wl,--wrap=atari8_machine_init,--wrap=atari8_pcm_pokey_dac \
+            -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_sap_gate_reference.c \
+            "$RMT_POKEY_REFERENCE_DIR/c012294.c" $common -lm -o "$out/gate-reference"
+        "$PYTHON" tests/check_atari8_sap_two_tone.py "$out/gate-reference"
     fi
     "$CC" $flags -std=c11 $irq_flags -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_sap_irq_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" $common -lm -o "$out/irq-reference"

@@ -12,6 +12,44 @@ static void sync_irq(Atari8Machine *m)
     atari8_cpu_set_irq(&m->cpu, atari8_core_irq(&m->core));
 }
 
+/* SAP force-break with a fast independent timer 1 and slow timer 2.
+ * The generic two-tone model reloads timer 1 at the timer 2 pulse.
+ * On this route the resync load lands two clocks later. An output
+ * already due on the very next clock survives the resync. */
+static void sap_twotone_step(Atari8Machine *m,unsigned chip)
+{
+    Atari8Pokey *p=&m->core.pokey[chip];
+    unsigned edge=m->sap_break_edge[chip];
+    m->sap_break_edge[chip]=0;
+    if ((p->skctl&0x8bu)!=0x8bu || (p->audctl&0x50u)!=0x40u ||
+        p->experimental_slow_irq) {
+        atari8_pokey_step(p,1);
+        return;
+    }
+    /* An independent slow timer arms a four-clock reload mask on
+     * delivery. Sample it on the next clock, after any SKCTL write.
+     * This also detects consecutive periods with AUDF2=0. */
+    bool resync=(!edge && p->mux_block[1]==4u) || edge==2u;
+    resync=resync && !p->stimer_delay;
+    /* The serial data latch still reads idle-high on the SKCTL write.
+     * A timer 1 pulse already committed for this clock also resyncs. */
+    if (edge==1u && p->counter[0]==1u) m->sap_break_edge[chip]=2u;
+    /* Run the normal timer pipelines without the immediate two-tone
+     * reload. This preserves the committed fast edge and the usual
+     * AUDF capture on the independent slow channels. */
+    uint8_t skctl=p->skctl;
+    p->skctl&=(uint8_t)~8u;
+    atari8_pokey_step(p,1);
+    p->skctl=skctl;
+    if (resync) {
+        /* Sample AUDF one clock before reload. Include the remaining
+         * clock in the fast countdown. The slow divider cannot tick yet. */
+        p->counter[0]=(uint32_t)p->audf[0]+5u;
+        p->counter[1]=(uint32_t)p->audf[1]+1u;
+        p->fast_reload_valid[0]=false;
+    }
+}
+
 static void tick(Atari8Machine *m)
 {
     int16_t frame[2]={0,0};
@@ -59,7 +97,11 @@ static void tick(Atari8Machine *m)
     ready = atari8_pcm_feed(&m->pcm, levels, frame);
     }
     }
-    atari8_core_step(&m->core, 1);
+    if (m->sap_host_scheduled && ((m->core.pokey[0].skctl&8u) ||
+        (m->core.stereo && (m->core.pokey[1].skctl&8u)))) {
+        sap_twotone_step(m,0);
+        if (m->core.stereo) sap_twotone_step(m,1);
+    } else atari8_core_step(&m->core, 1);
     ++m->master_cycles;
     /* VBI status is readable at scanline 248, physical bus slot 7,
      * independently of NMIEN (Hardware Reference 1.2/4.8). The tick
@@ -315,6 +357,11 @@ static void bus_write(void *context, uint16_t a, uint8_t value)
         if (m->sap_continuous && (a & 15u)==14u && (value & 0xf8u)) {
             ++m->sap_non_timer_irq_requests;
             value &= 7u;
+        }
+        if (m->sap_host_scheduled && (a&15u)==15u) {
+            unsigned chip=m->core.stereo && (a&16u);
+            uint8_t old=m->core.pokey[chip].skctl;
+            m->sap_break_edge[chip]=(value&0x8bu)==0x8bu && !(old&0x80u);
         }
         /* SKCTL $23 selects a serial output clock with normal audio
          * clocks running. In the disconnected SIO profile it has the

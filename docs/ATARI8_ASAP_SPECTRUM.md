@@ -808,3 +808,52 @@ for mode in standard restart; do
   build/sap-gates Mental_Age_Demo.sap 4608 "$mode" 1
 done
 ```
+
+### SAP B/C — synchronizacja dwutonowa i przegląd zbioru
+
+W pierwszych 16 interwałach domyślnych utworów 5291 plików wykryto
+siedem rozbieżności aktywnych wyjść względem C012294. Wszystkie używają
+SKCTL $8B i niezależnego szybkiego timera 1 z wolnym timerem 2.
+Obsługa SAP B/C uwzględnia teraz dwa zegary propagacji przeładowania,
+zachowuje impuls timera 1 już w drodze i uwzględnia stan linii danych
+w chwili włączenia wymuszonego zera. Pozostałe kanały zachowują zwykły
+moment pobrania AUDF. Wcześniejsza próba z samym wydłużeniem okresu
+o dwa cykle przeszła krótkie okno, ale po 500 interwałach trzy pliki
+nadal miały rozbieżności. Nie zmieniono wspólnego modelu POKEY.
+
+Po poprawce każdy z siedmiu plików przeszedł 4040 interwałów NTSC
+FASTPLAY 262 w trybie standardowym, obejmujących całe TIME 01:07.40.
+Na żadnym zegarze nie stwierdzono rozbieżności generatorów ani sygnałów
+po filtrze. Dotyczy to Donkey_Kong_Country_Stick, EXO_Area2_Theme,
+EXO_Area3_Theme, EXO_Area4_Theme, EXO_Area5_Theme, EXO_Title
+i Super_Mario_World_Overworl. Dodatkowo po 528 000 ramek PCM na plik
+przy 48 kHz przeszło porównanie odtwarzania buforowanego, skoków i resetu
+z liniowym Sauti. To osobny pomiar 11 sekund bez porównania PCM z ASAP.
+
+| Typ | Pliki .sap | Podutwory | Aktywne zgodne przez 16 interwałów | Bez aktywnych generatorów w tym oknie |
+|---|---:|---:|---:|---:|
+| B | 3655 | 4907 | 4757 | 150 |
+| C | 1636 | 2250 | 2204 | 46 |
+
+Wyniki dotyczą lokalnego katalogu sap-fuzz-corpus, plików z rozszerzeniem
+.sap i nagłówkiem TYPE B lub C. Chromatics.sap, utwór 0, wymagał ponowienia
+w trybie restartu. Dla 196 nieaktywnych podutworów wydłużono okno do 256
+interwałów. Aktywność i zgodność potwierdzono dla kolejnych 173.
+W pozostałych 23 ślad zapisów PLAYER nie wykazał niezerowego volume-only.
+W 20 przypadkach potwierdzono następnie zgodność po 2048 interwałach
+(dla Vox_Regis 864, 768 i 864 odpowiednio dla utworów 1, 2 i 3).
+Greenmon, Hello i Ray mają dla utworu 1 TIME 00:00. Nie zaliczono ich
+jako potwierdzonego aktywnego audio. Łącznie 7154 z 7157 podutworów
+wykazały zgodność aktywnych wyjść w badanych oknach. Pozostałe części
+utworów oraz inne tryby SKCTL wymagają osobnej weryfikacji.
+
+Test syntetyczny obejmuje 512 kombinacji AUDF1 0..31, AUDF2 0/1/2/5,
+dzielników 28/114 i obecności STIMER. Wymaga sondy z poprzedniej sekcji
+zbudowanej ponownie po zmianach w maszynie. Skrypt zbiorczy zapisuje
+oddzielnie każdą próbę, sumy SHA-256 i wyniki dla obu układów. Podana
+liczba interwałów wyznacza pojedyncze okno dla każdego podutworu.
+
+```sh
+python3 tests/check_atari8_sap_two_tone.py build/sap-gates
+python3 tests/probe_atari8_sap_gate_corpus.py build/sap-fuzz-corpus build/sap-gates build/gates.jsonl --all-songs --workers 10 --intervals 16
+```

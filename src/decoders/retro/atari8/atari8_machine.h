@@ -63,6 +63,7 @@ typedef struct {
     uint64_t sap_covox_writes,sap_covox_edges;
     /* Set only by SAP host-scheduled playback before guest execution. */
     bool sap_host_scheduled;
+    uint8_t sap_break_edge[2]; /* force-break transition on disconnected SIO */
     bool nonlinear_mix; /* experimental, selected before output begins */
     /* Private execution-only preflight, never resume audio from this
      * state: PCM history is intentionally not calculated. */

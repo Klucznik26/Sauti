@@ -201,6 +201,33 @@ static void test_timer4_return_edge(void)
     }
 }
 
+static void test_fast_two_tone(void)
+{
+    /* Independent fast timer 1, slow timer 2. A committed timer 1
+     * pulse overlaps the SKCTL write. STIMER lands at clock 52. */
+    const char header[]="SAP\r\nTYPE B\r\nINIT 2000\r\nPLAYER 2024\r\n";
+    const uint8_t program[]={
+        0xff,0xff,0,0x20,0x24,0x20,
+        0xa9,0x40,0x8d,8,0xd2, 0xa9,0xaf,0x8d,1,0xd2,
+        0xa9,0xa6,0x8d,3,0xd2, 0xa9,3,0x8d,0,0xd2,
+        0xa9,1,0x8d,2,0xd2, 0xa9,0x8b,0x8d,15,0xd2,
+        0xa9,0,0x8d,9,0xd2, 0x60,0x60};
+    uint8_t data[sizeof(header)-1+sizeof(program)];
+    memcpy(data,header,sizeof(header)-1);
+    memcpy(data+sizeof(header)-1,program,sizeof(program));
+    Atari8Sapb s;
+    CHECK(atari8_sapb_open(&s,data,sizeof(data),0,48000,NULL,NULL)==ATARI8_SAPB_OK);
+    CHECK(s.machine.master_cycles==56);
+    /* Timer 2 fires at 109. Allow the two-clock resync plus AUDF1+4. */
+    const unsigned edges[]={59,66,73,80,87,94,101,108,118,125};
+    unsigned next=0;
+    for (unsigned clock=56;clock<=126;++clock) {
+        if (next<sizeof(edges)/sizeof(edges[0]) && clock==edges[next]) ++next;
+        CHECK(s.machine.core.pokey[0].output[0]==(next&1u));
+        CHECK(atari8_machine_idle(&s.machine,1)==ATARI8_MACHINE_OK);
+    }
+}
+
 static void test_prescaler_start(void)
 {
     /* No STIMER. A pure tone with AUDF=0 toggles at each slow pulse.
@@ -1451,7 +1478,7 @@ int main(void)
     test_declared_eof();
     test_text_metadata();
     test_time_metadata();
-    test_play(false); test_play(true); test_bad(); test_host_antic(); test_shadow_load(); test_overlong_player(); test_prescaler_start(); test_idle_timer_irq(false); test_idle_timer_irq(true); test_timer4_return_edge(); test_refresh(); test_legacy_vbi_chain(); test_restart_call_irq(); test_frame_restart(); test_sapc(); test_sapd(); test_saps();
+    test_play(false); test_play(true); test_bad(); test_host_antic(); test_shadow_load(); test_overlong_player(); test_fast_two_tone(); test_prescaler_start(); test_idle_timer_irq(false); test_idle_timer_irq(true); test_timer4_return_edge(); test_refresh(); test_legacy_vbi_chain(); test_restart_call_irq(); test_frame_restart(); test_sapc(); test_sapd(); test_saps();
     puts("PASS: experimental Atari8 SAP-B/C/D/S");
     return 0;
 }
