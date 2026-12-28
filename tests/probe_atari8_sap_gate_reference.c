@@ -133,8 +133,9 @@ int main(int argc,char **argv)
     bool restart=!strcmp(argv[3],"restart");
     if(!service&&!restart&&strcmp(argv[3],"standard"))return 2;
     char *end;
+    bool declared=!strcmp(argv[2],"declared");
     long intervals=strtol(argv[2],&end,10);
-    if(*end||intervals<1||intervals>100000)return 2;
+    if(!declared&&(*end||intervals<1||intervals>100000))return 2;
     long song=strtol(argv[4],&end,10);
     if(end==argv[4]||*end||song<0||song>255)return 2;
     static uint8_t data[8*1024*1024];
@@ -148,8 +149,16 @@ int main(int argc,char **argv)
     uint64_t origin=machine->master_cycles,edges=machine->sap_consol_edges;
     bool active=false;
     uint64_t late=0,max_late=0,grid_bad=0,pcm_clock_bad=0;
+    if(declared){
+        if(!atari8_sapb_enable_declared_eof(&sap)||!machine->output_limit||
+           machine->output_limit>48000ull*3600)return 2;
+        /* Bound execution even if the PCM clock stalls. */
+        intervals=(long)((machine->output_limit*machine->pcm.clock_hz+47999)/48000
+                         /sap.info.interval+2);
+    }
     for(long i=0;i<intervals;++i){
-        if(atari8_sapb_interval(&sap)!=ATARI8_SAPB_OK)return 2;
+        Atari8SapbResult result=atari8_sapb_interval(&sap);
+        if(result!=ATARI8_SAPB_OK&&!(declared&&result==ATARI8_SAPB_EOF))return 2;
         uint64_t elapsed=machine->master_cycles-origin;
         uint64_t due=((uint64_t)i+1+sap.missed_intervals)*sap.info.interval;
         if(sap.next_deadline!=origin+due||elapsed<due||elapsed-due>=sap.info.interval)
@@ -158,9 +167,17 @@ int main(int argc,char **argv)
             ++late;
             if(elapsed-due>max_late)max_late=elapsed-due;
         }
-        if(frames!=elapsed*48000/machine->pcm.clock_hz)++pcm_clock_bad;
+        uint64_t expected=elapsed*48000/machine->pcm.clock_hz;
+        if(machine->frames!=expected)++pcm_clock_bad;
+        if(declared&&expected>machine->output_limit)expected=machine->output_limit;
+        if(frames!=expected)++pcm_clock_bad;
+        if(result==ATARI8_SAPB_EOF)break;
     }
-    if(frames!=machine->frames)return 2;
+    if(declared){
+        if(sap.status!=ATARI8_SAPB_EOF||frames!=machine->output_limit)return 2;
+        uint64_t stopped=machine->master_cycles;
+        if(atari8_sapb_interval(&sap)!=ATARI8_SAPB_EOF||machine->master_cycles!=stopped)return 2;
+    }else if(frames!=machine->frames)return 2;
     int status=0;
     for(unsigned i=0;i<count;++i){
         Chip *c=&chips[i];
@@ -185,6 +202,8 @@ int main(int argc,char **argv)
                      ",\"grid_bad\":%" PRIu64 ",\"pcm_clock_bad\":%" PRIu64,
                      sap.info.interval,sap.missed_intervals,sap.abandoned_calls,
                      late,max_late,grid_bad,pcm_clock_bad);
+        if(!i)printf(",\"intervals\":%" PRIu64 ",\"generated_frames\":%" PRIu64
+                     ",\"declared_eof\":%u",sap.intervals,machine->frames,(unsigned)declared);
         array("raw",c->raw);array("gate",c->gate);array("voice",c->voice);
         puts("}");
         active|=c->active!=0;

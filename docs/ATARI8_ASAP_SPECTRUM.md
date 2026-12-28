@@ -1364,3 +1364,39 @@ wywołania PLAYER. Selekcję NTSC sprawdzono syntetycznie dla okresów
 ```sh
 python3 tests/probe_atari8_sap_gate_corpus.py build/sap-fuzz-corpus build/sap-gates build/fastplay.jsonl --types BCDS --intervals 16 --min-ms 2000 --nonstandard-fastplay --workers 14 --all-songs
 ```
+
+### Pełne TIME przy skrajnych FASTPLAY
+
+Sonda gate-reference przyjmuje argument declared zamiast liczby
+interwałów. Dla dodatniego TIME do godziny mierzy generatory i IRQ
+do końca ostatniego interwału. Pole generated_frames obejmuje cały
+blok, a pcm_frames tylko ramki dostarczone odbiorcy do TIME. Kolejne
+wywołanie po EOF musi ponownie zgłosić EOF bez przesuwania zegara.
+Skrypt zbiorczy z --declared-max-ms wybiera dodatnie czasy do podanego
+limitu. Odczytuje TIME z nagłówka niezależnie od dekodera.
+
+| Plik | FASTPLAY | PLAYER | Wygenerowane 48 kHz | Oddane 48 kHz | Oddane 44,1 kHz |
+|---|---:|---:|---:|---:|---:|
+| Voyage | 31 | 141 013 | 13 488 036 | 13 488 000 | 12 392 100 |
+| Necromancer | 3944 | 220 | 2 677 240 | 2 676 480 | 2 459 016 |
+
+Dla obu plików do końca TIME nie stwierdzono rozbieżności bramek
+z C012294, pominiętych terminów ani różnic zegara PCM. IRQ było
+nieaktywne. Osobno przy 44,1 kHz porównano pełny przebieg liniowy
+z odczytem buforowanym i domyślnym SDK. Sprawdzono skoki wstecz
+(28 i 5 punktów), reset i EOF. ASAP bez wymuszenia długości zwrócił
+takie same liczby ramek. Ten ostatni pomiar dotyczy długości sygnału.
+
+```sh
+build/sap-gates Voyage.sap declared standard 0
+build/sap-gates Necromancer.sap declared standard 0
+python3 tests/probe_atari8_sap_gate_corpus.py build/sap-fuzz-corpus build/sap-gates build/short-eof.jsonl --types BCDS --declared-max-ms 10000 --workers 12 --all-songs
+```
+
+W przebiegu zbiorczym przy 48 kHz sprawdzono 1061 podutworów z dodatnim
+TIME do 10 s (774 B, 281 C, 6 D). Dostarczono 240 370 800 ramek,
+w 1059 przypadkach skracając końcowy blok. Wszystkie czasy i liczby
+ramek zgadzały się z nagłówkami. Nie pominięto terminów. Brak różnic
+sygnałów cyfrowych względem C012294 w 1060 aktywnych przypadkach,
+jeden D korzystał z volume-only. IRQ pozostawało nieaktywne. W tej
+próbie zbiorczej nie było typu S.

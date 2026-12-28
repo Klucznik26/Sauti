@@ -9,19 +9,31 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 
 
-def tasks(root, all_songs, types='BC', nonstandard=False):
+def duration_ms(value):
+    match = re.fullmatch(rb'(?:(\d{1,2}):([0-5]\d)|(\d{1,2}))(?:\.(\d{1,3}))?(?: LOOP)?', value)
+    if not match:
+        return None
+    minutes, seconds, standalone, fraction = match.groups()
+    return (int(minutes or 0) * 60 + int(seconds or standalone)) * 1000 + int((fraction or b'').ljust(3, b'0'))
+
+
+def tasks(root, all_songs, types='BC', nonstandard=False, declared_max_ms=None):
     for path in sorted(root.rglob('*')):
         if path.suffix.lower() != '.sap' or not path.is_file():
             continue
         data = path.read_bytes()
+        times = []
         fields = {}
         ntsc = False
         for line in data.split(b'\xff\xff', 1)[0].splitlines():
             parts = line.split()
+            if parts[:1] == [b'TIME']:
+                times.append(duration_ms(b' '.join(parts[1:])))
             if parts == [b'NTSC']:
                 ntsc = True
             if len(parts) == 2:
@@ -41,7 +53,10 @@ def tasks(root, all_songs, types='BC', nonstandard=False):
             continue
         digest = hashlib.sha256(data).hexdigest()
         for song in range(count) if all_songs else [default]:
-            yield dict(file=str(path.relative_to(root)), song=song, type=kind.decode(), sha256=digest,
+            ms = times[song] if song < len(times) else None
+            if declared_max_ms is not None and not (ms and ms <= declared_max_ms):
+                continue
+            yield dict(duration_ms=ms, file=str(path.relative_to(root)), song=song, type=kind.decode(), sha256=digest,
                        service=kind == b'D' and b'PLAYER' in fields,
                        fastplay=period, clock=1789773 if ntsc else 1773447)
 
@@ -90,9 +105,15 @@ def classify_timing(row, intervals, chips):
     c = chips[0]
     elapsed = c['checks'] - c['origin']
     period = row['fastplay'] * 114
+    generated = elapsed * 48000 // row['clock']
+    expected = generated
+    if c.get('declared_eof'):
+        expected = row['duration_ms'] * 48
+        if generated < expected or c['generated_frames'] != generated:
+            return 'diff'
     if (c['period'] != period or c['grid_bad'] or c['pcm_clock_bad']
             or elapsed // period != intervals + c['missed']
-            or elapsed * 48000 // row['clock'] != c['pcm_frames']):
+            or expected != c['pcm_frames']):
         return 'diff'
     return 'match'
 
@@ -104,13 +125,20 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--types', default='BC', help='subset of BCDS (default BC)')
     parser.add_argument('--all-songs', action='store_true')
-    parser.add_argument('--intervals', type=int, default=64)
+    parser.add_argument('--intervals', type=int)
+    parser.add_argument('--declared-max-ms', type=int,
+                        help='run to EOF for positive TIME entries up to this duration')
     parser.add_argument('--nonstandard-fastplay', action='store_true',
                         help='only periods differing from the type and region default')
     parser.add_argument('--min-ms', type=int, default=0,
                         help='increase interval count to cover at least this much nominal time')
     parser.add_argument('--workers', type=int, default=4)
     args = parser.parse_args()
+    if args.declared_max_ms is not None and (not 1 <= args.declared_max_ms <= 3600000
+                                              or args.intervals is not None or args.min_ms):
+        parser.error('expected 1..3600000 ms without --intervals or --min-ms')
+    if args.intervals is None:
+        args.intervals = 64
     if not 1 <= args.intervals <= 100000 or not 1 <= args.workers <= 32:
         parser.error('expected 1..100000 intervals and 1..32 workers')
     if not args.types or set(args.types) - set('BCDS'):
@@ -129,7 +157,7 @@ def main():
         attempts = []
         modes = ['standard', 'restart'] if row['type'] == 'B' else ['standard']
         for mode in (['service-stack'] if row['service'] else modes):
-            command = [probe, path, str(intervals), mode, str(row['song'])]
+            command = [probe, path, 'declared' if args.declared_max_ms else str(intervals), mode, str(row['song'])]
             result = subprocess.run(command, capture_output=True, text=True)
             chips = [json.loads(line) for line in result.stdout.splitlines()]
             status = classify(result.returncode, chips)
@@ -138,12 +166,14 @@ def main():
                                  chips=chips, stderr=result.stderr))
             if result.returncode != 2 or chips:
                 break
-        timing = classify_timing(row, intervals, chips)
+        if args.declared_max_ms:
+            intervals = chips[0]['intervals'] if chips and chips[0].get('declared_eof') else None
+        timing = classify_timing(row, intervals, chips) if intervals is not None else 'unverified'
         return dict(**row, intervals=intervals, timing=timing, probe=identity, attempts=attempts, status=status, irq=irq)
 
     counts = Counter()
     with args.output.open('x') as out, ThreadPoolExecutor(args.workers) as pool:
-        for row in pool.map(run, tasks(args.archive, args.all_songs, args.types, args.nonstandard_fastplay)):
+        for row in pool.map(run, tasks(args.archive, args.all_songs, args.types, args.nonstandard_fastplay, args.declared_max_ms)):
             print(json.dumps(row), file=out, flush=True)
             counts[row['type'], row['status']] += 1
             counts[row['type'], 'irq_' + row['irq']] += 1

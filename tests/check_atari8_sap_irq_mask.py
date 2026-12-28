@@ -7,8 +7,8 @@ import subprocess
 import sys
 import tempfile
 
-from probe_atari8_sap_gate_corpus import classify, classify_irq, classify_timing
-from check_atari8_sap_short_time import long_irq_fixture
+from probe_atari8_sap_gate_corpus import classify, classify_irq, classify_timing, duration_ms, tasks
+from check_atari8_sap_short_time import fixture, long_irq_fixture
 
 
 def guest(enable, stereo, clock=None):
@@ -79,6 +79,29 @@ def main(probe):
         assert classify_timing(dict(header, fastplay=27501), 1, slow) == 'diff'
         assert classify_timing(header, 2, slow) == 'diff'
         assert classify_timing(header, 1, [dict(slow[0], grid_bad=1)]) == 'diff'
+        # The clock completes a whole interval even when TIME clips PCM.
+        assert duration_ms(b'04:41') == 281000
+        assert duration_ms(b'00:55.76 LOOP') == 55760
+        assert duration_ms(b'60.5') == 60500
+        assert duration_ms(b'01:60') is None
+        path.write_bytes(fixture('B', 1).replace(
+            b'TIME ', b'SONGS 4\r\nTIME 0\r\nTIME ?\r\nTIME 99\r\nTIME '))
+        selected = list(tasks(Path(work), True, declared_max_ms=1))
+        assert [(row['song'], row['duration_ms']) for row in selected] == [(3, 1)]
+        path.write_bytes(fixture('B', 1))
+        result = subprocess.run([probe, path, 'declared', 'standard', '0'],
+                                stdout=subprocess.PIPE, text=True)
+        short = [json.loads(line) for line in result.stdout.splitlines()]
+        header = dict(fastplay=312, clock=1773447, duration_ms=1)
+        assert classify_timing(header, 1, short) == 'match'
+        assert short[0]['declared_eof'] and short[0]['intervals'] == 1
+        assert short[0]['pcm_frames'] == 48 < short[0]['generated_frames']
+        assert classify_timing(dict(header, duration_ms=2), 1, short) == 'diff'
+        for data in (fixture('B', 0), guest(8, False)):
+            path.write_bytes(data)
+            result = subprocess.run([probe, path, 'declared', 'standard', '0'],
+                                    stdout=subprocess.PIPE, text=True)
+            assert result.returncode == 2 and not result.stdout
     # A quiet primary cannot hide a secondary timer status discrepancy.
     assert classify_irq([{}]) == 'unverified'
     chips[1]['timer_status_delta_clocks'] = 1
