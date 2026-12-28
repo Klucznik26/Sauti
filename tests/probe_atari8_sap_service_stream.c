@@ -1,5 +1,5 @@
 /* Optional native push/pull equivalence. Default: SAP-D service stack.
- * Append --standard for B/C or --frame-restart for B. Both paths use
+ * Append --standard for B/C, continuous D and S, or --frame-restart for B. Both paths use
  * physical STIMER and native CPU/POKEY. This is not an ASAP PCM oracle. */
 #include "../src/decoders/retro/atari8/atari8_sapb_stream.h"
 #include <stdio.h>
@@ -22,7 +22,8 @@ int main(int argc,char **argv)
  FILE *f=fopen(argv[1],"rb");CHECK(f&&!fseek(f,0,SEEK_END));long bytes=ftell(f);CHECK(bytes>0&&bytes<=1024*1024&&!fseek(f,0,SEEK_SET));
  uint8_t *input=malloc((size_t)bytes);CHECK(input&&fread(input,1,(size_t)bytes,f)==(size_t)bytes&&!fclose(f));
  Atari8SapbInfo info;CHECK(atari8_sapb_parse(input,(size_t)bytes,&info)==ATARI8_SAPB_OK);
- CHECK(service ? info.type=='D'&&info.has_player : info.type=='B'||(standard&&info.type=='C'));
+ CHECK(service ? info.type=='D'&&info.has_player : info.type=='B'||
+       (standard&&(info.type=='C'||info.type=='S'||(info.type=='D'&&!info.has_player))));
  unsigned selected=song<0?info.default_song:(unsigned)song;CHECK(selected<info.songs);
  uint32_t duration=11000;
  if(declared){CHECK(info.time[selected].status==ATARI8_SAP_TIME_VALID&&info.time[selected].duration_ms<=3600000u);duration=info.time[selected].duration_ms;}
@@ -110,6 +111,6 @@ int main(int argc,char **argv)
   if(window)CHECK(atari8_sapb_stream_read(pull,pcm,window,&n)==ATARI8_SAPB_OK&&n==window&&!memcmp(pcm,o.pcm,n*sizeof pcm[0]));
   else CHECK(atari8_sapb_stream_read(pull,pcm,37,&n)==ATARI8_SAPB_EOF&&!n);
  }
- printf("PASS: real SAP-%c diagnostic buffered service: song=%u rate=%lu, %zu exact PCM frames, %llu PLAYER calls, %llu missed deadlines, %llu unfinished services, copied input, seek and reset, checkpoint=%zu; duration_ms=%u declared_eof=%u loop=%u; %s, no ASAP waveform claim\n",info.type,push->selected_song,rate,length,(unsigned long long)(service?push->continuous_player_calls:push->intervals),(unsigned long long)push->missed_intervals,(unsigned long long)push->abandoned_calls,checkpoint,duration,declared,push->info.time[selected].loop,declared?"complete declared TIME":"11-second native prefix");
+ printf("PASS: real SAP-%c diagnostic buffered service: song=%u rate=%lu, %zu exact PCM frames, %llu PLAYER calls, %llu missed deadlines, %llu unfinished services, copied input, seek and reset, checkpoint=%zu; duration_ms=%u declared_eof=%u loop=%u; %s, no ASAP waveform claim\n",info.type,push->selected_song,rate,length,(unsigned long long)(info.type=='B'||info.type=='C'?push->intervals:push->continuous_player_calls),(unsigned long long)push->missed_intervals,(unsigned long long)push->abandoned_calls,checkpoint,duration,declared,push->info.time[selected].loop,declared?"complete declared TIME":"11-second native prefix");
  atari8_sapb_stream_close(pull);free(push);free(o.pcm);return 0;
 }

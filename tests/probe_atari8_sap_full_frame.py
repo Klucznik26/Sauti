@@ -61,10 +61,28 @@ def compare(ours, reference, frames, show_ranges=False):
     return result
 
 
+def completed_frames(trace, name, song, period, calls, frames):
+    """Sample SAP S after the instruction crossing each video deadline."""
+    head = Path(name).read_bytes().split(b'\xff\xff', 1)[0].splitlines()
+    if b'TYPE S' not in head:
+        raise ValueError('completed-interval comparison requires SAP S')
+    times, states, step = sap_states(trace, name, song, calls, scheduler='format', physical_stimer=True)
+    if not step or period % step or calls != frames * (period // step):
+        raise ValueError('FASTPLAY must divide the video period')
+    if len(times) != calls + 1 or len(states) != len(times) or times[0] != 0:
+        raise ValueError('incomplete interval trace')
+    if any(not 0 <= t - i * step < step for i, t in enumerate(times)):
+        raise ValueError('skipped FASTPLAY deadline')
+    stride = period // step
+    return states[stride::stride]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', required=True, type=Path)
     parser.add_argument('--sap-trace', required=True)
+    parser.add_argument('--completed-s', action='store_true',
+                        help='also compare SAP S after finishing the boundary instruction')
     parser.add_argument('--ranges', action='store_true', help='show all differing frame spans (1-based, inclusive)')
     parser.add_argument('--song', type=int)
     parser.add_argument('--frames', type=int, default=500)
@@ -73,6 +91,8 @@ def main():
     args = parser.parse_args()
     if args.frames < 1 or (args.song is not None and not 0 <= args.song < 256):
         parser.error('expected positive frame count and song in 0..255')
+    if args.completed_s and args.scheduler != 'format':
+        parser.error('--completed-s requires the format scheduler')
     with tempfile.TemporaryDirectory() as directory:
         tools = scanners(args.source, Path(directory))
         for name in args.files:
@@ -81,9 +101,13 @@ def main():
                 song = str(args.song)
             ours = sap_states(args.sap_trace, name, song, calls,
                               boundaries=(period, args.frames), scheduler=args.scheduler, physical_stimer=True)
+            completed = (completed_frames(args.sap_trace, name, song, period, calls, args.frames)
+                         if args.completed_s else None)
             for mode, tool in tools.items():
                 reference = asap_frames(tool, name, song, args.frames)
                 result = compare(ours, reference, args.frames, args.ranges)
+                if completed is not None:
+                    result += ' completed=' + compare(completed, reference, args.frames, args.ranges)
                 print(f'{name} song={song} scheduler={args.scheduler} stimer=physical ASAP={mode} {result}')
 
 

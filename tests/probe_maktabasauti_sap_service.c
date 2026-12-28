@@ -1,5 +1,5 @@
-/* Real complete declared SAP B/C/D TIME: native push versus public SDK.
- * B/C use --standard or B-only --frame-restart with physical STIMER.
+/* Real complete declared SAP B/C/D/S TIME: native push versus public SDK.
+ * B/C, D without PLAYER and S use --standard or B-only --frame-restart with physical STIMER.
  * For D, optional final --physical-stimer changes only the native reference,
  * so a legacy SDK must fail when that changes the song's PCM.
  * ASAP frame counts are checked by the external Python runner, not here. */
@@ -37,7 +37,8 @@ int main(int argc,char **argv)
  FILE *f=fopen(argv[1],"rb");CHECK(f&&!fseek(f,0,SEEK_END));long bytes=ftell(f);CHECK(bytes>0&&bytes<=1024*1024&&!fseek(f,0,SEEK_SET));
  uint8_t *input=malloc((size_t)bytes);CHECK(input&&fread(input,1,(size_t)bytes,f)==(size_t)bytes&&!fclose(f));
  Atari8SapbInfo info;CHECK(atari8_sapb_parse(input,(size_t)bytes,&info)==ATARI8_SAPB_OK&&(unsigned)song<info.songs);
- CHECK(service ? info.type=='D'&&info.has_player : info.type=='B'||(standard&&info.type=='C'));
+ CHECK(service ? info.type=='D'&&info.has_player : info.type=='B'||
+       (standard&&(info.type=='C'||info.type=='S'||(info.type=='D'&&!info.has_player))));
  Atari8SapTime time=info.time[song];CHECK(time.status==ATARI8_SAP_TIME_VALID&&time.duration_ms<=3600000u);
  uint64_t count=(uint64_t)rate*time.duration_ms/1000u;CHECK(count<=SIZE_MAX/sizeof(int16_t[2]));
  size_t length=(size_t)count;Output o={calloc(length?length:1,sizeof *o.pcm),0,length};CHECK(o.pcm);
@@ -74,7 +75,7 @@ int main(int argc,char **argv)
  CHECK(maktabasauti_decoder_read(d,pcm,37,MAKTABASAUTI_FORMAT_S16,&n)==(window?MAKTABASAUTI_OK:MAKTABASAUTI_EOF)&&n==window);compare(pcm,&o,resume,n,stream.channels);
  CHECK(maktabasauti_decoder_reset(d)==MAKTABASAUTI_OK);tag(d,(unsigned)song,model);
  CHECK(maktabasauti_decoder_read(d,pcm,37,MAKTABASAUTI_FORMAT_S16,&n)==(window?MAKTABASAUTI_OK:MAKTABASAUTI_EOF)&&n==window);compare(pcm,&o,0,n,stream.channels);
- printf("PASS: real SAP-%c public %s: song=%ld rate=%lu, %zu exact PCM frames, %llu PLAYER calls, %llu missed deadlines, %llu unfinished services, owned input, registry/tags, seek, reset and EOF; duration_ms=%u declared_eof=1 loop=%u; complete declared TIME, no ASAP waveform claim\n",info.type,model,song,rate,length,(unsigned long long)(service?push->continuous_player_calls:push->intervals),(unsigned long long)push->missed_intervals,(unsigned long long)push->abandoned_calls,time.duration_ms,time.loop);
+ printf("PASS: real SAP-%c public %s: song=%ld rate=%lu, %zu exact PCM frames, %llu PLAYER calls, %llu missed deadlines, %llu unfinished services, owned input, registry/tags, seek, reset and EOF; duration_ms=%u declared_eof=1 loop=%u; complete declared TIME, no ASAP waveform claim\n",info.type,model,song,rate,length,(unsigned long long)(info.type=='B'||info.type=='C'?push->intervals:push->continuous_player_calls),(unsigned long long)push->missed_intervals,(unsigned long long)push->abandoned_calls,time.duration_ms,time.loop);
  printf("PASS: public SAP selection=%s\n",selection);
  if(physical)puts("PASS: native reference timing=physical-STIMER; SDK configuration unchanged");
  maktabasauti_decoder_close(d);maktabasauti_registry_destroy(registry);free(input);free(push);free(o.pcm);return 0;

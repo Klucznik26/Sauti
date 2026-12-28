@@ -891,3 +891,57 @@ python3 tests/check_atari8_sap_short_time.py build/sap-regression/service-stream
 Opcja `--public` wybiera SDK do pomiaru zbioru. Obie sondy porównują
 próbki z liniowym odtwarzaniem Sauti. Pomiar ASAP dotyczy tylko długości
 dla dodatniego TIME. Dane WAV pozostają w pamięci procesu.
+
+### Pełne strumienie SAP S oraz krótkie SAP D
+
+Opcja `--standard` obu sond strumieniowych obejmuje także SAP D bez
+PLAYER i SAP S. W tych trybach CPU wykonuje program w sposób ciągły.
+Sonda raportuje zero wywołań PLAYER, także gdy nagłówek S zawiera ten
+adres. W SAP S cykliczna obsługa dotyczy liczników RAM $45 i $B07B.
+Test krótkich TIME obejmuje teraz 72 syntetyczne próby B/C/D/S, w tym
+ciągły D i S. Wszystkie przeszły z ASan, UBSan i kontrolą wycieków.
+
+W lokalnym zbiorze doszło sześć krótkich podutworów D z PLAYER.
+Fire_Cracker, Rondo_alla_Turca, Perestroyka_Left_Channel,
+Perestroyka_Right_Channel, Perestroyka_Stereo i Sky_Computer_Network
+przeszły pełne porównanie PCM przy 44 100 Hz z natywnym strumieniem
+i domyślną konfiguracją SDK. Nie pominięto żadnego terminu PLAYER.
+Dla D bez PLAYER sprawdzono w obu interfejsach Sinclair_Swing
+(942 020 ramek). Długości potwierdził niezależnie ASAP 8.0.1.
+
+Wszystkie siedem lokalnych plików S przeszło porównanie pełnego PCM
+z liniowym Sauti przez publiczne SDK przy 44 100 Hz. Łącznie sprawdzono
+69 522 768 ramek, skoki do punktów kontrolnych, odczyt na końcu,
+odrzucenie skoku za TIME i reset. Długości WAV z ASAP były zgodne.
+Natywny strumień sprawdzono dodatkowo dla pierwszych 11 sekund każdego
+pliku przy 8 kHz oraz całego Aquanaut przy 44 100 Hz. Porównanie próbek
+między interfejsami nie potwierdza zgodności przebiegu fali z ASAP.
+
+Osobna próba rejestrów używa pełnego skanera ASAP i dwóch momentów
+odczytu w Sauti. Pierwszy przypada dokładnie na granicę wideo, drugi
+po zakończeniu instrukcji CPU obejmującej tę granicę. Opcja
+`--completed-s` wymaga pełnych interwałów FASTPLAY dzielących okres
+wideo oraz ciągłego śladu bez pominiętych terminów. Dla Aquanaut
+w klatce 21 stan AUDC2 zmienia się z $18 na $19 w ciągu trzech cykli
+po granicy. ASAP raportuje $19.
+
+| Utwór S | Klatki do TIME zaokrąglonego w górę | Zgodne na granicy | Zgodne po instrukcji |
+|---|---:|---:|---:|
+| Aquanaut | 3450 | 3348 | 3450 |
+| Do_You_Want_to_Dance_With | 11 420 | 11 298 | 11 420 |
+| Kim_Wilde | 10 437 | 10 250 | 10 437 |
+| Opanowanie_Swiata | 12 599 | 12 359 | 12 599 |
+| Ucieczka_w_Nicosc | 15 354 | 15 154 | 15 354 |
+| Wodospadem_Czasu | 14 150 | 13 812 | 14 150 |
+| Wsrod_Gwiazd_Nadziei | 11 197 | 10 978 | 11 197 |
+| Razem | 78 607 | 77 199 | 78 607 |
+
+Wynik dotyczy rejestrów po normalizacji i uwzględnieniu słyszalności
+kanałów. Nie oznacza identycznych czasów wszystkich zapisów wewnątrz
+klatki. Pomiar nie zmienia emulacji ani chwil generowania PCM.
+
+```sh
+python3 tests/probe_atari8_sap_full_frame.py --source "$ASAP_SRC" --sap-trace build/sap-regression/sap-trace --completed-s --frames 3450 Aquanaut.sap
+build/sap-regression/public-service-stream Aquanaut.sap 0 44100 --declared-time --standard
+build/sap-regression/service-stream Sinclair_Swing.sap 0 44100 --declared-time --standard
+```

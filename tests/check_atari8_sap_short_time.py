@@ -15,11 +15,17 @@ def segment(address, code):
     return struct.pack('<HH', address, address + len(code) - 1) + code
 
 
-def fixture(kind, ms):
+def fixture(kind, ms, continuous=False):
     # A nonempty service changes AUDC1 each call. C has two INIT calls
     # at base+3, while D keeps executing an idle loop between services.
     player = bytes.fromhex('e6 80 a5 80 29 0f 09 10 8d 01 d2 60')
-    if kind == 'C':
+    if continuous:
+        # S advances the SoftSynth counter at $45, D runs its own INC.
+        # Neither path calls a PLAYER subroutine.
+        addresses = 'INIT 2000'
+        update = b'' if kind == 'S' else bytes.fromhex('e6 45')
+        body = segment(0x2000, update + bytes.fromhex('a5 45 29 0f 09 10 8d 01 d2 4c 00 20'))
+    elif kind == 'C':
         addresses = 'MUSIC 2000\r\nPLAYER 2000'
         body = segment(0x2000, bytes.fromhex('00 00 00 60 00 00') + player)
     else:
@@ -37,25 +43,27 @@ def short_songs(root):
         if path.suffix.lower() != '.sap' or not path.is_file():
             continue
         header = path.read_bytes().split(b'\xff\xff', 1)[0].splitlines()
-        if b'TYPE B' not in header and b'TYPE C' not in header:
+        kind = next((line[5:] for line in header if line.startswith(b'TYPE ')), None)
+        if kind not in (b'B', b'C', b'D', b'S'):
             continue
         for song, line in enumerate(x for x in header if x.startswith(b'TIME ')):
             match = re.fullmatch(rb'TIME 0+:([0-9]{2})(?:\.([0-9]{1,3}))?(?: LOOP)?', line)
             if match:
                 ms = int(match[1]) * 1000 + int((match[2] or b'').ljust(3, b'0'))
                 if ms <= 10000:
-                    yield path, song, ms
+                    yield path, song, ms, kind == b'D' and any(x.startswith(b'PLAYER ') for x in header)
 
 
 def corpus(args):
     tool = (args.sdk if args.public else args.native).resolve(strict=True)
     cases = list(short_songs(args.archive))
     if not cases:
-        raise ValueError('no short SAP B/C songs')
+        raise ValueError('no short SAP B/C/D/S songs')
 
     def check(case):
-        path, song, ms = case
-        cmd = [tool, path, str(song), '44100', '--declared-time', '--standard']
+        path, song, ms, service = case
+        options = (['--default', '--physical-stimer'] if args.public else []) if service else ['--standard']
+        cmd = [tool, path, str(song), '44100', '--declared-time', *options]
         text = subprocess.check_output(cmd, text=True)
         frames = 44100 * ms // 1000
         if (f'song={song} rate=44100, {frames} exact PCM frames,' not in text
@@ -75,7 +83,7 @@ def corpus(args):
 
     with ThreadPoolExecutor(args.jobs) as pool:
         total = sum(pool.map(check, cases))
-    print(f'PASS: {len(cases)} complete short SAP B/C songs, {total} frames at 44100 Hz')
+    print(f'PASS: {len(cases)} complete short SAP B/C/D/S songs, {total} frames at 44100 Hz')
 
 
 def main():
@@ -83,14 +91,15 @@ def main():
     parser.add_argument('native', type=Path)
     parser.add_argument('sdk', type=Path)
     parser.add_argument('--checkpoint', action='store_true', help='include ten-second boundaries')
-    parser.add_argument('--archive', type=Path, help='also compare complete short SAP B/C streams at 44100 Hz')
+    parser.add_argument('--archive', type=Path, help='also compare complete short SAP B/C/D/S streams at 44100 Hz')
     parser.add_argument('--asapconv', type=Path, help='check nonzero archive durations against ASAP')
     parser.add_argument('--public', action='store_true', help='use the SDK probe for the archive')
     parser.add_argument('--jobs', type=int, default=2)
     args = parser.parse_args()
     if not 1 <= args.jobs <= 32 or ((args.public or args.asapconv) and not args.archive):
         parser.error('expected 1..32 jobs and --archive with --public or --asapconv')
-    cases = [('B', ['--standard']), ('B', ['--frame-restart']), ('C', ['--standard']), ('D', [])]
+    cases = [('B', ['--standard']), ('B', ['--frame-restart']), ('C', ['--standard']), ('D', []),
+             ('D', ['--standard']), ('S', ['--standard'])]
     # At 8 kHz, 4 and 5 ms straddle the original 37-frame test window.
     lengths = [(0, 48000), (1, 8000), (4, 8000), (4, 9250), (5, 8000), (37, 44100)]
     count = 0
@@ -98,17 +107,18 @@ def main():
         path = Path(work) / 'short.sap'
         for kind, mode in cases:
             for ms, rate in lengths + ([(10000, 8000), (10005, 8000)] if args.checkpoint else []):
-                path.write_bytes(fixture(kind, ms))
+                continuous = kind in ('D', 'S') and mode == ['--standard']
+                path.write_bytes(fixture(kind, ms, continuous))
                 for probe in (args.native, args.sdk):
                     cmd = [probe.resolve(), path, '0', str(rate), '--declared-time', *mode]
                     text = subprocess.check_output(cmd, text=True)
                     expected = f'song=0 rate={rate}, {rate * ms // 1000} exact PCM frames, '
                     if (expected not in text or f'duration_ms={ms} declared_eof=1' not in text
-                            or (not ms and ' 0 PLAYER calls,' not in text)
+                            or ((not ms or continuous) and ' 0 PLAYER calls,' not in text)
                             or (ms == 10005 and probe == args.native and 'checkpoint=80000;' not in text)):
                         raise ValueError(f'unexpected TIME result for {kind} {ms} ms: {text}')
                     count += 1
-    print(f'PASS: {count} SAP B/C/D native and SDK TIME/seek/EOF cases')
+    print(f'PASS: {count} SAP B/C/D/S native and SDK TIME/seek/EOF cases')
     if args.archive:
         corpus(args)
 
