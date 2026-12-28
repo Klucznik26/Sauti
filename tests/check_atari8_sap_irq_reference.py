@@ -175,8 +175,31 @@ def main():
                     assert row['enabled_timer_mask'] == 4
                     assert row['first_native_irq_boundary'] == row['first_reference_irq_boundary'] > 0
                     assert row['status_bad'] == row['cpu_bad'] == row['pad_bad'] == 0
+                    assert row['polls'] > 0
+                    assert row['entries'] == row['accepted'] == row['idle_requests'] == 0
+                    assert row['poll_bad'] == row['entry_bad'] == row['first_poll_bad'] == 0
                     run(probe, [active, 1, mode], 2)
                     run(probe, [other_type, 1, mode], 2)
+                # Same timing source, serviced either while PLAYER is
+                # executing a countdown or while parked after RTS.
+                def segment(address, data):
+                    return struct.pack('<HH', address, address + len(data) - 1) + data
+
+                for parked in (False, True):
+                    init = bytes.fromhex('78 a9 28 8d 08 d2 a9 40 8d 04 d2 60')
+                    player = bytes.fromhex('78 a9 00 8d 09 d2 a9 04 8d 0e d2 58')
+                    if not parked:
+                        player += bytes.fromhex('a2 30 ca d0 fd')
+                    handler = bytes.fromhex('48 a9 00 8d 0e d2 68 40')
+                    path.write_bytes(head.encode() + b'\xff\xff' + segment(0x2000, init)
+                                     + segment(0x2100, player + b'\x60')
+                                     + segment(0x2200, handler) + segment(0xfffe, b'\x00\x22'))
+                    for mode in ('b-standard-reset', 'b-restart-reset'):
+                        row = json.loads(run(probe, [path, 4, mode], 0).stdout)
+                        assert row['entries'] == 4 and row['polls'] > 0
+                        assert row['accepted'] == (0 if parked else 4)
+                        assert row['idle_requests'] == (4 if parked else 0)
+                        assert row['poll_bad'] == row['entry_bad'] == row['first_poll_bad'] == 0
         if args.cpu_negative_probe:
             r = run(args.cpu_negative_probe.resolve(strict=True), [inactive, 1, 'physical'], 1)
             row = json.loads(r.stdout)

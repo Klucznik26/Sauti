@@ -569,3 +569,39 @@ for mode in b-standard-reset b-restart-reset; do
   build/sap-regression/irq-reference Mental_Age_Demo.sap 11424 "$mode" 0
 done
 ```
+
+### Przyjęcie IRQ i wejście do procedury obsługi
+
+Te same polecenia w trybie `SAP_B_IRQ_FROM_RESET=1` sprawdzają teraz
+także kroki CPU. Sonda zapisuje stan IRQ z C012294 po każdej ukończonej
+operacji magistrali. Postój ANTIC lub WSYNC może wydłużyć operację,
+więc liczba taktów głównych i liczba cykli CPU są rozliczane oddzielnie.
+
+Oczekiwane zgłoszenie powstaje z odczytu IRQ w przedostatnim cyklu
+instrukcji. Dla wykonanego skoku warunkowego w obrębie strony używamy
+cyklu pobrania kodu operacji. Dla RTI sonda odczytuje flagę I z bajtu
+statusu zdjętego ze stosu. Dla CLI, SEI i PLP obowiązuje poprzednia
+wartość I. Osobno zliczamy zgłoszenia podczas bezczynności hosta.
+Sonda rozpoznaje wejście do IRQ po siedmiu operacjach magistrali,
+sprawdza adresy i wartości zapisane na stosie, flagę I, wektor
+$FFFE/$FFFF oraz wynikowy PC. BRK nie jest liczony jako IRQ.
+
+Utwór 0 `Mental_Age_Demo`, 11 424 interwały w każdej próbie.
+
+| Tryb | Sprawdzone próbkowania | Przyjęte podczas instrukcji | Podczas bezczynności | Wejścia IRQ | Błędy próbkowania / wejścia |
+|---|---:|---:|---:|---:|---:|
+| standard | 12 346 280 | 4689 | 18 367 | 23 056 | 0 / 0 |
+| frame-restart | 12 358 100 | 4784 | 18 296 | 23 080 | 0 / 0 |
+
+W kopii testowej CPU przesunięcie zwykłego próbkowania na ostatni cykl
+instrukcji w pierwszych 500 interwałach wywołało 38 błędów próbkowania
+i 38 błędów wejścia w trybie standardowym. W trybie restartu było ich
+odpowiednio 36 i 36. W obu próbach sam poziom IRQ, IRQST i pin POKEY
+pozostały zgodne. Testy syntetyczne PAL i NTSC obejmują maskowanie IRQ,
+wykonanie procedury podczas PLAYER oraz wybudzenie po RTS.
+
+C012294 dostarcza niezależny sygnał timera. Sonda weryfikuje przyjęte
+reguły próbkowania na operacjach magistrali wykonanych przez Sauti.
+Nie emuluje drugiego procesora ani niezależnego harmonogramu ANTIC.
+Różnica 24 wejść IRQ między trybami dotyczy dwóch różnych przebiegów
+wywołań PLAYER i wymaga oddzielnej oceny harmonogramu.

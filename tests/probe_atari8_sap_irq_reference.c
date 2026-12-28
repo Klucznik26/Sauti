@@ -1,7 +1,7 @@
 /* Optional native SAP IRQ witness against external C012294.
  * SAP_B_IRQ_FROM_RESET adds opt-in B profiles sampled at every IRQ sync,
  * including idle clocks, from each model's reset. Requires GNU ld wraps
- * of atari8_machine_init and atari8_cpu_set_irq. No cold phase alignment.
+ * of atari8_machine_init, atari8_cpu_set_irq and atari8_cpu_step. No cold phase alignment.
  * The following STIMER qualification applies only to the SAP D profiles.
  * Reference state/IRQ never feeds back into the CPU. Compare only after
  * the first guest STIMER+4; the preceding cold phase remains unverified.
@@ -29,6 +29,12 @@ typedef struct {
     unsigned chips;
     uint64_t cycle,checks,cpu_checks,cpu_bad,clock_checks;
     bool unsupported,from_reset;
+    Atari8CpuRead read;
+    Atari8CpuWrite write;
+    struct {uint16_t address;uint8_t value;bool write,irq;} bus[8];
+    unsigned used;
+    bool running,pending;
+    uint64_t polls,accepted,idle_requests,entries,poll_bad,entry_bad,first_poll_bad;
 } Witness;
 static void advance(Witness *w,uint64_t cycle)
 {
@@ -101,12 +107,84 @@ static bool attach(Witness *w,Atari8Machine *machine)
 /* Link this optional probe with --wrap=atari8_machine_init. B executes
  * INIT during open, so installing observers after open loses its writes. */
 static Witness *active_b;
+/* Observe completed bus transactions, not individual master clocks:
+ * ANTIC and WSYNC can stretch a single CPU read. Sample C012294 after
+ * the native callback has advanced the reference and forwarded writes. */
+static void record_bus(Witness *w,uint16_t address,uint8_t value,bool write)
+{
+    if(!w->running||w->used>=8){w->unsupported=true;return;}
+    unsigned i=w->used++;
+    w->bus[i].address=address;
+    w->bus[i].value=value;
+    w->bus[i].write=write;
+    w->bus[i].irq=ad_pokey_irq_asserted(&w->chip[0].reference);
+}
+static uint8_t read_bus(void *context,uint16_t address)
+{
+    uint8_t value=active_b->read(context,address);
+    record_bus(active_b,address,value,false);
+    return value;
+}
+static void write_bus(void *context,uint16_t address,uint8_t value)
+{
+    active_b->write(context,address,value);
+    record_bus(active_b,address,value,true);
+}
+static bool irq_entry(const Witness *w,uint16_t pc,uint8_t sp,uint8_t p)
+{
+    const Atari8Cpu *cpu=&w->machine->cpu;
+    if(w->used!=7||cpu->sp!=(uint8_t)(sp-3u)||!(cpu->p&ATARI8_CPU_I))return false;
+    for(unsigned i=0;i<7;++i){
+        uint16_t address=i<2?pc:i<5?(uint16_t)(0x100u|(uint8_t)(sp-(i-2u))):
+            (uint16_t)(0xfffeu+i-5u);
+        if(w->bus[i].address!=address||w->bus[i].write!=(i>=2&&i<5))return false;
+    }
+    return w->bus[2].value==(pc>>8)&&w->bus[3].value==(uint8_t)pc&&
+        w->bus[4].value==((p|ATARI8_CPU_U)&~ATARI8_CPU_B)&&
+        cpu->pc==(w->bus[5].value|((unsigned)w->bus[6].value<<8));
+}
+unsigned __real_atari8_cpu_step(Atari8Cpu *);
+unsigned __wrap_atari8_cpu_step(Atari8Cpu *cpu)
+{
+    Witness *w=active_b;
+    if(!w)return __real_atari8_cpu_step(cpu);
+    uint8_t sp=cpu->sp,p=cpu->p;
+    uint16_t pc=cpu->pc;
+    bool expected=w->pending;
+    w->running=true;w->used=0;
+    unsigned cycles=__real_atari8_cpu_step(cpu);
+    w->running=false;
+    if(cycles!=w->used||cycles<2||cycles>8||w->unsupported){
+        w->unsupported=true;return cycles;
+    }
+    bool entered=irq_entry(w,pc,sp,p);
+    w->entries+=entered;
+    w->entry_bad+=expected!=entered;
+    w->pending=false;
+    unsigned op=w->bus[0].value;
+    if(!entered&&op!=0){ /* BRK masks IRQ while entering its vector */
+        /* CLI/SEI/PLP sample with the old I. RTI has already pulled P.
+         * Same-page taken branches poll on opcode fetch. */
+        if(op==0x40)p=w->bus[3].value;
+        unsigned sample=((op&31u)==16u&&cycles==3u)?0u:cycles-2u;
+        w->pending=w->bus[sample].irq&&!(p&ATARI8_CPU_I);
+        ++w->polls;
+        w->accepted+=w->pending;
+    }
+    w->poll_bad+=w->pending!=cpu->irq_accepted;
+    if(!w->first_poll_bad&&(w->poll_bad||w->entry_bad))w->first_poll_bad=w->machine->master_cycles;
+    return cycles;
+}
 bool __real_atari8_machine_init(Atari8Machine *,bool,bool,uint32_t,bool,Atari8MachineSink,void *);
 bool __wrap_atari8_machine_init(Atari8Machine *m,bool ntsc,bool stereo,uint32_t rate,
                                 bool dc,Atari8MachineSink sink,void *context)
 {
     if(!__real_atari8_machine_init(m,ntsc,stereo,rate,dc,sink,context))return false;
-    return !active_b||attach(active_b,m);
+    if(!active_b)return true;
+    if(!attach(active_b,m))return false;
+    active_b->read=m->cpu.read;active_b->write=m->cpu.write;
+    m->cpu.read=read_bus;m->cpu.write=write_bus;
+    return true;
 }
 void __real_atari8_cpu_set_irq(Atari8Cpu *,bool);
 void __wrap_atari8_cpu_set_irq(Atari8Cpu *cpu,bool asserted)
@@ -115,7 +193,8 @@ void __wrap_atari8_cpu_set_irq(Atari8Cpu *cpu,bool asserted)
     Witness *w=active_b;
     if(!w||!w->machine||cpu!=&w->machine->cpu||w->unsupported)return;
     uint64_t cycle=w->machine->master_cycles;
-    if(cycle!=w->clock_checks){
+    bool tick=cycle!=w->clock_checks;
+    if(tick){
         if(cycle!=w->clock_checks+1u){w->unsupported=true;return;}
         ++w->clock_checks;
     }
@@ -123,6 +202,10 @@ void __wrap_atari8_cpu_set_irq(Atari8Cpu *cpu,bool asserted)
      * post-write observation as well as the one made before the write. */
     Atari8Trace sample={.cycle=cycle,.irq=cpu->irq_line};
     instruction_event(w,&sample);
+    if(tick&&!w->running&&!w->pending&&!(cpu->p&ATARI8_CPU_I)&&
+       ad_pokey_irq_asserted(&w->chip[0].reference)){
+        w->pending=true;++w->idle_requests;
+    }
 }
 #endif
 
@@ -180,7 +263,7 @@ int main(int argc,char **argv)
 #ifdef SAP_B_IRQ_FROM_RESET
     active_b=NULL;
 #endif
-    if(from_reset&&w->clock_checks!=s->machine.master_cycles)w->unsupported=true;
+    if(from_reset&&(!w->polls||w->clock_checks!=s->machine.master_cycles))w->unsupported=true;
     unsigned timer_mask=0;uint64_t writes=0,stimer=0,first_bad=0,first_reference=0,first_native=0,status_bad=0,pad_bad=0;
     bool incomplete=false,missing_edge=false;
     for(unsigned ch=0;ch<w->chips;++ch){
@@ -201,9 +284,13 @@ int main(int argc,char **argv)
         ChipWitness *c=&w->chip[ch];
         printf("%s{\"index\":%u,\"writes\":%" PRIu64 ",\"checks\":%" PRIu64 ",\"first_stimer\":%" PRIu64 ",\"first_bad\":%" PRIu64 ",\"first_reference_irq_boundary\":%" PRIu64 ",\"first_native_irq_boundary\":%" PRIu64 ",\"status_bad\":%" PRIu64 ",\"pad_bad\":%" PRIu64 ",\"enabled_timer_mask\":%u}",ch?",":"",ch,c->writes,c->checks,c->first_stimer,c->first_bad,c->first_reference_irq,c->first_native_irq,c->status_bad,c->pad_bad,c->timer_mask);
     }
-    if(from_reset)printf("],\"clock_checks\":%" PRIu64 "}\n",w->clock_checks);
+    if(from_reset)printf("],\"clock_checks\":%" PRIu64 ",\"polls\":%" PRIu64
+        ",\"accepted\":%" PRIu64 ",\"idle_requests\":%" PRIu64 ",\"entries\":%" PRIu64
+        ",\"poll_bad\":%" PRIu64 ",\"entry_bad\":%" PRIu64 ",\"first_poll_bad\":%" PRIu64 "}\n",
+        w->clock_checks,w->polls,w->accepted,w->idle_requests,w->entries,
+        w->poll_bad,w->entry_bad,w->first_poll_bad);
     else puts("]}");
-    bool bad=status_bad||pad_bad||w->cpu_bad;
+    bool bad=status_bad||pad_bad||w->cpu_bad||w->poll_bad||w->entry_bad;
     int verdict=bad?1:missing_edge?2:0;
     if(verdict==2)fputs("Unverified active IRQ: an enabled chip has no reference edge in observed window\n",stderr);
     free(s);free(w);return fflush(stdout)==EOF||ferror(stdout)?2:verdict;
