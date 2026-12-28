@@ -1,0 +1,116 @@
+/* Compare the four digital POKEY inputs to the SAP mixer on every clock.
+ * GNU ld wraps attach before INIT and sample after writes, before ticking.
+ * The external chip never supplies samples or CPU inputs to Sauti.
+ * Exit 0 requires active gates and matching raw outputs, filtered gates
+ * and active voices. Exit 1 reports differences, 2 invalid or inactive. */
+#include "../src/decoders/retro/atari8/atari8_sapb.h"
+#include "c012294.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <inttypes.h>
+
+typedef struct {
+    ad_pokey ref;
+    uint64_t cycle, checks, writes, first, mismatches, active;
+    unsigned first_mask;
+    uint64_t raw[4], gate[4], voice[4];
+} Chip;
+static Chip chips[2];
+static Atari8Sapb sap;
+static Atari8Machine *machine;
+static unsigned count;
+
+static void advance(Chip *c,uint64_t cycle)
+{
+    if(cycle<c->cycle||cycle-c->cycle>1)exit(2);
+    if(cycle!=c->cycle)ad_pokey_advance(&c->ref,1);
+    c->cycle=cycle;
+}
+static void write_event(void *context,uint64_t cycle,uint16_t address,uint8_t value)
+{
+    (void)context;
+    Chip *c=&chips[count==2&&(address&16u)];
+    advance(c,cycle);
+    ad_pokey_write(&c->ref,address&15u,value);
+    ++c->writes;
+}
+bool __real_atari8_machine_init(Atari8Machine *,bool,bool,uint32_t,bool,Atari8MachineSink,void *);
+bool __wrap_atari8_machine_init(Atari8Machine *m,bool ntsc,bool stereo,uint32_t rate,
+                                bool dc,Atari8MachineSink sink,void *context)
+{
+    if(machine||!__real_atari8_machine_init(m,ntsc,stereo,rate,dc,sink,context))return false;
+    machine=m;
+    count=stereo?2:1;
+    for(unsigned i=0;i<count;++i){
+        ad_pokey_init(&chips[i].ref,m->pcm.clock_hz,rate);
+        ad_pokey_write(&chips[i].ref,W_SKCTL,3);
+    }
+    m->observe_pokey_write=write_event;
+    return true;
+}
+uint16_t __real_atari8_pcm_pokey_dac(const Atari8Pokey *);
+uint16_t __wrap_atari8_pcm_pokey_dac(const Atari8Pokey *p)
+{
+    if(!machine)exit(2);
+    unsigned index=p!=&machine->core.pokey[0];
+    Chip *c=&chips[index];
+    if(index>=count||p!=&machine->core.pokey[index]||c->checks!=machine->master_cycles)exit(2);
+    advance(c,c->checks);
+    unsigned mask=0,active=0;
+    for(unsigned i=0;i<4;++i){
+        unsigned ctl=p->audc[i];
+        if(ctl!=c->ref.AUDC[i])exit(2);
+        unsigned raw=p->output[i]^c->ref.out[i];
+        unsigned gate=raw^(i<2?(p->filter_latch[i]^c->ref.highpass_latch[i]):0);
+        bool enabled=(ctl&15u)&&!(ctl&16u);
+        c->raw[i]+=raw;
+        c->gate[i]+=gate;
+        active|=enabled;
+        if(enabled&&gate){++c->voice[i];mask|=1u<<i;}
+    }
+    if(mask&&!c->mismatches){c->first=c->checks;c->first_mask=mask;}
+    c->mismatches+=mask!=0;
+    c->active+=active;
+    ++c->checks;
+    return __real_atari8_pcm_pokey_dac(p);
+}
+static void array(const char *name,const uint64_t values[4])
+{
+    printf(",\"%s\":[",name);
+    for(unsigned i=0;i<4;++i)printf("%s%" PRIu64,i?",":"",values[i]);
+    putchar(']');
+}
+int main(int argc,char **argv)
+{
+    if(argc!=5||(strcmp(argv[3],"standard")&&strcmp(argv[3],"restart")))return 2;
+    char *end;
+    long intervals=strtol(argv[2],&end,10);
+    if(*end||intervals<1||intervals>100000)return 2;
+    long song=strtol(argv[4],&end,10);
+    if(end==argv[4]||*end||song<0||song>255)return 2;
+    static uint8_t data[8*1024*1024];
+    FILE *f=fopen(argv[1],"rb");
+    if(!f)return 2;
+    size_t n=fread(data,1,sizeof data,f);
+    bool ok=fgetc(f)==EOF&&!ferror(f);
+    if(fclose(f)||!ok||atari8_sapb_open_mode(&sap,data,n,(int)song,48000,NULL,NULL,
+        !strcmp(argv[3],"restart"))!=ATARI8_SAPB_OK||!machine)return 2;
+    if(sap.info.type!='B'&&sap.info.type!='C')return 2;
+    uint64_t origin=machine->master_cycles;
+    bool active=false;
+    for(long i=0;i<intervals;++i)if(atari8_sapb_interval(&sap)!=ATARI8_SAPB_OK)return 2;
+    int status=0;
+    for(unsigned i=0;i<count;++i){
+        Chip *c=&chips[i];
+        if(c->checks!=machine->master_cycles||!c->checks)return 2;
+        printf("{\"chip\":%u,\"origin\":%" PRIu64 ",\"checks\":%" PRIu64 ",\"writes\":%" PRIu64
+            ",\"active\":%" PRIu64 ",\"bad\":%" PRIu64 ",\"first\":%" PRIu64 ",\"mask\":%u",
+            i,origin,c->checks,c->writes,c->active,c->mismatches,c->first,c->first_mask);
+        array("raw",c->raw);array("gate",c->gate);array("voice",c->voice);
+        puts("}");
+        active|=c->active!=0;
+        for(unsigned v=0;v<4;++v)if(c->raw[v]||c->gate[v]||c->voice[v])status=1;
+    }
+    return fflush(stdout)||ferror(stdout)||!active?2:status;
+}

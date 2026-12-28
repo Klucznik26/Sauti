@@ -752,3 +752,59 @@ python3 tests/test_atari8_sap_b_schedule.py
 python3 tests/probe_atari8_sap_b_schedule.py --source "$ASAP_SRC" --clock-pair --song 0 --pcm-ms 229110 --mask 0 --mask 15 --mask 1 Mental_Age_Demo.sap
 python3 tests/probe_atari8_sap_b_schedule.py --source "$ASAP_SRC" --clock-pair --song 1 --pcm-ms 92410 --mask 0 --mask 15 Mental_Age_Demo.sap
 ```
+
+### SAP B/C — faza dzielników przed INIT
+
+Wcześniejsze pomiary PCM opisują stan do `d681978d` włącznie. W SAP B/C
+odtwarzacz przekazuje sterowanie do INIT z już zwolnionym SKCTL. Dotąd
+oba dzielniki startowały z fazą zerową. Teraz przyjmują fazę taką jak
+po ustabilizowanym Init POKEY, z opóźnieniem propagacji do wyjścia.
+Pierwsze przełączenia czystego tonu przy AUDF=0 przypadają na cykle 25
+i 84 dla dzielników 28 i 114. Test `test_prescaler_start` sprawdza te
+granice na obu układach w typach B i C. Przed poprawką test zawodził.
+Nie zmieniono wspólnego resetu POKEY, typów D/S ani modelu slow IRQ.
+
+Sonda `probe_atari8_sap_gate_reference.c` przekazuje te same zapisy do
+C012294 od początku INIT. Przed każdym odczytem miksera porównuje osobno
+cztery wyjścia generatorów, stan po filtrze górnoprzepustowym i stan
+kanałów z niezerową głośnością poza trybem volume-only. Pole `first`
+dotyczy pierwszego błędu na takim aktywnym kanale. Kod zakończenia 1
+obejmuje też różnice na kanałach wyciszonych. Model odniesienia nie
+steruje procesorem Sauti. Sonda nie ocenia charakterystyki analogowej.
+
+Przed poprawką w pierwszych 100 interwałach standardowych utworu 1
+`Mental_Age_Demo` różnice na aktywnych kanałach wystąpiły w 2 625 237
+cyklach, od cyklu 41 521. Dla utworu 0 było to 1 350 849 cykli od 37 601.
+
+| Utwór | Tryb | Cykle z INIT po poprawce | Cykle z różnicą na dowolnym wyjściu |
+|---|---|---:|---:|
+| 0 | standard | 406 330 298 | 0 |
+| 0 | restart | 406 364 409 | 0 |
+| 1 | standard | 163 898 811 | 0 |
+| 1 | restart | 163 932 921 | 0 |
+
+Ponowny pomiar IRQ utworu 0 potwierdził 23 056 i 23 080 wejść bez
+błędów. Wyniki porównania klatek rejestrów z ASAP nie zmieniły się.
+W trybie standardowym po poprawce korelacja poziomu i widma z wariantem
+`rational` wynosi 0,992817 i 0,980256 dla utworu 0 oraz 0,992246
+i 0,969664 dla utworu 1. Korelacja przebiegu wynosi odpowiednio 0,134514
+i −0,008020. Zgodność sygnałów cyfrowych dla tych samych zapisów
+nie gwarantuje identycznego PCM z innym odtwarzaczem.
+
+Sprawdzono również po 64 interwały Hugo_1, Fatum, Fatum_Ingame
+i Decision_in_the_Desert bez różnic wyjść. Dla Hugo_1 i Mental_Age_Demo
+standardowe odtwarzanie buforowane, skoki i reset zachowały zgodność
+z liniowym PCM Sauti po 528 000 ramek przy 48 kHz.
+
+```sh
+core=src/decoders/retro/atari8
+cc -O2 -std=c11 -I"$core" -I"$RMT_POKEY_REFERENCE_DIR" \
+  -Wl,--wrap=atari8_machine_init,--wrap=atari8_pcm_pokey_dac \
+  tests/probe_atari8_sap_gate_reference.c "$RMT_POKEY_REFERENCE_DIR/c012294.c" \
+  "$core"/atari8_{cpu,machine,core,pokey,pcm,sapb,sapb_stream,sap_stream,sapr}.c \
+  -lm -o build/sap-gates
+for mode in standard restart; do
+  build/sap-gates Mental_Age_Demo.sap 11424 "$mode" 0
+  build/sap-gates Mental_Age_Demo.sap 4608 "$mode" 1
+done
+```

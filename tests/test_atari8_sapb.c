@@ -201,6 +201,33 @@ static void test_timer4_return_edge(void)
     }
 }
 
+static void test_prescaler_start(void)
+{
+    /* No STIMER. A pure tone with AUDF=0 toggles at each slow pulse.
+     * Both chips must see the same released prescaler before INIT. */
+    for (unsigned cmc=0;cmc<2;++cmc) for (unsigned slow=0;slow<2;++slow) {
+        uint8_t data[256];
+        size_t n=(size_t)sprintf((char *)data,"SAP\r\n%sSTEREO\r\n",
+            cmc?"TYPE C\r\nMUSIC 2000\r\nPLAYER 2000\r\n":
+                "TYPE B\r\nINIT 2003\r\nPLAYER 2006\r\n");
+        const uint8_t segment[]={0xff,0xff,0,0x20,6,0x20,0,0,0,0x60,0,0,0x60};
+        memcpy(data+n,segment,sizeof(segment));
+        Atari8Sapb s;
+        CHECK(atari8_sapb_open(&s,data,n+sizeof(segment),0,48000,NULL,NULL)==ATARI8_SAPB_OK);
+        for (unsigned chip=0;chip<2;++chip) {
+            Atari8Pokey *p=&s.machine.core.pokey[chip];
+            CHECK(atari8_pokey_write(p,8,(uint8_t)slow));
+            CHECK(atari8_pokey_write(p,1,0xaf));
+        }
+        unsigned first=slow?84:25;
+        CHECK(s.machine.master_cycles<first);
+        CHECK(atari8_machine_idle(&s.machine,(uint32_t)(first-1-s.machine.master_cycles))==ATARI8_MACHINE_OK);
+        for (unsigned chip=0;chip<2;++chip) CHECK(!s.machine.core.pokey[chip].output[0]);
+        CHECK(atari8_machine_idle(&s.machine,1)==ATARI8_MACHINE_OK);
+        for (unsigned chip=0;chip<2;++chip) CHECK(s.machine.core.pokey[chip].output[0]);
+    }
+}
+
 static void test_idle_timer_irq(bool cmc)
 {
     /* Arm timer 1 well beyond RTS. The handler disables it and counts entries. */
@@ -1424,7 +1451,7 @@ int main(void)
     test_declared_eof();
     test_text_metadata();
     test_time_metadata();
-    test_play(false); test_play(true); test_bad(); test_host_antic(); test_shadow_load(); test_overlong_player(); test_idle_timer_irq(false); test_idle_timer_irq(true); test_timer4_return_edge(); test_refresh(); test_legacy_vbi_chain(); test_restart_call_irq(); test_frame_restart(); test_sapc(); test_sapd(); test_saps();
+    test_play(false); test_play(true); test_bad(); test_host_antic(); test_shadow_load(); test_overlong_player(); test_prescaler_start(); test_idle_timer_irq(false); test_idle_timer_irq(true); test_timer4_return_edge(); test_refresh(); test_legacy_vbi_chain(); test_restart_call_irq(); test_frame_restart(); test_sapc(); test_sapd(); test_saps();
     puts("PASS: experimental Atari8 SAP-B/C/D/S");
     return 0;
 }

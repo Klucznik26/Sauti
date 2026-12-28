@@ -238,6 +238,13 @@ Atari8SapbResult atari8_sapb_open_model(Atari8Sapb *s, const uint8_t *data,
     s->machine.sap_host_scheduled = true;
     s->machine.sap_covox=info.covox;
     for (unsigned ch=0;ch<(info.stereo?2u:1u);++ch) {
+        /* Host-called players start with SKCTL already released. Use
+         * settled prescaler phases, including propagation to audio, as
+         * after a long Init. Do not advance the CPU or invent STIMER. */
+        if ((info.type=='B'||info.type=='C') && !(timing_flags&ATARI8_TIMING_SLOW_IRQ)) {
+            s->machine.core.pokey[ch].phase28=3;
+            s->machine.core.pokey[ch].phase114=30;
+        }
         s->machine.core.pokey[ch].experimental_stimer=(timing_flags&ATARI8_TIMING_STIMER)!=0;
         s->machine.core.pokey[ch].experimental_slow_irq=(timing_flags&ATARI8_TIMING_SLOW_IRQ)!=0;
     }
