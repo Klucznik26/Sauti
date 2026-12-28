@@ -39,25 +39,33 @@ def scanners(source, tmp):
     return tools
 
 
-def compare(ours, reference, frames):
+def compare(ours, reference, frames, show_ranges=False):
     if len(ours) != frames or len(reference) != frames:
         raise ValueError(f'incomplete trace: Sauti={len(ours)} ASAP={len(reference)} expected={frames}')
-    first = None
+    ranges = []
     equal = 0
     for index, (a, b) in enumerate(zip(ours, reference), 1):
         if len(a) != len(b):
             raise ValueError('different POKEY counts')
         if audible(a) == audible(b):
             equal += 1
-        elif first is None:
-            first = index
-    return f'{equal}/{frames} first_diff={first or "-"}'
+        elif ranges and ranges[-1][1] == index - 1:
+            ranges[-1][1] = index
+        else:
+            ranges.append([index, index])
+    first = ranges[0][0] if ranges else '-'
+    result = f'{equal}/{frames} first_diff={first}'
+    if show_ranges:
+        spans = ','.join(str(a) if a == b else f'{a}-{b}' for a, b in ranges)
+        result += f' ranges={spans or "-"}'
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', required=True, type=Path)
     parser.add_argument('--sap-trace', required=True)
+    parser.add_argument('--ranges', action='store_true', help='show all differing frame spans (1-based, inclusive)')
     parser.add_argument('--song', type=int)
     parser.add_argument('--frames', type=int, default=500)
     parser.add_argument('--scheduler', choices=('format', 'auto', 'frame-restart'), default='format')
@@ -75,7 +83,7 @@ def main():
                               boundaries=(period, args.frames), scheduler=args.scheduler)
             for mode, tool in tools.items():
                 reference = asap_frames(tool, name, song, args.frames)
-                result = compare(ours, reference, args.frames)
+                result = compare(ours, reference, args.frames, args.ranges)
                 print(f'{name} song={song} scheduler={args.scheduler} ASAP={mode} {result}')
 
 

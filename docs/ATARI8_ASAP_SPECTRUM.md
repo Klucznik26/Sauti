@@ -272,3 +272,31 @@ python3 tests/probe_atari8_asap_registers.py --asapscan ASAPSCAN \
 `probe_maktabasauti_pcm` powstaje z `tests/probe_maktabasauti_pcm.c`
 i biblioteki, a narzędzia śledzące z `tests/trace_atari8_sapb.c`
 i `tests/trace_atari8_rmt_writes.c`.
+
+## Kolejne etapy weryfikacji SAP
+
+1. Ustalić przyczynę powtarzalnej różnicy w `Mental_Age_Demo` i odtworzyć
+   ją w syntetycznym teście IRQ. Porównywać oba tryby z pełną klatką ASAP
+   i sprawdzać, czy utwór 1 zachowuje zgodność 500/500.
+2. Sprawdzić pozostałe przypadki SAP na lokalnym zbiorze. Oddzielić
+   rozbieżności CPU, IRQ, FASTPLAY i RANDOM od ograniczeń narzędzi odniesienia.
+3. Dla każdej obsługiwanej odmiany sprawdzić PCM, koniec odtwarzania
+   i przewijanie względem odtwarzania od początku. Powtórzyć testy
+   PAL, NTSC, mono i stereo z kontrolą pamięci.
+
+### Mental_Age_Demo, utwór 0
+
+Opcja `--ranges` w powyższym poleceniu wypisuje wszystkie przedziały
+rozbieżnych klatek, od 1 i z oboma końcami włącznie. W trybie
+`frame-restart` w przedziale 97–128 i ponownie 289–320 układ różnic
+jest identyczny po przesunięciu o 192 klatki. Pozostałe różnice występują
+w klatkach 258, 262, 264, 267, 277, 285, 455 i 464.
+
+W interwale 93 Sauti zeruje IRQEN w takcie 35557 i włącza je ponownie
+w 35563. Zapisy do $D205, $D204 i $D206 kończą się już po granicy
+35568. W kolejnym interwale pojawia się dodatkowe potwierdzenie IRQ
+w takcie 30337. Próba przerwania procedury na granicy interwału
+przesunęła pierwszą różnicę z klatki 97 na 99, lecz wciąż dała 52
+rozbieżne klatki na 500. Dekoder zachował dotychczasowe zachowanie.
+Następny pomiar powinien objąć ponowne uzbrojenie timera po wyłączeniu
+IRQ w klatce 98 i porównać ten sam fragment 192 klatki później.
