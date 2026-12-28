@@ -507,7 +507,6 @@ static Atari8SapbResult continuous_stack_interval(Atari8Sapb *s)
      * before its first PHP forever. Do not mask I or clear the source. */
     if (m->cpu.irq_accepted && atari8_machine_step(m)!=ATARI8_MACHINE_OK)
         return s->status=ATARI8_SAPB_RUNTIME;
-    uint16_t pc=m->cpu.pc;uint8_t sp=m->cpu.sp;
     if (!atari8_machine_sap_service(m,s->info.player))
         return s->status=ATARI8_SAPB_RUNTIME;
     ++s->continuous_player_calls;s->next_deadline+=s->info.interval;
@@ -515,7 +514,10 @@ static Atari8SapbResult continuous_stack_interval(Atari8Sapb *s)
     while (m->master_cycles<s->next_deadline) {
         if (atari8_machine_step(m)!=ATARI8_MACHINE_OK)
             return s->status=ATARI8_SAPB_RUNTIME;
-        if (!returned && m->cpu.pc==pc && m->cpu.sp==sp) returned=true;
+        /* A guest can rewrite the return PC, or jump back to the same
+         * PC/SP without unwinding the wrapper. Count its actual RTI. */
+        const Atari8Trace *last=&m->trace[(m->trace_next+ATARI8_TRACE_SIZE-1u)%ATARI8_TRACE_SIZE];
+        if (last->pc==0xd20eu && m->cpu.sp==(uint8_t)(last->sp+3u)) returned=true;
     }
     if (!returned) ++s->abandoned_calls;
     while (m->master_cycles>=s->next_deadline+s->info.interval) {

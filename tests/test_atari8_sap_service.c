@@ -172,6 +172,18 @@ int main(void)
     CHECK(atari8_sapb_interval(s)==ATARI8_SAPB_OK&&s->machine.ram[0x82]==1);
     CHECK(!(s->machine.ram[0x80]&ATARI8_CPU_I)&&s->machine.cpu.sp==0xff&&!s->abandoned_calls);
     CHECK(!s->machine.core.pokey[0].irq_pending);
+    /* A redirected RTI still completes the wrapper. Conversely, TXS and
+     * JMP can reproduce the original PC/SP without executing that RTI. */
+    setup(s,a,p,n,48000,false);
+    static const uint8_t redirect[]={0xa9,0,0x8d,0xfe,1,0xa9,0x24,0x8d,0xff,1,0x60};
+    static const uint8_t loop[]={0x4c,0,0x24};
+    CHECK(atari8_machine_load(&s->machine,0x2100,redirect,sizeof redirect));
+    CHECK(atari8_machine_load(&s->machine,0x2400,loop,sizeof loop));
+    CHECK(atari8_sapb_interval(s)==ATARI8_SAPB_OK&&!s->abandoned_calls&&s->machine.cpu.pc==0x2400);
+    setup(s,a,p,n,48000,false);
+    static const uint8_t escape[]={0xa2,0xff,0x9a,0x4c,0,0x20};
+    CHECK(atari8_machine_load(&s->machine,0x2100,escape,sizeof escape));
+    CHECK(atari8_sapb_interval(s)==ATARI8_SAPB_OK&&s->abandoned_calls==1);
     /* Nonreturning service retains its frames; JAM is still a fault. */
     setup(s,a,p,n,48000,false);static const uint8_t hang[]={0x4c,0,0x21};CHECK(atari8_machine_load(&s->machine,0x2100,hang,sizeof hang));
     for(unsigned j=1;j<=4;++j){CHECK(atari8_sapb_interval(s)==ATARI8_SAPB_OK);CHECK(s->abandoned_calls==j&&s->machine.cpu.sp==(uint8_t)(255-8*j));}

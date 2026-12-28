@@ -1533,3 +1533,52 @@ podutwór 0, dał jeden zapis przez 86 900 ms (3 832 290 ramek mono
 44,1 kHz). Końcowy IRQST wynosił $FF. Dlatego dla SEROR i SEROC
 korzystamy z C012294. Zgodność z ASAP na poziomie wywołań CPU
 nie oznacza zgodności PCM ani identycznej sekwencji zapisów tego pliku.
+
+### SAP D — powroty z PLAYER w ośmiu podutworach
+
+W trybie service-stack licznik abandoned_calls mierzy teraz okresy bez
+wykonania końcowego RTI pod $D20E. Wcześniejsza kontrola szukała PC i SP
+sprzed wywołania. Program może zmienić adres powrotu lub odtworzyć PC
+i SP przez TXS i JMP. Oba przypadki obejmuje test_atari8_sap_service.
+Zmiana dotyczy diagnostyki i nie steruje odtwarzaniem.
+
+Sonda porównuje Sauti z oryginalnym ASAP (ten sam SHA-256 co wyżej).
+Obserwuje PC i SP przed wstrzyknięciem procedury i zawartość stosu
+przed RTI. Osobno porównuje ostatnie wartości zapisane do AUDF, AUDC
+i AUDCTL na granicach klatek wideo. Wymaga jednego wywołania na klatkę.
+Liczbę klatek zaokrąglono w górę do objęcia TIME.
+
+| Plik | Podutwór | Klatki | Bez RTI w obu | Różne stany audio |
+|---|---:|---:|---:|---:|
+| Lemmings_Intro | 0 | 10 753 | 1457 | 0 |
+| Microx | 3 | 690 | 53 | 0 |
+| Microx | 4 | 1598 | 216 | 0 |
+| Quadron | 0 | 7682 | 0 | 88 |
+| Vaxeen_Cygnus_Lyrae | 0 | 10 201 | 1146 | 0 |
+| Vaxeen_Poison | 0 | 19 374 | 1938 | 0 |
+| Vaxeen_Star_Pawns | 0 | 6146 | 769 | 0 |
+| Vaxeen_Vaxeen_4U | 0 | 15 263 | 2489 | 0 |
+
+We wszystkich 71 707 klatkach liczba powrotów była identyczna.
+W 8068 klatkach żaden silnik nie doszedł do RTI procedury. Sam brak
+RTI nie dowodzi błędu ani narastającego zagnieżdżenia na stosie.
+W Quadron oba silniki miały 479 powrotów ze zmienionym PC i zachowanym
+SP. Stary licznik Sauti zgłaszał tu 336 niedokończonych wywołań.
+
+W Quadron pierwsza różnica dotyczyła klatki 27 (licząc od 1).
+Wszystkie 88 różnic ogranicza się do AUDC4. Oba silniki wykonały
+688 598 zapisów w trybie volume-only. Liczba i 64-bitowa suma kontrolna
+uporządkowanych wartości są zgodne. Położenie zapisów względem granic
+klatek wymaga dalszego sprawdzenia. Kod wyjścia sondy sprawdza liczbę
+powrotów oraz licznik Sauti, różnice rejestrów są raportowane osobno.
+
+Niezależna próba service-stream przy 48 kHz potwierdziła zgodność
+69 026 880 ramek PCM Sauti między odtwarzaniem liniowym i buforowanym
+oraz 134 odczytów po przewinięciu wstecz wykraczających poza bufor.
+Nie porównuje ona przebiegu PCM z ASAP.
+
+```sh
+sh tests/build_atari8_sap_nested.sh "$ASAP_SRC" build/sap-nested
+build/sap-nested build/sap-fuzz-corpus/Quadron.sap 0 7682
+build/sap-nested build/sap-fuzz-corpus/Microx.sap 3 690
+```
