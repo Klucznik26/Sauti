@@ -66,7 +66,7 @@ def build(source, tmp):
 
 
 def check(tmp, name, frames):
-    song, period, calls = header(name)
+    song, period, calls = header(name, frames)
     reference = []
     with tempfile.TemporaryFile(mode='w+') as log:
         with subprocess.Popen([tmp / 'scan', '-d', '-s', song, name], stdout=subprocess.PIPE,
@@ -85,7 +85,7 @@ def check(tmp, name, frames):
 
     def run(data):
         result = subprocess.run([tmp / 'trace', name, song, 'format', '0',
-                                 str(calls * frames + 1), '--video-frames'],
+                                 str(calls), '--video-frames'],
                                 input=data or '', capture_output=True, text=True, check=True)
         if '# type=B ' not in result.stdout or 'mode=standard ' not in result.stdout:
             raise ValueError('expected SAP B with returning PLAYER')

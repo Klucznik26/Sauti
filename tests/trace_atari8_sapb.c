@@ -46,12 +46,12 @@ static void instruction(void *ctx, const Atari8Trace *t)
            (unsigned)t->p,(unsigned)t->irq,(unsigned)t->nmi);
 }
 
-/* The observer runs immediately before the register changes. A write
- * on the boundary belongs to that frame, so wait for a strictly later
- * cycle. Also sample after each interval to cover silent periods. */
+/* Emit through the last fully committed cycle. The write observer
+ * runs before the change, while interval completion includes all writes
+ * at the current cycle, even at the end of the last requested frame. */
 static void video_frames(TraceOutput *o, uint64_t cycle)
 {
-    while (o->next_frame < cycle-o->origin) {
+    while (o->next_frame <= cycle-o->origin) {
         if (!accept_event(o)) return;
         printf("F\t%" PRIu64, o->next_frame);
         for (unsigned chip=0; chip<(o->machine->core.stereo ? 2u : 1u); ++chip) {
@@ -69,7 +69,7 @@ static void write_pokey(void *ctx, uint64_t cycle, uint16_t address, uint8_t val
 {
     TraceOutput *o=ctx;
     if (o->period) {
-        video_frames(o,cycle);
+        if (cycle>o->origin) video_frames(o,cycle-1u);
         return;
     }
     if (!accept_event(o)) return;
@@ -109,7 +109,8 @@ int main(int argc, char **argv)
     long song,first,count;
     unsigned timing_flags=0;
     while (argc>1) {
-        if (!strcmp(argv[argc-1],"--experimental-slow-irq")) timing_flags|=ATARI8_TIMING_SLOW_IRQ;
+        if (!strcmp(argv[argc-1],"--experimental-stimer")) timing_flags|=ATARI8_TIMING_STIMER;
+        else if (!strcmp(argv[argc-1],"--experimental-slow-irq")) timing_flags|=ATARI8_TIMING_SLOW_IRQ;
         else if (!strcmp(argv[argc-1],"--stack-service")) timing_flags|=ATARI8_TIMING_SERVICE_STACK;
         else break;
         --argc;
@@ -120,7 +121,7 @@ int main(int argc, char **argv)
     if ((argc!=6 && !events && !writes && !video) || !number(argv[2],-1,255,&song) ||
         (strcmp(argv[3],"standard") && strcmp(argv[3],"frame-restart") && strcmp(argv[3],"format") && strcmp(argv[3],"auto")) ||
         !number(argv[4],0,video ? 0 : 1000000,&first) || !number(argv[5],1,100000,&count)) {
-        fprintf(stderr,"Usage: %s INPUT.sap SONG format|auto|standard|frame-restart FIRST_INTERVAL COUNT [--events|--writes|--video-frames] [--experimental-slow-irq] [--stack-service]\n",argv[0]);
+        fprintf(stderr,"Usage: %s INPUT.sap SONG format|auto|standard|frame-restart FIRST_INTERVAL COUNT [--events|--writes|--video-frames] [--experimental-stimer] [--experimental-slow-irq] [--stack-service]\n",argv[0]);
         return 2;
     }
     FILE *f=fopen(argv[1],"rb");
@@ -195,6 +196,7 @@ int main(int argc, char **argv)
            (unsigned)s.info.interval,(unsigned)s.info.stereo,o.origin,
            (unsigned)s.info.player);
     printf("# stack_service=%u\n",(unsigned)s.stack_service);
+    printf("# stimer=%s\n",s.machine.core.pokey[0].experimental_stimer ? "physical" : "legacy");
     puts("# trace_version=2; polys=poly4,poly5,poly9_17_shared");
     puts("# I: interval cycle PC opcode_bytes A X Y SP P IRQ NMI");
     puts("# W: interval cycle address raw_value");

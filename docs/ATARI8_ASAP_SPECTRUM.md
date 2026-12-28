@@ -358,3 +358,29 @@ odczytanej z $0E. Zerowanie $0E pod $423D zaczyna się w takcie 35571,
 już po granicy FASTPLAY. W następnym interwale CPU odczytuje 0
 i wykonuje inkrementację pod $4228. To osobny przypadek przerwania
 rozpoczętego przed granicą i kończonego po niej.
+
+### Stan stosu przy kolejnym PLAYER i zakres pomiaru
+
+W pełnej klatce ASAP po odczycie $0E pod $4224 w takcie 35561
+interwału 93 procesor przechodzi do następnego wywołania z SP=$FB
+i $0E=1. Pod $3D08 ma już SP=$F9 po JSR. Sauti w `frame-restart`
+kończy obsługę IRQ, zeruje $0E i wchodzi pod $3D08 z SP=$FD.
+Różnica czterech bajtów odpowiada ramce IRQ i zapisanemu akumulatorowi.
+W bieżącym modelu Sauti nie porzucamy procedury przy tej granicy.
+Sam eksperyment z przerwaniem IRQ nie zmniejszył liczby różnic.
+
+`probe_atari8_sap_full_frame.py` wymaga teraz potwierdzenia
+`# stimer=physical` w śladzie. Przy ręcznym uruchamianiu
+`trace_atari8_sapb` tryby `format` i `auto` już wybierają ten model.
+Do jawnego `standard` lub `frame-restart` należy dodać
+`--experimental-stimer` na końcu polecenia, tak jak w narzędziu
+renderującym. Bez tej opcji jawne tryby diagnostyczne zachowują
+starszy model. Powtórzenie czterech pomiarów z tabeli na dekoderze
+`cec6cd94` z fizycznym STIMER potwierdziło wszystkie wyniki.
+
+Ślad obejmuje również ostatnią ukończoną klatkę. Zapis w takcie
+35568 należy do pierwszej klatki PAL, a zapis w takcie 35569 do drugiej.
+Liczbę interwałów FASTPLAY zaokrąglamy w górę raz dla całego pomiaru.
+Przy FASTPLAY 208 na dwie klatki PAL wystarczą trzy wywołania.
+Test syntetyczny kończy czwarte instrukcją JAM, aby wykryć wykonanie
+poza żądanym zakresem.

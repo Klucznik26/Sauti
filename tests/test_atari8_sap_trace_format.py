@@ -41,13 +41,52 @@ with tempfile.TemporaryDirectory() as work:
     assert header(path) == ('0', 262 * 114, 2)
     path.write_bytes(b'SAP\r\n' + b'\r\n' * 2100 + b'TYPE\tS\r\nDEFSONG  003\r\n')
     assert header(path) == ('3', 312 * 114, 4)
+    # Round up once for the complete observation window. With FASTPLAY
+    # 208, two PAL frames need three calls. A fourth hits JAM.
+    path.write_bytes(b'SAP\r\nTYPE B\r\nINIT 2000\r\nPLAYER 2100\r\nFASTPLAY 208\r\n\xff\xff'
+                     + segment(0x2000, bytes.fromhex('a9 03 85 80 60'))
+                     + segment(0x2100, bytes.fromhex('c6 80 30 01 60 02')))
+    song, period, calls = header(path, 2)
+    assert calls == 3
+    assert len(sap_states(tool, path, song, calls, boundaries=(period, 2))) == 2
+    assert subprocess.run([tool, path, song, 'format', '0', '4'], capture_output=True).returncode == 1
     # Two PLAYER calls per NTSC frame. Each increments a byte, writes
     # the counter to chip 1 and its complement to the mirrored chip 2.
     path.write_bytes(b'SAP\r\nTYPE B\r\nINIT 2000\r\nPLAYER 2100\r\nSTEREO\r\nNTSC\r\nFASTPLAY 131\r\n\xff\xff'
                      + segment(0x2000, bytes.fromhex('a9 00 85 80 60'))
                      + segment(0x2100, bytes.fromhex('e6 80 a5 80 8d 00 d2 49 ff 8d 30 d2 60')))
-    states = sap_states(tool, path, '0', 22, boundaries=(262 * 114, 10))
+    states = sap_states(tool, path, '0', 20, boundaries=(262 * 114, 10))
     assert [(s[0], s[9]) for s in states] == [(n, 255-n) for n in range(2, 21, 2)]
+    # Enabling IRQEN before STIMER exposes the active model through
+    # IRQST bit 0. Request exactly two PAL intervals, with no trailing call.
+    init = bytes.fromhex('78 a9 03 8d 0f d2 a9 40 8d 08 d2 a9 1f 8d 00 d2 '
+                         'a9 1f 8d 01 d2 8d 09 d2 a9 01 8d 0e d2 60')
+    player = bytes.fromhex('a9 00 8d 0e d2 a9 01 8d 0e d2 8d 09 d2 '
+                           'ad 0e d2 29 01 09 1e 8d 01 d2 60')
+    path.write_bytes(b'SAP\r\nTYPE B\r\nINIT 2000\r\nPLAYER 2100\r\n\xff\xff'
+                     + segment(0x2000, init) + segment(0x2100, player))
+    for mode, legacy, physical in (
+        ('standard', [30, 31], [31, 31]),
+        ('frame-restart', [31, 31], [31, 30]),
+    ):
+        for enabled, expected in ((False, legacy), (True, physical)):
+            states = sap_states(tool, path, '0', 2, boundaries=(312 * 114, 2),
+                                scheduler=mode, physical_stimer=enabled)
+            assert [s[1] for s in states] == expected
+    states = sap_states(tool, path, '0', 2, boundaries=(312 * 114, 2), physical_stimer=True)
+    assert [s[1] for s in states] == [31, 31]
+    # End the same countdown with a write at the PAL boundary or
+    # one cycle later. RTS runs in the second frame in both cases.
+    for tail, cycle, expected in (('78 88 d0 fd ea ea', 35568, 31),
+                                  ('79 88 d0 fd', 35569, 0)):
+        player = bytes.fromhex('a2 19 a0 00 88 d0 fd ca d0 f8 a0 ' + tail + ' 8d 01 d2 60')
+        path.write_bytes(b'SAP\r\nTYPE B\r\nINIT 2000\r\nPLAYER 2100\r\n\xff\xff'
+                         + segment(0x2000, bytes.fromhex('a9 1f 60')) + segment(0x2100, player))
+        args = [tool, path, '0', 'standard', '0', '1']
+        writes = subprocess.check_output(args + ['--writes'], text=True)
+        assert f'W\t0\t{cycle}\tD201\t1F\n' in writes
+        states = sap_states(tool, path, '0', 1, boundaries=(35568, 2), scheduler='standard')
+        assert [s[1] for s in states] == [expected, 31]
     # Auto needs a finite TIME and can detect overlong but returning calls.
     path.write_bytes(b'SAP\r\nTYPE B\r\nINIT 2000\r\nPLAYER 2100\r\nTIME 00:00.500\r\n\xff\xff'
                      + segment(0x2000, b'\x60')

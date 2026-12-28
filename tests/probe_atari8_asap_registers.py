@@ -52,7 +52,7 @@ def audible(r):
     return out
 
 
-def header(name):
+def header(name, frames=1):
     with open(name, 'rb') as source:
         head = source.read(16384).split(b'\xff\xff', 1)[0]
     fields = {}
@@ -66,7 +66,7 @@ def header(name):
     song = fields.get(b'DEFSONG', b'').lstrip(b'0')
     if fast.isdigit() and len(fast) <= 5:
         period = int(fast)
-    return song.decode() if song.isdigit() and len(song) <= 3 else '0', lines * 114, math.ceil(lines / period)
+    return song.decode() if song.isdigit() and len(song) <= 3 else '0', lines * 114, math.ceil(lines * frames / period)
 
 
 def asap_frames(tool, name, song, frames):
@@ -97,14 +97,18 @@ def sap_write_frames(lines, frame, count):
     raise RuntimeError(f'incomplete SAP video trace: {len(states)} of {count} frames')
 
 
-def sap_states(tool, name, song, calls, *, boundaries=None, scheduler='format'):
+def sap_states(tool, name, song, calls, *, boundaries=None, scheduler='format', physical_stimer=False):
     command = [tool, name, song, scheduler, '0', str(calls)]
     if boundaries:
         command.append('--video-frames')
+    if physical_stimer and scheduler in ('standard', 'frame-restart'):
+        command.append('--experimental-stimer')
     trace = subprocess.run(command, capture_output=True, text=True)
     if trace.returncode:
         raise RuntimeError(trace.stderr.strip() or f'SAP trace exit {trace.returncode}')
     text = trace.stdout
+    if physical_stimer and '# stimer=physical' not in text.splitlines():
+        raise RuntimeError('SAP trace did not confirm physical STIMER')
     if boundaries:
         return sap_write_frames(text.splitlines(), *boundaries)
     times, states, step = [], [], 1
@@ -148,10 +152,9 @@ def judge(name, args):
             return name, None, 'does not open in ASAP' if args.rmt_trace else 'no --rmt-trace'
         times, ours, step = rmt_states(args.rmt_trace, name, 4 * args.frames, len(theirs[0]) > 9)
     else:
-        song, frame, calls = header(name)
+        song, frame, intervals = header(name, args.frames)
         theirs = asap_frames(args.asapscan, name, song, args.frames)
         try:
-            intervals = calls * args.frames + 12
             if args.sap_writes:
                 if len(theirs) != args.frames:
                     return name, None, f'ASAP supplied only {len(theirs)} frames'
@@ -161,7 +164,7 @@ def judge(name, args):
                     return name, None, 'different POKEY counts'
                 equal = sum(audible(a) == audible(b) for a, b in zip(ours, theirs))
                 return name, equal / args.frames, ''
-            times, ours, step = sap_states(args.sap_trace, name, song, intervals, scheduler=args.sap_scheduler)
+            times, ours, step = sap_states(args.sap_trace, name, song, intervals + 12, scheduler=args.sap_scheduler)
         except RuntimeError as error:
             return name, None, str(error)
     if not theirs or len(ours) < 50 or len(theirs[0]) != len(ours[0]):

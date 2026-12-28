@@ -76,15 +76,15 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         tools = scanners(args.source, Path(directory))
         for name in args.files:
-            song, period, calls = header(name)
+            song, period, calls = header(name, args.frames)
             if args.song is not None:
                 song = str(args.song)
-            ours = sap_states(args.sap_trace, name, song, calls * args.frames + 12,
-                              boundaries=(period, args.frames), scheduler=args.scheduler)
+            ours = sap_states(args.sap_trace, name, song, calls,
+                              boundaries=(period, args.frames), scheduler=args.scheduler, physical_stimer=True)
             for mode, tool in tools.items():
                 reference = asap_frames(tool, name, song, args.frames)
                 result = compare(ours, reference, args.frames, args.ranges)
-                print(f'{name} song={song} scheduler={args.scheduler} ASAP={mode} {result}')
+                print(f'{name} song={song} scheduler={args.scheduler} stimer=physical ASAP={mode} {result}')
 
 
 if __name__ == '__main__':
