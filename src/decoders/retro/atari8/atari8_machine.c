@@ -9,7 +9,7 @@ static bool io_address(uint16_t a)
 
 static void sync_irq(Atari8Machine *m)
 {
-    atari8_cpu_set_irq(&m->cpu, atari8_core_irq(&m->core) || m->sap_seroc_pad);
+    atari8_cpu_set_irq(&m->cpu, atari8_core_irq(&m->core) || m->sap_serial_pad);
 }
 
 /* SAP force-break with a fast independent timer 1 and slow timer 2.
@@ -47,6 +47,32 @@ static void sap_twotone_step(Atari8Machine *m,unsigned chip)
         p->counter[0]=(uint32_t)p->audf[0]+5u;
         p->counter[1]=(uint32_t)p->audf[1]+1u;
         p->fast_reload_valid[0]=false;
+    }
+}
+
+/* SKCTL select 010 clocks one output bit per pair of timer 4 pulses.
+ * The edge detector, shifter load and output-ready latch are successive
+ * clocks. A queued byte can replace the stop bit at the next frame edge. */
+static void sap_transmit(Atari8SapTransmitter *tx,const Atari8Pokey *p)
+{
+    if (tx->ready && (tx->enable & 16u)) tx->irq=true;
+    tx->ready=false;
+    if (tx->delay && !--tx->delay) {
+        if (tx->load) {
+            /* Writes up to the load replace the same holding byte. */
+            tx->pending=false;
+            tx->bits=10;
+            tx->ready=true;
+        } else if (tx->bits) --tx->bits;
+    }
+    if (!(p->skctl & 0x70u)) tx->divider=false;
+    else if (p->receive_timer4_pulse) {
+        tx->divider=!tx->divider;
+        if (tx->divider && (p->skctl & 0x20u)) {
+            /* A write on the pulse itself misses the setup window. */
+            tx->delay=2;
+            tx->load=tx->bits<=1u && tx->pending;
+        }
     }
 }
 
@@ -105,7 +131,12 @@ static void tick(Atari8Machine *m)
     ++m->master_cycles;
     /* IRQEN reaches the physical pad one clock after the bus write.
      * Only the primary chip drives the CPU input. */
-    m->sap_seroc_pad=m->sap_seroc_enabled && !m->sap_serial_unknown[0];
+    if(m->sap_continuous){
+        Atari8SapTransmitter *tx=m->sap_tx;
+        sap_transmit(tx,&m->core.pokey[0]);
+        if(m->core.stereo)sap_transmit(tx+1,&m->core.pokey[1]);
+        m->sap_serial_pad=tx->irq || ((tx->enable&8u) && !tx->bits);
+    }
     /* VBI status is readable at scanline 248, physical bus slot 7,
      * independently of NMIEN (Hardware Reference 1.2/4.8). The tick
      * completes slot master_cycles-1 before bus_read samples the latch.
@@ -234,9 +265,10 @@ static uint8_t bus_read(void *context, uint16_t a)
     uint8_t value;
     if (atari8_core_read(&m->core, a, &value)) {
         /* SEROC is live and active low even when masked in IRQEN. */
-        if (m->sap_continuous && (a&0xff0fu)==0xd20eu &&
-            !m->sap_serial_unknown[m->core.stereo && (a&16u)])
-            value &= (uint8_t)~8u;
+        if (m->sap_continuous && (a&0xff0fu)==0xd20eu) {
+            Atari8SapTransmitter *tx=&m->sap_tx[m->core.stereo && (a&16u)];
+            value = (uint8_t)((value & ~0x18u) | atari8_sap_tx_status(tx));
+        }
         return value;
     }
     io_fault(m, a, false);
@@ -357,29 +389,20 @@ static void bus_write(void *context, uint16_t a, uint8_t value)
     if (m->sap_continuous && (a & 0xff00u)==0xd200u &&
         (a & 15u)<=8u)
         ++m->sap_pokey_audio_writes;
-    /* Keep the shared core timer-only. Continuous SAP D/S also models
-     * the idle transmitter until a transfer needs serial timing. */
+    /* Keep serial interrupts local to continuous SAP D/S. */
     if ((m->sap_continuous || m->sap_host_scheduled) && (a & 0xff00u)==0xd200u) {
         if (m->sap_continuous) {
             unsigned chip=m->core.stereo && (a&16u);
+            Atari8SapTransmitter *tx=&m->sap_tx[chip];
             if ((a&15u)==13u) {
-                uint8_t sk=m->core.pokey[chip].skctl;
-                /* In selects 000 and 001 the disconnected external clock
-                 * cannot move SEROUT into the shift register. */
-                m->sap_serout_pending[chip]=(sk&3u)!=0;
-                if ((sk&3u) && (sk&0x60u)) m->sap_serial_unknown[chip]=true;
-            } else if ((a&15u)==15u) {
-                if (!(value&3u)) {
-                    m->sap_serout_pending[chip]=false;
-                    m->sap_serial_unknown[chip]=false;
-                } else if ((value&0x60u) && m->sap_serout_pending[chip]) {
-                    /* Internally clocked transfers need a bit clock model.
-                     * Changing the selector back does not imply completion. */
-                    m->sap_serial_unknown[chip]=true;
-                }
+                tx->pending=(m->core.pokey[chip].skctl&3u)!=0;
+            } else if ((a&15u)==15u && !(value&3u)) {
+                tx->pending=tx->load=tx->ready=false;
+                tx->delay=tx->bits=0;
             } else if ((a&15u)==14u) {
                 if (value&0xf8u) ++m->sap_non_timer_irq_requests;
-                if (!chip) m->sap_seroc_enabled=(value&8u)!=0;
+                tx->enable=value&0x18u;
+                if (!(value&16u))tx->irq=false;
                 value &= 7u;
             }
         }

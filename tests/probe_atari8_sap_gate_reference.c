@@ -14,6 +14,8 @@
 
 typedef struct {
     ad_pokey ref, timers;
+    uint64_t serial_delta, first_serial_delta;
+    uint64_t timer_enables, first_timer_enable, first_cpu_high, first_ref_high;
     uint64_t high_writes, seroc_enables, serout_writes, pad_delta, first_delta, cpu_delta;
     uint64_t first_cpu_delta, ref_high, cpu_high, timer_status_delta, first_timer_delta;
     uint64_t cycle, checks, writes, first, mismatches, active;
@@ -23,12 +25,17 @@ typedef struct {
 } Chip;
 static Chip chips[2];
 static Atari8Sapb sap;
-static uint64_t frames,nonzero;
+static uint64_t frames,nonzero,first_pcm_frame,last_pcm_frame;
 static void capture(void *context,const int16_t pcm[2])
 {
     (void)context;
     ++frames;
-    if(pcm[0]||pcm[1])++nonzero;
+    if(pcm[0]||pcm[1]){
+        /* One-based, with zero reserved for an entirely silent window. */
+        if(!nonzero)first_pcm_frame=frames;
+        last_pcm_frame=frames;
+        ++nonzero;
+    }
 }
 static Atari8Machine *machine;
 /* The SAP machine has no external NMI source. Check the IRQ frame
@@ -86,6 +93,10 @@ static void write_event(void *context,uint64_t cycle,uint16_t address,uint8_t va
     ad_pokey_write(&c->ref,address&15u,value);
     unsigned reg=address&15u;
     if(reg==14u){
+        if(value&7u){
+            if(!c->timer_enables)c->first_timer_enable=cycle;
+            ++c->timer_enables;
+        }
         if(value&0xf8u)++c->high_writes;
         if(value&8u)++c->seroc_enables;
         value&=7u;
@@ -119,6 +130,8 @@ uint16_t __wrap_atari8_pcm_pokey_dac(const Atari8Pokey *p)
     advance(c,c->checks);
     if(!index){
         bool irq=ad_pokey_irq_asserted(&c->ref);
+        if(irq&&!c->ref_high)c->first_ref_high=c->checks;
+        if(machine->cpu.irq_line&&!c->cpu_high)c->first_cpu_high=c->checks;
         c->ref_high+=irq;
         c->cpu_high+=machine->cpu.irq_line;
         if(machine->cpu.irq_line&&(machine->cpu.p&ATARI8_CPU_I))++irq_with_i;
@@ -129,7 +142,12 @@ uint16_t __wrap_atari8_pcm_pokey_dac(const Atari8Pokey *p)
     }
     uint8_t status;
     if(!atari8_pokey_read(p,14,&status))exit(2);
-    if((status^ad_pokey_read(&c->ref,R_IRQST))&7u){
+    uint8_t ref_status=ad_pokey_read(&c->ref,R_IRQST);
+    if(machine->sap_continuous && ((atari8_sap_tx_status(&machine->sap_tx[index])^ref_status)&0x18u)){
+        if(!c->serial_delta)c->first_serial_delta=c->checks;
+        ++c->serial_delta;
+    }
+    if((status^ref_status)&7u){
         if(!c->timer_status_delta)c->first_timer_delta=c->checks;
         ++c->timer_status_delta;
     }
@@ -234,6 +252,13 @@ int main(int argc,char **argv)
                ",\"serout_writes\":%" PRIu64 ",\"irq_mask_delta_clocks\":%" PRIu64
                ",\"first_irq_mask_delta\":%" PRIu64,
                c->high_writes,c->seroc_enables,c->serout_writes,c->pad_delta,c->first_delta);
+        if(machine->sap_continuous)
+            printf(",\"serial_status_delta_clocks\":%" PRIu64 ",\"first_serial_delta\":%" PRIu64,
+                   c->serial_delta,c->first_serial_delta);
+        printf(",\"timer_enables\":%" PRIu64 ",\"first_timer_enable\":%" PRIu64,
+               c->timer_enables,c->first_timer_enable);
+        if(!i)printf(",\"first_ref_irq\":%" PRIu64 ",\"first_cpu_irq\":%" PRIu64,
+                     c->first_ref_high,c->first_cpu_high);
         if(!i)printf(",\"cpu_irq_delta_clocks\":%" PRIu64 ",\"first_cpu_irq_delta\":%" PRIu64
                      ",\"ref_irq_asserted\":%" PRIu64 ",\"cpu_irq_asserted\":%" PRIu64,
                      c->cpu_delta,c->first_cpu_delta,c->ref_high,c->cpu_high);
@@ -241,6 +266,8 @@ int main(int argc,char **argv)
                c->timer_status_delta,c->first_timer_delta);
         if(!i)printf(",\"consol_edges\":%" PRIu64 ",\"pcm_frames\":%" PRIu64
                      ",\"pcm_nonzero\":%" PRIu64,machine->sap_consol_edges-edges,frames,nonzero);
+        if(!i)printf(",\"first_pcm_frame\":%" PRIu64 ",\"last_pcm_frame\":%" PRIu64,
+                     first_pcm_frame,last_pcm_frame);
         if(!i)printf(",\"cpu_irq_with_i\":%" PRIu64,irq_with_i);
         if(!i)printf(",\"irq_entries\":%" PRIu64 ",\"irq_entry_bad\":%" PRIu64
                      ",\"first_irq_entry\":%" PRIu64,irq_entries,irq_entry_bad,first_irq_entry);

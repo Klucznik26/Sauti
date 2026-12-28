@@ -39,6 +39,31 @@ static void streams(const char *directory)
     }
     printf("PASS: SAP-B/C SKCTL $23/$03: %u exact PCM/length/seek/reset/EOF pairs\n",cases);
 }
+static void serial_ready(void)
+{
+    Atari8Machine m;
+    CHECK(atari8_machine_init(&m,false,false,48000,false,NULL,NULL));
+    m.sap_continuous=m.sap_host_scheduled=true;
+    m.cpu.write(m.cpu.bus,0xd20f,0x23);
+    m.cpu.write(m.cpu.bus,0xd20e,0x10);
+    m.cpu.write(m.cpu.bus,0xd20d,0xaa);
+    for (unsigned byte=0;byte<2;++byte) {
+        unsigned wait=0;
+        while (m.cpu.read(m.cpu.bus,0xd20e)&16u) CHECK(++wait<1200);
+        CHECK(m.cpu.irq_line && m.cpu.read(m.cpu.bus,0xd20e)==0xef);
+        m.cpu.write(m.cpu.bus,0xd20e,0);
+        CHECK(m.cpu.irq_line);
+        CHECK(m.cpu.read(m.cpu.bus,0xd20e)==0xff && !m.cpu.irq_line);
+        if (!byte) {
+            m.cpu.write(m.cpu.bus,0xd20e,0x10);
+            m.cpu.write(m.cpu.bus,0xd20d,0x55);
+        }
+    }
+    m.cpu.write(m.cpu.bus,0xd20e,8);
+    unsigned wait=0;
+    while (m.cpu.read(m.cpu.bus,0xd20e)&8u) CHECK(++wait<1200);
+    CHECK(m.cpu.irq_line && m.status==ATARI8_MACHINE_OK);
+}
 static void profile_guards(void)
 {
     for(unsigned profile=0;profile<4;++profile)for(unsigned stereo=0;stereo<2;++stereo){
@@ -70,7 +95,11 @@ static void profile_guards(void)
             m.cpu.write(m.cpu.bus,0xd23d,0);
             CHECK(m.cpu.read(m.cpu.bus,0xd21e)==0xf7&&m.cpu.irq_line==!stereo);
             m.cpu.write(m.cpu.bus,0xd21f,0x23);
-            CHECK(m.cpu.read(m.cpu.bus,0xd21e)==0xff&&!m.cpu.irq_line);
+            /* The shifter stays idle until timer 4 clocks the queued byte. */
+            CHECK(m.cpu.read(m.cpu.bus,0xd21e)==0xf7&&m.cpu.irq_line==!stereo);
+            unsigned wait=0;
+            while (!(m.cpu.read(m.cpu.bus,0xd21e)&8u)) CHECK(++wait<600);
+            CHECK(!m.cpu.irq_line);
             CHECK(m.cpu.read(m.cpu.bus,0xd20e)==(stereo?0xf7:0xff));
             m.cpu.write(m.cpu.bus,0xd21f,3);
             CHECK(m.cpu.read(m.cpu.bus,0xd21e)==0xff);
@@ -86,4 +115,4 @@ static void profile_guards(void)
     }
     puts("PASS: SAP SKCTL profile/mirror counters, shared plain-machine clock select, idle SEROC and serial guards");
 }
-int main(int argc,char **argv){CHECK(argc==1||argc==2);profile_guards();streams(argc==2?argv[1]:NULL);return 0;}
+int main(int argc,char **argv){CHECK(argc==1||argc==2);profile_guards();serial_ready();streams(argc==2?argv[1]:NULL);return 0;}

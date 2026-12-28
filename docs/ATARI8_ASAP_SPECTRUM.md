@@ -1036,9 +1036,8 @@ przez CPU w trzech wskazanych utworach.
 Powyższy pomiar maskowania opisuje wersję f63106e6. Po poprawce IRQST
 pokazuje aktywne niskim poziomem SEROC także przy wyłączonej masce.
 Zmiana bitu 3 IRQEN dociera do wejścia CPU po jednym takcie, tylko
-z podstawowego POKEY. Po pierwszym zapisie SEROUT danego układu
-wyłączamy dla niego model bezczynności do ponownej inicjalizacji.
-Czas transmisji i powrót do bezczynności pozostają niezweryfikowane.
+z podstawowego POKEY. Pierwsza wersja wyłączała model bezczynności
+po zapisie SEROUT. Poniżej opisano kolejne rozszerzenia nadajnika.
 Licznik sap_non_timer_irq_requests nadal obejmuje wszystkie zapisy
 z górnymi bitami, w tym obsługiwany SEROC.
 
@@ -1064,8 +1063,8 @@ Rozszerzenie modelu z f0329271 zachowuje aktywny SEROC po zapisach
 SEROUT w trybach 000 i 001 przy odłączonym zegarze zewnętrznym.
 Bajt oczekujący w buforze nie zajmuje rejestru przesuwnego. Init
 usuwa oczekujący bajt i przywraca stan bezczynności osobno na każdym
-POKEY. Wybranie wewnętrznego zegara z oczekującym bajtem nadal wyłącza
-model SEROC do Init. Nie wyznaczamy jeszcze końca takiej transmisji.
+POKEY. W tej wersji wybranie wewnętrznego zegara z oczekującym bajtem
+wyłączało model SEROC do Init. Obsługę zegara 010 opisano poniżej.
 
 Test check_atari8_sap_irq_mask.py wykrywa błąd w f0329271 po dwóch
 zapisach SEROUT. Sprawdza odczyt IRQST przez program 6502 oraz stan
@@ -1465,3 +1464,72 @@ i buforowanego do TIME. Przewijanie wstecz dało zgodność w 297 punktach
 (do 32 ostatnich na podutwór). W 294 punktach sprawdzono 65 537 ramek,
 w trzech pozostałych cały krótszy odcinek do EOF. Test obejmował reset
 i ponowny odczyt. Dotyczy zgodności ścieżek natywnych Sauti.
+
+### SAP D/S — SEROUT z zegarem timera 4 i późne IRQ
+
+Rozszerzenie okna z 32 do 256 okresów ujawniło w Energy_1_Loader
+różnicę przez 5 617 589 taktów. W taktach 3 487 720, 3 487 726
+i 3 487 732 program zapisał kolejno SKCTL=$23, IRQEN=$10 i SEROUT=$31.
+Sauti pomijało IRQ gotowości nadajnika. W tym samym oknie C012294
+odtwarzał zapisy programu, który w efekcie zatrzymał się na jednym
+zapisie SEROUT. Samo porównanie bramek audio nie wykrywało tego błędu.
+
+W trybie 010 para impulsów timera 4 wyznacza jeden bit. Od wybranego
+impulsu do załadowania rejestru upływają dwa takty, po kolejnym takcie
+może się zgłosić SEROR (bit 4). SEROC (bit 3) wskazuje bezczynność.
+Każdy POKEY ma własny stan i maskę, do CPU podłączony jest pierwszy.
+Zapis podczas ładowania zastępuje bajt, późniejszy czeka na koniec
+dziesięciobitowej ramki. Zakres obejmuje czas i flagi nadajnika
+w ciągłym SAP D/S. Zewnętrzny sprzęt SIO, odbiór danych i przebieg
+bitów na wyjściu pozostają poza tym modelem.
+
+Po zmianie Energy_1_Loader przez całe 86,90 s wykonał pięć zapisów
+SEROUT i sześć wejść IRQ. Pierwsze zgłoszenie nastąpiło w takcie
+3 487 820, wejście CPU w 3 487 825. Na 154 116 146 taktów linia była
+aktywna przez 192. Zgodność z C012294 co takt dla linii, IRQST
+(bitów 0–4) i bramek. Sonda porównuje układy na wspólnych zapisach.
+Po ostatniej korekcie zastępowania bajtu powtórzono pełny pomiar
+i 550 okresów stereo Do_You_See_the_Light, jedynego innego pliku D
+z SEROUT w oknie zbiorczym. Oba bez rozbieżności.
+
+W 256 okresach każdego z 757 podutworów D sprawdzono 6 580 935 445
+taktów. Wszystkie okna miały zgodne IRQST, wejście CPU i FASTPLAY.
+26 miało aktywne IRQ, 25 weszło do procedury. Późne zgłoszenia
+obejmują Joyride_Intro i Sound_in_Stereo (2–4). W pełnym TIME również
+podutwory 0 i 1 Sound_in_Stereo aktywowały IRQ po tym oknie.
+W ośmiu podutworach wystąpiły niedokończone wywołania PLAYER
+(Lemmings_Intro, Microx 3–4, Quadron i cztery Vaxeen). Zgodność
+siatki FASTPLAY nie rozstrzyga poprawności ich obsługi.
+
+Trzy podutwory D miały w tym oknie zerowy PCM. Przy 48 kHz pierwsza
+niezerowa ramka (numeracja od 1) przypadła na 360 747 w Brandenburg_34,
+316 451 w Brandenburg_5 i 276 852 w When_a_Felons. Dla tej trójki,
+Energy_1_Loader, Joyride_Intro oraz pięciu podutworów Sound_in_Stereo
+sprawdzono osobno pełny TIME. Odtwarzanie liniowe i buforowane dało
+36 899 040 zgodnych ramek PCM. Przewijanie wstecz przeszło 72 kontrole,
+w tym 70 z odczytem ponad bufor. Jest to test spójności PCM Sauti.
+
+```sh
+python3 tests/check_atari8_sap_irq_mask.py build/sap-gates
+python3 tests/probe_atari8_sap_gate_corpus.py build/sap-fuzz-corpus build/sap-gates build/irq-d256.jsonl --types D --intervals 256 --all-songs --workers 12
+build/sap-gates build/sap-fuzz-corpus/Energy_1_Loader.sap declared service-stack 0
+build/sap-regression/service-stream build/sap-fuzz-corpus/Energy_1_Loader.sap 0 48000 --declared-time
+```
+
+### Kontrola z oryginalnym ASAP po poprawce nadajnika
+
+Dla asap.c o SHA-256
+`08a7227cfd8d35ae2d508bde26b193049f54519838630071c389761d5863ab72`
+test run_atari8_sap_service_reference.sh potwierdził 65 536 wywołań
+z zachowaniem rejestrów i 32 768 przypadków na granicy zaakceptowanego
+IRQ. Porównano rejestry, bajty stosu oraz cykle CPU przy wejściu
+i powrocie. W SAP D funkcja ASAP_Call6502PreservingRegisters wyznacza
+sposób wywołania PLAYER.
+
+W tym wydaniu Pokey_Poke nie obsługuje zapisu $0D, a przy $0E planuje
+tylko timery 4, 2 i 1. W lokalnej kopii diagnostycznej licznik
+na wejściu Pokey_Poke przy (addr & 15) == 13 dla Energy_1_Loader,
+podutwór 0, dał jeden zapis przez 86 900 ms (3 832 290 ramek mono
+44,1 kHz). Końcowy IRQST wynosił $FF. Dlatego dla SEROR i SEROC
+korzystamy z C012294. Zgodność z ASAP na poziomie wywołań CPU
+nie oznacza zgodności PCM ani identycznej sekwencji zapisów tego pliku.

@@ -108,6 +108,8 @@ def classify_irq(chips):
     if any(key not in base for key in required) or any(
             'timer_status_delta_clocks' not in chip for chip in chips):
         return 'unverified'
+    if any(chip.get('serial_status_delta_clocks') for chip in chips):
+        return 'serial_and_cpu_diff' if base['cpu_irq_delta_clocks'] else 'serial_diff'
     if any(chip['timer_status_delta_clocks'] for chip in chips):
         return 'timer_and_cpu_diff' if base['cpu_irq_delta_clocks'] else 'timer_diff'
     if base['cpu_irq_delta_clocks']:

@@ -37,6 +37,18 @@ typedef struct {
     uint64_t audctl[2][256], audc[2][4][16], skctl[2][256], stimer[2];
 } Atari8PokeyProfile;
 
+/* Continuous SAP output timing, without an attached serial device. */
+typedef struct {
+    bool pending, divider, load, ready, irq;
+    uint8_t delay, bits, enable;
+} Atari8SapTransmitter;
+
+/* Active-low IRQST bits 3 (idle) and 4 (data register available). */
+static inline uint8_t atari8_sap_tx_status(const Atari8SapTransmitter *tx)
+{
+    return (uint8_t)((tx->bits ? 8u : 0u) | (tx->irq ? 0u : 16u));
+}
+
 /* Internal music-player machine. Do not move or copy after init:
  * CPU bus callbacks refer to this object. */
 typedef struct {
@@ -71,8 +83,8 @@ typedef struct {
     /* Continuous SAP-D headless hardware profile. */
     bool sap_continuous;
     /* An unclocked holding register leaves the output shifter idle. */
-    bool sap_serout_pending[2], sap_serial_unknown[2];
-    bool sap_seroc_enabled, sap_seroc_pad;
+    Atari8SapTransmitter sap_tx[2];
+    bool sap_serial_pad;
     bool sap_service_fetch; /* Experimental executable host trampoline. */
     uint16_t sap_service_player;
     uint8_t pia_pactl, pia_pbctl, pia_portb, pia_ddrb;

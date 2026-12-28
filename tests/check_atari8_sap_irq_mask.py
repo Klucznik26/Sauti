@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check IRQEN masking, FASTPLAY timing and SoftSynth RAM updates."""
+import itertools
 import json
 from pathlib import Path
 import struct
@@ -31,9 +32,40 @@ def guest(enable, stereo, clock=None):
     return header + b'\xff\xff' + struct.pack('<HH', 0x2000, 0x1fff + len(code)) + code
 
 
+def serial_output(probe, path):
+    # Shift the SEROUT write across the T4 setup window, including a write
+    # on the pulse. SEI lets us inspect IRQST independently of CPU dispatch.
+    for mask, ctl, high, delay in itertools.product((8, 16, 24), (0, 0x20, 0x28),
+                                                     (0, 1, 7, 40), range(6)):
+        code = bytearray([0x78])
+        for reg, value in [(8, ctl), (4, 7), (6, high), (9, 0), (15, 0x23),
+                           (14, mask), (13, 0x31)]:
+            if reg == 13:
+                code.extend([0xea] * delay)
+            code.extend((0xa9, value, 0x8d, reg, 0xd2))
+        # Also collide a second write with the load, or queue it just
+        # afterwards. The latter must keep the transmitter busy twice as long.
+        queued = ctl == 0x20 and high == 0
+        if queued:
+            code.extend([0xea] * 23 + [0xa9, 0x55, 0x8d, 13, 0xd2])
+        code.extend((0x4c, len(code), 0x20))
+        path.write_bytes(b'SAP\r\nTYPE D\r\nINIT 2000\r\n\xff\xff' + segment(0x2000, code))
+        result = subprocess.run([probe, path, '1', 'standard', '0'],
+                                stdout=subprocess.PIPE, text=True)
+        chip = json.loads(result.stdout)
+        case = mask, ctl, high, delay, chip
+        assert chip['serial_status_delta_clocks'] == chip['cpu_irq_delta_clocks'] == 0, case
+        assert chip['first_ref_irq'] == chip['first_cpu_irq'], case
+        assert chip['serout_writes'] == 1 + queued and not chip['irq_entries'], case
+        if not (ctl == 0x28 and high == 40):
+            assert chip['ref_irq_asserted'], case
+    assert classify_irq([dict(chip, serial_status_delta_clocks=1)]) == 'serial_diff'
+
+
 def main(probe):
     with tempfile.TemporaryDirectory() as work:
         path = Path(work) / 'irq-mask.sap'
+        serial_output(probe, path)
         for stereo in (False, True):
             for enable, clock in ((0, None), (8, None), (0xfb, None), (8, 3), (8, 0x13)):
                 path.write_bytes(guest(enable, stereo, clock))
@@ -55,6 +87,23 @@ def main(probe):
                     assert chip['serout_writes'] == (2 if selected and clock is not None else 0)
                     assert chip['irq_mask_delta_clocks'] == (6 if clock is None else 8) * selected, chip
                     assert bool(chip['first_irq_mask_delta']) == selected
+        # Timer 1 is enabled only by PLAYER call 33. A short scan sees
+        # neither the write nor the following IRQ while INIT loops.
+        path.write_bytes(b'SAP\r\nTYPE D\r\nINIT 2000\r\nPLAYER 2100\r\nFASTPLAY 78\r\n\xff\xff'
+                         + segment(0x2000, bytes.fromhex('4c 00 20'))
+                         + segment(0x2100, bytes.fromhex('e6 80 a5 80 c9 21 d0 0d a9 04 8d 00 d2 '
+                                                        '8d 09 d2 a9 01 8d 0e d2 60'))
+                         + segment(0x2200, bytes.fromhex('a9 00 8d 0e d2 40'))
+                         + segment(0xfffe, b'\x00\x22'))
+        for periods in (32, 33):
+            result = subprocess.run([probe, path, str(periods), 'service-stack', '0'],
+                                    stdout=subprocess.PIPE, text=True)
+            late = json.loads(result.stdout)
+            assert late['timer_enables'] == late['irq_entries'] == periods - 32
+            assert not late['first_pcm_frame'] and not late['last_pcm_frame']
+        assert late['first_timer_enable'] == 284603
+        assert late['first_ref_irq'] == late['first_cpu_irq'] == 284729
+        assert late['first_irq_entry'] == 284730
         # TXS with X=0 forces IRQ pushes through $0100, $01ff, $01fe.
         # The IRQEN write takes effect on the last STA cycle. NOP must
         # complete before entry, then the handler clears IRQEN and returns.
@@ -158,7 +207,7 @@ def main(probe):
     assert classify_irq(chips) == 'timer_and_cpu_diff'
     chips[1]['timer_status_delta_clocks'] = 0
     assert classify_irq(chips) == 'cpu_diff'
-    print('PASS: SAP D IRQEN masking, FASTPLAY timing and SAP S SoftSynth counters')
+    print('PASS: 216 SAP D transmitter cases, IRQEN masking, FASTPLAY timing and SAP S SoftSynth counters')
 
 
 if __name__ == '__main__':
