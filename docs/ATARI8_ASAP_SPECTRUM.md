@@ -1618,3 +1618,46 @@ for probe in build/sap-nested build/sap-nested-104; do
   "$probe" build/sap-fuzz-corpus/Quadron.sap 0 7682
 done
 ```
+
+### Quadron — rozdzielenie WSYNC i odświeżania DRAM
+
+Sonda może teraz zmienić wyłącznie tymczasową kopię maszyny Sauti.
+Opcja `--group-refresh` nalicza dziewięć taktów na granicy instrukcji
+na początku linii według reguły ASAP_HandleEvent. Opcja `--instant-wsync`
+przesuwa zegar bezpośrednio przy zapisie do WSYNC, jak ASAP_PokeHardware.
+Domyślną pozycją wznowienia w tym eksperymencie jest 106. Opcja
+`--wsync104` zmienia ją na 104 po obu stronach, jeśli wybrano również
+natychmiastowe WSYNC. Każdy przebieg używa jednej maszyny od taktu 0.
+
+Względem oryginalnego ASAP porównano 688 598 par zapisów AUDC4
+przez 7682 klatki. Wartości zawsze zgadzały się w kolejności zapisu.
+
+| Odświeżanie Sauti | WSYNC Sauti | Jednocześnie | Maks. różnica w taktach | Pary w różnych klatkach |
+|---|---|---:|---:|---:|
+| Rozłożone | RDY | 37 | 999 | 399 |
+| Grupowane | RDY | 144 | 999 | 399 |
+| Rozłożone | Natychmiastowe | 3983 | 9 | 0 |
+| Grupowane | Natychmiastowe | 688 598 | 0 | 0 |
+
+Przy natychmiastowym WSYNC po odjęciu postojów oba warianty odświeżania
+dają zgodność wszystkich czasów CPU. Przy grupowaniu także sumy postojów
+są zgodne (15 348 258 taktów odświeżania i 131 902 028 taktów WSYNC).
+W porównaniu z ASAP ustawionym na 104 samo grupowanie przy RDY zmniejsza
+maksymalną różnicę z 9 do 2 taktów (143 późniejsze zapisy). Po dodaniu
+natychmiastowego WSYNC wszystkie czasy znów są zgodne.
+
+Weryfikacja niezależna od ASAP korzystała z zewnętrznych programów
+AcidSAP antic_wsync, antic_vcount i cpu_timing. Produkcyjny model
+przeszedł po 228 faz wejścia PAL/NTSC dla każdego programu (odpowiednio
+6, 6 i 16 sprawdzeń na fazę). W kontrolnej kopii z samym natychmiastowym
+WSYNC 106 już dla PAL w fazie 0 wynik antic_wsync wynosił
+`95 4B D1 D0 1F 61` zamiast `95 4B 0D 44 E2 34`. Zachowano model RDY.
+AcidSAP sprawdza konkretne przypadki czasowe. Nie jest to pomiar
+wszystkich zapisów Quadron na fizycznym Atari ani porównanie PCM.
+
+```sh
+sh tests/build_atari8_sap_nested.sh "$ASAP_SRC" build/sap-nested-instant --instant-wsync --group-refresh
+sh tests/build_atari8_sap_nested.sh "$ASAP_SRC" build/sap-nested-both --wsync104 --instant-wsync --group-refresh
+python3 tests/check_atari8_sap_nested.py build/sap-nested build/sap-nested-104 build/sap-nested-instant build/sap-nested-both
+build/sap-nested-instant build/sap-fuzz-corpus/Quadron.sap 0 7682
+```

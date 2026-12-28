@@ -121,6 +121,16 @@ int main(int argc,char **argv)
 #else
     puts("reference=ASAP");
 #endif
+#ifdef DIAGNOSTIC_GROUP_REFRESH
+    puts("native=Sauti-modified-group-refresh");
+#else
+    puts("native=Sauti");
+#endif
+#ifdef DIAGNOSTIC_INSTANT_WSYNC
+    puts("wsync=instant");
+#else
+    puts("wsync=RDY");
+#endif
     char *end;
     long song=strtol(argv[2],&end,10);
     if (*end || end==argv[2] || song<0 || song>255) return 2;

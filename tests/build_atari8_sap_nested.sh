@@ -1,10 +1,14 @@
 #!/bin/sh
-# Usage: sh tests/build_atari8_sap_nested.sh /path/to/asap build/sap-nested [--wsync104]
+# Usage: sh tests/build_atari8_sap_nested.sh /path/to/asap build/sap-nested [--wsync104] [--group-refresh] [--instant-wsync]
 set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-python3 - "$1/asap.c" "$tmp/observed_asap.c" "${3:-}" <<'PY'
+core=src/decoders/retro/atari8
+src=$1
+out=$2
+shift 2
+python3 - "$src/asap.c" "$tmp/observed_asap.c" "$core/atari8_machine.c" "$tmp/machine.c" "$@" <<'PY'
 import hashlib, sys
 from pathlib import Path
 src = Path(sys.argv[1]).read_bytes()
@@ -30,17 +34,43 @@ if s.count(marker) != 1:
     raise SystemExit('unexpected WSYNC site')
 s = s.replace(marker, 'wsync += (x <= 106 ? 106 : 220) - x; ++wsync_count; ' + marker)
 # Diagnostic only. Both counters must use the same release phase.
-if sys.argv[3] == '--wsync104':
+options = sys.argv[5:]
+if set(options) - {'--wsync104', '--group-refresh', '--instant-wsync'}:
+    raise SystemExit('unknown timing option')
+if '--wsync104' in options:
     expr = 'x <= 106 ? 106 : 220'
     if s.count(expr) != 2:
         raise SystemExit('unexpected WSYNC expression')
     s = '#define DIAGNOSTIC_WSYNC104 1\n' + s.replace(expr, 'x <= 104 ? 104 : 218')
-elif sys.argv[3]:
-    raise SystemExit('expected --wsync104 or no option')
+machine = Path(sys.argv[3]).read_text()
+if '--group-refresh' in options:
+    # Separate diagnostic build, single machine, starting at cycle zero.
+    s = '#define DIAGNOSTIC_GROUP_REFRESH 1\n' + s
+    gate = 'if (!m->sap_host_scheduled) break;'
+    entry = '    Atari8Trace *t = &m->trace[m->trace_next];'
+    if machine.count(gate) != 1 or machine.count(entry) != 1:
+        raise SystemExit('unexpected native refresh site')
+    machine = machine.replace(gate, 'break;')
+    machine = machine.replace(entry, '''    static uint64_t next_line;
+    if (m->master_cycles >= next_line) {
+        if (m->master_cycles-next_line < 50) {
+            for (unsigned j=0;j<9;++j) tick(m);
+            m->refresh_stalls+=9;
+        }
+        next_line+=114;
+    }
+''' + entry)
+if '--instant-wsync' in options:
+    s = '#define DIAGNOSTIC_INSTANT_WSYNC 1\n' + s
+    start = machine.index('            uint64_t cycle=m->master_cycles-1u;')
+    end = machine.index('            return;', start)
+    phase = 104 if '--wsync104' in options else 106
+    machine = machine[:start] + f'''            while (m->master_cycles%114u!={phase}u) tick(m);
+''' + machine[end:]
+Path(sys.argv[4]).write_text(machine)
 Path(sys.argv[2]).write_text(s)
 PY
-core=src/decoders/retro/atari8
 "${CC:-cc}" -std=c99 -O2 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function \
-    -D_POSIX_C_SOURCE=200809L -I"$tmp" -I"$1" -I"$core" -Wl,--wrap=atari8_machine_sap_service \
-    tests/probe_atari8_sap_nested.c "$core"/atari8_cpu.c "$core"/atari8_machine.c \
-    "$core"/atari8_core.c "$core"/atari8_pokey.c "$core"/atari8_pcm.c "$core"/atari8_sapb.c -lm -o "$2"
+    -D_POSIX_C_SOURCE=200809L -I"$tmp" -I"$src" -I"$core" -Wl,--wrap=atari8_machine_sap_service \
+    tests/probe_atari8_sap_nested.c "$core"/atari8_cpu.c "$tmp/machine.c" \
+    "$core"/atari8_core.c "$core"/atari8_pokey.c "$core"/atari8_pcm.c "$core"/atari8_sapb.c -lm -o "$out"
