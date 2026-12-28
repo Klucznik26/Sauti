@@ -1333,3 +1333,34 @@ bez zmian. Odczyt od starej pozycji po zwolnieniu tymczasowej migawki
 daje 70 000 ramek identycznych z odczytem bez ograniczenia. Bilans
 alokacji po zamknięciu wynosi zero. Test dotyczy bezpośrednio adaptera.
 Wspólny dekoder SDK zapamiętuje błąd pamięci do udanego skoku lub resetu.
+
+### FASTPLAY poza domyślną długością okresu
+
+Opcja --nonstandard-fastplay wybiera okres różny od domyślnego dla
+typu i regionu. --min-ms podnosi liczbę interwałów, zaokrąglając
+w górę według zegara PAL lub NTSC. Pomiar obejmuje wykonanie bez
+zatrzymania na TIME. Po każdym interwale sonda sprawdza następny
+termin względem początku odtwarzania i liczby pominiętych okresów
+oraz liczbę ramek PCM wyliczoną z upływu taktów. Skrypt dodatkowo
+przelicza wynik końcowy z nagłówka. Pole timing jest niezależne od
+zgodności bramek i IRQ. Licznik late mierzy zakończenie bloku po
+terminie, a missed pominięte okresy.
+
+W 624 podutworach PAL (548 B, 30 C, 46 D) zbadano 183 172 interwały,
+co najmniej dwie sekundy na podutwór. Brak różnic harmonogramu,
+liczby ramek i bramek POKEY. IRQ pozostawało nieaktywne. Nie pominięto
+żadnego terminu. W D 11 792 bloki kończyły się do pięciu taktów po
+terminie, przy zachowaniu siatki FASTPLAY. W 45 podutworach D wystąpiło
+wyłącznie volume-only. Echoes, Fiasco i Rob_Hubbards_Thalamusik
+rozpoczęły się ciszą. Po wydłużeniu do 2048 okresów potwierdzono
+aktywne, zgodne bramki i niezerowy PCM w każdym z nich.
+
+Oddzielny test przewijania i resetu dla skrajnych okresów w zbiorze
+(Voyage 31 i Necromancer 3944) porównał po 528 000 ramek PCM z liniową
+ścieżką Sauti przy 48 kHz. W 11 s wykonano odpowiednio 5521 i 44
+wywołania PLAYER. Selekcję NTSC sprawdzono syntetycznie dla okresów
+31, 131 i domyślnego 262. Te wyniki nie obejmują całego TIME.
+
+```sh
+python3 tests/probe_atari8_sap_gate_corpus.py build/sap-fuzz-corpus build/sap-gates build/fastplay.jsonl --types BCDS --intervals 16 --min-ms 2000 --nonstandard-fastplay --workers 14 --all-songs
+```

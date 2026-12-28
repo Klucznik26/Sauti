@@ -13,14 +13,17 @@ from pathlib import Path
 import subprocess
 
 
-def tasks(root, all_songs, types='BC'):
+def tasks(root, all_songs, types='BC', nonstandard=False):
     for path in sorted(root.rglob('*')):
         if path.suffix.lower() != '.sap' or not path.is_file():
             continue
         data = path.read_bytes()
         fields = {}
+        ntsc = False
         for line in data.split(b'\xff\xff', 1)[0].splitlines():
             parts = line.split()
+            if parts == [b'NTSC']:
+                ntsc = True
             if len(parts) == 2:
                 fields[parts[0]] = parts[1]
         kind = fields.get(b'TYPE')
@@ -30,10 +33,17 @@ def tasks(root, all_songs, types='BC'):
         default = int(fields.get(b'DEFSONG', b'0'))
         if not 0 <= default < count <= 256:
             raise ValueError(f'invalid song range in {path}')
+        default_period = 78 if kind == b'S' else 262 if ntsc else 312
+        period = int(fields.get(b'FASTPLAY', default_period))
+        if not 1 <= period <= 32767:
+            raise ValueError(f'invalid FASTPLAY in {path}')
+        if nonstandard and period == default_period:
+            continue
         digest = hashlib.sha256(data).hexdigest()
         for song in range(count) if all_songs else [default]:
             yield dict(file=str(path.relative_to(root)), song=song, type=kind.decode(), sha256=digest,
-                       service=kind == b'D' and b'PLAYER' in fields)
+                       service=kind == b'D' and b'PLAYER' in fields,
+                       fastplay=period, clock=1789773 if ntsc else 1773447)
 
 
 def classify(code, chips):
@@ -73,6 +83,20 @@ def classify_irq(chips):
     return 'match' if base['ref_irq_asserted'] else 'inactive'
 
 
+def classify_timing(row, intervals, chips):
+    """Use header timing and measured clocks independent of decoder fields."""
+    if not chips or 'grid_bad' not in chips[0]:
+        return 'unverified'
+    c = chips[0]
+    elapsed = c['checks'] - c['origin']
+    period = row['fastplay'] * 114
+    if (c['period'] != period or c['grid_bad'] or c['pcm_clock_bad']
+            or elapsed // period != intervals + c['missed']
+            or elapsed * 48000 // row['clock'] != c['pcm_frames']):
+        return 'diff'
+    return 'match'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archive', type=Path)
@@ -81,21 +105,31 @@ def main():
     parser.add_argument('--types', default='BC', help='subset of BCDS (default BC)')
     parser.add_argument('--all-songs', action='store_true')
     parser.add_argument('--intervals', type=int, default=64)
+    parser.add_argument('--nonstandard-fastplay', action='store_true',
+                        help='only periods differing from the type and region default')
+    parser.add_argument('--min-ms', type=int, default=0,
+                        help='increase interval count to cover at least this much nominal time')
     parser.add_argument('--workers', type=int, default=4)
     args = parser.parse_args()
     if not 1 <= args.intervals <= 100000 or not 1 <= args.workers <= 32:
         parser.error('expected 1..100000 intervals and 1..32 workers')
     if not args.types or set(args.types) - set('BCDS'):
         parser.error('expected a nonempty subset of BCDS')
+    if args.min_ms < 0:
+        parser.error('expected nonnegative minimum duration')
     probe = args.probe.resolve(strict=True)
     identity = hashlib.sha256(probe.read_bytes()).hexdigest()
 
     def run(row):
         path = args.archive / row['file']
+        unit = 114000 * row['fastplay']
+        intervals = max(args.intervals, (args.min_ms * row['clock'] + unit - 1) // unit)
+        if intervals > 100000:
+            raise ValueError(f'window exceeds probe limit for {path}')
         attempts = []
         modes = ['standard', 'restart'] if row['type'] == 'B' else ['standard']
         for mode in (['service-stack'] if row['service'] else modes):
-            command = [probe, path, str(args.intervals), mode, str(row['song'])]
+            command = [probe, path, str(intervals), mode, str(row['song'])]
             result = subprocess.run(command, capture_output=True, text=True)
             chips = [json.loads(line) for line in result.stdout.splitlines()]
             status = classify(result.returncode, chips)
@@ -104,14 +138,16 @@ def main():
                                  chips=chips, stderr=result.stderr))
             if result.returncode != 2 or chips:
                 break
-        return dict(**row, intervals=args.intervals, probe=identity, attempts=attempts, status=status, irq=irq)
+        timing = classify_timing(row, intervals, chips)
+        return dict(**row, intervals=intervals, timing=timing, probe=identity, attempts=attempts, status=status, irq=irq)
 
     counts = Counter()
     with args.output.open('x') as out, ThreadPoolExecutor(args.workers) as pool:
-        for row in pool.map(run, tasks(args.archive, args.all_songs, args.types)):
+        for row in pool.map(run, tasks(args.archive, args.all_songs, args.types, args.nonstandard_fastplay)):
             print(json.dumps(row), file=out, flush=True)
             counts[row['type'], row['status']] += 1
             counts[row['type'], 'irq_' + row['irq']] += 1
+            counts[row['type'], 'timing_' + row['timing']] += 1
     if not counts:
         parser.error('no matching SAP entries')
     for key, n in sorted(counts.items()):

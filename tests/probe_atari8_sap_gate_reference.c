@@ -147,7 +147,19 @@ int main(int argc,char **argv)
     if(service!=(sap.info.type=='D'&&sap.info.has_player))return 2;
     uint64_t origin=machine->master_cycles,edges=machine->sap_consol_edges;
     bool active=false;
-    for(long i=0;i<intervals;++i)if(atari8_sapb_interval(&sap)!=ATARI8_SAPB_OK)return 2;
+    uint64_t late=0,max_late=0,grid_bad=0,pcm_clock_bad=0;
+    for(long i=0;i<intervals;++i){
+        if(atari8_sapb_interval(&sap)!=ATARI8_SAPB_OK)return 2;
+        uint64_t elapsed=machine->master_cycles-origin;
+        uint64_t due=((uint64_t)i+1+sap.missed_intervals)*sap.info.interval;
+        if(sap.next_deadline!=origin+due||elapsed<due||elapsed-due>=sap.info.interval)
+            ++grid_bad;
+        if(elapsed>due){
+            ++late;
+            if(elapsed-due>max_late)max_late=elapsed-due;
+        }
+        if(frames!=elapsed*48000/machine->pcm.clock_hz)++pcm_clock_bad;
+    }
     if(frames!=machine->frames)return 2;
     int status=0;
     for(unsigned i=0;i<count;++i){
@@ -168,6 +180,11 @@ int main(int argc,char **argv)
                c->timer_status_delta,c->first_timer_delta);
         if(!i)printf(",\"consol_edges\":%" PRIu64 ",\"pcm_frames\":%" PRIu64
                      ",\"pcm_nonzero\":%" PRIu64,machine->sap_consol_edges-edges,frames,nonzero);
+        if(!i)printf(",\"period\":%u,\"missed\":%" PRIu64 ",\"unfinished\":%" PRIu64
+                     ",\"late\":%" PRIu64 ",\"max_late\":%" PRIu64
+                     ",\"grid_bad\":%" PRIu64 ",\"pcm_clock_bad\":%" PRIu64,
+                     sap.info.interval,sap.missed_intervals,sap.abandoned_calls,
+                     late,max_late,grid_bad,pcm_clock_bad);
         array("raw",c->raw);array("gate",c->gate);array("voice",c->voice);
         puts("}");
         active|=c->active!=0;

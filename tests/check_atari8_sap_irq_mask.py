@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-from probe_atari8_sap_gate_corpus import classify, classify_irq
+from probe_atari8_sap_gate_corpus import classify, classify_irq, classify_timing
 from check_atari8_sap_short_time import long_irq_fixture
 
 
@@ -71,6 +71,14 @@ def main(probe):
         assert classify_irq(slow) == 'match'
         assert slow[0]['ref_irq_asserted'] == 14
         assert slow[0]['checks'] - slow[0]['origin'] == 9352595
+        assert slow[0]['missed'] == slow[0]['late'] == 1
+        assert slow[0]['max_late'] == 3082595
+        header = dict(fastplay=27500, clock=1773447)
+        assert classify_timing(header, 1, slow) == 'match'
+        assert classify_timing(dict(header, clock=1789773), 1, slow) == 'diff'
+        assert classify_timing(dict(header, fastplay=27501), 1, slow) == 'diff'
+        assert classify_timing(header, 2, slow) == 'diff'
+        assert classify_timing(header, 1, [dict(slow[0], grid_bad=1)]) == 'diff'
     # A quiet primary cannot hide a secondary timer status discrepancy.
     assert classify_irq([{}]) == 'unverified'
     chips[1]['timer_status_delta_clocks'] = 1
