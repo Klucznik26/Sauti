@@ -152,6 +152,55 @@ static void test_overlong_player(void)
     CHECK(s.machine.master_cycles-start==2u*s.info.interval);
     CHECK(s.machine.frames==(uint64_t)2*s.info.interval*48000u/s.machine.pcm.clock_hz);
 }
+/* Sweep a joined fast timer 4 edge across the final PLAYER RTS. The
+ * handler acknowledges once and leaves the timer disabled. A level
+ * arriving after the RTS poll must still wake the parked host. */
+static void test_timer4_return_edge(void)
+{
+    uint8_t data[512];
+    const uint8_t player[]={
+        0x78,0xa9,0,0x8d,0x0e,0xd2,0x8d,6,0xd2, /* SEI, IRQEN=AUDF4=0 */
+        0xa9,0x28,0x8d,8,0xd2,                  /* joined fast 3+4 */
+        0xa9,0,0x8d,4,0xd2,0x8d,9,0xd2,        /* AUDF3, STIMER */
+        0xa9,4,0x8d,0x0e,0xd2,0x58,            /* IRQEN, CLI */
+        0xea,0xea,0xea,0xea,0xea,0xea,0x60};
+    /* The interrupt count also controls AUDC1 so a missed handler
+     * changes the samples used by the seek regression. */
+    const uint8_t handler[]={0xa9,0,0x8d,0x0e,0xd2,0xe6,0x81,
+                             0xa5,0x81,0x09,0xa0,0x8d,1,0xd2,0x40};
+    const uint8_t vector[]={0xfe,0xff,0xff,0xff,0,0x22};
+    Atari8Sapb s;
+    for (int ntsc=0;ntsc<=1;++ntsc) for (int restart=0;restart<=1;++restart) {
+        size_t n=fixture(data,ntsc,ntsc)-8;
+        data[n-2]=sizeof(player)-1;
+        size_t frequency=n+15;
+        memcpy(data+n,player,sizeof(player)); n+=sizeof(player);
+        data[n++]=0; data[n++]=0x22; data[n++]=sizeof(handler)-1; data[n++]=0x22;
+        memcpy(data+n,handler,sizeof(handler)); n+=sizeof(handler);
+        memcpy(data+n,vector,sizeof(vector)); n+=sizeof(vector);
+        for (unsigned delay=8;delay<=32;++delay) {
+            data[frequency]=(uint8_t)delay;
+            CHECK(atari8_sapb_open_mode(&s,data,n,0,8000,NULL,NULL,restart!=0)==ATARI8_SAPB_OK);
+            uint8_t sp=s.machine.cpu.sp;
+            uint64_t start=s.machine.master_cycles;
+            CHECK(atari8_sapb_interval(&s)==ATARI8_SAPB_OK);
+            CHECK(s.machine.ram[0x81]==1 && !s.machine.cpu.irq_line);
+            CHECK(s.machine.cpu.sp==sp && !s.missed_intervals && !s.abandoned_calls);
+            CHECK(s.machine.master_cycles==start+s.info.interval);
+        }
+        data[frequency]=15;
+        Atari8SapStream *stream=NULL;
+        int16_t linear[1024][2],slice[256][2];
+        size_t got;
+        CHECK(atari8_sap_stream_open(&stream,data,n,0,8000,false,restart!=0)==ATARI8_SAPB_OK);
+        CHECK(atari8_sap_stream_read(stream,linear,1024,&got)==ATARI8_SAPB_OK && got==1024);
+        CHECK(atari8_sap_stream_seek(stream,73)==ATARI8_SAPB_OK);
+        CHECK(atari8_sap_stream_read(stream,slice,256,&got)==ATARI8_SAPB_OK && got==256);
+        CHECK(!memcmp(slice,linear+73,sizeof(slice)));
+        atari8_sap_stream_close(stream);
+    }
+}
+
 static void test_idle_timer_irq(void)
 {
     /* Arm timer 1 well beyond RTS. The handler disables it and counts entries. */
@@ -1292,7 +1341,7 @@ int main(void)
     test_declared_eof();
     test_text_metadata();
     test_time_metadata();
-    test_play(false); test_play(true); test_bad(); test_host_antic(); test_shadow_load(); test_overlong_player(); test_idle_timer_irq(); test_refresh(); test_legacy_vbi_chain(); test_frame_restart(); test_sapc(); test_sapd(); test_saps();
+    test_play(false); test_play(true); test_bad(); test_host_antic(); test_shadow_load(); test_overlong_player(); test_idle_timer_irq(); test_timer4_return_edge(); test_refresh(); test_legacy_vbi_chain(); test_frame_restart(); test_sapc(); test_sapd(); test_saps();
     puts("PASS: experimental Atari8 SAP-B/C/D/S");
     return 0;
 }

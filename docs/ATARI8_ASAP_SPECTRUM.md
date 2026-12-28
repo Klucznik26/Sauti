@@ -333,3 +333,28 @@ Test uruchamia się w `tests/run_atari8_pokey_clock_tests.sh` po ustawieniu
 `tests/atari8_pokey_reference_sources.json`. Ten pomiar izoluje układ
 POKEY. Pozostaje sprawdzić, kiedy CPU wybiera jedną z dwóch wartości
 AUDF4 podczas przerwania przechodzącego przez granicę FASTPLAY.
+
+### SAP B — zgłoszenie IRQ w ostatnim takcie RTS
+
+Test `test_timer4_return_edge` w `tests/test_atari8_sapb.c` przesuwa zbocze
+przerwania timera 4 przez koniec PLAYER. W wersji `83d524f2` dla PAL,
+trybu standardowego i AUDF3=15 procesor kończył interwał z aktywnym
+IRQ timera 4 bez wykonania procedury. Zbocze w ostatnim takcie RTS
+przychodzi po sprawdzeniu IRQ przez 6502. Podczas oczekiwania na następny
+PLAYER linia pozostaje aktywna i nie pojawia się kolejne zbocze.
+
+Po powrocie do znacznika hosta SAP B sprawdza teraz również poziom
+niemaskowanego IRQ po takcie oczekiwania. Reguły próbkowania podczas
+instrukcji CPU pozostają bez zmian. Test sprawdza pojedynczą obsługę,
+stos i termin FASTPLAY dla AUDF3 od 8 do 32, obu trybów, PAL mono
+i NTSC stereo. Dla AUDF3=15 porównuje także 256 ramek PCM po przewinięciu
+do ramki 73 z odtwarzaniem od początku przy 8 kHz.
+
+Próba do 64 wywołań PLAYER na domyślny utwór w 3655 plikach SAP B
+zachowała statusy wykonania. Dla `Mental_Age_Demo` wyniki pełnych klatek
+ASAP pozostały bez zmian. W śladzie Sauti w interwale 93 instrukcja
+pod $4226 rozgałęzia się w takcie 35566 na podstawie wartości 1
+odczytanej z $0E. Zerowanie $0E pod $423D zaczyna się w takcie 35571,
+już po granicy FASTPLAY. W następnym interwale CPU odczytuje 0
+i wykonuje inkrementację pod $4228. To osobny przypadek przerwania
+rozpoczętego przed granicą i kończonego po niej.

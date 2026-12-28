@@ -342,6 +342,10 @@ static Atari8MachineResult wait_after_player(Atari8Sapb *s, uint64_t deadline,
             if ((m->cpu.p & ATARI8_CPU_I) || !(m->core.pokey[0].irq_enable & 7u))
                 return atari8_machine_idle(m,(uint32_t)(deadline-m->master_cycles));
             if (atari8_machine_idle(m,1)!=ATARI8_MACHINE_OK) return m->status;
+            /* An IRQ rising on the final bus cycle of RTS or RTI
+             * missed the CPU poll. A held line has no second rising
+             * edge, so sample its level on the idle clock as well. */
+            if (m->cpu.irq_line) m->cpu.irq_accepted=true;
             continue;
         }
         uint64_t entered=m->master_cycles;
