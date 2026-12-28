@@ -1003,3 +1003,30 @@ python3 tests/probe_atari8_sap_gate_corpus.py build/sap-fuzz-corpus build/sap-ga
 build/sap-regression/irq-reference Nexuss.sap 128 physical 0
 build/sap-regression/irq-reference Halle_Project_XCIV_Top_Mag.sap 128 timer-only 0
 ```
+
+### Wpływ maskowania IRQEN na wyjście IRQ w SAP D/S
+
+Sonda gate-reference odtwarza te same zapisy w dwóch instancjach C012294.
+Pierwsza otrzymuje cały bajt IRQEN, druga tylko bity 0–2. Pole
+`irq_mask_delta_clocks` liczy takty z różnym stanem wyjścia IRQ danego
+układu, a `first_irq_mask_delta` podaje pierwszy taki takt od startu.
+Wynik testu bramek audio pozostaje niezależny od tych liczników.
+
+W pierwszych 32 interwałach 764 podutworów D/S tylko cztery użyły
+górnych bitów IRQEN. Wszystkie cztery to utwory D, podutwór 0, bez
+zapisów SEROUT w badanym oknie.
+
+| Plik | Zapisy górnych bitów | Z bitem SEROC | Takty różnic IRQ | Pierwszy takt |
+| --- | ---: | ---: | ---: | ---: |
+| Bilinski.sap | 1547 | 1547 | 21010 | 35814 |
+| Halle_Project_XCIV_Top_Mag.sap | 5012 | 5012 | 32559 | 5000 |
+| Saturday_Demo.sap | 5408 | 5408 | 14736 | 2537 |
+| Speed_Matter.sap | 2388 | 0 | 0 | — |
+
+Dla Halle w 128 interwałach trybu service-stack różnica trwała łącznie
+130 658 z 4 552 704 taktów. Test syntetyczny sprawdza sześciotaktowy
+impuls po włączeniu samego SEROC oraz po zapisie $FB w lustrze mono
+i na drugim POKEY stereo. Obie instancje śledzą wykonanie Sauti bez
+sterowania CPU. Pomiar nie rozstrzyga, czy procesor przyjąłby przerwanie
+ani czy zmieniłby się PCM. Następny krok to sprawdzenie próbkowania IRQ
+przez CPU w trzech wskazanych utworach.

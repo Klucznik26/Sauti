@@ -138,6 +138,7 @@ if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
             -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_sap_gate_reference.c \
             "$RMT_POKEY_REFERENCE_DIR/c012294.c" $common -lm -o "$out/gate-reference"
         "$PYTHON" tests/check_atari8_sap_two_tone.py "$out/gate-reference"
+        "$PYTHON" tests/check_atari8_sap_irq_mask.py "$out/gate-reference"
     fi
     "$CC" $flags -std=c11 $irq_flags -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_sap_irq_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" $common -lm -o "$out/irq-reference"

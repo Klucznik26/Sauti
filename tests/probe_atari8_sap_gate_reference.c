@@ -1,6 +1,8 @@
 /* Compare the four digital POKEY inputs to the SAP mixer on every clock.
  * GNU ld wraps attach before INIT and sample after writes, before ticking.
  * The external chip never supplies samples or CPU inputs to Sauti.
+ * IRQ diagnostics compare two reference chips on the same guest trace.
+ * Only the second masks non-timer IRQEN bits. No effect on gate verdict.
  * Exit 0 requires active gates and matching raw outputs, filtered gates
  * and active voices. Exit 1 reports differences, 2 invalid or inactive. */
 #include "../src/decoders/retro/atari8/atari8_sapb.h"
@@ -11,7 +13,8 @@
 #include <inttypes.h>
 
 typedef struct {
-    ad_pokey ref;
+    ad_pokey ref, timers;
+    uint64_t high_writes, seroc_enables, serout_writes, pad_delta, first_delta;
     uint64_t cycle, checks, writes, first, mismatches, active;
     unsigned first_mask;
     uint64_t volume_only;
@@ -25,7 +28,10 @@ static unsigned count;
 static void advance(Chip *c,uint64_t cycle)
 {
     if(cycle<c->cycle||cycle-c->cycle>1)exit(2);
-    if(cycle!=c->cycle)ad_pokey_advance(&c->ref,1);
+    if(cycle!=c->cycle){
+        ad_pokey_advance(&c->ref,1);
+        ad_pokey_advance(&c->timers,1);
+    }
     c->cycle=cycle;
 }
 static void write_event(void *context,uint64_t cycle,uint16_t address,uint8_t value)
@@ -34,6 +40,13 @@ static void write_event(void *context,uint64_t cycle,uint16_t address,uint8_t va
     Chip *c=&chips[count==2&&(address&16u)];
     advance(c,cycle);
     ad_pokey_write(&c->ref,address&15u,value);
+    unsigned reg=address&15u;
+    if(reg==14u){
+        if(value&0xf8u)++c->high_writes;
+        if(value&8u)++c->seroc_enables;
+        value&=7u;
+    }else if(reg==13u)++c->serout_writes;
+    ad_pokey_write(&c->timers,reg,value);
     ++c->writes;
 }
 bool __real_atari8_machine_init(Atari8Machine *,bool,bool,uint32_t,bool,Atari8MachineSink,void *);
@@ -46,6 +59,8 @@ bool __wrap_atari8_machine_init(Atari8Machine *m,bool ntsc,bool stereo,uint32_t 
     for(unsigned i=0;i<count;++i){
         ad_pokey_init(&chips[i].ref,m->pcm.clock_hz,rate);
         ad_pokey_write(&chips[i].ref,W_SKCTL,3);
+        ad_pokey_init(&chips[i].timers,m->pcm.clock_hz,rate);
+        ad_pokey_write(&chips[i].timers,W_SKCTL,3);
     }
     m->observe_pokey_write=write_event;
     return true;
@@ -58,6 +73,10 @@ uint16_t __wrap_atari8_pcm_pokey_dac(const Atari8Pokey *p)
     Chip *c=&chips[index];
     if(index>=count||p!=&machine->core.pokey[index]||c->checks!=machine->master_cycles)exit(2);
     advance(c,c->checks);
+    if(ad_pokey_irq_asserted(&c->ref)!=ad_pokey_irq_asserted(&c->timers)){
+        if(!c->pad_delta)c->first_delta=c->checks;
+        ++c->pad_delta;
+    }
     unsigned mask=0,active=0,volume=0;
     for(unsigned i=0;i<4;++i){
         unsigned ctl=p->audc[i];
@@ -114,6 +133,10 @@ int main(int argc,char **argv)
             ",\"active\":%" PRIu64 ",\"bad\":%" PRIu64 ",\"first\":%" PRIu64 ",\"mask\":%u",
             i,origin,c->checks,c->writes,c->active,c->mismatches,c->first,c->first_mask);
         printf(",\"volume_only\":%" PRIu64,c->volume_only);
+        printf(",\"irqen_high\":%" PRIu64 ",\"seroc_enables\":%" PRIu64
+               ",\"serout_writes\":%" PRIu64 ",\"irq_mask_delta_clocks\":%" PRIu64
+               ",\"first_irq_mask_delta\":%" PRIu64,
+               c->high_writes,c->seroc_enables,c->serout_writes,c->pad_delta,c->first_delta);
         array("raw",c->raw);array("gate",c->gate);array("voice",c->voice);
         puts("}");
         active|=c->active!=0;
