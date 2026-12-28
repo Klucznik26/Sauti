@@ -4,6 +4,10 @@
 set -eu
 cd "$(dirname "$0")/.."
 
+if [ "${SAP_B_IRQ_FROM_RESET:-0}" = 1 ] && [ -z "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
+    echo "SAP_B_IRQ_FROM_RESET=1 requires RMT_POKEY_REFERENCE_DIR" >&2
+    exit 2
+fi
 CC=${CC:-cc}
 PYTHON=${PYTHON:-python3}
 ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1}
@@ -122,9 +126,17 @@ fi
 "$CC" $flags tests/probe_atari8_sap_irq_handler.c $common -lm -o "$out/irq-handler"
 handler_irq_root=$(mktemp -d "$out/irq-handler-XXXXXX")
 if [ -n "${RMT_POKEY_REFERENCE_DIR:-}" ]; then
-    "$CC" $flags -std=c11 -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_sap_irq_reference.c \
+    # SAP B runs INIT during open. GNU ld wrapping can install the
+    # reference before the first bus cycle without changing the decoder.
+    irq_flags=
+    irq_checks=
+    if [ "${SAP_B_IRQ_FROM_RESET:-0}" = 1 ]; then
+        irq_flags="-DSAP_B_IRQ_FROM_RESET -Wl,--wrap=atari8_machine_init,--wrap=atari8_cpu_set_irq"
+        irq_checks=--b-reset
+    fi
+    "$CC" $flags -std=c11 $irq_flags -I"$RMT_POKEY_REFERENCE_DIR" tests/probe_atari8_sap_irq_reference.c \
         "$RMT_POKEY_REFERENCE_DIR/c012294.c" $common -lm -o "$out/irq-reference"
-    "$PYTHON" tests/check_atari8_sap_irq_reference.py "$out/irq-reference"
+    "$PYTHON" tests/check_atari8_sap_irq_reference.py "$out/irq-reference" $irq_checks
     cold_irq_root=$(mktemp -d "$out/irq-cold-XXXXXX")
     "$PYTHON" tests/check_atari8_sap_cold_irq_reference.py "$out/irq-reference" "$cold_irq_root/results"
     init_layout_root=$(mktemp -d "$out/irq-init-layout-XXXXXX")

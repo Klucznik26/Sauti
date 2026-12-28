@@ -1,4 +1,8 @@
-/* Optional actual SAP-D CPU-boundary IRQ witness against external C012294.
+/* Optional native SAP IRQ witness against external C012294.
+ * SAP_B_IRQ_FROM_RESET adds opt-in B profiles sampled at every IRQ sync,
+ * including idle clocks, from each model's reset. Requires GNU ld wraps
+ * of atari8_machine_init and atari8_cpu_set_irq. No cold phase alignment.
+ * The following STIMER qualification applies only to the SAP D profiles.
  * Reference state/IRQ never feeds back into the CPU. Compare only after
  * the first guest STIMER+4; the preceding cold phase remains unverified.
  * Not a second CPU, PCM oracle or complete power-on model.
@@ -23,8 +27,8 @@ typedef struct {
     Atari8Machine *machine;
     ChipWitness chip[2];
     unsigned chips;
-    uint64_t cycle,checks,cpu_checks,cpu_bad;
-    bool unsupported;
+    uint64_t cycle,checks,cpu_checks,cpu_bad,clock_checks;
+    bool unsupported,from_reset;
 } Witness;
 static void advance(Witness *w,uint64_t cycle)
 {
@@ -51,7 +55,7 @@ static void instruction_event(void *context,const Atari8Trace *t)
     bool observed=false,base_ready=false;
     for(unsigned ch=0;ch<w->chips;++ch){
         ChipWitness *c=&w->chip[ch];
-        if(!c->first_stimer||t->cycle<c->first_stimer+4u)continue;
+        if(!w->from_reset&&(!c->first_stimer||t->cycle<c->first_stimer+4u))continue;
         uint8_t status;
         if(!atari8_pokey_read(&w->machine->core.pokey[ch],14,&status)){w->unsupported=true;return;}
         bool irq=ad_pokey_irq_asserted(&c->reference);
@@ -78,9 +82,58 @@ static void instruction_event(void *context,const Atari8Trace *t)
 }
 static uint64_t first_nonzero(uint64_t a,uint64_t b)
 {return !a?b:!b?a:a<b?a:b;}
+static bool attach(Witness *w,Atari8Machine *machine)
+{
+    w->machine=machine;w->chips=machine->core.stereo?2u:1u;
+    for(unsigned ch=0;ch<w->chips;++ch){
+        ad_pokey_init(&w->chip[ch].reference,machine->pcm.clock_hz,48000);
+        /* SAP visible register baseline; no counter/phase injection. */
+        Atari8Pokey *p=&machine->core.pokey[ch];
+        if(p->skctl!=3u||p->audctl||p->irq_enable)return false;
+        for(unsigned v=0;v<4;++v)if(p->audf[v]||p->audc[v])return false;
+        ad_pokey_write(&w->chip[ch].reference,W_SKCTL,3u);
+    }
+    machine->observe_instruction=w->from_reset?NULL:instruction_event;machine->observe_pokey_write=write_event;machine->observer_context=w;
+    return true;
+}
+
+#ifdef SAP_B_IRQ_FROM_RESET
+/* Link this optional probe with --wrap=atari8_machine_init. B executes
+ * INIT during open, so installing observers after open loses its writes. */
+static Witness *active_b;
+bool __real_atari8_machine_init(Atari8Machine *,bool,bool,uint32_t,bool,Atari8MachineSink,void *);
+bool __wrap_atari8_machine_init(Atari8Machine *m,bool ntsc,bool stereo,uint32_t rate,
+                                bool dc,Atari8MachineSink sink,void *context)
+{
+    if(!__real_atari8_machine_init(m,ntsc,stereo,rate,dc,sink,context))return false;
+    return !active_b||attach(active_b,m);
+}
+void __real_atari8_cpu_set_irq(Atari8Cpu *,bool);
+void __wrap_atari8_cpu_set_irq(Atari8Cpu *cpu,bool asserted)
+{
+    __real_atari8_cpu_set_irq(cpu,asserted);
+    Witness *w=active_b;
+    if(!w||!w->machine||cpu!=&w->machine->cpu||w->unsupported)return;
+    uint64_t cycle=w->machine->master_cycles;
+    if(cycle!=w->clock_checks){
+        if(cycle!=w->clock_checks+1u){w->unsupported=true;return;}
+        ++w->clock_checks;
+    }
+    /* A register write can change IRQST on the same clock. Retain the
+     * post-write observation as well as the one made before the write. */
+    Atari8Trace sample={.cycle=cycle,.irq=cpu->irq_line};
+    instruction_event(w,&sample);
+}
+#endif
+
 int main(int argc,char **argv)
 {
-    if((argc!=4&&argc!=5)||(strcmp(argv[3],"legacy")&&strcmp(argv[3],"physical")&&strcmp(argv[3],"normal-push")))return 2;
+    if(argc!=4&&argc!=5)return 2;
+    bool from_reset=false;
+#ifdef SAP_B_IRQ_FROM_RESET
+    from_reset=!strcmp(argv[3],"b-standard-reset")||!strcmp(argv[3],"b-restart-reset");
+#endif
+    if(!from_reset&&strcmp(argv[3],"legacy")&&strcmp(argv[3],"physical")&&strcmp(argv[3],"normal-push"))return 2;
     char *end;errno=0;unsigned long intervals=strtoul(argv[2],&end,10);
     if(errno||!*argv[2]||*end||argv[2][0]=='-'||!intervals||intervals>100000u)return 2;
     FILE *f=fopen(argv[1],"rb");if(!f)return 2;
@@ -90,7 +143,7 @@ int main(int argc,char **argv)
     bool read_ok=fread(data,1,(size_t)size,f)==(size_t)size;
     if(fclose(f))read_ok=false;
     Atari8SapbInfo info;
-    if(!read_ok||atari8_sapb_parse(data,(size_t)size,&info)!=ATARI8_SAPB_OK||info.type!='D'){free(data);return 2;}
+    if(!read_ok||atari8_sapb_parse(data,(size_t)size,&info)!=ATARI8_SAPB_OK||info.type!=(from_reset?'B':'D')){free(data);return 2;}
     int song=0;
     if(argc==5){
         if(!strcmp(argv[4],"-1"))song=-1;
@@ -102,30 +155,32 @@ int main(int argc,char **argv)
     }
     Atari8Sapb *s=calloc(1,sizeof *s);Witness *w=calloc(1,sizeof *w);
     if(!s||!w){free(s);free(w);free(data);return 2;}
+    w->from_reset=from_reset;
+#ifdef SAP_B_IRQ_FROM_RESET
+    active_b=from_reset?w:NULL;
+#endif
     unsigned flags=info.has_player?ATARI8_TIMING_SERVICE_STACK:0u;
     if(!strcmp(argv[3],"physical"))flags|=ATARI8_TIMING_STIMER;
     /* Observe the ordinary push API without selecting diagnostic flags.
      * D+PLAYER retains that API's explicit frame-restart scheduler; this
      * option does not claim to select the SDK service-stack model. */
-    Atari8SapbResult result=!strcmp(argv[3],"normal-push") ?
+    Atari8SapbResult result=from_reset ?
+        atari8_sapb_open_mode(s,data,(size_t)size,song,48000,NULL,NULL,!strcmp(argv[3],"b-restart-reset")) :
+        !strcmp(argv[3],"normal-push") ?
         atari8_sapb_open_mode(s,data,(size_t)size,song,48000,NULL,NULL,info.has_player) :
         atari8_sapb_open_model(s,data,(size_t)size,song,48000,NULL,NULL,info.has_player,flags);
     free(data);
-    if(result!=ATARI8_SAPB_OK||s->machine.master_cycles){free(s);free(w);return 2;}
-    w->machine=&s->machine;w->chips=info.stereo?2u:1u;
-    for(unsigned ch=0;ch<w->chips;++ch){
-        ad_pokey_init(&w->chip[ch].reference,s->machine.pcm.clock_hz,48000);
-        /* SAP visible register baseline; no counter/phase injection. */
-        Atari8Pokey *p=&s->machine.core.pokey[ch];
-        if(p->skctl!=3u||p->audctl||p->irq_enable){free(s);free(w);return 2;}
-        for(unsigned v=0;v<4;++v)if(p->audf[v]||p->audc[v]){free(s);free(w);return 2;}
-        ad_pokey_write(&w->chip[ch].reference,W_SKCTL,3u);
-    }
-    s->machine.observe_instruction=instruction_event;s->machine.observe_pokey_write=write_event;s->machine.observer_context=w;
+    if(result!=ATARI8_SAPB_OK||(!from_reset&&s->machine.master_cycles)){free(s);free(w);return 2;}
+    if(!from_reset&&!attach(w,&s->machine)){free(s);free(w);return 2;}
+    if(w->machine!=&s->machine){free(s);free(w);return 2;}
     for(unsigned long i=0;i<intervals;++i){
         result=atari8_sapb_interval(s);
         if(result!=ATARI8_SAPB_OK||w->unsupported)break;
     }
+#ifdef SAP_B_IRQ_FROM_RESET
+    active_b=NULL;
+#endif
+    if(from_reset&&w->clock_checks!=s->machine.master_cycles)w->unsupported=true;
     unsigned timer_mask=0;uint64_t writes=0,stimer=0,first_bad=0,first_reference=0,first_native=0,status_bad=0,pad_bad=0;
     bool incomplete=false,missing_edge=false;
     for(unsigned ch=0;ch<w->chips;++ch){
@@ -133,10 +188,10 @@ int main(int argc,char **argv)
         stimer=first_nonzero(stimer,c->first_stimer);first_bad=first_nonzero(first_bad,c->first_bad);
         first_reference=first_nonzero(first_reference,c->first_reference_irq);first_native=first_nonzero(first_native,c->first_native_irq);
         status_bad+=c->status_bad;pad_bad+=c->pad_bad;
-        if(c->timer_mask&&(!c->first_stimer||!c->checks))incomplete=true;
+        if(c->timer_mask&&((!from_reset&&!c->first_stimer)||!c->checks))incomplete=true;
         if(c->timer_mask&&!c->first_reference_irq)missing_edge=true;
     }
-    if(result!=ATARI8_SAPB_OK||w->unsupported||incomplete||!w->checks||!timer_mask||!stimer){
+    if(result!=ATARI8_SAPB_OK||w->unsupported||incomplete||!w->checks||!timer_mask||(!from_reset&&!stimer)){
         fprintf(stderr,"Invalid witness: SAP=%u unsupported=%u checks=%" PRIu64 " mask=%u STIMER=%" PRIu64 "\n",(unsigned)result,(unsigned)w->unsupported,w->checks,timer_mask,stimer);
         free(s);free(w);return 2;
     }
@@ -146,7 +201,8 @@ int main(int argc,char **argv)
         ChipWitness *c=&w->chip[ch];
         printf("%s{\"index\":%u,\"writes\":%" PRIu64 ",\"checks\":%" PRIu64 ",\"first_stimer\":%" PRIu64 ",\"first_bad\":%" PRIu64 ",\"first_reference_irq_boundary\":%" PRIu64 ",\"first_native_irq_boundary\":%" PRIu64 ",\"status_bad\":%" PRIu64 ",\"pad_bad\":%" PRIu64 ",\"enabled_timer_mask\":%u}",ch?",":"",ch,c->writes,c->checks,c->first_stimer,c->first_bad,c->first_reference_irq,c->first_native_irq,c->status_bad,c->pad_bad,c->timer_mask);
     }
-    puts("]}");
+    if(from_reset)printf("],\"clock_checks\":%" PRIu64 "}\n",w->clock_checks);
+    else puts("]}");
     bool bad=status_bad||pad_bad||w->cpu_bad;
     int verdict=bad?1:missing_edge?2:0;
     if(verdict==2)fputs("Unverified active IRQ: an enabled chip has no reference edge in observed window\n",stderr);

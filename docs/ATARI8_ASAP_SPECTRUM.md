@@ -520,3 +520,52 @@ W porównaniu z rewizją `0b5f6b49` wymuszony `frame-restart` wykonał
 po 64 interwały dla domyślnego utworu każdego z 3655 plików SAP B
 bez nowych błędów. Próba porównywała status wykonania, bez oceny
 równoważności PCM całego zbioru.
+
+## SAP B — niezależna weryfikacja IRQ od INIT
+
+Sonda `tests/probe_atari8_sap_irq_reference.c` może obserwować natywne
+wykonanie SAP B od pierwszego taktu. W tej kompilacji GNU ld przechwytuje
+inicjalizację maszyny i ustawianie wejścia IRQ CPU. Sonda podłącza
+obserwatora zapisów przed INIT oraz sprawdza ciągłość zegara, również
+podczas oczekiwania na następny PLAYER. Po zapisie POKEY sprawdza też
+stan w tym samym takcie. Stąd więcej obserwacji niż unikatowych taktów.
+Modele SAP D zachowują kwalifikację po pierwszym STIMER+4.
+
+C012294 otrzymuje te same zapisy i odstępy czasu co POKEY w Sauti.
+Na starcie referencja otrzymuje SKCTL=3 zgodnie z kontraktem odtwarzacza.
+Nie synchronizujemy liczników i nie podajemy IRQ referencji do CPU.
+`Mental_Age_Demo.sap` w badanym oknie nie zapisuje STIMER.
+Porównanie obejmuje utwór 0, PAL, 48 kHz, od INIT przez 11 424 pełne
+interwały, włącznie z końcówką ostatniego interwału po TIME.
+
+| Tryb | Takty główne | Obserwacje IRQ | Zapisy POKEY | Pierwsze IRQ w obu modelach |
+|---|---:|---:|---:|---:|
+| standard | 406 330 298 | 418 891 191 | 191 557 | 74 466 |
+| frame-restart | 406 364 409 | 418 937 266 | 191 677 | 108 582 |
+
+W obu przebiegach liczba różnic trzech bitów IRQST, stanu linii IRQ
+i wejścia IRQ CPU wyniosła zero. W obu trybach kopia sondy z odwróconym
+odczytem wejścia CPU w takcie 10 001 zwróciła kod 1 i wskazała dokładnie
+jeden błąd CPU w tym takcie. Status i linia POKEY pozostały zgodne.
+
+Wynik potwierdza zgodność z C012294 dla **każdego z dwóch osobnych
+przebiegów zapisów**. Harmonogramy CPU już na wejściu różnią się liczbą
+zapisów. Test nie rozstrzyga, który odpowiada sprzętowi, ani czy CPU
+przyjmuje IRQ we właściwej instrukcji. Nie ocenia też PCM.
+Kod 2 oznacza brak podstaw do porównania, m.in. dla okna bez aktywnego
+timera. Pierwszych pięć interwałów utworu 1 nie włącza żadnego timera.
+
+### Odtworzenie
+
+Potrzebne są pliki C012294 przypięte w
+`tests/atari8_pokey_reference_sources.json` i linker z obsługą `--wrap`.
+Poniższe polecenia włączają dodatkowe testy PAL/NTSC w zestawie SAP,
+a następnie uruchamiają pomiar na lokalnym pliku. Zwykła kompilacja
+bez `SAP_B_IRQ_FROM_RESET` nie wymaga tych przechwyceń.
+
+```sh
+SAP_B_IRQ_FROM_RESET=1 RMT_POKEY_REFERENCE_DIR="$REF" sh tests/run_atari8_sap_tests.sh
+for mode in b-standard-reset b-restart-reset; do
+  build/sap-regression/irq-reference Mental_Age_Demo.sap 11424 "$mode" 0
+done
+```

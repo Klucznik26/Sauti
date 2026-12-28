@@ -15,6 +15,7 @@ import tempfile
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('probe', type=Path)
+    parser.add_argument('--b-reset', action='store_true', help='also check GNU ld SAP B observers')
     parser.add_argument('--cpu-negative-probe', type=Path)
     parser.add_argument('--report-jsonl', type=Path, help='new per-invocation evidence file')
     args = parser.parse_args()
@@ -154,6 +155,28 @@ def main():
             assert actual.pop('profile') == 'normal-push'
             assert expected.pop('profile') == 'physical'
             assert actual == expected and normal.stderr == physical.stderr
+        if args.b_reset:
+            # INIT alone sets up timer 4. PLAYER is just RTS, so attaching
+            # after open would lose all writes. SEI allows the timer to
+            # assert while the CPU is parked at the return marker.
+            for ntsc in (False, True):
+                head = 'SAP\r\nTYPE B\r\nINIT 2000\r\nPLAYER 2100\r\n'
+                if ntsc:
+                    head += 'NTSC\r\n'
+                code = bytes.fromhex('78 a9 28 8d 08 d2 a9 1b 8d 04 d2 a9 04 8d 0e d2 60')
+                path = out / 'b-reset.sap'
+                path.write_bytes(head.encode() + b'\xff\xff' + struct.pack('<HH', 0x2000, 0x1fff+len(code))
+                                 + code + bytes.fromhex('00 21 00 21 60'))
+                for mode in ('b-standard-reset', 'b-restart-reset'):
+                    row = json.loads(run(probe, [path, 2, mode], 0).stdout)
+                    assert row['clock_checks'] == row['master_cycles'] > 0
+                    assert row['cpu_checks'] == row['checks'] > row['clock_checks']
+                    assert row['first_stimer'] == 0 and row['writes'] == 3
+                    assert row['enabled_timer_mask'] == 4
+                    assert row['first_native_irq_boundary'] == row['first_reference_irq_boundary'] > 0
+                    assert row['status_bad'] == row['cpu_bad'] == row['pad_bad'] == 0
+                    run(probe, [active, 1, mode], 2)
+                    run(probe, [other_type, 1, mode], 2)
         if args.cpu_negative_probe:
             r = run(args.cpu_negative_probe.resolve(strict=True), [inactive, 1, 'physical'], 1)
             row = json.loads(r.stdout)
