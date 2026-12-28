@@ -118,6 +118,17 @@ def main():
                             or (ms == 10005 and probe == args.native and 'checkpoint=80000;' not in text)):
                         raise ValueError(f'unexpected TIME result for {kind} {ms} ms: {text}')
                     count += 1
+        if args.checkpoint:
+            # At 44.1 kHz both snapshots have more than the maximum
+            # unread tail left. Force two consecutive backwards restores.
+            path.write_bytes(fixture('B', 22000))
+            for mode in ('--standard', '--frame-restart'):
+                text = subprocess.check_output(
+                    [args.native.resolve(), path, '0', '44100', '--declared-time', mode],
+                    text=True)
+                if 'reverse checkpoints=2 beyond maximum cached tail=2' not in text:
+                    raise ValueError(f'missing reverse checkpoint coverage {mode}: {text}')
+                count += 1
     print(f'PASS: {count} SAP B/C/D/S native and SDK TIME/seek/EOF cases')
     if args.archive:
         corpus(args)

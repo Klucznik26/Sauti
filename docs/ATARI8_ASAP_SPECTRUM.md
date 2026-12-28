@@ -1077,3 +1077,32 @@ SEROC, więc sam utwór nie sprawdza jego obsługi po włączeniu IRQEN.
 Osobny test push/pull porównał 485 100 ramek PCM przy 44,1 kHz
 (11 sekund), przewijanie i reset. Wszystkie 549 wywołań PLAYER
 zakończyło się w terminie. To porównanie ścieżek Sauti.
+
+### Mental_Age_Demo — pełny TIME i przewijanie wstecz
+
+Po zmianach SEROC sprawdzono niezależnie od śladów rejestrów oba
+podutwory przy 44,1 kHz. Porównanie liniowego PCM Sauti z odczytem
+buforowanym objęło wszystkie ramki do zadeklarowanego TIME, także dla
+LOOP. Każdy punkt co 10 sekund odtworzono w kolejności malejącej,
+bez ponownego generowania ramek przed celem. Z każdego odczytano
+65 537 ramek, przekraczając maksymalną długość bufora w migawce.
+
+| Podutwór | Tryby | Ramki na tryb | Wywołania PLAYER | Punkty na tryb |
+|---|---|---:|---:|---:|
+| 0 | standard, frame-restart | 10 103 751 | 11 424 | 22 |
+| 1 | standard, frame-restart | 4 075 281 | 4 608 | 9 |
+
+We wszystkich czterech przebiegach PCM po skokach zgadzał się z
+odpowiednim przebiegiem liniowym. Nie odnotowano spóźnień PLAYER.
+Porównanie nie rozstrzyga różnic przebiegu fali z ASAP. Dla dłuższych
+plików sonda bada do 32 ostatnich pozycji zgodnie z pojemnością pamięci
+punktów kontrolnych, pomijając pozycję równą końcowi strumienia.
+
+```sh
+for mode in standard frame-restart; do
+  for song in 0 1; do
+    build/sap-regression/service-stream Mental_Age_Demo.sap "$song" 44100 --declared-time "--$mode"
+  done
+done
+python3 tests/check_atari8_sap_short_time.py build/sap-regression/service-stream build/sap-regression/public-service-stream --checkpoint
+```

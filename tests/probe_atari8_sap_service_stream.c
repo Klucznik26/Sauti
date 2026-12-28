@@ -60,6 +60,31 @@ int main(int argc,char **argv)
   CHECK(atari8_sapb_stream_read(pull,pcm,want,&n)==ATARI8_SAPB_OK&&n==want&&!memcmp(pcm,o.pcm+offset,n*sizeof pcm[0]));offset+=n;}
  CHECK(atari8_sapb_stream_info(pull)->songs==push->info.songs);
  if(song>=0)CHECK(push->selected_song==(unsigned)song);
+ /* Walk backwards before any reset or replay can replace a snapshot.
+  * One more frame than the maximum cached tail forces fresh emulation
+  * whenever enough of the declared song remains. */
+ if(declared&&length){
+  const size_t spacing=10u*rate;
+  size_t end=length/spacing,checked=0,extended=0;
+  for(size_t slot=end;slot&&checked<32u;--slot){
+   size_t start=slot*spacing;
+   if(start==length){++checked;continue;}
+   size_t span=length-start;
+   if(span>65537u)span=65537u;
+   CHECK(atari8_sapb_stream_seek(pull,start)==ATARI8_SAPB_OK);
+   CHECK(atari8_sapb_stream_last_seek_replayed(pull)==0);
+   for(size_t pos=0;pos<span;pos+=n){
+    size_t want=span-pos>257?257:span-pos;
+    CHECK(atari8_sapb_stream_read(pull,pcm,want,&n)==ATARI8_SAPB_OK&&n==want);
+    CHECK(!memcmp(pcm,o.pcm+start+pos,n*sizeof pcm[0]));
+   }
+   CHECK(atari8_sapb_stream_tell(pull)==start+span);
+   extended+=span==65537u;
+   ++checked;
+  }
+  printf("SAP-%c reverse checkpoints=%zu beyond maximum cached tail=%zu\n",
+         info.type,checked-(length%spacing==0),extended);
+ }
  /* A declared TIME can be empty or shorter than one seek window.
   * Retain the ten-second checkpoint checks when there is room. */
  size_t window=length<37u?length:37u;
