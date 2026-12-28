@@ -666,3 +666,44 @@ całego SAP B. Sonda pomija syntezę PCM.
 python3 tests/probe_atari8_sap_b_schedule.py --source "$ASAP_SRC" --jobs 8 --song 0 --frames 11424 Mental_Age_Demo.sap
 python3 tests/probe_atari8_sap_b_schedule.py --source "$ASAP_SRC" --jobs 8 --song 1 --frames 4608 Mental_Age_Demo.sap
 ```
+
+### Mental_Age_Demo — PCM dla wariantów harmonogramu
+
+Osobny przebieg z `--pcm-ms` porównuje Sauti z lokalnym `asapconv` 8.0.1
+(PCM 16-bitowy, mono, 44 100 Hz). Oba sygnały zaczynają się od pierwszej
+próbki wyjścia. Sonda wymaga pełnej zadanej długości. Nie przesuwa próbek
+ani nie dostraja zegarów. Dla masek 0 i 15 porównano dodatkowo pierwsze
+88 200 ramek utworu 0 z osobnym `render_atari8_sapb.c` skompilowanym
+dla 44 100 Hz. W obu przypadkach wszystkie próbki Sauti były identyczne.
+
+Kolumny po liczbie identycznych próbek podają korelację przebiegu, zmian
+poziomu (RMS pierwszych różnic w oknach 20 ms) oraz widma w czasie
+(okna Hann po 1024 próbki, po wyrównaniu wzmocnienia dla całego utworu).
+Są to trzy różne miary. Wartości korelacji nie określają odsetka
+poprawnych próbek.
+
+| Utwór | Maska | Identyczne próbki z ASAP | Przebieg | Poziom | Widmo |
+|---|---:|---:|---:|---:|---:|
+| 0 | 0 | 47 119 / 10 103 751 | 0,045283 | 0,902008 | 0,940735 |
+| 0 | 1 | 47 208 / 10 103 751 | −0,024017 | 0,900265 | 0,939277 |
+| 0 | 3, 11 | 47 242 / 10 103 751 | 0,012168 | 0,900248 | 0,939958 |
+| 0 | 5 | 47 182 / 10 103 751 | −0,021060 | 0,899830 | 0,939323 |
+| 0 | 15 | 47 190 / 10 103 751 | 0,033935 | 0,901383 | 0,940066 |
+| 1 | 0 | 1141 / 4 075 281 | 0,009025 | 0,974223 | 0,954165 |
+| 1 | 1 | 1169 / 4 075 281 | 0,032541 | 0,974244 | 0,954134 |
+| 1 | 15 | 1113 / 4 075 281 | 0,019402 | 0,974741 | 0,953391 |
+
+Dziewięć cykli przed INIT poprawia wynik rejestrów utworu 0, ale przy
+przejściu z maski 0 na 1 korelacje widma i poziomu lekko spadają.
+Także w utworze 1 pełna zgodność klatek rejestrów współistnieje z niską
+korelacją przebiegu. Oprócz fazy generatorów istotna jest precyzja zegara.
+W lokalnym źródle ASAP funkcja `PokeyPair_GetSampleFactor` daje dla PAL
+6519 jednostek na cykl przy skali 2^18. Dla 1 773 447 cykli na sekundę
+odpowiada to 44 102,1003 próbki wobec 44 100 w Sauti. Po 229,11 s różnica
+wynikająca z samego przelicznika wynosi około 481 próbek. To oszacowanie
+arytmetyczne, nie pomiar rzeczywistego przesunięcia sygnału.
+
+```sh
+python3 tests/probe_atari8_sap_b_schedule.py --source "$ASAP_SRC" --song 0 --pcm-ms 229110 --mask 0 --mask 1 --mask 3 --mask 5 --mask 11 --mask 15 Mental_Age_Demo.sap
+python3 tests/probe_atari8_sap_b_schedule.py --source "$ASAP_SRC" --song 1 --pcm-ms 92410 --mask 0 --mask 1 --mask 15 Mental_Age_Demo.sap
+```
