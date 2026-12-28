@@ -300,3 +300,36 @@ przesunęła pierwszą różnicę z klatki 97 na 99, lecz wciąż dała 52
 rozbieżne klatki na 500. Dekoder zachował dotychczasowe zachowanie.
 Następny pomiar powinien objąć ponowne uzbrojenie timera po wyłączeniu
 IRQ w klatce 98 i porównać ten sam fragment 192 klatki później.
+
+### Ponowne włączenie IRQ i przeładowanie timera 4
+
+W interwałach 99 i 291 (indeksy 98 i 290 w śladzie) Sauti w trybie
+`frame-restart` i pełna klatka ASAP włączają IRQEN w takcie 1785.
+W obu interwałach Sauti zapisuje do AUDF4 kolejno $32 i $35, a ASAP
+$35 i $32. Różnica jest widoczna już na wyjściu CPU przed przyjęciem
+pierwszego zapisu przez POKEY. W pierwszym fragmencie poprzedza ją
+zapis $10 w takcie 35595 interwału 93, po granicy FASTPLAY.
+W drugim fragmencie różne wartości AUDF4 występują już w interwale 282.
+Powtarzalny układ klatek nie dowodzi identycznego przebiegu IRQ.
+
+Syntetyczny test `timer4_reload` w
+`tests/probe_atari8_pokey_irq_pin_reference.c` porównuje Sauti z C012294
+przy identycznych zapisach. Po pierwszym zboczu IRQ ustawia początek
+pomiaru na 0. Dla AUDCTL=$28 i AUDF4:AUDF3=$001B następne zbocze
+przypada na takt 34. Przy przejściu na $3566 każdy bajt zapisany do
+taktu 32 włącznie wpływa na kolejny okres. Dla odstępu 6 taktów
+i zapisu młodszego bajtu jako pierwszego otrzymano następujące wyniki.
+
+| Takt zapisu AUDF4 | Wartość użyta do przeładowania | Następne zbocze po takcie 34 |
+|---|---|---|
+| 24–32 | $3566 | 13711 |
+| 33–38 | $0066 | 143 |
+| 39–44 | $001B | 68 |
+
+Wszystkie 336 kombinacji PAL/NTSC, kolejności bajtów, odstępów 6–9
+i terminów 24–44 przeszły porównanie IRQST i linii IRQ co takt.
+Test uruchamia się w `tests/run_atari8_pokey_clock_tests.sh` po ustawieniu
+`RMT_POKEY_REFERENCE_DIR` na katalog ze źródłami C012294 zgodnymi z
+`tests/atari8_pokey_reference_sources.json`. Ten pomiar izoluje układ
+POKEY. Pozostaje sprawdzić, kiedy CPU wybiera jedną z dwóch wartości
+AUDF4 podczas przerwania przechodzącego przez granicę FASTPLAY.

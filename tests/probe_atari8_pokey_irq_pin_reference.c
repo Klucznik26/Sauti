@@ -54,6 +54,39 @@ static void slow_timers(unsigned first_case)
  }
  printf("PASS: slow timer IRQ pad: %u configurations, %llu observed clocks, %llu IRQST/pin observations; PAL/NTSC 64k/15k timer1 and slow joined timer2/4, Init, live STIMER, enable ordering, acknowledgement/re-enable and same-clock writes\n",cases,(unsigned long long)(clocks-start_clocks),(unsigned long long)(observations-start_observations));
 }
+/* SAP B: re-arm a fast joined timer 4, then change AUDF3/4 around
+ * the next reload. Use the first observed pad edge as the time origin. */
+static unsigned timer4_reload(unsigned first_case)
+{
+ unsigned cases=0;
+ for(unsigned ntsc=0;ntsc<2;++ntsc)for(unsigned delay=24;delay<=44;++delay)
+ for(unsigned gap=6;gap<=9;++gap)for(unsigned high_first=0;high_first<2;++high_first){
+  ad_pokey r;Atari8Pokey p;ad_pokey_init(&r,ntsc?1789773:1773447,48000);
+  atari8_pokey_reset(&p,ntsc!=0);p.experimental_stimer=true;
+  write_pair(&r,&p,15,0);ad_pokey_advance(&r,64);atari8_pokey_step(&p,64);
+  write_pair(&r,&p,8,0x28);write_pair(&r,&p,4,27);write_pair(&r,&p,6,0);
+  write_pair(&r,&p,15,3);write_pair(&r,&p,9,0);write_pair(&r,&p,14,4);
+  unsigned id=first_case+cases;
+  for(unsigned t=0;t<100&&!ad_pokey_irq_asserted(&r);++t)step(&r,&p,id,t);
+  CHECK(ad_pokey_irq_asserted(&r));
+  /* In this setup the last effective write is at 32 for the pad
+   * edge at 34. Test both byte orders and gaps spanning refresh stalls. */
+  unsigned low=high_first?delay:delay-gap,high=high_first?delay-gap:delay;
+  unsigned expected=34u+7u+(low<=32u?0x66u:27u)+(high<=32u?0x3500u:0u);
+  for(unsigned t=1;t<=expected;++t){
+   step(&r,&p,id,t);
+   if(t==8||t==42)write_pair(&r,&p,14,0);
+   if(t==14||t==48)write_pair(&r,&p,14,4);
+   if(t==low)write_pair(&r,&p,4,0x66);
+   if(t==high)write_pair(&r,&p,6,0x35);
+   if(t==34)CHECK(ad_pokey_irq_asserted(&r));
+   if(t>48)CHECK(ad_pokey_irq_asserted(&r)==(t==expected));
+  }
+  ++cases;
+ }
+ printf("PASS: SAP joined timer 4 reload: %u PAL/NTSC cases, IRQEN re-arm and split AUDF3/4 writes around reload\n",cases);
+ return cases;
+}
 int main(void)
 {
  const unsigned freq[]={0,1,7,31,255};unsigned cases=0;
@@ -89,6 +122,7 @@ int main(void)
   ++cases;
  }
  printf("PASS: timer IRQ pad: %u configurations, %llu clocks, %llu observations; PAL/NTSC, timer 1/2/4 and combined sources, IRQEN acknowledgement/re-enable/same-clock rewrites, zero clocks and rejected writes; IRQST immediate, pad until next clock\n",cases,(unsigned long long)clocks,(unsigned long long)observations);
+ cases+=timer4_reload(cases);
  slow_timers(cases);
  return 0;
 }
