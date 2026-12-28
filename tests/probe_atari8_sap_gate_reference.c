@@ -15,6 +15,7 @@
 typedef struct {
     ad_pokey ref, timers;
     uint64_t high_writes, seroc_enables, serout_writes, pad_delta, first_delta, cpu_delta;
+    uint64_t first_cpu_delta, ref_high, cpu_high, timer_status_delta, first_timer_delta;
     uint64_t cycle, checks, writes, first, mismatches, active;
     unsigned first_mask;
     uint64_t volume_only;
@@ -22,6 +23,13 @@ typedef struct {
 } Chip;
 static Chip chips[2];
 static Atari8Sapb sap;
+static uint64_t frames,nonzero;
+static void capture(void *context,const int16_t pcm[2])
+{
+    (void)context;
+    ++frames;
+    if(pcm[0]||pcm[1])++nonzero;
+}
 static Atari8Machine *machine;
 static unsigned count;
 
@@ -73,7 +81,21 @@ uint16_t __wrap_atari8_pcm_pokey_dac(const Atari8Pokey *p)
     Chip *c=&chips[index];
     if(index>=count||p!=&machine->core.pokey[index]||c->checks!=machine->master_cycles)exit(2);
     advance(c,c->checks);
-    if(!index&&ad_pokey_irq_asserted(&c->ref)!=machine->cpu.irq_line)++c->cpu_delta;
+    if(!index){
+        bool irq=ad_pokey_irq_asserted(&c->ref);
+        c->ref_high+=irq;
+        c->cpu_high+=machine->cpu.irq_line;
+        if(irq!=machine->cpu.irq_line){
+            if(!c->cpu_delta)c->first_cpu_delta=c->checks;
+            ++c->cpu_delta;
+        }
+    }
+    uint8_t status;
+    if(!atari8_pokey_read(p,14,&status))exit(2);
+    if((status^ad_pokey_read(&c->ref,R_IRQST))&7u){
+        if(!c->timer_status_delta)c->first_timer_delta=c->checks;
+        ++c->timer_status_delta;
+    }
     if(ad_pokey_irq_asserted(&c->ref)!=ad_pokey_irq_asserted(&c->timers)){
         if(!c->pad_delta)c->first_delta=c->checks;
         ++c->pad_delta;
@@ -120,12 +142,13 @@ int main(int argc,char **argv)
     if(!f)return 2;
     size_t n=fread(data,1,sizeof data,f);
     bool ok=fgetc(f)==EOF&&!ferror(f);
-    if(fclose(f)||!ok||atari8_sapb_open_model(&sap,data,n,(int)song,48000,NULL,NULL,
+    if(fclose(f)||!ok||atari8_sapb_open_model(&sap,data,n,(int)song,48000,capture,NULL,
         restart||service,ATARI8_TIMING_STIMER|(service?ATARI8_TIMING_SERVICE_STACK:0))!=ATARI8_SAPB_OK||!machine)return 2;
     if(service!=(sap.info.type=='D'&&sap.info.has_player))return 2;
-    uint64_t origin=machine->master_cycles;
+    uint64_t origin=machine->master_cycles,edges=machine->sap_consol_edges;
     bool active=false;
     for(long i=0;i<intervals;++i)if(atari8_sapb_interval(&sap)!=ATARI8_SAPB_OK)return 2;
+    if(frames!=machine->frames)return 2;
     int status=0;
     for(unsigned i=0;i<count;++i){
         Chip *c=&chips[i];
@@ -138,7 +161,13 @@ int main(int argc,char **argv)
                ",\"serout_writes\":%" PRIu64 ",\"irq_mask_delta_clocks\":%" PRIu64
                ",\"first_irq_mask_delta\":%" PRIu64,
                c->high_writes,c->seroc_enables,c->serout_writes,c->pad_delta,c->first_delta);
-        if(!i)printf(",\"cpu_irq_delta_clocks\":%" PRIu64,c->cpu_delta);
+        if(!i)printf(",\"cpu_irq_delta_clocks\":%" PRIu64 ",\"first_cpu_irq_delta\":%" PRIu64
+                     ",\"ref_irq_asserted\":%" PRIu64 ",\"cpu_irq_asserted\":%" PRIu64,
+                     c->cpu_delta,c->first_cpu_delta,c->ref_high,c->cpu_high);
+        printf(",\"timer_status_delta_clocks\":%" PRIu64 ",\"first_timer_status_delta\":%" PRIu64,
+               c->timer_status_delta,c->first_timer_delta);
+        if(!i)printf(",\"consol_edges\":%" PRIu64 ",\"pcm_frames\":%" PRIu64
+                     ",\"pcm_nonzero\":%" PRIu64,machine->sap_consol_edges-edges,frames,nonzero);
         array("raw",c->raw);array("gate",c->gate);array("voice",c->voice);
         puts("}");
         active|=c->active!=0;

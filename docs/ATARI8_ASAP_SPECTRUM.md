@@ -1194,3 +1194,32 @@ dla utworu 1. Wpływ fazy zależy od utworu. Wyniki nie uzasadniają
 korekty fazy sprzętowego modelu Sauti. Syntetyczny test volume-only
 wymaga zerowej liczby różnic dla obu par, a wariant z szumem 17-bitowym
 wymaga wykrycia różnic w obu parach. Polecenia jak w poprzednich sekcjach.
+
+### SAP D/S — IRQST i wejście CPU niezależnie od aktywności audio
+
+Sonda gate-reference porównuje co takt trzy bity timerów IRQST każdego
+POKEY oraz wejście IRQ CPU z wyjściem podstawowego C012294. W raporcie
+zbiorczym pole irq jest niezależne od statusu bramek. Wartość match
+wymaga przynajmniej jednego taktu aktywnego IRQ. Wartość inactive
+oznacza zgodność bez zaobserwowanego IRQ na CPU. Liczniki ref_irq_asserted
+i cpu_irq_asserted mierzą takty aktywnego sygnału, nie wejścia do obsługi.
+Przy różnicy sonda podaje pierwszy takt osobno dla IRQST i wejścia CPU.
+
+W 32 interwałach wszystkich 764 podutworów D/S porównano 824 610 453
+takty wejścia CPU i 835 423 132 takty IRQST łącznie dla obu układów.
+Nie stwierdzono różnic. IRQ było aktywne przez 3 041 911 taktów w 21
+podutworach D. Ponowienie dla tych 21 od początku przez 512 interwałów
+dało 382 427 161 taktów, w tym 65 140 119 z IRQ, ponownie bez różnic.
+
+W dłuższym oknie osiem podutworów miało aktywne bramki, cztery korzystały
+z volume-only, a dziewięć pozostałych generowało od 153 734 do 189 035
+zboczy CONSOL na podutwór. Osiem plików z prefiksem 1bit_ oraz
+Flying_Microbits miało niezerowe ramki PCM przy 48 kHz pomimo statusu
+inactive dla bramek. Liczniki pcm_nonzero i pcm_frames opisują wyjście
+Sauti po INIT. Nie mierzą zgodności przebiegu ani głośności z Atari.
+Test syntetyczny przełącza wyłącznie bit 3 CONSOL przy wyłączonych IRQ.
+
+```sh
+python3 tests/check_atari8_sap_irq_mask.py build/sap-gates
+python3 tests/probe_atari8_sap_gate_corpus.py build/sap-fuzz-corpus build/sap-gates build/irq-ds.jsonl --types DS --intervals 32 --workers 12 --all-songs
+```

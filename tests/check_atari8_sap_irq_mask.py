@@ -7,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 
+from probe_atari8_sap_gate_corpus import classify, classify_irq
+
 
 def guest(enable, stereo, clock=None):
     # SEI keeps execution identical across IRQ profiles. Two consecutive
@@ -38,6 +40,9 @@ def main(probe):
                 chips = [json.loads(line) for line in result.stdout.splitlines()]
                 assert len(chips) == 1 + stereo
                 assert chips[0]['cpu_irq_delta_clocks'] == 0, chips
+                expected = (6 if clock is None else 8) if enable and not stereo else 0
+                assert chips[0]['ref_irq_asserted'] == chips[0]['cpu_irq_asserted'] == expected
+                assert classify_irq(chips) == ('match' if expected else 'inactive')
                 assert chips[0]['active'] > 1000, chips
                 for index, chip in enumerate(chips):
                     selected = bool(enable) and index == int(stereo)
@@ -46,6 +51,24 @@ def main(probe):
                     assert chip['serout_writes'] == (2 if selected and clock is not None else 0)
                     assert chip['irq_mask_delta_clocks'] == (6 if clock is None else 8) * selected, chip
                     assert bool(chip['first_irq_mask_delta']) == selected
+        # CONSOL alone must produce PCM without changing either verdict.
+        code = bytes.fromhex('78 a9 08 8d 1f d0 a9 00 8d 1f d0 4c 01 20')
+        path.write_bytes(b'SAP\r\nTYPE D\r\nINIT 2000\r\n\xff\xff'
+                         + struct.pack('<HH', 0x2000, 0x1fff + len(code)) + code)
+        result = subprocess.run([probe, path, '1', 'standard', '0'],
+                                stdout=subprocess.PIPE, text=True)
+        speaker = [json.loads(result.stdout)]
+        assert classify(result.returncode, speaker) == classify_irq(speaker) == 'inactive'
+        assert speaker[0]['consol_edges'] > 1000
+        assert 0 < speaker[0]['pcm_nonzero'] <= speaker[0]['pcm_frames']
+    # A quiet primary cannot hide a secondary timer status discrepancy.
+    assert classify_irq([{}]) == 'unverified'
+    chips[1]['timer_status_delta_clocks'] = 1
+    assert classify_irq(chips) == 'timer_diff'
+    chips[0]['cpu_irq_delta_clocks'] = 1
+    assert classify_irq(chips) == 'timer_and_cpu_diff'
+    chips[1]['timer_status_delta_clocks'] = 0
+    assert classify_irq(chips) == 'cpu_diff'
     print('PASS: SAP D IRQEN masking on mono mirror and stereo secondary')
 
 

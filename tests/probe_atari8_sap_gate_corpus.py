@@ -55,6 +55,24 @@ def classify(code, chips):
     return 'match' if code == 0 else 'error'
 
 
+def classify_irq(chips):
+    """Check the primary CPU input and both timer status registers separately."""
+    if not chips:
+        return 'error'
+    base = chips[0]
+    required = ('cpu_irq_delta_clocks', 'ref_irq_asserted', 'cpu_irq_asserted')
+    if any(key not in base for key in required) or any(
+            'timer_status_delta_clocks' not in chip for chip in chips):
+        return 'unverified'
+    if any(chip['timer_status_delta_clocks'] for chip in chips):
+        return 'timer_and_cpu_diff' if base['cpu_irq_delta_clocks'] else 'timer_diff'
+    if base['cpu_irq_delta_clocks']:
+        return 'cpu_diff'
+    if base['ref_irq_asserted'] != base['cpu_irq_asserted']:
+        return 'error'
+    return 'match' if base['ref_irq_asserted'] else 'inactive'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archive', type=Path)
@@ -81,17 +99,19 @@ def main():
             result = subprocess.run(command, capture_output=True, text=True)
             chips = [json.loads(line) for line in result.stdout.splitlines()]
             status = classify(result.returncode, chips)
-            attempts.append(dict(mode=mode, code=result.returncode, status=status,
+            irq = 'error' if status == 'error' else classify_irq(chips)
+            attempts.append(dict(mode=mode, code=result.returncode, status=status, irq=irq,
                                  chips=chips, stderr=result.stderr))
             if result.returncode != 2 or chips:
                 break
-        return dict(**row, intervals=args.intervals, probe=identity, attempts=attempts, status=status)
+        return dict(**row, intervals=args.intervals, probe=identity, attempts=attempts, status=status, irq=irq)
 
     counts = Counter()
     with args.output.open('x') as out, ThreadPoolExecutor(args.workers) as pool:
         for row in pool.map(run, tasks(args.archive, args.all_songs, args.types)):
             print(json.dumps(row), file=out, flush=True)
             counts[row['type'], row['status']] += 1
+            counts[row['type'], 'irq_' + row['irq']] += 1
     if not counts:
         parser.error('no matching SAP entries')
     for key, n in sorted(counts.items()):
