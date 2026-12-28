@@ -31,8 +31,19 @@ class PathTest(unittest.TestCase):
             output = subprocess.check_output(
                 [sys.executable, tool, os.environ['ASAP_SRC'], path, '0', '2000'],
                 text=True)
-            for label in ('generators', 'init_mute'):
-                self.assertIn(f'{label} zero=1.000000 best=1.000000 lag=0', output)
+            for label in ('generators', 'init_mute', 'phase_muted', 'phase_running'):
+                self.assertIn(f'{label} zero=1.000000 best=1.000000 lag=0 unequal=0', output)
+            # Replace volume-only with 17-bit noise. The isolated phase
+            # change must now affect both the muted and free-running pair.
+            volume = path.read_bytes()
+            noise = volume.replace(bytes.fromhex('09 10 8d 01 d2'), bytes.fromhex('09 80 8d 01 d2'))
+            self.assertNotEqual(noise, volume)
+            path.write_bytes(noise)
+            output = subprocess.check_output(
+                [sys.executable, tool, os.environ['ASAP_SRC'], path, '0', '2000'],
+                text=True)
+            for label in ('phase_muted', 'phase_running'):
+                self.assertRegex(output, rf'(?m)^{label} .* unequal=[1-9][0-9]*$')
 
     def test_invalid_inputs(self):
         x = np.arange(1024)

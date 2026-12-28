@@ -47,7 +47,7 @@ def main():
                         *(CORE / f'atari8_{u}.c' for u in units), '-lm', '-o', tool], check=True)
         n = args.ms * 44100 // 1000
         data = subprocess.check_output([tool, args.file, str(args.song), str(n)])
-        native, filtered, mixed, replay, running = np.frombuffer(data, np.int16).reshape(n, 5).T
+        native, filtered, mixed, replay, running, frozen, free = np.frombuffer(data, np.int16).reshape(n, 7).T
         minutes, rest = divmod(args.ms, 60000)
         duration = f'{minutes}:{rest // 1000:02d}.{rest % 1000:03d}'
         raw = subprocess.check_output([ref, '-s', str(args.song), '-t', duration,
@@ -59,8 +59,10 @@ def main():
         for label, a, b in [('filter', native, filtered), ('dac', filtered, mixed),
                             ('both', native, mixed), ('generators', mixed, running),
                             ('init_mute', running, replay), ('guest', replay, full),
+                            ('phase_muted', replay, frozen), ('phase_running', running, free),
+                            ('frozen_guest', frozen, full), ('frozen_generators', mixed, free),
                             ('upstream', mixed, full), ('total', native, full)]:
-            print(label, score(a, b))
+            print(label, score(a, b), f"unequal={np.count_nonzero(a != b)}")
 
 
 if __name__ == '__main__':

@@ -6,7 +6,8 @@
 #include <stdlib.h>
 #define REQUIRE(x) do { if(!(x)){fprintf(stderr,"PCM path failure at %d\n",__LINE__);exit(2);} } while(0)
 static Atari8Sapb sap;
-static PokeyPair mixer,replay;
+static PokeyPair mixer,replay,frozen;
+static int init_poly;
 static uint64_t origin;
 static void finish_replay(int cycles)
 {
@@ -19,7 +20,7 @@ static void finish_replay(int cycles)
 }
 static int ticks,previous,level;
 static size_t native_count,reference_count,limit;
-static int16_t (*frames)[5];
+static int16_t (*frames)[7];
 static void write_event(void *context,uint64_t cycle,uint16_t address,uint8_t value)
 {
     (void)context;
@@ -28,7 +29,14 @@ static void write_event(void *context,uint64_t cycle,uint16_t address,uint8_t va
         while(cycle-origin>=312*114)finish_replay(312*114);
     }else REQUIRE(cycle-origin==(uint64_t)ticks);
     int offset=(int)(cycle-origin);
+    bool release=!frames&&(address&15)==15&&replay.basePokey.init&&(value&3);
     PokeyPair_Poke(&replay,address&15,value,offset);
+    /* Preserve an explicit SKCTL reseed, but omit EndFrame advances. */
+    if(release)init_poly=replay.basePokey.polyIndex;
+    if(frames){
+        PokeyPair_Poke(&frozen,address&15,value,offset);
+        PokeyPair_Poke(&frozen,(address&15)|16,value,offset);
+    }
     PokeyPair_Poke(&replay,(address&15)|16,value,offset);
 }
 bool __real_atari8_machine_init(Atari8Machine *,bool,bool,uint32_t,bool,Atari8MachineSink,void *);
@@ -54,6 +62,15 @@ static void start_audio(void)
         p->trailing=p->deltaBufferLength;
         Pokey_StartFrame(p);
         Pokey_AddExternalDelta(p,&replay,0,p->sumDACOutputs);
+        /* Clone the complete post-INIT state except for the polynomial
+         * phase. Each chip retains its own allocated delta buffer. */
+        Pokey *q=i?&frozen.extraPokey:&frozen.basePokey;
+        int *buffer=q->deltaBuffer;
+        REQUIRE(buffer&&p->deltaBufferLength==q->deltaBufferLength);
+        *q=*p;
+        q->deltaBuffer=buffer;
+        memcpy(buffer,p->deltaBuffer,p->deltaBufferLength*sizeof *buffer);
+        q->polyIndex=init_poly;
     }
 }
 static void capture(void *ctx,const int16_t frame[2])
@@ -61,28 +78,32 @@ static void capture(void *ctx,const int16_t frame[2])
     (void)ctx;
     if(native_count<limit)frames[native_count++][0]=frame[0];
 }
-static void flush_block(void)
+static void store_pair(PokeyPair *pair,int n,int column)
 {
     uint8_t bytes[4*1024];
-    size_t start=reference_count;
+    REQUIRE(pair->readySamplesEnd==n);
+    REQUIRE(PokeyPair_Generate(pair,bytes,0,n,ASAPSampleFormat_S16_L_E)==n);
+    for(int i=0;i<n&&reference_count+i<limit;++i)
+        for(int ch=0;ch<2;++ch){
+            const uint8_t *b=bytes+4*i+2*ch;
+            frames[reference_count+i][column+ch]=(int16_t)(b[0]+256*b[1]);
+        }
+    PokeyPair_StartFrame(pair);
+}
+static void flush_block(void)
+{
     int n=PokeyPair_EndFrame(&mixer,ticks);
     REQUIRE(n>0&&n<=1024);
-    REQUIRE(PokeyPair_Generate(&mixer,bytes,0,n,ASAPSampleFormat_S16_L_E)==n);
-    for(int i=0;i<n&&reference_count<limit;++i,++reference_count)
-        for(int ch=0;ch<2;++ch){
-            const uint8_t *b=bytes+4*i+2*ch;
-            frames[reference_count][ch+1]=(int16_t)(b[0]+256*b[1]);
-        }
     finish_replay(ticks);
-    REQUIRE(replay.readySamplesEnd==n);
-    REQUIRE(PokeyPair_Generate(&replay,bytes,0,n,ASAPSampleFormat_S16_L_E)==n);
-    for(int i=0;i<n&&start+i<limit;++i)
-        for(int ch=0;ch<2;++ch){
-            const uint8_t *b=bytes+4*i+2*ch;
-            frames[start+i][ch+3]=(int16_t)(b[0]+256*b[1]);
-        }
-    PokeyPair_StartFrame(&replay);
-    PokeyPair_StartFrame(&mixer);
+    PokeyPair_EndFrame(&frozen,ticks);
+    for(int i=0;i<4;i++){
+        PokeyChannel_EndFrame(&frozen.basePokey.channels[i],ticks);
+        PokeyChannel_EndFrame(&frozen.extraPokey.channels[i],ticks);
+    }
+    store_pair(&mixer,n,1);
+    store_pair(&replay,n,3);
+    store_pair(&frozen,n,5);
+    reference_count+=(size_t)n<limit-reference_count?(size_t)n:limit-reference_count;
     ticks=0;
 }
 uint16_t __real_atari8_pcm_pokey_dac(const Atari8Pokey *);
@@ -113,6 +134,9 @@ int main(int argc,char **argv)
     REQUIRE(fgetc(f)==EOF&&!ferror(f)&&!fclose(f));
     PokeyPair_Construct(&replay);
     PokeyPair_Initialize(&replay,false,true,44100);
+    PokeyPair_Construct(&frozen);
+    PokeyPair_Initialize(&frozen,false,true,44100);
+    init_poly=replay.basePokey.polyIndex;
     Pokey_Mute(&replay.basePokey,15);
     Pokey_Mute(&replay.extraPokey,0);
     REQUIRE(atari8_sapb_open_mode(&sap,data,size,atoi(argv[2]),44100,capture,NULL,false)==ATARI8_SAPB_OK);
@@ -120,12 +144,15 @@ int main(int argc,char **argv)
     limit=strtoul(argv[3],NULL,10);
     REQUIRE(limit>=44100&&limit<=44100*300);
     start_audio();
+    fprintf(stderr,"init_cycles=%llu advanced=%d frozen=%d\n",
+            (unsigned long long)origin,replay.basePokey.polyIndex,init_poly);
     frames=calloc(limit,sizeof *frames);REQUIRE(frames);
     PokeyPair_Construct(&mixer);
     PokeyPair_Initialize(&mixer,false,true,44100);
     while(native_count<limit)REQUIRE(atari8_sapb_interval(&sap)==ATARI8_SAPB_OK&&!sap.missed_intervals);
     if(reference_count<limit)flush_block();
     REQUIRE(reference_count==limit&&fwrite(frames,sizeof *frames,limit,stdout)==limit);
+    PokeyPair_Destruct(&frozen);
     PokeyPair_Destruct(&replay);
     PokeyPair_Destruct(&mixer);
     free(frames);

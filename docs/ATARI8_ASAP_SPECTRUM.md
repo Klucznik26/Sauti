@@ -1170,3 +1170,27 @@ ustawienia ASAP_SRC na lokalne źródła tej samej wersji ASAP.
 ```sh
 ASAP_SRC="$ASAP_SRC" python3 tests/test_atari8_sap_pcm_paths.py
 ```
+
+### Mental_Age_Demo — faza generatorów szumu na końcu INIT
+
+Sonda pcm_paths kopiuje po INIT oba stany generatorów ASAP, w tym
+liczniki, wyjścia i zawartość buforów. W kopiach zmienia wyłącznie
+polyIndex, pomijając przyrosty z końców ramek podczas INIT i zachowując
+ewentualne ponowne ustawienie fazy przez SKCTL. W obu utworach kopia
+zaczyna z indeksem 60 948 015. Oryginały są dalej o 1466 i 1467 taktów
+odpowiednio dla podutworów 0 i 1. Po INIT wszystkie warianty stosują
+te same zapisy i zegar. Pole unequal liczy nierówne próbki bez przesunięcia.
+
+| Podutwór | Stan podczas INIT | Korelacja oryginału z kopią | Różne próbki / wszystkie |
+|---|---|---:|---:|
+| 0 | wyciszony | 0,828122 | 4 227 977 / 10 103 751 |
+| 0 | pracujący | 0,837011 | 4 085 927 / 10 103 751 |
+| 1 | wyciszony | 0,511266 | 2 742 208 / 4 075 281 |
+| 1 | pracujący | 0,497877 | 2 778 538 / 4 075 281 |
+
+Przy wyciszeniu INIT korelacja z pełnym ASAP rational zmienia się
+z 0,330140 na 0,320771 dla utworu 0 oraz z 0,256640 na 0,307175
+dla utworu 1. Wpływ fazy zależy od utworu. Wyniki nie uzasadniają
+korekty fazy sprzętowego modelu Sauti. Syntetyczny test volume-only
+wymaga zerowej liczby różnic dla obu par, a wariant z szumem 17-bitowym
+wymaga wykrycia różnic w obu parach. Polecenia jak w poprzednich sekcjach.
