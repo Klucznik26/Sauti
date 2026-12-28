@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check IRQEN masking independently of the SAP gate verdict."""
+"""Check IRQEN masking, FASTPLAY timing and SoftSynth RAM updates."""
 import json
 from pathlib import Path
 import struct
@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 from probe_atari8_sap_gate_corpus import classify, classify_irq, classify_timing, duration_ms, tasks
-from check_atari8_sap_short_time import fixture, long_irq_fixture
+from check_atari8_sap_short_time import fixture, long_irq_fixture, segment
 
 
 def guest(enable, stereo, clock=None):
@@ -97,6 +97,22 @@ def main(probe):
         assert short[0]['declared_eof'] and short[0]['intervals'] == 1
         assert short[0]['pcm_frames'] == 48 < short[0]['generated_frames']
         assert classify_timing(dict(header, duration_ms=2), 1, short) == 'diff'
+        # First tick overflows $B07B, next tick follows 256 periods later.
+        path.write_bytes(fixture('S', 2000, continuous=True).replace(
+            b'INIT 2000', b'INIT 2000\r\nPLAYER 2100')
+            + segment(0x45, b'\x01') + segment(0xb07b, b'\xff')
+            + segment(0x2100, b'\x02'))  # JAM if PLAYER is erroneously called
+        header = dict(type='S', fastplay=78, clock=1773447)
+        for periods, ticks in ((1, 1), (256, 1), (257, 2)):
+            result = subprocess.run([probe, path, str(periods), 'standard', '0'],
+                                    stdout=subprocess.PIPE, text=True)
+            soft = [json.loads(line) for line in result.stdout.splitlines()]
+            assert classify_timing(header, periods, soft) == 'match'
+            assert soft[0]['softsynth_increments'] == ticks
+        soft[0]['softsynth_bad'] = 1
+        assert classify_timing(header, periods, soft) == 'diff'
+        del soft[0]['softsynth_checks']
+        assert classify_timing(header, periods, soft) == 'unverified'
         for data in (fixture('B', 0), guest(8, False)):
             path.write_bytes(data)
             result = subprocess.run([probe, path, 'declared', 'standard', '0'],
@@ -110,7 +126,7 @@ def main(probe):
     assert classify_irq(chips) == 'timer_and_cpu_diff'
     chips[1]['timer_status_delta_clocks'] = 0
     assert classify_irq(chips) == 'cpu_diff'
-    print('PASS: SAP D IRQEN masking on mono mirror and stereo secondary')
+    print('PASS: SAP D IRQEN masking, FASTPLAY timing and SAP S SoftSynth counters')
 
 
 if __name__ == '__main__':

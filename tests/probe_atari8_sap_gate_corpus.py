@@ -103,6 +103,11 @@ def classify_timing(row, intervals, chips):
     if not chips or 'grid_bad' not in chips[0]:
         return 'unverified'
     c = chips[0]
+    if row.get('type') == 'S':
+        if 'softsynth_checks' not in c or 'softsynth_bad' not in c:
+            return 'unverified'
+        if c['softsynth_checks'] != intervals or c['softsynth_bad'] or c['missed']:
+            return 'diff'
     elapsed = c['checks'] - c['origin']
     period = row['fastplay'] * 114
     generated = elapsed * 48000 // row['clock']

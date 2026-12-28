@@ -1400,3 +1400,24 @@ ramek zgadzały się z nagłówkami. Nie pominięto terminów. Brak różnic
 sygnałów cyfrowych względem C012294 w 1060 aktywnych przypadkach,
 jeden D korzystał z volume-only. IRQ pozostawało nieaktywne. W tej
 próbie zbiorczej nie było typu S.
+
+### SAP S — SoftSynth do końca TIME przy 48 kHz
+
+Próba z opcjami `--types S --declared-max-ms 360000 --all-songs` objęła
+wszystkie 7 lokalnych plików S. Przed każdym okresem sonda zapamiętuje
+czas i wylicza oczekiwane bajty RAM. Przed pierwszą instrukcją CPU
+sprawdza dekrementację $45 i przyrost $B07B przy zejściu $45 do zera.
+W 314 421 okresach oczekiwano 75 405 przyrostów. Wszystkie odczyty
+i czasy były zgodne, bez pominiętych terminów ani wywołań PLAYER.
+Test syntetyczny obejmuje przepełnienie $B07B i ponowny przyrost po
+256 okresach. Kontrolna zmiana dekrementacji na postdekrementację
+w kopii dekodera dała 3 błędy na 257 okresów.
+
+Osobny przebieg `probe_atari8_sap_service_stream` z argumentami
+`0 48000 --declared-time --standard` potwierdził zgodność 75 671 040
+ramek PCM między odtwarzaniem ciągłym a buforowanym. Po przewinięciu
+wstecz do każdego ze 153 punktów kontrolnych porównano po 65 537 ramek,
+wychodząc poza bufor. Reset i granice EOF również przeszły test.
+Wszystkie pliki używały volume-only przy nieaktywnym IRQ. Wynik dotyczy
+spójności natywnych ścieżek PCM. Nie rozstrzyga zgodności amplitudy
+z fizycznym POKEY ani przebiegu fali z ASAP.

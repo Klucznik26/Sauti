@@ -31,6 +31,18 @@ static void capture(void *context,const int16_t pcm[2])
     if(pcm[0]||pcm[1])++nonzero;
 }
 static Atari8Machine *machine;
+static uint64_t soft_cycle, soft_checks, soft_increments, soft_bad;
+static uint8_t expected_count, expected_tick;
+
+/* Inspect RAM before the guest can overwrite either SoftSynth byte. */
+static void check_softsynth(void *ctx,const Atari8Trace *trace)
+{
+    (void)ctx;
+    machine->observe_instruction=NULL;
+    ++soft_checks;
+    if(trace->cycle!=soft_cycle||machine->ram[0x45]!=expected_count||
+       machine->ram[0xb07b]!=expected_tick)++soft_bad;
+}
 static unsigned count;
 
 static void advance(Chip *c,uint64_t cycle)
@@ -157,6 +169,13 @@ int main(int argc,char **argv)
                          /sap.info.interval+2);
     }
     for(long i=0;i<intervals;++i){
+        if(sap.info.type=='S'){
+            soft_cycle=machine->master_cycles;
+            expected_count=(uint8_t)(machine->ram[0x45]-1u);
+            expected_tick=(uint8_t)(machine->ram[0xb07b]+(expected_count==0));
+            if(!expected_count)++soft_increments;
+            machine->observe_instruction=check_softsynth;
+        }
         Atari8SapbResult result=atari8_sapb_interval(&sap);
         if(result!=ATARI8_SAPB_OK&&!(declared&&result==ATARI8_SAPB_EOF))return 2;
         uint64_t elapsed=machine->master_cycles-origin;
@@ -197,6 +216,10 @@ int main(int argc,char **argv)
                c->timer_status_delta,c->first_timer_delta);
         if(!i)printf(",\"consol_edges\":%" PRIu64 ",\"pcm_frames\":%" PRIu64
                      ",\"pcm_nonzero\":%" PRIu64,machine->sap_consol_edges-edges,frames,nonzero);
+        if(!i&&sap.info.type=='S')
+            printf(",\"softsynth_checks\":%" PRIu64 ",\"softsynth_increments\":%" PRIu64
+                   ",\"softsynth_bad\":%" PRIu64,soft_checks,soft_increments,
+                   soft_bad+sap.continuous_player_calls);
         if(!i)printf(",\"period\":%u,\"missed\":%" PRIu64 ",\"unfinished\":%" PRIu64
                      ",\"late\":%" PRIu64 ",\"max_late\":%" PRIu64
                      ",\"grid_bad\":%" PRIu64 ",\"pcm_clock_bad\":%" PRIu64,
