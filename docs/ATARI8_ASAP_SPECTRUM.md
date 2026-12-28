@@ -945,3 +945,61 @@ python3 tests/probe_atari8_sap_full_frame.py --source "$ASAP_SRC" --sap-trace bu
 build/sap-regression/public-service-stream Aquanaut.sap 0 44100 --declared-time --standard
 build/sap-regression/service-stream Sinclair_Swing.sap 0 44100 --declared-time --standard
 ```
+
+### SAP D/S — start dzielników i przerwania timerów
+
+Po pomiarach z `e85fdf69` rozszerzono fazę ustabilizowanego SKCTL
+z B/C na D/S. Wyjątkiem pozostaje eksperymentalny model slow IRQ.
+Pierwsze impulsy przy AUDF=0 sprawdzono na obu układach w typach B,
+C, D z PLAYER i bez niego oraz S. Reset wspólnego rdzenia pozostaje
+bez zmian. Jest to wybór stanu początkowego zgodny z modelem C012294,
+bez twierdzenia o losowej fazie fizycznego układu po włączeniu.
+
+Porównanie pierwszych 32 interwałów na tych samych 764 podutworach
+z lokalnych plików .sap objęło stan generatorów i wyjścia po filtrze.
+Przed zmianą 486 podutworów miało różnice na aktywnych kanałach,
+w tym 482 z PLAYER i cztery bez PLAYER. Po zmianie na 835 423 132
+obserwacje układu nie znaleziono różnic, również na kanałach wyciszonych.
+
+| Profil | Aktywne generatory | Tylko niezerowa głośność bez generatora | Bez aktywności POKEY w oknie |
+|---|---:|---:|---:|
+| D z PLAYER, service-stack | 494 | 120 | 50 |
+| D bez PLAYER | 4 | 2 | 87 |
+| S | 0 | 7 | 0 |
+
+Brak aktywności dotyczy sygnału badanego przez sondę. Nie wyklucza
+późniejszego wejścia muzyki ani innych źródeł dźwięku. Sonda porównuje
+wyjścia obu modeli po tych samych zapisach CPU. Liczba zapisów może się
+zmienić między wersjami dekodera, gdy nowa faza wpływa na termin IRQ.
+
+Dla czterech aktywnych D bez PLAYER dodatkowo porównano wyjścia do końca
+interwału obejmującego TIME. Wszystkie przeszły bez różnic. Osobno
+publiczne SDK odtworzyło pełny PCM zgodny z liniowym Sauti przy 44 100 Hz,
+w tym okna po skokach, reset i EOF.
+
+| Plik | Interwały | Ramki PCM |
+|---|---:|---:|
+| Demo_Collection_Texter_D | 2000 | 1 768 851 |
+| Reharden | 6528 | 5 773 748 |
+| Zone_X | 1329 | 1 174 824 |
+| Silly_Venture_2k13_Invitro | 16 508 | 7 300 314 |
+
+Sonda IRQ wymaga teraz zgodności po STIMER także w 38 próbach z odziedziczonym
+SKCTL. Przeszły też 37 prób po jawnym Init, 209 prób wariantów Init,
+208 prób obsługi przerwań i 48 prób zagnieżdżonych IRQ. Ścieżka D
+sprawdza granice instrukcji od STIMER+4, bez weryfikacji wcześniejszego IRQ.
+
+W dwóch utworach liczba zapisów zmieniła się w pierwszych 32 interwałach.
+Dla Nexuss w 128 interwałach profil physical potwierdził zgodność IRQST,
+pinu i wejścia CPU na 1 366 193 granicach. Halle_Project_XCIV_Top_Mag
+zapisuje także $FB do IRQEN. Profil physical odrzuca takie zapisy.
+Osobna opcja `timer-only` stosuje po stronie odniesienia maskę trzech
+timerów używaną przez Sauti i kontroluje liczbę zamaskowanych zapisów.
+W 128 interwałach stwierdzono 20 131 takich zapisów i zgodność na
+1 340 619 granicach. Pozostałe źródła IRQ pozostają niezweryfikowane.
+
+```sh
+python3 tests/probe_atari8_sap_gate_corpus.py build/sap-fuzz-corpus build/sap-gates build/gates-ds.jsonl --types DS --intervals 32 --workers 10 --all-songs
+build/sap-regression/irq-reference Nexuss.sap 128 physical 0
+build/sap-regression/irq-reference Halle_Project_XCIV_Top_Mag.sap 128 timer-only 0
+```

@@ -232,11 +232,16 @@ static void test_prescaler_start(void)
 {
     /* No STIMER. A pure tone with AUDF=0 toggles at each slow pulse.
      * Both chips must see the same released prescaler before INIT. */
-    for (unsigned cmc=0;cmc<2;++cmc) for (unsigned slow=0;slow<2;++slow) {
+    const char *profiles[]={
+        "TYPE B\r\nINIT 2003\r\nPLAYER 2006\r\n",
+        "TYPE C\r\nMUSIC 2000\r\nPLAYER 2000\r\n",
+        "TYPE D\r\nINIT 2003\r\n",
+        "TYPE D\r\nINIT 2003\r\nPLAYER 2006\r\n",
+        "TYPE S\r\nINIT 2003\r\n"
+    };
+    for (unsigned k=0;k<sizeof(profiles)/sizeof(profiles[0]);++k) for (unsigned slow=0;slow<2;++slow) {
         uint8_t data[256];
-        size_t n=(size_t)sprintf((char *)data,"SAP\r\n%sSTEREO\r\n",
-            cmc?"TYPE C\r\nMUSIC 2000\r\nPLAYER 2000\r\n":
-                "TYPE B\r\nINIT 2003\r\nPLAYER 2006\r\n");
+        size_t n=(size_t)sprintf((char *)data,"SAP\r\n%sSTEREO\r\n",profiles[k]);
         const uint8_t segment[]={0xff,0xff,0,0x20,6,0x20,0,0,0,0x60,0,0,0x60};
         memcpy(data+n,segment,sizeof(segment));
         Atari8Sapb s;

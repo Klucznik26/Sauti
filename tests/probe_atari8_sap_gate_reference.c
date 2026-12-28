@@ -14,6 +14,7 @@ typedef struct {
     ad_pokey ref;
     uint64_t cycle, checks, writes, first, mismatches, active;
     unsigned first_mask;
+    uint64_t volume_only;
     uint64_t raw[4], gate[4], voice[4];
 } Chip;
 static Chip chips[2];
@@ -57,7 +58,7 @@ uint16_t __wrap_atari8_pcm_pokey_dac(const Atari8Pokey *p)
     Chip *c=&chips[index];
     if(index>=count||p!=&machine->core.pokey[index]||c->checks!=machine->master_cycles)exit(2);
     advance(c,c->checks);
-    unsigned mask=0,active=0;
+    unsigned mask=0,active=0,volume=0;
     for(unsigned i=0;i<4;++i){
         unsigned ctl=p->audc[i];
         if(ctl!=c->ref.AUDC[i])exit(2);
@@ -67,11 +68,13 @@ uint16_t __wrap_atari8_pcm_pokey_dac(const Atari8Pokey *p)
         c->raw[i]+=raw;
         c->gate[i]+=gate;
         active|=enabled;
+        volume|=(ctl&16u)&&(ctl&15u);
         if(enabled&&gate){++c->voice[i];mask|=1u<<i;}
     }
     if(mask&&!c->mismatches){c->first=c->checks;c->first_mask=mask;}
     c->mismatches+=mask!=0;
     c->active+=active;
+    c->volume_only+=volume;
     ++c->checks;
     return __real_atari8_pcm_pokey_dac(p);
 }
@@ -83,7 +86,10 @@ static void array(const char *name,const uint64_t values[4])
 }
 int main(int argc,char **argv)
 {
-    if(argc!=5||(strcmp(argv[3],"standard")&&strcmp(argv[3],"restart")))return 2;
+    if(argc!=5)return 2;
+    bool service=!strcmp(argv[3],"service-stack");
+    bool restart=!strcmp(argv[3],"restart");
+    if(!service&&!restart&&strcmp(argv[3],"standard"))return 2;
     char *end;
     long intervals=strtol(argv[2],&end,10);
     if(*end||intervals<1||intervals>100000)return 2;
@@ -94,9 +100,9 @@ int main(int argc,char **argv)
     if(!f)return 2;
     size_t n=fread(data,1,sizeof data,f);
     bool ok=fgetc(f)==EOF&&!ferror(f);
-    if(fclose(f)||!ok||atari8_sapb_open_mode(&sap,data,n,(int)song,48000,NULL,NULL,
-        !strcmp(argv[3],"restart"))!=ATARI8_SAPB_OK||!machine)return 2;
-    if(sap.info.type!='B'&&sap.info.type!='C')return 2;
+    if(fclose(f)||!ok||atari8_sapb_open_model(&sap,data,n,(int)song,48000,NULL,NULL,
+        restart||service,ATARI8_TIMING_STIMER|(service?ATARI8_TIMING_SERVICE_STACK:0))!=ATARI8_SAPB_OK||!machine)return 2;
+    if(service!=(sap.info.type=='D'&&sap.info.has_player))return 2;
     uint64_t origin=machine->master_cycles;
     bool active=false;
     for(long i=0;i<intervals;++i)if(atari8_sapb_interval(&sap)!=ATARI8_SAPB_OK)return 2;
@@ -107,6 +113,7 @@ int main(int argc,char **argv)
         printf("{\"chip\":%u,\"origin\":%" PRIu64 ",\"checks\":%" PRIu64 ",\"writes\":%" PRIu64
             ",\"active\":%" PRIu64 ",\"bad\":%" PRIu64 ",\"first\":%" PRIu64 ",\"mask\":%u",
             i,origin,c->checks,c->writes,c->active,c->mismatches,c->first,c->first_mask);
+        printf(",\"volume_only\":%" PRIu64,c->volume_only);
         array("raw",c->raw);array("gate",c->gate);array("voice",c->voice);
         puts("}");
         active|=c->active!=0;

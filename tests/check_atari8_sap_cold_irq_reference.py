@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Compare cold and guest-initialized SAP timer IRQs using the C012294 probe.
 
-Cold reset contracts differ and remain diagnostic. Only the programs that
-explicitly hold and release Init must agree. No reference state feeds the
+Both inherited SKCTL and an explicit guest Init must agree after STIMER. No reference state feeds the
 CPU; no timer phases or counters are injected. Keep all programs/results.
 """
 import argparse
@@ -52,8 +51,8 @@ def main():
     env = dict(os.environ, ASAN_OPTIONS=os.environ.get('ASAN_OPTIONS', 'detect_leaks=0'))
     report = {'probe': str(probe), 'probe_sha256': hashlib.sha256(probe.read_bytes()).hexdigest(),
               'checker_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-              'profile': 'normal-push', 'scope': 'one PAL interval; controlled guest Init IRQ only, cold phase diagnostic',
-              'cold_phase_accepted': False, 'rows': []}
+              'profile': 'normal-push', 'scope': 'one PAL interval; IRQ after STIMER, inherited SKCTL and guest Init',
+              'pre_stimer_verified': False, 'rows': []}
     failed = []
     for label, body, controlled in programs():
         target = 0x2000+len(body)
@@ -72,12 +71,11 @@ def main():
             parsed = json.loads(result.stdout)
             row['result'] = parsed
             meaningful = parsed['checks'] > 0 and parsed['enabled_timer_mask'] > 0 and parsed['first_stimer'] > 0 and parsed['reference_irq_observed'] and parsed['native_irq_observed']
-            valid = meaningful and not result.stderr and result.returncode in ((0,) if controlled else (0, 1))
-            if controlled:
-                valid = valid and all(parsed[key] == 0 for key in ('status_bad', 'pad_bad', 'cpu_bad', 'first_bad'))
+            valid = meaningful and not result.stderr and result.returncode == 0
+            valid = valid and all(parsed[key] == 0 for key in ('status_bad', 'pad_bad', 'cpu_bad', 'first_bad'))
         except (ValueError, KeyError, TypeError):
             valid = False
-        row['qualified_pass'] = valid if controlled else None
+        row['qualified_pass'] = valid
         row['diagnostic_valid'] = valid
         report['rows'].append(row)
         if not valid:
@@ -89,7 +87,7 @@ def main():
     (output/'report.json').write_text(json.dumps(report, indent=2)+'\n')
     if failed:
         raise SystemExit('FAIL: '+', '.join(failed))
-    print(f'PASS: {report["controlled_cases"]} guest-Init IRQ cases; {report["cold_cases"]} cold diagnostics retained, not phase acceptance')
+    print(f'PASS: {report["controlled_cases"]} guest-Init IRQ cases; {report["cold_cases"]} inherited SKCTL IRQ cases after STIMER')
 
 
 if __name__ == '__main__':

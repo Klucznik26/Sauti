@@ -5,6 +5,8 @@
  * The following STIMER qualification applies only to the SAP D profiles.
  * Reference state/IRQ never feeds back into the CPU. Compare only after
  * the first guest STIMER+4; the preceding cold phase remains unverified.
+ * D timer-only explicitly mirrors the disconnected SIO mask of Sauti
+ * and counts discarded non-timer requests. All other profiles reject them.
  * Not a second CPU, PCM oracle or complete power-on model.
  * Exit 0: equal observed boundaries; 1: differences; 2: invalid/unsupported
  * input, decoding fault or missing meaningful IRQ/STIMER observations.
@@ -28,7 +30,8 @@ typedef struct {
     ChipWitness chip[2];
     unsigned chips;
     uint64_t cycle,checks,cpu_checks,cpu_bad,clock_checks;
-    bool unsupported,from_reset;
+    bool unsupported,from_reset,timer_only;
+    uint64_t masked_writes;
     Atari8CpuRead read;
     Atari8CpuWrite write;
     struct {uint16_t address;uint8_t value;bool write,irq;} bus[8];
@@ -50,7 +53,11 @@ static void write_event(void *context,uint64_t cycle,uint16_t address,uint8_t va
     unsigned reg=address&15u,ch=w->chips==2u&&(address&0x10u)?1u:0u;
     ChipWitness *c=&w->chip[ch];
     /* Preserve raw writes: non-timer sources require their own profile. */
-    if(reg==14u&&(value&0xf8u)){w->unsupported=true;return;}
+    if(reg==14u&&(value&0xf8u)){
+        if(!w->timer_only){w->unsupported=true;return;}
+        ++w->masked_writes;
+        value&=7u;
+    }
     ad_pokey_write(&c->reference,reg,value);++c->writes;
     if(reg==9u&&!c->first_stimer)c->first_stimer=cycle;
     if(reg==14u)c->timer_mask|=value&7u;
@@ -218,7 +225,8 @@ int main(int argc,char **argv)
     if(!strcmp(argv[3],"c-standard-reset"))expected_type='C';
 #endif
     bool from_reset=expected_type!='D';
-    if(!from_reset&&strcmp(argv[3],"legacy")&&strcmp(argv[3],"physical")&&strcmp(argv[3],"normal-push"))return 2;
+    bool timer_only=!strcmp(argv[3],"timer-only");
+    if(!from_reset&&!timer_only&&strcmp(argv[3],"legacy")&&strcmp(argv[3],"physical")&&strcmp(argv[3],"normal-push"))return 2;
     char *end;errno=0;unsigned long intervals=strtoul(argv[2],&end,10);
     if(errno||!*argv[2]||*end||argv[2][0]=='-'||!intervals||intervals>100000u)return 2;
     FILE *f=fopen(argv[1],"rb");if(!f)return 2;
@@ -240,12 +248,12 @@ int main(int argc,char **argv)
     }
     Atari8Sapb *s=calloc(1,sizeof *s);Witness *w=calloc(1,sizeof *w);
     if(!s||!w){free(s);free(w);free(data);return 2;}
-    w->from_reset=from_reset;
+    w->from_reset=from_reset;w->timer_only=timer_only;
 #ifdef SAP_B_IRQ_FROM_RESET
     active_b=from_reset?w:NULL;
 #endif
     unsigned flags=info.has_player?ATARI8_TIMING_SERVICE_STACK:0u;
-    if(!strcmp(argv[3],"physical"))flags|=ATARI8_TIMING_STIMER;
+    if(timer_only||!strcmp(argv[3],"physical"))flags|=ATARI8_TIMING_STIMER;
     /* Observe the ordinary push API without selecting diagnostic flags.
      * D+PLAYER retains that API's explicit frame-restart scheduler; this
      * option does not claim to select the SDK service-stack model. */
@@ -276,6 +284,7 @@ int main(int argc,char **argv)
         if(c->timer_mask&&((!from_reset&&!c->first_stimer)||!c->checks))incomplete=true;
         if(c->timer_mask&&!c->first_reference_irq)missing_edge=true;
     }
+    if(timer_only&&w->masked_writes!=s->machine.sap_non_timer_irq_requests)w->unsupported=true;
     if(result!=ATARI8_SAPB_OK||w->unsupported||incomplete||!w->checks||!timer_mask||(!from_reset&&!stimer)){
         fprintf(stderr,"Invalid witness: SAP=%u unsupported=%u checks=%" PRIu64 " mask=%u STIMER=%" PRIu64 "\n",(unsigned)result,(unsigned)w->unsupported,w->checks,timer_mask,stimer);
         free(s);free(w);return 2;
@@ -291,6 +300,7 @@ int main(int argc,char **argv)
         ",\"poll_bad\":%" PRIu64 ",\"entry_bad\":%" PRIu64 ",\"first_poll_bad\":%" PRIu64 "}\n",
         w->clock_checks,w->polls,w->accepted,w->idle_requests,w->entries,
         w->poll_bad,w->entry_bad,w->first_poll_bad);
+    else if(timer_only)printf("],\"masked_irqen_writes\":%" PRIu64 "}\n",w->masked_writes);
     else puts("]}");
     bool bad=status_bad||pad_bad||w->cpu_bad||w->poll_bad||w->entry_bad;
     int verdict=bad?1:missing_edge?2:0;

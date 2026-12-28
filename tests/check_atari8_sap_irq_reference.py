@@ -75,7 +75,7 @@ def main():
             nonlocal count
             result = subprocess.run([str(binary), *map(str, command)], capture_output=True, text=True, timeout=30)
             # Persist the actual verdict before assertions, including known
-            # cold-phase mismatches, inactive windows and failing controls.
+            # inherited SKCTL, inactive windows and failing controls.
             if report:
                 report.write(json.dumps({'arguments': list(map(str, command)),
                     'expected_exit': expected, 'exit': result.returncode,
@@ -97,9 +97,7 @@ def main():
         assert row['status_bad'] == row['pad_bad'] == row['cpu_bad'] == 0
         # This guest inherits OS SKCTL=3. Raw power-on SKCTL=0 would stop
         # the reference's slow clock and hide a real reference IRQ forever.
-        # Unspecified cold divider phase can still give verdict 1 here;
-        # this case checks register initialization, not phase conformance.
-        r = run(probe, [os_baseline, 1, 'physical'], (0, 1))
+        r = run(probe, [os_baseline, 1, 'physical'], 0)
         row = json.loads(r.stdout)
         assert row['reference_irq_observed'] and row['native_irq_observed']
         for path, masks in ((stereo_base, [1, 0]), (stereo_second, [0, 1]),
@@ -146,15 +144,23 @@ def main():
                                (partial, None), (both_songs, 0),
                                (both_songs, 1), (both_songs, -1)):
             suffix = [] if selected is None else [selected]
-            # Preserve the already documented cold-divider mismatch. This
-            # case verifies routing only; it is not IRQ phase conformance.
-            verdicts = (0, 1) if path == os_baseline else (0, 2)
+            verdicts = 0 if path == os_baseline else (0, 2)
             physical = run(probe, [path, 1, 'physical', *suffix], verdicts)
             normal = run(probe, [path, 1, 'normal-push', *suffix], physical.returncode)
             expected, actual = json.loads(physical.stdout), json.loads(normal.stdout)
             assert actual.pop('profile') == 'normal-push'
             assert expected.pop('profile') == 'physical'
             assert actual == expected and normal.stderr == physical.stderr
+        # Timer-only compares the same disconnected-SIO profile on both
+        # sides. Strict profiles must continue refusing non-timer sources.
+        mixed = guest('mixed', active_code[:-4] + [0xf9, 0x8d, 14, 0xd2])
+        for mode in ('physical', 'legacy', 'normal-push'):
+            run(probe, [mixed, 1, mode], 2)
+        row = json.loads(run(probe, [mixed, 1, 'timer-only'], 0).stdout)
+        assert row['masked_irqen_writes'] == 1 and row['enabled_timer_mask'] == 1
+        assert row['status_bad'] == row['pad_bad'] == row['cpu_bad'] == 0
+        assert row['reference_irq_observed'] and row['native_irq_observed']
+        run(probe, [other_type, 1, 'timer-only'], 2)
         if args.b_reset:
             # INIT alone sets up timer 4. PLAYER is just RTS, so attaching
             # after open would lose all writes. SEI allows the timer to
@@ -216,7 +222,7 @@ def main():
             assert row['status_bad'] == row['pad_bad'] == 0 and row['cpu_bad'] == 1
     if report:
         report.close()
-    print(f'PASS: SAP IRQ observer: {count} active/inactive/invalid cases; normal-push routing checked against explicit physical; cold-phase mismatch retained, inactive summaries retained, differences precede missing-edge refusal')
+    print(f'PASS: SAP IRQ observer: {count} active/inactive/invalid cases; normal-push routing checked against explicit physical; inherited SKCTL checked, inactive summaries retained, differences precede missing-edge refusal')
 
 
 if __name__ == '__main__':
