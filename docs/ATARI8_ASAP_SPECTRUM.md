@@ -182,12 +182,46 @@ adres znacznika $D203. Jeśli PLAYER nie wrócił, nadal obowiązuje restart
 na granicy interwału. W tej samej próbie wynik utworu 0 wzrósł ze 147
 do 269/500, a utwór 1 zachował 500/500.
 
-W obu trybach pierwsza rozbieżność rejestrów na granicy klatki wypada
+W obu trybach względem standardowego skanera pierwsza rozbieżność wypada
 w klatce 13 (licząc od 1). Wcześniej różni się już przebieg zapisów IRQEN.
 W czwartym interwale odtwarzania `frame-restart` zapisuje zero do $D20E
 w taktach 1920, 14137 i 25515 względem początku interwału. Lokalny ślad
-ASAP pokazuje jeden taki zapis w takcie 1924. To punkt do dalszej analizy
-timera 4. Samo porównanie emulatorów nie rozstrzyga zachowania sprzętu.
+ASAP pokazuje jeden taki zapis w takcie 1924. Przyczynę tej różnicy wyjaśnia
+porównanie dwóch ścieżek wykonania w tej samej wersji ASAP.
+
+### Wpływ końca klatki POKEY na pomiar IRQ
+
+Standardowy skaner wywołuje `ASAP_Do6502Frame`. Po trzecim interwale
+termin IRQ timera 4 zostaje przeliczony na czas następnej klatki, ale
+`tickCycle` nadal wynosi 37474. Ponowne włączenie IRQ w takcie 1930
+planuje zdarzenie poza końcem klatki PAL (35568 taktów).
+Ścieżka `ASAP_DoFrame` wykonuje też `PokeyPair_EndFrame`, który aktualizuje
+czas kanałów. Wtedy w czwartym interwale ASAP zeruje IRQEN w taktach
+1920, 14135 i 25513. Liczba zdarzeń zgadza się z Sauti w `frame-restart`.
+
+| Utwór | Tryb Sauti | Skaner CPU | Pełna klatka ASAP | Pierwsza różnica z pełną klatką (od 1) |
+|---|---|---:|---:|---:|
+| 0 | format | 269/500 | 447/500 | 25 |
+| 0 | frame-restart | 269/500 | 448/500 | 97 |
+| 1 | format | 500/500 | 500/500 | brak |
+| 1 | frame-restart | 500/500 | 500/500 | brak |
+
+Obie kolumny dotyczą tego samego dekodera Sauti w rewizji `2c627fd9`.
+Wyniki mierzą zgodność stanów rejestrów z dwoma ścieżkami emulatora.
+Do oceny zgodności ze sprzętem potrzebny jest odrębny pomiar.
+
+Skrypt buduje obie wersje skanera w katalogu tymczasowym, sprawdzając
+sumy plików źródłowych skanera i silnika. Wymaga lokalnych źródeł ASAP
+i narzędzia z `tests/trace_atari8_sapb.c`.
+
+```sh
+for song in 0 1; do
+  for mode in format frame-restart; do
+    python3 tests/probe_atari8_sap_full_frame.py --source "$ASAP_SRC" \
+      --sap-trace "$TRACE_SAPB" --song "$song" --scheduler "$mode" Mental_Age_Demo.sap
+  done
+done
+```
 
 ## Czy brzmi podobnie
 
