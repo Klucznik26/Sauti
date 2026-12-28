@@ -169,20 +169,24 @@ static void test_idle_timer_irq(void)
         size_t irq=n;
         memcpy(data+n,handler,sizeof(handler)); n+=sizeof(handler);
         memcpy(data+n,vector,sizeof(vector)); n+=sizeof(vector);
-        for (int masked=0;masked<=1;++masked) {
-            CHECK(atari8_sapb_open(&s,data,n,0,48000,NULL,NULL)==ATARI8_SAPB_OK);
+        for (int mode=0;mode<=1;++mode) for (int masked=0;masked<=1;++masked) {
+            CHECK(atari8_sapb_open_mode(&s,data,n,0,48000,NULL,NULL,mode!=0)==ATARI8_SAPB_OK);
             if (masked) s.machine.ram[0x2100+sizeof(player)-2]=0x78;
             uint64_t start=s.machine.master_cycles;
             uint8_t sp=s.machine.cpu.sp;
             for (unsigned k=1;k<=2;++k) {
                 CHECK(atari8_sapb_interval(&s)==ATARI8_SAPB_OK);
                 CHECK(s.machine.ram[0x81]==(masked ? 0 : k));
-                CHECK(s.machine.cpu.pc==0xffff && s.machine.cpu.sp==sp);
+                CHECK(s.machine.cpu.pc==(mode ? 0xd203 : 0xffff) && s.machine.cpu.sp==sp);
+                CHECK(!s.abandoned_calls);
                 CHECK(s.machine.master_cycles==start+k*s.info.interval && !s.missed_intervals);
             }
         }
         /* A stuck IRQ must not trigger the main-loop fallback. */
         data[irq]=0x4c; data[irq+1]=0; data[irq+2]=0x22;
+        CHECK(atari8_sapb_open_mode(&s,data,n,0,8000,NULL,NULL,true)==ATARI8_SAPB_OK);
+        CHECK(atari8_sapb_interval(&s)==ATARI8_SAPB_RUNTIME);
+        CHECK(s.idle_irq_timeout && !s.abandoned_calls);
         Atari8SapbStream *stream=NULL;
         CHECK(atari8_sapb_stream_open_model(&stream,data,n,0,8000,false,false,
             ATARI8_STREAM_FIND_MAIN_LOOP)==ATARI8_SAPB_OK);

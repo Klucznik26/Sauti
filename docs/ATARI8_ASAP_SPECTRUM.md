@@ -177,6 +177,18 @@ W próbie do 64 wywołań na domyślny utwór dla 3655 plików SAP B statusy
 wykonania pozostały bez zmian. Tylko w `Mental_Age_Demo` zmieniła się liczba
 interwałów zakończonych z przyjętym IRQ oczekującym na obsługę (z 49 do 0).
 
+W trybie `frame-restart` po powrocie PLAYER obsługa IRQ wraca pod
+adres znacznika $D203. Jeśli PLAYER nie wrócił, nadal obowiązuje restart
+na granicy interwału. W tej samej próbie wynik utworu 0 wzrósł ze 147
+do 269/500, a utwór 1 zachował 500/500.
+
+W obu trybach pierwsza rozbieżność rejestrów na granicy klatki wypada
+w klatce 13 (licząc od 1). Wcześniej różni się już przebieg zapisów IRQEN.
+W czwartym interwale odtwarzania `frame-restart` zapisuje zero do $D20E
+w taktach 1920, 14137 i 25515 względem początku interwału. Lokalny ślad
+ASAP pokazuje jeden taki zapis w takcie 1924. To punkt do dalszej analizy
+timera 4. Samo porównanie emulatorów nie rozstrzyga zachowania sprzętu.
+
 ## Czy brzmi podobnie
 
 `tests/probe_atari8_asap_spectrum.py` porównuje pierwsze 15 s przy 44,1 kHz:

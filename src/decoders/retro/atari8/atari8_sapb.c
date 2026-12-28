@@ -317,11 +317,52 @@ Atari8SapbResult atari8_sapb_open(Atari8Sapb *s, const uint8_t *data,
     return atari8_sapb_open_mode(s,data,size,song,rate,sink,context,false);
 }
 
+static uint64_t player_budget(const Atari8Sapb *s)
+{
+    uint64_t budget = (uint64_t)s->info.interval * 8u;
+    uint64_t ceiling = (uint64_t)s->machine.pcm.clock_hz * 2u;
+    if (budget > ceiling) budget = ceiling;
+    if (budget < s->info.interval) budget = s->info.interval;
+    return budget;
+}
+
+/* A returning B PLAYER leaves the CPU parked at the host RTS marker.
+ * An accepted timer IRQ must run before the next PLAYER, not wait for
+ * that call to wake the CPU. Never fetch the marker as guest code. */
+static Atari8MachineResult wait_after_player(Atari8Sapb *s, uint64_t deadline,
+                                            uint64_t budget)
+{
+    Atari8Machine *m=&s->machine;
+    const uint8_t sp=m->cpu.sp;
+    const uint16_t marker=m->cpu.pc; /* standard $FFFF, restart $D203 */
+    while (m->master_cycles<deadline) {
+        if (!m->cpu.irq_accepted) {
+            /* Only the primary chip drives IRQ. With no enabled timer
+             * or with I set, no CPU activity can change this condition. */
+            if ((m->cpu.p & ATARI8_CPU_I) || !(m->core.pokey[0].irq_enable & 7u))
+                return atari8_machine_idle(m,(uint32_t)(deadline-m->master_cycles));
+            if (atari8_machine_idle(m,1)!=ATARI8_MACHINE_OK) return m->status;
+            continue;
+        }
+        uint64_t entered=m->master_cycles;
+        do {
+            if (atari8_machine_step(m)!=ATARI8_MACHINE_OK) return m->status;
+            if (m->master_cycles-entered>budget) {
+                /* A hung handler is not a non-returning PLAYER. */
+                s->idle_irq_timeout=true;
+                return m->status=ATARI8_MACHINE_BUDGET;
+            }
+        } while (m->cpu.pc!=marker || m->cpu.sp!=sp);
+    }
+    return ATARI8_MACHINE_OK;
+}
+
 /* Experimental scheduler based on observed frame-boundary behavior.
  * Guest state is retained, including the stack of an unfinished call.
  * The host models a six-cycle call and uses a reserved I/O address as
  * its return marker, without executing host code in guest RAM.
  * Each invocation is bounded by one interval plus an instruction;
+ * after RTS, an IRQ may finish under its own watchdog.
  * JAM and unsupported I/O still fail. BRK is executed normally. */
 static Atari8SapbResult restart_interval(Atari8Sapb *s)
 {
@@ -346,8 +387,7 @@ static Atari8SapbResult restart_interval(Atari8Sapb *s)
         }
     }
     if (!returned) ++s->abandoned_calls;
-    if (m->master_cycles<s->next_deadline &&
-        atari8_machine_idle(m,(uint32_t)(s->next_deadline-m->master_cycles))!=ATARI8_MACHINE_OK)
+    if (returned && wait_after_player(s,s->next_deadline,player_budget(s))!=ATARI8_MACHINE_OK)
         return s->status=ATARI8_SAPB_RUNTIME;
     /* Preserve a fixed grid even when WSYNC or a final instruction
      * overshoots one or more unusually short FASTPLAY intervals. */
@@ -488,36 +528,6 @@ static Atari8SapbResult softsynth_interval(Atari8Sapb *s)
     return ATARI8_SAPB_OK;
 }
 
-/* A returning B PLAYER leaves the CPU parked at the host RTS marker.
- * An accepted timer IRQ must run before the next PLAYER, not wait for
- * that call to wake the CPU. Never fetch the marker as guest code. */
-static Atari8MachineResult wait_after_player(Atari8Sapb *s, uint64_t deadline,
-                                            uint64_t budget)
-{
-    Atari8Machine *m=&s->machine;
-    const uint8_t sp=m->cpu.sp;
-    while (m->master_cycles<deadline) {
-        if (!m->cpu.irq_accepted) {
-            /* Only the primary chip drives IRQ. With no enabled timer
-             * or with I set, no CPU activity can change this condition. */
-            if ((m->cpu.p & ATARI8_CPU_I) || !(m->core.pokey[0].irq_enable & 7u))
-                return atari8_machine_idle(m,(uint32_t)(deadline-m->master_cycles));
-            if (atari8_machine_idle(m,1)!=ATARI8_MACHINE_OK) return m->status;
-            continue;
-        }
-        uint64_t entered=m->master_cycles;
-        do {
-            if (atari8_machine_step(m)!=ATARI8_MACHINE_OK) return m->status;
-            if (m->master_cycles-entered>budget) {
-                /* A hung handler is not a non-returning PLAYER. */
-                s->idle_irq_timeout=true;
-                return m->status=ATARI8_MACHINE_BUDGET;
-            }
-        } while (m->cpu.pc!=0xffffu || m->cpu.sp!=sp);
-    }
-    return ATARI8_MACHINE_OK;
-}
-
 static Atari8SapbResult run_interval(Atari8Sapb *s)
 {
     if (!s) return ATARI8_SAPB_BAD_FORMAT;
@@ -531,10 +541,7 @@ static Atari8SapbResult run_interval(Atari8Sapb *s)
      * Skip elapsed deadlines and return to the original FASTPLAY grid.
      * A non-returning routine still faults within eight periods and
      * at most two seconds of emulated time. */
-    uint64_t budget = (uint64_t)s->info.interval * 8u;
-    uint64_t ceiling = (uint64_t)s->machine.pcm.clock_hz * 2u;
-    if (budget > ceiling) budget = ceiling;
-    if (budget < s->info.interval) budget = s->info.interval;
+    uint64_t budget=player_budget(s);
     if (atari8_machine_call(&s->machine,play_entry(&s->info),budget) != ATARI8_MACHINE_OK)
         return s->status = ATARI8_SAPB_RUNTIME;
     /* An IRQ finishing just beyond a boundary delays this call, but
