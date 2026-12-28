@@ -1,5 +1,7 @@
 /* Real complete declared SAP B/C/D/S TIME: native push versus public SDK.
  * B/C, D without PLAYER and S use --standard or B-only --frame-restart with physical STIMER.
+ * --default-standard and --default-restart omit the SDK scheduler option
+ * and enforce the expected model independently in the native reference.
  * For D, optional final --physical-stimer changes only the native reference,
  * so a legacy SDK must fail when that changes the song's PCM.
  * ASAP frame counts are checked by the external Python runner, not here. */
@@ -27,11 +29,13 @@ int main(int argc,char **argv)
  int arguments=argc-(physical?1:0);
  CHECK((arguments==5||arguments==6)&&!strcmp(argv[4],"--declared-time"));
  const char *selection=arguments==5?"explicit":!strcmp(argv[5],"--auto")?"auto":!strcmp(argv[5],"--format")?"format":!strcmp(argv[5],"--default")?"default":NULL;
- bool standard=arguments==6&&!strcmp(argv[5],"--standard");
- bool restart=arguments==6&&!strcmp(argv[5],"--frame-restart");
+ bool default_standard=arguments==6&&!strcmp(argv[5],"--default-standard");
+ bool default_restart=arguments==6&&!strcmp(argv[5],"--default-restart");
+ bool standard=default_standard||(arguments==6&&!strcmp(argv[5],"--standard"));
+ bool restart=default_restart||(arguments==6&&!strcmp(argv[5],"--frame-restart"));
  bool service=!standard&&!restart;
  const char *model=service?"service-stack":restart?"frame-restart":"standard";
- if(!service)selection=model;
+ if(!service)selection=(default_standard||default_restart)?"default":model;
  CHECK(selection);char *end;long song=strtol(argv[2],&end,10);CHECK(!*end&&song>=0&&song<=255);
  unsigned long rate=strtoul(argv[3],&end,10);CHECK(!*end&&rate>=8000&&rate<=192000);
  FILE *f=fopen(argv[1],"rb");CHECK(f&&!fseek(f,0,SEEK_END));long bytes=ftell(f);CHECK(bytes>0&&bytes<=1024*1024&&!fseek(f,0,SEEK_SET));

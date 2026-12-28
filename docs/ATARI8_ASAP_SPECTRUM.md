@@ -1223,3 +1223,35 @@ Test syntetyczny przełącza wyłącznie bit 3 CONSOL przy wyłączonych IRQ.
 python3 tests/check_atari8_sap_irq_mask.py build/sap-gates
 python3 tests/probe_atari8_sap_gate_corpus.py build/sap-fuzz-corpus build/sap-gates build/irq-ds.jsonl --types DS --intervals 32 --workers 12 --all-songs
 ```
+
+### SAP B/C — IRQ i domyślny wybór trybu w SDK
+
+W pierwszych 16 interwałach wszystkich 7157 podutworów B/C z lokalnego
+zbioru porównano trzy bity timerów IRQST obu układów oraz wejście IRQ CPU
+z C012294. Wyniki dotyczą ostatniej próby każdego podutworu.
+
+| Typ | Podutwory | Takty CPU | Takty IRQST łącznie | Takty z aktywnym IRQ CPU |
+|---|---:|---:|---:|---:|
+| B | 4907 | 2 630 543 417 | 2 947 238 659 | 849 |
+| C | 2250 | 1 273 481 981 | 1 328 778 060 | 0 |
+
+Nie wykryto różnic. Tylko Mental_Age_Demo, podutwór 0, aktywował IRQ
+w tym oknie. Dla innych podutworów wynik potwierdza wyłącznie zgodność
+przy nieaktywnym wejściu. Astro_Chase i Voyage w tym oknie korzystały
+z volume-only. Jedyny przypadek ponowienia to Chromatics, podutwór 0.
+
+Osobna próba bez przekazywania sap.scheduler do publicznego SDK sprawdza
+tag wybranego trybu, wszystkie ramki PCM do TIME przy 44,1 kHz, skoki,
+reset i EOF względem jawnie wybranego trybu natywnego. Dla Chromatics
+SDK wybrało frame-restart. Zgodne były wszystkie 10 390 401 ramek.
+W 11 748 wywołaniach PLAYER nie powrócił przed granicą okresu, co
+obsłużył restart bez pominięcia terminu. Dla Mental_Age_Demo, podutwór 1,
+SDK wybrało standard i uzyskano zgodność 4 075 281 ramek przy 4608
+wywołaniach PLAYER. Oba warianty wyboru obejmuje też krótka regresja
+z syntetycznym PLAYER kończącym się RTS lub pozostającym w pętli.
+
+```sh
+python3 tests/probe_atari8_sap_gate_corpus.py build/sap-fuzz-corpus build/sap-gates build/irq-bc.jsonl --types BC --intervals 16 --workers 14 --all-songs
+build/sap-regression/public-service-stream Chromatics.sap 0 44100 --declared-time --default-restart
+build/sap-regression/public-service-stream Mental_Age_Demo.sap 1 44100 --declared-time --default-standard
+```

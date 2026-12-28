@@ -15,10 +15,12 @@ def segment(address, code):
     return struct.pack('<HH', address, address + len(code) - 1) + code
 
 
-def fixture(kind, ms, continuous=False):
+def fixture(kind, ms, continuous=False, main_loop=False):
     # A nonempty service changes AUDC1 each call. C has two INIT calls
     # at base+3, while D keeps executing an idle loop between services.
     player = bytes.fromhex('e6 80 a5 80 29 0f 09 10 8d 01 d2 60')
+    if main_loop:
+        player = player[:-1] + bytes.fromhex('4c 0b 21')
     if continuous:
         # S advances the SoftSynth counter at $45, D runs its own INC.
         # Neither path calls a PLAYER subroutine.
@@ -118,6 +120,20 @@ def main():
                             or (ms == 10005 and probe == args.native and 'checkpoint=80000;' not in text)):
                         raise ValueError(f'unexpected TIME result for {kind} {ms} ms: {text}')
                     count += 1
+        # Exercise the public default without passing sap.scheduler.
+        # The second PLAYER increments AUDC1 on each entry and never
+        # returns. Its first call must select restart before PCM delivery.
+        for restart in (False, True):
+            path.write_bytes(fixture('B', 120, main_loop=restart))
+            model = 'frame-restart' if restart else 'standard'
+            mode = '--default-restart' if restart else '--default-standard'
+            text = subprocess.check_output(
+                [args.sdk.resolve(), path, '0', '44100', '--declared-time', mode],
+                text=True)
+            if (f'public {model}: song=0 rate=44100, 5292 exact PCM frames' not in text
+                    or 'selection=default' not in text):
+                raise ValueError(f'unexpected default SAP B selection: {text}')
+            count += 1
         if args.checkpoint:
             # At 44.1 kHz both snapshots have more than the maximum
             # unread tail left. Force two consecutive backwards restores.
