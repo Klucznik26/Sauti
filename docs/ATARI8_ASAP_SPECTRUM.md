@@ -628,3 +628,41 @@ Osobno dla Hugo_1, Fatum i Fatum_Ingame porównano po 528 000 ramek PCM
 przy 48 kHz z liniowym odtwarzaniem Sauti. Przewijanie od początku i od
 punktu kontrolnego oraz reset przeszły test bez pominiętych terminów.
 Porównanie obejmuje pierwsze 11 sekund i nie ocenia zgodności PCM z ASAP.
+
+### Mental_Age_Demo — rozdzielenie fazy INIT i wywołania PLAYER
+
+Sonda `probe_atari8_sap_b_schedule.py` krzyżuje cztery ustawienia
+w tymczasowych kopiach źródeł. Bit 1 dodaje dziewięć cykli przed INIT,
+2 wyrównuje początek odtwarzania do FASTPLAY z przesunięciem 9,
+4 wybiera wywołanie przez JSR z trybu restartu, 8 ustawia SP i flagi
+jak przy restarcie. Maska 0 odpowiada standardowi, 15 trybowi restartu.
+Dla obu porównano po 500 surowych klatek rejestrów utworu 0 ze zwykłą
+sondą bez modyfikacji. Wszystkie były identyczne.
+
+| Maska | Start w cyklach | IRQ po INIT | Zgodne klatki rejestrów słyszalnych kanałów z 11 424 | Pierwsza różnica |
+|---|---:|---:|---:|---:|
+| 0, 8 | 1466 | 23 056 | 7441 | 25 |
+| 1, 9 | 1475 | 23 054 | 11 140 | 25 |
+| 2, 10 | 35577 | 23 054 | 10 711 | 25 |
+| 3, 11 | 35577 | 23 054 | 10 713 | 97 |
+| 4, 12 | 1466 | 23 058 | 7272 | 25 |
+| 5, 13 | 1475 | 23 052 | 11 098 | 25 |
+| 6, 14 | 35577 | 23 076 | 9457 | 25 |
+| 7, 15 | 35577 | 23 080 | 9289 | 97 |
+
+Dla przejścia 0 → 1 → 3 → 15 różnica 24 IRQ rozkłada się na −2, 0
+i +26. Wpływ JSR zależy od fazy. Przy przejściu 0 → 4 przybywają tylko
+dwa IRQ. Żadna próba nie pominęła terminu ani nie porzuciła PLAYER.
+Dla utworu 1 wszystkie maski dały 4608/4608 i zero wejść IRQ.
+Licznik sprawdza przyjęte IRQ przed krokiem CPU, bez NMI. Wyniki skrajnych
+masek potwierdzają wcześniejsze zliczenie wejść na magistrali.
+
+Porównanie z pełnym skanerem ASAP dotyczy granic wideo. Dziewięć cykli
+przed INIT poprawia wynik standardu w tym pliku, lecz pierwsza różnica
+pozostaje w klatce 25. Sam ten pomiar nie uzasadnia zmiany fazy dla
+całego SAP B. Sonda pomija syntezę PCM.
+
+```sh
+python3 tests/probe_atari8_sap_b_schedule.py --source "$ASAP_SRC" --jobs 8 --song 0 --frames 11424 Mental_Age_Demo.sap
+python3 tests/probe_atari8_sap_b_schedule.py --source "$ASAP_SRC" --jobs 8 --song 1 --frames 4608 Mental_Age_Demo.sap
+```
