@@ -1106,3 +1106,37 @@ for mode in standard frame-restart; do
 done
 python3 tests/check_atari8_sap_short_time.py build/sap-regression/service-stream build/sap-regression/public-service-stream --checkpoint
 ```
+
+### Mental_Age_Demo — rozdzielenie filtrów, DAC i emulacji
+
+Opcjonalna sonda dla mono PAL SAP B bez COVOX i aktywnego głośnika
+przechwytuje poziom każdego taktu po INIT w standardowym Sauti.
+Dwa wejścia lokalnego miksera ASAP z zegarem rational otrzymują
+równolegle poziom DAC Sauti (zaokrąglony do zakresu 0..4092 przed
+obliczeniem różnic) oraz sumę głośności z tych samych bramek Sauti
+przetworzoną przez krzywą ASAP. Oddzielnie uruchamiamy pełny ASAP
+rational. Źródła zewnętrzne pozostają poza repozytorium.
+
+Porównanie pełnych TIME przy 44,1 kHz. W każdej kolumnie podano
+korelację po usunięciu średniej bez przesunięcia, maksimum w oknie
+±32 próbki i opóźnienie drugiego sygnału w próbkach.
+
+| Para | Podutwór 0 | Podutwór 1 |
+|---|---|---|
+| Sauti i filtr ASAP z DAC Sauti | 0,872664 / 0,967638 / +1 | 0,875389 / 0,974999 / +1 |
+| Dwie krzywe DAC w filtrze ASAP | 0,999809 / 0,999809 / 0 | 0,999814 / 0,999814 / 0 |
+| Sauti i pełny mikser ASAP na tych samych bramkach | 0,872827 / 0,967562 / +1 | 0,875395 / 0,974903 / +1 |
+| Mikser ASAP na bramkach Sauti i pełny ASAP | 0,140028 / 0,142345 / +1 | −0,007914 / 0,024452 / +26 |
+| Sauti i pełny ASAP | 0,134514 / 0,143656 / +3 | −0,008020 / 0,024736 / +28 |
+
+Zmiana samego toru PCM zachowuje wysoką korelację po wyrównaniu
+o jedną próbkę. Główna różnica pozostaje przed mikserem. Kolejny
+pomiar powinien rozdzielić czasy zapisów od stanów generatorów.
+Maksimum bliskie zeru nie jest wiarygodnym pomiarem opóźnienia.
+Test nie wyznacza charakterystyki analogowej sprzętu.
+
+```sh
+python3 tests/test_atari8_sap_pcm_paths.py
+OPENBLAS_NUM_THREADS=1 python3 tests/probe_atari8_sap_pcm_paths.py "$ASAP_SRC" Mental_Age_Demo.sap 0 229110
+OPENBLAS_NUM_THREADS=1 python3 tests/probe_atari8_sap_pcm_paths.py "$ASAP_SRC" Mental_Age_Demo.sap 1 92410
+```
