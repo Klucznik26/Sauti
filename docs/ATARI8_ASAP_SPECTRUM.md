@@ -1582,3 +1582,39 @@ sh tests/build_atari8_sap_nested.sh "$ASAP_SRC" build/sap-nested
 build/sap-nested build/sap-fuzz-corpus/Quadron.sap 0 7682
 build/sap-nested build/sap-fuzz-corpus/Microx.sap 3 690
 ```
+
+### Quadron — czas zapisów AUDC4 i faza WSYNC
+
+Sonda porównuje wartości w kolejności zapisu, zachowując pary przez
+granicę klatek. Mierzy czas zakończenia zapisu od początku odtwarzania.
+Wynik crossed liczy pary przypisane do różnych klatek wykonania.
+Wynik residual porównuje czas po odjęciu postojów każdego silnika
+(odświeżanie i WSYNC). Kolejki mają limit 65 536 niesparowanych
+zapisów na silnik. Przepełnienie unieważnia porównanie.
+
+W pełnych 7682 klatkach Quadron wszystkie 688 598 wartości AUDC4
+były identyczne parami. W oryginalnym ASAP zapis WSYNC ustawia czas
+na pozycję 106 bieżącej lub kolejnej linii. Sauti modeluje jeszcze
+jeden dostępny cykl CPU i zwolnienie RDY w pozycji 105. W oddzielnej
+kopii diagnostycznej ASAP zmieniono próg i pozycję wznowienia ze 106
+na 104, zachowując pozostałe reguły, w tym grupowanie odświeżania.
+W obu próbach ASAP wykonał 1 377 196 zapisów WSYNC.
+
+| Wariant ASAP | Sauti wcześniej | Jednocześnie | Sauti później | Maks. różnica w taktach | crossed | Różne stany końcowe klatek |
+|---|---:|---:|---:|---:|---:|---:|
+| Oryginał | 688 390 | 37 | 171 | 999 | 399 | 88 |
+| Diagnostyczny WSYNC 104 | 340 425 | 348 079 | 94 | 9 | 0 | 0 |
+
+Zmiana samej fazy WSYNC wystarcza do usunięcia różnic stanów na
+granicach klatek w tym utworze. Pozostają różnice wewnątrz klatki.
+Eksperyment nie ustala prawidłowej fazy sprzętu ani zgodności PCM.
+Kod odtwarzania Sauti pozostał bez zmian.
+
+```sh
+sh tests/build_atari8_sap_nested.sh "$ASAP_SRC" build/sap-nested
+sh tests/build_atari8_sap_nested.sh "$ASAP_SRC" build/sap-nested-104 --wsync104
+python3 tests/check_atari8_sap_nested.py build/sap-nested build/sap-nested-104
+for probe in build/sap-nested build/sap-nested-104; do
+  "$probe" build/sap-fuzz-corpus/Quadron.sap 0 7682
+done
+```

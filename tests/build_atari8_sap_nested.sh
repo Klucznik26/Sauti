@@ -1,10 +1,10 @@
 #!/bin/sh
-# Usage: sh tests/build_atari8_sap_nested.sh /path/to/asap build/sap-nested
+# Usage: sh tests/build_atari8_sap_nested.sh /path/to/asap build/sap-nested [--wsync104]
 set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-python3 - "$1/asap.c" "$tmp/observed_asap.c" <<'PY'
+python3 - "$1/asap.c" "$tmp/observed_asap.c" "${3:-}" <<'PY'
 import hashlib, sys
 from pathlib import Path
 src = Path(sys.argv[1]).read_bytes()
@@ -17,10 +17,26 @@ for marker, action in [
     ('\t\tint data = self->memory[self->pc++];',
      'if (self->pc==0xd20e) leave(&reference,self->s,self->memory);'),
     ('\treturn Pokey_Poke(pokey, self, addr, data, cycle);',
-     'audio_write(&reference,pokey==&self->extraPokey,addr,data);')]:
+     'audio_write(&reference,pokey==&self->extraPokey,addr,data,origin+cycle,refresh+wsync);')]:
     if s.count(marker) != 1:
         raise SystemExit('unexpected ASAP instrumentation site')
     s = s.replace(marker, action + '\n' + marker)
+marker = 'self->cpu.cycle = cycle += 9;'
+if s.count(marker) != 1:
+    raise SystemExit('unexpected refresh site')
+s = s.replace(marker, '{ refresh += 9; ' + marker + ' }')
+marker = 'self->cpu.cycle += (x <= 106 ? 106 : 220) - x;'
+if s.count(marker) != 1:
+    raise SystemExit('unexpected WSYNC site')
+s = s.replace(marker, 'wsync += (x <= 106 ? 106 : 220) - x; ++wsync_count; ' + marker)
+# Diagnostic only. Both counters must use the same release phase.
+if sys.argv[3] == '--wsync104':
+    expr = 'x <= 106 ? 106 : 220'
+    if s.count(expr) != 2:
+        raise SystemExit('unexpected WSYNC expression')
+    s = '#define DIAGNOSTIC_WSYNC104 1\n' + s.replace(expr, 'x <= 104 ? 104 : 218')
+elif sys.argv[3]:
+    raise SystemExit('expected --wsync104 or no option')
 Path(sys.argv[2]).write_text(s)
 PY
 core=src/decoders/retro/atari8
