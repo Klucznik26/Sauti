@@ -15,10 +15,13 @@ def segment(address, code):
     return struct.pack('<HH', address, address + len(code) - 1) + code
 
 
-def fixture(kind, ms, continuous=False, main_loop=False):
+def fixture(kind, ms, continuous=False, main_loop=False, slow=False):
     # A nonempty service changes AUDC1 each call. C has two INIT calls
     # at base+3, while D keeps executing an idle loop between services.
     player = bytes.fromhex('e6 80 a5 80 29 0f 09 10 8d 01 d2 60')
+    if slow:
+        # Five nested 256 x 256 countdowns consume four FASTPLAY 4800 periods.
+        player = bytes.fromhex('a9 05 85 82 a2 00 a0 00 88 d0 fd ca d0 f8 c6 82 d0 f2') + player
     if main_loop:
         player = player[:-1] + bytes.fromhex('4c 0b 21')
     if continuous:
@@ -146,6 +149,16 @@ def main():
                 if (f'checkpoint replay={replay} frames' not in text
                         or f'{ms * 192} exact PCM frames' not in text):
                     raise ValueError(f'long FASTPLAY checkpoint failed: {text}')
+                count += 1
+            # One nominal period fits the cache, but a delayed PLAYER
+            # crosses the checkpoint with more than 65536 frames left.
+            path.write_bytes(fixture('B', 12000, slow=True).replace(b'STEREO', b'FASTPLAY 4800'))
+            for binary, mode in ((args.native, '--standard'), (args.sdk, '--default-standard')):
+                text = subprocess.check_output(
+                    [binary.resolve(), path, '0', '192000', '--declared-time', mode], text=True)
+                if ('2304000 exact PCM frames, 10 PLAYER calls, 30 missed deadlines' not in text
+                        or (binary == args.native and 'checkpoint replay=24259 frames' not in text)):
+                    raise ValueError(f'overlong PLAYER checkpoint failed: {text}')
                 count += 1
             # At 44.1 kHz both snapshots have more than the maximum
             # unread tail left. Force two consecutive backwards restores.

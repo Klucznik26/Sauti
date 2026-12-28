@@ -31,7 +31,7 @@ struct Atari8SapbStream {
     bool declared_eof, frame_restart;
     StreamState *state;
     StreamState *checkpoints[CHECKPOINT_COUNT];
-    uint64_t last_seek_replayed, nominal_frames;
+    uint64_t last_seek_replayed, max_interval_frames;
 };
 
 static void capture(void *context, const int16_t frame[2])
@@ -98,18 +98,18 @@ static Atari8SapbResult clone_state(const StreamState *src, StreamState **out)
 /* Prefer healthy states at exact ten-second PCM boundaries.
  * Each slot is a bounded, optional acceleration; allocation failure
  * must not affect playback or invalidate a previous checkpoint. */
-static void remember(Atari8SapbStream *owner,const StreamState *s,uint64_t target)
+static void remember(Atari8SapbStream *owner,const StreamState *s)
 {
     uint64_t spacing=(uint64_t)owner->rate*CHECKPOINT_SECONDS;
     /* The producer can reach TIME before the consumer drains the last
      * interval. Its unread tail is a valid checkpoint, including EOF. */
     bool final_tail=s->terminal==ATARI8_SAPB_EOF && s->begin<s->end;
-    if (!s->position || !target || target%spacing ||
+    if (!s->position || s->position%spacing ||
         (s->terminal!=ATARI8_SAPB_OK && !final_tail) || s->buffer_failed ||
         s->end-s->begin>CHECKPOINT_MAX_UNREAD) return;
-    size_t slot=(size_t)((target/spacing-1u)%CHECKPOINT_COUNT);
+    size_t slot=(size_t)((s->position/spacing-1u)%CHECKPOINT_COUNT);
     StreamState *old=owner->checkpoints[slot];
-    if (old && (old->position==s->position || old->position==target)) return;
+    if (old && old->position==s->position) return;
     StreamState *copy;
     if (clone_state(s,&copy)!=ATARI8_SAPB_OK) return;
     free_state(old);
@@ -192,8 +192,13 @@ Atari8SapbResult atari8_sapb_stream_open_model_alloc(Atari8SapbStream **out,
         atari8_sapb_stream_close(s);
         return r;
     }
-    s->nominal_frames=(uint64_t)s->state->decoder.info.interval*rate /
-                      s->state->decoder.machine.pcm.clock_hz;
+    /* B/C may spend eight periods in PLAYER, round up to the next
+     * grid point and spend another eight in a final idle IRQ. D can
+     * also skip periods. Use the same conservative bound for all modes,
+     * rounded up for a fractional PCM phase. */
+    const Atari8Sapb *decoder=&s->state->decoder;
+    uint64_t clock=decoder->machine.pcm.clock_hz;
+    s->max_interval_frames=((uint64_t)decoder->info.interval*17u*rate+clock-1u)/clock;
     *out=s;
     return ATARI8_SAPB_OK;
 }
@@ -246,21 +251,32 @@ static Atari8SapbResult consume(Atari8SapbStream *owner,StreamState *s,
     *produced=0;
     unsigned empty=0;
     const uint64_t spacing=(uint64_t)owner->rate*CHECKPOINT_SECONDS;
-    const uint64_t nominal=owner->nominal_frames;
     while (*produced<capacity) {
         if (s->begin==s->end) {
             if (s->terminal!=ATARI8_SAPB_OK) return s->terminal;
-            /* A long FASTPLAY interval can leave more than 65536 frames
-             * unread at the next checkpoint. Save the drained state in
-             * that slot before producing audio. An exact snapshot can
-             * still replace it if the actual interval ends earlier. */
-            if (nominal>CHECKPOINT_MAX_UNREAD) {
-                uint64_t gap=spacing-s->position%spacing;
-                if (nominal>gap+CHECKPOINT_MAX_UNREAD && gap<=UINT64_MAX-s->position)
-                    remember(owner,s,s->position+gap);
+            /* Keep a candidate only while the producer can overshoot
+             * the next checkpoint by more than the unread audio cap.
+             * Never evict a good snapshot on a prediction or a fault. */
+            StreamState *candidate=NULL;
+            size_t slot=0;
+            uint64_t gap=spacing-s->position%spacing;
+            if (s->position && owner->max_interval_frames>gap+CHECKPOINT_MAX_UNREAD &&
+                gap<=UINT64_MAX-s->position) {
+                uint64_t target=s->position+gap;
+                slot=(size_t)((target/spacing-1u)%CHECKPOINT_COUNT);
+                const StreamState *old=owner->checkpoints[slot];
+                if (!old || old->position<s->position || old->position>target)
+                    (void)clone_state(s,&candidate);
             }
             s->begin=s->end=0;
             s->terminal=atari8_sapb_interval(&s->decoder);
+            if (candidate) {
+                if (!s->buffer_failed && s->end>gap+CHECKPOINT_MAX_UNREAD &&
+                    (s->terminal==ATARI8_SAPB_OK || s->terminal==ATARI8_SAPB_EOF)) {
+                    free_state(owner->checkpoints[slot]);
+                    owner->checkpoints[slot]=candidate;
+                } else free_state(candidate);
+            }
             if (s->buffer_failed) s->terminal=s->buffer_oom ? ATARI8_SAPB_NO_MEMORY : ATARI8_SAPB_RUNTIME;
             if (!s->end && s->terminal==ATARI8_SAPB_OK) {
                 /* FASTPLAY can produce less than one PCM frame per
@@ -286,7 +302,7 @@ static Atari8SapbResult consume(Atari8SapbStream *owner,StreamState *s,
         s->begin+=n;
         s->position+=n;
         *produced+=n;
-        if (s->position%spacing==0) remember(owner,s,s->position);
+        if (s->position%spacing==0) remember(owner,s);
     }
     return ATARI8_SAPB_OK;
 }

@@ -1275,3 +1275,20 @@ i EOF z liniową ścieżką natywną w trybie buforowanym i przez SDK.
 Przy TIME 10,1 s pozostaje 19 200 ramek i skok do 10 s nie wymaga
 ponownego wyliczania. Obie próby natywne włącza opcja --checkpoint
 skryptu check_atari8_sap_short_time.py.
+
+### Przewijanie po przekroczeniu terminów PLAYER
+
+Poprzednia prognoza na podstawie jednego okresu pomijała długie
+wywołania. Teraz przed wygenerowaniem kolejnego bloku dekoder uwzględnia
+do ośmiu okresów na PLAYER, jeden na wyrównanie i do ośmiu na końcowe
+IRQ. Jeśli taki blok może przekroczyć granicę migawki o ponad 65 536
+ramek, tymczasowo kopiuje stan bez bufora PCM. Kopia trafia do pamięci
+punktów dopiero po udanym wygenerowaniu bloku z rzeczywiście zbyt dużą
+końcówką. W razie braku pamięci nadal można przewinąć od starszego stanu.
+
+W syntetycznym SAP B PAL, FASTPLAY 4800, przy 192 kHz każdy PLAYER
+zajmuje cztery okresy. Dla TIME 12 s potwierdzono 10 wywołań i 30
+pominiętych terminów. Skok do 10 s wymaga teraz ponownego wyliczenia
+24 259 z 1 920 000 ramek. Przed zmianą test odtworzył brak migawki.
+Dekoder buforowany i domyślny SDK przeszły porównanie 2 304 000 ramek
+z liniowym PCM, skoki, reset oraz EOF. Obie próby dodano do --checkpoint.
