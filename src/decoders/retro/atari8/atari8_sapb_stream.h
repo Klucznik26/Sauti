@@ -53,7 +53,8 @@ bool atari8_sapb_stream_frame_restart(const Atari8SapbStream *s);
 
 /* Replay privately from the closest earlier state (current, cached,
  * or fresh INIT). Cache up to 32 ten-second checkpoints during read
- * and seek; optional cache allocations may fail without affecting PCM.
+ * and seek. Long FASTPLAY intervals may use the preceding drained
+ * state to bound cached audio. Allocation failure does not affect PCM.
  * Commit playback position/state only on successful seek. */
 Atari8SapbResult atari8_sapb_stream_seek(Atari8SapbStream *s, uint64_t position);
 /* Diagnostic: discarded frames in the last successful seek. */

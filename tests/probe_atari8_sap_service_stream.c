@@ -36,9 +36,18 @@ int main(int argc,char **argv)
  Atari8SapbResult result;
  uint64_t origin=push->machine.master_cycles;
  size_t crossings[2]={0},found=0;
+ /* TIME is bounded at one hour. Derive fallback distances from actual
+  * linear producer boundaries, independent of the pull cache. */
+ size_t replay[361]={0};
+ const size_t spacing=10u*rate;
  do{
   uint64_t before=push->machine.master_cycles;
+  size_t prior=o.n;
   result=atari8_sapb_interval(push);
+  for(size_t slot=prior/spacing+1;slot<=o.n/spacing;++slot){
+   size_t target=slot*spacing;
+   if(o.n-target>65536u)replay[slot]=target-prior;
+  }
   /* Record real overshoots, including a handler crossing FASTPLAY.
    * Check one early and one later window without assuming a song layout. */
   if(info.type=='B'&&found<2&&result==ATARI8_SAPB_OK){
@@ -64,7 +73,6 @@ int main(int argc,char **argv)
   * One more frame than the maximum cached tail forces fresh emulation
   * whenever enough of the declared song remains. */
  if(declared&&length){
-  const size_t spacing=10u*rate;
   size_t end=length/spacing,checked=0,extended=0;
   for(size_t slot=end;slot&&checked<32u;--slot){
    size_t start=slot*spacing;
@@ -72,7 +80,7 @@ int main(int argc,char **argv)
    size_t span=length-start;
    if(span>65537u)span=65537u;
    CHECK(atari8_sapb_stream_seek(pull,start)==ATARI8_SAPB_OK);
-   CHECK(atari8_sapb_stream_last_seek_replayed(pull)==0);
+   CHECK(atari8_sapb_stream_last_seek_replayed(pull)==replay[slot]);
    for(size_t pos=0;pos<span;pos+=n){
     size_t want=span-pos>257?257:span-pos;
     CHECK(atari8_sapb_stream_read(pull,pcm,want,&n)==ATARI8_SAPB_OK&&n==want);
@@ -93,7 +101,7 @@ int main(int argc,char **argv)
   const size_t targets[]={checkpoint+(length>window),checkpoint,length>window,0,length-window};
   for(unsigned i=0;i<sizeof targets/sizeof targets[0];++i){
    CHECK(atari8_sapb_stream_seek(pull,targets[i])==ATARI8_SAPB_OK&&atari8_sapb_stream_tell(pull)==targets[i]);
-   if(!i&&checkpoint)CHECK(atari8_sapb_stream_last_seek_replayed(pull)==1);
+   if(!i&&checkpoint)CHECK(atari8_sapb_stream_last_seek_replayed(pull)==1+replay[checkpoint/spacing]);
    CHECK(atari8_sapb_stream_read(pull,pcm,window,&n)==ATARI8_SAPB_OK&&n==window&&!memcmp(pcm,o.pcm+targets[i],n*sizeof pcm[0]));
   }
  }else{
@@ -102,11 +110,12 @@ int main(int argc,char **argv)
   CHECK(atari8_sapb_stream_read(pull,pcm,1,&n)==ATARI8_SAPB_EOF&&!n);
  }
  if(!service&&checkpoint){
+  printf("checkpoint replay=%zu frames\n",replay[checkpoint/spacing]);
   /* Read beyond the cached unread tail into newly emulated audio. */
   size_t span=rate/20u;
   if(span>length-checkpoint)span=length-checkpoint;
   CHECK(atari8_sapb_stream_seek(pull,checkpoint)==ATARI8_SAPB_OK);
-  CHECK(atari8_sapb_stream_last_seek_replayed(pull)==0);
+  CHECK(atari8_sapb_stream_last_seek_replayed(pull)==replay[checkpoint/spacing]);
   for(size_t pos=0;pos<span;pos+=n){
    size_t want=span-pos>257?257:span-pos;
    CHECK(atari8_sapb_stream_read(pull,pcm,want,&n)==ATARI8_SAPB_OK&&n==want);

@@ -135,6 +135,18 @@ def main():
                 raise ValueError(f'unexpected default SAP B selection: {text}')
             count += 1
         if args.checkpoint:
+            # At maximum FASTPLAY the fifth interval has 102062 unread
+            # frames at 10 s. The drained fourth interval is the fallback.
+            # A shorter TIME lets the exact snapshot replace the fallback.
+            for ms, replay in ((13000, 302351), (10100, 0)):
+                path.write_bytes(fixture('B', ms).replace(b'STEREO', b'FASTPLAY 32767'))
+                text = subprocess.check_output(
+                    [args.native.resolve(), path, '0', '192000', '--declared-time', '--standard'],
+                    text=True)
+                if (f'checkpoint replay={replay} frames' not in text
+                        or f'{ms * 192} exact PCM frames' not in text):
+                    raise ValueError(f'long FASTPLAY checkpoint failed: {text}')
+                count += 1
             # At 44.1 kHz both snapshots have more than the maximum
             # unread tail left. Force two consecutive backwards restores.
             path.write_bytes(fixture('B', 22000))

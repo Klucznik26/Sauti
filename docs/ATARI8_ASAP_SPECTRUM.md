@@ -1255,3 +1255,23 @@ python3 tests/probe_atari8_sap_gate_corpus.py build/sap-fuzz-corpus build/sap-ga
 build/sap-regression/public-service-stream Chromatics.sap 0 44100 --declared-time --default-restart
 build/sap-regression/public-service-stream Mental_Age_Demo.sap 1 44100 --declared-time --default-standard
 ```
+
+### Długie interwały FASTPLAY i pamięć przewijania
+
+Przy FASTPLAY 32767 w PAL i 192 kHz piąty interwał kończy się
+na ramce 2 022 062. W punkcie 10 s pozostają 102 062 nieodczytane
+ramki, więcej niż limit 65 536 na migawkę. Wcześniej punkt pomijano.
+Teraz, gdy nominalna długość interwału zapowiada zbyt dużą końcówkę,
+dekoder zapisuje w tym samym miejscu stan po opróżnieniu poprzedniego
+bufora. Jeśli rzeczywista końcówka mieści się w limicie, dokładna
+migawka zastępuje wcześniejszy stan. Nadal obowiązuje limit 32 miejsc.
+Niespodziewane wydłużenie PLAYER lub IRQ może nadal wymagać odtwarzania
+od starszego punktu. Pamięć punktów jest opcjonalna.
+
+Syntetyczny SAP B z TIME 13 s wymaga ponownego wyliczenia 302 351
+ramek od ramki 1 617 649 przy skoku do 10 s, zamiast 1 920 000 od
+początku. Porównano wszystkie 2 496 000 ramek PCM, przewijanie, reset
+i EOF z liniową ścieżką natywną w trybie buforowanym i przez SDK.
+Przy TIME 10,1 s pozostaje 19 200 ramek i skok do 10 s nie wymaga
+ponownego wyliczania. Obie próby natywne włącza opcja --checkpoint
+skryptu check_atari8_sap_short_time.py.
