@@ -139,7 +139,7 @@ static Atari8SapbResult find_main_loop(const StreamState *opened, bool *found)
     if (r!=ATARI8_SAPB_OK) return r;
     trial->decoder.machine.sink=NULL;
     *found=atari8_sapb_interval(&trial->decoder)==ATARI8_SAPB_RUNTIME &&
-        trial->decoder.machine.status==ATARI8_MACHINE_BUDGET;
+        !trial->decoder.idle_irq_timeout && trial->decoder.machine.status==ATARI8_MACHINE_BUDGET;
     free_state(trial);
     return ATARI8_SAPB_OK;
 }

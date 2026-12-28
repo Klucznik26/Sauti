@@ -152,6 +152,70 @@ static void test_overlong_player(void)
     CHECK(s.machine.master_cycles-start==2u*s.info.interval);
     CHECK(s.machine.frames==(uint64_t)2*s.info.interval*48000u/s.machine.pcm.clock_hz);
 }
+static void test_idle_timer_irq(void)
+{
+    /* Arm timer 1 well beyond RTS. The handler disables it and counts entries. */
+    const uint8_t player[]={0x78,0xa9,0,0x8d,0x0e,0xd2,0x8d,8,0xd2,
+        0xa9,63,0x8d,0,0xd2,0x8d,9,0xd2,0xa9,1,0x8d,0x0e,0xd2,0x58,0x60};
+    const uint8_t handler[]={0xa9,0,0x8d,0x0e,0xd2,0xe6,0x81,0x40};
+    const uint8_t vector[]={0xfe,0xff,0xff,0xff,0,0x22};
+    uint8_t data[512];
+    Atari8Sapb s;
+    for (int stereo=1;stereo>=0;--stereo) {
+        size_t n=fixture(data,stereo,stereo)-8;
+        data[n-2]=sizeof(player)-1;
+        memcpy(data+n,player,sizeof(player)); n+=sizeof(player);
+        data[n++]=0; data[n++]=0x22; data[n++]=sizeof(handler)-1; data[n++]=0x22;
+        size_t irq=n;
+        memcpy(data+n,handler,sizeof(handler)); n+=sizeof(handler);
+        memcpy(data+n,vector,sizeof(vector)); n+=sizeof(vector);
+        for (int masked=0;masked<=1;++masked) {
+            CHECK(atari8_sapb_open(&s,data,n,0,48000,NULL,NULL)==ATARI8_SAPB_OK);
+            if (masked) s.machine.ram[0x2100+sizeof(player)-2]=0x78;
+            uint64_t start=s.machine.master_cycles;
+            uint8_t sp=s.machine.cpu.sp;
+            for (unsigned k=1;k<=2;++k) {
+                CHECK(atari8_sapb_interval(&s)==ATARI8_SAPB_OK);
+                CHECK(s.machine.ram[0x81]==(masked ? 0 : k));
+                CHECK(s.machine.cpu.pc==0xffff && s.machine.cpu.sp==sp);
+                CHECK(s.machine.master_cycles==start+k*s.info.interval && !s.missed_intervals);
+            }
+        }
+        /* A stuck IRQ must not trigger the main-loop fallback. */
+        data[irq]=0x4c; data[irq+1]=0; data[irq+2]=0x22;
+        Atari8SapbStream *stream=NULL;
+        CHECK(atari8_sapb_stream_open_model(&stream,data,n,0,8000,false,false,
+            ATARI8_STREAM_FIND_MAIN_LOOP)==ATARI8_SAPB_OK);
+        CHECK(!atari8_sapb_stream_frame_restart(stream));
+        int16_t pcm[4096][2];
+        size_t produced;
+        CHECK(atari8_sapb_stream_read(stream,pcm,4096,&produced)==ATARI8_SAPB_RUNTIME);
+        atari8_sapb_stream_close(stream);
+
+        Atari8SapbInfo info;
+        CHECK(atari8_sapb_parse(data,n,&info)==ATARI8_SAPB_OK);
+        const char tag[]="TIME 00:00.500\r\n";
+        size_t pos=info.binary_offset,len=sizeof(tag)-1;
+        memmove(data+pos+len,data+pos,n-pos);
+        memcpy(data+pos,tag,len);
+        n+=len;
+        irq+=len;
+        bool restart=false;
+        CHECK(atari8_sapb_select_mode(data,n,0,8000,1000,&restart)==ATARI8_SAPB_RUNTIME);
+        memcpy(data+irq,handler,sizeof(handler));
+        CHECK(atari8_sapb_open(&s,data,n,0,48000,NULL,NULL)==ATARI8_SAPB_OK);
+        /* Delay RTI across one boundary, then let the next PLAYER return immediately. */
+        const uint8_t delay[]={0xa2,30,0xa0,0,0x88,0xd0,0xfd,0xca,0xd0,0xf8,0x40};
+        CHECK(atari8_machine_load(&s.machine,0x2200+sizeof(handler)-1,delay,sizeof(delay)));
+        uint64_t start=s.machine.master_cycles;
+        CHECK(atari8_sapb_interval(&s)==ATARI8_SAPB_OK);
+        CHECK(s.machine.master_cycles>start+s.info.interval);
+        CHECK(s.missed_intervals==(unsigned)stereo);
+        s.machine.ram[0x2100]=0x60;
+        CHECK(atari8_sapb_interval(&s)==ATARI8_SAPB_OK);
+        CHECK(s.machine.master_cycles==start+(2u+stereo)*s.info.interval);
+    }
+}
 static void test_refresh(void)
 {
     Atari8Sapb s;
@@ -1224,7 +1288,7 @@ int main(void)
     test_declared_eof();
     test_text_metadata();
     test_time_metadata();
-    test_play(false); test_play(true); test_bad(); test_host_antic(); test_shadow_load(); test_overlong_player(); test_refresh(); test_legacy_vbi_chain(); test_frame_restart(); test_sapc(); test_sapd(); test_saps();
+    test_play(false); test_play(true); test_bad(); test_host_antic(); test_shadow_load(); test_overlong_player(); test_idle_timer_irq(); test_refresh(); test_legacy_vbi_chain(); test_frame_restart(); test_sapc(); test_sapd(); test_saps();
     puts("PASS: experimental Atari8 SAP-B/C/D/S");
     return 0;
 }

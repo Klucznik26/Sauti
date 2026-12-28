@@ -32,6 +32,7 @@ typedef struct {
     uint64_t intervals, missed_intervals;
     bool frame_restart;
     bool stack_service;
+    bool idle_irq_timeout; /* B handler, not PLAYER, exhausted the watchdog */
     uint64_t next_deadline, abandoned_calls, continuous_player_calls;
 } Atari8Sapb;
 

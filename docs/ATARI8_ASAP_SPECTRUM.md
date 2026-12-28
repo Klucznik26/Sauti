@@ -159,6 +159,24 @@ względem jawnego modelu. Pojedynczy długi postój, wielokrotne pomijanie
 tylko jednego terminu i błąd JAM w dodatkowej próbie pozostawiają
 sprawdzony tryb `standard`.
 
+## SAP B — przerwania po powrocie z PLAYER (28.12.2026)
+
+W trybie standardowym po RTS procesor obsługuje teraz przyjęte przerwania
+timera POKEY jeszcze przed kolejnym wywołaniem PLAYER. Gdy RTI wypada po
+terminie FASTPLAY, kolejne terminy pozostają na pierwotnej siatce czasowej.
+Zawieszenie procedury przerwania zgłasza błąd wykonania i nie uruchamia
+ponownej próby w trybie restartu klatki.
+
+Dla `Mental_Age_Demo.sap` porównanie z lokalnym `asapscan` na granicach
+pierwszych 500 klatek PAL w trybie `format` dało 269 zgodnych stanów
+słyszalnych rejestrów zamiast 150 dla utworu 0. Utwór 1 zachował 500/500.
+Pozostało 231 rozbieżnych klatek w utworze 0. Pomiar dotyczy rejestrów,
+a zgodność przebiegu PCM wymaga osobnego sprawdzenia.
+
+W próbie do 64 wywołań na domyślny utwór dla 3655 plików SAP B statusy
+wykonania pozostały bez zmian. Tylko w `Mental_Age_Demo` zmieniła się liczba
+interwałów zakończonych z przyjętym IRQ oczekującym na obsługę (z 49 do 0).
+
 ## Czy brzmi podobnie
 
 `tests/probe_atari8_asap_spectrum.py` porównuje pierwsze 15 s przy 44,1 kHz:

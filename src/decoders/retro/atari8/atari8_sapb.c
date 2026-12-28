@@ -230,6 +230,7 @@ Atari8SapbResult atari8_sapb_open_model(Atari8Sapb *s, const uint8_t *data,
     s->intervals = 0;
     s->missed_intervals = 0;
     s->frame_restart = frame_restart;
+    s->idle_irq_timeout = false;
     s->stack_service=(timing_flags&ATARI8_TIMING_SERVICE_STACK)!=0;
     s->next_deadline = s->abandoned_calls = s->continuous_player_calls = 0;
     if (!atari8_machine_init(&s->machine,info.ntsc,info.stereo,rate,true,NULL,NULL))
@@ -487,6 +488,36 @@ static Atari8SapbResult softsynth_interval(Atari8Sapb *s)
     return ATARI8_SAPB_OK;
 }
 
+/* A returning B PLAYER leaves the CPU parked at the host RTS marker.
+ * An accepted timer IRQ must run before the next PLAYER, not wait for
+ * that call to wake the CPU. Never fetch the marker as guest code. */
+static Atari8MachineResult wait_after_player(Atari8Sapb *s, uint64_t deadline,
+                                            uint64_t budget)
+{
+    Atari8Machine *m=&s->machine;
+    const uint8_t sp=m->cpu.sp;
+    while (m->master_cycles<deadline) {
+        if (!m->cpu.irq_accepted) {
+            /* Only the primary chip drives IRQ. With no enabled timer
+             * or with I set, no CPU activity can change this condition. */
+            if ((m->cpu.p & ATARI8_CPU_I) || !(m->core.pokey[0].irq_enable & 7u))
+                return atari8_machine_idle(m,(uint32_t)(deadline-m->master_cycles));
+            if (atari8_machine_idle(m,1)!=ATARI8_MACHINE_OK) return m->status;
+            continue;
+        }
+        uint64_t entered=m->master_cycles;
+        do {
+            if (atari8_machine_step(m)!=ATARI8_MACHINE_OK) return m->status;
+            if (m->master_cycles-entered>budget) {
+                /* A hung handler is not a non-returning PLAYER. */
+                s->idle_irq_timeout=true;
+                return m->status=ATARI8_MACHINE_BUDGET;
+            }
+        } while (m->cpu.pc!=0xffffu || m->cpu.sp!=sp);
+    }
+    return ATARI8_MACHINE_OK;
+}
+
 static Atari8SapbResult run_interval(Atari8Sapb *s)
 {
     if (!s) return ATARI8_SAPB_BAD_FORMAT;
@@ -506,12 +537,25 @@ static Atari8SapbResult run_interval(Atari8Sapb *s)
     if (budget < s->info.interval) budget = s->info.interval;
     if (atari8_machine_call(&s->machine,play_entry(&s->info),budget) != ATARI8_MACHINE_OK)
         return s->status = ATARI8_SAPB_RUNTIME;
+    /* An IRQ finishing just beyond a boundary delays this call, but
+     * must not shift every subsequent FASTPLAY deadline. */
+    if (s->info.type=='B' && s->next_deadline) start=s->next_deadline;
     uint64_t spent = s->machine.master_cycles - start;
     uint64_t periods = (spent + s->info.interval - 1u) / s->info.interval;
     if (!periods) periods = 1;
-    uint32_t remaining = (uint32_t)(periods * s->info.interval - spent);
-    if (atari8_machine_idle(&s->machine,remaining) != ATARI8_MACHINE_OK)
-        return s->status = ATARI8_SAPB_RUNTIME;
+    if (s->info.type=='B') {
+        s->next_deadline=start+periods*s->info.interval;
+        if (wait_after_player(s,s->next_deadline,budget)!=ATARI8_MACHINE_OK)
+            return s->status=ATARI8_SAPB_RUNTIME;
+        while (s->machine.master_cycles-s->next_deadline>=s->info.interval) {
+            s->next_deadline+=s->info.interval;
+            ++periods;
+        }
+    } else {
+        uint32_t remaining = (uint32_t)(periods * s->info.interval - spent);
+        if (atari8_machine_idle(&s->machine,remaining) != ATARI8_MACHINE_OK)
+            return s->status = ATARI8_SAPB_RUNTIME;
+    }
     s->missed_intervals += periods - 1u;
     ++s->intervals;
     return ATARI8_SAPB_OK;
@@ -608,7 +652,7 @@ static Atari8SapbResult select_mode(const uint8_t *data,size_t size,
             r=ATARI8_SAPB_OK;
             break;
         }
-        if (mode || !eligible || r!=ATARI8_SAPB_RUNTIME ||
+        if (mode || !eligible || s->idle_irq_timeout || r!=ATARI8_SAPB_RUNTIME ||
             s->machine.status!=ATARI8_MACHINE_BUDGET) break;
     }
     if (standard_completed && r==ATARI8_SAPB_RUNTIME)
