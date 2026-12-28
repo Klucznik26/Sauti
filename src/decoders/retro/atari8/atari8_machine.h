@@ -70,8 +70,9 @@ typedef struct {
     bool count_only;
     /* Continuous SAP-D headless hardware profile. */
     bool sap_continuous;
-    /* Idle transmitter only. A SEROUT write leaves this model per chip. */
-    bool sap_serout_written[2], sap_seroc_enabled, sap_seroc_pad;
+    /* An unclocked holding register leaves the output shifter idle. */
+    bool sap_serout_pending[2], sap_serial_unknown[2];
+    bool sap_seroc_enabled, sap_seroc_pad;
     bool sap_service_fetch; /* Experimental executable host trampoline. */
     uint16_t sap_service_player;
     uint8_t pia_pactl, pia_pbctl, pia_portb, pia_ddrb;

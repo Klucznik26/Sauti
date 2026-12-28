@@ -8,13 +8,19 @@ import sys
 import tempfile
 
 
-def guest(enable, stereo):
+def guest(enable, stereo, clock=None):
     # SEI keeps execution identical across IRQ profiles. Two consecutive
-    # LDA/STA pairs leave exactly six clocks between IRQEN writes.
+    # LDA/STA pairs take six CPU cycles plus any ANTIC refresh stalls.
     code = bytearray([0x78])
-    for reg, value in [(1, 0xaf), (0x1e, enable), (0x1e, 0)]:
+    writes = [(1, 0xaf)]
+    if clock is not None:
+        writes.extend([(0x1f, clock), (0x1d, 0xaa), (0x1d, 0x55)])
+    for reg, value in writes + [(0x1e, enable), (0x1e, 0)]:
         code.extend((0xa9, value, 0x8d, reg, 0xd2))
-    code.extend((0x4c, 0x10, 0x20))
+    if clock is not None:
+        # If the guest sees a busy shifter, disable the only active voice.
+        code.extend((0xad, 0x1e, 0xd2, 0x29, 8, 0xf0, 5, 0xa9, 0, 0x8d, 1, 0xd2))
+    code.extend((0x4c, len(code), 0x20))
     header = b'SAP\r\nTYPE D\r\nINIT 2000\r\n'
     if stereo:
         header += b'STEREO\r\n'
@@ -25,18 +31,20 @@ def main(probe):
     with tempfile.TemporaryDirectory() as work:
         path = Path(work) / 'irq-mask.sap'
         for stereo in (False, True):
-            for enable in (0, 8, 0xfb):
-                path.write_bytes(guest(enable, stereo))
+            for enable, clock in ((0, None), (8, None), (0xfb, None), (8, 3), (8, 0x13)):
+                path.write_bytes(guest(enable, stereo, clock))
                 result = subprocess.run([probe, path, '1', 'standard', '0'],
                                         stdout=subprocess.PIPE, text=True, check=True)
                 chips = [json.loads(line) for line in result.stdout.splitlines()]
                 assert len(chips) == 1 + stereo
-                assert chips[0]['cpu_irq_delta_clocks'] == 0
+                assert chips[0]['cpu_irq_delta_clocks'] == 0, chips
+                assert chips[0]['active'] > 1000, chips
                 for index, chip in enumerate(chips):
                     selected = bool(enable) and index == int(stereo)
                     assert chip['irqen_high'] == chip['seroc_enables'] == int(selected)
-                    assert chip['serout_writes'] == chip['bad'] == 0
-                    assert chip['irq_mask_delta_clocks'] == 6 * selected, chip
+                    assert chip['bad'] == 0
+                    assert chip['serout_writes'] == (2 if selected and clock is not None else 0)
+                    assert chip['irq_mask_delta_clocks'] == (6 if clock is None else 8) * selected, chip
                     assert bool(chip['first_irq_mask_delta']) == selected
     print('PASS: SAP D IRQEN masking on mono mirror and stereo secondary')
 

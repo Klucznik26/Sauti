@@ -105,7 +105,7 @@ static void tick(Atari8Machine *m)
     ++m->master_cycles;
     /* IRQEN reaches the physical pad one clock after the bus write.
      * Only the primary chip drives the CPU input. */
-    m->sap_seroc_pad=m->sap_seroc_enabled;
+    m->sap_seroc_pad=m->sap_seroc_enabled && !m->sap_serial_unknown[0];
     /* VBI status is readable at scanline 248, physical bus slot 7,
      * independently of NMIEN (Hardware Reference 1.2/4.8). The tick
      * completes slot master_cycles-1 before bus_read samples the latch.
@@ -235,7 +235,7 @@ static uint8_t bus_read(void *context, uint16_t a)
     if (atari8_core_read(&m->core, a, &value)) {
         /* SEROC is live and active low even when masked in IRQEN. */
         if (m->sap_continuous && (a&0xff0fu)==0xd20eu &&
-            !m->sap_serout_written[m->core.stereo && (a&16u)])
+            !m->sap_serial_unknown[m->core.stereo && (a&16u)])
             value &= (uint8_t)~8u;
         return value;
     }
@@ -363,11 +363,23 @@ static void bus_write(void *context, uint16_t a, uint8_t value)
         if (m->sap_continuous) {
             unsigned chip=m->core.stereo && (a&16u);
             if ((a&15u)==13u) {
-                m->sap_serout_written[chip]=true;
-                if (!chip) m->sap_seroc_enabled=false;
+                uint8_t sk=m->core.pokey[chip].skctl;
+                /* In selects 000 and 001 the disconnected external clock
+                 * cannot move SEROUT into the shift register. */
+                m->sap_serout_pending[chip]=(sk&3u)!=0;
+                if ((sk&3u) && (sk&0x60u)) m->sap_serial_unknown[chip]=true;
+            } else if ((a&15u)==15u) {
+                if (!(value&3u)) {
+                    m->sap_serout_pending[chip]=false;
+                    m->sap_serial_unknown[chip]=false;
+                } else if ((value&0x60u) && m->sap_serout_pending[chip]) {
+                    /* Internally clocked transfers need a bit clock model.
+                     * Changing the selector back does not imply completion. */
+                    m->sap_serial_unknown[chip]=true;
+                }
             } else if ((a&15u)==14u) {
                 if (value&0xf8u) ++m->sap_non_timer_irq_requests;
-                if (!chip) m->sap_seroc_enabled=!m->sap_serout_written[0] && (value&8u);
+                if (!chip) m->sap_seroc_enabled=(value&8u)!=0;
                 value &= 7u;
             }
         }

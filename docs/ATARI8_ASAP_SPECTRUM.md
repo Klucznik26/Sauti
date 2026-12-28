@@ -1057,3 +1057,23 @@ Liczby przyjętych IRQ nie zmieniły się. Ślady zapisów były identyczne
 poza Saturday_Demo, gdzie od taktu 2536 zmienił się bit 3 w 93 074
 zapisach IRQEN ($FE na $F6 i $FD na $F5). Czasy zapisów pozostały
 identyczne. Porównanie PCM dotyczy dwóch wersji Sauti.
+
+### SEROUT bez zewnętrznego zegara w SAP D/S
+
+Rozszerzenie modelu z f0329271 zachowuje aktywny SEROC po zapisach
+SEROUT w trybach 000 i 001 przy odłączonym zegarze zewnętrznym.
+Bajt oczekujący w buforze nie zajmuje rejestru przesuwnego. Init
+usuwa oczekujący bajt i przywraca stan bezczynności osobno na każdym
+POKEY. Wybranie wewnętrznego zegara z oczekującym bajtem nadal wyłącza
+model SEROC do Init. Nie wyznaczamy jeszcze końca takiej transmisji.
+
+Test check_atari8_sap_irq_mask.py wykrywa błąd w f0329271 po dwóch
+zapisach SEROUT. Sprawdza odczyt IRQST przez program 6502 oraz stan
+wejścia CPU co takt względem C012294 w mono i stereo. W 550 interwałach
+Do_You_See_the_Light.sap (podutwór 0, service-stack) oba układy
+otrzymały po jednym zapisie SEROUT. W 19 562 401 taktach na układ
+nie było różnic bramek ani wejścia IRQ CPU. Program nie włączał
+SEROC, więc sam utwór nie sprawdza jego obsługi po włączeniu IRQEN.
+Osobny test push/pull porównał 485 100 ramek PCM przy 44,1 kHz
+(11 sekund), przewijanie i reset. Wszystkie 549 wywołań PLAYER
+zakończyło się w terminie. To porównanie ścieżek Sauti.

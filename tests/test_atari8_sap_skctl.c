@@ -66,11 +66,19 @@ static void profile_guards(void)
             m.cpu.write(m.cpu.bus,0xd23e,8);
             CHECK(atari8_machine_idle(&m,1)==ATARI8_MACHINE_OK);
             CHECK(m.cpu.irq_line==!stereo);
+            m.cpu.write(m.cpu.bus,0xd23f,3);
             m.cpu.write(m.cpu.bus,0xd23d,0);
+            CHECK(m.cpu.read(m.cpu.bus,0xd21e)==0xf7&&m.cpu.irq_line==!stereo);
+            m.cpu.write(m.cpu.bus,0xd21f,0x23);
             CHECK(m.cpu.read(m.cpu.bus,0xd21e)==0xff&&!m.cpu.irq_line);
             CHECK(m.cpu.read(m.cpu.bus,0xd20e)==(stereo?0xf7:0xff));
-            m.cpu.write(m.cpu.bus,0xd21e,8);
-            CHECK(atari8_machine_idle(&m,1)==ATARI8_MACHINE_OK&&!m.cpu.irq_line);
+            m.cpu.write(m.cpu.bus,0xd21f,3);
+            CHECK(m.cpu.read(m.cpu.bus,0xd21e)==0xff);
+            m.cpu.write(m.cpu.bus,0xd21f,0);
+            CHECK(m.cpu.read(m.cpu.bus,0xd21e)==0xf7&&m.cpu.irq_line==!stereo);
+            m.cpu.write(m.cpu.bus,0xd21d,0xaa);
+            m.cpu.write(m.cpu.bus,0xd21f,0x23);
+            CHECK(m.cpu.read(m.cpu.bus,0xd21e)==0xf7&&m.cpu.irq_line==!stereo);
         }
         CHECK(atari8_machine_init(&m,false,stereo!=0,8000,false,NULL,NULL));
         m.sap_host_scheduled=(profile&1)!=0;m.sap_continuous=(profile&2)!=0;
