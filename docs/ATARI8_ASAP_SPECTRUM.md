@@ -427,3 +427,57 @@ zachowuje stan z nieodczytaną końcówką. Skok do ramki 80 001 wymaga
 pominięcia jednej ramki zamiast odtworzenia 80 001 od początku.
 Po powrocie do ramki 80 000 wszystkie 40 ramek pozostaje dostępnych,
 a kolejny odczyt zwraca EOF. Stany błędów nadal nie są zapisywane.
+
+## Rozdzielenie różnic planowania IRQ w Mental_Age_Demo
+
+`tests/probe_atari8_sap_irq_timing.py` buduje tymczasowy wariant
+`frame-restart` i porównuje go z pełną klatką ASAP. Wymaga SAP B
+z jednym wywołaniem PLAYER na klatkę. Maska 0 zachowuje działanie
+Sauti. Pozostałe maski sumują następujące eksperymenty.
+
+- 1 przerywa obsługę IRQ po powrocie PLAYER na pierwszej granicy
+  instrukcji osiągającej termin FASTPLAY. Stan stosu pozostaje w pamięci.
+- 2 grupuje dziewięć taktów odświeżania na początku linii obrazu.
+- 4 przy wejściu w instrukcję sprawdza aktualny poziom IRQ i flagę I,
+  pomijając zwykłą regułę próbkowania NMOS 6502.
+
+Wszystkie zmiany są lokalne dla tymczasowej kompilacji. Uproszczone
+odświeżanie i próbkowanie IRQ służą do wyjaśnienia różnic między
+emulatorami. Brak podstaw, by wprowadzić je do odtwarzacza jako
+dokładniejszy model sprzętu.
+
+### Utwór 0, liczba zgodnych stanów słyszalnych rejestrów na 500 klatek
+
+| Maska | Granica wideo | Po zakończeniu interwału |
+|---:|---:|---:|
+| 0 | 448 | 447 |
+| 1 | 448 | 448 |
+| 2 | 450 | 449 |
+| 3 | 478 | 478 |
+| 4 | 448 | 447 |
+| 5 | 472 | 472 |
+| 6 | 450 | 449 |
+| 7 | 499 | 500 |
+
+Z zachowaniem natywnego INIT (`--native-init`) maska 7 daje 495 i 496.
+W pełnym eksperymencie jedyna różnica na granicy wideo występuje
+w klatce 258. Zapis $D205 przypada na takt 35571 w śladzie Sauti
+z maską 7 i 35569 w lokalnej pełnej klatce ASAP. Oba zapisy następują
+po 35568. Skaner ASAP uwzględnia zakończoną instrukcję, podczas gdy
+ślad wideo Sauti zachowuje stan sprzed tego zapisu.
+
+### Dłuższy pomiar
+
+Liczbę klatek zaokrąglono w górę do końca interwału obejmującego TIME.
+Dla utworu 0 natywny `frame-restart` uzyskał na granicach wideo
+9289/11424. Maska 7 dała 11344/11424 na granicach i 11346/11424
+po zakończeniu interwałów. W drugim pomiarze pierwsza różnica przypada
+na klatkę 654. Po uwzględnieniu również wyciszonych rejestrów po
+normalizacji wynik wynosi odpowiednio 11341 i 11343. Utwór 1 uzyskał
+4608/4608 dla obu masek i obu sposobów próbkowania. Nie porównywano PCM.
+
+```sh
+python3 tests/probe_atari8_sap_irq_timing.py --source "$ASAP_SRC" --song 0 Mental_Age_Demo.sap
+python3 tests/probe_atari8_sap_irq_timing.py --source "$ASAP_SRC" --song 0 --frames 11424 --mask 0 --mask 7 Mental_Age_Demo.sap
+python3 tests/probe_atari8_sap_irq_timing.py --source "$ASAP_SRC" --song 1 --frames 4608 --mask 0 --mask 7 Mental_Age_Demo.sap
+```
