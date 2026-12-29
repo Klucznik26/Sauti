@@ -146,15 +146,46 @@ static Atari8SapbResult new_state(const Atari8SapbStream *owner, StreamState **o
     return ATARI8_SAPB_OK;
 }
 
-/* Try the first PLAYER call without touching the opened state. */
-static Atari8SapbResult find_main_loop(const StreamState *opened, bool *found)
+/* Probe only a prefix on disposable state. A finite PLAYER can also
+ * lose tempo by regularly occupying three or more FASTPLAY periods.
+ * As in auto mode, a single delay is insufficient evidence. */
+static Atari8SapbResult find_main_loop(const Atari8SapbStream *owner, bool *found)
 {
     StreamState *trial;
-    Atari8SapbResult r=clone_state(opened,&trial);
+    Atari8SapbResult r=clone_state(owner->state,&trial);
     if (r!=ATARI8_SAPB_OK) return r;
-    trial->decoder.machine.sink=NULL;
-    *found=atari8_sapb_interval(&trial->decoder)==ATARI8_SAPB_RUNTIME &&
-        !trial->decoder.idle_irq_timeout && trial->decoder.machine.status==ATARI8_MACHINE_BUDGET;
+    Atari8Sapb *d=&trial->decoder;
+    d->machine.sink=NULL;
+    d->machine.count_only=true;
+    *found=false;
+    unsigned long_calls=0;
+    bool on_time=false;
+    uint64_t origin=d->machine.master_cycles;
+    for (unsigned call=0;call<24;++call) {
+        uint64_t before=d->missed_intervals;
+        r=atari8_sapb_interval(d);
+        if (r!=ATARI8_SAPB_OK) {
+            *found=!call && r==ATARI8_SAPB_RUNTIME && !d->idle_irq_timeout &&
+                d->machine.status==ATARI8_MACHINE_BUDGET;
+            break;
+        }
+        uint64_t elapsed=d->machine.master_cycles-origin;
+        if (elapsed>3u*d->machine.pcm.clock_hz/5u) break;
+        if (d->missed_intervals==before) on_time=true;
+        if (d->missed_intervals-before<2u || ++long_calls<2u || !on_time) continue;
+
+        /* Restart has its own INIT timing. Check it from scratch through
+         * the same deadlines, including calls skipped by standard. */
+        uint64_t periods=d->intervals+d->missed_intervals;
+        r=atari8_sapb_open_model(d,owner->source,owner->size,owner->song,owner->rate,
+                                 NULL,NULL,true,ATARI8_TIMING_STIMER);
+        if (r!=ATARI8_SAPB_OK) break;
+        d->machine.count_only=true;
+        while (d->intervals<periods && r==ATARI8_SAPB_OK && !d->missed_intervals)
+            r=atari8_sapb_interval(d);
+        *found=r==ATARI8_SAPB_OK && !d->missed_intervals;
+        break;
+    }
     free_state(trial);
     return ATARI8_SAPB_OK;
 }
@@ -194,7 +225,7 @@ Atari8SapbResult atari8_sapb_stream_open_model_alloc(Atari8SapbStream **out,
     s->timing_flags=timing_flags;
     Atari8SapbResult r=new_state(s,&s->state);
     if (r==ATARI8_SAPB_OK && find_loop && s->state->decoder.info.type=='B') {
-        r=find_main_loop(s->state,&s->frame_restart);
+        r=find_main_loop(s,&s->frame_restart);
         if (r==ATARI8_SAPB_OK && s->frame_restart) {
             free_state(s->state);
             r=new_state(s,&s->state);

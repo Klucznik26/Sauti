@@ -895,20 +895,23 @@ static void auto_overrun(bool stereo, unsigned variant)
     host.free=free_host; host.map=map_host; host.option=option_host;
     static int16_t pcm[2][7200*2];
     const char *expected=variant ? "standard" : "frame-restart";
-    for (unsigned k=0;k<2;k++) {
+    for (unsigned k=0;k<4;k++) {
         void *state=NULL; size_t got,needed; uint64_t at; char tag[24];
-        if (k) opts[1].value=expected;
+        if (k==1) opts[1].value=expected;
+        if (k==2) opts[1].value="format";
+        if (k==3) h.count=1;
+        unsigned slot=k?1:0;
         CHECK(maktabasauti_sap_desc.open(&maktabasauti_sap_desc,&host,NULL,&info,&state)==MAKTABASAUTI_OK);
         CHECK(maktabasauti_sap_desc.get_tag(state,"sap.scheduler.selected",tag,sizeof tag,&needed)==MAKTABASAUTI_OK);
         CHECK(!strcmp(tag,expected));
-        CHECK(maktabasauti_sap_desc.read(state,pcm[k],7200,&got)==MAKTABASAUTI_OK && got==7200);
+        CHECK(maktabasauti_sap_desc.read(state,pcm[slot],7200,&got)==MAKTABASAUTI_OK && got==7200);
         int16_t again[128];
         CHECK(maktabasauti_sap_desc.seek(state,3100,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_OK && at==3100);
         CHECK(maktabasauti_sap_desc.read(state,again,64,&got)==MAKTABASAUTI_OK && got==64);
-        CHECK(!memcmp(again,pcm[k]+3100*info.channels,64*info.channels*sizeof(int16_t)));
+        CHECK(!memcmp(again,pcm[slot]+3100*info.channels,64*info.channels*sizeof(int16_t)));
+        if (k) CHECK(!memcmp(pcm[0],pcm[1],7200*info.channels*sizeof(int16_t)));
         maktabasauti_sap_desc.close(state); CHECK(h.allocs==h.frees);
     }
-    CHECK(!memcmp(pcm[0],pcm[1],7200*info.channels*sizeof(int16_t)));
 }
 
 int main(int argc,char **argv)

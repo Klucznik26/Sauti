@@ -145,7 +145,7 @@ Jawne `sap.scheduler=auto` po takim powtarzającym się opóźnieniu
 sprawdza drugi model od początku aż do TIME. Dla `Decision_in_the_Desert`
 wybiera `frame-restart`. Dla wszystkich 1384 pełnych klatek PAL w 27,77 s
 stan słyszalnych rejestrów zgadza się z ASAP bez przesunięcia. Domyślne
-`format` pozostaje przy `standard` (14/1384). Ten wynik dotyczy porównania
+`format` przed poprawką z 29.12 wybierało `standard` (14/1384). Ten wynik dotyczy porównania
 z ASAP. Wierność sprzętowi i zgodność całego PCM wymagają osobnego pomiaru.
 
 ```sh
@@ -1953,6 +1953,24 @@ model sprawdzają w tagach, przy odczycie PCM, przewijaniu i po resecie.
 | Mental_Age_Demo 0 | auto | standard | 11 424 | 0 | 0 | 10 997 280 |
 | Mental_Age_Demo 1 | auto | standard | 4608 | 0 | 0 | 4 435 680 |
 
-Zgodność PCM odnosi się do każdego modelu z osobna. Domyślna próba
-pierwszego wywołania nie wykrywa okresowych opóźnień Decision_in_the_Desert.
+Zgodność PCM odnosi się do każdego modelu z osobna. Dawna próba
+pierwszego wywołania nie wykrywała okresowych opóźnień Decision_in_the_Desert.
 Wybór auto wymaga poprawnego TIME i próbnego wykonania utworu.
+
+### Decision_in_the_Desert — poprawiony wybór domyślny
+
+Po rozszerzeniu [próby dla SAP B](ATARI8_SAP_FORMAT_DEFAULT.md)
+otwarcie bez opcji wybiera `frame-restart` również w Decision_in_the_Desert.
+Wśród 4907 lokalnych podutworów B tylko ten plik i Chromatics wybrały
+restart. Sprawdzenie korpusu obejmowało wybór modelu i pierwszy interwał.
+
+Dla Decision_in_the_Desert porównanie `format` z ASAP dało zgodność
+słyszalnych rejestrów w 1384/1384 pełnych ramkach PAL. Osobno SDK
+przy 48 kHz odtworzył pełne 1 332 960 ramek PCM zgodnie z jawnym
+`frame-restart`, z przewijaniem, resetem i EOF. Poprzednio dekoder pominął 212
+terminów. Teraz wywołał PLAYER 1385 razy bez pominięć, z czego 125 razy przerwał go
+na granicy ramki. Porównanie rejestrów nie dowodzi identyczności PCM z ASAP.
+
+Oba podutwory Mental_Age_Demo zachowały domyślny `standard`. Pełny test
+SDK przy 48 kHz potwierdził zgodność z liniowym PCM Sauti, przewijanie,
+reset i EOF dla 15 432 960 ramek łącznie, bez utraty terminów.

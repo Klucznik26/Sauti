@@ -13,7 +13,9 @@ typedef struct Atari8SapbStream Atari8SapbStream;
 /* Stream open option beside the timing flags, for B without frame_restart.
  * The first PLAYER call is tried on a private copy of the state. If it does
  * not return within the call budget, PLAYER is a main loop and the stream is
- * opened with frame_restart instead. Otherwise nothing changes. */
+ * opened with frame_restart instead. Also try restart after two calls
+ * each missing at least two deadlines in the first 24 calls and 600 ms.
+ * Require an on-time return and a retry without skipped calls. */
 #define ATARI8_STREAM_FIND_MAIN_LOOP 0x100u
 
 /* Set *out to NULL on failure. Valid TIME is an optional EOF limit;

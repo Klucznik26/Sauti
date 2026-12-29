@@ -19,6 +19,7 @@ lub sum plików:
 | --- | --- |
 | D z PLAYER | `service-stack` |
 | B, którego PLAYER nie wraca (od 24.12.2026) | `frame-restart` |
+| B z powtarzającymi się długimi wywołaniami i udaną próbą restartu | `frame-restart` |
 | pozostałe B, C, S oraz D bez PLAYER | `standard` |
 | R | odtwarzanie rejestrów, `none` |
 
@@ -35,14 +36,33 @@ W `Chromatics.sap` PLAYER jest pętlą główną programu i nigdy nie wraca.
 Model `standard` kończył taki utwór błędem po 8 ramkach. Teraz przy otwarciu
 pliku B pierwsze wywołanie jest próbowane na kopii stanu. Gdy nie wróci
 w dozwolonym czasie (8 okresów, najwyżej 2 s), utwór od początku gra
-w modelu `frame-restart`; w przeciwnym razie kopia znika i nic się nie
-zmienia. Przełączenie dopiero po przekroczeniu czasu nie wystarcza: program
+w modelu `frame-restart`. Dla powracających procedur obowiązuje też
+poniższa próba opóźnień. Przełączenie dopiero po przekroczeniu czasu nie wystarcza: program
 jest już wtedy rozjechany i gra co innego (widmo względem ASAP 0,45 zamiast
 0,99).
 
 W zbiorze ASMA dotyczy to jednego z 3824 plików typu B; sprawdzono wszystkie
 ich podutwory. Pełne 235,6 s jest identyczne z jawnym `frame-restart`.
 Test: `main_loop_player` w `tests/test_maktabasauti_sap.c`.
+
+### Typ B z okresowymi opóźnieniami (29.12.2026)
+
+Przy domyślnym otwieraniu i przy `sap.scheduler=format` prywatna kopia
+sprawdza do 24 wywołań PLAYER. Do wyboru modelu liczą się wywołania
+zakończone w pierwszych 600 ms emulowanego czasu. Trwające wywołanie
+może przekroczyć ten próg i ma własny limit. Kopia nie generuje PCM.
+
+Jeżeli przynajmniej jedno wywołanie wróciło na czas, a dwa kolejne długie
+wywołania pominęły każde co najmniej dwa terminy, dekoder sprawdza
+`frame-restart` od INIT do tej samej granicy FASTPLAY. Długie wywołania
+mogą być rozdzielone krótszymi. Błąd ponownego INIT, błąd CPU lub utrata
+terminu w tej próbie pozostawia `standard`. Test `auto_overrun` sprawdza
+także pojedyncze i krótsze opóźnienia oraz JAM w próbie restartu.
+
+Otwarcie B kosztuje więcej czasu niż próba jednego wywołania.
+Późniejsze opóźnienia i błędy poza badanym początkiem mogą pozostać
+niewykryte. Jawne `auto` nadal pozwala sprawdzić pełny zadeklarowany czas.
+Jawne `standard` i `frame-restart` pomijają próbę.
 
 ### Bez pełnego sprawdzania
 
