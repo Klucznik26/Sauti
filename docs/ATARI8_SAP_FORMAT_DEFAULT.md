@@ -52,6 +52,16 @@ sprawdza do 24 wywołań PLAYER. Do wyboru modelu liczą się wywołania
 zakończone w pierwszych 600 ms emulowanego czasu. Trwające wywołanie
 może przekroczyć ten próg i ma własny limit. Kopia nie generuje PCM.
 
+Po pierwszym wywołaniu próba kończy się, gdy pozostały czas lub limit
+wywołań wyklucza zmianę modelu. Najwcześniejszą możliwą granicę wyznacza
+siatka FASTPLAY. Krótki powrót zajmuje co najmniej jeden okres, a każde
+z dwóch długich wywołań co najmniej trzy. Przy PAL i FASTPLAY 312 siódmy
+termin przypada między 140 a 141 ms. Test w
+`tests/test_atari8_sap_trace_format.py` potwierdza wybór standardowy dla
+TIME 140 ms i restart dla 141 ms przy takim przebiegu. Dla PLAYER
+złożonego wyłącznie z RTS i TIME 100 ms pomiar przy 48 kHz wykazał
+spadek z pięciu próbnych wywołań do jednego.
+
 Jeżeli przynajmniej jedno wywołanie wróciło na czas, a dwa kolejne długie
 wywołania pominęły każde co najmniej dwa terminy, dekoder sprawdza
 `frame-restart` od INIT do tej samej granicy FASTPLAY. Długie wywołania

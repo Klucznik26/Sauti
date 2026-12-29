@@ -94,6 +94,16 @@ with tempfile.TemporaryDirectory() as work:
     for scheduler, mode in [('format', 'standard'), ('auto', 'frame-restart')]:
         output = subprocess.check_output([tool, path, '0', scheduler, '0', '8'], text=True)
         assert f'mode={mode} ' in output
+    # First call returns, then two calls each occupy three periods.
+    # At PAL the seventh deadline falls between 140 and 141 ms. A call
+    # ending at or beyond TIME must not qualify the restart trial.
+    for ms, mode in [(140, 'standard'), (141, 'frame-restart')]:
+        path.write_bytes(f'SAP\r\nTYPE B\r\nINIT 2000\r\nPLAYER 2100\r\nTIME 00:00.{ms}\r\n'.encode()
+                         + b'\xff\xff' + segment(0x2000, bytes.fromhex('a9 00 85 80 60'))
+                         + segment(0x2100, bytes.fromhex('e6 80 a5 80 c9 02 b0 01 60 '
+                                                         'a2 44 a0 00 88 d0 fd ca d0 f8 60')))
+        output = subprocess.check_output([tool, path, '0', 'format', '0', '1'], text=True)
+        assert f'mode={mode} ' in output, output
     for kind, loop, player, restart, stack in (
         ('B', False, True, False, False),
         ('B', True, True, True, False),

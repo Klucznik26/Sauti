@@ -161,7 +161,22 @@ static Atari8SapbResult find_main_loop(const Atari8SapbStream *owner, bool *foun
     unsigned long_calls=0;
     bool on_time=false;
     uint64_t origin=d->machine.master_cycles;
+    uint64_t window=3u*d->machine.pcm.clock_hz/5u;
     for (unsigned call=0;call<24;++call) {
+        /* Always test the first call for a non-returning PLAYER. Later
+         * calls matter only if the earliest possible qualifying deadline
+         * fits. Each long call consumes at least three grid periods.
+         * Use deadlines rather than elapsed ticks (IRQ overshoot). */
+        if (call) {
+            unsigned needed=long_calls ? 1u : 2u;
+            if (needed+!on_time>24u-call) break;
+            uint64_t earliest=d->next_deadline-origin+
+                (3u*needed+!on_time)*d->info.interval;
+            if (earliest>window) break;
+            if (d->machine.limit_output &&
+                earliest*d->machine.pcm.rate/d->machine.pcm.clock_hz>=d->machine.output_limit)
+                break;
+        }
         uint64_t before=d->missed_intervals;
         r=atari8_sapb_interval(d);
         if (r!=ATARI8_SAPB_OK) {
@@ -170,7 +185,7 @@ static Atari8SapbResult find_main_loop(const Atari8SapbStream *owner, bool *foun
             break;
         }
         uint64_t elapsed=d->machine.master_cycles-origin;
-        if (elapsed>3u*d->machine.pcm.clock_hz/5u) break;
+        if (elapsed>window) break;
         if (d->missed_intervals==before) on_time=true;
         if (d->missed_intervals-before<2u || ++long_calls<2u || !on_time) continue;
 
