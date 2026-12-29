@@ -1785,3 +1785,41 @@ sh tests/build_atari8_sap_nested.sh "$ASAP_SRC" build/d-irq --group-refresh --in
 python3 tests/check_atari8_sap_irq_profiles.py build/d-irq
 build/d-irq build/sap-fuzz-corpus/Bilinski.sap 0 64 --mirror-irq --mirror-status --pressed --strict-timing
 ```
+
+### SAP D bez PLAYER i głośnik GTIA
+
+Sonda porównuje także każdy zapis bitu 3 CONSOL (łącznie z lustrami),
+jego cykl i liczbę zboczy od stanu początkowego 8. Bez PLAYER wykonuje
+wszystkie interwały FASTPLAY w ramce bez oczekiwania na powroty z procedury.
+
+W 93 podutworach bez PLAYER po 64 ramki, przy wcześniejszym profilu IRQ,
+wszystkie 4 997 809 zapisów CONSOL miały zgodny czas. W 21 przypadkach
+różnił się bit głośnika (13 576 zapisów). Tylko te programy czytały RANDOM.
+Opcja `--mirror-random` pobiera bajt z PokeyPair_Peek niezależnej pary
+układów sterowanej przez Sauti. Pomija pobranie instrukcji z $D20A
+w kodzie obsługi PLAYER. Po zmianie źródła RANDOM zgadzały się wszystkie
+zapisy i 1 305 857 zboczy. To izoluje wpływ generatora, bez rozstrzygania
+o fazie wielomianu na fizycznym Atari.
+
+W Garfield_Part_2 z PLAYER wystąpiło 2432 dodatkowych zapisów.
+Cpu6502_PeekReadModifyWrite w ASAP wykonuje zapis starej wartości tylko
+na stronie POKEY. Opcja kompilacji `--asap-consol-rmw` dla CONSOL pobiera
+operand z RAM i zachowuje cykl magistrali bez pierwszego zapisu.
+Wtedy zgadzają się 2432 zapisy i jedno zbocze. Produkcyjny NMOS nadal
+wykonuje oba zapisy.
+
+Osobno 1_bit_Chase przeszedł natywny test seek/reset przy 48 kHz przez
+całe TIME 54,990 s (2 639 520 ramek PCM, pięć przewinięć wstecz).
+Test sprawdza powtarzalność PCM Sauti. Nie porównuje amplitudy z ASAP.
+
+Pełny profil diagnostyczny dla lokalnych 757 podutworów SAP D po 64 ramki
+dał 757 zgodnych przebiegów, 5 455 089 zapisów AUDF/AUDC/AUDCTL,
+6 419 435 zapisów bitu głośnika oraz 141 447 wejść IRQ. Brak różnic
+czasu, wartości i liczby porównywanych zdarzeń w tym oknie.
+Wynik wymaga jawnego wyrównania modeli i nie obejmuje pełnego TIME zbioru.
+
+```sh
+sh tests/build_atari8_sap_nested.sh "$ASAP_SRC" build/d-irq --group-refresh --instant-wsync --single-wsync --asap-vcount --asap-consol-rmw
+python3 tests/check_atari8_sap_irq_profiles.py build/d-irq
+build/d-irq build/sap-fuzz-corpus/1_bit_Chase.sap 0 64 --mirror-irq --mirror-status --mirror-random --pressed --strict-timing
+```

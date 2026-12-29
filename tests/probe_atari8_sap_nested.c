@@ -1,4 +1,4 @@
-/* SAP D services at integer multiples of the video rate. Only aggregate diagnostics leave the probe. */
+/* SAP D with optional services at integer multiples of the video rate. Only aggregate diagnostics leave the probe. */
 #include "atari8_sapb.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -115,6 +115,36 @@ static void audio_write(Trace *t, unsigned chip, unsigned addr, unsigned value,
     } else ++unpaired;
 }
 
+/* Compare the speaker bit independently of POKEY and console keys. */
+static struct { uint64_t cycle; unsigned bit; } speaker[CAP];
+static unsigned sp_written, sp_consumed, previous_bit=8;
+static unsigned long long sp_pairs, sp_edges, sp_value_diff, sp_time_diff, sp_unpaired;
+
+static void speaker_write(Trace *t,uint64_t cycle,unsigned value)
+{
+    unsigned bit=value&8;
+    if (t==&reference) {
+        if (sp_written==CAP) exit(3);
+        if (bit!=previous_bit) ++sp_edges;
+        previous_bit=bit;
+        speaker[sp_written].cycle=cycle;
+        speaker[sp_written++].bit=bit;
+    } else if (sp_consumed<sp_written) {
+        if (speaker[sp_consumed].bit!=bit) ++sp_value_diff;
+        if (speaker[sp_consumed].cycle!=cycle) ++sp_time_diff;
+        ++sp_consumed;
+        ++sp_pairs;
+    } else ++sp_unpaired;
+}
+
+static Atari8CpuWrite bus_write;
+static void native_write(void *context,uint16_t addr,uint8_t value)
+{
+    Atari8Machine *m=context;
+    bus_write(context,addr,value);
+    if ((addr&0xff1f)==0xd01f) speaker_write(&native,m->master_cycles,m->console_latch);
+}
+
 /* Seven CPU cycles per IRQ, at most 35568 clocks per video frame. */
 static uint64_t irq_times[5200];
 static unsigned irq_written, irq_consumed, irq_time_diff, irq_unpaired;
@@ -135,7 +165,8 @@ static void record_irq(Trace *t, uint64_t cycle)
  * writes. Do not copy the reference CPU's IRQ decisions or registers. */
 static PokeyPair mirror;
 bool mirror_irq;
-static bool mirror_status;
+static bool mirror_status, mirror_random;
+static unsigned long long random_reads, random_diff;
 static unsigned status_reads, status_diff, timer_diff;
 
 bool probe_immediate_irq;
@@ -175,6 +206,14 @@ static uint8_t native_read(void *context,uint16_t addr)
         return cycle>114u*(m->ntsc?262u:312u)?0:(uint8_t)(cycle/228u);
     }
 #endif
+    if ((addr&0xff0f)==0xd20a) {
+        Atari8Machine *m=context;
+        if (m->sap_service_fetch && addr==0xd20a && m->cpu.pc==addr) return value;
+        uint8_t expected=(uint8_t)PokeyPair_Peek(&mirror,addr,(int)(m->master_cycles-origin));
+        ++random_reads;
+        if (expected!=value) ++random_diff;
+        if (mirror_random) return expected;
+    }
     if ((addr&0xff0f)==0xd20e) {
         Atari8Machine *m=context;
         if (m->sap_service_fetch && addr==0xd20e && m->cpu.pc==addr) return value;
@@ -210,7 +249,7 @@ static void observe(void *context,const Atari8Trace *step)
     if (mirror_irq)
         m->cpu.irq_accepted=mirror.basePokey.irqst!=0xff && !(step->p&ATARI8_CPU_I);
     if (m->cpu.irq_accepted && !step->nmi) record_irq(&native,step->cycle);
-    if (step->pc==0xd20e && !m->cpu.irq_accepted && !step->nmi)
+    if (m->sap_service_fetch && step->pc==0xd20e && !m->cpu.irq_accepted && !step->nmi)
         leave(&native,step->sp,m->ram);
 }
 
@@ -237,6 +276,7 @@ int main(int argc,char **argv)
         else if (!strcmp(argv[i],"--strict-timing")) strict=true;
         else if (!strcmp(argv[i],"--mirror-irq")) mirror_irq=true;
         else if (!strcmp(argv[i],"--mirror-status")) mirror_status=true;
+        else if (!strcmp(argv[i],"--mirror-random")) mirror_random=true;
         else return 2;
     }
 #ifdef DIAGNOSTIC_WSYNC104
@@ -253,6 +293,9 @@ int main(int argc,char **argv)
     puts("wsync=instant");
 #else
     puts("wsync=RDY");
+#endif
+#ifdef DIAGNOSTIC_ASAP_CONSOL_RMW
+    puts("rmw_consol=ASAP");
 #endif
 #ifdef DIAGNOSTIC_SINGLE_WSYNC
     puts("rmw_wsync=single");
@@ -271,13 +314,16 @@ int main(int argc,char **argv)
     size_t size=fread(data,1,sizeof data,f);
     if (ferror(f) || !feof(f) || fclose(f)) return 2;
     static Atari8Sapb s;
-    if (atari8_sapb_open_model(&s,data,size,(int)song,48000,NULL,NULL,true,
-        ATARI8_TIMING_SERVICE_STACK|ATARI8_TIMING_STIMER)!=ATARI8_SAPB_OK ||
-        s.info.type!='D' || !s.info.has_player ||
-        !s.info.interval) return 2;
+    Atari8SapbInfo info;
+    if (atari8_sapb_parse(data,size,&info)!=ATARI8_SAPB_OK || info.type!='D') return 2;
+    unsigned flags=ATARI8_TIMING_STIMER;
+    if (info.has_player) flags|=ATARI8_TIMING_SERVICE_STACK;
+    if (atari8_sapb_open_model(&s,data,size,(int)song,48000,NULL,NULL,info.has_player,
+        flags)!=ATARI8_SAPB_OK || !s.info.interval) return 2;
     unsigned period=114u*(s.info.ntsc?262u:312u);
     if (period%s.info.interval) return 2;
-    unsigned services=period/s.info.interval;
+    unsigned intervals=period/s.info.interval;
+    unsigned services=info.has_player?intervals:0;
     ASAP *a=ASAP_New();
     if (!a || !ASAP_Load(a,argv[1],data,(int)size) || !ASAP_PlaySong(a,(int)song,-1)) return 2;
     Atari8Machine *m=&s.machine;
@@ -288,6 +334,8 @@ int main(int argc,char **argv)
     Pokey_Mute(&mirror.extraPokey,15);
     Pokey_Mute(&mirror.basePokey,0);
     Pokey_Mute(&mirror.extraPokey,0);
+    bus_write=m->cpu.write;
+    m->cpu.write=native_write;
     bus_read=m->cpu.read;
     m->cpu.read=native_read;
     m->observer_context=m;
@@ -298,11 +346,13 @@ int main(int argc,char **argv)
     for (long i=0;i<frames;++i) {
         origin=(uint64_t)i*period;
         written=consumed=0;
+        sp_written=sp_consumed=0;
         irq_written=irq_consumed=0;
         ASAP_DoFrame(a);
         PokeyPair_StartFrame(&mirror);
-        for (unsigned j=0;j<services;++j)
+        for (unsigned j=0;j<intervals;++j)
             if (atari8_sapb_interval(&s)!=ATARI8_SAPB_OK) return 2;
+        sp_unpaired+=sp_written-sp_consumed;
         unpaired+=written-consumed;
         irq_unpaired+=irq_written-irq_consumed;
         end_mirror(period);
@@ -313,6 +363,7 @@ int main(int argc,char **argv)
                 if (reference.audio[j]!=native.audio[j]) mask|=1u<<j;
         }
         if (reference.slot!=services || native.slot!=services) return 2;
+        if (!services) continue;
         finish(&native);
         finish(&reference);
         for (unsigned j=0;j<services;++j) {
@@ -327,6 +378,11 @@ int main(int argc,char **argv)
            (unsigned long long)(m->master_cycles-m->cpu.cycles-m->refresh_stalls));
     PokeyPair_Destruct(&mirror);
     ASAP_Delete(a);
+    printf("mirror_random=%u random_reads=%llu random_diff=%llu\n",
+           (unsigned)mirror_random,random_reads,random_diff);
+    printf("speaker_pairs=%llu speaker_edges=%llu/%llu speaker_value_diff=%llu "
+           "speaker_time_diff=%llu speaker_unpaired=%llu\n",sp_pairs,sp_edges,
+           (unsigned long long)m->sap_consol_edges,sp_value_diff,sp_time_diff,sp_unpaired);
     printf("audio_pairs=%llu audio_value_diff=%llu audio_time_diff=%llu audio_unpaired=%llu\n",
            (unsigned long long)matched,(unsigned long long)wrong_value,
            (unsigned long long)wrong_time,(unsigned long long)unpaired);
@@ -348,7 +404,8 @@ int main(int argc,char **argv)
     printf("pairs=%u value_diff=%u earlier=%u later=%u crossed=%u peak=%u "
            "residual=%u max_residual=%u overflow=%u\n",
            pairs,value_diff,earlier,later,crossed,peak,residual,max_residual,(unsigned)overflow);
-    if (strict && (wrong_value || wrong_time || unpaired || irq_time_diff ||
+    if (strict && (sp_value_diff || sp_time_diff || sp_unpaired || sp_edges!=m->sap_consol_edges ||
+                   wrong_value || wrong_time || unpaired || irq_time_diff ||
                    irq_unpaired || service_diff || audio_diff)) return 1;
     return overflow || native.missing!=s.abandoned_calls || return_diff!=0;
 }

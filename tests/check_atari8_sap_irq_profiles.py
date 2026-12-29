@@ -33,7 +33,8 @@ def main(probe):
         base = measure(probe, path)
         irq = measure(probe, path, '--mirror-irq')
         status = measure(probe, path, '--mirror-status')
-        both = measure(probe, path, '--mirror-irq', '--mirror-status', '--strict-timing')
+        both = measure(probe, path, '--mirror-irq', '--mirror-status', '--mirror-random', '--strict-timing')
+        assert both['random_reads'] == '0'
         negative = subprocess.run([probe, path, '0', '16', '--mirror-irq', '--strict-timing'],
                                   stdout=subprocess.PIPE, text=True)
         assert negative.returncode == 1 and 'audio_value_diff=16 ' in negative.stdout
@@ -44,6 +45,28 @@ def main(probe):
         assert irq['audio_time_diff'] == both['audio_time_diff'] == '0'
         assert irq['audio_value_diff'] == '16'
         assert both['audio_value_diff'] == both['service_diff'] == '0'
+        # Continuous CPU, two intervals per frame. RANDOM drives a mirrored
+        # CONSOL address. Only the speaker value should fail without alignment.
+        header = b'SAP\r\nTYPE D\r\nINIT 2000\r\nFASTPLAY 156\r\n\xff\xff'
+        path.write_bytes(header + segment(0x2000, bytes.fromhex('ad 0a d2 8d 3f d0 4c 00 20')))
+        args = [probe, path, '0', '4', '--strict-timing']
+        raw = subprocess.run(args, stdout=subprocess.PIPE, text=True)
+        assert raw.returncode == 1 and 'speaker_time_diff=0 speaker_unpaired=0' in raw.stdout
+        assert re.search(r'speaker_value_diff=[1-9]', raw.stdout)
+        output = subprocess.check_output(args + ['--mirror-random'], text=True)
+        stats = dict(re.findall(r'(\w+)=([\w/]+)', output))
+        assert stats['services_per_frame'] == '0'
+        assert int(stats['speaker_pairs']) == int(stats['random_reads']) > 10000
+        assert int(stats['random_diff']) > 0
+        assert int(stats['speaker_edges'].split('/')[0]) > 0
+
+        # INC CONSOL reads backing RAM and writes once only in ASAP mode.
+        path.write_bytes(header + segment(0x2000, bytes.fromhex('ee 1f d0 4c 00 20')))
+        result = subprocess.run(args, stdout=subprocess.PIPE, text=True)
+        if 'rmw_consol=ASAP' in result.stdout:
+            assert result.returncode == 0 and 'speaker_edges=1/1 ' in result.stdout
+        else:
+            assert result.returncode == 1 and re.search(r'speaker_unpaired=[1-9]', result.stdout)
     print('PASS: independent SAP D IRQ dispatch, IRQST reads and timed audio writes')
 
 

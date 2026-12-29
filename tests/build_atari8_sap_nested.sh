@@ -1,5 +1,5 @@
 #!/bin/sh
-# Usage: sh tests/build_atari8_sap_nested.sh /path/to/asap build/sap-nested [--wsync104] [--group-refresh] [--instant-wsync] [--single-wsync] [--asap-vcount]
+# Usage: sh tests/build_atari8_sap_nested.sh /path/to/asap build/sap-nested [--wsync104] [--group-refresh] [--instant-wsync] [--single-wsync] [--asap-vcount] [--asap-consol-rmw]
 set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
@@ -16,6 +16,8 @@ if hashlib.sha256(src).hexdigest() != '08a7227cfd8d35ae2d508bde26b193049f5451983
     raise SystemExit('unreviewed ASAP generated source')
 s = src.decode()
 for marker, action in [
+    ('int delta = ((self->consol & 8) - (data & 8)) << 20;',
+     'speaker_write(&reference,origin+self->cpu.cycle,data);'),
     ('\tif ((self->vdi & 0x4) == 0 && ASAP_IsIrq(self->asap)) {',
      'if ((self->vdi & 4)==0 && ASAP_IsIrq(self->asap)) record_irq(&reference,origin+self->cycle);'),
     ('\tCpu6502_PushPc(&self->cpu);\n\tself->cpu.memory[0xd200] = 0x8;',
@@ -37,7 +39,7 @@ if s.count(marker) != 1:
 s = s.replace(marker, 'wsync += (x <= 106 ? 106 : 220) - x; ++wsync_count; ' + marker)
 # Diagnostic only. Both counters must use the same release phase.
 options = sys.argv[5:]
-if set(options) - {'--wsync104', '--group-refresh', '--instant-wsync', '--single-wsync', '--asap-vcount'}:
+if set(options) - {'--wsync104', '--group-refresh', '--instant-wsync', '--single-wsync', '--asap-vcount', '--asap-consol-rmw'}:
     raise SystemExit('unknown timing option')
 if '--wsync104' in options:
     expr = 'x <= 106 ? 106 : 220'
@@ -105,6 +107,17 @@ if '--single-wsync' in options:
         raise SystemExit('unexpected CPU RMW site')
     cpu = cpu.replace(marker, '    if ((a&0xff0f)==0xd40a) (void)rd(c,a); else wr(c,a,old);')
     s = '#define DIAGNOSTIC_SINGLE_WSYNC 1\n' + s
+if '--asap-consol-rmw' in options:
+    # ASAP reads backing RAM for non-POKEY RMW and skips the old write.
+    # Retain both bus clocks in the diagnostic CPU.
+    marker = '    /* NMOS bus writes the old value before the modified value. */'
+    if cpu.count(marker) != 1:
+        raise SystemExit('unexpected CPU RMW read site')
+    cpu = '#include "atari8_machine.h"\n' + cpu.replace(marker, '''    if ((a&0xff1f)==0xd01f) {
+        old=((Atari8Machine *)c->bus)->ram[a];
+        (void)rd(c,a);
+    } else''')
+    s = '#define DIAGNOSTIC_ASAP_CONSOL_RMW 1\n' + s
 if '--asap-vcount' in options:
     s = '#define DIAGNOSTIC_ASAP_VCOUNT 1\n' + s
 # Native end-of-instruction polls must not trigger an extra machine
