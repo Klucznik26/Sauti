@@ -87,3 +87,22 @@ Test `vuplayer_rewind_layout` obejmuje oba kierunki zmiany mono/stereo,
 nieudany seek bez zmiany zwróconej pozycji, pierwszy odczyt po resecie
 oraz wznowienie po przywróceniu źródła i ponownym resecie.
 Samodzielna regresja przeszła z ASan, UBSan i LSan po zmianie.
+
+## Publiczne API i wybór po nazwie
+
+Po `d91fe877` przeszły trzy programy z pełnym rejestrem MaktabaSauti,
+zbudowane na czystym drzewie z dodanym testem `public_extension`.
+Wykonano je z kontrolą ASan, UBSan i LSan. Te same ścieżki wyboru
+po nazwie sprawdzono w rejestrze ograniczonym do czterech rozszerzeń.
+Test podaje nazwę i częstotliwość, bez nazwy kodeka lub profilu.
+Sprawdza wybrany dekoder, kanały, częstotliwość, długość, wszystkie
+próbki, EOF, dokładny seek po EOF do połowy i reset. Próby obejmują
+`.lz8`, `.lz12` i `.lz16` current/legacy oraz `.lzss` VUPlayer
+z nagłówkiem dla mono/stereo, PAL/NTSC i prędkości 1/2.
+Sondy jawnego wyboru adaptera buforowanego, strumieniowego i custom
+przeszły w tym samym rejestrze. Zewnętrzny kompresor po zmianie
+przeszedł ponownie 300 prób rejestrów i 600 prób PCM presetów.
+
+```sh
+ASAN_OPTIONS=detect_leaks=1 make test-maktabasauti-lzss test-maktabasauti-lzss-stream test-maktabasauti-lzss-custom
+```

@@ -53,6 +53,42 @@ static void small_profiles(void)
 }
 static const maktabasauti_codec_t *const easy[]={&maktabasauti_lz8_desc,&maktabasauti_lz12_desc,&maktabasauti_lz16_desc};
 /* Opened by extension alone: the same sound as the explicit profile and a known length. */
+static void public_extension(const uint8_t *packed,size_t bytes,const char *name,const char *codec,
+                             const char *rate,const int16_t *expected,size_t frames,unsigned channels)
+{
+    maktabasauti_registry_t *registry=NULL;
+#ifndef LZSS_STREAM_TEST_DEFAULT
+    CHECK(maktabasauti_registry_create(NULL,&registry)==MAKTABASAUTI_OK);
+    for(unsigned i=0;i<3;i++)CHECK(maktabasauti_registry_add(registry,easy[i])==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_registry_add(registry,&maktabasauti_lzss_desc)==MAKTABASAUTI_OK);
+#endif
+    maktabasauti_option_t opt={"sample_rate",rate};
+    maktabasauti_open_params_t p={0};
+    p.struct_size=sizeof p;p.abi_version=MAKTABASAUTI_ABI_VERSION;
+    p.registry=registry;p.name_hint=name;p.options=&opt;p.option_count=1;
+    CHECK(maktabasauti_io_from_memory(packed,bytes,NULL,&p.io)==MAKTABASAUTI_OK);
+    maktabasauti_decoder_t *d=NULL;
+    CHECK(maktabasauti_decoder_open(&p,&d)==MAKTABASAUTI_OK);
+    maktabasauti_stream_info_t info={0};info.struct_size=sizeof info;
+    CHECK(maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK);
+    CHECK(!strcmp(info.codec_name,codec)&&info.channels==channels&&info.total_frames==frames);
+    CHECK(info.sample_rate==(unsigned)atoi(rate));
+    int16_t pcm[2*113];size_t n=0;
+    for(size_t pos=0;pos<frames;pos+=n){
+        CHECK(maktabasauti_decoder_read(d,pcm,113,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK);
+        CHECK(n && n<=113 && n<=frames-pos && !memcmp(pcm,expected+pos*channels,n*channels*sizeof *pcm));
+    }
+    CHECK(maktabasauti_decoder_read(d,pcm,1,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_EOF && !n);
+    uint64_t at=0;
+    CHECK(maktabasauti_decoder_seek(d,frames/2,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_OK && at==frames/2);
+    CHECK(maktabasauti_decoder_read(d,pcm,1,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK && n==1);
+    CHECK(!memcmp(pcm,expected+at*channels,channels*sizeof *pcm));
+    CHECK(maktabasauti_decoder_reset(d)==MAKTABASAUTI_OK);
+    CHECK(maktabasauti_decoder_read(d,pcm,1,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK && n==1);
+    CHECK(!memcmp(pcm,expected,channels*sizeof *pcm));
+    maktabasauti_decoder_close(d);
+    if(registry)maktabasauti_registry_destroy(registry);
+}
 static void easy_match(const uint8_t *packed,size_t size,unsigned bits,bool legacy,const char *rate,int16_t *expected,int16_t *actual,size_t room)
 {
     const maktabasauti_codec_t *c=easy[bits/4u-2u],*old=&maktabasauti_lzss_stream_desc;
@@ -61,6 +97,7 @@ static void easy_match(const uint8_t *packed,size_t size,unsigned bits,bool lega
     maktabasauti_host_t h=stream_host(&input);maktabasauti_stream_info_t info;void *state=NULL;
     CHECK(old->open(old,&h,NULL,&info,&state)==MAKTABASAUTI_OK);size_t total=drain(old,state,expected,room);old->close(state);CHECK(total&&total<room);
     char name[32];snprintf(name,sizeof name,"dir.x/SONG.LZ%u",bits);
+    public_extension(packed,size,name,c->name,rate,expected,total,1);
     for(unsigned i=0;i<3;++i)CHECK(easy[i]->probe(easy[i],packed,size<16384?size:16384,name)==(easy[i]==c?80:0));
     CHECK(!c->probe(c,packed,size,NULL)&&!c->probe(c,packed,size,"song.lzss")&&!c->probe(c,packed,0,name));
     input.position=0;input.base.options=opts+4;input.base.count=1;
@@ -189,6 +226,7 @@ static void vuplayer_files(void)
             while((r=c->read(state,actual+got*channels,37,&n))==MAKTABASAUTI_OK)got+=n;
             CHECK(r==MAKTABASAUTI_EOF&&got==total);
             for(size_t i=0;i<total;++i)for(unsigned k=0;k<channels;++k)CHECK(actual[i*channels+k]==expected[k][i]);
+            if(way==0 && mark)public_extension(packed,size,"test.LZSS","lzss","8000",actual,total,channels);
             uint64_t at;CHECK(c->seek(state,total/3u,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_OK&&c->read(state,actual,100,&n)==MAKTABASAUTI_OK&&n==100);
             for(size_t i=0;i<n;++i)for(unsigned k=0;k<channels;++k)CHECK(actual[i*channels+k]==expected[k][total/3u+i]);
             c->close(state);
