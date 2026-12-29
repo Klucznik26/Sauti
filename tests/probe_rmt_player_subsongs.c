@@ -50,7 +50,47 @@ static void capture(SautiDecoder *d,const char *dir,unsigned song) {
     fflush(stdout);
 }
 
+static int reject_replay(void *user) {
+    ++*(unsigned *)user;
+    return 1;
+}
+
+/* Compare a sequential read with a cached seek. Cancellation is polled
+ * before the first replayed frame, so an exact cache hit must not poll. */
+static void checkpoint_test(SautiDecoder *d) {
+    enum { edge=480000, tail=257 };
+    unsigned ch=d->info.channels,polls=0;
+    assert(d->info.sample_rate==48000 && (ch==1 || ch==2));
+    uint64_t length=d->info.total_frames;
+    size_t frames=length && length<edge+tail ? (size_t)length : edge+tail;
+    float *pcm=malloc(frames*ch*sizeof(float)),out[tail*2];
+    assert(pcm && frames>1);
+    /* A cold cancelled seek must preserve the initial position. */
+    assert(!sauti_rmt_seek_interruptible(d,1,reject_replay,&polls) && polls==1);
+    for(size_t pos=0;pos<frames;){
+        size_t n=frames-pos<509 ? frames-pos : 509;
+        assert(sauti_legacy_decoder_read(d,pcm+pos*ch,n)==n);
+        pos+=n;
+    }
+    if(frames==length) assert(!sauti_legacy_decoder_read(d,out,1));
+    assert(sauti_legacy_decoder_seek(d,0));
+    if(frames>edge){
+        assert(sauti_rmt_seek_interruptible(d,edge,reject_replay,&polls) && polls==1);
+        assert(sauti_legacy_decoder_read(d,out,frames-edge)==frames-edge);
+        assert(!memcmp(out,pcm+edge*ch,(frames-edge)*ch*sizeof(float)));
+    }
+    size_t pos=frames>tail ? frames-tail : 0;
+    assert(sauti_legacy_decoder_seek(d,pos));
+    assert(sauti_legacy_decoder_read(d,out,frames-pos)==frames-pos);
+    assert(!memcmp(out,pcm+pos*ch,(frames-pos)*ch*sizeof(float)));
+    if(frames==length) assert(!sauti_legacy_decoder_read(d,out,1));
+    printf("CHECKPOINT %s frames %zu\n",frames>edge ? "hit" : "short",frames);
+    free(pcm);
+}
+
 int main(int argc,char **argv) {
+    int checkpoint=argc>=5 && !strcmp(argv[1],"--checkpoint");
+    if(checkpoint){--argc;++argv;}
     const char *dir=NULL;
     int mapped=argc>=4 && !strcmp(argv[1],"--mapped-profiles");
     int profiles=mapped || (argc>=4 && !strcmp(argv[1],"--profiles"));
@@ -86,7 +126,7 @@ int main(int argc,char **argv) {
     const char *names[]={"default","staggered","staggered-40","staggered-41"};
     const Atari8RmtWriteTiming modes[]={RMT_WRITES_SIMULTANEOUS,RMT_WRITES_STAGGERED,
                                        RMT_WRITES_40,RMT_WRITES_41};
-    unsigned total=profiles ? (bytes[13]==1 ? (d.info.channels==1 ? 4u : 3u) : 2u) : 1u;
+    unsigned total=profiles && !checkpoint ? (bytes[13]==1 ? (d.info.channels==1 ? 4u : 3u) : 2u) : 1u;
     for(unsigned p=0;p<total;++p){
         for(unsigned i=0;i<count;++i){
             SautiDecoder next={0};
@@ -94,6 +134,12 @@ int main(int argc,char **argv) {
             assert(sauti_rmt_subsongs(&next,&selected)==count && selected==i);
             Atari8RmtStream *stream=NULL;
             unsigned line=mapped ? songs[i].line : (unsigned)strtoul(argv[i+2],NULL,10);
+            if(checkpoint){
+                checkpoint_test(&next);
+                sauti_legacy_decoder_close(&next);
+                printf("PASS player subsong %u line %u profile default\n",i,line);
+                continue;
+            }
             uint8_t *image=bytes;
             size_t size=(size_t)length;
             if(mapped){
@@ -147,7 +193,7 @@ int main(int argc,char **argv) {
             if(profiles) printf("SEEK 3 frames %zu\n",frames);
             printf("PASS player subsong %u line %u profile %s\n",i,line,names[p]);
         }
-        if(profiles){
+        if(profiles && !checkpoint){
             SautiDecoder changed={0};
             assert(sauti_rmt_prepare_next_profile(&d,&changed));
             sauti_legacy_decoder_close(&d);

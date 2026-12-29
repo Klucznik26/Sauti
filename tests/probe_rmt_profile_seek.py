@@ -19,6 +19,7 @@ def main():
     for key in ('corpus', 'full', 'original', 'probe', 'output'):
         parser.add_argument(key, type=Path)
     parser.add_argument('--jobs', type=int, default=10, choices=range(1, 17))
+    parser.add_argument('--checkpoint', action='store_true', help='test the 10-second cache in the default profile')
     args = parser.parse_args()
     manifest = Path(__file__).with_name('rmt_original_drivers.json')
     pins = {str(p): digest(p) for p in (args.full, args.original, args.probe, manifest, Path(__file__))}
@@ -54,17 +55,26 @@ def main():
             profiles.append('staggered-41')
         elif data[6:10] != b'RMT8':
             raise ValueError('unexpected layout: '+name)
+        if args.checkpoint:
+            profiles = ['default']
         expected = [f'PASS player subsong {i} line {line} profile {profile}'
                     for profile in profiles for i, line in enumerate(lines)]
         mode = '--mapped-profiles' if mapped else '--profiles'
         arguments = args_map if mapped else list(map(str, lines))
-        result = subprocess.run([args.probe.resolve(), mode, path, *arguments],
+        flags = ['--checkpoint'] if args.checkpoint else []
+        result = subprocess.run([args.probe.resolve(), *flags, mode, path, *arguments],
                                 text=True, capture_output=True, timeout=300)
         output = result.stdout.splitlines()
         frames = [int(m[1]) for row in output[::2] if (m := re.fullmatch(r'SEEK 3 frames (\d+)', row))]
+        limit = 24576
+        if args.checkpoint:
+            limit = 480257
+            frames = [int(m[2]) for row in output[::2]
+                      if (m := re.fullmatch(r'CHECKPOINT (hit|short) frames (\d+)', row))
+                      and (m[1] == 'hit') == (int(m[2]) > 480000)]
         ok = (bool(expected) and not result.returncode and output[1::2] == expected
               and len(output) == 2*len(expected) and len(frames) == len(expected)
-              and all(0 < n <= 24576 for n in frames))
+              and all(0 < n <= limit for n in frames))
         if not ok:
             print(name, result.returncode, result.stderr[-400:], flush=True)
         return dict(module=name, mapped=mapped, frames=frames, lines=lines, profiles=profiles, passed=ok,
@@ -83,7 +93,7 @@ def main():
     passed = sum(r['combinations'] for r in rows if r['passed'])
     failed = sum(not r['passed'] for r in rows)
     with args.output.open('x') as out:
-        json.dump(dict(inputs=pins, play_entries=totals['entries'], default_entries=count,
+        json.dump(dict(inputs=pins, checkpoint=args.checkpoint, play_entries=totals['entries'], default_entries=count,
                        passed_combinations=passed, failed_modules=failed, rows=rows), out, indent=2)
     print(len(full['modules']), 'modules', count, 'entries', passed, 'combinations', failed, 'failed modules')
     if failed:

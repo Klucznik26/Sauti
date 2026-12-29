@@ -110,3 +110,28 @@ Najkrótszy sprawdzony przebieg miał 9626 ramek. Osobna kompilacja
 z ASan, UBSan i kontrolą wycieków przeszła 63 kombinacje map oraz
 42 kombinacje dla pięciu plików z `tests/rmt_v1_reported_cases.json`.
 Sanitizery obejmują kod C. Status RMT pozostaje EXPERIMENTAL.
+
+### Pierwszy punkt kontrolny przy 48 kHz
+
+Do polecenia `probe_rmt_profile_seek.py` powyżej dodaj `--checkpoint`
+i podaj nową ścieżkę raportu. Ten tryb używa profilu domyślnego.
+Dla każdego wejścia sonda najpierw anuluje skok do ramki 1 przed
+rozpoczęciem odtwarzania. Czyta porcjami po 509 ramek do końca lub
+do 480 257 ramek, po czym wraca do zera. Jeżeli po 10 s pozostał
+materiał, skacze dokładnie do ramki 480 000 z funkcją anulującą każdą
+próbę ponownej syntezy. Odczyt musi się udać bez wywołania tej funkcji,
+a próbki muszą być bitowo zgodne z sekwencyjnymi. Drugi skok sprawdza
+zwykłą ścieżkę seek dla ostatnich 257 ramek okna. Dla krótszych utworów
+sprawdzamy również EOF przed i po przewinięciu.
+
+| Przebieg 29.12.2026 | Wejścia | Trafienia w punkt 10 s | Koniec do 10 s | Ramki sekwencyjne |
+|---|---:|---:|---:|---:|
+| Domyślna lista | 1977 | 1726 | 251 | 882 569 729 |
+| Jawne mapy SAP | 16 | 11 | 5 | 6 640 205 |
+
+Wszystkie odczyty były zgodne. Pozycje map częściowo powtarzają listę
+domyślną. Osobna próba z ASan, UBSan i LSan przeszła dla 16 wejść map
+i 11 wejść z pięciu plików regresyjnych. W kontrolnej kopii strumienia
+wyłączenie zapisu punktów kontrolnych spowodowało oczekiwaną odmowę
+skoku do ramki 480 000 w Flatfish. Próba nie obejmuje rotacji bufora
+po zapełnieniu 16 miejsc ani pełnego PCM po oknie pomiarowym.
