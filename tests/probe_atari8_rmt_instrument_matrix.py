@@ -13,7 +13,7 @@ from pathlib import Path
 import struct
 import subprocess
 
-from rmt_v1_instrument_fixture import COUNTS, SEEDS, fixtures
+from rmt_v1_instrument_fixture import COUNTS, SEEDS, control_fixtures, fixtures
 
 PINS = {'asap.c': '08a7227cfd8d35ae2d508bde26b193049f54519838630071c389761d5863ab72',
         'asap.h': '5fccbfba765bb309a7d090f2d77a868398fbee2efc120b27c6399ee0aa12116f'}
@@ -67,7 +67,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('asap', type=Path, help='directory containing pinned asap.c/asap.h')
     parser.add_argument('output', type=Path, help='new directory, retained on failure')
-    parser.add_argument('--matrix', choices=('all', *COUNTS), default='all')
+    parser.add_argument('--matrix', choices=('all', 'controls', *COUNTS), default='all')
     parser.add_argument('--native', type=Path, help='supplied register probe, e.g. actual negative-control build')
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[1]
@@ -132,7 +132,10 @@ def main():
     for kind in matrices:
         (out/kind).mkdir()
         count = 1024 if kind == 'wrap' else 256
-        for index, data, metadata in fixtures(kind):
+        if kind == 'controls':
+            count = 64
+        cases = control_fixtures() if kind == 'controls' else fixtures(kind)
+        for index, data, metadata in cases:
             directory = out/kind/f'{index:04d}'; directory.mkdir()
             module = directory/'test.rmt'; module.write_bytes(data)
             template, begin, end = profiles[metadata['stereo']]
@@ -161,7 +164,13 @@ def main():
             report['rows'].append(row)
             if not row['equal']:
                 failed.append(f'{kind}/{index:04d}')
-            save()
+            if kind != 'controls' or index % 64 == 63 or not row['equal']:
+                save()
+    if args.matrix == 'controls':
+        keys = {(r['control'], r['table_mode'], r['channels']) for r in report['rows']}
+        if len(report['rows']) != 2048 or keys != {(c, m, n) for c in range(256)
+                                                   for m in range(4) for n in (4, 8)}:
+            raise SystemExit('Incomplete control matrix')
     for path, digest in (report['native_source_pins'] or {}).items():
         if sha(repo/path) != digest:
             raise SystemExit('Source changed during matrix: '+path)

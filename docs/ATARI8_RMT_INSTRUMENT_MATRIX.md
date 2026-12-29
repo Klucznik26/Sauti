@@ -112,3 +112,49 @@ cc -std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
 ASAN_OPTIONS=detect_leaks=0 python3 tests/probe_atari8_rmt_instrument_matrix.py \
   "$RMT_ASAP_SOURCE_DIR" build/rmt-instruments-nasm --native build/rmt-registers-nasm
 ```
+
+## Wszystkie wartości bajtu sterującego v1 (2026-12-29)
+
+```sh
+ASAN_OPTIONS=detect_leaks=0 python3 tests/probe_atari8_rmt_instrument_matrix.py \
+  "$ASAP_DIR" build/rmt-accept-controls --matrix controls
+```
+
+Ten oddzielny przebieg obejmuje iloczyn 256 bajtów sterujących,
+czterech trybów tabeli i dwóch układów kanałów. Domyślne `--matrix all`
+zachowuje poprzednie trzy zestawy dla zgodności z sondą SDK.
+Generator `control_fixtures` gra jeden instrument na wszystkich głosach.
+Używa dwuelementowej tabeli +1, −1 oraz stałego bajtu sterującego w 16
+krokach obwiedni. Zmienia parametr, uwzględniając m.in. 0, granicę nut
+60/61, $7F, $80, $81 i $FC–$FF. Wzorzec stanowi wykonanie standardowego
+playera v1 przez przypięty ASAP, jak w pierwszej macierzy.
+
+Dekodowanie pola wykonuje `atari8_rmt_envelope_next` w `atari8_rmt.c`.
+Bity 4–6 wybierają polecenie w `atari8_rmt_voice_tick` w
+`atari8_rmt_voice.c`. Każdy wiersz tabeli obejmuje osiem zniekształceń,
+obie wartości bitu filtru i portamento, cztery tryby tabeli i mono/stereo.
+
+| Polecenie | Semantyka standardowego v1 | Przypadki zgodne z ASAP | Wiersze rejestrów |
+|---|---|---:|---:|
+| 0 | Dodanie parametru do nuty w bieżącym kroku | 256/256 | 16 384 |
+| 1 | Bezpośrednie ustawienie dzielnika częstotliwości | 256/256 | 16 384 |
+| 2 | Dodanie parametru do dzielnika w bieżącym kroku | 256/256 | 16 384 |
+| 3 | Trwała zmiana nuty o parametr | 256/256 | 16 384 |
+| 4 | Kumulowane przesunięcie częstotliwości | 256/256 | 16 384 |
+| 5 | Cel, szybkość i krok portamento | 256/256 | 16 384 |
+| 6 | Kumulowane przesunięcie filtru | 256/256 | 16 384 |
+| 7 | Zastąpienie nuty lub DAC dla $80 | 256/256 | 16 384 |
+
+Bity 6–7 pola `table_control` sterują kumulacją i wyborem przesunięcia
+nuty lub częstotliwości w `atari8_rmt_modulate` i `atari8_rmt_voice_tick`.
+O wyniku decydują wartości rejestrów po uwzględnieniu konfliktów głosów
+w `atari8_rmt_player.c`. Ustawienie bitu filtru nie gwarantuje aktywnego
+filtru na każdym kanale. Podobnie sam bit portamento nie ustawia celu.
+
+Na każdy moduł przypadają 64 wiersze po 9 rejestrów na kość. Wynik to
+131 072 zgodne wiersze i 1 769 472 porównane wartości. Ponowienie
+wcześniejszych trzech macierzy dało 655 360 zgodnych wierszy. Sprawdzono
+SHA-256 wszystkich 1792 obrazów po rozszerzeniu generatora. Oba pomiary
+wykorzystały C z ASan i UBSan, bez LSan. Zakres obejmuje PAL i engine 1.
+Nie obejmuje wszystkich 256 wartości parametru, zmodyfikowanych playerów,
+SKCTL, próbek PCM ani czasów zapisu w obrębie PLAY.

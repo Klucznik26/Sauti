@@ -101,3 +101,26 @@ def fixtures(kind):
                 line[4+rng.randrange(4)] = 0
             data = finish(m, line)
         yield index, data, dict(metadata, stereo=stereo, channels=channels)
+
+
+def control_fixtures():
+    """Exercise each control byte in isolation on every voice of each chip."""
+    params = (0, 1, 0x11, 0x3c, 0x3d, 0x7f, 0x80, 0x81,
+              0xf0, 0xfc, 0xfd, 0xfe, 0xff, 0x20, 0x10, 0x02)
+    for index in range(2048):
+        stereo = bool(index & 1)
+        channels = 8 if stereo else 4
+        mode = (index >> 1) & 3
+        control = index >> 3
+        m, lo, hi = header(stereo, 1, 1, 1)
+        m[16:18] = struct.pack('<H', 0x4000+len(m))
+        # Two alternating signed offsets, one envelope step per parameter.
+        m.extend((13, 12, 14+3*(len(params)-1), 14, mode << 6, 0, 0, 0,
+                  0, 0, 0, 0, 1, 0xff))
+        for value in params:
+            m.extend((0xef, control, value))
+        address = 0x4000+len(m)
+        m[lo], m[hi] = address & 255, address >> 8
+        m.extend((0xc0 | 24, 3, 0x3e, 63))
+        yield index, finish(m, [0]*channels), dict(stereo=stereo, channels=channels,
+                                                  control=control, table_mode=mode)
