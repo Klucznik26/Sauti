@@ -35,3 +35,44 @@ przy 8 kHz, EOF, dokładny skok i przejście przez koniec pętli.
 Po poprawce wszystkie 16 kombinacji przeszło. Polecenie
 `ASAN_OPTIONS=detect_leaks=1 sh tests/run_atari8_lzss_tests.sh` zakończyło się
 kodem 0 (ASan, UBSan, LSan, custom z NASM, bez opcjonalnych wzorców).
+
+## Zewnętrzny kompresor i dane syntetyczne
+
+Lokalny program dmsc/lzss-sap ma SHA-256
+`df9331167e186c04bc8718e6e5edeea3db1b783434580eb7c033121d56afb002`.
+Dane oczekiwane powstają przed kompresją. Rejestry AUDC są już w postaci
+kanonicznej, aby normalizacja w kompresorze nie zmieniała wzorca.
+Każdy wiersz ma dziewięć bajtów. Warianty current i legacy obejmują
+zwykłe zakończenie oraz `-e` z jawną liczbą wierszy.
+
+Dla presetów 8/12/16 strumieniowy i buforowany dekompresor odtworzyły
+bez różnic 300 strumieni (64 140 wierszy na dekompresor) i prawidłowy EOF.
+Każdy z pięciu wzorców trwał kolejno 1, 2, 9, 257 i 800 wierszy.
+Sonda adaptera strumieniowego przeszła 600 porównań z SAP-R
+(PAL i NTSC, 8 kHz, FASTPLAY 1, wejście po jednym bajcie, seek,
+próba skoku poza koniec, reset i EOF). Jednowierszowy przypadek przy
+tym tempie sprawdza również strumień bez pełnej ramki PCM.
+Skrypt usuwa poprzedni plik przed kompresją i wymaga potwierdzeń
+obu sond. Zastąpienie każdej kolejno przez `/usr/bin/true` wykrył
+jako brak wyniku.
+
+Dla custom obie implementacje (NASM i przenośna C) przeszły ten sam
+zestaw względem wzorca. Na implementację przypada 7328 porównań rejestrów
+i EOF (114 układów × 16 minimów × 2 wersje × 2 zakończenia oraz
+32 przypadki dodatkowe). Test adaptera objął minimum 1 we wszystkich
+układach i przypadki dodatkowe, łącznie 976 konfiguracji PAL/NTSC
+i 50 656 identycznych ramek PCM na implementację. Porównanie funkcji
+dopasowania objęło 119 537 664 kombinacje słowa i minimum na implementację.
+
+Powtórzenie z katalogu Sauti, gdzie `encoder` wskazuje lokalny kompresor.
+W sondach zewnętrznych włączono ASan i UBSan dla C, bez LSan.
+Kontrolę wycieków wykonano oddzielnie w regresji powyżej.
+
+```sh
+export ASAN_OPTIONS=detect_leaks=0
+out=build/lzss-accept
+ATARI8_LZSS_OUT="$out" ATARI8_LZSS_CUSTOM_OUT="$out/custom" sh tests/run_atari8_lzss_tests.sh
+python3 tests/probe_atari8_lzss16.py "$encoder" "$out/lzss16" --stream-test "$out/stream"
+python3 tests/probe_atari8_lzss_custom.py "$encoder" "$out/custom/native" --stream-test "$out/custom/host"
+PORTABLE=1 ATARI8_LZSS_CUSTOM_OUT="$out/portable" LZSS_SAP_ENCODER="$encoder" sh tests/run_atari8_lzss_custom_tests.sh
+```

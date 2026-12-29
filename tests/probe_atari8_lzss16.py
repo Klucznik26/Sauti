@@ -57,15 +57,21 @@ def main():
                         for exact in (False, True):
                             command_encoder = [encoder, flag, '-q'] + (['-x'] if legacy else []) + (['-e'] if exact else []) + [sap, packed]
                             command_decoder = [decoder, packed, raw, bits, 'legacy' if legacy else 'current'] + (['exact'] if exact else [])
+                            # A successful but silent encoder must not reuse the previous case.
+                            packed.unlink(missing_ok=True)
                             for command in (command_encoder, command_decoder):
                                 result = subprocess.run([str(x) for x in command], capture_output=True, text=True)
                                 if result.returncode:
                                     raise SystemExit(f'bits={bits} legacy={legacy} exact={exact} count={count} pattern={pattern}: {result.stderr}')
-                            if args.stream_test and count in (9, 257, 800) and pattern in (0, 1, 3, 4):
+                            if 'PASS: external LZSS register comparison' not in result.stdout.splitlines():
+                                raise SystemExit(f'Missing register evidence: {command_decoder}')
+                            if args.stream_test:
                                 command = [str(args.stream_test.resolve()), str(packed), str(raw), str(bits), 'legacy' if legacy else 'current']
                                 result = subprocess.run(command, capture_output=True, text=True)
                                 if result.returncode:
                                     raise SystemExit(f'PCM bits={bits} legacy={legacy} exact={exact} count={count} pattern={pattern}: {result.stderr}')
+                                if not result.stdout.startswith('PASS: external LZSS compressed stream PCM: PAL/NTSC,'):
+                                    raise SystemExit(f'Missing PCM evidence: {command}')
                                 pcm_cases += 2  # PAL and NTSC in the C probe.
                             cases += 1
     if args.stream_test:
