@@ -141,10 +141,12 @@ static void vuplayer_files(void)
         for(;;){int16_t f[2];Atari8SaprResult r=atari8_sapr_next(&ref,f);if(r==ATARI8_SAPR_EOF)break;CHECK(r==ATARI8_SAPR_OK&&total<65536);expected[0][total]=f[0];expected[1][total++]=f[1];differ|=f[0]!=f[1];}
         CHECK(differ||!stereo);
         const unsigned channels=stereo+1u;char fast[8];snprintf(fast,sizeof fast,"%u",(ntsc?262u:312u)/speed);
-        /* 0: nothing but the extension; 1: the same named .lz16; 2: the explicit codec. */
-        for(unsigned way=0;way<3;++way){
-            const maktabasauti_codec_t *c=way==0?&maktabasauti_lzss_desc:way==1?&maktabasauti_lz16_desc:&maktabasauti_lzss_stream_desc;
+        /* 0: nothing but the extension; 1: the same named .lz16; 2: explicit codec; 3: exact length with a POKEY count. */
+        for(unsigned way=0;way<4;++way){
+            const maktabasauti_codec_t *c=(way==0||way==3)?&maktabasauti_lzss_desc:way==1?&maktabasauti_lz16_desc:&maktabasauti_lzss_stream_desc;
             maktabasauti_option_t opts[8]={{"sample_rate","8000"}};unsigned count=1;
+            if(way==3){opts[count++]=(maktabasauti_option_t){"lzss.frames","50"};
+                opts[count++]=(maktabasauti_option_t){"lzss.pokeys",stereo?"2":"1"};}
             if(way==2){opts[count++]=(maktabasauti_option_t){"lzss.profile","lzss16"};opts[count++]=(maktabasauti_option_t){"lzss.version","vuplayer"};
                 if(!mark&&stereo)opts[count++]=(maktabasauti_option_t){"lzss.pokeys","2"};}
             if(!mark&&ntsc)opts[count++]=(maktabasauti_option_t){"lzss.clock","ntsc"};
@@ -154,7 +156,7 @@ static void vuplayer_files(void)
             if(way<2)CHECK(c->probe(c,packed,size,way?"a.lz16":"dir/A Song.LZSS")==80);
             CHECK(c->open(c,&h,NULL,&info,&state)==MAKTABASAUTI_OK&&info.channels==channels&&
                 info.channel_mask==(stereo?MAKTABASAUTI_LAYOUT_STEREO:MAKTABASAUTI_LAYOUT_MONO));
-            CHECK(info.total_frames==(way<2?total:MAKTABASAUTI_UNKNOWN_LENGTH));
+            CHECK(info.total_frames==(way!=2?total:MAKTABASAUTI_UNKNOWN_LENGTH));
             size_t got=0,n;maktabasauti_result_t r;
             while((r=c->read(state,actual+got*channels,37,&n))==MAKTABASAUTI_OK)got+=n;
             CHECK(r==MAKTABASAUTI_EOF&&got==total);

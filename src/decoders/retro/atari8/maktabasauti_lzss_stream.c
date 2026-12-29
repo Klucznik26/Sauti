@@ -156,6 +156,8 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
        !setting(h,"lzss.fastplay",32767,&c.scanlines)||(option(h,"lzss.fastplay")&&!c.scanlines)||
        !setting(h,"lzss.pokeys",2,&c.channels)||(option(h,"lzss.pokeys")&&(!c.channels||(version&&c.version!=VUPLAYER)))||
        !setting(h,"lzss.seek_limit_seconds",UINT32_MAX,&seek_seconds))return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    /* Only VUPlayer has a selectable chip count. Exact lengths and pipes skip measure(). */
+    if(c.channels){c.version=VUPLAYER;version=true;}
     c.seek_limit=(uint64_t)seek_seconds*c.rate;text=option(h,"loop");
     if(text){if(word(text,"on"))c.repeat=true;else if(!word(text,"off"))return MAKTABASAUTI_E_INVALID_ARGUMENT;}
     c.seekable=h->seek&&h->struct_size>=offsetof(maktabasauti_host_t,input_flags)+sizeof h->input_flags&&h->input_flags&&
