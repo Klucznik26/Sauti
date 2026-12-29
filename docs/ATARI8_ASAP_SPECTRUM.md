@@ -1997,3 +1997,80 @@ w sekcji SoftSynth powyżej.
 sh tests/build_atari8_sap_nested.sh "$ASAP_SRC" build/soft-wsync --group-refresh --instant-wsync
 build/soft-wsync build/sap-fuzz-corpus/Aquanaut.sap 0 3450 --strict-timing
 ```
+
+## Odbiór dekodera SAP w Sauti — 29.12.2026
+
+Weryfikacja obejmuje publiczny dekoder Sauti, CPU, POKEY, IRQ, FASTPLAY
+oraz przewijanie. Testy wykonano na lokalnych plikach i programach
+syntetycznych. Nie wymagają kopiowania nagrań do repozytorium.
+
+### Odtwarzanie i przewijanie przez SDK
+
+Sonda `tests/probe_maktabasauti_sap_service.c` z opcją `--prefix`
+porównuje odczyty SDK w blokach do 257 ramek z liniowym PCM natywnego
+dekodera przy jawnie wybranym modelu. Po otwarciu nadpisuje dane wejściowe,
+sprawdza tagi modelu i podutworu, długość, przesunięcia w obie strony i reset.
+Dla utworów dłuższych niż 100 ms skacze do ramki 11, następnie 257 ramek
+przed końcem badanego okna i do początku. Dla krótszych oraz równych 100 ms
+sprawdza całe TIME i EOF. Ograniczenie do 100 ms dotyczy wyłącznie sondy.
+Nieznana długość pozostaje nieznana w SDK.
+
+| Typ | Podutwory przy 48 kHz | Błędy | Domyślny model |
+| --- | ---: | ---: | --- |
+| B | 4907 | 0 | standard, poza Chromatics i Decision_in_the_Desert |
+| C | 2250 | 0 | standard |
+| D | 757 | 0 | 664 service-stack, 93 standard |
+| S | 7 | 0 | standard |
+
+Sprawdzono komplet 7921 unikalnych par plik/podutwór z 6009 lokalnych
+plików .sap, porównując również SHA-256 źródeł z listą wejść. Łącznie
+37 998 720 ramek PCM przed powtórkami. Trzy wpisy TIME 00:00 zwróciły
+EOF bez próbek. W zestawie nie było plików R. Test `test_atari8_sapr.c`
+sprawdził 24 konfiguracje syntetycznego źródła rejestrów, w tym mono,
+stereo, PAL i NTSC. Testy strumienia SAP B/C/D/S oraz R obejmowały
+również odtwarzanie z punktów kontrolnych.
+
+Przykłady wywołań sondy zbudowanej przez `tests/run_atari8_sap_tests.sh`
+
+```sh
+out=build/sap-regression
+root=build/sap-fuzz-corpus
+"$out/public-service-stream" "$root/Mental_Age_Demo.sap" 0 48000 --prefix --default-standard
+"$out/public-service-stream" "$root/Decision_in_the_Desert.sap" 0 48000 --prefix --default-restart
+"$out/public-service-stream" "$root/Garfield_Part_2.sap" 0 48000 --prefix --default --physical-stimer
+```
+
+### Niezależne kontrole i granice wyniku
+
+* Oba podutwory Mental_Age_Demo porównano z C012294 do TIME.
+  W 570 229 109 taktach nie stwierdzono różnic surowych wyjść, bramek
+  ani aktywnych głosów POKEY. Sprawdzono 23 056 wejść IRQ w podutworze 0.
+  Podutwór 1 nie wywołał IRQ. SDK i liniowe Sauti dały identyczne
+  15 432 960 ramek PCM przy 48 kHz.
+* Osobne pomiary IRQST i linii IRQ obejmowały początkowe 16 interwałów
+  7157 podutworów B/C i 32 interwały 764 podutworów D/S. Dla 23 pełnych
+  przebiegów z sekcji o wejściach IRQ sprawdzono 23 290 217 wejść bez
+  błędów. Testy CPU obejmowały m.in. 1044 przypadki próbkowania IRQ,
+  458 przypadków WSYNC i 48 programów z zagnieżdżonymi IRQ.
+* Wyniki porównań z ASAP po zmianie profilu odświeżania, WSYNC, IRQ
+  lub RANDOM odnoszą się do kopii diagnostycznej. Produkcyjny dekoder
+  zachowuje opisane powyżej reguły sprzętowe. Nie ustalono zgodności
+  amplitudy z analogowym wyjściem Atari. PCM Sauti różni się od ASAP
+  także w Mental_Age_Demo, m.in. przez fazę generatorów i filtrację.
+* Próba całego zbioru wykrywa problemy otwarcia, początku odtwarzania
+  i krótkich skoków. Nie obejmuje wszystkich późniejszych instrukcji
+  ani odsłuchu każdego nagrania. Dłuższe przebiegi opisano oddzielnie.
+
+### Pełne przebiegi krótkich utworów
+
+`tests/check_atari8_sap_short_time.py` z opcjami `--archive`, `--public`
+i `--asapconv` sprawdził 1064 wpisy TIME w zapisie minuty:sekundy
+do 10 sekund włącznie. Porównano 220 840 489 ramek PCM przy 44,1 kHz
+z liniowym Sauti do EOF. Dla D z PLAYER użyto domyślnego modelu SDK,
+w pozostałych przypadkach jawnego standard. Dla dodatnich TIME
+porównano długość z ASAP. Przeszło też 76 syntetycznych przypadków
+TIME, odtwarzania, przewijania i końca strumienia.
+
+```sh
+python3 tests/check_atari8_sap_short_time.py "$out/service-stream" "$out/public-service-stream" --archive "$root" --public --jobs 8 --asapconv "$ASAP_SRC/asapconv"
+```

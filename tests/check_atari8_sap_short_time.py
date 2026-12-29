@@ -148,6 +148,11 @@ def main():
                     or 'selection=default' not in text):
                 raise ValueError(f'unexpected default SAP B selection: {text}')
             count += 1
+            text = subprocess.check_output(
+                [args.sdk.resolve(), path, '0', '44100', '--prefix', mode], text=True)
+            if f'public {model} prefix=4410 seek/reset' not in text:
+                raise ValueError(f'unexpected bounded SAP B comparison: {text}')
+            count += 1
         if args.checkpoint:
             # At maximum FASTPLAY the fifth interval has 102062 unread
             # frames at 10 s. The drained fourth interval is the fallback.
