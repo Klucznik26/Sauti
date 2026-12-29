@@ -131,6 +131,34 @@ static size_t vuplayer_song(uint8_t *packed,uint8_t *sap,size_t *sap_size,unsign
     }
     *sap_size=header+(size_t)count*registers;return size;
 }
+static void vuplayer_rewind_layout(void)
+{
+    const maktabasauti_codec_t *codec=&maktabasauti_lzss_stream_desc;
+    maktabasauti_option_t opts[]={{"lzss.profile","lzss16"},{"lzss.version","vuplayer"}};
+    uint8_t packed[2][4096],sap[4096];
+    size_t bytes[2],sap_size;
+    for(unsigned i=0;i<2;++i)
+        bytes[i]=vuplayer_song(packed[i],sap,&sap_size,50,i!=0,false,1,true);
+    for(unsigned i=0;i<2;++i){
+        Input input={0};
+        input.base.options=opts;input.base.count=2;input.eof=input.seekable=true;input.chunk=5;
+        input.base.data=packed[i];input.base.size=input.available=bytes[i];
+        maktabasauti_host_t h=stream_host(&input);
+        maktabasauti_stream_info_t info;void *state=NULL;
+        CHECK(codec->open(codec,&h,NULL,&info,&state)==MAKTABASAUTI_OK && info.channels==i+1);
+        input.base.data=packed[1-i];input.base.size=input.available=bytes[1-i];
+        uint64_t at=999;
+        CHECK(codec->seek(state,1,MAKTABASAUTI_SEEK_EXACT,&at)==MAKTABASAUTI_E_CORRUPT_DATA && at==999);
+        CHECK(codec->reset(state)==MAKTABASAUTI_OK);
+        int16_t pcm[2]={0};size_t got=99;
+        CHECK(codec->read(state,pcm,1,&got)==MAKTABASAUTI_E_CORRUPT_DATA && !got);
+        input.base.data=packed[i];input.base.size=input.available=bytes[i];
+        CHECK(codec->reset(state)==MAKTABASAUTI_OK);
+        CHECK(codec->read(state,pcm,1,&got)==MAKTABASAUTI_OK && got==1);
+        codec->close(state);
+        CHECK(input.base.allocs==input.base.frees);
+    }
+}
 static void vuplayer_files(void)
 {
     static uint8_t packed[4096],sap[4096];static int16_t expected[2][65536],actual[131072];
@@ -323,5 +351,5 @@ int main(int argc,char **argv)
     if(argc==4){size_t size;uint8_t *packed=external_file(argv[1],&size);int16_t *room=malloc(sizeof *room*120000000u);CHECK(room);
         easy_match(packed,size,(unsigned)atoi(argv[2]),!strcmp(argv[3],"legacy"),"8000",room,room+60000000,60000000);free(room);free(packed);puts("PASS: plain LZSS file");return 0;}
     if(argc==5){external_pcm(argv[1],argv[2],(unsigned)atoi(argv[3]),!strcmp(argv[4],"legacy"));return 0;}
-    CHECK(argc==1);small_profiles();easy_files();vuplayer_files();incremental_and_failures();stream_public_host();puts("PASS: public streaming LZSS profiles/current/legacy, unknown nonseekable input, loop/seek/reset and bounded storage");return 0;
+    CHECK(argc==1);small_profiles();easy_files();vuplayer_rewind_layout();vuplayer_files();incremental_and_failures();stream_public_host();puts("PASS: public streaming LZSS profiles/current/legacy, unknown nonseekable input, loop/seek/reset and bounded storage");return 0;
 }

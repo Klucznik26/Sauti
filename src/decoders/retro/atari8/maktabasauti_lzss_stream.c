@@ -8,8 +8,8 @@ typedef enum {CURRENT,LEGACY,VUPLAYER} Version; /* Files differ in the header on
 typedef struct {Atari8LzssPull compressed;Atari8Sapr render;uint64_t position;bool started,finished;} Playback;
 typedef struct {
     const maktabasauti_host_t *host;maktabasauti_reader_t *reader;
-    unsigned bits,rate,scanlines,limit,expected,channels;uint64_t seek_limit;
-    Version version;bool clock,ntsc,repeat,seekable,stereo; /* clock: stated by the caller; channels 0: by the header */Playback play;
+    unsigned bits,rate,scanlines,limit,expected,channels,output_channels;uint64_t seek_limit;
+    Version version;bool clock,ntsc,repeat,seekable; /* clock: stated by the caller; channels 0: by the header */Playback play;
     maktabasauti_result_t terminal;const char *error;
 } Stream;
 static const char *option(const maktabasauti_host_t *h,const char *key)
@@ -51,6 +51,10 @@ static maktabasauti_result_t begin(const Stream *s,Playback *p)
     uint8_t values[ATARI8_LZSS_REGISTERS];maktabasauti_result_t r=registers(s,p,values);
     if(r!=MAKTABASAUTI_OK)return r;
     const Atari8Lzss16 *d=&p->compressed.decoder;bool ntsc=s->clock?s->ntsc:d->ntsc;
+    /* A rewind must reproduce the layout advertised by open, including
+     * when the host reopens a different backing source on seek. */
+    unsigned channels=d->registers==ATARI8_LZSS_REGISTERS?2u:1u;
+    if(s->output_channels && channels!=s->output_channels)return MAKTABASAUTI_E_CORRUPT_DATA;
     uint32_t cycles=s->scanlines?s->scanlines*114u:((ntsc?262u:312u)*114u+d->speed/2u)/d->speed;
     if(atari8_sapr_open_frames(&p->render,s->expected?s->expected:s->limit,cycles,ntsc,d->registers==ATARI8_LZSS_REGISTERS,s->rate)!=ATARI8_SAPR_OK)return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     if(atari8_sapr_queue_frame(&p->render,values,d->registers)!=ATARI8_SAPR_OK)return MAKTABASAUTI_E_CORRUPT_DATA;
@@ -171,7 +175,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     if(r!=MAKTABASAUTI_OK){h->free(h->user,s);return r==MAKTABASAUTI_EOF?MAKTABASAUTI_E_CORRUPT_DATA:r;}
     if(c.repeat&&c.expected&&!s->play.render.total_frames){h->free(h->user,s);return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;}
     memset(info,0,sizeof *info);info->struct_size=sizeof *info;info->sample_rate=s->rate;
-    s->stereo=s->play.compressed.decoder.registers==ATARI8_LZSS_REGISTERS;info->channels=s->stereo?2:1;
+    info->channels=s->output_channels=s->play.compressed.decoder.registers==ATARI8_LZSS_REGISTERS?2u:1u;
     info->channel_mask=info->channels==2?MAKTABASAUTI_LAYOUT_STEREO:MAKTABASAUTI_LAYOUT_MONO;info->native_format=MAKTABASAUTI_FORMAT_S16;info->bits_per_sample=16;
     info->total_frames=c.expected&&!c.repeat?s->play.render.total_frames:MAKTABASAUTI_UNKNOWN_LENGTH;
     info->flags=c.seekable?MAKTABASAUTI_STREAM_SEEKABLE:0;
@@ -185,7 +189,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL read_codec(void *state,void *out,
     if(!capacity)return MAKTABASAUTI_OK;
     if(s->terminal!=MAKTABASAUTI_OK)return s->terminal;
     /* open_codec has read the header, so the count of channels is known. */
-    unsigned restarts=0,channels=s->stereo?2:1;
+    unsigned restarts=0,channels=s->output_channels;
     while(*frames<capacity){maktabasauti_result_t r=next_pcm(s,&s->play,(int16_t *)out+*frames*channels);
         if(r==MAKTABASAUTI_OK){++*frames;continue;}
         if(r==MAKTABASAUTI_EOF&&s->repeat){

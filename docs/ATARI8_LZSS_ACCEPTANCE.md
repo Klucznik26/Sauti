@@ -76,3 +76,14 @@ python3 tests/probe_atari8_lzss16.py "$encoder" "$out/lzss16" --stream-test "$ou
 python3 tests/probe_atari8_lzss_custom.py "$encoder" "$out/custom/native" --stream-test "$out/custom/host"
 PORTABLE=1 ATARI8_LZSS_CUSTOM_OUT="$out/portable" LZSS_SAP_ENCODER="$encoder" sh tests/run_atari8_lzss_custom_tests.sh
 ```
+
+## Zgodność układu kanałów po przewinięciu
+
+Liczba kanałów zgłoszona przez adapter strumieniowy przy otwarciu obowiązuje
+również po powrocie na początek. Jeśli źródło VUPlayer po przewinięciu
+zwróci nagłówek o innym układzie, odrzucamy niespójny odczyt jako
+`MAKTABASAUTI_E_CORRUPT_DATA` przed wydaniem próbek w nowym układzie.
+Test `vuplayer_rewind_layout` obejmuje oba kierunki zmiany mono/stereo,
+nieudany seek bez zmiany zwróconej pozycji, pierwszy odczyt po resecie
+oraz wznowienie po przywróceniu źródła i ponownym resecie.
+Samodzielna regresja przeszła z ASan, UBSan i LSan po zmianie.
