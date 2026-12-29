@@ -42,6 +42,8 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
         Atari8RmtV2Field field;
         Atari8RmtResult r=atari8_rmt_v2_inspect(data,size,&inspected);
         size_t cursor=0;
+        enum { type_b=512u, init_address=1024u, player_address=2048u,
+               type_b_group=type_b|init_address|player_address };
         unsigned seen=0;
         if (r!=ATARI8_RMT_OK) return r;
         /* Unknown extensions are ignorable; known replay data is not. */
@@ -61,11 +63,11 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
             else if (field.key_size==4u && !memcmp(field.key,"NTSC",4u)) bit=64u;
             else if (field.key_size==6u && !memcmp(field.key,"STEREO",6u)) bit=128u;
             else if (field.key_size==8u && !memcmp(field.key,"FASTPLAY",8u)) bit=256u;
-            else if ((field.key_size==4u && (!memcmp(field.key,"TYPE",4u) ||
-                                             !memcmp(field.key,"INIT",4u))) ||
-                     (field.key_size==5u && (!memcmp(field.key,"MUSIC",5u) ||
-                                             !memcmp(field.key,"COVOX",5u))) ||
-                     (field.key_size==6u && !memcmp(field.key,"PLAYER",6u)))
+            else if (field.key_size==4u && !memcmp(field.key,"TYPE",4u)) bit=type_b;
+            else if (field.key_size==4u && !memcmp(field.key,"INIT",4u)) bit=init_address;
+            else if (field.key_size==6u && !memcmp(field.key,"PLAYER",6u)) bit=player_address;
+            else if (field.key_size==5u && (!memcmp(field.key,"MUSIC",5u) ||
+                                           !memcmp(field.key,"COVOX",5u)))
                 return ATARI8_RMT_UNSUPPORTED;
             else continue;
             /* Repeated descriptive fields do not affect replay. Preserve
@@ -76,6 +78,22 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
             if ((seen&bit) && bit==32u) continue;
             if (seen&bit) return ATARI8_RMT_BAD_FORMAT;
             seen|=bit;
+            /* The RMX1 example includes SAP type B addresses as text.
+             * With no PLR/TUN the music is a native RMT segment. Never
+             * dereference or execute either address. */
+            if (bit==type_b) {
+                if (field.value_size!=1u || field.value[0]!='B') return ATARI8_RMT_UNSUPPORTED;
+                continue;
+            }
+            if (bit==init_address || bit==player_address) {
+                if (field.value_size!=4u) return ATARI8_RMT_UNSUPPORTED;
+                for (size_t i=0;i<4u;++i) {
+                    uint8_t c=field.value[i];
+                    if (!(c>='0' && c<='9') && !(c>='A' && c<='F') && !(c>='a' && c<='f'))
+                        return ATARI8_RMT_UNSUPPORTED;
+                }
+                continue;
+            }
             if (bit==256u) {
                 unsigned value=0;
                 if (!field.value_size) return ATARI8_RMT_BAD_FORMAT;
@@ -131,6 +149,8 @@ Atari8RmtResult atari8_rmt_parse(const uint8_t *data, size_t size,
             else { x.date=field.value+1u; x.date_size=field.value_size-2u; }
         }
         if (r!=ATARI8_RMT_EOF) return r;
+        if ((seen&type_b_group) && (seen&type_b_group)!=type_b_group)
+            return ATARI8_RMT_UNSUPPORTED;
         if (x.metadata_default_song>=x.metadata_song_count) return ATARI8_RMT_BAD_FORMAT;
         *info=x;
         return ATARI8_RMT_OK;

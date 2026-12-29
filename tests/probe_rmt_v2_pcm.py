@@ -43,12 +43,16 @@ def with_fastplay(data, speed, rate):
     module[6+0x28] = 0x68
     for i, note in enumerate((42, 49, 56)):
         module[6+0x2b+4*i] = 0xc0+note
+    return add_fields(module, f'FASTPLAY {rate}'.encode('ascii')+b'\x9b')
+
+
+def add_fields(data, field):
+    module = bytearray(data)
     first, last = struct.unpack_from('<HH', module, 2)
     meta = last-first+7
     end, = struct.unpack_from('<H', module, meta+2)
     if module[-8:-6] != b'\0\x60' or module[-2:] != struct.pack('<H', end):
         raise ValueError('unexpected RMX1 layout')
-    field = f'FASTPLAY {rate}'.encode('ascii')+b'\x9b'
     module[-8:-8] = field
     for offset in (meta+2, -2):
         struct.pack_into('<H', module, offset, end+len(field))
@@ -97,6 +101,8 @@ def matrix(root, args, templates, speed, fastplay):
         v2, v1 = root/'mapped.rmt', root/'reference.rmt'
         data = with_fastplay((root/f'{mode}.rmt').read_bytes(), speed, fastplay)
         v2.write_bytes(data)
+        tagged = root/'type-b.rmt'
+        tagged.write_bytes(add_fields(data, b'TYPE B\x9bINIT 0F80\x9bPLAYER 247F\x9b'))
         delayed = root/'delayed.rmt'
         if fastplay:
             delayed.write_bytes(with_fastplay((root/f'{mode}.rmt').read_bytes(), speed, rate+1))
@@ -133,6 +139,12 @@ def matrix(root, args, templates, speed, fastplay):
                            ','.join(map(str, order)), str(index), timing, str(index),
                            *(f'{bounds}:{n}:0' for n in order)]
                 pcm = subprocess.check_output(command, text=True, timeout=30)
+                # The SAP-style text addresses are descriptive. Neither
+                # points at a player loaded by this native RMT fixture.
+                tagged_pcm = subprocess.check_output([command[0], tagged, *command[2:]],
+                                                     text=True, timeout=30)
+                if tagged_pcm != pcm:
+                    raise ValueError('RMX1 type B tags changed PCM comparison')
                 # Give both native paths the same wrong line. Their mutual
                 # agreement cannot suffice to pass the external PCM check.
                 wrong = list(order)
@@ -146,7 +158,7 @@ def matrix(root, args, templates, speed, fastplay):
                            index=index, lines=order, chips=chips, ntsc=ntsc,
                            forced_line=forced, shared=shared, driver_input_sha256=sha(reference),
                            speed=speed, fastplay=fastplay, frames=ms*48, events_sha256=sha(events),
-                           v2_sha256=sha(v2), v1_sha256=sha(v1),
+                           v2_sha256=sha(v2), type_b_sha256=sha(tagged), v1_sha256=sha(v1),
                            pcm=scores(pcm, chips, ms, row['writes']))
 
 

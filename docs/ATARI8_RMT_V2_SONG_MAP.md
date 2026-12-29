@@ -499,3 +499,41 @@ ASAN_OPTIONS=detect_leaks=1 bash tests/run_rmt_v2_pcm.sh build/rmt-v2-pcm
 Porównanie dotyczy semantyki muzycznej zgodnej z v1 na syntetycznych
 przykładach v2. Nie potwierdza interpretacji RMX1 przez niezależny
 odtwarzacz v2, autorskich linii wejścia, fizycznej fazy sprzętu, PLR ani TUN.
+
+## Pola typu B w RMX1 (2026-12-29)
+
+[Przykład w projekcie RMT 1.36](https://github.com/raster-atari-org/RASTER-Music-Tracker/blob/78f89a9cdbbc021417ecbe2ba11312612ec02c8a/doc/rmt_format.md)
+obejmuje `TYPE B`, `INIT 0F80` i `PLAYER 247F`. Ponowny odczyt
+gałęzi 1.36 przez GitHub potwierdził blob
+`a1016ed65b1963a9ef82291cea64c1b1abab3da3`. Poprzedni parser
+odrzucał moduł już przy pierwszym z tych pól. Test odtworzył odmowę
+przed zmianą.
+
+Sauti akceptuje ten zestaw w dowolnej kolejności w segmencie tekstowym.
+Każdy z trzech kluczy występuje raz. Oba adresy mają po cztery cyfry
+szesnastkowe, dopuszczalne są małe i wielkie litery. To zakres zgodności
+przyjęty na podstawie przykładu. Adresy pozostają w surowych metadanych.
+Dekoder korzysta z pierwszego segmentu RMT i nie wykonuje procedur
+INIT, PLAYER ani programu wyświetlającego. Nie zakłada, że niestandardowy
+program Atari odtworzyłby moduł tak samo.
+
+Niepełny zestaw, inny typ, powtórzenie pola, nieprawidłowy adres,
+MUSIC i COVOX nadal powodują odmowę. Inspekcja PLR i TUN poprzedza
+interpretację tekstu. Żaden z tych dwóch segmentów nie jest ignorowany
+przy odtwarzaniu. W opisie 1.36 nadal brakuje binarnej specyfikacji
+relokacji PLR i tablic TUN.
+
+- `tests/test_rmt_player_v2_map.c` sprawdza poprawne i odrzucone nagłówki,
+  mapę, przewijanie i pełny odczyt adaptera dla obu liczb kanałów i zegarów.
+- `tests/run_atari8_rmt_v2_tests.sh` sprawdził w C i NASM po 144 konfiguracje
+  SDK, w tym 72 z nowymi polami. PCM dla 578 160 ramek na ścieżkę był
+  identyczny z odpowiednikiem v1. W zestawie z ASan, UBSan i LSan przeszły
+  również testy zasobów i odmowy alokacji. Osobna próba ASAP objęła 3072
+  zgodne wiersze z 12 wejść kontrolnych równoważnego v1.
+- `tests/run_rmt_v2_pcm.sh` sprawdził także drugi odczyt każdego z 240
+  okien z kompletem pól typu B. Wyniki porównania z C012294 były takie
+  same z polami i bez nich. Na wariant przypadło 1 386 240 ramek przy
+  48 kHz, maksymalny błąd 1 S16 i maksymalny RMS kanału 0,379664 po
+  zaokrągleniu w górę. Sprawdzono 53 784 zapisy dla bazowych okien.
+  Raporty C i NASM są identyczne. ASAP wykonuje odpowiednik v1,
+  interpretację metadanych v2 sprawdzają własne oczekiwania testu.

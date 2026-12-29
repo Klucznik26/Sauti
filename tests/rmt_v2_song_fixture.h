@@ -45,6 +45,21 @@ static inline size_t rmt_v2_song_fixture(uint8_t *out,unsigned channels,
     }
     return size;
 }
+/* Insert additional RMX1 fields before SONGS and relocate the display
+ * routine and RUNAD together. The fixture buffer holds 512 bytes. */
+static inline size_t rmt_v2_tagged_fixture(uint8_t *out,unsigned channels,int ntsc,const char *tags)
+{
+    size_t n=rmt_v2_song_fixture(out,channels,1,ntsc),extra=strlen(tags);
+    if(!n || extra>512-n)return 0;
+    size_t header=6u+0x37u+6u*channels,at=header+9u;
+    unsigned display=out[n-2]+256u*out[n-1]+(unsigned)extra;
+    memmove(out+at+extra,out+at,n-at);
+    memcpy(out+at,tags,extra);
+    rmt_v2_word(out+header+2,display);
+    rmt_v2_word(out+n+extra-2,display);
+    return n+extra;
+}
+#define RMT_V2_TYPE_B_TAGS "TYPE B\x9b" "INIT 0F80\x9b" "PLAYER 247F\x9b"
 /* The first track flows into the second loop. Structural discovery
  * finds fewer independent entries than the three declared by RMX1. */
 static inline size_t rmt_v2_needs_map_fixture(uint8_t *out,unsigned channels,int ntsc)

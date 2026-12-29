@@ -3,10 +3,11 @@
 #include "../src/decoders/retro/atari8/atari8_rmt_stream.h"
 #include <assert.h>
 
-static void check(unsigned channels,int ntsc)
+static void check(unsigned channels,int ntsc,int tagged)
 {
     uint8_t bytes[512],v1[512];
-    size_t size=rmt_v2_song_fixture(bytes,channels,1,ntsc);
+    size_t size=tagged?rmt_v2_tagged_fixture(bytes,channels,ntsc,RMT_V2_TYPE_B_TAGS):
+                       rmt_v2_song_fixture(bytes,channels,1,ntsc);
     size_t n=rmt_v2_song_fixture(v1,channels,0,0);
     const SautiDecoderOps *ops[]={&sauti_decoder_rmt_ops};
     SautiDecoder d,mapped,next;
@@ -264,8 +265,37 @@ static void maximum_map(void)
     assert(!sauti_rmt_open_map_text(bytes,size,text,&d));
 }
 
+static void type_b_metadata(void)
+{
+    static const char *const invalid[]={
+        "TYPE B\x9b", "INIT 0F80\x9b" "PLAYER 247F\x9b",
+        "TYPE C\x9b" "INIT 0F80\x9b" "PLAYER 247F\x9b",
+        "TYPE B\x9b" "INIT 0F8G\x9b" "PLAYER 247F\x9b",
+        "TYPE B\x9b" "INIT 0F80\x9b" "PLAYER 1247F\x9b",
+        RMT_V2_TYPE_B_TAGS "INIT 0000\x9b", RMT_V2_TYPE_B_TAGS "PLAYER 247F\x9b",
+        RMT_V2_TYPE_B_TAGS "TYPE B\x9b", RMT_V2_TYPE_B_TAGS "COVOX D600\x9b",
+        RMT_V2_TYPE_B_TAGS "MUSIC 4000\x9b"
+    };
+    uint8_t bytes[512];
+    Atari8RmtInfo info;
+    for(size_t i=0;i<sizeof invalid/sizeof *invalid;i++){
+        size_t n=rmt_v2_tagged_fixture(bytes,4,0,invalid[i]);
+        assert(n && atari8_rmt_parse(bytes,n,&info)!=ATARI8_RMT_OK);
+    }
+    size_t n=rmt_v2_tagged_fixture(bytes,4,0,"PLAYER 247f\x9b" "TYPE B\x9b" "INIT 0f80\x9b");
+    assert(n && atari8_rmt_parse(bytes,n,&info)==ATARI8_RMT_OK);
+    assert(info.metadata_song_count==3 && info.metadata_default_song==2);
+    rmt_v2_word(bytes+n,0xe000);
+    rmt_v2_word(bytes+n+2,0xe004);
+    memcpy(bytes+n+4,"PLR1!",5);
+    assert(atari8_rmt_parse(bytes,n+9,&info)==ATARI8_RMT_UNSUPPORTED);
+    memcpy(bytes+n+4,"TUN1!",5);
+    assert(atari8_rmt_parse(bytes,n+9,&info)==ATARI8_RMT_UNSUPPORTED);
+}
+
 int main(void)
 {
+    type_b_metadata();
     maximum_map();
     skctl_profile();
     all_driver_options();
@@ -275,6 +305,6 @@ int main(void)
         driver_map(ch,1,1);
     }
     puts("PASS RMT driver map tuning, timing, rollback, selection and seek");
-    for (unsigned i=0;i<4;i++) check(i&1?8:4,i>>1);
+    for (unsigned i=0;i<4;i++) for(int tagged=0;tagged<2;tagged++) check(i&1?8:4,i>>1,tagged);
     puts("PASS RMT v2 player maps, full PCM, seek, profiles and TIME");
 }

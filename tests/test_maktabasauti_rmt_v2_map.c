@@ -43,11 +43,13 @@ int main(void)
     CHECK(maktabasauti_registry_create(NULL,&registry)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_registry_add(registry,&maktabasauti_rmt_desc)==MAKTABASAUTI_OK);
     unsigned cases=0;uint64_t total_frames=0;
+    for(unsigned tagged=0;tagged<2;++tagged)
     for(unsigned stereo=0;stereo<2;++stereo)for(unsigned ntsc=0;ntsc<2;++ntsc)
     for(unsigned ri=0;ri<3;++ri)for(unsigned map=0;map<2;++map){
         uint8_t v1[512],v2[512];unsigned channels=stereo?2:1;
         size_t n1=rmt_v2_song_fixture(v1,stereo?8:4,0,0);
-        size_t n2=rmt_v2_song_fixture(v2,stereo?8:4,1,(int)ntsc);CHECK(n1&&n2);
+        size_t n2=tagged?rmt_v2_tagged_fixture(v2,stereo?8:4,(int)ntsc,RMT_V2_TYPE_B_TAGS):
+                         rmt_v2_song_fixture(v2,stereo?8:4,1,(int)ntsc);CHECK(n1&&n2);
         int16_t prefixes[3][256];
         for(unsigned song=0;song<3;++song){
             char rate[16],duration[16],line[16],selection[16];
