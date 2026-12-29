@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Separate ASAP timer dispatch from guest IRQST reads in the SAP D probe."""
+import re
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from check_atari8_sap_short_time import segment
+
+
+def measure(probe, path, *options):
+    output = subprocess.check_output([probe, path, '0', '16', *options], text=True)
+    stats = dict(re.findall(r'(\w+)=([\w/]+)', output))
+    assert stats['entries'] == '2540/2540', output
+    assert stats['audio_pairs'] == '2557'
+    assert stats['irq_unpaired'] == stats['audio_unpaired'] == '0'
+    assert stats['status_reads'] == stats['status_diff'] == '16'
+    return stats
+
+
+def main(probe):
+    # PLAYER copies IRQST to AUDC2. IRQ increments a counter and sends it
+    # to AUDC4, then rearms timer 1. This exposes both independent effects.
+    with tempfile.TemporaryDirectory() as work:
+        path = Path(work) / 'irq.sap'
+        path.write_bytes(b'SAP\r\nTYPE D\r\nINIT 2000\r\nPLAYER 2100\r\n\xff\xff'
+                         + segment(0x2000, bytes.fromhex('78 a9 07 8d 00 d2 8d 09 d2 a9 01 8d 0e d2 58 4c 0f 20'))
+                         + segment(0x2100, bytes.fromhex('ad 0e d2 8d 03 d2 60'))
+                         + segment(0x2200, bytes.fromhex('48 a9 00 8d 0e d2 e6 80 a5 80 8d 07 d2 '
+                                                        'a9 01 8d 0e d2 68 40'))
+                         + segment(0xfffe, b'\x00\x22'))
+        base = measure(probe, path)
+        irq = measure(probe, path, '--mirror-irq')
+        status = measure(probe, path, '--mirror-status')
+        both = measure(probe, path, '--mirror-irq', '--mirror-status', '--strict-timing')
+        negative = subprocess.run([probe, path, '0', '16', '--mirror-irq', '--strict-timing'],
+                                  stdout=subprocess.PIPE, text=True)
+        assert negative.returncode == 1 and 'audio_value_diff=16 ' in negative.stdout
+        assert base['first'] == status['first'] == '303/306'
+        assert irq['first'] == both['first'] == '303/303'
+        assert int(base['irq_time_diff']) == int(status['irq_time_diff']) > 0
+        assert irq['irq_time_diff'] == both['irq_time_diff'] == '0'
+        assert irq['audio_time_diff'] == both['audio_time_diff'] == '0'
+        assert irq['audio_value_diff'] == '16'
+        assert both['audio_value_diff'] == both['service_diff'] == '0'
+    print('PASS: independent SAP D IRQ dispatch, IRQST reads and timed audio writes')
+
+
+if __name__ == '__main__':
+    main(Path(sys.argv[1]).resolve(strict=True))

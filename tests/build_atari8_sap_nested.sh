@@ -16,6 +16,8 @@ if hashlib.sha256(src).hexdigest() != '08a7227cfd8d35ae2d508bde26b193049f5451983
     raise SystemExit('unreviewed ASAP generated source')
 s = src.decode()
 for marker, action in [
+    ('\tif ((self->vdi & 0x4) == 0 && ASAP_IsIrq(self->asap)) {',
+     'if ((self->vdi & 4)==0 && ASAP_IsIrq(self->asap)) record_irq(&reference,origin+self->cycle);'),
     ('\tCpu6502_PushPc(&self->cpu);\n\tself->cpu.memory[0xd200] = 0x8;',
      'enter(&reference,self->cpu.pc,self->cpu.s);'),
     ('\t\tint data = self->memory[self->pc++];',
@@ -52,7 +54,8 @@ if '--group-refresh' in options:
         raise SystemExit('unexpected native refresh site')
     machine = machine.replace(gate, 'break;')
     machine = machine.replace(entry, '''    static uint64_t next_line;
-    if (m->master_cycles >= next_line) {
+    extern bool probe_immediate_irq;
+    if (!probe_immediate_irq && m->master_cycles >= next_line) {
         if (m->master_cycles-next_line < 50) {
             for (unsigned j=0;j<9;++j) tick(m);
             m->refresh_stalls+=9;
@@ -67,6 +70,30 @@ if '--instant-wsync' in options:
     phase = 104 if '--wsync104' in options else 106
     machine = machine[:start] + f'''            while (m->master_cycles%114u!={phase}u) tick(m);
 ''' + machine[end:]
+# ASAP checks the previous IRQST latch inside PLP, RTI and CLI, before
+# the next scanline event. Preserve real seven-cycle native IRQ entry.
+marker = '    unsigned cycles = atari8_cpu_step(&m->cpu);'
+if machine.count(marker) != 1:
+    raise SystemExit('unexpected CPU step site')
+machine = machine.replace(marker, '''    extern bool probe_immediate_irq;
+    extern bool probe_check_irq(uint8_t opcode);
+    bool interrupted=m->cpu.irq_accepted || m->cpu.nmi_pending;
+''' + marker + '''
+    extern bool mirror_irq;
+    if (mirror_irq && interrupted && !probe_immediate_irq && cycles) {
+        /* ASAP_HandleEvent dispatches the IRQ and fetches the first
+         * handler instruction in the same interpreter iteration. */
+        probe_immediate_irq=true;
+        Atari8MachineResult result=atari8_machine_step(m);
+        probe_immediate_irq=false;
+        return result;
+    }
+    if (!interrupted && cycles && !(m->cpu.p&ATARI8_CPU_I) && probe_check_irq(t->opcode)) {
+        probe_immediate_irq=true;
+        Atari8MachineResult result=atari8_machine_step(m);
+        probe_immediate_irq=false;
+        return result;
+    }''')
 cpu = Path(sys.argv[3]).with_name('atari8_cpu.c').read_text()
 if '--single-wsync' in options:
     if '--instant-wsync' not in options:
@@ -80,6 +107,12 @@ if '--single-wsync' in options:
     s = '#define DIAGNOSTIC_SINGLE_WSYNC 1\n' + s
 if '--asap-vcount' in options:
     s = '#define DIAGNOSTIC_ASAP_VCOUNT 1\n' + s
+# Native end-of-instruction polls must not trigger an extra machine
+# step before injection when the mirror controls IRQ delivery.
+marker = 'c->irq_accepted=(c->irq_history&poll)!=0;'
+if cpu.count(marker)!=1:
+    raise SystemExit('unexpected IRQ poll site')
+cpu = cpu.replace(marker, 'extern bool mirror_irq; if (mirror_irq) c->irq_accepted=false; else ' + marker)
 Path(sys.argv[4]).with_name('cpu.c').write_text(cpu)
 Path(sys.argv[4]).write_text(machine)
 Path(sys.argv[2]).write_text(s)

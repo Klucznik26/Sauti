@@ -1746,3 +1746,42 @@ python3 tests/check_atari8_sap_video_profiles.py build/d-base build/d-single bui
 build/d-vc build/sap-fuzz-corpus/Blood_Fighter_1.sap 0 9078
 build/d-both build/sap-fuzz-corpus/Deep.sap 0 770
 ```
+
+### SAP D — osobna kontrola IRQ i IRQST z ASAP
+
+Sonda sap-nested uruchamia drugą parę POKEY z lokalnego źródła ASAP.
+Zasilają ją wyłącznie zapisy z magistrali Sauti. Sonda inicjuje kanały
+tak jak ASAP_RestartSong, łącznie z wyciszeniem i odblokowaniem zegarów.
+Opcja `--mirror-irq` używa timerów tej pary do podejmowania decyzji IRQ
+w kopii maszyny Sauti. Odtwarza też kontrolę po CLI, PLP i RTI oraz
+pobranie pierwszej instrukcji procedury w iteracji obsługującej zdarzenie.
+Opcja `--mirror-status` niezależnie podmienia odczyty IRQST przez gościa.
+Referencyjny CPU nie dostarcza drugiej maszynie adresów, rejestrów ani
+czasów przyjęcia przerwań.
+
+W oknie 64 klatek, po wyrównaniu reguł wideo z poprzedniej sekcji,
+samo przełączenie decyzji IRQ usunęło różnice stanów audio w Bilinski,
+Cool_Emotion_Intro, Das_Omen, Digital_Trash, Impossible_But_Real_End
+i Nexuss. Dla Saturday_Demo wystarczyły odczyty IRQST. W tym utworze
+CPU nie przyjął IRQ. Ósmy przypadek, Crumbles_Crisis, zależał od TRIG0.
+
+Z obiema opcjami i `--pressed` porównano 664 podutwory przez 64 klatki.
+Wszystkie 140 459 wejść IRQ miały zgodne czasy. Dla 5 351 551 zapisów
+AUDF, AUDC i AUDCTL zgadzały się układ, adres rejestru, wartość i takt
+zakończenia zapisu. Sonda paruje zdarzenia w kolejności w ramach każdej
+klatki. Dla siedmiu utworów zależnych od IRQ lub IRQST ponowiono pomiar
+do pełnej klatki obejmującej TIME. Uzyskano zgodność 9 224 337 wejść
+i 14 489 642 zapisów. Tryb `--strict-timing` odrzuca brakujące zdarzenia,
+różnice wartości lub taktów, a także różnice stanów na granicach okresów.
+
+To izoluje wpływ modeli ASAP. Nie potwierdza sprzętowej zgodności
+podmienionych wejść ani zgodności PCM. Liczniki status_diff i timer_diff
+nadal pokazują różnice odczytów przed podmianą i nie są warunkiem
+powodzenia tego eksperymentu. Produkcyjny dekoder zachowuje własne
+timery, aktywne niskim poziomem SEROC oraz próbkowanie IRQ procesora.
+
+```sh
+sh tests/build_atari8_sap_nested.sh "$ASAP_SRC" build/d-irq --group-refresh --instant-wsync --single-wsync --asap-vcount
+python3 tests/check_atari8_sap_irq_profiles.py build/d-irq
+build/d-irq build/sap-fuzz-corpus/Bilinski.sap 0 64 --mirror-irq --mirror-status --pressed --strict-timing
+```
