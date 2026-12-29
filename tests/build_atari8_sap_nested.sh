@@ -1,5 +1,5 @@
 #!/bin/sh
-# Usage: sh tests/build_atari8_sap_nested.sh /path/to/asap build/sap-nested [--wsync104] [--group-refresh] [--instant-wsync]
+# Usage: sh tests/build_atari8_sap_nested.sh /path/to/asap build/sap-nested [--wsync104] [--group-refresh] [--instant-wsync] [--single-wsync] [--asap-vcount]
 set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
@@ -35,7 +35,7 @@ if s.count(marker) != 1:
 s = s.replace(marker, 'wsync += (x <= 106 ? 106 : 220) - x; ++wsync_count; ' + marker)
 # Diagnostic only. Both counters must use the same release phase.
 options = sys.argv[5:]
-if set(options) - {'--wsync104', '--group-refresh', '--instant-wsync'}:
+if set(options) - {'--wsync104', '--group-refresh', '--instant-wsync', '--single-wsync', '--asap-vcount'}:
     raise SystemExit('unknown timing option')
 if '--wsync104' in options:
     expr = 'x <= 106 ? 106 : 220'
@@ -67,10 +67,24 @@ if '--instant-wsync' in options:
     phase = 104 if '--wsync104' in options else 106
     machine = machine[:start] + f'''            while (m->master_cycles%114u!={phase}u) tick(m);
 ''' + machine[end:]
+cpu = Path(sys.argv[3]).with_name('atari8_cpu.c').read_text()
+if '--single-wsync' in options:
+    if '--instant-wsync' not in options:
+        raise SystemExit('--single-wsync requires --instant-wsync')
+    # ASAP only dispatches the old-value write to POKEY. Preserve the
+    # bus cycle but avoid the first WSYNC strobe in this diagnostic copy.
+    marker = '    wr(c, a, old);'
+    if cpu.count(marker) != 1:
+        raise SystemExit('unexpected CPU RMW site')
+    cpu = cpu.replace(marker, '    if ((a&0xff0f)==0xd40a) (void)rd(c,a); else wr(c,a,old);')
+    s = '#define DIAGNOSTIC_SINGLE_WSYNC 1\n' + s
+if '--asap-vcount' in options:
+    s = '#define DIAGNOSTIC_ASAP_VCOUNT 1\n' + s
+Path(sys.argv[4]).with_name('cpu.c').write_text(cpu)
 Path(sys.argv[4]).write_text(machine)
 Path(sys.argv[2]).write_text(s)
 PY
 "${CC:-cc}" -std=c99 -O2 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function \
     -D_POSIX_C_SOURCE=200809L -I"$tmp" -I"$src" -I"$core" -Wl,--wrap=atari8_machine_sap_service \
-    tests/probe_atari8_sap_nested.c "$core"/atari8_cpu.c "$tmp/machine.c" \
+    tests/probe_atari8_sap_nested.c "$tmp/cpu.c" "$tmp/machine.c" \
     "$core"/atari8_core.c "$core"/atari8_pokey.c "$core"/atari8_pcm.c "$core"/atari8_sapb.c -lm -o "$out"

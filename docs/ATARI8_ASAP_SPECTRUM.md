@@ -1702,3 +1702,47 @@ build/sap-nested-instant build/sap-fuzz-corpus/Crumbles_Crisis.sap 0 4687
 build/sap-nested-instant build/sap-fuzz-corpus/Crumbles_Crisis.sap 0 4687 --pressed
 build/sap-nested build/sap-fuzz-corpus/Altenglischer_Tanz.sap 0 64
 ```
+
+### SAP D — odczyt VCOUNT i dwa zapisy WSYNC przy DEC
+
+W sondzie sap-nested dodano dwa niezależne przełączniki diagnostyczne.
+Opcja `--asap-vcount` oblicza VCOUNT jak ASAP_PeekHardware z czasu
+zakończenia odczytu względem początku klatki. Opcja `--single-wsync`
+wymaga `--instant-wsync`. Zastępuje pierwszy zapis instrukcji
+odczyt–modyfikacja–zapis pod WSYNC odczytem, zachowując czas cyklu CPU.
+ASAP w Cpu6502_PeekReadModifyWrite wysyła zapis starej wartości tylko
+do POKEY. Przy natychmiastowym WSYNC każda dodatkowa próba zapisu może
+kosztować całą linię. Natywny model RDY przepuszcza oba zapisy przed
+zatrzymaniem odczytu. Zmiany dotyczą tylko tymczasowych kopii do testu.
+
+Punktem wyjścia było 46 podutworów z różnicami po włączeniu grupowania
+odświeżania i natychmiastowego WSYNC. Dla pierwszych 64 klatek zgodność
+stanów AUDF, AUDC i AUDCTL po każdym wywołaniu uzyskano w 23 przypadkach
+po zmianie samego VCOUNT, w 15 innych po zmianie obsługi WSYNC przy RMW.
+Po włączeniu obu opcji powtórzono wszystkie 664 podutwory. Nie pojawiły
+się nowe rozbieżności. Pozostały 124 różnice na 51 136 okresów w ośmiu
+podutworach (Bilinski, Cool_Emotion_Intro, Crumbles_Crisis, Das_Omen,
+Digital_Trash, Impossible_But_Real_End, Nexuss, Saturday_Demo).
+Dla Crumbles_Crisis wcześniej potwierdzono wpływ TRIG0. Wynik dotyczy
+porównania diagnostycznego, produkcyjne reguły ANTIC pozostały bez zmian.
+
+Pełny Blood_Fighter_1 (9078 klatek, opcja VCOUNT) dał 864 680 par
+zapisów AUDC4 o zgodnej wartości i czasie. Deep (770 klatek, obie opcje)
+dał 50 285 takich par. Niezależnie natywny service-stream przy 48 kHz
+potwierdził zgodność liniowego i buforowanego PCM do TIME w 8 738 880
+i 741 120 ramkach oraz 18 i 1 skokach wstecz. Nie porównano fal z ASAP.
+
+```sh
+for variant in base single vc both; do
+  case "$variant" in
+    base) set -- ;;
+    single) set -- --single-wsync ;;
+    vc) set -- --asap-vcount ;;
+    both) set -- --single-wsync --asap-vcount ;;
+  esac
+  sh tests/build_atari8_sap_nested.sh "$ASAP_SRC" "build/d-$variant" --instant-wsync --group-refresh "$@"
+done
+python3 tests/check_atari8_sap_video_profiles.py build/d-base build/d-single build/d-vc build/d-both
+build/d-vc build/sap-fuzz-corpus/Blood_Fighter_1.sap 0 9078
+build/d-both build/sap-fuzz-corpus/Deep.sap 0 770
+```

@@ -95,6 +95,8 @@ static void audio_write(Trace *t, unsigned chip, unsigned addr, unsigned value,
     if ((addr&15)<9) t->audio[9*chip+(addr&15)]=(uint8_t)value;
 }
 
+#include "observed_asap.c"
+
 /* Counterfactual input profile only. Keep the actual CPU bus cycle,
  * then report a pressed trigger in place of the normal released state. */
 static bool pressed;
@@ -103,6 +105,13 @@ static Atari8CpuRead bus_read;
 static uint8_t native_read(void *context,uint16_t addr)
 {
     uint8_t value=bus_read(context,addr);
+#ifdef DIAGNOSTIC_ASAP_VCOUNT
+    if ((addr&0xff0f)==0xd40b) {
+        Atari8Machine *m=context;
+        uint64_t cycle=m->master_cycles-origin;
+        return cycle>114u*(m->ntsc?262u:312u)?0:(uint8_t)(cycle/228u);
+    }
+#endif
     if ((addr&0xff1c)==0xd010) {
         ++trigger_reads[addr&3];
         if (pressed) return 0;
@@ -110,7 +119,6 @@ static uint8_t native_read(void *context,uint16_t addr)
     return value;
 }
 
-#include "observed_asap.c"
 
 bool __real_atari8_machine_sap_service(Atari8Machine *,uint16_t);
 bool __wrap_atari8_machine_sap_service(Atari8Machine *m,uint16_t addr)
@@ -157,6 +165,12 @@ int main(int argc,char **argv)
     puts("wsync=instant");
 #else
     puts("wsync=RDY");
+#endif
+#ifdef DIAGNOSTIC_SINGLE_WSYNC
+    puts("rmw_wsync=single");
+#endif
+#ifdef DIAGNOSTIC_ASAP_VCOUNT
+    puts("vcount=ASAP");
 #endif
     char *end;
     long song=strtol(argv[2],&end,10);
