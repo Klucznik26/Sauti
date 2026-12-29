@@ -427,3 +427,25 @@ Opcjonalny nowy katalog `--export-dir` otrzymuje gotowe mapy odtwarzacza
 po udanej weryfikacji. Dla SAP bez TIME eksport pozostawia czas 0,
 aby nie narzucać długości okna pomiarowego. Muzyka, sterowniki i tablice
 strojenia pozostają u użytkownika.
+
+### Cyfrowe wyjścia stereo przed DAC (2026-12-29)
+
+Powyższe dwa polecenia sprawdzają teraz również cyfrowy stan obu POKEY
+w każdym takcie od końca INIT do ostatniej ramki PCM. Sonda przechwytuje
+wejście do `atari8_pcm_pokey_dac`. Dla każdego odcinka o stałym stanie
+lewej kości uwzględnia wszystkie krótsze odcinki prawej. Przed krokiem
+C012294 porównuje osobno cztery bity głosów, dwa zatrzaski filtrów
+i sześciobitową sumę głośności. Wymaga dokładnej zgodności nawet przy
+wyciszeniu. Licznik `digital_chip_clocks` sumuje takty obu kości.
+
+| Próba | Takty obu kości | Różnice cyfrowe | Zapisy PLAY | Ramki PCM | Maks. błąd S16 | Maks. RMS kanału |
+|---|---:|---:|---:|---:|---:|---:|
+| 9 par SAP/RMT | 4 231 174 986 | 0 | 2 957 978 | 57 260 352 | 2 | 0,510708 |
+| 192 próby SKCTL | 81 720 576 | 0 | 57 600 | 1 105 920 | 1 | 0,354290 |
+
+Obie serie przeszły także kontrolę odczytu po przewinięciu i odrzuciły
+przesunięcie pojedynczego zapisu o takt. Osobne krótkie kontrole mono
+i stereo z `test_rmt_sap_pcm_sdk.py` przeszły z ASan, UBSan i wykrywaniem
+wycieków. Pełne serie wykonano w kompilacji zoptymalizowanej. Wyniki
+dotyczą wymienionych map, synchronizacji SKCTL i klatki INIT. Pozostaje
+ograniczenie okna 300 s dla SAP bez TIME. Status RMT pozostaje EXPERIMENTAL.

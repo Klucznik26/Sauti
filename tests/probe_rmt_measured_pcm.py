@@ -53,8 +53,11 @@ def check(root, probe, module, sap, ms, rate, timing, options):
             f.seek(pos)
             f.write(original)
         output=subprocess.check_output(cmd,text=True,timeout=2400)
+        digital,output=output.split("\n",1)
+        if digital!=f"digital {cycles} 2":
+            raise ValueError("incomplete digital comparison")
         pcm=scores(output,2,ms,count)
-        return dict(timing=timing,ms=ms,writes=count,frames=ms*48,pcm=pcm,
+        return dict(digital_chip_clocks=2*cycles,timing=timing,ms=ms,writes=count,frames=ms*48,pcm=pcm,
                     trace_sha256=sha(trace),events_sha256=sha(events),mutation=index)
 
 

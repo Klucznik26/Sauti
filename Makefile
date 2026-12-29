@@ -3490,7 +3490,7 @@ probe-rmt-measured: $(RMT_PLAYER_SRC) $(RMT_PLAYER_HEADERS) $(RMT_DRIVER_SDK_SRC
 	@test -n "$(RMT_POKEY_REFERENCE_DIR)" || { echo "Set RMT_POKEY_REFERENCE_DIR for C012294"; exit 1; }
 	$(CC) -O3 -std=c11 -Iinclude -Isrc/maktabasauti -I"$(RMT_POKEY_REFERENCE_DIR)" \
 	  $(RMT_PLAYER_FLAGS) -DRMT_COMPARE_PLAYER -DRMT_COMPARE_STORES \
-	  -Wl,--wrap=atari8_core_write,--wrap=atari8_pcm_feed_u16_run \
+	  -Wl,--wrap=atari8_core_write,--wrap=atari8_pcm_feed_u16_run,--wrap=atari8_pcm_pokey_dac \
 	  tests/probe_rmt_sap_pcm_sdk.c "$(RMT_POKEY_REFERENCE_DIR)/c012294.c" \
 	  src/sauti_decoder.c $(RMT_PLAYER_SRC) $(RMT_DRIVER_SDK_SRC) -lm -no-pie \
 	  -o $(OBJDIR)/probe_rmt_measured

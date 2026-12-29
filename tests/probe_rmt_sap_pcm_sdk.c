@@ -105,10 +105,48 @@ static uint32_t elapsed,stop_clock;
 static unsigned stores;
 static bool observing,failed;
 
+/* The left DAC is sampled once per quiet run, the right once per
+ * subdivision. Preserve both pre-clock states until the PCM feed. */
+static const Atari8Pokey *left;
+static uint16_t state[2],digital[257*38][2];
+static unsigned used,consumed;
+
+uint16_t __real_atari8_pcm_pokey_dac(const Atari8Pokey *);
+uint16_t __wrap_atari8_pcm_pokey_dac(const Atari8Pokey *p)
+{
+    if (observing) {
+        if (!left) left=p;
+        unsigned bits=atari8_pokey_level(p);
+        for (unsigned i=0;i<4;i++) bits|=p->output[i]<<(6+i);
+        for (unsigned i=0;i<2;i++) bits|=p->filter_latch[i]<<(10+i);
+        state[p!=left]=(uint16_t)bits;
+    }
+    return __real_atari8_pcm_pokey_dac(p);
+}
+
+static unsigned reference_bits(const ad_pokey *p)
+{
+    unsigned bits=0;
+    for (unsigned i=0;i<4;i++) {
+        unsigned gate=p->out[i];
+        bits|=gate<<(6+i);
+        if (i<2) {
+            gate^=p->highpass_latch[i];
+            bits|=p->highpass_latch[i]<<(10+i);
+        }
+        if (gate || (p->AUDC[i]&16)) bits+=p->AUDC[i]&15;
+    }
+    return bits;
+}
+
 bool __real_atari8_pcm_feed_u16_run(Atari8Pcm *,const uint16_t *,uint32_t,double,int16_t *);
 bool __wrap_atari8_pcm_feed_u16_run(Atari8Pcm *p,const uint16_t *levels,uint32_t clocks,double gain,int16_t *frame)
 {
-    if (observing) elapsed+=clocks;
+    if (observing) {
+        elapsed+=clocks;
+        if (clocks>sizeof digital/sizeof *digital-used) failed=true;
+        else for (unsigned i=0;i<clocks;i++) memcpy(digital[used++],state,sizeof state);
+    }
     return __real_atari8_pcm_feed_u16_run(p,levels,clocks,gain,frame);
 }
 
@@ -166,29 +204,44 @@ static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned frames,unsig
         }
         if (t>=init) {
             int32_t level[2]={p[0].audio_level,chips==2?p[1].audio_level:0};
+            if (index==got) {
+                size_t n=frames-ref.frames;
+                if (n>257) n=257;
+#ifdef RMT_COMPARE_STORES
+                if (consumed!=used) return false;
+                consumed=used=0;
+                left=NULL;
+                observing=true;
+#endif
+                if (maktabasauti_decoder_read(d,pcm,n,MAKTABASAUTI_FORMAT_S16,&got)!=MAKTABASAUTI_OK || got!=n)
+                    return false;
+#ifdef RMT_COMPARE_STORES
+                observing=false;
+                if (failed) return false;
+#endif
+#ifdef RMT_COMPARE_PLAYER
+                if (!player_matches(pcm,n,chips)) return false;
+#endif
+                index=0;
+            }
+#ifdef RMT_COMPARE_STORES
+            if (consumed>=used) return false;
+            for (unsigned i=0;i<chips;i++) {
+                unsigned expected=reference_bits(&p[i]);
+                if (digital[consumed][i]!=expected) {
+                    fprintf(stderr,"digital clock %u chip %u: expected %03X, got %03X\n",
+                            t-init,i,expected,digital[consumed][i]);
+                    return false;
+                }
+            }
+            consumed++;
+#endif
             phase+=step;
             bool ready=phase>=period;
             const int16_t *actual=NULL;
             if (ready) {
                 phase-=period;
                 if (ref.frames>=frames) return false;
-                if (index==got) {
-                    size_t n=frames-ref.frames;
-                    if (n>257) n=257;
-#ifdef RMT_COMPARE_STORES
-                    observing=true;
-#endif
-                    if (maktabasauti_decoder_read(d,pcm,n,MAKTABASAUTI_FORMAT_S16,&got)!=MAKTABASAUTI_OK || got!=n)
-                        return false;
-#ifdef RMT_COMPARE_STORES
-                    observing=false;
-                    if (failed) return false;
-#endif
-#ifdef RMT_COMPARE_PLAYER
-                    if (!player_matches(pcm,n,chips)) return false;
-#endif
-                    index=0;
-                }
                 actual=pcm+index++*chips;
                 for (unsigned j=0;j<3;j++)
                     if (ref.frames>=target[j] && ref.frames-target[j]<73)
@@ -199,7 +252,7 @@ static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned frames,unsig
         for (unsigned i=0;i<chips;i++) ad_pokey_advance(&p[i],1);
     }
 #ifdef RMT_COMPARE_STORES
-    if (elapsed!=end || stores!=writes || fgetc(bus)!=EOF || ferror(bus)) return false;
+    if (consumed!=used || elapsed!=end || stores!=writes || fgetc(bus)!=EOF || ferror(bus)) return false;
 #endif
     if (ref.frames!=frames || before!=11*chips || !writes || index!=got ||
         maktabasauti_decoder_read(d,pcm,1,MAKTABASAUTI_FORMAT_S16,&got)!=MAKTABASAUTI_EOF || got) return false;
@@ -221,6 +274,9 @@ static bool compare(maktabasauti_decoder_t *d,FILE *events,unsigned frames,unsig
         if (!sauti_legacy_decoder_seek(&player,target[j]) || !player_matches(pcm,n,chips)) return false;
 #endif
     }
+#ifdef RMT_COMPARE_STORES
+    printf("digital %u %u\n",elapsed-init,chips);
+#endif
     printf("%u %u %u\n",frames,before,writes);
     for (unsigned i=0;i<chips;i++) printf("%u %.9f\n",ref.peak[i],sqrt(ref.squares[i]/frames));
     return true;
