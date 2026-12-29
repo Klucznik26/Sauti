@@ -146,6 +146,11 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
     text=option(h,"lzss.version");
     if(text&&strcmp(text,"current")&&strcmp(text,"legacy")&&strcmp(text,"vuplayer"))return MAKTABASAUTI_E_INVALID_ARGUMENT;
     bool version=text!=NULL;c.version=!text||*text=='c'?CURRENT:*text=='l'?LEGACY:VUPLAYER;
+    if(!setting(h,"lzss.pokeys",2,&c.channels) ||
+       (option(h,"lzss.pokeys")&&(!c.channels||(version&&c.version!=VUPLAYER))))
+        return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    /* Only VUPlayer has a selectable chip count. Exact lengths and pipes skip measure(). */
+    if(c.channels){c.version=VUPLAYER;version=true;}
     /* Without a clock the header decides, and where it is silent, PAL. */
     if(!profile||(!clock&&!easy&&c.version!=VUPLAYER))return MAKTABASAUTI_E_INVALID_ARGUMENT;
     c.bits=!strcmp(profile,"lzss8")?8u:!strcmp(profile,"lzss12")?12u:!strcmp(profile,"lzss16")?16u:0u;
@@ -158,10 +163,7 @@ static maktabasauti_result_t MAKTABASAUTI_CALL open_codec(const maktabasauti_cod
        !setting(h,"lzss.frames",c.limit,&c.expected)||
        (option(h,"lzss.frames")&&!c.expected)||
        !setting(h,"lzss.fastplay",32767,&c.scanlines)||(option(h,"lzss.fastplay")&&!c.scanlines)||
-       !setting(h,"lzss.pokeys",2,&c.channels)||(option(h,"lzss.pokeys")&&(!c.channels||(version&&c.version!=VUPLAYER)))||
        !setting(h,"lzss.seek_limit_seconds",UINT32_MAX,&seek_seconds))return MAKTABASAUTI_E_INVALID_ARGUMENT;
-    /* Only VUPlayer has a selectable chip count. Exact lengths and pipes skip measure(). */
-    if(c.channels){c.version=VUPLAYER;version=true;}
     c.seek_limit=(uint64_t)seek_seconds*c.rate;text=option(h,"loop");
     if(text){if(word(text,"on"))c.repeat=true;else if(!word(text,"off"))return MAKTABASAUTI_E_INVALID_ARGUMENT;}
     c.seekable=h->seek&&h->struct_size>=offsetof(maktabasauti_host_t,input_flags)+sizeof h->input_flags&&h->input_flags&&

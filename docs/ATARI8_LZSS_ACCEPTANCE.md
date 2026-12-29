@@ -106,3 +106,16 @@ przeszedł ponownie 300 prób rejestrów i 600 prób PCM presetów.
 ```sh
 ASAN_OPTIONS=detect_leaks=1 make test-maktabasauti-lzss test-maktabasauti-lzss-stream test-maktabasauti-lzss-custom
 ```
+
+## VUPlayer bez przewijania i jawnego zegara
+
+W jawnym adapterze strumieniowym sprawdzenie zegara następowało przed
+wyborem VUPlayera przez `lzss.pokeys`. Przy `lzss.profile=lzss16`
+i liczbie układów 1 lub 2, bez podania wersji i zegara, otwarcie
+zwracało błąd argumentu. Teraz najpierw ustalamy wersję. VUPlayer
+korzysta z flag zegara w nagłówku, domyślnie z PAL. Jawne current
+i legacy nadal wymagają zegara i odrzucają opcję liczby układów.
+W teście przed poprawką nie udało się otworzyć pierwszej próby.
+Po poprawce 16 prób przez wejście bez przewijania sprawdza cały PCM
+względem SAP-R, nieznaną długość, EOF i odmowę resetu.
+Program strumieniowy z domyślnym rejestrem przeszedł ASan, UBSan i LSan.
