@@ -109,3 +109,91 @@ Dowody lokalne: `build/rmt-v1-sdk-lifecycle-audit/`, w szczególności `final/`,
 `replay-diagnostic/` i `minimal-join/`. Skróty źródeł oraz binariów są
 sprawdzane oddzielnie od wyników testu. Nie zaliczono całej rodziny RMT,
 innych playerów, NTSC, payloadów v2 ani pełnego celu pięciu rodzin.
+
+## Bajt sterujący obwiedni v1 — 29.12.2026
+
+Punktem wyjścia jest [macierz 2048 kombinacji](ATARI8_RMT_INSTRUMENT_MATRIX.md#wszystkie-wartości-bajtu-sterującego-v1-2026-12-29).
+Każdy z poniższych pomiarów obejmuje mono i stereo. W pierwszym
+porównujemy obie implementacje DAC przy zwykłym starcie SDK. W drugim
+korzystamy z odrębnego modelu POKEY i wyrównujemy stan początkowy
+rejestrami. Nie porównujemy próbek pomiędzy tymi dwoma konfiguracjami.
+
+### Kontrola SDK przy 8 kHz
+
+Sonda sprawdza sumy SHA-256 wygenerowanych modułów, ich tryb tabeli,
+bajt sterujący i układ kanałów względem kompletnego raportu ASAP.
+W każdym przebiegu porównuje wybór domyślny, jawne `auto` oraz linię
+0. Sprawdza porcjowanie, reset, seek, odczyt po odrzuconym skoku
+za koniec oraz EOF przy narzuconym czasie. Eksport S16 musi być
+identyczny bajtowo w kompilacjach z NASM DAC i z przenośnym DAC.
+Dłuższe przypadki mają ustawione bity filtru i portamento oraz kod
+zniekształcenia $0E. Obejmują osiem poleceń, cztery tryby tabeli
+i obie liczby kanałów.
+
+```bash
+python3 tests/build_atari8_rmt_instrument_sdk.py build/rmt-accept-sdk
+ASAN_OPTIONS=detect_leaks=1 python3 tests/probe_atari8_rmt_instrument_sdk.py \
+  build/rmt-accept-controls build/rmt-accept-sdk/sdk-nasm \
+  build/rmt-accept-sdk/sdk-portable build/rmt-sdk-control-results --controls --jobs 16
+```
+
+### C012294 i publiczny dekoder przy 48 kHz
+
+Wariant `--play-rows` pobiera wartości wszystkich dziewięciu rejestrów
+na układ z pliku `reference.rows` oryginalnego playera ASAP.
+Sonda sprawdza liczbę, kolejność i wartości zapisów Sauti. Odrzuca
+także dodatkowe zapisy pomiędzy wywołaniami. Model C012294 otrzymuje
+bajty ze śladu ASAP. Dla każdej kości po każdym takcie sprawdzamy
+cztery wyjścia, dwa zatrzaski filtrów i sumę cyfrową. Oddzielny test
+PCM stosuje [niezależny filtr i ustaloną granicę 7 S16](ATARI8_RMT_SKCTL_PCM.md#wzorzec-pcm-i-granica-błędu).
+SDK musi odtworzyć wynik Sauti liczony zegar po zegarze bez żadnej
+różnicy, także po resecie i przewinięciu.
+
+Próba używa PAL 1 773 447 Hz, SKCTL=0 przez 64 takty, SKCTL=3
+i jednej klatki INIT. Wszystkie rejestry danego PLAY trafiają do modelu
+jednocześnie co 35 568 taktów, od taktu 0. To jawny harmonogram
+`simultaneous` dla tego testu. Migawki nie określają fizycznych czasów
+zapisów procesora. Okno 1283 ms obejmuje 64 wywołania PLAY. Czas wynika
+z długości śladu i nie określa naturalnego końca utworu.
+
+```bash
+src=src/decoders/retro/atari8
+cc -O3 -std=c11 -DRMT_REFERENCE_SDK -Iinclude -Isrc/maktabasauti \
+  -I"$RMT_POKEY_REFERENCE_DIR" "$src/maktabasauti_rmt.c" \
+  src/maktabasauti/mks_{alloc,pcm,reader,io,core,nolegacy,registry,decoder}.c \
+  tests/probe_atari8_rmt_pokey_reference.c "$RMT_POKEY_REFERENCE_DIR/c012294.c" \
+  "$src"/atari8_{rmt,rmt_voice,rmt_cycle,rmt_player,rmt_stream,pokey,pcm}.c \
+  -lm -o build/rmt-accept-sdk/rmt-pokey-reference
+python3 tests/probe_rmt_controls_pcm.py build/rmt-accept-controls \
+  build/rmt-accept-sdk/rmt-pokey-reference build/rmt-control-reference.json --jobs 14
+python3 tests/test_rmt_reference_versions.py build/rmt-accept-sdk/rmt-pokey-reference --sdk
+```
+
+W przebiegu C012294 nie było różnic cyfrowych na 6 989 822 976
+taktach liczonych łącznie dla obu układów. Zgodne były wszystkie
+1 769 472 zapisy i wszystkie 126 124 032 ramki SDK względem Sauti.
+Dla mono i stereo sonda odrzuciła skrócenie śladu o bajt, dopisanie
+bajtu oraz zmianę jednego bitu pierwszego zapisu. Ponowna regresja
+bez `--play-rows` przeszła w 740 konfiguracjach v0/v1/v2 dla PAL
+i NTSC, łącznie 7 549 268 ramek.
+
+| Polecenie | Przypadki | Maksymalny błąd S16 wobec C012294 | Największy RMS kanału |
+|---|---:|---:|---:|
+| 0 | 256 | 2 | 0,599699 |
+| 1 | 256 | 2 | 0,669187 |
+| 2 | 256 | 2 | 0,696510 |
+| 3 | 256 | 2 | 0,439656 |
+| 4 | 256 | 2 | 0,701967 |
+| 5 | 256 | 2 | 0,713804 |
+| 6 | 256 | 2 | 0,713804 |
+| 7 | 256 | 2 | 0,515605 |
+
+### Wynik publicznego SDK przy 8 kHz
+
+Z ASan, UBSan i LSan przeszło 2048 prób po 500 ms oraz 64 próby
+po 11 s. Na pełną ścieżkę wyboru wejścia i wersję DAC przypadło
+13 824 000 ramek PCM. Eksportowane dane obu wersji były identyczne
+na wszystkich 41 472 000 bajtach S16. Po zakończeniu odczytano ponownie
+każdy plik i sprawdzono jego SHA-256. Wszystkie 2112 przebiegów miało
+niezerowy sygnał. Sanitizery instrumentują kod C. Osobny pomiar 48 kHz
+z C012294 wykonano w kompilacji zoptymalizowanej bez sanitizerów.

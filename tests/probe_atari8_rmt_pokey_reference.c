@@ -44,6 +44,7 @@ int main(int argc, char **argv)
     unsigned song=0,ms=0;
     int16_t *samples=NULL;
 #endif
+    bool play_rows=false;
     if (argc<3 || argc>12 || !*argv[2] || *argv[2]=='-') return 2;
     errno=0; cycles=strtoul(argv[2],&end,10);
     if (errno || *end || !cycles) return 2;
@@ -71,6 +72,7 @@ int main(int argc, char **argv)
             if (!ms || ms>600000) return 2;
         }
 #endif
+        else if (!strcmp(argv[i],"--play-rows") && !play_rows) play_rows=true;
         else if (!strcmp(argv[i],"--pcm") && !check_pcm) check_pcm=true;
         else if (!strcmp(argv[i],"--init-frame") && !init_frame) init_frame=true;
         else if (!strcmp(argv[i],"--skctl-init") && !init_only) init_only=true;
@@ -105,6 +107,10 @@ int main(int argc, char **argv)
         fprintf(stderr,"cannot open RMT for reference comparison\n"); free(data); free(player); return 1;
     }
     unsigned chips=player->core.stereo ? 2u : 1u;
+    if (play_rows && (!strict || !init_only || ntsc || timed || info.version!=1 ||
+                      info.engine_speed!=1 || info.metadata_fastplay)) {
+        free(data); free(player); return 2;
+    }
     ad_pokey reference[2];
     for (unsigned chip=0;chip<chips;++chip) {
         ad_pokey_init(&reference[chip],ntsc ? 1789773u : 1773447u,rate);
@@ -147,7 +153,26 @@ int main(int argc, char **argv)
                     cycle,(unsigned)result,(unsigned)capture_overflow); failed=true; break;
         }
         total_writes+=captured_count;
-        for (unsigned i=0;i<captured_count;++i)
+        /* Optional independent PAL v1 input. Each raw ASAP snapshot is
+         * applied at a single PLAY boundary, in chip/register order.
+         * Check every native store, including the absence of extra writes. */
+        if (play_rows) {
+            unsigned count=cycle%35568ul ? 0u : chips*9u;
+            if (captured_count!=count) {
+                fprintf(stderr,"unexpected store count at cycle %lu\n",cycle);
+                failed=true; break;
+            }
+            for (unsigned i=0;i<count;i++) {
+                int value=getchar();
+                if (value==EOF || captured[i].chip!=i/9 || captured[i].reg!=i%9 ||
+                    captured[i].value!=value) {
+                    fprintf(stderr,"PLAY mismatch at cycle %lu store %u\n",cycle,i);
+                    failed=true; break;
+                }
+                ad_pokey_write(&reference[i/9],i%9,(uint8_t)value);
+            }
+            if (failed) break;
+        } else for (unsigned i=0;i<captured_count;++i)
             ad_pokey_write(&reference[captured[i].chip],captured[i].reg,captured[i].value);
         if (check_pcm) {
             int32_t levels[2]={reference[0].audio_level,chips==2u ? reference[1].audio_level : 0};
@@ -181,6 +206,10 @@ int main(int argc, char **argv)
         }
     }
     trace_enabled=false;
+    if (play_rows) {
+        if (getchar()!=EOF || ferror(stdin)) failed=true;
+        if (!failed) printf("PLAY rows=%lu exact\n",1+(cycles-1)/35568ul);
+    }
     printf("%s cycles=%lu chips=%u writes=%llu alignment=%s schedule=%s\n",ntsc ? "NTSC" : "PAL",cycles,chips,
            (unsigned long long)total_writes,settled?"register Init64/STIMER4":init_only?"register Init64":align ? "manual" : "native reset",timed==RMT_WRITES_40 ? "timed-40" : timed==RMT_WRITES_41 ? "timed-41" : timed ? "timed" : "default");
     if (init_frame) printf("INIT clocks=%u\n",ntsc ? 29868u : 35568u);
