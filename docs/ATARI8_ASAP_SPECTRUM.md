@@ -1853,3 +1853,46 @@ potwierdził identyczność PCM z liniowym odtwarzaniem Sauti przy resetach
 i przewijaniu wstecz w każdym z trzech utworów. Porównanie z modelem
 wspiera zachowanie natywnego RANDOM mimo różnic z ASAP. Nadal brakuje
 bezpośredniego pomiaru na sprzęcie i porównania analogowego wyjścia GTIA.
+
+### GTIA przy maksymalnym poziomie POKEY
+
+Dwa programy SAP B ustawiają cztery głosy na $1F (stałe maksimum).
+W jednym PLAYER zmienia bit 3 CONSOL, w drugim tylko bit 0.
+Przed poprawką Sauti obcinał sumę do 65535 przed usunięciem składowej
+stałej. Głośnik znikał całkowicie. W ASAP `Pokey_AddDelta` ogranicza
+charakterystykę POKEY, a GTIA trafia osobno do `Pokey_AddExternalDelta`.
+Domyślny mikser SAP B/C/D/S korzysta teraz od początku strumienia z tego
+samego 32-bitowego wejścia co COVOX. Ograniczenie do zakresu S16 następuje
+po integracji i filtracji. Diagnostyczny mikser liniowy zachowuje skalę 0–60.
+
+Porównanie dwóch programów w obrębie każdego renderera przy 48 kHz,
+od próbki 1200 do 3839 włącznie, po pominięciu rozruchu i pierwszej ramki PAL.
+
+| Renderer | Zmienione próbki | Maksymalna różnica bezwzględna |
+| --- | ---: | ---: |
+| Sauti przed poprawką | 0 | 0 |
+| Sauti po poprawce | 2640 | 4385 |
+| ASAP | 2640 | 4221 |
+
+Test stereo sprawdza oba zbocza po ustaleniu filtra. Przy pełnym poziomie
+lewego POKEY i zerowym prawego różnica reakcji kanałów nie przekracza
+jednej jednostki S16. Zachowano umowny poziom głośnika 8/60.
+Wyniki nie wyznaczają fizycznego wzmocnienia GTIA.
+
+W pierwszych 64 ramkach sześciu lokalnych podutworów SAP D z równoczesną
+aktywnością CONSOL i POKEY wszystkie pola sondy C012294 poza liczbą
+niezerowych ramek PCM zachowały wartości. W porównaniu pierwszych 3 s
+przy 48 kHz zmieniły się próbki Bonanza_Digi i Sound_in_Stereo
+(podutwory 2 i 3, numeracja od zera). Ataraxia, Garfield_Part_2
+i Sound_in_Stereo 4 zachowały identyczne PCM w tym oknie.
+
+Wszystkie trzy zmienione przebiegi zweryfikowano do końca TIME w trybie
+service-stack przy 48 kHz. Porównanie buforowanego odtwarzania z liniowym
+PCM, reset i przewijanie wstecz przeszły dla Bonanza_Digi (12 576 000 ramek)
+oraz Sound_in_Stereo 2 (4 730 400) i 3 (805 440). Nie stwierdzono pominiętych
+terminów ani niedokończonych wywołań PLAYER.
+
+Kontrola regresji Mental_Age_Demo w trybie standardowym, również do końca
+TIME przy 48 kHz, potwierdziła zgodność buforowanego i liniowego PCM
+w obu podutworach (10 997 280 oraz 4 435 680 ramek). Wszystkie 16 032
+wywołania PLAYER zakończyły się bez utraty terminu.

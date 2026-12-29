@@ -2,7 +2,7 @@
 """Optional SAP-B/C GTIA activity oracle. Not a bit-exact PCM comparison.
 
 Uses a separately obtained ASAP converter; no reference code is bundled.
-Fixtures contain no POKEY writes. Both renderers must produce sound only
+Baseline fixtures contain no POKEY writes. Both renderers must produce sound only
 when CONSOL bit 3 changes, with identical left/right signals in stereo.
 """
 import argparse
@@ -12,6 +12,42 @@ from pathlib import Path
 import struct
 import subprocess
 import wave
+
+
+def render(name, tool, source, target, channels):
+    command = ([str(tool.resolve()), '-R', '48000', '-o', str(target), '-t', '00:00.080', str(source)]
+               if name == 'asap' else
+               [str(tool.resolve()), str(source), str(target), '80', '--milliseconds'])
+    subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    with wave.open(str(target), 'rb') as wav:
+        assert (wav.getnchannels(), wav.getsampwidth(), wav.getframerate(), wav.getnframes()) == (
+            channels, 2, 48000, 3840), (source, name)
+        return struct.unpack('<' + 'h' * 3840 * channels, wav.readframes(3840))
+
+
+def full_pokey(args):
+    """Compare two otherwise identical players after the first video frame.
+    Constant maximum volume on all four primary voices must not mask GTIA.
+    """
+    report = {}
+    for name, tool in [('asap', args.asapconv), ('sauti', args.renderer)]:
+        tracks = []
+        for audible in range(2):
+            data = bytearray((args.fixtures / f'B-0-0-{audible}.sap').read_bytes())
+            image = data.index(b'\xff\xff') + 6
+            assert data[image:image+3] == bytes.fromhex('4c 20 20')
+            # Redirect INIT through unused padding, then resume normal INIT.
+            data[image+1] = 9
+            code = bytes.fromhex('a9 1f 8d 01 d2 8d 03 d2 8d 05 d2 8d 07 d2 4c 20 20')
+            data[image+9:image+9+len(code)] = code
+            source = args.output / f'full-{audible}.sap'
+            source.write_bytes(data)
+            target = args.output / f'{source.stem}-{name}.wav'
+            tracks.append(render(name, tool, source, target, 1))
+        delta = [abs(a-b) for a, b in zip(*tracks)][1200:]
+        report[name] = dict(peak=max(delta), changed=sum(d != 0 for d in delta))
+        assert report[name]['changed'] > len(delta)//2, report
+    return report
 
 
 def main():
@@ -32,16 +68,9 @@ def main():
                     records.append(record)
                     for name, tool in [('asap', args.asapconv), ('sauti', args.renderer)]:
                         target = args.output / f'{source.stem}-{name}.wav'
-                        command = ([str(tool.resolve()), '-R', '48000', '-o', str(target), '-t', '00:00.080', str(source)]
-                                   if name == 'asap' else
-                                   [str(tool.resolve()), str(source), str(target), '80', '--milliseconds'])
-                        subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                        with wave.open(str(target), 'rb') as wav:
-                            channels, frames = wav.getnchannels(), wav.getnframes()
-                            assert wav.getsampwidth() == 2, (source, name, 'sample width')
-                            assert frames > 0 and wav.getframerate() == 48000, (source, name, 'empty/wrong rate')
-                            pcm = struct.unpack('<' + 'h' * frames * channels, wav.readframes(frames))
-                        assert channels == stereo + 1 and frames == 3840, (source, name, channels, frames)
+                        channels = stereo + 1
+                        pcm = render(name, tool, source, target, channels)
+                        frames = len(pcm) // channels
                         left = pcm[::channels]
                         active = sum(sample != 0 for sample in left)
                         assert (active > frames // 2 if audible else active == 0), (source, name, active)
@@ -51,11 +80,11 @@ def main():
                                                       sha256=hashlib.sha256(target.read_bytes()).hexdigest())
     def fingerprint(path):
         return dict(path=str(path.resolve()), sha256=hashlib.sha256(path.read_bytes()).hexdigest())
-    report = dict(scope='GTIA activity and channel routing; not PCM equivalence', fixtures=records,
+    report = dict(full_pokey=full_pokey(args), scope='GTIA activity and channel routing; not PCM equivalence', fixtures=records,
                   tools={name: fingerprint(tool) for name, tool in
                          [('asapconv', args.asapconv), ('sauti', args.renderer), ('probe', Path(__file__))]})
     (args.output / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
-    print(f'PASS: {len(records)} SAP-B/C fixtures, ASAP/Sauti GTIA-only activity and channel routing')
+    print(f'PASS: {len(records)} SAP-B/C GTIA fixtures plus full-volume POKEY on/off comparison')
 
 
 if __name__ == '__main__':

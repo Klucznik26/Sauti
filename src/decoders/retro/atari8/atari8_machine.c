@@ -89,29 +89,24 @@ static void tick(Atari8Machine *m)
     } else {
     uint8_t levels[2];
     atari8_core_levels(&m->core, levels);
-    /* CONSOL bit 3 drives the one-bit speaker (active low) for every
-     * executable SAP type. Relative analog gain needs reference testing.
-     * Keep the PCM input within its documented 0..60 range. */
-    if (m->sap_covox) {
+    /* GTIA and COVOX are downstream of POKEY saturation. Keep the
+     * signed feed for the entire SAP stream, even while CONSOL is idle.
+     * Clamping before DC removal silences GTIA at full POKEY volume. */
+    bool sap=m->sap_host_scheduled || m->sap_continuous;
+    if (m->sap_covox || (sap && m->nonlinear_mix)) {
         int32_t mixed[2]={0,0};
-        for(unsigned ch=0;ch<(m->core.stereo?2u:1u);++ch){
-            int32_t base=m->nonlinear_mix ? atari8_pcm_pokey_dac(&m->core.pokey[ch]) : (int32_t)levels[ch]*65535/60;
-            if((m->sap_host_scheduled||m->sap_continuous)&&!(m->console_latch&8u))base+=8738;
-            mixed[ch]=base+m->covox_level[ch];
+        /* Active-low speaker, provisional gain of 8/60 full scale. */
+        int32_t speaker=sap && !(m->console_latch&8u) ? 8738 : 0;
+        for (unsigned ch=0;ch<(m->core.stereo?2u:1u);++ch) {
+            int32_t base=m->nonlinear_mix ? atari8_pcm_pokey_dac(&m->core.pokey[ch])
+                                          : (int32_t)levels[ch]*65535/60;
+            mixed[ch]=base+speaker+(m->sap_covox ? m->covox_level[ch] : 0);
         }
-        /* External DACs add after the POKEY curve. Do not clip away a
-         * peak before a negative COVOX contribution can cancel it. */
         ready=atari8_pcm_feed_s32(&m->pcm,mixed,frame);
     } else if (m->nonlinear_mix) {
         uint16_t analog[2]={0,0};
-        for (unsigned ch=0; ch<(m->core.stereo ? 2u : 1u); ++ch) {
-            unsigned value=atari8_pcm_pokey_dac(&m->core.pokey[ch]);
-            /* GTIA is downstream of POKEY saturation; retain the
-             * provisional speaker gain, not a calibrated analog path. */
-            if ((m->sap_host_scheduled || m->sap_continuous) && !(m->console_latch & 8u))
-                value+=8738u;
-            analog[ch]=(uint16_t)(value>65535u ? 65535u : value);
-        }
+        for (unsigned ch=0;ch<(m->core.stereo?2u:1u);++ch)
+            analog[ch]=atari8_pcm_pokey_dac(&m->core.pokey[ch]);
         ready=atari8_pcm_feed_u16(&m->pcm,analog,frame);
     } else {
     if ((m->sap_host_scheduled || m->sap_continuous) && !(m->console_latch & 8u)) {

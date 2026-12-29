@@ -26,11 +26,11 @@ static void bus_timing(void)
             bool on=profile && !(latch&8u);
             unsigned wide_level=atari8_pokey_curve[tone*30u]+(on?8738u:0u);
             unsigned linear_level=tone*30u+(on?8u:0u);
-            uint16_t wide[2]={(uint16_t)(wide_level>65535u?65535u:wide_level),0};
+            int32_t wide[2]={(int32_t)wide_level,0};
             uint8_t linear[2]={(uint8_t)(linear_level>60u?60u:linear_level),0};
             if (stereo) { wide[1]=wide[0]; linear[1]=linear[0]; }
             int16_t frame[2]={0};
-            (void)(analog ? atari8_pcm_feed_u16(&expected,wide,frame) :
+            (void)(analog ? atari8_pcm_feed_s32(&expected,wide,frame) :
                            atari8_pcm_feed(&expected,linear,frame));
             /* bus writes advance one clock; avoid refresh slots in the
              * scheduled profile so the expected bus time is explicit. */
@@ -50,6 +50,34 @@ static void bus_timing(void)
         ++cases;
     }
     printf("PASS: GTIA bus timing: %u configurations, 172800 clocks\n",cases);
+}
+
+static void last_frame(void *context,const int16_t frame[2])
+{
+    memcpy(context,frame,2*sizeof(*frame));
+}
+
+/* A steady full-scale primary chip and a silent secondary chip should
+ * pass the same GTIA step once their DC blockers have settled. */
+static void speaker_headroom(void)
+{
+    Atari8Machine m;
+    int16_t pcm[2]={0};
+    CHECK(atari8_machine_init(&m,false,true,48000,true,last_frame,pcm));
+    m.sap_host_scheduled=true;
+    m.nonlinear_mix=true;
+    for (unsigned v=0;v<4;++v)
+        CHECK(atari8_core_write(&m.core,(uint16_t)(0xd201u+2u*v),0x1f));
+    CHECK(atari8_machine_idle(&m,200000)==ATARI8_MACHINE_OK);
+    CHECK(pcm[0]==0 && pcm[1]==0);
+    m.cpu.write(m.cpu.bus,0xd01f,0);
+    CHECK(atari8_machine_idle(&m,100)==ATARI8_MACHINE_OK);
+    CHECK(pcm[0]>4000 && abs(pcm[0]-pcm[1])<=1);
+    CHECK(atari8_machine_idle(&m,200000)==ATARI8_MACHINE_OK);
+    m.cpu.write(m.cpu.bus,0xd03f,8);
+    CHECK(atari8_machine_idle(&m,100)==ATARI8_MACHINE_OK);
+    CHECK(pcm[0]<-4000 && abs(pcm[0]-pcm[1])<=1);
+    puts("PASS: GTIA rising and falling PCM steps at full and zero POKEY volume");
 }
 
 static void stream_cases(const char *directory)
@@ -104,5 +132,5 @@ static void stream_cases(const char *directory)
 }
 int main(int argc,char **argv)
 {
-    CHECK(argc<=2); bus_timing(); stream_cases(argc==2 ? argv[1] : NULL); return 0;
+    CHECK(argc<=2); bus_timing(); speaker_headroom(); stream_cases(argc==2 ? argv[1] : NULL); return 0;
 }
