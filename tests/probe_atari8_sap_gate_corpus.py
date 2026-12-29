@@ -156,6 +156,10 @@ def classify_timing(row, intervals, chips):
             return 'diff'
     elapsed = c['checks'] - c['origin']
     period = row['fastplay'] * 114
+    if 'grid_periods_requested' in row:
+        target = row['grid_periods_requested'] * period
+        if elapsed < target or intervals > row['grid_periods_requested']:
+            return 'diff'
     generated = elapsed * 48000 // row['clock']
     expected = generated
     if c.get('declared_eof'):
@@ -224,7 +228,10 @@ def main():
         attempts = []
         modes = ['standard', 'restart'] if row['type'] == 'B' else ['standard']
         for mode in (['service-stack'] if row['service'] else modes):
-            command = [probe, path, 'declared' if args.declared_max_ms else str(intervals), mode, str(row['song'])]
+            window_arg = 'declared' if args.declared_max_ms else str(intervals)
+            if args.video_frames:
+                window_arg = f'grid:{intervals}'
+            command = [probe, path, window_arg, mode, str(row['song'])]
             result = subprocess.run(command, capture_output=True, text=True)
             chips = [json.loads(line) for line in result.stdout.splitlines()]
             status = classify(result.returncode, chips)
@@ -235,9 +242,11 @@ def main():
                 break
         if args.declared_max_ms:
             intervals = chips[0]['intervals'] if chips and chips[0].get('declared_eof') else None
-        timing = classify_timing(row, intervals, chips) if intervals is not None else 'unverified'
         if args.video_frames:
             row['video_frames_requested'] = args.video_frames
+            row['grid_periods_requested'] = intervals
+            intervals = chips[0]['intervals'] if chips else None
+        timing = classify_timing(row, intervals, chips) if intervals is not None else 'unverified'
         return dict(**row, intervals=intervals, timing=timing, probe=identity, attempts=attempts, status=status, irq=irq,
                     random=classify_random(chips) if status != 'error' else 'error',
                     entry=classify_entry(chips) if status != 'error' else 'error')

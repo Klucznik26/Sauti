@@ -1928,3 +1928,31 @@ Ważny wyjątek stanowi Decision_in_the_Desert. W standardowym harmonogramie
 pominięcia i nie oznacza braku opóźnień PLAYER. W Mental_Age_Demo 0
 sprawdzono 1155 wejść IRQ, bez pominiętych terminów. Powtórzenie całego
 pomiaru dało identyczne dane po odczytaniu JSON.
+
+### Decision_in_the_Desert — czas pomiaru i wybór harmonogramu
+
+Sonda dla `--video-frames` wlicza teraz pominięte terminy do długości
+okna. W trybie `grid:N` zatrzymuje się po pierwszym pełnym wywołaniu,
+które osiągnęło lub przekroczyło N okresów od końca INIT. Ostatnie
+wywołanie może nadal przekroczyć granicę okna. Liczbowe `--intervals`
+zachowuje poprzednie znaczenie. W Decision_in_the_Desert pomiar 500 ramek
+obejmuje 424 wywołania i 76 pominiętych terminów (17 784 000 taktów).
+Wynik 90 pominięć dotyczył 500 wywołań. Pozostałe 15 przebiegów z tabeli
+RANDOM zachowało identyczne dane sondy.
+
+Publiczny dekoder przy 48 kHz sprawdzono do końca TIME, osobno z wybranym
+przez SDK modelem i jawnym modelem natywnym jako wzorcem PCM. Sonda
+`probe_maktabasauti_sap_service.c` przyjmuje teraz także `--auto-standard`
+i `--auto-restart`. Oba ustawiają w SDK `sap.scheduler=auto`, a oczekiwany
+model sprawdzają w tagach, przy odczycie PCM, przewijaniu i po resecie.
+
+| Plik / podutwór | Opcja SDK | Wybrany model | Wywołania | Pominięcia | Przerwane wywołania | Ramki PCM |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Decision_in_the_Desert 0 | domyślna | standard | 1173 | 212 | 0 | 1 332 960 |
+| Decision_in_the_Desert 0 | auto | frame-restart | 1385 | 0 | 125 | 1 332 960 |
+| Mental_Age_Demo 0 | auto | standard | 11 424 | 0 | 0 | 10 997 280 |
+| Mental_Age_Demo 1 | auto | standard | 4608 | 0 | 0 | 4 435 680 |
+
+Zgodność PCM odnosi się do każdego modelu z osobna. Domyślna próba
+pierwszego wywołania nie wykrywa okresowych opóźnień Decision_in_the_Desert.
+Wybór auto wymaga poprawnego TIME i próbnego wykonania utworu.

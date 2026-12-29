@@ -179,7 +179,14 @@ def main(probe):
         assert slow[0]['checks'] - slow[0]['origin'] == 9352595
         assert slow[0]['missed'] == slow[0]['late'] == 1
         assert slow[0]['max_late'] == 3082595
+        # The first call spans two deadlines. A two-period window must
+        # stop here instead of running a second call.
+        bounded = subprocess.run([probe, path, 'grid:2', 'standard', '0'],
+                                 stdout=subprocess.PIPE, text=True)
+        assert json.loads(bounded.stdout) == slow[0]
         header = dict(fastplay=27500, clock=1773447)
+        assert classify_timing(dict(header, grid_periods_requested=2), 1, slow) == 'match'
+        assert classify_timing(dict(header, grid_periods_requested=3), 1, slow) == 'diff'
         assert classify_timing(header, 1, slow) == 'match'
         assert classify_timing(dict(header, clock=1789773), 1, slow) == 'diff'
         assert classify_timing(dict(header, fastplay=27501), 1, slow) == 'diff'

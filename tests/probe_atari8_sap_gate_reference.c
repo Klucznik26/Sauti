@@ -211,7 +211,8 @@ int main(int argc,char **argv)
     if(!service&&!restart&&strcmp(argv[3],"standard"))return 2;
     char *end;
     bool declared=!strcmp(argv[2],"declared");
-    long intervals=strtol(argv[2],&end,10);
+    bool grid=!strncmp(argv[2],"grid:",5);
+    long intervals=strtol(argv[2]+(grid?5:0),&end,10);
     if(!declared&&(*end||intervals<1||intervals>100000))return 2;
     long song=strtol(argv[4],&end,10);
     if(end==argv[4]||*end||song<0||song>255)return 2;
@@ -255,6 +256,9 @@ int main(int argc,char **argv)
         if(machine->frames!=expected)++pcm_clock_bad;
         if(declared&&expected>machine->output_limit)expected=machine->output_limit;
         if(frames!=expected)++pcm_clock_bad;
+        /* Count skipped deadlines toward the requested video window.
+         * Keep complete PLAYER calls, even when the last one overruns. */
+        if(grid && elapsed>=(uint64_t)intervals*sap.info.interval)break;
         if(result==ATARI8_SAPB_EOF)break;
     }
     if(declared){
