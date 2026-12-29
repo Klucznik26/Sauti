@@ -1,4 +1,4 @@
-/* One SAP D service per video frame. Only aggregate diagnostics leave the probe. */
+/* SAP D services at integer multiples of the video rate. Only aggregate diagnostics leave the probe. */
 #include "atari8_sapb.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,8 +16,8 @@ typedef struct {
 typedef struct {
     Write queue[CAP];
     unsigned calls, returns, missing, multiple, redirected, changed_sp;
-    unsigned pc, sp, frame_returns;
-    uint8_t audio[18];
+    unsigned pc, sp, frame_returns, slot, returns_by_slot[312];
+    uint8_t audio[18], audio_by_slot[312][18];
     unsigned audc4_count, audc4_volume;
 } Trace;
 
@@ -48,13 +48,19 @@ static void compare_writes(void)
 }
 static void enter(Trace *t, unsigned pc, unsigned sp)
 {
+    if (t->slot>=312) exit(2);
+    if (t->slot) {
+        t->returns_by_slot[t->slot-1]=t->frame_returns;
+        memcpy(t->audio_by_slot[t->slot-1],t->audio,sizeof t->audio);
+    }
+    ++t->slot;
     t->pc=pc;
     t->sp=sp;
     t->frame_returns=0;
     ++t->calls;
 }
 
-/* Compare only the first wrapper RTI with this frame's entry. A guest
+/* Compare only the first wrapper RTI with this service's entry. A guest
  * may abandon an older stack entirely or unwind several calls at once. */
 static void leave(Trace *t, unsigned sp, const uint8_t *ram)
 {
@@ -67,8 +73,13 @@ static void leave(Trace *t, unsigned sp, const uint8_t *ram)
 
 static void finish(Trace *t)
 {
-    if (!t->frame_returns) ++t->missing;
-    if (t->frame_returns>1) ++t->multiple;
+    t->returns_by_slot[t->slot-1]=t->frame_returns;
+    memcpy(t->audio_by_slot[t->slot-1],t->audio,sizeof t->audio);
+    for (unsigned j=0;j<t->slot;++j) {
+        if (!t->returns_by_slot[j]) ++t->missing;
+        if (t->returns_by_slot[j]>1) ++t->multiple;
+    }
+    t->slot=0;
 }
 
 static void audio_write(Trace *t, unsigned chip, unsigned addr, unsigned value,
@@ -82,6 +93,21 @@ static void audio_write(Trace *t, unsigned chip, unsigned addr, unsigned value,
         compare_writes();
     }
     if ((addr&15)<9) t->audio[9*chip+(addr&15)]=(uint8_t)value;
+}
+
+/* Counterfactual input profile only. Keep the actual CPU bus cycle,
+ * then report a pressed trigger in place of the normal released state. */
+static bool pressed;
+static unsigned trigger_reads[4];
+static Atari8CpuRead bus_read;
+static uint8_t native_read(void *context,uint16_t addr)
+{
+    uint8_t value=bus_read(context,addr);
+    if ((addr&0xff1c)==0xd010) {
+        ++trigger_reads[addr&3];
+        if (pressed) return 0;
+    }
+    return value;
 }
 
 #include "observed_asap.c"
@@ -115,7 +141,8 @@ static void report(const char *name,const Trace *t)
 
 int main(int argc,char **argv)
 {
-    if (argc!=4) return 2;
+    pressed=argc==5 && !strcmp(argv[4],"--pressed");
+    if (argc!=4 && !pressed) return 2;
 #ifdef DIAGNOSTIC_WSYNC104
     puts("reference=ASAP-modified-wsync104");
 #else
@@ -145,37 +172,50 @@ int main(int argc,char **argv)
     if (atari8_sapb_open_model(&s,data,size,(int)song,48000,NULL,NULL,true,
         ATARI8_TIMING_SERVICE_STACK|ATARI8_TIMING_STIMER)!=ATARI8_SAPB_OK ||
         s.info.type!='D' || !s.info.has_player ||
-        s.info.interval!=114u*(s.info.ntsc?262u:312u)) return 2;
+        !s.info.interval) return 2;
+    unsigned period=114u*(s.info.ntsc?262u:312u);
+    if (period%s.info.interval) return 2;
+    unsigned services=period/s.info.interval;
     ASAP *a=ASAP_New();
     if (!a || !ASAP_Load(a,argv[1],data,(int)size) || !ASAP_PlaySong(a,(int)song,-1)) return 2;
     Atari8Machine *m=&s.machine;
+    bus_read=m->cpu.read;
+    m->cpu.read=native_read;
     m->observer_context=m;
     m->observe_instruction=observe;
     m->observe_pokey_write=write_event;
     m->count_only=true;
-    unsigned audio_diff=0,return_diff=0,first_diff=0,mask=0;
+    unsigned service_diff=0,audio_diff=0,return_diff=0,first_diff=0,mask=0;
     for (long i=0;i<frames;++i) {
-        origin=(uint64_t)i*s.info.interval;
+        origin=(uint64_t)i*period;
         ASAP_DoFrame(a);
-        if (atari8_sapb_interval(&s)!=ATARI8_SAPB_OK) return 2;
+        for (unsigned j=0;j<services;++j)
+            if (atari8_sapb_interval(&s)!=ATARI8_SAPB_OK) return 2;
         if (memcmp(reference.audio,native.audio,sizeof native.audio)) {
             if (!audio_diff) first_diff=(unsigned)i+1;
             ++audio_diff;
             for (unsigned j=0;j<sizeof native.audio;++j)
                 if (reference.audio[j]!=native.audio[j]) mask|=1u<<j;
         }
-        if (reference.calls!=i+1 || native.calls!=i+1) return 2;
+        if (reference.slot!=services || native.slot!=services) return 2;
         finish(&native);
         finish(&reference);
-        if (reference.frame_returns!=native.frame_returns) ++return_diff;
+        for (unsigned j=0;j<services;++j) {
+            if (reference.returns_by_slot[j]!=native.returns_by_slot[j]) ++return_diff;
+            if (memcmp(reference.audio_by_slot[j],native.audio_by_slot[j],sizeof native.audio))
+                ++service_diff;
+        }
     }
     printf("ASAP refresh=%llu wsync=%llu strobes=%llu Sauti refresh=%llu wsync=%llu\n",
            (unsigned long long)refresh,(unsigned long long)wsync,(unsigned long long)wsync_count,
            (unsigned long long)m->refresh_stalls,
            (unsigned long long)(m->master_cycles-m->cpu.cycles-m->refresh_stalls));
     ASAP_Delete(a);
+    printf("pressed=%u trig0=%u trig1=%u trig2=%u trig3=%u\n",
+           (unsigned)pressed,trigger_reads[0],trigger_reads[1],trigger_reads[2],trigger_reads[3]);
     report("ASAP",&reference);
     report("Sauti",&native);
+    printf("services_per_frame=%u service_diff=%u\n",services,service_diff);
     printf("return_diff=%u audio_diff=%u first_diff=%u reg_mask=%x unfinished=%llu\n",return_diff,audio_diff,first_diff,mask,
            (unsigned long long)s.abandoned_calls);
     printf("audc4_sequence_match=%d\n",reference.audc4_count==native.audc4_count &&

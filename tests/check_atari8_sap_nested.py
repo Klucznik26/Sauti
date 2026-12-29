@@ -37,3 +37,23 @@ with tempfile.TemporaryDirectory() as work:
         else:
             assert stock == adjusted
 print('PASS: SAP D AUDC4 write timing with and without WSYNC')
+
+
+def check_fastplay(probe, path):
+    # Three writes depend on TRIG0, the fourth always clears AUDF1.
+    # A probe sampling only the end of the video frame misses every mismatch.
+    player = bytes.fromhex('e6 80 a5 80 29 03 f0 03 ad 10 d0 8d 00 d2 60')
+    header = b'SAP\r\nTYPE D\r\nINIT 2000\r\nPLAYER 2100\r\nFASTPLAY 78\r\n'
+    path.write_bytes(header + b'\xff\xff' + segment(0x2000, bytes.fromhex('4c 00 20'))
+                     + segment(0x2100, player))
+    for options, differences in (([], 96), (['--pressed'], 0)):
+        lines = subprocess.check_output([probe, path, '0', '32', *options], text=True).splitlines()
+        assert f'services_per_frame=4 service_diff={differences}' in lines, lines
+        assert any(line.startswith('return_diff=0 audio_diff=0 ') for line in lines)
+        assert any('trig0=96 trig1=0 trig2=0 trig3=0' in line for line in lines)
+        assert sum('calls=128 returns=128 missing=0' in line for line in lines) == 2
+
+
+with tempfile.TemporaryDirectory() as work:
+    check_fastplay(sys.argv[1], Path(work) / 'fast.sap')
+print('PASS: SAP D FASTPLAY 78 intermediate AUDF1 and trigger input control')

@@ -1661,3 +1661,44 @@ sh tests/build_atari8_sap_nested.sh "$ASAP_SRC" build/sap-nested-both --wsync104
 python3 tests/check_atari8_sap_nested.py build/sap-nested build/sap-nested-104 build/sap-nested-instant build/sap-nested-both
 build/sap-nested-instant build/sap-fuzz-corpus/Quadron.sap 0 7682
 ```
+
+### SAP D — porównanie każdego okresu FASTPLAY i wejść TRIG
+
+Sonda sap-nested obsługuje teraz całkowitą liczbę wywołań PLAYER
+na klatkę wideo. Pole service_diff liczy okresy z różnymi ostatnimi
+wartościami AUDF, AUDC lub AUDCTL na dowolnym układzie. Pole audio_diff
+nadal mierzy stan na końcu klatki. Regresja zmienia AUDF1 w pierwszych
+trzech okresach i zeruje w czwartym. Dla FASTPLAY 78 przez 32 klatki
+sonda wykrywa 96 różnic okresowych i zero różnic na końcach klatek.
+
+Porównano pierwsze 64 klatki wszystkich 664 lokalnych podutworów D
+z PLAYER, bez ograniczenia przez TIME. Dla 619 z FASTPLAY 312 przypadało
+jedno wywołanie na klatkę, dla 45 z FASTPLAY 78 cztery. Łącznie 51 136
+wywołań na wariant. Liczba powrotów w każdym okresie zgadzała się z ASAP.
+
+| Wariant Sauti względem ASAP | Podutwory z różnicą | Okresy z różnicą |
+|---|---:|---:|
+| Natywny | 69 | 1032 |
+| Diagnostyczny z --instant-wsync --group-refresh | 46 | 1286 |
+
+Wszystkie różnice dotyczyły FASTPLAY 312. W 24 podutworach zniknęły
+po zmianie reguł czasowych, w 45 pozostały, a w Demko pojawiły się
+tylko po zmianie. Wariant diagnostyczny nie daje ogólnej poprawy.
+Porównanie stanów końcowych nie sprawdza każdej zmiany wewnątrz okresu.
+
+W Crumbles_Crisis pierwsza rozbieżność rejestru A przy wyrównanych
+regułach czasowych wystąpiła w klatce 19 po odczycie TRIG0 pod $D010.
+Sauti zwraca 1 dla zwolnionego przycisku, ASAP odczytuje 0 z pamięci.
+W ciągu 4687 klatek wystąpiło 575 odczytów TRIG0 i 268 różnic stanów
+audio, pierwsza w klatce 35. Wymuszenie w sondzie wciśniętych przycisków
+TRIG0–3 po rzeczywistym odczycie magistrali usunęło wszystkie różnice.
+Pozostałe trzy przyciski nie były odczytywane. Domyślne wejścia
+dekodera pozostały bez zmian. Niezależnie service-stream przy 48 kHz
+potwierdził 4 512 000 zgodnych ramek PCM Sauti do TIME i 9 skoków
+wstecz z odczytem ponad bufor.
+
+```sh
+build/sap-nested-instant build/sap-fuzz-corpus/Crumbles_Crisis.sap 0 4687
+build/sap-nested-instant build/sap-fuzz-corpus/Crumbles_Crisis.sap 0 4687 --pressed
+build/sap-nested build/sap-fuzz-corpus/Altenglischer_Tanz.sap 0 64
+```
