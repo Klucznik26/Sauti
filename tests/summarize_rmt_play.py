@@ -11,6 +11,17 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
+def check_trace(text, rows, label):
+    """Check actual mono/stereo PLAY coverage, including SKCTL on every chip."""
+    lines = text.splitlines()
+    require(rows > 0 and len(lines) in (11, 21), 'incomplete register trace: '+label)
+    require(lines[0] == f'compared {rows}/{rows} rows; Sauti exit=0',
+            'incomplete PLAY trace: '+label)
+    for index, line in enumerate(lines[1:]):
+        require(line == f'reg {index}: {rows}/{rows} exact',
+                f'incomplete register {index}: '+label)
+
+
 def summarize(full, original, manifest):
     cases = json.loads(manifest.read_bytes())
     require(all(full[key] for key in ('full_duration','include_single','asap_entry_map',
@@ -26,12 +37,16 @@ def summarize(full, original, manifest):
             and not summary['playback_failures'] and not summary['unknown_durations'],
             'incomplete conversion report')
     seen = set()
-    count = ticks = 0
+    count = ticks = compared = requested = 0
     for module in full['modules']:
         name = module['module']
         require(name not in seen, 'duplicate module: '+name)
         seen.add(name)
         require(all(s['status']=='pass' for s in module['songs']), 'failed playback: '+name)
+        for song in module['songs']:
+            check_trace(song['diagnostic'], song['requested_rows'], name)
+            compared += 1
+            requested += song['requested_rows']
         if name in expected:
             require(module['sha256']==expected.pop(name), 'different module: '+name)
             continue
@@ -45,12 +60,17 @@ def summarize(full, original, manifest):
             require(song['requested_rows']>0, 'empty trace: '+name)
             count += 1
             ticks += song['requested_rows']
+    require(compared == summary['entries'] and requested == summary['requested_rows'],
+            'conversion totals differ from traces')
     require(not expected, 'missing original modules')
     entries = original['entries']
     pairs = sorted((name,i,*pair) for name,case in cases.items()
                    for i,pair in enumerate(case['entries']))
     require(pairs==sorted((e['name'],e['song'],e['base'],e['line']) for e in entries)
             and all(e['exit']==0 and e['ticks']>0 for e in entries), 'original SAP trace mismatch')
+    for entry in entries:
+        check_trace(entry['result'], entry['ticks'], entry['name'])
+    require(sum(e['ticks'] for e in entries) == original['ticks'], 'original PLAY total mismatch')
     return dict(conversion_summary=full['summary'], modules=len(seen), original_modules=len(cases),
                 entries=count+len(entries), play=ticks+sum(e['ticks'] for e in entries))
 

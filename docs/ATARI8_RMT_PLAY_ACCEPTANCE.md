@@ -1,0 +1,63 @@
+# RMT v1 — weryfikacja rejestrów po PLAY
+
+Próba z 29.12.2026 obejmuje lokalne moduły o znanych sumach SHA-256.
+Wśród 1562 wejściowych plików jest 1073 RMT4 i 489 RMT8. Z oryginalnych
+segmentów SAP w ASMA odtworzono 1559 obrazów zgodnych bajtowo z wcześniejszym
+raportem. Trzy moduły samodzielne pochodzą z lokalnych katalogów ASMA i ASAP.
+
+## Kryteria
+
+Porównywarka wymaga stałej liczby rejestrów przez cały przebieg.
+Podsumowanie odrzuca zbyt krótki ślad, brak SKCTL, pominięty lub powtórzony
+indeks rejestru, nierówne wartości oraz sumę różną od liczby porównań.
+Kontrola C i NASM sprawdza dodatkowo 10 rejestrów na RMT4 lub 20 na RMT8
+według sygnatury właściwego segmentu. Weryfikuje liczbę wywołań z TIME
+i FASTPLAY oraz sumy SHA-256 obrazów modułów. Dla każdej pozycji PAL
+obejmuje PLAY w chwili zero i następne wywołania przed końcem TIME.
+
+## Powtórzenie
+
+Wymagane są lokalne moduły, archiwum ASMA i diagnostyczny ASAP z obsługą
+SKCTL. Ścieżki do zrzutów C i NASM oraz narzędzi przyjmuje się jak w
+[planie RMT](RMT_COMPLETENESS_PLAN.md). Pliki wynikowe należy zapisać
+w lokalnym katalogu roboczym. Nie trzeba dodawać muzyki do repozytorium.
+
+```sh
+python3 tests/test_compare_atari8_rmt_registers.py
+python3 tests/test_atari8_rmt_full_duration_probe.py
+python3 tests/probe_atari8_rmt_all_subsongs.py "$RMT_DIR" "$ASAP_DIR/asapscan" \
+  "$DUMP_C" "$LIST" --full-duration --include-single --strict-discovery \
+  --recover-discovery --asap-entry-map --stepper "$STEPPER" --skctl --report-json "$FULL"
+```
+
+Ścisła kontrola odkrywania ma osobny wynik. Po sprawdzeniu jej przyczyn
+należy wykonać drugą próbę i kontrolę kompletności.
+
+```sh
+python3 tests/probe_rmt_original_drivers.py "$RMT_DIR" "$ASMA_DIR" \
+  "$DUMP_C" "$LIST" "$STEPPER" "$ORIGINAL"
+python3 tests/summarize_rmt_play.py "$FULL" "$ORIGINAL"
+python3 tests/compare_rmt_row_corpus.py "$RMT_DIR" "$DUMP_C" "$DUMP_NASM" \
+  --play-reports "$FULL" "$ORIGINAL" --asma "$ASMA_DIR" --jobs 8
+```
+
+## Wynik
+
+Ścisła próba odkrywania ma wynik negatywny. ASAP odrzuca konwersję
+Enigma_part_2, Time_to_Turn, Dimos_Quest_Ingame i Crownland. W obu
+modułach UnMEC wygenerowany INIT nachodzi na dane. W Koza_Fighter
+konwersja wskazuje dwa wejścia, a oryginalny SAP i Sauti jedno.
+Rozbieżności pozostają w raporcie. W 1556 porównanych modułach
+(1965 wejść) nie wykryto błędu odtwarzania.
+
+Do zestawienia końcowego wchodzi 1555 modułów z pełną zgodnością map
+oraz siedem modułów sprawdzonych z oryginalnymi sterownikami SAP.
+Dla tych siedmiu wykorzystano 16 pozycji i 52 011 wywołań. Wynik
+Koza_Fighter z konwersji wyłączono, aby uniknąć dwukrotnego liczenia.
+
+Łącznie sprawdzono 1979 pozycji, **13 599 355 wywołań PLAY**
+i 187 736 840 wartości AUDF, AUDC, AUDCTL oraz SKCTL bez różnic.
+Przenośne C i NASM x86-64 dały identyczne zrzuty na tych samych wejściach.
+Są to stany po PLAY. Weryfikacja czasu wewnątrz wywołania, wyjść POKEY
+i PCM wymaga osobnych prób. Wynik nie obejmuje wszystkich zmodyfikowanych
+sterowników ani wariantów v0 i v2. Flaga EXPERIMENTAL pozostaje aktywna.

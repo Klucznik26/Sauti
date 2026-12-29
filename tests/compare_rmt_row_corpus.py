@@ -26,7 +26,12 @@ def full_comparison(args):
             raise ValueError(f'wrong image: {path}')
         return blob
 
-    def verified_task(path, line, ticks, ms, scanlines):
+    def verified_task(path, line, ticks, ms, scanlines, blob, diagnostic):
+        # Both tools can agree on a truncated stereo trace. Verify chip
+        # count against the actual XEX member, including packed modules.
+        width = {b'RMT4': 10, b'RMT8': 20}.get(blob[6:10])
+        if not width or len(diagnostic.splitlines()) != width + 1:
+            raise ValueError(f'wrong PLAY register count: {path}, line {line}')
         # PAL PLAY dispatch includes clock zero and excludes the TIME boundary.
         if (not 0 <= line <= 255 or not 1 <= scanlines <= 32767 or ms <= 0
                 or ticks != 1+(ms*1773447-1)//(114000*scanlines)):
@@ -57,7 +62,7 @@ def full_comparison(args):
             blob = checked(path, module['sha256'])
             if name not in special:
                 tasks.extend(verified_task(path, s['start_line'], s['requested_rows'],
-                                           s['duration_ms'], s['scanlines_per_row'])
+                                           s['duration_ms'], s['scanlines_per_row'], blob, s['diagnostic'])
                              for s in module['songs'])
                 continue
             key = special[name]
@@ -69,9 +74,9 @@ def full_comparison(args):
                     continue
                 member = Path(directory)/f"{name}-{entry['base']:04X}.rmt"
                 member.write_bytes(members[entry['base']])
-                checked(member, entry['member_sha256'])
+                part = checked(member, entry['member_sha256'])
                 tasks.append(verified_task(member, entry['line'], entry['ticks'],
-                                           entry['duration_ms'], entry['scanlines']))
+                                           entry['duration_ms'], entry['scanlines'], part, entry['result']))
         if not tasks or len(tasks) != total['entries'] or sum(t[2] for t in tasks) != total['play']:
             raise ValueError('incomplete PLAY coverage')
         counts = Counter()

@@ -83,6 +83,8 @@ def main():
             raise RuntimeError(f"out-of-order PLAY index at row {i}")
         if len(a)-1 != len(b) or len(b) not in ((10,20) if args.skctl else (9,18)):
             raise RuntimeError(f"unexpected mono/stereo register count at row {i}")
+        if totals and len(b) != len(totals):
+            raise RuntimeError(f"register count changed at row {i}")
         if not totals:
             totals = [0] * len(b)
             mismatches = [0] * len(b)
