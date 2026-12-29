@@ -1,4 +1,5 @@
 /* Real complete declared SAP B/C/D/S TIME: native push versus public SDK.
+ * --payload checks SAP-R through the last register row using the default SDK.
  * --prefix checks the first 100 ms including backward and forward seeks.
  * B/C, D without PLAYER and S use --standard or B-only --frame-restart with physical STIMER.
  * --auto-standard and --auto-restart verify explicit auto against a fixed model.
@@ -9,6 +10,7 @@
  * ASAP frame counts are checked by the external Python runner, not here. */
 #include "maktabasauti/maktabasauti_codec.h"
 #include "../src/decoders/retro/atari8/atari8_sapb.h"
+#include "../src/decoders/retro/atari8/atari8_sapr.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,7 +33,8 @@ int main(int argc,char **argv)
  int arguments=argc-(physical?1:0);
  CHECK(arguments==5||arguments==6);
  bool prefix=!strcmp(argv[4],"--prefix");
- CHECK(prefix||!strcmp(argv[4],"--declared-time"));
+ bool payload=arguments==5&&!strcmp(argv[4],"--payload");
+ CHECK(payload||prefix||!strcmp(argv[4],"--declared-time"));
  const char *selection=arguments==5?"explicit":!strcmp(argv[5],"--auto")?"auto":!strcmp(argv[5],"--format")?"format":!strcmp(argv[5],"--default")?"default":NULL;
  bool default_standard=arguments==6&&!strcmp(argv[5],"--default-standard");
  bool default_restart=arguments==6&&!strcmp(argv[5],"--default-restart");
@@ -43,24 +46,46 @@ int main(int argc,char **argv)
  const char *model=service?"service-stack":restart?"frame-restart":"standard";
  if(auto_standard||auto_restart)selection="auto";
  else if(!service)selection=(default_standard||default_restart)?"default":model;
+ if(payload){selection="default";model="none";}
  CHECK(selection);char *end;long song=strtol(argv[2],&end,10);CHECK(!*end&&song>=0&&song<=255);
  unsigned long rate=strtoul(argv[3],&end,10);CHECK(!*end&&rate>=8000&&rate<=192000);
  FILE *f=fopen(argv[1],"rb");CHECK(f&&!fseek(f,0,SEEK_END));long bytes=ftell(f);CHECK(bytes>0&&bytes<=1024*1024&&!fseek(f,0,SEEK_SET));
  uint8_t *input=malloc((size_t)bytes);CHECK(input&&fread(input,1,(size_t)bytes,f)==(size_t)bytes&&!fclose(f));
- Atari8SapbInfo info;CHECK(atari8_sapb_parse(input,(size_t)bytes,&info)==ATARI8_SAPB_OK&&(unsigned)song<info.songs);
- CHECK(service ? info.type=='D'&&info.has_player : info.type=='B'||
-       (standard&&(info.type=='C'||info.type=='S'||(info.type=='D'&&!info.has_player))));
- Atari8SapTime time=info.time[song];bool known=time.status==ATARI8_SAP_TIME_VALID;
- CHECK(prefix||(known&&time.duration_ms<=3600000u));
- uint64_t total=known?(uint64_t)rate*time.duration_ms/1000u:MAKTABASAUTI_UNKNOWN_LENGTH;
- uint64_t count=prefix&&total>rate/10u?rate/10u:total;CHECK(count<=SIZE_MAX/sizeof(int16_t[2]));
- size_t length=(size_t)count;Output o={calloc(length?length:1,sizeof *o.pcm),0,length};CHECK(o.pcm);
- unsigned timing=(service?ATARI8_TIMING_SERVICE_STACK:0u)|((physical||!service)?ATARI8_TIMING_STIMER:0u);
- Atari8Sapb *push=malloc(sizeof *push);CHECK(push&&atari8_sapb_open_model(push,input,(size_t)bytes,(int)song,(uint32_t)rate,capture,&o,!standard,timing)==ATARI8_SAPB_OK);
- if(known)CHECK(atari8_sapb_enable_declared_eof(push));
- if(count<total){push->machine.limit_output=true;push->machine.output_limit=count;}
- Atari8SapbResult result;do{result=atari8_sapb_interval(push);}while(result==ATARI8_SAPB_OK);
- CHECK(result==ATARI8_SAPB_EOF&&o.n==length);
+ Atari8SapbInfo info={0};
+ Atari8SapTime time={0};
+ Atari8Sapb *push=NULL;
+ Atari8Sapr *raw=NULL;
+ uint64_t total,count;
+ bool known=false;
+ if(payload){
+  raw=malloc(sizeof *raw);
+  CHECK(song==0&&raw&&atari8_sapr_open(raw,input,(size_t)bytes,(uint32_t)rate)==ATARI8_SAPR_OK);
+  info.type='R';info.stereo=raw->info.stereo;
+  total=count=atari8_sapr_length(raw);
+  CHECK(count<=3600u*rate);
+ }else{
+  CHECK(atari8_sapb_parse(input,(size_t)bytes,&info)==ATARI8_SAPB_OK&&(unsigned)song<info.songs);
+  CHECK(service ? info.type=='D'&&info.has_player : info.type=='B'||
+        (standard&&(info.type=='C'||info.type=='S'||(info.type=='D'&&!info.has_player))));
+  time=info.time[song];known=time.status==ATARI8_SAP_TIME_VALID;
+  CHECK(prefix||(known&&time.duration_ms<=3600000u));
+  total=known?(uint64_t)rate*time.duration_ms/1000u:MAKTABASAUTI_UNKNOWN_LENGTH;
+  count=prefix&&total>rate/10u?rate/10u:total;CHECK(count<=SIZE_MAX/sizeof(int16_t[2]));
+ }
+ size_t length=(size_t)count;
+ Output o={calloc(length?length:1,sizeof *o.pcm),0,length};CHECK(o.pcm);
+ if(payload){
+  for(;o.n<length;++o.n)CHECK(atari8_sapr_next(raw,o.pcm[o.n])==ATARI8_SAPR_OK);
+  int16_t extra[2];CHECK(atari8_sapr_next(raw,extra)==ATARI8_SAPR_EOF);
+  free(raw);
+ }else{
+  unsigned timing=(service?ATARI8_TIMING_SERVICE_STACK:0u)|((physical||!service)?ATARI8_TIMING_STIMER:0u);
+  push=malloc(sizeof *push);CHECK(push&&atari8_sapb_open_model(push,input,(size_t)bytes,(int)song,(uint32_t)rate,capture,&o,!standard,timing)==ATARI8_SAPB_OK);
+  if(known)CHECK(atari8_sapb_enable_declared_eof(push));
+  if(count<total){push->machine.limit_output=true;push->machine.output_limit=count;}
+  Atari8SapbResult result;do{result=atari8_sapb_interval(push);}while(result==ATARI8_SAPB_OK);
+  CHECK(result==ATARI8_SAPB_EOF&&o.n==length);
+ }
  maktabasauti_registry_t *registry=NULL;CHECK(maktabasauti_registry_create(NULL,&registry)==MAKTABASAUTI_OK&&maktabasauti_registry_add(registry,&maktabasauti_sap_desc)==MAKTABASAUTI_OK);
  maktabasauti_option_t options[]={{"sample_rate",argv[3]},{"sap.subsong",argv[2]},{"sap.scheduler",!strcmp(selection,"explicit")?"service-stack":selection}};
  maktabasauti_open_params_t params={0};params.struct_size=sizeof params;params.abi_version=MAKTABASAUTI_ABI_VERSION;
@@ -104,7 +129,8 @@ int main(int argc,char **argv)
  CHECK(maktabasauti_decoder_read(d,pcm,37,MAKTABASAUTI_FORMAT_S16,&n)==(window?MAKTABASAUTI_OK:MAKTABASAUTI_EOF)&&n==window);compare(pcm,&o,resume,n,stream.channels);
  CHECK(maktabasauti_decoder_reset(d)==MAKTABASAUTI_OK);tag(d,(unsigned)song,model);
  CHECK(maktabasauti_decoder_read(d,pcm,37,MAKTABASAUTI_FORMAT_S16,&n)==(window?MAKTABASAUTI_OK:MAKTABASAUTI_EOF)&&n==window);compare(pcm,&o,0,n,stream.channels);
- printf("PASS: real SAP-%c public %s: song=%ld rate=%lu, %zu exact PCM frames, %llu PLAYER calls, %llu missed deadlines, %llu unfinished services, owned input, registry/tags, seek, reset and EOF; duration_ms=%u declared_eof=1 loop=%u; complete declared TIME, no ASAP waveform claim\n",info.type,model,song,rate,length,(unsigned long long)(info.type=='B'||info.type=='C'?push->intervals:push->continuous_player_calls),(unsigned long long)push->missed_intervals,(unsigned long long)push->abandoned_calls,time.duration_ms,time.loop);
+ if(payload)printf("PASS: SAP-R rate=%lu channels=%u frames=%zu seek/reset/EOF\n",rate,(unsigned)stream.channels,length);
+ else printf("PASS: real SAP-%c public %s: song=%ld rate=%lu, %zu exact PCM frames, %llu PLAYER calls, %llu missed deadlines, %llu unfinished services, owned input, registry/tags, seek, reset and EOF; duration_ms=%u declared_eof=1 loop=%u; complete declared TIME, no ASAP waveform claim\n",info.type,model,song,rate,length,(unsigned long long)(info.type=='B'||info.type=='C'?push->intervals:push->continuous_player_calls),(unsigned long long)push->missed_intervals,(unsigned long long)push->abandoned_calls,time.duration_ms,time.loop);
  }
  printf("PASS: public SAP selection=%s\n",selection);
  if(physical)puts("PASS: native reference timing=physical-STIMER; SDK configuration unchanged");

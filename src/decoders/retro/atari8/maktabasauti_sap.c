@@ -263,9 +263,8 @@ static void MAKTABASAUTI_CALL sap_close(void *state)
 }
 const maktabasauti_codec_t maktabasauti_sap_desc={
     sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,"atari-sap-experimental",
-    "Atari 8-bit SAP B/C/D/S/R (experimental)","maktabasauti_sap",
-    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_HAS_TAGS|
-    MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL,0u,NULL,
+    "Atari 8-bit SAP B/C/D/S/R","maktabasauti_sap",
+    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_HAS_TAGS,0u,NULL,
     sap_probe,sap_open,sap_read,sap_seek,sap_reset,NULL,sap_tag,sap_error,NULL,sap_close,
     {NULL},{NULL}
 };

@@ -88,7 +88,7 @@ static void default_registry(void)
         CHECK(maktabasauti_registry_codec_info(registry,i,&info)==MAKTABASAUTI_OK);
         if (!strcmp(info.name,"atari-sap-experimental")) {
             CHECK((info.flags & (MAKTABASAUTI_CODEC_CAN_DECODE | MAKTABASAUTI_CODEC_EXPERIMENTAL))==
-                  (MAKTABASAUTI_CODEC_CAN_DECODE | MAKTABASAUTI_CODEC_EXPERIMENTAL));
+                  MAKTABASAUTI_CODEC_CAN_DECODE);
             ++matches;
         }
     }

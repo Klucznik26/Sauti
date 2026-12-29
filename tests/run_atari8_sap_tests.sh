@@ -86,6 +86,8 @@ fi
     src/maktabasauti/mks_io.c src/maktabasauti/mks_core.c src/maktabasauti/mks_nolegacy.c \
     src/maktabasauti/mks_registry.c src/maktabasauti/mks_decoder.c \
     src/decoders/retro/atari8/maktabasauti_sap.c $common -lm -o "$out/public-service-stream"
+# SAP-R length follows complete register rows even with a conflicting TIME.
+"$PYTHON" tests/check_atari8_sapr_public.py "$out/public-service-stream"
 if [ -n "${SAP_PUBLIC_SERVICE_STREAM_FILE:-}" ]; then
     "$out/public-service-stream" "$SAP_PUBLIC_SERVICE_STREAM_FILE" "${SAP_PUBLIC_SERVICE_SONG:-0}" "${SAP_PUBLIC_SERVICE_RATE:-8000}" --declared-time
 fi
