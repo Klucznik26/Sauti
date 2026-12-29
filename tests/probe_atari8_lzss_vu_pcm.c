@@ -8,6 +8,7 @@ extern const maktabasauti_codec_t maktabasauti_lzss_desc;
 enum { ROWS=32 };
 static uint64_t clocks,frames,values;
 static unsigned peak;
+static uint64_t sdk_hash=UINT64_C(14695981039346656037);
 static bool fixed;
 static double squares;
 
@@ -59,6 +60,8 @@ static bool probe(maktabasauti_registry_t *registry,unsigned channels,bool ntsc,
         CHECK(maktabasauti_decoder_read(decoder,samples+pos*channels,want,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_OK);
         CHECK(n && n<=want);
     }
+    for (uint64_t i=0;i<total*channels;i++)
+        sdk_hash=(sdk_hash^(uint16_t)samples[i])*UINT64_C(1099511628211);
     int16_t pair[2];
     CHECK(maktabasauti_decoder_read(decoder,pair,1,MAKTABASAUTI_FORMAT_S16,&n)==MAKTABASAUTI_EOF && !n);
     uint64_t at;
@@ -137,7 +140,8 @@ int main(int argc,char **argv)
             for (unsigned speed=1;speed<=8;speed++) failed+=!probe(registry,channels,ntsc!=0,speed);
     maktabasauti_registry_destroy(registry);
     if (failed) { fprintf(stderr,"FAIL VUPlayer %u/32 cases\n",failed);return 1; }
-    printf("PASS VUPlayer 32 cases AUDCTL=%s clocks=%llu frames=%llu peak=%u rms=%.8f\n",
-           fixed?"fixed":"changing",(unsigned long long)clocks,(unsigned long long)frames,peak,sqrt(squares/values));
+    printf("PASS VUPlayer 32 cases AUDCTL=%s clocks=%llu frames=%llu peak=%u rms=%.8f sdk=%016llx\n",
+           fixed?"fixed":"changing",(unsigned long long)clocks,(unsigned long long)frames,peak,sqrt(squares/values),
+           (unsigned long long)sdk_hash);
     return 0;
 }

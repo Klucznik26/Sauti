@@ -120,10 +120,33 @@ Po poprawce 16 prób przez wejście bez przewijania sprawdza cały PCM
 względem SAP-R, nieznaną długość, EOF i odmowę resetu.
 Program strumieniowy z domyślnym rejestrem przeszedł ASan, UBSan i LSan.
 
-## Otwarte kryterium cyfrowe i PCM
+## Cyfrowy POKEY i PCM po poprawce
 
 [Porównanie z C012294](ATARI8_LZSS_REFERENCE.md) obejmuje zrzuty,
 syntetyczny przebieg po wszystkich wartościach AUDCTL i osobne próby
-VUPlayer. Przełączenia par liczników w próbach zmiennego AUDCTL
-wykrywają błąd wspólnego POKEY także bez kompresji. Wynik blokuje
-odbiór i usunięcie flagi `EXPERIMENTAL`.
+VUPlayer. Na bazie `44d147bf` ze zmiennym AUDCTL wszystkie 32 próby
+VUPlayer zgłaszały różnice. Poprawiona konwersja liczników przy
+przełączeniu zegara i zmianie połączeń par usunęła te różnice.
+Stan wejściowy przy połączeniu uwzględnia zawinięcie dolnego bajtu
+przy jednoczesnym zakończeniu obu odliczeń.
+
+Powtórka oryginalnego playera na CPU Sauti i niezależnym CPU ASAP
+potwierdziła zgodność 24 profili, 21 504 wierszy i 193 536 bajtów.
+Dla wszystkich prób sprawdzono również skróty zrzutów ASAP względem
+kanonicznego wejścia. Ponowiono porównanie presetów i 114 układów
+custom z kompresorem w obu ścieżkach custom. Wyniki jak wyżej.
+
+## Regresja współdzielonego rdzenia
+
+Testowano izolowane źródła z `44d147bf` z poprawionym plikiem
+`atari8_pokey.c` (SHA-256
+`420d3f8c2d69af56cab80af460e2da2b928d9685832c04665d4b88a6b2e83ab9`).
+Zestaw `ASAN_OPTIONS=detect_leaks=1 make -j6 -k --output-sync=target test-atari8-pokey-formats`
+objął DAC, LZSS, SAP, VGM, CMC, MPT, MD1/MD2, MPD i RMT. Test MPD
+potwierdził skrót 20 100 818 ramek. W RMT po przejściu testów zegara
+przekroczono limit miejsca na dane tymczasowe podczas próby early END.
+Pierwsze wywołanie make zakończyło się błędem. Na tych samych źródłach
+i binariach przeniesiono TMPDIR do katalogu roboczego i wznowiono
+`tests/run_atari8_rmt_tests.sh` (inicjalizacja z linii 1–34 i od 246
+do końca). Przeszło 238 przypadków early END i cała pozostała część
+RMT. Wszystkie cele sprawdzono bez zmiany wcześniejszych wzorców.

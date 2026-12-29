@@ -255,6 +255,61 @@ static Encoded vuplayer(uint32_t header,const uint8_t *values,unsigned registers
     for(unsigned r=0;r<registers;++r)e.bytes[2u+registers-r]=values[r];
     return e;
 }
+/* C012294 be236d42, Init64. Fingerprint both chips' four raw outputs
+ * and two filter latches at every clock of probe_atari8_lzss_vu_pcm.c's
+ * changing AUDCTL pattern. The oracle received the original literal values. */
+static void vuplayer_clocks(void)
+{
+    static const uint64_t expected[16]={
+        UINT64_C(0x5494a74dc169e854), UINT64_C(0x5b86a33d25390da7),
+        UINT64_C(0xaa5a9aca7514d403), UINT64_C(0x2999e229b015822e),
+        UINT64_C(0xf91160d72aaa9918), UINT64_C(0x921583064358b945),
+        UINT64_C(0x8abf42ca4c846052), UINT64_C(0x434d387801659ad2),
+        UINT64_C(0x6d18e9c8c58fdfaf), UINT64_C(0x5b113bd019017892),
+        UINT64_C(0xc33beb2fcbf0a6bc), UINT64_C(0x9852d975a1563c27),
+        UINT64_C(0xb8338ca174c0059a), UINT64_C(0x28d5b427af06f1e6),
+        UINT64_C(0x1d91cc6b28ab5878), UINT64_C(0xeb371ec94b25b111),
+    };
+    for(unsigned ntsc=0;ntsc<2;ntsc++)for(unsigned speed=1;speed<=8;speed++){
+        unsigned period=((ntsc?29868u:35568u)+speed/2u)/speed;
+        uint8_t rows[32][18];
+        for(unsigned i=0;i<32;i++)for(unsigned j=0;j<18;j++){
+            unsigned r=j%9,c=j/9;
+            rows[i][j]=(uint8_t)(r==8?i*13+c*23:r%2?160+(r+c+i)%16:i*7+r*9+c*49);
+        }
+        Encoded e=vuplayer((1u<<23)|(ntsc<<22)|((speed-1u)<<19),rows[0],18);
+        for(unsigned i=1;i<32;i++)for(unsigned j=18;j-->0;)token(&e,true,rows[i][j],0);
+        Atari8Lzss16 decoder;
+        CHECK(atari8_lzss16_open_vuplayer(&decoder,e.bytes,e.size,32,16,0)==ATARI8_LZSS16_OK);
+        CHECK(decoder.speed==speed&&decoder.ntsc==ntsc&&decoder.registers==18);
+        Atari8Core core;
+        atari8_core_reset(&core,ntsc!=0,true);
+        for(unsigned c=0;c<2;c++)CHECK(atari8_core_write(&core,0xd20f+c*16,0));
+        atari8_core_step(&core,64);
+        for(unsigned c=0;c<2;c++)CHECK(atari8_core_write(&core,0xd20f+c*16,3));
+        uint64_t hash=UINT64_C(14695981039346656037);
+        uint8_t out[18];
+        for(unsigned i=0;i<32;i++){
+            CHECK(atari8_lzss16_next(&decoder,out)==ATARI8_LZSS16_OK&&!memcmp(out,rows[i],18));
+            static const unsigned order[]={0,2,4,6,8,1,3,5,7};
+            for(unsigned c=0;c<2;c++)for(unsigned j=0;j<9;j++)
+                CHECK(atari8_core_write(&core,0xd200+16*c+order[j],out[9*c+order[j]]));
+            for(unsigned t=0;t<period;t++){
+                atari8_core_step(&core,1);
+                for(unsigned c=0;c<2;c++){
+                    const Atari8Pokey *p=&core.pokey[c];
+                    unsigned state=(p->filter_latch[0]<<4)|(p->filter_latch[1]<<5);
+                    for(unsigned j=0;j<4;j++)state|=p->output[j]<<j;
+                    hash=(hash^state)*UINT64_C(1099511628211);
+                }
+            }
+        }
+        CHECK(atari8_lzss16_next(&decoder,out)==ATARI8_LZSS16_EOF);
+        CHECK(hash==expected[ntsc*8+speed-1]);
+    }
+    puts("PASS: VUPlayer stereo AUDCTL transitions, PAL/NTSC speeds 1-8, C012294 fingerprints");
+}
+
 static void vuplayer_variant(void)
 {
     enum { COUNT=40 };
@@ -371,7 +426,7 @@ int main(int argc, char **argv)
     if (argc==5 && !strcmp(argv[1],"dump")) return dump(argv[2],argv[3],argv[4]);
     if (argc>=3 && argc<=6) { compare_files(argv[1],argv[2],argc>=4 ? (unsigned)atoi(argv[3]) : 16u,argc>=5 && !strcmp(argv[4],"legacy"),argc==6 && !strcmp(argv[5],"exact")); puts("PASS: external LZSS register comparison"); return 0; }
     CHECK(argc==1);
-    pull_lookahead(); pull_boundaries(); overlap_and_wrap(); reject_and_bound(); profile12_interleaving(); malformed_streams(); legacy_bounds(); vuplayer_variant();
+    pull_lookahead(); pull_boundaries(); overlap_and_wrap(); reject_and_bound(); profile12_interleaving(); malformed_streams(); legacy_bounds(); vuplayer_variant(); vuplayer_clocks();
     for (unsigned ntsc=0;ntsc<2;++ntsc)
         for (unsigned nonlinear=0;nonlinear<2;++nonlinear)
             literals_and_pcm(ntsc!=0,nonlinear!=0);

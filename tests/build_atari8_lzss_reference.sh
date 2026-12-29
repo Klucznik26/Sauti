@@ -13,8 +13,16 @@ build() {
         tests/atari8_lzss_init64.c -Wl,--wrap=atari8_core_reset \
         "$atari/atari8_core.c" "$atari/atari8_pokey.c" "$atari/atari8_sapr.c" "$atari/atari8_pcm.c" -lm
 }
-build -I"$ref" tests/probe_atari8_lzss_reference.c "$ref/c012294.c" -o "$out/reference"
-set -- src/portable/sauti_lzss_custom_match_portable.c
+set --
+match=src/portable/sauti_lzss_custom_match_portable.c
+if [ "${LZSS_REFERENCE_NASM:-0}" = 1 ]; then
+    match="$out/match.o"
+    "${NASM:-nasm}" -f elf64 "$atari/sauti_lzss_custom_match.asm" -o "$match"
+    "${NASM:-nasm}" -f elf64 "$atari/sauti_pokey_dac.asm" -o "$out/dac.o"
+    set -- -DSAUTI_POKEY_DAC_EXTERNAL "$out/dac.o"
+fi
+build -I"$ref" tests/probe_atari8_lzss_reference.c "$ref/c012294.c" "$@" -o "$out/reference"
+set -- "$@" "$match"
 for name in alloc pcm reader io core nolegacy registry decoder; do
     set -- "$@" "$mks/mks_$name.c"
 done

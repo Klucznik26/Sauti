@@ -122,8 +122,8 @@ Na bazie `b68df5ab` kontrola ze stałym AUDCTL=0 przechodzi 32/32
 prób, 17 073 312 taktów obu układów, 306 768 ramek, szczyt 1 S16,
 RMS 0,51643734. **Przy zmiennym AUDCTL wszystkie 32 próby wykrywają
 różnice cyfrowe i przekroczenie tolerancji PCM.** To 32 warianty jednego
-wzorca przełączeń, a nie odsetek błędnych plików muzycznych. Sonda
-zwraca kod 1. Nie należy pomijać tego wyniku przy odbiorze.
+wzorca przełączeń, a nie odsetek błędnych plików muzycznych. Na tej wersji sonda
+zwraca kod 1. Wyniki po poprawce znajdują się poniżej.
 
 W PAL mono przy prędkości 1 zapis AUDCTL z 0x1A na 0x27 następuje
 w takcie 106 704. Pierwsza różnica dotyczy surowego wyjścia trzeciego
@@ -142,5 +142,51 @@ odliczania przy jednoczesnym rozłączeniu i zmianie zegara, rozpatrywanie
 źródła zegara osobno dla obu par, uwzględnienie impulsu poprzedniego
 dzielnika i zachowanie dolnego licznika w ostatnim takcie przeniesienia
 pozwoliły przejść 32 próby zmiennego AUDCTL (17 073 312 taktów, 306 768
-ramek, maksimum 1, RMS 0,48833958). To wynik diagnostyczny. Tych zmian
-nie wprowadzono do wspólnego rdzenia w repozytorium.
+ramek, maksimum 1, RMS 0,48833958). Był to wynik diagnostyczny. Na tym etapie
+wspólny rdzeń pozostał bez zmian.
+
+## Korekta po regresji liczników
+
+Pierwszy wariant poprawił LZSS, ale nie przeszedł dwóch istniejących
+testów. W `test_atari8_pokey_compound_join.c` zawiódł przypadek 386,
+a w `test_atari8_pokey_slow_join.c` przypadek 28. Gdy oba bajty licznika
+kończą odliczanie razem, dolny bajt zawija się i ma 256 taktów do
+następnego zdarzenia. W takim przypadku zachowujemy wspólne przeładowanie.
+Jeżeli dolny licznik nadal odlicza przy połączeniu na ostatnim takcie
+górnego, zachowujemy jego stan. Oba testy ze wzorcami sprzed poprawki
+przeszły. W osobnym uruchomieniu z C012294 sprawdzono 8192 przypadki
+łączenia i 16 384 przypadki złożonych przełączeń. Nie zmieniano wzorców.
+
+Po korekcie przeszły oba przebiegi przez publiczne API VUPlayer.
+Każdy obejmuje 32 przypadki, 17 073 312 taktów licząc układy oddzielnie
+i 306 768 ramek PCM. Skrót liczony po wszystkich wartościach S16 w
+kolejności odczytu pozwala porównać ścieżki C i NASM.
+
+| AUDCTL | Różnice cyfrowe | Szczyt S16 | RMS S16 | Skrót SDK w C i NASM |
+|---|---:|---:|---:|---|
+| Stały | 0 | 1 | 0,51643734 | `e66d62eb17e92b18` |
+| Zmienny | 0 | 1 | 0,48833958 | `cd8d6a2bb4aa81d6` |
+
+```sh
+for nasm in 0 1; do
+    out=build/lzss-ref-$nasm
+    LZSS_REFERENCE_NASM=$nasm sh tests/build_atari8_lzss_reference.sh "$ref" "$out"
+    "$out/vu" --fixed-audctl
+    "$out/vu"
+    python3 tests/check_atari8_lzss_reference.py "$out" "$native" "$encoder"
+done
+```
+
+Ścieżka NASM wymaga x86-64 ELF. Podstawowa regresja bez zewnętrznych
+źródeł sprawdza teraz również `vuplayer_clocks` w `test_atari8_lzss16.c`.
+Wzorce pochodzą z C012294 zasilonego wierszami sprzed pakowania.
+Dla każdego z 16 wariantów stereo, po każdym takcie, najpierw dla
+lewego, potem dla prawego układu, cztery bity wyjść i dwa bity zatrzasków
+filtrów tworzą bajt podawany do FNV-1a 64. Test nie przechodzi na
+`44d147bf`, a po poprawce daje zgodność we wszystkich 16 przypadkach.
+
+Ponowny pomiar na ośmiu lokalnych zrzutach zachował wyniki cyfrowe
+i PCM z tabeli, łącznie z RMS. Dla 128 strumieni potwierdzono skróty
+wejściowe i 640 przebiegów adapterów z dwoma sposobami inicjalizacji
+(106 382 480 ramek pierwszego odczytu). Obie wersje testu wszystkich
+wartości AUDCTL przeszły z maksimum 2 S16.
