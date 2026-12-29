@@ -1,4 +1,4 @@
-/* SAP D with optional services at integer multiples of the video rate. Only aggregate diagnostics leave the probe. */
+/* SAP S and SAP D with optional services at integer multiples of the video rate. Only aggregate diagnostics leave the probe. */
 #include "atari8_sapb.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -159,6 +159,19 @@ static void record_irq(Trace *t, uint64_t cycle)
     } else ++irq_unpaired;
 }
 
+/* Sample the two SoftSynth bytes after each update, before guest code
+ * can overwrite them. At most one update per scanline. */
+static struct { uint64_t cycle; uint8_t count, tick; } soft[312];
+static unsigned soft_written, soft_consumed, soft_pairs, soft_time_diff, soft_value_diff;
+static bool soft_pending;
+static void soft_reference(uint64_t cycle,const uint8_t *ram)
+{
+    if (soft_written>=312) exit(3);
+    soft[soft_written].cycle=cycle;
+    soft[soft_written].count=ram[0x45];
+    soft[soft_written++].tick=ram[0xb07b];
+}
+
 #include "observed_asap.c"
 
 /* Diagnostic only. Feed an independent ASAP chip pair from native bus
@@ -241,6 +254,15 @@ bool __wrap_atari8_machine_sap_service(Atari8Machine *m,uint16_t addr)
 static void observe(void *context,const Atari8Trace *step)
 {
     Atari8Machine *m=context;
+    if (soft_pending) {
+        soft_pending=false;
+        if (soft_consumed>=soft_written) exit(3);
+        if (soft[soft_consumed].cycle!=step->cycle) ++soft_time_diff;
+        if (soft[soft_consumed].count!=m->ram[0x45] ||
+            soft[soft_consumed].tick!=m->ram[0xb07b]) ++soft_value_diff;
+        ++soft_consumed;
+        ++soft_pairs;
+    }
     int cycle=(int)(step->cycle-origin);
     if (!probe_immediate_irq) {
         Pokey_CheckIrq(&mirror.basePokey,cycle,0x800000);
@@ -315,15 +337,17 @@ int main(int argc,char **argv)
     if (ferror(f) || !feof(f) || fclose(f)) return 2;
     static Atari8Sapb s;
     Atari8SapbInfo info;
-    if (atari8_sapb_parse(data,size,&info)!=ATARI8_SAPB_OK || info.type!='D') return 2;
+    if (atari8_sapb_parse(data,size,&info)!=ATARI8_SAPB_OK ||
+        (info.type!='D' && info.type!='S')) return 2;
+    bool service=info.type=='D' && info.has_player;
     unsigned flags=ATARI8_TIMING_STIMER;
-    if (info.has_player) flags|=ATARI8_TIMING_SERVICE_STACK;
-    if (atari8_sapb_open_model(&s,data,size,(int)song,48000,NULL,NULL,info.has_player,
+    if (service) flags|=ATARI8_TIMING_SERVICE_STACK;
+    if (atari8_sapb_open_model(&s,data,size,(int)song,48000,NULL,NULL,service,
         flags)!=ATARI8_SAPB_OK || !s.info.interval) return 2;
     unsigned period=114u*(s.info.ntsc?262u:312u);
     if (period%s.info.interval) return 2;
     unsigned intervals=period/s.info.interval;
-    unsigned services=info.has_player?intervals:0;
+    unsigned services=service?intervals:0;
     ASAP *a=ASAP_New();
     if (!a || !ASAP_Load(a,argv[1],data,(int)size) || !ASAP_PlaySong(a,(int)song,-1)) return 2;
     Atari8Machine *m=&s.machine;
@@ -348,10 +372,15 @@ int main(int argc,char **argv)
         written=consumed=0;
         sp_written=sp_consumed=0;
         irq_written=irq_consumed=0;
+        soft_written=soft_consumed=0;
         ASAP_DoFrame(a);
         PokeyPair_StartFrame(&mirror);
-        for (unsigned j=0;j<intervals;++j)
+        for (unsigned j=0;j<intervals;++j) {
+            soft_pending=info.type=='S';
             if (atari8_sapb_interval(&s)!=ATARI8_SAPB_OK) return 2;
+            if (soft_pending) return 2;
+        }
+        if (soft_written!=soft_consumed) return 2;
         sp_unpaired+=sp_written-sp_consumed;
         unpaired+=written-consumed;
         irq_unpaired+=irq_written-irq_consumed;
@@ -383,6 +412,9 @@ int main(int argc,char **argv)
     printf("speaker_pairs=%llu speaker_edges=%llu/%llu speaker_value_diff=%llu "
            "speaker_time_diff=%llu speaker_unpaired=%llu\n",sp_pairs,sp_edges,
            (unsigned long long)m->sap_consol_edges,sp_value_diff,sp_time_diff,sp_unpaired);
+    if (info.type=='S')
+        printf("soft_pairs=%u soft_time_diff=%u soft_value_diff=%u\n",
+               soft_pairs,soft_time_diff,soft_value_diff);
     printf("audio_pairs=%llu audio_value_diff=%llu audio_time_diff=%llu audio_unpaired=%llu\n",
            (unsigned long long)matched,(unsigned long long)wrong_value,
            (unsigned long long)wrong_time,(unsigned long long)unpaired);
@@ -404,7 +436,7 @@ int main(int argc,char **argv)
     printf("pairs=%u value_diff=%u earlier=%u later=%u crossed=%u peak=%u "
            "residual=%u max_residual=%u overflow=%u\n",
            pairs,value_diff,earlier,later,crossed,peak,residual,max_residual,(unsigned)overflow);
-    if (strict && (sp_value_diff || sp_time_diff || sp_unpaired || sp_edges!=m->sap_consol_edges ||
+    if (strict && (soft_time_diff || soft_value_diff || sp_value_diff || sp_time_diff || sp_unpaired || sp_edges!=m->sap_consol_edges ||
                    wrong_value || wrong_time || unpaired || irq_time_diff ||
                    irq_unpaired || service_diff || audio_diff)) return 1;
     return overflow || native.missing!=s.abandoned_calls || return_diff!=0;

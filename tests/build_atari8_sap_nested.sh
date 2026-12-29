@@ -16,6 +16,8 @@ if hashlib.sha256(src).hexdigest() != '08a7227cfd8d35ae2d508bde26b193049f5451983
     raise SystemExit('unreviewed ASAP generated source')
 s = src.decode()
 for marker, action in [
+    ('\t\tbreak;\n\tcase ASAPModuleType_DLT:\n\t\tASAP_Call6502(self, player + 0x103);',
+     'soft_reference(origin+self->cpu.cycle,self->cpu.memory);'),
     ('int delta = ((self->consol & 8) - (data & 8)) << 20;',
      'speaker_write(&reference,origin+self->cpu.cycle,data);'),
     ('\tif ((self->vdi & 0x4) == 0 && ASAP_IsIrq(self->asap)) {',

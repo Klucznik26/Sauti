@@ -1974,3 +1974,26 @@ na granicy ramki. Porównanie rejestrów nie dowodzi identyczności PCM z ASAP.
 Oba podutwory Mental_Age_Demo zachowały domyślny `standard`. Pełny test
 SDK przy 48 kHz potwierdził zgodność z liniowym PCM Sauti, przewijanie,
 reset i EOF dla 15 432 960 ramek łącznie, bez utraty terminów.
+
+### SAP S — porównanie SoftSynth z ASAP
+
+Sonda nested porównuje czas i wartości $45 oraz $B07B po każdej zmianie
+przez odtwarzacz, przed następną instrukcją programu. Test syntetyczny
+obejmuje przepełnienie i kolejny przyrost po 256 okresach.
+
+W pierwszych 64 ramkach każdego z 7 plików natywne wartości wszystkich
+394 520 zapisów audio zgadzały się z ASAP, a 172 774 czasy zapisów różniły
+się. Grupowanie odświeżania jak w ASAP w kopii diagnostycznej usunęło te
+różnice. Po rozszerzeniu do TIME zaokrąglonego w górę do pełnej ramki PAL
+zgadzało się wszystkich 68 575 519 zapisów AUDF/AUDC/AUDCTL (czas i wartość)
+oraz wartości 314 428 par liczników. Dwa czasy aktualizacji liczników
+w Aquanaut różniły się. Powtórzenie tego pliku z dodatkową opcją
+`--instant-wsync` dało 13 800 zgodnych aktualizacji i 3 014 084 zgodne
+zapisy audio. Różnice czasowe wynikają z modelu ANTIC i WSYNC.
+Zachowano produkcyjne reguły Sauti. Natywny test PCM do TIME opisano
+w sekcji SoftSynth powyżej.
+
+```sh
+sh tests/build_atari8_sap_nested.sh "$ASAP_SRC" build/soft-wsync --group-refresh --instant-wsync
+build/soft-wsync build/sap-fuzz-corpus/Aquanaut.sap 0 3450 --strict-timing
+```

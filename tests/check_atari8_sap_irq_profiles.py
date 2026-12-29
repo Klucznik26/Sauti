@@ -67,7 +67,15 @@ def main(probe):
             assert result.returncode == 0 and 'speaker_edges=1/1 ' in result.stdout
         else:
             assert result.returncode == 1 and re.search(r'speaker_unpaired=[1-9]', result.stdout)
-    print('PASS: independent SAP D IRQ dispatch, IRQST reads and timed audio writes')
+        # Four SoftSynth updates per PAL frame. Start at one so the
+        # first update wraps the tick byte and the 257th increments again.
+        path.write_bytes(b'SAP\r\nTYPE S\r\nINIT 2000\r\n\xff\xff'
+                         + segment(0x45, b'\x01') + segment(0xb07b, b'\xff')
+                         + segment(0x2000, bytes.fromhex('ad 7b b0 8d 01 d2 4c 00 20')))
+        output = subprocess.check_output([probe, path, '0', '65', '--strict-timing'], text=True)
+        assert 'soft_pairs=260 soft_time_diff=0 soft_value_diff=0' in output
+        assert 'services_per_frame=0' in output and re.search(r'audio_pairs=[1-9]', output)
+    print('PASS: SAP D IRQ dispatch, IRQST reads, timed audio writes and SAP S counters')
 
 
 if __name__ == '__main__':
