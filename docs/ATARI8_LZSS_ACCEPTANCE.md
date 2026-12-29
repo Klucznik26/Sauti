@@ -119,3 +119,11 @@ W teście przed poprawką nie udało się otworzyć pierwszej próby.
 Po poprawce 16 prób przez wejście bez przewijania sprawdza cały PCM
 względem SAP-R, nieznaną długość, EOF i odmowę resetu.
 Program strumieniowy z domyślnym rejestrem przeszedł ASan, UBSan i LSan.
+
+## Otwarte kryterium cyfrowe i PCM
+
+[Porównanie z C012294](ATARI8_LZSS_REFERENCE.md) obejmuje zrzuty,
+syntetyczny przebieg po wszystkich wartościach AUDCTL i osobne próby
+VUPlayer. Przełączenia par liczników w próbach zmiennego AUDCTL
+wykrywają błąd wspólnego POKEY także bez kompresji. Wynik blokuje
+odbiór i usunięcie flagi `EXPERIMENTAL`.
