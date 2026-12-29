@@ -1,4 +1,4 @@
-/* Experimental RMT adapter for the native MaktabaSauti codec interface.
+/* RMT adapter for the native MaktabaSauti codec interface.
  * No registration is performed here. Playback fidelity and feature support
  * remain limited by the internal RMT player. */
 #include "maktabasauti/maktabasauti_codec.h"
@@ -914,11 +914,11 @@ static void MAKTABASAUTI_CALL rmt_close(void *state)
     }
 }
 
+/* Keep historical lookup identifiers for compatibility. Flags indicate release status. */
 const maktabasauti_codec_t maktabasauti_rmt_desc={
     sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,"atari-rmt-experimental",
-    "Raster Music Tracker RMT v1 (experimental)","maktabasauti_rmt",
-    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_HAS_TAGS|
-    MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL,0u,NULL,
+    "Raster Music Tracker (RMT)","maktabasauti_rmt",
+    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_HAS_TAGS,0u,NULL,
     rmt_probe,rmt_open,rmt_read,rmt_seek,rmt_reset,NULL,rmt_tag,rmt_error,NULL,rmt_close,
     {NULL},{NULL}
 };

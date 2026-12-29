@@ -1327,7 +1327,9 @@ int main(int argc, char **argv)
         info.struct_size=sizeof(info);
         CHECK(maktabasauti_registry_codec_info(registry,i,&info)==MAKTABASAUTI_OK);
         if (!strcmp(info.name,"atari-rmt-experimental")) {
-            CHECK(info.flags&MAKTABASAUTI_CODEC_EXPERIMENTAL);
+            CHECK(info.flags&MAKTABASAUTI_CODEC_CAN_DECODE);
+            CHECK(!(info.flags&MAKTABASAUTI_CODEC_EXPERIMENTAL));
+            CHECK(!strcmp(info.description,"Raster Music Tracker (RMT)"));
             found=true;
         }
     }

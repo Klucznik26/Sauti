@@ -60,7 +60,7 @@ i 187 736 840 wartości AUDF, AUDC, AUDCTL oraz SKCTL bez różnic.
 Przenośne C i NASM x86-64 dały identyczne zrzuty na tych samych wejściach.
 Są to stany po PLAY. Weryfikacja czasu wewnątrz wywołania, wyjść POKEY
 i PCM wymaga osobnych prób. Wynik nie obejmuje wszystkich zmodyfikowanych
-sterowników ani wariantów v0 i v2. Flaga EXPERIMENTAL pozostaje aktywna.
+sterowników ani wariantów v0 i v2. Zobacz [końcowy przegląd](ATARI8_RMT_ACCEPTANCE.md).
 
 ## Wybór podutworu i przewijanie w profilach odtwarzacza
 
@@ -109,7 +109,7 @@ z raportu PLAY. Nie wystąpiła żadna różnica.
 Najkrótszy sprawdzony przebieg miał 9626 ramek. Osobna kompilacja
 z ASan, UBSan i kontrolą wycieków przeszła 63 kombinacje map oraz
 42 kombinacje dla pięciu plików z `tests/rmt_v1_reported_cases.json`.
-Sanitizery obejmują kod C. Status RMT pozostaje EXPERIMENTAL.
+Sanitizery obejmują kod C.
 
 ### Pierwszy punkt kontrolny przy 48 kHz
 

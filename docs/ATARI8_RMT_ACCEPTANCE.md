@@ -5,7 +5,15 @@ Wyniki poniżej rozdzielają standardowy player, zmodyfikowane sterowniki
 i testy zgodności API. Liczb z nakładających się zbiorów nie należy dodawać.
 Ścieżki źródłowe w tabelach są względne wobec
 [`src/decoders/retro/atari8`](../src/decoders/retro/atari8).
-RMT pozostaje oznaczony jako `EXPERIMENTAL`.
+
+## Decyzja po przeglądzie
+
+Po spełnieniu kryteriów 1–4 i przeglądzie ograniczeń usunięto flagę
+`EXPERIMENTAL` z deskryptora RMT. Test domyślnego rejestru sprawdza
+możliwość dekodowania, brak tej flagi oraz opis kodeka. Dla zgodności
+z aplikacjami zachowano identyfikatory `atari-rmt-experimental` i
+`rmt-experimental`. Decyzja dotyczy zakresu poniżej. Bloki PLR i TUN
+pozostają nieobsługiwane podczas odtwarzania.
 
 ## Format i wybór utworu
 
