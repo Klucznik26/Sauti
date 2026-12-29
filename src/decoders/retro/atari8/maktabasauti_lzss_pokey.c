@@ -173,8 +173,7 @@ static void MAKTABASAUTI_CALL close_codec(void *state)
 }
 const maktabasauti_codec_t maktabasauti_lzss_pokey_desc={
     sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,"lzss-pokey-experimental",
-    "Atari LZSS POKEY (explicit profile and clock, experimental)","maktabasauti_lzss_pokey",
-    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|
-    MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL,0u,NULL,
+    "Atari LZSS POKEY (explicit profile and clock)","maktabasauti_lzss_pokey",
+    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK,0u,NULL,
     probe,open_codec,read_codec,seek_codec,reset_codec,NULL,NULL,error_codec,NULL,close_codec,{NULL},{NULL}
 };

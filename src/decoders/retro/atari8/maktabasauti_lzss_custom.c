@@ -182,5 +182,5 @@ static void MAKTABASAUTI_CALL close_codec(void *state)
 {Custom *s=state;if(s)s->host->free(s->host->user,s);}
 const maktabasauti_codec_t maktabasauti_lzss_custom_desc={sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,
     "lzss-pokey-custom-experimental","Atari LZSS POKEY custom token profiles (streaming)","maktabasauti_lzss_pokey",
-    MAKTABASAUTI_CODEC_FLAG_STREAMING|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL,
+    MAKTABASAUTI_CODEC_FLAG_STREAMING|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK,
     0u,NULL,probe,open_codec,read_codec,seek_codec,reset_codec,NULL,NULL,error_codec,NULL,close_codec,{NULL},{NULL}};

@@ -198,13 +198,24 @@ static void public_host(void)
     CHECK(maktabasauti_registry_create(NULL,&registry)==MAKTABASAUTI_OK);
     CHECK(maktabasauti_registry_add(registry,&maktabasauti_lzss_pokey_desc)==MAKTABASAUTI_OK);
 #else
-    bool found=false;
+    /* Historical lookup names stay stable. Flags carry release status. */
+    static const char *const names[]={
+        "lzss-pokey-experimental","lzss-pokey-stream-experimental",
+        "lzss-pokey-custom-experimental","lz8","lz12","lz16","lzss"
+    };
+    bool found[sizeof names/sizeof names[0]]={false};
     for (size_t i=0;i<maktabasauti_registry_codec_count(maktabasauti_default_registry());++i) {
         maktabasauti_codec_info_t info={0}; info.struct_size=sizeof info;
         CHECK(maktabasauti_registry_codec_info(maktabasauti_default_registry(),i,&info)==MAKTABASAUTI_OK);
-        if (!strcmp(info.name,"lzss-pokey-experimental")) found=true;
+        for(size_t j=0;j<sizeof names/sizeof names[0];j++)if(!strcmp(info.name,names[j])){
+            CHECK(!found[j]);
+            CHECK(info.flags&MAKTABASAUTI_CODEC_CAN_DECODE);
+            CHECK(!(info.flags&MAKTABASAUTI_CODEC_EXPERIMENTAL));
+            CHECK(!strstr(info.description,"experimental"));
+            found[j]=true;
+        }
     }
-    CHECK(found);
+    for(size_t j=0;j<sizeof names/sizeof names[0];j++)CHECK(found[j]);
 #endif
     maktabasauti_option_t options[]={{"lzss.profile","lzss16"},{"lzss.clock","pal"},{"lzss.seek_limit_seconds","0"}};
     /* 0: an unknown name, 1: the explicit codec, 2: the extension, which only the plain codecs of the default registry know. */

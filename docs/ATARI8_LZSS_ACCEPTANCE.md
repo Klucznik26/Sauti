@@ -1,6 +1,35 @@
 # Odbiór LZSS POKEY w Sauti i MaktabaSauti
 
-Stan 29.12.2026. Odbiór trwa. Deskryptory eksperymentalne zachowują flagę.
+Stan 29.12.2026. Po poprawce POKEY w `502c8965` i przeglądzie wyników
+ukończono odbiór w opisanym zakresie. Usunięto flagę `EXPERIMENTAL`
+z siedmiu wpisów rejestru. Aplikacje powinny sprawdzać flagi
+`maktabasauti_registry_codec_info`. Nazwy służą do wyszukiwania kodeka.
+Starsze opisy w dokumentacji ogólnej poprzedzają ten odbiór.
+
+| Identyfikator | Zakres |
+|---|---|
+| `lzss-pokey-experimental` | Buforowany, mono, jawny profil 8/12/16 i zegar. |
+| `lzss-pokey-stream-experimental` | Strumieniowy, jawny profil, również VUPlayer z jednym lub dwoma układami. |
+| `lzss-pokey-custom-experimental` | Strumieniowy, mono, jawne pola tokenu i zegar. |
+| `lz8`, `lz12`, `lz16`, `lzss` | Wybór według rozszerzenia. VUPlayer sprawdzono dla `.lzss` i `.lz16`. |
+
+### Ograniczenia
+
+- Surowe strumienie nie mają sygnatury ani sumy kontrolnej. Przy kilku
+  dopuszczalnych interpretacjach należy jawnie wskazać wersję, profil
+  i zegar. Dla `-e` trzeba podać dokładną liczbę wierszy `lzss.frames`.
+  Jeśli pomijamy próbne dekodowanie, warto jawnie wybrać `lzss.version`.
+- Bez przewijania nie ma automatycznego pomiaru długości ani pętli,
+  seek i resetu. Wczesny VUPlayer bez flag nagłówka może wymagać
+  `lzss.pokeys`, `lzss.clock` oraz `lzss.fastplay`.
+- Adapter custom obejmuje 114 odwracalnych układów. Przy tokenach
+  12-bitowych odrzuca offset szerszy niż 8 bitów ze względu na
+  nieokreślone przesunięcie w oryginalnym kompresorze.
+- Wynik odnosi się do odtwarzania zrzutów rejestrów. Zrzuty nie zawierają
+  zmian między wierszami. Niezależny pomiar obejmuje kontrolowany start
+  POKEY i model cyfrowy, bez pomiaru wyjścia analogowego Atari.
+  Próby VUPlayer w tym odbiorze są syntetyczne. Nie powtarzano
+  historycznego skanu 240 plików z dokumentacji API.
 
 ## Kryteria
 
@@ -150,3 +179,12 @@ i binariach przeniesiono TMPDIR do katalogu roboczego i wznowiono
 `tests/run_atari8_rmt_tests.sh` (inicjalizacja z linii 1–34 i od 246
 do końca). Przeszło 238 przypadków early END i cała pozostała część
 RMT. Wszystkie cele sprawdzono bez zmiany wcześniejszych wzorców.
+
+## Kontrola rejestru po zmianie statusu
+
+Na czystej kopii `502c8965` z nowymi deskryptorami i testem rejestru
+przeszły samodzielny zestaw LZSS i wszystkie trzy programy testowe
+domyślnego rejestru z ASan, UBSan i LSan. Dla każdej z siedmiu nazw
+test sprawdza dokładnie jeden wpis, dostępność dekodowania, brak
+flagi eksperymentalnej i aktualny opis. Nazwy wyszukiwania pozostały
+niezmienione.

@@ -229,11 +229,11 @@ static void MAKTABASAUTI_CALL close_codec(void *state)
 {Stream *s=state;if(s)s->host->free(s->host->user,s);}
 const maktabasauti_codec_t maktabasauti_lzss_stream_desc={sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,
     "lzss-pokey-stream-experimental","Atari LZSS POKEY streaming (explicit profile and clock)","maktabasauti_lzss_pokey",
-    MAKTABASAUTI_CODEC_FLAG_STREAMING|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL,
+    MAKTABASAUTI_CODEC_FLAG_STREAMING|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK,
     0u,NULL,probe,open_codec,read_codec,seek_codec,reset_codec,NULL,NULL,error_codec,NULL,close_codec,{NULL},{NULL}};
 #define PLAIN_CODEC(symbol,name,text) const maktabasauti_codec_t symbol={sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION, \
     name,text,"maktabasauti_lzss_pokey", \
-    MAKTABASAUTI_CODEC_FLAG_STREAMING|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL, \
+    MAKTABASAUTI_CODEC_FLAG_STREAMING|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK, \
     0u,NULL,probe_plain,open_codec,read_codec,seek_codec,reset_codec,NULL,NULL,error_codec,NULL,close_codec,{NULL},{NULL}}
 PLAIN_CODEC(maktabasauti_lz8_desc,"lz8","Atari LZSS POKEY, 8-bit matches (.lz8)");
 PLAIN_CODEC(maktabasauti_lz12_desc,"lz12","Atari LZSS POKEY, 12-bit matches (.lz12)");
