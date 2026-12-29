@@ -61,3 +61,52 @@ Przenośne C i NASM x86-64 dały identyczne zrzuty na tych samych wejściach.
 Są to stany po PLAY. Weryfikacja czasu wewnątrz wywołania, wyjść POKEY
 i PCM wymaga osobnych prób. Wynik nie obejmuje wszystkich zmodyfikowanych
 sterowników ani wariantów v0 i v2. Flaga EXPERIMENTAL pozostaje aktywna.
+
+## Wybór podutworu i przewijanie w profilach odtwarzacza
+
+Po obu porównaniach PLAY można wykorzystać te same raporty i obrazy
+RMT v1 do sprawdzenia odtwarzacza Sauti, który wywołuje deskryptor
+kodeka MaktabaSauti. Raport wyjściowy musi być nowym plikiem.
+
+```sh
+make build/probe_rmt_player_subsongs
+python3 tests/probe_rmt_profile_seek.py "$RMT_DIR" "$FULL" "$ORIGINAL" \
+  build/probe_rmt_player_subsongs build/rmt-profile-seek.json
+```
+
+Sonda wybiera każdy podutwór w każdym zwykłym profilu. Sprawdza
+`default`, `staggered`, `staggered-40` oraz dla mono `staggered-41`.
+Profil `staggered-sk` dostępny z mapy sterownika ma
+[oddzielne porównanie](ATARI8_RMT_SKCTL_PCM.md).
+Przy 48 kHz sonda porównuje maksymalnie 24 576 ramek na kombinację
+z bezpośrednim otwarciem tej samej linii w strumieniu RMT. Dla mapy
+wycina wskazany segment do osobnego obrazu XEX. Porównanie sprawdza
+dokładnie każdy kanał po przeliczeniu S16 na float.
+
+Po odczycie sekwencyjnym sonda przewija do ramki 511, następnie 73 ramki
+przed końcem sprawdzanego okna i na początek. Dla bardzo krótkich okien
+odpowiednio ogranicza pozycje. Porównuje bajtowo do 137 ramek po każdym
+skoku. Pierwszy odczyt przecina granicę dwóch porcji po 512 ramek.
+Jest to kontrola wyboru linii, konfiguracji i powtarzalności początku
+PCM. Nie sprawdza punktów kontrolnych po 10 sekundach ani zgodności
+z analogowym wyjściem sprzętu.
+
+Domyślna kolejność w Crownland wynika z położenia linii w module.
+Mapa SAP zachowuje kolejność oryginalnego programu. W Dimos Quest Ingame
+domyślnie dostępny jest pierwszy segment, a przez mapę wszystkie trzy.
+Dlatego raport podaje osobno liczbę wejść domyślnych i liczbę wejść PLAY.
+Przy liczeniu pokrycia PLAY siedem map zastępuje domyślne listy tych
+samych plików. Przy liczeniu operacji testowych uwzględniamy oba przebiegi.
+
+Wynik z 29.12.2026 dla kompilacji z NASM obejmuje wszystkie 1979 wejść
+z raportu PLAY. Nie wystąpiła żadna różnica.
+
+| Wybór | Moduły | Wejścia | Kombinacje z profilem | Ramki sekwencyjne | Skoki |
+|---|---:|---:|---:|---:|---:|
+| Domyślny | 1562 | 1977 | 7373 | 181 007 864 | 22 119 |
+| Jawna mapa SAP | 7 | 16 | 63 | 1 548 288 | 189 |
+
+Najkrótszy sprawdzony przebieg miał 9626 ramek. Osobna kompilacja
+z ASan, UBSan i kontrolą wycieków przeszła 63 kombinacje map oraz
+42 kombinacje dla pięciu plików z `tests/rmt_v1_reported_cases.json`.
+Sanitizery obejmują kod C. Status RMT pozostaje EXPERIMENTAL.
