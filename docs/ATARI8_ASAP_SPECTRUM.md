@@ -1896,3 +1896,35 @@ Kontrola regresji Mental_Age_Demo w trybie standardowym, również do końca
 TIME przy 48 kHz, potwierdziła zgodność buforowanego i liniowego PCM
 w obu podutworach (10 997 280 oraz 4 435 680 ramek). Wszystkie 16 032
 wywołania PLAYER zakończyły się bez utraty terminu.
+
+### SAP B — kontrola RANDOM w oknie 500 ramek obrazu
+
+Opcja `--video-frames 500` w `tests/probe_atari8_sap_gate_corpus.py`
+przelicza ramki PAL (312 linii) lub NTSC (262) na interwały FASTPLAY.
+Sonda zaokrągla liczbę interwałów w górę. Przy niecałkowitym ilorazie
+pomiar obejmuje również końcówkę ostatniego interwału. Raport zachowuje
+liczbę żądanych ramek i liczbę interwałów osobno.
+
+Dla 12 plików z tabeli izolacji RANDOM uruchomiono wszystkie 16 podutworów
+w trybie standardowym. W każdym zgadzały się cyfrowe wyjścia POKEY
+z C012294 i siatka czasowa. Dwanaście podutworów wykonało łącznie
+2331 odczytów RANDOM bez różnic. Pozostałe cztery, w tym oba podutwory
+Mental_Age_Demo, nie czytały RANDOM. Model C012294 otrzymywał zapisy
+natywnego CPU. Pomiar nie ustala zgodności wykonania CPU z ASAP.
+
+| Plik | FASTPLAY | Interwały na 500 ramek | Odczyty w 500 interwałach | Odczyty w 500 ramkach |
+| --- | ---: | ---: | ---: | ---: |
+| Lets_Frog_3D | 160 | 975 | 2 | 2 |
+| Piua_TarCZoWA | 78 | 2000 | 0 | 5 |
+| X_Plorat | 156 | 1000 | 16 | 38 |
+
+Dla tych trzech plików osobny test PCM przy 48 kHz potwierdził dla
+pierwszych 11 sekund każdego podutworu zgodność 528 000 ramek odtwarzania
+buforowanego z liniowym Sauti, również po przewinięciu i resecie.
+
+Ważny wyjątek stanowi Decision_in_the_Desert. W standardowym harmonogramie
+500 wykonanych interwałów i 90 pominiętych terminów dało 590 ramek
+(20 985 120 taktów). Żądana długość to minimum. Zgodność siatki uwzględnia
+pominięcia i nie oznacza braku opóźnień PLAYER. W Mental_Age_Demo 0
+sprawdzono 1155 wejść IRQ, bez pominiętych terminów. Powtórzenie całego
+pomiaru dało identyczne dane po odczytaniu JSON.

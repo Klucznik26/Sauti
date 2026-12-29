@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 from probe_atari8_sap_gate_corpus import (classify, classify_entry, classify_irq, classify_random, classify_timing,
-                                         duration_ms, irq_selection, tasks)
+                                         duration_ms, irq_selection, tasks, video_intervals)
 from check_atari8_sap_short_time import fixture, long_irq_fixture, segment
 
 
@@ -115,7 +115,12 @@ def main(probe):
                                                         '8d 09 d2 a9 01 8d 0e d2 60'))
                          + segment(0x2200, bytes.fromhex('a9 00 8d 0e d2 40'))
                          + segment(0xfffe, b'\x00\x22'))
-        for periods in (32, 33):
+        row = next(tasks(Path(work), True, 'D'))
+        assert video_intervals(row, 8) == 32
+        assert video_intervals(dict(row, clock=1789773), 8) == 27
+        assert video_intervals(dict(row, fastplay=160), 500) == 975
+        assert video_intervals(dict(row, fastplay=624), 1) == 1
+        for periods in (video_intervals(row, 8), 33):
             result = subprocess.run([probe, path, str(periods), 'service-stack', '0'],
                                     stdout=subprocess.PIPE, text=True)
             late = json.loads(result.stdout)

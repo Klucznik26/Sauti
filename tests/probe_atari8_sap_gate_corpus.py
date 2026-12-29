@@ -169,6 +169,12 @@ def classify_timing(row, intervals, chips):
     return 'match'
 
 
+def video_intervals(row, frames):
+    """Cover whole video frames, rounding up to the next service boundary."""
+    lines = 262 if row['clock'] == 1789773 else 312
+    return (frames * lines + row['fastplay'] - 1) // row['fastplay']
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archive', type=Path)
@@ -178,7 +184,10 @@ def main():
     parser.add_argument('--all-songs', action='store_true')
     parser.add_argument('--irq-active-from', type=Path,
                         help='restrict selected songs to those with IRQ activity in a previous JSONL report')
-    parser.add_argument('--intervals', type=int)
+    window = parser.add_mutually_exclusive_group()
+    window.add_argument('--intervals', type=int)
+    window.add_argument('--video-frames', type=int,
+                        help='cover this many PAL/NTSC frames, rounded up to whole FASTPLAY intervals')
     parser.add_argument('--declared-max-ms', type=int,
                         help='run to EOF for positive TIME entries up to this duration')
     parser.add_argument('--nonstandard-fastplay', action='store_true',
@@ -187,6 +196,9 @@ def main():
                         help='increase interval count to cover at least this much nominal time')
     parser.add_argument('--workers', type=int, default=4)
     args = parser.parse_args()
+    if args.video_frames is not None and (not 1 <= args.video_frames <= 100000
+                                          or args.declared_max_ms is not None or args.min_ms):
+        parser.error('expected 1..100000 video frames without --declared-max-ms or --min-ms')
     if args.declared_max_ms is not None and (not 1 <= args.declared_max_ms <= 3600000
                                               or args.intervals is not None or args.min_ms):
         parser.error('expected 1..3600000 ms without --intervals or --min-ms')
@@ -205,6 +217,8 @@ def main():
         path = args.archive / row['file']
         unit = 114000 * row['fastplay']
         intervals = max(args.intervals, (args.min_ms * row['clock'] + unit - 1) // unit)
+        if args.video_frames:
+            intervals = video_intervals(row, args.video_frames)
         if intervals > 100000:
             raise ValueError(f'window exceeds probe limit for {path}')
         attempts = []
@@ -222,6 +236,8 @@ def main():
         if args.declared_max_ms:
             intervals = chips[0]['intervals'] if chips and chips[0].get('declared_eof') else None
         timing = classify_timing(row, intervals, chips) if intervals is not None else 'unverified'
+        if args.video_frames:
+            row['video_frames_requested'] = args.video_frames
         return dict(**row, intervals=intervals, timing=timing, probe=identity, attempts=attempts, status=status, irq=irq,
                     random=classify_random(chips) if status != 'error' else 'error',
                     entry=classify_entry(chips) if status != 'error' else 'error')
