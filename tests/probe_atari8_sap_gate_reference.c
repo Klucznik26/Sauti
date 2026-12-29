@@ -19,6 +19,7 @@ typedef struct {
     uint64_t high_writes, seroc_enables, serout_writes, pad_delta, first_delta, cpu_delta;
     uint64_t first_cpu_delta, ref_high, cpu_high, timer_status_delta, first_timer_delta;
     uint64_t cycle, checks, writes, first, mismatches, active;
+    uint64_t random_reads, random_bad, first_random_bad;
     unsigned first_mask;
     uint64_t volume_only;
     uint64_t raw[4], gate[4], voice[4];
@@ -85,6 +86,25 @@ static void advance(Chip *c,uint64_t cycle)
     }
     c->cycle=cycle;
 }
+/* A CPU read completes after the final POKEY tick, including RDY stalls.
+ * Instruction fetches in the SAP D service stub bypass the chip. */
+static Atari8CpuRead bus_read;
+static uint8_t observe_read(void *context,uint16_t address)
+{
+    Atari8Machine *m=context;
+    uint8_t value=bus_read(context,address);
+    if((address&0xff0fu)==0xd20au &&
+       !(m->sap_service_fetch&&address==0xd20au&&m->cpu.pc==address)){
+        Chip *c=&chips[count==2&&(address&16u)];
+        advance(c,m->master_cycles);
+        ++c->random_reads;
+        if(value!=ad_pokey_read(&c->ref,R_RANDOM)){
+            if(!c->random_bad)c->first_random_bad=m->master_cycles;
+            ++c->random_bad;
+        }
+    }
+    return value;
+}
 static void write_event(void *context,uint64_t cycle,uint16_t address,uint8_t value)
 {
     (void)context;
@@ -117,6 +137,8 @@ bool __wrap_atari8_machine_init(Atari8Machine *m,bool ntsc,bool stereo,uint32_t 
         ad_pokey_init(&chips[i].timers,m->pcm.clock_hz,rate);
         ad_pokey_write(&chips[i].timers,W_SKCTL,3);
     }
+    bus_read=m->cpu.read;
+    m->cpu.read=observe_read;
     m->observe_pokey_write=write_event;
     return true;
 }
@@ -282,6 +304,8 @@ int main(int argc,char **argv)
                      late,max_late,grid_bad,pcm_clock_bad);
         if(!i)printf(",\"intervals\":%" PRIu64 ",\"generated_frames\":%" PRIu64
                      ",\"declared_eof\":%u",sap.intervals,machine->frames,(unsigned)declared);
+        printf(",\"random_reads\":%" PRIu64 ",\"random_bad\":%" PRIu64
+               ",\"first_random_bad\":%" PRIu64,c->random_reads,c->random_bad,c->first_random_bad);
         array("raw",c->raw);array("gate",c->gate);array("voice",c->voice);
         puts("}");
         active|=c->active!=0;

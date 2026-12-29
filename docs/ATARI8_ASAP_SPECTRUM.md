@@ -1823,3 +1823,33 @@ sh tests/build_atari8_sap_nested.sh "$ASAP_SRC" build/d-irq --group-refresh --in
 python3 tests/check_atari8_sap_irq_profiles.py build/d-irq
 build/d-irq build/sap-fuzz-corpus/1_bit_Chase.sap 0 64 --mirror-irq --mirror-status --mirror-random --pressed --strict-timing
 ```
+
+### Natywne odczyty RANDOM z niezależnym modelem C012294
+
+Sonda `probe_atari8_sap_gate_reference.c` porównuje bajty po ostatnim
+takcie odczytu CPU, również po oczekiwaniu na RDY. Model C012294
+(`c012294.c` SHA-256 `4d74730bdab1dddae9b870176051aac290df6d0528766bb5d8c26b659428dd5a`)
+otrzymuje zapisy Sauti od inicjalizacji. Jego wyniki nie trafiają do CPU.
+Test syntetyczny obejmuje stereo, zmianę AUDCTL, lustro $D2FA, WSYNC
+i pomijanie pobrań kodu PLAYER spod $D20A.
+
+Dla 757 lokalnych podutworów SAP D sprawdzono 64 ramki PAL na podutwór
+(64, 128 lub 256 interwałów odpowiednio dla FASTPLAY 312, 156 lub 78).
+W 25 podutworach wszystkie 72 389 odczytów zgadzały się z C012294.
+W pozostałych 732 nie było odczytów. W żadnym przebiegu nie stwierdzono
+błędów siatki FASTPLAY ani zegara PCM. Raport korpusu klasyfikuje
+`random` niezależnie od wyjść POKEY, bo 21 z tych 25 programów
+używało głośnika przy nieaktywnych głosach POKEY.
+
+| SAP D do końca TIME | Odczyty RANDOM | Różnice | Ramki PCM 48 kHz |
+| --- | ---: | ---: | ---: |
+| Sinclair_Swing | 19 968 | 0 | 1 025 328 |
+| File_Not_Found | 3 665 | 0 | 1 237 440 |
+| Single_Jingle | 2 292 | 0 | 1 315 680 |
+
+Odczyty policzono do końca ostatniego interwału. Osobny test
+`probe_atari8_sap_service_stream.c` z `--declared-time --standard`
+potwierdził identyczność PCM z liniowym odtwarzaniem Sauti przy resetach
+i przewijaniu wstecz w każdym z trzech utworów. Porównanie z modelem
+wspiera zachowanie natywnego RANDOM mimo różnic z ASAP. Nadal brakuje
+bezpośredniego pomiaru na sprzęcie i porównania analogowego wyjścia GTIA.

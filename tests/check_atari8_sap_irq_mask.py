@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from probe_atari8_sap_gate_corpus import (classify, classify_entry, classify_irq, classify_timing,
+from probe_atari8_sap_gate_corpus import (classify, classify_entry, classify_irq, classify_random, classify_timing,
                                          duration_ms, irq_selection, tasks)
 from check_atari8_sap_short_time import fixture, long_irq_fixture, segment
 
@@ -62,9 +62,29 @@ def serial_output(probe, path):
     assert classify_irq([dict(chip, serial_status_delta_clocks=1)]) == 'serial_diff'
 
 
+def random_inputs(probe, path):
+    # PLAYER fetches through $D20A must not count. Read the primary chip
+    # once and secondary twice per service, including a mirror after WSYNC.
+    header = b'SAP\r\nTYPE D\r\nSTEREO\r\nINIT 2000\r\nPLAYER 2100\r\n\xff\xff'
+    init = segment(0x2000, bytes.fromhex('4c 00 20'))
+    for code, counts in [('60', [0, 0]),
+                         ('a9 80 8d 18 d2 ad 0a d2 ad 1a d2 8d 0a d4 ad fa d2 60', [4, 8])]:
+        path.write_bytes(header + init + segment(0x2100, bytes.fromhex(code)))
+        result = subprocess.run([probe, path, '4', 'service-stack', '0'],
+                                stdout=subprocess.PIPE, text=True)
+        chips = [json.loads(line) for line in result.stdout.splitlines()]
+        assert classify(result.returncode, chips) == 'inactive'
+        assert [c['random_reads'] for c in chips] == counts
+        assert classify_random(chips) == ('match' if any(counts) else 'inactive')
+        assert all(c['first_random_bad'] == 0 for c in chips)
+    assert classify_random([chips[0], dict(chips[1], random_bad=1)]) == 'diff'
+    assert classify_random([{}]) == 'unverified'
+
+
 def main(probe):
     with tempfile.TemporaryDirectory() as work:
         path = Path(work) / 'irq-mask.sap'
+        random_inputs(probe, path)
         serial_output(probe, path)
         for stereo in (False, True):
             for enable, clock in ((0, None), (8, None), (0xfb, None), (8, 3), (8, 0x13)):

@@ -119,6 +119,19 @@ def classify_irq(chips):
     return 'match' if base['ref_irq_asserted'] else 'inactive'
 
 
+def classify_random(chips):
+    """Inactive POKEY voices can still supply RANDOM to the GTIA speaker."""
+    if not chips:
+        return 'error'
+    if any('random_reads' not in c or 'random_bad' not in c for c in chips):
+        return 'unverified'
+    if any(not 0 <= c['random_bad'] <= c['random_reads'] for c in chips):
+        return 'error'
+    if any(c['random_bad'] for c in chips):
+        return 'diff'
+    return 'match' if any(c['random_reads'] for c in chips) else 'inactive'
+
+
 def classify_entry(chips):
     """Report CPU frame checks independently of line activity and audio."""
     if not chips:
@@ -210,6 +223,7 @@ def main():
             intervals = chips[0]['intervals'] if chips and chips[0].get('declared_eof') else None
         timing = classify_timing(row, intervals, chips) if intervals is not None else 'unverified'
         return dict(**row, intervals=intervals, timing=timing, probe=identity, attempts=attempts, status=status, irq=irq,
+                    random=classify_random(chips) if status != 'error' else 'error',
                     entry=classify_entry(chips) if status != 'error' else 'error')
 
     counts = Counter()
@@ -221,6 +235,7 @@ def main():
             print(json.dumps(row), file=out, flush=True)
             counts[row['type'], row['status']] += 1
             counts[row['type'], 'entry_' + row['entry']] += 1
+            counts[row['type'], 'random_' + row['random']] += 1
             counts[row['type'], 'irq_' + row['irq']] += 1
             counts[row['type'], 'timing_' + row['timing']] += 1
     if not counts:
