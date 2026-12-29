@@ -130,6 +130,7 @@ static void by_extension(bool long_seek)
             Host h; maktabasauti_host_t host; void *state; char text[8]; size_t needed; uint64_t actual;
             fixture(&h,stereo); h.data[6+0x95]=0xa3;               /* bass notes differ in .cmr */
             codec=plain ? plain_codec[i] : &maktabasauti_cmc_desc;
+            CHECK(!(codec->flags & MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL));
             if (!plain) { h.key[0]="cmc.variant"; h.value[0]=kind[i]; }
             CHECK(open_song(&h,&host,&info[plain],&state)==MAKTABASAUTI_OK);
             CHECK(codec->read(state,pcm[plain],24000,&got)==MAKTABASAUTI_OK && got==24000);
