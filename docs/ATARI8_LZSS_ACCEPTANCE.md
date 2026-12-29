@@ -6,12 +6,12 @@ z siedmiu wpisów rejestru. Aplikacje powinny sprawdzać flagi
 `maktabasauti_registry_codec_info`. Nazwy służą do wyszukiwania kodeka.
 Starsze opisy w dokumentacji ogólnej poprzedzają ten odbiór.
 
-| Identyfikator | Zakres |
-|---|---|
-| `lzss-pokey-experimental` | Buforowany, mono, jawny profil 8/12/16 i zegar. |
-| `lzss-pokey-stream-experimental` | Strumieniowy, jawny profil, również VUPlayer z jednym lub dwoma układami. |
-| `lzss-pokey-custom-experimental` | Strumieniowy, mono, jawne pola tokenu i zegar. |
-| `lz8`, `lz12`, `lz16`, `lzss` | Wybór według rozszerzenia. VUPlayer sprawdzono dla `.lzss` i `.lz16`. |
+| Identyfikator | Status | Zakres |
+|---|---|---|
+| `lzss-pokey-experimental` | **Ukończony** | Buforowany, mono, jawny profil 8/12/16 i zegar. |
+| `lzss-pokey-stream-experimental` | **Ukończony** | Strumieniowy, jawny profil, również VUPlayer z jednym lub dwoma układami. |
+| `lzss-pokey-custom-experimental` | **Ukończony** | Strumieniowy, mono, jawne pola tokenu i zegar. |
+| `lz8`, `lz12`, `lz16`, `lzss` | **Ukończony** | Wybór według rozszerzenia. VUPlayer sprawdzono dla `.lzss` i `.lz16`. |
 
 ### Ograniczenia
 
@@ -188,3 +188,48 @@ domyślnego rejestru z ASan, UBSan i LSan. Dla każdej z siedmiu nazw
 test sprawdza dokładnie jeden wpis, dostępność dekodowania, brak
 flagi eksperymentalnej i aktualny opis. Nazwy wyszukiwania pozostały
 niezmienione.
+
+## Pełne utwory i zrzuty, 29.12.2026
+
+Na bazie `c90a3b20` przeszło 156 porównań strumieni rejestrów i 390
+pełnych odczytów adapterów, łącznie 215 413 290 ramek mono S16 przy 8 kHz.
+Każdy odczyt porównano próbka po próbce z nieskompresowanym SAP-R
+po normalizacji AUDC przez kompresor. Sprawdzono EOF, ponowne odczytanie
+ostatnich 17 ramek po seek i pierwszych 37 po reset. ASan i UBSan przeszły.
+LSan wyłączono ze względu na ptrace. Obie ścieżki PCM używają tego samego
+POKEY. Niezależne pomiary opisuje [raport wzorców](ATARI8_LZSS_REFERENCE.md).
+
+- Osiem wcześniejszych zrzutów i cały face-reference.sapr (20 718 wierszy
+  NTSC) przeszło wszystkie 16 kombinacji profilu, wersji i zakończenia.
+- Vacares, Altercation i Emotions Bits przeszły do deklarowanego TIME
+  (odpowiednio 8 062, 9 172 i 14 916 wierszy PAL). Wybrano po jednej
+  kombinacji na profil. ASAP pobierał rejestry raz na klatkę wideo.
+- Presety 8/12/16 sprawdzają trzy adaptery. Układ 10/6/3 sprawdza custom.
+
+Powtórzenie z lokalnym korpusem i kompresorem opisanym wyżej (Bash).
+Katalog wynikowy musi być nowy. Do repozytorium nie dołączamy nagrań.
+
+```bash
+set -eu
+d=$(mktemp -d build/lzss-whole.XXXXXX)
+export ASAN_OPTIONS=detect_leaks=0
+ATARI8_LZSS_CUSTOM_OUT="$d" sh tests/run_atari8_lzss_custom_tests.sh
+v=build/lzss-v48-real-audit
+# Pierwszy zrzut ma nagłówek bez zegara. Manifest źródła wskazuje NTSC.
+sed '2a NTSC\r' "$v/00/input.sapr" > "$d/00ntsc.sapr"
+probe=(python3 tests/probe_atari8_lzss_songs.py "$encoder" "$d")
+inputs=(--sapr build/face-reference.sapr --sapr "$d/00ntsc.sapr")
+for f in "$v"/0[1-5]/input.sapr build/lzss-two-source-weighted-audit/0[01]/input.sapr; do
+    inputs+=(--sapr "$f")
+done
+for i in {0..15}; do
+    "${probe[@]}" --case "$i" "${inputs[@]}" > "$d/$i.log"
+done
+for i in 0 5 10 15; do
+    "${probe[@]}" --case "$i" --asapscan build/rmt-early-end-discovery-audit/asapscan \
+        --sap build/sap-fuzz-corpus/Vacares.sap 0 \
+        --sap build/sap-fuzz-corpus/Altercation.sap 0 \
+        --sap build/sap-fuzz-corpus/Emotions_Bits.sap 0 > "$d/long$i.log"
+done
+python3 tests/check_atari8_lzss_whole.py "$d"
+```

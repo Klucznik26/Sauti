@@ -75,6 +75,8 @@ def main():
     parser.add_argument('--asapscan', type=Path)
     parser.add_argument('--sap', nargs=2, action='append', default=[], metavar=('FILE','SONG'))
     parser.add_argument('--sapr', type=Path, action='append', default=[])
+    parser.add_argument('--case', type=int, choices=range(16),
+                        help='4 * profile index (8,12,16,custom) + 2 * legacy + exact')
     args = parser.parse_args()
     sources = [(Path(p), int(s)) for p,s in args.sap]+[(p,None) for p in args.sapr]
     if not sources:
@@ -95,6 +97,9 @@ def main():
                 for version in ('current','legacy'):
                     for tail in ('normal','exact'):
                         legacy, exact = int(version=='legacy'), int(tail=='exact')
+                        index = ('lzss8', 'lzss12', 'lzss16', 'custom').index(profile)
+                        if args.case is not None and args.case != 4*index + 2*legacy + exact:
+                            continue
                         packed.unlink(missing_ok=True)
                         run([args.encoder,'-q',*flags,*(['-x'] if legacy else []),*(['-e'] if exact else []),sap,packed])
                         params = [packed,raw,off,length,minimum,version,tail]
