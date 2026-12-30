@@ -93,7 +93,7 @@ static void build(Buf *f,const Spec *sp){
         close_box(f,es);
         if(sp->qt_wave){size_t tm=open_box(f,"\0\0\0\0");close_box(f,tm);close_box(f,wv);}
         close_box(f,es);close_box(f,en);close_box(f,sd); }
-    if(sp->sc_track){size_t st=open_box(f,"stts");u32(f,0);u32(f,1);u32(f,sp->samples);u32(f,block);close_box(f,st);}
+    if(sp->sc_track){size_t st=open_box(f,"stts");u32(f,0);u32(f,!sp->frag);if(!sp->frag){u32(f,sp->samples);u32(f,block);}close_box(f,st);}
     if(sp->stz2&&!sp->big_au&&!sp->frag){
         size_t sz=open_box(f,"stz2");u32(f,0);u32(f,sp->stz2);u32(f,sp->samples);                 /* reserved(3) + field_size */
         for(unsigned i=0;i<sp->samples;i++){
@@ -103,9 +103,13 @@ static void build(Buf *f,const Spec *sp){
     }else{ size_t sz=open_box(f,"stsz");u32(f,0);u32(f,sp->big_au?9000u:0u);u32(f,sp->frag?0u:sp->samples);
       if(!sp->big_au&&!sp->frag){for(unsigned i=0;i<(sp->stsz_truncated?sp->samples/2u:sp->samples);i++)u32(f,bytes);}
       close_box(f,sz); }
-    { size_t sc=open_box(f,"stsc");u32(f,0);u32(f,1);u32(f,1);u32(f,sp->samples);u32(f,1);close_box(f,sc); }
+    if(sp->sc_track && sp->frag){
+        size_t sc=open_box(f,"stsc");u32(f,0);u32(f,0);close_box(f,sc);
+    }else{ size_t sc=open_box(f,"stsc");u32(f,0);u32(f,1);u32(f,1);u32(f,sp->samples);u32(f,1);close_box(f,sc); }
     size_t stco_at=0;
-    if(!sp->drop_stco){ size_t co=open_box(f,"stco");u32(f,0);u32(f,1);stco_at=f->n;u32(f,0);close_box(f,co); }
+    if(sp->sc_track && sp->frag){
+        size_t co=open_box(f,"stco");u32(f,0);u32(f,0);close_box(f,co);
+    }else if(!sp->drop_stco){ size_t co=open_box(f,"stco");u32(f,0);u32(f,1);stco_at=f->n;u32(f,0);close_box(f,co); }
     close_box(f,stbl);close_box(f,minf);close_box(f,mdia);close_box(f,trak);
     if(sp->smpb){                                                               /* moov/udta/meta/ilst/----/{mean,name,data} */
         size_t ud=open_box(f,"udta"),me=open_box(f,"meta");u32(f,0);

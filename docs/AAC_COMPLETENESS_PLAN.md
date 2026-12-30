@@ -2359,3 +2359,44 @@ Test test_aac_mp4 w wersji PORTABLE=1 oraz kompilacja TEST_SCALABLE_MKS
 z SDK przeszły pod ASan, UBSan i LSan. Raporty dla 28 stosów i 364
 dotychczasowych konfiguracji są identyczne. Z tymi samymi sanitizerami
 przeszły test_aac_containers i test_aac_checkpoint_oom.
+
+### AOT 20 • wielowarstwowe fMP4 z epConfig 0 (2026-12-30)
+
+Adapter natywny i SDK obsługują fragmenty z 2–8 zależnymi ścieżkami
+opisanymi w poprzedniej sekcji. Każdy moof musi zawierać po jednym
+traf każdej warstwy z tą samą liczbą AU i ciągłym czasem tfdt od zera.
+Parser odczytuje tfdt w wersji 0 i 1. Rozmiary i czasy trwania mogą
+pochodzić z trex, tfhd albo trun. Obsługiwane są jawna podstawa
+przesunięć i default-base-is-moof. Błędne dane jednej ścieżki wycofują
+wpisy całej grupy, bez przesunięcia zegara. Parser serii próbek jest
+wspólny z ER TwinVQ, kontrola czasu stosu dotyczy ER Scalable.
+
+Dla wejścia bez seek SDK wymaga pustych początkowych tabel próbek.
+Czyta dane z mdat w kolejności AU i wewnątrz niej od podstawy do
+najwyższej warstwy. Zachowuje częściowo odczytaną warstwę po
+WOULD_BLOCK. Po zużyciu fragmentu zwalnia wpisy do ponownego użycia,
+zachowując czas następnego fragmentu. Kolejność traf w moof może być
+odwrotna. Transmisja z danymi ułożonymi całymi ścieżkami, oddzielne
+moof dla poszczególnych warstw i niezerowe przesunięcia kompozycji
+pozostają poza tym zakresem. Zwykły wielowarstwowy MP4 nadal wymaga seek.
+
+Testy wykorzystują 28 syntetycznych fMP4 przy 48 kHz, głębokości 2–8,
+mono i stereo, 960 i 1024 próbki. Każdy plik ma trzy fragmenty po
+dwie AU na ścieżkę. Pełny PCM porównano bitowo z równoważnym sygnałem
+AOT 6 z Sauti. To kontrola transportu. Niezależny koder i multiplekser
+wielowarstwowego ER Scalable wciąż wymagają osobnego sprawdzenia.
+
+* Indeks odrzucił 336 mutacji obejmujących czas tfdt, identyfikator
+  ścieżki, brak traf oraz nieprawidłową liczbę próbek lub czas trwania.
+  Po odmowie sprawdzono długość każdej ścieżki i ponowiono poprawny moof.
+* W SDK po seek i resecie sprawdzono PCM do EOF, a po uszkodzeniu
+  czwartej AU najwyższej warstwy także powtarzalność błędnego seek.
+* Przy odczycie porcjami do trzech bajtów z WOULD_BLOCK sprawdzono
+  pełny przebieg oraz 56 odmów. Błędny czas trzeciego fragmentu daje
+  CORRUPT_DATA po czterech AU. Brak ostatniego bajtu daje TRUNCATED
+  po pięciu AU. Porównano wszystkie próbki poprzedzające błąd.
+
+Wersja PORTABLE=1 test_aac_mp4 i kompilacja TEST_SCALABLE_MKS z SDK
+dały identyczne raporty dla 28 wielowarstwowych MP4, 28 fMP4 i 364
+konfiguracji jednowarstwowych. Pod ASan, UBSan i LSan przeszły oba
+testy oraz test_aac_er_twinvq, test_aac_checkpoint_oom i test_aac_containers.

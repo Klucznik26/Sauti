@@ -169,6 +169,82 @@ static size_t box_tag(const Buf *f,const char *name){
 static void store32(uint8_t *p,unsigned n){
     for(int i=3;i>=0;i--){p[i]=(uint8_t)n;n>>=8;}
 }
+static void stack_fragments(Buf *file,size_t moov,unsigned layers,unsigned n,
+                            const unsigned bytes[8],uint8_t packets[8][96]){
+    size_t mvex=open_box(file,"mvex");
+    for(unsigned i=0;i<layers;i++){
+        size_t tx=open_box(file,"trex");
+        u32(file,0);u32(file,i+1);u32(file,1);u32(file,n);u32(file,bytes[i]);u32(file,0);
+        close_box(file,tx);
+    }
+    close_box(file,mvex);
+    close_box(file,moov);
+    SautiAacMp4Info info;
+    SautiAacMp4Index *index=sauti_aac_mp4_scalable_index(file->b,file->n,&info);
+    assert(index && sauti_aac_mp4_er_stack(index,NULL)==layers);
+    for(unsigned f=0;f<3;f++){
+        if(f==1){
+            size_t gap=open_box(file,"free");
+            while(file->n<16384)u8(file,0);
+            close_box(file,gap);
+        }
+        size_t moof=open_box(file,"moof"),mf=open_box(file,"mfhd"),patch[8][2];
+        size_t bad[4]={0};
+        u32(file,0);u32(file,f+1);close_box(file,mf);
+        /* Reverse traf order. Rotate defaults between trex, tfhd and trun. */
+        for(unsigned i=layers;i-->0;){
+            size_t traf=open_box(file,"traf"),tfhd=open_box(file,"tfhd");
+            u32(file,f==0?0x20000:f==1?0x20018:1);
+            u32(file,i+1);
+            if(f==1){u32(file,n);u32(file,bytes[i]);}
+            if(f==2){u32(file,0);u32(file,(unsigned)moof);}
+            close_box(file,tfhd);
+            size_t dt=open_box(file,"tfdt");
+            u32(file,f?0x1000000:0);
+            if(f)u32(file,0);
+            u32(file,f*2*n);
+            if(i==layers-1){
+                bad[0]=file->n-1;
+                bad[1]=tfhd+15;
+                bad[2]=traf+4;
+            }
+            close_box(file,dt);
+            for(unsigned k=0;k<2;k++){
+                size_t run=open_box(file,"trun");
+                u32(file,f==2?0x301:1);u32(file,1);
+                patch[i][k]=file->n;u32(file,0);
+                if(f==2){u32(file,n);u32(file,bytes[i]);}
+                if(i==layers-1 && k==1)bad[3]=f==2?file->n-5:run+15;
+                close_box(file,run);
+            }
+            close_box(file,traf);
+        }
+        close_box(file,moof);
+        size_t size=file->n-moof-8,mdat=open_box(file,"mdat");
+        for(unsigned k=0;k<2;k++)for(unsigned i=0;i<layers;i++){
+            store32(file->b+patch[i][k],(unsigned)(file->n-moof));
+            raw(file,packets[i]+(f*2+k)*bytes[i],bytes[i]);
+        }
+        close_box(file,mdat);
+        /* A failure on the last logical layer must roll back earlier tracks
+         * and the clock. Retry the original fragment on the same index. */
+        for(unsigned j=0;j<4;j++){
+            uint8_t saved=file->b[bad[j]];
+            file->b[bad[j]]=j==1?1:saved^1;
+            assert(!sauti_aac_mp4_index_add_moof(index,moof,file->b+moof+8,size));
+            assert(sauti_aac_mp4_index_count(index)==2*f);
+            for(unsigned i=0;i<layers;i++){
+                uint64_t off;uint32_t len;
+                assert(!sauti_aac_mp4_layer_get(index,i,2*f,&off,&len));
+            }
+            file->b[bad[j]]=saved;
+        }
+        assert(sauti_aac_mp4_index_add_moof(index,moof,file->b+moof+8,size));
+        assert(sauti_aac_mp4_index_count(index)==2*f+2);
+    }
+    sauti_aac_mp4_index_free(index);
+}
+
 static void stack_file(Buf *file,Spec sp,unsigned layers){
     Buf track;
     size_t patch[8],start[8],moov=0;
@@ -199,7 +275,7 @@ static void stack_file(Buf *file,Spec sp,unsigned layers){
         }
         sp.sc_au=packets[i];sp.sc_size=bytes[i];sp.sc_track=i+1;
         build(&track,&sp);
-        size_t begin=box_tag(&track,"trak")-4,end=box_tag(&track,"mdat")-4;
+        size_t begin=box_tag(&track,"trak")-4,end=box_tag(&track,sp.frag?"mvex":"mdat")-4;
         if(!i){
             file->n=0;
             raw(file,track.b,begin);
@@ -208,6 +284,10 @@ static void stack_file(Buf *file,Spec sp,unsigned layers){
         patch[i]=file->n+box_tag(&track,"stco")+12-begin;
         start[i]=file->n;
         raw(file,track.b+begin,end-begin);
+    }
+    if(sp.frag){
+        stack_fragments(file,moov,layers,sp.frame960?960:1024,bytes,packets);
+        return;
     }
     close_box(file,moov);
     size_t mdat=open_box(file,"mdat");
@@ -241,6 +321,45 @@ static void stack_file(Buf *file,Spec sp,unsigned layers){
         file->b[at]=saved;
     }
 }
+
+#ifdef TEST_SCALABLE_MKS
+static void stack_live_errors(Buf *file,unsigned n,unsigned channels,const float *expected){
+    /* Target the last fragment, beyond the SDK's initial probe. */
+    size_t dt=0;
+    for(size_t i=16384;i+4<file->n;i++)if(!memcmp(file->b+i,"tfdt",4))dt=i;
+    assert(dt && dt+16<file->n);
+    for(unsigned corrupt=0;corrupt<2;corrupt++){
+        if(corrupt)file->b[dt+15]^=1;
+        else file->n--;
+        LiveSource src={.file=file};
+        maktabasauti_open_params_t p={0};
+        maktabasauti_decoder_t *d=NULL;
+        p.struct_size=sizeof p;p.abi_version=MAKTABASAUTI_ABI_VERSION;
+        p.io.struct_size=sizeof p.io;p.io.user=&src;p.io.read=live_read;
+        assert(maktabasauti_decoder_open(&p,&d)==MAKTABASAUTI_OK);
+        src.armed=1;
+        unsigned limit=(corrupt?4:5)*n;
+        size_t pos=0;
+        for(unsigned tries=0;;tries++){
+            assert(tries<1000);
+            float pcm[377*2];
+            size_t got=0;
+            maktabasauti_result_t r=maktabasauti_decoder_read(d,pcm,377,MAKTABASAUTI_FORMAT_F32,&got);
+            assert(got<=377 && pos+got<=limit);
+            assert(!memcmp(pcm,expected+pos*channels,got*channels*sizeof(float)));
+            pos+=got;
+            if(r==MAKTABASAUTI_E_WOULD_BLOCK)continue;
+            if(r==MAKTABASAUTI_OK){assert(got);continue;}
+            assert(r==(corrupt?MAKTABASAUTI_E_CORRUPT_DATA:MAKTABASAUTI_E_TRUNCATED));
+            break;
+        }
+        assert(pos==limit && src.blocked);
+        maktabasauti_decoder_close(d);
+        if(corrupt)file->b[dt+15]^=1;
+        else file->n++;
+    }
+}
+#endif
 
 static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode, int iso, unsigned er,unsigned layers) {
     Spec sp={0};
@@ -354,7 +473,7 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
             d=NULL;
             memset(&p.io,0,sizeof p.io);
             p.io.struct_size=sizeof p.io;p.io.user=&src;p.io.read=live_read;
-            if(layers){
+            if(layers && !mode){
                 assert(maktabasauti_decoder_open(&p,&d)!=MAKTABASAUTI_OK && !d);
                 break;
             }
@@ -383,10 +502,11 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
     }
     if(mode)assert(src.blocked && retries && src.pos==f.n);
     if(d)maktabasauti_decoder_close(d);
+    if(layers && mode)stack_live_errors(&f,n,channels,expected);
 #endif
     if(layers){
         corrupt_middle(&f,layers-1,n,channels,expected);
-        printf("PASS ER stack %u layers %u channels %u samples\n",layers,channels,n);
+        printf("PASS ER stack %u layers %u channels %u samples %s\n",layers,channels,n,mode?"fMP4":"MP4");
         return;
     }
     if(iso<0){
@@ -441,7 +561,7 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
 }
 int main(void){
     for(unsigned layers=2;layers<=8;layers++)for(unsigned ch=1;ch<=2;ch++)for(unsigned flag=0;flag<=1;flag++)
-        scalable_mp4(ch,flag,0,-1,1,layers);
+        for(unsigned mode=0;mode<2;mode++)scalable_mp4(ch,flag,mode,-1,1,layers);
     for(unsigned er=0;er<13;er++){
         for(unsigned ch=1;ch<=2;ch++)for(unsigned flag=0;flag<=1;flag++)
             for(unsigned mode=0;mode<4;mode++)scalable_mp4(ch,flag,mode,-1,er,0);

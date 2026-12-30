@@ -159,7 +159,11 @@ static maktabasauti_result_t live_pump(dec_t *d, mp4_priv_t *p) {
             if (p->idx && !p->shape && p->mi.aot != 20u && p->mi.ep_config == 1u) { sauti_aac_mp4_index_free(p->idx); p->idx = NULL; }
         }
         live_acc_free(d, p);
-        if(sauti_aac_mp4_er_stack(p->idx,NULL))return MAKTABASAUTI_E_NOT_SEEKABLE;
+        if(sauti_aac_mp4_er_stack(p->idx,NULL)){
+            if(!sauti_aac_mp4_index_has_fragments(p->idx) || sauti_aac_mp4_index_count(p->idx))
+                return MAKTABASAUTI_E_NOT_SEEKABLE;
+            d->scalable_stack=p->idx;
+        }
         if (!p->idx && !p->esc) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
         if (p->esc) {
             if (!esc_forward_order(p)) return MAKTABASAUTI_E_NOT_SEEKABLE;
@@ -196,13 +200,13 @@ static maktabasauti_result_t live_next_box(dec_t *d, mp4_priv_t *p) {
     if (r != MAKTABASAUTI_OK) return r;                                                  /* EOF: urwane ostatnie pudelko = koniec (jak w starym demuxerze) */
     n = h->peek(h->user, d->rd, b, 16u);
     if (n < 0) return (maktabasauti_result_t)n;
-    if (n < 8) return p->esc&&n>0?MAKTABASAUTI_E_TRUNCATED:MAKTABASAUTI_EOF;                                                   /* smieci krotsze niz naglowek za ostatnim pudelkiem */
+    if (n < 8) return (p->esc||d->scalable_stack)&&n>0?MAKTABASAUTI_E_TRUNCATED:MAKTABASAUTI_EOF;                                                   /* smieci krotsze niz naglowek za ostatnim pudelkiem */
     size = ((uint64_t)b[0] << 24) | ((uint64_t)b[1] << 16) | ((uint64_t)b[2] << 8) | b[3];
     type = ((uint32_t)b[4] << 24) | ((uint32_t)b[5] << 16) | ((uint32_t)b[6] << 8) | b[7];
     hdr = 8u;
     if (size == 1u) {
         unsigned i;
-        if (n < 16) return p->esc?MAKTABASAUTI_E_TRUNCATED:MAKTABASAUTI_EOF;
+        if (n < 16) return (p->esc||d->scalable_stack)?MAKTABASAUTI_E_TRUNCATED:MAKTABASAUTI_EOF;
         size = 0; for (i = 0; i < 8u; i++) size = (size << 8) | b[8 + i];
         hdr = 16u;
     }
@@ -520,27 +524,55 @@ static maktabasauti_result_t mp4_tvq_fetch(dec_t *d, mp4_priv_t *p) {
  * never pair a saved base AU with another sample's enhancement data. */
 static maktabasauti_result_t stack_fetch(dec_t *d,mp4_priv_t *p){
     const maktabasauti_host_t *h=d->host;
-    if(p->pos>=sauti_aac_mp4_index_count(p->idx))return MAKTABASAUTI_EOF;
+    while(p->pos-p->base>=sauti_aac_mp4_index_count(p->idx)){
+        if(!p->live)return MAKTABASAUTI_EOF;
+        sauti_aac_mp4_index_forget_units(p->idx);
+        p->base=p->pos;
+        maktabasauti_result_t r=p->acc_active?live_pump(d,p):live_next_box(d,p);
+        if(r!=MAKTABASAUTI_OK)return r;
+    }
     unsigned count=sauti_aac_mp4_er_stack(p->idx,NULL);
     uint32_t used=2*count;
     uint8_t *payload=d->frame+7;
     for(unsigned i=0;i<count;i++){
         uint64_t off;
         uint32_t bytes;
-        if(!sauti_aac_mp4_layer_get(p->idx,i,p->pos,&off,&bytes) || !bytes ||
-           bytes>FRAME_BUF_MAX-7u-used || off>INT64_MAX || h->seek(h->user,d->rd,(int64_t)off,0)<0)
-            return MAKTABASAUTI_E_CORRUPT_DATA;
+        if(!sauti_aac_mp4_layer_get(p->idx,i,p->pos-p->base,&off,&bytes) || !bytes ||
+           bytes>FRAME_BUF_MAX-7u-used || off>INT64_MAX)return MAKTABASAUTI_E_CORRUPT_DATA;
+        if(p->live){
+            if(i<p->live_part){used+=bytes;continue;}
+            if(!p->got){
+                while(off>=p->boundary){
+                    maktabasauti_result_t r=live_next_box(d,p);
+                    if(r==MAKTABASAUTI_EOF)return MAKTABASAUTI_E_TRUNCATED;
+                    if(r!=MAKTABASAUTI_OK)return r;
+                    if(p->acc_active)return MAKTABASAUTI_E_CORRUPT_DATA;
+                }
+                if(off<p->cur)return MAKTABASAUTI_E_NOT_SEEKABLE;
+                if(p->live_box_type!=FCC_MDAT || bytes>p->boundary-off)return MAKTABASAUTI_E_CORRUPT_DATA;
+                maktabasauti_result_t r=live_discard(d,p,off);
+                if(r==MAKTABASAUTI_EOF)return MAKTABASAUTI_E_TRUNCATED;
+                if(r!=MAKTABASAUTI_OK)return r;
+            }
+        }else{
+            if(h->seek(h->user,d->rd,(int64_t)off,0)<0)return MAKTABASAUTI_E_CORRUPT_DATA;
+            p->got=0;
+        }
         payload[2*i]=(uint8_t)(bytes>>8);
         payload[2*i+1]=(uint8_t)bytes;
-        while(bytes){
-            int64_t got=h->read(h->user,d->rd,payload+used,bytes);
+        while(p->got<bytes){
+            int64_t got=h->read(h->user,d->rd,payload+used+p->got,bytes-p->got);
             if(got<0)return (maktabasauti_result_t)got;
             if(!got)return MAKTABASAUTI_E_TRUNCATED;
-            if(got>bytes)return MAKTABASAUTI_E_CORRUPT_DATA;
-            used+=(uint32_t)got;
-            bytes-=(uint32_t)got;
+            if((uint64_t)got>bytes-p->got)return MAKTABASAUTI_E_CORRUPT_DATA;
+            p->got+=(size_t)got;
+            if(p->live)p->cur+=(uint64_t)got;
         }
+        p->got=0;
+        used+=bytes;
+        if(p->live)p->live_part=i+1;
     }
+    p->live_part=0;
     wrap_adts(d,p,used);
     p->pos++;
     return MAKTABASAUTI_OK;
@@ -549,9 +581,9 @@ static maktabasauti_result_t mp4_fetch(dec_t *d) {
     const maktabasauti_host_t *h = d->host; mp4_priv_t *p = (mp4_priv_t *)d->cptr; uint64_t off; uint32_t sz; size_t got = 0;
     if (!p) return MAKTABASAUTI_E_INTERNAL;
     if(p->esc)return mp4_esc_fetch(d,p);
+    if(d->scalable_stack)return stack_fetch(d,p);
     if (p->live) return live_fetch(d, p);
     if (p->shape) return mp4_tvq_fetch(d, p);
-    if(d->scalable_stack)return stack_fetch(d,p);
     if (!sauti_aac_mp4_index_get(p->idx, p->pos, &off, &sz)) return MAKTABASAUTI_EOF;
     if (sz == 0u || sz > (p->mi.has_pce ? 49152u : 8184u)) return MAKTABASAUTI_E_CORRUPT_DATA;
     if (off > (uint64_t)INT64_MAX || h->seek(h->user, d->rd, (int64_t)off, 0) < 0) return MAKTABASAUTI_E_CORRUPT_DATA;   /* pozycja poza plikiem */
@@ -571,7 +603,7 @@ static maktabasauti_result_t mp4_resync(dec_t *d) {
     const mp4_priv_t *p = d->cptr;
     /* Indexed live TwinVQ classes are promised audio, not trailing tags.
      * Preserve container corruption instead of translating it to clean EOF. */
-    return p && (p->esc || (p->live && p->shape)) ? MAKTABASAUTI_E_CORRUPT_DATA : MAKTABASAUTI_EOF;
+    return p && (p->esc || d->scalable_stack || (p->live && p->shape)) ? MAKTABASAUTI_E_CORRUPT_DATA : MAKTABASAUTI_EOF;
 }
 static maktabasauti_result_t mp4_scan(dec_t *d, int64_t resume, uint64_t *count, int *consistent) {
     mp4_priv_t *p = (mp4_priv_t *)d->cptr; (void)resume;
