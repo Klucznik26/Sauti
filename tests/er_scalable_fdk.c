@@ -22,6 +22,50 @@ static void append_range(Writer *dst,const Writer *src,unsigned first,unsigned e
     assert(first<=end && end<=src->pos);
     for(unsigned i=first;i<end;i++)put(dst,1,(src->data[i/8]>>(7-i%8))&1);
 }
+/* Split each channel into equal spectra. Four global_gain steps halve
+ * amplitude. FDK sees the original one-layer AU, not the generated stack. */
+static void check_layers(SautiAacScalableState *state,const Writer *src,
+                         const SautiAacErScalableConfig *cfg,unsigned depth,
+                         unsigned short_win,unsigned bands,const unsigned side[2],
+                         const unsigned reverse[2],const unsigned filter[2],
+                         const unsigned spectrum[2],float *pcm){
+    unsigned channels=cfg->base.channels,count=1u<<depth;
+    Writer base={0},ext={0};
+    append_range(&base,src,0,side[0]);
+    put(&ext,short_win?4:6,bands);
+    if(channels==2)put(&ext,2,0); /* no new M/S bands */
+    for(unsigned c=0;c<channels;c++){
+        unsigned end=c+1<channels?side[c+1]:src->pos;
+        append_range(&base,src,side[c],side[c]+2);
+        unsigned start=side[c]+2;
+        for(unsigned j=0;j<=cfg->rvlc;j++){
+            unsigned at=j?reverse[c]:start;
+            unsigned gain=0;
+            assert(at>=start && at+8<=filter[c]);
+            for(unsigned k=at;k<at+8;k++)gain=2*gain+((src->data[k/8]>>(7-k%8))&1);
+            assert(gain>=4*depth);
+            append_range(&base,src,start,at);
+            append_range(&ext,src,start,at);
+            put(&base,8,gain-4*depth);
+            put(&ext,8,gain-4*depth);
+            start=at+8;
+        }
+        append_range(&base,src,start,end);
+        append_range(&ext,src,start,filter[c]);
+        append_range(&ext,src,spectrum[c],end);
+    }
+    const uint8_t *au[8];
+    size_t sizes[8];
+    SautiAacErScalableConfig configs[8];
+    for(unsigned i=0;i<count;i++){
+        const Writer *unit=i?&ext:&base;
+        au[i]=unit->data;
+        sizes[i]=(unit->pos+7)/8;
+        configs[i]=*cfg;
+    }
+    assert(sauti_aac_scalable_er_layers(state,au,sizes,count,configs,pcm,NULL)==1);
+}
+
 static SautiAacScalableSpan span(Writer *w){
     unsigned bytes=(w->pos+7)/8;
     if(w->pos%8)w->data[bytes-1]|=(1u<<(8-w->pos%8))-1;
@@ -61,7 +105,8 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
     assert(aacDecoder_SetParam(dec,AAC_CONCEAL_METHOD,0)==AAC_DEC_OK);
     assert(aacDecoder_SetParam(dec,AAC_PCM_LIMITER_ENABLE,0)==AAC_DEC_OK);
     AAC_DECODER_ERROR error=aacDecoder_ConfigRaw(dec,&ptr,&len);
-    double signal=0,noise=0,peak=0;
+    double signal=0,noise=0,peak=0,stack_noise=0,stack_peak=0;
+    unsigned depth=!ep1 && (path<7 || path>10)?1+(id+mode+tns+rate+small)%3:0;
     unsigned frames=path==2?133:path>=7?18:rvlc?121:resilient?17:8;
 #ifdef ER_MUX
     enum { max_frames=133 };
@@ -97,7 +142,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
         }
         if(mode)put(&w,2,mode==2?2:mode==3?1:0);
         if(mode==3)for(unsigned g=0;g<groups*bands;g++)put(&w,1,(frame+g)&1);
-        unsigned side[2],filter[2],spectrum[2];
+        unsigned side[2],filter[2],spectrum[2],reverse[2]={0};
         for(unsigned c=0;c<channels;c++){
             side[c]=w.pos;
             unsigned use_tns=(tns>>c)&1u;
@@ -156,7 +201,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
             }else if(intensity){
                 /* First group +/-1, zero for later groups, then the RVLC endpoint. */
                 unsigned word=frame&2?5:7;
-                put(&w,1,0);put(&w,8,gain);
+                put(&w,1,0);reverse[c]=w.pos;put(&w,8,gain);
                 put(&w,short_win?11:9,groups+5);put(&w,1,0);
                 put(&w,3,word);put(&w,groups-1,0);put(&w,3,word);
             }else if(rvlc){
@@ -164,7 +209,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
                 static const unsigned widths[]={7,9,8,6,5,4,3,1,3,5,6,7,8,9,7};
                 int ix=delta<-7?0:delta>7?14:delta+7;
                 unsigned mag=delta<0?-delta:delta;
-                put(&w,1,0);put(&w,8,gain);
+                put(&w,1,0);reverse[c]=w.pos;put(&w,8,gain);
                 put(&w,short_win?11:9,widths[ix]+groups-1);
                 put(&w,1,mag>=7);
                 unsigned ext=0,len_ext=0;
@@ -282,6 +327,8 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
         UINT valid=len=(w.pos+7)/8;
         assert((ep1?sauti_aac_scalable_ep1_frame:sauti_aac_scalable_er_frame)(&st,ptr,len,&cfg,pcm,NULL)==1);
         if(ep1)assert(!memcmp(separate,pcm,n*channels*sizeof(float)));
+        else if(depth)check_layers(&split,&w,&cfg,depth,short_win,bands,
+                                   side,reverse,filter,spectrum,separate);
 #ifdef ER_MUX
         units[frame]=w;
         for(unsigned i=0;i<n;i++)for(unsigned c=0;c<channels;c++)
@@ -300,6 +347,12 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
             assert(isfinite(x) && fabs(x)<32767);
             signal+=y*y;noise+=delta*delta;
             if(fabs(delta)>peak)peak=fabs(delta);
+            if(depth){
+                double sample=separate[c*n+i]*32768.0,diff=sample-y;
+                assert(isfinite(sample) && fabs(sample)<32767);
+                stack_noise+=diff*diff;
+                if(fabs(diff)>stack_peak)stack_peak=fabs(diff);
+            }
         }
     }
     aacDecoder_Close(dec);
@@ -309,7 +362,10 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
 #endif
     fprintf(stderr,"rate=%u n=%u mode=%u tns=%u path=%u error=%x peak=%.4f snr=%.2f frames=%u\n",
             rate,n,mode,tns,id,error,peak,10*log10(signal/noise),frames);
-    return error || signal<=0 || peak>3 || noise>signal*1e-7;
+    if(depth)fprintf(stderr,"layers=%u path=%u peak=%.4f snr=%.2f frames=%u n=%u\n",
+                     1u<<depth,id,stack_peak,10*log10(signal/stack_noise),frames,n);
+    return error || signal<=0 || peak>3 || noise>signal*1e-7 ||
+           stack_peak>3 || stack_noise>signal*1e-7;
 }
 int main(int argc,char **argv){
     int failed=0;

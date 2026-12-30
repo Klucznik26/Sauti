@@ -15328,7 +15328,73 @@ static void er_ep1_joined(void){
     puts("PASS ER epConfig 1: joined and split stereo TNS, class boundaries, PCM and rollback");
 }
 
+static void er_layers(void){
+    for(unsigned small=0;small<=1;small++)for(unsigned channels=1;channels<=2;channels++){
+        SautiAacErScalableConfig cfg[8];
+        Bits er[8]={0},plain[8]={0};
+        const uint8_t *au[8],*reference[8];
+        size_t sizes[8],lengths[8];
+        for(unsigned i=0;i<8;i++){
+            /* Each layer uses a different combination of resilience flags. */
+            uint8_t asc[]={0xa2,(channels<<3)|(small<<2)|1,(i<<5)|(i<<2),0};
+            SautiAacErScalableConfig tmp={0},saved=tmp;
+            assert(sauti_aac_scalable_er_layer_config(asc,sizeof asc,i^1,&tmp,NULL)==-1);
+            assert(!memcmp(&tmp,&saved,sizeof tmp));
+            if(i)assert(sauti_aac_scalable_er_config(asc,sizeof asc,&tmp,NULL)==-1);
+            assert(sauti_aac_scalable_er_layer_config(asc,sizeof asc,i,&cfg[i],NULL)==1);
+            if(i)put(&er[i],6,1);
+            else window_bits(&er[i],0,1,0);
+            if(channels==2)put(&er[i],2,i?0:2);
+            plain[i]=er[i];
+            if(!i)for(unsigned c=0;c<channels;c++)head_tns(&plain[i],1,49,2-c);
+            for(unsigned c=0;c<channels;c++){
+                unsigned gain=156-3*i-7*c;
+                scalable_body(&plain[i],0,1,gain);
+                if(!i)put(&er[i],2,2);
+                put(&er[i],8,gain);
+                put(&er[i],cfg[i].vcb11?5:4,1);put(&er[i],5,1);
+                if(cfg[i].rvlc){
+                    put(&er[i],1,0);put(&er[i],8,gain);put(&er[i],9,1);put(&er[i],1,0);
+                }else codeword(&er[i],0,60);
+                if(cfg[i].hcr){put(&er[i],14,11);put(&er[i],6,11);}
+                if(cfg[i].rvlc)put(&er[i],1,0);
+                if(!i)tns_long(&er[i],49,2-c);
+                codeword(&er[i],1,0);
+            }
+            au[i]=er[i].bytes;sizes[i]=nbytes(&er[i]);
+            reference[i]=plain[i].bytes;lengths[i]=nbytes(&plain[i]);
+        }
+        for(unsigned count=1;count<=8;count++){
+            SautiAacScalableState st,ref,saved;
+            assert(sauti_aac_scalable_init(&st,channels,4,0));
+            ref=st;
+            float pcm[2048]={0},expected[2048]={0};
+            for(unsigned frame=0;frame<3;frame++){
+                memcpy(&saved,&st,sizeof saved);
+                unsigned last=count-1;
+                size_t full=sizes[last];
+                for(size_t cut=0;cut<full;cut++){
+                    sizes[last]=cut;
+                    assert(sauti_aac_scalable_er_layers(&st,au,sizes,count,cfg,pcm,NULL)!=1);
+                    assert(!memcmp(&saved,&st,sizeof st) && !memcmp(pcm,expected,sizeof pcm));
+                }
+                sizes[last]=full;
+                cfg[last].base.frame960^=1;
+                if(count>1)assert(!sauti_aac_scalable_er_layers(&st,au,sizes,count,cfg,pcm,NULL));
+                cfg[last].base.frame960^=1;
+                assert(!sauti_aac_scalable_er_layers(&st,au,sizes,9,cfg,pcm,NULL));
+                assert(!memcmp(&saved,&st,sizeof st) && !memcmp(pcm,expected,sizeof pcm));
+                assert(sauti_aac_scalable_er_layers(&st,au,sizes,count,cfg,pcm,NULL)==1);
+                assert(sauti_aac_scalable_decode_layers(&ref,reference,lengths,count,&cfg[0].base,expected,NULL)==1);
+                assert(!memcmp(pcm,expected,sizeof pcm) && any_nonzero(pcm,960));
+            }
+        }
+    }
+    puts("PASS ER epConfig 0: 1-8 layers, mixed tools, TNS and rollback");
+}
+
 int main(void) {
+    er_layers();
     er_ep1_joined();
     er_hcr_split();
     er_rvlc_noise();

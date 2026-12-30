@@ -87,6 +87,16 @@ int sauti_aac_scalable_er_config(const uint8_t *asc,size_t length,
 int sauti_aac_scalable_er_frame(SautiAacScalableState *state,const uint8_t *au,
     size_t length,const SautiAacErScalableConfig *cfg,float *pcm,SautiAacScalableReason *reason);
 
+/* AOT 20 epConfig 0, one to eight AAC-only layers with a common layout.
+ * Parse each ASC with its expected zero-based layer index. Pass parallel
+ * arrays of AUs, sizes and configs, base first. No FSS, PNS or intensity
+ * in a stack. Failure preserves state and PCM. */
+int sauti_aac_scalable_er_layer_config(const uint8_t *asc,size_t length,unsigned layer,
+    SautiAacErScalableConfig *out,SautiAacScalableReason *reason);
+int sauti_aac_scalable_er_layers(SautiAacScalableState *state,const uint8_t *const *au,
+    const size_t *length,unsigned layers,const SautiAacErScalableConfig *cfg,
+    float *pcm,SautiAacScalableReason *reason);
+
 /* AOT 20 layer zero, epConfig 1, no RVLC. Use only with a joined raw
  * AU in sensitivity order, without padding between classes. These functions
  * form a pair distinct from the epConfig 0 API. */

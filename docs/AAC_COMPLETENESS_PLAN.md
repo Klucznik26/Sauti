@@ -2269,3 +2269,55 @@ for i in 33 34 35 36; do
     ./build/er-mux/er_scalable_mux "$i" || exit 1
 done
 ```
+
+### AOT 20 • surowe warstwy AAC z epConfig 0 (2026-12-30)
+
+Status OK-syn dla rdzenia. Funkcja `sauti_aac_scalable_er_layer_config`
+sprawdza trzybitowy numer warstwy w ASC względem pozycji 0–7.
+Dotychczasowe wejścia jednowarstwowe nadal wymagają numeru zero.
+`sauti_aac_scalable_er_layers` otrzymuje równoległe tablice konfiguracji,
+buforów AU i rozmiarów, od warstwy podstawowej. Częstotliwość, liczba
+kanałów oraz rozmiar ramki muszą się zgadzać. VCB11, RVLC i HCR można
+wybierać osobno w każdej warstwie. Warstwa podstawowa przekazuje dane
+kanału po jego flagach, a TNS po współczynnikach skali. Rozszerzenia
+korzystają z układu max_sfb i maski M/S jak w stosach AOT 6, z odczytem
+danych kanału według narzędzi ER. Sumowanie widm, M/S, TNS i synteza
+są wspólne z AOT 6.
+
+Test `er_layers` porównuje z AOT 6 wszystkie próbki trzech kolejnych
+ramek dla każdego rozmiaru stosu 1–8, mono i stereo, 960 i 1024 próbek.
+Warstwy mają różne wzmocnienia i wszystkie osiem kombinacji flag ER.
+Sprawdzono numer warstwy, niezgodny rozmiar ramki, dziewięć warstw,
+każde skrócenie ostatniej AU o całe bajty, zachowanie stanu i PCM
+oraz ponowienie poprawnej ramki.
+
+W porównaniu z FDK test tworzy 2, 4 lub 8 równych składników widma.
+Obniża global_gain i, przy RVLC, także wzmocnienie końcowe o 4, 8
+lub 12 kroków. Filtr TNS pozostaje tylko w podstawie. FDK dostaje
+pierwotną jednowarstwową AU o równoważnym widmie. Każda próbka sumy
+Sauti jest mierzona bezpośrednio względem FDK S16. To niezależna
+kontrola wyniku syntezy. Składnia rozszerzeń nadal wymaga potwierdzenia
+na strumieniu wielowarstwowym z niezależnego kodera.
+
+| Warstwy | Przebiegi | Ramki PCM | Minimum SNR | Maks. błąd S16 |
+|---|---:|---:|---:|---:|
+| 2 | 541 | 12 801 408 | 70,36 dB | 3,0000 |
+| 4 | 542 | 12 910 144 | 70,37 dB | 3,0000 |
+| 8 | 541 | 12 674 880 | 70,36 dB | 3,0000 |
+
+Przeszło po 1624 przebiegi w kompilacjach z NASM i PORTABLE=1.
+Raporty liczbowe obu kompilacji są identyczne. Użyto ASan i UBSan,
+z LSan dla obu testów test_aac_scalable, przenośnego porównania FDK
+i 364 regresji MP4 w adapterze natywnym i SDK. Odtworzenie pomiaru
+warstw po zbudowaniu er_scalable_fdk z tests/aac_er_reference.mk
+
+```sh
+for i in 0 1 2 3 4 5 6 11 12 13 14 15 16 17 18 19 33 35; do
+    ./build/er-c/er_scalable_fdk "$i" || exit 1
+done
+```
+
+Regresje MP4 obejmują pojedynczą warstwę. Brakuje jeszcze transportu
+wielowarstwowego do SDK, FSS w AOT 20, PNS i stereo intensywnościowego
+w stosie oraz dodatkowych warstw przy epConfig 1. LTP w stosie ER
+nie było przedmiotem tego porównania.
