@@ -25,6 +25,9 @@ static SautiAacScalableSpan span(Writer *w){
     if(w->pos%8)w->data[bytes-1]|=(1u<<(8-w->pos%8))-1;
     return (SautiAacScalableSpan){bytes?w->data:NULL,bytes,w->pos};
 }
+#ifdef ER_MUX
+#include "er_scalable_mux.h"
+#endif
 static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigned path){
     unsigned channels=mode?2:1, n=small?960:1024;
     UCHAR asc[]={160u+(rate>>1),((rate&1)<<7)|(channels<<3)|(small<<2)|1,0,0};
@@ -52,6 +55,11 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
     AAC_DECODER_ERROR error=aacDecoder_ConfigRaw(dec,&ptr,&len);
     double signal=0,noise=0,peak=0;
     unsigned frames=path==2?133:path>=7?18:rvlc?121:resilient?17:8;
+#ifdef ER_MUX
+    Writer units[18];
+    float expected[18*2048];
+    assert(frames==18);
+#endif
     for(unsigned frame=0;frame<frames && !error;frame++){
         Writer w={0};
         static const unsigned sequences[]={0,1,2,2,2,3,0,0};
@@ -246,6 +254,11 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
         UINT valid=len=(w.pos+7)/8;
         assert((ep1?sauti_aac_scalable_ep1_frame:sauti_aac_scalable_er_frame)(&st,ptr,len,&cfg,pcm,NULL)==1);
         if(ep1)assert(!memcmp(separate,pcm,n*channels*sizeof(float)));
+#ifdef ER_MUX
+        units[frame]=w;
+        for(unsigned i=0;i<n;i++)for(unsigned c=0;c<channels;c++)
+            expected[(frame*n+i)*channels+c]=pcm[c*n+i];
+#endif
         error=aacDecoder_Fill(dec,&ptr,&len,&valid);
         if(error)break;
         assert(!valid);
@@ -262,13 +275,22 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
         }
     }
     aacDecoder_Close(dec);
+#ifdef ER_MUX
+    if(!error)for(int frag=0;frag<2;frag++)
+        check_mux(units,frames,asc,rate==3?48000:44100,channels,n,expected,frag);
+#endif
     fprintf(stderr,"rate=%u n=%u mode=%u tns=%u path=%u error=%x peak=%.4f snr=%.2f\n",
             rate,n,mode,tns,path,error,peak,10*log10(signal/noise));
     return error || signal<=0 || peak>3 || noise>signal*1e-7;
 }
 int main(void){
     int failed=0;
-    for(unsigned path=0;path<24;path++)for(unsigned r=3;r<=4;r++)for(unsigned s=0;s<2;s++)
+#ifdef ER_MUX
+    unsigned start=20;
+#else
+    unsigned start=0;
+#endif
+    for(unsigned path=start;path<24;path++)for(unsigned r=3;r<=4;r++)for(unsigned s=0;s<2;s++)
         for(unsigned m=(path>=7 && path<=10)?1:0;m<4;m++)for(unsigned t=0;t<(m?4u:2u);t++)failed+=check(r,s,m,t,path);
     return failed!=0;
 }

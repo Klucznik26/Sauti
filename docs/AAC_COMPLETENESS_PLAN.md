@@ -2079,3 +2079,29 @@ seek i koniec strumienia, w SDK także reset i odczyt bez seek
 z WOULD_BLOCK. Testy odrzucają zależność tref/dpnd, uszkodzone
 ASC i zarezerwowaną książkę kodową. SDL przeszedł 104 konfiguracje,
 w tym 32 epConfig 1.
+
+### AOT 20, epConfig 1 z niezależnym multiplekserem
+
+Opcjonalny test wymaga instalacji FDK z wyjściem S16 oraz modułów
+pkg-config dla libavformat, libavcodec i libavutil. Uruchomienie
+z katalogu głównego repozytorium po ustawieniu FDK na prefiks instalacji
+
+```sh
+make -f tests/aac_er_reference.mk OBJDIR=build/aac-er-mux FDK="$FDK" check-er-mux
+```
+
+Dla każdego z 224 przebiegów path=20–23 libavformat zapisuje w pamięci
+MP4 oraz fMP4 z podziałem po 5, 10 i 15 AU. Test wykorzystuje 18 AU
+o zmiennej długości, 44,1 lub 48 kHz, 960 lub 1024 próbki na kanał.
+SDK musi zwrócić dokładnie PCM rdzenia Sauti porównanego z FDK.
+Porównanie obejmuje cały strumień do EOF, odczyt od próbki 17 w AU
+o indeksie 14 po dokładnym seek oraz cały strumień po resecie.
+Kontener pochodzi z niezależnego multipleksera. Dane AAC i ASC
+pozostają syntetyczne. Test nie potwierdza jeszcze zgodności
+z niezależnym koderem AOT 20 ani z osobnymi ścieżkami klas.
+
+Z libavformat 62.12.104 przeszło 448 plików, łącznie 7 999 488
+ramek PCM podczas pierwszego odczytu. Minimum względem FDK wyniosło
+73,17 dB, maksymalny błąd 2,0467 S16. Osobno przeszło 1312 prób
+surowych AU z ASan i UBSan bez LSan. Test multipleksera korzysta
+ze zwykłej kompilacji SDK.
