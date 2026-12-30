@@ -1769,3 +1769,23 @@ Rozszerzenie poprzednich prób jednej warstwy. Warianty NASM oraz
 Materiał jest syntetyczny. Trzy źródła ISO dotyczą wyłącznie TNS 960
 w pierwszym paśmie. Pozostają m.in. pliki wielowarstwowe, integracja
 rdzenia TwinVQ, pozostałe narzędzia Scalable oraz AOT 20.
+
+### ER AAC Scalable, AOT 20 • warstwa podstawowa, 2026-12-30
+
+Pierwszy etap obejmuje funkcje `sauti_aac_scalable_er_asc_parse` i
+`sauti_aac_scalable_er_decode`. Obsługiwany wycinek to warstwa 0,
+epConfig 0, bez VCB11, RVLC i HCR. Dla stereo dane poszczególnych
+kanałów występują po wspólnym nagłówku. Współczynniki TNS trafiają
+między skalefaktory i widmo.
+
+Test `er_base` w `tests/test_aac_scalable.c` sprawdza 12 konfiguracji
+przy 44,1 kHz (mono, stereo bez M/S i z pełnym M/S, 960 i 1024 próbki,
+TNS wyłączony i włączony). Dwie kolejne ramki każdej konfiguracji
+dają identyczne PCM jak równoważny AOT 6. Przy każdym skróceniu AU
+o całe bajty stan i bufor wyjściowy pozostają bez zmian. Test sprawdza
+też ucięte ASC, flagi narzędzi, numer warstwy i epConfig. Przeszły
+testy rdzenia Scalable i regresja dotychczasowego adaptera MP4.
+
+To test różnicowy wewnątrz Sauti. Wzorce TNS960 dotyczą AOT 6.
+Pozostają niezależne wektory AOT 20, integracja MP4/fMP4 i SDK,
+kolejne narzędzia ER oraz warstwy. AOT 20 pozostaje otwarty.

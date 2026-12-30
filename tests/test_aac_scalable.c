@@ -15061,7 +15061,61 @@ static void frame_960_short_ltp44_b10_stack(void) {
     }
 }
 
+/* Same spectral data as AOT 6, but ER carries complete channel instances
+ * and moves filter coefficients between scale factors and spectrum. */
+static void er_base(void) {
+    for (unsigned mode=0; mode<3; ++mode)
+    for (unsigned short_frame=0; short_frame<2; ++short_frame)
+    for (unsigned tns=0; tns<2; ++tns) {
+        unsigned channels=mode ? 2 : 1;
+        Bits asc={0}, er={0}, plain={0};
+        put(&asc,5,20); put(&asc,4,4); put(&asc,4,channels);
+        put(&asc,1,short_frame); put(&asc,1,0); put(&asc,1,1);
+        put(&asc,3,0); put(&asc,3,0); put(&asc,1,0); put(&asc,2,0);
+        SautiAacScalableConfig cfg={0};
+        SautiAacScalableReason why;
+        for (size_t i=0;i<nbytes(&asc);++i)
+            assert(!sauti_aac_scalable_er_asc_parse(asc.bytes,i,&cfg,&why));
+        for (unsigned bit=16;bit<25;++bit) {
+            Bits bad=asc;
+            bad.bytes[bit/8] |= 128u>>(bit%8);
+            assert(sauti_aac_scalable_er_asc_parse(bad.bytes,nbytes(&bad),&cfg,&why)==-1);
+        }
+        assert(!sauti_aac_scalable_asc_parse(asc.bytes,nbytes(&asc),&cfg,&why));
+        assert(sauti_aac_scalable_er_asc_parse(asc.bytes,nbytes(&asc),&cfg,&why)==1);
+        assert(cfg.channels==channels && cfg.frame960==short_frame && cfg.rate_index==4);
+        window_bits(&er,0,1,0);
+        if (mode) put(&er,2,mode==2 ? 2 : 0);
+        plain=er;
+        for (unsigned ch=0;ch<channels;++ch) {
+            head_tns(&plain,tns,49,2-ch);
+            put(&er,1,tns); put(&er,1,0);
+            put(&er,8,ch ? 70 : 100);
+            put(&er,4,1); put(&er,5,1); codeword(&er,0,60);
+            if (tns) tns_long(&er,49,2-ch);
+            codeword(&er,1,0);
+        }
+        for (unsigned ch=0;ch<channels;++ch) scalable_body(&plain,0,1,ch ? 70 : 100);
+        SautiAacScalableState a,b,saved;
+        assert(sauti_aac_scalable_init(&a,channels,4,0));
+        assert(sauti_aac_scalable_init(&b,channels,4,0));
+        float actual[2048]={0},expected[2048]={0};
+        for (unsigned frame=0;frame<2;++frame) {
+            memcpy(&saved,&a,sizeof a);
+            for (size_t cut=0;cut<nbytes(&er);++cut) {
+                assert(sauti_aac_scalable_er_decode(&a,er.bytes,cut,&cfg,actual,&why)!=1);
+                assert(!memcmp(&saved,&a,sizeof a) && !memcmp(actual,expected,sizeof actual));
+            }
+            assert(sauti_aac_scalable_er_decode(&a,er.bytes,nbytes(&er),&cfg,actual,&why)==1);
+            assert(sauti_aac_scalable_decode(&b,plain.bytes,nbytes(&plain),&cfg,expected,&why)==1);
+            assert(!memcmp(actual,expected,sizeof actual) && any_nonzero(actual,960));
+        }
+    }
+    puts("PASS ER Scalable base: 12 configurations, PCM equivalence, truncation rollback");
+}
+
 int main(void) {
+    er_base();
     explicit_rate_cases();
     asc_cases();
     match_mono(0, 0, 1, 0, 2);

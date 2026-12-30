@@ -67,6 +67,16 @@ int sauti_aac_scalable_decode(SautiAacScalableState *state,
                               const SautiAacScalableConfig *cfg,
                               float *pcm, SautiAacScalableReason *reason);
 
+/* ER AAC Scalable (AOT 20), layer zero, epConfig=0, no VCB11, RVLC
+ * or HCR. Use the ER decoder for this ASC, including stereo without TNS.
+ * Same return convention, output layout and failure atomicity as AOT 6. */
+int sauti_aac_scalable_er_asc_parse(const uint8_t *asc, size_t length,
+                                    SautiAacScalableConfig *out, SautiAacScalableReason *reason);
+int sauti_aac_scalable_er_decode(SautiAacScalableState *state,
+                                 const uint8_t *au, size_t length,
+                                 const SautiAacScalableConfig *cfg,
+                                 float *pcm, SautiAacScalableReason *reason);
+
 /* layers payloads for one frame, layer 0 first. 1 is the call above.
  * 2..8 is AAC-only mono or AAC-only stereo. Each payload after the first
  * is an extension element. On 0 and -1, *state and pcm are left unchanged. */
