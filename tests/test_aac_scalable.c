@@ -15254,7 +15254,51 @@ static void er_hcr_split(void){
     puts("PASS ER HCR split word, PCM, invalid lengths and atomic truncation");
 }
 
+static void er_ep1_joined(void){
+    for(unsigned small=0;small<2;small++){
+        uint8_t asc[]={0xa2,(uint8_t)(0x11+4*small),0,0x80};
+        SautiAacErScalableConfig cfg;
+        assert(sauti_aac_scalable_er_config(asc,sizeof asc,&cfg,NULL)==-1);
+        assert(sauti_aac_scalable_ep1_config(asc,sizeof asc,&cfg,NULL)==1);
+        SautiAacErScalableConfig saved_cfg=cfg;
+        for(unsigned ep=0;ep<4;ep++){
+            asc[2]=(uint8_t)((ep>>1)|(ep==1?8:0));
+            asc[3]=(uint8_t)((ep&1)<<7);
+            assert(sauti_aac_scalable_ep1_config(asc,sizeof asc,&cfg,NULL)==-1);
+            assert(!memcmp(&saved_cfg,&cfg,sizeof cfg));
+        }
+        Bits joined={0},plain={0};
+        window_bits(&joined,0,1,0);put(&joined,2,0);
+        plain=joined;
+        for(unsigned c=0;c<2;c++){
+            put(&joined,2,2);put(&joined,8,175-5*c);
+            put(&joined,4,1);put(&joined,5,1);codeword(&joined,0,60);
+            put(&plain,2,2);put(&plain,8,175-5*c);
+            put(&plain,4,1);put(&plain,5,1);codeword(&plain,0,60);
+            tns_long(&plain,49,2-c);codeword(&plain,1,c?8:0);
+        }
+        tns_long(&joined,49,2);tns_long(&joined,49,1);
+        codeword(&joined,1,0);codeword(&joined,1,8);
+        SautiAacScalableState st,ref,saved;
+        assert(sauti_aac_scalable_init(&st,2,4,0));
+        assert(sauti_aac_scalable_init(&ref,2,4,0));
+        float actual[2048]={0},expected[2048]={0};
+        for(unsigned frame=0;frame<3;frame++){
+            memcpy(&saved,&st,sizeof saved);
+            for(size_t cut=0;cut<nbytes(&joined);cut++){
+                assert(sauti_aac_scalable_ep1_frame(&st,joined.bytes,cut,&cfg,actual,NULL)!=1);
+                assert(!memcmp(&saved,&st,sizeof st) && !memcmp(actual,expected,sizeof actual));
+            }
+            assert(sauti_aac_scalable_ep1_frame(&st,joined.bytes,nbytes(&joined),&cfg,actual,NULL)==1);
+            assert(sauti_aac_scalable_er_decode(&ref,plain.bytes,nbytes(&plain),&cfg.base,expected,NULL)==1);
+            assert(!memcmp(actual,expected,sizeof actual) && any_nonzero(actual,960));
+        }
+    }
+    puts("PASS ER epConfig 1: joined stereo TNS, configuration separation, PCM and rollback");
+}
+
 int main(void) {
+    er_ep1_joined();
     er_hcr_split();
     er_rvlc_noise();
     er_rvlc_errors();

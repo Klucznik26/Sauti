@@ -18,8 +18,10 @@ static void put(Writer *w,unsigned n,unsigned value){
 static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigned path){
     unsigned channels=mode?2:1, n=small?960:1024;
     UCHAR asc[]={160u+(rate>>1),((rate&1)<<7)|(channels<<3)|(small<<2)|1,0,0};
-    unsigned hcr=path>=11;
-    unsigned resilient=(path==3 || path==4 || path==6 || path==8 || path==10 || path==12 || path==14 || path==19);
+    unsigned ep1=path>=20;
+    if(ep1)asc[3]=0x80;
+    unsigned hcr=ep1?path>=22:path>=11;
+    unsigned resilient=(path==3 || path==4 || path==6 || path==8 || path==10 || path==12 || path==14 || path==19 || path==21 || path==23);
     unsigned rvlc=(path>=5 && path<=8) || path==13 || path==14;
     if(hcr)asc[2]|=4;
     if(resilient)asc[2]|=0x10;
@@ -28,7 +30,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
     UINT len=sizeof asc;
     SautiAacScalableState st;
     SautiAacErScalableConfig cfg;
-    assert(sauti_aac_scalable_er_config(asc,len,&cfg,NULL)==1);
+    assert((ep1?sauti_aac_scalable_ep1_config:sauti_aac_scalable_er_config)(asc,len,&cfg,NULL)==1);
     assert(cfg.vcb11==resilient && cfg.rvlc==rvlc && cfg.hcr==hcr);
     assert(sauti_aac_scalable_init(&st,channels,rate,0));
     HANDLE_AACDECODER dec=aacDecoder_Open(TT_MP4_RAW,1);
@@ -59,7 +61,9 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
         }
         if(mode)put(&w,2,mode==2?2:mode==3?1:0);
         if(mode==3)for(unsigned g=0;g<groups*bands;g++)put(&w,1,(frame+g)&1);
+        unsigned side[2],filter[2],spectrum[2];
         for(unsigned c=0;c<channels;c++){
+            side[c]=w.pos;
             unsigned use_tns=(tns>>c)&1u;
             put(&w,1,use_tns); put(&w,1,0);
             unsigned gain=180+(frame%8)-8*c-(bands>1?17:12)*short_win;
@@ -140,11 +144,13 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
                 put(&w,bits,code);
             }
             if(hcr && !rvlc){put(&w,14,payload);put(&w,6,longest);}
+            filter[c]=w.pos;
             if(use_tns)for(unsigned i=0;i<windows;i++){
                 put(&w,short_win?1:2,1); put(&w,1,0);
                 put(&w,short_win?4:6,short_win?14:49); put(&w,short_win?3:5,1);
                 put(&w,2,0); put(&w,3,2-c);
             }
+            spectrum[c]=w.pos;
             if(intensity)continue;
             if(path==19){
                 /* Transmission priority 11, 31, 16. Give each band its
@@ -201,11 +207,21 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
                 put(&w,bits,code);
             }
         }
+        if(ep1 && channels==2){
+            Writer joined={0};
+            unsigned ranges[][2]={{0,filter[0]},{side[1],filter[1]},
+                {filter[0],spectrum[0]},{filter[1],spectrum[1]},
+                {spectrum[0],side[1]},{spectrum[1],w.pos}};
+            for(unsigned i=0;i<6;i++)for(unsigned j=ranges[i][0];j<ranges[i][1];j++)
+                put(&joined,1,(w.data[j/8]>>(7-j%8))&1);
+            assert(joined.pos==w.pos);
+            w=joined;
+        }
         float pcm[2048];
         INT_PCM out[2048];
         ptr=w.data;
         UINT valid=len=(w.pos+7)/8;
-        assert(sauti_aac_scalable_er_frame(&st,ptr,len,&cfg,pcm,NULL)==1);
+        assert((ep1?sauti_aac_scalable_ep1_frame:sauti_aac_scalable_er_frame)(&st,ptr,len,&cfg,pcm,NULL)==1);
         error=aacDecoder_Fill(dec,&ptr,&len,&valid);
         if(error)break;
         assert(!valid);
@@ -213,7 +229,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
         if(error)break;
         CStreamInfo *info=aacDecoder_GetStreamInfo(dec);
         assert(info->sampleRate==(rate==3?48000:44100));
-        assert(info->aot==20 && info->numChannels==(int)channels && info->frameSize==(int)n);
+        assert(info->epConfig==(int)ep1 && info->aot==20 && info->numChannels==(int)channels && info->frameSize==(int)n);
         for(unsigned i=0;i<n;i++)for(unsigned c=0;c<channels;c++){
             double x=pcm[c*n+i]*32768.0,y=out[i*channels+c],delta=x-y;
             assert(isfinite(x) && fabs(x)<32767);
@@ -228,7 +244,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
 }
 int main(void){
     int failed=0;
-    for(unsigned path=0;path<20;path++)for(unsigned r=3;r<=4;r++)for(unsigned s=0;s<2;s++)
+    for(unsigned path=0;path<24;path++)for(unsigned r=3;r<=4;r++)for(unsigned s=0;s<2;s++)
         for(unsigned m=(path>=7 && path<=10)?1:0;m<4;m++)for(unsigned t=0;t<(m?4u:2u);t++)failed+=check(r,s,m,t,path);
     return failed!=0;
 }

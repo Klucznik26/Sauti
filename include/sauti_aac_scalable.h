@@ -87,6 +87,14 @@ int sauti_aac_scalable_er_config(const uint8_t *asc,size_t length,
 int sauti_aac_scalable_er_frame(SautiAacScalableState *state,const uint8_t *au,
     size_t length,const SautiAacErScalableConfig *cfg,float *pcm,SautiAacScalableReason *reason);
 
+/* AOT 20 layer zero, epConfig 1, no RVLC. Use only with a joined raw
+ * AU in sensitivity order, without padding between classes. These functions
+ * form a pair distinct from the epConfig 0 API. */
+int sauti_aac_scalable_ep1_config(const uint8_t *asc,size_t length,
+    SautiAacErScalableConfig *out,SautiAacScalableReason *reason);
+int sauti_aac_scalable_ep1_frame(SautiAacScalableState *state,const uint8_t *au,
+    size_t length,const SautiAacErScalableConfig *cfg,float *pcm,SautiAacScalableReason *reason);
+
 /* layers payloads for one frame, layer 0 first. 1 is the call above.
  * 2..8 is AAC-only mono or AAC-only stereo. Each payload after the first
  * is an extension element. On 0 and -1, *state and pcm are left unchanged. */

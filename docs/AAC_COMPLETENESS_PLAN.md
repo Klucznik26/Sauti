@@ -2012,3 +2012,29 @@ Minimum 70,55 dB, największa różnica 3,0000 jednostki S16, dokładnie na
 granicy dotychczasowego progu. Są to kontrolowane układy syntetyczne.
 Nie sprawdzono wszystkich kombinacji rozmiarów segmentów ani odtwarzania
 uszkodzonych danych.
+
+### AOT 20 • epConfig 1, połączone klasy, 2026-12-30
+
+Nowa para funkcji rdzenia `sauti_aac_scalable_ep1_config` i
+`sauti_aac_scalable_ep1_frame` przyjmuje warstwę 0 oraz surową AU
+z połączonymi klasami bez dopełnienia między klasami. Przy stereo
+po wspólnym nagłówku i masce M/S dekoder czyta dane sterujące obu
+kanałów, następnie oba zestawy filtrów TNS i oba widma. Dopuszczone
+są VCB11 i HCR osobno lub razem. RVLC w tym trybie pozostaje wyłączone.
+Należy łączyć funkcje tej samej pary, ponieważ struktura konfiguracji
+nie przechowuje identyfikatora trybu ochrony.
+
+Test rdzenia sprawdza rozróżnienie ASC, porównuje trzy kolejne ramki
+stereo TNS z równoważnym epConfig 0 przy długościach 960 i 1024 oraz
+sprawdza stan i PCM po każdym skróceniu AU o całe bajty. Przeszedł
+z ASan i UBSan bez LSan. Transport oddzielnych klas, integracja
+epConfig 1 z MP4/fMP4 i publicznym SDK, epConfig 2/3 oraz dodatkowe
+warstwy AOT 20 nadal wymagają pracy. Adaptery zachowują odmowę
+otwarcia epConfig 1 jako zwykłego strumienia epConfig 0.
+
+Test FDK sprawdza także wartość epConfig odczytaną przez dekoder
+referencyjny. W obu kompilacjach przeszło 1312 konfiguracji. Nowe
+path=20–23 to 224 próby po 18 AU i 3 999 744 ramki PCM na kompilację.
+Minimum 73,17 dB, największa różnica 2,0467 S16. Wektory obejmują
+jedno pasmo, przejścia okien, mono i stereo, M/S, TNS oraz cztery
+kombinacje VCB11 i HCR. To syntetyczne, połączone jednostki TT_MP4_RAW.
