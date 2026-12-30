@@ -26,7 +26,7 @@ static int64_t MAKTABASAUTI_CALL live_read(void *user,void *out,size_t bytes){
 }
 #endif
 #include "sauti_aac_scalable.h"
-static void corrupt_middle(Buf *file,unsigned n,unsigned channels,const float *expected){
+static uint64_t fourth_au(Buf *file){
     SautiAacMp4Info track={0};
     SautiAacMp4Index *index=sauti_aac_mp4_scalable_index(file->b,file->n,&track);
     uint64_t off;
@@ -34,6 +34,69 @@ static void corrupt_middle(Buf *file,unsigned n,unsigned channels,const float *e
     assert(index && sauti_aac_mp4_index_get(index,3,&off,&size));
     sauti_aac_mp4_index_free(index);
     assert(off<=file->n && size>=2 && size<=file->n-off);
+    return off;
+}
+
+static void trimmed_end(Spec sp,unsigned n,unsigned channels,const float *expected){
+    Buf file;
+    const unsigned length=2304;
+    sp.elst=1;
+    sp.elst_media_time=3*n-length;
+    sp.elst_duration=48; /* milliseconds at 48 kHz */
+    build(&file,&sp);
+    uint64_t off=fourth_au(&file);
+    file.b[off]|=15;
+    file.b[off+1]|=192; /* invalid max_sfb just outside the edit */
+    expected+=sp.elst_media_time*channels;
+    float pcm[377*2];
+    SautiDecoder dec;
+    const SautiDecoderOps *const reg[]={&sauti_decoder_aac_mp4_native_ops};
+    assert(sauti_legacy_decoder_open(&dec,reg,1,file.b,file.n));
+    assert(dec.info.total_frames==length);
+    assert(sauti_legacy_decoder_seek(&dec,length));
+    assert(!sauti_legacy_decoder_read(&dec,pcm,377));
+    assert(sauti_legacy_decoder_seek(&dec,0));
+    for(unsigned pos=0;pos<length;){
+        size_t got=sauti_legacy_decoder_read(&dec,pcm,377);
+        assert(got && got<=377 && pos+got<=length);
+        assert(!memcmp(pcm,expected+pos*channels,got*channels*sizeof(float)));
+        pos+=got;
+    }
+    assert(!sauti_legacy_decoder_read(&dec,pcm,377));
+    sauti_legacy_decoder_close(&dec);
+#ifdef TEST_SCALABLE_MKS
+    maktabasauti_open_params_t p={0};
+    maktabasauti_decoder_t *d=NULL;
+    p.struct_size=sizeof p;
+    p.abi_version=MAKTABASAUTI_ABI_VERSION;
+    assert(maktabasauti_io_from_memory(file.b,file.n,NULL,&p.io)==MAKTABASAUTI_OK);
+    assert(maktabasauti_decoder_open(&p,&d)==MAKTABASAUTI_OK);
+    maktabasauti_stream_info_t info={0};
+    info.struct_size=sizeof info;
+    assert(maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK && info.total_frames==length);
+    for(unsigned pass=0;pass<2;pass++){
+        uint64_t actual;
+        size_t got;
+        assert(maktabasauti_decoder_seek(d,length,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==length);
+        assert(maktabasauti_decoder_seek(d,length+1,MAKTABASAUTI_SEEK_EXACT,NULL)==MAKTABASAUTI_E_OUT_OF_RANGE);
+        assert(maktabasauti_decoder_read(d,pcm,377,MAKTABASAUTI_FORMAT_F32,&got)==MAKTABASAUTI_EOF && !got);
+        unsigned pos=pass?0:length-19;
+        if(pass)assert(maktabasauti_decoder_reset(d)==MAKTABASAUTI_OK);
+        else assert(maktabasauti_decoder_seek(d,pos,MAKTABASAUTI_SEEK_EXACT,NULL)==MAKTABASAUTI_OK);
+        while(pos<length){
+            assert(maktabasauti_decoder_read(d,pcm,377,MAKTABASAUTI_FORMAT_F32,&got)==MAKTABASAUTI_OK);
+            assert(got && got<=377 && pos+got<=length);
+            assert(!memcmp(pcm,expected+pos*channels,got*channels*sizeof(float)));
+            pos+=got;
+        }
+        assert(maktabasauti_decoder_read(d,pcm,377,MAKTABASAUTI_FORMAT_F32,&got)==MAKTABASAUTI_EOF && !got);
+    }
+    maktabasauti_decoder_close(d);
+#endif
+}
+
+static void corrupt_middle(Buf *file,unsigned n,unsigned channels,const float *expected){
+    uint64_t off=fourth_au(file);
     uint8_t saved[2];
     memcpy(saved,file->b+off,2);
     /* max_sfb=63 exceeds the long-window band table for this rate. */
@@ -138,6 +201,7 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
         assert(index && track.aot==20 && track.ep_config==1);
         sauti_aac_mp4_index_free(index);
     }
+    Spec encoded=sp;
     sp.sc_size=original_size;
     sp.sc_au=units;
 #ifdef TEST_SCALABLE_MKS
@@ -234,7 +298,10 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
     if(mode)assert(src.blocked && retries && src.pos==f.n);
     maktabasauti_decoder_close(d);
 #endif
-    if(iso<0)corrupt_middle(&f,n,channels,expected);
+    if(iso<0){
+        trimmed_end(encoded,n,channels,expected);
+        corrupt_middle(&f,n,channels,expected);
+    }
     if(er){
         /* Refuse unsupported tools, epConfig and nonzero ASC padding. */
         size_t i=0;

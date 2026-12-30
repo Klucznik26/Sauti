@@ -2151,3 +2151,21 @@ ASAN_OPTIONS=detect_leaks=1 "$d/test_aac_scalable_mp4"
 W obu programach przeszły po 364 konfiguracje z ASan, UBSan i LSan.
 Z włączoną kontrolą wycieków przeszły też test_aac_checkpoint_oom
 i test_aac_containers. Żaden z tych przebiegów nie zgłosił wycieku.
+
+### Dokładny seek do końca listy edycji MP4
+
+Przed poprawką SDK przy przewijaniu na pozycję total_frames mogło
+odczytać pierwszą AU po końcu odtwarzanego fragmentu. Jeśli ta AU
+była uszkodzona, seek zwracał błąd mimo poprawnego dźwięku w całym
+zakresie listy edycji. Gdy koniec wypada na granicy AU, silnik kończy
+teraz przewijanie przed pobraniem następnego bloku.
+
+Test trimmed_end ustawia początek w środku pierwszej AU i długość
+48 ms przy 48 kHz. Porównuje wszystkie 2304 ramki PCM z właściwym
+wycinkiem pełnego przebiegu, a tuż za nim umieszcza niepoprawne
+max_sfb. SDK sprawdza też odmowę seek o jedną próbkę za końcem,
+EOF, powrót do ostatnich 19 próbek i reset. Test obejmuje 208
+konfiguracji MP4 i fMP4 dla AOT 6 i 20, mono i stereo, 960 i 1024
+próbek. Dotyczy pojedynczej edycji elst.
+
+Przeszło po 364 konfiguracje adaptera natywnego i SDK, w tym 208 z listą edycji. Przeszły też testy kontenerów i punktów kontrolnych.

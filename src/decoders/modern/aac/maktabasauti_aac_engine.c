@@ -791,7 +791,10 @@ maktabasauti_result_t MAKTABASAUTI_CALL aac_eng_seek(void *state, uint64_t frame
     }
     d->cache_pos = d->cache_len = 0;
     d->skip_left = 0;
-    if (!(d->total_known && dt >= d->known_frames * d->frame_pcm)) {                                     /* blok zawierajacy cel */
+    /* At an edit ending on an AU boundary, the next block lies entirely
+     * outside the playable interval. Do not fetch it to position at EOF. */
+    const int edit_end = d->trimmed && frame == d->avail && within == 0;
+    if (!edit_end && !(d->total_known && dt >= d->known_frames * d->frame_pcm)) {                                     /* blok zawierajacy cel */
         maktabasauti_result_t r = produce(d);
         if (r == MAKTABASAUTI_OK) d->cache_pos = (size_t)within;
         else if (r == MAKTABASAUTI_EOF) goto landed_at_end;
