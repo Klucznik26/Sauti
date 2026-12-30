@@ -24,6 +24,11 @@ typedef struct {
 } SautiAacSections;
 
 /* On failure neither *bit_offset nor *sections changes. */
+/* ER sectionDataResilienceFlag. Virtual books map to 11, with the
+ * magnitude bound per section in limits (zero for ordinary books). */
+int sauti_aac_vcb11_sections_parse(const uint8_t *data,size_t length,size_t *pos,
+                                  const SautiAacIcsInfo *ics,SautiAacSections *out,
+                                  uint16_t limits[SAUTI_AAC_MAX_SECTIONS]);
 int sauti_aac_lc_sections_parse(const uint8_t *data, size_t length,
                                 size_t *bit_offset,
                                 const SautiAacIcsInfo *ics,

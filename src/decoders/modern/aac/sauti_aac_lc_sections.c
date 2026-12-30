@@ -12,7 +12,7 @@ static int bits(const uint8_t *p,size_t n,size_t *pos,unsigned width,
                 uint32_t *v) {
     return sauti_aac_bits_read_asm(p,n,pos,width,v);
 }
-int sauti_aac_lc_sections_parse(const uint8_t *data,size_t length,
+static int sections_parse(uint16_t *limits,const uint8_t *data,size_t length,
                                 size_t *bit_offset,
                                 const SautiAacIcsInfo *ics,
                                 SautiAacSections *out){
@@ -40,10 +40,11 @@ int sauti_aac_lc_sections_parse(const uint8_t *data,size_t length,
         uint32_t sfb=0;
         while(sfb<ics->max_sfb){
             uint32_t cb,step,run=0;
-            if(!bits(data,length,&pos,4,&cb) || cb==12u)return 0;
+            if(!bits(data,length,&pos,limits?5:4,&cb) || cb==12u)return 0;
             /* Each length increment is bounded by remaining band count.
              * A malicious stream cannot make this loop unbounded. */
-            do{
+            if(limits && (cb==11 || cb>=16))run=1;
+            else do{
                 if(!bits(data,length,&pos,section_bits,&step))return 0;
                 if(step>ics->max_sfb-sfb-run)return 0;
                 run+=step;
@@ -52,7 +53,12 @@ int sauti_aac_lc_sections_parse(const uint8_t *data,size_t length,
                 return 0;
             SautiAacSection *s=&next.sections[next.section_count++];
             s->group=(uint8_t)g;
-            s->codebook=(uint8_t)cb;
+            if(limits){
+                static const uint16_t lav[16]={15,31,47,63,95,127,159,191,
+                                               223,255,319,383,511,767,1023,2047};
+                limits[next.section_count-1]=cb>=16?lav[cb-16]:0;
+            }
+            s->codebook=(uint8_t)(cb>=16?11:cb);
             s->first_sfb=(uint8_t)sfb;
             s->end_sfb=(uint8_t)(sfb+run);
             sfb+=run;
@@ -60,6 +66,18 @@ int sauti_aac_lc_sections_parse(const uint8_t *data,size_t length,
     }
     *out=next;
     *bit_offset=pos;
+    return 1;
+}
+int sauti_aac_lc_sections_parse(const uint8_t *data,size_t length,size_t *pos,
+                                const SautiAacIcsInfo *ics,SautiAacSections *out){
+    return sections_parse(NULL,data,length,pos,ics,out);
+}
+int sauti_aac_vcb11_sections_parse(const uint8_t *data,size_t length,size_t *pos,
+                                  const SautiAacIcsInfo *ics,SautiAacSections *out,
+                                  uint16_t limits[SAUTI_AAC_MAX_SECTIONS]){
+    uint16_t tmp[SAUTI_AAC_MAX_SECTIONS]={0};
+    if(!limits || !sections_parse(tmp,data,length,pos,ics,out))return 0;
+    memcpy(limits,tmp,sizeof tmp);
     return 1;
 }
 int sauti_aac_lc_sce_prefix_parse(const uint8_t *data,size_t length,

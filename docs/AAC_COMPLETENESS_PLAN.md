@@ -1866,3 +1866,21 @@ szumu kwantyzacji. W obu kompilacjach przeszło 168 przebiegów po
 łącznie 8 277 248 ramek PCM na kompilację. Minimum 72,20 dB, maksymalny
 błąd 2,0151 jednostki S16. Kryteria 70 dB i 3 jednostek pozostały
 bez zmian. Wynik dotyczy wektorów o podanych poziomach.
+
+### AOT 20 • VCB11 w rdzeniu, 2026-12-30
+
+Nowe funkcje `sauti_aac_scalable_er_config` i `sauti_aac_scalable_er_frame`
+przenoszą flagę sectionDataResilienceFlag w SautiAacErScalableConfig.
+Poprzednie API pozostaje zgodne i odrzuca tę flagę. Przy epConfig 0
+obsłużono pięciobitowe numery książek, domyślną długość jednego pasma
+dla 11 i 16–31 oraz kontrolę maksymalnej wartości bezwzględnej po
+dekodowaniu par z książki 11. RVLC i HCR pozostają odrzucane.
+
+W teście FDK dodano path=3 i path=4. Każdy przebieg obejmuje 17 AU.
+Dodatkowe 112 konfiguracji z VCB11 dało 1 888 768 ramek PCM w każdej
+kompilacji. Najniższy SNR 73,12 dB, maksymalne odchylenie 2,0467 S16.
+FDK potwierdził składnię dla małych współczynników. Osobny test Sauti
+sprawdza oba znaki na wszystkich 16 granicach, kodowanie escape i odmowę
+przy przekroczeniu o jeden z zachowaniem stanu i PCM. Przeszły też
+regresje LC sections i Scalable z ASan i UBSan. Integracja flagi
+z kontenerami i publicznym SDK pozostaje do sprawdzenia.

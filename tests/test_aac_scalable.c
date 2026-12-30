@@ -15114,7 +15114,40 @@ static void er_base(void) {
     puts("PASS ER Scalable base: 12 configurations, PCM equivalence, truncation rollback");
 }
 
+static void er_vcb11_limits(void){
+    static const unsigned max[]={15,31,47,63,95,127,159,191,223,255,319,383,511,767,1023,2047};
+    const uint8_t asc[]={0xa2,0x09,0x10,0};
+    SautiAacErScalableConfig cfg;
+    assert(sauti_aac_scalable_er_config(asc,sizeof asc,&cfg,NULL)==1 && cfg.vcb11);
+    for(unsigned book=16;book<=31;book++)for(unsigned sign=0;sign<2;sign++){
+        SautiAacScalableState st,saved;
+        assert(sauti_aac_scalable_init(&st,1,4,0));
+        float pcm[1024]={0},last[1024];
+        for(unsigned excess=0;excess<2;excess++){
+            unsigned x=max[book-16]+excess;
+            Bits b={0};
+            window_bits(&b,0,1,0);
+            put(&b,2,0); put(&b,8,100); put(&b,5,book); put(&b,1,0);
+            codeword(&b,11,(x<16?x:16)*17);
+            put(&b,1,sign);
+            if(x>=16){
+                unsigned width=4;
+                while(x>=(2u<<width)){put(&b,1,1);width++;}
+                put(&b,1,0); put(&b,width,x-(1u<<width));
+            }
+            codeword(&b,11,0);
+            memcpy(&saved,&st,sizeof st);
+            memcpy(last,pcm,sizeof pcm);
+            int r=sauti_aac_scalable_er_frame(&st,b.bytes,nbytes(&b),&cfg,pcm,NULL);
+            if(!excess)assert(r==1 && any_nonzero(pcm,1024));
+            else assert(!r && !memcmp(&saved,&st,sizeof st) && !memcmp(last,pcm,sizeof pcm));
+        }
+    }
+    puts("PASS ER Scalable VCB11: both signs, 16 magnitude limits and atomic refusals");
+}
+
 int main(void) {
+    er_vcb11_limits();
     er_base();
     explicit_rate_cases();
     asc_cases();
