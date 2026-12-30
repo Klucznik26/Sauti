@@ -2105,3 +2105,24 @@ ramek PCM podczas pierwszego odczytu. Minimum względem FDK wyniosło
 73,17 dB, maksymalny błąd 2,0467 S16. Osobno przeszło 1312 prób
 surowych AU z ASan i UBSan bez LSan. Test multipleksera korzysta
 ze zwykłej kompilacji SDK.
+
+### Powtórzenie błędnego seek w silniku AAC
+
+Test SDK w `tests/test_aac_mp4.c` ustawia max_sfb na 63 w czwartej
+z sześciu AU przy 48 kHz. Przed poprawką ponowny seek za uszkodzoną
+AU mógł zwrócić sukces. Wejście przesunęło się o wadliwą AU, a licznik
+zdekodowanych bloków PCM pozostał na poprzedniej pozycji.
+Silnik zapamiętuje teraz błąd dekodowania przy dochodzeniu do celu
+oraz w samym bloku docelowym. Następny seek odtwarza stan z punktu
+kontrolnego.
+
+Test sprawdza poprawny PCM do granicy błędu, tell, powtarzalność
+E_CORRUPT_DATA przy odczycie oraz dwukrotnym seek do wadliwej AU
+i za nią. Po powrocie do wcześniejszej pozycji i po resecie porównuje
+ponownie cały dostępny fragment. Obejmuje 192 warianty AOT 20
+(12 ustawień narzędzi i epConfig, mono/stereo, 960/1024, MP4 i trzy
+układy fMP4).
+
+Przeszły wszystkie 364 konfiguracje test_aac_scalable_mp4 ze zwykłą
+kompilacją SDK i z ASan/UBSan. Przeszły też test_aac_containers
+i test_aac_checkpoint_oom z ASan/UBSan. LSan był wyłączony.

@@ -782,10 +782,12 @@ maktabasauti_result_t MAKTABASAUTI_CALL aac_eng_seek(void *state, uint64_t frame
         restore_core(d, best, &copy);
     }
     d->cache_pos = d->cache_len = 0;
+    /* produce() may consume a bad AU without advancing pcm_out. Force a
+     * checkpoint restore on retry, even when the requested block is unchanged. */
     while (d->core.pcm_out < tb) {                                                                       /* bloki do (bez) celu: tylko dekodowanie, PCM jest wyrzucany */
         maktabasauti_result_t r = produce(d);
         if (r == MAKTABASAUTI_EOF) { d->cache_pos = d->cache_len = 0; goto landed_at_end; }
-        if (r != MAKTABASAUTI_OK) return r;
+        if (r != MAKTABASAUTI_OK) { d->pend = r; return r; }
     }
     d->cache_pos = d->cache_len = 0;
     d->skip_left = 0;
@@ -793,7 +795,7 @@ maktabasauti_result_t MAKTABASAUTI_CALL aac_eng_seek(void *state, uint64_t frame
         maktabasauti_result_t r = produce(d);
         if (r == MAKTABASAUTI_OK) d->cache_pos = (size_t)within;
         else if (r == MAKTABASAUTI_EOF) goto landed_at_end;
-        else return r;
+        else { d->pend = r; return r; }
     } else { d->cache_len = d->cache_pos = 0; }
     d->position = frame; *actual = frame;
     return MAKTABASAUTI_OK;
