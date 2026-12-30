@@ -1844,3 +1844,25 @@ Oba przebiegi przeszły z ASan i UBSan dla kodu C Sauti, bez LSan.
 Zakres to syntetyczna warstwa 0, epConfig 0, długie okno sinusoidalne,
 pierwsze pasmo, jedna książka widmowa. Pozostają m.in. inne okna,
 pasma, predykcja, narzędzia odporności na błędy i warstwy dodatkowe.
+
+### AOT 20 • przejścia okien i grupowanie, 2026-12-30
+
+Ten sam test FDK obejmuje teraz trzy przebiegi dla każdej z 56 konfiguracji.
+
+- path=0 zachowuje osiem długich okien sinusoidalnych.
+- path=1 obejmuje osiem AU z LONG_START, trzema EIGHT_SHORT i LONG_STOP.
+  Kształt zmienia się między sinusoidalnym i KBD.
+- path=2 obejmuje 133 AU, w tym 128 kolejnych ramek EIGHT_SHORT ze
+  wszystkimi wartościami siedmiobitowego grupowania. W krótkich oknach
+  wykorzystano trzy pasma, różne czwórki widmowe z książki 1 oraz
+  naprzemienne różnice skalefaktorów. Maska jawna zmienia się między
+  pasmami. Na końcu następuje powrót do długich okien.
+
+Przy budowaniu wektora trójpasmowego odjęcie 14 od global_gain długiego
+okna powodowało przekroczenie zakresu S16. Przy odjęciu 19 najsłabszy
+wynik wyniósł 69,84 dB z błędem poniżej jednej jednostki. Do regresji
+wybrano odjęcie 17, aby uniknąć przesterowania i zachować odstęp od
+szumu kwantyzacji. W obu kompilacjach przeszło 168 przebiegów po
+łącznie 8 277 248 ramek PCM na kompilację. Minimum 72,20 dB, maksymalny
+błąd 2,0151 jednostki S16. Kryteria 70 dB i 3 jednostek pozostały
+bez zmian. Wynik dotyczy wektorów o podanych poziomach.
