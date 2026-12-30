@@ -15175,7 +15175,55 @@ static void er_rvlc_errors(void){
     puts("PASS ER RVLC reverse gain, bit budgets, escape flag and truncation rollback");
 }
 
+/* Mixed spectral and PNS bands. The two noise levels are gain and gain+1,
+ * so the last level relative to reverse gain has the same raw offset. */
+static void er_rvlc_noise(void){
+    for(unsigned small=0;small<2;small++)for(unsigned v=0;v<2;v++)
+    for(unsigned mode=0;mode<4;mode++){
+        unsigned channels=mode?2:1,mask=mode?mode-1:0;
+        SautiAacScalableState st[2],saved;
+        SautiAacErScalableConfig cfg[2]={0};
+        Bits b[2]={0};
+        size_t endpoint=0;
+        for(unsigned r=0;r<2;r++){
+            uint8_t asc[]={0xa2,(uint8_t)(channels*8+small*4+1),(uint8_t)(16*v+8*r),0};
+            assert(sauti_aac_scalable_er_config(asc,4,&cfg[r],NULL)==1);
+            assert(sauti_aac_scalable_init(&st[r],channels,4,0));
+            window_bits(&b[r],0,3,0);
+            if(mode)put(&b[r],2,mask);
+            if(mask==1)put(&b[r],3,3);
+            for(unsigned c=0;c<channels;c++){
+                put(&b[r],2,0);put(&b[r],8,160);
+                put(&b[r],4+v,1);put(&b[r],5,1);
+                put(&b[r],4+v,13);put(&b[r],5,2);
+                if(r){
+                    put(&b[r],1,0);put(&b[r],8,161);put(&b[r],9,15);
+                    put(&b[r],9,346);put(&b[r],1,0);
+                    endpoint=b[r].bits;
+                    put(&b[r],9,346);put(&b[r],3,7);put(&b[r],3,7);
+                }else{
+                    codeword(&b[r],0,61);put(&b[r],9,346);codeword(&b[r],0,61);
+                }
+                codeword(&b[r],1,0);
+            }
+        }
+        float pcm[2][2048]={{0}};
+        for(unsigned frame=0;frame<3;frame++){
+            for(unsigned r=0;r<2;r++)
+                assert(sauti_aac_scalable_er_frame(&st[r],b[r].bytes,nbytes(&b[r]),&cfg[r],pcm[r],NULL)==1);
+            assert(!memcmp(pcm[0],pcm[1],sizeof pcm[0]) && any_nonzero(pcm[0],960));
+            assert(st[0].channel[0].pns_seed==st[1].channel[0].pns_seed);
+        }
+        memcpy(&saved,&st[1],sizeof saved);
+        b[1].bytes[endpoint/8]^=128u>>(endpoint%8);
+        assert(!sauti_aac_scalable_er_frame(&st[1],b[1].bytes,nbytes(&b[1]),&cfg[1],pcm[1],NULL));
+        assert(!memcmp(&saved,&st[1],sizeof saved) && !memcmp(pcm[0],pcm[1],sizeof pcm[0]));
+    }
+    puts("PASS ER RVLC PNS: level endpoints, PCM, seed and rollback");
+}
+
 int main(void) {
+    er_rvlc_noise();
     er_rvlc_errors();
     er_vcb11_limits();
     er_base();

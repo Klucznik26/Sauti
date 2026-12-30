@@ -896,6 +896,13 @@ static int decode_one(unsigned er, SautiAacScalableState *state,
             memset(&cpe, 0, sizeof cpe);
             cpe.common_window = 1u;
             cpe.ms_mask_present = ms;
+            /* ER Scalable follows FDK: only explicit M/S bits invert intensity
+             * polarity. Retain the implicit mask on spectral and PNS bands. */
+            if (er && ms==2u) {
+                for (unsigned g=0;g<ics.group_count;g++)
+                    for (unsigned b=0;b<ics.max_sfb;b++)
+                        if (factors[1].codebook[g][b]>=14u) ms_used[g][b]=0;
+            }
             memcpy(cpe.ms_used, ms_used, sizeof cpe.ms_used);
             for (unsigned ch = 0; ch < 2u; ch++) {
                 cpe.channel[ch].ics = ics;

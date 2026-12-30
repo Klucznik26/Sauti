@@ -1936,3 +1936,26 @@ pozostaje bez zmian.
 Dane syntetyczne. Porównanie RVLC dotyczy pasm widmowych. PNS i stereo
 intensywnościowe z RVLC wymagają osobnych wektorów. HCR pozostaje
 odrzucane, dalsze warstwy i tryby ochrony są otwarte.
+
+### AOT 20 • polaryzacja stereo intensywnościowego i RVLC z PNS, 2026-12-30
+
+W przypadku pełnej maski M/S (2) i prawego pasma z książką 14 lub 15
+Sauti odwracało znak sygnału względem FDK. Przed poprawką dla 48 kHz,
+1024 próbek i wyłączonego TNS różnica dochodziła do 26 498,53 jednostki
+S16. W AOT 20 przyjęto zachowanie FDK. Tylko jawnie przesłany bit M/S
+odwraca znak w takim paśmie. Pełna maska nadal działa na zwykłe widmo
+i korelację szumu. Pozostałe profile zachowują wcześniejszą interpretację.
+Wybór dotyczy zgodności z FDK, inne implementacje mogą różnić się tu
+interpretacją maski pełnej.
+
+Porównanie z FDK obejmuje teraz 584 przebiegi na kompilację. Nowe
+path=7–10 testują książki 14 i 15, pozycje +1 i −1, trzy tryby maski,
+TNS, przejścia okien i cztery kombinacje VCB11 oraz RVLC. Dla tych 192
+przebiegów po 18 AU sprawdzono 3 428 352 ramki PCM na kompilację.
+Minimum 75,19 dB, maksymalny błąd 2,5508 S16 w C i NASM.
+
+Osobny test er_rvlc_noise obejmuje 16 kombinacji mono i stereo, masek,
+VCB11 i długości ramki. Trzy AU z mieszanymi pasmami widma i PNS dają
+identyczne PCM oraz stan generatora szumu z RVLC i bez RVLC. Uszkodzenie
+końcowej energii szumu jest odrzucane bez zmiany stanu i PCM. Test
+wewnętrzny z ASan i UBSan nie potwierdza niezależnie syntezy PNS.
