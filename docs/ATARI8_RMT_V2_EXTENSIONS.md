@@ -49,3 +49,21 @@ na dane i ich rozmiar. Nagłówek nie ma terminatora NUL. Oba wskaźniki
 odnoszą się do bufora użytkownika, który musi pozostać niezmienny.
 Wynik inny niż MAKTABASAUTI_OK przerywa przegląd i trafia do wywołującego.
 Testy C i NASM uruchamia `sh tests/run_atari8_rmt_v2_tests.sh`.
+
+## Eksport do analizy
+
+Po skompilowaniu skanera powyższym poleceniem można zapisać surowe
+dane z jednego lokalnego modułu. Pierwszym argumentem musi być zaufany
+program skanera. Ostatni argument wskazuje nowy katalog.
+
+```sh
+python3 tests/extract_atari8_rmt_v2.py /tmp/scan-rmt-v2 "$MODULE" "$OUT"
+```
+
+Pliki takie jak `0000-PLR1.bin` zawierają wyłącznie bajty po czterech
+znakach typu i wersji. Numeracja od zera zachowuje kolejność, również
+dla powtórzeń i nieznanych typów. `manifest.json` zawiera rozmiar i SHA-256
+modułu oraz nazwę pliku, tag, offset, długość i SHA-256 każdego bloku.
+Skanowanie i eksport używają tej samej kopii wejścia. Limit narzędzia
+wynosi 8 MiB i 4096 segmentów. Moduły bez rozszerzeń, uszkodzone dane
+i istniejący katalog wyjściowy powodują odmowę eksportu.

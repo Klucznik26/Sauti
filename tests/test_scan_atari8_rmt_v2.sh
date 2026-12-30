@@ -42,5 +42,49 @@ for tag, body in [(b'TUN0', b'PLR1'), (b'PLR9', bytes(range(256))),
     assert len(rejected) == 1 and rejected[0].startswith('v2-unverified-')
 assert scan(b'PLR1TUN1') == ['other']
 assert scan(base[:13] + b'\x01' + data[14:]) == ['header-1']
+import hashlib
+import json
+import tempfile
+with tempfile.TemporaryDirectory() as tmp:
+    target = Path(tmp) / 'result'
+    command = [sys.executable, 'tests/extract_atari8_rmt_v2.py', root / 'scan', path, target]
+    def export(content, status):
+        path.write_bytes(content)
+        result = subprocess.run(command, capture_output=True)
+        assert result.returncode == status, result.stderr
+        assert b'AddressSanitizer' not in result.stderr and b'runtime error' not in result.stderr
+    for invalid in [base, data[:-1], b'PLR1TUN1']:
+        export(invalid, 1)
+        assert not target.exists()
+    full = data + struct.pack('<HH', 0xe000, 0xe003) + b'PLR0'
+    from unittest.mock import patch
+    import runpy
+    extract = runpy.run_path('tests/extract_atari8_rmt_v2.py')['extract']
+    path.write_bytes(full)
+    original_open = Path.open
+    def fail_second(self, *args, **kwargs):
+        if self.name == '0001-PLR9.bin':
+            raise OSError('simulated write failure')
+        return original_open(self, *args, **kwargs)
+    with patch.object(Path, 'open', fail_second):
+        try:
+            extract((root / 'scan').resolve(), path, target)
+        except OSError as error:
+            assert str(error) == 'simulated write failure'
+        else:
+            raise AssertionError('expected failed export')
+    assert not target.exists()
+    export(full, 0)
+    export(data, 1)
+    manifest = json.loads((target / 'manifest.json').read_text())
+    assert manifest['module_sha256'] == hashlib.sha256(full).hexdigest()
+    assert [row['tag'] for row in manifest['segments']] == ['TUN0','PLR9','XYZ2','TUN0','PLR0']
+    assert len(list(target.iterdir())) == 6
+    for row in manifest['segments']:
+        body = (target / row['file']).read_bytes()
+        start = row['offset']
+        assert body == full[start:start+row['size']]
+        assert hashlib.sha256(body).hexdigest() == row['sha256']
+print('PASS: opaque export, hashes, empty payload, collision and invalid input')
 print('PASS: RMT v2 extension boundaries, duplicates, unknown tags and truncated tails')
 PY
