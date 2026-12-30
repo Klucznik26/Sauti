@@ -15279,6 +15279,16 @@ static void er_ep1_joined(void){
         }
         tns_long(&joined,49,2);tns_long(&joined,49,1);
         codeword(&joined,1,0);codeword(&joined,1,8);
+        Bits fields[4]={0};
+        size_t edges[]={0,12,52,90,joined.bits};
+        SautiAacScalableClasses parts;
+        SautiAacScalableSpan *span[]={&parts.window_ms,&parts.channel_side,
+                                      &parts.filters,&parts.spectrum};
+        for(unsigned k=0;k<4;k++){
+            for(size_t j=edges[k];j<edges[k+1];j++)
+                put(&fields[k],1,(joined.bytes[j/8]>>(7-j%8))&1);
+            *span[k]=(SautiAacScalableSpan){fields[k].bytes,nbytes(&fields[k]),fields[k].bits};
+        }
         SautiAacScalableState st,ref,saved;
         assert(sauti_aac_scalable_init(&st,2,4,0));
         assert(sauti_aac_scalable_init(&ref,2,4,0));
@@ -15289,12 +15299,33 @@ static void er_ep1_joined(void){
                 assert(sauti_aac_scalable_ep1_frame(&st,joined.bytes,cut,&cfg,actual,NULL)!=1);
                 assert(!memcmp(&saved,&st,sizeof st) && !memcmp(actual,expected,sizeof actual));
             }
+            SautiAacScalableState split=st;
+            for(unsigned k=0;k<4;k++){
+                SautiAacScalableSpan good=*span[k];
+                for(unsigned fault=0;fault<5;fault++){
+                    *span[k]=good;
+                    switch(fault){
+                    case 0: span[k]->bits--; break;
+                    case 1: span[k]->bits++; span[k]->bytes=(span[k]->bits+7)/8; break;
+                    case 2: span[k]->bytes--; break;
+                    case 3: span[k]->data=NULL; break;
+                    default: span[k]->bytes=SIZE_MAX; break;
+                    }
+                    assert(sauti_aac_scalable_ep1_classes(&split,&parts,&cfg,actual,NULL)!=1);
+                    assert(!memcmp(&saved,&split,sizeof split) && !memcmp(actual,expected,sizeof actual));
+                }
+                *span[k]=good;
+            }
+            assert(sauti_aac_scalable_ep1_classes(&split,&parts,&cfg,actual,NULL)==1);
+            float separate[2048];
+            memcpy(separate,actual,sizeof separate);
             assert(sauti_aac_scalable_ep1_frame(&st,joined.bytes,nbytes(&joined),&cfg,actual,NULL)==1);
             assert(sauti_aac_scalable_er_decode(&ref,plain.bytes,nbytes(&plain),&cfg.base,expected,NULL)==1);
+            assert(!memcmp(actual,separate,sizeof actual));
             assert(!memcmp(actual,expected,sizeof actual) && any_nonzero(actual,960));
         }
     }
-    puts("PASS ER epConfig 1: joined stereo TNS, configuration separation, PCM and rollback");
+    puts("PASS ER epConfig 1: joined and split stereo TNS, class boundaries, PCM and rollback");
 }
 
 int main(void) {

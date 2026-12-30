@@ -95,6 +95,18 @@ int sauti_aac_scalable_ep1_config(const uint8_t *asc,size_t length,
 int sauti_aac_scalable_ep1_frame(SautiAacScalableState *state,const uint8_t *au,
     size_t length,const SautiAacErScalableConfig *cfg,float *pcm,SautiAacScalableReason *reason);
 
+/* Already demultiplexed epConfig 1 fields. MSB first, exactly ceil(bits/8)
+ * bytes, unused low bits ignored. Each span covers all channels. Empty
+ * filters or spectrum may use NULL. No RVLC, extension data or padding
+ * included in the declared bit counts. Borrowed only for the call. */
+typedef struct { const uint8_t *data; size_t bytes,bits; } SautiAacScalableSpan;
+typedef struct {
+    SautiAacScalableSpan window_ms, channel_side, filters, spectrum;
+} SautiAacScalableClasses;
+int sauti_aac_scalable_ep1_classes(SautiAacScalableState *state,
+    const SautiAacScalableClasses *classes,const SautiAacErScalableConfig *cfg,
+    float *pcm,SautiAacScalableReason *reason);
+
 /* layers payloads for one frame, layer 0 first. 1 is the call above.
  * 2..8 is AAC-only mono or AAC-only stereo. Each payload after the first
  * is an extension element. On 0 and -1, *state and pcm are left unchanged. */

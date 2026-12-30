@@ -844,7 +844,19 @@ static int decode_stereo_layers(SautiAacScalableState *state, const uint8_t *con
     }
 }
 
-static int decode_one(unsigned er,unsigned ep1, SautiAacScalableState *state,
+static int valid_span(const SautiAacScalableSpan *s){
+    return s->bytes<=SIZE_MAX/8 && s->bytes==s->bits/8+(s->bits%8!=0) &&
+           (!s->bits || s->data);
+}
+static void select_span(const SautiAacScalableSpan *span,const uint8_t **au,size_t *len,size_t *pos){
+    static const uint8_t empty=0;
+    *au=span->bytes?span->data:&empty;
+    *len=span->bytes;
+    *pos=0;
+}
+
+static int decode_one(unsigned er,unsigned ep1,const SautiAacScalableClasses *parts,
+                      SautiAacScalableState *state,
                               const uint8_t *au, size_t length,
                               const SautiAacScalableConfig *cfg,
                               float *pcm, SautiAacScalableReason *reason) {
@@ -883,6 +895,10 @@ static int decode_one(unsigned er,unsigned ep1, SautiAacScalableState *state,
         if (mask == 0) return fail(reason, SAUTI_AAC_SCALABLE_TRUNCATED, 0);
         if (mask < 0) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
     }
+    if(parts){
+        if(pos!=parts->window_ms.bits)return fail(reason,SAUTI_AAC_SCALABLE_BAD,0);
+        select_span(&parts->channel_side,&au,&length,&pos);
+    }
     ScSide side[2];
     unsigned tools=er?((er-1u)|(channels==2?8u:0u)):0;
     for (unsigned ch = 0; ch < channels; ch++) {
@@ -907,11 +923,19 @@ static int decode_one(unsigned er,unsigned ep1, SautiAacScalableState *state,
             return fail(reason,SAUTI_AAC_SCALABLE_BAD,0);
     }
     if(ep1){
+        if(parts){
+            if(pos!=parts->channel_side.bits)return fail(reason,SAUTI_AAC_SCALABLE_BAD,0);
+            select_span(&parts->filters,&au,&length,&pos);
+        }
         /* Joined sensitivity classes: all side information precedes all
          * filters, then the channel spectra. No inter-class byte padding. */
         for(unsigned ch=0;ch<channels;ch++)
             if(tns_on[ch] && !sauti_aac_tns_parse(au,length,&pos,&ics,&tns[ch]))
                 return fail(reason,SAUTI_AAC_SCALABLE_TRUNCATED,0);
+        if(parts){
+            if(pos!=parts->filters.bits)return fail(reason,SAUTI_AAC_SCALABLE_BAD,0);
+            select_span(&parts->spectrum,&au,&length,&pos);
+        }
         for(unsigned ch=0;ch<channels;ch++)
             if(!channel_spectrum(tools,au,length,&pos,rate,&ics,&sections[ch],&side[ch],quant[ch]))
                 return fail(reason,SAUTI_AAC_SCALABLE_BAD,0);
@@ -920,7 +944,9 @@ static int decode_one(unsigned er,unsigned ep1, SautiAacScalableState *state,
         if (!parse_channel(0, au, length, &pos, rate, &ics, &sections[ch], &factors[ch], quant[ch], NULL))
             return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
     }
-    {
+    if(parts){
+        if(pos!=parts->spectrum.bits)return fail(reason,SAUTI_AAC_SCALABLE_BAD,0);
+    }else{
         int ext = take_extensions(au, length, &pos);
         if (ext == 0) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
         if (ext < 0) return fail(reason, SAUTI_AAC_SCALABLE_UNSUPPORTED, -1);
@@ -1347,7 +1373,7 @@ int sauti_aac_scalable_decode_layers(SautiAacScalableState *state,
     if (cfg->frame960 > 1u) return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
     if (cfg->channels != state->channels || cfg->rate_index != state->rate_index || cfg->rate_index > 12u)
         return fail(reason, SAUTI_AAC_SCALABLE_BAD, 0);
-    if (layers == 1u) return decode_one(0,0, state, au[0], length[0], cfg, pcm, reason);
+    if (layers == 1u) return decode_one(0,0,NULL, state, au[0], length[0], cfg, pcm, reason);
     /* Table 4.60: mono follows mono, stereo follows stereo. A mono layer
      * that becomes stereo (FSS, diff_control_lr) is not this call. */
     if (cfg->channels == 1u) return decode_mono_layers(state, au, length, layers, cfg, pcm, reason);
@@ -1368,7 +1394,7 @@ int sauti_aac_scalable_er_decode(SautiAacScalableState *state,
                                  const uint8_t *au, size_t length,
                                  const SautiAacScalableConfig *cfg,
                                  float *pcm, SautiAacScalableReason *reason) {
-    return decode_one(1,0, state, au, length, cfg, pcm, reason);
+    return decode_one(1,0,NULL, state, au, length, cfg, pcm, reason);
 }
 
 int sauti_aac_scalable_decode_fss(SautiAacScalableState *state, const uint8_t *const *au,
@@ -1394,7 +1420,7 @@ int sauti_aac_scalable_er_config(const uint8_t *asc,size_t length,
 int sauti_aac_scalable_er_frame(SautiAacScalableState *state,const uint8_t *au,
     size_t length,const SautiAacErScalableConfig *cfg,float *pcm,SautiAacScalableReason *reason){
     if(!cfg || cfg->vcb11>1 || cfg->rvlc>1 || cfg->hcr>1)return fail(reason,SAUTI_AAC_SCALABLE_BAD,0);
-    return decode_one(1u+cfg->vcb11+2u*cfg->rvlc+4u*cfg->hcr,0,state,au,length,&cfg->base,pcm,reason);
+    return decode_one(1u+cfg->vcb11+2u*cfg->rvlc+4u*cfg->hcr,0,NULL,state,au,length,&cfg->base,pcm,reason);
 }
 
 int sauti_aac_scalable_ep1_config(const uint8_t *asc,size_t length,
@@ -1406,5 +1432,17 @@ int sauti_aac_scalable_ep1_frame(SautiAacScalableState *state,const uint8_t *au,
     size_t length,const SautiAacErScalableConfig *cfg,float *pcm,SautiAacScalableReason *reason){
     if(!cfg || cfg->vcb11>1 || cfg->hcr>1)return fail(reason,SAUTI_AAC_SCALABLE_BAD,0);
     if(cfg->rvlc)return fail(reason,SAUTI_AAC_SCALABLE_UNSUPPORTED,-1);
-    return decode_one(1u+cfg->vcb11+4u*cfg->hcr,1,state,au,length,&cfg->base,pcm,reason);
+    return decode_one(1u+cfg->vcb11+4u*cfg->hcr,1,NULL,state,au,length,&cfg->base,pcm,reason);
+}
+
+int sauti_aac_scalable_ep1_classes(SautiAacScalableState *state,
+    const SautiAacScalableClasses *parts,const SautiAacErScalableConfig *cfg,
+    float *pcm,SautiAacScalableReason *reason){
+    if(!parts || !cfg || cfg->vcb11>1 || cfg->hcr>1 ||
+       !valid_span(&parts->window_ms) || !valid_span(&parts->channel_side) ||
+       !valid_span(&parts->filters) || !valid_span(&parts->spectrum))
+        return fail(reason,SAUTI_AAC_SCALABLE_BAD,0);
+    if(cfg->rvlc)return fail(reason,SAUTI_AAC_SCALABLE_UNSUPPORTED,-1);
+    return decode_one(1u+cfg->vcb11+4u*cfg->hcr,1,parts,state,
+                      parts->window_ms.data,parts->window_ms.bytes,&cfg->base,pcm,reason);
 }

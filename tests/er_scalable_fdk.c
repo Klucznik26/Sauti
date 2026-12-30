@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 _Static_assert(sizeof(INT_PCM)==2,"requires 16-bit FDK output");
 
 typedef struct { unsigned pos; unsigned char data[256]; } Writer;
@@ -15,6 +16,15 @@ static void put(Writer *w,unsigned n,unsigned value){
     }
 }
 
+static void append_range(Writer *dst,const Writer *src,unsigned first,unsigned end){
+    assert(first<=end && end<=src->pos);
+    for(unsigned i=first;i<end;i++)put(dst,1,(src->data[i/8]>>(7-i%8))&1);
+}
+static SautiAacScalableSpan span(Writer *w){
+    unsigned bytes=(w->pos+7)/8;
+    if(w->pos%8)w->data[bytes-1]|=(1u<<(8-w->pos%8))-1;
+    return (SautiAacScalableSpan){bytes?w->data:NULL,bytes,w->pos};
+}
 static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigned path){
     unsigned channels=mode?2:1, n=small?960:1024;
     UCHAR asc[]={160u+(rate>>1),((rate&1)<<7)|(channels<<3)|(small<<2)|1,0,0};
@@ -33,6 +43,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
     assert((ep1?sauti_aac_scalable_ep1_config:sauti_aac_scalable_er_config)(asc,len,&cfg,NULL)==1);
     assert(cfg.vcb11==resilient && cfg.rvlc==rvlc && cfg.hcr==hcr);
     assert(sauti_aac_scalable_init(&st,channels,rate,0));
+    SautiAacScalableState split=st;
     HANDLE_AACDECODER dec=aacDecoder_Open(TT_MP4_RAW,1);
     assert(dec);
     /* Disable additional lookahead, no post-hoc shift or gain fit. */
@@ -207,6 +218,18 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
                 put(&w,bits,code);
             }
         }
+        float separate[2048];
+        if(ep1){
+            Writer common={0},control={0},tns_bits={0},spectral={0};
+            append_range(&common,&w,0,side[0]);
+            for(unsigned c=0;c<channels;c++){
+                append_range(&control,&w,side[c],filter[c]);
+                append_range(&tns_bits,&w,filter[c],spectrum[c]);
+                append_range(&spectral,&w,spectrum[c],c+1<channels?side[c+1]:w.pos);
+            }
+            SautiAacScalableClasses parts={span(&common),span(&control),span(&tns_bits),span(&spectral)};
+            assert(sauti_aac_scalable_ep1_classes(&split,&parts,&cfg,separate,NULL)==1);
+        }
         if(ep1 && channels==2){
             Writer joined={0};
             unsigned ranges[][2]={{0,filter[0]},{side[1],filter[1]},
@@ -222,6 +245,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
         ptr=w.data;
         UINT valid=len=(w.pos+7)/8;
         assert((ep1?sauti_aac_scalable_ep1_frame:sauti_aac_scalable_er_frame)(&st,ptr,len,&cfg,pcm,NULL)==1);
+        if(ep1)assert(!memcmp(separate,pcm,n*channels*sizeof(float)));
         error=aacDecoder_Fill(dec,&ptr,&len,&valid);
         if(error)break;
         assert(!valid);

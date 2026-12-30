@@ -2038,3 +2038,22 @@ path=20–23 to 224 próby po 18 AU i 3 999 744 ramki PCM na kompilację.
 Minimum 73,17 dB, największa różnica 2,0467 S16. Wektory obejmują
 jedno pasmo, przejścia okien, mono i stereo, M/S, TNS oraz cztery
 kombinacje VCB11 i HCR. To syntetyczne, połączone jednostki TT_MP4_RAW.
+
+### AOT 20, epConfig 1 po rozdzieleniu danych
+
+Funkcja `sauti_aac_scalable_ep1_classes` przyjmuje cztery odrębne
+bufory z długościami bitowymi dla warstwy 0. Obejmują one okno i M/S,
+dane boczne kanałów, filtry oraz widmo. Dekoder sprawdza zużycie
+każdego pola osobno. Nieużywane dolne bity ostatniego bajtu nie
+wpływają na wynik. Funkcja nie obsługuje RVLC ani danych rozszerzeń.
+Podział jest kontraktem wejściowym dekodera. Ustalenie mapowania
+z transportu MP4/fMP4 i włączenie do SDK pozostają otwarte.
+
+W obu kompilacjach przeszło po 1312 konfiguracji. Dla 224 prób
+epConfig 1 porównano wszystkie 3 999 744 ramki PCM na kompilację
+z wynikiem Sauti dla połączonych danych, uzyskując zgodność bitową.
+FDK dostał połączone AU, z minimum 73,17 dB i maksimum błędu
+2,0467 S16 względem Sauti. Test stereo z TNS dla 960 i 1024 próbek
+sprawdza dla każdego pola zmianę długości o bit w obie strony,
+błędny rozmiar bufora, NULL i SIZE_MAX. Po odmowie stan i PCM
+pozostają bez zmian. Testy rdzenia uruchomiono z ASan i UBSan bez LSan.
