@@ -26,7 +26,6 @@ static int64_t MAKTABASAUTI_CALL live_read(void *user,void *out,size_t bytes){
 }
 #endif
 #include "sauti_aac_scalable.h"
-#ifdef TEST_SCALABLE_MKS
 static void corrupt_middle(Buf *file,unsigned n,unsigned channels,const float *expected){
     SautiAacMp4Info track={0};
     SautiAacMp4Index *index=sauti_aac_mp4_scalable_index(file->b,file->n,&track);
@@ -40,13 +39,35 @@ static void corrupt_middle(Buf *file,unsigned n,unsigned channels,const float *e
     /* max_sfb=63 exceeds the long-window band table for this rate. */
     file->b[off]|=15;
     file->b[off+1]|=192;
+    float pcm[377*2];
+    SautiDecoder dec;
+    const SautiDecoderOps *const reg[]={&sauti_decoder_aac_mp4_native_ops};
+    assert(sauti_legacy_decoder_open(&dec,reg,1,file->b,file->n));
+    for(unsigned pass=0;pass<3;pass++){
+        size_t pos=pass==1?n+17:pass==2?3*n-19:0;
+        if(pass)assert(sauti_legacy_decoder_seek(&dec,pos));
+        /* A failed forward seek must preserve the previous read position,
+         * including when the last good block is already cached. */
+        for(unsigned block=3;block<=4;block++)
+            for(unsigned retry=0;retry<2;retry++)
+                assert(!sauti_legacy_decoder_seek(&dec,block*n+1));
+        while(pos<3*n){
+            size_t got=sauti_legacy_decoder_read(&dec,pcm,377);
+            assert(got && got<=377 && pos+got<=3*n);
+            assert(!memcmp(pcm,expected+pos*channels,got*channels*sizeof(float)));
+            pos+=got;
+        }
+        assert(!sauti_legacy_decoder_read(&dec,pcm,377));
+        assert(!sauti_legacy_decoder_read(&dec,pcm,377));
+    }
+    sauti_legacy_decoder_close(&dec);
+#ifdef TEST_SCALABLE_MKS
     maktabasauti_open_params_t p={0};
     maktabasauti_decoder_t *d=NULL;
     p.struct_size=sizeof p;
     p.abi_version=MAKTABASAUTI_ABI_VERSION;
     assert(maktabasauti_io_from_memory(file->b,file->n,NULL,&p.io)==MAKTABASAUTI_OK);
     assert(maktabasauti_decoder_open(&p,&d)==MAKTABASAUTI_OK);
-    float pcm[377*2];
     uint64_t actual;
     for(unsigned pass=0;pass<3;pass++){
         size_t pos=pass==1?n+17:0,got;
@@ -73,9 +94,9 @@ static void corrupt_middle(Buf *file,unsigned n,unsigned channels,const float *e
         assert(maktabasauti_decoder_read(d,pcm,377,MAKTABASAUTI_FORMAT_F32,&got)==MAKTABASAUTI_E_CORRUPT_DATA && !got);
     }
     maktabasauti_decoder_close(d);
+#endif
     memcpy(file->b+off,saved,2);
 }
-#endif
 #include "aac_tns960_reference.h"
 static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode, int iso, unsigned er) {
     Spec sp={0};
@@ -212,8 +233,8 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
     }
     if(mode)assert(src.blocked && retries && src.pos==f.n);
     maktabasauti_decoder_close(d);
-    if(er && iso<0)corrupt_middle(&f,n,channels,expected);
 #endif
+    if(iso<0)corrupt_middle(&f,n,channels,expected);
     if(er){
         /* Refuse unsupported tools, epConfig and nonzero ASC padding. */
         size_t i=0;

@@ -2126,3 +2126,28 @@ układy fMP4).
 Przeszły wszystkie 364 konfiguracje test_aac_scalable_mp4 ze zwykłą
 kompilacją SDK i z ASan/UBSan. Przeszły też test_aac_containers
 i test_aac_checkpoint_oom z ASan/UBSan. LSan był wyłączony.
+
+### Uszkodzona AU w adapterze natywnym i SDK
+
+Wspólny test obejmuje teraz 208 przypadków uszkodzenia czwartej
+AU (16 dla AOT 6 i 192 dla AOT 20). Adapter natywny po wielokrotnym
+nieudanym przewinięciu musi zachować poprzednią pozycję. Test porównuje
+PCM do końca trzeciej AU od początku, od próbki 17 drugiej AU
+oraz od ostatnich 19 próbek trzeciej AU. Kolejne odczyty mają zwracać
+zero. Interfejs natywny nie rozróżnia w tym wyniku błędu i EOF.
+SDK osobno sprawdza kod E_CORRUPT_DATA, tell, seek i reset.
+
+Odtworzenie testów z kontrolą wycieków wymaga środowiska bez ptrace
+oraz osobnego katalogu obiektów dla kompilacji z sanitizerami.
+
+```sh
+d=build/aac-er-mid-san
+make OBJDIR="$d" CFLAGS="-std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined" \
+    "$d/test_aac_mp4" "$d/test_aac_scalable_mp4"
+ASAN_OPTIONS=detect_leaks=1 "$d/test_aac_mp4"
+ASAN_OPTIONS=detect_leaks=1 "$d/test_aac_scalable_mp4"
+```
+
+W obu programach przeszły po 364 konfiguracje z ASan, UBSan i LSan.
+Z włączoną kontrolą wycieków przeszły też test_aac_checkpoint_oom
+i test_aac_containers. Żaden z tych przebiegów nie zgłosił wycieku.
