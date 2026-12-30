@@ -21,7 +21,8 @@ static void play(unsigned channels, unsigned frame960, unsigned fragments, unsig
     uint8_t repacked[24*24]={0};
     if(er){
         sp.sc_er=1;
-        sp.sc_vcb11=er && !(er&1); sp.sc_rvlc=er && ((er-1)&2); sp.sc_hcr=er>=5;
+        sp.sc_vcb11=er && !(er&1); sp.sc_rvlc=er && er<=8 && ((er-1)&2);
+        sp.sc_ep1=er>=9; sp.sc_hcr=sp.sc_ep1?er>=11:er>=5;
         sp.sc_size=er_units(&sp,repacked,0);
         sp.sc_au=repacked;
     }
@@ -61,7 +62,7 @@ static void play(unsigned channels, unsigned frame960, unsigned fragments, unsig
 
 int main(void) {
     assert(SDL_AudioInit("dummy")==0);
-    for(unsigned er=0;er<9;er++)for(unsigned channels=1;channels<=2;channels++)
+    for(unsigned er=0;er<13;er++)for(unsigned channels=1;channels<=2;channels++)
         for(unsigned flag=0;flag<=1;flag++){
             play(channels,flag,0,er);
             play(channels,flag,3,er);

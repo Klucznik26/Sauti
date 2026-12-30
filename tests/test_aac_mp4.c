@@ -47,12 +47,26 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
     uint8_t repacked[6*24]={0};
     unsigned original_size=sp.sc_size;
     sp.sc_er=er!=0;
-    sp.sc_vcb11=er && !(er&1); sp.sc_rvlc=er && ((er-1)&2); sp.sc_hcr=er>=5;
+    sp.sc_vcb11=er && !(er&1); sp.sc_rvlc=er && er<=8 && ((er-1)&2);
+    sp.sc_ep1=er>=9; sp.sc_hcr=sp.sc_ep1?er>=11:er>=5;
     if(er){
         sp.sc_size=er_units(&sp,repacked,iso>=0);
         sp.sc_au=repacked;
     }
+    if(sp.sc_ep1){
+        SautiAacMp4Info track={0};
+        sp.sc_dependency=1;
+        build(&f,&sp);
+        assert(!sauti_aac_mp4_scalable_index(f.b,f.n,&track));
+        sp.sc_dependency=0;
+    }
     build(&f,&sp);
+    if(sp.sc_ep1){
+        SautiAacMp4Info track={0};
+        SautiAacMp4Index *index=sauti_aac_mp4_scalable_index(f.b,f.n,&track);
+        assert(index && track.aot==20 && track.ep_config==1);
+        sauti_aac_mp4_index_free(index);
+    }
     sp.sc_size=original_size;
     sp.sc_au=units;
 #ifdef TEST_SCALABLE_MKS
@@ -155,7 +169,8 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
         while(i+6<=f.n && !(f.b[i]==5 && f.b[i+1]==4 && (f.b[i+2]>>3)==20))i++;
         assert(i+6<=f.n);
         for(unsigned bit=16;bit<32;bit++){
-            if(bit>=19 && bit<=21)continue; /* VCB11, RVLC, HCR */
+            if(bit==24 && !sp.sc_rvlc)continue;
+            if(bit>=19 && bit<=21 && !(bit==20 && sp.sc_ep1))continue; /* VCB11, RVLC, HCR */
             uint8_t *byte=f.b+i+2+bit/8;
             *byte^=(uint8_t)(128u>>(bit%8));
             SautiAacMp4Info rejected;
@@ -192,7 +207,7 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
     printf("PASS %sScalable MP4 %u channels %u samples per AU, mode %u, ISO case %d, PCM and seek\n",sc_name(er),channels,n,mode,iso);
 }
 int main(void){
-    for(unsigned er=0;er<9;er++){
+    for(unsigned er=0;er<13;er++){
         for(unsigned ch=1;ch<=2;ch++)for(unsigned flag=0;flag<=1;flag++)
             for(unsigned mode=0;mode<4;mode++)scalable_mp4(ch,flag,mode,-1,er);
         for(int iso=0;iso<3;iso++)for(unsigned mode=0;mode<4;mode++)

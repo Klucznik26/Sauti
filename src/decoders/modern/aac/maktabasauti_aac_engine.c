@@ -392,7 +392,7 @@ static prod_t decode_er(dec_t *d) {
             const SautiAacScalableConfig *base=&d->scalable_er.base;
             if(base->channels!=sc.channels || base->rate_index!=sc.rate_index || base->frame960!=sc.frame960)
                 return P_FAIL;
-            r=sauti_aac_scalable_er_frame(&d->core.u.scalable,d->frame+7u,
+            r=(d->scalable_ep1?sauti_aac_scalable_ep1_frame:sauti_aac_scalable_er_frame)(&d->core.u.scalable,d->frame+7u,
                                           d->frame_len-7u,&d->scalable_er,planar,NULL);
         } else r=sauti_aac_scalable_decode(&d->core.u.scalable,d->frame+7u,
                                            d->frame_len-7u,&sc,planar,NULL);

@@ -31,7 +31,7 @@ typedef struct {
     uint64_t gapless_samples;     /* dlugosc po przycieciu (0 = bez ograniczenia) */
     uint8_t asc[256];             /* AudioSpecificConfig (kopia z esds): USAC (42), BSAC (22), ELD z SBR: konfiguracja przekazywana do silnika */
     unsigned asc_len;
-    unsigned ep_config;           /* ER TwinVQ: 0 = jedna jednostka, 1 = dwie klasy bajtowe. sauti_aac_asc_info odrzuca wartosc inna niz 0. */
+    unsigned ep_config;           /* AOT 20: 1 = polaczone AU. ER TwinVQ: 0 = jedna jednostka, 1 = dwie klasy bajtowe. sauti_aac_asc_info odrzuca wartosc inna niz 0. */
 } SautiAacMp4Info;
 
 /* 1 = zbudowano strumien ADTS (`*adts` z malloc, zwolnic free()), 0 = nie dotyczy / nieobslugiwane / bledne. */

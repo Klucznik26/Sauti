@@ -114,6 +114,7 @@ typedef struct {
     unsigned usac_ready;
     SautiAacBsacConfig bsac;
     unsigned bsac_ready;
+    unsigned scalable_ep1;
     SautiAacErScalableConfig scalable_er; /* immutable track ASC, outside checkpoint state */
     unsigned er_aot, er_480;                             /* V_ER: typ obiektu (23 / 39; 2 = AAC-LC z ramka 960 bez narzedzi ER) i dlugosc ramki 480 zamiast 512 */
     unsigned out_channels, out_rate, frame_pcm, ps_mode, he960, eldsbr;

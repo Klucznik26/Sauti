@@ -156,7 +156,7 @@ static maktabasauti_result_t live_pump(dec_t *d, mp4_priv_t *p) {
         if (!p->idx) p->esc = sauti_aac_mp4_esc_index_new(&al, p->acc, p->acc_need, &p->mi);
         if (!p->idx && !p->esc) {
             p->idx = sauti_aac_mp4_tvq_ep1_new(&al, p->acc, p->acc_need, &p->mi, &p->shape);
-            if (p->idx && !p->shape && p->mi.ep_config == 1u) { sauti_aac_mp4_index_free(p->idx); p->idx = NULL; }
+            if (p->idx && !p->shape && p->mi.aot != 20u && p->mi.ep_config == 1u) { sauti_aac_mp4_index_free(p->idx); p->idx = NULL; }
         }
         live_acc_free(d, p);
         if (!p->idx && !p->esc) return MAKTABASAUTI_E_UNSUPPORTED_FORMAT;
@@ -377,8 +377,9 @@ static void eld_setup(dec_t *d, const SautiAacMp4Info *mi) {
 void aac_au_setup(dec_t *d, const SautiAacMp4Info *mi) {
     if(mi->aot==20u){
         memset(&d->scalable_er,0,sizeof d->scalable_er);
+        d->scalable_ep1=mi->ep_config;
         if(mi->asc_len<=sizeof mi->asc)
-            sauti_aac_scalable_er_config(mi->asc,mi->asc_len,&d->scalable_er,NULL);
+            (d->scalable_ep1?sauti_aac_scalable_ep1_config:sauti_aac_scalable_er_config)(mi->asc,mi->asc_len,&d->scalable_er,NULL);
     }
     usac_setup(d, mi); eld_setup(d, mi); d->sbr_down = mi->sbr_downsampled; d->bsac_ready = mi->aot == 22u && mi->asc_len && sauti_aac_bsac_asc_parse(mi->asc, mi->asc_len, &d->bsac) == 1; d->tvq_ep = mi->aot == 21u && mi->ep_config == 1u; }
 static maktabasauti_result_t mp4_prepare(dec_t *d) {
@@ -409,7 +410,7 @@ static maktabasauti_result_t mp4_prepare(dec_t *d) {
                 p->idx = sauti_aac_mp4_index_new(&al, buf, bn, &p->mi);
                 if(!p->idx)p->esc=sauti_aac_mp4_esc_index_new(&al,buf,bn,&p->mi);
                 if(!p->idx&&!p->esc)p->idx=sauti_aac_mp4_tvq_ep1_new(&al,buf,bn,&p->mi,&p->shape);
-                if(p->idx&&!p->shape&&p->mi.ep_config==1u){sauti_aac_mp4_index_free(p->idx);p->idx=NULL;}
+                if(p->idx&&!p->shape&&p->mi.aot!=20u&&p->mi.ep_config==1u){sauti_aac_mp4_index_free(p->idx);p->idx=NULL;}
                 if(p->esc){
                     r=esc_buffers(d,p);
                     if(r!=MAKTABASAUTI_OK){h->free(h->user,buf);return r;}

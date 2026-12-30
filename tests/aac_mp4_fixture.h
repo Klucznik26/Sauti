@@ -23,7 +23,7 @@ static void make_au(uint8_t out[4]){
 }
 typedef struct {
     const uint8_t *sc_au;
-    unsigned sc_size, frame960, live_gap, sc_er, sc_vcb11, sc_rvlc, sc_hcr;
+    unsigned sc_size, frame960, live_gap, sc_er, sc_vcb11, sc_rvlc, sc_hcr, sc_ep1, sc_dependency;
     unsigned samples;              /* liczba AU */
     unsigned rate_index;           /* 3 = 48000 */
     unsigned channel_config;
@@ -50,6 +50,10 @@ static void build(Buf *f,const Spec *sp){
     const size_t trak=open_box(f,"trak");
     if(sp->elst){ size_t ed=open_box(f,"edts");size_t el=open_box(f,"elst");u32(f,0);u32(f,1);u32(f,sp->elst_duration);u32(f,sp->elst_media_time);u32(f,0x10000);close_box(f,el);close_box(f,ed); }
     if(sp->frag){ size_t th=open_box(f,"tkhd");u32(f,3);u32(f,0);u32(f,0);u32(f,1);u32(f,0);u32(f,0);for(int i=0;i<60;i++){u8(f,0);} close_box(f,th); }
+    if(sp->sc_dependency){
+        size_t tref=open_box(f,"tref"),dpnd=open_box(f,"dpnd");
+        u32(f,2);close_box(f,dpnd);close_box(f,tref);
+    }
     const size_t mdia=open_box(f,"mdia");
     { size_t md=open_box(f,"mdhd");u32(f,0);u32(f,0);u32(f,0);u32(f,hz);u32(f,sp->samples*block);u32(f,0);close_box(f,md); }
     { size_t h=open_box(f,"hdlr");u32(f,0);u32(f,0);raw(f,"soun",4);for(int i=0;i<12;i++){u8(f,0);}
@@ -68,6 +72,7 @@ static void build(Buf *f,const Spec *sp){
             asc_len=sp->sc_er?4:3;
             if(sp->sc_vcb11)asc[2]=0x10;
             if(sp->sc_rvlc)asc[2]|=8;
+            if(sp->sc_ep1)asc[3]=128;
             if(sp->sc_hcr)asc[2]|=4;
             asc[0]=(uint8_t)(((sp->sc_er?20u:6u)<<3)|(sp->rate_index>>1));
             asc[1]=(uint8_t)(((sp->rate_index&1u)<<7)|(sp->channel_config<<3)|(sp->frame960<<2)|sp->sc_er);
@@ -184,7 +189,8 @@ static void emit_bits(uint8_t *dst,unsigned *pos,unsigned value,unsigned width){
 }
 static const char *sc_name(unsigned er){
     static const char *const names[]={"","ER ","VCB11 ER ","RVLC ER ","RVLC VCB11 ER ",
-        "HCR ER ","HCR VCB11 ER ","HCR RVLC ER ","HCR RVLC VCB11 ER "};
+        "HCR ER ","HCR VCB11 ER ","HCR RVLC ER ","HCR RVLC VCB11 ER ",
+        "EP1 ","EP1 VCB11 ","EP1 HCR ","EP1 HCR VCB11 "};
     return names[er];
 }
 static unsigned er_units(const Spec *sp,uint8_t *dst,unsigned tns){
@@ -192,7 +198,7 @@ static unsigned er_units(const Spec *sp,uint8_t *dst,unsigned tns){
     unsigned bytes=0;
     for(unsigned k=0;k<sp->samples;k++,dst+=bytes){
         const uint8_t *src=sp->sc_au+k*sp->sc_size;
-        unsigned pos=0;
+        unsigned pos=0,filter[2],spectrum[2],end[2];
         copy_bits(dst,&pos,src,0,header);
         for(unsigned c=0;c<sp->channel_config;c++){
             unsigned h=header+c*side,b=header+sp->channel_config*side+c*29;
@@ -218,7 +224,9 @@ static unsigned er_units(const Spec *sp,uint8_t *dst,unsigned tns){
                 emit_bits(dst,&pos,longest,6);
             }
             if(sp->sc_rvlc)emit_bits(dst,&pos,0,1);
+            filter[c]=pos;
             if(tns)copy_bits(dst,&pos,src,h+1,19);
+            spectrum[c]=pos;
             if(sp->sc_vcb11){
                 /* Same four -1 coefficients as book 1, via two signed pairs. */
                 uint32_t code;
@@ -231,6 +239,17 @@ static unsigned er_units(const Spec *sp,uint8_t *dst,unsigned tns){
             }else{
                 copy_bits(dst,&pos,src,b+18,11);
             }
+            end[c]=pos;
+        }
+        if(sp->sc_ep1 && sp->channel_config==2){
+            uint8_t tmp[24]={0};
+            unsigned out=0;
+            copy_bits(tmp,&out,dst,0,filter[0]);
+            copy_bits(tmp,&out,dst,end[0],filter[1]-end[0]);
+            for(unsigned c=0;c<2;c++)copy_bits(tmp,&out,dst,filter[c],spectrum[c]-filter[c]);
+            for(unsigned c=0;c<2;c++)copy_bits(tmp,&out,dst,spectrum[c],end[c]-spectrum[c]);
+            assert(out==pos);
+            memcpy(dst,tmp,(pos+7)/8);
         }
         if(!k)bytes=(pos+7)/8;
         assert(bytes==(pos+7)/8 && bytes<=24);

@@ -174,7 +174,10 @@ static int parse_asc(const uint8_t *asc,size_t n,SautiAacMp4Info *info){
         SautiAacScalableConfig sc;
         if(aot==20u){
             SautiAacErScalableConfig er;
-            if(sauti_aac_scalable_er_config(asc,n,&er,NULL)!=1)return 0;
+            if(sauti_aac_scalable_er_config(asc,n,&er,NULL)!=1){
+                if(sauti_aac_scalable_ep1_config(asc,n,&er,NULL)!=1)return 0;
+                info->ep_config=1u;
+            }
             sc=er.base;
         }else if(sauti_aac_scalable_asc_parse(asc,n,&sc,NULL)!=1)return 0;
         /* One layer only. Do not silently discard a trailing sync extension. */
@@ -619,7 +622,20 @@ static SautiAacMp4Index *index_new(const SautiAacMp4Alloc *a,const uint8_t *moov
         if(!parse_asc(asc,asc_len,&inf))continue;
         {   const uint32_t track_id=box_track_id(trak);
             if(select_id){if(track_id!=select_id||inf.ep_config!=1u)continue;}
-            else if(!esc&&inf.ep_config==1u)continue;
+            else if(!esc&&inf.ep_config==1u){
+                /* Joined raw AUs only. Never try a dependency track as a complete AU. */
+                if(inf.aot!=20u)continue;
+                size_t at=0;
+                Box other;
+                unsigned audio=0;
+                View tref;
+                if(find_child(trak,FOURCC('t','r','e','f'),&tref))continue;
+                while(next_box(moov,&at,&other)){
+                    if(other.type==FOURCC('t','r','a','k') &&
+                       trak_is_soun((View){moov.p+other.payload,other.end-other.payload}))audio++;
+                }
+                if(audio!=1u)continue;
+            }
         }
         SautiAacMp4Index *x=(SautiAacMp4Index *)a->alloc(a->user,sizeof(*x));
         if(!x){if(oom)*oom=1;return NULL;}

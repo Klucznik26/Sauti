@@ -2057,3 +2057,25 @@ FDK dostał połączone AU, z minimum 73,17 dB i maksimum błędu
 sprawdza dla każdego pola zmianę długości o bit w obie strony,
 błędny rozmiar bufora, NULL i SIZE_MAX. Po odmowie stan i PCM
 pozostają bez zmian. Testy rdzenia uruchomiono z ASan i UBSan bez LSan.
+
+### AOT 20, epConfig 1 w MP4 i fMP4 z połączonymi AU
+
+Indeks MP4, adapter natywny i MaktabaSauti obsługują warstwę 0,
+gdy każda próbka jest kompletną jednostką w kolejności sprawdzonej
+z FDK dla TT_MP4_RAW. Indeks wymaga jednej ścieżki audio bez tref.
+Nie scala osobnych ścieżek klas. Parser samodzielnego ASC
+`sauti_aac_asc_info` nadal wyklucza epConfig 1. RVLC przy epConfig 1,
+epConfig 2/3 i dodatkowe warstwy pozostają poza tym zakresem.
+
+Wektory testowe powstają lokalnie przez przepakowanie AOT 6.
+Dla stereo generator układa dane obu kanałów przed filtrami i widmem.
+Testy porównują pełny PCM z AOT 6, w tym przypadki TNS 960 sprawdzane
+z zewnętrznymi wzorcami PCM. To osobny test od porównania surowych
+AU z FDK. Brakuje niezależnego pliku MP4 z takim transportem.
+
+Przeszło po 364 konfiguracje adaptera natywnego (ASan i UBSan bez
+LSan) i SDK, w tym po 112 epConfig 1. Sprawdzono pełny odczyt,
+seek i koniec strumienia, w SDK także reset i odczyt bez seek
+z WOULD_BLOCK. Testy odrzucają zależność tref/dpnd, uszkodzone
+ASC i zarezerwowaną książkę kodową. SDL przeszedł 104 konfiguracje,
+w tym 32 epConfig 1.
