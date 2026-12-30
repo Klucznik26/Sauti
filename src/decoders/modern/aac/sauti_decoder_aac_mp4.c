@@ -15,7 +15,7 @@ typedef struct {
     SautiAacScalableState state;
     float plane[2048];
     uint64_t next;
-    unsigned n;
+    unsigned n, er;
 } ScTrack;
 
 /* Predictors and filter overlap depend on all preceding AUs. */
@@ -29,7 +29,7 @@ static int sc_load(ScTrack *t,uint64_t unit){
         uint64_t off;
         uint32_t bytes;
         if(!sauti_aac_mp4_index_get(t->index,t->next,&off,&bytes) ||
-           sauti_aac_scalable_decode(&t->state,t->data+off,bytes,&t->cfg,t->plane,NULL)!=1)return 0;
+           (t->er?sauti_aac_scalable_er_decode:sauti_aac_scalable_decode)(&t->state,t->data+off,bytes,&t->cfg,t->plane,NULL)!=1)return 0;
         t->next++;
     }
     return 1;
@@ -71,7 +71,7 @@ static void *mp4_open(const uint8_t *data,size_t length,SautiPcmInfo *info){
         ScTrack *t=calloc(1,sizeof *t);
         if(!t){sauti_aac_mp4_index_free(idx);mp4_close(s);return NULL;}
         s->sc=t;
-        t->data=data;t->index=idx;t->n=mi.frame480?960u:1024u;
+        t->data=data;t->index=idx;t->er=mi.aot==20u;t->n=mi.frame480?960u:1024u;
         t->cfg=(SautiAacScalableConfig){mi.rate_index,mi.channel_config,mi.frame480,0};
         uint64_t units=sauti_aac_mp4_index_count(idx);
         if(units>UINT64_MAX/t->n||!sc_load(t,0)){mp4_close(s);return NULL;}

@@ -23,7 +23,7 @@ static void make_au(uint8_t out[4]){
 }
 typedef struct {
     const uint8_t *sc_au;
-    unsigned sc_size, frame960, live_gap;
+    unsigned sc_size, frame960, live_gap, sc_er;
     unsigned samples;              /* liczba AU */
     unsigned rate_index;           /* 3 = 48000 */
     unsigned channel_config;
@@ -65,9 +65,9 @@ static void build(Buf *f,const Spec *sp){
         size_t es=open_box(f,"esds");u32(f,0);
         uint8_t asc[8]={0};unsigned asc_len=2;
         if(sp->sc_au){
-            asc_len=3;
-            asc[0]=(uint8_t)((6u<<3)|(sp->rate_index>>1));
-            asc[1]=(uint8_t)(((sp->rate_index&1u)<<7)|(sp->channel_config<<3)|(sp->frame960<<2));
+            asc_len=sp->sc_er?4:3;
+            asc[0]=(uint8_t)(((sp->sc_er?20u:6u)<<3)|(sp->rate_index>>1));
+            asc[1]=(uint8_t)(((sp->rate_index&1u)<<7)|(sp->channel_config<<3)|(sp->frame960<<2)|sp->sc_er);
         }else if(sp->asc_ext){
             /* AOT 2, czestotliwosc rdzenia 24 kHz (indeks 6), kanaly, GASpecificConfig 000, sync 0x2B7, AOT 5, SBR 1, czestotliwosc 48 kHz (indeks 3) */
             Buf t;memset(&t,0,sizeof t);

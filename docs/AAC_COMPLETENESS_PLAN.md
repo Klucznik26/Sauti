@@ -1789,3 +1789,25 @@ testy rdzenia Scalable i regresja dotychczasowego adaptera MP4.
 To test różnicowy wewnątrz Sauti. Wzorce TNS960 dotyczą AOT 6.
 Pozostają niezależne wektory AOT 20, integracja MP4/fMP4 i SDK,
 kolejne narzędzia ER oraz warstwy. AOT 20 pozostaje otwarty.
+
+### ER AAC Scalable w MP4 i fMP4 • 2026-12-30
+
+Oba adaptery odtwarzają teraz warstwę podstawową AOT 20 z epConfig 0
+w zakresie rdzenia opisanym powyżej. MaktabaSauti zwraca profil
+`ER Scalable`. Wewnętrzny znacznik 0x6c rozróżnia AOT 20 od AOT 6
+podczas inicjalizacji, dekodowania i odtwarzania stanu. Eksport ADTS
+pomija te profile. Parser odrzuca m.in. narzędzia ER spoza zakresu,
+dodatkowe warstwy i niezerowe końcowe bity ASC.
+
+Testy `test-aac-mp4` (ASan i UBSan, wyłączony LeakSanitizer) oraz
+`test-aac-scalable-mp4` (domyślny rejestr SDK) przeszły dla 28 przypadków
+AOT 20 i 28 kontrolnych AOT 6 każdy. Sprawdzono pełne PCM do EOF
+i seek w obu adapterach, a w SDK również reset i odczyt bez seek
+z ponawianiem po WOULD_BLOCK dla fragmentów. Dla każdej konfiguracji
+ER sprawdzono 16 pojedynczych zmian bitów ASC. Materiał obejmuje
+mono i stereo, 960 i 1024 próbki, MP4 i trzy układy fragmentów.
+
+Dane ER są przepakowane z syntetycznych jednostek AOT 6. Porównanie
+z trzema plikami PCM ISO dla TNS960 potwierdza wynik syntezy przy
+założonym układzie pól. Niezależna weryfikacja składni AOT 20 pozostaje
+otwarta, podobnie jak inne tryby ochrony i wiele warstw.

@@ -170,14 +170,14 @@ static int parse_asc(const uint8_t *asc,size_t n,SautiAacMp4Info *info){
     info->ep_config=0u;
     unsigned aot=getbits(asc,n,&bit,5);
     if(aot==31u){ unsigned e=getbits(asc,n,&bit,6); if(e==0xffffffffu)return 0; aot=32u+e; }
-    if(aot==6u){
+    if(aot==6u||aot==20u){
         SautiAacScalableConfig sc;
-        if(sauti_aac_scalable_asc_parse(asc,n,&sc,NULL)!=1)return 0;
+        if((aot==20u?sauti_aac_scalable_er_asc_parse:sauti_aac_scalable_asc_parse)(asc,n,&sc,NULL)!=1)return 0;
         /* One layer only. Do not silently discard a trailing sync extension. */
         if(n > sizeof info->asc)return 0;
         bit=sc.bits;
         while(bit<n*8u)if(getbits(asc,n,&bit,1u)!=0u)return 0;
-        info->aot=6u;info->rate_index=sc.rate_index;info->sample_rate=rates[sc.rate_index];
+        info->aot=aot;info->rate_index=sc.rate_index;info->sample_rate=rates[sc.rate_index];
         info->channel_config=sc.channels;info->frame480=sc.frame960;
         info->sbr_explicit=info->sbr_downsampled=info->has_pce=0u;
         return 1;
@@ -375,7 +375,7 @@ int sauti_aac_mp4_to_adts(const uint8_t *data,size_t size,uint8_t **adts,size_t 
         if(!have_esds||!parse_esds(esds,asc,&asc_len))continue;
         SautiAacMp4Info inf;memset(&inf,0,sizeof(inf));
         if(!parse_asc(asc,asc_len,&inf))continue;
-        if(inf.aot==1u||inf.aot==3u||inf.aot==4u||inf.aot==17u||inf.aot==19u||inf.aot==6u||inf.aot==22u||inf.aot==23u||inf.aot==39u||inf.aot==42u||inf.aot==7u||inf.aot==21u||(inf.aot==2u&&inf.frame480)||inf.has_pce)continue;                              /* AAC-LD / ELD nie da sie zapisac jako ADTS (sciezka strumieniowa silnika owija je wlasnym naglowkiem) */
+        if(inf.aot==1u||inf.aot==3u||inf.aot==4u||inf.aot==17u||inf.aot==19u||inf.aot==6u||inf.aot==20u||inf.aot==22u||inf.aot==23u||inf.aot==39u||inf.aot==42u||inf.aot==7u||inf.aot==21u||(inf.aot==2u&&inf.frame480)||inf.has_pce)continue;                              /* AAC-LD / ELD nie da sie zapisac jako ADTS (sciezka strumieniowa silnika owija je wlasnym naglowkiem) */
         /* Lista jednostek dostepu: z tablic probek (stbl) i z fragmentow (moof/trun) - plik moze miec jedno, drugie albo oba. */
         Sample *list=NULL;size_t nlist=0,caplist=0;
         {
@@ -1229,7 +1229,7 @@ SautiAacMp4Index *sauti_aac_mp4_scalable_index(const uint8_t *data,size_t size,S
     if(!data||!info||!find_child(file,FOURCC('m','o','o','v'),&moov))return NULL;
     SautiAacMp4Index *idx=sauti_aac_mp4_index_new(&a,moov.p,moov.n,info);
     if(!idx)return NULL;
-    if(info->aot!=6u)goto fail;
+    if(info->aot!=6u&&info->aot!=20u)goto fail;
     while(pos<size){
         if(!next_box(file,&pos,&box))goto fail;
         if(box.type==FOURCC('m','o','o','f') &&
