@@ -1987,3 +1987,28 @@ bezpośrednich klientów tego nagłówka. ABI MaktabaSauti pozostaje bez zmian.
 Pozostają niezależne próby dla mieszanych priorytetów książek, trudniejszych
 podziałów i przeplotu krótkich okien. Wektory są syntetyczne. Uszkodzone
 segmenty są odrzucane bez próby naprawy. Odbiór całego AOT 20 nadal otwarty.
+
+### AOT 20 • priorytety HCR i przeplot krótkich okien, 2026-12-30
+
+W teście z FDK dodano cztery układy po 18 AU. Obejmują mono i stereo,
+obie długości ramki, 44,1 i 48 kHz, maski M/S oraz TNS.
+
+- path=16 zapisuje pary książki 5 przed czwórkami książki 1, mimo że
+  niższe pasmo należy do książki 1.
+- path=17 sprawdza sześć pasm krótkich z maskami grupowania 0x55 i 0x2a.
+  Ostatnie pasmo zawiera dwa bloki po cztery linie na okno. Różne
+  współczynniki ujawniają zamianę kolejności okien i bloków. W próbie
+  z TNS poprzedni poziom wejściowy przekroczył zakres S16, więc w tych
+  krótkich oknach obniżono global_gain o kolejne osiem jednostek.
+- path=18 wymaga trzech przebiegów przez pojedynczy segment długości
+  13 bitów. Po dwóch czwórkach zerowych odczytanych z przeciwnych końców
+  pozostaje 11-bitowe słowo.
+- path=19 rozróżnia znaki par w trzech pasmach. Książki 16, 11 i 31
+  w kolejności częstotliwości wymagają odczytu w kolejności 11, 31, 16.
+
+W obu kompilacjach przeszło 1088 konfiguracji z ASan i UBSan dla kodu C
+Sauti. Nowe 224 konfiguracje objęły 3 999 744 ramki PCM na kompilację.
+Minimum 70,55 dB, największa różnica 3,0000 jednostki S16, dokładnie na
+granicy dotychczasowego progu. Są to kontrolowane układy syntetyczne.
+Nie sprawdzono wszystkich kombinacji rozmiarów segmentów ani odtwarzania
+uszkodzonych danych.

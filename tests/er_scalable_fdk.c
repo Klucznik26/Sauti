@@ -6,7 +6,7 @@
 #include <stdio.h>
 _Static_assert(sizeof(INT_PCM)==2,"requires 16-bit FDK output");
 
-typedef struct { unsigned pos; unsigned char data[128]; } Writer;
+typedef struct { unsigned pos; unsigned char data[256]; } Writer;
 static void put(Writer *w,unsigned n,unsigned value){
     assert(w->pos+n<=sizeof(w->data)*8);
     while(n--){
@@ -19,7 +19,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
     unsigned channels=mode?2:1, n=small?960:1024;
     UCHAR asc[]={160u+(rate>>1),((rate&1)<<7)|(channels<<3)|(small<<2)|1,0,0};
     unsigned hcr=path>=11;
-    unsigned resilient=(path==3 || path==4 || path==6 || path==8 || path==10 || path==12 || path==14);
+    unsigned resilient=(path==3 || path==4 || path==6 || path==8 || path==10 || path==12 || path==14 || path==19);
     unsigned rvlc=(path>=5 && path<=8) || path==13 || path==14;
     if(hcr)asc[2]|=4;
     if(resilient)asc[2]|=0x10;
@@ -46,14 +46,14 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
         if(path==1)seq=sequences[frame];
         if(path==2)seq=frame==1?1:frame>=2 && frame<130?2:frame==130?3:0;
         if(path==4)seq=frame==0?1:frame<16?2:3;
-        if(path>=5 && path!=15)seq=frame==13?1:frame==14 || frame==15?2:frame==16?3:0;
+        if(path>=5 && path!=15 && path!=18)seq=frame==13?1:frame==14 || frame==15?2:frame==16?3:0;
         unsigned short_win=seq==2;
-        unsigned bands=path==15?4:(path==2 && short_win)?3:1;
+        unsigned bands=(path==18 || path==19)?3:path==17 && short_win?6:path==16?2:path==15?4:(path==2 && short_win)?3:1;
         unsigned windows=short_win?8:1,groups=1;
         put(&w,1,0); put(&w,2,seq); put(&w,1,path && (frame&1));
         put(&w,short_win?4:6,bands);
         if(short_win){
-            unsigned grouping=path==2?frame-2:frame==2?0:frame==3?0x55:0x7f;
+            unsigned grouping=path==17?(frame==14?0x55:0x2a):path==2?frame-2:frame==2?0:frame==3?0x55:0x7f;
             put(&w,7,grouping);
             for(unsigned i=0;i<7;i++)groups+=!(grouping&(1u<<i));
         }
@@ -63,11 +63,19 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
             unsigned use_tns=(tns>>c)&1u;
             put(&w,1,use_tns); put(&w,1,0);
             unsigned gain=180+(frame%8)-8*c-(bands>1?17:12)*short_win;
+            if(path==16)gain-=9;
+            if(path==19)gain-=7;
+            if(path==17 && short_win)gain-=12;
             unsigned intensity=path>=7 && path<=10 && c==1;
             int delta=rvlc && path<7?(int)frame-60:0;
             put(&w,8,gain-delta);
             for(unsigned g=0;g<groups;g++){
-                if(intensity){
+                if(path==19){
+                    put(&w,5,16);put(&w,5,11);put(&w,5,31);
+                }else if(path==16){
+                    put(&w,4,1);put(&w,short_win?3:5,1);
+                    put(&w,4,5);put(&w,short_win?3:5,1);
+                }else if(intensity){
                     put(&w,resilient?5:4,14+(frame&1));
                     put(&w,short_win?3:5,1);
                 }else if(resilient){
@@ -85,6 +93,10 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
                 longest=bits+2;
             }
             unsigned payload=path==15?24:longest*windows*(resilient?2:1);
+            if(path==19)payload*=3;
+            if(path==16)payload=33*windows;
+            if(path==17 && short_win)payload=11*7*windows;
+            if(path==18)payload=13;
             if(intensity && !rvlc){
                 uint32_t code;
                 uint8_t bits;
@@ -134,6 +146,38 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
                 put(&w,2,0); put(&w,3,2-c);
             }
             if(intensity)continue;
+            if(path==19){
+                /* Transmission priority 11, 31, 16. Give each band its
+                 * own signs to detect swapping otherwise identical pairs. */
+                static const unsigned order[]={1,2,0};
+                uint32_t code;
+                uint8_t bits;
+                assert(sauti_aac_standard_codeword(11,18,&code,&bits));
+                for(unsigned j=0;j<3;j++)for(unsigned pair=0;pair<2*windows;pair++){
+                    put(&w,bits,code);
+                    put(&w,2,(order[j]+pair+frame+c)&3);
+                }
+                continue;
+            }
+            if(path==18){
+                /* One segment, three passes: left zero, right zero, inner quad. */
+                put(&w,1,0);put(&w,11,0x7f8);put(&w,1,0);
+                continue;
+            }
+            if(path==16 || (path==17 && short_win)){
+                /* Book 5 pairs precede the lower frequency book 1 quads.
+                 * The sixth short band has two stripes of four lines. */
+                static const unsigned quads[]={0,2,6,8,18,20,24,26,54,56,60,62,72,74,78,80};
+                unsigned pairs=path==16?2*windows:0;
+                for(unsigned j=0;j<payload/11;j++){
+                    unsigned symbol=j<pairs?((frame+j)%2?26:44):quads[(j+frame+c)%16];
+                    uint32_t code;
+                    uint8_t bits;
+                    assert(sauti_aac_standard_codeword(j<pairs?5:1,symbol,&code,&bits) && bits==11);
+                    put(&w,bits,code);
+                }
+                continue;
+            }
             if(path==15){
                 /* Two one-bit zero quads start segments of 11 and 13 bits.
                  * The next two words are 11111111000 read backwards. The
@@ -184,7 +228,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
 }
 int main(void){
     int failed=0;
-    for(unsigned path=0;path<16;path++)for(unsigned r=3;r<=4;r++)for(unsigned s=0;s<2;s++)
+    for(unsigned path=0;path<20;path++)for(unsigned r=3;r<=4;r++)for(unsigned s=0;s<2;s++)
         for(unsigned m=(path>=7 && path<=10)?1:0;m<4;m++)for(unsigned t=0;t<(m?4u:2u);t++)failed+=check(r,s,m,t,path);
     return failed!=0;
 }
