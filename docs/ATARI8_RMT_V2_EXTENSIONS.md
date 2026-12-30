@@ -33,3 +33,19 @@ do sprawdzenia granic, bez interpretacji zawartości.
 Odtwarzanie PLR i TUN pozostaje zablokowane do uzyskania opisu kodowania
 lub eksportera i niezależnej weryfikacji. Nie uruchamiamy kodu z PLR,
 nie podstawiamy domyślnego strojenia w miejsce TUN.
+
+## Inspekcja przez MaktabaSauti
+
+Nagłówek `maktabasauti/maktabasauti_rmt_v2.h` udostępnia
+`maktabasauti_rmt_v2_visit_extensions(data, size, visitor, user)`.
+Można go użyć przed otwarciem dekodera. Funkcja najpierw sprawdza
+strukturę całego kontenera. Błąd w ostatnim segmencie oznacza, że
+żadne wywołanie zwrotne nie nastąpi. Poprawny moduł v2 bez rozszerzeń
+zwraca MAKTABASAUTI_OK bez wywołań.
+
+Funkcja zwrotna otrzymuje kontekst użytkownika, cztery bajty nagłówka
+(np. PLR i cyfrę ASCII), offset danych względem początku modułu, wskaźnik
+na dane i ich rozmiar. Nagłówek nie ma terminatora NUL. Oba wskaźniki
+odnoszą się do bufora użytkownika, który musi pozostać niezmienny.
+Wynik inny niż MAKTABASAUTI_OK przerywa przegląd i trafia do wywołującego.
+Testy C i NASM uruchamia `sh tests/run_atari8_rmt_v2_tests.sh`.

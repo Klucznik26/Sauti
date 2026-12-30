@@ -2,6 +2,7 @@
  * No registration is performed here. Playback fidelity and feature support
  * remain limited by the internal RMT player. */
 #include "maktabasauti/maktabasauti_codec.h"
+#include "maktabasauti/maktabasauti_rmt_v2.h"
 #include "atari8_rmt_stream.h"
 #include "atari8_rmt_transport.h"
 #include "atari8_sap_time.h"
@@ -359,6 +360,25 @@ static maktabasauti_result_t map_result(Atari8RmtResult r)
     case ATARI8_RMT_LIMIT: return MAKTABASAUTI_E_UNSUPPORTED_FEATURE;
     }
     return MAKTABASAUTI_E_INTERNAL;
+}
+
+maktabasauti_result_t MAKTABASAUTI_CALL
+maktabasauti_rmt_v2_visit_extensions(const uint8_t *data, size_t size,
+    maktabasauti_rmt_v2_visitor_t visitor, void *user)
+{
+    Atari8RmtV2Inspection inspection;
+    Atari8RmtV2Segment segment;
+    size_t cursor=0;
+    if (!data || !visitor) return MAKTABASAUTI_E_INVALID_ARGUMENT;
+    Atari8RmtResult r=atari8_rmt_v2_inspect(data,size,&inspection);
+    if (r!=ATARI8_RMT_OK) return map_result(r);
+    while ((r=atari8_rmt_v2_segment_next(&inspection,&cursor,&segment))==ATARI8_RMT_OK) {
+        /* The validated four-byte tag immediately precedes the payload. */
+        maktabasauti_result_t result=visitor(user,segment.data-4,
+            (size_t)(segment.data-data),segment.data,segment.size);
+        if (result!=MAKTABASAUTI_OK) return result;
+    }
+    return r==ATARI8_RMT_EOF ? MAKTABASAUTI_OK : map_result(r);
 }
 
 /* TIME records correspond to song numbers, but the draft does not define

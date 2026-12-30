@@ -38,6 +38,9 @@ for backend in portable nasm; do
     fi
     # Fixed compiler flags/source list intentionally split; paths stay quoted.
     "$CC" $flags "$@" -Iinclude -Isrc/maktabasauti \
+        tests/test_maktabasauti_rmt_v2_extensions.c $sources -lm -o "$out/$backend-extensions"
+    "$out/$backend-extensions"
+    "$CC" $flags "$@" -Iinclude -Isrc/maktabasauti \
         tests/test_maktabasauti_rmt_v2_map.c $sources -lm -o "$out/$backend"
     if "$out/$backend" > "$out/$backend.stdout" 2> "$out/$backend.stderr"; then
         printf '%s\n' 0 > "$out/$backend.exit"
