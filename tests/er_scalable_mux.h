@@ -57,8 +57,9 @@ static void check_mux(const Writer *units,unsigned count,const uint8_t asc[4],
     assert(maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK);
     assert(info.channels==channels && info.sample_rate==hz);
     assert(!strcmp(info.codec_profile,"ER Scalable"));
+    assert(info.total_frames==count*n);
     for(unsigned pass=0;pass<3;pass++){
-        size_t pos=pass==1?14*n+17:0;
+        size_t pos=pass==1?(count>14?14:count-1)*n+17:0;
         if(pass==1)assert(maktabasauti_decoder_seek(d,pos,MAKTABASAUTI_SEEK_EXACT,NULL)==MAKTABASAUTI_OK);
         if(pass==2)assert(maktabasauti_decoder_reset(d)==MAKTABASAUTI_OK);
         for(;;){
@@ -72,6 +73,12 @@ static void check_mux(const Writer *units,unsigned count,const uint8_t asc[4],
             assert(r==MAKTABASAUTI_OK && got);
         }
         assert(pos==count*n);
+        uint64_t actual=0;
+        assert(maktabasauti_decoder_seek(d,pos,MAKTABASAUTI_SEEK_EXACT,&actual)==MAKTABASAUTI_OK && actual==pos);
+        assert(maktabasauti_decoder_seek(d,pos+1,MAKTABASAUTI_SEEK_EXACT,NULL)==MAKTABASAUTI_E_OUT_OF_RANGE);
+        float last[2];
+        size_t got=1;
+        assert(maktabasauti_decoder_read(d,last,1,MAKTABASAUTI_FORMAT_F32,&got)==MAKTABASAUTI_EOF && !got);
     }
     maktabasauti_decoder_close(d);
     av_free(file);

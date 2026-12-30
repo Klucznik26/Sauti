@@ -28,12 +28,16 @@ static SautiAacScalableSpan span(Writer *w){
 #ifdef ER_MUX
 #include "er_scalable_mux.h"
 #endif
-static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigned path){
+/* Repeat epConfig 0 payloads under epConfig 1 to isolate the class ordering. */
+static const unsigned ep1_cases[]={9,10,15,16,17,18,19,2,4};
+enum { case_count=24+sizeof ep1_cases/sizeof *ep1_cases };
+
+static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigned id,unsigned path){
     unsigned channels=mode?2:1, n=small?960:1024;
     UCHAR asc[]={160u+(rate>>1),((rate&1)<<7)|(channels<<3)|(small<<2)|1,0,0};
-    unsigned ep1=path>=20;
+    unsigned ep1=id>=20;
     if(ep1)asc[3]=0x80;
-    unsigned hcr=ep1?path>=22:path>=11;
+    unsigned hcr=(path>=11 && path<=19) || path>=22;
     unsigned resilient=(path==3 || path==4 || path==6 || path==8 || path==10 || path==12 || path==14 || path==19 || path==21 || path==23);
     unsigned rvlc=(path>=5 && path<=8) || path==13 || path==14;
     if(hcr)asc[2]|=4;
@@ -56,9 +60,10 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
     double signal=0,noise=0,peak=0;
     unsigned frames=path==2?133:path>=7?18:rvlc?121:resilient?17:8;
 #ifdef ER_MUX
-    Writer units[18];
-    float expected[18*2048];
-    assert(frames==18);
+    enum { max_frames=133 };
+    static Writer units[max_frames];
+    static float expected[max_frames*2048];
+    assert(frames<=max_frames);
 #endif
     for(unsigned frame=0;frame<frames && !error;frame++){
         Writer w={0};
@@ -279,18 +284,29 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
     if(!error)for(int frag=0;frag<2;frag++)
         check_mux(units,frames,asc,rate==3?48000:44100,channels,n,expected,frag);
 #endif
-    fprintf(stderr,"rate=%u n=%u mode=%u tns=%u path=%u error=%x peak=%.4f snr=%.2f\n",
-            rate,n,mode,tns,path,error,peak,10*log10(signal/noise));
+    fprintf(stderr,"rate=%u n=%u mode=%u tns=%u path=%u error=%x peak=%.4f snr=%.2f frames=%u\n",
+            rate,n,mode,tns,id,error,peak,10*log10(signal/noise),frames);
     return error || signal<=0 || peak>3 || noise>signal*1e-7;
 }
-int main(void){
+int main(int argc,char **argv){
     int failed=0;
-#ifdef ER_MUX
-    unsigned start=20;
-#else
-    unsigned start=0;
-#endif
-    for(unsigned path=start;path<24;path++)for(unsigned r=3;r<=4;r++)for(unsigned s=0;s<2;s++)
-        for(unsigned m=(path>=7 && path<=10)?1:0;m<4;m++)for(unsigned t=0;t<(m?4u:2u);t++)failed+=check(r,s,m,t,path);
+    unsigned first=0,end=case_count;
+    if(argc>1){
+        /* An optional single case makes long sanitizer runs reproducible. */
+        if(argc!=2 || !*argv[1])return 2;
+        for(const char *p=argv[1];*p;p++){
+            if(*p<'0' || *p>'9')return 2;
+            first=10*first+(*p-'0');
+            if(first>=case_count)return 2;
+        }
+        end=first+1;
+    }
+    for(unsigned id=first;id<end;id++){
+        unsigned path=id<24?id:ep1_cases[id-24];
+        unsigned stereo_only=path>=7 && path<=10;
+        for(unsigned r=3;r<=4;r++)for(unsigned s=0;s<2;s++)
+            for(unsigned m=stereo_only;m<4;m++)for(unsigned t=0;t<(m?4u:2u);t++)
+                failed+=check(r,s,m,t,id,path);
+    }
     return failed!=0;
 }

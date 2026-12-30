@@ -2188,3 +2188,46 @@ z FDK AAC S16 objęło wszystkie próbki 1312 syntetycznych przebiegów
 AOT 20 (minimum SNR 70,55 dB). W trzech przypadkach TNS 960 porównano
 obie AU z zapisanym PCM ISO dla AOT 6. Wzorce dotyczą rdzenia, nie
 interpretacji elst. Nie rozszerza to deklarowanego zakresu profili.
+
+### AOT 20 • pełne przebiegi FDK przez MP4 i fMP4 (2026-12-30)
+
+Test `check-er-mux` obejmuje teraz także epConfig 0. Dla epConfig 1
+dodano przypadki 24–32 odpowiadające kolejno układom 9, 10, 15, 16,
+17, 18, 19, 2 i 4 z epConfig 0. Sprawdzają stereo intensywnościowe
+z VCB11 i bez niego, kolejność i podział słów HCR, przeplot krótkich
+okien, wszystkie 128 masek grupowania oraz przejścia okien z VCB11.
+Dla epConfig 1 każdy blok przechodzi przez API klas rozdzielonych
+i połączonych. PCM musi być bitowo zgodny między tymi ścieżkami.
+
+Każdy z 1800 przebiegów ma od 8 do 133 AU. FDK dekoduje te same
+połączone AU co Sauti. Porównanie obejmuje każdą próbkę obu dekoderów
+bez przesunięcia i dopasowania wzmocnienia. Minimum SNR wyniosło
+70,55 dB, maksymalny błąd 3,0000 jednostki S16. Wśród 712 konfiguracji
+epConfig 1 nowe przypadki stanowią 488. Cały zestaw zawiera 55 083 776
+ramek PCM, w tym 19 046 400 dla epConfig 1.
+
+libavformat 62.12.104 zapisał 3600 plików w pamięci. MaktabaSauti
+odczytała 110 167 552 ramki w pierwszych przebiegach. Każdy plik
+sprawdzono także od próbki 17 w AU o indeksie 14 (w krótszych plikach
+w ostatniej AU) i w całości po resecie. SDK musi odtworzyć dokładnie
+PCM Sauti, podać poprawną długość, zaakceptować seek do końca,
+odrzucić seek o ramkę dalej i zachować EOF.
+
+Wersję z SDK zbudowano z ASan i UBSan, z osobną kompilacją plików C
+i tymi samymi zależnościami co w tests/aac_er_reference.mk. Wszystkie
+33 przypadki uruchomiono osobno z LSan. Rdzeń PORTABLE=1 przeszedł
+check-er-scalable z ASan i UBSan bez LSan. Dla każdej konfiguracji
+zgadzają się raportowane SNR, błąd maksymalny i liczba AU. Oba programy
+przyjmują opcjonalny numer przypadku 0–32. Bez argumentów wykonują
+cały zestaw. Przykład odtworzenia dla jednego przypadku i całego rdzenia
+
+```sh
+make -f tests/aac_er_reference.mk FDK="$FDK" OBJDIR=build/er-mux build/er-mux/er_scalable_mux
+./build/er-mux/er_scalable_mux 31
+make -f tests/aac_er_reference.mk FDK="$FDK" PORTABLE=1 OBJDIR=build/er-c check-er-scalable
+```
+
+Dane AAC są syntetyczne. FDK weryfikuje dekodowanie połączonych AU,
+libavformat tworzy kontenery. Test nie obejmuje niezależnego kodera,
+transportu oddzielnych klas w osobnych ścieżkach, RVLC w epConfig 1,
+epConfig 2/3 ani dodatkowych warstw.
