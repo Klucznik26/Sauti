@@ -23,7 +23,7 @@ static void make_au(uint8_t out[4]){
 }
 typedef struct {
     const uint8_t *sc_au;
-    unsigned sc_size, frame960, live_gap, sc_er, sc_vcb11;
+    unsigned sc_size, frame960, live_gap, sc_er, sc_vcb11, sc_rvlc;
     unsigned samples;              /* liczba AU */
     unsigned rate_index;           /* 3 = 48000 */
     unsigned channel_config;
@@ -67,6 +67,7 @@ static void build(Buf *f,const Spec *sp){
         if(sp->sc_au){
             asc_len=sp->sc_er?4:3;
             if(sp->sc_vcb11)asc[2]=0x10;
+            if(sp->sc_rvlc)asc[2]|=8;
             asc[0]=(uint8_t)(((sp->sc_er?20u:6u)<<3)|(sp->rate_index>>1));
             asc[1]=(uint8_t)(((sp->rate_index&1u)<<7)|(sp->channel_config<<3)|(sp->frame960<<2)|sp->sc_er);
         }else if(sp->asc_ext){
@@ -192,27 +193,32 @@ static unsigned er_units(const Spec *sp,uint8_t *dst,unsigned tns){
             assert(b+29<=sp->sc_size*8);
             copy_bits(dst,&pos,src,h,1);
             copy_bits(dst,&pos,src,h+side-1,1);
+            copy_bits(dst,&pos,src,b,8);
+            if(sp->sc_vcb11)emit_bits(dst,&pos,16+(k*2+c)%16,5);
+            else copy_bits(dst,&pos,src,b+8,9);
+            if(sp->sc_rvlc){
+                emit_bits(dst,&pos,0,1);
+                copy_bits(dst,&pos,src,b,8); /* reverse gain */
+                emit_bits(dst,&pos,1,9);
+                emit_bits(dst,&pos,0,1); /* no escapes */
+            }
+            emit_bits(dst,&pos,0,1);
+            if(tns)copy_bits(dst,&pos,src,h+1,19);
             if(sp->sc_vcb11){
                 /* Same four -1 coefficients as book 1, via two signed pairs. */
                 uint32_t code;
                 uint8_t bits;
                 assert(sauti_aac_standard_codeword(11,18,&code,&bits));
-                copy_bits(dst,&pos,src,b,8);
-                emit_bits(dst,&pos,16+(k*2+c)%16,5);
-                emit_bits(dst,&pos,0,1);
-                if(tns)copy_bits(dst,&pos,src,h+1,19);
                 for(unsigned j=0;j<2;j++){
                     emit_bits(dst,&pos,code,bits);
                     emit_bits(dst,&pos,3,2);
                 }
             }else{
-                copy_bits(dst,&pos,src,b,18);
-                if(tns)copy_bits(dst,&pos,src,h+1,19);
                 copy_bits(dst,&pos,src,b+18,11);
             }
         }
         if(!k)bytes=(pos+7)/8;
-        assert(bytes==(pos+7)/8 && bytes<=16);
+        assert(bytes==(pos+7)/8 && bytes<=24);
     }
     return bytes;
 }

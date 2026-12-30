@@ -77,10 +77,10 @@ int sauti_aac_scalable_er_decode(SautiAacScalableState *state,
                                  const SautiAacScalableConfig *cfg,
                                  float *pcm, SautiAacScalableReason *reason);
 
-/* Explicit ER configuration for section resilience. No RVLC or HCR. */
+/* Explicit ER configuration for section and scale factor resilience. No HCR. */
 typedef struct {
     SautiAacScalableConfig base;
-    unsigned vcb11;
+    unsigned vcb11, rvlc;
 } SautiAacErScalableConfig;
 int sauti_aac_scalable_er_config(const uint8_t *asc,size_t length,
     SautiAacErScalableConfig *out,SautiAacScalableReason *reason);

@@ -15146,7 +15146,37 @@ static void er_vcb11_limits(void){
     puts("PASS ER Scalable VCB11: both signs, 16 magnitude limits and atomic refusals");
 }
 
+static void er_rvlc_errors(void){
+    const uint8_t asc[]={0xa2,0x09,8,0};
+    SautiAacErScalableConfig cfg;
+    assert(sauti_aac_scalable_er_config(asc,sizeof asc,&cfg,NULL)==1 && cfg.rvlc);
+    SautiAacScalableState st,saved;
+    assert(sauti_aac_scalable_init(&st,1,4,0));
+    float pcm[1024]={0},last[1024];
+    Bits b={0};
+    window_bits(&b,0,1,0);
+    put(&b,2,0);put(&b,8,100);put(&b,4,1);put(&b,5,1);
+    put(&b,1,0);
+    size_t header=b.bits;
+    put(&b,8,108);put(&b,9,7);put(&b,1,1);put(&b,8,2);
+    put(&b,7,99);put(&b,2,0); /* +7 and escape +1 */
+    codeword(&b,1,0);
+    assert(sauti_aac_scalable_er_frame(&st,b.bytes,nbytes(&b),&cfg,pcm,NULL)==1);
+    memcpy(&saved,&st,sizeof st);
+    memcpy(last,pcm,sizeof pcm);
+    for(size_t i=0;i<26+nbytes(&b);i++){
+        Bits bad=b;
+        size_t len=nbytes(&b);
+        if(i<26)bad.bytes[(header+i)/8]^=128u>>((header+i)%8);
+        else len=i-26;
+        assert(sauti_aac_scalable_er_frame(&st,bad.bytes,len,&cfg,pcm,NULL)!=1);
+        assert(!memcmp(&saved,&st,sizeof st) && !memcmp(last,pcm,sizeof pcm));
+    }
+    puts("PASS ER RVLC reverse gain, bit budgets, escape flag and truncation rollback");
+}
+
 int main(void) {
+    er_rvlc_errors();
     er_vcb11_limits();
     er_base();
     explicit_rate_cases();

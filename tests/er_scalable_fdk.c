@@ -18,14 +18,16 @@ static void put(Writer *w,unsigned n,unsigned value){
 static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigned path){
     unsigned channels=mode?2:1, n=small?960:1024;
     UCHAR asc[]={160u+(rate>>1),((rate&1)<<7)|(channels<<3)|(small<<2)|1,0,0};
-    unsigned resilient=path>=3;
+    unsigned resilient=(path==3 || path==4 || path==6);
+    unsigned rvlc=path>=5;
     if(resilient)asc[2]=0x10;
+    if(rvlc)asc[2]|=8;
     UCHAR *ptr=asc;
     UINT len=sizeof asc;
     SautiAacScalableState st;
     SautiAacErScalableConfig cfg;
     assert(sauti_aac_scalable_er_config(asc,len,&cfg,NULL)==1);
-    assert(cfg.vcb11==resilient);
+    assert(cfg.vcb11==resilient && cfg.rvlc==rvlc);
     assert(sauti_aac_scalable_init(&st,channels,rate,0));
     HANDLE_AACDECODER dec=aacDecoder_Open(TT_MP4_RAW,1);
     assert(dec);
@@ -34,7 +36,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
     assert(aacDecoder_SetParam(dec,AAC_PCM_LIMITER_ENABLE,0)==AAC_DEC_OK);
     AAC_DECODER_ERROR error=aacDecoder_ConfigRaw(dec,&ptr,&len);
     double signal=0,noise=0,peak=0;
-    unsigned frames=path==2?133:resilient?17:8;
+    unsigned frames=path==2?133:rvlc?121:resilient?17:8;
     for(unsigned frame=0;frame<frames && !error;frame++){
         Writer w={0};
         static const unsigned sequences[]={0,1,2,2,2,3,0,0};
@@ -42,6 +44,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
         if(path==1)seq=sequences[frame];
         if(path==2)seq=frame==1?1:frame>=2 && frame<130?2:frame==130?3:0;
         if(path==4)seq=frame==0?1:frame<16?2:3;
+        if(rvlc)seq=frame==13?1:frame==14 || frame==15?2:frame==16?3:0;
         unsigned short_win=seq==2;
         unsigned bands=(path==2 && short_win)?3:1;
         unsigned windows=short_win?8:1,groups=1;
@@ -57,7 +60,9 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
         for(unsigned c=0;c<channels;c++){
             unsigned use_tns=(tns>>c)&1u;
             put(&w,1,use_tns); put(&w,1,0);
-            put(&w,8,180+(frame%8)-8*c-(bands>1?17:12)*short_win);
+            unsigned gain=180+(frame%8)-8*c-(bands>1?17:12)*short_win;
+            int delta=rvlc?(int)frame-60:0;
+            put(&w,8,gain-delta);
             for(unsigned g=0;g<groups;g++){
                 if(resilient){
                     unsigned book=(frame+g)%17;
@@ -66,7 +71,29 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
                     put(&w,4,1); put(&w,short_win?3:5,bands);
                 }
             }
-            for(unsigned g=0;g<groups*bands;g++){
+            if(rvlc){
+                static const unsigned words[]={65,257,129,33,17,9,5,0,7,27,51,107,195,427,99};
+                static const unsigned widths[]={7,9,8,6,5,4,3,1,3,5,6,7,8,9,7};
+                int ix=delta<-7?0:delta>7?14:delta+7;
+                unsigned mag=delta<0?-delta:delta;
+                put(&w,1,0);put(&w,8,gain);
+                put(&w,short_win?11:9,widths[ix]+groups-1);
+                put(&w,1,mag>=7);
+                unsigned ext=0,len_ext=0;
+                if(mag>=7){
+                    static const unsigned escape[]={2,0,6,2,14,31,15,13,61,29,25,24,120,
+                        56,242,114,486,230,974,463,1950,1951,925,1848,7399,3698,14797};
+                    static const unsigned lengths[]={2,2,3,3,4,5,5,5,6,6,6,6,7,7,8,8,9,
+                        9,10,10,11,11,11,12,14,13,15};
+                    unsigned e=mag-7;
+                    ext=e<27?escape[e]:e<49?473482+e-27:236736+e-49;
+                    len_ext=e<27?lengths[e]:e<49?20:19;
+                    put(&w,8,len_ext);
+                }
+                put(&w,widths[ix],words[ix]);
+                put(&w,groups-1,0);
+                if(mag>=7)put(&w,len_ext,ext);
+            }else for(unsigned g=0;g<groups*bands;g++){
                 unsigned symbol=60;
                 if(path==2 && short_win)symbol=((g+c)&1)?61:59;
                 uint32_t code;
@@ -122,7 +149,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
 }
 int main(void){
     int failed=0;
-    for(unsigned path=0;path<5;path++)for(unsigned r=3;r<=4;r++)for(unsigned s=0;s<2;s++)
+    for(unsigned path=0;path<7;path++)for(unsigned r=3;r<=4;r++)for(unsigned s=0;s<2;s++)
         for(unsigned m=0;m<4;m++)for(unsigned t=0;t<(m?4u:2u);t++)failed+=check(r,s,m,t,path);
     return failed!=0;
 }

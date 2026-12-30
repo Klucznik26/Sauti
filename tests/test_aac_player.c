@@ -18,10 +18,10 @@ static void play(unsigned channels, unsigned frame960, unsigned fragments, unsig
     sp.frag=fragments;
     sp.frag_variant=2;
     scalable_units(&sp,units,sizeof units);
-    uint8_t repacked[24*16]={0};
+    uint8_t repacked[24*24]={0};
     if(er){
         sp.sc_er=1;
-        sp.sc_vcb11=er==2;
+        sp.sc_vcb11=er==2 || er==4; sp.sc_rvlc=er>=3;
         sp.sc_size=er_units(&sp,repacked,0);
         sp.sc_au=repacked;
     }
@@ -56,12 +56,12 @@ static void play(unsigned channels, unsigned frame960, unsigned fragments, unsig
     assert(!sauti_mp3_sdl_playing(p) && sauti_mp3_sdl_position(p)==0);
     sauti_mp3_sdl_destroy(p);
     printf("PASS SDL %sScalable %u channels %u samples %u fragments\n",
-           er==2?"VCB11 ER ":er?"ER ":"",channels,frame960?960:1024,fragments);
+           er==4?"RVLC VCB11 ER ":er==3?"RVLC ER ":er==2?"VCB11 ER ":er?"ER ":"",channels,frame960?960:1024,fragments);
 }
 
 int main(void) {
     assert(SDL_AudioInit("dummy")==0);
-    for(unsigned er=0;er<3;er++)for(unsigned channels=1;channels<=2;channels++)
+    for(unsigned er=0;er<5;er++)for(unsigned channels=1;channels<=2;channels++)
         for(unsigned flag=0;flag<=1;flag++){
             play(channels,flag,0,er);
             play(channels,flag,3,er);

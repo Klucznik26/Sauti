@@ -1908,3 +1908,31 @@ częstotliwości i długości ramki z wewnętrznym nagłówkiem.
 To syntetyczne testy integracji warstwy 0, epConfig 0. Porównanie
 z FDK dotyczy surowych AU opisanych wyżej. RVLC, HCR, pozostałe tryby
 ochrony i wielowarstwowe ścieżki AOT 20 nadal wymagają pracy.
+
+### AOT 20 • RVLC z epConfig 0, 2026-12-30
+
+Rdzeń odczytuje scaleFactorDataResilienceFlag osobno lub z VCB11.
+Sprawdza granice pól różnic i rozszerzeń, zakres skali oraz zgodność
+końcowego wzmocnienia. Odczyt jest jednokierunkowy. Uszkodzone dane
+wykryte podczas walidacji powodują odmowę. Odzyskiwanie uszkodzonych
+ramek od końca i maskowanie strat pozostają otwarte. Wewnętrzny typ
+SautiAacErScalableConfig zyskał pole rvlc, więc kod używający bezpośrednio
+tego nagłówka wymaga ponownej kompilacji. Publiczne ABI MaktabaSauti
+pozostaje bez zmian.
+
+- Test z FDK, path=5 i path=6, obejmuje zwykłe sekcje i VCB11. Każdy
+  przebieg przekazuje 121 kolejnych AU z różnicami od −60 do +60,
+  kontrolowanym wzmocnieniem i przejściem do krótkich okien. W każdej
+  kompilacji C i NASM przeszło 112 nowych konfiguracji, 13 443 584 ramki
+  PCM, minimum 73,31 dB i maksimum 2,0467 jednostki S16.
+- Test rdzenia z ASan i UBSan potwierdził odrzucenie 26 pojedynczych
+  zmian bitów nagłówka oraz wszystkich skróceń testowej AU o całe bajty
+  z zachowaniem stanu i PCM. Przeszła też regresja sekcji LC.
+- Adapter natywny i SDK przeszły po 140 prób MP4/fMP4, w tym 56 z RVLC
+  (pełne PCM, EOF, seek, w SDK też reset i odczyt bez seek). Test SDL
+  przeszedł 40 prób, w tym 16 z RVLC. Kontenery używają zerowej różnicy
+  skali. Rozszerzenia różnic sprawdzono niezależnie w surowych AU.
+
+Dane syntetyczne. Porównanie RVLC dotyczy pasm widmowych. PNS i stereo
+intensywnościowe z RVLC wymagają osobnych wektorów. HCR pozostaje
+odrzucane, dalsze warstwy i tryby ochrony są otwarte.
