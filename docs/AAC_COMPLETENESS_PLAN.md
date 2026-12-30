@@ -1884,3 +1884,27 @@ sprawdza oba znaki na wszystkich 16 granicach, kodowanie escape i odmowę
 przy przekroczeniu o jeden z zachowaniem stanu i PCM. Przeszły też
 regresje LC sections i Scalable z ASan i UBSan. Integracja flagi
 z kontenerami i publicznym SDK pozostaje do sprawdzenia.
+
+### AOT 20 • VCB11 w MP4, fMP4 i odtwarzaczu, 2026-12-30
+
+Demukser zachowuje ASC ścieżki AOT 20. Adapter natywny i MaktabaSauti
+odczytują z niego konfigurację sekcji. SDK trzyma ją poza stanem
+predykcji i nakładania ramek, sprawdza też zgodność kanałów, indeksu
+częstotliwości i długości ramki z wewnętrznym nagłówkiem.
+
+- `test-aac-mp4` (ASan i UBSan, bez LSan) oraz `test-aac-scalable-mp4`
+  przeszły po 84 przypadki. Po 28 dla AOT 6, AOT 20 i AOT 20 z VCB11.
+  Pełne PCM porównano z AOT 6 o tych samych współczynnikach. Wirtualna
+  książka koduje dwie pary zamiast czwórki z książki 1. Sprawdzono
+  mono i stereo, 960 i 1024 próbki, TNS, M/S, seek i EOF. SDK przeszło
+  także reset i odczyt bez seek z ponowieniami po WOULD_BLOCK w fMP4.
+- Oba adaptery odrzuciły zarezerwowaną książkę 12 w pierwszej AU
+  wszystkich 28 prób VCB11. W teście negatywnym ASC bit 19 jest teraz
+  dozwolony. Pozostałe 15 pojedynczych zmian bitów 16–31 odrzucono.
+- `test-aac-player` przeszedł 24 próby z wirtualnym urządzeniem SDL.
+  Dla każdego wariantu sprawdzono 24 AU w MP4 lub trzech fragmentach,
+  wybór odtwarzacza, czas, pauzę, dwa przewinięcia, koniec i ponowny start.
+
+To syntetyczne testy integracji warstwy 0, epConfig 0. Porównanie
+z FDK dotyczy surowych AU opisanych wyżej. RVLC, HCR, pozostałe tryby
+ochrony i wielowarstwowe ścieżki AOT 20 nadal wymagają pracy.

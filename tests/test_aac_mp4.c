@@ -27,29 +27,6 @@ static int64_t MAKTABASAUTI_CALL live_read(void *user,void *out,size_t bytes){
 #endif
 #include "sauti_aac_scalable.h"
 #include "aac_tns960_reference.h"
-/* Repack the fixed one-band test vectors only. Keep the original AOT 6
- * units as PCM oracle, independent of ER channel ordering in the decoder. */
-static void copy_bits(uint8_t *dst,unsigned *pos,const uint8_t *src,unsigned from,unsigned n){
-    for(unsigned i=from;i<from+n;i++,(*pos)++)
-        dst[*pos/8]|=(uint8_t)(((src[i/8]>>(7-i%8))&1u)<<(7-*pos%8));
-}
-static void er_units(const Spec *sp,uint8_t *dst,unsigned tns){
-    unsigned header=sp->channel_config==1?10:12, side=tns?21:2;
-    for(unsigned k=0;k<sp->samples;k++,dst+=sp->sc_size){
-        const uint8_t *src=sp->sc_au+k*sp->sc_size;
-        unsigned pos=0;
-        copy_bits(dst,&pos,src,0,header);
-        for(unsigned c=0;c<sp->channel_config;c++){
-            unsigned h=header+c*side,b=header+sp->channel_config*side+c*29;
-            assert(b+29<=sp->sc_size*8);
-            copy_bits(dst,&pos,src,h,1);
-            copy_bits(dst,&pos,src,h+side-1,1);
-            copy_bits(dst,&pos,src,b,18);
-            if(tns)copy_bits(dst,&pos,src,h+1,19);
-            copy_bits(dst,&pos,src,b+18,11);
-        }
-    }
-}
 static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode, int iso, unsigned er) {
     Spec sp={0};
     Buf f;
@@ -67,13 +44,16 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
         for(unsigned k=0;k<2;k++)memcpy(units+k*sp.sc_size,tns_payload[iso],sp.sc_size);
         sp.sc_au=units;
     }else scalable_units(&sp,units,sizeof units);
-    uint8_t repacked[60]={0};
-    sp.sc_er=er;
+    uint8_t repacked[6*16]={0};
+    unsigned original_size=sp.sc_size;
+    sp.sc_er=er!=0;
+    sp.sc_vcb11=er==2;
     if(er){
-        er_units(&sp,repacked,iso>=0);
+        sp.sc_size=er_units(&sp,repacked,iso>=0);
         sp.sc_au=repacked;
     }
     build(&f,&sp);
+    sp.sc_size=original_size;
     sp.sc_au=units;
 #ifdef TEST_SCALABLE_MKS
     maktabasauti_open_params_t p={0};
@@ -175,6 +155,7 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
         while(i+6<=f.n && !(f.b[i]==5 && f.b[i+1]==4 && (f.b[i+2]>>3)==20))i++;
         assert(i+6<=f.n);
         for(unsigned bit=16;bit<32;bit++){
+            if(bit==19)continue; /* supported section resilience */
             uint8_t *byte=f.b+i+2+bit/8;
             *byte^=(uint8_t)(128u>>(bit%8));
             SautiAacMp4Info rejected;
@@ -182,10 +163,36 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
             *byte^=(uint8_t)(128u>>(bit%8));
         }
     }
-    printf("PASS %sScalable MP4 %u channels %u samples per AU, mode %u, ISO case %d, PCM and seek\n",er?"ER ":"",channels,n,mode,iso);
+    if(sp.sc_vcb11){
+        SautiAacMp4Info track={0};
+        SautiAacMp4Index *index=sauti_aac_mp4_scalable_index(f.b,f.n,&track);
+        uint64_t off;
+        uint32_t size;
+        assert(index && sauti_aac_mp4_index_get(index,0,&off,&size));
+        sauti_aac_mp4_index_free(index);
+        assert(off<=f.n && size<=f.n-off && size>=4);
+        /* Replace the first five-bit section book with reserved book 12. */
+        unsigned start=channels==1?20:22;
+        for(unsigned j=0;j<5;j++){
+            unsigned bit=start+j;
+            uint8_t mask=(uint8_t)(128u>>(bit%8));
+            uint8_t *byte=f.b+off+bit/8;
+            if(12u&(16u>>j))*byte|=mask;
+            else *byte&=(uint8_t)~mask;
+        }
+        assert(!sauti_legacy_decoder_open(&dec,reg,1,f.b,f.n));
+#ifdef TEST_SCALABLE_MKS
+        d=NULL;
+        memset(&p.io,0,sizeof p.io);
+        assert(maktabasauti_io_from_memory(f.b,f.n,NULL,&p.io)==MAKTABASAUTI_OK);
+        assert(maktabasauti_decoder_open(&p,&d)!=MAKTABASAUTI_OK && !d);
+        p.io.close(p.io.user);
+#endif
+    }
+    printf("PASS %sScalable MP4 %u channels %u samples per AU, mode %u, ISO case %d, PCM and seek\n",er==2?"VCB11 ER ":er?"ER ":"",channels,n,mode,iso);
 }
 int main(void){
-    for(unsigned er=0;er<2;er++){
+    for(unsigned er=0;er<3;er++){
         for(unsigned ch=1;ch<=2;ch++)for(unsigned flag=0;flag<=1;flag++)
             for(unsigned mode=0;mode<4;mode++)scalable_mp4(ch,flag,mode,-1,er);
         for(int iso=0;iso<3;iso++)for(unsigned mode=0;mode<4;mode++)

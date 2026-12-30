@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-static void play(unsigned channels, unsigned frame960, unsigned fragments) {
+static void play(unsigned channels, unsigned frame960, unsigned fragments, unsigned er) {
     Spec sp={0};
     Buf f;
     uint8_t units[240];
@@ -18,6 +18,13 @@ static void play(unsigned channels, unsigned frame960, unsigned fragments) {
     sp.frag=fragments;
     sp.frag_variant=2;
     scalable_units(&sp,units,sizeof units);
+    uint8_t repacked[24*16]={0};
+    if(er){
+        sp.sc_er=1;
+        sp.sc_vcb11=er==2;
+        sp.sc_size=er_units(&sp,repacked,0);
+        sp.sc_au=repacked;
+    }
     build(&f,&sp);
     char path[]="/tmp/sauti-sc-mp4-XXXXXX";
     int fd=mkstemp(path);
@@ -48,16 +55,16 @@ static void play(unsigned channels, unsigned frame960, unsigned fragments) {
     sauti_mp3_sdl_stop(p);
     assert(!sauti_mp3_sdl_playing(p) && sauti_mp3_sdl_position(p)==0);
     sauti_mp3_sdl_destroy(p);
-    printf("PASS SDL Scalable %u channels %u samples %u fragments\n",
-           channels,frame960?960:1024,fragments);
+    printf("PASS SDL %sScalable %u channels %u samples %u fragments\n",
+           er==2?"VCB11 ER ":er?"ER ":"",channels,frame960?960:1024,fragments);
 }
 
 int main(void) {
     assert(SDL_AudioInit("dummy")==0);
-    for(unsigned channels=1;channels<=2;channels++)
+    for(unsigned er=0;er<3;er++)for(unsigned channels=1;channels<=2;channels++)
         for(unsigned flag=0;flag<=1;flag++){
-            play(channels,flag,0);
-            play(channels,flag,3);
+            play(channels,flag,0,er);
+            play(channels,flag,3,er);
         }
     SDL_AudioQuit();
     return 0;

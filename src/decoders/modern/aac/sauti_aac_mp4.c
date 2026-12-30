@@ -172,11 +172,16 @@ static int parse_asc(const uint8_t *asc,size_t n,SautiAacMp4Info *info){
     if(aot==31u){ unsigned e=getbits(asc,n,&bit,6); if(e==0xffffffffu)return 0; aot=32u+e; }
     if(aot==6u||aot==20u){
         SautiAacScalableConfig sc;
-        if((aot==20u?sauti_aac_scalable_er_asc_parse:sauti_aac_scalable_asc_parse)(asc,n,&sc,NULL)!=1)return 0;
+        if(aot==20u){
+            SautiAacErScalableConfig er;
+            if(sauti_aac_scalable_er_config(asc,n,&er,NULL)!=1)return 0;
+            sc=er.base;
+        }else if(sauti_aac_scalable_asc_parse(asc,n,&sc,NULL)!=1)return 0;
         /* One layer only. Do not silently discard a trailing sync extension. */
         if(n > sizeof info->asc)return 0;
         bit=sc.bits;
         while(bit<n*8u)if(getbits(asc,n,&bit,1u)!=0u)return 0;
+        if(aot==20u){memcpy(info->asc,asc,n);info->asc_len=(unsigned)n;}
         info->aot=aot;info->rate_index=sc.rate_index;info->sample_rate=rates[sc.rate_index];
         info->channel_config=sc.channels;info->frame480=sc.frame960;
         info->sbr_explicit=info->sbr_downsampled=info->has_pce=0u;

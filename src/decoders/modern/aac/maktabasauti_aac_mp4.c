@@ -374,7 +374,13 @@ static void eld_setup(dec_t *d, const SautiAacMp4Info *mi) {
     d->eld_ready = 0;
     if (mi->aot == 39u && mi->asc_len && sauti_aac_er_asc_parse(mi->asc, mi->asc_len, &d->eld_asc) == 1 && d->eld_asc.ld_sbr) d->eld_ready = 1;
 }
-void aac_au_setup(dec_t *d, const SautiAacMp4Info *mi) { usac_setup(d, mi); eld_setup(d, mi); d->sbr_down = mi->sbr_downsampled; d->bsac_ready = mi->aot == 22u && mi->asc_len && sauti_aac_bsac_asc_parse(mi->asc, mi->asc_len, &d->bsac) == 1; d->tvq_ep = mi->aot == 21u && mi->ep_config == 1u; }
+void aac_au_setup(dec_t *d, const SautiAacMp4Info *mi) {
+    if(mi->aot==20u){
+        memset(&d->scalable_er,0,sizeof d->scalable_er);
+        if(mi->asc_len<=sizeof mi->asc)
+            sauti_aac_scalable_er_config(mi->asc,mi->asc_len,&d->scalable_er,NULL);
+    }
+    usac_setup(d, mi); eld_setup(d, mi); d->sbr_down = mi->sbr_downsampled; d->bsac_ready = mi->aot == 22u && mi->asc_len && sauti_aac_bsac_asc_parse(mi->asc, mi->asc_len, &d->bsac) == 1; d->tvq_ep = mi->aot == 21u && mi->ep_config == 1u; }
 static maktabasauti_result_t mp4_prepare(dec_t *d) {
     const maktabasauti_host_t *h = d->host; mp4_priv_t *p; SautiAacMp4Alloc al; int64_t fsize, at; int pass;
     maktabasauti_result_t r;

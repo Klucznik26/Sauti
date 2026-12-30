@@ -11,7 +11,7 @@
 typedef struct {
     const uint8_t *data;
     SautiAacMp4Index *index;
-    SautiAacScalableConfig cfg;
+    SautiAacErScalableConfig cfg;
     SautiAacScalableState state;
     float plane[2048];
     uint64_t next;
@@ -22,14 +22,15 @@ typedef struct {
 static int sc_load(ScTrack *t,uint64_t unit){
     if(t->next && unit==t->next-1)return 1;
     if(!t->next || unit<t->next){
-        if(!sauti_aac_scalable_init(&t->state,t->cfg.channels,t->cfg.rate_index,0))return 0;
+        if(!sauti_aac_scalable_init(&t->state,t->cfg.base.channels,t->cfg.base.rate_index,0))return 0;
         t->next=0;
     }
     while(t->next<=unit){
         uint64_t off;
         uint32_t bytes;
         if(!sauti_aac_mp4_index_get(t->index,t->next,&off,&bytes) ||
-           (t->er?sauti_aac_scalable_er_decode:sauti_aac_scalable_decode)(&t->state,t->data+off,bytes,&t->cfg,t->plane,NULL)!=1)return 0;
+           (t->er?sauti_aac_scalable_er_frame(&t->state,t->data+off,bytes,&t->cfg,t->plane,NULL)
+                 :sauti_aac_scalable_decode(&t->state,t->data+off,bytes,&t->cfg.base,t->plane,NULL))!=1)return 0;
         t->next++;
     }
     return 1;
@@ -72,7 +73,9 @@ static void *mp4_open(const uint8_t *data,size_t length,SautiPcmInfo *info){
         if(!t){sauti_aac_mp4_index_free(idx);mp4_close(s);return NULL;}
         s->sc=t;
         t->data=data;t->index=idx;t->er=mi.aot==20u;t->n=mi.frame480?960u:1024u;
-        t->cfg=(SautiAacScalableConfig){mi.rate_index,mi.channel_config,mi.frame480,0};
+        if(t->er){
+            if(sauti_aac_scalable_er_config(mi.asc,mi.asc_len,&t->cfg,NULL)!=1){mp4_close(s);return NULL;}
+        }else t->cfg.base=(SautiAacScalableConfig){mi.rate_index,mi.channel_config,mi.frame480,0};
         uint64_t units=sauti_aac_mp4_index_count(idx);
         if(units>UINT64_MAX/t->n||!sc_load(t,0)){mp4_close(s);return NULL;}
         s->inner.info=(SautiPcmInfo){mi.sample_rate,mi.channel_config,units*t->n};
@@ -116,7 +119,7 @@ static size_t mp4_read(void *ctx,float *out,size_t frames){
             unsigned start=(unsigned)(pos%t->n);
             size_t take=t->n-start;
             if(take>frames-got)take=frames-got;
-            if(t->cfg.channels==1u)memcpy(out+got,t->plane+start,take*sizeof *out);
+            if(t->cfg.base.channels==1u)memcpy(out+got,t->plane+start,take*sizeof *out);
             else sauti_aac_interleave_asm(t->plane+start,t->plane+t->n+start,out+2*got,take);
             s->position+=take;got+=take;
         }

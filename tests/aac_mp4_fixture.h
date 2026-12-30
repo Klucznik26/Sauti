@@ -23,7 +23,7 @@ static void make_au(uint8_t out[4]){
 }
 typedef struct {
     const uint8_t *sc_au;
-    unsigned sc_size, frame960, live_gap, sc_er;
+    unsigned sc_size, frame960, live_gap, sc_er, sc_vcb11;
     unsigned samples;              /* liczba AU */
     unsigned rate_index;           /* 3 = 48000 */
     unsigned channel_config;
@@ -66,6 +66,7 @@ static void build(Buf *f,const Spec *sp){
         uint8_t asc[8]={0};unsigned asc_len=2;
         if(sp->sc_au){
             asc_len=sp->sc_er?4:3;
+            if(sp->sc_vcb11)asc[2]=0x10;
             asc[0]=(uint8_t)(((sp->sc_er?20u:6u)<<3)|(sp->rate_index>>1));
             asc[1]=(uint8_t)(((sp->rate_index&1u)<<7)|(sp->channel_config<<3)|(sp->frame960<<2)|sp->sc_er);
         }else if(sp->asc_ext){
@@ -164,5 +165,55 @@ static void scalable_units(Spec *sp,uint8_t *units,size_t capacity){
             units[2]=(uint8_t)((gain<<4)|1);
         }else units[2]=(uint8_t)gain;
     }
+}
+
+#include "sauti_aac_tables.h"
+/* Repack the fixed one-band test vectors only. Keep the original AOT 6
+ * units as PCM oracle, independent of ER channel ordering in the decoder. */
+static void copy_bits(uint8_t *dst,unsigned *pos,const uint8_t *src,unsigned from,unsigned n){
+    for(unsigned i=from;i<from+n;i++,(*pos)++)
+        dst[*pos/8]|=(uint8_t)(((src[i/8]>>(7-i%8))&1u)<<(7-*pos%8));
+}
+static void emit_bits(uint8_t *dst,unsigned *pos,unsigned value,unsigned width){
+    while(width--){
+        dst[*pos/8]|=(uint8_t)(((value>>width)&1u)<<(7-*pos%8));
+        ++*pos;
+    }
+}
+static unsigned er_units(const Spec *sp,uint8_t *dst,unsigned tns){
+    unsigned header=sp->channel_config==1?10:12, side=tns?21:2;
+    unsigned bytes=0;
+    for(unsigned k=0;k<sp->samples;k++,dst+=bytes){
+        const uint8_t *src=sp->sc_au+k*sp->sc_size;
+        unsigned pos=0;
+        copy_bits(dst,&pos,src,0,header);
+        for(unsigned c=0;c<sp->channel_config;c++){
+            unsigned h=header+c*side,b=header+sp->channel_config*side+c*29;
+            assert(b+29<=sp->sc_size*8);
+            copy_bits(dst,&pos,src,h,1);
+            copy_bits(dst,&pos,src,h+side-1,1);
+            if(sp->sc_vcb11){
+                /* Same four -1 coefficients as book 1, via two signed pairs. */
+                uint32_t code;
+                uint8_t bits;
+                assert(sauti_aac_standard_codeword(11,18,&code,&bits));
+                copy_bits(dst,&pos,src,b,8);
+                emit_bits(dst,&pos,16+(k*2+c)%16,5);
+                emit_bits(dst,&pos,0,1);
+                if(tns)copy_bits(dst,&pos,src,h+1,19);
+                for(unsigned j=0;j<2;j++){
+                    emit_bits(dst,&pos,code,bits);
+                    emit_bits(dst,&pos,3,2);
+                }
+            }else{
+                copy_bits(dst,&pos,src,b,18);
+                if(tns)copy_bits(dst,&pos,src,h+1,19);
+                copy_bits(dst,&pos,src,b+18,11);
+            }
+        }
+        if(!k)bytes=(pos+7)/8;
+        assert(bytes==(pos+7)/8 && bytes<=16);
+    }
+    return bytes;
 }
 #endif

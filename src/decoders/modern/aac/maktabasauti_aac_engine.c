@@ -388,8 +388,14 @@ static prod_t decode_er(dec_t *d) {
         float planar[2048];
         unsigned n = d->frame_pcm;
         if (d->frame_len <= 7u || d->crc_present) return P_FAIL;
-        r = (d->er_aot == 20u ? sauti_aac_scalable_er_decode : sauti_aac_scalable_decode)(&d->core.u.scalable, d->frame + 7u,
-                                      d->frame_len - 7u, &sc, planar, NULL);
+        if (d->er_aot == 20u) {
+            const SautiAacScalableConfig *base=&d->scalable_er.base;
+            if(base->channels!=sc.channels || base->rate_index!=sc.rate_index || base->frame960!=sc.frame960)
+                return P_FAIL;
+            r=sauti_aac_scalable_er_frame(&d->core.u.scalable,d->frame+7u,
+                                          d->frame_len-7u,&d->scalable_er,planar,NULL);
+        } else r=sauti_aac_scalable_decode(&d->core.u.scalable,d->frame+7u,
+                                           d->frame_len-7u,&sc,planar,NULL);
         if (r != 1) return r < 0 ? P_UNSUPPORTED : P_FAIL;
         if (!all_finite(planar, n * sc.channels)) return P_FAIL;
         if (sc.channels == 1u) memcpy(d->cache, planar, n * sizeof(float));
