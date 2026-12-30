@@ -67,3 +67,10 @@ modułu oraz nazwę pliku, tag, offset, długość i SHA-256 każdego bloku.
 Skanowanie i eksport używają tej samej kopii wejścia. Limit narzędzia
 wynosi 8 MiB i 4096 segmentów. Moduły bez rozszerzeń, uszkodzone dane
 i istniejący katalog wyjściowy powodują odmowę eksportu.
+
+## Zamknięcie etapu 2026-12-30
+
+RMT v2 zamknięto w zakresie opisanym w ATARI8_RMT_ACCEPTANCE.md
+oraz sprawdzonej inspekcji i eksportu rozszerzeń. Odtwarzanie PLR
+i interpretacja TUN pozostają przyszłymi rozszerzeniami. Powrót do nich
+wymaga wiarygodnych danych o kodowaniu i niezależnej weryfikacji.
