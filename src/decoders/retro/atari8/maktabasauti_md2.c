@@ -154,8 +154,8 @@ maktabasauti_result_t MAKTABASAUTI_CALL maktabasauti_md2_codec_init(maktabasauti
 {
     if(!out||!valid_resources(resources))return MAKTABASAUTI_E_INVALID_ARGUMENT;
     const maktabasauti_codec_t descriptor={sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,
-        "md2-experimental","Atari MD2 (explicit MPT 2.4 resident/D8, experimental)","maktabasauti_md2",
-        MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL,
+        "md2-experimental","Atari MD2 (explicit MPT 2.4 resident/D8)","maktabasauti_md2",
+        MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK,
         0u,resources,probe,open_codec,read_codec,seek_codec,reset_codec,NULL,tag_codec,error_codec,NULL,close_codec,{NULL},{NULL}};
     *out=descriptor;return MAKTABASAUTI_OK;
 }

@@ -237,7 +237,7 @@ static void MAKTABASAUTI_CALL close_codec(void *state)
 }
 #define SAMPLE_CODEC(symbol,name,text) const maktabasauti_codec_t symbol={ \
     sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,name,text,"maktabasauti_mpt", \
-    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL, \
+    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK, \
     0u,NULL,probe,open_codec,read_codec,seek_codec,reset_codec,NULL,tag_codec,error_codec,NULL,close_codec,{NULL},{NULL}}
 SAMPLE_CODEC(maktabasauti_md1_plain_desc,"md1","Atari Music ProTracker with samples (MD1, needs a .d15 or .d8 bank)");
 SAMPLE_CODEC(maktabasauti_md2_plain_desc,"md2","Atari Music ProTracker with samples (MD2, needs a .d8 bank)");

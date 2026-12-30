@@ -249,20 +249,20 @@ static void MAKTABASAUTI_CALL close_codec(void *state)
 {MptCodec *s=state;if(s){const maktabasauti_host_t *h=s->host;if(s->instrument_source)h->free(h->user,s->instrument_source);h->free(h->user,s->source);h->free(h->user,s);}}
 const maktabasauti_codec_t maktabasauti_mpt_desc={
     sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,"mpt-experimental",
-    "Atari MPT/MPD (explicit MPT 2.4 profile, experimental)","maktabasauti_mpt",
-    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL,
+    "Atari MPT/MPD (explicit MPT 2.4 profile)","maktabasauti_mpt",
+    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK,
     0u,NULL,probe,open_codec,read_codec,seek_codec,reset_codec,NULL,tag_codec,error_codec,NULL,close_codec,{NULL},{NULL}
 };
 const maktabasauti_codec_t maktabasauti_mpt_plain_desc={
     sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,"mpt",
     "Atari Music ProTracker (MPT)","maktabasauti_mpt",
-    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL,
+    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK,
     0u,NULL,probe_plain,open_codec,read_codec,seek_codec,reset_codec,NULL,tag_codec,error_codec,NULL,close_codec,{NULL},{NULL}
 };
 const maktabasauti_codec_t maktabasauti_mpd_plain_desc={
     sizeof(maktabasauti_codec_t),MAKTABASAUTI_ABI_VERSION,"mpd",
     "Atari Music ProTracker double speed (MPD)","maktabasauti_mpt",
-    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK|MAKTABASAUTI_CODEC_FLAG_EXPERIMENTAL,
+    MAKTABASAUTI_CODEC_FLAG_NEEDS_FULL_BUFFER|MAKTABASAUTI_CODEC_FLAG_HAS_SEEK,
     0u,NULL,probe_plain,open_codec,read_codec,seek_codec,reset_codec,NULL,tag_codec,error_codec,NULL,close_codec,{NULL},{NULL}
 };
 

@@ -42,8 +42,10 @@ typedef struct maktabasauti_md2_resources {
  * mpt.startup=legacy|framed (default legacy). Framed requires resources
  * wrapper_address=$D200 and first_play_delay=0; scanlines still supplies the
  * explicit period anchored to the frame origin after three full INIT frames.
- * It retains first PLAY/INIT PCM, uses owned cold RAM $0200..$CFFF after
- * loaded/dynamic overlays and ends STOP before the unframed outer RTS.
+ * It retains first PLAY/INIT PCM and ends STOP before the outer RTS.
+ * Reads at $0200..$FFFF use cleared backing memory after loaded images,
+ * dynamic overlays and modeled device reads, including when the idle
+ * percussion pointer crosses $D000. This profile has no system ROM.
  * Legacy requires its wrapper below PLAY-3 and retains its prior behavior.
  * No struct layout/version change; older callers keep the same default.
  * Refresh timing, nonlinear POKEY mix and DC blocking are enabled. The grid
