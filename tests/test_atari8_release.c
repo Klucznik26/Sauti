@@ -13,7 +13,7 @@ int main(void)
         "lzss-pokey-experimental","lzss-pokey-stream-experimental","lzss-pokey-custom-experimental",
         "lz8","lz12","lz16","lzss",
         "atari-cmc-experimental","cmc","cm3","cms","cmr","dmc",
-        "mpt-experimental","mpt","mpd","md1","md2"
+        "mpt-experimental","mpt","mpd","md1","md2","vgm-pokey-experimental"
     };
     const maktabasauti_registry_t *r=maktabasauti_default_registry();
     CHECK(r);
