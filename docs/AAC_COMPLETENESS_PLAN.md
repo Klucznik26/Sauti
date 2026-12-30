@@ -2321,3 +2321,41 @@ Regresje MP4 obejmują pojedynczą warstwę. Brakuje jeszcze transportu
 wielowarstwowego do SDK, FSS w AOT 20, PNS i stereo intensywnościowego
 w stosie oraz dodatkowych warstw przy epConfig 1. LTP w stosie ER
 nie było przedmiotem tego porównania.
+
+### AOT 20 • warstwy epConfig 0 w przeszukiwalnym MP4 (2026-12-30)
+
+Adapter natywny i MaktabaSauti odczytują 2–8 ścieżek audio AAC
+połączonych w jeden łańcuch tref/dpnd. Indeks wiąże identyfikatory
+tkhd z numerami warstw ASC, sprawdza częstotliwość, liczbę kanałów,
+rozmiar ramki, liczbę AU i czasy stts. Wymaga jednego opisu próbek
+na ścieżkę i skali czasu równej częstotliwości. Każda AU trwa dokładnie
+960 albo 1024 takty. SDK pobiera wszystkie składniki ramki przed zmianą
+pozycji w indeksie. Wewnętrzny bufor przechowuje ich długości razem
+z danymi. Limit wynosi 8184 bajty na składnik i 49 152 bajty łącznie
+z dwoma bajtami długości na warstwę.
+
+Próby obejmują 28 układów przy 48 kHz, wszystkie głębokości od 2 do 8,
+mono i stereo, 960 i 1024 próbki. W mdat dane ścieżek zapisano w odwrotnej
+kolejności. Generator rozkłada sygnał na sumę potęg dwójki i naprzemiennie
+ustawia flagę ochrony sekcji. Każdy z sześciu bloków porównano bitowo
+z jednowarstwowym AOT 6 w Sauti. To test transportu na danych syntetycznych.
+Niezależne porównanie syntezy z FDK opisano wyżej. Nie potwierdza ono
+mapowania zależności w pliku z niezależnego kodera.
+
+W obu interfejsach sprawdzono odczyt do EOF i dokładny seek, w SDK
+także reset i odmowę otwarcia bez seek. Osobno uszkodzono czwartą AU
+ostatniej warstwy i sprawdzono poprawny prefiks, ponowienie błędnego
+seek oraz powrót do poprawnych danych. Indeks i SDK odrzuciły po 112
+mutacji obejmujących pętlę zależności, powtórzony identyfikator,
+niezgodny czas próbki i błędny numer warstwy.
+
+Zakres wielościeżkowy nie obejmuje fMP4, transmisji bez seek, edycji
+elst, przesunięć ctts, dodatkowych niezależnych ścieżek audio, FSS
+ani epConfig 1. Przy niezgodnym układzie ścieżek audio AOT 20 otwarcie
+może się nie powieść zamiast odtworzenia samej podstawy. Obsługa
+jednowarstwowego fMP4 i testy transmisji pozostają oddzielne.
+
+Test test_aac_mp4 w wersji PORTABLE=1 oraz kompilacja TEST_SCALABLE_MKS
+z SDK przeszły pod ASan, UBSan i LSan. Raporty dla 28 stosów i 364
+dotychczasowych konfiguracji są identyczne. Z tymi samymi sanitizerami
+przeszły test_aac_containers i test_aac_checkpoint_oom.

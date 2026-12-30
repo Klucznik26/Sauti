@@ -1,6 +1,7 @@
 #ifndef SAUTI_AAC_MP4_H
 #define SAUTI_AAC_MP4_H
 #include "sauti_aac_lcw.h"
+#include "sauti_aac_scalable.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -70,6 +71,11 @@ SautiAacMp4Index *sauti_aac_mp4_tvq_ep1_new(const SautiAacMp4Alloc *a,const uint
 int sauti_aac_mp4_index_add_moof(SautiAacMp4Index *idx,uint64_t box_start,const uint8_t *payload,size_t payload_size);
 uint64_t sauti_aac_mp4_index_count(const SautiAacMp4Index *idx);
 /* pozycja i rozmiar jednostki i; 1 = ok, 0 = poza zakresem */
+/* 0 for ordinary tracks, 2..8 for an aligned epConfig 0 stack.
+ * Configurations are borrowed until index_free. Layer 0 is the base. */
+unsigned sauti_aac_mp4_er_stack(const SautiAacMp4Index *idx,const SautiAacErScalableConfig **cfg);
+int sauti_aac_mp4_layer_get(const SautiAacMp4Index *idx,unsigned layer,uint64_t sample,
+                            uint64_t *offset,uint32_t *bytes);
 int sauti_aac_mp4_index_get(const SautiAacMp4Index *idx,uint64_t i,uint64_t *offset,uint32_t *size);
 int sauti_aac_mp4_index_has_fragments(const SautiAacMp4Index *idx);   /* moov ma mvex: moga istniec moof */
 /* Zapomina wszystkie dotychczasowe jednostki (indeks zostaje uzyteczny: nastepne moof dopisuja od zera).  Dla wejscia NA ZYWO: pamiec indeksu jest ograniczona rozmiarem jednego

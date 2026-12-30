@@ -25,10 +25,21 @@ static int sc_load(ScTrack *t,uint64_t unit){
         if(!sauti_aac_scalable_init(&t->state,t->cfg.base.channels,t->cfg.base.rate_index,0))return 0;
         t->next=0;
     }
+    const SautiAacErScalableConfig *configs;
+    unsigned layers=sauti_aac_mp4_er_stack(t->index,&configs);
     while(t->next<=unit){
         uint64_t off;
         uint32_t bytes;
-        if(!sauti_aac_mp4_index_get(t->index,t->next,&off,&bytes) ||
+        if(layers){
+            const uint8_t *au[8];
+            size_t sizes[8];
+            for(unsigned i=0;i<layers;i++){
+                if(!sauti_aac_mp4_layer_get(t->index,i,t->next,&off,&bytes))return 0;
+                au[i]=t->data+off;
+                sizes[i]=bytes;
+            }
+            if(sauti_aac_scalable_er_layers(&t->state,au,sizes,layers,configs,t->plane,NULL)!=1)return 0;
+        }else if(!sauti_aac_mp4_index_get(t->index,t->next,&off,&bytes) ||
            (t->er?(t->ep1?sauti_aac_scalable_ep1_frame:sauti_aac_scalable_er_frame)(&t->state,t->data+off,bytes,&t->cfg,t->plane,NULL)
                  :sauti_aac_scalable_decode(&t->state,t->data+off,bytes,&t->cfg.base,t->plane,NULL))!=1)return 0;
         t->next++;

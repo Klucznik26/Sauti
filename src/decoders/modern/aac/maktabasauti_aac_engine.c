@@ -392,7 +392,21 @@ static prod_t decode_er(dec_t *d) {
             const SautiAacScalableConfig *base=&d->scalable_er.base;
             if(base->channels!=sc.channels || base->rate_index!=sc.rate_index || base->frame960!=sc.frame960)
                 return P_FAIL;
-            r=(d->scalable_ep1?sauti_aac_scalable_ep1_frame:sauti_aac_scalable_er_frame)(&d->core.u.scalable,d->frame+7u,
+            if(d->scalable_stack){
+                const SautiAacErScalableConfig *cfg;
+                unsigned count=sauti_aac_mp4_er_stack(d->scalable_stack,&cfg);
+                const uint8_t *au[8],*payload=d->frame+7;
+                size_t sizes[8],used=count*2u;
+                if(!count || used>d->frame_len-7u)return P_FAIL;
+                for(unsigned i=0;i<count;i++){
+                    sizes[i]=((unsigned)payload[2*i]<<8)|payload[2*i+1];
+                    if(!sizes[i] || sizes[i]>d->frame_len-7u-used)return P_FAIL;
+                    au[i]=payload+used;
+                    used+=sizes[i];
+                }
+                if(used!=d->frame_len-7u)return P_FAIL;
+                r=sauti_aac_scalable_er_layers(&d->core.u.scalable,au,sizes,count,cfg,planar,NULL);
+            }else r=(d->scalable_ep1?sauti_aac_scalable_ep1_frame:sauti_aac_scalable_er_frame)(&d->core.u.scalable,d->frame+7u,
                                           d->frame_len-7u,&d->scalable_er,planar,NULL);
         } else r=sauti_aac_scalable_decode(&d->core.u.scalable,d->frame+7u,
                                            d->frame_len-7u,&sc,planar,NULL);

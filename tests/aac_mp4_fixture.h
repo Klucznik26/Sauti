@@ -23,7 +23,7 @@ static void make_au(uint8_t out[4]){
 }
 typedef struct {
     const uint8_t *sc_au;
-    unsigned sc_size, frame960, live_gap, sc_er, sc_vcb11, sc_rvlc, sc_hcr, sc_ep1, sc_dependency;
+    unsigned sc_size, frame960, live_gap, sc_er, sc_vcb11, sc_rvlc, sc_hcr, sc_ep1, sc_dependency, sc_track;
     unsigned samples;              /* liczba AU */
     unsigned rate_index;           /* 3 = 48000 */
     unsigned channel_config;
@@ -49,10 +49,10 @@ static void build(Buf *f,const Spec *sp){
       close_box(f,mv); }
     const size_t trak=open_box(f,"trak");
     if(sp->elst){ size_t ed=open_box(f,"edts");size_t el=open_box(f,"elst");u32(f,0);u32(f,1);u32(f,sp->elst_duration);u32(f,sp->elst_media_time);u32(f,0x10000);close_box(f,el);close_box(f,ed); }
-    if(sp->frag){ size_t th=open_box(f,"tkhd");u32(f,3);u32(f,0);u32(f,0);u32(f,1);u32(f,0);u32(f,0);for(int i=0;i<60;i++){u8(f,0);} close_box(f,th); }
-    if(sp->sc_dependency){
+    if(sp->frag || sp->sc_track){ size_t th=open_box(f,"tkhd");u32(f,3);u32(f,0);u32(f,0);u32(f,sp->sc_track?sp->sc_track:1);u32(f,0);u32(f,0);for(int i=0;i<60;i++){u8(f,0);} close_box(f,th); }
+    if(sp->sc_dependency || sp->sc_track>1){
         size_t tref=open_box(f,"tref"),dpnd=open_box(f,"dpnd");
-        u32(f,2);close_box(f,dpnd);close_box(f,tref);
+        u32(f,sp->sc_track?sp->sc_track-1:2);close_box(f,dpnd);close_box(f,tref);
     }
     const size_t mdia=open_box(f,"mdia");
     { size_t md=open_box(f,"mdhd");u32(f,0);u32(f,0);u32(f,0);u32(f,hz);u32(f,sp->samples*block);u32(f,0);close_box(f,md); }
@@ -72,6 +72,7 @@ static void build(Buf *f,const Spec *sp){
             asc_len=sp->sc_er?4:3;
             if(sp->sc_vcb11)asc[2]=0x10;
             if(sp->sc_rvlc)asc[2]|=8;
+            if(sp->sc_track)asc[2]|=(sp->sc_track-1)<<5;
             if(sp->sc_ep1)asc[3]=128;
             if(sp->sc_hcr)asc[2]|=4;
             asc[0]=(uint8_t)(((sp->sc_er?20u:6u)<<3)|(sp->rate_index>>1));
@@ -92,6 +93,7 @@ static void build(Buf *f,const Spec *sp){
         close_box(f,es);
         if(sp->qt_wave){size_t tm=open_box(f,"\0\0\0\0");close_box(f,tm);close_box(f,wv);}
         close_box(f,es);close_box(f,en);close_box(f,sd); }
+    if(sp->sc_track){size_t st=open_box(f,"stts");u32(f,0);u32(f,1);u32(f,sp->samples);u32(f,block);close_box(f,st);}
     if(sp->stz2&&!sp->big_au&&!sp->frag){
         size_t sz=open_box(f,"stz2");u32(f,0);u32(f,sp->stz2);u32(f,sp->samples);                 /* reserved(3) + field_size */
         for(unsigned i=0;i<sp->samples;i++){

@@ -26,12 +26,12 @@ static int64_t MAKTABASAUTI_CALL live_read(void *user,void *out,size_t bytes){
 }
 #endif
 #include "sauti_aac_scalable.h"
-static uint64_t fourth_au(Buf *file){
+static uint64_t fourth_au(Buf *file,unsigned layer){
     SautiAacMp4Info track={0};
     SautiAacMp4Index *index=sauti_aac_mp4_scalable_index(file->b,file->n,&track);
     uint64_t off;
     uint32_t size;
-    assert(index && sauti_aac_mp4_index_get(index,3,&off,&size));
+    assert(index && sauti_aac_mp4_layer_get(index,layer,3,&off,&size));
     sauti_aac_mp4_index_free(index);
     assert(off<=file->n && size>=2 && size<=file->n-off);
     return off;
@@ -44,7 +44,7 @@ static void trimmed_end(Spec sp,unsigned n,unsigned channels,const float *expect
     sp.elst_media_time=3*n-length-tail;
     sp.elst_duration=48; /* milliseconds at 48 kHz */
     build(&file,&sp);
-    uint64_t off=fourth_au(&file);
+    uint64_t off=fourth_au(&file,0);
     file.b[off]|=15;
     file.b[off+1]|=192; /* invalid max_sfb just outside the edit */
     expected+=sp.elst_media_time*channels;
@@ -95,12 +95,12 @@ static void trimmed_end(Spec sp,unsigned n,unsigned channels,const float *expect
 #endif
 }
 
-static void corrupt_middle(Buf *file,unsigned n,unsigned channels,const float *expected){
-    uint64_t off=fourth_au(file);
+static void corrupt_middle(Buf *file,unsigned layer,unsigned n,unsigned channels,const float *expected){
+    uint64_t off=fourth_au(file,layer);
     uint8_t saved[2];
     memcpy(saved,file->b+off,2);
     /* max_sfb=63 exceeds the long-window band table for this rate. */
-    file->b[off]|=15;
+    file->b[off]|=layer?252:15;
     file->b[off+1]|=192;
     float pcm[377*2];
     SautiDecoder dec;
@@ -161,7 +161,88 @@ static void corrupt_middle(Buf *file,unsigned n,unsigned channels,const float *e
     memcpy(file->b+off,saved,2);
 }
 #include "aac_tns960_reference.h"
-static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode, int iso, unsigned er) {
+static size_t box_tag(const Buf *f,const char *name){
+    for(size_t i=4;i+4<=f->n;i++)if(!memcmp(f->b+i,name,4))return i;
+    assert(0);
+    return 0;
+}
+static void store32(uint8_t *p,unsigned n){
+    for(int i=3;i>=0;i--){p[i]=(uint8_t)n;n>>=8;}
+}
+static void stack_file(Buf *file,Spec sp,unsigned layers){
+    Buf track;
+    size_t patch[8],start[8],moov=0;
+    uint8_t packets[8][96]={0};
+    unsigned bytes[8];
+    sp.sc_er=1;
+    for(unsigned i=0;i<layers;i++){
+        /* A pair of equal contributions, then successive powers of two.
+         * The exact sum is the original book 1 spectrum for every depth. */
+        unsigned shift=4*(layers-(i?i:1));
+        sp.sc_vcb11=i&1;
+        bytes[i]=0;
+        for(unsigned k=0;k<sp.samples;k++){
+            uint8_t *dst=packets[i]+k*bytes[i];
+            unsigned pos=0;
+            if(!i)emit_bits(dst,&pos,0,4);
+            emit_bits(dst,&pos,1,6);
+            if(sp.channel_config==2)emit_bits(dst,&pos,0,2);
+            for(unsigned c=0;c<sp.channel_config;c++){
+                if(!i)emit_bits(dst,&pos,0,2);
+                emit_bits(dst,&pos,(c?88:100+k)-shift,8);
+                emit_bits(dst,&pos,1,sp.sc_vcb11?5:4);
+                emit_bits(dst,&pos,1,5);
+                emit_bits(dst,&pos,0,1);
+                emit_bits(dst,&pos,0x7f8,11);
+            }
+            bytes[i]=(pos+7)/8;
+        }
+        sp.sc_au=packets[i];sp.sc_size=bytes[i];sp.sc_track=i+1;
+        build(&track,&sp);
+        size_t begin=box_tag(&track,"trak")-4,end=box_tag(&track,"mdat")-4;
+        if(!i){
+            file->n=0;
+            raw(file,track.b,begin);
+            moov=box_tag(file,"moov")-4;
+        }
+        patch[i]=file->n+box_tag(&track,"stco")+12-begin;
+        start[i]=file->n;
+        raw(file,track.b+begin,end-begin);
+    }
+    close_box(file,moov);
+    size_t mdat=open_box(file,"mdat");
+    for(unsigned i=layers;i-->0;){
+        store32(file->b+patch[i],(unsigned)file->n);
+        raw(file,packets[i],bytes[i]*sp.samples);
+    }
+    close_box(file,mdat);
+    SautiAacMp4Info info;
+    SautiAacMp4Index *index=sauti_aac_mp4_scalable_index(file->b,file->n,&info);
+    assert(index && sauti_aac_mp4_er_stack(index,NULL)==layers);
+    sauti_aac_mp4_index_free(index);
+    /* Damage the last dependency, ID, decode time, and layer number. */
+    size_t last=start[layers-1];
+    size_t fields[]={box_tag(&track,"dpnd")+7,box_tag(&track,"tkhd")+19,
+                     box_tag(&track,"stts")+19,box_tag(&track,"esds")+32};
+    for(unsigned j=0;j<4;j++){
+        size_t at=last+fields[j]-(box_tag(&track,"trak")-4);
+        uint8_t saved=file->b[at];
+        if(j==3)assert((saved>>5)==layers-1);
+        file->b[at]=j==3?(saved^32):j==1?1:j==0?layers:(saved^1);
+        assert(!sauti_aac_mp4_scalable_index(file->b,file->n,&info));
+#ifdef TEST_SCALABLE_MKS
+        maktabasauti_open_params_t p={0};
+        maktabasauti_decoder_t *d=NULL;
+        p.struct_size=sizeof p;p.abi_version=MAKTABASAUTI_ABI_VERSION;
+        assert(maktabasauti_io_from_memory(file->b,file->n,NULL,&p.io)==MAKTABASAUTI_OK);
+        assert(maktabasauti_decoder_open(&p,&d)!=MAKTABASAUTI_OK && !d);
+        p.io.close(p.io.user);
+#endif
+        file->b[at]=saved;
+    }
+}
+
+static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode, int iso, unsigned er,unsigned layers) {
     Spec sp={0};
     Buf f;
     uint8_t units[60];
@@ -201,6 +282,7 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
         assert(index && track.aot==20 && track.ep_config==1);
         sauti_aac_mp4_index_free(index);
     }
+    if(layers)stack_file(&f,sp,layers);
     Spec encoded=sp;
     sp.sc_size=original_size;
     sp.sc_au=units;
@@ -272,6 +354,10 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
             d=NULL;
             memset(&p.io,0,sizeof p.io);
             p.io.struct_size=sizeof p.io;p.io.user=&src;p.io.read=live_read;
+            if(layers){
+                assert(maktabasauti_decoder_open(&p,&d)!=MAKTABASAUTI_OK && !d);
+                break;
+            }
             assert(maktabasauti_decoder_open(&p,&d)==MAKTABASAUTI_OK);
             assert(maktabasauti_decoder_get_info(d,&info)==MAKTABASAUTI_OK);
             if(mode)assert(src.pos<f.n);
@@ -296,14 +382,19 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
         assert(pos==sp.samples*n);
     }
     if(mode)assert(src.blocked && retries && src.pos==f.n);
-    maktabasauti_decoder_close(d);
+    if(d)maktabasauti_decoder_close(d);
 #endif
+    if(layers){
+        corrupt_middle(&f,layers-1,n,channels,expected);
+        printf("PASS ER stack %u layers %u channels %u samples\n",layers,channels,n);
+        return;
+    }
     if(iso<0){
         /* End on an AU boundary, one frame before it, or inside AU 3. */
         trimmed_end(encoded,n,channels,expected,0);
         trimmed_end(encoded,n,channels,expected,1);
         trimmed_end(encoded,n,channels,expected,n/2);
-        corrupt_middle(&f,n,channels,expected);
+        corrupt_middle(&f,0,n,channels,expected);
     }
     if(er){
         /* Refuse unsupported tools, epConfig and nonzero ASC padding. */
@@ -349,11 +440,13 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
     printf("PASS %sScalable MP4 %u channels %u samples per AU, mode %u, ISO case %d, PCM and seek\n",sc_name(er),channels,n,mode,iso);
 }
 int main(void){
+    for(unsigned layers=2;layers<=8;layers++)for(unsigned ch=1;ch<=2;ch++)for(unsigned flag=0;flag<=1;flag++)
+        scalable_mp4(ch,flag,0,-1,1,layers);
     for(unsigned er=0;er<13;er++){
         for(unsigned ch=1;ch<=2;ch++)for(unsigned flag=0;flag<=1;flag++)
-            for(unsigned mode=0;mode<4;mode++)scalable_mp4(ch,flag,mode,-1,er);
+            for(unsigned mode=0;mode<4;mode++)scalable_mp4(ch,flag,mode,-1,er,0);
         for(int iso=0;iso<3;iso++)for(unsigned mode=0;mode<4;mode++)
-            scalable_mp4(iso?2:1,1,mode,iso,er);
+            scalable_mp4(iso?2:1,1,mode,iso,er,0);
     }
     static Buf f;Spec sp;uint8_t *adts=NULL;size_t al=0;SautiAacMp4Info info;
     memset(&sp,0,sizeof sp);sp.samples=5;sp.rate_index=3;sp.channel_config=1;
