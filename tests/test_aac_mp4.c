@@ -37,11 +37,11 @@ static uint64_t fourth_au(Buf *file){
     return off;
 }
 
-static void trimmed_end(Spec sp,unsigned n,unsigned channels,const float *expected){
+static void trimmed_end(Spec sp,unsigned n,unsigned channels,const float *expected,unsigned tail){
     Buf file;
     const unsigned length=2304;
     sp.elst=1;
-    sp.elst_media_time=3*n-length;
+    sp.elst_media_time=3*n-length-tail;
     sp.elst_duration=48; /* milliseconds at 48 kHz */
     build(&file,&sp);
     uint64_t off=fourth_au(&file);
@@ -299,7 +299,10 @@ static void scalable_mp4(unsigned channels, unsigned short_frame, unsigned mode,
     maktabasauti_decoder_close(d);
 #endif
     if(iso<0){
-        trimmed_end(encoded,n,channels,expected);
+        /* End on an AU boundary, one frame before it, or inside AU 3. */
+        trimmed_end(encoded,n,channels,expected,0);
+        trimmed_end(encoded,n,channels,expected,1);
+        trimmed_end(encoded,n,channels,expected,n/2);
         corrupt_middle(&f,n,channels,expected);
     }
     if(er){

@@ -2169,3 +2169,22 @@ konfiguracji MP4 i fMP4 dla AOT 6 i 20, mono i stereo, 960 i 1024
 próbek. Dotyczy pojedynczej edycji elst.
 
 Przeszło po 364 konfiguracje adaptera natywnego i SDK, w tym 208 z listą edycji. Przeszły też testy kontenerów i punktów kontrolnych.
+
+### AOT 6 i 20 • koniec edycji wewnątrz AU (2026-12-30)
+
+Rozszerzono test trimmed_end dla 208 konfiguracji MP4 i fMP4 przy
+48 kHz. Każda ma teraz trzy pozycje końca edycji względem trzeciej
+AU. Sprawdzono granicę AU, jedną ramkę PCM przed granicą oraz połowę
+AU. Daje to 624 przebiegi na adapter. Czwarta AU zawiera błędne
+max_sfb. Adapter natywny i SDK porównują wszystkie 2304 ramki z
+wycinkiem dekodowania liniowego Sauti. SDK sprawdza też seek do końca
+i poza koniec, EOF, ostatnie 19 ramek i reset. Zakres obejmuje jeden
+wpis elst i nie potwierdza obsługi wielu edycji.
+
+Przeszło 364 konfiguracji MP4 w testach SDK i adaptera natywnego.
+Rdzeń Scalable, MP4 z SDK, kontenery i checkpoint OOM przeszły pod
+ASan i UBSan z kontrolą wycieków. Osobne porównanie check-er-scalable
+z FDK AAC S16 objęło wszystkie próbki 1312 syntetycznych przebiegów
+AOT 20 (minimum SNR 70,55 dB). W trzech przypadkach TNS 960 porównano
+obie AU z zapisanym PCM ISO dla AOT 6. Wzorce dotyczą rdzenia, nie
+interpretacji elst. Nie rozszerza to deklarowanego zakresu profili.
