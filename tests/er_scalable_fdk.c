@@ -1,5 +1,7 @@
 #include "sauti_aac_scalable.h"
 #include "sauti_aac_tables.h"
+#include "sauti_aac_bands.h"
+#include "sauti_aac_layout.h"
 #include <aacdecoder_lib.h>
 #include <assert.h>
 #include <math.h>
@@ -7,7 +9,7 @@
 #include <string.h>
 _Static_assert(sizeof(INT_PCM)==2,"requires 16-bit FDK output");
 
-typedef struct { unsigned pos; unsigned char data[256]; } Writer;
+typedef struct { unsigned pos; unsigned char data[512]; } Writer;
 static void put(Writer *w,unsigned n,unsigned value){
     assert(w->pos+n<=sizeof(w->data)*8);
     while(n--){
@@ -30,12 +32,14 @@ static SautiAacScalableSpan span(Writer *w){
 #endif
 /* Repeat epConfig 0 payloads under epConfig 1 to isolate the class ordering. */
 static const unsigned ep1_cases[]={9,10,15,16,17,18,19,2,4};
-enum { case_count=24+sizeof ep1_cases/sizeof *ep1_cases };
+enum { rate_ep0=24+sizeof ep1_cases/sizeof *ep1_cases, rate_ep1, last_ep0, last_ep1, case_count };
+static const unsigned hz[]={96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350};
 
 static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigned id,unsigned path){
     unsigned channels=mode?2:1, n=small?960:1024;
     UCHAR asc[]={160u+(rate>>1),((rate&1)<<7)|(channels<<3)|(small<<2)|1,0,0};
-    unsigned ep1=id>=20;
+    unsigned ep1=id>=rate_ep0?(id==rate_ep1 || id==last_ep1):id>=20;
+    unsigned last=id>=last_ep0;
     if(ep1)asc[3]=0x80;
     unsigned hcr=(path>=11 && path<=19) || path>=22;
     unsigned resilient=(path==3 || path==4 || path==6 || path==8 || path==10 || path==12 || path==14 || path==19 || path==21 || path==23);
@@ -75,6 +79,14 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
         if(path>=5 && path!=15 && path!=18)seq=frame==13?1:frame==14 || frame==15?2:frame==16?3:0;
         unsigned short_win=seq==2;
         unsigned bands=(path==18 || path==19)?3:path==17 && short_win?6:path==16?2:path==15?4:(path==2 && short_win)?3:1;
+        unsigned quad_count=bands,tns_length=short_win?14:49;
+        if(id>=rate_ep0){
+            unsigned layout=SAUTI_AAC_IDX(rate,small?SAUTI_AAC_LAYOUT_960:SAUTI_AAC_LAYOUT_1024);
+            const uint16_t *offsets;
+            assert(sauti_aac_band_offsets(layout,short_win,&offsets,&tns_length));
+            if(last)bands=tns_length;
+            quad_count=(offsets[bands]-offsets[bands-1])/4;
+        }
         unsigned windows=short_win?8:1,groups=1;
         put(&w,1,0); put(&w,2,seq); put(&w,1,path && (frame&1));
         put(&w,short_win?4:6,bands);
@@ -91,6 +103,9 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
             unsigned use_tns=(tns>>c)&1u;
             put(&w,1,use_tns); put(&w,1,0);
             unsigned gain=180+(frame%8)-8*c-(bands>1?17:12)*short_win;
+            /* Keep the synthetic input in range for the wider low-rate bands. */
+            if(last)gain=(short_win?162:quad_count<=8?178:174)-6*c;
+            else if(id>=rate_ep0 && quad_count>1)gain-=4;
             if(path==16)gain-=9;
             if(path==19)gain-=7;
             if(path==17 && short_win)gain-=12;
@@ -98,7 +113,15 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
             int delta=rvlc && path<7?(int)frame-60:0;
             put(&w,8,gain-delta);
             for(unsigned g=0;g<groups;g++){
-                if(path==19){
+                if(last){
+                    /* ZERO_HCB up to the final band, then one book 1 section. */
+                    unsigned width=short_win?3:5,esc=(1u<<width)-1;
+                    unsigned left=bands-1;
+                    put(&w,4,0);
+                    while(left>=esc){put(&w,width,esc);left-=esc;}
+                    put(&w,width,left);
+                    put(&w,4,1);put(&w,width,1);
+                }else if(path==19){
                     put(&w,5,16);put(&w,5,11);put(&w,5,31);
                 }else if(path==16){
                     put(&w,4,1);put(&w,short_win?3:5,1);
@@ -159,7 +182,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
                 put(&w,widths[ix],words[ix]);
                 put(&w,groups-1,0);
                 if(mag>=7)put(&w,len_ext,ext);
-            }else for(unsigned g=0;g<groups*bands;g++){
+            }else for(unsigned g=0;g<groups*(last?1:bands);g++){
                 unsigned symbol=60;
                 if(path==2 && short_win)symbol=((g+c)&1)?61:59;
                 uint32_t code;
@@ -171,7 +194,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
             filter[c]=w.pos;
             if(use_tns)for(unsigned i=0;i<windows;i++){
                 put(&w,short_win?1:2,1); put(&w,1,0);
-                put(&w,short_win?4:6,short_win?14:49); put(&w,short_win?3:5,1);
+                put(&w,short_win?4:6,tns_length); put(&w,short_win?3:5,1);
                 put(&w,2,0); put(&w,3,2-c);
             }
             spectrum[c]=w.pos;
@@ -215,7 +238,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
                 put(&w,11,255);put(&w,13,255);
                 continue;
             }
-            for(unsigned i=0;i<windows*bands;i++){
+            for(unsigned i=0;i<windows*quad_count;i++){
                 /* Vary the spectral quads to expose grouped band ordering. */
                 unsigned symbol=bands>1?(i*17+frame+c*11)%81:0;
                 uint32_t code;
@@ -270,7 +293,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
         error=aacDecoder_DecodeFrame(dec,out,2048,0);
         if(error)break;
         CStreamInfo *info=aacDecoder_GetStreamInfo(dec);
-        assert(info->sampleRate==(rate==3?48000:44100));
+        assert(info->sampleRate==(int)hz[rate]);
         assert(info->epConfig==(int)ep1 && info->aot==20 && info->numChannels==(int)channels && info->frameSize==(int)n);
         for(unsigned i=0;i<n;i++)for(unsigned c=0;c<channels;c++){
             double x=pcm[c*n+i]*32768.0,y=out[i*channels+c],delta=x-y;
@@ -282,7 +305,7 @@ static int check(unsigned rate,unsigned small,unsigned mode,unsigned tns,unsigne
     aacDecoder_Close(dec);
 #ifdef ER_MUX
     if(!error)for(int frag=0;frag<2;frag++)
-        check_mux(units,frames,asc,rate==3?48000:44100,channels,n,expected,frag);
+        check_mux(units,frames,asc,hz[rate],channels,n,expected,frag);
 #endif
     fprintf(stderr,"rate=%u n=%u mode=%u tns=%u path=%u error=%x peak=%.4f snr=%.2f frames=%u\n",
             rate,n,mode,tns,id,error,peak,10*log10(signal/noise),frames);
@@ -302,9 +325,9 @@ int main(int argc,char **argv){
         end=first+1;
     }
     for(unsigned id=first;id<end;id++){
-        unsigned path=id<24?id:ep1_cases[id-24];
+        unsigned path=id>=rate_ep0?1:id<24?id:ep1_cases[id-24];
         unsigned stereo_only=path>=7 && path<=10;
-        for(unsigned r=3;r<=4;r++)for(unsigned s=0;s<2;s++)
+        for(unsigned r=id>=rate_ep0?0:3;r<=(id>=rate_ep0?12:4);r++)for(unsigned s=0;s<2;s++)
             for(unsigned m=stereo_only;m<4;m++)for(unsigned t=0;t<(m?4u:2u);t++)
                 failed+=check(r,s,m,t,id,path);
     }

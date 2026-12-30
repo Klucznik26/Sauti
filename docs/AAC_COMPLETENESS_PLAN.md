@@ -2231,3 +2231,41 @@ Dane AAC są syntetyczne. FDK weryfikuje dekodowanie połączonych AU,
 libavformat tworzy kontenery. Test nie obejmuje niezależnego kodera,
 transportu oddzielnych klas w osobnych ścieżkach, RVLC w epConfig 1,
 epConfig 2/3 ani dodatkowych warstw.
+
+### AOT 20 • skrajne pasma przy 13 częstotliwościach (2026-12-30)
+
+W tests/er_scalable_fdk.c przypadki 33 i 34 badają pierwsze pasmo
+przy epConfig 0 i 1, a 35 i 36 ostatnie pasmo przy tej samej parze
+ustawień. Generator odczytuje szerokości pasm z tabel Sauti. W ostatnim
+paśmie poprzedza dane sekcją ZERO_HCB z przedłużeniami długości.
+Niezależną kontrolę układu pasm daje porównanie PCM z FDK. Każdy
+przebieg zawiera osiem AU z przejściem od długiego okna przez trzy
+bloki krótkich okien i z powrotem. Sprawdzono indeksy 0–12 (7350 do
+96 000 Hz), 1024/128 i 960/120, mono, stereo, maski M/S oraz TNS.
+
+Wstępna próba przy 8 kHz przekroczyła zakres S16, a część sygnałów
+ostatniego pasma miała zbyt mały poziom względem szumu kwantyzacji.
+Generator dobiera global_gain przed kodowaniem stosownie do szerokości
+pasma i okna. Porównanie nie zmienia skali PCM ani progów odbioru.
+
+W tych czterech przypadkach wykonano 1456 przebiegów, w tym ponownie
+część ustawień pierwszego pasma przy 44,1 i 48 kHz. Porównano 11 554 816
+ramek z FDK. Minimum SNR dla pierwszego pasma wyniosło 71,03 dB, dla
+ostatniego 70,36 dB. Maksymalne błędy wyniosły odpowiednio 2,0151
+i 1,1201 jednostki S16. Wyniki dotyczą syntetycznego widma z książką 1.
+Nie potwierdzają wszystkich pasm pośrednich, kombinacji narzędzi ER
+ani jawnej częstotliwości spoza tabeli.
+
+W SDK przeszło 2912 plików MP4 i fMP4 z libavformat, łącznie 23 109 632
+ramki przy pierwszym odczycie, następnie dokładny seek w ostatnią AU,
+reset, odczyt całości i kontrola EOF. Zastosowano ASan i UBSan, w wersji
+z SDK także LSan. Raporty każdej próby są zgodne z PORTABLE=1.
+Powtórzone przypadki 1, 17 i 30 dały takie same wyniki jak wcześniej.
+Odtworzenie po zbudowaniu obu programów z tests/aac_er_reference.mk
+
+```sh
+for i in 33 34 35 36; do
+    ./build/er-c/er_scalable_fdk "$i" || exit 1
+    ./build/er-mux/er_scalable_mux "$i" || exit 1
+done
+```
