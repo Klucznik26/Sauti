@@ -140,10 +140,12 @@ static bool read_guest(void *context,uint16_t a,uint64_t cycle,uint8_t *value)
     case 0xd01f:*value=7;break;
     case 0xd40f:case 0xd41f:*value=(uint8_t)(0x1fu|((s->config.refresh&&cycle+1u>=248u*114u)?0x40u:0));break;
     default:
-        /* Framed ASAP cold RAM, only after all loaded/dynamic overlays.
-         * Inactive percussion still reads this RAM; it is not silence. */
-        if(s->config.framed_startup&&(a<0x200u||a>=0xd000u))return false;
-        *value=0;break; /* Legacy profile keeps its previous backing store. */
+        /* The drum pointer advances even with its DAC stores disabled.
+         * It can cross $D000 and wrap. The framed song bus uses cleared
+         * backing RAM after overlays and device reads (POKEY and VCOUNT
+         * were handled by the run loop). Never mask missing ZP/stack state. */
+        if(s->config.framed_startup&&a<0x200u)return false;
+        *value=0;break;
     }
     return true;
 }

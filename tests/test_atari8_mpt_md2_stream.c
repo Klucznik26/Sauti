@@ -64,6 +64,26 @@ int main(void)
         size_t n;CHECK(atari8_mpt_md2_stream_read(s,b,37,&n)==ATARI8_MPT_OK&&n==37&&!memcmp(b,a+length/2,n*sizeof *a));
         atari8_mpt_md2_stream_close(s);atari8_mpt_md2_stream_close(other);++cases;total+=length;
     }
+    /* Stretch the gap between PLAY calls so the disabled drum walks through
+     * the entire 16-bit address space, including the first byte at $D000. */
+    {
+        size_t ms=md2_run_finite_music(music),bs=mpt_md1_fixture_bank(bytes,2);
+        Atari8Mpt module;Atari8MptBank bank;
+        CHECK(atari8_mpt_parse(music,ms,ATARI8_MPT_MD2,&module)==ATARI8_MPT_OK);
+        CHECK(atari8_mpt_bank_parse(bytes,bs,ATARI8_MPT_D8,&bank)==ATARI8_MPT_OK);
+        cold_profile(cold,0x503);
+        Atari8MptMd2StreamConfig c=config(cold);
+        c.framed_startup=true;c.refresh=true;c.first_play_delay=0;c.wrapper_address=0xd200;
+        c.scanlines=65535;c.rate=8000;
+        Atari8MptMd2Stream *s=NULL;
+        CHECK(atari8_mpt_md2_stream_open(&s,&module,&bank,&c,NULL)==ATARI8_MPT_OK);
+        for(unsigned i=0;i<120;++i){
+            size_t n;
+            CHECK(atari8_mpt_md2_stream_read(s,a,1000,&n)==ATARI8_MPT_OK&&n==1000);
+        }
+        CHECK(atari8_mpt_md2_stream_tell(s)==120000);
+        atari8_mpt_md2_stream_close(s);
+    }
     /* Empty melodic slots read the declared low RAM; check copied ownership
      * with a nonzero seed, not merely two identical zero-filled streams. */
     {
